@@ -1468,12 +1468,19 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
       --FIXME might need to get new foe here.
       target_x, target_y = map_line_hit_check(attacker.x, attacker.y, target_x, target_y, attacker.z)
 
-     local failed_line_check
+     local failed_line_check = false
+     -- [U6 orig] attack_with_weapon 0x2D13D never compares the impact point with the target's anchor
+     -- [U6 orig] position: the projectile engine (0x37CBD:299) re-reads the target index from the impact
+     -- [U6 orig] tile and combat_resolve_target_index turns a body tile into its head actor, so aiming at a
+     -- [U6 orig] multi-tile body still hits the head. nuvie's map_line_hit_check returns the missile-boundary
+     -- [U6 orig] tile when blocked; keep that as a miss, but accept the impact tile when the actor standing
+     -- there (body tiles resolve through surrounding objs) is the same actor (Actor __eq compares actor_num).
      if foe ~= nil and (foe.x ~= target_x or foe.y ~= target_y) then
-        hit_actor = false
-        failed_line_check = true
-     else
-        failed_line_check = false
+        local impact_actor = map_get_actor(target_x, target_y, attacker.z)
+        if impact_actor == nil or impact_actor ~= foe then
+           hit_actor = false
+           failed_line_check = true
+        end
      end
 
       if hit_actor == false and failed_line_check == false then
@@ -1481,6 +1488,8 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
             target_x = target_x + random(0, 2) - 1
             target_y = target_y + random(0, 2) - 1
             local new_foe = map_get_actor(target_x, target_y, attacker.z)
+            -- Actor __eq (actor_num) makes this comparison meaningful; before it, two lookups of the same
+            -- actor always compared unequal and a multi-tile actor got a second hit check on a miss.
             if new_foe ~= foe then -- make sure multi-tile actors don't get attacked again on a miss
                foe = new_foe
                hit_actor = actor_combat_hit_check(attacker, foe, weapon)
@@ -1499,7 +1508,10 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
       target_x, target_y = map_line_hit_check(attacker.x, attacker.y, target_x, target_y, attacker.z)
 
          if foe ~= nil and (foe.x ~= target_x or foe.y ~= target_y) then
-            hit_actor = false -- leaving off line check bool since triple bolts should probably do damage
+            local impact_actor = map_get_actor(target_x, target_y, attacker.z) -- same rule as above (multi-tile body tiles)
+            if impact_actor == nil or impact_actor ~= foe then
+               hit_actor = false -- leaving off line check bool since triple bolts should probably do damage
+            end
          end
       end
       combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, weapon)
