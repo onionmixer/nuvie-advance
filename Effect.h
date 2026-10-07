@@ -220,6 +220,7 @@ public:
     // children can override
     virtual void delete_self() { Effect::delete_self(); }
     virtual bool hit_object(Obj *obj) { return(false); } // explosion hit something
+    void u6_blast_objects(); // [U6 orig] 0x33271: kegs chained and doors blown up in the 5x4 box
                                                          // true return=end effect
 };
 

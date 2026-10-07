@@ -12,6 +12,7 @@
 #include "Map.h"
 #include "MapWindow.h"
 #include "ObjManager.h"
+#include "TileManager.h"
 #include "Screen.h"
 #include "Script.h"
 #include "SoundManager.h"
@@ -971,8 +972,23 @@ bool ExplosiveAnim::update()
             hit_object(lt.hitObj);
 
         // stop in this direction
-        // FIXME: more things than boundaries (walls) stop explosions
-        if(map->is_boundary(edge.x, edge.y, mapwindow_level) && edge != center)
+        // [U6 orig] explosion_footprint 0x38962 runs 16 rays through projectile_engine 0x37CBD (range 3),
+        // [U6 orig] whose path stops on entering a tile whose map tile has the missile-boundary flag
+        // [U6 orig] (tileflag2 & 0x20) - unless the tile is adjacent to the centre and is a window
+        // [U6 orig] (tileflag2 & 0x08) - or that holds an object whose tile is a missile boundary
+        // [U6 orig] (2x2 covering offsets, Map::u6_obj_missile_boundary_at). No forced-passable exception.
+        // Other games keep nuvie's boundary test.
+        bool stop_here;
+        if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+        {
+            Tile *edge_tile = map->get_tile(edge.x, edge.y, mapwindow_level, true);
+            bool adjacent = abs((sint16)edge.x - (sint16)center.x) < 2 && abs((sint16)edge.y - (sint16)center.y) < 2;
+            stop_here = ((edge_tile->flags2 & TILEFLAG_MISSILE_BOUNDARY) && !(adjacent && (edge_tile->flags2 & TILEFLAG_WINDOW)))
+                        || map->u6_obj_missile_boundary_at(edge.x, edge.y, mapwindow_level);
+        }
+        else
+            stop_here = map->is_boundary(edge.x, edge.y, mapwindow_level);
+        if(stop_here && edge != center)
             flame[t].direction.sx = flame[t].direction.sy = 0;
 //        get_shifted_location(edge.x, edge.y, edge_px, edge_py,
 //                             flame[t].direction.sx, flame[t].direction.sy);

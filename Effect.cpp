@@ -529,6 +529,45 @@ void ExplosiveEffect::start_anim()
     game->pause_world();
     game->pause_user();
     add_anim(new ExplosiveAnim(&start_at, radius));
+    if(game->get_game_type() == NUVIE_GAME_U6)
+        u6_blast_objects();
+}
+
+/* [U6 orig] FUN_2f69_3be1 (0x33271), run by the powder keg (0x333BB), the cannon (0x330C5) and the
+ * area spells 0x41/0x74 (0x2362A) right after the explosion footprint: for every square of the box
+ * x-2..x+2, y-2..y+1 around the centre: a powder keg (223) there is lit (frame 1) and exploded in turn
+ * (chain reaction, no line of sight involved); then the first door object found in the order
+ * 300 steel, 297 oaken, 298 windowed, 299 cedar whose frame is not magically locked (frame & 0xC != 0xC)
+ * is removed with "\nThe door is blown up!\n" (ds:231D). Objects are otherwise untouched, so flames
+ * hitting other objects do nothing (ExplosiveEffect::hit_object stays a no-op). */
+void ExplosiveEffect::u6_blast_objects()
+{
+    ObjManager *obj_manager = game->get_obj_manager();
+    const uint16 doors[4] = {OBJ_U6_STEEL_DOOR, OBJ_U6_OAKEN_DOOR, OBJ_U6_WINDOWED_DOOR, OBJ_U6_CEDAR_DOOR};
+    uint8 z = game->get_player()->get_location_level();
+    for(sint16 dx = -2; dx <= 2; dx++)
+        for(sint16 dy = -2; dy <= 1; dy++)
+        {
+            uint16 x = WRAPPED_COORD(start_at.x + dx, z), y = WRAPPED_COORD(start_at.y + dy, z);
+            Obj *keg = obj_manager->get_obj_of_type_from_location(OBJ_U6_POWDER_KEG, x, y, z);
+            if(keg)
+            {
+                obj_manager->remove_obj_from_map(keg);
+                delete_obj(keg);
+                new UseCodeExplosiveEffect(NULL, x, y, 2, hit_damage, NULL);
+            }
+            for(uint8 d = 0; d < 4; d++)
+            {
+                Obj *door = obj_manager->get_obj_of_type_from_location(doors[d], x, y, z);
+                if(door && (door->frame_n & 0xC) != 0xC)
+                {
+                    obj_manager->remove_obj_from_map(door);
+                    delete_obj(door);
+                    game->get_scroll()->display_string("\nThe door is blown up!\n");
+                    break;
+                }
+            }
+        }
 }
 
 
@@ -587,7 +626,9 @@ void UseCodeExplosiveEffect::delete_self()
 bool UseCodeExplosiveEffect::hit_object(Obj *hit_obj)
 {
     // ignite & destroy powder kegs (U6)
-    if(hit_obj->obj_n == 223 && hit_obj != original_obj)
+    // [U6 orig] the original chains kegs from the fixed box in ExplosiveEffect::u6_blast_objects, not from
+    // [U6 orig] the flames; keep this path for the other games only.
+    if(hit_obj->obj_n == 223 && hit_obj != original_obj && game->get_game_type() != NUVIE_GAME_U6)
     {
         // FIXME: this doesn't belong here (U6/obj specific)
         uint16 x = hit_obj->x, y = hit_obj->y;
