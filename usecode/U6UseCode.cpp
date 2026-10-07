@@ -1160,13 +1160,14 @@ bool U6UseCode::use_moonstone(Obj *obj, UseCodeEvent ev)
     if(ev == USE_EVENT_GET) 
     {
       Weather *weather = game->get_weather();
-       /* FIXME: need to check weights here already? 
-        * Check original's behavior when moonstone cannot be gotten due 
-        * to weight limitations. Moving it normally doesn't unbury it,
-        * so probably failing to get it shouldn't either.
-        */ 
+      // [U6 orig] cmd_get = ours 0x30F85 (Ghidra FUN_2f69_18f5): the buried-location words at
+      // [U6 orig] ds:2C74 + frame*6 (objlist 0x1C1B, OBJLIST_OFFSET_U6_MOONSTONES) are cleared only in the
+      // [U6 orig] success branch, after the "Not possible" and STR*20 weight checks and the inventory add.
+      // nuvie calls GET usecode before the Lua weight check (Event::perform_get, drag paths), so skip the
+      // clear when the pickup is going to fail on weight; the caller then prints "The total is too heavy."
+      if(items.actor_ref && !items.actor_ref->can_carry_weight(obj))
+        return true;
       weather->set_moonstone(obj->frame_n,MapCoord(0,0,0)) ;
-      //scroll->display_string("\nMoonstone dug up. (FIXME)\n");
       weather->update_moongates();
       return true;
     } else if(ev == USE_EVENT_USE)
