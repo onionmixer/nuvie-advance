@@ -644,6 +644,25 @@ void Party::u6_formation_after_teleport()
         get_actor(p)->set_moves_left(get_actor(p)->get_dexterity());
 }
 
+/* [U6 orig] FUN_39c8_02c4 (0x39F44): rest needs room - all nine squares around the leader (the 3x3 box
+ * including the leader's own square) must be enterable by the leader record, i.e. by vehicle actor 0
+ * while aboard. Party members are ignored (can_move_to party skip, global 3F002), damaging tiles are
+ * not refused by the original check (3F004 == 0). */
+bool Party::u6_rest_room(MapCoord &loc)
+{
+	Actor *mover = is_in_vehicle() ? actor_manager->get_actor(0) : get_leader_actor();
+	if(mover == NULL)
+		return true;
+	for(sint16 dy = -1; dy <= 1; dy++)
+		for(sint16 dx = -1; dx <= 1; dx++)
+		{
+			uint16 x = WRAPPED_COORD(loc.x + dx, loc.z), y = WRAPPED_COORD(loc.y + dy, loc.z);
+			if(!mover->check_move(x, y, loc.z, ACTOR_IGNORE_DANGER | ACTOR_IGNORE_PARTY_MEMBERS))
+				return false;
+		}
+	return true;
+}
+
 // Returns true if anyone in the party has a matching object.
 bool Party::has_obj(uint16 obj_n, uint8 quality, bool match_zero_qual)
 {
@@ -1096,9 +1115,14 @@ bool Party::can_rest(std::string &err_str)
 	}
 	else if(!player->in_party_mode())
 		err_str = "-Not in solo mode!";
-	else if(!is_in_vehicle() && !map->is_passable(loc.x-1,loc.y-1,loc.x+1,loc.y+1,loc.z)
-	        && Game::get_game()->get_game_type() != NUVIE_GAME_SE)
-		err_str = "-Not enough room!"; // FIXME: for ships the original checks all squares around the ship. Do we really need this?
+	// [U6 orig] cmd_rest 0x3A1DD -> FUN_39c8_02c4 (0x39F44): every square of the 3x3 box around the leader
+	// [U6 orig] must pass can_move_to(0x25D7F) for the CURRENT leader record - the vehicle actor when the party
+	// [U6 orig] is aboard, so a ship needs open water all around; the mover itself and other party members
+	// [U6 orig] do not block. Other games keep nuvie's terrain-only check (skipped in a vehicle).
+	else if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 ? !u6_rest_room(loc)
+	        : (!is_in_vehicle() && !map->is_passable(loc.x-1,loc.y-1,loc.x+1,loc.y+1,loc.z)
+	           && Game::get_game()->get_game_type() != NUVIE_GAME_SE))
+		err_str = "-Not enough room!";
 	else if(is_horsed())
 		err_str = "-Dismount first!";
 	else

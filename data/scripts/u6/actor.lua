@@ -1901,9 +1901,19 @@ function actor_update_all()
          local var_C = (player_loc.x - 16) - (player_loc.x - 16) % 8
          local var_A = (player_loc.y - 16) - (player_loc.y - 16) % 8
          
-         for actor in party_members() do
-            if actor.wt == WT_FOLLOW and actor.mpts < 0 then
-               actor.mpts = 0
+         -- [U6 orig] actor_update_all 0x2AB7A:37-45: for every party slot 1.., if that member's worktype is
+         -- [U6 orig] FOLLOW (1) and its mpts < 1, the slot-0 member's mpts are set to 0 - the leader waits for
+         -- [U6 orig] lagging followers. (nuvie previously clamped the follower's own negative mpts to 0 here,
+         -- [U6 orig] which the original never does.)
+         local party_size = party_get_size()
+         if party_size > 1 then
+            local first_member = party_get_member(0)
+            for slot = 1, party_size - 1 do
+               local member = party_get_member(slot)
+               if member ~= nil and member.wt == WT_FOLLOW and member.mpts < 1 then
+                  if first_member ~= nil then first_member.mpts = 0 end
+                  break
+               end
             end
          end
          
@@ -2236,27 +2246,34 @@ function actor_corpser_regurgitation(actor)
    
 end
 
+-- [U6 orig] the worktype part of remove_charm 0x2B04E, also run for uncharmed party members on every
+-- [U6 orig] dispatch (0x29BDA head). alignment GOOD for party members; worktype = combat_mode when the
+-- [U6 orig] combat flag (objlist 0x1C69) is set, else NOTHING in solo mode (0x1C6A != 0xFF), else FOLLOW.
+function actor_u6_reassert_party_state(actor)
+	if actor.in_party == true then
+		actor.align = ALIGNMENT_GOOD
+	end
+	if party_is_in_combat_mode() then
+		actor.wt = actor.combat_mode
+	elseif player_is_in_solo_mode() then
+		actor.wt = WT_NOTHING
+	else
+		actor.wt = WT_FOLLOW
+	end
+end
+
 function actor_remove_charm(actor)
 
 	if actor.charmed == true then
 		actor.charmed = false;
 		actor.align = actor.old_align
 	
-		if actor.in_party == true then
-			actor.align = ALIGNMENT_GOOD
-		end
 		party_update_leader()
 		-- [U6 orig] remove_charm 0x2B04E (FUN_2aff_005e): after restoring the alignment (party -> GOOD) the
 		-- [U6 orig] worktype is restored for ANY actor: combat-mode flag (objlist 0x1C69) != 0 -> the actor's
 		-- [U6 orig] saved combat_mode (objlist 0x12F1); else solo byte (objlist 0x1C6A) == 0xFF (party mode)
 		-- [U6 orig] -> 1 FOLLOW, otherwise (solo mode) -> 0 NOTHING.
-		if party_is_in_combat_mode() then
-			actor.wt = actor.combat_mode
-		elseif player_is_in_solo_mode() then
-			actor.wt = WT_NOTHING
-		else
-			actor.wt = WT_FOLLOW
-		end
+		actor_u6_reassert_party_state(actor)
 		return true
 	end
 	
@@ -3668,6 +3685,14 @@ function perform_worktype(actor)
    -- [U6 orig] (both through subtract_movement_pts, so the rider/timer modifiers apply). nuvie used to
    -- [U6 orig] subtract 10 only when the points had reached 0.
    local mpts_before = actor.mpts
+
+   -- [U6 orig] dispatcher 0x29BDA head: a party member (status 0x80) that is NOT charmed (obj flag 0x04) goes
+   -- [U6 orig] through remove_charm (0x2B04E) on EVERY dispatch - alignment back to GOOD and worktype back to
+   -- [U6 orig] combat_mode (combat flag set) / NOTHING (solo mode) / FOLLOW (party mode) - before the worktype
+   -- [U6 orig] table lookup. So e.g. a fear/flee worktype on a party member lasts a single dispatch.
+   if actor.in_party == true and actor.charmed == false then
+      actor_u6_reassert_party_state(actor)
+   end
 
    if wt_tbl[actor.wt] == nil then
       subtract_movement_pts(actor, 5)

@@ -126,6 +126,7 @@ class Party {
  void u6_follow_idle(); // U6: the bookkeeping part of follow() without any movement (pass turn)
  void u6_formation_after_teleport(); // U6: original 0x185BE - formation x5 (teleport mode), mpts = dex
  bool u6_formation_step(bool teleport); // U6: one formation update without movement-point cost
+ bool u6_rest_room(MapCoord &loc); // U6: original 3x3 room check for Rest (0x39F44)
  bool move(uint16 dx, uint16 dy, uint8 dz);
  void show(); // Actor::show()
  void hide(); // Actor::hide()
