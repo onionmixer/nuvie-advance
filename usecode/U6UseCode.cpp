@@ -2454,38 +2454,13 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
        // else a spot around the person using it.
        // drop the balloon there, and inflate it.
        
-       uint16 x,y;
-       x=spot.x;
-       y=spot.y;
-       
-       bool dropped=false;
-       for (sint8 iy=-1;iy<2;iy++) // FIXME scan order
-       {
-	 for (sint8 ix=-1;ix<2;ix++) 
-	 {
-	   DEBUG(0,LEVEL_DEBUGGING,"can drop at %d %d?\n",ix,iy); 
-	   if(Game::get_game()->get_map_window()->can_drop_or_move_obj(x+ix,y+iy,balloonist, obj) == MSG_SUCCESS)
-	   {
-	     DEBUG(0,LEVEL_DEBUGGING,"yes, can drop at %d %d.\n",x+ix,y+iy); 
-	     obj_manager->unlink_from_engine(obj);
-	     obj->x=x+ix;
-	     obj->y=y+iy;
-	     obj->z=spot.z;
-	     
-	     dropped=true;
-	     iy=2;ix=2;
-	   }
-	 }
-       }
-       if (!dropped) 
-       {
-// drop on 'spot' instead. 
-	     obj_manager->unlink_from_engine(obj);
-	     obj->x=spot.x;
-	     obj->y=spot.y;;
-	     obj->z=spot.z;
-	     dropped=true;
-       }
+       // [U6 orig] balloon construction 0x33E81: the deflated balloon (0x1A4) is created and moved
+       // [U6 orig] straight onto the leader's square (FUN_194c_1daf(z, leader_y, leader_x, obj)); there is
+       // [U6 orig] no search for a free neighbouring square. (nuvie used to scan the 3x3 around the user.)
+       obj_manager->unlink_from_engine(obj);
+       obj->x=spot.x;
+       obj->y=spot.y;
+       obj->z=spot.z;
        obj->status |= OBJ_STATUS_OK_TO_TAKE;
        obj_manager->add_obj(obj, OBJ_ADD_TOP);
      }

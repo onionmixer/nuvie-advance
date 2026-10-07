@@ -1134,7 +1134,8 @@ function actor_hit(defender, max_dmg, attacker, no_hit_anim)
 	else
 		--object logic here
 		if defender_obj_n == 0x16e then -- tangle vine
-			--FIXME do something with tangle vine. -- I think the message is all that needed added
+			-- [U6 orig] the message exists in the original as "Tangle vine killed!\n" (segment 3D32:208); nothing else
+			-- [U6 orig] is attached to it, so printing it is all that is needed.
 			print("\nTangle vine killed!\n") -- The pod doesn't have this text in the original for some reason
 		elseif defender.stackable == false and defender.qty ~= 0 then
 			hit_anim(defender.x, defender.y)
@@ -3432,6 +3433,10 @@ function actor_wt_unfriendly(actor)
 end
 
 function actor_wt_walk_to_location(actor)
+	-- [U6 orig] schedule walking step (0x291E0 -> walk_cost 0x28F67): charged BEFORE the step from the
+	-- [U6 orig] square the actor stands on: 5 + map tile impedance (tileflag1>>4 unless impassable) + the
+	-- [U6 orig] impedance of the objects on that square; charged even when the step turns out blocked.
+	local step_cost = 5 + map_get_impedence(actor.x, actor.y, actor.z, false)
 	Actor.walk_path(actor)
 	if Actor.is_at_scheduled_location(actor) then
 		actor.wt = actor.sched_wt
@@ -3441,10 +3446,9 @@ function actor_wt_walk_to_location(actor)
 		end
 	end
 
-	-- [U6 orig] wt 0x86 is not in the original dispatch table (default cost 5). The original schedule walking
-	-- [U6 orig] happens under wt 0x83..0x85 (0x295ED) whose step cost (0x29046 -> 0x28F67) is 5 plus terrain
-	-- [U6 orig] impedance, so the exact per-step cost here is still an approximation.
-	subtract_movement_pts(actor, 5) --FIXME what's the movement cost for pathfinding? (see note above)
+	-- [U6 orig] wt 0x86 is not in the original dispatch table; the original schedule walking happens under
+	-- [U6 orig] wt 0x83..0x85 (0x295ED) with the step cost above (walk_cost 0x28F67), applied here per step.
+	subtract_movement_pts(actor, step_cost)
 end
 
 function actor_wt_sleep(actor)

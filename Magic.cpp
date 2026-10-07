@@ -125,11 +125,16 @@ bool Magic::start_new_spell()
 {
   spellbook_obj = book_equipped();
 
-  if (Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) > 0 && !Game::get_game()->has_unlimited_casting())
+  // [U6 orig] Cast command 0x25CEF -> 0x259E6: first the readied-spellbook search ("No spellbook is
+  // [U6 orig] readied." ds:1701), then the no-magic timer (objlist 0x1C10, timer 13: "No magic at this
+  // [U6 orig] time!" ds:166B), then the spell table ("No spells in the spellbook!" ds:1683).
+  if (spellbook_obj == NULL)
+    event->scroll->display_string("\nNo spellbook is readied.\n\n");
+  else if (Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) > 0 && !Game::get_game()->has_unlimited_casting())
   {
 	  event->scroll->display_string("No magic at this time!\n\n");
   }
-  else if (spellbook_obj != NULL)
+  else
   {
     state=MAGIC_STATE_SELECT_SPELL;
     clear_cast_buffer();
@@ -138,8 +143,6 @@ bool Magic::start_new_spell()
     Game::get_game()->get_view_manager()->get_spell_view()->grab_focus();
     return true;
   }
-  else
-    event->scroll->display_string("\nNo spellbook is readied.\n\n");
 
   state=MAGIC_STATE_READY;
   return false;
@@ -258,7 +261,7 @@ bool Magic::cast()
   }
   if (!spells)
   {
-    event->scroll->display_string("\nNo spells in the spellbook.\n"); 
+    event->scroll->display_string("\nNo spells in the spellbook!\n"); // [U6 orig] ds:1683
     return false;
   }
   
@@ -269,18 +272,25 @@ bool Magic::cast()
     return false;
   }
 
+  // [U6 orig] 0x259E6: circle = spell/16 + 1; level (ds:8E4C) < circle -> failure sfx (0x0D) +
+  // [U6 orig] "\n\nYour level is not high enough.\n" (ds:16B3); else magic (ds:9AF5) < circle -> sfx +
+  // [U6 orig] "\n\nNot enough magic points.\n" (ds:16D5); else no castable reagent set -> sfx +
+  // [U6 orig] "\n\nNo Reagents.\n" (ds:16F1); then reagents consumed, magic -= circle,
+  // [U6 orig] mpts -= circle*3 + 10, spell routine 0x25495. Same order and arithmetic here.
   // level of caster sufficient
-  uint8 spell_level=MIN(8,(index/16)+1); 
+  uint8 spell_level=MIN(8,(index/16)+1);
   if (caster->get_level()<spell_level)
   {
-    event->scroll->display_string("\nYour level is not high enough.\n"); 
+    event->scroll->display_string("\nYour level is not high enough.\n");
+    Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_FAILURE);
     return false;
   }
-  
+
   // enough Magic Points available
   if (caster->get_magic()<spell_level)
   {
     event->scroll->display_string("\nNot enough magic points.\n");
+    Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_FAILURE);
     return false;
   }
 
@@ -300,9 +310,7 @@ bool Magic::cast()
     }
   }
     
-  /* TODO check all pre-requisites before continue */
-  // 'spell failed' because of bad luck
-  // anything else?
+  // [U6 orig] no further prerequisites in the original Cast path (no luck roll); verified 2026-10-08.
   
   // consume the reagents and magic points; we checked so they must be there.
   caster->set_magic(caster->get_magic()-spell_level); // add a MAX (0, here?
