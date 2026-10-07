@@ -275,15 +275,48 @@ bool U6Actor::init_silver_serpent()
  if(obj != NULL) //old snake
   gather_snake_objs_from_map(obj, x, y, z);
  else //new snake
-  { //FIXME we need to make long, randomly layed out snakes here!
-   init_new_silver_serpent();
+  { // [U6 orig] layout/length come from the embryo qty when hatching (ActorManager::u6_pending_serpent_qty)
+   init_new_silver_serpent(Game::get_game()->get_actor_manager()->u6_pending_serpent_qty);
   }
  
  return true;
 }
 
-void U6Actor::init_new_silver_serpent()
+/* [U6 orig] egg_spawn 0x366B0:106-135. When the hatched actor is a silver serpent (0x19D) the head gets
+ * frame 0 and quality 0, then body segments i = 0 .. embryo_qty (one more than the embryo's qty byte;
+ * save data has qty 4..8) are created at head + (x_off[i&3], y_off[i&3]) with
+ *   x_off ds:28B1 = {0,-1,-1,0}, y_off ds:28B5 = {1,1,0,0},
+ *   frame = (i == qty ? tail[i&3] : body[i&3]), body ds:28A9 = {13,10,11,12}, tail ds:28AD = {1,3,5,7},
+ * quality = segment number (1..), qty = head actor number. The offsets are relative to the head (not
+ * accumulated), so the snake hatches coiled over four tiles. If a segment cannot be created the previous
+ * one becomes the tail (tail[(i-1)&3]); nuvie's init_surrounding_obj always succeeds.
+ * Without an embryo quantity (embryo_qty < 0: created outside egg hatching) nuvie's old random layout is kept. */
+void U6Actor::init_new_silver_serpent(sint16 embryo_qty)
 {
+ uint16 nx, ny;
+ Obj *obj;
+
+ if(embryo_qty >= 0)
+  {
+   static const sint8 x_off[4] = {0, -1, -1, 0};
+   static const sint8 y_off[4] = {1, 1, 0, 0};
+   static const uint8 body_frame[4] = {13, 10, 11, 12};
+   static const uint8 tail_frame[4] = {1, 3, 5, 7};
+
+   frame_n = 0;
+   set_direction(NUVIE_DIR_N);
+   for(uint16 i = 0; i <= (uint16)embryo_qty; i++)
+    {
+     nx = x + x_off[i & 3];
+     ny = y + y_off[i & 3];
+     init_surrounding_obj(nx, ny, z, OBJ_U6_SILVER_SERPENT, (i == (uint16)embryo_qty ? tail_frame[i & 3] : body_frame[i & 3]));
+     obj = (Obj *)surrounding_objects.back();
+     obj->quality = i + 1; //body segment number
+     obj->qty = id_n; //actor id number
+    }
+   return;
+  }
+
  const struct 
   {
    uint8 body_frame_n;
@@ -293,9 +326,7 @@ void U6Actor::init_new_silver_serpent()
   } movetbl[4] = { {10,1,0,1}, {13,7,1,0}, {12,5,0,-1}, {11,3,-1,0} };
 
  uint8 i,j;
- uint16 nx, ny;
- Obj *obj;
- uint8 length = 4 + NUVIE_RAND() % 5; //FIXME. The original worked out length from qty in the serpent embryo obj.
+ uint8 length = 4 + NUVIE_RAND() % 5; // nuvie layout for serpents not hatched from an egg
 
  nx = x;
  ny = y;

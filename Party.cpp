@@ -998,9 +998,13 @@ bool Party::can_rest(std::string &err_str)
 		else
 			err_str = "-Not while foes are near!";
 	}
-	else if((all_actors = actor_manager->filter_party(actor_manager->filter_distance(actor_manager->get_actor_list(),
+	// [U6 orig] cmd_rest 0x3A1DD -> FUN_39c8_0226 (0x39EA6): any record 0..255 with obj_n != 0, not in the party,
+	// [U6 orig] |dx| < 6 and |dy| < 6 (raw difference, no wrap), same z and obj_n != 430 (riderless horse). No
+	// [U6 orig] vehicle bypass and no alive test. Other games keep nuvie's distance/party filters.
+	else if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 ? actor_manager->u6_rest_others_near(loc)
+	        : ((all_actors = actor_manager->filter_party(actor_manager->filter_distance(actor_manager->get_actor_list(),
 			loc.x,loc.y,loc.z, 5)))
-			&& !all_actors->empty() && !is_in_vehicle())
+			&& !all_actors->empty() && !is_in_vehicle()))
 	{
 		if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
 			err_str = "-Not while others are near!";

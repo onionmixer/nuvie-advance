@@ -515,13 +515,16 @@ bool ObjManager::is_boundary(uint16 x, uint16 y, uint8 level, uint8 boundary_typ
                { check_tile = true; }
              if(tile->dbl_width && obj->x == next_x && obj->y == y)
                 { tile_num--; check_tile = true; }
+             // [U6 orig] map_objects_next_at 0x199FF:74-105: an object anchored at (x,y+1) covers (x,y) with
+             // [U6 orig] tile-1 when only double height, tile-2 when also double width; one anchored at
+             // [U6 orig] (x+1,y+1) covers it with tile-3. Flags are read from the raw (un-animated) tile.
              if(tile->dbl_height && obj->x == x && obj->y == next_y)
-                { tile_num--; check_tile = true; }
+                { tile_num -= (tile->dbl_width ? 2 : 1); check_tile = true; }
              if(obj->x == next_x && obj->y == next_y && tile->dbl_width && tile->dbl_height)
-                { tile_num -= 2; check_tile = true; }
+                { tile_num -= 3; check_tile = true; }
              if(check_tile)
                {
-                tile1 = tile_manager->get_tile(tile_num);
+                tile1 = tile_manager->get_original_tile(tile_num);
                 if(tile1->flags2 & boundary_type) //either TILEFLAG_BOUNDARY or TILEFLAG_MISSILE_BOUNDARY
                   return true;
 

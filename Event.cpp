@@ -1407,7 +1407,7 @@ bool Event::pushTo(sint16 rel_x, sint16 rel_y, bool push_from) {
                         lt,
                         0,
                         game->get_game_type() == NUVIE_GAME_U6 ? NULL
-                                                               : push_obj)) //FIXME should we exclude push_obj for U6 too?
+                                                               : push_obj)) //FIXME should we exclude push_obj for U6 too? (U6 + INTERFACE_NORMAL now takes the u6_move_dest_blocked branch above; this path remains for U6 with other interfaces)
       {
         if (lt.hitObj) {
           if (obj_manager->can_store_obj(lt.hitObj, push_obj)) //if we are moving onto a container.

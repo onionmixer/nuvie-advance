@@ -231,7 +231,12 @@ bool EggManager::spawn_egg(Obj *egg, uint8 hatch_probability)
 				  									actor_manager->toss_actor_get_location(egg->x, egg->y, egg->z, 4, 4, &actor_loc);
 				  	}
 				  	uint8 worktype = get_worktype(obj);
-				  	if(actor_manager->create_temp_actor(obj->obj_n,obj->status,actor_loc.x,actor_loc.y,actor_loc.z,alignment,worktype,&new_actor) && prev_actor)
+				  	// [U6 orig] egg_spawn 0x366B0: a silver serpent hatches with embryo_qty + 1 body segments (U6Actor::init_new_silver_serpent)
+				  	if(gametype == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_SILVER_SERPENT)
+				  		actor_manager->u6_pending_serpent_qty = (sint16)obj->qty;
+				  	bool created = actor_manager->create_temp_actor(obj->obj_n,obj->status,actor_loc.x,actor_loc.y,actor_loc.z,alignment,worktype,&new_actor);
+				  	actor_manager->u6_pending_serpent_qty = -1;
+				  	if(created && prev_actor)
 					{
 				  		/*
 						// try to group actors of the same type first (FIXME: maybe this should use alignment/quality)

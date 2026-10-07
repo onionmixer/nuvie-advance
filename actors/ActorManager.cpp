@@ -66,6 +66,7 @@ ActorManager::ActorManager(Configuration *cfg, Map *m, TileManager *tm, ObjManag
  for(i = 0; i < ACTORMANAGER_MAX_ACTORS; i++)
    actors[i] = NULL;
  temp_actor_offset = 224;
+ u6_pending_serpent_qty = -1;
  init();
 }
 
@@ -1222,6 +1223,24 @@ bool ActorManager::u6_rest_foes_near(MapCoord leader)
    if(a->get_z() != leader.z)
      continue;
    if((uint16)((uint16)(a->get_x() - ox) & mask) < 0x27 && (uint16)((uint16)(a->get_y() - oy) & mask) < 0x27)
+     return true;
+  }
+ return false;
+}
+
+/* [U6 orig] FUN_39c8_0226 (ours 0x39EA6), used by cmd_rest 0x3A1DD before "-Not while others are near!":
+ * for i in 0..255: obj_n != 0 && !(status & 0x80 in party) && |x - leader_x| < 6 && |y - leader_y| < 6
+ * && z == leader z && obj_n != 430 (horse). Raw differences (no map wrap), no alive test. */
+bool ActorManager::u6_rest_others_near(MapCoord leader)
+{
+ for(uint16 i = 0; i < ACTORMANAGER_MAX_ACTORS; i++)
+  {
+   Actor *a = actors[i];
+   if(a->get_obj_n() == 0 || a->is_in_party() || a->get_obj_n() == OBJ_U6_HORSE)
+     continue;
+   if(a->get_z() != leader.z)
+     continue;
+   if(abs((sint32)a->get_x() - (sint32)leader.x) < 6 && abs((sint32)a->get_y() - (sint32)leader.y) < 6)
      return true;
   }
  return false;

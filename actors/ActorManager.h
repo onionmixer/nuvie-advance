@@ -50,6 +50,9 @@ class ActorManager
  bool wait_for_player; // Player's turn; wait until updateActors() is called
  bool combat_movement; // Defines actor movement type (individual/party)
  bool should_clean_temp_actors; // If set, temp actors are cleaned when > 19 tiles from player.
+ public:
+ sint16 u6_pending_serpent_qty; // [U6 orig] embryo qty for a silver serpent being hatched (egg_spawn 0x366B0), -1 otherwise
+ protected:
 
  Map *map;
  Actor *actors[ACTORMANAGER_MAX_ACTORS];
@@ -116,6 +119,7 @@ class ActorManager
   * CHAOTIC, same z, inside the 8-aligned 39x39 box ((c - ((leader_c - 16) & 0x3F8)) & mask) < 0x27
   * (mask 0x3FF surface / 0xFF dungeon). No party, visibility or alive test. */
  bool u6_rest_foes_near(MapCoord leader);
+ bool u6_rest_others_near(MapCoord leader); // [U6 orig] FUN_39c8_0226 (0x39EA6), see ActorManager.cpp
  void enable_temp_actor_cleaning(bool value) { should_clean_temp_actors = value; }
 
  protected:
