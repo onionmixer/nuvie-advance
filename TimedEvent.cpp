@@ -816,6 +816,9 @@ TimedRest::TimedRest(uint8 hours, Actor *who_will_guard, Obj *campfire_obj)
     lookout = who_will_guard;
     campfire = campfire_obj;
     number_that_had_food = 0;
+    rest_hours = hours;
+    ambushed = 0;
+    first_without_food = -1;
 }
 
 /* This is the only place we know that the TimedAdvance has completed. */
@@ -825,13 +828,23 @@ TimedRest::~TimedRest()
     assert(campfire != 0);
     campfire->frame_n = 0; // extinguish campfire
 
+    // [U6 orig] cmd_rest 0x3A1DD:242-248: heal only when hours > 3, the rest counter (objlist 0x1BF2) is 0 and
+    // [U6 orig] no ambush happened; members with roster index below the first one without food, guard excluded;
+    // [U6 orig] FUN_39c8_0467 (0x3A0E7): diff = max-hp (1 -> 2), heal = rand(0..diff/2) + diff/2 (inclusive),
+    // [U6 orig] clamped to max, and the member's magic is set to its maximum even when hp was full. Then every
+    // [U6 orig] member gets moves = dex; an ambush without a guard leaves the sleepers asleep (status |= 4).
+    bool u6 = (Game::get_game()->get_game_type() == NUVIE_GAME_U6);
     bool can_heal = (Game::get_game()->get_clock()->get_rest_counter() == 0); //only heal once every 12 hours.
+    if(u6 && (rest_hours <= 3 || ambushed != 0))
+        can_heal = false;
+    sint16 heal_limit = u6 ? (first_without_food < 0 ? (sint16)party->get_party_size() : first_without_food)
+                           : (sint16)number_that_had_food;
 
     for(int s=0; s<party->get_party_size(); s++)
     {
     	Actor *actor = party->get_actor(s);
 
-        if(can_heal && actor->is_sleeping() && s < number_that_had_food)
+        if(can_heal && (u6 ? actor != lookout : actor->is_sleeping()) && s < heal_limit)
         {
         	//heal actors.
         	uint8 hp_diff = actor->get_maxhp() - actor->get_hp();
@@ -840,12 +853,23 @@ TimedRest::~TimedRest()
         		if(hp_diff == 1)
         			hp_diff = 2;
 
-        		actor->set_hp(actor->get_hp() + NUVIE_RAND()%(hp_diff/2) + hp_diff/2);
+        		uint16 heal = u6 ? (NUVIE_RAND() % (hp_diff/2 + 1) + hp_diff/2) : (NUVIE_RAND()%(hp_diff/2) + hp_diff/2);
+        		uint16 new_hp = actor->get_hp() + heal;
+        		if(new_hp > actor->get_maxhp())
+        			new_hp = actor->get_maxhp();
+        		actor->set_hp((uint8)new_hp);
         		scroll->display_fmt_string("%s has healed.\n", actor->get_name());
         	}
-
+        	if(u6)
+        		actor->set_magic(actor->get_maxmagic());
         }
         party->get_actor(s)->revert_worktype(); // "wake up"
+        if(u6)
+        {
+            actor->set_moves_left(actor->get_dexterity()); // [U6 orig] 0x3A1DD:235-237
+            if(ambushed == 2 && actor != lookout)
+                actor->set_asleep(true); // [U6 orig] 0x3A1DD:228-231: nobody kept watch, the sleepers stay asleep
+        }
     }
 
     if(can_heal)
@@ -867,7 +891,7 @@ void TimedRest::timed(uint32 evtime)
             if(print_message == 0)
                 bard_play(); // Iolo plays a tune.
             else if(print_message <= party->get_party_size())
-                eat(party->get_actor(print_message-1)); // print each person's message
+                eat(party->get_actor(print_message-1), print_message-1); // print each person's message
             else
             {
                 sleeping = true; // finished eating
@@ -878,16 +902,41 @@ void TimedRest::timed(uint32 evtime)
     }
     else // sleeping
     {
+        uint16 steps_before = minutes / 10;
         TimedAdvance::timed(evtime);
         for(int s=0; s<party->get_party_size(); s++)
             party->get_actor(s)->update_time(); // checks status effects
 
-        // FIXME: chance for random enemies to attack
+        // [U6 orig] cmd_rest 0x3A1DD:192-214: the rest runs in 10-minute steps it = 0..hours*6-1; after each step
+        // [U6 orig] with (it & 5) == 0, rand(1..64) == 1 and a successful ambush (Party::u6_rest_ambush) the rest
+        // [U6 orig] ends: "You hear something." when a guard is awake (local_6 = 1), otherwise the party sleeps on
+        // [U6 orig] (local_6 = 2). TimedAdvance batches several minutes per call, so every 10-minute boundary k
+        // [U6 orig] crossed by this call is tested as step it = k - 1 (the minutes already advanced past the
+        // [U6 orig] ambush boundary in the same batch are a small approximation).
+        if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && ambushed == 0)
+        {
+            uint16 steps_after = minutes / 10;
+            for(uint16 k = steps_before + 1; k <= steps_after && ambushed == 0; k++)
+            {
+                uint16 it = k - 1;
+                if((it & 5) == 0 && (NUVIE_RAND() % 64) == 0 && party->u6_rest_ambush())
+                {
+                    if(lookout)
+                    {
+                        scroll->display_string("\nYou hear something.\n");
+                        ambushed = 1;
+                    }
+                    else
+                        ambushed = 2;
+                    stop();
+                }
+            }
+        }
     }
 }
 
 /* Check if party has any food, and consume it, allowing the actor to heal. */
-void TimedRest::eat(Actor *actor)
+void TimedRest::eat(Actor *actor, uint8 member_num)
 {
     Obj *food = actor->inventory_get_food(); // search actor's inventory first
     if(!food)
@@ -900,7 +949,11 @@ void TimedRest::eat(Actor *actor)
         number_that_had_food++;
     }
     else
+    {
         scroll->display_fmt_string("%s has no food.\n", actor->get_name());
+        if(first_without_food < 0)
+            first_without_food = member_num; // [U6 orig] 0x3A1DD:150-152 local_10: first member without food
+    }
 }
 
 /* Look for a bard in the party and have them play a tune. */
@@ -923,7 +976,11 @@ void TimedRest::sleep()
     // FIXME: changing to SLEEP worktype should automatically do this
     for(int b=0; b<party->get_party_size(); b++)
         if(party->get_actor(b)->get_obj_n() == OBJ_U6_MUSICIAN_PLAYING)
+        {
             party->get_actor(b)->morph(OBJ_U6_MUSICIAN);
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+                break; // [U6 orig] 0x3A1DD:167-173 restores only the first playing musician
+        }
 
     for(int s=0; s<party->get_party_size(); s++)
     {

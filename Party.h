@@ -188,6 +188,7 @@ class Party {
  void rest_gather();
  void rest_sleep(uint8 hours, sint16 guard);
  bool can_rest(std::string &err_str);
+ bool u6_rest_ambush(); // [U6 orig] FUN_39c8_0309 (0x39F89): spawn 1..8 hostile animals around the camp
 
  void set_combat_target(uint8 member_num, Actor *target);
  void set_combat_target(uint8 member_num, MapCoord target);

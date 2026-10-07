@@ -1025,6 +1025,60 @@ bool Party::can_rest(std::string &err_str)
 	return false;
 }
 
+/* [U6 orig] FUN_39c8_0309 (ours 0x39F89, 119 instructions; Ghidra's export of it is corrupt, read from IDA):
+ *   type = {WOLF 351, SNAKE 358, GIANT_RAT 342, GREMLIN 353}[rand(0..3)]; n = rand(1..8); hit = 0
+ *   for each of n: a = create_temp_actor(z, 0, 0, type)        (stats from the actor type table)
+ *       up to 8 tries: d = rand(0..3), r = rand(0..10):
+ *           d=0: x = lx-6,   y = ly+r-6 | d=1: x = lx+r-6, y = ly-7 | d=2: x = lx+7, y = ly+r-6 | d=3: x = lx+r-6, y = ly+6
+ *           stop when can_move_to(y, x, a)
+ *       no spot -> delete a; else obj_move_to(z, y, x, a), alignment = EVIL, worktype = 8 (ASSAULT), hit = 1
+ *   return hit
+ * nuvie: Actor::check_move stands in for can_move_to(actor). */
+bool Party::u6_rest_ambush()
+{
+ static const uint16 types[4] = { OBJ_U6_WOLF, OBJ_U6_SNAKE, OBJ_U6_GIANT_RAT, OBJ_U6_GREMLIN };
+ MapCoord loc = game->get_player()->get_actor()->get_location();
+ uint16 type = types[NUVIE_RAND() % 4];
+ uint8 count = NUVIE_RAND() % 8 + 1;
+ bool hit = false;
+
+ for(uint8 c = 0; c < count; c++)
+  {
+   Actor *a = NULL;
+   if(!actor_manager->create_temp_actor(type, 0, 0, 0, loc.z, ACTOR_ALIGNMENT_EVIL, 8, &a) || a == NULL)
+     continue;
+   bool placed = false;
+   uint16 x = 0, y = 0;
+   for(uint8 attempt = 0; attempt < 8 && !placed; attempt++)
+    {
+     uint8 d = NUVIE_RAND() % 4;
+     sint16 r = NUVIE_RAND() % 11;
+     sint16 sx, sy;
+     switch(d)
+      {
+       case 0:  sx = loc.x - 6;     sy = loc.y + r - 6; break;
+       case 1:  sx = loc.x + r - 6; sy = loc.y - 7;     break;
+       case 2:  sx = loc.x + 7;     sy = loc.y + r - 6; break;
+       default: sx = loc.x + r - 6; sy = loc.y + 6;     break;
+      }
+     x = WRAPPED_COORD(sx, loc.z);
+     y = WRAPPED_COORD(sy, loc.z);
+     if(a->check_move(x, y, loc.z))
+       placed = true;
+    }
+   if(!placed)
+    {
+     actor_manager->clear_actor(a);
+     continue;
+    }
+   a->move(x, y, loc.z, ACTOR_FORCE_MOVE);
+   a->set_alignment(ACTOR_ALIGNMENT_EVIL);
+   a->set_worktype(8);
+   hit = true;
+  }
+ return hit;
+}
+
 bool Party::is_horsed()
 {
     for(int p=0; p<num_in_party; p++)
