@@ -5,18 +5,23 @@ magic_casting_fade_effect()
 if obj == nil then magic_no_effect() return end
 
 if obj.obj_n >= 297 and obj.obj_n <= 300 then
-   if obj.frame_n <= 7 then
-      if obj.frame_n <= 3 then
-         print("\nCan't (Un)lock an opened door\n")
-      else
-          --FIXME need to handle a door which is already magically locked.
-         if obj.frame_n >= 5 and obj.frame_n <= 7 then
-            obj.frame_n = obj.frame_n + 8
-            print("\nmagically locked!\n")
-         end
-      end
-      magic_success()
+   -- [U6 orig] door lock routine 0x320D4 called with the magic_lock flag (spell dispatcher 0x22EB4 case 36,
+   -- [U6 orig] args (0,1,0,door)): frames 0-3 (open) "Can't (Un)lock an opened door"; 4-7 (closed)
+   -- [U6 orig] "magically locked!" + frame^8 (-> 12-15); 8-11 (key locked) "magically locked!" + frame^4
+   -- [U6 orig] (-> 12-15); 12-15 (magically locked) "magically locked!" with no change. The spell result
+   -- [U6 orig] stays 0, which prints the generic Success.
+   if obj.frame_n <= 3 then
+      print("\nCan't (Un)lock an opened door\n")
+   elseif obj.frame_n <= 7 then
+      obj.frame_n = obj.frame_n + 8
+      print("\nmagically locked!\n")
+   elseif obj.frame_n <= 11 then
+      obj.frame_n = obj.frame_n + 4
+      print("\nmagically locked!\n")
+   else
+      print("\nmagically locked!\n")
    end
+   magic_success()
 elseif obj.obj_n == 0x62 and (obj.frame_n == 1 or obj.frame_n == 2) then
 	obj.frame_n = 3
 	print("\nmagically locked!\n")

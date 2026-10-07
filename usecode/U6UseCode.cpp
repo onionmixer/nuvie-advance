@@ -914,8 +914,12 @@ bool U6UseCode::use_vortex_cube(Obj *obj, UseCodeEvent ev)
  MapCoord player_location = player->get_actor()->get_location();
  codex = obj_manager->find_obj(player_location.z, OBJ_U6_CODEX, 128); // 128 = codex's book id
 
- if(Game::get_game()->doubleclick_opens_containers() && (obj->is_in_inventory() || !codex
-     || abs(player_location.x - codex->x) > 11 || abs(player_location.y - codex->y) > 11)) //FIXME this should probably be mapwindow size)
+ // [U6 orig] FUN_2f69_5fac (0x3563C): the cube works only when the Codex (obj 59) sits at (0x39B,0x353,0),
+ // [U6 orig] the lenses at (0x399,0x353,0)/(0x39D,0x353,0) and the leader is within +-5 of (0x39B,0x353)
+ // [U6 orig] on each axis (0x396..0x3A0, 0x34E..0x358). nuvie used < 11 around the found Codex.
+ bool codex_in_place = (codex && codex->x == 0x399 + 2 && codex->y == 0x353 && codex->z == 0);
+ bool near_codex = codex_in_place && abs((sint16)player_location.x - 0x39b) <= 5 && abs((sint16)player_location.y - 0x353) <= 5;
+ if(Game::get_game()->doubleclick_opens_containers() && (obj->is_in_inventory() || !near_codex)) // nuvie UI policy
  {
     game->get_view_manager()->open_container_view(obj);
     return true;
@@ -925,8 +929,8 @@ bool U6UseCode::use_vortex_cube(Obj *obj, UseCodeEvent ev)
     britannian_lens = obj_manager->find_obj(player_location.z, OBJ_U6_BRITANNIAN_LENS, 0, OBJ_NOMATCH_QUALITY);
     gargoyle_lens = obj_manager->find_obj(player_location.z, OBJ_U6_GARGOYLE_LENS, 0, OBJ_NOMATCH_QUALITY);
         
-    // make sure the player is close to the codex
-    if(codex && abs(player_location.x - codex->x) < 11 && abs(player_location.y - codex->y) < 11) //FIXME this should probably be mapwindow size
+    // make sure the player is close to the codex ([U6 orig] fixed position, +-5 on each axis)
+    if(near_codex)
       {
        // check that the lenses are in the correct place.
        if(britannian_lens && gargoyle_lens && 

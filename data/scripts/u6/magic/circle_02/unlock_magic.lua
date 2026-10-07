@@ -4,7 +4,10 @@ magic_casting_fade_effect()
 
 if obj == nil then magic_no_effect() return end
 
-if obj.obj_n >= 297 and obj.obj_n <= 300 and obj.frame_n >= 13 then --magically locked door
+-- [U6 orig] spell dispatcher 0x22EB4 case 23: doors with frame & 0xC == 0xC (12-15) -> door routine 0x320D4
+-- [U6 orig] with the magic_unlock flag: "unlocked!" + frame^8 (-> 4-7); chests frame 3 -> 1; anything else
+-- [U6 orig] result 2 (No effect). nuvie used frame >= 13 and so missed frame 12.
+if obj.obj_n >= 297 and obj.obj_n <= 300 and obj.frame_n >= 12 then --magically locked door
 	obj.frame_n = obj.frame_n - 8
 	return print("\nunlocked!\n");
 elseif obj.obj_n == 0x62 and obj.frame_n == 3 then --magically locked chest
