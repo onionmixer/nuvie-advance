@@ -532,11 +532,15 @@ bool TileManager::loadAnimData()
    animdata.shift_values[i] = file.read1();
   }
 
-  for(i=0;i<32;i++) // FIXME: any data on which tiles don't start as animated?
+  // [U6 orig] u6_load_savegame 0x14A6A:71-82: every animdata entry starts playing (flag 1) except the
+  // [U6 orig] ones whose tile is basetile[236] (bell, 862), basetile[288] (crank, 1009) or basetile[293]
+  // [U6 orig] (chain, 1020) - exactly this list. Flag 2 in the original is the reverse-direction loop
+  // [U6 orig] (0x12023), toggled by sub_11FF9(flag, tile).
+  for(i=0;i<32;i++)
   {
    animdata.loop[i] = 0; // loop forwards
    if((game_type == NUVIE_GAME_U6 &&
-      (animdata.tile_to_animate[i] == 862 // Crank
+      (animdata.tile_to_animate[i] == 862 // Bell (basetile of obj 236)
       || animdata.tile_to_animate[i] == 1009 // Crank
       || animdata.tile_to_animate[i] == 1020)) // Chain
       || (game_type == NUVIE_GAME_MD
