@@ -1424,7 +1424,11 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
    -- [U6 orig] sub_1EABC = ours 0x2D04C combat_resolve_target_index (Ghidra FUN_2aff_205c). Original: idx = f(target):
    -- [U6 orig]   if obj_n(target)==425 HYDRA_BODY: find HYDRA(374) actor at body pos minus frame offset table (ds:1A2/ds:1AA) via map_objects_first_at(party_leader_z,y,x) and return it;
    -- [U6 orig]   if obj_n>=426 or in {411 DRAGON,412 SHIP,413 SILVER_SERPENT} and idx>=0x100: return multitile_find_head(idx) (ours 0x19613); else return target unchanged.
-   -- [U6 orig]   Effect: damage/effects below are applied to the resolved index (hydra head). nuvie skips this step. See reverse/notes/combat.md, docs/gaps/combat-ai.md
+   -- [U6 orig]   Effect: damage/effects below are applied to the resolved index (hydra head).
+   -- [U6 orig]   nuvie equivalent: body tiles are surrounding Objs with quality = actor id (U6Actor::init_surrounding_obj)
+   -- [U6 orig]   and map_get_actor() resolves them via ActorManager::get_actor(..., inc_surrounding_objs=true); the
+   -- [U6 orig]   original offset tables ds:1A2/ds:1AA match init_hydra's 8 placements exactly (verified 2026-10-07).
+   -- [U6 orig]   Only the foe==nil -> map_get_obj() path above (line ~1356) could still target the body Obj. See docs/gaps/combat-ai.md
    --FIXME run unknown func sub_1EABC here.
    local player_loc = player_get_location()  
 
