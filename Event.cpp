@@ -1317,7 +1317,13 @@ bool Event::pushTo(sint16 rel_x, sint16 rel_y, bool push_from) {
     return true;
   }
   CanDropOrMoveMsg can_move_check;
-  if (push_obj && (can_move_check = map_window->can_drop_or_move_obj(to.x, to.y, player->get_actor(), push_obj))
+  // [U6 orig] cmd_move 0x23E67 has no destination range/line test besides move_dest_blocked() (handled in the
+  // [U6 orig] U6 branch below); can_drop_or_move_obj (range 5, lineTest, container insertion) is nuvie's rule
+  // [U6 orig] and would mask it, so it is skipped for U6 + INTERFACE_NORMAL objects (docs/plan/11 F8d-2).
+  bool u6_normal_move = (game->get_game_type() == NUVIE_GAME_U6 && map_window->get_interface() == INTERFACE_NORMAL
+                         && !push_actor);
+  if (push_obj && !u6_normal_move
+      && (can_move_check = map_window->can_drop_or_move_obj(to.x, to.y, player->get_actor(), push_obj))
       != MSG_SUCCESS) {
 //        scroll->display_string("Blocked.\n");  // using text from can_drop_or_move_obj
     map_window->display_can_drop_or_move_msg(can_move_check, "");
@@ -1526,20 +1532,9 @@ bool Event::pushFrom(MapCoord target) {
     endAction(true);
     return false;
   }
-  if (push_obj && game->get_game_type() == NUVIE_GAME_U6) {
-    // [U6 orig] cmd_move 0x23E67: `obj_weight_tbl[obj_n] == 0` -> "\nNot Possible\n" (immovable objects),
-    // [U6 orig] tested right after target selection (before the direction prompt). nuvie used to turn such
-    // [U6 orig] targets into "nothing."; keep that for other games below.
-    if (obj_manager->get_obj_weight_unscaled(push_obj->obj_n) == 0
-        && !(push_actor && push_actor->is_visible())) {
-      scroll->display_string(obj_manager->look_obj(push_obj));
-      scroll->display_string("\n\nNot Possible\n");
-      endAction(true);
-      return false;
-    }
-  } else if (push_obj
+  if (push_obj && game->get_game_type() != NUVIE_GAME_U6
       && (obj_manager->get_obj_weight(push_obj, OBJ_WEIGHT_EXCLUDE_CONTAINER_ITEMS) == 0))
-    push_obj = NULL;
+    push_obj = NULL; // nuvie: immovable objects count as "nothing." (U6 handles weight 0 below)
 
   if (push_actor && push_actor->is_visible()) {
     scroll->display_string(push_actor->get_name());
@@ -1553,6 +1548,43 @@ bool Event::pushFrom(MapCoord target) {
     return false;
   }
 
+  if (game->get_game_type() == NUVIE_GAME_U6) {
+    // [U6 orig] cmd_move = ours 0x23E67 (Ghidra FUN_210c_2da7). After printing the target's name plus "\n" it
+    // [U6 orig] runs, in this order (docs/plan/11 F8d/F8e, reverse/notes/commands.md):
+    // [U6 orig]  1. idx < 0x100 (any actor, including the player) -> "\n%s\n" with message 14 "No effect";
+    // [U6 orig]  2. los_range_check(0x17F, 8, &y, &x, leader) == 0 -> "\n%s\n" with message 16 "Blocked"
+    // [U6 orig]     (range table ds:196C <= 8, no missile boundary on the path, adjacent windows excepted;
+    // [U6 orig]     the target itself may be a boundary) -- there is no adjacency requirement;
+    // [U6 orig]  3. CRANK(288)/LEVER(268) -> the handlers 0x339CD/0x33B09 that the Use command also calls;
+    // [U6 orig]  4. obj_weight_tbl[obj_n] == 0 -> "\nNot Possible\n";
+    // [U6 orig]  5. "Direction-" prompt (then move_dest_blocked, see pushTo).
+    // [U6 orig] No actor push and no random chance exist in the original; those stay for other games below.
+    scroll->display_string("\n");
+    if (push_actor) {
+      scroll->display_string("\nNo effect\n");
+      endAction(true);
+    } else if (map_window->get_interface() == INTERFACE_NORMAL
+               && !game->get_game_map()->u6_los_range_check(from.x, from.y, target.x, target.y, from.z, 8)) {
+      scroll->display_string("\nBlocked\n");
+      endAction(true);
+    } else if (map_window->get_interface() != INTERFACE_NORMAL
+               && !map_window->can_get_obj(player->get_actor(), push_obj)) {
+      scroll->display_string("\nCan't reach it\n"); // nuvie-only interfaces keep their own reach rule
+      endAction(true);
+    } else if (push_obj->obj_n == OBJ_U6_CRANK || push_obj->obj_n == OBJ_U6_LEVER) {
+      // [U6 orig] Move on a crank/lever is the Use action (shared handlers; cmd_use 0x201EB:1078/1120).
+      bool display_prompt = usecode->use_obj(push_obj, player->get_actor());
+      if (mode == MOVE_MODE && usecode->get_running_script() == NULL) // UseCode may have changed the mode
+        endAction(display_prompt);
+    } else if (obj_manager->get_obj_weight_unscaled(push_obj->obj_n) == 0) {
+      scroll->display_string("\nNot Possible\n");
+      endAction(true);
+    } else {
+      get_direction(MapCoord(target.x, target.y), "\nTo ");
+    }
+    return true;
+  }
+
   if (from.distance(target) > 1 && !script->call_is_ranged_select(MOVE)
       && map_window->get_interface() == INTERFACE_NORMAL) {
     scroll->display_string("\n\nOut of range!\n");
@@ -1561,13 +1593,6 @@ bool Event::pushFrom(MapCoord target) {
       && ((push_obj && !map_window->can_get_obj(player->get_actor(), push_obj))
           || (push_actor && !can_get_to_actor(push_actor, target.x, target.y)))) {
     scroll->display_string("\n\nCan't reach it\n");
-    endAction(true);
-  } else if (push_actor && game->get_game_type() == NUVIE_GAME_U6) {
-    // [U6 orig] cmd_move = ours 0x23E67 (Ghidra FUN_210c_2da7): after target selection the original
-    // [U6 orig] tests `idx < 0x100` (any actor, including the player) and prints "\n%s\n" with message
-    // [U6 orig] table entry 14 "No effect", then returns. There is no actor-push and no random chance
-    // [U6 orig] in the original Move command; the 50% push below stays reachable only for other games.
-    scroll->display_string("\nNo effect\n\n");
     endAction(true);
   } else {
     get_direction(MapCoord(target.x, target.y), "\nTo ");
