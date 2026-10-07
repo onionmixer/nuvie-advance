@@ -1421,6 +1421,10 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
       dmg = 1
    end
    
+   -- [U6 orig] sub_1EABC = ours 0x2D04C combat_resolve_target_index (Ghidra FUN_2aff_205c). Original: idx = f(target):
+   -- [U6 orig]   if obj_n(target)==425 HYDRA_BODY: find HYDRA(374) actor at body pos minus frame offset table (ds:1A2/ds:1AA) via map_objects_first_at(party_leader_z,y,x) and return it;
+   -- [U6 orig]   if obj_n>=426 or in {411 DRAGON,412 SHIP,413 SILVER_SERPENT} and idx>=0x100: return multitile_find_head(idx) (ours 0x19613); else return target unchanged.
+   -- [U6 orig]   Effect: damage/effects below are applied to the resolved index (hydra head). nuvie skips this step. See reverse/notes/combat.md, docs/gaps/combat-ai.md
    --FIXME run unknown func sub_1EABC here.
    local player_loc = player_get_location()  
 
@@ -1887,12 +1891,15 @@ function actor_update_all()
          if selected_actor.wt ~= WT_PLAYER and selected_actor.wt ~= WT_FOLLOW then
             --dgb("perform_worktype("..selected_actor.name.."("..selected_actor.actor_num..") dex = "..selected_actor.dex.." mpts = "..selected_actor.mpts..").\n")
             perform_worktype(selected_actor)
+            -- [U6 orig] sub_1C34A = ours 0x2A8DA (Ghidra FUN_25d7_4e0a). Not yet analysed.
             --sub_1C34A() --update map window??
             if selected_actor.wt > 1 and selected_actor.wt < 0x10 then
+               -- [U6 orig] objlist_ptr_unk_18f1 = file 0x18F1, heap buffer via far ptr ds:342F (ours 0x40C7F). Original uses byte[actor] as target actor index OR movement-path slot index depending on context (Ghidra FUN_2aff_0a4e:16 vs FUN_25d7_2d37:152). Not implemented in nuvie.
                --FIXME targetting?? do *(&objlist_ptr_unk_18f1 + actor_num) = actor_num
             end
          end
          
+         -- [U6 orig] sub_4726 = ours 0x12CB6 (Ghidra FUN_11fb_0d26, 0x17 bytes). Not yet analysed.
          --sub_4726()
       end
 
@@ -2364,6 +2371,7 @@ function caught_by_guard(actor)
    
    if var_6 == "Y" then
       print("es\n\nThe guard strikes thee unconscious!\n\nThou dost awaken to...\n")
+      -- [U6 orig] sub_2ACA1 = ours 0x39231 (Ghidra FUN_3789_09a1, 0x24 bytes). Not yet analysed.
       --sub_2ACA1()
       
       fade_out()
@@ -2383,6 +2391,7 @@ function caught_by_guard(actor)
    
       for party_actor in party_members() do 
          for var_4 in actor_inventory(party_actor, true) do -- recursively search containers in inventory.
+            -- [U6 orig] sub_CC5E = ours 0x1B1EE (Ghidra FUN_194c_1d2e, 0x32 bytes). objlist_obj_flags = file 0x000 (ds:A0AB); &0x18 = position type container/inventory.
             --if((*(var_4 + objlist_obj_flags) & 0x18) == 0 || sub_CC5E(var_4, *(di + objlist_party_roster)) == 0)
             --   break
    
@@ -2408,6 +2417,7 @@ function caught_by_guard(actor)
       fade_in()
       
    --[[
+      -- [U6 orig] word_31D08 = ours 0x40298 (ds:2A48); sub_E5F2 = ours 0x1CB82 (Ghidra FUN_194c_33ca, 0x45B bytes); sub_46DC = ours 0x12C6C (FUN_11fb_0cdc, xref-heavy). Not yet analysed.
       word_31D08 = 1
       sub_E5F2()
       music_play_song()
@@ -3035,6 +3045,7 @@ function actor_wt_combat_stationary(actor)
 
       local target_x = rand(0, 8) + actor.x - 4
       local target_y = rand(0, 8) + actor.y - 4
+-- [U6 orig] sub_1D351 = ours 0x2B8E1 (Ghidra FUN_2aff_0af1, 0x92 bytes). Not yet analysed.
 --      local g_obj = sub_1D351(actor, target_x, target_y)
       local target_actor = map_get_actor(target_x, target_y, actor.z)
 
@@ -3477,6 +3488,7 @@ function actor_find_target(actor)
 end
 
 --FIXME this is a line of sight check for combat.
+-- [U6 orig] sub_1D59F = ours 0x2BB2F (Ghidra FUN_2aff_0b3f, 0x5A bytes): combat line-of-sight check. Compare this Lua port against reverse/export/game/ghidra/2BB2F_FUN_2aff_0b3f.c
 function sub_1D59F(actor, target_x, target_y, weapon_obj)
    return map_can_reach_point(actor.x, actor.y, target_x, target_y, actor.z)
 end

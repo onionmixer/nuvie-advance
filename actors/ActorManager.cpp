@@ -120,6 +120,7 @@ bool ActorManager::load(NuvieIO *objlist)
 
  config->value("config/GameType",game_type);
 
+ // [U6 orig] file 0x100 -> ds:6828 (0x44078), 3B x 256: x=b1|(b2&3)<<8, y=b2>>2|(b3&0xF)<<6, z=b3>>4. Same packing as objiter_pos_key ds:06F8.
  objlist->seek(0x100); // Start of Actor position info
  if(game_type == NUVIE_GAME_U6)
     temp_actor_offset = 203;
@@ -172,6 +173,7 @@ bool ActorManager::load(NuvieIO *objlist)
 
  // Object flags.
 
+ // [U6 orig] file 0x000 -> ds:A0AB (0x478FB) obj_flags; original skips objects with (flags & 0x18) in map_objects_next_at (in container/inventory).
  objlist->seek(0x000);
 
  for(i=0; i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -181,6 +183,7 @@ bool ActorManager::load(NuvieIO *objlist)
  
  // Actor status flags.
  
+ // [U6 orig] file 0x800 -> ds:9FAB (0x477FB) status_flags
  objlist->seek(0x800);
  
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -191,6 +194,7 @@ bool ActorManager::load(NuvieIO *objlist)
 
  //old obj_n & frame_n values
  
+ // [U6 orig] U6: file 0x15F1 -> heap buffer via far ptr ds:8C30 (0x46480), 2B x 256: base obj_n(10)|old frame(6)
  objlist->seek(game_type == NUVIE_GAME_U6 ? 0x15f1 : 0x16f1);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -217,6 +221,7 @@ bool ActorManager::load(NuvieIO *objlist)
    }
  // Strength
 
+ // [U6 orig] file 0x900 -> ds:8C4A (0x4649A) STR
  objlist->seek(0x900);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -226,6 +231,7 @@ bool ActorManager::load(NuvieIO *objlist)
 
  // Dexterity
 
+ // [U6 orig] file 0xA00 -> ds:3316 (0x40B66) DEX
  objlist->seek(0xa00);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -235,6 +241,7 @@ bool ActorManager::load(NuvieIO *objlist)
 
  // Intelligence
 
+ // [U6 orig] file 0xB00 -> ds:3433 (0x40C83) INT
  objlist->seek(0xb00);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -244,6 +251,7 @@ bool ActorManager::load(NuvieIO *objlist)
 
   // Experience
 
+ // [U6 orig] file 0xC00 -> ds:9BF5 (0x47445) EXP, 2B x 256
  objlist->seek(0xc00);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -253,6 +261,7 @@ bool ActorManager::load(NuvieIO *objlist)
 
  // Health
 
+ // [U6 orig] file 0xE00 -> ds:66E4 (0x43F34) HP
  objlist->seek(0xe00);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -262,6 +271,7 @@ bool ActorManager::load(NuvieIO *objlist)
 
  // Experience Level
 
+ // [U6 orig] file 0xFF1 -> heap via far ptr ds:8E4C (0x4669C) level
  objlist->seek(0xff1);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -272,6 +282,7 @@ bool ActorManager::load(NuvieIO *objlist)
 
  // Combat mode
 
+ // [U6 orig] U6: file 0x12F1 -> heap via far ptr ds:9E35 (0x47685) combat mode
  objlist->seek(0x12f1);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -287,6 +298,7 @@ bool ActorManager::load(NuvieIO *objlist)
 
  // Magic Points
 
+ // [U6 orig] U6: file 0x13F1 -> ds:9AF5 (0x47345) MP
  objlist->seek(0x13f1);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -341,6 +353,7 @@ bool ActorManager::load(NuvieIO *objlist)
 
  // Current Worktype
 
+ // [U6 orig] file 0x11F1 -> heap via far ptr ds:3544 (0x40D94) current worktype. NOTE original also loads file 0x10F1 (schedule-entry index, far ptr ds:9491) and 0x600 (qty/quality word, ds:4EE4), which nuvie does not read here.
  objlist->seek(0x11f1);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -412,6 +425,7 @@ bool ActorManager::save(NuvieIO *objlist)
 
  // Strength
 
+ // [U6 orig] file 0x900 -> ds:8C4A (0x4649A) STR
  objlist->seek(0x900);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -421,6 +435,7 @@ bool ActorManager::save(NuvieIO *objlist)
 
  // Dexterity
 
+ // [U6 orig] file 0xA00 -> ds:3316 (0x40B66) DEX
  objlist->seek(0xa00);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -430,6 +445,7 @@ bool ActorManager::save(NuvieIO *objlist)
 
  // Intelligence
 
+ // [U6 orig] file 0xB00 -> ds:3433 (0x40C83) INT
  objlist->seek(0xb00);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -439,6 +455,7 @@ bool ActorManager::save(NuvieIO *objlist)
 
   // Experience
 
+ // [U6 orig] file 0xC00 -> ds:9BF5 (0x47445) EXP, 2B x 256
  objlist->seek(0xc00);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -448,6 +465,7 @@ bool ActorManager::save(NuvieIO *objlist)
 
  // Health
 
+ // [U6 orig] file 0xE00 -> ds:66E4 (0x43F34) HP
  objlist->seek(0xe00);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -457,6 +475,7 @@ bool ActorManager::save(NuvieIO *objlist)
 
  // Experience Level
 
+ // [U6 orig] file 0xFF1 -> heap via far ptr ds:8E4C (0x4669C) level
  objlist->seek(0xff1);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -467,6 +486,7 @@ bool ActorManager::save(NuvieIO *objlist)
 
  // Combat mode
 
+ // [U6 orig] U6: file 0x12F1 -> heap via far ptr ds:9E35 (0x47685) combat mode
  objlist->seek(0x12f1);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -482,6 +502,7 @@ bool ActorManager::save(NuvieIO *objlist)
 
  // Magic Points
 
+ // [U6 orig] U6: file 0x13F1 -> ds:9AF5 (0x47345) MP
  objlist->seek(0x13f1);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
@@ -550,6 +571,7 @@ bool ActorManager::save(NuvieIO *objlist)
 */
  // Current Worktype
 
+ // [U6 orig] file 0x11F1 -> heap via far ptr ds:3544 (0x40D94) current worktype. NOTE original also loads file 0x10F1 (schedule-entry index, far ptr ds:9491) and 0x600 (qty/quality word, ds:4EE4), which nuvie does not read here.
  objlist->seek(0x11f1);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)

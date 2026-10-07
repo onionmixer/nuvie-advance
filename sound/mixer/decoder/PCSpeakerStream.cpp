@@ -398,6 +398,7 @@ Audio::AudioStream *makePCSpeakerMagicCastingP2SfxStream(uint32 rate, uint8 magi
 {
 	Audio::QueuingAudioStream *stream = Audio::makeQueuingAudioStream(rate, false);
 
+	// [U6 orig] tables word_30152/30164/30176/30188 = ours 0x3E6E2/0x3E6F4/0x3E706/0x3E718 (ds:0E92/0EA4/0EB6/0EC8), verified byte-identical in unpacked game.exe (2026-10-07). These four fixed the nuvie->IDB address delta (+0xE590).
 	const sint16 word_30188[] = {3, 2, 2, 2, 1, 1, 1, 1, 1};
 
 	const uint16 word_30164[] = {0xA8C, 0xBB8, 0x3E8, 0x64, 0x1388, 0xFA0, 0x9C4, 0x3E8, 1};

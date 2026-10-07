@@ -24,6 +24,16 @@
  *
  */
 
+// [U6 orig] objlist file<->memory layout from game.exe u6_load_savegame (IDA sub_14A6A / Ghidra FUN_1464_042a):
+// [U6 orig] 25 sequential dos_read_block() calls, total 0x1C73 bytes. Full table: reverse/notes/objlist.md,
+// [U6 orig] reverse/export/game/objlist_layout.csv. Linear = 0x3D850 + ds:off (IDB base 0x10000).
+// [U6 orig]   file 0x000 obj_flags -> ds:A0AB | 0x100 pos(3B) -> ds:6828 | 0x400 obj_n|frame -> ds:3548
+// [U6 orig]   0x600 qty/quality word -> ds:4EE4 (silver-serpent segment byte0 = head actor idx) | 0x800 status -> ds:9FAB
+// [U6 orig]   0x900 STR ds:8C4A | 0xA00 DEX ds:3316 | 0xB00 INT ds:3433 | 0xC00 EXP(2B) ds:9BF5 | 0xE00 HP ds:66E4
+// [U6 orig]   0xFF1 level *ds:8E4C | 0x10F1 schedule-entry idx *ds:9491 | 0x11F1 worktype *ds:3544 | 0x12F1 combat mode *ds:9E35
+// [U6 orig]   0x13F1 MP ds:9AF5 | 0x14F1 move pts ds:8D4A | 0x15F1 base obj_n|old frame *ds:8C30 | 0x17F1 talk flags ds:B2EB
+// [U6 orig]   0x18F1 target actor / path slot idx *ds:342F | 0x19F1 move flags *ds:4D4C | 0x1AF1 8x32B movement paths *ds:8C42
+// [U6 orig]   0x1BF1 misc block (0x82B) -> ds:2C4A..2CCB   (* = far pointer variable holding heap buffer)
 #define OBJLIST_OFFSET_PARTY_NAMES     0xf00
 #define OBJLIST_OFFSET_PARTY_ROSTER    0xfe0
 #define OBJLIST_OFFSET_NUM_IN_PARTY    0xff0
@@ -34,6 +44,7 @@
 #define OBJLIST_OFFSET_U6_MOVEMENT_FLAGS 0x19f1
 #define OBJLIST_OFFSET_U6_QUEST_FLAG   0x1bf1
 #define OBJLIST_OFFSET_U6_REST_COUNTER 0x1bf2
+// [U6 orig] misc block ds:2C4A+2 (0x1BF3). Original also keeps party leader x/y/z at ds:2C56/2C58/2C5A (file 0x1BFD/0x1BFF/0x1C01), written by u6_load_savegame from party_roster[0]
 #define OBJLIST_OFFSET_U6_GAMETIME     0x1bf3
 #define OBJLIST_OFFSET_U6_KARMA        0x1bf9
 
@@ -42,6 +53,9 @@
 #define OBJLIST_OFFSET_U6_ECLIPSE      0x1c12
 #define OBJLIST_OFFSET_U6_ALCOHOL      0x1c17
 #define OBJLIST_OFFSET_U6_MOONSTONES   0x1c1b
+// [U6 orig] CAUTION: original game.exe uses ds:2CB2..2CB9 (file 0x1C59..0x1C60) as per-path-slot cursors
+// [U6 orig] (Ghidra FUN_25d7_387d:12 `paths[slot*0x20 + byte[0x2CB2+slot]]`, FUN_25d7_2d37:154 `byte[0x2CB2+slot]=0`).
+// [U6 orig] 0x1C5F is slot 6 of that array. Whether the original stores a gargish-language flag here is NOT confirmed. See docs/gaps/player-flags.md
 #define OBJLIST_OFFSET_U6_GARGISH_LANG 0x1c5f
 
 #define OBJLIST_OFFSET_U6_COMBAT_MODE  0x1c69

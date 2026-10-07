@@ -99,6 +99,7 @@ end
 
 function actor_move_towards_loc(actor, map_x, map_y)
    --dgb("move actor "..actor.name.." from ("..actor.x..","..actor.y..") towards ("..map_x..","..map_y..") ")
+   -- [U6 orig] word_30A6B = ours 0x3EFFB (ds:17AB). Not yet analysed.
    local var_2 = (word_30A6B == 1) and 0 or 1
    local var_6 = 1
    local diff_x = map_x - actor.x
@@ -120,6 +121,7 @@ function actor_move_towards_loc(actor, map_x, map_y)
       y_direction = (math.random(0, 1) == 0) and DIR_SOUTH or DIR_NORTH
    end
 
+   -- [U6 orig] unk_30A72 = ours 0x3F002 (ds:17B2). Not yet analysed.
    unk_30A72 = 0
 
    local var_4
