@@ -312,7 +312,16 @@ bool Player::check_moveRelative(sint16 rel_x, sint16 rel_y)
 		ActorError *ret = actor->get_error();
 		if(ret->err == ACTOR_BLOCKED_BY_ACTOR
 		   && party->contains_actor(ret->blocking_actor) && ret->blocking_actor->is_immobile() == false)
+		{
+			// [U6 orig] player_move 0x2787E: a living party member on the destination square is moved to the
+			// [U6 orig] player's square and turned to face the opposite direction; its movement points are
+			// [U6 orig] not touched (nuvie's push zeroes them, so restore). The original also lets a member in
+			// [U6 orig] combat worktype 3 (front) try to step onward first (step_toward 0x29317) - not ported.
+			sint8 saved_moves = ret->blocking_actor->get_moves_left();
 			ret->blocking_actor->push(actor, ACTOR_PUSH_HERE);
+			if(game_type == NUVIE_GAME_U6)
+				ret->blocking_actor->set_moves_left(saved_moves);
+		}
 		if(!actor->moveRelative(rel_x, rel_y, ACTOR_IGNORE_DANGER)) /**MOVE**/
 			return false;
 	}
@@ -366,35 +375,40 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
     		}
     		else if(actor->obj_n == OBJ_U6_RAFT)
     		{
-    			uint8 dir = 0;
+    			// [U6 orig] player_move 0x2787E: on a raft the direction starts as the player's input; if the map
+    			// [U6 orig] tile under the raft is a current tile (8..15) it becomes tile-8; with no wind that is
+    			// [U6 orig] the move, otherwise ds:181A[cur*8 + (wind^4)] - on ANY tile, not only deep water
+    			// [U6 orig] (nuvie used to let the player steer freely on shore tiles and defaulted to N on
+    			// [U6 orig] deep water without a current). raft_movement_tbl equals ds:181A with the wind column
+    			// [U6 orig] in nuvie direction codes (64/64 checked in Python).
+    			sint8 in_dir = get_original_dir_code(get_direction_code(rel_x, rel_y));
+    			uint8 dir = (in_dir < 0) ? 0 : (uint8)in_dir;
     			can_change_rel_dir = false;
     			Tile *t = Game::get_game()->get_game_map()->get_tile(x, y, z, true);
-    			if(t->flags1&TILEFLAG_BLOCKING) //deep water tiles are blocking. Shore tiles should allow player movement.
-    			{
-    				//deep water, so take control away from player.
-					if(t->tile_num >= 8 && t->tile_num < 16)
-					{
-						dir = t->tile_num - 8;
-					}
-					if(wind_dir != NUVIE_DIR_NONE)
-					{
-						dir = raft_movement_tbl[dir*8 + get_reverse_direction(wind_dir)];
-					}
-					else
-					{
-						dir = get_nuvie_dir_code(dir);
-					}
+				if(t->tile_num >= 8 && t->tile_num < 16)
+				{
+					dir = t->tile_num - 8;
+				}
+				if(wind_dir != NUVIE_DIR_NONE)
+				{
+					dir = raft_movement_tbl[dir*8 + get_reverse_direction(wind_dir)];
+				}
+				else
+				{
+					dir = get_nuvie_dir_code(dir);
+				}
 
-					get_relative_dir(dir, &rel_x, &rel_y);
-    			}
+				get_relative_dir(dir, &rel_x, &rel_y);
     		}
     	}
     	else // normal actor
     	{
-    		if(alcohol > 3 && NUVIE_RAND()%4 != 0)
+    		// [U6 orig] player_move 0x2787E: alcohol (objlist 0x1C70) > 3 and rand(0,1) != 0 -> "Hic!\n" (ds:1951)
+    		// [U6 orig] and the step goes in a random one of the 8 directions (rand(0,7)); never a standstill.
+    		// [U6 orig] nuvie used 75% and rand%3-1 per axis.
+    		if(alcohol > 3 && NUVIE_RAND()%2 != 0)
     		{
-    			rel_x = NUVIE_RAND()%3 - 1; // stumble and change direction
-    			rel_y = NUVIE_RAND()%3 - 1;
+    			get_relative_dir(get_nuvie_dir_code(NUVIE_RAND()%8), &rel_x, &rel_y); // stumble and change direction
     			can_change_rel_dir = false;
     			Game::get_game()->get_scroll()->display_string("Hic!\n");
     		}
