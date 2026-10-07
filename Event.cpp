@@ -1348,6 +1348,33 @@ bool Event::pushTo(sint16 rel_x, sint16 rel_y, bool push_from) {
       } else
         scroll->display_string("Failed.\n\n");
     }
+  } else if (game->get_game_type() == NUVIE_GAME_U6 && map_window->get_interface() == INTERFACE_NORMAL) {
+    // [U6 orig] cmd_move 0x23E67 object path: destination judged by move_dest_blocked(dir,y,x,idx) 0x3143B,
+    // [U6 orig] i.e. P(q) = can_move_to(q) || objs_support_at(q); blocked = !P(dest) || (diagonal && !P(a) && !P(b)).
+    // [U6 orig] No container insertion, no line test; on success obj_move_to() and, for CANNON(221),
+    // [U6 orig] frame = (dir >> 1) & 3 (N,E,S,W from the 8-direction index). Original "Blocked" message.
+    if (u6_move_dest_blocked(from, pushrel_x, pushrel_y)) {
+      scroll->display_string("Blocked.\n\n");
+    } else {
+      can_move = obj_manager->move(push_obj, to.x, to.y, from.z);
+      if (can_move && push_obj->obj_n == OBJ_U6_CANNON) {
+        // original direction index: 0=N,1=NE,2=E,3=SE,4=S,5=SW,6=W,7=NW ; frame = (dir>>1)&3
+        uint8 dir = get_direction_code(pushrel_x, pushrel_y); // nuvie NUVIE_DIR_* (N,E,S,W,NE,SE,SW,NW)
+        uint8 frame = 0;
+        switch (dir) {
+          case NUVIE_DIR_N: case NUVIE_DIR_NE: frame = 0; break;
+          case NUVIE_DIR_E: case NUVIE_DIR_SE: frame = 1; break;
+          case NUVIE_DIR_S: case NUVIE_DIR_SW: frame = 2; break;
+          case NUVIE_DIR_W: case NUVIE_DIR_NW: frame = 3; break;
+          default: frame = push_obj->frame_n; break;
+        }
+        push_obj->frame_n = frame;
+      }
+      if (!can_move)
+        scroll->display_string("Blocked.\n\n");
+    }
+    if (can_move)
+      player->subtract_movement_points(5);
   } else {
     if (map_window->get_interface() != INTERFACE_IGNORE_BLOCK
         && map_window->blocked_by_wall(player->get_actor(), push_obj)) {
@@ -1417,6 +1444,52 @@ bool Event::pushTo(sint16 rel_x, sint16 rel_y, bool push_from) {
   return (true);
 }
 
+/* [U6 orig] objs_support_at 0x309C0: walk the objects on the tile (nuvie: top-most first, end()->prev);
+ * a Support tile (flags3 & CAN_PLACE_ONTOP) -> true, a Blocking tile (flags1 & BLOCKING) met first -> false. */
+bool Event::u6_objs_support_at(uint16 x, uint16 y, uint8 z) {
+  U6LList *list = obj_manager->get_obj_list(x, y, z);
+  if (!list)
+    return false;
+  for (U6Link *link = list->end(); link != NULL; link = link->prev) {
+    Obj *o = (Obj *)link->data;
+    Tile *t = game->get_tile_manager()->get_original_tile(obj_manager->get_obj_tile_num(o->obj_n) + o->frame_n);
+    if (!t)
+      continue;
+    if (t->flags3 & TILEFLAG_CAN_PLACE_ONTOP)
+      return true;
+    if (t->flags1 & TILEFLAG_BLOCKING)
+      return false;
+  }
+  return false;
+}
+
+/* [U6 orig] P(q) = can_move_to(q, object) || objs_support_at(q). For an object mover can_move_to reduces to:
+ * no actor on the tile, terrain passable and no Blocking object unless a Forced-Passable object is present,
+ * which Map::is_passable() already implements (ObjManager::is_passable handles 2x2 objects anchored next door).
+ * Not ported (documented in reverse/notes/movement.md): 0x1A0 quest rule, 2x2-mover size rule, hydra-body wall rule. */
+bool Event::u6_move_dest_passable(uint16 x, uint16 y, uint8 z) {
+  Map *map = game->get_game_map();
+  if (game->get_actor_manager()->get_actor(x, y, z, false))
+    return false;
+  if (map->is_passable(x, y, z))
+    return true;
+  return u6_objs_support_at(x, y, z);
+}
+
+/* [U6 orig] move_dest_blocked 0x3143B: blocked = !P(dest) || (diagonal && !P(orthoA) && !P(orthoB)). */
+bool Event::u6_move_dest_blocked(MapCoord from, sint16 dx, sint16 dy) {
+  uint16 tx = from.x + dx, ty = from.y + dy;
+  if (!u6_move_dest_passable(tx, ty, from.z))
+    return true;
+  if (dx != 0 && dy != 0) {
+    bool a = u6_move_dest_passable(from.x + dx, from.y, from.z);
+    bool b = u6_move_dest_passable(from.x, from.y + dy, from.z);
+    if (!a && !b)
+      return true;
+  }
+  return false;
+}
+
 bool Event::pushFrom(Obj *obj) {
   scroll->display_string(obj_manager->look_obj(obj));
   push_obj = obj;
@@ -1453,7 +1526,18 @@ bool Event::pushFrom(MapCoord target) {
     endAction(true);
     return false;
   }
-  if (push_obj
+  if (push_obj && game->get_game_type() == NUVIE_GAME_U6) {
+    // [U6 orig] cmd_move 0x23E67: `obj_weight_tbl[obj_n] == 0` -> "\nNot Possible\n" (immovable objects),
+    // [U6 orig] tested right after target selection (before the direction prompt). nuvie used to turn such
+    // [U6 orig] targets into "nothing."; keep that for other games below.
+    if (obj_manager->get_obj_weight_unscaled(push_obj->obj_n) == 0
+        && !(push_actor && push_actor->is_visible())) {
+      scroll->display_string(obj_manager->look_obj(push_obj));
+      scroll->display_string("\n\nNot Possible\n");
+      endAction(true);
+      return false;
+    }
+  } else if (push_obj
       && (obj_manager->get_obj_weight(push_obj, OBJ_WEIGHT_EXCLUDE_CONTAINER_ITEMS) == 0))
     push_obj = NULL;
 

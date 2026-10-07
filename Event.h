@@ -259,6 +259,11 @@ friend class Magic; // FIXME
  bool pushFrom(MapCoord target);
  bool pushTo(Obj *obj, Actor *actor);
  bool pushTo(sint16 rel_x, sint16 rel_y, bool push_from=PUSH_FROM_PLAYER);
+ // [U6 orig] Move-command destination rule of the original (move_dest_blocked 0x3143B / can_move_to 0x25D7F /
+ // objs_support_at 0x309C0). See nuvie_advance reverse/notes/movement.md.
+ bool u6_objs_support_at(uint16 x, uint16 y, uint8 z);
+ bool u6_move_dest_passable(uint16 x, uint16 y, uint8 z);
+ bool u6_move_dest_blocked(MapCoord from, sint16 dx, sint16 dy);
 
  void solo_mode(uint32 actor_num);
  bool party_mode();
