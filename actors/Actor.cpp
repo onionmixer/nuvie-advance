@@ -78,6 +78,7 @@ Actor::Actor(Map *m, ObjManager *om, GameClock *c)
 
  name ="";
  status_flags = 0;
+ combat_target = 0;
  talk_flags = 0;
  obj_flags = 0;
  body_armor_class = 0;

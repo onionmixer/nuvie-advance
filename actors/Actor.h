@@ -236,6 +236,11 @@ class Actor
  uint8 status_flags;
  uint8 talk_flags;
  uint8 movement_flags; //0x19f1
+ // [U6 orig] objlist 0x18f1 byte (far ptr ds:342F). In combat worktypes (2..15) it is the index of the actor that
+ // last hit us from an adjacent tile (combat_apply_damage 0x2CD10), reset to our own index after our worktype
+ // runs (actor_update_all 0x2AB7A). Path worktypes (0x83..0x85) store a movement-path slot here instead, and
+ // party code stores roster slots; the raw value is preserved and only interpreted when worktype is 2..15.
+ uint8 combat_target;
 
  bool ethereal; 
  bool can_move;
@@ -324,6 +329,8 @@ class Actor
  virtual uint16 get_downward_facing_tile_num();
  uint8 get_actor_num() { return(id_n); }
  uint8 get_talk_flags() { return(talk_flags); }
+ uint8 get_combat_target() { return(combat_target); }
+ void set_combat_target(uint8 target_num) { combat_target = target_num; }
  virtual ActorTileType get_tile_type() { return(ACTOR_ST); }
 
  uint16 get_frame_n() { return(frame_n); }

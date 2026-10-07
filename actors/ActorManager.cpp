@@ -326,6 +326,19 @@ bool ActorManager::load(NuvieIO *objlist)
     actors[i]->talk_flags = objlist->read1();
    }
 
+ if(game_type == NUVIE_GAME_U6)
+   {
+    // [U6 orig] u6_load_savegame reads objlist 0x18F1 (1B x 256) into the combat-target/path-slot buffer (ds:342F).
+    objlist->seek(OBJLIST_OFFSET_U6_COMBAT_TARGET);
+    for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
+      actors[i]->combat_target = objlist->read1();
+   }
+ else
+   {
+    for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
+      actors[i]->combat_target = (uint8)i;
+   }
+
  objlist->seek(game_type == NUVIE_GAME_MD ? OBJLIST_OFFSET_MD_MOVEMENT_FLAGS : OBJLIST_OFFSET_U6_MOVEMENT_FLAGS);
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++) //movement flags.
@@ -553,6 +566,13 @@ bool ActorManager::save(NuvieIO *objlist)
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
    {
     objlist->write1(actors[i]->talk_flags);
+   }
+
+ if(game_type == NUVIE_GAME_U6)
+   {
+    objlist->seek(OBJLIST_OFFSET_U6_COMBAT_TARGET); // [U6 orig] u6_save_savegame writes the same 256 bytes back
+    for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
+      objlist->write1(actors[i]->combat_target);
    }
 
  objlist->seek(0x19f1);
@@ -893,6 +913,7 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
    actor->status_flags = 0;
    actor->talk_flags = 0;
    actor->movement_flags = 0;
+   actor->combat_target = actor->id_n; // no combat target (self)
    actor->alignment = ACTOR_ALIGNMENT_NEUTRAL;
 
    actor->init(obj_status);
@@ -1029,6 +1050,7 @@ bool ActorManager::clone_actor(Actor *actor, Actor **new_actor, MapCoord new_loc
 	(*new_actor)->magic = actor->magic;
 	(*new_actor)->exp = actor->exp;
 	(*new_actor)->hp = actor->hp;
+	(*new_actor)->combat_target = actor->combat_target; // [U6 orig] actor_copy_record 0x2C14F copies the byte literally
 
 	return true;
 }

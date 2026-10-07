@@ -41,6 +41,7 @@
 //U6 specific offsets
 #define OBJLIST_OFFSET_U6_MOVEMENT_POINTS 0x14f1
 #define OBJLIST_OFFSET_U6_TALK_FLAGS   0x17f1
+#define OBJLIST_OFFSET_U6_COMBAT_TARGET 0x18f1 // [U6 orig] per-actor byte: combat target actor idx (self = none) / path slot / party slot, context dependent
 #define OBJLIST_OFFSET_U6_MOVEMENT_FLAGS 0x19f1
 #define OBJLIST_OFFSET_U6_QUEST_FLAG   0x1bf1
 #define OBJLIST_OFFSET_U6_REST_COUNTER 0x1bf2

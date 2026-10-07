@@ -218,6 +218,7 @@ static const char *actor_set_vars[] =
    "charmed",
    "cold",
    "combat_mode",
+   "combat_target",
    "corpser_flag",
    "cursed",
    "dex",
@@ -257,6 +258,7 @@ static const char *actor_get_vars[] =
    "charmed",
    "cold",
    "combat_mode",
+   "combat_target",
    "corpser_flag",
    "cursed",
    "dex",
@@ -303,6 +305,7 @@ static int nscript_actor_set_base_obj_n(Actor *actor, lua_State *L);
 static int nscript_actor_set_charmed_flag(Actor *actor, lua_State *L);
 static int nscript_actor_set_cold_flag(Actor *actor, lua_State *L);
 static int nscript_actor_set_combat_mode(Actor *actor, lua_State *L);
+static int nscript_actor_set_combat_target(Actor *actor, lua_State *L);
 static int nscript_actor_set_corpser_flag(Actor *actor, lua_State *L);
 static int nscript_actor_set_cursed_flag(Actor *actor, lua_State *L);
 static int nscript_actor_set_dexterity(Actor *actor, lua_State *L);
@@ -338,6 +341,7 @@ int (*actor_set_func[])(Actor *, lua_State *) =
    nscript_actor_set_charmed_flag,
    nscript_actor_set_cold_flag,
    nscript_actor_set_combat_mode,
+   nscript_actor_set_combat_target,
    nscript_actor_set_corpser_flag,
    nscript_actor_set_cursed_flag,
    nscript_actor_set_dexterity,
@@ -375,6 +379,7 @@ static int nscript_actor_get_base_obj_n(Actor *actor, lua_State *L);
 static int nscript_actor_get_charmed_flag(Actor *actor, lua_State *L);
 static int nscript_actor_get_cold_flag(Actor *actor, lua_State *L);
 static int nscript_actor_get_combat_mode(Actor *actor, lua_State *L);
+static int nscript_actor_get_combat_target(Actor *actor, lua_State *L);
 static int nscript_actor_get_corpser_flag(Actor *actor, lua_State *L);
 static int nscript_actor_get_cursed_flag(Actor *actor, lua_State *L);
 static int nscript_actor_get_dexterity(Actor *actor, lua_State *L);
@@ -423,6 +428,7 @@ int (*actor_get_func[])(Actor *, lua_State *) =
    nscript_actor_get_charmed_flag,
    nscript_actor_get_cold_flag,
    nscript_actor_get_combat_mode,
+   nscript_actor_get_combat_target,
    nscript_actor_get_corpser_flag,
    nscript_actor_get_cursed_flag,
    nscript_actor_get_dexterity,
@@ -759,6 +765,13 @@ static int nscript_actor_set_frenzy(Actor *actor, lua_State *L)
    return 0;
 }
 
+/* combat_target: objlist 0x18F1 byte, see Actor.h. Setter takes an actor number. */
+static int nscript_actor_set_combat_target(Actor *actor, lua_State *L)
+{
+   actor->set_combat_target((uint8)lua_tointeger(L, 3));
+   return 0;
+}
+
 static int nscript_actor_set_hp(Actor *actor, lua_State *L)
 {
    actor->set_hp((uint8)lua_tointeger(L, 3));
@@ -988,6 +1001,11 @@ static int nscript_actor_get_frenzy(Actor *actor, lua_State *L)
 static int nscript_actor_get_hit_flag(Actor *actor, lua_State *L)
 {
    lua_pushboolean(L, (int)actor->is_hit()); return 1;
+}
+
+static int nscript_actor_get_combat_target(Actor *actor, lua_State *L)
+{
+   lua_pushinteger(L, actor->get_combat_target()); return 1;
 }
 
 static int nscript_actor_get_hp(Actor *actor, lua_State *L)
