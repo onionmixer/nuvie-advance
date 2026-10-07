@@ -1325,8 +1325,12 @@ bool Event::pushTo(sint16 rel_x, sint16 rel_y, bool push_from) {
     return true;
   }
   DEBUG(0, LEVEL_WARNING, "deduct moves from player\n");
-  // FIXME: the random chance here is just made up, I don't know what
-  //        kind of check U6 did ("Failed.\n\n")
+  // [U6 orig] The original Move command (cmd_move 0x23E67) never moves actors ("No effect", see
+  // [U6 orig] pushFrom) and has no random "Failed" check. For objects it requires obj_weight_tbl[obj_n] != 0
+  // [U6 orig] ("Not Possible"), los_range_check(0x17F, 8, ...) ("Blocked"), then move_dest_blocked(dir,y,x,idx)
+  // [U6 orig] = !(can_move_to(y,x,idx) || objs_support_at(y,x)) [diagonal: also both orthogonal neighbours]
+  // [U6 orig] -> "Blocked"; CANNON(221) gets its frame set from the direction. See docs/gaps/objects.md.
+  // The actor branch below is unreachable for U6 since 2026-10-07 (NUVIE_GAME_U6 check in pushFrom).
   if (push_actor) {
     // if actor can take a step, do so; else 50% chance of pushing them
     if (push_actor == player->get_actor()) {
@@ -1473,6 +1477,13 @@ bool Event::pushFrom(MapCoord target) {
       && ((push_obj && !map_window->can_get_obj(player->get_actor(), push_obj))
           || (push_actor && !can_get_to_actor(push_actor, target.x, target.y)))) {
     scroll->display_string("\n\nCan't reach it\n");
+    endAction(true);
+  } else if (push_actor && game->get_game_type() == NUVIE_GAME_U6) {
+    // [U6 orig] cmd_move = ours 0x23E67 (Ghidra FUN_210c_2da7): after target selection the original
+    // [U6 orig] tests `idx < 0x100` (any actor, including the player) and prints "\n%s\n" with message
+    // [U6 orig] table entry 14 "No effect", then returns. There is no actor-push and no random chance
+    // [U6 orig] in the original Move command; the 50% push below stays reachable only for other games.
+    scroll->display_string("\nNo effect\n\n");
     endAction(true);
   } else {
     get_direction(MapCoord(target.x, target.y), "\nTo ");
