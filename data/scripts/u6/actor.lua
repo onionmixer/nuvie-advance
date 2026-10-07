@@ -1922,8 +1922,18 @@ function actor_update_all()
 				play_sfx(SFX_EARTH_QUAKE, false)
 				quake_start(1,200)
 			else
-				local temp_fumarole = Obj.new(obj) --duplicate the fumarole object so we can explode it.
-				explode_obj(temp_fumarole)
+				-- [U6 orig] volcano_update = ours 0x1312A (Ghidra FUN_11fb_117a): a fumarole erupts only when
+				-- [U6 orig] rand(0..1) == 0 (FUN_3b8d_0029(1,0), inclusive range); otherwise screen_quake(2,10).
+				-- [U6 orig] Volcanoes (checked first) always quake. The eruption spawns a temporary fumarole at
+				-- [U6 orig] the same spot and explode_obj removes it (same as Obj.new + explode_obj here).
+				-- math.random used directly: actor_update_all() has no local 'random' alias.
+				if math.random(0, 1) == 0 then
+					local temp_fumarole = Obj.new(obj) --duplicate the fumarole object so we can explode it.
+					explode_obj(temp_fumarole)
+				else
+					play_sfx(SFX_EARTH_QUAKE, false)
+					quake_start(1,200) -- original: screen_quake(2,10); QuakeEffect units differ, nuvie's volcano quake reused
+				end
 			end
 		end
 		g_update_volcano = false
