@@ -3534,10 +3534,16 @@ function actor_find_target(actor)
    return target_actor
 end
 
---FIXME this is a line of sight check for combat.
--- [U6 orig] sub_1D59F = ours 0x2BB2F (Ghidra FUN_2aff_0b3f, 0x5A bytes): combat line-of-sight check. Compare this Lua port against reverse/export/game/ghidra/2BB2F_FUN_2aff_0b3f.c
-function sub_1D59F(actor, target_x, target_y, weapon_obj)
-   return map_can_reach_point(actor.x, actor.y, target_x, target_y, actor.z)
+-- [U6 orig] sub_1D59F = los_range_check, ours 0x2BB2F (Ghidra FUN_2aff_0b3f): projectile_engine(0, tile, range,
+-- [U6 orig] &y, &x, 1, actor_y, actor_x) 0x37CBD. The attack worktype (0x2E7E2:107, 0x2DF2E:37) calls it with
+-- [U6 orig] tile 0 and range = weapon range, so the 4th argument here is the numeric weapon range (the caller at
+-- [U6 orig] actor_attack_target passes get_weapon_range(weapon_obj.obj_n)). Rules: 16x-pixel Bresenham, start
+-- [U6 orig] tile untested, range table ds:196C (= g_combat_range_tbl), map tile stops unless adjacent window,
+-- [U6 orig] missile-boundary object/actor tiles stop, a boundary target still counts as reached.
+-- [U6 orig] Previously map_can_reach_point (nuvie lineTest): tested the start tile, no window exception,
+-- [U6 orig] forced-passable objects negated map boundaries, no range table. See docs/plan/11.
+function sub_1D59F(actor, target_x, target_y, weapon_range)
+   return map_los_range_check(actor.x, actor.y, target_x, target_y, actor.z, weapon_range)
 end
 
 

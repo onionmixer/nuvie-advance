@@ -29,6 +29,7 @@
 #include "Game.h"
 #include "TileManager.h"
 #include "ActorManager.h"
+#include "Actor.h"
 #include "Map.h"
 #include "MapWindow.h"
 
@@ -251,6 +252,133 @@ bool Map::is_missile_boundary(uint16 x, uint16 y, uint8 level, Obj *excluded_obj
    return true;
 
  return false;
+}
+
+/* [U6 orig] Range table ds:196C (linear 0x3F1BC, file 0x325DC in reverse/bin/unpacked/game.exe), indexed
+ * [|dx|*8 + |dy|]; Euclidean approximation capped at 8. Byte-identical to g_combat_range_tbl in
+ * data/scripts/common/actor.lua (tools/compare/check_los_table.py verifies all three copies). */
+static const uint8 u6_los_range_tbl[64] = {
+ 0, 1, 2, 3, 4, 5, 6, 7,
+ 1, 1, 2, 3, 4, 5, 6, 7,
+ 2, 2, 2, 3, 4, 5, 6, 7,
+ 3, 3, 3, 4, 5, 6, 7, 7,
+ 4, 4, 4, 5, 6, 7, 7, 8,
+ 5, 5, 5, 6, 7, 7, 8, 8,
+ 6, 6, 6, 7, 7, 8, 8, 8,
+ 7, 7, 7, 7, 8, 8, 8, 8 };
+
+/* [U6 orig] Does the tile of an object/actor record anchored at (x + (k&1), y + (k>>1)) cover (x,y) with a
+ * missile-boundary tile? Mirrors the object iterator map_objects_next_at 0x199FF: anchor itself -> offset 0;
+ * (x+1,y) only when flags2 & 0x80 (double width) -> tile-1; (x,y+1) only when flags2 & 0x40 (double height)
+ * -> tile-1, or tile-2 when also double width; (x+1,y+1) only when both bits -> tile-3. The flags come from
+ * the original (un-animated) tile number, as the original indexes tileflag2 by raw tile number. */
+static bool u6_covered_tile_is_missile_boundary(TileManager *tm, uint16 tile_num, uint8 k)
+{
+ Tile *t = tm->get_original_tile(tile_num);
+ if(!t)
+   return false;
+ uint8 f2 = t->flags2;
+ uint8 off;
+ switch(k)
+  {
+   case 0: off = 0; break;
+   case 1: if(!(f2 & 0x80)) return false; off = 1; break;
+   case 2: if(!(f2 & 0x40)) return false; off = (f2 & 0x80) ? 2 : 1; break;
+   default: if((f2 & 0xc0) != 0xc0) return false; off = 3; break;
+  }
+ Tile *ct = tm->get_original_tile(tile_num - off);
+ return ct && (ct->flags2 & TILEFLAG_MISSILE_BOUNDARY) != 0;
+}
+
+/* [U6 orig] projectile_engine 0x37CBD:218-236 object pass: walk every object record on the tile (the original
+ * iterator skips records held in containers/inventories, which nuvie's per-tile lists never contain) and stop
+ * at the first whose covering tile has tileflag2 & 0x20. Actors are records of the same table in the original,
+ * so they are tested the same way here (unused records, obj_n == 0, are skipped). */
+bool Map::u6_obj_missile_boundary_at(uint16 x, uint16 y, uint8 z)
+{
+ for(uint8 k = 0; k < 4; k++)
+  {
+   uint16 ax = WRAPPED_COORD(x + (k & 1), z);
+   uint16 ay = WRAPPED_COORD(y + (k >> 1), z);
+   U6LList *list = obj_manager->get_obj_list(ax, ay, z);
+   if(list)
+    {
+     for(U6Link *link = list->end(); link != NULL; link = link->prev)
+      {
+       Obj *o = (Obj *)link->data;
+       if(u6_covered_tile_is_missile_boundary(tile_manager, obj_manager->get_obj_tile_num(o->obj_n) + o->frame_n, k))
+         return true;
+      }
+    }
+   Actor *a = actor_manager->get_actor(ax, ay, z, false);
+   if(a && a->get_obj_n() != 0
+      && u6_covered_tile_is_missile_boundary(tile_manager, a->get_tile_num() + a->get_frame_n(), k))
+     return true;
+  }
+ return false;
+}
+
+/* [U6 orig] los_range_check(tile, range, &y, &x, actor) 0x2BB2F = projectile_engine(0, tile, range, &y, &x, 1,
+ * actor_y, actor_x) 0x37CBD (Ghidra FUN_3789_042d). Rules, drawing left out (reverse/notes/projectile.md):
+ *  - pixel coordinates are tile*16+8; Bresenham steps one pixel along the major axis per iteration with the
+ *    error term 2*minor-major (lines 104-137, 150-154);
+ *  - the start tile is never tested; each time the path enters a new tile (line 195): dxt=|x-from_x|,
+ *    dyt=|y-from_y| must both be < 8 and range_tbl[dxt*8+dyt] <= range, otherwise stop *before* entering;
+ *  - the current tile is then updated (lines 202-203) BEFORE the boundary tests, so a boundary stops the path
+ *    *on* the boundary tile: a target that is itself a boundary is still "reached";
+ *  - map tile: pass when (dxt<2 && dyt<2 && flags2 & TILEFLAG_WINDOW) || !(flags2 & TILEFLAG_MISSILE_BOUNDARY);
+ *  - objects/actors on the tile: stop at the first with a missile-boundary covering tile (see above);
+ *  - result (lines 293-298, flags=0): 1 when the final tile equals the requested target.
+ * Not reproduced: the original also rewrites the caller's target coordinates to the stop tile and, when
+ * iRam3f1ba >= 0 (los_range_check only), re-targets ec9e to the object at the stop tile. Map lookups wrap
+ * at the map edge (the original does not wrap, but never reads outside the map in practice). */
+bool Map::u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 to_y, uint8 z, uint8 range,
+                             uint16 *stop_x, uint16 *stop_y)
+{
+ sint32 px = (sint32)from_x * 16 + 8, py = (sint32)from_y * 16 + 8;
+ sint32 cur_x = from_x, cur_y = from_y;
+ sint32 dx = ((sint32)to_x - (sint32)from_x) * 16;
+ sint32 dy = ((sint32)to_y - (sint32)from_y) * 16;
+ sint32 sign_x = 1, sign_y = 1;
+ if(dx < 0) { dx = -dx; sign_x = -1; }
+ if(dy < 0) { dy = -dy; sign_y = -1; }
+ /* step applied when error < 0 (lo) / >= 0 (hi); x is the major axis unless dx < dy (lines 107-129) */
+ sint32 x_lo = sign_x, x_hi = sign_x, y_lo = 0, y_hi = sign_y;
+ if(dx < dy)
+  {
+   sint32 tmp = dx; dx = dy; dy = tmp;
+   y_lo = y_hi;
+   x_hi = x_lo;
+   x_lo = 0;
+  }
+ sint32 err = 2 * dy - dx;
+ const sint32 inc_lo = 2 * dy, inc_hi = 2 * (dy - dx);
+
+ for(sint32 i = 0; i < dx; i++)
+  {
+   bool hi = (err >= 0);
+   err += hi ? inc_hi : inc_lo;
+   px += hi ? x_hi : x_lo;
+   py += hi ? y_hi : y_lo;
+   sint32 nx = px >> 4, ny = py >> 4;
+   if(nx == cur_x && ny == cur_y)
+     continue;
+   sint32 dxt = abs(nx - (sint32)from_x), dyt = abs(ny - (sint32)from_y);
+   if(!(dxt < 8 && dyt < 8 && u6_los_range_tbl[dxt * 8 + dyt] <= range))
+     break;                               /* out of range: stay on the previous tile */
+   cur_x = nx; cur_y = ny;                /* entered (before the boundary tests, as in the original) */
+   Tile *mt = get_tile(WRAPPED_COORD(nx, z), WRAPPED_COORD(ny, z), z, true);
+   if(!mt)
+     break;
+   bool window_ok = (dxt < 2 && dyt < 2 && (mt->flags2 & TILEFLAG_WINDOW) != 0);
+   if(!(window_ok || (mt->flags2 & TILEFLAG_MISSILE_BOUNDARY) == 0))
+     break;
+   if(u6_obj_missile_boundary_at(WRAPPED_COORD(nx, z), WRAPPED_COORD(ny, z), z))
+     break;
+  }
+ if(stop_x) *stop_x = (uint16)cur_x;
+ if(stop_y) *stop_y = (uint16)cur_y;
+ return cur_x == (sint32)to_x && cur_y == (sint32)to_y;
 }
 
 bool Map::is_water(uint16 x, uint16 y, uint16 level, bool ignore_objects)

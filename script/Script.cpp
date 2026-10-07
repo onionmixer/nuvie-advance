@@ -269,6 +269,7 @@ static int nscript_map_get_tile_num(lua_State *L);
 static int nscript_map_get_dmg_tile_num(lua_State *L);
 static int nscript_map_line_test(lua_State *L);
 static int nscript_map_line_hit_check(lua_State *L);
+static int nscript_map_los_range_check(lua_State *L);
 
 static int nscript_map_can_put_actor(lua_State *L);
 static int nscript_map_can_put_obj(lua_State *L);
@@ -751,6 +752,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_map_line_hit_check);
    lua_setglobal(L, "map_line_hit_check");
+
+   lua_pushcfunction(L, nscript_map_los_range_check);
+   lua_setglobal(L, "map_los_range_check");
 
    lua_pushcfunction(L, nscript_map_export_tmx_files);
    lua_setglobal(L, "map_export_tmx_files");
@@ -3441,6 +3445,36 @@ static int nscript_map_line_hit_check(lua_State *L)
 	}
 
 	return 2;
+}
+
+/***
+[U6 orig] los_range_check 0x2BB2F -> projectile_engine 0x37CBD (flags=0): true when the original 16x-pixel
+Bresenham path from x,y reaches x1,y1 within `range` (ds:196C table) without being stopped by a missile
+boundary (adjacent windows excepted). Unlike map_can_reach_point the start tile is not tested and a target
+that is itself a boundary still counts as reached. See Map::u6_los_range_check.
+@function map_los_range_check
+@int x
+@int y
+@int x1
+@int y1
+@int z
+@int range
+@treturn bool
+@within map
+ */
+static int nscript_map_los_range_check(lua_State *L)
+{
+	Map *map = Game::get_game()->get_game_map();
+
+	uint16 x = (uint16) luaL_checkinteger(L, 1);
+	uint16 y = (uint16) luaL_checkinteger(L, 2);
+	uint16 x1 = (uint16) luaL_checkinteger(L, 3);
+	uint16 y1 = (uint16) luaL_checkinteger(L, 4);
+	uint8 level = (uint8) luaL_checkinteger(L, 5);
+	uint8 range = (uint8) luaL_checkinteger(L, 6);
+
+	lua_pushboolean(L, (int)map->u6_los_range_check(x, y, x1, y1, level, range));
+	return 1;
 }
 
 /***
