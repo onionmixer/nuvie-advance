@@ -1128,6 +1128,19 @@ bool Script::call_actor_map_dmg(Actor *actor, MapCoord location)
    return call_function("actor_map_dmg", 4, 0);
 }
 
+/* [U6 orig] egg_spawn 0x366B0:196-207 prints Shamino's "I hear something to the %s!" after a hatch that
+ * created an EVIL/CHAOTIC actor from a non-temporary egg; the rule lives in u6/actor.lua egg_hatched(). */
+bool Script::call_egg_hatched(uint16 x, uint16 y, uint8 z, bool evil_spawned)
+{
+   lua_getglobal(L, "egg_hatched");
+   lua_pushnumber(L, (lua_Number)x);
+   lua_pushnumber(L, (lua_Number)y);
+   lua_pushnumber(L, (lua_Number)z);
+   lua_pushboolean(L, evil_spawned);
+
+   return call_function("egg_hatched", 4, 0);
+}
+
 bool Script::call_actor_tile_dmg(Actor *actor, uint16 tile_num)
 {
 

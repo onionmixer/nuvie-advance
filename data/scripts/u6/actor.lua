@@ -1833,6 +1833,8 @@ function actor_calculate_avg_coords()
       -- [U6 orig] values when no party member has a positive/negative cross product. Their initial value is 0
       -- [U6 orig] (startup zeroes ds:322E..EDF9), i.e. actor record 0 -- see actor_wt_rear.
    else
+      -- [U6 orig] 0x2A4B6:92-93: with no monster near, the Shamino egg-hatch warning (ds:17B6) is re-armed.
+      g_hear_something_warned = false
       --this is used by party members when in combat_front worktype.
       combat_avg_x = player_x + movement_offset_x_tbl[(player_dir*2) + 1]
       combat_avg_y = player_y + movement_offset_y_tbl[(player_dir*2) + 1]            
@@ -3460,6 +3462,62 @@ function actor_wt_brawling(actor)
 	end
 	
 	actor_wt_wander_around(actor)
+end
+
+-- [U6 orig] FUN_1464_0069 (0x146A9): 8-way direction from screen pixel offsets, arguments (y, x) with the
+-- [U6 orig] screen centre at (0x58, 0x58). Far regime (dx < -24 or dx >= 24 or dy < -24 or dy >= 24): integer
+-- [U6 orig] ratio rules pick a cardinal when one axis dominates (ratio > 1), else the diagonal. Near regime:
+-- [U6 orig] an 8px grid, -1 when inside the centre cell. Returns 0..7 = N,NE,E,SE,S,SW,W,NW, -1 = none.
+u6_dir_names = {[0]="North", "Northeast", "East", "Southeast", "South", "Southwest", "West", "Northwest"}
+function u6_direction_from_pixels(py, px)
+   local cx, cy = 0x58, 0x58
+   local dir = -1
+   if px < cx - 24 or px >= cx + 24 or py < cy - 24 or py >= cy + 24 then
+      local adx, ady = math.abs(px - cx), math.abs(py - cy)
+      if ady < adx then
+         if ady == 0 or math.floor(adx / ady) > 1 then
+            if px < cx then dir = 6 else dir = 2 end
+         end
+      elseif adx == 0 or math.floor(ady / adx) > 1 then
+         if py < cy then dir = 0 else dir = 4 end
+      end
+      if dir == -1 then
+         if px < cx then
+            if py < cy then dir = 7 else dir = 5 end
+         else
+            if py < cy then dir = 1 else dir = 3 end
+         end
+      end
+   elseif px < cx - 8 then
+      if py < cy - 8 then dir = 7 elseif py < cy + 8 then dir = 6 else dir = 5 end
+   elseif px < cx + 8 then
+      if py < cy - 8 then dir = 0 elseif py < cy + 8 then dir = -1 else dir = 4 end
+   else
+      if py < cy - 8 then dir = 1 elseif py < cy + 8 then dir = 2 else dir = 3 end
+   end
+   return dir
+end
+
+-- [U6 orig] egg_spawn 0x366B0:196-207. Called from EggManager::spawn_egg after a hatch. When the warning is
+-- [U6 orig] armed (ds:17B6 == 0) and an EVIL/CHAOTIC actor hatched from a non-temporary egg: with 75%
+-- [U6 orig] (rand(0..3) ~= 0), actor 3 (Shamino) in the party, alive and within Chebyshev distance < 6 of
+-- [U6 orig] the leader, print 'Shamino says, "I hear something to the <dir>!"' (dir = direction of the egg
+-- [U6 orig] from the leader, 0x146A9 on 16px tile offsets). The warning is then disarmed whether or not the
+-- [U6 orig] message was printed; it is re-armed in actor_calculate_avg_coords when no monster is near and
+-- [U6 orig] by the original's party-mode reset 0x2B1AC (nuvie: load_game only; level change/arrest not ported).
+g_hear_something_warned = false
+function egg_hatched(x, y, z, evil_spawned)
+   if g_hear_something_warned == true or evil_spawned ~= true then return end
+   local player_loc = player_get_location()
+   local dir = u6_direction_from_pixels((y - player_loc.y) * 16 + 0x58, (x - player_loc.x) * 16 + 0x58)
+   if math.random(0, 3) ~= 0 then
+      local shamino = Actor.get(3)
+      if shamino ~= nil and shamino.in_party == true and shamino.alive == true
+         and math.max(math.abs(shamino.x - player_loc.x), math.abs(shamino.y - player_loc.y)) < 6 then
+         print("Shamino says, \"I hear something to the "..(u6_dir_names[dir] or "nowhere").."!\"\n")
+      end
+   end
+   g_hear_something_warned = true
 end
 
 wt_tbl = {

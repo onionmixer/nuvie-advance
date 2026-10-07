@@ -38,6 +38,7 @@
 #include "Party.h"
 #include "U6WorkTypes.h"
 #include "U6objects.h" //needed for silver serpent exception
+#include "Script.h" // [U6 orig] egg hatch warning hook
 
 /* ALWAYS means the time is unset, is unknown, or day and night are both set */
 typedef enum
@@ -188,6 +189,7 @@ bool EggManager::spawn_egg(Obj *egg, uint8 hatch_probability)
  uint16 qty;
  uint8 hour = Game::get_game()->get_clock()->get_hour();
  uint8 alignment = egg->quality % 10;
+ bool evil_spawned = false; // [U6 orig] egg_spawn 0x366B0 bVar6: an EVIL/CHAOTIC actor hatched from a non-temporary egg
  
     // check time that the egg will hach
     egg_hatch_time period = EGG_HATCH_TIME(egg->quality);
@@ -236,6 +238,9 @@ bool EggManager::spawn_egg(Obj *egg, uint8 hatch_probability)
 				  		actor_manager->u6_pending_serpent_qty = (sint16)obj->qty;
 				  	bool created = actor_manager->create_temp_actor(obj->obj_n,obj->status,actor_loc.x,actor_loc.y,actor_loc.z,alignment,worktype,&new_actor);
 				  	actor_manager->u6_pending_serpent_qty = -1;
+				  	if(created && new_actor && !(egg->status & OBJ_STATUS_TEMPORARY)
+				  	   && (new_actor->get_alignment() == ACTOR_ALIGNMENT_EVIL || new_actor->get_alignment() == ACTOR_ALIGNMENT_CHAOTIC))
+				  		evil_spawned = true;
 				  	if(created && prev_actor)
 					{
 				  		/*
@@ -263,6 +268,8 @@ bool EggManager::spawn_egg(Obj *egg, uint8 hatch_probability)
 					}
                  }
                }
+             if(gametype == NUVIE_GAME_U6)
+               Game::get_game()->get_script()->call_egg_hatched(egg->x, egg->y, egg->z, evil_spawned); // [U6 orig] 0x366B0:196
              return true;
             }
     }

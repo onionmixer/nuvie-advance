@@ -392,6 +392,7 @@ function load_game()
 	g_keg_timer = objlist_read2()
 	set_g_armageddon(false)
 	g_avatar_died = false
+	g_hear_something_warned = false -- [U6 orig] 0x2B1AC (called on load when not in combat) clears ds:17B6
 end
 
 function save_game()

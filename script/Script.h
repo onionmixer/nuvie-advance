@@ -116,6 +116,7 @@ class Script
    bool call_actor_attack(Actor *actor, MapCoord location, Obj *weapon, Actor * foe);
    bool call_actor_map_dmg(Actor *actor, MapCoord location);
    bool call_actor_tile_dmg(Actor *actor, uint16 tile_num);
+   bool call_egg_hatched(uint16 x, uint16 y, uint8 z, bool evil_spawned); // [U6 orig] egg_spawn 0x366B0 Shamino warning hook
    bool call_actor_hit(Actor *actor, uint8 dmg, bool display_hit_msg=false);
    uint8 call_actor_str_adj(Actor *actor);
    uint8 call_actor_dex_adj(Actor *actor);
