@@ -1910,7 +1910,153 @@ void PeerEffect::init_effect()
     assert(overlay->w%PEER_TILEW == 0); // overlay must be a multiple of tile size
     SDL_FillRect(overlay, NULL, 0);
     
-    peer();
+    if(game->get_game_type() == NUVIE_GAME_U6)
+        u6_peer();
+    else
+        peer();
+}
+
+/* [U6 orig] draw_block 0x397A4 colour class from tileflag1: damaging (bit 3) -> 12, else impassable
+ * (bit 1): water (bit 0) -> 9 else 7, else passable -> 10 (ds:2A4A/2A4C/2A4E/2A5A initial values;
+ * identical to peer_tilemap). */
+uint8 PeerEffect::u6_peer_class(uint8 flags1)
+{
+    if(flags1 & TILEFLAG_DAMAGING)
+        return peer_tilemap[3];
+    if(flags1 & TILEFLAG_BLOCKING)
+        return (flags1 & TILEFLAG_WATER) ? peer_tilemap[1] : peer_tilemap[2];
+    return peer_tilemap[0];
+}
+
+/* [U6 orig] visibility blocking test FUN_18c8_000b (0x18C8B) with the mask cleared as the Peer view
+ * does: a window tile (tileflag2 bit 3) lets the fill continue only when the square is on the leader's
+ * row or column within one step; a sight boundary (tileflag2 bit 2) stops it; anything else continues. */
+bool PeerEffect::u6_peer_can_expand(const uint8 *vis, int cx, int cy, int x, int y)
+{
+    Tile *t = game->get_game_map()->get_tile(WRAPPED_COORD(area.x + x, area.z), WRAPPED_COORD(area.y + y, area.z), area.z, true);
+    if(t->flags2 & TILEFLAG_WINDOW)
+        return ((x == cx && abs(y - cy) <= 1) || (y == cy && abs(x - cx) <= 1));
+    if(t->flags2 & TILEFLAG_BOUNDARY)
+        return false;
+    return true;
+}
+
+/* [U6 orig] FUN_18c8_0131 (0x18DB1) in mode 2 (no distance limit): breadth-first over the 40x40 cache
+ * from the leader's square. A dequeued square is marked visible (0x80); if it does not block sight its
+ * 8 neighbours (N, NE, E, SE, S, SW, W, NW; ds:62C/634) are queued (0x40 = already queued). A blocked
+ * start square is replaced by (x+1,y) and/or (x,y+1) when those pass the test. */
+void PeerEffect::u6_peer_fill(uint8 *vis, int cx, int cy)
+{
+    static const sint8 dx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+    static const sint8 dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+    std::vector<uint16> queue;
+    size_t head = 0;
+    #define U6PEER_ENQUEUE(qx, qy) do { if((qx) >= 0 && (qx) < 40 && (qy) >= 0 && (qy) < 40 \
+        && !(vis[(qy)*40+(qx)] & 0x40)) { vis[(qy)*40+(qx)] |= 0x40; queue.push_back((uint16)((qy)*40+(qx))); } } while(0)
+    if(u6_peer_can_expand(vis, cx, cy, cx, cy))
+        U6PEER_ENQUEUE(cx, cy);
+    else
+    {
+        if(u6_peer_can_expand(vis, cx, cy, cx + 1, cy)) U6PEER_ENQUEUE(cx + 1, cy);
+        if(u6_peer_can_expand(vis, cx, cy, cx, cy + 1)) U6PEER_ENQUEUE(cx, cy + 1);
+    }
+    while(head < queue.size())
+    {
+        int x = queue[head] % 40, y = queue[head] / 40;
+        head++;
+        vis[y*40+x] |= 0x80;
+        if(!u6_peer_can_expand(vis, cx, cy, x, y))
+            continue;
+        for(int d = 0; d < 8; d++)
+            U6PEER_ENQUEUE(x + dx[d], y + dy[d]);
+    }
+    #undef U6PEER_ENQUEUE
+}
+
+/* [U6 orig] peer_view 0x39866 (FUN_3789_1fd6), shared by the Peer spell (0x25495 case 39) and the gem:
+ *  - area = the 40x40 terrain cache whose origin is ((leader - 16) & 0x3F8) on both axes (0x18146:16-19),
+ *    so the leader sits in column/row 16..23;
+ *  - on the surface (z 0) every square is drawn, with the original's asymmetric edge trimming when the
+ *    cache origin is 0x3E0/0x3F0 (columns) or >= 0x3E0 (rows); z 5 draws everything; in dungeons
+ *    (z 1..4) only squares reached by the sight fill are drawn, the rest stay black;
+ *  - terrain squares use the tileflag1 colour class with the odd checkerboard parity; objects on a
+ *    visible square are drawn with their own tile's class unless passable (0x397A4:37), multi-tile
+ *    objects (tileflag2 0x80 wide -> left piece tile-1, 0x40 tall -> upper piece tile-1, both ->
+ *    left tile-1, upper tile-2, upper-left tile-3; the visibility test is made for the base square only);
+ *    actors are white markers with the even parity, actor 0 only while its in-party bit is set.
+ *  The original also outlines the leader's square; nuvie keeps its solid player marker instead. */
+void PeerEffect::u6_peer()
+{
+    Map *map = game->get_game_map();
+    ObjManager *obj_manager = game->get_obj_manager();
+    TileManager *tile_manager = map_window->get_tile_manager();
+    MapCoord player_loc = game->get_player()->get_actor()->get_location();
+    uint8 z = player_loc.z;
+    uint16 ox = (uint16)(player_loc.x - 16) & 0x3F8, oy = (uint16)(player_loc.y - 16) & 0x3F8;
+    area.x = WRAPPED_COORD(ox, z); area.y = WRAPPED_COORD(oy, z); area.z = z;
+    int cx = (int)((uint16)(player_loc.x - area.x) & 0x3FF), cy = (int)((uint16)(player_loc.y - area.y) & 0x3FF);
+
+    uint8 vis[40*40];
+    memset(vis, 0, sizeof(vis));
+    int col0 = 0, col1 = 40, row0 = 0, row1 = 40;
+    bool dungeon = (z >= 1 && z <= 4);
+    if(dungeon)
+        u6_peer_fill(vis, cx, cy);
+    else if(z == 0)
+    {
+        if(ox == 0x3F0) col0 = 8;
+        else if(ox == 0x3E0) col1 = 0x20;
+        else if(oy >= 0x3F0) row0 = 0x400 - oy;
+        else if(oy == 0x3E0 || oy == 0x3E8) row1 = 0x400 - oy;
+    }
+
+    uint16 maxw = overlay->w / PEER_TILEW, maxh = overlay->h / PEER_TILEW;
+    for(int row = row0; row < row1 && row < (int)maxh; row++)
+        for(int col = col0; col < col1 && col < (int)maxw; col++)
+        {
+            uint16 wx = WRAPPED_COORD(area.x + col, z), wy = WRAPPED_COORD(area.y + row, z);
+            uint8 c = 0;
+            if(!dungeon || (vis[row*40+col] & 0x80))
+                c = u6_peer_class(map->get_tile(wx, wy, z, true)->flags1);
+            blit_tile(col*PEER_TILEW, row*PEER_TILEW, c);
+        }
+
+    for(int row = 0; row < 40 && row < (int)maxh; row++)
+        for(int col = 0; col < 40 && col < (int)maxw; col++)
+        {
+            if(dungeon && !(vis[row*40+col] & 0x80))
+                continue;
+            uint16 wx = WRAPPED_COORD(area.x + col, z), wy = WRAPPED_COORD(area.y + row, z);
+            U6LList *objs = obj_manager->get_obj_list(wx, wy, z);
+            if(objs)
+            {
+                for(U6Link *link = objs->start(); link != NULL; link = link->next)
+                {
+                    Obj *obj = (Obj *)link->data;
+                    uint16 tn = obj_manager->get_obj_tile_num(obj->obj_n) + obj->frame_n;
+                    Tile *t = tile_manager->get_tile(tn);
+                    if(!(t->flags1 & (TILEFLAG_DAMAGING | TILEFLAG_BLOCKING)))
+                        continue; // passable object tiles are not drawn (0x397A4:37)
+                    blit_tile(col*PEER_TILEW, row*PEER_TILEW, u6_peer_class(t->flags1));
+                    bool wide = (t->flags2 & TILEFLAG_DOUBLE_WIDTH) && col != 0;
+                    bool tall = (t->flags2 & TILEFLAG_DOUBLE_HEIGHT) && row != 0;
+                    if(wide)
+                    {
+                        blit_tile((col-1)*PEER_TILEW, row*PEER_TILEW, u6_peer_class(tile_manager->get_tile(tn-1)->flags1));
+                        if(tall)
+                        {
+                            blit_tile(col*PEER_TILEW, (row-1)*PEER_TILEW, u6_peer_class(tile_manager->get_tile(tn-2)->flags1));
+                            blit_tile((col-1)*PEER_TILEW, (row-1)*PEER_TILEW, u6_peer_class(tile_manager->get_tile(tn-3)->flags1));
+                        }
+                    }
+                    else if(tall)
+                        blit_tile(col*PEER_TILEW, (row-1)*PEER_TILEW, u6_peer_class(tile_manager->get_tile(tn-1)->flags1));
+                }
+            }
+            Actor *actor = game->get_actor_manager()->get_actor(wx, wy, z, false);
+            if(actor && (actor->get_actor_num() != 0 || actor->is_in_party()))
+                blit_actor(actor);
+        }
 }
 
 void PeerEffect::delete_self()
@@ -1974,7 +2120,7 @@ void PeerEffect::fill_buffer(uint8 *mapbuffer, uint16 x, uint16 y)
     *tile = get_tilemap_type(wx, wy, area.z);
 
     // stop at unpassable tiles
-    // FIXME: stop at Nothing/black tiles
+    // [U6 orig] not used for U6 any more (u6_peer): the original has no flood fill on the surface and a sight-boundary fill in dungeons.
     if(*tile != peer_tilemap[2]
        || game->get_game_map()->get_tile(wx, wy, area.z, true)->passable)
     {

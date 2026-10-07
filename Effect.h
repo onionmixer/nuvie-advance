@@ -629,6 +629,11 @@ class PeerEffect : public PauseEffect
     inline uint8 get_tilemap_type(uint16 wx, uint16 wy, uint8 wz);
     void fill_buffer(uint8 *mapbuffer, uint16 x, uint16 y);
     void peer();
+    // [U6 orig] peer_view 0x39866 port (docs/plan/21)
+    void u6_peer();
+    void u6_peer_fill(uint8 *vis, int cx, int cy);
+    bool u6_peer_can_expand(const uint8 *vis, int cx, int cy, int x, int y);
+    uint8 u6_peer_class(uint8 flags1);
 
 public:
     PeerEffect(uint16 x, uint16 y, uint8 z, Obj *callback_obj=0);
