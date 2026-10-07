@@ -127,6 +127,7 @@ static int nscript_get_actor_from_num(lua_State *L);
 
 Actor *nscript_get_actor_from_args(lua_State *L, int lua_stack_offset=1);
 static int nscript_actor_set(lua_State *L);
+static int nscript_actor_eq(lua_State *L);
 static int nscript_actor_get(lua_State *L);
 static int nscript_get_player_actor(lua_State *L);
 static int nscript_actor_kill(lua_State *L);
@@ -203,6 +204,7 @@ static const struct luaL_Reg nscript_actorlib_m[] =
 {
    { "__index", nscript_actor_get },
    { "__newindex", nscript_actor_set },
+   { "__eq", nscript_actor_eq },
    { NULL, NULL }
 };
 
@@ -875,6 +877,19 @@ static int nscript_actor_set_z(Actor *actor, lua_State *L)
 {
    //actor->set_z((uint8)lua_tointeger(L, 3));
    return 0;
+}
+
+/* Two Actor userdata values are equal when they refer to the same actor number.
+ * Actor userdata only holds a uint16 actor_num (see nscript_new_actor_var); without __eq
+ * Lua compared userdata identity, so two lookups of the same actor compared unequal
+ * (e.g. `map_get_actor(...) ~= foe` in actor.lua). Lua 5.2 calls __eq only when both
+ * operands are userdata sharing this metamethod; comparisons with nil are unaffected. */
+static int nscript_actor_eq(lua_State *L)
+{
+   uint16 *a = (uint16 *)luaL_checkudata(L, 1, "nuvie.Actor");
+   uint16 *b = (uint16 *)luaL_checkudata(L, 2, "nuvie.Actor");
+   lua_pushboolean(L, *a == *b);
+   return 1;
 }
 
 static int nscript_actor_get(lua_State *L)
