@@ -1467,6 +1467,19 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
 
          return
       end
+
+      -- [U6 orig] attack_with_weapon 0x2D13D (0x2D471-0x2D4BC): for a spellbook (0x39) only,
+      -- [U6 orig] circle = quality/16 + 1; if the attacker's magic (ds:9AF5) < circle or level (ds:8E4C) < circle
+      -- [U6 orig] the attack is cancelled silently (return 0, no message); otherwise magic -= circle before the
+      -- [U6 orig] spell routine (0x25495) runs. Charges (0x150) skip the check. No reagents are consumed on this
+      -- [U6 orig] path (the reagent helper 0x217AF is only called by the Cast command 0x259E6). docs/plan/19 F16a.
+      if weapon_obj_n == 0x39 then
+         local circle = math.floor(weapon_quality / 16) + 1
+         if attacker.magic < circle or attacker.level < circle then
+            return
+         end
+         attacker.magic = attacker.magic - circle
+      end
       
       local spell_retcode = 0
 
