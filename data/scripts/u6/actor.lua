@@ -222,7 +222,12 @@ function actor_can_turn_invisible(obj_n)
 	return false
 end
 
--- returns true if defender loses the check
+-- [U6 orig] FUN_2aff_0482 (ours 0x2B472). All 9 original call sites pass (target, caster): sleep 0x21B90,
+-- [U6 orig] damage spells 0x21CB4, charm 0x21D63, kill 0x21E06, slime 0x233B4, fear 0x23A6A, 0x23AD5 (x2),
+-- [U6 orig] confuse 0x23CBD. Rule: resisted <=> (int_adj(target)/2 + 15 - int_adj(caster)) > rand(1..30),
+-- [U6 orig] so a clever TARGET resists more and a clever CASTER overcomes more. nuvie had the two roles
+-- [U6 orig] swapped in this formula (docs/plan/12 G1). int_adj (0x2B448): int, -3 when cursed, min 1.
+-- returns true if the defender RESISTS (every caller treats true as spell failure)
 function actor_int_check(defender, attacker)
 
    if is_god_mode_enabled() then
@@ -233,8 +238,8 @@ function actor_int_check(defender, attacker)
         return false
       end
    end
-   if (math.floor(actor_int_adj(attacker) / 2) + 15) - actor_int_adj(defender) > math.random(1, 30) then
-      return true -- defender lost
+   if (math.floor(actor_int_adj(defender) / 2) + 15) - actor_int_adj(attacker) > math.random(1, 30) then
+      return true -- defender resisted
    end
    
    return false
@@ -1732,8 +1737,11 @@ function actor_calculate_avg_coords()
    end
    
    if n > 0 then
-      party_avg_x = math.floor(avg_x / n)
-      party_avg_y = math.floor(avg_y / n)
+      -- [U6 orig] 0x2A4B6:52: (sum + (party_size >> 1)) / n -- the rounding term is half the PARTY SIZE,
+      -- [U6 orig] not half of the counted members n (nuvie used floor(sum / n)).
+      local half_size = math.floor(party_get_size() / 2)
+      party_avg_x = math.floor((avg_x + half_size) / n)
+      party_avg_y = math.floor((avg_y + half_size) / n)
    else
       party_avg_x = player_x
       party_avg_y = player_y
@@ -1744,7 +1752,7 @@ function actor_calculate_avg_coords()
    avg_y = 0
    
    local i 
-   for i=0,0xff do
+   for i=1,0xff do -- [U6 orig] 0x2A4B6:66 starts at 1 (record 0 is skipped)
       actor = Actor.get(i)
       
       if actor.obj_n ~= 0 and actor.alive then
@@ -1785,7 +1793,7 @@ function actor_calculate_avg_coords()
       local var_A
       for i=0,0xff do
          actor = Actor.get(i)
-         if actor.obj_n ~= 0 and actor.alive and (actor.wt == WT_FRONT or actor.wt == WT_PLAYER) then
+         if actor.alive and (actor.wt == WT_FRONT or actor.wt == WT_PLAYER) then -- [U6 orig] 0x2A4B6:110 no obj_n test
             --var_C = ((actor.x - party_avg_x) * tmp_x) + ((actor.y - party_avg_y) * tmp_y)
             var_A = ((actor.x - party_avg_x) * tmp_y) - ((actor.y - party_avg_y) * tmp_x)
           --  --dgb("ok "..actor.name.."\n")
@@ -1807,9 +1815,10 @@ function actor_calculate_avg_coords()
             end
          end
       end
-      --FIXME I'm not really sure what the original does when these aren't set
-      if wt_rear_max_party == nil then wt_rear_max_party = player end
-      if wt_rear_min_party == nil then wt_rear_min_party = player end      
+      -- [U6 orig] 0x2A4B6: only the monster-side records (first/max/min, ds:EBF7/EBF1/EBF9) are reset to -1
+      -- [U6 orig] here; the party-side max/min (ds:EBE9/EBF5) are never reset and keep their previous
+      -- [U6 orig] values when no party member has a positive/negative cross product. Their initial value is 0
+      -- [U6 orig] (startup zeroes ds:322E..EDF9), i.e. actor record 0 -- see actor_wt_rear.
    else
       --this is used by party members when in combat_front worktype.
       combat_avg_x = player_x + movement_offset_x_tbl[(player_dir*2) + 1]
@@ -2116,8 +2125,10 @@ function actor_update_flags(actor)
 	local random = math.random
 		
 	if actor.alive then
-		local var_8 = 0 --FIXME get proper value for var_8.
-		if actor.visible == false and var_8 == 0 and random(0, 0x3f) == 0
+		-- [U6 orig] status timer 0x13305:83/141: the invisibility wear-off is skipped while a party member's
+		-- [U6 orig] readied invisibility ring (0x102) survives its own 1/1001 vanish roll (local_a); nuvie tests
+		-- [U6 orig] the two ring slots directly, which is equivalent for normally equipped rings (plan 12 G6).
+		if actor.visible == false and random(0, 0x3f) == 0
 		   and Actor.inv_get_readied_obj_n(actor, 5) ~= 0x102 --invisibility rings
 		   and Actor.inv_get_readied_obj_n(actor, 6) ~= 0x102 then
 			if actor_int_adj(actor) <= random(1, 0x1e) then
@@ -2205,17 +2216,17 @@ function actor_remove_charm(actor)
 			actor.align = ALIGNMENT_GOOD
 		end
 		party_update_leader()
-		--[[ FIXME need to add functions to check for combat_mode and solo_mode
-		if party_in_combat_mode() then
-			actor.wt = combat_mode
+		-- [U6 orig] remove_charm 0x2B04E (FUN_2aff_005e): after restoring the alignment (party -> GOOD) the
+		-- [U6 orig] worktype is restored for ANY actor: combat-mode flag (objlist 0x1C69) != 0 -> the actor's
+		-- [U6 orig] saved combat_mode (objlist 0x12F1); else solo byte (objlist 0x1C6A) == 0xFF (party mode)
+		-- [U6 orig] -> 1 FOLLOW, otherwise (solo mode) -> 0 NOTHING.
+		if party_is_in_combat_mode() then
+			actor.wt = actor.combat_mode
+		elseif player_is_in_solo_mode() then
+			actor.wt = WT_NOTHING
 		else
-			if solo_mode() then
-				actor.wt = WT_NOTHING
-			else
-				actor.wt = WT_FOLLOW
-			end
+			actor.wt = WT_FOLLOW
 		end
-		--]]
 		return true
 	end
 	
@@ -2704,6 +2715,10 @@ function actor_wt_rear(actor)
       
       var_4 = wt_rear_max_party
       var_2 = wt_rear_min_party
+      -- [U6 orig] actor_wt_rear 0x2E4B9:43: the party-side indices are used as they are (no self fallback,
+      -- [U6 orig] unlike the monster side). They start as 0 = actor record 0, modelled here with Actor.get(0).
+      if var_4 == nil then var_4 = Actor.get(0) end
+      if var_2 == nil then var_2 = Actor.get(0) end
       avg_x = party_avg_x
       avg_y = party_avg_y
       avg_x_diff = combat_avg_x - party_avg_x
@@ -3628,6 +3643,15 @@ function spell_charm_actor(attacker, foe)
 		foe.charmed = true
 		foe.old_align = foe.align
 		foe.align = attacker.align
+		-- [U6 orig] charm 0x21D63: after saving the old alignment the target's worktype becomes 8 (ASSAULT) and
+		-- [U6 orig] FUN_2aff_121f (0x2C20F) is called: hit flash, hit flag, and a sleeping target is woken
+		-- [U6 orig] (asleep flag cleared, obj/frame word restored from the old-frame table).
+		foe.wt = WT_ASSAULT
+		if foe.asleep == true then
+			foe.asleep = false
+			foe.frame_n = foe.old_frame_n
+		end
+		foe.hit_flag = true
 		hit_anim(foe.x, foe.y)
 		print("\n"..foe.name.." is charmed.\n")
 		if foe.in_party == true then
