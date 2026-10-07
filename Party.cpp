@@ -984,7 +984,12 @@ bool Party::can_rest(std::string &err_str)
 	else if(Game::get_game()->get_game_type() == NUVIE_GAME_U6
 	        && game->get_map_window()->in_town())
 		err_str = "-Only in the wilderness!";
-	else if((enemies = pActor->find_enemies()))
+	// [U6 orig] cmd_rest 0x3A1DD uses FUN_39c8_0160 (0x39DE0): EVIL/CHAOTIC records inside an 8-aligned 39x39
+	// [U6 orig] box around the leader, regardless of party/visibility (ActorManager::u6_rest_foes_near).
+	// [U6 orig] find_enemies (radius 24, alignment relative to the player, party/invisible excluded) stays for
+	// [U6 orig] the other games.
+	else if((Game::get_game()->get_game_type() == NUVIE_GAME_U6 && actor_manager->u6_rest_foes_near(loc))
+	        || (Game::get_game()->get_game_type() != NUVIE_GAME_U6 && (enemies = pActor->find_enemies())))
 	{
 		if(Game::get_game()->get_game_type() == NUVIE_GAME_MD)
 			err_str = "\nNot while foes are near!";

@@ -1201,6 +1201,32 @@ void ActorManager::print_actor(Actor *actor)
     actor->print();
 }
 
+/* [U6 orig] FUN_39c8_0160 (ours 0x39DE0), used by cmd_rest 0x3A1DD before "-Not while foes are near!".
+ * For i in 0..255: obj_n != 0 && (status & 0x60) in {0x20 EVIL, 0x60 CHAOTIC} && z == leader z &&
+ * ((x - ((leader_x - 0x10) & 0x3f8)) & mask) < 0x27 && same for y, mask = z ? 0xff : 0x3ff.
+ * The original does not test alive, invisible or in-party. */
+bool ActorManager::u6_rest_foes_near(MapCoord leader)
+{
+ uint16 mask = (leader.z == 0) ? 0x3ff : 0xff;
+ uint16 ox = (uint16)(leader.x - 0x10) & 0x3f8;
+ uint16 oy = (uint16)(leader.y - 0x10) & 0x3f8;
+
+ for(uint16 i = 0; i < ACTORMANAGER_MAX_ACTORS; i++)
+  {
+   Actor *a = actors[i];
+   if(a->get_obj_n() == 0)
+     continue;
+   uint8 align = a->get_alignment();
+   if(align != ACTOR_ALIGNMENT_EVIL && align != ACTOR_ALIGNMENT_CHAOTIC)
+     continue;
+   if(a->get_z() != leader.z)
+     continue;
+   if((uint16)((uint16)(a->get_x() - ox) & mask) < 0x27 && (uint16)((uint16)(a->get_y() - oy) & mask) < 0x27)
+     return true;
+  }
+ return false;
+}
+
 bool ActorManager::can_put_actor(MapCoord location)
 {
 	if(!map->is_passable(location.x, location.y, location.z))

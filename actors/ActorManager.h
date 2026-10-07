@@ -112,6 +112,10 @@ class ActorManager
  bool toss_actor_get_location(uint16 start_x, uint16 start_y, uint8 start_z, uint16 xrange, uint16 yrange, MapCoord *location);
  void print_actor(Actor *actor);
  bool can_put_actor(MapCoord location);
+ /* [U6 orig] cmd_rest foes check FUN_39c8_0160 (0x39DE0): any record with obj_n != 0, alignment EVIL or
+  * CHAOTIC, same z, inside the 8-aligned 39x39 box ((c - ((leader_c - 16) & 0x3F8)) & mask) < 0x27
+  * (mask 0x3FF surface / 0xFF dungeon). No party, visibility or alive test. */
+ bool u6_rest_foes_near(MapCoord leader);
  void enable_temp_actor_cleaning(bool value) { should_clean_temp_actors = value; }
 
  protected:
