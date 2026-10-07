@@ -963,7 +963,13 @@ function actor_take_hit(attacker, defender, max_dmg)
    end
    if max_dmg > 0 then
       if defender_type == "actor" and defender.wt > 1 and defender.wt < 16 then
-         --FIXME defender now targets attacker. I think.
+         -- [U6 orig] combat_apply_damage 0x2CD10:47-57 — when the (post-armour) damage is >= 1, the victim is an
+         -- [U6 orig] actor in a combat worktype (2..15) and the attacker is adjacent (|dx|<2 and |dy|<2), the
+         -- [U6 orig] victim's combat_target (objlist 0x18F1) becomes the attacker's index. Used by
+         -- [U6 orig] combat_range_check_target to suppress ranged attacks while engaged in melee.
+         if attacker.luatype == "actor" and abs(defender.x - attacker.x) < 2 and abs(defender.y - attacker.y) < 2 then
+            defender.combat_target = attacker.actor_num
+         end
       end
 
       local exp_gained = actor_hit(defender, max_dmg, attacker)
@@ -1294,26 +1300,26 @@ function slime_update_frames()
 end
 
 function combat_range_check_target(actor_attacking)
-
+   -- [U6 orig] combat_range_check_target = ours 0x2BA3E (Ghidra FUN_2aff_0a4e). Returns 1 (here: false, which
+   -- [U6 orig] makes actor_attack cancel the ranged attack) when the attacker is in a combat worktype (2..15), its
+   -- [U6 orig] combat_target byte (objlist 0x18F1) names another actor that exists (obj_n ~= 0), is alive
+   -- [U6 orig] (status&0x10 clear), not asleep (&4), not paralyzed (&2), not corpser-dragged (move_flags&0x10),
+   -- [U6 orig] stands adjacent (|dx|<2, |dy|<2), and time is not stopped or that actor is in the party.
+   -- [U6 orig] The byte is context dependent (path slot in worktypes 0x83..0x85); the wt 2..15 guard keeps that out.
    if actor_attacking.wt > 1 and actor_attacking.wt < 0x10 then
---[[ FIXME
-      target = actor_attacking.target_obj
-      if target ~= actor_attacking then
-      
-         if target.obj_n ~= 0 and target.alive == true and target.asleep == false and target.paralysed == false and target.corpser_flag == false then
-         
-            if abs(actor_attacking.x - target.x) < 2 then
-            
-               if abs(actor_attacking.y - target.y) < 2 and (time_stop_spell_timer == 0 or target.in_party == true) then
-               
-                  return false
-               end
+      local target_num = actor_attacking.combat_target
+      if target_num ~= actor_attacking.actor_num then
+         local target = Actor.get(target_num)
+         if target ~= nil and target.obj_n ~= 0 and target.alive == true and target.asleep == false
+            and target.paralyzed == false and target.corpser_flag == false then
+            if abs(actor_attacking.x - target.x) < 2 and abs(actor_attacking.y - target.y) < 2
+               and (is_time_stopped() == false or target.in_party == true) then
+               return false
             end
          end
       end
---]]
    end
-   
+
 return true
 end
 
@@ -1838,6 +1844,13 @@ function actor_update_all()
       return
    end
    g_time_stopped = is_time_stopped()
+
+   -- [U6 orig] actor_update_all 0x2AB7A:24 — at the start of the update the party leader's combat_target
+   -- [U6 orig] (objlist 0x18F1 byte) is reset to itself (= no target) when its worktype is 2..15.
+   local leader_actor = Actor.get_player_actor()
+   if leader_actor ~= nil and leader_actor.wt > 1 and leader_actor.wt < 0x10 then
+      leader_actor.combat_target = leader_actor.actor_num
+   end
    
    actor_calculate_avg_coords()
    local actor
@@ -1907,11 +1920,13 @@ function actor_update_all()
          if selected_actor.wt ~= WT_PLAYER and selected_actor.wt ~= WT_FOLLOW then
             --dgb("perform_worktype("..selected_actor.name.."("..selected_actor.actor_num..") dex = "..selected_actor.dex.." mpts = "..selected_actor.mpts..").\n")
             perform_worktype(selected_actor)
-            -- [U6 orig] sub_1C34A = ours 0x2A8DA (Ghidra FUN_25d7_4e0a). Not yet analysed.
+            -- [U6 orig] sub_1C34A = ours 0x2A8DA (Ghidra legacy_1C34A / FUN_25d7_4b6a). Called by actor_update_all 0x2AB7A after each worktype; not yet analysed.
             --sub_1C34A() --update map window??
             if selected_actor.wt > 1 and selected_actor.wt < 0x10 then
-               -- [U6 orig] objlist_ptr_unk_18f1 = file 0x18F1, heap buffer via far ptr ds:342F (ours 0x40C7F). Original uses byte[actor] as target actor index OR movement-path slot index depending on context (Ghidra FUN_2aff_0a4e:16 vs FUN_25d7_2d37:152). Not implemented in nuvie.
-               --FIXME targetting?? do *(&objlist_ptr_unk_18f1 + actor_num) = actor_num
+               -- [U6 orig] actor_update_all 0x2AB7A:118 — after the actor's worktype ran, its combat_target
+               -- [U6 orig] (objlist 0x18F1 byte, far ptr ds:342F) is reset to its own index when wt is 2..15.
+               -- [U6 orig] (resolves the old FIXME 'targetting?? do *(&objlist_ptr_unk_18f1 + actor_num) = actor_num')
+               selected_actor.combat_target = selected_actor.actor_num
             end
          end
          
