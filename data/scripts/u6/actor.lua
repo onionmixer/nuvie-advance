@@ -24,7 +24,9 @@ WT_GUARD_WALK_EAST_WEST   = 0xf
 WT_GUARD_WALK_NORTH_SOUTH = 0x10
 --11
 WT_GUARD_ARREST_PLAYER    = 0x12
-WT_UNK_13                 = 0x13 --FIXME I think this is repel undead
+WT_UNK_13                 = 0x13 -- [U6 orig] dispatch table maps 0x13 to the same flee/timid handler (0x2EEC2) as
+                                 -- [U6 orig] 7 (retreat), 9 (flee) and 0x9A (mouse); fear (0x23A6A) and repel undead
+                                 -- [U6 orig] (0x25495:3567) set it. nuvie's actor_wt_timid mapping matches.
 
 WT_WALK_TO_LOCATION       = 0x86
 WT_FACE_NORTH             = 0x87
@@ -251,7 +253,18 @@ end
 function subtract_movement_pts(actor, pts)
    if actor.obj_n == 0x1af then pts = math.floor(pts / 2) end --if horse with rider
     
-   --fixme check with the original there are two timers that are checked but never seem to be used.
+   -- [U6 orig] 0x26CC4 (FUN_25d7_0f54): after the rider halving, if (timer[10] (objlist 0x1C0D) == 0 or the
+   -- [U6 orig] actor is not in the party) then { if timer[7] (objlist 0x1C0A) != 0 and the actor is EVIL or
+   -- [U6 orig] CHAOTIC then pts = pts * 2 } else pts = pts / 2; then minimum 1. No spell in the shipped game
+   -- [U6 orig] is known to set timers 7/10 (only the generic decrement at 0x13305:33 writes them), so this
+   -- [U6 orig] normally changes nothing, but it is the original rule.
+   if timer_get(10) == 0 or actor.in_party == false then
+      if timer_get(7) ~= 0 and (actor.align == ALIGNMENT_EVIL or actor.align == ALIGNMENT_CHAOTIC) then
+         pts = pts * 2
+      end
+   else
+      pts = math.floor(pts / 2)
+   end
    
    if pts < 1 then pts = 1 end
    
@@ -2047,7 +2060,9 @@ function advance_time(num_turns)
 								obj_name = "ring"
 							end
 						elseif obj_n == 0x101 then -- regeneration ring
-							--FIXME the original increments a counter here.
+							-- [U6 orig] 0x13305:96-102: the original increments DAT_033A here (when the status view shows this
+							-- [U6 orig] actor and hp < max); 0x13A67 treats that byte as a "redraw status view" flag. nuvie's
+							-- [U6 orig] hp setter refreshes the party view itself, so nothing to port.
 							local hp = actor.hp + num_turns
 							local max_hp = actor.max_hp
 							if hp > max_hp then
@@ -3394,7 +3409,10 @@ function actor_wt_walk_to_location(actor)
 		end
 	end
 
-	subtract_movement_pts(actor, 5) --FIXME what's the movement cost for pathfinding?
+	-- [U6 orig] wt 0x86 is not in the original dispatch table (default cost 5). The original schedule walking
+	-- [U6 orig] happens under wt 0x83..0x85 (0x295ED) whose step cost (0x29046 -> 0x28F67) is 5 plus terrain
+	-- [U6 orig] impedance, so the exact per-step cost here is still an approximation.
+	subtract_movement_pts(actor, 5) --FIXME what's the movement cost for pathfinding? (see note above)
 end
 
 function actor_wt_sleep(actor)
@@ -3474,7 +3492,10 @@ wt_tbl = {
 [WT_BEG] = {"WT_BEG", actor_wt_beg},
 [WT_ATTACK_PARTY] = {"WT_ATTACK_PARTY", actor_wt_attack},
 [WT_BRAWLING] = {"WT_BRAWLING", actor_wt_brawling},
-[WT_MOUSE] = {"WT_MOUSE", actor_wt_timid}
+[WT_MOUSE] = {"WT_MOUSE", actor_wt_timid},
+-- [U6 orig] dispatch table: 0x96 and 0x97 share the beg handler thunk (0x29E2A); 0x98 (bell ringer, 0x29F78)
+-- [U6 orig] is not ported yet (docs/gaps/actor-schedule.md S2).
+[0x97] = {"WT_UNK_97", actor_wt_beg}
 
 --[WT_] = {"WT_", actor_wt_rear}
 }
@@ -3570,19 +3591,24 @@ function perform_worktype(actor)
       return
    end
    
+   -- [U6 orig] worktype dispatcher 0x29BDA (jump table cs:3F1B/3F5D = linear 0x29C8B/0x29CCD, 33 entries):
+   -- [U6 orig] a worktype without a handler costs 5; after ANY handler (and after that default 5) the
+   -- [U6 orig] common tail at 0x29FBA subtracts a further 10 when the movement points are unchanged
+   -- [U6 orig] (both through subtract_movement_pts, so the rider/timer modifiers apply). nuvie used to
+   -- [U6 orig] subtract 10 only when the points had reached 0.
+   local mpts_before = actor.mpts
+
    if wt_tbl[actor.wt] == nil then
       subtract_movement_pts(actor, 5)
-      return
+   else
+      --dgb("wt = "..wt_tbl[actor.wt][1].."\n")
+      if actor.mpts > 0 then
+         local func = wt_tbl[actor.wt][2]
+         func(actor)
+      end
    end
    
-   --dgb("wt = "..wt_tbl[actor.wt][1].."\n")
-   
-   if actor.mpts > 0 then
-   	local func = wt_tbl[actor.wt][2]
-   	func(actor)
-   end
-   
-   if actor.mpts == 0 then subtract_movement_pts(actor, 0xa) end
+   if actor.mpts == mpts_before then subtract_movement_pts(actor, 0xa) end
    
 end
 
