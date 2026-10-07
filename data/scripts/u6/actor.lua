@@ -3436,8 +3436,14 @@ function actor_ok_to_attack(actor, target_actor)
    if target_actor.obj_n == 0x165 and target_actor.frame_n == 0 then return false end --corpser underground
    
    if target_actor.corpser_flag == true then return false end
-   
-   --FIXME need to check tileflag3 bit 4 is not set. The Ignore flag.
+
+   -- [U6 orig] combat_can_target(target, attacker) = ours 0x2B827 (Ghidra FUN_2aff_0837; called from
+   -- [U6 orig] combat_find_target 0x21FC2). Conditions, all ANDed: visible (or both in party), not
+   -- [U6 orig] corpser-dragged (move_flags&0x10), obj_n word != 0x165, NOT tileflag3[basetile+frame] & 0x10
+   -- [U6 orig] (Ignore), same z. nuvie had every condition except the Ignore check (added 2026-10-07).
+   -- tile_num = base tile + frame (Actor::get_tile -> get_tile(get_tile_num()+frame_n), Tile::tile_num = i)
+   if tile_get_flag(target_actor.tile_num, 3, 4) == true then return false end
+
    return true
 
 end
