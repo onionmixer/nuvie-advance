@@ -2052,12 +2052,20 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
     return(false);
  ship_actor = actor_manager->get_actor(0); //get the vehicle actor.
 
- // get out of boat
+ // [U6 orig] use_vehicle 0x34919 (FUN_2f69_5289): while in a vehicle, using ANOTHER vehicle object on
+ // [U6 orig] the map switches to it (board_vehicle 0x2722E stows a skiff/raft into the new vehicle);
+ // [U6 orig] using the vehicle itself disembarks: find_land(0x34854) -> leave_vehicle(1); no land and a
+ // [U6 orig] ship with a skiff aboard -> leave_vehicle(0) (skiff placed here and boarded); else
+ // [U6 orig] "Only next to land." (ds:264D).
  if(party->is_in_vehicle())
   {
+   if(obj->is_on_map()
+      && (obj->obj_n == OBJ_U6_SHIP || obj->obj_n == OBJ_U6_SKIFF || obj->obj_n == OBJ_U6_RAFT))
+     return u6_vehicle_switch(obj);
+
    ship_actor->get_location(&lx,&ly,&lz); //retrieve actor position for land check.
 
-   if(use_boat_find_land(&lx,&ly,&lz)) //we must be next to land to disembark
+   if(u6_vehicle_find_land(ship_actor, &lx,&ly,&lz)) //we must be next to land to disembark
      {
       Obj *obj = ship_actor->make_obj();
       obj->qty = ship_actor->get_hp(); // Hull Strength
@@ -2065,6 +2073,12 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
       party->exit_vehicle(lx, ly, lz);
 
       obj_manager->add_obj(obj);
+     }
+   else if(ship_actor->obj_n == OBJ_U6_SHIP
+           && ship_actor->inventory_get_object(OBJ_U6_SKIFF, 0, OBJ_NOMATCH_QUALITY) != NULL)
+     {
+      if(!u6_vehicle_exit_to_skiff())
+        scroll->display_string("\nOnly next to land.\n");
      }
    else
      {
@@ -2206,6 +2220,141 @@ inline bool U6UseCode::use_boat_find_land(uint16 *x, uint16 *y, uint8 *z)
    }
 
  return false;
+}
+
+/* [U6 orig] find_land 0x34854 (FUN_2f69_51c4): can the Avatar (roster slot 0) step off the vehicle?
+ * [U6 orig] Ship (0x19C): only the two squares abeam of the hull - frame bit 1 clear (heading N/S):
+ * [U6 orig]   (+1,0) then (-1,0); frame bit 1 set (heading E/W): (0,+1) then (0,-1) (tables ds:1D4B/1D53,
+ * [U6 orig]   ds:1D49/1D51). Other vehicles: the 8 neighbours in order N,NE,E,SE,S,SW,W,NW
+ * [U6 orig]   (ds:1D49/1D51). Each square is tested with can_move_to(0x25D7F) for the Avatar, which
+ * [U6 orig]   allows damaging tiles and blocks on actors. Returns the first square found. */
+bool U6UseCode::u6_vehicle_find_land(Actor *vehicle, uint16 *x, uint16 *y, uint8 *z)
+{
+ const sint8 dx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+ const sint8 dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+ Actor *avatar = party->get_actor(0);
+ if(avatar == NULL)
+   return use_boat_find_land(x, y, z);
+
+ uint8 n = 8, order[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+ if(vehicle->obj_n == OBJ_U6_SHIP)
+ {
+   n = 2;
+   if((vehicle->frame_n & 2) == 0) { order[0] = 2; order[1] = 6; } // E, W
+   else                            { order[0] = 4; order[1] = 0; } // S, N
+ }
+ for(uint8 i = 0; i < n; i++)
+ {
+   uint16 nx = WRAPPED_COORD(*x + dx[order[i]], *z), ny = WRAPPED_COORD(*y + dy[order[i]], *z);
+   if(avatar->check_move(nx, ny, *z, ACTOR_IGNORE_DANGER | ACTOR_IGNORE_PARTY_MEMBERS))
+   {
+     *x = nx; *y = ny;
+     return true;
+   }
+ }
+ return false;
+}
+
+/* [U6 orig] use_vehicle 0x34919 (other-vehicle branch) + board_vehicle 0x2722E while already aboard:
+ * [U6 orig]   ship/skiff target with a deed number and no deed in the party -> "A deed is required."
+ * [U6 orig]   (ds:2662); target not within |dx|<2,|dy|<2 of the leader -> "\n%s!\n" with message 15
+ * [U6 orig]   "Out of range"; otherwise board_vehicle: leave_vehicle(1) turns the current vehicle into an
+ * [U6 orig]   object at the current spot (qty = hp) and, if it is a skiff (0x19E) or raft (0x19F), that
+ * [U6 orig]   object is put into the new vehicle actor's inventory (FUN_194c_20dd(0x10, 0, idx)) instead
+ * [U6 orig]   of staying on the map. The party stays hidden in vehicle actor 0.
+ * nuvie: the original also recopies stats from roster slot 0 into actor 0 (FUN_2aff_115f) and sets
+ * mpts = dex; nuvie's normal boarding (init_from_obj) does not, so neither does this path. */
+bool U6UseCode::u6_vehicle_switch(Obj *target)
+{
+ Actor *vehicle = actor_manager->get_actor(0);
+ MapCoord vloc = vehicle->get_location();
+
+ if((target->obj_n == OBJ_U6_SHIP || target->obj_n == OBJ_U6_SKIFF) && target->quality != 0
+    && party->has_obj(OBJ_U6_SHIP_DEED, target->quality) == false)
+ {
+   scroll->display_string("\nA deed is required.\n");
+   return true;
+ }
+ if(target->z != vloc.z || abs((sint16)target->x - (sint16)vloc.x) >= 2
+    || abs((sint16)target->y - (sint16)vloc.y) >= 2)
+ {
+   scroll->display_string("\nOut of range!\n");
+   return true;
+ }
+ if(target->obj_n == OBJ_U6_SHIP) //If we are using a ship we need to use its center object.
+ {
+   target = use_boat_find_center(target);
+   if(target == NULL)
+   {
+     scroll->display_string("\nShip not usable\n");
+     return true;
+   }
+ }
+ if(target->quality != 0)
+ {
+   if(target->obj_n == OBJ_U6_SKIFF)
+     target->set_ok_to_take(true);
+   target->quality = 0;
+ }
+
+ // current vehicle becomes an object (leave_vehicle(1): qty = hp, frame kept)
+ Obj *old_vehicle = vehicle->make_obj();
+ old_vehicle->qty = vehicle->get_hp();
+ old_vehicle->quality = 0;
+ bool stow = (old_vehicle->obj_n == OBJ_U6_SKIFF || old_vehicle->obj_n == OBJ_U6_RAFT);
+ vehicle->unlink_surrounding_objects();
+ if(!stow)
+   obj_manager->add_obj(old_vehicle, OBJ_ADD_TOP);
+
+ // board the target (same steps as the normal boarding at the end of use_boat)
+ vehicle->init_from_obj(target, ACTOR_CHANGE_BASE_OBJ_N);
+ if(target->obj_n == OBJ_U6_SHIP)
+   vehicle->set_hp(target->qty); // Hull Strength
+ vehicle->show();
+ obj_manager->remove_obj_from_map(target);
+ delete_obj(target);
+
+ if(stow)
+   vehicle->inventory_add_object_nostack(old_vehicle);
+
+ return true;
+}
+
+/* [U6 orig] leave_vehicle(0) 0x274B5 (FUN_25d7_1745), reached from use_vehicle when the party uses its
+ * [U6 orig] own ship, no land is adjacent and a skiff is aboard: the ship becomes an object at the current
+ * [U6 orig] spot (qty = hp), the first skiff/raft in actor 0's inventory is moved to that spot and
+ * [U6 orig] board_vehicle(skiff) is called at once, so the party ends up in the skiff on top of the ship. */
+bool U6UseCode::u6_vehicle_exit_to_skiff()
+{
+ Actor *vehicle = actor_manager->get_actor(0);
+ MapCoord loc = vehicle->get_location();
+ Obj *skiff = NULL;
+ U6LList *inventory = vehicle->get_inventory_list();
+ for(U6Link *link = inventory->start(); link != NULL; link = link->next)
+ {
+   Obj *o = (Obj *)link->data;
+   if(o->obj_n == OBJ_U6_SKIFF || o->obj_n == OBJ_U6_RAFT)
+   {
+     skiff = o;
+     break;
+   }
+ }
+ if(skiff == NULL)
+   return false;
+
+ vehicle->inventory_remove_obj(skiff, false);
+ skiff->x = loc.x; skiff->y = loc.y; skiff->z = loc.z;
+
+ Obj *ship = vehicle->make_obj();
+ ship->qty = vehicle->get_hp(); // Hull Strength
+ ship->quality = 0;
+ vehicle->unlink_surrounding_objects();
+ obj_manager->add_obj(ship, OBJ_ADD_TOP);
+
+ vehicle->init_from_obj(skiff, ACTOR_CHANGE_BASE_OBJ_N);
+ vehicle->show();
+ delete_obj(skiff);
+ return true;
 }
 
 /* construct a balloon using the balloon plans */
@@ -2350,11 +2499,16 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
  balloon_actor = actor_manager->get_actor(0); //get the vehicle actor.
 
  // get out of balloon
- if(party->is_in_vehicle()) // FIXME: use balloon when in skiff...
+ // [U6 orig] use_vehicle 0x34919: a balloon on the map used from another vehicle is boarded
+ // [U6 orig] (board_vehicle 0x2722E; a skiff/raft is stowed), see u6_vehicle_switch.
+ if(party->is_in_vehicle())
   {
+   if(obj->is_on_map() && obj->obj_n == OBJ_U6_INFLATED_BALLOON)
+     return u6_vehicle_switch(obj);
+
    balloon_actor->get_location(&lx,&ly,&lz); //retrieve actor position for land check.
 
-   if(use_boat_find_land(&lx,&ly,&lz)) //we must be next to land to disembark
+   if(u6_vehicle_find_land(balloon_actor, &lx,&ly,&lz)) //we must be next to land to disembark
      {
       Obj *obj;
 
