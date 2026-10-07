@@ -420,7 +420,9 @@ void Party::reform_party()
         case PARTY_FORM_STANDARD: // U6
         default:
             // put first follower behind or behind and to the left of Avatar
-            member[leader+1].form_x = (num_in_party >= 3) ? -1 : 0;
+            // [U6 orig] ds:17B8/17C3 index 1 is (-1,1) regardless of party size (0x26F03); nuvie put a lone
+            // [U6 orig] follower straight behind. Keep that for the other games only.
+            member[leader+1].form_x = (game->get_game_type() == NUVIE_GAME_U6 || num_in_party >= 3) ? -1 : 0;
             member[leader+1].form_y = 1;
             x = y = 1;
             even_row = false;
@@ -518,6 +520,21 @@ void Party::follow(sint8 rel_x, sint8 rel_y)
     // set previous leader location first, just in case the leader changed
     prev_leader_x = WRAPPED_COORD(member[leader].actor->x - rel_x, member[leader].actor->z);
     prev_leader_y = member[leader].actor->y - rel_y;
+    if(game->get_game_type() == NUVIE_GAME_U6)
+    {
+        // [U6 orig] party_formation 0x26F03 after a successful player step: two passes of the
+        // [U6 orig] original scoring algorithm (see PartyPathFinder::u6_follow); no seek mode, no bumping,
+        // [U6 orig] movement points handled inside (subtract_movement_pts(5) per pass).
+        pathfinder->u6_follow(false, true);
+        for(uint32 p = (leader+1); p < num_in_party; p++)
+        {
+            if(member[p].actor->get_pathfinder())
+                pathfinder->end_seek(p);
+            get_actor(p)->set_worktype(0x01); // revert to normal worktype
+        }
+    }
+    else
+    {
     // PASS 1: Keep actors chained together.
     for(uint32 p = (leader+1); p < num_in_party; p++)
     {
@@ -550,6 +567,7 @@ void Party::follow(sint8 rel_x, sint8 rel_y)
         get_actor(p)->set_moves_left(get_actor(p)->get_moves_left() - 10);
         get_actor(p)->set_worktype(0x01); // revert to normal worktype
     }
+    }
 
     defer_removing_dead_members = false;
 
@@ -560,6 +578,70 @@ void Party::follow(sint8 rel_x, sint8 rel_y)
         if(a->is_alive() == false)
         	remove_actor(a, PARTY_KEEP_PARTY_FLAG);
     }
+}
+
+/* [U6 orig] The original never rearranges the party when the leader passes a turn (party_formation
+ * is only called from player_move 0x2787E and party_teleport 0x185BE). Keep follow()'s bookkeeping
+ * (combat worktypes, dead-member removal, worktype reset) without moving anyone. */
+void Party::u6_follow_idle()
+{
+    sint8 leader = get_leader();
+    if(leader <= -1)
+        return;
+    if(is_in_combat_mode())
+    {
+        for(int p=0; p<get_party_size();p++)
+            get_actor(p)->set_worktype(get_actor(p)->get_combat_mode());
+        return;
+    }
+    for(uint32 p = (leader+1); p < num_in_party; p++)
+        get_actor(p)->set_worktype(0x01);
+    for(int p=get_party_size()-1; p>=0;p--)
+    {
+        Actor *a = get_actor(p);
+        if(a->is_alive() == false)
+        	remove_actor(a, PARTY_KEEP_PARTY_FLAG);
+    }
+}
+
+/* One formation update for cut-scene style walks (TimedPartyMove::fall_in): teleport mode so
+ * followers also close in on targets beside/behind them; no movement-point cost. */
+bool Party::u6_formation_step(bool teleport)
+{
+    if(get_leader() < 0 || is_in_combat_mode())
+        return false;
+    defer_removing_dead_members = true;
+    bool moved = pathfinder->u6_follow(teleport, false);
+    defer_removing_dead_members = false;
+    for(int p=get_party_size()-1; p>=0;p--)
+    {
+        Actor *a = get_actor(p);
+        if(a->is_alive() == false)
+        	remove_actor(a, PARTY_KEEP_PARTY_FLAG);
+    }
+    return moved;
+}
+
+/* [U6 orig] party_teleport 0x185BE (FUN_17e4_077e): after every member has been moved to the
+ * destination, party_formation(1, leader) runs five times, then every member's movement points
+ * are set to their dexterity (ds:3316). */
+void Party::u6_formation_after_teleport()
+{
+    if(get_leader() < 0)
+        return;
+    defer_removing_dead_members = true;
+    if(!is_in_combat_mode())
+        for(int i = 0; i < 5; i++)
+            pathfinder->u6_follow(true, false);
+    defer_removing_dead_members = false;
+    for(int p=get_party_size()-1; p>=0;p--)
+    {
+        Actor *a = get_actor(p);
+        if(a->is_alive() == false)
+        	remove_actor(a, PARTY_KEEP_PARTY_FLAG);
+    }
+    for(int p = 0; p < get_party_size(); p++)
+        get_actor(p)->set_moves_left(get_actor(p)->get_dexterity());
 }
 
 // Returns true if anyone in the party has a matching object.

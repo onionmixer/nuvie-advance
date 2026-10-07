@@ -448,7 +448,10 @@ void TimedPartyMove::change_location()
 bool TimedPartyMove::fall_in()
 {
     bool not_in_position = false; // assume false until someone checks true
-    party->follow(0, 0);
+    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+        party->u6_formation_step(true); // original algorithm in teleport mode: closes in on all targets
+    else
+        party->follow(0, 0);
     for(uint8 p = 1; p < party->get_party_size(); p++)
     {
         Actor *follower = party->get_actor(p);

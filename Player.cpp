@@ -479,7 +479,10 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 			{
 				sint8 dir = get_original_dir_code(nuvie_dir);
 
-				actor->set_moves_left(actor->get_moves_left() - ship_cost[abs(dir-wind_dir)]);
+				// [U6 orig] player_move 0x2787E: cost = ds:180A[(dir - wind) & 7] with both values in the
+				// [U6 orig] original direction code (0 N .. 7 NW). wind_dir here is a nuvie code, so convert it;
+				// [U6 orig] the table is symmetric, so abs() equals the original & 7 (64/64 checked in Python).
+				actor->set_moves_left(actor->get_moves_left() - ship_cost[abs(dir-get_original_dir_code(wind_dir))]);
 				//DEBUG(0, LEVEL_DEBUGGING, "Ship movement cost = %d\n", ship_cost[abs(dir-wind_dir)]);
 			}
 		}
@@ -545,7 +548,10 @@ void Player::move(sint16 new_x, sint16 new_y, uint8 new_level, bool teleport)
            return;
        }
        party->move(new_x, new_y, new_level); // center everyone first
-       party->follow(0, 0); // then try to move them to correct positions
+       if(game_type == NUVIE_GAME_U6)
+         party->u6_formation_after_teleport(); // [U6 orig] 0x185BE: formation x5 (teleport mode), mpts = dex
+       else
+         party->follow(0, 0); // then try to move them to correct positions
       }
     actor_manager->updateActors(new_x, new_y, new_level);
     if(teleport && new_level != 0 && new_level != 5)
@@ -596,7 +602,12 @@ void Player::pass()
 
  // update world around player
  if(party_mode && party->is_leader(actor)) // lead party
-   party->follow(0, 0);
+ {
+   if(game_type == NUVIE_GAME_U6)
+     party->u6_follow_idle(); // [U6 orig] no formation update on a passed turn (party_formation only runs after a step)
+   else
+     party->follow(0, 0);
+ }
 // actor_manager->updateActors(x, y, z); // not needed because position is unchanged
  clock->inc_move_counter_by_a_minute(); // doesn't update time
  actor_manager->startActors(); // end player turn

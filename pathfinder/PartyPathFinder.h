@@ -17,6 +17,16 @@
  * FIXME: When changing directions, followers on opposite sides of the party
  * (perpendicular to the forward direction) shouldn't exchange positions until
  * the leader stops.
+ *
+ * [U6 orig] The FIXMEs above describe the heuristic follow_passA/B algorithm, which U6 no longer
+ * [U6 orig] uses: Party::follow runs u6_follow(), a port of the original party_formation routine
+ * [U6 orig] (game.exe 0x26F03, FUN_25d7_1193; see reverse/notes/party-follow.md, docs/plan/20).
+ * [U6 orig] Original behaviour: two passes; pass 0 moves only followers that are not in contact
+ * [U6 orig] with an earlier formation member, pass 1 also moves contiguous followers whose target
+ * [U6 orig] lies ahead (dot product with the leader's facing > 0); each move picks the best of the
+ * [U6 orig] 8 neighbours by score (contact +0x100, damaging tile 0x80, -manhattan distance to the
+ * [U6 orig] formation target); followers pass through / may overlap each other (no bumping) and
+ * [U6 orig] never move sideways; nothing happens when the leader passes a turn.
  */
 
 #define AVOID_DAMAGE_TILES true
@@ -30,6 +40,7 @@ public:
 
     bool follow_passA(uint32 p); // returns true if party member p moved
     bool follow_passB(uint32 p);
+    bool u6_follow(bool teleport, bool deduct_mpts); // original 0x26F03 formation; true if anyone moved
     void seek_leader(uint32 p);
     void end_seek(uint32 p);
 
@@ -46,6 +57,10 @@ public:
     void get_last_move(sint8 &vec_x, sint8 &vec_y);
 
 protected:
+    MapCoord u6_formation_target(Actor *leader, uint8 dir4, uint8 idx);
+    int u6_formation_contact(std::vector<Actor *> &lst, uint8 idx, uint16 x, uint16 y);
+    bool u6_can_move_to(Actor *mover, Actor *leader, uint16 x, uint16 y, uint8 z);
+
     bool try_moving_to_leader(uint32 p, bool ignore_position);
     bool try_moving_forward(uint32 p);
     bool try_moving_to_target(uint32 p, bool avoid_damage_tiles=false);

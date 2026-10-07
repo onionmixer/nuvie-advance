@@ -1,7 +1,14 @@
 #include <cassert>
 #include <vector>
 #include "U6misc.h"
+#include "Game.h"
+#include "Map.h"
+#include "Script.h"
 #include "Actor.h"
+#include "U6Actor.h"
+#include "ActorManager.h"
+#include "U6objects.h"
+#include "U6WorkTypes.h"
 #include "Party.h"
 #include "SeekPath.h"
 #include "ActorPathFinder.h"
@@ -457,6 +464,187 @@ bool PartyPathFinder::move_member(uint32 member_num, sint16 relx, sint16 rely, b
         }
     }
     return false; // target is not contiguous, or move is blocked
+}
+
+/* ---- [U6 orig] party_formation 0x26F03 (FUN_25d7_1193) ------------------------------------
+ * Tables from game.exe (ds=0x3D85): direction vectors ds:1A2/1AA (0 N,1 NE,2 E,3 SE,4 S,5 SW,6 W,7 NW),
+ * formation offsets per participant index ds:17B8 (sideways, + = right when facing north) and
+ * ds:17C3 (behind). Target = leader rotated by the leader's 4-way facing:
+ *   tx = lx - dx*BACK[idx] - dy*SIDE[idx];  ty = ly + dx*SIDE[idx] - dy*BACK[idx]  (0x26F03:44-47)
+ * idx counts only participating followers (roster order), so a sleeping member in front does not
+ * leave a hole. For a party of 3..8 this equals nuvie's PARTY_FORM_STANDARD table. */
+static const sint8 u6_form_side[11] = {0, -1, 1, 0, -2, 2, -1, 1, -3, 3, 0}; // ds:17B8
+static const sint8 u6_form_back[11] = {0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 1};     // ds:17C3
+static const sint8 u6_dir_dx[8] = {0, 1, 1, 1, 0, -1, -1, -1};                // ds:1A2
+static const sint8 u6_dir_dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};                // ds:1AA
+
+MapCoord PartyPathFinder::u6_formation_target(Actor *leader, uint8 dir4, uint8 idx)
+{
+    if(idx > 10)
+        idx = 10;
+    MapCoord ll = leader->get_location();
+    sint16 dx = u6_dir_dx[dir4 & 7], dy = u6_dir_dy[dir4 & 7];
+    sint16 tx = (sint16)ll.x - dx * u6_form_back[idx] - dy * u6_form_side[idx];
+    sint16 ty = (sint16)ll.y + dx * u6_form_side[idx] - dy * u6_form_back[idx];
+    return MapCoord(WRAPPED_COORD(tx, ll.z), WRAPPED_COORD(ty, ll.z), ll.z);
+}
+
+/* [U6 orig] formation_contact 0x26DC6 (FUN_25d7_1056): lst[0..idx-1] are the leader and the earlier
+ * participants. Returns 0 if (x,y) exactly overlaps one of them (mice excepted on either side) or
+ * touches none of them, 1 if it is within |dx|<2,|dy|<2 of one. A horse with rider also counts the
+ * square at (horse - facing vector) as its body. Exact overlap wins over any contact found before. */
+int PartyPathFinder::u6_formation_contact(std::vector<Actor *> &lst, uint8 idx, uint16 x, uint16 y)
+{
+    bool self_not_mouse = (lst[idx]->get_obj_n() != OBJ_U6_MOUSE);
+    int res = 0;
+    for(uint8 q = 0; q < idx; q++)
+    {
+        Actor *m = lst[q];
+        MapCoord ml = m->get_location();
+        sint16 ddx = (sint16)ml.x - (sint16)x, ddy = (sint16)ml.y - (sint16)y;
+        bool m_not_mouse = (m->get_obj_n() != OBJ_U6_MOUSE);
+        if(ddx == 0 && ddy == 0 && m_not_mouse && self_not_mouse)
+            return 0;
+        if(ddx > -2 && ddx < 2 && ddy > -2 && ddy < 2)
+            res = 1;
+        if(m->get_obj_n() == OBJ_U6_HORSE_WITH_RIDER)
+        {
+            uint8 fd = m->get_frame_n() & 6; // (objword >> 10) & 6
+            sint16 hx = u6_dir_dx[fd], hy = u6_dir_dy[fd];
+            if(ddx == hx && ddy == hy && m_not_mouse && self_not_mouse)
+                return 0;
+            if(ddx - hx > -2 && ddx - hx < 2 && ddy - hy > -2 && ddy - hy < 2)
+                res = 1;
+        }
+    }
+    return res;
+}
+
+/* [U6 orig] can_move_to 0x25D7F as seen from a party member during the formation update: terrain and
+ * objects as usual (damaging tiles allowed, scored by the caller), then every actor on the square:
+ * the leader blocks; another party member that is alive, awake, not paralysed and not swallowed by
+ * a corpser is ignored (0x25D7F:145, global 3F002 is normally 1) - so followers may overlap; any
+ * other actor blocks unless it can be walked over (small creatures). */
+bool PartyPathFinder::u6_can_move_to(Actor *mover, Actor *leader, uint16 x, uint16 y, uint8 z)
+{
+    if(!mover->check_move(x, y, z, ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS))
+        return false;
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(uint16 i = 0; i < ACTORMANAGER_MAX_ACTORS; i++)
+    {
+        Actor *a = am->get_actor((uint8)i);
+        if(a == NULL || a == mover || a->get_obj_n() == 0)
+            continue;
+        MapCoord al = a->get_location();
+        if(al.x != x || al.y != y || al.z != z)
+            continue;
+        if(a == leader)
+            return false;
+        if(a->is_in_party() && a->is_alive() && !a->is_sleeping() && !a->is_paralyzed()
+           && !((U6Actor *)a)->get_corpser_flag())
+            continue;
+        if(a->can_be_passed(mover))
+            continue;
+        return false;
+    }
+    return true;
+}
+
+/* [U6 orig] party_formation(teleport, leader) 0x26F03. Called by the original after every
+ * successful player step (teleport = 0) and five times after a party teleport (teleport = 1, 0x185BE).
+ * Participants: worktype FOLLOW (1), on the leader's level, alive, awake, not paralysed, not held by
+ * a corpser. (The original also runs the corpser escape roll here, 0x26D19; nuvie does that in
+ * actor.lua when time advances.) Movement points: the move itself is free (mpts restored), then
+ * subtract_movement_pts(5) per pass (actor.lua keeps the horse / timer modifiers). */
+bool PartyPathFinder::u6_follow(bool teleport, bool deduct_mpts)
+{
+    sint8 leader_num = get_leader();
+    if(leader_num < 0)
+        return false;
+    Actor *leader = get_member(leader_num).actor;
+    uint8 level = leader->get_location().z;
+    // [U6 orig] human leaders take the direction from the facing frame ((frame>>1)&6 = facing*2);
+    // other objects use the last move direction & 6. Either way a 4-way direction code N0 E2 S4 W6.
+    sint8 odir = get_original_dir_code(leader->get_direction());
+    uint8 dir4 = (odir < 0) ? 0 : ((uint8)odir & 6);
+    Map *map = Game::get_game()->get_game_map();
+    Script *script = Game::get_game()->get_script();
+    bool moved_any = false;
+
+    for(int pass = 0; pass < 2; pass++)
+    {
+        std::vector<Actor *> lst;
+        lst.push_back(leader);
+        for(uint32 p = 0; p < party->get_party_size(); p++)
+        {
+            Actor *m = get_member(p).actor;
+            if(m == leader)
+                continue;
+            uint8 idx = (uint8)lst.size();
+            MapCoord tgt = u6_formation_target(leader, dir4, idx);
+            MapCoord ml = m->get_location();
+            if(ml.z != level || m->get_worktype() != WORKTYPE_U6_IN_PARTY || !m->is_alive()
+               || m->is_sleeping() || m->is_paralyzed() || ((U6Actor *)m)->get_corpser_flag())
+                continue;
+            lst.push_back(m);
+            sint8 saved_mpts = m->get_moves_left();
+            int at = u6_formation_contact(lst, idx, ml.x, ml.y);
+            sint32 dot = (sint32)((sint16)tgt.x - (sint16)ml.x) * u6_dir_dx[dir4]
+                       + (sint32)((sint16)tgt.y - (sint16)ml.y) * u6_dir_dy[dir4];
+            bool do_move = (at == 0)
+                           || (pass == 1 && ((teleport && (tgt.x != ml.x || tgt.y != ml.y))
+                                             || (!teleport && dot > 0)));
+            if(do_move)
+            {
+                int best = -1, best_score = 0;
+                for(int d = 0; d < 8; d++)
+                {
+                    uint16 nx = WRAPPED_COORD((sint16)ml.x + u6_dir_dx[d], level);
+                    uint16 ny = WRAPPED_COORD((sint16)ml.y + u6_dir_dy[d], level);
+                    if(!u6_can_move_to(m, leader, nx, ny, level))
+                        continue;
+                    int score;
+                    if(!map->is_damaging(nx, ny, level))
+                        score = 0x100;
+                    else
+                    {
+                        if(at != 0)
+                            continue; // a follower in contact never steps onto a damaging square
+                        score = 0x80;
+                    }
+                    if(u6_formation_contact(lst, idx, nx, ny) == 0)
+                    {
+                        if(at != 0)
+                            score = 0; // never break contact
+                    }
+                    else
+                        score += 0x100;
+                    score -= abs((sint16)nx - (sint16)tgt.x) + abs((sint16)ny - (sint16)tgt.y);
+                    if(score > best_score) // strictly greater: ties keep the first direction (N first, clockwise)
+                    {
+                        best = d;
+                        best_score = score;
+                    }
+                }
+                if(best >= 0)
+                {
+                    uint16 nx = WRAPPED_COORD((sint16)ml.x + u6_dir_dx[best], level);
+                    uint16 ny = WRAPPED_COORD((sint16)ml.y + u6_dir_dy[best], level);
+                    // the original does not check the result of move_actor; nuvie's move can still refuse
+                    // (usecode passcode) - then the follower simply stays for this pass.
+                    if(m->move(nx, ny, level, ACTOR_IGNORE_MOVES | ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS))
+                    {
+                        m->set_direction(u6_dir_dx[best], u6_dir_dy[best]);
+                        moved_any = true;
+                    }
+                }
+            }
+            m->set_moves_left(saved_mpts);
+            if(deduct_mpts)
+                script->call_actor_subtract_movement_points(m, 5);
+        }
+    }
+    return moved_any;
 }
 
 /* Use a better pathfinder to search for the leader. */
