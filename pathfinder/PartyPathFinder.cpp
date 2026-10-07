@@ -13,6 +13,7 @@
 #include "SeekPath.h"
 #include "ActorPathFinder.h"
 #include "PartyPathFinder.h"
+#include "U6Formation.h"
 
 using std::vector;
 
@@ -467,58 +468,9 @@ bool PartyPathFinder::move_member(uint32 member_num, sint16 relx, sint16 rely, b
 }
 
 /* ---- [U6 orig] party_formation 0x26F03 (FUN_25d7_1193) ------------------------------------
- * Tables from game.exe (ds=0x3D85): direction vectors ds:1A2/1AA (0 N,1 NE,2 E,3 SE,4 S,5 SW,6 W,7 NW),
- * formation offsets per participant index ds:17B8 (sideways, + = right when facing north) and
- * ds:17C3 (behind). Target = leader rotated by the leader's 4-way facing:
- *   tx = lx - dx*BACK[idx] - dy*SIDE[idx];  ty = ly + dx*SIDE[idx] - dy*BACK[idx]  (0x26F03:44-47)
- * idx counts only participating followers (roster order), so a sleeping member in front does not
- * leave a hole. For a party of 3..8 this equals nuvie's PARTY_FORM_STANDARD table. */
-static const sint8 u6_form_side[11] = {0, -1, 1, 0, -2, 2, -1, 1, -3, 3, 0}; // ds:17B8
-static const sint8 u6_form_back[11] = {0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 1};     // ds:17C3
-static const sint8 u6_dir_dx[8] = {0, 1, 1, 1, 0, -1, -1, -1};                // ds:1A2
-static const sint8 u6_dir_dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};                // ds:1AA
-
-MapCoord PartyPathFinder::u6_formation_target(Actor *leader, uint8 dir4, uint8 idx)
-{
-    if(idx > 10)
-        idx = 10;
-    MapCoord ll = leader->get_location();
-    sint16 dx = u6_dir_dx[dir4 & 7], dy = u6_dir_dy[dir4 & 7];
-    sint16 tx = (sint16)ll.x - dx * u6_form_back[idx] - dy * u6_form_side[idx];
-    sint16 ty = (sint16)ll.y + dx * u6_form_side[idx] - dy * u6_form_back[idx];
-    return MapCoord(WRAPPED_COORD(tx, ll.z), WRAPPED_COORD(ty, ll.z), ll.z);
-}
-
-/* [U6 orig] formation_contact 0x26DC6 (FUN_25d7_1056): lst[0..idx-1] are the leader and the earlier
- * participants. Returns 0 if (x,y) exactly overlaps one of them (mice excepted on either side) or
- * touches none of them, 1 if it is within |dx|<2,|dy|<2 of one. A horse with rider also counts the
- * square at (horse - facing vector) as its body. Exact overlap wins over any contact found before. */
-int PartyPathFinder::u6_formation_contact(std::vector<Actor *> &lst, uint8 idx, uint16 x, uint16 y)
-{
-    bool self_not_mouse = (lst[idx]->get_obj_n() != OBJ_U6_MOUSE);
-    int res = 0;
-    for(uint8 q = 0; q < idx; q++)
-    {
-        Actor *m = lst[q];
-        MapCoord ml = m->get_location();
-        sint16 ddx = (sint16)ml.x - (sint16)x, ddy = (sint16)ml.y - (sint16)y;
-        bool m_not_mouse = (m->get_obj_n() != OBJ_U6_MOUSE);
-        if(ddx == 0 && ddy == 0 && m_not_mouse && self_not_mouse)
-            return 0;
-        if(ddx > -2 && ddx < 2 && ddy > -2 && ddy < 2)
-            res = 1;
-        if(m->get_obj_n() == OBJ_U6_HORSE_WITH_RIDER)
-        {
-            uint8 fd = m->get_frame_n() & 6; // (objword >> 10) & 6
-            sint16 hx = u6_dir_dx[fd], hy = u6_dir_dy[fd];
-            if(ddx == hx && ddy == hy && m_not_mouse && self_not_mouse)
-                return 0;
-            if(ddx - hx > -2 && ddx - hx < 2 && ddy - hy > -2 && ddy - hy < 2)
-                res = 1;
-        }
-    }
-    return res;
-}
+ * The algorithm itself lives in pathfinder/U6Formation.h (header-only, shared with the standalone
+ * harness tests/engine/u6_formation_harness.cpp that is compared against the Python model). This
+ * file only binds it to nuvie's actors, map and movement points. */
 
 /* [U6 orig] can_move_to 0x25D7F as seen from a party member during the formation update: terrain and
  * objects as usual (damaging tiles allowed, scored by the caller), then every actor on the square:
@@ -550,6 +502,48 @@ bool PartyPathFinder::u6_can_move_to(Actor *mover, Actor *leader, uint16 x, uint
     return true;
 }
 
+namespace {
+struct NuvieFormationEnv : public U6Formation::Env
+{
+    PartyPathFinder *pf;
+    std::vector<Actor *> actors; // same order as the members vector
+    uint8 level;
+    bool deduct_mpts;
+    std::vector<sint8> saved_mpts;
+    Map *map;
+    Script *script;
+    bool moved_any;
+
+    bool can_move_to(int member, int16_t x, int16_t y)
+    {
+        return pf->u6_can_move_to(actors[member], actors[0], WRAPPED_COORD(x, level), WRAPPED_COORD(y, level), level);
+    }
+    bool is_damaging(int16_t x, int16_t y)
+    {
+        return map->is_damaging(WRAPPED_COORD(x, level), WRAPPED_COORD(y, level), level);
+    }
+    bool apply_move(int member, int dir, int16_t nx, int16_t ny)
+    {
+        // the original does not check the result of move_actor; nuvie's move can still refuse
+        // (usecode passcode) - then the follower simply stays for this pass.
+        Actor *m = actors[member];
+        if(!m->move(WRAPPED_COORD(nx, level), WRAPPED_COORD(ny, level), level,
+                    ACTOR_IGNORE_MOVES | ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS))
+            return false;
+        m->set_direction(U6Formation::DIR_DX[dir], U6Formation::DIR_DY[dir]);
+        moved_any = true;
+        return true;
+    }
+    void member_done(int member, int pass)
+    {
+        Actor *m = actors[member];
+        m->set_moves_left(saved_mpts[member]); // the move itself is free
+        if(deduct_mpts)
+            script->call_actor_subtract_movement_points(m, 5); // once per pass, modifiers in actor.lua
+    }
+};
+}
+
 /* [U6 orig] party_formation(teleport, leader) 0x26F03. Called by the original after every
  * successful player step (teleport = 0) and five times after a party teleport (teleport = 1, 0x185BE).
  * Participants: worktype FOLLOW (1), on the leader's level, alive, awake, not paralysed, not held by
@@ -562,89 +556,43 @@ bool PartyPathFinder::u6_follow(bool teleport, bool deduct_mpts)
     if(leader_num < 0)
         return false;
     Actor *leader = get_member(leader_num).actor;
-    uint8 level = leader->get_location().z;
+    MapCoord ll = leader->get_location();
     // [U6 orig] human leaders take the direction from the facing frame ((frame>>1)&6 = facing*2);
     // other objects use the last move direction & 6. Either way a 4-way direction code N0 E2 S4 W6.
     sint8 odir = get_original_dir_code(leader->get_direction());
     uint8 dir4 = (odir < 0) ? 0 : ((uint8)odir & 6);
-    Map *map = Game::get_game()->get_game_map();
-    Script *script = Game::get_game()->get_script();
-    bool moved_any = false;
 
-    for(int pass = 0; pass < 2; pass++)
+    NuvieFormationEnv env;
+    env.pf = this;
+    env.level = ll.z;
+    env.deduct_mpts = deduct_mpts;
+    env.map = Game::get_game()->get_game_map();
+    env.script = Game::get_game()->get_script();
+    env.moved_any = false;
+
+    std::vector<U6Formation::Member> members;
+    U6Formation::Member lm = {(int16_t)ll.x, (int16_t)ll.y, leader->get_obj_n(), leader->get_frame_n(), true};
+    members.push_back(lm);
+    env.actors.push_back(leader);
+    env.saved_mpts.push_back(leader->get_moves_left());
+    for(uint32 p = 0; p < party->get_party_size(); p++)
     {
-        std::vector<Actor *> lst;
-        lst.push_back(leader);
-        for(uint32 p = 0; p < party->get_party_size(); p++)
-        {
-            Actor *m = get_member(p).actor;
-            if(m == leader)
-                continue;
-            uint8 idx = (uint8)lst.size();
-            MapCoord tgt = u6_formation_target(leader, dir4, idx);
-            MapCoord ml = m->get_location();
-            if(ml.z != level || m->get_worktype() != WORKTYPE_U6_IN_PARTY || !m->is_alive()
-               || m->is_sleeping() || m->is_paralyzed() || ((U6Actor *)m)->get_corpser_flag())
-                continue;
-            lst.push_back(m);
-            sint8 saved_mpts = m->get_moves_left();
-            int at = u6_formation_contact(lst, idx, ml.x, ml.y);
-            sint32 dot = (sint32)((sint16)tgt.x - (sint16)ml.x) * u6_dir_dx[dir4]
-                       + (sint32)((sint16)tgt.y - (sint16)ml.y) * u6_dir_dy[dir4];
-            bool do_move = (at == 0)
-                           || (pass == 1 && ((teleport && (tgt.x != ml.x || tgt.y != ml.y))
-                                             || (!teleport && dot > 0)));
-            if(do_move)
-            {
-                int best = -1, best_score = 0;
-                for(int d = 0; d < 8; d++)
-                {
-                    uint16 nx = WRAPPED_COORD((sint16)ml.x + u6_dir_dx[d], level);
-                    uint16 ny = WRAPPED_COORD((sint16)ml.y + u6_dir_dy[d], level);
-                    if(!u6_can_move_to(m, leader, nx, ny, level))
-                        continue;
-                    int score;
-                    if(!map->is_damaging(nx, ny, level))
-                        score = 0x100;
-                    else
-                    {
-                        if(at != 0)
-                            continue; // a follower in contact never steps onto a damaging square
-                        score = 0x80;
-                    }
-                    if(u6_formation_contact(lst, idx, nx, ny) == 0)
-                    {
-                        if(at != 0)
-                            score = 0; // never break contact
-                    }
-                    else
-                        score += 0x100;
-                    score -= abs((sint16)nx - (sint16)tgt.x) + abs((sint16)ny - (sint16)tgt.y);
-                    if(score > best_score) // strictly greater: ties keep the first direction (N first, clockwise)
-                    {
-                        best = d;
-                        best_score = score;
-                    }
-                }
-                if(best >= 0)
-                {
-                    uint16 nx = WRAPPED_COORD((sint16)ml.x + u6_dir_dx[best], level);
-                    uint16 ny = WRAPPED_COORD((sint16)ml.y + u6_dir_dy[best], level);
-                    // the original does not check the result of move_actor; nuvie's move can still refuse
-                    // (usecode passcode) - then the follower simply stays for this pass.
-                    if(m->move(nx, ny, level, ACTOR_IGNORE_MOVES | ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS))
-                    {
-                        m->set_direction(u6_dir_dx[best], u6_dir_dy[best]);
-                        moved_any = true;
-                    }
-                }
-            }
-            m->set_moves_left(saved_mpts);
-            if(deduct_mpts)
-                script->call_actor_subtract_movement_points(m, 5);
-        }
+        Actor *m = get_member(p).actor;
+        if(m == leader)
+            continue;
+        MapCoord mloc = m->get_location();
+        U6Formation::Member fm;
+        fm.x = (int16_t)mloc.x; fm.y = (int16_t)mloc.y;
+        fm.obj_n = m->get_obj_n(); fm.frame_n = m->get_frame_n();
+        fm.eligible = (mloc.z == ll.z && m->get_worktype() == WORKTYPE_U6_IN_PARTY && m->is_alive()
+                       && !m->is_sleeping() && !m->is_paralyzed() && !((U6Actor *)m)->get_corpser_flag());
+        members.push_back(fm);
+        env.actors.push_back(m);
+        env.saved_mpts.push_back(m->get_moves_left());
     }
-    return moved_any;
+
+    U6Formation::run(members, dir4, teleport, env);
+    return env.moved_any;
 }
 
 /* Use a better pathfinder to search for the leader. */

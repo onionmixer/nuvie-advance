@@ -13,6 +13,13 @@ WT_REAR                   = 0x4  --combat rear
 WT_FLANK                  = 0x5  --combat flank
 WT_BERSERK                = 0x6  --combat berserk
 WT_RETREAT                = 0x7  --combat retreat
+WT_BELL_RINGER            = 0x98 -- [U6 orig] dispatcher 0x29BDA case 0x98 (0x29F78): rings the town bell on the hour
+-- [U6 orig] bell ringer state: hour-changed flag (objlist 0x1C18 / ds:2C71, set by the clock tick 0x13305:280),
+-- [U6 orig] strike counter ds:28BD (0x4010D), bell base tile 862 (basetile[236]); see actor_wt_bell_ringer.
+g_bell_last_hour = -1
+g_bell_hour_changed = false
+g_bell_strikes = 0
+g_bell_anim = -1
 WT_ASSAULT                = 0x8  --combat assault
 WT_FLEE                   = 0x9  --run away from party
 WT_LIKE                   = 0xa  --like the party. eg dog
@@ -1891,6 +1898,15 @@ function actor_update_all()
    end
    
    actor_calculate_avg_coords()
+
+   -- [U6 orig] game_turn_update 0x13305:280 raises the hour-changed flag (objlist 0x1C18) whenever the hour
+   -- [U6 orig] advances; the bell ringer worktype consumes it. nuvie has no such flag, so detect it here.
+   local cur_hour_for_bell = clock_get_hour()
+   if g_bell_last_hour ~= cur_hour_for_bell then
+      if g_bell_last_hour ~= -1 then g_bell_hour_changed = true end
+      g_bell_last_hour = cur_hour_for_bell
+   end
+
    local actor
    local selected_actor
    repeat
@@ -2032,6 +2048,17 @@ function advance_time(num_turns)
 	end
 	
 	timer_update_all(num_turns)
+
+	-- [U6 orig] bell strike countdown (0x37345: strikes-- every 16 sound ticks, animation stopped at 0);
+	-- approximated per game turn here.
+	if g_bell_strikes > 0 then
+		g_bell_strikes = g_bell_strikes - 1
+		if g_bell_strikes > 0 then
+			play_sfx(SFX_BELL, false)
+		elseif g_bell_anim ~= -1 then
+			anim_stop(g_bell_anim)
+		end
+	end
 	
 	--update keg timer. explode kegs.
 	if g_keg_timer > 0 then
@@ -3432,6 +3459,30 @@ function actor_wt_unfriendly(actor)
 	return
 end
 
+-- [U6 orig] worktype 0x98 bell ringer, dispatcher 0x29BDA case 0x98 at 0x29F78: if the hour-changed flag
+-- [U6 orig] (0x404C1) is set, clear it, strikes (0x4010D) = hour % 12 with 0 -> 12, and start the animation
+-- [U6 orig] of the bell's base tile (sub_11FF9(1, basetile[236])). The sound tick 0x37345 decrements the
+-- [U6 orig] strike counter every 16 ticks and stops the animation (sub_11FF9(0, tile)) when it reaches 0.
+-- [U6 orig] Then the default cost 5 (+10 in the common tail when the points did not change).
+-- nuvie: the countdown runs per game turn in advance_time() and the bell sound is played once per strike
+-- there (the original plays it from the tile animation; exact timing is presentation and unverified).
+function actor_wt_bell_ringer(actor)
+   if g_bell_hour_changed == true then
+      g_bell_hour_changed = false
+      g_bell_strikes = clock_get_hour() % 12
+      if g_bell_strikes == 0 then g_bell_strikes = 12 end
+      if g_bell_anim == -1 then
+         local n = anim_get_number_of_entries()
+         for i = 0, n - 1 do
+            if anim_get_first_frame(i) == 862 then g_bell_anim = i break end
+         end
+      end
+      if g_bell_anim ~= -1 then anim_play(g_bell_anim) end
+      play_sfx(SFX_BELL, false)
+   end
+   subtract_movement_pts(actor, 5)
+end
+
 function actor_wt_walk_to_location(actor)
 	-- [U6 orig] schedule walking step (0x291E0 -> walk_cost 0x28F67): charged BEFORE the step from the
 	-- [U6 orig] square the actor stands on: 5 + map tile impedance (tileflag1>>4 unless impassable) + the
@@ -3585,9 +3636,9 @@ wt_tbl = {
 [WT_ATTACK_PARTY] = {"WT_ATTACK_PARTY", actor_wt_attack},
 [WT_BRAWLING] = {"WT_BRAWLING", actor_wt_brawling},
 [WT_MOUSE] = {"WT_MOUSE", actor_wt_timid},
--- [U6 orig] dispatch table: 0x96 and 0x97 share the beg handler thunk (0x29E2A); 0x98 (bell ringer, 0x29F78)
--- [U6 orig] is not ported yet (docs/gaps/actor-schedule.md S2).
-[0x97] = {"WT_UNK_97", actor_wt_beg}
+-- [U6 orig] dispatch table: 0x96 and 0x97 share the beg handler thunk (0x29E2A); 0x98 is the bell ringer (0x29F78).
+[0x97] = {"WT_UNK_97", actor_wt_beg},
+[WT_BELL_RINGER] = {"WT_BELL_RINGER", actor_wt_bell_ringer}
 
 --[WT_] = {"WT_", actor_wt_rear}
 }

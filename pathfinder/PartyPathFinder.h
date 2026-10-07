@@ -57,9 +57,9 @@ public:
     void get_last_move(sint8 &vec_x, sint8 &vec_y);
 
 protected:
-    MapCoord u6_formation_target(Actor *leader, uint8 dir4, uint8 idx);
-    int u6_formation_contact(std::vector<Actor *> &lst, uint8 idx, uint16 x, uint16 y);
-    bool u6_can_move_to(Actor *mover, Actor *leader, uint16 x, uint16 y, uint8 z);
+public:
+    bool u6_can_move_to(Actor *mover, Actor *leader, uint16 x, uint16 y, uint8 z); // 0x25D7F for a party member
+protected:
 
     bool try_moving_to_leader(uint32 p, bool ignore_position);
     bool try_moving_forward(uint32 p);
