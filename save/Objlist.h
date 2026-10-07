@@ -54,10 +54,14 @@
 #define OBJLIST_OFFSET_U6_ECLIPSE      0x1c12
 #define OBJLIST_OFFSET_U6_ALCOHOL      0x1c17
 #define OBJLIST_OFFSET_U6_MOONSTONES   0x1c1b
-// [U6 orig] CAUTION: original game.exe uses ds:2CB2..2CB9 (file 0x1C59..0x1C60) as per-path-slot cursors
-// [U6 orig] (Ghidra FUN_25d7_387d:12 `paths[slot*0x20 + byte[0x2CB2+slot]]`, FUN_25d7_2d37:154 `byte[0x2CB2+slot]=0`).
-// [U6 orig] 0x1C5F is slot 6 of that array. Whether the original stores a gargish-language flag here is NOT confirmed. See docs/gaps/player-flags.md
-#define OBJLIST_OFFSET_U6_GARGISH_LANG 0x1c5f
+// [U6 orig] The conversation engine initialises talk variable 0x15 (GARGF) from the word at ds:2CA8
+// [U6 orig] (0x404F8; sub_1EA97:33) and writes it back when the conversation ends (:52); the text
+// [U6 orig] renderer tests the same word (0x17A13:10). ds:2CA8 = objlist misc block 0x1BF1 + 0xB7 =
+// [U6 orig] 0x1C4F (a 16-bit word, 0x1C4F/0x1C50). nuvie historically used 0x1C5F, which in the original
+// [U6 orig] is slot 6 of the per-path-slot cursor array ds:2CB2..2CB9 (FUN_25d7_387d:12) - not a flag.
+// [U6 orig] nuvie keeps reading/writing one byte (the low byte); the original tests the word != 0.
+// [U6 orig] See docs/gaps/player-flags.md item 1, docs/plan/17.
+#define OBJLIST_OFFSET_U6_GARGISH_LANG 0x1c4f
 
 #define OBJLIST_OFFSET_U6_COMBAT_MODE  0x1c69
 #define OBJLIST_OFFSET_U6_SOLO_MODE    0x1c6a

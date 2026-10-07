@@ -1045,6 +1045,34 @@ float Actor::get_inventory_weight()
  return (weight);
 }
 
+/* [U6 orig] Inventory load as the conversation CANCARRY opcode sees it (FUN_1d25_07e0, 0x1DA30):
+ * [U6 orig]   readied objects (a0ab & 0x18 == 0x18): the raw weight byte of obj_n, no qty, no reduction;
+ * [U6 orig]   everything else at the top level: u6_obj_weight_int(obj) + the same for all its contents.
+ * [U6 orig] The original keeps the two sums in ds:E6F4 / ds:E6F7 and the caller adds them. */
+uint32 Actor::u6_inventory_load_int()
+{
+ U6LList *inventory;
+ U6Link *link;
+ Obj *obj;
+ uint32 load = 0;
+
+ if(obj_manager->actor_has_inventory(id_n) == false)
+   return 0;
+
+ inventory = obj_manager->get_actor_inventory(id_n);
+
+ for(link=inventory->start();link != NULL;link=link->next)
+  {
+   obj = (Obj *)link->data;
+   if(obj->is_readied())
+      load += obj_manager->get_obj_weight_unscaled(obj->obj_n);
+   else
+      load += obj_manager->u6_obj_weight_int(obj, true);
+  }
+
+ return load;
+}
+
 float Actor::get_inventory_equip_weight()
 {
  U6LList *inventory;

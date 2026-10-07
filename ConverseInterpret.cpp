@@ -993,19 +993,30 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
                 out.val = 1;
             break;
         case U6OP_CANCARRY: // 0x9a
+            // [U6 orig] sub_1F1BE case 0x9A (0x1F553-0x1F5C2): sub_1DA30(npc) sums the load into
+            // [U6 orig] ds:E6F4 (readied weight bytes) + ds:E6F7 (other items incl. contents), then
+            // [U6 orig] cap = str[npc] * 200; load = (E6F4 + E6F7) * 10; result = cap > load ? cap - load : 0
+            // [U6 orig] (16-bit signed compare). Units are therefore 1/10 stone * 10, i.e. 10x nuvie's
+            // [U6 orig] float weight scale; scripts compare against constants in these units.
             cnpc = converse->actors->get_actor(pop_arg(i));
             if(cnpc)
-               out.val = (converse_value)((cnpc->inventory_get_max_weight()
-                                          - cnpc->get_inventory_weight()) * 10);
+            {
+               sint32 cap = (sint32)cnpc->get_strength() * 200;
+               sint32 load = (sint32)cnpc->u6_inventory_load_int() * 10;
+               out.val = (converse_value)((cap > load) ? (cap - load) : 0);
+            }
             break;
         case U6OP_WEIGHT: // 0x9b
         {
+            // [U6 orig] sub_1F1BE case 0x9B (0x1F4D3-0x1F520): w = weight_byte[obj] * qty;
+            // [U6 orig] if the object is in the reduced-weight list (sub_1D88A) the result is w,
+            // [U6 orig] otherwise w * 10 (16-bit multiply, sign-extended). Same units as CANCARRY.
             v[1] = pop_arg(i); // quantity
             v[0] = pop_arg(i); // object
-            float weight = (float)converse->objects->get_obj_weight_unscaled(v[0]) * v[1]; //FIXME should this be scaled down by 10???
-            if(converse->objects->has_reduced_weight(v[0]))
-                weight /= 10;
-            out.val = weight;
+            uint32 weight = (uint32)converse->objects->get_obj_weight_unscaled(v[0]) * v[1];
+            if(!converse->objects->has_reduced_weight(v[0]))
+                weight *= 10;
+            out.val = (converse_value)(sint16)(weight & 0xffff);
             break;
         }
         case U6OP_HORSED: // 0x9d

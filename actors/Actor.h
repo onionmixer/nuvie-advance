@@ -475,6 +475,7 @@ class Actor
  float inventory_get_max_weight() { return((strength * 2)); }
  float get_inventory_weight();
  float get_inventory_equip_weight();
+ uint32 u6_inventory_load_int();
  void inventory_drop_all();
  void all_items_to_container(Obj *container_obj, bool stack);
  bool can_carry_weight(Obj *obj);
