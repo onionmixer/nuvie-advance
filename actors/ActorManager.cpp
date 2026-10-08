@@ -192,6 +192,11 @@ bool ActorManager::load(NuvieIO *objlist)
    {
     actors[i]->obj_flags = objlist->read1();
    }
+
+ if(game_type == NUVIE_GAME_U6)
+   for(i = 203; i < ACTORMANAGER_MAX_ACTORS; i++) // old nuvie created temporary actors with record flags 0 (original: 0x21)
+     if(actors[i]->obj_n != 0 && actors[i]->temp_actor)
+       actors[i]->obj_flags |= 0x20;
  
  // Actor status flags.
  
@@ -923,7 +928,8 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
    
    actor->temp_actor = true;
 
-   actor->obj_flags = 0;
+   // [U6 orig] 0x1AA00 writes the record flags 0x21 (0x20 = temporary: the cleanup 0x1AE6A tests it)
+   actor->obj_flags = (Game::get_game()->get_game_type() == NUVIE_GAME_U6) ? 0x21 : 0;
    actor->status_flags = 0;
    actor->talk_flags = 0;
    actor->movement_flags = 0;
@@ -1007,7 +1013,7 @@ void ActorManager::u6_cleanup(uint8 z, uint16 cx, uint16 cy)
  for(uint16 i = 203; i < ACTORMANAGER_MAX_ACTORS; i++)
    {
     Actor *a = actors[i];
-    if(a->obj_n == 0 || !is_temp_actor(a) || a->is_in_party())
+    if(a->obj_n == 0 || !is_temp_actor(a) || !(a->obj_flags & 0x20) || a->is_in_party())
       continue;
     int ax = a->get_x(), ay = a->get_y();
     if(ax < cx - 0x14 || cx + 0x14 <= ax || ay < cy - 0x14 || cy + 0x14 <= ay || a->get_z() != z)

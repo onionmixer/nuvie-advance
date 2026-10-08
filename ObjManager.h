@@ -100,7 +100,8 @@ class ObjManager
  sint16 u6_win_slots[4], u6_win_origin, u6_win_level;
  sint16 u6_cache_x, u6_cache_y, u6_cache_z;
  uint16 u6_coord_mask;
- bool u6_window_step(uint8 z, uint16 y, uint16 x);
+ void u6_window_step(uint8 z, uint16 y, uint16 x);
+ bool u6_resident(Obj *o);
  std::list<Obj *> tile_obj_list; // SE single instance 'map tile' objects
  uint16 last_obj_blk_x, last_obj_blk_y;
  uint8 last_obj_blk_z;

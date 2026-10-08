@@ -1912,11 +1912,26 @@ iAVLKey ObjManager::get_obj_tree_key(uint16 x, uint16 y, uint8 level)
 
 /* [U6 orig] 0x1C636's slot bookkeeping (no loading here - nuvie keeps every object): returns true when the
  * original would unload something and therefore run its cleanup 0x1AE6A around the leader first. */
-bool ObjManager::u6_window_step(uint8 z, uint16 y, uint16 x)
+bool ObjManager::u6_resident(Obj *o)
+{
+ // [U6 orig] only the records of the loaded superchunks (window slots) or of the loaded dungeon level are in
+ // [U6 orig] the list; the rest are in (temporary) objblk files and untouched by the cleanup
+ if(o->z == 0)
+   {
+    if(u6_win_level != 0) return false;
+    int blk = ((o->x >> 7) & 7) + (((o->y >> 7) & 7) << 3);
+    for(int s = 0; s < 4; s++) if(u6_win_slots[s] == blk) return true;
+    return false;
+   }
+ return o->z == u6_win_level;
+}
+
+void ObjManager::u6_window_step(uint8 z, uint16 y, uint16 x)
 {
  bool clean = false;
  int local_e = 0;
- if(u6_win_level > 0 && u6_win_level != z) { clean = true; local_e = 1; }
+ // [U6 orig] the cleanup around the leader runs before the first unload, with the old window still loaded
+ if(u6_win_level > 0 && u6_win_level != z) { u6_cleanup(z, y, x); clean = true; local_e = 1; }
  int want[4];
  if(z == 0)
    {
@@ -1949,7 +1964,7 @@ bool ObjManager::u6_window_step(uint8 z, uint16 y, uint16 x)
       for(int i = 0; i < 4; i++) if(want[i] == u6_win_slots[s]) wanted = true;
       if(!wanted && u6_win_slots[s] != -1)
         {
-         if(local_e == 0) clean = true;
+         if(local_e == 0) { u6_cleanup(z, y, x); clean = true; }
          local_e++;
          u6_win_slots[s] = -1;
         }
@@ -1965,13 +1980,15 @@ bool ObjManager::u6_window_step(uint8 z, uint16 y, uint16 x)
       if(s < 4) u6_win_slots[s] = want[i]; else u6_win_origin = want[i];
      }
  u6_win_level = z;
- return clean;
+ (void)clean;
 }
 
 /* [U6 orig] 0x1AC65 on a map object: its contents are spilled to the front of its square (location bits
  * cleared, other flags kept), then it is freed. nuvie's delete_obj would destroy the contents with it. */
 void ObjManager::u6_delete_obj_spill(Obj *obj)
 {
+ if(obj->obj_n == OBJ_U6_SHIP) // 0x1AC65 refuses type 0x19C (0x1ACAB: cmp di,19Ch / jz end)
+   return;
  if(obj->container)
    while(obj->container->start())
      {
@@ -2004,7 +2021,7 @@ void ObjManager::u6_cleanup(uint8 z, uint16 cy, uint16 cx)
       {
        Obj *o = *it;
        it++;
-       if(!o->is_on_map())
+       if(!o->is_on_map() || !u6_resident(o))
          continue;
        if((int)o->x < cx - 0x14 || cx + 0x14 <= (int)o->x || (int)o->y < cy - 0x14 || cy + 0x14 <= (int)o->y || o->z != z)
          {
@@ -2018,7 +2035,7 @@ void ObjManager::u6_cleanup(uint8 z, uint16 cy, uint16 cx)
  for(std::list<Egg *>::iterator e = eggs->begin(); e != eggs->end(); e++)
    {
     Obj *o = (*e)->obj;
-    if(o->is_on_map() && !(o->status & OBJ_STATUS_TEMPORARY)
+    if(o->is_on_map() && u6_resident(o) && !(o->status & OBJ_STATUS_TEMPORARY)
        && ((int)o->x < cx - 0x14 || cx + 0x14 <= (int)o->x || (int)o->y < cy - 0x14 || cy + 0x14 <= (int)o->y || o->z != z))
       o->status &= ~OBJ_STATUS_EGG_ACTIVE;
    }
@@ -2030,8 +2047,7 @@ void ObjManager::u6_cleanup(uint8 z, uint16 cy, uint16 cx)
  * runs the egg selection again with ds:28A0 set. */
 void ObjManager::u6_update(uint16 x, uint16 y, uint8 z, bool teleport)
 {
- if(u6_window_step(z, y, x))
-   u6_cleanup(z, y, x);
+ u6_window_step(z, y, x);  // (cleans up itself when it would unload)
  sint16 ox = (x - 0x10) & 0x3F8, oy = (y - 0x10) & 0x3F8;
  if(ox != u6_cache_x || oy != u6_cache_y || z != u6_cache_z)
    {
