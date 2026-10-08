@@ -33,6 +33,7 @@
 #include "ViewManager.h"
 #include "Player.h"
 #include "Map.h"
+#include "TileManager.h"
 #include "MapWindow.h"
 #include "U6UseCode.h"
 #include "CommandBar.h"
@@ -1060,6 +1061,25 @@ void Party::rest_sleep(uint8 hours, sint16 guard)
     new TimedRest(hours, guard >= 0 ? member[guard].actor : 0, rest_campfire);
 }
 
+/* [U6 orig] FUN_39c8_00d3 (0x39D53), called by cmd_rest 0x3A1DD: fails ("-Only in the wilderness!") when any
+ * [U6 orig] base map tile (0x18C09, objects not looked at) of the 11x11 square around the leader has tileflag1
+ * [U6 orig] 0x04 (wall) together with a wall-direction bit (0xF0), or when the leader's own map tile is water
+ * [U6 orig] (tileflag1 0x01) and the party is not aboard a vehicle (leader slot != member count). nuvie's
+ * [U6 orig] MapWindow::in_town() only looked at the tiles currently visible on screen and had no water rule. */
+bool Party::u6_rest_not_wilderness(MapCoord loc)
+{
+	Map *map = game->get_game_map();
+	for(sint16 x = (sint16)loc.x - 5; x <= (sint16)loc.x + 5; x++)
+		for(sint16 y = (sint16)loc.y - 5; y <= (sint16)loc.y + 5; y++)
+		{
+			Tile *t = map->get_tile((uint16)x, (uint16)y, loc.z, true); // wraps
+			if(t && (t->flags1 & TILEFLAG_WALL) && (t->flags1 & TILEFLAG_WALL_MASK))
+				return true;
+		}
+	Tile *t = map->get_tile(loc.x, loc.y, loc.z, true);
+	return(t && (t->flags1 & TILEFLAG_WATER) && !is_in_vehicle());
+}
+
 bool Party::can_rest(std::string &err_str)
 {
 	Map *map = game->get_game_map();
@@ -1083,7 +1103,7 @@ bool Party::can_rest(std::string &err_str)
 			&& pActor->get_obj_n() != OBJ_U6_SHIP) // player is a vehicle
 		err_str = "-Can not be repaired!";
 	else if(Game::get_game()->get_game_type() == NUVIE_GAME_U6
-	        && game->get_map_window()->in_town())
+	        && u6_rest_not_wilderness(loc))
 		err_str = "-Only in the wilderness!";
 	// [U6 orig] cmd_rest 0x3A1DD uses FUN_39c8_0160 (0x39DE0): EVIL/CHAOTIC records inside an 8-aligned 39x39
 	// [U6 orig] box around the leader, regardless of party/visibility (ActorManager::u6_rest_foes_near).

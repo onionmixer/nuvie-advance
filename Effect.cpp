@@ -2021,7 +2021,8 @@ uint8 PeerEffect::u6_peer_class(uint8 flags1)
  *    objects (tileflag2 0x80 wide -> left piece tile-1, 0x40 tall -> upper piece tile-1, both ->
  *    left tile-1, upper tile-2, upper-left tile-3; the visibility test is made for the base square only);
  *    actors are white markers with the even parity, actor 0 only while its in-party bit is set.
- *  The original also outlines the leader's square; nuvie keeps its solid player marker instead. */
+ *  Last of all the leader's square is filled white 4x4 (driver fn 6 colour 15 + fn 0x12 filled rectangle,
+ *  0x39866:104), unconditionally - this also covers actor 0 (a boarded vehicle) without its in-party bit. */
 void PeerEffect::u6_peer()
 {
     Map *map = game->get_game_map();
@@ -2092,6 +2093,15 @@ void PeerEffect::u6_peer()
             if(actor && (actor->get_actor_num() != 0 || actor->is_in_party()))
                 blit_actor(actor);
         }
+
+    // [U6 orig] 0x39866:104: the leader's square, solid white, drawn after everything else
+    if(cx < (int)maxw && cy < (int)maxh)
+    {
+        tile_trans = 1;
+        blit_tile(cx*PEER_TILEW, cy*PEER_TILEW, 0x0F);
+        tile_trans = 0;
+        blit_tile(cx*PEER_TILEW, cy*PEER_TILEW, 0x0F);
+    }
 }
 
 void PeerEffect::delete_self()
