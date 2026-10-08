@@ -559,7 +559,7 @@ bool U6UseCode::use_ladder(Obj *obj, UseCodeEvent ev)
  party->dismount_from_horses();
  // [U6 orig] level change 0x186DE:8: party-mode reset 0x2B1AC only while in combat
  if(party->is_in_combat_mode())
-   Script::get_script()->u6_rearm_hear_something_warning();
+   party->u6_party_mode_reset();
 
  MapCoord ladder(obj->x, obj->y, obj->z), destination(x, y, z);
  party->walk(&ladder, &destination, 100);
@@ -1784,19 +1784,19 @@ bool U6UseCode::play_instrument(Obj *obj, UseCodeEvent ev)
                  : "musical instrument";
     if(items.data_ref)
     {
-            // [U6 orig] Use switch 0x35AF3: panpipes/harpsichord/harp/lute -> sub_329EA(voice): while the
+            // [U6 orig] Use switch 0x35AF3: panpipes/harpsichord/harp/lute/xylophone -> sub_329EA(voice): while the
             // [U6 orig] key is a digit, play FUN_36e2_0065(ds:1CEE[digit], voice); any other key leaves the
             // [U6 orig] mode. Frequency table ds:1CEE (a major scale, '0' is the octave):
             static const uint16 u6_note_freq[10] = {7851, 3116, 3497, 3926, 4159, 4668, 5240, 5882, 6231, 6995};
             SDL_Keycode key = ((EventInput*)items.data_ref)->key;
-            if(key >= SDLK_0 && key <= SDLK_9 && obj->obj_n != OBJ_U6_XYLOPHONE)
+            if(key >= SDLK_0 && key <= SDLK_9)
             {
+                // [U6 orig] voices: harp 2, harpsichord 3, lute 0x12, panpipes 0x13, xylophone 0x14 (0x35F24)
                 uint8 voice = (obj->obj_n == OBJ_U6_HARP) ? 2 : (obj->obj_n == OBJ_U6_HARPSICHORD) ? 3
-                            : (obj->obj_n == OBJ_U6_LUTE) ? 18 : 19; // panpipes
+                            : (obj->obj_n == OBJ_U6_LUTE) ? 18 : (obj->obj_n == OBJ_U6_XYLOPHONE) ? 20 : 19; // panpipes
                 Game::get_game()->get_sound_manager()->playInstrumentNote(voice, u6_note_freq[key - SDLK_0]);
                 return true; // stay in playing mode
             }
-            // the xylophone has its own keyboard UI in the original (0x339CD) - not ported, digits ignored
             DEBUG(0,LEVEL_DEBUGGING,"%s: key %d ends playing mode\n", musicmsg, (int)key);
             return false;
     }
@@ -2172,9 +2172,7 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
 
  // use it (replace ship with vehicle actor)
  ship_actor->init_from_obj(obj, ACTOR_CHANGE_BASE_OBJ_N);
- if(obj->obj_n == OBJ_U6_SHIP)
-    ship_actor->set_hp(obj->qty); // Hull Strength
- u6_board_copy_leader_stats(ship_actor);
+ u6_board_vehicle_stats(ship_actor, obj);
  ship_actor->show(); // Swift!
  obj_manager->remove_obj_from_map(obj);
  delete_obj(obj);
@@ -2185,29 +2183,31 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  return(true);
 }
 
-/* [U6 orig] board_vehicle 0x2722E:52-59: FUN_2aff_115f(0, roster[0]) (0x2C14F) copies the leader's record into
- * [U6 orig] vehicle actor 0 - obj flags, obj_n (except 0x177), qty/quality, status, STR, DEX, INT, magic, exp,
- * [U6 orig] hp, worktype, combat mode, target/follow and direction; movement points 0, level not copied - and
- * [U6 orig] board_vehicle then sets mpts = DEX, obj_n/hp from the vehicle object, alignment GOOD (status
- * [U6 orig] bits 5-6 = 2) and worktype 2. Here only the fields nuvie's vehicle actor uses are copied; obj_n
- * [U6 orig] and the ship's hull hp come from init_from_obj/set_hp at the call sites (the original also sets
- * [U6 orig] hp = qty for skiffs, rafts and balloons; nuvie keeps those at init_from_obj's value). */
-void U6UseCode::u6_board_copy_leader_stats(Actor *vehicle)
+/* [U6 orig] board_vehicle 0x2722E: the party-mode reset 0x2B1AC (:43) comes first, then FUN_2aff_115f(0,
+ * [U6 orig] roster[0]) (0x2C14F) copies the leader's record into vehicle actor 0 - obj flags, obj_n (except
+ * [U6 orig] 0x177), qty/quality, status, STR, DEX, INT, magic, exp, hp, worktype, combat mode, target/follow
+ * [U6 orig] and direction; movement points 0, level not copied - and board_vehicle then sets mpts = DEX,
+ * [U6 orig] obj_n from the vehicle object, hp = the object's qty for every vehicle (0x273ED; skiffs and rafts
+ * [U6 orig] carry qty 0, which is harmless: hits on them go to a party member, balloons ignore hits),
+ * [U6 orig] alignment GOOD (status bits 5-6 = 2) and worktype 2. Only the fields nuvie's vehicle actor uses
+ * [U6 orig] are copied; obj_n comes from init_from_obj at the call sites. */
+void U6UseCode::u6_board_vehicle_stats(Actor *vehicle, Obj *obj)
 {
+ party->u6_party_mode_reset();
  Actor *leader = party->get_actor(0);
- if(leader == NULL || leader == vehicle)
-   return;
- vehicle->set_strength(leader->get_strength());
- vehicle->set_dexterity(leader->get_dexterity());
- vehicle->set_intelligence(leader->get_intelligence());
- vehicle->set_magic(leader->get_magic());
- vehicle->set_exp(leader->get_exp());
- vehicle->set_combat_mode(leader->get_combat_mode());
+ if(leader != NULL && leader != vehicle)
+ {
+   vehicle->set_strength(leader->get_strength());
+   vehicle->set_dexterity(leader->get_dexterity());
+   vehicle->set_intelligence(leader->get_intelligence());
+   vehicle->set_magic(leader->get_magic());
+   vehicle->set_exp(leader->get_exp());
+   vehicle->set_combat_mode(leader->get_combat_mode());
+ }
+ vehicle->set_hp(obj->qty);
  vehicle->set_alignment(ACTOR_ALIGNMENT_GOOD);
  vehicle->set_moves_left(vehicle->get_dexterity());
  vehicle->set_worktype(WORKTYPE_U6_PLAYER);
- // [U6 orig] board_vehicle 0x2722E:43 also runs the party-mode reset 0x2B1AC (unconditional)
- Script::get_script()->u6_rearm_hear_something_warning();
 }
 
 inline Obj *U6UseCode::use_boat_find_center(Obj *obj)
@@ -2320,7 +2320,7 @@ bool U6UseCode::u6_vehicle_find_land(Actor *vehicle, uint16 *x, uint16 *y, uint8
  * [U6 orig]   object at the current spot (qty = hp) and, if it is a skiff (0x19E) or raft (0x19F), that
  * [U6 orig]   object is put into the new vehicle actor's inventory (FUN_194c_20dd(0x10, 0, idx)) instead
  * [U6 orig]   of staying on the map. The party stays hidden in vehicle actor 0.
- * [U6 orig]   Like every boarding, the new vehicle actor gets the leader's stats (u6_board_copy_leader_stats). */
+ * [U6 orig]   Like every boarding, the new vehicle actor gets the leader's stats (u6_board_vehicle_stats). */
 bool U6UseCode::u6_vehicle_switch(Obj *target)
 {
  Actor *vehicle = actor_manager->get_actor(0);
@@ -2365,9 +2365,7 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
 
  // board the target (same steps as the normal boarding at the end of use_boat)
  vehicle->init_from_obj(target, ACTOR_CHANGE_BASE_OBJ_N);
- if(target->obj_n == OBJ_U6_SHIP)
-   vehicle->set_hp(target->qty); // Hull Strength
- u6_board_copy_leader_stats(vehicle);
+ u6_board_vehicle_stats(vehicle, target);
  vehicle->show();
  obj_manager->remove_obj_from_map(target);
  delete_obj(target);
@@ -2410,7 +2408,7 @@ bool U6UseCode::u6_vehicle_exit_to_skiff()
  obj_manager->add_obj(ship, OBJ_ADD_TOP);
 
  vehicle->init_from_obj(skiff, ACTOR_CHANGE_BASE_OBJ_N);
- u6_board_copy_leader_stats(vehicle);
+ u6_board_vehicle_stats(vehicle, skiff);
  vehicle->show();
  delete_obj(skiff);
  return true;
@@ -2589,7 +2587,7 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
 
  // use it (replace ship with vehicle actor)
  balloon_actor->init_from_obj(obj, ACTOR_CHANGE_BASE_OBJ_N);
- u6_board_copy_leader_stats(balloon_actor);
+ u6_board_vehicle_stats(balloon_actor, obj);
  balloon_actor->show(); // Swift!
  obj_manager->remove_obj_from_map(obj);
  delete_obj(obj);

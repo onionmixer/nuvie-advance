@@ -143,6 +143,8 @@ bool PCSpeakerSfxManager::playSfxLooping(SfxIdType sfx_id, Audio::SoundHandle *h
  *   3  harpsichord -> FUN_3b95_0006(freq,   1, 4000, 15000, -3)   (0x3719A)
  *   18 lute        -> FUN_3b95_0006(freq/2, 1, 2000, 20000, -20)  (0x371B3)
  *   19 panpipes    -> FUN_3bab_0008(freq/4, 200)                  (0x371D0)
+ *   20 xylophone   -> FUN_3bab_0008(freq, 6), then FUN_3b95_0006(freq, 1, 700, 30000, -25) (0x3715A);
+ *                     both primitives block until done, so the two tones play back to back.
  * PCSpeakerStutterStream takes FUN_3b95_0006's arguments last-pushed first (the bell uses the same
  * primitive: original (2000, 1, 16000, 20000, -1) = Stutter(-1, 20000, 16000, 1, 2000)). */
 bool PCSpeakerSfxManager::playInstrumentNote(uint8 voice, uint16 freq, uint8 volume)
@@ -154,6 +156,15 @@ bool PCSpeakerSfxManager::playInstrumentNote(uint8 voice, uint16 freq, uint8 vol
 	case 3:  stream = new PCSpeakerStutterStream(-3, 15000, 4000, 1, freq); break;
 	case 18: stream = new PCSpeakerStutterStream(-20, 20000, 2000, 1, freq / 2); break;
 	case 19: stream = new PCSpeakerFreqStream(freq / 4, 200); break;
+	case 20:
+	{
+		Audio::QueuingAudioStream *queue = Audio::makeQueuingAudioStream(SPKR_OUTPUT_RATE, false);
+		queue->queueAudioStream(new PCSpeakerFreqStream(freq, 6), DisposeAfterUse::YES);
+		queue->queueAudioStream(new PCSpeakerStutterStream(-25, 30000, 700, 1, freq), DisposeAfterUse::YES);
+		queue->finish();
+		stream = queue;
+		break;
+	}
 	default: return false;
 	}
 	sfx_duration = stream->getLengthInMsec();

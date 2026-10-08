@@ -2686,6 +2686,11 @@ bool Event::toggle_combat() {
   } else if (in_control_cheat) {
     scroll->display_string("\nNot while using control cheat!\n\n");
     scroll->display_prompt();
+  } else if(game->get_game_type() == NUVIE_GAME_U6 && !combat_mode && party->is_in_combat_mode()) {
+    // [U6 orig] 'Break off combat' 0x141A7 runs the party-mode reset 0x2B1AC. Control goes back to the leader
+    // first (nuvie), because Player::set_actor rewrites worktypes that the reset then settles.
+    player->set_actor(party->get_leader_actor());
+    party->u6_party_mode_reset();
   } else
     party->set_in_combat_mode(combat_mode);
 
@@ -2694,9 +2699,8 @@ bool Event::toggle_combat() {
       scroll->display_string("Begin combat!\n\n");
     else {
       scroll->display_string("Break off combat!\n\n");
-      if(game->get_game_type() == NUVIE_GAME_U6) // [U6 orig] 0x141A7 runs the party-mode reset 0x2B1AC
-        Script::get_script()->u6_rearm_hear_something_warning();
-      player->set_actor(party->get_leader_actor()); // return control to leader
+      if(game->get_game_type() != NUVIE_GAME_U6)
+        player->set_actor(party->get_leader_actor()); // return control to leader
       player->set_mapwindow_centered(true); // center mapwindow
     }
     scroll->display_prompt();

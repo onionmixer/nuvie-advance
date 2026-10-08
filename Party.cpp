@@ -39,6 +39,7 @@
 #include "CommandBar.h"
 #include "PartyPathFinder.h"
 #include "Party.h"
+#include "Script.h"
 #include "View.h"
 #include "Objlist.h"
 #include "Event.h"
@@ -662,6 +663,57 @@ bool Party::u6_rest_room(MapCoord &loc)
 				return false;
 		}
 	return true;
+}
+
+/* [U6 orig] party-mode reset 0x2B1AC (FUN_2aff_01bc), called by Help/death 0x1890C, boarding 0x2722E and
+ * [U6 orig] 'Break off combat' 0x141A7 always, by ladder/hole 0x186DE, Gate Travel 0x1887A and arrest 0x298D0
+ * [U6 orig] only while in combat, and by load 0x149D7 only while not in combat:
+ * [U6 orig]   Shamino warning flag ds:17B6 = 0, combat flag ds:2CC2 = 0;
+ * [U6 orig]   every roster member: dead (status & 0x10) -> wt 0; else not charmed (objflags & 4) -> wt = party
+ * [U6 orig]   mode ? 1 : 0 and, in party mode, its 0x18F1 byte (combat_target) = its roster slot;
+ * [U6 orig]   then the designated member (roster slot 0 in party mode, the solo member otherwise) -> wt 2,
+ * [U6 orig]   whatever it was. The current leader slot (ds:2C54) is not touched; the original repairs the
+ * [U6 orig]   leader separately (0x2A8DA). nuvie addition: the actor the player controls (when not aboard a
+ * [U6 orig]   vehicle) also gets wt 2 so a conscious substitute leader keeps control. */
+void Party::u6_party_mode_reset()
+{
+	Script::get_script()->u6_rearm_hear_something_warning();
+
+	Player *player = game->get_player();
+	bool party_mode = player->in_party_mode();
+
+	if(in_combat_mode)
+	{
+		// set_in_combat_mode(false) also updates the music, the command bar and combat movement, but it puts
+		// every member on FOLLOW - keep the charmed ones as they are, like the original loop does.
+		std::vector<uint8> charmed_wt(num_in_party, 0);
+		for(int p = 0; p < num_in_party; p++)
+			charmed_wt[p] = member[p].actor->get_worktype();
+		set_in_combat_mode(false);
+		for(int p = 0; p < num_in_party; p++)
+			if(member[p].actor->is_charmed())
+				member[p].actor->set_worktype(charmed_wt[p]);
+	}
+
+	for(int p = 0; p < num_in_party; p++)
+	{
+		Actor *a = member[p].actor;
+		if(a->is_alive() == false)
+			a->set_worktype(0);
+		else if(a->is_charmed() == false)
+		{
+			a->set_worktype(party_mode ? ACTOR_WT_FOLLOW : 0);
+			if(party_mode)
+				a->set_combat_target(p);
+		}
+	}
+
+	Actor *designated = party_mode ? get_actor(0) : player->get_actor();
+	if(designated)
+		designated->set_worktype(ACTOR_WT_PLAYER);
+	Actor *controlled = player->get_actor();
+	if(!is_in_vehicle() && controlled && controlled != designated && contains_actor(controlled))
+		controlled->set_worktype(ACTOR_WT_PLAYER);
 }
 
 // Returns true if anyone in the party has a matching object.

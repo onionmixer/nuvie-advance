@@ -227,6 +227,7 @@ static int nscript_player_is_in_solo_mode(lua_State *L);
 
 static int nscript_party_is_in_combat_mode(lua_State *L);
 static int nscript_party_set_combat_mode(lua_State *L);
+static int nscript_party_mode_reset(lua_State *L);
 static int nscript_party_set_party_mode(lua_State *L);
 static int nscript_party_move(lua_State *L);
 static int nscript_party_use_entrance(lua_State *L);
@@ -803,6 +804,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_party_set_combat_mode);
    lua_setglobal(L, "party_set_combat_mode");
+
+   lua_pushcfunction(L, nscript_party_mode_reset);
+   lua_setglobal(L, "party_mode_reset");
 
    lua_pushcfunction(L, nscript_party_set_party_mode);
    lua_setglobal(L, "party_set_party_mode");
@@ -2869,6 +2873,17 @@ Check to see if the party is currently in combat mode
 @treturn boolean true if the party is in combat mode otherwise false
 @within party
  */
+/***
+U6: the original party-mode reset 0x2B1AC (combat off, worktypes, Shamino warning re-armed)
+@function party_mode_reset
+@within party
+ */
+static int nscript_party_mode_reset(lua_State *L)
+{
+	Game::get_game()->get_party()->u6_party_mode_reset();
+	return 0;
+}
+
 static int nscript_party_is_in_combat_mode(lua_State *L)
 {
 	Party *party = Game::get_game()->get_party();

@@ -393,7 +393,9 @@ function load_game()
 	g_keg_timer = objlist_read2()
 	set_g_armageddon(false)
 	g_avatar_died = false
-	g_hear_something_warned = false -- [U6 orig] 0x2B1AC (called on load when not in combat) clears ds:17B6
+	if party_is_in_combat_mode() == false then
+		party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (load 0x149D7:27, only when not in combat)
+	end
 end
 
 function save_game()

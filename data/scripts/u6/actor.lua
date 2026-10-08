@@ -2511,8 +2511,7 @@ function caught_by_guard(actor)
       fade_out()
       
       if party_is_in_combat_mode() then
-         g_hear_something_warned = false -- [U6 orig] party-mode reset 0x2B1AC clears the Shamino warning flag ds:17B6 (0x298D0:25, only in combat)
-         party_set_combat_mode(false)
+         party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (0x298D0:25, only in combat)
       end
    
       player_move(0xe7, 0xba, 0, true)
@@ -3600,7 +3599,7 @@ end
 -- [U6 orig] message was printed; it is re-armed in actor_calculate_avg_coords when no monster is near and
 -- [U6 orig] by the original's party-mode reset 0x2B1AC: Help/death, boarding and 'Break off combat' always;
 -- [U6 orig] ladder/hole, Gate Travel and arrest only while in combat; load only while not in combat
--- [U6 orig] (Script::u6_rearm_hear_something_warning on the C++ side).
+-- [U6 orig] (Party::u6_party_mode_reset, Lua party_mode_reset()).
 g_hear_something_warned = false
 function egg_hatched(x, y, z, evil_spawned)
    if g_hear_something_warned == true or evil_spawned ~= true then return end
@@ -3977,7 +3976,7 @@ function actor_avatar_death()
 	end
 	party_heal() -- need to heal before player_move
 	party_update_leader()
-	g_hear_something_warned = false -- [U6 orig] party-mode reset 0x2B1AC clears the Shamino warning flag ds:17B6 (0x1890C:44, unconditional)
+	party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (0x1890C:44, unconditional)
 	player_move(0x133, 0x160, 0, true)
 	party_exit_vehicle(0x133, 0x160, 0)
 	get_LB_to_throne()
@@ -3996,8 +3995,7 @@ function actor_avatar_death()
 	avatar.mpts=1
 	
 	actor_resurrect(avatar)
-	party_set_combat_mode(false)
-	party_set_party_mode()
+	party_set_party_mode() -- combat was already broken off by party_mode_reset()
 	fade_in()
 end
 
