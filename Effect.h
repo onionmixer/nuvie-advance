@@ -631,8 +631,6 @@ class PeerEffect : public PauseEffect
     void peer();
     // [U6 orig] peer_view 0x39866 port (docs/plan/21)
     void u6_peer();
-    void u6_peer_fill(uint8 *vis, int cx, int cy);
-    bool u6_peer_can_expand(const uint8 *vis, int cx, int cy, int x, int y);
     uint8 u6_peer_class(uint8 flags1);
 
 public:

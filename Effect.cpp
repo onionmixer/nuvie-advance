@@ -17,6 +17,7 @@
 #include "SoundManager.h"
 #include "U6objects.h"
 #include "Effect.h"
+#include "U6PeerView.h"
 #include "Player.h"
 
 #include <cassert>
@@ -1916,61 +1917,22 @@ void PeerEffect::init_effect()
         peer();
 }
 
-/* [U6 orig] draw_block 0x397A4 colour class from tileflag1: damaging (bit 3) -> 12, else impassable
- * (bit 1): water (bit 0) -> 9 else 7, else passable -> 10 (ds:2A4A/2A4C/2A4E/2A5A initial values;
- * identical to peer_tilemap). */
+namespace {
+/* Adapter: map tile flags2 of a 40x40 cache cell for U6PeerView::fill. */
+struct PeerMapFlags2 : public U6PeerView::Flags2Source
+{
+    Map *map; uint16 ox, oy; uint8 z;
+    uint8_t flags2_at(int col, int row)
+    {
+        return map->get_tile(WRAPPED_COORD(ox + col, z), WRAPPED_COORD(oy + row, z), z, true)->flags2;
+    }
+};
+}
+
+/* [U6 orig] draw_block 0x397A4 colour class (U6PeerView::colour_class) mapped onto peer_tilemap. */
 uint8 PeerEffect::u6_peer_class(uint8 flags1)
 {
-    if(flags1 & TILEFLAG_DAMAGING)
-        return peer_tilemap[3];
-    if(flags1 & TILEFLAG_BLOCKING)
-        return (flags1 & TILEFLAG_WATER) ? peer_tilemap[1] : peer_tilemap[2];
-    return peer_tilemap[0];
-}
-
-/* [U6 orig] visibility blocking test FUN_18c8_000b (0x18C8B) with the mask cleared as the Peer view
- * does: a window tile (tileflag2 bit 3) lets the fill continue only when the square is on the leader's
- * row or column within one step; a sight boundary (tileflag2 bit 2) stops it; anything else continues. */
-bool PeerEffect::u6_peer_can_expand(const uint8 *vis, int cx, int cy, int x, int y)
-{
-    Tile *t = game->get_game_map()->get_tile(WRAPPED_COORD(area.x + x, area.z), WRAPPED_COORD(area.y + y, area.z), area.z, true);
-    if(t->flags2 & TILEFLAG_WINDOW)
-        return ((x == cx && abs(y - cy) <= 1) || (y == cy && abs(x - cx) <= 1));
-    if(t->flags2 & TILEFLAG_BOUNDARY)
-        return false;
-    return true;
-}
-
-/* [U6 orig] FUN_18c8_0131 (0x18DB1) in mode 2 (no distance limit): breadth-first over the 40x40 cache
- * from the leader's square. A dequeued square is marked visible (0x80); if it does not block sight its
- * 8 neighbours (N, NE, E, SE, S, SW, W, NW; ds:62C/634) are queued (0x40 = already queued). A blocked
- * start square is replaced by (x+1,y) and/or (x,y+1) when those pass the test. */
-void PeerEffect::u6_peer_fill(uint8 *vis, int cx, int cy)
-{
-    static const sint8 dx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
-    static const sint8 dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
-    std::vector<uint16> queue;
-    size_t head = 0;
-    #define U6PEER_ENQUEUE(qx, qy) do { if((qx) >= 0 && (qx) < 40 && (qy) >= 0 && (qy) < 40 \
-        && !(vis[(qy)*40+(qx)] & 0x40)) { vis[(qy)*40+(qx)] |= 0x40; queue.push_back((uint16)((qy)*40+(qx))); } } while(0)
-    if(u6_peer_can_expand(vis, cx, cy, cx, cy))
-        U6PEER_ENQUEUE(cx, cy);
-    else
-    {
-        if(u6_peer_can_expand(vis, cx, cy, cx + 1, cy)) U6PEER_ENQUEUE(cx + 1, cy);
-        if(u6_peer_can_expand(vis, cx, cy, cx, cy + 1)) U6PEER_ENQUEUE(cx, cy + 1);
-    }
-    while(head < queue.size())
-    {
-        int x = queue[head] % 40, y = queue[head] / 40;
-        head++;
-        vis[y*40+x] |= 0x80;
-        if(!u6_peer_can_expand(vis, cx, cy, x, y))
-            continue;
-        for(int d = 0; d < 8; d++)
-            U6PEER_ENQUEUE(x + dx[d], y + dy[d]);
-    }
-    #undef U6PEER_ENQUEUE
+    return peer_tilemap[U6PeerView::colour_class(flags1)];
 }
 
 /* [U6 orig] peer_view 0x39866 (FUN_3789_1fd6), shared by the Peer spell (0x25495 case 39) and the gem:
@@ -2001,14 +1963,12 @@ void PeerEffect::u6_peer()
     int col0 = 0, col1 = 40, row0 = 0, row1 = 40;
     bool dungeon = (z >= 1 && z <= 4);
     if(dungeon)
-        u6_peer_fill(vis, cx, cy);
-    else if(z == 0)
     {
-        if(ox == 0x3F0) col0 = 8;
-        else if(ox == 0x3E0) col1 = 0x20;
-        else if(oy >= 0x3F0) row0 = 0x400 - oy;
-        else if(oy == 0x3E0 || oy == 0x3E8) row1 = 0x400 - oy;
+        PeerMapFlags2 src; src.map = map; src.ox = area.x; src.oy = area.y; src.z = z;
+        U6PeerView::fill(src, vis, cx, cy); // 0x18DB1 mode 2 (verified against the Python model, tools/compare/u6_peer_check.py)
     }
+    else if(z == 0)
+        U6PeerView::surface_ranges(ox, oy, col0, col1, row0, row1); // 0x39866:40-55
 
     uint16 maxw = overlay->w / PEER_TILEW, maxh = overlay->h / PEER_TILEW;
     for(int row = row0; row < row1 && row < (int)maxh; row++)
