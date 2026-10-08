@@ -19,14 +19,18 @@ function use_telescope(obj, actor)
 	
 	local loc = mapwindow_get_location()
 	
-	--FIXME need to fade out blacking.
-	
+	-- [U6 orig] use_telescope 0x35127: the view jumps to the telescope, "Direction-" (ds:2799), a direction
+	-- [U6 orig] key prints "<Dir>.\n" and sets the no-blacking flag (ds:05E8 = 1) at once - no fade - then the
+	-- [U6 orig] view moves one tile per redraw, up to 41 steps, stopping early when the map tile under the new
+	-- [U6 orig] centre is >= 0xFC (the black edge tiles); then the flag is cleared, the view returns and
+	-- [U6 orig] "\n%s\n" prints message 19 "Done". A non-direction key prints "nowhere.\n" (ds:1F7A).
 	mapwindow_set_enable_blacking(false)
 		
 	for i=0,40 do
 		loc.x,loc.y = direction_get_loc(dir,loc.x, loc.y)
 		mapwindow_set_location(loc.x, loc.y, loc.z)
 		script_wait(50)
+		if map_get_tile_num(loc.x, loc.y, loc.z, true) >= 0xfc then break end -- original map tile (0x18C09), not objects
 	end
 	
 	script_wait(600)
