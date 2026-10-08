@@ -1236,10 +1236,6 @@ inline void U6Actor::move_surrounding_objs_relative(sint16 rel_x, sint16 rel_y)
     }
   }
 
- // [U6 orig] 0x1A62D / 0x1A17E relocate the body records on the head's (new) level; nuvie kept the old z
- for(obj_iter = surrounding_objects.begin(); obj_iter != surrounding_objects.end(); obj_iter++)
-   (*obj_iter)->z = z;
-
  return;
 }
 
