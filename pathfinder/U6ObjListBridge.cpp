@@ -538,8 +538,13 @@ void U6ObjListBridge::verify()
         case OBJ_LOC_INV:
         case OBJ_LOC_READIED:
         {
+            // [U6 orig] state 8 directly under an actor (0x31E2B taking a non-stack object out of a bag, the monster
+            // chest 0x361B8) is that actor's inventory for weight, iteration and the inventory view (0x1DF45); only
+            // 0x13305 / 0x2BB89 / 0x1BE84 / 0x1BFE7 / 0x1EA33 tell it from 0x10, and 0x1BA62 writes it out as 0x10
+            // (plan 28 20). nuvie has no such state: accept it for an unreadied inventory object only.
             Actor *h = o->get_actor_holding_obj();
-            if((st != 0x10 && st != 0x18) || !h || m->parent(r) != h->get_actor_num())
+            bool st_ok = st == 0x10 || st == 0x18 || (st == 8 && o->get_engine_loc() == OBJ_LOC_INV);
+            if(!st_ok || !h || m->parent(r) != h->get_actor_num())
                 { snprintf(b, sizeof(b), "verify: record %d (type %x) flags %x parent %d, nuvie object held by actor %d", r, m->objw[r] & 0x3FF, m->flags[r], m->parent(r), h ? h->get_actor_num() : -1); stop(b); return; }
             break;
         }
@@ -1003,6 +1008,7 @@ void U6ObjListBridge::cmd_move_inv_begin(Obj *src, Actor *owner)
     cmd_objw = m->objw[cmd_r];
     cmd_type = cmd_objw & 0x3FF;
     cmd_parent = m->parent(cmd_r);
+    cmd_state = m->flags[cmd_r] & 0x18;
     cmd_owner = owner->get_actor_num();
     int cls = m->stack_class(cmd_type);
     if(cls == 2 && (m->qty[cmd_r] >> 8) != src->quality)
@@ -1121,8 +1127,6 @@ void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, 
     {
         if(E) { stop("move: nuvie merged a non-stack object"); return; }
         int state = kind == U6OL_MOVE_ACTOR_OBJ ? 0x10 : 8;                // 0x31B9D / 0x31E2B / 0x31EED
-        if(state == 8 && dest_r < 0x100 && moved)
-            { stop("move: the original keeps state 8 under the actor (0x31E2B), nuvie puts the object in the inventory"); return; }
         int ret = m->into_container(state, dest_r, r);
         bind_events();
         if((ret >= 0) != moved)
@@ -1139,13 +1143,16 @@ void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, 
         where_ok = st == 8 && o->get_container_obj() && m->parent(res) == obj_record(o->get_container_obj());
     else
     {
+        // [U6 orig] 0x31E2B leaves a non-stack object taken out of a bag in state 8 under the actor (plan 28 20);
+        // a refused move (0x1B5D4: into its own descendant) leaves the source's state as it was
         Actor *h = o->get_actor_holding_obj();
-        where_ok = h && m->parent(res) == h->get_actor_num() && st == (o->is_readied() ? 0x18 : 0x10);
+        int want = o->is_readied() ? 0x18 : !moved ? cmd_state : (kind == U6OL_MOVE_CONT_OBJ && dest_r < 0x100) ? 8 : 0x10;
+        where_ok = h && m->parent(res) == h->get_actor_num() && st == want;
     }
     if((m->objw[res] & 0x3FF) != o->obj_n || (m->objw[res] >> 10) != o->frame_n || units != nq || !where_ok
        || (cls == 2 && (m->qty[res] >> 8) != o->quality))
         { snprintf(b, sizeof(b), "move: result differs (model record %d word %x qty %x flags %x parent %d; nuvie type %x frame %d qty %d quality %d)", res, m->objw[res], m->qty[res], m->flags[res], m->parent(res), o->obj_n, o->frame_n, nq, o->quality); stop(b); return; }
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST move inv: kind %d record %d -> %d type %x dest %d\n", (int)kind, r, res, t, dest_r);
+        fprintf(stderr, "U6OBJLIST move inv: kind %d record %d -> %d type %x dest %d flags %x%s\n", (int)kind, r, res, t, dest_r, m->flags[res], moved ? "" : " (refused)");
     verify();
 }

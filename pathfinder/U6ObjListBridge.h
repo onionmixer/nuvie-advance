@@ -143,7 +143,7 @@ private:
     // command transaction (cmd_get_*)
     bool cmd_on;
     int cmd_r, cmd_qword, cmd_type, cmd_objw, cmd_owner, cmd_qty;
-    int cmd_first, cmd_parent;                           // cmd_move: 0x19C1A record / the source's parent at begin
+    int cmd_first, cmd_parent, cmd_state;                // cmd_move: 0x19C1A record / the source's parent and flags & 0x18 at begin
     bool square_loaded(int x, int y, int z);
     bool model_broken() const { return m->pred_fail || m->ub_events || m->uninit || m->hang; }
     bool model_deleted_since(size_t ev0, int r) const;
