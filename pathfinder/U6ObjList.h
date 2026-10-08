@@ -559,7 +559,7 @@ public:
             else { nxt[r] = obj_free; obj_free = r; obj_free_n++; }
         }
         cache_update(i1 >= 0 ? nxt[i1] : bdd8, r, Z(r), Y(r), X(r));   // next[-1] is ds:BDD8
-        Event e; e.kind = 'D'; e.blk = -1; e.recs.push_back(r); events.push_back(e);
+        Event e; e.kind = 'D'; e.blk = -1; e.recs.push_back(r); e.recs.push_back(t); events.push_back(e);   // record, its type
         if(t == 0x177) slime();
         return true;
     }

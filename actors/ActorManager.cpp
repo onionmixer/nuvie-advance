@@ -40,6 +40,7 @@
 #include "NuvieIOFile.h"
 #include "GameClock.h"
 #include "Game.h"
+#include "U6ObjListBridge.h"
 #include "Party.h"
 #include "Portrait.h"
 #include "Script.h"
@@ -992,6 +993,7 @@ inline Actor *ActorManager::find_free_temp_actor()
  * actor's square, keeping their flags except the location bits (0x1B26F) - then the record is freed. */
 void ActorManager::u6_delete_temp_actor(Actor *a)
 {
+ U6ObjListBridge::get()->note_engine_delete_actor(a->get_actor_num());
  U6LList *inv = a->get_inventory_list();
  while(inv && inv->start())
    {

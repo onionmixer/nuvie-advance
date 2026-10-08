@@ -26,6 +26,11 @@ public:
     void init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 lz); // after the actors/party/player are loaded
 
     bool active() const { return shadow; }
+    // 0x1838C (ObjManager::u6_update): nuvie's cleanup reports what it deleted, then the model runs its window and
+    // cache refresh and must have deleted the same temporary actors / map objects (bodies go with their actor)
+    void note_engine_delete_actor(int id) { if(shadow) engine_del_actors.push_back(id); }
+    void note_engine_delete_obj(Obj *o) { if(shadow) engine_del_objs.push_back(o); }
+    void leader_update(uint16 x, uint16 y, uint8 z);
     void stop(const std::string &why);
     const std::string &stop_reason() const { return reason; }
 
@@ -51,6 +56,9 @@ private:
     std::map<int, std::vector<Obj *> > blk_objs;               // block -> Obj* by ordinal (file, or last unload)
     std::vector<Obj *> rec_obj;                                // record -> Obj* (objects only)
     std::map<Obj *, int> obj_rec;
+    std::vector<int> engine_del_actors, model_del_actors;
+    std::vector<Obj *> engine_del_objs, model_del_objs;
+    int updates;
 };
 
 #endif /* __U6ObjListBridge_h__ */

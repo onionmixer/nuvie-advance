@@ -2001,6 +2001,7 @@ void ObjManager::u6_delete_obj_spill(Obj *obj)
 {
  if(obj->obj_n == OBJ_U6_SHIP) // 0x1AC65 refuses type 0x19C (0x1ACAB: cmp di,19Ch / jz end)
    return;
+ U6ObjListBridge::get()->note_engine_delete_obj(obj);
  if(obj->container)
    while(obj->container->start())
      {
@@ -2061,13 +2062,16 @@ void ObjManager::u6_update(uint16 x, uint16 y, uint8 z, bool teleport)
 {
  u6_window_step(z, y, x);  // (cleans up itself when it would unload)
  sint16 ox = (x - 0x10) & 0x3F8, oy = (y - 0x10) & 0x3F8;
- if(ox != u6_cache_x || oy != u6_cache_y || z != u6_cache_z)
+ bool refresh = ox != u6_cache_x || oy != u6_cache_y || z != u6_cache_z;
+ if(refresh)
    {
     u6_coord_mask = (z == 0) ? 0x3FF : 0xFF;
     u6_cleanup(z, oy + 0x14, ox + 0x14);
     u6_cache_x = ox; u6_cache_y = oy; u6_cache_z = z;
-    egg_manager->spawn_eggs(x, y, z, false);
    }
+ U6ObjListBridge::get()->leader_update(x, y, z); // the shadow model does the same window / refresh (plan 28 2a-3a)
+ if(refresh)
+   egg_manager->spawn_eggs(x, y, z, false);
  Game::get_game()->get_weather()->update_moongates();
  if(teleport)
    egg_manager->spawn_eggs(x, y, z, true);

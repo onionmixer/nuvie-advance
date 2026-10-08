@@ -11,6 +11,7 @@
 #include "NuvieIOFile.h"
 #include "U6misc.h"
 #include "U6ObjListBridge.h"
+#include <algorithm>
 
 U6ObjListBridge *U6ObjListBridge::get()
 {
@@ -20,15 +21,16 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : m(NULL), capture_on(false), shadow(false), cur_blk(-1)
+U6ObjListBridge::U6ObjListBridge() : m(NULL), capture_on(false), shadow(false), cur_blk(-1), updates(0)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
 
 void U6ObjListBridge::reset()
 {
-    shadow = false; capture_on = false; cur_blk = -1;
+    shadow = false; capture_on = false; cur_blk = -1; updates = 0;
     reason.clear();
+    engine_del_actors.clear(); engine_del_objs.clear(); model_del_actors.clear(); model_del_objs.clear();
     raw_blocks.clear(); blk_objs.clear(); obj_rec.clear();
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -161,10 +163,51 @@ void U6ObjListBridge::bind_events()
         else if(ev.kind == 'D')
         {
             int r = ev.recs[0];
-            if(r >= 0 && r < U6ObjList::N && rec_obj[r]) { obj_rec.erase(rec_obj[r]); rec_obj[r] = NULL; }
+            if(r >= 0 && r < 0x100) model_del_actors.push_back(r);
+            int t = ev.recs.size() > 1 ? ev.recs[1] : 0;
+            bool body = r >= 0x100 && (t == 0x19B || t == 0x1A9 || t == 0x19D || t > 0x1A9);   // large-body parts
+            if(r >= 0 && r < U6ObjList::N && rec_obj[r])
+            {
+                if(!body) model_del_objs.push_back(rec_obj[r]);   // (nuvie's U6Actor::clear deletes the bodies)
+                obj_rec.erase(rec_obj[r]); rec_obj[r] = NULL;
+            }
         }
     }
     m->events.clear();
+}
+
+void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint8 z)
+{
+    if(!shadow)
+    {
+        engine_del_actors.clear(); engine_del_objs.clear();
+        return;
+    }
+    model_del_actors.clear(); model_del_objs.clear();
+    m->level = z;
+    m->window(*this, z, y, x);
+    m->cache_refresh(z, y, x);
+    bind_events();
+    if(updates++ == 0)
+        dump("B");
+    if(m->ub_events || m->pred_fail || m->uninit)
+        { stop("model: undefined behaviour / broken order in the window or cache refresh"); return; }
+    // compare the deletions: bodies of deleted actors are not reported by nuvie (U6Actor::clear deletes them)
+    std::vector<int> ea = engine_del_actors, ma = model_del_actors;
+    std::sort(ea.begin(), ea.end()); std::sort(ma.begin(), ma.end());
+    std::vector<Obj *> eo = engine_del_objs, mo = model_del_objs;   // pointers only - nuvie has freed them already
+    std::sort(eo.begin(), eo.end()); std::sort(mo.begin(), mo.end());
+    engine_del_actors.clear(); engine_del_objs.clear();
+    if(ea != ma || eo != mo)
+    {
+        char b[160];
+        snprintf(b, sizeof(b), "cleanup differs: nuvie deleted %d actors / %d objects, the model %d / %d",
+                 (int)ea.size(), (int)eo.size(), (int)ma.size(), (int)mo.size());
+        stop(b);
+        return;
+    }
+    if(getenv("U6_OBJLIST_TRACE") && (ea.size() || eo.size()))
+        fprintf(stderr, "U6OBJLIST update %d,%d,%d: both deleted %d actors, %d objects\n", x, y, z, (int)ea.size(), (int)eo.size());
 }
 
 /* U6_OBJLIST_DUMP=<prefix>: <prefix>_<tag>.bin = next[N] (int16), flags[N], pos[3N], objw[N], qty[N] (LE),
