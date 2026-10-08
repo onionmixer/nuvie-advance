@@ -35,6 +35,7 @@
 #include "Party.h"
 #include "Objlist.h"
 #include "U6objects.h"
+#include "U6WorkTypes.h"
 #include "SoundManager.h"
 #include "Weather.h"
 #include "Script.h"
@@ -315,12 +316,32 @@ bool Player::check_moveRelative(sint16 rel_x, sint16 rel_y)
 		{
 			// [U6 orig] player_move 0x2787E: a living party member on the destination square is moved to the
 			// [U6 orig] player's square and turned to face the opposite direction; its movement points are
-			// [U6 orig] not touched (nuvie's push zeroes them, so restore). The original also lets a member in
-			// [U6 orig] combat worktype 3 (front) try to step onward first (step_toward 0x29317) - not ported.
-			sint8 saved_moves = ret->blocking_actor->get_moves_left();
-			ret->blocking_actor->push(actor, ACTOR_PUSH_HERE);
+			// [U6 orig] not touched (nuvie's push zeroes them, so restore). No swap at all when the player or
+			// [U6 orig] the blocking member is a mouse (obj 0x162). A member in combat worktype 3 (front) first
+			// [U6 orig] tries step_toward(2*dest - player) (0x29317); if that moves it, there is no swap and the
+			// [U6 orig] player walks into the freed square.
+			Actor *member = ret->blocking_actor;
+			bool swap = true;
 			if(game_type == NUVIE_GAME_U6)
-				ret->blocking_actor->set_moves_left(saved_moves);
+			{
+				if(actor->get_obj_n() == OBJ_U6_MOUSE || member->get_obj_n() == OBJ_U6_MOUSE)
+					swap = false;
+				else if(member->get_worktype() == WORKTYPE_U6_COMBAT_FRONT)
+				{
+					MapCoord dest = member->get_location();
+					MapCoord from = actor->get_location();
+					Script::get_script()->call_actor_move_towards_loc(member, 2*dest.x - from.x, 2*dest.y - from.y);
+					if(member->get_location() != dest)
+						swap = false;
+				}
+			}
+			if(swap)
+			{
+				sint8 saved_moves = member->get_moves_left();
+				member->push(actor, ACTOR_PUSH_HERE);
+				if(game_type == NUVIE_GAME_U6)
+					member->set_moves_left(saved_moves);
+			}
 		}
 		if(!actor->moveRelative(rel_x, rel_y, ACTOR_IGNORE_DANGER)) /**MOVE**/
 			return false;

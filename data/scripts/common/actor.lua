@@ -127,7 +127,13 @@ function actor_move_towards_loc(actor, map_x, map_y)
    local var_4
 
    if abs(diff_x) >= 4 or abs(diff_y) >= 4 then
-      var_4 = (math.random(1, abs(diff_x) + abs(diff_y)) <= abs(diff_x)) and 1 or 0
+      if config_get_game_type() == "u6" then
+         -- [U6 orig] step_toward 0x29317:72-78: y axis first when rand(1, |dx|+|dy|) > |dx|
+         -- [U6 orig] (probability |dy|/(|dx|+|dy|)); the old expression had it the other way round.
+         var_4 = (math.random(1, abs(diff_x) + abs(diff_y)) > abs(diff_x)) and 1 or 0
+      else
+         var_4 = (math.random(1, abs(diff_x) + abs(diff_y)) <= abs(diff_x)) and 1 or 0
+      end
    else
       if abs(diff_x) > abs(diff_y) then
          var_4 = 0

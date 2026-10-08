@@ -1224,6 +1224,19 @@ bool Script::call_actor_get_obj(Actor *actor, Obj *obj, Obj *container)
    return lua_toboolean(L,-1);
 }
 
+bool Script::call_actor_move_towards_loc(Actor *actor, sint16 x, sint16 y)
+{
+   lua_getglobal(L, "actor_move_towards_loc");
+   nscript_new_actor_var(L, actor->get_actor_num());
+   lua_pushinteger(L, x);
+   lua_pushinteger(L, y);
+   if(call_function("actor_move_towards_loc", 3, 1) == false)
+      return false;
+   bool moved = lua_isnumber(L, -1) && lua_tointeger(L, -1) == 1; // Lua 0 is truthy; compare the integer
+   lua_pop(L, 1);
+   return moved;
+}
+
 bool Script::call_actor_corpser_regurgitation(Actor *actor)
 {
    lua_getglobal(L, "actor_corpser_regurgitation");

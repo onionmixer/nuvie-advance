@@ -3266,7 +3266,8 @@ if actor.wt ~= WT_STATIONARY then
    if actor.in_party == true then
       local player_loc = player_get_location()
       local x,y = player_loc.x, player_loc.y
-      if actor.x ~= x and actor.y ~= y and rand(0, 3) == 0 then
+      -- [U6 orig] 0x2954B: step toward the leader when NOT on the leader's square (x or y differs), 1 in 4
+      if (actor.x ~= x or actor.y ~= y) and rand(0, 3) == 0 then
          actor_move_towards_loc(actor, x, y)
          return
       end
