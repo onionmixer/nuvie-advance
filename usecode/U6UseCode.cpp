@@ -1864,27 +1864,47 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
                 scroll->display_string("No effect\n");
             else
             {
+                // [U6 orig] use_potion 0x32EC2 (IDA; the Ghidra export is corrupt), switch on frame 0..7:
+                // [U6 orig]  0 blue: asleep (status 0x04) -> clear, else "No effect"   1 red: poisoned (0x08) -> clear, else No effect
+                // [U6 orig]  2 yellow: hp += rand(1..30) capped at max (0x2220D(6))     3 green: type immune (bit 4) -> No effect, else poison + hit flash/sfx 4 (0x2C20F)
+                // [U6 orig]  4 orange: type immune (0x80) -> No effect, else hit flash + asleep (+0x2B5A4 sleep tile)
+                // [U6 orig]  5 purple: protected (0x01) -> No effect, else protect + blue flash   6 black: invisible -> No effect, else invisible + blue flash
+                // [U6 orig]  7 white: cast spell 0x49 X-ray via 0x241CC (casting effect, then blacking off for 100 frames, "Done")
+                // [U6 orig] The potion is deleted after every case. Type immunities are not checked here (potions
+                // [U6 orig] only work on party members, and the party types are not immune).
+                U6Actor *target = (U6Actor *)items.actor2_ref;
                 switch(obj->frame_n)
                 {
-                    case USE_U6_POTION_RED: ((U6Actor *)items.actor2_ref)->set_poisoned(false);
+                    case USE_U6_POTION_RED:
+                        if(target->is_poisoned()) target->set_poisoned(false);
+                        else scroll->display_string("\nNo effect\n");
                         destroy_obj(obj); break;
-                    case USE_U6_POTION_YELLOW: ((U6Actor *)items.actor2_ref)->heal();
+                    case USE_U6_POTION_YELLOW:
+                    {
+                        uint16 hp = target->get_hp() + (NUVIE_RAND() % 30) + 1;
+                        target->set_hp(hp < target->get_maxhp() ? hp : target->get_maxhp());
                         destroy_obj(obj); break;
-                    case USE_U6_POTION_GREEN: ((U6Actor *)items.actor2_ref)->set_poisoned(true);
+                    }
+                    case USE_U6_POTION_GREEN:
+                        new HitEffect(target); // [U6 orig] 0x2C20F: hit flash + sfx 4
+                        target->set_poisoned(true);
                         destroy_obj(obj); break;
-                    case USE_U6_POTION_BLUE: ((U6Actor *)items.actor2_ref)->set_asleep(false);
+                    case USE_U6_POTION_BLUE:
+                        if(target->is_sleeping()) target->set_asleep(false);
+                        else scroll->display_string("\nNo effect\n");
                         destroy_obj(obj); break;
-                    case USE_U6_POTION_PURPLE: ((U6Actor *)items.actor2_ref)->set_protected(true);
+                    case USE_U6_POTION_PURPLE:
+                        if(target->is_protected()) scroll->display_string("\nNo effect\n");
+                        else target->set_protected(true);
                         destroy_obj(obj); break;
                     case USE_U6_POTION_WHITE: new U6WhitePotionEffect(2500, 6000, obj);
                         break; // wait for message to delete potion
                     case USE_U6_POTION_BLACK:
-                        //new SpellTargetEffect(items.actor2_ref, obj);
-                        // or effect_mgr->wait_for_effect(new SpellTargetEffect(items.actor2_ref), this, obj);
-                        items.actor2_ref->set_invisible(true);
+                        if(target->is_invisible()) scroll->display_string("\nNo effect\n");
+                        else target->set_invisible(true);
                         destroy_obj(obj); break;
                     case USE_U6_POTION_ORANGE:
-                        //items.actor2_ref->set_worktype(WORKTYPE_U6_SLEEP);
+                        new HitEffect(target); // [U6 orig] 0x2C20F before the sleep flag
                         items.actor2_ref->set_asleep(true);
                         //party->set_active(party_num, !(items.actor2_ref->is_sleeping() || items.actor2_ref->is_paralyzed()));
                         player->set_actor(party->get_leader_actor());

@@ -1754,7 +1754,11 @@ U6WhitePotionEffect::U6WhitePotionEffect(uint32 eff_ms, uint32 delay_ms, Obj *ca
 
 void U6WhitePotionEffect::init_effect()
 {
-    // FIXME: play sound, and change state to 1 when sound is complete
+    // [U6 orig] white potion = spell 0x49 cast through 0x241CC: the circle-5 casting effect (0x21145:
+    // [U6 orig] noise sweep + two tones, nuvie's CASTING_MAGIC_P1_5 / P2_5) plays first, then the X-ray
+    // [U6 orig] (blacking off for 100 redraws); the pink flash states are nuvie's own presentation.
+    Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_CASTING_MAGIC_P1_5, false);
+    Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_CASTING_MAGIC_P2_5, false);
     capture = map_window->get_sdl_surface();
     map_window->set_overlay_level(MAP_OVERLAY_DEFAULT);
     map_window->set_overlay(capture);
