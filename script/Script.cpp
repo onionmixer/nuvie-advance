@@ -222,6 +222,7 @@ static int nscript_player_get_karma(lua_State *L);
 static int nscript_player_set_karma(lua_State *L);
 static int nscript_player_dec_alcohol(lua_State *L);
 static int nscript_player_move(lua_State *L);
+static int nscript_u6_selftest_move(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
 
@@ -786,6 +787,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_player_move);
    lua_setglobal(L, "player_move");
+
+   if(getenv("U6_SELFTEST")) // test hook for tools/compare/u6_moves_selftest.py only (plan 28 2b-2b)
+   {
+      lua_pushcfunction(L, nscript_u6_selftest_move);
+      lua_setglobal(L, "u6_selftest_move");
+   }
 
    lua_pushcfunction(L, nscript_player_set_actor);
    lua_setglobal(L, "player_set_actor");
@@ -2986,6 +2993,41 @@ static int nscript_player_move(lua_State *L)
 	player->move(x, y, z, lua_toboolean(L, 4));
 
 	return 0;
+}
+
+/* u6_selftest_move(rel_x, rel_y, dir_x, dir_y): run the Move command on the square (rel_x, rel_y) from the
+ * player and push it by (dir_x, dir_y), as the keyboard does (PUSH_MODE -> pushFrom -> pushTo). Returns the
+ * event mode afterwards. Registered only with U6_SELFTEST set (plan 28 2b-2b self-test). */
+static int nscript_u6_selftest_move(lua_State *L)
+{
+	Event *event = Game::get_game()->get_event();
+	sint16 rx = (sint16)luaL_checkinteger(L, 1), ry = (sint16)luaL_checkinteger(L, 2);
+	sint16 dx = (sint16)luaL_checkinteger(L, 3), dy = (sint16)luaL_checkinteger(L, 4);
+
+	event->newAction(PUSH_MODE);            // asks for the target (INPUT_MODE)
+	if(event->get_mode() == INPUT_MODE)
+		event->endAction();                  // the target was given: back to PUSH_MODE
+	bool asked = false;
+	if(event->get_mode() == PUSH_MODE)
+	{
+		event->pushFrom(rx, ry);
+		asked = (event->get_mode() == INPUT_MODE); // pushFrom asked for the direction
+	}
+	if(asked)
+	{
+		event->endAction();                  // the direction was given
+		event->pushTo(dx, dy, PUSH_FROM_OBJECT);
+	}
+	for(int k = 0; k < 4 && event->get_mode() != MOVE_MODE && event->get_mode() != INPUT_MODE; k++)
+		event->endAction();
+	if(event->get_mode() == INPUT_MODE)    // should not happen: leave the input mode too
+	{
+		event->endAction();
+		if(event->get_mode() != MOVE_MODE)
+			event->endAction();
+	}
+	lua_pushboolean(L, asked);
+	return 1;
 }
 
 /***

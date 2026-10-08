@@ -263,7 +263,9 @@ friend class Magic; // FIXME
  // objs_support_at 0x309C0). See nuvie_advance reverse/notes/movement.md.
  bool u6_objs_support_at(uint16 x, uint16 y, uint8 z);
  bool u6_move_dest_passable(uint16 x, uint16 y, uint8 z);
- bool u6_move_dest_blocked(MapCoord from, sint16 dx, sint16 dy);
+ bool u6_move_dest_blocked(MapCoord from, uint8 dir); // [U6 orig] 0x3143B (dir = original 0..7 index)
+ bool u6_container_accepts(Obj *dest, Obj *src); // [U6 orig] 0x2F739
+ void u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy); // [U6 orig] cmd_move 0x3151B map record
 
  void solo_mode(uint32 actor_num);
  bool party_mode();

@@ -34,6 +34,7 @@
 #include "MsgScroll.h"
 #include "ActorManager.h"
 #include "Actor.h"
+#include "U6Actor.h"
 #include "Converse.h"
 #include "Player.h"
 #include "Party.h"
@@ -1259,13 +1260,16 @@ bool Event::pushTo(sint16 rel_x, sint16 rel_y, bool push_from) {
     return (false);
   }
 
-  if (push_actor) {
+  bool u6_map_move = (game->get_game_type() == NUVIE_GAME_U6 && map_window->get_interface() == INTERFACE_NORMAL);
+  if (push_actor && !u6_map_move) {
     if (!push_actor->can_be_moved() || push_actor->get_tile_type() != ACTOR_ST) {
       scroll->display_string("Not possible\n\n");
       scroll->display_prompt();
       endAction();
       return false;
     }
+    from = push_actor->get_location();
+  } else if (push_actor) {
     from = push_actor->get_location();
   } else {
     if (push_obj->is_on_map()) {
@@ -1310,20 +1314,21 @@ bool Event::pushTo(sint16 rel_x, sint16 rel_y, bool push_from) {
   to.z = from.z;
 
   scroll->display_string(get_direction_name(pushrel_x, pushrel_y));
-  scroll->display_string(".\n\n");
+  scroll->display_string(u6_map_move ? ".\n" : ".\n\n"); // [U6 orig] 0x31677 "%s.\n"
 
   if (pushrel_x == 0 && pushrel_y == 0) {
     scroll->display_prompt();
     endAction();
     return true;
   }
+  if (u6_map_move) {
+    u6_move_map(from, to, pushrel_x, pushrel_y);
+    scroll->display_prompt();
+    endAction();
+    return true;
+  }
   CanDropOrMoveMsg can_move_check;
-  // [U6 orig] cmd_move 0x23E67 has no destination range/line test besides move_dest_blocked() (handled in the
-  // [U6 orig] U6 branch below); can_drop_or_move_obj (range 5, lineTest, container insertion) is nuvie's rule
-  // [U6 orig] and would mask it, so it is skipped for U6 + INTERFACE_NORMAL objects (docs/plan/11 F8d-2).
-  bool u6_normal_move = (game->get_game_type() == NUVIE_GAME_U6 && map_window->get_interface() == INTERFACE_NORMAL
-                         && !push_actor);
-  if (push_obj && !u6_normal_move
+  if (push_obj
       && (can_move_check = map_window->can_drop_or_move_obj(to.x, to.y, player->get_actor(), push_obj))
       != MSG_SUCCESS) {
 //        scroll->display_string("Blocked.\n");  // using text from can_drop_or_move_obj
@@ -1332,12 +1337,6 @@ bool Event::pushTo(sint16 rel_x, sint16 rel_y, bool push_from) {
     return true;
   }
   DEBUG(0, LEVEL_WARNING, "deduct moves from player\n");
-  // [U6 orig] The original Move command (cmd_move 0x23E67) never moves actors ("No effect", see
-  // [U6 orig] pushFrom) and has no random "Failed" check. For objects it requires obj_weight_tbl[obj_n] != 0
-  // [U6 orig] ("Not Possible"), los_range_check(0x17F, 8, ...) ("Blocked"), then move_dest_blocked(dir,y,x,idx)
-  // [U6 orig] = !(can_move_to(y,x,idx) || objs_support_at(y,x)) [diagonal: also both orthogonal neighbours]
-  // [U6 orig] -> "Blocked"; CANNON(221) gets its frame set from the direction. See docs/gaps/objects.md.
-  // The actor branch below is unreachable for U6 since 2026-10-07 (NUVIE_GAME_U6 check in pushFrom).
   if (push_actor) {
     // if actor can take a step, do so; else 50% chance of pushing them
     if (push_actor == player->get_actor()) {
@@ -1355,33 +1354,6 @@ bool Event::pushTo(sint16 rel_x, sint16 rel_y, bool push_from) {
       } else
         scroll->display_string("Failed.\n\n");
     }
-  } else if (game->get_game_type() == NUVIE_GAME_U6 && map_window->get_interface() == INTERFACE_NORMAL) {
-    // [U6 orig] cmd_move 0x23E67 object path: destination judged by move_dest_blocked(dir,y,x,idx) 0x3143B,
-    // [U6 orig] i.e. P(q) = can_move_to(q) || objs_support_at(q); blocked = !P(dest) || (diagonal && !P(a) && !P(b)).
-    // [U6 orig] No container insertion, no line test; on success obj_move_to() and, for CANNON(221),
-    // [U6 orig] frame = (dir >> 1) & 3 (N,E,S,W from the 8-direction index). Original "Blocked" message.
-    if (u6_move_dest_blocked(from, pushrel_x, pushrel_y)) {
-      scroll->display_string("Blocked.\n\n");
-    } else {
-      can_move = obj_manager->move(push_obj, to.x, to.y, from.z);
-      if (can_move && push_obj->obj_n == OBJ_U6_CANNON) {
-        // original direction index: 0=N,1=NE,2=E,3=SE,4=S,5=SW,6=W,7=NW ; frame = (dir>>1)&3
-        uint8 dir = get_direction_code(pushrel_x, pushrel_y); // nuvie NUVIE_DIR_* (N,E,S,W,NE,SE,SW,NW)
-        uint8 frame = 0;
-        switch (dir) {
-          case NUVIE_DIR_N: case NUVIE_DIR_NE: frame = 0; break;
-          case NUVIE_DIR_E: case NUVIE_DIR_SE: frame = 1; break;
-          case NUVIE_DIR_S: case NUVIE_DIR_SW: frame = 2; break;
-          case NUVIE_DIR_W: case NUVIE_DIR_NW: frame = 3; break;
-          default: frame = push_obj->frame_n; break;
-        }
-        push_obj->frame_n = frame;
-      }
-      if (!can_move)
-        scroll->display_string("Blocked.\n\n");
-    }
-    if (can_move)
-      player->subtract_movement_points(5);
   } else {
     if (map_window->get_interface() != INTERFACE_IGNORE_BLOCK
         && map_window->blocked_by_wall(player->get_actor(), push_obj)) {
@@ -1470,31 +1442,127 @@ bool Event::u6_objs_support_at(uint16 x, uint16 y, uint8 z) {
   return false;
 }
 
-/* [U6 orig] P(q) = can_move_to(q, object) || objs_support_at(q). For an object mover can_move_to reduces to:
- * no actor on the tile, terrain passable and no Blocking object unless a Forced-Passable object is present,
- * which Map::is_passable() already implements (ObjManager::is_passable handles 2x2 objects anchored next door).
- * Not ported (documented in reverse/notes/movement.md): 0x1A0 quest rule, 2x2-mover size rule, hydra-body wall rule. */
+/* [U6 orig] P(q) = can_move_to(q, mover) || objs_support_at(q) (0x3143B ORs the two tests), with can_move_to
+ * 0x25D7F for the moved record itself (U6Actor::u6_can_place: actor or object mover, pathfinder/U6CanMoveTo.h).
+ * The original reads the danger global 3F004 left by the last movement; nuvie uses "avoid" as the egg
+ * placement does (plan 28 10.7). */
 bool Event::u6_move_dest_passable(uint16 x, uint16 y, uint8 z) {
-  Map *map = game->get_game_map();
-  if (game->get_actor_manager()->get_actor(x, y, z, false))
-    return false;
-  if (map->is_passable(x, y, z))
+  if (U6Actor::u6_can_place(push_actor, push_actor ? NULL : push_obj, x, y, z))
     return true;
   return u6_objs_support_at(x, y, z);
 }
 
-/* [U6 orig] move_dest_blocked 0x3143B: blocked = !P(dest) || (diagonal && !P(orthoA) && !P(orthoB)). */
-bool Event::u6_move_dest_blocked(MapCoord from, sint16 dx, sint16 dy) {
-  uint16 tx = from.x + dx, ty = from.y + dy;
-  if (!u6_move_dest_passable(tx, ty, from.z))
+/* [U6 orig] original direction index (0x3151B ds:B6D9, step tables ds:01A2 dx / ds:01AA dy):
+ * 0=N 1=NE 2=E 3=SE 4=S 5=SW 6=W 7=NW. */
+static const sint8 u6_dir_dx[10] = { 2, 0, 1, 1, 1, 0, -1, -1, -1, -1 };   // ds:01A1..01AA (index dir + 1)
+static const sint8 u6_dir_dy[10] = { -1, -1, -1, 0, 1, 1, 1, 0, -1, 0x26 }; // ds:01A9..01B2 (index dir + 1)
+static uint8 u6_dir_index(sint16 dx, sint16 dy) {
+  for (uint8 d = 0; d < 8; d++)
+    if (u6_dir_dx[d + 1] == dx && u6_dir_dy[d + 1] == dy)
+      return d;
+  return 0;
+}
+
+/* [U6 orig] move_dest_blocked 0x3143B(dir, y, x, mover): blocked = !P(src + step[dir]) ||
+ * (dir odd && !P(src + step[dir - 1]) && !P(src + step[dir + 1])). The neighbours are read at ds:01A1+dir /
+ * ds:01A3+dir (dx) and ds:01A9+dir / ds:01AB+dir (dy); for NW (7) the second one runs past the dx table into
+ * dy[0] and past the dy table into ds:01B2 = 0x26, so the original tests (x - 1, y + 38) instead of north. */
+bool Event::u6_move_dest_blocked(MapCoord from, uint8 dir) {
+  uint16 mask = (from.z == 0) ? 0x3FF : 0xFF;
+  if (!u6_move_dest_passable((from.x + u6_dir_dx[dir + 1]) & mask, (from.y + u6_dir_dy[dir + 1]) & mask, from.z))
     return true;
-  if (dx != 0 && dy != 0) {
-    bool a = u6_move_dest_passable(from.x + dx, from.y, from.z);
-    bool b = u6_move_dest_passable(from.x, from.y + dy, from.z);
+  if (dir & 1) {
+    bool a = u6_move_dest_passable((from.x + u6_dir_dx[dir]) & mask, (from.y + u6_dir_dy[dir]) & mask, from.z);
+    bool b = u6_move_dest_passable((from.x + u6_dir_dx[dir + 2]) & mask, (from.y + u6_dir_dy[dir + 2]) & mask, from.z);
     if (!a && !b)
       return true;
   }
   return false;
+}
+
+/* [U6 orig] effective strength 0x2B3D7: STR (ds:8C4A), minus 3 when the record flag 0x40 (cursed) is set,
+ * at least 1. */
+static int u6_effective_str(Actor *a) {
+  int s = a->get_strength();
+  if (a->is_cursed()) {
+    s -= 3;
+    if (s < 1)
+      s = 1;
+  }
+  return s;
+}
+
+/* [U6 orig] 0x2F739(src, dest): dest exists, dest type is in ds:1C00 {0x62,0x63,0x39,0xBA,0xBC,0xBF,0xC0,
+ * 0x153,0x3E} (0x2F712) but is neither 0x39 nor 0x153, dest 0x62/0xBA/0xC0 only with frame 0, src is an object
+ * (record >= 0x100) whose type is not 0x62/0xBA/0xC0. */
+bool Event::u6_container_accepts(Obj *dest, Obj *src) {
+  static const uint16 tbl[9] = { 0x62, 0x63, 0x39, 0xBA, 0xBC, 0xBF, 0xC0, 0x153, 0x3E };
+  if (!dest || !src)
+    return false;
+  bool in_tbl = false;
+  for (int i = 0; i < 9; i++)
+    if (tbl[i] == dest->obj_n)
+      in_tbl = true;
+  if (!in_tbl || dest->obj_n == 0x39 || dest->obj_n == 0x153)
+    return false;
+  if ((dest->obj_n == 0x62 || dest->obj_n == 0xBA || dest->obj_n == 0xC0) && dest->frame_n != 0)
+    return false;
+  if (src->obj_n == 0x62 || src->obj_n == 0xBA || src->obj_n == 0xC0)
+    return false;
+  return true;
+}
+
+/* [U6 orig] cmd_move 0x3151B, map record after the direction (0x316A8-0x318D6):
+ *  weight byte 0 or type 0x19B -> "\nNot possible\n";
+ *  an actor: 0x212AC(actor, leader) = rand(1..30) < ((S(actor)/2 + 30) - S(leader)) / 2 (S = 0x2B3D7, C
+ *    division), or the actor is the leader, or (frame & 3) == 3 except type 0x153 -> "\nFailed\n" (no cost);
+ *  5 movement points from the leader (0x26CC4, before the destination is judged);
+ *  the first record at the destination (original square order = nuvie top-most) accepts the object
+ *    (0x2F739) and the object with its contents weighs < 0xFF (0x1D8B1 + 0x1D957) -> into it (0x1B59D state 8);
+ *  else 0x3143B blocked -> "\nBlocked\n" (a cannon 0xDD still turns to (dir >> 1) & 3 when its frame differs
+ *    from dir >> 1); else a cannon whose frame differs only turns; else the record is relocated (0x1B26F).
+ * Not verified: whether an actor standing on the destination is the square's first record (nuvie never
+ * inserts into a container under an actor). */
+void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
+  Actor *leader = player->get_actor();
+  uint16 type = push_actor ? push_actor->get_obj_n() : push_obj->obj_n;
+  if (obj_manager->get_obj_weight_unscaled(type) == 0 || type == 0x19B) {
+    scroll->display_string("\nNot possible\n");
+    return;
+  }
+  if (push_actor) {
+    int threshold = ((u6_effective_str(push_actor) / 2 + 30) - u6_effective_str(leader)) / 2;
+    int r = NUVIE_RAND() % 30 + 1;
+    if (r < threshold || push_actor == leader || ((push_actor->get_frame_n() & 3) == 3 && type != 0x153)) {
+      scroll->display_string("\nFailed\n");
+      return;
+    }
+  }
+  player->subtract_movement_points(5);
+
+  uint8 dir = u6_dir_index(dx, dy);
+  Obj *dest = NULL;
+  if (push_obj && !game->get_actor_manager()->get_actor(to.x, to.y, to.z, false)) {
+    U6LList *list = obj_manager->get_obj_list(to.x, to.y, to.z);
+    if (list && list->end())
+      dest = (Obj *)list->end()->data;
+  }
+  if (push_obj && u6_container_accepts(dest, push_obj) && obj_manager->u6_obj_weight_int(push_obj, true) < 0xFF) {
+    obj_manager->moveto_container(push_obj, dest);
+    return;
+  }
+  bool turn = push_obj && push_obj->obj_n == OBJ_U6_CANNON && push_obj->frame_n != (dir >> 1);
+  if (u6_move_dest_blocked(from, dir)) {
+    scroll->display_string("\nBlocked\n");
+    if (turn)
+      push_obj->frame_n = (dir >> 1) & 3;
+  } else if (turn) {
+    push_obj->frame_n = (dir >> 1) & 3;
+  } else if (push_actor) {
+    push_actor->move(to.x, to.y, to.z, ACTOR_FORCE_MOVE | ACTOR_IGNORE_DANGER);
+  } else {
+    obj_manager->move(push_obj, to.x, to.y, to.z);
+  }
 }
 
 bool Event::pushFrom(Obj *obj) {
@@ -1549,40 +1617,22 @@ bool Event::pushFrom(MapCoord target) {
     return false;
   }
 
-  if (game->get_game_type() == NUVIE_GAME_U6) {
-    // [U6 orig] cmd_move = ours 0x23E67 (Ghidra FUN_210c_2da7). After printing the target's name plus "\n" it
-    // [U6 orig] runs, in this order (docs/plan/11 F8d/F8e, reverse/notes/commands.md):
-    // [U6 orig]  1. idx < 0x100 (any actor, including the player) -> "\n%s\n" with message 14 "No effect";
-    // [U6 orig]  2. los_range_check(0x17F, 8, &y, &x, leader) == 0 -> "\n%s\n" with message 16 "Blocked"
-    // [U6 orig]     (range table ds:196C <= 8, no missile boundary on the path, adjacent windows excepted;
-    // [U6 orig]     the target itself may be a boundary) -- there is no adjacency requirement;
-    // [U6 orig]  3. CRANK(288)/LEVER(268) -> the handlers 0x339CD/0x33B09 that the Use command also calls;
-    // [U6 orig]  4. obj_weight_tbl[obj_n] == 0 -> "\nNot Possible\n";
-    // [U6 orig]  5. "Direction-" prompt (then move_dest_blocked, see pushTo).
-    // [U6 orig] No actor push and no random chance exist in the original; those stay for other games below.
+  if (game->get_game_type() == NUVIE_GAME_U6 && map_window->get_interface() == INTERFACE_NORMAL) {
+    // [U6 orig] cmd_move = ours 0x3151B (key 'M' = command 0x87, executed at 0x14293; 0x23E67 is the
+    // [U6 orig] Telekinesis spell 0x15 and stays in Lua). Map record branch, in this order (plan 28 13.5/13.7):
+    // [U6 orig]  name + "\n"; the record must be adjacent to the leader (|dx|,|dy| <= 1 against ds:2C56/2C58,
+    // [U6 orig]  no wrap) else "\nOut of range!\n"; the leader turns towards it (0x146A9 -> 0x263D4);
+    // [U6 orig]  "To " + direction (pushTo). The 'nothing' case of 0x31523 (selected record == the displayed
+    // [U6 orig]  inventory root ds:E709) is not ported.
     scroll->display_string("\n");
-    if (push_actor) {
-      scroll->display_string("\nNo effect\n");
+    if (abs((int)target.x - (int)from.x) > 1 || abs((int)target.y - (int)from.y) > 1) {
+      scroll->display_string("\nOut of range!\n");
       endAction(true);
-    } else if (map_window->get_interface() == INTERFACE_NORMAL
-               && !game->get_game_map()->u6_los_range_check(from.x, from.y, target.x, target.y, from.z, 8)) {
-      scroll->display_string("\nBlocked\n");
-      endAction(true);
-    } else if (map_window->get_interface() != INTERFACE_NORMAL
-               && !map_window->can_get_obj(player->get_actor(), push_obj)) {
-      scroll->display_string("\nCan't reach it\n"); // nuvie-only interfaces keep their own reach rule
-      endAction(true);
-    } else if (push_obj->obj_n == OBJ_U6_CRANK || push_obj->obj_n == OBJ_U6_LEVER) {
-      // [U6 orig] Move on a crank/lever is the Use action (shared handlers; cmd_use 0x201EB:1078/1120).
-      bool display_prompt = usecode->use_obj(push_obj, player->get_actor());
-      if (mode == MOVE_MODE && usecode->get_running_script() == NULL) // UseCode may have changed the mode
-        endAction(display_prompt);
-    } else if (obj_manager->get_obj_weight_unscaled(push_obj->obj_n) == 0) {
-      scroll->display_string("\nNot Possible\n");
-      endAction(true);
-    } else {
-      get_direction(MapCoord(target.x, target.y), "\nTo ");
+      return true;
     }
+    if (target.x != from.x || target.y != from.y)
+      player->get_actor()->face_location(target.x, target.y);
+    get_direction(MapCoord(target.x, target.y), "To ");
     return true;
   }
 
