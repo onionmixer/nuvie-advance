@@ -835,7 +835,10 @@ void U6DropEffect::hit_target()
     game->get_scroll()->display_string("\n");
     game->get_scroll()->display_prompt();
     game->get_map_window()->updateBlacking();
+    Game *g = game;
     ThrowObjectEffect::hit_target(); // unpauses, delete_self()
+    if(getenv("U6_SELFTEST")) // tools/compare/u6_drop_selftest.lua: the pauses of the flight are released
+        fprintf(stderr, "SELFTEST drop effect done user_paused %d\n", (int)g->user_paused());
 }
 
 

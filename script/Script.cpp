@@ -3107,11 +3107,12 @@ static int nscript_u6_selftest_drop(lua_State *L)
 	sint16 rx = (sint16)luaL_checkinteger(L, 2), ry = (sint16)luaL_checkinteger(L, 3);
 	std::string text = lua_isstring(L, 4) ? lua_tostring(L, 4) : "";
 	bool escape = lua_toboolean(L, 5);
+	bool animated = lua_toboolean(L, 6); // keep the flight: the game loop finishes it after the hook
 	bool asked = false;
 	Actor *holder = src->get_actor_holding_obj();
 	MapCoord p = holder ? holder->get_location() : Game::get_game()->get_player()->get_actor()->get_location();
 
-	event->u6_drop_instant = true;
+	event->u6_drop_instant = !animated;
 	event->newAction(DROP_MODE);
 	if(event->get_mode() == INPUT_MODE)
 		event->select_view_obj(src, holder);

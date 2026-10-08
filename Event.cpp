@@ -2265,6 +2265,9 @@ void Event::u6_drop_land() {
   if (l.ring) // [U6 orig] 0x1E960: the owner loses invisibility whatever else it wears
     l.owner->set_invisible(false);
   view_manager->update();
+  if (getenv("U6_SELFTEST")) // tools/compare/u6_drop_selftest.lua: the animated landing happens after the hook
+    fprintf(stderr, "SELFTEST drop landed at %d,%d,%d (from %d,%d) user_paused %d\n", l.req.x, l.req.y, l.req.z,
+            l.from.x, l.from.y, (int)game->user_paused());
 }
 
 bool Event::pushFrom(Obj *obj) {
