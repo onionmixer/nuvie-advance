@@ -224,6 +224,7 @@ static int nscript_player_dec_alcohol(lua_State *L);
 static int nscript_player_move(lua_State *L);
 static int nscript_u6_selftest_move(lua_State *L);
 static int nscript_u6_selftest_move_inv(lua_State *L);
+static int nscript_u6_selftest_get(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
 
@@ -795,6 +796,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_move");
       lua_pushcfunction(L, nscript_u6_selftest_move_inv);
       lua_setglobal(L, "u6_selftest_move_inv");
+      lua_pushcfunction(L, nscript_u6_selftest_get);
+      lua_setglobal(L, "u6_selftest_get");
    }
 
    lua_pushcfunction(L, nscript_player_set_actor);
@@ -3072,6 +3075,22 @@ static int nscript_u6_selftest_move_inv(lua_State *L)
 		event->endAction();
 	lua_pushboolean(L, asked);
 	return 1;
+}
+
+/* u6_selftest_get(rel_x, rel_y): the Get command on the square (rel_x, rel_y) from the player, through the
+ * same Event steps as a cursor pick: GET_MODE -> select_target -> get(). Registered only with U6_SELFTEST. */
+static int nscript_u6_selftest_get(lua_State *L)
+{
+	Event *event = Game::get_game()->get_event();
+	MapCoord p = Game::get_game()->get_player()->get_actor()->get_location();
+	sint16 rx = (sint16)luaL_checkinteger(L, 1), ry = (sint16)luaL_checkinteger(L, 2);
+
+	event->newAction(GET_MODE);
+	if(event->get_mode() == INPUT_MODE)
+		event->select_target((uint16)(p.x + rx), (uint16)(p.y + ry), p.z);
+	for(int k = 0; k < 4 && event->get_mode() != MOVE_MODE; k++)
+		event->endAction();
+	return 0;
 }
 
 /***

@@ -402,6 +402,7 @@ class Actor
  void set_custom_tile_num(uint16 obj_num, uint16 tile_num);
 
  uint8 get_worktype();
+ void u6_set_worktype_byte(uint8 wt) { worktype = wt; } // [U6 orig] a plain worktype byte write (0x2CAFE): no setter side effects
  uint8 get_sched_worktype();
  virtual void set_worktype(uint8 new_worktype, bool init = false);
  uint8 get_combat_mode() { return combat_mode; }

@@ -36,6 +36,8 @@
 #include "Actor.h"
 #include "U6Actor.h"
 #include "U6ObjList.h"
+#include "Weather.h"
+#include "SoundManager.h"
 #include "Converse.h"
 #include "Player.h"
 #include "Party.h"
@@ -890,6 +892,12 @@ bool Event::get(sint16 rel_x, sint16 rel_y) {
 }
 
 bool Event::get(MapCoord coord) {
+  if (game->get_game_type() == NUVIE_GAME_U6 && map_window->get_interface() == INTERFACE_NORMAL) {
+    bool got = u6_get(coord);
+    view_manager->update();
+    endAction();
+    return got;
+  }
   Obj *obj = obj_manager->get_obj(coord.x, coord.y, coord.z, OBJ_SEARCH_TOP, OBJ_EXCLUDE_IGNORED);
   bool got_object;
   if (!game->is_new_style())
@@ -1873,6 +1881,170 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
   scroll->display_string(obj_manager->look_obj(obj));
   scroll->display_string("\n");
   u6_move_inv_end(true);
+}
+
+static bool u6_tile_ignored(ObjManager *om, TileManager *tm, Obj *o) { // flags3 & 0x10 (ds:B3EF)
+  Tile *t = tm->get_original_tile(om->get_obj_tile_num(o->obj_n) + o->frame_n);
+  return t && (t->flags3 & TILEFLAG_IGNORE);
+}
+
+/* [U6 orig] 0x2FFA9(r): the first record on r's own square (original order = nuvie list end -> start)
+ * that is not r, not on an ignored tile and an object (> 0xFF). */
+static Obj *u6_get_under(ObjManager *om, TileManager *tm, uint16 x, uint16 y, uint8 z, Obj *except) {
+  U6LList *list = om->get_obj_list(x, y, z);
+  if (!list)
+    return NULL;
+  for (U6Link *link = list->end(); link != NULL; link = link->prev) {
+    Obj *o = (Obj *)link->data;
+    if (o != except && !u6_tile_ignored(om, tm, o))
+      return o;
+  }
+  return NULL;
+}
+
+static bool u6_all_ok_to_take(Obj *o) { // [U6 orig] 0x2F7E3: o and everything below it carry flag 0x01
+  if (!o->is_ok_to_take())
+    return false;
+  if (o->container)
+    for (U6Link *link = o->container->start(); link != NULL; link = link->next)
+      if (!u6_all_ok_to_take((Obj *)link->data))
+        return false;
+  return true;
+}
+
+static int u6_cheb(Actor *a, uint16 x, uint16 y) { // [U6 orig] 0x2AFFB: unwrapped max(|dx|, |dy|)
+  int dx = abs((int)a->get_x() - (int)x), dy = abs((int)a->get_y() - (int)y);
+  return dx > dy ? dx : dy;
+}
+
+/* [U6 orig] 0x2CAFE: karma -5; every record 0..0xFF with a type, on the current level, alive, out of the party
+ * and neutral: a guard 0x17E within 0x20 of the leader gets worktype 0x12; anyone else whose worktype is not
+ * 0x0E / 0, not paralyzed / asleep / dead, not a corpser and within 6 gets 0x13 (worktype < 0x80) or, above
+ * 0x86, 0x9B (a lute player 0x188 first gets its saved object word back). Worktypes are written as plain
+ * bytes (nuvie's setters wake, re-anchor and change frames; the original does not). */
+void Event::u6_city_alarm() {
+  player->subtract_karma(5);
+  ActorManager *am = game->get_actor_manager();
+  MapCoord l = player->get_actor()->get_location();
+  for (int i = 0; i < 0x100; i++) {
+    Actor *a = am->get_actor((uint8)i);
+    if (!a || a->get_obj_n() == 0 || a->get_z() != l.z || !a->is_alive() || a->is_in_party()
+        || a->get_alignment() != ACTOR_ALIGNMENT_NEUTRAL)
+      continue;
+    if (a->get_obj_n() == 0x17E) {
+      if (u6_cheb(a, l.x, l.y) < 0x20)
+        a->u6_set_worktype_byte(0x12);
+      continue;
+    }
+    uint8 wt = a->get_worktype();
+    if (wt == 0x0E || wt == 0 || a->is_paralyzed() || a->is_sleeping() || a->get_corpser_flag())
+      continue;
+    if (u6_cheb(a, l.x, l.y) >= 6)
+      continue;
+    if (wt < 0x80)
+      a->u6_set_worktype_byte(0x13);
+    else if (wt > 0x86) {
+      if (a->get_obj_n() == 0x188)
+        static_cast<U6Actor *>(a)->u6_restore_base_obj();
+      a->u6_set_worktype_byte(0x9B);
+    }
+  }
+}
+
+/* [U6 orig] cmd_get 0x30F85 for the square `coord' (plan 28 15). Returns whether something was taken. */
+bool Event::u6_get(MapCoord coord) {
+  Actor *leader = player->get_actor();
+  TileManager *tm = game->get_tile_manager();
+  // selection (0x30FA1-0x30FEC, 0x2FFA9)
+  Obj *r = NULL;
+  Actor *a = game->get_actor_manager()->get_actor(coord.x, coord.y, coord.z);
+  if (a && a->is_visible())
+    r = u6_get_under(obj_manager, tm, coord.x, coord.y, coord.z, NULL);
+  else {
+    r = obj_manager->get_obj(coord.x, coord.y, coord.z, OBJ_SEARCH_TOP, OBJ_INCLUDE_IGNORED);
+    if (r && u6_tile_ignored(obj_manager, tm, r))
+      r = u6_get_under(obj_manager, tm, r->x, r->y, r->z, r);
+  }
+  if (!r || !r->is_on_map()) {
+    scroll->display_string("nothing\n");
+    scroll->display_prompt();
+    return false;
+  }
+  if (coord.x != leader->get_x() || coord.y != leader->get_y())
+    leader->face_location(coord.x, coord.y);
+  scroll->display_string(obj_manager->look_obj(r, true)); // approximates 0x2FED1 + the name
+  scroll->display_string("\n");
+  if (abs((int)coord.x - (int)leader->get_x()) > 1 || abs((int)coord.y - (int)leader->get_y()) > 1) {
+    scroll->display_string("\nOut of range!\n");
+    scroll->display_prompt();
+    return false;
+  }
+  if (obj_manager->obj_is_damaging(r, leader)) // [U6 orig] flags1 & 8: "Not possible" + 0x12CCD tile damage
+    return false;
+  // weight (0x3111E-0x311DF), signed 16-bit as the original
+  uint16 w = (uint16)(u6_weight_own(obj_manager, r) + u6_weight_desc(obj_manager, r));
+  if ((w == 0 && !u6_reduced_weight(r->obj_n)) || (sint16)w >= 10000 || r->obj_n == 0x19B) {
+    scroll->display_string("\nNot possible\n");
+    scroll->display_prompt();
+    return false;
+  }
+  sint16 cap = (sint16)(leader->get_strength() * 20);
+  if (cap < (sint16)(uint16)(w + u6_carry_total(obj_manager, leader))) {
+    scroll->display_string("\nThe total is too heavy.\n");
+    scroll->display_prompt();
+    return false;
+  }
+  player->subtract_movement_points(3);
+  bool stolen = !u6_all_ok_to_take(r); // before nuvie's inventory insertion marks it
+  int cls = u6_move_stack_class(r->obj_n);
+  if (cls != 0 && (r->obj_n != OBJ_U6_TORCH || r->frame_n == 0)) {
+    obj_manager->moveto_inventory(r, leader); // 0x1B701 + delete: merged into the leader's stack
+  } else if (r->obj_n == OBJ_U6_TORCH && r->frame_n == 1) {
+    // [U6 orig] 0x31249: a lit torch is readied as it is (its qty is its remaining life); the hands are checked
+    // only while the inventory view shows the leader (slots 2 and 5 = nuvie ACTOR_ARM / ACTOR_ARM_2)
+    Actor *shown = view_manager->get_inventory_view()->get_inventory_widget()->get_actor();
+    if (shown == leader && leader->inventory_get_readied_object(ACTOR_ARM) != NULL
+        && leader->inventory_get_readied_object(ACTOR_ARM_2) != NULL) {
+      scroll->display_string("No free hand\n");
+      scroll->display_prompt();
+      return false;
+    }
+    obj_manager->moveto_inventory(r, leader); // lit: adds the light once
+    leader->add_readied_object(r);
+  } else {
+    if (r->obj_n == OBJ_U6_CANDLE || r->obj_n == OBJ_U6_CANDELABRA) { // [U6 orig] 0x312A0: frame 0
+      r->frame_n = 0;
+      r->status &= ~OBJ_STATUS_LIT; // unlit before nuvie's insertion would light the actor
+    }
+    if (r->obj_n == OBJ_U6_CHEST && r->frame_n == 0) // [U6 orig] 0x312C5
+      r->frame_n = 1;
+    if (r->obj_n == OBJ_U6_MOONSTONE) // [U6 orig] 0x312F8: its buried place is forgotten (0x131CA updates later)
+      game->get_weather()->set_moonstone(r->frame_n, MapCoord(0, 0, 0));
+    if (r->obj_n == OBJ_U6_INFLATED_BALLOON) // [U6 orig] 0x3133D (unreachable: weight byte 255 -> 10000)
+      r->obj_n = OBJ_U6_BALLOON;
+    obj_manager->moveto_inventory(r, leader);
+  }
+  // [U6 orig] theft 0x31380-0x3140D (surface only)
+  if (stolen && coord.z == 0) {
+    r->set_ok_to_take(true, true);
+    player->subtract_karma(1);
+    game->get_sound_manager()->playSfx(NUVIE_SFX_FAILURE);
+    bool seen = false;
+    ActorManager *am = game->get_actor_manager();
+    for (int i = 1; i < 0xE0 && !seen; i++) {
+      Actor *w8 = am->get_actor((uint8)i);
+      if (w8 && w8->get_alignment() == ACTOR_ALIGNMENT_NEUTRAL && u6_actor_available(w8) && !w8->is_sleeping())
+        seen = true;
+    }
+    if (seen) {
+      scroll->display_string("\n\"Stop Thief!!!\"\n");
+      u6_city_alarm();
+    } else
+      scroll->display_string("\nStealing!!!\n");
+  }
+  scroll->display_prompt();
+  map_window->updateBlacking();
+  return true;
 }
 
 bool Event::pushFrom(Obj *obj) {

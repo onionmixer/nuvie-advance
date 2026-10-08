@@ -278,6 +278,8 @@ friend class Magic; // FIXME
  bool u6_actor_available(Actor *a); // [U6 orig] 0x1EE03
  void u6_move_inv_end(bool prompt);
  bool u6_inv_waiting_quantity() { return u6_inv_move && u6_inv_asking_qty; }
+ bool u6_get(MapCoord coord); // [U6 orig] cmd_get 0x30F85 for a map square
+ void u6_city_alarm(); // [U6 orig] 0x2CAFE ("Stop Thief!!!")
 
  void solo_mode(uint32 actor_num);
  bool party_mode();
