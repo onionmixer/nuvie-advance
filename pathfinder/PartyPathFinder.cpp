@@ -574,10 +574,16 @@ bool PartyPathFinder::u6_follow(bool teleport, bool deduct_mpts, bool corpser_ch
         return false;
     Actor *leader = get_member(leader_num).actor;
     MapCoord ll = leader->get_location();
-    // [U6 orig] human leaders take the direction from the facing frame ((frame>>1)&6 = facing*2);
-    // other objects use the last move direction & 6. Either way a 4-way direction code N0 E2 S4 W6.
-    sint8 odir = get_original_dir_code(leader->get_direction());
-    uint8 dir4 = (odir < 0) ? 0 : ((uint8)odir & 6);
+    // [U6 orig] 0x26F03:33-37: leaders with obj 0x178..0x19A (humans) or 0x16B (gargoyle) take the
+    // [U6 orig] direction from the frame bits ((frame_n >> 1) & 6, the raw expression - nuvie's gargoyle has
+    // [U6 orig] three frames per direction, so get_direction() would differ); other objects (a mounted Avatar,
+    // [U6 orig] 0x1AF) use the last step direction (movement flags & 6). A 4-way code N0 E2 S4 W6.
+    uint16 lobj = leader->get_obj_n();
+    uint8 dir4;
+    if((lobj >= 0x178 && lobj <= 0x19A) || lobj == 0x16B)
+        dir4 = (leader->get_frame_n() >> 1) & 6;
+    else
+        dir4 = leader->get_u6_move_dir() & 6;
 
     NuvieFormationEnv env;
     env.pf = this;

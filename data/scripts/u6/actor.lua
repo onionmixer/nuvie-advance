@@ -282,6 +282,10 @@ function subtract_movement_pts(actor, pts)
    end
 end
 
+-- [U6 orig] nuvie direction -> original direction code (0 N, 1 NE, 2 E .. 7 NW), for actor.move_dir
+local u6_orig_dir = {[DIR_NORTH]=0, [DIR_NORTHEAST]=1, [DIR_EAST]=2, [DIR_SOUTHEAST]=3,
+                     [DIR_SOUTH]=4, [DIR_SOUTHWEST]=5, [DIR_WEST]=6, [DIR_NORTHWEST]=7}
+
 function actor_move(actor, direction, flag)
    ----dgb("actor_move("..actor.name..", "..direction_string(direction)..", "..flag..") actor("..actor.x..","..actor.y..")\n");
    local x,y,z = actor.x, actor.y, actor.z
@@ -296,6 +300,7 @@ function actor_move(actor, direction, flag)
    --actor.direction = direction
       
    if did_move then
+      if u6_orig_dir[direction] ~= nil then actor.move_dir = u6_orig_dir[direction] end -- [U6 orig] 0x29046:27-29 records the step direction
       if actor.obj_n == 0x177 then slime_update_frames() end
       subtract_map_movement_pts(actor)
       ----dgb("actor_move() did move actor("..actor.x..","..actor.y..")\n");
@@ -331,6 +336,7 @@ function actor_move_diagonal(actor, x_direction, y_direction)
    
    if did_move then
       ----dgb("did move\n");
+      if u6_orig_dir[direction] ~= nil then actor.move_dir = u6_orig_dir[direction] end -- [U6 orig] 0x291E0:38-40 records the step direction
       if actor.obj_n == 0x177 then slime_update_frames() end
       subtract_map_movement_pts(actor)
 
@@ -1758,8 +1764,10 @@ function actor_calculate_avg_coords()
    local player_x = player_loc.x
    local player_y = player_loc.y
    
-   local player = Actor.get_player_actor()
-   local player_dir = player.direction
+   -- [U6 orig] 0x2A4B6:96-99/165-168 offsets by roster slot 0's last step direction (movement flags & 7,
+   -- [U6 orig] 8 directions), not by the controlled actor's facing (nuvie used player.direction, 4 directions).
+   local roster0 = party_get_member(0)
+   local player_dir = roster0 ~= nil and roster0.move_dir or 0
       
    local actor
    for actor in party_members() do
@@ -1857,13 +1865,13 @@ function actor_calculate_avg_coords()
       -- [U6 orig] 0x2A4B6:92-93: with no monster near, the Shamino egg-hatch warning (ds:17B6) is re-armed.
       g_hear_something_warned = false
       --this is used by party members when in combat_front worktype.
-      combat_avg_x = player_x + movement_offset_x_tbl[(player_dir*2) + 1]
-      combat_avg_y = player_y + movement_offset_y_tbl[(player_dir*2) + 1]            
+      combat_avg_x = player_x + movement_offset_x_tbl[player_dir + 1]
+      combat_avg_y = player_y + movement_offset_y_tbl[player_dir + 1]            
    end
    
    if combat_avg_x == party_avg_x and combat_avg_y == party_avg_y then
-      combat_avg_x = combat_avg_x + movement_offset_x_tbl[(player_dir*2) + 1]
-      combat_avg_y = combat_avg_y + movement_offset_y_tbl[(player_dir*2) + 1]
+      combat_avg_x = combat_avg_x + movement_offset_x_tbl[player_dir + 1]
+      combat_avg_y = combat_avg_y + movement_offset_y_tbl[player_dir + 1]
    end
    --dgb("PartyAvg("..party_avg_x..","..party_avg_y..") CombatAvg("..combat_avg_x..","..combat_avg_y..") Player("..player_x..","..player_y..") Dir = "..player_dir.." numMonsters = "..wt_num_monsters_near.."\n")
 end

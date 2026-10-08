@@ -633,6 +633,8 @@ bool Actor::walk_path()
     if(!move(next_loc.x,next_loc.y,next_loc.z,ACTOR_OPEN_DOORS))
         return false; // don't get a new path; probably just blocked by an actor
     set_direction(x-loc.x, y-loc.y);
+    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) // [U6 orig] scheduled steps record their direction too
+        set_u6_move_dir(get_original_dir_code(get_direction_code((sint16)x-(sint16)loc.x, (sint16)y-(sint16)loc.y)));
     pathfinder->actor_moved();
     return true;
 }

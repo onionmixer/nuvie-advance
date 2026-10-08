@@ -317,6 +317,11 @@ class Actor
  virtual bool is_cursed() { return(obj_flags & OBJ_STATUS_CURSED); }
  virtual bool get_corpser_flag() { return false; }
  bool is_hit() { return(movement_flags & ACTOR_MOVEMENT_HIT_FLAG); }
+ // [U6 orig] movement flags bits 0-2 (objlist 0x19F1): last step direction in the original code 0 N .. 7 NW,
+ // [U6 orig] written by player_move 0x2787E and the AI step wrappers 0x29046/0x291E0, read by party_formation
+ // [U6 orig] 0x26F03 (non-human leaders) and actor_calculate_avg_coords 0x2A4B6.
+ uint8 get_u6_move_dir() { return(movement_flags & 7); }
+ void set_u6_move_dir(sint8 dir) { if(dir >= 0) movement_flags = (movement_flags & 0xf8) | (dir & 7); }
 
  void set_name(const char *actor_name) {  name=actor_name; }
  const char *get_name(bool force_real_name = false);

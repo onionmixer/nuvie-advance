@@ -493,6 +493,10 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
     // post-move
     if(movementStatus != BLOCKED)
     {
+		// [U6 orig] player_move 0x2787E:159-161: the step direction (after any slide/stumble) goes into the
+		// [U6 orig] movement flags bits 0-2 before the formation runs.
+		if(game_type == NUVIE_GAME_U6)
+			actor->set_u6_move_dir(get_original_dir_code(get_direction_code(rel_x, rel_y)));
 		if(party_mode && party->is_leader(actor)) // lead party
 		{
 			party->follow(rel_x, rel_y);

@@ -84,6 +84,7 @@ An Actor object
 @int level
 @int magic
 @int[readonly] max_hp
+@int move_dir (U6) last step direction in the original code (0 N, 1 NE .. 7 NW), movement flags bits 0-2
 @int mpts movement points
 @string[readonly] name
 @bool obj_flag_0 obj flag 0
@@ -232,6 +233,7 @@ static const char *actor_set_vars[] =
    "int",
    "level",
    "magic",
+   "move_dir",
    "mpts",
    "obj_flag_0",
    "obj_n",
@@ -276,6 +278,7 @@ static const char *actor_get_vars[] =
    "luatype",
    "magic",
    "max_hp",
+   "move_dir",
    "mpts",
    "name",
    "obj_flag_0",
@@ -319,6 +322,7 @@ static int nscript_actor_set_hypoxia(Actor *actor, lua_State *L);
 static int nscript_actor_set_intelligence(Actor *actor, lua_State *L);
 static int nscript_actor_set_level(Actor *actor, lua_State *L);
 static int nscript_actor_set_magic(Actor *actor, lua_State *L);
+static int nscript_actor_set_move_dir(Actor *actor, lua_State *L);
 static int nscript_actor_set_movement_pts(Actor *actor, lua_State *L);
 static int nscript_actor_set_obj_flag_0(Actor *actor, lua_State *L);
 static int nscript_actor_set_obj_n(Actor *actor, lua_State *L);
@@ -355,6 +359,7 @@ int (*actor_set_func[])(Actor *, lua_State *) =
    nscript_actor_set_intelligence,
    nscript_actor_set_level,
    nscript_actor_set_magic,
+   nscript_actor_set_move_dir,
    nscript_actor_set_movement_pts,
    nscript_actor_set_obj_flag_0,
    nscript_actor_set_obj_n,
@@ -397,6 +402,7 @@ static int nscript_actor_get_level(Actor *actor, lua_State *L);
 static int nscript_actor_get_luatype(Actor *actor, lua_State *L);
 static int nscript_actor_get_magic(Actor *actor, lua_State *L);
 static int nscript_actor_get_max_hp(Actor *actor, lua_State *L);
+static int nscript_actor_get_move_dir(Actor *actor, lua_State *L);
 static int nscript_actor_get_movement_pts(Actor *actor, lua_State *L);
 static int nscript_actor_get_name(Actor *actor, lua_State *L);
 static int nscript_actor_get_obj_flag_0(Actor *actor, lua_State *L);
@@ -446,6 +452,7 @@ int (*actor_get_func[])(Actor *, lua_State *) =
    nscript_actor_get_luatype,
    nscript_actor_get_magic,
    nscript_actor_get_max_hp,
+   nscript_actor_get_move_dir,
    nscript_actor_get_movement_pts,
    nscript_actor_get_name,
    nscript_actor_get_obj_flag_0,
@@ -808,6 +815,13 @@ static int nscript_actor_set_magic(Actor *actor, lua_State *L)
    return 0;
 }
 
+/* [U6 orig] low 3 bits of the movement flags (objlist 0x19F1): last step direction, original code 0 N .. 7 NW */
+static int nscript_actor_set_move_dir(Actor *actor, lua_State *L)
+{
+   actor->set_u6_move_dir((sint8)lua_tointeger(L, 3));
+   return 0;
+}
+
 static int nscript_actor_set_movement_pts(Actor *actor, lua_State *L)
 {
    actor->set_moves_left((sint8)lua_tointeger(L, 3));
@@ -1051,6 +1065,11 @@ static int nscript_actor_get_magic(Actor *actor, lua_State *L)
 static int nscript_actor_get_max_hp(Actor *actor, lua_State *L)
 {
 	lua_pushinteger(L, actor->get_maxhp()); return 1;
+}
+
+static int nscript_actor_get_move_dir(Actor *actor, lua_State *L)
+{
+   lua_pushinteger(L, actor->get_u6_move_dir()); return 1;
 }
 
 static int nscript_actor_get_movement_pts(Actor *actor, lua_State *L)
