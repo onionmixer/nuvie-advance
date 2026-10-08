@@ -17,6 +17,7 @@
 #include "SoundManager.h"
 #include "U6objects.h"
 #include "Effect.h"
+#include "Event.h"
 #include "U6PeerView.h"
 #include "U6Swirl.h"
 #include "MsgScroll.h"
@@ -796,6 +797,45 @@ void DropEffect::hit_target()
  
     game->get_map_window()->updateBlacking();
     ThrowObjectEffect::hit_target(); // calls delete_self()
+}
+
+
+/*** U6DropEffect ***/
+U6DropEffect::U6DropEffect(Tile *tile, MapCoord from, MapCoord to)
+{
+    landed = false;
+    start_at = from;
+    stop_at = to;
+    throw_tile = tile;
+    throw_speed = 192; // as DropEffect
+    if(start_at != stop_at && throw_tile)
+        start_anim();
+    else
+        hit_target();
+}
+
+uint16 U6DropEffect::callback(uint16 msg, CallBack *caller, void *msg_data)
+{
+    if(landed || (msg != MESG_ANIM_DONE && msg != MESG_ANIM_HIT_WORLD))
+        return(0);
+    if(msg == MESG_ANIM_HIT_WORLD && stop_at == *(MapCoord *)msg_data && anim)
+        anim->stop();
+    if(msg == MESG_ANIM_HIT_WORLD && !(stop_at == *(MapCoord *)msg_data))
+        return(0);
+    hit_target();
+    return(0);
+}
+
+void U6DropEffect::hit_target()
+{
+    if(landed)
+        return;
+    landed = true;
+    game->get_event()->u6_drop_land();
+    game->get_scroll()->display_string("\n");
+    game->get_scroll()->display_prompt();
+    game->get_map_window()->updateBlacking();
+    ThrowObjectEffect::hit_target(); // unpauses, delete_self()
 }
 
 

@@ -225,6 +225,7 @@ static int nscript_player_move(lua_State *L);
 static int nscript_u6_selftest_move(lua_State *L);
 static int nscript_u6_selftest_move_inv(lua_State *L);
 static int nscript_u6_selftest_get(lua_State *L);
+static int nscript_u6_selftest_drop(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
 
@@ -798,6 +799,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_move_inv");
       lua_pushcfunction(L, nscript_u6_selftest_get);
       lua_setglobal(L, "u6_selftest_get");
+      lua_pushcfunction(L, nscript_u6_selftest_drop);
+      lua_setglobal(L, "u6_selftest_drop");
    }
 
    lua_pushcfunction(L, nscript_player_set_actor);
@@ -3091,6 +3094,41 @@ static int nscript_u6_selftest_get(lua_State *L)
 	for(int k = 0; k < 4 && event->get_mode() != MOVE_MODE; k++)
 		event->endAction();
 	return 0;
+}
+
+/* u6_selftest_drop(obj, rel_x, rel_y, qty_text, escape): the Drop command for an inventory object through the
+ * Event steps (DROP_MODE -> select_view_obj -> the quantity answer when asked -> select_target relative to the
+ * holder). The flight is skipped (u6_drop_instant): the load hook runs without the game loop. Returns whether
+ * the quantity was asked. Registered only with U6_SELFTEST (plan 28 16). */
+static int nscript_u6_selftest_drop(lua_State *L)
+{
+	Event *event = Game::get_game()->get_event();
+	Obj *src = nscript_get_obj_from_args(L, 1);
+	sint16 rx = (sint16)luaL_checkinteger(L, 2), ry = (sint16)luaL_checkinteger(L, 3);
+	std::string text = lua_isstring(L, 4) ? lua_tostring(L, 4) : "";
+	bool escape = lua_toboolean(L, 5);
+	bool asked = false;
+	Actor *holder = src->get_actor_holding_obj();
+	MapCoord p = holder ? holder->get_location() : Game::get_game()->get_player()->get_actor()->get_location();
+
+	event->u6_drop_instant = true;
+	event->newAction(DROP_MODE);
+	if(event->get_mode() == INPUT_MODE)
+		event->select_view_obj(src, holder);
+	if(event->get_mode() == INPUT_MODE && event->u6_drop_waiting_quantity())
+	{
+		asked = true;
+		Game::get_game()->get_scroll()->set_input_mode(false);
+		event->endAction();
+		event->u6_drop_quantity(text, escape);
+	}
+	if(event->get_mode() == INPUT_MODE)
+		event->select_target((uint16)(p.x + rx), (uint16)(p.y + ry), p.z);
+	for(int k = 0; k < 4 && event->get_mode() != MOVE_MODE; k++)
+		event->endAction();
+	event->u6_drop_instant = false;
+	lua_pushboolean(L, asked);
+	return 1;
 }
 
 /***

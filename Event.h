@@ -161,6 +161,11 @@ friend class Magic; // FIXME
  bool u6_inv_asking_qty;  // waiting for the "How many? " answer
  uint16 u6_inv_qty;       // the quantity chosen (0x30A4E)
  Actor *u6_inv_owner;     // party[ds:04B3]: the actor holding push_obj
+ // [U6 orig] Drop command 0x30B6A (plan 28 16)
+ bool u6_drop_cmd;        // this Drop was opened as a command (drop_start); MapWindow drags clear it
+ bool u6_drop_active;     // the original Drop runs for drop_obj
+ bool u6_drop_asking;     // waiting for the "How many? " answer
+ struct U6DropLanding { Obj *src; Actor *owner; uint16 qty; MapCoord from, req; Obj *first; bool accepts, support, ring; } u6_drop_l;
  bool in_control_cheat;
  bool looking_at_spellbook;
  bool direction_selects_target;
@@ -273,6 +278,7 @@ friend class Magic; // FIXME
  void u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy); // [U6 orig] cmd_move 0x3151B map record
  bool u6_move_inv_start(Obj *obj); // [U6 orig] cmd_move 0x3151B inventory record: 0x3190B-0x3196C
  void u6_move_inv_quantity(const std::string &str, bool escaped); // [U6 orig] 0x30A4E answer
+ uint16 u6_quantity_answer(const std::string &str, bool escaped, uint16 units); // [U6 orig] 0x2F895 + 0x30A4E
  void u6_move_inv_ask_target();
  void u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc); // [U6 orig] 0x31971-0x31F2D
  bool u6_actor_available(Actor *a); // [U6 orig] 0x1EE03
@@ -280,6 +286,14 @@ friend class Magic; // FIXME
  bool u6_inv_waiting_quantity() { return u6_inv_move && u6_inv_asking_qty; }
  bool u6_get(MapCoord coord); // [U6 orig] cmd_get 0x30F85 for a map square
  void u6_city_alarm(); // [U6 orig] 0x2CAFE ("Stop Thief!!!")
+ void set_u6_drop_command(bool v) { u6_drop_cmd = v; }
+ bool u6_drop_instant; // test hook only (u6_selftest_drop): land without the flight animation
+ bool u6_drop_waiting_quantity() { return u6_drop_active && u6_drop_asking; }
+ bool u6_drop_select(Obj *obj); // [U6 orig] cmd_drop 0x30B6A up to the quantity
+ void u6_drop_quantity(const std::string &str, bool escaped);
+ void u6_drop_ask_location();
+ void u6_drop_target(const MapCoord *loc); // [U6 orig] 0x30C3B-0x30D51
+ void u6_drop_land(); // [U6 orig] 0x30D56-0x30F6C, at the end of U6DropEffect
 
  void solo_mode(uint32 actor_num);
  bool party_mode();

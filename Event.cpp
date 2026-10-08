@@ -111,6 +111,11 @@ Event::Event(Configuration *cfg) {
   u6_inv_asking_qty = false;
   u6_inv_qty = 0;
   u6_inv_owner = NULL;
+  u6_drop_cmd = false;
+  u6_drop_active = false;
+  u6_drop_asking = false;
+  memset(&u6_drop_l, 0, sizeof(u6_drop_l));
+  u6_drop_instant = false;
   time_queue = game_time_queue = NULL;
   showingDialog = false;
   gamemenu_dialog = NULL;
@@ -1722,17 +1727,17 @@ bool Event::u6_move_inv_start(Obj *obj) {
 /* [U6 orig] 0x2F895 mode 0 on the 0x1737A text (at most 4 characters: later keys are ignored), then 0x30A4E:
  * digits accumulate in 16 bits, any other character -> -2, empty -> -1 (all) unless ESC (ds:04AD) -> -2;
  * -1 prints the available amount "%d\n"; above it (signed), 0 or -2 print "0   \n" and end; else "\n". */
-void Event::u6_move_inv_quantity(const std::string &str, bool escaped) {
-  u6_inv_asking_qty = false;
-  int cls = u6_move_stack_class(push_obj->obj_n);
-  uint16 units = cls == 4 ? push_obj->qty : (push_obj->qty & 0xFF);
+/* [U6 orig] 0x2F895 mode 0 on the 0x1737A text (at most 4 characters: later keys are ignored), then 0x30A4E:
+ * digits accumulate in 16 bits, any other character -> -2, empty -> -1 (all) unless ESC (ds:04AD) -> -2;
+ * -1 prints the available amount "%d\n"; above it (signed), 0 or -2 print "0   \n" and give 0; else "\n".
+ * Shared by the inventory Move and Drop. */
+uint16 Event::u6_quantity_answer(const std::string &str, bool escaped, uint16 units) {
   std::string t = escaped ? std::string() : str.substr(0, 4);
   sint16 v;
   if (t.empty())
     v = escaped ? -2 : -1;
   else {
     uint16 acc = 0;
-    v = 0;
     bool bad = false;
     for (size_t i = 0; i < t.size(); i++) {
       if (t[i] < '0' || t[i] > '9') {
@@ -1747,14 +1752,24 @@ void Event::u6_move_inv_quantity(const std::string &str, bool escaped) {
     char buf[8];
     snprintf(buf, sizeof(buf), "%d\n", (int)(sint16)units);
     scroll->display_string(buf);
-    u6_inv_qty = units;
-  } else if (v > (sint16)units || v == 0 || v == -2) {
+    return units;
+  }
+  if (v > (sint16)units || v == 0 || v == -2) {
     scroll->display_string("0   \n");
+    return 0;
+  }
+  scroll->display_string("\n");
+  return (uint16)v;
+}
+
+void Event::u6_move_inv_quantity(const std::string &str, bool escaped) {
+  u6_inv_asking_qty = false;
+  int cls = u6_move_stack_class(push_obj->obj_n);
+  uint16 units = cls == 4 ? push_obj->qty : (push_obj->qty & 0xFF);
+  u6_inv_qty = u6_quantity_answer(str, escaped, units);
+  if (u6_inv_qty == 0) {
     u6_move_inv_end(true);
     return;
-  } else {
-    scroll->display_string("\n");
-    u6_inv_qty = (uint16)v;
   }
   u6_move_inv_ask_target();
 }
@@ -2045,6 +2060,211 @@ bool Event::u6_get(MapCoord coord) {
   scroll->display_prompt();
   map_window->updateBlacking();
   return true;
+}
+
+/* [U6 orig] the records covering a square in the original order as nuvie approximates it (see u6_fill_query):
+ * visible actors first, then the objects based there (list end -> start), then double-width / -height objects
+ * anchored east, south and south-east whose tile covers this square (0x19C1A / 0x199FF). */
+struct U6CoverRec { Obj *obj; Actor *actor; };
+static void u6_covering(Game *game, uint16 x, uint16 y, uint8 z, std::vector<U6CoverRec> &out) {
+  ObjManager *om = game->get_obj_manager();
+  TileManager *tm = game->get_tile_manager();
+  ActorManager *am = game->get_actor_manager();
+  const sint8 ax[4] = {0, 1, 0, 1}, ay[4] = {0, 0, 1, 1};
+  const uint8 need[4] = {0, TILEFLAG_DOUBLE_WIDTH, TILEFLAG_DOUBLE_HEIGHT, TILEFLAG_DOUBLE_WIDTH | TILEFLAG_DOUBLE_HEIGHT};
+  for (int a = 0; a < 4; a++) {
+    uint16 x2 = WRAPPED_COORD(x + ax[a], z), y2 = WRAPPED_COORD(y + ay[a], z);
+    if (a == 0)
+      for (uint16 i = 0; i < ACTORMANAGER_MAX_ACTORS; i++) {
+        Actor *o = am->get_actor((uint8)i);
+        if (o && o->is_visible() && o->get_obj_n() != 0 && o->get_x() == x2 && o->get_y() == y2 && o->get_z() == z) {
+          U6CoverRec r = { NULL, o };
+          out.push_back(r);
+        }
+      }
+    U6LList *list = om->get_obj_list(x2, y2, z);
+    if (!list)
+      continue;
+    for (U6Link *link = list->end(); link != NULL; link = link->prev) {
+      Obj *o = (Obj *)link->data;
+      if (a != 0) {
+        Tile *t = tm->get_original_tile(om->get_obj_tile_num(o->obj_n) + o->frame_n);
+        if (!t || (t->flags2 & need[a]) != need[a])
+          continue;
+      }
+      U6CoverRec r = { o, NULL };
+      out.push_back(r);
+    }
+  }
+}
+
+/* [U6 orig] 0x309C0 over the covering records: the first one whose base tile (type + frame) has flags3 & 2
+ * supports, one with flags1 & 2 met before stops the scan. */
+static bool u6_support_covering(Game *game, const std::vector<U6CoverRec> &recs) {
+  ObjManager *om = game->get_obj_manager();
+  TileManager *tm = game->get_tile_manager();
+  for (size_t i = 0; i < recs.size(); i++) {
+    uint16 n = recs[i].obj ? recs[i].obj->obj_n : recs[i].actor->get_obj_n();
+    uint8 f = recs[i].obj ? recs[i].obj->frame_n : (uint8)recs[i].actor->get_frame_n();
+    Tile *t = tm->get_original_tile(om->get_obj_tile_num(n) + f);
+    if (!t)
+      continue;
+    if (t->flags3 & TILEFLAG_CAN_PLACE_ONTOP)
+      return true;
+    if (t->flags1 & TILEFLAG_BLOCKING)
+      return false;
+  }
+  return false;
+}
+
+/* Take qty units away from an inventory stack ([U6 orig] 0x1B8B8 on the owner; nuvie takes them from the
+ * chosen stack): the whole record leaves the engine and is deleted when nothing remains. */
+static void u6_remove_units(ObjManager *om, Obj *src, uint16 qty) {
+  if (qty >= src->qty) {
+    om->unlink_from_engine(src);
+    delete_obj(src);
+  } else
+    src->qty -= qty;
+}
+
+/* [U6 orig] cmd_drop 0x30B6A (plan 28 16), for a Drop command on an object a party member holds. */
+bool Event::u6_drop_select(Obj *obj) {
+  if (game->get_game_type() != NUVIE_GAME_U6 || map_window->get_interface() != INTERFACE_NORMAL || !u6_drop_cmd
+      || !obj || !obj->is_in_inventory())
+    return false;
+  Actor *owner = obj->get_actor_holding_obj();
+  if (!owner || !owner->is_in_party())
+    return false;
+  drop_obj = obj;
+  u6_drop_active = true;
+  u6_drop_asking = false;
+  u6_drop_l.src = obj;
+  u6_drop_l.owner = owner;
+  scroll->display_string(obj_manager->look_obj(obj));
+  scroll->display_string("\n");
+  if (drop_from_key)
+    close_gumps();
+  int cls = u6_move_stack_class(obj->obj_n);
+  uint16 units = cls == 4 ? obj->qty : cls == 2 ? (obj->qty & 0xFF) : 1;
+  if (cls == 0 || obj->is_readied() || units == 1) { // [U6 orig] 0x30A4E
+    u6_drop_l.qty = 1;
+    u6_drop_ask_location();
+    return true;
+  }
+  scroll->display_string("How many? ");
+  u6_drop_asking = true;
+  get_scroll_input(NULL, true, false, false);
+  return true;
+}
+
+void Event::u6_drop_quantity(const std::string &str, bool escaped) {
+  u6_drop_asking = false;
+  int cls = u6_move_stack_class(drop_obj->obj_n);
+  uint16 units = cls == 4 ? drop_obj->qty : (drop_obj->qty & 0xFF);
+  u6_drop_l.qty = u6_quantity_answer(str, escaped, units);
+  if (u6_drop_l.qty == 0) {
+    endAction(true);
+    return;
+  }
+  u6_drop_ask_location();
+}
+
+void Event::u6_drop_ask_location() {
+  drop_qty = u6_drop_l.qty; // the DROP_MODE handler's "quantity known" state
+  scroll->display_string("Location: ");
+  get_target("");
+}
+
+void Event::u6_drop_target(const MapCoord *loc) {
+  Obj *s = drop_obj;
+  Actor *owner = u6_drop_l.owner;
+  scroll->display_string("\n");
+  bool ok = (loc != NULL);
+  std::vector<U6CoverRec> recs;
+  if (ok) {
+    MapCoord o = owner->get_location();
+    uint16 x = loc->x, y = loc->y;
+    u6_covering(game, x, y, o.z, recs);
+    Obj *first = (!recs.empty() && recs[0].obj) ? recs[0].obj : NULL;
+    bool support = u6_support_covering(game, recs);
+    bool accepts = first && u6_container_accepts(first, s);
+    bool m = U6Actor::u6_can_place(NULL, s, x, y, o.z);
+    ok = (m || support || accepts) && game->get_game_map()->u6_los_range_check(o.x, o.y, x, y, o.z, 8);
+    u6_drop_l.from = o;
+    u6_drop_l.req = MapCoord(x, y, o.z);
+    u6_drop_l.first = first;
+    u6_drop_l.accepts = accepts;
+    u6_drop_l.support = support;
+  }
+  if (!ok) { // [U6 orig] 0x30CB0
+    scroll->display_string("\nNot possible\n");
+    endAction(true);
+    return;
+  }
+  u6_drop_l.src = s;
+  u6_drop_l.ring = s->is_readied() && s->obj_n == OBJ_U6_INVISIBILITY_RING;
+  game->get_script()->call_actor_subtract_movement_points(owner, 3); // [U6 orig] 0x30D0E, before the flight
+  Tile *tile = game->get_tile_manager()->get_tile(obj_manager->get_obj_tile_num(s->obj_n) + s->frame_n);
+  endAction(false);
+  set_mode(MOVE_MODE);
+  new U6DropEffect(tile, u6_drop_l.from, u6_drop_instant ? u6_drop_l.from : u6_drop_l.req);
+}
+
+void Event::u6_drop_land() {
+  U6DropLanding l = u6_drop_l;
+  memset(&u6_drop_l, 0, sizeof(u6_drop_l));
+  Obj *s = l.src;
+  if (!s)
+    return;
+  int cls = u6_move_stack_class(s->obj_n);
+  bool adjacent = abs((int)l.req.x - (int)l.from.x) <= 1 && abs((int)l.req.y - (int)l.from.y) <= 1;
+  if (!adjacent && obj_manager->is_breakable(s)) { // [U6 orig] 0x30DA1, table ds:1C12
+    game->get_sound_manager()->playSfx(NUVIE_SFX_BROKEN_GLASS); // 0x30E4A before the message
+    if (cls != 0)
+      u6_remove_units(obj_manager, s, l.qty);
+    else if (s->obj_n == OBJ_U6_DRAGON_EGG || s->obj_n == OBJ_U6_MIRROR) {
+      s->frame_n = (s->obj_n == OBJ_U6_DRAGON_EGG) ? 1 : 2;
+      obj_manager->moveto_map(s, l.req);
+      s->set_ok_to_take(true, true);
+    } else {
+      // [U6 orig] 0x1AC65: the children go back to s's parent (not stacked, their own contents kept)
+      Obj *parent = s->get_container_obj();
+      Actor *holder = s->get_actor_holding_obj();
+      while (s->container && s->container->start()) {
+        Obj *c = (Obj *)s->container->start()->data;
+        if (parent)
+          obj_manager->moveto_container(c, parent, false);
+        else if (holder)
+          holder->inventory_add_object(c, NULL, false);
+        else
+          break;
+      }
+      obj_manager->unlink_from_engine(s);
+      delete_obj(s);
+    }
+    scroll->display_string("\nIt broke!\n");
+  } else if (l.accepts && !l.support) { // [U6 orig] 0x30E5E: into the first record at the asked square
+    Obj *part = cls != 0 ? u6_take_units(obj_manager, s, l.qty) : s;
+    obj_manager->moveto_container(part, l.first, cls != 0);
+    part->set_ok_to_take(true, true);
+  } else if (cls != 0) { // [U6 orig] 0x30F05: a new frame-0 record (0x1A867 marks it temporary)
+    Obj *n = obj_manager->copy_obj(s);
+    n->set_noloc();
+    n->qty = l.qty;
+    n->frame_n = 0;
+    n->status = OBJ_STATUS_TEMPORARY | OBJ_STATUS_OK_TO_TAKE; // on the map, unlit
+    u6_remove_units(obj_manager, s, l.qty);
+    n->x = l.req.x;
+    n->y = l.req.y;
+    n->z = l.req.z;
+    obj_manager->add_obj(n, OBJ_ADD_TOP);
+  } else { // [U6 orig] 0x30F57: relocated
+    obj_manager->moveto_map(s, l.req);
+    s->set_ok_to_take(true, true);
+  }
+  if (l.ring) // [U6 orig] 0x1E960: the owner loses invisibility whatever else it wears
+    l.owner->set_invisible(false);
+  view_manager->update();
 }
 
 bool Event::pushFrom(Obj *obj) {
@@ -3314,6 +3534,7 @@ bool Event::drop_start() {
   drop_obj = NULL;
   drop_qty = 0;
   drop_x = drop_y = -1;
+  u6_drop_cmd = true; // [U6 orig] a Drop command; MapWindow's inventory-to-map drag clears it
 
 //    get_obj_from_inventory(some actor, "Drop-");
 //    get_obj_from_inventory("Drop-");
@@ -3328,6 +3549,8 @@ bool Event::drop_start() {
 bool Event::drop_select(Obj *obj, uint16 qty) {
   if (game->user_paused())
     return false;
+  if (qty == 0 && u6_drop_select(obj))
+    return true;
 
   drop_obj = obj;
   scroll->display_string(drop_obj ? obj_manager->look_obj(drop_obj) : "nothing");
@@ -3822,6 +4045,14 @@ void Event::doAction() {
     }
   } else if (mode == DROP_MODE) // called repeatedly
   {
+    if (u6_drop_active && drop_obj) { // [U6 orig] Drop 0x30B6A: quantity answer, then the location
+      if (u6_drop_asking) {
+        std::string str = input.str ? *input.str : std::string();
+        u6_drop_quantity(str, scroll->was_input_escaped());
+      } else
+        u6_drop_target(input.type == EVENTINPUT_MAPCOORD ? input.loc : NULL);
+      return;
+    }
     if (!drop_obj) {
       if (input.select_from_inventory == false)
         return endAction(true);
@@ -4012,6 +4243,12 @@ void Event::cancelAction() {
 //                  view_manager->close_all_gumps();
         }
       }
+      if (last_mode == DROP_MODE && drop_obj && u6_drop_active && u6_drop_asking) {
+        scroll->display_string("0   \n"); // [U6 orig] 0x30B43: an abandoned quantity counts as 0
+        endAction();
+        endAction(true);
+        return;
+      }
       if (last_mode == PUSH_MODE) {
         if (push_obj && u6_inv_move && u6_inv_asking_qty) {
           scroll->display_string("0   \n"); // [U6 orig] 0x30B43: an abandoned quantity counts as 0
@@ -4201,6 +4438,8 @@ void Event::endAction(bool prompt) {
   } else if (mode == DROP_MODE) {
     drop_obj = NULL;
     drop_qty = 0;
+    u6_drop_active = false;
+    u6_drop_asking = false;
     drop_from_key = false;
   } else if (mode == REST_MODE) {
     rest_time = rest_guard = 0;

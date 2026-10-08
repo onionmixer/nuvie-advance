@@ -2260,6 +2260,7 @@ void MapWindow::drag_perform_drop(int x, int y, int message, void *data)
             }
         	// drop on ground or into a container
         	event->newAction(DROP_MODE);
+        	event->set_u6_drop_command(false); // a drag, not the Drop command (Event::u6_drop_select)
         	event->select_obj(obj);
         	if(obj->qty <= 1 || !obj_manager->is_stackable(obj))
         		event->select_target(x, y);

@@ -289,6 +289,17 @@ public:
     uint16 callback(uint16 msg, CallBack *caller, void *data);
 };
 
+/* [U6 orig] cmd_drop 0x30B6A: the object's tile flies from the dropping actor (0x2BB2F with a tile, 0x30D51)
+ * while the record is still where it was; Event::u6_drop_land() places it when the flight ends. */
+class U6DropEffect : public ThrowObjectEffect
+{
+    bool landed;
+public:
+    U6DropEffect(Tile *tile, MapCoord from, MapCoord to);
+    void hit_target();
+    uint16 callback(uint16 msg, CallBack *caller, void *data);
+};
+
 #define MISSILE_DEFAULT_SPEED 200
 #define MISSILE_HIT_TARGET  TOSS_TO_BLOCKING
 #define MISSILE_HIT_OBJECTS (TOSS_TO_BLOCKING|TOSS_TO_OBJECT)
