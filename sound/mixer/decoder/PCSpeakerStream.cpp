@@ -440,24 +440,20 @@ Audio::AudioStream *makePCSpeakerKalLorSfxStream(uint32 rate)
 
 Audio::AudioStream *makePCSpeakerHailStoneSfxStream(uint32 rate)
 {
-	//FIXME This doesn't sound right. It should probably use a single pcspkr object. The original also plays the hailstones individually not all at once like we do. :(
+	// [U6 orig] sound dispatcher 0x36E85 case 7 with arg >= 0 (0x37032-0x37073). The hail routine
+	// [U6 orig] 0x38C40 calls it ONCE per storm step with arg = rand(400..500) when a stone landed this
+	// [U6 orig] step (0 = nothing landed, which yields 40 silent delay units). For 40 slots: with chance
+	// [U6 orig] 1/7 the speaker is set to arg + rand(0..40) Hz (sub_3BA08), otherwise it is switched off
+	// [U6 orig] (sub_3BA00); each slot lasts delay(8) (sub_3B8AA(8,1)). Callers play it once per step.
 	Audio::QueuingAudioStream *stream = Audio::makeQueuingAudioStream(rate, false);
-
-	for(uint16 i=0;i<0x28;i++)
-	{
-		stream->queueAudioStream(new PCSpeakerFreqStream((NUVIE_RAND()%0x28)+0x20, 8), DisposeAfterUse::YES);
-	}
-
-	/* The original logic looks something like this. But this doesn't sound right.
-	uint16 base_freq = (NUVIE_RAND()%0x64)+0x190;
+	uint16 base_freq = 400 + (NUVIE_RAND() % 101); // FUN_3b8d_0029(500, 400) is inclusive
 	for(uint16 i=0;i<0x28;i++)
 	{
 		if(NUVIE_RAND()%7==0)
-			stream->queueAudioStream(new PCSpeakerFreqStream(base_freq + (NUVIE_RAND()%0x28), 8), DisposeAfterUse::YES);
+			stream->queueAudioStream(new PCSpeakerFreqStream(base_freq + (NUVIE_RAND()%0x29), 8), DisposeAfterUse::YES);
 		else
 			stream->queueAudioStream(new PCSpeakerFreqStream(0, 8), DisposeAfterUse::YES);
 	}
-	 */
 
 	return stream;
 }

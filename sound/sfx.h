@@ -72,5 +72,6 @@ typedef uint16 SfxIdType;
 #define NUVIE_SFX_SE_TICK 38
 
 #define NUVIE_SFX_EARTH_QUAKE 39
+#define NUVIE_SFX_HAIL_HIT_ACTOR 40 // [U6 orig] sound 7 with a negative argument: hailstone struck an actor
 
 #endif

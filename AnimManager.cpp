@@ -1366,6 +1366,9 @@ bool HailstormAnim::update()
 		}
 	}
 
+	// [U6 orig] hail routine 0x38C40 plays ONE sound per step (0x38C40:149): noise if a stone struck an
+	// [U6 orig] actor this step, else the crackle if a stone landed, else nothing.
+	uint16 step_sfx = NUVIE_SFX_NONE;
 	for(int i = 0;i < HAILSTORM_ANIM_MAX_STONES; i++)
 	{
 		if(hailstones[i].length_left > 0)
@@ -1386,6 +1389,7 @@ bool HailstormAnim::update()
 				Actor *actor = Game::get_game()->get_actor_manager()->get_actor(hailstones[i].x/16, hailstones[i].y/16, z);
 				if(actor)
 				{
+					step_sfx = NUVIE_SFX_HAIL_HIT_ACTOR; // [U6 orig] 0x38C40:123 - an actor hit this step wins
 					pause();
 					message(MESG_ANIM_HIT, actor);
 					unpause();
@@ -1395,14 +1399,16 @@ bool HailstormAnim::update()
 						return true;
 					}
 				}
-				else
+				else if(step_sfx == NUVIE_SFX_NONE)
 				{
-					//FIXME add sfx for hailstone hitting ground.
-					Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_HAIL_STONE);
+					step_sfx = NUVIE_SFX_HAIL_STONE; // [U6 orig] 0x38C40:114 - a stone landed this step
 				}
 			}
 		}
 	}
+
+	if(step_sfx != NUVIE_SFX_NONE)
+		Game::get_game()->get_sound_manager()->playSfx(step_sfx);
 
 	if(num_active == 0 && num_hailstones_left == 0)
 	{

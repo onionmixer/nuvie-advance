@@ -116,6 +116,13 @@ bool PCSpeakerSfxManager::playSfxLooping(SfxIdType sfx_id, Audio::SoundHandle *h
 	{
 		stream = makePCSpeakerHailStoneSfxStream(mixer->getOutputRate());
 	}
+	else if(sfx_id == NUVIE_SFX_HAIL_HIT_ACTOR)
+	{
+		// [U6 orig] sound dispatcher 0x36E85 case 7 with arg < 0 (hail routine 0x38C40:123 sets -1 when a
+		// [U6 orig] stone lands on an actor): FUN_3ba3_0004(0xBB8, 0x320, 1) - same primitive as NUVIE_SFX_HIT
+		// [U6 orig] (0x2710, 0x320, 1).
+		stream = new PCSpeakerRandomStream(0xbb8, 0x320, 1);
+	}
   else if(sfx_id == NUVIE_SFX_EARTH_QUAKE)
   {
     stream = makePCSpeakerEarthQuakeSfxStream(mixer->getOutputRate());
