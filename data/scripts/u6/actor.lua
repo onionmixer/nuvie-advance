@@ -3931,8 +3931,10 @@ end
 function get_LB_to_throne()
 	local cur_hour = clock_get_hour()
 -- LB is on throne at 8-12 and 14-18
+	-- [U6 orig] Help 0x1890C:49-52: while the hour is < 8, 12..13 or > 17 the clock advances 15 minutes
+	-- [U6 orig] at a time (FUN_11fb_1355(0xF)) with an actor update (FUN_25d7_464a) per step.
 	while cur_hour < 8 or cur_hour > 17 or (cur_hour > 11 and cur_hour < 14) do
-		advance_time(60)
+		advance_time(15)
 		cur_hour = clock_get_hour()
 	end
 end
