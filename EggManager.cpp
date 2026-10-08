@@ -39,6 +39,11 @@
 #include "U6WorkTypes.h"
 #include "U6objects.h" //needed for silver serpent exception
 #include "Script.h" // [U6 orig] egg hatch warning hook
+#include "Player.h"
+#include "U6Actor.h"
+#include "U6EggHatch.h"
+#include <algorithm>
+#include <vector>
 
 /* ALWAYS means the time is unset, is unknown, or day and night are both set */
 typedef enum
@@ -133,11 +138,215 @@ void EggManager::set_egg_visibility(bool show_eggs)
     (*egg_iter)->obj->set_invisible(!show_eggs);
 }
 
+namespace {
+/* The engine side of U6EggHatch::Host: record numbers are actor ids (< 0x100) for monsters and 0x100 + n for the
+ * objects this hatch created. */
+struct NuvieEggHost : public U6EggHatch::Host
+{
+    ActorManager *am; ObjManager *om; bool no_actors;
+    std::vector<Obj *> objs;
+    NuvieEggHost(ActorManager *a, ObjManager *o, bool na) : am(a), om(o), no_actors(na) {}
+    Obj *O(int id) { return (id >= 0x100 && (size_t)(id - 0x100) < objs.size()) ? objs[id - 0x100] : NULL; }
+    Actor *A(int id) { return (id >= 0 && id < 0x100) ? am->get_actor((uint8)id) : NULL; }
+    int rnd(int a, int b) { int lo = std::min(a, b), hi = std::max(a, b); return lo + (int)(NUVIE_RAND() % (hi - lo + 1)); }
+    int create_object(int z, int y, int x, int q, int f, int w)
+    {
+        int m = (z == 0) ? 0x3FF : 0xFF;
+        Obj *o = new Obj();
+        o->obj_n = w & 0x3FF; o->frame_n = (w >> 10) & 0x3F;
+        o->x = x & m; o->y = y & m; o->z = z;
+        o->qty = q & 0xFF; o->quality = (q >> 8) & 0xFF;     // the original quantity word
+        o->status = (f | 0x20) & 0xFF;                         // 0x1A867 adds 0x20 (temporary)
+        om->add_obj(o, OBJ_ADD_TOP);                           // inserted before the square's other records
+        if(o->obj_n == OBJ_U6_SILVER_SERPENT && A(q & 0xFF)) // a body segment: qty = actor, quality = segment number
+            A(q & 0xFF)->add_surrounding_obj(o);
+        objs.push_back(o);
+        return 0x100 + (int)objs.size() - 1;
+    }
+    int create_monster(int z, int y, int x, int tf)
+    {
+        if(no_actors) return -1;
+        uint16 t = tf & 0x7FFF;
+        Actor *a = NULL;
+        if(t == OBJ_U6_SILVER_SERPENT) am->u6_pending_serpent_qty = -2;   // segments come later (after placement)
+        bool ok = am->create_temp_actor(t, (tf & 0x8000) ? OBJ_STATUS_MUTANT : NO_OBJ_STATUS, x, y, z,
+                                        ACTOR_ALIGNMENT_DEFAULT, 8, &a, true);
+        am->u6_pending_serpent_qty = -1;
+        return (ok && a) ? a->get_actor_num() : -1;
+    }
+    bool has_children(int id)
+    {
+        if(A(id)) { U6LList *inv = A(id)->get_inventory_list(); return inv && inv->start(); }
+        Obj *o = O(id); return o && o->container && o->container->start();
+    }
+    void destroy(int id)
+    {
+        Actor *a = A(id);
+        if(a)
+        {
+            // 0x1AC65: the children are spilled first - each one in turn to the front of the actor's square
+            U6LList *inv = a->get_inventory_list();
+            while(inv && inv->start())
+            {
+                Obj *c = (Obj *)inv->start()->data;
+                if(!a->inventory_remove_obj(c, false)) break;
+                c->x = a->get_x(); c->y = a->get_y(); c->z = a->get_z();
+                om->add_obj(c, OBJ_ADD_TOP);
+            }
+            am->clear_actor(a);
+            return;
+        }
+        Obj *o = O(id);
+        if(o) { om->remove_obj_from_map(o); delete_obj(o); objs[id - 0x100] = NULL; }
+    }
+    void position(int id, int &x, int &y, int &z)
+    {
+        if(A(id)) { x = A(id)->get_x(); y = A(id)->get_y(); z = A(id)->get_z(); return; }
+        Obj *o = O(id); x = o ? o->x : 0; y = o ? o->y : 0; z = o ? o->z : 0;
+    }
+    bool can_move_to(int y, int x, int id)
+    {
+        int px, py, pz; position(id, px, py, pz);
+        if(!A(id) && !O(id)) return false;
+        return U6Actor::u6_can_place(A(id), O(id), (uint16)x, (uint16)y, (uint8)pz);
+    }
+    void relocate(int z, int y, int x, int id)
+    {
+        int m = (z == 0) ? 0x3FF : 0xFF;
+        Actor *a = A(id);
+        if(a)
+        {
+            if(a->get_obj_n() == OBJ_U6_SILVER_SERPENT)       // 0x1B26F: a serpent head moves one orthogonal step only
+            {
+                static const sint8 dx8[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy8[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+                int dx = a->get_x() - x, dy = a->get_y() - y, f = a->get_frame_n() & 7;
+                if(!((dx == 0 || dy == 0) && (dx != 0 || dy != 0) && abs(dx) < 2 && abs(dy) < 2 && (dx8[f] != dx || dy8[f] != dy)))
+                    return;
+            }
+            a->move((uint16)(x & m), (uint16)(y & m), (uint8)z, ACTOR_FORCE_MOVE);
+            return;
+        }
+        Obj *o = O(id);
+        if(o) om->move(o, (uint16)(x & m), (uint16)(y & m), (uint8)z);
+    }
+    int objw(int id)
+    {
+        if(A(id)) return (A(id)->get_obj_n() & 0x3FF) | (A(id)->get_frame_n() << 10);
+        Obj *o = O(id); return o ? ((o->obj_n & 0x3FF) | (o->frame_n << 10)) : 0;
+    }
+    void set_objw(int id, int w)
+    {
+        if(A(id)) { A(id)->set_frame_n((uint16)((w >> 10) & 0x3F)); return; }
+        Obj *o = O(id); if(o) o->frame_n = (w >> 10) & 0x3F;
+    }
+    void clear_temporary(int id)
+    {
+        Obj *o = O(id);
+        if(o && o->is_temporary()) { o->set_temporary(false); om->temp_obj_list_remove(o); }
+    }
+    void set_quality(int id, int q) { Obj *o = O(id); if(o) o->quality = q & 0xFF; }
+    int alignment_bits(int id)
+    {
+        Actor *a = A(id);
+        if(!a || a->get_alignment() == ACTOR_ALIGNMENT_DEFAULT) return 0;
+        return ((a->get_alignment() - 1) & 3) << 5;
+    }
+    void set_alignment_bits(int id, int bits) { if(A(id)) A(id)->set_alignment((uint8)(((bits & 0x60) >> 5) + 1)); }
+    void set_worktype(int id, int wt) { if(A(id)) A(id)->set_worktype((uint8)wt); }
+    void set_direction_bits(int id, int d) { if(A(id)) A(id)->set_direction((uint8)((d & 7) / 2)); }
+    void double_stats(int id)
+    {
+        Actor *a = A(id);
+        if(!a) return;
+        a->set_strength((uint8)(a->get_strength() << 1)); a->set_dexterity((uint8)(a->get_dexterity() << 1));
+        a->set_intelligence((uint8)(a->get_intelligence() << 1));
+    }
+};
+}
+
+/* [U6 orig] egg_spawn 0x366B0 through U6EggHatch (checked against the original machine code: Unicorn replay,
+ * tools/compare/u6_egghatch_check.py). nuvie's eggs keep the original bytes: an egg is stackable (0x1B687), so
+ * the loader merged quality into qty - the probability is the low byte. Embryos are in the container in reverse
+ * load order; the original walks them in list (= load) order. */
+bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
+{
+ Game *game = Game::get_game();
+ U6EggHatch::Egg egg;
+ egg.x = egg_obj->x; egg.y = egg_obj->y; egg.z = egg_obj->z;
+ egg.qty = egg_obj->qty & 0xFF; egg.quality = egg_obj->quality; egg.flags = egg_obj->status;
+ if(egg_obj->container)
+   for(U6Link *link = egg_obj->container->end(); link != NULL; link = link->prev)
+   {
+     Obj *e = (Obj *)link->data;
+     U6EggHatch::Embryo em = { e->obj_n, obj_manager->is_stackable(e) ? (e->qty & 0xFF) : e->qty, e->quality, (e->status & 0x40) != 0 };
+     egg.embryos.push_back(em);
+   }
+ U6EggHatch::Context c;
+ c.hour = game->get_clock()->get_hour();
+ c.armageddon = game->is_armageddon();
+ c.teleport = teleport;
+ MapCoord leader = game->get_player()->get_actor()->get_location();
+ c.leader_x = leader.x; c.leader_y = leader.y;
+ c.gargoyle_rule = false; // a gargoyle in the party, or actor 1 carrying the amulet of submission (0x4C)
+ Party *party = game->get_party();
+ for(uint8 m = 0; m < party->get_party_size() && !c.gargoyle_rule; m++)
+ {
+   Actor *pa = party->get_actor(m);
+   if(pa && (pa->get_obj_n() == OBJ_U6_GARGOYLE || pa->get_obj_n() == OBJ_U6_WINGED_GARGOYLE)) { c.gargoyle_rule = true; break; }
+   U6LList *inv = actor_manager->get_actor(1)->get_inventory_list();
+   for(U6Link *l = inv ? inv->start() : NULL; l != NULL; l = l->next)
+     if(((Obj *)l->data)->obj_n == OBJ_U6_AMULET_OF_SUBMISSION) c.gargoyle_rule = true;
+ }
+ NuvieEggHost host(actor_manager, obj_manager, not_spawning_actors && game->are_cheats_enabled());
+ bool evil = false;
+ bool ran = U6EggHatch::hatch(host, c, egg, evil);
+ if(ran)
+ {
+   egg_obj->status |= OBJ_STATUS_EGG_ACTIVE; // the original also sets 0x02; nuvie keeps the egg's visibility for the cheat
+   game->get_script()->call_egg_hatched(egg_obj->x, egg_obj->y, egg_obj->z, evil); // [U6 orig] 0x366B0:196 warning
+ }
+ return ran;
+}
+
+/* [U6 orig] egg selection 0x36D4E, run from the cache refresh 0x18146 when the cache origin (x-16 & ~7, y-16 & ~7)
+ * or the level changes, and again with the teleport flag ds:28A0 after a teleport (0x18668). Before it, the
+ * refresh's cleanup 0x1AE6A clears the 'active' bit of permanent eggs outside the 40x40 cache box or on another
+ * level. Eggs are visited in the original list order (approximation: y, then x; same square keeps nuvie's order). */
+void EggManager::u6_spawn_eggs(uint16 x, uint16 y, uint8 z, bool teleport)
+{
+ int ox = (x - 0x10) & 0x3F8, oy = (y - 0x10) & 0x3F8;
+ std::vector<Obj *> eggs;
+ for(std::list<Egg *>::iterator e = egg_list.begin(); e != egg_list.end(); e++)
+ {
+   Obj *o = (*e)->obj;
+   bool inside = o->z == z && o->x >= ox && o->x <= ox + 0x27 && o->y >= oy && o->y <= oy + 0x27;
+   if(!teleport && !inside && !(o->status & OBJ_STATUS_TEMPORARY))
+     o->status &= ~OBJ_STATUS_EGG_ACTIVE;
+   if(inside && o->is_on_map())
+     eggs.push_back(o);
+ }
+ if(Game::get_game()->is_armageddon())
+   return;
+ std::stable_sort(eggs.begin(), eggs.end(), [](Obj *a, Obj *b) { return a->y != b->y ? a->y < b->y : a->x < b->x; });
+ for(size_t i = 0; i < eggs.size(); i++)
+ {
+   Obj *o = eggs[i];
+   if(teleport || abs((int)o->x - (int)x) > 8 || abs((int)o->y - (int)y) > 8 || (o->status & OBJ_STATUS_TEMPORARY))
+     u6_hatch(o, teleport);
+ }
+}
+
 void EggManager::spawn_eggs(uint16 x, uint16 y, uint8 z, bool teleport)
 {
  std::list<Egg *>::iterator egg;
  sint16 dist_x, dist_y;
  uint8 hatch_probability;
+
+ if(gametype == NUVIE_GAME_U6)
+ {
+   u6_spawn_eggs(x, y, z, teleport);
+   return;
+ }
 
  for(egg = egg_list.begin(); egg != egg_list.end();)
    {

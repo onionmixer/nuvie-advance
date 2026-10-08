@@ -890,7 +890,7 @@ bool ActorManager::is_temp_actor(uint8 id_n)
  return false;
 }
 
-bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, uint16 y, uint8 z, uint8 alignment, uint8 worktype, Actor **new_actor)
+bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, uint16 y, uint8 z, uint8 alignment, uint8 worktype, Actor **new_actor, bool from_egg)
 {
  Actor *actor;
  actor = find_free_temp_actor();
@@ -919,7 +919,7 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
 
    actor->init(obj_status);
 
-   Game::get_game()->get_script()->call_actor_init(actor, alignment);
+   Game::get_game()->get_script()->call_actor_init(actor, alignment, from_egg);
 
    // spawn double-tiled actors, like cows, facing west (SB-X)
    if(actor->get_tile_type() == ACTOR_DT)

@@ -553,7 +553,7 @@ end
 -- actor_init(actor)
 --
 
-function actor_init(actor, alignment)
+function actor_init(actor, alignment, from_egg)
 
  local actor_base = actor_tbl[actor.obj_n]
  if actor_base ~= nil then
@@ -584,7 +584,7 @@ function actor_init(actor, alignment)
    actor.mpts = actor.dex
    actor.exp = 100
    
-	if actor.obj_n == 0x16d then --tangle vine pod. Add tangle vines.
+	if actor.obj_n == 0x16d and from_egg ~= true then --tangle vine pod. Add tangle vines. [U6 orig] eggs grow them in 0x366B0 (U6EggHatch)
 		local actor_x = actor.x
 		local actor_y = actor.y
 		local actor_z = actor.z

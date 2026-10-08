@@ -299,6 +299,12 @@ void U6Actor::init_new_silver_serpent(sint16 embryo_qty)
  uint16 nx, ny;
  Obj *obj;
 
+ if(embryo_qty == -2) // [U6 orig] hatching (U6EggHatch, 0x366B0): the head only; the egg code adds the segments after placement
+  {
+   frame_n = 0;
+   set_direction(NUVIE_DIR_N);
+   return;
+  }
  if(embryo_qty >= 0)
   {
    static const sint8 x_off[4] = {0, -1, -1, 0};
@@ -664,6 +670,71 @@ int u6_leader_record()
 }
 }
 
+namespace {
+/* destination, map tile, leader, quest flag and the records on the four anchors (see check_move) */
+void u6_fill_query(U6CanMoveTo::Query &q, uint16 new_x, uint16 new_y, uint8 new_z, Actor *self, Obj *self_obj, bool others)
+{
+ Game *game = Game::get_game();
+ ObjManager *om = game->get_obj_manager();
+ q.x = (int16_t)new_x; q.y = (int16_t)new_y;
+ q.map_tile = game->get_game_map()->get_tile(new_x, new_y, new_z, true)->tile_num;
+ q.leader = u6_leader_record();
+ q.quest = game->get_player()->get_quest_flag() != 0;
+ const sint8 ax[4] = {0, 1, 0, 1}, ay[4] = {0, 0, 1, 1};
+ for(uint8 a = 0; a < 4; a++)
+ {
+   uint16 x2 = WRAPPED_COORD(new_x + ax[a], new_z), y2 = WRAPPED_COORD(new_y + ay[a], new_z);
+   if(others)
+   {
+     // every actor record on that square; hidden ones (dead, aboard a vehicle) are not on the
+     // original map list (status 0x18 / moved off), so skip them
+     ActorManager *am = game->get_actor_manager();
+     for(uint16 i = 0; i < ACTORMANAGER_MAX_ACTORS; i++)
+     {
+       Actor *other = am->get_actor((uint8)i);
+       if(other == NULL || other == self || !other->is_visible() || other->get_obj_n() == 0)
+         continue;
+       if(other->get_x() != x2 || other->get_y() != y2 || other->get_z() != new_z)
+         continue;
+       U6CanMoveTo::Item it = { other->get_actor_num(), other->get_obj_n(), (uint8_t)other->get_frame_n(), a,
+                                other->get_status_flags(), other->get_movement_flags(), 0 };
+       q.items.push_back(it);
+     }
+   }
+   U6LList *list = om->get_obj_list(x2, y2, new_z);
+   if(list)
+     for(U6Link *link = list->end(); link != NULL; link = link->prev)
+     {
+       Obj *o = (Obj *)link->data;
+       if(o == self_obj)
+         continue;
+       U6CanMoveTo::Item it = { 0x100, o->obj_n, o->frame_n, a, 0, 0, o->quality };
+       q.items.push_back(it);
+     }
+ }
+}
+}
+
+/* [U6 orig] can_move_to 0x25D7F with any record as the mover, for the egg placement 0x2B2CC (U6EggHatch):
+ * a hatched actor, or a hatched object (o, record >= 0x100: default type flags 0x6000). The original reads
+ * the global 3F004 (avoid danger) left by whatever moved last; nuvie uses "avoid" (plan 28 §10.7). */
+bool U6Actor::u6_can_place(Actor *a, Obj *o, uint16 x, uint16 y, uint8 z)
+{
+ NuvieU6Tiles tiles;
+ U6CanMoveTo::Query q;
+ if(a)
+   q.mover = u6_mover_record(a);
+ else
+ {
+   U6CanMoveTo::Mover m = { 0x100, o->obj_n, o->frame_n, (int16_t)o->x, (int16_t)o->y, 0, o->quality };
+   q.mover = m;
+ }
+ q.avoid_danger = true;
+ q.swap_ok = false;
+ u6_fill_query(q, x, y, z, a, o, true);
+ return U6CanMoveTo::can_move_to(tiles, q).result != 0;
+}
+
 /* [U6 orig] can_move_to 0x25D7F (pathfinder/U6CanMoveTo.h, docs/plan/26): the map tile, then every record
  * on the destination in the original list order - actors first (approximation: the original puts the
  * record moved last first, and an actor standing there has usually just moved), then the objects from
@@ -682,42 +753,9 @@ bool U6Actor::check_move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags
  NuvieU6Tiles tiles;
  U6CanMoveTo::Query q;
  q.mover = u6_mover_record(this);
- q.x = (int16_t)new_x; q.y = (int16_t)new_y;
- q.map_tile = map->get_tile(new_x, new_y, new_z, true)->tile_num;
- q.leader = u6_leader_record();
- q.quest = Game::get_game()->get_player()->get_quest_flag() != 0;
  q.avoid_danger = !(flags & ACTOR_IGNORE_DANGER);
  q.swap_ok = (flags & ACTOR_IGNORE_PARTY_MEMBERS) != 0;
- const sint8 ax[4] = {0, 1, 0, 1}, ay[4] = {0, 0, 1, 1};
- for(uint8 a = 0; a < 4; a++)
- {
-   uint16 x2 = WRAPPED_COORD(new_x + ax[a], new_z), y2 = WRAPPED_COORD(new_y + ay[a], new_z);
-   if(!(flags & ACTOR_IGNORE_OTHERS))
-   {
-     // every actor record on that square; hidden ones (dead, aboard a vehicle) are not on the
-     // original map list (status 0x18 / moved off), so skip them
-     ActorManager *am = Game::get_game()->get_actor_manager();
-     for(uint16 i = 0; i < ACTORMANAGER_MAX_ACTORS; i++)
-     {
-       Actor *other = am->get_actor((uint8)i);
-       if(other == NULL || other == this || !other->is_visible() || other->get_obj_n() == 0)
-         continue;
-       if(other->get_x() != x2 || other->get_y() != y2 || other->get_z() != new_z)
-         continue;
-       U6CanMoveTo::Item it = { other->get_actor_num(), other->get_obj_n(), (uint8_t)other->get_frame_n(), a,
-                                other->get_status_flags(), other->get_movement_flags(), 0 };
-       q.items.push_back(it);
-     }
-   }
-   U6LList *list = obj_manager->get_obj_list(x2, y2, new_z);
-   if(list)
-     for(U6Link *link = list->end(); link != NULL; link = link->prev)
-     {
-       Obj *o = (Obj *)link->data;
-       U6CanMoveTo::Item it = { 0x100, o->obj_n, o->frame_n, a, 0, 0, o->quality };
-       q.items.push_back(it);
-     }
- }
+ u6_fill_query(q, new_x, new_y, new_z, this, NULL, !(flags & ACTOR_IGNORE_OTHERS));
  U6CanMoveTo::Result r = U6CanMoveTo::can_move_to(tiles, q);
  u6_move_reason = r.reason;
  return r.result != 0;

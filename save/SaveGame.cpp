@@ -137,7 +137,10 @@ bool SaveGame::load_new()
  load_objlist();
 
  Actor *player = Game::get_game()->get_player()->get_actor();
- Game::get_game()->get_egg_manager()->spawn_eggs(player->get_x(), player->get_y(), player->get_z(), true);
+ // [U6 orig] a new game is the start save loaded by 0x14A6A: one egg pass from the cache refresh (done by
+ // [U6 orig] load_objlist's obj_manager->update), no extra teleport pass
+ if(Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+   Game::get_game()->get_egg_manager()->spawn_eggs(player->get_x(), player->get_y(), player->get_z(), true);
 
  free(data);
 

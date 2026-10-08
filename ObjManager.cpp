@@ -1910,7 +1910,11 @@ void ObjManager::update(uint16 x, uint16 y, uint8 z, bool teleport)
     if(last_obj_blk_z != OBJ_TEMP_INIT)
       temp_obj_list_clean_level(last_obj_blk_z);
 
-    egg_manager->spawn_eggs(x, y, z, teleport);
+    // [U6 orig] the cache refresh 0x18146 hatches with the teleport flag clear; a teleport (0x18668) then
+    // [U6 orig] runs the egg selection 0x36D4E again with ds:28A0 = 1
+    egg_manager->spawn_eggs(x, y, z, game_type == NUVIE_GAME_U6 ? false : teleport);
+    if(game_type == NUVIE_GAME_U6 && teleport)
+      egg_manager->spawn_eggs(x, y, z, true);
 
     last_obj_blk_x = cur_blk_x;
     last_obj_blk_y = cur_blk_y;
@@ -1926,9 +1930,11 @@ void ObjManager::update(uint16 x, uint16 y, uint8 z, bool teleport)
     last_obj_blk_y = cur_blk_y;
 
     temp_obj_list_clean_area(x, y);
-    egg_manager->spawn_eggs(x, y, z, teleport);
+    egg_manager->spawn_eggs(x, y, z, game_type == NUVIE_GAME_U6 ? false : teleport);
 
    }
+ if(game_type == NUVIE_GAME_U6 && teleport)
+   egg_manager->spawn_eggs(x, y, z, true);
 
  return;
 }

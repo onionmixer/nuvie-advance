@@ -169,6 +169,8 @@ class ObjManager
 
  bool move(Obj *obj, uint16 x, uint16 y, uint8 level);
  bool add_obj(Obj *obj, bool addOnTop=false);
+ bool temp_obj_list_add(Obj *obj);
+ bool temp_obj_list_remove(Obj *obj); // public: U6EggHatch clears the temporary bit of serpent segments
  bool remove_obj_from_map(Obj *obj);
  bool remove_obj_type_from_location(uint16 obj_n, uint16 x, uint16 y, uint8 z);
 
@@ -216,8 +218,6 @@ class ObjManager
  iAVLKey get_obj_tree_key(uint16 x, uint16 y, uint8 level);
  //inline U6LList *ObjManager::get_schunk_list(uint16 x, uint16 y, uint8 level);
 
- bool temp_obj_list_add(Obj *obj);
- bool temp_obj_list_remove(Obj *obj);
  void temp_obj_list_clean_level(uint8 z);
  void temp_obj_list_clean_area(uint16 x, uint16 y);
 

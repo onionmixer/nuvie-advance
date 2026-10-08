@@ -81,6 +81,7 @@ class U6Actor: public Actor
  void clear();
  bool move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags=0);
  bool check_move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags=0);
+ static bool u6_can_place(Actor *a, Obj *o, uint16 x, uint16 y, uint8 z); // [U6 orig] 0x25D7F for egg placement 0x2B2CC
  void twitch();
  void do_twitch();
  void die(bool create_body=true);
