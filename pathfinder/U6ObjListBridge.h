@@ -5,6 +5,7 @@
  * what nuvie did as the original list operations and stops ("compatibility") at the first thing it cannot follow.
  * Step 1: capture at load and model initialisation in the order of 0x14A6A. */
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 #include "nuvieDefs.h"
@@ -34,6 +35,7 @@ public:
     void note_engine_delete_actor(int id) { if(shadow) engine_del_actors.push_back(id); }
     void note_engine_delete_obj(Obj *o) { if(shadow) engine_del_objs.push_back(o); }
     void leader_update(uint16 x, uint16 y, uint8 z);
+    void sync_payload();   // obj words (type | frame) of live actors and bound objects from nuvie, before nuvie's cleanup
 
     // transactions: structural changes inside one are expected (and mirrored by the code that opened it);
     // outside any, the shadow stops
@@ -94,10 +96,12 @@ private:
     Actor *con_actor; bool con_egg; std::vector<Item> con_items; std::vector<Obj *> con_map_added;
     bool in_txn(U6ObjListTxn k) const { for(size_t i = 0; i < txns.size(); i++) if(txns[i].kind == k) return true; return false; }
     bool allowed(Obj *o);
+    void verify();
     static int u6_objw_actor(Actor *a);
     void bind(int r, Obj *o) { if(r >= 0x100 && r < U6ObjList::N) { rec_obj[r] = o; obj_rec[o] = r; } }
     std::vector<int> engine_del_actors, model_del_actors;
-    std::vector<Obj *> engine_del_objs, model_del_objs;
+    std::vector<Obj *> engine_del_objs, model_del_objs, model_del_bodies;
+    std::set<Obj *> destroyed_bound;   // bound objects nuvie destroyed; the model must delete their records too
     int updates;
 };
 

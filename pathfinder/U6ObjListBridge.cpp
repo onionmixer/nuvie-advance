@@ -11,6 +11,7 @@
 #include "NuvieIOFile.h"
 #include "U6misc.h"
 #include "Actor.h"
+#include "ActorManager.h"
 #include "U6objects.h"
 #include "U6ObjListBridge.h"
 #include <algorithm>
@@ -32,6 +33,7 @@ U6ObjListBridge::U6ObjListBridge() : m(NULL), capture_on(false), shadow(false), 
 void U6ObjListBridge::reset()
 {
     shadow = false; capture_on = false; cur_blk = -1; updates = 0;
+    destroyed_bound.clear();
     txns.clear(); con_actor = NULL; con_items.clear(); con_map_added.clear();
     reason.clear();
     engine_del_actors.clear(); engine_del_objs.clear(); model_del_actors.clear(); model_del_objs.clear();
@@ -175,6 +177,8 @@ void U6ObjListBridge::bind_events()
             if(r >= 0 && r < U6ObjList::N && rec_obj[r])
             {
                 if(!body) model_del_objs.push_back(rec_obj[r]);   // (nuvie's U6Actor::clear deletes the bodies)
+                else model_del_bodies.push_back(rec_obj[r]);
+                destroyed_bound.erase(rec_obj[r]);
                 obj_rec.erase(rec_obj[r]); rec_obj[r] = NULL;
             }
         }
@@ -189,7 +193,7 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint8 z)
         engine_del_actors.clear(); engine_del_objs.clear();
         return;
     }
-    model_del_actors.clear(); model_del_objs.clear();
+    model_del_actors.clear(); model_del_objs.clear(); model_del_bodies.clear();
     m->level = z;
     m->window(*this, z, y, x);
     m->cache_refresh(z, y, x);
@@ -212,6 +216,16 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint8 z)
         stop(b);
         return;
     }
+    // bodies: nuvie deletes each deleted actor's own body objects; the original's body helper (0x1A62D) takes the
+    // first matching record at each body square, which can be a neighbouring same-type monster's
+    if(!destroyed_bound.empty())
+    {
+        char b[200]; Obj *o = *destroyed_bound.begin(); int r = obj_record(o);
+        snprintf(b, sizeof(b), "deleted bodies differ (%d left): record %d type %x at %d,%d,%d - the original's body helper took another record (overlapping same-type monsters?)",
+                 (int)destroyed_bound.size(), r, r >= 0 ? m->objw[r] & 0x3FF : 0, r >= 0 ? m->X(r) : 0, r >= 0 ? m->Y(r) : 0, r >= 0 ? m->Z(r) : 0);
+        stop(b); return;
+    }
+    verify();
     if(getenv("U6_OBJLIST_TRACE") && (ea.size() || eo.size()))
         fprintf(stderr, "U6OBJLIST update %d,%d,%d: both deleted %d actors, %d objects\n", x, y, z, (int)ea.size(), (int)eo.size());
 }
@@ -340,8 +354,11 @@ void U6ObjListBridge::hook_cont_remove(Obj *container, Obj *o)
 void U6ObjListBridge::hook_destroy(Obj *o)
 {
     // the binding stays until the model's own delete event (the cleanup compares pointers after nuvie freed them)
-    if(shadow && obj_record(o) >= 0 && !allowed(o))
-        stop("a bound object was destroyed outside a translated operation");
+    if(!shadow || obj_record(o) < 0)
+        return;
+    if(!allowed(o))
+        { stop("a bound object was destroyed outside a translated operation"); return; }
+    destroyed_bound.insert(o);
 }
 
 static int u6_objw(Obj *o) { return (o->obj_n & 0x3FF) | ((o->frame_n & 0x3F) << 10); }
@@ -482,6 +499,73 @@ void U6ObjListBridge::actor_moved(Actor *a)
             if(other && other != bodies[i]) bind(r, other);
         }
     }
+}
+
+/* every bound record must be where nuvie's object is (map position / container / actor), every live actor on the
+ * map where nuvie's actor is */
+void U6ObjListBridge::verify()
+{
+    if(!shadow)
+        return;
+    if(!destroyed_bound.empty())
+        { stop("nuvie destroyed an object whose record the model keeps"); return; }
+    char b[200];
+    for(int r = 0x100; r < U6ObjList::N; r++)
+    {
+        Obj *o = rec_obj[r];
+        if(!o)
+            continue;
+        uint8 st = m->flags[r] & 0x18;
+        switch(o->get_engine_loc())
+        {
+        case OBJ_LOC_MAP:
+            if(st != 0 || m->X(r) != o->x || m->Y(r) != o->y || m->Z(r) != o->z)
+                { snprintf(b, sizeof(b), "verify: record %d (type %x) at %d,%d,%d flags %x, nuvie object at %d,%d,%d on the map", r, m->objw[r] & 0x3FF, m->X(r), m->Y(r), m->Z(r), m->flags[r], o->x, o->y, o->z); stop(b); return; }
+            break;
+        case OBJ_LOC_CONT:
+        {
+            Obj *c = o->get_container_obj();
+            if(st != 8 || !c || m->parent(r) != obj_record(c))
+                { snprintf(b, sizeof(b), "verify: record %d (type %x at %d,%d,%d) flags %x, nuvie object type %x in container type %x at %d,%d,%d (record %d)", r, m->objw[r] & 0x3FF, m->X(r), m->Y(r), m->Z(r), m->flags[r], o->obj_n, c ? c->obj_n : 0, c ? c->x : 0, c ? c->y : 0, c ? c->z : 0, c ? obj_record(c) : -1); stop(b); return; }
+            break;
+        }
+        case OBJ_LOC_INV:
+        case OBJ_LOC_READIED:
+        {
+            Actor *h = o->get_actor_holding_obj();
+            if((st != 0x10 && st != 0x18) || !h || m->parent(r) != h->get_actor_num())
+                { snprintf(b, sizeof(b), "verify: record %d (type %x) flags %x parent %d, nuvie object held by actor %d", r, m->objw[r] & 0x3FF, m->flags[r], m->parent(r), h ? h->get_actor_num() : -1); stop(b); return; }
+            break;
+        }
+        default:
+            break;
+        }
+    }
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int i = 1; i < 0x100; i++)
+    {
+        Actor *a = am->get_actor((uint8)i);
+        if(!a || a->get_obj_n() == 0 || m->objw[i] == 0 || (m->flags[i] & 0x18) != 0)
+            continue;
+        if(m->X(i) != a->get_x() || m->Y(i) != a->get_y() || m->Z(i) != a->get_z())
+            { snprintf(b, sizeof(b), "verify: actor %d at %d,%d,%d in the model, %d,%d,%d in nuvie", i, m->X(i), m->Y(i), m->Z(i), a->get_x(), a->get_y(), a->get_z()); stop(b); return; }
+    }
+}
+
+void U6ObjListBridge::sync_payload()
+{
+    if(!shadow)
+        return;
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int i = 1; i < 0x100; i++)
+    {
+        Actor *a = am->get_actor((uint8)i);
+        if(a && a->get_obj_n() != 0 && m->objw[i] != 0)
+            m->objw[i] = u6_objw_actor(a);
+    }
+    for(int r = 0x100; r < U6ObjList::N; r++)
+        if(rec_obj[r] && destroyed_bound.find(rec_obj[r]) == destroyed_bound.end())
+            m->objw[r] = u6_objw(rec_obj[r]);
 }
 
 int U6ObjListBridge::u6_objw_actor(Actor *a) { return (a->get_obj_n() & 0x3FF) | ((a->get_frame_n() & 0x3F) << 10); }
