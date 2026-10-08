@@ -39,6 +39,7 @@
 #include "MapWindow.h"
 #include "Script.h"
 #include "MsgScroll.h"
+#include "Weather.h"
 
 static const int obj_egg_table[5] = {0,   // NUVIE_GAME_NONE
                                      335, // NUVIE_GAME_U6
@@ -1913,6 +1914,8 @@ void ObjManager::update(uint16 x, uint16 y, uint8 z, bool teleport)
     // [U6 orig] the cache refresh 0x18146 hatches with the teleport flag clear; a teleport (0x18668) then
     // [U6 orig] runs the egg selection 0x36D4E again with ds:28A0 = 1
     egg_manager->spawn_eggs(x, y, z, game_type == NUVIE_GAME_U6 ? false : teleport);
+    if(game_type == NUVIE_GAME_U6)
+      Game::get_game()->get_weather()->update_moongates(); // [U6 orig] 0x131CA at the end of every 0x18146
     if(game_type == NUVIE_GAME_U6 && teleport)
       egg_manager->spawn_eggs(x, y, z, true);
 
@@ -1933,6 +1936,8 @@ void ObjManager::update(uint16 x, uint16 y, uint8 z, bool teleport)
     egg_manager->spawn_eggs(x, y, z, game_type == NUVIE_GAME_U6 ? false : teleport);
 
    }
+ if(game_type == NUVIE_GAME_U6)
+   Game::get_game()->get_weather()->update_moongates(); // [U6 orig] 0x131CA at the end of every 0x18146 (any move)
  if(game_type == NUVIE_GAME_U6 && teleport)
    egg_manager->spawn_eggs(x, y, z, true);
 

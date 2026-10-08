@@ -437,18 +437,27 @@ function moonstone_get_loc(phase)
 	return g_moonstone_loc_tbl[phase]
 end
 
+-- [U6 orig] 0x131CA, run by every cache refresh (0x18146, i.e. after each move/teleport/load) and on each new hour
+-- [U6 orig] (0x13949): only the buried moonstones on the current level inside the 40x40 cache box
+-- [U6 orig] ((x-16) & ~7 .. +39) are looked at; a missing gate (base type 0x55, any frame) is created as 0x455 with the
+-- [U6 orig] temporary flag (0x1A867 adds 0x20), a visible one is deleted when no moon is up. No x ~= 0 test.
 function update_moongates(show_moongates)
-	local i, loc
+	local p = player_get_location()
+	local ox = bit32.band(p.x - 16, 0x3F8)
+	local oy = bit32.band(p.y - 16, 0x3F8)
 	for i,loc in ipairs(g_moonstone_loc_tbl) do
-		local moongate = map_get_obj(loc.x, loc.y, loc.z, 0x55) --moongate
-		if show_moongates == true then
-			if moongate == nil and loc.x ~= 0 then
-				moongate = Obj.new(0x55, 1)
-				Obj.moveToMap(moongate, loc)
-			end
-		else --hide moongate
-			if moongate ~= nil then
-				map_remove_obj(moongate)
+		if loc.z == p.z and loc.x >= ox and loc.x < ox + 0x28 and loc.y >= oy and loc.y < oy + 0x28 then
+			local moongate = map_get_obj(loc.x, loc.y, loc.z, 0x55) --moongate
+			if show_moongates == true then
+				if moongate == nil then
+					moongate = Obj.new(0x55, 1)
+					moongate.temporary = true
+					Obj.moveToMap(moongate, loc)
+				end
+			else --hide moongate
+				if moongate ~= nil then
+					map_remove_obj(moongate)
+				end
 			end
 		end
 	end
