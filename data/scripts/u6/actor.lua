@@ -2511,6 +2511,7 @@ function caught_by_guard(actor)
       fade_out()
       
       if party_is_in_combat_mode() then
+         g_hear_something_warned = false -- [U6 orig] party-mode reset 0x2B1AC clears the Shamino warning flag ds:17B6 (0x298D0:25, only in combat)
          party_set_combat_mode(false)
       end
    
@@ -3597,7 +3598,9 @@ end
 -- [U6 orig] the leader, print 'Shamino says, "I hear something to the <dir>!"' (dir = direction of the egg
 -- [U6 orig] from the leader, 0x146A9 on 16px tile offsets). The warning is then disarmed whether or not the
 -- [U6 orig] message was printed; it is re-armed in actor_calculate_avg_coords when no monster is near and
--- [U6 orig] by the original's party-mode reset 0x2B1AC (nuvie: load_game only; level change/arrest not ported).
+-- [U6 orig] by the original's party-mode reset 0x2B1AC: Help/death, boarding and 'Break off combat' always;
+-- [U6 orig] ladder/hole, Gate Travel and arrest only while in combat; load only while not in combat
+-- [U6 orig] (Script::u6_rearm_hear_something_warning on the C++ side).
 g_hear_something_warned = false
 function egg_hatched(x, y, z, evil_spawned)
    if g_hear_something_warned == true or evil_spawned ~= true then return end
@@ -3974,6 +3977,7 @@ function actor_avatar_death()
 	end
 	party_heal() -- need to heal before player_move
 	party_update_leader()
+	g_hear_something_warned = false -- [U6 orig] party-mode reset 0x2B1AC clears the Shamino warning flag ds:17B6 (0x1890C:44, unconditional)
 	player_move(0x133, 0x160, 0, true)
 	party_exit_vehicle(0x133, 0x160, 0)
 	get_LB_to_throne()

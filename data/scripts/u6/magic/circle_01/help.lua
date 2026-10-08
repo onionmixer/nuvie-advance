@@ -3,6 +3,7 @@ if g_armageddon == false then
 	party_resurrect_dead_members()
 end
 party_heal()
+g_hear_something_warned = false -- [U6 orig] party-mode reset 0x2B1AC clears the Shamino warning flag ds:17B6 (0x1890C:44, unconditional)
 player_move(0x133, 0x160, 0, true)
 get_LB_to_throne()
 play_sfx(SFX_KAL_LOR, true) -- [U6 orig] 0x1890C:58 sfx 0x15 after the teleport, time skip and redraw

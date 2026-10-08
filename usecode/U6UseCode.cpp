@@ -557,6 +557,9 @@ bool U6UseCode::use_ladder(Obj *obj, UseCodeEvent ev)
    }
 
  party->dismount_from_horses();
+ // [U6 orig] level change 0x186DE:8: party-mode reset 0x2B1AC only while in combat
+ if(party->is_in_combat_mode())
+   Script::get_script()->u6_rearm_hear_something_warning();
 
  MapCoord ladder(obj->x, obj->y, obj->z), destination(x, y, z);
  party->walk(&ladder, &destination, 100);
@@ -2203,6 +2206,8 @@ void U6UseCode::u6_board_copy_leader_stats(Actor *vehicle)
  vehicle->set_alignment(ACTOR_ALIGNMENT_GOOD);
  vehicle->set_moves_left(vehicle->get_dexterity());
  vehicle->set_worktype(WORKTYPE_U6_PLAYER);
+ // [U6 orig] board_vehicle 0x2722E:43 also runs the party-mode reset 0x2B1AC (unconditional)
+ Script::get_script()->u6_rearm_hear_something_warning();
 }
 
 inline Obj *U6UseCode::use_boat_find_center(Obj *obj)

@@ -1224,6 +1224,13 @@ bool Script::call_actor_get_obj(Actor *actor, Obj *obj, Obj *container)
    return lua_toboolean(L,-1);
 }
 
+/* [U6 orig] the party-mode reset 0x2B1AC clears the Shamino "I hear something" flag ds:17B6 (u6/actor.lua egg_hatched). */
+void Script::u6_rearm_hear_something_warning()
+{
+   lua_pushboolean(L, 0);
+   lua_setglobal(L, "g_hear_something_warned");
+}
+
 bool Script::call_actor_move_towards_loc(Actor *actor, sint16 x, sint16 y)
 {
    lua_getglobal(L, "actor_move_towards_loc");

@@ -127,6 +127,7 @@ class Script
    bool call_actor_get_obj(Actor *actor, Obj *obj, Obj *container=NULL);
    bool call_actor_subtract_movement_points(Actor *actor, uint8 points);
    bool call_actor_corpser_regurgitation(Actor *actor);
+   void u6_rearm_hear_something_warning(); // g_hear_something_warned = false
    bool call_actor_move_towards_loc(Actor *actor, sint16 x, sint16 y); // may lie off the map edge (step direction only)
    bool call_actor_resurrect(Actor *actor);
    bool call_use_keg(Obj *obj); //we need this until we move all usecode into script.

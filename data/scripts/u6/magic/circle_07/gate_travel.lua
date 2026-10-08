@@ -12,6 +12,9 @@ if phase > 0 and phase < 9 and g_moonstone_loc_tbl[phase].x ~= 0 then
 	-- [U6 orig] there (up to 30 redraw frames), then the party reappears at the moonstone location
 	-- [U6 orig] (0x185BE, formation x5). nuvie's walk-then-teleport (TimedPartyMove, as for dungeon
 	-- [U6 orig] entrances) reproduces that: walk to the leader's square, then teleport.
+	if party_is_in_combat_mode() then
+		g_hear_something_warned = false -- [U6 orig] party-mode reset 0x2B1AC clears the Shamino warning flag ds:17B6 (0x1887A:6, only in combat)
+	end
 	local leader = Actor.get_player_actor()
 	party_use_entrance(leader.x, leader.y, leader.z, g_moonstone_loc_tbl[phase].x, g_moonstone_loc_tbl[phase].y, g_moonstone_loc_tbl[phase].z)
 else

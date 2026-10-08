@@ -46,6 +46,7 @@
 #include "ActorView.h"
 #include "CommandBar.h"
 #include "Event.h"
+#include "Script.h"
 #include "U6objects.h"
 #include "Effect.h"
 #include "EffectManager.h"
@@ -2693,6 +2694,8 @@ bool Event::toggle_combat() {
       scroll->display_string("Begin combat!\n\n");
     else {
       scroll->display_string("Break off combat!\n\n");
+      if(game->get_game_type() == NUVIE_GAME_U6) // [U6 orig] 0x141A7 runs the party-mode reset 0x2B1AC
+        Script::get_script()->u6_rearm_hear_something_warning();
       player->set_actor(party->get_leader_actor()); // return control to leader
       player->set_mapwindow_centered(true); // center mapwindow
     }
