@@ -555,6 +555,7 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
  MapCoord old_pos = get_location();
 
  relocation_refused = false;
+ bool u6_bodies_left = false;
  if(obj_n == OBJ_U6_SILVER_SERPENT && !(flags & ACTOR_FORCE_MOVE))
  {
    // [U6 orig] can_move_to sees the serpent's own body (its first segment has quality head+1 and blocks),
@@ -605,7 +606,12 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
      u6_door_helper(old_pos.x, old_pos.y, old_pos.z, true);
      u6_door_helper(new_x, new_y, new_z, false);
    }
-   if(has_surrounding_objs())
+   // [U6 orig] 0x1A62D / 0x1A17E look for the body records on the head's NEW level at the old coordinates
+   // [U6 orig] (checked in Unicorn: a cow and a dragon moved to level 1 leave every body record on level 0), so a
+   // level change leaves the body behind, no longer moved with the head
+   if(has_surrounding_objs() && old_pos.z != new_z)
+     u6_bodies_left = true;
+   else if(has_surrounding_objs())
      move_surrounding_objs_relative(rel_x, rel_y);
    
    Obj *obj = obj_manager->get_obj(new_x,new_y,new_z,false); // Ouch, we get obj in Actor::move() too :(
@@ -638,6 +644,11 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
 
  if(has_surrounding_objs()) //add our surrounding objects back onto the map.
    add_surrounding_objs_to_map();
+ if(u6_bodies_left)
+   {
+    unlink_surrounding_objects(false); // they stay where they were, as ordinary map objects
+    u6_bodies_left = false;
+   }
 
  return ret;
 }
