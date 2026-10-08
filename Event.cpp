@@ -2225,14 +2225,18 @@ void Event::u6_drop_land() {
     return;
   int cls = u6_move_stack_class(s->obj_n);
   bool adjacent = abs((int)l.req.x - (int)l.from.x) <= 1 && abs((int)l.req.y - (int)l.from.y) <= 1;
+  U6ObjListBridge *bridge = U6ObjListBridge::get(); // shadow model (plan 28 18): begin / end around each change
+  bridge->cmd_drop_begin(s, l.owner, l.qty);
   if (!adjacent && obj_manager->is_breakable(s)) { // [U6 orig] 0x30DA1, table ds:1C12
     game->get_sound_manager()->playSfx(NUVIE_SFX_BROKEN_GLASS); // 0x30E4A before the message
-    if (cls != 0)
+    if (cls != 0) {
       u6_remove_units(obj_manager, s, l.qty);
-    else if (s->obj_n == OBJ_U6_DRAGON_EGG || s->obj_n == OBJ_U6_MIRROR) {
+      bridge->cmd_drop_end(U6OL_DROP_BREAK_STACK, s, NULL, NULL, l.req.x, l.req.y, l.req.z);
+    } else if (s->obj_n == OBJ_U6_DRAGON_EGG || s->obj_n == OBJ_U6_MIRROR) {
       s->frame_n = (s->obj_n == OBJ_U6_DRAGON_EGG) ? 1 : 2;
       obj_manager->moveto_map(s, l.req);
       s->set_ok_to_take(true, true);
+      bridge->cmd_drop_end(U6OL_DROP_BREAK_FRAME, s, s, NULL, l.req.x, l.req.y, l.req.z);
     } else {
       // [U6 orig] 0x1AC65: the children go back to s's parent (not stacked, their own contents kept)
       Obj *parent = s->get_container_obj();
@@ -2248,12 +2252,14 @@ void Event::u6_drop_land() {
       }
       obj_manager->unlink_from_engine(s);
       delete_obj(s);
+      bridge->cmd_drop_end(U6OL_DROP_BREAK_DELETE, s, NULL, NULL, l.req.x, l.req.y, l.req.z);
     }
     scroll->display_string("\nIt broke!\n");
   } else if (l.accepts && !l.support) { // [U6 orig] 0x30E5E: into the first record at the asked square
     Obj *part = cls != 0 ? u6_take_units(obj_manager, s, l.qty) : s;
     obj_manager->moveto_container(part, l.first, cls != 0);
     part->set_ok_to_take(true, true);
+    bridge->cmd_drop_end(cls != 0 ? U6OL_DROP_CONT_STACK : U6OL_DROP_CONT_OBJ, s, part, l.first, l.req.x, l.req.y, l.req.z);
   } else if (cls != 0) { // [U6 orig] 0x30F05: a new frame-0 record (0x1A867 marks it temporary)
     Obj *n = obj_manager->copy_obj(s);
     n->set_noloc();
@@ -2265,9 +2271,11 @@ void Event::u6_drop_land() {
     n->y = l.req.y;
     n->z = l.req.z;
     obj_manager->add_obj(n, OBJ_ADD_TOP);
+    bridge->cmd_drop_end(U6OL_DROP_MAP_STACK, s, n, NULL, l.req.x, l.req.y, l.req.z);
   } else { // [U6 orig] 0x30F57: relocated
     obj_manager->moveto_map(s, l.req);
     s->set_ok_to_take(true, true);
+    bridge->cmd_drop_end(U6OL_DROP_MAP_OBJ, s, s, NULL, l.req.x, l.req.y, l.req.z);
   }
   if (l.ring) // [U6 orig] 0x1E960: the owner loses invisibility whatever else it wears
     l.owner->set_invisible(false);

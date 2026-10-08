@@ -18,6 +18,8 @@ class Actor;
 
 enum U6ObjListTxn { U6OL_NONE = 0, U6OL_MOVE, U6OL_CONSTRUCT, U6OL_EGG, U6OL_MOONGATE, U6OL_CLEANUP, U6OL_COMMAND };
 enum U6ObjListGet { U6OL_GET_STACK, U6OL_GET_TORCH, U6OL_GET_OBJ };
+enum U6ObjListDrop { U6OL_DROP_BREAK_STACK, U6OL_DROP_BREAK_FRAME, U6OL_DROP_BREAK_DELETE, U6OL_DROP_CONT_STACK,
+                     U6OL_DROP_CONT_OBJ, U6OL_DROP_MAP_STACK, U6OL_DROP_MAP_OBJ };
 
 class U6ObjListBridge : public U6ObjList::BlockSource
 {
@@ -76,6 +78,10 @@ public:
     // end right after it; the model replays 0x1B701 + 0x1AC65 / 0x1B59D, the payload changes and the theft marks
     void cmd_get_begin(Obj *o);
     void cmd_get_end(Obj *o, Actor *leader, U6ObjListGet kind, bool surface);
+    // [U6 orig] cmd_drop 0x30B6A landing (plan 28 18): begin before nuvie changes anything, end after; result = the
+    // object that now holds the dropped units (the new map copy, the part in the container, or s), first = 0x19C1A
+    void cmd_drop_begin(Obj *s, Actor *owner, uint16 qty);
+    void cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj *first, int x, int y, int z);
     void stop(const std::string &why);
     const std::string &stop_reason() const { return reason; }
 
@@ -116,7 +122,7 @@ private:
     int updates;
     // command transaction (cmd_get_*)
     bool cmd_on;
-    int cmd_r, cmd_qword, cmd_type, cmd_objw;
+    int cmd_r, cmd_qword, cmd_type, cmd_objw, cmd_owner, cmd_qty;
     std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record
     void unbind_obj(Obj *o) { std::map<Obj *, int>::iterator it = obj_rec.find(o); if(it != obj_rec.end()) { if(rec_obj[it->second] == o) rec_obj[it->second] = NULL; obj_rec.erase(it); } }
 };

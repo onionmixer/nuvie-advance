@@ -894,8 +894,8 @@ public:
                 r = nxt[r];
             }
             int u = units(r);
-            if(need < u) break;
-            need -= u;
+            if(s16(need) < s16(u)) break;   // 0x1B944 jl: signed 16-bit (a gold word >= 0x8000 is negative)
+            need = (need - u) & 0xFFFF;
             int nx = nxt[r];
             del(r);
             r = nx;

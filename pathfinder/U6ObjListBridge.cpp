@@ -25,7 +25,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -194,6 +194,8 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint8 z)
         engine_del_actors.clear(); engine_del_objs.clear();
         return;
     }
+    if(cmd_on)
+        { stop("an update ran inside a command (event loop pumped during the landing)"); return; }
     model_del_actors.clear(); model_del_objs.clear(); model_del_bodies.clear();
     m->level = z;
     m->window(*this, z, y, x);
@@ -772,5 +774,137 @@ void U6ObjListBridge::cmd_get_end(Obj *o, Actor *leader, U6ObjListGet kind, bool
         { snprintf(b, sizeof(b), "get: result differs (model record %d word %x units %d state %x parent %d; nuvie type %x frame %d qty %d readied %d)", res, m->objw[res], units, st, m->parent(res), o->obj_n, o->frame_n, nq, (int)readied); stop(b); return; }
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST get: record %d -> %d type %x\n", r, res, cmd_type);
+    verify();
+}
+
+/* [U6 orig] cmd_drop 0x30B6A landing (plan 28 18). */
+void U6ObjListBridge::cmd_drop_begin(Obj *s, Actor *owner, uint16 qty)
+{
+    cmd_on = false;
+    if(!shadow)
+        return;
+    cmd_r = obj_record(s);
+    if(cmd_r < 0)
+        { stop("drop: the object has no record"); return; }
+    cmd_objw = m->objw[cmd_r];
+    cmd_type = cmd_objw & 0x3FF;
+    int cls = m->stack_class(cmd_type);
+    // [U6 orig] 0x30DBB / 0x30E86 / 0x30EE3: class 2 = (quality byte << 8) | quantity, otherwise the quantity
+    cmd_qword = cls == 2 ? ((m->qty[cmd_r] & 0xFF00) | (qty & 0xFF)) : qty;
+    if(cls == 2 && (m->qty[cmd_r] >> 8) != s->quality)
+        { stop("drop: quality differs between the model and nuvie"); return; }
+    cmd_owner = owner->get_actor_num();
+    cmd_qty = qty;
+    cmd_destroyed.clear();
+    cmd_on = true;
+    txn_begin(U6OL_COMMAND);
+}
+
+void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj *first, int x, int y, int z)
+{
+    if(!cmd_on)
+        return;
+    cmd_on = false;
+    txn_end();
+    if(!shadow)
+        return;
+    char b[220];
+    int r = cmd_r, O = cmd_owner, t = cmd_type, res = -1;
+    bool stack = (kind == U6OL_DROP_BREAK_STACK || kind == U6OL_DROP_CONT_STACK || kind == U6OL_DROP_MAP_STACK);
+    // nuvie's deletions during the landing: s (all units used / broken) and, for a merge in the container, E
+    bool s_gone = false; Obj *E = NULL; int e_rec = -1;
+    for(size_t i = 0; i < cmd_destroyed.size(); i++)
+    {
+        if(cmd_destroyed[i].first == s) s_gone = true;
+        else if(!E) { E = cmd_destroyed[i].first; e_rec = cmd_destroyed[i].second; }
+        else { stop("drop: nuvie destroyed more objects than the landing explains"); return; }
+    }
+    if(E && (kind != U6OL_DROP_CONT_STACK || e_rec < 0))
+        { stop("drop: nuvie destroyed an unexpected object"); return; }
+    int allocated = 0;
+    if(kind == U6OL_DROP_CONT_STACK)
+    {
+        int fr = obj_record(first);
+        if(fr < 0) { stop("drop: the container has no record"); return; }
+        int before = m->obj_free_n;
+        res = m->add_stack(cmd_qword, t, fr);                               // 0x30EB1
+        allocated = before - m->obj_free_n;
+        if(res < 0 || m->uninit) { stop("drop: 0x1B701 failed in the model"); return; }
+        if(E ? !(allocated == 0 && res == e_rec) : allocated != 1)
+            { snprintf(b, sizeof(b), "drop: container merge differs (model record %d, %d new; nuvie merged into record %d)", res, allocated, e_rec); stop(b); return; }
+        m->mark_ok(res);                                                    // 0x30F46
+    }
+    else if(kind == U6OL_DROP_MAP_STACK)
+    {
+        res = m->create_on_map(z, y, x, cmd_qword, 0, t);                  // 0x30F3A -> 0x1A80C -> 0x1A867, frame 0
+        if(res < 0) { stop("drop: no free record (the original marks record -1)"); return; }
+        m->mark_ok(res);                                                    // 0x30F46
+    }
+    if(stack)
+    {
+        // [U6 orig] 0x30DE4 / 0x30F50: subtract from the owner's whole subtree, first match first; nuvie took the
+        // units from s, so the model must change exactly r
+        std::vector<int> recs; std::vector<int> old_w, old_q;
+        for(int i = 0x100; i < U6ObjList::N; i++)
+            if(m->objw[i] && (m->flags[i] & 0x18) && m->is_desc(O, i))
+                { recs.push_back(i); old_w.push_back(m->objw[i]); old_q.push_back(m->qty[i]); }
+        int old_units = m->units(r);
+        if(result == s)
+            unbind_obj(s);                                                  // the whole stack moved on; r goes
+        m->subtract(cmd_qword, t, O);
+        for(size_t k = 0; k < recs.size(); k++)
+            if(recs[k] != r && (m->objw[recs[k]] != old_w[k] || m->qty[recs[k]] != old_q[k]))
+                { snprintf(b, sizeof(b), "drop: the original takes the units from record %d, nuvie from record %d", recs[k], r); stop(b); return; }
+        bool r_gone = m->objw[r] == 0;
+        if(r_gone != (s_gone || result == s))
+            { stop("drop: the source stack is gone on one side only"); return; }
+        if(!r_gone)
+        {
+            int cls = m->stack_class(t), nq = cls == 4 ? s->qty : (s->qty & 0xFF);
+            if(m->units(r) != nq || old_units - m->units(r) != cmd_qty)
+                { snprintf(b, sizeof(b), "drop: remaining units differ (model %d, nuvie %d)", m->units(r), nq); stop(b); return; }
+        }
+    }
+    else if(kind == U6OL_DROP_BREAK_FRAME)
+    {
+        m->objw[r] = t | ((t == 0x1A1 ? 1 : 2) << 10);                      // 0x30DF2 / 0x30E10
+        if(m->relocate(r, z, y, x) < 0) { stop("drop: relocation refused in the model"); return; }
+        m->mark_ok(r);
+        res = r;
+    }
+    else if(kind == U6OL_DROP_BREAK_DELETE)
+    {
+        if(!s_gone) { stop("drop: nuvie kept the broken object"); return; }
+        if(!m->del(r)) { stop("drop: the original would hang deleting the broken object"); return; }
+    }
+    else if(kind == U6OL_DROP_CONT_OBJ)
+    {
+        int fr = obj_record(first);
+        if(fr < 0 || m->into_container(8, fr, r) < 0) { stop("drop: 0x1B59D refused in the model"); return; }
+        m->mark_ok(r);
+        res = r;
+    }
+    else if(kind == U6OL_DROP_MAP_OBJ)
+    {
+        if(m->relocate(r, z, y, x) < 0) { stop("drop: relocation refused in the model"); return; }
+        m->mark_ok(r);
+        res = r;
+    }
+    bind_events();
+    if(E) { unbind_obj(E); destroyed_bound.erase(E); }
+    if(res >= 0 && result)
+    {
+        if(stack) bind(res, result);
+        int cls = m->stack_class(t);
+        int units = cls == 4 ? m->qty[res] : cls == 2 ? (m->qty[res] & 0xFF) : 1;
+        int nq = cls == 4 ? result->qty : cls == 2 ? (result->qty & 0xFF) : 1;
+        int st = m->flags[res] & 0x18;
+        bool where_ok = result->is_on_map() ? (st == 0 && m->X(res) == result->x && m->Y(res) == result->y && m->Z(res) == result->z)
+                                            : (st == 8 && result->get_container_obj() && m->parent(res) == obj_record(result->get_container_obj()));
+        if((m->objw[res] & 0x3FF) != result->obj_n || (m->objw[res] >> 10) != result->frame_n || units != nq || !where_ok)
+            { snprintf(b, sizeof(b), "drop: result differs (model record %d word %x units %d flags %x; nuvie type %x frame %d qty %d)", res, m->objw[res], units, m->flags[res], result->obj_n, result->frame_n, nq); stop(b); return; }
+    }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST drop: kind %d record %d -> %d type %x\n", (int)kind, r, res, t);
     verify();
 }
