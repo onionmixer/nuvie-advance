@@ -639,6 +639,9 @@ function actor_init(actor, alignment, from_egg)
             Actor.inv_ready_obj(actor, obj)
          end
       end
+      -- [U6 orig] 0x1A968 creates every record with 0x20 (temporary); inv_add_obj clears it, so set it again: a
+      -- cleaned-up monster's equipment spilled on the map (0x1AC65) is then removed by the same cleanup (0x1AE6A)
+      obj.temporary = true
    end
  end
 end
@@ -2276,10 +2279,10 @@ function actor_get_obj(actor, obj)
 	if player_loc.z == 0 and obj.ok_to_take == false then --stealing logic only applies to surface level.
 		player_subtract_karma(1)
 		play_sfx(SFX_FAILURE, true)
-		for i=1,202 do --perm actors
+		for i=1,0xff do --perm actors (temporary ones are records 0xE0.., or 203.. in old saves)
 			local actor = Actor.get(i)
 
-			if actor.alive == true and actor.z == player_loc.z and actor.in_party == false and actor.align == ALIGNMENT_NEUTRAL and actor.asleep == false then
+			if actor.obj_n ~= 0 and actor.temp == false and actor.alive == true and actor.z == player_loc.z and actor.in_party == false and actor.align == ALIGNMENT_NEUTRAL and actor.asleep == false then
 				if actor_find_max_xy_distance(actor, player_loc.x, player_loc.y) < 0x6 then
 					print("\n\n\"Stop Thief!!!\"\n")
 					activate_city_guards()

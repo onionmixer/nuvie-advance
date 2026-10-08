@@ -95,6 +95,12 @@ class ObjManager
  UseCode *usecode;
 
  std::list<Obj *> temp_obj_list;
+ // [U6 orig] superchunk window state (0x1C636: ds:06E8 slots, ds:06F0 origin, ds:06F2 level), cache origin
+ // (0x18146: ds:05DA/05DC/05DE) and coordinate mask (ds:05CA) - only to know when the original cleans up
+ sint16 u6_win_slots[4], u6_win_origin, u6_win_level;
+ sint16 u6_cache_x, u6_cache_y, u6_cache_z;
+ uint16 u6_coord_mask;
+ bool u6_window_step(uint8 z, uint16 y, uint16 x);
  std::list<Obj *> tile_obj_list; // SE single instance 'map tile' objects
  uint16 last_obj_blk_x, last_obj_blk_y;
  uint8 last_obj_blk_z;
@@ -169,6 +175,9 @@ class ObjManager
 
  bool move(Obj *obj, uint16 x, uint16 y, uint8 level);
  bool add_obj(Obj *obj, bool addOnTop=false);
+ void u6_update(uint16 x, uint16 y, uint8 z, bool teleport); // [U6 orig] 0x1838C list part: window, cache refresh, eggs, moongates
+ void u6_cleanup(uint8 z, uint16 cy, uint16 cx); // [U6 orig] 0x1AE6A (both phases)
+ void u6_delete_obj_spill(Obj *obj); // [U6 orig] 0x1AC65 for a map object: contents to its square, then delete
  bool temp_obj_list_add(Obj *obj);
  bool temp_obj_list_remove(Obj *obj); // public: U6EggHatch clears the temporary bit of serpent segments
  bool remove_obj_from_map(Obj *obj);

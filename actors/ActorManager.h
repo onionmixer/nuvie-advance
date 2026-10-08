@@ -25,6 +25,7 @@
  */
 
 #include <string>
+#include <list>
 #include <set>
 #include "ObjManager.h"
 #include "ActorList.h"
@@ -58,6 +59,7 @@ class ActorManager
  Actor *actors[ACTORMANAGER_MAX_ACTORS];
  uint8 player_actor;
  uint8 temp_actor_offset;
+ std::list<uint8> u6_temp_free; // [U6 orig] free temporary actor records 0xE0..0xFF (ds:BDD6 chain): built ascending at load (0x1D03D), freed ones go first (0x1AC65)
  GameClock *clock;
 
  uint16 last_obj_blk_x, last_obj_blk_y;
@@ -110,6 +112,8 @@ class ActorManager
  bool is_temp_actor(Actor *actor);
  bool is_temp_actor(uint8 id_n);
  bool create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, uint16 y, uint8 z, uint8 alignment, uint8 worktype, Actor **new_actor = NULL, bool from_egg = false);
+ void u6_delete_temp_actor(Actor *actor); // [U6 orig] 0x1AC65 for a temporary actor: spill its inventory on its square, then clear
+ void u6_cleanup(uint8 z, uint16 cx, uint16 cy); // [U6 orig] 0x1AE6A phase 1 (temporary actors outside cx-20..cx+19 / cy-20..cy+19 or another level)
  bool clone_actor(Actor *actor, Actor **new_actor, MapCoord new_location);
  bool toss_actor(Actor *actor, uint16 xrange, uint16 yrange);
  bool toss_actor_get_location(uint16 start_x, uint16 start_y, uint8 start_z, uint16 xrange, uint16 yrange, MapCoord *location);

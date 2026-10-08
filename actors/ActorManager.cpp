@@ -123,10 +123,9 @@ bool ActorManager::load(NuvieIO *objlist)
 
  // [U6 orig] file 0x100 -> ds:6828 (0x44078), 3B x 256: x=b1|(b2&3)<<8, y=b2>>2|(b3&0xF)<<6, z=b3>>4. Same packing as objiter_pos_key ds:06F8.
  objlist->seek(0x100); // Start of Actor position info
- if(game_type == NUVIE_GAME_U6)
-    temp_actor_offset = 203;
- else
-    temp_actor_offset = 224;
+ // [U6 orig] temporary actors are records 0xE0..0xFF (free chain from 0xE0, 0x1CFDD); nuvie used 203 for U6.
+ // Saves made by that nuvie may hold temporary actors in 203..223: those are marked temporary below.
+ temp_actor_offset = 224;
 
  for(i=0; i < ACTORMANAGER_MAX_ACTORS; i++)
    {
@@ -171,6 +170,18 @@ bool ActorManager::load(NuvieIO *objlist)
     	actors[i]->z = 0;
     }
    }
+
+ if(game_type == NUVIE_GAME_U6)
+ {
+   for(i = 203; i < 224; i++) // temporary actors of saves made with the old numbering (the original never uses 203..223)
+     if(actors[i]->obj_n != 0)
+       actors[i]->temp_actor = true;
+   // [U6 orig] 0x1D03D: the free chain 0xE0 -> 0xFF in order, occupied records taken out
+   u6_temp_free.clear();
+   for(i = 0xE0; i < ACTORMANAGER_MAX_ACTORS; i++)
+     if(actors[i]->obj_n == 0)
+       u6_temp_free.push_back((uint8)i);
+ }
 
  // Object flags.
 
@@ -886,6 +897,8 @@ bool ActorManager::is_temp_actor(uint8 id_n)
 {
  if(id_n >= temp_actor_offset)
   return true;
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && id_n >= 203 && actors[id_n] && actors[id_n]->temp_actor) // old-numbering saves
+  return true;
 
  return false;
 }
@@ -947,6 +960,19 @@ inline Actor *ActorManager::find_free_temp_actor()
 {
  uint16 i;
 
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+ {
+   // [U6 orig] 0x1AA00 takes the head of the free chain
+   while(!u6_temp_free.empty())
+   {
+     uint8 id = u6_temp_free.front();
+     u6_temp_free.pop_front();
+     if(actors[id]->obj_n == 0)
+       return actors[id];
+   }
+   return NULL;
+ }
+
  for(i = temp_actor_offset;i<ACTORMANAGER_MAX_ACTORS;i++)
   {
    if(actors[i]->obj_n == 0)
@@ -956,11 +982,47 @@ inline Actor *ActorManager::find_free_temp_actor()
  return NULL;
 }
 
+/* [U6 orig] 0x1AC65 on a temporary actor: its children are spilled first - each in turn to the front of the
+ * actor's square, keeping their flags except the location bits (0x1B26F) - then the record is freed. */
+void ActorManager::u6_delete_temp_actor(Actor *a)
+{
+ U6LList *inv = a->get_inventory_list();
+ while(inv && inv->start())
+   {
+    Obj *c = (Obj *)inv->start()->data;
+    if(!a->inventory_remove_obj(c, false))
+      break;
+    c->x = a->get_x(); c->y = a->get_y(); c->z = a->get_z();
+    c->status &= OBJ_STATUS_MASK_SET;
+    obj_manager->add_obj(c, OBJ_ADD_TOP);
+   }
+ clear_actor(a);
+}
+
+/* [U6 orig] 0x1AE6A phase 1: temporary actor records 0xE0..0xFF outside the box cx-20 <= x < cx+20,
+ * cy-20 <= y < cy+20 (centre already masked by the caller) or on another level are deleted, in record order.
+ * The original has no party test; nuvie keeps one as a guard (a temporary actor is never in the party there). */
+void ActorManager::u6_cleanup(uint8 z, uint16 cx, uint16 cy)
+{
+ for(uint16 i = 203; i < ACTORMANAGER_MAX_ACTORS; i++)
+   {
+    Actor *a = actors[i];
+    if(a->obj_n == 0 || !is_temp_actor(a) || a->is_in_party())
+      continue;
+    int ax = a->get_x(), ay = a->get_y();
+    if(ax < cx - 0x14 || cx + 0x14 <= ax || ay < cy - 0x14 || cy + 0x14 <= ay || a->get_z() != z)
+      u6_delete_temp_actor(a);
+   }
+}
+
 //FIX? should this be in Player??
 // NO!
 void ActorManager::update_temp_actors(uint16 x, uint16 y, uint8 z)
 {
  uint16 cur_blk_x, cur_blk_y;
+
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+   return; // [U6 orig] ObjManager::u6_update runs the original cleanup 0x1AE6A
 
  // We're changing levels so clean out all temp actors on the current level.
  if(last_obj_blk_z != z)
@@ -1029,6 +1091,12 @@ void ActorManager::clean_temp_actors_from_area(uint16 x, uint16 y)
 
 inline void ActorManager::clean_temp_actor(Actor *actor)
 {
+ // [U6 orig] 0x1AC65: a freed actor record goes to the head of the free chain
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && actor->id_n >= 0xE0 && actor->obj_n != 0)
+   {
+    u6_temp_free.remove(actor->id_n);
+    u6_temp_free.push_front(actor->id_n);
+   }
  DEBUG(0,LEVEL_INFORMATIONAL,"Removing Temp Actor #%d: %s (%x,%x,%x).\n", actor->id_n,tile_manager->lookAtTile(obj_manager->get_obj_tile_num(actor->obj_n)+actor->frame_n,0,false),actor->x,actor->y,actor->z);
  actor->obj_n = 0;
  actor->clear();

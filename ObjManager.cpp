@@ -82,6 +82,12 @@ ObjManager::ObjManager(Configuration *cfg, TileManager *tm, EggManager *em)
  last_obj_blk_y = 0;
  last_obj_blk_z = OBJ_TEMP_INIT;
 
+ // [U6 orig] list init 0x1CFDD: no window, no cache yet
+ for(int w = 0; w < 4; w++) u6_win_slots[w] = -1;
+ u6_win_origin = -1; u6_win_level = -1;
+ u6_cache_x = u6_cache_y = u6_cache_z = -1;
+ u6_coord_mask = 0x3FF;
+
  config->value("config/GameType",game_type);
 
  //save the egg tile_num incase we want to switch egg display on again.
@@ -434,6 +440,12 @@ void ObjManager::clean()
 
  // remove the temporary object list. The objects were deleted from the surface and dungeon trees.
  temp_obj_list.clear();
+
+ // [U6 orig] list init 0x1CFDD: no window, no cache yet
+ for(int w = 0; w < 4; w++) u6_win_slots[w] = -1;
+ u6_win_origin = -1; u6_win_level = -1;
+ u6_cache_x = u6_cache_y = u6_cache_z = -1;
+ u6_coord_mask = 0x3FF;
 
  for (std::list<Obj *>::iterator it = tile_obj_list.begin(); it != tile_obj_list.end(); ++it) {
      delete *it;
@@ -1898,9 +1910,151 @@ iAVLKey ObjManager::get_obj_tree_key(uint16 x, uint16 y, uint8 level)
    return y * 256 + x;
 }
 
+/* [U6 orig] 0x1C636's slot bookkeeping (no loading here - nuvie keeps every object): returns true when the
+ * original would unload something and therefore run its cleanup 0x1AE6A around the leader first. */
+bool ObjManager::u6_window_step(uint8 z, uint16 y, uint16 x)
+{
+ bool clean = false;
+ int local_e = 0;
+ if(u6_win_level > 0 && u6_win_level != z) { clean = true; local_e = 1; }
+ int want[4];
+ if(z == 0)
+   {
+    int w0v;
+    if(u6_win_origin == -1)
+      w0v = (((x - 0x40) >> 7) & 7) + (((y - 0x40) >> 4) & 0x38);
+    else
+      {
+       int d16 = 0, lx = x + (u6_win_origin & 7) * -0x80;
+       while(lx < 5) { lx += 0x80; d16--; }
+       while(lx > 0xFA) { lx -= 0x80; d16++; }
+       int d14 = 0, ly = y + (u6_win_origin & 0x38) * -0x10;
+       while(ly < 5) { ly += 0x80; d14 -= 8; }
+       while(ly > 0xFA) { ly -= 0x80; d14 += 8; }
+       w0v = (((u6_win_origin & 7) + d16) & 7) + (((u6_win_origin & 0x38) + d14) & 0x38);
+      }
+    int w1v = ((w0v + 1) & 7) + (w0v & 0x38);
+    want[0] = w0v; want[1] = w1v; want[2] = (w0v + 8) & 0x3F; want[3] = (w1v + 8) & 0x3F;
+    u6_win_origin = w0v;
+   }
+ else
+   {
+    want[0] = want[1] = want[2] = want[3] = -1;
+    u6_win_origin = -1;
+   }
+ if(u6_win_level == 0)
+   for(int s = 0; s < 4; s++)
+     {
+      bool wanted = false;
+      for(int i = 0; i < 4; i++) if(want[i] == u6_win_slots[s]) wanted = true;
+      if(!wanted && u6_win_slots[s] != -1)
+        {
+         if(local_e == 0) clean = true;
+         local_e++;
+         u6_win_slots[s] = -1;
+        }
+     }
+ if(z == 0)
+   for(int i = 0; i < 4; i++)
+     {
+      bool have = false;
+      for(int s = 0; s < 4; s++) if(u6_win_slots[s] == want[i]) have = true;
+      if(have) continue;
+      int s = 0;
+      while(s < 4 && u6_win_slots[s] != -1) s++;
+      if(s < 4) u6_win_slots[s] = want[i]; else u6_win_origin = want[i];
+     }
+ u6_win_level = z;
+ return clean;
+}
+
+/* [U6 orig] 0x1AC65 on a map object: its contents are spilled to the front of its square (location bits
+ * cleared, other flags kept), then it is freed. nuvie's delete_obj would destroy the contents with it. */
+void ObjManager::u6_delete_obj_spill(Obj *obj)
+{
+ if(obj->container)
+   while(obj->container->start())
+     {
+      Obj *c = (Obj *)obj->container->start()->data;
+      if(!obj->remove(c))
+        break;
+      c->x = obj->x; c->y = obj->y; c->z = obj->z;
+      c->status &= OBJ_STATUS_MASK_SET;
+      add_obj(c, OBJ_ADD_TOP);
+     }
+ remove_obj_from_map(obj);
+ temp_obj_list_remove(obj);
+ delete_obj(obj);
+}
+
+/* [U6 orig] 0x1AE6A around (cx, cy) on level z: phase 1 temporary actors (ActorManager::u6_cleanup), phase 2 the
+ * map records in list order - a temporary one outside the box is deleted (its contents spilled; temporary
+ * contents are then met later in the same pass), a permanent egg outside loses its active bit. nuvie's order
+ * for phase 2 is the order objects became temporary (temp_obj_list), eggs after them. */
+void ObjManager::u6_cleanup(uint8 z, uint16 cy, uint16 cx)
+{
+ cx &= u6_coord_mask; cy &= u6_coord_mask;
+ Game::get_game()->get_actor_manager()->u6_cleanup(z, cx, cy);
+ // spilled temporary contents are appended to temp_obj_list; the original goes on from the last spilled record
+ // (ds:0707), so another pass picks up whatever a deletion put on the map
+ for(bool again = true; again; )
+   {
+    again = false;
+    for(std::list<Obj *>::iterator it = temp_obj_list.begin(); it != temp_obj_list.end(); )
+      {
+       Obj *o = *it;
+       it++;
+       if(!o->is_on_map())
+         continue;
+       if((int)o->x < cx - 0x14 || cx + 0x14 <= (int)o->x || (int)o->y < cy - 0x14 || cy + 0x14 <= (int)o->y || o->z != z)
+         {
+          if(o->container && o->container->start())
+            again = true;
+          u6_delete_obj_spill(o);
+         }
+      }
+   }
+ std::list<Egg *> *eggs = egg_manager->get_egg_list();
+ for(std::list<Egg *>::iterator e = eggs->begin(); e != eggs->end(); e++)
+   {
+    Obj *o = (*e)->obj;
+    if(o->is_on_map() && !(o->status & OBJ_STATUS_TEMPORARY)
+       && ((int)o->x < cx - 0x14 || cx + 0x14 <= (int)o->x || (int)o->y < cy - 0x14 || cy + 0x14 <= (int)o->y || o->z != z))
+      o->status &= ~OBJ_STATUS_EGG_ACTIVE;
+   }
+}
+
+/* [U6 orig] the list part of 0x1838C after a move / teleport / load: window 0x1C636 (cleanup around the leader
+ * when it unloads), then the cache refresh 0x18146 - when its origin (x-16 & ~7, y-16 & ~7) or the level changed:
+ * cleanup around origin+20, egg selection - and the moongates 0x131CA every time; a teleport (0x18668) then
+ * runs the egg selection again with ds:28A0 set. */
+void ObjManager::u6_update(uint16 x, uint16 y, uint8 z, bool teleport)
+{
+ if(u6_window_step(z, y, x))
+   u6_cleanup(z, y, x);
+ sint16 ox = (x - 0x10) & 0x3F8, oy = (y - 0x10) & 0x3F8;
+ if(ox != u6_cache_x || oy != u6_cache_y || z != u6_cache_z)
+   {
+    u6_coord_mask = (z == 0) ? 0x3FF : 0xFF;
+    u6_cleanup(z, oy + 0x14, ox + 0x14);
+    u6_cache_x = ox; u6_cache_y = oy; u6_cache_z = z;
+    egg_manager->spawn_eggs(x, y, z, false);
+   }
+ Game::get_game()->get_weather()->update_moongates();
+ if(teleport)
+   egg_manager->spawn_eggs(x, y, z, true);
+ last_obj_blk_x = x >> 3; last_obj_blk_y = y >> 3; last_obj_blk_z = z;
+}
+
 void ObjManager::update(uint16 x, uint16 y, uint8 z, bool teleport)
 {
  uint16 cur_blk_x, cur_blk_y;
+
+ if(game_type == NUVIE_GAME_U6)
+   {
+    u6_update(x, y, z, teleport);
+    return;
+   }
 
  cur_blk_x = x >> 3; // x / 8;
  cur_blk_y = y >> 3; // y / 8;

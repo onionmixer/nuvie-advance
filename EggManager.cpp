@@ -309,9 +309,9 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
 }
 
 /* [U6 orig] egg selection 0x36D4E, run from the cache refresh 0x18146 when the cache origin (x-16 & ~7, y-16 & ~7)
- * or the level changes, and again with the teleport flag ds:28A0 after a teleport (0x18668). Before it, the
- * refresh's cleanup 0x1AE6A clears the 'active' bit of permanent eggs outside the 40x40 cache box or on another
- * level. Eggs are visited in the original list order (approximation: y, then x; same square keeps nuvie's order). */
+ * or the level changes, and again with the teleport flag ds:28A0 after a teleport (0x18668) - ObjManager::u6_update.
+ * The refresh's cleanup 0x1AE6A (ObjManager::u6_cleanup) has already cleared the 'active' bit of permanent eggs
+ * outside. Eggs are visited in the original list order (approximation: y, then x; same square keeps nuvie's order). */
 void EggManager::u6_spawn_eggs(uint16 x, uint16 y, uint8 z, bool teleport)
 {
  int ox = (x - 0x10) & 0x3F8, oy = (y - 0x10) & 0x3F8;
@@ -320,8 +320,6 @@ void EggManager::u6_spawn_eggs(uint16 x, uint16 y, uint8 z, bool teleport)
  {
    Obj *o = (*e)->obj;
    bool inside = o->z == z && o->x >= ox && o->x <= ox + 0x27 && o->y >= oy && o->y <= oy + 0x27;
-   if(!teleport && !inside && !(o->status & OBJ_STATUS_TEMPORARY))
-     o->status &= ~OBJ_STATUS_EGG_ACTIVE;
    if(inside && o->is_on_map())
      eggs.push_back(o);
  }
