@@ -34,6 +34,7 @@
 #include "GUI.h"
 #include "Console.h"
 #include "SaveGame.h"
+#include "U6ObjListBridge.h"
 #include "Configuration.h"
 #include "Game.h"
 #include "ObjManager.h"
@@ -101,6 +102,8 @@ bool SaveGame::load_new()
  obj_manager = Game::get_game()->get_obj_manager();
 
  init(obj_manager);
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ bridge->begin_original_load(); // [U6 orig] the start save: the original list model follows this game (plan 28 2a-3a)
 
  // load surface chunks
 
@@ -110,7 +113,10 @@ bool SaveGame::load_new()
  buf.open(data, decomp_size, NUVIE_BUF_NOCOPY);
 
  for(i=0;i<64;i++)
-   obj_manager->load_super_chunk(&buf, 0, i);
+   {
+    bridge->set_block(i);
+    obj_manager->load_super_chunk(&buf, 0, i);
+   }
 
  buf.close();
  free(data);
@@ -123,7 +129,11 @@ bool SaveGame::load_new()
  buf.open(data, decomp_size, NUVIE_BUF_NOCOPY);
 
  for(i=0;i<5;i++)
-   obj_manager->load_super_chunk(&buf, i, 0);
+   {
+    bridge->set_block(0x40 + i); // dungeon level i+1 (the level argument here is not what places the objects)
+    obj_manager->load_super_chunk(&buf, i, 0);
+   }
+ bridge->set_block(-1);
 
  pos = buf.position();
  buf.close();
@@ -164,6 +174,8 @@ bool SaveGame::load_original()
  obj_manager = Game::get_game()->get_obj_manager();
 
  init(obj_manager);
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ bridge->begin_original_load(); // [U6 orig] an original savegame: the original list model follows this game
 
  objblk_filename = OBJBLK_FILENAME;
  len = objblk_filename.length();
@@ -184,6 +196,7 @@ bool SaveGame::load_original()
         return false;
        }
 
+     bridge->set_block(i);
      if(obj_manager->load_super_chunk((NuvieIO *)objblk_file,0,i) == false)
        {
         delete objblk_file;
@@ -202,6 +215,7 @@ bool SaveGame::load_original()
    config_get_path(config, objblk_filename, path);
    objblk_file->open(path);
 
+   bridge->set_block(0x40 + i);
    if(obj_manager->load_super_chunk((NuvieIO *)objblk_file, i, 0) == false)
      {
       delete objblk_file;
@@ -210,6 +224,7 @@ bool SaveGame::load_original()
 
    objblk_file->close();
   }
+ bridge->set_block(-1);
 
  delete objblk_file;
 
@@ -269,6 +284,11 @@ bool SaveGame::load_objlist()
 
  party->load(&objlist);
  player->load(&objlist);
+ {
+   // [U6 orig] original-format loads: the list model is built here, before load_game and the 0x1838C update
+   MapCoord leader = player->get_actor()->get_location();
+   U6ObjListBridge::get()->init_model(&objlist, leader.x, leader.y, leader.z);
+ }
  
  weather->load(&objlist);
  
@@ -360,6 +380,7 @@ bool SaveGame::check_version(NuvieIOFileRead *loadfile)
 
 bool SaveGame::load(const char *filename)
 {
+ U6ObjListBridge::get()->reset(); // a nuvie save: no original list history (plan 28 2a-3a)
  uint8 i;
  uint32 objlist_size;
  uint32 bytes_read;

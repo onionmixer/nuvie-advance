@@ -40,6 +40,7 @@
 #include "Script.h"
 #include "MsgScroll.h"
 #include "Weather.h"
+#include "U6ObjListBridge.h"
 
 static const int obj_egg_table[5] = {0,   // NUVIE_GAME_NONE
                                      335, // NUVIE_GAME_U6
@@ -193,9 +194,20 @@ bool ObjManager::load_super_chunk(NuvieIO *chunk_buf, uint8 level, uint8 chunk_o
  num_objs = chunk_buf->read2();
  //DEBUG(0,LEVEL_DEBUGGING,"chunk %02d number of objects: %d\n", chunk_offset, num_objs);
 
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
  for(i=0;i<num_objs;i++)
   {
+   uint32 rec_pos = chunk_buf->position();
    obj = loadObj(chunk_buf);
+   if(bridge->capturing()) // [U6 orig] the raw 8-byte record, for the original list model (plan 28 2a-3a)
+     {
+      uint8 raw[8];
+      uint32 after = chunk_buf->position();
+      chunk_buf->seek(rec_pos);
+      for(int b = 0; b < 8; b++) raw[b] = chunk_buf->read1();
+      chunk_buf->seek(after);
+      bridge->capture(obj, raw);
+     }
 
    list->add(obj);
 

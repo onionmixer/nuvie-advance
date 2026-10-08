@@ -356,6 +356,8 @@ set(SOURCE_FILES
     pathfinder/SeekPath.h
     pathfinder/U6AStarPath.cpp
     pathfinder/U6AStarPath.h
+    pathfinder/U6ObjListBridge.cpp
+    pathfinder/U6ObjListBridge.h
     portraits/Portrait.cpp
     portraits/Portrait.h
     portraits/PortraitMD.cpp

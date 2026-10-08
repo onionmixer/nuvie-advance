@@ -1,0 +1,56 @@
+#ifndef __U6ObjListBridge_h__
+#define __U6ObjListBridge_h__
+/* [U6 orig] Shadow bridge (plan 28 2a-3a): keeps the original object-list model (U6ObjList.h) in step with the
+ * engine after an original-format load, without changing the game. nuvie stays the authority; the bridge replays
+ * what nuvie did as the original list operations and stops ("compatibility") at the first thing it cannot follow.
+ * Step 1: capture at load and model initialisation in the order of 0x14A6A. */
+#include <map>
+#include <string>
+#include <vector>
+#include "nuvieDefs.h"
+#include "U6ObjList.h"
+
+class Obj;
+class NuvieIO;
+
+class U6ObjListBridge : public U6ObjList::BlockSource
+{
+public:
+    static U6ObjListBridge *get();
+
+    void reset();                                   // any load starts: no model
+    void begin_original_load();                     // load_new / load_original: capture the objblk records
+    void set_block(int blk) { cur_blk = blk; }      // the caller names the block of the next load_super_chunk
+    bool capturing() const { return capture_on && cur_blk >= 0; }
+    void capture(Obj *obj, const uint8 raw[8]);
+    void init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 lz); // after the actors/party/player are loaded
+
+    bool active() const { return shadow; }
+    void stop(const std::string &why);
+    const std::string &stop_reason() const { return reason; }
+
+    // BlockSource: the captured records of a block (first load from the file)
+    bool read_block(int blk, std::vector<U6ObjList::Rec8> &out);
+
+    U6ObjList::Mem &model() { return *m; }
+    Obj *record_obj(int r) { return (r >= 0x100 && r < U6ObjList::N) ? rec_obj[r] : NULL; }
+    int obj_record(Obj *o) { std::map<Obj *, int>::iterator it = obj_rec.find(o); return it == obj_rec.end() ? -1 : it->second; }
+
+private:
+    U6ObjListBridge();
+    void bind_events();
+    void dump(const char *tag);
+
+    U6ObjList::Mem *m;
+    bool capture_on, shadow;
+    int cur_blk;
+    std::string reason;
+    std::vector<uint8> tf, bt_raw;
+    std::vector<uint16> basetile;
+    std::map<int, std::vector<U6ObjList::Rec8> > raw_blocks;   // records as loaded from the files
+    std::map<int, std::vector<Obj *> > blk_objs;               // block -> Obj* by ordinal (file, or last unload)
+    std::vector<Obj *> rec_obj;                                // record -> Obj* (objects only)
+    std::map<Obj *, int> obj_rec;
+};
+
+#endif /* __U6ObjListBridge_h__ */
