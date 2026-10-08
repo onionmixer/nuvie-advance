@@ -2171,6 +2171,7 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  ship_actor->init_from_obj(obj, ACTOR_CHANGE_BASE_OBJ_N);
  if(obj->obj_n == OBJ_U6_SHIP)
     ship_actor->set_hp(obj->qty); // Hull Strength
+ u6_board_copy_leader_stats(ship_actor);
  ship_actor->show(); // Swift!
  obj_manager->remove_obj_from_map(obj);
  delete_obj(obj);
@@ -2179,6 +2180,29 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  player->set_actor(ship_actor);
  party->set_in_vehicle(true);
  return(true);
+}
+
+/* [U6 orig] board_vehicle 0x2722E:52-59: FUN_2aff_115f(0, roster[0]) (0x2C14F) copies the leader's record into
+ * [U6 orig] vehicle actor 0 - obj flags, obj_n (except 0x177), qty/quality, status, STR, DEX, INT, magic, exp,
+ * [U6 orig] hp, worktype, combat mode, target/follow and direction; movement points 0, level not copied - and
+ * [U6 orig] board_vehicle then sets mpts = DEX, obj_n/hp from the vehicle object, alignment GOOD (status
+ * [U6 orig] bits 5-6 = 2) and worktype 2. Here only the fields nuvie's vehicle actor uses are copied; obj_n
+ * [U6 orig] and the ship's hull hp come from init_from_obj/set_hp at the call sites (the original also sets
+ * [U6 orig] hp = qty for skiffs, rafts and balloons; nuvie keeps those at init_from_obj's value). */
+void U6UseCode::u6_board_copy_leader_stats(Actor *vehicle)
+{
+ Actor *leader = party->get_actor(0);
+ if(leader == NULL || leader == vehicle)
+   return;
+ vehicle->set_strength(leader->get_strength());
+ vehicle->set_dexterity(leader->get_dexterity());
+ vehicle->set_intelligence(leader->get_intelligence());
+ vehicle->set_magic(leader->get_magic());
+ vehicle->set_exp(leader->get_exp());
+ vehicle->set_combat_mode(leader->get_combat_mode());
+ vehicle->set_alignment(ACTOR_ALIGNMENT_GOOD);
+ vehicle->set_moves_left(vehicle->get_dexterity());
+ vehicle->set_worktype(WORKTYPE_U6_PLAYER);
 }
 
 inline Obj *U6UseCode::use_boat_find_center(Obj *obj)
@@ -2291,8 +2315,7 @@ bool U6UseCode::u6_vehicle_find_land(Actor *vehicle, uint16 *x, uint16 *y, uint8
  * [U6 orig]   object at the current spot (qty = hp) and, if it is a skiff (0x19E) or raft (0x19F), that
  * [U6 orig]   object is put into the new vehicle actor's inventory (FUN_194c_20dd(0x10, 0, idx)) instead
  * [U6 orig]   of staying on the map. The party stays hidden in vehicle actor 0.
- * nuvie: the original also recopies stats from roster slot 0 into actor 0 (FUN_2aff_115f) and sets
- * mpts = dex; nuvie's normal boarding (init_from_obj) does not, so neither does this path. */
+ * [U6 orig]   Like every boarding, the new vehicle actor gets the leader's stats (u6_board_copy_leader_stats). */
 bool U6UseCode::u6_vehicle_switch(Obj *target)
 {
  Actor *vehicle = actor_manager->get_actor(0);
@@ -2339,6 +2362,7 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
  vehicle->init_from_obj(target, ACTOR_CHANGE_BASE_OBJ_N);
  if(target->obj_n == OBJ_U6_SHIP)
    vehicle->set_hp(target->qty); // Hull Strength
+ u6_board_copy_leader_stats(vehicle);
  vehicle->show();
  obj_manager->remove_obj_from_map(target);
  delete_obj(target);
@@ -2381,6 +2405,7 @@ bool U6UseCode::u6_vehicle_exit_to_skiff()
  obj_manager->add_obj(ship, OBJ_ADD_TOP);
 
  vehicle->init_from_obj(skiff, ACTOR_CHANGE_BASE_OBJ_N);
+ u6_board_copy_leader_stats(vehicle);
  vehicle->show();
  delete_obj(skiff);
  return true;
@@ -2559,6 +2584,7 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
 
  // use it (replace ship with vehicle actor)
  balloon_actor->init_from_obj(obj, ACTOR_CHANGE_BASE_OBJ_N);
+ u6_board_copy_leader_stats(balloon_actor);
  balloon_actor->show(); // Swift!
  obj_manager->remove_obj_from_map(obj);
  delete_obj(obj);

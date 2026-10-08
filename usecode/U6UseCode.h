@@ -139,6 +139,7 @@ class U6UseCode: public UseCode, public CallBack
  inline bool use_boat_find_land(uint16 *x, uint16 *y, uint8 *z);
  bool u6_vehicle_find_land(Actor *vehicle, uint16 *x, uint16 *y, uint8 *z);
  bool u6_vehicle_switch(Obj *target);
+ void u6_board_copy_leader_stats(Actor *vehicle); // FUN_2aff_115f(0, roster[0]) step of board_vehicle
  bool u6_vehicle_exit_to_skiff();
  bool use_balloon_plans(Obj *obj, UseCodeEvent ev);
  bool use_balloon(Obj *obj, UseCodeEvent ev);
