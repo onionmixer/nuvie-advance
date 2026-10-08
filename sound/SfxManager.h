@@ -39,6 +39,9 @@ public:
 
 virtual bool playSfx(SfxIdType sfx_id, uint8 volume) = 0;
 virtual bool playSfxLooping(SfxIdType sfx_id, Audio::SoundHandle *handle, uint8 volume) = 0;
+// [U6 orig] instrument note (sound driver voice 2 harp, 3 harpsichord, 0x12 lute, 0x13 panpipes with a
+// frequency argument, 0x36E85 cases); only the PC speaker backend implements it.
+virtual bool playInstrumentNote(uint8 voice, uint16 freq, uint8 volume) { return false; }
 
 uint32 getLastSfxDuration() { return sfx_duration; }
 

@@ -131,6 +131,29 @@ bool PCSpeakerSfxManager::playSfxLooping(SfxIdType sfx_id, Audio::SoundHandle *h
 	return false;
 }
 
+/* [U6 orig] sound dispatcher 0x36E85 (FUN_36e2_0065(freq, voice)), instrument voices:
+ *   2  harp        -> FUN_3b95_0006(freq/2, 1, 6000, 30000, -5)   (0x3717D)
+ *   3  harpsichord -> FUN_3b95_0006(freq,   1, 4000, 15000, -3)   (0x3719A)
+ *   18 lute        -> FUN_3b95_0006(freq/2, 1, 2000, 20000, -20)  (0x371B3)
+ *   19 panpipes    -> FUN_3bab_0008(freq/4, 200)                  (0x371D0)
+ * PCSpeakerStutterStream takes FUN_3b95_0006's arguments last-pushed first (the bell uses the same
+ * primitive: original (2000, 1, 16000, 20000, -1) = Stutter(-1, 20000, 16000, 1, 2000)). */
+bool PCSpeakerSfxManager::playInstrumentNote(uint8 voice, uint16 freq, uint8 volume)
+{
+	Audio::AudioStream *stream = NULL;
+	switch(voice)
+	{
+	case 2:  stream = new PCSpeakerStutterStream(-5, 30000, 6000, 1, freq / 2); break;
+	case 3:  stream = new PCSpeakerStutterStream(-3, 15000, 4000, 1, freq); break;
+	case 18: stream = new PCSpeakerStutterStream(-20, 20000, 2000, 1, freq / 2); break;
+	case 19: stream = new PCSpeakerFreqStream(freq / 4, 200); break;
+	default: return false;
+	}
+	sfx_duration = stream->getLengthInMsec();
+	playSoundSample(stream, NULL, volume);
+	return true;
+}
+
 void PCSpeakerSfxManager::playSoundSample(Audio::AudioStream *stream, Audio::SoundHandle *looping_handle, uint8 volume)
 {
 	Audio::SoundHandle handle;

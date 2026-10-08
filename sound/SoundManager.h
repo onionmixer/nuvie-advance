@@ -73,6 +73,7 @@ public:
     bool isSoundPLaying(Audio::SoundHandle handle);
 
     bool playSfx(uint16 sfx_id, bool async = false);
+    bool playInstrumentNote(uint8 voice, uint16 freq); // [U6 orig] 0x36E85 instrument voices
     bool is_audio_enabled() { return audio_enabled; }
     void set_audio_enabled(bool val);
     bool is_music_enabled() { return music_enabled; }

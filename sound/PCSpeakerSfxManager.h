@@ -41,6 +41,7 @@ class PCSpeakerSfxManager : public SfxManager
 
  bool playSfx(SfxIdType sfx_id, uint8 volume);
  bool playSfxLooping(SfxIdType sfx_id, Audio::SoundHandle *handle, uint8 volume);
+ bool playInstrumentNote(uint8 voice, uint16 freq, uint8 volume);
 
  private:
  void playSoundSample(Audio::AudioStream *stream, Audio::SoundHandle *looping_handle, uint8 volume);

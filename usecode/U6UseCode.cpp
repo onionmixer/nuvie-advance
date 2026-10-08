@@ -1774,19 +1774,21 @@ bool U6UseCode::play_instrument(Obj *obj, UseCodeEvent ev)
                  : "musical instrument";
     if(items.data_ref)
     {
+            // [U6 orig] Use switch 0x35AF3: panpipes/harpsichord/harp/lute -> sub_329EA(voice): while the
+            // [U6 orig] key is a digit, play FUN_36e2_0065(ds:1CEE[digit], voice); any other key leaves the
+            // [U6 orig] mode. Frequency table ds:1CEE (a major scale, '0' is the octave):
+            static const uint16 u6_note_freq[10] = {7851, 3116, 3497, 3926, 4159, 4668, 5240, 5882, 6231, 6995};
             SDL_Keycode key = ((EventInput*)items.data_ref)->key;
-            ActionKeyType key_type = ((EventInput*)items.data_ref)->action_key_type;
-            if(key == SDLK_0) DEBUG(0,LEVEL_WARNING,"FIXME: %s: modulate 0\n", musicmsg);
-            if(key == SDLK_1) DEBUG(0,LEVEL_WARNING,"FIXME: %s: modulate 1\n", musicmsg);
-            if(key == SDLK_2) DEBUG(0,LEVEL_WARNING,"FIXME: %s: modulate 2\n", musicmsg);
-            if(key == SDLK_3) DEBUG(0,LEVEL_WARNING,"FIXME: %s: modulate 3\n", musicmsg);
-            if(key == SDLK_4) DEBUG(0,LEVEL_WARNING,"FIXME: %s: modulate 4\n", musicmsg);
-            if(key == SDLK_5) DEBUG(0,LEVEL_WARNING,"FIXME: %s: modulate 5\n", musicmsg);
-            if(key == SDLK_6) DEBUG(0,LEVEL_WARNING,"FIXME: %s: modulate 6\n", musicmsg);
-            if(key == SDLK_7) DEBUG(0,LEVEL_WARNING,"FIXME: %s: modulate 7\n", musicmsg);
-            if(key == SDLK_8) DEBUG(0,LEVEL_WARNING,"FIXME: %s: modulate 8\n", musicmsg);
-            if(key == SDLK_9) DEBUG(0,LEVEL_WARNING,"FIXME: %s: modulate 9\n", musicmsg);
-            return(key_type != DO_ACTION_KEY && key_type != CANCEL_ACTION_KEY);
+            if(key >= SDLK_0 && key <= SDLK_9 && obj->obj_n != OBJ_U6_XYLOPHONE)
+            {
+                uint8 voice = (obj->obj_n == OBJ_U6_HARP) ? 2 : (obj->obj_n == OBJ_U6_HARPSICHORD) ? 3
+                            : (obj->obj_n == OBJ_U6_LUTE) ? 18 : 19; // panpipes
+                Game::get_game()->get_sound_manager()->playInstrumentNote(voice, u6_note_freq[key - SDLK_0]);
+                return true; // stay in playing mode
+            }
+            // the xylophone has its own keyboard UI in the original (0x339CD) - not ported, digits ignored
+            DEBUG(0,LEVEL_DEBUGGING,"%s: key %d ends playing mode\n", musicmsg, (int)key);
+            return false;
     }
     else
         game->get_event()->key_redirect(this, obj);

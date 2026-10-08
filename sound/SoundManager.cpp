@@ -853,6 +853,13 @@ bool SoundManager::isSoundPLaying(Audio::SoundHandle handle)
 	return mixer->getMixer()->isSoundHandleActive(handle);
 }
 
+bool SoundManager::playInstrumentNote(uint8 voice, uint16 freq)
+{
+	if(m_SfxManager == NULL || audio_enabled == false || sfx_enabled == false)
+		return false;
+	return m_SfxManager->playInstrumentNote(voice, freq, sfx_volume);
+}
+
 bool SoundManager::playSfx(uint16 sfx_id, bool async)
 {
 
