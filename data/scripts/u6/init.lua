@@ -560,6 +560,7 @@ function create_object_needs_quan(obj_n)
 end
 
 --load actor functions
+local actor_equip_load = nuvie_load("u6/actor_equip.lua"); actor_equip_load() -- [U6 orig] 0x3600E transcription
 actor_load = nuvie_load("u6/actor.lua");
 if type(actor_load) == "function" then
    actor_load()

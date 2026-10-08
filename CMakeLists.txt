@@ -155,6 +155,7 @@ set(SOURCE_FILES
     data/scripts/u6/magic/circle_08/time_stop.lua
     data/scripts/u6/magic/circle_08/tremor.lua
     data/scripts/u6/actor.lua
+    data/scripts/u6/actor_equip.lua
     data/scripts/u6/ending.lua
     data/scripts/u6/init.lua
     data/scripts/u6/intro.lua

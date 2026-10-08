@@ -609,149 +609,38 @@ function actor_init(actor, alignment)
 	end
    
  if actor_base ~= nil then
-   
-   local obj,i,v,j,qty,chance,chest
-   
-   --add spells
-   for i,v in ipairs(actor_base[22]) do
-        obj = Obj.new(336) --charge
-        obj.quality = v
-        obj.qty = 1
-        obj.status = 56
-        Actor.inv_add_obj(actor, obj)
-   end
-
-   --actor weapon
-   chance = 2
-   for i,v in ipairs(actor_base[23]) do
-      if v >= 36 and v <= 38 then --spear, throwing axe, dagger
-         qty = math.random(6, 12)
+   -- [U6 orig] equipment = 0x3600E (u6_monster_equipment in u6/actor_equip.lua, checked against the original code):
+   -- spell charges, then weapons / armour / treasure where list entry i is given with chance 1 in 2^i, chest
+   -- contents, ammunition. The original's quantity word is qty | quality << 8 (gold: a 16-bit quantity); the original
+   -- creates weapons and the chest's effect with quantity 0, kept as 0 except for stackables (nuvie needs >= 1).
+   local monster_idx = -1 -- only index 0 (acid slug) and 0x13 (gargoyle) matter in 0x3600E
+   if actor.obj_n == 364 then monster_idx = 0 elseif actor.obj_n == 362 then monster_idx = 0x13 end
+   local items = u6_monster_equipment(monster_idx, actor_base[22], actor_base[23], actor_base[24], actor_base[25], math.random)
+   local made = {}
+   for k, it in ipairs(items) do
+      local obj = Obj.new(it.obj_n, it.frame_n)
+      if it.obj_n == 0x58 then
+         obj.qty = it.qword
+         obj.quality = 0
       else
-         qty = 1
+         obj.qty = it.qword % 256
+         obj.quality = math.floor(it.qword / 256)
       end
-
-      for j=1,qty do
-         obj = Obj.new(v)
-         obj.status = 57
-         if v == 90 then
-            obj.qty = 1
-         else
-            obj.qty = 0
-         end
+      if obj.qty == 0 and obj.stackable then
+         obj.qty = 1
+      end
+      obj.status = it.flags
+      made[k] = obj
+      if it.parent ~= 0 then
+         Obj.moveToCont(obj, made[it.parent])
+      else
          Actor.inv_add_obj(actor, obj)
-         Actor.inv_ready_obj(actor, obj)
-         if v == 41 or v == 54 then --bow, magic bow
-            obj = Obj.new(55) --arrow
-            obj.status = 49
-            obj.qty = math.random(12, 24)
-            Actor.inv_add_obj(actor, obj)
-         elseif v == 42 or v == 50 then --crossbow, triple crossbow
-            obj = Obj.new(56) --bolt
-            obj.status = 49
-            obj.qty = math.random(12, 24)
-            Actor.inv_add_obj(actor, obj)           
+         if it.obj_n ~= 0x150 and it.flags == 0x39 then -- weapons and armour are created readied
+            Actor.inv_ready_obj(actor, obj)
          end
       end
-
-      chance = chance * 2
    end
-   
-   -- actor armor
-   chance = 2
-   for i,v in ipairs(actor_base[24]) do
-      
-      if math.random(1,chance) == 1 then
-      
-        obj = Obj.new(v)
-        obj.status = 57
-        obj.qty = 1
-        obj.status = 56
-        Actor.inv_add_obj(actor, obj)
-        Actor.inv_ready_obj(actor, obj)
-      end
-      
-      chance = chance * 2
-   end
-   
-   --actor treasure
-   chance = 2
-   for i,v in ipairs(actor_base[25]) do
-      
-      if math.random(1,chance) == 1 then    
-         if v == 98 then --chest
-            chest = Obj.new(v)
-            chest.frame_n = 1
-            chest.status = 41
-            chest.qty = math.random(1, 100)
-            Actor.inv_add_obj(actor, chest)
-            if math.random(0, 1) == 1 then
-               obj = Obj.new(337) --effect
-               obj.status = 41
-               obj.qty = 1
-               obj.quality = 22
-               Obj.moveToCont(obj, chest)
-            end
-            if math.random(0, 3) ~= 0 then
-               obj = Obj.new(88) --gold coin
-               obj.status = 41
-               obj.qty = math.random(1, 100)
-               Obj.moveToCont(obj, chest)
-            end
-            if math.random(0, 3) ~= 0 then
-               obj = Obj.new(monster_inv_food[math.random(1, 3)])
-               obj.status = 41
-               obj.qty = math.random(1, 10)
-               Obj.moveToCont(obj, chest)
-            end
-            if math.random(0, 3) == 0 then
-               obj = Obj.new(90) --torch
-               obj.status = 41
-               obj.qty = math.random(1, 6)
-               Obj.moveToCont(obj, chest)
-            end
-            if math.random(0, 10) == 0 then
-               obj = Obj.new(77) --gem
-               obj.status = 41
-               obj.qty = math.random(1, 4)
-               Obj.moveToCont(obj, chest)
-            end
-         elseif v == 58 then --spell
-            if math.random(0, 3) ~= 0 and actor.obj_n ~= 362 then --Gargoyle
-               obj = Obj.new(88)
-               obj.status = 49
-               obj.qty = math.random(1, 100)
-               Actor.inv_add_obj(actor, obj)
-            end
-            if math.random(0, 3) == 0 then
-               obj = Obj.new(monster_inv_food[math.random(1, 3)])
-               obj.status = 49
-               obj.qty = math.random(1, 100)
-               Actor.inv_add_obj(actor, obj)
-            end
-            if math.random(0, 3) == 0 then
-               obj = Obj.new(275) --potion
-               obj.frame_n = math.random(0, 7) --random potion type
-               obj.status = 49
-               obj.qty = 1
-               Actor.inv_add_obj(actor, obj)
-            end              
-         elseif v == 88 then --gold coin
-            obj = Obj.new(v)
-            obj.status = 49
-            obj.qty = math.random(1,30) + math.random(1, 30)
-            Actor.inv_add_obj(actor, obj)
-         else
-            obj = Obj.new(v)
-            obj.quality = 49
-            obj.qty = 1
-            Actor.inv_add_obj(actor, obj)
-         end
-
-      end
-      
-      chance = chance * 2
-   end
- end   
+ end
 end
 
 -- [objectnum] = range
