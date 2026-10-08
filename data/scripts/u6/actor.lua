@@ -3960,7 +3960,6 @@ function actor_avatar_death()
 	play_sfx(SFX_AVATAR_DEATH, true)
 	fade_out()
 	print("A voice in the darkness intones, \"KAL LOR!\"\n")
-	play_sfx(SFX_KAL_LOR, true)
 	avatar.asleep = false
 	party_dismount_from_horses();
 	if g_armageddon == false then
@@ -3978,6 +3977,10 @@ function actor_avatar_death()
 	player_move(0x133, 0x160, 0, true)
 	party_exit_vehicle(0x133, 0x160, 0)
 	get_LB_to_throne()
+	-- [U6 orig] Help/resurrection routine 0x1890C: the "KAL LOR" sound (sfx 0x15) is played only after the
+	-- [U6 orig] teleport to the castle, the time skip and the redraw (0x1890C:56-59) - so the hit tile is no
+	-- [U6 orig] longer on screen while it plays. nuvie used to play it before the teleport.
+	play_sfx(SFX_KAL_LOR, true)
 
 	for i=0,0xff do
 		local actor = Actor.get(i)

@@ -16,13 +16,10 @@ for x = loc.x - 5,loc.x + 5 do
 			if actor.align == ALIGNMENT_EVIL and (actor_type == nil or actor_type[12] == 0) then
 				if actor_int_check(actor, caster) == false then
 					
-					local old_tile_num = actor.tile_num
+					-- [U6 orig] Slime 0x233B4: every qualifying actor in the 11x11 box (EVIL alignment bits == 0x20,
+					-- [U6 orig] resist roll 0x2AF72 failed, type not immune) is turned into a slime (0x177) in one pass
+					-- [U6 orig] and the screen is redrawn once afterwards - there is no per-actor fade.
 					actor.base_obj_n = 0x177 --convert actor into slime
-					local new_tile_num = actor.tile_num
-					actor.visible = false
-					--FIXME need to fade all at once.
-					fade_tile(x, y, z, old_tile_num, new_tile_num)
-					actor.visible = true
 					if actor.temp == true then
 						--remove inventory
 						local obj
