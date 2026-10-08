@@ -15,6 +15,7 @@
  * far scratch buffer (0xC00 x 8-byte records + 0xC00-word ordinal table). */
 #include <stdint.h>
 #include <string.h>
+#include <stdlib.h>
 #include <map>
 #include <vector>
 
@@ -24,6 +25,20 @@ static const int N = 0xC00;
 static const int SENTINEL = 0x100;
 
 struct Rec8 { uint8_t b[8]; };
+
+/* Static data-segment tables read by the body helpers (bytes of game.exe's initial data segment; checked against
+ * the exe and against a running game's memory by tools/compare/u6_objlist_unicorn.py / u6_objlist_check.py). */
+static const int8_t DS_1A2[16] = { 0, 1, 1, 1, 0, -1, -1, -1,  -1, -1, 0, 1, 1, 1, 0, -1 };  // ds:01A2 dx[8], ds:01AA dy[8]
+static const uint8_t DS_747[23] = { 0x7F, 0x00, 0xBF, 0x00, 0xDF, 0x00, 0xEF,              // ds:0747..
+                                    0x00, 0x07, 0x05, 0x0C, 0x03, 0x09, 0x0B, 0x00,        // ds:074E..: tail frames
+                                    0x01, 0x0D, 0x08, 0x00, 0x0A, 0x00, 0x00, 0x00 };
+static const uint8_t DS_75E[8] = { 0x80, 0x00, 0x40, 0x00, 0x20, 0x00, 0x10, 0x5A };       // ds:075E
+static const uint8_t DS_17CE[16] = { 0x08, 0x20, 0x10, 0x18, 0x1A, 0x0A, 0x22, 0x12,
+                                     0x14, 0x1C, 0x0C, 0x24, 0x26, 0x16, 0x1E, 0x0E };      // ds:17CE dragon parts
+
+/* What the list did, in order, for the engine bridge: blocks merged in (file ordinal k -> record recs[k]), blocks
+ * written out (ordinal k <- record recs[k]) and records freed. */
+struct Event { char kind; int blk; std::vector<int> recs; };
 
 /* Supplies the original OBJBLK records of a block: blk < 0x40 surface superchunk (objblk<x><y>), blk 0x40..0x44
  * dungeon levels 1..5. Returns false when there is no such file. */
@@ -59,12 +74,44 @@ public:
     uint32_t it_key;
     const uint8_t *it_flags2;        // tileflag flags2 (2048 entries)
     const uint16_t *it_base;         // basetile per obj_n (1024 entries)
+    // tables and state read by the body helpers
+    const uint8_t *tf1tab, *tf2tab;  // tileflag1 / tileflag2 (2048 entries each, ds:B3EB / ds:8C46)
+    const uint16_t *bttab;           // basetile (ds:6824)
+    int level;                       // ds:2C5A current level
+    uint8_t astat[0x100];            // ds:9FAB actor status (slime rule)
+    int uninit;                      // the original would read an uninitialised local / a byte outside the known tables
+    mutable int pred_fail;           // 0x1AB25 found no predecessor: the list order is broken (seen at the map seam)
+    int a_cur, a_stop, a_box[4];     // area iterator 0x19E9E/0x19DCD
+    std::vector<Event> events;
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
             memset(objw, 0, sizeof(objw)); memset(qty, 0, sizeof(qty)); for(int i = 0; i < 1600; i++) cache[i] = -1;
             bdd8 = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
-            it_cur = -1; it_second = 0; dat0658 = 0; it_key = 0; it_flags2 = 0; it_base = 0; init_lists(); }
+            it_cur = -1; it_second = 0; dat0658 = 0; it_key = 0; it_flags2 = 0; it_base = 0;
+            tf1tab = tf2tab = 0; bttab = 0; level = 0; memset(astat, 0, sizeof(astat)); uninit = 0; pred_fail = 0;
+            a_cur = a_stop = -1; a_box[0] = a_box[1] = a_box[2] = a_box[3] = 0; init_lists(); }
+
+    void set_tables(const uint8_t *tileflag1, const uint8_t *tileflag2, const uint16_t *basetile)
+    { tf1tab = tileflag1; tf2tab = tileflag2; bttab = basetile; }
+    int dsc(int off)                 // signed byte of the known ds tables; anything else is outside the model
+    {
+        if(off >= 0x1A2 && off < 0x1B2) return DS_1A2[off - 0x1A2];
+        uninit++; return 0;
+    }
+    int dsb(int off)
+    {
+        if(off >= 0x747 && off < 0x75E) return DS_747[off - 0x747];
+        if(off >= 0x75E && off < 0x766) return DS_75E[off - 0x75E];
+        if(off >= 0x17CE && off < 0x17DE) return DS_17CE[off - 0x17CE];
+        uninit++; return 0;
+    }
+    int tf1(int r) const
+    {
+        if(!tf1tab || !bttab) return 0;
+        int t = bttab[objw[r] & 0x3FF] + (objw[r] >> 10);
+        return (t >= 0 && t < 2048) ? tf1tab[t] : 0;
+    }
 
     static int s16(int v) { v &= 0xFFFF; return (v & 0x8000) ? v - 0x10000 : v; }
     int w0(int r) const { return pos[3 * r] | pos[3 * r + 1] << 8; }
@@ -216,6 +263,7 @@ public:
     {
         int i = ((flags[r] & 0x18) == 0) ? head_tent(1, Y(r), X(r)) : parent(r);
         while(i >= 0 && nxt[i] != r) i = nxt[i];
+        if(i < 0) pred_fail++;
         return i;
     }
 
@@ -267,7 +315,7 @@ public:
     void put_table(int k, int v) { int o = 0x6000 + 2 * k; scratch[o] = v & 0xFF; scratch[o + 1] = (v >> 8) & 0xFF; }
 
     // ---- 0x1C098
-    void load_merge(const std::vector<Rec8> &records)
+    std::vector<int> load_merge(const std::vector<Rec8> &records)
     {
         int count = (int)records.size();
         for(int k = 0; k < count && 8 * k + 8 <= 0x6000; k++) memcpy(scratch + 8 * k, records[k].b, 8);
@@ -299,14 +347,15 @@ public:
             }
             k++;
         }
-        if(count == 0) return;
+        if(count == 0) return std::vector<int>();
+        std::vector<int> loaded(table.begin(), table.begin() + count);
         int i4 = table[0];
         for(;;)
         {
             int i5 = SENTINEL, i6 = i4; bool b3 = false;
             for(;;)
             {
-                if(i5 < 0 || i6 < 0) return;
+                if(i5 < 0 || i6 < 0) return loaded;
                 int r = cmp(i6, nxt[i5]);
                 if(r < 0) { i5 = nxt[i5]; i4 = i6; }
                 else
@@ -362,7 +411,11 @@ public:
         if(out.size() > 0xC00) out.resize(0xC00);
         return true;
     }
-    void load_block(BlockSource &src, int blk) { std::vector<Rec8> recs; if(block_records(src, blk, recs) && !recs.empty()) load_merge(recs); }
+    void load_block(BlockSource &src, int blk)
+    {
+        std::vector<Rec8> recs;
+        if(block_records(src, blk, recs) && !recs.empty()) { Event e; e.kind = 'L'; e.blk = blk; e.recs = load_merge(recs); events.push_back(e); }
+    }
 
     int table_word(int j)
     {
@@ -403,7 +456,7 @@ public:
     // ---- 0x1BD48 / 0x1C473 (blk = level + 0x3F for dungeons)
     void unload(int blk)
     {
-        int di = 0; std::vector<Rec8> out;
+        int di = 0; std::vector<Rec8> out; Event ev; ev.kind = 'U'; ev.blk = blk;
         int prev = SENTINEL, si = nxt[SENTINEL];
         while(di < 0xC00 && si >= 0)
         {
@@ -415,7 +468,7 @@ public:
                 hit = Z(si) == blk - 0x3F;
             if(!hit) { prev = si; si = nxt[si]; continue; }
             if(si < 0x100) prev = si;
-            else { put_table(di, si); serialise(di, si, out); di++; obj_free_n++; }
+            else { put_table(di, si); serialise(di, si, out); ev.recs.push_back(si); di++; obj_free_n++; }
             int var6;
             for(;;)
             {
@@ -423,7 +476,7 @@ public:
                 si = nxt[si];
                 if(si >= 0 && (flags[si] & 0x18) != 0)
                 {
-                    if(di < 0xC00) { put_table(di, si); serialise(di, si, out); di++; }
+                    if(di < 0xC00) { put_table(di, si); serialise(di, si, out); ev.recs.push_back(si); di++; }
                     obj_free_n++;
                     continue;
                 }
@@ -435,6 +488,7 @@ public:
         }
         tmp_files[blk] = out;
         tmp_flag[blk] = 1;
+        events.push_back(ev);
     }
 
     // ---- 0x1AE6A
@@ -476,14 +530,18 @@ public:
         return -1;
     }
 
-    // ---- 0x1AC65 (list part). Returns false for the large-body / serpent cases that are not modelled.
+    // ---- 0x1AC65
     bool del(int r)
     {
         if(r < 0) return true;
         last_spilled = -1;
         int t = objw[r] & 0x3FF;
         if(t == 0x19C) return true;
-        if(r < 0x100 && (t == 0x176 || t == 0x19B || t > 0x1A9 || t == 0x19D)) return false;
+        if(r < 0x100)
+        {
+            if(t == 0x176 || t == 0x19C || t > 0x1A9 || t == 0x19B) body(1, Y(r), X(r), r);
+            else if(t == 0x19D) serpent(1, Y(r), X(r), r);
+        }
         for(;;)
         {
             int c = first_child(r);
@@ -500,7 +558,9 @@ public:
             if(r < 0x100) { nxt[r] = actor_free; actor_free = r; actor_free_n++; }
             else { nxt[r] = obj_free; obj_free = r; obj_free_n++; }
         }
-        cache_update(i1 >= 0 ? nxt[i1] : -1, r, Z(r), Y(r), X(r));
+        cache_update(i1 >= 0 ? nxt[i1] : bdd8, r, Z(r), Y(r), X(r));   // next[-1] is ds:BDD8
+        Event e; e.kind = 'D'; e.blk = -1; e.recs.push_back(r); events.push_back(e);
+        if(t == 0x177) slime();
         return true;
     }
 
@@ -554,9 +614,20 @@ public:
         return i;
     }
 
-    // ---- 0x1B26F (list part)
+    // ---- 0x1B26F
     int relocate(int r, int z, int y, int x)
     {
+        if(r < 0) return -1;
+        int t = objw[r] & 0x3FF;
+        if(t == 0x4C) return -1;
+        int dx = X(r) - x, dy = Y(r) - y;              // before masking, as in the original
+        if(t == 0x19D && r < 0x100)
+        {
+            int f = objw[r] >> 10;
+            if(!((dx == 0 || dy == 0) && (dx != 0 || dy != 0) && abs(dx) < 2 && abs(dy) < 2
+                 && (dsc(0x1A2 + f) != dx || dsc(0x1AA + f) != dy)))
+                return -1;
+        }
         int m = (z == 0) ? 0x3FF : 0xFF; x &= m; y &= m;
         int oz = Z(r), oy = Y(r), ox = X(r);
         int i3 = pred(r);
@@ -570,7 +641,208 @@ public:
         set_map_pos(r, z, y, x);
         int u6 = (x - bbc8) & 0x3FF, u8 = (y - bbca) & 0x3FF;
         if(u6 < 0x28 && u8 < 0x28) cache[u8 * 0x28 + u6] = r;
+        if(t == 0x177) slime();
+        else if(t == 0x19D && r < 0x100) serpent(0, oy, ox, r);
+        else if(r < 0x100 && (t == 0x176 || t == 0x19B || t == 0x19C || t > 0x1A9)) body(0, oy, ox, r);
+        else if(t == 0x165) objw[r] &= 0x3FF;
         return r;
+    }
+
+    // ---- 0x1A62D: large bodies (mode 0: follow the head that came from (y, x); mode 1: delete)
+    void body(int mode, int y, int x, int r)
+    {
+        int hx = X(r), hy = Y(r), hz = Z(r);
+        int b1 = tf1(r);
+        int la = objw[r] & 0x3FF;
+        if(la == 0x176) la = 0x1A9;
+        int l4 = (la == 0x19B) ? (((objw[r] >> 10) & 6) >> 1) : 0;
+        for(int d = 0; d < 8; d++)
+        {
+            if(!(la == 0x1A9 || ((d & 1) == 0 && (b1 & dsb(0x75E + d)) != 0))) continue;
+            int c;
+            if(la == 0x19B) c = dragon_find(l4 << 1, d, hz, y, x);
+            else
+            {
+                c = first_at(hz, dsc(0x1AA + d) + y, dsc(0x1A2 + d) + x, tf2tab, bttab);
+                while(c >= 0 && (c < 0x100 || (objw[c] & 0x3FF) != la ||
+                      ((la != 0x1A9 || (objw[c] >> 12) != d) && (la == 0x1A9 || (tf1(c) & dsb(0x75E + (d ^ 4))) == 0))))
+                    c = next_at();
+            }
+            if(c >= 0)
+            {
+                if(mode == 0) relocate(c, hz, dsc(0x1AA + d) + hy, dsc(0x1A2 + d) + hx);
+                else del(c);
+            }
+        }
+    }
+
+    // ---- 0x1A5B1
+    int dragon_find(int p1, int d, int z, int y, int x)
+    {
+        int want = dsb(0x17CE + (d >> 1) + (p1 & 6) * 2);
+        int c = first_at(z, dsc(0x1AA + d) + y, dsc(0x1A2 + d) + x, tf2tab, bttab);
+        while(c >= 0)
+        {
+            if((objw[c] & 0x3FF) == 0x19B && ((objw[c] >> 10) & 0x3E) == want) return c;
+            c = next_at();
+        }
+        return -1;
+    }
+
+    static int dir4(int b, int keep)
+    {
+        if(b & 0x80) return 4;
+        if(b & 0x40) return 6;
+        if(b & 0x20) return 0;
+        if(b & 0x10) return 2;
+        return keep;
+    }
+
+    // ---- 0x1A17E: silver serpent chain (mode 0: the head came from (y, x); mode 1: delete)
+    void serpent(int mode, int y, int x, int r)
+    {
+        int l10 = r, le = r, l1c = x, l1a = y;
+        int b1 = tf1(r), lc = b1;
+        int la = dir4(b1, -1);
+        if(la < 0) { uninit++; la = 0; }
+        int l8 = la;
+        int u3 = X(r), u4 = Y(r), bz = Z(r);
+        if(x < u3) { l8 = 2; lc |= 0x40; }
+        else if(u3 < x) { l8 = 6; lc |= 0x10; }
+        else if(y < u4) { l8 = 4; lc |= 0x20; }
+        else if(u4 < y) { l8 = 0; lc |= 0x80; }
+        objw[r] = ((objw[r] & 0x3FF) + l8 * 0x400) & 0xFFFF;
+        int l12 = (qty[r] >> 8) + 1;
+        int l4 = -1;
+        for(;;)
+        {
+            int c = first_at(bz, l1a - dsc(0x1AA + la), l1c - dsc(0x1A2 + la), tf2tab, bttab);
+            while(c >= 0)
+            {
+                if(c > 0xFF && (objw[c] & 0x3FF) == 0x19D && (qty[c] >> 8) == l12 && (qty[c] & 0xFF) == r)
+                {
+                    le = l10;
+                    l4 = objw[c] >> 10;
+                    l12++;
+                    qty[c] = (qty[c] & 0xFF) | ((l12 & 0xFF) << 8);
+                    l1c = X(c); l1a = Y(c);
+                    la = dir4(tf1(c) & dsb(0x747 + la), la);
+                    l10 = c;
+                    if(mode != 0) del(c);
+                    break;
+                }
+                c = next_at();
+            }
+            if(l4 < 0 && c >= 0) uninit++;
+            if(c < 0 || ((l4 < 0 ? 0 : l4) & 0xF) < 8)
+            {
+                if(mode == 0)
+                {
+                    if(le != r)
+                    {
+                        int d = dir4(tf1(le) & dsb(0x747 + (((objw[l10] >> 10) & 0xF) ^ 5)), -1);
+                        int add = d == 4 ? 0x400 : d == 6 ? 0xC00 : d == 0 ? 0x1400 : d == 2 ? 0x1C00 : -1;
+                        if(add >= 0) objw[le] = (objw[le] & 0x3FF) + add;
+                    }
+                    if(l10 != r)
+                    {
+                        if(le == r) objw[l10] = ((objw[l10] & 0x3FF) + ((objw[r] >> 10) + 1) * 0x400) & 0xFFFF;
+                        else objw[l10] = ((objw[l10] & 0x3FF) + dsb(0x74E + (lc >> 4)) * 0x400) & 0xFFFF;
+                        relocate(l10, bz, y, x);
+                        qty[l10] = (qty[l10] & 0xFF) | ((((qty[r] >> 8) + 1) & 0xFF) << 8);
+                    }
+                }
+                return;
+            }
+        }
+    }
+
+    // ---- 0x19FFD
+    int actor_at(int y, int x, int start) const
+    {
+        for(int i = start < 1 ? 1 : start; i < 0x100; i++)
+            if(objw[i] != 0 && (astat[i] & 0x10) == 0 && X(i) == x && Y(i) == y && Z(i) == level) return i;
+        return -1;
+    }
+
+    // ---- 0x1A081 (slime frames; payload only)
+    void slime()
+    {
+        for(int i = 0xE0; i < 0x100; i++)
+        {
+            if((objw[i] & 0x3FF) != 0x177 || (astat[i] & 0x10) != 0) continue;
+            int ux = X(i), uy = Y(i), bits = 0, bit = 1;
+            for(int d = 0; d < 8; d += 2)
+            {
+                int x3 = dsc(0x1A2 + d) + ux, y4 = dsc(0x1AA + d) + uy;
+                for(int a = actor_at(y4, x3, 0xE0); a >= 0; a = actor_at(y4, x3, a + 1))
+                    if((objw[a] & 0x3FF) == 0x177 && (astat[a] & 0x10) == 0) { bits |= bit; break; }
+                bit <<= 1;
+            }
+            objw[i] = ((objw[i] & 0x3FF) + bits * 0x400) & 0xFFFF;
+        }
+    }
+
+    // ---- 0x19E9E / 0x19DCD (writes ds:BDD8 = level)
+    int area_first(int y2, int x2, int y1, int x1)
+    {
+        if(x1 < 0) x1 = 0;
+        if(y1 < 0) y1 = 0;
+        a_box[0] = x1; a_box[1] = y1; a_box[2] = x2; a_box[3] = y2;
+        bdd8 = level;
+        a_cur = head_tent(0, y1, x1);
+        a_stop = head_tent(0, y2, x2 + 1);
+        return area_next();
+    }
+    int area_next()
+    {
+        int res = -1;
+        if(a_cur >= 0)
+        {
+            while(a_cur != a_stop && a_cur >= 0 && res < 0)
+            {
+                int c = a_cur;
+                if((flags[c] & 0x18) == 0)
+                {
+                    int u3 = w0(c) & coord_mask & 0x3FF, u1 = (s16(w1(c)) >> 2) & coord_mask & 0x3FF;
+                    if(a_box[0] <= u3 && u3 <= a_box[2] && a_box[1] <= u1 && u1 <= a_box[3] && Z(c) == bdd8) res = c;
+                }
+                a_cur = nxt[c];
+            }
+            if(a_cur == a_stop) { a_stop = -1; a_cur = -1; }
+        }
+        return res;
+    }
+
+    // ---- 0x19C67
+    int find_type(int y, int x, int t) const
+    {
+        int i = head_tent(0, y, x);
+        while(i >= 0)
+        {
+            if((flags[i] & 0x18) != 0) { i = nxt[i]; continue; }
+            if(!(X(i) == x && Y(i) == y)) return -1;
+            if(Z(i) == level && (objw[i] & 0x3FF) == t) return i;
+            i = nxt[i];
+        }
+        return -1;
+    }
+
+    // ---- 0x131CA (list part): spots = 8 x (x, y, z) from ds:2C74, show = moon phases (ds:0517 < 0xF || ds:0519 < 0xF)
+    bool moongates(const int spots[8][3], bool show)
+    {
+        bool changed = false;
+        for(int i = 0; i < 8; i++)
+        {
+            int x = spots[i][0], y = spots[i][1], z = spots[i][2];
+            if(z == level && bbc8 <= x && x < bbc8 + 0x28 && bbca <= y && y < bbca + 0x28)
+            {
+                int f = find_type(y, x, 0x55);
+                if(show) { if(f < 0) { create_on_map(z, y, x, 0, 0, 0x455); changed = true; } }
+                else if(f >= 0) { del(f); changed = true; }
+            }
+        }
+        return changed;
     }
 
     // ---- 0x19C1A / 0x199FF
