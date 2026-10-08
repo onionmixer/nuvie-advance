@@ -523,7 +523,10 @@ bool Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags)
 
  // blocking actors are checked for later
  obj = obj_manager->get_obj(new_x,new_y,new_z, OBJ_SEARCH_TOP, OBJ_INCLUDE_IGNORED); //we include ignored objects here to pick up the sacred quest blocking object.
- if(!force_move && !check_move(new_x, new_y, new_z, ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS))
+ // [U6 orig] can_move_to 0x25D7F tests danger itself (global 3F004), so U6 passes the caller's choice in
+ bool u6 = (Game::get_game()->get_game_type() == NUVIE_GAME_U6);
+ ActorMoveFlags check_flags = u6 ? ((flags & ACTOR_IGNORE_DANGER) | ACTOR_IGNORE_OTHERS) : (ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS);
+ if(!force_move && !check_move(new_x, new_y, new_z, check_flags))
    {
     // open door
     if(!(obj && usecode->is_unlocked_door(obj) && open_doors)
@@ -535,7 +538,7 @@ bool Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags)
       }
    }
  // avoid dangerous objects
- if(!ignore_danger
+ if(!u6 && !ignore_danger
 		 && !force_move
 		 && ((is_in_party() && map->is_damaging(new_x, new_y, new_z))
 				 || (obj && obj_manager->is_damaging(new_x, new_y, new_z))))

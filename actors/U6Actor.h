@@ -106,6 +106,9 @@ class U6Actor: public Actor
 
  bool get_corpser_flag() { return(movement_flags & ACTOR_MOVEMENT_FLAGS_CORPSER); }
  bool can_be_passed(Actor *other);
+ uint8 u6_move_reason; // [U6 orig] why the last check_move said no (U6CanMoveTo::Reason)
+ bool u6_door_type(); // [U6 orig] type flag 0x4000 (actor_type_index table): opens and closes doors itself
+ void u6_door_helper(uint16 dx, uint16 dy, uint8 dz, bool closing); // [U6 orig] 0x27D71
  bool will_not_talk();
 
  void set_actor_obj_n(uint16 new_obj_n);

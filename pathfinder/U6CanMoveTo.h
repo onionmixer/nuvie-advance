@@ -108,26 +108,103 @@ inline void iterate(Tiles &t, const Query &q, std::vector<int> &order, std::vect
         }
 }
 
+struct Mode // mover properties derived once (0x25D92-0x25E7A)
+{
+    uint16_t typ, F;
+    int ti;
+    bool big, flying, boat, water, ethereal, normal;
+    Mode(Tiles &t, const Mover &m)
+    {
+        typ = m.obj_n; ti = type_index(typ); F = type_flags(ti);
+        big = (t.flags2(t.obj_tile(m.obj_n, m.frame_n)) & 0xC0) == 0xC0;
+        flying = F & 0x100;
+        boat = (typ == 0x19E || typ == 0x19F);
+        water = (F & 0x200) || boat;
+        ethereal = F & 0x400;
+        normal = (!water && !flying) || ti == 1;
+    }
+};
+
+/* One record of the 0x25F21 loop. Returns true when can_move_to returns now (r holds the answer). */
+inline bool item_step(Tiles &t, const Query &q, const Mode &md, const Item &o, uint8_t dat, int item_index, Result &r)
+{
+    const Mover &m = q.mover;
+    uint16_t typ = md.typ;
+    if(o.idx == m.idx)
+        return false;
+    uint16_t ot = o.obj_n;
+    if(ot == 0x1A0 && !q.quest)
+        { r.result = 0; r.reason = R_QUEST; r.item = item_index; return true; }
+    if((typ >= 0x1AA || typ == 0x19C) && o.idx >= 0x100 && ot == typ) // body parts of that type (0x25F68)
+    {
+        uint8_t mf = t.flags1(t.obj_tile(m.obj_n, m.frame_n));
+        if(((mf & 0x80) && m.y > q.y) || ((mf & 0x40) && m.x < q.x)
+           || ((mf & 0x20) && m.y < q.y) || ((mf & 0x10) && m.x > q.x))
+            return false;
+    }
+    if(typ == 0x162 && (ot == 0xD5 || ot == 0x11A || ot == 0x136)) // mouse: mousehole, bars, portcullis
+        { r.result = 1; return false; }
+    uint16_t tile = t.obj_tile(ot, o.frame_n) - dat;
+    if(md.big && dat == 0 && (t.flags2(tile) & 0xC0))
+        { r.result = 0; r.reason = R_BIG; r.item = item_index; return true; }
+    uint8_t f3 = t.flags3(tile);
+    if(md.normal && (f3 & 4)) // breakthrough
+    {
+        r.result = 1;
+        if(!(f3 & 0x10)) { r.reason = R_BREAKTHROUGH; r.item = item_index; return true; }
+    }
+    uint8_t f = t.flags1(tile);
+    if(f & 8)
+    {
+        r.danger = true;
+        if(q.avoid_danger) { r.result = 0; r.reason = R_OBJ_DANGER; r.item = item_index; return true; }
+    }
+    bool cont = true;
+    if(typ == 0x19D && ot == 0x19D) // silver serpent: its own next segment
+    {
+        if((int)o.quality == (int)m.quality + 1) { r.result = 0; cont = false; }
+    }
+    else if((!md.normal || (f & 2))
+            && (!md.water || (!((f & 2) && (f & 1)) && !(f3 & 0x10)))
+            && (!md.boat || (!(f & 1) && !(f3 & 0x10)))
+            && (!md.flying || (f & 4) || (o.idx < 0x100 && (type_flags(type_index(ot)) & 0x100)))
+            && (!md.ethereal || o.idx < 0x100))
+    {
+        if(m.status & 0x80) // party member
+        {
+            if(o.idx == q.leader || !q.swap_ok || o.idx >= 0x100 || !(o.status & 0x80)
+               || (o.status & 0x16) || (o.move_flags & 0x10))
+                { r.result = 0; cont = false; }
+            else
+                return false; // a member to swap with: nothing else is checked for it
+        }
+        else if(m.idx < 0x100 && (((ot >= 0x129 && ot <= 0x12C) && o.frame_n < 8) || ot == 0x116 || ot == 0x118)
+                && (md.F & 0x4000))
+            ; // a door-handling type does not count the door as blocking
+        else
+            { r.result = 0; cont = false; }
+    }
+    if(o.idx < 0x100 && o.idx != 0
+       && ((ot != 0x164 && ot != 0x162 && ot != 0x157 && ot != 0x167 && ot != 0x165) || ot == typ))
+        { r.result = 0; r.reason = R_ACTOR; r.item = item_index; return true; }
+    if((f & 4) && (typ == 0x16A || typ == 0x1A8 || typ == 0x19B || typ == 0x1A9))
+        { r.result = 0; cont = false; }
+    if(!cont)
+        { r.reason = R_BLOCKED; r.item = item_index; return true; }
+    return false;
+}
+
 inline Result can_move_to(Tiles &t, const Query &q)
 {
     Result r = { 0, false, R_END, -1 };
-    const Mover &m = q.mover;
-    bool big = (t.flags2(t.obj_tile(m.obj_n, m.frame_n)) & 0xC0) == 0xC0;
-    uint16_t typ = m.obj_n;
-    int ti = type_index(typ);
-    uint16_t F = type_flags(ti);
-    bool flying = F & 0x100;
-    bool boat = (typ == 0x19E || typ == 0x19F);
-    bool water = (F & 0x200) || boat;
-    bool ethereal = F & 0x400;
-    bool normal = (!water && !flying) || ti == 1;
+    Mode md(t, q.mover);
     uint8_t tf1 = t.flags1(q.map_tile);
-    if(typ == 0x168)
+    if(md.typ == 0x168)
         r.result = tf1 & 8;
     else
     {
-        if((normal && !(tf1 & 2)) || (water && (tf1 & 2) && (tf1 & 1)) || (boat && (tf1 & 1))
-           || (flying && !(tf1 & 4)) || ethereal)
+        if((md.normal && !(tf1 & 2)) || (md.water && (tf1 & 2) && (tf1 & 1)) || (md.boat && (tf1 & 1))
+           || (md.flying && !(tf1 & 4)) || md.ethereal)
             r.result = 1;
         if(tf1 & 8)
         {
@@ -138,72 +215,22 @@ inline Result can_move_to(Tiles &t, const Query &q)
     std::vector<int> order; std::vector<uint8_t> dats;
     iterate(t, q, order, dats);
     for(size_t k = 0; k < order.size(); k++)
-    {
-        const Item &o = q.items[order[k]];
-        uint8_t dat = dats[k];
-        if(o.idx == m.idx)
-            continue;
-        uint16_t ot = o.obj_n;
-        if(ot == 0x1A0 && !q.quest)
-            { r.result = 0; r.reason = R_QUEST; r.item = order[k]; return r; }
-        if((typ >= 0x1AA || typ == 0x19C) && o.idx >= 0x100 && ot == typ) // own body parts (0x25F68)
-        {
-            uint8_t mf = t.flags1(t.obj_tile(m.obj_n, m.frame_n));
-            if(((mf & 0x80) && m.y > q.y) || ((mf & 0x40) && m.x < q.x)
-               || ((mf & 0x20) && m.y < q.y) || ((mf & 0x10) && m.x > q.x))
-                continue;
-        }
-        if(typ == 0x162 && (ot == 0xD5 || ot == 0x11A || ot == 0x136)) // mouse: mousehole, bars, portcullis
-            { r.result = 1; continue; }
-        uint16_t tile = t.obj_tile(ot, o.frame_n) - dat;
-        if(big && dat == 0 && (t.flags2(tile) & 0xC0))
-            { r.result = 0; r.reason = R_BIG; r.item = order[k]; return r; }
-        uint8_t f3 = t.flags3(tile);
-        if(normal && (f3 & 4)) // breakthrough
-        {
-            r.result = 1;
-            if(!(f3 & 0x10)) { r.reason = R_BREAKTHROUGH; r.item = order[k]; return r; }
-        }
-        uint8_t f = t.flags1(tile);
-        if(f & 8)
-        {
-            r.danger = true;
-            if(q.avoid_danger) { r.result = 0; r.reason = R_OBJ_DANGER; r.item = order[k]; return r; }
-        }
-        bool cont = true;
-        if(typ == 0x19D && ot == 0x19D) // silver serpent: its own next segment
-        {
-            if((int)o.quality == (int)m.quality + 1) { r.result = 0; cont = false; }
-        }
-        else if((!normal || (f & 2))
-                && (!water || (!((f & 2) && (f & 1)) && !(f3 & 0x10)))
-                && (!boat || (!(f & 1) && !(f3 & 0x10)))
-                && (!flying || (f & 4) || (o.idx < 0x100 && (type_flags(type_index(ot)) & 0x100)))
-                && (!ethereal || o.idx < 0x100))
-        {
-            if(m.status & 0x80) // party member
-            {
-                if(o.idx == q.leader || !q.swap_ok || o.idx >= 0x100 || !(o.status & 0x80)
-                   || (o.status & 0x16) || (o.move_flags & 0x10))
-                    { r.result = 0; cont = false; }
-                else
-                    continue; // a member to swap with: nothing else is checked for it
-            }
-            else if(m.idx < 0x100 && (((ot >= 0x129 && ot <= 0x12C) && o.frame_n < 8) || ot == 0x116 || ot == 0x118)
-                    && (F & 0x4000))
-                ; // a door-handling type does not count the door as blocking
-            else
-                { r.result = 0; cont = false; }
-        }
-        if(o.idx < 0x100 && o.idx != 0
-           && ((ot != 0x164 && ot != 0x162 && ot != 0x157 && ot != 0x167 && ot != 0x165) || ot == typ))
-            { r.result = 0; r.reason = R_ACTOR; r.item = order[k]; return r; }
-        if((f & 4) && (typ == 0x16A || typ == 0x1A8 || typ == 0x19B || typ == 0x1A9))
-            { r.result = 0; cont = false; }
-        if(!cont)
-            { r.reason = R_BLOCKED; r.item = order[k]; return r; }
-    }
+        if(item_step(t, q, md, q.items[order[k]], dats[k], order[k], r))
+            return r;
     return r;
+}
+
+/* nuvie checks the actor on the destination separately (Actor::move -> can_be_passed). This runs the
+ * same per-record test for that one actor only: true when it would make can_move_to return 0. */
+inline bool actor_blocks(Tiles &t, const Mover &mover, const Item &standing, int leader, bool swap_ok, int16_t x, int16_t y)
+{
+    Query q;
+    q.mover = mover; q.x = x; q.y = y; q.map_tile = 0; q.leader = leader;
+    q.quest = true; q.avoid_danger = false; q.swap_ok = swap_ok;
+    Mode md(t, mover);
+    Result r = { 1, false, R_END, -1 };
+    item_step(t, q, md, standing, 0, 0, r);
+    return r.result == 0;
 }
 
 } // namespace U6CanMoveTo

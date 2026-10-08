@@ -45,12 +45,15 @@
 #include "U6ActorTypes.h"
 #include "U6WorkTypes.h"
 #include "Weather.h"
+#include "U6CanMoveTo.h"
+#include "TileManager.h"
 
 U6Actor::U6Actor(Map *m, ObjManager *om, GameClock *c): Actor(m,om,c), actor_type(NULL),
  base_actor_type(NULL)
 {
  walk_frame_inc = 1;
  current_movetype = MOVETYPE_U6_NONE;
+ u6_move_reason = 0;
 }
 
 U6Actor::~U6Actor()
@@ -551,12 +554,26 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
  rel_x = new_x - x;
  rel_y = new_y - y;
 
- if((flags&ACTOR_OPEN_DOORS) && worktype != WORKTYPE_U6_WALK_TO_LOCATION)
-    flags^=ACTOR_OPEN_DOORS; // only use doors when walking to schedule location
+ // [U6 orig] doors are not opened by bumping into them: can_move_to lets door-handling types (flag 0x4000,
+ // [U6 orig] not in the party) through closed doors and u6_door_helper opens/closes them around the step.
+ flags &= ~ACTOR_OPEN_DOORS;
  ret = Actor::move(new_x,new_y,new_z,flags);
+
+ if(ret == false && u6_move_reason == U6CanMoveTo::R_QUEST && player->get_actor() == this)
+ {
+   // [U6 orig] 0x25F42: the barrier message (3D32:0382) when the player is turned back
+   Obj *barrier = obj_manager->get_obj_of_type_from_location(OBJ_U6_QUEST_GATE, new_x, new_y, new_z);
+   if(barrier && usecode)
+     usecode->pass_obj(barrier, this, new_x, new_y);
+ }
 
  if(ret == true)
  {
+   if(!(flags & ACTOR_FORCE_MOVE) && old_pos.z == new_z && abs(rel_x) <= 1 && abs(rel_y) <= 1)
+   {
+     u6_door_helper(old_pos.x, old_pos.y, old_pos.z, true);
+     u6_door_helper(new_x, new_y, new_z, false);
+   }
    if(has_surrounding_objs())
      move_surrounding_objs_relative(rel_x, rel_y);
    
@@ -594,68 +611,92 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
  return ret;
 }
 
+namespace {
+// tile flag access for U6CanMoveTo (original tile numbers, flags as loaded from tileflag)
+struct NuvieU6Tiles : public U6CanMoveTo::Tiles
+{
+    TileManager *tm; ObjManager *om;
+    NuvieU6Tiles() : tm(Game::get_game()->get_tile_manager()), om(Game::get_game()->get_obj_manager()) {}
+    uint8_t flags1(uint16_t t) { return tm->get_original_tile(t)->flags1; }
+    uint8_t flags2(uint16_t t) { return tm->get_original_tile(t)->flags2; }
+    uint8_t flags3(uint16_t t) { return tm->get_original_tile(t)->flags3; }
+    uint16_t obj_tile(uint16_t obj_n, uint8_t frame_n) { return om->get_obj_tile_num(obj_n) + frame_n; }
+};
+
+U6CanMoveTo::Mover u6_mover_record(Actor *a)
+{
+    // nuvie keeps no quality byte for actor records; 0 (it only matters for silver serpent segments,
+    // and a serpent's own segments are off the map while it moves - U6Actor::move)
+    U6CanMoveTo::Mover m = { a->get_actor_num(), a->get_obj_n(), (uint8_t)a->get_frame_n(),
+                             (int16_t)a->get_x(), (int16_t)a->get_y(), a->get_status_flags(), 0 };
+    return m;
+}
+
+int u6_leader_record()
+{
+    Actor *leader = Game::get_game()->get_party()->get_leader_actor();
+    return leader ? leader->get_actor_num() : -1;
+}
+}
+
+/* [U6 orig] can_move_to 0x25D7F (pathfinder/U6CanMoveTo.h, docs/plan/26): the map tile, then every record
+ * on the destination in the original list order - actors first (approximation: the original puts the
+ * record moved last first, and an actor standing there has usually just moved), then the objects from
+ * the end of nuvie's list (= moved last first, then load order), then double-width/-height/2x2 objects
+ * anchored east, south and south-east. Type flags come from the original table (flying, water,
+ * ethereal, door handling), not from nuvie's movetype. avoid_danger = !IGNORE_DANGER (global 3F004),
+ * swap_ok = IGNORE_PARTY_MEMBERS (global 3F002), IGNORE_OTHERS leaves the actors out (nuvie checks them
+ * afterwards with can_be_passed). */
 bool U6Actor::check_move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags)
 {
-// bool ignore_actors = flags & ACTOR_IGNORE_OTHERS;
- Tile *map_tile;
-
- if(Actor::check_move(new_x, new_y, new_z, flags) == false)
-    return false;
-
+ u6_move_reason = U6CanMoveTo::R_END;
  if(obj_n == OBJ_U6_SILVER_SERPENT && check_move_silver_serpent(new_x, new_y) == false)
    return false;
-   
-    switch(current_movetype)
-      {
-       case MOVETYPE_U6_ETHEREAL:
-                                  return true;
-       case MOVETYPE_U6_NONE :
-                               return false;
-       case MOVETYPE_U6_WATER_HIGH : // for HIGH we only want to move to open water.
-                                     // No shorelines.
-                                     map_tile = map->get_tile(new_x, new_y, new_z, MAP_ORIGINAL_TILE);
-                                     if(map_tile->tile_num >= 16 && map_tile->tile_num <= 47)
-                                       return false;
+ if(current_movetype == MOVETYPE_U6_NONE)
+   return false;
 
-                                     if(!map->is_water(new_x, new_y, new_z))
-                                       return false;
-                                     break;
-
-       case MOVETYPE_U6_WATER_LOW : if(!map->is_water(new_x, new_y, new_z))
-                                       return false;
-                                    break;
-
-       case MOVETYPE_U6_AIR_LOW : map_tile = map->get_tile(new_x, new_y, new_z, MAP_ORIGINAL_TILE);
-                                  if(map_tile->flags1 & TILEFLAG_WALL) //low air boundry
-                                    return false;
-
-                                  map_tile = obj_manager->get_obj_tile(new_x, new_y, new_z, false);
-                                  if(map_tile && ((map_tile->flags1 & TILEFLAG_WALL) ||
-                                     (map_tile->flags2 & (TILEFLAG_DOUBLE_WIDTH | TILEFLAG_DOUBLE_HEIGHT)) == (TILEFLAG_DOUBLE_WIDTH | TILEFLAG_DOUBLE_HEIGHT)))
-                                    return false;
-                                  break;
-
-       case MOVETYPE_U6_AIR_HIGH : if(map->is_boundary(new_x, new_y, new_z))
-                                    return false; //FIX for proper air boundary
-                                  break;
-       case MOVETYPE_U6_LAND :
-       default : if(map->is_passable(new_x,new_y,new_z) == false)
-       {
-                    if(obj_n == OBJ_U6_MOUSE // try to go through mousehole
-                       && (obj_manager->get_obj_of_type_from_location(OBJ_U6_MOUSEHOLE,new_x,new_y,new_z) != NULL
-                           || obj_manager->get_obj_of_type_from_location(OBJ_U6_BARS,new_x,new_y,new_z) != NULL
-                           || obj_manager->get_obj_of_type_from_location(OBJ_U6_PORTCULLIS,new_x,new_y,new_z) != NULL))
-                       return(true);
-                    if(obj_n == OBJ_U6_SILVER_SERPENT //silver serpents can crossover themselves
-                       && obj_manager->get_obj_of_type_from_location(OBJ_U6_SILVER_SERPENT,new_x,new_y,new_z) != NULL)
-                       return(true);
-                       
-                    return false;
-       }                 
-
-      }
-
- return(true);
+ NuvieU6Tiles tiles;
+ U6CanMoveTo::Query q;
+ q.mover = u6_mover_record(this);
+ q.x = (int16_t)new_x; q.y = (int16_t)new_y;
+ q.map_tile = map->get_tile(new_x, new_y, new_z, true)->tile_num;
+ q.leader = u6_leader_record();
+ q.quest = Game::get_game()->get_player()->get_quest_flag() != 0;
+ q.avoid_danger = !(flags & ACTOR_IGNORE_DANGER);
+ q.swap_ok = (flags & ACTOR_IGNORE_PARTY_MEMBERS) != 0;
+ const sint8 ax[4] = {0, 1, 0, 1}, ay[4] = {0, 0, 1, 1};
+ for(uint8 a = 0; a < 4; a++)
+ {
+   uint16 x2 = WRAPPED_COORD(new_x + ax[a], new_z), y2 = WRAPPED_COORD(new_y + ay[a], new_z);
+   if(!(flags & ACTOR_IGNORE_OTHERS))
+   {
+     // every actor record on that square; hidden ones (dead, aboard a vehicle) are not on the
+     // original map list (status 0x18 / moved off), so skip them
+     ActorManager *am = Game::get_game()->get_actor_manager();
+     for(uint16 i = 0; i < ACTORMANAGER_MAX_ACTORS; i++)
+     {
+       Actor *other = am->get_actor((uint8)i);
+       if(other == NULL || other == this || !other->is_visible() || other->get_obj_n() == 0)
+         continue;
+       if(other->get_x() != x2 || other->get_y() != y2 || other->get_z() != new_z)
+         continue;
+       U6CanMoveTo::Item it = { other->get_actor_num(), other->get_obj_n(), (uint8_t)other->get_frame_n(), a,
+                                other->get_status_flags(), other->get_movement_flags(), 0 };
+       q.items.push_back(it);
+     }
+   }
+   U6LList *list = obj_manager->get_obj_list(x2, y2, new_z);
+   if(list)
+     for(U6Link *link = list->end(); link != NULL; link = link->prev)
+     {
+       Obj *o = (Obj *)link->data;
+       U6CanMoveTo::Item it = { 0x100, o->obj_n, o->frame_n, a, 0, 0, o->quality };
+       q.items.push_back(it);
+     }
+ }
+ U6CanMoveTo::Result r = U6CanMoveTo::can_move_to(tiles, q);
+ u6_move_reason = r.reason;
+ return r.result != 0;
 }
 
 bool U6Actor::check_move_silver_serpent(uint16 new_x, uint16 new_y)
@@ -1623,10 +1664,49 @@ bool U6Actor::can_twitch()
 	           && is_paralyzed() == false);
 }
 
+/* `this` stands on the square `other` wants to enter. [U6 orig] can_move_to 0x25D7F's per-record test for
+ * this one actor (U6CanMoveTo::actor_blocks): an actor blocks unless it is a bird, mouse, insects,
+ * rabbit or corpser of another type than the mover (0x2625D), or the flying/ethereal rules let the mover
+ * through; the vehicle actor 0 is not an obstacle by itself. Party swaps are handled by the callers
+ * (Player::check_moveRelative, the formation), so the swap flag is off here (step_toward 0x29317 also
+ * runs with it off). */
 bool U6Actor::can_be_passed(Actor *other)
 {
-    U6Actor *other_ = static_cast<U6Actor *>(other);
-    return(Actor::can_be_passed(other_) && other_->current_movetype != current_movetype);
+    NuvieU6Tiles tiles;
+    U6CanMoveTo::Item standing = { id_n, obj_n, (uint8_t)frame_n, 0, status_flags, movement_flags, 0 };
+    return !U6CanMoveTo::actor_blocks(tiles, u6_mover_record(other), standing, u6_leader_record(), false,
+                                      (int16_t)x, (int16_t)y);
+}
+
+bool U6Actor::u6_door_type()
+{
+    int ti = U6CanMoveTo::type_index(obj_n);
+    return ti >= 0 && (U6CanMoveTo::type_flags(ti) & 0x4000);
+}
+
+/* [U6 orig] FUN_25d7_2001 (0x27D71), called by the AI step wrappers 0x29046/0x291E0 around a successful
+ * step: for a door-handling type (flag 0x4000) that is not in the party, the first door 0x129-0x12C in the
+ * square's list gets frame = mode*4 + (frame & 3) (mode 1 closes it on the square being left, mode 0 opens
+ * it on the square entered); passthroughs 0x116/0x118 met before that are used silently (0x35482). */
+void U6Actor::u6_door_helper(uint16 dx, uint16 dy, uint8 dz, bool closing)
+{
+    if(!u6_door_type() || is_in_party())
+        return;
+    U6LList *list = obj_manager->get_obj_list(dx, dy, dz);
+    if(list == NULL)
+        return;
+    for(U6Link *link = list->end(); link != NULL; )
+    {
+        Obj *o = (Obj *)link->data;
+        link = link->prev; // a passthrough moves to another square when used
+        if(o->obj_n >= OBJ_U6_OAKEN_DOOR && o->obj_n <= OBJ_U6_STEEL_DOOR)
+        {
+            o->frame_n = (closing ? 4 : 0) + (o->frame_n & 3);
+            return;
+        }
+        if(o->obj_n == OBJ_U6_V_PASSTHROUGH || o->obj_n == OBJ_U6_H_PASSTHROUGH)
+            usecode->use_obj(o, this); // silent for anyone but the player
+    }
 }
 
 void U6Actor::print()
