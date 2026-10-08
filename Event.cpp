@@ -1541,7 +1541,9 @@ bool Event::u6_container_accepts(Obj *dest, Obj *src) {
  *  else 0x3143B blocked -> "\nBlocked\n" (a cannon 0xDD still turns to (dir >> 1) & 3 when its frame differs
  *    from dir >> 1); else a cannon whose frame differs only turns; else the record is relocated (0x1B26F).
  * Not verified: whether an actor standing on the destination is the square's first record (nuvie never
- * inserts into a container under an actor). */
+ * inserts into a container under an actor) - the shadow model compares the two decisions (plan 28 19.8). */
+static uint16 u6_weight_own(ObjManager *om, Obj *o);
+static uint16 u6_weight_desc(ObjManager *om, Obj *o);
 void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
   Actor *leader = player->get_actor();
   uint16 type = push_actor ? push_actor->get_obj_n() : push_obj->obj_n;
@@ -1566,11 +1568,24 @@ void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
     if (list && list->end())
       dest = (Obj *)list->end()->data;
   }
-  if (push_obj && u6_container_accepts(dest, push_obj) && obj_manager->u6_obj_weight_int(push_obj, true) < 0xFF) {
-    obj_manager->moveto_container(push_obj, dest);
+  // [U6 orig] 0x31693-0x316A5 / 0x3179C: 0x1D8B1 + 0x1D957 as a 16-bit word, signed compare with 0xFF
+  bool light = push_obj && (sint16)(uint16)(u6_weight_own(obj_manager, push_obj) + u6_weight_desc(obj_manager, push_obj)) < 0xFF;
+  bool insert = push_obj && u6_container_accepts(dest, push_obj) && light;
+  // shadow model: the original's own first record at the destination, judged the same way
+  U6ObjListBridge *bridge = U6ObjListBridge::get();
+  bool orig_insert = false;
+  if (push_obj) {
+    Obj *first = NULL;
+    bridge->cmd_move_map_begin(push_obj, to.x, to.y, to.z, &first);
+    orig_insert = u6_container_accepts(first, push_obj) && light;
+  }
+  if (insert) {
+    obj_manager->moveto_container(push_obj, dest, false); // [U6 orig] 0x317A9 0x1B59D: no stacking
+    bridge->cmd_move_map_end(U6OL_MOVE_MAP_INSERT, push_obj, dest, insert, orig_insert, to.x, to.y, to.z);
     return;
   }
   bool turn = push_obj && push_obj->obj_n == OBJ_U6_CANNON && push_obj->frame_n != (dir >> 1);
+  U6ObjListMove kind = U6OL_MOVE_MAP_NONE;
   if (u6_move_dest_blocked(from, dir)) {
     scroll->display_string("\nBlocked\n");
     if (turn)
@@ -1581,7 +1596,10 @@ void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
     push_actor->move(to.x, to.y, to.z, ACTOR_FORCE_MOVE | ACTOR_IGNORE_DANGER);
   } else {
     obj_manager->move(push_obj, to.x, to.y, to.z);
+    kind = U6OL_MOVE_MAP_RELOCATE;
   }
+  if (push_obj)
+    bridge->cmd_move_map_end(kind, push_obj, NULL, insert, orig_insert, to.x, to.y, to.z);
 }
 
 /* [U6 orig] 0x1B687 as cmd_move and 0x30A4E call it, with the masked type (0x31568-0x31571, 0x30A5F):
@@ -1836,8 +1854,13 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
         return;
       }
       bool was_ring = src->is_readied() && src->obj_n == OBJ_U6_INVISIBILITY_RING;
+      U6ObjListBridge::get()->cmd_move_inv_begin(src, owner);
       Obj *part = cls != 0 ? u6_take_units(obj_manager, src, qty) : src;
-      obj_manager->moveto_inventory(part, actor);
+      if (cls != 0)
+        obj_manager->moveto_inventory(part, actor);
+      else
+        actor->inventory_add_object(part, NULL, false); // [U6 orig] 0x31B9D 0x1B59D: no stacking
+      U6ObjListBridge::get()->cmd_move_inv_end(cls != 0 ? U6OL_MOVE_ACTOR_STACK : U6OL_MOVE_ACTOR_OBJ, src, part, actor, NULL, qty, true);
       if (was_ring) // [U6 orig] 0x1E960: the owner loses invisibility whatever else it wears
         owner->set_invisible(false);
     }
@@ -1887,13 +1910,21 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
   // into: 0x1B59D refuses a container moved into its own descendant, the command goes on regardless
   Obj *dest_obj = out_of ? obj->get_container_obj() : obj;
   Actor *dest_actor = (out_of && !dest_obj) ? obj->get_actor_holding_obj() : NULL;
-  if (out_of || !u6_is_inside(obj, src)) {
-    Obj *part = cls != 0 ? u6_take_units(obj_manager, src, qty) : src;
+  U6ObjListBridge::get()->cmd_move_inv_begin(src, owner);
+  bool moved = out_of || !u6_is_inside(obj, src);
+  Obj *part = src;
+  if (moved) {
+    part = cls != 0 ? u6_take_units(obj_manager, src, qty) : src;
     if (dest_obj)
-      obj_manager->moveto_container(part, dest_obj);
-    else if (dest_actor)
-      obj_manager->moveto_inventory(part, dest_actor);
+      obj_manager->moveto_container(part, dest_obj, cls != 0); // [U6 orig] class 0: 0x1B59D, no stacking
+    else if (dest_actor) {
+      if (cls != 0)
+        obj_manager->moveto_inventory(part, dest_actor);
+      else
+        dest_actor->inventory_add_object(part, NULL, false);
+    }
   }
+  U6ObjListBridge::get()->cmd_move_inv_end(cls != 0 ? U6OL_MOVE_CONT_STACK : U6OL_MOVE_CONT_OBJ, src, part, NULL, obj, qty, moved);
   scroll->display_string(obj_manager->look_obj(obj));
   scroll->display_string("\n");
   u6_move_inv_end(true);

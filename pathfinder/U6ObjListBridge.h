@@ -20,6 +20,8 @@ enum U6ObjListTxn { U6OL_NONE = 0, U6OL_MOVE, U6OL_CONSTRUCT, U6OL_EGG, U6OL_MOO
 enum U6ObjListGet { U6OL_GET_STACK, U6OL_GET_TORCH, U6OL_GET_OBJ };
 enum U6ObjListDrop { U6OL_DROP_BREAK_STACK, U6OL_DROP_BREAK_FRAME, U6OL_DROP_BREAK_DELETE, U6OL_DROP_CONT_STACK,
                      U6OL_DROP_CONT_OBJ, U6OL_DROP_MAP_STACK, U6OL_DROP_MAP_OBJ };
+enum U6ObjListMove { U6OL_MOVE_MAP_INSERT, U6OL_MOVE_MAP_RELOCATE, U6OL_MOVE_MAP_NONE,
+                     U6OL_MOVE_ACTOR_STACK, U6OL_MOVE_ACTOR_OBJ, U6OL_MOVE_CONT_STACK, U6OL_MOVE_CONT_OBJ };
 
 class U6ObjListBridge : public U6ObjList::BlockSource
 {
@@ -82,6 +84,15 @@ public:
     // object that now holds the dropped units (the new map copy, the part in the container, or s), first = 0x19C1A
     void cmd_drop_begin(Obj *s, Actor *owner, uint16 qty);
     void cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj *first, int x, int y, int z);
+    // [U6 orig] cmd_move 0x3151B (plan 28 19.8): begin before nuvie changes anything (before u6_take_units).
+    // Map object: cmd_move_map_begin also returns the original's first record at the destination (0x19C1A) as an
+    // Obj (NULL: none, or an actor); the caller judges 0x2F739 on it and reports both decisions on every branch.
+    void cmd_move_map_begin(Obj *src, int x, int y, int z, Obj **first);
+    void cmd_move_map_end(U6ObjListMove kind, Obj *src, Obj *dest, bool nuvie_insert, bool orig_insert, int x, int y, int z);
+    // Inventory: target = the actor (actor kinds) or the selected container (container kinds); moved = nuvie moved
+    // anything (false: the container would go into its own descendant)
+    void cmd_move_inv_begin(Obj *src, Actor *owner);
+    void cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, Actor *target_actor, Obj *target_obj, uint16 qty, bool moved);
     void stop(const std::string &why);
     const std::string &stop_reason() const { return reason; }
 
@@ -115,7 +126,16 @@ private:
     bool allowed(Obj *o);
     void verify();
     static int u6_objw_actor(Actor *a);
-    void bind(int r, Obj *o) { if(r >= 0x100 && r < U6ObjList::N) { rec_obj[r] = o; obj_rec[o] = r; } }
+    // one record <-> one object: drops the record's old object and the object's old record
+    void bind(int r, Obj *o)
+    {
+        if(r < 0x100 || r >= U6ObjList::N) return;
+        Obj *old = rec_obj[r];
+        if(old && old != o) obj_rec.erase(old);
+        std::map<Obj *, int>::iterator it = obj_rec.find(o);
+        if(it != obj_rec.end() && it->second != r && rec_obj[it->second] == o) rec_obj[it->second] = NULL;
+        rec_obj[r] = o; obj_rec[o] = r;
+    }
     std::vector<int> engine_del_actors, model_del_actors;
     std::vector<Obj *> engine_del_objs, model_del_objs, model_del_bodies;
     std::set<Obj *> destroyed_bound;   // bound objects nuvie destroyed; the model must delete their records too
@@ -123,6 +143,10 @@ private:
     // command transaction (cmd_get_*)
     bool cmd_on;
     int cmd_r, cmd_qword, cmd_type, cmd_objw, cmd_owner, cmd_qty;
+    int cmd_first, cmd_parent;                           // cmd_move: 0x19C1A record / the source's parent at begin
+    bool square_loaded(int x, int y, int z);
+    bool model_broken() const { return m->pred_fail || m->ub_events || m->uninit || m->hang; }
+    bool model_deleted_since(size_t ev0, int r) const;
     std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record
     void unbind_obj(Obj *o) { std::map<Obj *, int>::iterator it = obj_rec.find(o); if(it != obj_rec.end()) { if(rec_obj[it->second] == o) rec_obj[it->second] = NULL; obj_rec.erase(it); } }
 };

@@ -25,7 +25,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -580,21 +580,8 @@ bool U6ObjListBridge::model_items(std::vector<U6CanMoveTo::Item> &items, uint16 
         return false;
     ActorManager *am = Game::get_game()->get_actor_manager();
     int mask = z == 0 ? 0x3FF : 0xFF;
-    // only squares whose block / level is loaded: elsewhere the original has no records in memory either
-    for(int a = 0; a < 4; a++)
-    {
-        int qx = (x + (a & 1)) & mask, qy = (y + (a >> 1)) & mask;
-        bool loaded;
-        if(z == 0)
-        {
-            int blk = ((qx >> 7) & 7) + (((qy >> 7) & 7) << 3);
-            loaded = m->win_level == 0 && (m->slots[0] == blk || m->slots[1] == blk || m->slots[2] == blk || m->slots[3] == blk);
-        }
-        else
-            loaded = m->win_level == z;
-        if(!loaded)
-            return false;
-    }
+    if(!square_loaded(x, y, z))
+        return false;
     for(int r = m->first_at(z, y, x, &tf[0x800], &basetile[0]); r >= 0; r = m->next_at())
     {
         int ax = (m->X(r) - x) & mask, ay = (m->Y(r) - y) & mask;
@@ -617,6 +604,28 @@ bool U6ObjListBridge::model_items(std::vector<U6CanMoveTo::Item> &items, uint16 
             U6CanMoveTo::Item it = { r, o->obj_n, o->frame_n, anchor, 0, 0, o->quality };
             items.push_back(it);
         }
+    }
+    return true;
+}
+
+// the square and the three squares whose objects can cover it (0x19C1A anchors) are in loaded blocks / the level:
+// elsewhere the original has no records in memory either
+bool U6ObjListBridge::square_loaded(int x, int y, int z)
+{
+    int mask = z == 0 ? 0x3FF : 0xFF;
+    for(int a = 0; a < 4; a++)
+    {
+        int qx = (x + (a & 1)) & mask, qy = (y + (a >> 1)) & mask;
+        bool loaded;
+        if(z == 0)
+        {
+            int blk = ((qx >> 7) & 7) + (((qy >> 7) & 7) << 3);
+            loaded = m->win_level == 0 && (m->slots[0] == blk || m->slots[1] == blk || m->slots[2] == blk || m->slots[3] == blk);
+        }
+        else
+            loaded = m->win_level == z;
+        if(!loaded)
+            return false;
     }
     return true;
 }
@@ -906,5 +915,237 @@ void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj 
     }
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST drop: kind %d record %d -> %d type %x\n", (int)kind, r, res, t);
+    verify();
+}
+
+bool U6ObjListBridge::model_deleted_since(size_t ev0, int r) const
+{
+    for(size_t e = ev0; e < m->events.size(); e++)
+        if(m->events[e].kind == 'D' && !m->events[e].recs.empty() && m->events[e].recs[0] == r)
+            return true;
+    return false;
+}
+
+/* [U6 orig] cmd_move 0x3151B, a map object (plan 28 19.8): 0x19C1A at the destination, then 0x1B59D(8, f, r) when
+ * 0x2F739(r, f) and the weight < 0xFF, else 0x1B26F unless blocked or a cannon only turns. */
+void U6ObjListBridge::cmd_move_map_begin(Obj *src, int x, int y, int z, Obj **first)
+{
+    cmd_on = false;
+    *first = NULL;
+    if(!shadow)
+        return;
+    cmd_r = obj_record(src);
+    if(cmd_r < 0)
+        { stop("move: the object has no record"); return; }
+    if(!square_loaded(x, y, z))
+        { stop("move: the destination is not in the loaded blocks"); return; }
+    cmd_first = m->first_at(z, y, x, &tf[0x800], &basetile[0]);
+    if(cmd_first >= 0x100)
+    {
+        *first = rec_obj[cmd_first];
+        if(*first == NULL)
+            { stop("move: the original's first record at the destination has no object"); return; }
+    }
+    cmd_objw = m->objw[cmd_r];
+    cmd_type = cmd_objw & 0x3FF;
+    cmd_destroyed.clear();
+    cmd_on = true;
+    txn_begin(U6OL_COMMAND);
+}
+
+void U6ObjListBridge::cmd_move_map_end(U6ObjListMove kind, Obj *src, Obj *dest, bool nuvie_insert, bool orig_insert, int x, int y, int z)
+{
+    if(!cmd_on)
+        return;
+    cmd_on = false;
+    txn_end();
+    if(!shadow)
+        return;
+    char b[220];
+    int r = cmd_r;
+    if(nuvie_insert != orig_insert)
+        { snprintf(b, sizeof(b), "move: nuvie %s the object into a container, the original (first record %d) %s", nuvie_insert ? "puts" : "does not put", cmd_first, orig_insert ? "does" : "does not"); stop(b); return; }
+    if(nuvie_insert && obj_record(dest) != cmd_first)
+        { snprintf(b, sizeof(b), "move: nuvie's container (record %d) is not the original's first record %d", obj_record(dest), cmd_first); stop(b); return; }
+    if(!cmd_destroyed.empty())
+        { stop("move: nuvie destroyed an object while moving one"); return; }
+    if(kind == U6OL_MOVE_MAP_INSERT)
+    {
+        if(m->into_container(8, cmd_first, r) < 0)                          // 0x317A9
+            { stop("move: 0x1B59D refused in the model, nuvie put the object in"); return; }
+    }
+    else if(kind == U6OL_MOVE_MAP_RELOCATE)
+    {
+        if(m->relocate(r, z, y, x) < 0)                                     // 0x318BD
+            { stop("move: 0x1B26F refused in the model, nuvie moved the object"); return; }
+    }
+    bind_events();
+    if(model_broken())
+        { stop("model: broken order / undefined behaviour in a move"); return; }
+    int st = m->flags[r] & 0x18;
+    bool where_ok = src->is_on_map() ? (st == 0 && m->X(r) == src->x && m->Y(r) == src->y && m->Z(r) == src->z)
+                                     : (st == 8 && src->get_container_obj() && m->parent(r) == obj_record(src->get_container_obj()));
+    if((m->objw[r] & 0x3FF) != src->obj_n || !where_ok)
+        { snprintf(b, sizeof(b), "move: result differs (model record %d word %x flags %x at %d,%d,%d; nuvie type %x)", r, m->objw[r], m->flags[r], m->X(r), m->Y(r), m->Z(r), src->obj_n); stop(b); return; }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST move map: kind %d record %d first %d type %x\n", (int)kind, r, cmd_first, cmd_type);
+    verify();
+}
+
+void U6ObjListBridge::cmd_move_inv_begin(Obj *src, Actor *owner)
+{
+    cmd_on = false;
+    if(!shadow)
+        return;
+    cmd_r = obj_record(src);
+    if(cmd_r < 0)
+        { stop("move: the object has no record"); return; }
+    cmd_objw = m->objw[cmd_r];
+    cmd_type = cmd_objw & 0x3FF;
+    cmd_parent = m->parent(cmd_r);
+    cmd_owner = owner->get_actor_num();
+    int cls = m->stack_class(cmd_type);
+    if(cls == 2 && (m->qty[cmd_r] >> 8) != src->quality)
+        { stop("move: quality differs between the model and nuvie"); return; }
+    // a stack type with contents: the original's 0x1AC65 spills them, nuvie moves them along
+    if(cls != 0 && (m->first_child(cmd_r) >= 0 || (src->container && src->container->count() > 0)))
+        { stop("move: a stack object with contents"); return; }
+    cmd_destroyed.clear();
+    cmd_on = true;
+    txn_begin(U6OL_COMMAND);
+}
+
+void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, Actor *target_actor, Obj *target_obj, uint16 qty, bool moved)
+{
+    if(!cmd_on)
+        return;
+    cmd_on = false;
+    txn_end();
+    if(!shadow)
+        return;
+    char b[240];
+    int r = cmd_r, t = cmd_type, cls = m->stack_class(t), res = r;
+    if(m->parent(r) != cmd_parent)
+        { stop("move: the source's parent changed in the model"); return; }
+    // nuvie's deletions: only a merged stack E at the destination (with its record)
+    Obj *E = NULL; int e_rec = -1;
+    for(size_t i = 0; i < cmd_destroyed.size(); i++)
+    {
+        if(cmd_destroyed[i].first == src || cmd_destroyed[i].first == part || E || cmd_destroyed[i].second < 0)
+            { stop("move: nuvie destroyed an unexpected object"); return; }
+        E = cmd_destroyed[i].first; e_rec = cmd_destroyed[i].second;
+    }
+    if(E && cls == 0)
+        { stop("move: nuvie merged a non-stack object"); return; }
+    bool whole = (part == src);
+    // the destination record
+    int dest_r;
+    if(kind == U6OL_MOVE_ACTOR_STACK || kind == U6OL_MOVE_ACTOR_OBJ)
+        dest_r = target_actor->get_actor_num();
+    else
+    {
+        int tr = obj_record(target_obj);
+        if(tr < 0) { stop("move: the target container has no record"); return; }
+        bool out_of = (cmd_parent == tr);                                   // 0x31D2E-: target == parent(source)
+        dest_r = out_of ? m->parent(tr) : tr;                               // 0x31E08 / 0x31ED5
+    }
+    if(kind == U6OL_MOVE_ACTOR_STACK || kind == U6OL_MOVE_CONT_STACK)
+    {
+        int qw;
+        if(kind == U6OL_MOVE_CONT_STACK)
+        {
+            // [U6 orig] 0x31D88-0x31DFB / 0x31E5F-0x31ED2: delete the source if all its units go, else subtract
+            // (class 2: the quantity byte), then qword with the source's quality byte
+            bool all = m->units(r) == qty;
+            if(all != whole)
+                { stop("move: the source stack is gone on one side only"); return; }
+            if(all)
+            {
+                unbind_obj(src);
+                size_t ev0 = m->events.size();
+                if(!m->del(r) || !model_deleted_since(ev0, r))
+                    { stop("move: the original would hang deleting the source stack"); return; }
+                bind_events();
+            }
+            else if(cls == 2)
+                m->qty[r] = (m->qty[r] & 0xFF00) | ((m->qty[r] - qty) & 0xFF);
+            else
+                m->qty[r] = (m->qty[r] - qty) & 0xFFFF;
+            qw = cls == 2 ? ((m->qty[r] & 0xFF00) | (qty & 0xFF)) : qty;
+        }
+        else
+            qw = cls == 2 ? ((m->qty[r] & 0xFF00) | (qty & 0xFF)) : qty;    // 0x31B47-0x31B6C
+        int free_before = m->obj_free_n;
+        res = m->add_stack(qw, t, dest_r);                                  // 0x31B77 / 0x31E10 / 0x31EDD
+        int allocated = free_before - m->obj_free_n;
+        if(res < 0 || model_broken())
+            { stop("move: 0x1B701 failed in the model"); return; }
+        if(E ? !(allocated == 0 && res == e_rec) : allocated != 1)
+            { snprintf(b, sizeof(b), "move: stack merge differs (model record %d, %d new; nuvie merged into record %d)", res, allocated, e_rec); stop(b); return; }
+        if(kind == U6OL_MOVE_ACTOR_STACK)
+        {
+            // [U6 orig] 0x31B8D: subtract from the whole subtree of the source's parent, first match first; nuvie
+            // took the units from the selected stack, so the model must change exactly r
+            std::vector<int> recs, old_w, old_q;
+            for(int i = 0x100; i < U6ObjList::N; i++)
+                if(m->objw[i] && (m->flags[i] & 0x18) && m->is_desc(cmd_parent, i))
+                    { recs.push_back(i); old_w.push_back(m->objw[i]); old_q.push_back(m->qty[i]); }
+            int old_units = m->units(r);
+            if(whole)
+                unbind_obj(src);
+            size_t ev0 = m->events.size();
+            m->subtract(qw, t, cmd_parent);
+            bool r_gone = model_deleted_since(ev0, r);
+            if(model_broken())
+                { stop("model: broken order / undefined behaviour in 0x1B8B8"); return; }
+            for(size_t k = 0; k < recs.size(); k++)
+                if(recs[k] != r && (m->objw[recs[k]] != old_w[k] || m->qty[recs[k]] != old_q[k]))
+                    { snprintf(b, sizeof(b), "move: the original takes the units from record %d, nuvie from record %d", recs[k], r); stop(b); return; }
+            if(r_gone != whole)
+                { stop("move: the source stack is gone on one side only"); return; }
+            bind_events();
+            if(!whole && old_units - m->units(r) != qty)
+                { stop("move: the model took another number of units"); return; }
+        }
+        bind_events();
+        if(E) { unbind_obj(E); destroyed_bound.erase(E); }
+        bind(res, part);
+        if(!whole)
+        {
+            int nq = cls == 4 ? src->qty : (src->qty & 0xFF);
+            if(m->units(r) != nq || (m->objw[r] & 0x3FF) != src->obj_n)
+                { snprintf(b, sizeof(b), "move: remaining units differ (model %d, nuvie %d)", m->units(r), nq); stop(b); return; }
+        }
+    }
+    else
+    {
+        if(E) { stop("move: nuvie merged a non-stack object"); return; }
+        int state = kind == U6OL_MOVE_ACTOR_OBJ ? 0x10 : 8;                // 0x31B9D / 0x31E2B / 0x31EED
+        if(state == 8 && dest_r < 0x100 && moved)
+            { stop("move: the original keeps state 8 under the actor (0x31E2B), nuvie puts the object in the inventory"); return; }
+        int ret = m->into_container(state, dest_r, r);
+        bind_events();
+        if((ret >= 0) != moved)
+            { snprintf(b, sizeof(b), "move: 0x1B59D %s in the model, nuvie %s", ret >= 0 ? "moved the record" : "refused", moved ? "moved the object" : "did not"); stop(b); return; }
+        if(model_broken())
+            { stop("model: broken order / undefined behaviour in a move"); return; }
+    }
+    // the result must be what nuvie holds
+    Obj *o = part;
+    int st = m->flags[res] & 0x18;
+    int units = m->units(res), nq = cls == 4 ? o->qty : cls == 2 ? (o->qty & 0xFF) : 1;
+    bool where_ok;
+    if(o->get_engine_loc() == OBJ_LOC_CONT)
+        where_ok = st == 8 && o->get_container_obj() && m->parent(res) == obj_record(o->get_container_obj());
+    else
+    {
+        Actor *h = o->get_actor_holding_obj();
+        where_ok = h && m->parent(res) == h->get_actor_num() && st == (o->is_readied() ? 0x18 : 0x10);
+    }
+    if((m->objw[res] & 0x3FF) != o->obj_n || (m->objw[res] >> 10) != o->frame_n || units != nq || !where_ok
+       || (cls == 2 && (m->qty[res] >> 8) != o->quality))
+        { snprintf(b, sizeof(b), "move: result differs (model record %d word %x qty %x flags %x parent %d; nuvie type %x frame %d qty %d quality %d)", res, m->objw[res], m->qty[res], m->flags[res], m->parent(res), o->obj_n, o->frame_n, nq, o->quality); stop(b); return; }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST move inv: kind %d record %d -> %d type %x dest %d\n", (int)kind, r, res, t, dest_r);
     verify();
 }
