@@ -452,6 +452,7 @@ void ObjManager::clean()
 
  // remove the temporary object list. The objects were deleted from the surface and dungeon trees.
  temp_obj_list.clear();
+ u6_unloaded.clear();
 
  // [U6 orig] list init 0x1CFDD: no window, no cache yet
  for(int w = 0; w < 4; w++) u6_win_slots[w] = -1;
@@ -1408,6 +1409,7 @@ bool ObjManager::remove_obj_from_map(Obj *obj)
 
   if(obj_list == NULL)
     return false;
+  U6ObjListBridge::get()->hook_map_remove(obj);
   
   obj_list->remove(obj);
   remove_obj(obj);
@@ -1817,6 +1819,7 @@ bool ObjManager::add_obj(Obj *obj, bool addOnTop)
    temp_obj_list_add(obj);
 
  obj->set_on_map(obj_list); //mark object as on map.
+ U6ObjListBridge::get()->hook_map_add(obj);
  
  return true;
 }
@@ -1926,24 +1929,34 @@ iAVLKey ObjManager::get_obj_tree_key(uint16 x, uint16 y, uint8 level)
  * original would unload something and therefore run its cleanup 0x1AE6A around the leader first. */
 bool ObjManager::u6_resident(Obj *o)
 {
- // [U6 orig] only the records of the loaded superchunks (window slots) or of the loaded dungeon level are in
- // [U6 orig] the list; the rest are in (temporary) objblk files and untouched by the cleanup
- if(o->z == 0)
-   {
-    if(u6_win_level != 0) return false;
-    int blk = ((o->x >> 7) & 7) + (((o->y >> 7) & 7) << 3);
-    for(int s = 0; s < 4; s++) if(u6_win_slots[s] == blk) return true;
-    return false;
-   }
- return o->z == u6_win_level;
+ // [U6 orig] a record is in the list unless its block/level was written out (0x1BD48/0x1C473) and not loaded
+ // [U6 orig] again; records put on the map afterwards (spills, creations) are in the list wherever they are
+ return u6_unloaded.find(o) == u6_unloaded.end();
+}
+
+void ObjManager::u6_mark_tree(iAVLTree *t, bool unloaded)
+{
+ iAVLCursor node;
+ for(ObjTreeNode *item = (ObjTreeNode *)iAVLFirst(&node, t); item; item = (ObjTreeNode *)iAVLNext(&node))
+   for(U6Link *link = item->obj_list->start(); link != NULL; link = link->next)
+     {
+      if(unloaded) u6_unloaded.insert((Obj *)link->data);
+      else u6_unloaded.erase((Obj *)link->data);
+     }
 }
 
 void ObjManager::u6_window_step(uint8 z, uint16 y, uint16 x)
 {
  bool clean = false;
  int local_e = 0;
+ if(u6_win_level == -1) // first window after a load: only what this call loads is in the list
+   {
+    u6_unloaded.clear();
+    for(int i = 0; i < 64; i++) u6_mark_tree(surface[i], true);
+    for(int i = 0; i < 5; i++) u6_mark_tree(dungeon[i], true);
+   }
  // [U6 orig] the cleanup around the leader runs before the first unload, with the old window still loaded
- if(u6_win_level > 0 && u6_win_level != z) { u6_cleanup(z, y, x); clean = true; local_e = 1; }
+ if(u6_win_level > 0 && u6_win_level != z) { u6_cleanup(z, y, x); clean = true; local_e = 1; u6_mark_tree(dungeon[u6_win_level - 1], true); }
  int want[4];
  if(z == 0)
    {
@@ -1978,6 +1991,7 @@ void ObjManager::u6_window_step(uint8 z, uint16 y, uint16 x)
         {
          if(local_e == 0) { u6_cleanup(z, y, x); clean = true; }
          local_e++;
+         u6_mark_tree(surface[u6_win_slots[s]], true);
          u6_win_slots[s] = -1;
         }
      }
@@ -1989,8 +2003,11 @@ void ObjManager::u6_window_step(uint8 z, uint16 y, uint16 x)
       if(have) continue;
       int s = 0;
       while(s < 4 && u6_win_slots[s] != -1) s++;
+      u6_mark_tree(surface[want[i]], false);
       if(s < 4) u6_win_slots[s] = want[i]; else u6_win_origin = want[i];
      }
+ else if(z != 0 && u6_win_level != z)
+   u6_mark_tree(dungeon[z - 1], false);
  u6_win_level = z;
  (void)clean;
 }
@@ -2060,6 +2077,8 @@ void ObjManager::u6_cleanup(uint8 z, uint16 cy, uint16 cx)
  * runs the egg selection again with ds:28A0 set. */
 void ObjManager::u6_update(uint16 x, uint16 y, uint8 z, bool teleport)
 {
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ bridge->txn_begin(U6OL_CLEANUP); // the shadow model mirrors this cleanup in leader_update
  u6_window_step(z, y, x);  // (cleans up itself when it would unload)
  sint16 ox = (x - 0x10) & 0x3F8, oy = (y - 0x10) & 0x3F8;
  bool refresh = ox != u6_cache_x || oy != u6_cache_y || z != u6_cache_z;
@@ -2069,7 +2088,8 @@ void ObjManager::u6_update(uint16 x, uint16 y, uint8 z, bool teleport)
     u6_cleanup(z, oy + 0x14, ox + 0x14);
     u6_cache_x = ox; u6_cache_y = oy; u6_cache_z = z;
    }
- U6ObjListBridge::get()->leader_update(x, y, z); // the shadow model does the same window / refresh (plan 28 2a-3a)
+ bridge->txn_end();
+ bridge->leader_update(x, y, z); // the shadow model does the same window / refresh (plan 28 2a-3a)
  if(refresh)
    egg_manager->spawn_eggs(x, y, z, false);
  Game::get_game()->get_weather()->update_moongates();
@@ -2418,6 +2438,9 @@ Obj *new_obj(uint16 obj_n, uint8 frame_n, uint16 x, uint16 y, uint16 z)
 
 void delete_obj(Obj *obj)
 {
+ if(Game::get_game() && Game::get_game()->get_obj_manager())
+   Game::get_game()->get_obj_manager()->u6_forget(obj);
+ U6ObjListBridge::get()->hook_destroy(obj);
  U6Link *link;
 
  if(obj->is_script_obj() == false)

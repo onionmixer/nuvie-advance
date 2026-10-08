@@ -54,6 +54,7 @@
 #include "CommandBar.h"
 
 #include "U6UseCode.h"
+#include "U6ObjListBridge.h"
 #include "U6ObjectTypes.h"
 #include "U6WorkTypes.h"
 
@@ -683,6 +684,7 @@ bool U6UseCode::use_switch(Obj *obj, UseCodeEvent ev)
      }
     else //delete barrier object.
      {
+      U6ObjListBridge::get()->hook_unsupported("switch barrier (direct list removal)");
       obj_list->remove(portc_obj);
       delete_obj(portc_obj);
      }

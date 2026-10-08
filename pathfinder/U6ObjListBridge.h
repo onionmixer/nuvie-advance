@@ -12,6 +12,9 @@
 
 class Obj;
 class NuvieIO;
+class Actor;
+
+enum U6ObjListTxn { U6OL_NONE = 0, U6OL_MOVE, U6OL_CONSTRUCT, U6OL_EGG, U6OL_MOONGATE, U6OL_CLEANUP };
 
 class U6ObjListBridge : public U6ObjList::BlockSource
 {
@@ -31,6 +34,35 @@ public:
     void note_engine_delete_actor(int id) { if(shadow) engine_del_actors.push_back(id); }
     void note_engine_delete_obj(Obj *o) { if(shadow) engine_del_objs.push_back(o); }
     void leader_update(uint16 x, uint16 y, uint8 z);
+
+    // transactions: structural changes inside one are expected (and mirrored by the code that opened it);
+    // outside any, the shadow stops
+    void txn_begin(U6ObjListTxn kind, Actor *a = NULL);
+    void txn_end();
+    // hooks from the engine's structural operations
+    void hook_map_add(Obj *o);
+    void hook_map_remove(Obj *o);
+    void hook_inv_add(Actor *a, Obj *o, Obj *container);
+    void hook_inv_remove(Actor *a, Obj *o);
+    void hook_cont_add(Obj *container, Obj *o);
+    void hook_cont_remove(Obj *container, Obj *o);
+    void hook_destroy(Obj *o);
+    void hook_unsupported(const char *what) { if(shadow) stop(std::string("not translated yet: ") + what); }
+    void hook_actor_free() { if(shadow && txns.empty()) stop("a temporary actor was freed outside a translated operation"); }
+    // monster constructor (ActorManager::create_temp_actor = 0x363E9): begin after the record is taken, end after Lua
+    void construct_begin(Actor *a, bool from_egg);
+    void construct_end(Actor *a);
+    // actor relocation (U6Actor::move succeeded = 0x1B26F)
+    void actor_moved(Actor *a);
+    // egg hatching (U6EggHatch host) and moongates
+    void mirror_create_on_map(Obj *o, int z, int y, int x, int q, int f, int w);
+    void mirror_delete(int actor_id, Obj *o);
+    void mirror_relocate_obj(Obj *o);
+    void mirror_objw(int actor_id, Obj *o, int w);
+    void mirror_clear_temporary(Obj *o);
+    void mirror_quality(int actor_id, Obj *o, int q);
+    void mirror_alignment(int actor_id, int bits);
+    void mirror_egg_hatched(Obj *egg);
     void stop(const std::string &why);
     const std::string &stop_reason() const { return reason; }
 
@@ -56,6 +88,14 @@ private:
     std::map<int, std::vector<Obj *> > blk_objs;               // block -> Obj* by ordinal (file, or last unload)
     std::vector<Obj *> rec_obj;                                // record -> Obj* (objects only)
     std::map<Obj *, int> obj_rec;
+    struct Txn { U6ObjListTxn kind; Actor *actor; };
+    std::vector<Txn> txns;
+    struct Item { Obj *obj; Obj *parent; uint8 status; };
+    Actor *con_actor; bool con_egg; std::vector<Item> con_items; std::vector<Obj *> con_map_added;
+    bool in_txn(U6ObjListTxn k) const { for(size_t i = 0; i < txns.size(); i++) if(txns[i].kind == k) return true; return false; }
+    bool allowed(Obj *o);
+    static int u6_objw_actor(Actor *a);
+    void bind(int r, Obj *o) { if(r >= 0x100 && r < U6ObjList::N) { rec_obj[r] = o; obj_rec[o] = r; } }
     std::vector<int> engine_del_actors, model_del_actors;
     std::vector<Obj *> engine_del_objs, model_del_objs;
     int updates;

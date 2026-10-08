@@ -32,6 +32,7 @@
 #include "U6AStarPath.h"
 #include "MsgScroll.h"
 #include "U6Actor.h"
+#include "U6ObjListBridge.h"
 
 #include "Party.h"
 #include "ActorManager.h"
@@ -542,7 +543,20 @@ void U6Actor::clear()
 
 
 
+/* [U6 orig] the shadow list model (plan 28 2a-3a) relocates the actor's record (0x1B26F with its body helpers)
+ * after every successful move; lifting and re-adding the own body objects inside the move is expected */
 bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags)
+{
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ bridge->txn_begin(U6OL_MOVE, this);
+ bool ret = u6_move_inner(new_x, new_y, new_z, flags);
+ bridge->txn_end();
+ if(ret)
+   bridge->actor_moved(this);
+ return ret;
+}
+
+bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags)
 {
  assert(new_z < 6);
 
@@ -1648,6 +1662,7 @@ inline void U6Actor::init_surrounding_obj(uint16 x, uint16 y, uint8 z, uint16 ac
 
 void U6Actor::die(bool create_body)
 {
+ U6ObjListBridge::get()->hook_unsupported("death");
  Game *game = Game::get_game();
  Party *party = game->get_party();
  Player *player = game->get_player();

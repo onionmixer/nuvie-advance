@@ -10,8 +10,11 @@
 #include "NuvieIO.h"
 #include "NuvieIOFile.h"
 #include "U6misc.h"
+#include "Actor.h"
+#include "U6objects.h"
 #include "U6ObjListBridge.h"
 #include <algorithm>
+#include <list>
 
 U6ObjListBridge *U6ObjListBridge::get()
 {
@@ -21,7 +24,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : m(NULL), capture_on(false), shadow(false), cur_blk(-1), updates(0)
+U6ObjListBridge::U6ObjListBridge() : m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -29,6 +32,7 @@ U6ObjListBridge::U6ObjListBridge() : m(NULL), capture_on(false), shadow(false), 
 void U6ObjListBridge::reset()
 {
     shadow = false; capture_on = false; cur_blk = -1; updates = 0;
+    txns.clear(); con_actor = NULL; con_items.clear(); con_map_added.clear();
     reason.clear();
     engine_del_actors.clear(); engine_del_objs.clear(); model_del_actors.clear(); model_del_objs.clear();
     raw_blocks.clear(); blk_objs.clear(); obj_rec.clear();
@@ -166,6 +170,8 @@ void U6ObjListBridge::bind_events()
             if(r >= 0 && r < 0x100) model_del_actors.push_back(r);
             int t = ev.recs.size() > 1 ? ev.recs[1] : 0;
             bool body = r >= 0x100 && (t == 0x19B || t == 0x1A9 || t == 0x19D || t > 0x1A9);   // large-body parts
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST model deleted record %d type %x flags %x at %d,%d,%d%s%s\n", r, t, m->flags[r], m->X(r), m->Y(r), m->Z(r), body ? " (body)" : "", rec_obj[r] ? "" : " (no object bound)");
             if(r >= 0 && r < U6ObjList::N && rec_obj[r])
             {
                 if(!body) model_del_objs.push_back(rec_obj[r]);   // (nuvie's U6Actor::clear deletes the bodies)
@@ -230,4 +236,314 @@ void U6ObjListBridge::dump(const char *tag)
     sint32 g[7] = { m->actor_free, m->actor_free_n, m->obj_free, m->obj_free_n, m->bdd8, m->bbc8, m->bbca };
     for(int i = 0; i < 7; i++) { uint32 v = (uint32)g[i]; uint8 b[4] = { (uint8)v, (uint8)(v >> 8), (uint8)(v >> 16), (uint8)(v >> 24) }; fwrite(b, 1, 4, f); }
     fclose(f);
+}
+
+// ---- transactions and hooks ---------------------------------------------------------------------------------
+
+void U6ObjListBridge::txn_begin(U6ObjListTxn kind, Actor *a)
+{
+    Txn t; t.kind = kind; t.actor = a;
+    txns.push_back(t);
+}
+
+void U6ObjListBridge::txn_end()
+{
+    if(!txns.empty())
+        txns.pop_back();
+}
+
+/* inside an egg hatch, a construction, the moongate update or the cleanup every structural change is part of the
+ * operation the transaction mirrors; inside a bare move only the moving actor's own body objects may be lifted */
+bool U6ObjListBridge::allowed(Obj *o)
+{
+    if(txns.empty())
+        return false;
+    for(size_t i = 0; i < txns.size(); i++)
+        if(txns[i].kind != U6OL_MOVE)
+            return true;
+    Actor *a = txns.back().actor;
+    std::list<Obj *> *l = a ? a->get_surrounding_obj_list() : NULL;
+    if(l)
+        for(std::list<Obj *>::iterator it = l->begin(); it != l->end(); it++)
+            if(*it == o)
+                return true;
+    return false;
+}
+
+void U6ObjListBridge::hook_map_add(Obj *o)
+{
+    if(!shadow)
+        return;
+    if(con_actor)
+        con_map_added.push_back(o);
+    if(in_txn(U6OL_MOONGATE) && o->obj_n == 0x55 && obj_record(o) < 0)
+    {
+        // [U6 orig] 0x131CA creates a missing gate with 0x1A867(z, y, x, 0, 0, 0x455)
+        mirror_create_on_map(o, o->z, o->y, o->x, 0, 0, 0x455);
+        return;
+    }
+    if(!allowed(o))
+        stop("an object was put on the map outside a translated operation");
+}
+
+void U6ObjListBridge::hook_map_remove(Obj *o)
+{
+    if(!shadow)
+        return;
+    if(in_txn(U6OL_MOONGATE) && o->obj_n == 0x55)
+    {
+        int r = obj_record(o);
+        if(r < 0 || m->find_type(o->y, o->x, 0x55) != r)
+            { stop("moongate: nuvie removed another gate record than 0x131CA would"); return; }
+        m->del(r);
+        bind_events();
+        return;
+    }
+    if(!allowed(o))
+        stop("an object was taken off the map outside a translated operation");
+}
+
+void U6ObjListBridge::hook_inv_add(Actor *a, Obj *o, Obj *container)
+{
+    if(!shadow)
+        return;
+    if(con_actor && a == con_actor && container == NULL)
+        { Item it = { o, NULL, o->status }; con_items.push_back(it); }
+    if(!allowed(o))
+        stop("an inventory add outside a translated operation");
+}
+
+void U6ObjListBridge::hook_cont_add(Obj *container, Obj *o)
+{
+    if(!shadow)
+        return;
+    if(con_actor)
+        for(size_t i = 0; i < con_items.size(); i++)
+            if(con_items[i].obj == container)
+                { Item it = { o, container, o->status }; con_items.push_back(it); break; }
+    if(!allowed(o))
+        stop("a container add outside a translated operation");
+}
+
+void U6ObjListBridge::hook_inv_remove(Actor *a, Obj *o)
+{
+    if(shadow && !allowed(o))
+        stop("an inventory remove outside a translated operation");
+}
+
+void U6ObjListBridge::hook_cont_remove(Obj *container, Obj *o)
+{
+    if(shadow && !allowed(o))
+        stop("a container remove outside a translated operation");
+}
+
+void U6ObjListBridge::hook_destroy(Obj *o)
+{
+    // the binding stays until the model's own delete event (the cleanup compares pointers after nuvie freed them)
+    if(shadow && obj_record(o) >= 0 && !allowed(o))
+        stop("a bound object was destroyed outside a translated operation");
+}
+
+static int u6_objw(Obj *o) { return (o->obj_n & 0x3FF) | ((o->frame_n & 0x3F) << 10); }
+static int u6_qword(Obj *o) { return o->obj_n == 0x58 ? (o->qty & 0xFFFF) : ((o->qty & 0xFF) | ((o->quality & 0xFF) << 8)); }
+
+/* [U6 orig] 0x363E9: 0x1AA00 takes the head of the actor free chain - nuvie's number must be the same */
+void U6ObjListBridge::construct_begin(Actor *a, bool from_egg)
+{
+    if(!shadow)
+        return;
+    if(con_actor)
+        { stop("a monster constructed while constructing another (non-egg tangle vines)"); return; }
+    uint16 t = a->get_obj_n();
+    if(!from_egg && (t == 0x19D || t == 0x16D))
+        { stop("silver serpent / tangle vine pod created outside egg hatching"); return; }
+    if((a->get_x() == 0 || a->get_y() == 0) && (t == 0x19B || t == 0x176 || t >= 0x1AA))
+        { stop("large monster created at coordinate 0 (nuvie makes no body there)"); return; }
+    if(m->actor_free != a->get_actor_num())
+        { stop("temporary actor number differs from the original free chain"); return; }
+    int r = m->create_actor(a->get_z(), a->get_y(), a->get_x(), t);
+    if(r != a->get_actor_num())
+        { stop("model create_actor failed"); return; }
+    con_actor = a; con_egg = from_egg; con_items.clear(); con_map_added.clear();
+    txn_begin(U6OL_CONSTRUCT, a);
+}
+
+/* [U6 orig] 0x363E9 after 0x1AA00: the body records (dragon N,S,W,E / hydra direction 0..7 / split body east, temp
+ * bit cleared), then 0x3600E's equipment, each 0x1A968 right after its parent - in nuvie's creation order */
+void U6ObjListBridge::construct_end(Actor *a)
+{
+    if(con_actor != a)
+        return;
+    txn_end();
+    con_actor = NULL;
+    if(!shadow)
+        return;
+    uint16 t = a->get_obj_n();
+    std::vector<std::pair<int, int> > off;
+    static const int dx8[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy8[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+    if(t == 0x19B) { off.push_back(std::make_pair(0, -1)); off.push_back(std::make_pair(0, 1)); off.push_back(std::make_pair(-1, 0)); off.push_back(std::make_pair(1, 0)); }
+    else if(t == 0x176) { for(int d = 0; d < 8; d++) off.push_back(std::make_pair(dx8[d], dy8[d])); }
+    else if(t >= 0x1AA) off.push_back(std::make_pair(1, 0));
+    std::list<Obj *> *l = a->get_surrounding_obj_list();
+    std::vector<Obj *> bodies;
+    if(l) bodies.assign(l->begin(), l->end());
+    if(bodies.size() != off.size())
+        { stop("constructed monster: nuvie's body count differs from 0x363E9"); return; }
+    int mask = a->get_z() == 0 ? 0x3FF : 0xFF;
+    std::vector<bool> used(bodies.size(), false);
+    for(size_t k = 0; k < off.size(); k++)
+    {
+        int bx = (a->get_x() + off[k].first) & mask, by = (a->get_y() + off[k].second) & mask;
+        int found = -1;
+        for(size_t i = 0; i < bodies.size(); i++)
+            if(!used[i] && bodies[i]->x == bx && bodies[i]->y == by && bodies[i]->z == a->get_z()) { found = (int)i; break; }
+        if(found < 0)
+            { stop("constructed monster: a body is not where 0x363E9 puts it"); return; }
+        bool fresh = false;
+        for(size_t i = 0; i < con_map_added.size(); i++) if(con_map_added[i] == bodies[found]) fresh = true;
+        if(!fresh)
+            { stop("constructed monster: nuvie reused an existing object as body (0x363E9 always creates one)"); return; }
+        used[found] = true;
+        int r = m->create_on_map(a->get_z(), by, bx, 0, 1, u6_objw(bodies[found]));
+        if(r < 0) { stop("model: no free record for a body"); return; }
+        m->flags[r] &= 0xDF;
+        bind(r, bodies[found]);
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST construct %d: body record %d type %x\n", a->get_actor_num(), r, bodies[found]->obj_n);
+    }
+    for(size_t i = 0; i < con_items.size(); i++)
+    {
+        const Item &it = con_items[i];
+        int par = it.parent ? obj_record(it.parent) : a->get_actor_num();
+        if(par < 0) { stop("constructed monster: equipment container without a record"); return; }
+        int r = m->create_in(par, u6_qword(it.obj), it.status & 0xDF, u6_objw(it.obj));
+        if(r < 0) { stop("model: no free record for equipment"); return; }
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST construct %d: item record %d type %x parent %d\n", a->get_actor_num(), r, it.obj->obj_n, par);
+        bind(r, it.obj);
+    }
+    con_items.clear(); con_map_added.clear();
+}
+
+/* [U6 orig] 0x1B26F for a moved actor: the model moves the head and, through 0x1A62D / 0x1A17E, its body records;
+ * afterwards nuvie's body objects are re-bound to the model's records (a serpent's segment records rotate: the
+ * tail record becomes the first segment, sequence numbers shift by one) */
+void U6ObjListBridge::actor_moved(Actor *a)
+{
+    if(!shadow)
+        return;
+    int id = a->get_actor_num();
+    if(id == 0 || a->get_obj_n() == 0)
+        { stop("vehicle actor / actor without a type moved"); return; }
+    m->objw[id] = u6_objw_actor(a);
+    std::list<Obj *> *l = a->get_surrounding_obj_list();
+    std::vector<Obj *> bodies;
+    if(l) bodies.assign(l->begin(), l->end());
+    std::vector<int> recs;
+    for(size_t i = 0; i < bodies.size(); i++)
+    {
+        int r = obj_record(bodies[i]);
+        if(r < 0) { stop("a moved actor's body object has no record"); return; }
+        m->objw[r] = u6_objw(bodies[i]);   // frames (direction) are nuvie's payload
+        recs.push_back(r);
+    }
+    int ret = m->relocate(id, a->get_z(), a->get_y(), a->get_x());
+    bind_events();
+    if(ret < 0)
+        { stop("the model refused a relocation nuvie made"); return; }
+    if(m->pred_fail || m->ub_events || m->uninit)
+        { stop("model: broken order / undefined behaviour in a relocation"); return; }
+    if(bodies.empty())
+        return;
+    if(a->get_obj_n() == 0x19D)
+    {
+        int hs = m->qty[id] >> 8;
+        std::vector<int> bys(bodies.size(), -1);
+        for(size_t i = 0; i < recs.size(); i++)
+        {
+            int k = (m->qty[recs[i]] >> 8) - hs - 1;
+            if(k < 0 || k >= (int)bys.size() || bys[k] >= 0) { stop("serpent: segment sequence numbers not as expected"); return; }
+            bys[k] = recs[i];
+        }
+        for(size_t i = 0; i < bodies.size(); i++) bind(bys[i], bodies[i]);
+    }
+    for(size_t i = 0; i < bodies.size(); i++)
+    {
+        int r = obj_record(bodies[i]);
+        if(m->X(r) != bodies[i]->x || m->Y(r) != bodies[i]->y || m->Z(r) != bodies[i]->z)
+        {
+            // another body record of the same actor may have landed there (same type / frames)
+            int sw = -1;
+            for(size_t j = 0; j < recs.size(); j++)
+                if(m->X(recs[j]) == bodies[i]->x && m->Y(recs[j]) == bodies[i]->y && m->Z(recs[j]) == bodies[i]->z) sw = recs[j];
+            if(sw < 0) { stop("a body object is not where the model moved its record"); return; }
+            Obj *other = rec_obj[sw];
+            bind(sw, bodies[i]);
+            if(other && other != bodies[i]) bind(r, other);
+        }
+    }
+}
+
+int U6ObjListBridge::u6_objw_actor(Actor *a) { return (a->get_obj_n() & 0x3FF) | ((a->get_frame_n() & 0x3F) << 10); }
+
+void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, int f, int w)
+{
+    if(!shadow) return;
+    int r = m->create_on_map(z, y, x, q, f, w);
+    if(r < 0) { stop("model: no free record"); return; }
+    bind(r, o);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST created record %d type %x at %d,%d,%d\n", r, w & 0x3FF, x, y, z);
+}
+
+void U6ObjListBridge::mirror_delete(int actor_id, Obj *o)
+{
+    if(!shadow) return;
+    int r = actor_id >= 0 ? actor_id : obj_record(o);
+    if(r < 0) { stop("delete of a record the model does not know"); return; }
+    m->del(r);
+    bind_events();
+}
+
+void U6ObjListBridge::mirror_relocate_obj(Obj *o)
+{
+    if(!shadow) return;
+    int r = obj_record(o);
+    if(r < 0 || m->relocate(r, o->z, o->y, o->x) < 0) { stop("object relocation not mirrored"); return; }
+    bind_events();
+}
+
+void U6ObjListBridge::mirror_objw(int actor_id, Obj *o, int w)
+{
+    if(!shadow) return;
+    int r = actor_id >= 0 ? actor_id : obj_record(o);
+    if(r >= 0) m->objw[r] = w & 0xFFFF;
+}
+
+void U6ObjListBridge::mirror_clear_temporary(Obj *o)
+{
+    if(!shadow) return;
+    int r = obj_record(o);
+    if(r >= 0) m->flags[r] &= 0xDF;
+}
+
+void U6ObjListBridge::mirror_quality(int actor_id, Obj *o, int q)
+{
+    if(!shadow) return;
+    int r = actor_id >= 0 ? actor_id : obj_record(o);
+    if(r >= 0) m->qty[r] = (m->qty[r] & 0xFF) | ((q & 0xFF) << 8);
+}
+
+void U6ObjListBridge::mirror_alignment(int actor_id, int bits)
+{
+    if(!shadow || actor_id < 0 || actor_id > 0xFF) return;
+    m->astat[actor_id] = (m->astat[actor_id] & 0x9F) | (bits & 0xFF);
+}
+
+void U6ObjListBridge::mirror_egg_hatched(Obj *egg)
+{
+    if(!shadow) return;
+    int r = obj_record(egg);
+    if(r < 0) { stop("hatched egg without a record"); return; }
+    m->flags[r] |= 0x42;
 }

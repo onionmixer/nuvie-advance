@@ -32,6 +32,7 @@
 #include "U6misc.h"
 #include "U6LList.h"
 #include "Weather.h"
+#include "U6ObjListBridge.h"
 #include "Game.h"
 #include "GameClock.h"
 #include "Objlist.h"
@@ -100,7 +101,9 @@ bool Weather::set_moonstone(uint8 moonstone,MapCoord where)
 
 void Weather::update_moongates()
 {
+	U6ObjListBridge::get()->txn_begin(U6OL_MOONGATE); // [U6 orig] 0x131CA: gates created/deleted are mirrored in the shadow list model
 	Game::get_game()->get_script()->call_update_moongates(is_moon_visible());
+	U6ObjListBridge::get()->txn_end();
 }
 
 uint8 Weather::load_wind(NuvieIO *objlist)

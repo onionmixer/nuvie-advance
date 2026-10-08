@@ -28,6 +28,7 @@
 #include "ActorManager.h"
 #include "Actor.h"
 #include "UseCode.h"
+#include "U6ObjListBridge.h"
 #include "MapWindow.h"
 #include "Script.h"
 #include "Event.h"
@@ -220,6 +221,7 @@ Obj *UseCode::get_obj_from_container(Obj *obj)
     if(obj->container && obj->container->end())
     {
         temp_obj = (Obj *)obj->container->end()->data;
+        U6ObjListBridge::get()->hook_unsupported("container search (direct list removal)");
         obj->container->remove(temp_obj); // a pop_back() may be more efficient
         return(temp_obj);
     }

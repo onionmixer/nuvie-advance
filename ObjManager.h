@@ -25,6 +25,7 @@
  */
 
 #include <list>
+#include <set>
 #include <cstring>
 #include "iAVLTree.h"
 #include "TileManager.h"
@@ -102,6 +103,13 @@ class ObjManager
  uint16 u6_coord_mask;
  void u6_window_step(uint8 z, uint16 y, uint16 x);
  bool u6_resident(Obj *o);
+ // [U6 orig] map objects whose records are not in the original's list (their block / level was written out to an
+ // objblk file and not loaded again); anything put on the map later is in the list wherever it is
+ std::set<Obj *> u6_unloaded;
+ void u6_mark_tree(iAVLTree *t, bool unloaded);
+ public:
+ void u6_forget(Obj *o) { u6_unloaded.erase(o); }
+ protected:
  std::list<Obj *> tile_obj_list; // SE single instance 'map tile' objects
  uint16 last_obj_blk_x, last_obj_blk_y;
  uint8 last_obj_blk_z;

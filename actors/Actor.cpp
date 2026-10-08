@@ -39,6 +39,7 @@
 #include "Converse.h"
 #include "Effect.h"
 #include "Actor.h"
+#include "U6ObjListBridge.h"
 #include "Script.h"
 #include "Event.h"
 #include "U6Actor.h"
@@ -130,6 +131,7 @@ bool Actor::init(uint8 obj_status)
 
 void Actor::init_from_obj(Obj *obj, bool change_base_obj)
 {
+ U6ObjListBridge::get()->hook_unsupported("actor made from an object (vehicle, horse, morph)");
  x = obj->x;
  y = obj->y;
  z = obj->z;
@@ -905,6 +907,7 @@ const CombatType *Actor::inventory_get_readied_object_combat_type(uint8 location
 
 bool Actor::inventory_add_object(Obj *obj, Obj *container, bool stack)
 {
+ U6ObjListBridge::get()->hook_inv_add(this, obj, container);
  obj_manager->unlink_from_engine(obj);
  U6LList *inventory = get_inventory_list(), *add_to = inventory;
 
@@ -1008,6 +1011,7 @@ void Actor::inventory_del_all_objs()
 
 bool Actor::inventory_remove_obj(Obj *obj, bool run_usecode)
 {
+ U6ObjListBridge::get()->hook_inv_remove(this, obj);
  U6LList *inventory;
  Obj *container = NULL;
   
@@ -1791,6 +1795,7 @@ void Actor::die(bool create_body)
 
 void Actor::resurrect(MapCoord new_position, Obj *body_obj)
 {
+	U6ObjListBridge::get()->hook_unsupported("resurrection");
 	U6Link *link;
 	bool remove_obj = false;
 

@@ -937,6 +937,7 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
    actor->combat_target = actor->id_n; // no combat target (self)
    actor->alignment = ACTOR_ALIGNMENT_NEUTRAL;
 
+   U6ObjListBridge::get()->construct_begin(actor, from_egg); // [U6 orig] 0x363E9 (shadow list model, plan 28 2a-3a)
    actor->init(obj_status);
 
    Game::get_game()->get_script()->call_actor_init(actor, alignment, from_egg);
@@ -947,6 +948,7 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
    //if(worktype != 0)
     actor->set_worktype(worktype);
    actor->show();
+   U6ObjListBridge::get()->construct_end(actor);
 
    DEBUG(0,LEVEL_INFORMATIONAL,"Adding Temp Actor #%d: %s (%x,%x,%x).\n", actor->id_n,tile_manager->lookAtTile(obj_manager->get_obj_tile_num(actor->obj_n)+actor->frame_n,0,false),actor->x,actor->y,actor->z);
 
@@ -1099,6 +1101,7 @@ void ActorManager::clean_temp_actors_from_area(uint16 x, uint16 y)
 
 inline void ActorManager::clean_temp_actor(Actor *actor)
 {
+ U6ObjListBridge::get()->hook_actor_free();
  // [U6 orig] 0x1AC65: a freed actor record goes to the head of the free chain
  if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && actor->id_n >= 0xE0 && actor->obj_n != 0)
    {

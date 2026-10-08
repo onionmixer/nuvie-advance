@@ -42,6 +42,7 @@
 #include "Player.h"
 #include "U6Actor.h"
 #include "U6EggHatch.h"
+#include "U6ObjListBridge.h"
 #include <algorithm>
 #include <vector>
 
@@ -161,6 +162,7 @@ struct NuvieEggHost : public U6EggHatch::Host
         if(o->obj_n == OBJ_U6_SILVER_SERPENT && A(q & 0xFF)) // a body segment: qty = actor, quality = segment number
             A(q & 0xFF)->add_surrounding_obj(o);
         objs.push_back(o);
+        U6ObjListBridge::get()->mirror_create_on_map(o, z, y, x, q, f, w);
         return 0x100 + (int)objs.size() - 1;
     }
     int create_monster(int z, int y, int x, int tf)
@@ -181,6 +183,7 @@ struct NuvieEggHost : public U6EggHatch::Host
     }
     void destroy(int id)
     {
+        U6ObjListBridge::get()->mirror_delete(A(id) ? id : -1, A(id) ? NULL : O(id));
         Actor *a = A(id);
         if(a)
         {
@@ -227,7 +230,7 @@ struct NuvieEggHost : public U6EggHatch::Host
             return;
         }
         Obj *o = O(id);
-        if(o) om->move(o, (uint16)(x & m), (uint16)(y & m), (uint8)z);
+        if(o) { om->move(o, (uint16)(x & m), (uint16)(y & m), (uint8)z); U6ObjListBridge::get()->mirror_relocate_obj(o); }
     }
     int objw(int id)
     {
@@ -236,6 +239,7 @@ struct NuvieEggHost : public U6EggHatch::Host
     }
     void set_objw(int id, int w)
     {
+        U6ObjListBridge::get()->mirror_objw(A(id) ? id : -1, A(id) ? NULL : O(id), w);
         if(A(id)) { A(id)->set_frame_n((uint16)((w >> 10) & 0x3F)); return; }
         Obj *o = O(id); if(o) o->frame_n = (w >> 10) & 0x3F;
     }
@@ -243,15 +247,16 @@ struct NuvieEggHost : public U6EggHatch::Host
     {
         Obj *o = O(id);
         if(o && o->is_temporary()) { o->set_temporary(false); om->temp_obj_list_remove(o); }
+        if(o) U6ObjListBridge::get()->mirror_clear_temporary(o);
     }
-    void set_quality(int id, int q) { Obj *o = O(id); if(o) o->quality = q & 0xFF; }
+    void set_quality(int id, int q) { U6ObjListBridge::get()->mirror_quality(A(id) ? id : -1, A(id) ? NULL : O(id), q); Obj *o = O(id); if(o) o->quality = q & 0xFF; }
     int alignment_bits(int id)
     {
         Actor *a = A(id);
         if(!a || a->get_alignment() == ACTOR_ALIGNMENT_DEFAULT) return 0;
         return ((a->get_alignment() - 1) & 3) << 5;
     }
-    void set_alignment_bits(int id, int bits) { if(A(id)) A(id)->set_alignment((uint8)(((bits & 0x60) >> 5) + 1)); }
+    void set_alignment_bits(int id, int bits) { U6ObjListBridge::get()->mirror_alignment(id, bits); if(A(id)) A(id)->set_alignment((uint8)(((bits & 0x60) >> 5) + 1)); }
     void set_worktype(int id, int wt) { if(A(id)) A(id)->set_worktype((uint8)wt); }
     void set_direction_bits(int id, int d) { if(A(id)) A(id)->set_direction((uint8)((d & 7) / 2)); }
     void double_stats(int id)
@@ -299,9 +304,28 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
  }
  NuvieEggHost host(actor_manager, obj_manager, not_spawning_actors && game->are_cheats_enabled());
  bool evil = false;
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ if(bridge->active())
+ {
+   // the shadow model walks the egg's children in its list order; nuvie's container order must give the same
+   int er = bridge->obj_record(egg_obj);
+   if(er < 0) bridge->stop("egg without a record");
+   else
+   {
+     size_t k = 0;
+     for(int c2 = bridge->model().first_child(er); c2 >= 0 && bridge->active(); c2 = bridge->model().nxt[c2], k++)
+     {
+       if((bridge->model().flags[c2] & 0x18) == 0 || bridge->model().parent(c2) != er) break;
+       if(k >= egg.embryos.size() || (bridge->model().objw[c2] & 0x3FF) != egg.embryos[k].type) { bridge->stop("egg: embryo order differs from the model"); break; }
+     }
+   }
+ }
+ bridge->txn_begin(U6OL_EGG);
  bool ran = U6EggHatch::hatch(host, c, egg, evil);
+ bridge->txn_end();
  if(ran)
  {
+   bridge->mirror_egg_hatched(egg_obj);
    egg_obj->status |= OBJ_STATUS_EGG_ACTIVE; // the original also sets 0x02; nuvie keeps the egg's visibility for the cheat
    game->get_script()->call_egg_hatched(egg_obj->x, egg_obj->y, egg_obj->z, evil); // [U6 orig] 0x366B0:196 warning
  }
