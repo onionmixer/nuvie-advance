@@ -905,6 +905,25 @@ bool U6UseCode::use_vortex_cube(Obj *obj, UseCodeEvent ev)
 {
  if(ev == USE_EVENT_SEARCH)
     return UseCode::search_container(obj);
+ // [U6 orig] 0x3563C:31-35 continues after the swirl, message and key wait (U6SwirlEffect) with the ending.
+ // Must come before the Codex search: the Codex is already gone at this point.
+ if(ev == USE_EVENT_MESSAGE)
+ {
+    if(items.msg_ref && *items.msg_ref == MESG_EFFECT_COMPLETE)
+    {
+       game->get_map_window()->Hide();
+       game->get_scroll()->Hide();
+       game->get_background()->Hide();
+       game->get_command_bar()->Hide();
+       game->get_event()->close_gumps();
+       if(game->get_view_manager()->get_current_view())
+           game->get_view_manager()->get_current_view()->Hide();
+
+       game->get_script()->play_cutscene("/ending.lua");
+       game->quit();
+    }
+    return true;
+ }
 
  Obj *britannian_lens, *gargoyle_lens;
  Obj *container_obj;
@@ -948,25 +967,13 @@ bool U6UseCode::use_vortex_cube(Obj *obj, UseCodeEvent ev)
 
           if(moonstone_check == 0xff) // have we got all 8 moonstones?
             {
+             // [U6 orig] 0x3563C:31-35: delete the Codex, swirl (video driver fn 0x4E via 0x3945E), message,
+             // [U6 orig] key wait, end. The effect captures the screen before the Codex is removed and calls
+             // [U6 orig] back with MESG_EFFECT_COMPLETE after the key press (handled at the top).
+             new U6SwirlEffect(obj);
              obj_manager->remove_obj_from_map(codex);
              delete codex;
-          
-             scroll->display_string("\nThe Codex has vanished!\n");
-
-             //FIXME put weird swirl effect in here.
-
-             game->get_map_window()->Hide();
-             game->get_scroll()->Hide();
-             game->get_background()->Hide();
-             game->get_command_bar()->Hide();
-             game->get_event()->close_gumps();
-             if(game->get_view_manager()->get_current_view())
-                 game->get_view_manager()->get_current_view()->Hide();
-
-             game->get_script()->play_cutscene("/ending.lua");
-             game->quit();
-
-             return(true);
+             return(false); // no prompt; the effect drives the rest
             }
          }
       }

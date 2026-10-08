@@ -147,6 +147,7 @@ MapWindow::MapWindow(Configuration *cfg, Map *m): GUI_Widget(NULL, 0, 0, 0, 0)
  new_thumbnail = false;
  thumbnail = NULL;
  overlay = NULL;
+ overlay_opaque = false;
  overlay_level = MAP_OVERLAY_DEFAULT;
 
  cur_level = 0;
@@ -1021,7 +1022,7 @@ void MapWindow::Display(bool full_redraw)
    drawActors();
 
  if(overlay && overlay_level == MAP_OVERLAY_DEFAULT)
-   screen->blit(area.x, area.y, (unsigned char *)(overlay->pixels), overlay->format->BitsPerPixel, overlay->w, overlay->h, overlay->pitch, true, &clip_rect);
+   screen->blit(area.x, area.y, (unsigned char *)(overlay->pixels), overlay->format->BitsPerPixel, overlay->w, overlay->h, overlay->pitch, !overlay_opaque, &clip_rect);
 
  drawAnims(true);
 

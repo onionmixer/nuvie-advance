@@ -90,6 +90,7 @@ class MapWindow: public GUI_Widget
  uint16 tmp_map_width, tmp_map_height;
  SDL_Surface *overlay; // used for visual effects
  uint8 overlay_level; // where the overlay surface is placed
+ bool overlay_opaque; // draw every overlay pixel (index 255 too)
  int min_brightness;
 
  TileManager *tile_manager;
@@ -163,6 +164,7 @@ class MapWindow: public GUI_Widget
  void set_velocity(sint16 vx, sint16 vy) { vel_x = vx; vel_y = vy; }
  void set_overlay(SDL_Surface *surfpt);
  void set_overlay_level(int level = MAP_OVERLAY_DEFAULT) { overlay_level = level; }
+ void set_overlay_opaque(bool val) { overlay_opaque = val; }
  void set_x_ray_view(X_RayType state, bool cheat_off = false);
  X_RayType get_x_ray_view() { return x_ray_view; }
  void set_freeze_blacking_location(bool state);

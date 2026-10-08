@@ -563,6 +563,23 @@ public:
 };
 
 /* Pause the game, create an effect, and wait for user input to continue. */
+/* [U6 orig] 'The Codex has vanished' swirl (video driver U6MCGA.DRV fn 0x4E via game.exe 0x3945E, called from
+ * the vortex cube routine 0x3563C), then the message and a key wait. Sends MESG_EFFECT_COMPLETE to the
+ * cube when a key is pressed. docs/plan/22. */
+class U6SwirlEffect : public TimedEffect
+{
+    MapWindow *map_window;
+    Obj *cube;
+    SDL_Surface *live;  // overlay: the screen as it was before the Codex vanished
+    SDL_Surface *back;  // back buffer: the map redrawn without the Codex
+    void *swirl;        // U6Swirl::State
+    uint8 state;        // 0 swirling, 1 waiting for a key
+public:
+    U6SwirlEffect(Obj *callback_obj);
+    ~U6SwirlEffect();
+    uint16 callback(uint16 msg, CallBack *caller, void *data);
+};
+
 class PauseEffect: public Effect
 {
 public:

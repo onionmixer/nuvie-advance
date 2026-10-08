@@ -18,6 +18,8 @@
 #include "U6objects.h"
 #include "Effect.h"
 #include "U6PeerView.h"
+#include "U6Swirl.h"
+#include "MsgScroll.h"
 #include "Player.h"
 
 #include <cassert>
@@ -1836,6 +1838,75 @@ uint16 XRayEffect::callback(uint16 msg, CallBack *caller, void *data)
         delete_self();
     }
 
+    return 0;
+}
+
+U6SwirlEffect::U6SwirlEffect(Obj *callback_obj) : map_window(game->get_map_window()), cube(callback_obj),
+                                                   live(NULL), back(NULL), swirl(NULL), state(0)
+{
+    game->pause_user();
+    game->pause_world();
+    live = map_window->get_sdl_surface(); // captured while the Codex is still on the map
+    map_window->set_overlay_level(MAP_OVERLAY_DEFAULT);
+    map_window->set_overlay_opaque(true);
+    map_window->set_overlay(live);
+    start_timer(60);
+}
+
+U6SwirlEffect::~U6SwirlEffect()
+{
+    delete (U6Swirl::State *)swirl;
+    if(back)
+        SDL_FreeSurface(back);
+}
+
+uint16 U6SwirlEffect::callback(uint16 msg, CallBack *caller, void *data)
+{
+    if(msg == MESG_TIMED && state == 0)
+    {
+        stop_timer();
+        if(back == NULL)
+        {
+            // [U6 orig] 0x3945E redraws only the back buffer (FUN_11fb_09ce(0)) after the Codex was deleted.
+            // Keep a copy of the pre-deletion screen, drop the overlay so the map is redrawn without the
+            // Codex, capture that as the back buffer, then show the kept screen again.
+            SDL_Surface *kept = SDL_ConvertSurface(live, live->format, live->flags);
+            map_window->set_overlay(NULL); // frees the old live surface
+            back = map_window->get_sdl_surface();
+            live = kept;
+            map_window->set_overlay(live);
+        }
+        if(swirl == NULL)
+        {
+            int ox = ((live->w - 176) / 2) & ~1, oy = (live->h - 176) / 2;
+            if(ox < 0) ox = 0;
+            if(oy < 0) oy = 0;
+            swirl = new U6Swirl::State((uint8 *)live->pixels + oy * live->pitch + ox,
+                                       (const uint8 *)back->pixels + oy * back->pitch + ox, live->pitch);
+        }
+        if(((U6Swirl::State *)swirl)->step())
+            start_timer(60);
+        else
+        {
+            // [U6 orig] 0x3563C:33-34: full redraw, "\nThe Codex has vanished!\n" (ds:2825), wait for a key
+            map_window->set_overlay_opaque(false);
+            map_window->set_overlay(NULL);
+            live = NULL;
+            state = 1;
+            MsgScroll *scroll = game->get_scroll();
+            scroll->display_string("\nThe Codex has vanished!\n");
+            game->unpause_user();
+            scroll->set_input_mode(true, NULL, true);
+            scroll->request_input(this, 0);
+        }
+    }
+    else if(msg == MESG_INPUT_READY && state == 1)
+    {
+        game->unpause_world();
+        if(cube)
+            game->get_usecode()->message_obj(cube, MESG_EFFECT_COMPLETE, this);
+        delete_self();
+    }
     return 0;
 }
 
