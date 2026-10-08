@@ -548,6 +548,31 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
  //Party *party = player->get_party();
  MapCoord old_pos = get_location();
 
+ relocation_refused = false;
+ if(obj_n == OBJ_U6_SILVER_SERPENT && !(flags & ACTOR_FORCE_MOVE))
+ {
+   // [U6 orig] can_move_to sees the serpent's own body (its first segment has quality head+1 and blocks),
+   // [U6 orig] so test before the body is lifted off the map; the actors are checked later as usual.
+   if(!check_move(new_x, new_y, new_z, (flags & ACTOR_IGNORE_DANGER) | ACTOR_IGNORE_OTHERS))
+   {
+     set_error(ACTOR_BLOCKED_BY_OBJECT);
+     return false;
+   }
+   // [U6 orig] relocation 0x1B26F:20-31 refuses a serpent unless the step is one square orthogonally and
+   // [U6 orig] (old - new) is not the head frame's direction vector (ds:1A2/1AA, i.e. not straight backwards).
+   // [U6 orig] The AI step wrapper 0x29046 ignores the refusal and counts the attempt (Lua actor_move).
+   sint16 dx = (sint16)x - (sint16)new_x, dy = (sint16)y - (sint16)new_y;
+   static const sint8 vx[8] = {0, 1, 1, 1, 0, -1, -1, -1}, vy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+   bool ok = (dx == 0 || dy == 0) && (dx != 0 || dy != 0) && abs(dx) <= 1 && abs(dy) <= 1
+             && !(frame_n < 8 && dx == vx[frame_n] && dy == vy[frame_n]); // head frames are 0/2/4/6
+   if(!ok)
+   {
+     relocation_refused = true;
+     set_error(ACTOR_BLOCKED_BY_OBJECT);
+     return false;
+   }
+ }
+
  if(has_surrounding_objs())
    remove_surrounding_objs_from_map();
 
@@ -650,10 +675,9 @@ int u6_leader_record()
 bool U6Actor::check_move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags)
 {
  u6_move_reason = U6CanMoveTo::R_END;
- if(obj_n == OBJ_U6_SILVER_SERPENT && check_move_silver_serpent(new_x, new_y) == false)
-   return false;
- if(current_movetype == MOVETYPE_U6_NONE)
-   return false;
+ // [U6 orig] no type is refused outright: the tangle vine pod (0x16D, flags 0x0031) walks like anyone else when
+ // [U6 orig] its egg gave it a moving worktype. The silver serpent's step limits are not part of this test
+ // [U6 orig] either - they belong to the relocation routine (U6Actor::move, 0x1B26F).
 
  NuvieU6Tiles tiles;
  U6CanMoveTo::Query q;
@@ -699,18 +723,6 @@ bool U6Actor::check_move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags
  return r.result != 0;
 }
 
-bool U6Actor::check_move_silver_serpent(uint16 new_x, uint16 new_y)
-{
- if(new_x != x && new_y != y) //snakes can't move diagonally
-  return false;
-
- Obj *obj = (Obj *)surrounding_objects.front(); //retrieve the first body segment.
- 
- if(obj->x == new_x && obj->y == new_y) //snakes can't move backwards.
-  return false;
-  
- return true;
-}
 
 // attempt to sit if obj is a chair.
 

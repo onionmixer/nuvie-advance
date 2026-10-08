@@ -60,6 +60,7 @@ Actor::Actor(Map *m, ObjManager *om, GameClock *c)
  walk_frame = 0;
  ethereal = false;
  can_move = true;
+ relocation_refused = false;
  temp_actor = false;
  visible_flag = true;
  met_player = false;

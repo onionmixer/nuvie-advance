@@ -294,22 +294,28 @@ function actor_move(actor, direction, flag)
    if direction == DIR_EAST then x = x + 1 end
    if direction == DIR_WEST then x = x - 1 end
    
-   actor.direction = direction
+   -- [U6 orig] 0x29046 sets the frame after the relocation; a silver serpent's relocation (0x1B26F) tests the
+   -- [U6 orig] old head frame, so the serpent turns only afterwards (nuvie turns everyone else first).
+   local serpent = actor.obj_n == 0x19d
+   if not serpent then actor.direction = direction end
    local did_move = Actor.move(actor, x, y, z)
-   
-   --actor.direction = direction
+   -- [U6 orig] 0x29046 does not look at the relocation result once can_move_to has passed: a refused serpent
+   -- [U6 orig] step still counts as a step (direction recorded, frame turned, 1 returned).
+   local counted = did_move or (serpent and actor.relocation_refused)
+   if serpent and counted then actor.direction = direction end
       
-   if did_move then
+   if counted then
       if u6_orig_dir[direction] ~= nil then actor.move_dir = u6_orig_dir[direction] end -- [U6 orig] 0x29046:27-29 records the step direction
-      if actor.obj_n == 0x177 then slime_update_frames() end
+      if did_move and actor.obj_n == 0x177 then slime_update_frames() end
       subtract_map_movement_pts(actor)
       ----dgb("actor_move() did move actor("..actor.x..","..actor.y..")\n");
    end
    
-   return did_move and 1 or 0
+   return counted and 1 or 0
 end
 
 function actor_move_diagonal(actor, x_direction, y_direction)
+   if actor.obj_n == 0x19d then return 0 end -- [U6 orig] 0x291E0 (0x291F6): a silver serpent never steps diagonally
    local x,y,z = actor.x, actor.y, actor.z
    local direction
    

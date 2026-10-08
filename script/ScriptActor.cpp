@@ -288,6 +288,7 @@ static const char *actor_get_vars[] =
    "paralyzed",
    "poisoned",
    "protected",
+   "relocation_refused",
    "sched_loc",
    "sched_wt",
    "str",
@@ -412,6 +413,7 @@ static int nscript_actor_get_old_frame_n(Actor *actor, lua_State *L);
 static int nscript_actor_get_paralyzed_flag(Actor *actor, lua_State *L);
 static int nscript_actor_get_poisoned_flag(Actor *actor, lua_State *L);
 static int nscript_actor_get_protected_flag(Actor *actor, lua_State *L);
+static int nscript_actor_get_relocation_refused(Actor *actor, lua_State *L);
 static int nscript_actor_get_sched_loc(Actor *actor, lua_State *L);
 static int nscript_actor_get_sched_worktype(Actor *actor, lua_State *L);
 static int nscript_actor_get_strength(Actor *actor, lua_State *L);
@@ -462,6 +464,7 @@ int (*actor_get_func[])(Actor *, lua_State *) =
    nscript_actor_get_paralyzed_flag,
    nscript_actor_get_poisoned_flag,
    nscript_actor_get_protected_flag,
+   nscript_actor_get_relocation_refused,
    nscript_actor_get_sched_loc,
    nscript_actor_get_sched_worktype,
    nscript_actor_get_strength,
@@ -1115,6 +1118,12 @@ static int nscript_actor_get_poisoned_flag(Actor *actor, lua_State *L)
 static int nscript_actor_get_protected_flag(Actor *actor, lua_State *L)
 {
 	lua_pushboolean(L, (int)actor->is_protected()); return 1;
+}
+
+/* U6: the last Actor.move passed the passability test but the relocation refused it (silver serpent, 0x1B26F) */
+static int nscript_actor_get_relocation_refused(Actor *actor, lua_State *L)
+{
+   lua_pushboolean(L, actor->relocation_refused); return 1;
 }
 
 static int nscript_actor_get_sched_loc(Actor *actor, lua_State *L)
