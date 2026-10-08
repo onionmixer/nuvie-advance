@@ -33,6 +33,8 @@ static const uint8_t DS_747[23] = { 0x7F, 0x00, 0xBF, 0x00, 0xDF, 0x00, 0xEF,   
                                     0x00, 0x07, 0x05, 0x0C, 0x03, 0x09, 0x0B, 0x00,        // ds:074E..: tail frames
                                     0x01, 0x0D, 0x08, 0x00, 0x0A, 0x00, 0x00, 0x00 };
 static const uint8_t DS_75E[8] = { 0x80, 0x00, 0x40, 0x00, 0x20, 0x00, 0x10, 0x5A };       // ds:075E
+static const uint16_t DS_765[21] = { 0x5A, 0x3F, 0x4D, 0x37, 0x38, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x151, 0x80, 0x81, 0x53, 0x14F, 0x59, 0x5B, 0x5C };   // ds:0765 stackables (0x1B687)
+static const uint16_t DS_7DD[33] = { 0x220, 0x221, 0x223, 0x224, 0x225, 0x226, 0x227, 0x22A, 0x22F, 0x230, 0x238, 0x254, 0x256, 0x255, 0x259, 0x262, 0x263, 0x264, 0x270, 0x271, 0x272, 0x273, 0x274, 0x275, 0x279, 0x27D, 0x27E, 0x27F, 0x280, 0x281, 0x2A2, 0x2A3, 0x2B9 };   // ds:07DD slot-2 tiles (0x1D766)
 static const uint8_t DS_17CE[16] = { 0x08, 0x20, 0x10, 0x18, 0x1A, 0x0A, 0x22, 0x12,
                                      0x14, 0x1C, 0x0C, 0x24, 0x26, 0x16, 0x1E, 0x0E };      // ds:17CE dragon parts
 
@@ -82,6 +84,7 @@ public:
     int uninit;                      // the original would read an uninitialised local / a byte outside the known tables
     mutable int pred_fail;           // 0x1AB25 found no predecessor: the list order is broken (seen at the map seam)
     int a_cur, a_stop, a_box[4];     // area iterator 0x19E9E/0x19DCD
+    int dat0656;                     // ds:0656: the stack search skips readied records
     std::vector<Event> events;
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
@@ -89,7 +92,7 @@ public:
             bdd8 = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             it_cur = -1; it_second = 0; dat0658 = 0; it_key = 0; it_flags2 = 0; it_base = 0;
-            tf1tab = tf2tab = 0; bttab = 0; level = 0; memset(astat, 0, sizeof(astat)); uninit = 0; pred_fail = 0;
+            tf1tab = tf2tab = 0; bttab = 0; level = 0; memset(astat, 0, sizeof(astat)); uninit = 0; pred_fail = 0; dat0656 = 0;
             a_cur = a_stop = -1; a_box[0] = a_box[1] = a_box[2] = a_box[3] = 0; init_lists(); }
 
     void set_tables(const uint8_t *tileflag1, const uint8_t *tileflag2, const uint16_t *basetile)
@@ -755,6 +758,138 @@ public:
                 return;
             }
         }
+    }
+
+    // ---- stacks (plan 28 2b)
+    static int stack_class(int w)                       // 0x1B687: the full word (a framed record is class 0)
+    {
+        if(w == 0x58) return 4;
+        for(int i = 0; i < 21; i++) if(DS_765[i] == w) return 2;
+        return 0;
+    }
+    int units(int r) const                              // 0x1B6BD
+    {
+        int c = stack_class(objw[r]);
+        return c == 4 ? qty[r] : c == 2 ? (qty[r] & 0xFF) : 1;
+    }
+    int slot(int r) const                               // 0x1D766
+    {
+        if(!bttab) return 0xFFFF;
+        int t = bttab[objw[r] & 0x3FF] + (objw[r] >> 10);
+        if(t == 0x21A || t == 0x21B) return 7;
+        if(t == 600 || (0x37C < t && t < 0x380)) return 9;
+        if(t == 0x219 || (0x24F < t && t < 0x253) || t == 0x217 || t == 0x101) return 1;
+        if(!(t < 0x200 || 0x207 < t)) return 0;
+        if(!(t < 0x210 || 0x216 < t) || t == 0x218 || t == 0x219 || t == 0x28C || t == 0x28E || t == 0x29D || t == 599) return 4;
+        if(t == 0x228 || t == 0x229 || t == 0x231 || t == 0x235 || (0x22A < t && t < 0x22F)) return 8;
+        if(!((t < 0x208 || 0x20F < t) && t != 0x222)) return 5;
+        for(int i = 0; i < 0x21; i++) if(DS_7DD[i] == t) return 2;
+        return 0xFFFF;
+    }
+    int find_stack(int quality, int t, int par)         // 0x19FA2 + 0x19EF7 (quality < 0: any)
+    {
+        if(par < 0) return -1;
+        int c = nxt[par];
+        if(!(c >= 0 && (flags[c] & 0x18) != 0 && w0(c) == (par & 0xFFFF))) return -1;
+        int res = -1, cur = c;
+        for(;;)
+        {
+            if(cur < 0 || res >= 0 || (flags[cur] & 0x18) == 0) return res;
+            if(w0(cur) == (par & 0xFFFF) && (objw[cur] & 0x3FF) == t && (quality < 0 || (qty[cur] >> 8) == quality)
+               && (dat0656 == 0 || (flags[cur] & 0x18) == 0x10 || (flags[cur] & 0x18) == 8))
+                res = cur;
+            cur = nxt[cur];
+        }
+    }
+    int next_child(int par, int r) const                // 0x19D59 after first_child
+    {
+        for(int c = nxt[r]; c >= 0; c = nxt[c])
+        {
+            if((flags[c] & 0x18) == 0) return -1;
+            if(w0(c) == (par & 0xFFFF)) return c;
+        }
+        return -1;
+    }
+    int add_stack(int qword, int t, int par)            // 0x1B701
+    {
+        if(par < 0) return -1;
+        int q = s16(qword) >> 8, n = qword & 0xFF;
+        int cls = stack_class(t), state, r = -2;
+        if(par < 0x100)
+        {
+            state = 0x10;
+            if(t == 0x4C)
+            {
+                state = 0x18;
+                for(r = first_child(par); r >= 0; r = next_child(par, r))
+                    if((flags[r] & 0x18) == 0x18 && slot(r) == 1) { flags[r] = (flags[r] & 0xE7) | 0x10; break; }
+            }
+        }
+        else state = 8;
+        if(cls == 4)
+        {
+            r = find_stack(-1, t, par);
+            if(r < 0) r = create_in(par, 0, state | 1, t);
+            if(r >= 0) qty[r] = (qty[r] + qword) & 0xFFFF;
+        }
+        else if(cls == 2)
+        {
+            dat0656 = 1;
+            r = find_stack(q >= 0 ? (q & 0xFF) : q, t, par);
+            dat0656 = 0;
+            while(n != 0)
+            {
+                if(r < 0) r = create_in(par, (q << 8) & 0xFFFF, state | 1, t);
+                if(r < 0) return r;
+                int lo = qty[r] & 0xFF;
+                if(lo + n < 0x91) { qty[r] = (qty[r] & 0xFF00) | ((lo + n) & 0xFF); n = 0; }
+                else { n -= 0x90 - lo; qty[r] = (qty[r] & 0xFF00) | 0x90; r = -1; }
+            }
+        }
+        else
+        {
+            for(int k = 0; k < n; k++)
+            {
+                r = create_in(par, (q << 8) & 0xFFFF, state | 1, t);
+                if(r < 0) break;
+            }
+        }
+        if(r == -2) { uninit++; r = -1; }
+        return r;
+    }
+    int subtract(int qword, int t, int par)             // 0x1B8B8
+    {
+        if(par < 0) return -1;
+        int q = (qword >> 8) & 0xFF, cls = stack_class(t);
+        int need = cls == 4 ? qword : (qword & 0xFF);
+        int r = first_child(par);
+        for(;;)
+        {
+            for(;;)
+            {
+                if(r < 0 || (flags[r] & 0x18) == 0 || !is_desc(par, r)) return r;
+                if((objw[r] & 0x3FF) == t && (cls == 4 || q == 0 || (qty[r] >> 8) == q)) break;
+                r = nxt[r];
+            }
+            int u = units(r);
+            if(need < u) break;
+            need -= u;
+            int nx = nxt[r];
+            del(r);
+            r = nx;
+        }
+        if(cls == 4) qty[r] = (qty[r] - need) & 0xFFFF;
+        else if(cls == 2) qty[r] = (qty[r] & 0xFF00) | (((qty[r] & 0xFF) - need) & 0xFF);
+        return r;
+    }
+    int create_dispatch(int qword, int frame, int t, const uint8_t pos3[3], int fl)   // 0x1A80C
+    {
+        if((fl & 0x18) == 0)
+        {
+            int x = pos3[0] | (pos3[1] & 3) << 8, y = ((pos3[1] | pos3[2] << 8) >> 2) & 0x3FF, z = pos3[2] >> 4;
+            return create_on_map(z, y, x, qword, fl, (frame << 10) | t);
+        }
+        return create_in(pos3[0] | pos3[1] << 8, qword, fl, (frame << 10) | t);
     }
 
     // ---- 0x19FFD
