@@ -433,45 +433,57 @@ local function lounge_sequence()
 end
 
 g_window_tbl = {}
+-- [U6 orig] storm window scene of u.exe 0x17A36 (loop 0x18413-0x18912) with the cloud routines 0x174FC/0x1758D
+-- [U6 orig] and the rain routines 0x176AA/0x176C8; speeds use the fast-MCGA end of the original CPU calibration
+-- [U6 orig] 0x17980 (cloud speed 2, big cloud layer 1, rain spawn divisor 4). docs/plan/23.
+local STORM_RAIN_MAX = 149     -- 0x176AA: limit = count(150) - 1
+local function storm_rain_spawn_pos()
+	-- 0x176E6-0x17743: x = rand%(xmax-xmin+21)+xmin-10, y = rand%9+ymin-4 on the 320x200 viewport
+	return math.random(0, 339) - 10, math.random(0, 8) - 4
+end
+
 local function load_window()
 	local rand = math.random
-	g_window_tbl["cloud_x"] = -400
+	g_window_tbl["cloud_x"] = -400   -- 0x1757E: big cloud layer x, y = -5
 	
 	g_window_tbl["sky"] = sprite_new(g_img_tbl[1], 0, 0, true)
-	g_window_tbl["cloud1"] = sprite_new(g_img_tbl[0], g_window_tbl["cloud_x"], -5, true)
-	g_window_tbl["cloud2"] = sprite_new(g_img_tbl[0], g_window_tbl["cloud_x"], -5, true)
+	-- 0x174FC: 5 small clouds, x = rand%319 - 400, y = rand%30, image (rand&1)+2; drawn before the big layer
 	g_window_tbl["clouds"] = {}
-	
+	g_window_tbl["cloud_pos"] = {}
 	local i
 	for i=1,5 do
-		table.insert(g_window_tbl["clouds"], sprite_new(g_img_tbl[rand(2,3)], rand(0,320) - 260, rand(0, 30), true))
+		local c = {x = rand(0,318) - 400, y = rand(0,29), img = rand(2,3)}
+		table.insert(g_window_tbl["cloud_pos"], c)
+		table.insert(g_window_tbl["clouds"], sprite_new(g_img_tbl[c.img], c.x, c.y, true))
 	end
+	g_window_tbl["cloud1"] = sprite_new(g_img_tbl[0], g_window_tbl["cloud_x"], -5, true)
+	g_window_tbl["cloud2"] = sprite_new(g_img_tbl[0], g_window_tbl["cloud_x"] - 320, -5, true)
 	
 	g_window_tbl["lightning"] = sprite_new(nil, 0, 0, false)
 	g_window_tbl["ground"] = sprite_new(g_img_tbl[10], 0, 0x4c, true)
 	g_window_tbl["trees"] = sprite_new(g_img_tbl[8], 0, 0, true)
 
-	g_window_tbl["strike"] = sprite_new(g_img_tbl[rand(19,23)], 158, 114, false)
+	g_window_tbl["strike_img"] = rand(19,23)
+	g_window_tbl["strike"] = sprite_new(g_img_tbl[g_window_tbl["strike_img"]], 158, 114, false)
 	
-
-	
-	--FIXME rain here.
+	-- 0x176AA: up to 149 drops; a new drop is drawn at its spawn position and again after moving in the same
+	-- frame (0x17754-0x17859), so one extra sprite shows the spawn position for that frame only.
 	local rain = {}
-	local i
-	for i = 0,100 do
-		rain[i] = sprite_new(g_img_tbl[math.random(4,7)], math.random(0,320), math.random(0,200), false)
+	for i = 0,STORM_RAIN_MAX-1 do
+		rain[i] = sprite_new(g_img_tbl[4], 0, 0, false)
 	end
 	g_window_tbl["rain"] = rain
+	g_window_tbl["rain_spawn"] = sprite_new(g_img_tbl[4], 0, 0, false)
 	
 	g_window_tbl["frame"] = sprite_new(g_img_tbl[28], 0, 0, true)	
 	g_window_tbl["window"] = sprite_new(g_img_tbl[26], 0x39, 0, true)
 	g_window_tbl["door_left"] = sprite_new(g_img_tbl[24], 320, 0, true)
 	g_window_tbl["door_right"] = sprite_new(g_img_tbl[25], 573, 0, true)
 		
-	g_window_tbl["flash"] = 0
 	g_window_tbl["drops"] = 0
-	g_window_tbl["rain_delay"] = 20
 	g_window_tbl["lightning_counter"] = 0
+	g_window_tbl["storm_frames"] = 0     -- [bp-0x1a]
+	g_window_tbl["storm_started"] = false -- [bp-0x14], set at the end of the first frame
 	
 end
 
@@ -491,10 +503,10 @@ local function hide_window()
 
 	g_window_tbl["strike"].visible = false
 
-	local i
-	for i = 0,100 do
+	for i = 0,STORM_RAIN_MAX-1 do
 		g_window_tbl["rain"][i].visible = false
 	end
+	g_window_tbl["rain_spawn"].visible = false
 
 	g_window_tbl["frame"].visible = false
 	g_window_tbl["window"].visible = false
@@ -508,41 +520,28 @@ local function display_window()
 	local i
 	local rain = g_window_tbl["rain"]
 	local rand = math.random
-	local c_num
+	local striking = g_window_tbl["strike"].visible == true -- nuvie's equivalent of the original state 3
 
-	--FIXME display clouds here.
-	local cloud
-	for i,cloud in ipairs(g_window_tbl["clouds"]) do
-		if cloud.x > 320 then
-			cloud.x = rand(0, 320) - 320
-			cloud.y = rand(0, 30)
-		end
-		
-		cloud.x = cloud.x + 2
-	end
-
-	g_window_tbl["cloud_x"] = g_window_tbl["cloud_x"] + 1
-	if g_window_tbl["cloud_x"] == 320 then
-		g_window_tbl["cloud_x"] = 0
-	end
-	
-	g_window_tbl["cloud1"].x = g_window_tbl["cloud_x"]
-	g_window_tbl["cloud2"].x = g_window_tbl["cloud_x"] - 320
-	
-	if rand(0, 6) == 0 and g_window_tbl["lightning_counter"] == 0 then --fixme var_1a, var_14
+	-- lightning 0x18438-0x184CF
+	if rand(0,5) == 0 and g_window_tbl["storm_frames"] >= 60 and g_window_tbl["lightning_counter"] == 0
+	   and g_window_tbl["storm_started"] == true then
 		g_window_tbl["lightning_counter"] = rand(1, 4)
-		g_window_tbl["lightning"].image = g_img_tbl[rand(11,18)]
-		g_window_tbl["lightning"].visible = true
-		g_window_tbl["lightning_x"] = rand(-5,320)
-		g_window_tbl["lightning_y"] = rand(-5,200)
+		g_window_tbl["lightning"].image = g_img_tbl[11 + rand(0,7)]
+		g_window_tbl["lightning_x"] = rand(0,319)
+		g_window_tbl["lightning_y"] = rand(0,46)
 	end
 
 	if g_window_tbl["lightning_counter"] > 0 then
-		g_window_tbl["lightning"].x = g_window_tbl["lightning_x"] + rand(0, 3)
-		g_window_tbl["lightning"].y = g_window_tbl["lightning_y"] + rand(0, 3)
+		g_window_tbl["lightning"].visible = true
+		g_window_tbl["lightning"].x = g_window_tbl["lightning_x"] + rand(0, 2) - 2
+		g_window_tbl["lightning"].y = g_window_tbl["lightning_y"] + rand(0, 2) - 2
+	else
+		g_window_tbl["lightning"].visible = false
 	end
 
-	if (g_window_tbl["lightning_counter"] > 0 and rand(0,3) == 0) or g_window_tbl["strike"].visible == true then
+	-- palette 0x184E5-0x1856A
+	if g_window_tbl["storm_started"] == true and (g_window_tbl["lightning_counter"] > 0 or striking)
+	   and (rand(0,2) ~= 0 or striking) then
 		canvas_set_palette_entry(0x58, 0x40,0x94,0xfc)
 		canvas_set_palette_entry(0x5a, 0x40,0x94,0xfc)
 		canvas_set_palette_entry(0x5c, 0x40,0x94,0xfc)
@@ -551,56 +550,72 @@ local function display_window()
 		canvas_set_palette_entry(0x5a, 0x14,0x8c,0x74)
 		canvas_set_palette_entry(0x5c, 0x0c,0x74,0x68)
 	end
-	
-	if rand(0,1) == 0 then
-		g_window_tbl["strike"].image = g_img_tbl[rand(19,23)]
-	end
-	
-	if g_window_tbl["flash"] > 0 then
-		g_window_tbl["flash"] = g_window_tbl["flash"] - 1
+
+	-- strike image 0x185B0-0x185CF: a different one of 19..23 every frame
+	local img = g_window_tbl["strike_img"]
+	repeat img = rand(19,23) until img ~= g_window_tbl["strike_img"]
+	g_window_tbl["strike_img"] = img
+	g_window_tbl["strike"].image = g_img_tbl[img]
+
+	-- window 0x1860D-0x18672
+	if (g_window_tbl["lightning_counter"] > 0 and rand(0,1) ~= 0) or striking then
+		g_window_tbl["window"].image = g_img_tbl[27]
 	else
-		if rand(0,5) == 0 or g_window_tbl["strike"].visible == true then
-			g_window_tbl["window"].image = g_img_tbl[27]
-			g_window_tbl["flash"] = rand(1, 5)
-		else
-			g_window_tbl["window"].image = g_img_tbl[26]
+		g_window_tbl["window"].image = g_img_tbl[26]
+	end
+
+	-- small clouds 0x1758D: show at the current position, then reselect if past the right edge, then move by 2
+	for i,c in ipairs(g_window_tbl["cloud_pos"]) do
+		local cloud = g_window_tbl["clouds"][i]
+		cloud.x = c.x
+		cloud.y = c.y
+		cloud.image = g_img_tbl[c.img]
+		if c.x > 319 then
+			c.x = rand(0,318) - 460
+			c.y = rand(0,29)
+			c.img = rand(2,3)
+		end
+		c.x = c.x + 2
+	end
+
+	-- big cloud layer 0x17646-0x176A2: show at x and x-320, then x += 1, wrap only when exactly 320
+	g_window_tbl["cloud1"].x = g_window_tbl["cloud_x"]
+	g_window_tbl["cloud2"].x = g_window_tbl["cloud_x"] - 320
+	g_window_tbl["cloud_x"] = g_window_tbl["cloud_x"] + 1
+	if g_window_tbl["cloud_x"] == 320 then
+		g_window_tbl["cloud_x"] = 0
+	end
+
+	-- rain 0x176C8
+	g_window_tbl["rain_spawn"].visible = false
+	if g_window_tbl["drops"] < STORM_RAIN_MAX and rand(0,3) == 0 then
+		local d = rain[g_window_tbl["drops"]]
+		d.image = g_img_tbl[rand(4,7)]
+		d.x, d.y = storm_rain_spawn_pos()
+		g_window_tbl["rain_spawn"].image = d.image
+		g_window_tbl["rain_spawn"].x = d.x
+		g_window_tbl["rain_spawn"].y = d.y
+		g_window_tbl["rain_spawn"].visible = true
+		g_window_tbl["drops"] = g_window_tbl["drops"] + 1
+	end
+	for i = 0,g_window_tbl["drops"]-1 do
+		local d = rain[i]
+		d.visible = true
+		d.x = d.x + 2
+		d.y = d.y + 10
+		if d.y > 199 then
+			d.y = rand(0, 8) - 4   -- 0x177D8: y, x, then image
+			d.x = rand(0, 339) - 10
+			d.image = g_img_tbl[rand(4,7)]
 		end
 	end
 
-	if g_window_tbl["drops"] < 100 then
-		if rand(0,g_window_tbl["rain_delay"]) == 0 then
-			g_window_tbl["rain_delay"] = g_window_tbl["rain_delay"] - 2
-			if g_window_tbl["rain_delay"] < 1 then
-				g_window_tbl["rain_delay"] = 1
-			end
-			i = g_window_tbl["drops"]
-			rain[i].visible = true
-			rain[i].image = g_img_tbl[rand(4,7)]
-			rain[i].y = -4
-			rain[i].x = rand(0,320)
-			g_window_tbl["drops"] = i + 1
-		end
-	end
-	
-	for i = 0,g_window_tbl["drops"] do
-
-		if rain[i].visible == true then
-			rain[i].x = rain[i].x + 2
-			rain[i].y = rain[i].y + 8
-			if rain[i].x > 320 or rain[i].y > 200 then
-				rain[i].visible = false
-			end
-		else
-			rain[i].visible = true
-			rain[i].image = g_img_tbl[rand(4,7)]
-			rain[i].y = -4
-			rain[i].x = rand(0,320)
-		end
-	end
-	
+	-- frame end 0x18812/0x188E7/0x188F0
+	g_window_tbl["storm_started"] = true
 	if g_window_tbl["lightning_counter"] > 0 then
 		g_window_tbl["lightning_counter"] = g_window_tbl["lightning_counter"] - 1
 	end
+	g_window_tbl["storm_frames"] = g_window_tbl["storm_frames"] + 1
 end
 
 local function window_update()
