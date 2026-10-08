@@ -186,6 +186,7 @@ void MsgScroll::init(Configuration *cfg, Font *f)
 	yes_no_only = false;
 	aye_nay_only = false;
 	numbers_only = false;
+	input_escaped = false;
 	scroll_updated = false;
 	discard_whitespace = true;
 	page_break = false;
@@ -710,6 +711,7 @@ void MsgScroll::set_input_mode(bool state, const char *allowed, bool can_escape,
 
  if(input_mode == true)
  {
+   input_escaped = false;
    if(allowed && strlen(allowed))
       set_permitted_input(allowed);
    //FIXME SDL2 SDL_EnableUNICODE(1); // allow character translation
@@ -847,6 +849,7 @@ GUI_status MsgScroll::KeyDown(SDL_Keysym key)
         case SDLK_ESCAPE: if(permit_inputescape)
                           {
                             // reset input buffer
+                            input_escaped = true;
                             permit_input = NULL;
                             if(input_mode)
                               set_input_mode(false);

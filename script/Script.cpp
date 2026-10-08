@@ -223,6 +223,7 @@ static int nscript_player_set_karma(lua_State *L);
 static int nscript_player_dec_alcohol(lua_State *L);
 static int nscript_player_move(lua_State *L);
 static int nscript_u6_selftest_move(lua_State *L);
+static int nscript_u6_selftest_move_inv(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
 
@@ -792,6 +793,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    {
       lua_pushcfunction(L, nscript_u6_selftest_move);
       lua_setglobal(L, "u6_selftest_move");
+      lua_pushcfunction(L, nscript_u6_selftest_move_inv);
+      lua_setglobal(L, "u6_selftest_move_inv");
    }
 
    lua_pushcfunction(L, nscript_player_set_actor);
@@ -3026,6 +3029,47 @@ static int nscript_u6_selftest_move(lua_State *L)
 		if(event->get_mode() != MOVE_MODE)
 			event->endAction();
 	}
+	lua_pushboolean(L, asked);
+	return 1;
+}
+
+/* u6_selftest_move_inv(obj, actor_num, target_obj, qty_text, escape): the keyboard Move of an inventory object
+ * through the same Event steps as the inventory view: PUSH_MODE -> select_view_obj(obj, holder) -> the quantity
+ * answer (qty_text, or ESC) when asked -> select_actor(actor_num) or select_obj(target_obj) (nil and 0: cancel).
+ * Registered only with U6_SELFTEST set (plan 28 14). Returns whether the quantity was asked. */
+static int nscript_u6_selftest_move_inv(lua_State *L)
+{
+	Event *event = Game::get_game()->get_event();
+	Obj *src = nscript_get_obj_from_args(L, 1);
+	Actor *target_actor = NULL;
+	if(lua_tointeger(L, 2) != 0)
+		target_actor = Game::get_game()->get_actor_manager()->get_actor((uint8)lua_tointeger(L, 2));
+	Obj *target_obj = lua_isnoneornil(L, 3) ? NULL : nscript_get_obj_from_args(L, 3);
+	std::string text = lua_isstring(L, 4) ? lua_tostring(L, 4) : "";
+	bool escape = lua_toboolean(L, 5);
+	bool asked = false;
+
+	event->newAction(PUSH_MODE);                       // asks for the object (INPUT_MODE)
+	if(event->get_mode() == INPUT_MODE)
+		event->select_view_obj(src, src->get_actor_holding_obj());
+	if(event->get_mode() == INPUT_MODE && event->u6_inv_waiting_quantity())
+	{
+		asked = true;
+		Game::get_game()->get_scroll()->set_input_mode(false);
+		event->endAction();                            // back to PUSH_MODE, as after the text input
+		event->u6_move_inv_quantity(text, escape);
+	}
+	if(event->get_mode() == INPUT_MODE)
+	{
+		if(target_actor)
+			event->select_actor(target_actor);
+		else if(target_obj)
+			event->select_obj(target_obj, NULL);
+		else
+			event->cancelAction();
+	}
+	for(int k = 0; k < 4 && event->get_mode() != MOVE_MODE; k++)
+		event->endAction();
 	lua_pushboolean(L, asked);
 	return 1;
 }

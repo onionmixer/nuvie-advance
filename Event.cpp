@@ -35,6 +35,7 @@
 #include "ActorManager.h"
 #include "Actor.h"
 #include "U6Actor.h"
+#include "U6ObjList.h"
 #include "Converse.h"
 #include "Player.h"
 #include "Party.h"
@@ -104,6 +105,10 @@ Event::Event(Configuration *cfg) {
   push_actor = NULL;
   drop_from_key = false;
   move_in_inventory = false;
+  u6_inv_move = false;
+  u6_inv_asking_qty = false;
+  u6_inv_qty = 0;
+  u6_inv_owner = NULL;
   time_queue = game_time_queue = NULL;
   showingDialog = false;
   gamemenu_dialog = NULL;
@@ -1565,7 +1570,314 @@ void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
   }
 }
 
+/* [U6 orig] 0x1B687 as cmd_move and 0x30A4E call it, with the masked type (0x31568-0x31571, 0x30A5F):
+ * gold 0x58 -> 4 (16-bit quantity), the 21 types of ds:0765 -> 2 (low quantity byte), anything else 0. */
+static int u6_move_stack_class(uint16 obj_n) {
+  if (obj_n == 0x58)
+    return 4;
+  for (int i = 0; i < 21; i++)
+    if (U6ObjList::DS_765[i] == obj_n)
+      return 2;
+  return 0;
+}
+
+static bool u6_reduced_weight(uint16 obj_n) { // [U6 orig] 0x1D88A, table ds:081F
+  static const uint16 tbl[9] = { 0x58, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48 };
+  for (int i = 0; i < 9; i++)
+    if (tbl[i] == obj_n)
+      return true;
+  return false;
+}
+
+/* [U6 orig] 0x1D8B1, 16-bit as the original: quantity = word (class 4), low byte (class 2; a frame-1 torch
+ * counts 1) or 1; weight byte * quantity (low word); reduced types: signed word / 10; exactly 0xFF -> 10000. */
+static uint16 u6_weight_own(ObjManager *om, Obj *o) {
+  int cls = u6_move_stack_class(o->obj_n);
+  uint16 q = 1;
+  if (cls == 4)
+    q = o->qty;
+  else if (cls == 2)
+    q = (o->obj_n == 0x5A && o->frame_n == 1) ? 1 : (o->qty & 0xFF);
+  uint16 w = (uint16)(om->get_obj_weight_unscaled(o->obj_n) * q);
+  if (u6_reduced_weight(o->obj_n))
+    w = (uint16)((sint16)w / 10);
+  if (w == 0xFF)
+    w = 10000;
+  return w;
+}
+
+static uint16 u6_weight_desc(ObjManager *om, Obj *o) { // [U6 orig] 0x1D957: every record below o, word sum
+  uint16 w = 0;
+  if (o->container)
+    for (U6Link *link = o->container->start(); link != NULL; link = link->next) {
+      Obj *c = (Obj *)link->data;
+      w = (uint16)(w + u6_weight_own(om, c) + u6_weight_desc(om, c));
+    }
+  return w;
+}
+
+/* [U6 orig] 0x1D998 for an actor: readied direct children add their weight byte to E6F4, the others
+ * 0x1D8B1 + 0x1D957 to E6F7 (word sums). Returns E6F4 + E6F7. */
+static uint16 u6_carry_total(ObjManager *om, Actor *a) {
+  uint16 e6f4 = 0, e6f7 = 0;
+  U6LList *inv = a->get_inventory_list();
+  if (inv)
+    for (U6Link *link = inv->start(); link != NULL; link = link->next) {
+      Obj *c = (Obj *)link->data;
+      if (c->is_readied())
+        e6f4 = (uint16)(e6f4 + om->get_obj_weight_unscaled(c->obj_n));
+      else
+        e6f7 = (uint16)(e6f7 + u6_weight_own(om, c) + u6_weight_desc(om, c));
+    }
+  return (uint16)(e6f4 + e6f7);
+}
+
+/* Take qty units of a stack for an inventory Move. Unlike get_obj_from_stack this also splits a readied
+ * stack ([U6 orig] 0x30A4E gives a readied record the quantity 1), and the copy has no location, so moving
+ * it does not unlink anything. qty >= the stack: the record itself. */
+static Obj *u6_take_units(ObjManager *om, Obj *src, uint16 qty) {
+  if (qty >= src->qty)
+    return src;
+  Obj *part = om->copy_obj(src);
+  part->set_noloc();
+  part->qty = qty;
+  src->qty -= qty;
+  return part;
+}
+
+static bool u6_is_move_container(uint16 obj_n) { // [U6 orig] 0x2F712, table ds:1C00
+  static const uint16 tbl[9] = { 0x62, 0x63, 0x39, 0xBA, 0xBC, 0xBF, 0xC0, 0x153, 0x3E };
+  for (int i = 0; i < 9; i++)
+    if (tbl[i] == obj_n)
+      return true;
+  return false;
+}
+
+static bool u6_is_inside(Obj *o, Obj *ancestor) { // o is somewhere below ancestor (0x1B1EE)
+  for (Obj *p = o->get_container_obj(); p != NULL; p = p->get_container_obj())
+    if (p == ancestor)
+      return true;
+  return false;
+}
+
+/* [U6 orig] 0x1EE03(a): aboard a vehicle (ds:2C54 == party count, 0x27463) a party member always counts;
+ * otherwise a must lie within leader +-4 on both axes (signed, no wrap, no level test) on a square the
+ * screen shows (E567 drawn objects / D7F5 tile not black 0xFF/0x1BC; nuvie: tile_is_black). */
+bool Event::u6_actor_available(Actor *a) {
+  if (player->is_in_vehicle() && a->is_in_party())
+    return true;
+  MapCoord l = player->get_actor()->get_location();
+  int dx = (int)a->get_x() - (int)l.x, dy = (int)a->get_y() - (int)l.y;
+  if (dx <= -5 || dx >= 5 || dy <= -5 || dy >= 5)
+    return false;
+  return !map_window->tile_is_black(a->get_x(), a->get_y());
+}
+
+void Event::u6_move_inv_end(bool prompt) {
+  endAction(prompt);
+}
+
+/* [U6 orig] cmd_move 0x3151B for an inventory record (0x318D9): only for U6, the keyboard command and an
+ * object held by a party member; other cases keep nuvie's path. The readied amulet / lit torch guard 0x1E8B6
+ * runs before this, in select_view_obj (usecode cannot_unready). */
+bool Event::u6_move_inv_start(Obj *obj) {
+  if (game->get_game_type() != NUVIE_GAME_U6 || !move_in_inventory || mode != PUSH_MODE)
+    return false;
+  Actor *owner = obj->get_actor_holding_obj();
+  if (!owner || !owner->is_in_party())
+    return false;
+  push_obj = obj;
+  u6_inv_move = true;
+  u6_inv_owner = owner;
+  u6_inv_qty = 0;
+  scroll->display_string(obj_manager->look_obj(obj));
+  scroll->display_string("\n");
+  if (!u6_actor_available(owner)) {
+    scroll->display_string("\nThis person is not around!\n");
+    u6_move_inv_end(true);
+    return true;
+  }
+  // [U6 orig] 0x30A4E: class 0, readied or exactly one unit -> 1 without asking
+  int cls = u6_move_stack_class(obj->obj_n);
+  uint16 units = cls == 4 ? obj->qty : cls == 2 ? (obj->qty & 0xFF) : 1;
+  if (cls == 0 || obj->is_readied() || units == 1) {
+    u6_inv_qty = 1;
+    u6_move_inv_ask_target();
+    return true;
+  }
+  scroll->display_string("How many? ");
+  u6_inv_asking_qty = true;
+  get_scroll_input(NULL, true, false, false); // [U6 orig] 0x1737A takes any printable character
+  return true;
+}
+
+/* [U6 orig] 0x2F895 mode 0 on the 0x1737A text (at most 4 characters: later keys are ignored), then 0x30A4E:
+ * digits accumulate in 16 bits, any other character -> -2, empty -> -1 (all) unless ESC (ds:04AD) -> -2;
+ * -1 prints the available amount "%d\n"; above it (signed), 0 or -2 print "0   \n" and end; else "\n". */
+void Event::u6_move_inv_quantity(const std::string &str, bool escaped) {
+  u6_inv_asking_qty = false;
+  int cls = u6_move_stack_class(push_obj->obj_n);
+  uint16 units = cls == 4 ? push_obj->qty : (push_obj->qty & 0xFF);
+  std::string t = escaped ? std::string() : str.substr(0, 4);
+  sint16 v;
+  if (t.empty())
+    v = escaped ? -2 : -1;
+  else {
+    uint16 acc = 0;
+    v = 0;
+    bool bad = false;
+    for (size_t i = 0; i < t.size(); i++) {
+      if (t[i] < '0' || t[i] > '9') {
+        bad = true;
+        break;
+      }
+      acc = (uint16)(acc * 10 + (t[i] - '0'));
+    }
+    v = bad ? -2 : (sint16)acc;
+  }
+  if (v == -1) {
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%d\n", (int)(sint16)units);
+    scroll->display_string(buf);
+    u6_inv_qty = units;
+  } else if (v > (sint16)units || v == 0 || v == -2) {
+    scroll->display_string("0   \n");
+    u6_move_inv_end(true);
+    return;
+  } else {
+    scroll->display_string("\n");
+    u6_inv_qty = (uint16)v;
+  }
+  u6_move_inv_ask_target();
+}
+
+void Event::u6_move_inv_ask_target() {
+  scroll->display_string("To ");
+  if (push_obj->obj_n == 0x4C) { // [U6 orig] 0x3193F: the amulet never moves (readied or not)
+    scroll->display_string("\n\nMagical energy prevents you from removing the amulet.\n");
+    u6_move_inv_end(true);
+    return;
+  }
+  get_target("");
+}
+
+/* [U6 orig] 0x31971-0x31F2D: the destination of an inventory Move. */
+void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
+  Obj *src = push_obj;
+  Actor *owner = u6_inv_owner;
+  Actor *leader = player->get_actor();
+  int cls = u6_move_stack_class(src->obj_n);
+  uint16 qty = u6_inv_qty;
+  bool on_map_target = (loc != NULL);
+
+  if (!obj && !actor) {
+    scroll->display_string("nobody.\n");
+    u6_move_inv_end(true);
+    return;
+  }
+  if (actor) {
+    if (!u6_actor_available(actor)) { // 0x3199E: an actor is always a map record (party view picks too)
+      scroll->display_string("\n\nOut of range!\n");
+      u6_move_inv_end(true);
+      return;
+    }
+    if (actor == owner) { // 0x31BB4: "yourself." then the leader's turn and cost
+      scroll->display_string("yourself.\n");
+    } else {
+      scroll->display_string(actor->get_name());
+      scroll->display_string(".\n");
+      if (!u6_actor_available(actor)) {
+        scroll->display_string("\nThis person is not around!\n");
+        u6_move_inv_end(true);
+        return;
+      }
+      if (!actor->is_in_party()) {
+        scroll->display_string("\nOnly within the party!\n");
+        u6_move_inv_end(true);
+        return;
+      }
+      // [U6 orig] 0x31A63-0x31ACA: signed 16-bit capacity test
+      uint16 w;
+      if (cls != 0) {
+        w = (uint16)(obj_manager->get_obj_weight_unscaled(src->obj_n) * qty);
+        if (u6_reduced_weight(src->obj_n))
+          w = (uint16)((sint16)w / 10);
+      } else
+        w = (uint16)(u6_weight_own(obj_manager, src) + u6_weight_desc(obj_manager, src));
+      sint16 cap = (sint16)(actor->get_strength() * 20);
+      sint16 total = (sint16)(uint16)(w + u6_carry_total(obj_manager, actor));
+      if (cap < total) {
+        scroll->display_string("\nCan't carry!\n");
+        u6_move_inv_end(true);
+        return;
+      }
+      bool was_ring = src->is_readied() && src->obj_n == OBJ_U6_INVISIBILITY_RING;
+      Obj *part = cls != 0 ? u6_take_units(obj_manager, src, qty) : src;
+      obj_manager->moveto_inventory(part, actor);
+      if (was_ring) // [U6 orig] 0x1E960: the owner loses invisibility whatever else it wears
+        owner->set_invisible(false);
+    }
+    if (on_map_target && (loc->x != leader->get_x() || loc->y != leader->get_y()))
+      leader->face_location(loc->x, loc->y); // approximates 0x146A9/0x263D4 (cursor pixel direction)
+    player->subtract_movement_points(5);
+    u6_move_inv_end(true);
+    return;
+  }
+
+  // a record >= 0x100
+  if (obj->is_on_map()) {
+    if (abs((int)obj->x - (int)leader->get_x()) > 1 || abs((int)obj->y - (int)leader->get_y()) > 1)
+      scroll->display_string("\n\nOut of range!\n");
+    else
+      scroll->display_string("nobody.\n");
+    u6_move_inv_end(true);
+    return;
+  }
+  const char *msg = NULL;
+  if (!u6_is_move_container(obj->obj_n))
+    msg = "\n\nnot a container\n";
+  else if (obj->get_actor_holding_obj() != src->get_actor_holding_obj())
+    msg = "\n\nCan't move to another person's bag.\n";
+  else if (src->is_readied())
+    msg = "\n\nYou have to unready it first.\n";
+  else if (obj == src)
+    msg = "\n\nHow can a container go into itself!\n";
+  else if (obj->obj_n == OBJ_U6_SPELLBOOK && src->obj_n != OBJ_U6_SPELL)
+    msg = "\n\nOnly spells can go into the spellbook.\n";
+  else if (obj->obj_n == OBJ_U6_VORTEX_CUBE && src->obj_n != 0x49)
+    msg = "\n\nOnly moonstones can go into the vortex cube.\n";
+  if (msg) {
+    scroll->display_string(msg);
+    u6_move_inv_end(true);
+    return;
+  }
+  bool out_of = (src->get_container_obj() == obj);
+  if (out_of && obj->obj_n == OBJ_U6_SPELLBOOK && src->obj_n == OBJ_U6_SPELL) {
+    scroll->display_string("\n\nSpells are not suppose to be taken out from the Spellbook.\n");
+    u6_move_inv_end(true);
+    return;
+  }
+  scroll->display_string(out_of ? "out of " : "into ");
+  player->subtract_movement_points(5); // [U6 orig] charged before the move
+  // [U6 orig] out of: to the parent of the container (0x1B59D state 8 even under an actor);
+  // into: 0x1B59D refuses a container moved into its own descendant, the command goes on regardless
+  Obj *dest_obj = out_of ? obj->get_container_obj() : obj;
+  Actor *dest_actor = (out_of && !dest_obj) ? obj->get_actor_holding_obj() : NULL;
+  if (out_of || !u6_is_inside(obj, src)) {
+    Obj *part = cls != 0 ? u6_take_units(obj_manager, src, qty) : src;
+    if (dest_obj)
+      obj_manager->moveto_container(part, dest_obj);
+    else if (dest_actor)
+      obj_manager->moveto_inventory(part, dest_actor);
+  }
+  scroll->display_string(obj_manager->look_obj(obj));
+  scroll->display_string("\n");
+  u6_move_inv_end(true);
+}
+
 bool Event::pushFrom(Obj *obj) {
+  if (u6_move_inv_start(obj))
+    return true;
   scroll->display_string(obj_manager->look_obj(obj));
   push_obj = obj;
   if (game->get_game_type() == NUVIE_GAME_MD)
@@ -3308,6 +3620,14 @@ void Event::doAction() {
   } else if (mode == ATTACK_MODE) {
     attack();
   } else if (mode == PUSH_MODE) {
+    if (u6_inv_move && push_obj) { // [U6 orig] inventory Move 0x3151B: quantity answer, then the destination
+      if (u6_inv_asking_qty) {
+        std::string str = input.str ? *input.str : std::string();
+        u6_move_inv_quantity(str, scroll->was_input_escaped());
+      } else
+        u6_move_inv_target(input.obj, input.actor, input.type == EVENTINPUT_MAPCOORD ? input.loc : NULL);
+      return;
+    }
     assert(
         input.type == EVENTINPUT_MAPCOORD_DIR || input.type == EVENTINPUT_OBJECT || input.type == EVENTINPUT_MAPCOORD);
     if (input.type == EVENTINPUT_MAPCOORD_DIR) {
@@ -3521,6 +3841,12 @@ void Event::cancelAction() {
         }
       }
       if (last_mode == PUSH_MODE) {
+        if (push_obj && u6_inv_move && u6_inv_asking_qty) {
+          scroll->display_string("0   \n"); // [U6 orig] 0x30B43: an abandoned quantity counts as 0
+          endAction();
+          endAction(true);
+          return;
+        }
         if (push_obj || push_actor) {
           if (move_in_inventory)
             scroll->display_string("nobody.\n");
@@ -3696,6 +4022,10 @@ void Event::endAction(bool prompt) {
     push_obj = NULL;
     push_actor = NULL;
     map_window->reset_mousecenter();
+    u6_inv_move = false;
+    u6_inv_asking_qty = false;
+    u6_inv_qty = 0;
+    u6_inv_owner = NULL;
   } else if (mode == DROP_MODE) {
     drop_obj = NULL;
     drop_qty = 0;

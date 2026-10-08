@@ -156,6 +156,11 @@ friend class Magic; // FIXME
  bool showingQuitDialog;
  bool ignore_timeleft; // do not wait for NUVIE_INTERVAL
  bool move_in_inventory;
+ // [U6 orig] keyboard Move of an inventory object, cmd_move 0x3151B from 0x318D9 (plan 28 14)
+ bool u6_inv_move;        // the original inventory Move is running for push_obj
+ bool u6_inv_asking_qty;  // waiting for the "How many? " answer
+ uint16 u6_inv_qty;       // the quantity chosen (0x30A4E)
+ Actor *u6_inv_owner;     // party[ds:04B3]: the actor holding push_obj
  bool in_control_cheat;
  bool looking_at_spellbook;
  bool direction_selects_target;
@@ -266,6 +271,13 @@ friend class Magic; // FIXME
  bool u6_move_dest_blocked(MapCoord from, uint8 dir); // [U6 orig] 0x3143B (dir = original 0..7 index)
  bool u6_container_accepts(Obj *dest, Obj *src); // [U6 orig] 0x2F739
  void u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy); // [U6 orig] cmd_move 0x3151B map record
+ bool u6_move_inv_start(Obj *obj); // [U6 orig] cmd_move 0x3151B inventory record: 0x3190B-0x3196C
+ void u6_move_inv_quantity(const std::string &str, bool escaped); // [U6 orig] 0x30A4E answer
+ void u6_move_inv_ask_target();
+ void u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc); // [U6 orig] 0x31971-0x31F2D
+ bool u6_actor_available(Actor *a); // [U6 orig] 0x1EE03
+ void u6_move_inv_end(bool prompt);
+ bool u6_inv_waiting_quantity() { return u6_inv_move && u6_inv_asking_qty; }
 
  void solo_mode(uint32 actor_num);
  bool party_mode();

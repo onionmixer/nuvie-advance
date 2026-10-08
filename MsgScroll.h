@@ -116,6 +116,7 @@ protected:
 
  std::string input_buf;
  bool permit_inputescape; // can RETURN or ESCAPE be used to escape input entry
+ bool input_escaped; // the last text input was ended with ESCAPE (U6 inventory Move: 0x1737A sets ds:04AD)
 
  uint16 cursor_wait;
 
@@ -252,6 +253,7 @@ private:
  virtual bool is_converse_finished() { return true; }
 
  bool has_input();
+ bool was_input_escaped() { return input_escaped; }
  std::string get_input();
  const char *peek_at_input();
  void request_input(CallBack *caller, void *user_data);
