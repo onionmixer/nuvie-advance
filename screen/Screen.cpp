@@ -511,6 +511,31 @@ void Screen::put_pixel(uint8 colour_num, uint16 x, uint16 y)
 	}
 }
 
+/* [U6 orig] The original video driver (U6MCGA.DRV fn 9 at 0x2A82, with its XOR flag at data+0xC set by
+ * the caller) XORs the palette index of a pixel. nuvie's surface holds RGB values, so look the pixel up
+ * in the palette and write the colour of (index ^ mask); if it is not a palette colour (e.g. after
+ * lighting) the mask colour itself is written. */
+void Screen::xor_pixel_index(uint8 mask, uint16 x, uint16 y)
+{
+	if(x >= surface->w || y >= surface->h)
+		return;
+	uint32 value;
+	if(surface->bits_per_pixel == 16)
+		value = *((uint16 *)surface->pixels + y * surface->w + x);
+	else
+		value = *((uint32 *)surface->pixels + y * surface->w + x);
+	for(uint16 i = 0; i < 256; i++)
+	{
+		uint32 c = (surface->bits_per_pixel == 16) ? (uint16)surface->colour32[i] : surface->colour32[i];
+		if(c == value)
+		{
+			put_pixel((uint8)(i ^ mask), x, y);
+			return;
+		}
+	}
+	put_pixel(mask, x, y);
+}
+
 void *Screen::get_pixels()
 {
  //if(scaled_surface == NULL)

@@ -1499,8 +1499,14 @@ void MapWindow::drawRoofs()
 
 void MapWindow::drawRain()
 {
+	// [U6 orig] 0x1297E:46-57: while it rains, 100 pixels per frame at rand(8..0xA7) on both axes (the visible
+	// [U6 orig] 160x160 view), drawn with driver fn 9 in XOR mode with colour 8 (U6MCGA.DRV 0x2A82; the
+	// [U6 orig] caller sets the driver's XOR flag data+0xC and back-buffer flag data+0xF). The other UI styles
+	// [U6 orig] keep the same density of one pixel per 256.
 	int c;
-	if(game->is_orig_style())
+	if(game->get_game_type() == NUVIE_GAME_U6 && game->is_orig_style())
+		c = 100;
+	else if(game->is_orig_style())
 		c = win_width * win_height;
 	else if(game->is_original_plus_cutoff_map())
 		c = ((game->get_game_width() - border_width) * game->get_game_height())/256;
@@ -1510,7 +1516,10 @@ void MapWindow::drawRain()
 	{
 		uint16 x;
 		uint16 y;
-		if(game->is_orig_style()) {
+		if(game->get_game_type() == NUVIE_GAME_U6 && game->is_orig_style()) {
+			x = area.x + 8 + NUVIE_RAND()%160; // rand(8..0xA7) inclusive
+			y = area.y + 8 + NUVIE_RAND()%160;
+		} else if(game->is_orig_style()) {
 			x = area.x + NUVIE_RAND()%((win_width-1)*16-2) + 8;
 			y = area.y + NUVIE_RAND()%((win_height-1)*16-2) + 8;
 		} else {
@@ -1521,8 +1530,11 @@ void MapWindow::drawRain()
 			y = game->get_game_y_offset() + NUVIE_RAND()%(game->get_game_height() - 2);
 		}
 
-		//FIXME the original does something with the palette if a pixel is black then draw gray etc.
-		//We can't do this easily here because we don't have the original 8 bit display surface.
+		if(game->get_game_type() == NUVIE_GAME_U6)
+		{
+			screen->xor_pixel_index(8, x, y); // [U6 orig] black -> 8 (dark grey), other colours shift by 8
+			continue;
+		}
 		screen->put_pixel(118, x, y);
 		screen->put_pixel(118, x+1, y+1);
 		screen->put_pixel(0, x+2, y+2);
