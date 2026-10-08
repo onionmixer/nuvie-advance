@@ -82,9 +82,11 @@ public:
     int level;                       // ds:2C5A current level
     uint8_t astat[0x100];            // ds:9FAB actor status (slime rule)
     int uninit;                      // the original would read an uninitialised local / a byte outside the known tables
+    int hang;                        // 0x1AC65 met a child it cannot spill (0x1B26F / 0x1B59D refuse it): the original never returns
     mutable int pred_fail;           // 0x1AB25 found no predecessor: the list order is broken (seen at the map seam)
     int a_cur, a_stop, a_box[4];     // area iterator 0x19E9E/0x19DCD
     int dat0656;                     // ds:0656: the stack search skips readied records
+    int dat065a;                     // ds:065A: 0x1B59D accepts an amulet (set by death 0x1AFFA / resurrection 0x1B112)
     std::vector<Event> events;
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
@@ -92,7 +94,7 @@ public:
             bdd8 = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             it_cur = -1; it_second = 0; dat0658 = 0; it_key = 0; it_flags2 = 0; it_base = 0;
-            tf1tab = tf2tab = 0; bttab = 0; level = 0; memset(astat, 0, sizeof(astat)); uninit = 0; pred_fail = 0; dat0656 = 0;
+            tf1tab = tf2tab = 0; bttab = 0; level = 0; memset(astat, 0, sizeof(astat)); uninit = 0; pred_fail = 0; hang = 0; dat0656 = 0; dat065a = 0;
             a_cur = a_stop = -1; a_box[0] = a_box[1] = a_box[2] = a_box[3] = 0; init_lists(); }
 
     void set_tables(const uint8_t *tileflag1, const uint8_t *tileflag2, const uint16_t *basetile)
@@ -550,8 +552,8 @@ public:
             int c = first_child(r);
             if(c < 0) break;
             last_spilled = c;
-            if((flags[r] & 0x18) == 0) relocate(c, Z(r), Y(r), X(r));
-            else into_container(flags[r] & 0x18, parent(r), c);
+            int moved = (flags[r] & 0x18) == 0 ? relocate(c, Z(r), Y(r), X(r)) : into_container(flags[r] & 0x18, parent(r), c);
+            if(moved < 0) { hang++; return false; }   // the original loops for ever here (a child it cannot move, e.g. 0x4C)
         }
         objw[r] = 0;
         int i1 = pred(r);
@@ -570,7 +572,9 @@ public:
     // ---- 0x1B59D
     int into_container(int state, int par, int r)
     {
-        if(r < 0 || par < 0 || r == par || is_desc(r, par)) return -1;
+        if(r < 0 || par < 0) return -1;
+        if((objw[r] & 0x3FF) == 0x4C && dat065a == 0) return -1;   // amulet only while 0x1AFFA / 0x1B112 set ds:065A
+        if(r == par || is_desc(r, par)) return -1;
         int i1 = pred(r), i2 = tail(r);
         if(i1 < 0) bdd8 = nxt[i2]; else nxt[i1] = nxt[i2];
         nxt[i2] = nxt[par];
@@ -860,7 +864,7 @@ public:
     int subtract(int qword, int t, int par)             // 0x1B8B8
     {
         if(par < 0) return -1;
-        int q = (qword >> 8) & 0xFF, cls = stack_class(t);
+        int q = s16(qword) >> 8, cls = stack_class(t);   // sar: a quality >= 0x80 is negative and never equals the stored byte
         int need = cls == 4 ? qword : (qword & 0xFF);
         int r = first_child(par);
         for(;;)

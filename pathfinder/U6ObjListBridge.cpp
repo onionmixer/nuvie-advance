@@ -200,7 +200,7 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint8 z)
     bind_events();
     if(updates++ == 0)
         dump("B");
-    if(m->ub_events || m->pred_fail || m->uninit)
+    if(m->ub_events || m->pred_fail || m->uninit || m->hang)
         { stop("model: undefined behaviour / broken order in the window or cache refresh"); return; }
     // compare the deletions: bodies of deleted actors are not reported by nuvie (U6Actor::clear deletes them)
     std::vector<int> ea = engine_del_actors, ma = model_del_actors;
@@ -309,7 +309,8 @@ void U6ObjListBridge::hook_map_remove(Obj *o)
         int r = obj_record(o);
         if(r < 0 || m->find_type(o->y, o->x, 0x55) != r)
             { stop("moongate: nuvie removed another gate record than 0x131CA would"); return; }
-        m->del(r);
+        if(!m->del(r))
+            { stop("model: the original would hang deleting this record (0x1AC65 cannot spill a child)"); return; }
         bind_events();
         return;
     }
@@ -468,7 +469,7 @@ void U6ObjListBridge::actor_moved(Actor *a)
     bind_events();
     if(ret < 0)
         { stop("the model refused a relocation nuvie made"); return; }
-    if(m->pred_fail || m->ub_events || m->uninit)
+    if(m->pred_fail || m->ub_events || m->uninit || m->hang)
         { stop("model: broken order / undefined behaviour in a relocation"); return; }
     if(bodies.empty())
         return;
@@ -646,7 +647,7 @@ void U6ObjListBridge::mirror_delete(int actor_id, Obj *o)
     if(!shadow) return;
     int r = actor_id >= 0 ? actor_id : obj_record(o);
     if(r < 0) { stop("delete of a record the model does not know"); return; }
-    m->del(r);
+    if(!m->del(r)) { stop("model: the original would hang deleting this record (0x1AC65 cannot spill a child)"); return; }
     bind_events();
 }
 
