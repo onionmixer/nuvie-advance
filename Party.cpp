@@ -611,7 +611,7 @@ bool Party::u6_formation_step(bool teleport)
     if(get_leader() < 0 || is_in_combat_mode())
         return false;
     defer_removing_dead_members = true;
-    bool moved = pathfinder->u6_follow(teleport, false);
+    bool moved = pathfinder->u6_follow(teleport, false, false); // cut-scene walk: no corpser rolls
     defer_removing_dead_members = false;
     for(int p=get_party_size()-1; p>=0;p--)
     {

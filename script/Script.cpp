@@ -1224,6 +1224,13 @@ bool Script::call_actor_get_obj(Actor *actor, Obj *obj, Obj *container)
    return lua_toboolean(L,-1);
 }
 
+bool Script::call_actor_corpser_regurgitation(Actor *actor)
+{
+   lua_getglobal(L, "actor_corpser_regurgitation");
+   nscript_new_actor_var(L, actor->get_actor_num());
+   return call_function("actor_corpser_regurgitation", 1, 0);
+}
+
 bool Script::call_actor_subtract_movement_points(Actor *actor, uint8 points)
 {
    lua_getglobal(L, "subtract_movement_pts");

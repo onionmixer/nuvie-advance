@@ -46,6 +46,10 @@ struct Env
     virtual bool is_damaging(int16_t x, int16_t y) = 0;             // tileflag1 bit 3 of the map tile or an object there
     virtual bool apply_move(int member, int dir, int16_t nx, int16_t ny) = 0; // perform it; false if refused
     virtual void member_done(int member, int pass) = 0;              // mpts restore + subtract_movement_pts(5)
+    /* [U6 orig] participation test, asked once per member per pass in the original order (0x26F03:50:
+     * same level, FOLLOW, corpser escape roll 0x26D19, then dead/asleep/paralysed/held). The engine
+     * saves the member's movement points here for member_done. Default: the static flag. */
+    virtual bool eligible(int member, int pass, const Member &m) { return m.eligible; }
 };
 
 /* Formation target of participant idx (0x26F03:44-47). */
@@ -105,7 +109,7 @@ inline std::vector<Move> run(std::vector<Member> &members, uint8_t dir4, bool te
             int idx = (int)lst.size();
             int16_t tx, ty;
             target(members[0], dir4, idx, tx, ty);
-            if(!m.eligible)
+            if(!env.eligible(p, pass, m))
                 continue;
             lst.push_back(p);
             int at = contact(members, lst, idx, m.x, m.y);

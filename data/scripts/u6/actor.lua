@@ -2084,9 +2084,8 @@ function advance_time(num_turns)
 			end
 		
 			actor.mpts = m
-			if actor.wt == WT_FOLLOW and actor.corpser_flag == true then
-				actor_corpser_regurgitation(actor) --hack the original does this in party_move() but we don't have that in script yet.
-			end
+			-- [U6 orig] a FOLLOW member held by a corpser rolls its escape inside the party formation (0x26F03 ->
+			-- [U6 orig] 0x26D19), now done by PartyPathFinder::u6_follow; no roll here any more.
 
 			if actor.in_party == true then
 				local obj

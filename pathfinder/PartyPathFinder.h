@@ -40,7 +40,7 @@ public:
 
     bool follow_passA(uint32 p); // returns true if party member p moved
     bool follow_passB(uint32 p);
-    bool u6_follow(bool teleport, bool deduct_mpts); // original 0x26F03 formation; true if anyone moved
+    bool u6_follow(bool teleport, bool deduct_mpts, bool corpser_checks = true); // original 0x26F03 formation
     void seek_leader(uint32 p);
     void end_seek(uint32 p);
 

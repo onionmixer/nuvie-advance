@@ -509,6 +509,7 @@ struct NuvieFormationEnv : public U6Formation::Env
     std::vector<Actor *> actors; // same order as the members vector
     uint8 level;
     bool deduct_mpts;
+    bool corpser_checks; // false for nuvie's cut-scene fall_in (no original counterpart)
     std::vector<sint8> saved_mpts;
     Map *map;
     Script *script;
@@ -534,6 +535,22 @@ struct NuvieFormationEnv : public U6Formation::Env
         moved_any = true;
         return true;
     }
+    /* [U6 orig] 0x26F03:50: same level -> FOLLOW -> corpser escape 0x26D19 (rand(1,30) < str_adj escapes,
+     * otherwise damage rand(1,15) and mpts 0; Lua actor_corpser_regurgitation is the same roll) -> not
+     * dead/asleep/paralysed (status & 0x16) -> not held (movement flags & 0x10). The movement points are
+     * saved after this test, every pass (0x26F03:61), and restored in member_done. */
+    bool eligible(int member, int pass, const U6Formation::Member &fm)
+    {
+        Actor *m = actors[member];
+        if(m->get_location().z != level || m->get_worktype() != WORKTYPE_U6_IN_PARTY)
+            return false;
+        if(((U6Actor *)m)->get_corpser_flag() && corpser_checks)
+            script->call_actor_corpser_regurgitation(m);
+        if(!m->is_alive() || m->is_sleeping() || m->is_paralyzed() || ((U6Actor *)m)->get_corpser_flag())
+            return false;
+        saved_mpts[member] = m->get_moves_left();
+        return true;
+    }
     void member_done(int member, int pass)
     {
         Actor *m = actors[member];
@@ -550,7 +567,7 @@ struct NuvieFormationEnv : public U6Formation::Env
  * a corpser. (The original also runs the corpser escape roll here, 0x26D19; nuvie does that in
  * actor.lua when time advances.) Movement points: the move itself is free (mpts restored), then
  * subtract_movement_pts(5) per pass (actor.lua keeps the horse / timer modifiers). */
-bool PartyPathFinder::u6_follow(bool teleport, bool deduct_mpts)
+bool PartyPathFinder::u6_follow(bool teleport, bool deduct_mpts, bool corpser_checks)
 {
     sint8 leader_num = get_leader();
     if(leader_num < 0)
@@ -566,6 +583,7 @@ bool PartyPathFinder::u6_follow(bool teleport, bool deduct_mpts)
     env.pf = this;
     env.level = ll.z;
     env.deduct_mpts = deduct_mpts;
+    env.corpser_checks = corpser_checks;
     env.map = Game::get_game()->get_game_map();
     env.script = Game::get_game()->get_script();
     env.moved_any = false;
