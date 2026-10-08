@@ -36,6 +36,7 @@
 #include "Actor.h"
 #include "U6Actor.h"
 #include "U6ObjList.h"
+#include "U6ObjListBridge.h"
 #include "Weather.h"
 #include "SoundManager.h"
 #include "Converse.h"
@@ -2013,7 +2014,9 @@ bool Event::u6_get(MapCoord coord) {
   bool stolen = !u6_all_ok_to_take(r); // before nuvie's inventory insertion marks it
   int cls = u6_move_stack_class(r->obj_n);
   if (cls != 0 && (r->obj_n != OBJ_U6_TORCH || r->frame_n == 0)) {
+    U6ObjListBridge::get()->cmd_get_begin(r);
     obj_manager->moveto_inventory(r, leader); // 0x1B701 + delete: merged into the leader's stack
+    U6ObjListBridge::get()->cmd_get_end(r, leader, U6OL_GET_STACK, coord.z == 0);
   } else if (r->obj_n == OBJ_U6_TORCH && r->frame_n == 1) {
     // [U6 orig] 0x31249: a lit torch is readied as it is (its qty is its remaining life); the hands are checked
     // only while the inventory view shows the leader (slots 2 and 5 = nuvie ACTOR_ARM / ACTOR_ARM_2)
@@ -2024,8 +2027,10 @@ bool Event::u6_get(MapCoord coord) {
       scroll->display_prompt();
       return false;
     }
+    U6ObjListBridge::get()->cmd_get_begin(r);
     obj_manager->moveto_inventory(r, leader); // lit: adds the light once
     leader->add_readied_object(r);
+    U6ObjListBridge::get()->cmd_get_end(r, leader, U6OL_GET_TORCH, coord.z == 0);
   } else {
     if (r->obj_n == OBJ_U6_CANDLE || r->obj_n == OBJ_U6_CANDELABRA) { // [U6 orig] 0x312A0: frame 0
       r->frame_n = 0;
@@ -2037,7 +2042,9 @@ bool Event::u6_get(MapCoord coord) {
       game->get_weather()->set_moonstone(r->frame_n, MapCoord(0, 0, 0));
     if (r->obj_n == OBJ_U6_INFLATED_BALLOON) // [U6 orig] 0x3133D (unreachable: weight byte 255 -> 10000)
       r->obj_n = OBJ_U6_BALLOON;
+    U6ObjListBridge::get()->cmd_get_begin(r);
     obj_manager->moveto_inventory(r, leader);
+    U6ObjListBridge::get()->cmd_get_end(r, leader, U6OL_GET_OBJ, coord.z == 0);
   }
   // [U6 orig] theft 0x31380-0x3140D (surface only)
   if (stolen && coord.z == 0) {

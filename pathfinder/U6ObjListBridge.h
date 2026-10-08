@@ -16,7 +16,8 @@ class Obj;
 class NuvieIO;
 class Actor;
 
-enum U6ObjListTxn { U6OL_NONE = 0, U6OL_MOVE, U6OL_CONSTRUCT, U6OL_EGG, U6OL_MOONGATE, U6OL_CLEANUP };
+enum U6ObjListTxn { U6OL_NONE = 0, U6OL_MOVE, U6OL_CONSTRUCT, U6OL_EGG, U6OL_MOONGATE, U6OL_CLEANUP, U6OL_COMMAND };
+enum U6ObjListGet { U6OL_GET_STACK, U6OL_GET_TORCH, U6OL_GET_OBJ };
 
 class U6ObjListBridge : public U6ObjList::BlockSource
 {
@@ -71,6 +72,10 @@ public:
     void mirror_quality(int actor_id, Obj *o, int q);
     void mirror_alignment(int actor_id, int bits);
     void mirror_egg_hatched(Obj *egg);
+    // [U6 orig] cmd_get 0x30F85 (plan 28 17): begin just before nuvie moves the object into the leader's inventory,
+    // end right after it; the model replays 0x1B701 + 0x1AC65 / 0x1B59D, the payload changes and the theft marks
+    void cmd_get_begin(Obj *o);
+    void cmd_get_end(Obj *o, Actor *leader, U6ObjListGet kind, bool surface);
     void stop(const std::string &why);
     const std::string &stop_reason() const { return reason; }
 
@@ -109,6 +114,11 @@ private:
     std::vector<Obj *> engine_del_objs, model_del_objs, model_del_bodies;
     std::set<Obj *> destroyed_bound;   // bound objects nuvie destroyed; the model must delete their records too
     int updates;
+    // command transaction (cmd_get_*)
+    bool cmd_on;
+    int cmd_r, cmd_qword, cmd_type, cmd_objw;
+    std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record
+    void unbind_obj(Obj *o) { std::map<Obj *, int>::iterator it = obj_rec.find(o); if(it != obj_rec.end()) { if(rec_obj[it->second] == o) rec_obj[it->second] = NULL; obj_rec.erase(it); } }
 };
 
 #endif /* __U6ObjListBridge_h__ */

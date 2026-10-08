@@ -25,7 +25,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -33,6 +33,7 @@ U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), captur
 void U6ObjListBridge::reset()
 {
     shadow = false; capture_on = false; cur_blk = -1; updates = 0;
+    cmd_on = false; cmd_destroyed.clear();
     destroyed_bound.clear();
     txns.clear(); con_actor = NULL; con_items.clear(); con_map_added.clear();
     reason.clear();
@@ -354,6 +355,8 @@ void U6ObjListBridge::hook_cont_remove(Obj *container, Obj *o)
 
 void U6ObjListBridge::hook_destroy(Obj *o)
 {
+    if(shadow && cmd_on)
+        cmd_destroyed.push_back(std::make_pair(o, obj_record(o)));
     // the binding stays until the model's own delete event (the cleanup compares pointers after nuvie freed them)
     if(!shadow || obj_record(o) < 0)
         return;
@@ -692,4 +695,82 @@ void U6ObjListBridge::mirror_egg_hatched(Obj *egg)
     int r = obj_record(egg);
     if(r < 0) { stop("hatched egg without a record"); return; }
     m->flags[r] |= 0x42;
+}
+
+/* [U6 orig] cmd_get 0x30F85 (plan 28 17.7). */
+void U6ObjListBridge::cmd_get_begin(Obj *o)
+{
+    cmd_on = false;
+    if(!shadow)
+        return;
+    cmd_r = obj_record(o);
+    if(cmd_r < 0)
+        { stop("get: the object has no record"); return; }
+    cmd_qword = m->qty[cmd_r];
+    cmd_objw = m->objw[cmd_r];
+    cmd_type = cmd_objw & 0x3FF;
+    cmd_destroyed.clear();
+    cmd_on = true;
+    txn_begin(U6OL_COMMAND);
+}
+
+void U6ObjListBridge::cmd_get_end(Obj *o, Actor *leader, U6ObjListGet kind, bool surface)
+{
+    if(!cmd_on)
+        return;
+    cmd_on = false;
+    txn_end();
+    if(!shadow)
+        return;
+    char b[200];
+    int r = cmd_r, L = leader->get_actor_num(), res = r;
+    if(kind == U6OL_GET_STACK)
+    {
+        int free_before = m->obj_free_n;
+        int e_before = -1;   // the record nuvie merged into, if any
+        Obj *E = NULL;
+        for(size_t i = 0; i < cmd_destroyed.size(); i++)
+            if(cmd_destroyed[i].first != o) { E = cmd_destroyed[i].first; e_before = cmd_destroyed[i].second; }
+        if(cmd_destroyed.size() > 1 || (E && e_before < 0))
+            { stop("get: nuvie destroyed more than the merged stack, or an unbound object"); return; }
+        res = m->add_stack(cmd_qword, cmd_type, L);                         // 0x31219
+        int allocated = free_before - m->obj_free_n;
+        if(res < 0 || m->uninit)
+            { stop("get: 0x1B701 failed in the model"); return; }
+        if(E ? !(allocated == 0 && res == e_before) : allocated != 1)
+            { snprintf(b, sizeof(b), "get: stack merge differs (model record %d, %d new; nuvie merged into record %d)", res, allocated, e_before); stop(b); return; }
+        unbind_obj(o);                                                      // R lives on in nuvie
+        if(!m->del(r))                                                      // 0x31229
+            { stop("get: the original would hang deleting the source record"); return; }
+        bind_events();
+        if(E)
+            { unbind_obj(E); destroyed_bound.erase(E); }
+        bind(res, o);
+    }
+    else
+    {
+        if(!cmd_destroyed.empty())
+            { stop("get: nuvie destroyed an object while moving one"); return; }
+        if(m->into_container(kind == U6OL_GET_TORCH ? 0x18 : 0x10, L, r) < 0)   // 0x3128A / 0x3129B
+            { stop("get: 0x1B59D refused in the model"); return; }
+        // [U6 orig] 0x312A0-0x31359, after the move: the payload changes
+        int t = cmd_type, w = m->objw[r];
+        if(t == 0x7A || t == 0x91) w = t;
+        else if(t == 0x62 && (w >> 10) == 0) w = t | 0x400;
+        else if(t == 0x1A7) w = (w & 0xFC00) | 0x1A4;
+        m->objw[r] = w;
+    }
+    if(surface && !m->ok_all(r))                                            // 0x31385 / 0x3139E on the selected record
+        m->mark_ok(r);
+    // the result must be what nuvie holds
+    int st = m->flags[res] & 0x18, cls = m->stack_class(cmd_type);
+    int units = cls == 4 ? m->qty[res] : cls == 2 ? (m->qty[res] & 0xFF) : 1;
+    int nq = cls == 4 ? o->qty : cls == 2 ? (o->qty & 0xFF) : 1;
+    bool readied = o->is_readied();
+    if((m->objw[res] & 0x3FF) != o->obj_n || (m->objw[res] >> 10) != o->frame_n || units != nq
+       || st != (readied ? 0x18 : 0x10) || m->parent(res) != L)
+        { snprintf(b, sizeof(b), "get: result differs (model record %d word %x units %d state %x parent %d; nuvie type %x frame %d qty %d readied %d)", res, m->objw[res], units, st, m->parent(res), o->obj_n, o->frame_n, nq, (int)readied); stop(b); return; }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST get: record %d -> %d type %x\n", r, res, cmd_type);
+    verify();
 }

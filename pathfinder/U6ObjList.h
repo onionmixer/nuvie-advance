@@ -569,6 +569,24 @@ public:
         return true;
     }
 
+    // ---- 0x2F7E3: r and every record after it in the chain that is in a container / inventory and below r
+    //      (0x1B1EE) carry flag 0x01 (ok to take); used by cmd_get on the selected record, even a deleted one
+    bool ok_all(int r) const
+    {
+        if(r < 0 || !(flags[r] & 1)) return false;
+        for(int s = nxt[r]; s >= 0 && (flags[s] & 0x18) && is_desc(r, s); s = nxt[s])
+            if(!(flags[s] & 1)) return false;
+        return true;
+    }
+    // ---- 0x2F82E: the same walk, setting flag 0x01
+    void mark_ok(int r)
+    {
+        if(r < 0) return;
+        flags[r] |= 1;
+        for(int s = nxt[r]; s >= 0 && (flags[s] & 0x18) && is_desc(r, s); s = nxt[s])
+            flags[s] |= 1;
+    }
+
     // ---- 0x1B59D
     int into_container(int state, int par, int r)
     {
