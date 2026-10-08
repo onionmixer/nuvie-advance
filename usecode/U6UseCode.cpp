@@ -2098,14 +2098,7 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
    ship_actor->get_location(&lx,&ly,&lz); //retrieve actor position for land check.
 
    if(u6_vehicle_find_land(ship_actor, &lx,&ly,&lz)) //we must be next to land to disembark
-     {
-      Obj *obj = ship_actor->make_obj();
-      obj->qty = ship_actor->get_hp(); // Hull Strength
-
-      party->exit_vehicle(lx, ly, lz);
-
-      obj_manager->add_obj(obj);
-     }
+      u6_vehicle_leave(ship_actor);
    else if(ship_actor->obj_n == OBJ_U6_SHIP
            && ship_actor->inventory_get_object(OBJ_U6_SKIFF, 0, OBJ_NOMATCH_QUALITY) != NULL)
      {
@@ -2278,6 +2271,48 @@ inline bool U6UseCode::use_boat_find_land(uint16 *x, uint16 *y, uint8 *z)
    }
 
  return false;
+}
+
+/* [U6 orig] leave_vehicle(1) 0x274B5 as used by use_vehicle 0x34919 once find_land has found an enterable
+ * [U6 orig] neighbour (find_land is only a yes/no gate - the party does not go to that square):
+ * [U6 orig]   the vehicle becomes an object on its own square (obj/frame word copied, qty = hp, quality 0,
+ * [U6 orig]   status 1 = OK_TO_TAKE: created with 1|0x20 at 0x1A8B9, 0x20 cleared at 0x2754C), actor 0 is
+ * [U6 orig]   emptied and parked, and party_teleport(2) 0x185BE puts the whole party on the vehicle's square,
+ * [U6 orig]   picks the leader, runs the formation five times and sets mpts = dex (here Player::move).
+ * [U6 orig]   A balloon object is turned into the folded balloon 0x1A4 (frame 0) only after that (0x349D2).
+ * [U6 orig] Ship, skiff and raft tiles are forced passable (tileflag3 0x04), so the party can stand there
+ * [U6 orig] and walk off; a balloon left over water leaves the leader on the water square (as in DOS). */
+void U6UseCode::u6_vehicle_leave(Actor *vehicle)
+{
+ MapCoord loc = vehicle->get_location();
+ bool balloon = (vehicle->get_obj_n() == OBJ_U6_INFLATED_BALLOON);
+
+ Obj *obj = vehicle->make_obj();
+ obj->qty = vehicle->get_hp(); // Hull Strength
+ obj->quality = 0;
+ obj->status = OBJ_STATUS_OK_TO_TAKE;
+
+ vehicle->unlink_surrounding_objects();
+ vehicle->hide();
+ vehicle->set_worktype(0);
+ vehicle->obj_n = 0; //OBJ_U6_NO_VEHICLE
+ vehicle->frame_n = 0;
+ vehicle->init();
+ vehicle->move(0,0,0,ACTOR_FORCE_MOVE);
+
+ obj_manager->add_obj(obj, OBJ_ADD_TOP);
+
+ party->show();
+ party->set_in_vehicle(false);
+ Actor *leader = party->get_leader_actor();
+ player->set_actor(leader ? leader : party->get_actor(0));
+ player->move(loc.x, loc.y, loc.z, false);
+
+ if(balloon)
+ {
+   obj->obj_n = OBJ_U6_BALLOON;
+   obj->frame_n = 0;
+ }
 }
 
 /* [U6 orig] find_land 0x34854 (FUN_2f69_51c4): can the Avatar (roster slot 0) step off the vehicle?
@@ -2541,31 +2576,9 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
    balloon_actor->get_location(&lx,&ly,&lz); //retrieve actor position for land check.
 
    if(u6_vehicle_find_land(balloon_actor, &lx,&ly,&lz)) //we must be next to land to disembark
-     {
-      Obj *obj;
-
-      party->show();
-      balloon_actor->hide();
-      balloon_actor->set_worktype(0);
-
-      player->set_actor(party->get_actor(0));
-      player->move(lx,ly,lz, false);
-      balloon_actor->obj_n = OBJ_U6_NO_VEHICLE;
-      balloon_actor->frame_n = 0;
-      balloon_actor->init();
-      balloon_actor->move(0,0,0,ACTOR_FORCE_MOVE);
-
-      obj = new_obj(OBJ_U6_BALLOON, 0, lx, ly, lz);
-      obj->status|=OBJ_STATUS_OK_TO_TAKE; 
-      obj_manager->add_obj(obj, OBJ_ADD_TOP);
-     }
+      u6_vehicle_leave(balloon_actor);
    else
-     {
       scroll->display_string("\nOnly next to land.\n");
-      return true;
-     }
-
-   party->set_in_vehicle(false);
 
    return true;
   }
