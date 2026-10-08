@@ -10,6 +10,7 @@
 #include <vector>
 #include "nuvieDefs.h"
 #include "U6ObjList.h"
+#include "U6CanMoveTo.h"
 
 class Obj;
 class NuvieIO;
@@ -35,7 +36,12 @@ public:
     void note_engine_delete_actor(int id) { if(shadow) engine_del_actors.push_back(id); }
     void note_engine_delete_obj(Obj *o) { if(shadow) engine_del_objs.push_back(o); }
     void leader_update(uint16 x, uint16 y, uint8 z);
-    void sync_payload();   // obj words (type | frame) of live actors and bound objects from nuvie, before nuvie's cleanup
+    void sync_payload();
+    // can_move_to items for (x, y, z) in the original list order (map_objects_first_at / next_at 0x19C1A/0x199FF):
+    // false when a record cannot be matched to an engine object
+    bool model_items(std::vector<U6CanMoveTo::Item> &items, uint16 x, uint16 y, uint8 z, bool others);
+    void note_query(bool compat_ok, bool model_ok, uint16 x, uint16 y, uint8 z, int mover);
+    int queries, query_diffs;   // obj words (type | frame) of live actors and bound objects from nuvie, before nuvie's cleanup
 
     // transactions: structural changes inside one are expected (and mirrored by the code that opened it);
     // outside any, the shadow stops

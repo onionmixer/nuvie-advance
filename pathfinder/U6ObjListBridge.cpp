@@ -25,7 +25,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -566,6 +566,67 @@ void U6ObjListBridge::sync_payload()
     for(int r = 0x100; r < U6ObjList::N; r++)
         if(rec_obj[r] && destroyed_bound.find(rec_obj[r]) == destroyed_bound.end())
             m->objw[r] = u6_objw(rec_obj[r]);
+}
+
+bool U6ObjListBridge::model_items(std::vector<U6CanMoveTo::Item> &items, uint16 x, uint16 y, uint8 z, bool others)
+{
+    if(!shadow)
+        return false;
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    int mask = z == 0 ? 0x3FF : 0xFF;
+    // only squares whose block / level is loaded: elsewhere the original has no records in memory either
+    for(int a = 0; a < 4; a++)
+    {
+        int qx = (x + (a & 1)) & mask, qy = (y + (a >> 1)) & mask;
+        bool loaded;
+        if(z == 0)
+        {
+            int blk = ((qx >> 7) & 7) + (((qy >> 7) & 7) << 3);
+            loaded = m->win_level == 0 && (m->slots[0] == blk || m->slots[1] == blk || m->slots[2] == blk || m->slots[3] == blk);
+        }
+        else
+            loaded = m->win_level == z;
+        if(!loaded)
+            return false;
+    }
+    for(int r = m->first_at(z, y, x, &tf[0x800], &basetile[0]); r >= 0; r = m->next_at())
+    {
+        int ax = (m->X(r) - x) & mask, ay = (m->Y(r) - y) & mask;
+        uint8_t anchor = (ax == 0 && ay == 0) ? 0 : (ax == 1 && ay == 0) ? 1 : (ax == 0 && ay == 1) ? 2 : 3;
+        if(r < 0x100)
+        {
+            if(!others)
+                continue;
+            Actor *a = am->get_actor((uint8)r);
+            if(!a || a->get_obj_n() == 0)
+                return false;
+            U6CanMoveTo::Item it = { r, a->get_obj_n(), (uint8_t)a->get_frame_n(), anchor, a->get_status_flags(), a->get_movement_flags(), 0 };
+            items.push_back(it);
+        }
+        else
+        {
+            Obj *o = rec_obj[r];
+            if(!o)
+                return false;
+            U6CanMoveTo::Item it = { r, o->obj_n, o->frame_n, anchor, 0, 0, o->quality };
+            items.push_back(it);
+        }
+    }
+    return true;
+}
+
+void U6ObjListBridge::note_query(bool compat_ok, bool model_ok, uint16 x, uint16 y, uint8 z, int mover)
+{
+    queries++;
+    if(getenv("U6_OBJLIST_TRACE") && queries % 5000 == 0)
+        fprintf(stderr, "U6OBJLIST queries %d, answers that differ %d\n", queries, query_diffs);
+    if(compat_ok != model_ok)
+    {
+        query_diffs++;
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST query differs: actor %d to %d,%d,%d nuvie(plan 26) %s, original list order %s (%d of %d)\n",
+                    mover, x, y, z, compat_ok ? "yes" : "no", model_ok ? "yes" : "no", query_diffs, queries);
+    }
 }
 
 int U6ObjListBridge::u6_objw_actor(Actor *a) { return (a->get_obj_n() & 0x3FF) | ((a->get_frame_n() & 0x3F) << 10); }

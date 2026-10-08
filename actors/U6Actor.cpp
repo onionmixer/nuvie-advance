@@ -783,6 +783,27 @@ bool U6Actor::check_move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags
  u6_fill_query(q, new_x, new_y, new_z, this, NULL, !(flags & ACTOR_IGNORE_OTHERS));
  U6CanMoveTo::Result r = U6CanMoveTo::can_move_to(tiles, q);
  u6_move_reason = r.reason;
+ // [U6 orig] shadow list model (plan 28 2a-3b, observe-only): the same test with the records in the original
+ // list order (own body records included, as in the original), counted when the answer differs
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ if(bridge->active())
+   {
+    U6CanMoveTo::Query q2 = q;
+    q2.items.clear();
+    if(bridge->model_items(q2.items, new_x, new_y, new_z, !(flags & ACTOR_IGNORE_OTHERS)))
+      {
+       U6CanMoveTo::Result r2 = U6CanMoveTo::can_move_to(tiles, q2);
+       bridge->note_query(r.result != 0, r2.result != 0, new_x, new_y, new_z, id_n);
+       if((r.result != 0) != (r2.result != 0) && bridge->query_diffs <= 6 && getenv("U6_OBJLIST_TRACE"))
+         {
+          fprintf(stderr, "U6OBJLIST   mover %x frame %d flags %x | nuvie reason %d item %d:", obj_n, frame_n, (int)flags, r.reason, r.item);
+          for(size_t i = 0; i < q.items.size(); i++) fprintf(stderr, " [%d a%d %x f%d]", q.items[i].idx, q.items[i].anchor, q.items[i].obj_n, q.items[i].frame_n);
+          fprintf(stderr, "\nU6OBJLIST   model reason %d item %d:", r2.reason, r2.item);
+          for(size_t i = 0; i < q2.items.size(); i++) fprintf(stderr, " [%d a%d %x f%d]", q2.items[i].idx, q2.items[i].anchor, q2.items[i].obj_n, q2.items[i].frame_n);
+          fprintf(stderr, "\n");
+         }
+      }
+   }
  return r.result != 0;
 }
 
