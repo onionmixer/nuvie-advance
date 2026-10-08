@@ -1,0 +1,714 @@
+#ifndef __U6ObjList_h__
+#define __U6ObjList_h__
+/* [U6 orig] Model of Ultima VI's object memory manager - the global linked list of object/actor records
+ * whose order decides how can_move_to (0x25D7F, U6CanMoveTo.h) visits a square. Header-only, no engine types.
+ * It is a line-by-line port of tools/compare/u6_objlist_model.py, which was checked against the real game
+ * (dosbox-x dumps after loading the save: identical next table) and against the original machine code run in
+ * Unicorn (tools/compare/u6_objlist_unicorn.py: thousands of random relocations, container moves, creations,
+ * deletions and travels with window/cache changes - no mismatch). See docs/plan/28.
+ *
+ * Original state (ds = 0x3D85): next ds:BDDA (record 0x100 = sentinel, next[0x100] = first record), flags ds:A0AB
+ * (& 0x18: 0 map, 8 container, 0x10 inventory, 0x18 readied; 0x20 temporary), position ds:6828 (3 bytes: map
+ * x = w0 & 0x3FF, y = (w1 >> 2) & 0x3FF, z = b2 >> 4; contained: w0 = parent record), obj word ds:3548
+ * (obj_n | frame << 10), qty ds:4EE4, 40x40 head cache ds:D8E7 at origin ds:BBC8/BBCA, free lists (actors
+ * ds:BDD6/E6E2, objects ds:D5DA/E6E0), superchunk window ds:06E8/06F0/06F2, temporary-block flags ds:065C,
+ * far scratch buffer (0xC00 x 8-byte records + 0xC00-word ordinal table). */
+#include <stdint.h>
+#include <string.h>
+#include <map>
+#include <vector>
+
+namespace U6ObjList {
+
+static const int N = 0xC00;
+static const int SENTINEL = 0x100;
+
+struct Rec8 { uint8_t b[8]; };
+
+/* Supplies the original OBJBLK records of a block: blk < 0x40 surface superchunk (objblk<x><y>), blk 0x40..0x44
+ * dungeon levels 1..5. Returns false when there is no such file. */
+struct BlockSource
+{
+    virtual ~BlockSource() {}
+    virtual bool read_block(int blk, std::vector<Rec8> &out) = 0;
+};
+
+class Mem
+{
+public:
+    int16_t nxt[N];
+    uint8_t flags[N];
+    uint8_t pos[3 * N];
+    uint16_t objw[N];
+    uint16_t qty[N];
+    int16_t cache[1600];
+    int16_t bdd8;                    // ds:BDD8 = next[-1]
+    int bbc8, bbca;                  // cache origin
+    int actor_free, actor_free_n, obj_free, obj_free_n;
+    int slots[4], win_origin, win_level;
+    int coord_mask;
+    int prev_cache[3];
+    int tmp_flag[0x45];
+    std::map<int, std::vector<Rec8> > tmp_files;
+    uint8_t scratch[0x7800];
+    std::vector<uint8_t> below;      // memory before the scratch buffer (unknown in the engine: empty)
+    int ub_events;                   // parent searches that left the ordinal table (original undefined behaviour)
+    int last_spilled;
+    // iterator state (0x19C1A / 0x199FF)
+    int it_cur, it_second, dat0658;
+    uint32_t it_key;
+    const uint8_t *it_flags2;        // tileflag flags2 (2048 entries)
+    const uint16_t *it_base;         // basetile per obj_n (1024 entries)
+
+    Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
+            memset(objw, 0, sizeof(objw)); memset(qty, 0, sizeof(qty)); for(int i = 0; i < 1600; i++) cache[i] = -1;
+            bdd8 = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
+            memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
+            it_cur = -1; it_second = 0; dat0658 = 0; it_key = 0; it_flags2 = 0; it_base = 0; init_lists(); }
+
+    static int s16(int v) { v &= 0xFFFF; return (v & 0x8000) ? v - 0x10000 : v; }
+    int w0(int r) const { return pos[3 * r] | pos[3 * r + 1] << 8; }
+    int w1(int r) const { return pos[3 * r + 1] | pos[3 * r + 2] << 8; }
+    int X(int r) const { return w0(r) & 0x3FF; }
+    int Y(int r) const { return (s16(w1(r)) >> 2) & 0x3FF; }
+    int Z(int r) const { return pos[3 * r + 2] >> 4; }
+    int parent(int r) const { return s16(w0(r)); }
+    void set_w0(int r, int v) { pos[3 * r] = v & 0xFF; pos[3 * r + 1] = (v >> 8) & 0xFF; }
+    void set_map_pos(int r, int z, int y, int x)
+    {
+        pos[3 * r + 2] = (z << 4) & 0xFF;
+        set_w0(r, x);
+        int w = w1(r) | (y << 2);
+        pos[3 * r + 1] = w & 0xFF; pos[3 * r + 2] = (w >> 8) & 0xFF;
+    }
+
+    // ---- 0x1CFDD
+    void init_lists()
+    {
+        for(int i = 0; i < 0xBFF; i++) nxt[i] = i + 1;
+        nxt[0xBFF] = -1; nxt[0xFF] = -1;
+        actor_free = 0xE0; actor_free_n = 0x20;
+        obj_free = 0x101; obj_free_n = 0xAFF;
+        nxt[SENTINEL] = -1;
+        for(int i = 0; i < 4; i++) slots[i] = -1;
+        win_level = -1; win_origin = -1;
+    }
+
+    // ---- 0x1B1EE
+    int is_desc(int p, int r) const
+    {
+        for(;;)
+        {
+            if((flags[r] & 0x18) == 0) return 0;
+            r = parent(r);
+            if(r == p) return 1;
+        }
+    }
+
+    // ---- 0x1BE84
+    int cmp(int p1, int p2) const
+    {
+        if(p2 == -1) return 1;
+        int i1 = p2;
+        if(p1 != -1)
+        {
+            while((flags[i1] & 0x18) == 8) i1 = parent(i1);
+            int i2 = p1;
+            while((flags[i2] & 0x18) == 8) i2 = parent(i2);
+            if((flags[i1] & 0x18) == 0 || (flags[p1] & 0x18) != 0)
+            {
+                if((flags[i2] & 0x18) == 0 || (flags[p2] & 0x18) != 0)
+                {
+                    if(flags[i1] & 0x10) i1 = parent(i1);
+                    if(flags[i2] & 0x10) i2 = parent(i2);
+                    int d = Y(i1) - Y(i2);
+                    if(d == 0) d = X(i1) - X(i2);
+                    if(d == 0) d = Z(i2) - Z(i1);
+                    if(i1 != i2) return d;
+                    if((flags[i1] & 0x18) == 0) return -1;
+                    if((flags[i2] & 0x18) != 0) return d;
+                    return 1;
+                }
+                return 1;
+            }
+        }
+        return -1;
+    }
+
+    // ---- 0x197BA
+    int head_tent(int mode, int y, int x) const
+    {
+        int u1 = (x - bbc8) & 0x3FF, u2 = (y - bbca) & 0x3FF;
+        if(u1 < 0x28 && u2 < 0x28)
+        {
+            int i5 = u2 * 0x28 + u1, i4 = i5;
+            if(mode == 0)
+            {
+                i4 = cache[i5];
+                if(i4 >= 0) return i4;
+                while(i5 < 0x63F && cache[i5] == -1) i5++;
+                return cache[i5];
+            }
+            for(;;) { i4--; if(i4 < 0 || cache[i4] != -1) break; }
+            while(i5 < 0x63F && cache[i5] == -1) i5++;
+            i4 = (i4 < 0) ? SENTINEL : cache[i4];
+            for(;;)
+            {
+                int i3;
+                for(;;)
+                {
+                    i3 = i4;
+                    i4 = nxt[i3];
+                    if(i4 < 0) return i3;
+                    if(i4 == cache[i5]) return i3;
+                    if((flags[i4] & 0x18) == 0) break;
+                }
+                int u = Y(i4);
+                if(y < u) return i3;
+                if(u == y && X(i4) >= x) return i3;
+            }
+        }
+        int b12 = x & 0xFF, b11 = ((x >> 8) | (y << 2)) & 0xFF, b10 = ((y << 2) >> 8) & 0xFF;
+        int lim_y = (bbca + 0x27) & 0x3FF, lim_x = (bbc8 + 0x27) & 0x3FF;
+        int cur = SENTINEL;
+        if(lim_y < y || (lim_y == y && lim_x < x))
+        {
+            int i4 = 0x63F;
+            while(i4 >= 0 && cache[i4] == -1) i4--;
+            if(i4 >= 0) cur = cache[i4];
+        }
+        int e = nxt[cur];
+        while(e >= 0)
+        {
+            if((flags[e] & 0x18) == 0)
+            {
+                int bb2 = pos[3 * e + 2] & 0xF;
+                if(bb2 > b10) break;
+                if(bb2 == b10)
+                {
+                    int bb1 = pos[3 * e + 1];
+                    if(bb1 > b11) break;
+                    if(bb1 == b11 && pos[3 * e] >= b12) break;
+                }
+            }
+            cur = e;
+            e = nxt[e];
+        }
+        if(mode == 0) cur = nxt[cur];
+        return cur;
+    }
+
+    // ---- 0x1B220
+    int tail(int p) const
+    {
+        if(p < 0) return -1;
+        int i3 = p, res = p;
+        while(nxt[i3] >= 0 && (flags[nxt[i3]] & 0x18) != 0)
+        {
+            i3 = nxt[i3];
+            if(is_desc(p, i3)) res = i3;
+        }
+        return res;
+    }
+
+    // ---- 0x1AB25
+    int pred(int r) const
+    {
+        int i = ((flags[r] & 0x18) == 0) ? head_tent(1, Y(r), X(r)) : parent(r);
+        while(i >= 0 && nxt[i] != r) i = nxt[i];
+        return i;
+    }
+
+    // ---- 0x1AB95
+    void cache_update(int new_head, int removed, int z, int y, int x)
+    {
+        if((flags[removed] & 0x18) != 0) return;
+        int m = (z == 0) ? 0x3FF : 0xFF;
+        int u2 = (x - bbc8) & m, u1 = (y - bbca) & m;
+        if(u2 < 0x28 && u1 < 0x28 && cache[u1 * 0x28 + u2] == removed)
+        {
+            if(new_head >= 0 && (flags[new_head] & 0x18) == 0 && (X(new_head) != x || Y(new_head) != y))
+                cache[u1 * 0x28 + u2] = -1;
+            else
+                cache[u1 * 0x28 + u2] = new_head;
+        }
+    }
+
+    // ---- 0x1C38C
+    void cache_rebuild()
+    {
+        for(int i = 0; i < 1600; i++) cache[i] = -1;
+        for(int r = nxt[SENTINEL]; r >= 0; r = nxt[r])
+            if((flags[r] & 0x18) == 0)
+            {
+                int u3 = (X(r) - bbc8) & 0x3FF, u1 = (Y(r) - bbca) & 0x3FF;
+                if(u3 < 0x28 && u1 < 0x28 && cache[u1 * 0x28 + u3] == -1) cache[u1 * 0x28 + u3] = r;
+            }
+    }
+
+    // ---- 0x1D03D
+    void insert_actors()
+    {
+        int local_4 = SENTINEL;
+        for(int i = 0; i < 0x100; i++)
+        {
+            if(objw[i] == 0) { if(i > 0xDF) local_4 = i; continue; }
+            if(i > 0xDF)
+            {
+                if(local_4 == SENTINEL) actor_free = i + 1; else nxt[local_4] = i + 1;
+                actor_free_n--;
+            }
+            int c = SENTINEL;
+            while(nxt[c] >= 0) { if(cmp(i, nxt[c]) >= 0) break; c = nxt[c]; }
+            nxt[i] = nxt[c]; nxt[c] = i;
+        }
+    }
+
+    void put_table(int k, int v) { int o = 0x6000 + 2 * k; scratch[o] = v & 0xFF; scratch[o + 1] = (v >> 8) & 0xFF; }
+
+    // ---- 0x1C098
+    void load_merge(const std::vector<Rec8> &records)
+    {
+        int count = (int)records.size();
+        for(int k = 0; k < count && 8 * k + 8 <= 0x6000; k++) memcpy(scratch + 8 * k, records[k].b, 8);
+        std::vector<int> table(count > 0 ? count : 1, 0);
+        int k = 0;
+        for(;;)
+        {
+            int i4 = obj_free;
+            if(count <= k) { if(k == count && count > 0) nxt[table[k - 1]] = -1; break; }
+            if(obj_free_n == 0)
+            {
+                table[k] = -1; put_table(k, -1);
+                if(k != 0) nxt[table[k - 1]] = -1;
+                count = k;
+                break;
+            }
+            table[k] = obj_free; put_table(k, obj_free);
+            obj_free_n--;
+            obj_free = nxt[obj_free];
+            const uint8_t *rec = records[k].b;
+            flags[i4] = rec[0];
+            pos[3 * i4] = rec[1]; pos[3 * i4 + 1] = rec[2]; pos[3 * i4 + 2] = rec[3];
+            objw[i4] = rec[4] | rec[5] << 8;
+            qty[i4] = rec[6] | rec[7] << 8;
+            if((flags[i4] & 0x18) == 8)
+            {
+                int ord = w0(i4);                     // a parent ordinal; out of range only after the undefined case
+                if(ord < k) set_w0(i4, table[ord]); else { ub_events++; set_w0(i4, -1); }
+            }
+            k++;
+        }
+        if(count == 0) return;
+        int i4 = table[0];
+        for(;;)
+        {
+            int i5 = SENTINEL, i6 = i4; bool b3 = false;
+            for(;;)
+            {
+                if(i5 < 0 || i6 < 0) return;
+                int r = cmp(i6, nxt[i5]);
+                if(r < 0) { i5 = nxt[i5]; i4 = i6; }
+                else
+                {
+                    int i2 = nxt[i5];
+                    nxt[i5] = i6;
+                    for(;;)
+                    {
+                        if(nxt[i6] < 0 || cmp(nxt[i6], i2) < 1) break;
+                        if(cmp(nxt[i6], i6) > 0) { b3 = true; break; }
+                        i6 = nxt[i6];
+                    }
+                    i4 = nxt[i6];
+                    nxt[i6] = i2;
+                    i5 = i2;
+                    if(b3) break;
+                }
+                i6 = i4;
+                if(nxt[i5] < 0) { nxt[i5] = i4; i5 = -1; }
+            }
+        }
+    }
+
+    // ---- 0x1BFE7
+    void fix_inventory()
+    {
+        int c = SENTINEL;
+        while(nxt[c] >= 0)
+        {
+            int i1 = nxt[c];
+            if(flags[i1] & 0x10)
+            {
+                int owner = parent(i1);
+                int i2 = nxt[owner];
+                while(i2 >= 0 && (flags[i2] & 0x18) != 0 && i2 != i1) i2 = nxt[i2];
+                if(i2 != i1)
+                {
+                    int t1 = tail(i1), t3 = tail(owner);
+                    nxt[c] = nxt[t1]; nxt[t1] = nxt[t3]; nxt[t3] = i1;
+                    i1 = c;
+                }
+            }
+            c = i1;
+        }
+    }
+
+    // ---- blocks
+    bool block_records(BlockSource &src, int blk, std::vector<Rec8> &out)
+    {
+        out.clear();
+        if(tmp_flag[blk]) { std::map<int, std::vector<Rec8> >::iterator it = tmp_files.find(blk); if(it != tmp_files.end()) out = it->second; return true; }
+        if(!src.read_block(blk, out)) return false;
+        if(out.size() > 0xC00) out.resize(0xC00);
+        return true;
+    }
+    void load_block(BlockSource &src, int blk) { std::vector<Rec8> recs; if(block_records(src, blk, recs) && !recs.empty()) load_merge(recs); }
+
+    int table_word(int j)
+    {
+        if(j == -1) ub_events++;
+        int off = 0x6000 + 2 * j;
+        if(off >= 0) return s16(scratch[off] | scratch[off + 1] << 8);
+        int b = (int)below.size() + off;
+        if(b < 0) return -0x8000;  // unknown memory: no record number can match, the caller gives up (see serialise)
+        return s16(below[b] | below[b + 1] << 8);
+    }
+
+    // ---- 0x1BA62
+    bool serialise(int k, int r, std::vector<Rec8> &out)
+    {
+        uint8_t f = flags[r];
+        if(f & 0x18)
+        {
+            if(parent(r) < 0x100) { if((f & 0x18) == 8) flags[r] = (f & 0xE7) | 0x10; }
+            else flags[r] = (f & 0xE7) | 8;
+        }
+        Rec8 rec;
+        rec.b[0] = flags[r];
+        rec.b[1] = pos[3 * r]; rec.b[2] = pos[3 * r + 1]; rec.b[3] = pos[3 * r + 2];
+        rec.b[4] = objw[r] & 0xFF; rec.b[5] = objw[r] >> 8;
+        rec.b[6] = qty[r] & 0xFF; rec.b[7] = qty[r] >> 8;
+        if((flags[r] & 0x18) == 8)
+        {
+            int j = k, guard = 0;
+            while(table_word(j) != parent(r)) { j--; if(++guard > 0x10000) return false; }
+            rec.b[1] = j & 0xFF; rec.b[2] = (j >> 8) & 0xFF;   // byte 3: an uninitialised stack byte in the original
+        }
+        if(8 * k + 8 <= 0x6000) memcpy(scratch + 8 * k, rec.b, 8);
+        out.push_back(rec);
+        objw[r] = 0;
+        return true;
+    }
+
+    // ---- 0x1BD48 / 0x1C473 (blk = level + 0x3F for dungeons)
+    void unload(int blk)
+    {
+        int di = 0; std::vector<Rec8> out;
+        int prev = SENTINEL, si = nxt[SENTINEL];
+        while(di < 0xC00 && si >= 0)
+        {
+            bool hit;
+            if((flags[si] & 0x18) != 0) hit = false;
+            else if(blk < 0x40)
+                hit = Z(si) == 0 && (w0(si) & 0x380) == (blk & 7) << 7 && ((s16(w1(si)) >> 2) & 0x380) == (blk & 0x38) << 4;
+            else
+                hit = Z(si) == blk - 0x3F;
+            if(!hit) { prev = si; si = nxt[si]; continue; }
+            if(si < 0x100) prev = si;
+            else { put_table(di, si); serialise(di, si, out); di++; obj_free_n++; }
+            int var6;
+            for(;;)
+            {
+                var6 = si;
+                si = nxt[si];
+                if(si >= 0 && (flags[si] & 0x18) != 0)
+                {
+                    if(di < 0xC00) { put_table(di, si); serialise(di, si, out); di++; }
+                    obj_free_n++;
+                    continue;
+                }
+                break;
+            }
+            nxt[var6] = obj_free;
+            obj_free = nxt[prev];
+            nxt[prev] = si;
+        }
+        tmp_files[blk] = out;
+        tmp_flag[blk] = 1;
+    }
+
+    // ---- 0x1AE6A
+    bool outside(int r, int z, int y, int x) const
+    {
+        return X(r) < x - 0x14 || x + 0x14 <= X(r) || Y(r) < y - 0x14 || y + 0x14 <= Y(r) || Z(r) != z;
+    }
+    void cleanup(int z, int y, int x)
+    {
+        y &= coord_mask; x &= coord_mask;
+        for(int i = 0xE0; i < 0x100; i++)
+            if(objw[i] != 0 && outside(i, z, y, x) && (flags[i] & 0x20)) del(i);
+        int r = nxt[SENTINEL];
+        while(r >= 0)
+        {
+            int nx = nxt[r];
+            if((flags[r] & 0x18) == 0 && outside(r, z, y, x))
+            {
+                if((flags[r] & 0x20) == 0 && objw[r] != 0)
+                {
+                    if((objw[r] & 0x3FF) == 0x14F && (flags[r] & 0x40)) flags[r] &= 0xBF;
+                }
+                else
+                {
+                    last_spilled = -1;
+                    del(r);
+                    if(last_spilled >= 0) nx = last_spilled;
+                }
+            }
+            r = nx;
+        }
+    }
+
+    // ---- 0x19D00
+    int first_child(int r) const
+    {
+        int c = nxt[r];
+        if(c >= 0 && (flags[c] & 0x18) != 0 && parent(c) == r) return c;
+        return -1;
+    }
+
+    // ---- 0x1AC65 (list part). Returns false for the large-body / serpent cases that are not modelled.
+    bool del(int r)
+    {
+        if(r < 0) return true;
+        last_spilled = -1;
+        int t = objw[r] & 0x3FF;
+        if(t == 0x19C) return true;
+        if(r < 0x100 && (t == 0x176 || t == 0x19B || t > 0x1A9 || t == 0x19D)) return false;
+        for(;;)
+        {
+            int c = first_child(r);
+            if(c < 0) break;
+            last_spilled = c;
+            if((flags[r] & 0x18) == 0) relocate(c, Z(r), Y(r), X(r));
+            else into_container(flags[r] & 0x18, parent(r), c);
+        }
+        objw[r] = 0;
+        int i1 = pred(r);
+        if(i1 >= 0)
+        {
+            nxt[i1] = nxt[r];
+            if(r < 0x100) { nxt[r] = actor_free; actor_free = r; actor_free_n++; }
+            else { nxt[r] = obj_free; obj_free = r; obj_free_n++; }
+        }
+        cache_update(i1 >= 0 ? nxt[i1] : -1, r, Z(r), Y(r), X(r));
+        return true;
+    }
+
+    // ---- 0x1B59D
+    int into_container(int state, int par, int r)
+    {
+        if(r < 0 || par < 0 || r == par || is_desc(r, par)) return -1;
+        int i1 = pred(r), i2 = tail(r);
+        if(i1 < 0) bdd8 = nxt[i2]; else nxt[i1] = nxt[i2];
+        nxt[i2] = nxt[par];
+        nxt[par] = r;
+        cache_update(i1 < 0 ? bdd8 : nxt[i1], r, Z(r), Y(r), X(r));
+        flags[r] = (flags[r] & 0xE7) | state;
+        set_w0(r, par);
+        return r;
+    }
+
+    // ---- 0x1A867 / 0x1A968 / 0x1AA00
+    int create_on_map(int z, int y, int x, int q, int fl, int ow)
+    {
+        int m = (z == 0) ? 0x3FF : 0xFF; x &= m; y &= m;
+        if(obj_free_n < 1) return -1;
+        int i = obj_free, i4 = head_tent(1, y, x);
+        obj_free = nxt[obj_free]; obj_free_n--;
+        flags[i] = fl | 0x20; set_map_pos(i, z, y, x); objw[i] = ow; qty[i] = q;
+        nxt[i] = nxt[i4]; nxt[i4] = i;
+        int u2 = (x - bbc8) & 0x3FF, u5 = (y - bbca) & 0x3FF;
+        if(u2 < 0x28 && u5 < 0x28) cache[u5 * 0x28 + u2] = i;
+        return i;
+    }
+    int create_in(int par, int q, int fl, int ow)
+    {
+        if(obj_free_n < 1) return -1;
+        int i = obj_free;
+        obj_free = nxt[obj_free]; obj_free_n--;
+        flags[i] = (ow == 0x18C) ? fl : (fl | 0x20);
+        set_w0(i, par); objw[i] = ow; qty[i] = q;
+        nxt[i] = nxt[par]; nxt[par] = i;
+        return i;
+    }
+    int create_actor(int z, int y, int x, int ow)
+    {
+        int m = (z == 0) ? 0x3FF : 0xFF; x &= m; y &= m;
+        if(actor_free_n == 0) return -1;
+        int i = actor_free, i3 = head_tent(1, y, x);
+        actor_free = nxt[actor_free]; actor_free_n--;
+        flags[i] = 0x21; set_map_pos(i, z, y, x); objw[i] = ow; qty[i] = 1;
+        nxt[i] = nxt[i3]; nxt[i3] = i;
+        int u2 = (x - bbc8) & 0x3FF, u4 = (y - bbca) & 0x3FF;
+        if(u2 < 0x28 && u4 < 0x28) cache[u4 * 0x28 + u2] = i;
+        return i;
+    }
+
+    // ---- 0x1B26F (list part)
+    int relocate(int r, int z, int y, int x)
+    {
+        int m = (z == 0) ? 0x3FF : 0xFF; x &= m; y &= m;
+        int oz = Z(r), oy = Y(r), ox = X(r);
+        int i3 = pred(r);
+        if(i3 < 0) return -1;
+        int i7 = tail(r);
+        nxt[i3] = nxt[i7];
+        cache_update(nxt[i3], r, oz, oy, ox);
+        i3 = head_tent(1, y, x);
+        nxt[i7] = nxt[i3]; nxt[i3] = r;
+        flags[r] &= 0xE7;
+        set_map_pos(r, z, y, x);
+        int u6 = (x - bbc8) & 0x3FF, u8 = (y - bbca) & 0x3FF;
+        if(u6 < 0x28 && u8 < 0x28) cache[u8 * 0x28 + u6] = r;
+        return r;
+    }
+
+    // ---- 0x19C1A / 0x199FF
+    int first_at(int z, int y, int x, const uint8_t *flags2, const uint16_t *basetile)
+    {
+        if(z != 0) { x &= 0xFF; y &= 0xFF; }
+        it_second = 0; dat0658 = 0;
+        it_cur = head_tent(0, y, x);
+        uint32_t b0 = x & 0xFF, b1 = ((x >> 8) | (y << 2)) & 0xFF, b2 = (((y << 2) >> 8) | (z << 4)) & 0xFF;
+        it_key = b0 | b1 << 8 | b2 << 16;
+        it_flags2 = flags2; it_base = basetile;
+        return next_at();
+    }
+    int next_at()
+    {
+        uint32_t kw = it_key;
+        int x = kw & 0x3FF, y = (kw >> 10) & 0x3FF, z = kw >> 20;
+        uint32_t k1 = (kw & 0xFF0000) | (((kw & 0xFC00) | (uint32_t)(x + 1)) & 0xFFFF);
+        uint32_t k2 = (kw & 0xFF) | (((((kw >> 8) & 0xF003) | ((uint32_t)((y + 1) * 4) & 0xFFFF)) & 0xFFFF) << 8);
+        uint32_t k3 = ((kw & 0xFF0000) | ((uint32_t)(x + 1) & 0xFFFF)) & 0xF003FF;
+        k3 = (k3 & 0xFF) | (((((k3 >> 8) & 0xFFFF) | ((uint32_t)((y + 1) * 4) & 0xFFFF)) & 0xFFFF) << 8);
+        int res = -1;
+        for(;;)
+        {
+            for(;;)
+            {
+                if(it_cur < 0) return res;
+                if(res >= 0) return res;
+                int c = it_cur;
+                if((flags[c] & 0x18) == 0 && Z(c) == z) break;
+                it_cur = nxt[c];
+            }
+            int c = it_cur, i3;
+            uint32_t pw = pos[3 * c] | pos[3 * c + 1] << 8 | pos[3 * c + 2] << 16;
+            int f2 = 0;
+            if(it_base)
+            {
+                int tile = it_base[objw[c] & 0x3FF] + (objw[c] >> 10);
+                if(tile >= 0 && tile < 2048) f2 = it_flags2[tile];
+            }
+            if(pw == kw) i3 = c;
+            else if(pw == k1) { i3 = res; if(f2 & 0x80) { dat0658 = 1; i3 = c; } }
+            else if(pw == k2) { i3 = res; if(f2 & 0x40) { dat0658 = (f2 & 0x80) ? 2 : 1; i3 = c; } }
+            else if(pw == k3) { i3 = res; if((f2 & 0xC0) == 0xC0) { dat0658 = 3; i3 = c; } }
+            else
+            {
+                if(it_second) { it_cur = -1; return res; }
+                it_cur = head_tent(0, y + 1, x);
+                it_second = 1;
+                continue;
+            }
+            it_cur = nxt[c]; res = i3;
+        }
+    }
+
+    // ---- 0x1C636
+    void window(BlockSource &src, int z, int y, int x)
+    {
+        int local_c = 0, local_e = 0;
+        if(win_level > 0 && win_level != z) { cleanup(z, y, x); unload(win_level + 0x3F); local_e = 1; }
+        int want[4];
+        if(z == 0)
+        {
+            int w0v;
+            if(win_origin == -1)
+                w0v = (((x - 0x40) >> 7) & 7) + (((y - 0x40) >> 4) & 0x38);
+            else
+            {
+                int d16 = 0, lx = x + (win_origin & 7) * -0x80;
+                while(lx < 5) { lx += 0x80; d16--; }
+                while(lx > 0xFA) { lx -= 0x80; d16++; }
+                int d14 = 0, ly = y + (win_origin & 0x38) * -0x10;
+                while(ly < 5) { ly += 0x80; d14 -= 8; }
+                while(ly > 0xFA) { ly -= 0x80; d14 += 8; }
+                w0v = (((win_origin & 7) + d16) & 7) + (((win_origin & 0x38) + d14) & 0x38);
+            }
+            int w1v = ((w0v + 1) & 7) + (w0v & 0x38);
+            want[0] = w0v; want[1] = w1v; want[2] = (w0v + 8) & 0x3F; want[3] = (w1v + 8) & 0x3F;
+            win_origin = w0v;
+        }
+        else { want[0] = want[1] = want[2] = want[3] = -1; win_origin = -1; }
+        if(win_level == 0)
+            for(int s = 0; s < 4; s++)
+            {
+                bool wanted = false;
+                for(int i = 0; i < 4; i++) if(want[i] == slots[s]) wanted = true;
+                if(!wanted && slots[s] != -1)
+                {
+                    if(local_e == 0) cleanup(z, y, x);
+                    unload(slots[s]); local_e++; slots[s] = -1;
+                }
+            }
+        if(z == 0)
+        {
+            for(int i = 0; i < 4; i++)
+            {
+                bool have = false;
+                for(int s = 0; s < 4; s++) if(slots[s] == want[i]) have = true;
+                if(have) continue;
+                int s = 0;
+                while(s < 4 && slots[s] != -1) s++;
+                load_block(src, want[i]); local_c++;
+                if(s < 4) slots[s] = want[i]; else win_origin = want[i];
+            }
+        }
+        else if(win_level != z) { load_block(src, z + 0x3F); local_c = 1; }
+        win_level = z;
+        if(local_c) fix_inventory();
+    }
+
+    // ---- 0x18146 (list part)
+    void cache_refresh(int z, int y, int x)
+    {
+        bbc8 = (x - 0x10) & 0x3F8;
+        bbca = (y - 0x10) & 0x3F8;
+        coord_mask = (z == 0) ? 0x3FF : 0xFF;
+        if(bbc8 != prev_cache[0] || bbca != prev_cache[1] || z != prev_cache[2])
+        {
+            cache_rebuild();
+            for(int i = 0; i < 0x100; i++)
+            {
+                int u5 = (X(i) - bbc8) & coord_mask, u1 = (Y(i) - bbca) & coord_mask;
+                if(objw[i] != 0 && (flags[i] & 0x18) == 0 && Z(i) == z && u5 < 0x28 && u1 < 0x28 && cache[u1 * 0x28 + u5] != i)
+                    relocate(i, Z(i), Y(i), X(i));
+            }
+            cleanup(z, bbca + 0x14, bbc8 + 0x14);
+            prev_cache[0] = bbc8; prev_cache[1] = bbca; prev_cache[2] = z;
+        }
+    }
+
+    int chain(std::vector<int> &out) const
+    {
+        out.clear();
+        for(int r = nxt[SENTINEL]; r >= 0 && (int)out.size() <= N; r = nxt[r]) out.push_back(r);
+        return (int)out.size();
+    }
+};
+
+} // namespace U6ObjList
+
+#endif /* __U6ObjList_h__ */
