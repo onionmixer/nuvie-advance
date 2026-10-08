@@ -2480,11 +2480,19 @@ function caught_by_guard(actor)
 
    local lord_british = Actor.get(6)
    
-   --FIXME we don't want people going to jail before they answer the copy protection questions.
-   --if (objlist_talk_flags[5] & 0x80) == 0 then
-   --   actor.wt = 0x81
-   --   return
-   --end
+   -- [U6 orig] guard arrest 0x298D0 (FUN_25d7_3b60): if talk-flag byte 5 (objlist 0x17F1+5 = actor 5's
+   -- [U6 orig] flags, ds:B2F0) bit 0x80 is clear - the copy-protection questions have not been answered -
+   -- [U6 orig] the guard just goes back to its post (wt 0x81) and nobody is arrested.
+   if Actor.get_talk_flag(Actor.get(5), 7) == false then
+      actor.wt = 0x81
+      return
+   end
+   -- [U6 orig] otherwise: "\n\"Thou art under arrest!\"\n\n\"Wilt thou come quietly?\"" (3D32:25F), wait for Y/N;
+   -- [U6 orig] Y: awaken text (3D32:297), full redraw (0x39231), party teleport mode 0 (no fade/walk-in) to
+   -- [U6 orig] (0xE7,0xBA,0), advance 60 min until hour 8, lockpicks (0x3F) deleted, keys (0x40) of quality 9
+   -- [U6 orig] moved into the desk (0xB1) at (0xEB,0xB7), the steel door (300) at (0xE7,0xB8) set to frame 9;
+   -- [U6 orig] N: "No\n\n\"Then defend thyself, rogue!\"\n" (3D32:2D9), city guards activated, this guard and
+   -- [U6 orig] every wt 0x12 actor -> wt 8 ASSAULT, alignment EVIL. The nuvie fades are presentation only.
    
    Actor.show_portrait(actor)
    
