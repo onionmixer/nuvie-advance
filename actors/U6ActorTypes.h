@@ -123,7 +123,8 @@ const U6ActorType u6ActorTypes[] = {
  {OBJ_U6_NOTHING, 0, 0, 0, 1, OBJ_U6_NOTHING, 0, false, false, ACTOR_ST, MOVETYPE_U6_LAND, 0, 0} //end indicator
 };
 
-// A list of readiable objects and their readied location.
+// A list of readiable objects and their readied location. [U6 orig] no longer used: U6Actor::get_object_readiable_location
+// follows 0x1D766 (plan 28 24).
 
 static const struct {uint16 obj_n; uint8 readiable_location; uint8 defence; uint8 attack; }
  readiable_objects[] = {

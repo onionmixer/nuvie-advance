@@ -1175,7 +1175,10 @@ void Actor::inventory_parse_readied_objects()
    obj->parent = (void *)this;
    if(obj->is_readied()) //object readied
       {
-       add_readied_object(obj);
+       // no slot for it (a save made with another readied-location rule, plan 28 24.7): keep it as an ordinary
+       // inventory object instead of a readied one that no view shows and nothing can unready
+       if(!add_readied_object(obj))
+         obj->set_in_inventory();
       }
    if(obj->status & OBJ_STATUS_LIT) // torch
       {

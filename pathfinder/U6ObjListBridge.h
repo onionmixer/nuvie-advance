@@ -93,6 +93,9 @@ public:
     // anything (false: the container would go into its own descendant)
     void cmd_move_inv_begin(Obj *src, Actor *owner);
     void cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, Actor *target_actor, Obj *target_obj, uint16 qty, bool moved);
+    // [U6 orig] Ready 0x1E69B (plan 28 24): 0x1B59D(0x18, holder, r) when nuvie readied the object
+    void cmd_ready_begin(Obj *src, Actor *holder);
+    void cmd_ready_end(Obj *src, bool readied);
     void stop(const std::string &why);
     const std::string &stop_reason() const { return reason; }
 

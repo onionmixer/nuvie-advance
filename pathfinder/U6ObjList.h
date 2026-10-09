@@ -38,6 +38,21 @@ static const uint16_t DS_7DD[33] = { 0x220, 0x221, 0x223, 0x224, 0x225, 0x226, 0
 static const uint8_t DS_17CE[16] = { 0x08, 0x20, 0x10, 0x18, 0x1A, 0x0A, 0x22, 0x12,
                                      0x14, 0x1C, 0x0C, 0x24, 0x26, 0x16, 0x1E, 0x0E };      // ds:17CE dragon parts
 
+/* 0x1D766: the readied slot class of a tile (basetile[type] + frame): 0 head, 1 neck, 2 weapon hand, 4 body, 5 other
+ * hand, 7 feet, 8 two-handed, 9 ring, 0xFFFF not readiable. Shared by the model and U6Actor (plan 28 24). */
+inline int slot_of_tile(int t)
+{
+    if(t == 0x21A || t == 0x21B) return 7;
+    if(t == 600 || (0x37C < t && t < 0x380)) return 9;
+    if(t == 0x219 || (0x24F < t && t < 0x253) || t == 0x217 || t == 0x101) return 1;
+    if(!(t < 0x200 || 0x207 < t)) return 0;
+    if(!(t < 0x210 || 0x216 < t) || t == 0x218 || t == 0x219 || t == 0x28C || t == 0x28E || t == 0x29D || t == 599) return 4;
+    if(t == 0x228 || t == 0x229 || t == 0x231 || t == 0x235 || (0x22A < t && t < 0x22F)) return 8;
+    if(!((t < 0x208 || 0x20F < t) && t != 0x222)) return 5;
+    for(int i = 0; i < 0x21; i++) if(DS_7DD[i] == t) return 2;
+    return 0xFFFF;
+}
+
 /* What the list did, in order, for the engine bridge: blocks merged in (file ordinal k -> record recs[k]), blocks
  * written out (ordinal k <- record recs[k]) and records freed. */
 struct Event { char kind; int blk; std::vector<int> recs; };
@@ -797,16 +812,7 @@ public:
     int slot(int r) const                               // 0x1D766
     {
         if(!bttab) return 0xFFFF;
-        int t = bttab[objw[r] & 0x3FF] + (objw[r] >> 10);
-        if(t == 0x21A || t == 0x21B) return 7;
-        if(t == 600 || (0x37C < t && t < 0x380)) return 9;
-        if(t == 0x219 || (0x24F < t && t < 0x253) || t == 0x217 || t == 0x101) return 1;
-        if(!(t < 0x200 || 0x207 < t)) return 0;
-        if(!(t < 0x210 || 0x216 < t) || t == 0x218 || t == 0x219 || t == 0x28C || t == 0x28E || t == 0x29D || t == 599) return 4;
-        if(t == 0x228 || t == 0x229 || t == 0x231 || t == 0x235 || (0x22A < t && t < 0x22F)) return 8;
-        if(!((t < 0x208 || 0x20F < t) && t != 0x222)) return 5;
-        for(int i = 0; i < 0x21; i++) if(DS_7DD[i] == t) return 2;
-        return 0xFFFF;
+        return slot_of_tile(bttab[objw[r] & 0x3FF] + (objw[r] >> 10));
     }
     int find_stack(int quality, int t, int par)         // 0x19FA2 + 0x19EF7 (quality < 0: any)
     {

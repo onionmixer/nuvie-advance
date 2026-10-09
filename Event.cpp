@@ -3668,6 +3668,11 @@ bool Event::ready(Obj *obj, Actor *actor) {
   if (game->user_paused())
     return (false);
 
+  Actor *holder = obj->get_actor_holding_obj();
+  if (game->get_game_type() == NUVIE_GAME_U6 && holder && holder->is_in_party() && !obj->is_readied()
+      && obj->obj_n != OBJ_U6_TORCH) // the torch's own Ready (a new record) is not ported yet
+    return u6_ready(obj);
+
   scroll->display_fmt_string("Ready-%s\n", obj_manager->look_obj(obj, false));
   float obj_weight = obj_manager->get_obj_weight(obj, OBJ_WEIGHT_INCLUDE_CONTAINER_ITEMS,
                                                  OBJ_WEIGHT_DO_SCALE, OBJ_WEIGHT_EXCLUDE_QTY);
@@ -3697,6 +3702,57 @@ bool Event::ready(Obj *obj, Actor *actor) {
   scroll->display_string("\n");
   scroll->display_prompt();
   return (readied);
+}
+
+/* [U6 orig] Ready 0x1E69B for an object a party member holds (plan 28 24), from the inventory view (code 0xA7) or
+ * the doll. The holder O is both the displayed actor and the first actor above the record in the original. Order:
+ * "Ready-" + name; 0x1D766 class -1 -> "Can't be readied!"; weight byte + the holder's readied weight bytes
+ * (E6F4, 16-bit) > STR * 10 (signed) -> "Too heavy!"; the slot (hands first-free, two-handed both, rings either -
+ * the same choices as E6E4's 2/5 and 3/6 rules) taken -> "No place to put!"; else 0x1B59D(0x18, O, r), then the
+ * invisibility ring sets O's flag 0x02 and the storm cloak ds:2C69 = 0x14 (0x1E863-0x1E884). No movement cost.
+ * The amulet of submission (0x4C) is refused by 0x1B59D without a word (ds:065A clear). */
+bool Event::u6_ready(Obj *obj) {
+  Actor *h = obj->get_actor_holding_obj();
+  scroll->display_string("Ready-");
+  scroll->display_string(obj_manager->look_obj(obj, false));
+  scroll->display_string("\n");
+  int cls = U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(obj->obj_n) + obj->frame_n);
+  uint16 e6f4 = 0; // [U6 orig] 0x1D998 / 0x1DA30: weight bytes of the readied direct children
+  U6LList *inv = h->get_inventory_list();
+  if (inv)
+    for (U6Link *link = inv->start(); link != NULL; link = link->next) {
+      Obj *c = (Obj *)link->data;
+      if (c->is_readied())
+        e6f4 = (uint16)(e6f4 + obj_manager->get_obj_weight_unscaled(c->obj_n));
+    }
+  bool readied = false;
+  if (cls == 0xFFFF)
+    scroll->display_string("\nCan't be readied!\n");
+  else if ((sint16)(uint16)(obj_manager->get_obj_weight_unscaled(obj->obj_n) + e6f4) > (sint16)(h->get_strength() * 10))
+    scroll->display_string("\nToo heavy!\n");
+  else if (obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION) { // the slot test comes first (0x1E7BB), then 0x1B59D refuses
+    if (h->inventory_get_readied_object(ACTOR_NECK) != NULL)
+      scroll->display_string("\nNo place to put!\n");
+  } else {
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    bridge->cmd_ready_begin(obj, h);
+    readied = h->add_readied_object(obj);
+    bridge->cmd_ready_end(obj, readied);
+    if (!readied)
+      scroll->display_string("\nNo place to put!\n");
+    else if (obj->obj_n == OBJ_U6_INVISIBILITY_RING || obj->obj_n == OBJ_U6_STORM_CLOAK) {
+      if (obj->obj_n == OBJ_U6_INVISIBILITY_RING)
+        h->set_invisible(true);
+      else
+        game->get_clock()->set_timer(GAMECLOCK_TIMER_U6_STORM, 0x14);
+      // [U6 orig] 0x37940(1, O) for both (0x1E870 jumps to 0x1E889): the fade of U6UseCode::storm_cloak
+      AsyncEffect *e = new AsyncEffect(new TileBlackFadeEffect(h, 9, 20));
+      e->run();
+    }
+  }
+  scroll->display_string("\n");
+  scroll->display_prompt();
+  return readied;
 }
 
 /* Make actor hold an object they are wearing. */

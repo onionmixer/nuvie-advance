@@ -1156,3 +1156,52 @@ void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, 
         fprintf(stderr, "U6OBJLIST move inv: kind %d record %d -> %d type %x dest %d flags %x%s\n", (int)kind, r, res, t, dest_r, m->flags[res], moved ? "" : " (refused)");
     verify();
 }
+
+/* [U6 orig] Ready 0x1E69B (plan 28 24): once the slot is free, E6E4[s] = 0x1B59D(0x18, A, r) with A the first actor
+ * above r (0x1E7D5-0x1E836) - r leaves a bag, or is linked again directly under the actor, in state 0x18. */
+void U6ObjListBridge::cmd_ready_begin(Obj *src, Actor *holder)
+{
+    cmd_on = false;
+    if(!shadow)
+        return;
+    cmd_r = obj_record(src);
+    if(cmd_r < 0)
+        { stop("ready: the object has no record"); return; }
+    cmd_owner = holder->get_actor_num();
+    cmd_type = m->objw[cmd_r] & 0x3FF;
+    cmd_destroyed.clear();
+    cmd_on = true;
+    txn_begin(U6OL_COMMAND);
+}
+
+void U6ObjListBridge::cmd_ready_end(Obj *src, bool readied)
+{
+    if(!cmd_on)
+        return;
+    cmd_on = false;
+    txn_end();
+    if(!shadow)
+        return;
+    char b[200];
+    int r = cmd_r;
+    if(!cmd_destroyed.empty())
+        { stop("ready: nuvie destroyed an object"); return; }
+    if(readied)
+    {
+        int A = r;
+        for(int k = 0; k < U6ObjList::N && A >= 0x100; k++)                // 0x1E7D9-0x1E7EA (bounded here)
+            A = m->parent(A);
+        if(A != cmd_owner)
+            { stop("ready: the first actor above the record is not the holder"); return; }
+        if(m->into_container(0x18, A, r) < 0)                               // 0x1E836
+            { stop("ready: 0x1B59D refused in the model, nuvie readied the object"); return; }
+        bind_events();
+        if(model_broken())
+            { stop("model: broken order / undefined behaviour in a ready"); return; }
+        if((m->flags[r] & 0x18) != 0x18 || m->parent(r) != cmd_owner || !src->is_readied() || (m->objw[r] & 0x3FF) != src->obj_n)
+            { snprintf(b, sizeof(b), "ready: result differs (model record %d flags %x parent %d; nuvie type %x readied %d)", r, m->flags[r], m->parent(r), src->obj_n, (int)src->is_readied()); stop(b); return; }
+    }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST ready: record %d type %x holder %d flags %x%s\n", r, cmd_type, cmd_owner, m->flags[r], readied ? "" : " (no place)");
+    verify();
+}

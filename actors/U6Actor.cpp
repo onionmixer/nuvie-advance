@@ -33,6 +33,7 @@
 #include "MsgScroll.h"
 #include "U6Actor.h"
 #include "U6ObjListBridge.h"
+#include "U6ObjList.h"
 
 #include "Party.h"
 #include "ActorManager.h"
@@ -842,17 +843,25 @@ bool U6Actor::sit_on_chair(Obj *obj)
  return false;
 }
 
+/* [U6 orig] 0x1D766 (plan 28 24): the slot class comes from the object's tile, basetile[type] + frame; the hands
+ * (classes 2 and 5) are filled first-free by add_readied_object, class 8 (two-handed) uses both. The table
+ * readiable_objects (U6ActorTypes.h, now unused; combat values come from u6combat_objects) differed in six types
+ * (0x1A belt: neck; 0x73, 0x74, 0x8D: a hand; 0xCB, 0xCC: none). Used by every readying path (Ready, loading, Lua,
+ * the doll). */
 uint8 U6Actor::get_object_readiable_location(Obj *obj)
 {
- uint16 i;
-
- for(i=0;readiable_objects[i].obj_n != OBJ_U6_NOTHING;i++)
+ switch(U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(obj->obj_n) + obj->frame_n))
    {
-    if(obj->obj_n == readiable_objects[i].obj_n)
-      return readiable_objects[i].readiable_location;
+    case 0 : return ACTOR_HEAD;
+    case 1 : return ACTOR_NECK;
+    case 2 :
+    case 5 : return ACTOR_ARM;
+    case 4 : return ACTOR_BODY;
+    case 7 : return ACTOR_FOOT;
+    case 8 : return ACTOR_ARM_2; // two-handed
+    case 9 : return ACTOR_HAND;
+    default : return ACTOR_NOT_READIABLE;
    }
-
- return ACTOR_NOT_READIABLE;
 }
 
 const CombatType *U6Actor::get_object_combat_type(uint16 obj_n)
