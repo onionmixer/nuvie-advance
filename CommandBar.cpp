@@ -373,7 +373,8 @@ bool CommandBar::try_selected_action(sint8 command_num)
 		case GET_MODE:
 		case DROP_MODE:
 		case PUSH_MODE:
-			if(game->get_player()->is_in_vehicle())
+			// [U6 orig] U6 Move refuses in Event::newAction with the original text (0x141F7, plan 28 22.7)
+			if(game->get_player()->is_in_vehicle() && !(game->get_game_type() == NUVIE_GAME_U6 && mode == PUSH_MODE))
 			{
 				event->display_not_aboard_vehicle();
 				return false;
@@ -382,7 +383,10 @@ bool CommandBar::try_selected_action(sint8 command_num)
 		default: break;
 	}
 
-	event->newAction(mode);
+	bool started = event->newAction(mode);
+	// a refused U6 Move (aboard a vehicle) asks for no target: callers would select one (select_target asserts)
+	if(!started && game->get_game_type() == NUVIE_GAME_U6 && mode == PUSH_MODE)
+		return false;
 
 	if(mode < REST_MODE) // needs target
 		return true;

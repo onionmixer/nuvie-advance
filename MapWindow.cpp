@@ -2130,11 +2130,6 @@ bool MapWindow::drag_accept_drop(int x, int y, int message, void *data)
 
  if(message == GUI_DRAG_OBJ)
    {
-    if(game->get_player()->is_in_vehicle() && !game->using_hackmove())
-    {
-        game->get_event()->display_not_aboard_vehicle();
-        return false;
-    }
     map_width = map->get_width(cur_level);
     x = (cur_x + x) % map_width;
     y = (cur_y + y) % map_width;
@@ -2142,6 +2137,22 @@ bool MapWindow::drag_accept_drop(int x, int y, int message, void *data)
     Obj *obj = (Obj *)data;
     Actor *p = actor_manager->get_player();
     Actor *target_actor = map->get_actor(x, y, cur_level);
+    // [U6 orig] an object held by a party member dropped on an actor: Move to that actor (Event::u6_drag_actor,
+    // plan 28 22), before nuvie's checks here run anything (can_move_obj_between_actors may call actor_get_obj);
+    // aboard a vehicle the Move itself refuses ("Move-Not while aboard ship!", 0x141F7)
+    if(target_actor)
+    {
+        U6DragResult u6drag = game->get_event()->u6_drag_check(obj);
+        if(u6drag == U6DRAG_REFUSED)
+            return false;
+        if(u6drag == U6DRAG_DONE)
+            return true;
+    }
+    if(game->get_player()->is_in_vehicle() && !game->using_hackmove())
+    {
+        game->get_event()->display_not_aboard_vehicle();
+        return false;
+    }
 
     if(obj->is_in_inventory() == false) //obj on map.
     {
@@ -2226,6 +2237,9 @@ void MapWindow::drag_perform_drop(int x, int y, int message, void *data)
         y = (cur_y + y / 16) % map_width;
         Obj *obj = (Obj *)data;
 
+        Actor *u6a = map->get_actor(x, y, cur_level);
+        if(u6a && event->u6_drag_actor(obj, u6a) != U6DRAG_LEGACY)
+            return;
         if(obj->obj_n == OBJ_U6_LOCK_PICK && game_type == NUVIE_GAME_U6)
         	game->get_usecode()->search_container(obj, false);
         Actor *a = map->get_actor(x, y, cur_level);
@@ -2244,6 +2258,8 @@ void MapWindow::drag_perform_drop(int x, int y, int message, void *data)
             {
                 move_on_drop(obj); // no longer determines whether to drop or move but can call usecode
                 event->newAction(PUSH_MODE);
+                if(event->get_mode() != INPUT_MODE) // refused (U6 aboard a vehicle, 0x141F7)
+                    return;
                 event->select_obj(obj);
                 event->pushTo(x-obj->x, y-obj->y, PUSH_FROM_OBJECT);
                 event->endAction();

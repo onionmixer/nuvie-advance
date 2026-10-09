@@ -239,6 +239,12 @@ bool PartyView::drag_accept_drop(int x, int y, int message, void *data)
 		Actor *actor = get_actor(x, y);
 		if(actor)
 		{
+			// [U6 orig] an object held by a party member: Move to that actor (Event::u6_drag_actor, plan 28 22)
+			U6DragResult u6drag = Game::get_game()->get_event()->u6_drag_check(obj);
+			if(u6drag == U6DRAG_REFUSED)
+				return false;
+			if(u6drag == U6DRAG_DONE)
+				return true;
 			Event *event = Game::get_game()->get_event();
 			event->display_move_text(actor, obj);
 			if(!obj->is_in_inventory()
@@ -283,6 +289,11 @@ void PartyView::drag_perform_drop(int x, int y, int message, void *data)
     obj = (Obj *)data;
 
 	Actor *actor = get_actor(x, y);
+	if(actor && Game::get_game()->get_event()->u6_drag_actor(obj, actor) != U6DRAG_LEGACY)
+	{
+		Redraw();
+		return;
+	}
 	if(actor)
 	{
 		obj_manager->moveto_inventory(obj, actor);

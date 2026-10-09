@@ -112,6 +112,8 @@ Event::Event(Configuration *cfg) {
   u6_inv_asking_qty = false;
   u6_inv_qty = 0;
   u6_inv_owner = NULL;
+  u6_inv_preset_actor = NULL;
+  u6_inv_preset_obj = NULL;
   u6_drop_cmd = false;
   u6_drop_active = false;
   u6_drop_asking = false;
@@ -1801,6 +1803,16 @@ void Event::u6_move_inv_ask_target() {
     return;
   }
   get_target("");
+  if (u6_inv_preset_actor || u6_inv_preset_obj) { // a drag (plan 28 22): the dropped-on target, as if clicked
+    Actor *a = u6_inv_preset_actor;
+    Obj *o = u6_inv_preset_obj;
+    u6_inv_preset_actor = NULL;
+    u6_inv_preset_obj = NULL;
+    if (a)
+      select_actor(a);
+    else
+      select_obj(o, NULL);
+  }
 }
 
 /* [U6 orig] 0x31971-0x31F2D: the destination of an inventory Move. */
@@ -1928,6 +1940,105 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
   scroll->display_string(obj_manager->look_obj(obj));
   scroll->display_string("\n");
   u6_move_inv_end(true);
+}
+
+/* A UI drag (plan 28 22). [U6 orig] the original has no drag-and-drop: 0x16399 latches a press (ds:04BA/04BC,
+ * B64F) and a release only clears the latch, so every mouse object action is a command plus a target press
+ * (0x15D54 / 0x15747 / 0x17099). nuvie's drag of an object held by a party member is therefore run as the
+ * keyboard Move (0x3151B) with the dropped-on actor or container as the "To " target: same text, quantity
+ * question, checks, cost and shadow transaction. Other sources keep nuvie's paths (LEGACY); a drag while another
+ * command is running is refused, as an original press there would only pick that command's target. */
+U6DragResult Event::u6_drag_check(Obj *src, Obj *dest1, Obj *dest2) {
+  if (game->get_game_type() != NUVIE_GAME_U6 || !src)
+    return U6DRAG_LEGACY;
+  Actor *holder = src->get_actor_holding_obj();
+  if (!holder || !holder->is_in_party())
+    return U6DRAG_LEGACY;
+  // a container on the map (or in one): the original's equivalent is a Drop on its square, not a Move (plan 28
+  // 22.7, later stage) - keep nuvie's path for now
+  Obj *dests[2] = { dest1, dest2 };
+  for (int i = 0; i < 2; i++) {
+    Actor *dh = dests[i] ? dests[i]->get_actor_holding_obj() : NULL;
+    if (dests[i] && (!dh || !dh->is_in_party()))
+      return U6DRAG_LEGACY;
+  }
+  if (mode != MOVE_MODE && mode != EQUIP_MODE)
+    return U6DRAG_REFUSED;
+  return U6DRAG_DONE;
+}
+
+/* Dropped in an inventory view (InventoryWidget: hit_obj = the object under the cursor, shown_cont = the
+ * container the view shows, up_icon = the icon that leads to its parent) or a container view (ContainerWidget:
+ * shown_cont only). The container a Move would take the object out of is never the target of a plain drop
+ * there (0x3151B: target == parent = "out of"), except where the drop means "up": the up icon, or the root of
+ * the holder's own inventory for an object in a bag (one level, as the original's out-of). */
+/* The check both the widget's accept and u6_drag_inv use, so the two always agree. */
+U6DragResult Event::u6_drag_inv_check(Obj *src, Obj *hit_obj, Obj *shown_cont) {
+  return u6_drag_check(src, shown_cont, (hit_obj && u6_is_move_container(hit_obj->obj_n)) ? hit_obj : NULL);
+}
+
+U6DragResult Event::u6_drag_inv(Obj *src, Actor *view_actor, Obj *hit_obj, Obj *shown_cont, bool up_icon) {
+  U6DragResult r = u6_drag_inv_check(src, hit_obj, shown_cont);
+  if (r != U6DRAG_DONE)
+    return r;
+  Actor *holder = src->get_actor_holding_obj();
+  Obj *parent = src->get_container_obj();
+  Obj *target = NULL;
+  bool root = false;
+  if (up_icon) {
+    Obj *up = shown_cont ? shown_cont->get_container_obj() : NULL;
+    if (shown_cont && parent == shown_cont)
+      target = shown_cont; // out of the shown container
+    else if (up)
+      target = up;
+    else
+      root = true;
+  } else if (hit_obj && u6_is_move_container(hit_obj->obj_n))
+    target = hit_obj;
+  else if (shown_cont)
+    target = shown_cont;
+  else
+    root = true;
+  if (hit_obj == src && !up_icon)
+    return U6DRAG_DONE; // dropped back on itself: no command
+  if (!root) {
+    if (target == parent && !(up_icon && target == shown_cont))
+      return U6DRAG_DONE; // dropped where it already is
+    u6_drag_move(src, NULL, target);
+    return U6DRAG_DONE;
+  }
+  if (view_actor && view_actor != holder)
+    u6_drag_move(src, view_actor, NULL);
+  else if (src->is_readied())
+    unready(src); // [U6 orig] the Unready command (0x1E988 from a doll press, 0xA8); no list change
+  else if (parent)
+    u6_drag_move(src, NULL, parent); // out of its bag, one level up
+  return U6DRAG_DONE;
+}
+
+/* Dropped on an actor: a party view portrait or the actor's square on the map. */
+U6DragResult Event::u6_drag_actor(Obj *src, Actor *a) {
+  U6DragResult r = u6_drag_check(src);
+  if (r != U6DRAG_DONE)
+    return r;
+  if (a)
+    u6_drag_move(src, a, NULL);
+  return U6DRAG_DONE;
+}
+
+/* The keyboard sequence of u6_selftest_move_inv: PUSH_MODE, the object, (the quantity), then the target, given by
+ * u6_move_inv_ask_target from the preset. The preset stays only while the quantity question is open; every other
+ * way out (guarded readied object, refused owner, newAction failure, the move done) clears it here. */
+void Event::u6_drag_move(Obj *src, Actor *target_actor, Obj *target_obj) {
+  u6_inv_preset_actor = target_actor;
+  u6_inv_preset_obj = target_obj;
+  newAction(PUSH_MODE);
+  if (mode == INPUT_MODE && !push_obj && !push_actor)
+    select_view_obj(src, src->get_actor_holding_obj());
+  if (!(mode == INPUT_MODE && u6_inv_waiting_quantity())) {
+    u6_inv_preset_actor = NULL;
+    u6_inv_preset_obj = NULL;
+  }
 }
 
 static bool u6_tile_ignored(ObjManager *om, TileManager *tm, Obj *o) { // flags3 & 0x10 (ds:B3EF)
@@ -4444,7 +4555,16 @@ bool Event::newAction(EventMode new_mode) {
       player->attack_select_init();
       map_window->set_show_cursor(true);
       break;
-    case PUSH_MODE: push_start();
+    case PUSH_MODE:
+      // [U6 orig] 0x141E1/0x141F7: Cast, Get, Drop and Move (table cs:2106) print "%s-" and then
+      // "Not while aboard ship!\n" (2D32:0315) while the party is aboard (ds:2C54 == ds:8E50)
+      if (game->get_game_type() == NUVIE_GAME_U6 && player->is_in_vehicle()) {
+        scroll->display_string("Move-");
+        scroll->display_string("Not while aboard ship!\n");
+        endAction(true);
+        return false;
+      }
+      push_start();
       break;
     case DROP_MODE: drop_start();
       // drop to EQUIP_MODE (move cursor to inventory)
@@ -4484,6 +4604,8 @@ void Event::endAction(bool prompt) {
     u6_inv_asking_qty = false;
     u6_inv_qty = 0;
     u6_inv_owner = NULL;
+    u6_inv_preset_actor = NULL;
+    u6_inv_preset_obj = NULL;
   } else if (mode == DROP_MODE) {
     drop_obj = NULL;
     drop_qty = 0;

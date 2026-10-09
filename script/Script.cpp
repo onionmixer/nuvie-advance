@@ -225,6 +225,7 @@ static int nscript_player_move(lua_State *L);
 static int nscript_u6_selftest_move(lua_State *L);
 static int nscript_u6_selftest_move_inv(lua_State *L);
 static int nscript_u6_selftest_get(lua_State *L);
+static int nscript_u6_selftest_drag(lua_State *L);
 static int nscript_u6_selftest_drop(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
@@ -797,6 +798,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_move");
       lua_pushcfunction(L, nscript_u6_selftest_move_inv);
       lua_setglobal(L, "u6_selftest_move_inv");
+      lua_pushcfunction(L, nscript_u6_selftest_drag);
+      lua_setglobal(L, "u6_selftest_drag");
       lua_pushcfunction(L, nscript_u6_selftest_get);
       lua_setglobal(L, "u6_selftest_get");
       lua_pushcfunction(L, nscript_u6_selftest_drop);
@@ -3078,6 +3081,55 @@ static int nscript_u6_selftest_move_inv(lua_State *L)
 		event->endAction();
 	lua_pushboolean(L, asked);
 	return 1;
+}
+
+/* u6_selftest_drag(kind, src, actor_num, hit_obj, shown_cont, up_icon, qty_text, escape, leave): a UI drop as the widgets
+ * hand it to Event (plan 28 22): kind "inv" = Event::u6_drag_inv(src, actor, hit_obj, shown_cont, up_icon) (an
+ * inventory or container view), "actor" = Event::u6_drag_actor(src, actor) (a portrait / the actor's square). When
+ * the quantity is asked, the answer goes through the real text input: the keys reach MsgScroll::KeyDown, then
+ * Event::doAction as Event::update does when the scroll has input; leave = true keeps the question open, and kind
+ * "answer" (no drop) answers an open one. Returns the U6DragResult (-1 for "answer") and whether asked.
+ * Registered only with U6_SELFTEST. */
+static int nscript_u6_selftest_drag(lua_State *L)
+{
+	Event *event = Game::get_game()->get_event();
+	MsgScroll *scroll = Game::get_game()->get_scroll();
+	std::string kind = luaL_checkstring(L, 1);
+	Obj *src = kind == "answer" ? NULL : nscript_get_obj_from_args(L, 2);
+	Actor *actor = NULL;
+	if(lua_tointeger(L, 3) != 0)
+		actor = Game::get_game()->get_actor_manager()->get_actor((uint8)lua_tointeger(L, 3));
+	Obj *hit_obj = lua_isnoneornil(L, 4) ? NULL : nscript_get_obj_from_args(L, 4);
+	Obj *shown_cont = lua_isnoneornil(L, 5) ? NULL : nscript_get_obj_from_args(L, 5);
+	bool up_icon = lua_toboolean(L, 6);
+	std::string text = lua_isstring(L, 7) ? lua_tostring(L, 7) : "";
+	bool escape = lua_toboolean(L, 8);
+	bool leave = lua_toboolean(L, 9);
+
+	int r = -1;
+	if(kind == "actor")
+		r = (int)event->u6_drag_actor(src, actor);
+	else if(kind == "inv")
+		r = (int)event->u6_drag_inv(src, actor, hit_obj, shown_cont, up_icon);
+	bool asked = false;
+	if(event->get_mode() == INPUT_MODE && event->u6_inv_waiting_quantity() && !leave)
+	{
+		asked = true;
+		SDL_Keysym k;
+		memset(&k, 0, sizeof(k));
+		for(size_t i = 0; i < text.size() && !escape; i++)
+		{
+			k.sym = (SDL_Keycode)text[i];
+			scroll->KeyDown(k);
+		}
+		k.sym = escape ? SDLK_ESCAPE : SDLK_RETURN;
+		scroll->KeyDown(k);
+		if(event->get_mode() == INPUT_MODE && scroll->has_input())
+			event->doAction();
+	}
+	lua_pushinteger(L, r);
+	lua_pushboolean(L, asked);
+	return 2;
 }
 
 /* u6_selftest_get(rel_x, rel_y): the Get command on the square (rel_x, rel_y) from the player, through the

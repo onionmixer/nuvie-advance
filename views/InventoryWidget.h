@@ -49,6 +49,7 @@ protected:
 
  Obj *selected_obj, *target_obj, *ready_obj;
  Obj *target_cont;
+ bool target_up; // the drop hit the icon that leads up (target_cont = the shown container's parent)
  uint16 row_offset;
  uint8 icon_x;
  uint8 bg_color;

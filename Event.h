@@ -58,6 +58,9 @@ class ScriptThread;
 #define PUSH_FROM_PLAYER false
 #define PUSH_FROM_OBJECT true
 
+// result of mapping a UI drag onto an original command (plan 28 22.6)
+typedef enum { U6DRAG_LEGACY, U6DRAG_REFUSED, U6DRAG_DONE } U6DragResult;
+
 typedef enum {
  LOOK_MODE=0,
  USE_MODE,
@@ -161,6 +164,10 @@ friend class Magic; // FIXME
  bool u6_inv_asking_qty;  // waiting for the "How many? " answer
  uint16 u6_inv_qty;       // the quantity chosen (0x30A4E)
  Actor *u6_inv_owner;     // party[ds:04B3]: the actor holding push_obj
+ // a UI drag mapped onto the inventory Move (plan 28 22): the destination chosen by the drop, given to the
+ // command when it asks "To " (u6_move_inv_ask_target)
+ Actor *u6_inv_preset_actor;
+ Obj *u6_inv_preset_obj;
  // [U6 orig] Drop command 0x30B6A (plan 28 16)
  bool u6_drop_cmd;        // this Drop was opened as a command (drop_start); MapWindow drags clear it
  bool u6_drop_active;     // the original Drop runs for drop_obj
@@ -284,6 +291,13 @@ friend class Magic; // FIXME
  bool u6_actor_available(Actor *a); // [U6 orig] 0x1EE03
  void u6_move_inv_end(bool prompt);
  bool u6_inv_waiting_quantity() { return u6_inv_move && u6_inv_asking_qty; }
+ // [U6 orig] the original has no drag-and-drop (0x16399: a press is the only event, plan 28 22.1); a nuvie drag
+ // of an object held by a party member becomes the keyboard Move with the dropped-on target
+ U6DragResult u6_drag_check(Obj *src, Obj *dest1 = NULL, Obj *dest2 = NULL);
+ U6DragResult u6_drag_inv_check(Obj *src, Obj *hit_obj, Obj *shown_cont);
+ U6DragResult u6_drag_inv(Obj *src, Actor *view_actor, Obj *hit_obj, Obj *shown_cont, bool up_icon);
+ U6DragResult u6_drag_actor(Obj *src, Actor *a);
+ void u6_drag_move(Obj *src, Actor *target_actor, Obj *target_obj);
  bool u6_get(MapCoord coord); // [U6 orig] cmd_get 0x30F85 for a map square
  void u6_city_alarm(); // [U6 orig] 0x2CAFE ("Stop Thief!!!")
  void set_u6_drop_command(bool v) { u6_drop_cmd = v; }

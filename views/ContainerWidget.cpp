@@ -399,7 +399,7 @@ bool ContainerWidget::drag_accept_drop(int x, int y, int message, void *data)
     Obj *obj = (Obj*)data;
     x -= area.x;
     y -= area.y;
-    if(target_obj == NULL) //we need to check this so we don't screw up target_obj on subsequent calls
+    // always this drop's hit: a refused drop used to leave target_obj set for the next one (plan 28 22.7)
     {
       if(drag_set_target_obj(x, y) == false)
       {
@@ -407,6 +407,15 @@ bool ContainerWidget::drag_accept_drop(int x, int y, int message, void *data)
           return false;
       }
     }
+    // [U6 orig] an object held by a party member: the drop becomes the keyboard Move (Event::u6_drag_inv, plan 28 22)
+    U6DragResult u6drag = Game::get_game()->get_event()->u6_drag_inv_check(obj, target_cont ? NULL : target_obj, target_cont);
+    if(u6drag == U6DRAG_REFUSED)
+    {
+        target_obj = NULL;
+        return false;
+    }
+    if(u6drag == U6DRAG_DONE)
+        return true;
     Actor *container_owner = (container_obj ? container_obj->get_actor_holding_obj() : NULL);
     if(!container_owner)
         container_owner = actor;
@@ -482,6 +491,14 @@ void ContainerWidget::drag_perform_drop(int x, int y, int message, void *data)
    {
     DEBUG(0,LEVEL_DEBUGGING,"Drop into inventory.\n");
     obj = (Obj *)data;
+	// the shown container first, as below; the object under the cursor only in the top-level view (no container)
+	if(Game::get_game()->get_event()->u6_drag_inv(obj, actor, target_cont ? NULL : target_obj, target_cont, false) != U6DRAG_LEGACY)
+	{
+		Redraw();
+		Game::get_game()->get_map_window()->updateBlacking();
+		target_obj = NULL;
+		return;
+	}
 	bool moving_between_actors = obj->get_actor_holding_obj() != actor;
 	if(moving_between_actors)
 		Game::get_game()->get_player()->subtract_movement_points(3);

@@ -55,7 +55,7 @@ InventoryWidget::InventoryWidget(Configuration *cfg, GUI_CallBack *callback): GU
 
  container_obj = NULL; tile_manager = NULL; obj_manager = NULL;
  selected_obj = NULL; font = NULL; actor = NULL;
- target_obj = NULL; target_cont = NULL; empty_tile = NULL;
+ target_obj = NULL; target_cont = NULL; target_up = false; empty_tile = NULL;
  ready_obj = NULL; // FIXME: this is unused but I might need it again -- SB-X
  row_offset = 0;
  
@@ -560,11 +560,13 @@ bool InventoryWidget::drag_set_target_obj(int x, int y)
 	{
 		target_obj = NULL;
 		target_cont = get_prev_container(); //returns parent container or NULL if we're back at the inventory.
+		target_up = true;
 	}
 	else if(x >= objlist_offset_x && y >= objlist_offset_y)
 	{
 		target_obj = get_obj_at_location(x,y);
 		target_cont = get_container();
+		target_up = false;
 	}
 	else
 	{
@@ -583,7 +585,7 @@ bool InventoryWidget::drag_accept_drop(int x, int y, int message, void *data)
     Obj *obj = (Obj*)data;
     x -= area.x;
     y -= area.y;
-    if(target_obj == NULL) //we need to check this so we don't screw up target_obj on subsequent calls
+    // always this drop's hit: a refused drop used to leave target_obj set for the next one (plan 28 22.7)
     {
       if(drag_set_target_obj(x, y) == false)
       {
@@ -591,6 +593,16 @@ bool InventoryWidget::drag_accept_drop(int x, int y, int message, void *data)
           return false;
       }
     }
+    // [U6 orig] an object held by a party member: the drop becomes the keyboard Move (Event::u6_drag_inv, plan 28 22)
+    U6DragResult u6drag = Game::get_game()->get_event()->u6_drag_inv_check(obj, target_up ? NULL : target_obj,
+                                                                          target_up ? container_obj : target_cont);
+    if(u6drag == U6DRAG_REFUSED)
+    {
+        target_obj = NULL;
+        return false;
+    }
+    if(u6drag == U6DRAG_DONE)
+        return true;
     Actor *src_actor = Game::get_game()->get_player()->get_actor();
 
     if(obj->get_actor_holding_obj() == actor)
@@ -655,6 +667,16 @@ void InventoryWidget::drag_perform_drop(int x, int y, int message, void *data)
     DEBUG(0,LEVEL_DEBUGGING,"Drop into inventory.\n");
     obj = (Obj *)data;
 
+	// the up icon: the shown container is container_obj (target_cont holds its parent)
+	if(Game::get_game()->get_event()->u6_drag_inv(obj, actor, target_up ? NULL : target_obj,
+	                                              target_up ? container_obj : target_cont, target_up) != U6DRAG_LEGACY)
+	{
+		Redraw();
+		Game::get_game()->get_map_window()->updateBlacking();
+		target_obj = NULL;
+		target_up = false;
+		return;
+	}
 	if(target_obj && obj_manager->can_store_obj(target_obj, obj))
 	{
 		obj_manager->moveto_container(obj, target_obj);
