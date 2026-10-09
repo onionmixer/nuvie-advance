@@ -2148,6 +2148,15 @@ bool MapWindow::drag_accept_drop(int x, int y, int message, void *data)
             return false;
         if(u6drag == U6DRAG_DONE)
             return true;
+        // [U6 orig] a map object on a square without an actor: the Move command (Event::u6_drag_map_obj, plan 33)
+        if(!target_actor)
+        {
+            u6drag = game->get_event()->u6_drag_map_obj_check(obj);
+            if(u6drag == U6DRAG_REFUSED)
+                return false;
+            if(u6drag == U6DRAG_DONE)
+                return true;
+        }
     }
     if(game->get_player()->is_in_vehicle() && !game->using_hackmove())
     {
@@ -2242,6 +2251,8 @@ void MapWindow::drag_perform_drop(int x, int y, int message, void *data)
         if(u6a && event->u6_drag_actor(obj, u6a) != U6DRAG_LEGACY)
             return;
         if(!u6a && event->u6_drag_map(obj, x, y, cur_level) != U6DRAG_LEGACY)
+            return;
+        if(!u6a && event->u6_drag_map_obj(obj, x, y, cur_level) != U6DRAG_LEGACY)
             return;
         if(obj->obj_n == OBJ_U6_LOCK_PICK && game_type == NUVIE_GAME_U6)
         	game->get_usecode()->search_container(obj, false);

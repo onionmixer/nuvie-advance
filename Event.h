@@ -306,6 +306,8 @@ friend class Magic; // FIXME
  bool u6_unready(Obj *obj); // [U6 orig] Unready 0x1E988 (plan 28 25)
  U6DragResult u6_drag_map_check(Obj *src);
  U6DragResult u6_drag_map(Obj *src, uint16 x, uint16 y, uint8 z);
+ U6DragResult u6_drag_map_obj_check(Obj *obj); // plan 33: a map object dropped on a map square = Move
+ U6DragResult u6_drag_map_obj(Obj *obj, uint16 x, uint16 y, uint8 z);
  bool u6_get(MapCoord coord); // [U6 orig] cmd_get 0x30F85 for a map square
  void u6_city_alarm(); // [U6 orig] 0x2CAFE ("Stop Thief!!!")
  void set_u6_drop_command(bool v) { u6_drop_cmd = v; }

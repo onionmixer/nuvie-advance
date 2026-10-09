@@ -2078,6 +2078,50 @@ U6DragResult Event::u6_drag_map(Obj *src, uint16 x, uint16 y, uint8 z) {
   return U6DRAG_DONE;
 }
 
+/* A map object dropped on a map square without an actor (plan 33). [U6 orig] the Move command 0x3151B on the
+ * object's square, with the direction towards the drop square: name, "Out of range!" unless adjacent to the leader,
+ * the leader turns, "To " + direction, then the move (pushFrom(MapCoord) / pushTo / u6_move_map) - no get usecode and
+ * no line test, unlike nuvie's drag (move_on_drop, can_get_obj). The direction is the sign of the offset, one square;
+ * the original's press direction 0x146A9 uses the slope beyond the 3x3 box (0x147B1, a known approximation, as for
+ * nuvie's mouse direction in the keyboard Move). The keyboard Move (pushFrom(MapCoord), the leader's level) takes the
+ * square's top object, or a visible actor there, and no object on the leader's own square: when that is not the
+ * dragged object, nuvie's drag stays (LEGACY). The offset ignores the map wrap, as before. Accept and perform share
+ * this check. */
+U6DragResult Event::u6_drag_map_obj_check(Obj *obj) {
+  if (game->get_game_type() != NUVIE_GAME_U6 || !obj || !obj->is_on_map()
+      || map_window->get_interface() != INTERFACE_NORMAL)
+    return U6DRAG_LEGACY;
+  Actor *pl = player->get_actor();
+  if (obj->z != pl->get_z() || (obj->x == pl->get_x() && obj->y == pl->get_y()))
+    return U6DRAG_LEGACY;
+  Actor *a = game->get_actor_manager()->get_actor(obj->x, obj->y, obj->z);
+  if ((a && a->is_visible()) || obj_manager->get_obj(obj->x, obj->y, obj->z) != obj)
+    return U6DRAG_LEGACY;
+  if (mode != MOVE_MODE && mode != EQUIP_MODE)
+    return U6DRAG_REFUSED;
+  return U6DRAG_DONE;
+}
+
+U6DragResult Event::u6_drag_map_obj(Obj *obj, uint16 x, uint16 y, uint8 z) {
+  U6DragResult r = u6_drag_map_obj_check(obj);
+  if (r != U6DRAG_DONE)
+    return r;
+  uint16 ox = obj->x, oy = obj->y;
+  uint8 oz = obj->z;
+  if (x == ox && y == oy)
+    return U6DRAG_DONE; // dropped back on its square: no command
+  newAction(PUSH_MODE);
+  if (mode != INPUT_MODE)
+    return U6DRAG_DONE; // refused (aboard a vehicle)
+  endAction(); // the square is given
+  pushFrom(MapCoord(ox, oy, oz));
+  if (mode == INPUT_MODE) { // the direction is asked
+    endAction();
+    pushTo((sint16)x - (sint16)ox, (sint16)y - (sint16)oy, PUSH_FROM_OBJECT);
+  }
+  return U6DRAG_DONE;
+}
+
 /* The keyboard sequence of u6_selftest_move_inv: PUSH_MODE, the object, (the quantity), then the target, given by
  * u6_move_inv_ask_target from the preset. The preset stays only while the quantity question is open; every other
  * way out (guarded readied object, refused owner, newAction failure, the move done) clears it here. */

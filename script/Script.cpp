@@ -231,6 +231,7 @@ static int nscript_u6_selftest_ready(lua_State *L);
 static int nscript_u6_selftest_unready(lua_State *L);
 static int nscript_u6_selftest_drop(lua_State *L);
 static int nscript_u6_selftest_new_action(lua_State *L);
+static int nscript_u6_selftest_drag_map_obj(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
 
@@ -816,6 +817,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_drop");
       lua_pushcfunction(L, nscript_u6_selftest_new_action);
       lua_setglobal(L, "u6_selftest_new_action");
+      lua_pushcfunction(L, nscript_u6_selftest_drag_map_obj);
+      lua_setglobal(L, "u6_selftest_drag_map_obj");
    }
 
    lua_pushcfunction(L, nscript_player_set_actor);
@@ -3244,6 +3247,18 @@ static int nscript_u6_selftest_new_action(lua_State *L)
 	lua_pushboolean(L, asking);
 	lua_pushboolean(L, idle);
 	return 3;
+}
+
+/* u6_selftest_drag_map_obj(obj, x, y): a map object dropped on the map square x,y as MapWindow hands it to
+ * Event::u6_drag_map_obj (plan 33). Returns the U6DragResult. Registered only with U6_SELFTEST. */
+static int nscript_u6_selftest_drag_map_obj(lua_State *L)
+{
+	Obj *obj = nscript_get_obj_from_args(L, 1);
+	uint16 x = (uint16)luaL_checkinteger(L, 2), y = (uint16)luaL_checkinteger(L, 3);
+	if(obj == NULL)
+		return luaL_error(L, "u6_selftest_drag_map_obj: no object");
+	lua_pushinteger(L, (int)Game::get_game()->get_event()->u6_drag_map_obj(obj, x, y, obj->z));
+	return 1;
 }
 
 /* u6_selftest_get(rel_x, rel_y): the Get command on the square (rel_x, rel_y) from the player, through the
