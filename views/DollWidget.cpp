@@ -503,7 +503,7 @@ bool DollWidget::drag_accept_drop(int x, int y, int message, void *data)
         }
         // [U6 orig] an object held by a party member: the Ready command (another member's: Move, then Ready), with
         // their own text and cost (Event::u6_drag_doll, plan 32)
-        U6DragResult u6drag = Game::get_game()->get_event()->u6_drag_check(obj);
+        U6DragResult u6drag = Game::get_game()->get_event()->u6_drag_target_check(obj, actor); // a map object: Get (plan 34)
         if(u6drag != U6DRAG_LEGACY)
             return u6drag == U6DRAG_DONE;
         if(obj->get_actor_holding_obj() != actor)

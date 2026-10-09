@@ -2019,6 +2019,8 @@ U6DragResult Event::u6_drag_inv(Obj *src, Actor *view_actor, Obj *hit_obj, Obj *
 
 /* Dropped on an actor: a party view portrait or the actor's square on the map. */
 U6DragResult Event::u6_drag_actor(Obj *src, Actor *a) {
+  if (src && src->is_on_map())
+    return u6_drag_get(src, a, false); // plan 34
   U6DragResult r = u6_drag_check(src);
   if (r != U6DRAG_DONE)
     return r;
@@ -2035,6 +2037,8 @@ U6DragResult Event::u6_drag_actor(Obj *src, Actor *a) {
  * amulet or lit torch, which select_view_obj hands to its usecode - the torch is freed there; and a readied stack,
  * whose one moved unit is a new object). */
 U6DragResult Event::u6_drag_doll(Obj *src, Actor *a) {
+  if (src && src->is_on_map())
+    return u6_drag_get(src, a, true); // plan 34
   U6DragResult r = u6_drag_check(src);
   if (r != U6DRAG_DONE || !a)
     return r;
@@ -2047,6 +2051,55 @@ U6DragResult Event::u6_drag_doll(Obj *src, Actor *a) {
   if (src->is_readied() || (u6_is_move_container(src->obj_n) && src->obj_n != OBJ_U6_SPELLBOOK))
     return U6DRAG_DONE;
   ready(src, a);
+  return U6DRAG_DONE;
+}
+
+/* The accept check of a drop on an actor (a map square, a portrait, a doll): a map object is a Get, any other
+ * object goes by u6_drag_check (plan 34). Accept and perform (u6_drag_actor / u6_drag_doll) split the same way. */
+U6DragResult Event::u6_drag_target_check(Obj *obj, Actor *a) {
+  if (obj && obj->is_on_map())
+    return u6_drag_get_check(obj, a);
+  return u6_drag_check(obj);
+}
+
+/* A map object dropped on an actor, a portrait or a doll (plan 34). [U6 orig] the Get command 0x30F85 (it always
+ * gives to the leader, at once, plan 28 15) on the object's square, then - for another party member - the Move to
+ * that member (0x3151B, u6_drag_actor), or for a doll the doll's Ready (u6_drag_doll: Move first for another
+ * member). Only when Get would select the dragged object (u6_get_select), on the leader's level, for the leader or
+ * a party member; anything else keeps nuvie's drag (LEGACY). */
+U6DragResult Event::u6_drag_get_check(Obj *obj, Actor *a) {
+  if (game->get_game_type() != NUVIE_GAME_U6 || !obj || !a || !obj->is_on_map()
+      || map_window->get_interface() != INTERFACE_NORMAL)
+    return U6DRAG_LEGACY;
+  Actor *leader = player->get_actor();
+  if (obj->z != leader->get_z() || (a != leader && !a->is_in_party())
+      || u6_get_select(MapCoord(obj->x, obj->y, obj->z)) != obj)
+    return U6DRAG_LEGACY;
+  if (mode != MOVE_MODE && mode != EQUIP_MODE)
+    return U6DRAG_REFUSED;
+  return U6DRAG_DONE;
+}
+
+/* The keyboard Get (u6_selftest_get's sequence), the direction given as the arrow keys give it (select_direction,
+ * relative to the leader - select_target would take it from the map cursor). The Get leaves the object with the
+ * leader (a stack merge keeps it, list_add_obj); a lit torch is readied by the Get and goes no further (a Move would
+ * burn it out, select_view_obj). */
+U6DragResult Event::u6_drag_get(Obj *obj, Actor *a, bool doll) {
+  U6DragResult r = u6_drag_get_check(obj, a);
+  if (r != U6DRAG_DONE)
+    return r;
+  Actor *leader = player->get_actor();
+  newAction(GET_MODE);
+  if (mode == INPUT_MODE && input.get_direction)
+    select_direction((sint16)obj->x - (sint16)leader->get_x(), (sint16)obj->y - (sint16)leader->get_y());
+  for (int k = 0; k < 4 && mode != MOVE_MODE; k++)
+    endAction();
+  if (mode != MOVE_MODE || obj->get_actor_holding_obj() != leader || obj->is_readied())
+    return U6DRAG_DONE;
+  if (doll)
+    u6_drag_doll(obj, a);
+  else if (a != leader)
+    u6_drag_actor(obj, a);
   return U6DRAG_DONE;
 }
 
@@ -2206,8 +2259,7 @@ void Event::u6_city_alarm() {
 }
 
 /* [U6 orig] cmd_get 0x30F85 for the square `coord' (plan 28 15). Returns whether something was taken. */
-bool Event::u6_get(MapCoord coord) {
-  Actor *leader = player->get_actor();
+Obj *Event::u6_get_select(MapCoord coord) {
   TileManager *tm = game->get_tile_manager();
   // selection (0x30FA1-0x30FEC, 0x2FFA9)
   Obj *r = NULL;
@@ -2219,6 +2271,12 @@ bool Event::u6_get(MapCoord coord) {
     if (r && u6_tile_ignored(obj_manager, tm, r))
       r = u6_get_under(obj_manager, tm, r->x, r->y, r->z, r);
   }
+  return r;
+}
+
+bool Event::u6_get(MapCoord coord) {
+  Actor *leader = player->get_actor();
+  Obj *r = u6_get_select(coord);
   if (!r || !r->is_on_map()) {
     scroll->display_string("nothing\n");
     scroll->display_prompt();

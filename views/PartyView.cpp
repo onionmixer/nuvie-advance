@@ -239,8 +239,9 @@ bool PartyView::drag_accept_drop(int x, int y, int message, void *data)
 		Actor *actor = get_actor(x, y);
 		if(actor)
 		{
-			// [U6 orig] an object held by a party member: Move to that actor (Event::u6_drag_actor, plan 28 22)
-			U6DragResult u6drag = Game::get_game()->get_event()->u6_drag_check(obj);
+			// [U6 orig] an object held by a party member: Move to that actor (Event::u6_drag_actor, plan 28 22); a map
+			// object: Get, then the Move (plan 34)
+			U6DragResult u6drag = Game::get_game()->get_event()->u6_drag_target_check(obj, actor);
 			if(u6drag == U6DRAG_REFUSED)
 				return false;
 			if(u6drag == U6DRAG_DONE)

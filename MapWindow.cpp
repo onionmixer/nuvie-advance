@@ -2142,7 +2142,7 @@ bool MapWindow::drag_accept_drop(int x, int y, int message, void *data)
     // aboard a vehicle the Move itself refuses ("Move-Not while aboard ship!", 0x141F7)
     // ... and on a square without an actor: the Drop command with that square (Event::u6_drag_map, plan 28 23)
     {
-        U6DragResult u6drag = target_actor ? game->get_event()->u6_drag_check(obj)
+        U6DragResult u6drag = target_actor ? game->get_event()->u6_drag_target_check(obj, target_actor) // plan 34
                                            : game->get_event()->u6_drag_map_check(obj);
         if(u6drag == U6DRAG_REFUSED)
             return false;
