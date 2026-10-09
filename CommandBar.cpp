@@ -373,9 +373,9 @@ bool CommandBar::try_selected_action(sint8 command_num)
 		case GET_MODE:
 		case DROP_MODE:
 		case PUSH_MODE:
-			// [U6 orig] U6 Move and Drop refuse in Event::newAction with the original text (0x141F7, plan 28 22.7, 23)
-			if(game->get_player()->is_in_vehicle()
-			   && !(game->get_game_type() == NUVIE_GAME_U6 && (mode == PUSH_MODE || mode == DROP_MODE)))
+			// [U6 orig] U6 Cast, Get, Drop and Move refuse in Event::newAction with the original text (0x141F7,
+			// plan 28 22.7, 23, plan 30)
+			if(game->get_player()->is_in_vehicle() && game->get_game_type() != NUVIE_GAME_U6)
 			{
 				event->display_not_aboard_vehicle();
 				return false;
@@ -385,8 +385,9 @@ bool CommandBar::try_selected_action(sint8 command_num)
 	}
 
 	bool started = event->newAction(mode);
-	// a refused U6 Move (aboard a vehicle) asks for no target: callers would select one (select_target asserts)
-	if(!started && game->get_game_type() == NUVIE_GAME_U6 && (mode == PUSH_MODE || mode == DROP_MODE))
+	// a refused U6 Cast/Get/Drop/Move (aboard a vehicle) asks for no target: callers would select one (select_target asserts)
+	if(!started && game->get_game_type() == NUVIE_GAME_U6
+	   && (mode == PUSH_MODE || mode == DROP_MODE || mode == GET_MODE || mode == CAST_MODE))
 		return false;
 
 	if(mode < REST_MODE) // needs target

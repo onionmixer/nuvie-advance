@@ -4643,6 +4643,13 @@ bool Event::newAction(EventMode new_mode) {
     case CAST_MODE:
       /* TODO check if spellbook ready before changing mode */
       scroll->display_string("Cast-");
+      // [U6 orig] 0x141E1/0x141F7: aboard, "Cast-" + "Not while aboard ship!\n" before any spellbook test; the only way
+      // into the spell routine 0x25CEF is this command (its one caller 0x14249), so this also covers use_spellbook
+      if (game->get_game_type() == NUVIE_GAME_U6 && player->is_in_vehicle()) {
+        scroll->display_string("Not while aboard ship!\n");
+        endAction(true);
+        return false;
+      }
       if (!magic->start_new_spell()) {
         mode = MOVE_MODE;
         scroll->display_prompt();
@@ -4656,7 +4663,15 @@ bool Event::newAction(EventMode new_mode) {
       break;
     case USE_MODE: use_start();
       break;
-    case GET_MODE: get_start();
+    case GET_MODE:
+      // [U6 orig] 0x141E1/0x141F7: "Get-" + "Not while aboard ship!\n" aboard (plan 30)
+      if (game->get_game_type() == NUVIE_GAME_U6 && player->is_in_vehicle()) {
+        scroll->display_string("Get-");
+        scroll->display_string("Not while aboard ship!\n");
+        endAction(true);
+        return false;
+      }
+      get_start();
       break;
     case MULTIUSE_MODE: get_target("");
       if (game->get_party()->is_in_combat_mode())

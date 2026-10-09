@@ -230,6 +230,7 @@ static int nscript_u6_selftest_drag_map(lua_State *L);
 static int nscript_u6_selftest_ready(lua_State *L);
 static int nscript_u6_selftest_unready(lua_State *L);
 static int nscript_u6_selftest_drop(lua_State *L);
+static int nscript_u6_selftest_new_action(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
 
@@ -813,6 +814,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_get");
       lua_pushcfunction(L, nscript_u6_selftest_drop);
       lua_setglobal(L, "u6_selftest_drop");
+      lua_pushcfunction(L, nscript_u6_selftest_new_action);
+      lua_setglobal(L, "u6_selftest_new_action");
    }
 
    lua_pushcfunction(L, nscript_player_set_actor);
@@ -3196,6 +3199,48 @@ static int nscript_u6_selftest_unready(lua_State *L)
 		return luaL_error(L, "u6_selftest_unready: no object");
 	lua_pushboolean(L, Game::get_game()->get_event()->unready(obj));
 	return 1;
+}
+
+/* u6_selftest_new_action(name): start the command "get", "cast", "move" or "drop" with Event::newAction as the keyboard
+ * does (Drop: set_drop_from_key first, as ActionDrop), then cancel it (back to MOVE_MODE). Returns newAction's result
+ * (false: refused, e.g. aboard a vehicle), whether a target or spell was being asked for, and whether the mode right
+ * after newAction was MOVE_MODE. Registered only with U6_SELFTEST (plan 30). */
+static int nscript_u6_selftest_new_action(lua_State *L)
+{
+	Event *event = Game::get_game()->get_event();
+	std::string name = luaL_checkstring(L, 1);
+	EventMode m;
+	if(name == "get")
+		m = GET_MODE;
+	else if(name == "cast")
+		m = CAST_MODE;
+	else if(name == "move")
+		m = PUSH_MODE;
+	else if(name == "drop")
+		m = DROP_MODE;
+	else
+		return luaL_error(L, "u6_selftest_new_action: unknown command");
+	if(event->get_mode() != MOVE_MODE)
+		return luaL_error(L, "u6_selftest_new_action: not in MOVE_MODE");
+
+	if(m == DROP_MODE)
+		event->set_drop_from_key(true);
+	bool r = event->newAction(m);
+	bool idle = (event->get_mode() == MOVE_MODE);
+	bool asking = (event->get_mode() == INPUT_MODE || event->get_mode() == KEYINPUT_MODE);
+	if(event->get_mode() == KEYINPUT_MODE)   // the spell view is open: as SpellView::cancel_spell
+	{
+		event->set_mode(CAST_MODE);
+		event->cancelAction();
+	}
+	else if(event->get_mode() == INPUT_MODE)
+		event->cancelAction();
+	for(int k = 0; k < 4 && event->get_mode() != MOVE_MODE; k++)
+		event->endAction();
+	lua_pushboolean(L, r);
+	lua_pushboolean(L, asking);
+	lua_pushboolean(L, idle);
+	return 3;
 }
 
 /* u6_selftest_get(rel_x, rel_y): the Get command on the square (rel_x, rel_y) from the player, through the

@@ -94,10 +94,8 @@ void ActionCast(int const *params)
 		GAME->get_keybinder()->handle_wrong_key_pressed();
 		return;
 	}
-	else if(PLAYER->is_in_vehicle())
-		EVENT->display_not_aboard_vehicle();
 	else
-		EVENT->newAction(CAST_MODE);
+		EVENT->newAction(CAST_MODE); // [U6 orig] the aboard refusal is in Event::newAction (0x141F7, plan 30)
 }
 
 void ActionLook(int const *params)
