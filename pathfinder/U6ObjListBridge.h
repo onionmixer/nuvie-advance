@@ -96,6 +96,9 @@ public:
     // [U6 orig] Ready 0x1E69B (plan 28 24): 0x1B59D(0x18, holder, r) when nuvie readied the object
     void cmd_ready_begin(Obj *src, Actor *holder);
     void cmd_ready_end(Obj *src, bool readied);
+    // [U6 orig] Unready 0x1E988 (plan 28 25): flags = (flags & 0xE7) | 0x10, no relink (0x1EA53)
+    bool cmd_unready_check(Obj *src, Actor *holder);
+    void cmd_unready_end(Obj *src);
     void stop(const std::string &why);
     const std::string &stop_reason() const { return reason; }
 

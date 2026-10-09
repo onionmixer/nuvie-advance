@@ -3755,12 +3755,50 @@ bool Event::u6_ready(Obj *obj) {
   return readied;
 }
 
+/* [U6 orig] Unready 0x1E988 for a readied object a party member holds (plan 28 25), from the doll (code 0xA8).
+ * "Unready-" + name; the amulet of submission (0x1E8B6) -> "\n" + "Magical energy prevents you from removing the
+ * amulet." + "\n", nothing else; otherwise the slot is cleared, 0x1E937 turns the invisibility ring's flag 0x02 off
+ * (even with another such ring on) and the storm cloak's ds:2C69 to 0, both with 0x37940, and the record's state
+ * becomes 0x10 where it is (0x1EA53, no relink). Then the screen and the prompt; no movement cost. */
+bool Event::u6_unready(Obj *obj) {
+  Actor *h = obj->get_actor_holding_obj();
+  scroll->display_string("Unready-");
+  scroll->display_string(obj_manager->look_obj(obj, false));
+  scroll->display_string("\n");
+  bool done = false;
+  if (obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION)
+    scroll->display_string("\nMagical energy prevents you from removing the amulet.\n");
+  else {
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    bridge->cmd_unready_check(obj, h); // no transaction: nothing here may add, remove or move an object
+    h->remove_readied_object(obj, false);
+    bridge->cmd_unready_end(obj);
+    done = true;
+    if (obj->obj_n == OBJ_U6_INVISIBILITY_RING || obj->obj_n == OBJ_U6_STORM_CLOAK) {
+      if (obj->obj_n == OBJ_U6_INVISIBILITY_RING)
+        h->set_invisible(false);
+      else
+        game->get_clock()->set_timer(GAMECLOCK_TIMER_U6_STORM, 0);
+      AsyncEffect *e = new AsyncEffect(new TileBlackFadeEffect(h, 9, 20)); // 0x37940, as U6UseCode::storm_cloak
+      e->run();
+    }
+  }
+  scroll->display_string("\n");
+  scroll->display_prompt();
+  return done;
+}
+
 /* Make actor hold an object they are wearing. */
 bool Event::unready(Obj *obj) {
   Actor *actor = game->get_actor_manager()->get_actor(obj->x);
 
   if (game->user_paused())
     return (false);
+
+  Actor *holder = obj->get_actor_holding_obj();
+  if (game->get_game_type() == NUVIE_GAME_U6 && holder && holder->is_in_party() && obj->is_readied()
+      && obj->obj_n != OBJ_U6_TORCH) // the torch's own Unready (burns out / joins a stack) is not ported yet
+    return u6_unready(obj);
 
   scroll->display_fmt_string("Unready-%s\n", obj_manager->look_obj(obj, false));
 

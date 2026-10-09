@@ -1169,6 +1169,9 @@ void U6ObjListBridge::cmd_ready_begin(Obj *src, Actor *holder)
         { stop("ready: the object has no record"); return; }
     cmd_owner = holder->get_actor_num();
     cmd_type = m->objw[cmd_r] & 0x3FF;
+    // the original's Ready list (0x1DF45) shows records in state 0x10 and 8 only (plan 28 25.5 row 3d)
+    if((m->flags[cmd_r] & 0x18) == 0x18)
+        { stop("ready: the model already has the record readied"); return; }
     cmd_destroyed.clear();
     cmd_on = true;
     txn_begin(U6OL_COMMAND);
@@ -1203,5 +1206,45 @@ void U6ObjListBridge::cmd_ready_end(Obj *src, bool readied)
     }
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST ready: record %d type %x holder %d flags %x%s\n", r, cmd_type, cmd_owner, m->flags[r], readied ? "" : " (no place)");
+    verify();
+}
+
+/* [U6 orig] Unready 0x1E988 (plan 28 25): r comes from the doll, built from O's direct children in state 0x18
+ * (0x1DA30), so the model must hold it so before; the original then only rewrites the state (0x1EA53-0x1EA5F). */
+bool U6ObjListBridge::cmd_unready_check(Obj *src, Actor *holder)
+{
+    cmd_on = false;
+    if(!shadow)
+        return true;
+    cmd_r = obj_record(src);
+    if(cmd_r < 0)
+        { stop("unready: the object has no record"); return false; }
+    cmd_owner = holder->get_actor_num();
+    if((m->flags[cmd_r] & 0x18) != 0x18 || m->parent(cmd_r) != cmd_owner)
+        {
+         char b[160];
+         snprintf(b, sizeof(b), "unready: model record %d flags %x parent %d, nuvie object readied by actor %d", cmd_r, m->flags[cmd_r], m->parent(cmd_r), cmd_owner);
+         stop(b);
+         return false;
+        }
+    cmd_on = true;
+    return true;
+}
+
+void U6ObjListBridge::cmd_unready_end(Obj *src)
+{
+    if(!cmd_on)
+        return;
+    cmd_on = false;
+    if(!shadow)
+        return;
+    int r = cmd_r;
+    if(obj_record(src) != r)
+        { stop("unready: the object's record changed"); return; }
+    if(src->is_readied())
+        { stop("unready: nuvie still has the object readied"); return; }
+    m->flags[r] = (m->flags[r] & 0xE7) | 0x10;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST unready: record %d type %x holder %d flags %x\n", r, m->objw[r] & 0x3FF, cmd_owner, m->flags[r]);
     verify();
 }

@@ -228,6 +228,7 @@ static int nscript_u6_selftest_get(lua_State *L);
 static int nscript_u6_selftest_drag(lua_State *L);
 static int nscript_u6_selftest_drag_map(lua_State *L);
 static int nscript_u6_selftest_ready(lua_State *L);
+static int nscript_u6_selftest_unready(lua_State *L);
 static int nscript_u6_selftest_drop(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
@@ -806,6 +807,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_drag_map");
       lua_pushcfunction(L, nscript_u6_selftest_ready);
       lua_setglobal(L, "u6_selftest_ready");
+      lua_pushcfunction(L, nscript_u6_selftest_unready);
+      lua_setglobal(L, "u6_selftest_unready");
       lua_pushcfunction(L, nscript_u6_selftest_get);
       lua_setglobal(L, "u6_selftest_get");
       lua_pushcfunction(L, nscript_u6_selftest_drop);
@@ -3181,6 +3184,17 @@ static int nscript_u6_selftest_ready(lua_State *L)
 		return luaL_error(L, "u6_selftest_ready: no object");
 	bool r = Game::get_game()->get_event()->ready(obj, obj->get_actor_holding_obj());
 	lua_pushboolean(L, r);
+	return 1;
+}
+
+/* u6_selftest_unready(obj): Event::unready as the doll calls it (plan 28 25). Returns its result. Registered only with
+ * U6_SELFTEST. */
+static int nscript_u6_selftest_unready(lua_State *L)
+{
+	Obj *obj = nscript_get_obj_from_args(L, 1);
+	if(obj == NULL)
+		return luaL_error(L, "u6_selftest_unready: no object");
+	lua_pushboolean(L, Game::get_game()->get_event()->unready(obj));
 	return 1;
 }
 

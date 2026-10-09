@@ -302,6 +302,7 @@ friend class Magic; // FIXME
  U6DragResult u6_drag_actor(Obj *src, Actor *a);
  void u6_drag_move(Obj *src, Actor *target_actor, Obj *target_obj);
  bool u6_ready(Obj *obj); // [U6 orig] Ready 0x1E69B (plan 28 24)
+ bool u6_unready(Obj *obj); // [U6 orig] Unready 0x1E988 (plan 28 25)
  U6DragResult u6_drag_map_check(Obj *src);
  U6DragResult u6_drag_map(Obj *src, uint16 x, uint16 y, uint8 z);
  bool u6_get(MapCoord coord); // [U6 orig] cmd_get 0x30F85 for a map square
