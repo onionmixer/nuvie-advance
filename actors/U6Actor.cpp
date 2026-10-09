@@ -751,7 +751,11 @@ bool U6Actor::u6_can_place(Actor *a, Obj *o, uint16 x, uint16 y, uint8 z)
    q.mover = u6_mover_record(a);
  else
  {
-   U6CanMoveTo::Mover m = { 0x100, o->obj_n, o->frame_n, (int16_t)o->x, (int16_t)o->y, 0, o->quality };
+   // [U6 orig] 0x25F21 skips only the mover's own record (cmp si,[bp+0xA]); u6_fill_query leaves o out by pointer
+   // and gives every map object idx 0x100, so the mover needs an idx no item has (any >= 0x100 keeps the
+   // m.idx < 0x100 door rule false). With 0x100 here every map object was skipped and none blocked a pushed or
+   // dropped object (plan 28 21.7 row 11).
+   U6CanMoveTo::Mover m = { 0x7FFF, o->obj_n, o->frame_n, (int16_t)o->x, (int16_t)o->y, 0, o->quality };
    q.mover = m;
  }
  q.avoid_danger = true;
