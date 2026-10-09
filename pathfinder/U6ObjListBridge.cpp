@@ -1231,6 +1231,165 @@ bool U6ObjListBridge::cmd_unready_check(Obj *src, Actor *holder)
     return true;
 }
 
+/* U6_STATUS_CMP: the status bits compared with the record's flags are 0xE6 - nuvie keeps the location (0x18) in
+ * nuvie_status (a save writes it back, ObjManager.cpp save), and sets ok-to-take (0x01) on every inventory object
+ * (U6Actor::init -> inventory_make_all_objs_ok_to_take, Actor::inventory_add_object), so that bit already differs
+ * from the file after a load (plan 31 6.2). Only records this command creates are compared: nuvie's other stack
+ * merges (Get, Move, Drop) do not carry the temporary bit, so an existing stack's bits may already differ. */
+/* [U6 orig] Ready 0x1E69B for a torch (plan 31): A = the first actor above r (0x1E7D5-0x1E7EA); the low byte of r's
+ * quantity (the count) - 1 (0x1E7FE `dec byte`), 0x1AC65(r) when it reaches 0, then E6E4[s] = 0x1A968(A, 1, 0x18, 0x5A):
+ * a new frame-0 torch of quantity word 1 in state 0x18 | 0x20, linked right after A. A used-up r is at the head of the
+ * free chain, so the new record takes its number. nuvie readies a copy split off the stack (or the object itself). */
+void U6ObjListBridge::cmd_ready_torch_begin(Obj *src, Actor *holder)
+{
+    cmd_on = false;
+    if(!shadow)
+        return;
+    cmd_r = obj_record(src);
+    if(cmd_r < 0)
+        { stop("ready torch: the object has no record"); return; }
+    cmd_owner = holder->get_actor_num();
+    if((m->flags[cmd_r] & 0x18) == 0x18)
+        { stop("ready torch: the model already has the record readied"); return; }
+    if((m->qty[cmd_r] & 0xFF) == 0)
+        { stop("ready torch: a count of 0 (the original's dec byte wraps it to 0xFF)"); return; }
+    cmd_destroyed.clear();
+    cmd_on = true;
+    txn_begin(U6OL_COMMAND);
+}
+
+void U6ObjListBridge::cmd_ready_torch_end(Obj *src, Obj *t, bool readied)
+{
+    if(!cmd_on)
+        return;
+    cmd_on = false;
+    txn_end();
+    if(!shadow)
+        return;
+    char b[240];
+    int r = cmd_r;
+    if(!readied)
+        { stop("ready torch: nuvie could not ready the torch after the slot test"); return; }
+    if(!cmd_destroyed.empty())
+        { stop("ready torch: nuvie destroyed an object"); return; }
+    int A = r;
+    for(int k = 0; k < U6ObjList::N && A >= 0x100; k++)                    // 0x1E7D9-0x1E7EA (bounded here)
+        A = m->parent(A);
+    if(A != cmd_owner)
+        { stop("ready torch: the first actor above the record is not the holder"); return; }
+    m->qty[r] = (m->qty[r] & 0xFF00) | ((m->qty[r] - 1) & 0xFF);            // 0x1E7FE
+    bool gone = (m->qty[r] & 0xFF) == 0;
+    if(gone != (t == src))
+        { stop("ready torch: the stack is used up on one side only"); return; }
+    if(gone)
+    {
+        unbind_obj(src);                                                    // the object lives on as the new record
+        size_t ev0 = m->events.size();
+        if(!m->del(r) || !model_deleted_since(ev0, r))                      // 0x1E80C
+            { stop("ready torch: the original would hang deleting the used-up stack"); return; }
+    }
+    int n = m->create_in(A, 1, 0x18, 0x5A);                                 // 0x1E81E
+    bind_events();
+    if(n < 0 || model_broken())
+        { stop("ready torch: 0x1A968 failed in the model"); return; }
+    bind(n, t);
+    if(gone ? n != r : m->units(r) != (src->qty & 0xFF))
+        { snprintf(b, sizeof(b), "ready torch: the stack differs (model record %d units %d, new record %d; nuvie qty %d)", r, gone ? 0 : m->units(r), n, gone ? 0 : (int)src->qty); stop(b); return; }
+    if((m->flags[n] & 0x18) != 0x18 || m->parent(n) != cmd_owner || !t->is_readied() || t->obj_n != 0x5A || t->frame_n != 0
+       || t->qty != 1 || t->quality != 0 || (t->status & 0xE6) != (m->flags[n] & 0xE6))   // see U6_STATUS_CMP
+        { snprintf(b, sizeof(b), "ready torch: result differs (model record %d flags %x parent %d; nuvie readied %d frame %d qty %d quality %d status %x)", n, m->flags[n], m->parent(n), (int)t->is_readied(), t->frame_n, t->qty, t->quality, t->status); stop(b); return; }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST ready torch: record %d %s -> new record %d holder %d flags %x\n", r, gone ? "used up" : "count - 1", n, cmd_owner, m->flags[n]);
+    verify();
+}
+
+/* [U6 orig] Unready 0x1E988 for a torch (plan 31): r is O's readied direct child (as cmd_unready_check). A lit torch
+ * is deleted by 0x1E8B6 (0x1AC65); an unlit one goes through 0x19FA2(0, 0x5A, O) - O's first direct child of type
+ * 0x5A and quality 0 in chain order, r itself included - and, when that record has bit 0x10, 0x1AC65(r) +
+ * 0x1B701(1, 0x5A, O) (0x1EA24-0x1EA4C). The transaction takes nuvie's remove, re-add and stack merge. */
+bool U6ObjListBridge::cmd_unready_torch_check(Obj *src, Actor *holder)
+{
+    cmd_on = false;
+    if(!shadow)
+        return true;
+    cmd_r = obj_record(src);
+    if(cmd_r < 0)
+        { stop("unready torch: the object has no record"); return false; }
+    cmd_owner = holder->get_actor_num();
+    if((m->flags[cmd_r] & 0x18) != 0x18 || m->parent(cmd_r) != cmd_owner)
+        {
+         char b[160];
+         snprintf(b, sizeof(b), "unready torch: model record %d flags %x parent %d, nuvie object readied by actor %d", cmd_r, m->flags[cmd_r], m->parent(cmd_r), cmd_owner);
+         stop(b);
+         return false;
+        }
+    cmd_destroyed.clear();
+    cmd_on = true;
+    txn_begin(U6OL_COMMAND);
+    return true;
+}
+
+/* src: the torch, not read when lit (nuvie has freed it) */
+void U6ObjListBridge::cmd_unready_torch_end(Obj *src, bool lit)
+{
+    if(!cmd_on)
+        return;
+    cmd_on = false;
+    txn_end();
+    if(!shadow)
+        return;
+    char b[240];
+    int r = cmd_r, O = cmd_owner;
+    if(lit)
+    {
+        if(cmd_destroyed.size() != 1 || cmd_destroyed[0].second != r)
+            { stop("unready torch: nuvie did not destroy exactly the lit torch"); return; }
+        size_t ev0 = m->events.size();
+        if(!m->del(r) || !model_deleted_since(ev0, r))                      // 0x1E90A
+            { stop("unready torch: the original would hang deleting the lit torch"); return; }
+        bind_events();                                                      // drops the destroyed object's binding
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST unready torch: record %d burned out (deleted) holder %d\n", r, O);
+        verify();
+        return;
+    }
+    int f = m->find_stack(0, 0x5A, O);                                      // 0x1EA2C
+    if(f < 0)
+        { stop("unready torch: no quality-0 torch under the holder (the original reads flags[-1], ds:A0AA)"); return; }
+    if(!(m->flags[f] & 0x10))                                               // 0x1EA33
+        { stop("unready torch: the first torch under the holder is in state 8 (the original only unreadies it, 0x1EA53)"); return; }
+    Obj *E = NULL; int e_rec = -1;   // the stack nuvie merged into (list_add_obj keeps src, frees E)
+    for(size_t i = 0; i < cmd_destroyed.size(); i++)
+    {
+        if(cmd_destroyed[i].first == src || cmd_destroyed[i].second < 0 || E)
+            { stop("unready torch: nuvie destroyed an unexpected object"); return; }
+        E = cmd_destroyed[i].first; e_rec = cmd_destroyed[i].second;
+    }
+    unbind_obj(src);                                                        // src lives on in nuvie
+    size_t ev0 = m->events.size();
+    if(!m->del(r) || !model_deleted_since(ev0, r))                          // 0x1EA3E
+        { stop("unready torch: the original would hang deleting the torch"); return; }
+    int free_before = m->obj_free_n;
+    int res = m->add_stack(1, 0x5A, O);                                     // 0x1EA4C
+    int allocated = free_before - m->obj_free_n;
+    if(res < 0 || model_broken())
+        { stop("unready torch: 0x1B701 failed in the model"); return; }
+    // without a stack 0x1B701 takes the head of the free chain, which 0x1AC65 just made r
+    if(E ? !(allocated == 0 && res == e_rec) : (allocated != 1 || res != r))
+        { snprintf(b, sizeof(b), "unready torch: stack merge differs (model record %d, %d new; nuvie merged into record %d)", res, allocated, e_rec); stop(b); return; }
+    bind_events();
+    if(E)
+        { unbind_obj(E); destroyed_bound.erase(E); }
+    bind(res, src);
+    if((m->flags[res] & 0x18) != 0x10 || m->parent(res) != O || src->is_readied() || m->units(res) != (src->qty & 0xFF)
+       || (m->objw[res] & 0x3FF) != src->obj_n || (m->objw[res] >> 10) != src->frame_n || (m->qty[res] >> 8) != src->quality
+       || (!E && (m->flags[res] & 0xE6) != (src->status & 0xE6)))   // see U6_STATUS_CMP
+        { snprintf(b, sizeof(b), "unready torch: result differs (model record %d word %x qty %x flags %x parent %d; nuvie qty %d quality %d status %x)", res, m->objw[res], m->qty[res], m->flags[res], m->parent(res), src->qty, src->quality, src->status); stop(b); return; }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST unready torch: record %d -> %d %s units %d holder %d flags %x\n", r, res, E ? "merged" : "new", m->units(res), O, m->flags[res]);
+    verify();
+}
+
 void U6ObjListBridge::cmd_unready_end(Obj *src)
 {
     if(!cmd_on)

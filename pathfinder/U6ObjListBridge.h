@@ -99,6 +99,12 @@ public:
     // [U6 orig] Unready 0x1E988 (plan 28 25): flags = (flags & 0xE7) | 0x10, no relink (0x1EA53)
     bool cmd_unready_check(Obj *src, Actor *holder);
     void cmd_unready_end(Obj *src);
+    // [U6 orig] the torch branches (plan 31): Ready 0x1E7EC-0x1E82B (the stack's count byte - 1, 0x1AC65 at 0, then
+    // 0x1A968(A, 1, 0x18, 0x5A)); Unready 0x1E8B6 (a lit torch: 0x1AC65) and 0x1EA1E-0x1EA51 (0x1AC65 + 0x1B701(1, 0x5A, O))
+    void cmd_ready_torch_begin(Obj *src, Actor *holder);
+    void cmd_ready_torch_end(Obj *src, Obj *t, bool readied);
+    bool cmd_unready_torch_check(Obj *src, Actor *holder);
+    void cmd_unready_torch_end(Obj *src, bool lit);
     void stop(const std::string &why);
     const std::string &stop_reason() const { return reason; }
 

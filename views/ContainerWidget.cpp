@@ -41,6 +41,7 @@
 
 #include "InventoryFont.h"
 #include "ViewManager.h"
+#include "U6objects.h"
 
 #define USE_BUTTON 1 /* FIXME: put this in a common location */
 #define ACTION_BUTTON 3
@@ -513,7 +514,13 @@ void ContainerWidget::drag_perform_drop(int x, int y, int message, void *data)
     else
     {
     	if(obj->is_readied()) {
-    		Game::get_game()->get_event()->unready(obj);
+    		// plan 31: the Unready command puts an unlit torch back on its stack (obj becomes the stack); moving it
+    		// on, this fallback takes only the one torch off the hand, as before
+    		if(moving_between_actors && Game::get_game()->get_game_type() == NUVIE_GAME_U6
+    		   && obj->obj_n == OBJ_U6_TORCH && obj->frame_n == 0 && obj->get_actor_holding_obj())
+    			obj->get_actor_holding_obj()->remove_readied_object(obj, false);
+    		else
+    			Game::get_game()->get_event()->unready(obj);
     		if(moving_between_actors)
     			obj_manager->moveto_inventory(obj, actor);
     	} else

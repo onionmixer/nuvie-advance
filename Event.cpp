@@ -3670,7 +3670,7 @@ bool Event::ready(Obj *obj, Actor *actor) {
 
   Actor *holder = obj->get_actor_holding_obj();
   if (game->get_game_type() == NUVIE_GAME_U6 && holder && holder->is_in_party() && !obj->is_readied()
-      && obj->obj_n != OBJ_U6_TORCH) // the torch's own Ready (a new record) is not ported yet
+      && !(obj->obj_n == OBJ_U6_TORCH && obj->frame_n != 0)) // an unreadied lit torch: not in the original (plan 31)
     return u6_ready(obj);
 
   scroll->display_fmt_string("Ready-%s\n", obj_manager->look_obj(obj, false));
@@ -3710,11 +3710,13 @@ bool Event::ready(Obj *obj, Actor *actor) {
  * (E6F4, 16-bit) > STR * 10 (signed) -> "Too heavy!"; the slot (hands first-free, two-handed both, rings either -
  * the same choices as E6E4's 2/5 and 3/6 rules) taken -> "No place to put!"; else 0x1B59D(0x18, O, r), then the
  * invisibility ring sets O's flag 0x02 and the storm cloak ds:2C69 = 0x14 (0x1E863-0x1E884). No movement cost.
- * The amulet of submission (0x4C) is refused by 0x1B59D without a word (ds:065A clear). */
+ * The amulet of submission (0x4C) is refused by 0x1B59D without a word (ds:065A clear). A torch readies a new record
+ * taken from its stack (plan 31, 0x1E7EC). */
 bool Event::u6_ready(Obj *obj) {
   Actor *h = obj->get_actor_holding_obj();
+  bool torch = obj->obj_n == OBJ_U6_TORCH;
   scroll->display_string("Ready-");
-  scroll->display_string(obj_manager->look_obj(obj, false));
+  scroll->display_string(torch ? "torch" : obj_manager->look_obj(obj, false)); // [U6 orig] ds:08CB "torch\n" for 0x5A
   scroll->display_string("\n");
   int cls = U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(obj->obj_n) + obj->frame_n);
   uint16 e6f4 = 0; // [U6 orig] 0x1D998 / 0x1DA30: weight bytes of the readied direct children
@@ -3733,6 +3735,23 @@ bool Event::u6_ready(Obj *obj) {
   else if (obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION) { // the slot test comes first (0x1E7BB), then 0x1B59D refuses
     if (h->inventory_get_readied_object(ACTOR_NECK) != NULL)
       scroll->display_string("\nNo place to put!\n");
+  } else if (torch) {
+    // [U6 orig] 0x1E7EC-0x1E82B (plan 31): the stack's count - 1 (0x1AC65 at 0), and a new torch is readied:
+    // 0x1A968(A, 1, 0x18, 0x5A) - frame 0, quantity 1, quality 0, flags 0x38 (temporary; nuvie keeps its ok-to-take
+    // on inventory objects, see Actor::inventory_add_object)
+    if (!h->can_ready_obj(obj))
+      scroll->display_string("\nNo place to put!\n");
+    else {
+      U6ObjListBridge *bridge = U6ObjListBridge::get();
+      bridge->cmd_ready_torch_begin(obj, h);
+      Obj *t = obj_manager->get_obj_from_stack(obj, 1); // obj itself when it is the last one
+      if (t != obj)
+        h->inventory_add_object_nostack(t);
+      readied = h->add_readied_object(t);
+      t->quality = 0;
+      t->status = (t->status & (OBJ_STATUS_MASK_GET | OBJ_STATUS_OK_TO_TAKE)) | OBJ_STATUS_TEMPORARY;
+      bridge->cmd_ready_torch_end(obj, t, readied);
+    }
   } else {
     U6ObjListBridge *bridge = U6ObjListBridge::get();
     bridge->cmd_ready_begin(obj, h);
@@ -3759,7 +3778,8 @@ bool Event::u6_ready(Obj *obj) {
  * "Unready-" + name; the amulet of submission (0x1E8B6) -> "\n" + "Magical energy prevents you from removing the
  * amulet." + "\n", nothing else; otherwise the slot is cleared, 0x1E937 turns the invisibility ring's flag 0x02 off
  * (even with another such ring on) and the storm cloak's ds:2C69 to 0, both with 0x37940, and the record's state
- * becomes 0x10 where it is (0x1EA53, no relink). Then the screen and the prompt; no movement cost. */
+ * becomes 0x10 where it is (0x1EA53, no relink). Then the screen and the prompt; no movement cost.
+ * Torches (plan 31): a lit one burns out (0x1E8B6), an unlit one joins the holder's torch stack (0x1EA1E). */
 bool Event::u6_unready(Obj *obj) {
   Actor *h = obj->get_actor_holding_obj();
   scroll->display_string("Unready-");
@@ -3768,7 +3788,39 @@ bool Event::u6_unready(Obj *obj) {
   bool done = false;
   if (obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION)
     scroll->display_string("\nMagical energy prevents you from removing the amulet.\n");
-  else {
+  else if (obj->obj_n == OBJ_U6_TORCH && obj->frame_n == 1) {
+    // [U6 orig] 0x1E8B6 (plan 31): a lit torch is deleted, "\n" + "A torch burned out.\n" (2D32:01F3), no 0x1E937
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    scroll->display_string("\nA torch burned out.\n");
+    bridge->cmd_unready_torch_check(obj, h);
+    usecode->destroy_obj(obj, 0, false); // unreadies it, and takes the light off when lit
+    map_window->updateBlacking();
+    bridge->cmd_unready_torch_end(obj, true); // obj is freed: not read
+    done = true;
+  } else if (obj->obj_n == OBJ_U6_TORCH) {
+    // [U6 orig] 0x1EA1E-0x1EA51 (plan 31): an unlit torch joins O's torch stack, 0x1AC65(r) + 0x1B701(1, 0x5A, O);
+    // without one 0x1B701 makes a new record, flags 0x31 (temporary, ok to take). nuvie's list_add_obj merges into
+    // the first such stack, keeping obj and freeing that stack: obj takes over the stack's status bits (ok-to-take
+    // stays nuvie's, set on every inventory object).
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    bridge->cmd_unready_torch_check(obj, h);
+    h->remove_readied_object(obj, false);
+    uint8 bits = OBJ_STATUS_TEMPORARY | OBJ_STATUS_OK_TO_TAKE;
+    U6LList *inv = h->get_inventory_list();
+    for (U6Link *link = inv ? inv->start() : NULL; link != NULL; link = link->next) {
+      Obj *e = (Obj *)link->data;
+      if (e != obj && e->obj_n == obj->obj_n && e->frame_n == obj->frame_n && e->quality == obj->quality
+          && obj_manager->is_stackable(e)) {
+        bits = e->status & OBJ_STATUS_MASK_SET & ~OBJ_STATUS_OK_TO_TAKE;
+        break;
+      }
+    }
+    h->inventory_remove_obj(obj, false);
+    h->inventory_add_object(obj, NULL, true);
+    obj->status = (obj->status & (OBJ_STATUS_MASK_GET | OBJ_STATUS_OK_TO_TAKE)) | bits;
+    bridge->cmd_unready_torch_end(obj, false);
+    done = true;
+  } else {
     U6ObjListBridge *bridge = U6ObjListBridge::get();
     bridge->cmd_unready_check(obj, h); // no transaction: nothing here may add, remove or move an object
     h->remove_readied_object(obj, false);
@@ -3796,8 +3848,7 @@ bool Event::unready(Obj *obj) {
     return (false);
 
   Actor *holder = obj->get_actor_holding_obj();
-  if (game->get_game_type() == NUVIE_GAME_U6 && holder && holder->is_in_party() && obj->is_readied()
-      && obj->obj_n != OBJ_U6_TORCH) // the torch's own Unready (burns out / joins a stack) is not ported yet
+  if (game->get_game_type() == NUVIE_GAME_U6 && holder && holder->is_in_party() && obj->is_readied())
     return u6_unready(obj);
 
   scroll->display_fmt_string("Unready-%s\n", obj_manager->look_obj(obj, false));
