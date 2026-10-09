@@ -2276,7 +2276,7 @@ local function acknowledgements()
 		
 	image_print(bg.image, "Quality Assurance", 7, 303, 87, 31, 0xC)
 	image_print(bg.image, "Paul Malone    Mike Romero", 7, 303, 62, 39, 0x48)
-	image_print(bg.image, "", 7, 303, 49, 47, 0x48)
+	image_print(bg.image, "Marc Schaefgen    John Watson", 7, 303, 49, 47, 0x48) -- [U6 orig] ds:0F2C (0x16CE2)
 	
 	image_print(bg.image, "Additional Support", 7, 303, 84, 63, 0xC)
 	image_print(bg.image, "Michelle Caddel    Melanie Fleming", 7, 303, 39, 71, 0x48)
@@ -2990,14 +2990,21 @@ end
 
 	g_menu_idx = 0
 
+-- [U6 orig] u.exe ds:0194: set once the Introduction was chosen from the menu (0x122EB); a new character that was
+-- created before that sees it first (0x12319)
+local g_intro_seen = false
+
 local function selected_intro()
 	mouse_cursor_visible(false)
 	main_menu_set_pal(0)
 	fade_out()
 	canvas_hide_all_sprites()
 	intro()
+	g_intro_seen = true
 	music_play("ultima.m")
 	g_menu["title"].visible = true
+	g_menu_idx = 0 -- [U6 orig] back in the menu at the first item (0x118C0; the original then also re-checks the item under the cursor, 0x118C8 - not ported)
+	main_menu_set_pal(g_menu_idx)
 	fade_in()
 	g_menu["subtitle"].visible = true
 	g_menu["menu"].visible = true
@@ -3030,6 +3037,28 @@ local function selected_acknowledgments()
 	fade_in_sprite(g_menu["menu"])
 end
 
+-- [U6 orig] u.exe 0x113A5: the item rectangles (0x1185C-0x118BB), tested inclusively (0x234E7)
+local function main_menu_item_at(x, y)
+	if x < 58 or x > 262 then
+		return nil
+	end
+	if y >= 87 and y <= 107 then
+		return 0
+	elseif y >= 108 and y <= 127 then
+		return 1
+	elseif y >= 128 and y <= 148 then
+		return 2
+	elseif y >= 149 and y <= 168 then
+		return 3
+	elseif y >= 169 and y <= 193 then
+		return 4
+	end
+	return nil
+end
+
+-- [U6 orig] u.exe 0x113A5 keys (0x1196E-0x11A25, 0x11C55): the key is upper-cased first (0x2240F), so I C T A J in
+-- either case; Enter takes the highlighted item; Ctrl-Q (0x11) quits, 'Q' and ESC do nothing; up/left and
+-- down/right move the highlight without wrapping; '1'-'9', '0', '-', '=' play songs 1-12.
 local function main_menu()
 	g_menu["title"].visible = true
 	g_menu["subtitle"].visible = true
@@ -3041,28 +3070,27 @@ local function main_menu()
 		canvas_update()
 		input = input_poll(true)
 		if input ~= nil then
-			if input == 113 then     --q quit
+			local choice = nil
+			if input == 17 then     --Ctrl-Q quit (input_poll gives 0x11 in the intro)
 				return "Q"
-			elseif input == 105 or input == 13 and g_menu_idx == 0 then --i
-				selected_intro()
-			elseif input == 99 or input == 13 and g_menu_idx == 1 then  --c
-				if selected_create_character()== true then
-					return "J"
-				end
-			elseif input == 116 or input == 13 and g_menu_idx == 2 then --t
-				--transfer a character
-			elseif input == 97 or input == 13 and g_menu_idx == 3 then  --a
-				selected_acknowledgments()
-			elseif input == 106 or input == 13 and g_menu_idx == 4 then --j
-				main_menu_set_pal(4)
-				fade_out()
-				return "J"
-			elseif input == SDLK_DOWN then --down key
+			elseif input == 105 or input == 73 then --i
+				choice = 0
+			elseif input == 99 or input == 67 then  --c
+				choice = 1
+			elseif input == 116 or input == 84 then --t
+				choice = 2
+			elseif input == 97 or input == 65 then  --a
+				choice = 3
+			elseif input == 106 or input == 74 then --j
+				choice = 4
+			elseif input == 13 then
+				choice = g_menu_idx
+			elseif input == SDLK_DOWN or input == SDLK_RIGHT then
 				if g_menu_idx < 4 then
 					g_menu_idx = g_menu_idx + 1
 					main_menu_set_pal(g_menu_idx)
 				end
-			elseif input == SDLK_UP then --up key
+			elseif input == SDLK_UP or input == SDLK_LEFT then
 				if g_menu_idx > 0 then
 					g_menu_idx = g_menu_idx - 1
 					main_menu_set_pal(g_menu_idx)
@@ -3094,51 +3122,40 @@ local function main_menu()
 				}
 				music_play(song_names[input])
 			elseif input == 0 then --mouse click
-				local x = get_mouse_x()
-				if x > 56 and x < 264 then
-					local y = get_mouse_y()
-					if y > 86 and y < 108 then
-						selected_intro()
-					elseif y > 107 and y < 128 then
-						if selected_create_character() == true then
-							return "J"
-						end
-					elseif y > 127 and y < 149 then
-						--transfer a character
-					elseif y > 148 and y < 170 then
-						selected_acknowledgments()
-					elseif y > 169 and y < 196 then
-						main_menu_set_pal(4)
-						fade_out()
-						return "J" -- journey onward
-					end
-				end
+				choice = main_menu_item_at(get_mouse_x(), get_mouse_y())
 			elseif input == 1 then --mouse movement
-				local x = get_mouse_x()
-				if x > 56 and x < 264 then
-					local old_menu_idx = g_menu_idx
-					local y = get_mouse_y()
-					if y > 86 and y < 108 then
-						g_menu_idx = 0
-					elseif y > 107 and y < 128 then
-						g_menu_idx = 1
-					elseif y > 127 and y < 149 then
-						g_menu_idx = 2
-					elseif y > 148 and y < 170 then
-						g_menu_idx = 3
-					elseif y > 169 and y < 196 then
-						g_menu_idx = 4
-					end
-					if g_menu_idx ~= old_menu_idx then
-						main_menu_set_pal(g_menu_idx)
-					end
+				local idx = main_menu_item_at(get_mouse_x(), get_mouse_y())
+				if idx ~= nil and idx ~= g_menu_idx then
+					g_menu_idx = idx
+					main_menu_set_pal(g_menu_idx)
 				end
+			end
+			if choice ~= nil and choice ~= 2 then
+				g_menu_idx = choice
+			end
+			if choice == 0 then
+				selected_intro()
+			elseif choice == 1 then
+				if selected_create_character() == true then
+					if g_intro_seen == false then -- [U6 orig] 0x12319
+						canvas_hide_all_sprites()
+						intro()
+					end
+					return "J"
+				end
+			elseif choice == 2 then
+				--transfer a character
+			elseif choice == 3 then
+				selected_acknowledgments()
+			elseif choice == 4 then
+				main_menu_set_pal(4)
+				fade_out()
+				return "J" -- journey onward
 			end
 			input = nil
 		end
 	end
 end
-
 
 play()
 fade_out()

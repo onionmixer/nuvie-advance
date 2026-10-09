@@ -1113,6 +1113,15 @@ static int nscript_input_poll(lua_State *L)
 			if((((key.mod & KMOD_CAPS) == KMOD_CAPS && (key.mod & KMOD_SHIFT) == 0) || ((key.mod & KMOD_CAPS) == 0 && (key.mod & KMOD_SHIFT)))
 			   && key.sym >= SDLK_a && key.sym <= SDLK_z)
 				key.sym = (SDL_Keycode)(key.sym -32);
+			// [U6 orig] u.exe main menu 0x1198F: getch's Ctrl-Q (0x11, with or without Shift) quits. Only outside the game
+			// (no Event: the intro), where nuvie's quit action does nothing; the in-game ending keeps the quit dialog.
+			// Other Ctrl letters stay with the key binder (sound toggles); 0 and 1 already mean mouse click and motion.
+			if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->get_event() == NULL
+			   && (key.mod & KMOD_CTRL) && !(key.mod & (KMOD_ALT | KMOD_GUI)) && (key.sym == SDLK_q || key.sym == 'Q'))
+			{
+				lua_pushinteger(L, 0x11);
+				return 1;
+			}
 			if(key.sym > 0xFF || !isprint((char)key.sym) || (key.mod &KMOD_ALT) || (key.mod &KMOD_CTRL)|| (key.mod &KMOD_GUI))
 			{
 				ActionType a = keybinder->get_ActionType(key);
