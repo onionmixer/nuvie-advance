@@ -2027,6 +2027,29 @@ U6DragResult Event::u6_drag_actor(Obj *src, Actor *a) {
   return U6DRAG_DONE;
 }
 
+/* Dropped on a doll (plan 32). [U6 orig] there is no drag: pressing an object in the inventory panel (0x9B) gives
+ * 0xA7 -> 0x1E69B Ready unless it is a container of table ds:1C00 other than the spellbook (0x15B4D-0x15B72; the
+ * jump table of 0x17099 at 0x170D5). So the holder's own object is Readied (a container: no command - pressing one
+ * opens it, 0xA0); another member's object is first Moved to the doll's actor (0x3151B), then Readied when that
+ * Move finished at once with the object now there (a quantity question leaves the Ready out; so does a readied
+ * amulet or lit torch, which select_view_obj hands to its usecode - the torch is freed there; and a readied stack,
+ * whose one moved unit is a new object). */
+U6DragResult Event::u6_drag_doll(Obj *src, Actor *a) {
+  U6DragResult r = u6_drag_check(src);
+  if (r != U6DRAG_DONE || !a)
+    return r;
+  if (src->get_actor_holding_obj() != a) {
+    bool may_ready = !(src->is_readied() && usecode->cannot_unready(src));
+    u6_drag_move(src, a, NULL);
+    if (!may_ready || mode != MOVE_MODE || src->get_actor_holding_obj() != a)
+      return U6DRAG_DONE;
+  }
+  if (src->is_readied() || (u6_is_move_container(src->obj_n) && src->obj_n != OBJ_U6_SPELLBOOK))
+    return U6DRAG_DONE;
+  ready(src, a);
+  return U6DRAG_DONE;
+}
+
 /* An inventory object dropped on a map square without an actor (plan 28 23): [U6 orig] the Drop command 0x30B6A
  * with that square as the "Location: " answer. The original-style Drop runs only with the normal interface
  * (u6_drop_select), so other interfaces keep nuvie's drag. */

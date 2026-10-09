@@ -300,6 +300,7 @@ friend class Magic; // FIXME
  U6DragResult u6_drag_inv_check(Obj *src, Obj *hit_obj, Obj *shown_cont);
  U6DragResult u6_drag_inv(Obj *src, Actor *view_actor, Obj *hit_obj, Obj *shown_cont, bool up_icon);
  U6DragResult u6_drag_actor(Obj *src, Actor *a);
+ U6DragResult u6_drag_doll(Obj *src, Actor *a); // plan 32: a drop on a doll = Ready (another member's: Move, then Ready)
  void u6_drag_move(Obj *src, Actor *target_actor, Obj *target_obj);
  bool u6_ready(Obj *obj); // [U6 orig] Ready 0x1E69B (plan 28 24)
  bool u6_unready(Obj *obj); // [U6 orig] Unready 0x1E988 (plan 28 25)

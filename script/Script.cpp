@@ -3119,7 +3119,8 @@ static bool u6_selftest_answer(const std::string &text, bool escape)
 
 /* u6_selftest_drag(kind, src, actor_num, hit_obj, shown_cont, up_icon, qty_text, escape, leave): a UI drop as the widgets
  * hand it to Event (plan 28 22): kind "inv" = Event::u6_drag_inv(src, actor, hit_obj, shown_cont, up_icon) (an
- * inventory or container view), "actor" = Event::u6_drag_actor(src, actor) (a portrait / the actor's square). When
+ * inventory or container view), "actor" = Event::u6_drag_actor(src, actor) (a portrait / the actor's square), "doll"
+ * = Event::u6_drag_doll(src, actor) (the actor's doll, plan 32). When
  * the quantity is asked, the answer goes through the real text input: the keys reach MsgScroll::KeyDown, then
  * Event::doAction as Event::update does when the scroll has input; leave = true keeps the question open, and kind
  * "answer" (no drop) answers an open one. Returns the U6DragResult (-1 for "answer") and whether asked.
@@ -3145,6 +3146,8 @@ static int nscript_u6_selftest_drag(lua_State *L)
 		r = (int)event->u6_drag_actor(src, actor);
 	else if(kind == "inv")
 		r = (int)event->u6_drag_inv(src, actor, hit_obj, shown_cont, up_icon);
+	else if(kind == "doll")
+		r = (int)event->u6_drag_doll(src, actor);
 	bool asked = !leave && (kind == "answer" || r == (int)U6DRAG_DONE) && u6_selftest_answer(text, escape);
 	event->u6_drop_instant = false;
 	lua_pushinteger(L, r);

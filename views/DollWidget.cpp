@@ -501,6 +501,11 @@ bool DollWidget::drag_accept_drop(int x, int y, int message, void *data)
             DEBUG(0,LEVEL_WARNING,"DollWidget: Object already equipped!\n");
             return false;
         }
+        // [U6 orig] an object held by a party member: the Ready command (another member's: Move, then Ready), with
+        // their own text and cost (Event::u6_drag_doll, plan 32)
+        U6DragResult u6drag = Game::get_game()->get_event()->u6_drag_check(obj);
+        if(u6drag != U6DRAG_LEGACY)
+            return u6drag == U6DRAG_DONE;
         if(obj->get_actor_holding_obj() != actor)
         {
             if(obj->is_in_inventory())
@@ -544,6 +549,11 @@ void DollWidget::drag_perform_drop(int x, int y, int message, void *data)
    {
     DEBUG(0,LEVEL_DEBUGGING,"Ready item.\n");
     obj = (Obj *)data;
+    if(Game::get_game()->get_event()->u6_drag_doll(obj, actor) != U6DRAG_LEGACY)
+      {
+       Redraw();
+       return;
+      }
 
     bool can_equip = true;
     if(!obj->is_in_inventory()) // get
