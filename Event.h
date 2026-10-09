@@ -172,6 +172,9 @@ friend class Magic; // FIXME
  bool u6_drop_cmd;        // this Drop was opened as a command (drop_start); MapWindow drags clear it
  bool u6_drop_active;     // the original Drop runs for drop_obj
  bool u6_drop_asking;     // waiting for the "How many? " answer
+ // a UI drag mapped onto the Drop command (plan 28 23): the square of the drop, given when it asks "Location: "
+ bool u6_drop_preset;
+ MapCoord u6_drop_preset_loc;
  struct U6DropLanding { Obj *src; Actor *owner; uint16 qty; MapCoord from, req; Obj *first; bool accepts, support, ring; } u6_drop_l;
  bool in_control_cheat;
  bool looking_at_spellbook;
@@ -298,10 +301,12 @@ friend class Magic; // FIXME
  U6DragResult u6_drag_inv(Obj *src, Actor *view_actor, Obj *hit_obj, Obj *shown_cont, bool up_icon);
  U6DragResult u6_drag_actor(Obj *src, Actor *a);
  void u6_drag_move(Obj *src, Actor *target_actor, Obj *target_obj);
+ U6DragResult u6_drag_map_check(Obj *src);
+ U6DragResult u6_drag_map(Obj *src, uint16 x, uint16 y, uint8 z);
  bool u6_get(MapCoord coord); // [U6 orig] cmd_get 0x30F85 for a map square
  void u6_city_alarm(); // [U6 orig] 0x2CAFE ("Stop Thief!!!")
  void set_u6_drop_command(bool v) { u6_drop_cmd = v; }
- bool u6_drop_instant; // test hook only (u6_selftest_drop): land without the flight animation
+ bool u6_drop_instant; // test hook only (u6_selftest_drop / u6_selftest_drag*): land without the flight animation
  bool u6_drop_waiting_quantity() { return u6_drop_active && u6_drop_asking; }
  bool u6_drop_select(Obj *obj); // [U6 orig] cmd_drop 0x30B6A up to the quantity
  void u6_drop_quantity(const std::string &str, bool escaped);

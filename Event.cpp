@@ -117,6 +117,7 @@ Event::Event(Configuration *cfg) {
   u6_drop_cmd = false;
   u6_drop_active = false;
   u6_drop_asking = false;
+  u6_drop_preset = false;
   memset(&u6_drop_l, 0, sizeof(u6_drop_l));
   u6_drop_instant = false;
   time_queue = game_time_queue = NULL;
@@ -2026,6 +2027,34 @@ U6DragResult Event::u6_drag_actor(Obj *src, Actor *a) {
   return U6DRAG_DONE;
 }
 
+/* An inventory object dropped on a map square without an actor (plan 28 23): [U6 orig] the Drop command 0x30B6A
+ * with that square as the "Location: " answer. The original-style Drop runs only with the normal interface
+ * (u6_drop_select), so other interfaces keep nuvie's drag. */
+U6DragResult Event::u6_drag_map_check(Obj *src) {
+  U6DragResult r = u6_drag_check(src);
+  if (r == U6DRAG_DONE && map_window->get_interface() != INTERFACE_NORMAL)
+    return U6DRAG_LEGACY;
+  return r;
+}
+
+/* The sequence of u6_selftest_drop: DROP_MODE, the object, (the quantity), then the location from the preset.
+ * The preset is set only once the command waits for its object, and stays only while the quantity question is
+ * open (the readied amulet / lit torch guard, a refused newAction or an immediate drop leave none). */
+U6DragResult Event::u6_drag_map(Obj *src, uint16 x, uint16 y, uint8 z) {
+  U6DragResult r = u6_drag_map_check(src);
+  if (r != U6DRAG_DONE)
+    return r;
+  newAction(DROP_MODE);
+  if (mode != INPUT_MODE || drop_obj)
+    return U6DRAG_DONE; // refused (aboard a vehicle, paused)
+  u6_drop_preset = true;
+  u6_drop_preset_loc = MapCoord(x, y, z);
+  select_view_obj(src, src->get_actor_holding_obj());
+  if (!u6_drop_waiting_quantity())
+    u6_drop_preset = false;
+  return U6DRAG_DONE;
+}
+
 /* The keyboard sequence of u6_selftest_move_inv: PUSH_MODE, the object, (the quantity), then the target, given by
  * u6_move_inv_ask_target from the preset. The preset stays only while the quantity question is open; every other
  * way out (guarded readied object, refused owner, newAction failure, the move done) clears it here. */
@@ -2322,6 +2351,11 @@ void Event::u6_drop_ask_location() {
   drop_qty = u6_drop_l.qty; // the DROP_MODE handler's "quantity known" state
   scroll->display_string("Location: ");
   get_target("");
+  if (u6_drop_preset) { // a drag (plan 28 23): the dropped-on square, as if clicked
+    u6_drop_preset = false;
+    MapCoord l = u6_drop_preset_loc;
+    select_target(l.x, l.y, l.z);
+  }
 }
 
 void Event::u6_drop_target(const MapCoord *loc) {
@@ -4566,7 +4600,15 @@ bool Event::newAction(EventMode new_mode) {
       }
       push_start();
       break;
-    case DROP_MODE: drop_start();
+    case DROP_MODE:
+      // [U6 orig] 0x141E1/0x141F7: "Drop-" + "Not while aboard ship!\n" aboard (before the EQUIP fallthrough)
+      if (game->get_game_type() == NUVIE_GAME_U6 && player->is_in_vehicle()) {
+        scroll->display_string("Drop-");
+        scroll->display_string("Not while aboard ship!\n");
+        endAction(true);
+        return false;
+      }
+      drop_start();
       // drop to EQUIP_MODE (move cursor to inventory)
     case EQUIP_MODE: // if this was called from moveCursorToInventory, the
       // mode has now changed, so it wont be called again
@@ -4611,6 +4653,7 @@ void Event::endAction(bool prompt) {
     drop_qty = 0;
     u6_drop_active = false;
     u6_drop_asking = false;
+    u6_drop_preset = false;
     drop_from_key = false;
   } else if (mode == REST_MODE) {
     rest_time = rest_guard = 0;

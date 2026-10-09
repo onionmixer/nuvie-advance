@@ -2140,9 +2140,10 @@ bool MapWindow::drag_accept_drop(int x, int y, int message, void *data)
     // [U6 orig] an object held by a party member dropped on an actor: Move to that actor (Event::u6_drag_actor,
     // plan 28 22), before nuvie's checks here run anything (can_move_obj_between_actors may call actor_get_obj);
     // aboard a vehicle the Move itself refuses ("Move-Not while aboard ship!", 0x141F7)
-    if(target_actor)
+    // ... and on a square without an actor: the Drop command with that square (Event::u6_drag_map, plan 28 23)
     {
-        U6DragResult u6drag = game->get_event()->u6_drag_check(obj);
+        U6DragResult u6drag = target_actor ? game->get_event()->u6_drag_check(obj)
+                                           : game->get_event()->u6_drag_map_check(obj);
         if(u6drag == U6DRAG_REFUSED)
             return false;
         if(u6drag == U6DRAG_DONE)
@@ -2240,6 +2241,8 @@ void MapWindow::drag_perform_drop(int x, int y, int message, void *data)
         Actor *u6a = map->get_actor(x, y, cur_level);
         if(u6a && event->u6_drag_actor(obj, u6a) != U6DRAG_LEGACY)
             return;
+        if(!u6a && event->u6_drag_map(obj, x, y, cur_level) != U6DRAG_LEGACY)
+            return;
         if(obj->obj_n == OBJ_U6_LOCK_PICK && game_type == NUVIE_GAME_U6)
         	game->get_usecode()->search_container(obj, false);
         Actor *a = map->get_actor(x, y, cur_level);
@@ -2276,6 +2279,8 @@ void MapWindow::drag_perform_drop(int x, int y, int message, void *data)
             }
         	// drop on ground or into a container
         	event->newAction(DROP_MODE);
+        	if(event->get_mode() != INPUT_MODE) // refused (U6 aboard a vehicle, 0x141F7)
+        		return;
         	event->set_u6_drop_command(false); // a drag, not the Drop command (Event::u6_drop_select)
         	event->select_obj(obj);
         	if(obj->qty <= 1 || !obj_manager->is_stackable(obj))

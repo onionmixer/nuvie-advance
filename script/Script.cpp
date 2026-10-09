@@ -226,6 +226,7 @@ static int nscript_u6_selftest_move(lua_State *L);
 static int nscript_u6_selftest_move_inv(lua_State *L);
 static int nscript_u6_selftest_get(lua_State *L);
 static int nscript_u6_selftest_drag(lua_State *L);
+static int nscript_u6_selftest_drag_map(lua_State *L);
 static int nscript_u6_selftest_drop(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
@@ -800,6 +801,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_move_inv");
       lua_pushcfunction(L, nscript_u6_selftest_drag);
       lua_setglobal(L, "u6_selftest_drag");
+      lua_pushcfunction(L, nscript_u6_selftest_drag_map);
+      lua_setglobal(L, "u6_selftest_drag_map");
       lua_pushcfunction(L, nscript_u6_selftest_get);
       lua_setglobal(L, "u6_selftest_get");
       lua_pushcfunction(L, nscript_u6_selftest_drop);
@@ -3083,6 +3086,28 @@ static int nscript_u6_selftest_move_inv(lua_State *L)
 	return 1;
 }
 
+/* Answer an open "How many? " (inventory Move or Drop) through the real text input: the keys reach
+ * MsgScroll::KeyDown, then Event::doAction as Event::update does when the scroll has input. */
+static bool u6_selftest_answer(const std::string &text, bool escape)
+{
+	Event *event = Game::get_game()->get_event();
+	MsgScroll *scroll = Game::get_game()->get_scroll();
+	if(event->get_mode() != INPUT_MODE || !(event->u6_inv_waiting_quantity() || event->u6_drop_waiting_quantity()))
+		return false;
+	SDL_Keysym k;
+	memset(&k, 0, sizeof(k));
+	for(size_t i = 0; i < text.size() && !escape; i++)
+	{
+		k.sym = (SDL_Keycode)text[i];
+		scroll->KeyDown(k);
+	}
+	k.sym = escape ? SDLK_ESCAPE : SDLK_RETURN;
+	scroll->KeyDown(k);
+	if(event->get_mode() == INPUT_MODE && scroll->has_input())
+		event->doAction();
+	return true;
+}
+
 /* u6_selftest_drag(kind, src, actor_num, hit_obj, shown_cont, up_icon, qty_text, escape, leave): a UI drop as the widgets
  * hand it to Event (plan 28 22): kind "inv" = Event::u6_drag_inv(src, actor, hit_obj, shown_cont, up_icon) (an
  * inventory or container view), "actor" = Event::u6_drag_actor(src, actor) (a portrait / the actor's square). When
@@ -3093,7 +3118,6 @@ static int nscript_u6_selftest_move_inv(lua_State *L)
 static int nscript_u6_selftest_drag(lua_State *L)
 {
 	Event *event = Game::get_game()->get_event();
-	MsgScroll *scroll = Game::get_game()->get_scroll();
 	std::string kind = luaL_checkstring(L, 1);
 	Obj *src = kind == "answer" ? NULL : nscript_get_obj_from_args(L, 2);
 	Actor *actor = NULL;
@@ -3107,26 +3131,39 @@ static int nscript_u6_selftest_drag(lua_State *L)
 	bool leave = lua_toboolean(L, 9);
 
 	int r = -1;
+	event->u6_drop_instant = true; // an answer may finish a dragged Drop: land without the flight
 	if(kind == "actor")
 		r = (int)event->u6_drag_actor(src, actor);
 	else if(kind == "inv")
 		r = (int)event->u6_drag_inv(src, actor, hit_obj, shown_cont, up_icon);
-	bool asked = false;
-	if(event->get_mode() == INPUT_MODE && event->u6_inv_waiting_quantity() && !leave)
-	{
-		asked = true;
-		SDL_Keysym k;
-		memset(&k, 0, sizeof(k));
-		for(size_t i = 0; i < text.size() && !escape; i++)
-		{
-			k.sym = (SDL_Keycode)text[i];
-			scroll->KeyDown(k);
-		}
-		k.sym = escape ? SDLK_ESCAPE : SDLK_RETURN;
-		scroll->KeyDown(k);
-		if(event->get_mode() == INPUT_MODE && scroll->has_input())
-			event->doAction();
-	}
+	bool asked = !leave && (kind == "answer" || r == (int)U6DRAG_DONE) && u6_selftest_answer(text, escape);
+	event->u6_drop_instant = false;
+	lua_pushinteger(L, r);
+	lua_pushboolean(L, asked);
+	return 2;
+}
+
+/* u6_selftest_drag_map(src, x, y, qty_text, escape, leave): an inventory object dropped on the map square x,y as
+ * MapWindow hands it to Event::u6_drag_map (plan 28 23); the Drop lands without the flight (u6_drop_instant) and a
+ * quantity question is answered through the real text input unless leave. Returns the U6DragResult and whether
+ * asked. Registered only with U6_SELFTEST. */
+static int nscript_u6_selftest_drag_map(lua_State *L)
+{
+	Event *event = Game::get_game()->get_event();
+	Obj *src = nscript_get_obj_from_args(L, 1);
+	if(src == NULL)
+		return luaL_error(L, "u6_selftest_drag_map: no object");
+	uint16 x = (uint16)luaL_checkinteger(L, 2), y = (uint16)luaL_checkinteger(L, 3);
+	std::string text = lua_isstring(L, 4) ? lua_tostring(L, 4) : "";
+	bool escape = lua_toboolean(L, 5);
+	bool leave = lua_toboolean(L, 6);
+	Actor *holder = src->get_actor_holding_obj();
+	uint8 z = holder ? holder->get_z() : Game::get_game()->get_player()->get_actor()->get_z();
+
+	event->u6_drop_instant = true;
+	int r = (int)event->u6_drag_map(src, x, y, z);
+	bool asked = !leave && r == (int)U6DRAG_DONE && u6_selftest_answer(text, escape);
+	event->u6_drop_instant = false;
 	lua_pushinteger(L, r);
 	lua_pushboolean(L, asked);
 	return 2;
