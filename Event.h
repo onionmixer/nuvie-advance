@@ -297,13 +297,14 @@ friend class Magic; // FIXME
  // [U6 orig] the original has no drag-and-drop (0x16399: a press is the only event, plan 28 22.1); a nuvie drag
  // of an object held by a party member becomes the keyboard Move with the dropped-on target
  U6DragResult u6_drag_check(Obj *src, Obj *dest1 = NULL, Obj *dest2 = NULL);
- U6DragResult u6_drag_inv_check(Obj *src, Obj *hit_obj, Obj *shown_cont);
+ U6DragResult u6_drag_inv_check(Obj *src, Obj *hit_obj, Obj *shown_cont, Actor *view_actor = NULL);
  U6DragResult u6_drag_inv(Obj *src, Actor *view_actor, Obj *hit_obj, Obj *shown_cont, bool up_icon);
  U6DragResult u6_drag_actor(Obj *src, Actor *a);
  U6DragResult u6_drag_doll(Obj *src, Actor *a); // plan 32: a drop on a doll = Ready (another member's: Move, then Ready)
  U6DragResult u6_drag_target_check(Obj *obj, Actor *a); // plan 34: a held object (u6_drag_check) or a map object (Get)
  U6DragResult u6_drag_get_check(Obj *obj, Actor *a);
  U6DragResult u6_drag_get(Obj *obj, Actor *a, bool doll);
+ bool u6_drag_get_run(Obj *obj); // the keyboard Get of a dragged map object; true: the leader holds it, go on
  Obj *u6_get_select(MapCoord coord); // [U6 orig] cmd_get's square selection (0x30FA1-0x30FEC, 0x2FFA9)
  void u6_drag_move(Obj *src, Actor *target_actor, Obj *target_obj);
  bool u6_ready(Obj *obj); // [U6 orig] Ready 0x1E69B (plan 28 24)

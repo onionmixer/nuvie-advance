@@ -1974,14 +1974,35 @@ U6DragResult Event::u6_drag_check(Obj *src, Obj *dest1, Obj *dest2) {
  * there (0x3151B: target == parent = "out of"), except where the drop means "up": the up icon, or the root of
  * the holder's own inventory for an object in a bag (one level, as the original's out-of). */
 /* The check both the widget's accept and u6_drag_inv use, so the two always agree. */
-U6DragResult Event::u6_drag_inv_check(Obj *src, Obj *hit_obj, Obj *shown_cont) {
-  return u6_drag_check(src, shown_cont, (hit_obj && u6_is_move_container(hit_obj->obj_n)) ? hit_obj : NULL);
+/* A map object (plan 35): [U6 orig] the Get command (to the leader), then this drop for the object the leader now
+ * holds; only when the drop's containers are held by party members (a container on the map: 22d, nuvie's drag). */
+U6DragResult Event::u6_drag_inv_check(Obj *src, Obj *hit_obj, Obj *shown_cont, Actor *view_actor) {
+  Obj *hit_cont = (hit_obj && u6_is_move_container(hit_obj->obj_n)) ? hit_obj : NULL;
+  if (src && src->is_on_map()) {
+    Obj *dests[2] = { shown_cont, hit_cont };
+    for (int i = 0; i < 2; i++) {
+      Actor *dh = dests[i] ? dests[i]->get_actor_holding_obj() : NULL;
+      if (dests[i] && (!dh || !dh->is_in_party()))
+        return U6DRAG_LEGACY;
+    }
+    return u6_drag_get_check(src, view_actor);
+  }
+  return u6_drag_check(src, shown_cont, hit_cont);
 }
 
 U6DragResult Event::u6_drag_inv(Obj *src, Actor *view_actor, Obj *hit_obj, Obj *shown_cont, bool up_icon) {
-  U6DragResult r = u6_drag_inv_check(src, hit_obj, shown_cont);
+  U6DragResult r = u6_drag_inv_check(src, hit_obj, shown_cont, view_actor);
   if (r != U6DRAG_DONE)
     return r;
+  if (src->is_on_map()) { // plan 35
+    // a cell that is not a container means the view's root / shown container; and the Get may merge into a stack
+    // there, which list_add_obj frees - so it is not kept
+    if (hit_obj && !u6_is_move_container(hit_obj->obj_n))
+      hit_obj = NULL;
+    if (u6_drag_get_run(src))
+      u6_drag_inv(src, view_actor, hit_obj, shown_cont, up_icon);
+    return U6DRAG_DONE;
+  }
   Actor *holder = src->get_actor_holding_obj();
   Obj *parent = src->get_container_obj();
   Obj *target = NULL;
@@ -2084,17 +2105,22 @@ U6DragResult Event::u6_drag_get_check(Obj *obj, Actor *a) {
  * relative to the leader - select_target would take it from the map cursor). The Get leaves the object with the
  * leader (a stack merge keeps it, list_add_obj); a lit torch is readied by the Get and goes no further (a Move would
  * burn it out, select_view_obj). */
-U6DragResult Event::u6_drag_get(Obj *obj, Actor *a, bool doll) {
-  U6DragResult r = u6_drag_get_check(obj, a);
-  if (r != U6DRAG_DONE)
-    return r;
+bool Event::u6_drag_get_run(Obj *obj) {
   Actor *leader = player->get_actor();
   newAction(GET_MODE);
   if (mode == INPUT_MODE && input.get_direction)
     select_direction((sint16)obj->x - (sint16)leader->get_x(), (sint16)obj->y - (sint16)leader->get_y());
   for (int k = 0; k < 4 && mode != MOVE_MODE; k++)
     endAction();
-  if (mode != MOVE_MODE || obj->get_actor_holding_obj() != leader || obj->is_readied())
+  return mode == MOVE_MODE && obj->get_actor_holding_obj() == leader && !obj->is_readied();
+}
+
+U6DragResult Event::u6_drag_get(Obj *obj, Actor *a, bool doll) {
+  U6DragResult r = u6_drag_get_check(obj, a);
+  if (r != U6DRAG_DONE)
+    return r;
+  Actor *leader = player->get_actor();
+  if (!u6_drag_get_run(obj))
     return U6DRAG_DONE;
   if (doll)
     u6_drag_doll(obj, a);

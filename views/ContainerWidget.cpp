@@ -409,7 +409,7 @@ bool ContainerWidget::drag_accept_drop(int x, int y, int message, void *data)
       }
     }
     // [U6 orig] an object held by a party member: the drop becomes the keyboard Move (Event::u6_drag_inv, plan 28 22)
-    U6DragResult u6drag = Game::get_game()->get_event()->u6_drag_inv_check(obj, target_cont ? NULL : target_obj, target_cont);
+    U6DragResult u6drag = Game::get_game()->get_event()->u6_drag_inv_check(obj, target_cont ? NULL : target_obj, target_cont, actor); // a map object: Get first (plan 35)
     if(u6drag == U6DRAG_REFUSED)
     {
         target_obj = NULL;
