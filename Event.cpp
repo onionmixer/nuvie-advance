@@ -1777,6 +1777,7 @@ bool Event::u6_move_inv_start(Obj *obj) {
   scroll->display_string("How many? ");
   u6_inv_asking_qty = true;
   get_scroll_input(NULL, true, false, false); // [U6 orig] 0x1737A takes any printable character
+  scroll->set_input_keyboard_only(); // [U6 orig] 0x1737A ignores the mouse (plan 42)
   return true;
 }
 
@@ -2546,6 +2547,7 @@ bool Event::u6_drop_select(Obj *obj) {
   scroll->display_string("How many? ");
   u6_drop_asking = true;
   get_scroll_input(NULL, true, false, false);
+  scroll->set_input_keyboard_only(); // [U6 orig] 0x1737A ignores the mouse (plan 42)
   return true;
 }
 

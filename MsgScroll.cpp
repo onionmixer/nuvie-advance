@@ -187,6 +187,7 @@ void MsgScroll::init(Configuration *cfg, Font *f)
 	aye_nay_only = false;
 	numbers_only = false;
 	input_escaped = false;
+	input_keyboard_only = false;
 	scroll_updated = false;
 	discard_whitespace = true;
 	page_break = false;
@@ -698,6 +699,7 @@ void MsgScroll::set_input_mode(bool state, const char *allowed, bool can_escape,
 {
  bool do_callback = false;
 
+ input_keyboard_only = false; // first: a callback below may open new input and set it again
  input_mode = state;
  clear_permitted_input();
  permit_inputescape = can_escape;
@@ -951,6 +953,12 @@ GUI_status MsgScroll::MouseUp(int x, int y, int button)
         process_page_break();
         return(GUI_YUM);
     }
+
+    // [U6 orig] the U6 "How many? " input 0x1737A reads keys only (0x154AE -> BIOS int 16h at 0x39C2C); the mouse
+    // poll 0x3AFCF in that loop only sets the pointer shape (callback 0x1483B), so a click neither ends the input
+    // (a right click here answered "all") nor types a word (plan 42)
+    if(input_mode && input_keyboard_only)
+        return(GUI_YUM);
 
     if(button == 1) // left click == select word
     {
