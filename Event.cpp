@@ -3845,18 +3845,27 @@ bool Event::toggle_combat() {
   Party *party = player->get_party();
   bool combat_mode = !party->is_in_combat_mode();
 
+  bool u6 = game->get_game_type() == NUVIE_GAME_U6;
+  // [U6 orig] 0x14178: "Not in solo mode!\n" (ds:2CC3 >= 0); in combat "Break off combat!\n" with no aboard test;
+  // aboard "Not while aboard ship!\n" (the one aboard text) only when beginning; then the prompt 0x145DD (plan 45)
   if (!player->in_party_mode()) {
-    scroll->display_string("Not in solo mode.\n\n");
+    scroll->display_string(u6 ? "Not in solo mode!\n\n" : "Not in solo mode.\n\n");
     scroll->display_prompt();
-  } else if (party->is_in_vehicle()) {
-    display_not_aboard_vehicle();
+  } else if (party->is_in_vehicle() && !(u6 && party->is_in_combat_mode())) {
+    if (u6) {
+      scroll->display_string("Not while aboard ship!\n\n");
+      scroll->display_prompt();
+    } else
+      display_not_aboard_vehicle();
   } else if (in_control_cheat) {
     scroll->display_string("\nNot while using control cheat!\n\n");
     scroll->display_prompt();
-  } else if(game->get_game_type() == NUVIE_GAME_U6 && !combat_mode && party->is_in_combat_mode()) {
+  } else if(u6 && !combat_mode && party->is_in_combat_mode()) {
     // [U6 orig] 'Break off combat' 0x141A7 runs the party-mode reset 0x2B1AC. Control goes back to the leader
-    // first (nuvie), because Player::set_actor rewrites worktypes that the reset then settles.
-    player->set_actor(party->get_leader_actor());
+    // first (nuvie), because Player::set_actor rewrites worktypes that the reset then settles. Aboard (only via
+    // Lua: boarding breaks off combat) the vehicle stays in control; 0x2B1AC keeps ds:2C54 too.
+    if (!party->is_in_vehicle())
+      player->set_actor(party->get_leader_actor());
     party->u6_party_mode_reset();
   } else
     party->set_in_combat_mode(combat_mode);
