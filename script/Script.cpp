@@ -234,6 +234,9 @@ static int nscript_u6_selftest_new_action(lua_State *L);
 static int nscript_u6_selftest_drag_map_obj(lua_State *L);
 static int nscript_u6_selftest_press_dir(lua_State *L);
 static int nscript_u6_selftest_move_click(lua_State *L);
+static int nscript_u6_selftest_move_dir(lua_State *L);
+static int nscript_u6_selftest_mouse_pointer(lua_State *L);
+static int nscript_u6_selftest_mouse_walk(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
 
@@ -825,6 +828,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_press_dir");
       lua_pushcfunction(L, nscript_u6_selftest_move_click);
       lua_setglobal(L, "u6_selftest_move_click");
+      lua_pushcfunction(L, nscript_u6_selftest_move_dir);
+      lua_setglobal(L, "u6_selftest_move_dir");
+      lua_pushcfunction(L, nscript_u6_selftest_mouse_pointer);
+      lua_setglobal(L, "u6_selftest_mouse_pointer");
+      lua_pushcfunction(L, nscript_u6_selftest_mouse_walk);
+      lua_setglobal(L, "u6_selftest_mouse_walk");
    }
 
    lua_pushcfunction(L, nscript_player_set_actor);
@@ -3300,6 +3309,56 @@ static int nscript_u6_selftest_move_click(lua_State *L)
 		event->endAction();
 	lua_pushboolean(L, asked);
 	lua_pushboolean(L, ended);
+	return 2;
+}
+
+/* u6_selftest_move_dir(lx, ly) / u6_selftest_mouse_pointer(lx, ly) / u6_selftest_mouse_walk(lx, ly): at the map window
+ * pixel lx, ly (from the window's own origin), MapWindow::get_movement_direction's pointer number, the pointer
+ * MapWindow::mouse_pointer_at gives (-1: none), and a mouse walk step as Event::walk_to_mouse_cursor takes it
+ * (get_movement_direction, then Player::moveRelative - without its walk delay and pause tests). Plan 40.
+ * Registered only with U6_SELFTEST. */
+static int nscript_u6_selftest_move_dir(lua_State *L)
+{
+	MapWindow *mw = Game::get_game()->get_map_window();
+	SDL_Rect a = mw->GetRect();
+	sint16 rx, ry;
+	uint8 mptr = 0;
+	mw->get_movement_direction((uint16)(a.x + luaL_checkinteger(L, 1)), (uint16)(a.y + luaL_checkinteger(L, 2)), rx, ry, &mptr);
+	lua_pushinteger(L, mptr);
+	lua_pushinteger(L, rx);
+	lua_pushinteger(L, ry);
+	return 3;
+}
+
+static int nscript_u6_selftest_mouse_pointer(lua_State *L)
+{
+	MapWindow *mw = Game::get_game()->get_map_window();
+	Event *event = Game::get_game()->get_event();
+	SDL_Rect a = mw->GetRect();
+	bool input = lua_toboolean(L, 3); // inside the Get command's direction prompt (INPUT_MODE, centred)
+	if(input)
+		event->newAction(GET_MODE);
+	lua_pushinteger(L, mw->mouse_pointer_at((uint32)(a.x + luaL_checkinteger(L, 1)), (uint32)(a.y + luaL_checkinteger(L, 2))));
+	lua_pushinteger(L, (int)event->get_mode());
+	if(input)
+	{
+		if(event->get_mode() == INPUT_MODE)
+			event->cancelAction();
+		for(int k = 0; k < 4 && event->get_mode() != MOVE_MODE; k++)
+			event->endAction();
+	}
+	return 2;
+}
+
+static int nscript_u6_selftest_mouse_walk(lua_State *L)
+{
+	MapWindow *mw = Game::get_game()->get_map_window();
+	SDL_Rect a = mw->GetRect();
+	sint16 rx, ry;
+	mw->get_movement_direction((uint16)(a.x + luaL_checkinteger(L, 1)), (uint16)(a.y + luaL_checkinteger(L, 2)), rx, ry);
+	Game::get_game()->get_player()->moveRelative(rx, ry, true);
+	lua_pushinteger(L, rx);
+	lua_pushinteger(L, ry);
 	return 2;
 }
 

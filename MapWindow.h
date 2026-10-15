@@ -264,6 +264,7 @@ class MapWindow: public GUI_Widget
  void drag_draw(int x, int y, int message, void* data);
 
  void update_mouse_cursor(uint32 mx, uint32 my);
+ sint16 mouse_pointer_at(uint32 mx, uint32 my); // the pointer update_mouse_cursor sets, -1: none (plan 40)
 
  unsigned char *make_thumbnail();
  void free_thumbnail();

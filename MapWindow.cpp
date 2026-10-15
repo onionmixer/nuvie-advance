@@ -2736,27 +2736,44 @@ void MapWindow::drawAnims(bool top_anims)
 /* Set mouse pointer to a movement-arrow for walking, or a crosshair. */
 void MapWindow::update_mouse_cursor(uint32 mx, uint32 my)
 {
+    sint16 ptr = mouse_pointer_at(mx, my);
+    if(ptr >= 0)
+        game->set_mouse_pointer((uint8)ptr);
+}
+
+/* The pointer update_mouse_cursor sets at mx,my (-1: no change in this mode). */
+sint16 MapWindow::mouse_pointer_at(uint32 mx, uint32 my)
+{
     Event *event = game->get_event();
-    int wx, wy;
+    int wx = 0, wy = 0;
     sint16 rel_x, rel_y;
     uint8 mptr; // mouse-pointer is set here in get_movement_direction()
 
     if(event->get_mode() != MOVE_MODE && event->get_mode() != INPUT_MODE)
-        return;
+        return -1;
 
     // MousePos->WorldCoord->Direction&MousePointer
     if(game->is_orig_style())
         mouseToWorldCoords((int)mx, (int)my, wx, wy);
     get_movement_direction((uint16)mx, (uint16)my, rel_x, rel_y, &mptr);
+    bool map_edge;
+    if(game_type == NUVIE_GAME_U6 && game->is_orig_style())
+    {
+        // [U6 orig] 0x1483B: a direction pointer only inside the map pixels [8, 0xA8) (0x14846-0x14862), the
+        // squares there being x >> 4 with the leader's at 80..95 (0x15694) - not whole squares of the window edge
+        int lx = (int)mx - area.x, ly = (int)my - area.y;
+        map_edge = lx < 8 || lx >= 0xA8 || ly < 8 || ly >= 0xA8;
+    }
+    else
+        map_edge = game->is_orig_style() && (wx == cur_x || wy == cur_y || wx == WRAP_VIEWP(cur_x,win_width-1,map_width) || wy == (cur_y+win_height-1));
     if(event->get_mode() == INPUT_MODE && mousecenter_x == (win_width/2) && mousecenter_y == (win_height/2)
        && !event->dont_show_target_cursor())
-        game->set_mouse_pointer(1); // crosshairs
-    else if(dragging || (game->is_orig_style() && (wx == cur_x || wy == cur_y || wx == WRAP_VIEWP(cur_x,win_width-1,map_width) || wy == (cur_y+win_height-1)))
+        return 1; // crosshairs
+    else if(dragging || map_edge
             || (game->is_original_plus() && (my <= (uint32)Game::get_game()->get_game_y_offset() + 200 || game->is_original_plus_cutoff_map())
                 && mx >= (uint32)Game::get_game()->get_game_x_offset() + game->get_game_width() - border_width))
-        game->set_mouse_pointer(0); // arrow
-    else
-        game->set_mouse_pointer(mptr); // 1=crosshairs, 2to9=arrows
+        return 0; // arrow
+    return mptr; // 1=crosshairs, 2to9=arrows
 }
 
 /* Get relative movement direction from the MouseCenter coordinates to the
@@ -2765,6 +2782,19 @@ void MapWindow::update_mouse_cursor(uint32 mx, uint32 my)
  */
 void MapWindow::get_movement_direction(uint16 mx, uint16 my, sint16 &rel_x, sint16 &rel_y, uint8 *mptr)
 {
+    if(game_type == NUVIE_GAME_U6 && game->is_orig_style())
+    {
+        // [U6 orig] 0x146A9 of the mouse pixel against the reference (plan 40): 0x58,0x58 = the leader's square
+        // centre for walking (a map press with ds:04BE = 0, 0x15DC6 -> 0x15694 -> input 0x80) and for the pointer
+        // (0x1483B: d + 2, none 1); the Move's "To " moves it to the object (mousecenter here). The table below gave
+        // the same at the square centres only.
+        sint8 d = Event::u6_press_dir((sint16)((int)mx - area.x - (mousecenter_x * 16 + 8)),
+                                      (sint16)((int)my - area.y - (mousecenter_y * 16 + 8)));
+        Event::u6_dir_step(d, rel_x, rel_y);
+        if(mptr)
+            *mptr = (d < 0) ? 1 : (uint8)(d + 2);
+        return;
+    }
     uint16 cent_x = mousecenter_x,
            cent_y = mousecenter_y;
     if(game->is_original_plus_full_map() && game->get_event()->get_mode() != INPUT_MODE)

@@ -513,6 +513,15 @@ bool Event::select_direction(sint16 rel_x, sint16 rel_y) {
 // the one-square step of an original direction 0 N .. 7 NW (0x146A9's numbering)
 static const sint8 u6_dir_step_x[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, u6_dir_step_y[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
 
+void Event::u6_dir_step(sint8 d, sint16 &dx, sint16 &dy) {
+  if (d < 0 || d > 7) {
+    dx = dy = 0;
+    return;
+  }
+  dx = u6_dir_step_x[d];
+  dy = u6_dir_step_y[d];
+}
+
 // automatically converted to direction if requested
 bool Event::select_target(uint16 x, uint16 y, uint8 z, sint8 sub_x, sint8 sub_y) {
   // FIXME: is this even correct behavior?! if an arrow key is used, a direction
@@ -2735,7 +2744,10 @@ bool Event::pushFrom(MapCoord target) {
     }
     if (target.x != from.x || target.y != from.y)
       player->get_actor()->face_location(target.x, target.y);
-    get_direction(MapCoord(target.x, target.y), "To ");
+    // [U6 orig] the "To " reference is the selected record's own square (0x31623-0x31640 from ds:6828[B6B3]), not the
+    // pressed one (a large object's other square): mousecenter for the pointer, as select_target for the click (plan 40)
+    MapCoord ref = push_actor ? push_actor->get_location() : MapCoord(push_obj->x, push_obj->y, push_obj->z);
+    get_direction(MapCoord(ref.x, ref.y), "To ");
     return true;
   }
 
