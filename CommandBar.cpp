@@ -385,9 +385,10 @@ bool CommandBar::try_selected_action(sint8 command_num)
 	}
 
 	bool started = event->newAction(mode);
-	// a refused U6 Cast/Get/Drop/Move (aboard a vehicle) asks for no target: callers would select one (select_target asserts)
-	if(!started && game->get_game_type() == NUVIE_GAME_U6
-	   && (mode == PUSH_MODE || mode == DROP_MODE || mode == GET_MODE || mode == CAST_MODE))
+	// a U6 action that did not start (Cast/Get/Drop/Move aboard a vehicle, nuvie's Attack aboard, paused, ...) leaves no
+	// input for this press: callers would select a target (select_target asserts outside INPUT_MODE). [U6 orig] a
+	// refused command's handler reads no target (0x141F7, plan 43)
+	if(!started && game->get_game_type() == NUVIE_GAME_U6)
 		return false;
 
 	if(mode < REST_MODE) // needs target
