@@ -233,6 +233,7 @@ static int nscript_u6_selftest_drop(lua_State *L);
 static int nscript_u6_selftest_new_action(lua_State *L);
 static int nscript_u6_selftest_drag_map_obj(lua_State *L);
 static int nscript_u6_selftest_press_dir(lua_State *L);
+static int nscript_u6_selftest_move_click(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
 
@@ -822,6 +823,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_drag_map_obj");
       lua_pushcfunction(L, nscript_u6_selftest_press_dir);
       lua_setglobal(L, "u6_selftest_press_dir");
+      lua_pushcfunction(L, nscript_u6_selftest_move_click);
+      lua_setglobal(L, "u6_selftest_move_click");
    }
 
    lua_pushcfunction(L, nscript_player_set_actor);
@@ -3265,6 +3268,39 @@ static int nscript_u6_selftest_drag_map_obj(lua_State *L)
 	uint8 sub_y = lua_isnoneornil(L, 5) ? 8 : (uint8)luaL_checkinteger(L, 5);
 	lua_pushinteger(L, (int)Game::get_game()->get_event()->u6_drag_map_obj(obj, x, y, obj->z, sub_x, sub_y));
 	return 1;
+}
+
+/* u6_selftest_move_click(rx, ry, tx, ty, sub_x, sub_y): the keyboard Move of the square (rx, ry) from the player, then
+ * at "To " a map click on the square (tx, ty) from the object, at the pixel sub_x, sub_y inside it, given to
+ * Event::select_target as MapWindow::select_target gives it (plan 38). Returns whether "To " was asked and whether the
+ * click ended the command (MOVE_MODE), both read before any cleanup. Registered only with U6_SELFTEST. */
+static int nscript_u6_selftest_move_click(lua_State *L)
+{
+	Event *event = Game::get_game()->get_event();
+	sint16 rx = (sint16)luaL_checkinteger(L, 1), ry = (sint16)luaL_checkinteger(L, 2);
+	sint16 tx = (sint16)luaL_checkinteger(L, 3), ty = (sint16)luaL_checkinteger(L, 4);
+	sint8 sx = (sint8)luaL_checkinteger(L, 5), sy = (sint8)luaL_checkinteger(L, 6);
+	MapCoord p = Game::get_game()->get_player()->get_actor()->get_location();
+	bool asked = false, ended = false;
+
+	event->newAction(PUSH_MODE);
+	if(event->get_mode() == INPUT_MODE)
+		event->endAction();                  // the square is given (back to PUSH_MODE)
+	if(event->get_mode() == PUSH_MODE)
+	{
+		event->pushFrom(rx, ry);
+		asked = (event->get_mode() == INPUT_MODE); // "To "
+	}
+	if(asked)
+	{
+		event->select_target((uint16)(p.x + rx + tx), (uint16)(p.y + ry + ty), p.z, sx, sy);
+		ended = (event->get_mode() == MOVE_MODE);
+	}
+	for(int k = 0; k < 4 && event->get_mode() != MOVE_MODE; k++)
+		event->endAction();
+	lua_pushboolean(L, asked);
+	lua_pushboolean(L, ended);
+	return 2;
 }
 
 /* u6_selftest_press_dir(rx, ry): Event::u6_press_dir (0x146A9, plan 37), for comparing it with the Python port.

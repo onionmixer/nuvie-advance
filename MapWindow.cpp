@@ -2678,8 +2678,10 @@ void MapWindow::select_target(int x, int y)
 {
 	int wx, wy;
 	mouseToWorldCoords(x, y, wx, wy);
+	// the press pixel inside its square, taken as mouseToWorldCoords takes the square (plan 38: the Move's "To ")
+	sint8 sub_x = (sint8)(((x - area.x) % 16 + 16) % 16), sub_y = (sint8)(((y - area.y) % 16 + 16) % 16);
 	moveCursor(WRAP_VIEWP(cur_x,wx,map_width), wy - cur_y);
-	game->get_event()->select_target(uint16(wx), uint16(wy), cur_level);
+	game->get_event()->select_target(uint16(wx), uint16(wy), cur_level, sub_x, sub_y);
 }
 
 void MapWindow::mouseToWorldCoords (int mx, int my, int &wx, int &wy)

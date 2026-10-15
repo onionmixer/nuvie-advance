@@ -510,14 +510,32 @@ bool Event::select_direction(sint16 rel_x, sint16 rel_y) {
   return true;
 }
 
+// the one-square step of an original direction 0 N .. 7 NW (0x146A9's numbering)
+static const sint8 u6_dir_step_x[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, u6_dir_step_y[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+
 // automatically converted to direction if requested
-bool Event::select_target(uint16 x, uint16 y, uint8 z) {
+bool Event::select_target(uint16 x, uint16 y, uint8 z, sint8 sub_x, sint8 sub_y) {
   // FIXME: is this even correct behavior?! if an arrow key is used, a direction
   // should be returned, but you can still select any target with the mouse
   // (which works, but then what's the point of using directions?)
-  if (input.get_direction)
+  if (input.get_direction) {
+    // [U6 orig] the Move's "To " (plan 38): 0x3161D sets ds:04BE = 0, so a map press is a direction - 0x146A9 of the
+    // press against the selected record's square centre (0x31623-0x31640 from ds:6828[B6B3]; here the object's or
+    // actor's own location, as pushTo moves it - not target_init, the clicked square, which can be another square of
+    // a large object); the centre gives no direction ("nowhere.", 0x31659). sub: the press pixel inside its square,
+    // from the mouse only.
+    if (sub_x >= 0 && sub_y >= 0 && game->get_game_type() == NUVIE_GAME_U6
+        && map_window->get_interface() == INTERFACE_NORMAL && last_mode == PUSH_MODE && (push_obj || push_actor)) {
+      sint16 ref_x = push_actor ? push_actor->get_x() : push_obj->x, ref_y = push_actor ? push_actor->get_y() : push_obj->y;
+      sint8 d = u6_press_dir((sint16)(16 * ((sint16)x - ref_x) + sub_x - 8),
+                             (sint16)(16 * ((sint16)y - ref_y) + sub_y - 8));
+      if (d < 0)
+        return select_direction(0, 0);
+      return select_direction(u6_dir_step_x[d], u6_dir_step_y[d]);
+    }
     return select_direction(x - input.target_init->x,
                             y - input.target_init->y);
+  }
   if (mode != ATTACK_MODE) // FIXME: make ATTACK_MODE use INPUT_MODE
   {                       // need to handle weapon range
     assert(mode == INPUT_MODE);
@@ -2210,7 +2228,6 @@ sint8 Event::u6_press_dir(sint16 rx, sint16 ry) {
  * and a map press during "To " gives 0x146A9 of the press against it (plan 37 1 / 6). The square delta takes no map
  * wrap, as before (pushTo does not wrap its destination, plan 37 5). */
 U6DragResult Event::u6_drag_map_obj(Obj *obj, uint16 x, uint16 y, uint8 z, uint8 sub_x, uint8 sub_y) {
-  static const sint8 step_x[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, step_y[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
   U6DragResult r = u6_drag_map_obj_check(obj);
   if (r != U6DRAG_DONE)
     return r;
@@ -2226,7 +2243,7 @@ U6DragResult Event::u6_drag_map_obj(Obj *obj, uint16 x, uint16 y, uint8 z, uint8
   pushFrom(MapCoord(ox, oy, oz));
   if (mode == INPUT_MODE) { // the direction is asked
     endAction();
-    pushTo(step_x[d], step_y[d], PUSH_FROM_OBJECT);
+    pushTo(u6_dir_step_x[d], u6_dir_step_y[d], PUSH_FROM_OBJECT);
   }
   return U6DRAG_DONE;
 }
