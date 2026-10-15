@@ -1566,6 +1566,13 @@ bool Event::u6_container_accepts(Obj *dest, Obj *src) {
 static uint16 u6_weight_own(ObjManager *om, Obj *o);
 static uint16 u6_weight_desc(ObjManager *om, Obj *o);
 void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
+  // [U6 orig] the destination wraps by level as the original masks it (0x1B26F relocation 0x1B34B, the dungeon record
+  // lookup 0x19C1A, the map lookup 0x18C09 with ds:05CA); pushTo adds the step unmasked. Only to - from, dx and dy stay.
+  // With the original data an outward push at a map edge is always blocked (plan 39); this keeps ObjManager::move from
+  // storing an unwrapped coordinate.
+  uint16 wrap_mask = (to.z == 0) ? 0x3FF : 0xFF;
+  to.x &= wrap_mask;
+  to.y &= wrap_mask;
   Actor *leader = player->get_actor();
   uint16 type = push_actor ? push_actor->get_obj_n() : push_obj->obj_n;
   if (obj_manager->get_obj_weight_unscaled(type) == 0 || type == 0x19B) {
