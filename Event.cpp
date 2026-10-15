@@ -2181,14 +2181,44 @@ U6DragResult Event::u6_drag_map_obj_check(Obj *obj) {
   return U6DRAG_DONE;
 }
 
-U6DragResult Event::u6_drag_map_obj(Obj *obj, uint16 x, uint16 y, uint8 z) {
+/* [U6 orig] 0x146A9 (plan 37): the direction of a press (X, Y) from the reference (cx, cy) - here rx = X - cx,
+ * ry = Y - cy in 320x200 screen pixels. 0 N, 1 NE, 2 E, 3 SE, 4 S, 5 SW, 6 W, 7 NW, -1 none. Inside the box
+ * [-24, 24) x [-24, 24) (0x146DC) a 3x3 grid split at -8 / +8 (0x1471A); outside, the slope (0x147B1): the axis when
+ * the other delta is 0 or the integer ratio (idiv) is 2 or more, else the diagonal; cx > X is west, cy > Y north. */
+sint8 Event::u6_press_dir(sint16 rx, sint16 ry) {
+  if (rx >= -24 && rx < 24 && ry >= -24 && ry < 24) {
+    if (rx < -8)
+      return ry < -8 ? 7 : (ry < 8 ? 6 : 5);
+    if (rx < 8)
+      return ry < -8 ? 0 : (ry < 8 ? -1 : 4);
+    return ry < -8 ? 1 : (ry < 8 ? 2 : 3);
+  }
+  int adx = abs(rx), ady = abs(ry);
+  sint8 d = -1;
+  if (adx > ady) {
+    if (ady == 0 || adx / ady >= 2)
+      d = rx < 0 ? 6 : 2;
+  } else if (adx == 0 || ady / adx >= 2)
+    d = ry < 0 ? 0 : 4;
+  if (d == -1)
+    d = rx < 0 ? (ry < 0 ? 7 : 5) : (ry < 0 ? 1 : 3);
+  return d;
+}
+
+/* sub_x, sub_y: the drop pixel inside its square (0..15). [U6 orig] the Move sets the reference to the object's square
+ * centre (0x3161D-0x31640: ((x - leader x) << 4) + 0x58, the leader's square being pixels 80..95 of the map, 0x15694),
+ * and a map press during "To " gives 0x146A9 of the press against it (plan 37 1 / 6). The square delta takes no map
+ * wrap, as before (pushTo does not wrap its destination, plan 37 5). */
+U6DragResult Event::u6_drag_map_obj(Obj *obj, uint16 x, uint16 y, uint8 z, uint8 sub_x, uint8 sub_y) {
+  static const sint8 step_x[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, step_y[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
   U6DragResult r = u6_drag_map_obj_check(obj);
   if (r != U6DRAG_DONE)
     return r;
   uint16 ox = obj->x, oy = obj->y;
   uint8 oz = obj->z;
-  if (x == ox && y == oy)
-    return U6DRAG_DONE; // dropped back on its square: no command
+  sint8 d = u6_press_dir((sint16)(16 * ((sint16)x - (sint16)ox) + sub_x - 8), (sint16)(16 * ((sint16)y - (sint16)oy) + sub_y - 8));
+  if (d < 0)
+    return U6DRAG_DONE; // dropped back on its square (0x146A9's centre): no command
   newAction(PUSH_MODE);
   if (mode != INPUT_MODE)
     return U6DRAG_DONE; // refused (aboard a vehicle)
@@ -2196,7 +2226,7 @@ U6DragResult Event::u6_drag_map_obj(Obj *obj, uint16 x, uint16 y, uint8 z) {
   pushFrom(MapCoord(ox, oy, oz));
   if (mode == INPUT_MODE) { // the direction is asked
     endAction();
-    pushTo((sint16)x - (sint16)ox, (sint16)y - (sint16)oy, PUSH_FROM_OBJECT);
+    pushTo(step_x[d], step_y[d], PUSH_FROM_OBJECT);
   }
   return U6DRAG_DONE;
 }

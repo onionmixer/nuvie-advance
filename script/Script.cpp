@@ -232,6 +232,7 @@ static int nscript_u6_selftest_unready(lua_State *L);
 static int nscript_u6_selftest_drop(lua_State *L);
 static int nscript_u6_selftest_new_action(lua_State *L);
 static int nscript_u6_selftest_drag_map_obj(lua_State *L);
+static int nscript_u6_selftest_press_dir(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
 
@@ -819,6 +820,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_new_action");
       lua_pushcfunction(L, nscript_u6_selftest_drag_map_obj);
       lua_setglobal(L, "u6_selftest_drag_map_obj");
+      lua_pushcfunction(L, nscript_u6_selftest_press_dir);
+      lua_setglobal(L, "u6_selftest_press_dir");
    }
 
    lua_pushcfunction(L, nscript_player_set_actor);
@@ -3249,15 +3252,26 @@ static int nscript_u6_selftest_new_action(lua_State *L)
 	return 3;
 }
 
-/* u6_selftest_drag_map_obj(obj, x, y): a map object dropped on the map square x,y as MapWindow hands it to
- * Event::u6_drag_map_obj (plan 33). Returns the U6DragResult. Registered only with U6_SELFTEST. */
+/* u6_selftest_drag_map_obj(obj, x, y [, sub_x, sub_y]): a map object dropped on the map square x,y (at the pixel
+ * sub_x, sub_y inside it, default the centre 8, 8) as MapWindow hands it to Event::u6_drag_map_obj (plans 33, 37).
+ * Returns the U6DragResult. Registered only with U6_SELFTEST. */
 static int nscript_u6_selftest_drag_map_obj(lua_State *L)
 {
 	Obj *obj = nscript_get_obj_from_args(L, 1);
 	uint16 x = (uint16)luaL_checkinteger(L, 2), y = (uint16)luaL_checkinteger(L, 3);
 	if(obj == NULL)
 		return luaL_error(L, "u6_selftest_drag_map_obj: no object");
-	lua_pushinteger(L, (int)Game::get_game()->get_event()->u6_drag_map_obj(obj, x, y, obj->z));
+	uint8 sub_x = lua_isnoneornil(L, 4) ? 8 : (uint8)luaL_checkinteger(L, 4);
+	uint8 sub_y = lua_isnoneornil(L, 5) ? 8 : (uint8)luaL_checkinteger(L, 5);
+	lua_pushinteger(L, (int)Game::get_game()->get_event()->u6_drag_map_obj(obj, x, y, obj->z, sub_x, sub_y));
+	return 1;
+}
+
+/* u6_selftest_press_dir(rx, ry): Event::u6_press_dir (0x146A9, plan 37), for comparing it with the Python port.
+ * Registered only with U6_SELFTEST. */
+static int nscript_u6_selftest_press_dir(lua_State *L)
+{
+	lua_pushinteger(L, (int)Event::u6_press_dir((sint16)luaL_checkinteger(L, 1), (sint16)luaL_checkinteger(L, 2)));
 	return 1;
 }
 

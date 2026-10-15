@@ -2243,6 +2243,8 @@ void MapWindow::drag_perform_drop(int x, int y, int message, void *data)
 
     if(message == GUI_DRAG_OBJ)
     {
+        // the drop pixel inside its square, as the square below is taken (plan 37: the Move's press direction)
+        uint8 sub_x = (uint8)(((x % 16) + 16) % 16), sub_y = (uint8)(((y % 16) + 16) % 16);
         x = (cur_x + x / 16) % map_width;
         y = (cur_y + y / 16) % map_width;
         Obj *obj = (Obj *)data;
@@ -2252,7 +2254,7 @@ void MapWindow::drag_perform_drop(int x, int y, int message, void *data)
             return;
         if(!u6a && event->u6_drag_map(obj, x, y, cur_level) != U6DRAG_LEGACY)
             return;
-        if(!u6a && event->u6_drag_map_obj(obj, x, y, cur_level) != U6DRAG_LEGACY)
+        if(!u6a && event->u6_drag_map_obj(obj, x, y, cur_level, sub_x, sub_y) != U6DRAG_LEGACY)
             return;
         if(obj->obj_n == OBJ_U6_LOCK_PICK && game_type == NUVIE_GAME_U6)
         	game->get_usecode()->search_container(obj, false);
