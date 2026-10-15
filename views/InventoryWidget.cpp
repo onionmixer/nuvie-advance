@@ -321,7 +321,7 @@ GUI_status InventoryWidget::MouseDown(int x, int y, int button)
  if(button == ACTION_BUTTON && event->get_mode() == MOVE_MODE
     && command_bar->get_selected_action() > 0) // Exclude attack mode too
  {
-    if(command_bar->try_selected_action() == false) // start new action
+    if(command_bar->try_selected_action_a9() == false) // start new action
         return GUI_PASS; // false if new event doesn't need target
  }
  if(button == ACTION_BUTTON && command_bar->get_selected_action() > 0
@@ -443,7 +443,7 @@ GUI_status InventoryWidget::MouseUp(int x,int y,int button)
 
 		if(button == ACTION_BUTTON && event->get_mode() == MOVE_MODE)
 		{
-			if(command_bar->try_selected_action() == false) // start new action
+			if(command_bar->try_selected_action_a9() == false) // start new action
 				return GUI_PASS; // false if new event doesn't need target
 		}
 

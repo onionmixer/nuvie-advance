@@ -4727,7 +4727,7 @@ void Event::doAction() {
     uint16 cursor_x = loc.x - map_window->get_cur_x();
     uint16 cursor_y = loc.y - map_window->get_cur_y();
 
-    if (!game->get_command_bar()->try_selected_action(-1)) // no input needed
+    if (!game->get_command_bar()->try_selected_action_a9()) // no input needed
     {
       map_window->set_show_cursor(false);
       return;
@@ -4951,8 +4951,10 @@ bool Event::newAction(EventMode new_mode) {
       if (game->get_game_type() == NUVIE_GAME_U6
           && player->is_in_vehicle()
           && player->get_actor()->get_obj_n() != OBJ_U6_SHIP) {
+        // [U6 orig] 0x2DA99: "Attack" + "-" + "Not while aboard ship!\n" (the one aboard text, no balloon one) when
+        // aboard anything but the ship 0x19C, then the common prompt 0x145DD (plan 44)
         scroll->display_string("Attack-");
-        display_not_aboard_vehicle(false);
+        scroll->display_string("Not while aboard ship!\n");
         endAction(true);
         return false;
       }

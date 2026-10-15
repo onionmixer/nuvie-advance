@@ -2478,7 +2478,7 @@ GUI_status MapWindow::MouseDown (int x, int y, int button)
 
 		if(button == WALK_BUTTON && game->get_command_bar()->get_selected_action() != -1)
 		{
-			if(game->get_command_bar()->try_selected_action() == false) // start new action
+			if(game->get_command_bar()->try_selected_action_a9() == false) // start new action
 				return GUI_PASS; // false if new event doesn't need target
 		}
 		else if(wx == player->x && wy == player->y // PASS if Avatar is hit

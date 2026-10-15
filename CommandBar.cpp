@@ -247,7 +247,9 @@ bool CommandBar::load(NuvieIO *objlist)
 bool CommandBar::save(NuvieIO *objlist)
 {
 	objlist->seek(offset);
-	objlist->write1(selected_action > 0 ? selected_action + 0x81: 0xff);
+	// [U6 orig] OBJLIST 0x1C6C is ds:2CC5, saved with Attack 0x81 too (0x151BF-0x151CD, plan 44)
+	sint8 min_saved = game->get_game_type() == NUVIE_GAME_U6 ? 0 : 1;
+	objlist->write1(selected_action >= min_saved ? selected_action + 0x81: 0xff);
 
 	return true;
 }
@@ -264,7 +266,8 @@ void CommandBar::select_action(sint8 activate)
 {
     if(!game->is_new_style() && game->get_game_type() == NUVIE_GAME_SE) // black out previous setting
         fill_square(0);
-    if(selected_action == activate) // clear if already selected
+    // [U6 orig] 0x15CAD sets the right-click command (ds:2CC5) without comparing it to the old one: no toggle (plan 44)
+    if(selected_action == activate && game->get_game_type() != NUVIE_GAME_U6) // clear if already selected
         set_selected_action(-1);
     else
         set_selected_action(activate);
@@ -395,6 +398,24 @@ bool CommandBar::try_selected_action(sint8 command_num)
 		return true;
 	else
 		return false;
+}
+
+/*
+ * The selected command run by a right press on the map or a panel, or by ENTER on the map cursor. [U6 orig] key
+ * 0xA9 (0x15DCD, 0x15E7F, 0x16A16) runs ds:2CC5 with that place as its first input: 0x17109 sets the latch ds:0578
+ * (not for Cast 0x82 or Rest 0x89). A command that reads no input - refused aboard (0x141F7, 0x2DAEB) or Combat
+ * (0x14178) - leaves it, so the next main-loop read gets 0x8E (0x170A1), no command: "what?\n" (0x145B6). (plan 44)
+ * Returns try_selected_action().
+ */
+bool CommandBar::try_selected_action_a9()
+{
+	if(!event) event = game->get_event();
+	sint8 num = selected_action;
+	bool needs_target = try_selected_action();
+	if(!needs_target && game->get_game_type() == NUVIE_GAME_U6 && num >= 0 && num <= 9 && num != 1 && num != 8
+	   && event->get_mode() == MOVE_MODE)
+		event->doAction(); // MOVE_MODE: "what?\n" and the prompt
+	return needs_target;
 }
 
 void CommandBar::set_combat_mode(bool mode)
