@@ -52,6 +52,7 @@ PartyView::PartyView(Configuration *cfg) : View(cfg)
 {
  player = NULL; view_manager = NULL;
  party_view_targeting = false;
+ right_press_record = 0;
  row_offset = 0;
  sun_moon_widget = NULL;
 }
@@ -109,6 +110,19 @@ GUI_status PartyView::MouseWheel(sint32 x, sint32 y)
    }
 
  return GUI_YUM;
+}
+
+/* [U6 orig] a right press is what runs the selected command (0xA9, once per press); MouseUp below runs it on
+ * the release, so it needs to know the press started here (plan 46). Only a right press changes the record. */
+GUI_status PartyView::MouseDown(int x,int y,int button)
+{
+ if(button == ACTION_BUTTON && HitRect(x, y))
+   {
+    uint32 id = GUI::get_gui()->get_right_dispatch_down_id();
+    if(id > right_press_record) // an older press resumed after a newer one keeps the newer record
+      right_press_record = id;
+   }
+ return(GUI_YUM);
 }
 
 GUI_status PartyView::MouseUp(int x,int y,int button)
@@ -169,6 +183,10 @@ GUI_status PartyView::MouseUp(int x,int y,int button)
    if(button == ACTION_BUTTON && event->get_mode() == MOVE_MODE
       && command_bar->get_selected_action() > 0) // Exclude attack mode too
    {
+      // [U6 orig] one run per right press (0x16404-0x16418): not for a release whose press started elsewhere,
+      // e.g. on the map or the inventory, where it already ran (plan 46)
+      if(U6 && (right_press_record == 0 || right_press_record != GUI::get_gui()->get_right_release_id()))
+         return GUI_PASS;
       if(command_bar->try_selected_action_a9() == false) // start new action
          return GUI_PASS; // false if new event doesn't need target
    }

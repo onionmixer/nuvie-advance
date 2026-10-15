@@ -39,6 +39,12 @@
 #include "TileManager.h"
 #include "ViewManager.h"
 #include "InventoryView.h"
+#include "PartyView.h"
+#include "InventoryWidget.h"
+#include "DollWidget.h"
+#include "CommandBar.h"
+#include "MapWindow.h"
+#include "GUI.h"
 #include "SaveManager.h"
 #include "Actor.h"
 #include "Weather.h"
@@ -237,6 +243,9 @@ static int nscript_u6_selftest_move_click(lua_State *L);
 static int nscript_u6_selftest_move_dir(lua_State *L);
 static int nscript_u6_selftest_mouse_pointer(lua_State *L);
 static int nscript_u6_selftest_mouse_walk(lua_State *L);
+static int nscript_u6_selftest_rpress(lua_State *L);
+static int nscript_u6_selftest_rsetup(lua_State *L);
+static int nscript_u6_selftest_rstate(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
 
@@ -834,6 +843,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_mouse_pointer");
       lua_pushcfunction(L, nscript_u6_selftest_mouse_walk);
       lua_setglobal(L, "u6_selftest_mouse_walk");
+      lua_pushcfunction(L, nscript_u6_selftest_rpress);
+      lua_setglobal(L, "u6_selftest_rpress");
+      lua_pushcfunction(L, nscript_u6_selftest_rsetup);
+      lua_setglobal(L, "u6_selftest_rsetup");
+      lua_pushcfunction(L, nscript_u6_selftest_rstate);
+      lua_setglobal(L, "u6_selftest_rstate");
    }
 
    lua_pushcfunction(L, nscript_player_set_actor);
@@ -3360,6 +3375,122 @@ static int nscript_u6_selftest_mouse_walk(lua_State *L)
 	lua_pushinteger(L, rx);
 	lua_pushinteger(L, ry);
 	return 2;
+}
+
+/* u6_selftest_rpress(widget, phase, lx, ly): a right mouse button event on a widget, split as the GUI dispatches
+ * it (plan 46): "down"/"up" = GUI::right_event_begin + the widget's MouseDown/MouseUp + right_event_end;
+ * "down_begin", "down_disp", "down_end" and the "up_" parts for nesting; "drop_down"/"drop_up" = an event loop
+ * dropping it (right_event_discarded); "ldown" = the widget's MouseDown for the left button only (no GUI part).
+ * widget: "party", "inv", "doll", "map", "bar"; lx, ly from its own origin.
+ * The handlers are called directly (no routing, no SDL coordinate replacement). Returns the handler's status
+ * (-1 when no handler ran). Registered only with U6_SELFTEST. */
+static GUI::RightEventSave u6_rpress_save[8];
+static int u6_rpress_depth = 0;
+
+static int nscript_u6_selftest_rpress(lua_State *L)
+{
+	std::string w = luaL_checkstring(L, 1), phase = luaL_checkstring(L, 2);
+	int lx = (int)luaL_optinteger(L, 3, 0), ly = (int)luaL_optinteger(L, 4, 0);
+	Game *game = Game::get_game();
+	GUI *gui = GUI::get_gui();
+	ViewManager *vm = game->get_view_manager();
+	GUI_Widget *widget = NULL;
+	if(w == "party")
+		widget = vm->get_party_view();
+	else if(w == "inv")
+		widget = vm->get_inventory_view()->get_inventory_widget();
+	else if(w == "doll")
+		widget = vm->get_inventory_view()->get_doll_widget();
+	else if(w == "map")
+		widget = game->get_map_window();
+	else if(w == "bar")
+		widget = game->get_command_bar();
+	if(!widget)
+		return luaL_error(L, "u6_selftest_rpress: no widget %s", w.c_str());
+	SDL_Rect a = widget->GetRect();
+	int x = a.x + lx, y = a.y + ly;
+	bool down = phase == "drop_down" || phase.compare(0, 4, "down") == 0;
+	bool begin = phase == "down" || phase == "up" || phase == "down_begin" || phase == "up_begin";
+	bool disp = phase == "down" || phase == "up" || phase == "down_disp" || phase == "up_disp";
+	bool end = phase == "down" || phase == "up" || phase == "down_end" || phase == "up_end";
+	SDL_Event e;
+	memset(&e, 0, sizeof(e));
+	e.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+	e.button.button = SDL_BUTTON_RIGHT;
+	e.button.x = x;
+	e.button.y = y;
+	int st = -1;
+	if(phase == "drop_down" || phase == "drop_up")
+		gui->right_event_discarded(&e);
+	if(begin)
+	{
+		if(u6_rpress_depth >= 8)
+			return luaL_error(L, "u6_selftest_rpress: nested too deep");
+		gui->right_event_begin(&e, u6_rpress_save[u6_rpress_depth++]);
+	}
+	if(disp)
+		st = (int)(down ? widget->MouseDown(x, y, SDL_BUTTON_RIGHT) : widget->MouseUp(x, y, SDL_BUTTON_RIGHT));
+	if(phase == "ldown")
+		st = (int)widget->MouseDown(x, y, SDL_BUTTON_LEFT);
+	if(end)
+	{
+		if(u6_rpress_depth <= 0)
+			return luaL_error(L, "u6_selftest_rpress: end without begin");
+		gui->right_event_end(&e, u6_rpress_save[--u6_rpress_depth]);
+	}
+	lua_pushinteger(L, st);
+	return 1;
+}
+
+/* u6_selftest_rsetup(action, view): select the command bar action (CommandBar::set_selected_action, no run) and
+ * show the "party" or "inv" view; a pending scroll page break is turned as a key would (MsgScroll::KeyDown).
+ * Plan 46, U6_SELFTEST only. */
+static int nscript_u6_selftest_rsetup(lua_State *L)
+{
+	Game *game = Game::get_game();
+	MsgScroll *scroll = game->get_scroll();
+	for(int k = 0; k < 8 && scroll->get_page_break(); k++)
+	{
+		SDL_Keysym ks;
+		memset(&ks, 0, sizeof(ks));
+		ks.sym = SDLK_SPACE;
+		scroll->KeyDown(ks);
+	}
+	game->get_command_bar()->set_selected_action((sint8)luaL_checkinteger(L, 1));
+	std::string view = luaL_checkstring(L, 2);
+	if(view == "party")
+		game->get_view_manager()->set_party_mode();
+	else
+		game->get_view_manager()->set_inventory_mode();
+	return 0;
+}
+
+/* u6_selftest_rstate(): combat mode, event mode, selected action, then whether the preconditions of a delivered
+ * right press hold: U6 classic style, party mode, not aboard, not paused, no control cheat, GUI not locked or
+ * blocked, no scroll input or page break, current view is the party view. Plan 46, U6_SELFTEST only. */
+static int nscript_u6_selftest_rstate(lua_State *L)
+{
+	Game *game = Game::get_game();
+	Event *event = game->get_event();
+	GUI *gui = GUI::get_gui();
+	MsgScroll *scroll = game->get_scroll();
+	lua_pushboolean(L, game->get_party()->is_in_combat_mode());
+	lua_pushinteger(L, (int)event->get_mode());
+	lua_pushinteger(L, game->get_command_bar()->get_selected_action());
+	std::string bad; // the preconditions that do not hold
+	if(game->get_game_type() != NUVIE_GAME_U6 || game->is_new_style()) bad += " style";
+	if(!game->get_player()->in_party_mode()) bad += " solo";
+	if(game->get_party()->is_in_vehicle()) bad += " aboard";
+	if(game->user_paused()) bad += " paused";
+	if(event->using_control_cheat()) bad += " cheat";
+	if(gui->get_locked_widget() != NULL) bad += " locked";
+	if(gui->get_block_input()) bad += " blocked";
+	if(!scroll->has_input()) bad += " scroll_input";
+	if(scroll->get_page_break()) bad += " page_break";
+	lua_pushboolean(L, bad.empty());
+	lua_pushboolean(L, game->get_view_manager()->get_current_view() == (View *)game->get_view_manager()->get_party_view());
+	lua_pushstring(L, bad.c_str());
+	return 6;
 }
 
 /* u6_selftest_press_dir(rx, ry): Event::u6_press_dir (0x146A9, plan 37), for comparing it with the Python port.

@@ -733,6 +733,8 @@ void Game::update_once(bool process_gui_input, bool run_converse)
     {
       if(process_gui_input)
          gui->HandleEvent(&event);
+      else
+         gui->right_event_discarded(&event); // the right press is gone too (plan 46)
     }
 
     if(clock->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0)

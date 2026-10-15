@@ -1095,6 +1095,8 @@ static int nscript_input_poll(lua_State *L)
 		poll_mouse_motion = lua_toboolean(L, 1);
 	while(SDL_PollEvent(&event))
 	{
+		if(GUI::get_gui())
+			GUI::get_gui()->right_event_discarded(&event); // not dispatched to the widgets (plan 46)
 		//FIXME do something here.
 		KeyBinder *keybinder = Game::get_game()->get_keybinder();
 #ifdef HAVE_JOYSTICK_SUPPORT

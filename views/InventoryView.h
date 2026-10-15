@@ -79,6 +79,7 @@ class InventoryView : public View {
  void select_objAtCursor();
  Obj *get_objAtCursor();
  InventoryWidget *get_inventory_widget(){return(inventory_widget);};
+ DollWidget *get_doll_widget(){return(doll_widget);}; // the U6_SELFTEST right press helper (plan 46)
 
  void Display(bool full_redraw);
  void PlaceOnScreen(Screen *s, GUI_DragManager *dm, int x, int y);

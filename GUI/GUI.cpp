@@ -63,6 +63,7 @@ GUI:: GUI(Configuration *c, Screen *s)
   full_redraw = true;
   focused_widget = locked_widget = NULL;
   block_input = false;
+  right_press_seq = right_down_id = right_dispatch_down_id = right_release_id = 0;
 
   sdl_surface = screen->get_sdl_surface();
 
@@ -246,6 +247,9 @@ GUI:: HandleEvent(SDL_Event *event)
 	int i;
   int hit;
 	GUI_status status = GUI_PASS;
+	RightEventSave right_save;
+
+	right_event_begin(event, right_save); // before any routing: drags, blocks and locks still count the press
 
   if(screen_scale_factor != 1)
     {
@@ -367,7 +371,46 @@ GUI:: HandleEvent(SDL_Event *event)
 
   CleanupDeletedWidgets(status != GUI_QUIT);
 
+  right_event_end(event, right_save);
   return status;
+}
+
+static bool is_right_button_event(const SDL_Event *event, Uint32 type)
+{
+	return event->type == type && event->button.button == SDL_BUTTON_RIGHT;
+}
+
+/* [U6 orig] a press is the event (0x16404-0x16418: one key per new press, 0xA9 for the selected command); a
+ * release is none. A widget that runs the selected command on its release needs the press to have started there:
+ * it records get_right_dispatch_down_id() in MouseDown and compares it with get_right_release_id() in MouseUp
+ * (plan 46). The saved values undo the change after the dispatch, as a handler may dispatch events itself. */
+void GUI::right_event_begin(const SDL_Event *event, RightEventSave &save)
+{
+	save.dispatch_down_id = right_dispatch_down_id;
+	save.release_id = right_release_id;
+	if(is_right_button_event(event, SDL_MOUSEBUTTONDOWN))
+		right_dispatch_down_id = right_down_id = ++right_press_seq;
+	else if(is_right_button_event(event, SDL_MOUSEBUTTONUP))
+	{
+		right_release_id = right_down_id; // 0 if the press was not seen held
+		right_down_id = 0;
+	}
+}
+
+void GUI::right_event_end(const SDL_Event *event, const RightEventSave &save)
+{
+	if(is_right_button_event(event, SDL_MOUSEBUTTONDOWN))
+		right_dispatch_down_id = save.dispatch_down_id;
+	else if(is_right_button_event(event, SDL_MOUSEBUTTONUP))
+		right_release_id = save.release_id;
+}
+
+void GUI::right_event_discarded(const SDL_Event *event)
+{
+	if(is_right_button_event(event, SDL_MOUSEBUTTONDOWN))
+		right_down_id = ++right_press_seq;
+	else if(is_right_button_event(event, SDL_MOUSEBUTTONUP))
+		right_down_id = 0;
 }
 
 /* Run the GUI.

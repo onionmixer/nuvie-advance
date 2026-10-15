@@ -56,6 +56,7 @@ InventoryWidget::InventoryWidget(Configuration *cfg, GUI_CallBack *callback): GU
  container_obj = NULL; tile_manager = NULL; obj_manager = NULL;
  selected_obj = NULL; font = NULL; actor = NULL;
  target_obj = NULL; target_cont = NULL; target_up = false; empty_tile = NULL;
+ icon_right_press = 0;
  ready_obj = NULL; // FIXME: this is unused but I might need it again -- SB-X
  row_offset = 0;
  
@@ -313,6 +314,15 @@ GUI_status InventoryWidget::MouseDown(int x, int y, int button)
  x -= area.x;
  y -= area.y;
 
+ // [U6 orig] a right press runs the selected command (0xA9, once per press); on the top icon MouseUp runs it on
+ // the release, so record that the press started there (plan 46). Only a right press changes the record.
+ if(button == ACTION_BUTTON && x >= icon_x && x <= icon_x + 15 && y >= 0 && y <= 15)
+ {
+    uint32 id = GUI::get_gui()->get_right_dispatch_down_id();
+    if(id > icon_right_press) // an older press resumed after a newer one keeps the newer record
+       icon_right_press = id;
+ }
+
  if( y < 17)
     return GUI_PASS;
 
@@ -443,6 +453,11 @@ GUI_status InventoryWidget::MouseUp(int x,int y,int button)
 
 		if(button == ACTION_BUTTON && event->get_mode() == MOVE_MODE)
 		{
+			// [U6 orig] one run per right press (0x16404-0x16418): not for a release whose press started
+			// elsewhere, e.g. on the inventory body or the map, where it already ran (plan 46)
+			if(game_type == NUVIE_GAME_U6 && (icon_right_press == 0
+			   || icon_right_press != GUI::get_gui()->get_right_release_id()))
+				return GUI_PASS;
 			if(command_bar->try_selected_action_a9() == false) // start new action
 				return GUI_PASS; // false if new event doesn't need target
 		}

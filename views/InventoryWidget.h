@@ -52,6 +52,7 @@ protected:
  bool target_up; // the drop hit the icon that leads up (target_cont = the shown container's parent)
  uint16 row_offset;
  uint8 icon_x;
+ uint32 icon_right_press; // GUI right press id of the last right press on the top icon (plan 46)
  uint8 bg_color;
  uint8 objlist_offset_x, objlist_offset_y;
  uint8 obj_font_color;

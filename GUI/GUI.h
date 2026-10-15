@@ -81,7 +81,12 @@ protected:
   // some default colours
   GUI_Color *selected_color;
 
+  /* The right mouse button press being dispatched and the one a release belongs to (plan 46): ids from
+     right_press_seq, 0 = none. right_down_id is the press held now, also counted when an event loop drops it. */
+  uint32 right_press_seq, right_down_id, right_dispatch_down_id, right_release_id;
+
 public:
+  struct RightEventSave { uint32 dispatch_down_id, release_id; };
   static const int mouseclick_delay; /* SB-X */
 
 	GUI(Configuration *c, Screen *s);
@@ -137,6 +142,14 @@ public:
 
   /* Function to pass an event to the GUI widgets */
 	GUI_status HandleEvent(SDL_Event *event);
+
+  /* Right mouse button identity (plan 46). begin/end bracket the dispatch of an event (HandleEvent does it);
+     discarded is for an event loop that drops the event without dispatching it. */
+  void right_event_begin(const SDL_Event *event, RightEventSave &save);
+  void right_event_end(const SDL_Event *event, const RightEventSave &save);
+  void right_event_discarded(const SDL_Event *event);
+  uint32 get_right_dispatch_down_id() { return right_dispatch_down_id; }
+  uint32 get_right_release_id()       { return right_release_id; }
 
 	bool set_focus(GUI_Widget *widget);
 	void clear_focus()  { set_focus(NULL); }
