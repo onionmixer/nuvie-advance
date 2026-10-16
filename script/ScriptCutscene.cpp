@@ -66,6 +66,7 @@ static int nscript_image_draw_line(lua_State *L);
 static int nscript_image_blit(lua_State *L);
 static int nscript_image_update_effect(lua_State *L);
 static int nscript_image_static(lua_State *L);
+static int nscript_image_static_u6(lua_State *L);
 static int nscript_image_set_transparency_colour(lua_State *L);
 static int nscript_image_bubble_effect_add_color(lua_State *L);
 static int nscript_image_bubble_effect(lua_State *L);
@@ -160,6 +161,9 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
 
    lua_pushcfunction(L, nscript_image_static);
    lua_setglobal(L, "image_static");
+
+   lua_pushcfunction(L, nscript_image_static_u6);
+   lua_setglobal(L, "image_static_u6");
 
    lua_pushcfunction(L, nscript_image_set_transparency_colour);
    lua_setglobal(L, "image_set_transparency_colour");
@@ -674,6 +678,42 @@ static int nscript_image_static(lua_State *L)
 		for(int i=0;i<1000;i++)
 		{
 			data[NUVIE_RAND()%(w*h)] = 0;
+		}
+	}
+	return 0;
+}
+
+/* image_static_u6(img, start): u.exe's TV static (0x1708D-0x170E4): every pixel of the image, row by row, takes the
+ * next byte of u.exe's code segment 0x6E9 from cs:start (start is rand & 0xE00) and is colour 15 when its low bit is
+ * set, else 0. cs:0 is u.exe file offset 0x8890. Without u.exe the bits are random. Plan 61. */
+static int nscript_image_static_u6(lua_State *L)
+{
+	CSImage *img = nscript_get_image_from_args(L, 1);
+	uint16 start = lua_tointeger(L, 2);
+
+	if(img)
+	{
+		unsigned char *data = img->shp->get_data();
+		uint16 w, h;
+		img->shp->get_size(&w, &h);
+		uint32 n = (uint32)w * h;
+
+		std::vector<uint8> bytes(n, 0);
+		bool read = false;
+		std::string path;
+		NuvieIOFileRead file;
+		config_get_path(cutScene->get_config(), "u.exe", path);
+		if(file.open(path.c_str()) && file.get_size() >= 0x8890 + (uint32)start + n)
+		{
+			file.seek(0x8890 + start);
+			read = file.readToBuf(&bytes[0], n);
+			file.close();
+		}
+
+		for(uint32 i = 0; i < n; i++)
+		{
+			uint8 bit = read ? (bytes[i] & 1) : (NUVIE_RAND() & 1);
+			data[i] = bit ? 15 : 0;
 		}
 	}
 	return 0;

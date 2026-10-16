@@ -368,10 +368,54 @@ g_tv_y_off = {
 0x0,0x0
 }
 
-g_tv_pledge_counter = 0
-g_tv_pledge_image = 37
+g_tv_pledge_counter = 0 -- [U6 orig] ds:1300 (plan 61)
+g_tv_last_pick = -1     -- [U6 orig] ds:1302, the position 0x84 picked last, kept across programs
+g_tv_road_offset = 0xe  -- [U6 orig] ds:1306
 
-g_tv_road_offset = 0xe
+-- [U6 orig] TV command 0x88 (0x1740A-0x17429, plan 61): the counter goes up (8 bits); while its bit 2 is set the pledge
+-- image 0x25 + bit 4 shows: 4 on, 4 off, the image changing every 16
+local function tv_pledge_step(c)
+	c = (c + 1) % 256
+	if math.floor(c / 4) % 2 == 1 then
+		return c, 37 + math.floor(c / 16) % 2
+	end
+	return c, nil
+end
+
+-- [U6 orig] TV command 0x83 (0x172C0-0x172CB): tested before the decrement, so the offset runs 0xE..0 (15 values)
+local function tv_road_step(r)
+	if r == 0 then
+		return 0xe
+	end
+	return r - 1
+end
+
+-- [U6 orig] TV command 0x84 (0x17382-0x173CA): one of the n positions after first - 1, picked again while it is the
+-- position picked last time (by any program)
+local function tv_pick(first, n, last, rnd)
+	local si
+	repeat
+		si = first + rnd(1, n)
+	until si ~= last
+	return si
+end
+
+-- [U6 orig] the TV static (0x1708D-0x170E4, plan 61): the code bytes of u.exe from cs:(rand & 0xE00), one per pixel of
+-- the TV window, colour 15 for a set low bit; the window narrows when the scroll takes its left edge off the screen
+local function tv_static_image()
+	local w = 57
+	if g_tv_base_x < 0 then
+		w = 57 + g_tv_base_x
+	end
+	local img = g_lounge_tbl["tv_static"]
+	if g_lounge_tbl["tv_static_w"] ~= w then
+		img = image_new(w, 37)
+		g_lounge_tbl["tv_static"] = img
+		g_lounge_tbl["tv_static_w"] = w
+	end
+	image_static_u6(img, math.random(0, 7) * 0x200)
+	return img
+end
 
 local function display_tv_sprite(s_idx, image_num)
 	local sprite = g_lounge_tbl.tv[s_idx]
@@ -407,9 +451,12 @@ local function display_tv()
 			--static
 			local sprite = g_lounge_tbl.tv[s_idx]
 			if sprite ~= nil then
-				sprite.image = g_lounge_tbl["tv_static"]
-				image_static(sprite.image)
-				sprite.x = g_tv_base_x
+				sprite.image = tv_static_image()
+				if g_tv_base_x < 0 then
+					sprite.x = 0
+				else
+					sprite.x = g_tv_base_x
+				end
 				sprite.y = g_tv_base_y
 				-- as display_tv_sprite: the clip starts at the screen edge once the TV scrolls off it (plan 54)
 				if g_tv_base_x < 0 then
@@ -433,10 +480,7 @@ local function display_tv()
 			end
 			should_exit = true
 		elseif item == 0x83 then --endless road
-			g_tv_road_offset = g_tv_road_offset - 1
-			if g_tv_road_offset == 0 then
-				g_tv_road_offset = 0xe
-			end
+			g_tv_road_offset = tv_road_step(g_tv_road_offset)
 			g_tv_y_off[0x23] = 0x15 - g_tv_road_offset
 			display_tv_sprite(s_idx, 0x22)
 			s_idx = s_idx + 1
@@ -447,7 +491,8 @@ local function display_tv()
 			s_idx = s_idx + 1
 		elseif item == 0x84 then --select random image from list.
 			local rand_len = g_tv_programs[g_tv_cur_program][g_tv_cur_pos+1]
-			item = g_tv_programs[g_tv_cur_program][g_tv_cur_pos+math.random(1,rand_len)+1]
+			g_tv_last_pick = tv_pick(g_tv_cur_pos + 1, rand_len, g_tv_last_pick, math.random)
+			item = g_tv_programs[g_tv_cur_program][g_tv_last_pick]
 			display_tv_sprite(s_idx, item)
 			s_idx = s_idx + 1
 			g_tv_cur_pos = g_tv_cur_pos + 1 + rand_len
@@ -457,19 +502,11 @@ local function display_tv()
 		elseif item == 0x87 then --select news image
 			g_tv_news_image = g_tv_news_image_tbl[math.random(1, 9)]
 		elseif item == 0x88 then --pledge now!
-			g_tv_pledge_counter = g_tv_pledge_counter + 1
-			if g_tv_pledge_counter % 4 == 0 then
-				display_tv_sprite(s_idx, g_tv_pledge_image)
+			local pledge
+			g_tv_pledge_counter, pledge = tv_pledge_step(g_tv_pledge_counter)
+			if pledge ~= nil then
+				display_tv_sprite(s_idx, pledge)
 				s_idx = s_idx + 1
-			end
-			
-			if g_tv_pledge_counter == 16 then
-				if g_tv_pledge_image == 37 then
-					g_tv_pledge_image = 38
-				else
-					g_tv_pledge_image = 37
-				end
-				g_tv_pledge_counter = 0
 			end
 		elseif item == 0x89 then
 			display_tv_sprite(s_idx, math.random(50, 52))
