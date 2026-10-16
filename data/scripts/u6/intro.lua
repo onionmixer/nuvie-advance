@@ -636,6 +636,51 @@ local function key_wait()
 	return input
 end
 
+-- [U6 orig] 0x14E3E, the gypsy scene's wait (plan 74): the screen drawn again each time round; a held left/right button is
+-- waited out without drawing (the frame shown stays), then the pointer picks 'A' (x 0x116-0x125) or 'B' (x 0x127-0x136,
+-- y 0xAE-0xBC both, edges included) or 1; a key read after that wins: a-z upper-cased, an extended key 0 (getch gives 0
+-- first). Digits are plain keys here (not 0x171E1).
+local function gypsy_wait()
+	while true do
+		canvas_update()
+		input_pump()
+		local result = nil
+		if input_mouse_held() then
+			canvas_hold_frame(true)
+			while input_mouse_held() do
+				canvas_update()
+				input_pump()
+			end
+			canvas_hold_frame(false)
+			local mx = get_mouse_x()
+			local my = get_mouse_y()
+			if my >= 0xae and my <= 0xbc and mx >= 0x116 and mx <= 0x125 then
+				result = 0x41
+			elseif my >= 0xae and my <= 0xbc and mx >= 0x127 and mx <= 0x136 then
+				result = 0x42
+			else
+				result = 1
+			end
+		end
+		local input = input_poll()
+		while input == 0 do
+			input = input_poll()
+		end
+		if input ~= nil then
+			if input > 255 then
+				result = 0
+			elseif input >= 0x61 and input <= 0x7a then
+				result = input - 0x20
+			else
+				result = input
+			end
+		end
+		if result ~= nil then
+			return result
+		end
+	end
+end
+
 -- [U6 orig] 0x198E1 (plan 53): the screen fades out to colour 0 and the buffers are cleared. The palette write that
 -- follows (0x11309, ds:4A40) is left to main_menu_load.
 local function intro_escape()
@@ -2564,7 +2609,13 @@ local function create_character()
 	u6_palette_fade_out(canvas_used_colours(), 0)
 	canvas_hide_all_sprites()
 	canvas_set_update_interval(25)
+	-- [U6 orig] 0x15CBC-0x15CD0 (plan 74): palette 5, a retrace every 16 colours
+	canvas_set_update_interval(14)
 	canvas_set_palette("palettes.int", 5)
+	for i = 1, 16 do
+		canvas_update()
+	end
+	canvas_set_update_interval(25)
 	
 	g_gypsy_img_tbl = image_load_all("gypsy.shp")
 	
@@ -2618,23 +2669,28 @@ local function create_character()
 		sprite_new(g_gypsy_img_tbl[23], 263, 0x42, true),
 	}
 	
-	fade_in()
-	
+	-- [U6 orig] 0x15E59-0x15E70 (plan 74): the scene (gypsy 0, the vials, the jar) fades in from colour 0, no box yet
+	canvas_set_update_interval(14)
+	u6_palette_fade_in(canvas_used_colours(), 0)
+	canvas_set_update_interval(25)
+
+	-- [U6 orig] 0x15EA0-0x15EC7: texts 0x67 and 0x68 (box (1, 124) picture 3), each prepared (keys emptied) and waited
+	-- for by 0x14E3E(0)
 	scroll.x = 1
 	scroll.y = 0x7c
-	scroll.visible = true
-		
+
 	local scroll_img = image_load("blocks.shp", 3)
 	scroll.image = scroll_img
 	image_print_u6(scroll_img, "\"At last thou hast come to fulfill thy destiny,\127 the gypsy says. She smiles, as if in great relief.\n\n\"Sit before me now, and I shall pour the light of Virtue into the shadows of thy future.\127", 7, 19, 303, 39, 3, 0x3e) -- [U6 orig] 0x1a30e
-	
-	wait_for_input()
-	
+	input_flush_keys()
+	scroll.visible = true
+	gypsy_wait()
+
 	scroll_img = image_load("blocks.shp", 3)
 	scroll.image = scroll_img
 	image_print_u6(scroll_img, "On a wooden table eight bottles stand, a rainbow of bubbling liquids.\n\n\"Behold the Virtues of the Avatar,\127 the woman says. \"Let us begin the casting!\127", 7, 19, 303, 39, 3, 0x3e) -- [U6 orig] 0x1a38b
-	
-	wait_for_input()
+	input_flush_keys()
+	gypsy_wait()
 	canvas_set_palette_entry(19, 200, 200, 200) -- fix mouse cursor
 	canvas_set_palette_entry(27, 68, 68, 68) -- fix mouse cursor
 
