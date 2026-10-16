@@ -150,6 +150,11 @@ private:
 	uint16 star_first;      // ds:60AE
 	uint16 star_lfsr;       // ds:60B2
 	void star_tick();
+	// [U6 orig] the button wait 0x171FC-0x1720D draws nothing: the frame shown last stays while the INT 1Ch work goes on
+	// (plan 72). shown_frame: the sprites of the last frame drawn, as colour indices (no stars).
+	std::vector<uint8> shown_frame;
+	bool shown_frame_valid;
+	bool hold_frame;
 
 public:
 	ScriptCutscene(GUI *g, Configuration *cfg, SoundManager *sm);
@@ -168,7 +173,9 @@ public:
 	void set_palette_entry(uint8 idx, uint8 r, uint8 g, uint8 b);
 	void rotate_palette(uint8 idx, uint8 length);
 	void get_palette_entry(uint8 idx, uint8 *r, uint8 *g, uint8 *b);
-	void compose_indices(uint8 *buf);
+	void compose_indices(uint8 *buf, bool with_stars = true);
+	void set_hold_frame(bool on) { hold_frame = on; }
+	bool get_shown_frame(uint8 *buf);
 	void get_used_colours(bool used[256], int x0 = 0, int y0 = 0, int x1 = 319, int y1 = 199);
 	void set_timer_palette_rotation(uint8 idx, uint8 length);
 	bool start_stars(const char *filename, uint16 count);

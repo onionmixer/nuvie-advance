@@ -604,10 +604,13 @@ end
 -- and is no input; a mouse press event (0) is no input; any other key is returned (27 = ESC).
 local function intro_key()
 	if input_mouse_held() then
+		-- [U6 orig] the wait draws nothing: the frame shown last stays, the stars and palette turns go on (plan 72)
+		canvas_hold_frame(true)
 		while input_mouse_held() do
 			canvas_update()
 			input_pump()
 		end
+		canvas_hold_frame(false)
 		return 1
 	end
 	local input = input_poll()
@@ -1549,17 +1552,17 @@ end
 -- [U6 orig] 0x171CA -> 0x171E1, the logo key check (plan 52): a left or right button held is waited out (the hold
 -- grows); only ESC ends. A digit picks the TV program there, but the lounge start sets program 2 again (0x17DE1:
 -- 0x17165(2)) and nuvie's lounge does not, so a digit is only taken here. An ESC that comes while a button is held
--- ends once it is let go (the original reads it at the next check).
+-- is read at a check after it is let go: the wait leaves the key buffer alone and returns 1, no ESC (plan 72).
 local function logo_key()
-	local esc = false
 	if input_mouse_held() then
+		-- [U6 orig] the wait draws nothing: the frame shown last stays (plan 72)
+		canvas_hold_frame(true)
 		while input_mouse_held() do
 			canvas_update()
-			if input_poll() == 27 then
-				esc = true
-			end
+			input_pump()
 		end
-		return esc
+		canvas_hold_frame(false)
+		return false
 	end
 	return input_poll() == 27
 end
@@ -2759,10 +2762,13 @@ local function wait_for_ack_input()
 	while true do
 		canvas_update()
 		if input_mouse_held() then
+			-- [U6 orig] the wait draws nothing and leaves the key buffer alone (plan 72)
+			canvas_hold_frame(true)
 			while input_mouse_held() do
 				canvas_update()
-				input_poll()
+				input_pump()
 			end
+			canvas_hold_frame(false)
 			return 1
 		end
 		local input = input_poll()

@@ -111,6 +111,7 @@ static int nscript_canvas_rotate_palette(lua_State *L);
 static int nscript_canvas_get_palette_entry(lua_State *L);
 static int nscript_canvas_used_colours(lua_State *L);
 static int nscript_canvas_snapshot(lua_State *L);
+static int nscript_canvas_hold_frame(lua_State *L);
 static int nscript_canvas_timer_rotate_palette(lua_State *L);
 static int nscript_canvas_stars_start(lua_State *L);
 static int nscript_canvas_stars_stop(lua_State *L);
@@ -232,6 +233,9 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
 
    lua_pushcfunction(L, nscript_canvas_snapshot);
    lua_setglobal(L, "canvas_snapshot");
+
+   lua_pushcfunction(L, nscript_canvas_hold_frame);
+   lua_setglobal(L, "canvas_hold_frame");
 
    lua_pushcfunction(L, nscript_canvas_timer_rotate_palette);
    lua_setglobal(L, "canvas_timer_rotate_palette");
@@ -1200,11 +1204,25 @@ static int nscript_canvas_snapshot(lua_State *L)
 	if(shp->init(320, 200) == false)
 		return 0;
 
-	cutScene->compose_indices(shp->get_data());
+	// canvas_snapshot(true): the sprites of the frame shown last (see canvas_hold_frame) instead (plan 72)
+	if(lua_toboolean(L, 1))
+		cutScene->get_shown_frame(shp->get_data());
+	else
+		cutScene->compose_indices(shp->get_data());
 
 	CSImage *image = new CSImage(shp);
 	nscript_new_image_var(L, image);
 	return 1;
+}
+
+/* canvas_hold_frame(on): [U6 orig] while a mouse button is held, 0x171E1 waits (0x171FC-0x1720D) without drawing or
+ * copying anything; the screen keeps the frame shown last and only the INT 1Ch work (the stars, the palette turns) goes
+ * on. While on, canvas_update shows that frame again (its sprites as they were, the stars over it) whatever the sprites
+ * are now; off, the sprites are drawn again. Plan 72. */
+static int nscript_canvas_hold_frame(lua_State *L)
+{
+	cutScene->set_hold_frame(lua_toboolean(L, 1));
+	return 0;
 }
 
 /* canvas_timer_rotate_palette(idx, len): turns entries idx..idx+len-1 (the last one to the front) on every second
@@ -1569,6 +1587,9 @@ ScriptCutscene::ScriptCutscene(GUI *g, Configuration *cfg, SoundManager *sm) : G
 	timer_rot_ticks = 0;
 	timer_rot_toggle = 0;
 	stars_on = false;
+	shown_frame.resize(320 * 200);
+	shown_frame_valid = false;
+	hold_frame = false;
 	stars_start = 0;
 	stars_ticks = 0;
 	garg_rot_toggle = 0;
@@ -2175,7 +2196,7 @@ void ScriptCutscene::rotate_palette(uint8 idx, uint8 length)
 /* The colour indices the visible sprite images leave on the 320x200 canvas: drawn in paint order over bg_color with
  * the clipping of Display() (the sprite's clip_rect when its w is set, else the canvas; 0xFF is transparent). Text and
  * partial opacity (an RGB blend) are not composed; sprites at opacity 0 are left out. Plan 53 (split out in plan 58). */
-void ScriptCutscene::compose_indices(uint8 *buf)
+void ScriptCutscene::compose_indices(uint8 *buf, bool with_stars)
 {
 	memset(buf, bg_color, 320 * 200);
 
@@ -2210,12 +2231,26 @@ void ScriptCutscene::compose_indices(uint8 *buf)
 		}
 	}
 
+	if(!with_stars)
+		return;
 	// the twinkling stars over the sprites (plan 62)
 	for(int i = 0; i < 200; i++)
 	{
 		if(star_lit[i] && star_x[i] < 320 && star_y[i] < 200)
 			buf[star_y[i] * 320 + star_x[i]] = 0xf;
 	}
+}
+
+/* the sprites of the frame shown last, as colour indices; false (and the current sprites) before the first frame */
+bool ScriptCutscene::get_shown_frame(uint8 *buf)
+{
+	if(!shown_frame_valid)
+	{
+		compose_indices(buf, false);
+		return false;
+	}
+	memcpy(buf, &shown_frame[0], 320 * 200);
+	return true;
 }
 
 void ScriptCutscene::get_used_colours(bool used[256], int x0, int y0, int x1, int y1)
@@ -2324,7 +2359,19 @@ void ScriptCutscene::star_tick()
 				continue;
 			if(!composed)
 			{
-				compose_indices(&screen_buf[0]);
+				// the screen the callback reads: while a button is held (plan 72) the frame shown last with the stars
+				// lit now, else the current sprites with them
+				if(hold_frame && shown_frame_valid)
+				{
+					memcpy(&screen_buf[0], &shown_frame[0], 320 * 200);
+					for(int k = 0; k < 200; k++)
+					{
+						if(star_lit[k] && star_x[k] < 320 && star_y[k] < 200)
+							screen_buf[star_y[k] * 320 + star_x[k]] = 0xf;
+					}
+				}
+				else
+					compose_indices(&screen_buf[0]);
 				composed = true;
 			}
 			if(screen_buf[star_y[i] * 320 + star_x[i]] == star_c[i])
@@ -2435,7 +2482,13 @@ void ScriptCutscene::Display(bool full_redraw)
       screen->fill(bg_color,x_off,y_off,320, 200);
   }
 
-	if(screen_opacity > 0)
+	// [U6 orig] a held mouse button (plan 72): the frame shown last again, drawn opaquely
+	bool held = hold_frame && shown_frame_valid;
+
+	if(screen_opacity > 0 && held)
+		screen->blit(x_off, y_off, &shown_frame[0], 8, 320, 200, 320, false, &clip_rect, 255);
+
+	if(screen_opacity > 0 && !held)
 	{
 		for(std::list<CSSprite *>::iterator it = sprite_list.begin(); it != sprite_list.end(); it++)
 		{
@@ -2471,7 +2524,10 @@ void ScriptCutscene::Display(bool full_redraw)
 				}
 			}
 		}
+	}
 
+	if(screen_opacity > 0)
+	{
 		// [U6 orig] the twinkling stars the gargoyle intro writes straight to the screen (plan 62)
 		for(int i = 0; i < 200; i++)
 		{
@@ -2483,6 +2539,13 @@ void ScriptCutscene::Display(bool full_redraw)
 		{
 			screen->fade(x_off,y_off,320,200, screen_opacity, bg_color);
 		}
+	}
+
+	// the frame just shown, kept for a held button (plan 72)
+	if(!held)
+	{
+		compose_indices(&shown_frame[0], false);
+		shown_frame_valid = true;
 	}
 
 	if(cursor)
