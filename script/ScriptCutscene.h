@@ -155,6 +155,7 @@ public:
 	void set_palette_entry(uint8 idx, uint8 r, uint8 g, uint8 b);
 	void rotate_palette(uint8 idx, uint8 length);
 	void get_palette_entry(uint8 idx, uint8 *r, uint8 *g, uint8 *b);
+	void compose_indices(uint8 *buf);
 	void get_used_colours(bool used[256]);
 	void set_timer_palette_rotation(uint8 idx, uint8 length);
 	void set_screen_opacity(uint8 new_opacity);

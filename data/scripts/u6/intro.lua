@@ -198,6 +198,63 @@ local function u6_palette_fade_out(colours, target_idx)
 	end
 end
 
+-- [U6 orig] the dissolve's Galois LFSR taps by register size in bits, ds:4966 + bits * 4 (plan 58)
+local U6_DISSOLVE_TAPS = {
+	[2] = 0x3, [3] = 0x6, [4] = 0xc, [5] = 0x14, [6] = 0x30, [7] = 0x60, [8] = 0xb8, [9] = 0x110, [10] = 0x240,
+	[11] = 0x500, [12] = 0xca0, [13] = 0x1b00, [14] = 0x3500, [15] = 0x6000, [16] = 0xb400, [17] = 0x12000,
+	[18] = 0x20400, [19] = 0x72000, [20] = 0x90000, [21] = 0x140000, [22] = 0x300000, [23] = 0x420000,
+	[24] = 0xd80000, [25] = 0x1200000, [26] = 0x3880000, [27] = 0x7200000, [28] = 0x9000000, [29] = 0x14000000,
+	[30] = 0x32800000, [31] = 0x48000000, [32] = 0xa3000000
+}
+
+-- [U6 orig] 0x23F2C, the pixel dissolve (plan 58): a Galois LFSR (seeded 3, then one bit per halving of w and of h,
+-- every bit set) steps right (the taps XORed in when a 1 falls out); x = the low bits (as many as w needs), y = the rest.
+-- Every (x, y) inside w x h is copied from src to dst once, (0, 0) last; a retrace (here canvas_update) after every
+-- floor((w*h - 1) / (7n + 1)) pixels and none after the last batch.
+local function u6_dissolve(dst, src, w, h, n)
+	local state = 3
+	local xmask = 1
+	local xshift = 1
+	local bits = 2
+	local v = bit32.rshift(w, 1)
+	while v ~= 0 do
+		state = bit32.bor(bit32.lshift(state, 1), 1)
+		xmask = bit32.bor(bit32.lshift(xmask, 1), 1)
+		xshift = xshift + 1
+		bits = bits + 1
+		v = bit32.rshift(v, 1)
+	end
+	v = bit32.rshift(h, 1)
+	while v ~= 0 do
+		state = bit32.bor(bit32.lshift(state, 1), 1)
+		bits = bits + 1
+		v = bit32.rshift(v, 1)
+	end
+	local taps = U6_DISSOLVE_TAPS[bits]
+	local count = bit32.band(w * h - 1, 0xffff)
+	local batch = math.floor(count / (n * 7 + 1))
+	local left = batch
+	while count ~= 0 do
+		local carry = bit32.band(state, 1)
+		state = bit32.rshift(state, 1)
+		if carry ~= 0 then
+			state = bit32.bxor(state, taps)
+		end
+		local x = bit32.band(state, xmask)
+		local y = bit32.band(bit32.rshift(state, xshift), 0xffff)
+		if x < w and y < h then
+			image_copy_pixel(dst, src, x, y)
+			left = left - 1
+			if left == 0 then
+				canvas_update()
+				left = batch
+			end
+			count = count - 1
+		end
+	end
+	image_copy_pixel(dst, src, 0, 0)
+end
+
 -- the colours a full screen image shows: its own and the cleared background 0 where it leaves pixels uncovered
 local function u6_screen_colours(img)
 	local colours = image_used_colours(img)
@@ -1012,20 +1069,6 @@ local function window_sequence()
 	return true
 end
 
-local function stones_update()
-	local input = input_poll()
-
-	while input == nil do
-		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			break
-		end
-	end
-
-	return should_exit(input)
-end
-
 g_pal_counter = 0
 
 g_stones_tbl = {}
@@ -1347,6 +1390,7 @@ local function stones_sequence()
 	scroll.x = 0x1
 	scroll.y = 0xa0
 	input_flush_keys()
+	local pal19 = {canvas_get_palette_entry(0x19)}
 	canvas_set_palette_entry(0x19, 0, 0, 0)
 	if stones_wait(3) == false then
 		return false
@@ -1378,42 +1422,88 @@ local function stones_sequence()
 		end
 	end
 
-	for i=0xff,0,-3 do
-		canvas_update()
-		g_stones_tbl["moon_gate"].x = 0x7c + math.random(0, 1)
-		g_stones_tbl["moon_gate"].y = 5 + math.random(0, 3)
-		
-		g_stones_tbl["avatar"].opacity = i
-	
-		local input = input_poll()
-		if input ~= nil and should_exit(input) then
-			return false
-		end
-	end
-
-	canvas_set_palette_entry(0x19, 0x74, 0x74, 0x74)
-	
+	-- [U6 orig] 0x19579-0x19665 (plan 58): the scene without the avatar is kept (rows 0-0x65 into 0x5BBC) while the
+	-- screen still shows the last walking frame; a key check; the avatar's last image 0x1A at (-2, -42) is shown; a key
+	-- check. Then the kept scene dissolves over the screen rows 0-0x65 (0x23F2C, n 0x1E), which takes the avatar away.
+	local walk_gate_x = g_stones_tbl["moon_gate"].x
+	local walk_gate_y = g_stones_tbl["moon_gate"].y
 	g_stones_tbl["moon_gate"].x = 0x7c
-	
-	for i=0x5,0x64,1  do
-		g_stones_tbl["moon_gate"].y = i
-		canvas_update()
-		local input = input_poll()
-		if input ~= nil and should_exit(input) then
-			return false
-		end
-	end
-
-	g_stones_tbl["bg"].image = g_img_tbl[0]
-	g_stones_tbl["moon_gate"].visible = false
-	g_stones_tbl["gate_cover"].visible = false
-	g_stones_tbl["stone_cover"].visible = true
-	
-	if stones_update() == true then
+	g_stones_tbl["moon_gate"].y = 5
+	g_stones_tbl["avatar"].visible = false
+	local kept = canvas_snapshot()
+	g_stones_tbl["moon_gate"].x = walk_gate_x
+	g_stones_tbl["moon_gate"].y = walk_gate_y
+	g_stones_tbl["avatar"].visible = true
+	if intro_key() == 27 then
+		intro_escape()
 		return false
 	end
 
-	return true
+	g_stones_tbl["moon_gate"].x = 0x7c
+	g_stones_tbl["moon_gate"].y = 5
+	g_stones_tbl["avatar"].image = g_img_tbl[0x1a]
+	g_stones_tbl["avatar"].x = -2
+	g_stones_tbl["avatar"].y = -42
+	canvas_update()
+	if intro_key() == 27 then
+		intro_escape()
+		return false
+	end
+
+	local shown = canvas_snapshot()
+	local screen = sprite_new(shown, 0, 0, true)
+	g_stones_tbl["avatar"].visible = false
+	canvas_set_update_interval(14)
+	u6_dissolve(shown, kept, 320, 0x66, 0x1e)
+	canvas_set_update_interval(25)
+	screen.visible = false
+	if intro_key() == 27 then
+		intro_escape()
+		return false
+	end
+
+	-- [U6 orig] 0x19796-0x19861: the gate sinks from 5 to 0x65 by 2 (clipped at row 0x65); input jumps to 0x65
+	si = 5
+	while true do
+		g_stones_tbl["moon_gate"].y = si
+		canvas_update()
+		local last = (si == 0x65)
+		input = intro_key()
+		if input == 27 then
+			intro_escape()
+			return false
+		end
+		if last then
+			break
+		end
+		if input ~= nil then
+			si = 0x65 - STONES_GATE_STEP
+		end
+		si = si + STONES_GATE_STEP
+		if si >= 0x65 then
+			si = 0x65
+		end
+	end
+
+	-- [U6 orig] 0x19864-0x198DF: colour 0x19 back to the value kept at text 15; a key check first (input leaves the
+	-- last sinking frame); otherwise image 0 and the stone cover over a cleared screen until input. Every end goes
+	-- through 0x198E1: the screen fades out to colour 0 with the rotation still on, then the rotation stops.
+	canvas_set_palette_entry(0x19, pal19[1], pal19[2], pal19[3])
+	input = intro_key()
+	if input == nil then
+		g_stones_tbl["bg"].image = g_img_tbl[0]
+		g_stones_tbl["moon_gate"].visible = false
+		g_stones_tbl["gate_cover"].visible = false
+		g_stones_tbl["avatar"].visible = false
+		g_stones_tbl["stone_cover"].visible = true
+		while input == nil do
+			canvas_update()
+			input = intro_key()
+		end
+	end
+	intro_escape()
+
+	return input ~= 27
 end
 
 local function logo_retraces(n)
@@ -3594,8 +3684,8 @@ local function main_menu()
 end
 
 play()
-fade_out()
--- [U6 orig] 0x19955: the stones' INT 1Ch palette rotation stops after the closing fade (plan 56)
+-- [U6 orig] every way out of the opening sequence has faded the screen out already (0x198E1, plans 52-58); the
+-- stones' INT 1Ch palette rotation is stopped there too (0x19955), this only makes sure of it
 canvas_timer_rotate_palette(0, 0)
 
 g_img_tbl = nil

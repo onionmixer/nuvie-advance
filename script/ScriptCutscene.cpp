@@ -70,6 +70,8 @@ static int nscript_image_set_transparency_colour(lua_State *L);
 static int nscript_image_bubble_effect_add_color(lua_State *L);
 static int nscript_image_bubble_effect(lua_State *L);
 static int nscript_image_used_colours(lua_State *L);
+static int nscript_image_copy_pixel(lua_State *L);
+static int nscript_image_get_pixel(lua_State *L);
 
 static const struct luaL_Reg nscript_imagelib_m[] =
 {
@@ -105,6 +107,7 @@ static int nscript_canvas_set_palette_entry(lua_State *L);
 static int nscript_canvas_rotate_palette(lua_State *L);
 static int nscript_canvas_get_palette_entry(lua_State *L);
 static int nscript_canvas_used_colours(lua_State *L);
+static int nscript_canvas_snapshot(lua_State *L);
 static int nscript_canvas_timer_rotate_palette(lua_State *L);
 static int nscript_canvas_set_update_interval(lua_State *L);
 static int nscript_canvas_set_opacity(lua_State *L);
@@ -179,6 +182,12 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
    lua_pushcfunction(L, nscript_image_used_colours);
    lua_setglobal(L, "image_used_colours");
 
+   lua_pushcfunction(L, nscript_image_copy_pixel);
+   lua_setglobal(L, "image_copy_pixel");
+
+   lua_pushcfunction(L, nscript_image_get_pixel);
+   lua_setglobal(L, "image_get_pixel");
+
    lua_pushcfunction(L, nscript_image_draw_line);
    lua_setglobal(L, "image_draw_line");
 
@@ -208,6 +217,9 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
 
    lua_pushcfunction(L, nscript_canvas_used_colours);
    lua_setglobal(L, "canvas_used_colours");
+
+   lua_pushcfunction(L, nscript_canvas_snapshot);
+   lua_setglobal(L, "canvas_snapshot");
 
    lua_pushcfunction(L, nscript_canvas_timer_rotate_palette);
    lua_setglobal(L, "canvas_timer_rotate_palette");
@@ -1057,6 +1069,63 @@ static int nscript_canvas_get_palette_entry(lua_State *L)
 	return 3;
 }
 
+/* image_copy_pixel(dst, src, x, y): copies one pixel between two images of the same size (u.exe's dissolve 0x23F2C
+ * moves single pixels). Out of range or different sizes: nothing. Plan 58. */
+static int nscript_image_copy_pixel(lua_State *L)
+{
+	CSImage *dst = nscript_get_image_from_args(L, 1);
+	CSImage *src = nscript_get_image_from_args(L, 2);
+	int x = lua_tointeger(L, 3);
+	int y = lua_tointeger(L, 4);
+
+	if(dst && src)
+	{
+		uint16 dw, dh, sw, sh;
+		dst->shp->get_size(&dw, &dh);
+		src->shp->get_size(&sw, &sh);
+		if(dw == sw && dh == sh && x >= 0 && y >= 0 && x < dw && y < dh)
+			dst->shp->get_data()[y * dw + x] = src->shp->get_data()[y * sw + x];
+	}
+
+	return 0;
+}
+
+/* image_get_pixel(img, x, y): the colour index of one pixel (nil out of range). Plan 58. */
+static int nscript_image_get_pixel(lua_State *L)
+{
+	CSImage *img = nscript_get_image_from_args(L, 1);
+	int x = lua_tointeger(L, 2);
+	int y = lua_tointeger(L, 3);
+
+	if(img)
+	{
+		uint16 w, h;
+		img->shp->get_size(&w, &h);
+		if(x >= 0 && y >= 0 && x < w && y < h)
+		{
+			lua_pushinteger(L, img->shp->get_data()[y * w + x]);
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+/* canvas_snapshot(): a new 320x200 image of the colour indices the canvas shows from its sprite images (see
+ * ScriptCutscene::compose_indices); u.exe keeps its screens as such buffers (the dissolve 0x23F2C reads them). Plan 58. */
+static int nscript_canvas_snapshot(lua_State *L)
+{
+	U6Shape *shp = new U6Shape();
+	if(shp->init(320, 200) == false)
+		return 0;
+
+	cutScene->compose_indices(shp->get_data());
+
+	CSImage *image = new CSImage(shp);
+	nscript_new_image_var(L, image);
+	return 1;
+}
+
 /* canvas_timer_rotate_palette(idx, len): turns entries idx..idx+len-1 (the last one to the front) on every second
  * BIOS tick from now on, as u.exe's INT 1Ch callback 0x1744C does for 0x90-0x9F in the stones scene; len 0 stops it.
  * Plan 56. */
@@ -1826,12 +1895,12 @@ void ScriptCutscene::rotate_palette(uint8 idx, uint8 length)
 	screen->rotate_palette(idx, length);
 }
 
-/* The colours the visible sprite images leave on the 320x200 canvas: drawn in paint order over bg_color with the
- * clipping of Display() (the sprite's clip_rect when its w is set, else the canvas; 0xFF is transparent). Text and
- * partial opacity (an RGB blend) are not composed; sprites at opacity 0 are left out. Plan 53. */
-void ScriptCutscene::get_used_colours(bool used[256])
+/* The colour indices the visible sprite images leave on the 320x200 canvas: drawn in paint order over bg_color with
+ * the clipping of Display() (the sprite's clip_rect when its w is set, else the canvas; 0xFF is transparent). Text and
+ * partial opacity (an RGB blend) are not composed; sprites at opacity 0 are left out. Plan 53 (split out in plan 58). */
+void ScriptCutscene::compose_indices(uint8 *buf)
 {
-	std::vector<uint8> buf(320 * 200, bg_color);
+	memset(buf, bg_color, 320 * 200);
 
 	for(std::list<CSSprite *>::iterator it = sprite_list.begin(); it != sprite_list.end(); it++)
 	{
@@ -1863,6 +1932,12 @@ void ScriptCutscene::get_used_colours(bool used[256])
 			}
 		}
 	}
+}
+
+void ScriptCutscene::get_used_colours(bool used[256])
+{
+	std::vector<uint8> buf(320 * 200);
+	compose_indices(&buf[0]);
 
 	memset(used, 0, 256 * sizeof(bool));
 	for(uint32 k = 0; k < buf.size(); k++)
