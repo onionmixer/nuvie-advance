@@ -2010,14 +2010,19 @@ local function u6_line_input(img, rx, ry, rxmax, maxlen, echo)
 					colour = 0x3d
 				end
 			end
-			local input = input_poll()
-			if input == SDLK_LEFT then
-				input = 8
-			elseif input == SDLK_RIGHT then
-				input = 0x15
-			end
-			if input ~= nil and input ~= 0 and (input == 8 or input == 13 or input == 27 or input == 0x15
-				or (input >= 0x20 and input <= 0x7e)) then
+			-- [U6 orig] 0x10FE4-0x11052 (plan 84): one getch byte; CR, BS, ESC, space and ctype digits / letters /
+			-- punctuation (0x21-0x7E) end the key read. A 0 is followed at once by its scan code: Left (0x4B) is BS,
+			-- Right (0x4D) is 0x15, other scan codes are dropped. Other bytes (a lone 0x15 = Ctrl-U too) are dropped
+			-- and the blinking goes on.
+			local input = input_getch()
+			if input == 0 then
+				local sc = input_getch()
+				if sc == 0x4b then
+					key = 8
+				elseif sc == 0x4d then
+					key = 0x15
+				end
+			elseif input ~= nil and (input == 8 or input == 13 or input == 27 or (input >= 0x20 and input <= 0x7e)) then
 				key = input
 			end
 		end
