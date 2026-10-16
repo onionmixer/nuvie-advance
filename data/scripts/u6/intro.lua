@@ -2040,6 +2040,63 @@ local function u6_line_input(img, rx, ry, rxmax, maxlen, echo)
 	end
 end
 
+-- [U6 orig] 0x1122B (plan 80): the menu of the portrait screen. rects are {xmin, xmax, ymin, ymax} (both ends in),
+-- keys the letters, both in the same order; returns the 0-based number of the first key or rectangle chosen. A key
+-- (0x217EA / 0x20F95 getch, upper-cased by 0x2240F) is matched first; then a press of the left or right button
+-- returns the first rectangle under the mouse (0x234E7), unless the button was already down on entry and has not
+-- been let go since. A press outside dragged in still counts. getch gives an extended key as 0 and then its scan
+-- code, which is matched like a letter: Down 0x50 'P', Delete 0x53 'S', F7 0x41 'A', F9 0x43 'C'.
+local U6_SDLK_F7 = 64 + 1073741824
+local U6_SDLK_F9 = 66 + 1073741824
+local function u6_menu_select(rects, keys)
+	input_pump()
+	local held = input_mouse_held()
+	while true do
+		canvas_update()
+		input_pump()
+		if not input_mouse_held() then
+			held = false
+		end
+		local input = input_poll()
+		while input == 0 do
+			input = input_poll()
+		end
+		if input ~= nil then
+			if input == SDLK_DOWN then
+				input = 0x50
+			elseif input == 127 then
+				input = 0x53
+			elseif input == U6_SDLK_F7 then
+				input = 0x41
+			elseif input == U6_SDLK_F9 then
+				input = 0x43
+			elseif input >= 0x61 and input <= 0x7a then
+				input = input - 0x20
+			end
+			for i = 1, #keys do
+				if keys[i] == input then
+					return i - 1
+				end
+			end
+		end
+		if input_mouse_held() and not held then
+			local mx = get_mouse_x()
+			local my = get_mouse_y()
+			for i = 1, #rects do
+				local r = rects[i]
+				if mx >= r[1] and mx <= r[2] and my >= r[3] and my <= r[4] then
+					return i - 1
+				end
+			end
+		end
+	end
+end
+
+-- [U6 orig] 0x12FB7-0x13105 (plan 80): S, P, C, A and ESC (Abort's rectangle copied) in 0x58FE..0x5936
+local PORTRAIT_MENU_RECTS = {{0x5e, 0x97, 0x70, 0x7f}, {0x3e, 0x97, 0x81, 0x90}, {0x56, 0x97, 0x92, 0xa1},
+	{0x50, 0x97, 0xa3, 0xb2}, {0x50, 0x97, 0xa3, 0xb2}}
+local PORTRAIT_MENU_KEYS = {0x53, 0x50, 0x43, 0x41, 0x1b} -- ds:0463 "SPTA\27" with [465] = 'C'
+
 local function create_character()
 	music_play("create.m")
 	
@@ -2054,22 +2111,71 @@ local function create_character()
 	name.text = ""
 	local input = nil
 	local gender = 0
-	mouse_cursor_visible(false) -- 0x15614
 
-	-- [U6 orig] 0x1418A: the window x 28-292, y 87-189 filled with 0x31, then (shrunk to x 44-276, y 103-173) the prompt
-	-- centred at y 103 in 0x3D; the first time the window fades in (0x14294)
-	image_print_u6(bg.image, "", 10, 7, 264, 102, 2, 0x3d)
-	image_print_u6(bg.image, "By what name shalt thou be called?", 26, 23, 232, 8, 2, 0x3d)
-	bg.visible = true
-	canvas_set_update_interval(14)
-	u6_palette_fade_in(canvas_used_colours(ACK_X0, ACK_Y0, ACK_X1, ACK_Y1), 0)
-	canvas_set_update_interval(25)
+	-- [U6 orig] 0x13261-0x132F1 (plan 80): vellum1 pictures 3, 0x12, 0x10 and 4 for the portrait screen
+	load_images("vellum1.shp")
+	local new_sex = sprite_new(g_img_tbl[3], 0x5e, 0x70, false)
+	local new_portrait = sprite_new(g_img_tbl[0x12], 0x3e, 0x81, false)
+	local continue = sprite_new(g_img_tbl[0x10], 0x56, 0x92, false)
+	local esc_abort = sprite_new(g_img_tbl[4], 0x50, 0xa3, false)
+	-- [U6 orig] 0x133A4-0x133D5: the montage picture (56 x 64) drawn in the box x 0xC3-0x102, y 0x76-0xAD (64 x 56)
+	-- filled with 0x31, so its last 8 rows are cut
+	local montage_img_tbl = image_load_all("montage.shp")
+	local portrait_num = 0 -- [U6 orig] [5A2E] = 0 at 0x155FB, kept when Abort goes back to the name
+	local avatar = sprite_new(montage_img_tbl[0], 0xc3, 0x76, false)
+	avatar.clip_x = 0xc3
+	avatar.clip_y = 0x76
+	avatar.clip_w = 64
+	avatar.clip_h = 56
+	local first = true
 
 	while true do
-		-- [U6 orig] 0x142DB: the lines from y 119 cleared (to y 175), the name typed at (53, 119), at most 13
-		image_print_u6(bg.image, "", 26, 39, 232, 56, 0, 0x3d)
-		local text = u6_line_input(bg.image, 35, 39, 223, 13, true)
-		if text == nil then
+		mouse_cursor_visible(false) -- 0x15614
+
+		-- [U6 orig] 0x1418A: the window x 28-292, y 87-189 filled with 0x31, then (shrunk to x 44-276, y 103-173) the
+		-- prompt centred at y 103 in 0x3D; the first time ([59B8] = 0) the window fades in (0x14294), later it is
+		-- copied
+		image_print_u6(bg.image, "", 10, 7, 264, 102, 2, 0x3d)
+		image_print_u6(bg.image, "By what name shalt thou be called?", 26, 23, 232, 8, 2, 0x3d)
+		if first then
+			first = false
+			bg.visible = true
+			canvas_set_update_interval(14)
+			u6_palette_fade_in(canvas_used_colours(ACK_X0, ACK_Y0, ACK_X1, ACK_Y1), 0)
+			canvas_set_update_interval(25)
+		end
+
+		local named = false
+		while true do
+			-- [U6 orig] 0x142DB: the lines from y 119 cleared (to y 175), the name typed at (53, 119), at most 13
+			image_print_u6(bg.image, "", 26, 39, 232, 56, 0, 0x3d)
+			local text = u6_line_input(bg.image, 35, 39, 223, 13, true)
+			if text == nil then
+				break
+			end
+			name.text = text
+			-- [U6 orig] 0x14311-0x14340: the name centred at y 119, the gender question at y 135
+			image_print_u6(bg.image, text, 26, 39, 232, 8, 2, 0x3d)
+			image_print_u6(bg.image, "And art thou Male, or Female?", 26, 55, 232, 8, 2, 0x3d)
+			-- [U6 orig] 0x14343-0x14385: one letter at (157, 151) until M or F; ESC goes back to the name
+			local g
+			repeat
+				g = u6_line_input(bg.image, 139, 71, 119, 1, false)
+				if g ~= nil then
+					g = string.upper(g)
+				end
+			until g == nil or g == "M" or g == "F"
+			if g ~= nil then
+				if g == "M" then
+					gender = 1 --male
+				else
+					gender = 0 --female
+				end
+				named = true
+				break
+			end
+		end
+		if not named then
 			-- [U6 orig] 0x15621 / 0x15646-0x156A9: cancelled: the window fades out to colour 0 and is cleared, palette 0
 			-- comes back; the caller fades the menu in again
 			canvas_set_update_interval(14)
@@ -2081,167 +2187,47 @@ local function create_character()
 			canvas_set_update_interval(25)
 			return false
 		end
-		name.text = text
-		-- [U6 orig] 0x14311-0x14340: the name centred at y 119, the gender question at y 135
-		image_print_u6(bg.image, text, 26, 39, 232, 8, 2, 0x3d)
-		image_print_u6(bg.image, "And art thou Male, or Female?", 26, 55, 232, 8, 2, 0x3d)
-		-- [U6 orig] 0x14343-0x14385: one letter at (157, 151) until M or F; ESC goes back to the name
-		local g
-		repeat
-			g = u6_line_input(bg.image, 139, 71, 119, 1, false)
-			if g ~= nil then
-				g = string.upper(g)
-			end
-		until g == nil or g == "M" or g == "F"
-		if g ~= nil then
-			if g == "M" then
-				gender = 1 --male
-			else
-				gender = 0 --female
-			end
-			break
-		end
-	end
-	name.x = 0x10 + (284 - canvas_string_length(name.text)) / 2
-	name.visible = true
-	mouse_cursor_visible(true) -- 0x15629
-	load_images("vellum1.shp")
-	bg.image = g_img_tbl[0]
-	
-	name.y = 0x59
-	
-	image_draw_line(bg.image, 14, 19, 277, 19, 0x48)
-	
-	local new_sex = sprite_new(g_img_tbl[3], 0x5e, 0x70, true)	
-	local new_portrait = sprite_new(g_img_tbl[0x12], 0x3e, 0x81, true)
-	local continue = sprite_new(g_img_tbl[0x10], 0x56, 0x92, true)
-	local esc_abort = sprite_new(g_img_tbl[4], 0x50, 0xa3, true)
-	
-	local montage_img_tbl = image_load_all("montage.shp")
-	local portrait_num = 0
-	local avatar = sprite_new(montage_img_tbl[gender*6+portrait_num], 0xc3, 0x76, true)
-	local button_index = 0
-	local old_button_index = 0
 
-	local sex_highlight = sprite_new(image_new(58, 2), new_sex.x, new_sex.y +14, true)
-	image_draw_line(sex_highlight.image, 0, 0, 59, 0, 248)
-	image_draw_line(sex_highlight.image, 0, 1, 59, 1, 248)
-
-	local portrait_highlight = sprite_new(image_new(90, 2), new_portrait.x, new_portrait.y +14, false)
-	image_draw_line(portrait_highlight.image, 0, 0, 91, 0, 248)
-	image_draw_line(portrait_highlight.image, 0, 1, 91, 1, 248)
-
-	local continue_highlight = sprite_new(image_new(66, 2), continue.x, continue.y +14, false)
-	image_draw_line(continue_highlight.image, 0, 0, 67, 0, 248)
-	image_draw_line(continue_highlight.image, 0, 1, 67, 1, 248)
-
-	local esc_abort_highlight = sprite_new(image_new(72, 2), esc_abort.x, esc_abort.y +14, false)
-	image_draw_line(esc_abort_highlight.image, 0, 0, 73, 0, 248)
-	image_draw_line(esc_abort_highlight.image, 0, 1, 73, 1, 248)
-
-	input = nil
-	local exiting = false
-
-	while input == nil do
-		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			if should_exit(input) == true  or (input == 13 and button_index == 3) then
-				exiting = true
-			end
-			if input == 112 or input == 80 or (input == 13 and button_index == 1) then
-				if portrait_num == 5 then
-					portrait_num = 0
-				else
-					portrait_num = portrait_num + 1
-				end
-				
-				avatar.image = montage_img_tbl[gender*6+portrait_num]
-			elseif input == 115 or input == 83 or (input == 13 and button_index == 0) then
+		mouse_cursor_visible(true) -- 0x15629
+		-- [U6 orig] 0x12FB7(0) (plan 80): the window filled with 0x31 again (the texts go), a line of 0x3D at y 98 from
+		-- x 30 to 291 (0x13158-0x1322D), the name centred in x 30-291 at y 89 (0x13237-0x1325E) and the four pictures
+		image_print_u6(bg.image, "", 10, 7, 264, 102, 2, 0x3d)
+		image_draw_line(bg.image, 12, 18, 275, 18, 0x3d) -- the horizontal line stops before ex - 1: x 12-273
+		image_print_u6(bg.image, name.text, 12, 9, 261, 7, 2, 0x3d)
+		new_sex.visible = true
+		new_portrait.visible = true
+		continue.visible = true
+		esc_abort.visible = true
+		avatar.visible = true
+		local chosen = nil
+		while chosen == nil do
+			-- [U6 orig] 0x133A4: [5A6A] = ([5A46] == 'F' and 0 or 6) + [5A2E]; gender 0 is female
+			avatar.image = montage_img_tbl[gender*6+portrait_num]
+			local k = u6_menu_select(PORTRAIT_MENU_RECTS, PORTRAIT_MENU_KEYS)
+			if k == 0 then
+				-- [U6 orig] 0x12B8F: "Male" <-> "Female"
 				if gender == 0 then
 					gender = 1
 				else
 					gender = 0
 				end
-
-				avatar.image = montage_img_tbl[gender*6+portrait_num]
-			elseif input == 99 or input == 67 or (input == 13 and button_index == 2) then
-				break
-			elseif input == SDLK_UP and button_index > 0 then --up
-				button_index = button_index -1;
-			elseif input == SDLK_DOWN and button_index < 3 then --down
-				button_index = button_index +1;
-			elseif input == 0 then -- FIXME redundant stuff
-				local x = get_mouse_x()
-				if(x < 152) then
-					local y = get_mouse_y()
-					if x > 93 and y > 111 and y < 128 then
-						if gender == 0 then
-							gender = 1
-						else
-							gender = 0
-						end
-						avatar.image = montage_img_tbl[gender*6+portrait_num]
-					elseif x > 61 and y > 128 and y < 145 then
-						if portrait_num == 5 then
-							portrait_num = 0
-						else
-							portrait_num = portrait_num + 1
-						end
-						avatar.image = montage_img_tbl[gender*6+portrait_num]
-					elseif x > 85 and y > 145 and y < 162 then
-						break
-					elseif x > 79 and y > 162 and y < 179 then
-						exiting = true
-					end
-				end
+			elseif k == 1 then
+				portrait_num = (portrait_num + 1) % 6
+			elseif k == 2 then
+				chosen = true
+			else
+				chosen = false
 			end
-			if button_index ~= old_button_index or exiting == true then
-
-				if old_button_index == 0 then
-					sex_highlight.visible = false
-				elseif old_button_index == 1 then
-					portrait_highlight.visible = false
-				elseif old_button_index == 2 then
-					continue_highlight.visible = false
-				else
-					esc_abort_highlight.visible = false
-				end
-
-				if exiting == true then
-					-- until plan 80 (the original goes back to the name): the window fades out like a cancel (plan 79)
-					canvas_set_update_interval(14)
-					u6_palette_fade_out(canvas_used_colours(ACK_X0, ACK_Y0, ACK_X1, ACK_Y1), 0)
-					bg.visible = false
-					name.visible = false
-					new_sex.visible = false
-					new_portrait.visible = false
-					continue.visible = false
-					esc_abort.visible = false
-					avatar.visible = false
-					sex_highlight.visible = false
-					portrait_highlight.visible = false
-					continue_highlight.visible = false
-					esc_abort_highlight.visible = false
-					palette0_restore()
-					canvas_set_update_interval(25)
-					return false
-				end
-
-				if button_index == 0 then
-					sex_highlight.visible = true
-				elseif button_index == 1 then
-					portrait_highlight.visible = true
-				elseif button_index == 2 then
-					continue_highlight.visible = true
-				else
-					esc_abort_highlight.visible = true
-				end
-
-				old_button_index = button_index
-			end
-			input = nil
 		end
+		if chosen then
+			break
+		end
+		-- [U6 orig] 0x13465 returns 0 for A / ESC and 0x15638 goes back to 0x15614: the name again, without a fade
+		new_sex.visible = false
+		new_portrait.visible = false
+		continue.visible = false
+		esc_abort.visible = false
+		avatar.visible = false
 	end
 	-- [U6 orig] 0x15737-0x158BD (plan 73): the screen fades out to colour 0 and is cleared, palette 4 (16 retraces), the
 	-- woods drawn behind and faded in
