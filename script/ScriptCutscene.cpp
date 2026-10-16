@@ -104,6 +104,7 @@ static int nscript_canvas_set_palette(lua_State *L);
 static int nscript_canvas_set_palette_entry(lua_State *L);
 static int nscript_canvas_rotate_palette(lua_State *L);
 static int nscript_canvas_get_palette_entry(lua_State *L);
+static int nscript_canvas_used_colours(lua_State *L);
 static int nscript_canvas_set_update_interval(lua_State *L);
 static int nscript_canvas_set_opacity(lua_State *L);
 static int nscript_canvas_set_solid_bg(lua_State *L);
@@ -120,6 +121,8 @@ static int nscript_get_mouse_x(lua_State *L);
 static int nscript_get_mouse_y(lua_State *L);
 static int nscript_input_poll(lua_State *L);
 static int nscript_input_mouse_held(lua_State *L);
+static int nscript_input_flush_keys(lua_State *L);
+static int nscript_input_pump(lua_State *L);
 
 static int nscript_config_set(lua_State *L);
 
@@ -202,6 +205,9 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
    lua_pushcfunction(L, nscript_canvas_get_palette_entry);
    lua_setglobal(L, "canvas_get_palette_entry");
 
+   lua_pushcfunction(L, nscript_canvas_used_colours);
+   lua_setglobal(L, "canvas_used_colours");
+
    lua_pushcfunction(L, nscript_canvas_set_update_interval);
    lua_setglobal(L, "canvas_set_update_interval");
 
@@ -246,6 +252,12 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
 
    lua_pushcfunction(L, nscript_input_mouse_held);
    lua_setglobal(L, "input_mouse_held");
+
+   lua_pushcfunction(L, nscript_input_flush_keys);
+   lua_setglobal(L, "input_flush_keys");
+
+   lua_pushcfunction(L, nscript_input_pump);
+   lua_setglobal(L, "input_pump");
 
    lua_pushcfunction(L, nscript_config_set);
    lua_setglobal(L, "config_set");
@@ -1041,6 +1053,29 @@ static int nscript_canvas_get_palette_entry(lua_State *L)
 	return 3;
 }
 
+/* canvas_used_colours(): a table of the colour indices the 320x200 canvas shows from its sprite images (see
+ * ScriptCutscene::get_used_colours). [U6 orig] the fades 0x2381D/0x23A16 take every colour in the window. Plan 53. */
+static int nscript_canvas_used_colours(lua_State *L)
+{
+	bool used[256];
+
+	cutScene->get_used_colours(used);
+
+	lua_newtable(L);
+	int n = 1;
+	for(int i = 0; i < 256; i++)
+	{
+		if(used[i])
+		{
+			lua_pushinteger(L, n++);
+			lua_pushinteger(L, i);
+			lua_settable(L, -3);
+		}
+	}
+
+	return 1;
+}
+
 static int nscript_canvas_set_update_interval(lua_State *L)
 {
 	uint16 loop_interval = lua_tointeger(L, 1);
@@ -1221,6 +1256,23 @@ static int nscript_input_mouse_held(lua_State *L)
 {
 	lua_pushboolean(L, (SDL_GetMouseState(NULL, NULL) & (SDL_BUTTON(SDL_BUTTON_LEFT) | SDL_BUTTON(SDL_BUTTON_RIGHT))) != 0);
 	return 1;
+}
+
+/* input_flush_keys(): drops the key presses waiting ([U6 orig] u.exe 0x19A23 empties the BIOS key buffer only);
+ * mouse and other events stay queued. Plan 53. */
+static int nscript_input_flush_keys(lua_State *L)
+{
+	SDL_PumpEvents();
+	SDL_FlushEvent(SDL_KEYDOWN);
+	return 0;
+}
+
+/* input_pump(): updates the mouse state for input_mouse_held without taking any event ([U6 orig] the button wait
+ * 0x171FC-0x1720D leaves the key buffer alone). Plan 53. */
+static int nscript_input_pump(lua_State *L)
+{
+	SDL_PumpEvents();
+	return 0;
 }
 
 static int nscript_config_set(lua_State *L)
@@ -1750,6 +1802,49 @@ void ScriptCutscene::rotate_palette(uint8 idx, uint8 length)
 		memcpy(&palette_shadow[idx * 3], tmp, 3);
 	}
 	screen->rotate_palette(idx, length);
+}
+
+/* The colours the visible sprite images leave on the 320x200 canvas: drawn in paint order over bg_color with the
+ * clipping of Display() (the sprite's clip_rect when its w is set, else the canvas; 0xFF is transparent). Text and
+ * partial opacity (an RGB blend) are not composed; sprites at opacity 0 are left out. Plan 53. */
+void ScriptCutscene::get_used_colours(bool used[256])
+{
+	std::vector<uint8> buf(320 * 200, bg_color);
+
+	for(std::list<CSSprite *>::iterator it = sprite_list.begin(); it != sprite_list.end(); it++)
+	{
+		CSSprite *s = *it;
+		if(!s->visible || s->image == NULL || s->opacity == 0)
+			continue;
+
+		uint16 w, h, hx, hy;
+		s->image->shp->get_size(&w, &h);
+		s->image->shp->get_hot_point(&hx, &hy);
+		unsigned char *data = s->image->shp->get_data();
+		SDL_Rect *cr = s->clip_rect.w != 0 ? &s->clip_rect : &clip_rect;
+		sint32 cx0 = cr->x - x_off, cy0 = cr->y - y_off; // canvas coordinates
+		sint32 cx1 = cx0 + cr->w, cy1 = cy0 + cr->h;
+
+		for(sint32 j = 0; j < h; j++)
+		{
+			sint32 y = s->y - hy + j;
+			if(y < 0 || y >= 200 || y < cy0 || y >= cy1)
+				continue;
+			for(sint32 i = 0; i < w; i++)
+			{
+				sint32 x = s->x - hx + i;
+				if(x < 0 || x >= 320 || x < cx0 || x >= cx1)
+					continue;
+				uint8 p = data[j * w + i];
+				if(p != 0xff)
+					buf[y * 320 + x] = p;
+			}
+		}
+	}
+
+	memset(used, 0, 256 * sizeof(bool));
+	for(uint32 k = 0; k < buf.size(); k++)
+		used[buf[k]] = true;
 }
 
 void ScriptCutscene::get_palette_entry(uint8 idx, uint8 *r, uint8 *g, uint8 *b)

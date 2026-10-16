@@ -475,34 +475,110 @@ local function hide_lounge()
 	g_lounge_tbl["tv"].visible = false
 end
 
+-- [U6 orig] 0x171CA -> 0x171E1 in the lounge (plan 53): a left or right button held is waited out (the key buffer is
+-- left alone, 0x171FC-0x1720D) and counts as input; a digit picks the TV program (0x17165: digit % 7, from its start)
+-- and is no input; a mouse press event (0) is no input; any other key is returned (27 = ESC).
+local function lounge_key()
+	if input_mouse_held() then
+		while input_mouse_held() do
+			canvas_update()
+			input_pump()
+		end
+		return 1
+	end
+	local input = input_poll()
+	if input == nil or input == 0 then
+		return nil
+	end
+	if input >= 0x30 and input <= 0x39 then
+		g_tv_cur_program = (input - 0x30) % 7 + 1
+		g_tv_cur_pos = 1
+		return nil
+	end
+	return input
+end
+
+-- [U6 orig] 0x198E1 (plan 53): the screen fades out to colour 0 and the buffers are cleared. The palette write that
+-- follows (0x11309, ds:4A40) is left to main_menu_load.
+local function lounge_escape()
+	canvas_set_update_interval(14)
+	u6_palette_fade_out(canvas_used_colours(), 0)
+	canvas_hide_all_sprites()
+	canvas_set_update_interval(25)
+end
+
+-- [U6 orig] 0x17EAD-0x17F83 runs [6836]/400 rounds before the first text; [6836] counts busy loops in one timer tick
+-- (0x248DE) and is not clamped here. 50 is [6836] = 20000, the fast end that plan 23 took for 0x17980. A round is one
+-- TV step, two nuvie updates (display_lounge runs the TV every other update).
+local LOUNGE_DELAY_ROUNDS = 50
+
+-- [U6 orig] the text rounds 0x17F86-0x18023 / 0x1804B-0x180E8: until 0x171CA gives something; ESC goes to 0x198E1
+local function lounge_wait_text()
+	local input = nil
+	while input == nil do
+		display_lounge()
+		canvas_update()
+		input = lounge_key()
+	end
+	if input == 27 then
+		lounge_escape()
+		return false
+	end
+	return true
+end
+
 local function lounge_sequence()
 
 	load_lounge()
 
 	canvas_set_palette("palettes.int", 1)
 
-	--for i=0,0xff do
-		--display_lounge()
-		--canvas_update()
-	--end
+	-- [U6 orig] 0x17DB7-0x17E5B (plan 53): TV program 2 from its start (0x17165(2)); text 0 is only prepared and its
+	-- key buffer emptied (0x19A0B(0)); image 0, 0xD and the clock fade in from colour 0 (0x2381D). The finger 0xE is
+	-- drawn only in a round whose TV step ended in static (ds:606E), so it starts hidden.
+	g_tv_cur_program = 3
+	g_tv_cur_pos = 1
+	g_lounge_tbl.finger.visible = false
+	display_clock()
+	input_flush_keys()
+	canvas_set_update_interval(14)
+	u6_palette_fade_in(canvas_used_colours(), 0)
+	canvas_set_update_interval(25)
+
+	-- [U6 orig] 0x17E9F: one key check; only ESC counts
+	if lounge_key() == 27 then
+		lounge_escape()
+		return false
+	end
+
+	-- [U6 orig] 0x17EAD-0x17F83: the rounds before the first text, without the text box; input ends them early
+	local input = nil
+	local i
+	for i = 1, LOUNGE_DELAY_ROUNDS * 2 do
+		display_lounge()
+		canvas_update()
+		input = lounge_key()
+		if input ~= nil then
+			break
+		end
+	end
+	if input == 27 then
+		lounge_escape()
+		return false
+	end
+
 	local scroll_img = image_load("blocks.shp", 1)
 	local scroll = sprite_new(scroll_img, 1, 0x9f, true)
 
 	local x, y = image_print(scroll_img, "Upon your world, five seasons have passed since your ", 8, 312, 8, 10, 0x3e)
 	image_print(scroll_img, "triumphant homecoming from Britannia.", 8, 312, x, y, 0x3e)
 
-	local input = input_poll()
-
-	while input == nil do
-		display_lounge()
-		canvas_update()
-		input = input_poll()
-	end
-	
-	if should_exit(input) then
+	if lounge_wait_text() == false then
 		return false
 	end
-	
+	-- [U6 orig] 0x18030-0x1803E and 0x19A0B(1) empty the key buffer
+	input_flush_keys()
+
 	scroll_img = image_load("blocks.shp", 2)
 	x, y = image_print(scroll_img, "You have traded the Avatar's life of peril and adventure ", 7, 310, 7, 8, 0x3e)
 	x, y = image_print(scroll_img, "for the lonely serenity of a world at peace. But ", 7, 310, x, y, 0x3e)
@@ -513,17 +589,11 @@ local function lounge_sequence()
 	scroll.x = 1
 	scroll.y = 0x98
 
-	input = input_poll()
-
-	while input == nil do
-		display_lounge()
-		canvas_update()
-		input = input_poll()
-	end
-	
-	if should_exit(input) then
+	if lounge_wait_text() == false then
 		return false
 	end
+	-- [U6 orig] 0x19A0B(2) empties the key buffer
+	input_flush_keys()
 
 	scroll_img = image_load("blocks.shp", 0)
 	image_print(scroll_img, "Outside, a chill wind rises...", 39, 200, 39, 8, 0x3e)
@@ -1220,6 +1290,11 @@ canvas_set_palette("palettes.int", 1)
 canvas_set_update_interval(14)
 -- [U6 orig] 0x11371 saves the palette with a retrace every 16 colours (0x17AC5); 0x1133D restores it the same way
 logo_retraces(16)
+-- [U6 orig] 0x17AD4: a key check before the logos; ESC leaves through 0x19943 with nothing drawn (plan 53)
+if logo_key() then
+	canvas_set_update_interval(25)
+	return
+end
 
 -- [U6 orig] 0x17BB5-0x17DB4 (plan 52): each logo fades in from colour 0 (0x2381D), holds 50 retraces and fades out to
 -- colour 0 (0x23A16); then the screen is cleared and the palette restored. The original draws 0x46 into the back
