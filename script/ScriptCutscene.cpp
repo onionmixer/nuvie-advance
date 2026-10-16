@@ -105,6 +105,7 @@ static int nscript_canvas_set_palette_entry(lua_State *L);
 static int nscript_canvas_rotate_palette(lua_State *L);
 static int nscript_canvas_get_palette_entry(lua_State *L);
 static int nscript_canvas_used_colours(lua_State *L);
+static int nscript_canvas_timer_rotate_palette(lua_State *L);
 static int nscript_canvas_set_update_interval(lua_State *L);
 static int nscript_canvas_set_opacity(lua_State *L);
 static int nscript_canvas_set_solid_bg(lua_State *L);
@@ -207,6 +208,9 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
 
    lua_pushcfunction(L, nscript_canvas_used_colours);
    lua_setglobal(L, "canvas_used_colours");
+
+   lua_pushcfunction(L, nscript_canvas_timer_rotate_palette);
+   lua_setglobal(L, "canvas_timer_rotate_palette");
 
    lua_pushcfunction(L, nscript_canvas_set_update_interval);
    lua_setglobal(L, "canvas_set_update_interval");
@@ -1053,6 +1057,19 @@ static int nscript_canvas_get_palette_entry(lua_State *L)
 	return 3;
 }
 
+/* canvas_timer_rotate_palette(idx, len): turns entries idx..idx+len-1 (the last one to the front) on every second
+ * BIOS tick from now on, as u.exe's INT 1Ch callback 0x1744C does for 0x90-0x9F in the stones scene; len 0 stops it.
+ * Plan 56. */
+static int nscript_canvas_timer_rotate_palette(lua_State *L)
+{
+	uint8 idx = lua_tointeger(L, 1);
+	uint8 len = lua_tointeger(L, 2);
+
+	cutScene->set_timer_palette_rotation(idx, len);
+
+	return 0;
+}
+
 /* canvas_used_colours(): a table of the colour indices the 320x200 canvas shows from its sprite images (see
  * ScriptCutscene::get_used_colours). [U6 orig] the fades 0x2381D/0x23A16 take every colour in the window. Plan 53. */
 static int nscript_canvas_used_colours(lua_State *L)
@@ -1367,6 +1384,11 @@ ScriptCutscene::ScriptCutscene(GUI *g, Configuration *cfg, SoundManager *sm) : G
 	rotate_game_palette = false;
 	palette = NULL;
 	memset(palette_shadow, 0, sizeof(palette_shadow));
+	timer_rot_idx = 0;
+	timer_rot_len = 0;
+	timer_rot_start = 0;
+	timer_rot_ticks = 0;
+	timer_rot_toggle = 0;
 }
 
 ScriptCutscene::~ScriptCutscene()
@@ -1847,6 +1869,15 @@ void ScriptCutscene::get_used_colours(bool used[256])
 		used[buf[k]] = true;
 }
 
+void ScriptCutscene::set_timer_palette_rotation(uint8 idx, uint8 length)
+{
+	timer_rot_idx = idx;
+	timer_rot_len = length;
+	timer_rot_start = SDL_GetTicks();
+	timer_rot_ticks = 0;
+	timer_rot_toggle = 0; // [U6 orig] ds:1308 starts at 0: the first tick turns the palette
+}
+
 void ScriptCutscene::get_palette_entry(uint8 idx, uint8 *r, uint8 *g, uint8 *b)
 {
 	*r = palette_shadow[idx*3];
@@ -1889,6 +1920,21 @@ void ScriptCutscene::update()
 	  {
 	    palette->rotatePalette();
 	  }
+	}
+
+	// [U6 orig] the INT 1Ch rotation (plan 56): BIOS ticks of 65536 / 1193182 s since it was started, every one that
+	// finds the toggle at 0 turns the palette (0x1744C); all ticks due are caught up before drawing
+	if(timer_rot_len > 0)
+	{
+		Uint64 elapsed = (Uint64)(SDL_GetTicks() - timer_rot_start);
+		uint32 ticks = (uint32)(elapsed * 1193182 / 65536 / 1000);
+		while(timer_rot_ticks < ticks)
+		{
+			timer_rot_ticks++;
+			if(timer_rot_toggle == 0)
+				rotate_palette(timer_rot_idx, timer_rot_len);
+			timer_rot_toggle ^= 1;
+		}
 	}
 	gui->Display();
 	screen->preformUpdate();

@@ -523,6 +523,8 @@ local function intro_escape()
 	u6_palette_fade_out(canvas_used_colours(), 0)
 	canvas_hide_all_sprites()
 	canvas_set_update_interval(25)
+	-- [U6 orig] 0x19955 stops the INT 1Ch palette rotation after the fade (plan 56)
+	canvas_timer_rotate_palette(0, 0)
 end
 
 -- [U6 orig] 0x17EAD-0x17F83 runs [6836]/400 rounds before the first text; [6836] counts busy loops in one timer tick
@@ -1010,20 +1012,10 @@ local function window_sequence()
 	return true
 end
 
-local function stones_rotate_palette()
-	if g_pal_counter == 4 then
-		canvas_rotate_palette(144, 16)
-		g_pal_counter = 0
-	else
-		g_pal_counter = g_pal_counter + 1
-	end
-end
-
 local function stones_update()
 	local input = input_poll()
 
 	while input == nil do
-		stones_rotate_palette()
 		canvas_update()
 		input = input_poll()
 		if input ~= nil then
@@ -1038,11 +1030,9 @@ local function stones_shake_moongate()
 	local input = input_poll()
 
 	while input == nil do
-		stones_rotate_palette()
 		g_stones_tbl["moon_gate"].x = 0x7c + math.random(0, 1)
 		g_stones_tbl["moon_gate"].y = 5 + math.random(0, 3)
 		canvas_update()
-		stones_rotate_palette()
 		g_stones_tbl["moon_gate"].x = 0x7c + math.random(0, 1)
 		g_stones_tbl["moon_gate"].y = 5 + math.random(0, 3)
 		canvas_update()
@@ -1058,6 +1048,10 @@ end
 g_pal_counter = 0
 
 g_stones_tbl = {}
+
+-- [U6 orig] the stones scene steps, fast end of mode 0x13 (plan 56): the hand calib(4, 10), the gate calib(2, 8)
+local STONES_HAND_STEP = 4
+local STONES_GATE_STEP = 2
 
 local function stones_sequence()
 
@@ -1076,92 +1070,177 @@ local function stones_sequence()
 	g_stones_tbl["moon_gate"].clip_h = 0x66
 	g_stones_tbl["avatar"] = sprite_new(g_img_tbl[7], -2, 0x12, false)
 
+	-- [U6 orig] 0x18A5C-0x18B05 (plan 56): palette 3, a key check (ESC ends), text 9 prepared (the key buffer
+	-- emptied), image 0 fades in from colour 0, a key check, then the INT 1Ch palette rotation 0x1744C starts
+	if intro_key() == 27 then
+		intro_escape()
+		return false
+	end
+
 	local scroll_img = image_load("blocks.shp", 2)
-	local scroll = sprite_new(scroll_img, 1, 0xc, true)
+	local scroll = sprite_new(scroll_img, 1, 0xc, false)
 
 	local x, y = image_print(scroll_img, "Near the stones, the smell of damp, blasted earth hangs ", 7, 303, 7, 8, 0x3e)
 	x, y = image_print(scroll_img, "in the air. In a frozen moment of lightning-struck ", 7, 303, x, y, 0x3e)
 	x, y = image_print(scroll_img, "daylight, you glimpse a tiny obsidian stone in the ", 7, 303, x, y, 0x3e)
 	x, y = image_print(scroll_img, "midst of the circle!", 7, 303, x, y, 0x3e)
-	
-	fade_in()
+	input_flush_keys()
 
-	if stones_update() == true then
+	canvas_set_update_interval(14)
+	u6_palette_fade_in(canvas_used_colours(), 0)
+	canvas_set_update_interval(25)
+	if intro_key() == 27 then
+		intro_escape()
 		return false
 	end
-	
-	g_stones_tbl["stone_cover"].visible = true
-	g_stones_tbl["hand"].visible = true
-	
+	canvas_timer_rotate_palette(0x90, 16)
+
+	-- [U6 orig] 0x18B08-0x18B46: three frames without the text, input ends them early
+	local input = nil
+	local i
+	for i = 1, 3 do
+		canvas_update()
+		input = intro_key()
+		if input ~= nil then
+			break
+		end
+	end
+	if input == 27 then
+		intro_escape()
+		return false
+	end
+
+	-- [U6 orig] 0x18B49-0x18B82: text 9 until input
+	scroll.visible = true
+	input = nil
+	while input == nil do
+		canvas_update()
+		input = intro_key()
+	end
+	if input == 27 then
+		intro_escape()
+		return false
+	end
+
+	-- [U6 orig] 0x18BE2-0x18CF4: text 10; the hand rises from 0xC7 to 0x54 over the stone cover, input jumps to 0x54
 	scroll_img = image_load("blocks.shp", 0)
 	image_print(scroll_img, "Wondering, you pick it up....", 8, 234, 0x2a, 8, 0x3e)
 	scroll.image = scroll_img
 	scroll.x = 0x21
 	scroll.y = 0x1e
-	
-	local i
-	for i=0xc7,0x54,-2  do
-		--		display_stones()
-		g_stones_tbl["hand"].y = i
+	input_flush_keys()
+	g_stones_tbl["stone_cover"].visible = true
+	g_stones_tbl["hand"].visible = true
+
+	local si = 0xc7
+	while true do
+		g_stones_tbl["hand"].y = si
 		canvas_update()
-		local input = input_poll()
-		if input ~= nil and should_exit(input) then
+		local last = (si == 0x54)
+		input = intro_key()
+		if input == 27 then
+			intro_escape()
 			return false
+		end
+		if last then
+			break
+		end
+		if input ~= nil then
+			si = STONES_HAND_STEP + 0x54
+		end
+		si = si - STONES_HAND_STEP
+		if si <= 0x54 then
+			si = 0x54
 		end
 	end
 
-	if stones_update() == true then
-		return false
+	-- [U6 orig] 0x18CF7-0x18D08: text 11 is prepared (the key buffer emptied) but not shown yet; the screen stays until
+	-- input. ESC is not checked here: the flag stays and the first gate frame is drawn before the scene ends.
+	local text11 = image_load("blocks.shp", 1)
+	x, y = image_print(text11, "...and from the heart of the stones, a softly glowing door ", 7, 303, 7, 10, 0x3e)
+	image_print(text11, "ascends in silence!", 7, 303, x, y, 0x3e)
+	input_flush_keys()
+	input = nil
+	while input == nil do
+		canvas_update()
+		input = intro_key()
 	end
-	
+	local esc = (input == 27)
+
+	-- [U6 orig] 0x18D0A-0x18DFD: image 5, the gate cover, the hand at 0x54; the gate rises from 0x65 to 6 clipped to
+	-- rows 0-0x65; input jumps to 6
 	g_stones_tbl["bg"].image = g_img_tbl[5]
 	g_stones_tbl["stone_cover"].visible = false
 	g_stones_tbl["gate_cover"].visible = true
-	
-	scroll_img = image_load("blocks.shp", 1)
-	x, y = image_print(scroll_img, "...and from the heart of the stones, a softly glowing door ", 7, 303, 7, 10, 0x3e)
-	image_print(scroll_img, "ascends in silence!", 7, 303, x, y, 0x3e)
-	scroll.image = scroll_img
+	g_stones_tbl["hand"].y = 0x54
+	g_stones_tbl["moon_gate"].visible = true
+	scroll.image = text11
 	scroll.x = 0x1
 	scroll.y = 0xa0
-	
-	g_stones_tbl["moon_gate"].visible = true
 
-	for i=0x64,0x5,-1  do
-		--		display_stones()
-		stones_rotate_palette()
-		g_stones_tbl["moon_gate"].y = i
+	si = 0x65
+	while true do
+		g_stones_tbl["moon_gate"].y = si
 		canvas_update()
-		local input = input_poll()
-		if input ~= nil and should_exit(input) then
+		local last = (si == 6)
+		input = intro_key()
+		if input == 27 or esc then
+			intro_escape()
 			return false
+		end
+		if last then
+			break
+		end
+		if input ~= nil then
+			si = STONES_GATE_STEP + 6
+		end
+		si = si - STONES_GATE_STEP
+		if si <= 6 then
+			si = 6
 		end
 	end
 
-	for i=0x54,0xc7,2  do
-		--		display_stones()
-		stones_rotate_palette()
-		g_stones_tbl["hand"].y = i
+	-- [U6 orig] 0x18E00-0x18EEB: the gate at 5, the hand goes down from 0x54 to 0xCC; input jumps to 0xCC. No ESC check
+	-- here: ESC only ends the descent and the scene ends after the next input (0x18EEE-0x18EFD).
+	g_stones_tbl["moon_gate"].y = 5
+	si = 0x54
+	while true do
+		g_stones_tbl["hand"].y = si
 		canvas_update()
-		local input = input_poll()
-		if input ~= nil and should_exit(input) then
-			return false
+		local last = (si == 0xcc)
+		input = intro_key()
+		if input == 27 then
+			esc = true
+		end
+		if last then
+			break
+		end
+		if input ~= nil then
+			si = 0xcc - STONES_HAND_STEP
+		end
+		si = si + STONES_HAND_STEP
+		if si >= 0xcc then
+			si = 0xcc
 		end
 	end
-	
-	g_stones_tbl["hand"].visible = false
-	
-	if stones_update() == true then
+
+	-- [U6 orig] 0x18EEE-0x18EFD: the screen stays until input (the hand is below the screen); then ESC ends
+	input = nil
+	while input == nil do
+		canvas_update()
+		input = intro_key()
+	end
+	if input == 27 or esc then
+		intro_escape()
 		return false
 	end
-	
+
 	g_stones_tbl["hand"].image = g_img_tbl[6]
 	g_stones_tbl["hand"].x = 0x9b
 	g_stones_tbl["hand"].visible = true
 	scroll.visible = false
 	
 	for i=0xc7,0x44,-2  do
-		stones_rotate_palette()
 		g_stones_tbl["hand"].y = i
 		g_stones_tbl["bg"].y = g_stones_tbl["bg"].y - 1
 		g_stones_tbl["gate_cover"].y = g_stones_tbl["gate_cover"].y - 1
@@ -1189,7 +1268,6 @@ local function stones_sequence()
 	scroll.visible = false
 	
 	for i=0x44,0xc7,2  do
-		stones_rotate_palette()
 		g_stones_tbl["hand"].y = i
 		g_stones_tbl["bg"].y = g_stones_tbl["bg"].y + 1
 		g_stones_tbl["gate_cover"].y = g_stones_tbl["gate_cover"].y + 1
@@ -1247,7 +1325,6 @@ local function stones_sequence()
 		local j
 		for j=0,4 do
 			canvas_update()
-			stones_rotate_palette()
 			g_stones_tbl["moon_gate"].x = 0x7c + math.random(0, 1)
 			g_stones_tbl["moon_gate"].y = 5 + math.random(0, 3)
 		end
@@ -1263,7 +1340,6 @@ local function stones_sequence()
 	
 	for i=0xff,0,-3 do
 		canvas_update()
-		stones_rotate_palette()
 		g_stones_tbl["moon_gate"].x = 0x7c + math.random(0, 1)
 		g_stones_tbl["moon_gate"].y = 5 + math.random(0, 3)
 		
@@ -1280,7 +1356,6 @@ local function stones_sequence()
 	g_stones_tbl["moon_gate"].x = 0x7c
 	
 	for i=0x5,0x64,1  do
-		stones_rotate_palette()
 		g_stones_tbl["moon_gate"].y = i
 		canvas_update()
 		local input = input_poll()
@@ -3480,6 +3555,8 @@ end
 
 play()
 fade_out()
+-- [U6 orig] 0x19955: the stones' INT 1Ch palette rotation stops after the closing fade (plan 56)
+canvas_timer_rotate_palette(0, 0)
 
 g_img_tbl = nil
 g_clock_tbl = nil

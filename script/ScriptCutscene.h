@@ -131,6 +131,12 @@ private:
 	bool solid_bg;
 	bool rotate_game_palette;
 	uint8 palette_shadow[0x300]; // [U6 orig] the palette as set through this cutscene, for the u.exe fades (plan 52)
+	// [U6 orig] u.exe's INT 1Ch palette rotation 0x1744C (plan 56): entries timer_rot_idx.. turn every second BIOS tick
+	uint8 timer_rot_idx;
+	uint8 timer_rot_len;
+	uint32 timer_rot_start;
+	uint32 timer_rot_ticks;
+	uint8 timer_rot_toggle;
 
 public:
 	ScriptCutscene(GUI *g, Configuration *cfg, SoundManager *sm);
@@ -150,6 +156,7 @@ public:
 	void rotate_palette(uint8 idx, uint8 length);
 	void get_palette_entry(uint8 idx, uint8 *r, uint8 *g, uint8 *b);
 	void get_used_colours(bool used[256]);
+	void set_timer_palette_rotation(uint8 idx, uint8 length);
 	void set_screen_opacity(uint8 new_opacity);
 	void enable_game_palette_rotation(bool val) { rotate_game_palette = val; }
 
