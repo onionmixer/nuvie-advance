@@ -34,6 +34,8 @@
 
 #ifdef HAVE_JOYSTICK_SUPPORT
 #include "Keys.h"
+#include "Game.h"
+#include "Event.h"
 #endif
 
 const int GUI::mouseclick_delay = 300; /* SB-X */
@@ -250,6 +252,14 @@ GUI:: HandleEvent(SDL_Event *event)
 	RightEventSave right_save;
 
 	right_event_begin(event, right_save); // before any routing: drags, blocks and locks still count the press
+	// [U6 orig] a key read drops the mouse walk target ds:04C6/04C8 (0x16464-0x1646E), whichever widget takes the
+	// key; modifier keys alone are no BIOS key (plans 47, 48)
+	if(event->type == SDL_KEYDOWN && !(event->key.keysym.sym >= SDLK_LCTRL && event->key.keysym.sym <= SDLK_RGUI))
+	{
+		Game *game = Game::get_game();
+		if(game && game->get_game_type() == NUVIE_GAME_U6 && game->get_event())
+			game->get_event()->u6_walk_target_reset();
+	}
 
   if(screen_scale_factor != 1)
     {

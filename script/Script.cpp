@@ -249,6 +249,7 @@ static int nscript_u6_selftest_rstate(lua_State *L);
 static int nscript_u6_selftest_walk(lua_State *L);
 static int nscript_u6_selftest_walk_probe(lua_State *L);
 static int nscript_u6_selftest_walk_set(lua_State *L);
+static int nscript_u6_selftest_gui_key(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
 
@@ -858,6 +859,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_walk_probe");
       lua_pushcfunction(L, nscript_u6_selftest_walk_set);
       lua_setglobal(L, "u6_selftest_walk_set");
+      lua_pushcfunction(L, nscript_u6_selftest_gui_key);
+      lua_setglobal(L, "u6_selftest_gui_key");
    }
 
    lua_pushcfunction(L, nscript_player_set_actor);
@@ -3560,6 +3563,22 @@ static int nscript_u6_selftest_walk_set(lua_State *L)
 	game->get_player()->set_u6_walk_blocked(lua_toboolean(L, 2));
 	game->get_event()->u6_walk_target_reset();
 	return 0;
+}
+
+/* u6_selftest_gui_key(which): a KEYDOWN through GUI::HandleEvent ("scroll" = Scroll Lock, "shift" = left Shift),
+ * then the walk target ds:04C6/04C8 (plan 48). Registered only with U6_SELFTEST. */
+static int nscript_u6_selftest_gui_key(lua_State *L)
+{
+	std::string which = luaL_checkstring(L, 1);
+	SDL_Event e;
+	memset(&e, 0, sizeof(e));
+	e.type = SDL_KEYDOWN;
+	e.key.keysym.sym = (which == "shift") ? SDLK_LSHIFT : SDLK_SCROLLLOCK;
+	GUI::get_gui()->HandleEvent(&e);
+	Event *event = Game::get_game()->get_event();
+	lua_pushinteger(L, event->u6_tx);
+	lua_pushinteger(L, event->u6_ty);
+	return 2;
 }
 
 /* u6_selftest_press_dir(rx, ry): Event::u6_press_dir (0x146A9, plan 37), for comparing it with the Python port.

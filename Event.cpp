@@ -220,9 +220,6 @@ bool Event::update() {
 }
 
 bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
-  // [U6 orig] a key read drops the mouse walk target (0x16464-0x1646E); modifier keys are no BIOS key (plan 47)
-  if (game->get_game_type() == NUVIE_GAME_U6 && !(event->key.keysym.sym >= SDLK_LCTRL && event->key.keysym.sym <= SDLK_RGUI))
-    u6_walk_target_reset();
   // when casting the magic class will handle keyboard events
   if (mode == KEYINPUT_MODE) {
     SDL_Keycode sym = event->key.keysym.sym;
