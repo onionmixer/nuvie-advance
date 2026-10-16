@@ -159,6 +159,7 @@ set(SOURCE_FILES
     data/scripts/u6/ending.lua
     data/scripts/u6/init.lua
     data/scripts/u6/intro.lua
+    data/scripts/u6/intro_gypsy.lua
     data/scripts/u6/magic.lua
     data/scripts/u6/player.lua
     data/scripts/u6/usecode.lua

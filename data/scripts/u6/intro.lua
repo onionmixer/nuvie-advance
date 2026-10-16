@@ -640,8 +640,12 @@ end
 -- waited out without drawing (the frame shown stays), then the pointer picks 'A' (x 0x116-0x125) or 'B' (x 0x127-0x136,
 -- y 0xAE-0xBC both, edges included) or 1; a key read after that wins: a-z upper-cased, an extended key 0 (getch gives 0
 -- first). Digits are plain keys here (not 0x171E1).
-local function gypsy_wait()
+local function gypsy_wait(redraw)
 	while true do
+		-- [U6 orig] 0x14F0E-0x14F19: the scene drawn again each time round (plan 75)
+		if redraw ~= nil then
+			redraw()
+		end
 		canvas_update()
 		input_pump()
 		local result = nil
@@ -1830,357 +1834,84 @@ local function shuffle_question_tbl(shuffle_len)
 	
 end
 
-local function gypsy_start_pouring(vial_num, vial_level)	
-	local pour_img_tbl = 
-	{
-	 0x2B, 0x43, 0x56, 0x6B, 0x24, 0x74, 0x19, 0x2C,
-	 0x2C, 0x44, 0x57, 0x6C, 0x23, 0x73, 0x18, 0x2B,
-	 0x2E, 0x45, 0x58, 0x6D, 0x22, 0x72, 0x17, 0x2A,
-	}
-	
-	if vial_level <= 3 and vial_level > 0 then
-		g_gypsy_tbl["pour"].visible = true
-		local img1 = pour_img_tbl[(3 - vial_level) * 8 + vial_num]
-		--io.stderr:write("pour: "..vial_level.." img1="..img1.."vial_num="..vial_num.."\n")
-		if vial_num > 6 then
-			img1 = img1 + 9
-		else
-			img1 = img1 + 0x42
-		end
-		
-		g_gypsy_tbl["pour"].image = g_gypsy_img_tbl[img1]
-		
-		local pour_y_tbl = {0x32, 0x37, 0x40}
-		g_gypsy_tbl["pour"].y = pour_y_tbl[3 - vial_level + 1] - 20
-		
-		local pour_x_tbl =
-		{
-		 0x92, 0x92, 0x92, 0x92, 0x0A9, 0x0A9, 0x0A9, 0x0A9,
-		 0x91, 0x91, 0x91, 0x91, 0x0A9, 0x0A9, 0x0A9, 0x0A9,
-		 0x94, 0x94, 0x94, 0x94, 0x0AA, 0x0AA, 0x0AA, 0x0AA,
-		}
-		
-		g_gypsy_tbl["pour"].x = pour_x_tbl[(3 - vial_level) * 8 + vial_num]
-	end
-	
+-- [U6 orig] the gypsy scene's drawing, 0x14758 / 0x150A0 (plan 75): a pure module checked against u.exe under Unicorn
+-- (tools/compare/u6_gypsy_check.py); its draw lists are shown with a pool of sprites
+local gypsy_scene = nuvie_load("u6/intro_gypsy.lua")()
+
+-- the jar liquid until plan 76 ports 0x143EC: one step for each stripe 0x1439B adds (once a pour)
+local function gypsy_jar_step(v)
 	g_gypsy_tbl["jar_level"] = g_gypsy_tbl["jar_level"] + 1
-	
 	g_gypsy_tbl["jar_liquid"].visible = true
 	g_gypsy_tbl["jar_liquid"].image = g_gypsy_img_tbl[8 + g_gypsy_tbl["jar_level"]]
 	g_gypsy_tbl["jar_liquid"].y = g_gypsy_tbl["jar_liquid"].y - 1
-
-	local vial_colors = {239, 14, 231, 103, 228, 5, 15, 219}
-	
-	image_bubble_effect_add_color(vial_colors[vial_num])
+	local vial_colors = {239, 14, 231, 103, 228, 5, 15, 219} -- [U6 orig] ds:06A7 (VGA)
+	image_bubble_effect_add_color(vial_colors[v + 1])
 	g_gypsy_tbl["bubble_counter"] = 0
-
 end
 
-local function gypsy_stop_pouring()
-	g_gypsy_tbl["pour"].visible = false
-end
-
-local function gypsy_vial_anim_liquid(img_num, vial_num, vial_level, hand_x, hand_y)
-
-	--io.stderr:write(img_num..", "..vial_num..", "..vial_level..", "..hand_x..", "..hand_y.."\n")
-	
-	if vial_level == 3 then
-		vial_level = 2
+-- shows a draw list (the events since the background, gypsy 0 at (0, -20) being the background sprite): the draws
+-- before the jar go to pool A, the jar and the stream to pool B (the jar liquid sprite lies between them, as the
+-- original draws its bubbles there)
+local function gypsy_render(list)
+	local a, b = g_gypsy_tbl["pool_a"], g_gypsy_tbl["pool_b"]
+	local na, nb = 0, 0
+	local start = 1
+	local i
+	for i = 1, #list do
+		local e = list[i]
+		if e[1] == "draw" and e[2] == 0 and e[3] == 0 and e[4] == -20 then
+			start = i + 1
+		end
 	end
-	
-	if vial_level <= 0 then
-		g_gypsy_tbl["vial_liquid"][vial_num].visible = false
-		return
-	end
-	
-	local si = 0
-	if img_num == 0xf then return end
-
-
-	if img_num > 0xf then
-		if img_num == 0x12 then
-			si = 1
-		else
-			if img_num > 0x12 then
-				if img_num == 0x25 then return end
-				if img_num == 0x2e then
-					si = 2
-				end
+	local after_jar = false
+	for i = start, #list do
+		local e = list[i]
+		if e[1] == "draw" then
+			if e[2] == 16 and e[3] == 0x8e then
+				after_jar = true
+			end
+			local spr
+			if after_jar then
+				nb = nb + 1
+				spr = b[nb]
 			else
-				if img_num == 0x10 then
-					si = 2
-				else
-					if img_num == 0x11 then
-						si = 0
-					end
-				end
+				na = na + 1
+				spr = a[na]
 			end
-		end
-
-	else
-
-		img_num = img_num - 9
-		if img_num == 0 then
-			si = 0
-		elseif img_num == 1 then
-			si = 1
-		elseif img_num >= 2 and img_num <= 5 then
-			si = 3
-		end
-
-	end
-
-	local vial_liquid_tbl = { 
-	0x3A, 0x4F, 0x64, 0x7C, 0x28, 0x7E, 0x20, 0x34,
-	0x36, 0x4B, 0x60, 0x76, 0x26, 0x78, 0x1C, 0x30,
-	0x36, 0x4B, 0x60, 0x76, 0x26, 0x78, 0x1C, 0x30,
-	0x3C, 0x51, 0x66, 0x7F, 0x14, 0x5F, 0x22, 0x36,
-	0x38, 0x4D, 0x62, 0x79, 0x27, 0x7B, 0x1E, 0x32,
-	0x38, 0x4D, 0x62, 0x79, 0x27, 0x7B, 0x1E, 0x32,
-	0x40, 0x53, 0x68, 0x81, 0x29, 0x83, 0x24, 0x38,
-	0x40, 0x53, 0x68, 0x81, 0x29, 0x83, 0x24, 0x38,
-	0x40, 0x53, 0x68, 0x81, 0x29, 0x83, 0x24, 0x38,
-	0x0, 0x3, 0x6, 0x9, 0x16, 0x19, 0x1C, 0x1F,
-	0x1, 0x4, 0x7, 0x0A, 0x17, 0x1A, 0x1D, 0x20,
-	0x2, 0x5, 0x8, 0x0B, 0x18, 0x1B, 0x1E, 0x21
-	}
-
-	local img_offset
-	
-	if vial_num > 6 and si ~= 3 then
-		img_offset = 9
-	else
-		img_offset = 0x42
-	end
-	
-	--io.stderr:write("si ="..si.."\n")
-	
-	if vial_level > 0 and vial_level < 3 then
-		--vial_liquid_tbl[vial_level * 2 + si * 24 + vial_num] + img_offset
-		local img_idx = vial_liquid_tbl[(vial_level-1) * 8 + si * 24 + vial_num]
-		g_gypsy_tbl["vial_liquid"][vial_num].image = g_gypsy_img_tbl[img_idx + img_offset]
-		
-		local hand_y_tbl = {0x1B, 0x13, 0x13, 0x16, 0x0E, 0x0E, 0x0E, 0x0E, 0x0E, 0x0B, 0x0B, 0x0B}
-		g_gypsy_tbl["vial_liquid"][vial_num].y = hand_y + hand_y_tbl[si * 3 + vial_level] - 20
-		
-		local hand_x_tbl =
-		{
-		0x4, 0x4, 0x4, 0x4, 0x14, 0x14, 0x14, 0x14,
-		0x4, 0x4, 0x4, 0x4, 0x13, 0x13, 0x13, 0x13,
-		0x4, 0x4, 0x4, 0x4, 0x13, 0x13, 0x13, 0x13,
-		0x4, 0x4, 0x4, 0x4, 0x17, 0x17, 0x17, 0x17,
-		0x3, 0x3, 0x3, 0x3, 0x17, 0x17, 0x17, 0x17,
-		0x3, 0x3, 0x3, 0x3, 0x17, 0x17, 0x17, 0x17,
-		0x3, 0x3, 0x3, 0x3, 0x1B, 0x1B, 0x1B, 0x1B,
-		0x3, 0x3, 0x3, 0x3, 0x1B, 0x1B, 0x1B, 0x1B,
-		0x3, 0x3, 0x3, 0x3, 0x1B, 0x1B, 0x1B, 0x1B,
-		0x3, 0x3, 0x3, 0x3, 0x3, 0x3, 0x3, 0x3,
-		0x3, 0x3, 0x3, 0x3, 0x3, 0x3, 0x3, 0x3,
-		0x3, 0x3, 0x3, 0x3, 0x3, 0x3, 0x3, 0x3,
-		}
-		
-		local hand_x_tbl1 = {10, 10, 10, 10, -13, -13, -13, -13}
-
-		g_gypsy_tbl["vial_liquid"][vial_num].x = hand_x + hand_x_tbl[si * 24 + (vial_level-1) * 8 + vial_num] + hand_x_tbl1[vial_num]
-	end
-	
-end
-
-local function gypsy_vial_anim(vial)
-
-	local vial_level = g_gypsy_tbl["vial_level"]
-	local vial_img_off = {2, 5, 8, 0xB, 0x18, 0x1B, 0x1E, 0x21}
-
-	local vial_x_offset = {41, 62, 83, 104, 200, 221, 242, 263}
-	
-	local idx
-	
-	--g_gypsy_tbl["vial"][vial].visible = false
-	--g_gypsy_tbl["vial_liquid"][vial].visible = false
-	
-	
-	local arm_img_tbl = {0, 0, 0, 0, 5, 5, 5, 5}
-	local arm_img_tbl1 = {1, 1, 1, 1, 4, 4, 4, 4}
-	local arm_img_tbl2 = {2, 2, 2, 2, 3, 3, 3, 3}
-	
-	local hand_img_tbl = {12, 12, 12, 12, 13, 13, 13, 13}
-	local hand_img_tbl1 = {9, 9, 9, 9, 17, 17, 17, 17}
-	local hand_img_tbl2 = {10, 10, 10, 10, 18, 18, 18, 18}
-	local hand_img_tbl3 = {16, 16, 16, 16, 46, 46, 46, 46}
-	local hand_img_tbl4 = {15, 15, 15, 15, 37, 37, 37, 37}
-	
-	local arm_x_offset = {93, 93, 93, 93, 172, 172, 172, 172}
-	
-	local hand_x_offset = {29, 50, 71, 92, 202, 223, 244, 264}
-	local hand_x_offset1 = {107, 107, 107, 107, 170, 170, 170, 170}
-	local hand_x_offset2 = {109, 109, 109, 109, 168, 168, 168, 168}
-	local hand_x_offset3 = {112, 112, 112, 112, 165, 165, 165, 165}
-	local hand_x_offset4 = {10, 10, 10, 10, -13, -13, -13, -13}
-	
-	local hand_img_num
-	local should_update
-	for idx=0,16 do
-		should_update = true
-		if idx == 0 then
-			--
-			hand_img_num = 0xf
-			should_update = false
-		elseif idx == 1 or idx == 15 then
-			--
-			g_gypsy_tbl["arm"].visible = true
-			g_gypsy_tbl["hand"].visible = true
-			g_gypsy_tbl["vial"][vial].visible = false
-			g_gypsy_tbl["arm"].image = g_gypsy_img_tbl[1 + arm_img_tbl[vial]]
-			g_gypsy_tbl["arm"].x = vial_x_offset[vial] - 6
-			g_gypsy_tbl["arm"].y = 21
-
-			hand_img_num = hand_img_tbl[vial]
-			g_gypsy_tbl["hand"].image = g_gypsy_img_tbl[9 + hand_img_num]
-			g_gypsy_tbl["hand"].x = vial_x_offset[vial]
-			g_gypsy_tbl["hand"].y = 66
-			g_gypsy_tbl["hand"].visible = true
-		elseif idx == 2 or idx == 14 then
-			--
-			g_gypsy_tbl["arm"].image = g_gypsy_img_tbl[1 + arm_img_tbl1[vial]]
-			g_gypsy_tbl["arm"].x = vial_x_offset[vial] - 6
-			g_gypsy_tbl["arm"].y = 21
-
-			hand_img_num = hand_img_tbl[vial]
-			g_gypsy_tbl["hand"].image = g_gypsy_img_tbl[9 + hand_img_num]
-			g_gypsy_tbl["hand"].x = vial_x_offset[vial]
-			g_gypsy_tbl["hand"].y = 29
-
-		elseif idx == 3 or idx == 13 then
-			--
-			g_gypsy_tbl["arm"].image = g_gypsy_img_tbl[1 + arm_img_tbl1[vial]]
-			g_gypsy_tbl["arm"].x = vial_x_offset[vial] - 6
-			g_gypsy_tbl["arm"].y = 21
-
-			hand_img_num = hand_img_tbl1[vial]
-			g_gypsy_tbl["hand"].image = g_gypsy_img_tbl[9 + hand_img_num]
-			g_gypsy_tbl["hand"].x = hand_x_offset[vial]
-			g_gypsy_tbl["hand"].y = 25
-			
-		elseif idx == 4 or idx == 12 then
-			--
-			g_gypsy_tbl["arm"].image = g_gypsy_img_tbl[1 + arm_img_tbl2[vial]]
-			g_gypsy_tbl["arm"].x = arm_x_offset[vial]
-			g_gypsy_tbl["arm"].y = 21
-		
-			hand_img_num = hand_img_tbl1[vial]
-			g_gypsy_tbl["hand"].image = g_gypsy_img_tbl[9 + hand_img_num]
-			g_gypsy_tbl["hand"].x = hand_x_offset1[vial]
-			g_gypsy_tbl["hand"].y = 20
-
-		elseif idx == 5 or idx == 11 then
-			--
-			g_gypsy_tbl["arm"].image = g_gypsy_img_tbl[1 + arm_img_tbl2[vial]]
-			g_gypsy_tbl["arm"].x = arm_x_offset[vial]
-			g_gypsy_tbl["arm"].y = 21
-		
-			hand_img_num = hand_img_tbl2[vial]
-			g_gypsy_tbl["hand"].image = g_gypsy_img_tbl[9 + hand_img_num]
-			g_gypsy_tbl["hand"].x = hand_x_offset1[vial]
-			g_gypsy_tbl["hand"].y = 20
-		
-			if idx == 11 then
-				vial_level[vial] = vial_level[vial] - 1
-				if vial_level[vial] == 2 then
-					gypsy_stop_pouring()
-				end
-			end
-			
-			if vial_level[vial] == 3 then
-				gypsy_start_pouring(vial, vial_level[vial])
-			end
-		elseif idx == 6 or idx == 10 then
-			--
-			if vial_level[vial] > 2 then
-				should_update = false
-			end
-			g_gypsy_tbl["arm"].image = g_gypsy_img_tbl[1 + arm_img_tbl2[vial]]
-			g_gypsy_tbl["arm"].x = arm_x_offset[vial]
-			g_gypsy_tbl["arm"].y = 21
-		
-			hand_img_num = hand_img_tbl3[vial]
-			g_gypsy_tbl["hand"].image = g_gypsy_img_tbl[9 + hand_img_num]
-			g_gypsy_tbl["hand"].x = hand_x_offset2[vial]
-			g_gypsy_tbl["hand"].y = 21
-			
-			if vial_level[vial] == 2 then
-				if idx == 6 then
-					gypsy_start_pouring(vial, vial_level[vial])
-				elseif idx == 10 then
-					gypsy_stop_pouring()
-				end
-			end
-		elseif idx == 7 or idx == 8 or idx == 9 then
-			--
-			if vial_level[vial] > 1 then
-				should_update = false
-			end
-			g_gypsy_tbl["arm"].image = g_gypsy_img_tbl[1 + arm_img_tbl2[vial]]
-			g_gypsy_tbl["arm"].x = arm_x_offset[vial]
-			g_gypsy_tbl["arm"].y = 21
-		
-			hand_img_num = hand_img_tbl4[vial]
-			g_gypsy_tbl["hand"].image = g_gypsy_img_tbl[9 + hand_img_num]
-			g_gypsy_tbl["hand"].x = hand_x_offset3[vial]
-			g_gypsy_tbl["hand"].y = 13
-			
-			if vial_level[vial] == 1 then
-				if idx == 7 then
-					gypsy_start_pouring(vial, vial_level[vial])
-					g_gypsy_tbl["vial_liquid"][vial].visible = false
-				elseif idx == 9 then
-					gypsy_stop_pouring()
-				end
-			end
-		end
-
-		--if idx > 3 and idx < 9 or idx > 8 and idx < 13 then
-		--	g_gypsy_tbl["hand"].x = g_gypsy_tbl["hand"].x - hand_x_offset4[vial]
-		--end
-		
-		--io.stderr:write("idx ="..idx.."\n")
-		if should_update == true then
-			gypsy_vial_anim_liquid(hand_img_num, vial, vial_level[vial], g_gypsy_tbl["hand"].x - hand_x_offset4[vial], g_gypsy_tbl["hand"].y + 20)
-		
-			--g_gypsy_tbl["hand"].x = g_gypsy_tbl["hand"].x + hand_x_offset4[vial]
-		
-			local j
-			for j = 1,8 do
-				if g_gypsy_tbl["jar_level"] > 0 then
-					gypsy_update_bubbles(g_gypsy_tbl["jar_liquid"].image)
-				end
-				canvas_update()
-				input_poll()
-			end
-		end
-	--[[						
-		local j
-		for j = 1,8 do
-			local img = g_gypsy_tbl["jar_liquid"].image
-			if img ~= nil then
+			spr.image = g_gypsy_img_tbl[e[2]]
+			spr.x = e[3]
+			spr.y = e[4]
+			spr.visible = true
+		elseif e[1] == "stripe" then
+			gypsy_jar_step(e[2])
+		elseif e[1] == "bubbles" then
+			if g_gypsy_tbl["jar_liquid"].visible == true then
 				gypsy_update_bubbles(g_gypsy_tbl["jar_liquid"].image)
 			end
-			canvas_update()
-			input_poll()
 		end
-	--]]
 	end
+	for i = na + 1, #a do
+		a[i].visible = false
+	end
+	for i = nb + 1, #b do
+		b[i].visible = false
+	end
+end
 
-	g_gypsy_tbl["hand"].visible = false
-	
-	--io.stderr:write("vial #"..vial.." level="..vial_level[vial].."\n")
-	
+-- the scene at rest as 0x14E3E draws it each time round: 0x14758(0, 0, 1)
+local function gypsy_render_rest()
+	local list = {}
+	gypsy_scene.scene(g_gypsy_tbl["state"], 0, 0, 1, list)
+	gypsy_render(list)
+end
 
-	
-	g_gypsy_tbl["hand"].visible = false
-	g_gypsy_tbl["arm"].visible = false
-			
-	g_gypsy_tbl["vial"][vial].visible = true
-	--g_gypsy_tbl["vial_liquid"][vial].visible = true
+-- [U6 orig] 0x150A0 (plan 75): the pour of vial (1-based here), each copy one CPU-speed frame (25 ms); n = calib(3, 0)
+-- = 3 at the fast end. The stats stay with gypsy_ask_questions (plan 77).
+local function gypsy_pour(vial)
+	gypsy_scene.pour(g_gypsy_tbl["state"], vial - 1, function(list)
+		gypsy_render(list)
+		canvas_update()
+	end, 3)
 end
 
 local function gypsy_ask_questions(num_questions, scroll)
@@ -2198,7 +1929,7 @@ local function gypsy_ask_questions(num_questions, scroll)
 	
 		local vial = gypsy_ab_select(q)
 	
-		gypsy_vial_anim(vial)
+		gypsy_pour(vial)
 		
 		g_str = g_str + strength_adjustment_tbl[vial]
 		g_dex = g_dex + dex_adjustment_tbl[vial]
@@ -2624,51 +2355,29 @@ local function create_character()
 	bg.y = -20
 	bg.visible = true
 	
+	-- [U6 orig] the scene is drawn by 0x14758 (plan 75): pool A (the arm, the vials and their liquids), the jar liquid
+	-- (nuvie's until plan 76), pool B (the jar, the stream); the box is made again after them so that it is drawn on top
 	g_gypsy_tbl = {}
-	g_gypsy_tbl["arm"] = sprite_new(nil, 0, 0, false)
-	g_gypsy_tbl["pour"] = sprite_new(nil, 0, 0, false)
-
-
+	g_gypsy_tbl["state"] = gypsy_scene.new_state()
+	g_gypsy_tbl["pool_a"] = {}
+	for i = 1, 32 do
+		g_gypsy_tbl["pool_a"][i] = sprite_new(nil, 0, 0, false)
+	end
 	g_gypsy_tbl["jar_level"] = 0
 	g_gypsy_tbl["jar_liquid"] = sprite_new(nil, 0x92, 0x53, false)
 	g_gypsy_tbl["jar_liquid"].clip_x = 0
 	g_gypsy_tbl["jar_liquid"].clip_y = 0
 	g_gypsy_tbl["jar_liquid"].clip_w = 320
 	g_gypsy_tbl["jar_liquid"].clip_h = 0x6d
-	
-	g_gypsy_tbl["jar"] = sprite_new(g_gypsy_img_tbl[16], 0x8e, 0x38, true)	
-	 	
+	g_gypsy_tbl["pool_b"] = {}
+	for i = 1, 4 do
+		g_gypsy_tbl["pool_b"][i] = sprite_new(nil, 0, 0, false)
+	end
 	g_gypsy_tbl["bubble_counter"] = 0
+	scroll.visible = false
+	scroll = sprite_new(nil, 1, 0x7c, false)
+	gypsy_render_rest()
 
-	g_gypsy_tbl["vial_level"] = {3,3,3,3,3,3,3,3}
-	local vial_level = g_gypsy_tbl["vial_level"]
-	
-	local vial_img_off = {2, 5, 8, 0xB, 0x18, 0x1B, 0x1E, 0x21}
-	
-	g_gypsy_tbl["vial_liquid"] = {
-		sprite_new(g_gypsy_img_tbl[0x42 + vial_img_off[1] + vial_level[1] - 3], 44, 0x4d, true),
-		sprite_new(g_gypsy_img_tbl[0x42 + vial_img_off[2] + vial_level[2] - 3], 65, 0x4d, true),
-		sprite_new(g_gypsy_img_tbl[0x42 + vial_img_off[3] + vial_level[3] - 3], 86, 0x4d, true),
-		sprite_new(g_gypsy_img_tbl[0x42 + vial_img_off[4] + vial_level[4] - 3], 107, 0x4d, true),
-		sprite_new(g_gypsy_img_tbl[0x42 + vial_img_off[5] + vial_level[5] - 3], 203, 0x4d, true),
-		sprite_new(g_gypsy_img_tbl[0x42 + vial_img_off[6] + vial_level[6] - 3], 224, 0x4d, true),
-		sprite_new(g_gypsy_img_tbl[0x42 + vial_img_off[7] + vial_level[7] - 3], 245, 0x4d, true),
-		sprite_new(g_gypsy_img_tbl[0x42 + vial_img_off[8] + vial_level[8] - 3], 266, 0x4d, true),
-	}
-	
-	g_gypsy_tbl["hand"] = sprite_new(nil, 0, 0, false)
-		
-	g_gypsy_tbl["vial"] = {
-		sprite_new(g_gypsy_img_tbl[20], 41, 0x42, true),
-		sprite_new(g_gypsy_img_tbl[20], 62, 0x42, true),
-		sprite_new(g_gypsy_img_tbl[20], 83, 0x42, true),
-		sprite_new(g_gypsy_img_tbl[20], 104, 0x42, true),
-		sprite_new(g_gypsy_img_tbl[23], 200, 0x42, true),
-		sprite_new(g_gypsy_img_tbl[23], 221, 0x42, true),
-		sprite_new(g_gypsy_img_tbl[23], 242, 0x42, true),
-		sprite_new(g_gypsy_img_tbl[23], 263, 0x42, true),
-	}
-	
 	-- [U6 orig] 0x15E59-0x15E70 (plan 74): the scene (gypsy 0, the vials, the jar) fades in from colour 0, no box yet
 	canvas_set_update_interval(14)
 	u6_palette_fade_in(canvas_used_colours(), 0)
@@ -2684,13 +2393,13 @@ local function create_character()
 	image_print_u6(scroll_img, "\"At last thou hast come to fulfill thy destiny,\127 the gypsy says. She smiles, as if in great relief.\n\n\"Sit before me now, and I shall pour the light of Virtue into the shadows of thy future.\127", 7, 19, 303, 39, 3, 0x3e) -- [U6 orig] 0x1a30e
 	input_flush_keys()
 	scroll.visible = true
-	gypsy_wait()
+	gypsy_wait(gypsy_render_rest)
 
 	scroll_img = image_load("blocks.shp", 3)
 	scroll.image = scroll_img
 	image_print_u6(scroll_img, "On a wooden table eight bottles stand, a rainbow of bubbling liquids.\n\n\"Behold the Virtues of the Avatar,\127 the woman says. \"Let us begin the casting!\127", 7, 19, 303, 39, 3, 0x3e) -- [U6 orig] 0x1a38b
 	input_flush_keys()
-	gypsy_wait()
+	gypsy_wait(gypsy_render_rest)
 	canvas_set_palette_entry(19, 200, 200, 200) -- fix mouse cursor
 	canvas_set_palette_entry(27, 68, 68, 68) -- fix mouse cursor
 
