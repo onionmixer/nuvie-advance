@@ -115,6 +115,8 @@ Event::Event(Configuration *cfg) {
   u6_b6d9 = 0;
   u6_tx = u6_ty = u6_ptx = u6_pty = -1;
   u6_held_override = -1;
+  u6_press_dir_input = u6_press_dir_pending = u6_dir_ref_set = false;
+  u6_dir_ref_x = u6_dir_ref_y = 0;
   u6_inv_preset_actor = NULL;
   u6_inv_preset_obj = NULL;
   u6_drop_cmd = false;
@@ -375,6 +377,33 @@ void Event::get_direction(const char *prompt) {
   if (do_not_show_target_cursor && direction_selects_target)
     map_window->set_show_use_cursor(false);
   input.target_init = new MapCoord(map_window->get_cursorCoord()); // depends on MapWindow size
+  if (u6_press_dir_pending) { // a script's direction prompt (plan 49)
+    u6_press_dir_pending = false;
+    u6_press_dir_begin();
+  }
+}
+
+/* [U6 orig] the direction prompts read with ds:04BE = 0 (plan 49): map presses become 0x146A9 directions against
+ * the reference ds:04CA/04CB, and the pointer shows them (0x1483B). U6 original style, the classic view only. */
+void Event::u6_press_dir_begin() {
+  if (game->get_game_type() != NUVIE_GAME_U6 || !game->is_orig_style()
+      || map_window->get_interface() != INTERFACE_NORMAL) {
+    u6_dir_ref_set = false;
+    return;
+  }
+  u6_press_dir_input = true;
+  if (u6_dir_ref_set) // the pointer arrows from the object's square (on the view, as Telekinesis picks it)
+    map_window->set_mousecenter(u6_dir_ref_x - map_window->get_cur_x(), u6_dir_ref_y - map_window->get_cur_y());
+  else
+    map_window->reset_mousecenter();
+}
+
+/* [U6 orig] the reference goes back to the view centre (Telekinesis 0x240E4/0x240E9, Move 0x31840). */
+void Event::u6_press_dir_end() {
+  if (u6_press_dir_input || u6_dir_ref_set)
+    map_window->reset_mousecenter();
+  u6_press_dir_input = false;
+  u6_dir_ref_set = false;
 }
 /* This version of get_direction() doesn't show the cursor. */
 void Event::get_direction(const MapCoord &from, const char *prompt) {
@@ -541,6 +570,27 @@ bool Event::select_target(uint16 x, uint16 y, uint8 z, sint8 sub_x, sint8 sub_y)
       sint16 ref_x = push_actor ? push_actor->get_x() : push_obj->x, ref_y = push_actor ? push_actor->get_y() : push_obj->y;
       sint8 d = u6_press_dir((sint16)(16 * ((sint16)x - ref_x) + sub_x - 8),
                              (sint16)(16 * ((sint16)y - ref_y) + sub_y - 8));
+      if (d < 0)
+        return select_direction(0, 0);
+      return select_direction(u6_dir_step_x[d], u6_dir_step_y[d]);
+    }
+    if (sub_x >= 0 && sub_y >= 0 && u6_press_dir_input) {
+      // [U6 orig] the other direction prompts (plan 49): 0x146A9 of the press pixel on the original screen against
+      // the reference pixel ds:04CA/04CB - 0x58 for the view centre, or (0x58 + 16 * (object - view centre)) as a
+      // byte for Telekinesis (0x24006-0x24022)
+      sint16 vx = map_window->get_cur_x(), vy = map_window->get_cur_y();
+      sint16 wrap = (sint16)(WRAPPED_COORD(-1, z) + 1);
+      // the press pixel: view square i covers pixels [16i, 16i + 16) (0x15694: px >> 4), the centre square 5 has 0x58
+      sint16 px = (sint16)(16 * WRAPPED_COORD(x - vx, z) + sub_x), py = (sint16)(16 * WRAPPED_COORD(y - vy, z) + sub_y);
+      sint16 cx = 0x58, cy = 0x58;
+      if (u6_dir_ref_set) {
+        sint16 dx = (sint16)WRAPPED_COORD(u6_dir_ref_x - (vx + 5), z), dy = (sint16)WRAPPED_COORD(u6_dir_ref_y - (vy + 5), z);
+        if (dx >= wrap / 2) dx -= wrap;
+        if (dy >= wrap / 2) dy -= wrap;
+        cx = (sint16)((0x58 + 16 * dx) & 0xFF);
+        cy = (sint16)((0x58 + 16 * dy) & 0xFF);
+      }
+      sint8 d = u6_press_dir((sint16)(px - cx), (sint16)(py - cy));
       if (d < 0)
         return select_direction(0, 0);
       return select_direction(u6_dir_step_x[d], u6_dir_step_y[d]);
@@ -5137,6 +5187,8 @@ void Event::endAction(bool prompt) {
        to return, but leave returned input. Clear returned input only when
        entering INPUT_MODE, or deleting Event. */
   if (/*game->user_paused() ||*/ mode == INPUT_MODE || mode == KEYINPUT_MODE) {
+    if (mode == INPUT_MODE)
+      u6_press_dir_end(); // plan 49
     mode = last_mode;
 //        callback_target = 0;
     input.get_text = false;

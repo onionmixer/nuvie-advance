@@ -363,6 +363,13 @@ friend class Magic; // FIXME
  sint8 u6_b6d9;
  sint16 u6_tx, u6_ty, u6_ptx, u6_pty;
  sint8 u6_held_override; // U6_SELFTEST: -1 = SDL mouse state, 0/1 = whether a left or right button is held
+ // [U6 orig] a direction prompt read with ds:04BE = 0 (Wind Change 0x25427, Telekinesis 0x24000, pick/shovel
+ // 0x3466A, telescope 0x35187): a map press is 0x146A9 against the reference ds:04CA/04CB - the view centre, or the
+ // object for Telekinesis (plan 49). pending: a script asked for a direction, set when the prompt opens.
+ bool u6_press_dir_input, u6_press_dir_pending, u6_dir_ref_set;
+ sint16 u6_dir_ref_x, u6_dir_ref_y;
+ void u6_press_dir_begin();
+ void u6_press_dir_end();
  bool u6_buttons_held();
  void u6_walk_target_reset() { u6_tx = u6_ty = -1; }
  void u6_walk_target_update(sint16 px, sint16 py, bool new_press);

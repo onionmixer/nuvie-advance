@@ -2798,6 +2798,7 @@ sint16 MapWindow::mouse_pointer_at(uint32 mx, uint32 my)
     else
         map_edge = game->is_orig_style() && (wx == cur_x || wy == cur_y || wx == WRAP_VIEWP(cur_x,win_width-1,map_width) || wy == (cur_y+win_height-1));
     if(event->get_mode() == INPUT_MODE && mousecenter_x == (win_width/2) && mousecenter_y == (win_height/2)
+       && !event->u6_press_dir_input // [U6 orig] 0x1483B: a direction prompt (ds:04BE = 0) shows arrows (plan 49)
        && !event->dont_show_target_cursor())
         return 1; // crosshairs
     else if(dragging || map_edge

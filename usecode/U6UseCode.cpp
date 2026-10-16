@@ -1436,7 +1436,9 @@ bool U6UseCode::use_shovel(Obj *obj, UseCodeEvent ev)
         from = parent->get_location();
 
 //        game->get_event()->useselect_mode(obj, "Direction: ");
-        game->get_event()->get_direction(from, "Direction: ");
+        // [U6 orig] 0x34656: "Direction:" (ds:25E6), read with ds:04BE = 0 from the view centre (plan 49)
+        game->get_event()->get_direction(from, "Direction:");
+        game->get_event()->u6_press_dir_begin();
         if(game->get_map_window()->get_interface() == INTERFACE_NORMAL)
             game->get_event()->do_not_show_target_cursor = true;
         game->get_event()->request_input(this, obj);

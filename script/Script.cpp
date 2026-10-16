@@ -250,6 +250,7 @@ static int nscript_u6_selftest_walk(lua_State *L);
 static int nscript_u6_selftest_walk_probe(lua_State *L);
 static int nscript_u6_selftest_walk_set(lua_State *L);
 static int nscript_u6_selftest_gui_key(lua_State *L);
+static int nscript_u6_selftest_dir(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
 
@@ -282,6 +283,8 @@ static int nscript_clock_inc(lua_State *L);
 
 static int nscript_wind_set(lua_State *L);
 static int nscript_wind_get(lua_State *L);
+static int nscript_direction_set_reference(lua_State *L);
+static int nscript_direction_last_input(lua_State *L);
 
 static int nscript_input_select(lua_State *L);
 static int nscript_input_select_integer(lua_State *L);
@@ -542,11 +545,15 @@ uint8 ScriptThread::resume(int narg)
             }
             else if(!strcmp(s, "dir"))
             {
+               if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+                  Game::get_game()->get_event()->u6_press_dir_pending = true; // [U6 orig] 04BE = 0 (plan 49)
                state = NUVIE_SCRIPT_GET_DIRECTION;
             }
             else if(!strcmp(s, "need_dir")) // input_really_needs_directon()
             {
                Game::get_game()->get_event()->do_not_show_target_cursor = true;
+               if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+                  Game::get_game()->get_event()->u6_press_dir_pending = true; // [U6 orig] 04BE = 0 (plan 49)
                state = NUVIE_SCRIPT_GET_DIRECTION;
             }
             else if(!strcmp(s, "spell"))
@@ -716,6 +723,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_pushcfunction(L, nscript_wind_get);
    lua_setglobal(L, "wind_get_dir");
 
+   lua_pushcfunction(L, nscript_direction_set_reference);
+   lua_setglobal(L, "direction_set_reference");
+
+   lua_pushcfunction(L, nscript_direction_last_input);
+   lua_setglobal(L, "direction_last_input");
+
    lua_pushcfunction(L, nscript_tile_get_flag);
    lua_setglobal(L, "tile_get_flag");
 
@@ -861,6 +874,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_walk_set");
       lua_pushcfunction(L, nscript_u6_selftest_gui_key);
       lua_setglobal(L, "u6_selftest_gui_key");
+      lua_pushcfunction(L, nscript_u6_selftest_dir);
+      lua_setglobal(L, "u6_selftest_dir");
    }
 
    lua_pushcfunction(L, nscript_player_set_actor);
@@ -3581,6 +3596,57 @@ static int nscript_u6_selftest_gui_key(lua_State *L)
 	return 2;
 }
 
+/* u6_selftest_dir(action, a, b): direction prompts (plan 49). "cast" a = spell number (Event::cast_spell_directly);
+ * "click" a, b = map window pixel (from its own origin) -> Event::select_target of that square with the pixel inside
+ * it; "get" = newAction(GET_MODE); "end" = leave INPUT_MODE (endAction until MOVE_MODE); "escape_cast" = Escape as
+ * cancelAction handles it in CAST_MODE (end the prompt, Magic::resume with nil); "state" a, b = also the
+ * pointer at that pixel. Returns the event mode, the direction-prompt flag, the reference flag, the mousecenter
+ * x, y and the pointer (-2 when not asked). Registered only with U6_SELFTEST. */
+static int nscript_u6_selftest_dir(lua_State *L)
+{
+	Game *game = Game::get_game();
+	Event *event = game->get_event();
+	MapWindow *mw = game->get_map_window();
+	std::string action = luaL_checkstring(L, 1);
+	int a = (int)luaL_optinteger(L, 2, 0), b = (int)luaL_optinteger(L, 3, 0);
+	int pointer = -2;
+	SDL_Rect r = mw->GetRect();
+	if(action == "cast")
+		event->cast_spell_directly((uint8)a);
+	else if(action == "click")
+	{
+		uint8 z = game->get_player()->get_actor()->get_location().z;
+		event->select_target((uint16)WRAPPED_COORD(mw->get_cur_x() + a / 16, z), (uint16)WRAPPED_COORD(mw->get_cur_y() + b / 16, z), z,
+		                     (sint8)(a % 16), (sint8)(b % 16));
+	}
+	else if(action == "get")
+		event->newAction(GET_MODE);
+	else if(action == "escape_cast") // Escape as Event::cancelAction does it in CAST_MODE: the prompt ends, the
+	{                                 // spell script resumes with nil
+		if(event->get_mode() == INPUT_MODE)
+			event->endAction();
+		game->get_magic()->resume();
+		for(int k = 0; k < 4 && event->get_mode() != MOVE_MODE; k++)
+			event->endAction();
+	}
+	else if(action == "end")
+	{
+		if(event->get_mode() == INPUT_MODE)
+			event->cancelAction();
+		for(int k = 0; k < 4 && event->get_mode() != MOVE_MODE; k++)
+			event->endAction();
+	}
+	else if(action == "state")
+		pointer = mw->mouse_pointer_at((uint32)(r.x + a), (uint32)(r.y + b));
+	lua_pushinteger(L, (int)event->get_mode());
+	lua_pushboolean(L, event->u6_press_dir_input);
+	lua_pushboolean(L, event->u6_dir_ref_set);
+	lua_pushinteger(L, mw->get_mousecenter_x());
+	lua_pushinteger(L, mw->get_mousecenter_y());
+	lua_pushinteger(L, pointer);
+	return 6;
+}
+
 /* u6_selftest_press_dir(rx, ry): Event::u6_press_dir (0x146A9, plan 37), for comparing it with the Python port.
  * Registered only with U6_SELFTEST. */
 static int nscript_u6_selftest_press_dir(lua_State *L)
@@ -5282,6 +5348,34 @@ static int nscript_wind_set(lua_State *L)
 	weather->set_wind_dir(wind_dir);
 
 	return 0;
+}
+
+/***
+Set the reference square of the next direction prompt's map presses (U6, plan 49): [U6 orig] Telekinesis
+0x24006-0x24022 puts ds:04CA/04CB on the object. Cleared when the prompt ends.
+@function direction_set_reference
+@int x
+@int y
+ */
+static int nscript_direction_set_reference(lua_State *L)
+{
+	Event *event = Game::get_game()->get_event();
+	event->u6_dir_ref_x = (sint16)luaL_checkinteger(L, 1);
+	event->u6_dir_ref_y = (sint16)luaL_checkinteger(L, 2);
+	event->u6_dir_ref_set = true;
+	return 0;
+}
+
+/***
+The last direction input (U6, plan 49): [U6 orig] ds:B6D9, set by direction keys and map presses as they are read,
+in nuvie's direction numbering.
+@function direction_last_input
+@treturn integer
+ */
+static int nscript_direction_last_input(lua_State *L)
+{
+	lua_pushinteger(L, get_nuvie_dir_code((uint8)Game::get_game()->get_event()->u6_b6d9));
+	return 1;
 }
 
 /***

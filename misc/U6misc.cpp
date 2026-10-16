@@ -368,7 +368,7 @@ const char *get_direction_name(uint8 dir)
 {
   switch(dir)
   {
-  case NUVIE_DIR_N:  return("north");
+  case NUVIE_DIR_N:  return("North"); // [U6 orig] ds:01B2 "North" like the others (plan 49)
   case NUVIE_DIR_NE: return("Northeast");
   case NUVIE_DIR_E:  return("East");
   case NUVIE_DIR_SE: return("Southeast");
