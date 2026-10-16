@@ -2135,7 +2135,7 @@ local function gypsy_ask_questions(num_questions, scroll)
 	
 		local scroll_img = image_load("blocks.shp", 3)
 		scroll.image = scroll_img
-		image_print(scroll_img, gypsy_question_text[q - 104], 7, 303, 8, 9, 0x3e)
+		image_print_u6(scroll_img, gypsy_question_text[q - 104], 7, 9, 303, 55, 3, 0x3e) -- [U6 orig] 0x1a408-0x1b0a4 (texts 0x69-0x84)
 	
 		local vial = gypsy_ab_select(q)
 	
@@ -2496,7 +2496,7 @@ local function create_character()
 	local scroll_img = image_load("blocks.shp", 1)
 	local scroll = sprite_new(scroll_img, 1, 0xa0, true)
 	
-	local x, y = image_print(scroll_img, "\"Welcome, O Seeker!\127", 7, 303, 96, 14, 0x3e)
+	image_print_u6(scroll_img, "\"Welcome, O Seeker!\127", 7, 14, 303, 15, 2, 0x3e) -- [U6 orig] 0x1a1ec
 	
 	wait_for_input()
 	
@@ -2519,7 +2519,7 @@ local function create_character()
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.x = 1
 	scroll.y = 0x98
-	image_print(scroll_img, "A lonely stroll along an unfamiliar forest path brings you upon a curious gypsy wagon, its exotic colors dappled in the summer shade.", 7, 303, 8, 12, 0x3e)
+	image_print_u6(scroll_img, "A lonely stroll along an unfamiliar forest path brings you upon a curious gypsy wagon, its exotic colors dappled in the summer shade.", 7, 12, 303, 23, 3, 0x3e) -- [U6 orig] 0x1a23e
 	scroll.image = scroll_img
 	scroll.visible = true
 		
@@ -2528,7 +2528,7 @@ local function create_character()
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.x = 1
 	scroll.y = 0x98
-	image_print(scroll_img, "A woman's voice rings out with friendship, beckoning you into across the wagon's threshold and, as it happens, into another life....", 7, 303, 8, 12, 0x3e)
+	image_print_u6(scroll_img, "A woman's voice rings out with friendship, beckoning you into across the wagon's threshold and, as it happens, into another life....", 7, 12, 303, 23, 3, 0x3e) -- [U6 orig] 0x1a2a6
 	scroll.image = scroll_img
 	scroll.visible = true
 	
@@ -2600,15 +2600,13 @@ local function create_character()
 		
 	local scroll_img = image_load("blocks.shp", 3)
 	scroll.image = scroll_img
-	x, y = image_print(scroll_img, "\"At last thou hast come to fulfill thy destiny,\127 the gypsy says. She smiles, as if in great relief.", 7, 303, 8, 19, 0x3e)
-	image_print(scroll_img, "\"Sit before me now, and I shall pour the light of Virtue into the shadows of thy future.\127", 7, 303, 8, y+16, 0x3e)
+	image_print_u6(scroll_img, "\"At last thou hast come to fulfill thy destiny,\127 the gypsy says. She smiles, as if in great relief.\n\n\"Sit before me now, and I shall pour the light of Virtue into the shadows of thy future.\127", 7, 19, 303, 39, 3, 0x3e) -- [U6 orig] 0x1a30e
 	
 	wait_for_input()
 	
 	scroll_img = image_load("blocks.shp", 3)
 	scroll.image = scroll_img
-	x, y = image_print(scroll_img, "On a wooden table eight bottles stand, a rainbow of bubbling liquids.", 7, 303, 8, 19, 0x3e)
-	image_print(scroll_img, "\"Behold the Virtues of the Avatar,\127 the woman says. \"Let us begin the casting!\127", 7, 303, 8, y+16, 0x3e)
+	image_print_u6(scroll_img, "On a wooden table eight bottles stand, a rainbow of bubbling liquids.\n\n\"Behold the Virtues of the Avatar,\127 the woman says. \"Let us begin the casting!\127", 7, 19, 303, 39, 3, 0x3e) -- [U6 orig] 0x1a38b
 	
 	wait_for_input()
 	canvas_set_palette_entry(19, 200, 200, 200) -- fix mouse cursor
@@ -2642,7 +2640,7 @@ local function create_character()
 	
 	scroll_img = image_load("blocks.shp", 3)
 	scroll.image = scroll_img
-	image_print(scroll_img, "\"The path of the Avatar lies beneath thy feet, worthy "..name.text..",\127 the gypsy intones. With a mysterious smile, she passes you the flask of shimmering liquids. \"Drink of these waters and go forth among our people, who shall receive thee in joy!\127", 7, 303, 8, 16, 0x3e)
+	image_print_u6(scroll_img, "\"The path of the Avatar lies beneath thy feet, worthy "..name.text..",\127 the gypsy intones. With a mysterious smile, she passes you the flask of shimmering liquids. \"Drink of these waters and go forth among our people, who shall receive thee in joy!\127", 7, 16, 303, 47, 3, 0x3e) -- [U6 orig] 0x1b110
 	
 	-- wait_for_input()
 	
@@ -2678,7 +2676,7 @@ local function create_character()
 	scroll.x = 1
 	scroll.y = 0x98
 	scroll.visible = true
-	image_print(scroll_img, "As you drink from the flask, vertigo overwhelms you. A soothing mist obscures the gypsy's face, and you sink without fear into an untroubled sleep.", 7, 303, 8, 8, 0x3e)
+	image_print_u6(scroll_img, "As you drink from the flask, vertigo overwhelms you. A soothing mist obscures the gypsy's face, and you sink without fear into an untroubled sleep.", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x1b191
 	
 	--wait_for_input()
 
@@ -2711,21 +2709,21 @@ local function create_character()
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
 	scroll.visible = true
-	image_print(scroll_img, "You wake in a different time, upon another world's shore. Though the Avatar's quests bring you both triumph and tragedy, never do you stray from the path of the Eight Virtues.", 7, 303, 8, 8, 0x3e)
+	image_print_u6(scroll_img, "You wake in a different time, upon another world's shore. Though the Avatar's quests bring you both triumph and tragedy, never do you stray from the path of the Eight Virtues.", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x1b1f9
 
 	wait_for_input()
 	
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
 	scroll.visible = true
-	image_print(scroll_img, "The sagas of Ultima IV and Ultima V chronicle your perilous travels, and your name and your deeds are written forever among Britannia's legends....", 7, 303, 8, 8, 0x3e)
+	image_print_u6(scroll_img, "The sagas of Ultima IV and Ultima V chronicle your perilous travels, and your name and your deeds are written forever among Britannia's legends....", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x1b261
 	
 	wait_for_input()
 
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
 	scroll.visible = true
-	image_print(scroll_img, "Finally, tempered by your struggles against the enemies of Virtue, you are proven ready to answer the epic challenge of Ultima VI!", 7, 303, 8, 12, 0x3e)
+	image_print_u6(scroll_img, "Finally, tempered by your struggles against the enemies of Virtue, you are proven ready to answer the epic challenge of Ultima VI!", 7, 12, 303, 23, 3, 0x3e) -- [U6 orig] 0x1b2c9
 	
 	wait_for_input()
 	scroll.visible = false
