@@ -185,6 +185,7 @@ public:
 	virtual void Hide();
 
 	void print_text(CSImage *image, const char *string, uint16 *x, uint16 *y, uint16 startx, uint16 width, uint8 color);
+	void print_text_u6(CSImage *image, const char *string, uint16 ox, uint16 oy, uint16 xmax, uint16 ymax, uint8 align, uint8 color, uint16 *x, uint16 *y);
 
 	SoundManager *get_sound_manager() { return sound_manager; }
 

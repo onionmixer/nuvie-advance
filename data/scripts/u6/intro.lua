@@ -698,8 +698,7 @@ local function lounge_sequence()
 	local scroll_img = image_load("blocks.shp", 1)
 	local scroll = sprite_new(scroll_img, 1, 0x9f, true)
 
-	local x, y = image_print(scroll_img, "Upon your world, five seasons have passed since your ", 8, 312, 8, 10, 0x3e)
-	image_print(scroll_img, "triumphant homecoming from Britannia.", 8, 312, x, y, 0x3e)
+	image_print_u6(scroll_img, "Upon your world, five seasons have passed since your triumphant homecoming from Britannia.", 7, 10, 304, 15, 2, 0x3e) -- [U6 orig] 0x19c70
 
 	if lounge_wait_text() == false then
 		return false
@@ -708,10 +707,7 @@ local function lounge_sequence()
 	input_flush_keys()
 
 	scroll_img = image_load("blocks.shp", 2)
-	x, y = image_print(scroll_img, "You have traded the Avatar's life of peril and adventure ", 7, 310, 7, 8, 0x3e)
-	x, y = image_print(scroll_img, "for the lonely serenity of a world at peace. But ", 7, 310, x, y, 0x3e)
-	x, y = image_print(scroll_img, "television supermen cannot take the place of friends ", 7, 310, x, y, 0x3e)
-	image_print(scroll_img, "who died at your side!", 7, 310, x, y, 0x3e)
+	image_print_u6(scroll_img, "You have traded the Avatar's life of peril and adventure for the lonely serenity of a world at peace. But television supermen cannot take the place of friends who died at your side!", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x19ccb
 
 	scroll.image = scroll_img
 	scroll.x = 1
@@ -724,7 +720,7 @@ local function lounge_sequence()
 	input_flush_keys()
 
 	scroll_img = image_load("blocks.shp", 0)
-	image_print(scroll_img, "Outside, a chill wind rises...", 39, 200, 39, 8, 0x3e)
+	image_print_u6(scroll_img, "Outside, a chill wind rises...", 7, 8, 234, 7, 2, 0x3e) -- [U6 orig] 0x19d40
 
 	scroll.image = scroll_img
 	scroll.x = 0x21
@@ -977,27 +973,24 @@ end
 -- [U6 orig] the window texts 0x19A0B(3, 4, 5, 6, 8) (plan 55); preparing one empties the key buffer (0x19A23)
 local function window_text(scroll, n)
 	local scroll_img
-	local x, y
+	-- [U6 orig] text 3's box is at x 0 (0x19D8E), the others at 1
+	scroll.x = 1
 	if n == 3 then
+		scroll.x = 0
 		scroll_img = image_load("blocks.shp", 1)
-		image_print(scroll_img, "...and in moments, the storm is upon you.", 8, 312, 36, 14, 0x3e)
+		image_print_u6(scroll_img, "...and in moments, the storm is upon you.", 8, 14, 303, 15, 2, 0x3e) -- [U6 orig] 0x19d8e
 	elseif n == 4 then
 		scroll_img = image_load("blocks.shp", 1)
-		x, y = image_print(scroll_img, "Tongues of lightning lash the sky, conducting an unceasing ", 8, 310, 8, 10, 0x3e)
-		image_print(scroll_img, "crescendo of thunder....", 8, 310, x, y, 0x3e)
+		image_print_u6(scroll_img, "Tongues of lightning lash the sky, conducting an unceasing crescendo of thunder....", 7, 10, 303, 15, 3, 0x3e) -- [U6 orig] 0x19ddc
 	elseif n == 5 then
 		scroll_img = image_load("blocks.shp", 1)
-		x, y = image_print(scroll_img, "In a cataclysm of sound and light, a bolt of searing ", 8, 310, 8, 10, 0x3e)
-		image_print(scroll_img, "blue fire strikes the earth!", 8, 310, x, y, 0x3e)
+		image_print_u6(scroll_img, "In a cataclysm of sound and light, a bolt of searing blue fire strikes the earth!", 7, 10, 303, 15, 3, 0x3e) -- [U6 orig] 0x19e37
 	elseif n == 6 then
 		scroll_img = image_load("blocks.shp", 1)
-		image_print(scroll_img, "Lightning among the stones!", 8, 310, 73, 10, 0x3e)
-		image_print(scroll_img, "Is this a sign from distant Britannia?", 8, 310, 41, 18, 0x3e)
+		image_print_u6(scroll_img, "Lightning among the stones!\nIs this a sign from distant Britannia?", 7, 10, 303, 15, 2, 0x3e) -- [U6 orig] 0x19e92
 	else
 		scroll_img = image_load("blocks.shp", 2)
-		x, y = image_print(scroll_img, "You bolt from your house, stumbling, running blind in the", 7, 310, 8, 12, 0x3e)
-		x, y = image_print(scroll_img, " storm. Into the forest, down the path, through the ", 7, 310, x, y, 0x3e)
-		image_print(scroll_img, "rain... to the stones.", 7, 310, x, y, 0x3e)
+		image_print_u6(scroll_img, "You bolt from your house, stumbling, running blind in the storm. Into the forest, down the path, through the rain... to the stones.", 7, 12, 303, 23, 3, 0x3e) -- [U6 orig] 0x19eed
 	end
 	scroll.image = scroll_img
 	input_flush_keys()
@@ -1190,10 +1183,7 @@ local function stones_sequence()
 	local scroll_img = image_load("blocks.shp", 2)
 	local scroll = sprite_new(scroll_img, 1, 0xc, false)
 
-	local x, y = image_print(scroll_img, "Near the stones, the smell of damp, blasted earth hangs ", 7, 303, 7, 8, 0x3e)
-	x, y = image_print(scroll_img, "in the air. In a frozen moment of lightning-struck ", 7, 303, x, y, 0x3e)
-	x, y = image_print(scroll_img, "daylight, you glimpse a tiny obsidian stone in the ", 7, 303, x, y, 0x3e)
-	x, y = image_print(scroll_img, "midst of the circle!", 7, 303, x, y, 0x3e)
+	image_print_u6(scroll_img, "Near the stones, the smell of damp, blasted earth hangs in the air. In a frozen moment of lightning-struck daylight, you glimpse a tiny obsidian stone in the midst of the circle!", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x19f55
 	input_flush_keys()
 
 	canvas_set_update_interval(14)
@@ -1234,7 +1224,7 @@ local function stones_sequence()
 
 	-- [U6 orig] 0x18BE2-0x18CF4: text 10; the hand rises from 0xC7 to 0x54 over the stone cover, input jumps to 0x54
 	scroll_img = image_load("blocks.shp", 0)
-	image_print(scroll_img, "Wondering, you pick it up....", 8, 234, 0x2a, 8, 0x3e)
+	image_print_u6(scroll_img, "Wondering, you pick it up....", 7, 8, 234, 7, 2, 0x3e) -- [U6 orig] 0x19fca
 	scroll.image = scroll_img
 	scroll.x = 0x21
 	scroll.y = 0x1e
@@ -1267,8 +1257,7 @@ local function stones_sequence()
 	-- [U6 orig] 0x18CF7-0x18D08: text 11 is prepared (the key buffer emptied) but not shown yet; the screen stays until
 	-- input. ESC is not checked here: the flag stays and the first gate frame is drawn before the scene ends.
 	local text11 = image_load("blocks.shp", 1)
-	x, y = image_print(text11, "...and from the heart of the stones, a softly glowing door ", 7, 303, 7, 10, 0x3e)
-	image_print(text11, "ascends in silence!", 7, 303, x, y, 0x3e)
+	image_print_u6(text11, "...and from the heart of the stones, a softly glowing door ascends in silence!", 7, 10, 303, 15, 3, 0x3e) -- [U6 orig] 0x1a018
 	input_flush_keys()
 	input = nil
 	while input == nil do
@@ -1374,9 +1363,7 @@ local function stones_sequence()
 	-- frame above)
 	stones_scroll_set(0x3f, 0x87)
 	scroll_img = image_load("blocks.shp", 2)
-	x, y = image_print(scroll_img, "Exultant memories wash over you as you clutch the stone. ", 7, 303, 7, 8, 0x3e)
-	x, y = image_print(scroll_img, "When last you saw an orb such as this, it was cast down ", 7, 303, x, y, 0x3e)
-	image_print(scroll_img, "by Lord British to banish the tyrant Blackthorn!", 7, 303, x, y, 0x3e)
+	image_print_u6(scroll_img, "Exultant memories wash over you as you clutch the stone. When last you saw an orb such as this, it was cast down by Lord British to banish the tyrant Blackthorn!", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x1a073
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0x98
@@ -1410,9 +1397,7 @@ local function stones_sequence()
 	stones_scroll_set(0, 200)
 	g_stones_tbl["hand"].visible = false
 	scroll_img = image_load("blocks.shp", 2)
-	image_print(scroll_img, "But your joy soon gives way to apprehension.", 7, 303, 16, 8, 0x3e)
-	image_print(scroll_img, "The gate to Britannia has always been blue...", 7, 303, 18, 24, 0x3e)
-	image_print(scroll_img, "as blue as the morning sky.", 7, 303, 76, 32, 0x3e)
+	image_print_u6(scroll_img, "But your joy soon gives way to apprehension.\n\nThe gate to Britannia has always been blue...\nas blue as the morning sky.", 7, 8, 303, 31, 2, 0x3e) -- [U6 orig] 0x1a0db
 	scroll.image = scroll_img
 	scroll.visible = true
 	input_flush_keys()
@@ -1422,8 +1407,7 @@ local function stones_sequence()
 
 	-- [U6 orig] 0x192B1-0x1934F: text 14, the gate shakes by rand&1 both ways
 	scroll_img = image_load("blocks.shp", 1)
-	x,y = image_print(scroll_img, "Abruptly, the portal quivers and begins to sink ", 7, 303, 7, 10, 0x3e)
-	image_print(scroll_img, "into the ground.  Its crimson light wanes!", 7, 303, x, y, 0x3e)
+	image_print_u6(scroll_img, "Abruptly, the portal quivers and begins to sink into the ground.  Its crimson light wanes!", 7, 10, 303, 15, 3, 0x3e) -- [U6 orig] 0x1a143
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0xa0
@@ -1434,7 +1418,7 @@ local function stones_sequence()
 
 	-- [U6 orig] 0x19352-0x19432: text 15; colour 0x19 goes black (VGA, kept for later); the gate shakes by rand&3 down
 	scroll_img = image_load("blocks.shp", 1)
-	x,y = image_print(scroll_img, "Desperation makes the decision an easy one.", 7, 303, 22, 14, 0x3e)
+	image_print_u6(scroll_img, "Desperation makes the decision an easy one.", 7, 14, 303, 15, 2, 0x3e) -- [U6 orig] 0x1a19e
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0xa0
@@ -2990,7 +2974,7 @@ local function intro()
 	-- the dissolves' cover, the last sprite (plan 64)
 	local cover = sprite_new(nil, 0, 0, false)
 	
-	image_print(scroll_img, "Dazed, you emerge from the portal to find yourself standing on a desolate plain. Nearby rests a massive rune-struck altar, shrouded in moonlit fog.", 7, 308, 8, 8, 0x3e)
+	image_print_u6(scroll_img, "Dazed, you emerge from the portal to find yourself standing on a desolate plain. Nearby rests a massive rune-struck altar, shrouded in moonlit fog.", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x1b324
 	input_flush_keys()
 
 	-- [U6 orig] 0x1CAF4: 0x1C53A(10), a delay of 10 units (0x199C4) broken by a key; its length on a fast machine is not
@@ -3010,7 +2994,7 @@ local function intro()
 	-- [U6 orig] 0x1CB43-0x1CB8B: text 0xC9
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
-	image_print(scroll_img, "At first the plain is still. Then a hundred voices raise a slow, deathlike song, drawing closer and closer with each passing moment. You are seized by an urge to run...", 7, 308, 8, 8, 0x3e)
+	image_print_u6(scroll_img, "At first the plain is still. Then a hundred voices raise a slow, deathlike song, drawing closer and closer with each passing moment. You are seized by an urge to run...", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x1b38c
 	input_flush_keys()
 	canvas_stars_flush()
 	if garg_wait() == false then return end
@@ -3063,7 +3047,7 @@ local function intro()
 	scroll.x = 0x21
 	scroll.y = 0x9d
 	scroll.visible = true
-	image_print(scroll_img, "...but you have no place to go.", 7, 308, 35, 8, 0x3e)
+	image_print_u6(scroll_img, "...but you have no place to go.", 7, 8, 234, 7, 2, 0x3e) -- [U6 orig] 0x1b401
 	input_flush_keys()
 	canvas_stars_flush()
 	if garg_wait() == false then return end
@@ -3072,7 +3056,7 @@ local function intro()
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0x98
-	image_print(scroll_img, "Before you can offer a protest to the creatures who surround you, scaly claws grasp your body.", 7, 308, 8, 12, 0x3e)
+	image_print_u6(scroll_img, "Before you can offer a protest to the creatures who surround you, scaly claws grasp your body.", 7, 12, 303, 23, 3, 0x3e) -- [U6 orig] 0x1b453
 	input_flush_keys()
 	canvas_stars_flush()
 	if garg_wait() == false then return end
@@ -3081,7 +3065,7 @@ local function intro()
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0xa0
-	image_print(scroll_img, "With unearthly strength, the monsters bind you to the altar stone!", 7, 308, 11, 10, 0x3e)
+	image_print_u6(scroll_img, "With unearthly strength, the monsters bind you to the altar stone!", 7, 10, 303, 15, 2, 0x3e) -- [U6 orig] 0x1b4ae
 	input_flush_keys()
 	avatar.visible = true
 	ropes.visible = true
@@ -3121,7 +3105,7 @@ local function intro()
 
 	scroll.visible = false
 	scroll_img = image_load("blocks.shp", 1)
-	image_print(scroll_img, "Kneeling, the hordes sway and chant as a stately winged nightmare steps forward.", 32, 262, 33, 10, 0x3e)
+	image_print_u6(scroll_img, "Kneeling, the hordes sway and chant as a stately winged nightmare steps forward.", 7, 10, 303, 15, 2, 0x3e) -- [U6 orig] 0x1b500
 	input_flush_keys()
 	esc = garg_key_drain()
 	crowds_at(0, 0)
@@ -3212,13 +3196,13 @@ local function intro()
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0x98
-	image_print(scroll_img, "The leader unwraps a velvet covered, brass-bound book and recites from it in a formal, stilted tongue.", 7, 308, 8, 12, 0x3e)
+	image_print_u6(scroll_img, "The leader unwraps a velvet covered, brass-bound book and recites from it in a formal, stilted tongue.", 7, 12, 303, 23, 3, 0x3e) -- [U6 orig] 0x1b55b
 	input_flush_keys()
 	if sway_wait() == false then return end
 
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
-	image_print(scroll_img, "Shouts and jeers explode from the masses as the priest slams shut the book. In his hand a malignant dagger drips with moonlight.", 7, 308, 8, 12, 0x3e)
+	image_print_u6(scroll_img, "Shouts and jeers explode from the masses as the priest slams shut the book. In his hand a malignant dagger drips with moonlight.", 7, 12, 303, 23, 3, 0x3e) -- [U6 orig] 0x1b5b6
 	input_flush_keys()
 	if sway_wait() == false then return end
 
@@ -3228,7 +3212,7 @@ local function intro()
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0xa0
-	image_print(scroll_img, "You close your eyes. A dying scream, certainly your own, curdles the air.", 80, 228, 16, 10, 0x3e)
+	image_print_u6(scroll_img, "You close your eyes. A dying scream, certainly your own, curdles the air.", 7, 10, 303, 15, 2, 0x3e) -- [U6 orig] 0x1b61e
 	input_flush_keys()
 	esc = garg_key_drain()
 	moongate.visible = true
@@ -3300,18 +3284,19 @@ local function intro()
 
 	-- [U6 orig] 0x1D8D2-0x1DB82: four pages, each faded in on the black screen, waited for, faded out, cleared, and the
 	-- palette kept at the start (7) written back with a retrace every 16 colours (0x1133D)
+	-- [U6 orig] 0x1B679, 0x1B6CB, 0x1B71D, 0x1B76F: centred (align 2) in the window at (8, 94), xmax 303, ymax 7
 	local pages = {
-		{"Catcalls, the dagger, a scream, Death....", 39},
-		{"Pandemonium. Shrieks of rage, of terror.", 34},
-		{"From the inevitable, an impossibility emerges.", 16},
-		{"You are still alive.", 101},
+		"Catcalls, the dagger, a scream, Death....",
+		"Pandemonium. Shrieks of rage, of terror.",
+		"From the inevitable, an impossibility emerges.",
+		"You are still alive.",
 	}
 	scroll.x = 0x1
 	scroll.y = 0x50
 	for k2 = 1, 4 do
 		scroll_img = image_load("blocks.shp", 1)
 		scroll.image = scroll_img
-		image_print(scroll_img, pages[k2][1], 7, 308, pages[k2][2], 14, 0x3e)
+		image_print_u6(scroll_img, pages[k2], 7, 14, 303, 7, 2, 0x3e)
 		input_flush_keys()
 		scroll.visible = true
 		canvas_stars_flush()
@@ -3391,7 +3376,7 @@ local function intro()
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0x98
-	image_print(scroll_img, "Silent red light fills the darkness. There is the wooden clack of a crossbow, and a violet- fletched rose blooms in the priest\39s barren forehead.", 7, 308, 8, 8, 0x3e)
+	image_print_u6(scroll_img, "Silent red light fills the darkness. There is the wooden clack of a crossbow, and a violet- fletched rose blooms in the priest's barren forehead.", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x1b7c1
 	input_flush_keys()
 	for k2 = 1, 9 do
 		fragment[k2].visible = false
@@ -3498,7 +3483,7 @@ local function intro()
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0x98
-	image_print(scroll_img, "Friendly faces vault from a newborn moongate, while a rain of quarrels holds the furious mob at bay. The knight Dupre\39s sword flashes twice in the darkness, slicing away your bonds!", 7, 308, 8, 8, 0x3e)
+	image_print_u6(scroll_img, "Friendly faces vault from a newborn moongate, while a rain of quarrels holds the furious mob at bay. The knight Dupre's sword flashes twice in the darkness, slicing away your bonds!", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x1b829
 	input_flush_keys()
 	scroll.visible = true
 	if sway_wait(true) == false then return end
@@ -3553,7 +3538,7 @@ local function intro()
 	-- companions and the avatar (gate, crowds, altar, box) until a key (ESC handled after it)
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
-	image_print(scroll_img, "\"Quickly, old friend! To the gate!\127 Accompanied by the swordsman Shamino and a grinning, crossbow-wielding Iolo the Bard, Dupre thrusts a spare sword into your hand.", 7, 308, 8, 8, 0x3e)
+	image_print_u6(scroll_img, "\"Quickly, old friend! To the gate!\127 Accompanied by the swordsman Shamino and a grinning, crossbow-wielding Iolo the Bard, Dupre thrusts a spare sword into your hand.", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x1b89e
 	input_flush_keys()
 	dupre.visible = false
 	shamino.visible = false
@@ -3564,7 +3549,7 @@ local function intro()
 
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
-	image_print(scroll_img, "Snatching the fallen priest\39s book, Iolo dives into the redness with Shamino at his heels. The howling throng surges forward, all of one terrible mind.", 7, 308, 8, 8, 0x3e)
+	image_print_u6(scroll_img, "Snatching the fallen priest's book, Iolo dives into the redness with Shamino at his heels. The howling throng surges forward, all of one terrible mind.", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x1b917
 	input_flush_keys()
 	if sway_wait(true) == false then return end
 
@@ -3575,7 +3560,7 @@ local function intro()
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0xa0
-	image_print(scroll_img, "The gate wanes rapidly as you and Dupre charge through...", 130, 178, 12, 10, 0x3e)
+	image_print_u6(scroll_img, "The gate wanes rapidly as you and Dupre charge through...", 7, 10, 303, 15, 2, 0x3e) -- [U6 orig] 0x1b97f
 	input_flush_keys()
 	scroll.visible = true
 	esc = garg_key_drain()
@@ -3612,7 +3597,7 @@ local function intro()
 	scroll.image = scroll_img
 	scroll.x = 0x21
 	scroll.y = 0x9d
-	image_print(scroll_img, "...but not rapidly enough.", 7, 308, 50, 8, 0x3e)
+	image_print_u6(scroll_img, "...but not rapidly enough.", 8, 8, 234, 7, 2, 0x3e) -- [U6 orig] 0x1b9cd
 	input_flush_keys()
 	moongate.visible = false
 	if sway_wait(true) == false then return end
@@ -3621,7 +3606,7 @@ local function intro()
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0x98
-	image_print(scroll_img, "From the mob\39s vanguard, three of the abominations scramble toward the gate. Driven by fury, the creatures hurl their bodies into the portal\39s last handspan of light!", 7, 308, 8, 8, 0x3e)
+	image_print_u6(scroll_img, "From the mob's vanguard, three of the abominations scramble toward the gate. Driven by fury, the creatures hurl their bodies into the portal's last handspan of light!", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x1ba1f
 	input_flush_keys()
 	if sway_wait(true) == false then return end
 

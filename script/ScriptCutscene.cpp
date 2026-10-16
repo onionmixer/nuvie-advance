@@ -21,6 +21,7 @@
  *
  */
 #include <math.h>
+#include <vector>
 #include "nuvieDefs.h"
 #include "U6misc.h"
 #include "U6Lib_n.h"
@@ -62,6 +63,7 @@ static int nscript_image_copy(lua_State *L);
 static int nscript_image_load(lua_State *L);
 static int nscript_image_load_all(lua_State *L);
 static int nscript_image_print(lua_State *L);
+static int nscript_image_print_u6(lua_State *L);
 static int nscript_image_draw_line(lua_State *L);
 static int nscript_image_blit(lua_State *L);
 static int nscript_image_update_effect(lua_State *L);
@@ -161,6 +163,9 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
 
    lua_pushcfunction(L, nscript_image_print);
    lua_setglobal(L, "image_print");
+
+   lua_pushcfunction(L, nscript_image_print_u6);
+   lua_setglobal(L, "image_print_u6");
 
    lua_pushcfunction(L, nscript_image_static);
    lua_setglobal(L, "image_static");
@@ -541,6 +546,30 @@ static int nscript_image_print(lua_State *L)
 	uint8 color = lua_tointeger(L, 7);
 
 	cutScene->print_text(img, text, &x, &y, startx, width, color);
+
+	lua_pushinteger(L, x);
+	lua_pushinteger(L, y);
+
+	return 2;
+}
+
+/* image_print_u6(img, text, ox, oy, xmax, ymax, align, color): u.exe's text box layout (see
+ * ScriptCutscene::print_text_u6); returns the cursor (x, y) in the text window. Plan 70. */
+static int nscript_image_print_u6(lua_State *L)
+{
+	CSImage *img = nscript_get_image_from_args(L, 1);
+	const char *text = lua_tostring(L, 2);
+	uint16 ox = lua_tointeger(L, 3);
+	uint16 oy = lua_tointeger(L, 4);
+	uint16 xmax = lua_tointeger(L, 5);
+	uint16 ymax = lua_tointeger(L, 6);
+	uint8 align = lua_tointeger(L, 7);
+	uint8 color = lua_tointeger(L, 8);
+	uint16 x = 0;
+	uint16 y = 0;
+
+	if(img && text)
+		cutScene->print_text_u6(img, text, ox, oy, xmax, ymax, align, color, &x, &y);
 
 	lua_pushinteger(L, x);
 	lua_pushinteger(L, y);
@@ -1829,6 +1858,161 @@ std::vector<std::string> ScriptCutscene::load_text(const char *filename, uint8 i
   }
 
   return v;
+}
+
+/* [U6 orig] the text boxes of u.exe (plan 70). The text routine 0x19A0B fills its window (xmin 0, ymin 0 .. xmax, ymax,
+ * inclusive) with colour 0x31 (mcgadrv 0xC), buffers the text and lays it out once with 0x228DC; 0x1BBC5 then copies the
+ * window opaquely onto the box at (ox, oy). Layout 0x228EF, from the cursor (0, 0):
+ *  - a line runs from its start to the last space before the width summed from the cursor reaches xmax (or to just past
+ *    a NUL / newline); with no such space it is the first word;
+ *  - align 2 centres it: x += (xmax - x + 1 - width + 1) >> 1 when it fits; 1 puts it at the right; 3 (and others)
+ *    justifies a line that does not end the text or a paragraph: the leading spaces and the first word as they are,
+ *    then each later space gets (spare / spaces) more pixels and the first (spare % spaces) one more;
+ *  - after a line not ended by NUL / newline: newline and the next line's leading spaces skipped.
+ * A glyph (0x235E0, mcgadrv 0x12) wraps first when x + w - 1 > xmax, is drawn opaquely (font 15 = color, 0 = 0x31) and
+ * moves x by its width, x clamped to xmax; newline: x = 0, y += font height (the screen scroll at ymax never happens in
+ * the intro, so y stays). Returns the cursor in *x, *y. */
+void ScriptCutscene::print_text_u6(CSImage *image, const char *s, uint16 ox, uint16 oy, uint16 xmax, uint16 ymax, uint8 align, uint8 color, uint16 *x, uint16 *y)
+{
+	WOUFont *f = (WOUFont *)font;
+	uint16 img_w, img_h;
+	image->shp->get_size(&img_w, &img_h);
+	unsigned char *data = image->shp->get_data();
+	uint16 h = f->getCharHeight();
+
+	for(int j = 0; j <= ymax; j++)
+		for(int i = 0; i <= xmax; i++)
+			if(ox + i < img_w && oy + j < img_h)
+				data[(oy + j) * img_w + ox + i] = 0x31;
+
+	std::string str = s;
+	std::vector<uint8> t(str.begin(), str.end());
+	t.push_back(0);
+
+	int cx = 0;
+	int cy = 0;
+	#define U6W(c) ((int)f->getCharWidth(c))
+	#define U6_NEWLINE() { cx = 0; if(cy + h < ymax) cy += h; }
+	#define U6_PUTC(c) { uint8 ch_ = (c); \
+		if(ch_ == 0xd) cx = 0; \
+		else if(ch_ == 0xa) U6_NEWLINE() \
+		else { \
+			int w_ = U6W(ch_); \
+			if(cx + w_ - 1 > xmax) U6_NEWLINE() \
+			if(ox + cx + w_ <= img_w && oy + cy + h <= img_h) \
+				f->drawCharToShape(image->shp, ch_, ox + cx, oy + cy, color); \
+			cx += w_; \
+			if(cx > xmax) cx = xmax; \
+		} }
+
+	size_t p = 0;
+	for(;;)
+	{
+		size_t start = p;
+		size_t e = p;
+		if(t[p] != 0)
+		{
+			size_t si = p;
+			for(;;)
+			{
+				uint8 al = t[si++];
+				if(al == 0 || al == 0xa)
+					break;
+				if(al == 0x20)
+				{
+					si--;
+					break;
+				}
+			}
+			e = si;
+		}
+		int sum = cx;
+		for(size_t si = p;;)
+		{
+			uint8 al = t[si];
+			if(al == 0 || al == 0xa)
+			{
+				e = si + 1;
+				break;
+			}
+			if(al == 0x20)
+				e = si;
+			si++;
+			sum += U6W(al);
+			if(sum >= xmax)
+				break;
+		}
+		int avail = xmax - cx + 1;
+		int width = 0;
+		for(size_t i = start; i < e; i++)
+			width += U6W(t[i]);
+
+		size_t from = start;
+		if(align == 1)
+			cx = (t[start] != 0 && width <= avail) ? xmax - width + 1 : 0;
+		else if(align == 2)
+		{
+			if(t[start] != 0 && width <= avail)
+				cx += (avail - width + 1) >> 1;
+		}
+		else if(align != 0 && !(width >= avail || t[e - 1] == 0 || t[e - 1] == 0xa))
+		{
+			while(t[from] == 0x20)
+			{
+				U6_PUTC(0x20);
+				width -= U6W(0x20);
+				from++;
+			}
+			while(t[from] != 0x20)
+			{
+				U6_PUTC(t[from]);
+				width -= U6W(t[from]);
+				from++;
+			}
+			int dx = xmax - cx + 1 - width;
+			int n = 0;
+			for(size_t k = from; k < e; k++)
+				if(t[k] == 0x20)
+					n++;
+			if(n > 0)
+			{
+				int q = dx / n;
+				int r = dx % n;
+				for(; from < e && t[from] != 0; from++)
+				{
+					U6_PUTC(t[from]);
+					if(t[from] == 0x20)
+					{
+						cx += q;
+						if(r)
+						{
+							r--;
+							cx++;
+						}
+					}
+				}
+			}
+		}
+		for(; from < e && t[from] != 0; from++)
+			U6_PUTC(t[from]);
+
+		p = e;
+		uint8 last = t[p - 1];
+		if(last != 0 && last != 0xa)
+		{
+			U6_NEWLINE();
+			while(t[p] == 0x20)
+				p++;
+		}
+		if(last == 0)
+			break;
+	}
+	#undef U6_PUTC
+	#undef U6_NEWLINE
+	#undef U6W
+
+	*x = cx;
+	*y = cy;
 }
 
 void ScriptCutscene::print_text(CSImage *image, const char *s, uint16 *x, uint16 *y, uint16 startx, uint16 width, uint8 color)
