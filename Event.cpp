@@ -112,6 +112,9 @@ Event::Event(Configuration *cfg) {
   u6_inv_asking_qty = false;
   u6_inv_qty = 0;
   u6_inv_owner = NULL;
+  u6_b6d9 = 0;
+  u6_tx = u6_ty = u6_ptx = u6_pty = -1;
+  u6_held_override = -1;
   u6_inv_preset_actor = NULL;
   u6_inv_preset_obj = NULL;
   u6_drop_cmd = false;
@@ -217,6 +220,9 @@ bool Event::update() {
 }
 
 bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
+  // [U6 orig] a key read drops the mouse walk target (0x16464-0x1646E); modifier keys are no BIOS key (plan 47)
+  if (game->get_game_type() == NUVIE_GAME_U6 && !(event->key.keysym.sym >= SDLK_LCTRL && event->key.keysym.sym <= SDLK_RGUI))
+    u6_walk_target_reset();
   // when casting the magic class will handle keyboard events
   if (mode == KEYINPUT_MODE) {
     SDL_Keycode sym = event->key.keysym.sym;
@@ -590,6 +596,9 @@ bool Event::move(sint16 rel_x, sint16 rel_y) {
 
   if (game->user_paused())
     return false;
+  // [U6 orig] a direction key sets ds:B6D9 when it is read (0x164F1-0x16552), whatever takes it (plan 47)
+  if (game->get_game_type() == NUVIE_GAME_U6 && (rel_x != 0 || rel_y != 0))
+    u6_b6d9 = get_original_dir_code(get_direction_code(rel_x, rel_y));
   EventMode current_mode;
   if (last_mode == MULTIUSE_MODE && game->get_party()->is_in_combat_mode())
     current_mode = ATTACK_MODE;
@@ -4333,6 +4342,74 @@ void Event::walk_to_mouse_cursor(uint32 mx, uint32 my) {
   map_window->get_movement_direction((uint16) mx, (uint16) my, rx, ry);
   player->moveRelative(rx, ry, true);
   game->time_changed();
+}
+
+/* [U6 orig] ds:04BA: a left or right mouse button is held (0x163D4-0x163F2; the middle one is not read). */
+bool Event::u6_buttons_held() {
+  if (u6_held_override >= 0)
+    return u6_held_override != 0;
+  return (SDL_GetMouseState(NULL, NULL) & (SDL_BUTTON(SDL_BUTTON_LEFT) | SDL_BUTTON(SDL_BUTTON_RIGHT))) != 0;
+}
+
+/* [U6 orig] 0x15694: the walk target square ds:04C6/04C8 for a map press at the original screen pixel px, py.
+ * A new press or no target takes the square under the pointer; while the button is held it is kept unless the
+ * leader stands in its column within 1 row, or in its row within 1 column, or the pointer is on another view
+ * square than when it was taken (ds:0527/0529). 16-bit signed arithmetic, no map wrap (plan 47). */
+void Event::u6_walk_target_update(sint16 px, sint16 py, bool new_press) {
+  sint16 si = px >> 4, di = py >> 4;
+  MapCoord c = player->get_actor()->get_location(); // ds:2C56/2C58 (the view centre is the leader here)
+  sint16 cx = (sint16)c.x, cy = (sint16)c.y;
+  bool update = new_press || u6_tx == -1;
+  if (!update) {
+    bool near = false;
+    if (u6_tx == cx && abs((sint16)(u6_ty - cy)) < 2)       // 0x156D3-0x156EB
+      near = true;
+    else if (u6_ty == cy && abs((sint16)(u6_tx - cx)) < 2)  // 0x156ED-0x15705
+      near = true;
+    update = near || si != u6_ptx || di != u6_pty;          // 0x15707-0x15711
+  }
+  if (update) {                                             // 0x15713-0x1572F
+    u6_tx = (sint16)(si + cx - 5);
+    u6_ty = (sint16)(di + cy - 5);
+    u6_ptx = si;
+    u6_pty = di;
+  }
+}
+
+/* One mouse walking sample at the screen point mx, my (plan 47), as the map press 0x15DC6 handles it in the main
+ * loop (ds:04BE = 0): the target (0x15694), the direction (0x146A9), then [U6 orig] 0x15E07-0x15E1E: while the
+ * button stays held, a direction equal to ds:B6D9 after a blocked step (ds:17AE) gives no key; else the walk key
+ * 0x80 with ds:B6D9 = d. sample_new: the press's first sample; walk_new: its first step not tried yet (a new press
+ * always walks, also when the walk delay holds it back). delay_override: -1 Player::check_walk_delay, 0/1 for
+ * U6_SELFTEST. Returns 0 no key, 1 suppressed, 2 held back by the walk delay, 3 step tried. */
+int Event::u6_walk_sample(uint32 mx, uint32 my, bool sample_new, bool &walk_new, sint8 delay_override) {
+  if (game->user_paused())
+    return 0;
+  if (mode != MOVE_MODE) {        // not the main loop's input: no target (ds:04C4 = 0, 0x15735)
+    u6_walk_target_reset();
+    return 0;
+  }
+  SDL_Rect a = map_window->GetRect();
+  sint16 px = (sint16)((int)mx - a.x), py = (sint16)((int)my - a.y); // the original screen pixel (plan 40)
+  if (px < 8 || px >= 0xA8 || py < 8 || py >= 0xA8) // outside the map area: a held press gives no key
+    return 0;
+  u6_walk_target_update(px, py, sample_new);
+  sint16 rx, ry;
+  uint8 mptr = 1;
+  map_window->get_movement_direction((uint16) mx, (uint16) my, rx, ry, &mptr);
+  sint8 d = (sint8)mptr - 2;
+  if (d < 0)                      // the centre: 0x8F on a new press (MapWindow::MouseDown passes), else nothing
+    return 0;
+  if (!walk_new && player->get_u6_walk_blocked() && d == u6_b6d9)
+    return 1;
+  u6_b6d9 = d;
+  bool ready = delay_override >= 0 ? delay_override != 0 : player->check_walk_delay();
+  if (!ready)
+    return 2;
+  walk_new = false;
+  player->moveRelative(rx, ry, true);
+  game->time_changed();
+  return 3;
 }
 
 /* Talk to NPC, read a sign, or use an object at map coordinates.

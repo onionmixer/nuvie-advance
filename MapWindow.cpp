@@ -159,6 +159,7 @@ MapWindow::MapWindow(Configuration *cfg, Map *m): GUI_Widget(NULL, 0, 0, 0, 0)
  look_obj = NULL;
  look_actor = NULL;
  walking = false;
+ u6_walk_sample_new = u6_walk_new = false;
  looking = false;
  config->value(config_get_game_key(config) + "/map_tile_lighting",using_map_tile_lighting, game_type == NUVIE_GAME_MD ? false : true);
  config->value("config/input/enable_doubleclick",enable_doubleclick,true);
@@ -406,6 +407,25 @@ void MapWindow::set_enable_blacking(bool state)
 {
 	enable_blacking = state;
 	updateBlacking();
+}
+
+/* One mouse walking sample (plan 47): Event::u6_walk_sample with this press's new-press state. */
+int MapWindow::u6_walk_update(int mx, int my, sint8 delay_override)
+{
+	int r = game->get_event()->u6_walk_sample((uint32)mx, (uint32)my, u6_walk_sample_new, u6_walk_new, delay_override);
+	u6_walk_sample_new = false;
+	return r;
+}
+
+/* [U6 orig] Wizard Eye 0x24A61: a direction input sets ds:B6D9 (map press 0x15E27, keys 0x164F1-0x16552), and
+ * ds:17AE is cleared before every input read (0x24B15), so it is clear when the eye ends (plan 47). */
+void MapWindow::u6_wizard_eye_input(sint8 d)
+{
+	if(game_type != NUVIE_GAME_U6 || !game->is_orig_style())
+		return;
+	if(d >= 0)
+		game->get_event()->u6_b6d9 = d;
+	game->get_player()->set_u6_walk_blocked(false);
 }
 
 void MapWindow::set_walking(bool state)
@@ -720,11 +740,16 @@ void MapWindow::update()
 //        		int wx, wy;
 //        		mouseToWorldCoords(mx, my, wx, wy);
         		sint16 rx, ry;
-        	    get_movement_direction((uint16)mx, (uint16)my, rx, ry);
+        		uint8 mptr = 1;
+        	    get_movement_direction((uint16)mx, (uint16)my, rx, ry, &mptr);
+        	    if(game_type == NUVIE_GAME_U6 && game->is_orig_style())
+        	        u6_wizard_eye_input((sint8)mptr - 2);
         	    moveMapRelative((rx == 0) ? 0 : rx < 0 ? -1 : 1,
         	                         (ry == 0) ? 0 : ry < 0 ? -1 : 1);
         	    wizard_eye_update();
         	}
+        	else if(game_type == NUVIE_GAME_U6 && game->is_orig_style())
+        		u6_walk_update(mx, my); // [U6 orig] the map press samples of 0x15DC6 (plan 47)
         	else
         	{
         		//DEBUG(0, LEVEL_DEBUGGING, "MOUSE WALKING...\n");
@@ -2407,7 +2432,11 @@ GUI_status MapWindow::MouseHeld(int x, int y, int button)
 {
     looking = false;
     if(walk_with_left_button)
+    {
         set_walking(true);
+        if(walking)
+            u6_walk_start(); // plan 47
+    }
     return(GUI_PASS);
 }
 
@@ -2492,6 +2521,8 @@ GUI_status MapWindow::MouseDown (int x, int y, int button)
 		            && !game->is_dragging_enabled() && !look_on_left_click))
 		{
 				set_walking(true);
+				if(walking)
+					u6_walk_start(); // [U6 orig] a new press always takes one step (plan 47)
 		}
 		else if(button == USE_BUTTON) // you can also walk by holding the USE button
 		{
@@ -2630,14 +2661,14 @@ GUI_status MapWindow::KeyDown(SDL_Keysym key)
 		ActionType a = keybinder->get_ActionType(key);
 		switch(keybinder->GetActionKeyType(a))
 		{
-			case WEST_KEY: moveMapRelative(-1,0); break;
-			case EAST_KEY: moveMapRelative(1,0); break;
-			case SOUTH_KEY: moveMapRelative(0,1); break;
-			case NORTH_KEY: moveMapRelative(0,-1); break;
-			case NORTH_EAST_KEY: moveMapRelative(1,-1); break;
-			case SOUTH_EAST_KEY: moveMapRelative(1,1); break;
-			case NORTH_WEST_KEY: moveMapRelative(-1,-1); break;
-			case SOUTH_WEST_KEY: moveMapRelative(-1,1); break;
+			case WEST_KEY: u6_wizard_eye_input(6); moveMapRelative(-1,0); break;
+			case EAST_KEY: u6_wizard_eye_input(2); moveMapRelative(1,0); break;
+			case SOUTH_KEY: u6_wizard_eye_input(4); moveMapRelative(0,1); break;
+			case NORTH_KEY: u6_wizard_eye_input(0); moveMapRelative(0,-1); break;
+			case NORTH_EAST_KEY: u6_wizard_eye_input(1); moveMapRelative(1,-1); break;
+			case SOUTH_EAST_KEY: u6_wizard_eye_input(3); moveMapRelative(1,1); break;
+			case NORTH_WEST_KEY: u6_wizard_eye_input(7); moveMapRelative(-1,-1); break;
+			case SOUTH_WEST_KEY: u6_wizard_eye_input(5); moveMapRelative(-1,1); break;
 			case CANCEL_ACTION_KEY: wizard_eye_stop(); break;
 			default: keybinder->handle_always_available_keys(a); return GUI_YUM;
 		}

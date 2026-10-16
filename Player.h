@@ -56,6 +56,7 @@ class Player
  uint8 karma;
  uint8 gargishf; // learned Gargish
  uint8 alcohol; // number of alcoholic drinks consumed
+ bool u6_walk_blocked; // [U6 orig] ds:17AE: the last step failed the passability test (0x25D7F) (plan 47)
 
  MapWindow *map_window;
  
@@ -107,6 +108,8 @@ class Player
  uint8 get_gender()         { return(gender); }
 
  bool check_moveRelative(sint16 rel_x, sint16 rel_y);
+ bool get_u6_walk_blocked() { return u6_walk_blocked; }
+ void set_u6_walk_blocked(bool v) { u6_walk_blocked = v; }
  void moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement = false);
  void try_open_door(uint16 x, uint16 y, uint8 z);
  void move(sint16 new_x, sint16 new_y, uint8 new_level, bool teleport);

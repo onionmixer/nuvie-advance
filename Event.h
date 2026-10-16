@@ -358,6 +358,15 @@ friend class Magic; // FIXME
 
  // these are both for mouse-using convenience
  void walk_to_mouse_cursor(uint32 mx, uint32 my);
+ // [U6 orig] mouse walking from the map (plan 47): ds:B6D9 the last direction input, ds:04C6/04C8 the walk target
+ // square and ds:0527/0529 the pointer square it was taken at (all -1 = none, B6D9 starts 0).
+ sint8 u6_b6d9;
+ sint16 u6_tx, u6_ty, u6_ptx, u6_pty;
+ sint8 u6_held_override; // U6_SELFTEST: -1 = SDL mouse state, 0/1 = whether a left or right button is held
+ bool u6_buttons_held();
+ void u6_walk_target_reset() { u6_tx = u6_ty = -1; }
+ void u6_walk_target_update(sint16 px, sint16 py, bool new_press);
+ int u6_walk_sample(uint32 mx, uint32 my, bool sample_new, bool &walk_new, sint8 delay_override = -1);
  void multiuse(uint16 wx, uint16 wy);
 
  void alt_code(const char *cs);

@@ -246,6 +246,9 @@ static int nscript_u6_selftest_mouse_walk(lua_State *L);
 static int nscript_u6_selftest_rpress(lua_State *L);
 static int nscript_u6_selftest_rsetup(lua_State *L);
 static int nscript_u6_selftest_rstate(lua_State *L);
+static int nscript_u6_selftest_walk(lua_State *L);
+static int nscript_u6_selftest_walk_probe(lua_State *L);
+static int nscript_u6_selftest_walk_set(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
 
@@ -849,6 +852,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_rsetup");
       lua_pushcfunction(L, nscript_u6_selftest_rstate);
       lua_setglobal(L, "u6_selftest_rstate");
+      lua_pushcfunction(L, nscript_u6_selftest_walk);
+      lua_setglobal(L, "u6_selftest_walk");
+      lua_pushcfunction(L, nscript_u6_selftest_walk_probe);
+      lua_setglobal(L, "u6_selftest_walk_probe");
+      lua_pushcfunction(L, nscript_u6_selftest_walk_set);
+      lua_setglobal(L, "u6_selftest_walk_set");
    }
 
    lua_pushcfunction(L, nscript_player_set_actor);
@@ -3491,6 +3500,66 @@ static int nscript_u6_selftest_rstate(lua_State *L)
 	lua_pushboolean(L, game->get_view_manager()->get_current_view() == (View *)game->get_view_manager()->get_party_view());
 	lua_pushstring(L, bad.c_str());
 	return 6;
+}
+
+/* u6_selftest_walk(phase, lx, ly, delay, held): mouse walking from the map through MapWindow's own functions (plan
+ * 47). phase "start" = MapWindow::u6_walk_start (a new walking press, as MouseDown/MouseHeld do); "sample" =
+ * MapWindow::u6_walk_update at the map window pixel lx, ly (from its own origin) with delay nil = the real walk
+ * delay, true/false = ready or not, and held (nil = SDL state) for a left or right button. Returns the sample's
+ * result (0 no key, 1 suppressed, 2 delayed, 3 step tried; -1 for "start"), ds:17AE, the player's x, y, ds:B6D9 and
+ * the target ds:04C6/04C8. Registered only with U6_SELFTEST. */
+static int nscript_u6_selftest_walk(lua_State *L)
+{
+	Game *game = Game::get_game();
+	MapWindow *mw = game->get_map_window();
+	Event *event = game->get_event();
+	std::string phase = luaL_checkstring(L, 1);
+	int r = -1;
+	if(phase == "start")
+		mw->u6_walk_start();
+	else
+	{
+		SDL_Rect a = mw->GetRect();
+		sint8 delay = lua_isnoneornil(L, 4) ? -1 : (lua_toboolean(L, 4) ? 1 : 0);
+		event->u6_held_override = lua_isnoneornil(L, 5) ? -1 : (lua_toboolean(L, 5) ? 1 : 0);
+		r = mw->u6_walk_update(a.x + (int)luaL_checkinteger(L, 2), a.y + (int)luaL_checkinteger(L, 3), delay);
+		event->u6_held_override = -1;
+	}
+	MapCoord p = game->get_player()->get_actor()->get_location();
+	lua_pushinteger(L, r);
+	lua_pushboolean(L, game->get_player()->get_u6_walk_blocked());
+	lua_pushinteger(L, p.x);
+	lua_pushinteger(L, p.y);
+	lua_pushinteger(L, event->u6_b6d9);
+	lua_pushinteger(L, event->u6_tx);
+	lua_pushinteger(L, event->u6_ty);
+	return 7;
+}
+
+/* u6_selftest_walk_probe(dx, dy[, ox, oy]): whether the player actor passes the square (dx, dy) from it (or from ox, oy) (U6Actor::check_move
+ * with the flags Player::moveRelative uses for the passability test). For choosing test squares only (plan 47). */
+static int nscript_u6_selftest_walk_probe(lua_State *L)
+{
+	Actor *a = Game::get_game()->get_player()->get_actor();
+	MapCoord p = a->get_location();
+	if(!lua_isnoneornil(L, 3)) // from the square (ox, oy) instead of the player's
+	{
+		p.x = (uint16)luaL_checkinteger(L, 3);
+		p.y = (uint16)luaL_checkinteger(L, 4);
+	}
+	lua_pushboolean(L, a->check_move(p.x + (sint16)luaL_checkinteger(L, 1), p.y + (sint16)luaL_checkinteger(L, 2), p.z,
+	                                 ACTOR_IGNORE_DANGER | ACTOR_IGNORE_PARTY_MEMBERS));
+	return 1;
+}
+
+/* u6_selftest_walk_set(b6d9, blocked): set ds:B6D9 and ds:17AE and drop the walk target (plan 47). */
+static int nscript_u6_selftest_walk_set(lua_State *L)
+{
+	Game *game = Game::get_game();
+	game->get_event()->u6_b6d9 = (sint8)luaL_checkinteger(L, 1);
+	game->get_player()->set_u6_walk_blocked(lua_toboolean(L, 2));
+	game->get_event()->u6_walk_target_reset();
+	return 0;
 }
 
 /* u6_selftest_press_dir(rx, ry): Event::u6_press_dir (0x146A9, plan 37), for comparing it with the Python port.

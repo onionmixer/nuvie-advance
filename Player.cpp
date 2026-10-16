@@ -39,6 +39,7 @@
 #include "SoundManager.h"
 #include "Weather.h"
 #include "Script.h"
+#include "Event.h"
 #include "Player.h"
 
 #define PLAYER_BASE_MOVEMENT_COST 5
@@ -56,6 +57,7 @@ Player::Player(Configuration *cfg)
  map_window = NULL;
  karma = 0;
  gender = 0;
+ u6_walk_blocked = false;
  questf = 0;
  gargishf = 0;
  alcohol = 0;
@@ -367,6 +369,8 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 
     MovementStatus movementStatus = CAN_MOVE;
 	bool can_change_rel_dir = true;
+	if(game_type == NUVIE_GAME_U6)
+		u6_walk_blocked = false; // [U6 orig] 0x278C4: ds:17AE is cleared first (plan 47)
 	uint8 wind_dir = Game::get_game()->get_weather()->get_wind_dir();
     uint16 x, y;
     uint8 z;
@@ -440,6 +444,7 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 		if(rel_x && rel_y && !actor->check_move(x + rel_x, y + 0, z, move_flags)
 		   && !actor->check_move(x + 0, y + rel_y, z, move_flags)) {
 			movementStatus = BLOCKED;
+			u6_walk_blocked = true; // [U6 orig] 0x27A81-0x27AC3 (also the destination test's slide failing both axes)
 		}
 	}
     else if(game_type == NUVIE_GAME_MD)
@@ -454,7 +459,10 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
     }
 
     if(actor->is_immobile() && actor->id_n != 0)
+    {
         movementStatus = BLOCKED;
+        u6_walk_blocked = false; // not a passability failure (0x2787E has no such test)
+    }
 
     if(movementStatus != BLOCKED && game_type != NUVIE_GAME_U6)
     {
@@ -465,6 +473,49 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
     {
       if(movementStatus == FORCE_MOVE) {
         actor->moveRelative(rel_x, rel_y, ACTOR_FORCE_MOVE);
+      } else if(game_type == NUVIE_GAME_U6 && (rel_x != 0 || rel_y != 0)) {
+        // [U6 orig] 0x279CB-0x27A7F: the passability test (0x25D7F; here check_move, party members passable as the
+        // swap follows) sets ds:17AE; with a left or right mouse button held (ds:04BA, also for keys) a blocked
+        // diagonal tries the axis farther from the walk target ds:04C6/04C8 first - x only if strictly farther -
+        // then the other, on the step after any wind, current or stumble. The relocation (with a party swap) runs
+        // once on the final step; its failure leaves ds:17AE as it is (0x27CEB). Plan 47.
+        ActorMoveFlags pass_flags = ACTOR_IGNORE_DANGER | ACTOR_IGNORE_PARTY_MEMBERS;
+        bool passable = actor->check_move(x + rel_x, y + rel_y, z, pass_flags);
+        if(!passable)
+        {
+          Event *ev = Game::get_game()->get_event();
+          u6_walk_blocked = true; // 0x279DB
+          if(rel_x != 0 && rel_y != 0 && ev->u6_buttons_held())
+          {
+            int dx = abs((sint16)(ev->u6_tx - (sint16)x)), dy = abs((sint16)(ev->u6_ty - (sint16)y));
+            bool x_first = dx > dy; // 0x27A19
+            for(int k = 0; k < 2 && !passable; k++)
+            {
+              bool try_x = ((k == 0) == x_first);
+              if(try_x ? actor->check_move(x + rel_x, y, z, pass_flags) : actor->check_move(x, y + rel_y, z, pass_flags))
+              {
+                if(try_x)
+                  rel_y = 0;
+                else
+                  rel_x = 0;
+                passable = true;
+                u6_walk_blocked = false; // 0x27A2D / 0x27A61
+              }
+            }
+          }
+        }
+        if(!passable || !check_moveRelative(rel_x, rel_y))
+        {
+          movementStatus = BLOCKED;
+          // Try opening a door FIXME: shouldn't be U6 specific
+          if (obj_manager->is_door(x + rel_x, y + rel_y, z))
+            try_open_door(x + rel_x, y + rel_y, z);
+          if(movementStatus == BLOCKED) {
+            Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_BLOCKED);
+            if(actor->id_n == 0) //vehicle actor.
+              actor->set_moves_left(0); //zero movement points here so U6 can change wind direction by advancing game time.
+          }
+        }
       } else if(!check_moveRelative(rel_x, rel_y)) {
           movementStatus = BLOCKED;
 				if(mouse_movement && rel_x != 0 && rel_y != 0 && can_change_rel_dir) {
