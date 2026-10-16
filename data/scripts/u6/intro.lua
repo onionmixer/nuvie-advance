@@ -3362,35 +3362,54 @@ local function intro()
 	canvas_stars_flush()
 	canvas_set_update_interval(25)
 
-	-- [U6 orig] 0x1DD6B: the keys drained before the crossbow scene; its ESC would end the scene after that scene's
-	-- first frame (0x1DEED) - handled at once until the crossbow scene is ported (plan 65)
-	if garg_key_drain() then
-		intro_exit()
-		return
+	-- [U6 orig] 0x1DD6B-0x1DF05 (plan 65): the keys drained, then calib(15,40)/2 = 7 frames (the fast end) of the scene
+	-- with the swaying crowds, head 0xB and the fragment; the sway moves after each frame. A key ends them without the
+	-- ESC check (ds:58F0 stays set and is handled after text 0xD5); with no key a set ESC ends the intro.
+	esc = garg_key_drain()
+	local crossbow = 15 -- calib(15, 40) at the fast end ([bp-0x16])
+	for k2 = 1, math.floor(crossbow / 2) do
+		crowds_at(sway.d1, sway.d2)
+		canvas_stars_flush()
+		canvas_update()
+		sway_step()
+		input = intro_key()
+		if input ~= nil then
+			if input == 27 then
+				esc = true
+			end
+			break
+		end
+		if esc then
+			intro_exit()
+			return
+		end
 	end
-	
-	garg_head.image = intro_img_tbl[10]
 
+	-- [U6 orig] 0x1DF08-0x1E032: head 0xA (the bolt), the crowds drawn without sway (the sway kept), the fragment; the
+	-- screen copied calib(15,40)/2 + 1 = 8 times (no wait between, here one update each); no key is read
+	garg_head.image = intro_img_tbl[10]
+	crowds_at(0, 0)
+	for k2 = 1, math.floor(crossbow / 2) + 1 do
+		canvas_stars_flush()
+		canvas_update()
+	end
+
+	-- [U6 orig] 0x1E034-0x1E1CA: text 0xD5 prepared (box (1, 0x98) picture 2), the keys drained, then the swaying scene
+	-- with head 0xA and the box, no fragment, until a key; a set ESC (also an earlier one) ends the intro then
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0x98
-	scroll.visible = true
 	image_print(scroll_img, "Silent red light fills the darkness. There is the wooden clack of a crossbow, and a violet- fletched rose blooms in the priest\39s barren forehead.", 7, 308, 8, 8, 0x3e)
-	
-	input = nil
-	while input == nil do
-		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
-		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			if should_exit(input) then
-				intro_exit()
-				return
-			end
-			break
-		end
+	input_flush_keys()
+	for k2 = 1, 9 do
+		fragment[k2].visible = false
+	end
+	scroll.visible = true
+	if sway_wait() == false then return end
+	if esc then
+		intro_exit()
+		return
 	end
 
 	scroll.visible = false
