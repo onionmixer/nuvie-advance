@@ -108,6 +108,9 @@ local function display_clock()
 	if hour > 12 then
 		hour = hour - 12
 	end
+	if hour == 0 then -- [U6 orig] the hour table ds:130A shows midnight as 12 (plan 50)
+		hour = 12
+	end
 	
 	if hour < 10 then
 		g_clock_tbl["h1"].image = g_img_tbl[12]
@@ -157,6 +160,7 @@ end
 
 g_tv_loop_pos = 0
 g_tv_loop_cnt = 0
+g_tv_rot_counter = 0 -- [U6 orig] ds:12FE, the 0x8B palette rotation counter (plan 50)
 g_tv_cur_pos = 1
 g_tv_cur_program = 3
 
@@ -292,7 +296,13 @@ local function display_tv()
 		elseif item == 0x8a then
 			should_exit = true
 		elseif item == 0x8b then
-			canvas_rotate_palette(0xe0, 5)
+			-- [U6 orig] 0x170F2: every fourth call rotates the six entries 0xE0-0xE5 (plan 50)
+			if g_tv_rot_counter == 3 then
+				g_tv_rot_counter = 0
+				canvas_rotate_palette(0xe0, 6)
+			else
+				g_tv_rot_counter = g_tv_rot_counter + 1
+			end
 		end
 		
 		g_tv_cur_pos = g_tv_cur_pos + 1
@@ -1047,7 +1057,8 @@ mouse_cursor_visible(false)
 load_images("intro_1.shp")
 music_play("bootup.m")
 --[ [
-canvas_set_palette("palettes.int", 0)
+-- [U6 orig] the logos use palette record 1 (0x17ABA: 0x1BFE2(1)) (plan 50)
+canvas_set_palette("palettes.int", 1)
 canvas_set_update_interval(25)
 
 local img = g_img_tbl[0x45]
@@ -2564,7 +2575,8 @@ local function intro()
 	moongate.visible = true
 	g_pal_counter = 0
 
-	for i=0x78,0x3a,-1 do
+	-- [U6 orig] 0x1D482-0x1D64E: from y 0x86 up 2 a frame (calib(2,5), the fast machine) to 0x3A, drawn too (plan 50)
+	for i=0x86,0x3a,-2 do
 		moongate.y = i
 		moongate_rotate_palette()
 		canvas_update()
