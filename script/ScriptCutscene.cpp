@@ -110,6 +110,9 @@ static int nscript_canvas_get_palette_entry(lua_State *L);
 static int nscript_canvas_used_colours(lua_State *L);
 static int nscript_canvas_snapshot(lua_State *L);
 static int nscript_canvas_timer_rotate_palette(lua_State *L);
+static int nscript_canvas_stars_start(lua_State *L);
+static int nscript_canvas_stars_stop(lua_State *L);
+static int nscript_canvas_stars_flush(lua_State *L);
 static int nscript_canvas_set_update_interval(lua_State *L);
 static int nscript_canvas_set_opacity(lua_State *L);
 static int nscript_canvas_set_solid_bg(lua_State *L);
@@ -227,6 +230,15 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
 
    lua_pushcfunction(L, nscript_canvas_timer_rotate_palette);
    lua_setglobal(L, "canvas_timer_rotate_palette");
+
+   lua_pushcfunction(L, nscript_canvas_stars_start);
+   lua_setglobal(L, "canvas_stars_start");
+
+   lua_pushcfunction(L, nscript_canvas_stars_stop);
+   lua_setglobal(L, "canvas_stars_stop");
+
+   lua_pushcfunction(L, nscript_canvas_stars_flush);
+   lua_setglobal(L, "canvas_stars_flush");
 
    lua_pushcfunction(L, nscript_canvas_set_update_interval);
    lua_setglobal(L, "canvas_set_update_interval");
@@ -1179,6 +1191,31 @@ static int nscript_canvas_timer_rotate_palette(lua_State *L)
 	return 0;
 }
 
+/* canvas_stars_start(file, count): the gargoyle intro's star callback 0x1C1E2 from now on (see star_tick); count is
+ * the shuffle modulus ds:60B0. false when the file cannot be read. canvas_stars_stop(): no more ticks, the twinkling
+ * stars stay on screen. canvas_stars_flush(): the twinkling stars go (the original copied or cleared the screen).
+ * Plan 62. */
+static int nscript_canvas_stars_start(lua_State *L)
+{
+	const char *filename = lua_tostring(L, 1);
+	uint16 count = lua_tointeger(L, 2);
+
+	lua_pushboolean(L, filename != NULL && cutScene->start_stars(filename, count));
+	return 1;
+}
+
+static int nscript_canvas_stars_stop(lua_State *L)
+{
+	cutScene->stop_stars();
+	return 0;
+}
+
+static int nscript_canvas_stars_flush(lua_State *L)
+{
+	cutScene->flush_stars();
+	return 0;
+}
+
 /* canvas_used_colours(): a table of the colour indices the 320x200 canvas shows from its sprite images (see
  * ScriptCutscene::get_used_colours). [U6 orig] the fades 0x2381D/0x23A16 take every colour in the window. Plan 53. */
 static int nscript_canvas_used_colours(lua_State *L)
@@ -1502,6 +1539,18 @@ ScriptCutscene::ScriptCutscene(GUI *g, Configuration *cfg, SoundManager *sm) : G
 	timer_rot_start = 0;
 	timer_rot_ticks = 0;
 	timer_rot_toggle = 0;
+	stars_on = false;
+	stars_start = 0;
+	stars_ticks = 0;
+	garg_rot_toggle = 0;
+	garg_tick = 0;
+	star_count = 0;
+	star_first = 0;
+	star_lfsr = 1;
+	memset(star_x, 0, sizeof(star_x));
+	memset(star_y, 0, sizeof(star_y));
+	memset(star_c, 0, sizeof(star_c));
+	memset(star_lit, 0, sizeof(star_lit));
 }
 
 ScriptCutscene::~ScriptCutscene()
@@ -1976,6 +2025,13 @@ void ScriptCutscene::compose_indices(uint8 *buf)
 			}
 		}
 	}
+
+	// the twinkling stars over the sprites (plan 62)
+	for(int i = 0; i < 200; i++)
+	{
+		if(star_lit[i] && star_x[i] < 320 && star_y[i] < 200)
+			buf[star_y[i] * 320 + star_x[i]] = 0xf;
+	}
 }
 
 void ScriptCutscene::get_used_colours(bool used[256], int x0, int y0, int x1, int y1)
@@ -2001,6 +2057,96 @@ void ScriptCutscene::set_timer_palette_rotation(uint8 idx, uint8 length)
 	timer_rot_start = SDL_GetTicks();
 	timer_rot_ticks = 0;
 	timer_rot_toggle = 0; // [U6 orig] ds:1308 starts at 0: the first tick turns the palette
+}
+
+/* [U6 orig] 0x1C7CC-0x1CA47 (plan 62): starpos.dat (LZW) holds 200 x, 200 y and 200 colour words; the first count are
+ * shuffled by 512 swaps of (rand % count, rand % count); ds:60B2 = rand % 255 + 1, ds:60AE = 0; the first group is
+ * written white without a check; then the callback runs every BIOS tick. ds:40CC and ds:40CE are not reset. */
+bool ScriptCutscene::start_stars(const char *filename, uint16 count)
+{
+	std::string path;
+	uint32 size = 0;
+	U6Lzw lzw;
+
+	config_get_path(config, filename, path);
+	unsigned char *buf = lzw.decompress_file(path.c_str(), size);
+	if(buf == NULL)
+		return false;
+	if(size < 1200 || count == 0 || count > 200)
+	{
+		free(buf);
+		return false;
+	}
+	for(int i = 0; i < 200; i++)
+	{
+		star_x[i] = buf[i * 2] + (buf[i * 2 + 1] << 8);
+		star_y[i] = buf[0x190 + i * 2] + (buf[0x190 + i * 2 + 1] << 8);
+		star_c[i] = buf[0x320 + i * 2] + (buf[0x320 + i * 2 + 1] << 8);
+	}
+	free(buf);
+
+	star_count = count;
+	for(int i = 0; i < 0x200; i++)
+	{
+		uint16 a = NUVIE_RAND() % count;
+		uint16 b = NUVIE_RAND() % count;
+		uint16 t;
+		t = star_x[a]; star_x[a] = star_x[b]; star_x[b] = t;
+		t = star_y[a]; star_y[a] = star_y[b]; star_y[b] = t;
+		t = star_c[a]; star_c[a] = star_c[b]; star_c[b] = t;
+	}
+	star_lfsr = NUVIE_RAND() % 0xff + 1;
+	star_first = 0;
+
+	memset(star_lit, 0, sizeof(star_lit));
+	for(int i = star_first; i <= star_first + star_lfsr % 5; i++)
+		star_lit[i] = true;
+
+	stars_on = true;
+	stars_start = SDL_GetTicks();
+	stars_ticks = 0;
+	return true;
+}
+
+/* [U6 orig] the callback 0x1C1E2 (VGA), once a BIOS tick (plan 62): the rotation of 0xE8-0xEF when ds:40CC is 0, ds:40CC
+ * toggled; when the old ds:40CE is a multiple of 4 the stars of the group (ds:60AE .. + ds:60B2 % 5) that show white go
+ * back to their colour; ds:40CE + 1; at a multiple of 20 the group moves on 7 (mod ds:60B0), the 8-bit LFSR ds:60B2
+ * steps (0xB8) and the stars of the new group that show their own colour turn white. */
+void ScriptCutscene::star_tick()
+{
+	if(garg_rot_toggle == 0)
+		rotate_palette(0xe8, 8);
+	garg_rot_toggle = (garg_rot_toggle == 0) ? 1 : 0;
+
+	std::vector<uint8> screen_buf(320 * 200);
+	bool composed = false;
+
+	if((garg_tick & 3) == 0)
+	{
+		for(int i = star_first; i <= star_first + star_lfsr % 5 && i < 200; i++)
+			star_lit[i] = false; // a lit star shows white; the original writes its colour back
+	}
+	garg_tick++;
+	if(garg_tick % 20 == 0)
+	{
+		star_first = (star_first + 7) % star_count;
+		if(star_lfsr & 1)
+			star_lfsr = (star_lfsr >> 1) ^ 0xb8;
+		else
+			star_lfsr = star_lfsr >> 1;
+		for(int i = star_first; i <= star_first + star_lfsr % 5 && i < 200; i++)
+		{
+			if(star_x[i] >= 320 || star_y[i] >= 200)
+				continue;
+			if(!composed)
+			{
+				compose_indices(&screen_buf[0]);
+				composed = true;
+			}
+			if(screen_buf[star_y[i] * 320 + star_x[i]] == star_c[i])
+				star_lit[i] = true;
+		}
+	}
 }
 
 void ScriptCutscene::get_palette_entry(uint8 idx, uint8 *r, uint8 *g, uint8 *b)
@@ -2059,6 +2205,17 @@ void ScriptCutscene::update()
 			if(timer_rot_toggle == 0)
 				rotate_palette(timer_rot_idx, timer_rot_len);
 			timer_rot_toggle ^= 1;
+		}
+	}
+	// [U6 orig] the gargoyle intro's callback 0x1C1E2, also caught up tick by tick (plan 62)
+	if(stars_on)
+	{
+		Uint64 elapsed = (Uint64)(SDL_GetTicks() - stars_start);
+		uint32 ticks = (uint32)(elapsed * 1193182 / 65536 / 1000);
+		while(stars_ticks < ticks)
+		{
+			stars_ticks++;
+			star_tick();
 		}
 	}
 	gui->Display();
@@ -2129,6 +2286,13 @@ void ScriptCutscene::Display(bool full_redraw)
 				  }
 				}
 			}
+		}
+
+		// [U6 orig] the twinkling stars the gargoyle intro writes straight to the screen (plan 62)
+		for(int i = 0; i < 200; i++)
+		{
+			if(star_lit[i] && star_x[i] < 320 && star_y[i] < 200)
+				screen->fill(0xf, x_off + star_x[i], y_off + star_y[i], 1, 1);
 		}
 
 		if(screen_opacity < 255)

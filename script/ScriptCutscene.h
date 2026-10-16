@@ -137,6 +137,19 @@ private:
 	uint32 timer_rot_start;
 	uint32 timer_rot_ticks;
 	uint8 timer_rot_toggle;
+	// [U6 orig] the gargoyle intro's INT 1Ch callback 0x1C1E2 (plan 62): the 0xE8-0xEF rotation and the twinkling stars of
+	// starpos.dat, written straight to the screen (here an overlay drawn over the sprites)
+	bool stars_on;
+	uint32 stars_start;
+	uint32 stars_ticks;
+	uint16 garg_rot_toggle; // ds:40CC, kept from one run to the next
+	uint16 garg_tick;       // ds:40CE, kept from one run to the next
+	uint16 star_x[200], star_y[200], star_c[200];
+	bool star_lit[200];
+	uint16 star_count;      // ds:60B0
+	uint16 star_first;      // ds:60AE
+	uint16 star_lfsr;       // ds:60B2
+	void star_tick();
 
 public:
 	ScriptCutscene(GUI *g, Configuration *cfg, SoundManager *sm);
@@ -158,6 +171,9 @@ public:
 	void compose_indices(uint8 *buf);
 	void get_used_colours(bool used[256], int x0 = 0, int y0 = 0, int x1 = 319, int y1 = 199);
 	void set_timer_palette_rotation(uint8 idx, uint8 length);
+	bool start_stars(const char *filename, uint16 count);
+	void stop_stars() { stars_on = false; }
+	void flush_stars() { memset(star_lit, 0, sizeof(star_lit)); }
 	void set_screen_opacity(uint8 new_opacity);
 	void enable_game_palette_rotation(bool val) { rotate_game_palette = val; }
 

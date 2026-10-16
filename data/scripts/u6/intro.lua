@@ -258,6 +258,15 @@ local function u6_dissolve(dst, src, w, h, n, x0, y0)
 	image_copy_pixel(dst, src, x0, y0)
 end
 
+-- [U6 orig] palette 0 written back with a retrace every 16 colours (0x11309)
+local function palette0_restore()
+	canvas_set_palette("palettes.int", 0)
+	local i
+	for i = 1, 16 do
+		canvas_update()
+	end
+end
+
 -- the colours a full screen image shows: its own and the cleared background 0 where it leaves pixels uncovered
 local function u6_screen_colours(img)
 	local colours = image_used_colours(img)
@@ -2892,19 +2901,48 @@ local function intro_sway_gargs(sprite, idx, angry_flag)
 	return idx
 end
 
-local function moongate_rotate_palette(idx, num)
-	if g_pal_counter == 3 then
-		canvas_rotate_palette(232, 8)
-		g_pal_counter = 0
-	else
-		g_pal_counter = g_pal_counter + 1
-	end
+-- [U6 orig] 0x1F094-0x1F125, the gargoyle intro's end (ESC or not) (plan 62): the INT 1Ch callback stops first (the
+-- stars written so far stay), the screen fades out to colour 0, is cleared, palette 0 is written back (0x11309) and the
+-- music stops; ds:575A = 0 then makes the menu draw itself again
+local function intro_exit()
+	canvas_stars_stop()
+	canvas_set_update_interval(14)
+	u6_palette_fade_out(canvas_used_colours(), 0)
+	canvas_hide_all_sprites()
+	canvas_stars_flush()
+	palette0_restore()
+	canvas_set_update_interval(25)
+	music_stop()
 end
 
-local function intro_exit()
-	fade_out()
-	canvas_hide_all_sprites()
-	canvas_set_palette("palettes.int", 0)
+-- [U6 orig] 0x1C66E: 0x1F12B (-> 0x171CA) again and again until it gives nothing (digits pick the TV program, a held
+-- button is waited out); true when an ESC came by (ds:58F0 stays set) (plan 62)
+local function garg_key_drain()
+	local esc = false
+	local input = intro_key()
+	while input ~= nil do
+		if input == 27 then
+			esc = true
+		end
+		input = intro_key()
+	end
+	return esc
+end
+
+-- [U6 orig] a key wait of the gargoyle intro (plan 62): the keys drained (0x1C66E), then 0x1F12B until input, the screen
+-- untouched (the stars stay); false (after intro_exit) on ESC
+local function garg_wait()
+	local esc = garg_key_drain()
+	local input = nil
+	while input == nil do
+		canvas_update()
+		input = intro_key()
+	end
+	if input == 27 or esc then
+		intro_exit()
+		return false
+	end
+	return true
 end
 
 local function intro_wait()
@@ -2916,14 +2954,18 @@ local function intro_wait()
 	return true
 end
 
+-- [U6 orig] the crowds' approach 0x1CB8E-0x1CCD3 (plan 62): one DDA (0x236D4) takes (x1, y1, x2, y2) from
+-- (-84, 0x6D, 0x140, 0xC8) to ds:40C4 (-8, 77, 182, 79), calib(1, 4) = 1 step a frame at the fast end
+local GARG_CROWD_STEPS = 1
+
 local function intro()
 	local input
 	local intro_img_tbl = image_load_all("intro.shp")
 	
-	local bg = sprite_new(intro_img_tbl[6], 0, 0, true)
+	local bg = sprite_new(intro_img_tbl[6], 0, 0, false)
 	local moongate = sprite_new(intro_img_tbl[7], 0x78, 0x3a, false)
-	local gargs_left = sprite_new(intro_img_tbl[3], -84, 0x6d, true)
-	local gargs_right = sprite_new(intro_img_tbl[4], 326, 0xc7, true)
+	local gargs_left = sprite_new(intro_img_tbl[3], -84, 0x6d, false)
+	local gargs_right = sprite_new(intro_img_tbl[4], 0x140, 0xc8, false)
 	local garg_body = sprite_new(intro_img_tbl[8], 0xd5, 0x8d, false)
 	local garg_head = sprite_new(intro_img_tbl[11], 0x123, 0x9b, false)
 	local iolo = sprite_new(intro_img_tbl[1], 0xa8, 0xca, false)
@@ -2931,90 +2973,126 @@ local function intro()
 	local dupre = sprite_new(intro_img_tbl[0], -0x20, 0x7a, false)
 
 	local avatar = sprite_new(intro_img_tbl[9], 0x31, 0x44, false)	
-	local alter = sprite_new(intro_img_tbl[5], 0, 0x70, true)
+	local alter = sprite_new(intro_img_tbl[5], 0, 0x70, false)
 	local ropes = sprite_new(intro_img_tbl[12], 0xd2, 0x84, false)
-			
+
+	-- [U6 orig] 0x1C87A-0x1C8EB (plan 62): palette 7 (its loader waits 16 retraces) and kept (0x11371, 16 more) on a
+	-- cleared screen, the music, then the background and the altar fade in
+	canvas_set_update_interval(14)
 	canvas_set_palette("palettes.int", 7)
+	local i
+	for i = 1, 32 do
+		canvas_update()
+	end
 	music_play("intro.m")
-					
-	fade_in()
-	
+	bg.visible = true
+	alter.visible = true
+	u6_palette_fade_in(canvas_used_colours(), 0)
+	canvas_set_update_interval(25)
+
+	-- [U6 orig] 0x1C929-0x1CAE1: the stars shuffled, the first group written white, the callback 0x1C1E2 started
+	canvas_stars_start("starpos.dat", 0xc1)
+
 	local scroll_img = image_load("blocks.shp", 2)
-	local scroll = sprite_new(scroll_img, 1, 0x98, true)
+	local scroll = sprite_new(scroll_img, 1, 0x98, false)
 	
 	image_print(scroll_img, "Dazed, you emerge from the portal to find yourself standing on a desolate plain. Nearby rests a massive rune-struck altar, shrouded in moonlit fog.", 7, 308, 8, 8, 0x3e)
+	input_flush_keys()
 
-	if should_exit(wait_for_input()) == true then intro_exit() return end
+	-- [U6 orig] 0x1CAF4: 0x1C53A(10), a delay of 10 units (0x199C4) broken by a key; its length on a fast machine is not
+	-- known statically: one update here (plan 62)
+	canvas_update()
+	input = intro_key()
+	if input == 27 then
+		intro_exit()
+		return
+	end
+
+	-- [U6 orig] 0x1CB0B-0x1CB40: text 0xC8 copied to the screen, then the key wait
+	scroll.visible = true
+	canvas_stars_flush()
+	if garg_wait() == false then return end
 	
+	-- [U6 orig] 0x1CB43-0x1CB8B: text 0xC9
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
 	image_print(scroll_img, "At first the plain is still. Then a hundred voices raise a slow, deathlike song, drawing closer and closer with each passing moment. You are seized by an urge to run...", 7, 308, 8, 8, 0x3e)
+	input_flush_keys()
+	canvas_stars_flush()
+	if garg_wait() == false then return end
 
-	if intro_wait() == false then return end
-	
-	local l_move_tbl_x = {1, 1, 0, 1, 1, 1}
-	local l_move_tbl_y = {0, 0, -1, 0, 0, -1}
-
-	local r_move_tbl_x = {-1, -1, -1, -1, -1, -1}
-	local r_move_tbl_y = {-1, -1, 0, -1, -1, -1}
-	
+	-- [U6 orig] 0x1CB8E-0x1CCD3: the crowds' approach; a key takes the DDA to its end in that frame
 	scroll.visible = false
-	
-	local i
-	for i=0,95,1 do
-		gargs_left.x = gargs_left.x + l_move_tbl_x[(i%6)+1]
-		gargs_left.y = gargs_left.y + l_move_tbl_y[(i%6)+1]
-		
-		if i > 23 then
-			gargs_right.x = gargs_right.x + r_move_tbl_x[(i%6)+1] * 2
-			gargs_right.y = gargs_right.y + r_move_tbl_y[(i%6)+1] * 2
-		end
-		
-		input = input_poll()
+	local esc = garg_key_drain()
+	gargs_left.visible = true
+	gargs_right.visible = true
+	local crowd = {-84, 0x6d, 0x140, 0xc8}
+	local st = u6_dda_new(crowd, {-8, 77, 182, 79})
+	local done = false
+	while true do
+		input = intro_key()
 		if input ~= nil then
-			if should_exit(input) ==  true then
-				intro_exit()
-				return
+			if input == 27 then
+				esc = true
 			end
-
-			gargs_left.x = -4
-			gargs_left.y = 77
-			gargs_right.x = 182
-			gargs_right.y = 79
-			
+			while u6_dda_step(st) do
+			end
+			done = true
+		end
+		if esc then
+			intro_exit()
+			return
+		end
+		if not done then
+			for i = 1, GARG_CROWD_STEPS do
+				if u6_dda_step(st) == false then
+					done = true
+					break
+				end
+			end
+		end
+		gargs_left.x = st.cur[1]
+		gargs_left.y = st.cur[2]
+		gargs_right.x = st.cur[3]
+		gargs_right.y = st.cur[4]
+		canvas_stars_flush()
+		canvas_update()
+		if done then
 			break
 		end
-		canvas_update()
-		canvas_update()
 	end
-	
+
+	-- [U6 orig] 0x1CCD6-0x1CE52: text 0xCA shown at once; 0xCB and 0xCC are each drawn behind the screen and shown when
+	-- the key that ends the wait before them comes (the crowds at (-8, 0x4D) and (0xB6, 0x4F): 0x1C170(0, 0, 0))
 	scroll_img = image_load("blocks.shp", 0)
 	scroll.image = scroll_img
 	scroll.x = 0x21
 	scroll.y = 0x9d
 	scroll.visible = true
 	image_print(scroll_img, "...but you have no place to go.", 7, 308, 35, 8, 0x3e)
-
-	if intro_wait() == false then return end
+	input_flush_keys()
+	canvas_stars_flush()
+	if garg_wait() == false then return end
 	
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0x98
 	image_print(scroll_img, "Before you can offer a protest to the creatures who surround you, scaly claws grasp your body.", 7, 308, 8, 12, 0x3e)
-	
-	if intro_wait() == false then return end
+	input_flush_keys()
+	canvas_stars_flush()
+	if garg_wait() == false then return end
 
 	scroll_img = image_load("blocks.shp", 1)
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0xa0
 	image_print(scroll_img, "With unearthly strength, the monsters bind you to the altar stone!", 7, 308, 11, 10, 0x3e)
-	
+	input_flush_keys()
 	avatar.visible = true
 	ropes.visible = true
-		
-	if intro_wait() == false then return end
+	canvas_stars_flush()
+	if garg_wait() == false then return end
 	
 	gargs_left.y = gargs_left.y + 4
 	gargs_right.y = gargs_right.y + 4
@@ -3142,12 +3220,10 @@ local function intro()
 	image_print(scroll_img, "You close your eyes. A dying scream, certainly your own, curdles the air.", 80, 228, 16, 10, 0x3e)
 	
 	moongate.visible = true
-	g_pal_counter = 0
 
 	-- [U6 orig] 0x1D482-0x1D64E: from y 0x86 up 2 a frame (calib(2,5), the fast machine) to 0x3A, drawn too (plan 50)
 	for i=0x86,0x3a,-2 do
 		moongate.y = i
-		moongate_rotate_palette()
 		canvas_update()
 		input = input_poll()
 		if input ~= nil then
@@ -3162,7 +3238,6 @@ local function intro()
 	
 	input = nil
 	while input == nil do
-		moongate_rotate_palette()
 		canvas_update()
 		input = input_poll()
 		if input ~= nil then
@@ -3175,7 +3250,6 @@ local function intro()
 	end
 	
 	for i=0xff,0,-3 do
-		moongate_rotate_palette()
 		canvas_set_opacity(i)
 		canvas_update()
 		input_poll()
@@ -3241,7 +3315,6 @@ local function intro()
 	for i=0,0xff,3 do
 		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
 		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		moongate_rotate_palette()
 		canvas_set_opacity(i)
 		canvas_update()
 		input_poll()
@@ -3260,7 +3333,6 @@ local function intro()
 	while input == nil do
 		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
 		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		moongate_rotate_palette()
 		canvas_update()
 		input = input_poll()
 		if input ~= nil then
@@ -3277,7 +3349,6 @@ local function intro()
 	for i=0,42,1 do
 		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
 		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		moongate_rotate_palette()
 	
 		local x =  math.random(-1, 2)
 		garg_body.x = garg_body.x + x
@@ -3308,7 +3379,6 @@ local function intro()
 	for i=0,82,1 do
 		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
 		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		moongate_rotate_palette()
 		
 
 		if i > 33 then
@@ -3365,7 +3435,6 @@ local function intro()
 	while input == nil do
 		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
 		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		moongate_rotate_palette()
 		canvas_update()
 		input = input_poll()
 		if input ~= nil then
@@ -3383,7 +3452,6 @@ local function intro()
 	for i=0,82,1 do
 		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
 		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		moongate_rotate_palette()
 
 		dupre.x = dupre.x - 1
 		dupre.y = dupre.y + 2
@@ -3421,7 +3489,6 @@ local function intro()
 	while input == nil do
 		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
 		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		moongate_rotate_palette()
 		canvas_update()
 		input = input_poll()
 		if input ~= nil then
@@ -3441,7 +3508,6 @@ local function intro()
 	while input == nil do
 		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
 		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		moongate_rotate_palette()
 		canvas_update()
 		input = input_poll()
 		if input ~= nil then
@@ -3465,7 +3531,6 @@ local function intro()
 		if i % 2 == 0 then
 			moongate.y = moongate.y + 1
 		end
-		moongate_rotate_palette()
 		canvas_update()
 		input = input_poll()
 		if input ~= nil then
@@ -3605,8 +3670,11 @@ local g_intro_seen = false
 local function selected_intro()
 	mouse_cursor_visible(false)
 	main_menu_set_pal(0)
-	fade_out()
+	-- [U6 orig] 0x1C6D4: the menu screen fades out to colour 0 and is cleared (plan 62)
+	canvas_set_update_interval(14)
+	u6_palette_fade_out(canvas_used_colours(), 0)
 	canvas_hide_all_sprites()
+	canvas_set_update_interval(25)
 	intro()
 	g_intro_seen = true
 	music_play("ultima.m")
@@ -3629,15 +3697,6 @@ local function selected_create_character()
 	music_play("ultima.m")
 	fade_in_sprite(g_menu["menu"])
 	return false
-end
-
--- [U6 orig] palette 0 written back with a retrace every 16 colours (0x11309)
-local function palette0_restore()
-	canvas_set_palette("palettes.int", 0)
-	local i
-	for i = 1, 16 do
-		canvas_update()
-	end
 end
 
 -- [U6 orig] 0x16766-0x16DF8 around the credits (plan 60): the menu under the vellum window fades out to colour 0
