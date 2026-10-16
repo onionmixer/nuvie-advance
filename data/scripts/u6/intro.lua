@@ -2883,24 +2883,6 @@ local function acknowledgements()
 end
 
 
-local function intro_sway_gargs(sprite, idx, angry_flag)
-	if math.random(0, 3) == 0 then
-		return idx
-	end
-	
-	local movement_tbl = {1,1,1, -1,-1,-1,  -1,-1,-1,  1, 1, 1}
-	
-	if idx == 12 then
-		idx = 1
-	else
-		idx = idx + 1
-	end
-	
-	sprite.x = sprite.x + movement_tbl[idx]
-	
-	return idx
-end
-
 -- [U6 orig] 0x1F094-0x1F125, the gargoyle intro's end (ESC or not) (plan 62): the INT 1Ch callback stops first (the
 -- stars written so far stay), the screen fades out to colour 0, is cleared, palette 0 is written back (0x11309) and the
 -- music stops; ds:575A = 0 then makes the menu draw itself again
@@ -3297,10 +3279,6 @@ local function intro()
 	canvas_stars_flush()
 	canvas_update()
 
-	-- the later scenes (plan 64) still use these
-	local left_idx = 1
-	local right_idx = 6
-	
 	-- [U6 orig] 0x1D77C-0x1D8CA (plan 64): the back buffer cleared and dissolved over the screen (0x23F2C, n 0: one
 	-- retrace), the screen goes black
 	local scene_sprites = {bg, moongate, gargs_left, gargs_right, garg_body, garg_head, avatar, alter, ropes}
@@ -3590,74 +3568,78 @@ local function intro()
 	input_flush_keys()
 	if sway_wait(true) == false then return end
 
+	-- [U6 orig] 0x1EC6B-0x1EDD0 (plan 69): text 0xD9 (box (1, 0xA0) picture 1), the keys drained, then the gate sinks
+	-- from y 0x3A to 0x86 by calib(1,3) = 1 (77 frames, 0x86 drawn too) behind the raging crowds; a key jumps to 0x86,
+	-- ESC (also one met while draining) ends the intro after the frame
 	scroll_img = image_load("blocks.shp", 1)
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0xa0
 	image_print(scroll_img, "The gate wanes rapidly as you and Dupre charge through...", 130, 178, 12, 10, 0x3e)
-
-	for i=0,150,1 do
-		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
-		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		if i % 2 == 0 then
-			moongate.y = moongate.y + 1
-		end
+	input_flush_keys()
+	scroll.visible = true
+	esc = garg_key_drain()
+	local gate_step = 1 -- calib(1, 3) at the fast end
+	local gy = 0x3a
+	local gate_done = false
+	while not gate_done do
+		gate_done = (gy == 0x86)
+		moongate.y = gy
+		crowds_at(sway.d1, sway.d2, 6 - math.random(0, 3))
+		canvas_stars_flush()
 		canvas_update()
-		input = input_poll()
+		sway_step(4)
+		input = intro_key()
 		if input ~= nil then
-			if should_exit(input) then
-				intro_exit()
-				return
+			gy = 0x86 - gate_step
+			if input == 27 then
+				esc = true
 			end
-			moongate.visible = false
-			break
+		end
+		if esc then
+			intro_exit()
+			return
+		end
+		gy = gy + gate_step
+		if gy >= 0x86 then
+			gy = 0x86
 		end
 	end
 
+	-- [U6 orig] 0x1EDD3-0x1EFA8: texts 0xDA (box (0x21, 0x9D) picture 0) and 0xDB (box (1, 0x98) picture 2), each over
+	-- the raging crowds and the altar without the gate until a key (ESC handled after it)
 	scroll_img = image_load("blocks.shp", 0)
 	scroll.image = scroll_img
 	scroll.x = 0x21
 	scroll.y = 0x9d
 	image_print(scroll_img, "...but not rapidly enough.", 7, 308, 50, 8, 0x3e)
-
-	input = nil
-	while input == nil do
-		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
-		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			if should_exit(input) then
-				intro_exit()
-				return
-			end
-			break
-		end
-	end
+	input_flush_keys()
+	moongate.visible = false
+	if sway_wait(true) == false then return end
 
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0x98
 	image_print(scroll_img, "From the mob\39s vanguard, three of the abominations scramble toward the gate. Driven by fury, the creatures hurl their bodies into the portal\39s last handspan of light!", 7, 308, 8, 8, 0x3e)
+	input_flush_keys()
+	if sway_wait(true) == false then return end
 
-	input = nil
-	while input == nil do
-		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
-		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
+	-- [U6 orig] 0x1EFA9-0x1F093: the keys drained, then calib(15,40)/2 = 7 frames of the raging crowds and the altar
+	-- without the box; any key (or a set ESC) ends them at once, then the intro's end (0x1F094)
+	esc = garg_key_drain()
+	scroll.visible = false
+	for k2 = 1, math.floor(crossbow / 2) do
+		crowds_at(sway.d1, sway.d2, 6 - math.random(0, 3))
+		canvas_stars_flush()
 		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			if should_exit(input) then
-				intro_exit()
-				return
-			end
+		sway_step(4)
+		input = intro_key()
+		if input ~= nil or esc then
 			break
 		end
 	end
 
-	scroll.visible = false
-		
 	intro_exit()
 end
 
