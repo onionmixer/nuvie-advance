@@ -2510,6 +2510,9 @@ local function create_character()
 	config_set("config/newgamedata/int", g_int)
 	config_set("config/newgamedata/karma", g_karma) -- [U6 orig] 0x140D3-0x140D9: [692] into objlist 0x1BF9
 	
+	-- [U6 orig] 0x1414D-0x14170: the character goes to disk at once (savegame\objlist), not only at the first save (plan 82)
+	config_write()
+	
 	g_gypsy_img_tbl = nil
 	g_gypsy_tbl = nil
 	

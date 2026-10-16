@@ -137,6 +137,7 @@ static int nscript_input_flush_keys(lua_State *L);
 static int nscript_input_pump(lua_State *L);
 
 static int nscript_config_set(lua_State *L);
+static int nscript_config_write(lua_State *L);
 
 void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundManager *sm)
 {
@@ -306,6 +307,9 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
 
    lua_pushcfunction(L, nscript_config_set);
    lua_setglobal(L, "config_set");
+
+   lua_pushcfunction(L, nscript_config_write);
+   lua_setglobal(L, "config_write");
 }
 
 bool nscript_new_image_var(lua_State *L, CSImage *image)
@@ -1562,6 +1566,15 @@ static int nscript_config_set(lua_State *L)
 		cutScene->get_config()->set(config_key, (bool)lua_toboolean(L, 2));
 	}
 
+	return 0;
+}
+
+/* config_write(): writes the configuration to its file now. [U6 orig] u.exe 0x14066 writes the new character straight
+ * into savegame\objlist (0x1414D-0x14170) before the creation returns, so it is there even if the game is never
+ * saved; the intro writes config/newgame and config/newgamedata the same way. Plan 82. */
+static int nscript_config_write(lua_State *L)
+{
+	cutScene->get_config()->write();
 	return 0;
 }
 
