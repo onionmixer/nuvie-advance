@@ -3525,78 +3525,70 @@ local function intro()
 	scroll.visible = true
 	if sway_wait(true) == false then return end
 
-	scroll.visible = false
-	ropes.visible = false
-	
-	for i=0,82,1 do
-		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
-		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-
-		dupre.x = dupre.x - 1
-		dupre.y = dupre.y + 2
-
-
-		shamino.x = shamino.x - 1
-		shamino.y = shamino.y + 2
-
-		iolo.x = iolo.x - 1
-		iolo.y = iolo.y + 2
-		
-		avatar.y = avatar.y + 1
-
-		input = input_poll()
+	-- [U6 orig] 0x1E804-0x1EA48 (plan 68): the keys drained; a second DDA takes the companions and the avatar (9) from
+	-- (0x63, 0x28), (0xB7, 0x35), (0xF0, 0x3E), (0x31, 0x44) to (0x12, 0x8E), (0x12, 0x8E), (0x76, 0x7A), (0x31, 0x8A)
+	-- with the step kept from 0x1E42D (3: 56 frames); no ropes, no box. Keys and ESC as in the first DDA.
+	esc = garg_key_drain()
+	local cst2 = u6_dda_new({0x63, 0x28, 0xb7, 0x35, 0xf0, 0x3e, 0x31, 0x44}, {0x12, 0x8e, 0x12, 0x8e, 0x76, 0x7a, 0x31, 0x8a})
+	local esc_done = false
+	while true do
+		input = intro_key()
 		if input ~= nil then
-			if should_exit(input) ==  true then
-				intro_exit()
-				return
+			if input == 27 then
+				esc = true
 			end
-			dupre.visible = false
-			shamino.visible = false
-			iolo.visible = false
-			avatar.visible = false
+			while u6_dda_step(cst2) do
+			end
+			esc_done = true
+		end
+		if esc then
+			intro_exit()
+			return
+		end
+		local n = 0
+		while n < comp_step and not esc_done do
+			if u6_dda_step(cst2) == false then
+				esc_done = true
+			end
+			n = n + 1
+		end
+		scroll.visible = false
+		ropes.visible = false
+		crowds_at(sway.d1, sway.d2, 6 - math.random(0, 3))
+		dupre.x = cst2.cur[1]
+		dupre.y = cst2.cur[2]
+		shamino.x = cst2.cur[3]
+		shamino.y = cst2.cur[4]
+		iolo.x = cst2.cur[5]
+		iolo.y = cst2.cur[6]
+		avatar.x = cst2.cur[7]
+		avatar.y = cst2.cur[8]
+		canvas_stars_flush()
+		canvas_update()
+		sway_step(4)
+		if esc_done then
 			break
 		end
-		canvas_update()
 	end
 
+	-- [U6 orig] 0x1EA4B-0x1EC6A: texts 0xD7 and 0xD8 (box (1, 0x98) picture 2), each over the raging scene without the
+	-- companions and the avatar (gate, crowds, altar, box) until a key (ESC handled after it)
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
-	scroll.visible = true
 	image_print(scroll_img, "\"Quickly, old friend! To the gate!\127 Accompanied by the swordsman Shamino and a grinning, crossbow-wielding Iolo the Bard, Dupre thrusts a spare sword into your hand.", 7, 308, 8, 8, 0x3e)
-		
-	input = nil
-	while input == nil do
-		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
-		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			if should_exit(input) then
-				intro_exit()
-				return
-			end
-			break
-		end
-	end
+	input_flush_keys()
+	dupre.visible = false
+	shamino.visible = false
+	iolo.visible = false
+	avatar.visible = false
+	scroll.visible = true
+	if sway_wait(true) == false then return end
 
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
 	image_print(scroll_img, "Snatching the fallen priest\39s book, Iolo dives into the redness with Shamino at his heels. The howling throng surges forward, all of one terrible mind.", 7, 308, 8, 8, 0x3e)
-	
-	input = nil
-	while input == nil do
-		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
-		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			if should_exit(input) then
-				intro_exit()
-				return
-			end
-			break
-		end
-	end
+	input_flush_keys()
+	if sway_wait(true) == false then return end
 
 	scroll_img = image_load("blocks.shp", 1)
 	scroll.image = scroll_img
