@@ -210,8 +210,11 @@ local U6_DISSOLVE_TAPS = {
 -- [U6 orig] 0x23F2C, the pixel dissolve (plan 58): a Galois LFSR (seeded 3, then one bit per halving of w and of h,
 -- every bit set) steps right (the taps XORed in when a 1 falls out); x = the low bits (as many as w needs), y = the rest.
 -- Every (x, y) inside w x h is copied from src to dst once, (0, 0) last; a retrace (here canvas_update) after every
--- floor((w*h - 1) / (7n + 1)) pixels and none after the last batch.
-local function u6_dissolve(dst, src, w, h, n)
+-- floor((w*h - 1) / (7n + 1)) pixels and none after the last batch. x0, y0: the window's origin in both images (0x24081
+-- takes one per descriptor; the callers here use the same) (plan 59).
+local function u6_dissolve(dst, src, w, h, n, x0, y0)
+	x0 = x0 or 0
+	y0 = y0 or 0
 	local state = 3
 	local xmask = 1
 	local xshift = 1
@@ -243,7 +246,7 @@ local function u6_dissolve(dst, src, w, h, n)
 		local x = bit32.band(state, xmask)
 		local y = bit32.band(bit32.rshift(state, xshift), 0xffff)
 		if x < w and y < h then
-			image_copy_pixel(dst, src, x, y)
+			image_copy_pixel(dst, src, x0 + x, y0 + y)
 			left = left - 1
 			if left == 0 then
 				canvas_update()
@@ -252,7 +255,7 @@ local function u6_dissolve(dst, src, w, h, n)
 			count = count - 1
 		end
 	end
-	image_copy_pixel(dst, src, 0, 0)
+	image_copy_pixel(dst, src, x0, y0)
 end
 
 -- the colours a full screen image shows: its own and the cleared background 0 where it leaves pixels uncovered
@@ -3493,24 +3496,51 @@ local function main_menu_set_pal(idx)
 	end
 end
 
+-- [U6 orig] the main menu drawing 0x1150B-0x11835, done whenever ds:575A is 0 (plan 59): palette 0 written with a
+-- retrace every 16 colours (0x11309); the title (titles 0 at (0x13, 0)) fades in over its window rows 0-0x3F
+-- (0x2381D); the subtitle (titles 1 at (0x3B, 0x2F)) dissolves in over its 206x29 window (0x23F2C, n 10); the menu
+-- (mainmenu 0 at (0x31, 0x53)) fades in over its window (0x31, 0x53)-(0x12B, 0xC4). Retrace timing throughout.
+local function main_menu_draw()
+	canvas_hide_all_sprites()
+	canvas_set_update_interval(14)
+	canvas_set_palette("palettes.int", 0)
+	local i
+	for i = 1, 16 do
+		canvas_update()
+	end
+
+	g_menu["title"].visible = true
+	canvas_set_opacity(0xff)
+	u6_palette_fade_in(canvas_used_colours(0, 0, 319, 0x3f), 0)
+
+	local before = canvas_snapshot()
+	g_menu["subtitle"].visible = true
+	local after = canvas_snapshot()
+	local cover = g_menu["dissolve"]
+	cover.image = before
+	cover.visible = true
+	u6_dissolve(before, after, 206, 29, 10, 0x3b, 0x2f)
+	cover.visible = false
+
+	g_menu["menu"].opacity = 0xff
+	g_menu["menu"].visible = true
+	u6_palette_fade_in(canvas_used_colours(0x31, 0x53, 0x12b, 0xc4), 0)
+	canvas_set_update_interval(25)
+end
+
 local function main_menu_load()
 	music_play("ultima.m")
 	g_menu = {}
-	
-	canvas_set_palette("palettes.int", 0)
-		
+
 	local title_img_tbl = image_load_all("titles.shp")
-	g_menu["title"] = sprite_new(title_img_tbl[0], 0x13, 0, true)
+	g_menu["title"] = sprite_new(title_img_tbl[0], 0x13, 0, false)
 	g_menu["subtitle"] = sprite_new(title_img_tbl[1], 0x3b, 0x2f, false)
 
 	g_menu["menu"] = sprite_new(image_load("mainmenu.shp", 0), 0x31, 0x53, false)
-	
-	fade_in()
-	
-	g_menu["subtitle"].visible = true
-	g_menu["menu"].visible = true
-	
-	fade_in_sprite(g_menu["menu"])
+	-- the subtitle dissolve's cover, the last sprite so that it is drawn over the menu ones (plan 59)
+	g_menu["dissolve"] = sprite_new(nil, 0, 0, false)
+
+	main_menu_draw()
 	mouse_cursor_visible(true)
 end
 
@@ -3528,14 +3558,10 @@ local function selected_intro()
 	intro()
 	g_intro_seen = true
 	music_play("ultima.m")
-	g_menu["title"].visible = true
 	g_menu_idx = 0 -- [U6 orig] back in the menu at the first item (0x118C0; the original then also re-checks the item under the cursor, 0x118C8 - not ported)
+	-- [U6 orig] the Introduction's end sets ds:575A to 0 (0x1F118): the whole menu is drawn again (plan 59)
+	main_menu_draw()
 	main_menu_set_pal(g_menu_idx)
-	fade_in()
-	g_menu["subtitle"].visible = true
-	g_menu["menu"].visible = true
-
-	fade_in_sprite(g_menu["menu"])
 	mouse_cursor_visible(true)
 end
 

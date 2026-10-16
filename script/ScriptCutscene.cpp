@@ -1145,7 +1145,11 @@ static int nscript_canvas_used_colours(lua_State *L)
 {
 	bool used[256];
 
-	cutScene->get_used_colours(used);
+	// canvas_used_colours(x0, y0, x1, y1): only that inclusive rectangle ([U6 orig] the fades scan their window) (plan 59)
+	if(lua_gettop(L) >= 4)
+		cutScene->get_used_colours(used, lua_tointeger(L, 1), lua_tointeger(L, 2), lua_tointeger(L, 3), lua_tointeger(L, 4));
+	else
+		cutScene->get_used_colours(used);
 
 	lua_newtable(L);
 	int n = 1;
@@ -1934,14 +1938,20 @@ void ScriptCutscene::compose_indices(uint8 *buf)
 	}
 }
 
-void ScriptCutscene::get_used_colours(bool used[256])
+void ScriptCutscene::get_used_colours(bool used[256], int x0, int y0, int x1, int y1)
 {
 	std::vector<uint8> buf(320 * 200);
 	compose_indices(&buf[0]);
 
+	if(x0 < 0) x0 = 0;
+	if(y0 < 0) y0 = 0;
+	if(x1 > 319) x1 = 319;
+	if(y1 > 199) y1 = 199;
+
 	memset(used, 0, 256 * sizeof(bool));
-	for(uint32 k = 0; k < buf.size(); k++)
-		used[buf[k]] = true;
+	for(int y = y0; y <= y1; y++)
+		for(int x = x0; x <= x1; x++)
+			used[buf[y * 320 + x]] = true;
 }
 
 void ScriptCutscene::set_timer_palette_rotation(uint8 idx, uint8 length)

@@ -156,7 +156,7 @@ public:
 	void rotate_palette(uint8 idx, uint8 length);
 	void get_palette_entry(uint8 idx, uint8 *r, uint8 *g, uint8 *b);
 	void compose_indices(uint8 *buf);
-	void get_used_colours(bool used[256]);
+	void get_used_colours(bool used[256], int x0 = 0, int y0 = 0, int x1 = 319, int y1 = 199);
 	void set_timer_palette_rotation(uint8 idx, uint8 length);
 	void set_screen_opacity(uint8 new_opacity);
 	void enable_game_palette_rotation(bool val) { rotate_game_palette = val; }
