@@ -493,10 +493,10 @@ local function hide_lounge()
 	g_clock_tbl["m2"].visible = false
 end
 
--- [U6 orig] 0x171CA -> 0x171E1 in the lounge (plan 53): a left or right button held is waited out (the key buffer is
+-- [U6 orig] 0x171CA -> 0x171E1 in the lounge and the window scene (plans 53, 55): a left or right button held is waited out (the key buffer is
 -- left alone, 0x171FC-0x1720D) and counts as input; a digit picks the TV program (0x17165: digit % 7, from its start)
 -- and is no input; a mouse press event (0) is no input; any other key is returned (27 = ESC).
-local function lounge_key()
+local function intro_key()
 	if input_mouse_held() then
 		while input_mouse_held() do
 			canvas_update()
@@ -518,7 +518,7 @@ end
 
 -- [U6 orig] 0x198E1 (plan 53): the screen fades out to colour 0 and the buffers are cleared. The palette write that
 -- follows (0x11309, ds:4A40) is left to main_menu_load.
-local function lounge_escape()
+local function intro_escape()
 	canvas_set_update_interval(14)
 	u6_palette_fade_out(canvas_used_colours(), 0)
 	canvas_hide_all_sprites()
@@ -538,10 +538,10 @@ local function lounge_wait_text()
 	while input == nil do
 		display_lounge()
 		canvas_update()
-		input = lounge_key()
+		input = intro_key()
 	end
 	if input == 27 then
-		lounge_escape()
+		intro_escape()
 		return false
 	end
 	return true
@@ -566,8 +566,8 @@ local function lounge_sequence()
 	canvas_set_update_interval(25)
 
 	-- [U6 orig] 0x17E9F: one key check; only ESC counts
-	if lounge_key() == 27 then
-		lounge_escape()
+	if intro_key() == 27 then
+		intro_escape()
 		return false
 	end
 
@@ -577,13 +577,13 @@ local function lounge_sequence()
 	for i = 1, LOUNGE_DELAY_ROUNDS * 2 do
 		display_lounge()
 		canvas_update()
-		input = lounge_key()
+		input = intro_key()
 		if input ~= nil then
 			break
 		end
 	end
 	if input == 27 then
-		lounge_escape()
+		intro_escape()
 		return false
 	end
 
@@ -639,9 +639,9 @@ local function lounge_sequence()
 		display_clock()
 		canvas_update()
 		local last = (si == 0x140)
-		input = lounge_key()
+		input = intro_key()
 		if input == 27 then
-			lounge_escape()
+			intro_escape()
 			return false
 		end
 		if last then
@@ -661,10 +661,10 @@ local function lounge_sequence()
 	input = nil
 	while input == nil do
 		canvas_update()
-		input = lounge_key()
+		input = intro_key()
 	end
 	if input == 27 then
-		lounge_escape()
+		intro_escape()
 		return false
 	end
 	
@@ -717,8 +717,9 @@ local function load_window()
 	g_window_tbl["rain"] = rain
 	g_window_tbl["rain_spawn"] = sprite_new(g_img_tbl[4], 0, 0, false)
 	
-	g_window_tbl["frame"] = sprite_new(g_img_tbl[28], 0, 0, true)	
+	-- [U6 orig] the window (0x1860D) is drawn before the frame 0x1C (0x18689) (plan 55)
 	g_window_tbl["window"] = sprite_new(g_img_tbl[26], 0x39, 0, true)
+	g_window_tbl["frame"] = sprite_new(g_img_tbl[28], 0, 0, true)
 	g_window_tbl["door_left"] = sprite_new(g_img_tbl[24], 320, 0, true)
 	g_window_tbl["door_right"] = sprite_new(g_img_tbl[25], 573, 0, true)
 		
@@ -757,12 +758,12 @@ local function hide_window()
 
 end
 
-local function display_window()
+-- striking: the original stage 3 (0x184F0, 0x18505, 0x18623 force the flash and window 0x1B only then) (plan 55)
+local function display_window(striking)
 
 	local i
 	local rain = g_window_tbl["rain"]
 	local rand = math.random
-	local striking = g_window_tbl["strike"].visible == true -- nuvie's equivalent of the original state 3
 
 	-- lightning 0x18438-0x184CF
 	if rand(0,5) == 0 and g_window_tbl["storm_frames"] >= 60 and g_window_tbl["lightning_counter"] == 0
@@ -857,24 +858,55 @@ local function display_window()
 	if g_window_tbl["lightning_counter"] > 0 then
 		g_window_tbl["lightning_counter"] = g_window_tbl["lightning_counter"] - 1
 	end
-	g_window_tbl["storm_frames"] = g_window_tbl["storm_frames"] + 1
-end
-
-local function window_update()
-	local input = input_poll()
-	
-	while input == nil do
-		display_window()
-		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			break
-		end
-		canvas_update()
+	-- 0x188F0-0x188FC: the old value 1000 goes back to 900 (plan 55)
+	if g_window_tbl["storm_frames"] == 1000 then
+		g_window_tbl["storm_frames"] = 900
+	else
+		g_window_tbl["storm_frames"] = g_window_tbl["storm_frames"] + 1
 	end
-
-	return should_exit(input)
 end
+
+-- [U6 orig] the window texts 0x19A0B(3, 4, 5, 6, 8) (plan 55); preparing one empties the key buffer (0x19A23)
+local function window_text(scroll, n)
+	local scroll_img
+	local x, y
+	if n == 3 then
+		scroll_img = image_load("blocks.shp", 1)
+		image_print(scroll_img, "...and in moments, the storm is upon you.", 8, 312, 36, 14, 0x3e)
+	elseif n == 4 then
+		scroll_img = image_load("blocks.shp", 1)
+		x, y = image_print(scroll_img, "Tongues of lightning lash the sky, conducting an unceasing ", 8, 310, 8, 10, 0x3e)
+		image_print(scroll_img, "crescendo of thunder....", 8, 310, x, y, 0x3e)
+	elseif n == 5 then
+		scroll_img = image_load("blocks.shp", 1)
+		x, y = image_print(scroll_img, "In a cataclysm of sound and light, a bolt of searing ", 8, 310, 8, 10, 0x3e)
+		image_print(scroll_img, "blue fire strikes the earth!", 8, 310, x, y, 0x3e)
+	elseif n == 6 then
+		scroll_img = image_load("blocks.shp", 1)
+		image_print(scroll_img, "Lightning among the stones!", 8, 310, 73, 10, 0x3e)
+		image_print(scroll_img, "Is this a sign from distant Britannia?", 8, 310, 41, 18, 0x3e)
+	else
+		scroll_img = image_load("blocks.shp", 2)
+		x, y = image_print(scroll_img, "You bolt from your house, stumbling, running blind in the", 7, 310, 8, 12, 0x3e)
+		x, y = image_print(scroll_img, " storm. Into the forest, down the path, through the ", 7, 310, x, y, 0x3e)
+		image_print(scroll_img, "rain... to the stones.", 7, 310, x, y, 0x3e)
+	end
+	scroll.image = scroll_img
+	input_flush_keys()
+end
+
+-- [U6 orig] the window scene 0x18360-0x18977 (plan 55): stages 0-7 in [bp-0x18], a frame per retrace (0x23682).
+--   0: frame 0x1C, no text; after 40 frames (0x18901) or a key, stage 1.
+--   1-3: frame 0x1C and texts 3, 4, 5; a key prepares the next text. Stage 3 is the strike: it forces the flash and
+--        window 0x1B, and the strike shows in stage 3 and in stage 4 while si < 0xA0 (0x185D1).
+--   4: the scroll, frame at -si, doors 0x18/0x19 at 0x140 - si and 0x140 - si + 0xFD, the window at 0x39 - si;
+--      si += calib(4, 12), past 0x140 stage 5. A key goes to stage 5.
+--   5: the doors at 0 and 0xFD; a key opens them (stage 6).
+--   6: the doors at -si and 0xFD + si, no text; si += calib(1, 5), past 0x4B text 8 and stage 7. A key does the same.
+--   7: only the outside and text 8; a key ends the scene.
+-- The automatic changes of stages 4 and 6 happen while drawing, before the key of that frame (0x1875B, 0x18806).
+local WINDOW_SCROLL_STEP = 4 -- calib(4, 12), fast end of mode 0x13
+local WINDOW_DOOR_STEP = 1   -- calib(1, 5)
 
 local function window_sequence()
 	load_images("intro_2.shp")
@@ -882,114 +914,100 @@ local function window_sequence()
 	load_window()
 	
 	canvas_set_palette("palettes.int", 2)
-	
-	local i = 0
+
+	local tbl = g_window_tbl
+	local scroll = sprite_new(nil, 1, 0x98, false)
+	window_text(scroll, 3)
+
+	canvas_set_update_interval(14)
+	local stage = 0
+	local si = 0
 	local input
-	while i < 20 do
-		display_window()
+	local done = false
+	while done == false do
+		tbl["strike"].visible = (stage == 3 or (stage == 4 and si < 0xa0))
+		display_window(stage == 3)
+
+		local text = true
+		tbl["window"].visible = stage < 5
+		tbl["window"].x = 0x39 - si
+		tbl["frame"].visible = stage <= 4
+		tbl["door_left"].visible = stage >= 4 and stage <= 6
+		tbl["door_right"].visible = stage >= 4 and stage <= 6
+		if stage <= 3 then
+			tbl["frame"].x = 0
+			if stage == 0 then
+				text = false
+			end
+		elseif stage == 4 then
+			tbl["frame"].x = -si
+			tbl["door_left"].x = 0x140 - si
+			tbl["door_right"].x = 0x140 - si + 0xfd
+			si = si + WINDOW_SCROLL_STEP
+			if si > 0x140 then
+				stage = 5
+				si = 0
+			end
+		elseif stage == 5 then
+			tbl["door_left"].x = 0
+			tbl["door_right"].x = 0xfd
+		elseif stage == 6 then
+			tbl["door_left"].x = -si
+			tbl["door_right"].x = 0xfd + si
+			text = false
+			si = si + WINDOW_DOOR_STEP
+			if si > 0x4b then
+				window_text(scroll, 8)
+				si = 0
+				stage = 7
+			end
+		end
+		scroll.visible = text
 		canvas_update()
-		input = input_poll()
-		if should_exit(input) then
+
+		input = intro_key()
+		if input == 27 then
+			intro_escape()
 			return false
 		end
-		
-		i = i + 1
-		canvas_update()
-	end
-	
-	local scroll_img = image_load("blocks.shp", 1)
-	local scroll = sprite_new(scroll_img, 1, 0x98, true)
-	
-	local x, y = image_print(scroll_img, "...and in moments, the storm is upon you.", 8, 312, 36, 14, 0x3e)
-
-	if window_update() == true then
-		return false
-	end
-	
-	scroll_img = image_load("blocks.shp", 1)
-	x, y = image_print(scroll_img, "Tongues of lightning lash the sky, conducting an unceasing ", 8, 310, 8, 10, 0x3e)
-	image_print(scroll_img, "crescendo of thunder....", 8, 310, x, y, 0x3e)
-	scroll.image = scroll_img
-	
-	if window_update() == true then
-		return false
-	end
-
-	scroll_img = image_load("blocks.shp", 1)
-	x, y = image_print(scroll_img, "In a cataclysm of sound and light, a bolt of searing ", 8, 310, 8, 10, 0x3e)
-	image_print(scroll_img, "blue fire strikes the earth!", 8, 310, x, y, 0x3e)
-	scroll.image = scroll_img
-	
-	g_window_tbl["strike"].visible = true
-		
-	if window_update() == true then
-		return false
-	end
-	
-	scroll_img = image_load("blocks.shp", 1)
-	x, y = image_print(scroll_img, "Lightning among the stones!", 8, 310, 73, 10, 0x3e)
-	image_print(scroll_img, "Is this a sign from distant Britannia?", 8, 310, 41, 18, 0x3e)
-	scroll.image = scroll_img
-		
-	--scroll window.
-	i = 0
-	while i < 320 do
-
-		display_window()
-		canvas_update()
-		input = input_poll()
-		if should_exit(input) then
-			return false
+		if input ~= nil then
+			if stage == 0 or stage == 4 then
+				stage = stage + 1
+				si = 0
+			elseif stage == 1 then
+				window_text(scroll, 4)
+				stage = 2
+			elseif stage == 2 then
+				window_text(scroll, 5)
+				stage = 3
+			elseif stage == 3 then
+				window_text(scroll, 6)
+				stage = 4
+			elseif stage == 5 then
+				stage = 6
+			elseif stage == 6 then
+				window_text(scroll, 8)
+				stage = 7
+				si = 0
+			else
+				done = true
+			end
 		end
-	
-		canvas_update()
-	
-		g_window_tbl["window"].x = g_window_tbl["window"].x - 2
-		g_window_tbl["frame"].x = g_window_tbl["frame"].x - 2
-		g_window_tbl["door_left"].x = g_window_tbl["door_left"].x - 2
-		g_window_tbl["door_right"].x = g_window_tbl["door_right"].x - 2
-		i = i + 2
-		if i > 160 and g_window_tbl["strike"].visible == true then
-			g_window_tbl["strike"].visible = false
+		if tbl["storm_frames"] >= 40 and stage == 0 then
+			stage = 1
 		end
 	end
-	
-	if window_update() == true then
+
+	-- [U6 orig] 0x18919-0x18977: one more key check, then the whole screen fades out to colour 0 (0x23A16)
+	if intro_key() == 27 then
+		intro_escape()
 		return false
 	end
-	
+	u6_palette_fade_out(canvas_used_colours(), 0)
+	hide_window()
 	scroll.visible = false
-	i = 0
-	while i < 68 do
-	
-		display_window()
-		canvas_update()
-		input = input_poll()
-		if should_exit(input) then
-			return false
-		end
-	
-		canvas_update()
-		input = input_poll()
-	
-		g_window_tbl["door_left"].x = g_window_tbl["door_left"].x - 1
-		g_window_tbl["door_right"].x = g_window_tbl["door_right"].x + 1
-		i = i + 1
-	end
-
-	scroll_img = image_load("blocks.shp", 2)
-	x, y = image_print(scroll_img, "You bolt from your house, stumbling, running blind in the", 7, 310, 8, 12, 0x3e)
-	x, y = image_print(scroll_img, " storm. Into the forest, down the path, through the ", 7, 310, x, y, 0x3e)
-	image_print(scroll_img, "rain... to the stones.", 7, 310, x, y, 0x3e)
-	scroll.image = scroll_img
-	scroll.visible = true
-
-	if window_update() == true then
-		return false
-	end
-
-	scroll.visible = false
-	
+	canvas_set_update_interval(25)
+	return true
 end
 
 local function stones_rotate_palette()
@@ -1384,8 +1402,6 @@ if window_sequence() == false then
 	return
 end
 
-fade_out()
-hide_window()
 --] ]
 stones_sequence()
 end
