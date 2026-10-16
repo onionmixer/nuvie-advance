@@ -1897,6 +1897,10 @@ local function gypsy_ask_questions(num_questions, scroll)
 		g_str = g_str + strength_adjustment_tbl[vial]
 		g_dex = g_dex + dex_adjustment_tbl[vial]
 		g_int = g_int + int_adjustment_tbl[vial]
+		-- [U6 orig] 0x150CF-0x150D5: bottle 7 (humility) adds 3 to the karma byte [692] (plan 81)
+		if vial == 8 then
+			g_karma = g_karma + 3
+		end
 	
 		g_question_tbl[i+1] = vial-1
 	
@@ -2362,6 +2366,9 @@ local function create_character()
 	g_str = 0xf
 	g_dex = 0xf
 	g_int = 0xf
+	-- [U6 orig] karma [692] is 75 in u.exe's data and never set back; a second creation in the same run is refused by
+	-- 0x14066 (A8), which nuvie does not have, so it starts at 75 each time (plan 81)
+	g_karma = 75
 	
 
 	
@@ -2501,10 +2508,12 @@ local function create_character()
 	config_set("config/newgamedata/str", g_str)
 	config_set("config/newgamedata/dex", g_dex)
 	config_set("config/newgamedata/int", g_int)
+	config_set("config/newgamedata/karma", g_karma) -- [U6 orig] 0x140D3-0x140D9: [692] into objlist 0x1BF9
 	
 	g_gypsy_img_tbl = nil
 	g_gypsy_tbl = nil
 	
+	music_stop() -- [U6 orig] 0x16753-0x1675B: music 0 (stop) after the character is written
 	return true
 end
 

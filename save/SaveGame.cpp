@@ -664,6 +664,16 @@ void SaveGame::update_objlist_for_new_game_u6()
 
 	objlist.seek(0xff2);
 	objlist.write1(3); //level
+
+	// [U6 orig] 0x140D3-0x140D9: karma [692], 75 plus 3 for each pour of bottle 7 (intro.lua). Without the key the
+	// start objlist's 75 stays. Plan 81.
+	int karma;
+	config->value("config/newgamedata/karma", karma, -1);
+	if(karma >= 0)
+	{
+		objlist.seek(OBJLIST_OFFSET_U6_KARMA);
+		objlist.write1((uint8)karma);
+	}
 }
 
 void SaveGame::update_objlist_for_new_game_se()
