@@ -117,6 +117,7 @@ static int nscript_music_stop(lua_State *L);
 static int nscript_get_mouse_x(lua_State *L);
 static int nscript_get_mouse_y(lua_State *L);
 static int nscript_input_poll(lua_State *L);
+static int nscript_input_mouse_held(lua_State *L);
 
 static int nscript_config_set(lua_State *L);
 
@@ -234,6 +235,9 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
 
    lua_pushcfunction(L, nscript_input_poll);
    lua_setglobal(L, "input_poll");
+
+   lua_pushcfunction(L, nscript_input_mouse_held);
+   lua_setglobal(L, "input_mouse_held");
 
    lua_pushcfunction(L, nscript_config_set);
    lua_setglobal(L, "config_set");
@@ -1154,6 +1158,14 @@ static int nscript_input_poll(lua_State *L)
 	}
 
 	return 0;
+}
+
+/* input_mouse_held(): whether the left or right mouse button is down ([U6 orig] u.exe ds:5046/5047, the middle one is
+ * not read), as of the last events taken (input_poll). Plan 51. */
+static int nscript_input_mouse_held(lua_State *L)
+{
+	lua_pushboolean(L, (SDL_GetMouseState(NULL, NULL) & (SDL_BUTTON(SDL_BUTTON_LEFT) | SDL_BUTTON(SDL_BUTTON_RIGHT))) != 0);
+	return 1;
 }
 
 static int nscript_config_set(lua_State *L)

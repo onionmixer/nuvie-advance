@@ -2230,72 +2230,98 @@ end
 local function ack_header(scroll_img)
 	image_print(scroll_img, "Ultima VI", 7, 303, 115, 9, 0x3d)
 	image_print(scroll_img, "A Lord British Production", 7, 303, 63, 17, 0x3d)
-	image_draw_line(scroll_img, 9, 26, 274, 26, 0x3d)
+	-- [U6 orig] 0x169DA-0x16A56: the text window x 28..292 filled one line at y 106 with 0x3D (plan 51)
+	image_draw_line(scroll_img, 10, 26, 274, 26, 0x3d)
+end
+
+-- [U6 orig] 0x171E1, the credits' page wait (plan 51): a left or right button held is waited out and advances
+-- (before any key); a digit picks the TV program (0x17165: digit % 7) and does not advance; any other key advances
+local function wait_for_ack_input()
+	while true do
+		canvas_update()
+		if input_mouse_held() then
+			while input_mouse_held() do
+				canvas_update()
+				input_poll()
+			end
+			return 1
+		end
+		local input = input_poll()
+		if input ~= nil then
+			if input >= 0x30 and input <= 0x39 then
+				g_tv_cur_program = (input - 0x30) % 7 + 1
+				g_tv_cur_pos = 1
+			elseif input ~= 0 then -- 0: a mouse press; left/right are taken above, the middle one is no input
+				return input
+			end
+		end
+	end
 end
 
 local function acknowledgements()
 
-	local bg = sprite_new(image_load("vellum1.shp", 0), 0x10, 0x50, true)
+	-- [U6 orig] the vellum at (18, 80): 0x1693C-0x16959; the text offsets below already assume it (plan 51)
+	local bg = sprite_new(image_load("vellum1.shp", 0), 0x12, 0x50, true)
 	
 	ack_header(bg.image)
 
 	image_print(bg.image, "Produced by", 7, 303, 106, 32, 0xC)
-	image_print(bg.image, "Richard Garriott and Warren Spector", 7, 303, 28, 40, 0x48)
+	image_print(bg.image, "Richard Garriott and Warren Spector", 7, 303, 28, 40, 0x3d)
 
 	image_print(bg.image, "Executive Producer", 7, 303, 82, 56, 0xC)
-	image_print(bg.image, "Dallas Snell", 7, 303, 106, 64, 0x48)
+	image_print(bg.image, "Dallas Snell", 7, 303, 106, 64, 0x3d)
 	
 	image_print(bg.image, "Programming", 7, 303, 104, 80, 0xC)
-	image_print(bg.image, "Cheryl Chen    John Miles", 7, 303, 67, 88, 0x48)
-	image_print(bg.image, "Herman Miller    Gary Scott Smith", 7, 303, 40, 96, 0x48)
+	image_print(bg.image, "Cheryl Chen    John Miles", 7, 303, 67, 88, 0x3d)
+	image_print(bg.image, "Herman Miller    Gary Scott Smith", 7, 303, 40, 96, 0x3d)
 	
 	fade_in_sprite(bg)
 	local input
 		
-	wait_for_input()
+	wait_for_ack_input()
 		
 	bg.image = image_load("vellum1.shp", 0)
 	
 	ack_header(bg.image)
 	
 	image_print(bg.image, "Writing", 7, 303, 120, 47, 0xC)
-	image_print(bg.image, "Stephen Beeman    Dr. Cat    \39Manda Dee", 7, 303, 25, 55, 0x48)
-	image_print(bg.image, "Richard Garriott    Greg Malone", 7, 303, 46, 63, 0x48)
-	image_print(bg.image, "John Miles    Herman Miller", 7, 303, 61, 71, 0x48)
-	image_print(bg.image, "Todd Porter    Warren Spector", 7, 303, 50, 79, 0x48)
+	image_print(bg.image, "Stephen Beeman    Dr. Cat    \39Manda Dee", 7, 303, 25, 55, 0x3d)
+	image_print(bg.image, "Richard Garriott    Greg Malone", 7, 303, 46, 63, 0x3d)
+	image_print(bg.image, "John Miles    Herman Miller", 7, 303, 61, 71, 0x3d)
+	image_print(bg.image, "Todd Porter    Warren Spector", 7, 303, 50, 79, 0x3d)
 							
-	wait_for_input()
+	wait_for_ack_input()
 	
 	bg.image = image_load("vellum1.shp", 0)
 	
 	ack_header(bg.image)
 	
 	image_print(bg.image, "Art", 7, 303, 132, 31, 0xC)
-	image_print(bg.image, "Keith Berdak    Daniel Bourbonnais", 7, 303, 37, 39, 0x48)
-	image_print(bg.image, "Jeff Dee    \39Manda Dee", 7, 303, 75, 47, 0x48)
-	image_print(bg.image, "Glen Johnson    Denis Loubet", 7, 303, 56, 55, 0x48)
+	image_print(bg.image, "Keith Berdak    Daniel Bourbonnais", 7, 303, 37, 39, 0x3d)
+	image_print(bg.image, "Jeff Dee    \39Manda Dee", 7, 303, 75, 47, 0x3d)
+	image_print(bg.image, "Glen Johnson    Denis Loubet", 7, 303, 56, 55, 0x3d)
 		
 	image_print(bg.image, "Music", 7, 303, 126, 71, 0xC)
-	image_print(bg.image, "Ken Arnold    Iolo Fitzowen", 7, 303, 61, 79, 0x48)
-	image_print(bg.image, "Herman Miller    Todd Porter", 7, 303, 56, 87, 0x48)
+	image_print(bg.image, "Ken Arnold    Iolo Fitzowen", 7, 303, 61, 79, 0x3d)
+	image_print(bg.image, "Herman Miller    Todd Porter", 7, 303, 56, 87, 0x3d)
 	
-	wait_for_input()
+	wait_for_ack_input()
 	
 	bg.image = image_load("vellum1.shp", 0)
 	
 	ack_header(bg.image)
 		
 	image_print(bg.image, "Quality Assurance", 7, 303, 87, 31, 0xC)
-	image_print(bg.image, "Paul Malone    Mike Romero", 7, 303, 62, 39, 0x48)
-	image_print(bg.image, "Marc Schaefgen    John Watson", 7, 303, 49, 47, 0x48) -- [U6 orig] ds:0F2C (0x16CE2)
+	image_print(bg.image, "Paul Malone    Mike Romero", 7, 303, 62, 39, 0x3d)
+	image_print(bg.image, "Marc Schaefgen    John Watson", 7, 303, 49, 47, 0x3d) -- [U6 orig] ds:0F2C (0x16CE2)
 	
 	image_print(bg.image, "Additional Support", 7, 303, 84, 63, 0xC)
-	image_print(bg.image, "Michelle Caddel    Melanie Fleming", 7, 303, 39, 71, 0x48)
-	image_print(bg.image, "Alan Gardner    Jeff Hillhouse", 7, 303, 51, 79, 0x48)
-	image_print(bg.image, "Sherry Hunter    Steve Muchow", 7, 303, 49, 87, 0x48)
-	image_print(bg.image, "Cheryl Neeld", 7, 303, 104, 95, 0x48)
+	image_print(bg.image, "Michelle Caddel    Melanie Fleming", 7, 303, 39, 71, 0x3d)
+	image_print(bg.image, "Alan Gardner    Jeff Hillhouse", 7, 303, 51, 79, 0x3d)
+	image_print(bg.image, "Sherry Hunter    Steve Muchow", 7, 303, 49, 87, 0x3d)
+	image_print(bg.image, "Cheryl Neeld", 7, 303, 104, 95, 0x3d)
 			
-	wait_for_input()
+	wait_for_ack_input()
 						
 	fade_out_sprite(bg, 4)
 	
