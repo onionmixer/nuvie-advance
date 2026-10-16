@@ -1707,16 +1707,6 @@ end
 stones_sequence()
 end
 
-local function gypsy_update_bubbles(bubble_image)
-	if g_gypsy_tbl["bubble_counter"] == 0 then
-		image_bubble_effect(bubble_image)
-		g_gypsy_tbl["bubble_counter"] = 3
-	else
-		g_gypsy_tbl["bubble_counter"] = g_gypsy_tbl["bubble_counter"] - 1
-	end
-end
-
-
 local function gypsy_ab_select(question, redraw)
 	local a_lookup_tbl = {
 	0, 0, 0, 0, 0, 0, 0, 1,
@@ -1812,13 +1802,6 @@ end
 -- (tools/compare/u6_gypsy_check.py); its draw lists are shown with a pool of sprites
 local gypsy_scene = nuvie_load("u6/intro_gypsy.lua")()
 
--- each stripe 0x1439B adds (once a pour) registers its colour for the flask scene's bubbles (image_bubble_effect)
-local function gypsy_jar_step(v)
-	local vial_colors = {239, 14, 231, 103, 228, 5, 15, 219} -- [U6 orig] ds:06A7 (VGA)
-	image_bubble_effect_add_color(vial_colors[v + 1])
-	g_gypsy_tbl["bubble_counter"] = 0
-end
-
 -- [U6 orig] 0x143EC (plan 76): the jar liquid, rows [5AF0]..107 of x 147-172, from u.exe's code bytes at
 -- cs:(rand % 0x800) through the stripe cells
 local function gypsy_bubbles()
@@ -1865,8 +1848,6 @@ local function gypsy_render(list)
 			spr.x = e[3]
 			spr.y = e[4]
 			spr.visible = true
-		elseif e[1] == "stripe" then
-			gypsy_jar_step(e[2])
 		elseif e[1] == "bubbles" then
 			gypsy_bubbles()
 		end
@@ -2351,7 +2332,6 @@ local function create_character()
 	for i = 1, 4 do
 		g_gypsy_tbl["pool_b"][i] = sprite_new(nil, 0, 0, false)
 	end
-	g_gypsy_tbl["bubble_counter"] = 0
 	scroll.visible = false
 	scroll = sprite_new(nil, 1, 0x7c, false)
 	gypsy_render_rest()
@@ -2410,82 +2390,114 @@ local function create_character()
 	input_flush_keys()
 	gypsy_wait(gypsy_render_rest)
 
-	fade_out()
-	
+	-- [U6 orig] 0x15FD8-0x1603D (plan 78): the screen fades out to colour 0 and is cleared, palette 6 (16 retraces); the
+	-- bubbles fill the flask window x 116-203, y 35-127 (0x143EC with the stripes' cells) under the flask (198)
+	canvas_set_update_interval(14)
+	u6_palette_fade_out(canvas_used_colours(), 0)
 	canvas_hide_all_sprites()
 	canvas_set_palette("palettes.int", 6)
-	
-	
-	--local big_flask = sprite_new(g_gypsy_img_tbl[198], 0, 0, true)
+	for i = 1, 16 do
+		canvas_update()
+	end
+	bubbles.image = image_new(88, 93, 0xff)
+	bubbles.x = 116
+	bubbles.y = 35
+	local function flask_bubbles()
+		local st = g_gypsy_tbl["state"]
+		local cells = {}
+		local k
+		for k = 0, 15 do
+			cells[k + 1] = st.cells[k]
+		end
+		image_bubbles_u6(bubbles.image, math.random(0, 0x7fff) % 0x800, 0, cells)
+	end
+	flask_bubbles()
 	bubbles.visible = true
+	bg.image = g_gypsy_img_tbl[198]
 	bg.x = 0
 	bg.y = 0
 	bg.visible = true
-	bg.image = g_gypsy_img_tbl[198]
-	g_gypsy_tbl["bubble_counter"] = 0
-	gypsy_update_bubbles(bubbles.image)
-	
-	fade_in()
 
+	-- [U6 orig] 0x16070-0x1608A: text 0x86 prepared (keys emptied), the flask fades in from colour 0 without the box
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
 	scroll.x = 1
 	scroll.y = 0x98
-	scroll.visible = true
 	image_print_u6(scroll_img, "As you drink from the flask, vertigo overwhelms you. A soothing mist obscures the gypsy's face, and you sink without fear into an untroubled sleep.", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x1b191
-	
-	--wait_for_input()
+	input_flush_keys()
+	u6_palette_fade_in(canvas_used_colours(), 0)
+	canvas_set_update_interval(25)
 
+	-- [U6 orig] 0x160C2-0x16130: bubbles, flask, box, until 0x171E1 gives input
+	scroll.visible = true
 	input = nil
 	while input == nil do
-		gypsy_update_bubbles(bubbles.image)
+		flask_bubbles()
 		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			break
-		end
+		input = intro_key()
 	end
-	
+
+	-- [U6 orig] 0x16132-0x161A3: once more without the box, then the screen fades out to colour 0x75
 	scroll.visible = false
-		
+	flask_bubbles()
+	canvas_update()
+	canvas_set_update_interval(14)
+	u6_palette_fade_out(canvas_used_colours(), 0x75)
+
+	-- [U6 orig] 0x162BC-0x16326 (VGA): the screen filled with 0x75, palette 6 again (16 retraces), the vision (199)
+	-- drawn behind with text 0x87 prepared (keys emptied), faded in from colour 0x75
+	canvas_hide_all_sprites()
 	canvas_set_bg_color(0x75)
-	fade_out()
-	
-	bubbles.visible = false
-	
+	canvas_set_palette("palettes.int", 6)
+	for i = 1, 16 do
+		canvas_update()
+	end
 	bg.image = g_gypsy_img_tbl[199]
 	bg.x = 0
 	bg.y = 0
 	bg.visible = true
-		
-	scroll.visible = false
-	
-	fade_in()
-	
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
-	scroll.visible = true
 	image_print_u6(scroll_img, "You wake in a different time, upon another world's shore. Though the Avatar's quests bring you both triumph and tragedy, never do you stray from the path of the Eight Virtues.", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x1b1f9
-
-	wait_for_input()
-	
-	scroll_img = image_load("blocks.shp", 2)
-	scroll.image = scroll_img
-	scroll.visible = true
-	image_print_u6(scroll_img, "The sagas of Ultima IV and Ultima V chronicle your perilous travels, and your name and your deeds are written forever among Britannia's legends....", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x1b261
-	
-	wait_for_input()
-
-	scroll_img = image_load("blocks.shp", 2)
-	scroll.image = scroll_img
-	scroll.visible = true
-	image_print_u6(scroll_img, "Finally, tempered by your struggles against the enemies of Virtue, you are proven ready to answer the epic challenge of Ultima VI!", 7, 12, 303, 23, 3, 0x3e) -- [U6 orig] 0x1b2c9
-	
-	wait_for_input()
-	scroll.visible = false
-	
+	input_flush_keys()
+	u6_palette_fade_in(canvas_used_colours(), 0x75)
 	canvas_set_bg_color(0)
-	fade_out()
+	canvas_set_update_interval(25)
+
+	-- [U6 orig] 0x163D1: 0x24933(2000), a busy delay of 2000 // 55 = 36 BIOS ticks (about 1.977 s; 79 updates here)
+	for i = 1, 79 do
+		canvas_update()
+	end
+
+	-- [U6 orig] 0x163E9-0x1650A: each text shown, the next prepared (keys emptied), then 0x171E1 until input
+	scroll.visible = true
+	canvas_update()
+	local next_img = image_load("blocks.shp", 2)
+	image_print_u6(next_img, "The sagas of Ultima IV and Ultima V chronicle your perilous travels, and your name and your deeds are written forever among Britannia's legends....", 7, 8, 303, 31, 3, 0x3e) -- [U6 orig] 0x1b261
+	input_flush_keys()
+	key_wait()
+
+	scroll.image = next_img
+	scroll.y = 0x98
+	canvas_update()
+	next_img = image_load("blocks.shp", 2)
+	image_print_u6(next_img, "Finally, tempered by your struggles against the enemies of Virtue, you are proven ready to answer the epic challenge of Ultima VI!", 7, 12, 303, 23, 3, 0x3e) -- [U6 orig] 0x1b2c9
+	input_flush_keys()
+	key_wait()
+
+	scroll.image = next_img
+	canvas_update()
+	key_wait()
+
+	-- [U6 orig] 0x16520-0x165C3: the vision once more without the box, then the screen fades out to colour 0 and is
+	-- cleared
+	scroll.visible = false
+	canvas_update()
+	canvas_set_update_interval(14)
+	u6_palette_fade_out(canvas_used_colours(), 0)
+	canvas_hide_all_sprites()
+	canvas_update()
+	canvas_set_update_interval(25)
 	
 	config_set("config/newgame", true)
 	
