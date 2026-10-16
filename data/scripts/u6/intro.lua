@@ -625,6 +625,17 @@ local function intro_key()
 	return input
 end
 
+-- [U6 orig] a wait on 0x171E1 (plan 73): the screen drawn again (the original copies it each time round) until a key,
+-- a held button or anything but a digit / a mouse press event; ESC is a key like the others there (no ds:58F0)
+local function key_wait()
+	local input = nil
+	while input == nil do
+		canvas_update()
+		input = intro_key()
+	end
+	return input
+end
+
 -- [U6 orig] 0x198E1 (plan 53): the screen fades out to colour 0 and the buffers are cleared. The palette write that
 -- follows (0x11309, ds:4A40) is left to main_menu_load.
 local function intro_escape()
@@ -2485,62 +2496,74 @@ local function create_character()
 			input = nil
 		end
 	end
+	-- [U6 orig] 0x15737-0x158BD (plan 73): the screen fades out to colour 0 and is cleared, palette 4 (16 retraces), the
+	-- woods drawn behind and faded in
 	mouse_cursor_visible(false)
-	fade_out()
+	canvas_set_update_interval(14)
+	u6_palette_fade_out(canvas_used_colours(), 0)
 	canvas_hide_all_sprites()
-	
 	canvas_set_palette("palettes.int", 4)
+	local i
+	for i = 1, 16 do
+		canvas_update()
+	end
 	local woods_img_tbl = image_load_all("woods.shp")
 	local woods = sprite_new(woods_img_tbl[0], 0, 0, true)
 	local woods1 = sprite_new(woods_img_tbl[1], 0x140, 0, true)
-	
-	fade_in()
-	
 	local scroll_img = image_load("blocks.shp", 1)
-	local scroll = sprite_new(scroll_img, 1, 0xa0, true)
-	
+	local scroll = sprite_new(scroll_img, 1, 0xa0, false)
+	u6_palette_fade_in(canvas_used_colours(), 0)
+	canvas_set_update_interval(25)
+
+	-- [U6 orig] 0x158FA-0x1596E: text 0x64 over the woods until 0x171E1 gives input
 	image_print_u6(scroll_img, "\"Welcome, O Seeker!\127", 7, 14, 303, 15, 2, 0x3e) -- [U6 orig] 0x1a1ec
-	
-	wait_for_input()
-	
+	scroll.visible = true
+	key_wait()
+
+	-- [U6 orig] 0x15970-0x15A68: the woods scroll left by calib(2,10) = 2 (si 0 .. 0xBF, 97 frames, 0xBF drawn too) with
+	-- a retrace each frame and no box; input jumps to 0xBF
 	scroll.visible = false
-	
-	input = nil
-	for i=0,0xbd,2 do
-		woods.x = woods.x - 2
-		woods1.x = woods1.x - 2
+	local woods_step = 2 -- calib(2, 10) at the fast end
+	local si = 0
+	local woods_done = false
+	canvas_set_update_interval(14)
+	while not woods_done do
+		woods_done = (si == 0xbf)
+		woods.x = -si
+		woods1.x = 0x140 - si
 		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			break
+		if intro_key() ~= nil then
+			si = 0xbf - woods_step
+		end
+		si = si + woods_step
+		if si >= 0xbf then
+			si = 0xbf
 		end
 	end
-	
-	woods.x = -190
-	woods1.x = 130
-	
+	canvas_set_update_interval(25)
+
+	-- [U6 orig] 0x15A6B-0x15BAF: texts 0x65 and 0x66 over the scrolled woods, each until 0x171E1 gives input
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.x = 1
 	scroll.y = 0x98
 	image_print_u6(scroll_img, "A lonely stroll along an unfamiliar forest path brings you upon a curious gypsy wagon, its exotic colors dappled in the summer shade.", 7, 12, 303, 23, 3, 0x3e) -- [U6 orig] 0x1a23e
 	scroll.image = scroll_img
 	scroll.visible = true
-		
-	wait_for_input()
+	key_wait()
 
 	scroll_img = image_load("blocks.shp", 2)
-	scroll.x = 1
-	scroll.y = 0x98
 	image_print_u6(scroll_img, "A woman's voice rings out with friendship, beckoning you into across the wagon's threshold and, as it happens, into another life....", 7, 12, 303, 23, 3, 0x3e) -- [U6 orig] 0x1a2a6
 	scroll.image = scroll_img
-	scroll.visible = true
-	
-	wait_for_input()
-	
+	key_wait()
+
+	-- [U6 orig] 0x15BB3-0x15C96: the woods once more without the box, then the screen fades out to colour 0 and is
+	-- cleared
 	scroll.visible = false
-	
-	fade_out()
+	canvas_update()
+	canvas_set_update_interval(14)
+	u6_palette_fade_out(canvas_used_colours(), 0)
 	canvas_hide_all_sprites()
+	canvas_set_update_interval(25)
 	canvas_set_palette("palettes.int", 5)
 	
 	g_gypsy_img_tbl = image_load_all("gypsy.shp")
