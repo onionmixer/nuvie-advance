@@ -2975,6 +2975,15 @@ local function intro()
 	local avatar = sprite_new(intro_img_tbl[9], 0x31, 0x44, false)	
 	local alter = sprite_new(intro_img_tbl[5], 0, 0x70, false)
 	local ropes = sprite_new(intro_img_tbl[12], 0xd2, 0x84, false)
+	-- [U6 orig] 0x1C55F (plan 63): nine pixels of colour 0xAD drawn after the ropes from the gate scene on (gaps C2)
+	local fragment = {}
+	local fragment_img = image_new(1, 1, 0xad)
+	local fragment_pos = {{0x58, 0x55}, {0x57, 0x56}, {0x58, 0x56}, {0x59, 0x56}, {0x57, 0x57}, {0x58, 0x57}, {0x59, 0x57},
+	                      {0x57, 0x58}, {0x58, 0x58}}
+	local k
+	for k = 1, 9 do
+		fragment[k] = sprite_new(fragment_img, fragment_pos[k][1], fragment_pos[k][2], false)
+	end
 
 	-- [U6 orig] 0x1C87A-0x1C8EB (plan 62): palette 7 (its loader waits 16 retraces) and kept (0x11371, 16 more) on a
 	-- cleared screen, the music, then the background and the altar fade in
@@ -3094,160 +3103,188 @@ local function intro()
 	canvas_stars_flush()
 	if garg_wait() == false then return end
 	
-	gargs_left.y = gargs_left.y + 4
-	gargs_right.y = gargs_right.y + 4
+	-- [U6 orig] 0x1CE52-0x1D004 (plan 63): text 0xCD prepared, the winged priest (body 8, head 0xB) rises from y 0x8D to
+	-- 0x1E by calib(2,5) = 2 while its x offset comes down from 0x46 by 2; at y <= 0x3C with the offset not yet 0 it
+	-- jitters by rand%8 - 3. The crowds kneel (y + 4). No text box. A key jumps to y 0x1E keeping the offset.
+	local sway = {d1 = 0, d2 = 0, dir1 = 1, dir2 = 1}
+	local function sway_step()
+		if math.random(0, 2) ~= 0 then
+			sway.d1 = sway.d1 + sway.dir1
+		end
+		if math.abs(sway.d1) == 3 then
+			sway.dir1 = -sway.dir1
+			sway.d1 = sway.d1 + sway.dir1
+		end
+		if math.random(0, 2) ~= 0 then
+			sway.d2 = sway.d2 + sway.dir2
+		end
+		if math.abs(sway.d2) == 3 then
+			sway.dir2 = -sway.dir2
+			sway.d2 = sway.d2 + sway.dir2
+		end
+	end
+	-- 0x1C170(d1, d2, 4)
+	local function crowds_at(d1, d2)
+		gargs_left.x = -8 + d1
+		gargs_left.y = 0x4d + 4
+		gargs_right.x = 0xb6 + d2
+		gargs_right.y = 0x4f + 4
+	end
+
 	scroll.visible = false
-	
+	scroll_img = image_load("blocks.shp", 1)
+	image_print(scroll_img, "Kneeling, the hordes sway and chant as a stately winged nightmare steps forward.", 32, 262, 33, 10, 0x3e)
+	input_flush_keys()
+	esc = garg_key_drain()
+	crowds_at(0, 0)
 	garg_body.visible = true
 	garg_head.visible = true
-	
-	for i=0,22,1 do
-		garg_body.x = garg_body.x - 3
-		garg_body.y = garg_body.y - 3
-		garg_head.x = garg_head.x - 3
-		garg_head.y = garg_head.y - 3
-
-		input = input_poll()
-		if input ~= nil then
-			if should_exit(input) ==  true then
-				intro_exit()
-				return
+	local step = 2 -- calib(2, 5) at the fast end
+	local xoff = 0x46
+	local si = 0x8d
+	while true do
+		local jitter = math.random(0, 7) + xoff - 3
+		local xd = xoff
+		if si <= 0x3c and xoff ~= 0 then
+			xd = jitter
+		end
+		garg_body.x = xd + 0x90
+		garg_body.y = si
+		garg_head.x = xd + 0xde
+		garg_head.y = si + 0xe
+		canvas_stars_flush()
+		canvas_update()
+		local last = (si == 0x1e)
+		if xoff ~= 0 then
+			xoff = xoff - step
+			if xoff < 0 then
+				xoff = 0
 			end
-
+		end
+		input = intro_key()
+		if input == 27 then
+			esc = true
+		end
+		if esc then
+			intro_exit()
+			return
+		end
+		if last then
 			break
 		end
-		canvas_update()
-		canvas_update()
-	end
-
-	if input == nil then
-		for i=0,13,1 do
-			garg_body.y = garg_body.y - 3
-			garg_head.y = garg_head.y - 3
-
-			input = input_poll()
-			if input ~= nil then
-				if should_exit(input) ==  true then
-					intro_exit()
-					return
-				end
-
-				break
-			end
-
-			canvas_update()
-			canvas_update()
+		if input ~= nil then
+			si = step + 0x1e
+		end
+		si = si - step
+		if si <= 0x1e then
+			si = 0x1e
 		end
 	end
-	
-	garg_body.x = 144
-	garg_body.y = 30
-	garg_head.x = 222
-	garg_head.y = 44
-		
-	scroll_img = image_load("blocks.shp", 1)
+
+	-- [U6 orig] 0x1D007-0x1D45E: texts 0xCD, 0xCE, 0xCF over the swaying crowds (each one left/right by 1 with 2/3 odds,
+	-- turning back at 3: -2..2), the priest at (0x90, 0x1E)/(0xDE, 0x2C); a frame is drawn, then the sway moves, then a
+	-- key ends the wait (ESC, also one met while draining, is handled after it)
+	garg_body.x = 0x90
+	garg_body.y = 0x1e
+	garg_head.x = 0xde
+	garg_head.y = 0x2c
+	local function sway_wait()
+		local esc_drained = garg_key_drain()
+		local key = nil
+		while key == nil do
+			crowds_at(sway.d1, sway.d2)
+			canvas_stars_flush()
+			canvas_update()
+			sway_step()
+			key = intro_key()
+		end
+		if key == 27 or esc_drained then
+			intro_exit()
+			return false
+		end
+		return true
+	end
+
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0xa0
 	scroll.visible = true
-	image_print(scroll_img, "Kneeling, the hordes sway and chant as a stately winged nightmare steps forward.", 32, 262, 33, 10, 0x3e)
+	if sway_wait() == false then return end
 
-	local input = nil
-	local left_idx = 1
-	local right_idx = 6
-	while input == nil do
-		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
-		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		canvas_update()
-		input = input_poll()
-			if input ~= nil then
-				if should_exit(input) ==  true then
-					intro_exit()
-					return
-				end
-				break
-			end
-		canvas_update()
-	end
-	
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0x98
-	scroll.visible = true
 	image_print(scroll_img, "The leader unwraps a velvet covered, brass-bound book and recites from it in a formal, stilted tongue.", 7, 308, 8, 12, 0x3e)
-
-	input = nil
-	while input == nil do
-		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
-		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			if should_exit(input) ==  true then
-				intro_exit()
-				return
-			end
-			break
-		end
-		canvas_update()
-	end
+	input_flush_keys()
+	if sway_wait() == false then return end
 
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
 	image_print(scroll_img, "Shouts and jeers explode from the masses as the priest slams shut the book. In his hand a malignant dagger drips with moonlight.", 7, 308, 8, 12, 0x3e)
+	input_flush_keys()
+	if sway_wait() == false then return end
 
-	input = nil
-	while input == nil do
-		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
-		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			if should_exit(input) ==  true then
-				intro_exit()
-				return
-			end
-			break
-		end
-		canvas_update()
-	end
-
+	-- [U6 orig] 0x1D460-0x1D64E: text 0xD0; the gate (7) rises behind the crowds from y 0x86 to 0x3A by calib(2,5) = 2
+	-- (39 frames, 0x3A drawn too) with the sway going on and the fragment (0x1C55F) shown; a key jumps to 0x3A
 	scroll_img = image_load("blocks.shp", 1)
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0xa0
 	image_print(scroll_img, "You close your eyes. A dying scream, certainly your own, curdles the air.", 80, 228, 16, 10, 0x3e)
-	
+	input_flush_keys()
+	esc = garg_key_drain()
 	moongate.visible = true
-
-	-- [U6 orig] 0x1D482-0x1D64E: from y 0x86 up 2 a frame (calib(2,5), the fast machine) to 0x3A, drawn too (plan 50)
-	for i=0x86,0x3a,-2 do
-		moongate.y = i
+	for k = 1, 9 do
+		fragment[k].visible = true
+	end
+	si = 0x86
+	while true do
+		moongate.y = si
+		crowds_at(sway.d1, sway.d2)
+		canvas_stars_flush()
 		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			if should_exit(input) then
-				intro_exit()
-				return
-			end
-			moongate.y = 0x3a
+		local last = (si == 0x3a)
+		sway_step()
+		input = intro_key()
+		if input == 27 then
+			esc = true
+		end
+		if esc then
+			intro_exit()
+			return
+		end
+		if last then
 			break
 		end
+		if input ~= nil then
+			si = step + 0x3a
+		end
+		si = si - step
+		if si <= 0x3a then
+			si = 0x3a
+		end
 	end
-	
+
+	-- [U6 orig] 0x1D651-0x1D777: the last frame stays (the sprites where they were drawn) until a key, then the scene is
+	-- drawn again without the text, the crowds where the sway has moved them
 	input = nil
 	while input == nil do
 		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			if should_exit(input) then
-				intro_exit()
-				return
-			end
-			break
-		end
+		input = intro_key()
 	end
+	if input == 27 then
+		intro_exit()
+		return
+	end
+	scroll.visible = false
+	crowds_at(sway.d1, sway.d2)
+	canvas_stars_flush()
+	canvas_update()
+
+	-- the later scenes (plan 64) still use these
+	local left_idx = 1
+	local right_idx = 6
 	
 	for i=0xff,0,-3 do
 		canvas_set_opacity(i)
