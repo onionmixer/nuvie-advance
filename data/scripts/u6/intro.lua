@@ -3408,6 +3408,15 @@ g_menu_pal =
 }
 
 g_menu_pal_idx = { 14, 33, 34, 35, 36 }
+
+-- [U6 orig] ds:01A8, the song the music routine 0x1259A last started; the menu starts ultima.m on entry only when
+-- another one is on (0x114F9-0x11509, plan 85). nil after a stop.
+local g_menu_song = nil
+local function menu_music(name)
+	music_play(name)
+	g_menu_song = name
+end
+
 local function main_menu_set_pal(idx)
 	local i
 	
@@ -3450,7 +3459,7 @@ local function main_menu_draw()
 end
 
 local function main_menu_load()
-	music_play("ultima.m")
+	menu_music("ultima.m")
 	g_menu = {}
 
 	local title_img_tbl = image_load_all("titles.shp")
@@ -3481,8 +3490,8 @@ local function selected_intro()
 	canvas_set_update_interval(25)
 	intro()
 	g_intro_seen = true
-	music_play("ultima.m")
-	g_menu_idx = 0 -- [U6 orig] back in the menu at the first item (0x118C0; the original then also re-checks the item under the cursor, 0x118C8 - not ported)
+	menu_music("ultima.m")
+	g_menu_idx = 0 -- [U6 orig] back in the menu at the first item (0x118C0; main_menu re-checks the item under the cursor, plan 85)
 	-- [U6 orig] the Introduction's end sets ds:575A to 0 (0x1F118): the whole menu is drawn again (plan 59)
 	main_menu_draw()
 	main_menu_set_pal(g_menu_idx)
@@ -3509,7 +3518,7 @@ local function selected_create_character()
 	canvas_set_update_interval(25)
 	g_menu_idx=0
 	main_menu_set_pal(g_menu_idx)
-	music_play("ultima.m")
+	menu_music("ultima.m")
 	return false
 end
 
@@ -3556,103 +3565,127 @@ local function main_menu_item_at(x, y)
 	return nil
 end
 
--- [U6 orig] u.exe 0x113A5 keys (0x1196E-0x11A25, 0x11C55): the key is upper-cased first (0x2240F), so I C T A J in
--- either case; Enter takes the highlighted item; Ctrl-Q (0x11) quits, 'Q' and ESC do nothing; up/left and
--- down/right move the highlight without wrapping; '1'-'9', '0', '-', '=' play songs 1-12.
+-- [U6 orig] u.exe 0x113A5 (plan 85). Entry (0x114F9-0x118D5): ultima.m unless it is on, the cursor shown, item 0, not
+-- over an item, the last mouse position taken as (x + 1, y) so that the first pass looks at the item under the cursor.
+-- Each pass (0x118D8-0x11CA9): the mouse read once; the highlight of the current item written (VGA); if the mouse
+-- moved, the item under it becomes current and "over" tells whether it is on one; one getch byte (input_getch): a 0
+-- is followed at once by its scan code (Up / Left 0x48 / 0x4B and Down / Right 0x4D / 0x50 move without wrapping,
+-- not upper-cased), else upper-cased (0x2240F): CR takes the current item, Ctrl-Q (0x11) quits, I C T A J take their
+-- item (highlight written at once), '1'-'9', '0', '-', '=' play songs 1-12; then a left / right button held (as read
+-- at the start of the pass) while over an item takes the current item. Taking an item other than the credits stops
+-- the music (0x11CCD-0x11CDA). The caller calls the menu again after each sub-screen (0x122C7-0x12376).
 local function main_menu()
 	g_menu["title"].visible = true
 	g_menu["subtitle"].visible = true
 	g_menu["menu"].visible = true
-	
-	local input
 
+	local song_names = {
+		"ultima.m",
+		"bootup.m",
+		"intro.m",
+		"create.m",
+		"forest.m",
+		"hornpipe.m",
+		"engage.m",
+		"stones.m",
+		"dungeon.m",
+		"brit.m",
+		"gargoyle.m",
+		"end.m"
+	}
+	local letter_items = { [0x49] = 0, [0x43] = 1, [0x54] = 2, [0x41] = 3, [0x4a] = 4 }
+	local over, last_x, last_y
+
+	local function menu_enter()
+		if g_menu_song ~= "ultima.m" then
+			menu_music("ultima.m")
+		end
+		mouse_cursor_visible(true)
+		g_menu_idx = 0
+		over = false
+		last_x = get_mouse_x() + 1
+		last_y = get_mouse_y()
+	end
+
+	menu_enter()
 	while true do
 		canvas_update()
-		input = input_poll(true)
-		if input ~= nil then
-			local choice = nil
-			if input == 17 then     --Ctrl-Q quit (input_poll gives 0x11 in the intro)
-				return "Q"
-			elseif input == 105 or input == 73 then --i
-				choice = 0
-			elseif input == 99 or input == 67 then  --c
-				choice = 1
-			elseif input == 116 or input == 84 then --t
-				choice = 2
-			elseif input == 97 or input == 65 then  --a
-				choice = 3
-			elseif input == 106 or input == 74 then --j
-				choice = 4
-			elseif input == 13 then
-				choice = g_menu_idx
-			elseif input == SDLK_DOWN or input == SDLK_RIGHT then
-				if g_menu_idx < 4 then
-					g_menu_idx = g_menu_idx + 1
-					main_menu_set_pal(g_menu_idx)
-				end
-			elseif input == SDLK_UP or input == SDLK_LEFT then
-				if g_menu_idx > 0 then
-					g_menu_idx = g_menu_idx - 1
-					main_menu_set_pal(g_menu_idx)
-				end
-			elseif input >= 48 and input <= 57 or input == 45 or input == 61 then --play music play pressing number keys or '-' or '='
-				if input == 45 then
-					input = 11
-				elseif input == 48 then
-					input = 10
-				elseif input == 61 then
-					input = 12
-				else
-					input = input - 48
-				end
+		input_pump()
+		local mx = get_mouse_x()
+		local my = get_mouse_y()
+		local held = input_mouse_held()
+		main_menu_set_pal(g_menu_idx)
+		if mx ~= last_x or my ~= last_y then
+			over = false
+			last_x = mx
+			last_y = my
+			local idx = main_menu_item_at(mx, my)
+			if idx ~= nil then
+				g_menu_idx = idx
+				over = true
+			end
+		end
 
-				local song_names = {
-					"ultima.m",
-					"bootup.m",
-					"intro.m",
-					"create.m",
-					"forest.m",
-					"hornpipe.m",
-					"engage.m",
-					"stones.m",
-					"dungeon.m",
-					"brit.m",
-					"gargoyle.m",
-					"end.m"
-				}
-				music_play(song_names[input])
-			elseif input == 0 then --mouse click
-				choice = main_menu_item_at(get_mouse_x(), get_mouse_y())
-			elseif input == 1 then --mouse movement
-				local idx = main_menu_item_at(get_mouse_x(), get_mouse_y())
-				if idx ~= nil and idx ~= g_menu_idx then
-					g_menu_idx = idx
-					main_menu_set_pal(g_menu_idx)
+		local choice = nil
+		local input = input_getch()
+		if input == 0 then
+			local sc = input_getch()
+			if (sc == 0x48 or sc == 0x4b) and g_menu_idx > 0 then
+				g_menu_idx = g_menu_idx - 1
+			elseif (sc == 0x4d or sc == 0x50) and g_menu_idx < 4 then
+				g_menu_idx = g_menu_idx + 1
+			end
+		elseif input ~= nil then
+			if input >= 0x61 and input <= 0x7a then
+				input = input - 0x20
+			end
+			if input == 0x0d then
+				choice = g_menu_idx
+			elseif input == 0x11 then
+				return "Q"
+			elseif letter_items[input] ~= nil then
+				g_menu_idx = letter_items[input]
+				main_menu_set_pal(g_menu_idx)
+				choice = g_menu_idx
+			elseif input >= 0x31 and input <= 0x39 then
+				menu_music(song_names[input - 0x30])
+			elseif input == 0x30 then
+				menu_music(song_names[10])
+			elseif input == 0x2d then
+				menu_music(song_names[11])
+			elseif input == 0x3d then
+				menu_music(song_names[12])
+			end
+		end
+		if choice == nil and held and over then
+			choice = g_menu_idx
+		end
+
+		if choice ~= nil and choice ~= 2 and choice ~= 3 then
+			music_stop()
+			g_menu_song = nil
+		end
+		if choice == 0 then
+			selected_intro()
+			menu_enter()
+		elseif choice == 1 then
+			if selected_create_character() == true then
+				if g_intro_seen == false then -- [U6 orig] 0x12319
+					canvas_hide_all_sprites()
+					intro()
 				end
+				return "J"
 			end
-			if choice ~= nil and choice ~= 2 then
-				g_menu_idx = choice
-			end
-			if choice == 0 then
-				selected_intro()
-			elseif choice == 1 then
-				if selected_create_character() == true then
-					if g_intro_seen == false then -- [U6 orig] 0x12319
-						canvas_hide_all_sprites()
-						intro()
-					end
-					return "J"
-				end
-			elseif choice == 2 then
-				--transfer a character
-			elseif choice == 3 then
-				selected_acknowledgments()
-			elseif choice == 4 then
-				main_menu_set_pal(4)
-				fade_out()
-				return "J" -- journey onward
-			end
-			input = nil
+			menu_enter()
+		elseif choice == 2 then
+			--transfer a character (A7, not decided)
+		elseif choice == 3 then
+			selected_acknowledgments()
+			menu_enter()
+		elseif choice == 4 then
+			main_menu_set_pal(4)
+			fade_out()
+			return "J" -- journey onward
 		end
 	end
 end
