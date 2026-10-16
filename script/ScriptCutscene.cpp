@@ -69,6 +69,7 @@ static int nscript_image_static(lua_State *L);
 static int nscript_image_set_transparency_colour(lua_State *L);
 static int nscript_image_bubble_effect_add_color(lua_State *L);
 static int nscript_image_bubble_effect(lua_State *L);
+static int nscript_image_used_colours(lua_State *L);
 
 static const struct luaL_Reg nscript_imagelib_m[] =
 {
@@ -102,6 +103,7 @@ static int nscript_canvas_set_bg_color(lua_State *L);
 static int nscript_canvas_set_palette(lua_State *L);
 static int nscript_canvas_set_palette_entry(lua_State *L);
 static int nscript_canvas_rotate_palette(lua_State *L);
+static int nscript_canvas_get_palette_entry(lua_State *L);
 static int nscript_canvas_set_update_interval(lua_State *L);
 static int nscript_canvas_set_opacity(lua_State *L);
 static int nscript_canvas_set_solid_bg(lua_State *L);
@@ -170,6 +172,9 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
    lua_pushcfunction(L, nscript_image_bubble_effect);
    lua_setglobal(L, "image_bubble_effect");
 
+   lua_pushcfunction(L, nscript_image_used_colours);
+   lua_setglobal(L, "image_used_colours");
+
    lua_pushcfunction(L, nscript_image_draw_line);
    lua_setglobal(L, "image_draw_line");
 
@@ -193,6 +198,9 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
 
    lua_pushcfunction(L, nscript_canvas_rotate_palette);
    lua_setglobal(L, "canvas_rotate_palette");
+
+   lua_pushcfunction(L, nscript_canvas_get_palette_entry);
+   lua_setglobal(L, "canvas_get_palette_entry");
 
    lua_pushcfunction(L, nscript_canvas_set_update_interval);
    lua_setglobal(L, "canvas_set_update_interval");
@@ -511,6 +519,38 @@ static int nscript_image_draw_line(lua_State *L)
 	}
 
 	return 0;
+}
+
+/* image_used_colours(img): a table of the colour indices found in the image data, without 0xFF (the pixels a shape
+ * leaves uncovered). [U6 orig] the fades 0x2381D/0x23A16 take every colour in the window. Plan 52. */
+static int nscript_image_used_colours(lua_State *L)
+{
+	CSImage *img = nscript_get_image_from_args(L, 1);
+	bool used[256];
+	memset(used, 0, sizeof(used));
+
+	if(img)
+	{
+		uint16 w, h;
+		img->shp->get_size(&w, &h);
+		unsigned char *data = img->shp->get_data();
+		for(uint32 i = 0; i < (uint32)w * h; i++)
+			used[data[i]] = true;
+	}
+
+	lua_newtable(L);
+	int n = 1;
+	for(int i = 0; i < 0xff; i++)
+	{
+		if(used[i])
+		{
+			lua_pushinteger(L, n++);
+			lua_pushinteger(L, i);
+			lua_settable(L, -3);
+		}
+	}
+
+	return 1;
 }
 
 static int nscript_image_blit(lua_State *L)
@@ -986,6 +1026,21 @@ static int nscript_canvas_rotate_palette(lua_State *L)
 	return 0;
 }
 
+/* canvas_get_palette_entry(idx) -> r, g, b (8 bit, the 6 bit DAC value << 2) as last set through the cutscene.
+ * [U6 orig] the fades read the DAC (0x24808). Plan 52. */
+static int nscript_canvas_get_palette_entry(lua_State *L)
+{
+	uint8 idx = lua_tointeger(L, 1);
+	uint8 r, g, b;
+
+	cutScene->get_palette_entry(idx, &r, &g, &b);
+	lua_pushinteger(L, r);
+	lua_pushinteger(L, g);
+	lua_pushinteger(L, b);
+
+	return 3;
+}
+
 static int nscript_canvas_set_update_interval(lua_State *L)
 {
 	uint16 loop_interval = lua_tointeger(L, 1);
@@ -1259,6 +1314,7 @@ ScriptCutscene::ScriptCutscene(GUI *g, Configuration *cfg, SoundManager *sm) : G
 	solid_bg = true;
 	rotate_game_palette = false;
 	palette = NULL;
+	memset(palette_shadow, 0, sizeof(palette_shadow));
 }
 
 ScriptCutscene::~ScriptCutscene()
@@ -1671,17 +1727,36 @@ void ScriptCutscene::load_palette(const char *filename, int idx)
 		printf(" untitled\n");
 	}
 	*/
+	memcpy(palette_shadow, unpacked_palette, 0x300);
 	screen->set_palette(unpacked_palette);
 }
 
 void ScriptCutscene::set_palette_entry(uint8 idx, uint8 r, uint8 g, uint8 b)
 {
+	palette_shadow[idx*3] = r;
+	palette_shadow[idx*3+1] = g;
+	palette_shadow[idx*3+2] = b;
 	screen->set_palette_entry(idx, r, g, b);
 }
 
 void ScriptCutscene::rotate_palette(uint8 idx, uint8 length)
 {
+	// the shadow turns the same way as Screen::rotate_palette: the last entry becomes the first
+	if(length > 0)
+	{
+		uint8 tmp[3];
+		memcpy(tmp, &palette_shadow[(idx + length - 1) * 3], 3);
+		memmove(&palette_shadow[(idx + 1) * 3], &palette_shadow[idx * 3], (length - 1) * 3);
+		memcpy(&palette_shadow[idx * 3], tmp, 3);
+	}
 	screen->rotate_palette(idx, length);
+}
+
+void ScriptCutscene::get_palette_entry(uint8 idx, uint8 *r, uint8 *g, uint8 *b)
+{
+	*r = palette_shadow[idx*3];
+	*g = palette_shadow[idx*3+1];
+	*b = palette_shadow[idx*3+2];
 }
 
 void ScriptCutscene::set_update_interval(uint16 interval)

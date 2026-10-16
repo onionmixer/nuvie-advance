@@ -91,6 +91,122 @@ local function load_images(filename)
 	g_img_tbl = image_load_all(filename)
 end
 
+-- [U6 orig] 0x236D4, the palette fade step (plan 52): per component the distance and direction; M = the largest
+-- distance, every error starts at M / 2 and M calls step. A call adds the distance to the error and, when the error
+-- is above M (not equal), takes M off and moves the component one. After M steps the next call ends (0). No final
+-- snap: with M = 1 nothing moves. The components are 6 bit DAC values.
+local function u6_dda_new(cur, tgt)
+	local st = {cur = cur, delta = {}, dir = {}, err = {}, max = 0}
+	local i
+	for i = 1, #cur do
+		local d = cur[i] - tgt[i]
+		if d < 0 then
+			d = -d
+			st.dir[i] = 1
+		else
+			st.dir[i] = -1
+		end
+		st.delta[i] = d
+		if d > st.max then
+			st.max = d
+		end
+	end
+	local e = math.floor(st.max / 2)
+	for i = 1, #cur do
+		st.err[i] = e
+	end
+	st.left = st.max
+	return st
+end
+
+local function u6_dda_step(st)
+	local left = st.left
+	st.left = left - 1
+	if left == 0 then
+		return false
+	end
+	local i
+	for i = 1, #st.cur do
+		st.err[i] = st.err[i] + st.delta[i]
+		if st.err[i] > st.max then
+			st.err[i] = st.err[i] - st.max
+			st.cur[i] = st.cur[i] + st.dir[i]
+		end
+	end
+	return true
+end
+
+-- the palette as 6 bit components (r, g, b per colour); the cutscene keeps 8 bit values (6 bit << 2)
+local function u6_palette_read(colours)
+	local c = {}
+	local i
+	for i = 1, #colours do
+		local r, g, b = canvas_get_palette_entry(colours[i])
+		c[#c+1] = math.floor(r / 4)
+		c[#c+1] = math.floor(g / 4)
+		c[#c+1] = math.floor(b / 4)
+	end
+	return c
+end
+
+local function u6_palette_write(colours, c)
+	local i
+	for i = 1, #colours do
+		canvas_set_palette_entry(colours[i], c[i*3-2] * 4, c[i*3-1] * 4, c[i*3] * 4)
+	end
+end
+
+-- [U6 orig] 0x2381D, fade in (plan 52): the colours drawn start as the start colour (0x22D9F: the screen's top left
+-- pixel), then step to their palette values; a retrace (here canvas_update) for the start and after each step, M + 1
+-- in all. The sprites to show are made visible before the call; no input is read.
+local function u6_palette_fade_in(colours, start_idx)
+	local sr, sg, sb = canvas_get_palette_entry(start_idx)
+	local tgt = u6_palette_read(colours)
+	local cur = {}
+	local i
+	for i = 1, #colours do
+		cur[#cur+1] = math.floor(sr / 4)
+		cur[#cur+1] = math.floor(sg / 4)
+		cur[#cur+1] = math.floor(sb / 4)
+	end
+	u6_palette_write(colours, cur)
+	canvas_update()
+	local st = u6_dda_new(cur, tgt)
+	while u6_dda_step(st) do
+		u6_palette_write(colours, st.cur)
+		canvas_update()
+	end
+end
+
+-- [U6 orig] 0x23A16, fade out (plan 52): the colours on screen step to the value of colour target_idx; a retrace first
+-- (0x23B06, no write), then a write and a retrace per step: M writes, M + 1 retraces. No input is read.
+local function u6_palette_fade_out(colours, target_idx)
+	local tr, tg, tb = canvas_get_palette_entry(target_idx)
+	canvas_update()
+	local cur = u6_palette_read(colours)
+	local tgt = {}
+	local i
+	for i = 1, #colours do
+		tgt[#tgt+1] = math.floor(tr / 4)
+		tgt[#tgt+1] = math.floor(tg / 4)
+		tgt[#tgt+1] = math.floor(tb / 4)
+	end
+	local st = u6_dda_new(cur, tgt)
+	while u6_dda_step(st) do
+		u6_palette_write(colours, st.cur)
+		canvas_update()
+	end
+end
+
+-- the colours a full screen image shows: its own and the cleared background 0 where it leaves pixels uncovered
+local function u6_screen_colours(img)
+	local colours = image_used_colours(img)
+	if colours[1] ~= 0 then
+		table.insert(colours, 1, 0)
+	end
+	return colours
+end
+
 g_clock_tbl = {}
 
 local function load_clock()
@@ -1051,6 +1167,47 @@ local function stones_sequence()
 	return true
 end
 
+local function logo_retraces(n)
+	local i
+	for i = 1, n do
+		canvas_update()
+	end
+end
+
+-- [U6 orig] 0x171CA -> 0x171E1, the logo key check (plan 52): a left or right button held is waited out (the hold
+-- grows); only ESC ends. A digit picks the TV program there, but the lounge start sets program 2 again (0x17DE1:
+-- 0x17165(2)) and nuvie's lounge does not, so a digit is only taken here. An ESC that comes while a button is held
+-- ends once it is let go (the original reads it at the next check).
+local function logo_key()
+	local esc = false
+	if input_mouse_held() then
+		while input_mouse_held() do
+			canvas_update()
+			if input_poll() == 27 then
+				esc = true
+			end
+		end
+		return esc
+	end
+	return input_poll() == 27
+end
+
+-- [U6 orig] 0x17C4A-0x17C79 / 0x17D35-0x17D64: 50 retraces, a key check before each. ESC goes to 0x198E1, which fades
+-- the screen out to colour 0 and clears it; returns true then, with the update interval back to 25.
+local function logo_hold(colours, sprite)
+	local i
+	for i = 1, 50 do
+		if logo_key() then
+			u6_palette_fade_out(colours, 0)
+			sprite.visible = false
+			canvas_set_update_interval(25)
+			return true
+		end
+		canvas_update()
+	end
+	return false
+end
+
 local function play()
 mouse_cursor_set_pointer(0)
 mouse_cursor_visible(false)
@@ -1059,55 +1216,44 @@ music_play("bootup.m")
 --[ [
 -- [U6 orig] the logos use palette record 1 (0x17ABA: 0x1BFE2(1)) (plan 50)
 canvas_set_palette("palettes.int", 1)
-canvas_set_update_interval(25)
+-- [U6 orig] the logos run on the retrace (70 Hz); the interval goes back to 25 on every way out (plan 52)
+canvas_set_update_interval(14)
+-- [U6 orig] 0x11371 saves the palette with a retrace every 16 colours (0x17AC5); 0x1133D restores it the same way
+logo_retraces(16)
 
-local img = g_img_tbl[0x45]
-
-local background = sprite_new(img)
-
+-- [U6 orig] 0x17BB5-0x17DB4 (plan 52): each logo fades in from colour 0 (0x2381D), holds 50 retraces and fades out to
+-- colour 0 (0x23A16); then the screen is cleared and the palette restored. The original draws 0x46 into the back
+-- buffer before fading out 0x45; here the sprite is the screen, so the image changes after the fade.
+local background = sprite_new(g_img_tbl[0x45])
 background.x = 0
 background.y = 0
-background.opacity = 0
+background.opacity = 0xff
+local colours = u6_screen_colours(background.image)
 background.visible = true
-
 music_play("bootup.m")
-for i=0,0xff,3 do
-	background.opacity = i
-	if poll_for_esc() == true then return end
-	canvas_update()
-end
-
-for i=0xff,0,-3 do
-background.opacity = i
-	if poll_for_esc() == true then return end
-
---if input ~= nil and input == ESCAPE_KEY then
---	return
---end
-canvas_update()
-end
-
-img = g_img_tbl[0x46]
-
-background.image = img
-
-for i=0,0xff,3 do
-	background.opacity = i
-		if poll_for_esc() == true then return end
-
-	canvas_update()
-end
-
-for i=0xff,0,-3 do
-background.opacity = i
-	if poll_for_esc() == true then return end
-
-canvas_update()
-end
-
+u6_palette_fade_in(colours, 0)
+if logo_hold(colours, background) then return end
+u6_palette_fade_out(colours, 0)
 background.visible = false
+canvas_set_palette("palettes.int", 1)
+logo_retraces(16)
 
+background.image = g_img_tbl[0x46]
+colours = u6_screen_colours(background.image)
+background.visible = true
+u6_palette_fade_in(colours, 0)
+if logo_hold(colours, background) then return end
+u6_palette_fade_out(colours, 0)
+background.visible = false
+canvas_set_palette("palettes.int", 1)
+logo_retraces(16)
 
+-- [U6 orig] 0x17DA9: one more key check on the cleared screen; ESC leaves through 0x198E1 (nothing shown to fade)
+if logo_key() then
+	canvas_set_update_interval(25)
+	return
+end
+canvas_set_update_interval(25)
 
 if lounge_sequence() == false then
 	return 
