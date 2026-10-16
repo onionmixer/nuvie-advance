@@ -638,8 +638,9 @@ end
 
 -- [U6 orig] 0x14E3E, the gypsy scene's wait (plan 74): the screen drawn again each time round; a held left/right button is
 -- waited out without drawing (the frame shown stays), then the pointer picks 'A' (x 0x116-0x125) or 'B' (x 0x127-0x136,
--- y 0xAE-0xBC both, edges included) or 1; a key read after that wins: a-z upper-cased, an extended key 0 (getch gives 0
--- first). Digits are plain keys here (not 0x171E1).
+-- y 0xAE-0xBC both, edges included) or 1; a key read after that wins: one getch byte (input_getch, plan 86), a-z
+-- upper-cased (0x14FCD-0x14FE6). An extended key gives 0 and its scan code is the next call's byte (F7 0x41 'A', F8
+-- 0x42 'B'). Digits are plain keys here (not 0x171E1).
 local function gypsy_wait(redraw)
 	while true do
 		-- [U6 orig] 0x14F0E-0x14F19: the scene drawn again each time round (plan 75)
@@ -666,14 +667,9 @@ local function gypsy_wait(redraw)
 				result = 1
 			end
 		end
-		local input = input_poll()
-		while input == 0 do
-			input = input_poll()
-		end
+		local input = input_getch()
 		if input ~= nil then
-			if input > 255 then
-				result = 0
-			elseif input >= 0x61 and input <= 0x7a then
+			if input >= 0x61 and input <= 0x7a then
 				result = input - 0x20
 			else
 				result = input
@@ -1722,7 +1718,7 @@ local function gypsy_ab_select(question, redraw)
 	7, 6, 7, 7,
 	}
 	-- [U6 orig] 0x14FF9 (plan 77): 0x14E3E(1) again and again until 'A' or 'B' (keys upper-cased, a click on a button
-	-- after the release); other keys, other clicks and extended keys are ignored
+	-- after the release); other keys and clicks are ignored, an extended key's scan code counts as a letter (plan 86)
 	local key = nil
 	while key ~= 0x41 and key ~= 0x42 do
 		key = gypsy_wait(redraw)
