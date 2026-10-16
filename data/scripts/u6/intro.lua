@@ -3004,6 +3004,8 @@ local function intro()
 
 	local scroll_img = image_load("blocks.shp", 2)
 	local scroll = sprite_new(scroll_img, 1, 0x98, false)
+	-- the dissolves' cover, the last sprite (plan 64)
+	local cover = sprite_new(nil, 0, 0, false)
 	
 	image_print(scroll_img, "Dazed, you emerge from the portal to find yourself standing on a desolate plain. Nearby rests a massive rune-struck altar, shrouded in moonlit fog.", 7, 308, 8, 8, 0x3e)
 	input_flush_keys()
@@ -3286,75 +3288,85 @@ local function intro()
 	local left_idx = 1
 	local right_idx = 6
 	
-	for i=0xff,0,-3 do
-		canvas_set_opacity(i)
-		canvas_update()
-		input_poll()
+	-- [U6 orig] 0x1D77C-0x1D8CA (plan 64): the back buffer cleared and dissolved over the screen (0x23F2C, n 0: one
+	-- retrace), the screen goes black
+	local scene_sprites = {bg, moongate, gargs_left, gargs_right, garg_body, garg_head, avatar, alter, ropes}
+	local shown = canvas_snapshot()
+	canvas_stars_flush()
+	cover.image = shown
+	cover.visible = true
+	canvas_set_update_interval(14)
+	u6_dissolve(shown, image_new(320, 200, 0), 320, 200, 0)
+	local k2
+	for k2 = 1, #scene_sprites do
+		scene_sprites[k2].visible = false
 	end
-	
-	canvas_hide_all_sprites()
-	
-	scroll_img = image_load("blocks.shp", 1)
-	scroll.image = scroll_img
+	for k2 = 1, 9 do
+		fragment[k2].visible = false
+	end
+	cover.visible = false
+	canvas_set_update_interval(25)
+
+	-- [U6 orig] 0x1D8D2-0x1DB82: four pages, each faded in on the black screen, waited for, faded out, cleared, and the
+	-- palette kept at the start (7) written back with a retrace every 16 colours (0x1133D)
+	local pages = {
+		{"Catcalls, the dagger, a scream, Death....", 39},
+		{"Pandemonium. Shrieks of rage, of terror.", 34},
+		{"From the inevitable, an impossibility emerges.", 16},
+		{"You are still alive.", 101},
+	}
 	scroll.x = 0x1
 	scroll.y = 0x50
-	scroll.visible = true
-	image_print(scroll_img, "Catcalls, the dagger, a scream, Death....", 7, 308, 39, 14, 0x3e)
-	
-	fade_in()
-	
-	if intro_wait() == false then return end
+	for k2 = 1, 4 do
+		scroll_img = image_load("blocks.shp", 1)
+		scroll.image = scroll_img
+		image_print(scroll_img, pages[k2][1], 7, 308, pages[k2][2], 14, 0x3e)
+		input_flush_keys()
+		scroll.visible = true
+		canvas_stars_flush()
+		canvas_set_update_interval(14)
+		u6_palette_fade_in(canvas_used_colours(), 0)
+		canvas_set_update_interval(25)
+		if garg_wait() == false then return end
+		canvas_set_update_interval(14)
+		u6_palette_fade_out(canvas_used_colours(), 0)
+		scroll.visible = false
+		canvas_set_palette("palettes.int", 7)
+		for i = 1, 16 do
+			canvas_update()
+		end
+		canvas_set_update_interval(25)
+	end
 
-	fade_out()
-	
-	scroll_img = image_load("blocks.shp", 1)
-	scroll.image = scroll_img
-	image_print(scroll_img, "Pandemonium. Shrieks of rage, of terror.", 7, 308, 34, 14, 0x3e)
-		
-	fade_in()
-	
-	if intro_wait() == false then return end
+	-- [U6 orig] 0x1DB87-0x1DD62: the scene drawn again behind the black screen (the gate at 0x3A, the crowds without sway
+	-- at (-8, 0x51)/(0xB6, 0x53), the priest, the fragment, no text) and dissolved in (n 0)
+	moongate.y = 0x3a
+	gargs_left.x = -8
+	gargs_left.y = 0x51
+	gargs_right.x = 0xb6
+	gargs_right.y = 0x53
+	for k2 = 1, #scene_sprites do
+		scene_sprites[k2].visible = true
+	end
+	for k2 = 1, 9 do
+		fragment[k2].visible = true
+	end
+	canvas_stars_flush()
+	local scene = canvas_snapshot()
+	local black = image_new(320, 200, 0)
+	cover.image = black
+	cover.visible = true
+	canvas_set_update_interval(14)
+	u6_dissolve(black, scene, 320, 200, 0)
+	cover.visible = false
+	canvas_stars_flush()
+	canvas_set_update_interval(25)
 
-	fade_out()
-	
-	scroll_img = image_load("blocks.shp", 1)
-	scroll.image = scroll_img
-	image_print(scroll_img, "From the inevitable, an impossibility emerges.", 7, 308, 16, 14, 0x3e)
-	
-	fade_in()
-	
-	if intro_wait() == false then return end
-	
-	fade_out()
-	
-	scroll_img = image_load("blocks.shp", 1)
-	scroll.image = scroll_img
-	image_print(scroll_img, "You are still alive.", 7, 308, 101, 14, 0x3e)
-		
-	fade_in()
-		
-	if intro_wait() == false then return end
-	
-	fade_out()
-	
-	bg.visible = true
-	moongate.visible = true
-	gargs_left.visible = true
-	gargs_right.visible = true
-	garg_body.visible = true
-	garg_head.visible = true
-	alter.visible = true
-	avatar.visible = true
-	ropes.visible = true
-
-	scroll.visible = false
-	
-	for i=0,0xff,3 do
-		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
-		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		canvas_set_opacity(i)
-		canvas_update()
-		input_poll()
+	-- [U6 orig] 0x1DD6B: the keys drained before the crossbow scene; its ESC would end the scene after that scene's
+	-- first frame (0x1DEED) - handled at once until the crossbow scene is ported (plan 65)
+	if garg_key_drain() then
+		intro_exit()
+		return
 	end
 	
 	garg_head.image = intro_img_tbl[10]
