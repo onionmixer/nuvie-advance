@@ -1717,7 +1717,7 @@ local function gypsy_update_bubbles(bubble_image)
 end
 
 
-local function gypsy_ab_select(question)
+local function gypsy_ab_select(question, redraw)
 	local a_lookup_tbl = {
 	0, 0, 0, 0, 0, 0, 0, 1,
 	1, 1, 1, 1, 1, 2, 2, 2,
@@ -1737,6 +1737,8 @@ local function gypsy_ab_select(question)
 
 	local input = nil
 	while input == nil do
+		-- [U6 orig] 0x14E3E draws the scene again each time round (plan 76)
+		redraw()
 		canvas_update()
 		input = input_poll()
 		if input ~= nil then
@@ -1762,9 +1764,6 @@ local function gypsy_ab_select(question)
 				end
 			end
 			input = nil
-		end
-		if g_gypsy_tbl["jar_liquid"].visible == true then
-			gypsy_update_bubbles(g_gypsy_tbl["jar_liquid"].image)
 		end
 	end
 end
@@ -1838,15 +1837,24 @@ end
 -- (tools/compare/u6_gypsy_check.py); its draw lists are shown with a pool of sprites
 local gypsy_scene = nuvie_load("u6/intro_gypsy.lua")()
 
--- the jar liquid until plan 76 ports 0x143EC: one step for each stripe 0x1439B adds (once a pour)
+-- each stripe 0x1439B adds (once a pour) registers its colour for the flask scene's bubbles (image_bubble_effect)
 local function gypsy_jar_step(v)
-	g_gypsy_tbl["jar_level"] = g_gypsy_tbl["jar_level"] + 1
-	g_gypsy_tbl["jar_liquid"].visible = true
-	g_gypsy_tbl["jar_liquid"].image = g_gypsy_img_tbl[8 + g_gypsy_tbl["jar_level"]]
-	g_gypsy_tbl["jar_liquid"].y = g_gypsy_tbl["jar_liquid"].y - 1
 	local vial_colors = {239, 14, 231, 103, 228, 5, 15, 219} -- [U6 orig] ds:06A7 (VGA)
 	image_bubble_effect_add_color(vial_colors[v + 1])
 	g_gypsy_tbl["bubble_counter"] = 0
+end
+
+-- [U6 orig] 0x143EC (plan 76): the jar liquid, rows [5AF0]..107 of x 147-172, from u.exe's code bytes at
+-- cs:(rand % 0x800) through the stripe cells
+local function gypsy_bubbles()
+	local st = g_gypsy_tbl["state"]
+	local cells = {}
+	local i
+	for i = 0, 15 do
+		cells[i + 1] = st.cells[i]
+	end
+	image_bubbles_u6(g_gypsy_tbl["jar_liquid"].image, math.random(0, 0x7fff) % 0x800, st.g5af0 - 79, cells)
+	g_gypsy_tbl["jar_liquid"].visible = true
 end
 
 -- shows a draw list (the events since the background, gypsy 0 at (0, -20) being the background sprite): the draws
@@ -1885,9 +1893,7 @@ local function gypsy_render(list)
 		elseif e[1] == "stripe" then
 			gypsy_jar_step(e[2])
 		elseif e[1] == "bubbles" then
-			if g_gypsy_tbl["jar_liquid"].visible == true then
-				gypsy_update_bubbles(g_gypsy_tbl["jar_liquid"].image)
-			end
+			gypsy_bubbles()
 		end
 	end
 	for i = na + 1, #a do
@@ -1927,7 +1933,7 @@ local function gypsy_ask_questions(num_questions, scroll)
 		scroll.image = scroll_img
 		image_print_u6(scroll_img, gypsy_question_text[q - 104], 7, 9, 303, 55, 3, 0x3e) -- [U6 orig] 0x1a408-0x1b0a4 (texts 0x69-0x84)
 	
-		local vial = gypsy_ab_select(q)
+		local vial = gypsy_ab_select(q, gypsy_render_rest)
 	
 		gypsy_pour(vial)
 		
@@ -2363,12 +2369,8 @@ local function create_character()
 	for i = 1, 32 do
 		g_gypsy_tbl["pool_a"][i] = sprite_new(nil, 0, 0, false)
 	end
-	g_gypsy_tbl["jar_level"] = 0
-	g_gypsy_tbl["jar_liquid"] = sprite_new(nil, 0x92, 0x53, false)
-	g_gypsy_tbl["jar_liquid"].clip_x = 0
-	g_gypsy_tbl["jar_liquid"].clip_y = 0
-	g_gypsy_tbl["jar_liquid"].clip_w = 320
-	g_gypsy_tbl["jar_liquid"].clip_h = 0x6d
+	-- [U6 orig] the jar window 0x5AE6: x 147-172, y 79-107 at most (plan 76)
+	g_gypsy_tbl["jar_liquid"] = sprite_new(image_new(26, 29, 0xff), 147, 79, false)
 	g_gypsy_tbl["pool_b"] = {}
 	for i = 1, 4 do
 		g_gypsy_tbl["pool_b"][i] = sprite_new(nil, 0, 0, false)
@@ -2437,7 +2439,7 @@ local function create_character()
 	
 	input = nil
 	while input == nil do
-		gypsy_update_bubbles(g_gypsy_tbl["jar_liquid"].image)
+		gypsy_render_rest() -- [U6 orig] 0x14E3E draws the scene again each time round (plan 76)
 		canvas_update()
 		input = input_poll()
 		if input ~= nil then

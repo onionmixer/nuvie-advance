@@ -69,6 +69,7 @@ static int nscript_image_blit(lua_State *L);
 static int nscript_image_update_effect(lua_State *L);
 static int nscript_image_static(lua_State *L);
 static int nscript_image_static_u6(lua_State *L);
+static int nscript_image_bubbles_u6(lua_State *L);
 static int nscript_image_set_transparency_colour(lua_State *L);
 static int nscript_image_bubble_effect_add_color(lua_State *L);
 static int nscript_image_bubble_effect(lua_State *L);
@@ -173,6 +174,9 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
 
    lua_pushcfunction(L, nscript_image_static_u6);
    lua_setglobal(L, "image_static_u6");
+
+   lua_pushcfunction(L, nscript_image_bubbles_u6);
+   lua_setglobal(L, "image_bubbles_u6");
 
    lua_pushcfunction(L, nscript_image_set_transparency_colour);
    lua_setglobal(L, "image_set_transparency_colour");
@@ -760,6 +764,58 @@ static int nscript_image_static_u6(lua_State *L)
 			uint8 bit = read ? (bytes[i] & 1) : (NUVIE_RAND() & 1);
 			data[i] = bit ? 15 : 0;
 		}
+	}
+	return 0;
+}
+
+/* image_bubbles_u6(img, start, first_row, cells): the gypsy jar's liquid, u.exe 0x143EC (VGA 0x145E2): the rows before
+ * first_row (0-based) are cleared to 0xFF (see through); every pixel of the others, row by row, takes the next byte of
+ * the helpers' code segment 0x406 from cs:start (start is rand % 0x800; cs:0 is u.exe file offset 0x5A60) and becomes
+ * cells[(byte & 0xF) + 1] (cells: a table of 16 colours). Without u.exe the bytes are random. Plan 76. */
+static int nscript_image_bubbles_u6(lua_State *L)
+{
+	CSImage *img = nscript_get_image_from_args(L, 1);
+	uint16 start = lua_tointeger(L, 2);
+	int first_row = lua_tointeger(L, 3);
+	uint8 cells[16];
+	int i;
+
+	if(img == NULL || !lua_istable(L, 4))
+		return 0;
+	for(i = 0; i < 16; i++)
+	{
+		lua_rawgeti(L, 4, i + 1);
+		cells[i] = (uint8)lua_tointeger(L, -1);
+		lua_pop(L, 1);
+	}
+
+	unsigned char *data = img->shp->get_data();
+	uint16 w, h;
+	img->shp->get_size(&w, &h);
+	if(first_row < 0)
+		first_row = 0;
+	if(first_row > h)
+		first_row = h;
+	uint32 clear = (uint32)first_row * w;
+	uint32 n = (uint32)(h - first_row) * w;
+	memset(data, 0xff, clear);
+
+	std::vector<uint8> bytes(n + 1, 0);
+	bool read = false;
+	std::string path;
+	NuvieIOFileRead file;
+	config_get_path(cutScene->get_config(), "u.exe", path);
+	if(n > 0 && file.open(path.c_str()) && file.get_size() >= 0x5A60 + (uint32)start + n)
+	{
+		file.seek(0x5A60 + start);
+		read = file.readToBuf(&bytes[0], n);
+		file.close();
+	}
+
+	for(uint32 k = 0; k < n; k++)
+	{
+		uint8 b = read ? bytes[k] : (uint8)NUVIE_RAND();
+		data[clear + k] = cells[b & 0xf];
 	}
 	return 0;
 }
