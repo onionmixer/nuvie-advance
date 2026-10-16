@@ -117,6 +117,8 @@ const struct Action {
 	{ "TOGGLE_AUDIO", ActionToggleAudio, "Toggle audio", Action::normal_keys, true, TOGGLE_AUDIO_KEY },
 	{ "TOGGLE_MUSIC", ActionToggleMusic, "Toggle music", Action::normal_keys, true, TOGGLE_MUSIC_KEY },
 	{ "TOGGLE_SFX", ActionToggleSFX, "Toggle sfx", Action::normal_keys, true, TOGGLE_SFX_KEY },
+	{ "U6_SOUND_TOGGLE", ActionU6SoundToggle, "Sound off / on (U6 Ctrl-Z)", Action::normal_keys, true, OTHER_KEY },
+	{ "U6_VERSION", ActionU6Version, "Version (U6 Ctrl-V)", Action::normal_keys, true, OTHER_KEY },
 	{ "TOGGLE_ORIGINAL_STYLE_COMMAND_BAR", ActionToggleOriginalStyleCommandBar, "Show/hide original style command bar", Action::normal_keys, true,  },
 	{ "DO_ACTION", ActionDoAction, "Do action", Action::normal_keys, true, DO_ACTION_KEY },
 	{ "CANCEL_ACTION", ActionCancelAction, "Cancel action", Action::normal_keys, true, CANCEL_ACTION_KEY },

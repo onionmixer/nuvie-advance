@@ -467,6 +467,44 @@ void ActionToggleSFX(int const *params)
 	new TextEffect(sfx ? "Sfx enabled" : "Sfx disabled");
 }
 
+/* [U6 orig] game.exe's command loop 0x13C64, second key table 0x140B6 (plan 88). Both keys are commands of the
+ * prompt and end at 0x145DD, which prints the prompt "\n%s:\n%>"; elsewhere they are a wrong key. */
+static bool u6_at_command_prompt()
+{
+	if(EVENT == NULL)
+		return false;
+	if(EVENT->get_mode() != MOVE_MODE)
+	{
+		GAME->get_keybinder()->handle_wrong_key_pressed();
+		return false;
+	}
+	return true;
+}
+
+/* [U6 orig] Ctrl-Z 0x14435-0x14476: all sound ([2C72], music and sound effects) off, the song stopped (0x3773A(0)),
+ * "Sound off"; or on, a song for the place started (0x377C8), "Sound on". */
+void ActionU6SoundToggle(int const *params)
+{
+	if(!u6_at_command_prompt())
+		return;
+	SoundManager *sm = GAME->get_sound_manager();
+	bool audio = !sm->is_audio_enabled();
+	sm->set_audio_enabled(audio);
+	MsgScroll *scroll = GAME->get_scroll();
+	scroll->display_string(audio ? "Sound on\n\n" : "Sound off\n\n");
+	scroll->display_prompt();
+}
+
+/* [U6 orig] Ctrl-V 0x144BC-0x144CB: "Version 4.5". */
+void ActionU6Version(int const *params)
+{
+	if(!u6_at_command_prompt())
+		return;
+	MsgScroll *scroll = GAME->get_scroll();
+	scroll->display_string("Version 4.5\n\n");
+	scroll->display_prompt();
+}
+
 void ActionToggleOriginalStyleCommandBar(int const *params)
 {
 	if(Game::get_game()->is_orig_style())

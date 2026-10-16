@@ -70,6 +70,8 @@ void ActionToggleFps(int const *params);
 void ActionToggleAudio(int const *params);
 void ActionToggleMusic(int const *params);
 void ActionToggleSFX(int const *params);
+void ActionU6SoundToggle(int const *params);
+void ActionU6Version(int const *params);
 void ActionToggleOriginalStyleCommandBar(int const *params);
 
 void ActionDoAction(int const *params);

@@ -613,8 +613,16 @@ void SoundManager::update_map_sfx ()
   uint16 x, y;
   uint8 l;
 
-  if(sfx_enabled == false)
+  // [U6 orig] game.exe's sound flag [2C72] (Ctrl-Z, plan 88) keeps every sound quiet, so with the sound or the
+  // effects off the looping map sounds stop too
+  if(sfx_enabled == false || audio_enabled == false)
+  {
+    std::list < SoundManagerSfx >::iterator it;
+    for (it = m_ActiveSounds.begin (); it != m_ActiveSounds.end (); it++)
+      mixer->getMixer()->stopHandle((*it).handle);
+    m_ActiveSounds.clear ();
     return;
+  }
 
   string next_group = "";
   Player *p = Game::get_game ()->get_player ();

@@ -5,3 +5,5 @@ Alt-r	select_command_bar	8	# select rest on the command bar
 o	use_item	87	# use orb of moons
 p	use_item	63	# use lock pick
 Alt-w	toggle_unlimited_casting
+Ctrl-z	u6_sound_toggle	# [U6 orig] Ctrl-Z: sound off / on with "Sound off" / "Sound on" (game.exe 0x14435)
+Ctrl-v	u6_version	# [U6 orig] Ctrl-V: "Version 4.5" (game.exe 0x144BC)
