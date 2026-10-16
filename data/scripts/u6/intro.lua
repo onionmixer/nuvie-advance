@@ -351,7 +351,12 @@ local function display_tv()
 				image_static(sprite.image)
 				sprite.x = g_tv_base_x
 				sprite.y = g_tv_base_y
-				sprite.clip_x = g_tv_base_x
+				-- as display_tv_sprite: the clip starts at the screen edge once the TV scrolls off it (plan 54)
+				if g_tv_base_x < 0 then
+					sprite.clip_x = 0
+				else
+					sprite.clip_x = g_tv_base_x
+				end
 				sprite.clip_y = g_tv_base_y
 				sprite.visible = true
 			end
@@ -445,25 +450,32 @@ local function display_lounge()
 	end
 end
 
-local function scroll_clock()
-g_clock_tbl["h1"].x = g_clock_tbl["h1"].x - 1
-g_clock_tbl["h2"].x = g_clock_tbl["h2"].x - 1
-g_clock_tbl["m1"].x = g_clock_tbl["m1"].x - 1
-g_clock_tbl["m2"].x = g_clock_tbl["m2"].x - 1
+-- [U6 orig] the lounge scroll 0x18119-0x1820C (plan 54), at scroll position si: 0xF from si 0x87 at
+-- (si - 0x87) * 10 / 0x24 + 0x140 - si + 0x4D (never negative here, so floor = the original IDIV); image 0 at -si,
+-- image 1 at 0x140 - si, 0xD at -2 * si; the TV window from 0xE5 - si (0x181E7-0x18203 with 0x171AF-0x171BB); the clock
+-- from 0xDD - si (0x1786C).
+local function lounge_scroll_set(si)
+	if si >= 0x87 then
+		g_lounge_tbl.bg0.x = math.floor((si - 0x87) * 10 / 0x24) + 0x140 - si + 0x4d
+		g_lounge_tbl.bg0.visible = true
+	else
+		g_lounge_tbl.bg0.visible = false
+	end
+	g_lounge_tbl.bg.x = -si
+	g_lounge_tbl.bg1.x = 0x140 - si
+	g_lounge_tbl.avatar.x = -2 * si
+	g_tv_base_x = 0xe5 - si
+	g_clock_tbl["h1"].x = 0xdd - si
+	g_clock_tbl["h2"].x = 0xdd + 4 - si
+	g_clock_tbl["m1"].x = 0xdd + 0xa - si
+	g_clock_tbl["m2"].x = 0xdd + 0xe - si
 end
 
-local function scroll_lounge()
-g_lounge_tbl.bg.x = g_lounge_tbl.bg.x - 1
-g_lounge_tbl.bg1.x = g_lounge_tbl.bg1.x - 1
-g_tv_base_x = g_tv_base_x - 1
-g_lounge_tbl.avatar.x = g_lounge_tbl.avatar.x - 2
-g_lounge_tbl.finger.x = g_lounge_tbl.finger.x - 2
-
-if g_lounge_tbl.bg1.x < 166 and g_lounge_tbl.bg1.x % 2 == 0 then
-	g_lounge_tbl.bg0.x = g_lounge_tbl.bg0.x - 1
-end
-
-scroll_clock()
+local function hide_lounge_tv()
+	local i
+	for i = 1, 5 do
+		g_lounge_tbl["tv"][i].visible = false
+	end
 end
 
 local function hide_lounge()
@@ -472,7 +484,13 @@ local function hide_lounge()
 	g_lounge_tbl["bg"].visible = false
 	g_lounge_tbl["bg1"].visible = false
 	g_lounge_tbl["avatar"].visible = false
-	g_lounge_tbl["tv"].visible = false
+	-- the TV sprites one by one, the finger and the clock (plan 54)
+	hide_lounge_tv()
+	g_lounge_tbl["finger"].visible = false
+	g_clock_tbl["h1"].visible = false
+	g_clock_tbl["h2"].visible = false
+	g_clock_tbl["m1"].visible = false
+	g_clock_tbl["m2"].visible = false
 end
 
 -- [U6 orig] 0x171CA -> 0x171E1 in the lounge (plan 53): a left or right button held is waited out (the key buffer is
@@ -511,6 +529,8 @@ end
 -- (0x248DE) and is not clamped here. 50 is [6836] = 20000, the fast end that plan 23 took for 0x17980. A round is one
 -- TV step, two nuvie updates (display_lounge runs the TV every other update).
 local LOUNGE_DELAY_ROUNDS = 50
+-- [U6 orig] the scroll step calib(2, 10) (0x18100), 2 at the fast end of mode 0x13 (plan 54)
+local LOUNGE_SCROLL_STEP = 2
 
 -- [U6 orig] the text rounds 0x17F86-0x18023 / 0x1804B-0x180E8: until 0x171CA gives something; ESC goes to 0x198E1
 local function lounge_wait_text()
@@ -602,23 +622,49 @@ local function lounge_sequence()
 	scroll.x = 0x21
 	scroll.y = 0x9d
 
-	for i=0,319 do
-		scroll_lounge()
-		display_lounge()
+	-- [U6 orig] 0x18100-0x1827B (plan 54): the step is calib(2, 10) = 2 at the fast end (mode 0x13); a round is drawn,
+	-- waits for the retrace (0x18227) and checks a key (0x171CA): input jumps to the last round (si = 0x140 - step),
+	-- ESC goes to 0x198E1. The round at si = 0x140 is drawn once and its key is checked too. The TV runs while its
+	-- window is on screen and si < 0x12C (0x181D6); the finger is not drawn in the scroll.
+	canvas_set_update_interval(14)
+	local si = 0
+	while true do
+		lounge_scroll_set(si)
+		if 0x11d - si > 0 and si < 0x12c then
+			display_tv()
+		else
+			hide_lounge_tv()
+		end
+		g_lounge_tbl.finger.visible = false
+		display_clock()
 		canvas_update()
-		input = input_poll()
-		if should_exit(input) then
+		local last = (si == 0x140)
+		input = lounge_key()
+		if input == 27 then
+			lounge_escape()
 			return false
 		end
+		if last then
+			break
+		end
+		if input ~= nil then
+			si = 0x140 - LOUNGE_SCROLL_STEP
+		end
+		si = si + LOUNGE_SCROLL_STEP
+		if si >= 0x140 then
+			si = 0x140
+		end
 	end
+	canvas_set_update_interval(25)
 
-	input = input_poll()
+	-- [U6 orig] 0x1834E-0x1835D: the screen stays as it is until 0x171CA gives something; ESC goes to 0x198E1
+	input = nil
 	while input == nil do
 		canvas_update()
-		input = input_poll()
+		input = lounge_key()
 	end
-
-	if should_exit(input) then
+	if input == 27 then
+		lounge_escape()
 		return false
 	end
 	
