@@ -3109,28 +3109,31 @@ local function intro()
 	-- 0x1E by calib(2,5) = 2 while its x offset comes down from 0x46 by 2; at y <= 0x3C with the offset not yet 0 it
 	-- jitters by rand%8 - 3. The crowds kneel (y + 4). No text box. A key jumps to y 0x1E keeping the offset.
 	local sway = {d1 = 0, d2 = 0, dir1 = 1, dir2 = 1}
-	local function sway_step()
+	-- lim: the value that turns a crowd back (3; 4 from the priest's fall on, 0x1E342)
+	local function sway_step(lim)
+		lim = lim or 3
 		if math.random(0, 2) ~= 0 then
 			sway.d1 = sway.d1 + sway.dir1
 		end
-		if math.abs(sway.d1) == 3 then
+		if math.abs(sway.d1) == lim then
 			sway.dir1 = -sway.dir1
 			sway.d1 = sway.d1 + sway.dir1
 		end
 		if math.random(0, 2) ~= 0 then
 			sway.d2 = sway.d2 + sway.dir2
 		end
-		if math.abs(sway.d2) == 3 then
+		if math.abs(sway.d2) == lim then
 			sway.dir2 = -sway.dir2
 			sway.d2 = sway.d2 + sway.dir2
 		end
 	end
-	-- 0x1C170(d1, d2, 4)
-	local function crowds_at(d1, d2)
+	-- 0x1C170(d1, d2, dy), dy 4 unless given
+	local function crowds_at(d1, d2, dy)
+		dy = dy or 4
 		gargs_left.x = -8 + d1
-		gargs_left.y = 0x4d + 4
+		gargs_left.y = 0x4d + dy
 		gargs_right.x = 0xb6 + d2
-		gargs_right.y = 0x4f + 4
+		gargs_right.y = 0x4f + dy
 	end
 
 	scroll.visible = false
@@ -3413,28 +3416,42 @@ local function intro()
 	end
 
 	scroll.visible = false
-	
-	for i=0,42,1 do
-		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
-		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-	
-		local x =  math.random(-1, 2)
-		garg_body.x = garg_body.x + x
-		garg_body.y = garg_body.y + 3
-		garg_head.x = garg_head.x + x
-		garg_head.y = garg_head.y + 3
-	
-		input = input_poll()
-		if input ~= nil then
-			if should_exit(input) ==  true then
-				intro_exit()
-				return
-			end
-			garg_body.visible = false
-			garg_head.visible = false
-			break
-		end
+
+	-- [U6 orig] 0x1E1CB-0x1E3D4 (plan 66): the keys drained, then the priest's body (8) and head (0xA) fall from y 0x1E
+	-- to 0x8D by calib(4,10) = 4 (29 frames, 0x8D drawn too), drifting by rand%9 - 3 a frame; the crowds rage (dy 6 -
+	-- rand%4, sway turning back at 4). A key jumps to 0x8D; ESC (also one met while draining) ends the intro after
+	-- the frame.
+	esc = garg_key_drain()
+	local fall_step = 4 -- calib(4, 10) at the fast end
+	local fx = 0
+	local fy = 0x1e
+	local fall_done = false
+	while not fall_done do
+		fall_done = (fy == 0x8d)
+		fx = fx + math.random(0, 8) - 3
+		crowds_at(sway.d1, sway.d2, 6 - math.random(0, 3))
+		garg_body.x = fx + 0x90
+		garg_body.y = fy
+		garg_head.x = fx + 0xde
+		garg_head.y = fy + 0xe
+		canvas_stars_flush()
 		canvas_update()
+		sway_step(4)
+		input = intro_key()
+		if input ~= nil then
+			fy = 0x8d - fall_step
+			if input == 27 then
+				esc = true
+			end
+		end
+		if esc then
+			intro_exit()
+			return
+		end
+		fy = fy + fall_step
+		if fy >= 0x8d then
+			fy = 0x8d
+		end
 	end
 
 	garg_body.visible = false
