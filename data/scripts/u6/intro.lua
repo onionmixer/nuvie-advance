@@ -2048,10 +2048,9 @@ end
 -- keys the letters, both in the same order; returns the 0-based number of the first key or rectangle chosen. A key
 -- (0x217EA / 0x20F95 getch, upper-cased by 0x2240F) is matched first; then a press of the left or right button
 -- returns the first rectangle under the mouse (0x234E7), unless the button was already down on entry and has not
--- been let go since. A press outside dragged in still counts. getch gives an extended key as 0 and then its scan
--- code, which is matched like a letter: Down 0x50 'P', Delete 0x53 'S', F7 0x41 'A', F9 0x43 'C'.
-local U6_SDLK_F7 = 64 + 1073741824
-local U6_SDLK_F9 = 66 + 1073741824
+-- been let go since. A press outside dragged in still counts. One byte is read each time round (input_getch, plan
+-- 83): an extended key gives 0 first (no match, the mouse is looked at) and its scan code next time round, matched
+-- like a letter (Down 0x50 'P', Delete 0x53 'S', F7 0x41 'A', F9 0x43 'C', Ctrl-F4 0x61 'A', ...).
 local function u6_menu_select(rects, keys)
 	input_pump()
 	local held = input_mouse_held()
@@ -2061,20 +2060,9 @@ local function u6_menu_select(rects, keys)
 		if not input_mouse_held() then
 			held = false
 		end
-		local input = input_poll()
-		while input == 0 do
-			input = input_poll()
-		end
+		local input = input_getch()
 		if input ~= nil then
-			if input == SDLK_DOWN then
-				input = 0x50
-			elseif input == 127 then
-				input = 0x53
-			elseif input == U6_SDLK_F7 then
-				input = 0x41
-			elseif input == U6_SDLK_F9 then
-				input = 0x43
-			elseif input >= 0x61 and input <= 0x7a then
+			if input >= 0x61 and input <= 0x7a then -- [U6 orig] 0x2240F: ctype ds:41BB bit 8 is set for 'a'-'z' only
 				input = input - 0x20
 			end
 			for i = 1, #keys do

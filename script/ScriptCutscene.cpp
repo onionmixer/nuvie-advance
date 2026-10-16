@@ -38,6 +38,7 @@
 #include "Keys.h"
 
 #include "ScriptCutscene.h"
+#include "U6DosKey.h"
 
 #define DELUXE_PAINT_MAGIC 0x4d524f46 // "FORM"
 
@@ -132,6 +133,7 @@ static int nscript_music_stop(lua_State *L);
 static int nscript_get_mouse_x(lua_State *L);
 static int nscript_get_mouse_y(lua_State *L);
 static int nscript_input_poll(lua_State *L);
+static int nscript_input_getch(lua_State *L);
 static int nscript_input_mouse_held(lua_State *L);
 static int nscript_input_flush_keys(lua_State *L);
 static int nscript_input_pump(lua_State *L);
@@ -295,6 +297,9 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
 
    lua_pushcfunction(L, nscript_input_poll);
    lua_setglobal(L, "input_poll");
+
+   lua_pushcfunction(L, nscript_input_getch);
+   lua_setglobal(L, "input_getch");
 
    lua_pushcfunction(L, nscript_input_mouse_held);
    lua_setglobal(L, "input_mouse_held");
@@ -1524,6 +1529,75 @@ static int nscript_input_poll(lua_State *L)
 	return 0;
 }
 
+/* The scan code byte input_getch() still owes after giving the 0 of an extended key, -1 if none ([U6 orig] the DOS
+ * console driver keeps it for the next read). Only input_getch() and input_flush_keys() use it. Plan 83. */
+static int getch_pending = -1;
+
+/* input_getch(): the next byte u.exe's getch 0x20F95 (DOS INT 21h AH=07h) would read, or nil when no key is waiting.
+ * A key the BIOS turns into AL 0 or 0xE0 with a scan code (arrows, F keys, Alt + letters, ...) gives 0 now and the
+ * scan code on the next call (U6DosKey.h, plan 83). Every key the BIOS keeps goes to the caller (the original's keys
+ * come first); a key it drops (Alt-Enter, GUI keys, ...) only runs nuvie's always-available actions. A joystick
+ * direction gives the arrow's two bytes, cancel ESC and confirm CR. Mouse events only update the state that
+ * input_mouse_held() and get_mouse_x/y() read. */
+static int nscript_input_getch(lua_State *L)
+{
+	if(getch_pending >= 0)
+	{
+		lua_pushinteger(L, getch_pending);
+		getch_pending = -1;
+		return 1;
+	}
+	SDL_Event event;
+	while(SDL_PollEvent(&event))
+	{
+		if(GUI::get_gui())
+			GUI::get_gui()->right_event_discarded(&event); // as input_poll (plan 46)
+		KeyBinder *keybinder = Game::get_game()->get_keybinder();
+#ifdef HAVE_JOYSTICK_SUPPORT
+		if(event.type >= SDL_JOYAXISMOTION && event.type <= SDL_JOYBUTTONUP)
+		{
+			SDL_Keysym key;
+			memset(&key, 0, sizeof(key));
+			key.sym = keybinder->get_key_from_joy_events(&event);
+			if(key.sym == SDLK_UNKNOWN)
+				continue;
+			key.mod = KMOD_NONE;
+			ActionType a = keybinder->get_ActionType(key);
+			switch(keybinder->GetActionKeyType(a))
+			{
+				case NORTH_KEY: getch_pending = 0x48; lua_pushinteger(L, 0); return 1;
+				case SOUTH_KEY: getch_pending = 0x50; lua_pushinteger(L, 0); return 1;
+				case WEST_KEY: getch_pending = 0x4b; lua_pushinteger(L, 0); return 1;
+				case EAST_KEY: getch_pending = 0x4d; lua_pushinteger(L, 0); return 1;
+				case CANCEL_ACTION_KEY: lua_pushinteger(L, 0x1b); return 1;
+				case DO_ACTION_KEY: lua_pushinteger(L, 0x0d); return 1;
+				default: keybinder->handle_always_available_keys(a); break;
+			}
+			continue;
+		}
+#endif
+		if(event.type == SDL_KEYDOWN)
+		{
+			Uint16 ax;
+			if(U6DosKey::bios_key(event.key.keysym.scancode, event.key.keysym.mod, &ax))
+			{
+				uint8 al = ax & 0xff;
+				uint8 ah = ax >> 8;
+				if((al == 0 || al == 0xe0) && ah != 0)
+				{
+					getch_pending = ah;
+					lua_pushinteger(L, 0);
+					return 1;
+				}
+				lua_pushinteger(L, al);
+				return 1;
+			}
+			keybinder->handle_always_available_keys(keybinder->get_ActionType(event.key.keysym));
+		}
+	}
+	return 0;
+}
+
 /* input_mouse_held(): whether the left or right mouse button is down ([U6 orig] u.exe ds:5046/5047, the middle one is
  * not read), as of the last events taken (input_poll). Plan 51. */
 static int nscript_input_mouse_held(lua_State *L)
@@ -1536,6 +1610,7 @@ static int nscript_input_mouse_held(lua_State *L)
  * mouse and other events stay queued. Plan 53. */
 static int nscript_input_flush_keys(lua_State *L)
 {
+	getch_pending = -1; // [U6 orig] 0x19A23 reads the waiting bytes away too (plan 83)
 	SDL_PumpEvents();
 	SDL_FlushEvent(SDL_KEYDOWN);
 	return 0;

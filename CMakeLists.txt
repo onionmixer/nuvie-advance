@@ -392,6 +392,7 @@ set(SOURCE_FILES
     script/ScriptActor.h
     script/ScriptCutscene.cpp
     script/ScriptCutscene.h
+    script/U6DosKey.h
     sound/adplug/adplug_player.cpp
     sound/adplug/adplug_player.h
     sound/adplug/emuopl.cpp
