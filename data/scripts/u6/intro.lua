@@ -1731,41 +1731,16 @@ local function gypsy_ab_select(question, redraw)
 	6, 7, 4, 5, 6, 7, 5, 6,
 	7, 6, 7, 7,
 	}
-	if g_highlight_index == nil then
-		g_highlight_index = 0
+	-- [U6 orig] 0x14FF9 (plan 77): 0x14E3E(1) again and again until 'A' or 'B' (keys upper-cased, a click on a button
+	-- after the release); other keys, other clicks and extended keys are ignored
+	local key = nil
+	while key ~= 0x41 and key ~= 0x42 do
+		key = gypsy_wait(redraw)
 	end
-
-	local input = nil
-	while input == nil do
-		-- [U6 orig] 0x14E3E draws the scene again each time round (plan 76)
-		redraw()
-		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			if input == 65 or input == 97 or (input == 13 and g_highlight_index == 0) then
-				return a_lookup_tbl[question - 104] + 1
-			elseif input == 66 or input == 98 or input == 13 then
-				return b_lookup_tbl[question - 104] + 1
-			elseif input == SDLK_RIGHT and g_highlight_index == 0 then -- right
-				g_highlight_index = 1
-				g_ab_highlight.x = g_ab_highlight.x + 17
-			elseif input == SDLK_LEFT and g_highlight_index == 1 then -- left
-				g_highlight_index = 0
-				g_ab_highlight.x = g_ab_highlight.x - 17
-			elseif input == 0 then
-				local y = get_mouse_y()
-				if(y > 173 and y < 190) then
-					local x = get_mouse_x()
-					if x > 278 and x < 296 then
-						return a_lookup_tbl[question - 104] + 1
-					elseif x > 296 and x < 313 then
-						return b_lookup_tbl[question - 104] + 1
-					end
-				end
-			end
-			input = nil
-		end
+	if key == 0x41 then
+		return a_lookup_tbl[question - 104] + 1
 	end
+	return b_lookup_tbl[question - 104] + 1
 end
 
 
@@ -1817,13 +1792,13 @@ local gypsy_question_text = {
 
 	g_question_tbl = {0, 1, 2, 3, 4, 5, 6, 7}
 
+-- [U6 orig] 0x14DD3(order, n) (plan 77): rand % (n * n) + n swaps of two places rand % n (the first, then the second)
 local function shuffle_question_tbl(shuffle_len)
-	local random = math.random
-	local c = random(0, (shuffle_len * shuffle_len)-1) + shuffle_len
-	
-	for i=0,c,1 do
-		local j = random(1, shuffle_len)
-		local k = random(1, shuffle_len)
+	local c = math.random(0, 0x7fff) % (shuffle_len * shuffle_len) + shuffle_len
+
+	for i=1,c,1 do
+		local j = math.random(0, 0x7fff) % shuffle_len + 1
+		local k = math.random(0, 0x7fff) % shuffle_len + 1
 	
 		local tmp = g_question_tbl[j]
 	
@@ -1932,6 +1907,7 @@ local function gypsy_ask_questions(num_questions, scroll)
 		local scroll_img = image_load("blocks.shp", 3)
 		scroll.image = scroll_img
 		image_print_u6(scroll_img, gypsy_question_text[q - 104], 7, 9, 303, 55, 3, 0x3e) -- [U6 orig] 0x1a408-0x1b0a4 (texts 0x69-0x84)
+		input_flush_keys() -- [U6 orig] 0x19A23
 	
 		local vial = gypsy_ab_select(q, gypsy_render_rest)
 	
@@ -2408,9 +2384,6 @@ local function create_character()
 	mouse_cursor_visible(true)
 	local a_button = sprite_new(g_gypsy_img_tbl[7], 0x117, 0xae, true)
 	local b_button = sprite_new(g_gypsy_img_tbl[8], 0x128, 0xae, true)
-	g_ab_highlight = sprite_new(image_new(16, 2), a_button.x, a_button.y + 13, true)
-	image_draw_line(g_ab_highlight.image, 0, 0, 17, 0, 248)
-	image_draw_line(g_ab_highlight.image, 0, 1, 17, 1, 248)
 
 	g_str = 0xf
 	g_dex = 0xf
@@ -2428,24 +2401,14 @@ local function create_character()
 	
 	a_button.visible = false
 	b_button.visible = false
-	g_ab_highlight.visible = false
 	mouse_cursor_visible(false)
 	
 	scroll_img = image_load("blocks.shp", 3)
 	scroll.image = scroll_img
 	image_print_u6(scroll_img, "\"The path of the Avatar lies beneath thy feet, worthy "..name.text..",\127 the gypsy intones. With a mysterious smile, she passes you the flask of shimmering liquids. \"Drink of these waters and go forth among our people, who shall receive thee in joy!\127", 7, 16, 303, 47, 3, 0x3e) -- [U6 orig] 0x1b110
-	
-	-- wait_for_input()
-	
-	input = nil
-	while input == nil do
-		gypsy_render_rest() -- [U6 orig] 0x14E3E draws the scene again each time round (plan 76)
-		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			break
-		end
-	end
+	-- [U6 orig] 0x15FC4-0x15FD3 (plan 77): text 0x85 prepared (keys emptied) and waited for by 0x14E3E(0); any key goes on
+	input_flush_keys()
+	gypsy_wait(gypsy_render_rest)
 
 	fade_out()
 	
