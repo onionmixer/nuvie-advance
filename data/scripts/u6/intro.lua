@@ -1906,6 +1906,9 @@ end
 
 
 
+-- [U6 orig] the vellum window 0x565F, x 18-300, y 80-197 (plans 51, 60; also the character creation, plan 79)
+local ACK_X0, ACK_Y0, ACK_X1, ACK_Y1 = 0x12, 0x50, 0x12c, 0xc5
+
 g_keycode_tbl =
 {
 [32]=" ",
@@ -1977,135 +1980,131 @@ g_keycode_tbl =
 [121]="y",
 [122]="z",
 }
+-- [U6 orig] the line input 0x1109A with its key read 0x10F7C (plan 79), drawn into img (the vellum picture) at (rx, ry):
+-- each key read counts retraces (14 ms) from 0 and every 20th one draws the cursor '_' in the current colour, which
+-- then turns 0x3D <-> 0x31 (first 0x3D); a key erases it. ESC, or CR with nothing typed, gives nil; CR gives the text;
+-- BS / left erase the last letter; letters, digits, space - ' . , are added below maxlen (other punctuation and right
+-- end the key read but are dropped). With echo false (the gender) the first letter is not drawn and ends the input.
+-- The line (rx .. rx + rxmax, ry .. ry + 8) is drawn again in 0x3D on 0x31.
+local function u6_line_input(img, rx, ry, rxmax, maxlen, echo)
+	local text = ""
+	local cx = image_print_u6(img, "", rx, ry, rxmax, 8, 0, 0x3d)
+	canvas_set_update_interval(14)
+	while true do
+		local frames = 0
+		local colour = 0x3d
+		local key = nil
+		while key == nil do
+			canvas_update()
+			frames = frames + 1
+			if frames == 20 then
+				frames = 0
+				image_print_u6(img, "_", rx + cx, ry, 8, 8, 0, colour)
+				if colour == 0x3d then
+					colour = 0x31
+				else
+					colour = 0x3d
+				end
+			end
+			local input = input_poll()
+			if input == SDLK_LEFT then
+				input = 8
+			elseif input == SDLK_RIGHT then
+				input = 0x15
+			end
+			if input ~= nil and input ~= 0 and (input == 8 or input == 13 or input == 27 or input == 0x15
+				or (input >= 0x20 and input <= 0x7e)) then
+				key = input
+			end
+		end
+		image_print_u6(img, "_", rx + cx, ry, 8, 8, 0, 0x31)
+		if key == 27 or (key == 13 and text == "") then
+			canvas_set_update_interval(25)
+			return nil
+		elseif key == 13 then
+			canvas_set_update_interval(25)
+			return text
+		elseif key == 8 then
+			if text ~= "" then
+				text = string.sub(text, 1, -2)
+				cx = image_print_u6(img, text, rx, ry, rxmax, 8, 0, 0x3d)
+			end
+		elseif g_keycode_tbl[key] ~= nil and string.len(text) < maxlen then
+			text = text .. g_keycode_tbl[key]
+			if not echo then
+				canvas_set_update_interval(25)
+				return text
+			end
+			cx = image_print_u6(img, text, rx, ry, rxmax, 8, 0, 0x3d)
+		end
+	end
+end
+
 local function create_character()
 	music_play("create.m")
 	
 	local bubbles = sprite_new(image_new(100,100, 0), 110, 30, false)
-	local bg = sprite_new(image_load("vellum1.shp", 0), 0x10, 0x50, true)
-	image_print(bg.image, "By what name shalt thou be called?", 7, 303, 36, 24, 0x48)
-	
-	local name = sprite_new(nil, 0x34, 0x78, true)
+	-- [U6 orig] 0x155D2-0x155EF (plan 79): the vellum at (18, 80) in the window 0x565F (its last column cut, plan 60)
+	local bg = sprite_new(image_load("vellum1.shp", 0), 0x12, 0x50, false)
+	bg.clip_x = ACK_X0
+	bg.clip_y = ACK_Y0
+	bg.clip_w = ACK_X1 - ACK_X0 + 1
+	bg.clip_h = ACK_Y1 - ACK_Y0 + 1
+	local name = sprite_new(nil, 0x34, 0x78, false)
 	name.text = ""
-	local char_index = 0
 	local input = nil
-
-	while input == nil do
-		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			if should_exit(input) == true then
-				bg.visible = false
-				name.visible = false
-				return false
-			end
-			local name_text = name.text
-			local len = string.len(name_text)
-			if (input == 8 or input == SDLK_LEFT) and len > 0 then
-				name.text = string.sub(name_text, 1, len - 1)
-				if len == 1 then -- old len
-					char_index = 0
-				else
-					char_index = string.byte(name_text, len -1)
-				end
-			elseif input == 13 and len > 0 then --return
-				break;
-			elseif g_keycode_tbl[input] ~= nil and len < 13 then
-				char_index = input
-				name.text = name_text..g_keycode_tbl[input]
-			elseif input == SDLK_UP then --up
-				if char_index == 0 then
-					if len > 0 then
-						char_index = 97 --a
-					else
-						char_index = 65 --A
-					end
-				elseif char_index <= 32 then --gap in characters
-					char_index = 48
-				elseif char_index >= 57 and  char_index < 65 then --gap in characters
-					char_index = 65
-				elseif char_index >= 90 and char_index < 97 then --gap in characters
-					char_index = 97
-				elseif char_index >= 122 then --last char
-					char_index = 32
-				else
-					char_index = char_index + 1
-				end
-
-				if len > 0 then -- erase char
-					name_text = string.sub(name_text, 1, len - 1)
-				end
-				name.text = name_text..g_keycode_tbl[char_index]
-			elseif input == SDLK_DOWN then --down
-				if char_index == 0 then
-					if len > 0 then
-						char_index = 122 --z
-					else
-						char_index = 90 --Z
-					end
-				elseif char_index == 65 then --gap in characters
-					char_index = 57
-				elseif char_index == 97 then --gap in characters
-					char_index = 90
-				elseif char_index <= 32 then --first char
-					char_index = 122
-				elseif char_index <= 48 then --gap in characters
-					char_index = 32
-				else
-					char_index = char_index - 1
-				end
-
-				if len > 0 then -- erase char
-					name_text = string.sub(name_text, 1, len - 1)
-				end
-				name.text = name_text..g_keycode_tbl[char_index]
-			elseif input == SDLK_RIGHT and len < 13 then --right
-				char_index = 97 --a
-				name.text = name_text.."a"
-			end
-			input = nil
-		end
-	end
-	
-	name.x = 0x10 + (284 - canvas_string_length(name.text)) / 2
-	
-	image_print(bg.image, "And art thou Male, or Female?", 7, 303, 52, 56, 0x48)
-	local gender_sprite = sprite_new(nil, 154, 152, true)
-	gender_sprite.text = ""
-
-	input = nil
 	local gender = 0
-	while input == nil do
-		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			if should_exit(input) == true then
-				bg.visible = false
-				name.visible = false
-				gender_sprite.visible = false
-				return false
+	mouse_cursor_visible(false) -- 0x15614
+
+	-- [U6 orig] 0x1418A: the window x 28-292, y 87-189 filled with 0x31, then (shrunk to x 44-276, y 103-173) the prompt
+	-- centred at y 103 in 0x3D; the first time the window fades in (0x14294)
+	image_print_u6(bg.image, "", 10, 7, 264, 102, 2, 0x3d)
+	image_print_u6(bg.image, "By what name shalt thou be called?", 26, 23, 232, 8, 2, 0x3d)
+	bg.visible = true
+	canvas_set_update_interval(14)
+	u6_palette_fade_in(canvas_used_colours(ACK_X0, ACK_Y0, ACK_X1, ACK_Y1), 0)
+	canvas_set_update_interval(25)
+
+	while true do
+		-- [U6 orig] 0x142DB: the lines from y 119 cleared (to y 175), the name typed at (53, 119), at most 13
+		image_print_u6(bg.image, "", 26, 39, 232, 56, 0, 0x3d)
+		local text = u6_line_input(bg.image, 35, 39, 223, 13, true)
+		if text == nil then
+			-- [U6 orig] 0x15621 / 0x15646-0x156A9: cancelled: the window fades out to colour 0 and is cleared, palette 0
+			-- comes back; the caller fades the menu in again
+			canvas_set_update_interval(14)
+			u6_palette_fade_out(canvas_used_colours(ACK_X0, ACK_Y0, ACK_X1, ACK_Y1), 0)
+			bg.visible = false
+			name.visible = false
+			bubbles.visible = false
+			palette0_restore()
+			canvas_set_update_interval(25)
+			return false
+		end
+		name.text = text
+		-- [U6 orig] 0x14311-0x14340: the name centred at y 119, the gender question at y 135
+		image_print_u6(bg.image, text, 26, 39, 232, 8, 2, 0x3d)
+		image_print_u6(bg.image, "And art thou Male, or Female?", 26, 55, 232, 8, 2, 0x3d)
+		-- [U6 orig] 0x14343-0x14385: one letter at (157, 151) until M or F; ESC goes back to the name
+		local g
+		repeat
+			g = u6_line_input(bg.image, 139, 71, 119, 1, false)
+			if g ~= nil then
+				g = string.upper(g)
 			end
-			if input == 77 or input == 109 then
+		until g == nil or g == "M" or g == "F"
+		if g ~= nil then
+			if g == "M" then
 				gender = 1 --male
-				break
-			elseif input == 70 or input == 102 then
+			else
 				gender = 0 --female
-				break
-			elseif input == SDLK_UP or input == SDLK_DOWN then --up and down
-				if gender == 0 then
-					gender = 1 --male
-					gender_sprite.text = "M"
-				else
-					gender = 0 --female
-					gender_sprite.text = "F"
-				end
-			elseif input == 13 and gender_sprite.text ~= "" then --return
-				break;
 			end
-			
-			input = nil
+			break
 		end
 	end
-	gender_sprite.visible = false
+	name.x = 0x10 + (284 - canvas_string_length(name.text)) / 2
+	name.visible = true
+	mouse_cursor_visible(true) -- 0x15629
 	load_images("vellum1.shp")
 	bg.image = g_img_tbl[0]
 	
@@ -2210,6 +2209,9 @@ local function create_character()
 				end
 
 				if exiting == true then
+					-- until plan 80 (the original goes back to the name): the window fades out like a cancel (plan 79)
+					canvas_set_update_interval(14)
+					u6_palette_fade_out(canvas_used_colours(ACK_X0, ACK_Y0, ACK_X1, ACK_Y1), 0)
 					bg.visible = false
 					name.visible = false
 					new_sex.visible = false
@@ -2217,6 +2219,12 @@ local function create_character()
 					continue.visible = false
 					esc_abort.visible = false
 					avatar.visible = false
+					sex_highlight.visible = false
+					portrait_highlight.visible = false
+					continue_highlight.visible = false
+					esc_abort_highlight.visible = false
+					palette0_restore()
+					canvas_set_update_interval(25)
 					return false
 				end
 
@@ -2548,8 +2556,6 @@ local function wait_for_ack_input()
 	end
 end
 
--- [U6 orig] the vellum window 0x565F, x 18-300, y 80-197 (plans 51, 60)
-local ACK_X0, ACK_Y0, ACK_X1, ACK_Y1 = 0x12, 0x50, 0x12c, 0xc5
 
 local function acknowledgements()
 
@@ -3492,17 +3498,27 @@ local function selected_intro()
 	mouse_cursor_visible(true)
 end
 
+-- [U6 orig] 0x1557E-0x155CD around the character creation (plan 79): the menu under the vellum window fades out to
+-- colour 0, the window is cleared and palette 0 written back (0x11309); after a cancel (0x15646-0x15734) the creation
+-- fades out the same way and the kept menu fades back in, then music 0 (ultima.m)
 local function selected_create_character()
 	main_menu_set_pal(1)
-	fade_out_sprite(g_menu["menu"],6)
+	canvas_set_update_interval(14)
+	u6_palette_fade_out(canvas_used_colours(ACK_X0, ACK_Y0, ACK_X1, ACK_Y1), 0)
+	g_menu["menu"].visible = false
+	palette0_restore()
+	canvas_set_update_interval(25)
 	if create_character() == true then
 		return true
 	end
-	canvas_set_palette("palettes.int", 0)
+	canvas_set_update_interval(14)
+	g_menu["menu"].opacity = 0xff
+	g_menu["menu"].visible = true
+	u6_palette_fade_in(canvas_used_colours(ACK_X0, ACK_Y0, ACK_X1, ACK_Y1), 0)
+	canvas_set_update_interval(25)
 	g_menu_idx=0
 	main_menu_set_pal(g_menu_idx)
 	music_play("ultima.m")
-	fade_in_sprite(g_menu["menu"])
 	return false
 end
 
