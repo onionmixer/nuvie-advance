@@ -2968,9 +2968,10 @@ local function intro()
 	local gargs_right = sprite_new(intro_img_tbl[4], 0x140, 0xc8, false)
 	local garg_body = sprite_new(intro_img_tbl[8], 0xd5, 0x8d, false)
 	local garg_head = sprite_new(intro_img_tbl[11], 0x123, 0x9b, false)
-	local iolo = sprite_new(intro_img_tbl[1], 0xa8, 0xca, false)
-	local shamino = sprite_new(intro_img_tbl[2], 0x44, 0x7a, false)
+	-- [U6 orig] the companions are drawn as pictures 0, 2, 1 (0x1E4FF-0x1E560 and later)
 	local dupre = sprite_new(intro_img_tbl[0], -0x20, 0x7a, false)
+	local shamino = sprite_new(intro_img_tbl[2], 0x44, 0x7a, false)
+	local iolo = sprite_new(intro_img_tbl[1], 0xa8, 0xca, false)
 
 	local avatar = sprite_new(intro_img_tbl[9], 0x31, 0x44, false)	
 	local alter = sprite_new(intro_img_tbl[5], 0, 0x70, false)
@@ -3193,14 +3194,23 @@ local function intro()
 	garg_body.y = 0x1e
 	garg_head.x = 0xde
 	garg_head.y = 0x2c
-	local function sway_wait()
+	-- rage (0xD6 on): the crowds at dy 6 - rand%4 each frame and the sway turning back at 4
+	local function sway_wait(rage)
 		local esc_drained = garg_key_drain()
 		local key = nil
 		while key == nil do
-			crowds_at(sway.d1, sway.d2)
+			if rage then
+				crowds_at(sway.d1, sway.d2, 6 - math.random(0, 3))
+			else
+				crowds_at(sway.d1, sway.d2)
+			end
 			canvas_stars_flush()
 			canvas_update()
-			sway_step()
+			if rage then
+				sway_step(4)
+			else
+				sway_step()
+			end
 			key = intro_key()
 		end
 		if key == 27 or esc_drained then
@@ -3454,82 +3464,66 @@ local function intro()
 		end
 	end
 
-	garg_body.visible = false
-	garg_head.visible = false
-	
-	iolo.visible = true
-	dupre.visible = true
-	shamino.visible = true
-	
-	for i=0,82,1 do
-		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
-		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		
-
-		if i > 33 then
-			dupre.x = dupre.x + 2
-		else
-			dupre.x = dupre.x + 1
-		end
-		
-		dupre.y = dupre.y - 1
-		
-		if i > 13 then
-			if i > 36 then
-				shamino.x = shamino.x + 2
-			else
-				shamino.x = shamino.x + 1
-			end	
-			shamino.y = shamino.y - 1
-		end
-		
-		if i > 10 then
-			iolo.x = iolo.x + 1
-			if i > 14 then
-				iolo.y = iolo.y - 2
-			else
-				iolo.y = iolo.y - 1
-			end
-		end
-		
-		input = input_poll()
+	-- [U6 orig] 0x1E3D5-0x1E639 (plan 67): the keys drained; one DDA (0x236D4) takes the companions (pictures 0, 2, 1)
+	-- from (-32, 0x7A), (0x44, 0x7A), (0xA8, 0xCA) to (0x63, 0x28), (0xB7, 0x35), (0xF0, 0x3E), calib(3,9) = 3 steps a
+	-- frame (47 frames); the priest is no longer drawn, the crowds rage. A key takes the DDA to its end in that frame;
+	-- ESC (also one met while draining) ends the intro before the frame is drawn.
+	esc = garg_key_drain()
+	local comp = {-0x20, 0x7a, 0x44, 0x7a, 0xa8, 0xca}
+	local cst = u6_dda_new(comp, {0x63, 0x28, 0xb7, 0x35, 0xf0, 0x3e})
+	local comp_step = 3 -- calib(3, 9) at the fast end
+	local comp_done = false
+	while true do
+		input = intro_key()
 		if input ~= nil then
-			if should_exit(input) ==  true then
-				intro_exit()
-				return
+			if input == 27 then
+				esc = true
 			end
-			dupre.x = 99
-			dupre.y = 40
-			shamino.x = 183
-			shamino.y = 53
-			iolo.x = 240
-			iolo.y = 62
+			while u6_dda_step(cst) do
+			end
+			comp_done = true
+		end
+		if esc then
+			intro_exit()
+			return
+		end
+		local n = 0
+		while n < comp_step and not comp_done do
+			if u6_dda_step(cst) == false then
+				comp_done = true
+			end
+			n = n + 1
+		end
+		garg_body.visible = false
+		garg_head.visible = false
+		crowds_at(sway.d1, sway.d2, 6 - math.random(0, 3))
+		dupre.x = cst.cur[1]
+		dupre.y = cst.cur[2]
+		shamino.x = cst.cur[3]
+		shamino.y = cst.cur[4]
+		iolo.x = cst.cur[5]
+		iolo.y = cst.cur[6]
+		dupre.visible = true
+		shamino.visible = true
+		iolo.visible = true
+		canvas_stars_flush()
+		canvas_update()
+		sway_step(4)
+		if comp_done then
 			break
 		end
-		canvas_update()
 	end
-	
+
+	-- [U6 orig] 0x1E63C-0x1E803: text 0xD6 prepared (box (1, 0x98) picture 2), the keys drained, then the raging scene
+	-- with the companions at their ends, the ropes and the box until a key (ESC handled after it)
 	scroll_img = image_load("blocks.shp", 2)
 	scroll.image = scroll_img
 	scroll.x = 0x1
 	scroll.y = 0x98
-	scroll.visible = true
 	image_print(scroll_img, "Friendly faces vault from a newborn moongate, while a rain of quarrels holds the furious mob at bay. The knight Dupre\39s sword flashes twice in the darkness, slicing away your bonds!", 7, 308, 8, 8, 0x3e)
-		
-	input = nil
-	while input == nil do
-		left_idx = intro_sway_gargs(gargs_left, left_idx, false)
-		right_idx = intro_sway_gargs(gargs_right, right_idx, false)
-		canvas_update()
-		input = input_poll()
-		if input ~= nil then
-			if should_exit(input) then
-				intro_exit()
-				return
-			end
-			break
-		end
-	end
+	input_flush_keys()
+	scroll.visible = true
+	if sway_wait(true) == false then return end
 
 	scroll.visible = false
 	ropes.visible = false
