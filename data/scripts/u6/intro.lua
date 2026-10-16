@@ -2749,10 +2749,18 @@ local function wait_for_ack_input()
 	end
 end
 
+-- [U6 orig] the vellum window 0x565F, x 18-300, y 80-197 (plans 51, 60)
+local ACK_X0, ACK_Y0, ACK_X1, ACK_Y1 = 0x12, 0x50, 0x12c, 0xc5
+
 local function acknowledgements()
 
-	-- [U6 orig] the vellum at (18, 80): 0x1693C-0x16959; the text offsets below already assume it (plan 51)
-	local bg = sprite_new(image_load("vellum1.shp", 0), 0x12, 0x50, true)
+	-- [U6 orig] the vellum at (18, 80): 0x1693C-0x16959; the text offsets below already assume it (plan 51). It is
+	-- drawn into the window, so its last column (x 301) is cut (plan 60).
+	local bg = sprite_new(image_load("vellum1.shp", 0), 0x12, 0x50, false)
+	bg.clip_x = ACK_X0
+	bg.clip_y = ACK_Y0
+	bg.clip_w = ACK_X1 - ACK_X0 + 1
+	bg.clip_h = ACK_Y1 - ACK_Y0 + 1
 	
 	ack_header(bg.image)
 
@@ -2766,7 +2774,12 @@ local function acknowledgements()
 	image_print(bg.image, "Cheryl Chen    John Miles", 7, 303, 67, 88, 0x3d)
 	image_print(bg.image, "Herman Miller    Gary Scott Smith", 7, 303, 40, 96, 0x3d)
 	
-	fade_in_sprite(bg)
+	-- [U6 orig] 0x16B2F: the first page fades in over the vellum window (0x2381D) (plan 60); the later pages are copied
+	-- in at once (0x16BEE)
+	bg.visible = true
+	canvas_set_update_interval(14)
+	u6_palette_fade_in(canvas_used_colours(ACK_X0, ACK_Y0, ACK_X1, ACK_Y1), 0)
+	canvas_set_update_interval(25)
 	local input
 		
 	wait_for_ack_input()
@@ -2814,9 +2827,11 @@ local function acknowledgements()
 			
 	wait_for_ack_input()
 						
-	fade_out_sprite(bg, 4)
-	
+	-- [U6 orig] 0x16D9B-0x16DB0: the vellum window fades out to colour 0 and is cleared (plan 60)
+	canvas_set_update_interval(14)
+	u6_palette_fade_out(canvas_used_colours(ACK_X0, ACK_Y0, ACK_X1, ACK_Y1), 0)
 	bg.visible = false
+	canvas_set_update_interval(25)
 	
 	return true
 end
@@ -3579,14 +3594,37 @@ local function selected_create_character()
 	return false
 end
 
+-- [U6 orig] palette 0 written back with a retrace every 16 colours (0x11309)
+local function palette0_restore()
+	canvas_set_palette("palettes.int", 0)
+	local i
+	for i = 1, 16 do
+		canvas_update()
+	end
+end
+
+-- [U6 orig] 0x16766-0x16DF8 around the credits (plan 60): the menu under the vellum window fades out to colour 0
+-- (0x1690E), the window is cleared and palette 0 restored (0x1692A); after the credits the window fades out and is
+-- cleared again, palette 0 is restored (0x16DB7) and the kept menu fades back in (0x16DCB). ds:575A stays 1: the menu
+-- is not drawn again.
 local function selected_acknowledgments()
 	main_menu_set_pal(3)
-	fade_out_sprite(g_menu["menu"],6)
+	canvas_set_update_interval(14)
+	u6_palette_fade_out(canvas_used_colours(ACK_X0, ACK_Y0, ACK_X1, ACK_Y1), 0)
+	g_menu["menu"].visible = false
+	palette0_restore()
+	canvas_set_update_interval(25)
+
 	acknowledgements()
-	canvas_set_palette("palettes.int", 0)
+
+	canvas_set_update_interval(14)
+	palette0_restore()
+	g_menu["menu"].opacity = 0xff
+	g_menu["menu"].visible = true
+	u6_palette_fade_in(canvas_used_colours(ACK_X0, ACK_Y0, ACK_X1, ACK_Y1), 0)
+	canvas_set_update_interval(25)
 	g_menu_idx=0
 	main_menu_set_pal(g_menu_idx)
-	fade_in_sprite(g_menu["menu"])
 end
 
 -- [U6 orig] u.exe 0x113A5: the item rectangles (0x1185C-0x118BB), tested inclusively (0x234E7)
