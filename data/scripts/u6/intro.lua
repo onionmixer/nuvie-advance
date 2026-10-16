@@ -601,7 +601,9 @@ end
 
 -- [U6 orig] 0x171CA -> 0x171E1 in the lounge and the window scene (plans 53, 55): a left or right button held is waited out (the key buffer is
 -- left alone, 0x171FC-0x1720D) and counts as input; a digit picks the TV program (0x17165: digit % 7, from its start)
--- and is no input; a mouse press event (0) is no input; any other key is returned (27 = ESC).
+-- and is no input; any other key is returned (27 = ESC). Keys are getch bytes (input_getch, plan 87): an extended key
+-- gives 0 (no input) and its scan code next time (input, or a digit for 0x30-0x39). Bytes 0x80-0xFF, which the
+-- original tests with a sign-extended index outside the ctype table, are taken as keys.
 local function intro_key()
 	if input_mouse_held() then
 		-- [U6 orig] the wait draws nothing: the frame shown last stays, the stars and palette turns go on (plan 72)
@@ -613,7 +615,7 @@ local function intro_key()
 		canvas_hold_frame(false)
 		return 1
 	end
-	local input = input_poll()
+	local input = input_getch()
 	if input == nil or input == 0 then
 		return nil
 	end
@@ -1620,7 +1622,8 @@ local function logo_key()
 		canvas_hold_frame(false)
 		return false
 	end
-	return input_poll() == 27
+	-- [U6 orig] getch bytes (plan 87): only ESC counts; a digit's TV pick does not show, the lounge starts the TV over
+	return input_getch() == 27
 end
 
 -- [U6 orig] 0x17C4A-0x17C79 / 0x17D35-0x17D64: 50 retraces, a key check before each. ESC goes to 0x198E1, which fades
@@ -2531,12 +2534,12 @@ local function wait_for_ack_input()
 			canvas_hold_frame(false)
 			return 1
 		end
-		local input = input_poll()
+		local input = input_getch() -- getch bytes (plan 87): 0 is an extended key's first byte, no input
 		if input ~= nil then
 			if input >= 0x30 and input <= 0x39 then
 				g_tv_cur_program = (input - 0x30) % 7 + 1
 				g_tv_cur_pos = 1
-			elseif input ~= 0 then -- 0: a mouse press; left/right are taken above, the middle one is no input
+			elseif input ~= 0 then
 				return input
 			end
 		end
