@@ -3,7 +3,9 @@
 /* [U6 orig] Header-only port of Ultima VI's resurrection from a corpse (plan 103a): 0x1B112 (an actor back at its
  * corpse's top-level square, the corpse's direct children into its inventory, the corpse deleted) and 0x22B02 (a party
  * member: 0x1B112, status / HP 1 / base word / magic 0x2B549 / experience by karma, the first free square of rings 1-4
- * around it by can_move_to, back into the party 0x1EF66). On the original object-list model (U6ObjList::Mem) with an
+ * around it by can_move_to, back into the party 0x1EF66) and the routine 0x1890C around them (plan 103b: every dead
+ * party member from its corpse in actor order, the party's status / HP / movement points, the temporary guards deleted,
+ * the castle teleport and the time skip as callbacks). On the original object-list model (U6ObjList::Mem) with an
  * ordered list of what changed for the engine. Compared with the original machine code under Unicorn by
  * tests/engine/u6_schedule_harness.cpp and tools/compare/u6_schedule_core_check.py. No engine types. */
 #include <stdint.h>
@@ -172,6 +174,138 @@ inline void revive(State &s, int corpse)
     { U6Combat::Act rl = { U6Combat::ACT_RELOC, a, m.Z(a), m.Y(a), m.X(a), 0 }; s.acts.push_back(rl); }
     if(m.astat[a] & 0x80)                                                // 0x22CFC: its result is not looked at
         party_add(s, a);
+}
+
+// ---- 0x1890C (plan 103b): the resurrection routine after the Avatar's death (0x2A86A) and of the Help spell (0x25653)
+
+struct PartyCallbacks
+{
+    virtual ~PartyCallbacks() {}
+    virtual void party_mode() = 0;                       // 0x13B62
+    virtual void party_reset() = 0;                      // 0x2B1AC
+    virtual void teleport(int mode, int z, int y, int x) = 0;   // 0x18668(mode, z, y, x) pushed x, y, z, mode
+    virtual int advance(int minutes) = 0;                // 0x13305(minutes); returns the hour ds:2C4D after it
+    virtual void pass() = 0;                             // 0x2A3BA, one schedule pass
+    virtual void render() = 0;                           // 0x1CB82
+    virtual void sound(int a, int b) = 0;                // 0x36E85(a, b)
+    virtual void f12c6c() = 0;                           // 0x12C6C
+    virtual void f377c8() = 0;                           // 0x377C8
+};
+
+struct PartyState : public State
+{
+    const uint8_t *dex;                // ds:3316
+    uint8_t *mpts;                     // ds:8D4A movement points
+    const uint8_t *level;              // far ds:8E4C
+    uint8_t *timers;                   // ds:2C5C (16)
+    uint8_t *hit_actors;               // ds:EC1E (64 words)
+    int b6b3, d17a1, d2a48, hour;      // ds:B6B3 (the last corpse found), ds:17A1, ds:2A48, ds:2C4D
+    PartyCallbacks *pcb;
+    PartyState() : dex(0), mpts(0), level(0), timers(0), hit_actors(0), b6b3(0), d17a1(0), d2a48(0), hour(0), pcb(0) {}
+};
+
+// ---- 0x2B519(a): maximum hit points = level * 30, at least 1, at most 0xFF
+inline int max_hp(PartyState &s, int a)
+{
+    int v = s.level[a] * 30;
+    if(v == 0 && U6RES_MUT != 8) v = 1;
+    if(v > 0xFF) v = 0xFF;
+    return v;
+}
+
+inline void resurrect_party(PartyState &s)
+{
+    U6ObjList::Mem &m = *s.m;
+    int pf0 = m.pred_fail;
+    s.d2c54 = 0xFF;                                                      // 0x18914: 0x1EF66 must not refuse
+    for(int a = 0; a < 0xE0; a++)                                         // 0x18919-0x18A0C
+    {
+        if((m.astat[a] & 0x80) && (m.astat[a] & 0x10))
+        {
+            int r = m.nxt[0x100], guard = 0;                             // ds:BFDA: the head of the whole chain
+            for(; r >= 0; r = m.nxt[r])                                  // every record, contained ones too
+            {
+                if(r >= U6ObjList::N || ++guard > U6ObjList::N) { m.uninit++; r = -1; break; }
+                int t = m.objw[r] & 0x3FF;
+                if((t == 0x153 || (t == 0x162 && U6RES_MUT != 6)) && ((m.qty[r] >> 8) & 0xFF) == a)
+                    break;
+            }
+            if(r >= 0)
+            {
+                if(r < 0x100) s.complex = true;                          // an actor record's word and quantity matched
+                s.b6b3 = r;
+                if(a == 1)                                               // 0x1897B-0x189D0: the Avatar
+                {
+                    raise(s, r);
+                    m.astat[1] &= 0xEF;
+                    m.objw[1] = U6Death::base_word(s, 1);
+                    { U6Combat::Act w = { U6Death::ACT_WORD, 1, 0, 0, 0, m.objw[1] }; s.acts.push_back(w); }
+                    s.mp[1] = s.intel[1];                                // ds:9AF6 = ds:3434
+                    m.astat[1] &= 0xE0;
+                    if(s.karma < 0x62)
+                    {
+                        long xp = s.xp[2] | (s.xp[3] << 8);
+                        long v = xp * s.karma / 100;
+                        s.xp[2] = v & 0xFF;
+                        s.xp[3] = (v >> 8) & 0xFF;
+                    }
+                }
+                else
+                {
+                    m.dat06e6 = 0;                                       // 0x189D2
+                    revive(s, r);
+                }
+            }
+        }
+        if(U6RES_MUT == 7 && !((m.astat[a] & 0x80) && (m.astat[a] & 0x10)))
+            continue;
+        if(s.wt[a] == 0x9B)                                              // 0x189F7: every fixed actor
+            s.wt[a] = 0x81;
+    }
+    for(int k = 0; k < s.party_n; k++)                                   // 0x18A0F-0x18A6C: party_n may have grown
+    {
+        int d = s.roster[k];
+        if(m.astat[d] & 4)
+        {
+            m.astat[d] &= 0xFB;
+            m.objw[d] = U6Death::base_word(s, d);
+            U6Combat::Act w = { U6Death::ACT_WORD, d, 0, 0, 0, m.objw[d] }; s.acts.push_back(w);
+        }
+        m.astat[d] = (m.astat[d] & 0x9F) | 0x40;
+        m.flags[d] &= 0xB9;
+        m.astat[d] &= 0xE1;
+        s.hp[d] = max_hp(s, d) & 0xFF;
+        s.mpts[d] = s.dex[d];
+    }
+    for(int a = (U6RES_MUT == 9) ? 0xE1 : 0xE0; a < 0x100; a++)          // 0x18A6E-0x18A8E: the temporary guards
+        if((m.objw[a] & 0x3FF) == 0x17E)
+            U6Death::del_actor_listed(s, a);
+    for(int k = 0; k < 16; k++)
+        s.timers[k] = 0;
+    for(int k = 0; k < 0x80; k++)
+        s.hit_actors[k] = 0xFF;
+    s.pcb->party_mode();
+    s.pcb->party_reset();
+    s.pcb->teleport(0, 0, 0x160, 0x133);                                 // Lord British's castle
+    s.d17a1 = 1;                                                         // 0x18ACD-0x18AFF
+    for(;;)
+    {
+        int h = s.hour & 0xFF;
+        if(!(h < 8 || (h > 11 && h < ((U6RES_MUT == 10) ? 15 : 14)) || h > 17))
+            break;
+        s.hour = s.pcb->advance(15);
+        s.pcb->pass();
+    }
+    s.d17a1 = 0;
+    s.d2a48 = 1;
+    s.pcb->render();
+    s.pcb->sound(0, 0x15);
+    s.pcb->f12c6c();
+    s.pcb->f377c8();
+    m.dat033a = 1;
+    m.dat06e6 = 1;
+    if(m.pred_fail != pf0)                                               // a record outside the chain: 0x1AB25 runs
+        m.uninit++;                                                      // past the list (not real data)
 }
 
 }   // namespace U6Resurrect
