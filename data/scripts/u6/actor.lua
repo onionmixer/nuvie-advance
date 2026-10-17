@@ -1140,7 +1140,15 @@ function actor_dead(actor)
 	end
 	
 	local in_vehicle = actor.in_vehicle
-	
+
+	-- [U6 orig] 0x2C2E5's death branch for the list (plan 100): 0x2B5A4 (the death look, blood for flag 0x2000 /
+	-- [U6 orig] 0x187 / 0x188; flag 0x800 / 0x1000 types deleted) and 0x1AFFA (the corpse with the actor's things).
+	-- [U6 orig] Actor.u6_dies does all of it in the original order and returns false for what is not translated yet
+	-- [U6 orig] (the gazer's insects above, the horse, the dragon, large bodies, the slime ...): then the old path below.
+	if actor.actor_num ~= 1 and in_vehicle == false and Actor.u6_dies(actor) then
+		return
+	end
+
 	if in_vehicle == false and actor_base ~= nil and actor_base[8] == 1 or actor.obj_n == 0x187 or actor.obj_n == 0x188 then --farmer, musician
 		--add some blood.
 		--dgb("\nAdding Blood\n")

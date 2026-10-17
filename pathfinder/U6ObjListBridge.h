@@ -12,6 +12,7 @@
 #include "U6ObjList.h"
 #include "U6CanMoveTo.h"
 #include "U6Combat.h"
+#include "U6Death.h"
 
 class Obj;
 class NuvieIO;
@@ -113,6 +114,9 @@ public:
     bool attack_spend(Actor *attacker, Obj *weapon, int ox, int oy, int ec9e, int rnd, int *sleep_target, bool *vanished);
     bool attack_destroy(Actor *attacker, Obj *weapon);
     int attack_has_ammo(Actor *attacker, uint16 type);   // 0x19FA2(-1, type, A) >= 0; -1: no shadow
+    // [U6 orig] plan 100: 0x2B5A4 + 0x1AFFA for a dead actor (the death look, blood, the corpse with the actor's things,
+    // the record to level 0xF or deleted); false: no shadow or not decided (nothing changed, the caller applies its rules)
+    bool actor_dies(Actor *actor);
     void stop(const std::string &why);
     const std::string &stop_reason() const { return reason; }
 

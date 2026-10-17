@@ -162,6 +162,10 @@ class U6Actor: public Actor
  void print();
  const char *get_worktype_string(uint32 wt);
  void inventory_make_all_objs_ok_to_take();
+ public:
+ // [U6 orig] plan 100: a death through Lua actor_dead - 0x2B5A4 + 0x1AFFA (the death look, blood, the corpse with the
+ // actor's things; 0x800 / 0x1000 types deleted). false: a type / case not translated (the caller keeps its old path)
+ bool u6_dies();
 };
 
 // [U6 orig] plan 99: what one attack spends (the weapon jump table of 0x2BB89, the glass sword / wand 0x1AC65,

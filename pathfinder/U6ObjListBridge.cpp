@@ -565,6 +565,8 @@ void U6ObjListBridge::verify()
         Actor *a = am->get_actor((uint8)i);
         if(!a || a->get_obj_n() == 0 || m->objw[i] == 0 || (m->flags[i] & 0x18) != 0)
             continue;
+        if(m->Z(i) == 0xF && !a->is_alive())
+            continue;                                   // [U6 orig] 0x1AFFA: a dead actor's record waits on level 0xF (plan 100)
         if(m->X(i) != a->get_x() || m->Y(i) != a->get_y() || m->Z(i) != a->get_z())
             { snprintf(b, sizeof(b), "verify: actor %d at %d,%d,%d in the model, %d,%d,%d in nuvie", i, m->X(i), m->Y(i), m->Z(i), a->get_x(), a->get_y(), a->get_z()); stop(b); return; }
     }
@@ -578,7 +580,7 @@ void U6ObjListBridge::sync_payload()
     for(int i = 1; i < 0x100; i++)
     {
         Actor *a = am->get_actor((uint8)i);
-        if(a && a->get_obj_n() != 0 && m->objw[i] != 0)
+        if(a && a->get_obj_n() != 0 && m->objw[i] != 0 && m->Z(i) != 0xF)   // level 0xF: the death word stays (plan 100)
             m->objw[i] = u6_objw_actor(a);
     }
     for(int r = 0x100; r < U6ObjList::N; r++)
@@ -1473,6 +1475,7 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
         objs.push_back(acts[i].kind != U6Combat::ACT_CREATE ? record_obj(acts[i].r) : NULL);   // before any rebinding
     std::vector<std::pair<int, Obj *> > created;
     std::vector<Obj *> deleted;
+    std::vector<int> freed_actors;                       // plan 100: actor records the model deleted (freed last)
     char b[220];
     b[0] = 0;
     cmd_on = true;
@@ -1482,6 +1485,18 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
     {
         const U6Combat::Act &a = acts[i];
         Obj *o = objs[i];
+        if(a.r < 0x100 && a.kind != U6Combat::ACT_CREATE)
+        {
+            // [U6 orig] plan 100: actor records - the death word and the move to level 0xF stay in the model (the
+            // engine keeps the dead actor hidden at 0,0,0); a deleted actor's slot is freed after its things moved
+            if(a.kind == U6Combat::ACT_DEL) freed_actors.push_back(a.r);
+            else if(a.kind != U6Death::ACT_WORD && a.kind != U6Combat::ACT_RELOC)
+                snprintf(b, sizeof(b), "%s: act %d on actor record %d", what, a.kind, a.r);
+            continue;
+        }
+        if(a.kind != U6Combat::ACT_CREATE && !o)
+            for(size_t k = 0; k < created.size(); k++)      // made earlier in this list (0x1AFFA re-puts 0x2B5A4's blood)
+                if(created[k].first == a.r) o = created[k].second;
         if(a.kind != U6Combat::ACT_CREATE && !o)
         {
             snprintf(b, sizeof(b), "%s: model record %d has no object", what, a.r);
@@ -1506,15 +1521,36 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
             break;
         case U6Combat::ACT_CREATE:
         {
+            // [U6 orig] 0x1A867: the word, the quantity word (count byte / quality byte: a corpse's actor number) and
+            // the flags' take / temporary bits of the record the model made
             Obj *n = new_obj(a.w & 0x3FF, (a.w >> 10) & 0x3F, a.x, a.y, a.z);
-            n->qty = 0; n->quality = 0;
-            n->status |= OBJ_STATUS_TEMPORARY;                         // [U6 orig] 0x1A867 flags | 0x20
+            n->qty = m->qty[a.r] & 0xFF; n->quality = (m->qty[a.r] >> 8) & 0xFF;
+            if(m->flags[a.r] & 0x20) n->status |= OBJ_STATUS_TEMPORARY;
+            if(m->flags[a.r] & 0x01) n->status |= OBJ_STATUS_OK_TO_TAKE;
             om->add_obj(n, true);
             created.push_back(std::make_pair(a.r, n));
             break;
         }
+        case U6Death::ACT_INTO:
+        {
+            // [U6 orig] 0x1B59D(8, corpse, child) + flag 1 (0x1AFFA): the child moves with its own contents
+            Obj *par = NULL;
+            for(size_t k = 0; k < created.size(); k++)
+                if(created[k].first == a.y) par = created[k].second;
+            if(!par) par = record_obj(a.y);
+            if(!par) { snprintf(b, sizeof(b), "%s: container record %d has no object", what, a.y); break; }
+            om->moveto_container(o, par, false);
+            o->status |= OBJ_STATUS_OK_TO_TAKE;
+            break;
+        }
         }
     }
+    if(!b[0])
+        for(size_t i = 0; i < freed_actors.size(); i++)
+        {
+            Actor *fa = Game::get_game()->get_actor_manager()->get_actor((uint8)freed_actors[i]);
+            if(fa) Game::get_game()->get_actor_manager()->clear_actor(fa);   // 0x1AC65's free chain push (ActorManager::clean_temp_actor)
+        }
     txn_end();
     cmd_on = false;
     if(b[0])
@@ -1531,7 +1567,7 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
     for(size_t i = 0; i < acts.size(); i++)
     {
         const U6Combat::Act &a = acts[i];
-        if(a.kind == U6Combat::ACT_DEL || m->objw[a.r] == 0)
+        if(a.kind == U6Combat::ACT_DEL || a.r < 0x100 || m->objw[a.r] == 0)
             continue;
         Obj *o = record_obj(a.r);
         if(!o)
@@ -1605,4 +1641,54 @@ int U6ObjListBridge::attack_has_ammo(Actor *attacker, uint16 type)
     if(!shadow)
         return -1;
     return U6Combat::has_ammo(*m, type, attacker->get_actor_num()) ? 1 : 0;
+}
+
+// ---- plan 100: an actor's death --------------------------------------------------------------------------------
+
+namespace {
+struct DeathCallbacks : public U6Death::Callbacks
+{
+    void dismount(int) {}                    // (the types that reach these are not translated: the caller filters)
+    void spawn(int, int, int, int) {}
+    void screen(int) {}
+    void render() {}
+    int random(int, int) { return NUVIE_RAND() % 3; }   // the blood frame 0x3B8F9(2, 0), drawn only for a new record
+    void sound(int) {}
+    int other_part(int a) { return a; }
+};
+}
+
+/* [U6 orig] 0x2B5A4 + 0x1AFFA (plan 100): the death look and the corpse, decided on the model and made on nuvie's
+ * objects. The caller (u6 actor death) has set the dead flag and filters the types that are not translated. */
+bool U6ObjListBridge::actor_dies(Actor *actor)
+{
+    if(!shadow)
+        return false;
+    if(cmd_on)
+        { stop("death: inside another command"); return false; }
+    int a = actor->get_actor_num();
+    char b[200];
+    if(a <= 0 || a >= 0x100 || m->objw[a] == 0 || (m->flags[a] & 0x18) != 0 || m->X(a) != actor->get_x()
+       || m->Y(a) != actor->get_y() || m->Z(a) != actor->get_z())
+        { snprintf(b, sizeof(b), "death: actor %d is not where the model has its record", a); stop(b); return false; }
+    if(!attack_check_payload(a))
+        return false;
+    m->objw[a] = u6_objw_actor(actor);
+    m->astat[a] |= 0x10;                                 // 0x2C411
+    m->flags[a] &= 0xFD;                                 // 0x2C490
+    U6Death::State s;
+    DeathCallbacks cb;
+    uint8 hp[0x100], wt[0x100], mf[0x100], bo[0x200];   // tables 0x2B5A4 / 0x1AFFA do not read for these types
+    memset(hp, 0, sizeof(hp)); memset(wt, 0, sizeof(wt)); memset(mf, 0, sizeof(mf)); memset(bo, 0, sizeof(bo));
+    s.m = m; s.z = m->level; s.hp = hp; s.wt = wt; s.move_flags = mf; s.base_obj = bo; s.dcb = &cb;
+    U6Death::death_look(s, a);
+    U6Death::corpse(s, a);
+    if(s.complex)
+        { stop("death: the list changes are not all translated (body parts / a spill)"); return false; }
+    if(model_broken())
+        { stop("death: undefined behaviour in the model"); return false; }
+    if(m->objw[a] != 0 && m->Z(a) != 0xF)
+        { stop("death: no free record for the corpse (the original leaves the actor where it is)"); return false; }
+    attack_apply(s.acts, "death");
+    return true;
 }

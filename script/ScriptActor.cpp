@@ -142,6 +142,7 @@ static int nscript_actor_inv_remove_obj_qty(lua_State *L);
 static int nscript_actor_u6_attack_spend(lua_State *L);
 static int nscript_actor_u6_attack_destroy(lua_State *L);
 static int nscript_actor_u6_has_ammo(lua_State *L);
+static int nscript_actor_u6_dies(lua_State *L);
 static int nscript_actor_inv_get_readied_obj_n(lua_State *L);
 static int nscript_actor_inv_ready_obj(lua_State *L);
 static int nscript_actor_inv_unready_obj(lua_State *L);
@@ -184,6 +185,7 @@ static const struct luaL_Reg nscript_actorlib_f[] =
    { "u6_attack_spend", nscript_actor_u6_attack_spend },
    { "u6_attack_destroy", nscript_actor_u6_attack_destroy },
    { "u6_has_ammo", nscript_actor_u6_has_ammo },
+   { "u6_dies", nscript_actor_u6_dies },
    { "inv_get_readied_obj_n", nscript_actor_inv_get_readied_obj_n },
    { "inv_ready_obj", nscript_actor_inv_ready_obj },
    { "inv_unready_obj", nscript_actor_inv_unready_obj },
@@ -1720,6 +1722,23 @@ static int nscript_actor_u6_has_ammo(lua_State *L)
    if(actor == NULL)
       return 0;
    lua_pushboolean(L, u6_attack_has_ammo(actor, (uint16)luaL_checkinteger(L, 2)));
+   return 1;
+}
+
+/***
+[U6 orig] plan 100: an actor's death for the list - 0x2B5A4 (the death look, blood) and 0x1AFFA (the corpse with the
+actor's things, the actor kept hidden or deleted) in the original order
+@function Actor.u6_dies
+@tparam Actor actor
+@treturn bool false: a type / case not translated yet (the caller keeps its old path)
+@within Actor
+ */
+static int nscript_actor_u6_dies(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   if(actor == NULL || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+      return 0;
+   lua_pushboolean(L, static_cast<U6Actor *>(actor)->u6_dies());
    return 1;
 }
 

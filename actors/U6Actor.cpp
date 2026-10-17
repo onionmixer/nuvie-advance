@@ -48,6 +48,7 @@
 #include "U6WorkTypes.h"
 #include "Weather.h"
 #include "U6CanMoveTo.h"
+#include "U6Death.h"
 #include "TileManager.h"
 
 U6Actor::U6Actor(Map *m, ObjManager *om, GameClock *c): Actor(m,om,c), actor_type(NULL),
@@ -2147,4 +2148,89 @@ bool u6_attack_has_ammo(Actor *attacker, uint16 type)
         if(((Obj *)k->data)->obj_n == type)
             return true;
     return false;
+}
+
+// ---- plan 100: an actor's death ---------------------------------------------------------------------------------
+/* [U6 orig] 0x2C2E5's death branch for the list: 0x2B5A4 (U6Death::death_look) then 0x1AFFA (U6Death::corpse).
+ * Not translated yet (false, the Lua caller keeps nuvie's old path): the Avatar, the horse with a rider 0x1AF, the horse
+ * 0x1AE, the gazer (its insects, 0x363E9), the dragon 0x19B, large bodies >= 0x1AA, the silver serpent 0x19D, the ship
+ * 0x19C, the slime 0x177; a fixed actor (< 0xE0) of a deleted type (the original puts its record on the actor free chain);
+ * an amulet 0x4C in a deleted actor's things (the original never returns). While the shadow list is active its model
+ * decides; otherwise the same rules run on nuvie's objects (the corpse's things in nuvie's inventory order; the former
+ * first record of the square is not re-put). A dead actor with a corpse keeps its slot, hidden at 0,0,0 (the original's
+ * level 0xF), until the next cleanup frees a temporary one (0x1AE6A); a deleted one is freed now. */
+bool U6Actor::u6_dies()
+{
+    uint16 t = obj_n;
+    int ti = U6CanMoveTo::type_index(t);
+    uint16 f = U6CanMoveTo::type_flags(ti);
+    if(id_n <= 1 || t == 0x1AF || t == 0x1AE || ti == 0x15 || t == 0x19B || t >= 0x1AA || t == 0x19D || t == 0x19C
+       || t == 0x177)
+        return false;
+    int dw = U6Death::death_word(t);
+    bool deleted = !(dw >= 0 && !(f & 0x1000)) && ti >= 0 && (f & 0x1800);
+    U6LList *inv = get_inventory_list();
+    if(deleted)
+    {
+        if(id_n < 0xE0)
+            return false;
+        for(U6Link *k = inv ? inv->start() : NULL; k; k = k->next)
+            if(((Obj *)k->data)->obj_n == 0x4C)
+                return false;
+    }
+    Game *game = Game::get_game();
+    Party *party = game->get_party();
+    Player *player = game->get_player();
+    MapCoord loc = get_location();
+    set_dead_flag(true);                                  // before the things move (the torch's unready usecode)
+    hp = 0;
+    if(!U6ObjListBridge::get()->actor_dies(this))
+    {
+        // the rules on nuvie's objects (no shadow, or the model could not decide - nothing was changed then)
+        bool blood = (ti >= 0 && (f & 0x2000)) || t == 0x187 || t == 0x188;
+        if(blood)
+        {
+            Obj *bl = new_obj(0x152, NUVIE_RAND() % 3, loc.x, loc.y, loc.z);
+            bl->status |= OBJ_STATUS_TEMPORARY;
+            obj_manager->add_obj(bl, true);
+        }
+        if(deleted)
+        {
+            while(inv && inv->start())                    // 0x1AC65: the things spilled on the square
+            {
+                Obj *c = (Obj *)inv->start()->data;
+                obj_manager->moveto_map(c, loc);
+            }
+        }
+        else
+        {
+            int w = dw >= 0 ? dw : (t | (frame_n << 10));
+            Obj *body = new_obj(w & 0x3FF, (w >> 10) & 0x3F, loc.x, loc.y, loc.z);
+            body->quality = id_n;
+            body->status |= OBJ_STATUS_OK_TO_TAKE;
+            if(id_n >= 0xE0)
+                body->status |= OBJ_STATUS_TEMPORARY;
+            obj_manager->add_obj(body, true);
+            while(inv && inv->start())                    // 0x1B59D(8): each thing with its contents, flag 1
+            {
+                Obj *c = (Obj *)inv->start()->data;
+                obj_manager->moveto_container(c, body, false);
+                c->status |= OBJ_STATUS_OK_TO_TAKE;
+            }
+        }
+        if(deleted)
+            Game::get_game()->get_actor_manager()->clear_actor(this);
+    }
+    if(!deleted)
+    {
+        x = 0; y = 0; z = 0;                              // the original's level 0xF (not through U6Actor::move)
+        hide();
+    }
+    if(is_in_party())
+    {
+        party->remove_actor(this, true);
+        if(player->get_actor() == this)
+            player->set_party_mode(party->get_actor(0));
+    }
+    return true;
 }
