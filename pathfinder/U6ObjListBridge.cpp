@@ -1921,8 +1921,10 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
 {
     if(!shadow)
         return false;
-    if(cmd_on)
-        { stop("idle: inside a command"); return true; }
+    // the original never animates in the middle of an operation; nuvie's effect loops pump the game update inside one
+    // (a move's terrain damage, a command's animation): skip this call, nuvie and the model may be between steps
+    if(cmd_on || !txns.empty())
+        return true;
     sync_payload();
     ActorManager *am = Game::get_game()->get_actor_manager();
     uint8 status[0x100], mf[0x100], mf0[0x100], wt[0x100];
