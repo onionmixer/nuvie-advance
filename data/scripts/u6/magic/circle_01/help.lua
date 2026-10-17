@@ -1,8 +1,17 @@
 magic_casting_effect()
+-- [U6 orig] Help runs the resurrection routine 0x1890C as well (0x25653, spell table entry 7): with the shadow list the
+-- [U6 orig] model raises the dead party members from their corpses and sets the party's status / HP / movement points
+-- [U6 orig] (plan 103c); otherwise nuvie's old resurrection and healing
+local done = false
 if g_armageddon == false then
-	party_resurrect_dead_members()
+	done = Actor.u6_resurrect_party()
+	if not done then
+		party_resurrect_dead_members()
+	end
 end
-party_heal()
+if not done then
+	party_heal()
+end
 party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (0x1890C:44, unconditional)
 player_move(0x133, 0x160, 0, true)
 get_LB_to_throne()

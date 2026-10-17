@@ -35,6 +35,7 @@
 #include "Converse.h"
 #include "UseCode.h"
 #include "PortraitView.h"
+#include "U6ObjListBridge.h"
 
 ///
 //@module script
@@ -143,6 +144,7 @@ static int nscript_actor_u6_attack_spend(lua_State *L);
 static int nscript_actor_u6_attack_destroy(lua_State *L);
 static int nscript_actor_u6_has_ammo(lua_State *L);
 static int nscript_actor_u6_dies(lua_State *L);
+static int nscript_actor_u6_resurrect_party(lua_State *L);
 static int nscript_actor_u6_face(lua_State *L);
 static int nscript_actor_u6_set_dir_state(lua_State *L);
 static int nscript_actor_u6_serpent_turned(lua_State *L);
@@ -189,6 +191,7 @@ static const struct luaL_Reg nscript_actorlib_f[] =
    { "u6_attack_destroy", nscript_actor_u6_attack_destroy },
    { "u6_has_ammo", nscript_actor_u6_has_ammo },
    { "u6_dies", nscript_actor_u6_dies },
+   { "u6_resurrect_party", nscript_actor_u6_resurrect_party },
    { "u6_face", nscript_actor_u6_face },
    { "u6_set_dir_state", nscript_actor_u6_set_dir_state },
    { "u6_serpent_turned", nscript_actor_u6_serpent_turned },
@@ -1560,8 +1563,8 @@ static int nscript_actor_resurrect(lua_State *L)
 
    if(nscript_get_location_from_args(L, &loc.x, &loc.y, &loc.z, 2) == false)
       return 0;
-   Obj *obj = nscript_get_obj_from_args(L, 5);
-   bool toss = (obj->is_in_inventory() || obj->is_in_container());
+   Obj *obj = lua_isnoneornil(L, 5) ? NULL : nscript_get_obj_from_args(L, 5);   // none: Actor::resurrect looks for the body (find_body), plan 103c
+   bool toss = obj != NULL && (obj->is_in_inventory() || obj->is_in_container());
    if(toss)
       loc = Game::get_game()->get_player()->get_actor()->get_location();
 
@@ -1745,6 +1748,23 @@ static int nscript_actor_u6_dies(lua_State *L)
    if(actor == NULL || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
       return 0;
    lua_pushboolean(L, static_cast<U6Actor *>(actor)->u6_dies());
+   return 1;
+}
+
+/***
+[U6 orig] plan 103c: the resurrection routine 0x1890C (after the Avatar's death and for the Help spell) decided on the
+shadow list's model and made on nuvie's objects and actors: every dead party member raised from its corpse, the
+party's status / HP / movement points, the temporary guards deleted, the timers cleared. The castle teleport, the time
+skip and the party mode stay with the caller.
+@function Actor.u6_resurrect_party
+@treturn bool false: nothing was done (no shadow list, or it stopped on a check) - the caller keeps its old path
+@within Actor
+ */
+static int nscript_actor_u6_resurrect_party(lua_State *L)
+{
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+      return 0;
+   lua_pushboolean(L, U6ObjListBridge::get()->resurrect_party());
    return 1;
 }
 

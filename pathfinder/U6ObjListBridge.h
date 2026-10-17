@@ -13,6 +13,7 @@
 #include "U6CanMoveTo.h"
 #include "U6Combat.h"
 #include "U6Death.h"
+#include "U6Resurrect.h"
 
 class Obj;
 class NuvieIO;
@@ -126,6 +127,14 @@ public:
     // changed words / movement flags are put on nuvie's actors and their own body objects. false: no shadow (the caller
     // keeps nuvie's twitching); true also when the shadow stopped (nothing of this call applied)
     bool idle_step(int cx, int cy);
+    // [U6 orig] plan 103c: the resurrection routine 0x1890C (U6Resurrect::resurrect_party) on a copy of the model with
+    // nuvie's actor values; checked first, then the copy becomes the model and the changes are made on nuvie's objects
+    // and actors (the castle teleport, the time skip and the party mode are left to the Lua caller). false: nothing
+    // changed (no shadow, or a check stopped it: the caller keeps its old path); true also when the apply stopped
+    bool resurrect_party();
+    // the square search's can_move_to 0x25D7F on the model copy s (ds:2C5A's level); *fail when a record has no
+    // engine counterpart or the square is not loaded
+    int res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *fail);
     void stop(const std::string &why);
     const std::string &stop_reason() const { return reason; }
 
@@ -184,7 +193,17 @@ private:
     bool model_deleted_since(size_t ev0, int r) const;
     std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record
     bool attack_check_payload(int a);
-    void attack_apply(const std::vector<U6Combat::Act> &acts, const char *what);
+    void attack_apply(const std::vector<U6Combat::Act> &acts, const char *what, bool res = false);
+    // plan 103c: the resurrection's actor values (inputs as given to the core, outputs after it) for the actor pass
+    struct ResActors
+    {
+        uint8 hp0[0x100], wt0[0x100], mf0[0x100], mp0[0x100], mv0[0x100], ce0[0x100], st0[0x100];
+        uint8 hp[0x100], wt[0x100], mf[0x100], mp[0x100], mv[0x100], ce[0x100];
+        uint8 xp[0x200], xp0[0x200], roster[16], touched[0x100];
+        int party_n0, party_n;
+    };
+    ResActors *res;
+    void res_apply_actors();
     void serpent_frames(Actor *a, const std::vector<Obj *> &bodies);   // plan 102d
     std::vector<int> face_touched;                       // actor_face: the records whose word or position changed
     int face_mf;                                         // actor_face: the actor's new movement flags

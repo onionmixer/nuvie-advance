@@ -902,6 +902,26 @@ bool U6Actor::u6_can_place(Actor *a, Obj *o, uint16 x, uint16 y, uint8 z)
  return U6CanMoveTo::can_move_to(tiles, q).result != 0;
 }
 
+/* [U6 orig] can_move_to 0x25D7F for the resurrection's square search 0x22B80 (plan 103c): the mover, the leader and the
+ * records come from the shadow model (an actor raised earlier in the same routine is not alive in nuvie yet); the map
+ * tile of ds:2C5A's level, avoid / swap as u6_can_place (the original leaves the globals of the last mover). */
+bool U6Actor::u6_can_move_items(const U6CanMoveTo::Mover &mover, int leader, uint16 x, uint16 y, uint8 z,
+                                const std::vector<U6CanMoveTo::Item> &items)
+{
+ NuvieU6Tiles tiles;
+ U6CanMoveTo::Query q;
+ Game *game = Game::get_game();
+ q.mover = mover;
+ q.x = (int16_t)x; q.y = (int16_t)y;
+ q.map_tile = game->get_game_map()->get_tile(x, y, z, true)->tile_num;
+ q.leader = leader;
+ q.quest = game->get_player()->get_quest_flag() != 0;
+ q.avoid_danger = true;
+ q.swap_ok = false;
+ q.items = items;
+ return U6CanMoveTo::can_move_to(tiles, q).result != 0;
+}
+
 /* [U6 orig] can_move_to 0x25D7F (pathfinder/U6CanMoveTo.h, docs/plan/26): the map tile, then every record
  * on the destination in the original list order - actors first (approximation: the original puts the
  * record moved last first, and an actor standing there has usually just moved), then the objects from
@@ -2288,7 +2308,9 @@ bool u6_attack_has_ammo(Actor *attacker, uint16 type)
 
 // ---- plan 100: an actor's death ---------------------------------------------------------------------------------
 /* [U6 orig] 0x2C2E5's death branch for the list: 0x2B5A4 (U6Death::death_look) then 0x1AFFA (U6Death::corpse).
- * Not translated yet (false, the Lua caller keeps nuvie's old path): the Avatar, the horse with a rider 0x1AF, the horse
+ * The Avatar too (plan 103c): roster slot 0 stays in the party (0x2C4AC-0x2C4B5) and is hidden where it died rather
+ * than at 0,0,0, so that the leader's square stays sane until the resurrection 0x1890C.
+ * Not translated yet (false, the Lua caller keeps nuvie's old path): the vehicle actor 0, the horse with a rider 0x1AF, the horse
  * 0x1AE, the gazer (its insects, 0x363E9), the dragon 0x19B, large bodies >= 0x1AA, the silver serpent 0x19D, the ship
  * 0x19C, the slime 0x177; a fixed actor (< 0xE0) of a deleted type (the original puts its record on the actor free chain);
  * an amulet 0x4C in a deleted actor's things (the original never returns). While the shadow list is active its model
@@ -2300,7 +2322,7 @@ bool U6Actor::u6_dies()
     uint16 t = obj_n;
     int ti = U6CanMoveTo::type_index(t);
     uint16 f = U6CanMoveTo::type_flags(ti);
-    if(id_n <= 1 || t == 0x1AF || t == 0x1AE || ti == 0x15 || t == 0x19B || t >= 0x1AA || t == 0x19D || t == 0x19C
+    if(id_n == 0 || t == 0x1AF || t == 0x1AE || ti == 0x15 || t == 0x19B || t >= 0x1AA || t == 0x19D || t == 0x19C
        || t == 0x177)
         return false;
     int dw = U6Death::death_word(t);
@@ -2318,6 +2340,7 @@ bool U6Actor::u6_dies()
     Party *party = game->get_party();
     Player *player = game->get_player();
     MapCoord loc = get_location();
+    bool slot0 = is_in_party() && party->get_member_num(this) == 0;
     set_dead_flag(true);                                  // before the things move (the torch's unready usecode)
     hp = 0;
     if(!U6ObjListBridge::get()->actor_dies(this))
@@ -2359,10 +2382,13 @@ bool U6Actor::u6_dies()
     }
     if(!deleted)
     {
-        x = 0; y = 0; z = 0;                              // the original's level 0xF (not through U6Actor::move)
+        if(!slot0)
+        {
+            x = 0; y = 0; z = 0;                          // the original's level 0xF (not through U6Actor::move)
+        }
         hide();
     }
-    if(is_in_party())
+    if(is_in_party() && !slot0)
     {
         party->remove_actor(this, true);
         if(player->get_actor() == this)

@@ -1155,7 +1155,11 @@ function actor_dead(actor)
 	-- [U6 orig] 0x187 / 0x188; flag 0x800 / 0x1000 types deleted) and 0x1AFFA (the corpse with the actor's things).
 	-- [U6 orig] Actor.u6_dies does all of it in the original order and returns false for what is not translated yet
 	-- [U6 orig] (the gazer's insects above, the horse, the dragon, large bodies, the slime ...): then the old path below.
-	if actor.actor_num ~= 1 and in_vehicle == false and Actor.u6_dies(actor) then
+	-- [U6 orig] the Avatar too (plan 103c): he stays in party slot 0 and the resurrection 0x1890C raises him from the corpse
+	if in_vehicle == false and Actor.u6_dies(actor) then
+		if actor.actor_num == 1 then
+			g_avatar_died = true
+		end
 		return
 	end
 
@@ -3851,24 +3855,43 @@ function actor_avatar_death()
 	if avatar.obj_n == 431 then --horse with rider
 		Actor.use(avatar) --dismount from horse
 	end
-	avatar.asleep = true --we do this so it looks like the avatar is dead.
+	-- [U6 orig] plan 103c: an Avatar that died through Actor.u6_dies lies as a corpse and is hidden; only the old path
+	-- [U6 orig] (a type u6_dies does not take) still makes him look dead by sleeping
+	local corpse_death = avatar.alive == false
+	if not corpse_death then
+		avatar.asleep = true --we do this so it looks like the avatar is dead.
+	end
 	print("\nAn unending darkness engulfs thee...\n\n")
 	play_sfx(SFX_AVATAR_DEATH, true)
 	fade_out()
 	print("A voice in the darkness intones, \"KAL LOR!\"\n")
-	avatar.asleep = false
+	if not corpse_death then
+		avatar.asleep = false
+	end
 	party_dismount_from_horses();
+	-- [U6 orig] 0x1890C (plan 103c): with the shadow list active its model raises every dead party member from its
+	-- [U6 orig] corpse in actor order (the Avatar by 0x1B112, the others by 0x22B02 around the corpse and back into the
+	-- [U6 orig] party), sets the party's status / HP = level * 30 / movement points = DEX, turns worktype 0x9B into 0x81,
+	-- [U6 orig] deletes the temporary guards 0x17E and clears the timers. Otherwise (or under Armageddon) the old path.
+	local done = false
 	if g_armageddon == false then
-		party_resurrect_dead_members()
+		done = Actor.u6_resurrect_party()
+		if not done then
+			party_resurrect_dead_members()
+		end
+	elseif corpse_death then
+		Actor.resurrect(avatar, avatar.x, avatar.y, avatar.z) -- the Avatar is raised even under Armageddon
 	end
 
-	--unready inventory objects.
-	for obj in actor_inventory(avatar) do
-		if obj.readied and obj.obj_n ~= 76 then -- don't display message for amulet of submission
-				Actor.inv_unready_obj(avatar, obj)
+	if not done then
+		--unready inventory objects.
+		for obj in actor_inventory(avatar) do
+			if obj.readied and obj.obj_n ~= 76 then -- don't display message for amulet of submission
+					Actor.inv_unready_obj(avatar, obj)
+			end
 		end
+		party_heal() -- need to heal before player_move
 	end
-	party_heal() -- need to heal before player_move
 	party_update_leader()
 	party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (0x1890C:44, unconditional)
 	player_move(0x133, 0x160, 0, true)
@@ -3879,16 +3902,21 @@ function actor_avatar_death()
 	-- [U6 orig] longer on screen while it plays. nuvie used to play it before the teleport.
 	play_sfx(SFX_KAL_LOR, true)
 
-	for i=0,0xff do
-		local actor = Actor.get(i)
-		actor.mpts = 0
-		if actor.temp == false and actor.wt == WT_ATTACK_PARTY then
-			actor.wt = WT_WALK_TO_LOCATION
+	if not done then
+		for i=0,0xff do
+			local actor = Actor.get(i)
+			actor.mpts = 0
+			if actor.temp == false and actor.wt == WT_ATTACK_PARTY then
+				actor.wt = WT_WALK_TO_LOCATION
+			end
+		end
+		avatar.mpts=1
+
+		-- a dead Avatar was raised by Actor::resurrect, which already applied the karma (plan 103c)
+		if not corpse_death then
+			actor_resurrect(avatar)
 		end
 	end
-	avatar.mpts=1
-	
-	actor_resurrect(avatar)
 	party_set_party_mode() -- combat was already broken off by party_mode_reset()
 	fade_in()
 end

@@ -19,6 +19,12 @@
 #include "U6Actor.h"
 #include "ObjManager.h"
 #include "Map.h"
+#include "Party.h"
+#include "Player.h"
+#include "GameClock.h"
+#include "MapWindow.h"
+#include "U6Resurrect.h"
+#include "U6UseCode.h"
 #include <algorithm>
 #include <list>
 
@@ -30,7 +36,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), face_mf(0)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), face_mf(0)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -1529,7 +1535,7 @@ bool U6ObjListBridge::attack_check_payload(int a)
 }
 
 /* the model's changes, in order, on nuvie's objects; then the bindings, the payloads and verify() */
-void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const char *what)
+void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const char *what, bool res_pass)
 {
     ObjManager *om = Game::get_game()->get_obj_manager();
     std::vector<Obj *> objs;
@@ -1593,6 +1599,22 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
             created.push_back(std::make_pair(a.r, n));
             break;
         }
+        case U6Resurrect::ACT_GIVE:
+        {
+            // [U6 orig] 0x1B59D(state, actor, r) (0x1B112, plan 103c): into the actor's inventory without stacking (a merge
+            // would delete a bound object), the take / temporary bits as the record keeps them, readied for state 0x18
+            // (0x4C) without usecode; nuvie lights only a readied torch, so an unreadied lit one gives its light back
+            Actor *ac = Game::get_game()->get_actor_manager()->get_actor((uint8)a.y);
+            if(!ac) { snprintf(b, sizeof(b), "%s: actor %d does not exist", what, a.y); break; }
+            ac->inventory_add_object(o, NULL, false);
+            o->status &= ~(OBJ_STATUS_TEMPORARY | OBJ_STATUS_OK_TO_TAKE);
+            if(m->flags[a.r] & 0x20) o->status |= OBJ_STATUS_TEMPORARY;
+            if(m->flags[a.r] & 0x01) o->status |= OBJ_STATUS_OK_TO_TAKE;
+            bool readied = a.w == 0x18 && ac->add_readied_object(o);
+            if(o->is_lit() && !readied)
+                ac->subtract_light(TORCH_LIGHT_LEVEL);
+            break;
+        }
         case U6Death::ACT_INTO:
         {
             // [U6 orig] 0x1B59D(8, corpse, child) + flag 1 (0x1AFFA): the child moves with its own contents
@@ -1645,6 +1667,8 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
     if(getenv("U6_OBJLIST_TRACE"))
         for(size_t i = 0; i < acts.size(); i++)
             fprintf(stderr, "U6OBJLIST %s: act %d record %d\n", what, acts[i].kind, acts[i].r);
+    if(res_pass)
+        res_apply_actors();
     verify();
 }
 
@@ -1753,6 +1777,242 @@ bool U6ObjListBridge::actor_dies(Actor *actor)
         { stop("death: no free record for the corpse (the original leaves the actor where it is)"); return false; }
     attack_apply(s.acts, "death");
     return true;
+}
+
+// ---- plan 103c: the resurrection routine 0x1890C -----------------------------------------------------------------
+
+namespace {
+struct ResCanMove : public U6Resurrect::Callbacks
+{
+    U6ObjListBridge *b; U6ObjList::Mem *s; bool fail;
+    int can_move(int a, int x, int y) { return b->res_can_move(*s, a, x, y, &fail); }
+};
+// the castle teleport, the party mode / reset, the sounds and the time skip are done by the Lua caller afterwards; the
+// clock is only counted here (15 minutes a call from the game clock's minute) so that the loop ends as nuvie's will
+struct ResParty : public U6Resurrect::PartyCallbacks
+{
+    U6Resurrect::PartyState *ps; int minute;
+    void party_mode() {}
+    void party_reset() {}
+    void teleport(int, int, int, int) {}
+    int advance(int n)
+    {
+        int h = ps->hour & 0xFF;
+        for(minute += n; minute >= 60; minute -= 60)
+            h = (h + 1) % 24;
+        return h;
+    }
+    void pass() {}
+    void render() {}
+    void sound(int, int) {}
+    void f12c6c() {}
+    void f377c8() {}
+};
+void res_tile_damage(void *ctx, int r) { ((std::vector<int> *)ctx)->push_back(r); }
+}
+
+int U6ObjListBridge::res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *fail)
+{
+    int z = s.level, mask = z == 0 ? 0x3FF : 0xFF;
+    x &= mask; y &= mask;                                // (how the original wraps x - r / y - r is not known)
+    if(!square_loaded(x, y, z))
+        { *fail = true; return 0; }
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    std::vector<U6CanMoveTo::Item> items;
+    for(int r = s.first_at(z, y, x, &tf[0x800], &basetile[0]); r >= 0; r = s.next_at())
+    {
+        int ax = (s.X(r) - x) & mask, ay = (s.Y(r) - y) & mask;
+        uint8_t anchor = (ax == 0 && ay == 0) ? 0 : (ax == 1 && ay == 0) ? 1 : (ax == 0 && ay == 1) ? 2 : 3;
+        if(r < 0x100)
+        {
+            Actor *ac = am->get_actor((uint8)r);           // the model's word and status: raised earlier in this routine
+            if(!ac) { *fail = true; return 0; }
+            U6CanMoveTo::Item it = { r, (uint16_t)(s.objw[r] & 0x3FF), (uint8_t)(s.objw[r] >> 10), anchor, s.astat[r], ac->get_movement_flags(), 0 };
+            items.push_back(it);
+        }
+        else
+        {
+            Obj *o = rec_obj[r];
+            if(!o) { *fail = true; return 0; }
+            U6CanMoveTo::Item it = { r, o->obj_n, o->frame_n, anchor, 0, 0, o->quality };
+            items.push_back(it);
+        }
+    }
+    U6CanMoveTo::Mover mv = { a, (uint16_t)(s.objw[a] & 0x3FF), (uint8_t)(s.objw[a] >> 10), (int16_t)s.X(a), (int16_t)s.Y(a), s.astat[a], 0 };
+    // [U6 orig] 0x25DD5: the leader is ds:3533[ds:2C54] and 0x1890C has set 2C54 = 0xFF: the byte ds:3632, the low byte
+    // of the actor word objw[0x75]
+    return U6Actor::u6_can_move_items(mv, s.objw[0x75] & 0xFF, (uint16)x, (uint16)y, (uint8)z, items) ? 1 : 0;
+}
+
+/* [U6 orig] 0x1890C (plan 103c). The copy keeps the model untouched until every check has passed; the engine's
+ * bridge model never runs the step side effects (06E6 = 0, no movement flag table), so they are set around the core
+ * (the original usually enters with 06E6 = 1) and switched off again (the core leaves 06E6 = 1). */
+bool U6ObjListBridge::resurrect_party()
+{
+    if(!shadow)
+        return false;
+    if(cmd_on)
+        { stop("resurrection: inside another command"); return false; }
+    Game *game = Game::get_game();
+    ActorManager *am = game->get_actor_manager();
+    Party *party = game->get_party();
+    char b[220];
+    sync_payload();
+    ResActors *ra = new ResActors;
+    memset(ra, 0, sizeof(*ra));
+    uint8 bo[0x200], in[0x100], lv[0x100], dx[0x100], tm[16], hits[0x80];
+    memset(bo, 0, sizeof(bo)); memset(in, 0, sizeof(in)); memset(lv, 0, sizeof(lv)); memset(dx, 0, sizeof(dx));
+    memset(tm, 0, sizeof(tm)); memset(hits, 0xFF, sizeof(hits));
+    U6ObjList::Mem *s = new U6ObjList::Mem(*m);
+    for(int i = 0; i < 0x100; i++)
+    {
+        Actor *ac = am->get_actor((uint8)i);
+        if(!ac)
+            continue;
+        ra->hp0[i] = ac->get_hp(); ra->wt0[i] = ac->get_worktype(); ra->mf0[i] = ac->get_movement_flags();
+        ra->mp0[i] = ac->get_magic(); ra->mv0[i] = (uint8)ac->get_moves_left(); ra->ce0[i] = ac->get_combat_mode();
+        ra->xp0[2 * i] = ac->get_exp() & 0xFF; ra->xp0[2 * i + 1] = ac->get_exp() >> 8;
+        int w = (ac->get_base_obj_n() & 0x3FF) | ((ac->get_old_frame_n() & 0x3F) << 10);   // ds:8C30 (approximate frame)
+        bo[2 * i] = w & 0xFF; bo[2 * i + 1] = w >> 8;
+        in[i] = ac->get_intelligence(); lv[i] = ac->get_level(); dx[i] = ac->get_dexterity();
+        ra->st0[i] = ac->u6_status_byte();
+        s->astat[i] = ra->st0[i];                         // nuvie's status is the authority (alignment from its field)
+    }
+    memcpy(ra->hp, ra->hp0, 0x100); memcpy(ra->wt, ra->wt0, 0x100); memcpy(ra->mf, ra->mf0, 0x100);
+    memcpy(ra->mp, ra->mp0, 0x100); memcpy(ra->mv, ra->mv0, 0x100); memcpy(ra->ce, ra->ce0, 0x100);
+    memcpy(ra->xp, ra->xp0, 0x200);
+    ra->party_n0 = party->get_party_size();
+    for(int k = 0; k < ra->party_n0 && k < 16; k++)
+        ra->roster[k] = party->get_actor(k)->get_actor_num();
+    ResCanMove rc; rc.b = this; rc.s = s; rc.fail = false;
+    ResParty pc;
+    DeathCallbacks dcb;
+    U6Resurrect::PartyState ps;
+    ps.m = s; ps.z = s->level; ps.hp = ra->hp; ps.wt = ra->wt; ps.move_flags = ra->mf; ps.base_obj = bo; ps.dcb = &dcb;
+    ps.cx = s->ctr_x; ps.cy = s->ctr_y; ps.d2c54 = 0;
+    ps.mp = ra->mp; ps.xp = ra->xp; ps.intel = in; ps.w9e35 = ra->ce; ps.roster = ra->roster; ps.party_n = ra->party_n0;
+    ps.karma = game->get_player()->get_karma(); ps.rcb = &rc;
+    ps.dex = dx; ps.mpts = ra->mv; ps.level = lv; ps.timers = tm; ps.hit_actors = hits;
+    ps.b6b3 = 0; ps.d17a1 = 0; ps.d2a48 = 0; ps.hour = game->get_clock()->get_hour(); ps.pcb = &pc;
+    pc.ps = &ps; pc.minute = game->get_clock()->get_minute();
+    std::vector<int> tdmg;
+    s->dat06e6 = 1; s->move_flags = ra->mf; s->tile_damage = res_tile_damage; s->tile_damage_ctx = &tdmg;
+    U6Resurrect::resurrect_party(ps);
+    s->dat06e6 = 0; s->move_flags = NULL; s->tile_damage = NULL; s->tile_damage_ctx = NULL;
+    ra->party_n = ps.party_n;
+    b[0] = 0;
+    if(rc.fail)
+        snprintf(b, sizeof(b), "resurrection: a searched square is not loaded or holds a record without an object");
+    else if(ps.complex)
+        snprintf(b, sizeof(b), "resurrection: the list changes are not all translated (body parts / an actor record as a corpse)");
+    else if(s->pred_fail || s->ub_events || s->uninit || s->hang)
+        snprintf(b, sizeof(b), "resurrection: undefined behaviour in the model");
+    for(size_t i = 0; i < ps.acts.size() && !b[0]; i++)
+    {
+        const U6Combat::Act &a = ps.acts[i];
+        if(a.r < 0x100)
+        {
+            if(!am->get_actor((uint8)a.r))
+                snprintf(b, sizeof(b), "resurrection: act %d on actor %d without an actor", a.kind, a.r);
+            continue;
+        }
+        Obj *o = rec_obj[a.r];
+        if(!o)
+            { snprintf(b, sizeof(b), "resurrection: act %d on record %d without an object", a.kind, a.r); break; }
+        if(a.kind == U6Resurrect::ACT_GIVE)
+        {
+            // the child is in the corpse in both lists (the original moves only the corpse's direct children)
+            int par = m->parent(a.r);
+            Obj *corpse = record_obj(par);
+            if(!corpse || o->get_container_obj() != corpse || ((corpse->obj_n != 0x153 && corpse->obj_n != 0x162))
+               || corpse->quality != (a.y & 0xFF))
+                snprintf(b, sizeof(b), "resurrection: record %d is not in the nuvie corpse of actor %d", a.r, a.y);
+        }
+    }
+    for(int i = 0; i < 0x100 && !b[0]; i++)
+    {
+        Actor *ac = am->get_actor((uint8)i);
+        if(ac && ac->get_obj_n() != 0 && !ac->is_alive() && s->objw[i] != 0 && !(s->astat[i] & 0x10) && s->Z(i) == 0xF)
+            snprintf(b, sizeof(b), "resurrection: actor %d is alive on level 0xF (no corpse to stand on)", i);
+    }
+    if(b[0])
+    {
+        delete s; delete ra;
+        stop(b);
+        return false;
+    }
+    for(size_t i = 0; i < ps.acts.size(); i++)
+        if(ps.acts[i].r < 0x100)
+            ra->touched[ps.acts[i].r] = 1;                 // raised (relocated / new word) or deleted
+    *m = *s;
+    delete s;
+    if(getenv("U6_OBJLIST_TRACE"))
+        for(size_t i = 0; i < tdmg.size(); i++)
+            fprintf(stderr, "U6OBJLIST resurrection: tile damage 0x12F9B for actor %d (not applied)\n", tdmg[i]);
+    res = ra;
+    attack_apply(ps.acts, "resurrection", true);
+    res = NULL;
+    delete ra;
+    return true;
+}
+
+/* the actor values of 0x1890C on nuvie's actors (before verify): position and visibility of a raised actor, its word,
+ * the status byte, the roster's object flags, HP / magic / experience / movement points / worktype / combat mode as
+ * plain writes, the party members 0x1EF66 took back, the 16 game clock timers (ds:2C5C), the light */
+void U6ObjListBridge::res_apply_actors()
+{
+    Game *game = Game::get_game();
+    ActorManager *am = game->get_actor_manager();
+    Party *party = game->get_party();
+    ResActors *ra = res;
+    for(int i = 0; i < 0x100; i++)
+    {
+        Actor *ac = am->get_actor((uint8)i);
+        if(!ac || ac->get_obj_n() == 0 || m->objw[i] == 0)
+            continue;
+        if(m->astat[i] != ra->st0[i])
+            ac->u6_set_status_byte(m->astat[i]);
+        if(ra->touched[i] && m->Z(i) != 0xF && (m->flags[i] & 0x18) == 0)
+        {
+            if(m->X(i) != ac->get_x() || m->Y(i) != ac->get_y() || m->Z(i) != ac->get_z() || !ac->is_visible())
+            {
+                ac->u6_place(m->X(i), m->Y(i), m->Z(i));      // the original's 0x1B26F, no step of nuvie's
+                ac->show();
+            }
+            if(m->objw[i] != u6_objw_actor(ac))
+            {
+                U6Actor *u = static_cast<U6Actor *>(ac);
+                u->u6_set_type_keep_frame(m->objw[i] & 0x3FF);
+                u->u6_take_frame(m->objw[i] >> 10);
+            }
+        }
+        if(ra->hp[i] != ra->hp0[i]) ac->set_hp(ra->hp[i]);
+        if(ra->mp[i] != ra->mp0[i]) ac->set_magic(ra->mp[i]);
+        if(ra->xp[2 * i] != ra->xp0[2 * i] || ra->xp[2 * i + 1] != ra->xp0[2 * i + 1]) ac->set_exp(ra->xp[2 * i] | (ra->xp[2 * i + 1] << 8));
+        if(ra->mv[i] != ra->mv0[i]) ac->set_moves_left((sint8)ra->mv[i]);
+        if(ra->wt[i] != ra->wt0[i]) ac->u6_set_worktype_byte(ra->wt[i]);
+        if(ra->ce[i] != ra->ce0[i]) ac->u6_set_combat_mode_byte(ra->ce[i]);
+        if(ra->mf[i] != ra->mf0[i]) static_cast<U6Actor *>(ac)->u6_set_move_flags(ra->mf[i]);
+    }
+    for(int k = 0; k < ra->party_n && k < 16; k++)            // 0x18A0F: the roster's object flags A0AB &= 0xB9
+    {
+        Actor *ac = am->get_actor(ra->roster[k]);
+        if(ac) ac->u6_and_obj_flags(0xB9);                     // invisible 0x02, charmed 0x04, cursed 0x40
+    }
+    for(int k = ra->party_n0; k < ra->party_n && k < 16; k++) // 0x1EF66 appended in actor order
+    {
+        int i = ra->roster[k];
+        Actor *ac = am->get_actor((uint8)i);
+        if(!ac) continue;
+        if(party->get_member_num(ac) < 0)
+            party->add_actor(ac);                              // (set_in_party writes the worktype and the alignment)
+        ac->u6_set_worktype_byte(ra->wt[i]);
+        ac->u6_set_status_byte(m->astat[i]);
+    }
+    for(int k = 0; k < 16; k++)                                // ds:2C5C
+        game->get_clock()->set_timer(k, 0);
+    party->update_light_sources();
+    game->get_map_window()->updateAmbience();
 }
 
 // ---- plan 102a: the facing 0x263D4 ------------------------------------------------------------------------------

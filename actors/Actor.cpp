@@ -1835,7 +1835,8 @@ void Actor::resurrect(MapCoord new_position, Obj *body_obj)
 	set_hp(1);
 	//actor->set_worktype(0x1);
 
-	if(is_in_party()) //actor in party
+	// [U6 orig] plan 103c: a dead Avatar stays in party slot 0 (0x2C4AC-0x2C4B5): do not add it twice
+	if(is_in_party() && Game::get_game()->get_party()->get_member_num(this) < 0) //actor in party
 		Game::get_game()->get_party()->add_actor(this);
 
 	if(body_obj != NULL)
@@ -2199,8 +2200,10 @@ Obj *Actor::find_body()
   if(actor) //get from collective party inventory if possible
     return actor->inventory_get_object(339,id_n,OBJ_MATCH_QUALITY);
     
-  // try to find on map.
-  for(level=0;level < 5 && body_obj == NULL;level++)
+  // try to find on map. [U6 orig] plan 103c: U6 has a level 5 (the gargoyle world); a corpse inside a container on
+  // the map is still not found (the original 0x1890C searches the whole object chain)
+  uint8 levels = Game::get_game()->get_game_type() == NUVIE_GAME_U6 ? 6 : 5;
+  for(level=0;level < levels && body_obj == NULL;level++)
     body_obj = obj_manager->find_obj(level, 339, id_n);
   
   return body_obj;

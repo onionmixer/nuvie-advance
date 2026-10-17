@@ -577,7 +577,7 @@ void Party::follow(sint8 rel_x, sint8 rel_y)
     for(int p=get_party_size()-1; p>=0;p--)
     {
         Actor *a = get_actor(p);
-        if(a->is_alive() == false)
+        if(a->is_alive() == false && p != 0)   // [U6 orig] 0x2C4AC-0x2C4B5: roster slot 0 (the Avatar) stays (plan 103c)
         	remove_actor(a, PARTY_KEEP_PARTY_FLAG);
     }
 }
@@ -601,7 +601,7 @@ void Party::u6_follow_idle()
     for(int p=get_party_size()-1; p>=0;p--)
     {
         Actor *a = get_actor(p);
-        if(a->is_alive() == false)
+        if(a->is_alive() == false && p != 0)   // [U6 orig] 0x2C4AC-0x2C4B5: roster slot 0 (the Avatar) stays (plan 103c)
         	remove_actor(a, PARTY_KEEP_PARTY_FLAG);
     }
 }
@@ -618,7 +618,7 @@ bool Party::u6_formation_step(bool teleport)
     for(int p=get_party_size()-1; p>=0;p--)
     {
         Actor *a = get_actor(p);
-        if(a->is_alive() == false)
+        if(a->is_alive() == false && p != 0)   // [U6 orig] 0x2C4AC-0x2C4B5: roster slot 0 (the Avatar) stays (plan 103c)
         	remove_actor(a, PARTY_KEEP_PARTY_FLAG);
     }
     return moved;
@@ -639,7 +639,7 @@ void Party::u6_formation_after_teleport()
     for(int p=get_party_size()-1; p>=0;p--)
     {
         Actor *a = get_actor(p);
-        if(a->is_alive() == false)
+        if(a->is_alive() == false && p != 0)   // [U6 orig] 0x2C4AC-0x2C4B5: roster slot 0 (the Avatar) stays (plan 103c)
         	remove_actor(a, PARTY_KEEP_PARTY_FLAG);
     }
     for(int p = 0; p < get_party_size(); p++)

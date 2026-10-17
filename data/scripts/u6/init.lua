@@ -393,6 +393,9 @@ function load_game()
 	g_keg_timer = objlist_read2()
 	set_g_armageddon(false)
 	g_avatar_died = false
+	if Actor.get(1).alive == false then
+		g_avatar_died = true -- [U6 orig] plan 103c: a dead Avatar (saved before his resurrection) is raised at the next check
+	end
 	if party_is_in_combat_mode() == false then
 		party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (load 0x149D7:27, only when not in combat)
 	end
