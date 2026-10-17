@@ -15,6 +15,8 @@
 #include "U6objects.h"
 #include "U6ObjListBridge.h"
 #include "U6Facing.h"
+#include "U6Idle.h"
+#include "U6Actor.h"
 #include "ObjManager.h"
 #include "Map.h"
 #include <algorithm>
@@ -1747,9 +1749,10 @@ static bool u6ol_in_list(std::list<Obj *> *l, Obj *o)
  * ds:17A3 = stepped. Only changes to this actor's word and its own body objects are applied: the actor itself moved
  * (no other half: the original moves the head), another actor's record taken as a body part (0x19613 / 0x1A5B1 do not
  * skip actor records) or a record bound to another actor's body stop the shadow before anything is changed. */
-int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame, int *move_flags)
+int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame, int *move_flags, int *shake)
 {
     face_touched.clear();
+    *shake = 0;
     if(!shadow)
         return 0;
     int a = actor->get_actor_num();
@@ -1779,7 +1782,7 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
     std::vector<uint16> w0(m->objw, m->objw + U6ObjList::N);
     std::vector<uint8> p0(m->pos, m->pos + 3 * U6ObjList::N);
     uint16_t f17a3 = stepped ? 1 : 0;
-    uint8_t f033c = 0;                                   // the cyclops' shake request for 0x12C6C: nuvie still shakes on its moves
+    uint8_t f033c = 0;                                   // the cyclops' shake request for 0x12C6C (plan 102c: to the caller)
     FaceCallbacks cb;
     U6Facing::State s;
     s.ol = m; s.tf1 = &tf[0]; s.tf2 = &tf[0x800]; s.base = &basetile[0]; s.move_flags = mf; s.status = status;
@@ -1834,6 +1837,7 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
                 w0[a] >> 10, m->objw[a] >> 10, (int)touched.size());
     *frame = m->objw[a] >> 10;
     *move_flags = mf[a];
+    *shake = f033c;
     face_touched = touched;
     face_mf = mf[a];
     return 1;
@@ -1860,6 +1864,123 @@ void U6ObjListBridge::actor_face_check(Actor *actor)
             { snprintf(b, sizeof(b), "facing: body record %d of actor %d differs from nuvie's object after the facing", r, a); stop(b); return; }
     }
     verify();
+}
+
+// ---- plan 102c: the idle animation 0x12023 ------------------------------------------------------------------
+
+namespace {
+struct IdleCallbacks : public U6Idle::Callbacks
+{
+    FaceCallbacks fc;
+    int random(int a, int b) { return fc.random(a, b); }
+    void redraw() {}                                     // nuvie redraws the map every frame
+};
+}
+
+/* [U6 orig] 0x12023 (plan 102c): the model decides with nuvie's words (sync_payload), status bytes (ds:9FAB),
+ * movement flags (ds:4D4C) and worktypes (ds:3544), ds:033E = 1; the caller has excluded a time stop (ds:2C6A). Every
+ * change is checked before nuvie is touched: no position or list change, an actor word written only by its own rule,
+ * a body record written only by the rule of the actor whose body object it is (the original finds parts by square,
+ * type and frame: overlapping same-type monsters stop the shadow). Then the words, movement flags and body frames
+ * are put on nuvie and compared. */
+bool U6ObjListBridge::idle_step(int cx, int cy)
+{
+    if(!shadow)
+        return false;
+    if(cmd_on)
+        { stop("idle: inside a command"); return true; }
+    sync_payload();
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    uint8 status[0x100], mf[0x100], mf0[0x100], wt[0x100];
+    for(int i = 0; i < 0x100; i++)
+    {
+        Actor *o = am->get_actor((uint8)i);
+        status[i] = o ? o->get_status_flags() : 0;
+        mf[i] = o ? o->get_movement_flags() : 0;
+        wt[i] = o ? o->get_worktype() : 0;
+    }
+    memcpy(mf0, mf, sizeof(mf));
+    std::vector<uint16> w0(m->objw, m->objw + U6ObjList::N);
+    std::vector<uint8> p0(m->pos, m->pos + 3 * U6ObjList::N);
+    uint16_t f17a3 = 0;
+    uint8_t f033c = 0;
+    IdleCallbacks icb;
+    U6Facing::State fs;
+    fs.ol = m; fs.tf1 = &tf[0]; fs.tf2 = &tf[0x800]; fs.base = &basetile[0]; fs.move_flags = mf; fs.status = status;
+    fs.f17a3 = &f17a3; fs.f033c = &f033c; fs.cz = m->level; fs.cb = &icb.fc; fs.uninit = 0;
+    U6Facing::Facing face(fs);
+    U6Idle::State is;
+    is.ol = m; is.face = &face; is.move_flags = mf; is.status = status; is.wt = wt; is.time_stop = 0;
+    is.d0338 = 0; is.d033e = 1; is.cx = cx; is.cy = cy; is.cz = m->level; is.cb = &icb; is.uninit = 0;
+    size_t ev0 = m->events.size();
+    U6Idle::idle(is);
+    char b[200];
+    if(model_broken() || is.uninit || fs.uninit)
+        { stop("idle: undefined behaviour in the model"); return true; }
+    if(m->events.size() != ev0 || memcmp(m->pos, &p0[0], 3 * U6ObjList::N) != 0)
+        { stop("idle: the model changed a position or the list"); return true; }
+    std::map<int, std::set<int> > by;                    // record -> the actors whose rules wrote it
+    for(size_t i = 0; i < is.writes.size(); i++)
+        by[is.writes[i].r].insert(is.writes[i].by);
+    for(std::map<int, std::set<int> >::iterator it = by.begin(); it != by.end(); it++)
+    {
+        int r = it->first;
+        for(std::set<int>::iterator w = it->second.begin(); w != it->second.end(); w++)
+        {
+            int a = *w;
+            Actor *owner = (a >= 0 && a < 0x100) ? am->get_actor((uint8)a) : NULL;
+            if(r < 0x100)
+            {
+                Actor *o = am->get_actor((uint8)r);
+                if(a != r || !o || o->get_obj_n() == 0)
+                    { snprintf(b, sizeof(b), "idle: actor %d's word written by the rule of %d", r, a); stop(b); return true; }
+            }
+            else if(!owner || !rec_obj[r] || !u6ol_in_list(owner->get_surrounding_obj_list(), rec_obj[r]))
+                { snprintf(b, sizeof(b), "idle: record %d (type %x) written by the rule of actor %d is not its body object", r, m->objw[r] & 0x3FF, a); stop(b); return true; }
+        }
+    }
+    std::vector<int> touched;
+    for(int r = 0; r < U6ObjList::N; r++)
+    {
+        if(m->objw[r] == w0[r])
+            continue;
+        if(by.find(r) == by.end() || (r >= 0x100 && rec_obj[r]->obj_n != (m->objw[r] & 0x3FF)))
+            { snprintf(b, sizeof(b), "idle: record %d changed outside the rules' writes or changed type", r); stop(b); return true; }
+        touched.push_back(r);
+    }
+    for(int i = 0; i < 0x100; i++)
+        if(mf[i] != mf0[i] && (!am->get_actor((uint8)i) || am->get_actor((uint8)i)->get_obj_n() == 0))
+            { stop("idle: movement flags of an empty actor slot"); return true; }
+    for(size_t k = 0; k < touched.size(); k++)
+    {
+        int r = touched[k];
+        if(r < 0x100)
+        {
+            U6Actor *o = static_cast<U6Actor *>(am->get_actor((uint8)r));
+            if((m->objw[r] & 0x3FF) != o->get_obj_n())
+                o->u6_set_type_keep_frame(m->objw[r] & 0x3FF);   // [U6 orig] 0x181 <-> 0x187
+            o->u6_take_frame(m->objw[r] >> 10);
+        }
+        else
+            rec_obj[r]->frame_n = m->objw[r] >> 10;
+    }
+    for(int i = 0; i < 0x100; i++)
+        if(mf[i] != mf0[i])
+            static_cast<U6Actor *>(am->get_actor((uint8)i))->u6_set_move_flags(mf[i]);
+    for(size_t k = 0; k < touched.size(); k++)
+    {
+        int r = touched[k];
+        int nw = r < 0x100 ? u6_objw_actor(am->get_actor((uint8)r)) : u6_objw(rec_obj[r]);
+        if(nw != m->objw[r])
+            { snprintf(b, sizeof(b), "idle: record %d word %x in the model, %x in nuvie", r, m->objw[r], nw); stop(b); return true; }
+    }
+    for(int i = 0; i < 0x100; i++)
+        if(mf[i] != mf0[i] && am->get_actor((uint8)i)->get_movement_flags() != mf[i])
+            { stop("idle: movement flags differ after the idle animation"); return true; }
+    if(getenv("U6_OBJLIST_TRACE") && !touched.empty())
+        fprintf(stderr, "U6OBJLIST idle %d,%d: %d records changed\n", cx, cy, (int)touched.size());
+    verify();
+    return true;
 }
 
 int U6ObjListBridge::txn_mover() const

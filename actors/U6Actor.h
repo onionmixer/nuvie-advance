@@ -174,8 +174,12 @@ class U6Actor: public Actor
  // [U6 orig] a word's type changed with its frame kept, (w & 0xFC00) + t (the camp's musician 0x182 <-> 0x188, plan
  // 102b): obj_n and actor_type only - base type, saved frame, body and seat state stay
  void u6_set_type_keep_frame(uint16 t);
+ // [U6 orig] plan 102c: an actor word's frame from the original model (direction / walk decoded), and the movement flags
+ int u6_take_frame(int f);
+ void u6_set_move_flags(uint8 v) { movement_flags = v; }
  protected:
  void u6_walk_frame_from_frame();
+ void u6_cyclops_shake();
 };
 
 // [U6 orig] plan 99: what one attack spends (the weapon jump table of 0x2BB89, the glass sword / wand 0x1AC65,

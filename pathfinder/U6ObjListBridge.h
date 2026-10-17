@@ -120,8 +120,12 @@ public:
     // [U6 orig] plan 102a: the facing 0x263D4 (pathfinder/U6Facing.h) decided on the model. 0: not handled (nothing changed,
     // the caller keeps its old rule); 1: decided - the body objects are moved / re-framed here and *frame / *move_flags are
     // the actor's new values, which the caller sets before actor_face_check (also when the shadow stopped meanwhile)
-    int actor_face(Actor *a, int dir8, bool stepped, int *frame, int *move_flags);
+    int actor_face(Actor *a, int dir8, bool stepped, int *frame, int *move_flags, int *shake);   // shake: ds:033C
     void actor_face_check(Actor *a);
+    // [U6 orig] plan 102c: one idle animation call 0x12023 (pathfinder/U6Idle.h) around (cx, cy) on the model; the
+    // changed words / movement flags are put on nuvie's actors and their own body objects. false: no shadow (the caller
+    // keeps nuvie's twitching); true also when the shadow stopped (nothing of this call applied)
+    bool idle_step(int cx, int cy);
     void stop(const std::string &why);
     const std::string &stop_reason() const { return reason; }
 

@@ -335,6 +335,7 @@
 #define OBJ_U6_MUSICIAN            386
 #define OBJ_U6_WOMAN               387
 #define OBJ_U6_CAT                 388
+#define OBJ_U6_FARMER_AT_WORK      391 // [U6 orig] 0x187: a farmer of worktype 0x94 in the idle animation 0x12023 (plan 102c)
 #define OBJ_U6_MUSICIAN_PLAYING    392
 #define OBJ_U6_SHRINE              393
 #define OBJ_U6_BRITANNIAN_LENS     394

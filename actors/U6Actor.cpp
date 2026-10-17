@@ -566,9 +566,10 @@ void U6Actor::u6_face(sint8 dir8, bool stepped)
  static const sint8 dx8[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy8[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };   // ds:1A2 / ds:1AA
  if(dir8 < 0 || dir8 > 7)
    return;
- int f = 0, mf = 0;
+ int f = 0, mf = 0, shake = 0;
  U6ObjListBridge *bridge = U6ObjListBridge::get();
- if(bridge->actor_face(this, dir8, stepped, &f, &mf) == 0)
+ bool was_active = bridge->active(); // U6Actor::move left the cyclops' shake to the facing
+ if(bridge->actor_face(this, dir8, stepped, &f, &mf, &shake) == 0)
  {
    // the old rule only where the original facing changes something (plan 102b): a type without an original branch
    // keeps its frame (nuvie's direction is resolved for the Lua), two-tile creatures and the ship turn only after a step
@@ -576,21 +577,52 @@ void U6Actor::u6_face(sint8 dir8, bool stepped)
      direction = (uint8)U6Facing::Facing::resolve(direction, dir8);
    else if(stepped || (obj_n < 0x1AA && obj_n != 0x19C))
      Actor::set_direction(dx8[dir8], dy8[dir8]);
+   if(was_active && stepped && actor_type->base_obj_n == OBJ_U6_CYCLOPS)
+     u6_cyclops_shake(); // the step's old shake, which U6Actor::move left out (the shadow stopped in the facing)
    return;
  }
- frame_n = f;
  movement_flags = (uint8)mf;
- int d = u6_face_direction(obj_n, f);
+ int d = u6_take_frame(f);
  if(d >= 0 && d < 4)
  {
-   direction = d;
-   u6_walk_frame_from_frame();
    if(((obj_n >= 0x178 && obj_n <= 0x183) || obj_n == 0x199 || obj_n == 0x19A) && (f & 3) == 3)
      can_move = false;
  }
  else if(d < 0)
    direction = (uint8)U6Facing::Facing::resolve(direction, dir8);
  bridge->actor_face_check(this);
+ // [U6 orig] the cyclops asks for a shake in 0x263D4 (ds:033C = random(4, 2) inside the map window); 0x12C6C shakes
+ // later (0x3914D). nuvie shakes at once with its own effect (plan 102c; length and pattern approximate).
+ if(shake)
+   u6_cyclops_shake();
+}
+
+/* [U6 orig] an actor word's frame as the original model has it (the facing 0x263D4, the idle animation 0x12023):
+ * frame_n, and nuvie's direction / walk_frame where the type's frames have a direction (returns it, -1 none); a wisp
+ * relights the map (plan 102c) */
+int U6Actor::u6_take_frame(int f)
+{
+ frame_n = f;
+ int d = u6_face_direction(obj_n, f);
+ if(d >= 0 && d < 4)
+ {
+   direction = d;
+   u6_walk_frame_from_frame();
+ }
+ if(obj_n == OBJ_U6_WISP)
+   Game::get_game()->get_map_window()->updateAmbience();
+ return d;
+}
+
+// the cyclops' shake as nuvie made it on a step near the player
+void U6Actor::u6_cyclops_shake()
+{
+ Player *player = Game::get_game()->get_player();
+ if(is_nearby(player->get_actor()))
+ {
+   Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_EARTH_QUAKE);
+   new QuakeEffect(1, 200, player->get_actor());
+ }
 }
 
 void U6Actor::u6_set_type_keep_frame(uint16 t)
@@ -729,8 +761,9 @@ bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFl
      if(mirror && mirror->frame_n != 2)     mirror->frame_n = 1;
    }
    
-   // Cyclops: shake ground if player is near
-   if(actor_type->base_obj_n == OBJ_U6_CYCLOPS && is_nearby(player->get_actor()))
+   // Cyclops: shake ground if player is near. [U6 orig] with the shadow list the shake comes from the facing
+   // (0x263D4's ds:033C, U6Actor::u6_face; plan 102c)
+   if(actor_type->base_obj_n == OBJ_U6_CYCLOPS && is_nearby(player->get_actor()) && !U6ObjListBridge::get()->active())
    {
      Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_EARTH_QUAKE);
      new QuakeEffect(1, 200, player->get_actor());
