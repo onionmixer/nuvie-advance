@@ -205,7 +205,11 @@ public:
     // ---- 0x197BA
     int head_tent(int mode, int y, int x) const
     {
-        int u1 = (x - bbc8) & 0x3FF, u2 = (y - bbca) & 0x3FF;
+        // [U6 orig] x / y are 16-bit words: the key is packed from them unsigned and they are compared signed
+        // (0x19865 / 0x19883 jle / jl, 0x198F2-0x19911 jl / jge), so 0xFFFF counts as -1 (plan 94)
+        int ux = x & 0xFFFF, uy = y & 0xFFFF;
+        x = s16(ux); y = s16(uy);
+        int u1 = (ux - bbc8) & 0x3FF, u2 = (uy - bbca) & 0x3FF;
         if(u1 < 0x28 && u2 < 0x28)
         {
             int i5 = u2 * 0x28 + u1, i4 = i5;
@@ -235,7 +239,7 @@ public:
                 if(u == y && X(i4) >= x) return i3;
             }
         }
-        int b12 = x & 0xFF, b11 = ((x >> 8) | (y << 2)) & 0xFF, b10 = ((y << 2) >> 8) & 0xFF;
+        int b12 = ux & 0xFF, b11 = ((ux >> 8) | (uy << 2)) & 0xFF, b10 = ((uy << 2) >> 8) & 0xFF;
         int lim_y = (bbca + 0x27) & 0x3FF, lim_x = (bbc8 + 0x27) & 0x3FF;
         int cur = SENTINEL;
         if(lim_y < y || (lim_y == y && lim_x < x))
@@ -1045,6 +1049,7 @@ public:
             {
                 int tile = it_base[objw[c] & 0x3FF] + (objw[c] >> 10);
                 if(tile >= 0 && tile < 2048) f2 = it_flags2[tile];
+                else uninit++;           // [U6 orig] 0x19B35 would read past the 2048-entry flags2 table (plan 94)
             }
             if(pw == kw) i3 = c;
             else if(pw == k1) { i3 = res; if(f2 & 0x80) { dat0658 = 1; i3 = c; } }
