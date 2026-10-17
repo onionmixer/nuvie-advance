@@ -372,6 +372,15 @@ friend class Magic; // FIXME
  void u6_press_dir_end();
  bool u6_buttons_held();
  void u6_walk_target_reset() { u6_tx = u6_ty = -1; }
+ // [U6 orig] ds:B6A3/B6A5 (plan 102b): the pixel of the last map press, or the top-left pixel of the square a target was
+ // taken at with the keyboard (0x16399), in the 11x11 view (square i = pixels 16i..16i+15, the leader's centre 0x58).
+ // Talk, Look, Get, Move and Use turn the selected party member towards it (0x146A9 -> 0x263D4). Original screen only.
+ sint16 u6_cursor_px, u6_cursor_py;
+ bool u6_cursor_active();
+ void u6_note_cursor(sint16 px, sint16 py) { if(u6_cursor_active()) { u6_cursor_px = px; u6_cursor_py = py; } }
+ void u6_note_cursor_square(uint16 x, uint16 y, uint8 z);
+ bool u6_in_dir_prompt(); // a direction prompt the original reads with ds:04BE = 0 (no target): B6A3 is not written
+ void u6_face_cursor();
  void u6_walk_target_update(sint16 px, sint16 py, bool new_press);
  int u6_walk_sample(uint32 mx, uint32 my, bool sample_new, bool &walk_new, sint8 delay_override = -1);
  void multiuse(uint16 wx, uint16 wy);

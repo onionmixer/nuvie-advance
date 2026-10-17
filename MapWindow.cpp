@@ -2265,6 +2265,7 @@ void MapWindow::drag_perform_drop(int x, int y, int message, void *data)
 
     x -= area.x;
     y -= area.y;
+    event->u6_note_cursor((sint16)x, (sint16)y); // [U6 orig] the drop press: ds:B6A3/B6A5 (plan 102b)
 
     if(message == GUI_DRAG_OBJ)
     {
@@ -2421,6 +2422,7 @@ GUI_status MapWindow::MouseDelayed(int x, int y, int button)
     }
     game->get_scroll()->display_string("Look-");
     event->set_mode(LOOK_MODE);
+    event->u6_face_cursor(); // [U6 orig] 0x302F7's turn, by the press pixel (plan 102b)
     event->lookAtCursor(true, original_obj_loc.x, original_obj_loc.y, original_obj_loc.z, look_obj, look_actor);
     look_obj = NULL; look_actor = NULL;
 
@@ -2483,6 +2485,10 @@ GUI_status MapWindow::MouseDown (int x, int y, int button)
 	Event *event = game->get_event();
 	Actor *player = actor_manager->get_player();
 	Obj	*obj = get_objAtMousePos (x, y);
+
+	// [U6 orig] every new map press copies the mouse pixel to ds:B6A3/B6A5 (0x16399; plan 102b)
+	if(x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h)
+		event->u6_note_cursor((sint16)(x - area.x), (sint16)(y - area.y));
 
 	if(is_wizard_eye_mode())
 	{
@@ -2712,6 +2718,7 @@ void MapWindow::select_target(int x, int y)
 	// the press pixel inside its square, taken as mouseToWorldCoords takes the square (plan 38: the Move's "To ")
 	sint8 sub_x = (sint8)(((x - area.x) % 16 + 16) % 16), sub_y = (sint8)(((y - area.y) % 16 + 16) % 16);
 	moveCursor(WRAP_VIEWP(cur_x,wx,map_width), wy - cur_y);
+	game->get_event()->u6_note_cursor((sint16)(x - area.x), (sint16)(y - area.y)); // [U6 orig] ds:B6A3/B6A5 (plan 102b)
 	game->get_event()->select_target(uint16(wx), uint16(wy), cur_level, sub_x, sub_y);
 }
 

@@ -171,6 +171,9 @@ class U6Actor: public Actor
  void u6_face(sint8 dir8, bool stepped);
  // nuvie's direction only (no frame, walk phase or body change): Lua state writes and the egg hatch's direction bits
  void u6_set_dir_state(uint8 d) { if(d < 4) direction = d; }
+ // [U6 orig] a word's type changed with its frame kept, (w & 0xFC00) + t (the camp's musician 0x182 <-> 0x188, plan
+ // 102b): obj_n and actor_type only - base type, saved frame, body and seat state stay
+ void u6_set_type_keep_frame(uint16 t);
  protected:
  void u6_walk_frame_from_frame();
 };

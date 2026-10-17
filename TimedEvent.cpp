@@ -21,6 +21,7 @@
 #include "EffectManager.h"
 #include "Effect.h"
 
+#include "U6Actor.h"
 #include "TimedEvent.h"
 
 #define MESG_TIMED CB_TIMED
@@ -713,6 +714,9 @@ void TimedAdvance::get_time_from_string(uint8 &hour, uint8 &minute, std::string 
 }
 
 
+// [U6 orig] ds:2CFA: the direction each party slot faces at the camp (0x3A1DD; slots as in move_party's positions)
+static const sint8 u6_camp_dir[8] = { 4, 0, 6, 2, 4, 0, 6, 2 };
+
 TimedRestGather::TimedRestGather(uint16 x, uint16 y)
                                  : TimedPartyMove(50)
 {
@@ -768,7 +772,10 @@ void TimedRestGather::check_campfire()
     			}
 
     	}
-		actor->face_location(dest->x,dest->y);
+		if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && a < 8)
+			static_cast<U6Actor *>(actor)->u6_face(u6_camp_dir[a], false); // [U6 orig] ds:2CFA (plan 102b)
+		else
+			actor->face_location(dest->x,dest->y);
     }
 }
 
@@ -794,7 +801,10 @@ bool TimedRestGather::move_party()
                     MapCoord actor_dest(dest->x + x-1, dest->y + y-1, loc.z);
                     if(actor_dest == loc)
                     {
-                        actor->face_location(dest->x,dest->y); // look at camp
+                        if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+                            static_cast<U6Actor *>(actor)->u6_face(u6_camp_dir[a], false); // [U6 orig] ds:2CFA (plan 102b)
+                        else
+                            actor->face_location(dest->x,dest->y); // look at camp
                         actor->delete_pathfinder();
                     }
                     else
@@ -967,7 +977,14 @@ void TimedRest::bard_play()
         if(party->get_actor(b)->get_obj_n() == OBJ_U6_MUSICIAN)
         {
             Actor *bard = party->get_actor(b);
-            bard->morph(OBJ_U6_MUSICIAN_PLAYING);
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && b < 8)
+            {
+                // [U6 orig] 0x3A1DD: the word becomes (w & 0xFC00) + 0x188 (the frame kept), then the facing to ds:2CFA[b]
+                static_cast<U6Actor *>(bard)->u6_set_type_keep_frame(OBJ_U6_MUSICIAN_PLAYING);
+                static_cast<U6Actor *>(bard)->u6_face(u6_camp_dir[b], false);
+            }
+            else
+                bard->morph(OBJ_U6_MUSICIAN_PLAYING);
             scroll->display_fmt_string("%s plays a tune.\n", bard->get_name());
             break;
         }
@@ -980,7 +997,14 @@ void TimedRest::sleep()
     for(int b=0; b<party->get_party_size(); b++)
         if(party->get_actor(b)->get_obj_n() == OBJ_U6_MUSICIAN_PLAYING)
         {
-            party->get_actor(b)->morph(OBJ_U6_MUSICIAN);
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && b < 8)
+            {
+                // [U6 orig] 0x3A1DD: back to (w & 0xFC00) + 0x182, then the facing to ds:2CFA[b]
+                static_cast<U6Actor *>(party->get_actor(b))->u6_set_type_keep_frame(OBJ_U6_MUSICIAN);
+                static_cast<U6Actor *>(party->get_actor(b))->u6_face(u6_camp_dir[b], false);
+            }
+            else
+                party->get_actor(b)->morph(OBJ_U6_MUSICIAN);
             if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
                 break; // [U6 orig] 0x3A1DD:167-173 restores only the first playing musician
         }

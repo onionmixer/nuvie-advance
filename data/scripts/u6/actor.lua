@@ -1334,23 +1334,18 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
      attacker_direction = (x_diff >= 0) and DIR_EAST or DIR_WEST
    end
 
+   -- [U6 orig] 0x2D13D (plan 102b): the axis direction above in the original numbering; a ship 0x19C takes its side
+   -- [U6 orig] towards a target along its axis (else it keeps its course, movement flags & 7); the direction goes into
+   -- [U6 orig] the movement flags, then the facing 0x263D4 with ds:17A3 = 0 (a ship or a silver serpent is not turned)
    local actor_obj_n = attacker.obj_n
-   --[[
-   if actor_obj_n == 0x19c then --ship
-
-      if(((*(&objlist_npc_movement_flags + actor_attacking) & 6 xor attacker_direction) & 2) == 0)
-      {
-         attacker_direction = attacker_direction xor 2;
-      }
-      else
-      {
-         attacker_direction = *(objlist_npc_movement_flags + actor_attacking) & 7;
-      }
+   local d8 = u6_orig_dir[attacker_direction]
+   if actor_obj_n == 0x19c then
+      local m = attacker.move_dir
+      if bit32.band(bit32.bxor(bit32.band(m, 6), d8), 2) == 0 then d8 = bit32.bxor(d8, 2) else d8 = m end
    end
---]]
-
-   if attacker.obj_n ~= 412 and actor_obj_n ~= 413 then --don't change direction for ship, silver serpent.
-      attacker.direction = attacker_direction
+   attacker.move_dir = d8
+   if actor_obj_n ~= 0x19c and actor_obj_n ~= 0x19d then
+      Actor.u6_face(attacker, d8, false)
    end
 
    if actor_obj_n >= 0x170 and actor_obj_n <= 0x174 then -- skeleton, mongbat

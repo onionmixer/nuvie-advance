@@ -117,6 +117,7 @@ Event::Event(Configuration *cfg) {
   u6_held_override = -1;
   u6_press_dir_input = u6_press_dir_pending = u6_dir_ref_set = false;
   u6_dir_ref_x = u6_dir_ref_y = 0;
+  u6_cursor_px = u6_cursor_py = 0x58;
   u6_inv_preset_actor = NULL;
   u6_inv_preset_obj = NULL;
   u6_drop_cmd = false;
@@ -681,8 +682,11 @@ bool Event::move(sint16 rel_x, sint16 rel_y) {
           break;
       }
       map_window->moveCursorRelative(rel_x, rel_y);
-      if (direction_selects_target && needs_dir)
+      if (direction_selects_target && needs_dir) {
+        if (!u6_in_dir_prompt()) // [U6 orig] a direction key taking a target: its square's top-left pixel (plan 102b)
+          u6_note_cursor_square(map_window->get_cursorCoord().x, map_window->get_cursorCoord().y, map_window->get_cursorCoord().z);
         select_direction(rel_x, rel_y);
+      }
       break;
     }
     default              :
@@ -740,19 +744,18 @@ bool Event::perform_talk(Actor *actor) {
     // always display name or look-string on failure
     scroll->display_string(actor->get_name());
     scroll->display_string("\n\nNo response\n");
-  } else if (game->get_converse()->start(actor))    // load and begin npc script
-  {
-    // try to use real name
-    scroll->display_string(actor->get_name());
-    scroll->display_string("\n");
-    // turn towards eachother
-    pc->face_actor(actor);
-    if (!actor->is_immobile())
-      actor->face_actor(pc);
-    return (true);
-  } else    // some actor that has no script
-  {
-    // always display look-string on failure
+  } else {
+    // [U6 orig] 0x20AD3: past the "No response" test the selected party member turns to the cursor pixel before the
+    // [U6 orig] script is loaded; the other actor is not turned (plan 102b; nuvie turned both towards each other)
+    u6_face_cursor();
+    if (game->get_converse()->start(actor))    // load and begin npc script
+    {
+      // try to use real name
+      scroll->display_string(actor->get_name());
+      scroll->display_string("\n");
+      return (true);
+    }
+    // some actor that has no script: always display look-string on failure
     scroll->display_string(actor_manager->look_actor(actor));
     scroll->display_string("\n");
     scroll->display_string("Funny, no response.\n");
@@ -1037,7 +1040,10 @@ bool Event::use(Obj *obj) {
   scroll->display_string(obj_manager->look_obj(obj));
   scroll->display_string("\n");
 
-  if (!usecode->has_usecode(obj)) {
+  bool usable = usecode->has_usecode(obj);
+  if (usable && obj->is_on_map())
+    u6_face_cursor(); // [U6 orig] 0x35809: a usable map record turns the selected member before the range test (plan 102b)
+  if (!usable) {
     scroll->display_string("\nNot usable\n");
     DEBUG(0, LEVEL_DEBUGGING, "Object %d:%d\n", obj->obj_n, obj->frame_n);
   } else if (!obj->is_in_inventory() && map_window->get_interface() == INTERFACE_NORMAL
@@ -1076,6 +1082,7 @@ bool Event::use(Actor *actor, uint16 x, uint16 y) {
     MapCoord player_loc = player->get_actor()->get_location();
     MapCoord target = MapCoord(x, y, player_loc.z);
 
+    u6_face_cursor(); // [U6 orig] 0x35809: a usable map record turns the selected member before the range test (plan 102b)
     if (player_loc.distance(target) > 1
         && map_window->get_interface() == INTERFACE_NORMAL) {
       scroll->display_string("\nOut of range!\n");
@@ -1914,7 +1921,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
   Actor *leader = player->get_actor();
   int cls = u6_move_stack_class(src->obj_n);
   uint16 qty = u6_inv_qty;
-  bool on_map_target = (loc != NULL);
+  (void)loc; // the map square picked (if any): the turn uses B6A3/B6A5 instead (plan 102b)
 
   if (!obj && !actor) {
     scroll->display_string("nobody.\n");
@@ -1968,8 +1975,9 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
       if (was_ring) // [U6 orig] 0x1E960: the owner loses invisibility whatever else it wears
         owner->set_invisible(false);
     }
-    if (on_map_target && (loc->x != leader->get_x() || loc->y != leader->get_y()))
-      leader->face_location(loc->x, loc->y); // approximates 0x146A9/0x263D4 (cursor pixel direction)
+    // [U6 orig] 0x3151B (Ghidra 3151B_FUN_2f69_1e8b.c:229-234): after the transfer or "yourself." the leader turns to B6A3/B6A5 - whatever the
+    // [U6 orig] target was picked with (plan 102b)
+    u6_face_cursor();
     player->subtract_movement_points(5);
     u6_move_inv_end(true);
     return;
@@ -2296,6 +2304,40 @@ sint8 Event::u6_press_dir(sint16 rx, sint16 ry) {
   return d;
 }
 
+/* [U6 orig] plan 102b: ds:B6A3/B6A5 are kept for the classic view of the original screen (the fixed 11x11 map whose
+ * centre square has pixel 0x58) */
+bool Event::u6_cursor_active() {
+  return game->get_game_type() == NUVIE_GAME_U6 && game->is_orig_style()
+      && map_window->get_interface() == INTERFACE_NORMAL;
+}
+
+// [U6 orig] a target taken with the keyboard: the square's top-left pixel (0x16399: (ds:0493 << 4, ds:0494 << 4) on
+// Enter, square * 16 for a direction key that selects)
+void Event::u6_note_cursor_square(uint16 x, uint16 y, uint8 z) {
+  if (!u6_cursor_active())
+    return;
+  sint16 vx = map_window->get_cur_x(), vy = map_window->get_cur_y();
+  u6_cursor_px = (sint16)(16 * WRAPPED_COORD(x - vx, z));
+  u6_cursor_py = (sint16)(16 * WRAPPED_COORD(y - vy, z));
+}
+
+// Move's "To " (0x3161D) and the other ds:04BE = 0 prompts (plan 49) ask for a direction, not a target
+bool Event::u6_in_dir_prompt() {
+  return u6_press_dir_input || (last_mode == PUSH_MODE && (push_obj || push_actor));
+}
+
+/* [U6 orig] Talk 0x20AD3, Look 0x302F7, Get 0x30F85, Move 0x3151B and Use 0x35809: d = 0x146A9(B6A5, B6A3) against
+ * the reference 0x58, 0x58 (Move changes it only after its first turn); d != -1 turns the selected party member
+ * through 0x263D4 (ds:17A3 = 0). Aboard a vehicle nothing (0x35785 and the vehicle's turn are not ported). */
+void Event::u6_face_cursor() {
+  Actor *a = player->get_actor();
+  if (!u6_cursor_active() || a == NULL || a->get_actor_num() == 0)
+    return;
+  sint8 d = u6_press_dir((sint16)(u6_cursor_px - 0x58), (sint16)(u6_cursor_py - 0x58));
+  if (d >= 0)
+    static_cast<U6Actor *>(a)->u6_face(d, false);
+}
+
 /* sub_x, sub_y: the drop pixel inside its square (0..15). [U6 orig] the Move sets the reference to the object's square
  * centre (0x3161D-0x31640: ((x - leader x) << 4) + 0x58, the leader's square being pixels 80..95 of the map, 0x15694),
  * and a map press during "To " gives 0x146A9 of the press against it (plan 37 1 / 6). The square delta takes no map
@@ -2428,8 +2470,7 @@ bool Event::u6_get(MapCoord coord) {
     scroll->display_prompt();
     return false;
   }
-  if (coord.x != leader->get_x() || coord.y != leader->get_y())
-    leader->face_location(coord.x, coord.y);
+  u6_face_cursor(); // [U6 orig] 0x30F85: 0x146A9(B6A5, B6A3) -> 0x263D4 before the name (plan 102b)
   scroll->display_string(obj_manager->look_obj(r, true)); // approximates 0x2FED1 + the name
   scroll->display_string("\n");
   if (abs((int)coord.x - (int)leader->get_x()) > 1 || abs((int)coord.y - (int)leader->get_y()) > 1) {
@@ -2800,8 +2841,7 @@ bool Event::pushFrom(MapCoord target) {
       endAction(true);
       return true;
     }
-    if (target.x != from.x || target.y != from.y)
-      player->get_actor()->face_location(target.x, target.y);
+    u6_face_cursor(); // [U6 orig] 0x315C1-0x315E7: 0x146A9(B6A5, B6A3) -> 0x263D4 (plan 102b)
     // [U6 orig] the "To " reference is the selected record's own square (0x31623-0x31640 from ds:6828[B6B3]), not the
     // pressed one (a large object's other square): mousecenter for the pointer, as select_target for the click (plan 40)
     MapCoord ref = push_actor ? push_actor->get_location() : MapCoord(push_obj->x, push_obj->y, push_obj->z);
@@ -4548,6 +4588,8 @@ void Event::multiuse(uint16 wx, uint16 wy) {
   else if (usecode->is_readable(obj)) {
     scroll->display_string("Look-", MSGSCROLL_NO_MAP_DISPLAY);
     set_mode(LOOK_MODE);
+    if (obj->is_on_map())
+      u6_face_cursor(); // [U6 orig] 0x302F7's turn (plan 102b)
     look(obj);
     endAction(false); // FIXME: should be in look()
   } else if (game->get_game_type() == NUVIE_GAME_U6
@@ -4591,8 +4633,11 @@ void Event::doAction() {
       doAction();
     } else if (input.select_from_inventory) // some redirection here...
       view_manager->get_inventory_view()->select_objAtCursor();
-    else
+    else {
+      if (!u6_in_dir_prompt()) // [U6 orig] Enter on the map cursor: (ds:0493 << 4, ds:0494 << 4) (plan 102b)
+        u6_note_cursor_square(map_window->get_cursorCoord().x, map_window->get_cursorCoord().y, map_window->get_cursorCoord().z);
       select_target(map_window->get_cursorCoord().x, map_window->get_cursorCoord().y, map_window->get_cursorCoord().z);
+    }
     // the above function will switch back to the previous mode that
     // started getting input, and call doAction() again, which should
     // eventually result in an endAction()
@@ -4610,6 +4655,10 @@ void Event::doAction() {
       view_manager->get_spell_view()->close_look();
       return;
     }
+    // [U6 orig] 0x302F7 turns the selected party member first, whatever is looked at (plan 102b; a target in an
+    // inventory turns it by the inventory pixel in the original - not ported, no turn)
+    if (input.type == EVENTINPUT_MAPCOORD || (input.type == EVENTINPUT_OBJECT && input.obj && input.obj->is_on_map()))
+      u6_face_cursor();
     if (input.type == EVENTINPUT_OBJECT && input.obj && (!input.obj->is_on_map()
         || (!(input.obj->status & OBJ_STATUS_INVISIBLE)
             && !map_window->tile_is_black(input.obj->x,

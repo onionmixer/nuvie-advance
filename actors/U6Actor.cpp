@@ -559,7 +559,8 @@ void U6Actor::u6_walk_frame_from_frame()
  * (U6ObjListBridge::actor_face): this actor's frame and movement flags (walk phase bit 7) and its own body objects
  * take the model's values; nuvie's direction / walk_frame follow from the frame (a type without an original branch
  * keeps its frame, only nuvie's direction is resolved for the Lua that reads it); a seated frame (people, & 3 == 3,
- * only made on a chair / throne) stops the idle animation as sit_on_chair does. Without the shadow: the old rule. */
+ * only made on a chair / throne) stops the idle animation as sit_on_chair does. Without the shadow: the old rule where
+ * the original changes something. */
 void U6Actor::u6_face(sint8 dir8, bool stepped)
 {
  static const sint8 dx8[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy8[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };   // ds:1A2 / ds:1AA
@@ -569,7 +570,12 @@ void U6Actor::u6_face(sint8 dir8, bool stepped)
  U6ObjListBridge *bridge = U6ObjListBridge::get();
  if(bridge->actor_face(this, dir8, stepped, &f, &mf) == 0)
  {
-   Actor::set_direction(dx8[dir8], dy8[dir8]);
+   // the old rule only where the original facing changes something (plan 102b): a type without an original branch
+   // keeps its frame (nuvie's direction is resolved for the Lua), two-tile creatures and the ship turn only after a step
+   if(u6_face_direction(obj_n, frame_n) < 0 && obj_n != 0x164)
+     direction = (uint8)U6Facing::Facing::resolve(direction, dir8);
+   else if(stepped || (obj_n < 0x1AA && obj_n != 0x19C))
+     Actor::set_direction(dx8[dir8], dy8[dir8]);
    return;
  }
  frame_n = f;
@@ -585,6 +591,12 @@ void U6Actor::u6_face(sint8 dir8, bool stepped)
  else if(d < 0)
    direction = (uint8)U6Facing::Facing::resolve(direction, dir8);
  bridge->actor_face_check(this);
+}
+
+void U6Actor::u6_set_type_keep_frame(uint16 t)
+{
+ obj_n = t;
+ actor_type = get_actor_type(t);
 }
 
 void U6Actor::face_location(uint16 lx, uint16 ly)
