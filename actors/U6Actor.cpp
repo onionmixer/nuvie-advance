@@ -1981,3 +1981,170 @@ uint8 U6Actor::get_hp_text_color()
 
   return hp_text_color;
 }
+
+// ---- plan 99: what one attack spends ------------------------------------------------------------------------
+/* [U6 orig] ranged_projectile 0x2BB89's weapon jump table (0x2BD86-0x2C0D1, pathfinder/U6Combat.h), run after the
+ * projectile and before the damage. While the shadow list is active its model decides (the original's record order)
+ * and the bridge makes the same changes to nuvie's objects; otherwise the same rules run on nuvie's inventory list
+ * order, which can pick another record of the same type and cannot tell state 0x08 from 0x10. The end square is
+ * nuvie's impact square (the original's projectile engine is not ported: reverse/notes/projectile.md); its raw target
+ * ds:EC9E is approximated by a visible actor whose own square it is (0x2B8E1's other conditions are not modelled). */
+static int u6_spend_class(Obj *o) { return U6ObjList::Mem::stack_class(o->obj_n | (o->frame_n << 10)); }
+static int u6_spend_units(Obj *o) { int c = u6_spend_class(o); return c == 4 ? o->qty : c == 2 ? (o->qty & 0xFF) : 1; }
+
+static void u6_spend_delete(Obj *o)
+{
+    Game::get_game()->get_obj_manager()->unlink_from_engine(o);
+    delete_obj(o);
+}
+
+static void u6_spend_collect(U6LList *l, uint16 t, std::vector<Obj *> &out)
+{
+    for(U6Link *k = l ? l->start() : NULL; k; k = k->next)
+    {
+        Obj *o = (Obj *)k->data;
+        if(o->obj_n == t)
+            out.push_back(o);
+        if(o->container)
+            u6_spend_collect(o->container, t, out);
+    }
+}
+
+// 0x1B8B8(need, t, A) with quality 0 (any): the whole inventory, first match first; a used-up record goes and the
+// rest comes from the next one; class 2 counts in the low byte
+static void u6_spend_subtract(Actor *a, uint16 t, int need)
+{
+    std::vector<Obj *> objs;
+    u6_spend_collect(a->get_inventory_list(), t, objs);
+    for(size_t i = 0; i < objs.size(); i++)
+    {
+        Obj *o = objs[i];
+        int u = u6_spend_units(o);
+        if(need < u)
+        {
+            int c = u6_spend_class(o);
+            if(c == 4) o->qty = (o->qty - need) & 0xFFFF;
+            else if(c == 2) o->qty = (o->qty & 0xFF00) | (((o->qty & 0xFF) - need) & 0xFF);
+            return;
+        }
+        need -= u;
+        u6_spend_delete(o);
+    }
+}
+
+static int u6_terrain_flags1(uint8 z, uint16 y, uint16 x, int *tile)
+{
+    *tile = u6_terrain_tile(z, y, x);
+    Tile *tl = Game::get_game()->get_tile_manager()->get_original_tile(*tile);
+    return tl ? tl->flags1 : 0;
+}
+
+bool u6_attack_spend(Actor *attacker, Obj *weapon, uint16 x, uint16 y, int rnd, Actor **sleep_target, bool *vanished)
+{
+    *sleep_target = NULL;
+    *vanished = false;
+    Game *game = Game::get_game();
+    ActorManager *am = game->get_actor_manager();
+    ObjManager *om = game->get_obj_manager();
+    uint8 z = attacker->get_z();
+    Actor *end = am->get_actor(x, y, z, false);
+    int ec9e = (end && !end->is_invisible()) ? end->get_actor_num() : -1;
+    int st = -1;
+    if(U6ObjListBridge::get()->attack_spend(attacker, weapon, x, y, ec9e, rnd, &st, vanished))
+    {
+        if(st >= 0)
+            *sleep_target = am->get_actor((uint8)st);
+        return true;
+    }
+    uint16 t = weapon->obj_n;
+    U6LList *inv = attacker->get_inventory_list();
+    if(t == 0x29 || t == 0x2A || t == 0x32 || t == 0x36)                 // 0x2BDCF: the first direct arrow / bolt record
+    {
+        uint16 ammo = (t == 0x29 || t == 0x36) ? 0x37 : 0x38;
+        int n = t == 0x32 ? 3 : 1;
+        for(U6Link *k = inv ? inv->start() : NULL; k; k = k->next)
+        {
+            Obj *o = (Obj *)k->data;
+            if(o->obj_n != ammo)
+                continue;
+            int lo = o->qty & 0xFF;
+            if(lo > n) o->qty = (o->qty & 0xFF00) | (lo - n);
+            else u6_spend_delete(o);                                     // count byte <= n: the whole record
+            break;
+        }
+    }
+    else if(t >= 0x24 && t <= 0x26)                                      // 0x2BE51: spear, throwing axe, dagger
+    {
+        int dx = abs((sint16)(x - attacker->get_x())), dy = abs((sint16)(y - attacker->get_y()));
+        if(dx > 1 || dy > 1)
+        {
+            Obj *r = NULL;
+            for(U6Link *k = inv ? inv->start() : NULL; k && !r; k = k->next)
+                if(((Obj *)k->data)->obj_n == t && !((Obj *)k->data)->is_readied())
+                    r = (Obj *)k->data;
+            if(!r)
+                r = weapon;
+            if(ec9e >= 0)
+                u6_spend_delete(r);                                      // it reached an actor: gone
+            else
+            {
+                int tile, f = u6_terrain_flags1(z, y, x, &tile);
+                bool sink = ((f & 1) && (f & 2)) || (tile >= 0xFC && tile <= 0xFF);
+                if(sink && !om->get_obj(x, y, z) && !am->get_actor(x, y, z))
+                    u6_spend_delete(r);
+                else
+                {
+                    om->moveto_map(r, MapCoord(x, y, z));
+                    r->status |= OBJ_STATUS_OK_TO_TAKE;
+                }
+            }
+        }
+    }
+    else if(t == 0x53)                                                   // 0x2BF9B: oil
+    {
+        u6_spend_subtract(attacker, 0x53, 1);
+        int tile, f = u6_terrain_flags1(z, y, x, &tile);
+        if(!(f & 1))
+        {
+            Obj *n = new_obj(0x13D, 0, x, y, z);                         // fire field, 0x1A867(z, y, x, 0, 0x20, 0x13D)
+            n->qty = 0; n->quality = 0;
+            n->status |= OBJ_STATUS_TEMPORARY;
+            om->add_obj(n, true);
+        }
+    }
+    else if(t == 0x5B)                                                   // 0x2C04C: spent with or without a target
+    {
+        u6_spend_subtract(attacker, 0x5B, 1);
+        if(ec9e >= 0)
+            *sleep_target = end;
+    }
+    else if(t == 0x4F || t == 0x50)                                      // 0x2C075: 0x3B8F9(100, 1) == 37
+    {
+        if(rnd == 37)
+        {
+            u6_spend_delete(weapon);
+            *vanished = true;
+        }
+    }
+    return true;
+}
+
+/* [U6 orig] 0x2D753: the glass sword is deleted (0x1AC65) after its hit */
+void u6_attack_destroy(Actor *attacker, Obj *weapon)
+{
+    if(!U6ObjListBridge::get()->attack_destroy(attacker, weapon))
+        u6_spend_delete(weapon);
+}
+
+/* [U6 orig] 0x2D19A-0x2D1DB: a bow / crossbow attacks only with a direct arrow / bolt record (not one in a bag) */
+bool u6_attack_has_ammo(Actor *attacker, uint16 type)
+{
+    int r = U6ObjListBridge::get()->attack_has_ammo(attacker, type);
+    if(r >= 0)
+        return r != 0;
+    U6LList *inv = attacker->get_inventory_list();
+    for(U6Link *k = inv ? inv->start() : NULL; k; k = k->next)
+        if(((Obj *)k->data)->obj_n == type)
+            return true;
+    return false;
+}

@@ -570,6 +570,14 @@ public:
     {
         if(r < 0) return true;
         last_spilled = -1;
+        // [U6 orig] 0x1AC7D-0x1AC9A (plan 99): deleting a record inside the inventory the status view shows makes
+        // that view redraw - before the 0x19C return
+        if(dat04c0 == 0x92)
+        {
+            int k = dat04b3 & 0xFFFF;
+            if(k < 16) { if(is_desc(roster[k], r)) dat033a = 1; }
+            else uninit++;
+        }
         int t = objw[r] & 0x3FF;
         if(t == 0x19C) return true;
         if(r < 0x100)
@@ -869,7 +877,8 @@ public:
         for(int c = nxt[r]; c >= 0; c = nxt[c])
         {
             if((flags[c] & 0x18) == 0) return -1;
-            if(w0(c) == (par & 0xFFFF)) return c;
+            // [U6 orig] 0x19D86-0x19DAB (plan 99): with ds:0656 set only unreadied records (0x10 / 0x08) count
+            if(w0(c) == (par & 0xFFFF) && (dat0656 == 0 || (flags[c] & 0x18) == 0x10 || (flags[c] & 0x18) == 8)) return c;
         }
         return -1;
     }
@@ -926,11 +935,12 @@ public:
         int q = s16(qword) >> 8, cls = stack_class(t);   // sar: a quality >= 0x80 is negative and never equals the stored byte
         int need = cls == 4 ? qword : (qword & 0xFF);
         int r = first_child(par);
+        bool changed = false;
         for(;;)
         {
             for(;;)
             {
-                if(r < 0 || (flags[r] & 0x18) == 0 || !is_desc(par, r)) return r;
+                if(r < 0 || (flags[r] & 0x18) == 0 || !is_desc(par, r)) { subtract_033a(changed, par); return r; }
                 if((objw[r] & 0x3FF) == t && (cls == 4 || q == 0 || (qty[r] >> 8) == q)) break;
                 r = nxt[r];
             }
@@ -939,11 +949,22 @@ public:
             need = (need - u) & 0xFFFF;
             int nx = nxt[r];
             del(r);
+            changed = true;
             r = nx;
         }
         if(cls == 4) qty[r] = (qty[r] - need) & 0xFFFF;
         else if(cls == 2) qty[r] = (qty[r] & 0xFF00) | (((qty[r] & 0xFF) - need) & 0xFF);
+        subtract_033a(true, par);
         return r;
+    }
+    // [U6 orig] 0x1B9C1-0x1B9DE (plan 99): after a change, the owner being the roster member the status view shows
+    // (a plain comparison, not 0x1B1EE) makes that view redraw
+    void subtract_033a(bool changed, int par)
+    {
+        if(!changed || dat04c0 != 0x92) return;
+        int k = dat04b3 & 0xFFFF;
+        if(k < 16) { if(roster[k] == (par & 0xFFFF)) dat033a = 1; }
+        else uninit++;
     }
     int create_dispatch(int qword, int frame, int t, const uint8_t pos3[3], int fl)   // 0x1A80C
     {

@@ -25,6 +25,7 @@
 #include "U6misc.h"
 
 #include "ScriptActor.h"
+#include "U6Actor.h"
 #include "Player.h"
 #include "Game.h"
 #include "Effect.h"
@@ -138,6 +139,9 @@ static int nscript_actor_resurrect(lua_State *L);
 static int nscript_actor_inv_add_obj(lua_State *L);
 static int nscript_actor_inv_remove_obj(lua_State *L);
 static int nscript_actor_inv_remove_obj_qty(lua_State *L);
+static int nscript_actor_u6_attack_spend(lua_State *L);
+static int nscript_actor_u6_attack_destroy(lua_State *L);
+static int nscript_actor_u6_has_ammo(lua_State *L);
 static int nscript_actor_inv_get_readied_obj_n(lua_State *L);
 static int nscript_actor_inv_ready_obj(lua_State *L);
 static int nscript_actor_inv_unready_obj(lua_State *L);
@@ -177,6 +181,9 @@ static const struct luaL_Reg nscript_actorlib_f[] =
    { "inv_add_obj", nscript_actor_inv_add_obj },
    { "inv_remove_obj", nscript_actor_inv_remove_obj },
    { "inv_remove_obj_qty", nscript_actor_inv_remove_obj_qty },
+   { "u6_attack_spend", nscript_actor_u6_attack_spend },
+   { "u6_attack_destroy", nscript_actor_u6_attack_destroy },
+   { "u6_has_ammo", nscript_actor_u6_has_ammo },
    { "inv_get_readied_obj_n", nscript_actor_inv_get_readied_obj_n },
    { "inv_ready_obj", nscript_actor_inv_ready_obj },
    { "inv_unready_obj", nscript_actor_inv_unready_obj },
@@ -1641,6 +1648,78 @@ static int nscript_actor_inv_remove_obj_qty(lua_State *L)
    
    lua_pushinteger(L, actor->inventory_del_object(obj_n, qty, 0));
    
+   return 1;
+}
+
+/***
+[U6 orig] plan 99: what a ranged attack spends - ranged_projectile 0x2BB89's weapon jump table (arrows / bolts,
+thrown weapons, oil, Zu Ylem, wands) after the projectile, before the damage
+@function Actor.u6_attack_spend
+@tparam Actor attacker
+@tparam Obj weapon (anything else, e.g. the attacker itself, spends nothing)
+@int x the end square
+@int y
+@int rnd the wand's draw random(1, 100), 0 for other weapons
+@treturn Actor|nil the actor Zu Ylem puts to sleep (the raw target of the end square)
+@treturn bool a wand has vanished
+@within Actor
+ */
+static int nscript_actor_u6_attack_spend(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   if(actor == NULL)
+      return 0;
+   Obj **s_obj = (Obj **)luaL_testudata(L, 2, "nuvie.Obj");
+   if(s_obj == NULL || *s_obj == NULL)
+   {
+      lua_pushnil(L);
+      lua_pushboolean(L, false);
+      return 2;
+   }
+   uint16 x = (uint16)luaL_checkinteger(L, 3);
+   uint16 y = (uint16)luaL_checkinteger(L, 4);
+   int rnd = (int)luaL_optinteger(L, 5, 0);
+   Actor *sleep_target = NULL;
+   bool vanished = false;
+   u6_attack_spend(actor, *s_obj, x, y, rnd, &sleep_target, &vanished);
+   if(sleep_target == NULL || nscript_new_actor_var(L, sleep_target->get_actor_num()) == false)
+      lua_pushnil(L);
+   lua_pushboolean(L, vanished);
+   return 2;
+}
+
+/***
+[U6 orig] plan 99: the glass sword shatters after its hit (0x1AC65 of the weapon record)
+@function Actor.u6_attack_destroy
+@tparam Actor attacker
+@tparam Obj weapon
+@within Actor
+ */
+static int nscript_actor_u6_attack_destroy(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   if(actor == NULL)
+      return 0;
+   Obj **s_obj = (Obj **)luaL_checkudata(L, 2, "nuvie.Obj");
+   if(*s_obj)
+      u6_attack_destroy(actor, *s_obj);
+   return 0;
+}
+
+/***
+[U6 orig] plan 99: attack_with_weapon's gate 0x19FA2(-1, type, A) - a direct arrow / bolt record (not one in a bag)
+@function Actor.u6_has_ammo
+@tparam Actor attacker
+@int obj_n
+@treturn bool
+@within Actor
+ */
+static int nscript_actor_u6_has_ammo(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   if(actor == NULL)
+      return 0;
+   lua_pushboolean(L, u6_attack_has_ammo(actor, (uint16)luaL_checkinteger(L, 2)));
    return 1;
 }
 

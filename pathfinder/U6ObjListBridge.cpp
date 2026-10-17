@@ -14,6 +14,8 @@
 #include "ActorManager.h"
 #include "U6objects.h"
 #include "U6ObjListBridge.h"
+#include "ObjManager.h"
+#include "Map.h"
 #include <algorithm>
 #include <list>
 
@@ -1411,4 +1413,196 @@ void U6ObjListBridge::cmd_unready_end(Obj *src)
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST unready: record %d type %x holder %d flags %x\n", r, m->objw[r] & 0x3FF, cmd_owner, m->flags[r]);
     verify();
+}
+
+// ---- plan 99: what one attack spends -------------------------------------------------------------------------
+
+// [U6 orig] 0x18C09 map_tile_at(z, y, x): the terrain tile byte (objects play no part)
+int u6_terrain_tile(int z, int y, int x)
+{
+    Map *map = Game::get_game()->get_game_map();
+    z &= 0xFFFF;
+    if(!map || z > 5)
+        return 0;
+    int w = map->get_width((uint8)z);
+    unsigned char *d = map->get_map_data((uint8)z);
+    if(!d || w <= 0)
+        return 0;
+    return d[(y & (w - 1)) * w + (x & (w - 1))];
+}
+
+namespace {
+struct SpendCallbacks : public U6Combat::Callbacks
+{
+    int rnd, sleep_target;
+    bool vanished;
+    SpendCallbacks(int r) : rnd(r), sleep_target(-1), vanished(false) {}
+    int map_tile(int z, int y, int x) { return u6_terrain_tile(z, y, x); }
+    int random(int, int) { return rnd; }                 // the wand's draw, made by the Lua caller
+    void sleep(int target, int) { sleep_target = target; }
+    void message(int, int, int) { vanished = true; }    // "A %s has vanished!\n" (printed by the Lua caller)
+    void render() {}
+};
+}
+
+/* the records below the attacker must be nuvie's objects with the same type, frame and count: the decisions below
+ * read them (a partial decrement elsewhere changes a count without any hook) */
+bool U6ObjListBridge::attack_check_payload(int a)
+{
+    char b[200];
+    for(int c = m->first_child(a); c >= 0 && (m->flags[c] & 0x18) != 0 && m->is_desc(a, c); c = m->nxt[c])
+    {
+        Obj *o = rec_obj[c];
+        if(!o)
+            { snprintf(b, sizeof(b), "attack: record %d (type %x) under actor %d has no object", c, m->objw[c] & 0x3FF, a); stop(b); return false; }
+        int cls = U6ObjList::Mem::stack_class(m->objw[c]);
+        int mu = cls == 4 ? m->qty[c] : cls == 2 ? (m->qty[c] & 0xFF) : 1;
+        int nu = cls == 4 ? o->qty : cls == 2 ? (o->qty & 0xFF) : 1;
+        if((m->objw[c] & 0x3FF) != o->obj_n || (m->objw[c] >> 10) != o->frame_n || mu != nu)
+            { snprintf(b, sizeof(b), "attack: record %d word %x count %d, nuvie object type %x frame %d count %d", c, m->objw[c], mu, o->obj_n, o->frame_n, nu); stop(b); return false; }
+    }
+    return true;
+}
+
+/* the model's changes, in order, on nuvie's objects; then the bindings, the payloads and verify() */
+void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const char *what)
+{
+    ObjManager *om = Game::get_game()->get_obj_manager();
+    std::vector<Obj *> objs;
+    for(size_t i = 0; i < acts.size(); i++)
+        objs.push_back(acts[i].kind != U6Combat::ACT_CREATE ? record_obj(acts[i].r) : NULL);   // before any rebinding
+    std::vector<std::pair<int, Obj *> > created;
+    std::vector<Obj *> deleted;
+    char b[220];
+    b[0] = 0;
+    cmd_on = true;
+    cmd_destroyed.clear();
+    txn_begin(U6OL_COMMAND);
+    for(size_t i = 0; i < acts.size() && !b[0]; i++)
+    {
+        const U6Combat::Act &a = acts[i];
+        Obj *o = objs[i];
+        if(a.kind != U6Combat::ACT_CREATE && !o)
+        {
+            snprintf(b, sizeof(b), "%s: model record %d has no object", what, a.r);
+            break;
+        }
+        switch(a.kind)
+        {
+        case U6Combat::ACT_QTY:
+            if(U6ObjList::Mem::stack_class(o->obj_n | (o->frame_n << 10)) == 4) o->qty = a.w & 0xFFFF;
+            else o->qty = (o->qty & 0xFF00) | (a.w & 0xFF);             // [U6 orig] the count byte only
+            break;
+        case U6Combat::ACT_DEL:
+            om->unlink_from_engine(o);
+            deleted.push_back(o);
+            delete_obj(o);                                               // (a Lua-held object is freed by the script engine)
+            break;
+        case U6Combat::ACT_RELOC:
+            om->moveto_map(o, MapCoord(a.x, a.y, a.z));                  // the same object: identity and temporary bit kept
+            break;
+        case U6Combat::ACT_TAKE:
+            o->status |= OBJ_STATUS_OK_TO_TAKE;
+            break;
+        case U6Combat::ACT_CREATE:
+        {
+            Obj *n = new_obj(a.w & 0x3FF, (a.w >> 10) & 0x3F, a.x, a.y, a.z);
+            n->qty = 0; n->quality = 0;
+            n->status |= OBJ_STATUS_TEMPORARY;                         // [U6 orig] 0x1A867 flags | 0x20
+            om->add_obj(n, true);
+            created.push_back(std::make_pair(a.r, n));
+            break;
+        }
+        }
+    }
+    txn_end();
+    cmd_on = false;
+    if(b[0])
+        { stop(b); return; }
+    std::vector<Obj *> got;
+    for(size_t i = 0; i < cmd_destroyed.size(); i++)
+        got.push_back(cmd_destroyed[i].first);
+    std::sort(got.begin(), got.end()); std::sort(deleted.begin(), deleted.end());
+    if(got != deleted)
+        { snprintf(b, sizeof(b), "%s: nuvie destroyed %d objects, the model deleted %d", what, (int)got.size(), (int)deleted.size()); stop(b); return; }
+    bind_events();                                                       // deleted records first (one may be reused below)
+    for(size_t i = 0; i < created.size(); i++)
+        bind(created[i].first, created[i].second);
+    for(size_t i = 0; i < acts.size(); i++)
+    {
+        const U6Combat::Act &a = acts[i];
+        if(a.kind == U6Combat::ACT_DEL || m->objw[a.r] == 0)
+            continue;
+        Obj *o = record_obj(a.r);
+        if(!o)
+            { snprintf(b, sizeof(b), "%s: record %d lost its object", what, a.r); stop(b); return; }
+        int cls = U6ObjList::Mem::stack_class(m->objw[a.r]);
+        int mu = cls == 4 ? m->qty[a.r] : cls == 2 ? (m->qty[a.r] & 0xFF) : 1;
+        int nu = cls == 4 ? o->qty : cls == 2 ? (o->qty & 0xFF) : 1;
+        bool bits = (a.kind != U6Combat::ACT_TAKE || ((m->flags[a.r] & 1) != 0) == ((o->status & OBJ_STATUS_OK_TO_TAKE) != 0))
+                    && (a.kind != U6Combat::ACT_CREATE || ((m->flags[a.r] & 0x20) != 0) == ((o->status & OBJ_STATUS_TEMPORARY) != 0));
+        if((m->objw[a.r] & 0x3FF) != o->obj_n || (m->objw[a.r] >> 10) != o->frame_n || mu != nu || !bits)
+            { snprintf(b, sizeof(b), "%s: result differs (model record %d word %x count %d flags %x; nuvie type %x frame %d count %d status %x)", what, a.r, m->objw[a.r], mu, m->flags[a.r], o->obj_n, o->frame_n, nu, o->status); stop(b); return; }
+    }
+    if(getenv("U6_OBJLIST_TRACE"))
+        for(size_t i = 0; i < acts.size(); i++)
+            fprintf(stderr, "U6OBJLIST %s: act %d record %d\n", what, acts[i].kind, acts[i].r);
+    verify();
+}
+
+/* [U6 orig] 0x2BD86-0x2C0D1 (plan 99) */
+bool U6ObjListBridge::attack_spend(Actor *attacker, Obj *weapon, int ox, int oy, int ec9e, int rnd, int *sleep_target, bool *vanished)
+{
+    *sleep_target = -1;
+    *vanished = false;
+    if(!shadow)
+        return false;
+    if(cmd_on)
+        { stop("attack: inside another command"); return false; }
+    int a = attacker->get_actor_num(), wr = obj_record(weapon);
+    if(wr < 0)
+        { stop("attack: the weapon has no record"); return false; }
+    if(!attack_check_payload(a))
+        return false;
+    U6Combat::State s;
+    SpendCallbacks cb(rnd);
+    s.m = m; s.z = m->level; s.cb = &cb;
+    U6Combat::ranged_effect(s, wr, a, oy, ox, ox, oy, ec9e);       // nuvie's end square is both *x / *y and EBFE / EC00
+    if(s.complex)
+        { stop("attack: a record the original deletes holds others (the spill is not translated)"); return false; }
+    if(model_broken())
+        { stop("attack: undefined behaviour in the model"); return false; }
+    *sleep_target = cb.sleep_target;
+    *vanished = cb.vanished;
+    attack_apply(s.acts, "attack");
+    return true;
+}
+
+/* [U6 orig] 0x2D753 (the glass sword): 0x1AC65(weapon) */
+bool U6ObjListBridge::attack_destroy(Actor *attacker, Obj *weapon)
+{
+    if(!shadow)
+        return false;
+    if(cmd_on)
+        { stop("attack: inside another command"); return false; }
+    int wr = obj_record(weapon);
+    if(wr < 0)
+        { stop("attack: the weapon has no record"); return false; }
+    U6Combat::State s;
+    s.m = m;
+    U6Combat::del_listed(s, wr);
+    if(s.complex)
+        { stop("attack: a record the original deletes holds others (the spill is not translated)"); return false; }
+    if(model_broken())
+        { stop("attack: undefined behaviour in the model"); return false; }
+    (void)attacker;
+    attack_apply(s.acts, "attack destroy");
+    return true;
+}
+
+int U6ObjListBridge::attack_has_ammo(Actor *attacker, uint16 type)
+{
+    if(!shadow)
+        return -1;
+    return U6Combat::has_ammo(*m, type, attacker->get_actor_num()) ? 1 : 0;
 }

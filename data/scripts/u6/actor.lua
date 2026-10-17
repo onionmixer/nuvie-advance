@@ -668,6 +668,10 @@ end
       [80] = 7, -- fire wand
    }
 
+-- [U6 orig] 0x2D33F-0x2D36F: the weapons that are ranged at any distance (plan 99)
+g_u6_ranged_weapon = { [0x21] = true, [0x25] = true, [0x29] = true, [0x2a] = true, [0x31] = true, [0x53] = true,
+                       [0x32] = true, [0x5b] = true, [0x4f] = true, [0x50] = true }
+
 local projectile_weapon_tbl = 
 {
 --obj_n = {tile_num, initial_tile_rotation, speed, rotation_amount}
@@ -1254,17 +1258,19 @@ return true
 end
 
 --check for arrows or bolts if attacking with a bow or crossbow
+-- [U6 orig] attack_with_weapon 0x2D19A-0x2D1DB: 0x19FA2(-1, 0x37 / 0x38, attacker) - a direct arrow / bolt record of
+-- [U6 orig] the attacker (one in a bag does not count; the count is not looked at) (plan 99)
 function out_of_ammo(attacker, weapon, print_message)
 
    local weapon_obj_n = weapon.obj_n
 
-   if (weapon_obj_n == 41 or weapon_obj_n == 54) and Actor.inv_has_obj_n(attacker, 55) == false then --bow, magic bow, arrows
+   if (weapon_obj_n == 41 or weapon_obj_n == 54) and Actor.u6_has_ammo(attacker, 55) == false then --bow, magic bow, arrows
       if(print_message) then
          print("Out of arrows!\n")
       end
       return true --no arrows, bail out
    end
-   if (weapon_obj_n == 42 or weapon_obj_n == 50) and Actor.inv_has_obj_n(attacker, 56) == false then --crossbow, triple crossbow, bolts
+   if (weapon_obj_n == 42 or weapon_obj_n == 50) and Actor.u6_has_ammo(attacker, 56) == false then --crossbow, triple crossbow, bolts
       if(print_message) then
          print("Out of bolts!\n")
       end
@@ -1345,8 +1351,11 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
    
    local is_range_weapon = false
 
+   -- [U6 orig] attack_with_weapon 0x2D310-0x2D376 (plan 99): ranged when the target square is not next to the attacker
+   -- [U6 orig] or the weapon is a sling, throwing axe, bow, crossbow, boomerang, oil, triple crossbow, Zu Ylem or a wand.
+   -- [U6 orig] An adjacent spear, dagger, magic bow or ship is a melee attack (nuvie used projectile_weapon_tbl here).
    if weapon_obj_n ~= 40 and weapon_obj_n ~= 47 then -- morning star, halberd
-      if abs(x_diff) > 1 or abs(y_diff) > 1 or projectile_weapon_tbl[weapon_obj_n] ~= nil then
+      if abs(x_diff) > 1 or abs(y_diff) > 1 or g_u6_ranged_weapon[weapon_obj_n] == true then
          is_range_weapon = true
          if combat_range_check_target(attacker) == false then return 1 end
       end
@@ -1521,8 +1530,9 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
          end
       
          if weapon_obj_n == 0x30 then
+            -- [U6 orig] 0x2D741-0x2D758: the damage, the message, then 0x1AC65(weapon) (plan 99)
             print("Thy sword hath shattered!\n")
-            Actor.inv_remove_obj(attacker, weapon)
+            Actor.u6_attack_destroy(attacker, weapon)
          end
       end
       
@@ -1559,54 +1569,20 @@ function combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, 
       projectile(projectile_weapon_tbl[weapon_obj_n][1], attacker.x, attacker.y, target_x, target_y, projectile_weapon_tbl[weapon_obj_n][3], projectile_weapon_tbl[weapon_obj_n][4])
    end
     
-   if weapon_obj_n == 0x5b then
-      --Zu Ylem
-      if foe ~= nil and foe.obj_n ~= 0 then
-         Actor.inv_remove_obj_qty(attacker, 0x5b, 1)
-         spell_put_actor_to_sleep(attacker, foe)
-      end
-   elseif weapon_obj_n == 0x4f or weapon_obj_n == 0x50 then
-      --lightning wand, fire wand
-      if random(1, 100) == 37 then
-      	Actor.inv_remove_obj(attacker, weapon)
-      	print("A wand has vanished!\n")
-      end
-   elseif weapon_obj_n == 0x53 then
-      --flask of oil
-
-      Actor.inv_remove_obj_qty(attacker, 0x53, 1)
-                  
-      if map_is_water(target_x,target_y,target_z) == false then
-	      local obj = Obj.new(317); --fire field
-          obj.temporary = true
-	      Obj.moveToMap(obj, target_x, target_y, target_z)
-      end
-      
-   elseif weapon_obj_n == 0x24 or weapon_obj_n == 0x25 or weapon_obj_n == 0x26 then
-      --spear, throwing axe, dagger
-
-      if Actor.inv_remove_obj_qty(attacker, weapon_obj_n, 1) == 1 and map_is_water(target_x,target_y,target_z) == false then
-	      local obj = Obj.new(weapon_obj_n);
-	      obj.ok_to_take = true
-	      obj.temporary = true
-		  Obj.moveToMap(obj, target_x, target_y, target_z)
-	  end
-      	      
-   elseif weapon_obj_n == 0x29 or weapon_obj_n == 0x2a or weapon_obj_n == 0x32 or weapon_obj_n == 0x36 then
-      --bow, crossbow, triple crossbow, magic bow
-      local projectile_obj = nil
-      if weapon_obj_n == 0x29 or weapon_obj_n == 0x36 then --bow, magic bow
-      	projectile_obj = 0x37 --arrow
-      else
-      	projectile_obj = 0x38 --bolt
-      end
-      
-      local qty = 1
-      if weapon_obj_n == 0x32 then -- triple crossbow
-      	qty = 3
-      end
-      
-      Actor.inv_remove_obj_qty(attacker, projectile_obj, qty)
+   -- [U6 orig] ranged_projectile 0x2BB89's weapon jump table 0x2BD86-0x2C0D1 (plan 99, pathfinder/U6Combat.h): arrows /
+   -- [U6 orig] bolts, the thrown weapon, oil and its fire field, Zu Ylem, the wands; the end square is nuvie's impact
+   -- [U6 orig] square. The wand's draw (0x3B8F9(100, 1) == 37) is made here, for wands only, as before.
+   local rnd = 0
+   if weapon_obj_n == 0x4f or weapon_obj_n == 0x50 then --lightning wand, fire wand
+      rnd = random(1, 100)
+   end
+   local sleep_target, vanished = Actor.u6_attack_spend(attacker, weapon, target_x, target_y, rnd)
+   if weapon_obj_n == 0x5b and sleep_target ~= nil then
+      --Zu Ylem: spent with or without a target; the raw target of the end square sleeps
+      spell_put_actor_to_sleep(attacker, sleep_target)
+   end
+   if vanished then
+      print("A wand has vanished!\n")
    end
    
    return 1

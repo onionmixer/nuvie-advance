@@ -11,6 +11,7 @@
 #include "nuvieDefs.h"
 #include "U6ObjList.h"
 #include "U6CanMoveTo.h"
+#include "U6Combat.h"
 
 class Obj;
 class NuvieIO;
@@ -105,6 +106,13 @@ public:
     void cmd_ready_torch_end(Obj *src, Obj *t, bool readied);
     bool cmd_unready_torch_check(Obj *src, Actor *holder);
     void cmd_unready_torch_end(Obj *src, bool lit);
+    // [U6 orig] plan 99: what one attack spends (pathfinder/U6Combat.h). The model decides first (the weapon jump table
+    // of 0x2BB89 / 0x1AC65 for the glass sword and the wands) and the same changes are made to nuvie's objects inside a
+    // command transaction. false: no shadow, or the model cannot decide (then nothing has been changed and the caller
+    // applies the rules to its own objects). ec9e = the raw target of the end square (an actor number, or -1).
+    bool attack_spend(Actor *attacker, Obj *weapon, int ox, int oy, int ec9e, int rnd, int *sleep_target, bool *vanished);
+    bool attack_destroy(Actor *attacker, Obj *weapon);
+    int attack_has_ammo(Actor *attacker, uint16 type);   // 0x19FA2(-1, type, A) >= 0; -1: no shadow
     void stop(const std::string &why);
     const std::string &stop_reason() const { return reason; }
 
@@ -160,7 +168,11 @@ private:
     bool model_broken() const { return m->pred_fail || m->ub_events || m->uninit || m->hang; }
     bool model_deleted_since(size_t ev0, int r) const;
     std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record
+    bool attack_check_payload(int a);
+    void attack_apply(const std::vector<U6Combat::Act> &acts, const char *what);
     void unbind_obj(Obj *o) { std::map<Obj *, int>::iterator it = obj_rec.find(o); if(it != obj_rec.end()) { if(rec_obj[it->second] == o) rec_obj[it->second] = NULL; obj_rec.erase(it); } }
 };
+
+int u6_terrain_tile(int z, int y, int x);   // [U6 orig] 0x18C09: the map's terrain tile byte
 
 #endif /* __U6ObjListBridge_h__ */
