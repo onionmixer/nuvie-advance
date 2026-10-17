@@ -271,6 +271,17 @@ void U6ObjListBridge::txn_end()
         txns.pop_back();
 }
 
+// the object and the open transactions, for an "outside a translated operation" stop (plan 101 diagnostics)
+static std::string u6ol_outside(const char *what, Obj *o, const std::vector<int> &kinds, int mover)
+{
+    char b[200];
+    std::string k;
+    for(size_t i = 0; i < kinds.size(); i++) { char c[8]; snprintf(c, sizeof(c), "%s%d", i ? "," : "", kinds[i]); k += c; }
+    snprintf(b, sizeof(b), "%s (object type %x frame %d at %d,%d,%d; transactions [%s], mover %d)", what, o ? o->obj_n : 0,
+             o ? o->frame_n : 0, o ? o->x : 0, o ? o->y : 0, o ? o->z : 0, k.c_str(), mover);
+    return b;
+}
+
 /* inside an egg hatch, a construction, the moongate update or the cleanup every structural change is part of the
  * operation the transaction mirrors; inside a bare move only the moving actor's own body objects may be lifted */
 bool U6ObjListBridge::allowed(Obj *o)
@@ -302,7 +313,7 @@ void U6ObjListBridge::hook_map_add(Obj *o)
         return;
     }
     if(!allowed(o))
-        stop("an object was put on the map outside a translated operation");
+        stop(u6ol_outside("an object was put on the map outside a translated operation", o, txn_kinds(), txn_mover()));
 }
 
 void U6ObjListBridge::hook_map_remove(Obj *o)
@@ -320,7 +331,7 @@ void U6ObjListBridge::hook_map_remove(Obj *o)
         return;
     }
     if(!allowed(o))
-        stop("an object was taken off the map outside a translated operation");
+        stop(u6ol_outside("an object was taken off the map outside a translated operation", o, txn_kinds(), txn_mover()));
 }
 
 void U6ObjListBridge::hook_inv_add(Actor *a, Obj *o, Obj *container)
@@ -330,7 +341,7 @@ void U6ObjListBridge::hook_inv_add(Actor *a, Obj *o, Obj *container)
     if(con_actor && a == con_actor && container == NULL)
         { Item it = { o, NULL, o->status }; con_items.push_back(it); }
     if(!allowed(o))
-        stop("an inventory add outside a translated operation");
+        stop(u6ol_outside("an inventory add outside a translated operation", o, txn_kinds(), txn_mover()));
 }
 
 void U6ObjListBridge::hook_cont_add(Obj *container, Obj *o)
@@ -342,19 +353,19 @@ void U6ObjListBridge::hook_cont_add(Obj *container, Obj *o)
             if(con_items[i].obj == container)
                 { Item it = { o, container, o->status }; con_items.push_back(it); break; }
     if(!allowed(o))
-        stop("a container add outside a translated operation");
+        stop(u6ol_outside("a container add outside a translated operation", o, txn_kinds(), txn_mover()));
 }
 
 void U6ObjListBridge::hook_inv_remove(Actor *a, Obj *o)
 {
     if(shadow && !allowed(o))
-        stop("an inventory remove outside a translated operation");
+        stop(u6ol_outside("an inventory remove outside a translated operation", o, txn_kinds(), txn_mover()));
 }
 
 void U6ObjListBridge::hook_cont_remove(Obj *container, Obj *o)
 {
     if(shadow && !allowed(o))
-        stop("a container remove outside a translated operation");
+        stop(u6ol_outside("a container remove outside a translated operation", o, txn_kinds(), txn_mover()));
 }
 
 void U6ObjListBridge::hook_destroy(Obj *o)
@@ -385,7 +396,13 @@ void U6ObjListBridge::construct_begin(Actor *a, bool from_egg)
     if((a->get_x() == 0 || a->get_y() == 0) && (t == 0x19B || t == 0x176 || t >= 0x1AA))
         { stop("large monster created at coordinate 0 (nuvie makes no body there)"); return; }
     if(m->actor_free != a->get_actor_num())
-        { stop("temporary actor number differs from the original free chain"); return; }
+    {
+        char b[160];
+        snprintf(b, sizeof(b), "temporary actor number differs from the original free chain (nuvie %d, model head %d, next %d, count %d)",
+                 a->get_actor_num(), m->actor_free, m->actor_free >= 0 ? m->nxt[m->actor_free] : -1, m->actor_free_n);
+        stop(b);
+        return;
+    }
     int r = m->create_actor(a->get_z(), a->get_y(), a->get_x(), t);
     if(r != a->get_actor_num())
         { stop("model create_actor failed"); return; }
@@ -1691,4 +1708,9 @@ bool U6ObjListBridge::actor_dies(Actor *actor)
         { stop("death: no free record for the corpse (the original leaves the actor where it is)"); return false; }
     attack_apply(s.acts, "death");
     return true;
+}
+
+int U6ObjListBridge::txn_mover() const
+{
+    return (!txns.empty() && txns.back().actor) ? txns.back().actor->get_actor_num() : -1;
 }

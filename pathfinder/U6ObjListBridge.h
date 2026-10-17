@@ -146,6 +146,8 @@ private:
     std::vector<Txn> txns;
     struct Item { Obj *obj; Obj *parent; uint8 status; };
     Actor *con_actor; bool con_egg; std::vector<Item> con_items; std::vector<Obj *> con_map_added;
+    std::vector<int> txn_kinds() const { std::vector<int> k; for(size_t i = 0; i < txns.size(); i++) k.push_back((int)txns[i].kind); return k; }
+    int txn_mover() const;
     bool in_txn(U6ObjListTxn k) const { for(size_t i = 0; i < txns.size(); i++) if(txns[i].kind == k) return true; return false; }
     bool allowed(Obj *o);
     void verify();
