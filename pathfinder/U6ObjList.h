@@ -102,6 +102,15 @@ public:
     int a_cur, a_stop, a_box[4];     // area iterator 0x19E9E/0x19DCD
     int dat0656;                     // ds:0656: the stack search skips readied records
     int dat065a;                     // ds:065A: 0x1B59D accepts an amulet (set by death 0x1AFFA / resurrection 0x1B112)
+    // 0x1B26F side effects (plan 97); the defaults leave them off, as the engine bridge expects
+    int dat04c0, dat04b3;            // ds:04C0 (0x92: the status view shows an inventory), ds:04B3 (its roster slot)
+    uint8_t roster[16];              // ds:3533 party roster
+    int ctr_x, ctr_y;                // ds:2C56 / 2C58 map centre
+    int dat06e6;                     // ds:06E6: a moved actor's step side effects (movement flag bit 3, tile damage)
+    uint8_t *move_flags;             // far *ds:4D4C (256 actors), used when dat06e6 != 0
+    int dat033a, dat17b0;            // outputs: ds:033A (redraw the status view), word ds:17B0 (redraw the map)
+    void (*tile_damage)(void *ctx, int r);   // 0x12F9B actor tile damage
+    void *tile_damage_ctx;
     std::vector<Event> events;
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
@@ -110,6 +119,8 @@ public:
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             it_cur = -1; it_second = 0; dat0658 = 0; it_key = 0; it_flags2 = 0; it_base = 0;
             tf1tab = tf2tab = 0; bttab = 0; level = 0; memset(astat, 0, sizeof(astat)); uninit = 0; pred_fail = 0; hang = 0; dat0656 = 0; dat065a = 0;
+            dat04c0 = dat04b3 = 0; memset(roster, 0, sizeof(roster)); ctr_x = ctr_y = 0; dat06e6 = 0; move_flags = 0;
+            dat033a = dat17b0 = 0; tile_damage = 0; tile_damage_ctx = 0;
             a_cur = a_stop = -1; a_box[0] = a_box[1] = a_box[2] = a_box[3] = 0; init_lists(); }
 
     void set_tables(const uint8_t *tileflag1, const uint8_t *tileflag2, const uint16_t *basetile)
@@ -662,6 +673,13 @@ public:
     int relocate(int r, int z, int y, int x)
     {
         if(r < 0) return -1;
+        // [U6 orig] 0x1B281: moving a record inside the inventory the status view shows makes that view redraw
+        if(dat04c0 == 0x92)
+        {
+            int k = dat04b3 & 0xFFFF;
+            if(k < 16) { if(is_desc(roster[k], r)) dat033a = 1; }
+            else uninit++;
+        }
         int t = objw[r] & 0x3FF;
         if(t == 0x4C) return -1;
         int dx = X(r) - x, dy = Y(r) - y;              // before masking, as in the original
@@ -676,6 +694,12 @@ public:
         int oz = Z(r), oy = Y(r), ox = X(r);
         int i3 = pred(r);
         if(i3 < 0) return -1;
+        // [U6 orig] 0x1B39C: the old or the new square within 5 of the map centre makes the map redraw (signed)
+        {
+            int lx = s16(ctr_x - 5), hx = s16(ctr_x + 5), ly = s16(ctr_y - 5), hy = s16(ctr_y + 5);
+            if((lx <= ox && ox <= hx && ly <= oy && oy <= hy) || (lx <= x && x <= hx && ly <= y && y <= hy))
+                dat17b0 = 1;
+        }
         int i7 = tail(r);
         nxt[i3] = nxt[i7];
         cache_update(nxt[i3], r, oz, oy, ox);
@@ -689,6 +713,13 @@ public:
         else if(t == 0x19D && r < 0x100) serpent(0, oy, ox, r);
         else if(r < 0x100 && (t == 0x176 || t == 0x19B || t == 0x19C || t > 0x1A9)) body(0, oy, ox, r);
         else if(t == 0x165) objw[r] &= 0x3FF;
+        // [U6 orig] 0x1B578: a moved actor gets its step side effects unless ds:06E6 is 0 (teleports)
+        if(r < 0x100 && dat06e6)
+        {
+            if(move_flags) move_flags[r] &= 0xF7;
+            else uninit++;
+            if(tile_damage) tile_damage(tile_damage_ctx, r);
+        }
         return r;
     }
 
@@ -1012,6 +1043,14 @@ public:
         return changed;
     }
 
+    int it_f2(int tile)
+    {
+        if(!it_base) return 0;
+        if(tile >= 0 && tile < 2048) return it_flags2[tile];
+        uninit++;
+        return 0;
+    }
+
     // ---- 0x19C1A / 0x199FF
     int first_at(int z, int y, int x, const uint8_t *flags2, const uint16_t *basetile)
     {
@@ -1044,17 +1083,13 @@ public:
             }
             int c = it_cur, i3;
             uint32_t pw = pos[3 * c] | pos[3 * c + 1] << 8 | pos[3 * c + 2] << 16;
-            int f2 = 0;
-            if(it_base)
-            {
-                int tile = it_base[objw[c] & 0x3FF] + (objw[c] >> 10);
-                if(tile >= 0 && tile < 2048) f2 = it_flags2[tile];
-                else uninit++;           // [U6 orig] 0x19B35 would read past the 2048-entry flags2 table (plan 94)
-            }
+            // [U6 orig] flags2 is read only for the right / below / diagonal squares (0x19B35..), never for the square
+            // itself (0x19AFD-0x19B1B); a tile past the 2048-entry table is outside the model (plan 94 / 97)
+            int tile = it_base ? it_base[objw[c] & 0x3FF] + (objw[c] >> 10) : -1;
             if(pw == kw) i3 = c;
-            else if(pw == k1) { i3 = res; if(f2 & 0x80) { dat0658 = 1; i3 = c; } }
-            else if(pw == k2) { i3 = res; if(f2 & 0x40) { dat0658 = (f2 & 0x80) ? 2 : 1; i3 = c; } }
-            else if(pw == k3) { i3 = res; if((f2 & 0xC0) == 0xC0) { dat0658 = 3; i3 = c; } }
+            else if(pw == k1) { i3 = res; if(it_f2(tile) & 0x80) { dat0658 = 1; i3 = c; } }
+            else if(pw == k2) { int f2 = it_f2(tile); i3 = res; if(f2 & 0x40) { dat0658 = (f2 & 0x80) ? 2 : 1; i3 = c; } }
+            else if(pw == k3) { i3 = res; if((it_f2(tile) & 0xC0) == 0xC0) { dat0658 = 3; i3 = c; } }
             else
             {
                 if(it_second) { it_cur = -1; return res; }
