@@ -285,6 +285,9 @@ end
 -- [U6 orig] nuvie direction -> original direction code (0 N, 1 NE, 2 E .. 7 NW), for actor.move_dir
 local u6_orig_dir = {[DIR_NORTH]=0, [DIR_NORTHEAST]=1, [DIR_EAST]=2, [DIR_SOUTHEAST]=3,
                      [DIR_SOUTH]=4, [DIR_SOUTHWEST]=5, [DIR_WEST]=6, [DIR_NORTHWEST]=7}
+-- [U6 orig] the original direction code -> nuvie direction (the inverse of u6_orig_dir)
+local u6_nuvie_dir = {[0]=DIR_NORTH, [1]=DIR_NORTHEAST, [2]=DIR_EAST, [3]=DIR_SOUTHEAST,
+                      [4]=DIR_SOUTH, [5]=DIR_SOUTHWEST, [6]=DIR_WEST, [7]=DIR_NORTHWEST}
 
 function actor_move(actor, direction, flag)
    ----dgb("actor_move("..actor.name..", "..direction_string(direction)..", "..flag..") actor("..actor.x..","..actor.y..")\n");
@@ -293,6 +296,11 @@ function actor_move(actor, direction, flag)
    if direction == DIR_SOUTH then y = y + 1 end
    if direction == DIR_EAST then x = x + 1 end
    if direction == DIR_WEST then x = x - 1 end
+   -- [U6 orig] 0x29046 steps an odd (diagonal) direction too, by ds:1A2 / ds:1AA (plan 102d; 0x291E0 is the other rule)
+   if direction == DIR_NORTHEAST then x = x + 1; y = y - 1 end
+   if direction == DIR_SOUTHEAST then x = x + 1; y = y + 1 end
+   if direction == DIR_SOUTHWEST then x = x - 1; y = y + 1 end
+   if direction == DIR_NORTHWEST then x = x - 1; y = y - 1 end
    
    -- [U6 orig] 0x29046 turns after the relocation: the step direction into the movement flags, ds:17A3 = 1, then the
    -- [U6 orig] facing 0x263D4 (Actor.u6_face, plan 102a; a failed step does not turn). A silver serpent's relocation
@@ -302,7 +310,7 @@ function actor_move(actor, direction, flag)
    -- [U6 orig] 0x29046 does not look at the relocation result once can_move_to has passed: a refused serpent
    -- [U6 orig] step still counts as a step (direction recorded, frame turned, 1 returned).
    local counted = did_move or (serpent and actor.relocation_refused)
-   if serpent and counted then actor.direction = direction end
+   if serpent and counted then Actor.u6_serpent_turned(actor, direction, did_move) end -- plan 102d: 0x1A17E's frames
       
    if counted then
       if u6_orig_dir[direction] ~= nil then actor.move_dir = u6_orig_dir[direction] end -- [U6 orig] 0x29046:27-29 records the step direction
@@ -3091,29 +3099,28 @@ end
 function actor_wt_walk_straight(actor)
    if math.random(0, 1) == 0 then subtract_movement_pts(actor, 5) return end
    
+   -- [U6 orig] 0x29ED9 (plan 102d): on the schedule spot (x and y) a pacing worktype 0x8B-0x8E starts with
+   -- [U6 orig] (wt - 0x8B) * 2, otherwise (and a guard 0xF / 0x10 always) the direction is the movement flags' last
+   -- [U6 orig] step; blocked: the movement points back and the opposite direction once (dir ^ 4). A step that is
+   -- [U6 orig] blocked twice leaves the movement flags as they were.
    local wt = actor.wt
-   local sched = actor.sched_loc
-   local dir
-   
-   if wt < WT_WALK_NORTH_SOUTH or actor.x ~= sched.x or actor.y ~= sched.y then
-      dir = actor.direction
+   local d8
+   if wt < WT_WALK_NORTH_SOUTH then
+      d8 = actor.move_dir
    else
-      if wt == WT_WALK_NORTH_SOUTH then dir = DIR_NORTH end
-      if wt == WT_WALK_EAST_WEST then dir = DIR_EAST end
-      if wt == WT_WALK_SOUTH_NORTH then dir = DIR_SOUTH end
-      if wt == WT_WALK_WEST_EAST then dir = DIR_WEST end
-      Actor.u6_set_dir_state(actor, dir) -- plan 102a: the walking state only (actor.direction turned the body outside a step)
+      local sched = actor.sched_loc
+      if sched ~= nil and actor.x == sched.x and actor.y == sched.y then
+         d8 = (wt - WT_WALK_NORTH_SOUTH) * 2
+      else
+         d8 = actor.move_dir
+      end
    end
    
    local mpts = actor.mpts
 
-   if actor_move(actor, dir, 1) == 0 then
-
-      dir = direction_reverse(dir)
-
+   if actor_move(actor, u6_nuvie_dir[d8], 1) == 0 then
       actor.mpts = mpts
-      actor_move(actor, dir, 1)
-      Actor.u6_set_dir_state(actor, dir)
+      actor_move(actor, u6_nuvie_dir[bit32.bxor(d8, 4)], 1)
    end
    
 end

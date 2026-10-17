@@ -58,6 +58,7 @@ U6Actor::U6Actor(Map *m, ObjManager *om, GameClock *c): Actor(m,om,c), actor_typ
  walk_frame_inc = 1;
  current_movetype = MOVETYPE_U6_NONE;
  u6_move_reason = 0;
+ u6_serpent_framed = false;
 }
 
 U6Actor::~U6Actor()
@@ -625,6 +626,22 @@ void U6Actor::u6_cyclops_shake()
  }
 }
 
+/* [U6 orig] a silver serpent's counted step (Lua actor_move, plan 102d): the facing 0x263D4 has no serpent branch -
+ * the relocation's 0x1A17E set the frames, which the shadow bridge has put on nuvie (u6_serpent_framed); a refused
+ * step changes nothing. Without the shadow (or when it stopped in this step) the old turn. nuvie's direction is kept
+ * for the scripts. */
+void U6Actor::u6_serpent_turned(uint8 d, bool moved)
+{
+ bool framed = u6_serpent_framed;
+ u6_serpent_framed = false;
+ if(d >= 4)
+   return;
+ if(!moved || framed)
+   direction = d;
+ else
+   set_direction(d);
+}
+
 void U6Actor::u6_set_type_keep_frame(uint16 t)
 {
  obj_n = t;
@@ -660,6 +677,7 @@ void U6Actor::clear()
 bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags)
 {
  U6ObjListBridge *bridge = U6ObjListBridge::get();
+ u6_serpent_framed = false; // set again by the bridge when it puts 0x1A17E's frames on this step (plan 102d)
  bridge->txn_begin(U6OL_MOVE, this);
  bool ret = u6_move_inner(new_x, new_y, new_z, flags);
  bridge->txn_end();
@@ -700,6 +718,13 @@ bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFl
              && !(frame_n < 8 && dx == vx[frame_n] && dy == vy[frame_n]); // head frames are 0/2/4/6
    if(!ok)
    {
+     // [U6 orig] 0x29046 finishes can_move_to (actors included) before the relocation: an actor on the square
+     // [U6 orig] blocks the step, which is then not counted (plan 102d)
+     if(!check_move(new_x, new_y, new_z, flags & ACTOR_IGNORE_DANGER))
+     {
+       set_error(ACTOR_BLOCKED_BY_ACTOR);
+       return false;
+     }
      relocation_refused = true;
      set_error(ACTOR_BLOCKED_BY_OBJECT);
      return false;

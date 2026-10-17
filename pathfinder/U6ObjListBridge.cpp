@@ -497,7 +497,11 @@ void U6ObjListBridge::actor_moved(Actor *a)
     {
         int r = obj_record(bodies[i]);
         if(r < 0) { stop("a moved actor's body object has no record"); return; }
-        m->objw[r] = u6_objw(bodies[i]);   // frames (direction) are nuvie's payload
+        // frames (direction) are nuvie's payload - except a silver serpent's segments: nuvie has already moved and
+        // re-framed them, and 0x1A17E follows the chain by the old frames (the model's, equal to nuvie's since the
+        // last step put them on nuvie; plan 102d)
+        if(a->get_obj_n() != 0x19D)
+            m->objw[r] = u6_objw(bodies[i]);
         recs.push_back(r);
     }
     int ret = m->relocate(id, a->get_z(), a->get_y(), a->get_x());
@@ -507,7 +511,11 @@ void U6ObjListBridge::actor_moved(Actor *a)
     if(m->pred_fail || m->ub_events || m->uninit || m->hang)
         { stop("model: broken order / undefined behaviour in a relocation"); return; }
     if(bodies.empty())
+    {
+        if(a->get_obj_n() == 0x19D)
+            serpent_frames(a, bodies);
         return;
+    }
     if(a->get_obj_n() == 0x19D)
     {
         int hs = m->qty[id] >> 8;
@@ -535,6 +543,32 @@ void U6ObjListBridge::actor_moved(Actor *a)
             if(other && other != bodies[i]) bind(r, other);
         }
     }
+    if(a->get_obj_n() == 0x19D)
+        serpent_frames(a, bodies);
+}
+
+/* [U6 orig] 0x1A17E's frames on a silver serpent that has just moved (plan 102d): the head and every segment take
+ * the model's frame (positions and bindings already match); then compared. Marks the actor for its counted-step turn
+ * (U6Actor::u6_serpent_turned). */
+void U6ObjListBridge::serpent_frames(Actor *a, const std::vector<Obj *> &bodies)
+{
+    int id = a->get_actor_num();
+    for(size_t i = 0; i < bodies.size(); i++)
+    {
+        int r = obj_record(bodies[i]);
+        if(r < 0 || (m->objw[r] & 0x3FF) != bodies[i]->obj_n)
+            { stop("serpent: a segment's record is not of its type"); return; }
+    }
+    U6Actor *u = static_cast<U6Actor *>(a);
+    u->u6_take_frame(m->objw[id] >> 10);
+    for(size_t i = 0; i < bodies.size(); i++)
+        bodies[i]->frame_n = m->objw[obj_record(bodies[i])] >> 10;
+    if(u6_objw_actor(a) != m->objw[id])
+        { stop("serpent: the head's word differs after taking the model's frame"); return; }
+    for(size_t i = 0; i < bodies.size(); i++)
+        if(u6_objw(bodies[i]) != m->objw[obj_record(bodies[i])])
+            { stop("serpent: a segment's word differs after taking the model's frame"); return; }
+    u->u6_serpent_framed = true;
 }
 
 /* every bound record must be where nuvie's object is (map position / container / actor), every live actor on the

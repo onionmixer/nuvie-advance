@@ -185,6 +185,7 @@ private:
     std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record
     bool attack_check_payload(int a);
     void attack_apply(const std::vector<U6Combat::Act> &acts, const char *what);
+    void serpent_frames(Actor *a, const std::vector<Obj *> &bodies);   // plan 102d
     std::vector<int> face_touched;                       // actor_face: the records whose word or position changed
     int face_mf;                                         // actor_face: the actor's new movement flags
     void unbind_obj(Obj *o) { std::map<Obj *, int>::iterator it = obj_rec.find(o); if(it != obj_rec.end()) { if(rec_obj[it->second] == o) rec_obj[it->second] = NULL; obj_rec.erase(it); } }

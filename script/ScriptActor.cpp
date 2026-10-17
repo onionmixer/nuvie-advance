@@ -145,6 +145,7 @@ static int nscript_actor_u6_has_ammo(lua_State *L);
 static int nscript_actor_u6_dies(lua_State *L);
 static int nscript_actor_u6_face(lua_State *L);
 static int nscript_actor_u6_set_dir_state(lua_State *L);
+static int nscript_actor_u6_serpent_turned(lua_State *L);
 static int nscript_actor_inv_get_readied_obj_n(lua_State *L);
 static int nscript_actor_inv_ready_obj(lua_State *L);
 static int nscript_actor_inv_unready_obj(lua_State *L);
@@ -190,6 +191,7 @@ static const struct luaL_Reg nscript_actorlib_f[] =
    { "u6_dies", nscript_actor_u6_dies },
    { "u6_face", nscript_actor_u6_face },
    { "u6_set_dir_state", nscript_actor_u6_set_dir_state },
+   { "u6_serpent_turned", nscript_actor_u6_serpent_turned },
    { "inv_get_readied_obj_n", nscript_actor_inv_get_readied_obj_n },
    { "inv_ready_obj", nscript_actor_inv_ready_obj },
    { "inv_unready_obj", nscript_actor_inv_unready_obj },
@@ -1777,6 +1779,24 @@ static int nscript_actor_u6_set_dir_state(lua_State *L)
    if(actor == NULL || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
       return 0;
    static_cast<U6Actor *>(actor)->u6_set_dir_state((uint8)luaL_checkinteger(L, 2));
+   return 0;
+}
+
+/***
+[U6 orig] plan 102d: a silver serpent's counted step (0x29046 with no facing branch for it): the frames are the
+relocation's (put on it by the shadow bridge); without them (no shadow) the old turn; a refused step changes nothing
+@function Actor.u6_serpent_turned
+@tparam Actor actor
+@int dir nuvie direction 0..3
+@bool moved the step moved the serpent (false: refused)
+@within Actor
+ */
+static int nscript_actor_u6_serpent_turned(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   if(actor == NULL || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+      return 0;
+   static_cast<U6Actor *>(actor)->u6_serpent_turned((uint8)luaL_checkinteger(L, 2), lua_toboolean(L, 3) != 0);
    return 0;
 }
 

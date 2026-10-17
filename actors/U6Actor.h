@@ -177,6 +177,9 @@ class U6Actor: public Actor
  // [U6 orig] plan 102c: an actor word's frame from the original model (direction / walk decoded), and the movement flags
  int u6_take_frame(int f);
  void u6_set_move_flags(uint8 v) { movement_flags = v; }
+ // [U6 orig] plan 102d: a silver serpent's counted step; framed = the bridge put 0x1A17E's frames on it in this step
+ void u6_serpent_turned(uint8 d, bool moved);
+ bool u6_serpent_framed;
  protected:
  void u6_walk_frame_from_frame();
  void u6_cyclops_shake();
