@@ -41,6 +41,7 @@
 #include "Script.h"
 #include "Event.h"
 #include "Player.h"
+#include "U6Actor.h"
 
 #define PLAYER_BASE_MOVEMENT_COST 5
 
@@ -309,7 +310,7 @@ const char *Player::get_gender_title()
   return "Sir"; //FIXME is this needed for SE?
 }
 
-bool Player::check_moveRelative(sint16 rel_x, sint16 rel_y)
+bool Player::check_moveRelative(sint16 rel_x, sint16 rel_y, sint8 u6_dir)
 {
 	if(!actor->moveRelative(rel_x, rel_y, ACTOR_IGNORE_DANGER)) { /**MOVE**/
 		ActorError *ret = actor->get_error();
@@ -337,13 +338,17 @@ bool Player::check_moveRelative(sint16 rel_x, sint16 rel_y)
 						swap = false;
 				}
 			}
-			if(swap)
+			if(swap && game_type == NUVIE_GAME_U6)
 			{
-				sint8 saved_moves = member->get_moves_left();
-				member->push(actor, ACTOR_PUSH_HERE);
-				if(game_type == NUVIE_GAME_U6)
-					member->set_moves_left(saved_moves);
+				// [U6 orig] 0x27BE1-0x27BFC: the member is relocated to the player's square, then ds:17A3 = 1 and the
+				// [U6 orig] facing 0x263D4 to (dir + 4) & 7 with the step direction before any slide (plan 102a; nuvie's
+				// [U6 orig] push turned it first, towards the square).
+				member->move(actor->x, actor->y, actor->z, ACTOR_FORCE_MOVE);
+				if(u6_dir >= 0)
+					static_cast<U6Actor *>(member)->u6_face((u6_dir + 4) & 7, true);
 			}
+			else if(swap)
+				member->push(actor, ACTOR_PUSH_HERE);
 		}
 		if(!actor->moveRelative(rel_x, rel_y, ACTOR_IGNORE_DANGER)) /**MOVE**/
 			return false;
@@ -369,6 +374,7 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 
     MovementStatus movementStatus = CAN_MOVE;
 	bool can_change_rel_dir = true;
+	sint8 u6_step_dir = -1;
 	if(game_type == NUVIE_GAME_U6)
 		u6_walk_blocked = false; // [U6 orig] 0x278C4: ds:17AE is cleared first (plan 47)
 	uint8 wind_dir = Game::get_game()->get_weather()->get_wind_dir();
@@ -479,6 +485,8 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
         // diagonal tries the axis farther from the walk target ds:04C6/04C8 first - x only if strictly farther -
         // then the other, on the step after any wind, current or stumble. The relocation (with a party swap) runs
         // once on the final step; its failure leaves ds:17AE as it is (0x27CEB). Plan 47.
+        // [U6 orig] 0x279AA: the direction is kept in di from here on - a slide changes the destination only (plan 102a)
+        u6_step_dir = get_original_dir_code(get_direction_code(rel_x, rel_y));
         ActorMoveFlags pass_flags = ACTOR_IGNORE_DANGER | ACTOR_IGNORE_PARTY_MEMBERS;
         bool passable = actor->check_move(x + rel_x, y + rel_y, z, pass_flags);
         if(!passable)
@@ -504,7 +512,7 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
             }
           }
         }
-        if(!passable || !check_moveRelative(rel_x, rel_y))
+        if(!passable || !check_moveRelative(rel_x, rel_y, u6_step_dir))
         {
           movementStatus = BLOCKED;
           // Try opening a door FIXME: shouldn't be U6 specific
@@ -539,15 +547,23 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 				}
 		}
     }
-	actor->set_direction(rel_x, rel_y);
+	// [U6 orig] 0x2787E turns a walking actor only after its relocation, never when blocked (plan 102a; below)
+	if(game_type != NUVIE_GAME_U6 || actor->id_n == 0)
+		actor->set_direction(rel_x, rel_y);
 
     // post-move
     if(movementStatus != BLOCKED)
     {
-		// [U6 orig] player_move 0x2787E:159-161: the step direction (after any slide/stumble) goes into the
-		// [U6 orig] movement flags bits 0-2 before the formation runs.
+		// [U6 orig] player_move 0x2787E:159-161: the step direction (after a stumble, current or wind, but before any
+		// [U6 orig] slide: 0x279AA keeps it in di) goes into the movement flags bits 0-2, then ds:17A3 = 1 and the facing
+		// [U6 orig] 0x263D4 (0x27CFD-0x27D0D), before the formation runs. The vehicle actor keeps nuvie's own turn.
 		if(game_type == NUVIE_GAME_U6)
-			actor->set_u6_move_dir(get_original_dir_code(get_direction_code(rel_x, rel_y)));
+		{
+			sint8 d = (u6_step_dir >= 0) ? u6_step_dir : get_original_dir_code(get_direction_code(rel_x, rel_y));
+			actor->set_u6_move_dir(d);
+			if(actor->id_n != 0)
+				static_cast<U6Actor *>(actor)->u6_face(d, true);
+		}
 		if(party_mode && party->is_leader(actor)) // lead party
 		{
 			party->follow(rel_x, rel_y);

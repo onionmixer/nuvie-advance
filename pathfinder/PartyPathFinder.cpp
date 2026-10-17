@@ -527,11 +527,17 @@ struct NuvieFormationEnv : public U6Formation::Env
     {
         // the original does not check the result of move_actor; nuvie's move can still refuse
         // (usecode passcode) - then the follower simply stays for this pass.
+        // [U6 orig] 0x26F03:103-106: ds:17A3 = 1 and the facing 0x263D4 to the chosen direction follow the relocation
+        // [U6 orig] whatever its result (plan 102a)
         Actor *m = actors[member];
-        if(!m->move(WRAPPED_COORD(nx, level), WRAPPED_COORD(ny, level), level,
-                    ACTOR_IGNORE_MOVES | ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS))
+        bool moved = m->move(WRAPPED_COORD(nx, level), WRAPPED_COORD(ny, level), level,
+                             ACTOR_IGNORE_MOVES | ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS);
+        if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+            static_cast<U6Actor *>(m)->u6_face((sint8)dir, true);
+        else if(moved)
+            m->set_direction(U6Formation::DIR_DX[dir], U6Formation::DIR_DY[dir]);
+        if(!moved)
             return false;
-        m->set_direction(U6Formation::DIR_DX[dir], U6Formation::DIR_DY[dir]);
         moved_any = true;
         return true;
     }

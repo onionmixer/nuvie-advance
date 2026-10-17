@@ -166,6 +166,13 @@ class U6Actor: public Actor
  // [U6 orig] plan 100: a death through Lua actor_dead - 0x2B5A4 + 0x1AFFA (the death look, blood, the corpse with the
  // actor's things; 0x800 / 0x1000 types deleted). false: a type / case not translated (the caller keeps its old path)
  bool u6_dies();
+ // [U6 orig] plan 102a: the facing 0x263D4 (dir8: the original direction 0 N .. 7 NW; stepped = ds:17A3, set by the
+ // step callers 0x29046 / 0x291E0 / 0x2787E / 0x26F03). The shadow's model decides while it is active, else the old rule.
+ void u6_face(sint8 dir8, bool stepped);
+ // nuvie's direction only (no frame, walk phase or body change): Lua state writes and the egg hatch's direction bits
+ void u6_set_dir_state(uint8 d) { if(d < 4) direction = d; }
+ protected:
+ void u6_walk_frame_from_frame();
 };
 
 // [U6 orig] plan 99: what one attack spends (the weapon jump table of 0x2BB89, the glass sword / wand 0x1AC65,

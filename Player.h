@@ -107,7 +107,7 @@ class Player
  const char *get_gender_title();
  uint8 get_gender()         { return(gender); }
 
- bool check_moveRelative(sint16 rel_x, sint16 rel_y);
+ bool check_moveRelative(sint16 rel_x, sint16 rel_y, sint8 u6_dir = -1); // u6_dir: the step direction before any slide (U6)
  bool get_u6_walk_blocked() { return u6_walk_blocked; }
  void set_u6_walk_blocked(bool v) { u6_walk_blocked = v; }
  void moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement = false);

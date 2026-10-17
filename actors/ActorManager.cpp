@@ -922,6 +922,11 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
    actor->base_obj_n = obj_n;
    actor->obj_n = obj_n;
    actor->frame_n = 0;
+   // [U6 orig] 0x363E9 (plan 102a): the winged gargoyle 0x16A and the cyclops 0x1A8 start with frame 19, two-tile
+   // creatures (>= 0x1AA) with 6 (west; init puts the body east of the head with frame 14, or 2 for 0x8000 = mutant),
+   // the rest with 0 (the dragon's and the hydra's parts as init_dragon / init_hydra). No facing call.
+   if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+     actor->frame_n = (obj_n == 0x16A || obj_n == 0x1A8) ? 19 : (obj_n >= 0x1AA ? 6 : 0);
 
    actor->x = x;
    actor->y = y;
@@ -942,8 +947,8 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
 
    Game::get_game()->get_script()->call_actor_init(actor, alignment, from_egg);
 
-   // spawn double-tiled actors, like cows, facing west (SB-X)
-   if(actor->get_tile_type() == ACTOR_DT)
+   // spawn double-tiled actors, like cows, facing west (SB-X); U6: the frame above already does (0x363E9)
+   if(actor->get_tile_type() == ACTOR_DT && Game::get_game()->get_game_type() != NUVIE_GAME_U6)
     actor->set_direction(-1, 0);
    //if(worktype != 0)
     actor->set_worktype(worktype);

@@ -49,6 +49,7 @@
 #include "Weather.h"
 #include "U6CanMoveTo.h"
 #include "U6Death.h"
+#include "U6Facing.h"
 #include "TileManager.h"
 
 U6Actor::U6Actor(Map *m, ObjManager *om, GameClock *c): Actor(m,om,c), actor_type(NULL),
@@ -82,6 +83,7 @@ bool U6Actor::init(uint8 obj_status)
    frame_n = 3;
 
  discover_direction();
+ u6_walk_frame_from_frame(); // plan 102a: the walk phase the frame shows (a reused temporary slot kept the old one)
 
  if(has_surrounding_objs())
    clear_surrounding_objs_list(); //clean up the old list if required.
@@ -519,6 +521,70 @@ void U6Actor::set_direction(uint8 d)
  if(obj_n == OBJ_U6_TANGLE_VINE)
     if(direction == NUVIE_DIR_N || direction == NUVIE_DIR_E)
         frame_n += 3;
+}
+
+/* [U6 orig] the direction group of 0x263D4 (U6Facing::Facing::face) for a type: the direction (0 N .. 3 W) a frame shows,
+ * -1 when the original facing has no branch for the type (it leaves the frame alone) - plan 102a */
+static int u6_face_direction(uint16 t, int f)
+{
+ if((t >= 0x178 && t <= 0x183) || t == 0x199 || t == 0x19A)
+   return f >> 2;                                      // people: 4 frames a direction
+ if(t == 0x16A)
+   return f / 12;
+ if(t == 0x16B)
+   return f / 3;
+ if(t == 0x15C || t == 0x15D || t == 0x15E || t == 0x156 || t == 0x166 || t == 0x169 || t >= 0x1AA ||
+    t == 0x15F || t == 0x15A || (t >= 0x16F && t <= 0x174) || t == 0x188)
+   return f >> 1;                                      // 2 frames a direction
+ if(t == 0x162 || t == 0x167 || t == 0x19E || t == 0x184)
+   return f;                                           // 1 frame a direction
+ if(t == 0x1A8)
+   return f >> 3;
+ if(t == 0x19B || t == 0x19C)
+   return (f & 6) >> 1;                                // the dragon's head frame dir & 6, the ship's (f & 6) >> 1
+ return -1;                                            // (the bird 0x164 takes a random frame)
+}
+
+// nuvie's walk_frame from frame_n (the inverse of set_direction's frame formula, limited to the walk frames)
+void U6Actor::u6_walk_frame_from_frame()
+{
+ if(actor_type == NULL || actor_type->frames_per_direction == 0 || actor_type->tiles_per_direction == 0
+    || actor_type->tiles_per_frame == 0 || frame_n < actor_type->tile_start_offset)
+   return;
+ uint8 w = ((frame_n - actor_type->tile_start_offset) % actor_type->tiles_per_direction) / actor_type->tiles_per_frame;
+ walk_frame = (w < actor_type->frames_per_direction) ? w : actor_type->frames_per_direction - 1;
+}
+
+/* [U6 orig] 0x263D4 after a step (plan 102a). With the shadow active the original facing runs on the model
+ * (U6ObjListBridge::actor_face): this actor's frame and movement flags (walk phase bit 7) and its own body objects
+ * take the model's values; nuvie's direction / walk_frame follow from the frame (a type without an original branch
+ * keeps its frame, only nuvie's direction is resolved for the Lua that reads it); a seated frame (people, & 3 == 3,
+ * only made on a chair / throne) stops the idle animation as sit_on_chair does. Without the shadow: the old rule. */
+void U6Actor::u6_face(sint8 dir8, bool stepped)
+{
+ static const sint8 dx8[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy8[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };   // ds:1A2 / ds:1AA
+ if(dir8 < 0 || dir8 > 7)
+   return;
+ int f = 0, mf = 0;
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ if(bridge->actor_face(this, dir8, stepped, &f, &mf) == 0)
+ {
+   Actor::set_direction(dx8[dir8], dy8[dir8]);
+   return;
+ }
+ frame_n = f;
+ movement_flags = (uint8)mf;
+ int d = u6_face_direction(obj_n, f);
+ if(d >= 0 && d < 4)
+ {
+   direction = d;
+   u6_walk_frame_from_frame();
+   if(((obj_n >= 0x178 && obj_n <= 0x183) || obj_n == 0x199 || obj_n == 0x19A) && (f & 3) == 3)
+     can_move = false;
+ }
+ else if(d < 0)
+   direction = (uint8)U6Facing::Facing::resolve(direction, dir8);
+ bridge->actor_face_check(this);
 }
 
 void U6Actor::face_location(uint16 lx, uint16 ly)

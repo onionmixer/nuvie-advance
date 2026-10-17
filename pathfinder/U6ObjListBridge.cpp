@@ -14,6 +14,7 @@
 #include "ActorManager.h"
 #include "U6objects.h"
 #include "U6ObjListBridge.h"
+#include "U6Facing.h"
 #include "ObjManager.h"
 #include "Map.h"
 #include <algorithm>
@@ -27,7 +28,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), face_mf(0)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -283,13 +284,14 @@ static std::string u6ol_outside(const char *what, Obj *o, const std::vector<int>
 }
 
 /* inside an egg hatch, a construction, the moongate update or the cleanup every structural change is part of the
- * operation the transaction mirrors; inside a bare move only the moving actor's own body objects may be lifted */
+ * operation the transaction mirrors; inside a bare move or facing (plan 102a) only the actor's own body objects may
+ * be lifted */
 bool U6ObjListBridge::allowed(Obj *o)
 {
     if(txns.empty())
         return false;
     for(size_t i = 0; i < txns.size(); i++)
-        if(txns[i].kind != U6OL_MOVE)
+        if(txns[i].kind != U6OL_MOVE && txns[i].kind != U6OL_FACE)
             return true;
     Actor *a = txns.back().actor;
     std::list<Obj *> *l = a ? a->get_surrounding_obj_list() : NULL;
@@ -406,6 +408,13 @@ void U6ObjListBridge::construct_begin(Actor *a, bool from_egg)
     int r = m->create_actor(a->get_z(), a->get_y(), a->get_x(), t);
     if(r != a->get_actor_num())
         { stop("model create_actor failed"); return; }
+    // [U6 orig] 0x363E9 writes the first frame right after 0x1AA00 (plan 102a): 19 for 0x16A / 0x1A8, 6 for >= 0x1AA, else
+    // the word as passed (0). The body helper 0x1A62D finds the body by the head's tile, so an egg monster deleted in its
+    // own hatch needs it before any payload sync.
+    int f0 = (t == 0x16A || t == 0x1A8) ? 19 : (t >= 0x1AA ? 6 : 0);
+    m->objw[r] = (t & 0x3FF) + (f0 << 10);
+    if(a->get_frame_n() != f0)
+        { stop("constructed monster: nuvie's first frame differs from 0x363E9"); return; }
     con_actor = a; con_egg = from_egg; con_items.clear(); con_map_added.clear();
     txn_begin(U6OL_CONSTRUCT, a);
 }
@@ -1708,6 +1717,149 @@ bool U6ObjListBridge::actor_dies(Actor *actor)
         { stop("death: no free record for the corpse (the original leaves the actor where it is)"); return false; }
     attack_apply(s.acts, "death");
     return true;
+}
+
+// ---- plan 102a: the facing 0x263D4 ------------------------------------------------------------------------------
+
+namespace {
+struct FaceCallbacks : public U6Facing::Callbacks
+{
+    int map_tile(int x, int y, int z) { return u6_terrain_tile(z, y, x); }
+    int random(int a, int b)                             // 0x3B8F9: unsigned min(a, b)..max(a, b)
+    {
+        int lo = a < b ? a : b, hi = a < b ? b : a;
+        return lo + NUVIE_RAND() % (hi - lo + 1);
+    }
+};
+}
+
+static bool u6ol_in_list(std::list<Obj *> *l, Obj *o)
+{
+    if(l)
+        for(std::list<Obj *>::iterator it = l->begin(); it != l->end(); it++)
+            if(*it == o)
+                return true;
+    return false;
+}
+
+/* [U6 orig] 0x263D4 (plan 102a): the model decides with nuvie's words (sync_payload: the actor, its body, the chair or
+ * throne below it, the covered squares 0x26348 reads), nuvie's status bytes (ds:9FAB) and movement flags (ds:4D4C), and
+ * ds:17A3 = stepped. Only changes to this actor's word and its own body objects are applied: the actor itself moved
+ * (no other half: the original moves the head), another actor's record taken as a body part (0x19613 / 0x1A5B1 do not
+ * skip actor records) or a record bound to another actor's body stop the shadow before anything is changed. */
+int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame, int *move_flags)
+{
+    face_touched.clear();
+    if(!shadow)
+        return 0;
+    int a = actor->get_actor_num();
+    if(a == 0)
+        return 0;                                        // the vehicle actor: its steps already stop the shadow (actor_moved)
+    char b[200];
+    if(cmd_on)
+        { stop("facing: inside a command"); return 0; }
+    if(actor->get_obj_n() == 0 || m->objw[a] == 0 || (m->flags[a] & 0x18) != 0 || m->X(a) != actor->get_x()
+       || m->Y(a) != actor->get_y() || m->Z(a) != actor->get_z())
+        { snprintf(b, sizeof(b), "facing: actor %d is not where the model has its record", a); stop(b); return 0; }
+    sync_payload();
+    std::list<Obj *> *l = actor->get_surrounding_obj_list();
+    if(l)
+        for(std::list<Obj *>::iterator it = l->begin(); it != l->end(); it++)
+            if(obj_record(*it) < 0)
+                { stop("facing: a body object has no record"); return 0; }
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    uint8 status[0x100], mf[0x100], mf0[0x100];
+    for(int i = 0; i < 0x100; i++)
+    {
+        Actor *o = am->get_actor((uint8)i);
+        status[i] = o ? o->get_status_flags() : 0;
+        mf[i] = o ? o->get_movement_flags() : 0;
+    }
+    memcpy(mf0, mf, sizeof(mf));
+    std::vector<uint16> w0(m->objw, m->objw + U6ObjList::N);
+    std::vector<uint8> p0(m->pos, m->pos + 3 * U6ObjList::N);
+    uint16_t f17a3 = stepped ? 1 : 0;
+    uint8_t f033c = 0;                                   // the cyclops' shake request for 0x12C6C: nuvie still shakes on its moves
+    FaceCallbacks cb;
+    U6Facing::State s;
+    s.ol = m; s.tf1 = &tf[0]; s.tf2 = &tf[0x800]; s.base = &basetile[0]; s.move_flags = mf; s.status = status;
+    s.f17a3 = &f17a3; s.f033c = &f033c; s.cz = m->level; s.cb = &cb; s.uninit = 0;
+    size_t ev0 = m->events.size();
+    U6Facing::Facing(s).face(dir8 & 0xFFFF, a);
+    if(model_broken() || s.uninit)
+        { stop("facing: undefined behaviour in the model"); return 0; }
+    if(m->events.size() != ev0)
+        { stop("facing: list events in the model"); return 0; }
+    std::vector<int> touched;
+    for(int r = 0; r < U6ObjList::N; r++)
+        if(m->objw[r] != w0[r] || memcmp(&m->pos[3 * r], &p0[3 * r], 3) != 0)
+            touched.push_back(r);
+    for(size_t i = 0; i < touched.size(); i++)
+    {
+        int r = touched[i];
+        if(r == a)
+        {
+            if(memcmp(&m->pos[3 * a], &p0[3 * a], 3) != 0)
+                { stop("facing: the original moves the actor itself (no other half found)"); return 0; }
+            continue;
+        }
+        if(r < 0x100)
+            { snprintf(b, sizeof(b), "facing: actor %d's record changed (taken as a body part of actor %d)", r, a); stop(b); return 0; }
+        if(!u6ol_in_list(l, rec_obj[r]))
+            { snprintf(b, sizeof(b), "facing: record %d (type %x) changed but is not a body object of actor %d", r, m->objw[r] & 0x3FF, a); stop(b); return 0; }
+    }
+    for(int i = 0; i < 0x100; i++)
+        if(i != a && mf[i] != mf0[i])
+            { stop("facing: another actor's movement flags changed"); return 0; }
+    ObjManager *om = Game::get_game()->get_obj_manager();
+    txn_begin(U6OL_FACE, actor);
+    for(size_t i = 0; i < touched.size(); i++)
+    {
+        int r = touched[i];
+        if(r < 0x100)
+            continue;
+        Obj *o = rec_obj[r];
+        o->frame_n = m->objw[r] >> 10;
+        if(memcmp(&m->pos[3 * r], &p0[3 * r], 3) != 0)
+        {
+            if(!om->remove_obj_from_map(o))
+                { stop("facing: a body object to move is not on the map"); continue; }
+            o->x = m->X(r); o->y = m->Y(r); o->z = m->Z(r);
+            om->add_obj(o, OBJ_ADD_TOP);
+        }
+    }
+    txn_end();
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST face %d dir %d stepped %d: frame %d -> %d, %d records changed\n", a, dir8, stepped ? 1 : 0,
+                w0[a] >> 10, m->objw[a] >> 10, (int)touched.size());
+    *frame = m->objw[a] >> 10;
+    *move_flags = mf[a];
+    face_touched = touched;
+    face_mf = mf[a];
+    return 1;
+}
+
+/* after the caller set the actor's frame and movement flags: every changed record must be nuvie's now */
+void U6ObjListBridge::actor_face_check(Actor *actor)
+{
+    std::vector<int> t;
+    t.swap(face_touched);
+    if(!shadow)
+        return;
+    int a = actor->get_actor_num();
+    char b[200];
+    if((m->objw[a] >> 10) != (actor->get_frame_n() & 0x3F) || actor->get_movement_flags() != face_mf)
+        { snprintf(b, sizeof(b), "facing: actor %d frame %d / flags %x in nuvie, %d / %x in the model", a, actor->get_frame_n(), actor->get_movement_flags(), m->objw[a] >> 10, face_mf); stop(b); return; }
+    for(size_t i = 0; i < t.size(); i++)
+    {
+        int r = t[i];
+        if(r < 0x100)
+            continue;
+        Obj *o = rec_obj[r];
+        if(!o || o->frame_n != (m->objw[r] >> 10) || o->x != m->X(r) || o->y != m->Y(r) || o->z != m->Z(r))
+            { snprintf(b, sizeof(b), "facing: body record %d of actor %d differs from nuvie's object after the facing", r, a); stop(b); return; }
+    }
+    verify();
 }
 
 int U6ObjListBridge::txn_mover() const

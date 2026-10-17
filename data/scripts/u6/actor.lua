@@ -294,10 +294,10 @@ function actor_move(actor, direction, flag)
    if direction == DIR_EAST then x = x + 1 end
    if direction == DIR_WEST then x = x - 1 end
    
-   -- [U6 orig] 0x29046 sets the frame after the relocation; a silver serpent's relocation (0x1B26F) tests the
-   -- [U6 orig] old head frame, so the serpent turns only afterwards (nuvie turns everyone else first).
+   -- [U6 orig] 0x29046 turns after the relocation: the step direction into the movement flags, ds:17A3 = 1, then the
+   -- [U6 orig] facing 0x263D4 (Actor.u6_face, plan 102a; a failed step does not turn). A silver serpent's relocation
+   -- [U6 orig] (0x1B26F) tests the old head frame; the facing has no serpent branch (nuvie still turns it afterwards).
    local serpent = actor.obj_n == 0x19d
-   if not serpent then actor.direction = direction end
    local did_move = Actor.move(actor, x, y, z)
    -- [U6 orig] 0x29046 does not look at the relocation result once can_move_to has passed: a refused serpent
    -- [U6 orig] step still counts as a step (direction recorded, frame turned, 1 returned).
@@ -306,6 +306,7 @@ function actor_move(actor, direction, flag)
       
    if counted then
       if u6_orig_dir[direction] ~= nil then actor.move_dir = u6_orig_dir[direction] end -- [U6 orig] 0x29046:27-29 records the step direction
+      if not serpent and u6_orig_dir[direction] ~= nil then Actor.u6_face(actor, u6_orig_dir[direction], true) end
       if did_move and actor.obj_n == 0x177 then slime_update_frames() end
       subtract_map_movement_pts(actor)
       ----dgb("actor_move() did move actor("..actor.x..","..actor.y..")\n");
@@ -337,12 +338,13 @@ function actor_move_diagonal(actor, x_direction, y_direction)
    end
 
    ----dgb("actor_move_diagonal("..actor.name..", "..direction_string(direction)..")\n");
-   actor.direction = y_direction
+   -- [U6 orig] 0x291E0 turns only after a step, to (d1 + d2) >> 1 / 7 (plan 102a; nuvie turned to y_direction first)
    local did_move = Actor.move(actor, x, y, z)
    
    if did_move then
       ----dgb("did move\n");
       if u6_orig_dir[direction] ~= nil then actor.move_dir = u6_orig_dir[direction] end -- [U6 orig] 0x291E0:38-40 records the step direction
+      if u6_orig_dir[direction] ~= nil then Actor.u6_face(actor, u6_orig_dir[direction], true) end
       if actor.obj_n == 0x177 then slime_update_frames() end
       subtract_map_movement_pts(actor)
 
@@ -3105,7 +3107,7 @@ function actor_wt_walk_straight(actor)
       if wt == WT_WALK_EAST_WEST then dir = DIR_EAST end
       if wt == WT_WALK_SOUTH_NORTH then dir = DIR_SOUTH end
       if wt == WT_WALK_WEST_EAST then dir = DIR_WEST end
-      actor.direction = dir
+      Actor.u6_set_dir_state(actor, dir) -- plan 102a: the walking state only (actor.direction turned the body outside a step)
    end
    
    local mpts = actor.mpts
@@ -3116,7 +3118,7 @@ function actor_wt_walk_straight(actor)
 
       actor.mpts = mpts
       actor_move(actor, dir, 1)
-      actor.direction = dir
+      Actor.u6_set_dir_state(actor, dir)
    end
    
 end
@@ -3144,7 +3146,7 @@ function actor_wt_wander_around(actor)
       direction = (random_wander_range() <= sched_x_offset) and DIR_WEST or DIR_EAST
    end
 
-   actor.direction = direction
+   Actor.u6_set_dir_state(actor, direction) -- plan 102a: the state only; the step turns the actor (0x263D4)
    actor_move(actor, direction, 1)
 
    return

@@ -3,9 +3,9 @@
 /* [U6 orig] Header-only port of Ultima VI's actor facing / frame update 0x263D4 (game.exe; called with a direction
  * 0..7 after a step and to face a target), with the blocked-square test 0x26348 and the "other body part" search
  * 0x19613 (plan 97). Walk phases (movement flag bit 7), the seated frames on a chair 0xFC / throne 0x147, the
- * two-tile creatures (0x1AA..), the sea serpent 0x19C and the dragon 0x19B body parts are all handled here, the
- * body parts through the original object-list model (U6ObjList::Mem: iterators, relocate 0x1B26F, dragon_find
- * 0x1A5B1). Compared with the original machine code under Unicorn by tests/engine/u6_schedule_harness.cpp and
+ * two-tile creatures (0x1AA..), the ship 0x19C (the sea serpent is 0x15A) and the dragon 0x19B body parts are all
+ * handled here, the body parts through the original object-list model (U6ObjList::Mem: iterators, relocate 0x1B26F,
+ * dragon_find 0x1A5B1). Compared with the original machine code under Unicorn by tests/engine/u6_schedule_harness.cpp and
  * tools/compare/u6_schedule_core_check.py. No engine types. */
 #include <stdint.h>
 #include "U6ObjList.h"
@@ -37,7 +37,7 @@ static inline int s16(int v) { v &= 0xFFFF; return (v & 0x8000) ? v - 0x10000 : 
 #ifndef U6FACING_MUT
 #define U6FACING_MUT 0               // deliberately wrong variants for the checker's self-test (plan 97), never in the engine
 #endif
-static const uint8_t DS_17DE[4] = { 0x20, 0x10, 0x80, 0x40 };   // [U6 orig] ds:17DE: sea serpent link bits
+static const uint8_t DS_17DE[4] = { 0x20, 0x10, 0x80, 0x40 };   // [U6 orig] ds:17DE: ship link bits
 
 class Facing
 {
@@ -226,7 +226,7 @@ public:
             }
             set_frame(a, si);
         }
-        else if(t == 0x19C && *s.f17a3)                    // sea serpent: the parts in front and behind
+        else if(t == 0x19C && *s.f17a3)                    // ship: the parts in front and behind
         {
             di = resolve((f & 6) >> 1, dir);
             si = di * 2 + 9;

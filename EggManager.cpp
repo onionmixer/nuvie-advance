@@ -262,7 +262,15 @@ struct NuvieEggHost : public U6EggHatch::Host
     // slot's obj_n (base type), and find_free_temp_actor then drops that slot from the free chain (plan 101): a freed
     // slot is left alone - create_temp_actor sets the worktype again when the slot is reused.
     void set_worktype(int id, int wt) { Actor *a = A(id); if(a && a->get_obj_n() != 0) a->set_worktype((uint8)wt); }
-    void set_direction_bits(int id, int d) { if(A(id)) A(id)->set_direction((uint8)((d & 7) / 2)); }
+    // [U6 orig] 0x36C10-0x36C2F: only the movement flags' low 3 bits (plan 102a; nuvie's set_direction also turned the
+    // frame and the body) - nuvie's direction follows for the Lua that keeps its walking state there
+    void set_direction_bits(int id, int d)
+    {
+        Actor *a = A(id);
+        if(!a) return;
+        a->set_u6_move_dir((sint8)(d & 7));
+        static_cast<U6Actor *>(a)->u6_set_dir_state((uint8)((d & 7) / 2));
+    }
     void double_stats(int id)
     {
         Actor *a = A(id);

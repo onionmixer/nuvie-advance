@@ -18,7 +18,7 @@ class Obj;
 class NuvieIO;
 class Actor;
 
-enum U6ObjListTxn { U6OL_NONE = 0, U6OL_MOVE, U6OL_CONSTRUCT, U6OL_EGG, U6OL_MOONGATE, U6OL_CLEANUP, U6OL_COMMAND };
+enum U6ObjListTxn { U6OL_NONE = 0, U6OL_MOVE, U6OL_CONSTRUCT, U6OL_EGG, U6OL_MOONGATE, U6OL_CLEANUP, U6OL_COMMAND, U6OL_FACE };
 enum U6ObjListGet { U6OL_GET_STACK, U6OL_GET_TORCH, U6OL_GET_OBJ };
 enum U6ObjListDrop { U6OL_DROP_BREAK_STACK, U6OL_DROP_BREAK_FRAME, U6OL_DROP_BREAK_DELETE, U6OL_DROP_CONT_STACK,
                      U6OL_DROP_CONT_OBJ, U6OL_DROP_MAP_STACK, U6OL_DROP_MAP_OBJ };
@@ -117,6 +117,11 @@ public:
     // [U6 orig] plan 100: 0x2B5A4 + 0x1AFFA for a dead actor (the death look, blood, the corpse with the actor's things,
     // the record to level 0xF or deleted); false: no shadow or not decided (nothing changed, the caller applies its rules)
     bool actor_dies(Actor *actor);
+    // [U6 orig] plan 102a: the facing 0x263D4 (pathfinder/U6Facing.h) decided on the model. 0: not handled (nothing changed,
+    // the caller keeps its old rule); 1: decided - the body objects are moved / re-framed here and *frame / *move_flags are
+    // the actor's new values, which the caller sets before actor_face_check (also when the shadow stopped meanwhile)
+    int actor_face(Actor *a, int dir8, bool stepped, int *frame, int *move_flags);
+    void actor_face_check(Actor *a);
     void stop(const std::string &why);
     const std::string &stop_reason() const { return reason; }
 
@@ -176,6 +181,8 @@ private:
     std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record
     bool attack_check_payload(int a);
     void attack_apply(const std::vector<U6Combat::Act> &acts, const char *what);
+    std::vector<int> face_touched;                       // actor_face: the records whose word or position changed
+    int face_mf;                                         // actor_face: the actor's new movement flags
     void unbind_obj(Obj *o) { std::map<Obj *, int>::iterator it = obj_rec.find(o); if(it != obj_rec.end()) { if(rec_obj[it->second] == o) rec_obj[it->second] = NULL; obj_rec.erase(it); } }
 };
 

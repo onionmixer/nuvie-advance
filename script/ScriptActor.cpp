@@ -143,6 +143,8 @@ static int nscript_actor_u6_attack_spend(lua_State *L);
 static int nscript_actor_u6_attack_destroy(lua_State *L);
 static int nscript_actor_u6_has_ammo(lua_State *L);
 static int nscript_actor_u6_dies(lua_State *L);
+static int nscript_actor_u6_face(lua_State *L);
+static int nscript_actor_u6_set_dir_state(lua_State *L);
 static int nscript_actor_inv_get_readied_obj_n(lua_State *L);
 static int nscript_actor_inv_ready_obj(lua_State *L);
 static int nscript_actor_inv_unready_obj(lua_State *L);
@@ -186,6 +188,8 @@ static const struct luaL_Reg nscript_actorlib_f[] =
    { "u6_attack_destroy", nscript_actor_u6_attack_destroy },
    { "u6_has_ammo", nscript_actor_u6_has_ammo },
    { "u6_dies", nscript_actor_u6_dies },
+   { "u6_face", nscript_actor_u6_face },
+   { "u6_set_dir_state", nscript_actor_u6_set_dir_state },
    { "inv_get_readied_obj_n", nscript_actor_inv_get_readied_obj_n },
    { "inv_ready_obj", nscript_actor_inv_ready_obj },
    { "inv_unready_obj", nscript_actor_inv_unready_obj },
@@ -1740,6 +1744,40 @@ static int nscript_actor_u6_dies(lua_State *L)
       return 0;
    lua_pushboolean(L, static_cast<U6Actor *>(actor)->u6_dies());
    return 1;
+}
+
+/***
+[U6 orig] plan 102a: the facing 0x263D4 after a step (the shadow's model decides while it is active)
+@function Actor.u6_face
+@tparam Actor actor
+@int dir8 the original direction (0 N, 1 NE .. 7 NW)
+@bool stepped ds:17A3 (true after a step: two-tile creatures turn and move their other half)
+@within Actor
+ */
+static int nscript_actor_u6_face(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   if(actor == NULL || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+      return 0;
+   static_cast<U6Actor *>(actor)->u6_face((sint8)luaL_checkinteger(L, 2), lua_toboolean(L, 3) != 0);
+   return 0;
+}
+
+/***
+[U6 orig] plan 102a: set nuvie's direction (0 N .. 3 W) only - no frame, walk phase or body change (the original has
+no such value; the U6 scripts keep their walking state in it)
+@function Actor.u6_set_dir_state
+@tparam Actor actor
+@int dir
+@within Actor
+ */
+static int nscript_actor_u6_set_dir_state(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   if(actor == NULL || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+      return 0;
+   static_cast<U6Actor *>(actor)->u6_set_dir_state((uint8)luaL_checkinteger(L, 2));
+   return 0;
 }
 
 /***
