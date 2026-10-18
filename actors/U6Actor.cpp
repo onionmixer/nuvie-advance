@@ -2349,12 +2349,28 @@ void U6Actor::u6_slime_frames()
     }
 }
 
+/* [U6 orig] plan 108b: the body objects of a dead actor that stays as a corpse (a horse's rear) */
+void U6Actor::u6_drop_bodies()
+{
+    clear_surrounding_objs_list(true);
+}
+
 bool U6Actor::u6_dies()
 {
     uint16 t = obj_n;
+    // [U6 orig] 0x2B5CD (plan 108b): a horse with a rider is dismounted by 0x34C80 first (here before the dead flag:
+    // init_from_obj clears it); the death goes on with the rider's own type
+    bool dismounted = false;
+    if(t == OBJ_U6_HORSE_WITH_RIDER && id_n != 0)
+    {
+        Game *g = Game::get_game();
+        static_cast<U6UseCode *>(g->get_usecode())->u6_dismount(this, this == g->get_player()->get_actor());
+        dismounted = true;
+        t = obj_n;
+    }
     int ti = U6CanMoveTo::type_index(t);
     uint16 f = U6CanMoveTo::type_flags(ti);
-    if(id_n == 0 || t == 0x1AF || t == 0x1AE || t == 0x19C)
+    if(id_n == 0 || t == 0x1AF || t == 0x19C)
         return false;
     int dw = U6Death::death_word(t);
     bool deleted = !(dw >= 0 && !(f & 0x1000)) && ti >= 0 && (f & 0x1800);
@@ -2374,8 +2390,10 @@ bool U6Actor::u6_dies()
     bool slot0 = is_in_party() && party->get_member_num(this) == 0;
     set_dead_flag(true);                                  // before the things move (the torch's unready usecode)
     hp = 0;
-    if(!U6ObjListBridge::get()->actor_dies(this))
+    if(!U6ObjListBridge::get()->actor_dies(this, dismounted))
     {
+        if(t == OBJ_U6_HORSE)
+            u6_drop_bodies();                             // [U6 orig] 0x1AC65(0x19613(a)) (plan 108b)
         // the rules on nuvie's objects (no shadow, or the model could not decide - nothing was changed then)
         bool blood = (ti >= 0 && (f & 0x2000)) || t == 0x187 || t == 0x188;
         if(blood)

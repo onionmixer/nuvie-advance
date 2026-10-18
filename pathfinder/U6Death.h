@@ -104,8 +104,9 @@ inline void del_actor_listed(State &s, int a)
         }
 }
 
-// ---- 0x2B5A4
-inline void death_look(State &s, int a)
+// ---- 0x2B5A4 (dismounted: the rider branch's 0x34C80 was already made by the caller - plan 108b - and the base word
+// save that the rider branch jumps over, 0x2B5DF -> 0x2B60E, is left out)
+inline void death_look(State &s, int a, bool dismounted = false)
 {
     U6ObjList::Mem &m = *s.m;
     if(a < 0 || a >= 0x100) { m.uninit++; return; }
@@ -116,6 +117,8 @@ inline void death_look(State &s, int a)
         s.dcb->dismount(a);
         t = m.objw[a] & 0x3FF;
     }
+    else if(dismounted)
+        ;
     else if(t == 0x19B || t >= 0x1AA || t == 0x19D || t == 0x19C)
     {
         s.base_obj[2 * a] = m.objw[a] & 0xFF;                            // 0x2B5F9-0x2B60B
@@ -134,7 +137,14 @@ inline void death_look(State &s, int a)
         {
             if(!sbit)
                 goto blood;                                              // 0x2B65E: neither half deleted nor the word set
-            U6Combat::del_listed(s, s.dcb->other_part(a));
+            // [U6 orig] 0x1AC65(0x19613(a)): the horse's rear (plan 108b: listed as its body for the engine; without
+            // a matching rear 0x19613 gives a itself and the actor record goes - not translated)
+            int p = s.dcb->other_part(a);
+            U6Combat::del_listed(s, p);
+            if(p >= 0x100 && p < U6ObjList::N)
+                s.bodies.push_back(std::make_pair(p, 0x1AE));
+            else
+                s.complex = true;
         }
         m.objw[a] = D;
         U6Combat::Act w = { ACT_WORD, a, 0, 0, 0, D }; s.acts.push_back(w);

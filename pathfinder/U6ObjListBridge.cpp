@@ -36,7 +36,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), veh_leave(false), veh_new(-1), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), veh_leave(false), veh_new(-1), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -1779,6 +1779,8 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
         }
         }
     }
+    if(!b[0] && body_drop)
+        static_cast<U6Actor *>(body_drop)->u6_drop_bodies();
     if(!b[0])
         for(size_t i = 0; i < freed_actors.size(); i++)
         {
@@ -1882,6 +1884,18 @@ int U6ObjListBridge::attack_has_ammo(Actor *attacker, uint16 type)
 // ---- plan 100: an actor's death --------------------------------------------------------------------------------
 
 namespace {
+struct FaceCallbacks : public U6Facing::Callbacks
+{
+    int map_tile(int x, int y, int z) { return u6_terrain_tile(z, y, x); }
+    int random(int a, int b)                             // 0x3B8F9: unsigned min(a, b)..max(a, b)
+    {
+        int lo = a < b ? a : b, hi = a < b ? b : a;
+        return lo + NUVIE_RAND() % (hi - lo + 1);
+    }
+};
+}
+
+namespace {
 struct DeathCallbacks : public U6Death::Callbacks
 {
     void dismount(int) {}                    // (the types that reach these are not translated: the caller filters)
@@ -1890,13 +1904,15 @@ struct DeathCallbacks : public U6Death::Callbacks
     void render() {}
     int random(int, int) { return NUVIE_RAND() % 3; }   // the blood frame 0x3B8F9(2, 0), drawn only for a new record
     void sound(int) {}
-    int other_part(int a) { return a; }
+    U6Facing::Facing *face;                  // plan 108b: 0x19613 on the model (the horse's rear)
+    DeathCallbacks() : face(NULL) {}
+    int other_part(int a) { return face ? face->other_part(a) : a; }
 };
 }
 
 /* [U6 orig] 0x2B5A4 + 0x1AFFA (plan 100): the death look and the corpse, decided on the model and made on nuvie's
  * objects. The caller (u6 actor death) has set the dead flag and filters the types that are not translated. */
-bool U6ObjListBridge::actor_dies(Actor *actor)
+bool U6ObjListBridge::actor_dies(Actor *actor, bool dismounted)
 {
     if(!shadow)
         return false;
@@ -1937,7 +1953,18 @@ bool U6ObjListBridge::actor_dies(Actor *actor)
     uint8 hp[0x100], wt[0x100], mf[0x100], bo[0x200];   // tables 0x2B5A4 / 0x1AFFA do not read for these types
     memset(hp, 0, sizeof(hp)); memset(wt, 0, sizeof(wt)); memset(mf, 0, sizeof(mf)); memset(bo, 0, sizeof(bo));
     s.m = m; s.z = m->level; s.hp = hp; s.wt = wt; s.move_flags = mf; s.base_obj = bo; s.dcb = &cb;
-    U6Death::death_look(s, a);
+    // [U6 orig] plan 108b: 0x19613 for the horse's rear - the model's lists, tile flags and level only
+    FaceCallbacks fcb;
+    uint8 fst[0x100], fmf[0x100];
+    uint16_t f17a3 = 0;
+    uint8_t f033c = 0;
+    memset(fst, 0, sizeof(fst)); memset(fmf, 0, sizeof(fmf));
+    U6Facing::State fs;
+    fs.ol = m; fs.tf1 = &tf[0]; fs.tf2 = &tf[0x800]; fs.base = &basetile[0]; fs.move_flags = fmf; fs.status = fst;
+    fs.f17a3 = &f17a3; fs.f033c = &f033c; fs.cz = m->level; fs.cb = &fcb; fs.uninit = 0;
+    U6Facing::Facing face(fs);
+    cb.face = &face;
+    U6Death::death_look(s, a, dismounted);
     U6Death::corpse(s, a);
     // [U6 orig] the dragon (flags 0x1108) is deleted twice (0x2B6F2 and 0x2B77D): the second 0x1AC65 finds no
     // predecessor for the freed record - the original's own behaviour, accepted once here (plan 105)
@@ -1968,8 +1995,11 @@ bool U6ObjListBridge::actor_dies(Actor *actor)
     if(m->objw[a] != 0 && m->Z(a) != 0xF)
         { stop("death: no free record for the corpse (the original leaves the actor where it is)"); return false; }
     defer_del = model_bodies;                            // deleted by U6Actor::clear when the actor is freed
+    // [U6 orig] plan 108b: a horse stays as its corpse - its rear goes inside the apply (not by U6Actor::clear)
+    body_drop = (m->objw[a] != 0 && !model_bodies.empty()) ? actor : NULL;
     attack_apply(s.acts, "death");
     defer_del.clear();
+    body_drop = NULL;
     // [U6 orig] 0x1A081 (in 0x1AC65 and again in 0x2B5A4): the other slimes' frames as the model left them
     for(int i = 0xE0; i < 0x100 && shadow; i++)
     {
@@ -2979,17 +3009,6 @@ int U6ObjListBridge::lockpick_break(Obj *k)
 
 // ---- plan 102a: the facing 0x263D4 ------------------------------------------------------------------------------
 
-namespace {
-struct FaceCallbacks : public U6Facing::Callbacks
-{
-    int map_tile(int x, int y, int z) { return u6_terrain_tile(z, y, x); }
-    int random(int a, int b)                             // 0x3B8F9: unsigned min(a, b)..max(a, b)
-    {
-        int lo = a < b ? a : b, hi = a < b ? b : a;
-        return lo + NUVIE_RAND() % (hi - lo + 1);
-    }
-};
-}
 
 static bool u6ol_in_list(std::list<Obj *> *l, Obj *o)
 {

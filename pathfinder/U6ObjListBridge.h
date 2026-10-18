@@ -123,7 +123,7 @@ public:
     int attack_has_ammo(Actor *attacker, uint16 type);   // 0x19FA2(-1, type, A) >= 0; -1: no shadow
     // [U6 orig] plan 100: 0x2B5A4 + 0x1AFFA for a dead actor (the death look, blood, the corpse with the actor's things,
     // the record to level 0xF or deleted); false: no shadow or not decided (nothing changed, the caller applies its rules)
-    bool actor_dies(Actor *actor);
+    bool actor_dies(Actor *actor, bool dismounted = false);   // dismounted: 0x34C80 already made (plan 108b)
     // [U6 orig] plan 102a: the facing 0x263D4 (pathfinder/U6Facing.h) decided on the model. 0: not handled (nothing changed,
     // the caller keeps its old rule); 1: decided - the body objects are moved / re-framed here and *frame / *move_flags are
     // the actor's new values, which the caller sets before actor_face_check (also when the shadow stopped meanwhile)
@@ -252,6 +252,7 @@ private:
     };
     ResActors *res;
     std::set<Obj *> defer_del;                           // plan 105: body objects the actor's own clear() deletes
+    Actor *body_drop;                                    // plan 108b: a dead actor kept as a corpse whose bodies go (a horse)
     void res_apply_actors();
     bool save_sequence(U6ObjList::Mem &x, std::map<int, std::vector<U6ObjList::Rec8> > &raw, int lz, int ly, int lx);
     void serpent_frames(Actor *a, const std::vector<Obj *> &bodies);   // plan 102d

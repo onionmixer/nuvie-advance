@@ -3102,46 +3102,17 @@ bool U6UseCode::use_horse(Obj *obj, UseCodeEvent ev)
     return true;
    }
 
- actor_obj = actor->make_obj();
  U6ObjListBridge *bridge = U6ObjListBridge::get();
 
  //dismount from horse. revert to original actor type.
  //Add a temporary horse actor onto the map.
  if(obj->obj_n == OBJ_U6_HORSE_WITH_RIDER)
    {
-    // [U6 orig] 0x34C80 (plan 108): the rider's word is 0x19533(base type, movement flags & 7); the horse is made by
-    // 0x363E9 at 0,0 and moved to the first square of the 3x3 around the rider (x outer, y inner, no centre) where
-    // 0x25D7F lets it stand, else "No room!" and no horse. With the shadow list the model chooses the square.
-    uint16 base = actor->base_obj_n & 0x3FF;
-    uint8 frame = U6Horse::frame_of(base, actor->get_movement_flags() & 7);
-    uint16 hx = obj->x, hy = obj->y;
-    bool room = true, rear_missing = false;
-    bool tr = bridge->horse_dismount(actor, base | (frame << 10), &hx, &hy, &room, &rear_missing);
-    if(!tr)
-      room = u6_dismount_square(actor, &hx, &hy);
-    uint8 flags = actor->obj_flags;
-    actor->clear();
-    if(actor == player_actor)
-        actor->set_worktype(0x02); // PLAYER
-
-    actor_obj->obj_n = base; //revert to normal actor type
-    actor_obj->frame_n = frame;
-
-	actor->init_from_obj(actor_obj);
-    actor->obj_flags = flags;                        // [U6 orig] the record's flags are the rider's own
-
-    if(rear_missing)
-        scroll->display_string("\nRear horse???\n");
-    // create a temporary horse on the map.
-    Actor *horse = NULL;
-    if(room)
-	  actor_manager->create_temp_actor(OBJ_U6_HORSE, NO_OBJ_STATUS, hx, hy, obj->z, ACTOR_ALIGNMENT_DEFAULT, WORKTYPE_U6_ANIMAL_WANDER, &horse);
-    else
-      scroll->display_string("\nNo room!\n");
-    if(tr)
-      bridge->horse_dismount_end(actor, horse);
+    u6_dismount(actor, actor == player_actor);
+    return true;
    }
- else if(!actor_manager->is_temp_actor(actor))// Try to mount horse. Don't use permenant Actors eg Smith, push-me pull-you
+ actor_obj = actor->make_obj();
+ if(!actor_manager->is_temp_actor(actor))// Try to mount horse. Don't use permenant Actors eg Smith, push-me pull-you
    {
     scroll->display_string("\nNot boardable!\n");
    }
@@ -3167,6 +3138,46 @@ bool U6UseCode::use_horse(Obj *obj, UseCodeEvent ev)
    }
 
  return true;
+}
+
+/* [U6 orig] 0x34C80 (plan 108; plan 108b: also from the death look 0x2B5A4): the rider's word is 0x19533(base type,
+ * movement flags & 7); the horse is made by 0x363E9 at 0,0 and moved to the first square of the 3x3 around the rider
+ * (x outer, y inner, no centre) where 0x25D7F lets it stand, else "No room!" and no horse. With the shadow list the
+ * model chooses the square. The 0x12C6C at its end (the idle pass and the redraw) is not made here. */
+void U6UseCode::u6_dismount(Actor *actor, bool player_worktype)
+{
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    Obj *actor_obj = actor->make_obj();
+    uint16 base = actor->base_obj_n & 0x3FF;
+    uint8 frame = U6Horse::frame_of(base, actor->get_movement_flags() & 7);
+    uint16 hx = actor_obj->x, hy = actor_obj->y;
+    uint8 hz = actor_obj->z;
+    bool room = true, rear_missing = false;
+    bool tr = bridge->horse_dismount(actor, base | (frame << 10), &hx, &hy, &room, &rear_missing);
+    if(!tr)
+      room = u6_dismount_square(actor, &hx, &hy);
+    uint8 flags = actor->obj_flags;
+    actor->clear();
+    if(player_worktype)
+        actor->set_worktype(0x02); // PLAYER
+
+    actor_obj->obj_n = base; //revert to normal actor type
+    actor_obj->frame_n = frame;
+
+    actor->init_from_obj(actor_obj);
+    actor->obj_flags = flags;                        // [U6 orig] the record's flags are the rider's own
+    delete_obj(actor_obj);
+
+    if(rear_missing)
+        scroll->display_string("\nRear horse???\n");
+    // create a temporary horse on the map.
+    Actor *horse = NULL;
+    if(room)
+      actor_manager->create_temp_actor(OBJ_U6_HORSE, NO_OBJ_STATUS, hx, hy, hz, ACTOR_ALIGNMENT_DEFAULT, WORKTYPE_U6_ANIMAL_WANDER, &horse);
+    else
+      scroll->display_string("\nNo room!\n");
+    if(tr)
+      bridge->horse_dismount_end(actor, horse);
 }
 
 /* [U6 orig] 0x34C80's square for the horse without the shadow list: the first of the 3x3 around the rider (x outer,
