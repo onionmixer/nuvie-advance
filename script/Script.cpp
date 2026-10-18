@@ -221,6 +221,7 @@ static int nscript_u6_test_save(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_test_search(lua_State *L);
 static int nscript_u6_test_player_step(lua_State *L);
+static int nscript_u6_test_use_actor(lua_State *L);
 static int nscript_objlist_read1(lua_State *L);
 static int nscript_objlist_write1(lua_State *L);
 static int nscript_objlist_read2(lua_State *L);
@@ -662,6 +663,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_test_player_step);
    lua_setglobal(L, "u6_test_player_step");
+
+   lua_pushcfunction(L, nscript_u6_test_use_actor);
+   lua_setglobal(L, "u6_test_use_actor");
 
    lua_pushcfunction(L, nscript_objlist_read1);
    lua_setglobal(L, "objlist_read1");
@@ -2817,6 +2821,21 @@ static int nscript_u6_test_player_step(lua_State *L)
 	lua_pushinteger(L, p.x);
 	lua_pushinteger(L, p.y);
 	return 2;
+}
+
+/* plan 108 self-test only (env U6_SELFTEST): the player's Use of an actor (a horse, the player's own mount), as
+   Event::use(Actor *) makes it */
+static int nscript_u6_test_use_actor(lua_State *L)
+{
+	if(getenv("U6_SELFTEST") == NULL)
+		return 0;
+	Actor *actor = nscript_get_actor_from_args(L);
+	if(actor == NULL)
+		return 0;
+	Obj *obj = actor->make_obj();
+	Game::get_game()->get_usecode()->use_obj(obj, Game::get_game()->get_player()->get_actor());
+	delete_obj(obj);
+	return 0;
 }
 
 static int nscript_objlist_seek(lua_State *L)
