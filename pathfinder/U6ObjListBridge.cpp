@@ -24,6 +24,7 @@
 #include "GameClock.h"
 #include "MapWindow.h"
 #include "U6Resurrect.h"
+#include "U6Door.h"
 #include "U6UseCode.h"
 #include <algorithm>
 #include <list>
@@ -36,7 +37,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), veh_leave(false), veh_new(-1), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), veh_leave(false), veh_new(-1), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -62,6 +63,7 @@ void U6ObjListBridge::begin_original_load()
 
 void U6ObjListBridge::stop(const std::string &why)
 {
+    door_pending = -1;
     if(!shadow)
         return;
     shadow = false;
@@ -221,6 +223,7 @@ void U6ObjListBridge::bind_events()
 
 void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint8 z)
 {
+    door_flush();
     if(!shadow)
     {
         engine_del_actors.clear(); engine_del_objs.clear();
@@ -341,6 +344,7 @@ void U6ObjListBridge::dump(const char *tag)
 
 void U6ObjListBridge::txn_begin(U6ObjListTxn kind, Actor *a)
 {
+    door_flush();                                        // plan 109b: a pending 0x27D71(a, 0) comes first
     Txn t; t.kind = kind; t.actor = a;
     txns.push_back(t);
 }
@@ -610,8 +614,62 @@ void U6ObjListBridge::construct_end(Actor *a)
 /* [U6 orig] 0x1B26F for a moved actor: the model moves the head and, through 0x1A62D / 0x1A17E, its body records;
  * afterwards nuvie's body objects are re-bound to the model's records (a serpent's segment records rotate: the
  * tail record becomes the first segment, sequence numbers shift by one) */
-void U6ObjListBridge::actor_moved(Actor *a)
+/* [U6 orig] plan 109b: 0x27D71(a, flag) on the model (U6Door.h), its door frames and passthrough moves put on nuvie's
+ * objects inside a transaction */
+bool U6ObjListBridge::door_apply(int a, int flag)
 {
+    if(!shadow)
+        return false;
+    // the doors' and passthroughs' words at the actor's square from nuvie (not sync_payload: actor_moved keeps the old
+    // frames of body records for the body helpers until its relocation)
+    {
+        int z = m->pos[3 * a + 2] >> 4;
+        for(int r = m->first_at(z, m->Y(a), m->X(a), &tf[0x800], &basetile[0]); r >= 0; r = m->next_at())
+        {
+            int t = m->objw[r] & 0x3FF;
+            if(r >= 0x100 && rec_obj[r] && ((t >= 0x129 && t <= 0x12C) || t == 0x116 || t == 0x118))
+                m->objw[r] = u6_objw(rec_obj[r]);
+        }
+    }
+    U6Door::State ds;
+    ds.m = m; ds.cz = m->level;
+    U6Door::npc_door(ds, a, flag);
+    if(ds.undefined || model_broken())
+        { stop("door: undefined behaviour in the model (0x27D71)"); return false; }
+    if(ds.changed.empty())
+        return true;
+    ObjManager *om = Game::get_game()->get_obj_manager();
+    txn_begin(U6OL_COMMAND);
+    for(size_t i = 0; i < ds.changed.size() && shadow; i++)
+    {
+        int r = ds.changed[i];
+        Obj *o = rec_obj[r];
+        if(!o)
+            { stop("door: a changed record has no object"); break; }
+        if(o->x != m->X(r) || o->y != m->Y(r) || o->z != m->Z(r))
+            om->move(o, m->X(r), m->Y(r), m->Z(r));
+        o->frame_n = m->objw[r] >> 10;
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST door %d flag %d: record %d type %x frame %d at %d,%d\n", a, flag, r, o->obj_n, o->frame_n, o->x, o->y);
+    }
+    txn_end();
+    bind_events();
+    return shadow;
+}
+
+void U6ObjListBridge::door_flush()
+{
+    if(door_pending < 0)
+        return;
+    int a = door_pending;
+    door_pending = -1;
+    door_apply(a, 0);
+}
+
+void U6ObjListBridge::actor_moved(Actor *a, bool door_step)
+{
+    door_done = false;
+    door_flush();
     if(!shadow)
         return;
     int id = a->get_actor_num();
@@ -644,12 +702,21 @@ void U6ObjListBridge::actor_moved(Actor *a)
             m->objw[r] = u6_objw(bodies[i]);
         recs.push_back(r);
     }
+    // [U6 orig] plan 109b: 0x29046 / 0x291E0 call 0x27D71(a, 1) on the old square before the relocation
+    if(door_step)
+    {
+        if(!door_apply(id, 1))
+            return;
+        door_done = true;
+    }
     int ret = m->relocate(id, a->get_z(), a->get_y(), a->get_x());
     bind_events();
     if(ret < 0)
         { stop("the model refused a relocation nuvie made"); return; }
     if(m->pred_fail || m->ub_events || m->uninit || m->hang)
         { stop("model: broken order / undefined behaviour in a relocation"); return; }
+    if(door_step)
+        door_pending = id;                               // 0x27D71(a, 0) after the facing
     if(bodies.empty())
     {
         if(a->get_obj_n() == 0x19D)
@@ -3295,6 +3362,8 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
     *shake = f033c;
     face_touched = touched;
     face_mf = mf[a];
+    if(door_pending == a)
+        door_flush();                                    // [U6 orig] plan 109b: 0x27D71(a, 0) after 0x263D4
     return 1;
 }
 

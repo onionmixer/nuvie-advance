@@ -75,7 +75,11 @@ public:
     void construct_begin(Actor *a, bool from_egg);
     void construct_end(Actor *a);
     // actor relocation (U6Actor::move succeeded = 0x1B26F)
-    void actor_moved(Actor *a);
+    void actor_moved(Actor *a, bool door_step = false);
+    // [U6 orig] plan 109b: door_step - a step nuvie's U6Actor::move gives the door helper (not forced, same level, one
+    // square): 0x27D71(a, 1) on the old square before the relocation, 0x27D71(a, 0) after the facing (actor_face, or
+    // the next bridge call). door_stepped(): the step's door work was taken by the bridge (else the engine's helper)
+    bool door_stepped() const { return door_done; }
     // egg hatching (U6EggHatch host) and moongates
     void mirror_create_on_map(Obj *o, int z, int y, int x, int q, int f, int w);
     void mirror_delete(int actor_id, Obj *o);
@@ -258,6 +262,10 @@ private:
     ResActors *res;
     std::set<Obj *> defer_del;                           // plan 105: body objects the actor's own clear() deletes
     Actor *body_drop;                                    // plan 108b: a dead actor kept as a corpse whose bodies go (a horse)
+    int door_pending;                                    // plan 109b: the actor whose 0x27D71(a, 0) is still to come
+    bool door_done;
+    bool door_apply(int a, int flag);
+    void door_flush();
     struct GatherOut { int a, objw, mf, st; };
     std::vector<GatherOut> veh_gather;                   // plan 107c: the gathering's results for the party members
     void res_apply_actors();

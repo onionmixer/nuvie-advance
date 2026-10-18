@@ -59,6 +59,7 @@ U6Actor::U6Actor(Map *m, ObjManager *om, GameClock *c): Actor(m,om,c), actor_typ
  current_movetype = MOVETYPE_U6_NONE;
  u6_move_reason = 0;
  u6_serpent_framed = false;
+ u6_door_step = false; u6_door_old_x = 0; u6_door_old_y = 0;
 }
 
 U6Actor::~U6Actor()
@@ -678,11 +679,22 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
 {
  U6ObjListBridge *bridge = U6ObjListBridge::get();
  u6_serpent_framed = false; // set again by the bridge when it puts 0x1A17E's frames on this step (plan 102d)
+ u6_door_step = false;
  bridge->txn_begin(U6OL_MOVE, this);
  bool ret = u6_move_inner(new_x, new_y, new_z, flags);
  bridge->txn_end();
  if(ret)
-   bridge->actor_moved(this);
+   {
+    bool shadowed = bridge->active();
+    bridge->actor_moved(this, u6_door_step);
+    // [U6 orig] plan 109b: with the shadow list the bridge makes 0x27D71 on the model; if it could not (stopped), the
+    // engine's helper does it as before
+    if(u6_door_step && shadowed && !bridge->door_stepped())
+      {
+       u6_door_helper(u6_door_old_x, u6_door_old_y, new_z, true);
+       u6_door_helper(new_x, new_y, new_z, false);
+      }
+   }
  return ret;
 }
 
@@ -754,8 +766,13 @@ bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFl
  {
    if(!(flags & ACTOR_FORCE_MOVE) && old_pos.z == new_z && abs(rel_x) <= 1 && abs(rel_y) <= 1)
    {
-     u6_door_helper(old_pos.x, old_pos.y, old_pos.z, true);
-     u6_door_helper(new_x, new_y, new_z, false);
+     u6_door_step = true;
+     u6_door_old_x = old_pos.x; u6_door_old_y = old_pos.y;
+     if(!U6ObjListBridge::get()->active())          // [U6 orig] with the shadow list: the bridge's 0x27D71 (plan 109b)
+       {
+        u6_door_helper(old_pos.x, old_pos.y, old_pos.z, true);
+        u6_door_helper(new_x, new_y, new_z, false);
+       }
    }
    // [U6 orig] 0x1A62D / 0x1A17E look for the body records on the head's NEW level at the old coordinates
    // [U6 orig] (checked in Unicorn: a cow and a dragon moved to level 1 leave every body record on level 0), so a

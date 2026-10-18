@@ -186,6 +186,8 @@ class U6Actor: public Actor
  // [U6 orig] plan 102d: a silver serpent's counted step; framed = the bridge put 0x1A17E's frames on it in this step
  void u6_serpent_turned(uint8 d, bool moved);
  bool u6_serpent_framed;
+ bool u6_door_step;                            // plan 109b: the step gives the door helper its squares
+ uint16 u6_door_old_x, u6_door_old_y;
  protected:
  void u6_walk_frame_from_frame();
  void u6_cyclops_shake();
