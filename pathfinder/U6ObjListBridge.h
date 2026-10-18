@@ -141,6 +141,11 @@ public:
     // the square search's can_move_to 0x25D7F on the model copy s (ds:2C5A's level); *fail when a record has no
     // engine counterpart or the square is not loaded
     int res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *fail, int leader = -1);   // leader: its word's low byte (-1: objw[0x75], 0x1890C)
+    // [U6 orig] plan 107c: the gathering's can_move_to 0x25D7F on a model: movement flags mf (the gathering's), ds:17B2 /
+    // ds:17B4 as the walking functions left them, the leader roster[ds:2C54]; and its 0x1838C (no block may move)
+    int gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int f17b2, int f17b4, int leader, const uint8_t *mf, bool *fail);
+    bool gather_update(U6ObjList::Mem &s, int z, int y, int x);
+    bool gather_damaging(U6ObjList::Mem &s, int r);      // 0x12F9B would hurt record r on its square
     // [U6 orig] plan 104: the list part of a save 0x14EDF / 0x1C88A on the model - the payload taken from nuvie's
     // objects, the window's blocks written out, the temporary blocks made the save's, the window read again - and the
     // save's images: 69 objblk files (0x40.. = dungeon levels 1-5) and the actor records (objlist 0x000-0x8FF). Tried
@@ -253,6 +258,8 @@ private:
     ResActors *res;
     std::set<Obj *> defer_del;                           // plan 105: body objects the actor's own clear() deletes
     Actor *body_drop;                                    // plan 108b: a dead actor kept as a corpse whose bodies go (a horse)
+    struct GatherOut { int a, objw, mf, st; };
+    std::vector<GatherOut> veh_gather;                   // plan 107c: the gathering's results for the party members
     void res_apply_actors();
     bool save_sequence(U6ObjList::Mem &x, std::map<int, std::vector<U6ObjList::Rec8> > &raw, int lz, int ly, int lx);
     void serpent_frames(Actor *a, const std::vector<Obj *> &bodies);   // plan 102d

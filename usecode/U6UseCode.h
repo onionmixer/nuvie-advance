@@ -82,6 +82,7 @@ class U6UseCode: public UseCode, public CallBack
  bool u6_dismount_square(Actor *rider, uint16 *x, uint16 *y); // [U6 orig] 0x34C80's square (plan 108, no shadow)          // nuvie's container Use (ships, held crates, other actors)
  bool u6_use_key(Obj *k, Obj *t);              // [U6 orig] 0x3241E after the target (plan 109)
  void u6_dismount(Actor *rider, bool player_worktype); // [U6 orig] 0x34C80 (plans 108, 108b)
+ void u6_party_dismount();                      // [U6 orig] 0x183B2's rider loop (plan 107c)
  int u6_search(Obj *obj, uint16 x, uint16 y); // [U6 orig] 0x30031 with the shadow list (plan 105): -1 not handled
  bool move_obj(Obj *obj, sint16 rel_x, sint16 rel_y);
  bool load_obj(Obj *obj);

@@ -2462,10 +2462,14 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
     return true;
 
  // walk to vehicle if necessary
- if(!party->is_at(obj->x, obj->y, obj->z))
+ // [U6 orig] plan 107c: with the shadow list as the original's 0x2722E - the riders get off first (0x183B2's first
+ // loop, 0x34C80) and the gathering walks the party there at once on the model (U6Gather.h), no timed walk
+ if(U6ObjListBridge::get()->active())
+    u6_party_dismount();
+ if(!U6ObjListBridge::get()->active() && !party->is_at(obj->x, obj->y, obj->z))
    {
     party->enter_vehicle(obj);
-    return(true);
+    return(true); // display prompt
    }
 
  // use it (replace ship with vehicle actor)
@@ -2907,7 +2911,11 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
   if(UseCode::out_of_use_range(obj, true))
     return true;
  // walk to vehicle if necessary
- if(!party->is_at(obj->x, obj->y, obj->z))
+ // [U6 orig] plan 107c: with the shadow list as the original's 0x2722E - the riders get off first (0x183B2's first
+ // loop, 0x34C80) and the gathering walks the party there at once on the model (U6Gather.h), no timed walk
+ if(U6ObjListBridge::get()->active())
+    u6_party_dismount();
+ if(!U6ObjListBridge::get()->active() && !party->is_at(obj->x, obj->y, obj->z))
    {
     party->enter_vehicle(obj);
     return(true); // display prompt
@@ -3138,6 +3146,17 @@ bool U6UseCode::use_horse(Obj *obj, UseCodeEvent ev)
    }
 
  return true;
+}
+
+/* [U6 orig] 0x183B2's first loop (plan 107c): every party member riding a horse gets off (0x34C80), roster order */
+void U6UseCode::u6_party_dismount()
+{
+    for(int i = 0; i < party->get_party_size(); i++)
+    {
+        Actor *a = party->get_actor(i);
+        if(a && a->get_obj_n() == OBJ_U6_HORSE_WITH_RIDER)
+            u6_dismount(a, a == player->get_actor());
+    }
 }
 
 /* [U6 orig] 0x34C80 (plan 108; plan 108b: also from the death look 0x2B5A4): the rider's word is 0x19533(base type,

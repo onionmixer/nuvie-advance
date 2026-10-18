@@ -19,6 +19,7 @@
 #include <vector>
 #include "U6ObjList.h"
 #include "U6Combat.h"
+#include "U6Gather.h"
 
 namespace U6Vehicle
 {
@@ -37,9 +38,10 @@ struct State
     void (*tile_damage)(void *ctx, int r);   // 0x12F9B after a relocation with ds:06E6 set (the engine's: none)
     void *td_ctx;
     bool walk, rider, switching, undefined;
+    U6Gather::State *g;             // plan 107c: the whole 0x183B2(2) with its walking (NULL: the walk and riders stop)
     std::vector<U6Combat::Act> acts;
     State() : m(0), flags1(0), basetile(0), n(0), cx(0), cy(0), z(0), hp0(0), tile_damage(0), td_ctx(0), walk(false), rider(false),
-              switching(false), undefined(false)
+              switching(false), undefined(false), g(0)
     {
         for(int i = 0; i < 16; i++) roster[i] = 0;
         for(int i = 0; i < 0x100; i++) { base_w[i] = 0; move_flags[i] = 0; }
@@ -113,9 +115,21 @@ inline int board(State &s, int r)
     if(r < 0)
         return -1;
     s.cx = m.X(r); s.cy = m.Y(r);
-    gather(s);
-    if(s.walk || s.rider)
-        return -1;
+    if(s.g)
+    {
+        // [U6 orig] plan 107c: 0x183B2(2) with its walking (U6Gather.h); its movement flags are this state's
+        s.g->cx = s.cx; s.g->cy = s.cy; s.g->cz = s.z;
+        s.g->move_flags = s.move_flags;
+        U6Gather::gather(*s.g, 2);
+        if(s.g->undefined)
+            { s.undefined = true; return -1; }
+    }
+    else
+    {
+        gather(s);
+        if(s.walk || s.rider)
+            return -1;
+    }
     int l = s.roster[0];
     m.flags[0] = m.flags[l];                             // 0x2C14F(0, roster[0])
     if((m.objw[l] & 0x3FF) != 0x177)

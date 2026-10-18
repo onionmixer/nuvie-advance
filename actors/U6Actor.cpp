@@ -904,9 +904,10 @@ bool U6Actor::u6_can_place(Actor *a, Obj *o, uint16 x, uint16 y, uint8 z)
 
 /* [U6 orig] can_move_to 0x25D7F for the resurrection's square search 0x22B80 (plan 103c): the mover, the leader and the
  * records come from the shadow model (an actor raised earlier in the same routine is not alive in nuvie yet); the map
- * tile of ds:2C5A's level, avoid / swap as u6_can_place (the original leaves the globals of the last mover). */
+ * tile of ds:2C5A's level, avoid / swap as u6_can_place (the original leaves the globals of the last mover) unless
+ * the caller gives ds:17B4 / ds:17B2 (plan 107c). */
 bool U6Actor::u6_can_move_items(const U6CanMoveTo::Mover &mover, int leader, uint16 x, uint16 y, uint8 z,
-                                const std::vector<U6CanMoveTo::Item> &items)
+                                const std::vector<U6CanMoveTo::Item> &items, bool avoid_danger, bool swap_ok)
 {
  NuvieU6Tiles tiles;
  U6CanMoveTo::Query q;
@@ -916,8 +917,8 @@ bool U6Actor::u6_can_move_items(const U6CanMoveTo::Mover &mover, int leader, uin
  q.map_tile = game->get_game_map()->get_tile(x, y, z, true)->tile_num;
  q.leader = leader;
  q.quest = game->get_player()->get_quest_flag() != 0;
- q.avoid_danger = true;
- q.swap_ok = false;
+ q.avoid_danger = avoid_danger;                       // ds:17B4 (plan 107c: the gathering sets it)
+ q.swap_ok = swap_ok;                                 // ds:17B2
  q.items = items;
  return U6CanMoveTo::can_move_to(tiles, q).result != 0;
 }
