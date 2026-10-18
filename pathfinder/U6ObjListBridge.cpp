@@ -3188,67 +3188,74 @@ void U6ObjListBridge::horse_dismount_end(Actor *rider, Actor *horse)
     verify();
 }
 
-// ---- plan 109: a lockpick breaking --------------------------------------------------------------------------------
+// ---- plans 109 / 110a: a thing used up --------------------------------------------------------------------------
 
-int U6ObjListBridge::lockpick_break(Obj *k)
+int U6ObjListBridge::consume(Obj *k, int rule)
 {
     if(!shadow)
         return -1;
     if(cmd_on || !txns.empty())
-        { stop("lockpick: inside another operation"); return -1; }
+        { stop("consume: inside another operation"); return -1; }
     int r = obj_record(k);
     if(r < 0)
-        { stop("lockpick: the lockpick has no record"); return -1; }
+        { stop("consume: the thing has no record"); return -1; }
     sync_payload();
     char b[200];
-    if((m->qty[r] & 0xFF) != (k->qty & 0xFF))
-        { snprintf(b, sizeof(b), "lockpick: record %d count %d / nuvie %d", r, m->qty[r] & 0xFF, k->qty & 0xFF); stop(b); return -1; }
+    int cnt = m->qty[r] & 0xFF;
+    if(cnt != (k->qty & 0xFF))
+        { snprintf(b, sizeof(b), "consume: record %d count %d / nuvie %d", r, cnt, k->qty & 0xFF); stop(b); return -1; }
+    bool dec = rule == CONSUME_LOCKPICK ? cnt != 1
+             : rule == CONSUME_FOOD ? (U6ObjList::Mem::stack_class(m->objw[r] & 0x3FF) != 0 && cnt > 1)
+             : rule == CONSUME_GEM ? cnt > 1 : false;
     bool on_map = (m->flags[r] & 0x18) == 0;
-    if((m->qty[r] & 0xFF) != 1)
+    if(dec)
     {
-        // 0x3257E-0x3258F: the count byte only
-        m->qty[r] = (m->qty[r] & 0xFF00) | ((m->qty[r] - 1) & 0xFF);
+        m->qty[r] = (m->qty[r] & 0xFF00) | ((m->qty[r] - 1) & 0xFF);   // the count byte only
         k->qty = (k->qty & 0xFF00) | ((k->qty - 1) & 0xFF);
         return 0;
     }
-    // 0x3256C: 0x1AC65(k) - its direct records first go to k's parent with k's state (into_container), on a copy first
+    // 0x1AC65(k) - its direct records first go to k's parent with k's state (into_container), on a copy first
     std::vector<int> kids;
     for(int c = m->first_child(r); c >= 0; c = m->next_child(r, c))
         kids.push_back(c);
     for(size_t i = 0; i < kids.size(); i++)
         if(!rec_obj[kids[i]])
-            { stop("lockpick: a record inside it has no object"); return -1; }
+            { stop("consume: a record inside it has no object"); return -1; }
     if(on_map && !kids.empty())
-        { stop("lockpick: on the map with records inside (not translated)"); return -1; }
+        { stop("consume: on the map with records inside (0x1AC65 relocates them to its square: not translated)"); return -1; }
     int par = m->parent(r), state = m->flags[r] & 0x18;
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     bool ok = t->del(r);
     const char *why = NULL;
     if(!ok || t->pred_fail || t->ub_events || t->uninit || t->hang)
-        why = "lockpick: undefined behaviour deleting it in the model";
+        why = "consume: undefined behaviour deleting it in the model";
     for(size_t i = 0; i < kids.size() && !why; i++)
         if(t->parent(kids[i]) != par || (t->flags[kids[i]] & 0x18) != state)
-            why = "lockpick: a record inside it does not go to its parent";
+            why = "consume: a record inside it does not go to its parent";
     delete t;
     if(why)
         { stop(why); return -1; }
     Actor *holder = !on_map && par < 0x100 ? Game::get_game()->get_actor_manager()->get_actor((uint8)par) : NULL;
     Obj *pobj = !on_map && par >= 0x100 ? rec_obj[par] : NULL;
     if(!on_map && !holder && !pobj)
-        { stop("lockpick: its parent has no object or actor"); return -1; }
+        { stop("consume: its parent has no object or actor"); return -1; }
     m->del(r);
     ObjManager *om = Game::get_game()->get_obj_manager();
     txn_begin(U6OL_COMMAND);
     for(size_t i = 0; i < kids.size(); i++)                // in the model's order (each to its parent)
     {
         Obj *o = rec_obj[kids[i]];
-        if(holder) om->moveto_inventory(o, holder);
+        // [U6 orig] 0x1B59D keeps the flags outside the location bits: no stacking, take / temporary bits kept
+        uint8 keep = o->status & (OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY);
+        om->unlink_from_engine(o);
+        if(holder) holder->inventory_add_object_nostack(o);
         else om->moveto_container(o, pobj, false);
+        o->status = (o->status & ~(OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY)) | keep;
     }
     om->unlink_from_engine(k);
     delete_obj(k);
     txn_end();
-    bind_events();                                       // the lockpick's 'D'
+    bind_events();                                       // the thing's 'D'
     destroyed_bound.erase(k);
     verify();
     return 1;

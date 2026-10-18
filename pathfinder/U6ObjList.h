@@ -310,6 +310,9 @@ public:
         int u2 = (x - bbc8) & m, u1 = (y - bbca) & m;
         if(u2 < 0x28 && u1 < 0x28 && cache[u1 * 0x28 + u2] == removed)
         {
+            // [U6 orig] after a failed predecessor search the new head is next[-1] (ds:BDD8): any word - the original
+            // reads its flags wherever that lands (undefined; counted, not read here)
+            if(new_head >= N) { uninit++; return; }
             if(new_head >= 0 && (flags[new_head] & 0x18) == 0 && (X(new_head) != x || Y(new_head) != y))
                 cache[u1 * 0x28 + u2] = -1;
             else

@@ -2079,7 +2079,9 @@ bool U6UseCode::use_food(Obj *obj, UseCodeEvent ev)
             else
                 scroll->display_string("\nYou eat the food.\n");
         }
-        destroy_obj(obj, 1);
+        // [U6 orig] plan 110a: a drink 0x344FF is always deleted, food 0x355D3 loses one of a stack (0x1B687) else goes
+        bool drink = obj->obj_n == OBJ_U6_WINE || obj->obj_n == OBJ_U6_MEAD || obj->obj_n == OBJ_U6_ALE;
+        u6_consume(obj, drink ? U6ObjListBridge::CONSUME_DEL : U6ObjListBridge::CONSUME_FOOD);
     }
     return(true);
 }
@@ -2128,38 +2130,38 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
                     case USE_U6_POTION_RED:
                         if(target->is_poisoned()) target->set_poisoned(false);
                         else scroll->display_string("\nNo effect\n");
-                        destroy_obj(obj); break;
+                        u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
                     case USE_U6_POTION_YELLOW:
                     {
                         uint16 hp = target->get_hp() + (NUVIE_RAND() % 30) + 1;
                         target->set_hp(hp < target->get_maxhp() ? hp : target->get_maxhp());
-                        destroy_obj(obj); break;
+                        u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
                     }
                     case USE_U6_POTION_GREEN:
                         new HitEffect(target); // [U6 orig] 0x2C20F: hit flash + sfx 4
                         target->set_poisoned(true);
-                        destroy_obj(obj); break;
+                        u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
                     case USE_U6_POTION_BLUE:
                         if(target->is_sleeping()) target->set_asleep(false);
                         else scroll->display_string("\nNo effect\n");
-                        destroy_obj(obj); break;
+                        u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
                     case USE_U6_POTION_PURPLE:
                         if(target->is_protected()) scroll->display_string("\nNo effect\n");
                         else target->set_protected(true);
-                        destroy_obj(obj); break;
+                        u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
                     case USE_U6_POTION_WHITE: new U6WhitePotionEffect(2500, 6000, obj);
                         break; // wait for message to delete potion
                     case USE_U6_POTION_BLACK:
                         if(target->is_invisible()) scroll->display_string("\nNo effect\n");
                         else target->set_invisible(true);
-                        destroy_obj(obj); break;
+                        u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
                     case USE_U6_POTION_ORANGE:
                         new HitEffect(target); // [U6 orig] 0x2C20F before the sleep flag
                         items.actor2_ref->set_asleep(true);
                         //party->set_active(party_num, !(items.actor2_ref->is_sleeping() || items.actor2_ref->is_paralyzed()));
                         player->set_actor(party->get_leader_actor());
                         player->set_mapwindow_centered(true);
-                        destroy_obj(obj);
+                        u6_consume(obj, U6ObjListBridge::CONSUME_DEL);
                         break;
 
                     default:
@@ -2171,7 +2173,7 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
                         }
                         else
                             scroll->display_string("\nNo effect\n");
-                        destroy_obj(obj);
+                        u6_consume(obj, U6ObjListBridge::CONSUME_DEL);
                 }
             }
             return true;
@@ -2186,7 +2188,7 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
     {
         if(*items.msg_ref == MESG_EFFECT_COMPLETE && obj->frame_n == USE_U6_POTION_WHITE) // white
         {
-            destroy_obj(obj);
+            u6_consume(obj, U6ObjListBridge::CONSUME_DEL);
         }
     }
     return false;
@@ -3148,6 +3150,22 @@ bool U6UseCode::use_horse(Obj *obj, UseCodeEvent ev)
  return true;
 }
 
+/* [U6 orig] plan 110a: a thing used up (U6ObjListBridge::consume's rules) - with the shadow list the bridge does it,
+ * else the same rule on nuvie's object (a deletion takes its contents with it, the original spills them) */
+void U6UseCode::u6_consume(Obj *obj, int rule)
+{
+    if(U6ObjListBridge::get()->consume(obj, rule) >= 0)
+        return;
+    int cnt = obj->qty & 0xFF;
+    bool dec = rule == U6ObjListBridge::CONSUME_LOCKPICK ? cnt != 1
+             : rule == U6ObjListBridge::CONSUME_FOOD ? (U6ObjList::Mem::stack_class(obj->obj_n) != 0 && cnt > 1)
+             : rule == U6ObjListBridge::CONSUME_GEM ? cnt > 1 : false;
+    if(dec)
+        obj->qty = (obj->qty & 0xFF00) | ((obj->qty - 1) & 0xFF);
+    else
+        destroy_obj(obj, 0);
+}
+
 /* [U6 orig] 0x183B2's first loop (plan 107c): every party member riding a horse gets off (0x34C80), roster order */
 void U6UseCode::u6_party_dismount()
 {
@@ -3927,7 +3945,7 @@ bool U6UseCode::use_peer_gem(Obj *obj, UseCodeEvent ev)
 {
     if(ev == USE_EVENT_MESSAGE && *items.msg_ref == MESG_EFFECT_COMPLETE)
     {
-        destroy_obj(obj, 1);
+        u6_consume(obj, U6ObjListBridge::CONSUME_GEM);   // [U6 orig] 0x3282F: - 1 when more than one, else deleted (plan 110a)
         scroll->display_string("\n");
         scroll->display_prompt();
         return true;

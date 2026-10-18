@@ -183,7 +183,14 @@ public:
     // [U6 orig] plan 109: a lockpick breaking in 0x3241E - its count byte 1: 0x1AC65 (its records go to its parent),
     // else the count byte - 1 (0 wraps to 255, the quality byte kept); made on the model and nuvie. -1: not handled
     // (no shadow, or stopped - nothing changed), 0: count lowered, 1: deleted
-    int lockpick_break(Obj *k);
+    int lockpick_break(Obj *k) { return consume(k, CONSUME_LOCKPICK); }
+    // [U6 orig] plan 110a: a Use that uses a thing up - the count byte - 1 or 0x1AC65 (the records inside a held thing go
+    // to its parent with its state; a thing on the map holding records is not translated). LOCKPICK: - 1 unless the
+    // count byte is 1 (0 wraps to 255; 0x3241E); FOOD: - 1 when 0x1B687(type) and the count byte > 1 (0x355D3); GEM:
+    // - 1 when the count byte > 1 (0x3282F); DEL: always deleted (drinks 0x344FF, potions 0x330A4). -1: not handled
+    // (no shadow, or stopped - nothing changed), 0: count lowered, 1: deleted
+    enum { CONSUME_LOCKPICK, CONSUME_FOOD, CONSUME_GEM, CONSUME_DEL };
+    int consume(Obj *o, int rule);
     // [U6 orig] plan 106: the trap of a chest / door. trap_find is 0x19FA2(r, 0x151, 0x16) (a direct child); trap_delete
     // is 0x1AC65(0x21B03(r, 0x151, 0x16)) after the effect (the first descendant, made on the model and nuvie).
     // -1: not handled (no shadow, or stopped - nothing changed); trap_find 0 / 1 (*trap); trap_delete 0 none, 1 deleted
