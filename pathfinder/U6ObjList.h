@@ -671,6 +671,7 @@ public:
         int i = actor_free, i3 = head_tent(1, y, x);
         actor_free = nxt[actor_free]; actor_free_n--;
         flags[i] = 0x21; set_map_pos(i, z, y, x); objw[i] = ow; qty[i] = 1;
+        astat[i] = 0;                                    // [U6 orig] 0x1AA5B: the status byte ds:9FAB (plan 106)
         nxt[i] = nxt[i3]; nxt[i3] = i;
         int u2 = (x - bbc8) & 0x3FF, u4 = (y - bbca) & 0x3FF;
         if(u2 < 0x28 && u4 < 0x28) cache[u4 * 0x28 + u2] = i;
@@ -871,6 +872,30 @@ public:
                 res = cur;
             cur = nxt[cur];
         }
+    }
+    // ---- 0x21B03(par, t, q): the first record after par, while it is in a container / inventory and below par (0x1B1EE),
+    //      of type t and quality q (0: any) - a trap 0x151 / 0x16 inside a bag of the chest counts (plan 106)
+    int find_desc(int par, int t, int q)
+    {
+        if(par < 0 || par >= N) { uninit++; return -1; }
+        for(int si = nxt[par], guard = 0; si >= 0; si = nxt[si])
+        {
+            if(si >= N || ++guard > N) { uninit++; return -1; }
+            if((flags[si] & 0x18) == 0)
+                return -1;
+            int p = si, below = 0;                       // 0x1B1EE(par, si)
+            for(int k = 0; (flags[p] & 0x18) != 0; k++)
+            {
+                p = parent(p);
+                if(p < 0 || p >= N || k > N) { uninit++; return -1; }
+                if(p == par) { below = 1; break; }
+            }
+            if(!below)
+                return -1;
+            if((objw[si] & 0x3FF) == t && (q == 0 || (qty[si] >> 8) == q))
+                return si;
+        }
+        return -1;
     }
     int next_child(int par, int r) const                // 0x19D59 after first_child
     {

@@ -170,6 +170,7 @@ class U6Actor: public Actor
  // [U6 orig] plan 100: a death through Lua actor_dead - 0x2B5A4 + 0x1AFFA (the death look, blood, the corpse with the
  // actor's things; 0x800 / 0x1000 types deleted). false: a type / case not translated (the caller keeps its old path)
  bool u6_dies();
+ static void u6_slime_frames();               // [U6 orig] 0x1A081 on nuvie's actors (plan 106)
  // [U6 orig] plan 102a: the facing 0x263D4 (dir8: the original direction 0 N .. 7 NW; stepped = ds:17A3, set by the
  // step callers 0x29046 / 0x291E0 / 0x2787E / 0x26F03). The shadow's model decides while it is active, else the old rule.
  void u6_face(sint8 dir8, bool stepped);

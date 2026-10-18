@@ -55,6 +55,8 @@
 
 #include "U6UseCode.h"
 #include "U6ObjListBridge.h"
+#include "U6Lockable.h"
+#include "TileManager.h"
 #include "U6ObjectTypes.h"
 #include "U6WorkTypes.h"
 
@@ -310,16 +312,44 @@ int U6UseCode::u6_search(Obj *obj, uint16 x, uint16 y)
     scroll->display_string("\nSearching here, you find ");
     if(door)
         scroll->display_string("a secret door");
+    bool plural = false;                                  // ds:049D, started singular here (the original's carries over)
     for(size_t i = 0; i < found.size(); i++)
     {
         if(i > 0)
             scroll->display_string(i + 1 < found.size() ? ", " : " and ");
-        scroll->display_string(obj_manager->look_obj(found[i], true));
+        scroll->display_string(u6_count_name(found[i], &plural));
     }
     scroll->display_string(door || !found.empty() ? ".\n" : "nothing.\n");
     if(door)
         Game::get_game()->get_map_window()->updateBlacking();
     return 1;
+}
+
+/* [U6 orig] the count or article 0x2FED1 and the name 0x1D15C of a found thing (plan 106): stack class 4 (gold) prints its
+ * whole quantity word as a signed "%d ", class 2 without flag 0x80 (a lit torch) its count byte (1 too), anything else
+ * the tile's article; a printed number sets the plural flag (value != 1, ds:049D), which the name's '/' '\' sections
+ * follow - an article leaves it as it was */
+std::string U6UseCode::u6_count_name(Obj *o, bool *plural)
+{
+    TileManager *tm = game->get_tile_manager();
+    uint16 tile = obj_manager->get_obj_tile_num(o->obj_n) + o->frame_n;
+    int qword = o->obj_n == 0x58 ? o->qty : ((o->qty & 0xFF) | ((o->quality & 0xFF) << 8));
+    std::string out;
+    char b[16];
+    int n;
+    if(U6Search::count_word(o->obj_n, o->status, qword, &n))
+    {
+        snprintf(b, sizeof(b), "%d ", n);
+        out = b;
+        *plural = n != 1;
+    }
+    else
+    {
+        static const char *art[4] = { "", "a ", "an ", "the " };
+        out = art[tm->u6_article(tile)];
+    }
+    out += tm->u6_look_text(tile, *plural);
+    return out;
 }
 
 /* Callback from timer or other class. User_data is the object which will
@@ -504,10 +534,37 @@ void U6UseCode::lock(Obj *obj)
 }
 
 // USE: unlock locked doors, open/close other doors
+/* [U6 orig] plan 106: the player's Use is the original's: Use's "Not now!" (0x35A25-0x35A99, the model's first record of
+ * the square - without the shadow nuvie's check for closing below) then 0x320D4(r, 0, 0, 0) (U6Lockable::door): "closed!"
+ * / the trap or "opened!" / "locked" / "magically locked!", no key needed or used (the key's own Use unlocks). Other
+ * actors (walking through doors) keep nuvie's way. */
 bool U6UseCode::use_door(Obj *obj, UseCodeEvent ev)
 {
  Obj *key_obj;
  bool print = (items.actor_ref == player->get_actor());
+
+ if(print && obj->is_on_map())
+   {
+    int blocked = U6ObjListBridge::get()->use_blocked(obj);
+    if(blocked == 1)
+      {
+       scroll->display_string("\nNot now!\n");
+       return true;
+      }
+    if(blocked < 0 && obj->frame_n < 4
+       && (!map->is_passable(obj->x,obj->y,obj->z) || map->actor_at_location(obj->x, obj->y, obj->z)))
+      {
+       scroll->display_string("\nNot now!\n");
+       return true;
+      }
+    scroll->display_string("\n");                       // 0x17A13(10)
+    U6Lockable::Result r = U6Lockable::door(obj->frame_n, 0, 0, 0);
+    bool trapped = r.trap && u6_trap(obj);
+    if(r.msg != U6Lockable::MSG_OPENED || !trapped)
+       scroll->display_string(U6Lockable::text(r.msg));
+    obj->frame_n = r.frame;
+    return true;
+   }
 
  if(is_magically_locked_door(obj))
    {
@@ -549,6 +606,57 @@ bool U6UseCode::use_door(Obj *obj, UseCodeEvent ev)
    }
 
  return true;
+}
+
+/* [U6 orig] the trap 0x31F33 of a chest / door r on the map (plan 106): the effects (Lua u6_trap_effect) on the selected
+ * actor centred on r - aboard (ds:2C54 == ds:8E50) on party member 0 centred on the vehicle actor 0 - then 0x1AC65 of
+ * the first descendant 0x151 / 0x16 (0x21B03). The trap is looked for as 0x19FA2 does (a direct child). Without the
+ * shadow the same on nuvie's containers (their order). Returns whether a trap went off. */
+static Obj *u6_trap_child(Obj *obj, bool deep)
+{
+    U6LList *l = obj->container;
+    for(U6Link *k = l ? l->start() : NULL; k; k = k->next)
+    {
+        Obj *c = (Obj *)k->data;
+        if(c->obj_n == 0x151 && c->quality == 0x16)
+            return c;
+        if(deep)
+        {
+            Obj *d = u6_trap_child(c, true);
+            if(d)
+                return d;
+        }
+    }
+    return NULL;
+}
+
+bool U6UseCode::u6_trap(Obj *obj)
+{
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    Obj *trap = NULL;
+    if(bridge->trap_find(obj, &trap) < 0)
+        trap = u6_trap_child(obj, false);
+    if(!trap)
+        return false;
+    Actor *target = player->get_actor();
+    uint16 cx = obj->x, cy = obj->y;
+    if(player->is_in_vehicle())
+    {
+        cx = target->get_x(); cy = target->get_y();       // the vehicle actor 0's record
+        target = party->get_actor(0);
+    }
+    if(target)
+        game->get_script()->call_u6_trap_effect(target, cx, cy);
+    if(bridge->trap_delete(obj) < 0)
+    {
+        Obj *t = u6_trap_child(obj, true);
+        if(t)
+        {
+            obj_manager->unlink_from_engine(t);
+            delete_obj(t);
+        }
+    }
+    return true;
 }
 
 // USE: climb up or down a ladder (entire party)
@@ -787,10 +895,17 @@ bool U6UseCode::use_secret_door(Obj *obj, UseCodeEvent ev)
 {
     if(ev == USE_EVENT_USE)
     {
-        if(obj->frame_n == 1 || obj->frame_n == 3)
-            obj->frame_n--;
+        // [U6 orig] plan 106: Use's "Not now!" (0x35A80-0x35A99: the square's first record is not 0x14E), then 0x3298A:
+        // an odd frame becomes frame & 2, an even one frame | 1
+        if(items.actor_ref == player->get_actor() && obj->is_on_map() && U6ObjListBridge::get()->use_blocked(obj) == 1)
+        {
+            scroll->display_string("\nNot now!\n");
+            return(true);
+        }
+        if(obj->frame_n & 1)
+            obj->frame_n &= 2;
         else
-            obj->frame_n++;
+            obj->frame_n |= 1;
         return(true);
     }
     else if(ev == USE_EVENT_SEARCH)
@@ -811,47 +926,53 @@ bool U6UseCode::use_container(Obj *obj, UseCodeEvent ev)
 {
     if(ev == USE_EVENT_USE)
     {
-    	if(is_locked_chest(obj) || is_magically_locked_chest(obj))
-    	{
-    		if(is_locked_chest(obj) && obj->quality != 0)
-    		{
-    		    Obj *key_obj = player->get_actor()->inventory_get_object(OBJ_U6_KEY, obj->quality);
-    		    if(key_obj != NULL) // we have the key for this chest so lets unlock it.
-    		      {
-    		       unlock_chest(obj);
-    		       scroll->display_string("\nunlocked\n");
-    		       return true;
-    		      }
-    		}
-
-    		scroll->display_string("\nNo effect\n");
-    		return true;
-    	}
-        if((obj->obj_n == OBJ_U6_CHEST && !obj->is_in_inventory()) || obj->obj_n == OBJ_U6_CRATE || obj->obj_n == OBJ_U6_BARREL)
-            toggle_frame(obj); //open / close object
-        if(obj->frame_n == 0 || (obj->obj_n != OBJ_U6_CHEST && obj->obj_n != OBJ_U6_CRATE && obj->obj_n != OBJ_U6_BARREL)
-           || (obj->obj_n == OBJ_U6_CHEST && obj->frame_n < 2 && obj->is_in_inventory()))
+        uint16 t = obj->obj_n;
+        if(t == OBJ_U6_SHIP || t == OBJ_U6_SKIFF || items.actor_ref != player->get_actor()
+           || ((t == OBJ_U6_CRATE || t == OBJ_U6_BARREL) && !obj->is_on_map()))
+            return use_container_nuvie(obj);
+        bool view = Game::get_game()->doubleclick_opens_containers();
+        if(t == OBJ_U6_CHEST)
         {
-            process_effects(obj, items.actor_ref); //run any effects that might be stored in this container. Eg Poison explosion.
-
-            if(Game::get_game()->doubleclick_opens_containers() && obj->obj_n != OBJ_U6_DEER
-               && obj->obj_n != OBJ_U6_SHIP && obj->obj_n != OBJ_U6_STONE_LION) // just search for these
+            // [U6 orig] 0x35D05: a chest in a container / inventory is "Not usable" (nuvie's container view stays, with no
+            // trap); on the map 0x3224C(r, 0, 0, 0)
+            if(!obj->is_on_map())
             {
-            	game->get_view_manager()->open_container_view(obj);
+                if(view) game->get_view_manager()->open_container_view(obj);
+                else scroll->display_string("\nNot usable\n");
+                return true;
             }
-            else if(obj->is_in_inventory())
+            scroll->display_string("\n");                   // 0x17A13(10)
+            U6Lockable::Result r = U6Lockable::chest(obj->frame_n, 0, 0, 0);
+            bool trapped = r.trap && u6_trap(obj);
+            if(r.msg != U6Lockable::MSG_OPENED || !trapped)
+                scroll->display_string(U6Lockable::text(r.msg));
+            obj->frame_n = r.frame;
+            if(r.search)
             {
-            	scroll->display_string("\nNot usable\n");
-            	return true;
+                if(view) game->get_view_manager()->open_container_view(obj);
+                else u6_search_any(obj, obj->x, obj->y);      // 0x30031(r, X(r), Y(r))
             }
-            else if(u6_search(obj, obj->x, obj->y) < 0) // [U6 orig] 0x30031 with the shadow list (plan 105)
-            {
-            	scroll->display_string("\nSearching here, you find ");
-            	bool found_objects = search_obj(obj, items.actor_ref);
-            	scroll->display_string(found_objects ? ".\n" : "nothing.\n");
-            }
+            return true;
         }
-        return(true);
+        if(t == OBJ_U6_CRATE || t == OBJ_U6_BARREL)
+        {
+            // [U6 orig] 0x35C73: frame 1 -> 0 silently, any other frame "Not usable"; then always 0x30031(r, the command's
+            // square) - nuvie's container view instead when that option is on
+            if(obj->frame_n == 1)
+                obj->frame_n = 0;
+            else
+                scroll->display_string("\nNot usable\n");
+            if(view) game->get_view_manager()->open_container_view(obj);
+            else u6_search_any(obj, obj->x, obj->y);
+            return true;
+        }
+        // [U6 orig] the other containers (bags, furniture, corpses, creatures) are not in Use's table (0x2F86E / cs:6467):
+        // "Not usable" (a corpse is searched by Look); nuvie's container view stays as an option
+        if(view && t != OBJ_U6_DEER && t != OBJ_U6_STONE_LION)
+            game->get_view_manager()->open_container_view(obj);
+        else
+            scroll->display_string("\nNot usable\n");
+        return true;
     }
     else if(ev == USE_EVENT_SEARCH) // search message already printed
     {
@@ -869,6 +990,63 @@ bool U6UseCode::use_container(Obj *obj, UseCodeEvent ev)
     	return true;
     }
     return(false);
+}
+
+/* nuvie's own Use of a container (before plan 106): the ships, crates / barrels held, other actors' Use */
+bool U6UseCode::use_container_nuvie(Obj *obj)
+{
+    if(is_locked_chest(obj) || is_magically_locked_chest(obj))
+    {
+        if(is_locked_chest(obj) && obj->quality != 0)
+        {
+            Obj *key_obj = player->get_actor()->inventory_get_object(OBJ_U6_KEY, obj->quality);
+            if(key_obj != NULL) // we have the key for this chest so lets unlock it.
+            {
+                unlock_chest(obj);
+                scroll->display_string("\nunlocked\n");
+                return true;
+            }
+        }
+
+        scroll->display_string("\nNo effect\n");
+        return true;
+    }
+    if((obj->obj_n == OBJ_U6_CHEST && !obj->is_in_inventory()) || obj->obj_n == OBJ_U6_CRATE || obj->obj_n == OBJ_U6_BARREL)
+        toggle_frame(obj); //open / close object
+    if(obj->frame_n == 0 || (obj->obj_n != OBJ_U6_CHEST && obj->obj_n != OBJ_U6_CRATE && obj->obj_n != OBJ_U6_BARREL)
+       || (obj->obj_n == OBJ_U6_CHEST && obj->frame_n < 2 && obj->is_in_inventory()))
+    {
+        process_effects(obj, items.actor_ref); //run any effects that might be stored in this container. Eg Poison explosion.
+
+        if(Game::get_game()->doubleclick_opens_containers() && obj->obj_n != OBJ_U6_DEER
+           && obj->obj_n != OBJ_U6_SHIP && obj->obj_n != OBJ_U6_STONE_LION) // just search for these
+        {
+        	game->get_view_manager()->open_container_view(obj);
+        }
+        else if(obj->is_in_inventory())
+        {
+        	scroll->display_string("\nNot usable\n");
+        	return true;
+        }
+        else if(u6_search(obj, obj->x, obj->y) < 0) // [U6 orig] 0x30031 with the shadow list (plan 105)
+        {
+        	scroll->display_string("\nSearching here, you find ");
+        	bool found_objects = search_obj(obj, items.actor_ref);
+        	scroll->display_string(found_objects ? ".\n" : "nothing.\n");
+        }
+    }
+    return(true);
+}
+
+/* [U6 orig] 0x30031 through the shadow list (plan 105), else nuvie's old search */
+void U6UseCode::u6_search_any(Obj *obj, uint16 x, uint16 y)
+{
+    if(u6_search(obj, x, y) < 0)
+    {
+        scroll->display_string("\nSearching here, you find ");
+        bool found_objects = search_obj(obj, items.actor_ref);
+        scroll->display_string(found_objects ? ".\n" : "nothing.\n");
+    }
 }
 
 /* Use rune to free shrine */

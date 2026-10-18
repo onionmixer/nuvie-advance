@@ -376,6 +376,18 @@ const char *TileManager::lookAtTile(uint16 tile_num, uint16 qty, bool show_prefi
  return desc_buf;
 }
 
+const char *TileManager::u6_look_text(uint16 tile_num, bool plural)
+{
+ bool p = plural; // get_description overwrites it with "has a plural form"
+ const char *desc = look->get_description(tile_num, &p);
+ return desc ? desc : "";
+}
+
+uint8 TileManager::u6_article(uint16 tile_num)
+{
+ return (get_original_tile(tile_num)->flags3 & 0xC0) >> 6;
+}
+
 bool TileManager::tile_is_stackable(uint16 tile_num)
 {
  return look->has_plural(tile_num); // luteijn: FIXME, doesn't take into account Zu Ylem, Silver Snake Venom, and possibly other stackables that don't have a plural defined.

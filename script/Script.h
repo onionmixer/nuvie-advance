@@ -139,6 +139,7 @@ class Script
 
    bool call_magic_get_spell_list(Spell **spell_list);
    bool call_actor_use_effect(Obj *effect_obj, Actor *actor);
+   bool call_u6_trap_effect(Actor *actor, uint16 x, uint16 y);   // [U6 orig] 0x31F33's effects (plan 106)
    bool call_function(const char *func_name, int num_args, int num_return, bool print_stacktrace=true);
    ScriptThread *call_function_in_thread(const char *function_name);
    bool run_lua_file(const char *filename);

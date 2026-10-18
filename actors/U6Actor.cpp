@@ -2312,18 +2312,49 @@ bool u6_attack_has_ammo(Actor *attacker, uint16 type)
  * than at 0,0,0, so that the leader's square stays sane until the resurrection 0x1890C.
  * Bodies (plan 105): the dragon 0x19B, the hydra 0x176, large bodies >= 0x1AA and the silver serpent 0x19D are deleted with
  * their body records; the shadow bridge checks those against the actor's own body objects, which U6Actor::clear deletes.
+ * The gazer (plan 106): Lua's actor_dead makes its insect (Actor.new, the bridge's 0x363E9) before this, as 0x2B5A4 does
+ * before deleting it. The slime (plan 106): the frames of the slimes around (0x1A081) come from the model, or from
+ * u6_slime_frames without the shadow.
  * Not translated yet (false, the Lua caller keeps nuvie's old path): the vehicle actor 0, the horse with a rider 0x1AF, the horse
- * 0x1AE, the gazer (its insects, 0x363E9), the ship 0x19C, the slime 0x177; a fixed actor (< 0xE0) of a deleted type (the original puts its record on the actor free chain);
+ * 0x1AE, the ship 0x19C; a fixed actor (< 0xE0) of a deleted type (the original puts its record on the actor free chain);
  * an amulet 0x4C in a deleted actor's things (the original never returns). While the shadow list is active its model
  * decides; otherwise the same rules run on nuvie's objects (the corpse's things in nuvie's inventory order; the former
  * first record of the square is not re-put). A dead actor with a corpse keeps its slot, hidden at 0,0,0 (the original's
  * level 0xF), until the next cleanup frees a temporary one (0x1AE6A); a deleted one is freed now. */
+/* [U6 orig] 0x1A081 on nuvie's actors (plan 106; the model's U6ObjList::Mem::slime): every live temporary slime 0x177
+ * (0xE0-0xFF, on any level) takes the frame N 1 | E 2 | S 4 | W 8 of the squares (not wrapped) holding a live temporary
+ * slime on the current level */
+void U6Actor::u6_slime_frames()
+{
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    uint8 level = Game::get_game()->get_player()->get_actor()->get_z();
+    static const int dx[4] = { 0, 1, 0, -1 }, dy[4] = { -1, 0, 1, 0 };   // ds:01A2 / ds:01AA 0, 2, 4, 6
+    for(int i = 0xE0; i < 0x100; i++)
+    {
+        Actor *a = am->get_actor((uint8)i);
+        if(!a || a->get_obj_n() != 0x177 || !a->is_alive())
+            continue;
+        int bits = 0;
+        for(int d = 0; d < 4; d++)
+        {
+            int x3 = a->get_x() + dx[d], y4 = a->get_y() + dy[d];
+            for(int j = 0xE0; j < 0x100; j++)
+            {
+                Actor *b = am->get_actor((uint8)j);
+                if(b && b->get_obj_n() == 0x177 && b->is_alive() && b->get_x() == x3 && b->get_y() == y4 && b->get_z() == level)
+                    { bits |= 1 << d; break; }
+            }
+        }
+        a->set_frame_n(bits);
+    }
+}
+
 bool U6Actor::u6_dies()
 {
     uint16 t = obj_n;
     int ti = U6CanMoveTo::type_index(t);
     uint16 f = U6CanMoveTo::type_flags(ti);
-    if(id_n == 0 || t == 0x1AF || t == 0x1AE || ti == 0x15 || t == 0x19C || t == 0x177)
+    if(id_n == 0 || t == 0x1AF || t == 0x1AE || t == 0x19C)
         return false;
     int dw = U6Death::death_word(t);
     bool deleted = !(dw >= 0 && !(f & 0x1000)) && ti >= 0 && (f & 0x1800);
@@ -2379,6 +2410,8 @@ bool U6Actor::u6_dies()
         }
         if(deleted)
             Game::get_game()->get_actor_manager()->clear_actor(this);
+        if(t == 0x177)
+            u6_slime_frames();                            // 0x1AC65's and 0x2B5A4's 0x1A081
     }
     if(!deleted)
     {

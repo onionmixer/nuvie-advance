@@ -151,6 +151,14 @@ public:
     // and made on the model and nuvie's objects. -1: not handled (no shadow, or a check stopped it - nothing changed);
     // 0: the original prints nothing; 1: searched - *door / *found (the objects put on the map, in order) for the text
     int search(Obj *target, int x, int y, bool *door, std::vector<Obj *> *found);
+    // [U6 orig] plan 106: the trap of a chest / door. trap_find is 0x19FA2(r, 0x151, 0x16) (a direct child); trap_delete
+    // is 0x1AC65(0x21B03(r, 0x151, 0x16)) after the effect (the first descendant, made on the model and nuvie).
+    // -1: not handled (no shadow, or stopped - nothing changed); trap_find 0 / 1 (*trap); trap_delete 0 none, 1 deleted
+    int trap_find(Obj *lockable, Obj **trap);
+    int trap_delete(Obj *lockable);
+    // [U6 orig] plan 106: Use's "Not now!" (0x35A25-0x35A99) for a door 0x129-0x12C / the secret door 0x14E, from the
+    // model's first record of its square. -1: not handled; 0: go on; 1: "Not now!"
+    int use_blocked(Obj *obj);
     void stop(const std::string &why);
     const std::string &stop_reason() const { return reason; }
 

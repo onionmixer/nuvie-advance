@@ -1548,6 +1548,16 @@ bool Script::call_actor_use_effect(Obj *effect_obj, Actor *actor)
 	return call_function("actor_use_effect", 2, 0);
 }
 
+bool Script::call_u6_trap_effect(Actor *actor, uint16 x, uint16 y)
+{
+	lua_getglobal(L, "u6_trap_effect");
+	nscript_new_actor_var(L, actor->get_actor_num());
+	lua_pushinteger(L, x);
+	lua_pushinteger(L, y);
+
+	return call_function("u6_trap_effect", 3, 0);
+}
+
 bool Script::call_can_get_obj_override(Obj *obj)
 {
 	lua_getglobal(L, "can_get_obj_override");

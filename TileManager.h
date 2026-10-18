@@ -171,6 +171,10 @@ class TileManager
    void set_anim_loop(uint16 tile_num, sint8 loopc, uint8 loop = 0);
 
    const char *lookAtTile(uint16 tile_num, uint16 qty, bool show_prefix);
+   // [U6 orig] plan 106: the look.lzd name of a tile as 0x1D0DB + the printer's '/' (singular) and '\\' (plural)
+   // sections choose it, and the tile's article bits (flags3 & 0xC0: 0 none, 1 "a ", 2 "an ", 3 "the ", 0x2FCAE)
+   const char *u6_look_text(uint16 tile_num, bool plural);
+   uint8 u6_article(uint16 tile_num);
    bool tile_is_stackable(uint16 tile_num);
    void update();
    void update_timed_tiles(uint8 hour);

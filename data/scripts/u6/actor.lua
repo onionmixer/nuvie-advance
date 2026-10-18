@@ -3792,6 +3792,55 @@ function spell_hit_actor(attacker, foe, spell_num)
 	return true
 end
 
+-- [U6 orig] 0x2C20F (plan 106, as the charm spell above): the hit flag and flash, and a sleeping actor is woken (its
+-- [U6 orig] word back from the old-frame table)
+local function u6_hit_wake(actor)
+	actor.hit_flag = true
+	hit_anim(actor.x, actor.y)
+	if actor.asleep == true then
+		actor.asleep = false
+		actor.frame_n = actor.old_frame_n
+	end
+end
+
+-- [U6 orig] the trap 0x31F33 (plan 106), called by the chest / door Use before the trap is deleted (C++): random 0..3 -
+-- [U6 orig] Acid: damage 1..20 to the target, newline, wound message (0x2C97F); Poison: the target poisoned (no
+-- [U6 orig] immunity check), 0x2C20F; Bomb / Gas: each actor of the explosion 0x17E / 0x17C at (x, y) as Acid / Poison.
+-- [U6 orig] The explosion's squares and order are nuvie's explosion() (the original's 0x38962 footprint: a gap).
+function u6_trap_effect(actor, x, y)
+	local random = math.random
+	local effect_type = random(0, 3)
+	if effect_type == 0 then
+		print("Acid!\n")
+		actor_hit(actor, random(1, 0x14))
+		print("\n")
+		actor_hit_msg(actor)
+	elseif effect_type == 1 then
+		print("Poison!\n")
+		actor.poisoned = true
+		u6_hit_wake(actor)
+	elseif effect_type == 2 then
+		print("Bomb!\n")
+		local hit_items = explosion(0x17e, x, y)
+		for k,v in pairs(hit_items) do
+			if v.luatype == "actor" then
+				actor_hit(v, random(1, 0x14))
+				print("\n")
+				actor_hit_msg(v)
+			end
+		end
+	else
+		print("Gas!\n")
+		local hit_items = explosion(0x17c, x, y)
+		for k,v in pairs(hit_items) do
+			if v.luatype == "actor" then
+				v.poisoned = true
+				u6_hit_wake(v)
+			end
+		end
+	end
+end
+
 function actor_use_effect(actor, effect)
 	local random = math.random
 	local effect_type = random(0, 3)

@@ -1788,6 +1788,25 @@ bool U6ObjListBridge::actor_dies(Actor *actor)
     m->astat[a] |= 0x10;                                 // 0x2C411
     m->flags[a] &= 0xFD;                                 // 0x2C490
     int t0 = m->objw[a] & 0x3FF, pf0 = m->pred_fail;
+    // [U6 orig] the slimes 0x1A081 reads (plan 106): words and the dead bit from nuvie, which owns them
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    int slime_w0[0x20];
+    for(int i = 0xE0; i < 0x100; i++)
+    {
+        Actor *sa = am->get_actor((uint8)i);
+        bool ms = m->objw[i] != 0 && (m->objw[i] & 0x3FF) == 0x177, ns = sa && sa->get_obj_n() == 0x177;
+        slime_w0[i - 0xE0] = -1;
+        if(!ms && !ns)
+            continue;
+        if(ms != ns || (m->Z(i) != 0xF && (m->X(i) != sa->get_x() || m->Y(i) != sa->get_y() || m->Z(i) != sa->get_z())))
+            { snprintf(b, sizeof(b), "death: slime %d differs between the model and nuvie", i); stop(b); return false; }
+        if(i != a)
+        {
+            if(m->Z(i) != 0xF) m->objw[i] = u6_objw_actor(sa);
+            m->astat[i] = sa->is_alive() ? (m->astat[i] & 0xEF) : (m->astat[i] | 0x10);
+        }
+        slime_w0[i - 0xE0] = m->objw[i];
+    }
     U6Death::State s;
     DeathCallbacks cb;
     uint8 hp[0x100], wt[0x100], mf[0x100], bo[0x200];   // tables 0x2B5A4 / 0x1AFFA do not read for these types
@@ -1826,6 +1845,18 @@ bool U6ObjListBridge::actor_dies(Actor *actor)
     defer_del = model_bodies;                            // deleted by U6Actor::clear when the actor is freed
     attack_apply(s.acts, "death");
     defer_del.clear();
+    // [U6 orig] 0x1A081 (in 0x1AC65 and again in 0x2B5A4): the other slimes' frames as the model left them
+    for(int i = 0xE0; i < 0x100 && shadow; i++)
+    {
+        if(i == a || slime_w0[i - 0xE0] < 0 || m->objw[i] == slime_w0[i - 0xE0])
+            continue;
+        Actor *sa = am->get_actor((uint8)i);
+        if((m->objw[i] & 0x3FF) != 0x177)
+            { snprintf(b, sizeof(b), "death: slime %d lost its type in the model", i); stop(b); return true; }
+        sa->set_frame_n(m->objw[i] >> 10);
+        if(u6_objw_actor(sa) != m->objw[i])
+            { snprintf(b, sizeof(b), "death: slime %d frame not taken by nuvie", i); stop(b); return true; }
+    }
     return true;
 }
 
@@ -2318,6 +2349,92 @@ int U6ObjListBridge::search(Obj *target, int x, int y, bool *door, std::vector<O
     *door = s.secret_door;
     attack_apply(s.acts, "search");
     return s.searched ? 1 : 0;
+}
+
+// ---- plan 106: the chest / door trap and Use's "Not now!" ----------------------------------------------------------
+
+int U6ObjListBridge::trap_find(Obj *lockable, Obj **trap)
+{
+    *trap = NULL;
+    if(!shadow)
+        return -1;
+    int r = obj_record(lockable);
+    if(r < 0)
+        { stop("trap: the chest / door has no record"); return -1; }
+    int t = m->find_stack(0x16, 0x151, r);              // 0x19FA2 + 0x19EF7: a direct child
+    if(t < 0)
+        return 0;
+    if(!rec_obj[t])
+        { stop("trap: the trap record has no object"); return -1; }
+    *trap = rec_obj[t];
+    return 1;
+}
+
+int U6ObjListBridge::trap_delete(Obj *lockable)
+{
+    if(!shadow)
+        return -1;
+    if(cmd_on)
+        { stop("trap: inside another command"); return -1; }
+    int r = obj_record(lockable);
+    if(r < 0)
+        { stop("trap: the chest / door has no record"); return -1; }
+    sync_payload();
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    int tr = t->find_desc(r, 0x151, 0x16);              // 0x21B03 + 0x1B1EE
+    bool spill = tr >= 0 && t->first_child(tr) >= 0;
+    size_t e0 = t->events.size();
+    t->del(tr);
+    const char *why = NULL;
+    if(t->pred_fail || t->ub_events || t->uninit || t->hang)
+        why = "trap: undefined behaviour in the model";
+    else if(spill)
+        why = "trap: the trap holds other records (a spill)";
+    for(size_t e = e0; e < t->events.size() && !why; e++)
+        if(t->events[e].kind != 'D' || t->events[e].recs.empty() || t->events[e].recs[0] != tr)
+            why = "trap: deleting the trap changes more than its record (a spill)";
+    if(!why && tr >= 0 && !rec_obj[tr])
+        why = "trap: the trap record has no object";
+    delete t;
+    if(why)
+        { stop(why); return -1; }
+    if(tr < 0)
+        return 0;
+    m->del(tr);
+    std::vector<U6Combat::Act> acts;
+    U6Combat::Act d = { U6Combat::ACT_DEL, tr, 0, 0, 0, 0 }; acts.push_back(d);
+    attack_apply(acts, "trap");
+    return 1;
+}
+
+int U6ObjListBridge::use_blocked(Obj *obj)
+{
+    if(!shadow)
+        return -1;
+    int r = obj_record(obj);
+    if(r < 0)
+        { stop("Use: the door has no record"); return -1; }
+    if(tf.size() < 0x1C00)
+        { stop("Use: no flags3 table"); return -1; }
+    sync_payload();
+    int t = m->objw[r] & 0x3FF;
+    bool door = t >= 0x129 && t <= 0x12C;                // 0x21B69: ds:0EDA
+    if(!door && t != 0x14E)
+        return 0;
+    int di = m->first_at(m->level, m->Y(r), m->X(r), &tf[0x800], &basetile[0]);   // 0x19C1A(X, Y, ds:2C5A)
+    if(di < 0)
+        { stop("Use: no first record on the door's square (the original reads record -1)"); return -1; }
+    int t4 = m->objw[di] & 0x3FF;
+    if(door)
+    {
+        if(t4 >= 0x129 && t4 <= 0x12C)
+            return 0;
+        int tile = basetile[t4] + (m->objw[di] >> 10);
+        if(tile < 0 || tile >= 0x800)
+            { stop("Use: the first record's tile is outside the tables"); return -1; }
+        return (tf[0x1400 + tile] & 0x10) ? 0 : 1;
+    }
+    return t4 == 0x14E ? 0 : 1;
 }
 
 // ---- plan 102a: the facing 0x263D4 ------------------------------------------------------------------------------

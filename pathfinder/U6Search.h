@@ -68,6 +68,16 @@ inline int first_shown(U6ObjList::Mem &m, int r)            // 0x19D00 / 0x19D59
     return c;
 }
 
+// 0x2FED1 (plan 106): a found thing's count - stack class (0x1B687 of the type) 4 (gold) its whole quantity word, class 2
+// without flag 0x80 its count byte (1 too), printed as "%d " (*n); false: the tile's article instead (0x2FCAE)
+inline bool count_word(int t, int flags, int qword, int *n)
+{
+    int k = U6ObjList::Mem::stack_class(t & 0x3FF);
+    if(k == 4) { *n = (int16_t)(qword & 0xFFFF); return true; }
+    if(k == 2 && !(flags & 0x80)) { *n = qword & 0xFF; return true; }
+    return false;
+}
+
 // 0x30031(y, x, r) at the current level z (ds:2C5A)
 inline void search(State &s, int y, int x, int r, int z)
 {
