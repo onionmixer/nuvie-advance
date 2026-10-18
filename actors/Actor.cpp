@@ -131,7 +131,7 @@ bool Actor::init(uint8 obj_status)
 
 void Actor::init_from_obj(Obj *obj, bool change_base_obj)
 {
- U6ObjListBridge::get()->hook_unsupported("actor made from an object (vehicle, horse, morph)");
+ U6ObjListBridge::get()->hook_init_from_obj(); // [U6 orig] plan 107: a translated boarding is expected
  x = obj->x;
  y = obj->y;
  z = obj->z;

@@ -1,0 +1,165 @@
+#ifndef __U6Vehicle_h__
+#define __U6Vehicle_h__
+/* [U6 orig] Plan 107: boarding 0x2722E and leaving 0x274B5(1) a vehicle (ship 0x19C, skiff 0x19E, raft 0x19F, inflated
+ * balloon 0x1A7) on the original object list model (U6ObjList.h). Calls are written in the model's order.
+ *   board (not aboard): a ship part leads to the ship's centre record (flags1 & 0xF0 of the part's tile -> direction 0 /
+ *   2 / 4 / 6, the first 0x19C at the square ds:01A2 / 01AA away); ds:2C56 / 2C58 = its square; the gathering 0x183B2(2)
+ *   (riders 0x1AF are dismounted first - not modelled: `rider`; each round every roster actor's status &= 0xF9, a
+ *   sleeper's word back from ds:8C30; one on the current level, status & 0x16 == 0, movement flag 0x10 clear goes to
+ *   level 0xF on the vehicle square (ds:06E6 = 0) when it stands there, else it would walk - not modelled: `walk`;
+ *   then every roster actor not on level 0xF goes there); 0x2C14F(0, roster[0]) copies the leader's record into record
+ *   0 (flags, word unless 0x177, quantity word, status), flags[0] &= 0xDD, record 0 is relocated to the vehicle's square
+ *   (with the leader's word), takes the vehicle's word and status & 0x9F | 0xC0; the vehicle record becomes gold 0x58
+ *   (past 0x1AC65's ship exemption and body helpers) and is deleted; every roster actor goes into record 0's inventory
+ *   (0x1B59D(0x10, 0, a)). Boarding while aboard (leave first, then gather after the formation) is not modelled:
+ *   `switching`.
+ *   leave(1): a record of the vehicle's type with quantity = its HP byte, flags 1, at ds:2C5A / 2C58 / 2C56 (0x1A867),
+ *   flags &= 0xDF, word = record 0's; record 0 becomes gold and goes to level 0xE; 0x185BE's first loop puts every roster
+ *   actor on the square (ds:06E6 = 0). The formation that follows is the engine's (Party::u6_formation_after_teleport). */
+#include <vector>
+#include "U6ObjList.h"
+#include "U6Combat.h"
+
+namespace U6Vehicle
+{
+
+struct State
+{
+    U6ObjList::Mem *m;
+    const uint8_t *flags1;          // tileflag flags1 (ds:B3EB)
+    const uint16_t *basetile;
+    int n;                          // the party count ds:8E50
+    int roster[16];                 // ds:3533
+    int base_w[0x100];              // ds:8C30: a sleeper's word comes back from here
+    uint8_t move_flags[0x100];      // ds:4D4C
+    int cx, cy, z;                  // ds:2C56 / 2C58 / 2C5A
+    int hp0;                        // record 0's HP (ds:66E4[0]) for leave
+    void (*tile_damage)(void *ctx, int r);   // 0x12F9B after a relocation with ds:06E6 set (the engine's: none)
+    void *td_ctx;
+    bool walk, rider, switching, undefined;
+    std::vector<U6Combat::Act> acts;
+    State() : m(0), flags1(0), basetile(0), n(0), cx(0), cy(0), z(0), hp0(0), tile_damage(0), td_ctx(0), walk(false), rider(false),
+              switching(false), undefined(false)
+    {
+        for(int i = 0; i < 16; i++) roster[i] = 0;
+        for(int i = 0; i < 0x100; i++) { base_w[i] = 0; move_flags[i] = 0; }
+    }
+};
+
+// 0x1B26F with ds:06E6 = d06e6 (1: the step side effects 0x1B578 - movement flag bit 3 cleared and the tile damage
+// 0x12F9B, which the engine leaves out: a vehicle square does not damage)
+inline void reloc(State &s, int r, int z, int y, int x, int d06e6)
+{
+    U6ObjList::Mem &m = *s.m;
+    int k = m.dat06e6;
+    uint8_t *mf = m.move_flags;
+    void (*td)(void *, int) = m.tile_damage;
+    void *tdc = m.tile_damage_ctx;
+    m.dat06e6 = d06e6; m.move_flags = s.move_flags; m.tile_damage = s.tile_damage; m.tile_damage_ctx = s.td_ctx;
+    if(m.relocate(r, z, y, x) >= 0)
+    {
+        U6Combat::Act a = { U6Combat::ACT_RELOC, r, m.Z(r), m.Y(r), m.X(r), 0 }; s.acts.push_back(a);
+    }
+    m.dat06e6 = k; m.move_flags = mf; m.tile_damage = td; m.tile_damage_ctx = tdc;
+}
+
+// 0x2722E's ship part search (0x27249-0x27326)
+inline int center(State &s, int r)
+{
+    U6ObjList::Mem &m = *s.m;
+    if(r < 0 || (m.objw[r] & 0x3FF) != 0x19C)
+        return r;
+    int t = s.basetile[m.objw[r] & 0x3FF] + (m.objw[r] >> 10);
+    if(t < 0 || t >= 0x800) { s.undefined = true; return -1; }
+    int b = s.flags1[t] & 0xF0, d = b == 0x80 ? 0 : b == 0x40 ? 2 : b == 0x20 ? 4 : b == 0x10 ? 6 : -1;
+    if(d < 0)
+        return r;
+    int c = m.first_at(s.z, m.Y(r) + m.dsc(0x1AA + d), m.X(r) + m.dsc(0x1A2 + d), m.tf2tab, m.bttab);
+    while(c >= 0 && (m.objw[c] & 0x3FF) != 0x19C)
+        c = m.next_at();
+    return c;
+}
+
+// 0x183B2(2) without its walking branch and the rider dismount
+inline void gather(State &s)
+{
+    U6ObjList::Mem &m = *s.m;
+    for(int i = 0; i < s.n; i++)
+        if((m.objw[s.roster[i]] & 0x3FF) == 0x1AF) { s.rider = true; return; }
+    for(int i = 0; i < s.n; i++)                         // one round: nobody walks
+    {
+        int u = s.roster[i];
+        if(m.astat[u] & 4)
+            m.objw[u] = s.base_w[u] & 0xFFFF;
+        m.astat[u] &= 0xF9;
+        if(m.Z(u) == s.z && (m.astat[u] & 0x16) == 0 && (s.move_flags[u] & 0x10) == 0)
+        {
+            if(m.X(u) == s.cx && m.Y(u) == s.cy)
+                reloc(s, u, 0xF, s.cy, s.cx, 0);
+            else
+                { s.walk = true; return; }
+        }
+    }
+    for(int i = 0; i < s.n; i++)
+        if(m.Z(s.roster[i]) != 0xF)
+            reloc(s, s.roster[i], 0xF, s.cy, s.cx, 0);
+}
+
+// 0x2722E(r) when not aboard; returns the deleted vehicle record (or -1: nothing was done)
+inline int board(State &s, int r)
+{
+    U6ObjList::Mem &m = *s.m;
+    r = center(s, r);
+    if(r < 0)
+        return -1;
+    s.cx = m.X(r); s.cy = m.Y(r);
+    gather(s);
+    if(s.walk || s.rider)
+        return -1;
+    int l = s.roster[0];
+    m.flags[0] = m.flags[l];                             // 0x2C14F(0, roster[0])
+    if((m.objw[l] & 0x3FF) != 0x177)
+        m.objw[0] = m.objw[l];
+    m.qty[0] = m.qty[l];
+    m.astat[0] = m.astat[l];
+    s.move_flags[0] = s.move_flags[l];
+    m.flags[0] &= 0xDD;
+    reloc(s, 0, s.z, m.Y(r), m.X(r), 1);
+    m.objw[0] = m.objw[r];
+    m.astat[0] = (m.astat[0] & 0x9F) | 0xC0;
+    m.objw[r] = 0x58;
+    size_t e0 = m.events.size();
+    if(m.first_child(r) >= 0)
+        s.undefined = true;                              // (a vehicle record holding records: its spill is not listed)
+    m.del(r);
+    for(size_t e = e0; e < m.events.size(); e++)
+        if(m.events[e].kind == 'D' && !m.events[e].recs.empty())
+        {
+            U6Combat::Act d = { U6Combat::ACT_DEL, m.events[e].recs[0], 0, 0, 0, 0 }; s.acts.push_back(d);
+        }
+    for(int i = 0; i < s.n; i++)
+        if(m.into_container(0x10, 0, s.roster[i]) < 0)
+            s.undefined = true;
+    m.dat17b0 = 1;                                       // 0x274A2: the map is redrawn
+    return r;
+}
+
+// 0x274B5(1) to the end of 0x185BE's first loop; returns the vehicle object's new record
+inline int leave(State &s)
+{
+    U6ObjList::Mem &m = *s.m;
+    int n = m.create_on_map(s.z, s.cy, s.cx, s.hp0 & 0xFF, 1, m.objw[0] & 0x3FF);
+    if(n < 0) { s.undefined = true; return -1; }     // 0x2751C would write flags[-1]
+    m.flags[n] &= 0xDF;
+    m.objw[n] = m.objw[0];
+    { U6Combat::Act c = { U6Combat::ACT_CREATE, n, m.Z(n), m.Y(n), m.X(n), m.objw[n] }; s.acts.push_back(c); }
+    m.objw[0] = 0x58;
+    reloc(s, 0, 0xE, s.cy, s.cx, 1);
+    for(int i = 0; i < s.n; i++)
+        reloc(s, s.roster[i], s.z, s.cy, s.cx, 0);
+    return n;
+}
+
+}   // namespace U6Vehicle
+
+#endif

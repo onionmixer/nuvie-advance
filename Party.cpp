@@ -39,6 +39,7 @@
 #include "CommandBar.h"
 #include "PartyPathFinder.h"
 #include "Party.h"
+#include "U6ObjListBridge.h"
 #include "Script.h"
 #include "View.h"
 #include "Objlist.h"
@@ -1003,6 +1004,7 @@ void Party::exit_vehicle(uint16 x, uint16 y, uint16 z)
 	if(is_in_vehicle() == false)
 		return;
 
+	U6ObjListBridge::get()->vehicle_untranslated("the emergency exit (Party::exit_vehicle; plan 107b)");
 	Actor *vehicle_actor = actor_manager->get_actor(0);
 
     show();

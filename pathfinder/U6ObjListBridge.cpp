@@ -36,7 +36,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), face_mf(0)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), face_mf(0), veh_obj(NULL), veh_leave(false), veh_new(-1), upd_x(-1), upd_y(-1), upd_z(-1)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -208,6 +208,7 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint8 z)
     if(cmd_on)
         { stop("an update ran inside a command (event loop pumped during the landing)"); return; }
     model_del_actors.clear(); model_del_objs.clear(); model_del_bodies.clear();
+    upd_x = x; upd_y = y; upd_z = z;
     m->level = z;
     m->window(*this, z, y, x);
     m->cache_refresh(z, y, x);
@@ -382,6 +383,8 @@ void U6ObjListBridge::hook_destroy(Obj *o)
 {
     if(shadow && cmd_on)
         cmd_destroyed.push_back(std::make_pair(o, obj_record(o)));
+    if(shadow && in_txn(U6OL_VEHICLE))
+        veh_destroyed.push_back(o);
     // the binding stays until the model's own delete event (the cleanup compares pointers after nuvie freed them)
     if(shadow && obj_record(o) < 0)
     {
@@ -507,7 +510,16 @@ void U6ObjListBridge::actor_moved(Actor *a)
     if(!shadow)
         return;
     int id = a->get_actor_num();
-    if(id == 0 || a->get_obj_n() == 0)
+    // [U6 orig] plan 107: aboard, the roster's records are in record 0's inventory - nuvie drags its hidden members
+    // along (Party::move), the original does not move them
+    if(id > 0 && id < 0x100 && (m->flags[id] & 0x18) != 0 && m->parent(id) == 0
+       && Game::get_game()->get_party()->is_in_vehicle() && Game::get_game()->get_party()->contains_actor(a))
+        return;
+    if(id == 0 && veh_leave)
+        return;                                          // leaving: the model parked record 0 on level 0xE
+    if(veh_leave && (m->flags[id] & 0x18) == 0 && m->X(id) == a->get_x() && m->Y(id) == a->get_y() && m->Z(id) == a->get_z())
+        return;                                          // leaving: 0x185BE's first loop already put it there
+    if((id == 0 && !vehicle_aboard_model()) || a->get_obj_n() == 0)
         { stop("vehicle actor / actor without a type moved"); return; }
     m->objw[id] = u6_objw_actor(a);
     std::list<Obj *> *l = a->get_surrounding_obj_list();
@@ -2437,6 +2449,180 @@ int U6ObjListBridge::use_blocked(Obj *obj)
     return t4 == 0x14E ? 0 : 1;
 }
 
+// ---- plan 107: boarding and leaving a vehicle --------------------------------------------------------------------
+
+// record 0 carries a vehicle on the map while nuvie's party is aboard
+bool U6ObjListBridge::vehicle_aboard_model() const
+{
+    int t = m->objw[0] & 0x3FF;
+    return Game::get_game()->get_party()->is_in_vehicle() && (m->flags[0] & 0x18) == 0
+           && (t == 0x19C || t == 0x19E || t == 0x19F || t == 0x1A7);
+}
+
+static bool u6ol_vehicle_state(U6Vehicle::State &s, U6ObjList::Mem *mem, const std::vector<uint8> &tf,
+                               const std::vector<uint16> &basetile, std::string &why)
+{
+    Game *game = Game::get_game();
+    Party *party = game->get_party();
+    ActorManager *am = game->get_actor_manager();
+    s.m = mem; s.flags1 = &tf[0]; s.basetile = &basetile[0]; s.z = mem->level;
+    s.n = party->get_party_size();
+    if(s.n < 1 || s.n > 16) { why = "vehicle: party size"; return false; }
+    for(int i = 0; i < s.n; i++)
+    {
+        Actor *a = party->get_actor(i);
+        if(!a) { why = "vehicle: a party slot without an actor"; return false; }
+        s.roster[i] = a->get_actor_num();
+    }
+    for(int i = 0; i < 0x100; i++)
+    {
+        Actor *a = am->get_actor((uint8)i);
+        if(!a) continue;
+        s.base_w[i] = (a->get_base_obj_n() & 0x3FF) | ((a->get_old_frame_n() & 0x3F) << 10);
+        s.move_flags[i] = a->get_movement_flags();
+    }
+    s.hp0 = am->get_actor(0) ? am->get_actor(0)->get_hp() : 0;
+    return true;
+}
+
+bool U6ObjListBridge::vehicle_board(Obj *vehicle)
+{
+    veh_obj = NULL; veh_destroyed.clear();
+    if(!shadow)
+        return false;
+    if(cmd_on || !txns.empty())
+        { stop("vehicle: boarding inside another operation"); return false; }
+    Game *game = Game::get_game();
+    if(game->get_party()->is_in_vehicle())
+        { vehicle_untranslated("boarding while aboard (switching vehicles)"); return false; }
+    int r = obj_record(vehicle);
+    if(r < 0)
+        { stop("vehicle: the vehicle object has no record"); return false; }
+    if(tf.size() < 0x800)
+        { stop("vehicle: no flags1 table"); return false; }
+    if(upd_x != vehicle->x || upd_y != vehicle->y || upd_z != vehicle->z)
+        { stop("vehicle: the last update (0x1838C) was not on the vehicle's square"); return false; }
+    sync_payload();
+    ActorManager *am = game->get_actor_manager();
+    for(int i = 1; i < 0x100; i++)                       // the status bytes 0x183B2 reads are nuvie's
+    {
+        Actor *a = am->get_actor((uint8)i);
+        if(a && game->get_party()->contains_actor(a)) m->astat[i] = a->u6_status_byte();
+    }
+    std::string why;
+    U6Vehicle::State ts;
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    if(!u6ol_vehicle_state(ts, t, tf, basetile, why))
+        { delete t; stop(why); return false; }
+    int c = U6Vehicle::center(ts, r);
+    int del = c >= 0 ? U6Vehicle::board(ts, r) : -1;
+    if(c != r)
+        why = "vehicle: the original's ship centre is another record than nuvie's";
+    else if(ts.rider)
+        why = "vehicle: not translated yet: a rider in the party (0x183B2 dismounts, plan 108)";
+    else if(ts.walk)
+        why = "vehicle: a party member is not on the vehicle's square (0x183B2 would walk)";
+    else if(ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang || del != r)
+        why = "vehicle: undefined behaviour in the model";
+    delete t;
+    if(!why.empty())
+        { stop(why); return false; }
+    U6Vehicle::State s;
+    u6ol_vehicle_state(s, m, tf, basetile, why);
+    U6Vehicle::board(s, r);
+    veh_obj = vehicle;                                   // its record's 'D' event is bound after nuvie deleted it (end)
+    txn_begin(U6OL_VEHICLE);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST vehicle board: record %d type %x, %d acts\n", r, vehicle->obj_n, (int)s.acts.size());
+    return true;
+}
+
+void U6ObjListBridge::vehicle_board_end()
+{
+    if(!in_txn(U6OL_VEHICLE))
+        return;
+    txn_end();
+    if(!shadow)
+        return;
+    char b[220];
+    Game *game = Game::get_game();
+    Actor *v = game->get_actor_manager()->get_actor(0);
+    if(veh_destroyed.size() != 1 || veh_destroyed[0] != veh_obj)
+        { snprintf(b, sizeof(b), "vehicle: nuvie destroyed %d objects boarding (the original deletes the vehicle record only)", (int)veh_destroyed.size()); stop(b); return; }
+    bind_events();                                       // the vehicle record's 'D': unbound, out of destroyed_bound
+    if(!destroyed_bound.empty())
+        { stop("vehicle: nuvie destroyed a bound object the model kept"); return; }
+    if(m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z() || (m->flags[0] & 0x18) != 0)
+        { snprintf(b, sizeof(b), "vehicle: record 0 (word %x at %d,%d,%d) is not nuvie's vehicle actor (word %x at %d,%d,%d)", m->objw[0], m->X(0), m->Y(0), m->Z(0), u6_objw_actor(v), v->get_x(), v->get_y(), v->get_z()); stop(b); return; }
+    Party *party = game->get_party();
+    for(int i = 0; i < party->get_party_size(); i++)
+    {
+        int a = party->get_actor(i)->get_actor_num();
+        if((m->flags[a] & 0x18) != 0x10 || m->parent(a) != 0)
+            { snprintf(b, sizeof(b), "vehicle: party member %d is not in record 0's inventory", a); stop(b); return; }
+    }
+    std::list<Obj *> *l = v->get_surrounding_obj_list();
+    for(std::list<Obj *>::iterator it = l ? l->begin() : std::list<Obj *>::iterator(); l && it != l->end(); it++)
+        if(obj_record(*it) < 0)
+            { stop("vehicle: a part of the ship has no record"); return; }
+    veh_obj = NULL; veh_destroyed.clear();
+    verify();
+}
+
+bool U6ObjListBridge::vehicle_leave()
+{
+    veh_new = -1; veh_destroyed.clear(); veh_leave = false;
+    if(!shadow)
+        return false;
+    if(cmd_on || !txns.empty())
+        { stop("vehicle: leaving inside another operation"); return false; }
+    Game *game = Game::get_game();
+    Actor *v = game->get_actor_manager()->get_actor(0);
+    if(!vehicle_aboard_model() || m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z())
+        { stop("vehicle: record 0 is not nuvie's vehicle when leaving"); return false; }
+    std::string why;
+    U6Vehicle::State ts;
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    if(!u6ol_vehicle_state(ts, t, tf, basetile, why))
+        { delete t; stop(why); return false; }
+    ts.cx = v->get_x(); ts.cy = v->get_y();
+    int n = U6Vehicle::leave(ts);
+    if(n < 0 || ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang)
+        why = "vehicle: undefined behaviour in the model (leaving)";
+    delete t;
+    if(!why.empty())
+        { stop(why); return false; }
+    U6Vehicle::State s;
+    u6ol_vehicle_state(s, m, tf, basetile, why);
+    s.cx = v->get_x(); s.cy = v->get_y();
+    veh_new = U6Vehicle::leave(s);
+    bind_events();
+    veh_leave = true;
+    txn_begin(U6OL_VEHICLE);
+    return true;
+}
+
+void U6ObjListBridge::vehicle_leave_end(Obj *obj)
+{
+    if(!in_txn(U6OL_VEHICLE))
+        return;
+    txn_end();
+    veh_leave = false;
+    if(!shadow)
+        return;
+    char b[200];
+    if(!veh_destroyed.empty())
+        { stop("vehicle: nuvie destroyed objects while leaving"); return; }
+    int n = veh_new;
+    if(n < 0 || !obj || !obj->is_on_map())
+        { stop("vehicle: the left vehicle object is not on the map"); return; }
+    bind(n, obj);
+    m->objw[n] = u6_objw(obj);                           // a balloon is folded (0x349D2: 0x1A4) - nuvie's word
+    if((m->qty[n] & 0xFF) != (obj->qty & 0xFF) || m->X(n) != obj->x || m->Y(n) != obj->y || m->Z(n) != obj->z)
+        { snprintf(b, sizeof(b), "vehicle: the left vehicle (record %d qty %d at %d,%d,%d) differs from nuvie's object (qty %d at %d,%d,%d)", n, m->qty[n] & 0xFF, m->X(n), m->Y(n), m->Z(n), obj->qty, obj->x, obj->y, obj->z); stop(b); return; }
+    verify();
+}
+
 // ---- plan 102a: the facing 0x263D4 ------------------------------------------------------------------------------
 
 namespace {
@@ -2472,8 +2658,8 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
     if(!shadow)
         return 0;
     int a = actor->get_actor_num();
-    if(a == 0)
-        return 0;                                        // the vehicle actor: its steps already stop the shadow (actor_moved)
+    if(a == 0 && !vehicle_aboard_model())
+        return 0;                                        // the vehicle actor when it carries no vehicle
     char b[200];
     if(cmd_on)
         { stop("facing: inside a command"); return 0; }

@@ -547,8 +547,9 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 				}
 		}
     }
-	// [U6 orig] 0x2787E turns a walking actor only after its relocation, never when blocked (plan 102a; below)
-	if(game_type != NUVIE_GAME_U6 || actor->id_n == 0)
+	// [U6 orig] 0x2787E turns a walking actor only after its relocation, never when blocked (plan 102a; below) - the
+	// vehicle actor too (0x27D0D, plan 107)
+	if(game_type != NUVIE_GAME_U6)
 		actor->set_direction(rel_x, rel_y);
 
     // post-move
@@ -556,13 +557,13 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
     {
 		// [U6 orig] player_move 0x2787E:159-161: the step direction (after a stumble, current or wind, but before any
 		// [U6 orig] slide: 0x279AA keeps it in di) goes into the movement flags bits 0-2, then ds:17A3 = 1 and the facing
-		// [U6 orig] 0x263D4 (0x27CFD-0x27D0D), before the formation runs. The vehicle actor keeps nuvie's own turn.
+		// [U6 orig] 0x263D4 (0x27CFD-0x27D0D), before the formation runs - for the vehicle actor too (plan 107: the ship's
+		// [U6 orig] parts in front and behind move with its turn)
 		if(game_type == NUVIE_GAME_U6)
 		{
 			sint8 d = (u6_step_dir >= 0) ? u6_step_dir : get_original_dir_code(get_direction_code(rel_x, rel_y));
 			actor->set_u6_move_dir(d);
-			if(actor->id_n != 0)
-				static_cast<U6Actor *>(actor)->u6_face(d, true);
+			static_cast<U6Actor *>(actor)->u6_face(d, true);
 		}
 		if(party_mode && party->is_leader(actor)) // lead party
 		{

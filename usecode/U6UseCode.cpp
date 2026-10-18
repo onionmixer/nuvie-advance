@@ -2401,6 +2401,8 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
    }
 
  // use it (replace ship with vehicle actor)
+ // [U6 orig] plan 107: board_vehicle 0x2722E on the shadow list model first (U6Vehicle.h), then nuvie's objects
+ U6ObjListBridge::get()->vehicle_board(obj);
  ship_actor->init_from_obj(obj, ACTOR_CHANGE_BASE_OBJ_N);
  u6_board_vehicle_stats(ship_actor, obj);
  ship_actor->show(); // Swift!
@@ -2410,6 +2412,7 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  party->hide(); // set in-vehicle
  player->set_actor(ship_actor);
  party->set_in_vehicle(true);
+ U6ObjListBridge::get()->vehicle_board_end();
  return(true);
 }
 
@@ -2523,6 +2526,10 @@ void U6UseCode::u6_vehicle_leave(Actor *vehicle)
 {
  MapCoord loc = vehicle->get_location();
  bool balloon = (vehicle->get_obj_n() == OBJ_U6_INFLATED_BALLOON);
+ // [U6 orig] plan 107: 0x274B5(1) and 0x185BE's first loop on the shadow list model first (U6Vehicle.h); nuvie's
+ // moves to those squares are then skipped there, the formation's moves are mirrored as usual
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ bridge->vehicle_leave();
 
  Obj *obj = vehicle->make_obj();
  obj->qty = vehicle->get_hp(); // Hull Strength
@@ -2550,6 +2557,7 @@ void U6UseCode::u6_vehicle_leave(Actor *vehicle)
    obj->obj_n = OBJ_U6_BALLOON;
    obj->frame_n = 0;
  }
+ bridge->vehicle_leave_end(obj);
 }
 
 /* [U6 orig] find_land 0x34854 (FUN_2f69_51c4): can the Avatar (roster slot 0) step off the vehicle?
@@ -2597,6 +2605,7 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
 {
  Actor *vehicle = actor_manager->get_actor(0);
  MapCoord vloc = vehicle->get_location();
+ U6ObjListBridge::get()->vehicle_untranslated("switching vehicles (0x34AAE + 0x2722E with the leave, formation and walking gather; plan 107b)");
 
  if((target->obj_n == OBJ_U6_SHIP || target->obj_n == OBJ_U6_SKIFF) && target->quality != 0
     && party->has_obj(OBJ_U6_SHIP_DEED, target->quality) == false)
@@ -2654,6 +2663,7 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
  * [U6 orig] board_vehicle(skiff) is called at once, so the party ends up in the skiff on top of the ship. */
 bool U6UseCode::u6_vehicle_exit_to_skiff()
 {
+ U6ObjListBridge::get()->vehicle_untranslated("leaving a ship into its skiff (0x274B5(0): formation then boarding; plan 107b)");
  Actor *vehicle = actor_manager->get_actor(0);
  MapCoord loc = vehicle->get_location();
  Obj *skiff = NULL;
@@ -2836,6 +2846,7 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
    }
 
  // use it (replace ship with vehicle actor)
+ U6ObjListBridge::get()->vehicle_board(obj);       // [U6 orig] plan 107: 0x2722E on the model first
  balloon_actor->init_from_obj(obj, ACTOR_CHANGE_BASE_OBJ_N);
  u6_board_vehicle_stats(balloon_actor, obj);
  balloon_actor->show(); // Swift!
@@ -2845,6 +2856,7 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
  party->hide(); // set in-vehicle
  player->set_actor(balloon_actor);
  party->set_in_vehicle(true);
+ U6ObjListBridge::get()->vehicle_board_end();
  return(true);
 }
 

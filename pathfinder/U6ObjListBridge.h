@@ -16,12 +16,13 @@
 #include "U6Resurrect.h"
 #include "U6Switch.h"
 #include "U6Search.h"
+#include "U6Vehicle.h"
 
 class Obj;
 class NuvieIO;
 class Actor;
 
-enum U6ObjListTxn { U6OL_NONE = 0, U6OL_MOVE, U6OL_CONSTRUCT, U6OL_EGG, U6OL_MOONGATE, U6OL_CLEANUP, U6OL_COMMAND, U6OL_FACE };
+enum U6ObjListTxn { U6OL_NONE = 0, U6OL_MOVE, U6OL_CONSTRUCT, U6OL_EGG, U6OL_MOONGATE, U6OL_CLEANUP, U6OL_COMMAND, U6OL_FACE, U6OL_VEHICLE };
 enum U6ObjListGet { U6OL_GET_STACK, U6OL_GET_TORCH, U6OL_GET_OBJ };
 enum U6ObjListDrop { U6OL_DROP_BREAK_STACK, U6OL_DROP_BREAK_FRAME, U6OL_DROP_BREAK_DELETE, U6OL_DROP_CONT_STACK,
                      U6OL_DROP_CONT_OBJ, U6OL_DROP_MAP_STACK, U6OL_DROP_MAP_OBJ };
@@ -66,6 +67,8 @@ public:
     void hook_cont_remove(Obj *container, Obj *o);
     void hook_destroy(Obj *o);
     void hook_unsupported(const char *what) { if(shadow) stop(std::string("not translated yet: ") + what); }
+    // plan 107: an actor made from a vehicle object inside a translated boarding is expected
+    void hook_init_from_obj() { if(!in_txn(U6OL_VEHICLE)) hook_unsupported("actor made from an object (vehicle switch / skiff exit, horse, morph)"); }
     void hook_actor_free() { if(shadow && txns.empty()) stop("a temporary actor was freed outside a translated operation"); }
     // monster constructor (ActorManager::create_temp_actor = 0x363E9): begin after the record is taken, end after Lua
     void construct_begin(Actor *a, bool from_egg);
@@ -151,6 +154,15 @@ public:
     // and made on the model and nuvie's objects. -1: not handled (no shadow, or a check stopped it - nothing changed);
     // 0: the original prints nothing; 1: searched - *door / *found (the objects put on the map, in order) for the text
     int search(Obj *target, int x, int y, bool *door, std::vector<Obj *> *found);
+    // [U6 orig] plan 107: boarding 0x2722E (not aboard) and leaving 0x274B5(1) a vehicle (U6Vehicle.h), decided on a copy
+    // of the model, then made on the model before nuvie changes its objects inside a VEHICLE transaction; the *_end
+    // calls bind and compare. false: not handled (no shadow, or stopped). Switching vehicles and the skiff exit are
+    // not translated (107b): vehicle_untranslated stops the shadow.
+    bool vehicle_board(Obj *vehicle);
+    void vehicle_board_end();
+    bool vehicle_leave();
+    void vehicle_leave_end(Obj *obj);
+    void vehicle_untranslated(const char *what) { if(shadow) stop(std::string("vehicle: not translated yet: ") + what); }
     // [U6 orig] plan 106: the trap of a chest / door. trap_find is 0x19FA2(r, 0x151, 0x16) (a direct child); trap_delete
     // is 0x1AC65(0x21B03(r, 0x151, 0x16)) after the effect (the first descendant, made on the model and nuvie).
     // -1: not handled (no shadow, or stopped - nothing changed); trap_find 0 / 1 (*trap); trap_delete 0 none, 1 deleted
@@ -233,6 +245,13 @@ private:
     void serpent_frames(Actor *a, const std::vector<Obj *> &bodies);   // plan 102d
     std::vector<int> face_touched;                       // actor_face: the records whose word or position changed
     int face_mf;                                         // actor_face: the actor's new movement flags
+    // plan 107: the vehicle transaction
+    Obj *veh_obj;                                        // board: the vehicle object nuvie deletes
+    std::vector<Obj *> veh_destroyed;                    // objects nuvie destroyed in the transaction
+    bool veh_leave;                                      // leave: nuvie's moves to the record's own square are skipped
+    int veh_new;                                         // leave: the vehicle object's new record
+    int upd_x, upd_y, upd_z;                             // the square of the last update (0x1838C)
+    bool vehicle_aboard_model() const;
     void unbind_obj(Obj *o) { std::map<Obj *, int>::iterator it = obj_rec.find(o); if(it != obj_rec.end()) { if(rec_obj[it->second] == o) rec_obj[it->second] = NULL; obj_rec.erase(it); } }
 };
 

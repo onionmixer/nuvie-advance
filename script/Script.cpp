@@ -220,6 +220,7 @@ static int nscript_objlist_seek(lua_State *L);
 static int nscript_u6_test_save(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_test_search(lua_State *L);
+static int nscript_u6_test_player_step(lua_State *L);
 static int nscript_objlist_read1(lua_State *L);
 static int nscript_objlist_write1(lua_State *L);
 static int nscript_objlist_read2(lua_State *L);
@@ -658,6 +659,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_test_search);
    lua_setglobal(L, "u6_test_search");
+
+   lua_pushcfunction(L, nscript_u6_test_player_step);
+   lua_setglobal(L, "u6_test_player_step");
 
    lua_pushcfunction(L, nscript_objlist_read1);
    lua_setglobal(L, "objlist_read1");
@@ -2799,6 +2803,20 @@ static int nscript_u6_test_search(lua_State *L)
 		return 0;
 	lua_pushinteger(L, static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_search(obj, obj->x, obj->y));
 	return 1;
+}
+
+/* plan 107 self-test only (env U6_SELFTEST): one step of the player (Player::moveRelative(dx, dy)), as a key press
+   would make it - the vehicle actor sails; returns the player's new x, y */
+static int nscript_u6_test_player_step(lua_State *L)
+{
+	if(getenv("U6_SELFTEST") == NULL)
+		return 0;
+	Player *player = Game::get_game()->get_player();
+	player->moveRelative((sint16)luaL_checkinteger(L, 1), (sint16)luaL_checkinteger(L, 2));
+	MapCoord p = player->get_actor()->get_location();
+	lua_pushinteger(L, p.x);
+	lua_pushinteger(L, p.y);
+	return 2;
 }
 
 static int nscript_objlist_seek(lua_State *L)
