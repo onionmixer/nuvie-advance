@@ -412,6 +412,7 @@ class Actor
  void u6_set_status_byte(uint8 s) { status_flags = s; alignment = ((s & ACTOR_STATUS_ALIGNMENT_MASK) >> 5) + 1; }
  uint8 u6_status_byte() { return (status_flags & ~ACTOR_STATUS_ALIGNMENT_MASK) | (((alignment - 1) << 5) & ACTOR_STATUS_ALIGNMENT_MASK); }
  void u6_and_obj_flags(uint8 mask) { obj_flags &= mask; }
+ uint8 u6_obj_flags_byte() { return obj_flags; }
  void u6_place(uint16 nx, uint16 ny, uint8 nz) { x = nx; y = ny; z = nz; }   // 0x1B26F's result, not a nuvie step
  void u6_set_combat_mode_byte(uint8 c) { combat_mode = c; }
  virtual void revert_worktype() { }

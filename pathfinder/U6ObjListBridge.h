@@ -135,6 +135,12 @@ public:
     // the square search's can_move_to 0x25D7F on the model copy s (ds:2C5A's level); *fail when a record has no
     // engine counterpart or the square is not loaded
     int res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *fail);
+    // [U6 orig] plan 104: the list part of a save 0x14EDF / 0x1C88A on the model - the payload taken from nuvie's
+    // objects, the window's blocks written out, the temporary blocks made the save's, the window read again - and the
+    // save's images: 69 objblk files (0x40.. = dungeon levels 1-5) and the actor records (objlist 0x000-0x8FF). Tried
+    // on a copy first; false: nothing changed (no shadow, or a case the original format cannot carry here - the caller
+    // writes nuvie's own format). The caller then resets the engine's window and runs the update 0x1838C.
+    bool save_prepare(std::vector<std::vector<uint8> > &images, std::vector<uint8> &actor_area);
     void stop(const std::string &why);
     const std::string &stop_reason() const { return reason; }
 
@@ -204,6 +210,7 @@ private:
     };
     ResActors *res;
     void res_apply_actors();
+    bool save_sequence(U6ObjList::Mem &x, std::map<int, std::vector<U6ObjList::Rec8> > &raw, int lz, int ly, int lx);
     void serpent_frames(Actor *a, const std::vector<Obj *> &bodies);   // plan 102d
     std::vector<int> face_touched;                       // actor_face: the records whose word or position changed
     int face_mf;                                         // actor_face: the actor's new movement flags

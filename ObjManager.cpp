@@ -2012,6 +2012,25 @@ void ObjManager::u6_window_step(uint8 z, uint16 y, uint16 x)
  (void)clean;
 }
 
+/* [U6 orig] a save's 0x1C88A (plan 104): the window's blocks / level are written out (0x1BD48 / 0x1C473) and the
+ * window is read again from nothing (ds:06E8[4] / 06F0 / 06F2 = -1); the save also drops the last cache origin
+ * (ds:05DA-05DE = -1, 0x14EE7) so that the following update 0x1838C runs its cleanup and egg selection. Level -2:
+ * not the first window after a load (-1 would mark every object written out, also those put on the map later). */
+void ObjManager::u6_save_window_reset()
+{
+ if(u6_win_level == 0)
+   {
+    for(int s = 0; s < 4; s++)
+      if(u6_win_slots[s] != -1)
+        u6_mark_tree(surface[u6_win_slots[s]], true);
+   }
+ else if(u6_win_level > 0)
+   u6_mark_tree(dungeon[u6_win_level - 1], true);
+ for(int s = 0; s < 4; s++) u6_win_slots[s] = -1;
+ u6_win_origin = -1; u6_win_level = -2;
+ u6_cache_x = u6_cache_y = u6_cache_z = -1;
+}
+
 /* [U6 orig] 0x1AC65 on a map object: its contents are spilled to the front of its square (location bits
  * cleared, other flags kept), then it is freed. nuvie's delete_obj would destroy the contents with it. */
 void ObjManager::u6_delete_obj_spill(Obj *obj)

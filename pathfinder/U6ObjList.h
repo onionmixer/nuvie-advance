@@ -503,7 +503,7 @@ public:
                 hit = Z(si) == blk - 0x3F;
             if(!hit) { prev = si; si = nxt[si]; continue; }
             if(si < 0x100) prev = si;
-            else { put_table(di, si); serialise(di, si, out); ev.recs.push_back(si); di++; obj_free_n++; }
+            else { put_table(di, si); if(!serialise(di, si, out)) uninit++; ev.recs.push_back(si); di++; obj_free_n++; }
             int var6;
             for(;;)
             {
@@ -511,7 +511,7 @@ public:
                 si = nxt[si];
                 if(si >= 0 && (flags[si] & 0x18) != 0)
                 {
-                    if(di < 0xC00) { put_table(di, si); serialise(di, si, out); ev.recs.push_back(si); di++; }
+                    if(di < 0xC00) { put_table(di, si); if(!serialise(di, si, out)) uninit++; ev.recs.push_back(si); di++; }
                     obj_free_n++;
                     continue;
                 }

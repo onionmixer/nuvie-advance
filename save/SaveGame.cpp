@@ -369,7 +369,7 @@ bool SaveGame::check_version(NuvieIOFileRead *loadfile)
  loadfile->seekStart();
  
  version = loadfile->read2();
- if(version != NUVIE_SAVE_VERSION)
+ if(version != NUVIE_SAVE_VERSION && version != NUVIE_SAVE_VERSION_OLD) // [U6 orig] plan 104: version 3 still loads
   {
    DEBUG(0,LEVEL_ERROR,"Incompatible savegame version. Savegame version '%d', current system version '%d'\n", version, NUVIE_SAVE_VERSION);
    return false;
@@ -410,9 +410,18 @@ bool SaveGame::load(const char *filename)
    return false;
   }
 
+ loadfile->seekStart();
+ uint16 version = loadfile->read2();
+ load_info(loadfile); //load header info (no game state yet)
+ uint8 image_flag = version == NUVIE_SAVE_VERSION ? loadfile->read1() : 0;
+ if(image_flag == 1)
+   return load_images(loadfile);
+
  init(obj_manager); // needs to come after checking for failure
 
- load_info(loadfile); //load header info
+ load_info(loadfile); //load header info (init cleared the description)
+ if(version == NUVIE_SAVE_VERSION)
+   loadfile->read1(); // the image flag (0)
 
  // load actor inventories
  obj_manager->load_super_chunk((NuvieIO *)loadfile, 0, 0);
@@ -448,6 +457,51 @@ bool SaveGame::load(const char *filename)
  return true;
 }
 
+/* [U6 orig] plan 104: a save written with the shadow list active holds the original's objblk files (64 surface blocks,
+ * 5 dungeon levels: a record count and 8-byte records each) and the objlist: loaded like an original savegame
+ * (load_original), so that the shadow list is built again in the original's order. Checked before anything changes. */
+bool SaveGame::load_images(NuvieIOFileRead *loadfile)
+{
+ uint32 size = loadfile->get_size() - loadfile->position(), bytes_read;
+ unsigned char *data = loadfile->readBuf(size, &bytes_read);
+ loadfile->close();
+ delete loadfile;
+ if(data == NULL || bytes_read != size)
+   { free(data); return false; }
+ uint32 pos = 0, start[0x45], len[0x45];
+ for(int blk = 0; blk < 0x45; blk++)
+   {
+    if(pos + 2 > size) { free(data); return false; }
+    uint32 n = data[pos] | (data[pos + 1] << 8);
+    if(pos + 2 + 8 * n > size) { free(data); return false; }
+    start[blk] = pos; len[blk] = 2 + 8 * n;
+    pos += len[blk];
+   }
+ if(size - pos < 0x1C73) // the objlist's 25 blocks (0x14EDF)
+   { free(data); return false; }
+ ObjManager *obj_manager = Game::get_game()->get_obj_manager();
+ init(obj_manager);
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ bridge->begin_original_load();
+ bool ok = true;
+ for(int blk = 0; blk < 0x45 && ok; blk++)
+   {
+    NuvieIOBuffer buf;
+    buf.open(data + start[blk], len[blk], NUVIE_BUF_COPY);
+    bridge->set_block(blk);
+    // the same calls as load_original (surface chunk blk, dungeon level index blk - 0x40)
+    ok = blk < 0x40 ? obj_manager->load_super_chunk(&buf, 0, blk) : obj_manager->load_super_chunk(&buf, blk - 0x40, 0);
+   }
+ bridge->set_block(-1);
+ if(ok)
+   {
+    objlist.open(data + pos, size - pos, NUVIE_BUF_COPY);
+    ok = load_objlist();
+   }
+ free(data);
+ return ok;
+}
+
 bool SaveGame::save(const char *filename, std::string *save_description)
 {
  uint8 i;
@@ -470,7 +524,11 @@ bool SaveGame::save(const char *filename, std::string *save_description)
 
  savefile = new NuvieIOFileWrite();
 
- savefile->open(filename);
+ if(savefile->open(filename) == false)
+   {
+    delete savefile;
+    return false;
+   }
 
  savefile->write2(NUVIE_SAVE_VERSION);
  savefile->writeBuf((const unsigned char *)"Nuvie Save", 11);
@@ -511,6 +569,28 @@ bool SaveGame::save(const char *filename, std::string *save_description)
  savefile->write2(avatar->get_exp());
 
  save_thumbnail(savefile);
+
+ // [U6 orig] plan 104: with the shadow list active the save is the original's (0x14EDF): the list written out and
+ // read again on the model, the objblk images and the objlist with the model's actor records; then the update 0x1838C
+ std::vector<std::vector<uint8> > images;
+ std::vector<uint8> actor_area;
+ bool image = game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->save_prepare(images, actor_area);
+ savefile->write1(image ? 1 : 0);
+ if(image)
+   {
+    for(size_t blk = 0; blk < images.size(); blk++)
+      savefile->writeBuf(&images[blk][0], images[blk].size());
+    save_objlist();
+    if(objlist.get_size() >= 0x900)
+      memcpy(objlist.get_raw_data(), &actor_area[0], 0x900);   // objlist 0x000-0x8FF: the actor records (0x14F5B-)
+    savefile->writeBuf(objlist.get_raw_data(), objlist.get_size());
+    savefile->close();
+    delete savefile;
+    obj_manager->u6_save_window_reset();
+    MapCoord l = player->get_actor()->get_location();
+    obj_manager->update(l.x, l.y, l.z);
+    return true;
+   }
 
  obj_manager->save_inventories(savefile);
 
@@ -580,6 +660,12 @@ bool SaveGame::save_thumbnail(NuvieIOFileWrite *savefile)
 
  thumbnail = map_window->make_thumbnail();
 
+ if(thumbnail == NULL) // (no map drawn yet, e.g. a save made while loading: plan 104 self-test) - an empty picture
+   {
+    std::vector<unsigned char> blank(MAPWINDOW_THUMBNAIL_SIZE * MAPWINDOW_THUMBNAIL_SIZE * 3, 0);
+    savefile->writeBuf(&blank[0], blank.size());
+    return true;
+   }
  savefile->writeBuf(thumbnail, MAPWINDOW_THUMBNAIL_SIZE * MAPWINDOW_THUMBNAIL_SIZE * 3);
  map_window->free_thumbnail();
 

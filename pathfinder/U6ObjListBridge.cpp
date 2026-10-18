@@ -383,6 +383,21 @@ void U6ObjListBridge::hook_destroy(Obj *o)
     if(shadow && cmd_on)
         cmd_destroyed.push_back(std::make_pair(o, obj_record(o)));
     // the binding stays until the model's own delete event (the cleanup compares pointers after nuvie freed them)
+    if(shadow && obj_record(o) < 0)
+    {
+        // [U6 orig] plan 104: an object of a written-out block is not in the original's memory: nothing can delete
+        // it there. Its pointer would stay in the block's list (blk_objs) for the next load and the save.
+        for(std::map<int, std::vector<Obj *> >::iterator it = blk_objs.begin(); it != blk_objs.end(); it++)
+            for(size_t k = 0; k < it->second.size(); k++)
+                if(it->second[k] == o)
+                {
+                    it->second[k] = NULL;
+                    char b[160];
+                    snprintf(b, sizeof(b), "an object of the written-out block %d was destroyed (type %x)", it->first, o->obj_n);
+                    stop(b);
+                    return;
+                }
+    }
     if(!shadow || obj_record(o) < 0)
         return;
     if(!allowed(o))
@@ -2013,6 +2028,178 @@ void U6ObjListBridge::res_apply_actors()
         game->get_clock()->set_timer(k, 0);
     party->update_light_sources();
     game->get_map_window()->updateAmbience();
+}
+
+// ---- plan 104: the shadow list through a nuvie save ------------------------------------------------------------
+
+namespace {
+struct RawSource : public U6ObjList::BlockSource
+{
+    std::map<int, std::vector<U6ObjList::Rec8> > *raw;
+    bool read_block(int blk, std::vector<U6ObjList::Rec8> &out)
+    {
+        std::map<int, std::vector<U6ObjList::Rec8> >::iterator it = raw->find(blk);
+        if(it == raw->end()) return false;
+        out = it->second;
+        return true;
+    }
+};
+// records whose quantity word nuvie uses for its own bookkeeping (body parts: segment number / actor number)
+bool u6ol_body_type(int w)
+{
+    int t = w & 0x3FF;
+    return t == 0x19B || t == 0x1A9 || t == 0x19D || t > 0x1A9;
+}
+}
+
+/* [U6 orig] 0x1C88A on model x: the window's blocks written out (0x1BD48 for the four surface slots, 0x1C473 for a
+ * dungeon level), every temporary block made the save's (objblkXX.tmp -> objblkXX), the window state reset
+ * (ds:06E8[4] / 06F0 / 06F2 = -1) and read again (0x1C636), the cell index rebuilt (0x1C38C); the save's ds:05DA-05DE
+ * = -1 (0x14EE7) is the model's prev_cache. raw = the blocks as the save's files. */
+bool U6ObjListBridge::save_sequence(U6ObjList::Mem &x, std::map<int, std::vector<U6ObjList::Rec8> > &raw, int lz, int ly, int lx)
+{
+    x.prev_cache[0] = x.prev_cache[1] = x.prev_cache[2] = -1;
+    if(x.win_level == 0)
+    {
+        for(int s = 0; s < 4; s++)
+            if(x.slots[s] != -1)                               // (always four on the surface after a window)
+                x.unload(x.slots[s]);
+    }
+    else if(x.win_level > 0)
+        x.unload(x.win_level + 0x3F);
+    for(int blk = 0; blk < 0x45; blk++)
+        if(x.tmp_flag[blk])
+        {
+            raw[blk] = x.tmp_files[blk];
+            x.tmp_files.erase(blk);
+            x.tmp_flag[blk] = 0;
+        }
+    for(int s = 0; s < 4; s++) x.slots[s] = -1;
+    x.win_origin = -1; x.win_level = -1;
+    RawSource src; src.raw = &raw;
+    x.level = lz;
+    x.window(src, lz, ly, lx);
+    x.cache_rebuild();
+    return !(x.pred_fail || x.ub_events || x.uninit || x.hang);
+}
+
+bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std::vector<uint8> &actor_area)
+{
+    if(!shadow)
+        return false;
+    Game *game = Game::get_game();
+    ActorManager *am = game->get_actor_manager();
+    const char *why = NULL;
+    Actor *avatar = am->get_actor(1);
+    if(cmd_on || !txns.empty())
+        why = "inside an operation";
+    else if(game->get_party()->is_in_vehicle())
+        why = "the party is aboard a vehicle (0x14EF3's branch is not translated)";
+    else if(!avatar || !avatar->is_alive())
+        why = "the Avatar is dead (the resurrection follows the load on nuvie's old path)";
+    else if(model_broken())
+        why = "the model is broken";
+    if(why)
+    {
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST save: nuvie's own format (%s)\n", why);
+        return false;
+    }
+    MapCoord ld = game->get_player()->get_actor()->get_location();
+    char b[200];
+    b[0] = 0;
+    // the payload from nuvie: words of actors and bound objects (sync_payload), counts / qualities of bound objects
+    // (not of body parts), actor status bytes (with nuvie's alignment field) and object flags of the living actors;
+    // the object flags of the records stay the model's (eggs 0x42, temporary 0x20, take 0x01 follow the original)
+    sync_payload();
+    for(int r = 0x100; r < U6ObjList::N; r++)
+        if(rec_obj[r] && m->objw[r] != 0 && !u6ol_body_type(m->objw[r]))
+            m->qty[r] = u6_qword(rec_obj[r]) & 0xFFFF;
+    for(int i = 1; i < 0x100; i++)
+    {
+        Actor *a = am->get_actor((uint8)i);
+        if(a && a->get_obj_n() != 0 && m->objw[i] != 0 && m->Z(i) != 0xF)
+        {
+            m->astat[i] = a->u6_status_byte();
+            m->flags[i] = (m->flags[i] & 0x18) | (a->u6_obj_flags_byte() & ~0x18);
+        }
+    }
+    // the written-out blocks: their records in the file images, the payload from the block's objects by ordinal
+    std::map<int, std::vector<U6ObjList::Rec8> > raw = raw_blocks;
+    for(int blk = 0; blk < 0x45 && !b[0]; blk++)
+    {
+        bool loaded = m->win_level == 0 ? (m->slots[0] == blk || m->slots[1] == blk || m->slots[2] == blk || m->slots[3] == blk)
+                                        : (m->win_level > 0 && blk == m->win_level + 0x3F);
+        if(loaded)
+            continue;
+        std::vector<U6ObjList::Rec8> *recs = m->tmp_flag[blk] ? &m->tmp_files[blk] : &raw[blk];
+        std::vector<Obj *> &objs = blk_objs[blk];
+        if(recs->size() != objs.size())
+            { snprintf(b, sizeof(b), "save: block %d has %d records and %d objects", blk, (int)recs->size(), (int)objs.size()); break; }
+        for(size_t k = 0; k < recs->size(); k++)
+        {
+            Obj *o = objs[k];
+            U6ObjList::Rec8 &rc = (*recs)[k];
+            if(!o)
+                { snprintf(b, sizeof(b), "save: block %d record %d has no object", blk, (int)k); break; }
+            int w = u6_objw(o);
+            rc.b[4] = w & 0xFF; rc.b[5] = (w >> 8) & 0xFF;
+            if(!u6ol_body_type(w))
+            {
+                int q = u6_qword(o);
+                rc.b[6] = q & 0xFF; rc.b[7] = (q >> 8) & 0xFF;
+            }
+        }
+    }
+    // the save on a copy first (nothing changed if it fails), then on the live model with the bindings
+    if(!b[0])
+    {
+        U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+        std::map<int, std::vector<U6ObjList::Rec8> > raw_t = raw;
+        if(!save_sequence(*t, raw_t, ld.z, ld.y, ld.x))
+            snprintf(b, sizeof(b), "save: undefined behaviour in the model's write-out / reload");
+        delete t;
+    }
+    if(b[0])
+    {
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST save: nuvie's own format (%s)\n", b);
+        return false;
+    }
+    raw_blocks = raw;
+    m->events.clear();
+    save_sequence(*m, raw_blocks, ld.z, ld.y, ld.x);
+    bind_events();                                         // 'U' (ordinals of the written-out blocks) then 'L'
+    if(!shadow)
+        return false;                                     // (a binding failed: the shadow stopped)
+    for(int r = 0x100; r < U6ObjList::N; r++)
+        if(m->objw[r] != 0 && !rec_obj[r] && (m->flags[r] & 0x18) == 0 && m->Z(r) == ld.z)
+        {
+            // (a resident record of the reloaded window without its object)
+            snprintf(b, sizeof(b), "save: record %d (type %x) at %d,%d,%d has no object after the reload", r, m->objw[r] & 0x3FF, m->X(r), m->Y(r), m->Z(r));
+            stop(b);
+            return false;
+        }
+    images.assign(0x45, std::vector<uint8>());
+    for(int blk = 0; blk < 0x45; blk++)
+    {
+        std::vector<U6ObjList::Rec8> &recs = raw_blocks[blk];
+        std::vector<uint8> &im = images[blk];
+        im.push_back(recs.size() & 0xFF); im.push_back((recs.size() >> 8) & 0xFF);
+        for(size_t k = 0; k < recs.size(); k++)
+            im.insert(im.end(), recs[k].b, recs[k].b + 8);
+    }
+    actor_area.assign(0x900, 0);
+    for(int i = 0; i < 0x100; i++)
+    {
+        actor_area[i] = m->flags[i];
+        actor_area[0x100 + 3 * i] = m->pos[3 * i]; actor_area[0x101 + 3 * i] = m->pos[3 * i + 1]; actor_area[0x102 + 3 * i] = m->pos[3 * i + 2];
+        actor_area[0x400 + 2 * i] = m->objw[i] & 0xFF; actor_area[0x401 + 2 * i] = m->objw[i] >> 8;
+        actor_area[0x600 + 2 * i] = m->qty[i] & 0xFF; actor_area[0x601 + 2 * i] = m->qty[i] >> 8;
+        actor_area[0x800 + i] = m->astat[i];
+    }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST save: original images written (leader %d,%d,%d, slots %d %d %d %d)\n", ld.x, ld.y, ld.z, m->slots[0], m->slots[1], m->slots[2], m->slots[3]);
+    verify();
+    return shadow;
 }
 
 // ---- plan 102a: the facing 0x263D4 ------------------------------------------------------------------------------

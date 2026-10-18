@@ -236,6 +236,23 @@ bool SaveManager::quick_save(int save_num, bool load)
 	return savegame->save(fullpath_char, &save_name); // always true
 }
 
+/* plan 104 self-test only (Lua u6_test_save, env U6_SELFTEST): the quick save file nuvie<tag>qs<nnn>.sav, written
+ * without quick_save's mode checks (the self-test runs inside load_game) */
+bool SaveManager::selftest_save(int save_num)
+{
+	if(save_num < 0 || save_num > 999)
+		return false;
+	char end_buf[8];
+	snprintf(end_buf, 8, "%03d.sav", save_num);
+	std::string save_name = "nuvie";
+	save_name.append(get_game_tag(game_type));
+	save_name.append("qs");
+	save_name.append(end_buf);
+	std::string fullpath;
+	build_path(savedir, save_name.c_str(), fullpath);
+	return savegame->save(fullpath.c_str(), &save_name);
+}
+
 void SaveManager::create_dialog()
 {
  GUI *gui = GUI::get_gui();

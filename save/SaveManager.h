@@ -71,6 +71,7 @@ class SaveManager : public GUI_CallBack
  bool load(SaveSlot *save_slot);
  bool save(SaveSlot *save_slot);
  bool quick_save(int save_num, bool load);
+ bool selftest_save(int save_num); // plan 104 self-test (U6_SELFTEST): a quick save without the UI checks
 
  std::string get_new_savefilename();
  std::string get_savegame_directory() { return savedir; }

@@ -109,6 +109,7 @@ class ObjManager
  void u6_mark_tree(iAVLTree *t, bool unloaded);
  public:
  void u6_forget(Obj *o) { u6_unloaded.erase(o); }
+ void u6_save_window_reset();
  protected:
  std::list<Obj *> tile_obj_list; // SE single instance 'map tile' objects
  uint16 last_obj_blk_x, last_obj_blk_y;

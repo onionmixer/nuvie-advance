@@ -25,7 +25,8 @@
  */
 
 #define NUVIE_SAVE_VERSION_MAJOR 0
-#define NUVIE_SAVE_VERSION_MINOR 3
+#define NUVIE_SAVE_VERSION_MINOR 4  // [U6 orig] plan 104: 4 = a flag byte after the thumbnail (1: original objblk images)
+#define NUVIE_SAVE_VERSION_OLD   (0 * 256 + 3)
 
 #define NUVIE_SAVE_VERSION       NUVIE_SAVE_VERSION_MAJOR * 256 + NUVIE_SAVE_VERSION_MINOR
 
@@ -92,6 +93,7 @@ class SaveGame
  bool load_objlist();
  bool save_objlist();
  bool save_thumbnail(NuvieIOFileWrite *savefile);
+ bool load_images(NuvieIOFileRead *loadfile);
 
  void clean_up();
 

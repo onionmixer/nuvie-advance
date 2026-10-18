@@ -46,6 +46,7 @@
 #include "MapWindow.h"
 #include "GUI.h"
 #include "SaveManager.h"
+#include "U6ObjListBridge.h"
 #include "Actor.h"
 #include "Weather.h"
 #include "UseCode.h"
@@ -215,6 +216,8 @@ static int nscript_config_get_game_type(lua_State *L);
 static int nscript_config_get_language(lua_State *L);
 
 static int nscript_objlist_seek(lua_State *L);
+static int nscript_u6_test_save(lua_State *L);
+static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_objlist_read1(lua_State *L);
 static int nscript_objlist_write1(lua_State *L);
 static int nscript_objlist_read2(lua_State *L);
@@ -644,6 +647,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_objlist_seek);
    lua_setglobal(L, "objlist_seek");
+
+   lua_pushcfunction(L, nscript_u6_test_save);
+   lua_setglobal(L, "u6_test_save");
+
+   lua_pushcfunction(L, nscript_u6_shadow_active);
+   lua_setglobal(L, "u6_shadow_active");
 
    lua_pushcfunction(L, nscript_objlist_read1);
    lua_setglobal(L, "objlist_read1");
@@ -2746,6 +2755,24 @@ static int nscript_config_get_language(lua_State *L)
    @function objlist_seek
    @param position position to seek to in bytes relative to the start of the file
  */
+/* plan 104 self-test only (env U6_SELFTEST): a quick save number n; returns whether it was written */
+static int nscript_u6_test_save(lua_State *L)
+{
+	if(getenv("U6_SELFTEST") == NULL)
+		return 0;
+	lua_pushboolean(L, Game::get_game()->get_save_manager()->selftest_save((int)luaL_checkinteger(L, 1)));
+	return 1;
+}
+
+/* plan 104 self-test only (env U6_SELFTEST): whether the original-order shadow list is active */
+static int nscript_u6_shadow_active(lua_State *L)
+{
+	if(getenv("U6_SELFTEST") == NULL)
+		return 0;
+	lua_pushboolean(L, U6ObjListBridge::get()->active());
+	return 1;
+}
+
 static int nscript_objlist_seek(lua_State *L)
 {
 	uint32 position = (uint32)lua_tointeger(L, 1);

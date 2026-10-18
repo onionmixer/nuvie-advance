@@ -405,6 +405,16 @@ bool ActorManager::load(NuvieIO *objlist)
 	 //a->hide();
  }
 
+ // [U6 orig] plan 104: a dead actor's record waits on level 0xF (0x1AFFA moves it there; the original saves it so);
+ // nuvie keeps such an actor hidden at 0,0,0 (plan 100, U6Actor::u6_dies)
+ if(game_type == NUVIE_GAME_U6)
+   for(i = 1; i < ACTORMANAGER_MAX_ACTORS; i++)
+     if(actors[i]->z == 0xF)
+       {
+        actors[i]->x = 0; actors[i]->y = 0; actors[i]->z = 0;
+        actors[i]->hide();
+       }
+
  updateSchedules();
  loadCustomTiles(game_type);
 
