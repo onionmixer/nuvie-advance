@@ -39,9 +39,10 @@ struct State
     void *td_ctx;
     bool walk, rider, switching, undefined;
     U6Gather::State *g;             // plan 107c: the whole 0x183B2(2) with its walking (NULL: the walk and riders stop)
+    int left;                       // plan 107c-2: the vehicle object 0x274B5 made (-1 none)
     std::vector<U6Combat::Act> acts;
     State() : m(0), flags1(0), basetile(0), n(0), cx(0), cy(0), z(0), hp0(0), tile_damage(0), td_ctx(0), walk(false), rider(false),
-              switching(false), undefined(false), g(0)
+              switching(false), undefined(false), g(0), left(-1)
     {
         for(int i = 0; i < 16; i++) roster[i] = 0;
         for(int i = 0; i < 0x100; i++) { base_w[i] = 0; move_flags[i] = 0; }
@@ -107,13 +108,60 @@ inline void gather(State &s)
             reloc(s, s.roster[i], 0xF, s.cy, s.cx, 0);
 }
 
-// 0x2722E(r) when not aboard; returns the deleted vehicle record (or -1: nothing was done)
-inline int board(State &s, int r)
+// [U6 orig] plan 107c-2: 0x274B5(p) whole with 0x185BE's rest (needs g): a record of the vehicle's type at the
+// vehicle's square (quantity = HP byte, flags 1); p == 0: the first 0x19E / 0x19F among record 0's direct records
+// (0x19D00 / 0x19D59) goes onto the square (*skiff); flags[n] &= 0xDF, word = record 0's, record 0 becomes gold with
+// worktype 0 and goes to level 0xE, ds:2C54 = 0, 0x185BE(2): the roster onto the square (06E6 = 0), 0x13B62 and five
+// formations 0x26F03. Returns the vehicle object's new record.
+inline int leave_full(State &s, int p, int *skiff)
+{
+    U6ObjList::Mem &m = *s.m;
+    if(!s.g) { s.undefined = true; return -1; }
+    int n = m.create_on_map(s.z, s.cy, s.cx, s.hp0 & 0xFF, 1, m.objw[0] & 0x3FF);
+    if(skiff) *skiff = -1;
+    if(p == 0)
+        for(int c = m.first_child(0); c >= 0; c = m.next_child(0, c))
+            if((m.objw[c] & 0x3FF) == 0x19E || (m.objw[c] & 0x3FF) == 0x19F)
+            {
+                reloc(s, c, s.z, s.cy, s.cx, m.dat06e6);
+                if(skiff) *skiff = c;
+                break;
+            }
+    if(n < 0) { s.undefined = true; return -1; }     // 0x2754C would write flags[-1]
+    m.flags[n] &= 0xDF;
+    m.objw[n] = m.objw[0];
+    s.left = n;
+    { U6Combat::Act c = { U6Combat::ACT_CREATE, n, m.Z(n), m.Y(n), m.X(n), m.objw[n] }; s.acts.push_back(c); }
+    m.objw[0] = 0x58;
+    s.g->wt[0] = 0;
+    reloc(s, 0, 0xE, s.cy, s.cx, 1);
+    s.g->d2c54 = 0;
+    for(int i = 0; i < s.n; i++)                         // 0x185BE's first loop
+        reloc(s, s.roster[i], s.z, s.cy, s.cx, 0);
+    s.g->cx = s.cx; s.g->cy = s.cy; s.g->cz = s.z;
+    s.g->move_flags = s.move_flags;
+    U6Gather::formation_after(*s.g, 2);
+    if(s.g->undefined) { s.undefined = true; return -1; }
+    return n;
+}
+
+// 0x2722E(r); aboard (plan 107c-2, needs g): 0x274B5(1) first and its skiff / raft object goes into record 0 at the
+// end. Returns the deleted vehicle record (or -1: nothing was done)
+inline int board(State &s, int r, bool aboard = false)
 {
     U6ObjList::Mem &m = *s.m;
     r = center(s, r);
     if(r < 0)
         return -1;
+    int L = -1;
+    if(aboard)
+    {
+        if(!s.g) { s.switching = true; return -1; }
+        L = leave_full(s, 1, NULL);
+        if(s.undefined) return -1;
+        if(L >= 0 && (m.objw[L] & 0x3FF) != 0x19E && (m.objw[L] & 0x3FF) != 0x19F)
+            L = -1;
+    }
     s.cx = m.X(r); s.cy = m.Y(r);
     if(s.g)
     {
@@ -154,6 +202,8 @@ inline int board(State &s, int r)
     for(int i = 0; i < s.n; i++)
         if(m.into_container(0x10, 0, s.roster[i]) < 0)
             s.undefined = true;
+    if(L >= 0 && m.into_container(0x10, 0, L) < 0)      // 0x27454-0x2745E
+        s.undefined = true;
     m.dat17b0 = 1;                                       // 0x274A2: the map is redrawn
     return r;
 }

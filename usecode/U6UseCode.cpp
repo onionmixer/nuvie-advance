@@ -2679,7 +2679,6 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
 {
  Actor *vehicle = actor_manager->get_actor(0);
  MapCoord vloc = vehicle->get_location();
- U6ObjListBridge::get()->vehicle_untranslated("switching vehicles (0x34AAE + 0x2722E with the leave, formation and walking gather; plan 107b)");
 
  if((target->obj_n == OBJ_U6_SHIP || target->obj_n == OBJ_U6_SKIFF) && target->quality != 0
     && party->has_obj(OBJ_U6_SHIP_DEED, target->quality) == false)
@@ -2693,6 +2692,7 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
    scroll->display_string("\nOut of range!\n");
    return true;
  }
+ Obj *used = target;
  if(target->obj_n == OBJ_U6_SHIP) //If we are using a ship we need to use its center object.
  {
    target = use_boat_find_center(target);
@@ -2708,6 +2708,12 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
      target->set_ok_to_take(true);
    target->quality = 0;
  }
+
+ // [U6 orig] plan 107c-2: the whole sequence on the model first (0x34919's prelude 0x1B59D(0x10, target, 0) when a
+ // skiff boards a ship; 0x2722E aboard: 0x274B5(1) with the formation, the gathering, the boarding); nuvie's direct
+ // handling below runs inside the transaction and its old vehicle object is bound at the end; the model is given the used part (0x2722E finds the centre)
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ bridge->vehicle_switch(used, used->obj_n == OBJ_U6_SHIP && vehicle->get_obj_n() == OBJ_U6_SKIFF);
 
  // current vehicle becomes an object (leave_vehicle(1): qty = hp, frame kept)
  Obj *old_vehicle = vehicle->make_obj();
@@ -2728,6 +2734,7 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
  if(stow)
    vehicle->inventory_add_object_nostack(old_vehicle);
 
+ bridge->vehicle_sequence_end(old_vehicle);
  return true;
 }
 
@@ -2737,7 +2744,6 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
  * [U6 orig] board_vehicle(skiff) is called at once, so the party ends up in the skiff on top of the ship. */
 bool U6UseCode::u6_vehicle_exit_to_skiff()
 {
- U6ObjListBridge::get()->vehicle_untranslated("leaving a ship into its skiff (0x274B5(0): formation then boarding; plan 107b)");
  Actor *vehicle = actor_manager->get_actor(0);
  MapCoord loc = vehicle->get_location();
  Obj *skiff = NULL;
@@ -2754,6 +2760,10 @@ bool U6UseCode::u6_vehicle_exit_to_skiff()
  if(skiff == NULL)
    return false;
 
+ // [U6 orig] plan 107c-2: 0x274B5(0) and 0x2722E(skiff) on the model first, nuvie's handling inside the transaction
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ bridge->vehicle_exit_skiff();
+
  vehicle->inventory_remove_obj(skiff, false);
  skiff->x = loc.x; skiff->y = loc.y; skiff->z = loc.z;
 
@@ -2767,6 +2777,7 @@ bool U6UseCode::u6_vehicle_exit_to_skiff()
  u6_board_vehicle_stats(vehicle, skiff);
  vehicle->show();
  delete_obj(skiff);
+ bridge->vehicle_sequence_end(ship);
  return true;
 }
 

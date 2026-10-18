@@ -924,7 +924,7 @@ bool U6Actor::u6_can_place(Actor *a, Obj *o, uint16 x, uint16 y, uint8 z)
  * tile of ds:2C5A's level, avoid / swap as u6_can_place (the original leaves the globals of the last mover) unless
  * the caller gives ds:17B4 / ds:17B2 (plan 107c). */
 bool U6Actor::u6_can_move_items(const U6CanMoveTo::Mover &mover, int leader, uint16 x, uint16 y, uint8 z,
-                                const std::vector<U6CanMoveTo::Item> &items, bool avoid_danger, bool swap_ok)
+                                const std::vector<U6CanMoveTo::Item> &items, bool avoid_danger, bool swap_ok, bool *danger)
 {
  NuvieU6Tiles tiles;
  U6CanMoveTo::Query q;
@@ -937,7 +937,10 @@ bool U6Actor::u6_can_move_items(const U6CanMoveTo::Mover &mover, int leader, uin
  q.avoid_danger = avoid_danger;                       // ds:17B4 (plan 107c: the gathering sets it)
  q.swap_ok = swap_ok;                                 // ds:17B2
  q.items = items;
- return U6CanMoveTo::can_move_to(tiles, q).result != 0;
+ U6CanMoveTo::Result res = U6CanMoveTo::can_move_to(tiles, q);
+ if(danger)
+   *danger = res.danger;                              // ds:17A9 (plan 107c-2: the formation's danger test)
+ return res.result != 0;
 }
 
 /* [U6 orig] can_move_to 0x25D7F (pathfinder/U6CanMoveTo.h, docs/plan/26): the map tile, then every record

@@ -8,6 +8,7 @@
  * Random calls are made with the arguments in stack order (the last one pushed first), as the harness's stubs log them.
  * Source argument orders: 0x29317(a, x, y), 0x291E0(a, d1, d2), 0x29046(a, dir, avoid), 0x2AFFB(a, x, y). */
 #include "U6ObjList.h"
+#include "U6Formation.h"
 
 namespace U6Gather
 {
@@ -23,6 +24,7 @@ struct Callbacks
     virtual void dismount(int a) = 0;                    // 0x34C80
     virtual void update() {}                             // 0x1838C
     virtual void render() {}                             // 0x1CB82 / 0x12C6C (and ds:2A48 for mode 1)
+    virtual int danger() { return 0; }                   // ds:17A9 as the last can_move left it (plan 107c-2)
 };
 
 struct State
@@ -33,19 +35,24 @@ struct State
     uint8_t *move_flags;            // far ds:4D4C
     uint8_t *mpts;                  // ds:8D4A
     const uint8_t *dex;             // ds:3316
-    const uint8_t *wt;              // far ds:3544
+    uint8_t *wt;                    // far ds:3544 (0x13B62 writes it)
     const uint8_t *base_obj;        // far ds:8C30 (words)
     int roster[16], n;              // ds:3533, ds:8E50
     int cx, cy, cz;                 // ds:2C56 / 2C58 / 2C5A
     int f17ab, f17b2, f17b4, f17a3; // ds:17AB / 17B2 / 17B4 / 17A3
     int f2cc2, f2c63, f2c66;        // combat mode, the time-stretch flags 0x26CC4 reads
     int d2a48;                      // ds:2A48 (mode 1)
+    int d2c54, d2cc3, d2cc4;        // plan 107c-2: the selected slot, 0x13B62's saved slot / worktype
+    uint8_t ebd5[18];               // plan 107c-2: ds:EBD5..: 0x26F03's participant list (the leader first)
+    bool formed;                    // a formation ran (ebd5 holds its list)
     bool undefined;
     Callbacks *cb;
     State() : m(0), tf1(0), base(0), move_flags(0), mpts(0), dex(0), wt(0), base_obj(0), n(0), cx(0), cy(0), cz(0),
-              f17ab(0), f17b2(0), f17b4(0), f17a3(0), f2cc2(0), f2c63(0), f2c66(0), d2a48(0), undefined(false), cb(0)
+              f17ab(0), f17b2(0), f17b4(0), f17a3(0), f2cc2(0), f2c63(0), f2c66(0), d2a48(0), d2c54(0), d2cc3(0xFF), d2cc4(0),
+              formed(false), undefined(false), cb(0)
     {
         for(int i = 0; i < 16; i++) roster[i] = 0;
+        for(int i = 0; i < 18; i++) ebd5[i] = 0;
     }
 };
 
@@ -246,6 +253,136 @@ inline void gather(State &s, int mode)
         if(level(s, s.roster[i]) != 0xF)
             if(m.relocate(s.roster[i], 0xF, s.cy, s.cx) < 0) s.undefined = true;
     m.dat06e6 = 1;
+}
+
+// ---- plan 107c-2: the formation 0x26F03(leader, teleport) on the model (U6Formation.h's search with this Env)
+struct FormEnv : public U6Formation::Env
+{
+    State *s;
+    std::vector<int> recs;          // the formation members' records (members[0] is the leader)
+    int saved;                      // the member's movement points saved after the eligibility tests
+    int last_danger;
+    bool elig[2][16];               // the eligibility answers per pass and member (for ds:EBD5's list)
+    bool can_move_to(int member, int16_t x, int16_t y)
+    {
+        int ok = s->cb->can_move(recs[member], x & 0xFFFF, y & 0xFFFF) & 0xFFFF;
+        last_danger = s->cb->danger();
+        return ok != 0;
+    }
+    bool is_damaging(int16_t, int16_t) { return last_danger != 0; }   // ds:17A9 of the probe just before (0x2714A)
+    bool apply_move(int member, int dir, int16_t nx, int16_t ny)
+    {
+        U6ObjList::Mem &m = *s->m;
+        int a = recs[member];
+        if(m.relocate(a, s->cz, ny & 0xFFFF, nx & 0xFFFF) < 0) s->undefined = true;   // 0x271DD (result not looked at)
+        if(m.X(a) != (nx & 0xFFFF) || m.Y(a) != (ny & 0xFFFF)) s->undefined = true;   // a wrapped square: the port's search keeps raw ones
+        s->f17a3 = 1;                                    // 0x271E2
+        s->cb->face(a, dir);                             // 0x271ED
+        return true;
+    }
+    void refresh(int member, U6Formation::Member &fm)
+    {
+        U6ObjList::Mem &m = *s->m;
+        int a = recs[member];
+        fm.x = (int16_t)m.X(a); fm.y = (int16_t)m.Y(a);
+        fm.obj_n = (uint16_t)(m.objw[a] & 0x3FF); fm.frame_n = (uint8_t)(m.objw[a] >> 10);
+    }
+    void member_done(int member, int)
+    {
+        int a = recs[member];
+        s->mpts[a] = saved & 0xFF;                       // 0x271F0
+        sub_mpts(*s, 5, a);                              // 0x27206
+    }
+    bool eligible(int member, int pass, const U6Formation::Member &)
+    {
+        U6ObjList::Mem &m = *s->m;
+        int a = recs[member];
+        bool ok = true;
+        if(level(*s, a) != (s->cz & 0xFFFF) || s->wt[a] != 1)
+            ok = false;
+        else if(s->move_flags[a] & 0x10)
+            { s->undefined = true; ok = false; }         // 0x26D19: held by a corpser (its escape roll / damage: not translated)
+        else if(m.astat[a] & 0x16)
+            ok = false;
+        if(ok)
+            saved = s->mpts[a];
+        if(member < 16) elig[pass & 1][member] = ok;
+        return ok;
+    }
+};
+
+// 0x26F03(leader, teleport)
+inline void formation(State &s, int leader, int teleport)
+{
+    U6ObjList::Mem &m = *s.m;
+    if((s.d2c54 & 0xFF) == (s.n & 0xFF))
+        return;                                          // 0x26F0B: aboard
+    int t = m.objw[leader] & 0x3FF;
+    int dir4 = ((t >= 0x178 && t <= 0x19A) || t == 0x16B) ? ((m.objw[leader] >> 11) & 6) : (s.move_flags[leader] & 6);
+    FormEnv env;
+    env.s = &s; env.saved = 0; env.last_danger = 0;
+    std::vector<U6Formation::Member> members;
+    U6Formation::Member lm = { (int16_t)m.X(leader), (int16_t)m.Y(leader), (uint16_t)t, (uint8_t)(m.objw[leader] >> 10), true };
+    members.push_back(lm); env.recs.push_back(leader);
+    for(int i = 0; i < s.n; i++)
+    {
+        int a = s.roster[i];
+        if(a == leader)
+            continue;
+        U6Formation::Member fm = { (int16_t)m.X(a), (int16_t)m.Y(a), (uint16_t)(m.objw[a] & 0x3FF), (uint8_t)(m.objw[a] >> 10), true };
+        members.push_back(fm); env.recs.push_back(a);
+    }
+    for(int p = 0; p < 2; p++) for(int i = 0; i < 16; i++) env.elig[p][i] = false;
+    U6Formation::run(members, dir4, teleport != 0, env);
+    s.formed = true;
+    // [U6 orig] ds:EBD5 = the leader (0x26F1A); each pass writes every roster record it looks at to ds:EBD5[slot]
+    // before its tests (0x26FBE), the slot advancing past an eligible follower only
+    s.ebd5[0] = leader & 0xFF;
+    for(int p = 0; p < 2; p++)
+    {
+        int di = 1, k = 1;
+        for(int i = 0; i < s.n; i++)
+        {
+            int a = s.roster[i];
+            if(di < 18) s.ebd5[di] = a & 0xFF;
+            if(a == leader)
+                continue;
+            if(k < 16 && env.elig[p][k]) di++;
+            k++;
+        }
+    }
+}
+
+// 0x13B62: the party mode - worktypes (the leader 2, every uncharmed follower 1), the selection 0x13AE6(0)
+inline void party_mode(State &s)
+{
+    U6ObjList::Mem &m = *s.m;
+    int slot = (s.d2cc3 & 0x80) ? 0 : (s.d2cc3 & 0xFF);
+    s.wt[s.roster[slot]] = s.d2cc4 & 0xFF;
+    s.d2cc4 = s.wt[s.roster[0]];
+    s.wt[s.roster[0]] = 2;
+    for(int i = 1; i < s.n; i++)
+        if(!(m.flags[s.roster[i]] & 4))
+            s.wt[s.roster[i]] = 1;
+    if((s.d2c54 & 0xFF) != 0)
+        s.undefined = true;                              // 0x13AE6(0) would move the centre and run 0x1838C (not here)
+    s.d2cc3 = 0xFF;
+}
+
+// 0x185BE after its first loop (U6Vehicle::leave made it): 06E6 = 1, 0x13B62, five 0x26F03(roster[2C54], 1), mpts = DEX
+inline void formation_after(State &s, int mode)
+{
+    U6ObjList::Mem &m = *s.m;
+    m.dat06e6 = 1;
+    party_mode(s);
+    if(mode == 1) { s.d2a48 = 1; s.cb->render(); }
+    for(int k = 0; k < 5; k++)
+    {
+        formation(s, s.roster[s.d2c54 & 0xF], 1);
+        if(mode != 0) s.cb->render();
+    }
+    for(int i = 0; i < s.n; i++)
+        s.mpts[s.roster[i]] = s.dex[s.roster[i]];
 }
 
 }   // namespace U6Gather

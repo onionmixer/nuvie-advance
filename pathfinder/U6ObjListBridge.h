@@ -147,7 +147,8 @@ public:
     int res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *fail, int leader = -1);   // leader: its word's low byte (-1: objw[0x75], 0x1890C)
     // [U6 orig] plan 107c: the gathering's can_move_to 0x25D7F on a model: movement flags mf (the gathering's), ds:17B2 /
     // ds:17B4 as the walking functions left them, the leader roster[ds:2C54]; and its 0x1838C (no block may move)
-    int gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int f17b2, int f17b4, int leader, const uint8_t *mf, bool *fail);
+    int gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int f17b2, int f17b4, int leader, const uint8_t *mf, bool *fail,
+                        bool *danger = NULL);
     bool gather_update(U6ObjList::Mem &s, int z, int y, int x);
     bool gather_damaging(U6ObjList::Mem &s, int r);      // 0x12F9B would hurt record r on its square
     // [U6 orig] plan 104: the list part of a save 0x14EDF / 0x1C88A on the model - the payload taken from nuvie's
@@ -170,6 +171,12 @@ public:
     // not translated (107b): vehicle_untranslated stops the shadow.
     bool vehicle_board(Obj *vehicle);
     void vehicle_board_end();
+    // [U6 orig] plan 107c-2: switching vehicles (0x34919 + 0x2722E aboard) and leaving a ship into its skiff
+    // (0x274B5(0)) - the whole sequence on the model, then nuvie's direct handling inside the transaction; *_end binds
+    // nuvie's new vehicle object (made) to the record 0x274B5 made and compares
+    bool vehicle_switch(Obj *target, bool prelude);
+    bool vehicle_exit_skiff();
+    void vehicle_sequence_end(Obj *made);
     bool vehicle_leave();
     void vehicle_leave_end(Obj *obj);
     void vehicle_untranslated(const char *what) { if(shadow) stop(std::string("vehicle: not translated yet: ") + what); }
@@ -275,6 +282,9 @@ private:
     void door_flush();
     struct GatherOut { int a, objw, mf, st; };
     std::vector<GatherOut> veh_gather;                   // plan 107c: the gathering's results for the party members
+    void vehicle_aboard_check();
+    void vehicle_sync_status();
+    bool vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draws, bool live, int target, bool prelude, int *made, int *boarded, std::string &why);
     void res_apply_actors();
     bool save_sequence(U6ObjList::Mem &x, std::map<int, std::vector<U6ObjList::Rec8> > &raw, int lz, int ly, int lx);
     void serpent_frames(Actor *a, const std::vector<Obj *> &bodies);   // plan 102d
@@ -285,6 +295,7 @@ private:
     std::vector<Obj *> veh_destroyed;                    // objects nuvie destroyed in the transaction
     bool veh_leave;                                      // leave: nuvie's moves to the record's own square are skipped
     int veh_new;                                         // leave: the vehicle object's new record
+    const int *gather_made;                              // plan 107c-2: the record 0x274B5 made (read from the model)
     int upd_x, upd_y, upd_z;                             // the square of the last update (0x1838C)
     // plan 107b: aboard, the roster goes back into record 0's inventory at the end of the next update (the load's and
     // the save's 0x1838C, 0x14A6A / 0x14EDF)

@@ -50,6 +50,9 @@ struct Env
      * same level, FOLLOW, corpser escape roll 0x26D19, then dead/asleep/paralysed/held). The engine
      * saves the member's movement points here for member_done. Default: the static flag. */
     virtual bool eligible(int member, int pass, const Member &m) { return m.eligible; }
+    /* [U6 orig] plan 107c-2: the original reads every square and word from the records each time; a caller whose
+     * apply_move can change more than the square (a horse's facing moves its head) refreshes the member here. */
+    virtual void refresh(int member, Member &m) { (void)member; (void)m; }
 };
 
 /* Formation target of participant idx (0x26F03:44-47). */
@@ -154,6 +157,7 @@ inline std::vector<Move> run(std::vector<Member> &members, uint8_t dir4, bool te
                     if(env.apply_move(p, best, nx, ny))
                     {
                         m.x = nx; m.y = ny;
+                        env.refresh(p, m);
                         Move mv = {p, pass, best, nx, ny};
                         moves.push_back(mv);
                     }
