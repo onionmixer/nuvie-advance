@@ -319,17 +319,30 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
  U6ObjListBridge *bridge = U6ObjListBridge::get();
  if(bridge->active())
  {
-   // the shadow model walks the egg's children in its list order; nuvie's container order must give the same
+   // [U6 orig] 0x366B0 walks the egg's direct children in list order (0x19D00 / 0x19D59): with the shadow list the
+   // embryos are taken in the model's order, each record bound to one of the egg's objects with the same type,
+   // count byte, quality and flag 0x40 (plan 105); anything else stops the shadow and nuvie's order stays
    int er = bridge->obj_record(egg_obj);
    if(er < 0) bridge->stop("egg without a record");
    else
    {
-     size_t k = 0;
-     for(int c2 = bridge->model().first_child(er); c2 >= 0 && bridge->active(); c2 = bridge->model().nxt[c2], k++)
+     U6ObjList::Mem &mm = bridge->model();
+     std::vector<U6EggHatch::Embryo> ordered;
+     const char *why = NULL;
+     for(int c2 = mm.first_child(er); c2 >= 0 && !why; c2 = mm.next_child(er, c2))
      {
-       if((bridge->model().flags[c2] & 0x18) == 0 || bridge->model().parent(c2) != er) break;
-       if(k >= egg.embryos.size() || (bridge->model().objw[c2] & 0x3FF) != egg.embryos[k].type) { bridge->stop("egg: embryo order differs from the model"); break; }
+       Obj *e = bridge->record_obj(c2);
+       if(!e || e->get_container_obj() != egg_obj) { why = "egg: an embryo record is not one of the egg's objects"; break; }
+       U6EggHatch::Embryo em = { e->obj_n, obj_manager->is_stackable(e) ? (e->qty & 0xFF) : e->qty, e->quality, (e->status & 0x40) != 0 };
+       if((mm.objw[c2] & 0x3FF) != em.type || (mm.qty[c2] & 0xFF) != (em.qty & 0xFF) || ((mm.qty[c2] >> 8) & 0xFF) != em.quality
+          || ((mm.flags[c2] & 0x40) != 0) != em.flag40)
+         { why = "egg: an embryo differs from its record"; break; }
+       ordered.push_back(em);
      }
+     if(!why && ordered.size() != egg.embryos.size())
+       why = "egg: the egg holds other objects than its records";
+     if(why) bridge->stop(why);
+     else egg.embryos = ordered;
    }
  }
  bridge->txn_begin(U6OL_EGG);

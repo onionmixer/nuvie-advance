@@ -31,6 +31,7 @@
 #include "Game.h"
 #include "GameClock.h"
 #include "MapWindow.h"
+#include "U6UseCode.h"
 #include "MsgScroll.h"
 #include "ActorManager.h"
 #include "Actor.h"
@@ -1220,6 +1221,13 @@ bool Event::search(Obj *obj) {
 
   if (game->user_paused())
     return (false);
+
+  // [U6 orig] Look's search 0x30031 with the shadow list (plan 105); otherwise nuvie's per-type search below
+  if (game->get_game_type() == NUVIE_GAME_U6 && obj->get_engine_loc() == OBJ_LOC_MAP) {
+    int rs = static_cast<U6UseCode *>(usecode)->u6_search(obj, target_loc.x, target_loc.y);
+    if (rs >= 0)
+      return (rs > 0);
+  }
 
   if (obj->get_engine_loc() == OBJ_LOC_MAP && player_loc.distance(target_loc) <= 1) {
     scroll->display_string("\nSearching here, you find ");

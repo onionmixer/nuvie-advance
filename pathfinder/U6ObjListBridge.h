@@ -14,6 +14,8 @@
 #include "U6Combat.h"
 #include "U6Death.h"
 #include "U6Resurrect.h"
+#include "U6Switch.h"
+#include "U6Search.h"
 
 class Obj;
 class NuvieIO;
@@ -141,6 +143,14 @@ public:
     // on a copy first; false: nothing changed (no shadow, or a case the original format cannot carry here - the caller
     // writes nuvie's own format). The caller then resets the engine's window and runs the update 0x1838C.
     bool save_prepare(std::vector<std::vector<uint8> > &images, std::vector<uint8> &actor_area);
+    // [U6 orig] plan 105: the lever 0x33B09 (lever = true) / switch 0x33D02 decided on a copy of the model, then made on
+    // the model and nuvie's objects (the used object's frame, the barriers made or deleted). -1: not handled (no shadow,
+    // or a check stopped it - nothing changed), else U6Switch::NOTHING / NOISE / CANT_CLOSE for the message
+    int use_switch(Obj *obj, bool lever);
+    // [U6 orig] plan 105: the search 0x30031 for target at (x, y) by the selected actor, decided on a copy of the model
+    // and made on the model and nuvie's objects. -1: not handled (no shadow, or a check stopped it - nothing changed);
+    // 0: the original prints nothing; 1: searched - *door / *found (the objects put on the map, in order) for the text
+    int search(Obj *target, int x, int y, bool *door, std::vector<Obj *> *found);
     void stop(const std::string &why);
     const std::string &stop_reason() const { return reason; }
 
@@ -209,6 +219,7 @@ private:
         int party_n0, party_n;
     };
     ResActors *res;
+    std::set<Obj *> defer_del;                           // plan 105: body objects the actor's own clear() deletes
     void res_apply_actors();
     bool save_sequence(U6ObjList::Mem &x, std::map<int, std::vector<U6ObjList::Rec8> > &raw, int lz, int ly, int lx);
     void serpent_frames(Actor *a, const std::vector<Obj *> &bodies);   // plan 102d

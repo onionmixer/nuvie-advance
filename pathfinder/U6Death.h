@@ -10,6 +10,7 @@
  *     the comparison): 0x2C20F's status part, the HP compare, the death branch (HP, 9FAB 0x10, A0AB ~2, 0x2B5A4, the
  *     worktype, 0x1AFFA, ds:17B0)
  * Every list change is listed in order (U6Combat::Act plus actor kinds) for the engine. */
+#include <utility>
 #include <vector>
 #include "U6ObjList.h"
 #include "U6CanMoveTo.h"
@@ -62,6 +63,7 @@ struct State : public U6Combat::State
     int d04a5, d04a7, d1968, d2a48, d2c54;   // d2c54: the selected roster slot (input)
     int objw_m1;          // ds:3546: what 0x1AFFA reads as objw[-1] when the actor's square is empty
     Callbacks *dcb;
+    std::vector<std::pair<int, int> > bodies;   // plan 105: body records deleted with an actor (record, its type then)
     State() : hp(0), wt(0), move_flags(0), base_obj(0), cx(0), cy(0), d04a5(0), d04a7(0), d1968(0), d2a48(0),
               d2c54(0), objw_m1(0), dcb(0) {}
 };
@@ -88,8 +90,17 @@ inline void del_actor_listed(State &s, int a)
     for(size_t e = e0; e < m.events.size(); e++)
         if(m.events[e].kind == 'D' && !m.events[e].recs.empty())
         {
-            if(m.events[e].recs[0] != a) s.complex = true;               // body parts (large monsters)
-            U6Combat::Act d = { U6Combat::ACT_DEL, m.events[e].recs[0], 0, 0, 0, 0 }; s.acts.push_back(d);
+            int r = m.events[e].recs[0], t = m.events[e].recs.size() > 1 ? m.events[e].recs[1] & 0x3FF : 0;
+            if(r != a)
+            {
+                // [U6 orig] body parts deleted by 0x1A62D / 0x1A17E mode 1 (plan 105: listed for the engine to check
+                // against the actor's own body objects); any other record makes the list incomplete
+                if(r >= 0x100 && (t == 0x19B || t == 0x1A9 || t == 0x19D || t > 0x1A9))
+                    s.bodies.push_back(std::make_pair(r, t));
+                else
+                    s.complex = true;
+            }
+            U6Combat::Act d = { U6Combat::ACT_DEL, r, 0, 0, 0, 0 }; s.acts.push_back(d);
         }
 }
 

@@ -75,6 +75,7 @@ class U6UseCode: public UseCode, public CallBack
  bool look_obj(Obj *obj, Actor *actor);
  bool pass_obj(Obj *obj, Actor *actor, uint16 x, uint16 y);
  bool search_obj(Obj *obj, Actor *actor);
+ int u6_search(Obj *obj, uint16 x, uint16 y); // [U6 orig] 0x30031 with the shadow list (plan 105): -1 not handled
  bool move_obj(Obj *obj, sint16 rel_x, sint16 rel_y);
  bool load_obj(Obj *obj);
  bool message_obj(Obj *obj, CallbackMessage msg, void *msg_data);

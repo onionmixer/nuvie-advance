@@ -47,6 +47,7 @@
 #include "GUI.h"
 #include "SaveManager.h"
 #include "U6ObjListBridge.h"
+#include "U6UseCode.h"
 #include "Actor.h"
 #include "Weather.h"
 #include "UseCode.h"
@@ -218,6 +219,7 @@ static int nscript_config_get_language(lua_State *L);
 static int nscript_objlist_seek(lua_State *L);
 static int nscript_u6_test_save(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
+static int nscript_u6_test_search(lua_State *L);
 static int nscript_objlist_read1(lua_State *L);
 static int nscript_objlist_write1(lua_State *L);
 static int nscript_objlist_read2(lua_State *L);
@@ -653,6 +655,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_shadow_active);
    lua_setglobal(L, "u6_shadow_active");
+
+   lua_pushcfunction(L, nscript_u6_test_search);
+   lua_setglobal(L, "u6_test_search");
 
    lua_pushcfunction(L, nscript_objlist_read1);
    lua_setglobal(L, "objlist_read1");
@@ -2770,6 +2775,19 @@ static int nscript_u6_shadow_active(lua_State *L)
 	if(getenv("U6_SELFTEST") == NULL)
 		return 0;
 	lua_pushboolean(L, U6ObjListBridge::get()->active());
+	return 1;
+}
+
+/* plan 105 self-test only (env U6_SELFTEST): Look's search 0x30031 of obj by the selected actor (U6UseCode::u6_search);
+   returns -1 (not handled), 0 (the original prints nothing) or 1 (searched) */
+static int nscript_u6_test_search(lua_State *L)
+{
+	if(getenv("U6_SELFTEST") == NULL || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+		return 0;
+	Obj *obj = nscript_get_obj_from_args(L, 1);
+	if(obj == NULL)
+		return 0;
+	lua_pushinteger(L, static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_search(obj, obj->x, obj->y));
 	return 1;
 }
 

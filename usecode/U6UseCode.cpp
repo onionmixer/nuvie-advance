@@ -295,6 +295,33 @@ bool U6UseCode::search_obj(Obj *obj, Actor *actor)
 }
 
 
+/* [U6 orig] the search 0x30031 (plan 105) for obj at (x, y) by the selected actor, decided by the shadow list's model:
+ * "\nSearching here, you find " then "a secret door", or the things put on the map in the model's order as "a, b and c"
+ * (0x30271-0x3029C: ", " before each further one but the last, " and " before the last), then ".\n" or "nothing.\n".
+ * Names and counts come from nuvie's look_obj (the original 0x2FED1 / 0x1D15C: noted in plan 105). Returns -1 when the
+ * shadow list does not handle it (nuvie's old search), 0 when the original prints nothing, 1 when it searched. */
+int U6UseCode::u6_search(Obj *obj, uint16 x, uint16 y)
+{
+    bool door;
+    std::vector<Obj *> found;
+    int rs = U6ObjListBridge::get()->search(obj, x, y, &door, &found);
+    if(rs <= 0)
+        return rs;
+    scroll->display_string("\nSearching here, you find ");
+    if(door)
+        scroll->display_string("a secret door");
+    for(size_t i = 0; i < found.size(); i++)
+    {
+        if(i > 0)
+            scroll->display_string(i + 1 < found.size() ? ", " : " and ");
+        scroll->display_string(obj_manager->look_obj(found[i], true));
+    }
+    scroll->display_string(door || !found.empty() ? ".\n" : "nothing.\n");
+    if(door)
+        Game::get_game()->get_map_window()->updateBlacking();
+    return 1;
+}
+
 /* Callback from timer or other class. User_data is the object which will
  * receive the message (if applicable). */
 uint16 U6UseCode::callback(uint16 msg, CallBack *caller, void *msg_data)
@@ -645,11 +672,39 @@ bool U6UseCode::use_switch(Obj *obj, UseCodeEvent ev)
      {
          doorway_obj = obj_manager->get_obj_of_type_from_location(OBJ_U6_DOORWAY, 0, 0, 160, 3, 1);
          if(doorway_obj)
+         {
              doorway_obj->quality = 113;
+             // [U6 orig] nuvie's own data repair (the original's doorway keeps quality 0): the shadow model follows it
+             // when the doorway has a record (plan 105)
+             U6ObjListBridge *br = U6ObjListBridge::get();
+             if(br->active())
+             {
+                 if(br->obj_record(doorway_obj) >= 0) br->mirror_quality(-1, doorway_obj, 113);
+                 else br->stop("switch: the repaired Covetous doorway has no record");
+             }
+         }
      }
      target_obj_n = OBJ_U6_ELECTRIC_FIELD;
      message = "\nOperate the switch, you hear a noise.\n";
      fail_message = "\nOperate the switch, strange, nothing happened.\n";
+ }
+
+ // [U6 orig] 0x33B09 / 0x33D02 with the shadow list (plan 105): the doorways of this quality among the current level's
+ // map records in memory, the portcullis frame from the doorway's frame bit 1, the lever stopping at a doorway an actor
+ // stands in, the original's messages. Without it nuvie's rules below (all doorways of the level, its own frames).
+ if(obj->obj_n == OBJ_U6_LEVER || obj->obj_n == OBJ_U6_SWITCH)
+ {
+     int res = U6ObjListBridge::get()->use_switch(obj, obj->obj_n == OBJ_U6_LEVER);
+     if(res >= 0)
+     {
+         if(print)
+         {
+             scroll->display_string(obj->obj_n == OBJ_U6_LEVER ? "\nSwitch the lever, " : "\nOperate the switch, ");
+             scroll->display_string(res == U6Switch::NOISE ? "you hear a noise.\n"
+                                    : res == U6Switch::CANT_CLOSE ? "can't close the portcullis.\n" : "strange, nothing happened.\n");
+         }
+         return true;
+     }
  }
 
  doorway_obj = obj_manager->find_obj(obj->z, OBJ_U6_DOORWAY, obj->quality);
@@ -789,7 +844,7 @@ bool U6UseCode::use_container(Obj *obj, UseCodeEvent ev)
             	scroll->display_string("\nNot usable\n");
             	return true;
             }
-            else
+            else if(u6_search(obj, obj->x, obj->y) < 0) // [U6 orig] 0x30031 with the shadow list (plan 105)
             {
             	scroll->display_string("\nSearching here, you find ");
             	bool found_objects = search_obj(obj, items.actor_ref);

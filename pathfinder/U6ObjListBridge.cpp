@@ -1572,7 +1572,11 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
         {
             // [U6 orig] plan 100: actor records - the death word and the move to level 0xF stay in the model (the
             // engine keeps the dead actor hidden at 0,0,0); a deleted actor's slot is freed after its things moved
-            if(a.kind == U6Combat::ACT_DEL) freed_actors.push_back(a.r);
+            if(a.kind == U6Combat::ACT_DEL)
+            {
+                if(std::find(freed_actors.begin(), freed_actors.end(), a.r) == freed_actors.end())
+                    freed_actors.push_back(a.r);             // (the dragon's record is deleted twice: freed once)
+            }
             else if(a.kind != U6Death::ACT_WORD && a.kind != U6Combat::ACT_RELOC)
                 snprintf(b, sizeof(b), "%s: act %d on actor record %d", what, a.kind, a.r);
             continue;
@@ -1592,8 +1596,10 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
             else o->qty = (o->qty & 0xFF00) | (a.w & 0xFF);             // [U6 orig] the count byte only
             break;
         case U6Combat::ACT_DEL:
-            om->unlink_from_engine(o);
             deleted.push_back(o);
+            if(defer_del.count(o))
+                break;                                                   // a body object: U6Actor::clear deletes it (plan 105)
+            om->unlink_from_engine(o);
             delete_obj(o);                                               // (a Lua-held object is freed by the script engine)
             break;
         case U6Combat::ACT_RELOC:
@@ -1614,6 +1620,10 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
             created.push_back(std::make_pair(a.r, n));
             break;
         }
+        case U6Switch::ACT_OBJW:
+            o->obj_n = a.w & 0x3FF;                                      // [U6 orig] an object's word (plan 105)
+            o->frame_n = (a.w >> 10) & 0x3F;
+            break;
         case U6Resurrect::ACT_GIVE:
         {
             // [U6 orig] 0x1B59D(state, actor, r) (0x1B112, plan 103c): into the actor's inventory without stacking (a merge
@@ -1777,6 +1787,7 @@ bool U6ObjListBridge::actor_dies(Actor *actor)
     m->objw[a] = u6_objw_actor(actor);
     m->astat[a] |= 0x10;                                 // 0x2C411
     m->flags[a] &= 0xFD;                                 // 0x2C490
+    int t0 = m->objw[a] & 0x3FF, pf0 = m->pred_fail;
     U6Death::State s;
     DeathCallbacks cb;
     uint8 hp[0x100], wt[0x100], mf[0x100], bo[0x200];   // tables 0x2B5A4 / 0x1AFFA do not read for these types
@@ -1784,13 +1795,37 @@ bool U6ObjListBridge::actor_dies(Actor *actor)
     s.m = m; s.z = m->level; s.hp = hp; s.wt = wt; s.move_flags = mf; s.base_obj = bo; s.dcb = &cb;
     U6Death::death_look(s, a);
     U6Death::corpse(s, a);
+    // [U6 orig] the dragon (flags 0x1108) is deleted twice (0x2B6F2 and 0x2B77D): the second 0x1AC65 finds no
+    // predecessor for the freed record - the original's own behaviour, accepted once here (plan 105)
+    if(t0 == 0x19B && m->pred_fail == pf0 + 1)
+        m->pred_fail = pf0;
     if(s.complex)
-        { stop("death: the list changes are not all translated (body parts / a spill)"); return false; }
+        { stop("death: the list changes are not all translated (a spill)"); return false; }
+    // [U6 orig] body records deleted with the actor (0x1A62D / 0x1A17E mode 1): exactly the actor's own body objects,
+    // which nuvie's U6Actor::clear deletes when the actor is freed (plan 105)
+    std::set<Obj *> model_bodies, engine_bodies;
+    for(size_t i = 0; i < s.bodies.size(); i++)
+    {
+        Obj *o = rec_obj[s.bodies[i].first];
+        if(!o) { snprintf(b, sizeof(b), "death: body record %d of actor %d has no object", s.bodies[i].first, a); stop(b); return false; }
+        model_bodies.insert(o);
+    }
+    std::list<Obj *> *sur = actor->get_surrounding_obj_list();
+    for(std::list<Obj *>::iterator it = sur ? sur->begin() : std::list<Obj *>::iterator(); sur && it != sur->end(); it++)
+        engine_bodies.insert(*it);
+    if(!model_bodies.empty() || (m->objw[a] == 0 && !engine_bodies.empty()))
+        if(model_bodies != engine_bodies)
+        {
+            snprintf(b, sizeof(b), "death: the model deleted %d body records of actor %d, nuvie holds %d body objects", (int)model_bodies.size(), a, (int)engine_bodies.size());
+            stop(b); return false;
+        }
     if(model_broken())
         { stop("death: undefined behaviour in the model"); return false; }
     if(m->objw[a] != 0 && m->Z(a) != 0xF)
         { stop("death: no free record for the corpse (the original leaves the actor where it is)"); return false; }
+    defer_del = model_bodies;                            // deleted by U6Actor::clear when the actor is freed
     attack_apply(s.acts, "death");
+    defer_del.clear();
     return true;
 }
 
@@ -2200,6 +2235,89 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
         fprintf(stderr, "U6OBJLIST save: original images written (leader %d,%d,%d, slots %d %d %d %d)\n", ld.x, ld.y, ld.z, m->slots[0], m->slots[1], m->slots[2], m->slots[3]);
     verify();
     return shadow;
+}
+
+// ---- plan 105: the lever 0x33B09 and the switch 0x33D02 --------------------------------------------------------
+
+int U6ObjListBridge::use_switch(Obj *obj, bool lever)
+{
+    if(!shadow)
+        return -1;
+    if(cmd_on)
+        { stop("lever / switch: inside another command"); return -1; }
+    int r = obj_record(obj);
+    if(r < 0)
+        { stop("lever / switch: the object has no record"); return -1; }
+    sync_payload();
+    // tried on a copy: a refused case changes nothing
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    U6Switch::State ts;
+    ts.m = t; ts.flags2 = &tf[0x800]; ts.basetile = &basetile[0];
+    U6Switch::use(ts, r, lever, t->level);
+    const char *why = NULL;
+    char b[200];
+    if(ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang)
+        why = "lever / switch: undefined behaviour in the model";
+    else if(ts.complex)
+        why = "lever / switch: a barrier to delete holds other records";
+    for(size_t i = 0; i < ts.acts.size() && !why; i++)
+        if(ts.acts[i].kind != U6Combat::ACT_CREATE && !rec_obj[ts.acts[i].r])
+        {
+            snprintf(b, sizeof(b), "lever / switch: record %d has no object", ts.acts[i].r);
+            why = b;
+        }
+    delete t;
+    if(why)
+        { stop(why); return -1; }
+    U6Switch::State s;
+    s.m = m; s.flags2 = &tf[0x800]; s.basetile = &basetile[0];
+    int result = U6Switch::use(s, r, lever, m->level);
+    attack_apply(s.acts, lever ? "lever" : "switch");
+    return result;
+}
+
+// ---- plan 105: the search 0x30031 ------------------------------------------------------------------------------
+
+int U6ObjListBridge::search(Obj *target, int x, int y, bool *door, std::vector<Obj *> *found)
+{
+    *door = false;
+    found->clear();
+    if(!shadow)
+        return -1;
+    if(cmd_on)
+        { stop("search: inside another command"); return -1; }
+    int r = obj_record(target);
+    if(r < 0)
+        { stop("search: the object has no record"); return -1; }
+    Actor *la = Game::get_game()->get_player()->get_actor();
+    int l = la ? la->get_actor_num() : -1;
+    if(l <= 0 || m->X(l) != la->get_x() || m->Y(l) != la->get_y() || m->Z(l) != la->get_z())
+        { stop("search: the selected actor is not where the model has its record"); return -1; }
+    if(tf.size() < 0x1C00)
+        { stop("search: no flags3 table"); return -1; }
+    sync_payload();
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    U6Search::State ts;
+    ts.m = t; ts.flags1 = &tf[0]; ts.flags2 = &tf[0x800]; ts.flags3 = &tf[0x1400]; ts.basetile = &basetile[0]; ts.leader = l;
+    U6Search::search(ts, y, x, r, t->level);
+    const char *why = NULL;
+    char b[200];
+    if(ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang)
+        why = "search: undefined behaviour in the model (no record under an ignored tile / a child that cannot move)";
+    for(size_t i = 0; i < ts.moved.size() && !why; i++)
+        if(!rec_obj[ts.moved[i]])
+            { snprintf(b, sizeof(b), "search: record %d has no object", ts.moved[i]); why = b; }
+    delete t;
+    if(why)
+        { stop(why); return -1; }
+    U6Search::State s;
+    s.m = m; s.flags1 = &tf[0]; s.flags2 = &tf[0x800]; s.flags3 = &tf[0x1400]; s.basetile = &basetile[0]; s.leader = l;
+    U6Search::search(s, y, x, r, m->level);
+    for(size_t i = 0; i < s.moved.size(); i++)
+        found->push_back(rec_obj[s.moved[i]]);
+    *door = s.secret_door;
+    attack_apply(s.acts, "search");
+    return s.searched ? 1 : 0;
 }
 
 // ---- plan 102a: the facing 0x263D4 ------------------------------------------------------------------------------

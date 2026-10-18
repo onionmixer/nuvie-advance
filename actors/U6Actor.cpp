@@ -2310,9 +2310,10 @@ bool u6_attack_has_ammo(Actor *attacker, uint16 type)
 /* [U6 orig] 0x2C2E5's death branch for the list: 0x2B5A4 (U6Death::death_look) then 0x1AFFA (U6Death::corpse).
  * The Avatar too (plan 103c): roster slot 0 stays in the party (0x2C4AC-0x2C4B5) and is hidden where it died rather
  * than at 0,0,0, so that the leader's square stays sane until the resurrection 0x1890C.
+ * Bodies (plan 105): the dragon 0x19B, the hydra 0x176, large bodies >= 0x1AA and the silver serpent 0x19D are deleted with
+ * their body records; the shadow bridge checks those against the actor's own body objects, which U6Actor::clear deletes.
  * Not translated yet (false, the Lua caller keeps nuvie's old path): the vehicle actor 0, the horse with a rider 0x1AF, the horse
- * 0x1AE, the gazer (its insects, 0x363E9), the dragon 0x19B, large bodies >= 0x1AA, the silver serpent 0x19D, the ship
- * 0x19C, the slime 0x177; a fixed actor (< 0xE0) of a deleted type (the original puts its record on the actor free chain);
+ * 0x1AE, the gazer (its insects, 0x363E9), the ship 0x19C, the slime 0x177; a fixed actor (< 0xE0) of a deleted type (the original puts its record on the actor free chain);
  * an amulet 0x4C in a deleted actor's things (the original never returns). While the shadow list is active its model
  * decides; otherwise the same rules run on nuvie's objects (the corpse's things in nuvie's inventory order; the former
  * first record of the square is not re-put). A dead actor with a corpse keeps its slot, hidden at 0,0,0 (the original's
@@ -2322,8 +2323,7 @@ bool U6Actor::u6_dies()
     uint16 t = obj_n;
     int ti = U6CanMoveTo::type_index(t);
     uint16 f = U6CanMoveTo::type_flags(ti);
-    if(id_n == 0 || t == 0x1AF || t == 0x1AE || ti == 0x15 || t == 0x19B || t >= 0x1AA || t == 0x19D || t == 0x19C
-       || t == 0x177)
+    if(id_n == 0 || t == 0x1AF || t == 0x1AE || ti == 0x15 || t == 0x19C || t == 0x177)
         return false;
     int dw = U6Death::death_word(t);
     bool deleted = !(dw >= 0 && !(f & 0x1000)) && ti >= 0 && (f & 0x1800);
