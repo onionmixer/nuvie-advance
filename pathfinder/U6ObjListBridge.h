@@ -171,6 +171,10 @@ public:
     void horse_mount_end(Actor *rider);
     bool horse_dismount(Actor *rider, int word, uint16 *hx, uint16 *hy, bool *has_room, bool *rear_missing);
     void horse_dismount_end(Actor *rider, Actor *horse);
+    // [U6 orig] plan 109: a lockpick breaking in 0x3241E - its count byte 1: 0x1AC65 (its records go to its parent),
+    // else the count byte - 1 (0 wraps to 255, the quality byte kept); made on the model and nuvie. -1: not handled
+    // (no shadow, or stopped - nothing changed), 0: count lowered, 1: deleted
+    int lockpick_break(Obj *k);
     // [U6 orig] plan 106: the trap of a chest / door. trap_find is 0x19FA2(r, 0x151, 0x16) (a direct child); trap_delete
     // is 0x1AC65(0x21B03(r, 0x151, 0x16)) after the effect (the first descendant, made on the model and nuvie).
     // -1: not handled (no shadow, or stopped - nothing changed); trap_find 0 / 1 (*trap); trap_delete 0 none, 1 deleted
@@ -259,6 +263,11 @@ private:
     bool veh_leave;                                      // leave: nuvie's moves to the record's own square are skipped
     int veh_new;                                         // leave: the vehicle object's new record
     int upd_x, upd_y, upd_z;                             // the square of the last update (0x1838C)
+    // plan 107b: aboard, the roster goes back into record 0's inventory at the end of the next update (the load's and
+    // the save's 0x1838C, 0x14A6A / 0x14EDF)
+    bool aboard_pending;
+    std::vector<int> aboard_roster;
+    bool aboard_out(U6ObjList::Mem &x, const std::vector<int> &roster, int z, int y, int lx, bool live, std::string &why);
     bool vehicle_aboard_model() const;
     // plan 108: the horse transaction
     Actor *hm_rider;                                     // mount: the rider whose step to the horse is already modelled

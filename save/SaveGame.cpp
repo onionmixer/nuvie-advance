@@ -583,6 +583,24 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     save_objlist();
     if(objlist.get_size() >= 0x900)
       memcpy(objlist.get_raw_data(), &actor_area[0], 0x900);   // objlist 0x000-0x8FF: the actor records (0x14F5B-)
+    if(objlist.get_size() >= 0x1C73)
+      {
+       // [U6 orig] plan 107b: ds:2C54 (objlist 0x1BFB) - aboard the party count (ds:8E50) with roster[count] = 0 (the
+       // vehicle's slot, 0x2722E), else the selected member
+       unsigned char *raw = objlist.get_raw_data();
+       Party *party = Game::get_game()->get_party();
+       int n = party->get_party_size();
+       if(party->is_in_vehicle())
+         {
+          raw[0x1BFB] = n & 0xFF;
+          if(n < 16) raw[0xFE0 + n] = 0;
+         }
+       else
+         {
+          sint8 k = party->get_member_num(player->get_actor());
+          raw[0x1BFB] = k >= 0 ? k : 0;
+         }
+      }
     savefile->writeBuf(objlist.get_raw_data(), objlist.get_size());
     savefile->close();
     delete savefile;

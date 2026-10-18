@@ -335,6 +335,7 @@ class Actor
  uint8 get_actor_num() { return(id_n); }
  uint8 get_status_flags() { return(status_flags); }     // [U6 orig] objlist 0x800 status byte
  uint8 get_movement_flags() { return(movement_flags); } // [U6 orig] objlist 0x19F1 movement flags
+ void set_movement_flags(uint8 f) { movement_flags = f; } // (plan 107b: 0x1B26F with ds:06E6 clears bit 3)
  bool relocation_refused; // U6: the last move passed the passability test but the relocation itself refused it (serpent)
  uint8 get_talk_flags() { return(talk_flags); }
  uint8 get_combat_target() { return(combat_target); }

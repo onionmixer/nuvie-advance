@@ -758,7 +758,7 @@ void InventoryWidget::try_click()
 	{
 		container_obj = selected_obj;
 		if(usecode->is_chest(container_obj) && selected_obj->frame_n == 1)
-			usecode->process_effects(container_obj, actor);
+			usecode->window_open_trap(container_obj, actor);   // [U6 orig] 0x1595D (plan 109)
 		Redraw();
 	}
 	else // attempt to ready selected object.

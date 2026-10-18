@@ -76,10 +76,11 @@ class U6UseCode: public UseCode, public CallBack
  bool pass_obj(Obj *obj, Actor *actor, uint16 x, uint16 y);
  bool search_obj(Obj *obj, Actor *actor);
  std::string u6_count_name(Obj *o, bool *plural); // [U6 orig] 0x2FED1 + 0x1D15C (plan 106)
- bool u6_trap(Obj *obj);                     // [U6 orig] 0x31F33 for a chest / door on the map (plan 106)
+ bool u6_trap(Obj *obj, Actor *viewer = NULL);   // [U6 orig] 0x31F33 (plan 106; viewer: in a window, plan 109)
  void u6_search_any(Obj *obj, uint16 x, uint16 y); // 0x30031 with the shadow list, else nuvie's search
  bool use_container_nuvie(Obj *obj);
  bool u6_dismount_square(Actor *rider, uint16 *x, uint16 *y); // [U6 orig] 0x34C80's square (plan 108, no shadow)          // nuvie's container Use (ships, held crates, other actors)
+ bool u6_use_key(Obj *k, Obj *t);              // [U6 orig] 0x3241E after the target (plan 109)
  int u6_search(Obj *obj, uint16 x, uint16 y); // [U6 orig] 0x30031 with the shadow list (plan 105): -1 not handled
  bool move_obj(Obj *obj, sint16 rel_x, sint16 rel_y);
  bool load_obj(Obj *obj);
@@ -200,6 +201,7 @@ class U6UseCode: public UseCode, public CallBack
  void extinguish_torch(Obj *obj);
  void light_torch(Obj *obj);
  bool process_effects(Obj *container_obj, Actor *actor);
+ bool window_open_trap(Obj *container_obj, Actor *viewer);   // [U6 orig] 0x1595D's trap (plan 109)
  sint16 parseLatLongString(U6UseCodeLatLonEnum mode, std::string *input);
  
  inline bool use_find_water(uint16 *x, uint16 *y, uint8 *z);

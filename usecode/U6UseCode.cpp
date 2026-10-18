@@ -56,6 +56,7 @@
 #include "U6UseCode.h"
 #include "U6ObjListBridge.h"
 #include "U6Lockable.h"
+#include "U6Key.h"
 #include "TileManager.h"
 #include "U6ObjectTypes.h"
 #include "U6WorkTypes.h"
@@ -611,7 +612,9 @@ bool U6UseCode::use_door(Obj *obj, UseCodeEvent ev)
 /* [U6 orig] the trap 0x31F33 of a chest / door r on the map (plan 106): the effects (Lua u6_trap_effect) on the selected
  * actor centred on r - aboard (ds:2C54 == ds:8E50) on party member 0 centred on the vehicle actor 0 - then 0x1AC65 of
  * the first descendant 0x151 / 0x16 (0x21B03). The trap is looked for as 0x19FA2 does (a direct child). Without the
- * shadow the same on nuvie's containers (their order). Returns whether a trap went off. */
+ * shadow the same on nuvie's containers (their order). Returns whether a trap went off.
+ * Plan 109: r not on the map (flags & 0x18, 0x31F3E) - a chest opened in an inventory window (0x1595D) - the target is
+ * the viewed party member (ds:04B3) centred on itself; aboard the same exception (0x2F698 / 0x2F6B8 / 0x2F6E1). */
 static Obj *u6_trap_child(Obj *obj, bool deep)
 {
     U6LList *l = obj->container;
@@ -630,7 +633,7 @@ static Obj *u6_trap_child(Obj *obj, bool deep)
     return NULL;
 }
 
-bool U6UseCode::u6_trap(Obj *obj)
+bool U6UseCode::u6_trap(Obj *obj, Actor *viewer)
 {
     U6ObjListBridge *bridge = U6ObjListBridge::get();
     Obj *trap = NULL;
@@ -638,8 +641,8 @@ bool U6UseCode::u6_trap(Obj *obj)
         trap = u6_trap_child(obj, false);
     if(!trap)
         return false;
-    Actor *target = player->get_actor();
-    uint16 cx = obj->x, cy = obj->y;
+    Actor *target = viewer ? viewer : player->get_actor();
+    uint16 cx = viewer ? viewer->get_x() : obj->x, cy = viewer ? viewer->get_y() : obj->y;
     if(player->is_in_vehicle())
     {
         cx = target->get_x(); cy = target->get_y();       // the vehicle actor 0's record
@@ -2220,6 +2223,8 @@ bool U6UseCode::use_key(Obj *obj, UseCodeEvent ev)
         }
         else
         {
+            if(items.actor_ref == player->get_actor())
+                return u6_use_key(obj, door_obj);
             if(UseCode::out_of_use_range(door_obj, false))
                 return true;
 
@@ -2281,15 +2286,78 @@ bool U6UseCode::use_key(Obj *obj, UseCodeEvent ev)
     	scroll->display_string("nothing\n");
     	return true;
     }
-    else if(ev == USE_EVENT_GET && obj->obj_n == OBJ_U6_LOCK_PICK)  //need to remove rolling pin if there is one
-	{
-		UseCode::search_container(obj, false);
-        return true;
-	}
-    else if(ev == USE_EVENT_SEARCH && obj->obj_n == OBJ_U6_LOCK_PICK)  //need to remove rolling pin if there is one
-        return(UseCode::search_container(obj));
+    // [U6 orig] plan 109: the original has no special Get / Search of a lockpick - a record inside one (the rolling pin
+    // of the original world) stays there until the lockpick breaks (0x1AC65 puts it into the lockpick's parent)
 
     return false;
+}
+
+/* [U6 orig] plan 109: the key / lockpick Use 0x3241E after the target was chosen (the player's Use; the rules in
+ * U6Key.h). The range is taken from the target's square (the original: the chosen square - the same for a door or a
+ * chest; nuvie's chosen part of a larger object is not kept). The time stop is the Lua timer 14 (ds:2C6A). */
+bool U6UseCode::u6_use_key(Obj *k, Obj *t)
+{
+    Actor *u = player->get_actor();
+    scroll->display_string(obj_manager->get_obj_name(t));
+    scroll->display_string("\n");
+    if(t->is_on_map())
+    {
+        MapCoord ul = u->get_location();
+        if(!U6Key::in_range(ul.x, ul.y, t->x, t->y))
+        {
+            scroll->display_string("Out of range!\n");      // ds:1F25 "%s!\n" with ds:0DE2
+            return true;
+        }
+    }
+    bool door = t->obj_n >= 0x129 && t->obj_n <= 0x12C;
+    if(!U6Key::lockable(t->obj_n))
+    {
+        scroll->display_string("No effect\n");             // ds:1D6D "%s\n"
+        return true;
+    }
+    if(k->obj_n == OBJ_U6_LOCK_PICK)
+    {
+        int dex = U6Key::dexterity(u->get_dexterity(), u->is_cursed() ? 0x40 : 0,
+                                   (u->is_sleeping() ? 4 : 0) | (u->is_in_party() ? 0x80 : 0),
+                                   Game::get_game()->get_clock()->get_timer(14));
+        int roll = 1 + NUVIE_RAND() % 30;                  // 0x3B8F9(1, 30)
+        if(U6Key::breaks(roll, dex))
+        {
+            Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_FAILURE);
+            scroll->display_string("\nKey broke.\n");
+            if(U6ObjListBridge::get()->lockpick_break(k) < 0)
+            {
+                if((k->qty & 0xFF) != 1)
+                    k->qty = U6Key::count_after(k->qty);
+                else
+                {
+                    U6LList *in = k->container;            // 0x1AC65: its records go to its parent
+                    Actor *holder = k->get_actor_holding_obj();
+                    Obj *cont = k->get_container_obj();
+                    while(in && in->start())
+                    {
+                        Obj *c = (Obj *)in->start()->data;
+                        if(k->is_in_container() && cont) obj_manager->moveto_container(c, cont, false);
+                        else if(holder) obj_manager->moveto_inventory(c, holder);
+                        else obj_manager->moveto_map(c, MapCoord(k->x, k->y, k->z));
+                    }
+                    obj_manager->unlink_from_engine(k);
+                    delete_obj(k);
+                }
+            }
+            return true;
+        }
+    }
+    if(U6Key::fits(k->obj_n, k->quality, t->quality))
+    {
+        U6Lockable::Result r = door ? U6Lockable::door(t->frame_n, 1, 0, 0) : U6Lockable::chest(t->frame_n, 1, 0, 0);
+        scroll->display_string("\n");                     // 0x17A13(10)
+        scroll->display_string(U6Lockable::text(r.msg));
+        t->frame_n = r.frame;
+        return true;
+    }
+    scroll->display_string("\nNo effect\n");             // ds:1F13 "\n%s\n"
+    return true;
 }
 
 
@@ -3785,6 +3853,16 @@ void U6UseCode::light_torch(Obj *obj)
     if(!owner || owner->is_in_party() || owner == player->get_actor())
         scroll->display_string("\nTorch is lit.\n");
     game->get_map_window()->updateBlacking();
+}
+
+/* [U6 orig] plan 109: a chest opened in an inventory / container window (0x1595D): frame & 2 (locked) is not opened
+ * (the windows' frame > 1 check), frame 1 with a direct trap 0x151 / 0x16 sets it off (0x31F33 with the viewed party
+ * member), the chest's frame and contents stay; frame 0 sets nothing off. */
+bool U6UseCode::window_open_trap(Obj *container_obj, Actor *viewer)
+{
+    if(container_obj->obj_n != OBJ_U6_CHEST || container_obj->frame_n != 1)
+        return false;
+    return u6_trap(container_obj, viewer);
 }
 
 bool U6UseCode::process_effects(Obj *container_obj, Actor *actor)

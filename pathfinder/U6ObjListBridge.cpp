@@ -36,7 +36,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), veh_leave(false), veh_new(-1), upd_x(-1), upd_y(-1), upd_z(-1)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), veh_leave(false), veh_new(-1), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -45,6 +45,7 @@ void U6ObjListBridge::reset()
 {
     shadow = false; capture_on = false; cur_blk = -1; updates = 0;
     cmd_on = false; cmd_destroyed.clear();
+    aboard_pending = false; aboard_roster.clear();
     destroyed_bound.clear();
     txns.clear(); con_actor = NULL; con_items.clear(); con_map_added.clear();
     reason.clear();
@@ -141,6 +142,23 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
     m->window(*this, lz, ly, lx);
     shadow = true;
     bind_events();
+    // [U6 orig] plan 107b: 0x14A6A ends with the roster put back into record 0 when ds:2C54 == ds:8E50 (objlist 0x1BFB /
+    // 0xFF0), after the update 0x1838C (nuvie's load calls ObjManager::update next)
+    aboard_pending = false; aboard_roster.clear();
+    if(objlist->get_size() >= 0x1C73)
+    {
+        objlist->seek(0x1BFB);
+        int sel = objlist->read1();
+        objlist->seek(0xFF0);
+        int n = objlist->read1();
+        if(sel == n && n >= 1 && n <= 15)
+        {
+            objlist->seek(0xFE0);
+            for(int i = 0; i < n; i++) aboard_roster.push_back(objlist->read1());
+            aboard_pending = true;
+        }
+        objlist->seek(save_pos);
+    }
     dump("A");
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST init leader %d,%d,%d slots %d %d %d %d records bound %d\n", lx, ly, lz,
@@ -246,6 +264,55 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint8 z)
     verify();
     if(getenv("U6_OBJLIST_TRACE") && (ea.size() || eo.size()))
         fprintf(stderr, "U6OBJLIST update %d,%d,%d: both deleted %d actors, %d objects\n", x, y, z, (int)ea.size(), (int)eo.size());
+    if(aboard_pending && shadow)
+    {
+        // [U6 orig] plan 107b: 0x1B59D(0x10, 0, roster[i]) after the load's / save's 0x1838C
+        aboard_pending = false;
+        if(!Game::get_game()->get_party()->is_in_vehicle() || (m->objw[0] & 0x3FF) == 0x58)
+            { stop("aboard: the save says aboard, nuvie or record 0 does not"); return; }
+        for(size_t i = 0; i < aboard_roster.size(); i++)
+            if(m->into_container(0x10, 0, aboard_roster[i]) < 0)
+                { stop("aboard: a roster record could not go into record 0"); return; }
+        if(model_broken())
+            { stop("aboard: undefined behaviour putting the roster into record 0"); return; }
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST aboard: %d roster records into record 0\n", (int)aboard_roster.size());
+    }
+}
+
+/* [U6 orig] plan 107b: 0x14EDF's first loop when aboard - each roster record relocated from record 0's inventory onto
+ * the party's square with ds:06E6 = 1 (movement flag bit 3 cleared, then 0x12F9B: a damaging terrain tile or object
+ * there would hurt the member - refused). live: nuvie's movement flags take the cleared bit. */
+bool U6ObjListBridge::aboard_out(U6ObjList::Mem &x, const std::vector<int> &roster, int z, int y, int lx, bool live, std::string &why)
+{
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    int tt = u6_terrain_tile(z, y, lx);
+    if(tt < 0 || tt >= 0x800 || (tf[tt] & 8))
+        { why = "save aboard: the party's square is damaging terrain (0x12F9B)"; return false; }
+    for(int r = x.first_at(z, y, lx, &tf[0x800], &basetile[0]); r >= 0; r = x.next_at())
+    {
+        int t = basetile[x.objw[r] & 0x3FF] + (x.objw[r] >> 10);
+        if(t < 0 || t >= 0x800 || (tf[t] & 8))
+            { why = "save aboard: a damaging object on the party's square (0x12F9B)"; return false; }
+    }
+    uint8_t mf[0x100];
+    for(int i = 0; i < 0x100; i++) { Actor *a = am->get_actor((uint8)i); mf[i] = a ? a->get_movement_flags() : 0; }
+    int k = x.dat06e6;
+    uint8_t *mfp = x.move_flags;
+    x.dat06e6 = 1; x.move_flags = mf;
+    for(size_t i = 0; i < roster.size(); i++)
+        if(x.relocate(roster[i], z, y, lx) < 0)
+            { why = "save aboard: a roster record could not be relocated"; break; }
+    x.dat06e6 = k; x.move_flags = mfp;
+    if(!why.empty())
+        return false;
+    if(live)
+        for(size_t i = 0; i < roster.size(); i++)
+        {
+            Actor *a = am->get_actor((uint8)roster[i]);
+            if(a) a->set_movement_flags(mf[roster[i]]);
+        }
+    return true;
 }
 
 /* U6_OBJLIST_DUMP=<prefix>: <prefix>_<tag>.bin = next[N] (int16), flags[N], pos[3N], objw[N], qty[N] (LE),
@@ -387,7 +454,11 @@ void U6ObjListBridge::hook_destroy(Obj *o)
     if(shadow && cmd_on)
         cmd_destroyed.push_back(std::make_pair(o, obj_record(o)));
     if(shadow && in_txn(U6OL_VEHICLE))
+    {
         veh_destroyed.push_back(o);
+        if(o == veh_obj && obj_record(o) < 0)
+            return;                                      // boarding: its record's deletion is already bound (plan 107)
+    }
     if(shadow && in_txn(U6OL_HORSE))
     {
         hm_destroyed.push_back(o);
@@ -648,7 +719,7 @@ void U6ObjListBridge::verify()
         return;
     if(!destroyed_bound.empty())
         { stop("nuvie destroyed an object whose record the model keeps"); return; }
-    char b[200];
+    char b[320];
     for(int r = 0x100; r < U6ObjList::N; r++)
     {
         Obj *o = rec_obj[r];
@@ -665,7 +736,13 @@ void U6ObjListBridge::verify()
         {
             Obj *c = o->get_container_obj();
             if(st != 8 || !c || m->parent(r) != obj_record(c))
-                { snprintf(b, sizeof(b), "verify: record %d (type %x at %d,%d,%d) flags %x, nuvie object type %x in container type %x at %d,%d,%d (record %d)", r, m->objw[r] & 0x3FF, m->X(r), m->Y(r), m->Z(r), m->flags[r], o->obj_n, c ? c->obj_n : 0, c ? c->x : 0, c ? c->y : 0, c ? c->z : 0, c ? obj_record(c) : -1); stop(b); return; }
+            {
+                int p = m->parent(r);
+                Obj *po = p >= 0x100 && p < U6ObjList::N ? rec_obj[p] : NULL;
+                snprintf(b, sizeof(b), "verify: record %d (type %x at %d,%d,%d) flags %x parent %d (type %x, bound %s), nuvie object type %x in container type %x at %d,%d,%d (record %d)", r, m->objw[r] & 0x3FF, m->X(r), m->Y(r), m->Z(r), m->flags[r], p, p >= 0 && p < U6ObjList::N ? m->objw[p] & 0x3FF : 0, po ? (po == c ? "to this container" : "to another object") : "to nothing", o->obj_n, c ? c->obj_n : 0, c ? c->x : 0, c ? c->y : 0, c ? c->z : 0, c ? obj_record(c) : -1);
+                stop(b);
+                return;
+            }
             break;
         }
         case OBJ_LOC_INV:
@@ -2207,8 +2284,8 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
     Actor *avatar = am->get_actor(1);
     if(cmd_on || !txns.empty())
         why = "inside an operation";
-    else if(game->get_party()->is_in_vehicle())
-        why = "the party is aboard a vehicle (0x14EF3's branch is not translated)";
+    else if(game->get_party()->is_in_vehicle() && !vehicle_aboard_model())
+        why = "the party is aboard but record 0 carries no vehicle";
     else if(!avatar || !avatar->is_alive())
         why = "the Avatar is dead (the resurrection follows the load on nuvie's old path)";
     else if(model_broken())
@@ -2264,12 +2341,21 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
             }
         }
     }
+    // [U6 orig] plan 107b: aboard (ds:2C54 == ds:8E50), 0x14EDF first puts the roster on the party's square
+    std::vector<int> roster;
+    bool aboard = game->get_party()->is_in_vehicle();
+    if(aboard)
+        for(int i = 0; i < game->get_party()->get_party_size(); i++)
+            roster.push_back(game->get_party()->get_actor(i)->get_actor_num());
     // the save on a copy first (nothing changed if it fails), then on the live model with the bindings
     if(!b[0])
     {
         U6ObjList::Mem *t = new U6ObjList::Mem(*m);
         std::map<int, std::vector<U6ObjList::Rec8> > raw_t = raw;
-        if(!save_sequence(*t, raw_t, ld.z, ld.y, ld.x))
+        std::string w;
+        if(aboard && !aboard_out(*t, roster, ld.z, ld.y, ld.x, false, w))
+            snprintf(b, sizeof(b), "%s", w.c_str());
+        else if(!save_sequence(*t, raw_t, ld.z, ld.y, ld.x))
             snprintf(b, sizeof(b), "save: undefined behaviour in the model's write-out / reload");
         delete t;
     }
@@ -2280,6 +2366,13 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
     }
     raw_blocks = raw;
     m->events.clear();
+    if(aboard)
+    {
+        std::string w;
+        aboard_out(*m, roster, ld.z, ld.y, ld.x, true, w);
+        aboard_roster = roster;
+        aboard_pending = true;                             // back into record 0 after the save's update 0x1838C
+    }
     save_sequence(*m, raw_blocks, ld.z, ld.y, ld.x);
     bind_events();                                         // 'U' (ordinals of the written-out blocks) then 'L'
     if(!shadow)
@@ -2566,7 +2659,9 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
     U6Vehicle::State s;
     u6ol_vehicle_state(s, m, tf, basetile, why);
     U6Vehicle::board(s, r);
-    veh_obj = vehicle;                                   // its record's 'D' event is bound after nuvie deleted it (end)
+    veh_obj = vehicle;
+    // the deletion is bound now: an update inside the transaction (Player::set_actor) must not find it pending
+    bind_events();
     txn_begin(U6OL_VEHICLE);
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST vehicle board: record %d type %x, %d acts\n", r, vehicle->obj_n, (int)s.acts.size());
@@ -2585,7 +2680,6 @@ void U6ObjListBridge::vehicle_board_end()
     Actor *v = game->get_actor_manager()->get_actor(0);
     if(veh_destroyed.size() != 1 || veh_destroyed[0] != veh_obj)
         { snprintf(b, sizeof(b), "vehicle: nuvie destroyed %d objects boarding (the original deletes the vehicle record only)", (int)veh_destroyed.size()); stop(b); return; }
-    bind_events();                                       // the vehicle record's 'D': unbound, out of destroyed_bound
     if(!destroyed_bound.empty())
         { stop("vehicle: nuvie destroyed a bound object the model kept"); return; }
     if(m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z() || (m->flags[0] & 0x18) != 0)
@@ -2815,6 +2909,72 @@ void U6ObjListBridge::horse_dismount_end(Actor *rider, Actor *horse)
         { stop("dismount: nuvie's horse has no horse record"); return; }
     hm_destroyed.clear();
     verify();
+}
+
+// ---- plan 109: a lockpick breaking --------------------------------------------------------------------------------
+
+int U6ObjListBridge::lockpick_break(Obj *k)
+{
+    if(!shadow)
+        return -1;
+    if(cmd_on || !txns.empty())
+        { stop("lockpick: inside another operation"); return -1; }
+    int r = obj_record(k);
+    if(r < 0)
+        { stop("lockpick: the lockpick has no record"); return -1; }
+    sync_payload();
+    char b[200];
+    if((m->qty[r] & 0xFF) != (k->qty & 0xFF))
+        { snprintf(b, sizeof(b), "lockpick: record %d count %d / nuvie %d", r, m->qty[r] & 0xFF, k->qty & 0xFF); stop(b); return -1; }
+    bool on_map = (m->flags[r] & 0x18) == 0;
+    if((m->qty[r] & 0xFF) != 1)
+    {
+        // 0x3257E-0x3258F: the count byte only
+        m->qty[r] = (m->qty[r] & 0xFF00) | ((m->qty[r] - 1) & 0xFF);
+        k->qty = (k->qty & 0xFF00) | ((k->qty - 1) & 0xFF);
+        return 0;
+    }
+    // 0x3256C: 0x1AC65(k) - its direct records first go to k's parent with k's state (into_container), on a copy first
+    std::vector<int> kids;
+    for(int c = m->first_child(r); c >= 0; c = m->next_child(r, c))
+        kids.push_back(c);
+    for(size_t i = 0; i < kids.size(); i++)
+        if(!rec_obj[kids[i]])
+            { stop("lockpick: a record inside it has no object"); return -1; }
+    if(on_map && !kids.empty())
+        { stop("lockpick: on the map with records inside (not translated)"); return -1; }
+    int par = m->parent(r), state = m->flags[r] & 0x18;
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    bool ok = t->del(r);
+    const char *why = NULL;
+    if(!ok || t->pred_fail || t->ub_events || t->uninit || t->hang)
+        why = "lockpick: undefined behaviour deleting it in the model";
+    for(size_t i = 0; i < kids.size() && !why; i++)
+        if(t->parent(kids[i]) != par || (t->flags[kids[i]] & 0x18) != state)
+            why = "lockpick: a record inside it does not go to its parent";
+    delete t;
+    if(why)
+        { stop(why); return -1; }
+    Actor *holder = !on_map && par < 0x100 ? Game::get_game()->get_actor_manager()->get_actor((uint8)par) : NULL;
+    Obj *pobj = !on_map && par >= 0x100 ? rec_obj[par] : NULL;
+    if(!on_map && !holder && !pobj)
+        { stop("lockpick: its parent has no object or actor"); return -1; }
+    m->del(r);
+    ObjManager *om = Game::get_game()->get_obj_manager();
+    txn_begin(U6OL_COMMAND);
+    for(size_t i = 0; i < kids.size(); i++)                // in the model's order (each to its parent)
+    {
+        Obj *o = rec_obj[kids[i]];
+        if(holder) om->moveto_inventory(o, holder);
+        else om->moveto_container(o, pobj, false);
+    }
+    om->unlink_from_engine(k);
+    delete_obj(k);
+    txn_end();
+    bind_events();                                       // the lockpick's 'D'
+    destroyed_bound.erase(k);
+    verify();
+    return 1;
 }
 
 // ---- plan 102a: the facing 0x263D4 ------------------------------------------------------------------------------

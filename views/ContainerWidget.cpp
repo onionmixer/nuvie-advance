@@ -588,7 +588,7 @@ void ContainerWidget::try_click()
 				container_obj = selected_obj;
 				if(usecode->is_chest(container_obj))
 				{
-					usecode->process_effects(container_obj, owner);
+					usecode->window_open_trap(container_obj, owner);   // [U6 orig] 0x1595D: frame 1 only (plan 109)
 					Redraw();
 				}
 			}
