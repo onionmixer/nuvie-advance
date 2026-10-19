@@ -203,6 +203,7 @@ class U6UseCode: public UseCode, public CallBack
  void sundial_set_shadow(Obj *sundial, uint8 hour);
  void extinguish_torch(Obj *obj);
  void light_torch(Obj *obj);
+ bool u6_use_torch(Obj *obj);
  bool process_effects(Obj *container_obj, Actor *actor);
  bool window_open_trap(Obj *container_obj, Actor *viewer);   // [U6 orig] 0x1595D's trap (plan 109)
  sint16 parseLatLongString(U6UseCodeLatLonEnum mode, std::string *input);

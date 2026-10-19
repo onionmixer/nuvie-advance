@@ -25,6 +25,7 @@
 #include "MapWindow.h"
 #include "U6Resurrect.h"
 #include "U6Door.h"
+#include "U6Torch.h"
 #include "U6UseCode.h"
 #include <algorithm>
 #include <list>
@@ -37,7 +38,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), veh_leave(false), veh_new(-1), gather_made(NULL), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -3460,6 +3461,117 @@ int U6ObjListBridge::consume(Obj *k, int rule)
     destroyed_bound.erase(k);
     verify();
     return 1;
+}
+
+// ---- plan 110b: the torch Use 0x32661 ----------------------------------------------------------------------------
+
+/* [U6 orig] plan 110b: 0x32661 (U6Torch.h) on a copy, then on the live model; nuvie's handling follows inside a command
+ * transaction and torch_use_end binds the split-off record and compares. viewed_slot: nuvie's inventory view party
+ * member (ds:04B3), shown: that view is on screen (ds:04C0 == 0x92), arm / arm2: its two hands (the cached
+ * ds:E6E8 / ds:E6EE), single_ok: the holder of a single unlit torch can ready it in nuvie. Returns the U6Torch kind,
+ * or -1 (no shadow / stopped before anything is changed). */
+int U6ObjListBridge::torch_use(Obj *o, int viewed_slot, bool shown, bool arm, bool arm2, bool single_ok)
+{
+    torch_kind = -1; torch_made = -1; torch_lit = -1; torch_src = NULL;
+    if(!shadow)
+        return -1;
+    if(cmd_on || !txns.empty())
+        { stop("torch: inside another operation"); return -1; }
+    int r = obj_record(o);
+    if(r < 0)
+        { stop("torch: the torch has no record"); return -1; }
+    sync_payload();
+    char b[200];
+    Party *party = Game::get_game()->get_party();
+    if(viewed_slot < 0 || viewed_slot >= party->get_party_size() || viewed_slot >= 16)
+        { stop("torch: the viewed party member is outside the party"); return -1; }
+    int viewed = party->get_actor(viewed_slot)->get_actor_num();
+    bool lit = (m->flags[r] & 0x80) != 0;
+    if(lit != o->is_lit() || (m->objw[r] & 0x3FF) != 0x5A)
+        { snprintf(b, sizeof(b), "torch: record %d flags %x word %x / nuvie lit %d", r, m->flags[r], m->objw[r], (int)o->is_lit()); stop(b); return -1; }
+    int q = m->qty[r] & 0xFF, st = m->flags[r] & 0x18;
+    if(!lit && (q != (o->qty & 0xFF) || (m->qty[r] >> 8) != o->quality))
+        { snprintf(b, sizeof(b), "torch: record %d count %d quality %d / nuvie %d %d", r, q, m->qty[r] >> 8, o->qty, o->quality); stop(b); return -1; }
+    bool full = arm && arm2;
+    if(!lit && !full)
+    {
+        // [U6 orig] 0x13305(0) after lighting deletes a lit torch with count byte 0 among the party's direct records
+        // (state != 0x10, 0x133E5-0x13477) - not translated here
+        for(int i = 0; i < party->get_party_size(); i++)
+        {
+            int a = party->get_actor(i)->get_actor_num();
+            for(int c = m->first_child(a); c >= 0; c = m->next_child(a, c))
+                if((m->flags[c] & 0x18) != 0x10 && (m->objw[c] & 0x3FF) == 0x5A && (m->objw[c] >> 10) == 1 && (m->qty[c] & 0xFF) == 0)
+                    { stop("torch: 0x13305(0) would burn out a party member's spent torch (not translated)"); return -1; }
+        }
+        if(q <= 1 && st == 8)
+            { stop("torch: a single torch in a container becomes readied inside it in the original (recorded, plan 110b)"); return -1; }
+        if(q <= 1 && st == 0x10 && !single_ok)
+            { stop("torch: the holder of a single torch has no free hand in nuvie (the original uses the viewed member's hands)"); return -1; }
+        if(q > 1 && st == 0 && o->z != m->level)
+            { stop("torch: a torch stack on another level than ds:2C5A"); return -1; }
+    }
+    int b3 = m->dat04b3, c0 = m->dat04c0;
+    m->dat04b3 = viewed_slot; m->dat04c0 = shown ? 0x92 : 0;
+    uint16_t h1 = arm ? 1 : 0, h2 = arm2 ? 1 : 0;
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    U6Torch::Result tr = U6Torch::use(*t, r, h1, h2, viewed, m->level);
+    bool bad = tr.kind < 0 || t->pred_fail || t->ub_events || t->uninit || t->hang;
+    delete t;
+    if(bad)
+        { m->dat04b3 = b3; m->dat04c0 = c0; stop("torch: undefined behaviour in the model (no free record / broken order)"); return -1; }
+    h1 = arm ? 1 : 0; h2 = arm2 ? 1 : 0;
+    U6Torch::Result res = U6Torch::use(*m, r, h1, h2, viewed, m->level);
+    m->dat04b3 = b3; m->dat04c0 = c0;
+    bind_events();                                       // the burnt-out torch's 'D'
+    torch_kind = res.kind; torch_made = res.made; torch_lit = res.lit; torch_src = o;
+    txn_begin(U6OL_COMMAND);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST torch: record %d kind %d lit %d made %d hand %d\n", r, res.kind, res.lit, res.made, res.hand);
+    return res.kind;
+}
+
+void U6ObjListBridge::torch_use_end(Obj *lit_obj)
+{
+    if(torch_kind < 0 || !in_txn(U6OL_COMMAND))
+        return;
+    txn_end();
+    int kind = torch_kind;
+    torch_kind = -1;
+    if(!shadow)
+        return;
+    char b[240];
+    if(kind == U6Torch::TORCH_LIT)
+    {
+        if(!lit_obj)
+            { stop("torch: nuvie did not light a torch"); return; }
+        if(torch_made >= 0)
+        {
+            if(lit_obj == torch_src || obj_record(lit_obj) >= 0)
+                { stop("torch: nuvie's lit torch is not a new object"); return; }
+            bind(torch_made, lit_obj);
+        }
+        else if(lit_obj != torch_src)
+            { stop("torch: nuvie lit another object than the used one"); return; }
+        int n = torch_lit;
+        int st = m->flags[n] & 0x18;
+        bool where = st == 0 ? lit_obj->is_on_map() && lit_obj->x == m->X(n) && lit_obj->y == m->Y(n) && lit_obj->z == m->Z(n)
+                   : st == 0x18 ? lit_obj->is_readied() && m->parent(n) < 0x100
+                                  && Game::get_game()->get_actor_manager()->get_actor_holding_obj(lit_obj)->get_actor_num() == m->parent(n)
+                   : false;
+        if(!where || lit_obj->frame_n != 1 || (m->objw[n] >> 10) != 1 || lit_obj->qty != 0xC8 || (m->qty[n] & 0xFF) != 0xC8
+           || lit_obj->quality != (m->qty[n] >> 8) || (lit_obj->status & 0xE6) != (m->flags[n] & 0xE6))   // see U6_STATUS_CMP
+            { snprintf(b, sizeof(b), "torch: the lit torch differs (model record %d flags %x parent %d qty %x; nuvie status %x frame %d qty %d quality %d)", n, m->flags[n], m->parent(n), m->qty[n], lit_obj->status, lit_obj->frame_n, lit_obj->qty, lit_obj->quality); stop(b); return; }
+        if(torch_made >= 0)
+        {
+            int r = obj_record(torch_src);
+            if(r < 0 || (m->qty[r] & 0xFF) != (torch_src->qty & 0xFF))
+                { stop("torch: the stack's count differs after the split"); return; }
+        }
+    }
+    else if(!destroyed_bound.empty())
+        { stop("torch: nuvie destroyed a bound object"); return; }
+    verify();
 }
 
 // ---- plan 102a: the facing 0x263D4 ------------------------------------------------------------------------------

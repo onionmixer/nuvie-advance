@@ -58,6 +58,7 @@
 #include "U6Lockable.h"
 #include "U6Key.h"
 #include "TileManager.h"
+#include "InventoryView.h"
 #include "U6ObjectTypes.h"
 #include "U6WorkTypes.h"
 
@@ -3756,62 +3757,7 @@ bool U6UseCode::use_spellbook(Obj *obj, UseCodeEvent ev)
 bool U6UseCode::torch(Obj *obj, UseCodeEvent ev)
 {
     if(ev == USE_EVENT_USE)
-    {
-        if(obj->frame_n == 1)
-        {
-            extinguish_torch(obj);
-            return(true);
-        }
-        // light
-        if(obj->is_on_map())
-        {
-            Obj *torch = obj_manager->get_obj_from_stack(obj, 1);
-            if(torch != obj)
-                obj_manager->add_obj(torch, true); // keep new one on map
-            light_torch(torch);
-            return true;
-        }
-        else // so is readied or in inventory
-        {
-            Obj *torch = obj;
-            Actor *actor;
-            if(obj->is_in_inventory() == false) // container on map
-                actor = actor_manager->get_player();
-            else
-                actor = actor_manager->get_actor_holding_obj(obj);
-            bool can_light_it = true; // only set FALSE on some error
-            bool in_container = obj->is_in_container();
-
-            if(!obj->is_readied())
-            {
-                torch = obj_manager->get_obj_from_stack(obj, 1);
-                if(torch != obj) // keep new one in inventory
-                    actor->inventory_add_object_nostack(torch);
-
-                // ready it
-//                actor = actor_manager->get_actor_holding_obj(torch);
-                can_light_it = actor->add_readied_object(torch);
-            }
-
-            if(can_light_it) // assume torch is readied
-            {
-                assert(torch->is_readied());
-                light_torch(torch);
-            }
-            else
-            {
-                assert(torch->qty == 1);
-                if(in_container) // need old location
-                    obj_manager->moveto_container(torch, obj->get_container_obj());
-                else if(torch->is_in_inventory()) //  assume it's not stacked
-                {
-                    actor->inventory_remove_obj(torch);
-                    actor->inventory_add_object(torch); // restack here
-                }
-                scroll->display_string("\nNo free hand to hold the torch.\n");
-            }
-        }
-    }
+        return u6_use_torch(obj);
     else if(ev == USE_EVENT_READY)
     {
         if(obj->is_readied()) // remove
@@ -3859,6 +3805,95 @@ bool U6UseCode::torch(Obj *obj, UseCodeEvent ev)
     }
 
     return(true);
+}
+
+/* [U6 orig] plan 110b: the torch Use 0x32661 (pathfinder/U6Torch.h). The viewed member (ds:04B3) is the inventory
+ * view's party member and its cached hands ds:E6E8 / ds:E6EE are that member's two readied hands.
+ *   lit (status 0x80): deleted wherever it is, then "A torch burned out.";
+ *   both hands of the viewed member taken: "No free hand to hold the torch." (also for a torch on the map);
+ *   count > 1: one is split off - on the map a torch of r's quality and frame on its square (flags 0x20), elsewhere a
+ *   readied frame-0 torch of quality 0 for the viewed member (0x1A968 - the original gives it no cached hand);
+ *   a single unlit torch is readied by its holder (the original changes its state only - a torch inside a container
+ *   stays there readied: recorded, the shadow stops);
+ *   the lit one: frame 1, lit, count 0xC8, "Torch is lit." (always). */
+bool U6UseCode::u6_use_torch(Obj *obj)
+{
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    ViewManager *vm = game->get_view_manager();
+    InventoryView *iv = vm ? vm->get_inventory_view() : NULL;
+    uint8 slot = iv ? iv->get_party_member_num() : 0;
+    Actor *viewed = party->get_actor(slot);
+    if(viewed == NULL)
+    {
+        slot = 0;
+        viewed = party->get_actor(0);
+    }
+    bool shown = iv && vm->get_current_view() == (View *)iv;
+    bool arm = viewed && viewed->inventory_get_readied_object(ACTOR_ARM) != NULL;
+    bool arm2 = viewed && viewed->inventory_get_readied_object(ACTOR_ARM_2) != NULL;
+    uint8 count = obj->qty & 0xFF;
+    Actor *holder = (obj->is_in_inventory() && !obj->is_in_container()) ? actor_manager->get_actor_holding_obj(obj) : NULL;
+    bool single_ok = holder && (holder->inventory_get_readied_object(ACTOR_ARM) == NULL
+                                || holder->inventory_get_readied_object(ACTOR_ARM_2) == NULL);
+    bridge->torch_use(obj, slot, shown, arm, arm2, single_ok);
+
+    if(obj->is_lit())                                       // 0x3267E-0x326A3
+    {
+        destroy_obj(obj, 0, false);
+        scroll->display_string("\nA torch burned out.\n");
+        game->get_map_window()->updateBlacking();
+        bridge->torch_use_end(NULL);
+        return true;
+    }
+    if(arm && arm2)                                         // 0x326A6-0x326C0
+    {
+        scroll->display_string("\nNo free hand to hold the torch.\n");
+        bridge->torch_use_end(NULL);
+        return true;
+    }
+    Obj *torch = obj;
+    if(count > 1)                                           // 0x326C3-0x3278A
+    {
+        torch = new Obj();
+        torch->obj_n = OBJ_U6_TORCH;
+        torch->qty = 1;
+        if(obj->is_on_map())
+        {
+            torch->frame_n = obj->frame_n;
+            torch->quality = obj->quality;
+            torch->x = obj->x; torch->y = obj->y; torch->z = obj->z;
+            torch->status = OBJ_STATUS_TEMPORARY;
+            obj_manager->add_obj(torch, OBJ_ADD_TOP);
+        }
+        else
+        {
+            torch->frame_n = 0;
+            torch->quality = 0;
+            viewed->inventory_add_object_nostack(torch);
+            viewed->add_readied_object(torch);
+            torch->status |= OBJ_STATUS_TEMPORARY;
+        }
+        obj->qty = count - 1;
+    }
+    else if(!obj->is_on_map() && !obj->is_readied())        // 0x3278D-0x327D8 (see above for the differences)
+    {
+        Actor *a = obj->is_in_inventory() ? actor_manager->get_actor_holding_obj(obj) : player->get_actor();
+        if(!a->add_readied_object(obj))
+        {
+            scroll->display_string("\nNo free hand to hold the torch.\n");
+            bridge->torch_use_end(NULL);
+            return true;
+        }
+    }
+    torch->frame_n = 1;                                     // 0x327DD-0x32813
+    torch->status |= OBJ_STATUS_LIT;
+    torch->qty = 0xc8; //torch duration. updated in lua advance_time()
+    if(torch->is_readied())
+        actor_manager->get_actor_holding_obj(torch)->add_light(TORCH_LIGHT_LEVEL);
+    scroll->display_string("\nTorch is lit.\n");
+    game->get_map_window()->updateBlacking();
+    bridge->torch_use_end(torch);
+    return true;
 }
 
 /* Torches disappear when extinguished. */
