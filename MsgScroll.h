@@ -118,6 +118,7 @@ protected:
  bool permit_inputescape; // can RETURN or ESCAPE be used to escape input entry
  bool input_escaped; // the last text input was ended with ESCAPE (U6 inventory Move: 0x1737A sets ds:04AD)
  bool input_keyboard_only; // this text input ignores mouse buttons (set_input_keyboard_only, reset by set_input_mode)
+ uint16 input_max_length; // opt-in ASCII editor limit; 0 preserves unrestricted input
 
  uint16 cursor_wait;
 
@@ -176,7 +177,7 @@ private:
   config = NULL; game_type = 0; font = NULL; scroll_height = 0; scroll_width = 0;
   callback_target = NULL; callback_user_data = NULL; input_mode = false;
   permit_input = NULL; page_break = false; just_finished_page_break = false;
-  permit_inputescape = false; input_keyboard_only = false; cursor_wait = 0; screen_x = 0; screen_y = 0;
+  permit_inputescape = false; input_keyboard_only = false; input_max_length = 0; cursor_wait = 0; screen_x = 0; screen_y = 0;
   bg_color = 0; keyword_highlight = true; talking = false; show_cursor = false;
   autobreak = false; scroll_updated = false; cursor_char = 0; cursor_x = 0;
   cursor_y = 0; line_count = 0; display_pos = 0; capitalise_next_letter = false;
@@ -257,6 +258,7 @@ private:
  bool was_input_escaped() { return input_escaped; }
  bool is_input_open() { return input_mode; } // (the self-test answer hook, plan 110c-4)
  void set_input_keyboard_only() { input_keyboard_only = true; }
+ void set_input_max_length(uint16 n) { input_max_length = n; }
  std::string get_input();
  const char *peek_at_input();
  void request_input(CallBack *caller, void *user_data);

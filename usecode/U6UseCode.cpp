@@ -55,6 +55,7 @@
 
 #include "U6UseCode.h"
 #include "U6ObjListBridge.h"
+#include "U6Rune.h"
 #include "U6Lockable.h"
 #include "U6Moonstone.h"
 #include "U6Key.h"
@@ -1059,91 +1060,76 @@ void U6UseCode::u6_search_any(Obj *obj, uint16 x, uint16 y)
 /* Use rune to free shrine */
 bool U6UseCode::use_rune(Obj *obj, UseCodeEvent ev)
 {
- char mantras[][8] = {"AHM", "MU", "RA", "BEH", "CAH", "SUMM", "OM", "LUM"};
- Obj *force_field = NULL;
- uint16 rune_obj_offset = obj->obj_n - OBJ_U6_RUNE_HONESTY;
- MapCoord player_location = player->get_actor()->get_location();
-
-
  scroll->cancel_input_request();
-
  if(ev == USE_EVENT_USE)
-   {
+ {
     scroll->display_string("Mantra: ");
-
     scroll->set_input_mode(true, NULL, true);
+    scroll->set_input_keyboard_only();
+    scroll->set_input_max_length(4);
     scroll->request_input(this, obj);
-
-    return(false);
-   }
- else if(ev == USE_EVENT_MESSAGE && items.string_ref)
-   {
+    return false;
+ }
+ if(ev == USE_EVENT_MESSAGE && items.string_ref)
+ {
     scroll->display_string("\n");
-
-    char *mantra = new char[items.string_ref->size() + 1];
-    strcpy(mantra, items.string_ref->c_str());
-
-    if(strcasecmp(mantra,  mantras[rune_obj_offset]) == 0)
-      {
-       // find the matching force field for this shrine. match rune offset against force field quality
-       force_field = obj_manager->find_obj(player_location.z, OBJ_U6_FORCE_FIELD, rune_obj_offset);
-
-       // make sure the player is right next to the force field.
-       if(force_field && abs(player_location.x - force_field->x) < 2 && abs(player_location.y - force_field->y) < 2)
-         {
-    	  game->get_sound_manager()->playSfx(NUVIE_SFX_CASTING_MAGIC_P1, SFX_PLAY_ASYNC);
-    	  game->get_sound_manager()->playSfx(NUVIE_SFX_CASTING_MAGIC_P2, SFX_PLAY_SYNC);
-    	  AsyncEffect *e = new AsyncEffect(new XorEffect(1000));
-    	  e->run();
-
-          remove_gargoyle_egg(force_field->x,force_field->y,force_field->z);
-
-          obj_manager->remove_obj_from_map(force_field);
-          delete force_field;
-
-
-          scroll->display_string("\nDone!\n");
-         }
-       else
-          scroll->display_string("\nNo effect!\n");
-      }
-    else
-       scroll->display_string("\nWrong mantra!\n");
-
-    scroll->display_string("\n");
+    int spoken = scroll->was_input_escaped() ? -1 : U6Rune::mantra_index(*items.string_ref);
+    int rune = obj->obj_n - OBJ_U6_RUNE_HONESTY;
+    int result = U6ObjListBridge::get()->rune_use(obj, spoken);
+    if(result < 0)
+    {
+        // Compatibility path: engine object order; the active bridge uses the original shared iterator.
+        result = U6Rune::WRONG;
+        if(rune >= 0 && rune < 8 && spoken == rune)
+        {
+            result = U6Rune::NONE;
+            MapCoord p = player->get_actor()->get_location();
+            for(int dx = -1; dx <= 1; ++dx) for(int dy = -1; dy <= 1; ++dy)
+            {
+                if(dx == 0 && dy == 0) continue;
+                Obj *stone = obj_manager->get_obj_of_type_from_location(OBJ_U6_MOONSTONE, p.x + dx, p.y + dy, p.z);
+                if(!stone || stone->frame_n != rune) continue;
+                Obj *field = obj_manager->get_obj_of_type_from_location(OBJ_U6_FORCE_FIELD, p.x + dx, p.y + dy, p.z);
+                if(field) { obj_manager->unlink_from_engine(field); delete_obj(field); }
+                remove_gargoyle_egg(stone->x, stone->y, stone->z);
+                result = U6Rune::DONE;
+                break;
+            }
+        }
+    }
+    if(result == U6Rune::DONE)
+    {
+        game->get_sound_manager()->playSfx(NUVIE_SFX_CASTING_MAGIC_P1, SFX_PLAY_ASYNC);
+        game->get_sound_manager()->playSfx(NUVIE_SFX_CASTING_MAGIC_P2, SFX_PLAY_SYNC);
+        (new AsyncEffect(new XorEffect(1000)))->run();
+    }
+    scroll->display_string(result == U6Rune::WRONG ? "\nWrong mantra!\n" : result == U6Rune::DONE ? "\nDone\n" : "\nNo effect\n");
     scroll->display_prompt();
-    delete[] mantra;
-   }
-
+ }
  return true;
 }
 
 void U6UseCode::remove_gargoyle_egg(uint16 x, uint16 y, uint8 z)
 {
-	std::list<Egg *> *egg_list;
-	std::list<Egg *>::iterator egg_itr;
-
-	 egg_list = game->get_egg_manager()->get_egg_list();
-
-	 for(egg_itr = egg_list->begin(); egg_itr != egg_list->end();)
-	 {
-		 Egg *egg = *egg_itr;
-		 egg_itr++;
-
-		 Obj *egg_obj = egg->obj;
-
-		 if(abs(x - egg_obj->x) < 20 && abs(y - egg_obj->y) < 20 && z == egg_obj->z)
-		 {
-			 if(egg_obj->find_in_container(OBJ_U6_GARGOYLE, 0, false, 0, false) || egg_obj->find_in_container(OBJ_U6_WINGED_GARGOYLE, 0, false, 0, false))
-			 {
-				 DEBUG(0, LEVEL_DEBUGGING, "Removed egg at (%x,%x,%x)", egg_obj->x, egg_obj->y, egg_obj->z);
-				 game->get_egg_manager()->remove_egg(egg_obj, false);
-				 obj_manager->unlink_from_engine(egg_obj);
-				 delete_obj(egg_obj);
-
-			 }
-		 }
-	 }
+    std::list<Egg *> *eggs = game->get_egg_manager()->get_egg_list();
+    for(std::list<Egg *>::iterator it = eggs->begin(); it != eggs->end();)
+    {
+        Obj *egg = (*it++)->obj;
+        if(abs(int(x) - int(egg->x)) > 20 || abs(int(y) - int(egg->y)) > 20 || z != egg->z) continue;
+        U6Link *first = egg->container ? egg->container->end() : NULL;
+        if(!first) continue; // objw[-1] is not available to the compatibility path
+        Obj *child = (Obj *)first->data;
+        if(child->obj_n != OBJ_U6_GARGOYLE && child->obj_n != OBJ_U6_WINGED_GARGOYLE) continue;
+        // First direct child qualifies; then all direct children, followed by the egg.
+        while(egg->container && egg->container->end())
+        {
+            child = (Obj *)egg->container->end()->data;
+            obj_manager->unlink_from_engine(child);
+            delete_obj(child);
+        }
+        obj_manager->unlink_from_engine(egg); // ObjManager also removes its EggManager entry
+        delete_obj(egg);
+    }
 }
 
 bool U6UseCode::use_vortex_cube(Obj *obj, UseCodeEvent ev)

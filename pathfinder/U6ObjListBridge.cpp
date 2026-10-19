@@ -28,6 +28,7 @@
 #include "U6Torch.h"
 #include "U6Make.h"
 #include "U6Moonstone.h"
+#include "U6Rune.h"
 #include "Weather.h"
 #include "U6UseCode.h"
 #include <algorithm>
@@ -3631,6 +3632,48 @@ void U6ObjListBridge::moonstone_bury_end(Obj *o, Actor *a)
     if((a->get_movement_flags() & 8) != 0)
         { stop("moonstone: selected actor kept the movement flag bit 3"); return; }
     verify();
+}
+
+// ---- plan 110d-2: rune / shrine eggs (0x34228 / 0x3419B) --------------------------------------------------
+
+int U6ObjListBridge::rune_use(Obj *o, int spoken)
+{
+    if(!shadow) return -1;
+    int rune = o->obj_n - 0xF2;
+    if(rune < 0 || rune >= 8 || spoken != rune) return U6Rune::WRONG;
+    if(cmd_on || !txns.empty())
+        { stop("rune: inside another operation"); return -1; }
+    Actor *a = Game::get_game()->get_player()->get_actor();
+    int r = obj_record(o), A = a->get_actor_num();
+    if(r < 0 || A == 0 || (m->flags[A] & 0x18) || Game::get_game()->get_party()->is_in_vehicle())
+        { stop("rune: missing rune record / selected actor contained or aboard"); return -1; }
+    sync_payload(); verify();
+    if(!shadow) return -1;
+    if(m->X(A) != a->get_x() || m->Y(A) != a->get_y() || m->Z(A) != a->get_z() || m->level != a->get_z())
+        { stop("rune: selected actor and current layer differ"); return -1; }
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    U6Rune::State ts; ts.m = t; ts.flags2 = &tf[0x800]; ts.basetile = &basetile[0];
+    U6Rune::use(ts, rune, spoken, A, t->level);
+    const char *why = NULL;
+    if(ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang)
+        why = "rune: undefined egg / list operation";
+    else if(ts.complex) why = "rune: a deleted object spills children";
+    std::vector<int> seen;
+    for(size_t i = 0; i < ts.acts.size() && !why; ++i)
+    {
+        int d = ts.acts[i].r;
+        if(d < 0x100 || d >= U6ObjList::N || !rec_obj[d] || std::find(seen.begin(), seen.end(), d) != seen.end())
+            why = "rune: actor / duplicate / unbound deletion";
+        else if((m->objw[d] & 0x3FF) == 0x177)
+            why = "rune: deleting slime also changes actor frames";
+        seen.push_back(d);
+    }
+    delete t;
+    if(why) { stop(why); return -1; }
+    U6Rune::State s; s.m = m; s.flags2 = &tf[0x800]; s.basetile = &basetile[0];
+    int result = U6Rune::use(s, rune, spoken, A, m->level);
+    attack_apply(s.acts, "rune");
+    return result;
 }
 
 // ---- plan 110c-1: well / cow / churn / beehive --------------------------------------------------------------

@@ -188,6 +188,7 @@ void MsgScroll::init(Configuration *cfg, Font *f)
 	numbers_only = false;
 	input_escaped = false;
 	input_keyboard_only = false;
+	input_max_length = 0;
 	scroll_updated = false;
 	discard_whitespace = true;
 	page_break = false;
@@ -700,6 +701,7 @@ void MsgScroll::set_input_mode(bool state, const char *allowed, bool can_escape,
  bool do_callback = false;
 
  input_keyboard_only = false; // first: a callback below may open new input and set it again
+ input_max_length = 0;
  input_mode = state;
  clear_permitted_input();
  permit_inputescape = can_escape;
@@ -798,6 +800,10 @@ GUI_status MsgScroll::KeyDown(SDL_Keysym key)
         return(GUI_PASS);
 
     bool is_printable = isprint(ascii);
+    // The limited ASCII editor (0x1737A) ignores extended keys; arrows do not select a pending character.
+    if(input_mode && input_max_length && !page_break && !is_printable && key.sym != SDLK_BACKSPACE
+       && key.sym != SDLK_RETURN && key.sym != SDLK_KP_ENTER && key.sym != SDLK_ESCAPE)
+        return GUI_YUM;
     KeyBinder *keybinder = Game::get_game()->get_keybinder();
     ActionType a = keybinder->get_ActionType(key);
     ActionKeyType action_key_type = keybinder->GetActionKeyType(a);
@@ -1157,8 +1163,10 @@ void MsgScroll::set_page_break()
 
 bool MsgScroll::input_buf_add_char(char c)
 {
- MsgText token;
  input_char = 0;
+ if(input_max_length && (input_buf.size() >= input_max_length || (unsigned char)c < 0x20 || (unsigned char)c > 0x7E))
+   return false; // 0x1737A: ignore before changing the buffer or its displayed text
+ MsgText token;
  if(permit_input != NULL)
 	input_buf_remove_char();
  input_buf.append(&c, 1);

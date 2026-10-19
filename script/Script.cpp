@@ -3741,7 +3741,7 @@ static int nscript_u6_selftest_gui_key(lua_State *L)
 	return 2;
 }
 
-/* u6_selftest_answer(text): answer the message scroll's open input with text (plan 110c-4): the characters go into
+/* u6_selftest_answer(text, escape=false): answer the message scroll's open input with text (plan 110c-4): the characters go into
  * its input buffer and the input ends (MsgScroll::set_input_mode(false) calls the requester back with the text).
  * Returns whether an input was open. Registered only with U6_SELFTEST. */
 static int nscript_u6_selftest_answer(lua_State *L)
@@ -3752,11 +3752,19 @@ static int nscript_u6_selftest_answer(lua_State *L)
 	if(open)
 	{
 		for(size_t i = 0; i < text.size(); i++)
-			scroll->input_buf_add_char(text[i]);
-		scroll->set_input_mode(false);
+			if(text[i] == '\b') scroll->input_buf_remove_char();
+			else scroll->input_buf_add_char(text[i]);
+		if(lua_toboolean(L, 2))
+		{
+			SDL_Keysym key; memset(&key, 0, sizeof(key)); key.sym = SDLK_ESCAPE;
+			scroll->KeyDown(key);
+		}
+		else scroll->set_input_mode(false);
 	}
 	lua_pushboolean(L, open);
-	return 1;
+	std::string remaining = scroll->get_input(); // empty if the callback opened another input
+	lua_pushlstring(L, remaining.data(), remaining.size());
+	return 2;
 }
 
 /* u6_selftest_use(obj): the Use command through Event as the keyboard does it (newAction(USE_MODE), then the object
