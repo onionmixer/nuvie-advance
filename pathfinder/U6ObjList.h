@@ -667,6 +667,18 @@ public:
         nxt[i] = nxt[par]; nxt[par] = i;
         return i;
     }
+    // [U6 orig] 0x1A968 (plan 110c-4): 0x1A970-0x1A986 set ds:033A when the status view (ds:04C0 == 0x92) shows the
+    // parent's inventory (roster[ds:04B3] == par), before the allocation; then create_in
+    int create_1a968(int par, int q, int fl, int ow)
+    {
+        if(dat04c0 == 0x92)
+        {
+            int k = dat04b3 & 0xFFFF;
+            if(k < 16) { if(roster[k] == (par & 0xFFFF)) dat033a = 1; }
+            else uninit++;
+        }
+        return create_in(par, q, fl, ow);
+    }
     int create_actor(int z, int y, int x, int ow)
     {
         int m = (z == 0) ? 0x3FF : 0xFF; x &= m; y &= m;
@@ -929,7 +941,7 @@ public:
         if(cls == 4)
         {
             r = find_stack(-1, t, par);
-            if(r < 0) r = create_in(par, 0, state | 1, t);
+            if(r < 0) r = create_1a968(par, 0, state | 1, t);
             if(r >= 0) qty[r] = (qty[r] + qword) & 0xFFFF;
         }
         else if(cls == 2)
@@ -939,7 +951,7 @@ public:
             dat0656 = 0;
             while(n != 0)
             {
-                if(r < 0) r = create_in(par, (q << 8) & 0xFFFF, state | 1, t);
+                if(r < 0) r = create_1a968(par, (q << 8) & 0xFFFF, state | 1, t);
                 if(r < 0) return r;
                 int lo = qty[r] & 0xFF;
                 if(lo + n < 0x91) { qty[r] = (qty[r] & 0xFF00) | ((lo + n) & 0xFF); n = 0; }
@@ -950,7 +962,7 @@ public:
         {
             for(int k = 0; k < n; k++)
             {
-                r = create_in(par, (q << 8) & 0xFFFF, state | 1, t);
+                r = create_1a968(par, (q << 8) & 0xFFFF, state | 1, t);
                 if(r < 0) break;
             }
         }
@@ -1001,7 +1013,7 @@ public:
             int x = pos3[0] | (pos3[1] & 3) << 8, y = ((pos3[1] | pos3[2] << 8) >> 2) & 0x3FF, z = pos3[2] >> 4;
             return create_on_map(z, y, x, qword, fl, (frame << 10) | t);
         }
-        return create_in(pos3[0] | pos3[1] << 8, qword, fl, (frame << 10) | t);
+        return create_1a968(pos3[0] | pos3[1] << 8, qword, fl, (frame << 10) | t);
     }
 
     // ---- 0x19FFD

@@ -255,6 +255,7 @@ private:
 
  bool has_input();
  bool was_input_escaped() { return input_escaped; }
+ bool is_input_open() { return input_mode; } // (the self-test answer hook, plan 110c-4)
  void set_input_keyboard_only() { input_keyboard_only = true; }
  std::string get_input();
  const char *peek_at_input();

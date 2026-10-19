@@ -38,6 +38,7 @@
 class U6UseCode;
 class CallBack;
 class Configuration;
+class NuvieIO;
 class MsgScroll;
 
 // U6ObjectType properties
@@ -156,7 +157,16 @@ class U6UseCode: public UseCode, public CallBack
  bool use_balloon(Obj *obj, UseCodeEvent ev);
  bool use_cow(Obj *obj, UseCodeEvent ev);
  bool use_well(Obj *obj, UseCodeEvent ev);
- bool fill_bucket(uint16 filled_bucket_obj_n);
+ Actor *u6_use_actor();
+ Obj *u6_direct_obj(Actor *a, uint16 obj_n);
+ bool u6_make(int kind);
+ // [U6 orig] plan 110c-2: ds:2C6F (fished this hour) and the last hour seen (ds:0369)
+ uint8 u6_fished;
+ sint32 u6_fish_hours;
+ void u6_fish_hour_check();
+ void u6_add_meat(Actor *a);
+ void u6_fish_load(NuvieIO *objlist);
+ void u6_fish_save(NuvieIO *objlist);
  bool use_churn(Obj *obj, UseCodeEvent ev);
  bool use_beehive(Obj *obj, UseCodeEvent ev);
  bool use_horse(Obj *obj, UseCodeEvent ev);

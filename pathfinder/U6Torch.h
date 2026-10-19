@@ -56,12 +56,7 @@ inline Result use(U6ObjList::Mem &m, int r, uint16_t &e6e8, uint16_t &e6ee, int 
             si = m.create_dispatch(((m.qty[r] >> 8) << 8) | 1, m.objw[r] >> 10, 0x5A, p, m.flags[r] & 0x18);
         }
         else
-        {
-            // [U6 orig] 0x1A970-0x1A986: ds:033A = 1 when the status view shows the parent's inventory
-            if(m.dat04c0 == 0x92 && (m.dat04b3 & 0xFFFF) < 16 && m.roster[m.dat04b3 & 0xFFFF] == viewed)
-                m.dat033a = 1;
-            si = m.create_in(viewed, 1, 0x18, 0x5A);
-        }
+            si = m.create_1a968(viewed, 1, 0x18, 0x5A);    // (ds:033A as 0x1A970-0x1A986)
         if(si < 0)
             return res;                                     // the original goes on with -1
         res.made = si;

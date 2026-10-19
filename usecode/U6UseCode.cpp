@@ -57,6 +57,8 @@
 #include "U6ObjListBridge.h"
 #include "U6Lockable.h"
 #include "U6Key.h"
+#include "U6Make.h"
+#include "NuvieIO.h"
 #include "TileManager.h"
 #include "InventoryView.h"
 #include "U6ObjectTypes.h"
@@ -202,7 +204,7 @@ static const char *u6_potions[8] =
 }
 
 
-U6UseCode::U6UseCode(Game *g, Configuration *cfg) : UseCode(g, cfg)
+U6UseCode::U6UseCode(Game *g, Configuration *cfg) : UseCode(g, cfg), u6_fished(0), u6_fish_hours(-1)
 {
 }
 
@@ -1560,59 +1562,76 @@ void U6UseCode::drawbridge_remove(uint16 x, uint16 y, uint8 level, uint16 *bridg
 }
 
 // USE: fishing pole. Attempt to catch a fish from an adjacent water square.
+/* [U6 orig] plan 110c-2: the fishing pole 0x343D6. The actor is 0x2F698 (u6_use_actor), the square 0x2F6B8 / 0x2F6E1
+ * (aboard the vehicle's). The scan reads the terrain (flags1 & 1) at NW three times, the square itself twice and SE three
+ * times - both coordinates add the outer loop index (0x3441A-0x34427, an original defect kept). At the first water:
+ * fished this hour (ds:2C6F) or random(0,4) != 0: "Didn't get a fish."; else strength * 20 < the load + 5: "Got it,
+ * but can't carry it." (nothing made); else "Got it!", a fish 0x109 (quantity 1, flags 0x30: temporary) for the actor
+ * (0x1A968) and 2C6F = 1. ds:2C6F is cleared by 0x13305 when the hour changes (here when the fishing sees another hour
+ * than the last one) and saved at objlist 0x1C16. */
 bool U6UseCode::use_fishing_pole(Obj *obj, UseCodeEvent ev)
 {
- ViewManager *view_manager = game->get_view_manager();
- Actor *player_actor;
- Obj *fish;
- uint16 x, y;
- uint8 z;
- 
- player_actor = player->get_actor();
-
- player_actor->get_location(&x, &y, &z);
- 
- if(use_find_water(&x, &y, &z) == false)
-  {
+ if(ev != USE_EVENT_USE)
+    return(false);
+ Actor *a = u6_use_actor();
+ if(a == NULL)
+    return true;
+ u6_fish_hour_check();
+ MapCoord at = player->get_actor()->get_location();
+ bool water = false;
+ for(int si = 0; si < 3 && !water; si++)
+   for(int j = 0; j < 3 && !water; j++)
+     if(!(si == 1 && j == 1) && map->is_water(at.x + si - 1, at.y + si - 1, at.z, true))
+       water = true;
+ if(!water)
    scroll->display_string("\nYou need to stand next to water.\n");
-   return true;
-  }
-
- if(NUVIE_RAND() % 100 <= 20)
-   {
-    fish = new Obj();
-
-    fish->obj_n = OBJ_U6_FISH;
-    if(!player_actor->can_carry_object(fish))
-      {
-       scroll->display_string("\nGot it, but can't carry it.\n");
-       if(use_boat_find_land(&x,&y,&z) == false) //we couldn't find an empty spot for the fish.
-         {                                       //so back into the water with thee.
-          delete fish;
-          return true;
-         }
-
-       fish->x = x;
-       fish->y = y;
-       fish->z = z;
-       fish->set_ok_to_take(true);
-       obj_manager->add_obj(fish);
-       return true;
-      }
-
-    player_actor->inventory_add_object(fish);
-
-    if(!game->is_new_style())
-        view_manager->set_inventory_mode();
-
-    view_manager->update(); //FIX this should be moved higher up in UseCode
-
-    scroll->display_string("\nGot it!\n");
-   }
- else
+ else if(u6_fished != 0 || NUVIE_RAND() % 5 != 0)
    scroll->display_string("\nDidn't get a fish.\n");
-
+ else if((sint16)(a->get_strength() * 20) < (sint16)(a->u6_inventory_load_int() + 5))
+   scroll->display_string("\nGot it, but can't carry it.\n");
+ else
+   {
+    scroll->display_string("\nGot it!\n");
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    bridge->fish_catch(a);
+    Obj *fish = new Obj();
+    fish->obj_n = OBJ_U6_FISH;
+    fish->qty = 1;
+    a->inventory_add_object_nostack(fish);
+    fish->status = (fish->status & ~OBJ_STATUS_OK_TO_TAKE) | OBJ_STATUS_TEMPORARY;
+    u6_fished = 1;
+    game->get_view_manager()->update();
+    bridge->make_use_end(&fish, 1);
+   }
  return true;
+}
+
+/* [U6 orig] 0x13867-0x138A7: when the hour ds:2C4D differs from the last one seen (ds:0369, 0xFF at start), 2C6F / 2C6E
+ * are cleared unless it was the first time. Checked lazily at the fishing with the hours counted from the year. */
+void U6UseCode::u6_fish_hour_check()
+{
+ GameClock *clock = game->get_clock();
+ sint32 h = (((sint32)clock->get_year() * 13 + clock->get_month()) * 28 + clock->get_day()) * 24 + clock->get_hour();
+ if(h != u6_fish_hours)
+   {
+    if(u6_fish_hours != -1)
+       u6_fished = 0;
+    u6_fish_hours = h;
+   }
+}
+
+void U6UseCode::u6_fish_load(NuvieIO *objlist)
+{
+ objlist->seek(0x1C16);                                // [U6 orig] ds:2C6F in the saved block ds:2C4A
+ u6_fished = objlist->read1();
+ u6_fish_hours = -1;
+}
+
+void U6UseCode::u6_fish_save(NuvieIO *objlist)
+{
+ u6_fish_hour_check();
+ objlist->seek(0x1C16);
+ objlist->write1(u6_fished);
 }
 
 inline bool U6UseCode::use_find_water(uint16 *x, uint16 *y, uint8 *z)
@@ -1682,119 +1701,67 @@ bool U6UseCode::use_shovel(Obj *obj, UseCodeEvent ev)
         return(false);
     }
 
-    Actor *parent = obj->get_actor_holding_obj();
-    from = parent->get_location();
-
+    // [U6 orig] plan 110c-3: 0x34656 after the direction - the square is the view centre ds:2C56 / 2C58 (the player's
+    // actor, aboard the vehicle) plus the direction on its level, "%s." then: level 0 at (0x2C3, 0x343) without a hole
+    // 0x134 covering it: a hole of quality 0x13 (0x1A80C, flags 0x20); levels 1-4 on the terrain 0x6C-0x6F:
+    // random(0,31) == 0 a water fountain 0xEA, else random(0,9) == 0 a gold nugget 0x59 (quantity 1), else "Failed";
+    // anything else "No effect". The original has no range / screen / line check, no ladder search and no other tile.
+    from = player->get_actor()->get_location();
     dig_at = *items.mapcoord_ref;
-
-    if(game->get_map_window()->get_interface() < INTERFACE_FULLSCREEN)
-    {
-        dig_at.sx = (dig_at.sx == 0) ? 0 : (dig_at.sx < 0) ? -1 : 1;
-        dig_at.sy = (dig_at.sy == 0) ? 0 : (dig_at.sy < 0) ? -1 : 1;
-    }
-
-    scroll->display_string(get_direction_name(dig_at.x, dig_at.y));
+    dig_at.sx = (dig_at.sx == 0) ? 0 : (dig_at.sx < 0) ? -1 : 1;
+    dig_at.sy = (dig_at.sy == 0) ? 0 : (dig_at.sy < 0) ? -1 : 1;
     if(dig_at.sx == 0 && dig_at.sy == 0)
     {
-        scroll->display_string(".\n");
-        return(true); // display prompt
+        scroll->display_string("nowhere.\n");
+        return(true);
     }
-    scroll->display_string(".\n\n");
-
-    dig_at.x += from.x;
-    dig_at.y += from.y;
-    dig_at.z = from.z;
-    if(!dig_at.is_visible())
+    scroll->display_string(get_direction_name(dig_at.sx, dig_at.sy));
+    scroll->display_string(".\n");
+    sint32 x = (sint32)from.x + dig_at.sx, y = (sint32)from.y + dig_at.sy;
+    uint8 z = from.z;
+    uint16 wx = WRAPPED_COORD(x, z), wy = WRAPPED_COORD(y, z);
+    Tile *t = map->get_tile(wx, wy, z, true);
+    int tile = t ? (t->tile_num & 0xFF) : 0;
+    bool hole_square = z == 0 && x == 0x2c3 && y == 0x343;
+    bool hole_there = hole_square && obj_manager->get_obj_of_type_from_location(OBJ_U6_HOLE, wx, wy, z) != NULL;
+    int r1 = 0, r2 = 0;
+    bool dungeon = U6Make::dig_dungeon(z, tile);
+    if(!(hole_square && !hole_there) && dungeon)
     {
-        scroll->display_string("Not on screen.\n");
-        return true; //  display prompt
+        r1 = NUVIE_RAND() % 32;
+        if(r1 != 0)
+            r2 = NUVIE_RAND() % 10;
     }
-    else if(!from.is_visible() && from.distance(dig_at) > 5)
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    bridge->shovel_dig(x, y, z, tile, r1, r2);
+    Obj *made = NULL;
+    if(hole_square && !hole_there)
     {
-        scroll->display_string("Out of range.\n");
-        return true; //  display prompt
+        made = new_obj(OBJ_U6_HOLE, 0, wx, wy, z);
+        made->quality = 0x13;
+        scroll->display_string("\nYou dig a hole.\n");
     }
-    else if(game->get_map_window()->get_interface() != INTERFACE_IGNORE_BLOCK)
+    else if(!dungeon)
+        scroll->display_string("\nNo effect\n");
+    else if(r1 == 0)
     {
-        LineTestResult lt;
-        if(map->lineTest(from.x, from.y, dig_at.x, dig_at.y, dig_at.z, LT_HitUnpassable, lt))
-        {
-            MapCoord hit_loc = MapCoord(lt.hit_x, lt.hit_y, lt.hit_level);
-            if(hit_loc != dig_at)
-            {
-                scroll->display_string("Blocked\n");
-                return true; // display prompt
-            }
-        }
+        made = new_obj(OBJ_U6_FOUNTAIN, 0, wx, wy, z);
+        scroll->display_string("\nYou find a water fountain.\n");
     }
-    Obj *hole = obj_manager->get_obj_of_type_from_location(OBJ_U6_HOLE,dig_at.x,dig_at.y,dig_at.z);
-    if(hole || dig_at.z == 5 // we can't go anywhere from the gargoyle world.
-       || game->get_map_window()->tile_is_black(dig_at.x, dig_at.y)
-       || (dig_at.z == 0 && (dig_at.x != 0x2c3 || dig_at.y != 0x343)))
+    else if(r2 == 0)
     {
-        scroll->display_string("No effect\n");
-        return(true); // ??
+        made = new_obj(OBJ_U6_GOLD_NUGGET, 0, wx, wy, z);
+        made->qty = 1;
+        scroll->display_string("\nYou find a gold nugget.\n");
     }
-
-    // try to conenct with a ladder on a lower level.
-    ladder = dig_at;
-// This is to inacurate. It will detect an extra ladder 8 tiles east
-// plus another one 8 tiles north and 8 tiles east
-    if(dig_at.z == 0)//handle the transition from the surface to the first dungeon level
-      {
-       ladder.x = (dig_at.x & 0x07) | (dig_at.x >> 2 & 0xF8);
-       ladder.y = (dig_at.y & 0x07) | (dig_at.y >> 2 & 0xF8);
-      }
-      
-    ladder.z = dig_at.z + 1;
-
-//    if(dig_at.z != 5) already checked
-      {
-       ladder_obj = obj_manager->get_obj_of_type_from_location(OBJ_U6_LADDER, ladder.x, ladder.y, ladder.z);
-       if(ladder_obj && ladder_obj->frame_n == 1) // ladder up.
-         {
-          scroll->display_string("You dig a hole.\n");
-          dug_up_obj = new_obj(OBJ_U6_HOLE, 0, dig_at.x, dig_at.y,dig_at.z); //found a connecting ladder, dig a hole
-         }
-      }
-    Tile *tile = map->get_tile(dig_at.x, dig_at.y, dig_at.z, true);
-// uncomment first check if the coord conversion gets added back
-    if(/*(!dug_up_obj && dig_at.z == 0) ||*/ !tile // original might have checked for earth desc and no wall mask
-       || !((tile->tile_num <= 111 && tile->tile_num >= 108) || tile->tile_num == 540))
-      {
-       scroll->display_string("No Effect.\n");
-       return(true);
-      }
-    
-    if(!dug_up_obj)
-      {
-       // 10% chance of anything
-       if(NUVIE_RAND() % 10)
-         {
-          scroll->display_string("Failed\n");
-          return(true);
-         }
-         
-       // Door #1 or Door #2?
-       Obj *fountain = obj_manager->get_obj_of_type_from_location(OBJ_U6_FOUNTAIN,dig_at.x,dig_at.y,dig_at.z);
-       if((NUVIE_RAND() % 2)) // original lets you stack fountains
-         {
-          scroll->display_string("You find a water fountain.\n");
-          if(!fountain) // don't actually add another one
-              dug_up_obj = new_obj(OBJ_U6_FOUNTAIN,0, dig_at.x,dig_at.y,dig_at.z);
-         }
-       else
-         {
-          scroll->display_string("You find a gold nugget.\n");
-          dug_up_obj = new_obj(OBJ_U6_GOLD_NUGGET,0, dig_at.x,dig_at.y,dig_at.z);
-          dug_up_obj->status |= OBJ_STATUS_OK_TO_TAKE;
-         }
-      }
-    if(dug_up_obj)
+    else
+        scroll->display_string("\nFailed\n");
+    if(made)
     {
-        dug_up_obj->set_temporary();
-        obj_manager->add_obj(dug_up_obj, true);
+        made->status = OBJ_STATUS_TEMPORARY;
+        obj_manager->add_obj(made, OBJ_ADD_TOP);
     }
+    bridge->dig_end(made);
     return(true);
 }
 
@@ -1804,17 +1771,14 @@ bool U6UseCode::use_shovel(Obj *obj, UseCodeEvent ev)
 bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
 {
     static bool get_wish = false;
-    static Actor *wish_actor = NULL; // person receiving gift
 
     scroll->cancel_input_request();
     if(ev == USE_EVENT_USE)
     {
-        scroll->display_string("Make a wish? ");
+        scroll->display_string("Make a wish?");
         // get Y/N single char, no ENTER (FIXME: no printing)
         scroll->set_input_mode(true, "yn", false);
         scroll->request_input(this, obj);
-        wish_actor = items.actor_ref;
-        assert(wish_actor);
         return(false);
     }
     else if(ev == USE_EVENT_MESSAGE && items.string_ref)
@@ -1839,40 +1803,35 @@ bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
         }
         else // answered with wish
         {
+            // [U6 orig] plan 110c-4: 0x3452B - the wish is compared case-insensitively as a whole (0x3CD38) with Food,
+            // Mutton, Wine, Fruit, Meat and then five pointers outside the table (0x100 / 0x101 hold 0 in the image: an
+            // empty wish matches - their runtime contents are not verified); no match: "No effect"; random(0,4) != 0:
+            // "Failed"; else "You got food" and, unless strength * 20 < the load + 2 (", but you can't carry it."), a
+            // meat portion 0x81 for the actor 0x2F698 by 0x1B701's rule ".\n".
             get_wish = false;
-            bool wished_for_food = false;
-            char *wish = (char*)malloc(items.string_ref->size() + 1);
-            strcpy(wish, items.string_ref->c_str());
-            if(strcasecmp(wish, "Food") == 0 || strcasecmp(wish, "Mutton") == 0
-               || strcasecmp(wish, "Wine") == 0 || strcasecmp(wish, "Fruit") == 0
-               || strcasecmp(wish, "Mead") == 0)
-                wished_for_food = true;
-            free(wish);
-            if(!wished_for_food)
+            static const char *words[5] = { "Food", "Mutton", "Wine", "Fruit", "Meat" };
+            const char *wish = items.string_ref->c_str();
+            bool match = wish[0] == '\0';
+            for(int i = 0; i < 5 && !match; i++)
+                match = strcasecmp(wish, words[i]) == 0;
+            Actor *a = u6_use_actor();
+            if(!match)
+                scroll->display_string("\n\nNo effect\n");
+            else if(NUVIE_RAND() % 5 != 0)
+                scroll->display_string("\n\nFailed\n");
+            else
             {
-                scroll->display_string("\nFailed\n\n");
-                scroll->display_prompt();
-                return(true);
+                scroll->display_string("\n\nYou got food");
+                if(a == NULL || (sint16)(a->get_strength() * 20) < (sint16)(a->u6_inventory_load_int() + 2))
+                    scroll->display_string(", but you can't carry it.\n");
+                else
+                {
+                    u6_add_meat(a);
+                    scroll->display_string(".\n");
+                }
             }
-            // 25% chance of anything
-            if((NUVIE_RAND() % 4) != 0)
-            {
-                scroll->display_string("\nNo effect\n\n");
-                scroll->display_prompt();
-                return(true);
-            }
-            scroll->display_string("\nYou got food");
-            // must be able to carry it
-            if(!wish_actor->can_carry_object(OBJ_U6_MEAT_PORTION, 1))
-            {
-                scroll->display_string(", but you can't carry it.\n\n");
-                scroll->display_prompt();
-                return(true);
-            }
-            scroll->display_string(".\n\n");
             scroll->display_prompt();
-            assert(wish_actor);
-            wish_actor->inventory_new_object(OBJ_U6_MEAT_PORTION, 1);
+            return(true);
         }
     }
     else
@@ -1880,6 +1839,41 @@ bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
     return(false);
 }
 
+
+/* [U6 orig] plan 110c-4: 0x1B701(A, 0x81, 1) for a meat portion (stack class 2): the first direct unreadied record of
+ * type 0x81 and quality 0 gets one more unless it already holds 0x90 - then a new record of one right after A (the
+ * other stacks are not looked at). With the shadow the model picks the record. */
+void U6UseCode::u6_add_meat(Actor *a)
+{
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ Obj *into = NULL;
+ if(bridge->meat_add(a, &into) < 0)
+   {
+    into = NULL;
+    U6LList *inv = a->get_inventory_list();
+    for(U6Link *link = inv ? inv->start() : NULL; link != NULL; link = link->next)
+      {
+       Obj *o = (Obj *)link->data;
+       if(o->obj_n == OBJ_U6_MEAT_PORTION && o->quality == 0 && !o->is_readied())
+         { into = o; break; }
+      }
+    if(into && (into->qty & 0xFF) >= 0x90)
+       into = NULL;
+   }
+ Obj *made = NULL;
+ if(into)
+    into->qty++;
+ else
+   {
+    made = new Obj();
+    made->obj_n = OBJ_U6_MEAT_PORTION;
+    made->qty = 1;
+    a->inventory_add_object_nostack(made);
+    made->status |= OBJ_STATUS_TEMPORARY | OBJ_STATUS_OK_TO_TAKE;
+   }
+ game->get_view_manager()->update();
+ bridge->meat_add_end(into, made);
+}
 
 /* USE: Make a rubber ducky sound. */
 bool U6UseCode::use_rubber_ducky(Obj *obj, UseCodeEvent ev)
@@ -2951,15 +2945,33 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
 }
 
 
+/* [U6 orig] plan 110c-1: the actor of these handlers is 0x2F698(ds:2C54) - party member 0 aboard, else the selected
+ * member (the player's actor) */
+Actor *U6UseCode::u6_use_actor()
+{
+ return party->is_in_vehicle() ? party->get_actor(0) : player->get_actor();
+}
+
+/* [U6 orig] 0x19FA2(A, t, 0): the first direct record of a of type t and quality 0 (not inside a bag; a readied one
+ * counts) */
+Obj *U6UseCode::u6_direct_obj(Actor *a, uint16 obj_n)
+{
+ U6LList *inv = a ? a->get_inventory_list() : NULL;
+ for(U6Link *link = inv ? inv->start() : NULL; link != NULL; link = link->next)
+   {
+    Obj *o = (Obj *)link->data;
+    if(o->obj_n == obj_n && o->quality == 0)
+      return o;
+   }
+ return NULL;
+}
+
 /* using a cow fills an empty bucket in the player's inventory with milk */
 bool U6UseCode::use_cow(Obj *obj, UseCodeEvent ev)
 {
  if(ev != USE_EVENT_USE)
     return(false);
-
-// return fill_bucket(OBJ_U6_BUCKET_OF_MILK);
- fill_bucket(OBJ_U6_BUCKET_OF_MILK);
- return true;
+ return u6_make(U6Make::MAKE_COW);
 }
 
 /* using a well fills an empty bucket in the player's inventory with water */
@@ -2967,121 +2979,79 @@ bool U6UseCode::use_well(Obj *obj, UseCodeEvent ev)
 {
  if(ev != USE_EVENT_USE)
     return(false);
-
-// return fill_bucket(OBJ_U6_BUCKET_OF_WATER);
- fill_bucket(OBJ_U6_BUCKET_OF_WATER);
- return true;
+ return u6_make(U6Make::MAKE_WELL);
 }
-
-// fill an empty bucket in the player actor's inventory with some liquid
-bool U6UseCode::fill_bucket(uint16 filled_bucket_obj_n)
-{
- Actor *player_actor;
- Obj *bucket;
-
- player_actor = player->get_actor();
-
- if(!player_actor->inventory_has_object(OBJ_U6_BUCKET))
-   {
-    if(player_actor->inventory_has_object(OBJ_U6_BUCKET_OF_MILK) ||
-       player_actor->inventory_has_object(OBJ_U6_BUCKET_OF_WATER) )
-      {
-       scroll->display_string("\nYou need an empty bucket.\n");
-       return true;
-      }
-    else
-      {
-       scroll->display_string("\nYou need a bucket.\n");
-       return true;
-      }
-   }
-
- // Fill the first empty bucket in player's inventory.
-
- bucket = player_actor->inventory_get_object(OBJ_U6_BUCKET);
- player_actor->inventory_remove_obj(bucket);
-
- bucket->obj_n = filled_bucket_obj_n;
-
- player_actor->inventory_add_object(bucket);
-
- scroll->display_string("\nDone\n");
-
- return true;
-}
-
 
 // USE: replace a bucket of milk in the player's inventory with butter
 bool U6UseCode::use_churn(Obj *obj, UseCodeEvent ev)
 {
- ViewManager *view_manager = game->get_view_manager();
- Actor *player_actor;
- Obj *bucket;
- Obj *butter;
-
- player_actor = player->get_actor();
-
- if(!player_actor->inventory_has_object(OBJ_U6_BUCKET_OF_MILK))
-   {
-    scroll->display_string("\nYou need some milk.\n");
-	return true;
-   }
-
- bucket = player_actor->inventory_get_object(OBJ_U6_BUCKET_OF_MILK);
- player_actor->inventory_remove_obj(bucket);
-
- bucket->obj_n = OBJ_U6_BUCKET;
-
- butter = new Obj();
-
- butter->obj_n = OBJ_U6_BUTTER;
- player_actor->inventory_add_object(butter);
- player_actor->inventory_add_object(bucket);
- if(!game->is_new_style())
-    view_manager->set_inventory_mode();
-
- view_manager->update(); //FIX this should be moved higher up in UseCode
-
- scroll->display_string("\nDone\n");
- return true;
+ if(ev != USE_EVENT_USE)
+    return(false);
+ return u6_make(U6Make::MAKE_CHURN);
 }
-
 
 // USE: fill an empty honey jar in the player's inventory
 bool U6UseCode::use_beehive(Obj *obj, UseCodeEvent ev)
 {
- ViewManager *view_manager = game->get_view_manager();
- Actor *player_actor;
- Obj *honey_jar;
+ if(ev != USE_EVENT_USE)
+    return(false);
+ return u6_make(U6Make::MAKE_BEEHIVE);
+}
 
- player_actor = player->get_actor();
-
- if(!player_actor->inventory_has_object(OBJ_U6_HONEY_JAR))
+/* [U6 orig] plan 110c-1: well 0x32CF1, cow 0x32D77, churn 0x32DFD, beehive 0x32E63 (pathfinder/U6Make.h). The bucket /
+ * milk / jar is a direct record of quality 0 (0x19FA2); well and cow test strength * 20 < E6F7 + E6F4 + 0x20 (0x1D998:
+ * Actor::u6_inventory_load_int) and then delete the empty bucket and make a new frame-0 bucket of water / milk
+ * (0x1B701: quantity word 0, flags 0x31); the churn deletes the milk and makes butter, then an empty bucket; the
+ * beehive changes the jar's type in place. With the shadow the model picks the record. */
+bool U6UseCode::u6_make(int kind)
+{
+ static const char *need_msg[4] = { "\nYou need a bucket.\n", "\nYou need a bucket.\n", "\nYou need some milk.\n", "\nYou need a honey jar.\n" };
+ Actor *a = u6_use_actor();
+ if(a == NULL)
+   return true;
+ bool heavy = false;
+ if(kind == U6Make::MAKE_WELL || kind == U6Make::MAKE_COW)
+    heavy = (sint16)(a->get_strength() * 20) < (sint16)(a->u6_inventory_load_int() + 0x20);
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ Obj *found = NULL;
+ if(bridge->make_use(kind, a, heavy, &found) < 0)
+    found = u6_direct_obj(a, U6Make::needed(kind));
+ if(found == NULL)
    {
-    if(player_actor->inventory_has_object(OBJ_U6_JAR_OF_HONEY))
-      {
-       scroll->display_string("\nYou need an empty honey jar.\n");
-	  }
-else
-	  {
-       scroll->display_string("\nYou need a honey jar.\n");
-      }
-
-	return true;
+    scroll->display_string(need_msg[kind]);
+    return true;
    }
-
- honey_jar = player_actor->inventory_get_object(OBJ_U6_HONEY_JAR);
- player_actor->inventory_remove_obj(honey_jar);
-
- honey_jar->obj_n = OBJ_U6_JAR_OF_HONEY; //fill the empty jar with honey.
-
- player_actor->inventory_add_object(honey_jar);   // add the filled jar back to the player's inventory
- if(!game->is_new_style())
-    view_manager->set_inventory_mode();
-
- view_manager->update(); //FIX this should be moved higher up in UseCode
-
+ if(kind == U6Make::MAKE_BEEHIVE)
+   {
+    found->obj_n = OBJ_U6_JAR_OF_HONEY; // the frame is kept
+    scroll->display_string("\nDone\n");
+    game->get_view_manager()->update();
+    bridge->make_use_end(NULL, 0);
+    return true;
+   }
+ if(heavy)
+   {
+    scroll->display_string(kind == U6Make::MAKE_WELL ? "\nThe bucket of water is too heavy for you.\n" : "\nThe bucket of milk is too heavy for you.\n");
+    return true;
+   }
+ const uint16 outs[2] = { (uint16)(kind == U6Make::MAKE_WELL ? OBJ_U6_BUCKET_OF_WATER : kind == U6Make::MAKE_COW ? OBJ_U6_BUCKET_OF_MILK : OBJ_U6_BUTTER), OBJ_U6_BUCKET };
+ int n = kind == U6Make::MAKE_CHURN ? 2 : 1;
+ Obj *made[2] = { NULL, NULL };
+ destroy_obj(found, 0, false);
+ for(int i = 0; i < n; i++)
+   {
+    Obj *o = new Obj();
+    o->obj_n = outs[i];
+    o->qty = 0;
+    o->quality = 0;
+    o->frame_n = 0;
+    a->inventory_add_object_nostack(o);
+    o->status |= OBJ_STATUS_TEMPORARY | OBJ_STATUS_OK_TO_TAKE;
+    made[i] = o;
+   }
  scroll->display_string("\nDone\n");
+ game->get_view_manager()->update();
+ bridge->make_use_end(made, n);
  return true;
 }
 

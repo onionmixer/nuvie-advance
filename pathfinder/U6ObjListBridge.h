@@ -202,6 +202,14 @@ public:
     // then torch_use_end(the lit torch object, or NULL) binds the split-off record and compares
     int torch_use(Obj *o, int viewed_slot, bool shown, bool arm, bool arm2, bool single_ok);
     void torch_use_end(Obj *lit_obj);
+    // [U6 orig] plan 110c-1: well / cow / churn / beehive (U6Make.h); make_use_end(the made objects in creation order)
+    int make_use(int kind, Actor *a, bool heavy, Obj **found);
+    void make_use_end(Obj *const *made, int n);
+    int fish_catch(Actor *a);                            // plan 110c-2: then make_use_end(&fish, 1)
+    int shovel_dig(int x, int y, int z, int tile, int r1, int r2);   // plan 110c-3: U6Make::dig, then dig_end
+    void dig_end(Obj *o);
+    int meat_add(Actor *a, Obj **into);                  // plan 110c-4: 0x1B701(A, 0x81, 1), then meat_add_end
+    void meat_add_end(Obj *into, Obj *made);
     // [U6 orig] plan 106: the trap of a chest / door. trap_find is 0x19FA2(r, 0x151, 0x16) (a direct child); trap_delete
     // is 0x1AC65(0x21B03(r, 0x151, 0x16)) after the effect (the first descendant, made on the model and nuvie).
     // -1: not handled (no shadow, or stopped - nothing changed); trap_find 0 / 1 (*trap); trap_delete 0 none, 1 deleted
@@ -302,6 +310,9 @@ private:
     const int *gather_made;                              // plan 107c-2: the record 0x274B5 made (read from the model)
     int torch_kind, torch_made, torch_lit;               // plan 110b: the model's 0x32661 result
     Obj *torch_src;
+    int make_result, make_kind, make_n, make_found, make_made[2];   // plan 110c-1: the model's result
+    int dig_res, dig_made;                               // plan 110c-3
+    int meat_rec; bool meat_new;                         // plan 110c-4
     int upd_x, upd_y, upd_z;                             // the square of the last update (0x1838C)
     // plan 107b: aboard, the roster goes back into record 0's inventory at the end of the next update (the load's and
     // the save's 0x1838C, 0x14A6A / 0x14EDF)

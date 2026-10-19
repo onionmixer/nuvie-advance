@@ -260,6 +260,8 @@ static int nscript_u6_selftest_walk_probe(lua_State *L);
 static int nscript_u6_selftest_walk_set(lua_State *L);
 static int nscript_u6_selftest_gui_key(lua_State *L);
 static int nscript_u6_selftest_dir(lua_State *L);
+static int nscript_u6_selftest_answer(lua_State *L);
+static int nscript_u6_selftest_use(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
 
@@ -870,6 +872,10 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_drag_map");
       lua_pushcfunction(L, nscript_u6_selftest_ready);
       lua_setglobal(L, "u6_selftest_ready");
+      lua_pushcfunction(L, nscript_u6_selftest_answer);
+      lua_setglobal(L, "u6_selftest_answer");
+      lua_pushcfunction(L, nscript_u6_selftest_use);
+      lua_setglobal(L, "u6_selftest_use");
       lua_pushcfunction(L, nscript_u6_selftest_unready);
       lua_setglobal(L, "u6_selftest_unready");
       lua_pushcfunction(L, nscript_u6_selftest_get);
@@ -1236,6 +1242,17 @@ bool Script::call_loadsave_game(const char *function, NuvieIO *objlist)
 	lua_getglobal(L, function);
 
 	bool result = call_function(function, 0, 0);
+
+	// [U6 orig] plan 110c-2: ds:2C6F (fished this hour) is in the saved block (objlist 0x1C16)
+	Game *game = Game::get_game();
+	if(objlist && game->get_game_type() == NUVIE_GAME_U6)
+	{
+		U6UseCode *uc = (U6UseCode *)game->get_usecode();
+		if(!strcmp(function, "load_game"))
+			uc->u6_fish_load(objlist);
+		else
+			uc->u6_fish_save(objlist);
+	}
 
 	g_objlist_file = NULL;
 	return result;
@@ -3724,6 +3741,41 @@ static int nscript_u6_selftest_gui_key(lua_State *L)
 	return 2;
 }
 
+/* u6_selftest_answer(text): answer the message scroll's open input with text (plan 110c-4): the characters go into
+ * its input buffer and the input ends (MsgScroll::set_input_mode(false) calls the requester back with the text).
+ * Returns whether an input was open. Registered only with U6_SELFTEST. */
+static int nscript_u6_selftest_answer(lua_State *L)
+{
+	MsgScroll *scroll = Game::get_game()->get_scroll();
+	std::string text = luaL_checkstring(L, 1);
+	bool open = scroll->is_input_open();
+	if(open)
+	{
+		for(size_t i = 0; i < text.size(); i++)
+			scroll->input_buf_add_char(text[i]);
+		scroll->set_input_mode(false);
+	}
+	lua_pushboolean(L, open);
+	return 1;
+}
+
+/* u6_selftest_use(obj): the Use command through Event as the keyboard does it (newAction(USE_MODE), then the object
+ * selected), so a usecode prompt such as the shovel's direction returns to USE_MODE and reaches the usecode (plan
+ * 110c-3; Obj.use calls the usecode directly from MOVE_MODE). Returns the event mode afterwards. U6_SELFTEST only. */
+static int nscript_u6_selftest_use(lua_State *L)
+{
+	Event *event = Game::get_game()->get_event();
+	Obj *obj = nscript_get_obj_from_args(L, 1);
+	if(obj && event->get_mode() == MOVE_MODE)
+	{
+		event->newAction(USE_MODE);
+		if(event->get_mode() == INPUT_MODE)
+			event->select_obj(obj, NULL);
+	}
+	lua_pushinteger(L, (int)event->get_mode());
+	return 1;
+}
+
 /* u6_selftest_dir(action, a, b): direction prompts (plan 49). "cast" a = spell number (Event::cast_spell_directly);
  * "click" a, b = map window pixel (from its own origin) -> Event::select_target of that square with the pixel inside
  * it; "get" = newAction(GET_MODE); "end" = leave INPUT_MODE (endAction until MOVE_MODE); "escape_cast" = Escape as
@@ -4156,7 +4208,8 @@ static int nscript_map_is_water(lua_State *L)
   if(nscript_get_location_from_args(L, &x, &y, &z, 1) == false)
    return 0;
 
-	lua_pushboolean(L, map->is_water(x, y, z));
+	bool ignore_objects = !lua_istable(L, 1) && lua_gettop(L) >= 4 && lua_toboolean(L, 4); // (the terrain only, plan 110c-2's test)
+	lua_pushboolean(L, map->is_water(x, y, z, ignore_objects));
 
 	return 1;
 }

@@ -26,6 +26,7 @@
 #include "U6Resurrect.h"
 #include "U6Door.h"
 #include "U6Torch.h"
+#include "U6Make.h"
 #include "U6UseCode.h"
 #include <algorithm>
 #include <list>
@@ -38,7 +39,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -1588,7 +1589,7 @@ void U6ObjListBridge::cmd_ready_torch_end(Obj *src, Obj *t, bool readied)
         if(!m->del(r) || !model_deleted_since(ev0, r))                      // 0x1E80C
             { stop("ready torch: the original would hang deleting the used-up stack"); return; }
     }
-    int n = m->create_in(A, 1, 0x18, 0x5A);                                 // 0x1E81E
+    int n = m->create_1a968(A, 1, 0x18, 0x5A);                              // 0x1E81E
     bind_events();
     if(n < 0 || model_broken())
         { stop("ready torch: 0x1A968 failed in the model"); return; }
@@ -3571,6 +3572,237 @@ void U6ObjListBridge::torch_use_end(Obj *lit_obj)
     }
     else if(!destroyed_bound.empty())
         { stop("torch: nuvie destroyed a bound object"); return; }
+    verify();
+}
+
+// ---- plan 110c-1: well / cow / churn / beehive --------------------------------------------------------------
+
+/* [U6 orig] plan 110c-1: 0x32CF1 / 0x32D77 / 0x32DFD / 0x32E63 (U6Make.h) on a copy, then on the live model. a: the actor
+ * 0x2F698 gives, heavy: nuvie's weight test (strength * 20 < the integer load + 0x20). *found: nuvie's object for the
+ * record 0x19FA2 found (NULL none). On "Done" a command transaction is open for nuvie's handling and make_use_end binds
+ * the made records in creation order. Returns the U6Make result, or -1 (no shadow / stopped before any change). */
+int U6ObjListBridge::make_use(int kind, Actor *a, bool heavy, Obj **found)
+{
+    make_result = -1; make_kind = kind; make_n = 0;
+    *found = NULL;
+    if(!shadow)
+        return -1;
+    if(cmd_on || !txns.empty())
+        { stop("make: inside another operation"); return -1; }
+    int A = a->get_actor_num();
+    if(A == 0 || (m->flags[A] & 0x18) != 0)
+        { stop("make: the actor's record is not on the map"); return -1; }
+    sync_payload();
+    if(kind == U6Make::MAKE_WELL || kind == U6Make::MAKE_COW)
+    {
+        // [U6 orig] 0x1D998 reads a stack's count byte (nuvie keeps the full quantity) and sums in 16 bits
+        U6LList *inv = Game::get_game()->get_obj_manager()->get_actor_inventory(A);
+        for(U6Link *k = inv ? inv->start() : NULL; k; k = k->next)
+        {
+            Obj *o = (Obj *)k->data;
+            if(o->qty > 0xFF && o->obj_n != 0x58)
+                { stop("make: a stack of more than 255 in the actor's inventory (the original's weight reads the count byte)"); return -1; }
+        }
+        if(a->u6_inventory_load_int() + 0x20 > 0x7FFF)
+            { stop("make: the actor's load is past the original's 16-bit sums"); return -1; }
+    }
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    U6Make::Out to = U6Make::use(*t, kind, A, heavy);
+    bool bad = to.result < 0 || t->pred_fail || t->ub_events || t->uninit || t->hang;
+    delete t;
+    if(bad)
+        { stop("make: undefined behaviour in the model (no free record / broken order)"); return -1; }
+    if(to.found >= 0)
+    {
+        *found = rec_obj[to.found];
+        if(!*found)
+            { stop("make: the record 0x19FA2 found has no object"); return -1; }
+    }
+    if(to.result != U6Make::MAKE_DONE)
+        return to.result;
+    U6Make::Out o = U6Make::use(*m, kind, A, heavy);
+    bind_events();                                       // the deleted bucket's / milk's 'D'
+    make_result = o.result; make_n = o.nmade;
+    for(int i = 0; i < o.nmade; i++) make_made[i] = o.made[i];
+    make_found = o.found;
+    txn_begin(U6OL_COMMAND);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST make %d: actor %d found %d made %d %d\n", kind, A, o.found, o.nmade > 0 ? o.made[0] : -1, o.nmade > 1 ? o.made[1] : -1);
+    return o.result;
+}
+
+/* [U6 orig] plan 110c-2: the fishing pole's catch 0x1A968(A, 1, 0x10, 0x109) (U6Make::fish) on a copy, then live; nuvie
+ * adds its fish inside the transaction and make_use_end binds it. No free record: the original makes nothing (the
+ * shadow stops before nuvie's fish). */
+/* [U6 orig] plan 110c-3: the shovel / pickaxe 0x34656 after the direction (U6Make::dig) on a copy, then live, with the
+ * random numbers nuvie drew; a map creation opens a command transaction and dig_end binds nuvie's object. */
+int U6ObjListBridge::shovel_dig(int x, int y, int z, int tile, int r1, int r2)
+{
+    dig_made = -1; dig_res = -1;
+    if(!shadow)
+        return -1;
+    if(cmd_on || !txns.empty())
+        { stop("shovel: inside another operation"); return -1; }
+    if(z != m->level)
+        { stop("shovel: the digger's level is not ds:2C5A"); return -1; }
+    sync_payload();
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    int made;
+    int res = U6Make::dig(*t, x, y, z, tile, &tf[0x800], &basetile[0], r1, r2, &made);
+    bool bad = res < 0 || t->pred_fail || t->ub_events || t->uninit || t->hang
+               || ((res == U6Make::DIG_FOUNTAIN || res == U6Make::DIG_NUGGET) && made < 0);
+    delete t;
+    if(bad)
+        { stop("shovel: no free record / undefined behaviour in the model"); return -1; }
+    res = U6Make::dig(*m, x, y, z, tile, &tf[0x800], &basetile[0], r1, r2, &made);
+    dig_res = res; dig_made = made;
+    if(made >= 0)
+        txn_begin(U6OL_COMMAND);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST shovel: %d,%d,%d tile %x result %d record %d\n", x, y, z, tile, res, made);
+    return res;
+}
+
+void U6ObjListBridge::dig_end(Obj *o)
+{
+    if(dig_res < 0)
+        return;
+    int r = dig_made;
+    dig_res = -1;
+    if(r < 0)
+    {
+        if(o)
+            stop("shovel: nuvie made an object the model did not");
+        return;
+    }
+    if(!in_txn(U6OL_COMMAND))
+        return;
+    txn_end();
+    if(!shadow)
+        return;
+    char b[240];
+    if(!o || obj_record(o) >= 0)
+        { stop("shovel: nuvie's object is missing or already bound"); return; }
+    bind(r, o);
+    if(!o->is_on_map() || o->x != m->X(r) || o->y != m->Y(r) || o->z != m->Z(r) || u6_objw(o) != m->objw[r]
+       || (o->qty & 0xFF) != (m->qty[r] & 0xFF) || o->quality != (m->qty[r] >> 8) || (o->status & 0xE6) != (m->flags[r] & 0xE6))
+        { snprintf(b, sizeof(b), "shovel: record %d (word %x qty %x flags %x at %d,%d,%d) differs from nuvie's object (word %x qty %d quality %d status %x at %d,%d,%d)", r, m->objw[r], m->qty[r], m->flags[r], m->X(r), m->Y(r), m->Z(r), u6_objw(o), o->qty, o->quality, o->status, o->x, o->y, o->z); stop(b); return; }
+    verify();
+}
+
+/* [U6 orig] plan 110c-4: the fountain's food 0x1B701(A, 0x81, 1) (model add_stack) on a copy, then live. *into: nuvie's
+ * object of the record it merged into (NULL: a new record). meat_add_end compares the merged count or binds the new. */
+int U6ObjListBridge::meat_add(Actor *a, Obj **into)
+{
+    meat_rec = -1; meat_new = false;
+    *into = NULL;
+    if(!shadow)
+        return -1;
+    if(cmd_on || !txns.empty())
+        { stop("meat: inside another operation"); return -1; }
+    int A = a->get_actor_num();
+    sync_payload();
+    m->dat0656 = 1;
+    int r0 = m->find_stack(0, 0x81, A);                 // the record 0x1B701's search finds (unreadied only)
+    m->dat0656 = 0;
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    int n = t->add_stack(1, 0x81, A);
+    bool bad = n < 0 || t->pred_fail || t->ub_events || t->uninit || t->hang;
+    delete t;
+    if(bad)
+        { stop("meat: no free record / undefined behaviour in the model"); return -1; }
+    if(n == r0 && !rec_obj[r0])
+        { stop("meat: the stack's record has no object"); return -1; }
+    n = m->add_stack(1, 0x81, A);
+    meat_rec = n; meat_new = n != r0;
+    if(!meat_new)
+        *into = rec_obj[n];
+    txn_begin(U6OL_COMMAND);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST meat: actor %d record %d %s\n", A, n, meat_new ? "new" : "merged");
+    return n;
+}
+
+void U6ObjListBridge::meat_add_end(Obj *into, Obj *made)
+{
+    if(meat_rec < 0 || !in_txn(U6OL_COMMAND))
+        return;
+    txn_end();
+    int r = meat_rec;
+    meat_rec = -1;
+    if(!shadow)
+        return;
+    char b[200];
+    if(meat_new)
+    {
+        if(!made || into || obj_record(made) >= 0)
+            { stop("meat: nuvie did not make the new meat portion"); return; }
+        bind(r, made);
+    }
+    else if(made || !into || into != rec_obj[r])
+        { stop("meat: nuvie did not merge into the model's record"); return; }
+    Obj *o = meat_new ? made : into;
+    if(u6_objw(o) != m->objw[r] || (o->qty & 0xFF) != (m->qty[r] & 0xFF) || o->quality != (m->qty[r] >> 8)
+       || (meat_new && (o->status & 0xE6) != (m->flags[r] & 0xE6)))
+        { snprintf(b, sizeof(b), "meat: record %d (word %x qty %x flags %x) differs from nuvie's object (word %x qty %d status %x)", r, m->objw[r], m->qty[r], m->flags[r], u6_objw(o), o->qty, o->status); stop(b); return; }
+    verify();
+}
+
+int U6ObjListBridge::fish_catch(Actor *a)
+{
+    make_result = -1; make_kind = 4; make_n = 0;
+    if(!shadow)
+        return -1;
+    if(cmd_on || !txns.empty())
+        { stop("fish: inside another operation"); return -1; }
+    int A = a->get_actor_num();
+    sync_payload();
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    int n = U6Make::fish(*t, A);
+    bool bad = n < 0 || t->pred_fail || t->ub_events || t->uninit || t->hang;
+    delete t;
+    if(bad)
+        { stop("fish: no free record / undefined behaviour in the model (the original makes no fish)"); return -1; }
+    n = U6Make::fish(*m, A);
+    bind_events();
+    make_result = U6Make::MAKE_DONE; make_n = 1; make_made[0] = n; make_found = -1;
+    txn_begin(U6OL_COMMAND);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST fish: actor %d record %d\n", A, n);
+    return n;
+}
+
+void U6ObjListBridge::make_use_end(Obj *const *made, int n)
+{
+    if(make_result < 0 || !in_txn(U6OL_COMMAND))
+        return;
+    txn_end();
+    make_result = -1;
+    if(!shadow)
+        return;
+    char b[240];
+    if(make_kind == U6Make::MAKE_BEEHIVE)
+    {
+        Obj *j = rec_obj[make_found];
+        if(!j || u6_objw(j) != m->objw[make_found])
+            { stop("make: the honey jar's word differs from the model's"); return; }
+    }
+    if(n != make_n)
+        { snprintf(b, sizeof(b), "make: nuvie made %d objects, the model %d", n, make_n); stop(b); return; }
+    for(int i = 0; i < n; i++)
+    {
+        int r = make_made[i];
+        Obj *o = made[i];
+        if(!o || obj_record(o) >= 0)
+            { stop("make: a made object is missing or already bound"); return; }
+        bind(r, o);
+        Actor *h = o->get_actor_holding_obj();
+        if(u6_objw(o) != m->objw[r] || o->qty != (m->qty[r] & 0xFF) || o->quality != (m->qty[r] >> 8) || (m->flags[r] & 0x18) != 0x10
+           || o->get_engine_loc() != OBJ_LOC_INV || !h || h->get_actor_num() != m->parent(r) || (o->status & 0xE6) != (m->flags[r] & 0xE6))
+            { snprintf(b, sizeof(b), "make: made record %d (word %x qty %x flags %x parent %d) differs from nuvie's object (word %x qty %d quality %d status %x)", r, m->objw[r], m->qty[r], m->flags[r], m->parent(r), u6_objw(o), o->qty, o->quality, o->status); stop(b); return; }
+    }
+    if(!destroyed_bound.empty())
+        { stop("make: nuvie destroyed a bound object the model kept"); return; }
     verify();
 }
 
