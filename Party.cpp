@@ -946,6 +946,10 @@ bool Party::move(uint16 dx, uint16 dy, uint8 dz)
  */
 void Party::walk(MapCoord *walkto, MapCoord *teleport, uint32 step_delay)
 {
+    // [U6 orig] plan 107d: aboard, the original has no stepped entrance (0x275D4 returns) and Gate Travel 0x1887A ->
+    // 0x18668 takes the roster out of record 0, leaving the vehicle record on the map - recorded, not followed
+    if(in_vehicle)
+        U6ObjListBridge::get()->vehicle_untranslated("walking to an entrance / Gate Travel while aboard (0x18668 aboard; plan 107d)");
     if(step_delay)
         new TimedPartyMove(walkto, teleport, step_delay);
     else
@@ -965,6 +969,8 @@ void Party::walk(MapCoord *walkto, MapCoord *teleport, uint32 step_delay)
 void Party::walk(Obj *moongate, MapCoord *teleport, uint32 step_delay)
 {
     MapCoord walkto(moongate->x, moongate->y, moongate->z);
+    if(in_vehicle)
+        U6ObjListBridge::get()->vehicle_untranslated("entering a moongate while aboard (the original's 0x275BD does nothing aboard; plan 107d)");
     if(step_delay)
         new TimedPartyMove(&walkto, teleport, moongate, step_delay);
     else
@@ -1004,7 +1010,7 @@ void Party::exit_vehicle(uint16 x, uint16 y, uint16 z)
 	if(is_in_vehicle() == false)
 		return;
 
-	U6ObjListBridge::get()->vehicle_untranslated("the emergency exit (Party::exit_vehicle; plan 107b)");
+	U6ObjListBridge::get()->vehicle_untranslated("the emergency exit (Party::exit_vehicle: 0x1890C / 0x18668 aboard leave the vehicle record on the map - recorded, plan 107d)");
 	Actor *vehicle_actor = actor_manager->get_actor(0);
 
     show();

@@ -42,6 +42,7 @@
 #include "Event.h"
 #include "Player.h"
 #include "U6Actor.h"
+#include "U6ObjListBridge.h"
 
 #define PLAYER_BASE_MOVEMENT_COST 5
 
@@ -644,6 +645,11 @@ void Player::try_open_door(uint16 x, uint16 y, uint8 z)
 // teleport-type move
 void Player::move(sint16 new_x, sint16 new_y, uint8 new_level, bool teleport)
 {
+   // [U6 orig] plan 107d: a teleport while aboard (arrest 0x298D0, Help / death 0x1890C, Gate Travel 0x1887A, cheats):
+   // the original's 0x18668 takes the roster out of record 0 and leaves the vehicle record on the map (recorded, not
+   // followed); nuvie moves the vehicle actor instead
+   if(game_type == NUVIE_GAME_U6 && party->is_in_vehicle())
+     U6ObjListBridge::get()->vehicle_untranslated("a teleport while aboard (0x18668 aboard; plan 107d)");
    if(actor->move(new_x, new_y, new_level, ACTOR_FORCE_MOVE))
    {
     //map_window->centerMapOnActor(actor);

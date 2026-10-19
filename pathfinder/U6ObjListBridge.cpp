@@ -690,6 +690,17 @@ void U6ObjListBridge::actor_moved(Actor *a, bool door_step)
         return;                                          // leaving: 0x185BE's first loop already put it there
     if((id == 0 && !vehicle_aboard_model()) || a->get_obj_n() == 0)
         { stop("vehicle actor / actor without a type moved"); return; }
+    // [U6 orig] plan 107d: aboard, the vehicle only steps (0x2787E); a jump outside a translated operation is a
+    // teleport the original does as 0x18668 (the roster out of record 0) - a fallback to Player::move's stop
+    if(id == 0 && txns.empty() && !cmd_on)
+    {
+        int z = a->get_z(), mk = z == 0 ? 0x3FF : 0xFF, n = mk + 1;
+        int dx = (a->get_x() - m->X(0)) & mk, dy = (a->get_y() - m->Y(0)) & mk;
+        if(dx > n / 2) dx = n - dx;
+        if(dy > n / 2) dy = n - dy;
+        if(z != m->Z(0) || dx > 1 || dy > 1)
+            { vehicle_untranslated("the vehicle actor jumped while aboard (0x18668 aboard; plan 107d)"); return; }
+    }
     m->objw[id] = u6_objw_actor(a);
     std::list<Obj *> *l = a->get_surrounding_obj_list();
     std::vector<Obj *> bodies;
