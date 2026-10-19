@@ -205,6 +205,9 @@ public:
     // [U6 orig] plan 110c-1: well / cow / churn / beehive (U6Make.h); make_use_end(the made objects in creation order)
     int make_use(int kind, Actor *a, bool heavy, Obj **found);
     void make_use_end(Obj *const *made, int n);
+    // [U6 orig] plan 110d-1: 0x32AB5's two relocations, before / after nuvie moves the stone and writes its spot
+    bool moonstone_bury_begin(Obj *o, Actor *a);
+    void moonstone_bury_end(Obj *o, Actor *a);
     int fish_catch(Actor *a);                            // plan 110c-2: then make_use_end(&fish, 1)
     int shovel_dig(int x, int y, int z, int tile, int r1, int r2);   // plan 110c-3: U6Make::dig, then dig_end
     void dig_end(Obj *o);

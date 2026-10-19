@@ -56,6 +56,7 @@
 #include "U6UseCode.h"
 #include "U6ObjListBridge.h"
 #include "U6Lockable.h"
+#include "U6Moonstone.h"
 #include "U6Key.h"
 #include "U6Make.h"
 #include "NuvieIO.h"
@@ -1429,20 +1430,26 @@ bool U6UseCode::use_moonstone(Obj *obj, UseCodeEvent ev)
     {
 		Weather *weather = game->get_weather();
 		MapCoord loc=Game::get_game()->get_player()->get_actor()->get_location();
-		Tile *map_tile = map->get_tile(loc.x,loc.y,loc.z);
+		Tile *map_tile = map->get_tile(loc.x,loc.y,loc.z,true); // [U6 orig] 0x18C09 reads the raw terrain byte
 
-		if( (map_tile->tile_num < 1 || map_tile->tile_num > 7) && (map_tile->tile_num < 0x10 || map_tile->tile_num > 0x6f) )
+		if(!U6Moonstone::terrain(map_tile->tile_num))
 		{
 			scroll->display_string("Cannot be buried here!\n");
 			return true;
 		}
 
-		weather->set_moonstone(obj->frame_n,loc) ;
+		// [U6 orig] 0x32AB5: table, stone relocation, same-square selected actor relocation. The shadow
+		// replays both moves; moveto_map's unlink also handles an equipped stone without a second unready.
+		U6ObjListBridge *bridge = U6ObjListBridge::get();
+		Actor *actor = player->get_actor();
+		bool mirrored = bridge->moonstone_bury_begin(obj, actor);
 		scroll->display_string("buried.\n");
+		weather->set_moonstone(obj->frame_n,loc);
 
 		obj_manager->moveto_map(obj, loc);
-			obj->status |= OBJ_STATUS_OK_TO_TAKE;
-		weather->update_moongates();
+		if(!party->is_in_vehicle()) actor->set_movement_flags(actor->get_movement_flags() & 0xF7);
+		if(mirrored) bridge->moonstone_bury_end(obj, actor);
+		// [U6 orig] 0x32BA4: inventory redraw only; gates wait for the normal cache / hour update.
 		return true;
     }
   return false;

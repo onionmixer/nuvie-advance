@@ -27,6 +27,8 @@
 #include "U6Door.h"
 #include "U6Torch.h"
 #include "U6Make.h"
+#include "U6Moonstone.h"
+#include "Weather.h"
 #include "U6UseCode.h"
 #include <algorithm>
 #include <list>
@@ -3572,6 +3574,62 @@ void U6ObjListBridge::torch_use_end(Obj *lit_obj)
     }
     else if(!destroyed_bound.empty())
         { stop("torch: nuvie destroyed a bound object"); return; }
+    verify();
+}
+
+// ---- plan 110d-1: the moonstone's two relocations (0x32AB5) -------------------------------------------------
+
+bool U6ObjListBridge::moonstone_bury_begin(Obj *o, Actor *a)
+{
+    if(!shadow) return false;
+    if(cmd_on || !txns.empty())
+        { stop("moonstone: inside another operation"); return false; }
+    int r = obj_record(o), A = a->get_actor_num();
+    if(r < 0 || A == 0 || (m->flags[A] & 0x18) != 0 || Game::get_game()->get_party()->is_in_vehicle())
+        { stop("moonstone: missing stone record / actor contained or aboard"); return false; }
+    if(o->frame_n >= 8 || o->obj_n != 0x49)
+        { stop("moonstone: frame outside the eight-position table"); return false; }
+    sync_payload();
+    verify();                                           // ownership / source square must match before any mutation
+    if(!shadow) return false;
+    if(m->qty[r] != u6_qword(o) || (m->flags[r] & 0xE6) != (o->status & 0xE6))
+        { stop("moonstone: source quantity / quality / status differs"); return false; }
+    if(m->X(A) != a->get_x() || m->Y(A) != a->get_y() || m->Z(A) != a->get_z() || m->level != a->get_z())
+        { stop("moonstone: selected actor and current layer differ"); return false; }
+    int type = m->objw[A] & 0x3FF;
+    // [U6 orig] 0x1B26F dispatches body helpers even on a same-square move; these need a separate translation
+    if(type == 0x165 || type == 0x177 || type == 0x176 || type == 0x19B || type == 0x19C || type == 0x19D || type > 0x1A9)
+        { stop("moonstone: selected actor has a relocation body helper"); return false; }
+    uint16_t spots[8][3] = {{0}};
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    bool ok = U6Moonstone::bury(*t, r, A, m->level, spots);
+    // [U6 orig] 0x1B578 -> 0x12F9B also on this same square (06E6=1, the normal command path).
+    // Test on the copy after both relocations; unsupported damage must stop before the live lists change.
+    bool damage = ok && gather_damaging(*t, A);
+    ok = ok && !damage && !t->pred_fail && !t->ub_events && !t->uninit && !t->hang;
+    delete t;
+    if(!ok)
+        { stop(damage ? "moonstone: tile damage at the buried stone" : "moonstone: undefined relocation"); return false; }
+    U6Moonstone::bury(*m, r, A, m->level, spots);
+    bind_events();
+    txn_begin(U6OL_COMMAND);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST moonstone: record %d actor %d at %d,%d,%d\n", r, A, m->X(A), m->Y(A), m->Z(A));
+    return true;
+}
+
+void U6ObjListBridge::moonstone_bury_end(Obj *o, Actor *a)
+{
+    txn_end();
+    if(!shadow) return;
+    int r = obj_record(o);
+    MapCoord p = Game::get_game()->get_weather()->get_moonstone(o->frame_n);
+    if(r < 0 || o->get_engine_loc() != OBJ_LOC_MAP || (m->flags[r] & 0x18) != 0 || m->X(r) != o->x
+       || m->Y(r) != o->y || m->Z(r) != o->z || m->objw[r] != u6_objw(o) || m->qty[r] != u6_qword(o)
+       || (m->flags[r] & 0xE6) != (o->status & 0xE6) || p.x != o->x || p.y != o->y || p.z != o->z)
+        { stop("moonstone: buried object / location table differs"); return; }
+    if((a->get_movement_flags() & 8) != 0)
+        { stop("moonstone: selected actor kept the movement flag bit 3"); return; }
     verify();
 }
 
