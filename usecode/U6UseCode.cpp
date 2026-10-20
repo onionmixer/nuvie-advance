@@ -690,7 +690,7 @@ bool U6UseCode::u6_object_damage(Obj *obj, int amount)
             if(breaking && trapped())
             {
                 Obj *t = u6_trap_child(obj,true);
-                if(game->get_party()->is_in_vehicle() || (!obj->is_on_map() && (!viewer || !game->get_party()->contains_actor(viewer)))
+                if((!game->get_player()->is_in_vehicle() && !obj->is_on_map() && (!viewer || !game->get_party()->contains_actor(viewer)))
                    || !t || (t->container && t->container->count())) return false;
             }
             return true;
@@ -770,7 +770,9 @@ bool U6UseCode::u6_trap(Obj *obj, Actor *viewer, bool strict)
     uint16 cx = viewer ? viewer->get_x() : obj->x, cy = viewer ? viewer->get_y() : obj->y;
     if(player->is_in_vehicle())
     {
-        cx = target->get_x(); cy = target->get_y();       // the vehicle actor 0's record
+        // [U6 orig] 0x2F698/0x2F6B8/0x2F6E1: aboard ignores the viewed roster slot; target roster[0], centre record 0.
+        Actor *vehicle = player->get_actor();
+        cx = vehicle->get_x(); cy = vehicle->get_y();
         target = party->get_actor(0);
     }
     if(target)
