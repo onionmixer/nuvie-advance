@@ -581,7 +581,7 @@ GUI_status inventoryViewButtonCallback(void *data)
  return GUI_YUM;
 }
 
-void ViewManager::double_click_obj(Obj *obj)
+void ViewManager::double_click_obj(Obj *obj, const MapCoord *use_square)
 {
     Event *event = Game::get_game()->get_event();
     if(Game::get_game()->get_usecode()->is_readable(obj)) // look at a scroll or book
@@ -591,7 +591,7 @@ void ViewManager::double_click_obj(Obj *obj)
         event->endAction(false); // FIXME: should be in look()
     }
     else if(event->newAction(USE_MODE))
-        event->select_obj(obj);
+        event->select_obj(obj,NULL,use_square);
 }
 
 unsigned int ViewManager::get_display_weight(float weight)

@@ -2676,32 +2676,101 @@ int U6ObjListBridge::search(Obj *target, int x, int y, bool *door, std::vector<O
         { stop("search: the object has no record"); return -1; }
     Actor *la = Game::get_game()->get_player()->get_actor();
     int l = la ? la->get_actor_num() : -1;
-    if(l <= 0 || m->X(l) != la->get_x() || m->Y(l) != la->get_y() || m->Z(l) != la->get_z())
+    if(l < 0 || m->X(l) != la->get_x() || m->Y(l) != la->get_y() || m->Z(l) != la->get_z()
+       || m->Z(l) != m->level)
         { stop("search: the selected actor is not where the model has its record"); return -1; }
     if(tf.size() < 0x1C00)
         { stop("search: no flags3 table"); return -1; }
     sync_payload();
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     U6Search::State ts;
+    if(getenv("U6_OBJLIST_TRACE"))
+    {
+        fprintf(stderr,"U6OBJLIST search input: record %d word %x flags %x child %d selected %d at %d,%d square %u,%u\n",
+                r,m->objw[r],m->flags[r],m->first_child(r),l,m->X(l),m->Y(l),x & 0xFFFF,y & 0xFFFF);
+        if(l == 0)
+        {
+            fprintf(stderr,"U6OBJLIST search chain: next %d\n",m->nxt[r]);
+            for(U6Link *link = target->container ? target->container->start() : NULL; link; link = link->next)
+            {
+                int c = obj_record((Obj *)link->data);
+                if(c >= 0) fprintf(stderr,"U6OBJLIST search child: record %d flags %x parent %d next %d\n",c,m->flags[c],m->parent(c),m->nxt[c]);
+            }
+        }
+    }
     ts.m = t; ts.flags1 = &tf[0]; ts.flags2 = &tf[0x800]; ts.flags3 = &tf[0x1400]; ts.basetile = &basetile[0]; ts.leader = l;
     U6Search::search(ts, y, x, r, t->level);
     const char *why = NULL;
-    char b[200];
     if(ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang)
         why = "search: undefined behaviour in the model (no record under an ignored tile / a child that cannot move)";
+    // [U6 orig] 0x30191 may replace the target with cover(). Check the effective parents only when children move;
+    // 0x150/0x151 are retained, and a distance/tile/closed no-op does not require an empty or representable subtree.
+    std::set<int> parents;
     for(size_t i = 0; i < ts.moved.size() && !why; i++)
-        if(!rec_obj[ts.moved[i]])
-            { snprintf(b, sizeof(b), "search: record %d has no object", ts.moved[i]); why = b; }
+    {
+        int c = ts.moved[i], p = m->parent(c);
+        if(c < 0x100 || !rec_obj[c] || p < 0x100 || !object_damage_children(*m,p))
+            why = "search: actual contents differ from the contiguous original subtree";
+        else parents.insert(p);
+    }
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int a = 0; a < 0x100 && !why && !parents.empty(); ++a)
+    {
+        std::list<Obj *> *body = am->get_actor((uint8)a)->get_surrounding_obj_list();
+        for(std::list<Obj *>::iterator i = body ? body->begin() : std::list<Obj *>::iterator(); body && i != body->end(); ++i)
+        {
+            int c = obj_record(*i);
+            for(std::set<int>::iterator p = parents.begin(); p != parents.end(); ++p)
+                if(c == *p || (c >= 0 && m->is_desc(*p,c)))
+                    why = "search: contents are linked to an actor body";
+        }
+    }
+    // 0x1B26F resets 0x165 and recomputes temporary slime frames, even when the slime is on another level.
+    std::vector<std::pair<int,int> > words;
+    for(int c = 0; c < U6ObjList::N && !why; ++c)
+        if(m->objw[c] != t->objw[c])
+        {
+            if(c < 0x100)
+            {
+                Actor *a = am->get_actor((uint8)c);
+                if(c < 0xE0 || !a || a->get_obj_n() != 0x177 || (t->objw[c] & 0x3FF) != 0x177)
+                    why = "search: unsupported actor word change";
+            }
+            else if(!rec_obj[c] || (m->objw[c] & 0x3FF) != (t->objw[c] & 0x3FF))
+                why = "search: unsupported object word change";
+            words.push_back(std::make_pair(c,t->objw[c]));
+        }
     delete t;
     if(why)
         { stop(why); return -1; }
     U6Search::State s;
     s.m = m; s.flags1 = &tf[0]; s.flags2 = &tf[0x800]; s.flags3 = &tf[0x1400]; s.basetile = &basetile[0]; s.leader = l;
     U6Search::search(s, y, x, r, m->level);
+    std::set<int> assigned;
+    for(size_t i = 0; i < s.acts.size(); ++i)
+        if(s.acts[i].kind == U6Switch::ACT_OBJW) assigned.insert(s.acts[i].r);
+    for(size_t i = 0; i < words.size(); ++i)
+        if(words[i].first >= 0x100 && !assigned.count(words[i].first))
+        {
+            U6Combat::Act w = { U6Switch::ACT_OBJW, words[i].first, 0, 0, 0, words[i].second };
+            s.acts.push_back(w);
+        }
     for(size_t i = 0; i < s.moved.size(); i++)
         found->push_back(rec_obj[s.moved[i]]);
     *door = s.secret_door;
     attack_apply(s.acts, "search");
+    for(size_t i = 0; i < words.size() && shadow; ++i)
+        if(words[i].first < 0x100)
+        {
+            Actor *a = am->get_actor((uint8)words[i].first);
+            a->set_frame_n(words[i].second >> 10);
+            if(u6_objw_actor(a) != words[i].second)
+                stop("search: slime frame not taken by nuvie");
+        }
+    if(!shadow) return -1;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr,"U6OBJLIST search: selected %d square %u,%u moved %u words %u\n",l,x & 0xFFFF,y & 0xFFFF,
+                (unsigned)s.moved.size(),(unsigned)words.size());
     return s.searched ? 1 : 0;
 }
 

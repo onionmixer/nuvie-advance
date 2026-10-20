@@ -327,6 +327,8 @@ GUI_status InventoryWidget::MouseDown(int x, int y, int button)
     return GUI_PASS;
 
  Obj *obj = get_obj_at_location(x,y);
+ // [U6 orig] 0x15747: the command's X is the visible grid slot + 1, Y is FFFF.
+ MapCoord use_square(((y-objlist_offset_y)/16)*4+(x-objlist_offset_x)/16+1,0xFFFF);
  
  if(button == ACTION_BUTTON && event->get_mode() == MOVE_MODE
     && command_bar->get_selected_action() > 0) // Exclude attack mode too
@@ -338,7 +340,7 @@ GUI_status InventoryWidget::MouseDown(int x, int y, int button)
     && event->get_mode() == INPUT_MODE)
  {
     if(obj)
-       event->select_obj(obj); // the returned location
+       event->select_obj(obj, NULL, game_type == NUVIE_GAME_U6 ? &use_square : NULL);
     else
     {
        Game::get_game()->get_scroll()->display_string("nothing!\n");
@@ -353,6 +355,11 @@ GUI_status InventoryWidget::MouseDown(int x, int y, int button)
    {
     if(obj) // FIXME: duplicating code in DollWidget
       {
+       if(game_type == NUVIE_GAME_U6 && event->get_mode() == INPUT_MODE && event->get_last_mode() == USE_MODE)
+       {
+           event->select_view_obj(obj,actor,&use_square);
+           return GUI_YUM;
+       }
        // send to View
        if(callback_object->callback(INVSELECT_CB, this, obj) == GUI_PASS
           && button == DRAG_BUTTON)
@@ -464,10 +471,11 @@ GUI_status InventoryWidget::MouseUp(int x,int y,int button)
 
 		if(event->can_target_icon())
 		{
+			MapCoord square(0,0xFFFF); // [U6 orig] top container icon (0x15747)
 			if(is_showing_container() && event->get_last_mode() != PUSH_MODE)
-				event->select_obj((Obj *)container_obj, actor);
+				event->select_obj((Obj *)container_obj, actor, game_type == NUVIE_GAME_U6 ? &square : NULL);
 			else if(is_showing_container() && get_container()->get_engine_loc() == OBJ_LOC_CONT)
-				event->select_obj((Obj *)get_container()->parent, actor);
+				event->select_obj((Obj *)get_container()->parent, actor, game_type == NUVIE_GAME_U6 ? &square : NULL);
 			else
 				event->select_actor(actor);
 			 return GUI_YUM;
@@ -793,7 +801,8 @@ GUI_status InventoryWidget::MouseDouble(int x, int y, int button)
     if(!obj)
         return(MouseUp(x, y, button)); // probably hit an arrow
 
-    Game::get_game()->get_view_manager()->double_click_obj(obj);
+    MapCoord square(((y-area.y-objlist_offset_y)/16)*4+(x-area.x-objlist_offset_x)/16+1,0xFFFF);
+    Game::get_game()->get_view_manager()->double_click_obj(obj,game_type == NUVIE_GAME_U6 ? &square : NULL);
     return(GUI_PASS);
 }
 

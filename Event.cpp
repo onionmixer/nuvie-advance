@@ -38,6 +38,7 @@
 #include "U6Actor.h"
 #include "U6ObjList.h"
 #include "U6ObjListBridge.h"
+#include "U6Combat.h"
 #include "Weather.h"
 #include "SoundManager.h"
 #include "Converse.h"
@@ -503,7 +504,7 @@ void Event::request_input(CallBack *caller, void *user_data) {
 }
 
 // typically this will be coming from inventory
-bool Event::select_obj(Obj *obj, Actor *actor) {
+bool Event::select_obj(Obj *obj, Actor *actor, const MapCoord *use_square) {
   if (looking_at_spellbook && view_manager->get_spell_view() != NULL) {
     view_manager->get_spell_view()->close_look();
     return false;
@@ -514,6 +515,8 @@ bool Event::select_obj(Obj *obj, Actor *actor) {
   input.type = EVENTINPUT_OBJECT;
   input.obj = obj;
   input.actor = actor;
+  input.use_square_valid = use_square != NULL;
+  if (use_square) { input.use_x = use_square->x; input.use_y = use_square->y; }
   endAction(); // mode = prev_mode
   doAction();
   return true;
@@ -523,6 +526,7 @@ bool Event::select_actor(Actor *actor) {
   assert(mode == INPUT_MODE);
 
   input.type = EVENTINPUT_MAPCOORD;
+  input.use_square_valid = false;
   input.actor = actor;
   input.set_loc(actor->get_location());
   endAction(); // mode = prev_mode
@@ -535,6 +539,7 @@ bool Event::select_direction(sint16 rel_x, sint16 rel_y) {
   assert(input.get_direction == true);
 
   input.type = EVENTINPUT_MAPCOORD_DIR;
+  input.use_square_valid = false;
   input.set_loc(MapCoord(rel_x, rel_y));
   // assumes mapwindow cursor is at the location
   input.actor = map_window->get_actorAtCursor();
@@ -558,6 +563,7 @@ void Event::u6_dir_step(sint8 d, sint16 &dx, sint16 &dy) {
 
 // automatically converted to direction if requested
 bool Event::select_target(uint16 x, uint16 y, uint8 z, sint8 sub_x, sint8 sub_y) {
+  input.use_square_valid = false;
   // FIXME: is this even correct behavior?! if an arrow key is used, a direction
   // should be returned, but you can still select any target with the mouse
   // (which works, but then what's the point of using directions?)
@@ -1018,7 +1024,7 @@ bool Event::use_start() {
   return true;
 }
 
-bool Event::use(Obj *obj) {
+bool Event::use(Obj *obj, const MapCoord *use_square) {
   if (game->user_paused())
     return false;
   if (obj && obj->is_on_map() && map_window->tile_is_black(obj->x, obj->y, obj)) {
@@ -1049,9 +1055,20 @@ bool Event::use(Obj *obj) {
   bool passthrough = game->get_game_type() == NUVIE_GAME_U6
       && (obj->obj_n == OBJ_U6_V_PASSTHROUGH || obj->obj_n == OBJ_U6_H_PASSTHROUGH);
   bool map_container_passthrough = passthrough && obj->is_in_container() && !obj->is_in_inventory();
-  bool map_container_use = map_container_orb || map_container_passthrough;
+  bool map_container_crate = game->get_game_type() == NUVIE_GAME_U6
+      && (obj->obj_n == OBJ_U6_CRATE || obj->obj_n == OBJ_U6_BARREL)
+      && obj->is_in_container() && !obj->is_in_inventory();
+  bool map_container_use = map_container_orb || map_container_passthrough || map_container_crate;
   // [U6 orig] 0x35A3A/0x21B69: a map crank is not a door and skips the reach barrier; the adjacent range test still applies.
   bool map_crank = game->get_game_type() == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_CRANK && obj->is_on_map();
+  // [U6 orig] 0x21B69 returns false for BA/C0: crate/barrel Use skips the door-only reach predicate too.
+  bool map_crate = game->get_game_type() == NUVIE_GAME_U6 && obj->is_on_map()
+      && (obj->obj_n == OBJ_U6_CRATE || obj->obj_n == OBJ_U6_BARREL);
+  // [U6 orig] 0x359C1-0x359E3: Use range also reads B6AF/B6B1, with signed 16-bit abs and no map wrapping.
+  uint16 use_x = use_square ? use_square->x : obj->x, use_y = use_square ? use_square->y : obj->y;
+  bool out_of_use_range = map_crate
+      ? (U6Combat::abs16((int)use_x-player_loc.x) >= 2 || U6Combat::abs16((int)use_y-player_loc.y) >= 2)
+      : player_loc.distance(target) > 1;
   // [U6 orig] 0x35A3A/0x21B69: map vehicles also skip the door-only reach barrier.
   bool map_vehicle = game->get_game_type() == NUVIE_GAME_U6 && obj->is_on_map()
       && (obj->obj_n == OBJ_U6_SHIP || obj->obj_n == OBJ_U6_SKIFF || obj->obj_n == OBJ_U6_RAFT
@@ -1062,17 +1079,21 @@ bool Event::use(Obj *obj) {
     scroll->display_string("\nNot usable\n");
     DEBUG(0, LEVEL_DEBUGGING, "Object %d:%d\n", obj->obj_n, obj->frame_n);
   } else if (!obj->is_in_inventory() && !map_container_use && map_window->get_interface() == INTERFACE_NORMAL
-      && !game->get_script()->call_is_ranged_select(USE) && player->get_actor()->get_location().distance(target) > 1) {
+      && !game->get_script()->call_is_ranged_select(USE) && out_of_use_range) {
     scroll->display_string("\nOut of range!\n");
-    DEBUG(0, LEVEL_DEBUGGING, "distance to object: %d\n", player->get_actor()->get_location().distance(target));
+    if (map_crate)
+      DEBUG(0, LEVEL_DEBUGGING, "selected Use square out of range: %u,%u\n", use_x, use_y);
+    else
+      DEBUG(0, LEVEL_DEBUGGING, "distance to object: %d\n", player_loc.distance(target));
   } else if (!player->in_party_mode() && obj->is_in_inventory() && !obj->get_actor_holding_obj()->is_onscreen()) {
     scroll->display_string("\nNot on screen.\n");
-  } else if (!obj->is_in_inventory() && !map_container_use && !map_crank && !passthrough && !map_vehicle && !game->get_script()->call_is_ranged_select(USE)
+  } else if (!obj->is_in_inventory() && !map_container_use && !map_crank && !map_crate && !passthrough && !map_vehicle && !game->get_script()->call_is_ranged_select(USE)
       && !map_window->can_get_obj(player->get_actor(), obj) && player_loc != target) {
     scroll->display_string("\nCan't reach it\n");
   } else // Usable
   {
-    display_prompt = usecode->use_obj(obj, player->get_actor());
+    display_prompt = use_square ? usecode->use_obj_at(obj, player->get_actor(), use_square->x, use_square->y)
+                               : usecode->use_obj(obj, player->get_actor());
     player->subtract_movement_points(MOVE_COST_USE);
   }
 
@@ -1146,7 +1167,7 @@ bool Event::use(MapCoord coord) {
     bool visible_actor = actor && actor->is_visible();
 
     if (obj && (!visible_actor || !usecode->has_usecode(actor)))
-      return (use(obj));
+      return (use(obj, &coord));
     if (visible_actor) {
       return (use(actor, coord.x, coord.y));
     }
@@ -1238,9 +1259,11 @@ bool Event::search(Obj *obj) {
 
   // [U6 orig] Look's search 0x30031 with the shadow list (plan 105); otherwise nuvie's per-type search below
   if (game->get_game_type() == NUVIE_GAME_U6 && obj->get_engine_loc() == OBJ_LOC_MAP) {
+    bool active = U6ObjListBridge::get()->active();
     int rs = static_cast<U6UseCode *>(usecode)->u6_search(obj, target_loc.x, target_loc.y);
     if (rs >= 0)
       return (rs > 0);
+    if (active) return false; // a refused original search must not dump through native search
   }
 
   if (obj->get_engine_loc() == OBJ_LOC_MAP && player_loc.distance(target_loc) <= 1) {
@@ -4729,8 +4752,10 @@ void Event::doAction() {
 //          if(game->is_new_style()) // don't do this it wll crash when using containers inside a gump
 //            view_manager->close_all_gumps();
 
-        if (input.type == EVENTINPUT_OBJECT)
-          use(input.obj);
+        if (input.type == EVENTINPUT_OBJECT) {
+          MapCoord square(input.use_x, input.use_y);
+          use(input.obj, input.use_square_valid ? &square : NULL);
+        }
         else if (input.type == EVENTINPUT_MAPCOORD_DIR) {
           if (input.actor && input.actor->is_visible() && usecode->has_usecode(input.actor)) {
             MapCoord loc = game->get_player()->get_actor()->get_location();
@@ -5303,6 +5328,7 @@ void Event::set_mode(EventMode new_mode) {
     input.loc = 0;
     input.actor = 0;
     input.obj = 0;
+    input.use_square_valid = false;
   }
 }
 
@@ -5469,7 +5495,7 @@ bool Event::can_get_to_actor(Actor *actor, uint16 x, uint16 y) // need the exact
   return true;
 }
 
-bool Event::select_view_obj(Obj *obj, Actor *actor) {
+bool Event::select_view_obj(Obj *obj, Actor *actor, const MapCoord *use_square) {
   if ((last_mode == CAST_MODE || last_mode == SPELL_MODE)
       && !magic->is_waiting_for_obj() && !magic->is_waiting_for_inventory_obj())
     cancelAction();
@@ -5484,7 +5510,7 @@ bool Event::select_view_obj(Obj *obj, Actor *actor) {
       endAction(true);
       set_mode(MOVE_MODE);
     } else
-      select_obj(obj, actor);
+      select_obj(obj, actor, use_square);
   }
   return true;
 }

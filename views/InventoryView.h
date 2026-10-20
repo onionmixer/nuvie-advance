@@ -35,6 +35,7 @@ class Font;
 class Party;
 class DollWidget;
 class InventoryWidget;
+class MapCoord;
 
 class InventoryView : public View {
 
@@ -75,7 +76,7 @@ class InventoryView : public View {
  void moveCursorRelative(sint8 new_x, sint8 new_y);
  void moveCursorToButton(uint8 button_num = 0);
  void moveCursorToTop();
- bool select_obj(Obj *obj);
+ bool select_obj(Obj *obj, const MapCoord *use_square=NULL);
  void select_objAtCursor();
  Obj *get_objAtCursor();
  InventoryWidget *get_inventory_widget(){return(inventory_widget);};

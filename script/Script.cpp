@@ -42,6 +42,7 @@
 #include "PartyView.h"
 #include "InventoryWidget.h"
 #include "ContainerWidget.h"
+#include "ContainerWidgetGump.h"
 #include "DollWidget.h"
 #include "CommandBar.h"
 #include "MapWindow.h"
@@ -228,6 +229,7 @@ static int nscript_u6_test_use_key(lua_State *L);
 static int nscript_u6_test_window_open(lua_State *L);
 static int nscript_u6_object_damage(lua_State *L);
 static int nscript_u6_test_window_click(lua_State *L);
+static int nscript_u6_test_crate_select(lua_State *L);
 static int nscript_objlist_read1(lua_State *L);
 static int nscript_objlist_write1(lua_State *L);
 static int nscript_objlist_read2(lua_State *L);
@@ -684,6 +686,11 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_object_damage");
    lua_pushcfunction(L, nscript_u6_test_window_click);
    lua_setglobal(L, "u6_test_window_click");
+   if(getenv("U6_SELFTEST"))
+   {
+      lua_pushcfunction(L, nscript_u6_test_crate_select);
+      lua_setglobal(L, "u6_test_crate_select");
+   }
 
    lua_pushcfunction(L, nscript_objlist_read1);
    lua_setglobal(L, "objlist_read1");
@@ -2601,6 +2608,8 @@ static int nscript_container_remove_obj(lua_State *L)
 Call the old C++ usecode logic for a given object. (U6)
 @function Obj.use
 @tparam Obj obj Object to use
+@tparam[opt] int x Command selection X (U6 inventory: visible slot + 1)
+@tparam[opt] int y Command selection Y (U6 inventory: 65535); supply both coordinates
 @within Object
  */
 static int nscript_obj_use(lua_State *L)
@@ -2614,9 +2623,18 @@ static int nscript_obj_use(lua_State *L)
 
    obj = *s_obj;
 
+   bool square = lua_gettop(L) >= 2;
+   uint16 x = 0, y = 0;
+   if(square)
+   {
+      x = (uint16)luaL_checkinteger(L, 2);
+      y = (uint16)luaL_checkinteger(L, 3);
+   }
+
    if(obj)
    {
-      usecode->use_obj(obj, actor);
+      if(square) usecode->use_obj_at(obj, actor, x, y);
+      else usecode->use_obj(obj, actor);
    }
 
 
@@ -2980,6 +2998,87 @@ static int nscript_u6_test_window_click(lua_State *L)
 	lua_pushboolean(L, retained);
 	if(kind == "keyboard") lua_pushnil(L);
 	else lua_pushboolean(L, cleared);
+	return 4;
+}
+
+// 109h: real classic inventory handlers from a supplied window/cursor boundary, not SDL routing/drawing.
+// kind, shown container, visible slot (zero-based), scroll rows. Returns mode, valid selection X/Y.
+static int nscript_u6_test_crate_select(lua_State *L)
+{
+	Game *game = Game::get_game();
+	if(!getenv("U6_SELFTEST") || game->get_game_type() != NUVIE_GAME_U6) return 0;
+	std::string kind = luaL_checkstring(L,1);
+	Obj *shown = nscript_get_obj_from_args(L,2);
+	int slot = (int)luaL_checkinteger(L,3), scroll = (int)luaL_optinteger(L,4,0);
+	Event *event = game->get_event();
+	InventoryView *view = game->get_view_manager()->get_inventory_view();
+	InventoryWidget *widget = view->get_inventory_widget();
+	Actor *old_actor = widget->get_actor(); Obj *old_container = widget->get_container();
+	if(kind != "double" && event->get_mode() == MOVE_MODE) event->newAction(USE_MODE);
+	if(kind != "double" && event->get_mode() != INPUT_MODE) return luaL_error(L,"crate selection needs input mode");
+	game->get_view_manager()->set_inventory_mode(); // install/layout the real view before using pixel cursor positions
+	widget->set_actor(game->get_player()->get_actor()); widget->set_container(shown);
+	for(int i = 0; i < scroll; ++i) widget->down_arrow();
+	SDL_Rect area = widget->GetRect();
+	int x = area.x+8+16*(slot%4)+8, y = area.y+16+16*(slot/4)+8;
+	if(kind == "keyboard")
+	{
+		view->moveCursorToInventory(slot%4,slot/4);
+		view->moveCursorRelative(0,0); // refresh pixel cursor as the real arrow-key handler does
+		view->select_objAtCursor();
+	}
+	else if(kind == "top-keyboard")
+	{
+		view->moveCursorToTop(); view->select_objAtCursor();
+	}
+	else if(kind == "top-mouse") widget->MouseUp(area.x+40,area.y+8,1);
+	else if(kind == "mouse") widget->MouseDown(x,y,1);
+	else if(kind == "right")
+	{
+		CommandBar *bar = game->get_command_bar();
+		sint8 old = bar->get_selected_action();
+		bar->set_selected_action(7); // Use (the selected command already requested its target)
+		widget->MouseDown(x,y,3);
+		bar->set_selected_action(old);
+	}
+	else if(kind == "double") { widget->MouseDown(x,y,1); widget->MouseDouble(x,y,1); }
+	else if(kind == "gump")
+	{
+		struct TestWidget : ContainerWidget
+		{
+			TestWidget(Configuration *cfg) : ContainerWidget(cfg) {}
+			void click(Actor *a, Obj *c, int slot, int scroll)
+			{
+				actor = a; container_obj = c; cols = 3; rows = 4; row_offset = scroll;
+				MouseDown(area.x+16*(slot%cols)+8,area.y+16*(slot/cols)+8,1);
+			}
+		} gump(game->get_config());
+		gump.click(game->get_player()->get_actor(),shown,slot,scroll);
+	}
+	else if(kind == "gump-keyboard")
+	{
+		struct TestWidget : ContainerWidgetGump
+		{
+			TestWidget(Configuration *cfg) : ContainerWidgetGump(cfg) {}
+			void click(Actor *a, Obj *c, int slot, int scroll)
+			{
+				actor = a; container_obj = c; cols = 3; rows = 4; row_offset = scroll;
+				SDL_Keysym key; memset(&key,0,sizeof(key));
+				key.sym = SDLK_DOWN;
+				for(int i = 0; i < slot/cols; ++i) KeyDown(key);
+				key.sym = SDLK_RIGHT;
+				for(int i = 0; i < slot%cols; ++i) KeyDown(key);
+				key.sym = SDLK_RETURN; KeyDown(key);
+			}
+		} gump(game->get_config());
+		gump.click(game->get_player()->get_actor(),shown,slot,scroll);
+	}
+	else return luaL_error(L,"unknown crate selection kind");
+	lua_pushinteger(L,event->get_mode());
+	EventInput *input = event->get_input();
+	lua_pushboolean(L,input->use_square_valid);
+	lua_pushinteger(L,input->use_x); lua_pushinteger(L,input->use_y);
+	widget->set_actor(old_actor); widget->set_container(old_container);
 	return 4;
 }
 
@@ -3868,6 +3967,14 @@ static int nscript_u6_selftest_use(lua_State *L)
 	if(getenv("U6_SELFTEST") == NULL) return 0;
 	Event *event = Game::get_game()->get_event();
 	Obj *obj = nscript_get_obj_from_args(L, 1);
+	// Read arguments before visibility/reach/newAction call back into Lua on this same state.
+	bool square_valid = lua_gettop(L) >= 2;
+	MapCoord square(0,0);
+	if(square_valid)
+	{
+		square.x = (uint16)luaL_checkinteger(L,2);
+		square.y = (uint16)luaL_checkinteger(L,3);
+	}
 	MapWindow *window = Game::get_game()->get_map_window();
 	bool visible = obj && (!obj->is_on_map() || !window->tile_is_black(obj->x,obj->y,obj));
 	bool reachable = obj && window->can_get_obj(Game::get_game()->get_player()->get_actor(),obj);
@@ -3875,7 +3982,9 @@ static int nscript_u6_selftest_use(lua_State *L)
 	{
 		event->newAction(USE_MODE);
 		if(event->get_mode() == INPUT_MODE)
-			event->select_obj(obj, NULL);
+		{
+			event->select_obj(obj, NULL, square_valid ? &square : NULL);
+		}
 	}
 	lua_pushinteger(L, (int)event->get_mode());
 	lua_pushboolean(L, visible);

@@ -227,6 +227,14 @@ GUI_status ContainerWidget::MouseDown(int x, int y, int button)
     Obj *obj; // FIXME: duplicating code in DollWidget
     if((obj = get_obj_at_location(x,y)) != NULL)
       {
+       Event *event = Game::get_game()->get_event();
+       if(game_type == NUVIE_GAME_U6 && event->get_mode() == INPUT_MODE && event->get_last_mode() == USE_MODE)
+       {
+           // Nuvie gump extension: visible ordinal in this window's variable-width grid, no scroll offset.
+           MapCoord square((y/16)*cols+x/16+1,0xFFFF);
+           event->select_view_obj(obj,actor,&square);
+           return GUI_YUM; // Use can close this gump
+       }
        // send to View
        if(callback_object->callback(INVSELECT_CB, this, obj) == GUI_PASS
           && button == DRAG_BUTTON)
@@ -635,7 +643,8 @@ GUI_status ContainerWidget::MouseDouble(int x, int y, int button)
 //        return(GUI_YUM);
     if(!obj)
         return(MouseUp(x, y, button)); // probably hit an arrow
-    Game::get_game()->get_view_manager()->double_click_obj(obj);
+    MapCoord square(((y-area.y)/16)*cols+(x-area.x)/16+1,0xFFFF);
+    Game::get_game()->get_view_manager()->double_click_obj(obj,game_type == NUVIE_GAME_U6 ? &square : NULL);
     return(GUI_PASS);
 }
 

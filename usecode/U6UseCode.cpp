@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <cassert>
 #include <cstdio>
+#include <set>
 #include "nuvieDefs.h"
 #include "U6LList.h"
 #include "U6misc.h"
@@ -273,9 +274,117 @@ bool U6UseCode::use_obj(Obj *obj, Actor *actor)
       return UseCode::use_obj(obj, actor);
     }
 
+    if(actor == player->get_actor() && (obj->obj_n == OBJ_U6_CRATE || obj->obj_n == OBJ_U6_BARREL))
+        return u6_use_crate(obj, obj->is_on_map(), obj->x, obj->y);
+
     const U6ObjectType *type = get_object_type(obj->obj_n, obj->frame_n, USE_EVENT_USE);
     set_itemref(actor, items.actor2_ref);
     return(uc_event(type, USE_EVENT_USE, obj));
+}
+
+// [U6 orig] 0x35C73 reads B6AF/B6B1, not the object's anchor or its parent's map square.
+bool U6UseCode::use_obj_at(Obj *obj, Actor *actor, uint16 x, uint16 y)
+{
+    if(actor != player->get_actor() || (obj->obj_n != OBJ_U6_CRATE && obj->obj_n != OBJ_U6_BARREL)
+       || UseCode::has_usecode(obj, USE_EVENT_USE))
+        return use_obj(obj,actor);
+    return u6_use_crate(obj,true,x,y);
+}
+
+bool U6UseCode::u6_use_crate(Obj *obj, bool square_valid, uint16 x, uint16 y)
+{
+    // [U6 orig] 0x35C73: only frame 1 opens, no container trap or auto-unlock; search is attempted for every frame.
+    if(obj->frame_n == 1) obj->frame_n = 0;
+    else scroll->display_string("\nNot usable\n");
+    if(Game::get_game()->doubleclick_opens_containers())
+    {
+        game->get_view_manager()->open_container_view(obj); // explicit Nuvie UI extension
+        return true;
+    }
+    if(!square_valid)
+    {
+        fprintf(stderr,"U6 crate Use: held object requires an explicit command square\n");
+        return true;
+    }
+    bool active = U6ObjListBridge::get()->active();
+    if(u6_search(obj,x,y) >= 0 || active) return true; // an active failure must not enter native search
+
+    Actor *selected = player->get_actor();
+    if(U6Combat::abs16((int)x-selected->get_x()) >= 2 || U6Combat::abs16((int)y-selected->get_y()) >= 2)
+        return true;
+    uint16 tile = obj_manager->get_obj_tile_num(obj->obj_n) + obj->frame_n;
+    Tile *tt = game->get_tile_manager()->get_original_tile(tile);
+    if(tt->flags1 & 8) return true;
+    // The stock crate/barrel tiles have no flags3&10 at any frame. An altered ignored tile needs cover().
+    if(tt->flags3 & 0x10)
+    {
+        fprintf(stderr,"U6 crate Use: native ignored crate tile is unsupported\n");
+        return true;
+    }
+    if(obj->frame_n != 0)
+    {
+        scroll->display_string("\nSearching here, you find nothing.\n");
+        return true;
+    }
+    if(!obj->is_on_map())
+    {
+        // Native containers do not retain the original parent record + third packed position byte.
+        fprintf(stderr,"U6 crate Use: native held search has no original packed parent key\n");
+        return true;
+    }
+    std::vector<Obj *> direct, pending;
+    std::set<Obj *> seen;
+    for(U6Link *l = obj->container ? obj->container->start() : NULL; l; l = l->next)
+    {
+        Obj *child = (Obj *)l->data;
+        if(child->obj_n == 0x150 || child->obj_n == 0x151) continue;
+        if(child->obj_n == 0x4C)
+        {
+            fprintf(stderr,"U6 crate Use: original search does not terminate for 0x4C\n");
+            return true;
+        }
+        direct.push_back(child); pending.push_back(child);
+    }
+    while(!pending.empty())
+    {
+        Obj *o = pending.back(); pending.pop_back();
+        if(o->is_readied() || !seen.insert(o).second)
+        {
+            fprintf(stderr,"U6 crate Use: native contents have an unsupported link\n");
+            return true;
+        }
+        for(U6Link *l = o->container ? o->container->start() : NULL; l; l = l->next)
+            pending.push_back((Obj *)l->data);
+    }
+    for(int a = 0; a < 0x100; ++a)
+    {
+        std::list<Obj *> *body = actor_manager->get_actor((uint8)a)->get_surrounding_obj_list();
+        for(std::list<Obj *>::iterator i = body ? body->begin() : std::list<Obj *>::iterator(); body && i != body->end(); ++i)
+            if(seen.count(*i))
+            {
+                fprintf(stderr,"U6 crate Use: native contents are linked to an actor body\n");
+                return true;
+            }
+    }
+    // [U6 orig] 0x30215: current level, source's own raw X/Y, nonmerging direct children; charges/traps stay inside.
+    MapCoord where(obj->x,obj->y,selected->get_z());
+    scroll->display_string("\nSearching here, you find ");
+    bool plural = false;
+    for(size_t i = 0; i < direct.size(); ++i)
+    {
+        Obj *o = direct[i];
+        if(!obj_manager->moveto_map(o,where))
+        {
+            fprintf(stderr,"U6 crate Use: native relocation failed\n");
+            return true;
+        }
+        if(o->obj_n == 0x165) o->frame_n = 0;
+        else if(o->obj_n == 0x177) U6Actor::u6_slime_frames();
+        if(i) scroll->display_string(i+1 < direct.size() ? ", " : " and ");
+        scroll->display_string(u6_count_name(o,&plural));
+    }
+    scroll->display_string(direct.empty() ? "nothing.\n" : ".\n");
+    return true;
 }
 
 /* LOOK at object. Actor is the actor looking at the object. */
@@ -1038,8 +1147,7 @@ bool U6UseCode::use_container(Obj *obj, UseCodeEvent ev)
     if(ev == USE_EVENT_USE)
     {
         uint16 t = obj->obj_n;
-        if(t == OBJ_U6_SHIP || t == OBJ_U6_SKIFF || items.actor_ref != player->get_actor()
-           || ((t == OBJ_U6_CRATE || t == OBJ_U6_BARREL) && !obj->is_on_map()))
+        if(t == OBJ_U6_SHIP || t == OBJ_U6_SKIFF || items.actor_ref != player->get_actor())
             return use_container_nuvie(obj);
         bool view = Game::get_game()->doubleclick_opens_containers();
         if(t == OBJ_U6_CHEST)
@@ -1067,15 +1175,7 @@ bool U6UseCode::use_container(Obj *obj, UseCodeEvent ev)
         }
         if(t == OBJ_U6_CRATE || t == OBJ_U6_BARREL)
         {
-            // [U6 orig] 0x35C73: frame 1 -> 0 silently, any other frame "Not usable"; then always 0x30031(r, the command's
-            // square) - nuvie's container view instead when that option is on
-            if(obj->frame_n == 1)
-                obj->frame_n = 0;
-            else
-                scroll->display_string("\nNot usable\n");
-            if(view) game->get_view_manager()->open_container_view(obj);
-            else u6_search_any(obj, obj->x, obj->y);
-            return true;
+            return u6_use_crate(obj,obj->is_on_map(),obj->x,obj->y);
         }
         // [U6 orig] the other containers (bags, furniture, corpses, creatures) are not in Use's table (0x2F86E / cs:6467):
         // "Not usable" (a corpse is searched by Look); nuvie's container view stays as an option
@@ -1103,9 +1203,10 @@ bool U6UseCode::use_container(Obj *obj, UseCodeEvent ev)
     return(false);
 }
 
-/* nuvie's own Use of a container (before plan 106): the ships, crates / barrels held, other actors' Use */
+/* Legacy extension API: ships and explicit other-actor container Use. Player crates use 0x35C73. */
 bool U6UseCode::use_container_nuvie(Obj *obj)
 {
+    bool active = U6ObjListBridge::get()->active();
     if(is_locked_chest(obj) || is_magically_locked_chest(obj))
     {
         if(is_locked_chest(obj) && obj->quality != 0)
@@ -1139,7 +1240,7 @@ bool U6UseCode::use_container_nuvie(Obj *obj)
         	scroll->display_string("\nNot usable\n");
         	return true;
         }
-        else if(u6_search(obj, obj->x, obj->y) < 0) // [U6 orig] 0x30031 with the shadow list (plan 105)
+        else if(u6_search(obj, obj->x, obj->y) < 0 && !active) // initial active failures cannot use native search
         {
         	scroll->display_string("\nSearching here, you find ");
         	bool found_objects = search_obj(obj, items.actor_ref);
@@ -1152,7 +1253,8 @@ bool U6UseCode::use_container_nuvie(Obj *obj)
 /* [U6 orig] 0x30031 through the shadow list (plan 105), else nuvie's old search */
 void U6UseCode::u6_search_any(Obj *obj, uint16 x, uint16 y)
 {
-    if(u6_search(obj, x, y) < 0)
+    bool active = U6ObjListBridge::get()->active();
+    if(u6_search(obj, x, y) < 0 && !active)
     {
         scroll->display_string("\nSearching here, you find ");
         bool found_objects = search_obj(obj, items.actor_ref);

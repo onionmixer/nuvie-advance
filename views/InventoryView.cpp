@@ -623,11 +623,12 @@ void InventoryView::select_objAtCursor()
 
 	if(cursor_pos.area == INVAREA_TOP && event->can_target_icon())
 	{
+		MapCoord square(0,0xFFFF); // [U6 orig] 0x15747: top container icon
 		if(inventory_widget->is_showing_container() && event->get_last_mode() != PUSH_MODE)
-			select_obj((Obj *)inventory_widget->get_container());
+			select_obj((Obj *)inventory_widget->get_container(), &square);
 		else if(inventory_widget->is_showing_container()
 		        &&  inventory_widget->get_container()->get_engine_loc() == OBJ_LOC_CONT)
-			select_obj((Obj *)inventory_widget->get_container()->parent);
+			select_obj((Obj *)inventory_widget->get_container()->parent, &square);
 		else
 			event->select_actor(inventory_widget->get_actor());
 		return;
@@ -662,7 +663,11 @@ void InventoryView::select_objAtCursor()
     }
 
     if(cursor_pos.area == INVAREA_DOLL || cursor_pos.area == INVAREA_LIST)
-    	select_obj(obj); // do action with an object
+    {
+        // [U6 orig] 0x15747/0x1E4B7: visible slot, not the scroll-adjusted object index.
+        MapCoord square(cursor_pos.y * 4 + cursor_pos.x + 1,0xFFFF);
+        select_obj(obj, cursor_pos.area == INVAREA_LIST ? &square : NULL);
+    }
 }
 
 
@@ -670,7 +675,7 @@ void InventoryView::select_objAtCursor()
  * Returns true if the object was "used". The caller is free to handle the
  * object if false is returned.
  */
-bool InventoryView::select_obj(Obj *obj)
+bool InventoryView::select_obj(Obj *obj, const MapCoord *use_square)
 {
     Event *event = Game::get_game()->get_event();
     switch(event->get_mode())
@@ -710,7 +715,7 @@ bool InventoryView::select_obj(Obj *obj)
             event->cancelAction();
             return false;
         default:
-            event->select_view_obj(obj, inventory_widget->get_actor());
+            event->select_view_obj(obj, inventory_widget->get_actor(), use_square);
             return true;
     }
     return false;

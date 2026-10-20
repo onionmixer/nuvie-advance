@@ -27,6 +27,7 @@
 #include "ContainerWidgetGump.h"
 #include "Keys.h"
 #include "ViewManager.h"
+#include "Event.h"
 
 
 static const Tile gump_empty_tile = {
@@ -200,6 +201,15 @@ GUI_status ContainerWidgetGump::KeyDown(SDL_Keysym key)
 	        	selected_obj = get_obj_at_location(cursor_x * 16,cursor_y * 16);
 	        	if(selected_obj)
 	        	{
+				Event *event = Game::get_game()->get_event();
+				if(game_type == NUVIE_GAME_U6 && event->get_mode() == INPUT_MODE && event->get_last_mode() == USE_MODE)
+				{
+					MapCoord square(cursor_y*cols+cursor_x+1,0xFFFF);
+					Obj *obj = selected_obj;
+					selected_obj = ready_obj = NULL;
+					event->select_view_obj(obj,actor,&square);
+					return GUI_YUM;
+				}
 	        		try_click();
 	        	}
 	        	break;

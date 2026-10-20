@@ -103,11 +103,13 @@ struct EventInput_s
         std::string *str; // ???
 //    };
     void set_loc(MapCoord c);
-    EventInput_s() : loc(0), str(0), obj(0), actor(0), get_direction(false), get_text(false), target_init(0), select_from_inventory(false), select_range(0) { spell_num = 0; type = 0; }
+    EventInput_s() : loc(0), str(0), obj(0), actor(0), use_square_valid(false), use_x(0), use_y(0), get_direction(false), get_text(false), target_init(0), select_from_inventory(false), select_range(0) { spell_num = 0; type = 0; }
     ~EventInput_s();
 
     Obj *obj; // top object at loc (or object from inventory)
     Actor *actor; // actor at loc
+    bool use_square_valid; // [U6 orig] command selection XY; FFFF is a valid inventory coordinate
+    uint16 use_x, use_y;
     bool get_direction; // if true, entering directions selects a target
     bool get_text; // if true, the MsgScroll is polled for text input
     MapCoord *target_init; // where MapWindow cursor is centered when targeting
@@ -230,8 +232,8 @@ friend class Magic; // FIXME
  void cancelAction();
  void endAction(bool prompt = false);
 // Send input back to Event, performing an action for the current mode.
- bool select_obj(Obj *obj, Actor *actor=NULL);
- bool select_view_obj(Obj *obj, Actor *actor);
+ bool select_obj(Obj *obj, Actor *actor=NULL, const MapCoord *use_square=NULL);
+ bool select_view_obj(Obj *obj, Actor *actor, const MapCoord *use_square=NULL);
  bool select_actor(Actor *actor);
  bool select_direction(sint16 rel_x, sint16 rel_y);
  bool select_target(uint16 x, uint16 y, uint8 z=0, sint8 sub_x = -1, sint8 sub_y = -1); // sub: the mouse pixel inside the square (plan 38)
@@ -251,7 +253,7 @@ friend class Magic; // FIXME
  bool use_start();
  bool use(sint16 rel_x, sint16 rel_y);
  bool use(MapCoord coord);
- bool use(Obj *obj);
+ bool use(Obj *obj, const MapCoord *use_square=NULL);
  bool use(Actor *actor, uint16 x, uint16 y);
 
  bool get_start();

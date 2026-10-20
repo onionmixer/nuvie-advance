@@ -36,6 +36,7 @@ class Player;
 class Font;
 class Actor;
 class Obj;
+class MapCoord;
 
 class View;
 class PartyView;
@@ -130,7 +131,7 @@ class ViewManager
  bool gumps_are_active() { return !gumps.empty(); }
 
  bool set_current_view(View *view);
- void double_click_obj(Obj *obj);
+ void double_click_obj(Obj *obj, const MapCoord *use_square=NULL);
  unsigned int get_display_weight(float weight);
 
 // custom doll functions shared between DollWidget and DollViewGump

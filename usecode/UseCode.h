@@ -187,6 +187,8 @@ private:
  bool use_obj(Obj *obj, Obj *src_obj = NULL) { return(use_obj(obj, player->get_actor())); } // ??
 
  virtual bool use_obj(Obj *obj, Actor *actor);
+ // [U6 orig] 0x35C73 uses the command's square, including inventory X / FFFF.
+ virtual bool use_obj_at(Obj *obj, Actor *actor, uint16 x, uint16 y) { return use_obj(obj, actor); }
  virtual bool look_obj(Obj *obj, Actor *actor)   { return(false); }
  virtual bool pass_obj(Obj *obj, Actor *actor, uint16 x, uint16 y) { return(false); }
  virtual bool search_obj(Obj *obj, Actor *actor) { return(false); }

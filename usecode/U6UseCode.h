@@ -73,6 +73,8 @@ class U6UseCode: public UseCode, public CallBack
  ~U6UseCode();
 
  bool use_obj(Obj *obj, Actor *actor);
+ bool use_obj_at(Obj *obj, Actor *actor, uint16 x, uint16 y);
+ bool u6_use_crate(Obj *obj, bool square_valid, uint16 x, uint16 y);
  bool look_obj(Obj *obj, Actor *actor);
  bool pass_obj(Obj *obj, Actor *actor, uint16 x, uint16 y);
  bool search_obj(Obj *obj, Actor *actor);
@@ -80,8 +82,8 @@ class U6UseCode: public UseCode, public CallBack
  bool u6_trap(Obj *obj, Actor *viewer = NULL, bool strict = false);   // [U6 orig] 0x31F33 (plan 106; viewer: in a window, plan 109)
  bool u6_object_damage(Obj *obj, int amount);   // [U6 orig] 0x2C2E5's ordinary object branch (plan 109d)
  void u6_search_any(Obj *obj, uint16 x, uint16 y); // 0x30031 with the shadow list, else nuvie's search
- bool use_container_nuvie(Obj *obj);
- bool u6_dismount_square(Actor *rider, uint16 *x, uint16 *y); // [U6 orig] 0x34C80's square (plan 108, no shadow)          // nuvie's container Use (ships, held crates, other actors)
+ bool use_container_nuvie(Obj *obj); // legacy other-actor / ship extension API
+ bool u6_dismount_square(Actor *rider, uint16 *x, uint16 *y); // [U6 orig] 0x34C80's square (plan 108, no shadow)
  bool u6_use_key(Obj *k, Obj *t);              // [U6 orig] 0x3241E after the target (plan 109)
  void u6_dismount(Actor *rider, bool player_worktype); // [U6 orig] 0x34C80 (plans 108, 108b)
  void u6_party_dismount();                      // [U6 orig] 0x183B2's rider loop (plan 107c)
