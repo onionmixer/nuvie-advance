@@ -581,8 +581,15 @@ void ContainerWidget::try_click()
 		{
 			if(!selected_obj)
 				return;
-			bool locked_chest = (usecode->is_chest(selected_obj) && selected_obj->frame_n > 1);
-			if(usecode->is_container(selected_obj) && !locked_chest)
+			bool locked_chest = usecode->is_chest(selected_obj)
+				&& (game_type == NUVIE_GAME_U6 ? (selected_obj->frame_n & 2) != 0 : selected_obj->frame_n > 1);
+			if(game_type == NUVIE_GAME_U6 && locked_chest)
+			{
+				// [U6 orig] 0x15B90: retain the container and do not attempt to ready a locked chest.
+				Game::get_game()->get_scroll()->display_string("It's locked.\n\n");
+				Game::get_game()->get_scroll()->display_prompt();
+			}
+			else if(usecode->is_container(selected_obj) && !locked_chest)
 			{
 				row_offset = 0;
 				container_obj = selected_obj;

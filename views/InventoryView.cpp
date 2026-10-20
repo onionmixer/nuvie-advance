@@ -33,6 +33,7 @@
 #include "Font.h"
 #include "Actor.h"
 #include "Event.h"
+#include "MsgScroll.h"
 #include "MapWindow.h"
 #include "UseCode.h"
 #include "ViewManager.h"
@@ -679,9 +680,22 @@ bool InventoryView::select_obj(Obj *obj)
         {
             if(!obj)
                 break;
-            bool locked_chest = (Game::get_game()->get_usecode()->is_chest(obj) && obj->frame_n > 1);
-            if(Game::get_game()->get_usecode()->is_container(obj) && !locked_chest)
+            UseCode *usecode = Game::get_game()->get_usecode();
+            bool u6 = Game::get_game()->get_game_type() == NUVIE_GAME_U6;
+            bool locked_chest = usecode->is_chest(obj) && (u6 ? (obj->frame_n & 2) != 0 : obj->frame_n > 1);
+            if(u6 && locked_chest)
+            {
+                // [U6 orig] 0x1595D: keyboard selection shares the window's locked-chest branch.
+                Game::get_game()->get_scroll()->display_string("It's locked.\n\n");
+                Game::get_game()->get_scroll()->display_prompt();
+                return true;
+            }
+            if(usecode->is_container(obj) && !locked_chest)
+            {
                 inventory_widget->set_container(obj);
+                if(u6 && usecode->is_chest(obj) && obj->frame_n == 1)
+                    usecode->window_open_trap(obj, inventory_widget->get_actor());
+            }
             else
             {
                 if(obj->is_readied())

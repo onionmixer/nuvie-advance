@@ -3969,7 +3969,7 @@ void U6UseCode::light_torch(Obj *obj)
 }
 
 /* [U6 orig] plan 109: a chest opened in an inventory / container window (0x1595D): frame & 2 (locked) is not opened
- * (the windows' frame > 1 check), frame 1 with a direct trap 0x151 / 0x16 sets it off (0x31F33 with the viewed party
+ * (the windows' frame & 2 check), frame 1 with a direct trap 0x151 / 0x16 sets it off (0x31F33 with the viewed party
  * member), the chest's frame and contents stay; frame 0 sets nothing off. */
 bool U6UseCode::window_open_trap(Obj *container_obj, Actor *viewer)
 {

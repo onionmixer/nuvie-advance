@@ -41,6 +41,7 @@
 #include "InventoryView.h"
 #include "PartyView.h"
 #include "InventoryWidget.h"
+#include "ContainerWidget.h"
 #include "DollWidget.h"
 #include "CommandBar.h"
 #include "MapWindow.h"
@@ -224,6 +225,7 @@ static int nscript_u6_test_player_step(lua_State *L);
 static int nscript_u6_test_use_actor(lua_State *L);
 static int nscript_u6_test_use_key(lua_State *L);
 static int nscript_u6_test_window_open(lua_State *L);
+static int nscript_u6_test_window_click(lua_State *L);
 static int nscript_objlist_read1(lua_State *L);
 static int nscript_objlist_write1(lua_State *L);
 static int nscript_objlist_read2(lua_State *L);
@@ -676,6 +678,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_test_window_open);
    lua_setglobal(L, "u6_test_window_open");
+   lua_pushcfunction(L, nscript_u6_test_window_click);
+   lua_setglobal(L, "u6_test_window_click");
 
    lua_pushcfunction(L, nscript_objlist_read1);
    lua_setglobal(L, "objlist_read1");
@@ -2889,6 +2893,66 @@ static int nscript_u6_test_window_open(lua_State *L)
 		return 0;
 	lua_pushboolean(L, Game::get_game()->get_usecode()->window_open_trap(c, a));
 	return 1;
+}
+
+/* U6_SELFTEST only: inject the selection boundary, then run the real widget or keyboard handler (plan 109c).
+ * Returns opened, mode, original-container retained, and widget selection cleared (nil for keyboard).
+ * No mouse routing or drawing is simulated. */
+static int nscript_u6_test_window_click(lua_State *L)
+{
+	Game *game = Game::get_game();
+	if(getenv("U6_SELFTEST") == NULL || game->get_game_type() != NUVIE_GAME_U6) return 0;
+	Obj *obj = nscript_get_obj_from_args(L, 1);
+	Actor *actor = nscript_get_actor_from_args(L, 2);
+	Obj *shown = lua_isnoneornil(L, 3) ? NULL : nscript_get_obj_from_args(L, 3);
+	std::string kind = luaL_checkstring(L, 4);
+	if(!obj || !actor) return 0;
+	bool opened = false, retained = false, cleared = false;
+	if(kind == "keyboard")
+	{
+		InventoryView *view = game->get_view_manager()->get_inventory_view();
+		InventoryWidget *widget = view->get_inventory_widget();
+		Actor *old_actor = widget->get_actor(); Obj *old_container = widget->get_container();
+		widget->set_actor(actor); widget->set_container(shown);
+		view->select_obj(obj);
+		opened = widget->get_container() == obj;
+		retained = widget->get_container() == shown;
+		widget->set_actor(old_actor); widget->set_container(old_container);
+	}
+	else if(kind == "inventory")
+	{
+		struct TestWidget : InventoryWidget
+		{
+			TestWidget(Configuration *cfg) : InventoryWidget(cfg) {}
+			bool click(Obj *o, Actor *a, Obj *shown, bool &retained, bool &cleared)
+			{
+				actor = a; container_obj = shown; selected_obj = o; try_click();
+				retained = container_obj == shown; cleared = selected_obj == NULL && ready_obj == NULL;
+				return container_obj == o;
+			}
+		} widget(game->get_config());
+		opened = widget.click(obj,actor,shown,retained,cleared);
+	}
+	else if(kind == "container")
+	{
+		struct TestWidget : ContainerWidget
+		{
+			TestWidget(Configuration *cfg) : ContainerWidget(cfg) {}
+			bool click(Obj *o, Actor *a, Obj *shown, bool &retained, bool &cleared)
+			{
+				actor = a; container_obj = shown; selected_obj = o; try_click();
+				retained = container_obj == shown; cleared = selected_obj == NULL && ready_obj == NULL;
+				return container_obj == o;
+			}
+		} widget(game->get_config());
+		opened = widget.click(obj,actor,shown,retained,cleared);
+	}
+	lua_pushboolean(L, opened);
+	lua_pushinteger(L, (int)game->get_event()->get_mode());
+	lua_pushboolean(L, retained);
+	if(kind == "keyboard") lua_pushnil(L);
+	else lua_pushboolean(L, cleared);
+	return 4;
 }
 
 static int nscript_objlist_seek(lua_State *L)

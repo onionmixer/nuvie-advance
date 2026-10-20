@@ -751,9 +751,16 @@ void InventoryWidget::try_click()
 		selected_obj = ready_obj;
 	if(!selected_obj)
 		return;
-	bool locked_chest = (usecode->is_chest(selected_obj) && selected_obj->frame_n > 1);
+	bool locked_chest = usecode->is_chest(selected_obj)
+		&& (game_type == NUVIE_GAME_U6 ? (selected_obj->frame_n & 2) != 0 : selected_obj->frame_n > 1);
 	if(event->get_mode() == ATTACK_MODE)
 		event->cancelAction();
+	else if(game_type == NUVIE_GAME_U6 && locked_chest)
+	{
+		// [U6 orig] 0x1595D / 0x15B90: refuse without readying or changing the displayed container.
+		Game::get_game()->get_scroll()->display_string("It's locked.\n\n");
+		Game::get_game()->get_scroll()->display_prompt();
+	}
 	else if(usecode->is_container(selected_obj) && !locked_chest) // open up the container.
 	{
 		container_obj = selected_obj;
