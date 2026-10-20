@@ -987,11 +987,11 @@ void Party::walk(Obj *moongate, MapCoord *teleport, uint32 step_delay)
 
 /* Automatically walk (timed) to vehicle. (step_delay 0 = default speed)
  */
-void Party::enter_vehicle(Obj *ship_obj, uint32 step_delay)
+bool Party::enter_vehicle(Obj *ship_obj, uint32 step_delay)
 {
     MapCoord walkto(ship_obj->x, ship_obj->y, ship_obj->z);
 
-    dismount_from_horses();
+    if(!dismount_from_horses()) return false;
 
     if(step_delay)
         new TimedPartyMoveToVehicle(&walkto, ship_obj, step_delay);
@@ -1003,6 +1003,7 @@ void Party::enter_vehicle(Obj *ship_obj, uint32 step_delay)
     // view will snap back to player after everyone has moved
     game->get_player()->set_mapwindow_centered(false);
     autowalk = true;
+    return true;
 }
 
 void Party::exit_vehicle(uint16 x, uint16 y, uint16 z)
@@ -1056,7 +1057,7 @@ void Party::stop_walking(bool force_music_change)
         update_music();
 }
 
-void Party::dismount_from_horses()
+bool Party::dismount_from_horses()
 {
  UseCode *usecode = Game::get_game()->get_usecode();
 
@@ -1064,13 +1065,18 @@ void Party::dismount_from_horses()
    {
     if(member[m].actor->obj_n == OBJ_U6_HORSE_WITH_RIDER)
       {
+       if(game->get_game_type() == NUVIE_GAME_U6)
+       {
+         if(!static_cast<U6UseCode *>(usecode)->u6_dismount(member[m].actor)) return false;
+         continue;
+       }
        Obj *my_obj = member[m].actor->make_obj();
        usecode->use_obj(my_obj, member[m].actor);
        delete_obj(my_obj);
       }
    }
 
- return;
+ return true;
 }
 
 Actor *Party::get_slowest_actor()

@@ -191,8 +191,9 @@ public:
     // the horse's square (has_room false: "No room!", no horse); false: not handled (no shadow, or stopped).
     bool horse_mount(Actor *rider, Actor *horse);
     void horse_mount_end(Actor *rider);
-    bool horse_dismount(Actor *rider, int word, uint16 *hx, uint16 *hy, bool *has_room, bool *rear_missing);
-    void horse_dismount_end(Actor *rider, Actor *horse);
+    bool horse_dismount_ready(Actor *rider, Obj **rear, uint8 *level);
+    bool horse_dismount(Actor *rider, Obj *rear, int word, uint16 *hx, uint16 *hy, bool *has_room, bool *rear_missing);
+    bool horse_dismount_end(Actor *rider, Actor *horse);
     // [U6 orig] plan 109: a lockpick breaking in 0x3241E - its count byte 1: 0x1AC65 (its records go to its parent),
     // else the count byte - 1 (0 wraps to 255, the quality byte kept); made on the model and nuvie. -1: not handled
     // (no shadow, or stopped - nothing changed), 0: count lowered, 1: deleted
@@ -359,6 +360,7 @@ private:
     int hm_body;                                         // mount: the back record; dismount: the deleted back record
     Obj *hm_old_body;                                    // mount: the horse's body object nuvie deletes
     int hd_horse, hd_body;                               // dismount: the model's new horse and its body record
+    bool hd_no_room;                                     // adopted constructor belongs to an already deleted transient
     std::vector<Obj *> hm_destroyed;
     void unbind_obj(Obj *o) { std::map<Obj *, int>::iterator it = obj_rec.find(o); if(it != obj_rec.end()) { if(rec_obj[it->second] == o) rec_obj[it->second] = NULL; obj_rec.erase(it); } }
 };

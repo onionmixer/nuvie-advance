@@ -164,7 +164,7 @@ bool ActorManager::load(NuvieIO *objlist)
 
     actors[i]->frame_n = (b2 & 0xfc) >> 2;
     actors[i]->direction = actors[i]->frame_n / 4;
-    if(actors[i]->obj_n == 0) //Hack to get rid of Exodus.
+    if(actors[i]->obj_n == 0 && game_type != NUVIE_GAME_U6) // U6 free records retain their original XYZ payload.
     {
     	actors[i]->x = 0;
     	actors[i]->y = 0;
@@ -391,7 +391,11 @@ bool ActorManager::load(NuvieIO *objlist)
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
    {
-    actors[i]->set_worktype(objlist->read1(), true);
+    uint8 wt = objlist->read1();
+    if(game_type == NUVIE_GAME_U6)
+      static_cast<U6Actor *>(actors[i])->u6_load_worktype(wt);
+    else
+      actors[i]->set_worktype(wt, true);
    }
 
  //cleanup party actor if not currently set as the player.
@@ -969,9 +973,12 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
    // [U6 orig] 0x1AA00 writes the record flags 0x21 (0x20 = temporary: the cleanup 0x1AE6A tests it)
    actor->obj_flags = (Game::get_game()->get_game_type() == NUVIE_GAME_U6) ? 0x21 : 0;
    actor->status_flags = 0;
-   actor->talk_flags = 0;
-   actor->movement_flags = 0;
-   actor->combat_target = actor->id_n; // no combat target (self)
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+   {
+     actor->talk_flags = 0;
+     actor->movement_flags = 0;
+     actor->combat_target = actor->id_n; // no combat target (self)
+   } // U6 1AA00/363E9 keeps these three bytes of the reused actor slot.
    actor->alignment = ACTOR_ALIGNMENT_NEUTRAL;
 
    U6ObjListBridge::get()->construct_begin(actor, from_egg); // [U6 orig] 0x363E9 (shadow list model, plan 28 2a-3a)
@@ -1000,6 +1007,28 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
  if(new_actor)
   *new_actor = NULL;
  return false;
+}
+
+int ActorManager::u6_next_free_actor() const
+{
+ for(std::list<uint8>::const_iterator i = u6_temp_free.begin(); i != u6_temp_free.end(); ++i)
+   if(actors[*i]->obj_n == 0) return *i;
+ return -1;
+}
+
+bool ActorManager::u6_discard_dismount_horse(Actor *a)
+{
+ if(!a || a->id_n < 0xE0 || a->obj_n != OBJ_U6_HORSE || a->get_surrounding_obj_list()
+    || (a->get_inventory_list() && a->get_inventory_list()->start())) return false;
+ for(int i=0; i<ACTOR_MAX_READIED_OBJECTS; ++i)
+   if(a->inventory_get_readied_object(i)) return false;
+ U6ObjListBridge::get()->hook_actor_free();
+ u6_temp_free.remove(a->id_n);
+ u6_temp_free.push_front(a->id_n);
+ a->obj_n = 0;
+ a->frame_n = 0;
+ a->hide(); // 0x1AC65 leaves WT/MPTS/status/HP/position/statistics/raw saved word intact
+ return true;
 }
 
 inline Actor *ActorManager::find_free_temp_actor()

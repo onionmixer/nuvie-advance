@@ -4,6 +4,7 @@
   if actor == nil then return end
   
   local ret = spell_put_actor_to_sleep(caster,actor)
+  if ret == false then return end
   
   if ret == 1 then
   		magic_failed()

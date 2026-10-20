@@ -34,6 +34,7 @@
 #include "ViewManager.h"
 #include "Converse.h"
 #include "UseCode.h"
+#include "U6UseCode.h"
 #include "PortraitView.h"
 #include "U6ObjListBridge.h"
 
@@ -145,6 +146,7 @@ static int nscript_actor_u6_attack_spend(lua_State *L);
 static int nscript_actor_u6_attack_destroy(lua_State *L);
 static int nscript_actor_u6_has_ammo(lua_State *L);
 static int nscript_actor_u6_dies(lua_State *L);
+static int nscript_actor_u6_dismount(lua_State *L);
 static int nscript_actor_u6_restore_word(lua_State *L);
 static int nscript_actor_u6_hit(lua_State *L);
 static int nscript_actor_u6_set_worktype(lua_State *L);
@@ -195,6 +197,7 @@ static const struct luaL_Reg nscript_actorlib_f[] =
    { "u6_attack_destroy", nscript_actor_u6_attack_destroy },
    { "u6_has_ammo", nscript_actor_u6_has_ammo },
    { "u6_dies", nscript_actor_u6_dies },
+   { "u6_dismount", nscript_actor_u6_dismount },
    { "u6_restore_word", nscript_actor_u6_restore_word },
    { "u6_hit", nscript_actor_u6_hit },
    { "u6_set_worktype", nscript_actor_u6_set_worktype },
@@ -1749,7 +1752,8 @@ static int nscript_actor_u6_has_ammo(lua_State *L)
 actor's things, the actor kept hidden or deleted) in the original order
 @function Actor.u6_dies
 @tparam Actor actor
-@treturn bool false: a type / case not translated yet (the caller keeps its old path)
+@treturn bool translated successfully
+@treturn bool refused: stop the caller; false/false alone permits the old unsupported path
 @within Actor
  */
 static int nscript_actor_u6_dies(lua_State *L)
@@ -1757,7 +1761,19 @@ static int nscript_actor_u6_dies(lua_State *L)
    Actor *actor = nscript_get_actor_from_args(L);
    if(actor == NULL || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
       return 0;
-   lua_pushboolean(L, static_cast<U6Actor *>(actor)->u6_dies());
+   bool refused = false;
+   bool ok = static_cast<U6Actor *>(actor)->u6_dies(&refused);
+   lua_pushboolean(L, ok);
+   lua_pushboolean(L, refused); // distinguish a refused translated prefix from the old unsupported/native path
+   return 2;
+}
+
+static int nscript_actor_u6_dismount(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   bool ok = actor && Game::get_game()->get_game_type() == NUVIE_GAME_U6
+       && static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_dismount(actor);
+   lua_pushboolean(L, ok);
    return 1;
 }
 

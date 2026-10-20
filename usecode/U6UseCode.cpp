@@ -936,7 +936,7 @@ bool U6UseCode::use_ladder(Obj *obj, UseCodeEvent ev)
     z = obj->z - 1;
    }
 
- party->dismount_from_horses();
+ if(!party->dismount_from_horses()) return true;
  // [U6 orig] level change 0x186DE:8: party-mode reset 0x2B1AC only while in combat
  if(party->is_in_combat_mode())
    party->u6_party_mode_reset();
@@ -2763,13 +2763,12 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  // walk to vehicle if necessary
  // [U6 orig] plan 107c: with the shadow list as the original's 0x2722E - the riders get off first (0x183B2's first
  // loop, 0x34C80) and the gathering walks the party there at once on the model (U6Gather.h), no timed walk
- if(U6ObjListBridge::get()->active())
-    u6_party_dismount();
+ if(!u6_party_dismount()) return true;
  if(original_active && !U6ObjListBridge::get()->active()) return true;
  if(!original_active && !u6_vehicle_cargo(obj,MapCoord(obj->x,obj->y,obj->z),false)) return true;
  if(!U6ObjListBridge::get()->active() && !party->is_at(obj->x, obj->y, obj->z))
    {
-    party->enter_vehicle(obj);
+    if(!party->enter_vehicle(obj)) return true;
     return(true); // display prompt
    }
 
@@ -3234,13 +3233,12 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
  // walk to vehicle if necessary
  // [U6 orig] plan 107c: with the shadow list as the original's 0x2722E - the riders get off first (0x183B2's first
  // loop, 0x34C80) and the gathering walks the party there at once on the model (U6Gather.h), no timed walk
- if(U6ObjListBridge::get()->active())
-    u6_party_dismount();
+ if(!u6_party_dismount()) return true;
  if(original_active && !U6ObjListBridge::get()->active()) return true;
  if(!original_active && !u6_vehicle_cargo(obj,MapCoord(obj->x,obj->y,obj->z),false)) return true;
  if(!U6ObjListBridge::get()->active() && !party->is_at(obj->x, obj->y, obj->z))
    {
-    party->enter_vehicle(obj);
+    if(!party->enter_vehicle(obj)) return true;
     return(true); // display prompt
    }
 
@@ -3417,7 +3415,7 @@ bool U6UseCode::use_horse(Obj *obj, UseCodeEvent ev)
  //Add a temporary horse actor onto the map.
  if(obj->obj_n == OBJ_U6_HORSE_WITH_RIDER)
    {
-    u6_dismount(actor, actor == player_actor);
+    u6_dismount(actor);
     return true;
    }
  actor_obj = actor->make_obj();
@@ -3466,61 +3464,87 @@ void U6UseCode::u6_consume(Obj *obj, int rule)
 }
 
 /* [U6 orig] 0x183B2's first loop (plan 107c): every party member riding a horse gets off (0x34C80), roster order */
-void U6UseCode::u6_party_dismount()
+bool U6UseCode::u6_party_dismount()
 {
     for(int i = 0; i < party->get_party_size(); i++)
     {
         Actor *a = party->get_actor(i);
         if(a && a->get_obj_n() == OBJ_U6_HORSE_WITH_RIDER)
-            u6_dismount(a, a == player->get_actor());
+            if(!u6_dismount(a)) return false;
     }
+    return true;
 }
 
 /* [U6 orig] 0x34C80 (plan 108; plan 108b: also from the death look 0x2B5A4): the rider's word is 0x19533(base type,
  * movement flags & 7); the horse is made by 0x363E9 at 0,0 and moved to the first square of the 3x3 around the rider
  * (x outer, y inner, no centre) where 0x25D7F lets it stand, else "No room!" and no horse. With the shadow list the
  * model chooses the square. The 0x12C6C at its end (the idle pass and the redraw) is not made here. */
-void U6UseCode::u6_dismount(Actor *actor, bool player_worktype)
+bool U6UseCode::u6_dismount(Actor *actor)
 {
+    if(!actor || actor->get_obj_n() != OBJ_U6_HORSE_WITH_RIDER) return false;
     U6ObjListBridge *bridge = U6ObjListBridge::get();
-    Obj *actor_obj = actor->make_obj();
-    uint16 base = actor->get_u6_saved_word() & 0x3FF; // 0x34CDE reads the saved word, not nuvie's canonical base type
+    bool active = bridge->active(); unsigned generation = bridge->generation();
+    Obj *rear = NULL;
+    uint8 hz = 0;
+    if(!bridge->horse_dismount_ready(actor,&rear,&hz)) return false;
+    uint16 base = actor->get_u6_saved_word() & 0x3FF;
     uint8 frame = U6Horse::frame_of(base, actor->get_movement_flags() & 7);
-    uint16 hx = actor_obj->x, hy = actor_obj->y;
-    uint8 hz = actor_obj->z;
+    uint16 hx = actor->get_x(), hy = actor->get_y();
     bool room = true, rear_missing = false;
-    bool tr = bridge->horse_dismount(actor, base | (frame << 10), &hx, &hy, &room, &rear_missing);
-    if(!tr)
-      room = u6_dismount_square(actor, &hx, &hy);
-    uint8 flags = actor->obj_flags;
-    actor->clear();
-    if(player_worktype)
-        actor->set_worktype(0x02); // PLAYER
+    bool tr = bridge->horse_dismount(actor, rear, base | (frame << 10), &hx, &hy, &room, &rear_missing);
+    if(generation != bridge->generation() || (active && !tr)) return false;
+    if(!tr) room = u6_dismount_square(actor, hz, &hx, &hy);
 
-    actor_obj->obj_n = base; //revert to normal actor type
-    actor_obj->frame_n = frame;
+    U6Actor *rider = static_cast<U6Actor *>(actor);
+    rider->u6_dismount_word(base | (frame << 10)); // 34D08: no clear/init, scalar/visibility/inventory are unchanged
+    if(rider->get_surrounding_obj_list())
+        rider->u6_drop_bodies();
+    else // a dead rider loaded without a native body owner; preflight/trial selected the same original rear
+    {
+        if(!obj_manager->remove_obj_from_map(rear))
+        {
+            bridge->hook_unsupported("dismount: could not remove the selected rear");
+            if(tr) bridge->horse_dismount_end(actor,NULL);
+            return false;
+        }
+        delete_obj(rear);
+    }
+    if(generation != bridge->generation()) return false;
+    if(active && !bridge->active()) { if(tr) bridge->horse_dismount_end(actor,NULL); return false; }
+    if(rear_missing) scroll->display_string("\nRear horse???\n");
 
-    actor->init_from_obj(actor_obj);
-    actor->obj_flags = flags;                        // [U6 orig] the record's flags are the rider's own
-    delete_obj(actor_obj);
-
-    if(rear_missing)
-        scroll->display_string("\nRear horse???\n");
-    // create a temporary horse on the map.
+    // 34D79 always constructs a horse, even if every candidate failed and it is deleted below.
     Actor *horse = NULL;
-    if(room)
-      actor_manager->create_temp_actor(OBJ_U6_HORSE, NO_OBJ_STATUS, hx, hy, hz, ACTOR_ALIGNMENT_DEFAULT, WORKTYPE_U6_ANIMAL_WANDER, &horse);
-    else
-      scroll->display_string("\nNo room!\n");
-    if(tr)
-      bridge->horse_dismount_end(actor, horse);
+    bool made = actor_manager->create_temp_actor(OBJ_U6_HORSE, NO_OBJ_STATUS, room ? hx : 0, room ? hy : 0, hz,
+                    ACTOR_ALIGNMENT_DEFAULT, 8, &horse);
+    if(generation != bridge->generation()) return false;
+    if(active && !bridge->active()) { if(tr) bridge->horse_dismount_end(actor,horse); return false; }
+    if(!made || !horse)
+    {
+        bridge->hook_unsupported("dismount: no actual free actor for the constructed horse");
+        if(tr) bridge->horse_dismount_end(actor,horse);
+        return false;
+    }
+    if(!room)
+    {
+        scroll->display_string("\nNo room!\n");
+        if(!actor_manager->u6_discard_dismount_horse(horse))
+        {
+            bridge->hook_unsupported("dismount: transient horse still owns records");
+            if(tr) bridge->horse_dismount_end(actor,horse);
+            return false;
+        }
+    }
+    bool ok = !tr || bridge->horse_dismount_end(actor,horse);
+    return ok && generation == bridge->generation() && (!active || bridge->active());
 }
 
 /* [U6 orig] 0x34C80's square for the horse without the shadow list: the first of the 3x3 around the rider (x outer,
  * y inner, no centre) where a horse could stand (nuvie's check). */
-bool U6UseCode::u6_dismount_square(Actor *rider, uint16 *x, uint16 *y)
+bool U6UseCode::u6_dismount_square(Actor *rider, uint8 level, uint16 *x, uint16 *y)
 {
     MapCoord l = rider->get_location();
+    l.z = level;
     for(int i = 0; i < 3; i++)
         for(int j = 0; j < 3; j++)
         {
@@ -3805,7 +3829,7 @@ bool U6UseCode::enter_dungeon(Obj *obj, UseCodeEvent ev)
     else
         prefix = "";
 
-    party->dismount_from_horses();
+    if(!party->dismount_from_horses()) return true;
 
     // don't activate if autowalking from linking exit
     if((ev == USE_EVENT_PASS || ev == USE_EVENT_USE) && items.actor_ref == player->get_actor() && !party->get_autowalk())

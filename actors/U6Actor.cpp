@@ -651,6 +651,17 @@ void U6Actor::u6_set_type_keep_frame(uint16 t)
  actor_type = get_actor_type(t);
 }
 
+void U6Actor::u6_dismount_word(uint16 word)
+{
+ u6_set_type_keep_frame(word & 0x3FF);
+ base_obj_n = word & 0x3FF;
+ base_actor_type = actor_type;
+ current_movetype = actor_type->movetype;
+ body_armor_class = base_actor_type->body_armor_class;
+ u6_take_frame(word >> 10);
+ discover_direction();
+}
+
 void U6Actor::u6_restore_base_obj()
 {
  u6_set_type_keep_frame(u6_saved_word & 0x3FF);
@@ -1329,6 +1340,19 @@ void U6Actor::set_asleep(bool val)
 			frame_n = 0;
 		}
 	}
+}
+
+// 14CA1-14CA5 reads the WT buffer; loading it does not restore a base word or rerun sleep/facing/arrival policy.
+void U6Actor::u6_load_worktype(uint8 new_worktype)
+{
+ Actor::set_worktype(new_worktype, true);
+ // Nuvie's legacy WT86 still needs a pathfinder, without setup_walk_to_location's at-goal WT change.
+ if(new_worktype == WORKTYPE_U6_WALK_TO_LOCATION && sched && sched_pos < num_schedules && sched[sched_pos]
+    && (x != sched[sched_pos]->x || y != sched[sched_pos]->y || z != sched[sched_pos]->z))
+ {
+    work_location = MapCoord(sched[sched_pos]->x, sched[sched_pos]->y, sched[sched_pos]->z);
+    pathfind_to(work_location); // includes update_location before the first reached_goal check
+ }
 }
 
 void U6Actor::set_worktype(uint8 new_worktype, bool init)
@@ -2422,7 +2446,8 @@ bool u6_attack_has_ammo(Actor *attacker, uint16 type)
  * The gazer (plan 106): Lua's actor_dead makes its insect (Actor.new, the bridge's 0x363E9) before this, as 0x2B5A4 does
  * before deleting it. The slime (plan 106): the frames of the slimes around (0x1A081) come from the model, or from
  * u6_slime_frames without the shadow.
- * Not translated yet (false, the Lua caller keeps nuvie's old path): the vehicle actor 0, the horse with a rider 0x1AF, the horse
+ * Not translated yet (false, without a translated prefix the Lua caller keeps nuvie's old path): vehicle actor 0, a
+ * rider whose restored type is still 0x1AF, the horse
  * 0x1AE, the ship 0x19C; a fixed actor (< 0xE0) of a deleted type (the original puts its record on the actor free chain);
  * an amulet 0x4C in a deleted actor's things (the original never returns). While the shadow list is active its model
  * decides; otherwise the same rules run on nuvie's objects (the corpse's things in nuvie's inventory order; the former
@@ -2462,33 +2487,49 @@ void U6Actor::u6_drop_bodies()
     clear_surrounding_objs_list(true);
 }
 
-bool U6Actor::u6_dies()
+bool U6Actor::u6_dies(bool *refused)
 {
+    if(refused) *refused = false;
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    bool active = bridge->active(); unsigned generation = bridge->generation();
     uint16 t = obj_n;
-    // [U6 orig] 0x2B5CD (plan 108b): a horse with a rider is dismounted by 0x34C80 first (here before the dead flag:
-    // init_from_obj clears it); the death goes on with the rider's own type
+    // [U6 orig] 2C411 sets dead before 2B5A4 captures it and dismounts at 2B5CD.
     bool dismounted = false;
-    if(t == OBJ_U6_HORSE_WITH_RIDER && id_n != 0)
+    if(t == OBJ_U6_HORSE_WITH_RIDER)
     {
         Game *g = Game::get_game();
-        static_cast<U6UseCode *>(g->get_usecode())->u6_dismount(this, this == g->get_player()->get_actor());
+        set_dead_flag(true); hp = 0;
+        if(!static_cast<U6UseCode *>(g->get_usecode())->u6_dismount(this))
+        {
+            if(refused) *refused = true;
+            return false;
+        }
         dismounted = true;
         t = obj_n;
     }
     int ti = U6CanMoveTo::type_index(t);
     uint16 f = U6CanMoveTo::type_flags(ti);
     if(id_n == 0 || t == 0x1AF || t == 0x19C)
+    {
+        if(refused) *refused = dismounted;
         return false;
+    }
     int dw = U6Death::death_word(t);
     bool deleted = !(dw >= 0 && !(f & 0x1000)) && ti >= 0 && (f & 0x1800);
     U6LList *inv = get_inventory_list();
     if(deleted)
     {
         if(id_n < 0xE0)
+        {
+            if(refused) *refused = dismounted;
             return false;
+        }
         for(U6Link *k = inv ? inv->start() : NULL; k; k = k->next)
             if(((Obj *)k->data)->obj_n == 0x4C)
+            {
+                if(refused) *refused = dismounted;
                 return false;
+            }
     }
     Game *game = Game::get_game();
     Party *party = game->get_party();
@@ -2500,7 +2541,13 @@ bool U6Actor::u6_dies()
         u6_saved_word = (obj_n & 0x3FF) | ((frame_n & 0x3F) << 10);
     set_dead_flag(true);                                  // before the things move (the torch's unready usecode)
     hp = 0;
-    if(!U6ObjListBridge::get()->actor_dies(this, dismounted))
+    bool translated = bridge->actor_dies(this, dismounted);
+    if(generation != bridge->generation() || (active && (!translated || !bridge->active())))
+    {
+        if(refused) *refused = true;
+        return false;
+    }
+    if(!translated)
     {
         if(t == OBJ_U6_HORSE)
             u6_drop_bodies();                             // [U6 orig] 0x1AC65(0x19613(a)) (plan 108b)

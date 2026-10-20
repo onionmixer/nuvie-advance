@@ -75,6 +75,7 @@ class U6Actor: public Actor
  virtual uint16 get_downward_facing_tile_num();
  bool updateSchedule(uint8 hour, bool teleport = false);
  void set_worktype(uint8 new_worktype, bool init = false);
+ void u6_load_worktype(uint8 new_worktype);
  void revert_worktype();
  void change_base_obj_n(uint16 val);
  void set_direction(uint8 d);
@@ -171,7 +172,8 @@ class U6Actor: public Actor
  public:
  // [U6 orig] plan 100: a death through Lua actor_dead - 0x2B5A4 + 0x1AFFA (the death look, blood, the corpse with the
  // actor's things; 0x800 / 0x1000 types deleted). false: a type / case not translated (the caller keeps its old path)
- bool u6_dies();
+ bool u6_dies(bool *refused = NULL);
+ void u6_dismount_word(uint16 word); // 34D08, update native caches without init/clear or scalar side effects
  void u6_drop_bodies();                        // [U6 orig] plan 108b: a dead horse's rear (0x1AC65(0x19613(a)))
  static void u6_slime_frames();               // [U6 orig] 0x1A081 on nuvie's actors (plan 106)
  // [U6 orig] plan 102a: the facing 0x263D4 (dir8: the original direction 0 N .. 7 NW; stepped = ds:17A3, set by the

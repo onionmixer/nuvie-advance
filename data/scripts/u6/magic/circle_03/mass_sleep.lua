@@ -9,7 +9,7 @@ local k,v
 
 for k,v in pairs(hit_items) do
 	if v.luatype == "actor" then
-		spell_put_actor_to_sleep(caster, v)
+		if spell_put_actor_to_sleep(caster, v) == false then return end
 	end
 end
 

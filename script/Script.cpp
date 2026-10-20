@@ -4274,8 +4274,8 @@ Dismount all party members from their horses (U6)
 static int nscript_party_dismount_from_horses(lua_State *L)
 {
 	Party *party = Game::get_game()->get_party();
-	party->dismount_from_horses();
-	return 0;
+	lua_pushboolean(L,party->dismount_from_horses());
+	return 1;
 }
 
 /***

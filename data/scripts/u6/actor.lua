@@ -211,7 +211,7 @@ monster_inv_food = { 129, 133, 128 } --portion of meat, ham, loaf of bread
 
 function actor_put_to_sleep(actor)
 	if actor.obj_n == 431 then --horse with rider
-		Actor.use(actor) --dismount from horse
+		if not Actor.u6_dismount(actor) then return false end
 	end
 	
 	if actor.actor_num ~= 0 then
@@ -220,6 +220,7 @@ function actor_put_to_sleep(actor)
 			party_update_leader()
 		end
 	end
+    return true
 end
 
 function actor_can_turn_invisible(obj_n)
@@ -464,7 +465,7 @@ function actor_tile_dmg(actor, map_tile)
 			elseif map_tile == 1167 then
 				--sleepfield
 				if actor.protected == false and (actor_type == nil or actor_type[21] == 0) and actor.asleep == false then --21 immune to sleep spell
-					actor_put_to_sleep(actor)
+					if actor_put_to_sleep(actor) == false then return false end
 				end
 			end
 		end
@@ -1059,7 +1060,7 @@ function actor_hit(defender, max_dmg, attacker, no_hit_anim)
 						--defender.mpts = 1
 						party_move(defender.x, defender.y, defender.z)
 					else
-						actor_dead(defender)
+						if actor_dead(defender) == false then return 0, false end
 
 						defender.wt = WT_NOTHING
 						if defender.in_party == true and defender.in_vehicle == false then
@@ -1150,11 +1151,13 @@ function actor_dead(actor)
 	-- [U6 orig] Actor.u6_dies does all of it in the original order and returns false for what is not translated yet
 	-- [U6 orig] (the gazer's insects above, the horse, the dragon, large bodies, the slime ...): then the old path below.
 	-- [U6 orig] the Avatar too (plan 103c): he stays in party slot 0 and the resurrection 0x1890C raises him from the corpse
-	if in_vehicle == false and Actor.u6_dies(actor) then
-		if actor.actor_num == 1 then
-			g_avatar_died = true
+	if in_vehicle == false then
+		local done, refused = Actor.u6_dies(actor)
+		if refused then return false end
+		if done then
+			if actor.actor_num == 1 then g_avatar_died = true end
+			return true
 		end
-		return
 	end
 
 	if in_vehicle == false and actor_base ~= nil and actor_base[8] == 1 or actor.obj_n == 0x187 or actor.obj_n == 0x188 then --farmer, musician
@@ -1483,7 +1486,7 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
             end
          end
       end
-      combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, weapon)
+      if combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, weapon) == false then return false end
       
       
    else --standard weapon
@@ -1590,7 +1593,7 @@ function combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, 
    local sleep_target, vanished = Actor.u6_attack_spend(attacker, weapon, target_x, target_y, rnd)
    if weapon_obj_n == 0x5b and sleep_target ~= nil then
       --Zu Ylem: spent with or without a target; the raw target of the end square sleeps
-      spell_put_actor_to_sleep(attacker, sleep_target)
+      if spell_put_actor_to_sleep(attacker, sleep_target) == false then return false end
    end
    if vanished then
       print("A wand has vanished!\n")
@@ -2072,7 +2075,7 @@ function advance_time(num_turns)
 		player_dec_alcohol(1)
 	end
 	if g_avatar_died == true then
-		actor_avatar_death()
+		if actor_avatar_death() == false then return false end
 	end
 	
 	if random(0,7) == 0 then
@@ -3671,7 +3674,7 @@ function spell_put_actor_to_sleep(attacker, foe)
    if actor_base == nil or actor_base[21] == 0 then -- 21 is immune to sleep
       if actor_int_check(foe, attacker) == false then
          hit_anim(foe.x, foe.y)
-         actor_put_to_sleep(foe)
+         if actor_put_to_sleep(foe) == false then return false end
          return 0xfe
       else
          return 1
@@ -3876,18 +3879,24 @@ function get_LB_to_throne()
 	-- [U6 orig] Help 0x1890C:49-52: while the hour is < 8, 12..13 or > 17 the clock advances 15 minutes
 	-- [U6 orig] at a time (FUN_11fb_1355(0xF)) with an actor update (FUN_25d7_464a) per step.
 	while cur_hour < 8 or cur_hour > 17 or (cur_hour > 11 and cur_hour < 14) do
-		advance_time(15)
+		if advance_time(15) == false then return false end
 		cur_hour = clock_get_hour()
 	end
+    return true
 end
 
-function actor_avatar_death()
+local avatar_reviving = false
+local function avatar_death_body()
+	local function refused()
+		g_avatar_died = true
+		return false
+	end
 	
 	--FIXME the hit tile is displayed constantly while the death tune is playing.
 	g_avatar_died = false -- before get_LB_to_throne()
 	local avatar = Actor.get(1)
 	if avatar.obj_n == 431 then --horse with rider
-		Actor.use(avatar) --dismount from horse
+		if not Actor.u6_dismount(avatar) then return refused() end
 	end
 	-- [U6 orig] plan 103c: an Avatar that died through Actor.u6_dies lies as a corpse and is hidden; only the old path
 	-- [U6 orig] (a type u6_dies does not take) still makes him look dead by sleeping
@@ -3902,7 +3911,7 @@ function actor_avatar_death()
 	if not corpse_death then
 		avatar.asleep = false
 	end
-	party_dismount_from_horses();
+	if party_dismount_from_horses() == false then return refused() end
 	-- [U6 orig] 0x1890C (plan 103c): with the shadow list active its model raises every dead party member from its
 	-- [U6 orig] corpse in actor order (the Avatar by 0x1B112, the others by 0x22B02 around the corpse and back into the
 	-- [U6 orig] party), sets the party's status / HP = level * 30 / movement points = DEX, turns worktype 0x9B into 0x81,
@@ -3930,7 +3939,7 @@ function actor_avatar_death()
 	party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (0x1890C:44, unconditional)
 	player_move(0x133, 0x160, 0, true)
 	party_exit_vehicle(0x133, 0x160, 0)
-	get_LB_to_throne()
+	if get_LB_to_throne() == false then return refused() end
 	-- [U6 orig] Help/resurrection routine 0x1890C: the "KAL LOR" sound (sfx 0x15) is played only after the
 	-- [U6 orig] teleport to the castle, the time skip and the redraw (0x1890C:56-59) - so the hit tile is no
 	-- [U6 orig] longer on screen while it plays. nuvie used to play it before the teleport.
@@ -3953,6 +3962,19 @@ function actor_avatar_death()
 	end
 	party_set_party_mode() -- combat was already broken off by party_mode_reset()
 	fade_in()
+	return true
+end
+
+function actor_avatar_death()
+	if avatar_reviving then return false end
+	avatar_reviving = true
+	local ok, result = pcall(avatar_death_body)
+	avatar_reviving = false
+	if not ok then
+		g_avatar_died = true
+		error(result, 0)
+	end
+	return result
 end
 
 io.stderr:write("actor.lua loaded\n")

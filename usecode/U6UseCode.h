@@ -83,10 +83,10 @@ class U6UseCode: public UseCode, public CallBack
  bool u6_object_damage(Obj *obj, int amount);   // [U6 orig] 0x2C2E5's ordinary object branch (plan 109d)
  void u6_search_any(Obj *obj, uint16 x, uint16 y); // 0x30031 with the shadow list, else nuvie's search
  bool use_container_nuvie(Obj *obj); // legacy other-actor / ship extension API
- bool u6_dismount_square(Actor *rider, uint16 *x, uint16 *y); // [U6 orig] 0x34C80's square (plan 108, no shadow)
+ bool u6_dismount_square(Actor *rider, uint8 level, uint16 *x, uint16 *y); // [U6 orig] 0x34C80's square (plan 108, no shadow)
  bool u6_use_key(Obj *k, Obj *t);              // [U6 orig] 0x3241E after the target (plan 109)
- void u6_dismount(Actor *rider, bool player_worktype); // [U6 orig] 0x34C80 (plans 108, 108b)
- void u6_party_dismount();                      // [U6 orig] 0x183B2's rider loop (plan 107c)
+ bool u6_dismount(Actor *rider); // [U6 orig] 0x34C80, scalar preservation / explicit refusal (109i-3)
+ bool u6_party_dismount();                      // [U6 orig] 0x183B2's rider loop (plan 107c)
  void u6_consume(Obj *obj, int rule);           // [U6 orig] plan 110a: count byte - 1 or 0x1AC65
  int u6_search(Obj *obj, uint16 x, uint16 y); // [U6 orig] 0x30031 with the shadow list (plan 105): -1 not handled
  bool move_obj(Obj *obj, sint16 rel_x, sint16 rel_y);

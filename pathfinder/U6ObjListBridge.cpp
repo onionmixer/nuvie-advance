@@ -49,7 +49,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -58,6 +58,8 @@ void U6ObjListBridge::reset()
 {
     shadow = false; capture_on = false; cur_blk = -1; updates = 0;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
+    hm_rider = NULL; hm_body = -1; hm_old_body = NULL; hm_destroyed.clear();
+    hd_horse = -1; hd_body = -1; hd_no_room = false;
     cmd_on = false; cmd_destroyed.clear();
     aboard_pending = false; aboard_roster.clear();
     destroyed_bound.clear();
@@ -522,13 +524,14 @@ void U6ObjListBridge::construct_begin(Actor *a, bool from_egg)
     uint16 t = a->get_obj_n();
     if(!from_egg && (t == 0x19D || t == 0x16D))
         { stop("silver serpent / tangle vine pod created outside egg hatching"); return; }
-    if((a->get_x() == 0 || a->get_y() == 0) && (t == 0x19B || t == 0x176 || t >= 0x1AA))
+    if(!(hd_horse >= 0 && hd_no_room) && (a->get_x() == 0 || a->get_y() == 0) && (t == 0x19B || t == 0x176 || t >= 0x1AA))
         { stop("large monster created at coordinate 0 (nuvie makes no body there)"); return; }
     if(hd_horse >= 0)
     {
         // [U6 orig] plan 108: the dismount's 0x363E9 already made this horse in the model (0x34D79, then relocated)
-        if(a->get_actor_num() != hd_horse || t != 0x1AE || m->X(hd_horse) != a->get_x() || m->Y(hd_horse) != a->get_y()
-           || m->Z(hd_horse) != a->get_z())
+        bool at = hd_no_room ? a->get_x() == 0 && a->get_y() == 0 && a->get_z() == m->level && m->objw[hd_horse] == 0
+                  : m->X(hd_horse) == a->get_x() && m->Y(hd_horse) == a->get_y() && m->Z(hd_horse) == a->get_z();
+        if(a->get_actor_num() != hd_horse || t != 0x1AE || !at)
             { stop("dismount: nuvie's horse is not the model's"); return; }
         con_actor = a; con_egg = false; con_items.clear(); con_map_added.clear();
         txn_begin(U6OL_CONSTRUCT, a);
@@ -567,6 +570,15 @@ void U6ObjListBridge::construct_end(Actor *a)
     if(!shadow)
         return;
     uint16 t = a->get_obj_n();
+    if(hd_horse >= 0 && hd_no_room)
+    {
+        // 34D79 still runs the constructor/statistics/raw writer before No room deletes the horse.
+        // Its body has no surviving engine object; the model already retained its create/delete/free history.
+        if(a->get_surrounding_obj_list() || !con_items.empty() || !con_map_added.empty())
+            { stop("dismount: transient horse unexpectedly owns body/equipment/map objects"); return; }
+        hd_horse = -1;
+        return;
+    }
     std::vector<std::pair<int, int> > off;
     static const int dx8[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy8[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
     if(t == 0x19B) { off.push_back(std::make_pair(0, -1)); off.push_back(std::make_pair(0, 1)); off.push_back(std::make_pair(-1, 0)); off.push_back(std::make_pair(1, 0)); }
@@ -3738,8 +3750,56 @@ void U6ObjListBridge::horse_mount_end(Actor *rider)
     verify();
 }
 
-bool U6ObjListBridge::horse_dismount(Actor *rider, int word, uint16 *hx, uint16 *hy, bool *has_room, bool *rear_missing)
+// Actual ownership must be checked even on a retry after stop(): native clear/create would otherwise delete
+// the rear's children, another actor's shared rear, or the supposedly free slot's remaining inventory.
+bool U6ObjListBridge::horse_dismount_ready(Actor *rider, Obj **selected_rear, uint8 *level)
 {
+    *selected_rear = NULL;
+    if(!rider || rider->get_obj_n() != OBJ_U6_HORSE_WITH_RIDER) return false;
+    static const int dx[4] = { 0, 1, 0, -1 }, dy[4] = { -1, 0, 1, 0 };
+    int d = (rider->get_frame_n() & 6) >> 1;
+    int x = rider->get_x() - dx[d], y = rider->get_y() - dy[d];
+    int z = shadow ? m->level : Game::get_game()->get_player()->get_actor()->get_z();
+    int edge = z == 0 ? 0x3FF : 0xFF;
+    if(x < 0 || y < 0 || x > edge || y > edge)
+        { stop("dismount: the actual rear's square is outside this level"); return false; }
+    std::list<Obj *> *l = rider->get_surrounding_obj_list();
+    Obj *rear = NULL;
+    if(l && l->size() == 1)
+        rear = l->front();
+    else if(!l && !rider->is_alive())
+    {
+        // A dead rider loaded from disk has no surrounding_objects (U6Actor::init). 34C80 still searches behind it.
+        rear = Game::get_game()->get_obj_manager()->get_obj_of_type_from_location(OBJ_U6_HORSE_WITH_RIDER,x,y,z);
+    }
+    if(!rear || !rear->is_on_map() || rear->obj_n != OBJ_U6_HORSE_WITH_RIDER || rear->x != x || rear->y != y || rear->z != z)
+        { stop("dismount: the actual rear is not a single on-map rider body"); return false; }
+    if(rear->container && rear->container->start())
+        { stop("dismount: the actual rear holds children"); return false; }
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int i=0; i<0x100; ++i)
+    {
+        Actor *other = am->get_actor((uint8)i);
+        std::list<Obj *> *parts = other && other != rider ? other->get_surrounding_obj_list() : NULL;
+        if(parts && std::find(parts->begin(),parts->end(),rear) != parts->end())
+            { stop("dismount: another actor also owns the rear"); return false; }
+    }
+    int slot = am->u6_next_free_actor();
+    Actor *next = slot >= 0 ? am->get_actor((uint8)slot) : NULL;
+    if(!next || next->get_obj_n() != 0 || next->get_surrounding_obj_list()
+       || (next->get_inventory_list() && next->get_inventory_list()->start()))
+        { stop("dismount: the actual free horse slot is not empty"); return false; }
+    for(int i=0; i<ACTOR_MAX_READIED_OBJECTS; ++i)
+        if(next->inventory_get_readied_object(i))
+            { stop("dismount: the actual free horse slot still has readied objects"); return false; }
+    *selected_rear = rear;
+    *level = (uint8)z; // 34D75/34DCA: the current level, even when the rider is on another level
+    return true;
+}
+
+bool U6ObjListBridge::horse_dismount(Actor *rider, Obj *rear, int word, uint16 *hx, uint16 *hy, bool *has_room, bool *rear_missing)
+{
+    hd_no_room = false;
     hd_horse = -1; hd_body = -1; hm_body = -1; hm_destroyed.clear();
     *has_room = false; *rear_missing = false;
     if(!shadow)
@@ -3748,12 +3808,12 @@ bool U6ObjListBridge::horse_dismount(Actor *rider, int word, uint16 *hx, uint16 
         { stop("dismount: inside another operation"); return false; }
     int a = rider->get_actor_num();
     char b[200];
-    if(a <= 0 || m->objw[a] == 0 || (m->flags[a] & 0x18) || m->X(a) != rider->get_x() || m->Y(a) != rider->get_y()
+    if(a < 0 || a >= 0x100 || m->objw[a] == 0 || (m->flags[a] & 0x18) || m->X(a) != rider->get_x() || m->Y(a) != rider->get_y()
        || m->Z(a) != rider->get_z())
         { stop("dismount: the rider is not where the model has its record"); return false; }
-    std::list<Obj *> *l = rider->get_surrounding_obj_list();
-    if(!l || l->size() != 1 || obj_record(l->front()) < 0)
+    if(!rear || obj_record(rear) < 0)
         { stop("dismount: the rider's back is not a single bound object"); return false; }
+    ActorManager *am = Game::get_game()->get_actor_manager();
     Actor *sel = Game::get_game()->get_player()->get_actor();
     int leader = sel ? (m->objw[sel->get_actor_num()] & 0xFF) : 0;   // [U6 orig] 0x25DD5: roster[ds:2C54]'s word byte
     sync_payload();
@@ -3766,8 +3826,14 @@ bool U6ObjListBridge::horse_dismount(Actor *rider, int word, uint16 *hx, uint16 
     const char *why = NULL;
     if(ts.undefined || tc.fail || t->pred_fail || t->ub_events || t->uninit || t->hang)
         why = "dismount: undefined behaviour in the model (no free actor / record, or an unloaded square)";
-    else if(ts.rear_missing || ts.body != obj_record(l->front()))
-        { snprintf(b, sizeof(b), "dismount: the 0x1AF behind (%d) is not the rider's own back (record %d)", ts.body, obj_record(l->front())); why = b; }
+    else if(ts.rear_missing || ts.body != obj_record(rear))
+        { snprintf(b, sizeof(b), "dismount: the 0x1AF behind (%d) is not the selected actual rear (record %d)", ts.body, obj_record(rear)); why = b; }
+    Actor *next = ts.horse >= 0 && ts.horse < 0x100 ? am->get_actor((uint8)ts.horse) : NULL;
+    if(!why && (!next || am->u6_next_free_actor() != ts.horse || next->get_obj_n() != 0 || next->get_surrounding_obj_list()
+       || (next->get_inventory_list() && next->get_inventory_list()->start())))
+        why = "dismount: the actual free horse slot is not empty or not the next free actor";
+    for(int i=0; !why && i<ACTOR_MAX_READIED_OBJECTS; ++i)
+        if(next->inventory_get_readied_object(i)) why = "dismount: the actual free horse slot still has readied objects";
     delete t;
     if(why)
         { stop(why); return false; }
@@ -3780,40 +3846,44 @@ bool U6ObjListBridge::horse_dismount(Actor *rider, int word, uint16 *hx, uint16 
     hm_old_body = rec_obj[s.body];
     bind_events();
     *rear_missing = s.rear_missing;
+    hd_no_room = s.no_room;
+    hd_horse = s.horse; hd_body = s.horse_body;
     if(!s.no_room)
     {
-        hd_horse = s.horse; hd_body = s.horse_body;
         *hx = (uint16)s.hx; *hy = (uint16)s.hy; *has_room = true;
     }
     txn_begin(U6OL_HORSE, rider);
     return true;
 }
 
-void U6ObjListBridge::horse_dismount_end(Actor *rider, Actor *horse)
+bool U6ObjListBridge::horse_dismount_end(Actor *rider, Actor *horse)
 {
     if(!in_txn(U6OL_HORSE))
-        return;
+        return false;
     txn_end();
     if(!shadow)
-        return;
+        return false;
     char b[200];
     if(hd_horse >= 0)                                    // the adoption in construct_begin / construct_end did not run
-        { hd_horse = -1; stop("dismount: nuvie made no horse where the model put one"); return; }
+        { hd_horse = -1; stop("dismount: nuvie made no horse where the model put one"); return false; }
     bind_events();                                       // with no room: the horse's records
     if(!destroyed_bound.empty())
-        { stop("dismount: nuvie destroyed a bound object the model kept"); return; }
+        { stop("dismount: nuvie destroyed a bound object the model kept"); return false; }
     bool back_gone = false;
     for(size_t i = 0; i < hm_destroyed.size(); i++) if(hm_destroyed[i] == hm_old_body) back_gone = true;
     if(!back_gone)
-        { stop("dismount: nuvie did not delete the rider's back object"); return; }
+        { stop("dismount: nuvie did not delete the rider's back object"); return false; }
     hm_old_body = NULL;
     int a = rider->get_actor_num();
     if(m->objw[a] != u6_objw_actor(rider))
-        { snprintf(b, sizeof(b), "dismount: the rider's word %x differs from nuvie's %x", m->objw[a], u6_objw_actor(rider)); stop(b); return; }
-    if(horse && (m->objw[horse->get_actor_num()] & 0x3FF) != 0x1AE)
-        { stop("dismount: nuvie's horse has no horse record"); return; }
+        { snprintf(b, sizeof(b), "dismount: the rider's word %x differs from nuvie's %x", m->objw[a], u6_objw_actor(rider)); stop(b); return false; }
+    if(horse && (hd_no_room ? horse->get_obj_n() != 0 || m->objw[horse->get_actor_num()] != 0
+                  : (m->objw[horse->get_actor_num()] & 0x3FF) != 0x1AE))
+        { stop("dismount: nuvie's horse differs from its live/deleted record"); return false; }
     hm_destroyed.clear();
     verify();
+    hd_no_room = false;
+    return shadow;
 }
 
 // ---- plans 109 / 110a: a thing used up --------------------------------------------------------------------------
