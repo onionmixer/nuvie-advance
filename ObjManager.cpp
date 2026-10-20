@@ -22,6 +22,7 @@
  */
 
 #include <cassert>
+#include <algorithm>
 #include "nuvieDefs.h"
 
 #include "Configuration.h"
@@ -41,6 +42,7 @@
 #include "MsgScroll.h"
 #include "Weather.h"
 #include "U6ObjListBridge.h"
+#include "U6FirstRecord.h"
 
 static const int obj_egg_table[5] = {0,   // NUVIE_GAME_NONE
                                      335, // NUVIE_GAME_U6
@@ -1932,6 +1934,54 @@ bool ObjManager::u6_resident(Obj *o)
  // [U6 orig] a record is in the list unless its block/level was written out (0x1BD48/0x1C473) and not loaded
  // [U6 orig] again; records put on the map afterwards (spills, creations) are in the list wherever they are
  return u6_unloaded.find(o) == u6_unloaded.end();
+}
+
+namespace {
+bool u6_native_record_less(const U6FirstRecord::Record &a, const U6FirstRecord::Record &b)
+{
+ uint32_t pa = a.key & 0xFFFFF, pb = b.key & 0xFFFFF;
+ return pa != pb ? pa < pb : a.key > b.key;
+}
+struct U6NativeFirstFlags {
+ TileManager *tiles;
+ int flags2(int tile) const { return tile >= 0 && tile < 2048 ? tiles->get_original_tile(tile)->flags2 : 0; }
+};
+}
+
+// [U6 orig] 19C1A with a reconstructed native list (109f). Keep raw surface coordinates for head_tent and
+// packed keys; relocation's wrapping does not apply to this query. All levels contribute to the cache.
+// Native ties put actors before objects and cannot recover the original list's insertion history.
+int ObjManager::u6_first_record(uint16 x, uint16 y, uint8 z)
+{
+ std::vector<U6FirstRecord::Record> records;
+ ActorManager *am = Game::get_game()->get_actor_manager();
+ for(uint16 i = 0; i < ACTORMANAGER_MAX_ACTORS; ++i)
+ {
+    Actor *a = am->get_actor((uint8)i);
+    if(!a || !a->is_visible() || a->get_obj_n() == 0) continue;
+    U6FirstRecord::Record r = { (uint32_t)(a->get_x() & 0x3FF) | ((uint32_t)(a->get_y() & 0x3FF) << 10)
+                               | ((uint32_t)(a->get_z() & 0xF) << 20), i,
+                               get_obj_tile_num(a->get_obj_n()) + a->get_frame_n() };
+    records.push_back(r);
+ }
+ for(int tree = 0; tree < 69; ++tree)
+ {
+    iAVLCursor cursor;
+    iAVLTree *t = tree < 64 ? surface[tree] : dungeon[tree - 64];
+    for(ObjTreeNode *node = (ObjTreeNode *)iAVLFirst(&cursor,t); node; node = (ObjTreeNode *)iAVLNext(&cursor))
+      for(U6Link *link = node->obj_list->end(); link; link = link->prev)
+      {
+        Obj *o = (Obj *)link->data;
+        if(!o->is_on_map() || !u6_resident(o)) continue;
+        U6FirstRecord::Record r = { (uint32_t)(o->x & 0x3FF) | ((uint32_t)(o->y & 0x3FF) << 10)
+                                   | ((uint32_t)(o->z & 0xF) << 20), 0x100,
+                                   get_obj_tile_num(o->obj_n) + o->frame_n };
+        records.push_back(r);
+      }
+ }
+ std::stable_sort(records.begin(),records.end(),u6_native_record_less);
+ U6NativeFirstFlags flags = { tile_manager };
+ return U6FirstRecord::first(records,u6_cache_x,u6_cache_y,z,y,x,flags);
 }
 
 void ObjManager::u6_mark_tree(iAVLTree *t, bool unloaded)

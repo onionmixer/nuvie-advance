@@ -11,6 +11,7 @@
  *   closes - the first record at the square south / east (0x19C1A) being an actor (0 <= record < 0x100) blocks it
  *   ("Not now!"), else relocated there with frame & 1. The relocation's result is not checked. */
 #include <vector>
+#include <utility>
 #include "U6ObjList.h"
 #include "U6CanMoveTo.h"
 
@@ -22,6 +23,7 @@ struct Callbacks
     virtual ~Callbacks() {}
     virtual void say(int msg) { (void)msg; }     // 0x17C83(ds:msg) - it prints nothing while ds:04A5 == 0
     virtual void redraw() {}                     // 0x18F86
+    virtual void relocated(int record, int result) { (void)record; (void)result; } // observe the actual 1B26F return
 };
 
 struct State
@@ -30,9 +32,11 @@ struct State
     int cz;                         // ds:2C5A
     int d04a5;                      // ds:04A5 (0x27D71 sets 0 around 0x35482, then 1)
     std::vector<int> changed;       // records whose word or square changed, in order
+    std::vector<std::pair<int,int> > relocations; // record / actual 1B26F return; a failure still changes frame/text
     bool undefined;
+    int first_record;               // last close query, observed separately from native collision helpers
     Callbacks *cb;
-    State() : m(0), cz(0), d04a5(1), undefined(false), cb(0) {}
+    State() : m(0), cz(0), d04a5(1), undefined(false), first_record(-1), cb(0) {}
 };
 
 // 0x35482(r)
@@ -42,8 +46,9 @@ inline void passthrough(State &s, int r)
     int t = m.objw[r] & 0x3FF, f = m.objw[r] >> 10, x = m.X(r), y = m.Y(r);
     if(f == 0)
     {
-        if(t == 0x116) m.relocate(r, s.cz, y - 1, x);
-        else m.relocate(r, s.cz, y, x - 1);
+        int moved = t == 0x116 ? m.relocate(r, s.cz, y - 1, x) : m.relocate(r, s.cz, y, x - 1);
+        s.relocations.push_back(std::make_pair(r,moved));
+        if(s.cb) s.cb->relocated(r,moved);
         m.objw[r] = (t + ((f | 2) << 10)) & 0xFFFF;
         s.changed.push_back(r);
         if(s.cb) s.cb->say(0x27E0);                      // "\nOpen the passthrough.\n"
@@ -51,12 +56,15 @@ inline void passthrough(State &s, int r)
     }
     int nx = t == 0x116 ? x : x + 1, ny = t == 0x116 ? y + 1 : y;
     int first = m.first_at(s.cz, ny, nx, m.tf2tab, m.bttab);
+    s.first_record = first;
     if(first != -1 && first < 0x100)
     {
         if(s.cb) s.cb->say(0x27A4);                      // "\nNot now!\n"
         return;
     }
-    m.relocate(r, s.cz, ny, nx);
+    int moved = m.relocate(r, s.cz, ny, nx);
+    s.relocations.push_back(std::make_pair(r,moved));
+    if(s.cb) s.cb->relocated(r,moved);
     m.objw[r] = (t + ((f & 1) << 10)) & 0xFFFF;
     s.changed.push_back(r);
     if(s.cb) s.cb->say(0x27F8);                          // "\nClose the passthrough.\n"

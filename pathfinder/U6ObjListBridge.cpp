@@ -2866,6 +2866,69 @@ void U6ObjListBridge::object_damage_end()
     if(shadow) verify();
 }
 
+// [U6 orig] 0x35482, player Use (109f). Run the exact iterator/relocation once on a copy, then apply that result.
+int U6ObjListBridge::passthrough_use(Obj *obj)
+{
+    if(!shadow) return -1;
+    door_flush();
+    if(!shadow) return -2;
+    if(cmd_on || !txns.empty()) { stop("passthrough: inside another operation"); return -2; }
+    sync_payload(); verify();
+    if(!shadow) return -2;
+    int r = obj_record(obj);
+    if(r < 0x100 || (obj->obj_n != 0x116 && obj->obj_n != 0x118) || model_broken()
+       || !object_damage_children(*m,r))
+        { stop("passthrough: source / actual contents / model state differs"); return -2; }
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int a = 0; a < 0x100; ++a)
+    {
+        std::list<Obj *> *parts = am->get_actor((uint8)a)->get_surrounding_obj_list();
+        if(!parts) continue;
+        for(std::list<Obj *>::iterator i = parts->begin(); i != parts->end(); ++i)
+        {
+            int body = obj_record(*i);
+            if(body == r || (body >= 0 && m->is_desc(r,body)))
+                { stop("passthrough: source subtree is linked to an actor body"); return -2; }
+        }
+    }
+    struct Message : U6Door::Callbacks
+    {
+        int msg; Message() : msg(0) {}
+        void say(int value) { msg = value; }
+    } message;
+    U6ObjList::Mem *trial = new U6ObjList::Mem(*m);
+    U6Door::State s; s.m = trial; s.cz = m->level; s.cb = &message;
+    U6Door::passthrough(s,r);
+    bool moved = !s.relocations.empty() && s.relocations[0].second >= 0;
+    // pred_fail is a diagnostic, not a DOS variable. A defined -1 return is ignored by 35482: frame/text continue.
+    bool expected_failure = s.relocations.size() == 1 && s.relocations[0].second == -1
+        && trial->pred_fail == m->pred_fail + 1;
+    bool bad = trial->ub_events || trial->uninit || trial->hang
+        || (trial->pred_fail != m->pred_fail && !expected_failure);
+    std::vector<U6Combat::Act> acts;
+    if(moved)
+    {
+        U6Combat::Act a = { U6Combat::ACT_RELOC,r,trial->Z(r),trial->Y(r),trial->X(r),0 }; acts.push_back(a);
+    }
+    if(!s.changed.empty())
+    {
+        U6Combat::Act a = { U6Switch::ACT_OBJW,r,0,0,0,trial->objw[r] }; acts.push_back(a);
+    }
+    for(int i = 0; i < U6ObjList::N && !bad; ++i)
+        if(i != r && m->objw[i] != trial->objw[i]) bad = true;
+    if(!bad)
+    {
+        trial->pred_fail = m->pred_fail; // preserve the original's defined failed-move result, not a bridge stop
+        *m = *trial;
+    }
+    delete trial;
+    if(bad) { stop("passthrough: unsupported original query / relocation result"); return -2; }
+    attack_apply(acts,"passthrough");
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr,"U6OBJLIST passthrough: record %d q %u first %d moved %d msg %x\n",r,(unsigned)obj->quality,s.first_record,(int)moved,message.msg);
+    return shadow ? message.msg : -2;
+}
+
 // ---- plan 106: the chest / door trap and Use's "Not now!" ----------------------------------------------------------
 
 int U6ObjListBridge::trap_find(Obj *lockable, Obj **trap)

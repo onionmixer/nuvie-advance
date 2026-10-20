@@ -236,6 +236,7 @@ public:
     bool object_damage_alive(Obj *obj, int record);
     bool object_damage_delete(Obj *obj, bool *deleted);
     void object_damage_end();
+    int passthrough_use(Obj *obj); // [U6 orig] 0x35482: message offset, -1 inactive, -2 failed active (no fallback)
     // [U6 orig] plan 106: Use's "Not now!" (0x35A25-0x35A99) for a door 0x129-0x12C / the secret door 0x14E, from the
     // model's first record of its square. -1: not handled; 0: go on; 1: "Not now!"
     int use_blocked(Obj *obj);

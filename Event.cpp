@@ -1043,9 +1043,13 @@ bool Event::use(Obj *obj) {
 
   bool usable = usecode->has_usecode(obj);
   // [U6 orig] 0x35947 skips map range for flags&0x18; orb 0x57 also skips the door reach predicate 0x21B69.
-  // A map container's child has parent data in x/y, not map coordinates. Apply this correction to the orb here.
+  // A map container's child has parent data in x/y, not map coordinates. Correct the orb and passthroughs here.
   bool map_container_orb = game->get_game_type() == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_ORB_OF_THE_MOONS
       && obj->is_in_container() && !obj->is_in_inventory();
+  bool passthrough = game->get_game_type() == NUVIE_GAME_U6
+      && (obj->obj_n == OBJ_U6_V_PASSTHROUGH || obj->obj_n == OBJ_U6_H_PASSTHROUGH);
+  bool map_container_passthrough = passthrough && obj->is_in_container() && !obj->is_in_inventory();
+  bool map_container_use = map_container_orb || map_container_passthrough;
   // [U6 orig] 0x35A3A/0x21B69: a map crank is not a door and skips the reach barrier; the adjacent range test still applies.
   bool map_crank = game->get_game_type() == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_CRANK && obj->is_on_map();
   if (usable && obj->is_on_map())
@@ -1053,13 +1057,13 @@ bool Event::use(Obj *obj) {
   if (!usable) {
     scroll->display_string("\nNot usable\n");
     DEBUG(0, LEVEL_DEBUGGING, "Object %d:%d\n", obj->obj_n, obj->frame_n);
-  } else if (!obj->is_in_inventory() && !map_container_orb && map_window->get_interface() == INTERFACE_NORMAL
+  } else if (!obj->is_in_inventory() && !map_container_use && map_window->get_interface() == INTERFACE_NORMAL
       && !game->get_script()->call_is_ranged_select(USE) && player->get_actor()->get_location().distance(target) > 1) {
     scroll->display_string("\nOut of range!\n");
     DEBUG(0, LEVEL_DEBUGGING, "distance to object: %d\n", player->get_actor()->get_location().distance(target));
   } else if (!player->in_party_mode() && obj->is_in_inventory() && !obj->get_actor_holding_obj()->is_onscreen()) {
     scroll->display_string("\nNot on screen.\n");
-  } else if (!obj->is_in_inventory() && !map_container_orb && !map_crank && !game->get_script()->call_is_ranged_select(USE)
+  } else if (!obj->is_in_inventory() && !map_container_use && !map_crank && !passthrough && !game->get_script()->call_is_ranged_select(USE)
       && !map_window->can_get_obj(player->get_actor(), obj) && player_loc != target) {
     scroll->display_string("\nCan't reach it\n");
   } else // Usable

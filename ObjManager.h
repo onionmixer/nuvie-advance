@@ -160,6 +160,7 @@ class ObjManager
  bool is_door(uint16 x, uint16 y, uint8 level);
 
  U6LList *get_obj_list(uint16 x, uint16 y, uint8 level);
+ int u6_first_record(uint16 x, uint16 y, uint8 z); // 19C1A on reconstructed native map order/cache
 
  Tile *get_obj_tile(uint16 obj_n, uint8 frame_n);
  Tile *get_obj_tile(uint16 x, uint16 y, uint8 level, bool top_obj = true);

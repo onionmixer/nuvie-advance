@@ -836,53 +836,33 @@ bool U6UseCode::use_ladder(Obj *obj, UseCodeEvent ev)
 }
 
 
-// USE: Open the passhtrough! Close the passthrough!
+// [U6 orig] 0x35482: frame 0 opens without a destination query; all other frames close, retaining frame bit 0.
 bool U6UseCode::use_passthrough(Obj *obj, UseCodeEvent ev)
 {
- uint16 new_x, new_y;
- uint8 new_frame_n;
- char action_string[6]; // either 'Open' or 'Close'
  bool print = (items.actor_ref == player->get_actor());
-
- new_x = obj->x;
- new_y = obj->y;
- new_frame_n = obj->frame_n;
-
- if(obj->frame_n < 2) // the pass through is currently closed.
-  {
-   if(obj->obj_n == OBJ_U6_V_PASSTHROUGH)
-     new_y--;
-   else // OBJ_U6_H_PASSTHROUGH
-     new_x--;
-
-   new_frame_n = 2; // open the pass through
-   strcpy(action_string,"Open");
-  }
- else // the pass through is currently open.
-  {
-   if(obj->obj_n == OBJ_U6_V_PASSTHROUGH)
-     new_y++;
-   else // OBJ_U6_H_PASSTHROUGH
-     new_x++;
-
-   new_frame_n = 0; // close the pass through
-   strcpy(action_string,"Close");
-  }
-
- if(!map->actor_at_location(new_x, new_y, obj->z))
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ bool active = bridge->active();
+ int msg = bridge->passthrough_use(obj);
+ if(active && msg < 0) return true; // preserve a failed active prefix; never fall back to a different movement
+ if(msg < 0)
+ {
+    int f = obj->frame_n, x = obj->x, y = obj->y;
+    bool opening = f == 0;
+    if(obj->obj_n == OBJ_U6_V_PASSTHROUGH) y += opening ? -1 : 1;
+    else x += opening ? -1 : 1;
+    int z = player->get_actor()->get_z(), mask = z == 0 ? 0x3FF : 0xFF;
+    int first = opening ? -1 : obj_manager->u6_first_record(x,y,z);
+    if(!opening && first != -1 && first < 0x100) msg = 0x27A4;
+    else
     {
-     obj_manager->move(obj, new_x, new_y, obj->z);
-     obj->frame_n = new_frame_n;
-     if(print)
-       {
-        scroll->display_string("\n");
-        scroll->display_string(action_string);
-        scroll->display_string(" the passthrough.\n");
-       }
+        obj_manager->moveto_map(obj,MapCoord(x & mask,y & mask,z));
+        obj->frame_n = opening ? 2 : f & 1;
+        msg = opening ? 0x27E0 : 0x27F8;
     }
- else if(print)
-    scroll->display_string("\nNot now!\n");
-
+ }
+ if(print)
+    scroll->display_string(msg == 0x27E0 ? "\nOpen the passthrough.\n" :
+                           msg == 0x27F8 ? "\nClose the passthrough.\n" : "\nNot now!\n");
  return true;
 }
 
