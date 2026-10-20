@@ -586,7 +586,7 @@ class U6SwirlEffect : public TimedEffect
     void *swirl;        // U6Swirl::State
     uint8 state;        // 0 swirling, 1 waiting for a key
 public:
-    U6SwirlEffect(Obj *callback_obj);
+    U6SwirlEffect(Obj *callback_obj, SDL_Surface *captured);
     ~U6SwirlEffect();
     uint16 callback(uint16 msg, CallBack *caller, void *data);
 };

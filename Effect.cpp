@@ -1884,12 +1884,12 @@ uint16 XRayEffect::callback(uint16 msg, CallBack *caller, void *data)
     return 0;
 }
 
-U6SwirlEffect::U6SwirlEffect(Obj *callback_obj) : map_window(game->get_map_window()), cube(callback_obj),
+U6SwirlEffect::U6SwirlEffect(Obj *callback_obj, SDL_Surface *captured) : map_window(game->get_map_window()), cube(callback_obj),
                                                    live(NULL), back(NULL), swirl(NULL), state(0)
 {
     game->pause_user();
     game->pause_world();
-    live = map_window->get_sdl_surface(); // captured while the Codex is still on the map
+    live = captured; // caller captured before deletion; effect starts only after the deletion succeeded
     map_window->set_overlay_level(MAP_OVERLAY_DEFAULT);
     map_window->set_overlay_opaque(true);
     map_window->set_overlay(live);
@@ -1913,11 +1913,37 @@ uint16 U6SwirlEffect::callback(uint16 msg, CallBack *caller, void *data)
             // [U6 orig] 0x3945E redraws only the back buffer (FUN_11fb_09ce(0)) after the Codex was deleted.
             // Keep a copy of the pre-deletion screen, drop the overlay so the map is redrawn without the
             // Codex, capture that as the back buffer, then show the kept screen again.
-            SDL_Surface *kept = SDL_ConvertSurface(live, live->format, live->flags);
+            // These surfaces carry palette indices, without an SDL colour palette. A colour conversion
+            // fails on the empty palette and would also change the indices used by the original swirl.
+            SDL_Surface *kept = SDL_CreateRGBSurface(SDL_SWSURFACE, live->w, live->h, 8, 0, 0, 0, 0);
+            if(!kept)
+            {
+                map_window->set_overlay_opaque(false);
+                map_window->set_overlay(NULL);
+                live = NULL;
+                game->unpause_user();
+                game->unpause_world();
+                delete_self();
+                return 0;
+            }
+            for(int y = 0; y < live->h; ++y)
+                memcpy((uint8 *)kept->pixels + y * kept->pitch,
+                       (const uint8 *)live->pixels + y * live->pitch, live->w);
             map_window->set_overlay(NULL); // frees the old live surface
             back = map_window->get_sdl_surface();
             live = kept;
             map_window->set_overlay(live);
+            if(!back || back->pitch != live->pitch || back->w != live->w || back->h != live->h
+               || live->w < 176 || live->h < 176)
+            {
+                map_window->set_overlay_opaque(false);
+                map_window->set_overlay(NULL);
+                live = NULL;
+                game->unpause_user();
+                game->unpause_world();
+                delete_self();
+                return 0;
+            }
         }
         if(swirl == NULL)
         {

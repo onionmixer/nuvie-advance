@@ -56,6 +56,7 @@
 #include "U6UseCode.h"
 #include "U6ObjListBridge.h"
 #include "U6Rune.h"
+#include "U6Vortex.h"
 #include "U6Lockable.h"
 #include "U6Moonstone.h"
 #include "U6Key.h"
@@ -1156,63 +1157,60 @@ bool U6UseCode::use_vortex_cube(Obj *obj, UseCodeEvent ev)
     return true;
  }
 
- Obj *britannian_lens, *gargoyle_lens;
- Obj *container_obj;
- Obj *codex;
- U6Link *link;
- uint8 moonstone_check = 0;
- MapCoord player_location = player->get_actor()->get_location();
- codex = obj_manager->find_obj(player_location.z, OBJ_U6_CODEX, 128); // 128 = codex's book id
-
- // [U6 orig] FUN_2f69_5fac (0x3563C): the cube works only when the Codex (obj 59) sits at (0x39B,0x353,0),
- // [U6 orig] the lenses at (0x399,0x353,0)/(0x39D,0x353,0) and the leader is within +-5 of (0x39B,0x353)
- // [U6 orig] on each axis (0x396..0x3A0, 0x34E..0x358). nuvie used < 11 around the found Codex.
- bool codex_in_place = (codex && codex->x == 0x399 + 2 && codex->y == 0x353 && codex->z == 0);
- bool near_codex = codex_in_place && abs((sint16)player_location.x - 0x39b) <= 5 && abs((sint16)player_location.y - 0x353) <= 5;
- if(Game::get_game()->doubleclick_opens_containers() && (obj->is_in_inventory() || !near_codex)) // nuvie UI policy
+ if(ev != USE_EVENT_USE) return false;
+ MapCoord centre = player->get_actor()->get_location();
+ Obj *codex = obj_manager->get_obj_of_type_from_location(OBJ_U6_CODEX, 0x39B, 0x353, 0);
+ bool near = codex && U6Combat::s16(centre.x - 5) <= 0x39B && U6Combat::s16(centre.x + 5) >= 0x39B
+                   && U6Combat::s16(centre.y - 5) <= 0x353 && U6Combat::s16(centre.y + 5) >= 0x353;
+ // Keep the explicitly enabled container UI policy separate from the original Use algorithm.
+ if(Game::get_game()->doubleclick_opens_containers() && (obj->is_in_inventory() || !near))
  {
     game->get_view_manager()->open_container_view(obj);
     return true;
  }
- if(obj->container != NULL || player_location.z == 0)  // make sure we've got all 8 moonstones in our vortex cube.
-   {
-    britannian_lens = obj_manager->find_obj(player_location.z, OBJ_U6_BRITANNIAN_LENS, 0, OBJ_NOMATCH_QUALITY);
-    gargoyle_lens = obj_manager->find_obj(player_location.z, OBJ_U6_GARGOYLE_LENS, 0, OBJ_NOMATCH_QUALITY);
-        
-    // make sure the player is close to the codex ([U6 orig] fixed position, +-5 on each axis)
-    if(near_codex)
-      {
-       // check that the lenses are in the correct place.
-       if(britannian_lens && gargoyle_lens && 
-          britannian_lens->x == 0x399 && britannian_lens->y == 0x353 && britannian_lens->z == 0 &&
-          gargoyle_lens->x == 0x39d && gargoyle_lens->y == 0x353 && gargoyle_lens->z == 0)
-         {
-          for(link = obj->container->start(); link != NULL; link = link->next)
-            {
-             container_obj = (Obj *)link->data;
-             if(container_obj->obj_n == OBJ_U6_MOONSTONE)
-               {
-                moonstone_check |= 1 << container_obj->frame_n;
-               }
-            }
-
-          if(moonstone_check == 0xff) // have we got all 8 moonstones?
-            {
-             // [U6 orig] 0x3563C:31-35: delete the Codex, swirl (video driver fn 0x4E via 0x3945E), message,
-             // [U6 orig] key wait, end. The effect captures the screen before the Codex is removed and calls
-             // [U6 orig] back with MESG_EFFECT_COMPLETE after the key press (handled at the top).
-             new U6SwirlEffect(obj);
-             obj_manager->remove_obj_from_map(codex);
-             delete codex;
-             return(false); // no prompt; the effect drives the rest
-            }
-         }
-      }
-   }
-
- DEBUG(0,LEVEL_DEBUGGING,"moonstone_check = %d\n", moonstone_check);  
- scroll->display_string("\nNo Effect!\n");
- 
+ // [U6 orig] Use wrapper 0x35EF8: Armageddon prevents invoking 0x3563C.
+ if(game->is_armageddon()) { scroll->display_string("\nNo effect\n"); return true; }
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ bool was_active = bridge->active();
+ int result = bridge->vortex_use(obj, &codex, false);
+ if(result < 0 && was_active) { scroll->display_string("\nNo effect\n"); return true; }
+ if(result < 0)
+ {
+    unsigned frames = 0;
+    bool bad_frame = false;
+    // 0x19D00 / 0x19D59: direct children, not descendants; their type is deliberately not checked.
+    for(U6Link *link = obj->container ? obj->container->end() : NULL; link; link = link->prev)
+    {
+        Obj *child = (Obj *)link->data;
+        if(child->frame_n > 8) bad_frame = true;
+        else if(child->frame_n < 8) frames |= 1U << child->frame_n;
+    }
+    result = !bad_frame && frames == 0xFF && near
+          && obj_manager->get_obj_of_type_from_location(OBJ_U6_BRITANNIAN_LENS, 0x399, 0x353, 0)
+          && obj_manager->get_obj_of_type_from_location(OBJ_U6_GARGOYLE_LENS, 0x39D, 0x353, 0) ? 1 : 0;
+    if(result == 1)
+    {
+        SDL_Surface *captured = game->get_map_window()->get_sdl_surface();
+        if(!captured) return true;
+        obj_manager->unlink_from_engine(codex);
+        delete_obj(codex);
+        new U6SwirlEffect(obj, captured);
+        return false;
+    }
+ }
+ else if(result == 1)
+ {
+    // Capture the Codex while it is still present. Do not start a timer/pause/overlay before commit succeeds.
+    SDL_Surface *captured = game->get_map_window()->get_sdl_surface();
+    if(!captured) return true;
+    if(bridge->vortex_use(obj, &codex, true) == 1)
+    {
+        new U6SwirlEffect(obj, captured);
+        return false;
+    }
+    SDL_FreeSurface(captured);
+ }
+ scroll->display_string("\nNo effect\n");
  return true;
 }
 

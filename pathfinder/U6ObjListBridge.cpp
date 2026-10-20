@@ -29,6 +29,7 @@
 #include "U6Make.h"
 #include "U6Moonstone.h"
 #include "U6Rune.h"
+#include "U6Vortex.h"
 #include "Weather.h"
 #include "U6UseCode.h"
 #include <algorithm>
@@ -3676,8 +3677,51 @@ int U6ObjListBridge::rune_use(Obj *o, int spoken)
     return result;
 }
 
-// ---- plan 110c-1: well / cow / churn / beehive --------------------------------------------------------------
+// ---- plan 110d-3: vortex cube ------------------------------------------------------------------------------
 
+int U6ObjListBridge::vortex_use(Obj *cube, Obj **codex, bool apply)
+{
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("vortex: inside another operation"); return -1; }
+    int r = obj_record(cube);
+    if(r < 0) { stop("vortex: cube has no record"); return -1; }
+    sync_payload(); verify();
+    if(!shadow) return -1;
+    Actor *a = Game::get_game()->get_player()->get_actor();
+    int A = a->get_actor_num();
+    // ds:2C56/58 is the current command/view centre (the player, as in the original shovel command).
+    // Mem::ctr_x/y is not maintained by this live bridge: pass this engine centre explicitly.
+    if((m->flags[A] & 0x18) || m->X(A) != a->get_x() || m->Y(A) != a->get_y() || m->Z(A) != a->get_z())
+        { stop("vortex: selected actor position differs / is contained"); return -1; }
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    U6Vortex::State ts; ts.m = t; ts.flags2 = &tf[0x800]; ts.basetile = &basetile[0];
+    bool ready = U6Vortex::use(ts, r, a->get_x(), a->get_y());
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST vortex: %s cube %d first %d codex %d result %d centre %d,%d\n",
+                apply ? "apply" : "prepare", r, m->first_child(r), ts.codex, (int)ready, a->get_x(), a->get_y());
+    const char *why = NULL;
+    if(ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang)
+        why = "vortex: undefined child frame / deletion";
+    else if(ts.complex) why = "vortex: the book spills contents";
+    for(size_t i = 0; i < ts.acts.size() && !why; ++i)
+        if(ts.acts[i].r < 0x100 || !rec_obj[ts.acts[i].r]) why = "vortex: actor / unbound deletion";
+    Obj *target = ready && ts.codex >= 0 ? rec_obj[ts.codex] : NULL;
+    delete t;
+    if(why) { stop(why); return -1; }
+    if(!ready) return 0;
+    if(apply && *codex != target) { stop("vortex: book changed after capture"); return -1; }
+    *codex = target;
+    if(apply)
+    {
+        U6Vortex::State s; s.m = m; s.flags2 = &tf[0x800]; s.basetile = &basetile[0];
+        U6Vortex::use(s, r, a->get_x(), a->get_y());
+        attack_apply(s.acts, "vortex");
+        if(!shadow) return -1; // a failed engine application must not start the effect/ending
+    }
+    return 1;
+}
+
+// ---- plan 110c-1: well / cow / churn / beehive --------------------------------------------------------------
 /* [U6 orig] plan 110c-1: 0x32CF1 / 0x32D77 / 0x32DFD / 0x32E63 (U6Make.h) on a copy, then on the live model. a: the actor
  * 0x2F698 gives, heavy: nuvie's weight test (strength * 20 < the integer load + 0x20). *found: nuvie's object for the
  * record 0x19FA2 found (NULL none). On "Done" a command transaction is open for nuvie's handling and make_use_end binds
