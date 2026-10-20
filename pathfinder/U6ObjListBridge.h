@@ -231,6 +231,11 @@ public:
     // -1: not handled (no shadow, or stopped - nothing changed); trap_find 0 / 1 (*trap); trap_delete 0 none, 1 deleted
     int trap_find(Obj *lockable, Obj **trap);
     int trap_delete(Obj *lockable);
+    // [U6 orig] 0x2C2E5: ordinary object damage; no command transaction is held across hit/trap effects.
+    bool object_damage_prepare(Obj *obj, int amount, Actor *viewer);
+    bool object_damage_alive(Obj *obj, int record);
+    bool object_damage_delete(Obj *obj, bool *deleted);
+    void object_damage_end();
     // [U6 orig] plan 106: Use's "Not now!" (0x35A25-0x35A99) for a door 0x129-0x12C / the secret door 0x14E, from the
     // model's first record of its square. -1: not handled; 0: go on; 1: "Not now!"
     int use_blocked(Obj *obj);
@@ -292,7 +297,9 @@ private:
     bool model_deleted_since(size_t ev0, int r) const;
     std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record
     bool attack_check_payload(int a);
-    void attack_apply(const std::vector<U6Combat::Act> &acts, const char *what, bool res = false);
+    void attack_apply(const std::vector<U6Combat::Act> &acts, const char *what, bool res = false, bool empty_del = false);
+    bool object_damage_children(U6ObjList::Mem &state, int r);
+    bool object_damage_plan(U6ObjList::Mem &state, int r, std::vector<U6Combat::Act> &acts);
     // plan 103c: the resurrection's actor values (inputs as given to the core, outputs after it) for the actor pass
     struct ResActors
     {

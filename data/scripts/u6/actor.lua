@@ -1062,36 +1062,9 @@ function actor_hit(defender, max_dmg, attacker, no_hit_anim)
 			-- [U6 orig] the message exists in the original as "Tangle vine killed!\n" (segment 3D32:208); nothing else
 			-- [U6 orig] is attached to it, so printing it is all that is needed.
 			print("\nTangle vine killed!\n") -- The pod doesn't have this text in the original for some reason
-		elseif defender.stackable == false and defender.qty ~= 0 then
-			hit_anim(defender.x, defender.y)
-			if (defender_obj_n < 0x129 or defender_obj_n > 0x12c or defender.frame_n < 0xc) --check frame_n for door objects
-				and (defender_obj_n ~= 0x62 or defender.frame_n ~= 3) then --don't attack open chests
-				if defender.qty <= max_dmg then
-					print("\n`"..defender.name .. " broken!\n")
-	
-					local child
-					for child in container_objs(defender) do  -- look through container for effect object. 
-					  if child.obj_n == 0x151 then --effect
-					  	if attacker ~= nil then
-					  	  actor_use_effect(attacker, child)
-					  	end
-					  	break
-					  else
-					  	Obj.moveToMap(child, defender.x, defender.y, defender.z)
-					  end
-					end
-					
-					if defender_obj_n == 0x7b then --mirror
-						play_sfx(SFX_BROKEN_GLASS)
-						defender.frame_n = 2
-						player_subtract_karma(10)
-					else
-						map_remove_obj(defender)
-					end
-				else
-					defender.qty = defender.qty - max_dmg
-				end
-			end
+		else
+			-- [U6 orig] 0x2C2E5: full-word stack class, byte durability, trap first, then original del/spill.
+			u6_object_damage(defender, max_dmg)
 		end
 	end
 	

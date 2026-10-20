@@ -35,6 +35,7 @@
 #include "U6Orb.h"
 #include "U6Drawbridge.h"
 #include "U6SilverHorn.h"
+#include "U6ObjectDamage.h"
 #include "Weather.h"
 #include "U6UseCode.h"
 #include <algorithm>
@@ -1768,7 +1769,7 @@ bool U6ObjListBridge::attack_check_payload(int a)
 }
 
 /* the model's changes, in order, on nuvie's objects; then the bindings, the payloads and verify() */
-void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const char *what, bool res_pass)
+void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const char *what, bool res_pass, bool empty_del)
 {
     ObjManager *om = Game::get_game()->get_obj_manager();
     std::vector<Obj *> objs;
@@ -1814,6 +1815,8 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
             else o->qty = (o->qty & 0xFF00) | (a.w & 0xFF);             // [U6 orig] the count byte only
             break;
         case U6Combat::ACT_DEL:
+            if(empty_del && o->container && o->container->start())
+                { snprintf(b,sizeof(b),"%s: contents remain before deletion",what); break; }
             deleted.push_back(o);
             if(defer_del.count(o))
                 break;                                                   // a body object: U6Actor::clear deletes it (plan 105)
@@ -1856,6 +1859,23 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
             bool readied = a.w == 0x18 && ac->add_readied_object(o);
             if(o->is_lit() && !readied)
                 ac->subtract_light(TORCH_LIGHT_LEVEL);
+            break;
+        }
+        case U6ObjectDamage::ACT_PARENT:
+        {
+            int state = a.w & 0x18;
+            if(state == 8)
+            {
+                Obj *parent = record_obj(a.y);
+                if(!parent) { snprintf(b,sizeof(b),"%s: spill parent %d has no object",what,a.y); break; }
+                om->moveto_container(o,parent,false);
+            }
+            else if(state == 0x10 && a.y >= 0 && a.y < 0x100)
+                Game::get_game()->get_actor_manager()->get_actor((uint8)a.y)->inventory_add_object(o,NULL,false);
+            else { snprintf(b,sizeof(b),"%s: unsupported spill state %x",what,state); break; }
+            // inventory_add_object clears temporary and sets take even with stacking disabled.
+            o->set_ok_to_take((a.w & 1) != 0);
+            o->set_temporary((a.w & 0x20) != 0);
             break;
         }
         case U6Death::ACT_INTO:
@@ -1905,7 +1925,8 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
         int mu = cls == 4 ? m->qty[a.r] : cls == 2 ? (m->qty[a.r] & 0xFF) : 1;
         int nu = cls == 4 ? o->qty : cls == 2 ? (o->qty & 0xFF) : 1;
         bool bits = (a.kind != U6Combat::ACT_TAKE || ((m->flags[a.r] & 1) != 0) == ((o->status & OBJ_STATUS_OK_TO_TAKE) != 0))
-                    && (a.kind != U6Combat::ACT_CREATE || ((m->flags[a.r] & 0x20) != 0) == ((o->status & OBJ_STATUS_TEMPORARY) != 0));
+                    && (a.kind != U6Combat::ACT_CREATE || ((m->flags[a.r] & 0x20) != 0) == ((o->status & OBJ_STATUS_TEMPORARY) != 0))
+                    && (a.kind != U6ObjectDamage::ACT_PARENT || ((m->flags[a.r] ^ o->status) & 0x21) == 0);
         if((m->objw[a.r] & 0x3FF) != o->obj_n || (m->objw[a.r] >> 10) != o->frame_n || mu != nu || !bits)
             { snprintf(b, sizeof(b), "%s: result differs (model record %d word %x count %d flags %x; nuvie type %x frame %d count %d status %x)", what, a.r, m->objw[a.r], mu, m->flags[a.r], o->obj_n, o->frame_n, nu, o->status); stop(b); return; }
     }
@@ -2684,6 +2705,166 @@ int U6ObjListBridge::search(Obj *target, int x, int y, bool *door, std::vector<O
     return s.searched ? 1 : 0;
 }
 
+// [U6 orig] 0x1AC65 only spills the contiguous descendant chain. The engine's full container list must agree:
+// parent/position verification alone cannot detect children hidden behind an interposed inventory record.
+bool U6ObjListBridge::object_damage_children(U6ObjList::Mem &state, int r)
+{
+    std::vector<int> pending(1,r);
+    std::set<int> seen;
+    while(!pending.empty())
+    {
+        int par = pending.back(); pending.pop_back();
+        if(par < 0x100 || par >= U6ObjList::N || !rec_obj[par] || !seen.insert(par).second) return false;
+        std::vector<int> model, engine;
+        int steps = 0;
+        for(int c = state.nxt[par]; c >= 0; c = state.nxt[c])
+        {
+            if(c >= U6ObjList::N || ++steps > U6ObjList::N) return false;
+            if(!(state.flags[c] & 0x18)) break;
+            int p = c, depth = 0;
+            while(p != par && (state.flags[p] & 0x18))
+            {
+                p = state.parent(p);
+                if(p < 0 || p >= U6ObjList::N || ++depth > U6ObjList::N) return false;
+            }
+            if(p != par) break;
+            if(state.parent(c) == par) model.push_back(c);
+        }
+        Obj *o = rec_obj[par];
+        for(U6Link *link = o->container ? o->container->start() : NULL; link; link = link->next)
+        {
+            int c = obj_record((Obj *)link->data);
+            if(c < 0x100 || c >= U6ObjList::N || !state.objw[c]
+               || (state.flags[c] & 0x18) != 8 || state.parent(c) != par) return false;
+            engine.push_back(c);
+        }
+        std::sort(model.begin(),model.end()); std::sort(engine.begin(),engine.end());
+        if(model != engine) return false;
+        pending.insert(pending.end(),model.begin(),model.end());
+    }
+    return true;
+}
+
+// [U6 orig] 0x1AC65 result for an ordinary damaged object. Reject unrepresented effects before applying the plan.
+bool U6ObjListBridge::object_damage_plan(U6ObjList::Mem &state, int r, std::vector<U6Combat::Act> &acts)
+{
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int a = 0; a < 0x100; ++a)
+    {
+        std::list<Obj *> *parts = am->get_actor((uint8)a)->get_surrounding_obj_list();
+        if(!parts) continue;
+        for(std::list<Obj *>::iterator i = parts->begin(); i != parts->end(); ++i)
+        {
+            int body = obj_record(*i);
+            if(body == r || (body >= 0 && state.is_desc(r,body))) return false;
+        }
+    }
+    std::vector<int> before(state.objw,state.objw+U6ObjList::N);
+    if(!U6ObjectDamage::erase(state,r,acts) || state.pred_fail || state.ub_events || state.uninit || state.hang) return false;
+    // E.g. a slime deletion can also change its neighbours' words; that needs its own complete engine plan.
+    for(int i = 0; i < U6ObjList::N; ++i)
+        if(i != r && before[i] != state.objw[i]) return false;
+    for(size_t i = 0; i < acts.size(); ++i)
+    {
+        const U6Combat::Act &a = acts[i];
+        if(a.r < 0x100 || a.r >= U6ObjList::N || !rec_obj[a.r]) return false;
+        if(a.kind == U6ObjectDamage::ACT_PARENT)
+        {
+            int st = a.w & 0x18;
+            if(st == 8)
+            {
+                if(a.y < 0x100 || a.y >= U6ObjList::N || !rec_obj[a.y]) return false;
+            }
+            else if(st != 0x10 || a.y < 0 || a.y >= 0x100) return false;
+        }
+    }
+    return true;
+}
+
+bool U6ObjListBridge::object_damage_prepare(Obj *obj, int amount, Actor *viewer)
+{
+    if(!shadow) return false;
+    if(cmd_on || !txns.empty()) { stop("object damage: inside another operation"); return false; }
+    sync_payload(); verify();
+    if(!shadow) return false;
+    int r = obj_record(obj);
+    if(r < 0x100 || u6_objw(obj) != m->objw[r] || u6_qword(obj) != m->qty[r])
+        { stop("object damage: target payload / binding differs"); return false; }
+    // 0x2C20F reads status[r] even for objects: it aliases flags[r-0x100] and can restore an out-of-table word.
+    if(m->flags[r-0x100] & 4)
+        { stop("object damage: hit status alias has bit4 (unsupported)"); return false; }
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int a = 0; a < 0x100; ++a)
+    {
+        std::list<Obj *> *parts = am->get_actor((uint8)a)->get_surrounding_obj_list();
+        if(parts && std::find(parts->begin(),parts->end(),obj) != parts->end())
+            { stop("object damage: target is linked to an actor body (unsupported)"); return false; }
+    }
+    int type = m->objw[r] & 0x3FF, frame = m->objw[r] >> 10;
+    bool breaking = U6Combat::s16(amount) >= (m->qty[r] & 0xFF)
+        && !(type >= 0x129 && type <= 0x12C && frame >= 12) && !(type == 0x62 && frame == 3);
+    if(!breaking) return true;
+    if(!object_damage_children(*m,r))
+        { stop("object damage: actual contents differ from the contiguous model chain"); return false; }
+    U6ObjList::Mem *trial = new U6ObjList::Mem(*m);
+    const char *why = NULL;
+    if(trial->find_stack(0x16,0x151,r) >= 0)
+    {
+        if(Game::get_game()->get_party()->is_in_vehicle()) why = "aboard trap centre unsupported";
+        else if((trial->flags[r] & 0x18) && (!viewer || !Game::get_game()->get_party()->contains_actor(viewer)))
+            why = "contained trap viewer not in roster";
+        int tr = trial->find_desc(r,0x151,0x16); // direct trigger and descendant deletion are intentionally distinct
+        if(tr < 0 || !rec_obj[tr] || trial->first_child(tr) >= 0
+           || (rec_obj[tr]->container && rec_obj[tr]->container->start())) why = "trap deletion / contents unsupported";
+        if(!why && !trial->del(tr)) why = "trap deletion does not terminate";
+    }
+    if(!why && type != 0x7B)
+    {
+        std::vector<U6Combat::Act> acts;
+        if(!object_damage_plan(*trial,r,acts)) why = "deletion / body / spill plan unsupported";
+    }
+    if(!why && (trial->pred_fail || trial->ub_events || trial->uninit || trial->hang)) why = "model query unsupported";
+    delete trial;
+    if(why) { stop(std::string("object damage: ")+why); return false; }
+    return true;
+}
+
+bool U6ObjListBridge::object_damage_alive(Obj *obj, int r)
+{
+    if(!shadow) return false;
+    if(obj_record(obj) != r || r < 0x100 || m->objw[r] == 0)
+        { stop("object damage: effects changed the target lifetime"); return false; }
+    return true;
+}
+
+bool U6ObjListBridge::object_damage_delete(Obj *obj, bool *deleted)
+{
+    *deleted = false;
+    if(!shadow) return false;
+    int r = obj_record(obj);
+    if(r < 0x100 || cmd_on || !txns.empty()) { stop("object damage: invalid final deletion context"); return false; }
+    sync_payload();
+    if(!object_damage_children(*m,r))
+        { stop("object damage: effects changed actual contents / contiguous model chain"); return false; }
+    U6ObjList::Mem *trial = new U6ObjList::Mem(*m);
+    std::vector<U6Combat::Act> acts;
+    bool supported = object_damage_plan(*trial,r,acts);
+    delete trial;
+    if(!supported) { stop("object damage: effects changed the final deletion plan"); return false; }
+    acts.clear();
+    if(!U6ObjectDamage::erase(*m,r,acts) || model_broken())
+        { stop("object damage: final model deletion failed"); return false; }
+    bool gone = m->objw[r] == 0;
+    attack_apply(acts,"object damage",false,true);
+    *deleted = gone;
+    return shadow;
+}
+
+void U6ObjListBridge::object_damage_end()
+{
+    if(shadow) verify();
+}
+
 // ---- plan 106: the chest / door trap and Use's "Not now!" ----------------------------------------------------------
 
 int U6ObjListBridge::trap_find(Obj *lockable, Obj **trap)
@@ -2715,7 +2896,8 @@ int U6ObjListBridge::trap_delete(Obj *lockable)
     sync_payload();
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     int tr = t->find_desc(r, 0x151, 0x16);              // 0x21B03 + 0x1B1EE
-    bool spill = tr >= 0 && t->first_child(tr) >= 0;
+    bool spill = tr >= 0 && (t->first_child(tr) >= 0
+        || (rec_obj[tr] && rec_obj[tr]->container && rec_obj[tr]->container->start()));
     size_t e0 = t->events.size();
     t->del(tr);
     const char *why = NULL;
@@ -2736,7 +2918,7 @@ int U6ObjListBridge::trap_delete(Obj *lockable)
     m->del(tr);
     std::vector<U6Combat::Act> acts;
     U6Combat::Act d = { U6Combat::ACT_DEL, tr, 0, 0, 0, 0 }; acts.push_back(d);
-    attack_apply(acts, "trap");
+    attack_apply(acts, "trap",false,true);
     return 1;
 }
 

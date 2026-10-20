@@ -63,9 +63,11 @@
 #include "U6Moonstone.h"
 #include "U6Key.h"
 #include "U6Make.h"
+#include "U6ObjectDamage.h"
 #include "NuvieIO.h"
 #include "TileManager.h"
 #include "InventoryView.h"
+#include "InventoryWidget.h"
 #include "U6ObjectTypes.h"
 #include "U6WorkTypes.h"
 
@@ -641,12 +643,127 @@ static Obj *u6_trap_child(Obj *obj, bool deep)
     return NULL;
 }
 
-bool U6UseCode::u6_trap(Obj *obj, Actor *viewer)
+// [U6 orig] 0x2C2E5: byte durability, qualified trap before deletion, original spill and mirror exception.
+bool U6UseCode::u6_object_damage(Obj *obj, int amount)
+{
+    if(!obj || obj->obj_n == 0x16E) return false; // the vine's special branch is a separate algorithm
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    InventoryView *iv = game->get_view_manager()->get_inventory_view();
+    Actor *viewer = iv && iv->get_inventory_widget() ? iv->get_inventory_widget()->get_actor() : NULL;
+    struct DamageHost : U6ObjectDamage::Host
+    {
+        U6UseCode *uc; Game *game; Obj *obj; Actor *viewer; U6ObjListBridge *bridge;
+        bool active, consumed, failed; int r, amount, ctx;
+        DamageHost(U6UseCode *u, Game *g, Obj *o, Actor *v, U6ObjListBridge *b, int d)
+            : uc(u), game(g), obj(o), viewer(v), bridge(b), active(b->active()), consumed(false), failed(false),
+              r(b->active() ? b->obj_record(o) : -1), amount(d), ctx(0) {}
+        int word() { return obj->obj_n | (obj->frame_n << 10); }
+        int quantity() { return obj->obj_n == 0x58 ? obj->qty : (obj->qty & 0xFF) | (obj->quality << 8); }
+        int context() { return ctx; }
+        void context(int value) { ctx = value; } // engine callbacks use their own call context, not a DOS DS variable
+        bool ok() { return !failed && (!active || (bridge->active() && (consumed || bridge->object_damage_alive(obj,r)))); }
+        bool spill_supported()
+        {
+            if(obj->is_readied() && obj->container && obj->container->start()) return false;
+            // 0x1AC65 retries a rejected child forever. Map relocation always rejects 4C; without a live model
+            // the contained move's ds:065A is unknown, so do not substitute a successful engine move.
+            for(U6Link *p = obj->container ? obj->container->start() : NULL; p; p = p->next)
+                if(((Obj *)p->data)->obj_n == 0x4C) return false;
+            return obj->is_on_map() || obj->get_container_obj() || obj->get_actor_holding_obj();
+        }
+        bool prepare()
+        {
+            if(active) return bridge->object_damage_prepare(obj,amount,viewer);
+            if(obj->get_engine_loc() == OBJ_LOC_NONE) return false;
+            // Do not destroy an object still referenced by an actor's multi-tile body list, including nested contents.
+            for(int a = 0; a < 0x100; ++a)
+            {
+                std::list<Obj *> *parts = game->get_actor_manager()->get_actor((uint8)a)->get_surrounding_obj_list();
+                if(!parts) continue;
+                for(std::list<Obj *>::iterator i = parts->begin(); i != parts->end(); ++i)
+                    for(Obj *p = *i; p; p = p->get_container_obj()) if(p == obj) return false;
+            }
+            int t = obj->obj_n, f = obj->frame_n;
+            bool breaking = U6Combat::s16(amount) >= (quantity() & 0xFF)
+                && !(t >= 0x129 && t <= 0x12C && f >= 12) && !(t == 0x62 && f == 3);
+            if(breaking && t != 0x7B && t != OBJ_U6_SHIP && !spill_supported()) return false;
+            if(breaking && trapped())
+            {
+                Obj *t = u6_trap_child(obj,true);
+                if(game->get_party()->is_in_vehicle() || (!obj->is_on_map() && (!viewer || !game->get_party()->contains_actor(viewer)))
+                   || !t || (t->container && t->container->count())) return false;
+            }
+            return true;
+        }
+        void hit() { AsyncEffect *e = new AsyncEffect(new HitEffect(MapCoord(obj->x,obj->y))); e->run(); }
+        void quantity(int value)
+        {
+            obj->qty = obj->obj_n == 0x58 ? value : ((obj->qty & 0xFF00) | (value & 0xFF));
+            obj->quality = (value >> 8) & 0xFF;
+            if(active) bridge->model().qty[r] = value & 0xFFFF;
+        }
+        void broken() { game->get_scroll()->display_string(std::string("`")+game->get_obj_manager()->get_obj_name(obj)+" broken!\n"); }
+        bool trapped()
+        {
+            if(active) { Obj *t = NULL; return bridge->trap_find(obj,&t) > 0; }
+            return u6_trap_child(obj,false) != NULL;
+        }
+        void trap() { uc->u6_trap(obj,obj->is_on_map() ? NULL : viewer,active); }
+        void sound() { game->get_sound_manager()->playSfx(NUVIE_SFX_BROKEN_GLASS); }
+        void word(int value)
+        {
+            obj->obj_n = value & 0x3FF; obj->frame_n = (value >> 10) & 0x3F;
+            if(active) bridge->mirror_objw(-1,obj,value);
+        }
+        void dirty()
+        {
+            if(active) bridge->model().dat17b0 = 1;
+            game->get_map_window()->updateBlacking();
+        }
+        void karma(int value) { game->get_player()->subtract_karma((uint8)value); }
+        void destroy()
+        {
+            if(active)
+            {
+                if(!bridge->object_damage_delete(obj,&consumed)) failed = true;
+                return;
+            }
+            if(obj->obj_n == OBJ_U6_SHIP) return; // 0x1AC65's explicit no-op, not an engine deletion
+            if(!spill_supported()) { failed = true; return; }
+            ObjManager *om = game->get_obj_manager();
+            Obj *parent = obj->get_container_obj(); Actor *owner = obj->get_actor_holding_obj();
+            MapCoord position(obj->x,obj->y,obj->z); bool map = obj->is_on_map();
+            std::vector<Obj *> children;
+            for(U6Link *p = obj->container ? obj->container->end() : NULL; p; p = p->prev) children.push_back((Obj *)p->data);
+            for(size_t i = 0; i < children.size(); ++i)
+            {
+                Obj *child = children[i]; uint8 flags = child->status;
+                if(map) om->moveto_map(child,position);
+                else if(parent) om->moveto_container(child,parent,false);
+                else if(owner) owner->inventory_add_object(child,NULL,false);
+                else { failed = true; return; }
+                child->set_ok_to_take((flags & 1) != 0); child->set_temporary((flags & 0x20) != 0);
+            }
+            if(obj->container && obj->container->start()) { failed = true; return; }
+            om->unlink_from_engine(obj,false); delete_obj(obj); consumed = true;
+        }
+    } host(this,game,obj,viewer,bridge,amount);
+    if(host.active) bridge->sync_payload();
+    int result = U6ObjectDamage::damage(host,amount);
+    bridge->object_damage_end();
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST object damage: result %d active %d\n",result,(int)bridge->active());
+    return true; // an unsupported active operation must never fall through to the old Lua mutation
+}
+
+bool U6UseCode::u6_trap(Obj *obj, Actor *viewer, bool strict)
 {
     U6ObjListBridge *bridge = U6ObjListBridge::get();
     Obj *trap = NULL;
     if(bridge->trap_find(obj, &trap) < 0)
+    {
+        if(strict) return false; // an active damage operation must preserve the completed prefix on failure
         trap = u6_trap_child(obj, false);
+    }
     if(!trap)
         return false;
     Actor *target = viewer ? viewer : player->get_actor();
@@ -660,6 +777,7 @@ bool U6UseCode::u6_trap(Obj *obj, Actor *viewer)
         game->get_script()->call_u6_trap_effect(target, cx, cy);
     if(bridge->trap_delete(obj) < 0)
     {
+        if(strict) return true;
         Obj *t = u6_trap_child(obj, true);
         if(t)
         {

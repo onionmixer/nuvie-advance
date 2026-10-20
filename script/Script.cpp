@@ -225,6 +225,7 @@ static int nscript_u6_test_player_step(lua_State *L);
 static int nscript_u6_test_use_actor(lua_State *L);
 static int nscript_u6_test_use_key(lua_State *L);
 static int nscript_u6_test_window_open(lua_State *L);
+static int nscript_u6_object_damage(lua_State *L);
 static int nscript_u6_test_window_click(lua_State *L);
 static int nscript_objlist_read1(lua_State *L);
 static int nscript_objlist_write1(lua_State *L);
@@ -678,6 +679,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_test_window_open);
    lua_setglobal(L, "u6_test_window_open");
+   lua_pushcfunction(L, nscript_u6_object_damage);
+   lua_setglobal(L, "u6_object_damage");
    lua_pushcfunction(L, nscript_u6_test_window_click);
    lua_setglobal(L, "u6_test_window_click");
 
@@ -2879,6 +2882,16 @@ static int nscript_u6_test_use_key(lua_State *L)
 		return 0;
 	static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_use_key(k, t);
 	return 0;
+}
+
+// [U6 orig] 0x2C2E5: production Lua object-hit bridge (plan 109d).
+static int nscript_u6_object_damage(lua_State *L)
+{
+	if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
+	Obj *obj = nscript_get_obj_from_args(L, 1);
+	int amount = (int)luaL_checkinteger(L, 2);
+	lua_pushboolean(L, static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_object_damage(obj,amount));
+	return 1;
 }
 
 /* plan 109 self-test only (env U6_SELFTEST): opening chest c in actor a's inventory window (0x1595D's trap, as
