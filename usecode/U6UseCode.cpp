@@ -2519,16 +2519,52 @@ bool U6UseCode::u6_use_key(Obj *k, Obj *t)
 
 /* USE: Enter and exit sea-going vessels. (entire party)
  */
+// [U6 orig] 109g: boarding deletes the vehicle as type 58, spilling direct children without merging / effects.
+// This is the native compatibility path; active calls use the original model's ordered spill metadata.
+bool U6UseCode::u6_vehicle_cargo(Obj *source, MapCoord where, bool apply)
+{
+ std::vector<Obj *> direct, pending(1,source);
+ std::set<Obj *> seen;
+ if(source->container)
+   for(U6Link *l = source->container->end(); l; l = l->prev)
+   {
+     Obj *o = (Obj *)l->data;
+     if(o->obj_n == 0x4C) return false; // original relocate refuses it, so 1AC65 would never finish
+     direct.push_back(o);
+   }
+ while(!pending.empty())
+ {
+    Obj *o = pending.back(); pending.pop_back();
+    if(!seen.insert(o).second) return false;
+    if(o->container)
+      for(U6Link *l = o->container->start(); l; l = l->next) pending.push_back((Obj *)l->data);
+ }
+ for(int a = 0; a < 0x100; ++a)
+ {
+    std::list<Obj *> *body = actor_manager->get_actor((uint8)a)->get_surrounding_obj_list();
+    for(std::list<Obj *>::iterator i = body ? body->begin() : std::list<Obj *>::iterator(); body && i != body->end(); ++i)
+      if(seen.count(*i)) return false;
+ }
+ if(!apply) return true;
+ for(size_t i = 0; i < direct.size(); ++i)
+ {
+    Obj *o = direct[i];
+    if(!obj_manager->moveto_map(o,where)) return false;
+    if(o->obj_n == 0x165) o->frame_n = 0;
+    else if(o->obj_n == 0x177) U6Actor::u6_slime_frames();
+ }
+ return !source->container || !source->container->start();
+}
+
 bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
 {
+ bool original_active = U6ObjListBridge::get()->active();
  Actor *ship_actor;
  uint16 lx, ly;
  uint8 lz;
 
  if(ev == USE_EVENT_SEARCH)
     return(UseCode::search_container(obj));
- else if(ev == USE_EVENT_USE && obj->has_container())
-    return use_container(obj, USE_EVENT_USE);
  else if(ev == USE_EVENT_LOOK || ev == USE_EVENT_GET)
  {
     if(obj->quality != 0 && party->has_obj(OBJ_U6_SHIP_DEED, obj->quality))
@@ -2622,6 +2658,8 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  // loop, 0x34C80) and the gathering walks the party there at once on the model (U6Gather.h), no timed walk
  if(U6ObjListBridge::get()->active())
     u6_party_dismount();
+ if(original_active && !U6ObjListBridge::get()->active()) return true;
+ if(!original_active && !u6_vehicle_cargo(obj,MapCoord(obj->x,obj->y,obj->z),false)) return true;
  if(!U6ObjListBridge::get()->active() && !party->is_at(obj->x, obj->y, obj->z))
    {
     party->enter_vehicle(obj);
@@ -2630,7 +2668,9 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
 
  // use it (replace ship with vehicle actor)
  // [U6 orig] plan 107: board_vehicle 0x2722E on the shadow list model first (U6Vehicle.h), then nuvie's objects
- U6ObjListBridge::get()->vehicle_board(obj);
+ bool translated = U6ObjListBridge::get()->vehicle_board(obj);
+ if(original_active && !translated) return true;
+ if(!original_active && !u6_vehicle_cargo(obj,MapCoord(obj->x,obj->y,obj->z),true)) return true;
  ship_actor->init_from_obj(obj, ACTOR_CHANGE_BASE_OBJ_N);
  u6_board_vehicle_stats(ship_actor, obj);
  ship_actor->show(); // Swift!
@@ -2831,6 +2871,7 @@ bool U6UseCode::u6_vehicle_find_land(Actor *vehicle, uint16 *x, uint16 *y, uint8
  * [U6 orig]   Like every boarding, the new vehicle actor gets the leader's stats (u6_board_vehicle_stats). */
 bool U6UseCode::u6_vehicle_switch(Obj *target)
 {
+ bool original_active = U6ObjListBridge::get()->active();
  Actor *vehicle = actor_manager->get_actor(0);
  MapCoord vloc = vehicle->get_location();
 
@@ -2847,7 +2888,7 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
    return true;
  }
  Obj *used = target;
- if(target->obj_n == OBJ_U6_SHIP) //If we are using a ship we need to use its center object.
+ if(!original_active && target->obj_n == OBJ_U6_SHIP) // the active bridge returns the original centre
  {
    target = use_boat_find_center(target);
    if(target == NULL)
@@ -2856,18 +2897,18 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
      return true;
    }
  }
- if(target->quality != 0)
- {
-   if(target->obj_n == OBJ_U6_SKIFF)
-     target->set_ok_to_take(true);
-   target->quality = 0;
- }
-
  // [U6 orig] plan 107c-2: the whole sequence on the model first (0x34919's prelude 0x1B59D(0x10, target, 0) when a
  // skiff boards a ship; 0x2722E aboard: 0x274B5(1) with the formation, the gathering, the boarding); nuvie's direct
  // handling below runs inside the transaction and its old vehicle object is bound at the end; the model is given the used part (0x2722E finds the centre)
  U6ObjListBridge *bridge = U6ObjListBridge::get();
- bridge->vehicle_switch(used, used->obj_n == OBJ_U6_SHIP && vehicle->get_obj_n() == OBJ_U6_SKIFF);
+ bool translated = bridge->vehicle_switch(used, used->obj_n == OBJ_U6_SHIP && vehicle->get_obj_n() == OBJ_U6_SKIFF,&target);
+ if(original_active && !translated) return true;
+ if(!original_active && !u6_vehicle_cargo(target,MapCoord(target->x,target->y,target->z),true)) return true;
+ if(target->quality != 0)
+ {
+   if(target->obj_n == OBJ_U6_SKIFF) target->set_ok_to_take(true);
+   target->quality = 0;
+ }
 
  // current vehicle becomes an object (leave_vehicle(1): qty = hp, frame kept)
  Obj *old_vehicle = vehicle->make_obj();
@@ -2898,6 +2939,7 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
  * [U6 orig] board_vehicle(skiff) is called at once, so the party ends up in the skiff on top of the ship. */
 bool U6UseCode::u6_vehicle_exit_to_skiff()
 {
+ bool original_active = U6ObjListBridge::get()->active();
  Actor *vehicle = actor_manager->get_actor(0);
  MapCoord loc = vehicle->get_location();
  Obj *skiff = NULL;
@@ -2916,7 +2958,9 @@ bool U6UseCode::u6_vehicle_exit_to_skiff()
 
  // [U6 orig] plan 107c-2: 0x274B5(0) and 0x2722E(skiff) on the model first, nuvie's handling inside the transaction
  U6ObjListBridge *bridge = U6ObjListBridge::get();
- bridge->vehicle_exit_skiff();
+ bool translated = bridge->vehicle_exit_skiff(&skiff);
+ if(original_active && !translated) return true; // handled refusal: keep the original prefix, no land message / fallback
+ if(!original_active && !u6_vehicle_cargo(skiff,loc,true)) return true;
 
  vehicle->inventory_remove_obj(skiff, false);
  skiff->x = loc.x; skiff->y = loc.y; skiff->z = loc.z;
@@ -2996,6 +3040,7 @@ bool U6UseCode::use_balloon_plans(Obj *obj, UseCodeEvent ev)
  */
 bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
 {
+ bool original_active = U6ObjListBridge::get()->active();
  Actor *balloon_actor;
  Actor *balloonist;
  MapCoord spot(0,0,0);
@@ -3084,6 +3129,8 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
  // loop, 0x34C80) and the gathering walks the party there at once on the model (U6Gather.h), no timed walk
  if(U6ObjListBridge::get()->active())
     u6_party_dismount();
+ if(original_active && !U6ObjListBridge::get()->active()) return true;
+ if(!original_active && !u6_vehicle_cargo(obj,MapCoord(obj->x,obj->y,obj->z),false)) return true;
  if(!U6ObjListBridge::get()->active() && !party->is_at(obj->x, obj->y, obj->z))
    {
     party->enter_vehicle(obj);
@@ -3091,7 +3138,9 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
    }
 
  // use it (replace ship with vehicle actor)
- U6ObjListBridge::get()->vehicle_board(obj);       // [U6 orig] plan 107: 0x2722E on the model first
+ bool translated = U6ObjListBridge::get()->vehicle_board(obj); // [U6 orig] 0x2722E on the model first
+ if(original_active && !translated) return true;
+ if(!original_active && !u6_vehicle_cargo(obj,MapCoord(obj->x,obj->y,obj->z),true)) return true;
  balloon_actor->init_from_obj(obj, ACTOR_CHANGE_BASE_OBJ_N);
  u6_board_vehicle_stats(balloon_actor, obj);
  balloon_actor->show(); // Swift!

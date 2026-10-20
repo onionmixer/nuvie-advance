@@ -222,6 +222,7 @@ static int nscript_u6_test_save(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_test_search(lua_State *L);
 static int nscript_u6_test_player_step(lua_State *L);
+static int nscript_u6_selftest_settle_load(lua_State *L);
 static int nscript_u6_test_use_actor(lua_State *L);
 static int nscript_u6_test_use_key(lua_State *L);
 static int nscript_u6_test_window_open(lua_State *L);
@@ -869,6 +870,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    if(getenv("U6_SELFTEST")) // test hook for tools/compare/u6_moves_selftest.py only (plan 28 2b-2b)
    {
+      lua_pushcfunction(L, nscript_u6_selftest_settle_load);
+      lua_setglobal(L, "u6_selftest_settle_load");
       lua_pushcfunction(L, nscript_u6_selftest_move);
       lua_setglobal(L, "u6_selftest_move");
       lua_pushcfunction(L, nscript_u6_selftest_move_inv);
@@ -2841,6 +2844,18 @@ static int nscript_u6_test_search(lua_State *L)
 	return 1;
 }
 
+/* 109g self-test: execute the pending map/list update without teleporting the player. */
+static int nscript_u6_selftest_settle_load(lua_State *L)
+{
+	if(getenv("U6_SELFTEST") == NULL || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+		return 0;
+	Game *game = Game::get_game();
+	MapCoord p = game->get_player()->get_actor()->get_location();
+	// Tests injected during Lua load_game precede SaveGame's pending map/list update.
+	game->get_obj_manager()->update(p.x, p.y, p.z, false);
+	return 0;
+}
+
 /* plan 107 self-test only (env U6_SELFTEST): one step of the player (Player::moveRelative(dx, dy)), as a key press
    would make it - the vehicle actor sails; returns the player's new x, y */
 static int nscript_u6_test_player_step(lua_State *L)
@@ -3846,11 +3861,16 @@ static int nscript_u6_selftest_answer(lua_State *L)
 
 /* u6_selftest_use(obj): the Use command through Event as the keyboard does it (newAction(USE_MODE), then the object
  * selected), so a usecode prompt such as the shovel's direction returns to USE_MODE and reaches the usecode (plan
- * 110c-3; Obj.use calls the usecode directly from MOVE_MODE). Returns the event mode afterwards. U6_SELFTEST only. */
+ * 110c-3; Obj.use calls the usecode directly from MOVE_MODE). Returns the event mode afterwards, then the
+ * pre-command visibility and native reach diagnostics (the object may be deleted by Use). U6_SELFTEST only. */
 static int nscript_u6_selftest_use(lua_State *L)
 {
+	if(getenv("U6_SELFTEST") == NULL) return 0;
 	Event *event = Game::get_game()->get_event();
 	Obj *obj = nscript_get_obj_from_args(L, 1);
+	MapWindow *window = Game::get_game()->get_map_window();
+	bool visible = obj && (!obj->is_on_map() || !window->tile_is_black(obj->x,obj->y,obj));
+	bool reachable = obj && window->can_get_obj(Game::get_game()->get_player()->get_actor(),obj);
 	if(obj && event->get_mode() == MOVE_MODE)
 	{
 		event->newAction(USE_MODE);
@@ -3858,7 +3878,9 @@ static int nscript_u6_selftest_use(lua_State *L)
 			event->select_obj(obj, NULL);
 	}
 	lua_pushinteger(L, (int)event->get_mode());
-	return 1;
+	lua_pushboolean(L, visible);
+	lua_pushboolean(L, reachable);
+	return 3;
 }
 
 /* u6_selftest_dir(action, a, b): direction prompts (plan 49). "cast" a = spell number (Event::cast_spell_directly);

@@ -17,9 +17,11 @@
  *   flags &= 0xDF, word = record 0's; record 0 becomes gold and goes to level 0xE; 0x185BE's first loop puts every roster
  *   actor on the square (ds:06E6 = 0). The formation that follows is the engine's (Party::u6_formation_after_teleport). */
 #include <vector>
+#include <utility>
 #include "U6ObjList.h"
 #include "U6Combat.h"
 #include "U6Gather.h"
+#include "U6ObjectDamage.h"
 
 namespace U6Vehicle
 {
@@ -41,6 +43,8 @@ struct State
     U6Gather::State *g;             // plan 107c: the whole 0x183B2(2) with its walking (NULL: the walk and riders stop)
     int left;                       // plan 107c-2: the vehicle object 0x274B5 made (-1 none)
     std::vector<U6Combat::Act> acts;
+    std::vector<U6Combat::Act> cargo; // 109g: actual direct-child spills, separately applied inside the vehicle transaction
+    std::vector<std::pair<int,int> > cargo_words; // relocation can reset type 165 / refresh all temporary slime frames
     State() : m(0), flags1(0), basetile(0), n(0), cx(0), cy(0), z(0), hp0(0), tile_damage(0), td_ctx(0), walk(false), rider(false),
               switching(false), undefined(false), g(0), left(-1)
     {
@@ -190,15 +194,16 @@ inline int board(State &s, int r, bool aboard = false)
     m.objw[0] = m.objw[r];
     m.astat[0] = (m.astat[0] & 0x9F) | 0xC0;
     m.objw[r] = 0x58;
-    size_t e0 = m.events.size();
-    if(m.first_child(r) >= 0)
-        s.undefined = true;                              // (a vehicle record holding records: its spill is not listed)
-    m.del(r);
-    for(size_t e = e0; e < m.events.size(); e++)
-        if(m.events[e].kind == 'D' && !m.events[e].recs.empty())
+    uint16_t words[U6ObjList::N]; memcpy(words,m.objw,sizeof(words));
+    size_t a0 = s.acts.size();
+    if(!U6ObjectDamage::erase(m,r,s.acts)) s.undefined = true;
+    for(size_t i = a0; i < s.acts.size(); ++i)
+        if(s.acts[i].kind == U6Combat::ACT_RELOC)
         {
-            U6Combat::Act d = { U6Combat::ACT_DEL, m.events[e].recs[0], 0, 0, 0, 0 }; s.acts.push_back(d);
+            U6Combat::Act a = s.acts[i]; a.w = m.objw[a.r]; s.cargo.push_back(a);
         }
+    for(int i = 0; i < U6ObjList::N; ++i)
+        if(i != r && words[i] != m.objw[i]) s.cargo_words.push_back(std::make_pair(i,m.objw[i]));
     for(int i = 0; i < s.n; i++)
         if(m.into_container(0x10, 0, s.roster[i]) < 0)
             s.undefined = true;

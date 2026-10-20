@@ -174,8 +174,8 @@ public:
     // [U6 orig] plan 107c-2: switching vehicles (0x34919 + 0x2722E aboard) and leaving a ship into its skiff
     // (0x274B5(0)) - the whole sequence on the model, then nuvie's direct handling inside the transaction; *_end binds
     // nuvie's new vehicle object (made) to the record 0x274B5 made and compares
-    bool vehicle_switch(Obj *target, bool prelude);
-    bool vehicle_exit_skiff();
+    bool vehicle_switch(Obj *target, bool prelude, Obj **boarded = NULL); // return the original centre, not a native re-selection
+    bool vehicle_exit_skiff(Obj **selected = NULL); // 109g: return the original list's selected skiff to the caller
     void vehicle_sequence_end(Obj *made);
     bool vehicle_leave();
     void vehicle_leave_end(Obj *obj);
@@ -320,6 +320,9 @@ private:
     std::vector<GatherOut> veh_gather;                   // plan 107c: the gathering's results for the party members
     void vehicle_aboard_check();
     void vehicle_sync_status();
+    bool vehicle_cargo_check(U6ObjList::Mem &before, int source, const U6Vehicle::State &out, std::string &why);
+    bool vehicle_cargo_apply(const U6Vehicle::State &out);
+    U6Vehicle::State veh_cargo; // metadata only; m/callback pointers are never used after the model run
     bool vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draws, bool live, int target, bool prelude, int *made, int *boarded, std::string &why);
     void res_apply_actors();
     bool save_sequence(U6ObjList::Mem &x, std::map<int, std::vector<U6ObjList::Rec8> > &raw, int lz, int ly, int lx);

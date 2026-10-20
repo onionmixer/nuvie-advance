@@ -3137,6 +3137,76 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
 };
 }
 
+// [U6 orig] 109g: the vehicle's 1AC65 must spill every actual direct child before the engine deletes it.
+bool U6ObjListBridge::vehicle_cargo_check(U6ObjList::Mem &before, int source, const U6Vehicle::State &out, std::string &why)
+{
+    if(source < 0x100 || !record_obj(source) || !object_damage_children(before,source))
+        { why = "vehicle: actual cargo differs from the contiguous original subtree"; return false; }
+    std::set<int> wanted, moved;
+    for(int c = before.nxt[source]; c >= 0 && (before.flags[c] & 0x18) && before.is_desc(source,c); c = before.nxt[c])
+        if(before.parent(c) == source) wanted.insert(c);
+    for(size_t i = 0; i < out.cargo.size(); ++i)
+    {
+        int r = out.cargo[i].r;
+        if(r < 0x100 || !record_obj(r) || !moved.insert(r).second)
+            { why = "vehicle: cargo contains an actor / missing or repeated object"; return false; }
+    }
+    if(wanted != moved)
+        { why = "vehicle: gathering interposed a record in the cargo subtree"; return false; }
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int a = 0; a < 0x100; ++a)
+    {
+        std::list<Obj *> *body = am->get_actor((uint8)a)->get_surrounding_obj_list();
+        for(std::list<Obj *>::iterator i = body ? body->begin() : std::list<Obj *>::iterator(); body && i != body->end(); ++i)
+        {
+            int r = obj_record(*i);
+            if(r == source || (r >= 0 && before.is_desc(source,r)))
+                { why = "vehicle: cargo subtree is linked to an actor body"; return false; }
+        }
+    }
+    for(size_t i = 0; i < out.cargo_words.size(); ++i)
+    {
+        int r = out.cargo_words[i].first, w = out.cargo_words[i].second;
+        if(r < 0x100)
+        {
+            Actor *a = am->get_actor((uint8)r);
+            if(r < 0xE0 || !a || a->get_obj_n() != 0x177 || (w & 0x3FF) != 0x177)
+                { why = "vehicle: cargo changes an unsupported actor word"; return false; }
+        }
+        else if(!record_obj(r) || (before.objw[r] & 0x3FF) != (w & 0x3FF))
+            { why = "vehicle: cargo changes an unsupported object word"; return false; }
+    }
+    return true;
+}
+
+bool U6ObjListBridge::vehicle_cargo_apply(const U6Vehicle::State &out)
+{
+    ObjManager *om = Game::get_game()->get_obj_manager();
+    for(size_t i = 0; i < out.cargo.size(); ++i)
+    {
+        const U6Combat::Act &a = out.cargo[i];
+        Obj *o = record_obj(a.r);
+        if(!o || !om->moveto_map(o,MapCoord(a.x,a.y,a.z)))
+            { stop("vehicle: actual cargo relocation failed"); return false; }
+    }
+    for(size_t i = 0; i < out.cargo_words.size(); ++i)
+    {
+        int r = out.cargo_words[i].first, w = out.cargo_words[i].second;
+        if(r < 0x100) Game::get_game()->get_actor_manager()->get_actor((uint8)r)->set_frame_n(w >> 10);
+        else
+        {
+            Obj *o = record_obj(r);
+            if(!o) { stop("vehicle: cargo word lost its object"); return false; }
+            o->obj_n = w & 0x3FF; o->frame_n = w >> 10;
+        }
+    }
+    if(veh_obj && veh_obj->container && veh_obj->container->start())
+        { stop("vehicle: actual cargo remains before deletion"); return false; }
+    if(getenv("U6_OBJLIST_TRACE") && (!out.cargo.empty() || !out.cargo_words.empty()))
+        fprintf(stderr,"U6OBJLIST vehicle cargo: %u direct spills, %u word changes\n",(unsigned)out.cargo.size(),(unsigned)out.cargo_words.size());
+    return shadow;
+}
+
 bool U6ObjListBridge::vehicle_board(Obj *vehicle)
 {
     veh_obj = NULL; veh_destroyed.clear();
@@ -3177,8 +3247,11 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
         why = "vehicle: not translated: the gathering walks a party member over a damaging square (0x12F9B)";
     else if(tg.fail)
         why = "vehicle: not translated: the gathering met a rider, a non-party roster actor or an unloaded square";
-    else if(ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang || del != r)
+    else if(t->hang)
+        why = "vehicle: original deletion does not terminate";
+    else if(ts.undefined || t->pred_fail || t->ub_events || t->uninit || del != r)
         why = "vehicle: undefined behaviour in the model";
+    if(why.empty()) vehicle_cargo_check(*m,r,ts,why);
     delete t;
     if(!why.empty())
         { stop(why); return false; }
@@ -3203,6 +3276,7 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
     // the deletion is bound now: an update inside the transaction (Player::set_actor) must not find it pending
     bind_events();
     txn_begin(U6OL_VEHICLE);
+    if(!vehicle_cargo_apply(s)) { txn_end(); return false; }
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST vehicle board: record %d type %x, %d acts\n", r, vehicle->obj_n, (int)s.acts.size());
     return true;
@@ -3319,14 +3393,18 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
         why = "vehicle: not translated: a party member walks or forms over a damaging square (0x12F9B)";
     else if(gr.fail)
         why = "vehicle: not translated: a rider, a non-party roster actor, a corpser or an unloaded square";
-    else if(vs.undefined || x->pred_fail || x->ub_events || x->uninit || x->hang || del < 0 || del != c)
+    else if(x->hang)
+        why = "vehicle: original deletion does not terminate";
+    else if(vs.undefined || x->pred_fail || x->ub_events || x->uninit || del < 0 || del != c)
         why = "vehicle: undefined behaviour in the model (switching / skiff exit)";
     else if(live && gr.at != draws.size())
         why = "vehicle: the live run drew other random numbers than the copy";
+    if(why.empty() && !live) vehicle_cargo_check(*m,del,vs,why);
     if(!why.empty())
         return false;
     if(live)
     {
+        veh_cargo.cargo = vs.cargo; veh_cargo.cargo_words = vs.cargo_words;
         veh_gather.clear();
         for(int i = 0; i < vs.n; i++)
         {
@@ -3338,7 +3416,7 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
     return true;
 }
 
-bool U6ObjListBridge::vehicle_switch(Obj *target, bool prelude)
+bool U6ObjListBridge::vehicle_switch(Obj *target, bool prelude, Obj **boarded)
 {
     veh_obj = NULL; veh_destroyed.clear(); veh_new = -1;
     if(!shadow)
@@ -3363,18 +3441,21 @@ bool U6ObjListBridge::vehicle_switch(Obj *target, bool prelude)
     delete t;
     if(!ok)
         { stop(why); return false; }
+    Obj *original_target = record_obj(del);
     if(!vehicle_sequence(m, draws, true, r, prelude, &made, &del, why))
         { stop(why); return false; }
     veh_obj = rec_obj[del];
     veh_new = made;
     bind_events();
     txn_begin(U6OL_VEHICLE);
+    if(!vehicle_cargo_apply(veh_cargo)) { txn_end(); return false; }
+    if(boarded) *boarded = original_target;
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST vehicle switch: target record %d, old vehicle record %d, %d draws\n", del, made, (int)draws.size());
     return true;
 }
 
-bool U6ObjListBridge::vehicle_exit_skiff()
+bool U6ObjListBridge::vehicle_exit_skiff(Obj **selected)
 {
     veh_obj = NULL; veh_destroyed.clear(); veh_new = -1;
     if(!shadow)
@@ -3396,12 +3477,15 @@ bool U6ObjListBridge::vehicle_exit_skiff()
     delete t;
     if(!ok)
         { stop(why); return false; }
+    Obj *original_skiff = record_obj(del);
     if(!vehicle_sequence(m, draws, true, -1, false, &made, &del, why))
         { stop(why); return false; }
     veh_obj = rec_obj[del];
     veh_new = made;
     bind_events();
     txn_begin(U6OL_VEHICLE);
+    if(!vehicle_cargo_apply(veh_cargo)) { txn_end(); return false; }
+    if(selected) *selected = original_skiff;
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST vehicle skiff exit: skiff record %d, ship record %d, %d draws\n", del, made, (int)draws.size());
     return true;

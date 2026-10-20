@@ -148,6 +148,7 @@ class U6UseCode: public UseCode, public CallBack
  bool use_vortex_cube(Obj *obj, UseCodeEvent ev);
  bool use_key(Obj *obj, UseCodeEvent ev);
  bool use_boat(Obj *obj, UseCodeEvent ev);
+ bool u6_vehicle_cargo(Obj *source, MapCoord where, bool apply); // inactive 1AC65 spill; active bridge applies its own result
  inline Obj *use_boat_find_center(Obj *obj);
  inline bool use_boat_find_land(uint16 *x, uint16 *y, uint8 *z);
  bool u6_vehicle_find_land(Actor *vehicle, uint16 *x, uint16 *y, uint8 *z);
