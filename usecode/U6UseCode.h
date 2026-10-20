@@ -189,7 +189,6 @@ class U6UseCode: public UseCode, public CallBack
 // bool search_container(Obj *obj, UseCodeEvent ev);
  bool use_powder_keg(Obj *obj, UseCodeEvent ev);
  bool use_cannon(Obj *obj, UseCodeEvent ev);
- bool use_egg(Obj *obj, UseCodeEvent ev);
  bool sundial(Obj *obj, UseCodeEvent ev);
  bool torch(Obj *obj, UseCodeEvent ev);
  bool use_spellbook(Obj *obj, UseCodeEvent ev);

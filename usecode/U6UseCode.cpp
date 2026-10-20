@@ -3742,18 +3742,6 @@ bool U6UseCode::use_cannon(Obj *obj, UseCodeEvent ev)
 }
 
 
-/* USE: Hatch egg.
- */
-bool U6UseCode::use_egg(Obj *obj, UseCodeEvent ev)
-{
-    EggManager *egg_manager = obj_manager->get_egg_manager();
-    // [U6 orig] hatch with the original rules (0x366B0, U6EggHatch): its own rand(1,100) roll and the active bit
-    bool success = egg_manager->u6_hatch(obj, false);
-    if(items.actor_ref)
-        scroll->display_string(success ? "\nSpawned!\n" : "\nNo effect.\n");
-    return(true);
-}
-
 /* USE: Open spellbook for casting, if equipped.
  * LOOK: Open for spell inspection.
  */

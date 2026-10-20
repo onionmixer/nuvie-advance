@@ -3,7 +3,8 @@ class U6UseCode;
 const U6ObjectType U6ObjectTypes[] =
 {
 // (object,frame,distance to trigger,event(s),function,properties)
-    { OBJ_U6_EGG,0,0,USE_EVENT_USE/*|USE_EVENT_LOAD*/,&U6UseCode::use_egg,OBJTYPE_CONTAINER },
+    // [U6 orig] 0x2F86E / DS:1C30: eggs are not usable. Keep the container property for loading embryos.
+    { OBJ_U6_EGG,0,0,0,NULL,OBJTYPE_CONTAINER },
 
     { OBJ_U6_OAKEN_DOOR,   255,0,USE_EVENT_USE,&U6UseCode::use_door,OBJTYPE_NONE },
     { OBJ_U6_WINDOWED_DOOR,255,0,USE_EVENT_USE,&U6UseCode::use_door,OBJTYPE_NONE },
