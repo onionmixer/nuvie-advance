@@ -1250,6 +1250,17 @@ Obj *U6UseCode::bell_find(Obj *chain_obj)
 }
 
 
+// [U6 orig] 0x3525F: ordinary object probe, perimeter search, temporary eggs and immediate original hatching.
+bool U6UseCode::use_silver_horn(Obj *obj, UseCodeEvent ev)
+{
+ if(ev != USE_EVENT_USE) return false;
+ int result = game->get_egg_manager()->u6_silver_horn();
+ if(result == 0) scroll->display_string("\nNot now!\n");
+ else if(result == 1) scroll->display_string("\nNone generated!\n");
+ else if(result == 2) scroll->display_string("\nSilver snakes are generated!\n");
+ return true;
+}
+
 //cranks control drawbridges.
 bool U6UseCode::use_crank(Obj *obj, UseCodeEvent ev)
 {

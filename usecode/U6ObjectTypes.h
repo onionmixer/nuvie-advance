@@ -67,6 +67,7 @@ const U6ObjectType U6ObjectTypes[] =
 
 
     { OBJ_U6_CRANK, 255,0,USE_EVENT_USE,&U6UseCode::use_crank,OBJTYPE_NONE },
+    { OBJ_U6_SILVER_HORN,255,0,USE_EVENT_USE,&U6UseCode::use_silver_horn,OBJTYPE_NONE }, // [U6 orig] 0x35E99, no own-frame check
 
     { OBJ_U6_BED,       255,0,USE_EVENT_SEARCH,&U6UseCode::use_container,OBJTYPE_CONTAINER },
 

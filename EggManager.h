@@ -67,6 +67,7 @@ class EggManager
  bool spawn_egg(Obj *egg, uint8 hatch_probability);
  void spawn_eggs(uint16 x, uint16 y, uint8 z, bool teleport = false);
  bool u6_hatch(Obj *egg, bool teleport); // [U6 orig] 0x366B0 (U6EggHatch.h)
+ int u6_silver_horn(); // [U6 orig] 0x3525F, U6SilverHorn::Result
  void u6_spawn_eggs(uint16 x, uint16 y, uint8 z, bool teleport); // [U6 orig] 0x36D4E (+ egg part of 0x1AE6A)
  std::list<Egg *> *get_egg_list() { return &egg_list; };
  bool is_spawning_actors(){ return !not_spawning_actors; }

@@ -23,7 +23,7 @@ class Obj;
 class NuvieIO;
 class Actor;
 
-enum U6ObjListTxn { U6OL_NONE = 0, U6OL_MOVE, U6OL_CONSTRUCT, U6OL_EGG, U6OL_MOONGATE, U6OL_CLEANUP, U6OL_COMMAND, U6OL_FACE, U6OL_VEHICLE, U6OL_HORSE };
+enum U6ObjListTxn { U6OL_NONE = 0, U6OL_MOVE, U6OL_CONSTRUCT, U6OL_EGG, U6OL_MOONGATE, U6OL_CLEANUP, U6OL_COMMAND, U6OL_FACE, U6OL_VEHICLE, U6OL_HORSE, U6OL_HORN };
 enum U6ObjListGet { U6OL_GET_STACK, U6OL_GET_TORCH, U6OL_GET_OBJ };
 enum U6ObjListDrop { U6OL_DROP_BREAK_STACK, U6OL_DROP_BREAK_FRAME, U6OL_DROP_BREAK_DELETE, U6OL_DROP_CONT_STACK,
                      U6OL_DROP_CONT_OBJ, U6OL_DROP_MAP_STACK, U6OL_DROP_MAP_OBJ };
@@ -215,6 +215,10 @@ public:
     int orb_gate(Obj *orb, int x, int y); // 110d-6: 0 Failed, 1 made; -1 inactive / refused before mutation
     int crank_find(Obj *crank, Obj **bridge); // 110d-7: first quality match; 0 absent, 1 found, -1 refused
     int drawbridge_toggle(Obj *bridge); // original result0..4, -1 refused before object-list mutation
+    bool horn_prepare(int cx, int cy, int z); // 110d-8: explicit command centre, then support checks / outer operation
+    bool horn_can_move(Obj *probe, int x, int y);
+    void horn_end();
+    void mirror_create_in(Obj *o, Obj *parent, int q, int flags, int word); // 0x1A968, no intermediate map object
     bool object_can_move(U6ObjList::Mem &s, int r, int x, int y, int leader,
                           const uint8 *status, const uint8 *move_flags, bool *fail);
     int fish_catch(Actor *a);                            // plan 110c-2: then make_use_end(&fish, 1)

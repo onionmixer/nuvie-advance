@@ -266,6 +266,7 @@
 #define OBJ_U6_HOLE                308
 #define OBJ_U6_PORTCULLIS          310
 #define OBJ_U6_STONE_LION          312
+#define OBJ_U6_SILVER_HORN         0x139
 
 #define OBJ_U6_FIRE_FIELD          317
 #define OBJ_U6_POISON_FIELD        318

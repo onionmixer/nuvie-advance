@@ -43,6 +43,7 @@
 #include "U6Actor.h"
 #include "U6EggHatch.h"
 #include "U6ObjListBridge.h"
+#include "U6SilverHorn.h"
 #include <algorithm>
 #include <vector>
 
@@ -279,6 +280,92 @@ struct NuvieEggHost : public U6EggHatch::Host
         a->set_intelligence((uint8)(a->get_intelligence() << 1));
     }
 };
+}
+
+/* [U6 orig] 0x3525F: keep the temporary placement object separate from the serpent body creation host. */
+int EggManager::u6_silver_horn()
+{
+ Game *game = Game::get_game();
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ struct HornHost : U6SilverHorn::Host
+ {
+    EggManager *eggs; ActorManager *am; ObjManager *om; U6ObjListBridge *bridge;
+    bool active, transaction;
+    std::vector<Obj *> objs;
+    HornHost(EggManager *e, ActorManager *a, ObjManager *o, U6ObjListBridge *b)
+        : eggs(e), am(a), om(o), bridge(b), active(b->active()), transaction(false) {}
+    ~HornHost() { finish(); }
+    void finish() { if(transaction) { bridge->horn_end(); transaction = false; } }
+    bool ok() { return !active || bridge->active(); }
+    bool prepare()
+    {
+        if(active)
+        {
+            MapCoord c = Game::get_game()->get_player()->get_actor()->get_location();
+            transaction = bridge->horn_prepare(c.x,c.y,c.z); return transaction;
+        }
+        return true;
+    }
+    Obj *object(int id) { return id >= 0x100 && (size_t)(id-0x100) < objs.size() ? objs[id-0x100] : NULL; }
+    int keep(Obj *o) { objs.push_back(o); return 0x100+(int)objs.size()-1; }
+    int actor_word(int a)
+    {
+        if(active) return bridge->model().objw[a]; // includes dead original words which nuvie hides
+        Actor *actor = am->get_actor((uint8)a);
+        return actor->get_obj_n()|(actor->get_frame_n()<<10);
+    }
+    int random(int a, int b) { int lo = std::min(a,b), hi = std::max(a,b); return lo+(int)(NUVIE_RAND()%(hi-lo+1)); }
+    int create_map(int q, int type, const uint8_t p[3])
+    {
+        Obj *o = new Obj(); o->obj_n = type; o->frame_n = 0;
+        int x = p[0]|((p[1]&3)<<8), y = ((p[1]|(p[2]<<8))>>2)&0x3FF, z = p[2]>>4;
+        int mask = z == 0 ? 0x3FF : 0xFF;
+        o->x = x&mask; o->y = y&mask; o->z = z;
+        o->qty = q&0xFF; o->quality = (q>>8)&0xFF; o->status = OBJ_STATUS_TEMPORARY;
+        om->add_obj(o,OBJ_ADD_TOP);
+        if(type == OBJ_U6_EGG) eggs->add_egg(o);
+        bridge->mirror_create_on_map(o,z,y,x,q,0,type);
+        return keep(o); // never attach the probe to actor1's surrounding objects
+    }
+    int create_in(int parent, int q, int flags, int type)
+    {
+        Obj *container = object(parent);
+        if(!container) return -1;
+        Obj *o = new Obj(); o->obj_n = type; o->frame_n = 0;
+        o->qty = q&0xFF; o->quality = (q>>8)&0xFF; o->status = flags|OBJ_STATUS_TEMPORARY;
+        om->moveto_container(o,container,false);
+        bridge->mirror_create_in(o,container,q,flags,type);
+        return keep(o);
+    }
+    bool can_move(int y, int x, int id)
+    {
+        Obj *o = object(id);
+        if(active) return bridge->horn_can_move(o,x,y);
+        return o && U6Actor::u6_can_place(NULL,o,(uint16)x,(uint16)y,o->z);
+    }
+    void hatch(int id)
+    {
+        Obj *egg = object(id);
+        if(ok() && egg && eggs->u6_hatch(egg,false))
+            egg->set_invisible(Game::get_game()->are_cheats_enabled() ? !om->is_showing_eggs() : true);
+        // Armageddon returns before the original flags|=0x42, so its new egg stays at flags0x20.
+    }
+    void destroy(int id)
+    {
+        Obj *o = object(id);
+        if(!o) return;
+        bridge->mirror_delete(-1,o);
+        om->remove_obj_from_map(o); delete_obj(o); objs[id-0x100] = NULL;
+    }
+    void message(int) {} // the Use handler prints the original message after this connection has verified
+ } host(this,actor_manager,obj_manager,bridge);
+ if(host.active) bridge->sync_payload();
+ MapCoord centre = game->get_player()->get_actor()->get_location();
+ int result = U6SilverHorn::use(host,centre.x,centre.y,centre.z);
+ host.finish();
+ if(!host.ok()) return U6SilverHorn::ABORTED;
+ if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST horn: result %d\n",result);
+ return result;
 }
 
 /* [U6 orig] egg_spawn 0x366B0 through U6EggHatch (checked against the original machine code: Unicorn replay,

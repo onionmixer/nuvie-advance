@@ -92,6 +92,7 @@ class ActorManager
  Actor *get_avatar();
 
  Actor *get_player();
+ const std::list<uint8> &u6_free_actor_ids() const { return u6_temp_free; }
  void set_player(Actor *a);
 
  const char *look_actor(Actor *a, bool show_prefix = true);

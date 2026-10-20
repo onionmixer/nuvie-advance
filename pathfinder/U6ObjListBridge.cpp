@@ -34,6 +34,7 @@
 #include "U6Balloon.h"
 #include "U6Orb.h"
 #include "U6Drawbridge.h"
+#include "U6SilverHorn.h"
 #include "Weather.h"
 #include "U6UseCode.h"
 #include <algorithm>
@@ -3710,6 +3711,114 @@ bool U6ObjListBridge::object_can_move(U6ObjList::Mem &s, int a, int x, int y, in
         if(U6Actor::u6_can_move_items(mover,leader,x,y,z,items,avoid != 0,swap != 0) != result)
             { *fail = true; return false; } // these two original globals are not maintained by the live bridge
     return result;
+}
+
+// [U6 orig] 0x3525F: the wrapper's three eggs each have one serpent embryo (at most nine body records).
+// Smaller free lists include valid original failure paths, but are outside this engine connection's initial support.
+bool U6ObjListBridge::horn_prepare(int cx, int cy, int z)
+{
+    if(!shadow) return false;
+    if(cmd_on || !txns.empty()) { stop("horn: inside another operation"); return false; }
+    sync_payload(); verify();
+    if(!shadow) return false;
+    if(m->obj_free_n < 34) { stop("horn: fewer than 34 free object records (unsupported)"); return false; }
+    if(m->level < 0 || m->level > 5) { stop("horn: unsupported layer"); return false; }
+    std::vector<bool> free_seen(U6ObjList::N,false);
+    int free_record = m->obj_free;
+    for(int i = 0; i < 34; ++i)
+    {
+        if(free_record < 0x100 || free_record >= U6ObjList::N || free_seen[free_record] || rec_obj[free_record])
+            { stop("horn: invalid / bound object free prefix"); return false; }
+        free_seen[free_record] = true; free_record = m->nxt[free_record];
+    }
+    Game *game = Game::get_game();
+    ActorManager *am = game->get_actor_manager();
+    int leader = game->get_player()->get_actor()->get_actor_num();
+    // The live bridge does not maintain Mem::ctr_x/y. Use the same explicit command centre as vortex/orb.
+    if(m->level != z || (m->flags[leader]&0x18) || m->X(leader) != cx || m->Y(leader) != cy || m->Z(leader) != z)
+        { stop("horn: selected actor / command centre differs"); return false; }
+    std::vector<int> ids;
+    const std::list<uint8> &free = am->u6_free_actor_ids();
+    for(std::list<uint8>::const_iterator i = free.begin(); i != free.end() && ids.size() < 3; ++i)
+        if(am->get_actor(*i)->get_obj_n() == 0) ids.push_back(*i);
+    int r = m->actor_free, n = std::min(3,m->actor_free_n);
+    if((int)ids.size() != n) { stop("horn: free actor counts differ"); return false; }
+    for(int i = 0; i < n; ++i)
+    {
+        if(r < 0xE0 || r >= 0x100 || ids[i] != r) { stop("horn: free actor order differs"); return false; }
+        Actor *a = am->get_actor((uint8)r);
+        U6LList *inv = a->get_inventory_list();
+        std::list<Obj *> *body = a->get_surrounding_obj_list();
+        if((inv && inv->start()) || (body && !body->empty()))
+            { stop("horn: free actor retains inventory / body links"); return false; }
+        r = m->nxt[r];
+    }
+    uint8 status[256], mf[256];
+    for(int i = 0; i < 256; ++i) { status[i] = am->get_actor((uint8)i)->get_status_flags(); mf[i] = am->get_actor((uint8)i)->get_movement_flags(); }
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    uint8 pos[3] = { 0,0,(uint8)(m->level<<4) };
+    int probe = t->create_dispatch(1,0,0x19D,pos,0);
+    bool fail = probe < 0;
+    const char *stage = fail ? "probe allocation" : "candidate bounds";
+    int alias = probe < 0 ? 0 : t->flags[probe-0x100];
+    static const int dx[6] = { 0,-1,0,-1,1,0 }, dy[6] = { 0,0,1,1,0,-1 };
+    for(int direction = 0; !fail && direction < 4; ++direction)
+        for(int offset = 0; !fail && offset <= 10; ++offset)
+        {
+            int x,y; U6SilverHorn::candidate(cx,cy,direction,offset,x,y);
+            int mask = m->level == 0 ? 0x3FF : 0xFF;
+            for(int k = 0; !fail && k < 6; ++k)
+                if(x+dx[k] < 0 || y+dy[k] < 0 || x+dx[k] >= mask || y+dy[k] >= mask) fail = true;
+            // init_silver_serpent must not gather an old segment when the egg creates a new head.
+            for(size_t i = 0; !fail && i < ids.size(); ++i)
+                if(game->get_obj_manager()->get_obj_of_type_from_location(0x19D,1,ids[i],x,y+1,m->level)) { fail = true; stage = "old serpent segment"; }
+            for(int k = 0; !fail && k < 6; ++k)
+                for(int party_bit = 0; !fail && party_bit < 2; ++party_bit)
+                {
+                    t->flags[probe-0x100] = (alias&0x7F)|(party_bit ? 0x80 : 0);
+                    object_can_move(*t,probe,U6SilverHorn::word(x+dx[k]),U6SilverHorn::word(y+dy[k]),leader,status,mf,&fail);
+                    if(fail && getenv("U6_OBJLIST_TRACE"))
+                        fprintf(stderr,"U6OBJLIST horn: preflight query %d,%d dir %d offset %d step %d alias %d\n",x+dx[k],y+dy[k],direction,offset,k,party_bit);
+                    if(fail) stage = "candidate query";
+                }
+        }
+    if(t->pred_fail || t->ub_events || t->uninit || t->hang)
+    {
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST horn: preflight model pred %d ub %d uninit %d hang %d\n",t->pred_fail,t->ub_events,t->uninit,t->hang);
+        fail = true; stage = "candidate model";
+    }
+    delete t;
+    if(fail) { stop(std::string("horn: unsupported ")+stage); return false; }
+    txn_begin(U6OL_HORN);
+    return true;
+}
+
+bool U6ObjListBridge::horn_can_move(Obj *probe, int x, int y)
+{
+    if(!shadow) return false;
+    Game *game = Game::get_game(); ActorManager *am = game->get_actor_manager();
+    uint8 status[256], mf[256];
+    for(int i = 0; i < 256; ++i) { status[i] = am->get_actor((uint8)i)->get_status_flags(); mf[i] = am->get_actor((uint8)i)->get_movement_flags(); }
+    bool fail = false;
+    bool result = object_can_move(*m,obj_record(probe),x,y,game->get_player()->get_actor()->get_actor_num(),status,mf,&fail);
+    if(fail || model_broken()) { stop("horn: live probe query unsupported"); return false; }
+    return result;
+}
+
+void U6ObjListBridge::mirror_create_in(Obj *o, Obj *parent, int q, int flags, int word)
+{
+    if(!shadow) return;
+    int p = obj_record(parent);
+    if(p < 0) { stop("contained creation: parent has no record"); return; }
+    int r = m->create_1a968(p,q,flags,word);
+    if(r < 0) { stop("contained creation: no free record"); return; }
+    bind(r,o);
+}
+
+void U6ObjListBridge::horn_end()
+{
+    txn_end();
+    if(shadow) verify();
 }
 
 // [U6 orig] 0x339CD: first drawbridge of the crank's quality in the shared area iterator; q0 is a real match.
