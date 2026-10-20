@@ -228,6 +228,7 @@ class Actor
  uint16 frame_n;
  uint16 base_obj_n;
  uint16 old_frame_n;
+ uint16 u6_saved_word; // [U6 orig] far ds:8C30, file 0x15F1: raw word, independent of nuvie's base/frame caches
 
  uint8 direction;
  uint8 walk_frame;
@@ -344,6 +345,7 @@ class Actor
 
  uint16 get_frame_n() { return(frame_n); }
  uint16 get_old_frame_n() { return(old_frame_n); }
+ uint16 get_u6_saved_word() const { return u6_saved_word; }
  uint16 get_x() { return(x); }
  uint16 get_y() { return(y); }
  uint8  get_z() { return(z); }

@@ -219,6 +219,8 @@ bool ActorManager::load(NuvieIO *objlist)
    {
     b1 = objlist->read1();
     b2 = objlist->read1();
+    if(game_type == NUVIE_GAME_U6)
+      actors[i]->u6_saved_word = b1 | (b2 << 8); // before the base fallback and U6Actor::init's normalisation
     actors[i]->base_obj_n = b1;
     actors[i]->base_obj_n += (b2 & 0x3) << 8;
 
@@ -458,10 +460,18 @@ bool ActorManager::save(NuvieIO *objlist)
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
    {
-    objlist->write1(actors[i]->base_obj_n & 0xff);
-    b = actors[i]->base_obj_n >> 8;
-    b += actors[i]->old_frame_n << 2;
-    objlist->write1(b);
+    if(game_type == NUVIE_GAME_U6)
+     {
+      objlist->write1(actors[i]->u6_saved_word & 0xff);
+      objlist->write1(actors[i]->u6_saved_word >> 8);
+     }
+    else
+     {
+      objlist->write1(actors[i]->base_obj_n & 0xff);
+      b = actors[i]->base_obj_n >> 8;
+      b += actors[i]->old_frame_n << 2;
+      objlist->write1(b);
+     }
    }
 
  // Strength
@@ -940,6 +950,8 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
    actor->inventory_del_all_objs(); //We need to do this because the original game doesn't unset inventory flag when temp actors die.
      
    actor->base_obj_n = obj_n;
+   if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+     actor->u6_saved_word = obj_n; // 0x1AAA1-0x1AAAE: full constructor input, before 0x363E9 sets the initial frame
    actor->obj_n = obj_n;
    actor->frame_n = 0;
    // [U6 orig] 0x363E9 (plan 102a): the winged gargoyle 0x16A and the cyclops 0x1A8 start with frame 19, two-tile

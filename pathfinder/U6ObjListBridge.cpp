@@ -874,6 +874,12 @@ void U6ObjListBridge::verify()
     }
 }
 
+void U6ObjListBridge::actor_word_written(Actor *a)
+{
+    if(shadow && a)
+        m->objw[a->get_actor_num()] = u6_objw_actor(a);
+}
+
 void U6ObjListBridge::sync_payload()
 {
     if(!shadow)
@@ -2291,7 +2297,7 @@ bool U6ObjListBridge::resurrect_party()
         ra->hp0[i] = ac->get_hp(); ra->wt0[i] = ac->get_worktype(); ra->mf0[i] = ac->get_movement_flags();
         ra->mp0[i] = ac->get_magic(); ra->mv0[i] = (uint8)ac->get_moves_left(); ra->ce0[i] = ac->get_combat_mode();
         ra->xp0[2 * i] = ac->get_exp() & 0xFF; ra->xp0[2 * i + 1] = ac->get_exp() >> 8;
-        int w = (ac->get_base_obj_n() & 0x3FF) | ((ac->get_old_frame_n() & 0x3F) << 10);   // ds:8C30 (approximate frame)
+        int w = ac->get_u6_saved_word(); // far ds:8C30, including a zero / noncanonical type and its original frame
         bo[2 * i] = w & 0xFF; bo[2 * i + 1] = w >> 8;
         in[i] = ac->get_intelligence(); lv[i] = ac->get_level(); dx[i] = ac->get_dexterity();
         ra->st0[i] = ac->u6_status_byte();
@@ -2362,7 +2368,11 @@ bool U6ObjListBridge::resurrect_party()
     }
     for(size_t i = 0; i < ps.acts.size(); i++)
         if(ps.acts[i].r < 0x100)
+        {
             ra->touched[ps.acts[i].r] = 1;                 // raised (relocated / new word) or deleted
+            if(ps.acts[i].kind == U6Death::ACT_WORD)
+                ra->word_written[ps.acts[i].r] = 1;        // an explicit raw zero restoration is not an unused slot
+        }
     *m = *s;
     delete s;
     if(getenv("U6_OBJLIST_TRACE"))
@@ -2387,7 +2397,7 @@ void U6ObjListBridge::res_apply_actors()
     for(int i = 0; i < 0x100; i++)
     {
         Actor *ac = am->get_actor((uint8)i);
-        if(!ac || ac->get_obj_n() == 0 || m->objw[i] == 0)
+        if(!ac || ((ac->get_obj_n() == 0 || m->objw[i] == 0) && !ra->word_written[i]))
             continue;
         if(m->astat[i] != ra->st0[i])
             ac->u6_set_status_byte(m->astat[i]);
@@ -2398,12 +2408,13 @@ void U6ObjListBridge::res_apply_actors()
                 ac->u6_place(m->X(i), m->Y(i), m->Z(i));      // the original's 0x1B26F, no step of nuvie's
                 ac->show();
             }
-            if(m->objw[i] != u6_objw_actor(ac))
-            {
-                U6Actor *u = static_cast<U6Actor *>(ac);
-                u->u6_set_type_keep_frame(m->objw[i] & 0x3FF);
-                u->u6_take_frame(m->objw[i] >> 10);
-            }
+        }
+        if((ra->word_written[i] || (ra->touched[i] && m->Z(i) != 0xF && (m->flags[i] & 0x18) == 0))
+           && m->objw[i] != u6_objw_actor(ac))
+        {
+            U6Actor *u = static_cast<U6Actor *>(ac);
+            u->u6_set_type_keep_frame(m->objw[i] & 0x3FF);
+            u->u6_take_frame(m->objw[i] >> 10);
         }
         if(ra->hp[i] != ra->hp0[i]) ac->set_hp(ra->hp[i]);
         if(ra->mp[i] != ra->mp0[i]) ac->set_magic(ra->mp[i]);
@@ -3114,7 +3125,7 @@ static bool u6ol_vehicle_state(U6Vehicle::State &s, U6ObjList::Mem *mem, const s
     {
         Actor *a = am->get_actor((uint8)i);
         if(!a) continue;
-        s.base_w[i] = (a->get_base_obj_n() & 0x3FF) | ((a->get_old_frame_n() & 0x3F) << 10);
+        s.base_w[i] = a->get_u6_saved_word();
         s.move_flags[i] = a->get_movement_flags();
     }
     s.hp0 = am->get_actor(0) ? am->get_actor(0)->get_hp() : 0;
@@ -3401,13 +3412,10 @@ void U6ObjListBridge::vehicle_aboard_check()
         Actor *ac = game->get_actor_manager()->get_actor((uint8)go.a);
         if(!ac)
             continue;
-        if(!(go.st & 4) && ac->is_sleeping())
-            ac->set_asleep(false);
-        if(!(go.st & 2) && ac->is_paralyzed())
-            ac->set_paralyzed(false);
-        if((go.objw & 0x3FF) != ac->get_obj_n())
-            { snprintf(b, sizeof(b), "vehicle: party member %d is type %x in the model, %x in nuvie", go.a, go.objw & 0x3FF, ac->get_obj_n()); stop(b); return; }
-        ac->set_frame_n((go.objw >> 10) & 0x3F);
+        ac->u6_set_status_byte(go.st);
+        U6Actor *u = static_cast<U6Actor *>(ac);
+        u->u6_set_type_keep_frame(go.objw & 0x3FF);
+        u->u6_take_frame((go.objw >> 10) & 0x3F);
         ac->set_movement_flags(go.mf);
         if(u6_objw_actor(ac) != go.objw)
             { snprintf(b, sizeof(b), "vehicle: party member %d's word %x differs from the model's %x", go.a, u6_objw_actor(ac), go.objw); stop(b); return; }

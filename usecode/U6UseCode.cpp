@@ -3479,7 +3479,7 @@ void U6UseCode::u6_dismount(Actor *actor, bool player_worktype)
 {
     U6ObjListBridge *bridge = U6ObjListBridge::get();
     Obj *actor_obj = actor->make_obj();
-    uint16 base = actor->base_obj_n & 0x3FF;
+    uint16 base = actor->get_u6_saved_word() & 0x3FF; // 0x34CDE reads the saved word, not nuvie's canonical base type
     uint8 frame = U6Horse::frame_of(base, actor->get_movement_flags() & 7);
     uint16 hx = actor_obj->x, hy = actor_obj->y;
     uint8 hz = actor_obj->z;

@@ -49,6 +49,7 @@ public:
     void note_engine_delete_obj(Obj *o) { if(shadow) engine_del_objs.push_back(o); }
     void leader_update(uint16 x, uint16 y, uint8 z);
     void sync_payload();
+    void actor_word_written(Actor *a); // explicit original word write, including record 0 / a restored zero word
     // can_move_to items for (x, y, z) in the original list order (map_objects_first_at / next_at 0x19C1A/0x199FF):
     // false when a record cannot be matched to an engine object
     bool model_items(std::vector<U6CanMoveTo::Item> &items, uint16 x, uint16 y, uint8 z, bool others);
@@ -306,7 +307,7 @@ private:
     {
         uint8 hp0[0x100], wt0[0x100], mf0[0x100], mp0[0x100], mv0[0x100], ce0[0x100], st0[0x100];
         uint8 hp[0x100], wt[0x100], mf[0x100], mp[0x100], mv[0x100], ce[0x100];
-        uint8 xp[0x200], xp0[0x200], roster[16], touched[0x100];
+        uint8 xp[0x200], xp0[0x200], roster[16], touched[0x100], word_written[0x100];
         int party_n0, party_n;
     };
     ResActors *res;

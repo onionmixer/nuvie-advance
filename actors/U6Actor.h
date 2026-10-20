@@ -119,7 +119,7 @@ class U6Actor: public Actor
  bool will_not_talk();
 
  void set_actor_obj_n(uint16 new_obj_n);
- void u6_restore_base_obj() { frame_n = old_frame_n; set_actor_obj_n(base_actor_type->base_obj_n); } // [U6 orig] 0x2CBE5: objw = saved word (ds:8C30)
+ void u6_restore_base_obj(); // [U6 orig] 0x13705 / 0x2CBE5: full word from far ds:8C30
  void pathfind_to(MapCoord &d);
  void handle_lightsource(uint8 hour);
 

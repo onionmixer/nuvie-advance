@@ -93,6 +93,7 @@ An Actor object
 @int obj_n
 @int old_align Old alignment
 @int[readonly] old_frame_n
+@int[readonly] u6_saved_word Raw U6 saved type/frame word (far ds:8C30).
 @bool paralyzed
 @bool poisoned
 @bool protected
@@ -144,6 +145,7 @@ static int nscript_actor_u6_attack_spend(lua_State *L);
 static int nscript_actor_u6_attack_destroy(lua_State *L);
 static int nscript_actor_u6_has_ammo(lua_State *L);
 static int nscript_actor_u6_dies(lua_State *L);
+static int nscript_actor_u6_restore_word(lua_State *L);
 static int nscript_actor_u6_resurrect_party(lua_State *L);
 static int nscript_actor_u6_face(lua_State *L);
 static int nscript_actor_u6_set_dir_state(lua_State *L);
@@ -191,6 +193,7 @@ static const struct luaL_Reg nscript_actorlib_f[] =
    { "u6_attack_destroy", nscript_actor_u6_attack_destroy },
    { "u6_has_ammo", nscript_actor_u6_has_ammo },
    { "u6_dies", nscript_actor_u6_dies },
+   { "u6_restore_word", nscript_actor_u6_restore_word },
    { "u6_resurrect_party", nscript_actor_u6_resurrect_party },
    { "u6_face", nscript_actor_u6_face },
    { "u6_set_dir_state", nscript_actor_u6_set_dir_state },
@@ -312,6 +315,7 @@ static const char *actor_get_vars[] =
    "str",
    "temp",
    "tile_num",
+   "u6_saved_word",
    "visible",
    "wt",
    "x",
@@ -437,6 +441,7 @@ static int nscript_actor_get_sched_worktype(Actor *actor, lua_State *L);
 static int nscript_actor_get_strength(Actor *actor, lua_State *L);
 static int nscript_actor_get_temp_status(Actor *actor, lua_State *L);
 static int nscript_actor_get_tile_num(Actor *actor, lua_State *L);
+static int nscript_actor_get_u6_saved_word(Actor *actor, lua_State *L);
 static int nscript_actor_get_visible_flag(Actor *actor, lua_State *L);
 static int nscript_actor_get_worktype(Actor *actor, lua_State *L);
 static int nscript_actor_get_x(Actor *actor, lua_State *L);
@@ -488,6 +493,7 @@ int (*actor_get_func[])(Actor *, lua_State *) =
    nscript_actor_get_strength,
    nscript_actor_get_temp_status,
    nscript_actor_get_tile_num,
+   nscript_actor_get_u6_saved_word,
    nscript_actor_get_visible_flag,
    nscript_actor_get_worktype,
    nscript_actor_get_x,
@@ -1748,6 +1754,23 @@ static int nscript_actor_u6_dies(lua_State *L)
    if(actor == NULL || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
       return 0;
    lua_pushboolean(L, static_cast<U6Actor *>(actor)->u6_dies());
+   return 1;
+}
+
+static int nscript_actor_get_u6_saved_word(Actor *actor, lua_State *L)
+{
+   lua_pushinteger(L, actor->get_u6_saved_word());
+   return 1;
+}
+
+// [U6 orig] an explicit raw word restoration (0x13705 / 0x2CBE5), with no status / worktype setter effects.
+static int nscript_actor_u6_restore_word(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   if(actor == NULL || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+      return 0;
+   static_cast<U6Actor *>(actor)->u6_restore_base_obj();
+   lua_pushboolean(L, true);
    return 1;
 }
 

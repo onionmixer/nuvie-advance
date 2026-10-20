@@ -49,6 +49,7 @@
 #include "Weather.h"
 #include "U6CanMoveTo.h"
 #include "U6Death.h"
+#include "U6Sleep.h"
 #include "U6Facing.h"
 #include "TileManager.h"
 
@@ -647,6 +648,13 @@ void U6Actor::u6_set_type_keep_frame(uint16 t)
 {
  obj_n = t;
  actor_type = get_actor_type(t);
+}
+
+void U6Actor::u6_restore_base_obj()
+{
+ u6_set_type_keep_frame(u6_saved_word & 0x3FF);
+ u6_take_frame(u6_saved_word >> 10);
+ U6ObjListBridge::get()->actor_word_written(this);
 }
 
 void U6Actor::face_location(uint16 lx, uint16 ly)
@@ -2409,6 +2417,9 @@ bool U6Actor::u6_dies()
     Player *player = game->get_player();
     MapCoord loc = get_location();
     bool slot0 = is_in_party() && party->get_member_num(this) == 0;
+    // [U6 orig] 0x2B5F9-0x2B60B: only these appearances save the current full word. The rider branch skips it.
+    if(U6Sleep::saves_word(t, dismounted))
+        u6_saved_word = (obj_n & 0x3FF) | ((frame_n & 0x3F) << 10);
     set_dead_flag(true);                                  // before the things move (the torch's unready usecode)
     hp = 0;
     if(!U6ObjListBridge::get()->actor_dies(this, dismounted))
