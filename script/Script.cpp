@@ -224,6 +224,7 @@ static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_test_search(lua_State *L);
 static int nscript_u6_test_player_step(lua_State *L);
 static int nscript_u6_selftest_settle_load(lua_State *L);
+static int nscript_u6_selftest_hit_rain(lua_State *L);
 static int nscript_u6_test_use_actor(lua_State *L);
 static int nscript_u6_test_use_key(lua_State *L);
 static int nscript_u6_test_window_open(lua_State *L);
@@ -879,6 +880,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    {
       lua_pushcfunction(L, nscript_u6_selftest_settle_load);
       lua_setglobal(L, "u6_selftest_settle_load");
+      lua_pushcfunction(L, nscript_u6_selftest_hit_rain);
+      lua_setglobal(L, "u6_selftest_hit_rain");
       lua_pushcfunction(L, nscript_u6_selftest_move);
       lua_setglobal(L, "u6_selftest_move");
       lua_pushcfunction(L, nscript_u6_selftest_move_inv);
@@ -1234,10 +1237,13 @@ bool Script::call_actor_attack(Actor *actor, MapCoord location, Obj *weapon, Act
    else
       nscript_new_actor_var(L, foe->get_actor_num());
 
-   if(call_function("actor_attack", num_arg, 0) == false)
+   if(call_function("actor_attack", num_arg, 1) == false)
    {
       return false;
    }
+   bool ok = !lua_isboolean(L,-1) || lua_toboolean(L,-1) != 0;
+   lua_pop(L,1);
+   if(!ok) return false;
 
    Game::get_game()->get_map_window()->updateBlacking(); // the script might have updated the blocking objects. eg broken a door.
    return true;
@@ -1285,7 +1291,10 @@ bool Script::call_actor_map_dmg(Actor *actor, MapCoord location)
    lua_pushnumber(L, (lua_Number)location.y);
    lua_pushnumber(L, (lua_Number)location.z);
 
-   return call_function("actor_map_dmg", 4, 0);
+   if(!call_function("actor_map_dmg", 4, 1)) return false;
+   bool ok = !lua_isboolean(L,-1) || lua_toboolean(L,-1) != 0;
+   lua_pop(L,1);
+   return ok;
 }
 
 /* [U6 orig] egg_spawn 0x366B0:196-207 prints Shamino's "I hear something to the %s!" after a hatch that
@@ -1309,7 +1318,10 @@ bool Script::call_actor_tile_dmg(Actor *actor, uint16 tile_num)
    lua_pushnumber(L, (lua_Number)tile_num);
 
 
-   return call_function("actor_tile_dmg", 2, 0);
+   if(!call_function("actor_tile_dmg", 2, 1)) return false;
+   bool ok = !lua_isboolean(L,-1) || lua_toboolean(L,-1) != 0;
+   lua_pop(L,1);
+   return ok;
 }
 
 bool Script::call_actor_hit(Actor *actor, uint8 dmg, bool display_hit_msg)
@@ -1318,8 +1330,11 @@ bool Script::call_actor_hit(Actor *actor, uint8 dmg, bool display_hit_msg)
    nscript_new_actor_var(L, actor->get_actor_num());
    lua_pushnumber(L, (lua_Number)dmg);
 
-   if(call_function("actor_hit", 2, 0) == false)
+   if(call_function("actor_hit", 2, 2) == false)
 	   return false;
+   bool ok = !lua_isboolean(L,-1) || lua_toboolean(L,-1) != 0;
+   lua_pop(L,2);
+   if(!ok) return false;
 
    if(display_hit_msg)
    {
@@ -1605,7 +1620,10 @@ bool Script::call_u6_trap_effect(Actor *actor, uint16 x, uint16 y)
 	lua_pushinteger(L, x);
 	lua_pushinteger(L, y);
 
-	return call_function("u6_trap_effect", 3, 0);
+	if(!call_function("u6_trap_effect", 3, 1)) return false;
+	bool ok = !lua_isboolean(L,-1) || lua_toboolean(L,-1) != 0;
+	lua_pop(L,1);
+	return ok;
 }
 
 bool Script::call_can_get_obj_override(Obj *obj)
@@ -1762,7 +1780,10 @@ bool Script::call_advance_time(uint16 minutes)
 
 	lua_pushnumber(L, (lua_Number)minutes);
 
-	return call_function("advance_time", 1, 0);
+	if(!call_function("advance_time", 1, 1)) return false;
+	bool ok = !lua_isboolean(L,-1) || lua_toboolean(L,-1) != 0;
+	lua_pop(L,1);
+	return ok;
 }
 
 bool Script::call_set_g_show_stealing(bool stealing)
@@ -2871,6 +2892,29 @@ static int nscript_u6_selftest_settle_load(lua_State *L)
 	MapCoord p = game->get_player()->get_actor()->get_location();
 	// Tests injected during Lua load_game precede SaveGame's pending map/list update.
 	game->get_obj_manager()->update(p.x, p.y, p.z, false);
+	return 0;
+}
+
+/* 109i-2 self-test only: exercise the real hit rain scope / screen boundary / redraw.
+ * Scope callbacks are protected so even a failed nested test balances the production frame stack. */
+static int nscript_u6_selftest_hit_rain(lua_State *L)
+{
+	Game *game = Game::get_game();
+	if(!getenv("U6_SELFTEST") || game->get_game_type() != NUVIE_GAME_U6) return 0;
+	int op = luaL_checkinteger(L,1);
+	MapWindow *map = game->get_map_window();
+	if(op == 0)
+	{
+		luaL_checktype(L,2,LUA_TFUNCTION);
+		lua_pushvalue(L,2);
+		map->u6_hit_display_begin();
+		int error = lua_pcall(L,0,0,0);
+		map->u6_hit_display_end();
+		if(error) return lua_error(L);
+	}
+	else if(op == 1) map->u6_hit_rain_screen();
+	else if(op == 2) game->update_once_display();
+	else return luaL_error(L,"unknown hit rain test operation");
 	return 0;
 }
 

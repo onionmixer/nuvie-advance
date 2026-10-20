@@ -674,6 +674,19 @@ void MapWindow::get_pos(uint16 *x, uint16 *y, uint8 *px, uint8 *py)
    *py = cur_y_add;
 }
 
+void MapWindow::u6_effect_centre(uint16 &x, uint16 &y)
+{
+    Actor *p = game->get_player()->get_actor();
+    x = p->get_x(); y = p->get_y();
+    if(is_wizard_eye_mode())
+    {
+        int ex = cur_x + win_width / 2;
+        if(game->is_original_plus_full_map()) ex -= (map_center_xoff + 1) / 2;
+        x = WRAPPED_COORD(ex, cur_level);
+        y = WRAPPED_COORD(cur_y + win_height / 2, cur_level);
+    }
+}
+
 void MapWindow::get_windowSize(uint16 *width, uint16 *height)
 {
 	*width = win_width;
@@ -1021,7 +1034,7 @@ void MapWindow::Display(bool full_redraw)
 	 drawRoofs();
  }
 
- if(game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) != 0) //FIXME u6 specific.
+ if(!u6_hit_rain_frames.empty() || game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) != 0) //FIXME u6 specific.
    drawRain();
 
  if(show_grid)
@@ -1523,6 +1536,49 @@ void MapWindow::drawRoofs()
 	}
 }
 
+void MapWindow::u6_hit_display_begin()
+{
+	u6_hit_rain_frames.push_back(U6HitRainFrame());
+}
+
+void MapWindow::u6_hit_display_end()
+{
+	u6_hit_rain_frames.pop_back();
+}
+
+void MapWindow::u6_hit_rain_screen()
+{
+	if(u6_hit_rain_frames.empty()) return;
+	U6HitRainFrame &frame = u6_hit_rain_frames.back();
+	if(frame.sampled) return;
+	frame.sampled = true; // dry at this screen boundary stays dry for this display scope
+	if(game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) == 0) return;
+	frame.points.reserve(100);
+	for(int i=0; i<100; ++i)
+	{
+		U6HitRainPoint p;
+		random_rain_point(p.x,p.y);
+		frame.points.push_back(p);
+	}
+}
+
+void MapWindow::random_rain_point(uint16 &x, uint16 &y)
+{
+	if(game->get_game_type() == NUVIE_GAME_U6 && game->is_orig_style()) {
+		x = area.x + 8 + NUVIE_RAND()%160; // rand(8..0xA7) inclusive
+		y = area.y + 8 + NUVIE_RAND()%160;
+	} else if(game->is_orig_style()) {
+		x = area.x + NUVIE_RAND()%((win_width-1)*16-2) + 8;
+		y = area.y + NUVIE_RAND()%((win_height-1)*16-2) + 8;
+	} else {
+		if(game->is_original_plus_cutoff_map())
+			x = game->get_game_x_offset() + NUVIE_RAND()%(game->get_game_width() - border_width - 2);
+		else
+			x = game->get_game_x_offset() + NUVIE_RAND()%(game->get_game_width() - 2);
+		y = game->get_game_y_offset() + NUVIE_RAND()%(game->get_game_height() - 2);
+	}
+}
+
 void MapWindow::drawRain()
 {
 	// [U6 orig] 0x1297E:46-57: while it rains, 100 pixels per frame at rand(8..0xA7) on both axes (the visible
@@ -1530,7 +1586,13 @@ void MapWindow::drawRain()
 	// [U6 orig] caller sets the driver's XOR flag data+0xC and back-buffer flag data+0xF). The other UI styles
 	// [U6 orig] keep the same density of one pixel per 256.
 	int c;
-	if(game->get_game_type() == NUVIE_GAME_U6 && game->is_orig_style())
+	const U6HitRainFrame *frame = u6_hit_rain_frames.empty() ? NULL : &u6_hit_rain_frames.back();
+	if(frame)
+	{
+		if(!frame->sampled) return; // a render before the original screen callback consumes no rain RNG
+		c = frame->points.size();
+	}
+	else if(game->get_game_type() == NUVIE_GAME_U6 && game->is_orig_style())
 		c = 100;
 	else if(game->is_orig_style())
 		c = win_width * win_height;
@@ -1542,19 +1604,8 @@ void MapWindow::drawRain()
 	{
 		uint16 x;
 		uint16 y;
-		if(game->get_game_type() == NUVIE_GAME_U6 && game->is_orig_style()) {
-			x = area.x + 8 + NUVIE_RAND()%160; // rand(8..0xA7) inclusive
-			y = area.y + 8 + NUVIE_RAND()%160;
-		} else if(game->is_orig_style()) {
-			x = area.x + NUVIE_RAND()%((win_width-1)*16-2) + 8;
-			y = area.y + NUVIE_RAND()%((win_height-1)*16-2) + 8;
-		} else {
-			if(game->is_original_plus_cutoff_map())
-				x = game->get_game_x_offset() + NUVIE_RAND()%(game->get_game_width() - border_width - 2);
-			else
-				x = game->get_game_x_offset() + NUVIE_RAND()%(game->get_game_width() - 2);
-			y = game->get_game_y_offset() + NUVIE_RAND()%(game->get_game_height() - 2);
-		}
+		if(frame) { x = frame->points[i].x; y = frame->points[i].y; }
+		else random_rain_point(x,y);
 
 		if(game->get_game_type() == NUVIE_GAME_U6)
 		{

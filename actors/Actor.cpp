@@ -789,7 +789,7 @@ void Actor::attack(sint8 readied_obj_location, MapCoord target, Actor *foe)
 {
    const uint8 attack_cost = 10; // base cost to attack
 
-   Game::get_game()->get_script()->call_actor_attack(this, target, get_weapon_obj(readied_obj_location), foe);
+   if(!Game::get_game()->get_script()->call_actor_attack(this, target, get_weapon_obj(readied_obj_location), foe)) return;
 
    set_moves_left(moves - attack_cost);
 }

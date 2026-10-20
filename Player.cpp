@@ -974,6 +974,6 @@ void Player::repairShip()
 
     scroll->display_fmt_string("Hull Strength: %d%%\n", ship->get_hp());
 
-    Game::get_game()->get_script()->call_advance_time(5);
+    if(!Game::get_game()->get_script()->call_advance_time(5)) return;
     Game::get_game()->time_changed();
 }

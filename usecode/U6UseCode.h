@@ -79,7 +79,7 @@ class U6UseCode: public UseCode, public CallBack
  bool pass_obj(Obj *obj, Actor *actor, uint16 x, uint16 y);
  bool search_obj(Obj *obj, Actor *actor);
  std::string u6_count_name(Obj *o, bool *plural); // [U6 orig] 0x2FED1 + 0x1D15C (plan 106)
- bool u6_trap(Obj *obj, Actor *viewer = NULL, bool strict = false);   // [U6 orig] 0x31F33 (plan 106; viewer: in a window, plan 109)
+ int u6_trap(Obj *obj, Actor *viewer = NULL, bool strict = false); // 0x31F33: -1 refused, 0 absent, 1 executed
  bool u6_object_damage(Obj *obj, int amount);   // [U6 orig] 0x2C2E5's ordinary object branch (plan 109d)
  void u6_search_any(Obj *obj, uint16 x, uint16 y); // 0x30031 with the shadow list, else nuvie's search
  bool use_container_nuvie(Obj *obj); // legacy other-actor / ship extension API

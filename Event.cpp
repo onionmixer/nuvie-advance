@@ -3166,7 +3166,7 @@ void Event::alt_code(const char *cs) {
 
     case 215:
       //clock->advance_to_next_hour();
-      game->get_script()->call_advance_time(60);
+      if(!game->get_script()->call_advance_time(60)) { active_alt_code = 0; break; }
       scroll->display_string(clock->get_time_string());
       scroll->display_string("\n");
       scroll->display_prompt();

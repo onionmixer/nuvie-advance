@@ -374,7 +374,7 @@ function actor_map_dmg(actor, map_x, map_y, map_z)
 	   and (actor_type == nil or actor_type[13] == 0) and actor.protected == false and actor.in_vehicle == false then
 		local map_tile = map_get_dmg_tile_num(map_x, map_y, map_z)
 		if map_tile ~= nil then
-			actor_tile_dmg(actor, map_tile)
+			if actor_tile_dmg(actor, map_tile) == false then return false end
 			
 			if map_tile == 732 then
 				local trap_obj = map_get_obj(map_x, map_y, map_z, 0xad) --trap
@@ -420,9 +420,9 @@ function actor_tile_dmg(actor, map_tile)
 				end
 				if swamp_boots == false then
 					if actor.protected == false and (actor_type == nil or actor_type[19] == 0) and actor.poisoned == false then --19 immune to poison
-						actor.poisoned = true
 						print(actor.name.." poisoned!\n")
-						hit_anim(actor.x, actor.y)
+						if not Actor.u6_hit(actor) then return false end -- 0x12CB6 remains a following stage
+						actor.poisoned = true -- 0x12CCD: message, hit/wake, then poison
 					end
 				end
 			elseif (map_tile >= 220 and map_tile <= 223) or map_tile == 890 or map_tile == 1124 or map_tile == 1125 or map_tile == 1130 or map_tile == 1131 or map_tile == 1164 or map_tile == 1193 then
@@ -438,20 +438,28 @@ function actor_tile_dmg(actor, map_tile)
 					dmg = dmg * 2
 				end
 				
-				actor_hit(actor, dmg, nil)
+				local _, hit_ok = actor_hit(actor, dmg, nil)
+				return hit_ok
 
 			elseif map_tile == 732 or map_tile == 1010 then
 				--trap, log saw
 
-				if actor.protected == false then actor_hit(actor, random(1, 0x1e), nil) end
+				if actor.protected == false then
+					local _, hit_ok = actor_hit(actor, random(1, 0x1e), nil)
+					return hit_ok
+				end
 
 			elseif (map_tile >= 1458 and map_tile <= 1463) then
 				if actor.protected == false and obj_n ~= 0x16e then --tangle vine
-					actor_hit(actor, random(1, 8), nil)
+					local _, hit_ok = actor_hit(actor, random(1, 8), nil)
+					return hit_ok
 				end
 			elseif map_tile == 562 or map_tile == 731 then
 				--force field, spikes
-				if actor.protected == false then actor_hit(actor, random(1, 8), nil) end
+				if actor.protected == false then
+					local _, hit_ok = actor_hit(actor, random(1, 8), nil)
+					return hit_ok
+				end
 					
 			elseif map_tile == 1167 then
 				--sleepfield
@@ -927,7 +935,8 @@ function actor_take_hit(attacker, defender, max_dmg)
          end
       end
 
-      local exp_gained = actor_hit(defender, max_dmg, attacker)
+      local exp_gained, hit_ok = actor_hit(defender, max_dmg, attacker)
+      if hit_ok == false then return false end
       
       attacker.exp = attacker.exp + exp_gained
    else
@@ -986,24 +995,23 @@ function actor_hit(defender, max_dmg, attacker, no_hit_anim)
 	
 	local defender_obj_n = defender.obj_n
 	local exp_gained = 0
+	max_dmg = max_dmg % 0x10000
+	if max_dmg >= 0x8000 then return 0, true end -- 0x2C2F0: signed word negative, before any hit
 	
 	if defender_obj_n == 0x1a7 then -- balloon.
-		return 0
+		return 0, true
 	end
 	
 	if defender.luatype == "actor" then
 		if is_god_mode_enabled() then
 			if defender.in_party then
-				return 0
+				return 0, true
 			else
 				max_dmg = 255
 			end
 		end
 		--actor logic here
-		defender.hit_flag = true
-		if no_hit_anim == nil then
-			hit_anim(defender.x, defender.y)
-		end
+		if not Actor.u6_hit(defender, no_hit_anim == nil) then return 0, false end
 		if defender_obj_n == 409 then --lord british
 			defender.hp = 0xff
 		elseif defender_obj_n == 414 or defender_obj_n == 415 then --skiff, raft
@@ -1015,7 +1023,8 @@ function actor_hit(defender, max_dmg, attacker, no_hit_anim)
 			end
 			
 			local rand_party_member = party_get_member(party_member_num)
-			actor_hit(rand_party_member, max_dmg, attacker, true)
+			local _, hit_ok = actor_hit(rand_party_member, max_dmg, attacker)
+			if hit_ok == false then return 0, false end
 			actor_hit_msg(rand_party_member)
 		else
 			-- actor hit logic here
@@ -1080,7 +1089,7 @@ function actor_hit(defender, max_dmg, attacker, no_hit_anim)
 		end
 	end
 	
-	return exp_gained
+	return exp_gained, true
 end
 
 function actor_hit_msg(actor)
@@ -1510,7 +1519,7 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
 
          if hit_actor == true then
             --dgb("triple xbow hit actor dmg = "..dmg.."\n");
-            actor_take_hit(attacker, foe, dmg);
+            if actor_take_hit(attacker, foe, dmg) == false then return false end
             if g_avatar_died == true then
                 return
             end
@@ -1528,7 +1537,7 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
          end
          
          if weapon_obj_n ~= 0x5b then --Zu Ylem
-            actor_take_hit(attacker, foe, dmg)
+            if actor_take_hit(attacker, foe, dmg) == false then return false end
          end
       
          if weapon_obj_n == 0x30 then
@@ -1856,12 +1865,12 @@ function actor_update_all()
          end
          
          if di <= 0 then
-            advance_time(1)
+            if advance_time(1) == false then return false end
          end
       until di > 0
 
       if selected_actor.corpser_flag == true then
-         actor_corpser_regurgitation(selected_actor)
+         if actor_corpser_regurgitation(selected_actor) == false then return false end
       end
       
       if selected_actor.corpser_flag == false then
@@ -2027,10 +2036,10 @@ function advance_time(num_turns)
 			end
 			local j
 			for j=1,num_turns do
-				actor_update_flags(actor)
+				if actor_update_flags(actor) == false then return false end
 			end
 			
-			actor_map_dmg(actor, actor.x, actor.y, actor.z)
+			if actor_map_dmg(actor, actor.x, actor.y, actor.z) == false then return false end
 			actor.hit_flag = false
 		end
 	end
@@ -2122,11 +2131,8 @@ function actor_update_flags(actor)
 		end
 		
 		if actor.poisoned == true and actor.protected == false and random(0, 7) == 0 then
-			if map_is_on_screen(actor.x, actor.y, actor.z) == true then
-				actor_hit(actor, 1)
-			else -- don't show the animation or play the sfx
-				actor_hit(actor, 1, nil, true)
-			end
+			local _, hit_ok = actor_hit(actor, 1) -- 0x1968 stays 1; the original hit rectangle itself limits display
+			if hit_ok == false then return false end
 		end
 	end
 
@@ -2151,7 +2157,8 @@ function actor_corpser_regurgitation(actor)
          party_update_leader()
       end
    else
-      actor_hit(actor, random(1, 0xf))
+      local _, hit_ok = actor_hit(actor, random(1, 0xf))
+      if hit_ok == false then return false end
       actor.mpts = 0
    end
    
@@ -3716,13 +3723,8 @@ function spell_charm_actor(attacker, foe)
 		-- [U6 orig] charm 0x21D63: after saving the old alignment the target's worktype becomes 8 (ASSAULT) and
 		-- [U6 orig] FUN_2aff_121f (0x2C20F) is called: hit flash, hit flag, and a sleeping target is woken
 		-- [U6 orig] (asleep flag cleared, obj/frame word restored from the old-frame table).
-		foe.wt = WT_ASSAULT
-		if foe.asleep == true then
-			foe.asleep = false
-			foe.frame_n = foe.old_frame_n
-		end
-		foe.hit_flag = true
-		hit_anim(foe.x, foe.y)
+		Actor.u6_set_worktype(foe, WT_ASSAULT)
+		if not Actor.u6_hit(foe) then return false end
 		print("\n"..foe.name.." is charmed.\n")
 		if foe.in_party == true then
 			party_update_leader()
@@ -3780,12 +3782,7 @@ end
 -- [U6 orig] 0x2C20F (plan 106, as the charm spell above): the hit flag and flash, and a sleeping actor is woken (its
 -- [U6 orig] word back from the old-frame table)
 local function u6_hit_wake(actor)
-	actor.hit_flag = true
-	hit_anim(actor.x, actor.y)
-	if actor.asleep == true then
-		actor.asleep = false
-		actor.frame_n = actor.old_frame_n
-	end
+	return Actor.u6_hit(actor)
 end
 
 -- [U6 orig] the trap 0x31F33 (plan 106), called by the chest / door Use before the trap is deleted (C++): random 0..3 -
@@ -3797,19 +3794,21 @@ function u6_trap_effect(actor, x, y)
 	local effect_type = random(0, 3)
 	if effect_type == 0 then
 		print("Acid!\n")
-		actor_hit(actor, random(1, 0x14))
+		local _, hit_ok = actor_hit(actor, random(1, 0x14))
+		if hit_ok == false then return false end
 		print("\n")
 		actor_hit_msg(actor)
 	elseif effect_type == 1 then
 		print("Poison!\n")
 		actor.poisoned = true
-		u6_hit_wake(actor)
+		if not u6_hit_wake(actor) then return false end
 	elseif effect_type == 2 then
 		print("Bomb!\n")
 		local hit_items = explosion(0x17e, x, y)
 		for k,v in pairs(hit_items) do
 			if v.luatype == "actor" then
-				actor_hit(v, random(1, 0x14))
+				local _, hit_ok = actor_hit(v, random(1, 0x14))
+				if hit_ok == false then return false end
 				print("\n")
 				actor_hit_msg(v)
 			end
@@ -3820,10 +3819,11 @@ function u6_trap_effect(actor, x, y)
 		for k,v in pairs(hit_items) do
 			if v.luatype == "actor" then
 				v.poisoned = true
-				u6_hit_wake(v)
+				if not u6_hit_wake(v) then return false end
 			end
 		end
 	end
+    return true
 end
 
 function actor_use_effect(actor, effect)

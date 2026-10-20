@@ -120,6 +120,7 @@ class U6Actor: public Actor
 
  void set_actor_obj_n(uint16 new_obj_n);
  void u6_restore_base_obj(); // [U6 orig] 0x13705 / 0x2CBE5: full word from far ds:8C30
+ bool u6_hit(bool show = true); // [U6 orig] 0x2C20F: display first, then latest slot's MF/wake/full word
  void pathfind_to(MapCoord &d);
  void handle_lightsource(uint8 hour);
 

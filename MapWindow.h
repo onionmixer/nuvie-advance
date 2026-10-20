@@ -146,6 +146,15 @@ class MapWindow: public GUI_Widget
 // std::vector<TileInfo> m_ViewableObjTiles; // shouldn't need this for in_town checks
  std::vector<TileInfo> m_ViewableMapTiles;
 
+ struct U6HitRainPoint { uint16 x, y; };
+ struct U6HitRainFrame {
+  bool sampled;
+  std::vector<U6HitRainPoint> points;
+  U6HitRainFrame() : sampled(false) {}
+ };
+ std::vector<U6HitRainFrame> u6_hit_rain_frames;
+ void random_rain_point(uint16 &x, uint16 &y);
+
  bool lighting_update_required;
 
  public:
@@ -157,6 +166,10 @@ class MapWindow: public GUI_Widget
 
  sint16 get_cur_x() { return cur_x; }
  sint16 get_cur_y() { return cur_y; }
+ void u6_effect_centre(uint16 &x, uint16 &y); // original selected centre, or the WizardEye viewport's centre
+ void u6_hit_display_begin();
+ void u6_hit_display_end();
+ void u6_hit_rain_screen(); // original 1297E: sample once, native effect redraws reuse the points
  bool set_windowSize(uint16 width, uint16 height);
  void set_show_cursor(bool state);
  void set_show_use_cursor(bool state);

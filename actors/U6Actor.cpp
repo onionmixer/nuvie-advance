@@ -50,6 +50,7 @@
 #include "U6CanMoveTo.h"
 #include "U6Death.h"
 #include "U6Sleep.h"
+#include "U6Hit.h"
 #include "U6Facing.h"
 #include "TileManager.h"
 
@@ -657,6 +658,73 @@ void U6Actor::u6_restore_base_obj()
  U6ObjListBridge::get()->actor_word_written(this);
 }
 
+namespace {
+struct HitDisplayScope
+{
+ U6ObjListBridge *bridge;
+ MapWindow *map;
+ HitDisplayScope(U6ObjListBridge *b, MapWindow *m) : bridge(b), map(m)
+ { bridge->effect_begin(); map->u6_hit_display_begin(); }
+ ~HitDisplayScope() { map->u6_hit_display_end(); bridge->effect_end(); }
+};
+
+struct HitDisplay : U6Hit::Callbacks
+{
+ uint16 x, y;
+ HitDisplay(uint16 px, uint16 py) : x(px), y(py) {}
+ // HitEffect provides the native rendering/sound for this entire display phase.
+ // Its timing and pixels are not a translation of the DOS renderer's separate calls.
+ void render() {}
+ void tile(int, int, int, int) {}
+ void screen(int) { Game::get_game()->get_map_window()->u6_hit_rain_screen(); }
+ void wait(int, int)
+ {
+  if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST hit flash: at %u,%u\n",x,y);
+  AsyncEffect *e = new AsyncEffect(new HitEffect(MapCoord(x,y))); e->run();
+ }
+};
+
+void hit_read(U6Hit::State &s, Actor *a)
+{
+ s.word = (a->get_obj_n() & 0x3FF) | ((a->get_frame_n() & 0x3F) << 10);
+ s.saved = a->get_u6_saved_word(); s.status = a->u6_status_byte(); s.mf = a->get_movement_flags();
+}
+
+void hit_trace(const U6Hit::State &s, const char *phase)
+{
+ if(getenv("U6_OBJLIST_TRACE"))
+  fprintf(stderr,"U6OBJLIST hit: actor %d phase %s word %04x saved %04x status %02x mf %02x show %u pending %u at %d,%d centre %d,%d model %d\n",
+   s.actor,phase,s.word,s.saved,s.status,s.mf,s.show,s.pending,s.x,s.y,s.cx,s.cy,
+   U6ObjListBridge::get()->active() ? U6ObjListBridge::get()->model().objw[s.actor] : -1);
+}
+}
+
+bool U6Actor::u6_hit(bool show)
+{
+ Game *g = Game::get_game();
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ bool active = bridge->active(); unsigned generation = bridge->generation();
+ U6Hit::State s; s.actor = id_n; s.x = x; s.y = y; s.show = show ? 1 : 0;
+ uint16 cx,cy; g->get_map_window()->u6_effect_centre(cx,cy); s.cx = cx; s.cy = cy;
+ s.pending = bridge->effect_pending(); hit_read(s,this);
+ HitDisplayScope scope(bridge,g->get_map_window());
+ hit_trace(s,"display");
+ HitDisplay cb(x,y); U6Hit::display(s,cb);
+ if(generation != bridge->generation() || (active && !bridge->active()))
+  return false; // a replaced/refused model must not be changed through this old call
+ Actor *a = g->get_actor_manager()->get_actor((uint8)s.actor); // numeric slot, including reuse/zero/dead
+ if(!a) return false;
+ hit_read(s,a); hit_trace(s,"after-display");
+ U6Hit::finish(s);
+ a->u6_set_status_byte(s.status);
+ U6Actor *u = static_cast<U6Actor *>(a);
+ u->u6_set_move_flags(s.mf);
+ if(s.wrote_word) { u->u6_set_type_keep_frame(s.word & 0x3FF); u->u6_take_frame(s.word >> 10); }
+ bridge->actor_hit_result(a,s.wrote_word,s.pending);
+ hit_trace(s,"done");
+ return true;
+}
+
 void U6Actor::face_location(uint16 lx, uint16 ly)
 {
  if(obj_n != OBJ_U6_SILVER_SERPENT //snakes cannot turn on the spot.
@@ -686,23 +754,50 @@ void U6Actor::clear()
 bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags)
 {
  U6ObjListBridge *bridge = U6ObjListBridge::get();
+ unsigned generation = bridge->generation();
+ bool active = bridge->active();
+ MapCoord old_pos = get_location();
+ Player *player = Game::get_game()->get_player();
  u6_serpent_framed = false; // set again by the bridge when it puts 0x1A17E's frames on this step (plan 102d)
  u6_door_step = false;
  bridge->txn_begin(U6OL_MOVE, this);
  bool ret = u6_move_inner(new_x, new_y, new_z, flags);
+ if(generation != bridge->generation()) return ret; // reset already discarded this generation's transaction
  bridge->txn_end();
+ if(active && !bridge->active()) return ret;
  if(ret)
    {
     bool shadowed = bridge->active();
     bridge->actor_moved(this, u6_door_step);
-    // [U6 orig] plan 109b: with the shadow list the bridge makes 0x27D71 on the model; if it could not (stopped), the
-    // engine's helper does it as before
+    if(generation != bridge->generation() || (active && !bridge->active())) return ret;
+    // Preserve 109b's pending door/facing order; a refused active relocation never falls through to native doors.
     if(u6_door_step && shadowed && !bridge->door_stepped())
       {
        u6_door_helper(u6_door_old_x, u6_door_old_y, new_z, true);
        u6_door_helper(new_x, new_y, new_z, false);
       }
+    // [U6 orig] 1B578: body/record relocation is complete before MF/tile damage.
+    // Hit/death may change the numeric slot/type/bodies, so no old move/body transaction remains open here.
+    if(!Game::get_game()->get_script()->call_actor_map_dmg(this, get_location())) return ret;
+    if(generation != bridge->generation() || (active && !bridge->active())) return ret;
    }
+   // temp. fix; this too should be done with UseCode (and don't move the mirror)
+   if(old_pos.y > 0 && new_y > 0)
+   {
+     Obj *old_mirror = obj_manager->get_obj_of_type_from_location(OBJ_U6_MIRROR,old_pos.x,old_pos.y-1,old_pos.z);
+     Obj *mirror = obj_manager->get_obj_of_type_from_location(OBJ_U6_MIRROR,new_x,new_y-1,new_z);
+     if(old_mirror && old_mirror->frame_n != 2) old_mirror->frame_n = 0;
+     if(mirror && mirror->frame_n != 2)     mirror->frame_n = 1;
+   }
+
+   // Cyclops: shake ground if player is near. [U6 orig] with the shadow list the shake comes from the facing
+   // (0x263D4's ds:033C, U6Actor::u6_face; plan 102c)
+   if(actor_type->base_obj_n == OBJ_U6_CYCLOPS && is_nearby(player->get_actor()) && !U6ObjListBridge::get()->active())
+   {
+     Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_EARTH_QUAKE);
+     new QuakeEffect(1, 200, player->get_actor());
+   }
+
  return ret;
 }
 
@@ -798,26 +893,9 @@ bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFl
    }
 
    set_hit_flag(false);
-   Game::get_game()->get_script()->call_actor_map_dmg(this, get_location());
   }
 
 
-   // temp. fix; this too should be done with UseCode (and don't move the mirror)
-   if(old_pos.y > 0 && new_y > 0)
-   {
-     Obj *old_mirror = obj_manager->get_obj_of_type_from_location(OBJ_U6_MIRROR,old_pos.x,old_pos.y-1,old_pos.z);
-     Obj *mirror = obj_manager->get_obj_of_type_from_location(OBJ_U6_MIRROR,new_x,new_y-1,new_z);
-     if(old_mirror && old_mirror->frame_n != 2) old_mirror->frame_n = 0;
-     if(mirror && mirror->frame_n != 2)     mirror->frame_n = 1;
-   }
-   
-   // Cyclops: shake ground if player is near. [U6 orig] with the shadow list the shake comes from the facing
-   // (0x263D4's ds:033C, U6Actor::u6_face; plan 102c)
-   if(actor_type->base_obj_n == OBJ_U6_CYCLOPS && is_nearby(player->get_actor()) && !U6ObjListBridge::get()->active())
-   {
-     Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_EARTH_QUAKE);
-     new QuakeEffect(1, 200, player->get_actor());
-   }
 
  if(has_surrounding_objs()) //add our surrounding objects back onto the map.
    add_surrounding_objs_to_map();

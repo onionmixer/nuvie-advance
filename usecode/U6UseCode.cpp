@@ -679,7 +679,8 @@ bool U6UseCode::use_door(Obj *obj, UseCodeEvent ev)
       }
     scroll->display_string("\n");                       // 0x17A13(10)
     U6Lockable::Result r = U6Lockable::door(obj->frame_n, 0, 0, 0);
-    bool trapped = r.trap && u6_trap(obj);
+    int trapped = r.trap ? u6_trap(obj) : 0;
+    if(trapped < 0) return true;
     if(r.msg != U6Lockable::MSG_OPENED || !trapped)
        scroll->display_string(U6Lockable::text(r.msg));
     obj->frame_n = r.frame;
@@ -762,15 +763,16 @@ bool U6UseCode::u6_object_damage(Obj *obj, int amount)
     struct DamageHost : U6ObjectDamage::Host
     {
         U6UseCode *uc; Game *game; Obj *obj; Actor *viewer; U6ObjListBridge *bridge;
-        bool active, consumed, failed; int r, amount, ctx;
+        bool active, consumed, failed; int r, amount, ctx; unsigned generation;
         DamageHost(U6UseCode *u, Game *g, Obj *o, Actor *v, U6ObjListBridge *b, int d)
             : uc(u), game(g), obj(o), viewer(v), bridge(b), active(b->active()), consumed(false), failed(false),
-              r(b->active() ? b->obj_record(o) : -1), amount(d), ctx(0) {}
+              r(b->active() ? b->obj_record(o) : -1), amount(d), ctx(0), generation(b->generation()) {}
         int word() { return obj->obj_n | (obj->frame_n << 10); }
         int quantity() { return obj->obj_n == 0x58 ? obj->qty : (obj->qty & 0xFF) | (obj->quality << 8); }
         int context() { return ctx; }
         void context(int value) { ctx = value; } // engine callbacks use their own call context, not a DOS DS variable
-        bool ok() { return !failed && (!active || (bridge->active() && (consumed || bridge->object_damage_alive(obj,r)))); }
+        bool ok() { return !failed && generation == bridge->generation()
+            && (!active || (bridge->active() && (consumed || bridge->object_damage_alive(obj,r)))); }
         bool spill_supported()
         {
             if(obj->is_readied() && obj->container && obj->container->start()) return false;
@@ -817,7 +819,7 @@ bool U6UseCode::u6_object_damage(Obj *obj, int amount)
             if(active) { Obj *t = NULL; return bridge->trap_find(obj,&t) > 0; }
             return u6_trap_child(obj,false) != NULL;
         }
-        void trap() { uc->u6_trap(obj,obj->is_on_map() ? NULL : viewer,active); }
+        void trap() { if(uc->u6_trap(obj,obj->is_on_map() ? NULL : viewer,active) < 0) failed = true; }
         void sound() { game->get_sound_manager()->playSfx(NUVIE_SFX_BROKEN_GLASS); }
         void word(int value)
         {
@@ -864,17 +866,18 @@ bool U6UseCode::u6_object_damage(Obj *obj, int amount)
     return true; // an unsupported active operation must never fall through to the old Lua mutation
 }
 
-bool U6UseCode::u6_trap(Obj *obj, Actor *viewer, bool strict)
+int U6UseCode::u6_trap(Obj *obj, Actor *viewer, bool strict)
 {
     U6ObjListBridge *bridge = U6ObjListBridge::get();
+    bool active = bridge->active(); unsigned generation = bridge->generation();
     Obj *trap = NULL;
     if(bridge->trap_find(obj, &trap) < 0)
     {
-        if(strict) return false; // an active damage operation must preserve the completed prefix on failure
+        if(strict || active) return -1; // preserve a refused active operation's completed prefix
         trap = u6_trap_child(obj, false);
     }
     if(!trap)
-        return false;
+        return 0;
     Actor *target = viewer ? viewer : player->get_actor();
     uint16 cx = viewer ? viewer->get_x() : obj->x, cy = viewer ? viewer->get_y() : obj->y;
     if(player->is_in_vehicle())
@@ -884,11 +887,11 @@ bool U6UseCode::u6_trap(Obj *obj, Actor *viewer, bool strict)
         cx = vehicle->get_x(); cy = vehicle->get_y();
         target = party->get_actor(0);
     }
-    if(target)
-        game->get_script()->call_u6_trap_effect(target, cx, cy);
+    if(target && !game->get_script()->call_u6_trap_effect(target, cx, cy)) return -1;
+    if(generation != bridge->generation() || (active && !bridge->active())) return -1;
     if(bridge->trap_delete(obj) < 0)
     {
-        if(strict) return true;
+        if(strict || active) return -1;
         Obj *t = u6_trap_child(obj, true);
         if(t)
         {
@@ -896,7 +899,8 @@ bool U6UseCode::u6_trap(Obj *obj, Actor *viewer, bool strict)
             delete_obj(t);
         }
     }
-    return true;
+    if(generation != bridge->generation() || (active && !bridge->active())) return -1;
+    return 1;
 }
 
 // USE: climb up or down a ladder (entire party)
@@ -1162,7 +1166,8 @@ bool U6UseCode::use_container(Obj *obj, UseCodeEvent ev)
             }
             scroll->display_string("\n");                   // 0x17A13(10)
             U6Lockable::Result r = U6Lockable::chest(obj->frame_n, 0, 0, 0);
-            bool trapped = r.trap && u6_trap(obj);
+            int trapped = r.trap ? u6_trap(obj) : 0;
+            if(trapped < 0) return true;
             if(r.msg != U6Lockable::MSG_OPENED || !trapped)
                 scroll->display_string(U6Lockable::text(r.msg));
             obj->frame_n = r.frame;
@@ -4226,7 +4231,7 @@ bool U6UseCode::window_open_trap(Obj *container_obj, Actor *viewer)
 {
     if(container_obj->obj_n != OBJ_U6_CHEST || container_obj->frame_n != 1)
         return false;
-    return u6_trap(container_obj, viewer);
+    return u6_trap(container_obj, viewer) > 0;
 }
 
 bool U6UseCode::process_effects(Obj *container_obj, Actor *actor)

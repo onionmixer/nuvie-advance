@@ -50,6 +50,11 @@ public:
     void leader_update(uint16 x, uint16 y, uint8 z);
     void sync_payload();
     void actor_word_written(Actor *a); // explicit original word write, including record 0 / a restored zero word
+    void actor_hit_result(Actor *a, bool wrote_word, int pending);
+    int effect_pending() const { return shadow ? m->dat17b0 : 0; }
+    unsigned generation() const { return model_generation; }
+    void effect_begin() { ++effect_depth; }
+    void effect_end() { if(effect_depth) --effect_depth; }
     // can_move_to items for (x, y, z) in the original list order (map_objects_first_at / next_at 0x19C1A/0x199FF):
     // false when a record cannot be matched to an engine object
     bool model_items(std::vector<U6CanMoveTo::Item> &items, uint16 x, uint16 y, uint8 z, bool others);
@@ -290,6 +295,7 @@ private:
     std::vector<Obj *> engine_del_objs, model_del_objs, model_del_bodies;
     std::set<Obj *> destroyed_bound;   // bound objects nuvie destroyed; the model must delete their records too
     int updates;
+    unsigned effect_depth, model_generation; // display scopes survive reset; generation detects a replaced model
     // command transaction (cmd_get_*)
     bool cmd_on;
     int cmd_r, cmd_qword, cmd_type, cmd_objw, cmd_owner, cmd_qty;

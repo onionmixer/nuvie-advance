@@ -49,7 +49,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -57,6 +57,7 @@ U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), captur
 void U6ObjListBridge::reset()
 {
     shadow = false; capture_on = false; cur_blk = -1; updates = 0;
+    ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
     cmd_on = false; cmd_destroyed.clear();
     aboard_pending = false; aboard_roster.clear();
     destroyed_bound.clear();
@@ -878,6 +879,14 @@ void U6ObjListBridge::actor_word_written(Actor *a)
 {
     if(shadow && a)
         m->objw[a->get_actor_num()] = u6_objw_actor(a);
+}
+
+void U6ObjListBridge::actor_hit_result(Actor *a, bool wrote_word, int pending)
+{
+    if(!shadow || !a) return;
+    if(wrote_word) actor_word_written(a); // an awake record 0 must keep its original unused word
+    m->astat[a->get_actor_num()] = a->u6_status_byte();
+    m->dat17b0 = pending;
 }
 
 void U6ObjListBridge::sync_payload()
@@ -4935,6 +4944,7 @@ struct IdleCallbacks : public U6Idle::Callbacks
  * are put on nuvie and compared. */
 bool U6ObjListBridge::idle_step(int cx, int cy)
 {
+    if(effect_depth) return true; // suppress both model idle and compatibility twitch inside a hit display
     if(!shadow)
         return false;
     // the original never animates in the middle of an operation; nuvie's effect loops pump the game update inside one

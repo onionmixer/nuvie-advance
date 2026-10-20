@@ -146,6 +146,8 @@ static int nscript_actor_u6_attack_destroy(lua_State *L);
 static int nscript_actor_u6_has_ammo(lua_State *L);
 static int nscript_actor_u6_dies(lua_State *L);
 static int nscript_actor_u6_restore_word(lua_State *L);
+static int nscript_actor_u6_hit(lua_State *L);
+static int nscript_actor_u6_set_worktype(lua_State *L);
 static int nscript_actor_u6_resurrect_party(lua_State *L);
 static int nscript_actor_u6_face(lua_State *L);
 static int nscript_actor_u6_set_dir_state(lua_State *L);
@@ -194,6 +196,8 @@ static const struct luaL_Reg nscript_actorlib_f[] =
    { "u6_has_ammo", nscript_actor_u6_has_ammo },
    { "u6_dies", nscript_actor_u6_dies },
    { "u6_restore_word", nscript_actor_u6_restore_word },
+   { "u6_hit", nscript_actor_u6_hit },
+   { "u6_set_worktype", nscript_actor_u6_set_worktype },
    { "u6_resurrect_party", nscript_actor_u6_resurrect_party },
    { "u6_face", nscript_actor_u6_face },
    { "u6_set_dir_state", nscript_actor_u6_set_dir_state },
@@ -1772,6 +1776,25 @@ static int nscript_actor_u6_restore_word(lua_State *L)
    static_cast<U6Actor *>(actor)->u6_restore_base_obj();
    lua_pushboolean(L, true);
    return 1;
+}
+
+// [U6 orig] 0x2C20F. show is the explicit ds:1968 input; normal damage uses true.
+static int nscript_actor_u6_hit(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   if(!actor || Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
+   bool show = lua_isnoneornil(L,2) || lua_toboolean(L,2) != 0;
+   lua_pushboolean(L, static_cast<U6Actor *>(actor)->u6_hit(show));
+   return 1;
+}
+
+// [U6 orig] a worktype table byte write, without nuvie's implicit wake/frame changes (e.g. charm 0x21D63).
+static int nscript_actor_u6_set_worktype(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   if(!actor || Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
+   actor->u6_set_worktype_byte((uint8)luaL_checkinteger(L,2));
+   return 0;
 }
 
 /***
