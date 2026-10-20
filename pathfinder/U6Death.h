@@ -15,6 +15,7 @@
 #include "U6ObjList.h"
 #include "U6CanMoveTo.h"
 #include "U6Combat.h"
+#include "U6Switch.h"
 
 #ifndef U6DEATH_MUT
 #define U6DEATH_MUT 0   // checker-only wrong variants (tools/compare/u6_schedule_core_check.py)
@@ -48,6 +49,7 @@ struct Callbacks
     virtual int random(int a, int b) = 0;                  // 0x3B8F9(a, b)
     virtual void sound(int n) = 0;                         // 0x11FB8(n)
     virtual int other_part(int a) = 0;                     // 0x19613(a)
+    virtual bool proceed() { return true; }                // engine generation/support guard after an external call
 };
 
 // actor-record kinds next to U6Combat's object kinds
@@ -63,9 +65,10 @@ struct State : public U6Combat::State
     int d04a5, d04a7, d1968, d2a48, d2c54;   // d2c54: the selected roster slot (input)
     int objw_m1;          // ds:3546: what 0x1AFFA reads as objw[-1] when the actor's square is empty
     Callbacks *dcb;
+    bool aborted;        // an external call invalidated the engine generation; do not continue through old memory
     std::vector<std::pair<int, int> > bodies;   // plan 105: body records deleted with an actor (record, its type then)
     State() : hp(0), wt(0), move_flags(0), base_obj(0), cx(0), cy(0), d04a5(0), d04a7(0), d1968(0), d2a48(0),
-              d2c54(0), objw_m1(0), dcb(0) {}
+              d2c54(0), objw_m1(0), dcb(0), aborted(false) {}
 };
 
 inline int base_word(State &s, int a) { return s.base_obj[2 * a] | (s.base_obj[2 * a + 1] << 8); }
@@ -76,8 +79,11 @@ inline void del_actor_listed(State &s, int a)
 {
     U6ObjList::Mem &m = *s.m;
     std::vector<int> kids;
-    for(int c = m.first_child(a); c >= 0; c = m.next_child(a, c))
-        kids.push_back(c);
+    // [U6 orig] 1ADAF repeatedly calls first_child, not next_child's readied/0656 filter.
+    for(int c = m.nxt[a]; c >= 0 && (m.flags[c] & 0x18) && m.is_desc(a, c); c = m.nxt[c])
+        if(m.parent(c) == a) kids.push_back(c);
+    uint16_t words[U6ObjList::N];
+    memcpy(words, m.objw, sizeof(words));
     size_t e0 = m.events.size();
     m.del(a);
     for(size_t k = 0; k < kids.size(); k++)
@@ -102,98 +108,200 @@ inline void del_actor_listed(State &s, int a)
             }
             U6Combat::Act d = { U6Combat::ACT_DEL, r, 0, 0, 0, 0 }; s.acts.push_back(d);
         }
+    // Relocation can reset type 165's frame; deletion/relocation can refresh other temporary slimes.
+    for(int r = 0; r < U6ObjList::N; r++)
+        if(m.objw[r] && m.objw[r] != words[r])
+        {
+            U6Combat::Act w = { r < 0x100 ? ACT_WORD : (int)U6Switch::ACT_OBJW, r, 0, 0, 0, m.objw[r] };
+            s.acts.push_back(w);
+        }
 }
 
-// ---- 0x2B5A4 (dismounted: the rider branch's 0x34C80 was already made by the caller - plan 108b - and the base word
-// save that the rider branch jumps over, 0x2B5DF -> 0x2B60E, is left out)
-inline void death_look(State &s, int a, bool dismounted = false)
+// [U6 orig] 2B5A4 can also be called by sleep, with no 1AFFA/HP/worktype/party changes.
+// A request is returned BEFORE its external call, with every preceding model change visible. The host must
+// apply/validate that prefix, end the list transaction, perform the call, check its generation and refresh State's
+// current level/centre before next(). No Mem reference survives across that external call.
+struct LookRequest
 {
-    U6ObjList::Mem &m = *s.m;
-    if(a < 0 || a >= 0x100) { m.uninit++; return; }
-    int t = m.objw[a] & 0x3FF;
-    int sbit = m.astat[a] & 0x10;                                        // 0x2B5BB: captured before anything
-    if(t == 0x1AF)
+    enum Kind { DONE, DISMOUNT, SPAWN, SCREEN, RENDER, RANDOM, OTHER_PART };
+    Kind kind;
+    int a, b, c, d;
+    LookRequest(Kind k = DONE, int x = 0, int y = 0, int z = 0, int w = 0) : kind(k), a(x), b(y), c(z), d(w) {}
+};
+
+class Look
+{
+    enum Phase { START, POST_DISMOUNT, APPEARANCE, POST_PART, DELETE_ACTOR, POST_SCREEN, POST_RENDER,
+                 POST_SCREEN2, EXTRA_DELETE, BLOOD, POST_RANDOM, FINISHED };
+    Phase phase;
+    int actor, t, index, flags, word, dead, blood;
+    bool dismounted, split_blood;
+    size_t blood_act;
+
+public:
+    // captured_dead is only supplied if the host already performed the rider's dismount. Its dead bit was captured
+    // BEFORE that call (2B5BB-C4). -1 captures it at START; zero is a valid explicit captured value.
+    Look(int a, bool was_dismounted = false, int captured_dead = -1, bool split_blood_acts = true) : phase(START),
+        actor(a), t(0), index(-1), flags(0), word(-1), dead(captured_dead), blood(-1),
+        dismounted(was_dismounted), split_blood(split_blood_acts), blood_act(0) {}
+
+    // reply is the previous RANDOM or OTHER_PART result. Zero and -1 are ordinary numeric results, not refusals.
+    LookRequest next(State &s, int reply = 0)
     {
-        s.dcb->dismount(a);
-        t = m.objw[a] & 0x3FF;
-    }
-    else if(dismounted)
-        ;
-    else if(t == 0x19B || t >= 0x1AA || t == 0x19D || t == 0x19C)
-    {
-        s.base_obj[2 * a] = m.objw[a] & 0xFF;                            // 0x2B5F9-0x2B60B
-        s.base_obj[2 * a + 1] = (m.objw[a] >> 8) & 0xFF;
-    }
-    int i = U6CanMoveTo::type_index(t);
-    int F = U6CanMoveTo::type_flags(i);
-    int D = death_word(t);
-#if U6DEATH_MUT == 1
-    if(D >= 0)                                                           // wrong: the 0x1000 flag ignored
-#else
-    if(D >= 0 && !(F & 0x1000))
-#endif
-    {
-        if(t == 0x1AE)
+        if(s.aborted) return LookRequest();
+        U6ObjList::Mem &m = *s.m;
+        for(;;)
         {
-            if(!sbit)
-                goto blood;                                              // 0x2B65E: neither half deleted nor the word set
-            // [U6 orig] 0x1AC65(0x19613(a)): the horse's rear (plan 108b: listed as its body for the engine; without
-            // a matching rear 0x19613 gives a itself and the actor record goes - not translated)
-            int p = s.dcb->other_part(a);
-            U6Combat::del_listed(s, p);
-            if(p >= 0x100 && p < U6ObjList::N)
-                s.bodies.push_back(std::make_pair(p, 0x1AE));
-            else
-                s.complex = true;
-        }
-        m.objw[a] = D;
-        U6Combat::Act w = { ACT_WORD, a, 0, 0, 0, D }; s.acts.push_back(w);
-    }
-    else
-    {
-        if(!sbit)
-            goto blood;
-        if(i >= 0)
-        {
-            if(i == 0x15)
-                s.dcb->spawn(s.z & 0xFFFF, m.Y(a), m.X(a), 0x157);       // the gazer's insects
-#if U6DEATH_MUT == 2
-            if(F & 0x1000)
-#else
-            if((F & 0x800) || (F & 0x1000))
-#endif
+            switch(phase)
             {
-                del_actor_listed(s, a);
-                if(F & 0x1000)
+            case START:
+                if(actor < 0 || actor >= 0x100) { m.uninit++; phase = FINISHED; return LookRequest(); }
+                t = m.objw[actor] & 0x3FF;
+                if(dead < 0) dead = m.astat[actor] & 0x10;                // 2B5BB: before dismount
+                if(t == 0x1AF)
                 {
-                    int dx = U6Combat::abs16(m.X(a) - s.cx), dy = U6Combat::abs16(m.Y(a) - s.cy);
-                    if(dx <= 5 && dy <= 5)
+                    phase = POST_DISMOUNT;
+                    return LookRequest(LookRequest::DISMOUNT, actor);
+                }
+                if(!dismounted && (t == 0x19B || t >= 0x1AA || t == 0x19D || t == 0x19C))
+                {
+                    s.base_obj[2 * actor] = m.objw[actor] & 0xFF;
+                    s.base_obj[2 * actor + 1] = m.objw[actor] >> 8;
+                }
+                phase = APPEARANCE;
+                break;
+            case POST_DISMOUNT:
+                t = m.objw[actor] & 0x3FF;                              // numeric slot, even if a callback reused it
+                phase = APPEARANCE;                                    // skips the special saved-word writer
+                break;
+            case APPEARANCE:
+                index = U6CanMoveTo::type_index(t);
+                flags = U6CanMoveTo::type_flags(index);
+                word = death_word(t);
+#if U6DEATH_MUT == 1
+                if(word >= 0)
+#else
+                if(word >= 0 && !(flags & 0x1000))
+#endif
+                {
+                    if(t == 0x1AE)
                     {
-                        s.dcb->screen(1); s.dcb->render(); s.d2a48 = 1; s.dcb->screen(1);
+                        if(!dead) { phase = BLOOD; break; }
+                        phase = POST_PART;
+                        return LookRequest(LookRequest::OTHER_PART, actor);
+                    }
+                    m.objw[actor] = word;
+                    U6Combat::Act w = { ACT_WORD, actor, 0, 0, 0, word }; s.acts.push_back(w);
+                    phase = BLOOD;
+                    break;
+                }
+                if(!dead) { phase = BLOOD; break; }
+                phase = DELETE_ACTOR;
+                if(index == 0x15)
+                    return LookRequest(LookRequest::SPAWN, s.z & 0xFFFF, m.Y(actor), m.X(actor), 0x157);
+                break;
+            case POST_PART:
+                U6Combat::del_listed(s, reply);
+                if(reply >= 0x100 && reply < U6ObjList::N)
+                    s.bodies.push_back(std::make_pair(reply, 0x1AE));
+                else s.complex = true;                                  // existing full-death ownership boundary
+                m.objw[actor] = word;
+                {
+                    U6Combat::Act w = { ACT_WORD, actor, 0, 0, 0, word }; s.acts.push_back(w);
+                }
+                phase = BLOOD;
+                break;
+            case DELETE_ACTOR:
+                phase = EXTRA_DELETE;
+#if U6DEATH_MUT == 2
+                if(index >= 0 && (flags & 0x1000))
+#else
+                if(index >= 0 && ((flags & 0x800) || (flags & 0x1000)))
+#endif
+                {
+                    del_actor_listed(s, actor);
+                    if((flags & 0x1000) && U6Combat::abs16(m.X(actor) - s.cx) <= 5
+                       && U6Combat::abs16(m.Y(actor) - s.cy) <= 5)
+                    {
+                        phase = POST_SCREEN;
+                        return LookRequest(LookRequest::SCREEN, 1);
                     }
                 }
+                break;
+            case POST_SCREEN:
+                phase = POST_RENDER;
+                return LookRequest(LookRequest::RENDER);
+            case POST_RENDER:
+                s.d2a48 = 1;
+                phase = POST_SCREEN2;
+                return LookRequest(LookRequest::SCREEN, 1);
+            case POST_SCREEN2:
+                phase = EXTRA_DELETE;
+                break;
+            case EXTRA_DELETE:
+                if(t == 0x177) m.slime();                               // 2B771
+                if(t == 0x19B) del_actor_listed(s, actor);                // original double deletion, not a new selection
+                phase = BLOOD;
+                break;
+            case BLOOD:
+                phase = FINISHED;
+                if(dead && ((index >= 0 && (flags & 0x2000)) || t == 0x187 || t == 0x188))
+                {
+                    blood = m.create_on_map(s.z & 0xFFFF, m.Y(actor), m.X(actor), 0, 0x20, 0x152);
+                    if(blood >= 0)
+                    {
+                        blood_act = s.acts.size();
+                        U6Combat::Act c = { U6Combat::ACT_CREATE, blood, m.Z(blood), m.Y(blood), m.X(blood), m.objw[blood] };
+                        s.acts.push_back(c);                            // allocation is visible BEFORE random
+                        phase = POST_RANDOM;
+                        return LookRequest(LookRequest::RANDOM, 2, 0);
+                    }
+                }
+                m.dat17b0 = 1;
+                return LookRequest();
+            case POST_RANDOM:
+#if U6DEATH_MUT == 3
+                reply = 0;
+#endif
+                // 2B806 re-reads the stored numeric blood record's current word after random.
+                m.objw[blood] = (((reply & 0xFFFF) << 10) + (m.objw[blood] & 0x3FF)) & 0xFFFF;
+                if(split_blood)
+                {
+                    U6Combat::Act w = { U6Switch::ACT_OBJW, blood, 0, 0, 0, m.objw[blood] }; s.acts.push_back(w);
+                }
+                else s.acts[blood_act].w = m.objw[blood];                 // legacy attack_apply's final CREATE payload
+                phase = FINISHED;
+                m.dat17b0 = 1;
+                return LookRequest();
+            case FINISHED:
+                return LookRequest();
             }
         }
-        if(t == 0x177)
-            m.slime();                                                   // 0x1A081
-        if(t == 0x19B)
-            del_actor_listed(s, a);
     }
-blood:
-    if(sbit && ((i >= 0 && (F & 0x2000)) || t == 0x187 || t == 0x188))
+};
+
+// Legacy synchronous callers retain their final-payload CREATE contract. New live sleep hosts drive Look directly
+// so they can apply each prefix BEFORE an external call. A refusal never reaches the next phase/old Mem reference.
+inline void death_look(State &s, int a, bool dismounted = false, int captured_dead = -1)
+{
+    Look look(a, dismounted, captured_dead, false);
+    int reply = 0;
+    for(;;)
     {
-        int b = m.create_on_map(s.z & 0xFFFF, m.Y(a), m.X(a), 0, 0x20, 0x152);
-        if(b >= 0)
+        LookRequest q = look.next(s, reply);
+        reply = 0;
+        switch(q.kind)
         {
-            int r = s.dcb->random(2, 0);                                  // only after a record was found
-#if U6DEATH_MUT == 3
-            r = 0;
-#endif
-            m.objw[b] = ((r << 10) + (m.objw[b] & 0x3FF)) & 0xFFFF;
-            U6Combat::Act c = { U6Combat::ACT_CREATE, b, m.Z(b), m.Y(b), m.X(b), m.objw[b] }; s.acts.push_back(c);
+        case LookRequest::DONE: return;
+        case LookRequest::DISMOUNT: s.dcb->dismount(q.a); break;
+        case LookRequest::SPAWN: s.dcb->spawn(q.a, q.b, q.c, q.d); break;
+        case LookRequest::SCREEN: s.dcb->screen(q.a); break;
+        case LookRequest::RENDER: s.dcb->render(); break;
+        case LookRequest::RANDOM: reply = s.dcb->random(q.a, q.b); break;
+        case LookRequest::OTHER_PART: reply = s.dcb->other_part(q.a); break;
         }
+        if(!s.dcb->proceed()) { s.aborted = true; return; }
     }
-    m.dat17b0 = 1;                                                       // 0x2B819, always
 }
 
 // ---- 0x1AFFA: the corpse record, or -1
@@ -281,11 +389,15 @@ inline int take_damage(State &s, int dmg, int a)
         else if(s.hp[a] != 0)
         {
             if((m.astat[a] & 0x60) == 0)
+            {
                 s.dcb->sound(5);
+                if(!s.dcb->proceed()) { s.aborted = true; return 0; }
+            }
             s.hp[a] = 0;
             m.astat[a] |= 0x10;
             m.flags[a] &= 0xFD;
             death_look(s, a);
+            if(s.aborted) return 0;
             s.wt[a] = 0;
             if(m.astat[a] & 0x80) m.uninit++;                            // a party member: not in the contract
             corpse(s, a);
