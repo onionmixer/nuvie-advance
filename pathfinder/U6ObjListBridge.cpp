@@ -6,6 +6,7 @@
 #include "nuvieDefs.h"
 #include "Configuration.h"
 #include "Game.h"
+#include "Event.h"
 #include "Obj.h"
 #include "NuvieIO.h"
 #include "NuvieIOFile.h"
@@ -30,6 +31,7 @@
 #include "U6Moonstone.h"
 #include "U6Rune.h"
 #include "U6Vortex.h"
+#include "U6Balloon.h"
 #include "Weather.h"
 #include "U6UseCode.h"
 #include <algorithm>
@@ -3675,6 +3677,60 @@ int U6ObjListBridge::rune_use(Obj *o, int spoken)
     int result = U6Rune::use(s, rune, spoken, A, m->level);
     attack_apply(s.acts, "rune");
     return result;
+}
+
+// ---- plan 110d-4: balloon plans ---------------------------------------------------------------------------
+int U6ObjListBridge::balloon_plans()
+{
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("balloon plans: inside another operation"); return -1; }
+    Game *game = Game::get_game();
+    Party *party = game->get_party();
+    Actor *actor = game->get_player()->get_actor();
+    int A = actor->get_actor_num(), n = party->get_party_size();
+    if(n < 1 || n > 16 || A == 0 || party->is_in_vehicle() || (m->flags[A] & 0x18))
+        { stop("balloon plans: invalid party / contained actor / aboard"); return -1; }
+    sync_payload(); verify();
+    if(!shadow) return -1;
+    if(m->X(A) != actor->get_x() || m->Y(A) != actor->get_y() || m->Z(A) != actor->get_z() || m->level != actor->get_z())
+        { stop("balloon plans: selected actor / layer differs"); return -1; }
+    int type = m->objw[A] & 0x3FF;
+    if(type == 0x165 || type == 0x177 || type == 0x176 || type == 0x19B || type == 0x19C || type == 0x19D || type > 0x1A9)
+        { stop("balloon plans: selected actor has a relocation body helper"); return -1; }
+    struct PartsCallbacks : U6Balloon::Callbacks
+    {
+        uint8 present[256];
+        PartsCallbacks() { memset(present, 0, sizeof(present)); }
+        bool available(int a) { return present[a] != 0; }
+    } cb;
+    uint8 roster[16] = {0};
+    for(int i = 0; i < n; ++i)
+    {
+        Actor *a = party->get_actor(i);
+        roster[i] = a->get_actor_num();
+        cb.present[roster[i]] = game->get_event()->u6_actor_available(a) ? 1 : 0;
+    }
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    U6Balloon::State ts; ts.m = t;
+    U6Balloon::plans(ts, roster, n, A, m->level, cb);
+    bool damage = !ts.missing && !ts.undefined && gather_damaging(*t, A);
+    const char *why = NULL;
+    if(ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang || (!ts.missing && !ts.relocated))
+        why = "balloon plans: undefined creation / relocation";
+    else if(ts.complex) why = "balloon plans: a material spills contents";
+    else if(damage) why = "balloon plans: tile damage at the leader";
+    for(size_t i = 0; i < ts.acts.size() && !why; ++i)
+        if(ts.acts[i].kind != U6Combat::ACT_CREATE && (ts.acts[i].r < 0x100 || !rec_obj[ts.acts[i].r]))
+            why = "balloon plans: actor / unbound material deletion";
+    int missing = ts.missing;
+    delete t;
+    if(why) { stop(why); return -1; }
+    if(missing) return missing;
+    U6Balloon::State s; s.m = m;
+    U6Balloon::plans(s, roster, n, A, m->level, cb);
+    actor->set_movement_flags(actor->get_movement_flags() & 0xF7); // 0x1B578 on the same square
+    attack_apply(s.acts, "balloon plans");
+    return shadow ? 0 : -1;
 }
 
 // ---- plan 110d-3: vortex cube ------------------------------------------------------------------------------

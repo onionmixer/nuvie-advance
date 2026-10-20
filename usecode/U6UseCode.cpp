@@ -57,6 +57,7 @@
 #include "U6ObjListBridge.h"
 #include "U6Rune.h"
 #include "U6Vortex.h"
+#include "U6Balloon.h"
 #include "U6Lockable.h"
 #include "U6Moonstone.h"
 #include "U6Key.h"
@@ -2770,64 +2771,59 @@ bool U6UseCode::u6_vehicle_exit_to_skiff()
 /* construct a balloon using the balloon plans */
 bool U6UseCode::use_balloon_plans(Obj *obj, UseCodeEvent ev)
 {
- if(ev == USE_EVENT_LOOK)
-    return look_sign(obj, ev);
-
- MapCoord player_location = player->get_actor()->get_location();
- bool missing_obj = false;
- Obj *balloon;
- 
- if(ev != USE_EVENT_USE)
-    return(false);
-
+ if(ev == USE_EVENT_LOOK) return look_sign(obj, ev);
+ if(ev != USE_EVENT_USE) return false;
  scroll->display_string("\n");
- 
- //make sure the party is carrying the required parts.
- 
- if(!party->has_obj(OBJ_U6_MAMMOTH_SILK_BAG, 0))
-   {
-    scroll->display_string("Missing a mammoth silk bag.\n");
-    missing_obj = true;
-   }
-
- if(!party->has_obj(OBJ_U6_BALLOON_BASKET, 0))
-   {
-    scroll->display_string("Missing a balloon basket.\n");
-    missing_obj = true;
-   }
-    
- if(!party->has_obj(OBJ_U6_CAULDRON, 0))
-   {
-    scroll->display_string("Missing a cauldron.\n");
-    missing_obj = true;
-   }
- 
- if(!party->has_obj(OBJ_U6_ROPE, 0))
-   {
-    scroll->display_string("Missing a rope.\n");  
-    missing_obj = true;
-   }
-
- // Make the balloon if we have all the parts.
- if(!missing_obj)
-   {
-    party->remove_obj(OBJ_U6_MAMMOTH_SILK_BAG, 0);
-    party->remove_obj(OBJ_U6_BALLOON_BASKET, 0);
-    party->remove_obj(OBJ_U6_CAULDRON, 0);
-    party->remove_obj(OBJ_U6_ROPE, 0);
-            
-    balloon = new_obj(OBJ_U6_BALLOON, 0, player_location.x, player_location.y, player_location.z);
-
-    if(balloon && obj_manager->add_obj(balloon))
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ bool was_active = bridge->active();
+ int missing = bridge->balloon_plans();
+ const char *messages[4] = { "Missing a mammoth silk bag.\n", "Missing a balloon basket.\n",
+                             "Missing a cauldron.\n", "Missing a rope.\n" };
+ if(missing >= 0)
+ {
+    for(int i = 0; i < 4; ++i) if(missing & (1 << i)) scroll->display_string(messages[i]);
+    if(!missing) scroll->display_string("Done!\n");
+    return true;
+ }
+ if(was_active) return true; // a preflight refusal must not mutate through the compatibility path
+ // [U6 orig] 0x33E83: first available owner per material, then re-search and delete the whole record.
+ Actor *owners[4] = { NULL, NULL, NULL, NULL };
+ missing = 0;
+ for(int i = 0; i < 4; ++i)
+ {
+    for(int j = 0; j < party->get_party_size(); ++j)
     {
-      balloon->set_ok_to_take(true);
-      scroll->display_string("Done!\n");
+        Actor *a = party->get_actor(j);
+        if(game->get_event()->u6_actor_available(a) && a->inventory_get_object(U6Balloon::PARTS[i], 0, OBJ_NOMATCH_QUALITY))
+            { owners[i] = a; break; }
     }
-   }
-   
+    if(!owners[i]) { missing |= 1 << i; scroll->display_string(messages[i]); }
+ }
+ if(missing) return true;
+ // The original spills a deleted material's children. The compatibility path cannot preserve that list
+ // order, so refuse before any deletion rather than recursively destroying the contents.
+ for(int i = 0; i < 4; ++i)
+ {
+    Obj *part = owners[i]->inventory_get_object(U6Balloon::PARTS[i], 0, OBJ_NOMATCH_QUALITY);
+    if(!part || (part->container && part->container->start())) return true;
+ }
+ for(int i = 0; i < 4; ++i)
+ {
+    Obj *part = owners[i]->inventory_get_object(U6Balloon::PARTS[i], 0, OBJ_NOMATCH_QUALITY);
+    if(part) { obj_manager->unlink_from_engine(part); delete_obj(part); }
+ }
+ Actor *actor = player->get_actor();
+ MapCoord p = actor->get_location();
+ Obj *balloon = new_obj(OBJ_U6_BALLOON, 0, p.x, p.y, p.z);
+ if(balloon && obj_manager->add_obj(balloon))
+ {
+    balloon->set_ok_to_take(true);
+    balloon->status &= ~OBJ_STATUS_TEMPORARY;
+    actor->set_movement_flags(actor->get_movement_flags() & 0xF7);
+    scroll->display_string("Done!\n");
+ }
  return true;
 }
-
 
 /* USE: balloon. (entire party)
  */
