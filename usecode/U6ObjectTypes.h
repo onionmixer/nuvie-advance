@@ -129,7 +129,7 @@ const U6ObjectType U6ObjectTypes[] =
   // don't want OBJTYPE_BOOK so that we will always use the plans when double clicking 
     { OBJ_U6_BALLOON_PLANS,0,0,USE_EVENT_LOOK,&U6UseCode::use_balloon_plans,OBJTYPE_NONE },
     { OBJ_U6_BALLOON_PLANS,255,0,USE_EVENT_USE,&U6UseCode::use_balloon_plans,OBJTYPE_NONE }, // [U6 orig] 0x35C6C has no frame check
-    { OBJ_U6_BALLOON,0,0,USE_EVENT_USE,&U6UseCode::use_balloon,OBJTYPE_NONE },
+    { OBJ_U6_BALLOON,255,0,USE_EVENT_USE,&U6UseCode::use_balloon,OBJTYPE_NONE }, // [U6 orig] folded Use has no frame gate
     { OBJ_U6_INFLATED_BALLOON,255,0,USE_EVENT_USE,&U6UseCode::use_balloon,OBJTYPE_NONE },
 
     { OBJ_U6_QUEST_GATE,  0,0,USE_EVENT_PASS,&U6UseCode::pass_quest_barrier,OBJTYPE_NONE },

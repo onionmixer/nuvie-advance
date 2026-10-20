@@ -2846,37 +2846,44 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
    balloonist=Game::get_game()->get_player()->get_actor();
  }
  spot=balloonist->get_location();
- if ((spot.z>0) && (spot.z<5)) 
+ if(obj->obj_n == OBJ_U6_BALLOON) spot = player->get_actor()->get_location(); // ds:2C5A of the selected actor
+ if ((obj->obj_n == OBJ_U6_BALLOON && spot.z != 0 && spot.z != 5)
+     || (obj->obj_n != OBJ_U6_BALLOON && spot.z > 0 && spot.z < 5))
  {
    scroll->display_string("\nNot usable\n");
    return(true);
  }
  
  if(obj->obj_n == OBJ_U6_BALLOON)
-   {
-     if (!obj->is_on_map()) 
-     {
-       // if in party mode, find a spot around the avatar that is_passable,
-       // else a spot around the person using it.
-       // drop the balloon there, and inflate it.
-       
-       // [U6 orig] balloon construction 0x33E81: the deflated balloon (0x1A4) is created and moved
-       // [U6 orig] straight onto the leader's square (FUN_194c_1daf(z, leader_y, leader_x, obj)); there is
-       // [U6 orig] no search for a free neighbouring square. (nuvie used to scan the 3x3 around the user.)
-       obj_manager->unlink_from_engine(obj);
-       obj->x=spot.x;
-       obj->y=spot.y;
-       obj->z=spot.z;
-       obj->status |= OBJ_STATUS_OK_TO_TAKE;
-       obj_manager->add_obj(obj, OBJ_ADD_TOP);
-     }
-
-    obj->obj_n = OBJ_U6_INFLATED_BALLOON;
-    obj->frame_n = 3;
-    scroll->display_string("\nDone!\n");
+ {
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    bool was_active = bridge->active();
+    int result = bridge->balloon_inflate(obj);
+    if(result >= 0)
+    {
+        scroll->display_string(result ? "\nDone!\n" : "\nNo room!\n");
+        return true;
+    }
+    if(was_active || (obj->container && obj->container->start())) return true;
+    // [U6 orig] 0x34053: delete the folded record, create a new permanent frame3 balloon at the selected actor.
+    spot = player->get_actor()->get_location();
+    obj_manager->unlink_from_engine(obj);
+    delete_obj(obj);
+    Obj *inflated = new_obj(OBJ_U6_INFLATED_BALLOON,3,spot.x,spot.y,spot.z);
+    inflated->qty = 0; inflated->quality = 0;
+    inflated->status &= ~(OBJ_STATUS_TEMPORARY | OBJ_STATUS_OK_TO_TAKE);
+    obj_manager->add_obj(inflated,OBJ_ADD_TOP);
+    bool placed = false;
+    for(int i = 0; i < 3 && !placed; ++i) for(int j = 0; j < 3; ++j)
+        if((i != 0 || j != 0) && U6Actor::u6_can_place(NULL,inflated,spot.x+i-1,spot.y+j-1,spot.z))
+        {
+            obj_manager->moveto_map(inflated,MapCoord(spot.x+i-1,spot.y+j-1,spot.z));
+            placed = true; break;
+        }
+    scroll->display_string(placed ? "\nDone!\n" : "\nNo room!\n");
     return true;
-	}
-	
+ }
+
  balloon_actor = actor_manager->get_actor(0); //get the vehicle actor.
 
  // get out of balloon

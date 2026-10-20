@@ -3680,6 +3680,80 @@ int U6ObjListBridge::rune_use(Obj *o, int spoken)
 }
 
 // ---- plan 110d-4: balloon plans ---------------------------------------------------------------------------
+/* [U6 orig] 0x34053's 0x25D7F query: the fresh object may reuse the old folded balloon's record, so use model
+ * words/positions for every object, including the mover. Actor state is sampled once for the command. */
+bool U6ObjListBridge::balloon_can_move(U6ObjList::Mem &s, int a, int x, int y, int leader,
+                                      const uint8 *status, const uint8 *mf, bool *fail)
+{
+    int z = s.level, mask = z == 0 ? 0x3FF : 0xFF;
+    if(a < 0x100 || a >= U6ObjList::N || x < 0 || y < 0 || x >= mask || y >= mask || !square_loaded(x,y,z))
+        { *fail = true; return false; }
+    std::vector<U6CanMoveTo::Item> items;
+    int guard = 0;
+    for(int r = s.first_at(z,y,x,&tf[0x800],&basetile[0]); r >= 0; r = s.next_at())
+    {
+        if(r >= U6ObjList::N || ++guard > U6ObjList::N || (r >= 0x100 && r != a && !rec_obj[r]))
+            { *fail = true; return false; }
+        int dx = (s.X(r)-x)&mask, dy = (s.Y(r)-y)&mask;
+        uint8 anchor = dx == 0 && dy == 0 ? 0 : dx == 1 && dy == 0 ? 1 : dx == 0 && dy == 1 ? 2 : 3;
+        U6CanMoveTo::Item it = { r, (uint16)(s.objw[r]&0x3FF), (uint8)(s.objw[r]>>10), anchor,
+                                (uint8)(r < 0x100 ? status[r] : 0), (uint8)(r < 0x100 ? mf[r] : 0),
+                                (uint8)(s.qty[r]>>8) };
+        items.push_back(it);
+    }
+    U6CanMoveTo::Mover mover = { a, (uint16)(s.objw[a]&0x3FF), (uint8)(s.objw[a]>>10),
+                                (int16_t)s.X(a), (int16_t)s.Y(a), U6Balloon::mover_status(s,a), (uint8)(s.qty[a]>>8) };
+    bool result = U6Actor::u6_can_move_items(mover,leader,x,y,z,items,false,false);
+    for(int avoid = 0; avoid < 2; ++avoid) for(int swap = 0; swap < 2; ++swap)
+        if(U6Actor::u6_can_move_items(mover,leader,x,y,z,items,avoid != 0,swap != 0) != result)
+            { *fail = true; return false; } // these two original globals are not maintained by the live bridge
+    return result;
+}
+
+int U6ObjListBridge::balloon_inflate(Obj *folded)
+{
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("inflate: inside another operation"); return -1; }
+    Game *game = Game::get_game();
+    Actor *actor = game->get_player()->get_actor();
+    int A = actor->get_actor_num(), r = obj_record(folded);
+    if(r < 0x100 || A == 0 || game->get_party()->is_in_vehicle() || (m->flags[A]&0x18))
+        { stop("inflate: missing folded record / contained actor / aboard"); return -1; }
+    sync_payload(); verify();
+    if(!shadow) return -1;
+    if((m->objw[r]&0x3FF) != 0x1A4 || m->X(A) != actor->get_x() || m->Y(A) != actor->get_y()
+       || m->Z(A) != actor->get_z() || m->level != actor->get_z())
+        { stop("inflate: folded object / selected actor / layer differs"); return -1; }
+    struct InflateCB : U6Balloon::InflateCallbacks
+    {
+        U6ObjListBridge *b; U6ObjList::Mem *m; int leader;
+        uint8 status[256], mf[256]; bool fail;
+        bool can_move(int r, int x, int y) { return b->balloon_can_move(*m,r,x,y,leader,status,mf,&fail); }
+    } cb;
+    cb.b = this; cb.leader = A; cb.fail = false;
+    for(int i = 0; i < 256; ++i)
+    {
+        Actor *a = game->get_actor_manager()->get_actor((uint8)i);
+        cb.status[i] = a ? a->get_status_flags() : 0;
+        cb.mf[i] = a ? a->get_movement_flags() : 0;
+    }
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m); cb.m = t;
+    U6Balloon::State ts; ts.m = t;
+    bool placed = U6Balloon::inflate(ts,r,A,m->level,cb);
+    const char *why = NULL;
+    if(cb.fail) why = "inflate: unknown placement globals / boundary / unloaded square";
+    else if(ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang || (placed && !ts.relocated))
+        why = "inflate: undefined creation / relocation";
+    else if(ts.complex) why = "inflate: folded balloon spills contents";
+    delete t;
+    if(why) { stop(why); return -1; }
+    cb.m = m; cb.fail = false;
+    U6Balloon::State s; s.m = m;
+    placed = U6Balloon::inflate(s,r,A,m->level,cb);
+    attack_apply(s.acts,"inflate"); // DEL then final-position CREATE; never reuse a deleted Obj* for a RELOC
+    return shadow ? (placed ? 1 : 0) : -1;
+}
+
 int U6ObjListBridge::balloon_plans()
 {
     if(!shadow) return -1;
