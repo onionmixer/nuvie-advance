@@ -33,6 +33,7 @@
 #include "U6Vortex.h"
 #include "U6Balloon.h"
 #include "U6Orb.h"
+#include "U6Drawbridge.h"
 #include "Weather.h"
 #include "U6UseCode.h"
 #include <algorithm>
@@ -3708,6 +3709,141 @@ bool U6ObjListBridge::object_can_move(U6ObjList::Mem &s, int a, int x, int y, in
     for(int avoid = 0; avoid < 2; ++avoid) for(int swap = 0; swap < 2; ++swap)
         if(U6Actor::u6_can_move_items(mover,leader,x,y,z,items,avoid != 0,swap != 0) != result)
             { *fail = true; return false; } // these two original globals are not maintained by the live bridge
+    return result;
+}
+
+// [U6 orig] 0x339CD: first drawbridge of the crank's quality in the shared area iterator; q0 is a real match.
+int U6ObjListBridge::crank_find(Obj *crank, Obj **bridge)
+{
+    *bridge = NULL;
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("crank: inside another operation"); return -1; }
+    int r = obj_record(crank);
+    if(r < 0x100) { stop("crank: missing source record"); return -1; }
+    sync_payload(); verify();
+    if(!shadow) return -1;
+    if((m->objw[r]&0x3FF) != 0x120) { stop("crank: source type differs"); return -1; }
+    U6Drawbridge::State s; s.m = m; s.flags2 = &tf[0x800]; s.basetile = &basetile[0];
+    int b = U6Drawbridge::matching(s,r);
+    if(s.undefined || m->hang || m->uninit) { stop("crank: undefined area search"); return -1; }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr,"U6OBJLIST crank: record %d target %d quality %d\n",r,b,m->qty[r]>>8);
+    if(b < 0) return 0;
+    if(b < 0x100 || !rec_obj[b]) { stop("crank: bridge record has no object"); return -1; }
+    *bridge = rec_obj[b];
+    return 1;
+}
+
+int U6ObjListBridge::drawbridge_toggle(Obj *bridge)
+{
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("drawbridge: inside another operation"); return -1; }
+    Game *game = Game::get_game();
+    int r = obj_record(bridge);
+    if(r < 0x100 || game->get_party()->is_in_vehicle()) { stop("drawbridge: missing target / aboard"); return -1; }
+    sync_payload(); verify();
+    if(!shadow) return -1;
+    if((m->objw[r]&0x3FF) != 0x10D || m->level != game->get_player()->get_actor()->get_z())
+        { stop("drawbridge: target / current layer differs after display"); return -1; }
+    struct BridgeCB : U6Drawbridge::Callbacks
+    {
+        Map *map; bool fail;
+        int terrain(int z, int y, int x)
+        {
+            int mask = z == 0 ? 0x3FF : 0xFF;
+            if(z < 0 || z > 5 || x < 0 || y < 0 || x >= mask || y >= mask)
+                { fail = true; return 0xD6; }
+            Tile *t = map->get_tile(x,y,z,true);
+            if(!t || t->tile_num > 0xFF) { fail = true; return 0xD6; }
+            return t->tile_num;
+        }
+    } cb;
+    cb.map = game->get_game_map(); cb.fail = false;
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    U6Drawbridge::State ts; ts.m = t; ts.flags2 = &tf[0x800]; ts.basetile = &basetile[0];
+    int result = U6Drawbridge::toggle(ts,r,m->level,cb);
+    const char *why = NULL;
+    if(cb.fail || ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang || ts.relocation_failed)
+        why = "drawbridge: undefined geometry / allocation / relocation";
+    else if(ts.complex) why = "drawbridge: deleted part spills children";
+    for(size_t i = 0; !why && i < ts.queries.size(); ++i)
+    {
+        const U6Drawbridge::State::Query &q = ts.queries[i];
+        int mask = q.z == 0 ? 0x3FF : 0xFF;
+        if(q.x < 0 || q.y < 0 || q.x >= mask || q.y >= mask || !square_loaded(q.x,q.y,q.z))
+            why = "drawbridge: boundary / unloaded query";
+    }
+    // Track generations, not just record numbers: a frame7 may reuse an old part, be deleted, then become frame8.
+    std::vector<bool> old_alive(U6ObjList::N), new_alive(U6ObjList::N,false);
+    std::vector<int> last_create(U6ObjList::N,-1);
+    std::vector<U6Combat::Act> acts;
+    for(int i = 0; i < U6ObjList::N; ++i) old_alive[i] = rec_obj[i] != NULL;
+    for(size_t i = 0; !why && i < ts.changes.size(); ++i)
+    {
+        const U6Drawbridge::State::Change &c = ts.changes[i];
+        if(c.r < 0 || c.r >= U6ObjList::N) { why = "drawbridge: bad changed record"; break; }
+        if(c.kind == 'C')
+        {
+            if(c.r < 0x100 || old_alive[c.r] || new_alive[c.r]) { why = "drawbridge: allocator took a live record"; break; }
+            new_alive[c.r] = true; last_create[c.r] = (int)i;
+        }
+        else if(c.kind == 'D')
+        {
+            if(c.r < 0x100) { why = "drawbridge: deleting an actor"; break; }
+            if(!old_alive[c.r] && !new_alive[c.r]) { why = "drawbridge: deleting an unbound old record"; break; }
+            if(old_alive[c.r])
+            {
+                Obj *o = rec_obj[c.r];
+                if(o->container && o->container->start()) { why = "drawbridge: engine part holds children"; break; }
+                U6Combat::Act a = { U6Combat::ACT_DEL,c.r,0,0,0,0 }; acts.push_back(a);
+                old_alive[c.r] = false;
+            }
+            new_alive[c.r] = false;
+        }
+    }
+    for(size_t i = 0; !why && i < ts.changes.size(); ++i)
+    {
+        const U6Drawbridge::State::Change &c = ts.changes[i];
+        if(c.kind == 'C' && new_alive[c.r] && last_create[c.r] == (int)i)
+        {
+            if((t->objw[c.r]&0x3FF) != 0x10D) { why = "drawbridge: final generation is not a bridge"; break; }
+            U6Combat::Act a = { U6Combat::ACT_CREATE,c.r,t->Z(c.r),t->Y(c.r),t->X(c.r),t->objw[c.r] };
+            acts.push_back(a); // preserve the last generation's ORIGINAL creation order
+        }
+    }
+    for(size_t i = 0; !why && i < ts.reinserted.size(); ++i)
+    {
+        int a = ts.reinserted[i], tp = m->objw[a]&0x3FF;
+        int tile = basetile[tp]+(m->objw[a]>>10);
+        if(tp == 0x165 || tp == 0x177 || tp == 0x176 || tp == 0x19B || tp == 0x19C || tp == 0x19D
+           || (a < 0x100 && tp > 0x1A9) || tile >= 0x800 || (tf[0x800+tile]&0xC0)
+           || (a >= 0x100 && (!rec_obj[a] || !old_alive[a])))
+            why = "drawbridge: complex shore object / actor body";
+        else if(a < 0x100 && gather_damaging(*t,a)) why = "drawbridge: shore actor tile damage";
+        else
+        {
+            U6Combat::Act act = { U6Combat::ACT_RELOC,a,t->Z(a),t->Y(a),t->X(a),0 }; acts.push_back(act);
+        }
+    }
+    delete t;
+    if(why) { stop(why); return -1; }
+    cb.fail = false;
+    U6Drawbridge::State s; s.m = m; s.flags2 = &tf[0x800]; s.basetile = &basetile[0];
+    result = U6Drawbridge::toggle(s,r,m->level,cb);
+    attack_apply(acts,"drawbridge");
+    if(!shadow) return -1;
+    for(size_t i = 0; i < s.reinserted.size(); ++i)
+        if(s.reinserted[i] < 0x100)
+        {
+            Actor *a = game->get_actor_manager()->get_actor((uint8)s.reinserted[i]);
+            int before = a->get_movement_flags();
+            a->set_movement_flags(before&0xF7);
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr,"U6OBJLIST drawbridge: shore actor %d flags %d -> %d\n",s.reinserted[i],before,(int)a->get_movement_flags());
+        }
+    verify();
+    if(shadow && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr,"U6OBJLIST drawbridge: result %d source %d created %d reinserted %d\n",result,r,(int)s.created.size(),(int)s.reinserted.size());
     return result;
 }
 

@@ -1253,6 +1253,40 @@ Obj *U6UseCode::bell_find(Obj *chain_obj)
 //cranks control drawbridges.
 bool U6UseCode::use_crank(Obj *obj, UseCodeEvent ev)
 {
+ U6ObjListBridge *shadow = U6ObjListBridge::get();
+ if(shadow->active())
+ {
+	Obj *bridge = NULL;
+	int found = shadow->crank_find(obj,&bridge);
+	if(found < 0) return true;
+	if(found == 0)
+	{
+		scroll->display_string("\nNo correspondent drawbridge\n");
+		return true;
+	}
+	TileManager *tiles = game->get_tile_manager();
+	int flag = bridge->frame_n == 3 ? 2 : 1;
+	// [U6 orig] 0x339CD: tile animation flags, then twenty refresh calls BEFORE changing the bridge.
+	tiles->u6_set_anim_flag(flag,0x3F1); tiles->u6_set_anim_flag(flag,0x3FC);
+	for(int i = 0; i < 20; ++i)
+	{
+		if(game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0)
+		{
+			tiles->update();
+			actor_manager->twitchActors();
+		}
+		// No MapWindow::update / Game::update_once: those also dispatch input, timers or effects.
+		game->update_once_display();
+	}
+	int result = shadow->drawbridge_toggle(bridge);
+	if(result == 1 || result == 2) game->get_map_window()->updateBlacking();
+	static const char *messages[] = { "\nStrange, nothing happened.\n", "\nClose the drawbridge.\n",
+		"\nOpen the drawbridge.\n", "\nCan't close the drawbridge.\n", "\nCan't open the drawbridge.\n" };
+	if(result >= 0 && result <= 4) scroll->display_string(messages[result]);
+	tiles->u6_set_anim_flag(0,0x3F1); tiles->u6_set_anim_flag(0,0x3FC);
+	return true; // a refused active operation never falls through to compatibility changes
+ }
+ // Initially inactive compatibility keeps nuvie's local search; no original list-order/quality claim here.
  uint16 x,y;
  uint8 level;
  uint16 b_width;
@@ -1260,6 +1294,12 @@ bool U6UseCode::use_crank(Obj *obj, UseCodeEvent ev)
  Obj *start_obj;
 
  start_obj = drawbridge_find(obj);
+
+ if(!start_obj)
+ {
+	scroll->display_string("\nNo correspondent drawbridge\n");
+	return true;
+ }
 
  if(start_obj->frame_n == 3) // bridge open
     bridge_open = true;
@@ -1269,7 +1309,11 @@ bool U6UseCode::use_crank(Obj *obj, UseCodeEvent ev)
  x = start_obj->x;
  y = start_obj->y;
  level = start_obj->z;
- drawbridge_remove(x, y, level, &b_width);
+ if(!drawbridge_remove(x, y, level, &b_width))
+ {
+	scroll->display_string("\nNo effect\n");
+	return true;
+ }
 
  // find and animate chain
  if(!(start_obj = obj_manager->get_obj_of_type_from_location(OBJ_U6_CHAIN, obj->x+1, obj->y, obj->z)))
@@ -1512,10 +1556,35 @@ bool U6UseCode::use_orb(Obj *obj, UseCodeEvent ev)
  return true;
 }
 
-void U6UseCode::drawbridge_remove(uint16 x, uint16 y, uint8 level, uint16 *bridge_width)
+// Compatibility removes every matching part at a cell, so check the same complete set before deleting anything.
+static bool u6_drawbridge_children(ObjManager *objects, uint16 x, uint16 y, uint8 level)
+{
+ U6LList *list = objects->get_obj_list(x,y,level);
+ for(U6Link *link = list ? list->start() : NULL; link; link = link->next)
+ {
+	Obj *o = (Obj *)link->data;
+	if(o->obj_n == OBJ_U6_DRAWBRIDGE && o->container && o->container->start()) return true;
+ }
+ return false;
+}
+
+bool U6UseCode::drawbridge_remove(uint16 x, uint16 y, uint8 level, uint16 *bridge_width)
 {
  uint16 w,h;
 
+ // Initially inactive compatibility must not recursively lose a bridge part's contents on a retry.
+ if(x > 0 && u6_drawbridge_children(obj_manager,x-1,y,level)) return false;
+ uint32 mask = level == 0 ? 0x3FF : 0xFF;
+ for(h=0,w=1; w!=0; ++h)
+ {
+	for(w=0;;++w)
+	{
+		if((uint32)x+w > mask || (uint32)y+h > mask) return false;
+		Obj *o = obj_manager->get_obj_of_type_from_location(OBJ_U6_DRAWBRIDGE,x+w,y+h,level);
+		if(!o) break;
+		if(u6_drawbridge_children(obj_manager,x+w,y+h,level)) return false;
+	}
+ }
  //remove end of closed drawbridge.
  // if present.
  if(x > 0)
@@ -1537,7 +1606,7 @@ void U6UseCode::drawbridge_remove(uint16 x, uint16 y, uint8 level, uint16 *bridg
     }
   }
 
- return;
+ return true;
 }
 
 // USE: fishing pole. Attempt to catch a fish from an adjacent water square.

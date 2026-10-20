@@ -341,6 +341,18 @@ void TileManager::set_anim_loop(uint16 tile_num, sint8 loopc, uint8 loop)
         }
 }
 
+// [U6 orig] 0x11FF9(flag,tile). Crank/chain run until their caller clears the flag; flag2 reverses direction.
+void TileManager::u6_set_anim_flag(uint8 flag, uint16 tile_num)
+{
+    for(uint16 i = 0; i < animdata.number_of_tiles_to_animate; ++i)
+        if(animdata.tile_to_animate[i] == tile_num)
+        {
+            animdata.loop_count[i] = flag ? -1 : 0;
+            animdata.loop[i] = flag == 2 ? 1 : 0;
+            return;
+        }
+}
+
 
 const char *TileManager::lookAtTile(uint16 tile_num, uint16 qty, bool show_prefix)
 {

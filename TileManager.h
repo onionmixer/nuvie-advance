@@ -169,6 +169,7 @@ class TileManager
    void set_tile_index(uint16 tile_index, uint16 tile_num);
    uint16 get_tile_index(uint16 tile_index) { return(tileindex[tile_index]); }
    void set_anim_loop(uint16 tile_num, sint8 loopc, uint8 loop = 0);
+   void u6_set_anim_flag(uint8 flag, uint16 tile_num); // [U6 orig] 0x11FF9: first matching entry only
 
    const char *lookAtTile(uint16 tile_num, uint16 qty, bool show_prefix);
    // [U6 orig] plan 106: the look.lzd name of a tile as 0x1D0DB + the printer's '/' (singular) and '\\' (plural)

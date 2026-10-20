@@ -213,6 +213,8 @@ public:
     int balloon_plans(); // 110d-4: missing-material mask, 0 made, -1 inactive / refused
     int balloon_inflate(Obj *folded); // 110d-5: 0 No room (created), 1 Done, -1 inactive / refused
     int orb_gate(Obj *orb, int x, int y); // 110d-6: 0 Failed, 1 made; -1 inactive / refused before mutation
+    int crank_find(Obj *crank, Obj **bridge); // 110d-7: first quality match; 0 absent, 1 found, -1 refused
+    int drawbridge_toggle(Obj *bridge); // original result0..4, -1 refused before object-list mutation
     bool object_can_move(U6ObjList::Mem &s, int r, int x, int y, int leader,
                           const uint8 *status, const uint8 *move_flags, bool *fail);
     int fish_catch(Actor *a);                            // plan 110c-2: then make_use_end(&fish, 1)

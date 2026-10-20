@@ -205,7 +205,7 @@ class U6UseCode: public UseCode, public CallBack
  Obj *drawbridge_find(Obj *crank_obj);
  void drawbridge_open(uint16 x, uint16 y, uint8 level, uint16 b_width);
  void drawbridge_close(uint16 x, uint16 y, uint8 level, uint16 b_width);
- void drawbridge_remove(uint16 x, uint16 y, uint8 level, uint16 *bridge_width);
+ bool drawbridge_remove(uint16 x, uint16 y, uint8 level, uint16 *bridge_width);
  bool use_firedevice_message(Obj *obj, bool lit);
  void lock_door(Obj *obj);
  void unlock_door(Obj *obj);
