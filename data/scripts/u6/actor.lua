@@ -386,6 +386,8 @@ function actor_map_dmg(actor, map_x, map_y, map_z)
 	end
 end
 
+-- [U6 orig] 0x12CCD (plan 109i): MF8 before dead, per-effect protection/immunity, and original RNG order.
+-- Hit/wake/sleep callbacks and 0x12CB6/0x12C6C sequencing are the following 109i stage.
 function actor_tile_dmg(actor, map_tile)
 		if is_god_mode_enabled() and actor.in_party then
 			return
@@ -396,20 +398,28 @@ function actor_tile_dmg(actor, map_tile)
 		local random = math.random
 		if map_tile ~= nil then
 			actor.hit_flag = true
+			if actor.alive == false then return end
 			if map_tile == 564 then
 				--web
-				if obj_n ~= 0x169 then --giant spider
+				if actor.protected == false then
 					local str = actor_str_adj(actor)
-					if str < random(1, 0x1e) then
+					-- [U6 orig] 0x12D93-0x12DBD: even a giant spider consumes the STR/roll before its type exception.
+					if str < random(1, 0x1e) and obj_n ~= 0x169 then
 						actor.paralyzed = true
 						print("`"..actor.name.." is stuck in a web!\n")
 					end
 				end
 			elseif (map_tile >= 2 and map_tile <= 5) or map_tile == 1165 then --swamp tiles or poison field.
 				--poison
-				local swamp_boots = Actor.inv_get_readied_obj_n(actor, 7) == 0x1c --swamp boots
-				if swamp_boots == false or map_tile == 1165 then
-					if (actor_type == nil or actor_type[19] == 0) and actor.poisoned == false then --19 immune to poison
+				local swamp_boots = false
+				if map_tile ~= 1165 then
+					-- [U6 orig] 0x12DE6: direct readied 0x1C records, any frame/quality, before the protected check.
+					for obj in actor_inventory(actor, false) do
+						if obj.obj_n == 0x1c and obj.readied == true then swamp_boots = true; break end
+					end
+				end
+				if swamp_boots == false then
+					if actor.protected == false and (actor_type == nil or actor_type[19] == 0) and actor.poisoned == false then --19 immune to poison
 						actor.poisoned = true
 						print(actor.name.." poisoned!\n")
 						hit_anim(actor.x, actor.y)
@@ -417,6 +427,8 @@ function actor_tile_dmg(actor, map_tile)
 				end
 			elseif (map_tile >= 220 and map_tile <= 223) or map_tile == 890 or map_tile == 1124 or map_tile == 1125 or map_tile == 1130 or map_tile == 1131 or map_tile == 1164 or map_tile == 1193 then
 				--fire
+				-- [U6 orig] 0x12E85: protection and type flags bit 3 reject before consuming any roll.
+				if actor.protected or (actor_type ~= nil and actor_type[18] == 1) then return end
 				if map_tile == 1164 then
 					dmg = random(1, 0x1e)
 				else
@@ -431,19 +443,19 @@ function actor_tile_dmg(actor, map_tile)
 			elseif map_tile == 732 or map_tile == 1010 then
 				--trap, log saw
 
-				actor_hit(actor, random(1, 0x1e), nil)
+				if actor.protected == false then actor_hit(actor, random(1, 0x1e), nil) end
 
 			elseif (map_tile >= 1458 and map_tile <= 1463) then
-				if obj_n ~= 0x16e then --tangle vine
+				if actor.protected == false and obj_n ~= 0x16e then --tangle vine
 					actor_hit(actor, random(1, 8), nil)
 				end
 			elseif map_tile == 562 or map_tile == 731 then
 				--force field, spikes
-				actor_hit(actor, random(1, 8), nil)
+				if actor.protected == false then actor_hit(actor, random(1, 8), nil) end
 					
 			elseif map_tile == 1167 then
 				--sleepfield
-				if (actor_type == nil or actor_type[21] == 0) and actor.asleep == false then --21 immune to sleep spell
+				if actor.protected == false and (actor_type == nil or actor_type[21] == 0) and actor.asleep == false then --21 immune to sleep spell
 					actor_put_to_sleep(actor)
 				end
 			end
