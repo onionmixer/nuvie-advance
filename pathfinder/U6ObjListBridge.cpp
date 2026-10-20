@@ -32,6 +32,7 @@
 #include "U6Rune.h"
 #include "U6Vortex.h"
 #include "U6Balloon.h"
+#include "U6Orb.h"
 #include "Weather.h"
 #include "U6UseCode.h"
 #include <algorithm>
@@ -3680,9 +3681,9 @@ int U6ObjListBridge::rune_use(Obj *o, int spoken)
 }
 
 // ---- plan 110d-4: balloon plans ---------------------------------------------------------------------------
-/* [U6 orig] 0x34053's 0x25D7F query: the fresh object may reuse the old folded balloon's record, so use model
+/* [U6 orig] 0x34053 / 0x34E19 object-mover 0x25D7F query: the fresh object may reuse the old folded balloon's record, so use model
  * words/positions for every object, including the mover. Actor state is sampled once for the command. */
-bool U6ObjListBridge::balloon_can_move(U6ObjList::Mem &s, int a, int x, int y, int leader,
+bool U6ObjListBridge::object_can_move(U6ObjList::Mem &s, int a, int x, int y, int leader,
                                       const uint8 *status, const uint8 *mf, bool *fail)
 {
     int z = s.level, mask = z == 0 ? 0x3FF : 0xFF;
@@ -3710,6 +3711,52 @@ bool U6ObjListBridge::balloon_can_move(U6ObjList::Mem &s, int a, int x, int y, i
     return result;
 }
 
+// [U6 orig] 0x34E19's continuation after target input. Failure still creates then deletes a model record.
+int U6ObjListBridge::orb_gate(Obj *orb, int x, int y)
+{
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("orb: inside another operation"); return -1; }
+    Game *game = Game::get_game();
+    Actor *actor = game->get_player()->get_actor();
+    int A = actor->get_actor_num(), r = obj_record(orb);
+    if(r < 0x100 || A == 0 || game->get_party()->is_in_vehicle() || (m->flags[A]&0x18))
+        { stop("orb: missing source record / contained actor / aboard"); return -1; }
+    sync_payload(); verify();
+    if(!shadow) return -1;
+    if((m->objw[r]&0x3FF) != 0x57 || !(m->flags[r]&0x18) || m->X(A) != actor->get_x() || m->Y(A) != actor->get_y()
+       || m->Z(A) != actor->get_z() || m->level != actor->get_z())
+        { stop("orb: source / selected actor / layer differs"); return -1; }
+    struct OrbCB : U6Orb::Callbacks
+    {
+        U6ObjListBridge *b; U6ObjList::Mem *m; int leader;
+        uint8 status[256], mf[256]; bool fail;
+        bool can_move(int r, int x, int y) { return b->object_can_move(*m,r,x,y,leader,status,mf,&fail); }
+    } cb;
+    cb.b = this; cb.leader = A; cb.fail = false;
+    for(int i = 0; i < 256; ++i)
+    {
+        Actor *a = game->get_actor_manager()->get_actor((uint8)i);
+        cb.status[i] = a ? a->get_status_flags() : 0;
+        cb.mf[i] = a ? a->get_movement_flags() : 0;
+    }
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m); cb.m = t;
+    U6Orb::State ts; ts.m = t; ts.flags2 = &tf[0x800]; ts.basetile = &basetile[0];
+    int result = U6Orb::place(ts,m->X(A),m->Y(A),m->level,x,y,cb);
+    const char *why = NULL;
+    if(cb.fail) why = "orb: unknown placement globals / boundary / unloaded square";
+    else if(ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang || (result == U6Orb::MADE && !ts.relocated))
+        why = "orb: undefined creation / relocation";
+    else if(ts.made >= 0 && rec_obj[ts.made]) why = "orb: allocator record already bound";
+    delete t;
+    if(why) { stop(why); return -1; }
+    cb.m = m; cb.fail = false;
+    U6Orb::State s; s.m = m; s.flags2 = &tf[0x800]; s.basetile = &basetile[0];
+    result = U6Orb::place(s,m->X(A),m->Y(A),m->level,x,y,cb);
+    // Failed in-range creation has only an unbound D event; attack_apply's empty Act list consumes it safely.
+    attack_apply(s.acts,"orb");
+    return shadow ? result : -1;
+}
+
 int U6ObjListBridge::balloon_inflate(Obj *folded)
 {
     if(!shadow) return -1;
@@ -3728,7 +3775,7 @@ int U6ObjListBridge::balloon_inflate(Obj *folded)
     {
         U6ObjListBridge *b; U6ObjList::Mem *m; int leader;
         uint8 status[256], mf[256]; bool fail;
-        bool can_move(int r, int x, int y) { return b->balloon_can_move(*m,r,x,y,leader,status,mf,&fail); }
+        bool can_move(int r, int x, int y) { return b->object_can_move(*m,r,x,y,leader,status,mf,&fail); }
     } cb;
     cb.b = this; cb.leader = A; cb.fail = false;
     for(int i = 0; i < 256; ++i)

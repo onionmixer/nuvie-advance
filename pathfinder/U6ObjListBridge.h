@@ -212,7 +212,8 @@ public:
     int vortex_use(Obj *cube, Obj **codex, bool apply);   // plan 110d-3: prepare, capture screen, then apply
     int balloon_plans(); // 110d-4: missing-material mask, 0 made, -1 inactive / refused
     int balloon_inflate(Obj *folded); // 110d-5: 0 No room (created), 1 Done, -1 inactive / refused
-    bool balloon_can_move(U6ObjList::Mem &s, int r, int x, int y, int leader,
+    int orb_gate(Obj *orb, int x, int y); // 110d-6: 0 Failed, 1 made; -1 inactive / refused before mutation
+    bool object_can_move(U6ObjList::Mem &s, int r, int x, int y, int leader,
                           const uint8 *status, const uint8 *move_flags, bool *fail);
     int fish_catch(Actor *a);                            // plan 110c-2: then make_use_end(&fish, 1)
     int shovel_dig(int x, int y, int z, int tile, int r1, int r2);   // plan 110c-3: U6Make::dig, then dig_end

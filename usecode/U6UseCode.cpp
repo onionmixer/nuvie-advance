@@ -58,6 +58,7 @@
 #include "U6Rune.h"
 #include "U6Vortex.h"
 #include "U6Balloon.h"
+#include "U6Orb.h"
 #include "U6Lockable.h"
 #include "U6Moonstone.h"
 #include "U6Key.h"
@@ -1445,85 +1446,71 @@ bool U6UseCode::use_moonstone(Obj *obj, UseCodeEvent ev)
  */
 bool U6UseCode::use_orb(Obj *obj, UseCodeEvent ev)
 {
- Obj *gate;
- uint16 x,y,ox,oy;
- uint8 px,py,z,oz;
- uint8 position;
- Actor *lord_british;
- MapCoord *mapcoord_ref = items.mapcoord_ref;
-
- // can't use obj->is_on_map() since new container gumps will
- // have corpse items in an npc's inventoty
- if(!party->has_obj(87, 0, false)) // make sure orb of moons is in party inventory
+ // [U6 orig] 0x35DFD tests the used record's direct contained bits, including a chest on the map.
+ uint8 loc = obj->get_engine_loc();
+ if(loc != OBJ_LOC_CONT && loc != OBJ_LOC_INV && loc != OBJ_LOC_READIED)
  {
 	scroll->display_string("\nNot usable\n");
 	return true;
  }
-
- player->get_actor()->get_location(&x,&y,&z);
- lord_british = actor_manager->get_actor(U6_LORD_BRITISH_ACTOR_NUM);
-
- // The player must ask Lord British about the orb before it can be used.
- // This sets the flag 0x20 in LB's flags field which allows the orb to be used.
-
- if((lord_british->get_talk_flags() & U6_LORD_BRITISH_ORB_CHECK_FLAG) == 0)
-   {
-    scroll->display_string("\nYou can't figure out how to use it.\n");
-    return true;
-   }
-
-// if(!orb_activated)
-//   {
-//    scroll->display_string("\nYou must recharge it first!\n");
-//    return true;
-//   }
-
- if(ev == USE_EVENT_INPUT_CANCEL ||
-    (items.obj_ref && !items.obj_ref->is_on_map())) // selected item in inventory
+ Actor *selected = player->get_actor();
+ Actor *lord_british = actor_manager->get_actor(U6_LORD_BRITISH_ACTOR_NUM);
+ if(!(lord_british->get_talk_flags() & U6_LORD_BRITISH_ORB_CHECK_FLAG))
  {
-	 scroll->display_string("Failed\n");
-	 return true;
+	scroll->display_string("\nYou can't figure out how to use it.\n");
+	return true;
  }
-
- if(!mapcoord_ref)
-  {
-   game->get_event()->get_target(MapCoord(x,y,z), "Where: ");
-   game->get_event()->request_input(this, obj);
-   return false; // no prompt
-  }
-
- ox=mapcoord_ref->x;
- oy=mapcoord_ref->y;
- oz=mapcoord_ref->z;
-
- px=3+ox-x;
- py=2+oy-y;
-
- if( px > 5 || py > 4 ||           // Moongate out of range.
-     items.actor2_ref ||           // Actor at location.
-     !map->is_passable(ox,oy,oz))  // Location not passable.
-   {
-    scroll->display_string("Failed.\n");
-    return true;
-   }
-
- position=px+py*5;
-
- if(position >= 12 && position <= 14) // The three middle positions go noware.
-    position = 0;
-
- gate=new_obj(OBJ_U6_RED_GATE,1,ox,oy,z);
- gate->quality=position;
- gate->set_temporary();
-
- new VanishEffect(VANISH_WAIT);
- obj_manager->add_obj(gate, true);
- game->get_map_window()->updateBlacking(); // next update not until Effect completes
- scroll->display_string("a red moon gate appears.\n");
-
+ MapCoord *target = items.mapcoord_ref;
+ bool inventory_target = items.obj_ref && !items.obj_ref->is_on_map();
+ if(ev != USE_EVENT_INPUT_CANCEL && !target && !inventory_target)
+ {
+	game->get_event()->get_target(selected->get_location(), "Where: ");
+	game->get_event()->request_input(this, obj);
+	return false;
+ }
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ bool active = bridge->active();
+ // 0x17099's inventory selection writes y=-1, x=panel slot+1. A normal centre's y proves it out of range.
+ // The engine callback does not retain that panel ordinal: refuse the ambiguous map-edge case before mutation.
+ if(ev != USE_EVENT_INPUT_CANCEL && !target && inventory_target)
+ {
+	if(selected->get_y() < 2 && active) bridge->stop("orb: inventory target ordinal unavailable at map edge");
+	scroll->display_string("Failed\n");
+	return true;
+ }
+ // [U6 orig] ESC/Space set BOTH target words to -1; helper 0x34E19 ignores input AX.
+ int x = ev == USE_EVENT_INPUT_CANCEL ? -1 : target->x;
+ int y = ev == USE_EVENT_INPUT_CANCEL ? -1 : target->y;
+ int result = bridge->orb_gate(obj,x,y);
+ if(result < 0 && active) return true; // a refused active command must not mutate through compatibility code
+ if(result < 0)
+ {
+	// Initially inactive compatibility: original range/selector/type checks, without allocator order/status alias.
+	result = U6Orb::FAILED;
+	int cx = selected->get_x(), cy = selected->get_y(), z = selected->get_z();
+	if(U6Orb::in_range(cx,cy,x,y))
+	{
+		Obj *gate = new_obj(OBJ_U6_RED_GATE,1,0,0,z);
+		gate->qty = 0; gate->quality = U6Orb::selector(cx,cy,x,y) & 0xFF;
+		gate->status = OBJ_STATUS_TEMPORARY;
+		if(U6Actor::u6_can_place(NULL,gate,x,y,z)
+		   && !obj_manager->get_obj_of_type_from_location(0x12D,x,y,z)
+		   && !obj_manager->get_obj_of_type_from_location(0x12E,x,y,z))
+		{
+			gate->x = x; gate->y = y; obj_manager->add_obj(gate,true); result = U6Orb::MADE;
+		}
+		else delete_obj(gate);
+	}
+ }
+ if(result == U6Orb::MADE)
+ {
+	scroll->display_string("a red moon gate appears.\n");
+	new VanishEffect(VANISH_WAIT); // display boundary; the object-list algorithm above follows the original
+	game->get_map_window()->updateBlacking();
+ }
+ else scroll->display_string("Failed\n");
  return true;
 }
-
 
 void U6UseCode::drawbridge_remove(uint16 x, uint16 y, uint8 level, uint16 *bridge_width)
 {
