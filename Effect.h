@@ -6,6 +6,7 @@
 #include "Map.h"
 #include "ObjManager.h"
 #include "AnimManager.h"
+#include "U6FadeRandom.h"
 
 //class Actor;
 class EffectManager;
@@ -402,6 +403,9 @@ protected:
     uint32 evtime, prev_evtime; // time of last message to callback()
     uint32 pixel_count, colored_total; // number of pixels total/colored
     uint16 fade_iterations; // number of times we've updated the fade effect
+    bool u6_startup_pixel_random=false;
+    U6FadeRandom output_random;
+    uint32 pixel_random_calls=0; // diagnostic count, independent of the selected random stream
 
 public:
     FadeEffect(FadeType fade, FadeDirection dir, uint32 color = 0, uint32 speed = 0);
@@ -416,6 +420,10 @@ public:
     bool circle_fade_in();
 
     void delete_self();
+    static FadeEffect *selftest_current() { return current_fade; }
+    uint32 selftest_pixel_calls() const { return pixel_random_calls; }
+    bool selftest_private_pixels() const { return u6_startup_pixel_random; }
+    void selftest_shared_pixels() { if(getenv("U6_SELFTEST")) u6_startup_pixel_random=false; }
 
 protected:
     void init(FadeType fade, FadeDirection dir, uint32 color, SDL_Surface *capture, uint16 x, uint16 y, uint32 speed);
@@ -425,6 +433,7 @@ protected:
     inline bool find_free_pixel(uint32 &rnum, uint32 pixel_count);
     uint32 pixels_to_check();
     bool pixelated_fade_core(uint32 pixels_to_check, sint16 fade_to);
+    uint32 pixel_random();
 //    inline uint32 get_random_pixel(uint16 center_thresh = 0);
 };
 

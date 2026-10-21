@@ -33,6 +33,7 @@
 #include "GameClock.h"
 #include "EggManager.h"
 #include "Effect.h"
+#include "EffectManager.h"
 #include "MsgScroll.h"
 #include "Player.h"
 #include "Party.h"
@@ -3004,6 +3005,36 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"sound-update")) g->get_sound_manager()->update();
     else if(!strcmp(op,"call-actor-update")) { lua_pushboolean(L,g->get_script()->call_actor_update_all()); return 1; }
     else if(!strcmp(op,"move-actors")) { g->get_actor_manager()->startActors(); g->get_actor_manager()->moveActors(); }
+    else if(!strcmp(op,"fade-startup") || !strcmp(op,"fade-shared-control") || !strcmp(op,"fade-regular"))
+    {
+        if(FadeEffect::selftest_current() || g->user_paused() || b->effect_busy() || b->effects_frame_refused())
+            return luaL_error(L,"fade probe requires an unpaused clean boundary");
+        bool startup=strcmp(op,"fade-regular")!=0;
+        FadeEffect *fade=NULL;
+        if(startup)
+        {
+            g->update_once(false); // real first MapWindow::update, never recreate its static startup hook
+            fade=FadeEffect::selftest_current();
+            if(!fade || fade->is_defunct() || !dynamic_cast<GameFadeInEffect *>(fade))
+                return luaL_error(L,"fade probe did not reach the actual first startup instance");
+            if(!strcmp(op,"fade-shared-control")) fade->selftest_shared_pixels();
+        }
+        else fade=new FadeEffect(FADE_PIXELATED_ONTOP,FADE_IN,(uint32)0);
+        fade->retain(); // AsyncEffect is manager-owned; retain the fade separately until observations finish
+        AsyncEffect *wait=new AsyncEffect(fade); wait->run(false);
+        uint32 calls=fade->selftest_pixel_calls();
+        bool isolated=fade->selftest_private_pixels(),done=fade->is_defunct();
+        fade->release();
+        g->get_effect_manager()->update_effects();
+        g->get_effect_manager()->update_effects(); // fade can precede the Async which releases its last retain
+        lua_newtable(L);
+        lua_pushinteger(L,calls);lua_setfield(L,-2,"calls");
+        lua_pushboolean(L,isolated);lua_setfield(L,-2,"private");
+        lua_pushboolean(L,done);lua_setfield(L,-2,"done");
+        lua_pushboolean(L,g->user_paused());lua_setfield(L,-2,"user_paused");
+        lua_pushboolean(L,FadeEffect::selftest_current()!=NULL);lua_setfield(L,-2,"current");
+        return 1;
+    }
     else if(!strcmp(op,"callback-fence"))
     {
         int kind=luaL_checkinteger(L,2), entry=luaL_checkinteger(L,3);

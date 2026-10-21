@@ -1283,6 +1283,12 @@ inline uint32 FadeEffect::get_random_pixel(uint16 center_thresh)
  * is -1, it will be taken from the "fade_from" surface.
  * Returns true when the overlay is completely colored.
  */
+uint32 FadeEffect::pixel_random()
+{
+    ++pixel_random_calls;
+    return u6_startup_pixel_random ? output_random.next(NUVIE_RAND_MAX) : NUVIE_RAND();
+}
+
 bool FadeEffect::pixelated_fade_core(uint32 pixels_to_check, sint16 fade_to)
 {
     uint8 *pixels = (uint8 *)(overlay->pixels);
@@ -1301,8 +1307,8 @@ bool FadeEffect::pixelated_fade_core(uint32 pixels_to_check, sint16 fade_to)
 
     while(p < pixels_to_check)
     {
-        uint16 x = uint16(float(NUVIE_RAND())*(fade_width-1)/NUVIE_RAND_MAX) + fade_x,
-               y = uint16(float(NUVIE_RAND())*(fade_height-1)/NUVIE_RAND_MAX) + fade_y;
+        uint16 x = uint16(float(pixel_random())*(fade_width-1)/NUVIE_RAND_MAX) + fade_x,
+               y = uint16(float(pixel_random())*(fade_height-1)/NUVIE_RAND_MAX) + fade_y;
         if(x >= overlay->w) x = overlay->w-1; // prevent overflow if fade_from is too big
         if(y >= overlay->h) y = overlay->h-1;
         rnum = y*overlay->w + x;
@@ -1399,6 +1405,8 @@ bool FadeEffect::circle_fade_in()
 GameFadeInEffect::GameFadeInEffect(uint32 color)
                               : FadeEffect(FADE_PIXELATED_ONTOP, FADE_IN, color)
 {
+    // [U6 orig] 14A6A/149D7: keep this native output off the shared gameplay RNG stream.
+    if(game->get_game_type()==NUVIE_GAME_U6) u6_startup_pixel_random=true;
     game->pause_user();
 }
 
