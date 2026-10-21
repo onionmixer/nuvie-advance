@@ -802,6 +802,7 @@ void ActorManager::twitchActors()
  // while Actors are part of the world, their twitching is considered animation
  if(Game::get_game()->anims_paused())
   return;
+ if(Game::get_game()->get_game_type()==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_owns_idle()) return;
 
  // [U6 orig] 0x12023: the active bridge owns both tile and actor animation at the persistent idle counter.
  // Use the shared ds:2C56/2C58 centre, including Wizard Eye's viewport centre (109i-7).
@@ -830,7 +831,14 @@ void ActorManager::moveActors()
     }
 
    Game::get_game()->pause_user();
-   Game::get_game()->get_script()->call_actor_update_all();
+   bool updated=Game::get_game()->get_script()->call_actor_update_all();
+   if(Game::get_game()->get_game_type()==NUVIE_GAME_U6 && !updated)
+   {
+       Game::get_game()->unpause_user();
+       wait_for_player = true;
+       U6ObjListBridge::get()->effects_note_refused();
+       return;
+   }
    Game::get_game()->get_map_window()->updateAmbience();
    Game::get_game()->get_view_manager()->update();
    //updateTime();

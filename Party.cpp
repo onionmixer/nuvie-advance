@@ -827,6 +827,7 @@ bool Party::contains_actor(uint8 actor_num)
 
 void Party::set_in_combat_mode(bool value)
 {
+  if(!value && in_combat_mode && Game::get_game()->get_game_type()==NUVIE_GAME_U6) U6ObjListBridge::get()->effect_enabled(1);
   in_combat_mode = value;
   actor_manager->set_combat_movement(value);
 

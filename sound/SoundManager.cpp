@@ -619,7 +619,7 @@ void SoundManager::update_map_sfx ()
   // [U6 orig] game.exe's sound flag [2C72] (Ctrl-Z, plan 88) keeps every sound quiet, so with the sound or the
   // effects off the looping map sounds stop too
   if(sfx_enabled == false || audio_enabled == false
-     || (game_type==NUVIE_GAME_U6 && (U6ObjListBridge::get()->active() || U6ObjListBridge::get()->effect_busy())))
+     || (game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_owns_idle()))
   {
     std::list < SoundManagerSfx >::iterator it;
     for (it = m_ActiveSounds.begin (); it != m_ActiveSounds.end (); it++)
@@ -749,7 +749,8 @@ void SoundManager::update_map_sfx ()
 
 void SoundManager::update()
 {
-  if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effect_busy()) return;
+  if(game_type==NUVIE_GAME_U6 && (U6ObjListBridge::get()->effect_busy()
+      || U6ObjListBridge::get()->effects_frame_refused())) return;
   if (music_enabled && audio_enabled && g_MusicFinished)
     {
       g_MusicFinished = false;

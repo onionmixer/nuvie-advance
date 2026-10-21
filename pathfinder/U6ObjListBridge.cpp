@@ -134,6 +134,7 @@ static bool read_game_file(const char *key, std::vector<uint8> &out)
  * around the leader = checkpoint A. The following 0x1838C is the load's ObjManager::u6_update. */
 void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 lz)
 {
+    effects_enabled=1; // original 149DD load writer, not reset()/stop()
     if(!capture_on)
         return;
     capture_on = false;
@@ -5358,6 +5359,125 @@ struct AmbientHost : public U6Ambient::Host
         else if(pcm) pcm->event(kind,a,b,c,d,e);
     }
 };
+
+struct EffectsHost : public U6Effects::Host
+{
+    U6ObjListBridge *b;
+    unsigned gen;
+    FaceCallbacks fc;
+    bool snapshot_attempted;
+    std::vector<unsigned char> pixels;
+    SDL_Rect image_rect;
+    explicit EffectsHost(U6ObjListBridge *bridge) : b(bridge),gen(bridge->generation()),snapshot_attempted(false) {}
+    bool alive() const { return b->active() && b->generation()==gen; }
+    bool done(int phase, bool ok)
+    {
+        if(ok && alive()) b->selftest_effects_after(phase);
+        return ok && alive();
+    }
+    void trace(const char *name)
+    { if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS %s counter=%u pending=%u gate=%u quake=%u\n",name,b->effect_idle_counter(),b->effect_pending(),b->effect_enabled(),b->effect_quake()); }
+    uint16 pending() { return b->effect_pending(); }
+    void pending(uint16 n) { b->effect_pending(n); }
+    uint16 enabled() { return b->effect_enabled(); }
+    uint8 quake() { return b->effect_quake(); }
+    void quake(uint8 n) { b->effect_quake(n); }
+    bool redraw()
+    {
+        trace("redraw");
+        Game::get_game()->get_map_window()->updateBlacking(); // native LOS/pixel backend; availability projection is a separate 109 gap
+        return done(1,b->effect_render());
+    }
+    bool idle()
+    {
+        trace("idle");
+        uint16 x,y; Game::get_game()->get_map_window()->u6_effect_centre(x,y);
+        b->idle_step(x,y);
+        return done(2,true);
+    }
+    bool screen(uint16 n)
+    {
+        trace(n ? "screen1" : "screen0");
+        return done(3,Game::get_game()->get_map_window()->u6_effect_screen(n));
+    }
+    bool sound() { trace("sound"); return done(4,b->effect_sound()); }
+    bool shake(uint16 magnitude,uint16 count)
+    {
+        trace("quake");
+        EffectsHost child(b);
+        return U6Effects::shake(child,magnitude,count) && alive();
+    }
+    int random(uint16 high,uint16 low)
+    {
+        int n=fc.random(high,low);
+        if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS random %u %u %u\n",high,low,n);
+        return n;
+    }
+    bool pixel(uint16 a,uint16 c,uint16 d,uint16 e,uint16 y,uint16 x)
+    {
+        if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS pixel %u %u %u %u %u %u\n",a,c,d,e,y,x);
+        MapWindow *map=Game::get_game()->get_map_window();
+        if(!snapshot_attempted) { snapshot_attempted=true; map->u6_quake_snapshot(pixels,image_rect); }
+        map->u6_quake_offset(pixels,image_rect,x,y);
+        return alive();
+    }
+    bool sound8()
+    {
+        trace("sound8");
+        SoundManager *sm=Game::get_game()->get_sound_manager();
+        // 36E85's original sound flag gates these gameplay draws. Native SFX volume/enable is output only.
+        if(!sm->is_audio_enabled()) return alive();
+        std::unique_ptr<U6AmbientPcm::Program> pcm(new(std::nothrow) U6AmbientPcm::Program(sm->is_sfx_enabled()));
+        for(int i=0;i<40;++i) {
+            uint16 freq=random(200,19);
+            if(pcm) { pcm->event(U6Ambient::ON,freq,0,0,0,0); pcm->event(U6Ambient::DELAY,1,8,0,0,0); }
+        }
+        if(pcm) {
+            pcm->event(U6Ambient::OFF,0,0,0,0,0);
+            sm->playU6AmbientProgram(pcm.release());
+        }
+        return alive();
+    }
+};
+}
+
+void U6ObjListBridge::selftest_effects_callback(int phase, int action, uint16 pending, uint16 gate, uint8 quake)
+{
+    if(!getenv("U6_SELFTEST")) return;
+    effects_test_phase=phase; effects_test_action=action;
+    effects_test_pending=pending; effects_test_gate=gate; effects_test_quake=quake;
+}
+
+void U6ObjListBridge::selftest_effects_after(int phase)
+{
+    if(!getenv("U6_SELFTEST") || phase!=effects_test_phase) return;
+    effects_test_phase=0;
+    if(effects_test_action==1) {
+        effect_pending(effects_test_pending); effect_enabled(effects_test_gate); effect_quake(effects_test_quake);
+    }
+    else if(effects_test_action==2) reset();
+    else if(effects_test_action==3) hook_unsupported("109i-10 intentional phase refusal");
+}
+
+U6ObjListBridge::EffectsResult U6ObjListBridge::effect_dispatch(bool only_pending, bool explicit_call)
+{
+    if(only_pending && !effect_pending()) return EFFECTS_DONE; // 12CB6's complete no-op, including inside a transaction
+    if(!effect_pending() && !effects_enabled && !effects_quake) return EFFECTS_DONE;
+    if(!shadow || cmd_on || !txns.empty() || (effect_depth && !explicit_call)) return EFFECTS_NOT_READY;
+    effects_frame_owned=true;
+    Game *g=Game::get_game(); Actor *p=g->get_player()->get_actor();
+    uint8 level=0; g->get_map_window()->get_level(&level);
+    if(!p || p->get_z()!=m->level || level!=m->level)
+        { stop("effects: no matching selected actor/map level before RNG"); effects_note_refused(); return EFFECTS_REFUSED; }
+    struct Phase {
+        U6ObjListBridge *b; unsigned &depth;
+        Phase(U6ObjListBridge *bridge,unsigned &d) : b(bridge),depth(d) { b->effect_begin(); ++depth; }
+        ~Phase() { --depth; b->effect_end(); }
+    } phase(this,effects_phase_depth);
+    EffectsHost host(this);
+    bool done=U6Effects::dispatch(host,only_pending);
+    if(done && host.alive()) return EFFECTS_DONE;
+    effects_note_refused(); return EFFECTS_REFUSED;
 }
 
 void U6ObjListBridge::ambient_config()
@@ -5523,6 +5643,7 @@ void U6ObjListBridge::selftest_idle_query_seed(int x, int y)
 
 bool U6ObjListBridge::tiles_before_idle()
 {
+    if(effects_frame_owned && (!shadow || effects_frame_failed)) return true;
     if(effect_depth) return true;
     if(!shadow) return false;
     if(cmd_on || !txns.empty()) return true;
@@ -5541,7 +5662,7 @@ bool U6ObjListBridge::tiles_before_idle()
  * are put on nuvie and compared. */
 bool U6ObjListBridge::idle_step(int cx, int cy)
 {
-    if(effect_depth) return true; // suppress both model idle and compatibility twitch inside a hit display
+    if(effect_depth && !effects_phase_depth) return true; // only authorised dispatcher phases can bypass the display freeze
     if(!shadow)
         return false;
     // the original never animates in the middle of an operation; nuvie's effect loops pump the game update inside one

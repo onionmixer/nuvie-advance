@@ -50,6 +50,7 @@
 #include "GUI.h"
 #include "SaveManager.h"
 #include "U6ObjListBridge.h"
+#include "TimedEvent.h"
 #include "U6UseCode.h"
 #include "Actor.h"
 #include "Weather.h"
@@ -302,6 +303,7 @@ static int nscript_clock_get_minute(lua_State *L);
 static int nscript_clock_get_hour(lua_State *L);
 static int nscript_clock_inc(lua_State *L);
 static int nscript_u6_ambient(lua_State *L);
+static int nscript_u6_effects_flush(lua_State *L);
 
 static int nscript_wind_set(lua_State *L);
 static int nscript_wind_get(lua_State *L);
@@ -770,6 +772,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "clock_inc");
    lua_pushcfunction(L, nscript_u6_ambient);
    lua_setglobal(L, "u6_ambient");
+   lua_pushcfunction(L, nscript_u6_effects_flush);
+   lua_setglobal(L, "u6_effects_flush");
 
    lua_pushcfunction(L, nscript_wind_set);
    lua_setglobal(L, "wind_set_dir");
@@ -1215,8 +1219,10 @@ bool Script::call_player_pass()
 bool Script::call_actor_update_all()
 {
    lua_getglobal(L, "actor_update_all");
-
-   return call_function("actor_update_all", 0, 0);
+   if(!call_function("actor_update_all", 0, 1)) return false;
+   bool ok=!(lua_isboolean(L,-1) && !lua_toboolean(L,-1));
+   lua_pop(L,1);
+   return ok;
 }
 
 bool Script::call_actor_init(Actor *actor, uint8 alignment, bool from_egg)
@@ -2932,17 +2938,31 @@ namespace {
 class U6IdleInputProbe : public GUI_Widget
 {
 public:
-    int seen, first, last; bool reset_model;
-    U6IdleInputProbe(bool r) : GUI_Widget(NULL,0,0,320,200), seen(0), first(-1), last(-1), reset_model(r) {}
+    int seen, first, last; bool reset_model, refuse_on_event;
+    U6IdleInputProbe(bool r) : GUI_Widget(NULL,0,0,320,200), seen(0), first(-1), last(-1), reset_model(r), refuse_on_event(false) {}
     GUI_status HandleEvent(const SDL_Event *) override
     {
         int value=U6ObjListBridge::get()->effect_idle_enable();
         if(!seen) first=value;
         last=value; ++seen;
         if(reset_model) { U6ObjListBridge::get()->reset(); U6ObjListBridge::get()->effect_idle_state(111,7); reset_model=false; }
+        if(refuse_on_event) U6ObjListBridge::get()->effects_note_refused();
         return GUI_YUM;
     }
     void Display(bool) override {}
+};
+class U6EffectsTimerProbe : public TimedEvent
+{
+public:
+    int seen; bool refuse;
+    explicit U6EffectsTimerProbe(bool r) : TimedEvent(0,TIMER_IMMEDIATE), seen(0), refuse(r)
+    { tq_can_delete=false; }
+    void timed(uint32) override
+    {
+        ++seen;
+        if(refuse) U6ObjListBridge::get()->effects_note_refused();
+        else (void)NUVIE_RAND(); // witness: this draw must not follow a refused callback
+    }
 };
 }
 
@@ -2953,11 +2973,65 @@ static int nscript_u6_selftest_effects(lua_State *L)
     if(!getenv("U6_SELFTEST") || g->get_game_type()!=NUVIE_GAME_U6) return 0;
     const char *op=luaL_checkstring(L,1);
     bool render_ok=false, sound_ok=false;
+    int dispatch_result=-1;
     if(!strcmp(op,"state"))
     {
         if(lua_gettop(L)>1) b->effect_idle_state(luaL_checkinteger(L,2),luaL_checkinteger(L,3));
         if(lua_gettop(L)>3) b->effect_exchange(luaL_checkinteger(L,4));
         if(lua_gettop(L)>4) b->actor_hit_result(g->get_actor_manager()->get_actor(1),false,luaL_checkinteger(L,5));
+    }
+    else if(!strcmp(op,"dispatch-state"))
+    {
+        b->effect_pending(luaL_checkinteger(L,2));
+        b->effect_enabled(luaL_checkinteger(L,3));
+        b->effect_quake(luaL_checkinteger(L,4));
+        g->get_map_window()->u6_effect_frame_begin();
+    }
+    else if(!strcmp(op,"dispatch-callback"))
+        b->selftest_effects_callback(luaL_checkinteger(L,2),luaL_checkinteger(L,3),
+            luaL_optinteger(L,4,0),luaL_optinteger(L,5,0),luaL_optinteger(L,6,0));
+    else if(!strcmp(op,"dispatch") || !strcmp(op,"dispatch-pending") || !strcmp(op,"dispatch-depth") || !strcmp(op,"dispatch-txn") || !strcmp(op,"dispatch-explicit"))
+    {
+        bool depth=!strcmp(op,"dispatch-depth") || !strcmp(op,"dispatch-explicit");
+        bool txn=!strcmp(op,"dispatch-txn");
+        if(depth) b->effect_begin();
+        if(txn) b->txn_begin(U6OL_COMMAND);
+        dispatch_result=b->effect_dispatch(!strcmp(op,"dispatch-pending"),!strcmp(op,"dispatch-explicit"));
+        if(depth) b->effect_end();
+        if(txn) b->txn_end();
+    }
+    else if(!strcmp(op,"display")) g->update_once_display();
+    else if(!strcmp(op,"sound-update")) g->get_sound_manager()->update();
+    else if(!strcmp(op,"call-actor-update")) { lua_pushboolean(L,g->get_script()->call_actor_update_all()); return 1; }
+    else if(!strcmp(op,"move-actors")) { g->get_actor_manager()->startActors(); g->get_actor_manager()->moveActors(); }
+    else if(!strcmp(op,"callback-fence"))
+    {
+        int kind=luaL_checkinteger(L,2), entry=luaL_checkinteger(L,3);
+        if(kind<0 || kind>2 || entry<0 || entry>1) return luaL_error(L,"bad callback fence fixture");
+        SDL_Event ev; while(SDL_PollEvent(&ev)) {} // isolate the two queued witnesses
+        U6IdleInputProbe *probe=new U6IdleInputProbe(false);
+        GUI *gui=g->get_gui(); GUI_Widget *old=gui->get_locked_widget();
+        if(gui->AddWidget(probe)<0) { delete probe; return luaL_error(L,"callback probe allocation failed"); }
+        gui->lock_input(probe); probe->refuse_on_event=kind==2;
+        U6EffectsTimerProbe first(true),second(false),other(false);
+        TimeQueue *queue=kind ? g->get_event()->get_game_time_queue() : g->get_event()->get_time_queue();
+        TimeQueue *other_queue=g->get_event()->get_game_time_queue();
+        if(kind<2) { queue->add_timer(&first); queue->add_timer(&second); }
+        if(kind==0) other_queue->add_timer(&other);
+        memset(&ev,0,sizeof(ev));ev.type=SDL_MOUSEBUTTONDOWN;ev.button.button=SDL_BUTTON_LEFT;
+        SDL_PushEvent(&ev); SDL_PushEvent(&ev);
+        if(entry) g->update_once(true); else g->get_event()->update();
+        int remaining=0; while(SDL_PollEvent(&ev)) ++remaining;
+        queue->remove_timer(&first);queue->remove_timer(&second);other_queue->remove_timer(&other);
+        gui->lock_input(old);gui->removeWidget(probe);
+        lua_newtable(L);
+        lua_pushinteger(L,first.seen);lua_setfield(L,-2,"first_timer");
+        lua_pushinteger(L,second.seen);lua_setfield(L,-2,"second_timer");
+        lua_pushinteger(L,other.seen);lua_setfield(L,-2,"other_timer");
+        lua_pushinteger(L,probe->seen);lua_setfield(L,-2,"seen");
+        lua_pushinteger(L,remaining);lua_setfield(L,-2,"remaining");
+        lua_pushboolean(L,b->effects_frame_refused());lua_setfield(L,-2,"frame_refused");
+        delete probe; return 1;
     }
     else if(!strcmp(op,"render-state"))
         b->selftest_render_state(luaL_checkinteger(L,2),luaL_checkinteger(L,3),luaL_checkinteger(L,4),luaL_checkinteger(L,5));
@@ -2989,7 +3063,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         {
             bool was=g->anims_paused();
             if(was) g->unpause_anims();
-            g->get_actor_manager()->twitchActors();
+            uint16 x,y; g->get_map_window()->u6_effect_centre(x,y);
+            b->idle_step(x,y);
             if(was) g->pause_anims();
         }
         else render_ok=b->effect_render();
@@ -3077,6 +3152,11 @@ static int nscript_u6_selftest_effects(lua_State *L)
     lua_pushinteger(L,b->effect_idle_enable()); lua_setfield(L,-2,"enable");
     lua_pushinteger(L,b->effect_exchange()); lua_setfield(L,-2,"exchange");
     lua_pushinteger(L,b->effect_pending()); lua_setfield(L,-2,"pending");
+    lua_pushinteger(L,b->effect_enabled()); lua_setfield(L,-2,"gate");
+    lua_pushinteger(L,b->effect_quake()); lua_setfield(L,-2,"quake");
+    lua_pushinteger(L,dispatch_result); lua_setfield(L,-2,"dispatch_result");
+    lua_pushboolean(L,b->effects_frame_refused()); lua_setfield(L,-2,"frame_refused");
+    lua_pushboolean(L,g->user_paused()); lua_setfield(L,-2,"user_paused");
     lua_pushboolean(L,b->active()); lua_setfield(L,-2,"active");
     lua_pushboolean(L,render_ok); lua_setfield(L,-2,"render_ok");
     lua_pushboolean(L,sound_ok); lua_setfield(L,-2,"sound_ok");
@@ -5921,6 +6001,17 @@ static int nscript_u6_ambient(lua_State *L)
     else if(!strcmp(op,"bell")) { if(active) b->ambient_bell(); }
     else if(strcmp(op,"active")) return luaL_error(L,"unknown U6 ambient operation");
     lua_pushboolean(L,active); return 1;
+}
+
+static int nscript_u6_effects_flush(lua_State *L)
+{
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    if(Game::get_game()->get_game_type()!=NUVIE_GAME_U6 || !b->active()) { lua_pushboolean(L,true); return 1; }
+    U6ObjListBridge::EffectsResult result=b->effect_dispatch(true,true);
+    if(result==U6ObjListBridge::EFFECTS_NOT_READY) {
+        b->hook_unsupported("explicit pending effects inside an open command/transaction"); b->effects_note_refused();
+    }
+    lua_pushboolean(L,result==U6ObjListBridge::EFFECTS_DONE); return 1;
 }
 
 static int nscript_clock_get_year(lua_State *L)

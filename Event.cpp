@@ -186,15 +186,24 @@ bool Event::init(ObjManager *om, MapWindow *mw, MsgScroll *ms, Player *p, Magic 
 }
 
 void Event::update_timers() {
-  time_queue->call_timers(clock->get_ticks());
-  game_time_queue->call_timers(clock->get_game_ticks());
+  if(game->get_game_type()!=NUVIE_GAME_U6)
+  {
+    time_queue->call_timers(clock->get_ticks());
+    game_time_queue->call_timers(clock->get_game_ticks());
+    return;
+  }
+  U6ObjListBridge *b=U6ObjListBridge::get();
+  uint32 now=clock->get_ticks();
+  while(!b->effects_frame_refused() && time_queue->call_timer(now)) {}
+  now=clock->get_game_ticks();
+  while(!b->effects_frame_refused() && game_time_queue->call_timer(now)) {}
 }
 
 // [U6 orig] 0x154AE/0x39C2C: keyboard-zero sets ds:033E before the later mouse handler.
 // Peek without consuming/reordering SDL's queue. A full modifier-only prefix is not proof of no keyboard input.
-void Event::u6_idle_input_poll()
+bool Event::u6_idle_input_poll()
 {
-  if(game->get_game_type() != NUVIE_GAME_U6) return;
+  if(game->get_game_type() != NUVIE_GAME_U6) return true;
   SDL_PumpEvents();
   std::vector<SDL_Event> keys(8);
   for(;;)
@@ -204,7 +213,7 @@ void Event::u6_idle_input_poll()
 #else
     int n=SDL_PeepEvents(&keys[0], (int)keys.size(), SDL_PEEKEVENT, SDL_KEYDOWNMASK);
 #endif
-    if(n<0) return; // an observation error cannot establish keyboard-zero
+    if(n<0) return true; // an observation error cannot establish keyboard-zero
     for(int i=0; i<n; ++i)
       switch(keys[i].key.keysym.sym)
       {
@@ -216,35 +225,40 @@ void Event::u6_idle_input_poll()
       case SDLK_LMETA: case SDLK_RMETA: case SDLK_LSUPER: case SDLK_RSUPER: case SDLK_NUMLOCK: case SDLK_SCROLLOCK:
 #endif
         break;
-      default: return;
+      default: return true;
       }
     if((size_t)n<keys.size())
     {
       U6ObjListBridge::get()->effect_input_idle();
-      return;
+      if(!game->anims_paused() && U6ObjListBridge::get()->effect_dispatch()==U6ObjListBridge::EFFECTS_REFUSED) return false;
+      return true;
     }
-    if(keys.size()>=65536) return; // truncated/continually changing queue: retain the previous state
+    if(keys.size()>=65536) return true; // truncated/continually changing queue: retain the previous state
     keys.resize(keys.size()*2);
   }
 }
 
 bool Event::update() {
   bool idle = true;
+  game->get_map_window()->u6_effect_frame_begin();
   // timed
-  time_queue->call_timers(clock->get_ticks());
-  game_time_queue->call_timers(clock->get_game_ticks());
+  update_timers();
+  if(game->get_game_type()==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return false;
 
-  u6_idle_input_poll(); // after timers, before any GUI/mouse callback; never write an old batch result afterwards
+  if(!u6_idle_input_poll()) return false; // refused prefix: leave native input queued for the next frame
   // polled
   SDL_Event event;
   while (SDL_PollEvent(&event)) {
     idle = false;
-    switch (gui->HandleEvent(&event)) {
+    GUI_status result=gui->HandleEvent(&event);
+    if(game->get_game_type()==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return false;
+    switch (result) {
       case GUI_PASS :
         if (handleEvent(&event) == false) {
           game->quit();
           return false;
         }
+        if(game->get_game_type()==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return false;
         break;
 
       case GUI_QUIT : game->quit();

@@ -20,6 +20,7 @@
 #include "U6Horse.h"
 #include "U6Render.h"
 #include "U6Ambient.h"
+#include "U6Effects.h"
 
 class Obj;
 class NuvieIO;
@@ -64,8 +65,22 @@ public:
     bool effect_render(); // 0x1CB82 logical pass; false is an unsupported active/binding boundary
     const U6Render::State &effect_render_state() const { return render_state; }
     bool effect_busy() const { return effect_depth!=0; }
-    bool ambient_ready() const { return shadow && !cmd_on && txns.empty() && !effect_depth; }
+    bool ambient_ready() const { return shadow && !cmd_on && txns.empty() && (!effect_depth || effects_phase_depth); }
     bool effect_sound();
+    enum EffectsResult { EFFECTS_DONE, EFFECTS_NOT_READY, EFFECTS_REFUSED };
+    EffectsResult effect_dispatch(bool only_pending=false, bool explicit_call=false);
+    void effect_pending(uint16 value) { if(shadow) m->dat17b0=value; else inactive_pending=value; }
+    uint16 effect_enabled() const { return effects_enabled; }
+    void effect_enabled(uint16 value) { effects_enabled=value; }
+    uint8 effect_quake() const { return effects_quake; }
+    void effect_quake(uint8 value) { effects_quake=value; }
+    void effect_quake_request(uint8 value) { if(value) effects_quake=value; }
+    bool effects_owns_idle() const { return shadow || effect_depth || effects_frame_owned; }
+    void effects_frame_begin() { if(!effect_depth) { effects_frame_owned=false; effects_frame_failed=false; } }
+    bool effects_frame_refused() const { return effects_frame_failed; }
+    void effects_note_refused() { effects_frame_owned=true; effects_frame_failed=true; }
+    void selftest_effects_callback(int phase, int action, uint16 pending, uint16 gate, uint8 quake);
+    void selftest_effects_after(int phase);
     const U6Ambient::State &ambient_state() const { return sound_state; }
     void ambient_turn();
     bool ambient_bell();
@@ -302,6 +317,13 @@ private:
     unsigned sound_samples=0;
     bool sound_complete=false;
     int ambient_failure=0; // self-test output failures only, never affect logical RNG/state
+    uint16 effects_enabled=1; // ds:0340; load/selection/combat-end writers, not blanket reset
+    uint8 effects_quake=0; // ds:033C, last nonzero facing request; consumed before recursive quake
+    unsigned effects_phase_depth=0; // private dispatcher phase authority, not permission for GUI reentry
+    bool effects_frame_owned=false, effects_frame_failed=false; // retain refusal ownership through native fallback sites
+    int effects_test_phase=0, effects_test_action=0;
+    uint16 effects_test_pending=0, effects_test_gate=0;
+    uint8 effects_test_quake=0;
     int inactive_pending; // active model is authoritative; retained when the model stops or is reset
     uint16 idle_counter, idle_enable; // ds:0338/033E survive model replacement
     bool capture_on, shadow;

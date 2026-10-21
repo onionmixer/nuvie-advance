@@ -1884,7 +1884,7 @@ function actor_update_all()
       if selected_actor.corpser_flag == false then
          if selected_actor.wt ~= WT_PLAYER and selected_actor.wt ~= WT_FOLLOW then
             --dgb("perform_worktype("..selected_actor.name.."("..selected_actor.actor_num..") dex = "..selected_actor.dex.." mpts = "..selected_actor.mpts..").\n")
-            perform_worktype(selected_actor)
+            if perform_worktype(selected_actor) == false then return false end
             -- [U6 orig] sub_1C34A = ours 0x2A8DA (Ghidra legacy_1C34A / FUN_25d7_4b6a). Called by actor_update_all 0x2AB7A after each worktype; not yet analysed.
             --sub_1C34A() --update map window??
             if selected_actor.wt > 1 and selected_actor.wt < 0x10 then
@@ -1895,8 +1895,8 @@ function actor_update_all()
             end
          end
          
-         -- [U6 orig] sub_4726 = ours 0x12CB6 (Ghidra FUN_11fb_0d26, 0x17 bytes). Not yet analysed.
-         --sub_4726()
+         -- [U6 orig] 2AE29: common pending flush, including WT1/2, before choosing the next actor.
+         if u6_effects_flush() == false then return false end
       end
 
    until selected_actor.obj_n ~= 0 and selected_actor.wt == WT_PLAYER and selected_actor.corpser_flag == false
@@ -3666,7 +3666,7 @@ function perform_worktype(actor)
       --dgb("wt = "..wt_tbl[actor.wt][1].."\n")
       if actor.mpts > 0 then
          local func = wt_tbl[actor.wt][2]
-         func(actor)
+         if func(actor) == false then return false end
       end
    end
    

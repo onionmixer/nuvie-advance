@@ -602,7 +602,7 @@ void U6Actor::u6_face(sint8 dir8, bool stepped)
  // [U6 orig] the cyclops asks for a shake in 0x263D4 (ds:033C = random(4, 2) inside the map window); 0x12C6C shakes
  // later (0x3914D). nuvie shakes at once with its own effect (plan 102c; length and pattern approximate).
  if(shake)
-   u6_cyclops_shake();
+   bridge->effect_quake_request(shake);
 }
 
 /* [U6 orig] an actor word's frame as the original model has it (the facing 0x263D4, the idle animation 0x12023):

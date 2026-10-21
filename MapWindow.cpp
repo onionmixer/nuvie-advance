@@ -21,6 +21,7 @@
  *
  */
 #include <cassert>
+#include <new>
 #include "nuvieDefs.h"
 
 #include "Configuration.h"
@@ -1035,7 +1036,7 @@ void MapWindow::Display(bool full_redraw)
 	 drawRoofs();
  }
 
- if(!u6_hit_rain_frames.empty() || game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) != 0) //FIXME u6 specific.
+ if(!u6_hit_rain_frames.empty() || u6_normal_rain_owned || game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) != 0) //FIXME u6 specific.
    drawRain();
 
  if(show_grid)
@@ -1549,8 +1550,8 @@ void MapWindow::u6_hit_display_end()
 
 void MapWindow::u6_hit_rain_screen(bool next_screen)
 {
-	if(u6_hit_rain_frames.empty()) return;
-	U6HitRainFrame &frame = u6_hit_rain_frames.back();
+	U6HitRainFrame &frame = u6_hit_rain_frames.empty() ? u6_normal_rain : u6_hit_rain_frames.back();
+	if(u6_hit_rain_frames.empty()) u6_normal_rain_owned=true;
 	if(next_screen) frame = U6HitRainFrame();
 	if(frame.sampled) return;
 	frame.sampled = true; // dry at this screen boundary stays dry for this display scope
@@ -1566,7 +1567,7 @@ void MapWindow::u6_hit_rain_screen(bool next_screen)
 
 // [U6 orig] 1297E: each explicit screen samples rain; 12C28-43 consumes the pending buffer exchange at screen(1).
 // Nuvie's display supplies its native renderer; DOS driver pixel/timing fidelity is a separate boundary.
-void MapWindow::u6_effect_screen(int n)
+bool MapWindow::u6_effect_screen(int n)
 {
 	u6_hit_rain_screen(true);
 	U6ObjListBridge *bridge = U6ObjListBridge::get();
@@ -1575,11 +1576,41 @@ void MapWindow::u6_effect_screen(int n)
 	bool exchange = n != 0 && bridge->effect_exchange() != 0;
 	game->get_gui()->force_full_redraw();
 	game->get_gui()->Display();
-	if(generation != bridge->generation() || (active && !bridge->active())) return;
+	if(generation != bridge->generation() || (active && !bridge->active())) return false;
 	game->get_screen()->update();
 	if(exchange) bridge->effect_exchange(0);
 	if(getenv("U6_OBJLIST_TRACE"))
 		fprintf(stderr,"U6OBJLIST effect screen: n %d exchange %d pending %d\n",n,exchange,bridge->effect_exchange());
+	return true;
+}
+
+void MapWindow::u6_effect_frame_begin()
+{
+	U6ObjListBridge::get()->effects_frame_begin();
+	if(!U6ObjListBridge::get()->active() && !U6ObjListBridge::get()->effect_busy())
+	{ u6_normal_rain_owned=false; u6_normal_rain=U6HitRainFrame(); }
+}
+
+void MapWindow::u6_quake_snapshot(std::vector<unsigned char> &pixels, SDL_Rect &rect)
+{
+	rect=area;
+	if(rect.w<=16 || rect.h<=16) return;
+	rect.x+=8; rect.y+=8; rect.w-=16; rect.h-=16;
+	Screen *s=game->get_screen();
+	if(rect.x<1 || rect.y<1 || rect.x+rect.w>=s->get_width() || rect.y+rect.h>=s->get_height()) return;
+	try { pixels.resize((size_t)rect.w*rect.h*4); } catch(const std::bad_alloc &) { return; }
+	s->copy_area(&rect,&pixels[0]);
+}
+
+void MapWindow::u6_quake_offset(const std::vector<unsigned char> &pixels, SDL_Rect rect, uint16 x, uint16 y)
+{
+	if(pixels.empty()) return; // output-only allocation/geometry failure
+	Screen *s=game->get_screen();
+	int dx=(int)x-16,dy=(int)y-16;
+	if(rect.x+dx<0 || rect.y+dy<0 || rect.x+dx+rect.w>s->get_width() || rect.y+dy+rect.h>s->get_height()) return;
+	rect.x+=dx; rect.y+=dy;
+	s->restore_area(const_cast<unsigned char *>(&pixels[0]),&rect,NULL,NULL,false);
+	s->update(); // no GUI callbacks, native map movement, rain sample or timer RNG
 }
 
 void MapWindow::random_rain_point(uint16 &x, uint16 &y)
@@ -1606,7 +1637,8 @@ void MapWindow::drawRain()
 	// [U6 orig] caller sets the driver's XOR flag data+0xC and back-buffer flag data+0xF). The other UI styles
 	// [U6 orig] keep the same density of one pixel per 256.
 	int c;
-	const U6HitRainFrame *frame = u6_hit_rain_frames.empty() ? NULL : &u6_hit_rain_frames.back();
+	const U6HitRainFrame *frame = !u6_hit_rain_frames.empty() ? &u6_hit_rain_frames.back()
+	    : (u6_normal_rain_owned || U6ObjListBridge::get()->effects_owns_idle() ? &u6_normal_rain : NULL);
 	if(frame)
 	{
 		if(!frame->sampled) return; // a render before the original screen callback consumes no rain RNG

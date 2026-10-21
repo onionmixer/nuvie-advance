@@ -227,6 +227,7 @@ void Player::set_actor(Actor *new_actor)
         actor->set_worktype(0x00); //no worktype
     }
     bool same_actor = (actor == new_actor);
+    if(!same_actor && Game::get_game()->get_game_type()==NUVIE_GAME_U6) U6ObjListBridge::get()->effect_enabled(1);
     actor = new_actor;
 
     actor->set_worktype(0x02); // WT_U6_PLAYER

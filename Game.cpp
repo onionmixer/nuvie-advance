@@ -686,6 +686,7 @@ void Game::play()
      if(cursor) cursor->clear(); // restore cursor area before GUI events
 
      event->update();
+     if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) { event->wait(); continue; }
      if(clock->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0)
      {
        palette->rotatePalette();
@@ -694,6 +695,7 @@ void Game::play()
        actor_manager->twitchActors();
      }
      actor_manager->moveActors(); // update/move actors for this turn
+     if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) { event->wait(); continue; }
      map_window->update();
      //map_window->drawMap();
      converse->continue_script();
@@ -704,8 +706,6 @@ void Game::play()
      if(cursor) cursor->display();
 
      screen->preformUpdate();
-     if(game_type==NUVIE_GAME_U6 && !anims_paused() && U6ObjListBridge::get()->ambient_ready())
-       U6ObjListBridge::get()->effect_sound();
      sound_manager->update();
      event->wait();
    }
@@ -728,10 +728,12 @@ void Game::update_once(bool process_gui_input)
 
 void Game::update_once(bool process_gui_input, bool run_converse)
 {
+    map_window->u6_effect_frame_begin();
     if(cursor) cursor->clear(); // restore cursor area before GUI events
 
     event->update_timers();
-    if(process_gui_input) event->u6_idle_input_poll(); // real GUI input waits; discard-only animation pumps are not keyboard reads
+    if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return;
+    if(process_gui_input && !event->u6_idle_input_poll()) return; // refused prefix owns this frame
 
     SDL_Event event;
     while(SDL_PollEvent(&event))
@@ -740,6 +742,7 @@ void Game::update_once(bool process_gui_input, bool run_converse)
          gui->HandleEvent(&event);
       else
          gui->right_event_discarded(&event); // the right press is gone too (plan 46)
+      if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return;
     }
 
     if(clock->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0)
@@ -759,6 +762,11 @@ void Game::update_once(bool process_gui_input, bool run_converse)
 
 void Game::update_once_display()
 {
+    if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused())
+    {
+        event->wait();
+        return;
+    }
     gui->Display();
     if(cursor) cursor->display();
 
