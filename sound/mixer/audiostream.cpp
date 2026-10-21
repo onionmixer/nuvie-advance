@@ -31,6 +31,7 @@
 #include <queue>
 #include <assert.h>
 #include "audiostream.h"
+#include "AudioRandom.h"
 #include "mutex.h"
 //#include "sound/decoders/flac.h"
 #include "mixer.h"
@@ -303,12 +304,15 @@ private:
 	DisposeAfterUse::Flag _disposeAfterUse;
 
 	RewindableAudioStream *_currentStream;
+	bool _isolatedRandom;
+	VariantRandom _variantRandom;
+	uint32 nextVariant() { return _isolatedRandom ? _variantRandom.next() : NUVIE_RAND(); }
 public:
-	RandomCollectionAudioStreamImpl(int rate, bool stereo, std::vector<RewindableAudioStream *> streams, DisposeAfterUse::Flag disposeAfterUse)
-	    : _rate(rate), _stereo(stereo), _finished(false), _streams(streams), _disposeAfterUse(disposeAfterUse)
+	RandomCollectionAudioStreamImpl(int rate, bool stereo, std::vector<RewindableAudioStream *> streams, DisposeAfterUse::Flag disposeAfterUse, bool isolatedRandom)
+	    : _rate(rate), _stereo(stereo), _finished(false), _streams(streams), _disposeAfterUse(disposeAfterUse), _isolatedRandom(isolatedRandom)
 	{
 		if(_streams.size() > 0)
-			_currentStream = _streams[NUVIE_RAND() % _streams.size()];
+			_currentStream = _streams[nextVariant() % _streams.size()];
 		else
 			_currentStream = NULL;
 	}
@@ -349,11 +353,11 @@ int RandomCollectionAudioStreamImpl::readBuffer(sint16 *buffer, const int numSam
 				_currentStream->rewind();
 
 				//pseudo random we don't want to play the same stream twice in a row.
-				sint32 idx = NUVIE_RAND()%_streams.size();
+				sint32 idx = nextVariant()%_streams.size();
 				RewindableAudioStream *tmp = _streams[idx];
 				if(_currentStream == tmp)
 				{
-					idx = (idx + (NUVIE_RAND()%1 == 1 ? 1 : _streams.size()-1)) % _streams.size();
+					idx = (idx + (nextVariant()%1 == 1 ? 1 : _streams.size()-1)) % _streams.size();
 					_currentStream = _streams[idx];
 				}
 				else
@@ -366,8 +370,8 @@ int RandomCollectionAudioStreamImpl::readBuffer(sint16 *buffer, const int numSam
 	return samplesDecoded;
 }
 
-RandomCollectionAudioStream *makeRandomCollectionAudioStream(int rate, bool stereo, std::vector<RewindableAudioStream *> streams, DisposeAfterUse::Flag disposeAfterUse) {
-	return new RandomCollectionAudioStreamImpl(rate, stereo, streams, disposeAfterUse);
+RandomCollectionAudioStream *makeRandomCollectionAudioStream(int rate, bool stereo, std::vector<RewindableAudioStream *> streams, DisposeAfterUse::Flag disposeAfterUse, bool isolatedRandom) {
+	return new RandomCollectionAudioStreamImpl(rate, stereo, streams, disposeAfterUse, isolatedRandom);
 }
 
 Timestamp convertTimeToStreamPos(const Timestamp &where, int rate, bool isStereo) {

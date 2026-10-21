@@ -206,7 +206,8 @@ public:
 /**
  * Factory function for an QueuingAudioStream.
  */
-RandomCollectionAudioStream *makeRandomCollectionAudioStream(int rate, bool stereo, std::vector<RewindableAudioStream *>streams, DisposeAfterUse::Flag disposeAfterUse);
+// U6's native output variants use stream-local RNG; the default preserves the other games' policy.
+RandomCollectionAudioStream *makeRandomCollectionAudioStream(int rate, bool stereo, std::vector<RewindableAudioStream *>streams, DisposeAfterUse::Flag disposeAfterUse, bool isolatedRandom = false);
 
 
 /**

@@ -107,7 +107,10 @@ void TownsSfxManager::loadSound1Dat()
     streams.push_back(new FMtownsDecoderStream(sounds1_dat[7].buf, sounds1_dat[7].len));
     streams.push_back(new FMtownsDecoderStream(sounds1_dat[8].buf, sounds1_dat[8].len));
 
-    fireStream = makeRandomCollectionAudioStream(mixer->getOutputRate(), false, streams, DisposeAfterUse::NO);
+    int audio_game_type;
+    config->value("config/GameType", audio_game_type);
+    fireStream = makeRandomCollectionAudioStream(mixer->getOutputRate(), false, streams, DisposeAfterUse::NO,
+                                                audio_game_type == NUVIE_GAME_U6);
 }
 
 bool TownsSfxManager::playSfx(SfxIdType sfx_id, uint8 volume)
