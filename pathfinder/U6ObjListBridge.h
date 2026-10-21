@@ -18,6 +18,7 @@
 #include "U6Search.h"
 #include "U6Vehicle.h"
 #include "U6Horse.h"
+#include "U6Render.h"
 
 class Obj;
 class NuvieIO;
@@ -59,6 +60,10 @@ public:
     uint16 effect_idle_enable() const { return idle_enable; }
     void effect_idle_state(uint16 counter, uint16 enable) { idle_counter = counter; idle_enable = enable; }
     bool tiles_before_idle(); // true: active U6 or a display scope owns/froze this tile step
+    bool effect_render(); // 0x1CB82 logical pass; false is an unsupported active/binding boundary
+    const U6Render::State &effect_render_state() const { return render_state; }
+    void selftest_render_state(uint16 selection, uint16 musician, uint8 position, uint8 song);
+    bool selftest_render_binding(Obj *o, bool bound); // U6_SELFTEST only, reversible missing-binding injection
     void selftest_idle_query(std::vector<uint32> &out) const; // U6_SELFTEST only, numeric iterator state
     void selftest_idle_query_seed(int x, int y); // a real unrelated map query, to expose leaked preflight queries
     unsigned generation() const { return model_generation; }
@@ -276,6 +281,7 @@ private:
 
     U6ObjList::Mem *m;
     int screen_exchange;
+    U6Render::State render_state; // process state: reset/load/stop do not reinitialise the renderer globals
     int inactive_pending; // active model is authoritative; retained when the model stops or is reset
     uint16 idle_counter, idle_enable; // ds:0338/033E survive model replacement
     bool capture_on, shadow;

@@ -5288,6 +5288,8 @@ namespace {
 struct IdleCallbacks : public U6Idle::Callbacks
 {
     FaceCallbacks fc;
+    bool render_requested;
+    IdleCallbacks() : render_requested(false) {}
     int random(int a, int b)
     {
         if(getenv("U6_IDLE_RNG_TRACE"))
@@ -5299,8 +5301,100 @@ struct IdleCallbacks : public U6Idle::Callbacks
         }
         return fc.random(a,b);
     }
-    void redraw() {}                                     // logical renderer is the next 109i stage
+    void redraw() { render_requested=true; } // last action of 0x12023; applied after the idle prefix validates
 };
+
+struct RenderHost : public U6Render::Host
+{
+    FaceCallbacks fc;
+    int random(uint16_t high, uint16_t low) { return fc.random(high,low); }
+};
+}
+
+void U6ObjListBridge::selftest_render_state(uint16 selection, uint16 musician, uint8 position, uint8 song)
+{
+    if(!getenv("U6_SELFTEST")) return;
+    render_state.selection=selection; render_state.musician=musician;
+    render_state.position=position; render_state.song=song;
+}
+
+bool U6ObjListBridge::selftest_render_binding(Obj *o, bool bound)
+{
+    if(!getenv("U6_SELFTEST")) return false;
+    int r=obj_record(o);
+    if(r<0x100 || r>=U6ObjList::N || (bound ? rec_obj[r]!=NULL : rec_obj[r]!=o)) return false;
+    rec_obj[r]=bound ? o : NULL;
+    return true;
+}
+
+bool U6ObjListBridge::effect_render()
+{
+    if(!shadow || cmd_on || !txns.empty()) return false;
+    const unsigned gen=model_generation;
+    sync_payload();
+    if(!shadow || gen!=model_generation) return false;
+    ActorManager *am=Game::get_game()->get_actor_manager();
+    std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(*m));
+    uint8 mf[0x100];
+    for(int a=0; a<0x100; ++a)
+    {
+        Actor *o=am->get_actor((uint8)a);
+        mf[a]=o ? o->get_movement_flags() : 0;
+        // Original object flags of map records remain authoritative; refresh live actor payload only.
+        if(o && o->get_obj_n() && trial->objw[a] && trial->Z(a)!=0xF)
+        {
+            trial->astat[a]=o->u6_status_byte();
+            trial->flags[a]=(trial->flags[a]&0x18)|(o->u6_obj_flags_byte()&~0x18);
+        }
+    }
+    uint16 cx,cy;
+    Game::get_game()->get_map_window()->u6_effect_centre(cx,cy);
+    U6Render::State next=render_state;
+    U6Render::Scan out=U6Render::scan(*trial,next,mf,cx,cy);
+    if(trial->uninit || trial->pred_fail || trial->hang || trial->ub_events)
+        { stop("renderer: undefined model query"); return false; }
+    for(size_t i=0; i<out.writes.size(); ++i)
+    {
+        int r=out.writes[i];
+        bool valid=(m->objw[r]&0x3FF)==0x7B && (m->objw[r]>>10)<2 && !(m->flags[r]&0x18);
+        if(r<0x100)
+        {
+            Actor *a=am->get_actor((uint8)r);
+            valid=valid && a && u6_objw_actor(a)==m->objw[r]
+                  && a->get_x()==m->X(r) && a->get_y()==m->Y(r) && a->get_z()==m->Z(r);
+        }
+        else
+        {
+            Obj *o=rec_obj[r];
+            valid=valid && o && obj_record(o)==r && destroyed_bound.find(o)==destroyed_bound.end()
+                  && o->is_on_map() && u6_objw(o)==m->objw[r]
+                  && o->x==m->X(r) && o->y==m->Y(r) && o->z==m->Z(r);
+        }
+        if(!valid) { stop("renderer: 0x7B word has no matching live map binding before RNG"); return false; }
+    }
+    // No GUI callbacks in this prefix. Apply validated words/query/list before the original final RNG call.
+    if(!shadow || gen!=model_generation) return false;
+    *m=*trial;
+    render_state=next;
+    for(size_t i=0; i<out.writes.size(); ++i)
+    {
+        int r=out.writes[i];
+        if(r<0x100) static_cast<U6Actor *>(am->get_actor((uint8)r))->u6_take_frame(m->objw[r]>>10);
+        else rec_obj[r]->frame_n=m->objw[r]>>10;
+    }
+    for(size_t i=0; i<out.writes.size(); ++i)
+    {
+        int r=out.writes[i];
+        int actual=r<0x100 ? u6_objw_actor(am->get_actor((uint8)r)) : u6_objw(rec_obj[r]);
+        if(actual!=m->objw[r]) { stop("renderer: applied frame differs before RNG"); return false; }
+    }
+    RenderHost host;
+    U6Render::finish(render_state,out,host);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr,"U6OBJLIST renderer: list %u musician %u song %u selection %u writes %u\n",
+                (unsigned)render_state.list.count,(unsigned)render_state.musician,(unsigned)render_state.song,
+                (unsigned)render_state.selection,(unsigned)out.writes.size());
+    return shadow && gen==model_generation;
 }
 
 // Native pause refreshes its current mapping/hour; an explicit effect/transaction freezes ambient tile work.
@@ -5511,6 +5605,7 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
     if(getenv("U6_OBJLIST_TRACE") && !touched.empty())
         fprintf(stderr, "U6OBJLIST idle %d,%d: %d records changed\n", cx, cy, (int)touched.size());
     verify();
+    if(shadow && icb.render_requested) effect_render(); // keep idle_step's handled=true even if this phase refuses
     return true;
 }
 

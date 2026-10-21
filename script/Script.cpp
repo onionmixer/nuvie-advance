@@ -2949,12 +2949,39 @@ static int nscript_u6_selftest_effects(lua_State *L)
     Game *g=Game::get_game(); U6ObjListBridge *b=U6ObjListBridge::get();
     if(!getenv("U6_SELFTEST") || g->get_game_type()!=NUVIE_GAME_U6) return 0;
     const char *op=luaL_checkstring(L,1);
+    bool render_ok=false;
     if(!strcmp(op,"state"))
     {
         if(lua_gettop(L)>1) b->effect_idle_state(luaL_checkinteger(L,2),luaL_checkinteger(L,3));
         if(lua_gettop(L)>3) b->effect_exchange(luaL_checkinteger(L,4));
         if(lua_gettop(L)>4) b->actor_hit_result(g->get_actor_manager()->get_actor(1),false,luaL_checkinteger(L,5));
     }
+    else if(!strcmp(op,"render-state"))
+        b->selftest_render_state(luaL_checkinteger(L,2),luaL_checkinteger(L,3),luaL_checkinteger(L,4),luaL_checkinteger(L,5));
+    else if(!strcmp(op,"actor-status"))
+    {
+        int a=luaL_checkinteger(L,2);
+        if(a<0 || a>255) return luaL_error(L,"bad raw actor status fixture");
+        g->get_actor_manager()->get_actor(a)->u6_set_status_byte(luaL_checkinteger(L,3));
+    }
+    else if(!strcmp(op,"render")) render_ok=b->effect_render();
+    else if(!strcmp(op,"render-badbinding") || !strcmp(op,"render-badidle"))
+    {
+        Obj *o=nscript_get_obj_from_args(L,2);
+        if(!o || o->obj_n!=0x7B) return luaL_error(L,"renderer fixture needs 0x7B object");
+        if(!b->selftest_render_binding(o,false)) return luaL_error(L,"renderer fixture has no removable binding");
+        if(!strcmp(op,"render-badidle"))
+        {
+            bool was=g->anims_paused();
+            if(was) g->unpause_anims();
+            g->get_actor_manager()->twitchActors();
+            if(was) g->pause_anims();
+        }
+        else render_ok=b->effect_render();
+        if(!b->selftest_render_binding(o,true)) return luaL_error(L,"renderer fixture binding restore failed");
+    }
+    else if(!strcmp(op,"record")) { lua_pushinteger(L,b->obj_record(nscript_get_obj_from_args(L,2))); return 1; }
+    else if(!strcmp(op,"redraw")) { g->get_gui()->force_full_redraw(); g->get_gui()->Display(); }
     else if(!strcmp(op,"seed-query"))
         b->selftest_idle_query_seed(luaL_checkinteger(L,2),luaL_checkinteger(L,3));
     else if(!strcmp(op,"step") || !strcmp(op,"depth") || !strcmp(op,"txn") || !strcmp(op,"badbody") || !strcmp(op,"sharedbody"))
@@ -3036,6 +3063,19 @@ static int nscript_u6_selftest_effects(lua_State *L)
     lua_pushinteger(L,b->effect_exchange()); lua_setfield(L,-2,"exchange");
     lua_pushinteger(L,b->effect_pending()); lua_setfield(L,-2,"pending");
     lua_pushboolean(L,b->active()); lua_setfield(L,-2,"active");
+    lua_pushboolean(L,render_ok); lua_setfield(L,-2,"render_ok");
+    const U6Render::State &rs=b->effect_render_state();
+    lua_pushinteger(L,rs.selection); lua_setfield(L,-2,"selection");
+    lua_pushinteger(L,rs.musician); lua_setfield(L,-2,"musician");
+    lua_pushinteger(L,rs.position); lua_setfield(L,-2,"position");
+    lua_pushinteger(L,rs.song); lua_setfield(L,-2,"song");
+    lua_pushinteger(L,rs.list.count); lua_setfield(L,-2,"count");
+    lua_newtable(L);
+    for(int i=0;i<4;++i) { lua_pushinteger(L,rs.list.type[i]); lua_rawseti(L,-2,i+1); }
+    lua_setfield(L,-2,"types");
+    lua_newtable(L);
+    for(int i=0;i<4;++i) { lua_pushinteger(L,rs.list.distance[i]); lua_rawseti(L,-2,i+1); }
+    lua_setfield(L,-2,"distances");
     lua_pushinteger(L,g->get_tile_manager()->get_tile_index(861)); lua_setfield(L,-2,"sun");
     lua_newtable(L); std::vector<uint32> query; b->selftest_idle_query(query);
     for(size_t i=0;i<query.size();++i) { lua_pushnumber(L,query[i]); lua_rawseti(L,-2,i+1); }
