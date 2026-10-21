@@ -169,7 +169,8 @@ class MapWindow: public GUI_Widget
  void u6_effect_centre(uint16 &x, uint16 &y); // original selected centre, or the WizardEye viewport's centre
  void u6_hit_display_begin();
  void u6_hit_display_end();
- void u6_hit_rain_screen(); // original 1297E: sample once, native effect redraws reuse the points
+ void u6_hit_rain_screen(bool next_screen = false); // fresh per original screen, native redraws reuse that sample
+ void u6_effect_screen(int n); // original 1297E screen boundary, including 2A48 consumption
  bool set_windowSize(uint16 width, uint16 height);
  void set_show_cursor(bool state);
  void set_show_use_cursor(bool state);

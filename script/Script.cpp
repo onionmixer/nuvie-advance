@@ -31,6 +31,7 @@
 
 #include "Game.h"
 #include "GameClock.h"
+#include "EggManager.h"
 #include "Effect.h"
 #include "MsgScroll.h"
 #include "Player.h"
@@ -225,6 +226,7 @@ static int nscript_u6_test_search(lua_State *L);
 static int nscript_u6_test_player_step(lua_State *L);
 static int nscript_u6_selftest_settle_load(lua_State *L);
 static int nscript_u6_selftest_hit_rain(lua_State *L);
+static int nscript_u6_selftest_sleep_graph(lua_State *L);
 static int nscript_u6_test_use_actor(lua_State *L);
 static int nscript_u6_test_use_key(lua_State *L);
 static int nscript_u6_test_window_open(lua_State *L);
@@ -882,6 +884,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_settle_load");
       lua_pushcfunction(L, nscript_u6_selftest_hit_rain);
       lua_setglobal(L, "u6_selftest_hit_rain");
+      lua_pushcfunction(L, nscript_u6_selftest_sleep_graph);
+      lua_setglobal(L, "u6_selftest_sleep_graph");
       lua_pushcfunction(L, nscript_u6_selftest_move);
       lua_setglobal(L, "u6_selftest_move");
       lua_pushcfunction(L, nscript_u6_selftest_move_inv);
@@ -2916,6 +2920,39 @@ static int nscript_u6_selftest_hit_rain(lua_State *L)
 	else if(op == 2) game->update_once_display();
 	else return luaL_error(L,"unknown hit rain test operation");
 	return 0;
+}
+
+/* 109i-5 self-test only: inspect egg membership, or inject/restore an inconsistent actual ownership graph.
+ * These raw mutations deliberately bypass bridge hooks so the production sleep preflight can be tested. */
+static int nscript_u6_selftest_sleep_graph(lua_State *L)
+{
+	Game *game=Game::get_game();
+	if(!getenv("U6_SELFTEST") || game->get_game_type()!=NUVIE_GAME_U6) return 0;
+	int op=luaL_checkinteger(L,1);
+	Obj *o=nscript_get_obj_from_args(L,2);
+	if(!o) return luaL_error(L,"sleep graph needs an object");
+	if(op==0)
+	{
+		int n=0; std::list<Egg *> *eggs=game->get_egg_manager()->get_egg_list();
+		for(std::list<Egg *>::iterator i=eggs->begin();i!=eggs->end();++i) if((*i)->obj==o) ++n;
+		lua_pushinteger(L,n); return 1;
+	}
+	Obj *parent=nscript_get_obj_from_args(L,3);
+	if(!parent) return luaL_error(L,"sleep graph needs a parent");
+	if(op==1)
+	{
+		if(U6ObjListBridge::get()->obj_record(o)>=0 || o->get_engine_loc()!=OBJ_LOC_NONE)
+			return luaL_error(L,"injected child must be unbound and detached");
+		parent->make_container(); parent->container->add(o); o->set_in_container(parent);
+	}
+	else if(op==2) o->set_in_container(parent); // list stays with its original parent
+	else if(op==3)
+	{
+		if(!parent->container || !parent->container->remove(o)) return luaL_error(L,"injected child disappeared");
+		o->set_noloc();
+	}
+	else return luaL_error(L,"unknown sleep graph operation");
+	lua_pushboolean(L,true); return 1;
 }
 
 /* plan 107 self-test only (env U6_SELFTEST): one step of the player (Player::moveRelative(dx, dy)), as a key press

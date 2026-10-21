@@ -149,6 +149,7 @@ static int nscript_actor_u6_dies(lua_State *L);
 static int nscript_actor_u6_dismount(lua_State *L);
 static int nscript_actor_u6_restore_word(lua_State *L);
 static int nscript_actor_u6_hit(lua_State *L);
+static int nscript_actor_u6_sleep(lua_State *L);
 static int nscript_actor_u6_set_worktype(lua_State *L);
 static int nscript_actor_u6_resurrect_party(lua_State *L);
 static int nscript_actor_u6_face(lua_State *L);
@@ -200,6 +201,7 @@ static const struct luaL_Reg nscript_actorlib_f[] =
    { "u6_dismount", nscript_actor_u6_dismount },
    { "u6_restore_word", nscript_actor_u6_restore_word },
    { "u6_hit", nscript_actor_u6_hit },
+   { "u6_sleep", nscript_actor_u6_sleep },
    { "u6_set_worktype", nscript_actor_u6_set_worktype },
    { "u6_resurrect_party", nscript_actor_u6_resurrect_party },
    { "u6_face", nscript_actor_u6_face },
@@ -1801,6 +1803,16 @@ static int nscript_actor_u6_hit(lua_State *L)
    if(!actor || Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
    bool show = lua_isnoneornil(L,2) || lua_toboolean(L,2) != 0;
    lua_pushboolean(L, static_cast<U6Actor *>(actor)->u6_hit(show));
+   return 1;
+}
+
+// [U6 orig] status4 + 2B5A4, without spell immunity/int/hit, 1AFFA, HP, WT or party/leader policy.
+static int nscript_actor_u6_sleep(lua_State *L)
+{
+   Actor *actor=nscript_get_actor_from_args(L);
+   bool ok=actor && Game::get_game()->get_game_type()==NUVIE_GAME_U6
+       && static_cast<U6Actor *>(actor)->u6_sleep();
+   lua_pushboolean(L,ok);
    return 1;
 }
 

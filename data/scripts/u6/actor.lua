@@ -210,17 +210,8 @@ actor_tbl = {
 monster_inv_food = { 129, 133, 128 } --portion of meat, ham, loaf of bread
 
 function actor_put_to_sleep(actor)
-	if actor.obj_n == 431 then --horse with rider
-		if not Actor.u6_dismount(actor) then return false end
-	end
-	
-	if actor.actor_num ~= 0 then
-		actor.asleep = true
-		if actor.in_party == true then
-			party_update_leader()
-		end
-	end
-    return true
+	-- [U6 orig] status4 + 2B5A4, including actor0/dead and the pre-dismount dead capture.
+	return Actor.u6_sleep(actor)
 end
 
 function actor_can_turn_invisible(obj_n)
@@ -465,6 +456,7 @@ function actor_tile_dmg(actor, map_tile)
 			elseif map_tile == 1167 then
 				--sleepfield
 				if actor.protected == false and (actor_type == nil or actor_type[21] == 0) and actor.asleep == false then --21 immune to sleep spell
+					if Actor.u6_hit(actor, true) == false then return false end
 					if actor_put_to_sleep(actor) == false then return false end
 				end
 			end
@@ -3673,7 +3665,7 @@ function spell_put_actor_to_sleep(attacker, foe)
    local actor_base = actor_tbl[foe.obj_n]
    if actor_base == nil or actor_base[21] == 0 then -- 21 is immune to sleep
       if actor_int_check(foe, attacker) == false then
-         hit_anim(foe.x, foe.y)
+         if Actor.u6_hit(foe, true) == false then return false end
          if actor_put_to_sleep(foe) == false then return false end
          return 0xfe
       else

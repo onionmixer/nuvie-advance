@@ -38,6 +38,7 @@
 #include "SoundManager.h"
 
 #include "GUI.h"
+#include "U6ObjListBridge.h"
 #include "GameClock.h"
 #include "GamePalette.h"
 #include "Party.h"
@@ -1546,10 +1547,11 @@ void MapWindow::u6_hit_display_end()
 	u6_hit_rain_frames.pop_back();
 }
 
-void MapWindow::u6_hit_rain_screen()
+void MapWindow::u6_hit_rain_screen(bool next_screen)
 {
 	if(u6_hit_rain_frames.empty()) return;
 	U6HitRainFrame &frame = u6_hit_rain_frames.back();
+	if(next_screen) frame = U6HitRainFrame();
 	if(frame.sampled) return;
 	frame.sampled = true; // dry at this screen boundary stays dry for this display scope
 	if(game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) == 0) return;
@@ -1560,6 +1562,24 @@ void MapWindow::u6_hit_rain_screen()
 		random_rain_point(p.x,p.y);
 		frame.points.push_back(p);
 	}
+}
+
+// [U6 orig] 1297E: each explicit screen samples rain; 12C28-43 consumes the pending buffer exchange at screen(1).
+// Nuvie's display supplies its native renderer; DOS driver pixel/timing fidelity is a separate boundary.
+void MapWindow::u6_effect_screen(int n)
+{
+	u6_hit_rain_screen(true);
+	U6ObjListBridge *bridge = U6ObjListBridge::get();
+	unsigned generation = bridge->generation();
+	bool active = bridge->active();
+	bool exchange = n != 0 && bridge->effect_exchange() != 0;
+	game->get_gui()->force_full_redraw();
+	game->get_gui()->Display();
+	if(generation != bridge->generation() || (active && !bridge->active())) return;
+	game->get_screen()->update();
+	if(exchange) bridge->effect_exchange(0);
+	if(getenv("U6_OBJLIST_TRACE"))
+		fprintf(stderr,"U6OBJLIST effect screen: n %d exchange %d pending %d\n",n,exchange,bridge->effect_exchange());
 }
 
 void MapWindow::random_rain_point(uint16 &x, uint16 &y)

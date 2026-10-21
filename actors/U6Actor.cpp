@@ -32,6 +32,10 @@
 #include "U6AStarPath.h"
 #include "MsgScroll.h"
 #include "U6Actor.h"
+#include "GUI.h"
+#include "EggManager.h"
+#include <algorithm>
+#include <set>
 #include "U6ObjListBridge.h"
 #include "U6ObjList.h"
 
@@ -734,6 +738,160 @@ bool U6Actor::u6_hit(bool show)
  bridge->actor_hit_result(a,s.wrote_word,s.pending);
  hit_trace(s,"done");
  return true;
+}
+
+namespace {
+// [U6 orig] Native compatibility domain for 1AC65: unique owned bodies and direct inventory roots. Original
+// same-square insertion/allocation history is available only in the active list model. Do not delete a loaded,
+// unowned large body by guessing, or delete another actor's/shared body. No Unready Use runs during a raw spill.
+bool sleep_native_delete(Actor *a)
+{
+ Game *g=Game::get_game(); ObjManager *om=g->get_obj_manager();
+ std::list<Obj *> *parts=a->get_surrounding_obj_list();
+ std::vector<Obj *> body; if(parts) body.assign(parts->begin(),parts->end());
+ std::set<Obj *> seen;
+ int t=a->get_obj_n();
+ bool large=t==0x176 || t==0x19B || t==0x19D || t>=0x1AA;
+ if(large && body.empty()) return false;
+ for(size_t i=0;i<body.size();++i)
+ {
+    Obj *o=body[i];
+    if(!o || !seen.insert(o).second || !o->is_on_map() || (o->container && o->container->start())) return false;
+    for(int j=0;j<0x100;++j)
+    {
+       Actor *other=g->get_actor_manager()->get_actor((uint8)j);
+       std::list<Obj *> *p=other!=a?other->get_surrounding_obj_list():NULL;
+       if(p && std::find(p->begin(),p->end(),o)!=p->end()) return false;
+    }
+ }
+ U6LList *inv=a->get_inventory_list();
+ for(U6Link *k=inv?inv->start():NULL;k;k=k->next)
+ {
+    Obj *o=(Obj *)k->data;
+    if(!o || o->obj_n==0x4C || !seen.insert(o).second || o->get_actor_holding_obj()!=a || o->is_in_container()) return false;
+ }
+ for(int j=0;j<ACTOR_MAX_READIED_OBJECTS;++j)
+    if(a->inventory_get_readied_object(j) && !seen.count(a->inventory_get_readied_object(j))) return false;
+ a->unlink_surrounding_objects(false);
+ for(size_t i=0;i<body.size();++i) { om->unlink_from_engine(body[i],false); delete_obj(body[i]); }
+ while(inv && inv->start())
+ {
+    Obj *o=(Obj *)inv->start()->data;
+    om->unlink_from_engine(o,false);
+    if(inv->start() && inv->start()->data==o) return false;
+    o->x=a->get_x(); o->y=a->get_y(); o->z=a->get_z(); om->add_obj(o,OBJ_ADD_TOP);
+    if(o->obj_n==OBJ_U6_EGG) g->get_egg_manager()->ensure_egg(o);
+    if(o->obj_n==0x165) o->frame_n=0;
+    if(o->obj_n==0x177) U6Actor::u6_slime_frames();
+ }
+ if(!g->get_actor_manager()->u6_release_look_actor(a)) return false;
+ if(t==0x177) U6Actor::u6_slime_frames();
+ return true;
+}
+
+bool sleep_native_look(Actor *a, bool dismounted, int dead)
+{
+ Game *g=Game::get_game(); ActorManager *am=g->get_actor_manager(); ObjManager *om=g->get_obj_manager();
+ U6ObjListBridge *bridge=U6ObjListBridge::get(); unsigned gen=bridge->generation();
+ int id=a->get_actor_num(),t=a->get_obj_n(),index=U6CanMoveTo::type_index(t);
+ int flags=U6CanMoveTo::type_flags(index),word=U6Death::death_word(t);
+ if(U6Sleep::saves_word(t,dismounted)) a->u6_set_saved_word(t | (a->get_frame_n()<<10));
+ if(word>=0 && !(flags&0x1000))
+ {
+    if(t==0x1AE)
+    {
+       std::list<Obj *> *parts=a->get_surrounding_obj_list();
+       if(!dead) return true;
+       if(!parts || parts->size()!=1) return false;
+       Obj *o=parts->front();
+       if(!o || o->obj_n!=0x1AE || !o->is_on_map() || (o->container && o->container->start())) return false;
+       for(int j=0;j<0x100;++j)
+       {
+          Actor *other=am->get_actor((uint8)j);
+          std::list<Obj *> *p=other!=a?other->get_surrounding_obj_list():NULL;
+          if(p && std::find(p->begin(),p->end(),o)!=p->end()) return false;
+       }
+       a->unlink_surrounding_objects(false); om->unlink_from_engine(o,false); delete_obj(o);
+    }
+    static_cast<U6Actor *>(a)->u6_set_type_keep_frame(word&0x3FF);
+    static_cast<U6Actor *>(a)->u6_take_frame(word>>10);
+ }
+ else if(dead)
+ {
+    if(index==0x15)
+    {
+       Actor *made=NULL;
+       int slot=am->u6_next_free_actor(); Actor *free=slot>=0?am->get_actor((uint8)slot):NULL;
+       if(free)
+       {
+          if(free->get_surrounding_obj_list() || (free->get_inventory_list() && free->get_inventory_list()->start())) return false;
+          for(int k=0;k<ACTOR_MAX_READIED_OBJECTS;++k) if(free->inventory_get_readied_object(k)) return false;
+       }
+       am->create_temp_actor(0x157,0,a->get_x(),a->get_y(),g->get_player()->get_actor()->get_z(),ACTOR_ALIGNMENT_NEUTRAL,8,&made);
+       if(gen!=bridge->generation()) return false;
+       a=am->get_actor((uint8)id);
+    }
+    if(index>=0 && (flags&0x1800))
+    {
+       if(!sleep_native_delete(a)) return false;
+       uint16 cx,cy; g->get_map_window()->u6_effect_centre(cx,cy);
+       if((flags&0x1000) && U6Combat::abs16(a->get_x()-cx)<=5 && U6Combat::abs16(a->get_y()-cy)<=5)
+       {
+          g->get_map_window()->u6_effect_screen(1);
+          if(gen!=bridge->generation()) return false;
+          g->get_gui()->force_full_redraw(); bridge->effect_exchange(1);
+          g->get_map_window()->u6_effect_screen(1);
+          if(gen!=bridge->generation()) return false;
+          a=am->get_actor((uint8)id);
+       }
+    }
+    if(t==0x177) U6Actor::u6_slime_frames();
+    // Dragon's second deletion has no new native owner/free transition; its original list/cache effects are active-only.
+ }
+ if(dead && ((index>=0 && (flags&0x2000)) || t==0x187 || t==0x188))
+ {
+    Obj *blood=new_obj(0x152,0,a->get_x(),a->get_y(),g->get_player()->get_actor()->get_z());
+    blood->status|=OBJ_STATUS_TEMPORARY; blood->qty=0;
+    om->add_obj(blood,OBJ_ADD_TOP); // allocation precedes random(2,0)
+    blood->frame_n=NUVIE_RAND()%3;
+ }
+ return true;
+}
+}
+
+bool U6Actor::u6_sleep()
+{
+ Game *g=Game::get_game(); U6ObjListBridge *bridge=U6ObjListBridge::get();
+ bool active=bridge->active(); unsigned gen=bridge->generation(); int a=id_n;
+ // [U6 orig] 21BD9 / 12F88 are real prefixes: a later support refusal does not roll asleep back.
+ u6_set_status_byte(u6_status_byte()|4);
+ bridge->actor_hit_result(this,false,bridge->effect_pending());
+ int dead=u6_status_byte()&0x10;
+ bool dismounted=false;
+ HitDisplayScope scope(bridge,g->get_map_window());
+ if(obj_n==0x1AF)
+ {
+    if(!static_cast<U6UseCode *>(g->get_usecode())->u6_dismount(this)) return false;
+    dismounted=true;
+ }
+ if(gen!=bridge->generation() || (active && !bridge->active())) return false;
+ Actor *current=g->get_actor_manager()->get_actor((uint8)a);
+ if(!dead)
+ {
+    if(active) bridge->sync_payload(); // script/native frame writes need not have mirrored the actor word yet
+    uint16 word=active?bridge->model().objw[a]:(current->get_obj_n() | (current->get_frame_n()<<10));
+    U6Sleep::Result r=U6Sleep::appearance(word,current->get_u6_saved_word(),dismounted);
+    if(r.wrote_saved) current->u6_set_saved_word(r.saved);
+    if(r.wrote_word)
+    {
+       static_cast<U6Actor *>(current)->u6_set_type_keep_frame(r.word&0x3FF);
+       static_cast<U6Actor *>(current)->u6_take_frame(r.word>>10);
+    }
+    bridge->actor_hit_result(current,r.wrote_word,r.pending);
+    return true;
+ }
+ if(active) return bridge->actor_sleep_look(current,dismounted,dead);
+ return sleep_native_look(current,dismounted,dead);
 }
 
 void U6Actor::face_location(uint16 lx, uint16 ly)

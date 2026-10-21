@@ -38,6 +38,9 @@
 #include "U6ObjectDamage.h"
 #include "Weather.h"
 #include "U6UseCode.h"
+#include "GUI.h"
+#include "Screen.h"
+#include "EggManager.h"
 #include <algorithm>
 #include <list>
 
@@ -49,7 +52,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -58,6 +61,7 @@ void U6ObjListBridge::reset()
 {
     shadow = false; capture_on = false; cur_blk = -1; updates = 0;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
+    screen_exchange = 0;
     hm_rider = NULL; hm_body = -1; hm_old_body = NULL; hm_destroyed.clear();
     hd_horse = -1; hd_body = -1; hd_no_room = false;
     cmd_on = false; cmd_destroyed.clear();
@@ -1796,15 +1800,18 @@ bool U6ObjListBridge::attack_check_payload(int a)
 }
 
 /* the model's changes, in order, on nuvie's objects; then the bindings, the payloads and verify() */
-void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const char *what, bool res_pass, bool empty_del)
+void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const char *what, bool res_pass, bool empty_del,
+                                 const std::set<int> *sleep_push)
 {
     ObjManager *om = Game::get_game()->get_obj_manager();
+    const unsigned sleep_generation = model_generation;
     std::vector<Obj *> objs;
     for(size_t i = 0; i < acts.size(); i++)
         objs.push_back(acts[i].kind != U6Combat::ACT_CREATE ? record_obj(acts[i].r) : NULL);   // before any rebinding
     std::vector<std::pair<int, Obj *> > created;
     std::vector<Obj *> deleted;
     std::vector<int> freed_actors;                       // plan 100: actor records the model deleted (freed last)
+    std::set<int> sleep_freed;
     char b[220];
     b[0] = 0;
     cmd_on = true;
@@ -1812,10 +1819,36 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
     txn_begin(U6OL_COMMAND);
     for(size_t i = 0; i < acts.size() && !b[0]; i++)
     {
+        if(sleep_push && (!shadow || sleep_generation != model_generation)) break;
         const U6Combat::Act &a = acts[i];
         Obj *o = objs[i];
         if(a.r < 0x100 && a.kind != U6Combat::ACT_CREATE)
         {
+            if(sleep_push)
+            {
+                Actor *actor = Game::get_game()->get_actor_manager()->get_actor((uint8)a.r);
+                if(a.kind == U6Death::ACT_WORD)
+                {
+                    static_cast<U6Actor *>(actor)->u6_set_type_keep_frame(a.w & 0x3FF);
+                    static_cast<U6Actor *>(actor)->u6_take_frame(a.w >> 10);
+                }
+                else if(a.kind == U6Combat::ACT_DEL)
+                {
+                    if(sleep_push->count(a.r) && sleep_freed.insert(a.r).second)
+                    {
+                        if(!Game::get_game()->get_actor_manager()->u6_release_look_actor(actor))
+                            snprintf(b,sizeof(b),"%s: actor %d release ownership changed",what,a.r);
+                    }
+                    else
+                    {
+                        // The dragon's second 1AC65 writes zero again but does not push another free-chain node.
+                        static_cast<U6Actor *>(actor)->u6_set_type_keep_frame(0);
+                        static_cast<U6Actor *>(actor)->u6_take_frame(0);
+                    }
+                }
+                else snprintf(b,sizeof(b),"%s: unsupported actor act %d",what,a.kind);
+                continue;
+            }
             // [U6 orig] plan 100: actor records - the death word and the move to level 0xF stay in the model (the
             // engine keeps the dead actor hidden at 0,0,0); a deleted actor's slot is freed after its things moved
             if(a.kind == U6Combat::ACT_DEL)
@@ -1851,7 +1884,25 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
             delete_obj(o);                                               // (a Lua-held object is freed by the script engine)
             break;
         case U6Combat::ACT_RELOC:
-            om->moveto_map(o, MapCoord(a.x, a.y, a.z));                  // the same object: identity and temporary bit kept
+            if(sleep_push)
+            {
+                // 1AC65 spills records; it does not run Unready Use or merge/replace the object.
+                Actor *holder = o->get_actor_holding_obj();
+                Obj *parent = o->get_container_obj();
+                om->unlink_from_engine(o,false);
+                if(!shadow || sleep_generation != model_generation) break;
+                bool retained = false;
+                U6LList *list = parent ? parent->container : holder ? holder->get_inventory_list() : NULL;
+                for(U6Link *k = list ? list->start() : NULL; k; k = k->next)
+                    if(k->data == o) retained = true;
+                if(retained) { snprintf(b,sizeof(b),"%s: spill record %d stayed with its owner",what,a.r); break; }
+                o->x=a.x; o->y=a.y; o->z=a.z;
+                om->add_obj(o,OBJ_ADD_TOP);
+                if(!shadow || sleep_generation != model_generation) break;
+                if(!o->is_on_map()) snprintf(b,sizeof(b),"%s: spill record %d did not reach map",what,a.r);
+                else if(o->obj_n == OBJ_U6_EGG) Game::get_game()->get_egg_manager()->ensure_egg(o);
+            }
+            else om->moveto_map(o, MapCoord(a.x, a.y, a.z));             // the same object: identity and temporary bit kept
             break;
         case U6Combat::ACT_TAKE:
             o->status |= OBJ_STATUS_OK_TO_TAKE;
@@ -1919,6 +1970,9 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
         }
         }
     }
+    // A reset owns its new transactions. A refusal in this generation closes only our command prefix.
+    if(sleep_push && sleep_generation != model_generation) return;
+    if(sleep_push && !shadow) { txn_end(); cmd_on = false; return; }
     if(!b[0] && body_drop)
         static_cast<U6Actor *>(body_drop)->u6_drop_bodies();
     if(!b[0])
@@ -2154,6 +2208,233 @@ bool U6ObjListBridge::actor_dies(Actor *actor, bool dismounted)
             { snprintf(b, sizeof(b), "death: slime %d frame not taken by nuvie", i); stop(b); return true; }
     }
     return true;
+}
+
+namespace {
+bool sleep_free_chain(const U6ObjList::Mem &m, std::set<int> &out)
+{
+    for(int a=m.actor_free; a>=0; a=m.nxt[a])
+        if(a>=0x100 || !out.insert(a).second) return false;
+    return out.size()==(size_t)m.actor_free_n;
+}
+}
+
+// [U6 orig] Each 2B5A4 prefix is checked before actual mutations. Do not infer complete spill/word metadata merely
+// from a successful model run: compare it to the actual object/ownership graph and the before/after record tables.
+bool U6ObjListBridge::sleep_prepare(const U6ObjList::Mem &trial, const U6Death::State &s, int actor,
+                                  std::set<int> &push, std::set<Obj *> &detach)
+{
+    std::set<int> before_free, after_free, deleted, created, relocated, assigned;
+    if(!sleep_free_chain(*m,before_free) || !sleep_free_chain(trial,after_free))
+        { stop("sleep: invalid actor free chain"); return false; }
+    for(std::set<int>::iterator i=after_free.begin(); i!=after_free.end(); ++i)
+        if(!before_free.count(*i)) push.insert(*i);
+    if(s.complex) { stop("sleep: unlisted child/body spill"); return false; }
+    for(size_t i=0;i<s.acts.size();++i)
+    {
+        const U6Combat::Act &a=s.acts[i];
+        if(a.r<0 || a.r>=U6ObjList::N) { stop("sleep: invalid act record"); return false; }
+        if(a.kind==U6Combat::ACT_DEL) deleted.insert(a.r);
+        else if(a.kind==U6Combat::ACT_CREATE) created.insert(a.r);
+        else if(a.kind==U6Combat::ACT_RELOC) relocated.insert(a.r);
+        else if(a.kind==U6Death::ACT_WORD || a.kind==U6Switch::ACT_OBJW) assigned.insert(a.r);
+        else { stop("sleep: unsupported prefix act"); return false; }
+    }
+    for(size_t e=0;e<trial.events.size();++e)
+        if(trial.events[e].kind!='D' || trial.events[e].recs.empty() || !deleted.count(trial.events[e].recs[0]))
+            { stop("sleep: unlisted structural event"); return false; }
+    for(int r=0;r<U6ObjList::N;++r)
+    {
+        bool moved=memcmp(m->pos+3*r,trial.pos+3*r,3)!=0;
+        bool changed=m->objw[r]!=trial.objw[r];
+        if(moved && !created.count(r) && !deleted.count(r) && !relocated.count(r))
+            { stop("sleep: relocation missing from prefix"); return false; }
+        if(changed && trial.objw[r] && !created.count(r) && !assigned.count(r))
+            { stop("sleep: word write missing from prefix"); return false; }
+        if(!deleted.count(r) && !relocated.count(r) && !assigned.count(r)) continue;
+        if(r<0x100)
+        {
+            Actor *a=Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+            if(!a || relocated.count(r)) { stop("sleep: unsupported actor relocation"); return false; }
+            if(deleted.count(r) && (m->X(r)!=a->get_x() || m->Y(r)!=a->get_y() || m->Z(r)!=a->get_z()))
+                { stop("sleep: deleted actor differs from numeric model slot"); return false; }
+            if(deleted.count(r))
+            {
+                std::set<Obj *> model_children, actual_children;
+                for(int c=m->nxt[r];c>=0 && (m->flags[c]&0x18) && m->is_desc(r,c);c=m->nxt[c])
+                    if(m->parent(c)==r)
+                    {
+                        if(!rec_obj[c] || !relocated.count(c)) { stop("sleep: unlisted actor child"); return false; }
+                        model_children.insert(rec_obj[c]);
+                    }
+                U6LList *inv=a->get_inventory_list();
+                for(U6Link *k=inv?inv->start():NULL;k;k=k->next) actual_children.insert((Obj *)k->data);
+                if(model_children!=actual_children) { stop("sleep: actor inventory ownership differs"); return false; }
+                for(int k=0;k<ACTOR_MAX_READIED_OBJECTS;++k)
+                    if(a->inventory_get_readied_object(k) && !actual_children.count(a->inventory_get_readied_object(k)))
+                        { stop("sleep: readied object outside inventory"); return false; }
+            }
+            continue;
+        }
+        Obj *o=rec_obj[r];
+        if(!o || destroyed_bound.count(o) || obj_record(o)!=r || u6_objw(o)!=m->objw[r])
+            { stop("sleep: selected object payload/binding differs"); return false; }
+        if(deleted.count(r) && o->container && o->container->start())
+            { stop("sleep: deleting a body with children is not translated"); return false; }
+        int state=m->flags[r]&0x18;
+        if(!state)
+        {
+            if(!o->is_on_map() || m->X(r)!=o->x || m->Y(r)!=o->y || m->Z(r)!=o->z)
+                { stop("sleep: selected map object differs"); return false; }
+        }
+        else
+        {
+            int p=m->parent(r);
+            if(p<0 || p>=U6ObjList::N) { stop("sleep: invalid child parent"); return false; }
+            if(p<0x100)
+            {
+                Actor *holder=o->get_actor_holding_obj();
+                if(!holder || holder->get_actor_num()!=p || o->is_in_container())
+                    { stop("sleep: direct actor child ownership differs"); return false; }
+            }
+            else if(o->get_container_obj()!=rec_obj[p])
+                { stop("sleep: container child ownership differs"); return false; }
+        }
+        // The original relocation preserves the payload bits and the entire subtree. Reject hidden/unbound children.
+        if(!object_damage_children(*m,r))
+            { stop("sleep: actual/model child subtree differs"); return false; }
+        std::vector<int> subtree(1,r);
+        while(!subtree.empty())
+        {
+            int c=subtree.back(); subtree.pop_back();
+            Obj *child=rec_obj[c];
+            if(!child || destroyed_bound.count(child) || obj_record(child)!=c || u6_objw(child)!=m->objw[c]
+               || u6_qword(child)!=m->qty[c] || ((child->status^m->flags[c])&0x21))
+                { stop("sleep: child subtree payload differs"); return false; }
+            if(c!=r && child->get_container_obj()!=rec_obj[m->parent(c)])
+                { stop("sleep: child subtree parent pointer differs"); return false; }
+            for(U6Link *k=child->container?child->container->start():NULL;k;k=k->next)
+                subtree.push_back(obj_record((Obj *)k->data));
+        }
+    }
+    ActorManager *am=Game::get_game()->get_actor_manager();
+    for(int n=0;n<0x100;++n)
+    {
+        Actor *a=am->get_actor((uint8)n);
+        std::list<Obj *> *parts=a?a->get_surrounding_obj_list():NULL;
+        std::set<Obj *> seen;
+        for(std::list<Obj *>::iterator k=parts?parts->begin():std::list<Obj *>::iterator();parts && k!=parts->end();++k)
+        {
+            Obj *o=*k; int r=obj_record(o);
+            if(!o || !seen.insert(o).second) { stop("sleep: duplicate/null body ownership"); return false; }
+            if(r>=0 && deleted.count(r))
+            {
+                if(n!=actor || detach.count(o)) { stop("sleep: another actor owns a selected body"); return false; }
+                detach.insert(o);
+            }
+            else if(deleted.count(n)) { stop("sleep: actor release would abandon a body"); return false; }
+        }
+    }
+    if(push.size()!=(size_t)(trial.actor_free_n-m->actor_free_n))
+        { stop("sleep: unexpected actor free-chain transition"); return false; }
+    return true;
+}
+
+bool U6ObjListBridge::actor_sleep_look(Actor *actor, bool dismounted, int captured_dead)
+{
+    if(!shadow || !actor) return false;
+    unsigned gen=model_generation;
+    door_flush(); // txn_begin must not introduce a door mutation after the phase's validation.
+    if(!shadow || gen!=model_generation) return false;
+    if(cmd_on || !txns.empty() || !m->events.empty()) { stop("sleep: inside another list operation"); return false; }
+    int a=actor->get_actor_num(), reply=0;
+    U6Death::Look cursor(a,dismounted,captured_dead);
+    ActorManager *am=Game::get_game()->get_actor_manager();
+    for(;;)
+    {
+        if(!shadow || gen!=model_generation) return false;
+        sync_payload();
+        uint8 hp[0x100],wt[0x100],mf[0x100],bo[0x200],old_bo[0x200];
+        for(int i=0;i<0x100;++i)
+        {
+            Actor *ac=am->get_actor((uint8)i);
+            hp[i]=ac->get_hp(); wt[i]=ac->get_worktype(); mf[i]=ac->get_movement_flags();
+            uint16 saved=ac->get_u6_saved_word(); bo[2*i]=saved&0xFF; bo[2*i+1]=saved>>8;
+            m->astat[i]=ac->u6_status_byte();
+        }
+        memcpy(old_bo,bo,sizeof(bo));
+        uint16 cx,cy; Game::get_game()->get_map_window()->u6_effect_centre(cx,cy);
+        m->level=Game::get_game()->get_player()->get_actor()->get_z(); m->ctr_x=cx; m->ctr_y=cy;
+        U6ObjList::Mem trial(*m);
+        trial.move_flags=mf; trial.tile_damage=NULL; trial.tile_damage_ctx=NULL;
+        U6Death::State s; s.m=&trial; s.base_obj=bo; s.hp=hp; s.wt=wt; s.move_flags=mf;
+        s.z=trial.level; s.cx=cx; s.cy=cy; s.d2a48=screen_exchange;
+        U6Death::Look next(cursor);
+        U6Death::LookRequest q=next.next(s,reply);
+        // The second dragon deletion is a defined original failed predecessor search; it does not push twice.
+        if(trial.pred_fail==m->pred_fail+1 && (captured_dead&0x10) && trial.objw[a]==0
+           && m->objw[a]==0 && trial.actor_free_n==m->actor_free_n) trial.pred_fail=m->pred_fail;
+        if(trial.uninit!=m->uninit || trial.hang!=m->hang || trial.ub_events!=m->ub_events || trial.pred_fail!=m->pred_fail)
+            { stop("sleep: undefined model prefix"); return false; }
+        std::set<int> push; std::set<Obj *> detach;
+        if(!sleep_prepare(trial,s,a,push,detach)) return false;
+        // No external code runs between this preflight and the end of this prefix's command transaction.
+        *m=trial; m->move_flags=NULL; m->tile_damage=NULL; m->tile_damage_ctx=NULL;
+        actor=am->get_actor((uint8)a);
+        std::list<Obj *> *parts=actor->get_surrounding_obj_list();
+        for(std::set<Obj *>::iterator i=detach.begin();i!=detach.end();++i)
+        {
+            if(parts) parts->remove(*i);
+            (*i)->set_actor_obj(false);
+        }
+        for(int i=0;i<0x100;++i)
+            if(bo[2*i]!=old_bo[2*i] || bo[2*i+1]!=old_bo[2*i+1])
+                am->get_actor((uint8)i)->u6_set_saved_word(bo[2*i] | (bo[2*i+1]<<8));
+        screen_exchange=s.d2a48;
+        attack_apply(s.acts,"sleep",false,true,&push);
+        if(!shadow || gen!=model_generation) return false;
+        cursor=next; reply=0;
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr,"U6OBJLIST sleep boundary: actor %d request %d status %02x word %04x pending %d exchange %d\n",
+                    a,q.kind,am->get_actor((uint8)a)->u6_status_byte(),m->objw[a],m->dat17b0,screen_exchange);
+        if(q.kind==U6Death::LookRequest::DONE) return true;
+        switch(q.kind)
+        {
+        case U6Death::LookRequest::OTHER_PART:
+        {
+            FaceCallbacks cb; U6Facing::State fs; uint8 st[0x100],fm[0x100]; uint16_t f17a3=0; uint8_t f033c=0;
+            memcpy(st,m->astat,sizeof(st)); memset(fm,0,sizeof(fm));
+            fs.ol=m; fs.tf1=&tf[0]; fs.tf2=&tf[0x800]; fs.base=&basetile[0]; fs.status=st; fs.move_flags=fm;
+            fs.f17a3=&f17a3; fs.f033c=&f033c; fs.cz=m->level; fs.cb=&cb; fs.uninit=0;
+            U6Facing::Facing face(fs); reply=face.other_part(q.a);
+            if(reply<0x100 || fs.uninit) { stop("sleep: missing horse rear allocator case not translated"); return false; }
+            break;
+        }
+        case U6Death::LookRequest::SPAWN:
+        {
+            int slot=am->u6_next_free_actor();
+            if(m->actor_free_n==0)
+            {
+                if(slot>=0) { stop("sleep: constructor free chain differs"); return false; }
+                break; // original 363E9 returns -1; 2B5A4 continues without testing that return value
+            }
+            Actor *free=slot>=0?am->get_actor((uint8)slot):NULL;
+            bool ready=free && slot==m->actor_free && free->get_obj_n()==0 && !free->get_surrounding_obj_list()
+                       && (!free->get_inventory_list() || !free->get_inventory_list()->start());
+            for(int i=0;free && i<ACTOR_MAX_READIED_OBJECTS;++i) if(free->inventory_get_readied_object(i)) ready=false;
+            if(!ready) { stop("sleep: constructor slot ownership differs"); return false; }
+            Actor *made=NULL;
+            am->create_temp_actor(q.d,0,q.c,q.b,q.a,ACTOR_ALIGNMENT_NEUTRAL,8,&made);
+            if(!made && shadow) { stop("sleep: original constructor allocation unexpectedly failed"); return false; }
+            break;
+        }
+        case U6Death::LookRequest::SCREEN: Game::get_game()->get_map_window()->u6_effect_screen(q.a); break;
+        case U6Death::LookRequest::RENDER: Game::get_game()->get_gui()->force_full_redraw(); break;
+        case U6Death::LookRequest::RANDOM: reply=NUVIE_RAND()%3; break;
+        default: stop("sleep: unexpected dismount request after typed dismount"); return false;
+        }
+        if(!shadow || gen!=model_generation) return false;
+    }
 }
 
 // ---- plan 103c: the resurrection routine 0x1890C -----------------------------------------------------------------

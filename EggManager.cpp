@@ -109,6 +109,14 @@ void EggManager::add_egg(Obj *egg_obj)
 }
 
 
+void EggManager::ensure_egg(Obj *egg_obj)
+{
+ if(!egg_obj) return;
+ for(std::list<Egg *>::iterator i=egg_list.begin();i!=egg_list.end();++i)
+   if((*i)->obj==egg_obj) return;
+ add_egg(egg_obj);
+}
+
 void EggManager::remove_egg(Obj *egg_obj, bool keep_obj)
 {
  std::list<Egg *>::iterator egg_iter;

@@ -51,6 +51,8 @@ public:
     void sync_payload();
     void actor_word_written(Actor *a); // explicit original word write, including record 0 / a restored zero word
     void actor_hit_result(Actor *a, bool wrote_word, int pending);
+    int effect_exchange() const { return screen_exchange; }
+    void effect_exchange(int n) { screen_exchange = n & 0xFFFF; } // ds:2A48, consumed by screen(1)
     int effect_pending() const { return shadow ? m->dat17b0 : 0; }
     unsigned generation() const { return model_generation; }
     void effect_begin() { ++effect_depth; }
@@ -134,6 +136,7 @@ public:
     // [U6 orig] plan 100: 0x2B5A4 + 0x1AFFA for a dead actor (the death look, blood, the corpse with the actor's things,
     // the record to level 0xF or deleted); false: no shadow or not decided (nothing changed, the caller applies its rules)
     bool actor_dies(Actor *actor, bool dismounted = false);   // dismounted: 0x34C80 already made (plan 108b)
+    bool actor_sleep_look(Actor *actor, bool dismounted, int captured_dead); // 2B5A4 only, no 1AFFA/HP/party policy
     // [U6 orig] plan 102a: the facing 0x263D4 (pathfinder/U6Facing.h) decided on the model. 0: not handled (nothing changed,
     // the caller keeps its old rule); 1: decided - the body objects are moved / re-framed here and *frame / *move_flags are
     // the actor's new values, which the caller sets before actor_face_check (also when the shadow stopped meanwhile)
@@ -259,10 +262,13 @@ public:
 
 private:
     U6ObjListBridge();
+    bool sleep_prepare(const U6ObjList::Mem &trial, const U6Death::State &s, int actor,
+                       std::set<int> &push, std::set<Obj *> &detach);
     void bind_events();
     void dump(const char *tag);
 
     U6ObjList::Mem *m;
+    int screen_exchange;
     bool capture_on, shadow;
     int cur_blk;
     std::string reason;
@@ -306,7 +312,8 @@ private:
     bool model_deleted_since(size_t ev0, int r) const;
     std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record
     bool attack_check_payload(int a);
-    void attack_apply(const std::vector<U6Combat::Act> &acts, const char *what, bool res = false, bool empty_del = false);
+    void attack_apply(const std::vector<U6Combat::Act> &acts, const char *what, bool res = false, bool empty_del = false,
+                      const std::set<int> *sleep_push = NULL);
     bool object_damage_children(U6ObjList::Mem &state, int r);
     bool object_damage_plan(U6ObjList::Mem &state, int r, std::vector<U6Combat::Act> &acts);
     // plan 103c: the resurrection's actor values (inputs as given to the core, outputs after it) for the actor pass

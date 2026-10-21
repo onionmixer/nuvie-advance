@@ -346,6 +346,7 @@ class Actor
  uint16 get_frame_n() { return(frame_n); }
  uint16 get_old_frame_n() { return(old_frame_n); }
  uint16 get_u6_saved_word() const { return u6_saved_word; }
+ void u6_set_saved_word(uint16 word) { u6_saved_word = word; } // original 2B60B writer, not a native base-type setter
  uint16 get_x() { return(x); }
  uint16 get_y() { return(y); }
  uint8  get_z() { return(z); }

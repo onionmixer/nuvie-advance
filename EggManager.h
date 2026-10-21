@@ -62,6 +62,7 @@ class EggManager
  void clean(bool keep_obj=true);
 
  void add_egg(Obj *egg);
+ void ensure_egg(Obj *egg); // raw sleep spill: loaded inventory eggs may already be registered
  void remove_egg(Obj *egg, bool keep_egg=true);
  void set_egg_visibility(bool show_eggs);
  bool spawn_egg(Obj *egg, uint8 hatch_probability);

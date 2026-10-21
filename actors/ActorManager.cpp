@@ -23,6 +23,7 @@
 #include <cassert>
 #include <sstream>
 #include <cstdlib>
+#include <algorithm>
 #include "nuvieDefs.h"
 #include "U6misc.h"
 #include "Configuration.h"
@@ -1028,6 +1029,22 @@ bool ActorManager::u6_discard_dismount_horse(Actor *a)
  a->obj_n = 0;
  a->frame_n = 0;
  a->hide(); // 0x1AC65 leaves WT/MPTS/status/HP/position/statistics/raw saved word intact
+ return true;
+}
+
+// [U6 orig] 1AC65: unlike clear_actor, freeing a record does not reset its WT/HP/MPTS/status/XYZ/raw payload.
+// The caller has verified the original free-chain transition and detached/deleted exactly the selected bodies.
+bool ActorManager::u6_release_look_actor(Actor *a)
+{
+ if(!a || Game::get_game()->get_game_type() != NUVIE_GAME_U6 || a->get_surrounding_obj_list()
+    || (a->get_inventory_list() && a->get_inventory_list()->start())
+    || std::find(u6_temp_free.begin(), u6_temp_free.end(), a->id_n) != u6_temp_free.end()) return false;
+ for(int i=0; i<ACTOR_MAX_READIED_OBJECTS; ++i)
+   if(a->inventory_get_readied_object(i)) return false;
+ U6ObjListBridge::get()->hook_actor_free();
+ u6_temp_free.push_front(a->id_n); // original deletion can free a fixed actor or record 0 too
+ a->obj_n = 0; a->frame_n = 0;
+ a->hide();
  return true;
 }
 
