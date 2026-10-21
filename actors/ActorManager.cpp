@@ -803,14 +803,17 @@ void ActorManager::twitchActors()
  if(Game::get_game()->anims_paused())
   return;
 
- // [U6 orig] 0x12023 runs once next to each tile animation step (nuvie calls this right after TileManager::update,
- // without a time stop): with the shadow list the model's idle animation replaces the twitching, around the selected
- // party member (ds:2C56 / ds:2C58; Wizard Eye moves that centre in the original - not here). Plan 102c.
+ // [U6 orig] 0x12023: the active bridge owns both tile and actor animation at the persistent idle counter.
+ // Use the shared ds:2C56/2C58 centre, including Wizard Eye's viewport centre (109i-7).
  if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
  {
-  Actor *p = Game::get_game()->get_player()->get_actor();
-  if(p && U6ObjListBridge::get()->idle_step(p->get_x(), p->get_y()))
-   return;
+  Actor *p=Game::get_game()->get_player()->get_actor();
+  if(p)
+  {
+   uint16 cx,cy;
+   Game::get_game()->get_map_window()->u6_effect_centre(cx,cy);
+   if(U6ObjListBridge::get()->idle_step(cx,cy)) return;
+  }
  }
 
  for(i=0;i<ACTORMANAGER_MAX_ACTORS;i++)

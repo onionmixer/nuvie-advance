@@ -23,6 +23,7 @@
 #include "Party.h"
 #include "Player.h"
 #include "GameClock.h"
+#include "TileManager.h"
 #include "MapWindow.h"
 #include "U6Resurrect.h"
 #include "U6Door.h"
@@ -43,6 +44,7 @@
 #include "EggManager.h"
 #include <algorithm>
 #include <list>
+#include <memory>
 
 U6ObjListBridge *U6ObjListBridge::get()
 {
@@ -52,16 +54,17 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
 
 void U6ObjListBridge::reset()
 {
+    if(shadow && m) inactive_pending = m->dat17b0; // only the live model is authoritative
     shadow = false; capture_on = false; cur_blk = -1; updates = 0;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
-    screen_exchange = 0;
+    // ds:0338/033E/2A48 are process state, not object-list generation state.
     hm_rider = NULL; hm_body = -1; hm_old_body = NULL; hm_destroyed.clear();
     hd_horse = -1; hd_body = -1; hd_no_room = false;
     cmd_on = false; cmd_destroyed.clear();
@@ -85,6 +88,7 @@ void U6ObjListBridge::stop(const std::string &why)
     door_pending = -1;
     if(!shadow)
         return;
+    inactive_pending = m->dat17b0;
     shadow = false;
     reason = why;
     DEBUG(0, LEVEL_INFORMATIONAL, "U6ObjListBridge: compatibility mode from now on: %s\n", why.c_str());
@@ -899,7 +903,9 @@ void U6ObjListBridge::actor_word_written(Actor *a)
 
 void U6ObjListBridge::actor_hit_result(Actor *a, bool wrote_word, int pending)
 {
-    if(!shadow || !a) return;
+    if(!a) return;
+    inactive_pending = pending & 0xFFFF;
+    if(!shadow) return;
     if(wrote_word) actor_word_written(a); // an awake record 0 must keep its original unused word
     m->astat[a->get_actor_num()] = a->u6_status_byte();
     m->dat17b0 = pending;
@@ -5282,14 +5288,51 @@ namespace {
 struct IdleCallbacks : public U6Idle::Callbacks
 {
     FaceCallbacks fc;
-    int random(int a, int b) { return fc.random(a, b); }
-    void redraw() {}                                     // nuvie redraws the map every frame
+    int random(int a, int b)
+    {
+        if(getenv("U6_IDLE_RNG_TRACE"))
+        {
+            TileManager *tm=Game::get_game()->get_tile_manager();
+            unsigned tile=tm->get_number_of_animations() ? tm->get_tile_index(tm->get_anim_tile(0)) : 0xFFFF;
+            fprintf(stderr,"U6OBJLIST idle-rng counter=%u tile=%u high=%d low=%d\n",
+                    (unsigned)U6ObjListBridge::get()->effect_idle_counter(),tile,a,b);
+        }
+        return fc.random(a,b);
+    }
+    void redraw() {}                                     // logical renderer is the next 109i stage
 };
 }
 
-/* [U6 orig] 0x12023 (plan 102c): the model decides with nuvie's words (sync_payload), status bytes (ds:9FAB),
- * movement flags (ds:4D4C) and worktypes (ds:3544), ds:033E = 1; the caller has excluded a time stop (ds:2C6A). Every
- * change is checked before nuvie is touched: no position or list change, an actor word written only by its own rule,
+// Native pause refreshes its current mapping/hour; an explicit effect/transaction freezes ambient tile work.
+void U6ObjListBridge::selftest_idle_query(std::vector<uint32> &out) const
+{
+    if(!getenv("U6_SELFTEST") || !shadow) return;
+    out.push_back(m->it_cur); out.push_back(m->it_second); out.push_back(m->dat0658); out.push_back(m->it_key);
+    out.push_back(m->a_cur); out.push_back(m->a_stop);
+    for(int i=0; i<4; ++i) out.push_back(m->a_box[i]);
+    out.push_back(m->bdd8); out.push_back(m->it_flags2!=NULL); out.push_back(m->it_base!=NULL);
+}
+
+void U6ObjListBridge::selftest_idle_query_seed(int x, int y)
+{
+    if(getenv("U6_SELFTEST") && shadow) m->first_at(m->level,y,x,&tf[0x800],&basetile[0]);
+}
+
+bool U6ObjListBridge::tiles_before_idle()
+{
+    if(effect_depth) return true;
+    if(!shadow) return false;
+    if(cmd_on || !txns.empty()) return true;
+    if(Game::get_game()->anims_paused()
+       && !Game::get_game()->get_tile_manager()->u6_update_at_counter(idle_counter))
+        stop("idle: invalid paused animation tile mapping");
+    return true;
+}
+
+/* [U6 orig] 0x12023 (109i-7): persistent 0338/033E and the actual time-stop byte. The model decides with
+ * nuvie's words/status/movement flags/worktypes. Body preflight uses a discarded query copy, then idle uses a fresh
+ * execution copy so queries behind untaken RNG gates do not leak into the live model. Every
+ * actor/body word change is checked before it is applied: no position or list change, an actor word written only by its own rule,
  * a body record written only by the rule of the actor whose body object it is (the original finds parts by square,
  * type and frame: overlapping same-type monsters stop the shadow). Then the words, movement flags and body frames
  * are put on nuvie and compared. */
@@ -5303,6 +5346,7 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
     if(cmd_on || !txns.empty())
         return true;
     sync_payload();
+    if(!shadow) return true;
     ActorManager *am = Game::get_game()->get_actor_manager();
     uint8 status[0x100], mf[0x100], mf0[0x100], wt[0x100];
     for(int i = 0; i < 0x100; i++)
@@ -5312,25 +5356,96 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
         mf[i] = o ? o->get_movement_flags() : 0;
         wt[i] = o ? o->get_worktype() : 0;
     }
+    const uint8 time_stop = Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP);
+    if(!time_stop && idle_enable)
+    {
+        std::unique_ptr<U6ObjList::Mem> probe(new U6ObjList::Mem(*m));
+        U6Facing::State ps;
+        uint16_t p17a3=0; uint8_t p033c=0; FaceCallbacks pcb;
+        ps.ol=probe.get(); ps.tf1=&tf[0]; ps.tf2=&tf[0x800]; ps.base=&basetile[0];
+        ps.move_flags=mf; ps.status=status;
+        ps.f17a3=&p17a3; ps.f033c=&p033c; ps.cz=m->level; ps.cb=&pcb; ps.uninit=0;
+        U6Facing::Facing pf(ps);
+        std::map<Obj *,int> body_owner;
+        std::set<Obj *> shared_body;
+        for(int a=0; a<0x100; ++a)
+        {
+            Actor *o=am->get_actor((uint8)a);
+            std::list<Obj *> *parts=o ? o->get_surrounding_obj_list() : NULL;
+            if(!parts) continue;
+            for(std::list<Obj *>::iterator i=parts->begin(); i!=parts->end(); ++i)
+                if(body_owner.find(*i)!=body_owner.end()) shared_body.insert(*i);
+                else body_owner[*i]=a;
+        }
+        bool valid=true;
+        for(int a=0; a<0x100 && valid; ++a)
+        {
+            if(!probe->objw[a] || probe->Z(a)!=m->level || (status[a]&0x16)
+               || U6Idle::abs16(probe->X(a)-cx)>=6 || U6Idle::abs16(probe->Y(a)-cy)>=6) continue;
+            Actor *owner=am->get_actor((uint8)a);
+            if(!owner || !owner->get_obj_n()) { stop("idle preflight: an animated actor slot is empty"); return true; }
+            std::vector<int> bodies;
+            int t=probe->objw[a]&0x3FF;
+            if(t==0x176)
+            {
+                for(int k=0; k<8; ++k)
+                {
+                    int c=probe->first_at(probe->level,(probe->Y(a)+U6ObjList::DS_1A2[8+k])&0xFFFF,
+                                         (probe->X(a)+U6ObjList::DS_1A2[k])&0xFFFF,&tf[0x800],&basetile[0]);
+                    while(U6Idle::s16(c)>=0)
+                    {
+                        if((probe->objw[c]&0x3FF)==0x1A9 && (probe->objw[c]>>12)==k) { bodies.push_back(c); break; }
+                        c=probe->next_at();
+                    }
+                }
+            }
+            else if(t==0x19B)
+                for(int k=0; k<8; k+=2) bodies.push_back(probe->dragon_find(probe->objw[a]>>10,k,probe->level,probe->Y(a),probe->X(a)));
+            else if(t==0x15C || t==0x15D || t==0x15E || t==0x156 || t==0x166 || t==0x169 || t>=0x1AA || t==0x15F || t==0x15A)
+                bodies.push_back(pf.other_part(a));
+            for(size_t k=0; k<bodies.size(); ++k)
+            {
+                int c=bodies[k];
+                if(U6Idle::s16(c)<0 || c==a) continue;
+                Obj *o=c>=0x100 && c<U6ObjList::N ? rec_obj[c] : NULL;
+                if(!o || obj_record(o)!=c || shared_body.count(o) || body_owner.find(o)==body_owner.end()
+                   || body_owner[o]!=a || !u6ol_in_list(owner->get_surrounding_obj_list(),o)
+                   || u6_objw(o)!=probe->objw[c] || o->x!=probe->X(c) || o->y!=probe->Y(c) || o->z!=probe->Z(c))
+                { valid=false; break; }
+            }
+        }
+        if(!valid || probe->uninit || probe->pred_fail || probe->hang || ps.uninit)
+        { stop("idle preflight: a queried body is not the actor's bound body"); return true; }
+    }
+    const uint16 counter_before=idle_counter;
+    if(!time_stop)
+    {
+        uint16 next=(uint16)(counter_before+1);
+        if(!Game::get_game()->get_tile_manager()->u6_update_at_counter(next))
+            { stop("idle: invalid animation tile mapping before RNG"); return true; }
+        idle_counter=next; // original counter/tile prefix precedes every actor RNG draw
+    }
+    // Discard all preflight query scratch. Only queries actually taken by idle may become live state.
+    std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(*m));
     memcpy(mf0, mf, sizeof(mf));
-    std::vector<uint16> w0(m->objw, m->objw + U6ObjList::N);
-    std::vector<uint8> p0(m->pos, m->pos + 3 * U6ObjList::N);
+    std::vector<uint16> w0(trial->objw, trial->objw + U6ObjList::N);
+    std::vector<uint8> p0(trial->pos, trial->pos + 3 * U6ObjList::N);
     uint16_t f17a3 = 0;
     uint8_t f033c = 0;
     IdleCallbacks icb;
     U6Facing::State fs;
-    fs.ol = m; fs.tf1 = &tf[0]; fs.tf2 = &tf[0x800]; fs.base = &basetile[0]; fs.move_flags = mf; fs.status = status;
-    fs.f17a3 = &f17a3; fs.f033c = &f033c; fs.cz = m->level; fs.cb = &icb.fc; fs.uninit = 0;
+    fs.ol = trial.get(); fs.tf1 = &tf[0]; fs.tf2 = &tf[0x800]; fs.base = &basetile[0]; fs.move_flags = mf; fs.status = status;
+    fs.f17a3 = &f17a3; fs.f033c = &f033c; fs.cz = trial->level; fs.cb = &icb.fc; fs.uninit = 0;
     U6Facing::Facing face(fs);
     U6Idle::State is;
-    is.ol = m; is.face = &face; is.move_flags = mf; is.status = status; is.wt = wt; is.time_stop = 0;
-    is.d0338 = 0; is.d033e = 1; is.cx = cx; is.cy = cy; is.cz = m->level; is.cb = &icb; is.uninit = 0;
-    size_t ev0 = m->events.size();
+    is.ol = trial.get(); is.face = &face; is.move_flags = mf; is.status = status; is.wt = wt; is.time_stop = time_stop;
+    is.d0338 = counter_before; is.d033e = idle_enable; is.cx = cx; is.cy = cy; is.cz = trial->level; is.cb = &icb; is.uninit = 0;
+    size_t ev0 = trial->events.size();
     U6Idle::idle(is);
     char b[200];
-    if(model_broken() || is.uninit || fs.uninit)
+    if(trial->uninit || trial->pred_fail || trial->hang || trial->ub_events || is.uninit || fs.uninit)
         { stop("idle: undefined behaviour in the model"); return true; }
-    if(m->events.size() != ev0 || memcmp(m->pos, &p0[0], 3 * U6ObjList::N) != 0)
+    if(trial->events.size() != ev0 || memcmp(trial->pos, &p0[0], 3 * U6ObjList::N) != 0)
         { stop("idle: the model changed a position or the list"); return true; }
     std::map<int, std::set<int> > by;                    // record -> the actors whose rules wrote it
     for(size_t i = 0; i < is.writes.size(); i++)
@@ -5349,33 +5464,36 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
                     { snprintf(b, sizeof(b), "idle: actor %d's word written by the rule of %d", r, a); stop(b); return true; }
             }
             else if(!owner || !rec_obj[r] || !u6ol_in_list(owner->get_surrounding_obj_list(), rec_obj[r]))
-                { snprintf(b, sizeof(b), "idle: record %d (type %x) written by the rule of actor %d is not its body object", r, m->objw[r] & 0x3FF, a); stop(b); return true; }
+                { snprintf(b, sizeof(b), "idle: record %d (type %x) written by the rule of actor %d is not its body object", r, trial->objw[r] & 0x3FF, a); stop(b); return true; }
         }
     }
     std::vector<int> touched;
     for(int r = 0; r < U6ObjList::N; r++)
     {
-        if(m->objw[r] == w0[r])
+        if(trial->objw[r] == w0[r])
             continue;
-        if(by.find(r) == by.end() || (r >= 0x100 && rec_obj[r]->obj_n != (m->objw[r] & 0x3FF)))
+        if(by.find(r) == by.end() || (r >= 0x100 && rec_obj[r]->obj_n != (trial->objw[r] & 0x3FF)))
             { snprintf(b, sizeof(b), "idle: record %d changed outside the rules' writes or changed type", r); stop(b); return true; }
         touched.push_back(r);
     }
     for(int i = 0; i < 0x100; i++)
         if(mf[i] != mf0[i] && (!am->get_actor((uint8)i) || am->get_actor((uint8)i)->get_obj_n() == 0))
             { stop("idle: movement flags of an empty actor slot"); return true; }
+    if(is.d0338!=idle_counter) { stop("idle: counter differs from the applied tile prefix"); return true; }
+    idle_enable=is.d033e;
+    *m=*trial; // validated pure word/query phase, no GUI callback has run
     for(size_t k = 0; k < touched.size(); k++)
     {
         int r = touched[k];
         if(r < 0x100)
         {
             U6Actor *o = static_cast<U6Actor *>(am->get_actor((uint8)r));
-            if((m->objw[r] & 0x3FF) != o->get_obj_n())
-                o->u6_set_type_keep_frame(m->objw[r] & 0x3FF);   // [U6 orig] 0x181 <-> 0x187
-            o->u6_take_frame(m->objw[r] >> 10);
+            if((trial->objw[r] & 0x3FF) != o->get_obj_n())
+                o->u6_set_type_keep_frame(trial->objw[r] & 0x3FF);   // [U6 orig] 0x181 <-> 0x187
+            o->u6_take_frame(trial->objw[r] >> 10);
         }
         else
-            rec_obj[r]->frame_n = m->objw[r] >> 10;
+            rec_obj[r]->frame_n = trial->objw[r] >> 10;
     }
     for(int i = 0; i < 0x100; i++)
         if(mf[i] != mf0[i])
@@ -5384,8 +5502,8 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
     {
         int r = touched[k];
         int nw = r < 0x100 ? u6_objw_actor(am->get_actor((uint8)r)) : u6_objw(rec_obj[r]);
-        if(nw != m->objw[r])
-            { snprintf(b, sizeof(b), "idle: record %d word %x in the model, %x in nuvie", r, m->objw[r], nw); stop(b); return true; }
+        if(nw != trial->objw[r])
+            { snprintf(b, sizeof(b), "idle: record %d word %x in the model, %x in nuvie", r, trial->objw[r], nw); stop(b); return true; }
     }
     for(int i = 0; i < 0x100; i++)
         if(mf[i] != mf0[i] && am->get_actor((uint8)i)->get_movement_flags() != mf[i])

@@ -405,6 +405,31 @@ bool TileManager::tile_is_stackable(uint16 tile_num)
  return look->has_plural(tile_num); // luteijn: FIXME, doesn't take into account Zu Ylem, Silver Snake Venom, and possibly other stackables that don't have a plural defined.
 }
 
+// [U6 orig] 0x12035-1208B: the logical idle counter owns U6 animation mapping, including stopped entries.
+// This entry does not advance the counter; UI pause can refresh the current mapping/hour without an idle call.
+bool TileManager::u6_update_at_counter(uint16 counter)
+{
+ uint16 source[0x20];
+ if(game_type != NUVIE_GAME_U6 || animdata.number_of_tiles_to_animate > 0x20) return false;
+ for(uint16 i=0; i<animdata.number_of_tiles_to_animate; ++i)
+ {
+   uint16 c=animdata.loop[i] == 1 ? (uint16)~counter : counter;
+   uint16 f=0;
+   if(animdata.loop_count[i] != 0 && animdata.shift_values[i] < 16)
+     f=(c & animdata.and_masks[i]) >> animdata.shift_values[i];
+   unsigned from=animdata.first_anim_frame[i]+f;
+   if(animdata.tile_to_animate[i] >= 2048 || from >= 2048) return false;
+   source[i]=from;
+ }
+ for(uint16 i=0; i<animdata.number_of_tiles_to_animate; ++i)
+   tileindex[animdata.tile_to_animate[i]]=source[i];
+ // If the bridge later stops, the native fallback starts at the next phase, rather than its stale load counter.
+ game_counter=(uint16)(counter+1);
+ rgame_counter=(uint16)~game_counter;
+ update_timed_tiles(Game::get_game()->get_clock()->get_hour());
+ return true;
+}
+
 void TileManager::update()
 {
  uint16 i;

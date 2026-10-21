@@ -227,6 +227,7 @@ static int nscript_u6_test_player_step(lua_State *L);
 static int nscript_u6_selftest_settle_load(lua_State *L);
 static int nscript_u6_selftest_hit_rain(lua_State *L);
 static int nscript_u6_selftest_sleep_graph(lua_State *L);
+static int nscript_u6_selftest_effects(lua_State *L);
 static int nscript_u6_test_use_actor(lua_State *L);
 static int nscript_u6_test_use_key(lua_State *L);
 static int nscript_u6_test_window_open(lua_State *L);
@@ -886,6 +887,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_hit_rain");
       lua_pushcfunction(L, nscript_u6_selftest_sleep_graph);
       lua_setglobal(L, "u6_selftest_sleep_graph");
+      lua_pushcfunction(L, nscript_u6_selftest_effects);
+      lua_setglobal(L, "u6_selftest_effects");
       lua_pushcfunction(L, nscript_u6_selftest_move);
       lua_setglobal(L, "u6_selftest_move");
       lua_pushcfunction(L, nscript_u6_selftest_move_inv);
@@ -2920,6 +2923,128 @@ static int nscript_u6_selftest_hit_rain(lua_State *L)
 	else if(op == 2) game->update_once_display();
 	else return luaL_error(L,"unknown hit rain test operation");
 	return 0;
+}
+
+namespace {
+class U6IdleInputProbe : public GUI_Widget
+{
+public:
+    int seen, first, last; bool reset_model;
+    U6IdleInputProbe(bool r) : GUI_Widget(NULL,0,0,320,200), seen(0), first(-1), last(-1), reset_model(r) {}
+    GUI_status HandleEvent(const SDL_Event *) override
+    {
+        int value=U6ObjListBridge::get()->effect_idle_enable();
+        if(!seen) first=value;
+        last=value; ++seen;
+        if(reset_model) { U6ObjListBridge::get()->reset(); U6ObjListBridge::get()->effect_idle_state(111,7); reset_model=false; }
+        return GUI_YUM;
+    }
+    void Display(bool) override {}
+};
+}
+
+/* 109i-7 self-test only: observe the real idle/tile/poll entry points; no normal game API is added. */
+static int nscript_u6_selftest_effects(lua_State *L)
+{
+    Game *g=Game::get_game(); U6ObjListBridge *b=U6ObjListBridge::get();
+    if(!getenv("U6_SELFTEST") || g->get_game_type()!=NUVIE_GAME_U6) return 0;
+    const char *op=luaL_checkstring(L,1);
+    if(!strcmp(op,"state"))
+    {
+        if(lua_gettop(L)>1) b->effect_idle_state(luaL_checkinteger(L,2),luaL_checkinteger(L,3));
+        if(lua_gettop(L)>3) b->effect_exchange(luaL_checkinteger(L,4));
+        if(lua_gettop(L)>4) b->actor_hit_result(g->get_actor_manager()->get_actor(1),false,luaL_checkinteger(L,5));
+    }
+    else if(!strcmp(op,"seed-query"))
+        b->selftest_idle_query_seed(luaL_checkinteger(L,2),luaL_checkinteger(L,3));
+    else if(!strcmp(op,"step") || !strcmp(op,"depth") || !strcmp(op,"txn") || !strcmp(op,"badbody") || !strcmp(op,"sharedbody"))
+    {
+        Actor *a=NULL; std::list<Obj *> *parts=NULL, saved;
+        if(!strcmp(op,"badbody") || !strcmp(op,"sharedbody"))
+        {
+            int id=luaL_checkinteger(L,2); if(id<0 || id>255) return luaL_error(L,"bad idle actor");
+            a=g->get_actor_manager()->get_actor(id); parts=a ? a->get_surrounding_obj_list() : NULL;
+            if(!parts || parts->empty()) return luaL_error(L,"idle body fixture has no body");
+            if(!strcmp(op,"sharedbody"))
+            {
+                Obj *body=parts->front(); int other=luaL_checkinteger(L,3);
+                if(other<0 || other>255 || other==id) return luaL_error(L,"bad second idle actor");
+                Actor *o=g->get_actor_manager()->get_actor(other); parts=o ? o->get_surrounding_obj_list() : NULL;
+                if(!parts) return luaL_error(L,"second idle actor has no body list");
+                saved=*parts; parts->push_back(body);
+            }
+            else { saved=*parts; parts->pop_front(); }
+        }
+        bool depth=!strcmp(op,"depth"), txn=!strcmp(op,"txn");
+        if(depth) b->effect_begin();
+        if(txn) b->txn_begin(U6OL_COMMAND);
+        uint16 cx,cy; g->get_map_window()->u6_effect_centre(cx,cy);
+        b->tiles_before_idle(); b->idle_step(cx,cy);
+        if(depth) { b->effect_input_idle(); b->effect_end(); }
+        if(txn) b->txn_end();
+        if(parts) *parts=saved; // no GUI callback runs in the pure idle phase, including its refusal
+    }
+    else if(!strcmp(op,"native-step")) g->update_once(false);
+    else if(!strcmp(op,"hour-reference")) g->get_tile_manager()->update_timed_tiles(g->get_clock()->get_hour());
+    else if(!strcmp(op,"index")) g->get_tile_manager()->set_tile_index(luaL_checkinteger(L,2),luaL_checkinteger(L,3));
+    else if(!strcmp(op,"tiles"))
+    {
+        lua_pushboolean(L,g->get_tile_manager()->u6_update_at_counter(luaL_checkinteger(L,2))); return 1;
+    }
+    else if(!strcmp(op,"flag"))
+    {
+        g->get_tile_manager()->u6_set_anim_flag(luaL_checkinteger(L,2),luaL_checkinteger(L,3)); return 0;
+    }
+    else if(!strcmp(op,"pause"))
+    {
+        bool was=g->anims_paused(); g->pause_anims(); b->tiles_before_idle();
+        if(!was) g->unpause_anims();
+    }
+    else if(!strcmp(op,"stop")) b->hook_unsupported("109i-7 intentional self-test boundary");
+    else if(!strcmp(op,"reset")) b->reset();
+    else if(!strcmp(op,"input"))
+    {
+        int kind=luaL_checkinteger(L,2); bool reset=lua_toboolean(L,3); int entry=luaL_optinteger(L,4,0);
+        if(kind<0 || kind>5 || entry<0 || entry>3 || g->get_gui()->get_block_input()) return luaL_error(L,"bad/blocked input probe");
+        U6IdleInputProbe *probe=new U6IdleInputProbe(reset); GUI *gui=g->get_gui();
+        GUI_Widget *old=gui->get_locked_widget();
+        if(gui->AddWidget(probe)<0) { delete probe; return luaL_error(L,"input probe allocation failed"); }
+        gui->lock_input(probe);
+        SDL_Event ev; memset(&ev,0,sizeof(ev));
+        if(kind==1 || kind==2 || kind==4 || kind==5)
+        {
+            ev.type=SDL_KEYDOWN; ev.key.keysym.sym=kind==1 ? SDLK_F12 : SDLK_LSHIFT;
+            int n=kind>=4 ? 40 : 1;
+            for(int i=0;i<n;++i) SDL_PushEvent(&ev);
+            if(kind==5) { ev.key.keysym.sym=SDLK_F12; SDL_PushEvent(&ev); }
+        }
+        else if(kind==3) { ev.type=SDL_MOUSEBUTTONDOWN; ev.button.button=SDL_BUTTON_LEFT; SDL_PushEvent(&ev); }
+        bool was=g->anims_paused();
+        if(entry) g->pause_anims();
+        if(entry==3) b->effect_begin();
+        if(!entry) g->get_event()->update(); else g->update_once(entry!=2);
+        if(entry==3) b->effect_end();
+        if(entry && !was) g->unpause_anims();
+        gui->lock_input(old); gui->removeWidget(probe);
+        int seen=probe->seen,first=probe->first,last=probe->last; delete probe;
+        lua_pushinteger(L,seen); lua_pushinteger(L,first); lua_pushinteger(L,last); return 3;
+    }
+    else if(strcmp(op,"query")) return luaL_error(L,"unknown effects probe");
+    lua_newtable(L);
+    lua_pushinteger(L,b->effect_idle_counter()); lua_setfield(L,-2,"counter");
+    lua_pushinteger(L,b->effect_idle_enable()); lua_setfield(L,-2,"enable");
+    lua_pushinteger(L,b->effect_exchange()); lua_setfield(L,-2,"exchange");
+    lua_pushinteger(L,b->effect_pending()); lua_setfield(L,-2,"pending");
+    lua_pushboolean(L,b->active()); lua_setfield(L,-2,"active");
+    lua_pushinteger(L,g->get_tile_manager()->get_tile_index(861)); lua_setfield(L,-2,"sun");
+    lua_newtable(L); std::vector<uint32> query; b->selftest_idle_query(query);
+    for(size_t i=0;i<query.size();++i) { lua_pushnumber(L,query[i]); lua_rawseti(L,-2,i+1); }
+    lua_setfield(L,-2,"query");
+    lua_newtable(L); TileManager *tm=g->get_tile_manager();
+    for(int i=0;i<tm->get_number_of_animations();++i)
+    { lua_pushinteger(L,tm->get_tile_index(tm->get_anim_tile(i))); lua_rawseti(L,-2,i+1); }
+    lua_setfield(L,-2,"tiles");
+    return 1;
 }
 
 /* 109i-5 self-test only: inspect egg membership, or inject/restore an inconsistent actual ownership graph.

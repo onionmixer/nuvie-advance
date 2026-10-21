@@ -72,6 +72,7 @@
 #include "Utils.h"
 
 #include "Game.h"
+#include "U6ObjListBridge.h"
 
 Game *Game::game = NULL;
 
@@ -688,7 +689,8 @@ void Game::play()
      if(clock->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0)
      {
        palette->rotatePalette();
-       tile_manager->update();
+       if(game_type != NUVIE_GAME_U6 || !U6ObjListBridge::get()->tiles_before_idle())
+         tile_manager->update();
        actor_manager->twitchActors();
      }
      actor_manager->moveActors(); // update/move actors for this turn
@@ -727,6 +729,7 @@ void Game::update_once(bool process_gui_input, bool run_converse)
     if(cursor) cursor->clear(); // restore cursor area before GUI events
 
     event->update_timers();
+    if(process_gui_input) event->u6_idle_input_poll(); // real GUI input waits; discard-only animation pumps are not keyboard reads
 
     SDL_Event event;
     while(SDL_PollEvent(&event))
@@ -740,7 +743,8 @@ void Game::update_once(bool process_gui_input, bool run_converse)
     if(clock->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0)
     {
       palette->rotatePalette();
-      tile_manager->update();
+      if(game_type != NUVIE_GAME_U6 || !U6ObjListBridge::get()->tiles_before_idle())
+         tile_manager->update();
       actor_manager->twitchActors();
     }
     map_window->update();

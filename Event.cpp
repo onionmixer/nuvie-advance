@@ -190,12 +190,51 @@ void Event::update_timers() {
   game_time_queue->call_timers(clock->get_game_ticks());
 }
 
+// [U6 orig] 0x154AE/0x39C2C: keyboard-zero sets ds:033E before the later mouse handler.
+// Peek without consuming/reordering SDL's queue. A full modifier-only prefix is not proof of no keyboard input.
+void Event::u6_idle_input_poll()
+{
+  if(game->get_game_type() != NUVIE_GAME_U6) return;
+  SDL_PumpEvents();
+  std::vector<SDL_Event> keys(8);
+  for(;;)
+  {
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+    int n=SDL_PeepEvents(&keys[0], (int)keys.size(), SDL_PEEKEVENT, SDL_KEYDOWN, SDL_KEYDOWN);
+#else
+    int n=SDL_PeepEvents(&keys[0], (int)keys.size(), SDL_PEEKEVENT, SDL_KEYDOWNMASK);
+#endif
+    if(n<0) return; // an observation error cannot establish keyboard-zero
+    for(int i=0; i<n; ++i)
+      switch(keys[i].key.keysym.sym)
+      {
+      case SDLK_LSHIFT: case SDLK_RSHIFT: case SDLK_LCTRL: case SDLK_RCTRL:
+      case SDLK_LALT: case SDLK_RALT: case SDLK_CAPSLOCK:
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+      case SDLK_LGUI: case SDLK_RGUI: case SDLK_NUMLOCKCLEAR: case SDLK_SCROLLLOCK:
+#else
+      case SDLK_LMETA: case SDLK_RMETA: case SDLK_LSUPER: case SDLK_RSUPER: case SDLK_NUMLOCK: case SDLK_SCROLLOCK:
+#endif
+        break;
+      default: return;
+      }
+    if((size_t)n<keys.size())
+    {
+      U6ObjListBridge::get()->effect_input_idle();
+      return;
+    }
+    if(keys.size()>=65536) return; // truncated/continually changing queue: retain the previous state
+    keys.resize(keys.size()*2);
+  }
+}
+
 bool Event::update() {
   bool idle = true;
   // timed
   time_queue->call_timers(clock->get_ticks());
   game_time_queue->call_timers(clock->get_game_ticks());
 
+  u6_idle_input_poll(); // after timers, before any GUI/mouse callback; never write an old batch result afterwards
   // polled
   SDL_Event event;
   while (SDL_PollEvent(&event)) {

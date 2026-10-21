@@ -53,7 +53,14 @@ public:
     void actor_hit_result(Actor *a, bool wrote_word, int pending);
     int effect_exchange() const { return screen_exchange; }
     void effect_exchange(int n) { screen_exchange = n & 0xFFFF; } // ds:2A48, consumed by screen(1)
-    int effect_pending() const { return shadow ? m->dat17b0 : 0; }
+    int effect_pending() const { return shadow ? m->dat17b0 : inactive_pending; }
+    void effect_input_idle() { if(!effect_depth) idle_enable = 1; } // 0x15541: keyboard poll returned zero
+    uint16 effect_idle_counter() const { return idle_counter; }
+    uint16 effect_idle_enable() const { return idle_enable; }
+    void effect_idle_state(uint16 counter, uint16 enable) { idle_counter = counter; idle_enable = enable; }
+    bool tiles_before_idle(); // true: active U6 or a display scope owns/froze this tile step
+    void selftest_idle_query(std::vector<uint32> &out) const; // U6_SELFTEST only, numeric iterator state
+    void selftest_idle_query_seed(int x, int y); // a real unrelated map query, to expose leaked preflight queries
     unsigned generation() const { return model_generation; }
     void effect_begin() { ++effect_depth; }
     void effect_end() { if(effect_depth) --effect_depth; }
@@ -269,6 +276,8 @@ private:
 
     U6ObjList::Mem *m;
     int screen_exchange;
+    int inactive_pending; // active model is authoritative; retained when the model stops or is reset
+    uint16 idle_counter, idle_enable; // ds:0338/033E survive model replacement
     bool capture_on, shadow;
     int cur_blk;
     std::string reason;

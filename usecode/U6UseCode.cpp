@@ -1490,7 +1490,7 @@ bool U6UseCode::use_crank(Obj *obj, UseCodeEvent ev)
 	{
 		if(game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0)
 		{
-			tiles->update();
+			if(!shadow->tiles_before_idle()) tiles->update();
 			actor_manager->twitchActors();
 		}
 		// No MapWindow::update / Game::update_once: those also dispatch input, timers or effects.

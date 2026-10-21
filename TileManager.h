@@ -178,6 +178,7 @@ class TileManager
    uint8 u6_article(uint16 tile_num);
    bool tile_is_stackable(uint16 tile_num);
    void update();
+   bool u6_update_at_counter(uint16 counter); // 0x12023: mapping uses the incremented ds:0338, reverse uses ~counter
    void update_timed_tiles(uint8 hour);
 
    uint8 get_number_of_animations() { return animdata.number_of_tiles_to_animate; }

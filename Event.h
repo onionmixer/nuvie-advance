@@ -206,6 +206,7 @@ friend class Magic; // FIXME
  bool cursor_mode;
  void update_timers();
  bool update();
+ void u6_idle_input_poll(); // 0x154AE: observe pending keyboard input before GUI/mouse callbacks
  bool handleEvent(const SDL_Event *event);
  void request_input(CallBack *caller, void *user_data=NULL);
  void target_spell();
