@@ -58,6 +58,7 @@ void GameClock::init()
  month = 0;
  year = 0;
  rest_counter = 0;
+ u6_hour_flag = 0;
  //active = true;
  num_timers = 0;
 }
@@ -110,6 +111,8 @@ void GameClock::load_U6_timers(NuvieIO *objlist)
 
   objlist->seek(OBJLIST_OFFSET_U6_REST_COUNTER);
   rest_counter = objlist->read1();
+  objlist->seek(0x1C18);
+  u6_hour_flag = objlist->read1();
 }
 
 void GameClock::load_MD_timers(NuvieIO *objlist)
@@ -165,6 +168,8 @@ void GameClock::save_U6_timers(NuvieIO *objlist)
 
   objlist->seek(OBJLIST_OFFSET_U6_REST_COUNTER);
   objlist->write1(rest_counter);
+  objlist->seek(0x1C18);
+  objlist->write1(u6_hour_flag);
 }
 
 void GameClock::save_MD_timers(NuvieIO *objlist)

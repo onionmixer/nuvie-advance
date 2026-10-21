@@ -19,6 +19,7 @@
 #include "U6Vehicle.h"
 #include "U6Horse.h"
 #include "U6Render.h"
+#include "U6Ambient.h"
 
 class Obj;
 class NuvieIO;
@@ -62,6 +63,17 @@ public:
     bool tiles_before_idle(); // true: active U6 or a display scope owns/froze this tile step
     bool effect_render(); // 0x1CB82 logical pass; false is an unsupported active/binding boundary
     const U6Render::State &effect_render_state() const { return render_state; }
+    bool effect_busy() const { return effect_depth!=0; }
+    bool ambient_ready() const { return shadow && !cmd_on && txns.empty() && !effect_depth; }
+    bool effect_sound();
+    const U6Ambient::State &ambient_state() const { return sound_state; }
+    void ambient_turn();
+    bool ambient_bell();
+    void selftest_ambient(uint16 limit, uint16 driver, uint8 clock, uint8 bell, uint8 previous);
+    void selftest_ambient_failure(int mode) { if(getenv("U6_SELFTEST")) ambient_failure=mode; }
+    const std::vector<uint16> &ambient_events() const { return sound_events; }
+    unsigned ambient_samples() const { return sound_samples; }
+    bool ambient_complete() const { return sound_complete; }
     void selftest_render_state(uint16 selection, uint16 musician, uint8 position, uint8 song);
     bool selftest_render_binding(Obj *o, bool bound); // U6_SELFTEST only, reversible missing-binding injection
     void selftest_idle_query(std::vector<uint32> &out) const; // U6_SELFTEST only, numeric iterator state
@@ -277,11 +289,19 @@ private:
     bool sleep_prepare(const U6ObjList::Mem &trial, const U6Death::State &s, int actor,
                        std::set<int> &push, std::set<Obj *> &detach);
     void bind_events();
+    void ambient_config();
     void dump(const char *tag);
 
     U6ObjList::Mem *m;
     int screen_exchange;
     U6Render::State render_state; // process state: reset/load/stop do not reinitialise the renderer globals
+    U6Ambient::State sound_state;
+    bool sound_config_loaded=false;
+    uint32 sound_wait_mark=0;
+    std::vector<uint16> sound_events;
+    unsigned sound_samples=0;
+    bool sound_complete=false;
+    int ambient_failure=0; // self-test output failures only, never affect logical RNG/state
     int inactive_pending; // active model is authoritative; retained when the model stops or is reset
     uint16 idle_counter, idle_enable; // ds:0338/033E survive model replacement
     bool capture_on, shadow;

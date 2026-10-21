@@ -70,6 +70,7 @@ class GameClock
  uint8 num_timers;
 
  uint8 rest_counter; //hours until the party will heal again while resting.
+ uint8 u6_hour_flag; // ds:2C71, original OBJLIST:1C18; separate from process previous-hour byte
 
  public:
 
@@ -110,6 +111,8 @@ class GameClock
 
  uint8 get_rest_counter();
  void set_rest_counter(uint8 value) { rest_counter = value; }
+ uint8 get_u6_hour_flag() const { return u6_hour_flag; }
+ void set_u6_hour_flag(uint8 value) { u6_hour_flag=value; }
 
  uint32 get_ticks() { return(SDL_GetTicks()); } // milliseconds since start
  uint32 get_game_ticks() { return(time_counter/**GAMECLOCK_TICKS_PER_MINUTE+tick_counter*/); }

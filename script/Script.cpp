@@ -301,6 +301,7 @@ static int nscript_clock_get_day(lua_State *L);
 static int nscript_clock_get_minute(lua_State *L);
 static int nscript_clock_get_hour(lua_State *L);
 static int nscript_clock_inc(lua_State *L);
+static int nscript_u6_ambient(lua_State *L);
 
 static int nscript_wind_set(lua_State *L);
 static int nscript_wind_get(lua_State *L);
@@ -767,6 +768,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_clock_inc);
    lua_setglobal(L, "clock_inc");
+   lua_pushcfunction(L, nscript_u6_ambient);
+   lua_setglobal(L, "u6_ambient");
 
    lua_pushcfunction(L, nscript_wind_set);
    lua_setglobal(L, "wind_set_dir");
@@ -2949,7 +2952,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     Game *g=Game::get_game(); U6ObjListBridge *b=U6ObjListBridge::get();
     if(!getenv("U6_SELFTEST") || g->get_game_type()!=NUVIE_GAME_U6) return 0;
     const char *op=luaL_checkstring(L,1);
-    bool render_ok=false;
+    bool render_ok=false, sound_ok=false;
     if(!strcmp(op,"state"))
     {
         if(lua_gettop(L)>1) b->effect_idle_state(luaL_checkinteger(L,2),luaL_checkinteger(L,3));
@@ -2964,6 +2967,18 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(a<0 || a>255) return luaL_error(L,"bad raw actor status fixture");
         g->get_actor_manager()->get_actor(a)->u6_set_status_byte(luaL_checkinteger(L,3));
     }
+    else if(!strcmp(op,"sound")) sound_ok=b->effect_sound();
+    else if(!strcmp(op,"sound-depth") || !strcmp(op,"sound-txn"))
+    {
+        bool depth=!strcmp(op,"sound-depth");
+        if(depth) b->effect_begin(); else b->txn_begin(U6OL_COMMAND);
+        sound_ok=b->effect_sound();
+        if(depth) b->effect_end(); else b->txn_end();
+    }
+    else if(!strcmp(op,"sound-state"))
+        b->selftest_ambient(luaL_checkinteger(L,2),luaL_checkinteger(L,3),luaL_checkinteger(L,4),luaL_checkinteger(L,5),luaL_checkinteger(L,6));
+    else if(!strcmp(op,"sound-failure")) b->selftest_ambient_failure(luaL_checkinteger(L,2));
+    else if(!strcmp(op,"hour-flag")) g->get_clock()->set_u6_hour_flag(luaL_checkinteger(L,2));
     else if(!strcmp(op,"render")) render_ok=b->effect_render();
     else if(!strcmp(op,"render-badbinding") || !strcmp(op,"render-badidle"))
     {
@@ -3064,6 +3079,19 @@ static int nscript_u6_selftest_effects(lua_State *L)
     lua_pushinteger(L,b->effect_pending()); lua_setfield(L,-2,"pending");
     lua_pushboolean(L,b->active()); lua_setfield(L,-2,"active");
     lua_pushboolean(L,render_ok); lua_setfield(L,-2,"render_ok");
+    lua_pushboolean(L,sound_ok); lua_setfield(L,-2,"sound_ok");
+    const U6Ambient::State &ss=b->ambient_state();
+    lua_pushinteger(L,ss.clock_strikes); lua_setfield(L,-2,"clock_strikes");
+    lua_pushinteger(L,ss.bell_strikes); lua_setfield(L,-2,"bell_strikes");
+    lua_pushinteger(L,ss.previous_hour); lua_setfield(L,-2,"previous_hour");
+    lua_pushinteger(L,ss.driver); lua_setfield(L,-2,"driver");
+    lua_pushinteger(L,ss.port); lua_setfield(L,-2,"port");
+    lua_pushinteger(L,g->get_clock()->get_u6_hour_flag()); lua_setfield(L,-2,"hour_flag");
+    lua_pushinteger(L,b->ambient_samples()); lua_setfield(L,-2,"samples");
+    lua_pushboolean(L,b->ambient_complete()); lua_setfield(L,-2,"complete");
+    lua_newtable(L); const std::vector<uint16> &ev=b->ambient_events();
+    for(size_t i=0;i<ev.size();++i) { lua_pushinteger(L,ev[i]); lua_rawseti(L,-2,i+1); }
+    lua_setfield(L,-2,"sound_events");
     const U6Render::State &rs=b->effect_render_state();
     lua_pushinteger(L,rs.selection); lua_setfield(L,-2,"selection");
     lua_pushinteger(L,rs.musician); lua_setfield(L,-2,"musician");
@@ -3077,6 +3105,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     for(int i=0;i<4;++i) { lua_pushinteger(L,rs.list.distance[i]); lua_rawseti(L,-2,i+1); }
     lua_setfield(L,-2,"distances");
     lua_pushinteger(L,g->get_tile_manager()->get_tile_index(861)); lua_setfield(L,-2,"sun");
+    lua_pushinteger(L,g->get_tile_manager()->get_tile_index(862)); lua_setfield(L,-2,"bell_tile");
     lua_newtable(L); std::vector<uint32> query; b->selftest_idle_query(query);
     for(size_t i=0;i<query.size();++i) { lua_pushnumber(L,query[i]); lua_rawseti(L,-2,i+1); }
     lua_setfield(L,-2,"query");
@@ -5883,6 +5912,17 @@ Get the current year
 @treturn integer
 @within time
  */
+static int nscript_u6_ambient(lua_State *L)
+{
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    const char *op=luaL_checkstring(L,1);
+    bool active=Game::get_game()->get_game_type()==NUVIE_GAME_U6 && b->active();
+    if(!strcmp(op,"turn")) { if(active) b->ambient_turn(); }
+    else if(!strcmp(op,"bell")) { if(active) b->ambient_bell(); }
+    else if(strcmp(op,"active")) return luaL_error(L,"unknown U6 ambient operation");
+    lua_pushboolean(L,active); return 1;
+}
+
 static int nscript_clock_get_year(lua_State *L)
 {
 	GameClock *clock = Game::get_game()->get_clock();

@@ -41,6 +41,8 @@
 #include "U6UseCode.h"
 #include "GUI.h"
 #include "Screen.h"
+#include "SoundManager.h"
+#include "U6AmbientPcm.h"
 #include "EggManager.h"
 #include <algorithm>
 #include <list>
@@ -5309,6 +5311,113 @@ struct RenderHost : public U6Render::Host
     FaceCallbacks fc;
     int random(uint16_t high, uint16_t low) { return fc.random(high,low); }
 };
+
+struct AmbientHost : public U6Ambient::Host
+{
+    FaceCallbacks fc;
+    std::unique_ptr<U6AmbientPcm::Program> pcm;
+    std::vector<uint16> &trace;
+    uint32 &wait_mark;
+    unsigned &samples;
+    bool &complete;
+    int failure;
+    AmbientHost(std::vector<uint16> &t, uint32 &w, unsigned &s, bool &c, int f)
+        : trace(t), wait_mark(w), samples(s), complete(c), failure(f)
+    {
+        trace.clear(); samples=0; complete=false;
+        // Reserve before any gameplay RNG. Diagnostic allocation failure disables the trace only.
+        if(getenv("U6_SELFTEST")) try { trace.reserve(8192); } catch(const std::bad_alloc &) {}
+        SoundManager *sm=Game::get_game()->get_sound_manager();
+        if(failure!=1) pcm.reset(new(std::nothrow) U6AmbientPcm::Program(sm->is_audio_enabled() && sm->is_sfx_enabled()));
+    }
+    int random(uint16 high, uint16 low)
+    {
+        int value=fc.random(high,low);
+        event(U6Ambient::RANDOM,high,low,value);
+        return value;
+    }
+    void event(U6Ambient::Event kind, uint16 a=0, uint16 b=0, uint16 c=0, uint16 d=0, uint16 e=0)
+    {
+        if(trace.capacity()>=trace.size()+6)
+        { trace.push_back(kind); trace.push_back(a); trace.push_back(b); trace.push_back(c); trace.push_back(d); trace.push_back(e); }
+        if(getenv("U6_AMBIENT_TRACE"))
+            fprintf(stderr,"U6AMBIENT event %u %u %u %u %u %u\n",(unsigned)kind,a,b,c,d,e);
+        if(kind==U6Ambient::TILE) Game::get_game()->get_tile_manager()->u6_set_anim_flag(a,b);
+        else if(kind==U6Ambient::WAIT)
+        {
+            if(pcm) {
+                samples=pcm->samples();
+                if(failure!=2) complete=Game::get_game()->get_sound_manager()->playU6AmbientProgram(pcm.release());
+                else pcm.reset();
+            }
+            // Native INT1C boundary, no Event/Game/GUI reentry. CPU/interrupt phase is an output policy.
+            uint32 now=SDL_GetTicks(), elapsed=now-wait_mark;
+            if(elapsed<55) SDL_Delay(55-elapsed);
+            wait_mark=SDL_GetTicks();
+        }
+        else if(pcm) pcm->event(kind,a,b,c,d,e);
+    }
+};
+}
+
+void U6ObjListBridge::ambient_config()
+{
+    if(sound_config_loaded) return;
+    sound_config_loaded=true;
+    std::string path;
+    config_get_path(Game::get_game()->get_config(),"config.u6",path);
+    NuvieIOFileRead file;
+    if(file.open(path)) {
+        uint8 buf[6]={0};
+        uint32 n=std::min((uint32)6,file.get_size());
+        if(n && file.readToBuf(buf,n)) U6Ambient::config(sound_state,buf,n);
+    }
+}
+
+void U6ObjListBridge::ambient_turn()
+{
+    if(!shadow) return;
+    GameClock *clock=Game::get_game()->get_clock();
+    uint8 flag=clock->get_u6_hour_flag();
+    U6Ambient::turn(sound_state,clock->get_hour(),flag);
+    clock->set_u6_hour_flag(flag);
+}
+
+bool U6ObjListBridge::ambient_bell()
+{
+    if(!shadow) return false;
+    GameClock *clock=Game::get_game()->get_clock();
+    uint8 flag=clock->get_u6_hour_flag();
+    bool start=U6Ambient::bell(sound_state,clock->get_hour(),flag);
+    clock->set_u6_hour_flag(flag);
+    if(start && basetile.size()>0xEC) Game::get_game()->get_tile_manager()->u6_set_anim_flag(1,basetile[0xEC]);
+    return true; // active model owns this WT98 even if the flag was zero
+}
+
+void U6ObjListBridge::selftest_ambient(uint16 limit, uint16 driver, uint8 clock, uint8 bell, uint8 previous)
+{
+    if(!getenv("U6_SELFTEST")) return;
+    ambient_config();
+    sound_state.limit=limit; sound_state.driver=driver; sound_state.clock_strikes=clock;
+    sound_state.bell_strikes=bell; sound_state.previous_hour=previous;
+}
+
+bool U6ObjListBridge::effect_sound()
+{
+    if(!ambient_ready()) return false;
+    if(render_state.list.count>4 || !U6Ambient::valid_tune(render_state) || basetile.size()<=0xEC)
+        { stop("ambient: unsupported list/tune/table before RNG"); return false; }
+    for(int i=0; i<render_state.list.count; ++i)
+        if(render_state.list.distance[i]>6) { stop("ambient: unsupported renderer distance before RNG"); return false; }
+    ambient_config();
+    AmbientHost host(sound_events,sound_wait_mark,sound_samples,sound_complete,ambient_failure);
+    U6Ambient::sound(sound_state,render_state,idle_counter,
+        Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP),basetile[0xEC],host);
+    if(getenv("U6_AMBIENT_TRACE"))
+        fprintf(stderr,"U6AMBIENT done tick=%u position=%u clock=%u bell=%u samples=%u complete=%u\n",
+                idle_counter,render_state.position,sound_state.clock_strikes,sound_state.bell_strikes,
+                sound_samples,(unsigned)sound_complete);
+    return true; // physical output failure never repeats logical RNG or invokes native fallback
 }
 
 void U6ObjListBridge::selftest_render_state(uint16 selection, uint16 musician, uint8 position, uint8 song)

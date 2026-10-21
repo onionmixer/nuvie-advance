@@ -46,6 +46,7 @@
 
 class SfxManager;
 class CEmuopl;
+namespace U6AmbientPcm { class Program; }
 
 typedef struct {
 	SfxIdType sfx_id;
@@ -71,6 +72,8 @@ public:
     void musicStop(); // SB-X
     Audio::SoundHandle playTownsSound(std::string filename, uint16 sample_num);
     bool isSoundPLaying(Audio::SoundHandle handle);
+    // Takes ownership, waits only on SDL/mixer; never pumps game callbacks or RNG.
+    bool playU6AmbientProgram(U6AmbientPcm::Program *program);
 
     bool playSfx(uint16 sfx_id, bool async = false);
     bool playInstrumentNote(uint8 voice, uint16 freq); // [U6 orig] 0x36E85 instrument voices

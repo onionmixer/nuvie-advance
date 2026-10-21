@@ -34,6 +34,7 @@
 #include "Sample.h"
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 #include "Game.h"
 #include "Player.h"
@@ -48,6 +49,8 @@
 #include "PCSpeakerSfxManager.h"
 #include "TownsSfxManager.h"
 #include "CustomSfxManager.h"
+#include "U6ObjListBridge.h"
+#include "U6AmbientPcm.h"
 
 typedef struct // obj sfx lookup
 {
@@ -615,7 +618,8 @@ void SoundManager::update_map_sfx ()
 
   // [U6 orig] game.exe's sound flag [2C72] (Ctrl-Z, plan 88) keeps every sound quiet, so with the sound or the
   // effects off the looping map sounds stop too
-  if(sfx_enabled == false || audio_enabled == false)
+  if(sfx_enabled == false || audio_enabled == false
+     || (game_type==NUVIE_GAME_U6 && (U6ObjListBridge::get()->active() || U6ObjListBridge::get()->effect_busy())))
   {
     std::list < SoundManagerSfx >::iterator it;
     for (it = m_ActiveSounds.begin (); it != m_ActiveSounds.end (); it++)
@@ -745,6 +749,7 @@ void SoundManager::update_map_sfx ()
 
 void SoundManager::update()
 {
+  if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effect_busy()) return;
   if (music_enabled && audio_enabled && g_MusicFinished)
     {
       g_MusicFinished = false;
@@ -767,6 +772,23 @@ void SoundManager::update()
         }
     }
 
+}
+
+bool SoundManager::playU6AmbientProgram(U6AmbientPcm::Program *program)
+{
+  std::unique_ptr<U6AmbientPcm::Program> owned(program);
+  if(!program || !program->ready() || !audio_enabled || !sfx_enabled || !mixer || !mixer->getMixer()->isReady()) return false;
+  if(!program->samples()) return true;
+  Audio::Mixer *m=mixer->getMixer();
+  // Keep ownership until our handle has finished, including rejected/full mixer channels.
+  Audio::SoundHandle handle;
+  uint32 deadline=program->getLengthInMsec()+1000, begin=SDL_GetTicks();
+  try { m->playStream(Audio::Mixer::kPlainSoundType,&handle,program,-1,sfx_volume,0,DisposeAfterUse::NO); }
+  catch(const std::bad_alloc &) { return false; }
+  if(!m->isSoundHandleActive(handle)) return program->endOfData();
+  while(m->isSoundHandleActive(handle) && SDL_GetTicks()-begin<deadline) SDL_Delay(1);
+  m->stopHandle(handle); // synchronises the callback before owned storage is released
+  return program->endOfData();
 }
 
 

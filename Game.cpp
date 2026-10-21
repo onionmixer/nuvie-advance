@@ -704,6 +704,8 @@ void Game::play()
      if(cursor) cursor->display();
 
      screen->preformUpdate();
+     if(game_type==NUVIE_GAME_U6 && !anims_paused() && U6ObjListBridge::get()->ambient_ready())
+       U6ObjListBridge::get()->effect_sound();
      sound_manager->update();
      event->wait();
    }

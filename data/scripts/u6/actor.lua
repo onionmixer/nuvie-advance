@@ -20,6 +20,19 @@ g_bell_last_hour = -1
 g_bell_hour_changed = false
 g_bell_strikes = 0
 g_bell_anim = -1
+local g_bell_model_active = nil
+-- Compatibility reservations never cross either model-ownership transition.
+local function bell_compat_sync()
+   local active = u6_ambient("active")
+   if active ~= g_bell_model_active then
+      if active and g_bell_strikes > 0 and g_bell_anim ~= -1 then anim_stop(g_bell_anim) end
+      g_bell_last_hour = clock_get_hour()
+      g_bell_hour_changed = false
+      g_bell_strikes = 0
+      g_bell_model_active = active
+   end
+   return not active
+end
 WT_ASSAULT                = 0x8  --combat assault
 WT_FLEE                   = 0x9  --run away from party
 WT_LIKE                   = 0xa  --like the party. eg dog
@@ -1787,10 +1800,10 @@ function actor_update_all()
    
    actor_calculate_avg_coords()
 
-   -- [U6 orig] game_turn_update 0x13305:280 raises the hour-changed flag (objlist 0x1C18) whenever the hour
-   -- [U6 orig] advances; the bell ringer worktype consumes it. nuvie has no such flag, so detect it here.
+   -- Inactive compatibility only. Active hour detection runs after clock_inc in the original turn boundary.
+   local bell_compat = bell_compat_sync()
    local cur_hour_for_bell = clock_get_hour()
-   if g_bell_last_hour ~= cur_hour_for_bell then
+   if bell_compat and g_bell_last_hour ~= cur_hour_for_bell then
       if g_bell_last_hour ~= -1 then g_bell_hour_changed = true end
       g_bell_last_hour = cur_hour_for_bell
    end
@@ -1922,6 +1935,7 @@ function actor_update_all()
 end
 
 function advance_time(num_turns)
+	local bell_compat = bell_compat_sync()
 	local teleport = num_turns >= 60
 	--dgb("advance_time("..num_turns..")")
 	local time_stop_timer = timer_get(TIMER_TIME_STOP)
@@ -1939,7 +1953,7 @@ function advance_time(num_turns)
 
 	-- [U6 orig] bell strike countdown (0x37345: strikes-- every 16 sound ticks, animation stopped at 0);
 	-- approximated per game turn here.
-	if g_bell_strikes > 0 then
+	if bell_compat and g_bell_strikes > 0 then
 		g_bell_strikes = g_bell_strikes - 1
 		if g_bell_strikes > 0 then
 			play_sfx(SFX_BELL, false)
@@ -2046,6 +2060,7 @@ function advance_time(num_turns)
 	local minute = clock_get_minute()
 	
 	clock_inc(num_turns)
+	if not bell_compat then u6_ambient("turn") end
 	
 	if minute + num_turns >= 60 then
 
@@ -3357,10 +3372,11 @@ end
 -- [U6 orig] of the bell's base tile (sub_11FF9(1, basetile[236])). The sound tick 0x37345 decrements the
 -- [U6 orig] strike counter every 16 ticks and stops the animation (sub_11FF9(0, tile)) when it reaches 0.
 -- [U6 orig] Then the default cost 5 (+10 in the common tail when the points did not change).
--- nuvie: the countdown runs per game turn in advance_time() and the bell sound is played once per strike
--- there (the original plays it from the tile animation; exact timing is presentation and unverified).
+-- Active model: no immediate audio. Inactive compatibility retains the older per-turn output policy.
 function actor_wt_bell_ringer(actor)
-   if g_bell_hour_changed == true then
+   if not bell_compat_sync() then
+      u6_ambient("bell")
+   elseif g_bell_hour_changed == true then
       g_bell_hour_changed = false
       g_bell_strikes = clock_get_hour() % 12
       if g_bell_strikes == 0 then g_bell_strikes = 12 end
