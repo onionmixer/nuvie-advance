@@ -2247,8 +2247,9 @@ U6DragResult Event::u6_drag_inv(Obj *src, Actor *view_actor, Obj *hit_obj, Obj *
     // there, which list_add_obj frees - so it is not kept
     if (hit_obj && !u6_is_move_container(hit_obj->obj_n))
       hit_obj = NULL;
-    if (u6_drag_get_run(src))
-      u6_drag_inv(src, view_actor, hit_obj, shown_cont, up_icon);
+    Obj *got = u6_drag_get_run(src); // the record the Get selected on src's square (plan 109i10c legacy-get)
+    if (got)
+      u6_drag_inv(got, view_actor, hit_obj, shown_cont, up_icon);
     return U6DRAG_DONE;
   }
   Actor *holder = src->get_actor_holding_obj();
@@ -2334,15 +2335,18 @@ U6DragResult Event::u6_drag_target_check(Obj *obj, Actor *a) {
 /* A map object dropped on an actor, a portrait or a doll (plan 34). [U6 orig] the Get command 0x30F85 (it always
  * gives to the leader, at once, plan 28 15) on the object's square, then - for another party member - the Move to
  * that member (0x3151B, u6_drag_actor), or for a doll the doll's Ready (u6_drag_doll: Move first for another
- * member). Only when Get would select the dragged object (u6_get_select), on the leader's level, for the leader or
- * a party member; anything else keeps nuvie's drag (LEGACY). */
+ * member). On the leader's level, for the leader or a party member; anything else keeps nuvie's drag (LEGACY).
+ * [U6 orig] plan 109i10c legacy-get: the Get works on the record its selector picks on that square (B6B3, replaced
+ * by 0x2FFA9 for an actor or an ignored tile), so when that is not the dragged object the selected record is the one
+ * taken and moved on - the drag no longer falls back to nuvie's own Get (Lua actor_get_obj). With the normal
+ * interface MapWindow drags get_obj's top non-ignored object (or a neighbour's top two-square one), which the
+ * selector also picks on its base square; only the current-tile / original-tile ignore flag can tell them apart. */
 U6DragResult Event::u6_drag_get_check(Obj *obj, Actor *a) {
   if (game->get_game_type() != NUVIE_GAME_U6 || !obj || !a || !obj->is_on_map()
       || map_window->get_interface() != INTERFACE_NORMAL)
     return U6DRAG_LEGACY;
   Actor *leader = player->get_actor();
-  if (obj->z != leader->get_z() || (a != leader && !a->is_in_party())
-      || u6_get_select(MapCoord(obj->x, obj->y, obj->z)) != obj)
+  if (obj->z != leader->get_z() || (a != leader && !a->is_in_party()))
     return U6DRAG_LEGACY;
   if (mode != MOVE_MODE && mode != EQUIP_MODE)
     return U6DRAG_REFUSED;
@@ -2353,14 +2357,17 @@ U6DragResult Event::u6_drag_get_check(Obj *obj, Actor *a) {
  * relative to the leader - select_target would take it from the map cursor). The Get leaves the object with the
  * leader (a stack merge keeps it, list_add_obj); a lit torch is readied by the Get and goes no further (a Move would
  * burn it out, select_view_obj). */
-bool Event::u6_drag_get_run(Obj *obj) {
+Obj *Event::u6_drag_get_run(Obj *obj) {
   Actor *leader = player->get_actor();
+  Obj *sel = u6_get_select(MapCoord(obj->x, obj->y, obj->z)); // what the Get below takes (NULL: "nothing")
   newAction(GET_MODE);
   if (mode == INPUT_MODE && input.get_direction)
     select_direction((sint16)obj->x - (sint16)leader->get_x(), (sint16)obj->y - (sint16)leader->get_y());
   for (int k = 0; k < 4 && mode != MOVE_MODE; k++)
     endAction();
-  return mode == MOVE_MODE && obj->get_actor_holding_obj() == leader && !obj->is_readied();
+  if (mode == MOVE_MODE && sel && sel->get_actor_holding_obj() == leader && !sel->is_readied())
+    return sel;
+  return NULL;
 }
 
 U6DragResult Event::u6_drag_get(Obj *obj, Actor *a, bool doll) {
@@ -2368,12 +2375,13 @@ U6DragResult Event::u6_drag_get(Obj *obj, Actor *a, bool doll) {
   if (r != U6DRAG_DONE)
     return r;
   Actor *leader = player->get_actor();
-  if (!u6_drag_get_run(obj))
+  Obj *got = u6_drag_get_run(obj);
+  if (!got)
     return U6DRAG_DONE;
   if (doll)
-    u6_drag_doll(obj, a);
+    u6_drag_doll(got, a);
   else if (a != leader)
-    u6_drag_actor(obj, a);
+    u6_drag_actor(got, a);
   return U6DRAG_DONE;
 }
 
