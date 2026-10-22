@@ -2535,18 +2535,20 @@ end
 
 function actor_wt_front(actor)
 	--dgb("actor_wt_front("..actor.name..")\n")
-	if actor_wt_front_1FB6E(actor) ~= 0 then
+	local front = actor_wt_front_1FB6E(actor)
+	if front == false then return false end -- plan 109i-24
+	if front ~= 0 then
 		if actor.in_party == true then 
-			actor_wt_attack(actor)
+			if actor_wt_attack(actor) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
 		else
 			if actor_find_max_xy_distance(actor, party_avg_x, party_avg_y) >= 8 then
 				subtract_movement_pts(actor, 5)
 			else
 				if actor ~= wt_front_target_actor then
-					actor_wt_attack(actor)
+					if actor_wt_attack(actor) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
 				else
 					if math.random(0, 7) ~= 0 then
-						actor_wt_attack(actor)
+						if actor_wt_attack(actor) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
 					else
 						actor_move_towards_loc(actor, party_avg_x, party_avg_y)
 					end
@@ -2687,7 +2689,7 @@ function actor_wt_front_1FB6E(actor)
       actor.mpts = mpts
    end
    
-   actor_wt_attack(actor)
+   if actor_wt_attack(actor) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
    
    return 0
 end
@@ -2789,7 +2791,7 @@ function actor_wt_rear(actor)
    if var_C ~= 0 then
       
       actor.mpts = mpts
-      actor_wt_attack(actor)
+      if actor_wt_attack(actor) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
    end
 
 
@@ -2909,7 +2911,7 @@ function actor_wt_flank(actor)
          end
          should_move_actor = true
       else
-         actor_attack(actor, tmp_x, tmp_y, actor.z, weapon_obj, target_actor)
+         if actor_attack(actor, tmp_x, tmp_y, actor.z, weapon_obj, target_actor) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
          subtract_movement_pts(actor, 10)
       end
    else
@@ -2940,7 +2942,7 @@ function actor_wt_flank(actor)
       if actor_move_towards_loc(actor, tmp_x, tmp_y) == 0 then
       
          actor.mpts = mpts
-         actor_wt_attack(actor)
+         if actor_wt_attack(actor) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
       end
    end
    
@@ -2976,7 +2978,7 @@ function actor_wt_berserk(actor)
    end
 
    if target_actor == nil then
-      actor_wt_attack(actor)
+      if actor_wt_attack(actor) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
       subtract_movement_pts(actor, 5)
       return
    end
@@ -3000,7 +3002,7 @@ function actor_wt_berserk(actor)
             target_y = target_actor.x - actor_x + actor_y
          end
       else
-         actor_attack(actor, target_x, target_y, actor.z, weapon_obj, target_actor)
+         if actor_attack(actor, target_x, target_y, actor.z, weapon_obj, target_actor) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
          subtract_movement_pts(actor, 15)
          return
       end
@@ -3010,7 +3012,7 @@ function actor_wt_berserk(actor)
    local mpts = actor.mpts
    if actor_move_towards_loc(actor, target_x, target_y) == 0 then
       actor.mpts= mpts
-      actor_wt_attack(actor)
+      if actor_wt_attack(actor) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
    end
 
    subtract_movement_pts(actor, 5)
@@ -3037,7 +3039,7 @@ function actor_wt_combat_tanglevine(actor)
       local actor_y = actor.y
       if abs(target_x - actor_x) < 2 and abs(target_y - actor_y) < 2 and random(0, 1) ~= 0 then
       
-         actor_attack(actor, target_x, target_y, actor.z, actor, target)
+         if actor_attack(actor, target_x, target_y, actor.z, actor, target) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
          subtract_movement_pts(actor, 10)
          return
       end
@@ -3110,7 +3112,7 @@ function actor_wt_combat_stationary(actor)
 
       if target_actor ~= nil and actor_ok_to_attack(actor, target_actor) == true and target_actor.alive == true and target_actor.align ~= align and target_actor.align ~= ALIGNMENT_NEUTRAL then
       
-         actor_attack(actor, target_x, target_y, actor.z, actor_get_weapon(actor, target_actor), target_actor)
+         if actor_attack(actor, target_x, target_y, actor.z, actor_get_weapon(actor, target_actor), target_actor) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
          subtract_movement_pts(actor, 10)
          return
       end
@@ -3223,7 +3225,7 @@ function actor_wt_attack(actor)
        Actor.get_range(actor, target_x, target_y) <= weapon_range then
 
          if sub_1D59F(actor, target_x, target_y, weapon_range, 0) == true then
-            actor_attack(actor, g_obj.x, g_obj.y, g_obj.z, weapon_obj, g_obj)
+            if actor_attack(actor, g_obj.x, g_obj.y, g_obj.z, weapon_obj, g_obj) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
             subtract_movement_pts(actor, 10)
             return
          end
@@ -3282,7 +3284,7 @@ function actor_wt_timid(actor)
 	      --original logic -- actor.mpts = var_2
 	      if actor.wt ~= WT_MOUSE and actor.wt ~= WT_FLEE then
 	         actor.mpts = var_2 --moved here.
-	         actor_wt_attack(actor)
+	         if actor_wt_attack(actor) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
 	      end
 	   end
 	else
@@ -3357,7 +3359,7 @@ function actor_wt_unfriendly(actor)
 	
 	      if random(0, 7) == 0 then
 	         actor.wt = WT_ASSAULT
-	         actor_wt_attack(actor)
+	         if actor_wt_attack(actor) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
 	         return 
 	      end
 	
