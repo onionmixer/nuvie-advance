@@ -949,7 +949,14 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
       }
     // [U6 orig] 1B578: body/record relocation is complete before MF/tile damage.
     // Hit/death may change the numeric slot/type/bodies, so no old move/body transaction remains open here.
-    if(!Game::get_game()->get_script()->call_actor_map_dmg(this, get_location())) return ret;
+    // [U6 orig] plan 109i-13: after the model's ordinary relocation of this actor, 0x12F9B as the original picks the
+    // hazard (vehicle types, flying, MF8, level, cache window, terrain first, the first damaging record other than
+    // this actor - shown before 0x12CCD); other moves (no shadow, aboard / mount / leave exceptions) keep Lua's
+    if(bridge->active() && bridge->moved_step_actor() == (int)id_n)
+      {
+       if(!bridge->step_hazard(this)) return ret;
+      }
+    else if(!Game::get_game()->get_script()->call_actor_map_dmg(this, get_location())) return ret;
     if(generation != bridge->generation() || (active && !bridge->active())) return ret;
    }
    // temp. fix; this too should be done with UseCode (and don't move the mirror)

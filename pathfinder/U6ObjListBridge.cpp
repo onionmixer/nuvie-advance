@@ -61,7 +61,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -715,6 +715,7 @@ void U6ObjListBridge::door_flush()
 void U6ObjListBridge::actor_moved(Actor *a, bool door_step)
 {
     door_done = false;
+    moved_step = -1;
     door_flush();
     if(!shadow)
         return;
@@ -772,6 +773,7 @@ void U6ObjListBridge::actor_moved(Actor *a, bool door_step)
         { stop("the model refused a relocation nuvie made"); return; }
     if(m->pred_fail || m->ub_events || m->uninit || m->hang)
         { stop("model: broken order / undefined behaviour in a relocation"); return; }
+    moved_step = id;                                     // plan 109i-13: 0x1B578's step side effects follow
     if(door_step)
         door_pending = id;                               // 0x27D71(a, 0) after the facing
     if(bodies.empty())
@@ -3168,6 +3170,48 @@ int U6ObjListBridge::search_hazard(int a, int *rec, int *tile)
     return 0;
 }
 
+/* [U6 orig] 0x13108 / 0x12CCD (plans 109i-11 / 109i-13): the record 0x12F9B picked is shown (flags &= 0xFD - an actor's
+ * object flags too, the original does not tell them apart), then the tile's effect on a. False: refused / stopped. */
+bool U6ObjListBridge::hazard_apply(Actor *a, int k, int rec, int tile)
+{
+    if(k == 2)
+    {
+        if(rec < 0x100)
+        {
+            Actor *h = Game::get_game()->get_actor_manager()->get_actor((uint8)rec);
+            if(!h)
+                { stop("0x12F9B: the damaging actor record has no actor"); return false; }
+            h->u6_and_obj_flags(0xFD);
+        }
+        else if(!rec_obj[rec])
+            { stop("0x12F9B: the damaging record has no object"); return false; }
+        else
+            rec_obj[rec]->set_invisible(false);
+        m->flags[rec] &= 0xFD;
+    }
+    unsigned gen = model_generation;
+    if(!Game::get_game()->get_script()->call_actor_tile_dmg(a, (uint16)tile))
+        return false;                                     // a refused hit (its own path decides about the shadow)
+    return shadow && gen == model_generation;
+}
+
+/* [U6 orig] 0x1B578 -> 0x12F9B after an actor's ordinary relocation (plan 109i-13), for the actor actor_moved has just
+ * relocated on its main path; nuvie's U6Actor::move cleared the movement flag 8 before. */
+bool U6ObjListBridge::step_hazard(Actor *a)
+{
+    int id = a->get_actor_num();
+    if(!shadow || moved_step != id)
+        return shadow;
+    moved_step = -1;
+    int rec, tile;
+    int k = search_hazard(id, &rec, &tile);
+    if(!k)
+        return true;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr,"U6OBJLIST step hazard: actor %d tile %d record %d\n", id, tile, rec);
+    return hazard_apply(a, k, rec, tile);
+}
+
 /* [U6 orig] one pass of 0x30031's children loop (0x30215-0x30237, plan 109i-11): the first shown child of the searched
  * record to its square and A again on its captured square, each validated on a copy and applied in its own short
  * command; then - A's relocation succeeded - movement flag 8 cleared and 0x12F9B (0x1B578); then 0x18F86 / 0x12C6C,
@@ -3268,18 +3312,9 @@ int U6ObjListBridge::search_step(Obj **got, bool *more)
         a->set_hit_flag(false);
         int hr, tile;
         int k = search_hazard(srch_l, &hr, &tile);
-        if(k == 2 && hr < 0x100)
-            { stop("search: 0x12F9B picks a damaging actor record (not translated)"); srch_on = false; return -1; }
-        if(k == 2)
-        {
-            if(!rec_obj[hr])
-                { stop("search: the damaging record 0x12F9B picks has no object"); srch_on = false; return -1; }
-            m->flags[hr] &= 0xFD;                             // [U6 orig] 0x13108: shown before 0x12CCD
-            rec_obj[hr]->set_invisible(false);
-        }
         if(getenv("U6_OBJLIST_TRACE") && k)
             fprintf(stderr,"U6OBJLIST search hazard: actor %d tile %d record %d\n", srch_l, tile, hr);
-        if(k && !Game::get_game()->get_script()->call_actor_tile_dmg(a, (uint16)tile))
+        if(k && !hazard_apply(a, k, hr, tile))
             { if(shadow) stop("search: 0x12CCD tile effect refused"); srch_on = false; return -1; }
         if(!shadow || model_generation != srch_gen)
             { srch_on = false; return -1; }

@@ -229,6 +229,9 @@ public:
     int search_begin(Obj *target, int x, int y, bool *door); // -1 not handled, 0 nothing printed, 1 searched
     bool search_door();                                    // the secret door's frame, then 0x18F86 / 0x12C6C
     int search_step(Obj **got, bool *more);                // -1 stopped (typed), 0 no child left, 1 *got was found
+    // plan 109i-13: the actor actor_moved relocated in the model on its main path (-1: none / an exception path)
+    int moved_step_actor() const { return moved_step; }
+    bool step_hazard(Actor *a);                            // [U6 orig] 0x12F9B after that relocation (0x1B578)
     // [U6 orig] plan 107: boarding 0x2722E (not aboard) and leaving 0x274B5(1) a vehicle (U6Vehicle.h), decided on a copy
     // of the model, then made on the model before nuvie changes its objects inside a VEHICLE transaction; the *_end
     // calls bind and compare. false: not handled (no shadow, or stopped). Switching vehicles and the skiff exit are
@@ -433,6 +436,8 @@ private:
     std::vector<U6Combat::Act> srch_door_acts;
     bool search_effects();                               // 0x18F86 then 0x12C6C inside an effects phase
     int search_hazard(int a, int *rec, int *tile);       // 0x12F9B's choice for actor a: 0 none, 1 terrain, 2 record
+    bool hazard_apply(Actor *a, int k, int rec, int tile); // its record shown (flags &= 0xFD) and 0x12CCD
+    int moved_step;
     std::vector<int> make_kids;                          // plan 109i10c: the deleted ingredient's direct records (0x1AC65 spills them)
     int dig_res, dig_made;                               // plan 110c-3
     int meat_rec; bool meat_new;                         // plan 110c-4
