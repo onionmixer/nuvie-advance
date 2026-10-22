@@ -1899,7 +1899,9 @@ Obj *ObjManager::loadObj(NuvieIO *buf)
 
  obj->qty = buf->read1();
  obj->quality = buf->read1();
- if(is_stackable(obj))
+ // [U6 orig] 0x1B687 / 0x1B6BD: the word 0x58 (frame-0 gold) counts with its whole quantity word in any state,
+ // also readied (0x18: a child spilled from a deleted readied record, 0x1AD90); is_stackable refuses readied objects
+ if(is_stackable(obj) || (game_type == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_GOLD && obj->frame_n == 0))
    obj->qty = (uint16)(obj->quality << 8) + obj->qty;
 
  //if(obj->qty == 0)
