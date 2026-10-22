@@ -392,7 +392,7 @@ function actor_map_dmg(actor, map_x, map_y, map_z)
 end
 
 -- [U6 orig] 0x12CCD (plan 109i): MF8 before dead, per-effect protection/immunity, and original RNG order.
--- Hit/wake/sleep callbacks and 0x12CB6/0x12C6C sequencing are the following 109i stage.
+-- Hit/wake/sleep callbacks are the following 109i stage; the 0x12CB6 flushes sit where 0x12CCD calls them (plan 109i-12).
 function actor_tile_dmg(actor, map_tile)
 		if is_god_mode_enabled() and actor.in_party then
 			return
@@ -426,6 +426,7 @@ function actor_tile_dmg(actor, map_tile)
 				if swamp_boots == false then
 					if actor.protected == false and (actor_type == nil or actor_type[19] == 0) and actor.poisoned == false then --19 immune to poison
 						print(actor.name.." poisoned!\n")
+						if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 						if not Actor.u6_hit(actor) then return false end -- 0x12CB6 remains a following stage
 						actor.poisoned = true -- 0x12CCD: message, hit/wake, then poison
 					end
@@ -442,6 +443,7 @@ function actor_tile_dmg(actor, map_tile)
 				if actor_type ~= nil and actor_type[17] == 1 then --double damage from fire
 					dmg = dmg * 2
 				end
+				if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 				
 				local _, hit_ok = actor_hit(actor, dmg, nil)
 				return hit_ok
@@ -450,18 +452,21 @@ function actor_tile_dmg(actor, map_tile)
 				--trap, log saw
 
 				if actor.protected == false then
+					if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 					local _, hit_ok = actor_hit(actor, random(1, 0x1e), nil)
 					return hit_ok
 				end
 
 			elseif (map_tile >= 1458 and map_tile <= 1463) then
 				if actor.protected == false and obj_n ~= 0x16e then --tangle vine
+					if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 					local _, hit_ok = actor_hit(actor, random(1, 8), nil)
 					return hit_ok
 				end
 			elseif map_tile == 562 or map_tile == 731 then
 				--force field, spikes
 				if actor.protected == false then
+					if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 					local _, hit_ok = actor_hit(actor, random(1, 8), nil)
 					return hit_ok
 				end
@@ -469,6 +474,7 @@ function actor_tile_dmg(actor, map_tile)
 			elseif map_tile == 1167 then
 				--sleepfield
 				if actor.protected == false and (actor_type == nil or actor_type[21] == 0) and actor.asleep == false then --21 immune to sleep spell
+					if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 					if Actor.u6_hit(actor, true) == false then return false end
 					if actor_put_to_sleep(actor) == false then return false end
 				end

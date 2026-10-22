@@ -6821,6 +6821,9 @@ static int nscript_u6_effects_flush(lua_State *L)
     U6ObjListBridge *b=U6ObjListBridge::get();
     if(Game::get_game()->get_game_type()!=NUVIE_GAME_U6 || !b->active()) { lua_pushboolean(L,true); return 1; }
     U6ObjListBridge::EffectsResult result=b->effect_dispatch(true,true);
+    // plan 109i-12: a tile effect (0x12CCD) inside a still open command / transaction (mounting, leaving a vehicle,
+    // a hatch) leaves the pending flush to the next one as before, instead of stopping (residual order difference)
+    if(result==U6ObjListBridge::EFFECTS_NOT_READY && lua_toboolean(L,1)) { lua_pushboolean(L,true); return 1; }
     if(result==U6ObjListBridge::EFFECTS_NOT_READY) {
         b->hook_unsupported("explicit pending effects inside an open command/transaction"); b->effects_note_refused();
     }
