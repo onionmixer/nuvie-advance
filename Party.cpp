@@ -676,6 +676,21 @@ bool Party::u6_rest_room(MapCoord &loc)
  * [U6 orig]   whatever it was. The current leader slot (ds:2C54) is not touched; the original repairs the
  * [U6 orig]   leader separately (0x2A8DA). nuvie addition: the actor the player controls (when not aboard a
  * [U6 orig]   vehicle) also gets wt 2 so a conscious substitute leader keeps control. */
+/* [U6 orig] 0x13B62 (plan 109i-20): roster[0] becomes the controlled actor (WT 2), every member after it that is not
+ * charmed (record flags & 4, 0x13BC6) follows (WT 1), the solo slot ds:2CC3 is given up and 0x13AE6(0) selects slot 0.
+ * The combat flag is left as it is (0x29BDA -> 0x2B04E puts the combat worktypes back). Not made: the saved
+ * worktype ds:2CC4 (nuvie keeps none) and 0x16125's status redraw. */
+void Party::u6_party_mode()
+{
+	Player *player = game->get_player();
+	// aboard, nuvie's controlled actor is the vehicle: the teleport that follows stops as untranslated (plan 107d)
+	if(in_vehicle || num_in_party < 1 || !player->set_party_mode(member[0].actor))
+		return;
+	for(int p = 1; p < num_in_party; p++)
+		if(!member[p].actor->is_charmed())
+			member[p].actor->set_worktype(ACTOR_WT_FOLLOW);
+}
+
 void Party::u6_party_mode_reset()
 {
 	Script::get_script()->u6_rearm_hear_something_warning();

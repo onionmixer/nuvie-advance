@@ -285,6 +285,7 @@ static int nscript_party_is_in_combat_mode(lua_State *L);
 static int nscript_party_set_combat_mode(lua_State *L);
 static int nscript_party_mode_reset(lua_State *L);
 static int nscript_party_set_party_mode(lua_State *L);
+static int nscript_party_u6_party_mode(lua_State *L);
 static int nscript_party_move(lua_State *L);
 static int nscript_party_use_entrance(lua_State *L);
 static int nscript_party_get_size(lua_State *L);
@@ -1047,6 +1048,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_party_set_party_mode);
    lua_setglobal(L, "party_set_party_mode");
+
+   lua_pushcfunction(L, nscript_party_u6_party_mode);
+   lua_setglobal(L, "party_u6_party_mode");
 
    lua_pushcfunction(L, nscript_party_move);
    lua_setglobal(L, "party_move");
@@ -4410,6 +4414,17 @@ static int nscript_party_set_party_mode(lua_State *L)
 	Player *player = Game::get_game()->get_player();
 	player->set_party_mode(player->get_party()->get_actor(0));
 
+	return 0;
+}
+
+/***
+U6: the original party mode 0x13B62 (roster 0 controlled, uncharmed members follow, solo mode given up; plan 109i-20)
+@function party_u6_party_mode
+@within party
+ */
+static int nscript_party_u6_party_mode(lua_State *L)
+{
+	Game::get_game()->get_party()->u6_party_mode();
 	return 0;
 }
 

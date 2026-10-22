@@ -2432,6 +2432,9 @@ function caught_by_guard(actor)
          party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (0x298D0:25, only in combat)
       end
    
+      -- [U6 orig] 0x2994E -> 0x18668 -> 0x185BE moves the whole roster and runs 0x13B62 after placing it; nuvie
+      -- [U6 orig] gives up solo mode first so that Player::move takes everyone (plan 109i-20)
+      party_u6_party_mode()
       player_move(0xe7, 0xba, 0, true)
    
       local cur_hour = clock_get_hour()
@@ -3974,6 +3977,7 @@ local function avatar_death_body()
 		party_heal() -- need to heal before player_move
 	end
 	party_update_leader()
+	party_u6_party_mode() -- [U6 orig] 0x1890C's 0x13B62 (0x18AB3) before 0x2B1AC and the teleport (plan 109i-20)
 	party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (0x1890C:44, unconditional)
 	player_move(0x133, 0x160, 0, true)
 	party_exit_vehicle(0x133, 0x160, 0)

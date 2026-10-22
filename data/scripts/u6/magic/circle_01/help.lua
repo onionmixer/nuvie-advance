@@ -12,6 +12,8 @@ end
 if not done then
 	party_heal()
 end
+party_u6_party_mode() -- [U6 orig] 0x1890C's 0x13B62 (0x18AB3) before the reset and the teleport: a solo player returns to
+                      -- [U6 orig] party mode and the whole roster is moved (plan 109i-20)
 party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (0x1890C:44, unconditional)
 player_move(0x133, 0x160, 0, true)
 get_LB_to_throne()
