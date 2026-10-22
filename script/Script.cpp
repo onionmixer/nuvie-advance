@@ -6428,9 +6428,17 @@ static int nscript_play_sfx(lua_State *L)
 			play_mode = SFX_PLAY_ASYNC;
 	}
 
+	// plan 109i-23: a third argument true asks for the checked wait (U6, async): false = the wait was refused and the
+	// caller stops; otherwise (no output too) true
+	if(play_mode == SFX_PLAY_ASYNC && lua_gettop(L) > 2 && lua_toboolean(L, 3) && Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+	{
+		lua_pushboolean(L, Script::get_script()->get_sound_manager()->playSfxChecked(sfx_id) != 0);
+		return 1;
+	}
 	Script::get_script()->get_sound_manager()->playSfx(sfx_id, play_mode);
 
-	return 0;
+	lua_pushboolean(L, true);
+	return 1;
 }
 
 int nscript_u6llist_iter(lua_State *L)

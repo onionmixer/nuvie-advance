@@ -885,7 +885,7 @@ function acid_slug_dissolve_item(target_actor)
 	local obj = actor_select_obj_from_tbl(target_actor, acid_slug_items)
 	
 	if obj ~= nil then
-		play_sfx(SFX_SLUG_DISSOLVE, true)
+		if play_sfx(SFX_SLUG_DISSOLVE, true, true) == false then return false end -- plan 109i-23: a refused checked wait stops here
 		print("A slug dissolves "..target_actor.name.."'s "..obj.name.."!\n")
 		Actor.inv_remove_obj(target_actor, obj)
 		obj = nil
@@ -907,7 +907,7 @@ function gremlin_steal_item(target_actor)
 	local obj = actor_select_obj_from_tbl(target_actor, gremlin_items)
 	
 	if obj ~= nil then
-		play_sfx(SFX_FAILURE, true)
+		if play_sfx(SFX_FAILURE, true, true) == false then return false end -- plan 109i-23: a refused checked wait stops here
 		print("`"..target_actor.name.."  has been robbed!\n")
 		Actor.inv_remove_obj(target_actor, obj)
 		obj = nil
@@ -977,7 +977,7 @@ function actor_take_hit(attacker, defender, max_dmg)
          local attacker_obj_n = attacker.obj_n
          
          if attacker_obj_n == 0x165 then --corpser
-         	play_sfx(SFX_CORPSER_DRAGGED_UNDER, true)
+         	if play_sfx(SFX_CORPSER_DRAGGED_UNDER, true, true) == false then return false end -- plan 109i-23: a refused checked wait stops here
             print("`"..defender.name.." dragged under!\n")
             defender.corpser_flag = true
             if defender.in_party == true then
@@ -986,11 +986,11 @@ function actor_take_hit(attacker, defender, max_dmg)
          end
         
          if attacker_obj_n == 0x16c then --acid slug
-         	acid_slug_dissolve_item(defender)
+         	if acid_slug_dissolve_item(defender) == false then return false end
          end
          
          if attacker_obj_n == 0x161 then --gremlin
-         	gremlin_steal_item(defender)
+         	if gremlin_steal_item(defender) == false then return false end
          end
          
          local actor_type = actor_tbl[attacker_obj_n]
@@ -1510,7 +1510,7 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
    else --standard weapon
       if actor_find_max_xy_distance(attacker, player_loc.x, player_loc.y) < 6 then
          --play_sound_effect(0x11, 0);
-         play_sfx(SFX_ATTACK_SWING, true)
+         if play_sfx(SFX_ATTACK_SWING, true, true) == false then return false end -- plan 109i-23: a refused checked wait stops here
       end
    end
    
@@ -2290,7 +2290,7 @@ function actor_get_obj(actor, obj)
 	local caught_stealing = false
 	if player_loc.z == 0 and obj.ok_to_take == false then --stealing logic only applies to surface level.
 		player_subtract_karma(1)
-		play_sfx(SFX_FAILURE, true)
+		if play_sfx(SFX_FAILURE, true, true) == false then return false end -- plan 109i-23: a refused checked wait stops here
 		for i=1,0xff do --perm actors (temporary ones are records 0xE0.., or 203.. in old saves)
 			local actor = Actor.get(i)
 

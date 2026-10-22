@@ -920,6 +920,22 @@ bool SoundManager::playSfx(uint16 sfx_id, bool async)
 	return false;
 }
 
+/* plan 109i-23: a sound whose async wait is a checked wait (U6TimedWait + AsyncEffect::run_checked, plan 109i-10c):
+ * 1 when it played to its end or there is no output (sound off / the sample could not play - not a refusal), 0 when
+ * the wait was cancelled (a refused frame, a generation change or the shadow lost). The pump freezes the bridge's
+ * idle / tile processing as every checked wait does; the audio already started is not stopped. */
+int SoundManager::playSfxChecked(uint16 sfx_id)
+{
+	if(m_SfxManager == NULL || audio_enabled == false || sfx_enabled == false)
+		return 1;
+	if(!m_SfxManager->playSfx(sfx_id, sfx_volume))
+		return 1;
+	U6TimedWait *timer = new U6TimedWait();
+	timer->start_timer(m_SfxManager->getLastSfxDuration());
+	AsyncEffect *e = new AsyncEffect(timer);
+	return e->run_checked(*timer) ? 1 : 0;
+}
+
 void SoundManager::set_audio_enabled(bool val)
 {
 	audio_enabled = val;

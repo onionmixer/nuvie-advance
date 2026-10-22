@@ -76,6 +76,7 @@ public:
     bool playU6AmbientProgram(U6AmbientPcm::Program *program);
 
     bool playSfx(uint16 sfx_id, bool async = false);
+    int playSfxChecked(uint16 sfx_id); // U6: the async wait as a checked wait (plan 109i-23): 1 done / no output, 0 refused
     bool playInstrumentNote(uint8 voice, uint16 freq); // [U6 orig] 0x36E85 instrument voices
     bool is_audio_enabled() { return audio_enabled; }
     void set_audio_enabled(bool val);
