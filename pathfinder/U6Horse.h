@@ -90,6 +90,24 @@ inline void mount(State &s, int a, int h)
     s.body = b;
 }
 
+// 0x34AC1(a, x, y, f, p = 0) from the conversation opcode 0x9C (0x208A1, plan 109i-21): a is relocated to (x, y) with
+// its own word, takes f << 10 | 0x1AF, and a new back record is made by 0x1A80C(0, f + 8, 0x1AF, pos3, 0) on the square
+// behind - pos3 packed as 0x34B46..0x34B59 does it (z << 4 in byte 2, x as a word at byte 0, y << 2 OR'ed over the
+// word at byte 1)
+inline void mount_converse(State &s, int a, int f, int y, int x)
+{
+    U6ObjList::Mem &m = *s.m;
+    if(m.relocate(a, s.z, y, x) < 0) { s.undefined = true; return; }
+    { U6Combat::Act r = { U6Combat::ACT_RELOC, a, m.Z(a), m.Y(a), m.X(a), 0 }; s.acts.push_back(r); }
+    m.objw[a] = ((f << 10) | 0x1AF) & 0xFFFF;
+    int d = f & 6;
+    int rx = (x - m.dsc(0x1A2 + d)) & 0xFFFF, ry = ((y - m.dsc(0x1AA + d)) << 2) & 0xFFFF;
+    uint8_t p[3] = { (uint8_t)(rx & 0xFF), (uint8_t)((rx >> 8) | (ry & 0xFF)), (uint8_t)(((s.z << 4) | (ry >> 8)) & 0xFF) };
+    int b = m.create_dispatch(0, f + 8, 0x1AF, p, 0);
+    if(b < 0) { s.undefined = true; return; }
+    s.body = b;
+}
+
 // 0x34C80(a); w: a's new word (0x19533 of its base type and direction)
 inline void dismount(State &s, int a, int w, Callbacks &cb)
 {

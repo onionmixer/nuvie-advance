@@ -4341,6 +4341,70 @@ void U6ObjListBridge::horse_mount_end(Actor *rider)
     verify();
 }
 
+/* [U6 orig] plan 109i-21: the conversation opcode 0x9C (0x208A1) - 0x34AC1(a, x, y, f, 0) on the model (copy first):
+ * a to the centre square with its own word (the engine's move then runs 0x12F9B with that word, as mounting does),
+ * f << 10 | 0x1AF, and a new back record behind. A rider already mounted (its back would be moved and another made),
+ * a hidden / contained buyer (aboard) is not translated. */
+bool U6ObjListBridge::horse_converse(Actor *rider, uint16 x, uint16 y, int f)
+{
+    hm_rider = NULL; hm_word0 = -1; hm_body = -1; hm_old_body = NULL; hm_destroyed.clear();
+    if(!shadow)
+        return false;
+    if(cmd_on || !txns.empty())
+        { stop("conversation horse: inside another operation"); return false; }
+    int a = rider->get_actor_num();
+    if(a <= 0 || a >= 0x100 || m->objw[a] == 0 || (m->flags[a] & 0x18) || m->X(a) != rider->get_x() || m->Y(a) != rider->get_y()
+       || m->Z(a) != rider->get_z() || Game::get_game()->get_party()->is_in_vehicle())
+        { stop("conversation horse: the buyer is not on the map where the model has its record (aboard: not translated)"); return false; }
+    if((m->objw[a] & 0x3FF) == 0x1AF || rider->get_obj_n() == OBJ_U6_HORSE_WITH_RIDER)
+        { stop("conversation horse: the buyer already rides (0x34AC1 would move its back and make another: not translated)"); return false; }
+    sync_payload();
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    U6Horse::State ts;
+    ts.m = t; ts.z = t->level;
+    U6Horse::mount_converse(ts, a, f, y, x);
+    bool bad = ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang;
+    delete t;
+    if(bad)
+        { stop("conversation horse: undefined behaviour in the model (no free record for the back)"); return false; }
+    U6Horse::State s;
+    s.m = m; s.z = m->level;
+    hm_word0 = m->objw[a];                               // the buyer's own word at 0x34AD8's 0x12F9B (plan 109i-18)
+    U6Horse::mount_converse(s, a, f, y, x);
+    hm_rider = rider; hm_body = s.body;
+    txn_begin(U6OL_HORSE, rider);
+    return true;
+}
+
+void U6ObjListBridge::horse_converse_end(Actor *rider)
+{
+    if(!in_txn(U6OL_HORSE))
+        return;
+    txn_end();
+    hm_rider = NULL; hm_word0 = -1;
+    if(!shadow)
+        return;
+    char b[220];
+    bind_events();
+    if(!hm_destroyed.empty())
+        { stop("conversation horse: nuvie destroyed a bound object"); return; }
+    std::list<Obj *> *l = rider->get_surrounding_obj_list();
+    if(!l || l->size() != 1)
+        { stop("conversation horse: the rider has no single back object"); return; }
+    Obj *o = l->front();
+    int r = hm_body;
+    if(obj_record(o) >= 0 || m->X(r) != o->x || m->Y(r) != o->y || m->Z(r) != o->z || (m->objw[r] & 0x3FF) != o->obj_n
+       || (m->objw[r] >> 10) != o->frame_n)
+        { snprintf(b, sizeof(b), "conversation horse: nuvie's back object (type %x frame %d at %d,%d,%d, bound %d) is not the new record %d (word %x at %d,%d,%d)", o->obj_n, o->frame_n, o->x, o->y, o->z, obj_record(o) >= 0, r, m->objw[r], m->X(r), m->Y(r), m->Z(r)); stop(b); return; }
+    o->status |= OBJ_STATUS_TEMPORARY;                   // [U6 orig] 0x1A867's record flags | 0x20
+    bind(r, o);
+    int a = rider->get_actor_num();
+    if(m->objw[a] != u6_objw_actor(rider))
+        { snprintf(b, sizeof(b), "conversation horse: the rider's word %x differs from nuvie's %x", m->objw[a], u6_objw_actor(rider)); stop(b); return; }
+    hm_destroyed.clear();
+    verify();
+}
+
 // Actual ownership must be checked even on a retry after stop(): native clear/create would otherwise delete
 // the rear's children, another actor's shared rear, or the supposedly free slot's remaining inventory.
 bool U6ObjListBridge::horse_dismount_ready(Actor *rider, Obj **selected_rear, uint8 *level)

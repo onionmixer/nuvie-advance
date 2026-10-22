@@ -616,8 +616,14 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
             new SleepEffect(5); // sleep until sunrise
             break;
         case U6OP_HORSE: // 0x9c
-            // FIXME: probably need to do more real actor/object set-up here
             cnpc = converse->actors->get_actor(npc_num(pop_arg(i)));
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+            {
+                // [U6 orig] 0x208A1 -> 0x34AC1(p = 0): relocation to the centre, the facing frame, a new back (plan 109i-21)
+                static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_converse_horse(cnpc);
+                break;
+            }
+            // FIXME: probably need to do more real actor/object set-up here
             cnpc_obj = cnpc->make_obj();
             cnpc_obj->frame_n = 0; // FIX for actors orginal direction.
             cnpc_obj->obj_n = OBJ_U6_HORSE_WITH_RIDER; // mount up.

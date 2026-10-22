@@ -3530,6 +3530,35 @@ void U6UseCode::u6_consume(Obj *obj, int rule)
         destroy_obj(obj, 0);
 }
 
+/* [U6 orig] the conversation opcode 0x9C HORSE (0x208A1, plan 109i-21): 0x34AC1(a, ds:2C56, ds:2C58,
+ * 0x19533(0x1AF, MF & 7) = MF & 7, 0) - the buyer is relocated to the centre square (0x12F9B with its own word, the
+ * bridge's mounting branch), becomes a horse with rider facing as before and gets a new back behind it. 0x1838C and
+ * 0x12C6C after it are not made (the centre stays where it was). */
+bool U6UseCode::u6_converse_horse(Actor *a)
+{
+    if(!a) return false;
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    bool active = bridge->active(); unsigned generation = bridge->generation();
+    uint16 cx, cy;
+    game->get_map_window()->u6_effect_centre(cx, cy);
+    uint8 z = player->get_actor()->get_z();               // ds:2C5A
+    int f = a->get_movement_flags() & 7;
+    bool tr = bridge->horse_converse(a, cx, cy, f);
+    if(generation != bridge->generation() || (active && !tr)) return false;
+    a->move(cx, cy, z, ACTOR_FORCE_MOVE);
+    if(generation != bridge->generation() || (active && !bridge->active())) return false;
+    Obj *o = a->make_obj();
+    o->obj_n = OBJ_U6_HORSE_WITH_RIDER;
+    o->frame_n = f;
+    uint8 flags = a->obj_flags;
+    a->init_from_obj(o);
+    a->obj_flags = flags;
+    delete_obj(o);
+    if(tr)
+        bridge->horse_converse_end(a);
+    return generation == bridge->generation() && (!active || bridge->active());
+}
+
 /* [U6 orig] 0x183B2's first loop (plan 107c): every party member riding a horse gets off (0x34C80), roster order */
 bool U6UseCode::u6_party_dismount()
 {

@@ -235,6 +235,7 @@ static int nscript_u6_selftest_hit_rain(lua_State *L);
 static int nscript_u6_selftest_sleep_graph(lua_State *L);
 static int nscript_u6_selftest_effects(lua_State *L);
 static int nscript_u6_test_use_actor(lua_State *L);
+static int nscript_u6_test_converse_horse(lua_State *L);
 static int nscript_u6_test_use_key(lua_State *L);
 static int nscript_u6_test_window_open(lua_State *L);
 static int nscript_u6_object_damage(lua_State *L);
@@ -744,6 +745,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_test_use_actor);
    lua_setglobal(L, "u6_test_use_actor");
+
+   lua_pushcfunction(L, nscript_u6_test_converse_horse);
+   lua_setglobal(L, "u6_test_converse_horse");
 
    lua_pushcfunction(L, nscript_u6_test_use_key);
    lua_setglobal(L, "u6_test_use_key");
@@ -3973,6 +3977,18 @@ static int nscript_u6_test_use_actor(lua_State *L)
 	Game::get_game()->get_usecode()->use_obj(obj, Game::get_game()->get_player()->get_actor());
 	delete_obj(obj);
 	return 0;
+}
+
+/* plan 109i-21 self-test only (env U6_SELFTEST): the conversation opcode 0x9C HORSE for the actor (U6UseCode::u6_converse_horse) */
+static int nscript_u6_test_converse_horse(lua_State *L)
+{
+	if(getenv("U6_SELFTEST") == NULL || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+		return 0;
+	Actor *actor = nscript_get_actor_from_args(L);
+	if(actor == NULL)
+		return 0;
+	lua_pushboolean(L, static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_converse_horse(actor));
+	return 1;
 }
 
 /* plan 109 self-test only (env U6_SELFTEST): the player's Use of key k on target t after the target was chosen
