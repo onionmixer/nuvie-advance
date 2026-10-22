@@ -651,7 +651,12 @@ void Player::move(sint16 new_x, sint16 new_y, uint8 new_level, bool teleport)
    // followed); nuvie moves the vehicle actor instead
    if(game_type == NUVIE_GAME_U6 && party->is_in_vehicle())
      U6ObjListBridge::get()->vehicle_untranslated("a teleport while aboard (0x18668 aboard; plan 107d)");
-   if(actor->move(new_x, new_y, new_level, ACTOR_FORCE_MOVE))
+   bool placed;
+   {
+    U6StepDamageOff no_step_damage; // [U6 orig] 0x185BE places the roster with ds:06E6 = 0 (plan 109i-16)
+    placed = actor->move(new_x, new_y, new_level, ACTOR_FORCE_MOVE);
+   }
+   if(placed)
    {
     //map_window->centerMapOnActor(actor);
     if(party->is_leader(actor)) // lead party

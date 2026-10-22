@@ -934,6 +934,7 @@ void Party::hide()
  */
 bool Party::move(uint16 dx, uint16 dy, uint8 dz)
 {
+    U6StepDamageOff no_step_damage; // [U6 orig] 0x185BE's roster loop runs with ds:06E6 = 0 (plan 109i-16)
     for(sint32 m = 0; m < num_in_party; m++)
         if(!member[m].actor->move(dx, dy, dz, ACTOR_FORCE_MOVE))
             return(false);

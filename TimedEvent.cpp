@@ -23,6 +23,7 @@
 
 #include "U6Actor.h"
 #include "TimedEvent.h"
+#include "U6ObjListBridge.h"
 
 #define MESG_TIMED CB_TIMED
 
@@ -448,6 +449,7 @@ void TimedPartyMove::hide_actor(Actor *person)
             delay = 1; set_time(); // effect will be longer than original delay
         }
         person->hide();
+        U6StepDamageOff no_step_damage; // [U6 orig] 0x184A5-0x184BD: the vanishing relocation with ds:06E6 = 0 (plan 109i-16)
         person->move(target->x,target->y,target->z);
     }
 }
