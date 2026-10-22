@@ -1073,6 +1073,12 @@ uint32 Actor::u6_inventory_load_int()
  Obj *obj;
  uint32 load = 0;
 
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+   {
+    uint16 e6f4, e6f7;
+    u6_inventory_sums(&e6f4, &e6f7);
+    return (uint16)(e6f4 + e6f7); // word sums: the same value as adding item by item
+   }
  if(obj_manager->actor_has_inventory(id_n) == false)
    return 0;
 
@@ -1085,10 +1091,28 @@ uint32 Actor::u6_inventory_load_int()
       load += obj_manager->get_obj_weight_unscaled(obj->obj_n);
    else
       load += obj_manager->u6_obj_weight_int(obj, true);
-   if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) load &= 0xffff;
   }
 
  return load;
+}
+
+/* [U6 orig] 0x1D998 / 0x1DA30 (plan 109i10c weight-display): ds:E6F4 = the raw weight bytes of the readied records,
+ * ds:E6F7 = own + descendants (0x1D8B1 + 0x1D957) of every other record held directly, both words. */
+void Actor::u6_inventory_sums(uint16 *e6f4, uint16 *e6f7)
+{
+ *e6f4 = 0;
+ *e6f7 = 0;
+ if(obj_manager->actor_has_inventory(id_n) == false)
+   return;
+ U6LList *inventory = obj_manager->get_actor_inventory(id_n);
+ for(U6Link *link = inventory->start(); link != NULL; link = link->next)
+  {
+   Obj *obj = (Obj *)link->data;
+   if(U6ObjListBridge::get()->inventory_weight_readied(obj))
+      *e6f4 = (uint16)(*e6f4 + obj_manager->get_obj_weight_unscaled(obj->obj_n));
+   else
+      *e6f7 = (uint16)(*e6f7 + obj_manager->u6_obj_weight_int(obj, true));
+  }
 }
 
 float Actor::get_inventory_equip_weight()

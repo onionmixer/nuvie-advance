@@ -497,6 +497,7 @@ class Actor
  float get_inventory_weight();
  float get_inventory_equip_weight();
  uint32 u6_inventory_load_int();
+ void u6_inventory_sums(uint16 *e6f4, uint16 *e6f7); // U6: the two word sums 0x1D998 / 0x1DA30 keep in ds:E6F4 / E6F7
  void inventory_drop_all();
  void all_items_to_container(Obj *container_obj, bool stack);
  bool can_carry_weight(Obj *obj);

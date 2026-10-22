@@ -299,10 +299,17 @@ void ContainerViewGump::Display(bool full_redraw)
 void ContainerViewGump::display_inventory_weight()
 {
 	uint8 strength = actor->get_strength();
-	unsigned int equip_weight = Game::get_game()->get_view_manager()->get_display_weight(actor->get_inventory_weight());
-	char string[11]; //I:nnn/nnns\0
+	ViewManager *vm = Game::get_game()->get_view_manager();
+	int u6_equip, u6_total;
+	char string[16]; //I:nnn/nnns\0 ([U6 orig] up to "I:-3276/510s")
 
-	snprintf(string, 10, "I:%u/%us", equip_weight,strength*2);
+	if(vm->u6_weights(actor, &u6_equip, &u6_total)) // [U6 orig] fmt(E6F7 + E6F4) as 0x1E245 (plan 109i10c weight-display)
+		snprintf(string, sizeof(string), "I:%d/%ds", u6_total, strength * 2);
+	else
+	{
+		unsigned int equip_weight = vm->get_display_weight(actor->get_inventory_weight());
+		snprintf(string, 10, "I:%u/%us", equip_weight,strength*2);
+	}
 	font->drawString(screen, string, area.x + (container_obj ? 18 : 18 + 34), area.y + bg_image->h + 2, 15, 15);
 }
 

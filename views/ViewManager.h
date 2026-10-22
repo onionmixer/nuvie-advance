@@ -142,6 +142,9 @@ class ViewManager
  bool set_current_view(View *view);
  void double_click_obj(Obj *obj, const MapCoord *use_square=NULL);
  unsigned int get_display_weight(float weight);
+ static int u6_weight_display(uint16 w); // [U6 orig] 0x1DF06
+ bool u6_weights(Actor *actor, int *equip, int *total); // U6: the status view's two numbers (0x1E1FA / 0x1E245)
+ bool u6_weight_strings(Actor *actor, char *e, char *i, size_t n); // U6: "E:%d/%ds" and "I:%d/%ds" as the inventory view draws them
 
 // custom doll functions shared between DollWidget and DollViewGump
  std::string getDollDataDirString();

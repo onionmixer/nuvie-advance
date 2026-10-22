@@ -3751,6 +3751,15 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,model_load);lua_setfield(L,-2,"model_load");
         lua_pushinteger(L,native_ready);lua_setfield(L,-2,"native_ready");
         lua_pushinteger(L,model_ready);lua_setfield(L,-2,"model_ready");
+        uint16 e6f4,e6f7;char es[16],is[16];
+        a->u6_inventory_sums(&e6f4,&e6f7); // plan 109i10c weight-display: the status view's sums and strings
+        lua_pushinteger(L,e6f4);lua_setfield(L,-2,"e6f4");
+        lua_pushinteger(L,e6f7);lua_setfield(L,-2,"e6f7");
+        if(g->get_view_manager()->u6_weight_strings(a,es,is,sizeof(es)))
+        {
+            lua_pushstring(L,es);lua_setfield(L,-2,"e_string");
+            lua_pushstring(L,is);lua_setfield(L,-2,"i_string");
+        }
         return 1;
     }
     else if(!strcmp(op,"readied-state"))

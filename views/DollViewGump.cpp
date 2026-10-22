@@ -229,11 +229,21 @@ void DollViewGump::Display(bool full_redraw)
 void DollViewGump::displayEquipWeight()
 {
 	uint8 strength = actor->get_strength();
-	unsigned int equip_weight = Game::get_game()->get_view_manager()->get_display_weight(actor->get_inventory_equip_weight());
-	char string[4]; //nnn\0
+	ViewManager *vm = Game::get_game()->get_view_manager();
+	int u6_equip, u6_total;
+	char string[8]; //nnn\0 ([U6 orig] signed: up to "-3276")
 
-	snprintf(string, 4, "%u", equip_weight);
-	font->TextOut(screen->get_sdl_surface(), area.x + ((equip_weight > 9) ? 59 : 64), area.y + 82, string);
+	if(vm->u6_weights(actor, &u6_equip, &u6_total)) // [U6 orig] fmt(E6F4) as 0x1E1FA (plan 109i10c weight-display)
+	{
+		snprintf(string, sizeof(string), "%d", u6_equip);
+		font->TextOut(screen->get_sdl_surface(), area.x + ((u6_equip > 9 || u6_equip < 0) ? 59 : 64), area.y + 82, string);
+	}
+	else
+	{
+		unsigned int equip_weight = vm->get_display_weight(actor->get_inventory_equip_weight());
+		snprintf(string, 4, "%u", equip_weight);
+		font->TextOut(screen->get_sdl_surface(), area.x + ((equip_weight > 9) ? 59 : 64), area.y + 82, string);
+	}
 
 	snprintf(string, 4, "%u", strength);
 	font->TextOut(screen->get_sdl_surface(), area.x + ((strength > 9) ? 76 : 81), area.y + 82, string);

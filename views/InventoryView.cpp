@@ -278,18 +278,26 @@ void InventoryView::display_inventory_weights()
 	actor = outside_actor;
  else
 	actor = Game::get_game()->get_player()->get_actor();
- char string[9]; //  "E:xx/xxs"
+ char string[16]; //  "E:xx/xxs" ([U6 orig] up to "I:-3276/510s")
 
  strength = actor->get_strength();
 
  ViewManager *vm = Game::get_game()->get_view_manager();
- inv_weight = vm->get_display_weight(actor->get_inventory_weight());
- equip_weight = vm->get_display_weight(actor->get_inventory_equip_weight());
-
- snprintf(string,9,"E:%u/%us", equip_weight,strength);
+ char u6_i[16];
+ bool u6 = vm->u6_weight_strings(actor, string, u6_i, sizeof(string)); // [U6 orig] 0x1E1FA / 0x1E245
+ inv_weight = equip_weight = 0;
+ if(!u6)
+   {
+    inv_weight = vm->get_display_weight(actor->get_inventory_weight());
+    equip_weight = vm->get_display_weight(actor->get_inventory_equip_weight());
+    snprintf(string,9,"E:%u/%us", equip_weight,strength);
+   }
  font->drawString(screen, string, area.x, area.y+72);
 
- snprintf(string,9,"I:%u/%us", inv_weight,strength*2);
+ if(u6)
+   snprintf(string, sizeof(string), "%s", u6_i);
+ else
+   snprintf(string,9,"I:%u/%us", inv_weight,strength*2);
  if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
 	font->drawString(screen, string, area.x+4*16+8, area.y+72);
  else

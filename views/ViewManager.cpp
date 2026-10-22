@@ -635,6 +635,42 @@ unsigned int ViewManager::get_display_weight(float weight)
 		return 0;
 }
 
+/* [U6 orig] 0x1DF06: the shown weight of a signed word in tenths - q = w / 10, rem = w % 10 (CWD/IDIV, toward zero);
+ * q != 0: q + (rem >= 5), else rem != 0 (so 1..9 and -1..-9 show 1). */
+int ViewManager::u6_weight_display(uint16 w)
+{
+	int v = (sint16)w;
+	int q = v / 10, rem = v % 10;
+	if(q != 0)
+		return q + (rem >= 5 ? 1 : 0);
+	return rem != 0 ? 1 : 0;
+}
+
+/* [U6 orig] 0x1E1FA / 0x1E245 (plan 109i10c weight-display): fmt(E6F4) and fmt(E6F7 + E6F4) of the actor shown, summed
+ * afresh here (the original draws its cache, which 0x1E272 refreshes - see the plan for the stale paths not ported). */
+bool ViewManager::u6_weights(Actor *actor, int *equip, int *total)
+{
+	if(Game::get_game()->get_game_type() != NUVIE_GAME_U6 || actor == NULL)
+		return false;
+	uint16 e6f4, e6f7;
+	actor->u6_inventory_sums(&e6f4, &e6f7);
+	*equip = u6_weight_display(e6f4);
+	*total = u6_weight_display((uint16)(e6f7 + e6f4));
+	return true;
+}
+
+/* [U6 orig] ds:08BE "E:" / ds:08C1 "I:" (drawn by 0x1E2B5) and ds:08B6 "%d%/%ds" with STR and STR * 2 (a word) */
+bool ViewManager::u6_weight_strings(Actor *actor, char *e, char *i, size_t n)
+{
+	int equip, total;
+	if(!u6_weights(actor, &equip, &total))
+		return false;
+	uint8 strength = actor->get_strength();
+	snprintf(e, n, "E:%d/%ds", equip, strength);
+	snprintf(i, n, "I:%d/%ds", total, strength * 2);
+	return true;
+}
+
 // beginning of custom doll functions shared between DollWidget and DollViewGump
 std::string ViewManager::getDollDataDirString()
 {
