@@ -637,7 +637,18 @@ bool Actor::walk_path()
             pathfinder->find_path();
         return false;
     }
-    if(!move(next_loc.x,next_loc.y,next_loc.z,ACTOR_OPEN_DOORS))
+    // a jump to the goal (SchedPathFinder: both squares off screen) is the schedule teleport [U6 orig] 0x2868C does with
+    // ds:06E6 = 0 (plan 109i-15); an ordinary step keeps its step side effects
+    bool jump = next_loc.z != loc.z || abs((int)next_loc.x - (int)loc.x) > 1 || abs((int)next_loc.y - (int)loc.y) > 1;
+    bool moved;
+    if(jump)
+      {
+       U6StepDamageOff no_step_damage;
+       moved = move(next_loc.x,next_loc.y,next_loc.z,ACTOR_OPEN_DOORS);
+      }
+    else
+       moved = move(next_loc.x,next_loc.y,next_loc.z,ACTOR_OPEN_DOORS);
+    if(!moved)
         return false; // don't get a new path; probably just blocked by an actor
     if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
     {
@@ -1516,7 +1527,10 @@ bool Actor::updateSchedule(uint8 hour, bool teleport)
 
  set_worktype(sched[sched_pos]->worktype);
  if(teleport)
-   move(sched[sched_pos]->x, sched[sched_pos]->y, sched[sched_pos]->z, ACTOR_FORCE_MOVE);
+   {
+    U6StepDamageOff no_step_damage; // [U6 orig] 0x2868C relocates with ds:06E6 = 0 (plan 109i-15)
+    move(sched[sched_pos]->x, sched[sched_pos]->y, sched[sched_pos]->z, ACTOR_FORCE_MOVE);
+   }
  return true;
 }
 

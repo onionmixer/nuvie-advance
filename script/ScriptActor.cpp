@@ -162,6 +162,7 @@ static int nscript_actor_inv_has_obj_n(lua_State *L);
 static int nscript_actor_inv_get_obj_n(lua_State *L);
 static int nscript_actor_inv_get_obj_total_qty(lua_State *L);
 static int nscript_actor_move(lua_State *L);
+static int nscript_actor_u6_schedule_move(lua_State *L);
 static int nscript_actor_walk_path(lua_State *L);
 static int nscript_actor_is_at_scheduled_location(lua_State *L);
 static int nscript_actor_can_carry_obj(lua_State *L);
@@ -188,6 +189,7 @@ static const struct luaL_Reg nscript_actorlib_f[] =
    { "get_range", nscript_actor_get_range },
    { "resurrect", nscript_actor_resurrect },
    { "move", nscript_actor_move },
+   { "u6_schedule_move", nscript_actor_u6_schedule_move },
    { "walk_path", nscript_actor_walk_path },
    { "get", nscript_get_actor_from_num },
    { "get_player_actor", nscript_get_player_actor },
@@ -1323,6 +1325,21 @@ Move actor to location.
 @treturn bool Returns true is the move was successful. False if the move fails.
 @within Actor
  */
+/* Actor.u6_schedule_move(actor, x, y, z): a forced Actor.move as a schedule teleport - [U6 orig] 0x2868C relocates with
+ * ds:06E6 = 0, so no movement flag 8 clearing and no 0x12F9B for this move (plan 109i-15) */
+static int nscript_actor_u6_schedule_move(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   uint16 x, y;
+   uint8 z;
+   if(actor == NULL || nscript_get_location_from_args(L, &x, &y, &z, 2) == false)
+      return 0;
+   U6StepDamageOff no_step_damage;
+   // forced as Actor::updateSchedule's teleport: 0x1B26F places the actor whatever the square holds
+   lua_pushboolean(L, (int)actor->move(x, y, z, ACTOR_FORCE_MOVE));
+   return 1;
+}
+
 static int nscript_actor_move(lua_State *L)
 {
    Actor *actor;

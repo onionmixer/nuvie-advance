@@ -231,6 +231,11 @@ public:
     int search_step(Obj **got, bool *more);                // -1 stopped (typed), 0 no child left, 1 *got was found
     // plan 109i-13: the actor actor_moved relocated in the model on its main path (-1: none / an exception path)
     int moved_step_actor() const { return moved_step; }
+    // plan 109i-15: [U6 orig] ds:06E6 = 0 around a schedule teleport's relocation (0x287AA..0x287C4): no movement flag 8
+    // clearing and no 0x12F9B for that move (kept across reset: a live scope ends it, as effect_depth)
+    void step_damage_begin() { ++step_damage_off; }
+    void step_damage_end() { if(step_damage_off) --step_damage_off; }
+    bool step_damage_suppressed() const { return step_damage_off != 0; }
     bool step_hazard(Actor *a);                            // [U6 orig] 0x12F9B after that relocation (0x1B578)
     int standing_hazard(Actor *a);                         // [U6 orig] 0x13305's 0x12F9B: -1 no shadow, 0 refused, 1 done
     // [U6 orig] plan 107: boarding 0x2722E (not aboard) and leaving 0x274B5(1) a vehicle (U6Vehicle.h), decided on a copy
@@ -439,6 +444,7 @@ private:
     int search_hazard(int a, int *rec, int *tile);       // 0x12F9B's choice for actor a: 0 none, 1 terrain, 2 record
     bool hazard_apply(Actor *a, int k, int rec, int tile); // its record shown (flags &= 0xFD) and 0x12CCD
     int moved_step;
+    unsigned step_damage_off;
     std::vector<int> make_kids;                          // plan 109i10c: the deleted ingredient's direct records (0x1AC65 spills them)
     int dig_res, dig_made;                               // plan 110c-3
     int meat_rec; bool meat_new;                         // plan 110c-4
@@ -460,5 +466,12 @@ private:
 };
 
 int u6_terrain_tile(int z, int y, int x);   // [U6 orig] 0x18C09: the map's terrain tile byte
+
+// plan 109i-15: one schedule teleport move with ds:06E6 = 0 (see step_damage_begin)
+struct U6StepDamageOff
+{
+    U6StepDamageOff() { U6ObjListBridge::get()->step_damage_begin(); }
+    ~U6StepDamageOff() { U6ObjListBridge::get()->step_damage_end(); }
+};
 
 #endif /* __U6ObjListBridge_h__ */

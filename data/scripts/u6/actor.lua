@@ -1860,7 +1860,7 @@ function actor_update_all()
                         --move actor to schedule location if it isn't on screen
                         local sched_loc = actor.sched_loc
                         if map_is_on_screen(sched_loc.x, sched_loc.y, sched_loc.z) == false then
-                        	Actor.move(actor, sched_loc.x, sched_loc.y, sched_loc.z)
+                        	Actor.u6_schedule_move(actor, sched_loc.x, sched_loc.y, sched_loc.z) -- [U6 orig] 0x2ACF6 -> 0x2868C: ds:06E6 = 0
                         	actor_wt_walk_to_location(actor) --this will cancel the pathfinder and set the new worktype
                         	subtract_movement_pts(actor, 10)
                         	----dgb("\nActor SCHEDULE TELEPORT "..actor.actor_num.." to ("..sched_loc.x..","..sched_loc.y..","..sched_loc.z..")\n")

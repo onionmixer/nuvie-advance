@@ -952,7 +952,9 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
     // [U6 orig] plan 109i-13: after the model's ordinary relocation of this actor, 0x12F9B as the original picks the
     // hazard (vehicle types, flying, MF8, level, cache window, terrain first, the first damaging record other than
     // this actor - shown before 0x12CCD); other moves (no shadow, aboard / mount / leave exceptions) keep Lua's
-    if(bridge->active() && bridge->moved_step_actor() == (int)id_n)
+    if(bridge->step_damage_suppressed())
+      ;                                                  // [U6 orig] ds:06E6 = 0: no 0x12F9B (plan 109i-15)
+    else if(bridge->active() && bridge->moved_step_actor() == (int)id_n)
       {
        if(!bridge->step_hazard(this)) return ret;
       }
@@ -1070,7 +1072,9 @@ bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFl
        sit_on_chair(obj); // make the Actor sit if they are on top of a chair.
    }
 
-   set_hit_flag(false);
+   // [U6 orig] 0x1B589: movement flag 8 off - not with ds:06E6 = 0 (a schedule teleport, plan 109i-15)
+   if(!U6ObjListBridge::get()->step_damage_suppressed())
+     set_hit_flag(false);
   }
 
 
