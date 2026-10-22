@@ -232,6 +232,7 @@ public:
     // plan 109i-13: the actor actor_moved relocated in the model on its main path (-1: none / an exception path)
     int moved_step_actor() const { return moved_step; }
     bool step_hazard(Actor *a);                            // [U6 orig] 0x12F9B after that relocation (0x1B578)
+    int standing_hazard(Actor *a);                         // [U6 orig] 0x13305's 0x12F9B: -1 no shadow, 0 refused, 1 done
     // [U6 orig] plan 107: boarding 0x2722E (not aboard) and leaving 0x274B5(1) a vehicle (U6Vehicle.h), decided on a copy
     // of the model, then made on the model before nuvie changes its objects inside a VEHICLE transaction; the *_end
     // calls bind and compare. false: not handled (no shadow, or stopped). Switching vehicles and the skiff exit are

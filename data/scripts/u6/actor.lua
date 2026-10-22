@@ -367,6 +367,13 @@ function actor_move_diagonal(actor, x_direction, y_direction)
    return did_move and 1 or 0
 end
 
+-- [U6 orig] 0x13305 -> 0x12F9B (plan 109i-14): with the shadow list the original selector (u6_standing_hazard), else Lua's
+function actor_standing_dmg(actor)
+	local r = u6_standing_hazard(actor)
+	if r == nil then return actor_map_dmg(actor, actor.x, actor.y, actor.z) end
+	return r
+end
+
 function actor_map_dmg(actor, map_x, map_y, map_z)
 	local obj_n = actor.obj_n
 	local actor_type = actor_tbl[obj_n]
@@ -2058,7 +2065,7 @@ function advance_time(num_turns)
 				if actor_update_flags(actor) == false then return false end
 			end
 			
-			if actor_map_dmg(actor, actor.x, actor.y, actor.z) == false then return false end
+			if actor_standing_dmg(actor) == false then return false end
 			actor.hit_flag = false
 		end
 	end

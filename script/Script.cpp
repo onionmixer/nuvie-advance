@@ -314,6 +314,7 @@ static int nscript_u6_explosion_source(lua_State *L);
 static int nscript_u6_keg(lua_State *L);
 static int nscript_u6_explosion_finish(lua_State *L);
 static int nscript_u6_effects_flush(lua_State *L);
+static int nscript_u6_standing_hazard(lua_State *L);
 static int nscript_u6_effects_call_state(lua_State *L);
 static int nscript_u6_effects_call_current(lua_State *L);
 
@@ -843,6 +844,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_explosion_finish");
    lua_pushcfunction(L, nscript_u6_effects_flush);
    lua_setglobal(L, "u6_effects_flush");
+   lua_pushcfunction(L, nscript_u6_standing_hazard);
+   lua_setglobal(L, "u6_standing_hazard");
    lua_pushcfunction(L, nscript_u6_effects_call_state);
    lua_setglobal(L, "u6_effects_call_state");
    lua_pushcfunction(L, nscript_u6_effects_call_current);
@@ -6828,6 +6831,17 @@ static int nscript_u6_effects_flush(lua_State *L)
         b->hook_unsupported("explicit pending effects inside an open command/transaction"); b->effects_note_refused();
     }
     lua_pushboolean(L,result==U6ObjListBridge::EFFECTS_DONE); return 1;
+}
+
+/* u6_standing_hazard(actor) (plan 109i-14): [U6 orig] 0x13305's 0x12F9B through the shadow list's selector; nil without
+ * the shadow (Lua's actor_map_dmg then), false refused, true done. */
+static int nscript_u6_standing_hazard(lua_State *L)
+{
+    Actor *actor=nscript_get_actor_from_args(L,1);
+    if(Game::get_game()->get_game_type()!=NUVIE_GAME_U6 || actor==NULL) { lua_pushnil(L); return 1; }
+    int r=U6ObjListBridge::get()->standing_hazard(actor);
+    if(r<0) lua_pushnil(L); else lua_pushboolean(L,r==1);
+    return 1;
 }
 
 static int nscript_clock_get_year(lua_State *L)

@@ -3212,6 +3212,25 @@ bool U6ObjListBridge::step_hazard(Actor *a)
     return hazard_apply(a, k, rec, tile);
 }
 
+/* [U6 orig] 0x13305 (plan 109i-14): each actor slot whose word was nonzero when its turn began ends with 0x12F9B(si)
+ * (then MF &= 0xF7, done by the caller). The selector reads the record as it is now - a word zeroed meanwhile, a
+ * contained record's raw position bytes - as the original does. */
+int U6ObjListBridge::standing_hazard(Actor *a)
+{
+    if(!shadow)
+        return -1;
+    if(cmd_on || !txns.empty())
+        { stop("standing hazard: inside another operation"); return 0; }
+    sync_payload();
+    int id = a->get_actor_num(), rec, tile;
+    int k = search_hazard(id, &rec, &tile);
+    if(!k)
+        return 1;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr,"U6OBJLIST standing hazard: actor %d tile %d record %d\n", id, tile, rec);
+    return hazard_apply(a, k, rec, tile) ? 1 : 0;
+}
+
 /* [U6 orig] one pass of 0x30031's children loop (0x30215-0x30237, plan 109i-11): the first shown child of the searched
  * record to its square and A again on its captured square, each validated on a copy and applied in its own short
  * command; then - A's relocation succeeded - movement flag 8 cleared and 0x12F9B (0x1B578); then 0x18F86 / 0x12C6C,
