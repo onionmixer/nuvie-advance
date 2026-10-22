@@ -61,7 +61,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -3075,10 +3075,14 @@ int U6ObjListBridge::use_switch(Obj *obj, bool lever)
 
 // ---- plan 105: the search 0x30031 ------------------------------------------------------------------------------
 
-int U6ObjListBridge::search(Obj *target, int x, int y, bool *door, std::vector<Obj *> *found)
+/* [U6 orig] 0x30031 up to its children loop (plan 109i-11): the same entry checks as before; A = the selected roster
+ * actor and its X / Y are captured (0x30041-0x30077). The secret door's frame is applied by search_door after the
+ * engine printed "a secret door"; a container's children are taken one by one by search_step. */
+int U6ObjListBridge::search_begin(Obj *target, int x, int y, bool *door)
 {
     *door = false;
-    found->clear();
+    srch_on = false;
+    srch_door_acts.clear();
     if(!shadow)
         return -1;
     if(cmd_on)
@@ -3094,70 +3098,148 @@ int U6ObjListBridge::search(Obj *target, int x, int y, bool *door, std::vector<O
     if(tf.size() < 0x1C00)
         { stop("search: no flags3 table"); return -1; }
     sync_payload();
-    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
-    U6Search::State ts;
     if(getenv("U6_OBJLIST_TRACE"))
-    {
         fprintf(stderr,"U6OBJLIST search input: record %d word %x flags %x child %d selected %d at %d,%d square %u,%u\n",
                 r,m->objw[r],m->flags[r],m->first_child(r),l,m->X(l),m->Y(l),x & 0xFFFF,y & 0xFFFF);
-        if(l == 0)
-        {
-            fprintf(stderr,"U6OBJLIST search chain: next %d\n",m->nxt[r]);
-            for(U6Link *link = target->container ? target->container->start() : NULL; link; link = link->next)
-            {
-                int c = obj_record((Obj *)link->data);
-                if(c >= 0) fprintf(stderr,"U6OBJLIST search child: record %d flags %x parent %d next %d\n",c,m->flags[c],m->parent(c),m->nxt[c]);
-            }
-        }
-    }
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    U6Search::State ts;
     ts.m = t; ts.flags1 = &tf[0]; ts.flags2 = &tf[0x800]; ts.flags3 = &tf[0x1400]; ts.basetile = &basetile[0]; ts.leader = l;
-    U6Search::search(ts, y, x, r, t->level);
+    int lx, ly;
+    int rr = U6Search::begin(ts, y, x, r, t->level, &lx, &ly);
+    bool bad = ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang;
+    delete t;
+    if(bad)
+        { stop("search: undefined behaviour in the model (no record under an ignored tile)"); return -1; }
+    U6Search::State s;
+    s.m = m; s.flags1 = &tf[0]; s.flags2 = &tf[0x800]; s.flags3 = &tf[0x1400]; s.basetile = &basetile[0]; s.leader = l;
+    rr = U6Search::begin(s, y, x, r, m->level, &lx, &ly);
+    *door = s.secret_door;
+    srch_door_acts = s.acts;                             // the door's word (the live model has it already)
+    if(rr >= 0)
+    {
+        srch_r = rr; srch_l = l; srch_lx = lx; srch_ly = ly; srch_gen = model_generation; srch_on = true;
+    }
+    return s.searched ? 1 : 0;
+}
+
+/* [U6 orig] 0x30120-0x30137: the door's frame, 0x18F86, 0x12C6C (the engine printed "a secret door" before) */
+bool U6ObjListBridge::search_door()
+{
+    if(srch_door_acts.empty() || !shadow)
+        return false;
+    attack_apply(srch_door_acts, "search door");
+    srch_door_acts.clear();
+    return shadow && search_effects();
+}
+
+/* [U6 orig] 0x12F9B(a) (plan 109i-11): not for the vehicle types 0x1A7 / 0x19E / 0x19F / 0x19C, a known type with flag
+ * 0x100 (flying), movement flag 8, another level or outside the 40-square cache window round the current centre; then
+ * the damaging terrain tile (flags1 & 8) first, else the first record over a's square in the original order (0x19C1A /
+ * 0x199FF) other than a whose tile damages. */
+int U6ObjListBridge::search_hazard(int a, int *rec, int *tile)
+{
+    *rec = -1; *tile = -1;
+    int type = m->objw[a] & 0x3FF;
+    if(type == 0x1A7 || type == 0x19E || type == 0x19F || type == 0x19C)
+        return 0;
+    int ti = U6CanMoveTo::type_index((uint16_t)type);
+    if(ti >= 0 && (U6CanMoveTo::type_flags(ti) & 0x100))
+        return 0;
+    Actor *ac = Game::get_game()->get_actor_manager()->get_actor((uint8)a);
+    if(!ac || ac->is_hit() || m->Z(a) != m->level)
+        return 0;
+    uint16 cx, cy;
+    Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
+    int mask = m->level == 0 ? 0x3FF : 0xFF;
+    if(((m->X(a) - ((cx - 0x10) & 0x3F8)) & mask) >= 0x28 || ((m->Y(a) - ((cy - 0x10) & 0x3F8)) & mask) >= 0x28)
+        return 0;
+    int z = m->Z(a), y = m->Y(a), x = m->X(a);
+    int tt = u6_terrain_tile(z, y, x);
+    if(tt >= 0 && tt < 0x800 && (tf[tt] & 8))
+        { *tile = tt; return 1; }
+    for(int o = m->first_at(z, y, x, &tf[0x800], &basetile[0]); o >= 0; o = m->next_at())
+    {
+        if(o == a)
+            continue;
+        int t = basetile[m->objw[o] & 0x3FF] + (m->objw[o] >> 10);
+        if(t >= 0 && t < 0x800 && (tf[t] & 8))
+            { *rec = o; *tile = t; return 2; }
+    }
+    return 0;
+}
+
+/* [U6 orig] one pass of 0x30031's children loop (0x30215-0x30237, plan 109i-11): the first shown child of the searched
+ * record to its square and A again on its captured square, each validated on a copy and applied in its own short
+ * command; then - A's relocation succeeded - movement flag 8 cleared and 0x12F9B (0x1B578); then 0x18F86 / 0x12C6C,
+ * and the next child is read again from the start. The engine re-placement of A is not mirrored by attack_apply, so A
+ * must still stand on its captured square, alive and without a body (else a typed stop before any change). */
+int U6ObjListBridge::search_step(Obj **got, bool *more)
+{
+    *got = NULL; *more = false;
+    if(!srch_on)
+        return 0;
+    if(!shadow || model_generation != srch_gen)
+        { srch_on = false; return -1; }
+    door_flush();
+    if(!shadow || model_generation != srch_gen)
+        { srch_on = false; return -1; }
+    if(cmd_on || !txns.empty())
+        { stop("search: inside another operation"); srch_on = false; return -1; }
+    sync_payload();
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    Actor *a = am->get_actor((uint8)srch_l);
+    int type = m->objw[srch_l] & 0x3FF;
+    if(!a || !a->is_alive() || !a->is_visible() || (m->flags[srch_l] & 0x18) || m->Z(srch_l) != m->level
+       || m->X(srch_l) != srch_lx || m->Y(srch_l) != srch_ly || a->get_x() != srch_lx || a->get_y() != srch_ly
+       || a->get_z() != m->level || type == 0x165 || type == 0x177 || type == 0x176 || type == 0x19B || type == 0x19C
+       || type == 0x19D || type > 0x1A9)
+        { stop("search: the searching actor moved, died or has a body (its re-placement is not mirrored)"); srch_on = false; return -1; }
+    // this pass on a copy first: the same checks the whole search made
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    U6Search::State ts;
+    ts.m = t; ts.flags1 = &tf[0]; ts.flags2 = &tf[0x800]; ts.flags3 = &tf[0x1400]; ts.basetile = &basetile[0]; ts.leader = srch_l;
+    bool a_moved;
+    int c = U6Search::step(ts, srch_r, t->level, srch_lx, srch_ly, &a_moved);
     const char *why = NULL;
     if(ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang)
-        why = "search: undefined behaviour in the model (no record under an ignored tile / a child that cannot move)";
-    // [U6 orig] 0x30191 may replace the target with cover(). Check the effective parents only when children move;
-    // 0x150/0x151 are retained, and a distance/tile/closed no-op does not require an empty or representable subtree.
-    std::set<int> parents;
-    for(size_t i = 0; i < ts.moved.size() && !why; i++)
+        why = "search: undefined behaviour in the model (a child that cannot move)";
+    if(c < 0 && !why)
+        { delete t; srch_on = false; return 0; }
+    int p = why ? -1 : m->parent(c);
+    if(!why && (c < 0x100 || !rec_obj[c] || p < 0x100 || !object_damage_children(*m,p)))
+        why = "search: actual contents differ from the contiguous original subtree";
+    for(int ai = 0; ai < 0x100 && !why; ++ai)
     {
-        int c = ts.moved[i], p = m->parent(c);
-        if(c < 0x100 || !rec_obj[c] || p < 0x100 || !object_damage_children(*m,p))
-            why = "search: actual contents differ from the contiguous original subtree";
-        else parents.insert(p);
-    }
-    ActorManager *am = Game::get_game()->get_actor_manager();
-    for(int a = 0; a < 0x100 && !why && !parents.empty(); ++a)
-    {
-        std::list<Obj *> *body = am->get_actor((uint8)a)->get_surrounding_obj_list();
+        std::list<Obj *> *body = am->get_actor((uint8)ai)->get_surrounding_obj_list();
         for(std::list<Obj *>::iterator i = body ? body->begin() : std::list<Obj *>::iterator(); body && i != body->end(); ++i)
         {
-            int c = obj_record(*i);
-            for(std::set<int>::iterator p = parents.begin(); p != parents.end(); ++p)
-                if(c == *p || (c >= 0 && m->is_desc(*p,c)))
-                    why = "search: contents are linked to an actor body";
+            int b = obj_record(*i);
+            if(b == p || (b >= 0 && m->is_desc(p,b)))
+                why = "search: contents are linked to an actor body";
         }
     }
     // 0x1B26F resets 0x165 and recomputes temporary slime frames, even when the slime is on another level.
     std::vector<std::pair<int,int> > words;
-    for(int c = 0; c < U6ObjList::N && !why; ++c)
-        if(m->objw[c] != t->objw[c])
+    for(int w = 0; w < U6ObjList::N && !why; ++w)
+        if(m->objw[w] != t->objw[w])
         {
-            if(c < 0x100)
+            if(w < 0x100)
             {
-                Actor *a = am->get_actor((uint8)c);
-                if(c < 0xE0 || !a || a->get_obj_n() != 0x177 || (t->objw[c] & 0x3FF) != 0x177)
+                Actor *wa = am->get_actor((uint8)w);
+                if(w < 0xE0 || !wa || wa->get_obj_n() != 0x177 || (t->objw[w] & 0x3FF) != 0x177)
                     why = "search: unsupported actor word change";
             }
-            else if(!rec_obj[c] || (m->objw[c] & 0x3FF) != (t->objw[c] & 0x3FF))
+            else if(!rec_obj[w] || (m->objw[w] & 0x3FF) != (t->objw[w] & 0x3FF))
                 why = "search: unsupported object word change";
-            words.push_back(std::make_pair(c,t->objw[c]));
+            words.push_back(std::make_pair(w,t->objw[w]));
         }
     delete t;
     if(why)
-        { stop(why); return -1; }
+        { stop(why); srch_on = false; return -1; }
     U6Search::State s;
-    s.m = m; s.flags1 = &tf[0]; s.flags2 = &tf[0x800]; s.flags3 = &tf[0x1400]; s.basetile = &basetile[0]; s.leader = l;
-    U6Search::search(s, y, x, r, m->level);
+    s.m = m; s.flags1 = &tf[0]; s.flags2 = &tf[0x800]; s.flags3 = &tf[0x1400]; s.basetile = &basetile[0]; s.leader = srch_l;
+    if(U6Search::step(s, srch_r, m->level, srch_lx, srch_ly, &a_moved) != c)
+        { stop("search: the live pass differs from its copy"); srch_on = false; return -1; }
     std::set<int> assigned;
     for(size_t i = 0; i < s.acts.size(); ++i)
         if(s.acts[i].kind == U6Switch::ACT_OBJW) assigned.insert(s.acts[i].r);
@@ -3167,23 +3249,52 @@ int U6ObjListBridge::search(Obj *target, int x, int y, bool *door, std::vector<O
             U6Combat::Act w = { U6Switch::ACT_OBJW, words[i].first, 0, 0, 0, words[i].second };
             s.acts.push_back(w);
         }
-    for(size_t i = 0; i < s.moved.size(); i++)
-        found->push_back(rec_obj[s.moved[i]]);
-    *door = s.secret_door;
     attack_apply(s.acts, "search");
     for(size_t i = 0; i < words.size() && shadow; ++i)
         if(words[i].first < 0x100)
         {
-            Actor *a = am->get_actor((uint8)words[i].first);
-            a->set_frame_n(words[i].second >> 10);
-            if(u6_objw_actor(a) != words[i].second)
+            Actor *wa = am->get_actor((uint8)words[i].first);
+            wa->set_frame_n(words[i].second >> 10);
+            if(u6_objw_actor(wa) != words[i].second)
                 stop("search: slime frame not taken by nuvie");
         }
-    if(!shadow) return -1;
+    if(!shadow || model_generation != srch_gen)
+        { srch_on = false; return -1; }
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr,"U6OBJLIST search: selected %d square %u,%u moved %u words %u\n",l,x & 0xFFFF,y & 0xFFFF,
-                (unsigned)s.moved.size(),(unsigned)words.size());
-    return s.searched ? 1 : 0;
+        fprintf(stderr,"U6OBJLIST search step: record %d to %d,%d a %d moved %d\n", c, m->X(c), m->Y(c), srch_l, a_moved ? 1 : 0);
+    if(a_moved)
+    {
+        // [U6 orig] 0x1B585-0x1B58E: movement flag 8 off, then 0x12F9B
+        a->set_hit_flag(false);
+        int hr, tile;
+        int k = search_hazard(srch_l, &hr, &tile);
+        if(k == 2 && hr < 0x100)
+            { stop("search: 0x12F9B picks a damaging actor record (not translated)"); srch_on = false; return -1; }
+        if(k == 2)
+        {
+            if(!rec_obj[hr])
+                { stop("search: the damaging record 0x12F9B picks has no object"); srch_on = false; return -1; }
+            m->flags[hr] &= 0xFD;                             // [U6 orig] 0x13108: shown before 0x12CCD
+            rec_obj[hr]->set_invisible(false);
+        }
+        if(getenv("U6_OBJLIST_TRACE") && k)
+            fprintf(stderr,"U6OBJLIST search hazard: actor %d tile %d record %d\n", srch_l, tile, hr);
+        if(k && !Game::get_game()->get_script()->call_actor_tile_dmg(a, (uint16)tile))
+            { if(shadow) stop("search: 0x12CCD tile effect refused"); srch_on = false; return -1; }
+        if(!shadow || model_generation != srch_gen)
+            { srch_on = false; return -1; }
+    }
+    if(!search_effects())
+        { srch_on = false; return -1; }
+    if(!shadow || model_generation != srch_gen)
+        { srch_on = false; return -1; }
+    *got = rec_obj[c];
+    if(!*got || !m->objw[c])
+        { stop("search: the found record has no object after its effects"); srch_on = false; return -1; }
+    *more = U6Search::first_shown(*m, srch_r) >= 0;
+    if(!*more)
+        srch_on = false;
+    return 1;
 }
 
 // [U6 orig] 0x1AC65 only spills the contiguous descendant chain. The engine's full container list must agree:
@@ -5607,6 +5718,22 @@ void U6ObjListBridge::selftest_effects_after(int phase)
     else if(effects_test_action==2) reset();
     else if(effects_test_action==3) hook_unsupported("109i-10 intentional phase refusal");
     else if(effects_test_action==4) effects_note_refused();
+}
+
+/* [U6 orig] 0x30031's 0x18F86 + 0x12C6C (plan 109i-11), as the explosion chain calls them, inside an effects phase */
+bool U6ObjListBridge::search_effects()
+{
+    if(!shadow || cmd_on || !txns.empty())
+        { hook_unsupported("search: explicit effects inside an open command/transaction"); effects_note_refused(); return false; }
+    struct Phase {
+        U6ObjListBridge *b; unsigned &depth;
+        Phase(U6ObjListBridge *bridge,unsigned &d) : b(bridge),depth(d) { b->effect_begin(); ++depth; }
+        ~Phase() { --depth; b->effect_end(); }
+    } phase(this,effects_phase_depth);
+    EffectsHost host(this,true);
+    if(!host.redraw() || !U6Effects::dispatch(host) || !host.alive())
+        { effects_note_refused(); return false; }
+    return true;
 }
 
 U6ObjListBridge::EffectsResult U6ObjListBridge::effect_dispatch(bool only_pending, bool explicit_call)

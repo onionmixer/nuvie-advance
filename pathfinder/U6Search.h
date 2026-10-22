@@ -78,16 +78,18 @@ inline bool count_word(int t, int flags, int qword, int *n)
     return false;
 }
 
-// 0x30031(y, x, r) at the current level z (ds:2C5A)
-inline void search(State &s, int y, int x, int r, int z)
+// 0x30031(y, x, r) up to the children loop (plan 109i-11): the actor A and its X / Y are captured here (0x30041-0x30077)
+// for every later re-placement. Returns the record whose children are searched (after 0x2FFA9), or -1 (nothing to step:
+// not searched, the secret door, a closed container, undefined).
+inline int begin(State &s, int y, int x, int r, int z, int *lx, int *ly)
 {
     U6ObjList::Mem &m = *s.m;
     int l = s.leader;
-    int lx = m.X(l), ly = m.Y(l);
-    if(U6Combat::abs16(x - lx) >= 2 || U6Combat::abs16(y - ly) >= 2 || r < 0x100)
-        return;
+    *lx = m.X(l); *ly = m.Y(l);
+    if(U6Combat::abs16(x - *lx) >= 2 || U6Combat::abs16(y - *ly) >= 2 || r < 0x100)
+        return -1;
     if((s.flags1[tile_of(s, r)] & 8) || (m.objw[r] & 0x3FF) == 0x39)
-        return;
+        return -1;
     s.searched = true;
     if((m.objw[r] & 0x3FF) == 0x14E)
     {
@@ -98,25 +100,52 @@ inline void search(State &s, int y, int x, int r, int z)
             U6Combat::Act w = { U6Switch::ACT_OBJW, r, 0, 0, 0, m.objw[r] }; s.acts.push_back(w);
             s.secret_door = true;
         }
-        return;
+        return -1;
     }
     if(s.flags3[tile_of(s, r)] & 0x10)
     {
         r = cover(s, r, z);
-        if(r < 0) { s.undefined = true; return; }                       // 0x30198: record -1 read
+        if(r < 0) { s.undefined = true; return -1; }                    // 0x30198: record -1 read
     }
     if(closed(m, r))
-        return;
+        return -1;
+    return r;
+}
+
+// One pass of the children loop (0x30215-0x30237): the first shown child c of r goes to r's square at the current level
+// z, then A is put again on its captured square. Returns c (-1: no child left); *a_moved: A's relocation succeeded
+// (0x1B578: only then the movement flag / 0x12F9B step side effects follow).
+inline int step(State &s, int r, int z, int lx, int ly, bool *a_moved)
+{
+    U6ObjList::Mem &m = *s.m;
+    int l = s.leader;
+    *a_moved = false;
     int c = first_shown(m, r);
-    for(int guard = 0; c >= 0; guard++)
+    if(c < 0)
+        return -1;
+    if(m.relocate(c, z, m.Y(r), m.X(r)) < 0) { s.undefined = true; return -1; }   // the original loops for ever
+    U6Combat::Act rl = { U6Combat::ACT_RELOC, c, m.Z(c), m.Y(c), m.X(c), 0 }; s.acts.push_back(rl);
+    if(m.relocate(l, z, ly, lx) >= 0)
+    {
+        U6Combat::Act ra = { U6Combat::ACT_RELOC, l, m.Z(l), m.Y(l), m.X(l), 0 }; s.acts.push_back(ra);
+        *a_moved = true;
+    }
+    s.moved.push_back(c);
+    return c;
+}
+
+// 0x30031(y, x, r) at the current level z (ds:2C5A), all at once (no step side effects between children)
+inline void search(State &s, int y, int x, int r, int z)
+{
+    int lx, ly;
+    r = begin(s, y, x, r, z, &lx, &ly);
+    if(r < 0)
+        return;
+    bool a_moved;
+    for(int guard = 0; ; guard++)
     {
         if(guard > U6ObjList::N) { s.undefined = true; return; }
-        if(m.relocate(c, z, m.Y(r), m.X(r)) < 0) { s.undefined = true; return; }   // the original loops for ever
-        U6Combat::Act rl = { U6Combat::ACT_RELOC, c, m.Z(c), m.Y(c), m.X(c), 0 }; s.acts.push_back(rl);
-        if(m.relocate(l, z, ly, lx) >= 0)
-        { U6Combat::Act ra = { U6Combat::ACT_RELOC, l, m.Z(l), m.Y(l), m.X(l), 0 }; s.acts.push_back(ra); }
-        s.moved.push_back(c);
-        c = first_shown(m, r);
+        if(step(s, r, z, lx, ly, &a_moved) < 0) return;
     }
 }
 

@@ -225,7 +225,10 @@ public:
     // [U6 orig] plan 105: the search 0x30031 for target at (x, y) by the selected actor, decided on a copy of the model
     // and made on the model and nuvie's objects. -1: not handled (no shadow, or a check stopped it - nothing changed);
     // 0: the original prints nothing; 1: searched - *door / *found (the objects put on the map, in order) for the text
-    int search(Obj *target, int x, int y, bool *door, std::vector<Obj *> *found);
+    // plan 109i-11: the search 0x30031 child by child (A re-placed, 0x12F9B, 0x18F86 / 0x12C6C between children)
+    int search_begin(Obj *target, int x, int y, bool *door); // -1 not handled, 0 nothing printed, 1 searched
+    bool search_door();                                    // the secret door's frame, then 0x18F86 / 0x12C6C
+    int search_step(Obj **got, bool *more);                // -1 stopped (typed), 0 no child left, 1 *got was found
     // [U6 orig] plan 107: boarding 0x2722E (not aboard) and leaving 0x274B5(1) a vehicle (U6Vehicle.h), decided on a copy
     // of the model, then made on the model before nuvie changes its objects inside a VEHICLE transaction; the *_end
     // calls bind and compare. false: not handled (no shadow, or stopped). Switching vehicles and the skiff exit are
@@ -425,6 +428,11 @@ private:
     int torch_kind, torch_made, torch_lit;               // plan 110b: the model's 0x32661 result
     Obj *torch_src;
     int make_result, make_kind, make_n, make_found, make_made[2];   // plan 110c-1: the model's result
+    int srch_r, srch_l, srch_lx, srch_ly;                // plan 109i-11: the searched record, A and A's captured square
+    unsigned srch_gen; bool srch_on;
+    std::vector<U6Combat::Act> srch_door_acts;
+    bool search_effects();                               // 0x18F86 then 0x12C6C inside an effects phase
+    int search_hazard(int a, int *rec, int *tile);       // 0x12F9B's choice for actor a: 0 none, 1 terrain, 2 record
     std::vector<int> make_kids;                          // plan 109i10c: the deleted ingredient's direct records (0x1AC65 spills them)
     int dig_res, dig_made;                               // plan 110c-3
     int meat_rec; bool meat_new;                         // plan 110c-4

@@ -425,23 +425,41 @@ bool U6UseCode::search_obj(Obj *obj, Actor *actor)
 int U6UseCode::u6_search(Obj *obj, uint16 x, uint16 y)
 {
     bool door;
-    std::vector<Obj *> found;
-    int rs = U6ObjListBridge::get()->search(obj, x, y, &door, &found);
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    int rs = bridge->search_begin(obj, x, y, &door);
     if(rs <= 0)
         return rs;
     scroll->display_string("\nSearching here, you find ");
     if(door)
-        scroll->display_string("a secret door");
-    bool plural = false;                                  // ds:049D, started singular here (the original's carries over)
-    for(size_t i = 0; i < found.size(); i++)
     {
-        if(i > 0)
-            scroll->display_string(i + 1 < found.size() ? ", " : " and ");
-        scroll->display_string(u6_count_name(found[i], &plural));
-    }
-    scroll->display_string(door || !found.empty() ? ".\n" : "nothing.\n");
-    if(door)
+        scroll->display_string("a secret door");
+        if(!bridge->search_door())                       // [U6 orig] frame, 0x18F86, 0x12C6C; a refusal ends here
+            return 1;
+        scroll->display_string(".\n");
         Game::get_game()->get_map_window()->updateBlacking();
+        return 1;
+    }
+    // [U6 orig] plan 109i-11: each child is moved, A re-placed (0x12F9B), 0x18F86 / 0x12C6C, the next child read again,
+    // then ", " / " and " (whether another follows, 0x30271-0x3029C) and this child's count / article and name
+    bool plural = false;                                  // ds:049D, started singular here (the original's carries over)
+    bool found = false;
+    for(;;)
+    {
+        Obj *c = NULL;
+        bool more = false;
+        int st = bridge->search_step(&c, &more);
+        if(st < 0)
+            return 1;                                     // a typed stop: no normal ending after the prefix done so far
+        if(st == 0)
+            break;
+        if(found)
+            scroll->display_string(more ? ", " : " and ");
+        scroll->display_string(u6_count_name(c, &plural));
+        found = true;
+        if(!more)
+            break;
+    }
+    scroll->display_string(found ? ".\n" : "nothing.\n");
     return 1;
 }
 
