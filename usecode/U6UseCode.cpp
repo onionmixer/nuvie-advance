@@ -3369,8 +3369,13 @@ bool U6UseCode::u6_make(int kind)
     heavy = (sint16)(a->get_strength() * 20) < (sint16)(a->u6_inventory_load_int() + 0x20);
  U6ObjListBridge *bridge = U6ObjListBridge::get();
  Obj *found = NULL;
+ bool was_active = bridge->active();
  if(bridge->make_use(kind, a, heavy, &found) < 0)
+   {
+    if(was_active)
+       return true; // plan 109i10c: a refused active command must not mutate through compatibility code
     found = u6_direct_obj(a, U6Make::needed(kind));
+   }
  if(found == NULL)
    {
     scroll->display_string(need_msg[kind]);
@@ -3392,6 +3397,10 @@ bool U6UseCode::u6_make(int kind)
  const uint16 outs[2] = { (uint16)(kind == U6Make::MAKE_WELL ? OBJ_U6_BUCKET_OF_WATER : kind == U6Make::MAKE_COW ? OBJ_U6_BUCKET_OF_MILK : OBJ_U6_BUTTER), OBJ_U6_BUCKET };
  int n = kind == U6Make::MAKE_CHURN ? 2 : 1;
  Obj *made[2] = { NULL, NULL };
+ // [U6 orig] 0x1AC65 first moves the ingredient's direct records to the actor (the bridge did that with the shadow);
+ // initially inactive compatibility cannot keep the original's order, so it refuses instead of deleting them
+ if(!was_active && found->container && found->container->start())
+    return true;
  destroy_obj(found, 0, false);
  for(int i = 0; i < n; i++)
    {

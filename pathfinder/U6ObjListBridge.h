@@ -425,6 +425,7 @@ private:
     int torch_kind, torch_made, torch_lit;               // plan 110b: the model's 0x32661 result
     Obj *torch_src;
     int make_result, make_kind, make_n, make_found, make_made[2];   // plan 110c-1: the model's result
+    std::vector<int> make_kids;                          // plan 109i10c: the deleted ingredient's direct records (0x1AC65 spills them)
     int dig_res, dig_made;                               // plan 110c-3
     int meat_rec; bool meat_new;                         // plan 110c-4
     int upd_x, upd_y, upd_z;                             // the square of the last update (0x1838C)

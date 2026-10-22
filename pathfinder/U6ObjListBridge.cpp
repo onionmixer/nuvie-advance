@@ -5028,10 +5028,14 @@ int U6ObjListBridge::vortex_use(Obj *cube, Obj **codex, bool apply)
 /* [U6 orig] plan 110c-1: 0x32CF1 / 0x32D77 / 0x32DFD / 0x32E63 (U6Make.h) on a copy, then on the live model. a: the actor
  * 0x2F698 gives, heavy: nuvie's weight test (strength * 20 < the integer load + 0x20). *found: nuvie's object for the
  * record 0x19FA2 found (NULL none). On "Done" a command transaction is open for nuvie's handling and make_use_end binds
- * the made records in creation order. Returns the U6Make result, or -1 (no shadow / stopped before any change). */
+ * the made records in creation order. Returns the U6Make result, or -1 (no shadow / stopped before any change).
+ * [U6 orig] plan 109i10c: 0x1AC65 (call 0x32D50 / 0x32DD6 / 0x32E2E) first moves each direct record of the ingredient
+ * to the actor with the ingredient's state (0x1B59D: flags (f & 0xE7) | state, grandchildren stay inside); on "Done"
+ * those objects are already moved here, so nuvie's destroy_obj deletes an empty ingredient. */
 int U6ObjListBridge::make_use(int kind, Actor *a, bool heavy, Obj **found)
 {
     make_result = -1; make_kind = kind; make_n = 0;
+    make_kids.clear();
     *found = NULL;
     if(!shadow)
         return -1;
@@ -5046,25 +5050,65 @@ int U6ObjListBridge::make_use(int kind, Actor *a, bool heavy, Obj **found)
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     U6Make::Out to = U6Make::use(*t, kind, A, heavy);
     bool bad = to.result < 0 || t->pred_fail || t->ub_events || t->uninit || t->hang;
-    delete t;
-    if(bad)
-        { stop("make: undefined behaviour in the model (no free record / broken order)"); return -1; }
-    if(to.found >= 0)
+    const char *why = NULL;
+    std::vector<int> kids;
+    if(!bad && to.found >= 0)
     {
         *found = rec_obj[to.found];
         if(!*found)
-            { stop("make: the record 0x19FA2 found has no object"); return -1; }
+            why = "make: the record 0x19FA2 found has no object";
+        else if(to.result == U6Make::MAKE_DONE && kind != U6Make::MAKE_BEEHIVE)
+        {
+            // plan 109i10c: the ingredient is deleted - its direct records, read before the live run (bind_events
+            // unbinds it and the made records may reuse its number), must be nuvie's whole container list
+            int r = to.found, state = m->flags[r] & 0x18;
+            for(int c = m->first_child(r); c >= 0; c = m->next_child(r, c))
+                kids.push_back(c);
+            size_t nuvie_n = 0;
+            for(U6Link *l = (*found)->container ? (*found)->container->start() : NULL; l; l = l->next)
+                nuvie_n++;
+            if(nuvie_n != kids.size())
+                why = "make: the ingredient's nuvie contents differ from its records";
+            for(size_t i = 0; i < kids.size() && !why; i++)
+            {
+                Obj *o = rec_obj[kids[i]];
+                if(!o || obj_record(o) != kids[i] || o->get_engine_loc() != OBJ_LOC_CONT || o->get_container_obj() != *found)
+                    why = "make: a record inside the ingredient is not bound to an object inside it";
+                else if(t->parent(kids[i]) != A || (t->flags[kids[i]] & 0x18) != state)
+                    why = "make: a record inside the ingredient does not go to the actor";
+            }
+            // a readied ingredient's records become readied without a slot (0x18; 0x1DA30 weighs them as readied)
+            if(!why && state == 0x18 && !kids.empty())
+                why = "make: records inside a readied ingredient would become readied (not translated)";
+        }
     }
+    delete t;
+    if(bad)
+        { stop("make: undefined behaviour in the model (no free record / broken order)"); return -1; }
+    if(why)
+        { stop(why); return -1; }
     if(to.result != U6Make::MAKE_DONE)
         return to.result;
+    std::vector<Obj *> kobj;
+    for(size_t i = 0; i < kids.size(); i++)
+        kobj.push_back(rec_obj[kids[i]]);
     U6Make::Out o = U6Make::use(*m, kind, A, heavy);
     bind_events();                                       // the deleted bucket's / milk's 'D'
     make_result = o.result; make_n = o.nmade;
     for(int i = 0; i < o.nmade; i++) make_made[i] = o.made[i];
     make_found = o.found;
+    make_kids = kids;
     txn_begin(U6OL_COMMAND);
+    for(size_t i = 0; i < kobj.size(); i++)              // in the model's order; each lands at the end of nuvie's list
+    {                                                    // (the original puts each right after the actor: reversed)
+        Obj *k = kobj[i];
+        // [U6 orig] 0x1B59D keeps the flags outside the location bits: no stacking, take / temporary bits kept
+        uint8 keep = k->status & (OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY);
+        a->inventory_add_object_nostack(k);
+        k->status = (k->status & ~(OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY)) | keep;
+    }
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST make %d: actor %d found %d made %d %d\n", kind, A, o.found, o.nmade > 0 ? o.made[0] : -1, o.nmade > 1 ? o.made[1] : -1);
+        fprintf(stderr, "U6OBJLIST make %d: actor %d found %d made %d %d spilled %d\n", kind, A, o.found, o.nmade > 0 ? o.made[0] : -1, o.nmade > 1 ? o.made[1] : -1, (int)kids.size());
     return o.result;
 }
 
@@ -5188,6 +5232,7 @@ void U6ObjListBridge::meat_add_end(Obj *into, Obj *made)
 int U6ObjListBridge::fish_catch(Actor *a)
 {
     make_result = -1; make_kind = 4; make_n = 0;
+    make_kids.clear();
     if(!shadow)
         return -1;
     if(cmd_on || !txns.empty())
@@ -5240,6 +5285,15 @@ void U6ObjListBridge::make_use_end(Obj *const *made, int n)
     }
     if(!destroyed_bound.empty())
         { stop("make: nuvie destroyed a bound object the model kept"); return; }
+    for(size_t i = 0; i < make_kids.size(); i++)     // plan 109i10c: the spilled records are in the actor's inventory
+    {
+        int r = make_kids[i];
+        Obj *o = rec_obj[r];
+        Actor *h = o ? o->get_actor_holding_obj() : NULL;
+        if(!o || o->get_engine_loc() != OBJ_LOC_INV || !h || h->get_actor_num() != m->parent(r) || m->parent(r) >= 0x100)
+            { snprintf(b, sizeof(b), "make: spilled record %d (parent %d flags %x) is not in its actor's inventory", r, m->parent(r), m->flags[r]); stop(b); return; }
+    }
+    make_kids.clear();
     verify();
 }
 
