@@ -1226,12 +1226,18 @@ public:
         if(bbc8 != prev_cache[0] || bbca != prev_cache[1] || z != prev_cache[2])
         {
             cache_rebuild();
+            // [U6 orig] 0x181C6 / 0x18294: the re-sort runs with ds:06E6 = 0 (no movement flag 8 clearing, no 0x12F9B);
+            // the original then writes 1 - the model restores the value it came with (1 inside a modelled command,
+            // 0 for the engine-owned shadow) before the cleanup, whose spills keep the step side effects (plan 109i-17)
+            int k = dat06e6;
+            dat06e6 = 0;
             for(int i = 0; i < 0x100; i++)
             {
                 int u5 = (X(i) - bbc8) & coord_mask, u1 = (Y(i) - bbca) & coord_mask;
                 if(objw[i] != 0 && (flags[i] & 0x18) == 0 && Z(i) == z && u5 < 0x28 && u1 < 0x28 && cache[u1 * 0x28 + u5] != i)
                     relocate(i, Z(i), Y(i), X(i));
             }
+            dat06e6 = k;
             cleanup(z, bbca + 0x14, bbc8 + 0x14);
             prev_cache[0] = bbc8; prev_cache[1] = bbca; prev_cache[2] = z;
         }
