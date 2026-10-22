@@ -4396,7 +4396,9 @@ void U6ObjListBridge::horse_converse_end(Actor *rider)
     if(obj_record(o) >= 0 || m->X(r) != o->x || m->Y(r) != o->y || m->Z(r) != o->z || (m->objw[r] & 0x3FF) != o->obj_n
        || (m->objw[r] >> 10) != o->frame_n)
         { snprintf(b, sizeof(b), "conversation horse: nuvie's back object (type %x frame %d at %d,%d,%d, bound %d) is not the new record %d (word %x at %d,%d,%d)", o->obj_n, o->frame_n, o->x, o->y, o->z, obj_record(o) >= 0, r, m->objw[r], m->X(r), m->Y(r), m->Z(r)); stop(b); return; }
-    o->status |= OBJ_STATUS_TEMPORARY;                   // [U6 orig] 0x1A867's record flags | 0x20
+    // [U6 orig] 0x1A867 gives the record flags | 0x20 (temporary) - kept on the model only: nuvie's temporary objects are
+    // cleaned up from its own list, and deleting an actor's back object there would leave the rider's list dangling; a
+    // model cleanup of this back (the rider left out of the window) shows up as a deletion difference - a typed stop
     bind(r, o);
     int a = rider->get_actor_num();
     if(m->objw[a] != u6_objw_actor(rider))
