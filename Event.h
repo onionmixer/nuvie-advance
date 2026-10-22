@@ -46,6 +46,7 @@ class MsgScroll;
 class GameClock;
 class Player;
 class ViewManager;
+class InventoryView;
 class UseCode;
 class GUI;
 class GUI_Dialog;
@@ -186,6 +187,13 @@ friend class Magic; // FIXME
  uint16 fps_counter;
  FpsCounter *fps_counter_widget;
  ScriptThread *scriptThread;
+ unsigned long long u6_magic_prompt, u6_magic_focus_token, u6_magic_view_version;
+ unsigned long long u6_magic_content_version;
+ unsigned u6_magic_prompt_generation;
+ InventoryView *u6_magic_prompt_view;
+ void remember_u6_magic_prompt();
+ bool is_u6_magic_input() const;
+ void finish_u6_magic_prompt(bool close);
 
  public:
  Event(Configuration *cfg);
@@ -198,6 +206,7 @@ friend class Magic; // FIXME
  TimeQueue *get_game_time_queue() { return(game_time_queue); }
  EventMode get_mode() { return(mode); }
  EventMode get_last_mode() { return(last_mode); }
+ void selftest_magic_prompt_cleanup() { finish_u6_magic_prompt(true); }
  void set_mode(EventMode new_mode);
 
  bool is_direction_selecting_targets() { return direction_selects_target; }

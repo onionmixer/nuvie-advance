@@ -25,6 +25,7 @@
  */
 
 #include <vector>
+#include <stdint.h>
 #include "SDL.h"
 
 #include "nuvieDefs.h"
@@ -89,6 +90,7 @@ class MapWindow: public GUI_Widget
  uint16 *tmp_map_buf; // tempory buffer for flood fill, hide rooms.
  uint16 tmp_map_width, tmp_map_height;
  SDL_Surface *overlay; // used for visual effects
+ uint64_t overlay_generation; // successful acquisitions and explicit replacement/reacquisition
  uint8 overlay_level; // where the overlay surface is placed
  bool overlay_opaque; // draw every overlay pixel (index 255 too)
  int min_brightness;
@@ -242,6 +244,8 @@ class MapWindow: public GUI_Widget
  AnimManager *get_anim_manager() { return anim_manager; }
  SDL_Rect *get_clip_rect()       { return &clip_rect; }
  SDL_Surface *get_overlay();
+ SDL_Surface *peek_overlay() const { return overlay; } // no allocation or acquisition
+ uint64_t get_overlay_generation() const { return overlay_generation; }
 
  void get_level(uint8 *level);
  void get_pos(uint16 *x, uint16 *y, uint8 *px = NULL, uint8 *py = NULL);

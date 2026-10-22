@@ -51,6 +51,7 @@
 #include "Effect.h"
 #include "Weather.h"
 #include "Script.h"
+#include "U6ObjListBridge.h"
 
 
 
@@ -80,6 +81,7 @@ Magic::Magic()
   event = NULL;
   target_object = NULL;
   magic_script = NULL;
+  u6_script_timer = NULL;u6_refused=false;
   spellbook_obj = NULL;
   state = 0;
 
@@ -89,6 +91,9 @@ Magic::Magic()
 
 Magic::~Magic()
 {
+ // Script (and its Lua state) is already closed in Nuvie's shutdown order.
+ // Event queues are already destroyed as well; only delete the C++ wrapper here.
+ if(Game::get_game()->get_game_type()==NUVIE_GAME_U6) delete magic_script;
  for (uint16 index=0;index<256;index++) delete(spell[index]);
 }
 
@@ -123,6 +128,7 @@ Obj *Magic::book_equipped()
 
 bool Magic::start_new_spell() 
 {
+  if(Game::get_game()->get_game_type()==NUVIE_GAME_U6) u6_refused=false;
   spellbook_obj = book_equipped();
 
   // [U6 orig] Cast command 0x25CEF -> 0x259E6: first the readied-spellbook search ("No spellbook is
@@ -206,8 +212,7 @@ bool Magic::cast()
 
   if(Game::get_game()->has_unlimited_casting())
   {
-    cast_spell_directly(index);
-    return true;
+    return cast_spell_directly(index);
   }
 
   /* debug block */
@@ -312,8 +317,18 @@ bool Magic::cast()
     
   // [U6 orig] no further prerequisites in the original Cast path (no luck roll); verified 2026-10-08.
   
-  // consume the reagents and magic points; we checked so they must be there.
-  caster->set_magic(caster->get_magic()-spell_level); // add a MAX (0, here?
+  const bool u6=Game::get_game()->get_game_type()==NUVIE_GAME_U6;
+  U6ObjListBridge *bridge=U6ObjListBridge::get();
+  const unsigned generation=bridge->generation();const bool active=bridge->active();
+  const auto cost_ok = [&]() -> bool {
+    if(!u6) return true;
+    if(bridge->effects_frame_refused() || generation!=bridge->generation() || (active && !bridge->active()))
+    { bridge->effects_note_refused();u6_refused=true;return false; }
+    return true;
+  };
+  // [U6 orig] 25C9E..25CCA: reagents -> mana -> movement points -> spell.
+  // A refused nested effect preserves every cost already applied in that prefix.
+  if(!u6) caster->set_magic(caster->get_magic()-spell_level);
   
   for (uint8 shift=0;shift<8;shift++) 
   {
@@ -322,12 +337,20 @@ bool Magic::cast()
       // FIXME Although we just checked, maybe something is messed up, so we
       // should probably check that we're not passing NULL to delete_obj
       caster->inventory_del_object(obj_n_reagent[shift],1,0);
+      if(!cost_ok()) return false;
     }
   }
   
-  cast_spell_directly(index);
+  if(u6)
+  {
+    caster->set_magic(caster->get_magic()-spell_level);
+    bool paid=Game::get_game()->get_script()->call_actor_subtract_movement_points(caster,spell_level * 3 + 10);
+    if(!paid) { bridge->effects_note_refused();u6_refused=true;return false; }
+    if(!cost_ok()) return false;
+  }
+  if(!cast_spell_directly(index)) return false;
 
-  event->player->subtract_movement_points(spell_level * 3 + 10);
+  if(!u6) event->player->subtract_movement_points(spell_level * 3 + 10);
 
   return true;
 }
@@ -373,23 +396,49 @@ void Magic::display_ingredients(uint8 index)
 	event->scroll->set_discard_whitespace(true);
 }
 
-void Magic::cast_spell_directly(uint8 spell_num)
+void Magic::detach_u6_timer()
 {
-	string lua = "run_magic_script(\"";
+    if(u6_script_timer) { u6_script_timer->clear_target();u6_script_timer=NULL; }
+}
+
+bool Magic::check_u6_resume()
+{
+    if(magic_script && !magic_script->check_u6_magic_guard())
+        return process_script_return(NUVIE_SCRIPT_REFUSED);
+    return !u6_refused;
+}
+
+bool Magic::cast_spell_directly(uint8 spell_num)
+{
+    const bool u6=Game::get_game()->get_game_type()==NUVIE_GAME_U6;
+    if(u6)
+    {
+        detach_u6_timer();
+        if(magic_script) { magic_script->discard_u6_magic();delete magic_script;magic_script=NULL; }
+        u6_refused=false;
+    }
+	string lua = u6 ? "return run_magic_script(\"" : "run_magic_script(\"";
 	lua += spell[spell_num]->invocation;
 	lua += "\")";
 
 	magic_script = Game::get_game()->get_script()->new_thread_from_string(lua.c_str());
 
 	if(magic_script)
-		process_script_return(magic_script->start());
+    {
+        if(u6) magic_script->enable_u6_magic_guard();
+		bool good=process_script_return(magic_script->start());
+        return u6 ? good : true;
+    }
+    return false;
 }
 
 bool Magic::resume(MapCoord location)
 {
+	if(!check_u6_resume()) return false;
 	if(magic_script)
 	{
-		process_script_return(magic_script->resume_with_location(location));
+		bool good=process_script_return(magic_script->resume_with_location(location));
+		return Game::get_game()->get_game_type()==NUVIE_GAME_U6 ? good : true;
 	}
 
 	return true;
@@ -397,9 +446,11 @@ bool Magic::resume(MapCoord location)
 
 bool Magic::resume(uint8 dir)
 {
+	if(!check_u6_resume()) return false;
 	if(magic_script)
 	{
-		process_script_return(magic_script->resume_with_direction(dir));
+		bool good=process_script_return(magic_script->resume_with_direction(dir));
+		return Game::get_game()->get_game_type()==NUVIE_GAME_U6 ? good : true;
 	}
 
 	return true;
@@ -407,9 +458,11 @@ bool Magic::resume(uint8 dir)
 
 bool Magic::resume_with_spell_num(uint8 spell_num)
 {
+	if(!check_u6_resume()) return false;
 	if(magic_script)
 	{
-		process_script_return(magic_script->resume_with_spell_num(spell_num));
+		bool good=process_script_return(magic_script->resume_with_spell_num(spell_num));
+		return Game::get_game()->get_game_type()==NUVIE_GAME_U6 ? good : true;
 	}
 
 	return true;
@@ -417,9 +470,11 @@ bool Magic::resume_with_spell_num(uint8 spell_num)
 
 bool Magic::resume(Obj *obj)
 {
+	if(!check_u6_resume()) return false;
 	if(magic_script)
 	{
-		process_script_return(magic_script->resume_with_obj(obj));
+		bool good=process_script_return(magic_script->resume_with_obj(obj));
+		return Game::get_game()->get_game_type()==NUVIE_GAME_U6 ? good : true;
 	}
 
 	return true;
@@ -427,9 +482,11 @@ bool Magic::resume(Obj *obj)
 
 bool Magic::resume()
 {
+	if(!check_u6_resume()) return false;
 	if(magic_script)
 	{
-		process_script_return(magic_script->resume_with_nil());
+		bool good=process_script_return(magic_script->resume_with_nil());
+		return Game::get_game()->get_game_type()==NUVIE_GAME_U6 ? good : true;
 	}
 
 	return true;
@@ -451,6 +508,13 @@ bool Magic::spellbook_has_spell(Obj *book, uint8 spell_index)
 
 bool Magic::process_script_return(uint8 ret)
 {
+  if(ret==NUVIE_SCRIPT_REFUSED)
+  {
+    detach_u6_timer();delete magic_script;magic_script=NULL;
+    state=MAGIC_STATE_READY;u6_refused=true;return false;
+  }
+  if(Game::get_game()->get_game_type()==NUVIE_GAME_U6 && ret!=NUVIE_SCRIPT_ADVANCE_GAME_TIME)
+    detach_u6_timer();
   Game::get_game()->get_view_manager()->close_all_gumps();
   if(ret == NUVIE_SCRIPT_ERROR)
   {
@@ -470,9 +534,16 @@ bool Magic::process_script_return(uint8 ret)
 
     case NUVIE_SCRIPT_ADVANCE_GAME_TIME : nturns = magic_script->get_data();
       DEBUG(0,LEVEL_DEBUGGING,"Magic: Advance %d turns\n",nturns);
-      cb_msgid = new uint8;
-      *cb_msgid = NUVIE_SCRIPT_CB_ADV_GAME_TIME;
-      new GameTimedCallback((CallBack *)this, cb_msgid, nturns);
+      if(Game::get_game()->get_game_type()==NUVIE_GAME_U6)
+      {
+        detach_u6_timer();u6_script_timer=new GameTimedCallback(this,NULL,nturns);
+      }
+      else
+      {
+        cb_msgid = new uint8;
+        *cb_msgid = NUVIE_SCRIPT_CB_ADV_GAME_TIME;
+        new GameTimedCallback((CallBack *)this, cb_msgid, nturns);
+      }
       break;
 
     case NUVIE_SCRIPT_TALK_TO_ACTOR : state = MAGIC_STATE_TALK_TO_ACTOR; break;
@@ -493,6 +564,9 @@ Actor *Magic::get_actor_from_script()
 
 uint16 Magic::callback(uint16 msg, CallBack *caller, void *data)
 {
+    // Timer callbacks can cause nested casts; forget the current timer before dispatch.
+    if(caller==u6_script_timer) u6_script_timer=NULL;
+    if(!check_u6_resume()) return 0;
     if(msg == CB_DATA_READY)
     {
         if(event->input.type != EVENTINPUT_KEY)

@@ -1,4 +1,7 @@
+local current = u6_effects_call_guard()
+if not current() then return false end
 local obj = select_obj_with_projectile(0x18d)
+if not current() then return false end
 
 if obj == nil then return end
 
@@ -18,7 +21,7 @@ if obj.obj_n == 122 or --candle
 			return magic_success()
 		end
 elseif obj.obj_n == 0xdf and obj.frame_n == 0 then --unlit keg
-	use_keg(obj)
+	if use_keg(obj, true) == false or not current() then return false end
 	return magic_success()
 end
 

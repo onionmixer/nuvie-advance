@@ -71,6 +71,12 @@ class U6Actor: public Actor
  U6Actor(Map *m, ObjManager *om, GameClock *c);
  ~U6Actor();
 
+ // Read-only metrics for the U6_SELFTEST fixture registered by Script.
+ uint8 u6_selftest_light_sources() const { return light_source.size(); }
+ uint8 u6_selftest_readied_armor() const { return readied_armor_class; }
+
+ bool u6_can_ready_spill(Obj *source, const std::vector<Obj *> &children);
+
  bool init(uint8 obj_status=NO_OBJ_STATUS);
  virtual uint16 get_downward_facing_tile_num();
  bool updateSchedule(uint8 hour, bool teleport = false);

@@ -6,6 +6,6 @@ if loc == nil then magic_no_effect() return end
 
 print("\n")
 
-hail_storm_effect(loc)
+if hail_storm_effect(loc) == false then return false end
 
 print("\nSuccess\n")

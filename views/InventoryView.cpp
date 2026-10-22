@@ -56,6 +56,7 @@ InventoryView::InventoryView(Configuration *cfg) : View(cfg),
  picking_pocket = false;
  outside_actor = NULL;
  lock_actor = false;
+ u6_content_version=0;
 }
 
 InventoryView::~InventoryView()
@@ -64,6 +65,7 @@ InventoryView::~InventoryView()
 
 bool InventoryView::set_party_member(uint8 party_member)
 {
+ ++u6_content_version;
  if(lock_actor || party_member >= party->get_party_size())
  {
    return false;
@@ -102,6 +104,7 @@ bool InventoryView::set_party_member(uint8 party_member)
 
 bool InventoryView::set_actor(Actor *actor, bool pickpocket)
 {
+  ++u6_content_version;
   if(lock_actor)
     return false;
 

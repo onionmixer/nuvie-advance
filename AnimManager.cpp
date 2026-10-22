@@ -17,6 +17,7 @@
 #include "Script.h"
 #include "SoundManager.h"
 #include "AnimManager.h"
+#include "U6ObjListBridge.h"
 
 #define MESG_ANIM_HIT_WORLD ANIM_CB_HIT_WORLD
 #define MESG_ANIM_HIT       ANIM_CB_HIT
@@ -107,10 +108,16 @@ NuvieAnim *AnimManager::get_anim(uint32 anim_id)
  */
 void AnimManager::update()
 {
+        U6ObjListBridge *b=U6ObjListBridge::get();
+        bool u6=Game::get_game()->get_game_type()==NUVIE_GAME_U6;
+        unsigned gen=b->generation(); bool active=b->active(),guarded=b->effect_busy();
         AnimIterator i = anim_list.begin();
         while(i != anim_list.end())
         {
-            (*i)->updated = (*i)->update();
+            if(u6 && b->effects_frame_refused()) return;
+            if(!(*i)->cancelled) (*i)->updated = (*i)->update();
+            if(u6 && guarded && (gen!=b->generation() || (active && !b->active()))) b->effects_note_refused();
+            if(u6 && b->effects_frame_refused()) return;
             ++i;
         }
 
@@ -125,6 +132,11 @@ void AnimManager::update()
             else ++i;
 }
 
+void AnimManager::cancel_for(CallBack *target)
+{
+        for(AnimIterator i=anim_list.begin(); i!=anim_list.end(); ++i)
+            if((*i)->get_target()==target) (*i)->cancel();
+}
 
 /* Draw all animations that have been updated.
  */
@@ -133,7 +145,7 @@ void AnimManager::display(bool top_anims)
         AnimIterator i = anim_list.begin();
         while(i != anim_list.end())
         {
-            if((*i)->updated && ((top_anims && (*i)->top_anim) || !(*i)->top_anim))
+            if(!(*i)->cancelled && (*i)->updated && ((top_anims && (*i)->top_anim) || !(*i)->top_anim))
             {
                 (*i)->display();
                 (*i)->updated = false;
@@ -225,6 +237,7 @@ void AnimManager::drawTileAtWorldCoords(Tile *tile, uint16 wx, uint16 wy,
 /*** NuvieAnim ***/
 NuvieAnim::NuvieAnim()
 {
+    cancelled = false;
     anim_manager = NULL;
 
     id_n = 0;
@@ -1296,6 +1309,7 @@ bool WingAnim::update()
 	{
 		pause(); //we pause our anim here to avoid recursion from the hit effect called by our effect class parent.
 		message(MESG_ANIM_HIT);
+		if(cancelled) return true;
 		unpause();
 	}
 
@@ -1392,6 +1406,7 @@ bool HailstormAnim::update()
 					step_sfx = NUVIE_SFX_HAIL_HIT_ACTOR; // [U6 orig] 0x38C40:123 - an actor hit this step wins
 					pause();
 					message(MESG_ANIM_HIT, actor);
+					if(cancelled) return true;
 					unpause();
 					if(Game::get_game()->get_script()->call_is_avatar_dead()) {
 						message(MESG_ANIM_DONE);

@@ -1583,32 +1583,43 @@ float ObjManager::get_obj_weight(Obj *obj, bool include_container_items, bool sc
 }
 
 /* [U6 orig] Integer object weight as the original computes it (FUN_1d25_0661, 0x1D8B1):
- * [U6 orig]   qty = gold ? 16-bit qty : stackable (torch frame 1 excluded) ? qty : 1;
- * [U6 orig]   w = weight_byte[obj_n] * qty; if reduced-weight object: w /= 10 (integer);
+ * [U6 orig]   qty = gold ? 16-bit qty : lowtype class 2 (torch frame 1 excluded) ? low qty byte : 1;
+ * [U6 orig]   w = low word of weight_byte[obj_n] * qty; reduced: signed word / 10, truncated toward zero;
  * [U6 orig]   if w == 255: w = 10000.
  * [U6 orig] With include_contents, adds the same formula for every object nested inside
  * [U6 orig] (FUN_1d25_0707, 0x1D957 walks the inventory chain and accepts every descendant).
  * [U6 orig] Used by the conversation CANCARRY opcode (0x1DA30); the Get command path differs.
- * The original reads a 1-byte qty for non-gold stacks; nuvie keeps its full 16-bit qty. */
+ * U6 sums wrap as words. Other games retain the existing native arithmetic. */
 uint32 ObjManager::u6_obj_weight_int(Obj *obj, bool include_contents)
 {
  uint32 qty = 1;
  uint32 w;
  U6Link *link;
+ bool original = game_type == NUVIE_GAME_U6;
 
- if(obj->obj_n == OBJ_U6_GOLD || is_stackable(obj))
+ if(original)
+   {
+    int cls = U6ObjList::Mem::stack_class(obj->obj_n);
+    if(cls == 4) qty = obj->qty & 0xffff;
+    else if(cls == 2 && !(obj->obj_n == OBJ_U6_TORCH && obj->frame_n == 1)) qty = obj->qty & 0xff;
+   }
+ else if(obj->obj_n == OBJ_U6_GOLD || is_stackable(obj))
    qty = obj->qty;
 
  w = (uint32)obj_weight[obj->obj_n] * qty;
+ if(original) w &= 0xffff;
  if(has_reduced_weight(obj->obj_n))
-   w /= 10;
+   w = original ? (uint16)((sint16)w / 10) : w / 10;
  if(w == 0xff)
    w = 10000;
 
  if(include_contents && obj->container != NULL)
    {
     for(link=obj->container->start();link != NULL;link=link->next)
-      w += u6_obj_weight_int(reinterpret_cast<Obj*>(link->data), true);
+      {
+       w += u6_obj_weight_int(reinterpret_cast<Obj*>(link->data), true);
+       if(original) w &= 0xffff;
+      }
    }
 
  return w;

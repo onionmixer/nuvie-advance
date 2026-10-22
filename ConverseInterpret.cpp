@@ -998,12 +998,23 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
             // [U6 orig] cap = str[npc] * 200; load = (E6F4 + E6F7) * 10; result = cap > load ? cap - load : 0
             // [U6 orig] (16-bit signed compare). Units are therefore 1/10 stone * 10, i.e. 10x nuvie's
             // [U6 orig] float weight scale; scripts compare against constants in these units.
-            cnpc = converse->actors->get_actor(pop_arg(i));
+            // [U6 orig] 1F560 pushes only the operand's low word; 1F563 -> 1ED3A maps exact word 0xEB to the current NPC.
+            v[0] = pop_arg(i);
+            cnpc = converse->actors->get_actor(Game::get_game()->get_game_type() == NUVIE_GAME_U6
+                ? npc_num((uint16)v[0]) : v[0]);
             if(cnpc)
             {
                sint32 cap = (sint32)cnpc->get_strength() * 200;
                sint32 load = (sint32)cnpc->u6_inventory_load_int() * 10;
-               out.val = (converse_value)((cap > load) ? (cap - load) : 0);
+               if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+               {
+                  cap = (sint16)(uint16)cap;
+                  load = (sint16)(uint16)load;
+                  // 1F593 SUB is a word operation; CWD sign-extends even a negative difference after cap > load.
+                  out.val = (converse_value)((cap > load) ? (sint16)(uint16)(cap - load) : 0);
+               }
+               else
+                  out.val = (converse_value)((cap > load) ? (cap - load) : 0);
             }
             break;
         case U6OP_WEIGHT: // 0x9b

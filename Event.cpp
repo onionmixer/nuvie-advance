@@ -100,6 +100,9 @@ Event::Event(Configuration *cfg) {
   view_manager = NULL;
   usecode = NULL;
   magic = NULL;
+  u6_magic_prompt=0;u6_magic_focus_token=0;u6_magic_view_version=0;
+  u6_magic_content_version=0;
+  u6_magic_prompt_generation=0;u6_magic_prompt_view=NULL;
   drop_obj = NULL;
   ts = 0;
   drop_qty = 0;
@@ -193,10 +196,13 @@ void Event::update_timers() {
     return;
   }
   U6ObjListBridge *b=U6ObjListBridge::get();
+  const unsigned gen=b->generation(); const bool active=b->active(), guarded=b->effect_busy();
   uint32 now=clock->get_ticks();
-  while(!b->effects_frame_refused() && time_queue->call_timer(now)) {}
+  while(!b->effects_frame_refused() && time_queue->call_timer(now))
+    if(guarded && (gen!=b->generation() || (active && !b->active()))) b->effects_note_refused();
   now=clock->get_game_ticks();
-  while(!b->effects_frame_refused() && game_time_queue->call_timer(now)) {}
+  while(!b->effects_frame_refused() && game_time_queue->call_timer(now))
+    if(guarded && (gen!=b->generation() || (active && !b->active()))) b->effects_note_refused();
 }
 
 // [U6 orig] 0x154AE/0x39C2C: keyboard-zero sets ds:033E before the later mouse handler.
@@ -510,6 +516,8 @@ void Event::get_scroll_input(const char *allowed,
 }
 
 void Event::get_inventory_obj(Actor *actor, bool getting_target) {
+  bool owned=is_u6_magic_input();
+  if(owned && !u6_magic_prompt) u6_magic_prompt=view_manager->begin_u6_prompt();
   if (getting_target) {
     get_target("");
     moveCursorToInventory();
@@ -517,10 +525,53 @@ void Event::get_inventory_obj(Actor *actor, bool getting_target) {
     view_manager->set_inventory_mode();
   if (game->is_new_style()) {
     //view_manager->set_inventory_mode();
-    view_manager->open_container_view(actor); //FIXME need to open container gump in pickpocket mode.
-    view_manager->open_doll_view(actor);
+    if(owned) view_manager->open_u6_prompt_views(actor,u6_magic_prompt);
+    else {
+      view_manager->open_container_view(actor); //FIXME need to open container gump in pickpocket mode.
+      view_manager->open_doll_view(actor);
+    }
   } else {
     view_manager->get_inventory_view()->set_actor(actor, true);
+  }
+  if(owned) remember_u6_magic_prompt();
+}
+
+bool Event::is_u6_magic_input() const
+{
+  if(game->get_game_type()!=NUVIE_GAME_U6 || !magic) return false;
+  bool casting=mode==CAST_MODE || mode==SPELL_MODE
+      || ((mode==INPUT_MODE || mode==KEYINPUT_MODE) && (last_mode==CAST_MODE || last_mode==SPELL_MODE));
+  return casting && (magic->is_waiting_for_inventory_obj() || magic->is_waiting_for_obj() || magic->is_waiting_for_location());
+}
+
+void Event::remember_u6_magic_prompt()
+{
+  if(!is_u6_magic_input()) return;
+  if(!u6_magic_prompt) u6_magic_prompt=view_manager->begin_u6_prompt();
+  u6_magic_prompt_view=view_manager->get_inventory_view();
+  u6_magic_focus_token=gui->input_focus_generation();
+  u6_magic_view_version=view_manager->u6_current_view_version();
+  u6_magic_content_version=u6_magic_prompt_view->u6_actor_version();
+  u6_magic_prompt_generation=U6ObjListBridge::get()->generation();
+}
+
+void Event::finish_u6_magic_prompt(bool close)
+{
+  if(!u6_magic_prompt) return;
+  unsigned long long owner=u6_magic_prompt;u6_magic_prompt=0; // consume once, including nested cleanup
+  view_manager->finish_u6_prompt_views(owner,close);
+  InventoryView *view=u6_magic_prompt_view;u6_magic_prompt_view=NULL;
+  if(game->is_new_style() || !view || view!=view_manager->get_inventory_view()) return;
+  bool focus_owned=gui->get_focused_widget()==view && gui->input_focus_generation()==u6_magic_focus_token;
+  if(focus_owned)
+  { view->set_show_cursor(false);view->release_focus(); }
+  if(focus_owned && view_manager->get_current_view()==view
+     && view_manager->u6_current_view_version()==u6_magic_view_version
+     && view->u6_actor_version()==u6_magic_content_version
+     && U6ObjListBridge::get()->generation()==u6_magic_prompt_generation)
+  {
+    Party *party=game->get_party();int leader=party->get_leader();
+    if(leader>=0 && leader<party->get_party_size() && party->get_actor(leader)) view->set_party_member(leader);
   }
 }
 
@@ -1854,7 +1905,7 @@ static uint16 u6_carry_total(ObjManager *om, Actor *a) {
   if (inv)
     for (U6Link *link = inv->start(); link != NULL; link = link->next) {
       Obj *c = (Obj *)link->data;
-      if (c->is_readied())
+      if (U6ObjListBridge::get()->inventory_weight_readied(c))
         e6f4 = (uint16)(e6f4 + om->get_obj_weight_unscaled(c->obj_n));
       else
         e6f7 = (uint16)(e6f7 + u6_weight_own(om, c) + u6_weight_desc(om, c));
@@ -4146,7 +4197,7 @@ bool Event::u6_ready(Obj *obj) {
   if (inv)
     for (U6Link *link = inv->start(); link != NULL; link = link->next) {
       Obj *c = (Obj *)link->data;
-      if (c->is_readied())
+      if (U6ObjListBridge::get()->inventory_weight_readied(c))
         e6f4 = (uint16)(e6f4 + obj_manager->get_obj_weight_unscaled(c->obj_n));
     }
   bool readied = false;
@@ -4744,6 +4795,8 @@ void Event::doAction() {
   {
     message(CB_DATA_READY, (char *) &input);
     callback_target = 0;
+    if(game->get_game_type()==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused())
+    { endAction(false);return; }
     endAction(true);
     return;
   }
@@ -4933,6 +4986,11 @@ void Event::doAction() {
     } else
       rest_input(strtol(input.str->c_str(), NULL, 10));
   } else if (mode == CAST_MODE || mode == SPELL_MODE) {
+    const auto refused = [&]() -> bool {
+      if(game->get_game_type()!=NUVIE_GAME_U6 || !magic->u6_action_refused()) return false;
+      finish_u6_magic_prompt(true);
+      endAction(false);return true;
+    };
     if (input.type == EVENTINPUT_MAPCOORD) {
       if (magic->is_waiting_for_location())
         magic->resume(MapCoord(input.loc->x, input.loc->y, input.loc->z));
@@ -4940,14 +4998,18 @@ void Event::doAction() {
         magic->resume(input.obj);
       else {
         magic->resume();
+        if(refused()) return;
         if (!game->is_new_style() && game->get_party()->get_leader() != -1)
           view_manager->get_inventory_view()->set_party_member(game->get_party()->get_leader());
       }
     } else if (input.type == EVENTINPUT_MAPCOORD_DIR) {
       magic->resume(get_direction_code(input.loc->sx, input.loc->sy));
     } else if (input.type == EVENTINPUT_OBJECT) {
+      bool scoped=game->get_game_type()==NUVIE_GAME_U6 && u6_magic_prompt;
       magic->resume(input.obj);
-      if (!game->is_new_style() && game->get_party()->get_leader() != -1) {
+      if(refused()) return;
+      if(scoped) finish_u6_magic_prompt(false);
+      else if (!game->is_new_style() && game->get_party()->get_leader() != -1) {
         view_manager->get_inventory_view()->release_focus();
         view_manager->get_inventory_view()->set_party_member(game->get_party()->get_leader());
       } else
@@ -4964,9 +5026,12 @@ void Event::doAction() {
         magic->cast_spell_directly(input.spell_num);
     }
 
+    if(refused()) return;
+    finish_u6_magic_prompt(false);
     for (; magic->is_waiting_to_talk();) {
       talk(magic->get_actor_from_script());
       magic->resume();
+      if(refused()) return;
     }
 
     if (magic->is_waiting_for_location() || magic->is_waiting_for_obj())
@@ -5064,8 +5129,11 @@ void Event::cancelAction() {
     return close_gumps();
   if (mode == INPUT_MODE) // cancel action of previous mode
   {
+    bool scoped=game->get_game_type()==NUVIE_GAME_U6 && u6_magic_prompt;
+    if(scoped) finish_u6_magic_prompt(true);
     if (magic != NULL && magic->is_waiting_for_inventory_obj()) {
-      if (!game->is_new_style() && game->get_party()->get_leader() != -1) {
+      if(scoped) { /* the prompt's own UI was already released above */ }
+      else if (!game->is_new_style() && game->get_party()->get_leader() != -1) {
         view_manager->get_inventory_view()->release_focus();
         view_manager->get_inventory_view()->set_party_member(game->get_party()->get_leader());
       } else
@@ -5114,7 +5182,7 @@ void Event::cancelAction() {
 
   if (mode == MOVE_MODE) {
     player->pass();
-  } else if (mode == CAST_MODE) {
+  } else if (mode == CAST_MODE || (game->get_game_type()==NUVIE_GAME_U6 && mode==SPELL_MODE)) {
     if (magic->is_waiting_to_resume())
       magic->resume();
     else {
@@ -5122,6 +5190,8 @@ void Event::cancelAction() {
       scroll->display_string("nothing\n");
       view_manager->close_spell_mode();
     }
+    if(game->get_game_type()==NUVIE_GAME_U6 && magic->u6_action_refused())
+    { finish_u6_magic_prompt(true);endAction(false);return; }
   } else if (mode == USE_MODE) {
     if (usecode->is_script_running()) {
       usecode->get_running_script()->resume_with_nil();
@@ -5402,6 +5472,7 @@ void Event::moveCursorToInventory() {
     }
   }
   input.select_from_inventory = true;
+  remember_u6_magic_prompt();
 }
 
 // Note that the cursor is not recentered here.

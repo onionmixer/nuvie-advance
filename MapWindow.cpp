@@ -149,6 +149,7 @@ MapWindow::MapWindow(Configuration *cfg, Map *m): GUI_Widget(NULL, 0, 0, 0, 0)
  new_thumbnail = false;
  thumbnail = NULL;
  overlay = NULL;
+ overlay_generation = 0;
  overlay_opaque = false;
  overlay_level = MAP_OVERLAY_DEFAULT;
 
@@ -3107,12 +3108,15 @@ SDL_Surface *MapWindow::get_overlay()
     if(!overlay)
         overlay = SDL_CreateRGBSurface(SDL_SWSURFACE, area.w, area.h,
                                        8, 0, 0, 0, 0);
+    if(overlay)
+        ++overlay_generation; // an existing surface may have been acquired by another effect
     return(overlay);
 }
 
 /* Set the overlay surface. The current overlay is deleted if necessary. */
 void MapWindow::set_overlay(SDL_Surface *surfpt)
 {
+    ++overlay_generation; // same-pointer and NULL calls also supersede the previous acquisition
     if(overlay && (overlay != surfpt))
         SDL_FreeSurface(overlay);
     overlay = surfpt;

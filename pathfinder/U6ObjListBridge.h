@@ -21,6 +21,7 @@
 #include "U6Render.h"
 #include "U6Ambient.h"
 #include "U6Effects.h"
+#include "U6ExplosionFootprint.h"
 
 class Obj;
 class NuvieIO;
@@ -99,6 +100,18 @@ public:
     // can_move_to items for (x, y, z) in the original list order (map_objects_first_at / next_at 0x19C1A/0x199FF):
     // false when a record cannot be matched to an engine object
     bool model_items(std::vector<U6CanMoveTo::Item> &items, uint16 x, uint16 y, uint8 z, bool others);
+    int cannon_aim(Obj *source, uint16 *x, uint16 *y, uint8 *z); // -1 refused, 0 inactive, 1 range-clipped target
+    bool volcano_turn(unsigned generation); // 13392: request before the actor loop
+    bool volcano_update(unsigned generation); // 1312A: selected record; eruption remains unsupported
+    bool explosion_source(unsigned generation,Obj *source,uint16 &x,uint16 &y,uint8 &z); // 333BB top owner, then 1AC65
+    bool keg_record(unsigned generation,Obj *source,int &record,bool &held); // 331E9/21E8F current numeric reservation
+    bool keg_object(unsigned generation,int record,Obj *&source); // 13389 current binding; never scan
+    bool keg_redraw(unsigned generation); // 21FB5, redraw only
+    bool explosion_finish(unsigned generation); // 3349F: redraw then dispatch
+    bool explosion_chain(unsigned generation,uint16 x,uint16 y,uint8 z); // 33271, including bound map keg recursion
+    bool explosion_footprint(unsigned generation,uint16 x,uint16 y,uint8 z,U6ExplosionFootprint::State &out,
+                             const U6ExplosionFootprint::State *expected=NULL);
+    bool explosion_target(unsigned generation,int slot,int &actor,uint16 *word=NULL); // current numeric slot/word
     void note_query(bool compat_ok, bool model_ok, uint16 x, uint16 y, uint8 z, int mover);
     int queries, query_diffs;   // obj words (type | frame) of live actors and bound objects from nuvie, before nuvie's cleanup
 
@@ -298,8 +311,10 @@ public:
     U6ObjList::Mem &model() { return *m; }
     Obj *record_obj(int r) { return (r >= 0x100 && r < U6ObjList::N) ? rec_obj[r] : NULL; }
     int obj_record(Obj *o) { std::map<Obj *, int>::iterator it = obj_rec.find(o); return it == obj_rec.end() ? -1 : it->second; }
+    bool inventory_weight_readied(Obj *obj); // 1D998/1DA30 use original flags, including records without native slots
 
 private:
+    U6ExplosionFootprint::State explosion_state;
     U6ObjListBridge();
     bool sleep_prepare(const U6ObjList::Mem &trial, const U6Death::State &s, int actor,
                        std::set<int> &push, std::set<Obj *> &detach);
@@ -370,7 +385,7 @@ private:
     std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record
     bool attack_check_payload(int a);
     void attack_apply(const std::vector<U6Combat::Act> &acts, const char *what, bool res = false, bool empty_del = false,
-                      const std::set<int> *sleep_push = NULL);
+                      const std::set<int> *sleep_push = NULL, bool run_delete_usecode = true);
     bool object_damage_children(U6ObjList::Mem &state, int r);
     bool object_damage_plan(U6ObjList::Mem &state, int r, std::vector<U6Combat::Act> &acts);
     // plan 103c: the resurrection's actor values (inputs as given to the core, outputs after it) for the actor pass

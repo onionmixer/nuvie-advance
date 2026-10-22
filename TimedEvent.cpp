@@ -229,12 +229,44 @@ TimedPartyMove::TimedPartyMove(uint32 step_delay)
     moves_left = 0;
     wait_for_effect = 0;
     falling_in = false;
+    u6_post_user_pause = false;
+    u6_initial_walk_pause = false;
 }
 
 TimedPartyMove::~TimedPartyMove()
 {
+    Game *game = Game::get_game();
+    if(game->get_game_type()==NUVIE_GAME_U6)
+    {
+        if(game->get_effect_manager()) game->get_effect_manager()->unwatch_effect(this);
+        game->u6_effect_pause(this,PAUSE_ANIMS,false);
+        if(u6_post_user_pause) game->u6_effect_user_pause(this,false);
+        if(u6_initial_walk_pause)
+        {
+            game->u6_effect_pause(this,PAUSE_WORLD,false);
+            game->u6_effect_user_pause(this,false);
+        }
+    }
     delete dest;
     delete target;
+}
+
+// This native lease is separate from the original gather/teleport algorithm.
+void TimedPartyMove::acquire_walk_pause()
+{
+    Game *game = Game::get_game();
+    if(game->get_game_type()==NUVIE_GAME_U6)
+    {
+        if(u6_initial_walk_pause) return;
+        game->u6_effect_pause(this,PAUSE_WORLD,true);
+        game->u6_effect_user_pause(this,true);
+        u6_initial_walk_pause = true;
+    }
+    else
+    {
+        game->pause_world();
+        game->pause_user();
+    }
 }
 
 /* Set destination.
@@ -248,6 +280,8 @@ void TimedPartyMove::init(MapCoord *d, MapCoord *t, Obj *use_obj)
     wait_for_effect = 0;
     actor_to_hide = NULL;
     falling_in = false;
+    u6_post_user_pause = false;
+    u6_initial_walk_pause = false;
 
     dest = new MapCoord(*d);
     if(t)
@@ -286,10 +320,16 @@ void TimedPartyMove::timed(uint32 evtime)
         if(falling_in == false) // change location, get in formation
         {
             change_location(); // fade map, move and show party
-            party->stop_walking(true); // return control (and change viewpoint)
+            party->stop_walking(true,u6_initial_walk_pause ? this : NULL); // return control (and change viewpoint)
+            u6_initial_walk_pause = false;
 
             // wait for effect or line up now; Party called unpause_user()
-            Game::get_game()->pause_user();
+            if(Game::get_game()->get_game_type()==NUVIE_GAME_U6)
+            {
+                Game::get_game()->u6_effect_user_pause(this,true);
+                u6_post_user_pause = true;
+            }
+            else Game::get_game()->pause_user();
             if(wait_for_effect == 0)
             {
                 delay = 50; set_time(); // fall-in as fast as possible (but visibly)
@@ -300,7 +340,12 @@ void TimedPartyMove::timed(uint32 evtime)
         }
         else // already changed location
         {
-            Game::get_game()->unpause_user();
+            if(Game::get_game()->get_game_type()==NUVIE_GAME_U6)
+            {
+                if(u6_post_user_pause) Game::get_game()->u6_effect_user_pause(this,false);
+                u6_post_user_pause = false;
+            }
+            else Game::get_game()->unpause_user();
             stop_timer(); // done
         }
     }
@@ -315,7 +360,9 @@ uint16 TimedPartyMove::callback(uint16 msg, CallBack *caller, void *data)
     if(wait_for_effect == 1) // map-change
     {
         wait_for_effect = 0;
-        Game::get_game()->unpause_anims();
+        if(Game::get_game()->get_game_type()==NUVIE_GAME_U6)
+            Game::get_game()->u6_effect_pause(this,PAUSE_ANIMS,false);
+        else Game::get_game()->unpause_anims();
 
         delay = 50; set_time(); // fall-in as fast as possible (but visibly)
         moves_left = party->get_party_size() - 1; // followers
@@ -324,7 +371,9 @@ uint16 TimedPartyMove::callback(uint16 msg, CallBack *caller, void *data)
     else if(wait_for_effect == 2) // vanish
     {
         wait_for_effect = 0;
-        Game::get_game()->unpause_anims();
+        if(Game::get_game()->get_game_type()==NUVIE_GAME_U6)
+            Game::get_game()->u6_effect_pause(this,PAUSE_ANIMS,false);
+        else Game::get_game()->unpause_anims();
 //        move_party();
     }
     return(0);
@@ -437,7 +486,9 @@ void TimedPartyMove::change_location()
                                      new FadeEffect(FADE_PIXELATED, FADE_OUT, mapwindow_capture));
             SDL_FreeSurface(mapwindow_capture);
 
-            Game::get_game()->pause_anims();
+            if(Game::get_game()->get_game_type()==NUVIE_GAME_U6)
+                Game::get_game()->u6_effect_pause(this,PAUSE_ANIMS,true);
+            else Game::get_game()->pause_anims();
             wait_for_effect = 1;
         }
     }
@@ -510,7 +561,8 @@ void TimedPartyMoveToVehicle::timed(uint32 evtime)
     if(repeat_count == 0) // everyone is in the boat
     {
         Game::get_game()->get_usecode()->use_obj(ship_obj);
-        party->stop_walking(false); // return control to player
+        party->stop_walking(false,u6_initial_walk_pause ? this : NULL); // return control to player
+        u6_initial_walk_pause = false;
     }
     if(moves_left > 0)
         --moves_left;

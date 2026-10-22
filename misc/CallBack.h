@@ -35,7 +35,8 @@ typedef enum
 
     CB_DATA_READY,           /* some data is ready to be retrieved (data=char)*/
     MSGSCROLL_CB_TEXT_READY, /* text is ready to be retrieved (data=std::string)*/
-    CB_INPUT_CANCELED        /* input canceled by user */
+    CB_INPUT_CANCELED,       /* input canceled by user */
+    EFFECT_CB_CANCELLED      /* explicitly subscribed effect dependency was refused */
 } CallbackMessage;
 
 
@@ -65,6 +66,7 @@ public:
 
     void set_user_data(void *user_data) { callback_user_data = (char*)user_data; }
     void set_target(CallBack *t) { callback_target = t; }
+    CallBack *get_target() const { return callback_target; }
 };
 
 #endif /* __CallBack_h__ */

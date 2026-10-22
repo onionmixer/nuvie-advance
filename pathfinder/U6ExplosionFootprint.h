@@ -1,0 +1,81 @@
+#ifndef __U6ExplosionFootprint_h__
+#define __U6ExplosionFootprint_h__
+// [U6 orig] 38962 + 37CBD(flags=6,range=3): logical rays/list, independent of driver/audio output.
+#include <stdint.h>
+#include <string.h>
+namespace U6ExplosionFootprint {
+static const int8_t dx[16]={2,1,0,1,-1,-1,-2,-1,0,-1,-2,-2,2,2,1,1};
+static const int8_t dy[16]={-1,2,-2,-1,2,-1,0,1,2,-2,-1,1,1,0,1,-2};
+struct State {
+	uint16_t x[16],y[16],last_x,last_y;
+	int16_t hits[64];
+	State() : last_x(0),last_y(0) { memset(x,0,sizeof(x));memset(y,0,sizeof(y));for(int i=0;i<64;++i) hits[i]=-1; }
+	bool same(const State &s) const {
+		return last_x==s.last_x && last_y==s.last_y && !memcmp(x,s.x,sizeof(x))
+			&& !memcmp(y,s.y,sizeof(y)) && !memcmp(hits,s.hits,sizeof(hits));
+	}
+};
+struct Host {
+	virtual ~Host() {}
+	virtual bool terrain(int x,int y,uint8_t &flags)=0;
+	virtual bool first(int x,int y,int &record)=0;
+	virtual bool next(int &record)=0;
+	// flags is the actual covering tile's flags2 (base+frame-ds0658).
+	virtual bool item(int record,uint16_t &word,uint8_t &movement,uint8_t &flags)=0;
+};
+inline bool eligible(int r,uint16_t word,uint8_t movement)
+{ return r<0x100 && !((word&0x3FF)==0x165 && (word>>10)==0) && !(movement&0x10); }
+inline bool cell(Host &h,int x,int y,uint8_t *bits,State &s,int *append,bool &blocked)
+{
+	int r=-1;blocked=false;
+	if(!h.first(x,y,r)) return false;
+	while(r>=0 && (!append || *append<63)) {
+		uint16_t word=0;uint8_t movement=0,flags=0;
+		if(!h.item(r,word,movement,flags)) return false;
+		if(eligible(r,word,movement)) {
+			if(append) s.hits[(*append)++]=(int16_t)r;
+			else bits[r>>3]|=(uint8_t)(1u<<(r&7));
+		}
+		if(flags&0x20) { blocked=true;break; }
+		if(!h.next(r)) return false;
+	}
+	return true;
+}
+inline bool run(Host &h,uint16_t cx,uint16_t cy,State &out)
+{
+	struct Ray { int px,py,x,y,major,minor,xlo,xhi,ylo,yhi,error,lo,hi; } rays[16];
+	State s=out;s.last_x=cx;s.last_y=cy; // EC1E tail beyond the new sentinel survives nested calls.
+	uint8_t bits[32]={0};int steps=0;
+	for(int i=0;i<16;++i) {
+		Ray &r=rays[i];r.x=cx;r.y=cy;r.px=cx*16+8;r.py=cy*16+8;
+		int a=dx[i]*16,b=dy[i]*16;
+		r.xlo=r.xhi=a<0?-1:1;r.ylo=0;r.yhi=b<0?-1:1;
+		r.major=a<0?-a:a;r.minor=b<0?-b:b;
+		if(r.major<r.minor) { int t=r.major;r.major=r.minor;r.minor=t;r.ylo=r.yhi;r.xhi=r.xlo;r.xlo=0; }
+		r.error=2*r.minor-r.major;r.lo=2*r.minor;r.hi=2*(r.minor-r.major);
+		if(r.major>steps) steps=r.major;
+	}
+	for(int step=0;step<steps;++step) for(int i=0;i<16;++i) {
+		Ray &r=rays[i];if(step>=r.major) continue;
+		bool high=r.error>=0;r.error+=high?r.hi:r.lo;r.px+=high?r.xhi:r.xlo;r.py+=high?r.yhi:r.ylo;
+		int nx=r.px>>4,ny=r.py>>4;if(nx==r.x && ny==r.y) continue;
+		// These fixed endpoints never exceed |dx|=|dy|=2 (DS196C <=3); production bounds exclude signed overflow.
+		r.x=nx;r.y=ny;uint8_t flags=0;
+		if(!h.terrain(nx,ny,flags)) return false;
+		int ax=nx-cx,ay=ny-cy;if(ax<0) ax=-ax;if(ay<0) ay=-ay;
+		bool blocked=true;
+		if((ax<2 && ay<2 && (flags&8)) || !(flags&0x20))
+			if(!cell(h,nx,ny,bits,s,NULL,blocked)) return false;
+		if(blocked) { r.major=step;break; } // 38644: break the entire inner ray loop for THIS pixel.
+		if(i==0) { s.last_x=(uint16_t)nx;s.last_y=(uint16_t)ny; }
+	}
+	for(int i=0;i<16;++i) { s.x[i]=(uint16_t)rays[i].x;s.y[i]=(uint16_t)rays[i].y; }
+	int n=0;for(int a=0;a<256 && n<63;++a) if(bits[a>>3]&(1u<<(a&7))) s.hits[n++]=(int16_t)a;
+	s.hits[n]=-1; // 38950 writes a fresh ray sentinel before 38962 scans the shared list.
+	// 389BD..389CE scans only indices 0..61, even when the ray list already has 63 entries.
+	n=0;while(n<62 && s.hits[n]>=0) ++n;
+	bool ignored=false;if(!cell(h,cx,cy,bits,s,&n,ignored)) return false;
+	s.hits[n]=-1;out=s;return true;
+}
+}
+#endif

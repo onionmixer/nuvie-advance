@@ -113,6 +113,8 @@ protected:
     uint8 wait_for_effect; // waiting for a visual effect to complete if not 0
     Actor *actor_to_hide; // this actor has reached exit and should be hidden
     bool falling_in;
+    bool u6_post_user_pause; // only the user pause reacquired after stop_walking
+    bool u6_initial_walk_pause; // Party entry owns its initial world/user request
 
 public:
     TimedPartyMove(MapCoord *d, MapCoord *t, uint32 step_delay = 500);
@@ -120,6 +122,7 @@ public:
     TimedPartyMove(uint32 step_delay = 500);
     ~TimedPartyMove();
     void init(MapCoord *d, MapCoord *t, Obj *use_obj);
+    void acquire_walk_pause(); // Party entry only; direct timers/RestGather do not acquire
     void timed(uint32 evtime);
 
     uint16 callback(uint16 msg, CallBack *caller, void *data = NULL);

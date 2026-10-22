@@ -22,6 +22,7 @@
 #include "U6Swirl.h"
 #include "MsgScroll.h"
 #include "Player.h"
+#include "U6ObjListBridge.h"
 
 #include <cassert>
 
@@ -42,7 +43,7 @@ FadeEffect *FadeEffect::current_fade = NULL;
 
 /* Add self to effect list (for future deletion).
  */
-Effect::Effect() : defunct(false)
+Effect::Effect() : defunct(false), wait_cancelled(false)
 {
 	retain_count = 0;
     game = Game::get_game();
@@ -57,6 +58,43 @@ Effect::~Effect()
 }
 
 
+// Native U6 effect resources have separate owners; other games keep their existing pause API.
+void Effect::pause_user()
+{
+    if(game->get_game_type()==NUVIE_GAME_U6) game->u6_effect_user_pause(this,true);
+    else game->pause_user();
+}
+void Effect::unpause_user()
+{
+    if(game->get_game_type()==NUVIE_GAME_U6) game->u6_effect_user_pause(this,false);
+    else game->unpause_user();
+}
+void Effect::pause_anims()
+{
+    if(game->get_game_type()==NUVIE_GAME_U6) game->u6_effect_pause(this,PAUSE_ANIMS,true);
+    else game->pause_anims();
+}
+void Effect::unpause_anims()
+{
+    if(game->get_game_type()==NUVIE_GAME_U6) game->u6_effect_pause(this,PAUSE_ANIMS,false);
+    else game->unpause_anims();
+}
+void Effect::pause_world()
+{
+    if(game->get_game_type()==NUVIE_GAME_U6) game->u6_effect_pause(this,PAUSE_WORLD,true);
+    else game->pause_world();
+}
+void Effect::unpause_world()
+{
+    if(game->get_game_type()==NUVIE_GAME_U6) game->u6_effect_pause(this,PAUSE_WORLD,false);
+    else game->unpause_world();
+}
+void Effect::release_pauses()
+{
+    if(game->get_game_type()==NUVIE_GAME_U6) game->u6_effect_release(this);
+    else game->unpause_all();
+}
+
 /* Start managing new animation. (AnimMgr will do that actually, but we point to
  * it and can stop it when necessary)
  */
@@ -70,14 +108,29 @@ void Effect::add_anim(NuvieAnim *anim)
 /* Fire from a cannon in direction: 0=north, 1=east, 2=south, 3=west,
  *                                 -1=use cannon frame
  */
-CannonballEffect::CannonballEffect(Obj *src_obj, sint8 direction)
-                                   : target_loc()
+CannonballEffect::CannonballEffect(Obj *src_obj, sint8 direction, const MapCoord *planned_target)
+                                   : anim(NULL), target_loc(), u6_guarded(false), u6_active(false), u6_generation(0)
 {
+    u6_guarded=game->get_game_type()==NUVIE_GAME_U6;
+    if(u6_guarded)
+    {
+        U6ObjListBridge *b=U6ObjListBridge::get();
+        u6_generation=b->generation();u6_active=b->active();
+        if(!u6_call_valid()) { refuse(); return; }
+    }
     usecode = game->get_usecode();
     obj = src_obj;
     MapCoord obj_loc(obj->x, obj->y, obj->z);
     target_loc = obj_loc;
 
+    // [U6 orig] 0x330C5: the active bridge supplies a first-record aim clipped by range 5.
+    // Default/explicit-direction instances keep their previous compatibility trajectory.
+    if(u6_guarded && direction==-1 && planned_target)
+    {
+        target_loc=*planned_target;
+        start_anim();
+        return;
+    }
     if(direction == -1)
         direction = obj->frame_n;
 
@@ -94,15 +147,46 @@ CannonballEffect::CannonballEffect(Obj *src_obj, sint8 direction)
     start_anim();
 }
 
+CannonballEffect::~CannonballEffect()
+{
+    if(u6_guarded)
+    {
+        game->get_map_window()->get_anim_manager()->cancel_for(this);
+        release_pauses();
+    }
+}
+
+bool CannonballEffect::u6_call_valid() const
+{
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    return !b->effects_frame_refused() && u6_generation==b->generation()
+        && (!u6_active || b->active());
+}
+
+void CannonballEffect::cancel_wait()
+{
+    if(!u6_guarded || is_defunct()) return;
+    game->get_map_window()->get_anim_manager()->cancel_for(this);
+    anim=NULL;
+    release_pauses();
+    mark_wait_cancelled();
+}
+
+void CannonballEffect::refuse()
+{
+    U6ObjListBridge::get()->effects_note_refused();
+    cancel_wait();
+}
+
 
 /* Pause world & start animation. */
 void CannonballEffect::start_anim()
 {
     MapCoord obj_loc(obj->x, obj->y, obj->z);
 
-    game->pause_world();
-    game->pause_anims();
-    game->pause_user();
+    this->pause_world();
+    this->pause_anims();
+    this->pause_user();
 
     anim = new TossAnim(game->get_tile_manager()->get_tile(399),
                         obj_loc, target_loc, CANNON_SPEED, TOSS_TO_BLOCKING|TOSS_TO_ACTOR|TOSS_TO_OBJECT);
@@ -113,6 +197,11 @@ void CannonballEffect::start_anim()
 /* Handle messages from animation. Hit actors & walls. */
 uint16 CannonballEffect::callback(uint16 msg, CallBack *caller, void *msg_data)
 {
+    if(u6_guarded)
+    {
+        if(is_defunct() || caller!=anim) return 0;
+        if(!u6_call_valid()) { refuse(); return 0; }
+    }
     bool stop_effect = false;
     Actor *hit_actor = NULL;
 
@@ -175,11 +264,19 @@ uint16 CannonballEffect::callback(uint16 msg, CallBack *caller, void *msg_data)
         if(hit_actor)
         {
         	anim->pause(); //pause to avoid recursive problems when animations are called from actor_hit() lua script.
-        	Game::get_game()->get_script()->call_actor_hit(hit_actor, 32, true);
+            bool good=Game::get_game()->get_script()->call_actor_hit(hit_actor, 32, true);
+            // [U6 orig] 0x330C5 returns after damage; a refused nested hit cannot complete Use.
+            // The existing native trajectory/damage values are a separate compatibility gap.
+            if(u6_guarded)
+            {
+                if(is_defunct()) return 0;
+                if(!good || !u6_call_valid()) { refuse(); return 0; }
+            }
         }
         if(msg != MESG_ANIM_DONE) // this msg means anim stopped itself
             anim->stop();
-        game->unpause_all();
+        this->release_pauses();
+        if(u6_guarded && getenv("U6_SELFTEST")) fprintf(stderr,"SELFTEST CANNON normal-complete\n");
         usecode->message_obj(obj, MESG_EFFECT_COMPLETE, this);
         delete_self();
     }
@@ -189,7 +286,8 @@ uint16 CannonballEffect::callback(uint16 msg, CallBack *caller, void *msg_data)
 #define EXP_EFFECT_SPEED 3
 
 
-ExpEffect::ExpEffect(uint16 tileNum, MapCoord location)
+ExpEffect::ExpEffect(uint16 tileNum, MapCoord location,bool checked,const vector<MapCoord> *planned)
+    : anim(NULL),u6_checked(checked && game->get_game_type()==NUVIE_GAME_U6),u6_active(false),u6_generation(0)
 {
 	start_loc = location;
     finished_tiles = 0;
@@ -197,17 +295,56 @@ ExpEffect::ExpEffect(uint16 tileNum, MapCoord location)
     usecode = NULL;
     obj = NULL;
 
+    if(u6_checked) {
+        U6ObjListBridge *b=U6ObjListBridge::get();u6_generation=b->generation();u6_active=b->active();
+        if(!u6_call_valid()) { refuse();return; }
+    }
+    if(planned) targets=*planned;
     start_anim();
 }
 
+ExpEffect::~ExpEffect()
+{
+    if(u6_checked) { game->get_map_window()->get_anim_manager()->cancel_for(this);release_pauses(); }
+}
+
+bool ExpEffect::u6_call_valid() const
+{
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    return !b->effects_frame_refused() && b->generation()==u6_generation && (!u6_active || b->active());
+}
+
+void ExpEffect::cancel_wait()
+{
+    if(!u6_checked || is_defunct()) return;
+    game->get_map_window()->get_anim_manager()->cancel_for(this);anim=NULL;
+    release_pauses();mark_wait_cancelled();
+}
+
+void ExpEffect::refuse() { U6ObjListBridge::get()->effects_note_refused();cancel_wait(); }
+
+uint16 ExpEffect::callback(uint16 msg,CallBack *caller,void *data)
+{
+    if(!u6_checked) return ProjectileEffect::callback(msg,caller,data);
+    if(is_defunct()) return 0;
+    if(!u6_call_valid()) { refuse();return 0; }
+    if(caller!=anim) return 0;
+    // Active checked calls use numeric 38962 queries; never dereference stale native hit payloads.
+    if(u6_active) {
+        if(msg==MESG_ANIM_DONE) { anim=NULL;release_pauses();delete_self(); }
+        return 0;
+    }
+    return ProjectileEffect::callback(msg,caller,data); // initially inactive: preserve native hit table
+}
 
 /* Pause world & start animation. */
 void ExpEffect::start_anim()
 {
-    game->pause_world();
-    game->pause_anims();
-    game->pause_user();
+    this->pause_world();
+    this->pause_anims();
+    this->pause_user();
 
+    if(targets.empty()) {
     targets.resize(16);
 
     targets[0] = MapCoord(start_loc.x+2,start_loc.y-1,start_loc.z);
@@ -230,7 +367,7 @@ void ExpEffect::start_anim()
     targets[13] = MapCoord(start_loc.x+2,start_loc.y,start_loc.z);
     targets[14] = MapCoord(start_loc.x+1,start_loc.y+1,start_loc.z);
     targets[15] = MapCoord(start_loc.x+1,start_loc.y-2,start_loc.z);
-
+    }
 
     anim = new ProjectileAnim(exp_tile_num, &start_loc, targets, EXP_EFFECT_SPEED, true);
     add_anim(anim);
@@ -270,9 +407,9 @@ void ProjectileEffect::init(uint16 tileNum, MapCoord start, vector<MapCoord> t, 
 /* Pause world & start animation. */
 void ProjectileEffect::start_anim()
 {
-    game->pause_world();
-    //game->pause_anims();
-    game->pause_user();
+    this->pause_world();
+    //this->pause_anims();
+    this->pause_user();
 
     add_anim(new ProjectileAnim(tile_num, &start_loc, targets, anim_speed, trail, initial_tile_rotation, rotation_amount, src_tile_y_offset));
 
@@ -315,9 +452,9 @@ uint16 ProjectileEffect::callback(uint16 msg, CallBack *caller, void *msg_data)
             ((NuvieAnim *)caller)->stop();
         //if(finished_tiles == 16)
        // {
-			game->unpause_world();
-			game->unpause_user();
-			game->unpause_anims();
+			this->unpause_world();
+			this->unpause_user();
+			this->unpause_anims();
 			//usecode->message_obj(obj, MESG_EFFECT_COMPLETE, this);
 			delete_self();
        // }
@@ -459,14 +596,16 @@ void QuakeEffect::recenter_map()
  */
 HitEffect::HitEffect(Actor *target, uint32 duration)
 {
-    game->pause_user();
+    this->pause_user();
+    user_pause_owned=true;
     add_anim(new HitAnim(target));
     Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_HIT); //FIXME use NUVIE_SFX_SAMPLE defines here.
 }
 
 HitEffect::HitEffect(MapCoord location)
 {
-    game->pause_user();
+    this->pause_user();
+    user_pause_owned=true;
     add_anim(new HitAnim(&location));
     Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_HIT); //FIXME use NUVIE_SFX_SAMPLE defines here.
 }
@@ -477,10 +616,22 @@ uint16 HitEffect::callback(uint16 msg, CallBack *caller, void *msg_data)
 {
     if(msg == MESG_ANIM_DONE)
     {
-        game->unpause_user();
+        release_user_pause();
         delete_self();
     }
     return(0);
+}
+
+void HitEffect::release_user_pause()
+{
+    if(user_pause_owned) { user_pause_owned=false; this->unpause_user(); }
+}
+
+void HitEffect::cancel_wait()
+{
+    game->get_map_window()->get_anim_manager()->cancel_for(this);
+    release_user_pause();
+    mark_wait_cancelled();
 }
 
 TextEffect::TextEffect(std::string text) // default somewhat centered on player for cheat messages
@@ -530,8 +681,8 @@ ExplosiveEffect::ExplosiveEffect(uint16 x, uint16 y, uint32 size, uint16 dmg)
  */
 void ExplosiveEffect::start_anim()
 {
-    game->pause_world();
-    game->pause_user();
+    this->pause_world();
+    this->pause_user();
     add_anim(new ExplosiveAnim(&start_at, radius));
     if(game->get_game_type() == NUVIE_GAME_U6)
         u6_blast_objects();
@@ -606,8 +757,8 @@ uint16 ExplosiveEffect::callback(uint16 msg, CallBack *caller, void *msg_data)
     {
         if(msg != MESG_ANIM_DONE)
             anim->stop();
-        game->unpause_world();
-        game->unpause_user();
+        this->unpause_world();
+        this->unpause_user();
         delete_self();
     }
     return(0);
@@ -663,9 +814,9 @@ ThrowObjectEffect::ThrowObjectEffect()
 
 void ThrowObjectEffect::start_anim()
 {
-    game->pause_anims();
-    game->pause_world();
-    game->pause_user();
+    this->pause_anims();
+    this->pause_world();
+    this->pause_user();
 
     assert(throw_tile || throw_obj); // make sure it was properly initialized
     assert(throw_speed != 0);
@@ -683,7 +834,7 @@ void ThrowObjectEffect::hit_target()
 {
     if(anim)
         anim->stop();
-    game->unpause_all();
+    this->release_pauses();
     delete_self();
 }
 
@@ -971,43 +1122,84 @@ void MissileEffect::hit_blocking()
 
 
 /*** SleepEffect ***/
+// The queue owns this timer. Its destructor invalidates only the owner's live pointer.
+class U6SleepAdvance : public TimedAdvance
+{
+    SleepEffect *owner;
+public:
+    U6SleepAdvance(SleepEffect *o,std::string until,uint16 rate) : TimedAdvance(until,rate),owner(o) {}
+    U6SleepAdvance(SleepEffect *o,uint8 hours,uint16 rate) : TimedAdvance(hours,rate),owner(o) {}
+    ~U6SleepAdvance() { if(owner) owner->forget_timer(this); }
+    void detach_owner() { owner=NULL; clear_target(); stop_timer(); }
+};
+
 /* The TimedAdvance is started after the fade-out completes. */
 SleepEffect::SleepEffect(std::string until)
                          : timer(NULL),
+                           phase(FADE_OUT_PENDING),watched_fade(NULL),
                            stop_hour(0),
                            stop_minute(0),
                            stop_time("")
 {
     stop_time = until;
-    game->pause_user();
-    effect_manager->watch_effect(this, new FadeEffect(FADE_PIXELATED, FADE_OUT));
+    this->pause_user();
+    watched_fade=new FadeEffect(FADE_PIXELATED, FADE_OUT);
+    effect_manager->watch_effect(this,watched_fade,game->get_game_type()==NUVIE_GAME_U6);
 }
 
 
 SleepEffect::SleepEffect(uint8 to_hour)
                        : timer(NULL),
+                         phase(FADE_OUT_PENDING),watched_fade(NULL),
                          stop_hour(to_hour),
                          stop_minute(0),
                          stop_time("")
 {
-    game->pause_user();
-    effect_manager->watch_effect(this, new FadeEffect(FADE_PIXELATED, FADE_OUT));
+    this->pause_user();
+    watched_fade=new FadeEffect(FADE_PIXELATED, FADE_OUT);
+    effect_manager->watch_effect(this,watched_fade,game->get_game_type()==NUVIE_GAME_U6);
 }
 
 
 SleepEffect::~SleepEffect()
 {
-    //if(timer) // make sure it doesn't try to call us again
-    //    timer->clear_target();
+    if(game->get_game_type()==NUVIE_GAME_U6)
+    {
+        detach_timer();
+        effect_manager->unwatch_effect(this);
+        this->release_pauses();
+    }
 }
 
+void SleepEffect::forget_timer(TimedAdvance *done)
+{
+    if(timer==done) timer=NULL;
+}
+
+void SleepEffect::detach_timer()
+{
+    if(timer)
+    {
+        static_cast<U6SleepAdvance *>(timer)->detach_owner();
+        timer=NULL;
+    }
+}
+
+void SleepEffect::abort_sleep()
+{
+    phase=CANCELLED;
+    detach_timer();
+    effect_manager->unwatch_effect(this);
+    watched_fade=NULL;
+    this->release_pauses();
+    mark_wait_cancelled();
+}
 
 /* As with TimedEffect, make sure the timer doesn't try to use callback again.
  */
 void SleepEffect::delete_self()
 {
-    //timer->clear_target(); // this will also stop/delete the TimedAdvance
-    //timer = NULL;
+    if(game->get_game_type()==NUVIE_GAME_U6) detach_timer();
     Effect::delete_self();
 }
 
@@ -1017,17 +1209,35 @@ void SleepEffect::delete_self()
 //FIXME: need to handle TimedAdvance() errors and fade-in
 uint16 SleepEffect::callback(uint16 msg, CallBack *caller, void *data)
 {
+    const bool u6=game->get_game_type()==NUVIE_GAME_U6;
+    if(u6)
+    {
+        if(is_defunct()) return 0;
+        if(msg==EFFECT_CB_CANCELLED)
+        {
+            if(watched_fade && data==watched_fade) abort_sleep();
+            return 0;
+        }
+        if(msg==MESG_EFFECT_COMPLETE)
+        {
+            if(data!=watched_fade || !watched_fade
+               || (phase!=FADE_OUT_PENDING && phase!=FADE_IN_PENDING)) return 0;
+            watched_fade=NULL;
+            phase=phase==FADE_OUT_PENDING ? ADVANCING : FINISHED;
+        }
+        else if(msg!=MESG_TIMED || phase!=ADVANCING || caller!=timer) return 0;
+    }
     uint8 hour = Game::get_game()->get_clock()->get_hour();
     uint8 minute = Game::get_game()->get_clock()->get_minute();
 
     // waited for FadeEffect
     if(msg == MESG_EFFECT_COMPLETE)
     {
-        if(timer == NULL) // starting
+        if(u6 ? phase==ADVANCING : timer==NULL) // starting
         {
             if(stop_time != "") // advance to start time
             {
-                timer = new TimedAdvance(stop_time, 360); // 6 hours per second FIXME: it isnt going anywhere near that fast
+                timer = u6 ? new U6SleepAdvance(this,stop_time,360) : new TimedAdvance(stop_time,360);
                 timer->set_target(this);
                 timer->get_time_from_string(stop_hour, stop_minute, stop_time);
                 // stop_hour & stop_minute are checked each hour
@@ -1037,7 +1247,7 @@ uint16 SleepEffect::callback(uint16 msg, CallBack *caller, void *data)
                 uint16 advance_h = (hour == stop_hour) ? 24
                                  : (hour < stop_hour) ? (stop_hour-hour)
                                  : (24-(hour-stop_hour));
-                timer = new TimedAdvance(advance_h, 360);
+                timer = u6 ? new U6SleepAdvance(this,advance_h,360) : new TimedAdvance(advance_h,360);
                 timer->set_target(this);
                 stop_minute = minute;
             }
@@ -1058,14 +1268,18 @@ uint16 SleepEffect::callback(uint16 msg, CallBack *caller, void *data)
             		actor->set_hp(actor->get_hp() + NUVIE_RAND()%(hp_diff/2) + hp_diff/2);
             	}
             }
-            game->unpause_user();
+            this->unpause_user();
             delete_self();
         }
         return(0);
     }
     // assume msg == MESG_TIMED; will stop after effect completes
     if(hour == stop_hour && minute >= stop_minute)
-        effect_manager->watch_effect(this, new FadeEffect(FADE_PIXELATED, FADE_IN));
+    {
+        if(u6) phase=FADE_IN_PENDING;
+        watched_fade=new FadeEffect(FADE_PIXELATED, FADE_IN);
+        effect_manager->watch_effect(this,watched_fade,u6);
+    }
 
     return(0);
 }
@@ -1096,6 +1310,16 @@ FadeEffect::FadeEffect(FadeType fade, FadeDirection dir, SDL_Surface *capture, u
 
 void FadeEffect::init(FadeType fade, FadeDirection dir, uint32 color, SDL_Surface *capture, uint16 x, uint16 y, uint32 speed)
 {
+    // Even a duplicate fade must have safe state before the early completion path.
+    map_window = NULL; screen = NULL; viewport = NULL; overlay = NULL;
+    overlay_generation = 0; overlay_created = false;
+    fade_type = fade; fade_dir = dir; fade_speed = speed;
+    pixelated_color = color;
+    fade_from = NULL;
+    fade_x = x; fade_y = y;
+    evtime = prev_evtime = 0;
+    pixel_count = colored_total = 0;
+    fade_iterations = 0;
     if(current_fade)
     {
         delete_self();
@@ -1107,14 +1331,6 @@ void FadeEffect::init(FadeType fade, FadeDirection dir, uint32 color, SDL_Surfac
     map_window = game->get_map_window();
     viewport = new SDL_Rect(map_window->GetRect());
 
-    fade_type = fade;
-    fade_dir = dir;
-    fade_speed = speed; // pixels-per-second (to check, not draw)
-
-    evtime = prev_evtime = 0;
-    fade_x = x; fade_y = y;
-    fade_from = NULL;
-    fade_iterations = 0;
     if(capture)
     {
         fade_from = SDL_CreateRGBSurface(SDL_SWSURFACE, capture->w, capture->h,
@@ -1125,7 +1341,6 @@ void FadeEffect::init(FadeType fade, FadeDirection dir, uint32 color, SDL_Surfac
 
     if(fade_type == FADE_PIXELATED || fade_type == FADE_PIXELATED_ONTOP)
     {
-        pixelated_color = color;
         init_pixelated_fade();
     }
     else
@@ -1158,7 +1373,10 @@ void FadeEffect::delete_self()
 void FadeEffect::init_pixelated_fade()
 {
     int fillret = -1; // check error
+    overlay_created = map_window->peek_overlay() == NULL;
     overlay = map_window->get_overlay();
+    overlay_created = overlay_created && overlay != NULL;
+    overlay_generation = map_window->get_overlay_generation();
     if(overlay != NULL)
     {
         pixel_count = fade_from ? (fade_from->w) * (fade_from->h)
@@ -1407,7 +1625,7 @@ GameFadeInEffect::GameFadeInEffect(uint32 color)
 {
     // [U6 orig] 14A6A/149D7: keep this native output off the shared gameplay RNG stream.
     if(game->get_game_type()==NUVIE_GAME_U6) u6_startup_pixel_random=true;
-    game->pause_user();
+    this->pause_user();
 }
 
 
@@ -1422,7 +1640,7 @@ uint16 GameFadeInEffect::callback(uint16 msg, CallBack *caller, void *data)
 {
     // done
     if(FadeEffect::callback(msg, caller, data) != 0)
-        game->unpause_user();
+        this->unpause_user();
     return(0);
 }
 
@@ -1432,35 +1650,50 @@ FadeObjectEffect::FadeObjectEffect(Obj *obj, FadeDirection dir)
     obj_manager = game->get_obj_manager();
     fade_obj = obj;
     fade_dir = dir;
+    watched_fade = NULL;
 
     SDL_Surface *capture = game->get_map_window()->get_sdl_surface();
     if(fade_dir == FADE_IN) // fading IN to object, so fade OUT from capture
     {
-        effect_manager->watch_effect(this, /* call me */
-                                     new FadeEffect(FADE_PIXELATED, FADE_OUT, capture));
+        watched_fade = new FadeEffect(FADE_PIXELATED, FADE_OUT, capture);
+        effect_manager->watch_effect(this, watched_fade, game->get_game_type()==NUVIE_GAME_U6);
         obj_manager->add_obj(fade_obj, OBJ_ADD_TOP);
         game->get_map_window()->updateBlacking(); // object is likely a moongate
     }
     else if(fade_dir == FADE_OUT)
     {
-        effect_manager->watch_effect(this, /* call me */
-                                     new FadeEffect(FADE_PIXELATED, FADE_OUT, capture, 0, 0, game->get_map_window()->get_win_area()*1058)); //was 128000
+        watched_fade = new FadeEffect(FADE_PIXELATED, FADE_OUT, capture, 0, 0, game->get_map_window()->get_win_area()*1058); //was 128000
+        effect_manager->watch_effect(this, watched_fade, game->get_game_type()==NUVIE_GAME_U6);
 //        obj_manager->remove_obj(fade_obj);
         game->get_map_window()->updateBlacking();
     }
     SDL_FreeSurface(capture);
 
-    game->pause_user();
+    this->pause_user();
 }
 
 FadeObjectEffect::~FadeObjectEffect()
 {
-    game->unpause_user();
+    if(game->get_game_type()==NUVIE_GAME_U6) effect_manager->unwatch_effect(this);
+    this->unpause_user();
 }
 
 /* Assume FadeEffect is complete. */
 uint16 FadeObjectEffect::callback(uint16 msg, CallBack *caller, void *data)
 {
+    if(game->get_game_type()==NUVIE_GAME_U6)
+    {
+        if(defunct || !watched_fade || data!=watched_fade
+           || (msg!=EFFECT_CB_COMPLETE && msg!=EFFECT_CB_CANCELLED)) return 0;
+        watched_fade = NULL;
+        if(msg==EFFECT_CB_CANCELLED)
+        {
+            effect_manager->unwatch_effect(this);
+            this->release_pauses();
+            mark_wait_cancelled();
+            return 0;
+        }
+    }
     delete_self();
     return(0);
 }
@@ -1473,27 +1706,39 @@ VanishEffect::VanishEffect(bool pause_user)
                          : input_blocked(pause_user)
 {
     SDL_Surface *capture = game->get_map_window()->get_sdl_surface();
-//    effect_manager->watch_effect(this, /* call me */
-//                                 new FadeEffect(FADE_PIXELATED, FADE_OUT, capture, 0, 0, 128000));
-    effect_manager->watch_effect(this, /* call me */
-                                 new FadeEffect(FADE_PIXELATED, FADE_OUT, capture));
+    watched_fade = new FadeEffect(FADE_PIXELATED, FADE_OUT, capture);
+    effect_manager->watch_effect(this, watched_fade, game->get_game_type()==NUVIE_GAME_U6);
     SDL_FreeSurface(capture);
 
     if(input_blocked == VANISH_WAIT)
-        game->pause_user();
-    game->pause_anims();
+        this->pause_user();
+    this->pause_anims();
 }
 
 VanishEffect::~VanishEffect()
 {
-    game->unpause_anims();
+    if(game->get_game_type()==NUVIE_GAME_U6) effect_manager->unwatch_effect(this);
+    this->unpause_anims();
     if(input_blocked == VANISH_WAIT)
-        game->unpause_user();
+        this->unpause_user();
 }
 
 /* Assume FadeEffect is complete. */
 uint16 VanishEffect::callback(uint16 msg, CallBack *caller, void *data)
 {
+    if(game->get_game_type()==NUVIE_GAME_U6)
+    {
+        if(defunct || !watched_fade || data!=watched_fade
+           || (msg!=EFFECT_CB_COMPLETE && msg!=EFFECT_CB_CANCELLED)) return 0;
+        watched_fade = NULL;
+        if(msg==EFFECT_CB_CANCELLED)
+        {
+            effect_manager->unwatch_effect(this);
+            this->release_pauses();
+            mark_wait_cancelled();
+            return 0;
+        }
+    }
     delete_self();
     return(0);
 }
@@ -1749,35 +1994,113 @@ uint16 TileBlackFadeEffect::callback(uint16 msg, CallBack *caller, void *data)
 	return 0;
 }
 
-XorEffect::XorEffect(uint32 eff_ms)
+XorEffect::XorEffect(uint32 eff_ms, bool checked)
                                        : map_window(game->get_map_window()),
-                                         length(eff_ms)
+                                         length(eff_ms), capture(NULL),
+                                         u6_checked(checked && game->get_game_type()==NUVIE_GAME_U6),
+                                         capture_installed(false), capture_generation(0),
+                                         u6_generation(0), u6_active(false)
 {
-    game->pause_user();
-    game->pause_anims();
+    if(u6_checked)
+    {
+        u6_generation=U6ObjListBridge::get()->generation();
+        u6_active=U6ObjListBridge::get()->active();
+    }
+    this->pause_user();
+    this->pause_anims();
 
     init_effect();
 }
 
+XorEffect::~XorEffect()
+{
+    if(u6_checked)
+    {
+        stop_timer();
+        release_capture();
+        this->release_pauses();
+    }
+}
+
+bool XorEffect::u6_call_valid() const
+{
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    return !b->effects_frame_refused() && u6_generation==b->generation()
+           && (!u6_active || b->active());
+}
+
+bool XorEffect::u6_capture_owned() const
+{
+    return capture_installed && capture && map_window->peek_overlay()==capture
+           && map_window->get_overlay_generation()==capture_generation;
+}
+
+void XorEffect::release_capture()
+{
+    if(u6_capture_owned()) map_window->set_overlay(NULL);
+    capture=NULL;
+    capture_installed=false;
+}
+
+void XorEffect::cancel_wait()
+{
+    if(defunct) return;
+    stop_timer();
+    release_capture();
+    this->release_pauses();
+    mark_wait_cancelled();
+}
+
+void XorEffect::refuse()
+{
+    U6ObjListBridge::get()->effects_note_refused();
+    cancel_wait();
+}
+
 void XorEffect::init_effect()
 {
+    // Existing overlays can have unguarded Fade/Peer/Swirl/potion aliases.
+    // Only an explicit checked caller may refuse this unsupported overlap.
+    if(u6_checked && (!u6_call_valid() || map_window->peek_overlay()))
+    {
+        refuse();
+        return;
+    }
+    uint64_t before=map_window->get_overlay_generation();
     capture = map_window->get_sdl_surface();
+    if(u6_checked && (!capture || !u6_call_valid() || map_window->peek_overlay()
+                      || before!=map_window->get_overlay_generation()))
+    {
+        if(capture) SDL_FreeSurface(capture); // not installed: still our own allocation
+        capture=NULL;
+        refuse();
+        return;
+    }
     map_window->set_overlay_level(MAP_OVERLAY_DEFAULT);
     map_window->set_overlay(capture);
+    capture_installed=true;
+    capture_generation=map_window->get_overlay_generation();
 
     xor_capture(0xd); // changes black to pink
-    start_timer(length);
+    if(!defunct) start_timer(length);
 }
 
 /* Timer finished. Cleanup. */
 uint16 XorEffect::callback(uint16 msg, CallBack *caller, void *data)
 {
+    if(u6_checked && defunct) return 0;
     if(msg == MESG_TIMED)
     {
+        if(u6_checked && (!u6_call_valid() || !u6_capture_owned()))
+        {
+            refuse();
+            return 0;
+        }
         stop_timer();
-        game->unpause_anims();
-        game->unpause_user();
-        map_window->set_overlay(NULL);
+        this->unpause_anims();
+        this->unpause_user();
+        if(u6_checked) release_capture();
+        else map_window->set_overlay(NULL);
         delete_self();
     }
     return 0;
@@ -1786,6 +2109,11 @@ uint16 XorEffect::callback(uint16 msg, CallBack *caller, void *data)
 /* Do binary-xor on each pixel of the mapwindow image.*/
 void XorEffect::xor_capture(uint8 mod)
 {
+    if(u6_checked)
+    {
+        if(defunct) return;
+        if(!u6_call_valid() || !u6_capture_owned()) { refuse(); return; }
+    }
     uint8 *pixels = (uint8 *)(capture->pixels);
     for(int p = 0; p < (capture->w*capture->h); p++)
         pixels[p] ^= mod;
@@ -1799,8 +2127,8 @@ U6WhitePotionEffect::U6WhitePotionEffect(uint32 eff_ms, uint32 delay_ms, Obj *ca
                                          xray_length(delay_ms), capture(0),
                                          potion(callback_obj)
 {
-    game->pause_user();
-    game->pause_anims();
+    this->pause_user();
+    this->pause_anims();
 
     init_effect();
 }
@@ -1839,7 +2167,7 @@ uint16 U6WhitePotionEffect::callback(uint16 msg, CallBack *caller, void *data)
         }
         else if(state == 2) // character outline
         {
-            game->unpause_anims();
+            this->unpause_anims();
             map_window->set_x_ray_view(X_RAY_ON);
             map_window->updateBlacking();
             start_timer(xray_length);
@@ -1849,7 +2177,7 @@ uint16 U6WhitePotionEffect::callback(uint16 msg, CallBack *caller, void *data)
         {
             map_window->set_x_ray_view(X_RAY_OFF);
             map_window->updateBlacking();
-            game->unpause_user();
+            this->unpause_user();
             if(potion)
                 game->get_usecode()->message_obj(potion, MESG_EFFECT_COMPLETE, this);
             state = 4; // finished
@@ -1895,8 +2223,8 @@ uint16 XRayEffect::callback(uint16 msg, CallBack *caller, void *data)
 U6SwirlEffect::U6SwirlEffect(Obj *callback_obj, SDL_Surface *captured) : map_window(game->get_map_window()), cube(callback_obj),
                                                    live(NULL), back(NULL), swirl(NULL), state(0)
 {
-    game->pause_user();
-    game->pause_world();
+    this->pause_user();
+    this->pause_world();
     live = captured; // caller captured before deletion; effect starts only after the deletion succeeded
     map_window->set_overlay_level(MAP_OVERLAY_DEFAULT);
     map_window->set_overlay_opaque(true);
@@ -1929,8 +2257,8 @@ uint16 U6SwirlEffect::callback(uint16 msg, CallBack *caller, void *data)
                 map_window->set_overlay_opaque(false);
                 map_window->set_overlay(NULL);
                 live = NULL;
-                game->unpause_user();
-                game->unpause_world();
+                this->unpause_user();
+                this->unpause_world();
                 delete_self();
                 return 0;
             }
@@ -1947,8 +2275,8 @@ uint16 U6SwirlEffect::callback(uint16 msg, CallBack *caller, void *data)
                 map_window->set_overlay_opaque(false);
                 map_window->set_overlay(NULL);
                 live = NULL;
-                game->unpause_user();
-                game->unpause_world();
+                this->unpause_user();
+                this->unpause_world();
                 delete_self();
                 return 0;
             }
@@ -1972,14 +2300,14 @@ uint16 U6SwirlEffect::callback(uint16 msg, CallBack *caller, void *data)
             state = 1;
             MsgScroll *scroll = game->get_scroll();
             scroll->display_string("\nThe Codex has vanished!\n");
-            game->unpause_user();
+            this->unpause_user();
             scroll->set_input_mode(true, NULL, true);
             scroll->request_input(this, 0);
         }
     }
     else if(msg == MESG_INPUT_READY && state == 1)
     {
-        game->unpause_world();
+        this->unpause_world();
         if(cube)
             game->get_usecode()->message_obj(cube, MESG_EFFECT_COMPLETE, this);
         delete_self();
@@ -1989,7 +2317,7 @@ uint16 U6SwirlEffect::callback(uint16 msg, CallBack *caller, void *data)
 
 PauseEffect::PauseEffect()
 {
-    game->pause_world();
+    this->pause_world();
     // FIXME: need a way to detect any keyboard/mouse input
     game->get_scroll()->set_input_mode(true, "\n", true);
     game->get_scroll()->request_input(this, 0);
@@ -2000,7 +2328,7 @@ uint16 PauseEffect::callback(uint16 msg, CallBack *caller, void *data)
 {
     if(msg == MESG_INPUT_READY)
     {
-        game->unpause_world();
+        this->unpause_world();
         delete_self();
     }
     return 0;
@@ -2023,7 +2351,7 @@ uint16 WizardEyeEffect::callback(uint16 msg, CallBack *caller, void *data)
 
 TextInputEffect::TextInputEffect(const char *allowed_chars, bool can_escape)
 {
-    game->pause_world();
+    this->pause_world();
     // FIXME: need a way to detect any keyboard/mouse input
 	game->get_gui()->unblock();
     game->get_scroll()->set_input_mode(true, allowed_chars, can_escape);
@@ -2036,7 +2364,7 @@ uint16 TextInputEffect::callback(uint16 msg, CallBack *caller, void *data)
     if(msg == MESG_INPUT_READY)
     {
     	input = *(std::string*)data;
-        game->unpause_world();
+        this->unpause_world();
         delete_self();
     }
     return 0;
@@ -2313,7 +2641,9 @@ uint16 WingStrikeEffect::callback(uint16 msg, CallBack *caller, void *data)
 	{
 		case MESG_ANIM_HIT :
 			DEBUG(0,LEVEL_DEBUGGING,"hit target!\n");
-			Game::get_game()->get_script()->call_actor_hit(actor, (NUVIE_RAND()%20)+1);
+			if(!Game::get_game()->get_script()->call_actor_hit(actor, (NUVIE_RAND()%20)+1)
+               && game->get_game_type()==NUVIE_GAME_U6)
+            { U6ObjListBridge::get()->effects_note_refused(); cancel_wait(); }
 			break;
 		case MESG_ANIM_DONE :
 			delete_self();
@@ -2327,13 +2657,27 @@ HailStormEffect::HailStormEffect(MapCoord target)
 	add_anim(new HailstormAnim(target));
 }
 
+void WingStrikeEffect::cancel_wait()
+{
+    game->get_map_window()->get_anim_manager()->cancel_for(this);
+    mark_wait_cancelled();
+}
+
+void HailStormEffect::cancel_wait()
+{
+    game->get_map_window()->get_anim_manager()->cancel_for(this);
+    mark_wait_cancelled();
+}
+
 uint16 HailStormEffect::callback(uint16 msg, CallBack *caller, void *data)
 {
 	switch(msg)
 	{
 		case MESG_ANIM_HIT :
 			DEBUG(0,LEVEL_DEBUGGING,"hit target!\n");
-			Game::get_game()->get_script()->call_actor_hit((Actor *)data, 1);
+			if(!Game::get_game()->get_script()->call_actor_hit((Actor *)data, 1)
+               && game->get_game_type()==NUVIE_GAME_U6)
+            { U6ObjListBridge::get()->effects_note_refused(); cancel_wait(); }
 			break;
 		case MESG_ANIM_DONE :
 			delete_self();
@@ -2353,14 +2697,47 @@ AsyncEffect::AsyncEffect(Effect *e)
 
 AsyncEffect::~AsyncEffect()
 {
-	effect->release();
+	effect_manager->unwatch_effect(this);
+    // Shutdown may have deleted the retained child earlier in the manager's list.
+	if(!effect_manager->is_shutting_down()) effect->release();
+}
+
+// [U6 orig] Keep a refused/replaced call from reaching the post-display write phase.
+// Cancellation is deliberately restricted to the concrete owner's checked interface.
+bool AsyncEffect::run_checked(U6CheckedWait &cancel, bool process_gui_input)
+{
+    assert(dynamic_cast<Effect *>(&cancel)==effect);
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    const bool u6=game->get_game_type()==NUVIE_GAME_U6;
+    const bool active=b->active(); const unsigned gen=b->generation();
+    if(u6) b->effect_begin(); // the checked wait owns this explicit pump, including generation fences
+    if(!process_gui_input) this->pause_user();
+    bool good=true;
+    for(;;)
+    {
+        // Check before completion as a callback can complete and refuse in the same update.
+        if(u6 && (effect->is_wait_cancelled() || b->effects_frame_refused() || gen!=b->generation() || (active && !b->active())))
+        {
+            b->effects_note_refused();
+            effect_manager->unwatch_effect(this,effect);
+            cancel.cancel_wait(); good=false; break;
+        }
+        if(effect_complete) break;
+        game->update_once(process_gui_input);
+        if(u6 && (effect->is_wait_cancelled() || b->effects_frame_refused() || gen!=b->generation() || (active && !b->active()))) continue;
+        if(!effect_complete) game->update_once_display();
+    }
+    if(!process_gui_input) this->unpause_user();
+    if(u6) b->effect_end();
+    delete_self();
+    return good;
 }
 
 /* The effect is marked as defunct after run finishes and will be removed from the system.*/
 void AsyncEffect::run(bool process_gui_input)
 {
 	if(!process_gui_input)
-		Game::get_game()->pause_user();
+		this->pause_user();
 	for(;effect_complete == false;)
 	{
 		//spin world
@@ -2369,7 +2746,7 @@ void AsyncEffect::run(bool process_gui_input)
 			Game::get_game()->update_once_display();
 	}
 	if(!process_gui_input)
-		Game::get_game()->unpause_user();
+		this->unpause_user();
 	delete_self();
 }
 

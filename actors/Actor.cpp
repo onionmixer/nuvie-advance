@@ -1081,10 +1081,11 @@ uint32 Actor::u6_inventory_load_int()
  for(link=inventory->start();link != NULL;link=link->next)
   {
    obj = (Obj *)link->data;
-   if(obj->is_readied())
+   if(U6ObjListBridge::get()->inventory_weight_readied(obj))
       load += obj_manager->get_obj_weight_unscaled(obj->obj_n);
    else
       load += obj_manager->u6_obj_weight_int(obj, true);
+   if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) load &= 0xffff;
   }
 
  return load;
@@ -1139,13 +1140,15 @@ bool Actor::can_carry_weight(Obj *obj)
 	// [U6 orig] cmd_get 0x30F85:44-62: w = obj_weight(0x1D8B1) + contents(0x1D957) in integer tenths of a
 	// [U6 orig] stone (per-stack qty, reduced-weight /10 truncated, 255 -> 10000); the leader's load is
 	// [U6 orig] recomputed by 0x1D998 (readied weight bytes + the same integer weights for the rest);
-	// [U6 orig] "The total is too heavy." when str*20 < w + load. The getability tests (weight 0 unless
+	// [U6 orig] 0x311C7/311CB ADD wraps the total to a word; 0x311CF/311D1 CMP/JGE is signed (equality allowed).
+	// [U6 orig] "The total is too heavy." when str*20 < signed word(w + load). The getability tests (weight 0 unless
 	// [U6 orig] reduced, > 9999, actors, 0x19B) live in ObjManager::can_get_obj / Lua actor_get_obj.
 	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->using_hackmove())
 	{
-		sint32 w = (sint32)obj_manager->u6_obj_weight_int(obj, true);
-		sint32 load = (sint32)u6_inventory_load_int();
-		return !((sint32)strength * 20 < w + load);
+		uint32 w = obj_manager->u6_obj_weight_int(obj, true);
+		uint32 load = u6_inventory_load_int();
+		sint16 total = (sint16)(uint16)(w + load);
+		return !((sint32)strength * 20 < total);
 	}
 	return(can_carry_weight(obj_manager->get_obj_weight(obj, OBJ_WEIGHT_INCLUDE_CONTAINER_ITEMS, OBJ_WEIGHT_DO_SCALE)));
 }

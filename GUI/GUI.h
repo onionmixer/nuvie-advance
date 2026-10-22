@@ -66,6 +66,8 @@ protected:
 	GUI_Widget *locked_widget; // SB-X
         /* All input will be ignored. */
         bool block_input; // SB-X
+        unsigned long long block_generation;
+        unsigned long long focus_generation;
 
 	/* Flag - whether or not the GUI is currently running */
 	int running;
@@ -134,6 +136,7 @@ public:
   GUI_Font *get_font();
   Screen *get_screen()             { return screen; }
   GUI_Widget *get_focused_widget() { return focused_widget; }
+  unsigned long long input_focus_generation() const { return focus_generation; }
   GUI_Widget *get_locked_widget()  { return locked_widget; }
   bool get_block_input()           { return block_input; }
 
@@ -155,8 +158,9 @@ public:
 	void clear_focus()  { set_focus(NULL); }
 	void lock_input(GUI_Widget *widget);
 	void unlock_input() { lock_input(NULL); unblock(); }
-        void block()   { block_input = true; }
-        void unblock() { block_input = false; }
+        void block()   { ++block_generation; block_input = true; }
+        void unblock() { ++block_generation; block_input = false; }
+        unsigned long long input_block_generation() const { return block_generation; }
     std::string get_data_dir();
 
     uint16 get_width() { return screen->get_width(); }

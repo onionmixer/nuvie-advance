@@ -18,7 +18,7 @@ for i=1,0xff do
 		local target_y = actor.y
 	
 		if actor.z == player_z and target_x > player_x - 5 and target_x < player_x + 5 and target_y > player_y - 5 and target_y < player_y + 5 then
-			wing_strike_effect(actor)
+			if wing_strike_effect(actor) == false then return false end
 			foes_present = true
 		end
 		if g_avatar_died == true then

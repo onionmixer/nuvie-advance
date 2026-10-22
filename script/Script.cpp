@@ -24,6 +24,7 @@
 #include <list>
 #include <stack>
 #include <cassert>
+#include <memory>
 #include "nuvieDefs.h"
 #include "Configuration.h"
 #include "U6misc.h"
@@ -36,6 +37,7 @@
 #include "EffectManager.h"
 #include "MsgScroll.h"
 #include "Player.h"
+#include "U6Actor.h"
 #include "Party.h"
 #include "ActorManager.h"
 #include "TileManager.h"
@@ -51,6 +53,8 @@
 #include "GUI.h"
 #include "SaveManager.h"
 #include "U6ObjListBridge.h"
+#include "ConverseInterpret.h"
+#include "Converse.h"
 #include "TimedEvent.h"
 #include "U6UseCode.h"
 #include "Actor.h"
@@ -304,7 +308,14 @@ static int nscript_clock_get_minute(lua_State *L);
 static int nscript_clock_get_hour(lua_State *L);
 static int nscript_clock_inc(lua_State *L);
 static int nscript_u6_ambient(lua_State *L);
+static int nscript_u6_volcano(lua_State *L);
+static int nscript_u6_explosion_chain(lua_State *L);
+static int nscript_u6_explosion_source(lua_State *L);
+static int nscript_u6_keg(lua_State *L);
+static int nscript_u6_explosion_finish(lua_State *L);
 static int nscript_u6_effects_flush(lua_State *L);
+static int nscript_u6_effects_call_state(lua_State *L);
+static int nscript_u6_effects_call_current(lua_State *L);
 
 static int nscript_wind_set(lua_State *L);
 static int nscript_wind_get(lua_State *L);
@@ -545,10 +556,53 @@ uint8 ScriptThread::resume_with_nil()
 	return resume(0);
 }
 
+namespace {
+const char *const u6_magic_globals[]={"g_magic_caster","g_magic_target","g_magic_spell_num"};
+}
+
+void ScriptThread::finish_u6_magic_guard(bool restore)
+{
+   if(!u6_magic_guard || !u6_magic_started) return;
+   for(unsigned i=0;i<3;++i)
+   {
+      if(u6_magic_refs[i]==LUA_NOREF) continue;
+      if(restore)
+      {
+         if(u6_magic_refs[i]==LUA_REFNIL) lua_pushnil(L);
+         else lua_rawgeti(L,LUA_REGISTRYINDEX,u6_magic_refs[i]);
+         lua_setglobal(L,u6_magic_globals[i]);
+      }
+      luaL_unref(L,LUA_REGISTRYINDEX,u6_magic_refs[i]);u6_magic_refs[i]=LUA_NOREF;
+   }
+}
+
+bool ScriptThread::check_u6_magic_guard()
+{
+   if(!u6_magic_guard || !u6_magic_started) return true;
+   U6ObjListBridge *b=U6ObjListBridge::get();
+   if(state==NUVIE_SCRIPT_REFUSED || b->effects_frame_refused()
+      || u6_magic_generation!=b->generation() || (u6_magic_active && !b->active()))
+   {
+      b->effects_note_refused();finish_u6_magic_guard(true);
+      state=NUVIE_SCRIPT_REFUSED;return false;
+   }
+   return true;
+}
+
 uint8 ScriptThread::resume(int narg)
 {
+   if(u6_magic_guard && !u6_magic_started)
+   {
+      U6ObjListBridge *b=U6ObjListBridge::get();
+      u6_magic_started=true;u6_magic_active=b->active();u6_magic_generation=b->generation();
+      for(unsigned i=0;i<3;++i)
+      { lua_getglobal(L,u6_magic_globals[i]);u6_magic_refs[i]=luaL_ref(L,LUA_REGISTRYINDEX); }
+   }
+   if(!check_u6_magic_guard()) return state;
    const char *s;
    int ret = lua_resume(L, NULL, narg);
+
+   if(!check_u6_magic_guard()) return state;
 
    state = NUVIE_SCRIPT_ERROR;
 
@@ -603,7 +657,8 @@ uint8 ScriptThread::resume(int narg)
             {
             	Actor *actor = nscript_get_actor_from_args(L, 2);
             	data = actor->get_actor_num();
-            	return NUVIE_SCRIPT_TALK_TO_ACTOR;
+               if(!u6_magic_guard) return NUVIE_SCRIPT_TALK_TO_ACTOR;
+               state = NUVIE_SCRIPT_TALK_TO_ACTOR;
             }
             else if(!strcmp(s, "adv_game_time"))
             {
@@ -620,6 +675,9 @@ uint8 ScriptThread::resume(int narg)
    {
      DEBUG(0, LEVEL_ERROR, "%s\n", lua_tostring(L, lua_gettop(L)));
    }
+
+   if(!check_u6_magic_guard()) return state;
+   if(ret!=LUA_YIELD) finish_u6_magic_guard(ret!=0);
 
    return state;
 }
@@ -773,8 +831,22 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "clock_inc");
    lua_pushcfunction(L, nscript_u6_ambient);
    lua_setglobal(L, "u6_ambient");
+   lua_pushcfunction(L, nscript_u6_volcano);
+   lua_setglobal(L, "u6_volcano");
+   lua_pushcfunction(L, nscript_u6_explosion_chain);
+   lua_setglobal(L, "u6_explosion_chain");
+   lua_pushcfunction(L, nscript_u6_explosion_source);
+   lua_setglobal(L, "u6_explosion_source");
+   lua_pushcfunction(L, nscript_u6_keg);
+   lua_setglobal(L, "u6_keg");
+   lua_pushcfunction(L, nscript_u6_explosion_finish);
+   lua_setglobal(L, "u6_explosion_finish");
    lua_pushcfunction(L, nscript_u6_effects_flush);
    lua_setglobal(L, "u6_effects_flush");
+   lua_pushcfunction(L, nscript_u6_effects_call_state);
+   lua_setglobal(L, "u6_effects_call_state");
+   lua_pushcfunction(L, nscript_u6_effects_call_current);
+   lua_setglobal(L, "u6_effects_call_current");
 
    lua_pushcfunction(L, nscript_wind_set);
    lua_setglobal(L, "wind_set_dir");
@@ -1449,8 +1521,15 @@ bool Script::call_actor_subtract_movement_points(Actor *actor, uint8 points)
    nscript_new_actor_var(L, actor->get_actor_num());
    lua_pushnumber(L, (lua_Number)points);
 
-   if(call_function("subtract_movement_pts", 2, 0) == false)
+   const bool checked=gametype==NUVIE_GAME_U6;
+   if(call_function("subtract_movement_pts", 2, checked ? 1 : 0) == false)
 	   return false;
+
+   if(checked)
+   {
+      bool good=!lua_isboolean(L,-1) || lua_toboolean(L,-1)!=0;
+      lua_pop(L,1);return good;
+   }
 
    return true;
 }
@@ -1502,10 +1581,18 @@ bool Script::call_use_keg(Obj *obj)
 
    nscript_obj_new(L, obj);
 
-   if(call_function("use_keg", 1, 0) == false)
+   if(call_function("use_keg", 1, 1) == false)
 	   return false;
+   bool good=!lua_isboolean(L,-1) || lua_toboolean(L,-1)!=0;
+   lua_pop(L,1);return good;
+}
 
-   return true;
+bool Script::call_explode_obj(Obj *obj)
+{
+   lua_getglobal(L,"explode_obj");nscript_obj_new(L,obj);
+   if(!call_function("explode_obj",1,1)) return false;
+   bool good=!lua_isboolean(L,-1) || lua_toboolean(L,-1)!=0;
+   lua_pop(L,1);return good;
 }
 
 bool Script::call_has_usecode(Obj *obj, UseCodeEvent usecode_type)
@@ -1675,7 +1762,9 @@ bool Script::call_is_avatar_dead()
 	lua_getglobal(L, "is_avatar_dead");
 	if(call_function("is_avatar_dead", 0, 1) == false)
 		return false;
-	return lua_toboolean(L,-1);
+	bool dead=lua_toboolean(L,-1)!=0;
+    lua_pop(L,1);
+    return dead;
 }
 
 bool Script::call_is_ranged_select(UseCodeType operation)
@@ -2965,6 +3054,105 @@ public:
         else (void)NUVIE_RAND(); // witness: this draw must not follow a refused callback
     }
 };
+char async_pause_owners[2];
+class U6AsyncTimerProbe : public U6EffectsTimerProbe
+{
+    int action, resources;
+public:
+    explicit U6AsyncTimerProbe(int a, int r=0) : U6EffectsTimerProbe(false), action(a), resources(r) {}
+    void timed(uint32) override
+    {
+        ++seen;
+        U6ObjListBridge *b=U6ObjListBridge::get();
+        Game *g=Game::get_game();
+        if(resources&1)
+        {
+            g->u6_effect_pause(&async_pause_owners[1],PAUSE_WORLD|PAUSE_ANIMS,true);
+            g->u6_effect_user_pause(&async_pause_owners[1],true);
+        }
+        if(resources&2) g->get_gui()->block(); // an independent owner reacquires even if already blocked
+        if(resources&4) g->unpause_user(); // legacy must never borrow a checked wait's lease
+        if(resources&8) g->get_view_manager()->get_inventory_view()->grab_focus();
+        if(resources&128)
+        {
+            g->get_view_manager()->get_inventory_view()->set_actor(g->get_actor_manager()->get_actor(2));
+            if(resources&8) g->get_view_manager()->get_inventory_view()->grab_focus();
+        }
+        if(resources&16) g->get_view_manager()->set_party_mode();
+        if(resources&64) g->get_view_manager()->close_all_gumps();
+        if(resources&(32|64))
+        {
+            Actor *a=g->get_actor_manager()->get_actor(1);
+            g->get_view_manager()->open_container_view(a);g->get_view_manager()->open_doll_view(a);
+        }
+        if(action==1) b->effects_note_refused();
+        else if(action==2) b->reset();
+        else if(action==3) b->hook_unsupported("selftest Async timer stop");
+        else { fprintf(stderr,"SELFTEST ASYNC witness ran\n"); (void)NUVIE_RAND(); return; }
+        fprintf(stderr,"SELFTEST ASYNC injected action=%d depth=%d frame=%d\n",action,b->effect_busy(),b->effects_frame_refused());
+    }
+};
+U6AsyncTimerProbe *async_first=NULL,*async_second=NULL;
+class U6ShutdownWitness : public Effect
+{
+    bool notified;
+public:
+    explicit U6ShutdownWitness(Effect *child) : notified(false)
+    { effect_manager->watch_effect(this,child); }
+    ~U6ShutdownWitness()
+    {
+        fprintf(stderr,"SELFTEST %s shutdown suppressed normal completion\n",
+            effect_manager->is_shutting_down() && !notified ? "PASS" : "FAIL");
+    }
+    uint16 callback(uint16,CallBack *,void *) override { notified=true; return 0; }
+};
+SleepEffect *native_sleep_probe=NULL;
+class U6NativeSleepWitness : public CallBack
+{
+public:
+    unsigned normal=0,cancelled=0;
+    uint16 callback(uint16 msg,CallBack *,void *) override
+    {
+        if(msg==EFFECT_CB_COMPLETE) ++normal;
+        else if(msg==EFFECT_CB_CANCELLED) ++cancelled;
+        return 0;
+    }
+} native_sleep_witness;
+Effect *fade_chain_probe=NULL;
+U6NativeSleepWitness fade_chain_witness;
+Obj fade_chain_object; // OUT captures pixels only; this object is never inserted into a map.
+Effect *fade_chain_child()
+{
+    if(VanishEffect *v=dynamic_cast<VanishEffect *>(fade_chain_probe)) return v->selftest_child();
+    if(FadeObjectEffect *f=dynamic_cast<FadeObjectEffect *>(fade_chain_probe)) return f->selftest_child();
+    return NULL;
+}
+int fade_chain_state(lua_State *L)
+{
+    lua_newtable(L);
+    lua_pushboolean(L,fade_chain_probe && fade_chain_probe->is_defunct());lua_setfield(L,-2,"done");
+    lua_pushboolean(L,fade_chain_probe && fade_chain_probe->is_wait_cancelled());lua_setfield(L,-2,"cancelled");
+    lua_pushboolean(L,fade_chain_child()!=NULL);lua_setfield(L,-2,"child");
+    lua_pushinteger(L,fade_chain_witness.normal);lua_setfield(L,-2,"normal_notifications");
+    lua_pushinteger(L,fade_chain_witness.cancelled);lua_setfield(L,-2,"cancel_notifications");
+    return 1;
+}
+int native_sleep_state(lua_State *L,Game *g)
+{
+    lua_newtable(L);
+    lua_pushinteger(L,native_sleep_probe ? (int)native_sleep_probe->selftest_phase() : -1);lua_setfield(L,-2,"phase");
+    lua_pushboolean(L,native_sleep_probe && native_sleep_probe->selftest_timer_live());lua_setfield(L,-2,"timer_live");
+    lua_pushboolean(L,native_sleep_probe && native_sleep_probe->selftest_child());lua_setfield(L,-2,"child");
+    lua_pushboolean(L,native_sleep_probe && native_sleep_probe->is_defunct());lua_setfield(L,-2,"done");
+    lua_pushboolean(L,native_sleep_probe && native_sleep_probe->is_wait_cancelled());lua_setfield(L,-2,"cancelled");
+    lua_pushinteger(L,native_sleep_witness.normal);lua_setfield(L,-2,"normal_notifications");
+    lua_pushinteger(L,native_sleep_witness.cancelled);lua_setfield(L,-2,"cancel_notifications");
+    lua_pushinteger(L,g->get_clock()->get_hour());lua_setfield(L,-2,"hour");
+    lua_pushinteger(L,g->get_clock()->get_minute());lua_setfield(L,-2,"minute");
+    lua_pushinteger(L,g->get_party()->get_actor(0)->get_hp());lua_setfield(L,-2,"hp");
+    lua_pushinteger(L,g->selftest_user_pause_count());lua_setfield(L,-2,"pause_count");
+    return 1;
+}
 }
 
 /* 109i-7 self-test only: observe the real idle/tile/poll entry points; no normal game API is added. */
@@ -2988,6 +3176,123 @@ static int nscript_u6_selftest_effects(lua_State *L)
         b->effect_quake(luaL_checkinteger(L,4));
         g->get_map_window()->u6_effect_frame_begin();
     }
+    else if(!strcmp(op,"fade-chain-start"))
+    {
+        const char *kind=luaL_checkstring(L,2);
+        if(fade_chain_probe || FadeEffect::selftest_current()) return luaL_error(L,"Fade chain already pending");
+        if(!strcmp(kind,"wait")) fade_chain_probe=new VanishEffect(VANISH_WAIT);
+        else if(!strcmp(kind,"nowait")) fade_chain_probe=new VanishEffect(VANISH_NOWAIT);
+        else if(!strcmp(kind,"object-out")) fade_chain_probe=new FadeObjectEffect(&fade_chain_object,FADE_OUT);
+        else return luaL_error(L,"bad Fade chain fixture");
+        fade_chain_witness.normal=fade_chain_witness.cancelled=0;
+        fade_chain_probe->retain();
+        g->get_effect_manager()->watch_effect(&fade_chain_witness,fade_chain_probe,true);
+        return fade_chain_state(L);
+    }
+    else if(!strcmp(op,"fade-chain-finish") || !strcmp(op,"fade-chain-refuse"))
+    {
+        if(!fade_chain_probe || !fade_chain_child()) return luaL_error(L,"no pending Fade chain");
+        if(!strcmp(op,"fade-chain-refuse"))
+        {
+            FadeEffect *fade=dynamic_cast<FadeEffect *>(fade_chain_child());
+            if(!fade) return luaL_error(L,"chain fixture child is not Fade");
+            // Fixture only: real Fade cleanup, then an injected typed dependency result.
+            // Live Fade checked cancellation and its overlay contract remain unfinished.
+            fade->delete_self();
+            fade_chain_probe->callback(EFFECT_CB_CANCELLED,NULL,fade);
+        }
+        else
+        {
+            const uint32 start=SDL_GetTicks();
+            while(!fade_chain_probe->is_defunct())
+            {
+                if(SDL_GetTicks()-start>10000 || b->effects_frame_refused()) return luaL_error(L,"Fade chain timeout");
+                g->update_once(false);g->update_once_display();
+            }
+        }
+        g->get_effect_manager()->update_effects();
+        return fade_chain_state(L);
+    }
+    else if(!strcmp(op,"fade-chain-release") || !strcmp(op,"fade-chain-destroy"))
+    {
+        if(!fade_chain_probe) return luaL_error(L,"no Fade chain fixture");
+        bool destroy=!strcmp(op,"fade-chain-destroy");
+        if(!destroy && !fade_chain_probe->is_defunct()) return luaL_error(L,"Fade chain still pending");
+        if(destroy)
+        {
+            if(FadeEffect *fade=dynamic_cast<FadeEffect *>(fade_chain_child())) fade->delete_self();
+            g->get_effect_manager()->unwatch_effect(&fade_chain_witness,fade_chain_probe);
+        }
+        Effect *old=fade_chain_probe;fade_chain_probe=NULL;old->release();
+        if(destroy) g->get_effect_manager()->delete_effect(old);
+        g->get_effect_manager()->update_effects();
+        if(!FadeEffect::selftest_current()) g->get_map_window()->set_overlay(NULL);
+        return fade_chain_state(L);
+    }
+    else if(!strcmp(op,"sleep-probe-start"))
+    {
+        int hour=luaL_checkinteger(L,2),minute=luaL_checkinteger(L,3);
+        if(native_sleep_probe || FadeEffect::selftest_current() || hour<0 || hour>23 || minute<0 || minute>59)
+            return luaL_error(L,"bad native Sleep fixture");
+        for(unsigned i=0;i<g->get_party()->get_party_size();++i)
+        {
+            Actor *actor=g->get_party()->get_actor(i);actor->set_hp(actor->get_maxhp());
+        }
+        Actor *actor=g->get_party()->get_actor(0);actor->set_hp(actor->get_maxhp()-2);
+        native_sleep_witness.normal=native_sleep_witness.cancelled=0;
+        if(lua_toboolean(L,4))
+        {
+            char until[16];snprintf(until,sizeof(until),"%d:%d",hour,minute);
+            native_sleep_probe=new SleepEffect(std::string(until));
+        }
+        else native_sleep_probe=new SleepEffect((uint8)hour);
+        native_sleep_probe->retain();
+        g->get_effect_manager()->watch_effect(&native_sleep_witness,native_sleep_probe,true);
+        return native_sleep_state(L,g);
+    }
+    else if(!strcmp(op,"sleep-probe-until"))
+    {
+        int phase=luaL_checkinteger(L,2);
+        if(!native_sleep_probe || phase<1 || phase>3) return luaL_error(L,"bad Sleep phase fixture");
+        const uint32 start=SDL_GetTicks();
+        while(native_sleep_probe->selftest_phase()!=(unsigned)phase && !native_sleep_probe->is_defunct())
+        {
+            if(SDL_GetTicks()-start>10000 || b->effects_frame_refused()) return luaL_error(L,"native Sleep phase timeout");
+            g->update_once(false);
+            if(native_sleep_probe->selftest_phase()!=(unsigned)phase) g->update_once_display();
+        }
+        g->get_effect_manager()->update_effects();
+        return native_sleep_state(L,g);
+    }
+    else if(!strcmp(op,"sleep-probe-refuse"))
+    {
+        if(!native_sleep_probe || !native_sleep_probe->selftest_child()) return luaL_error(L,"Sleep refusal requires child");
+        Effect *child=native_sleep_probe->selftest_child();
+        FadeEffect *fade=dynamic_cast<FadeEffect *>(child);
+        if(!fade) return luaL_error(L,"Sleep fixture child is not Fade");
+        // Fixture only: concrete normal cleanup precedes an injected typed dependency outcome.
+        // This does not enable Fade checked cancellation or claim its overlay refusal contract.
+        fade->delete_self();
+        native_sleep_probe->callback(EFFECT_CB_CANCELLED,NULL,child);
+        g->get_effect_manager()->update_effects();
+        return native_sleep_state(L,g);
+    }
+    else if(!strcmp(op,"sleep-probe-state")) return native_sleep_state(L,g);
+    else if(!strcmp(op,"sleep-probe-release") || !strcmp(op,"sleep-probe-destroy"))
+    {
+        if(!native_sleep_probe) return luaL_error(L,"no Sleep fixture");
+        bool destroy=!strcmp(op,"sleep-probe-destroy");
+        if(!destroy && !native_sleep_probe->is_defunct()) return luaL_error(L,"Sleep still pending");
+        SleepEffect *old=native_sleep_probe;native_sleep_probe=NULL;old->release();
+        if(destroy)
+        {
+            g->get_effect_manager()->unwatch_effect(&native_sleep_witness,old);
+            g->get_effect_manager()->delete_effect(old);
+        }
+        g->get_effect_manager()->update_effects();
+        if(!FadeEffect::selftest_current()) g->get_map_window()->set_overlay(NULL);
+        return native_sleep_state(L,g);
+    }
     else if(!strcmp(op,"dispatch-callback"))
         b->selftest_effects_callback(luaL_checkinteger(L,2),luaL_checkinteger(L,3),
             luaL_optinteger(L,4,0),luaL_optinteger(L,5,0),luaL_optinteger(L,6,0));
@@ -3005,6 +3310,273 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"sound-update")) g->get_sound_manager()->update();
     else if(!strcmp(op,"call-actor-update")) { lua_pushboolean(L,g->get_script()->call_actor_update_all()); return 1; }
     else if(!strcmp(op,"move-actors")) { g->get_actor_manager()->startActors(); g->get_actor_manager()->moveActors(); }
+    else if(!strcmp(op,"walk-pause-start"))
+    {
+        if(g->get_party()->get_autowalk()) return luaL_error(L,"walk pause fixture already moving");
+        MapCoord here=g->get_player()->get_actor()->get_location();
+        g->get_party()->walk(&here,&here,1); // actual Party entry; no coordinate change in this fixture
+    }
+    else if(!strcmp(op,"walk-pause-until-stop"))
+    {
+        const uint32 start=SDL_GetTicks();
+        while(g->get_party()->get_autowalk())
+        {
+            if(SDL_GetTicks()-start>10000 || b->effects_frame_refused()) return luaL_error(L,"walk pause fixture timeout");
+            g->update_once(false);g->update_once_display();
+        }
+    }
+    else if(!strcmp(op,"walk-pause-legacy-world"))
+    {
+        if(lua_toboolean(L,2)) g->pause_world();else g->unpause_world();
+    }
+    else if(!strcmp(op,"async-pause")) g->pause_user();
+    else if(!strcmp(op,"async-unpause")) g->unpause_user();
+    else if(!strcmp(op,"async-owner"))
+    {
+        int owner=luaL_checkinteger(L,2);
+        if(owner<1 || owner>2) return luaL_error(L,"bad pause owner");
+        const void *token=&async_pause_owners[owner-1];
+        int mask=luaL_checkinteger(L,3);bool on=lua_toboolean(L,4);
+        if(mask&~(PAUSE_USER|PAUSE_ANIMS|PAUSE_WORLD)) return luaL_error(L,"bad pause mask");
+        if(mask&PAUSE_USER) g->u6_effect_user_pause(token,on);
+        g->u6_effect_pause(token,mask&(PAUSE_ANIMS|PAUSE_WORLD),on);
+    }
+    else if(!strcmp(op,"async-gui"))
+    {
+        if(lua_toboolean(L,2)) g->get_gui()->block();else g->get_gui()->unblock();
+    }
+    else if(!strcmp(op,"async-magic-resume"))
+    { lua_pushboolean(L,g->get_magic()->resume());return 1; }
+    else if(!strcmp(op,"async-magic-replace"))
+    { lua_pushboolean(L,g->get_magic()->cast_spell_directly(luaL_checkinteger(L,2)));return 1; }
+    else if(!strcmp(op,"async-magic-paid"))
+    {
+        Magic *magic=g->get_magic();
+        if(!magic->start_new_spell()) return luaL_error(L,"paid Cast fixture needs a readied book");
+        Spell *spell=magic->get_spell(luaL_checkinteger(L,2));
+        if(!spell) return luaL_error(L,"paid Cast fixture needs a known spell");
+        // Feed the existing invocation callback, then execute the actual prerequisites/cost path.
+        Event *event=g->get_event();EventInput *input=event->get_input();input->type=EVENTINPUT_KEY;
+        for(const char *p=spell->invocation;*p;++p)
+        { input->key=(SDL_Keycode)(unsigned char)*p;magic->callback(CB_DATA_READY,event,input); }
+        lua_pushboolean(L,magic->cast());return 1;
+    }
+    else if(!strcmp(op,"async-magic-target"))
+    {
+        g->get_event()->select_target(luaL_checkinteger(L,2),luaL_checkinteger(L,3),luaL_checkinteger(L,4));
+        return 0;
+    }
+    else if(!strcmp(op,"async-magic-select"))
+    {
+        Obj **obj=(Obj **)luaL_checkudata(L,2,"nuvie.Obj");
+        g->get_event()->select_view_obj(*obj,g->get_player()->get_actor());return 0;
+    }
+    else if(!strcmp(op,"async-same-obj"))
+    {
+        Obj **a=(Obj **)luaL_checkudata(L,2,"nuvie.Obj");Obj **c=(Obj **)luaL_checkudata(L,3,"nuvie.Obj");
+        lua_pushboolean(L,*a==*c);return 1;
+    }
+    else if(!strcmp(op,"async-ui-escape")) { g->get_event()->cancelAction();return 0; }
+    else if(!strcmp(op,"async-ui-open"))
+    {
+        Actor *actor=g->get_actor_manager()->get_actor(luaL_checkinteger(L,2));
+        g->get_view_manager()->open_container_view(actor);g->get_view_manager()->open_doll_view(actor);
+    }
+    else if(!strcmp(op,"async-ui-repeat")) g->get_event()->selftest_magic_prompt_cleanup();
+    else if(!strcmp(op,"async-ui-clear")) g->get_view_manager()->close_all_gumps();
+    else if(!strcmp(op,"async-magic-object"))
+    {
+        Obj *probe=new Obj();
+        // A stale action must reject before ScriptThread can create a Lua Obj reference.
+        bool good=g->get_magic()->resume(probe);
+        bool untouched=!probe->is_script_obj();
+        if(untouched) delete probe;
+        lua_pushboolean(L,!good && untouched);return 1;
+    }
+    else if(!strcmp(op,"async-model-reset")) b->reset();
+    else if(!strcmp(op,"async-model-stop")) b->hook_unsupported("selftest suspended Magic stop");
+    else if(!strcmp(op,"async-quit")) g->quit();
+    else if(!strcmp(op,"xor-rune-binding"))
+    {
+        Obj *o=nscript_get_obj_from_args(L,2);
+        if(!o || !b->selftest_render_binding(o,lua_toboolean(L,3))) return luaL_error(L,"Rune fixture binding change failed");
+    }
+    else if(!strcmp(op,"explosion-plan"))
+    {
+        U6ExplosionFootprint::State plan;
+        bool ok=b->explosion_footprint(b->generation(),luaL_checkinteger(L,2),luaL_checkinteger(L,3),luaL_checkinteger(L,4),plan);
+        lua_newtable(L);lua_pushboolean(L,ok);lua_setfield(L,-2,"good");
+        if(ok) {
+            for(int i=0;i<64;++i) { lua_pushinteger(L,plan.hits[i]);lua_rawseti(L,-2,i+1); }
+            lua_pushinteger(L,plan.last_x);lua_setfield(L,-2,"last_x");
+            lua_pushinteger(L,plan.last_y);lua_setfield(L,-2,"last_y");
+        }
+        return 1;
+    }
+    else if(!strcmp(op,"cannon-object"))
+    {
+        int r=luaL_checkinteger(L,2);
+        if(!b->active() || r<0x100 || r>=U6ObjList::N) return luaL_error(L,"bad Cannon input object record");
+        nscript_new_obj_var(L,b->record_obj(r));return 1;
+    }
+    else if(!strcmp(op,"cannon-first"))
+    {
+        // Read a copied numeric query; observing test input must not change the live iterator.
+        if(!b->active()) return luaL_error(L,"Cannon input needs active model");
+        std::unique_ptr<U6ObjList::Mem> state(new U6ObjList::Mem(b->model()));
+        int r=state->first_at(luaL_checkinteger(L,4),luaL_checkinteger(L,3),luaL_checkinteger(L,2),
+                              state->tf2tab,state->bttab);
+        lua_pushinteger(L,r);return 1;
+    }
+    else if(!strcmp(op,"cannon-checked"))
+    {
+        // Fixture-only source: it lives across the wait and is never inserted into map/model lists.
+        Obj source;source.obj_n=OBJ_U6_CANNON;source.frame_n=luaL_checkinteger(L,5);
+        source.x=luaL_checkinteger(L,2);source.y=luaL_checkinteger(L,3);source.z=luaL_checkinteger(L,4);
+        CannonballEffect *c=new CannonballEffect(&source);c->retain();
+        U6NativeSleepWitness witness;g->get_effect_manager()->watch_effect(&witness,c,true);
+        bool good=(new AsyncEffect(c))->run_checked(*c);
+        g->get_effect_manager()->update_effects();g->get_effect_manager()->update_effects();
+        lua_newtable(L);
+        lua_pushboolean(L,good);lua_setfield(L,-2,"good");
+        lua_pushboolean(L,c->is_defunct());lua_setfield(L,-2,"done");
+        lua_pushboolean(L,c->is_wait_cancelled());lua_setfield(L,-2,"cancelled");
+        lua_pushinteger(L,witness.normal);lua_setfield(L,-2,"normal_notifications");
+        lua_pushinteger(L,witness.cancelled);lua_setfield(L,-2,"cancel_notifications");
+        c->release();g->get_effect_manager()->update_effects();
+        g->get_effect_manager()->unwatch_effect(&witness);
+        return 1;
+    }
+    else if(!strcmp(op,"xor-checked"))
+    {
+        const char *mode=luaL_checkstring(L,2);
+        SDL_Surface *foreign=NULL;
+        if(!strcmp(mode,"existing"))
+        {
+            foreign=g->get_map_window()->get_sdl_surface();
+            SDL_FillRect(foreign,NULL,0x35);g->get_map_window()->set_overlay(foreign);
+        }
+        XorEffect *x=new XorEffect(15,true);x->retain();
+        if(!strcmp(mode,"replace"))
+        {
+            foreign=g->get_map_window()->get_sdl_surface();
+            SDL_FillRect(foreign,NULL,0x35);g->get_map_window()->set_overlay(foreign);
+        }
+        else if(!strcmp(mode,"same") || !strcmp(mode,"get"))
+        {
+            foreign=g->get_map_window()->peek_overlay();
+            if(!foreign) return luaL_error(L,"Xor fixture has no overlay");
+            if(!strcmp(mode,"same")) g->get_map_window()->set_overlay(foreign);
+            else g->get_map_window()->get_overlay();
+        }
+        else if(!strcmp(mode,"clear")) g->get_map_window()->set_overlay(NULL);
+        else if(!strcmp(mode,"direct")) x->cancel_wait(); // no global fence: checked wait must observe the child
+        uint64_t token=g->get_map_window()->get_overlay_generation();
+        std::vector<uint8> pixels;
+        if(foreign) pixels.assign((uint8 *)foreign->pixels,(uint8 *)foreign->pixels+foreign->pitch*foreign->h);
+        U6NativeSleepWitness witness;g->get_effect_manager()->watch_effect(&witness,x,true);
+        bool good=(new AsyncEffect(x))->run_checked(*x);
+        g->get_effect_manager()->update_effects();g->get_effect_manager()->update_effects();
+        bool preserved=foreign && g->get_map_window()->peek_overlay()==foreign
+            && g->get_map_window()->get_overlay_generation()==token
+            && !memcmp(foreign->pixels,pixels.data(),pixels.size());
+        lua_newtable(L);
+        lua_pushboolean(L,good);lua_setfield(L,-2,"good");
+        lua_pushboolean(L,x->is_defunct());lua_setfield(L,-2,"done");
+        lua_pushboolean(L,x->is_wait_cancelled());lua_setfield(L,-2,"cancelled");
+        lua_pushboolean(L,preserved);lua_setfield(L,-2,"foreign_preserved");
+        lua_pushinteger(L,witness.normal);lua_setfield(L,-2,"normal_notifications");
+        lua_pushinteger(L,witness.cancelled);lua_setfield(L,-2,"cancel_notifications");
+        x->release();g->get_effect_manager()->update_effects();
+        g->get_effect_manager()->unwatch_effect(&witness);
+        if(foreign && g->get_map_window()->peek_overlay()==foreign)g->get_map_window()->set_overlay(NULL);
+        return 1;
+    }
+    else if(!strcmp(op,"async-normal"))
+    {
+        const char *kind=luaL_checkstring(L,2);Effect *child=NULL;
+        if(!strcmp(kind,"xor")) child=new XorEffect(30);
+        else if(!strcmp(kind,"vanish")) child=new VanishEffect(VANISH_WAIT);
+        else if(!strcmp(kind,"projectile"))
+        {
+            MapCoord from=g->get_player()->get_actor()->get_location();
+            MapCoord to(luaL_checkinteger(L,3),luaL_checkinteger(L,4),from.z);
+            child=new ProjectileEffect(399,from,to,32,false,0,0,0);
+        }
+        else return luaL_error(L,"bad normal effect fixture");
+        child->retain();
+        AsyncEffect *wait=new AsyncEffect(child);wait->run();
+        bool done=child->is_defunct();child->release();
+        g->get_effect_manager()->update_effects();g->get_effect_manager()->update_effects();
+        lua_pushboolean(L,done);return 1;
+    }
+    else if(!strcmp(op,"async-shutdown"))
+    {
+        HitEffect *hit=new HitEffect(g->get_player()->get_actor());
+        new AsyncEffect(hit); // the child precedes its retaining Async in the manager
+        U6TimedWait *timer=new U6TimedWait();timer->start_timer(10000);
+        new AsyncEffect(timer);
+        new U6ShutdownWitness(hit);
+        new U6ShutdownWitness(timer);
+        new U6ShutdownWitness(new VanishEffect(VANISH_WAIT));
+        g->quit(); // run the actual Game destructor after the load hook returns
+    }
+    else if(!strcmp(op,"async-collect"))
+    {
+        if(b->effect_busy()) return luaL_error(L,"collect requires the outside caller boundary");
+        g->get_effect_manager()->update_effects();g->get_effect_manager()->update_effects();
+    }
+    else if(!strcmp(op,"async-counts"))
+    {
+        lua_newtable(L);
+        lua_pushboolean(L,g->get_party()->get_autowalk());lua_setfield(L,-2,"autowalk");
+        lua_pushboolean(L,g->get_player()->is_mapwindow_centered());lua_setfield(L,-2,"camera_centered");
+        lua_pushinteger(L,g->get_effect_manager()->selftest_size());lua_setfield(L,-2,"effects");
+        lua_pushinteger(L,g->get_effect_manager()->selftest_watches());lua_setfield(L,-2,"watches");
+        lua_pushinteger(L,g->get_map_window()->get_anim_manager()->selftest_size());lua_setfield(L,-2,"anims");
+        lua_pushinteger(L,g->selftest_user_pause_count());lua_setfield(L,-2,"pause_count");
+        lua_pushboolean(L,g->anims_paused());lua_setfield(L,-2,"anims_paused");
+        lua_pushboolean(L,g->world_paused());lua_setfield(L,-2,"world_paused");
+        lua_pushboolean(L,g->get_actor_manager()->get_update());lua_setfield(L,-2,"actors_running");
+        lua_pushboolean(L,g->get_gui()->get_block_input());lua_setfield(L,-2,"gui_blocked");
+        lua_pushboolean(L,g->get_magic()->u6_action_refused());lua_setfield(L,-2,"magic_refused");
+        lua_pushboolean(L,g->get_magic()->is_waiting_to_resume());lua_setfield(L,-2,"magic_waiting");
+        lua_pushboolean(L,g->get_gui()->get_focused_widget()==g->get_view_manager()->get_inventory_view());lua_setfield(L,-2,"inventory_focus");
+        lua_pushboolean(L,g->get_view_manager()->get_current_view()==g->get_view_manager()->get_inventory_view());lua_setfield(L,-2,"inventory_current");
+        lua_pushinteger(L,g->get_view_manager()->selftest_gumps());lua_setfield(L,-2,"gumps");
+        lua_pushinteger(L,g->get_view_manager()->selftest_prompt_gumps());lua_setfield(L,-2,"prompt_gumps");
+        lua_pushboolean(L,g->get_view_manager()->get_inventory_view()->get_party_member_num()==g->get_party()->get_member_num(g->get_actor_manager()->get_actor(2)));lua_setfield(L,-2,"foreign_inventory_actor");
+        return 1;
+    }
+    else if(!strcmp(op,"async-timer"))
+    {
+        U6TimedWait *timer=new U6TimedWait();timer->start_timer(10000);
+        AsyncEffect *wait=new AsyncEffect(timer);
+        lua_pushboolean(L,wait->run_checked(*timer));return 1;
+    }
+    else if(!strcmp(op,"async-arm"))
+    {
+        int action=luaL_checkinteger(L,2);
+        if(action<1 || action>3 || async_first || async_second) return luaL_error(L,"bad Async timer fixture");
+        // U6EffectsTimerProbe sets tq_can_delete=false; this external owner releases both after run returns.
+        async_first=new U6AsyncTimerProbe(action,luaL_optinteger(L,3,0));async_second=new U6AsyncTimerProbe(0);
+        g->get_event()->get_time_queue()->add_timer(async_first);
+        g->get_event()->get_time_queue()->add_timer(async_second);
+    }
+    else if(!strcmp(op,"async-unarm"))
+    {
+        if(!async_first || !async_second) return luaL_error(L,"Async fixture was not armed");
+        int first=async_first->seen,second=async_second->seen;
+        g->get_event()->get_time_queue()->remove_timer(async_first);
+        g->get_event()->get_time_queue()->remove_timer(async_second);
+        delete async_first;delete async_second;async_first=async_second=NULL;
+        lua_newtable(L);
+        lua_pushinteger(L,first);lua_setfield(L,-2,"first");
+        lua_pushinteger(L,second);lua_setfield(L,-2,"second");
+        lua_pushboolean(L,b->effects_frame_refused());lua_setfield(L,-2,"frame_refused");
+        lua_pushboolean(L,g->user_paused());lua_setfield(L,-2,"user_paused");
+        return 1;
+    }
     else if(!strcmp(op,"fade-startup") || !strcmp(op,"fade-shared-control") || !strcmp(op,"fade-regular"))
     {
         if(FadeEffect::selftest_current() || g->user_paused() || b->effect_busy() || b->effects_frame_refused())
@@ -3100,6 +3672,104 @@ static int nscript_u6_selftest_effects(lua_State *L)
         }
         else render_ok=b->effect_render();
         if(!b->selftest_render_binding(o,true)) return luaL_error(L,"renderer fixture binding restore failed");
+    }
+    else if(!strcmp(op,"weight-object"))
+    {
+        Obj *o=nscript_get_obj_from_args(L,2);if(!o) return luaL_error(L,"missing weight fixture object");
+        ObjManager *om=g->get_obj_manager();int r=b->obj_record(o);
+        lua_newtable(L);
+        lua_pushinteger(L,om->u6_obj_weight_int(o,false));lua_setfield(L,-2,"own");
+        lua_pushinteger(L,om->u6_obj_weight_int(o,true));lua_setfield(L,-2,"full");
+        lua_pushinteger(L,o->qty);lua_setfield(L,-2,"qty");
+        lua_pushinteger(L,o->quality);lua_setfield(L,-2,"quality");
+        lua_pushinteger(L,r>=0x100 && b->record_obj(r)==o ? b->model().qty[r] : -1);lua_setfield(L,-2,"model_qty");
+        return 1;
+    }
+    else if(!strcmp(op,"weight-cancarry"))
+    {
+        lua_Number input=luaL_checknumber(L,2);
+        if(!(input>=0 && input<(lua_Number)0x100000000ULL)) return luaL_error(L,"bad CANCARRY fixture operand");
+        uint32 id=(uint32)input;
+        if((lua_Number)id!=input) return luaL_error(L,"CANCARRY fixture operand must be an integer");
+        int current=luaL_optinteger(L,3,-1);
+        if(current < -1 || current > 255) return luaL_error(L,"bad CANCARRY fixture NPC");
+        Converse *owner=g->get_converse();bool started=false;
+        if(current>=0)
+        {
+            if(g->get_game_type()!=NUVIE_GAME_U6 || g->is_new_style()
+                || g->get_converse_gump_type()!=CONVERSE_GUMP_DEFAULT
+                || g->get_event()->get_mode()!=MOVE_MODE || owner->running()
+                || g->user_paused() || g->get_gui()->get_block_input() || g->get_view_manager()->selftest_gumps())
+                return luaL_error(L,"CANCARRY NPC fixture needs an idle classic conversation UI");
+            if(!owner->start((uint8)current)) return luaL_error(L,"CANCARRY fixture conversation start failed");
+            started=true;
+        }
+        class CarryProbe : public ConverseInterpret
+        {
+        public:
+            CarryProbe(Converse *owner) : ConverseInterpret(owner) {}
+            bool run(uint32 id, converse_value &result)
+            {
+                stack<converse_typed_value> operands;
+                converse_typed_value v={U6OP_VAR,(converse_value)id};operands.push(v);
+                v.val=U6OP_CANCARRY;operands.push(v);
+                if(!evop(operands) || operands.size()!=1) return false;
+                result=operands.top().val;return true;
+            }
+        };
+        converse_value result=0;bool good;
+        { CarryProbe probe(owner);good=probe.run(id,result); }
+        if(started)
+        {
+            owner->stop();
+            if(owner->running() || g->user_paused() || g->get_gui()->get_block_input()
+                || g->get_event()->get_mode()!=MOVE_MODE)
+                return luaL_error(L,"CANCARRY fixture conversation did not close cleanly");
+        }
+        if(!good) return luaL_error(L,"CANCARRY fixture evaluation failed");
+        lua_pushinteger(L,(sint32)result);lua_pushboolean(L,!owner->running());return 2;
+    }
+    else if(!strcmp(op,"weight-state"))
+    {
+        int id=luaL_checkinteger(L,2);if(id<0 || id>255) return luaL_error(L,"bad weight fixture actor");
+        Actor *a=g->get_actor_manager()->get_actor((uint8)id);
+        uint32 native_load=0, model_load=0;int native_ready=0, model_ready=0;
+        U6LList *inv=a->get_inventory_list();
+        for(U6Link *p=inv ? inv->start() : NULL;p;p=p->next)
+        {
+            Obj *o=(Obj *)p->data;int r=b->obj_record(o);
+            bool n=o->is_readied(), m=b->active() && r>=0x100 && b->record_obj(r)==o
+                && b->model().objw[r] ? (b->model().flags[r]&0x18)==0x18 : n;
+            uint32 raw=g->get_obj_manager()->get_obj_weight_unscaled(o->obj_n);
+            uint32 full=g->get_obj_manager()->u6_obj_weight_int(o,true);
+            native_load+=n ? raw : full;model_load+=m ? raw : full;
+            native_ready+=n;model_ready+=m;
+        }
+        lua_newtable(L);
+        lua_pushinteger(L,a->u6_inventory_load_int());lua_setfield(L,-2,"load");
+        lua_pushinteger(L,native_load);lua_setfield(L,-2,"native_load");
+        lua_pushinteger(L,model_load);lua_setfield(L,-2,"model_load");
+        lua_pushinteger(L,native_ready);lua_setfield(L,-2,"native_ready");
+        lua_pushinteger(L,model_ready);lua_setfield(L,-2,"model_ready");
+        return 1;
+    }
+    else if(!strcmp(op,"readied-state"))
+    {
+        int id=luaL_checkinteger(L,2);if(id<0 || id>255) return luaL_error(L,"bad readied fixture actor");
+        Actor *a=g->get_actor_manager()->get_actor((uint8)id);
+        lua_newtable(L);
+        lua_pushinteger(L,static_cast<U6Actor *>(a)->u6_selftest_light_sources());lua_setfield(L,-2,"light_sources");
+        lua_pushinteger(L,static_cast<U6Actor *>(a)->u6_selftest_readied_armor());lua_setfield(L,-2,"armor");
+        lua_pushinteger(L,a->get_light_level());lua_setfield(L,-2,"light_level");
+        lua_pushboolean(L,g->get_party()->has_light_source());lua_setfield(L,-2,"party_light");
+        lua_newtable(L);
+        for(int i=0;i<ACTOR_MAX_READIED_OBJECTS;++i)
+        {
+            Obj *o=a->inventory_get_readied_object(i);
+            lua_pushinteger(L,o ? o->quality : -1);lua_rawseti(L,-2,i);
+        }
+        lua_setfield(L,-2,"slot_quality");
+        return 1;
     }
     else if(!strcmp(op,"record")) { lua_pushinteger(L,b->obj_record(nscript_get_obj_from_args(L,2))); return 1; }
     else if(!strcmp(op,"redraw")) { g->get_gui()->force_full_redraw(); g->get_gui()->Display(); }
@@ -5279,17 +5949,53 @@ to iterate through a list of Actors and Objects that were hit by the explosion.
     end
 @within effects
  */
+static int nscript_u6_explosion_next(lua_State *L)
+{
+   unsigned gen=(unsigned)lua_tointeger(L,lua_upvalueindex(1));
+   int slot=(int)lua_tointeger(L,lua_upvalueindex(2)),actor=-1;uint16 word=0;
+   if(!U6ObjListBridge::get()->explosion_target(gen,slot,actor,&word) || actor<0) return 0;
+   lua_pushinteger(L,slot+1);lua_replace(L,lua_upvalueindex(2));
+   lua_pushinteger(L,slot);nscript_new_actor_var(L,(uint8)actor);lua_pushinteger(L,word);
+   lua_pushboolean(L,U6ObjList::Mem::stack_class(word&0x3FF)==0);return 4;
+}
+
+static int nscript_u6_explosion_pairs(lua_State *L)
+{
+   lua_pushvalue(L,lua_upvalueindex(1));lua_pushinteger(L,0);
+   lua_pushcclosure(L,nscript_u6_explosion_next,2);return 1;
+}
+
 static int nscript_explosion_start(lua_State *L)
 {
    uint16 tile_num = (uint16)luaL_checkinteger(L, 1);
    uint16 x = (uint16)luaL_checkinteger(L, 2);
    uint16 y = (uint16)luaL_checkinteger(L, 3);
 
-   ExpEffect *effect = new ExpEffect(tile_num, MapCoord(x, y));
+   U6ObjListBridge *b=U6ObjListBridge::get();
+   bool checked=lua_toboolean(L,4) && Game::get_game()->get_game_type()==NUVIE_GAME_U6;
+   bool active=b->active();unsigned gen=b->generation();
+   U6ExplosionFootprint::State plan;vector<MapCoord> ends;
+   uint8 z=0;Game::get_game()->get_map_window()->get_level(&z);
+   if(checked && active) {
+       if(!b->explosion_footprint(gen,x,y,z,plan)) { lua_newtable(L);lua_pushboolean(L,false);return 2; }
+       for(int i=0;i<16;++i) ends.push_back(MapCoord(plan.x[i],plan.y[i],z));
+   }
+   MapCoord start=checked && active?MapCoord(x,y,z):MapCoord(x,y);
+   ExpEffect *effect = new ExpEffect(tile_num, start,checked,ends.empty()?NULL:&ends);
    AsyncEffect *e = new AsyncEffect(effect);
-   e->run();
-
-   return nscript_new_hit_entities_tbl_var(L, (ProjectileEffect *)effect);
+   if(!checked) { e->run();return nscript_new_hit_entities_tbl_var(L,effect); }
+   effect->retain();
+   bool good=e->run_checked(*effect);
+   if(good && active) {
+       U6ExplosionFootprint::State current;
+       good=b->explosion_footprint(gen,x,y,z,current,&plan);
+   }
+   if(!good) { lua_newtable(L);lua_pushboolean(L,false);effect->release();return 2; }
+   if(active) {
+       lua_newtable(L);lua_newtable(L);lua_pushinteger(L,gen);
+       lua_pushcclosure(L,nscript_u6_explosion_pairs,1);lua_setfield(L,-2,"__pairs");lua_setmetatable(L,-2);
+   } else nscript_new_hit_entities_tbl_var(L,effect);
+   effect->release();lua_pushboolean(L,true);return 2;
 }
 
 /***
@@ -5590,8 +6296,9 @@ static int nscript_wing_strike_effect(lua_State *L)
 
 	if(actor != NULL)
 	{
-		AsyncEffect *e = new AsyncEffect(new WingStrikeEffect(actor));
-		e->run();
+		WingStrikeEffect *effect=new WingStrikeEffect(actor);
+		AsyncEffect *e = new AsyncEffect(effect);
+        lua_pushboolean(L,e->run_checked(*effect));return 1;
 	}
 
 	return 0;
@@ -5610,8 +6317,9 @@ static int nscript_hail_storm_effect(lua_State *L)
 		return 0;
 
 
-	AsyncEffect *e = new AsyncEffect(new HailStormEffect(loc));
-	e->run();
+	HailStormEffect *effect=new HailStormEffect(loc);
+	AsyncEffect *e = new AsyncEffect(effect);
+    lua_pushboolean(L,e->run_checked(*effect));return 1;
 
 
 	return 0;
@@ -6023,6 +6731,55 @@ Get the current year
 @treturn integer
 @within time
  */
+static int nscript_u6_explosion_chain(lua_State *L)
+{
+    unsigned gen=(unsigned)luaL_checkinteger(L,1);
+    uint16 x=(uint16)luaL_checkinteger(L,2),y=(uint16)luaL_checkinteger(L,3);
+    uint8 z=(uint8)luaL_checkinteger(L,4);
+    lua_pushboolean(L,U6ObjListBridge::get()->explosion_chain(gen,x,y,z));return 1;
+}
+
+static int nscript_u6_explosion_source(lua_State *L)
+{
+    unsigned gen=(unsigned)luaL_checkinteger(L,1);
+    Obj *source=nscript_get_obj_from_args(L,2);uint16 x=0,y=0;uint8 z=0;
+    bool good=U6ObjListBridge::get()->explosion_source(gen,source,x,y,z);
+    lua_pushboolean(L,good);lua_pushinteger(L,x);lua_pushinteger(L,y);lua_pushinteger(L,z);return 4;
+}
+
+static int nscript_u6_keg(lua_State *L)
+{
+    const char *op=luaL_checkstring(L,1);unsigned gen=(unsigned)luaL_checkinteger(L,2);
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    if(!strcmp(op,"record")) {
+        int r=-1;bool held=false;bool good=b->keg_record(gen,nscript_get_obj_from_args(L,3),r,held);
+        lua_pushboolean(L,good);lua_pushinteger(L,r);lua_pushboolean(L,held);return 3;
+    }
+    if(!strcmp(op,"object")) {
+        Obj *source=NULL;bool good=b->keg_object(gen,luaL_checkinteger(L,3),source);
+        lua_pushboolean(L,good);if(good) nscript_new_obj_var(L,source);else lua_pushnil(L);return 2;
+    }
+    if(!strcmp(op,"redraw")) { lua_pushboolean(L,b->keg_redraw(gen));return 1; }
+    return luaL_error(L,"unknown U6 keg reservation operation");
+}
+
+static int nscript_u6_explosion_finish(lua_State *L)
+{
+    lua_pushboolean(L,U6ObjListBridge::get()->explosion_finish((unsigned)luaL_checkinteger(L,1)));return 1;
+}
+
+static int nscript_u6_volcano(lua_State *L)
+{
+    const char *op=luaL_checkstring(L,1);
+    unsigned gen=(unsigned)luaL_checkinteger(L,2);
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    bool ok=false;
+    if(!strcmp(op,"turn")) ok=b->volcano_turn(gen);
+    else if(!strcmp(op,"update")) ok=b->volcano_update(gen);
+    else return luaL_error(L,"unknown U6 volcano operation");
+    lua_pushboolean(L,ok);return 1;
+}
+
 static int nscript_u6_ambient(lua_State *L)
 {
     U6ObjListBridge *b=U6ObjListBridge::get();
@@ -6032,6 +6789,22 @@ static int nscript_u6_ambient(lua_State *L)
     else if(!strcmp(op,"bell")) { if(active) b->ambient_bell(); }
     else if(strcmp(op,"active")) return luaL_error(L,"unknown U6 ambient operation");
     lua_pushboolean(L,active); return 1;
+}
+
+static int nscript_u6_effects_call_current(lua_State *L)
+{
+    unsigned gen=(unsigned)luaL_checkinteger(L,1);bool active=lua_toboolean(L,2);
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    bool ok=!b->effects_frame_refused() && b->generation()==gen && (!active || b->active());
+    if(!ok) b->effects_note_refused();
+    lua_pushboolean(L,ok);return 1;
+}
+
+static int nscript_u6_effects_call_state(lua_State *L)
+{
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    lua_pushinteger(L,b->generation());lua_pushboolean(L,b->active());
+    lua_pushboolean(L,b->effects_frame_refused());return 3;
 }
 
 static int nscript_u6_effects_flush(lua_State *L)

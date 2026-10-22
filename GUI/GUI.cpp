@@ -65,6 +65,8 @@ GUI:: GUI(Configuration *c, Screen *s)
   full_redraw = true;
   focused_widget = locked_widget = NULL;
   block_input = false;
+  block_generation = 0;
+  focus_generation = 0;
   right_press_seq = right_down_id = right_dispatch_down_id = right_release_id = 0;
 
   sdl_surface = screen->get_sdl_surface();
@@ -158,7 +160,7 @@ void GUI::CleanupDeletedWidgets(bool redraw)
   if (locked_widget && locked_widget->Status() == WIDGET_DELETED)
     locked_widget = 0;
   if (focused_widget && focused_widget->Status() == WIDGET_DELETED)
-    focused_widget = 0;
+    clear_focus();
 
   for(int i=0; i<numwidgets; )
   {
@@ -503,6 +505,7 @@ void GUI::Idle()
 
 bool GUI::set_focus(GUI_Widget *widget)
 {
+             ++focus_generation;
 /*
 	for(int i = 0; i < numwidgets; ++i)
 	  {

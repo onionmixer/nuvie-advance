@@ -951,13 +951,13 @@ void Party::walk(MapCoord *walkto, MapCoord *teleport, uint32 step_delay)
     // 0x18668 takes the roster out of record 0, leaving the vehicle record on the map - recorded, not followed
     if(in_vehicle)
         U6ObjListBridge::get()->vehicle_untranslated("walking to an entrance / Gate Travel while aboard (0x18668 aboard; plan 107d)");
+    TimedPartyMove *walk;
     if(step_delay)
-        new TimedPartyMove(walkto, teleport, step_delay);
+        walk = new TimedPartyMove(walkto, teleport, step_delay);
     else
-        new TimedPartyMove(walkto, teleport);
+        walk = new TimedPartyMove(walkto, teleport);
 
-    game->pause_world(); // other actors won't move
-    game->pause_user(); // don't allow input
+    walk->acquire_walk_pause(); // other actors and user input remain paused until this walk releases them
     // view will snap back to player after everyone has moved
     game->get_player()->set_mapwindow_centered(false);
     autowalk = true;
@@ -972,13 +972,13 @@ void Party::walk(Obj *moongate, MapCoord *teleport, uint32 step_delay)
     MapCoord walkto(moongate->x, moongate->y, moongate->z);
     if(in_vehicle)
         U6ObjListBridge::get()->vehicle_untranslated("entering a moongate while aboard (the original's 0x275BD does nothing aboard; plan 107d)");
+    TimedPartyMove *walk;
     if(step_delay)
-        new TimedPartyMove(&walkto, teleport, moongate, step_delay);
+        walk = new TimedPartyMove(&walkto, teleport, moongate, step_delay);
     else
-        new TimedPartyMove(&walkto, teleport, moongate);
+        walk = new TimedPartyMove(&walkto, teleport, moongate);
 
-    game->pause_world(); // other actors won't move
-    game->pause_user(); // don't allow input
+    walk->acquire_walk_pause(); // other actors and user input remain paused until this walk releases them
     // view will snap back to player after everyone has moved
     game->get_player()->set_mapwindow_centered(false);
     autowalk = true;
@@ -994,13 +994,13 @@ bool Party::enter_vehicle(Obj *ship_obj, uint32 step_delay)
 
     if(!dismount_from_horses()) return false;
 
+    TimedPartyMove *walk;
     if(step_delay)
-        new TimedPartyMoveToVehicle(&walkto, ship_obj, step_delay);
+        walk = new TimedPartyMoveToVehicle(&walkto, ship_obj, step_delay);
     else
-        new TimedPartyMoveToVehicle(&walkto, ship_obj);
+        walk = new TimedPartyMoveToVehicle(&walkto, ship_obj);
 
-    game->pause_world(); // other actors won't move
-    game->pause_user(); // don't allow input
+    walk->acquire_walk_pause(); // other actors and user input remain paused until this walk releases them
     // view will snap back to player after everyone has moved
     game->get_player()->set_mapwindow_centered(false);
     autowalk = true;
@@ -1048,11 +1048,19 @@ void Party::set_in_vehicle(bool value)
 
 /* Done automatically walking, return view to player character.
  */
-void Party::stop_walking(bool force_music_change)
+void Party::stop_walking(bool force_music_change, const void *u6_pause_owner)
 {
     game->get_player()->set_mapwindow_centered(true);
-    game->unpause_world(); // allow user input, unfreeze actors
-    game->unpause_user();
+    if(game->get_game_type()==NUVIE_GAME_U6 && u6_pause_owner)
+    {
+        game->u6_effect_pause(u6_pause_owner,PAUSE_WORLD,false);
+        game->u6_effect_user_pause(u6_pause_owner,false);
+    }
+    else
+    {
+        game->unpause_world(); // allow user input, unfreeze actors
+        game->unpause_user();
+    }
     autowalk = false;
     if(force_music_change || vehicles_change_music)
         update_music();

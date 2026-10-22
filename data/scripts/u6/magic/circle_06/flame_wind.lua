@@ -1,1 +1,1 @@
-magic_wind_spell(83, 0x18d)
+return magic_wind_spell(83, 0x18d)

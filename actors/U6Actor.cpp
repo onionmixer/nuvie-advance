@@ -686,7 +686,8 @@ struct HitDisplayScope
 struct HitDisplay : U6Hit::Callbacks
 {
  uint16 x, y;
- HitDisplay(uint16 px, uint16 py) : x(px), y(py) {}
+    bool failed;
+    HitDisplay(uint16 px, uint16 py) : x(px), y(py), failed(false) {}
  // HitEffect provides the native rendering/sound for this entire display phase.
  // Its timing and pixels are not a translation of the DOS renderer's separate calls.
  void render() {}
@@ -695,7 +696,8 @@ struct HitDisplay : U6Hit::Callbacks
  void wait(int, int)
  {
   if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST hit flash: at %u,%u\n",x,y);
-  AsyncEffect *e = new AsyncEffect(new HitEffect(MapCoord(x,y))); e->run();
+  HitEffect *hit=new HitEffect(MapCoord(x,y));
+  AsyncEffect *e=new AsyncEffect(hit); failed=!e->run_checked(*hit);
  }
 };
 
@@ -725,7 +727,7 @@ bool U6Actor::u6_hit(bool show)
  HitDisplayScope scope(bridge,g->get_map_window());
  hit_trace(s,"display");
  HitDisplay cb(x,y); U6Hit::display(s,cb);
- if(generation != bridge->generation() || (active && !bridge->active()))
+ if(cb.failed || bridge->effects_frame_refused() || generation != bridge->generation() || (active && !bridge->active()))
   return false; // a replaced/refused model must not be changed through this old call
  Actor *a = g->get_actor_manager()->get_actor((uint8)s.actor); // numeric slot, including reuse/zero/dead
  if(!a) return false;
@@ -1295,6 +1297,54 @@ uint8 U6Actor::get_object_readiable_location(Obj *obj)
     case 9 : return ACTOR_HAND;
     default : return ACTOR_NOT_READIABLE;
    }
+}
+
+// [U6 orig] 1AC65/1B59D give readied children state18. Check the native slot representation without changing it.
+bool U6Actor::u6_can_ready_spill(Obj *source, const std::vector<Obj *> &children)
+{
+ Obj *slots[ACTOR_MAX_READIED_OBJECTS];
+ int removed=-1, count=0;
+ for(int i=0;i<ACTOR_MAX_READIED_OBJECTS;++i)
+ {
+  slots[i]=inventory_get_readied_object(i);
+  if(slots[i] && slots[i]==source) { removed=i; ++count; }
+ }
+ if(count!=1) return false;
+ bool two_handed=is_double_handed_obj_readied();
+ slots[removed]=NULL;
+ if(removed==ACTOR_ARM)
+ {
+  slots[ACTOR_ARM]=slots[ACTOR_ARM_2]; slots[ACTOR_ARM_2]=NULL; two_handed=false;
+ }
+ else if(removed==ACTOR_HAND)
+ {
+  slots[ACTOR_HAND]=slots[ACTOR_HAND_2]; slots[ACTOR_HAND_2]=NULL;
+ }
+ std::set<Obj *> seen;
+ for(size_t i=0;i<children.size();++i)
+ {
+  Obj *o=children[i];
+  if(!o || o==source || !seen.insert(o).second) return false;
+  uint8 location=get_object_readiable_location(o);
+  bool double_handed=false;
+  switch(location)
+  {
+   case ACTOR_ARM:
+    if(slots[ACTOR_ARM]) { if(two_handed) return false; location=ACTOR_ARM_2; }
+    break;
+   case ACTOR_ARM_2:
+    if(slots[ACTOR_ARM] || slots[ACTOR_ARM_2]) return false;
+    location=ACTOR_ARM; double_handed=true;
+    break;
+   case ACTOR_HAND:
+    if(slots[ACTOR_HAND]) location=ACTOR_HAND_2;
+    break;
+  }
+  if(location>=ACTOR_MAX_READIED_OBJECTS || slots[location]) return false;
+  slots[location]=o;
+  if(location==ACTOR_ARM) two_handed=double_handed;
+ }
+ return true;
 }
 
 const CombatType *U6Actor::get_object_combat_type(uint16 obj_n)

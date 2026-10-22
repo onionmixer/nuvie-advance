@@ -283,7 +283,7 @@ function subtract_movement_pts(actor, pts)
    actor.mpts = actor.mpts - pts
 
    if g_avatar_died == true then
-      actor_avatar_death()
+      if actor_avatar_death() == false then return false end
    end
 end
 
@@ -1091,7 +1091,7 @@ function actor_hit(defender, max_dmg, attacker, no_hit_anim)
 			print("\nTangle vine killed!\n") -- The pod doesn't have this text in the original for some reason
 		else
 			-- [U6 orig] 0x2C2E5: full-word stack class, byte durability, trap first, then original del/spill.
-			u6_object_damage(defender, max_dmg)
+			if u6_object_damage(defender, max_dmg) == false then return 0, false end
 		end
 	end
 	
@@ -1784,9 +1784,12 @@ end
 -- actor_update_all()
 --
 function actor_update_all()
+   local volcano_generation, volcano_active, volcano_failed = u6_effects_call_state()
+   if volcano_failed then return false end
+   if volcano_active then g_update_volcano = false end -- discard compatibility reservations on model ownership
 --dgb("actor_update_all()\n")
    if g_avatar_died == true then
-      actor_avatar_death()
+      if actor_avatar_death() == false then return false end
       return
    end
    g_time_stopped = is_time_stopped()
@@ -1907,7 +1910,9 @@ function actor_update_all()
 	old_player.wt = WT_PLAYER --reset worktype to player as it gets changed to follow in Player::set_actor() :-(
    end
    
-	if g_update_volcano == true then
+	if volcano_active then
+		if u6_volcano("update", volcano_generation) == false then return false end
+	elseif g_update_volcano == true then
 		local obj = find_volcano_near_player()
 		if obj ~= nil then
 			if obj.obj_n == 307 then --volcano
@@ -1921,7 +1926,7 @@ function actor_update_all()
 				-- math.random used directly: actor_update_all() has no local 'random' alias.
 				if math.random(0, 1) == 0 then
 					local temp_fumarole = Obj.new(obj) --duplicate the fumarole object so we can explode it.
-					explode_obj(temp_fumarole)
+					if explode_obj(temp_fumarole) == false then return false end
 				else
 					play_sfx(SFX_EARTH_QUAKE, false)
 					quake_start(1,200) -- original: screen_quake(2,10); QuakeEffect units differ, nuvie's volcano quake reused
@@ -1935,6 +1940,9 @@ function actor_update_all()
 end
 
 function advance_time(num_turns)
+	local volcano_generation, volcano_active, volcano_failed = u6_effects_call_state()
+	if volcano_failed then return false end
+	if volcano_active then g_update_volcano = false end
 	local bell_compat = bell_compat_sync()
 	local teleport = num_turns >= 60
 	--dgb("advance_time("..num_turns..")")
@@ -1963,14 +1971,10 @@ function advance_time(num_turns)
 	end
 	
 	--update keg timer. explode kegs.
-	if g_keg_timer > 0 then
-		g_keg_timer = g_keg_timer - num_turns
-		if g_keg_timer <= 0 then
-			explode_keg()
-			g_keg_timer = 0
-		end
-	end
+	if u6_advance_keg_timer(num_turns) == false then return false end
 
+	-- [U6 orig] 13392: after keg expiry, before actor equipment/status RNG.
+	if volcano_active and u6_volcano("turn", volcano_generation) == false then return false end
 	local random = math.random
 	local cloak_readied = false
 	local i
@@ -2085,7 +2089,7 @@ function advance_time(num_turns)
 		if actor_avatar_death() == false then return false end
 	end
 	
-	if random(0,7) == 0 then
+	if not volcano_active and random(0,7) == 0 then
 		g_update_volcano = true
 	end
 end
@@ -2419,7 +2423,7 @@ function caught_by_guard(actor)
    
       local cur_hour = clock_get_hour()
       while cur_hour ~= 8 do
-      	advance_time(60)
+         if advance_time(60) == false then return false end
       	cur_hour = clock_get_hour()
       	--FIXME need to pause and update screen so player can see the sun-moon display move.
       end
@@ -2999,7 +3003,7 @@ end
 
 function actor_wt_guard_arrest_player(actor)
 	if actor_catch_up_to_party(actor) == true then
-		caught_by_guard(actor)
+		return caught_by_guard(actor)
 	end
 end
 
@@ -3705,21 +3709,26 @@ function spell_poison_actor(attacker, foe)
 	return 1
 end
 
-function spell_take_fire_dmg(attacker, foe)
-   local actor_base = actor_tbl[foe.obj_n]
+function spell_take_fire_dmg(attacker, foe, numeric_word)
+   local current = u6_effects_call_guard()
+   if not current() then return false end
+   local actor_base = actor_tbl[numeric_word and numeric_word % 1024 or foe.obj_n]
    if actor_base == nil or actor_base[18] == 1 then return end --immune to magic
    
    local dmg = math.random(1, 0x14)
    
    if actor_base == nil or actor_base[17] == 1 then dmg = dmg * 2 end --double dmg from fire
    
-   local exp = actor_hit(foe, dmg)
+   local exp, good = actor_hit(foe, dmg)
+   if good == false or not current() then return false end
    if exp ~= 0 then         
       attacker.exp = attacker.exp + exp
    end
    
    actor_yell_for_help(attacker, foe, 1)
+   if not current() then return false end
    actor_hit_msg(foe)
+   if not current() then return false end
 end
 
 function spell_charm_actor(attacker, foe)
@@ -3745,19 +3754,25 @@ function spell_charm_actor(attacker, foe)
 	return true
 end
 
-function spell_kill_actor(attacker, foe)
-	local actor_base = actor_tbl[foe.obj_n]
+function spell_kill_actor(attacker, foe, numeric_word)
+	local current = u6_effects_call_guard()
+	if not current() then return false end
+	if foe.alive == false then return 2 end -- [U6 orig] 21E24: dead before immunity and resistance RNG.
+	local actor_base = actor_tbl[numeric_word and numeric_word % 1024 or foe.obj_n]
 	if actor_base ~= nil and actor_base[20] == 1 then return 2 end --immune to corp spells
 	
 	if actor_int_check(foe, attacker) == true then return 1 end
 	
-	local exp = actor_hit(foe, foe.hp)
+	local exp, good = actor_hit(foe, foe.hp)
+	if good == false or not current() then return false end
 	if exp ~= 0 then         
 		attacker.exp = attacker.exp + exp
 	end
 	
 	actor_yell_for_help(attacker, foe, 1)
+	if not current() then return false end
 	actor_hit_msg(foe)
+	if not current() then return false end
 	
 	return -1
 end

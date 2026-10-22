@@ -62,6 +62,8 @@ OBJLIST_OFFSET_KEG_TIMER  = 0x1c4b
 g_vanish_obj = {["obj_n"] = 0, ["frame_n"] = 0}
 
 g_keg_timer = 0
+g_keg_record = 0 -- [U6 orig] DS2CA6 / OBJLIST1C4D, numeric reservation, not a pointer.
+g_keg_generation = nil
 g_armageddon = false
 g_avatar_died = false -- used so we don't keep casting once Avatar is dead
 function is_avatar_dead()
@@ -178,7 +180,7 @@ function run_script(script)
   setmetatable(t, {__index = _G});
   local body = nuvie_load(script);
   setfenv(body, t);
-  body();
+  return body();
 end
 
 function look_obj(obj)
@@ -264,9 +266,12 @@ function party_heal()
 	end
 end
 
-function explosion(tile_num, x, y)
+function explosion(tile_num, x, y, checked)
+	local current
+	if checked then current=u6_effects_call_guard();if not current() then return {},false end end
 	play_sfx(SFX_EXPLOSION)
-	return explosion_start(tile_num, x, y)
+	if current and not current() then return {},false end
+	return explosion_start(tile_num, x, y, checked)
 end
 
 function projectile(tile_num, start_x, start_y, end_x, end_y, speed, spin)
@@ -391,6 +396,9 @@ function load_game()
 
 	objlist_seek(OBJLIST_OFFSET_KEG_TIMER)
 	g_keg_timer = objlist_read2()
+	g_keg_record = objlist_read2()
+	local keg_generation, keg_active = u6_effects_call_state()
+	g_keg_generation = keg_active and keg_generation or nil
 	set_g_armageddon(false)
 	g_avatar_died = false
 	if Actor.get(1).alive == false then
@@ -425,6 +433,7 @@ function save_game()
 	
 	objlist_seek(OBJLIST_OFFSET_KEG_TIMER)
 	objlist_write2(g_keg_timer)
+	objlist_write2(g_keg_record)
 end
 
 function moonstone_set_loc(phase, x, y, z)
@@ -466,7 +475,30 @@ function update_moongates(show_moongates)
 	end
 end
 
-function use_keg(obj)
+function use_keg(obj, magic)
+	local current = u6_effects_call_guard()
+	if not current() then return false end
+	if g_keg_generation ~= nil and g_keg_timer ~= 0 and not u6_effects_call_current(g_keg_generation, true) then return false end
+	local gen, active = u6_effects_call_state()
+	if active then
+		local good, record, held = u6_keg("record", gen, obj)
+		if not good or not current() then return false end
+		if obj.frame_n ~= 0 then
+			print("\nNo effect\n")
+		elseif not magic and g_keg_timer ~= 0 then -- 33200 tests any nonzero word.
+			print("\nNot now\n")
+		else
+			obj.frame_n = 1
+			g_keg_timer = 3
+			g_keg_record = record
+			g_keg_generation = gen
+			if magic then return u6_keg("redraw", gen) and current() end -- 21F2D overwrites a pending reservation.
+			print("\nPowder lit!\n")
+			if not current() then return false end
+			if not held and u6_explosion_finish(gen) == false then return false end
+		end
+		return current()
+	end
 	if obj.frame_n ~= 0 then
 		print("\nNo effect\n")
 		return
@@ -476,17 +508,36 @@ function use_keg(obj)
 		print("\nNot now\n")
 	else
 		obj.frame_n = 1
+		g_keg_generation = nil -- initially inactive compatibility reservation
 		print("\nPowder lit!\n")
 		g_keg_timer = 3
 	end
 end
 
+-- Keep the initial operation snapshot across waits; never recapture a stopped call as compatibility.
+function u6_effects_call_guard()
+	local generation, active = u6_effects_call_state()
+	return function() return u6_effects_call_current(generation, active) end
+end
+
 function explode_keg()
+	local current = u6_effects_call_guard()
+	if not current() then return false end
+	if g_keg_generation ~= nil and not u6_effects_call_current(g_keg_generation, true) then return false end
+	local gen, active = u6_effects_call_state()
+	if active then
+		-- [U6 orig] 13389: one numeric source; no map/party search and no prefetched Obj.
+		local good, source = u6_keg("object", gen, g_keg_record)
+		if not good or not current() then return false end
+		local completed = explode_obj(source)
+		return completed ~= false and current()
+	end
 	--try to find lit keg on the current game map.
 	local loc = player_get_location()
 	for obj in find_obj(loc.z, 223, 1) do --keg obj, frame_n = 1
 		if obj ~= nil then
-			explode_obj(obj)
+			if explode_obj(obj) == false then return false end
+			if not current() then return false end
 		end
 	end
 	
@@ -495,12 +546,61 @@ function explode_keg()
 	for party_actor in party_members() do
 		local obj = Actor.inv_get_obj_n(party_actor, 223, 1) --keg with frame_n = 1
 		if obj ~= nil then
-			explode_obj(obj, party_actor)
+			if explode_obj(obj, party_actor) == false then return false end
+			if not current() then return false end
 		end
 	end
 end
 
+function u6_advance_keg_timer(num_turns)
+	local current = u6_effects_call_guard()
+	if not current() then return false end
+	if g_keg_generation ~= nil and g_keg_timer ~= 0 and not u6_effects_call_current(g_keg_generation, true) then return false end
+	local _, active = u6_effects_call_state()
+	if active then
+		-- [U6 orig] 1336B: signed comparison BEFORE the nonzero test; word subtraction wraps.
+		local timer, turns = g_keg_timer % 0x10000, num_turns % 0x10000
+		local signed_timer = timer < 0x8000 and timer or timer - 0x10000
+		local signed_turns = turns < 0x8000 and turns or turns - 0x10000
+		if signed_timer > signed_turns then
+			g_keg_timer = (timer - turns) % 0x10000
+		elseif timer ~= 0 then
+			g_keg_timer = 0
+			if explode_keg() == false or not current() then return false end
+		end
+	elseif g_keg_timer > 0 then
+		g_keg_timer = g_keg_timer - num_turns
+		if g_keg_timer <= 0 then
+			g_keg_timer = 0
+			if explode_keg() == false or not current() then return false end
+		end
+	end
+	return true
+end
+
 function explode_obj(obj, actor)
+	local current = u6_effects_call_guard()
+	if not current() then return false end
+	local gen, active, failed = u6_effects_call_state()
+	if failed then return false end
+	if active then
+		-- [U6 orig] 333BB: top-owner XY, delete, shared 38962 list; no early Avatar resurrection.
+		local good, x, y, z = u6_explosion_source(gen, obj)
+		if not good or not current() then return false end
+		local targets, completed = explosion(0x189, x, y, true)
+		if completed == false or not current() then return false end
+		for _, victim, numeric_word, damageable in pairs(targets) do
+			if not current() then return false end
+			-- 3345E..3346D passes current word & 3FF to 1B687 before damage RNG.
+			if damageable then
+				local _, hit_good = actor_hit(victim, math.random(1, 0x3c))
+				if hit_good == false or not current() then return false end
+			end
+		end
+		if not current() then return false end
+		if explode_surrounding_objects(x, y, z) == false or not current() then return false end
+		return u6_explosion_finish(gen)
+	end
 	dbg("Exploding "..obj.name.."\n")
 	local x, y, z
 	
@@ -515,50 +615,56 @@ function explode_obj(obj, actor)
 	end
 	
 	Obj.removeFromEngine(obj)
+	if not current() then return false end
 	
 	local hit_items = explosion(0x189, x, y)
+	if not current() then return false end
 	local random = math.random
 	local k, v
 	for k,v in pairs(hit_items) do
+		if not current() then return false end
 		if v.luatype == "actor" then
-			actor_hit(v, random(1, 0x3c))
+			local _, good = actor_hit(v, random(1, 0x3c))
+			if good == false then return false end
+			if not current() then return false end
 		end
 		if g_avatar_died == true then
-			explode_surrounding_objects(x, y, z)
-			actor_avatar_death(Actor.get(1))
+			if explode_surrounding_objects(x, y, z) == false then return false end
+			if actor_avatar_death(Actor.get(1)) == false then return false end
 			return -- don't keep exploding once Avatar is dead
 		end
 	end
 	
-	explode_surrounding_objects(x, y, z)
+	return explode_surrounding_objects(x, y, z)
 end
 
 function explode_surrounding_objects(x, y, z)	
-	--blow up doors and other kegs
-	for x = x - 2,x + 2 do
-		for y = y - 2,y + 2 do
-			local map_obj = map_get_obj(x, y, z, 223)
-			if map_obj ~= nil then
-				explode_obj(map_obj)
+	local current = u6_effects_call_guard()
+	if not current() then return false end
+	local gen, active, failed = u6_effects_call_state()
+	if failed then return false end
+	if active then return u6_explosion_chain(gen, x, y, z) end
+	-- [U6 orig] 33271: compatibility backend, same box/priority/frame test.
+	local doors = {300,297,298,299}
+	for sx = x - 2,x + 2 do
+		for sy = y - 2,y + 1 do
+			local keg = map_get_obj(sx, sy, z, 223, true)
+			if keg ~= nil then
+				keg.frame_n = 1
+				if explode_obj(keg) == false then return false end
+				if not current() then return false end
 			end
-			
-			map_obj = map_get_obj(x, y, z, 0x12c) --steel door
-			if map_obj == nil or map_obj.frame_n == 0xc then
-				map_obj = map_get_obj(x, y, z, 0x129) --oaken door
-				if map_obj == nil or map_obj.frame_n == 0xc then
-					map_obj = map_get_obj(x, y, z, 0x12a) --windowed door
-					if map_obj == nil or map_obj.frame_n == 0xc then
-						map_obj = map_get_obj(x, y, z, 0x12b) --cedar door
-					end
+			for _,kind in ipairs(doors) do
+				local door = map_get_obj(sx, sy, z, kind, true)
+				if door ~= nil and math.floor(door.frame_n / 4) % 4 ~= 3 then
+					Obj.removeFromEngine(door)
+					print("\nThe door is blown up!\n")
+					break
 				end
-			end
-			
-			if map_obj ~= nil and map_obj.frame_n <= 0xc then
-				Obj.removeFromEngine(map_obj)
-				print("\nThe door is blown up!\n")
 			end
 		end
 	end
+	return true
 end
 
 function set_g_armageddon(val)

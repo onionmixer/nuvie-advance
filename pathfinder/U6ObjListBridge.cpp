@@ -37,8 +37,13 @@
 #include "U6Drawbridge.h"
 #include "U6SilverHorn.h"
 #include "U6ObjectDamage.h"
+#include "U6CannonAim.h"
+#include "U6Volcano.h"
+#include "U6ExplosionChain.h"
+#include "Script.h"
 #include "Weather.h"
 #include "U6UseCode.h"
+#include "MsgScroll.h"
 #include "GUI.h"
 #include "Screen.h"
 #include "SoundManager.h"
@@ -66,6 +71,7 @@ void U6ObjListBridge::reset()
     if(shadow && m) inactive_pending = m->dat17b0; // only the live model is authoritative
     shadow = false; capture_on = false; cur_blk = -1; updates = 0;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
+    explosion_state=U6ExplosionFootprint::State();
     // ds:0338/033E/2A48 are process state, not object-list generation state.
     hm_rider = NULL; hm_body = -1; hm_old_body = NULL; hm_destroyed.clear();
     hd_horse = -1; hd_body = -1; hd_no_room = false;
@@ -829,6 +835,16 @@ void U6ObjListBridge::serpent_frames(Actor *a, const std::vector<Obj *> &bodies)
     u->u6_serpent_framed = true;
 }
 
+// [U6 orig] 1D998/1DA30 classify a direct inventory record by flags18, not by the native slot representation.
+bool U6ObjListBridge::inventory_weight_readied(Obj *obj)
+{
+    if(!obj || destroyed_bound.count(obj)) return false;
+    int r = shadow ? obj_record(obj) : -1;
+    if(r >= 0x100 && r < U6ObjList::N && rec_obj[r] == obj && m->objw[r])
+        return (m->flags[r] & 0x18) == 0x18;
+    return obj->is_readied();
+}
+
 /* every bound record must be where nuvie's object is (map position / container / actor), every live actor on the
  * map where nuvie's actor is */
 void U6ObjListBridge::verify()
@@ -928,6 +944,69 @@ void U6ObjListBridge::sync_payload()
     for(int r = 0x100; r < U6ObjList::N; r++)
         if(rec_obj[r] && destroyed_bound.find(rec_obj[r]) == destroyed_bound.end())
             m->objw[r] = u6_objw(rec_obj[r]);
+}
+
+// [U6 orig] 330C5..3316F: original first-record queries, then 2BB2F's range-5 stop.
+// This is an aiming port; the native Toss collision/damage/Exp suffix remains separate.
+int U6ObjListBridge::cannon_aim(Obj *source, uint16 *x, uint16 *y, uint8 *z)
+{
+    if(effects_frame_refused()) return -1;
+    if(!shadow) return 0;
+    auto refuse=[&](const char *why)->int { stop(why); effects_note_refused(); return -1; };
+    if(cmd_on || !txns.empty()) return refuse("cannon aim: inside another operation");
+    const unsigned gen=model_generation;
+    int r=obj_record(source);
+    if(r<0x100 || r>=U6ObjList::N || !source || rec_obj[r]!=source
+       || destroyed_bound.find(source)!=destroyed_bound.end()) return refuse("cannon aim: source binding missing");
+    sync_payload();
+    Game *g=Game::get_game();uint8 view_z=0;g->get_map_window()->get_level(&view_z);
+    if(source->obj_n!=OBJ_U6_CANNON || source->frame_n>3 || !source->is_on_map()
+       || (m->flags[r]&0x18) || m->objw[r]!=u6_objw(source)
+       || m->X(r)!=source->x || m->Y(r)!=source->y || m->Z(r)!=source->z
+       || source->z!=m->level || view_z!=m->level)
+        return refuse("cannon aim: unsupported source word / position / level");
+    int limit=m->level==0 ? 0x400 : 0x100;
+    auto supported=[&](int cx,int cy)->bool {
+        return cx>=0 && cy>=0 && cx<limit && cy<limit && square_loaded(cx,cy,m->level);
+    };
+    if(!supported(source->x,source->y)) return refuse("cannon aim: source outside loaded map");
+    std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(*m));
+    struct AimHost : U6CannonAim::Host {
+        U6ObjListBridge *bridge;U6ObjList::Mem *state;const uint8 *flags;const uint16 *base;int limit;
+        AimHost(U6ObjListBridge *b,U6ObjList::Mem *s,const uint8 *f,const uint16 *bt,int l)
+            : bridge(b),state(s),flags(f),base(bt),limit(l) {}
+        bool first(uint16 z,uint16 y,uint16 x,int &record) override {
+            if(x>=limit || y>=limit || !bridge->square_loaded(x,y,z)) return false;
+            record=state->first_at(z,y,x,flags,base);
+            if(record<0) return true;
+            if(record<0x100) {
+                Actor *a=Game::get_game()->get_actor_manager()->get_actor((uint8)record);
+                // Actor 0 is a numeric candidate too; do not add an obj_n/alive filter.
+                return a && u6_objw_actor(a)==state->objw[record] && a->get_x()==state->X(record)
+                    && a->get_y()==state->Y(record) && a->get_z()==state->Z(record);
+            }
+            Obj *o=bridge->record_obj(record);
+            // Compare the record's anchor, not the queried covered square of a multi-tile object.
+            return o && bridge->obj_record(o)==record && bridge->destroyed_bound.find(o)==bridge->destroyed_bound.end()
+                && o->is_on_map() && u6_objw(o)==state->objw[record] && o->x==state->X(record)
+                && o->y==state->Y(record) && o->z==state->Z(record);
+        }
+    } host(this,trial.get(),&tf[0x800],&basetile[0],limit);
+    U6CannonAim::Aim aim;
+    if(!U6CannonAim::aim(host,trial->objw[r],trial->X(r),trial->Y(r),trial->level,aim)
+       || trial->uninit!=m->uninit || !supported(aim.x,aim.y))
+        return refuse("cannon aim: query / requested target outside supported map");
+    uint16 stop_x=0,stop_y=0;
+    g->get_game_map()->u6_los_range_check(source->x,source->y,aim.x,aim.y,aim.z,5,&stop_x,&stop_y);
+    if(!shadow || gen!=model_generation || effects_frame_refused()) { effects_note_refused(); return -1; }
+    if(!supported(stop_x,stop_y) || (stop_x==source->x && stop_y==source->y))
+        return refuse("cannon aim: invalid / zero-distance clipped target");
+    // No display/input callbacks in this prefix; commit the original query scratch only after validation.
+    *m=*trial;
+    *x=stop_x;*y=stop_y;*z=(uint8)aim.z;
+    if(getenv("U6_SELFTEST")) fprintf(stderr,"SELFTEST CANNON aim source=%u,%u,%u request=%u,%u,%u clip=%u,%u,%u steps=%u\n",
+        source->x,source->y,source->z,aim.x,aim.y,aim.z,stop_x,stop_y,*z,aim.distance);
+    return 1;
 }
 
 bool U6ObjListBridge::model_items(std::vector<U6CanMoveTo::Item> &items, uint16 x, uint16 y, uint8 z, bool others)
@@ -1810,7 +1889,7 @@ bool U6ObjListBridge::attack_check_payload(int a)
 
 /* the model's changes, in order, on nuvie's objects; then the bindings, the payloads and verify() */
 void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const char *what, bool res_pass, bool empty_del,
-                                 const std::set<int> *sleep_push)
+                                 const std::set<int> *sleep_push, bool run_delete_usecode)
 {
     ObjManager *om = Game::get_game()->get_obj_manager();
     const unsigned sleep_generation = model_generation;
@@ -1819,6 +1898,7 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
         objs.push_back(acts[i].kind != U6Combat::ACT_CREATE ? record_obj(acts[i].r) : NULL);   // before any rebinding
     std::vector<std::pair<int, Obj *> > created;
     std::vector<Obj *> deleted;
+    std::vector<std::pair<Actor *,Obj *> > readied_spills;
     std::vector<int> freed_actors;                       // plan 100: actor records the model deleted (freed last)
     std::set<int> sleep_freed;
     char b[220];
@@ -1889,7 +1969,8 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
             deleted.push_back(o);
             if(defer_del.count(o))
                 break;                                                   // a body object: U6Actor::clear deletes it (plan 105)
-            om->unlink_from_engine(o);
+            // [U6 orig] 1AC65 removes readied records without invoking native READY/UNREADY effects.
+            om->unlink_from_engine(o,run_delete_usecode);
             delete_obj(o);                                               // (a Lua-held object is freed by the script engine)
             break;
         case U6Combat::ACT_RELOC:
@@ -1957,8 +2038,12 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
                 if(!parent) { snprintf(b,sizeof(b),"%s: spill parent %d has no object",what,a.y); break; }
                 om->moveto_container(o,parent,false);
             }
-            else if(state == 0x10 && a.y >= 0 && a.y < 0x100)
-                Game::get_game()->get_actor_manager()->get_actor((uint8)a.y)->inventory_add_object(o,NULL,false);
+            else if((state == 0x10 || state == 0x18) && a.y >= 0 && a.y < 0x100)
+            {
+                Actor *holder=Game::get_game()->get_actor_manager()->get_actor((uint8)a.y);
+                holder->inventory_add_object(o,NULL,false);
+                if(state==0x18) readied_spills.push_back(std::make_pair(holder,o));
+            }
             else { snprintf(b,sizeof(b),"%s: unsupported spill state %x",what,state); break; }
             // inventory_add_object clears temporary and sets take even with stacking disabled.
             o->set_ok_to_take((a.w & 1) != 0);
@@ -1982,6 +2067,11 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
     // A reset owns its new transactions. A refusal in this generation closes only our command prefix.
     if(sleep_push && sleep_generation != model_generation) return;
     if(sleep_push && !shadow) { txn_end(); cmd_on = false; return; }
+    // [U6 orig] 1B59D front-inserts each child; ready the resulting order after ACT_DEL frees the source slot.
+    if(!b[0])
+        for(size_t i=readied_spills.size();i>0;--i)
+            if(!readied_spills[i-1].first->add_readied_object(readied_spills[i-1].second))
+                { snprintf(b,sizeof(b),"%s: readied spill slot changed",what); break; }
     if(!b[0] && body_drop)
         static_cast<U6Actor *>(body_drop)->u6_drop_bodies();
     if(!b[0])
@@ -3155,6 +3245,8 @@ bool U6ObjListBridge::object_damage_plan(U6ObjList::Mem &state, int r, std::vect
     // E.g. a slime deletion can also change its neighbours' words; that needs its own complete engine plan.
     for(int i = 0; i < U6ObjList::N; ++i)
         if(i != r && before[i] != state.objw[i]) return false;
+    Actor *ready_owner=NULL;
+    std::vector<Obj *> ready_children;
     for(size_t i = 0; i < acts.size(); ++i)
     {
         const U6Combat::Act &a = acts[i];
@@ -3166,8 +3258,21 @@ bool U6ObjListBridge::object_damage_plan(U6ObjList::Mem &state, int r, std::vect
             {
                 if(a.y < 0x100 || a.y >= U6ObjList::N || !rec_obj[a.y]) return false;
             }
+            else if(st==0x18)
+            {
+                if(a.y<=0 || a.y>=0x100) return false;
+                Actor *holder=am->get_actor((uint8)a.y);
+                if(!holder || !rec_obj[r]->is_readied() || rec_obj[r]->parent!=holder
+                   || (ready_owner && ready_owner!=holder)) return false;
+                ready_owner=holder; ready_children.push_back(rec_obj[a.r]);
+            }
             else if(st != 0x10 || a.y < 0 || a.y >= 0x100) return false;
         }
+    }
+    if(ready_owner)
+    {
+        std::reverse(ready_children.begin(),ready_children.end());
+        if(!static_cast<U6Actor *>(ready_owner)->u6_can_ready_spill(rec_obj[r],ready_children)) return false;
     }
     return true;
 }
@@ -3247,7 +3352,7 @@ bool U6ObjListBridge::object_damage_delete(Obj *obj, bool *deleted)
     if(!U6ObjectDamage::erase(*m,r,acts) || model_broken())
         { stop("object damage: final model deletion failed"); return false; }
     bool gone = m->objw[r] == 0;
-    attack_apply(acts,"object damage",false,true);
+    attack_apply(acts,"object damage",false,true,NULL,false);
     *deleted = gone;
     return shadow;
 }
@@ -4936,19 +5041,8 @@ int U6ObjListBridge::make_use(int kind, Actor *a, bool heavy, Obj **found)
     if(A == 0 || (m->flags[A] & 0x18) != 0)
         { stop("make: the actor's record is not on the map"); return -1; }
     sync_payload();
-    if(kind == U6Make::MAKE_WELL || kind == U6Make::MAKE_COW)
-    {
-        // [U6 orig] 0x1D998 reads a stack's count byte (nuvie keeps the full quantity) and sums in 16 bits
-        U6LList *inv = Game::get_game()->get_obj_manager()->get_actor_inventory(A);
-        for(U6Link *k = inv ? inv->start() : NULL; k; k = k->next)
-        {
-            Obj *o = (Obj *)k->data;
-            if(o->qty > 0xFF && o->obj_n != 0x58)
-                { stop("make: a stack of more than 255 in the actor's inventory (the original's weight reads the count byte)"); return -1; }
-        }
-        if(a->u6_inventory_load_int() + 0x20 > 0x7FFF)
-            { stop("make: the actor's load is past the original's 16-bit sums"); return -1; }
-    }
+    // [U6 orig] 32D27..32D3F / 32DAD..32DC5 use word sums and signed CMP/JGE, with no quantity / high-load guard.
+    // Actor::u6_inventory_load_int already supplies the original low-byte stack weights and word wrapping.
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     U6Make::Out to = U6Make::use(*t, kind, A, heavy);
     bool bad = to.result < 0 || t->pred_fail || t->ub_events || t->uninit || t->hang;
@@ -5368,8 +5462,9 @@ struct EffectsHost : public U6Effects::Host
     bool snapshot_attempted;
     std::vector<unsigned char> pixels;
     SDL_Rect image_rect;
-    explicit EffectsHost(U6ObjListBridge *bridge) : b(bridge),gen(bridge->generation()),snapshot_attempted(false) {}
-    bool alive() const { return b->active() && b->generation()==gen; }
+    bool checked_frame;
+    explicit EffectsHost(U6ObjListBridge *bridge,bool checked=false) : b(bridge),gen(bridge->generation()),snapshot_attempted(false),checked_frame(checked) {}
+    bool alive() const { return b->active() && b->generation()==gen && (!checked_frame || !b->effects_frame_refused()); }
     bool done(int phase, bool ok)
     {
         if(ok && alive()) b->selftest_effects_after(phase);
@@ -5404,7 +5499,7 @@ struct EffectsHost : public U6Effects::Host
     bool shake(uint16 magnitude,uint16 count)
     {
         trace("quake");
-        EffectsHost child(b);
+        EffectsHost child(b,checked_frame);
         return U6Effects::shake(child,magnitude,count) && alive();
     }
     int random(uint16 high,uint16 low)
@@ -5457,6 +5552,7 @@ void U6ObjListBridge::selftest_effects_after(int phase)
     }
     else if(effects_test_action==2) reset();
     else if(effects_test_action==3) hook_unsupported("109i-10 intentional phase refusal");
+    else if(effects_test_action==4) effects_note_refused();
 }
 
 U6ObjListBridge::EffectsResult U6ObjListBridge::effect_dispatch(bool only_pending, bool explicit_call)
@@ -5478,6 +5574,347 @@ U6ObjListBridge::EffectsResult U6ObjListBridge::effect_dispatch(bool only_pendin
     bool done=U6Effects::dispatch(host,only_pending);
     if(done && host.alive()) return EFFECTS_DONE;
     effects_note_refused(); return EFFECTS_REFUSED;
+}
+
+bool U6ObjListBridge::volcano_turn(unsigned gen)
+{
+    if(effects_frame_refused() || !shadow || gen!=model_generation)
+        { effects_note_refused(); return false; }
+    if(cmd_on || !txns.empty())
+        { stop("volcano turn: inside another operation"); effects_note_refused(); return false; }
+    struct Host : U6Volcano::Host {
+        FaceCallbacks fc;
+        int random(uint16 high,uint16 low) override { return fc.random(high,low); }
+        bool quake(uint16,uint16) override { return false; }
+        bool erupt(uint16,uint16,uint16) override { return false; }
+    } host;
+    U6Volcano::turn(render_state.selection,host);
+    return true; // this RNG host has no callbacks
+}
+
+bool U6ObjListBridge::volcano_update(unsigned gen)
+{
+    if(effects_frame_refused() || !shadow || gen!=model_generation)
+        { effects_note_refused(); return false; }
+    if(U6ObjList::Mem::s16(render_state.selection)<=1) return true;
+    auto refuse=[&](const char *why)->bool { stop(why); effects_note_refused(); return false; };
+    const unsigned r=render_state.selection;
+    if(r>=U6ObjList::N || cmd_on || !txns.empty())
+        return refuse("volcano: unsupported selected record / operation");
+    sync_payload();
+    const uint16 type=m->objw[r]&0x3FF;
+    if(type==0x133 || type==0xAB)
+    {
+        bool valid=false;
+        if(r<0x100) {
+            Actor *a=Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+            valid=a && u6_objw_actor(a)==m->objw[r] && a->get_x()==m->X(r)
+                && a->get_y()==m->Y(r) && a->get_z()==m->Z(r);
+        } else {
+            Obj *o=record_obj(r);
+            valid=o && obj_record(o)==(int)r && !destroyed_bound.count(o) && o->is_on_map()
+                && u6_objw(o)==m->objw[r] && o->x==m->X(r) && o->y==m->Y(r) && o->z==m->Z(r);
+        }
+        uint8 view_z=0;Game::get_game()->get_map_window()->get_level(&view_z);
+        if(!valid || m->Z(r)!=m->level || view_z!=m->level || !square_loaded(m->X(r),m->Y(r),m->Z(r)))
+            return refuse("volcano: selected binding / position / level differs before RNG");
+    }
+    struct Phase {
+        U6ObjListBridge *b;unsigned &depth;
+        Phase(U6ObjListBridge *p,unsigned &d):b(p),depth(d) { b->effect_begin();++depth; }
+        ~Phase() { --depth;b->effect_end(); }
+    } phase(this,effects_phase_depth);
+    struct Host : U6Volcano::Host {
+        U6ObjListBridge *b;unsigned gen;FaceCallbacks fc;
+        Host(U6ObjListBridge *p,unsigned g):b(p),gen(g) {}
+        bool valid() const { return b->active() && b->generation()==gen && !b->effects_frame_refused(); }
+        int random(uint16 high,uint16 low) override { return fc.random(high,low); }
+        bool quake(uint16 magnitude,uint16 count) override {
+            EffectsHost host(b,true);
+            return U6Effects::shake(host,magnitude,count) && valid();
+        }
+        bool erupt(uint16,uint16,uint16) override {
+            b->hook_unsupported("volcano: fumarole eruption requires translated explosion");
+            b->effects_note_refused();return false;
+        }
+    } host(this,gen);
+    if(!U6Volcano::consume(*m,render_state.selection,host)) { effects_note_refused();return false; }
+    return true;
+}
+
+// [U6 orig] 38962/37CBD logical footprint. Visual preflight is read-only; commit repeats real queries after the wait.
+bool U6ObjListBridge::explosion_footprint(unsigned gen,uint16 x,uint16 y,uint8 z,U6ExplosionFootprint::State &out,
+                                        const U6ExplosionFootprint::State *expected)
+{
+    if(effects_frame_refused() || !shadow || gen!=model_generation) { effects_note_refused();return false; }
+    auto fail=[&](const char *why)->bool { stop(why);effects_note_refused();return false; };
+    uint8 level=0;Game::get_game()->get_map_window()->get_level(&level);
+    int limit=z==0?0x400:0x100;
+    if(cmd_on || !txns.empty() || level!=z || m->level!=z || tf.size()<0x1000 || basetile.size()<0x400
+       || x<2 || y<2 || x+2>=limit || y+2>=limit || model_broken())
+        return fail("explosion footprint: unsupported context / bounds / level");
+    for(int a=-2;a<=2;++a) for(int b=-2;b<=2;++b)
+        if(!square_loaded(x+a,y+b,z)) return fail("explosion footprint: rectangle outside loaded map");
+    sync_payload();
+    std::unique_ptr<U6ObjList::Mem> copy(expected?NULL:new U6ObjList::Mem(*m));
+    U6ObjList::Mem *state=expected?m:copy.get();
+    struct Host : U6ExplosionFootprint::Host {
+        U6ObjListBridge *b;U6ObjList::Mem *m;uint8 z;int count;
+        Host(U6ObjListBridge *bridge,U6ObjList::Mem *mem,uint8 level):b(bridge),m(mem),z(level),count(0) {}
+        bool terrain(int x,int y,uint8 &flags) override {
+            Map *map=Game::get_game()->get_game_map();uint8 *tiles=map->get_map_data(z);
+            if(!tiles || !b->square_loaded(x,y,z)) return false;
+            flags=b->tf[0x800+tiles[y*map->get_width(z)+x]];return true;
+        }
+        bool first(int x,int y,int &r) override {
+            count=0;r=m->first_at(z,y,x,&b->tf[0x800],&b->basetile[0]);return true;
+        }
+        bool next(int &r) override { r=m->next_at();return true; }
+        bool item(int r,uint16 &word,uint8 &movement,uint8 &flags) override {
+            if(++count>U6ObjList::N || r<0 || r>=U6ObjList::N) return false;
+            word=m->objw[r];movement=0;
+            if(r<0x100) {
+                Actor *a=Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+                if(!a || u6_objw_actor(a)!=word || a->get_x()!=m->X(r) || a->get_y()!=m->Y(r) || a->get_z()!=m->Z(r)) return false;
+                movement=a->get_movement_flags();
+            } else {
+                Obj *o=b->record_obj(r);
+                if(!o || b->obj_record(o)!=r || b->destroyed_bound.count(o) || !o->is_on_map() || u6_objw(o)!=word
+                   || o->x!=m->X(r) || o->y!=m->Y(r) || o->z!=m->Z(r)) return false;
+            }
+            uint16 tile=(uint16)(b->basetile[word&0x3FF]+(word>>10)-m->dat0658);
+            if(tile>=0x800) return false;
+            flags=b->tf[0x800+tile];return true;
+        }
+    } host(this,state,z);
+    U6ExplosionFootprint::State result=explosion_state;
+    if(!U6ExplosionFootprint::run(host,x,y,result) || state->uninit || state->pred_fail || state->ub_events || state->hang)
+        return fail("explosion footprint: query / binding / tile differs");
+    if(expected && !result.same(*expected)) return fail("explosion footprint: world changed during visual wait");
+    if(expected) explosion_state=result;
+    out=result;return true;
+}
+
+bool U6ObjListBridge::explosion_target(unsigned gen,int slot,int &actor,uint16 *word)
+{
+    actor=-1;
+    if(!shadow || gen!=model_generation || effects_frame_refused() || slot<0 || slot>=64)
+        { effects_note_refused();return false; }
+    int r=explosion_state.hits[slot];if(r<0) return true;
+    if(r>=0x100) { stop("explosion footprint: invalid shared actor slot");effects_note_refused();return false; }
+    sync_payload();Actor *a=Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+    // 1AFFA keeps the death word/old XY on level F; the engine retains the old appearance hidden at zero.
+    // A freed numeric slot is likewise still a legitimate repeated EC1E value, not a filtered-out actor.
+    bool corpse=a && r>0 && m->Z(r)==0xF && !a->is_alive();
+    bool empty=a && m->objw[r]==0 && a->get_obj_n()==0 && !a->is_visible()
+        && a->get_x()==0 && a->get_y()==0 && a->get_z()==0;
+    if(!a || (!corpse && !empty && (u6_objw_actor(a)!=m->objw[r] || a->get_x()!=m->X(r)
+                                  || a->get_y()!=m->Y(r) || a->get_z()!=m->Z(r))))
+        { stop("explosion footprint: current shared actor binding differs");effects_note_refused();return false; }
+    actor=r;if(word) *word=m->objw[r];return true;
+}
+
+// [U6 orig] 13389/333BB consume the current numeric slot, even if save/window reload changed its type.
+bool U6ObjListBridge::keg_object(unsigned gen,int r,Obj *&source)
+{
+    source=NULL;
+    if(!shadow || gen!=model_generation || effects_frame_refused()) { effects_note_refused();return false; }
+    auto fail=[&](const char *why)->bool { stop(why);effects_note_refused();return false; };
+    if(cmd_on || !txns.empty() || r<0x100 || r>=U6ObjList::N || model_broken())
+        return fail("keg reservation: unsupported context / numeric record");
+    sync_payload();Obj *o=record_obj(r);
+    if(!o || obj_record(o)!=r || destroyed_bound.count(o) || m->objw[r]==0 || u6_objw(o)!=m->objw[r])
+        return fail("keg reservation: current source binding / type differs");
+    source=o;return true;
+}
+
+bool U6ObjListBridge::keg_record(unsigned gen,Obj *obj,int &record,bool &held)
+{
+    record=-1;held=false;Obj *current=NULL;int r=obj_record(obj);
+    if(!keg_object(gen,r,current)) return false;
+    if(current!=obj) { stop("keg reservation: source identity differs");effects_note_refused();return false; }
+    // [U6 orig] The Use/Ignite writer selects a DF; the later numeric consumer does not repeat this test.
+    if((m->objw[r]&0x3FF)!=0xDF) { stop("keg reservation: ignition source is not a keg");effects_note_refused();return false; }
+    record=r;held=(m->flags[r]&0x18)!=0;return true;
+}
+
+bool U6ObjListBridge::keg_redraw(unsigned gen)
+{
+    if(!shadow || gen!=model_generation || effects_frame_refused()) { effects_note_refused();return false; }
+    struct Phase {
+        U6ObjListBridge *b;unsigned &depth;
+        Phase(U6ObjListBridge *p,unsigned &d):b(p),depth(d) { b->effect_begin();++depth; }
+        ~Phase() { --depth;b->effect_end(); }
+    } phase(this,effects_phase_depth);
+    EffectsHost host(this,true);
+    if(!host.redraw()) { effects_note_refused();return false; }
+    return true;
+}
+
+// [U6 orig] 333BB retains top-owner XY, deletes the original source, then starts the footprint.
+bool U6ObjListBridge::explosion_source(unsigned gen,Obj *source,uint16 &x,uint16 &y,uint8 &z)
+{
+    if(!shadow || gen!=model_generation || effects_frame_refused()) { effects_note_refused();return false; }
+    auto fail=[&](const char *why)->bool { stop(why);effects_note_refused();return false; };
+    if(!source || cmd_on || !txns.empty() || model_broken()) return fail("explosion source: unsupported context");
+    sync_payload();int r=obj_record(source);
+    if(r<0x100 || r>=U6ObjList::N || record_obj(r)!=source || destroyed_bound.count(source)
+       || m->objw[r]==0) return fail("explosion source: unsupported source binding");
+    int top=r;std::set<int> seen;
+    for(;;) {
+        if(top<0 || top>=U6ObjList::N || !seen.insert(top).second) return fail("explosion source: invalid owner chain");
+        if(top<0x100) {
+            Actor *a=Game::get_game()->get_actor_manager()->get_actor((uint8)top);
+            if(!a || u6_objw_actor(a)!=m->objw[top] || a->get_x()!=m->X(top)
+               || a->get_y()!=m->Y(top) || a->get_z()!=m->Z(top) || (m->flags[top]&0x18))
+                return fail("explosion source: actor owner differs");
+            break;
+        }
+        Obj *o=record_obj(top);
+        if(!o || obj_record(o)!=top || destroyed_bound.count(o) || u6_objw(o)!=m->objw[top])
+            return fail("explosion source: owner word / binding differs");
+        int state=m->flags[top]&0x18;
+        if(!state) {
+            if(!o->is_on_map() || o->x!=m->X(top) || o->y!=m->Y(top) || o->z!=m->Z(top))
+                return fail("explosion source: map owner differs");
+            break;
+        }
+        int parent=m->parent(top);
+        if(parent<0 || parent>=U6ObjList::N) return fail("explosion source: invalid parent");
+        if(parent<0x100) {
+            if((state!=0x10 && state!=0x18) || !o->is_in_inventory(false) || o->is_readied()!=(state==0x18)
+               || o->parent!=Game::get_game()->get_actor_manager()->get_actor((uint8)parent))
+                return fail("explosion source: inventory owner differs");
+        } else if(state!=8 || !o->is_in_container() || o->get_container_obj()!=record_obj(parent))
+            return fail("explosion source: container owner differs");
+        top=parent;
+    }
+    x=m->X(top);y=m->Y(top);z=m->level;
+    uint8 level=0;Game::get_game()->get_map_window()->get_level(&level);int limit=z==0?0x400:0x100;
+    if(m->Z(top)!=z || level!=z || x<2 || y<2 || x+2>=limit || y+2>=limit)
+        return fail("explosion source: owner level / bounds unsupported");
+    for(int a=-2;a<=2;++a) for(int b=-2;b<=2;++b)
+        if(!square_loaded(x+a,y+b,z)) return fail("explosion source: footprint outside loaded map");
+    const int source_word=m->objw[r];
+    const bool kept_ship=(source_word&0x3FF)==0x19C;
+    bool deleted=false;
+    if(!object_damage_delete(source,&deleted) || !shadow || gen!=model_generation || effects_frame_refused())
+        { effects_note_refused();return false; }
+    // [U6 orig] 1AC65 returns before deleting 19C; 333BB still proceeds to the footprint.
+    if(deleted==kept_ship) return fail("explosion source: deletion result differs");
+    if(kept_ship && (record_obj(r)!=source || obj_record(source)!=r || destroyed_bound.count(source)
+                     || m->objw[r]!=source_word || u6_objw(source)!=source_word))
+        return fail("explosion source: retained ship binding / word differs");
+    return true; // source can be gone; never dereference it after deletion.
+}
+
+bool U6ObjListBridge::explosion_finish(unsigned gen)
+{
+    if(!shadow || gen!=model_generation || effects_frame_refused()) { effects_note_refused();return false; }
+    struct Phase {
+        U6ObjListBridge *b;unsigned &depth;
+        Phase(U6ObjListBridge *p,unsigned &d):b(p),depth(d) { b->effect_begin();++depth; }
+        ~Phase() { --depth;b->effect_end(); }
+    } phase(this,effects_phase_depth);
+    EffectsHost host(this,true);
+    if(!host.redraw() || !U6Effects::dispatch(host)) { effects_note_refused();return false; }
+    return true;
+}
+
+bool U6ObjListBridge::explosion_chain(unsigned gen,uint16 x,uint16 y,uint8 z)
+{
+    if(effects_frame_refused() || !shadow || gen!=model_generation)
+        { effects_note_refused();return false; }
+    auto refuse=[&](const char *why)->bool { stop(why);effects_note_refused();return false; };
+    uint8 view_z=0;Game::get_game()->get_map_window()->get_level(&view_z);
+    int limit=z==0 ? 0x400 : 0x100;
+    if(cmd_on || !txns.empty() || z!=m->level || view_z!=m->level || tf.size()<0x1000 || basetile.size()<0x400
+       || x<2 || y<2 || x+2>=limit || y+1>=limit)
+        return refuse("explosion chain: unsupported operation / level / map bounds");
+    for(int dx=-2;dx<=2;++dx) for(int dy=-2;dy<2;++dy)
+        if(!square_loaded(x+dx,y+dy,z)) return refuse("explosion chain: rectangle outside loaded map");
+    struct Phase {
+        U6ObjListBridge *b;unsigned &depth;
+        Phase(U6ObjListBridge *p,unsigned &d):b(p),depth(d) { b->effect_begin();++depth; }
+        ~Phase() { --depth;b->effect_end(); }
+    } phase(this,effects_phase_depth);
+    struct Host : U6ExplosionChain::Host {
+        U6ObjListBridge *b;unsigned gen;uint8 z;
+        Host(U6ObjListBridge *p,unsigned g,uint8 level):b(p),gen(g),z(level) {}
+        bool valid() const {
+            if(!b->active() || b->generation()!=gen || b->effects_frame_refused()) return false;
+            uint8 level=0;Game::get_game()->get_map_window()->get_level(&level);
+            return b->m->level==z && level==z;
+        }
+        bool fail(const char *why) { b->stop(why);b->effects_note_refused();return false; }
+        uint16 level() override { return valid() ? b->m->level : z; }
+        bool bound(int r) {
+            if(r<0 || r>=U6ObjList::N) return false;
+            if(r<0x100) {
+                Actor *a=Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+                return a && u6_objw_actor(a)==b->m->objw[r] && a->get_x()==b->m->X(r)
+                    && a->get_y()==b->m->Y(r) && a->get_z()==b->m->Z(r);
+            }
+            Obj *o=b->record_obj(r);
+            return o && b->obj_record(o)==r && !b->destroyed_bound.count(o) && o->is_on_map()
+                && u6_objw(o)==b->m->objw[r] && o->x==b->m->X(r) && o->y==b->m->Y(r) && o->z==b->m->Z(r);
+        }
+        bool find(uint16 type,uint16 level,uint16 y,uint16 x,int &r) override {
+            if(!valid()) return false;
+            if(level!=z || !b->square_loaded(x,y,z)) return fail("explosion chain: query level / load changed");
+            b->sync_payload();
+            // 334B1 is NOT 19C67/find_type: it includes covered tiles and numeric actors.
+            r=b->m->first_at(level,y,x,&b->tf[0x800],&b->basetile[0]);
+            int count=0;
+            for(;r>=0;r=b->m->next_at()) {
+                if(++count>U6ObjList::N || !bound(r)) return fail("explosion chain: query binding differs");
+                if((b->m->objw[r]&0x3FF)==type) break;
+            }
+            if(b->model_broken()) return fail("explosion chain: undefined model query");
+            return true;
+        }
+        bool word(int r,uint16 &out) override {
+            if(!valid()) return false;
+            if(!bound(r)) return fail("explosion chain: selected word binding differs");
+            out=b->m->objw[r];return true;
+        }
+        bool ignite(int r) override {
+            if(!valid()) return false;
+            if(r<0x100 || !bound(r) || (b->m->objw[r]&0x3FF)!=0xDF)
+                return fail("explosion chain: selected keg ignition unsupported");
+            b->m->objw[r]=(b->m->objw[r]&0x3FF)+0x400;b->record_obj(r)->frame_n=1;return true;
+        }
+        bool explode(int r) override {
+            if(!valid()) return false;
+            // Redraw/dispatch can replace this numeric slot. Reacquire its current binding before the call.
+            if(r<0x100 || !bound(r)) return fail("explosion chain: recursive source binding differs");
+            Obj *source=b->record_obj(r);
+            return Game::get_game()->get_script()->call_explode_obj(source) && valid();
+        }
+        bool erase(int r) override {
+            if(!valid()) return false;
+            if(r<0x100 || !bound(r)) return fail("explosion chain: selected door deletion unsupported");
+            Obj *o=b->record_obj(r);bool deleted=false;
+            bool ok=b->object_damage_delete(o,&deleted);
+            // o can be gone now; never keep it across redraw/dispatch.
+            return ok && deleted && valid();
+        }
+        bool redraw() override {
+            if(!valid()) return false;
+            EffectsHost host(b,true);return host.redraw() && valid();
+        }
+        bool dispatch() override {
+            if(!valid()) return false;
+            EffectsHost host(b,true);return U6Effects::dispatch(host) && valid();
+        }
+        bool blown_up() override {
+            if(!valid()) return false;
+            Game::get_game()->get_scroll()->display_string("\nThe door is blown up!\n");
+            return valid();
+        }
+    } host(this,gen,z);
+    if(!U6ExplosionChain::run(host,y,x)) { effects_note_refused();return false; }
+    return true;
 }
 
 void U6ObjListBridge::ambient_config()

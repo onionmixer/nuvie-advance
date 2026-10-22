@@ -21,6 +21,8 @@
  *
  */
 #include <math.h>
+#include <algorithm>
+#include <cassert>
 #include "nuvieDefs.h"
 #include "Configuration.h"
 #include "U6misc.h"
@@ -58,6 +60,7 @@ ViewManager::ViewManager(Configuration *cfg)
  config = cfg;
  config->value("config/GameType",game_type);
  current_view = NULL; gui = NULL; font = NULL;
+ u6_prompt_serial=0;u6_view_version=0;
  tile_manager = NULL; obj_manager = NULL; party = NULL;
  portrait = NULL; actor_view = NULL; inventory_view = NULL;
  portrait_view = NULL; party_view = NULL; spell_view = NULL;
@@ -157,6 +160,7 @@ bool ViewManager::init(GUI *g, Font *f, Party *p, Player *player, TileManager *t
 
 void ViewManager::reload()
 {
+ ++u6_view_version;u6_prompt_owners.clear();
  if(!Game::get_game()->is_new_style())
    actor_view->set_party_member(0);
  inventory_view->lock_to_actor(false);
@@ -168,6 +172,7 @@ void ViewManager::reload()
 
 bool ViewManager::set_current_view(View *view)
 {
+ ++u6_view_version;
  uint8 cur_party_member;
 
  //actor_view->set_party_member(cur_party_member);
@@ -305,7 +310,7 @@ void ViewManager::close_spell_mode()
   }
 }
 
-void ViewManager::open_doll_view(Actor *actor)
+void ViewManager::open_doll_view(Actor *actor, unsigned long long owner)
 {
 	Screen *screen = Game::get_game()->get_screen();
 
@@ -333,9 +338,11 @@ void ViewManager::open_doll_view(Actor *actor)
 			add_view((View *)doll);
 			add_gump(doll);
 			doll_gumps.push_back(doll);
+			if(owner) u6_prompt_owners[doll]=owner;
 		}
 		else
 		{
+			if(!owner || u6_prompt_owners[doll]!=owner) u6_prompt_owners.erase(doll);
 			move_gump_to_top(doll);
 		}
 	}
@@ -393,7 +400,7 @@ ContainerViewGump *ViewManager::get_container_view(Actor *actor, Obj *obj)
 	return NULL;
 }
 
-void ViewManager::open_container_view(Actor *actor, Obj *obj)
+void ViewManager::open_container_view(Actor *actor, Obj *obj, unsigned long long owner)
 {
 	ContainerViewGump *view = get_container_view(actor, obj);
 
@@ -420,9 +427,11 @@ void ViewManager::open_container_view(Actor *actor, Obj *obj)
 		container_gumps.push_back(view);
 		add_gump(view);
 		add_view((View *)view);
+		if(owner) u6_prompt_owners[view]=owner;
 	}
 	else
 	{
+		if(!owner || u6_prompt_owners[view]!=owner) u6_prompt_owners.erase(view);
 		move_gump_to_top(view);
 	}
 }
@@ -513,6 +522,7 @@ void ViewManager::add_gump(DraggableView *gump)
 
 void ViewManager::close_gump(DraggableView *gump)
 {
+	u6_prompt_owners.erase(gump);
 	gumps.remove(gump);
 	container_gumps.remove(gump);
 	doll_gumps.remove(gump);
@@ -525,6 +535,27 @@ void ViewManager::close_gump(DraggableView *gump)
 	{
 	  ribbon->retract();
 	}
+}
+
+void ViewManager::open_u6_prompt_views(Actor *actor, unsigned long long owner)
+{
+    assert(owner);
+    open_container_view(actor,NULL,owner);open_doll_view(actor,owner);
+}
+
+void ViewManager::finish_u6_prompt_views(unsigned long long owner, bool close)
+{
+    if(!owner) return;
+    for(;;)
+    {
+        std::map<DraggableView *,unsigned long long>::iterator found=u6_prompt_owners.end();
+        for(std::map<DraggableView *,unsigned long long>::iterator i=u6_prompt_owners.begin();i!=u6_prompt_owners.end();++i)
+            if(i->second==owner) { found=i;break; }
+        if(found==u6_prompt_owners.end()) break;
+        DraggableView *view=found->first;u6_prompt_owners.erase(found);
+        // A closed/replaced view has already lost its owner; never dereference a saved stale pointer.
+        if(close && std::find(gumps.begin(),gumps.end(),view)!=gumps.end()) close_gump(view);
+    }
 }
 
 void ViewManager::close_all_gumps()

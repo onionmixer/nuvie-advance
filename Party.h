@@ -188,7 +188,7 @@ class Party {
  void walk(Obj *moongate, MapCoord *teleport, uint32 step_delay = 0);
  bool enter_vehicle(Obj *ship_obj, uint32 step_delay = 0);
  void exit_vehicle(uint16 x, uint16 y, uint16 z);
- void stop_walking(bool force_music_change);
+ void stop_walking(bool force_music_change, const void *u6_pause_owner = NULL);
  bool get_autowalk() { return(autowalk); }
  void rest_gather();
  void rest_sleep(uint8 hours, sint16 guard);

@@ -22,6 +22,7 @@
  */
 
 #include "nuvieDefs.h"
+#include <cassert>
 #include "Configuration.h"
 #include "U6misc.h"
 
@@ -120,6 +121,7 @@ Game::Game(Configuration *cfg, Screen *scr, GUI *g, nuvie_game_t type, SoundMana
  converse_gump_type = CONVERSE_GUMP_DEFAULT;
  pause_flags = PAUSE_UNPAUSED;
  pause_user_count = 0;
+ u6_user_total = 0; u6_gui_block_owned=false; u6_gui_block_token=0;
  ignore_event_delay = 0;
  game_play = true;
  unlimited_casting = false;
@@ -174,6 +176,14 @@ Game::Game(Configuration *cfg, Screen *scr, GUI *g, nuvie_game_t type, SoundMana
 
 Game::~Game()
 {
+    // Native U6 effect destructors still use the map/GUI. Disable notifications
+    // before deleting their manager, while those dependencies are alive.
+    if(game_type==NUVIE_GAME_U6 && effect_manager)
+    {
+        effect_manager->begin_shutdown();
+        delete effect_manager;
+        effect_manager=NULL;
+    }
     // note: don't delete objects that are added to the GUI object via
     // AddWidget()!
     if(dither) delete dither;
@@ -559,6 +569,10 @@ void Game::unpause_all()
 
 void Game::unpause_user()
 {
+    if(game_type==NUVIE_GAME_U6)
+    {
+        u6_pause_users.set_legacy(false);u6_apply_user_pause();return;
+    }
     if(pause_user_count > 0)
     	pause_user_count--;
 
@@ -579,11 +593,15 @@ void Game::unpause_user()
 
 void Game::unpause_anims()
 {
+    if(game_type==NUVIE_GAME_U6)
+    { u6_pause_owners.set_legacy(PAUSE_ANIMS,false);u6_apply_pauses();return; }
 	set_pause_flags((GamePauseState)(pause_flags & ~PAUSE_ANIMS));
 }
 
 void Game::unpause_world()
 {
+    if(game_type==NUVIE_GAME_U6)
+    { u6_pause_owners.set_legacy(PAUSE_WORLD,false);u6_apply_pauses();return; }
 	set_pause_flags((GamePauseState)(pause_flags & ~PAUSE_WORLD));
 
 	if(actor_manager->get_update() == false) // ActorMgr is not running
@@ -602,6 +620,8 @@ void Game::pause_all()
 
 void Game::pause_user()
 {
+    if(game_type==NUVIE_GAME_U6)
+    { u6_pause_users.set_legacy(true);u6_apply_user_pause();return; }
 	set_pause_flags((GamePauseState)(pause_flags | PAUSE_USER));
 
     if(!gui->get_block_input() && pause_user_count == 0)
@@ -612,10 +632,17 @@ void Game::pause_user()
 //    DEBUG(0, LEVEL_DEBUGGING, "Pause user count=%d!\n", pause_user_count);
 }
 
-void Game::pause_anims() { set_pause_flags((GamePauseState)(pause_flags | PAUSE_ANIMS)); }
+void Game::pause_anims()
+{
+    if(game_type==NUVIE_GAME_U6)
+    { u6_pause_owners.set_legacy(PAUSE_ANIMS,true);u6_apply_pauses();return; }
+    set_pause_flags((GamePauseState)(pause_flags | PAUSE_ANIMS));
+}
 
 void Game::pause_world()
 {
+    if(game_type==NUVIE_GAME_U6)
+    { u6_pause_owners.set_legacy(PAUSE_WORLD,true);u6_apply_pauses();return; }
 	set_pause_flags((GamePauseState)(pause_flags | PAUSE_WORLD));
 
     if(actor_manager->get_update() == true) // ActorMgr is running
@@ -623,6 +650,52 @@ void Game::pause_world()
 
     //if(clock->get_active() == true) // stop time
     //    clock->set_active(false);
+}
+
+void Game::u6_apply_pauses()
+{
+    bool before=world_paused();
+    pause_flags=(GamePauseState)((pause_flags&~(PAUSE_ANIMS|PAUSE_WORLD))|u6_pause_owners.effective());
+    if(before!=world_paused() && actor_manager) actor_manager->set_update(!world_paused());
+}
+
+void Game::u6_apply_user_pause()
+{
+    uint64_t before=u6_user_total;
+    u6_user_total=u6_pause_users.total();
+    pause_flags=(GamePauseState)((pause_flags&~PAUSE_USER)|(u6_user_total ? PAUSE_USER : 0));
+    if(!before && u6_user_total)
+    {
+        u6_gui_block_owned=!gui->get_block_input();
+        if(u6_gui_block_owned) { gui->block();u6_gui_block_token=gui->input_block_generation(); }
+    }
+    else if(before && !u6_user_total)
+    {
+        if(u6_gui_block_owned && u6_gui_block_token==gui->input_block_generation()) gui->unblock();
+        u6_gui_block_owned=false;
+    }
+}
+
+void Game::u6_effect_pause(const void *owner, uint8 mask, bool on)
+{
+    assert(game_type==NUVIE_GAME_U6 && owner && !(mask&~(PAUSE_ANIMS|PAUSE_WORLD)));
+    if(on) u6_pause_owners.acquire(owner,mask); else u6_pause_owners.release(owner,mask);
+    u6_apply_pauses();
+}
+
+void Game::u6_effect_user_pause(const void *owner, bool on)
+{
+    assert(game_type==NUVIE_GAME_U6 && owner);
+    if(on) u6_pause_users.acquire(owner); else u6_pause_users.release(owner);
+    u6_apply_user_pause();
+}
+
+void Game::u6_effect_release(const void *owner)
+{
+    assert(game_type==NUVIE_GAME_U6 && owner);
+    u6_pause_owners.release(owner,PAUSE_ANIMS|PAUSE_WORLD);
+    u6_pause_users.release_all(owner);
+    u6_apply_pauses();u6_apply_user_pause();
 }
 
 
@@ -667,7 +740,8 @@ void Game::stats_changed()
 
 void Game::play()
 {
-  pause_flags = PAUSE_UNPAUSED;
+  pause_flags = game_type==NUVIE_GAME_U6
+      ? (GamePauseState)(u6_pause_owners.effective()|(u6_user_total ? PAUSE_USER : 0)) : PAUSE_UNPAUSED;
 
   //view_manager->set_inventory_mode(1); //FIX
 
@@ -728,6 +802,8 @@ void Game::update_once(bool process_gui_input)
 
 void Game::update_once(bool process_gui_input, bool run_converse)
 {
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    const unsigned gen=b->generation(); const bool active=b->active(),guarded=b->effect_busy();
     map_window->u6_effect_frame_begin();
     if(cursor) cursor->clear(); // restore cursor area before GUI events
 
@@ -742,6 +818,7 @@ void Game::update_once(bool process_gui_input, bool run_converse)
          gui->HandleEvent(&event);
       else
          gui->right_event_discarded(&event); // the right press is gone too (plan 46)
+      if(game_type==NUVIE_GAME_U6 && guarded && (gen!=b->generation() || (active && !b->active()))) b->effects_note_refused();
       if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return;
     }
 
@@ -753,6 +830,8 @@ void Game::update_once(bool process_gui_input, bool run_converse)
       actor_manager->twitchActors();
     }
     map_window->update();
+    if(game_type==NUVIE_GAME_U6 && guarded && (gen!=b->generation() || (active && !b->active()))) b->effects_note_refused();
+    if(game_type==NUVIE_GAME_U6 && b->effects_frame_refused()) return;
     if(run_converse)
     {
       converse->continue_script();

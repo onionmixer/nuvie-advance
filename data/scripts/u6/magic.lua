@@ -28,8 +28,7 @@ run_magic_script = function(invocation)
 --io.stderr:write("Running script \"" .. magic_invocations[invocation].script .."\"\n");
 	
     --run_script(magic_invocations[invocation].script)
-    magic_cast_spell(spell_num, nil, nil)
-    return
+    return magic_cast_spell(spell_num, nil, nil)
 end
 
 g_magic_target = nil
@@ -37,17 +36,24 @@ g_magic_caster = nil
 g_magic_spell_num = nil
 
 function magic_cast_spell(spell_num, caster, target)
+	local generation, active = u6_effects_call_state()
+	local old_caster, old_target, old_spell = g_magic_caster, g_magic_target, g_magic_spell_num
 	g_magic_target = target
 	g_magic_caster = caster
 	g_magic_spell_num = spell_num
-	if magic[spell_num+1] ~= nil then
-		run_script(magic[spell_num+1].script)
-	end
-	g_magic_caster = nil
-	g_magic_target = nil
+	local ok, result = pcall(function()
+		if magic[spell_num+1] ~= nil then
+			return run_script(magic[spell_num+1].script)
+		end
+	end)
+	g_magic_caster, g_magic_target, g_magic_spell_num = old_caster, old_target, old_spell
+	if not ok then error(result, 0) end
+	local current_generation, current_active, refused = u6_effects_call_state()
+	if refused or current_generation ~= generation or (active and not current_active) then return false end
 	if g_avatar_died == true then
-		actor_avatar_death()
+		if actor_avatar_death() == false then return false end
 	end
+	return result
 end
 
 function magic_spell_name(spell_num)
@@ -383,9 +389,12 @@ function magic_wind(tile_num, caster, target_x, target_y)
 end
 
 function magic_wind_spell(spell_num, tile_num)
+	local current = u6_effects_call_guard()
+	if not current() then return false end
 
 	local caster = magic_get_caster()
 	local loc = select_location()
+	if not current() then return false end
 
 	if loc == nil then return end
 
@@ -394,12 +403,14 @@ function magic_wind_spell(spell_num, tile_num)
 	if loc.x == caster.x and loc.y == caster.y then return magic_no_effect() end
 
 	local hit_items = magic_wind(tile_num, caster, loc.x, loc.y)
+	if not current() then return false end
 
 	local k, v
 	for k,v in pairs(hit_items) do
+		if not current() then return false end
 		if v.luatype == "actor" and v.actor_num ~= caster.actor_num then
 			if spell_num == 83 then --flame wind
-				spell_take_fire_dmg(caster, v)
+				if spell_take_fire_dmg(caster, v) == false then return false end
 				
 			elseif spell_num == 87 then --poison wind
 				spell_poison_actor(caster, v)
@@ -414,7 +425,7 @@ function magic_wind_spell(spell_num, tile_num)
 				actor_hit_msg(v)
 				
 			elseif spell_num == 113 then --death wind
-				spell_kill_actor(caster, v)
+				if spell_kill_actor(caster, v) == false then return false end
 			end
 			if g_avatar_died == true then
 				break -- don't keep casting once Avatar is dead

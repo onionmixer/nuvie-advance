@@ -55,6 +55,7 @@
 #define MAGIC_ALL_SPELLS 255
 
 class ScriptThread;
+class TimedCallback;
 class NuvieIOFileRead;
 
 class Spell {
@@ -87,6 +88,10 @@ class Magic : public CallBack {
     uint8 state;
     
     ScriptThread *magic_script;
+    TimedCallback *u6_script_timer;
+    bool u6_refused;
+    bool check_u6_resume();
+    void detach_u6_timer();
     Obj *spellbook_obj;
     /* TODO
      * add a register array, or a pointer to a list of variables?
@@ -101,7 +106,8 @@ class Magic : public CallBack {
     bool start_new_spell();
     Obj *book_equipped();
     bool cast();
-    void cast_spell_directly(uint8 spell_num);
+    bool cast_spell_directly(uint8 spell_num);
+    bool u6_action_refused() const { return u6_refused; }
 
     uint16 callback(uint16 msg, CallBack *caller, void *data = NULL);
     bool process_script_return(uint8 ret);

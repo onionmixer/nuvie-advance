@@ -49,6 +49,8 @@ public:
     ~AnimManager() { destroy_all(); }
 
     void update();
+    void cancel_for(CallBack *target); // detach/stop only; deletion stays at a safe manager boundary
+    unsigned selftest_size() const { return anim_list.size(); }
     void display(bool top_anims = false);
 
     Screen *get_surface()            { return(viewsurf); }
@@ -92,6 +94,7 @@ protected:
     bool safe_to_delete; // can animmgr delete me?
     bool updated; // call display
     bool running;
+    bool cancelled;
 	bool paused;
 	bool top_anim; //animate on top of mapwindow.
 
@@ -117,6 +120,7 @@ public:
     void set_velocity_for_speed(sint16 xdir, sint16 ydir, uint32 spd);
 
     virtual void stop()                     { updated = running = false; }
+    void cancel() { set_target(NULL); stop(); cancelled=true; }
     virtual void start()                    { }
     uint16 message(uint16 msg, void *msg_data = NULL, void *my_data = NULL)
                                     { if(callback_target) return(CallBack::message(msg,msg_data,my_data));

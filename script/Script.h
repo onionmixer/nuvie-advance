@@ -53,6 +53,7 @@ class SoundManager;
 #define NUVIE_SCRIPT_GET_SPELL         8
 #define NUVIE_SCRIPT_GET_OBJ           9
 #define NUVIE_SCRIPT_GET_PLAYER_OBJ   10 //can get an object immediately surrounding the player or from their inventory.
+#define NUVIE_SCRIPT_REFUSED          11 // U6 guarded Magic action; distinct from normal Lua false/cancel
 
 #define NUVIE_SCRIPT_CB_ADV_GAME_TIME  1
 
@@ -62,11 +63,22 @@ class ScriptThread
   int start_nargs;
   uint32 data;
   uint8 state;
+  bool u6_magic_guard, u6_magic_started, u6_magic_active;
+  unsigned u6_magic_generation;
+  int u6_magic_refs[3];
+  void finish_u6_magic_guard(bool restore);
 
 public:
   
-    ScriptThread(lua_State *l, int nargs) { L = l; start_nargs = nargs; data = 0; state = NUVIE_SCRIPT_NOT_STARTED; }
+    ScriptThread(lua_State *l, int nargs) {
+      L = l; start_nargs = nargs; data = 0; state = NUVIE_SCRIPT_NOT_STARTED;
+      u6_magic_guard=false;u6_magic_started=false;u6_magic_active=false;u6_magic_generation=0;
+      for(unsigned i=0;i<3;++i) u6_magic_refs[i]=LUA_NOREF;
+    }
   ~ScriptThread() {  }
+  void enable_u6_magic_guard() { u6_magic_guard=true; }
+  bool check_u6_magic_guard(); // Magic checks before even pushing a selected Obj argument
+  void discard_u6_magic() { finish_u6_magic_guard(true); }
   uint32 get_data() { return data; }
   uint8 start() { return resume(start_nargs); }
   uint8 resume_with_location(MapCoord loc);
@@ -75,7 +87,7 @@ public:
   uint8 resume_with_obj(Obj *obj);
   uint8 resume_with_nil();
   uint8 resume(int narg = 0);
-  bool finished() { return lua_status(L) != LUA_YIELD ? true : false; }
+  bool finished() { return state==NUVIE_SCRIPT_REFUSED || lua_status(L) != LUA_YIELD; }
   int get_error() { return lua_status(L); }
 
   bool is_running() { return !finished(); }
@@ -131,6 +143,7 @@ class Script
    bool call_actor_move_towards_loc(Actor *actor, sint16 x, sint16 y); // may lie off the map edge (step direction only)
    bool call_actor_resurrect(Actor *actor);
    bool call_use_keg(Obj *obj); //we need this until we move all usecode into script.
+   bool call_explode_obj(Obj *obj); // 333BB; consumes explicit failure, never reads obj after the call
    bool call_has_usecode(Obj *obj, UseCodeEvent usecode_type);
    ScriptThread *call_use_obj(Obj *obj, Actor *actor);
    bool call_ready_obj(Obj *obj, Actor *actor);

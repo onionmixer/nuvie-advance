@@ -771,11 +771,24 @@ bool U6UseCode::u6_object_damage(Obj *obj, int amount)
         int quantity() { return obj->obj_n == 0x58 ? obj->qty : (obj->qty & 0xFF) | (obj->quality << 8); }
         int context() { return ctx; }
         void context(int value) { ctx = value; } // engine callbacks use their own call context, not a DOS DS variable
-        bool ok() { return !failed && generation == bridge->generation()
+        bool ok() { return !failed && !bridge->effects_frame_refused() && generation == bridge->generation()
             && (!active || (bridge->active() && (consumed || bridge->object_damage_alive(obj,r)))); }
         bool spill_supported()
         {
-            if(obj->is_readied() && obj->container && obj->container->start()) return false;
+            if(obj->is_readied() && obj->container && obj->container->start())
+            {
+                Actor *owner = obj->get_actor_holding_obj();
+                if(!owner || !owner->get_actor_num() || obj->parent != owner
+                   || game->get_actor_manager()->get_actor(owner->get_actor_num()) != owner) return false;
+                std::vector<Obj *> children;
+                for(U6Link *p = obj->container->start(); p; p = p->next)
+                {
+                    Obj *child = (Obj *)p->data;
+                    if(!child || !child->is_in_container() || child->get_container_obj() != obj) return false;
+                    children.push_back(child);
+                }
+                if(!static_cast<U6Actor *>(owner)->u6_can_ready_spill(obj,children)) return false;
+            }
             // 0x1AC65 retries a rejected child forever. Map relocation always rejects 4C; without a live model
             // the contained move's ds:065A is unknown, so do not substitute a successful engine move.
             for(U6Link *p = obj->container ? obj->container->start() : NULL; p; p = p->next)
@@ -806,7 +819,11 @@ bool U6UseCode::u6_object_damage(Obj *obj, int amount)
             }
             return true;
         }
-        void hit() { AsyncEffect *e = new AsyncEffect(new HitEffect(MapCoord(obj->x,obj->y))); e->run(); }
+        void hit()
+        {
+            HitEffect *hit=new HitEffect(MapCoord(obj->x,obj->y));
+            AsyncEffect *e=new AsyncEffect(hit); if(!e->run_checked(*hit)) failed=true;
+        }
         void quantity(int value)
         {
             obj->qty = obj->obj_n == 0x58 ? value : ((obj->qty & 0xFF00) | (value & 0xFF));
@@ -843,7 +860,7 @@ bool U6UseCode::u6_object_damage(Obj *obj, int amount)
             if(!spill_supported()) { failed = true; return; }
             ObjManager *om = game->get_obj_manager();
             Obj *parent = obj->get_container_obj(); Actor *owner = obj->get_actor_holding_obj();
-            MapCoord position(obj->x,obj->y,obj->z); bool map = obj->is_on_map();
+            MapCoord position(obj->x,obj->y,obj->z); bool map = obj->is_on_map(), readied = obj->is_readied();
             std::vector<Obj *> children;
             for(U6Link *p = obj->container ? obj->container->end() : NULL; p; p = p->prev) children.push_back((Obj *)p->data);
             for(size_t i = 0; i < children.size(); ++i)
@@ -857,13 +874,20 @@ bool U6UseCode::u6_object_damage(Obj *obj, int amount)
             }
             if(obj->container && obj->container->start()) { failed = true; return; }
             om->unlink_from_engine(obj,false); delete_obj(obj); consumed = true;
+            // 1AC65/1B59D preserve readied state; the source slot must be freed before raw child assignment.
+            if(readied)
+                for(size_t i = children.size(); i > 0; --i)
+                    if(!owner->add_readied_object(children[i-1])) { failed = true; return; }
         }
     } host(this,game,obj,viewer,bridge,amount);
     if(host.active) bridge->sync_payload();
     int result = U6ObjectDamage::damage(host,amount);
     bridge->object_damage_end();
     if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST object damage: result %d active %d\n",result,(int)bridge->active());
-    return true; // an unsupported active operation must never fall through to the old Lua mutation
+    // [U6 orig] 2C2E5's zero object EXP is a completed result; native refusal must stop the caller's suffix.
+    bool good = result == U6ObjectDamage::DONE && host.ok();
+    if(!good) bridge->effects_note_refused();
+    return good;
 }
 
 int U6UseCode::u6_trap(Obj *obj, Actor *viewer, bool strict)
@@ -1285,7 +1309,15 @@ bool U6UseCode::use_rune(Obj *obj, UseCodeEvent ev)
     scroll->display_string("\n");
     int spoken = scroll->was_input_escaped() ? -1 : U6Rune::mantra_index(*items.string_ref);
     int rune = obj->obj_n - OBJ_U6_RUNE_HONESTY;
-    int result = U6ObjListBridge::get()->rune_use(obj, spoken);
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    if(b->effects_frame_refused()) return true;
+    const unsigned gen=b->generation(); const bool active=b->active();
+    int result = b->rune_use(obj, spoken);
+    if(b->effects_frame_refused() || gen!=b->generation() || (active && !b->active()))
+    {
+        b->effects_note_refused();
+        return true; // an active bridge failure is not an inactive compatibility request
+    }
     if(result < 0)
     {
         // Compatibility path: engine object order; the active bridge uses the original shared iterator.
@@ -1310,9 +1342,17 @@ bool U6UseCode::use_rune(Obj *obj, UseCodeEvent ev)
     if(result == U6Rune::DONE)
     {
         game->get_sound_manager()->playSfx(NUVIE_SFX_CASTING_MAGIC_P1, SFX_PLAY_ASYNC);
+        // A disabled output also returns false; refusal has its own boundary state.
+        if(b->effects_frame_refused() || gen!=b->generation() || (active && !b->active())) { b->effects_note_refused(); return true; }
         game->get_sound_manager()->playSfx(NUVIE_SFX_CASTING_MAGIC_P2, SFX_PLAY_SYNC);
-        (new AsyncEffect(new XorEffect(1000)))->run();
+        if(b->effects_frame_refused() || gen!=b->generation() || (active && !b->active())) { b->effects_note_refused(); return true; }
+        // [U6 orig] 343A5 -> 21145 precedes Done at 343B3. Keep the applied list prefix on refusal.
+        XorEffect *xor_effect=new XorEffect(1000,true);
+        bool completed=(new AsyncEffect(xor_effect))->run_checked(*xor_effect);
+        if(getenv("U6_SELFTEST")) fprintf(stderr,"SELFTEST RUNE xor-completed=%d\n",completed);
+        if(!completed) return true;
     }
+    if(getenv("U6_SELFTEST")) fprintf(stderr,"SELFTEST RUNE terminal-message=%d\n",result);
     scroll->display_string(result == U6Rune::WRONG ? "\nWrong mantra!\n" : result == U6Rune::DONE ? "\nDone\n" : "\nNo effect\n");
     scroll->display_prompt();
  }
@@ -3966,7 +4006,12 @@ bool U6UseCode::use_powder_keg(Obj *obj, UseCodeEvent ev)
 {
 	if(ev == USE_EVENT_USE)
 	{
-		game->get_script()->call_use_keg(obj);
+		U6ObjListBridge *b=U6ObjListBridge::get();
+		if(b->effects_frame_refused()) return false;
+		unsigned gen=b->generation();bool active=b->active();
+		if(!game->get_script()->call_use_keg(obj) || b->effects_frame_refused()
+		   || gen!=b->generation() || (active && !b->active()))
+		{ b->effects_note_refused();return false; }
 	}
 	return true;
 }
@@ -3982,9 +4027,16 @@ bool U6UseCode::use_cannon(Obj *obj, UseCodeEvent ev)
 
     if(ev == USE_EVENT_USE)
     {
+        U6ObjListBridge *b=U6ObjListBridge::get();
+        if(b->effects_frame_refused()) return false;
+        const unsigned gen=b->generation();const bool active=b->active();
         scroll->display_string("\nFire!\n");
+        MapCoord target;
+        int aim=b->cannon_aim(obj,&target.x,&target.y,&target.z);
+        if(aim<0 || b->effects_frame_refused() || gen!=b->generation() || (active && !b->active()))
+        { b->effects_note_refused();return false; }
 // FIXME: new UseCodeEffect(obj, cannonballtile, dir) // sets WAIT mode
-        new CannonballEffect(obj); // sets WAIT mode
+        new CannonballEffect(obj,-1,aim>0 ? &target : NULL); // sets WAIT mode
         // Note: waits for effect to complete and sends MESG_EFFECT_COMPLETE
         return(false);
     }

@@ -25,6 +25,7 @@
  */
 
 #include <list>
+#include <map>
 
 class Configuration;
 class GUI;
@@ -79,6 +80,8 @@ class ViewManager
  std::list<DraggableView *> container_gumps;
  std::list<DraggableView *> doll_gumps;
  std::list<DraggableView *> gumps;
+ std::map<DraggableView *, unsigned long long> u6_prompt_owners;
+ unsigned long long u6_prompt_serial, u6_view_version;
 
  uint8 doll_next_party_member;
 
@@ -106,6 +109,12 @@ class ViewManager
  void close_spell_mode();
 
  View *get_current_view() { return(current_view); }
+ unsigned long long u6_current_view_version() const { return u6_view_version; }
+ unsigned long long begin_u6_prompt() { return ++u6_prompt_serial; }
+ void open_u6_prompt_views(Actor *actor, unsigned long long owner);
+ void finish_u6_prompt_views(unsigned long long owner, bool close);
+ unsigned selftest_gumps() const { return gumps.size(); }
+ unsigned selftest_prompt_gumps() const { return u6_prompt_owners.size(); }
  ActorView *get_actor_view() { return(actor_view); }
  InventoryView *get_inventory_view() { return(inventory_view); }
  PortraitView *get_portrait_view() { return(portrait_view); }
@@ -115,7 +124,7 @@ class ViewManager
 
  void close_current_view();
 
- void open_doll_view(Actor *actor);
+ void open_doll_view(Actor *actor, unsigned long long owner=0);
 
  void open_container_view(Obj *obj) { open_container_view(NULL, obj); }
  void open_container_view(Actor *actor) { open_container_view(actor, NULL); }
@@ -145,7 +154,7 @@ class ViewManager
  Actor *doll_view_get_next_party_member();
  DollViewGump *get_doll_view(Actor *actor);
  ContainerViewGump *get_container_view(Actor *actor, Obj *obj);
- void open_container_view(Actor *actor, Obj *obj);
+ void open_container_view(Actor *actor, Obj *obj, unsigned long long owner=0);
  void add_gump(DraggableView *gump);
  void add_view(View *view);
  void move_gump_to_top(DraggableView *gump);

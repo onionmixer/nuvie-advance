@@ -25,6 +25,7 @@
  */
 #include <vector>
 #include <string>
+#include "U6PauseOwners.h"
 
 class Configuration;
 class Script;
@@ -122,6 +123,13 @@ class Game
  uint16 game_x_offset;
  uint16 game_y_offset;
  uint16 pause_user_count;
+ U6PauseOwners u6_pause_owners;
+ U6PauseUsers u6_pause_users;
+ uint64_t u6_user_total;
+ bool u6_gui_block_owned;
+ unsigned long long u6_gui_block_token;
+ void u6_apply_pauses();
+ void u6_apply_user_pause();
  uint16 converse_gump_width;
  uint16 min_converse_gump_width;
  uint8 ignore_event_delay; // (stack) if non-zero, Event will not periodically wait for NUVIE_INTERVAL
@@ -164,10 +172,14 @@ class Game
  void pause_user();
  void pause_anims();
  void pause_world();
+ void u6_effect_pause(const void *owner, uint8 mask, bool on);
+ void u6_effect_user_pause(const void *owner, bool on);
+ void u6_effect_release(const void *owner);
 
  bool paused()       { return(pause_flags); }
  bool all_paused()   { return(pause_flags & PAUSE_ALL); }
  bool user_paused()  { return(pause_flags & PAUSE_USER); }
+ uint64_t selftest_user_pause_count() const { return game_type==NUVIE_GAME_U6 ? u6_user_total : pause_user_count; }
  bool anims_paused() { return(pause_flags & PAUSE_ANIMS); }
  bool world_paused() { return(pause_flags & PAUSE_WORLD); }
 

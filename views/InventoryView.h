@@ -46,6 +46,7 @@ class InventoryView : public View {
  bool picking_pocket;
  Actor* outside_actor;
  bool lock_actor;
+ unsigned long long u6_content_version;
 
  enum invarea
  {
@@ -70,6 +71,7 @@ class InventoryView : public View {
  bool init(Screen *tmp_screen, void *view_manager, uint16 x, uint16 y, Font *f, Party *p, TileManager *tm, ObjManager *om);
  bool set_party_member(uint8 party_member);
  bool set_actor(Actor *actor, bool pickpocket = false);
+ unsigned long long u6_actor_version() const { return u6_content_version; }
  void set_show_cursor(bool state);
  void moveCursorToSlot(uint8 slot_num);
  void moveCursorToInventory(uint8 inv_x = 0, uint8 inv_y = 0);

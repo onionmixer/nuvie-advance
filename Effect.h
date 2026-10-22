@@ -18,6 +18,14 @@ class TimedAdvance;
 class TimedCallback;
 class ObjManager;
 
+// Only effects with an explicit cancellation contract may use the checked U6 wait.
+class U6CheckedWait
+{
+public:
+    virtual ~U6CheckedWait() {}
+    virtual void cancel_wait() = 0;
+};
+
 // Effects add themselves to EffectManager and most start immediately.
 
 /* Effects: * = unwritten or untested
@@ -47,6 +55,15 @@ protected:
     Game *game;
     EffectManager *effect_manager;
     bool defunct;
+    bool wait_cancelled;
+    void mark_wait_cancelled() { wait_cancelled=true; defunct=true; }
+    void pause_user();
+    void unpause_user();
+    void pause_anims();
+    void unpause_anims();
+    void pause_world();
+    void unpause_world();
+    void release_pauses();
 
     uint32 retain_count;
 
@@ -62,6 +79,7 @@ public:
     void add_anim(NuvieAnim *anim);
 
     bool is_defunct()  { return(defunct); }
+    bool is_wait_cancelled() const { return wait_cancelled; }
     uint16 callback(uint16, CallBack *, void *)
                        { return(0); }
 };
@@ -70,18 +88,24 @@ public:
 /* Toss a cannon ball from one actor to another, or from an object towards
  * a numbered direction.
  */
-class CannonballEffect : public Effect
+class CannonballEffect : public Effect, public U6CheckedWait
 {
     UseCode *usecode;
     NuvieAnim *anim;
 //  *sfx;
     Obj *obj;
     MapCoord target_loc; // where cannonball will hit
+    bool u6_guarded, u6_active;
+    unsigned u6_generation;
 
     void start_anim();
+    bool u6_call_valid() const;
+    void refuse();
 
 public:
-    CannonballEffect(Obj *src_obj, sint8 direction = -1);
+    CannonballEffect(Obj *src_obj, sint8 direction = -1, const MapCoord *planned_target = NULL);
+    ~CannonballEffect();
+    void cancel_wait() override;
 //    CannonballEffect(Actor *src_actor, Actor *target_actor); from a ship
 
     uint16 callback(uint16 msg, CallBack *caller, void *data);
@@ -119,18 +143,25 @@ public:
     vector<MapEntity> *get_hit_entities() { return &hit_entities; }
 };
 
-class ExpEffect : public ProjectileEffect
+class ExpEffect : public ProjectileEffect, public U6CheckedWait
 {
     UseCode *usecode;
     NuvieAnim *anim;
 
     Obj *obj;
     uint16 exp_tile_num;
+    bool u6_checked,u6_active;
+    unsigned u6_generation;
+    bool u6_call_valid() const;
+    void refuse();
 
 protected:
     void start_anim();
 public:
-    ExpEffect(uint16 tileNum, MapCoord location);
+    ExpEffect(uint16 tileNum, MapCoord location,bool checked=false,const vector<MapCoord> *planned=NULL);
+    ~ExpEffect();
+    void cancel_wait() override;
+    uint16 callback(uint16 msg,CallBack *caller,void *data) override;
 
 };
 
@@ -152,6 +183,13 @@ public:
     void delete_self() { stop_timer(); Effect::delete_self(); }
 
     virtual uint16 callback(uint16 msg, CallBack *caller, void *data) { if(msg == MESG_TIMED) delete_self(); return(0); } //= 0;
+};
+
+// A plain timer owns no overlay, actor visibility, or world/animation pause.
+class U6TimedWait final : public TimedEffect, public U6CheckedWait
+{
+public:
+    void cancel_wait() override { stop_timer(); mark_wait_cancelled(); }
 };
 
 
@@ -180,12 +218,15 @@ public:
 
 /* Hit target actor.
  */
-class HitEffect : public Effect
+class HitEffect : public Effect, public U6CheckedWait
 {
+    bool user_pause_owned;
+    void release_user_pause();
 public:
     HitEffect(Actor *target, uint32 duration = 300);
     HitEffect(MapCoord location);
     uint16 callback(uint16 msg, CallBack *caller, void *data);
+    void cancel_wait() override;
 };
 
 /* Print text to MapWindow for a given duration
@@ -361,9 +402,16 @@ class PaletteEffect : public TimedEffect
  */
 class SleepEffect : public Effect
 {
-    TimedAdvance *timer; // timed event
+    friend class U6SleepAdvance;
+    enum Phase { FADE_OUT_PENDING, ADVANCING, FADE_IN_PENDING, FINISHED, CANCELLED };
+    TimedAdvance *timer; // live timed event; U6 no longer uses this pointer as a phase flag
+    Phase phase;
+    Effect *watched_fade;
     uint8 stop_hour, stop_minute; // sleep until this time
     std::string stop_time;
+    void forget_timer(TimedAdvance *done);
+    void detach_timer();
+    void abort_sleep();
 public:
     SleepEffect(std::string until);
     SleepEffect(uint8 to_hour);
@@ -371,6 +419,9 @@ public:
 
     uint16 callback(uint16 msg, CallBack *caller, void *data);
     void delete_self();
+    unsigned selftest_phase() const { return phase; }
+    bool selftest_timer_live() const { return timer!=NULL; }
+    Effect *selftest_child() const { return watched_fade; }
 };
 
 
@@ -392,6 +443,8 @@ protected:
     Screen *screen; // for PIXELATED, the overlay is blitted to the screen...
     SDL_Rect *viewport; // ...at the MapWindow coordinates set here
     SDL_Surface *overlay; // this is what gets blitted
+    uint64_t overlay_generation; // passive acquisition snapshot, checked cancellation follows separately
+    bool overlay_created;
 
     FadeType fade_type; // PIXELATED[_ONTOP] or CIRCLE
     FadeDirection fade_dir; // IN (removing color) or OUT (adding color)
@@ -457,9 +510,11 @@ class FadeObjectEffect : public Effect
     ObjManager *obj_manager;
     Obj *fade_obj;
     FadeDirection fade_dir;
+    Effect *watched_fade;
 public:
     FadeObjectEffect(Obj *obj, FadeDirection dir);
     ~FadeObjectEffect();
+    Effect *selftest_child() const { return watched_fade; }
     uint16 callback(uint16 msg, CallBack *caller, void *data);
 };
 
@@ -472,9 +527,11 @@ public:
 class VanishEffect : public Effect
 {
     bool input_blocked;
+    Effect *watched_fade;
 public:
     VanishEffect(bool pause_user = VANISH_NOWAIT);
     ~VanishEffect();
+    Effect *selftest_child() const { return watched_fade; }
     uint16 callback(uint16 msg, CallBack *caller, void *data);
 };
 
@@ -527,19 +584,28 @@ protected:
 /* Briefly modify the mapwindow colors, disable map-blacking and player
  * movement for a few seconds, then enable both.
  */
-class XorEffect : public TimedEffect
+class XorEffect : public TimedEffect, public U6CheckedWait
 {
     MapWindow *map_window;
     uint32 length;
     SDL_Surface *capture; // this is what gets blitted
+    bool u6_checked, capture_installed;
+    uint64_t capture_generation;
+    unsigned u6_generation;
+    bool u6_active;
+    bool u6_call_valid() const;
+    bool u6_capture_owned() const;
+    void release_capture();
+    void refuse();
 
     void xor_capture(uint8 mod);
     void init_effect();
 
 public:
     /* eff_ms=length of visual effect */
-    XorEffect(uint32 eff_ms);
-    ~XorEffect() { }
+    XorEffect(uint32 eff_ms, bool checked = false);
+    ~XorEffect();
+    void cancel_wait() override;
 
     /* Called by the timer between each effect stage. */
     uint16 callback(uint16 msg, CallBack *caller, void *data);
@@ -677,7 +743,7 @@ public:
     void delete_self();
 };
 
-class WingStrikeEffect : public Effect
+class WingStrikeEffect : public Effect, public U6CheckedWait
 {
 protected:
 
@@ -687,9 +753,10 @@ public:
     WingStrikeEffect(Actor *target_actor);
 
     uint16 callback(uint16 msg, CallBack *caller, void *data);
+    void cancel_wait() override;
 };
 
-class HailStormEffect : public Effect
+class HailStormEffect : public Effect, public U6CheckedWait
 {
 protected:
 
@@ -697,6 +764,7 @@ public:
     HailStormEffect(MapCoord target);
 
     uint16 callback(uint16 msg, CallBack *caller, void *data);
+    void cancel_wait() override;
 };
 
 #define EFFECT_PROCESS_GUI_INPUT true
@@ -712,6 +780,7 @@ public:
     AsyncEffect(Effect *e);
     ~AsyncEffect();
     void run(bool process_gui_input=false);
+    bool run_checked(U6CheckedWait &cancel, bool process_gui_input=false);
     uint16 callback(uint16 msg, CallBack *caller, void *data);
 };
 
