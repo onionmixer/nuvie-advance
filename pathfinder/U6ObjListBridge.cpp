@@ -3217,6 +3217,31 @@ bool U6ObjListBridge::step_hazard(Actor *a)
     return hazard_apply(a, k, rec, tile);
 }
 
+/* [U6 orig] 0x34C80 (plan 109i-19): the new horse is put on its square by 0x1B26F (0x34DCE), whose end 0x1B578 clears
+ * its movement flag 8 and runs 0x12F9B - unless ds:06E6 is 0 (the resurrection's gathering, 0x18668 -> 0x183DB). Run
+ * after horse_dismount_end. The square passed 0x25D7F with danger avoided, so a hazard here lies behind a breakthrough
+ * record; inside another operation (a sleep or death dismount) such a hazard is not translated (typed stop). */
+bool U6ObjListBridge::dismount_hazard(Actor *horse)
+{
+    if(!shadow)
+        return false;
+    if(step_damage_suppressed())
+        return true;
+    bool busy = cmd_on || !txns.empty();
+    if(!busy)
+        sync_payload();
+    horse->set_hit_flag(false);                          // 0x1B589
+    int id = horse->get_actor_num(), rec, tile;
+    int k = search_hazard(id, &rec, &tile);
+    if(!k)
+        return true;
+    if(busy)
+        { stop("dismount hazard: the new horse's square is damaging inside another operation (not translated)"); return false; }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr,"U6OBJLIST dismount hazard: actor %d tile %d record %d\n", id, tile, rec);
+    return hazard_apply(horse, k, rec, tile);
+}
+
 /* [U6 orig] 0x13305 (plan 109i-14): each actor slot whose word was nonzero when its turn began ends with 0x12F9B(si)
  * (then MF &= 0xF7, done by the caller). The selector reads the record as it is now - a word zeroed meanwhile, a
  * contained record's raw position bytes - as the original does. */

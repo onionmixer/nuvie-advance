@@ -3603,6 +3603,9 @@ bool U6UseCode::u6_dismount(Actor *actor)
         }
     }
     bool ok = !tr || bridge->horse_dismount_end(actor,horse);
+    // [U6 orig] 0x34DCE's relocation of the new horse: movement flag 8, 0x12F9B (plan 109i-19)
+    if(ok && tr && room && generation == bridge->generation() && bridge->active())
+        ok = bridge->dismount_hazard(horse);
     return ok && generation == bridge->generation() && (!active || bridge->active());
 }
 

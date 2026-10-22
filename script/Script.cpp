@@ -5293,11 +5293,18 @@ static int nscript_party_exit_vehicle(lua_State *L)
 /***
 Dismount all party members from their horses (U6)
 @function party_dismount_from_horses
+@bool[opt] no_step_effects true: the new horses get no movement flag 8 change / 0x12F9B (ds:06E6 = 0, plan 109i-19)
 @within party
  */
 static int nscript_party_dismount_from_horses(lua_State *L)
 {
 	Party *party = Game::get_game()->get_party();
+	if(lua_toboolean(L,1))
+	{
+		U6StepDamageOff no_step_damage; // [U6 orig] the resurrection's gathering 0x183DB can run with ds:06E6 = 0
+		lua_pushboolean(L,party->dismount_from_horses());
+		return 1;
+	}
 	lua_pushboolean(L,party->dismount_from_horses());
 	return 1;
 }

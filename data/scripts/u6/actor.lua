@@ -3947,7 +3947,9 @@ local function avatar_death_body()
 	if not corpse_death then
 		avatar.asleep = false
 	end
-	if party_dismount_from_horses() == false then return refused() end
+	-- [U6 orig] the resurrection's 0x18668 -> 0x183B2 dismounts inside 0x189D2's ds:06E6 = 0 (unless 0x18146 rewrote it;
+	-- [U6 orig] plan 109i-19): the new horses get no step effects
+	if party_dismount_from_horses(true) == false then return refused() end
 	-- [U6 orig] 0x1890C (plan 103c): with the shadow list active its model raises every dead party member from its
 	-- [U6 orig] corpse in actor order (the Avatar by 0x1B112, the others by 0x22B02 around the corpse and back into the
 	-- [U6 orig] party), sets the party's status / HP = level * 30 / movement points = DEX, turns worktype 0x9B into 0x81,

@@ -238,6 +238,7 @@ public:
     bool step_damage_suppressed() const { return step_damage_off != 0; }
     bool step_hazard(Actor *a);                            // [U6 orig] 0x12F9B after that relocation (0x1B578)
     int standing_hazard(Actor *a);                         // [U6 orig] 0x13305's 0x12F9B: -1 no shadow, 0 refused, 1 done
+    bool dismount_hazard(Actor *horse);                    // [U6 orig] 0x34C80's 0x1B26F of the new horse: MF8, 0x12F9B (plan 109i-19)
     // [U6 orig] plan 107: boarding 0x2722E (not aboard) and leaving 0x274B5(1) a vehicle (U6Vehicle.h), decided on a copy
     // of the model, then made on the model before nuvie changes its objects inside a VEHICLE transaction; the *_end
     // calls bind and compare. false: not handled (no shadow, or stopped). Switching vehicles and the skiff exit are
