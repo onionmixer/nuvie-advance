@@ -441,7 +441,8 @@ private:
     unsigned srch_gen; bool srch_on;
     std::vector<U6Combat::Act> srch_door_acts;
     bool search_effects();                               // 0x18F86 then 0x12C6C inside an effects phase
-    int search_hazard(int a, int *rec, int *tile);       // 0x12F9B's choice for actor a: 0 none, 1 terrain, 2 record
+    int search_hazard(int a, int *rec, int *tile, int word = -1); // 0x12F9B's choice for actor a: 0 none, 1 terrain, 2 record
+                                                         // (word >= 0: a's word as the original has it then, plan 109i-18)
     bool hazard_apply(Actor *a, int k, int rec, int tile); // its record shown (flags &= 0xFD) and 0x12CCD
     int moved_step;
     unsigned step_damage_off;
@@ -457,6 +458,7 @@ private:
     bool vehicle_aboard_model() const;
     // plan 108: the horse transaction
     Actor *hm_rider;                                     // mount: the rider whose step to the horse is already modelled
+    int hm_word0;                                        // mount: the rider's word before 0x34AEC (its 0x12F9B type)
     int hm_body;                                         // mount: the back record; dismount: the deleted back record
     Obj *hm_old_body;                                    // mount: the horse's body object nuvie deletes
     int hd_horse, hd_body;                               // dismount: the model's new horse and its body record
