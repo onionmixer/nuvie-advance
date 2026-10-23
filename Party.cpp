@@ -1267,7 +1267,17 @@ bool Party::u6_rest_ambush()
   {
    Actor *a = NULL;
    if(!actor_manager->create_temp_actor(type, 0, 0, 0, loc.z, ACTOR_ALIGNMENT_EVIL, 8, &a) || a == NULL)
-     continue;
+     {
+      // [U6 orig] plan 109i-40e1: 0x39FF5's constructor gives -1 when no actor record is free and the ambush goes on with
+      // it - its placement test reads the mover's type from objw[-1] = ds:3546, the worktype table pointer's segment
+      // (0x3A086 -> 0x25D97): the shadow list stops there (user decision: far pointer aliases stop)
+      U6ObjListBridge *bridge = U6ObjListBridge::get();
+      if(bridge->active())
+        bridge->stop(bridge->model().actor_free_n == 0
+                     ? "rest ambush: no free actor - the original goes on with actor record -1 and reads its type from ds:3546, the worktype table pointer's segment (0x3A086 -> 0x25D97)"
+                     : "rest ambush: nuvie found no free actor but the model's actor free chain has one");
+      continue;
+     }
    bool placed = false;
    uint16 x = 0, y = 0;
    for(uint8 attempt = 0; attempt < 8 && !placed; attempt++)
