@@ -3729,6 +3729,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
     }
     else if(!strcmp(op,"avail")) render_ok=b->view_available((uint8)luaL_checkinteger(L,2),"probe")==1; // plan 109i-30: 0x1EE03(a)
     else if(!strcmp(op,"unbound")) { lua_pushinteger(L,b->unbound_resident()); return 1; } // plan 109i-40d1
+    else if(!strcmp(op,"pool-free")) { lua_pushinteger(L,b->active()?b->model().obj_free_n:-1); return 1; } // plan 109i-40d2a
+    else if(!strcmp(op,"actor-status-get")) { Actor *a=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); lua_pushinteger(L,a?a->u6_status_byte():-1); return 1; } // plan 109i-40d2a
     else if(!strcmp(op,"render-badbinding") || !strcmp(op,"render-badidle"))
     {
         Obj *o=nscript_get_obj_from_args(L,2);

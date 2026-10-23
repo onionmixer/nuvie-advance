@@ -1368,8 +1368,32 @@ void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj 
     else if(kind == U6OL_DROP_MAP_STACK)
     {
         res = m->create_on_map(z, y, x, cmd_qword, 0, t);                  // 0x30F3A -> 0x1A80C -> 0x1A867, frame 0
-        if(res < 0) { stop("drop: no free record (the original marks record -1)"); return; }
-        m->mark_ok(res);                                                    // 0x30F46
+        if(res < 0)
+        {
+            // [U6 orig] plan 109i-40d2a: the pool is empty - no floor record; 0x30F46 marks record -1 (ds:A0AA, the walk
+            // from ds:BDD8) and 0x30F50 still takes the units from the holder. nuvie made its floor object first: it goes.
+            if(!result || result == s || obj_record(result) >= 0 || !result->is_on_map() || result->x != x || result->y != y
+               || result->z != z || (result->container && result->container->start()))
+                { stop("drop: no free record and nuvie's floor object is not its own new one"); return; }
+            std::vector<int> marked = m->mark_neg();
+            ActorManager *am = Game::get_game()->get_actor_manager();
+            Actor *a255 = am->get_actor(0xFF);
+            a255->u6_set_status_byte(a255->u6_status_byte() | 0x01);
+            for(size_t i = 0; i < marked.size(); i++)
+            {
+                Obj *mo = record_obj(marked[i]);
+                if(mo) mo->set_ok_to_take(true);
+            }
+            txn_begin(U6OL_CLEANUP);
+            Game::get_game()->get_obj_manager()->unlink_from_engine(result);
+            delete_obj(result);
+            txn_end();
+            result = NULL;
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST drop: no free record - record -1 marked (%d more), nuvie's floor object removed\n", (int)marked.size());
+        }
+        else
+            m->mark_ok(res);                                                // 0x30F46
     }
     if(stack)
     {

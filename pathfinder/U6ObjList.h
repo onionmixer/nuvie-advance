@@ -620,6 +620,17 @@ public:
         return true;
     }
     // ---- 0x2F82E: the same walk, setting flag 0x01
+    // [U6 orig] plan 109i-40d2a: 0x2F82E(-1) after a failed creation - flags[-1] is ds:A0AA (actor 0xFF's status byte),
+    // next[-1] is ds:BDD8; the walk marks while the record is held / contained and 0x1B1EE(si, -1) holds. Returns the
+    // records it marked.
+    std::vector<int> mark_neg()
+    {
+        std::vector<int> out;
+        astat[0xFF] |= 1;
+        for(int s = bdd8; s >= 0 && s < N && (flags[s] & 0x18) && is_desc(-1, s); s = nxt[s])
+            { flags[s] |= 1; out.push_back(s); }
+        return out;
+    }
     void mark_ok(int r)
     {
         if(r < 0) return;
