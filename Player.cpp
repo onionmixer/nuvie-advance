@@ -228,6 +228,10 @@ void Player::set_actor(Actor *new_actor)
         actor->set_worktype(0x00); //no worktype
     }
     bool same_actor = (actor == new_actor);
+    // [U6 orig] plan 109i-41a: selecting another member (0x13B10) or a boarding sets the centre to the new selected
+    // actor's square; 'Break off combat' (0x141A7) and leaving a vehicle (0x274B5) write no centre
+    if(!same_actor && game_type == NUVIE_GAME_U6 && !u6_keep_centre && map_window)
+        map_window->u6_centre_override(false);
     if(!same_actor && Game::get_game()->get_game_type()==NUVIE_GAME_U6) U6ObjListBridge::get()->effect_enabled(1);
     actor = new_actor;
 
@@ -379,7 +383,11 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 	bool can_change_rel_dir = true;
 	sint8 u6_step_dir = -1;
 	if(game_type == NUVIE_GAME_U6)
+	{
 		u6_walk_blocked = false; // [U6 orig] 0x278C4: ds:17AE is cleared first (plan 47)
+		// [U6 orig] plan 109i-41a: 0x278AA/0x278C1 - every step attempt first sets the centre to the selected actor
+		map_window->u6_centre_override(false);
+	}
 	uint8 wind_dir = Game::get_game()->get_weather()->get_wind_dir();
     uint16 x, y;
     uint8 z;
@@ -515,7 +523,18 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
             }
           }
         }
-        if(!passable || !check_moveRelative(rel_x, rel_y, u6_step_dir))
+        bool moved = false;
+        if(passable)
+        {
+          // [U6 orig] plan 109i-41a: 0x27CD2/0x27CD8 - the centre = the destination (& 0x3FF on every level, 0x279B6)
+          // before the relocation 0x27CEB; 0x27D28/0x27D3F put the actor's square back when the relocation fails
+          uint16 dx = (x + rel_x) & 0x3FF, dy = (y + rel_y) & 0x3FF;
+          map_window->u6_centre_override(true, dx, dy);
+          moved = check_moveRelative(rel_x, rel_y, u6_step_dir);
+          if(!moved || (actor->get_x() == dx && actor->get_y() == dy))
+            map_window->u6_centre_override(false); // the selected actor's square (on success it is the destination)
+        }
+        if(!passable || !moved)
         {
           movementStatus = BLOCKED;
           // Try opening a door FIXME: shouldn't be U6 specific
@@ -652,6 +671,10 @@ void Player::try_open_door(uint16 x, uint16 y, uint8 z)
 // teleport-type move
 void Player::move(sint16 new_x, sint16 new_y, uint8 new_level, bool teleport)
 {
+ // [U6 orig] plan 109i-41a: a teleport (0x18693) writes the centre (its destination - the selected actor's new square);
+ // leaving a vehicle (0x274B5) writes none
+ if(game_type == NUVIE_GAME_U6 && !u6_keep_centre)
+   map_window->u6_centre_override(false);
    // [U6 orig] plan 107d: a teleport while aboard (arrest 0x298D0, Help / death 0x1890C, Gate Travel 0x1887A, cheats):
    // the original's 0x18668 takes the roster out of record 0 and leaves the vehicle record on the map (recorded, not
    // followed); nuvie moves the vehicle actor instead

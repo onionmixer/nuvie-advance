@@ -679,17 +679,26 @@ void MapWindow::get_pos(uint16 *x, uint16 *y, uint8 *px, uint8 *py)
 
 void MapWindow::u6_effect_centre(uint16 &x, uint16 &y)
 {
-    if(u6_centre_on)
-        { x = u6_centre_x; y = u6_centre_y; return; }
-    Actor *p = game->get_player()->get_actor();
-    x = p->get_x(); y = p->get_y();
+    // [U6 orig] plan 109i-41a: Wizard Eye writes the centre while it runs and puts the old one back at its end (0x24AAA,
+    // 0x24B31, 0x24B9E - also after ESC): its viewport's centre first, the stored value is untouched meanwhile
     if(is_wizard_eye_mode())
     {
         int ex = cur_x + win_width / 2;
         if(game->is_original_plus_full_map()) ex -= (map_center_xoff + 1) / 2;
         x = WRAPPED_COORD(ex, cur_level);
         y = WRAPPED_COORD(cur_y + win_height / 2, cur_level);
+        return;
     }
+    if(u6_centre_on)
+        { x = u6_centre_x; y = u6_centre_y; return; }
+    Actor *p = game->get_player()->get_actor();
+    x = p->get_x(); y = p->get_y();
+}
+
+void MapWindow::u6_centre_override(bool on, uint16 x, uint16 y)
+{
+    u6_centre_on = on; u6_centre_x = x; u6_centre_y = y;
+    U6ObjListBridge::get()->sync_centre();
 }
 
 void MapWindow::get_windowSize(uint16 *width, uint16 *height)

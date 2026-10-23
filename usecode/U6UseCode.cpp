@@ -3037,8 +3037,10 @@ void U6UseCode::u6_vehicle_leave(Actor *vehicle)
  party->show();
  party->set_in_vehicle(false);
  Actor *leader = party->get_leader_actor();
+ player->u6_keep_centre = true; // [U6 orig] plan 109i-41a: 0x274B5 writes no centre
  player->set_actor(leader ? leader : party->get_actor(0));
  player->move(loc.x, loc.y, loc.z, false);
+ player->u6_keep_centre = false;
 
  if(balloon)
  {

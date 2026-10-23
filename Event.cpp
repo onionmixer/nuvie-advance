@@ -4146,7 +4146,11 @@ bool Event::toggle_combat() {
     // first (nuvie), because Player::set_actor rewrites worktypes that the reset then settles. Aboard (only via
     // Lua: boarding breaks off combat) the vehicle stays in control; 0x2B1AC keeps ds:2C54 too.
     if (!party->is_in_vehicle())
-      player->set_actor(party->get_leader_actor());
+      {
+       player->u6_keep_centre = true; // plan 109i-41a: 0x141A7 writes no centre
+       player->set_actor(party->get_leader_actor());
+       player->u6_keep_centre = false;
+      }
     party->u6_party_mode_reset();
   } else
     party->set_in_combat_mode(combat_mode);

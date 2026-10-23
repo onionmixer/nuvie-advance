@@ -14,13 +14,13 @@ function use_telescope(obj, actor)
 	-- [U6 orig] map tile under the centre (0x18C09's low byte) is >= 0xFC; then 05E8 = 0, the old centre, 0x1CB82,
 	-- [U6 orig] 0x1838C, 2A48 = 1, 0x12C6C and "\n%s\n" with "Done". A non-direction key prints "nowhere.\n"
 	-- [U6 orig] (ds:1F7A) and returns at once; the original leaves the centre at the telescope until the next
-	-- [U6 orig] writer of 2C56 - here it goes back to the selected actor (not ported).
+	-- [U6 orig] writer of 2C56 (plan 109i-41a: the next step attempt 0x278AA, a teleport, a selection, ...) and the
+	-- [U6 orig] screen as the step drew it. The centre on entry is saved (0x35134/0x3513A) for the end's restore.
+	local s_on, s_x, s_y = u6_view_centre_state()
 	local cx, cy, cz = obj.x, obj.y, obj.z
 	local ok = u6_view_step(cx, cy, cz, 0, 0, true)
 	local dir = really_get_direction("Direction-")
 	if dir == nil or dir == DIR_NONE then
-		u6_view_centre_clear()
-		mapwindow_center_at_location(actor.x, actor.y, actor.z)
 		print("nowhere.\n")
 		return
 	end
@@ -42,8 +42,9 @@ function use_telescope(obj, actor)
 	script_wait(600)
 
 	mapwindow_set_enable_blacking(true)
-	u6_view_step(actor.x, actor.y, actor.z, 0, 2, false)
-	mapwindow_center_at_location(actor.x, actor.y, actor.z)
+	-- [U6 orig] plan 109i-41a: 0x35228/0x3522E put the saved centre back (an explicit one too), then 0x1CB82 / 0x1838C
+	u6_view_step(s_x, s_y, cz, 0, 2, s_on)
+	mapwindow_center_at_location(s_x, s_y, cz)
 	print("\nDone\n")
 
 end

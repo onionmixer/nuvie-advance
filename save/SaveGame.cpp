@@ -284,6 +284,8 @@ bool SaveGame::load_objlist()
 
  party->load(&objlist);
  player->load(&objlist);
+ if(game->get_game_type() == NUVIE_GAME_U6)
+   game->get_map_window()->u6_centre_override(false); // [U6 orig] plan 109i-41a: 0x14DCA - the selected actor's square
  {
    // [U6 orig] original-format loads: the list model is built here, before load_game and the 0x1838C update
    MapCoord leader = player->get_actor()->get_location();
@@ -671,6 +673,16 @@ bool SaveGame::save_objlist()
    {
      objlist.seek(0x1BFC);                 // [U6 orig] ds:2C55 in the OBJLIST tail block (plan 109i-29c)
      objlist.write1(l);
+   }
+   if(game->get_game_type() == NUVIE_GAME_U6)
+   {
+     // [U6 orig] plan 109i-41a: 0x151BF writes ds:2C4A..2CCB - the centre ds:2C56/2C58 lands at 0x1BFD / 0x1BFF
+     uint16 cx, cy;
+     game->get_map_window()->u6_effect_centre(cx, cy);
+     objlist.seek(0x1BFD);
+     objlist.write2(cx);
+     objlist.write2(cy);
+     objlist.write2(player->get_actor()->get_z()); // ds:2C5A (0x1C01)
    }
  }
 

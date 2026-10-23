@@ -404,6 +404,7 @@ static int nscript_u6_torch_burn(lua_State *L);
 static int nscript_u6_view_centre_clear(lua_State *L);
 static int nscript_u6_cache_origin(lua_State *L);
 static int nscript_u6_view_centre(lua_State *L);
+static int nscript_u6_view_centre_state(lua_State *L);
 static int nscript_u6_text_number(lua_State *L);
 static int nscript_u6_look_count(lua_State *L);
 static int nscript_u6_look_weight(lua_State *L);
@@ -1185,6 +1186,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_view_centre);
    lua_setglobal(L, "u6_view_centre");
+   lua_pushcfunction(L, nscript_u6_view_centre_state);
+   lua_setglobal(L, "u6_view_centre_state");
 
    lua_pushcfunction(L, nscript_u6_text_number);
    lua_setglobal(L, "u6_text_number");
@@ -3729,6 +3732,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     }
     else if(!strcmp(op,"avail")) render_ok=b->view_available((uint8)luaL_checkinteger(L,2),"probe")==1; // plan 109i-30: 0x1EE03(a)
     else if(!strcmp(op,"unbound")) { lua_pushinteger(L,b->unbound_resident()); return 1; } // plan 109i-40d1
+    else if(!strcmp(op,"centre-model")) { int cx,cy; b->centre_model(cx,cy); lua_pushinteger(L,cx); lua_pushinteger(L,cy); return 2; } // plan 109i-41a: read only
     else if(!strcmp(op,"actor-free")) { lua_pushinteger(L,b->active()?b->model().actor_free_n:-1); return 1; } // plan 109i-40e1
     else if(!strcmp(op,"rest-ambush")) { lua_pushboolean(L,g->get_party()->u6_rest_ambush()); return 1; }   // plan 109i-40e1
     else if(!strcmp(op,"pool-free")) { lua_pushinteger(L,b->active()?b->model().obj_free_n:-1); return 1; } // plan 109i-40d2a
@@ -7605,6 +7609,18 @@ static int nscript_u6_look_weight(lua_State *L)
 @treturn int x, y
 @within mapwindow
  */
+/* u6_view_centre_state(): whether the original centre holds an explicit value, then the centre (plan 109i-41a: the
+ * telescope saves it on entry, 0x35134/0x3513A, and puts it back after a direction, 0x35228/0x3522E) */
+static int nscript_u6_view_centre_state(lua_State *L)
+{
+	MapWindow *mw = Game::get_game()->get_map_window();
+	uint16 x, y;
+	mw->u6_effect_centre(x, y);
+	lua_pushboolean(L, mw->u6_centre_on);
+	lua_pushinteger(L, x); lua_pushinteger(L, y);
+	return 3;
+}
+
 static int nscript_u6_view_centre(lua_State *L)
 {
 	uint16 x, y;

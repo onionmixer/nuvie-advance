@@ -157,6 +157,7 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
     delete m;
     m = new U6ObjList::Mem();
     m->set_tables(&tf[0], &tf[0x800], &basetile[0]);
+    sync_centre();   // plan 109i-41a: 0x14DCA set the centre to the selected actor before the list is built
     uint32 save_pos = objlist->position();
     uint8 raw[0x900];
     objlist->seek(0);
@@ -278,6 +279,7 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint8 z)
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST leader update %d,%d,%d\n", x, y, z);
     m->level = z;
+    sync_centre();
     m->window(*this, z, y, x);
     m->cache_refresh(z, y, x);
     if(!view_ds.empty())
@@ -954,8 +956,19 @@ void U6ObjListBridge::actor_hit_result(Actor *a, bool wrote_word, int pending)
     m->dat17b0 = pending;
 }
 
+void U6ObjListBridge::sync_centre()
+{
+    Game *g = Game::get_game();
+    if(!m || !g || !g->get_map_window() || !g->get_player() || !g->get_player()->get_actor())
+        return;
+    uint16 cx, cy;
+    g->get_map_window()->u6_effect_centre(cx, cy);
+    m->ctr_x = cx; m->ctr_y = cy;
+}
+
 void U6ObjListBridge::sync_payload()
 {
+    sync_centre();   // plan 109i-41a: before a command's model run (its relocations read ds:2C56/2C58, 0x1B39C)
     if(!shadow)
         return;
     ActorManager *am = Game::get_game()->get_actor_manager();

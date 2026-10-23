@@ -942,6 +942,9 @@ TimedRest::~TimedRest()
     if(can_heal)
     	Game::get_game()->get_clock()->set_rest_counter(12); //don't heal by resting for another 12 hours.
 
+    // [U6 orig] plan 109i-41a: 0x3A867/0x3A889 - the rest's end sets the centre to the selected actor's square
+    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+        Game::get_game()->get_map_window()->u6_centre_override(false);
     Game::get_game()->get_player()->set_mapwindow_centered(true);
     Game::get_game()->unpause_user();
     Game::get_game()->get_event()->endAction(true); // exit Rest mode

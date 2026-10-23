@@ -63,6 +63,7 @@ class Player
  sint8 current_weapon;
  
  public:
+ bool u6_keep_centre = false; // plan 109i-41a: set_actor / move for a path the original writes no centre on (break off combat, leaving a vehicle)
 
  Player(Configuration *cfg);
 
