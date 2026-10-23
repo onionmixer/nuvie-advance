@@ -210,10 +210,14 @@ void U6ObjListBridge::bind_events()
     for(size_t e = 0; e < m->events.size(); e++)
     {
         const U6ObjList::Event &ev = m->events[e];
-        if(getenv("U6_OBJLIST_TRACE") && (ev.kind == 'L' || ev.kind == 'U'))
-            fprintf(stderr, "U6OBJLIST block %d %s: %d records\n", ev.blk, ev.kind == 'L' ? "read" : "written out", (int)ev.recs.size());
+        if(getenv("U6_OBJLIST_TRACE") && ev.kind == 'L')
+            fprintf(stderr, "U6OBJLIST block %d read: %d of %d records (free %d)\n", ev.blk, (int)ev.recs.size(), ev.total, ev.free0);
+        if(getenv("U6_OBJLIST_TRACE") && ev.kind == 'U')
+            fprintf(stderr, "U6OBJLIST block %d written out: %d records\n", ev.blk, (int)ev.recs.size());
         if(ev.kind == 'L')
         {
+            if(blk_objs[ev.blk].size() > ev.recs.size())
+                drop_suffix(ev.blk, ev.recs.size());     // plan 109i-40d1: a path without nuvie's own window step
             std::vector<Obj *> &objs = blk_objs[ev.blk];
             for(size_t k = 0; k < ev.recs.size(); k++)
             {
@@ -2771,6 +2775,85 @@ Obj *U6ObjListBridge::gather_obj(const U6ObjList::Mem &s, int r)
             return it->second;
     }
     return rec_obj[r];
+}
+
+/* [U6 orig] plan 109i-40d1: 0x1C098 stops reading a block when the object pool is empty (0x1C0A8..0x1C0E3): the rest is
+ * not in the original's memory and the block's next write-out (0x1BD48 / the save's 0x1C88A) leaves it out for good.
+ * nuvie's own window step (ObjManager::u6_window_step, before its cleanup) asks here: the same window on a copy of the
+ * model gives each read's count, and the objects past it go before nuvie marks the block resident. */
+void U6ObjListBridge::window_truncation(int z, int y, int x)
+{
+    if(!shadow || !m)
+        return;
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    size_t e0 = t->events.size();
+    t->window(*this, z, y, x);
+    for(size_t e = e0; e < t->events.size(); e++)
+        if(t->events[e].kind == 'L')
+        {
+            std::map<int, std::vector<Obj *> >::iterator it = blk_objs.find(t->events[e].blk);
+            if(it != blk_objs.end() && it->second.size() > t->events[e].recs.size())
+                drop_suffix(t->events[e].blk, t->events[e].recs.size());
+        }
+    delete t;
+}
+
+/* the objects of block blk past its first keep file records: the egg / temporary registrations of every one of them
+ * (delete_obj's recursion leaves its children's), then each root (its parent not among them) unlinked and deleted -
+ * no cleanup report (the model never had these records) */
+void U6ObjListBridge::drop_suffix(int blk, size_t keep)
+{
+    std::map<int, std::vector<Obj *> >::iterator it = blk_objs.find(blk);
+    if(it == blk_objs.end() || it->second.size() <= keep)
+        return;
+    std::vector<Obj *> cut(it->second.begin() + keep, it->second.end());
+    it->second.resize(keep);                             // (hook_destroy must not find them in a written-out block)
+    std::set<Obj *> s;
+    for(size_t i = 0; i < cut.size(); i++) if(cut[i]) s.insert(cut[i]);
+    Game *g = Game::get_game();
+    ObjManager *om = g->get_obj_manager();
+    std::vector<Obj *> roots;
+    for(size_t i = 0; i < cut.size(); i++)
+    {
+        Obj *o = cut[i];
+        if(!o) continue;
+        Obj *c = o->get_engine_loc() == OBJ_LOC_CONT ? o->get_container_obj() : NULL;
+        if(c && s.count(c))
+        {
+            if(o->obj_n == OBJ_U6_EGG) g->get_egg_manager()->remove_egg(o);
+            if(o->status & OBJ_STATUS_TEMPORARY) om->temp_obj_list_remove(o);
+        }
+        else
+            roots.push_back(o);
+    }
+    txn_begin(U6OL_CLEANUP);
+    for(size_t i = 0; i < roots.size(); i++)
+    {
+        om->unlink_from_engine(roots[i], false);
+        delete_obj(roots[i]);
+    }
+    txn_end();
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST block %d: %d objects past record %d dropped (%d roots)\n", blk, (int)s.size(), (int)keep, (int)roots.size());
+}
+
+int U6ObjListBridge::unbound_resident()
+{
+    if(!shadow || !m)
+        return -1;
+    ObjManager *om = Game::get_game()->get_obj_manager();
+    int n = 0;
+    int z = m->win_level;
+    int lim = z == 0 ? 1024 : 256;
+    for(int y = 0; y < lim; y++)
+        for(int x = 0; x < lim; x++)
+        {
+            if(!square_loaded(x, y, z)) continue;
+            U6LList *l = om->get_obj_list(x, y, z);
+            for(U6Link *k = l ? l->start() : NULL; k; k = k->next)
+                if(obj_record((Obj *)k->data) < 0) n++;
+        }
+    return n;
 }
 
 /* [U6 orig] plan 109i-40b: switching (0x2722E aboard) and the skiff exit (0x274B5(0) -> 0x2722E(skiff)) run 0x183B2(2)'s

@@ -55,7 +55,7 @@ inline int slot_of_tile(int t)
 
 /* What the list did, in order, for the engine bridge: blocks merged in (file ordinal k -> record recs[k]), blocks
  * written out (ordinal k <- record recs[k]) and records freed. */
-struct Event { char kind; int blk; std::vector<int> recs; };
+struct Event { char kind; int blk; std::vector<int> recs; int free0; int total; Event() : kind(0), blk(-1), free0(-1), total(-1) {} };   // L: free count before the read, records in the file
 
 /* Supplies the original OBJBLK records of a block: blk < 0x40 surface superchunk (objblk<x><y>), blk 0x40..0x44
  * dungeon levels 1..5. Returns false when there is no such file. */
@@ -452,7 +452,7 @@ public:
     void load_block(BlockSource &src, int blk)
     {
         std::vector<Rec8> recs;
-        if(block_records(src, blk, recs) && !recs.empty()) { Event e; e.kind = 'L'; e.blk = blk; e.recs = load_merge(recs); events.push_back(e); }
+        if(block_records(src, blk, recs) && !recs.empty()) { Event e; e.kind = 'L'; e.blk = blk; e.free0 = obj_free_n; e.total = (int)recs.size(); e.recs = load_merge(recs); events.push_back(e); }
     }
 
     int table_word(int j)

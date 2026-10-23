@@ -2060,6 +2060,17 @@ void ObjManager::u6_window_step(uint8 z, uint16 y, uint16 x)
          u6_win_slots[s] = -1;
         }
      }
+ // [U6 orig] plan 109i-40d1: a read the full object pool cuts short (0x1C0A8) leaves the rest of its block out of the
+ // original's memory - nuvie drops those objects before it marks the block resident (and before its cleanup sees them)
+ bool reads = z != 0 ? u6_win_level != z : false;
+ for(int i = 0; z == 0 && i < 4; i++)
+   {
+    bool have = false;
+    for(int s = 0; s < 4; s++) if(u6_win_slots[s] == want[i]) have = true;
+    if(!have) reads = true;
+   }
+ if(reads)
+   U6ObjListBridge::get()->window_truncation(z, y, x);
  if(z == 0)
    for(int i = 0; i < 4; i++)
      {

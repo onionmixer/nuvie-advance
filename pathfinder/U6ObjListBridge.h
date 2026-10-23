@@ -232,6 +232,12 @@ public:
                         bool *danger = NULL);
     bool gather_update(U6ObjList::Mem &s, int z, int y, int x);
     void copy_update(U6ObjList::Mem &s, int z, int y, int x);   // plan 109i-40b2 (see square_loaded_in)
+    // [U6 orig] plan 109i-40d1: a block read cut short by the full pool (0x1C0A8) leaves the rest of the block out of the
+    // original's memory: nuvie drops those objects - before its own window marks the block resident (window_truncation,
+    // from ObjManager::u6_window_step) or when the model's read is bound (bind_events)
+    void window_truncation(int z, int y, int x);
+    void drop_suffix(int blk, size_t keep);
+    int unbound_resident();                              // self-test: map objects of resident blocks without a record
     Obj *gather_obj(const U6ObjList::Mem &s, int r);
     // [U6 orig] plan 109i-40b: the live switching / skiff exit's 0x1838C (0x183EA) as nuvie's own update in the middle of
     // the model's sequence (the model has the 0x274B5 prefix, nuvie not yet): no payload sync, no binding verify
