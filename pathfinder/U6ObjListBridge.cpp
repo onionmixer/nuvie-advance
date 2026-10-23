@@ -164,6 +164,7 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
         raw[i] = objlist->read1();
     objlist->seek(0x1BFC);                               // [U6 orig] ds:2C55 in the 0x82-byte block from OBJLIST 0x1BF1 (plan 109i-29c)
     view_light = objlist->read1();
+    view_special = 0;                                    // [U6 orig] ds:05E8 is not saved; no view is special after a load
     objlist->seek(save_pos);
     for(int i = 0; i < 0x100; i++)
     {
@@ -6446,9 +6447,10 @@ void U6ObjListBridge::view_init()
 /* plan 109i-29a self-test (U6_SELFTEST and U6_VIEW_DUMP=<prefix>): the view image with the model's object-list
  * bytes at their DS addresses (objw 3548, pos 6828, astat 9FAB, flags A0AB, chain BDDA, cell index D8E7, window /
  * iterator globals, renderer state) and the movement flags, for tools/compare/u6_view_live_check.py */
-void U6ObjListBridge::view_dump(const char *suffix, const std::vector<uint8> &img, const U6ObjList::Mem &mm, const uint8 *mf)
+void U6ObjListBridge::view_dump(const char *suffix, const std::vector<uint8> &img, const U6ObjList::Mem &mm, const uint8 *mf,
+                                 const char *env, int n)
 {
-    const char *pre = getenv("U6_VIEW_DUMP");
+    const char *pre = getenv(env);
     if(!getenv("U6_SELFTEST") || !pre || img.size() != 0x10000)
         return;
     std::vector<uint8> d(img);
@@ -6474,7 +6476,7 @@ void U6ObjListBridge::view_dump(const char *suffix, const std::vector<uint8> &im
     U6Layer::ww(p, 0xECAA, render_state.list.count);
     for(int i = 0; i < 4; i++) { U6Layer::ww(p, (uint16)(0xECA2 + 2 * i), render_state.list.type[i]); U6Layer::ww(p, (uint16)(0xECAC + 2 * i), render_state.list.distance[i]); }
     char name[512];
-    snprintf(name, sizeof(name), "%s-%d.%s", pre, view_dumps, suffix);
+    snprintf(name, sizeof(name), "%s-%d.%s", pre, n, suffix);
     FILE *f = fopen(name, "wb");
     if(!f) return;
     fwrite(p, 1, 0x10000, f);
@@ -6521,17 +6523,19 @@ bool U6ObjListBridge::effect_render(bool full)
     else
     {
         // [U6 orig] plan 109i-29a: the whole pass on the view image - 0x18F86 (full) or 0x1CB82 - with this pass's inputs:
-        // the centre, 05E8 0, the light level, the infravision timer byte and the terrain of the model's window
+        // the centre, 05E8 (0 but for the special views, plan 109i-31), the light level, the infravision timer byte and
+        // the terrain of the model's window
         vtrial=view_ds;
         uint8 *v=&vtrial[0];
-        U6Layer::ww(v,0x2C56,cx); U6Layer::ww(v,0x2C58,cy); U6Layer::ww(v,0x5E8,0);
+        U6Layer::ww(v,0x2C56,cx); U6Layer::ww(v,0x2C58,cy); U6Layer::ww(v,0x5E8,view_special);
         v[0x2C55]=view_light;
         v[0x2C5D]=(uint8)Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_INFRAVISION);
         for(int y=0; y<40; ++y)
             for(int x=0; x<40; ++x)
                 v[0x8E51+y*40+x]=(uint8)u6_terrain_tile(trial->level,trial->bbca+y,trial->bbc8+x);
         U6Layer::Mem lm={v,view_seg,this};
-        if(full && view_dumps < 6) view_dump("pre",vtrial,*trial,mf);
+        if(full && view_dumps < 6) view_dump("pre",vtrial,*trial,mf,"U6_VIEW_DUMP",view_dumps);
+        if(!full && view_special && view_rdumps < 4) view_dump("pre",vtrial,*trial,mf,"U6_VIEW_DUMP_RENDER",view_rdumps);
         RenderHost none;
         out=full ? U6View::frame(*trial,next,mf,none,lm,false) : U6View::render(*trial,next,mf,none,lm,false);
     }
@@ -6573,7 +6577,9 @@ bool U6ObjListBridge::effect_render(bool full)
         int actual=r<0x100 ? u6_objw_actor(am->get_actor((uint8)r)) : u6_objw(rec_obj[r]);
         if(actual!=m->objw[r]) { stop("renderer: applied frame differs before RNG"); return false; }
     }
-    if(full && !view_ds.empty() && view_dumps < 6) { view_dump("post",view_ds,*m,NULL); view_dumps++; }
+    if(full && !view_ds.empty() && view_dumps < 6) { view_dump("post",view_ds,*m,NULL,"U6_VIEW_DUMP",view_dumps); view_dumps++; }
+    if(!full && !view_ds.empty() && U6Layer::rw(&view_ds[0],0x5E8) && view_rdumps < 4)
+        { view_dump("post",view_ds,*m,NULL,"U6_VIEW_DUMP_RENDER",view_rdumps); view_rdumps++; }
     RenderHost host;
     U6Render::finish(render_state,out,host);
     if(getenv("U6_OBJLIST_TRACE"))

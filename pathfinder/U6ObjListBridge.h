@@ -65,6 +65,7 @@ public:
     void effect_idle_state(uint16 counter, uint16 enable) { idle_counter = counter; idle_enable = enable; }
     bool tiles_before_idle(); // true: active U6 or a display scope owns/froze this tile step
     bool view_load();                 // [U6 orig] the load's end 0x14ED7 + 0x13305(0)'s light part (plan 109i-29c)
+    void view_special_set(uint16 v) { view_special = v; } // [U6 orig] ds:05E8 (plan 109i-31)
     int view_available(uint8 a, const char *site); // [U6 orig] 0x1EE03 on the view image (plan 109i-30); -1: no view image
     bool view_light_byte(uint8 &l) const { if(view_ds.empty()) return false; l = view_light; return true; } // OBJLIST 0x1BFC
     bool view_light_turn(bool torch); // [U6 orig] 0x13959..0x13A0E (plan 109i-29b); false: the full frame was refused
@@ -367,9 +368,11 @@ private:
     std::vector<uint8> tf, bt_raw;
     std::vector<uint8> view_ds, view_far;   // plan 109i-29a: the view caches' DS image and the far tables (process lifetime)
     uint8 view_light = 7;                   // ds:2C55 (signed light level; 29b computes it, 29c loads / saves it)
+    uint16 view_special = 0;                // ds:05E8 (plan 109i-31: 1 while the X-ray / telescope / Wizard Eye view; not saved)
     void view_init();
-    void view_dump(const char *suffix, const std::vector<uint8> &img, const U6ObjList::Mem &mm, const uint8 *mf); // U6_SELFTEST + U6_VIEW_DUMP
-    int view_dumps = 0;
+    void view_dump(const char *suffix, const std::vector<uint8> &img, const U6ObjList::Mem &mm, const uint8 *mf,
+                   const char *env, int n); // U6_SELFTEST + U6_VIEW_DUMP (full) / U6_VIEW_DUMP_RENDER (0x1CB82 with 05E8 set)
+    int view_dumps = 0, view_rdumps = 0;
     static uint8_t *view_seg(void *ctx, uint16_t para);
     std::vector<uint16> basetile;
     std::map<int, std::vector<U6ObjList::Rec8> > raw_blocks;   // records as loaded from the files

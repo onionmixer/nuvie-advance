@@ -2168,6 +2168,11 @@ uint16 U6WhitePotionEffect::callback(uint16 msg, CallBack *caller, void *data)
         else if(state == 2) // character outline
         {
             this->unpause_anims();
+            // [U6 orig] 0x241F5 / 0x241FB: ds:05E8 = 1, then 0x18F86 (plan 109i-31; the 100 0x12C6C calls that follow
+            // are nuvie's ordinary pump for xray_length)
+            U6ObjListBridge::get()->view_special_set(1);
+            if(!U6ObjListBridge::get()->effect_render(true) && getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST x-ray: the 0x18F86 with 05E8 = 1 was not run\n");
             map_window->set_x_ray_view(X_RAY_ON);
             map_window->updateBlacking();
             start_timer(xray_length);
@@ -2175,6 +2180,13 @@ uint16 U6WhitePotionEffect::callback(uint16 msg, CallBack *caller, void *data)
         }
         else if(state == 3) // x-ray
         {
+            // [U6 orig] 0x2420F..0x2421A: ds:05E8 = 0, 0x18F86, 0x12C6C, then "Done" and (0x330A7) the potion's deletion
+            U6ObjListBridge *b = U6ObjListBridge::get();
+            b->view_special_set(0);
+            if(b->effect_render(true))
+                b->effect_dispatch(false, true);
+            else if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST x-ray: the 0x18F86 with 05E8 = 0 was not run\n");
             map_window->set_x_ray_view(X_RAY_OFF);
             map_window->updateBlacking();
             this->unpause_user();
