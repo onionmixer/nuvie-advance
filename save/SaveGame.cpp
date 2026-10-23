@@ -304,6 +304,8 @@ bool SaveGame::load_objlist()
  obj_manager->update(px, py, pz); // spawn eggs.
 
  map_window->centerMapOnActor(player->get_actor());
+ if(game->get_game_type() == NUVIE_GAME_U6)
+   U6ObjListBridge::get()->view_load(); // [U6 orig] 0x14ED7 0x18F86, 0x13305(0)'s light level (plan 109i-29c)
 
  scroll->display_string("\nGame Loaded\n\n");
 
@@ -663,6 +665,14 @@ bool SaveGame::save_objlist()
  game->get_command_bar()->save(&objlist);
  
  game->get_script()->call_save_game(&objlist);
+ {
+   uint8 l;
+   if(game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->view_light_byte(l))
+   {
+     objlist.seek(0x1BFC);                 // [U6 orig] ds:2C55 in the OBJLIST tail block (plan 109i-29c)
+     objlist.write1(l);
+   }
+ }
 
  scroll->display_string("\nGame Saved\n\n");
  scroll->display_prompt();

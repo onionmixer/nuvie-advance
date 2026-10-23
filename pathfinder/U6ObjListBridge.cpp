@@ -162,6 +162,8 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
     objlist->seek(0);
     for(int i = 0; i < 0x900; i++)
         raw[i] = objlist->read1();
+    objlist->seek(0x1BFC);                               // [U6 orig] ds:2C55 in the 0x82-byte block from OBJLIST 0x1BF1 (plan 109i-29c)
+    view_light = objlist->read1();
     objlist->seek(save_pos);
     for(int i = 0; i < 0x100; i++)
     {
@@ -6330,6 +6332,33 @@ bool U6ObjListBridge::selftest_render_binding(Obj *o, bool bound)
     if(r<0x100 || r>=U6ObjList::N || (bound ? rec_obj[r]!=NULL : rec_obj[r]!=o)) return false;
     rec_obj[r]=bound ? o : NULL;
     return true;
+}
+
+/* [U6 orig] plan 109i-29c: the load's end - 0x14ED7's unconditional 0x18F86 after the update, then the start / reload
+ * 0x13305(0) (0x11F64 / 0x14A5E), whose light part is skipped while time is stopped (2C6A > 0 turns). Its zero-turn
+ * actor loop is reduced to "a party member has a readied lit torch with fuel" (the original rolls 0x3B8F9 for each and
+ * deletes one without fuel on a nonzero roll - not made). False: the frame was refused. */
+bool U6ObjListBridge::view_load()
+{
+    if(!shadow || view_ds.empty() || cmd_on || !txns.empty())
+        return shadow;
+    if(!effect_render(true))
+        return false;
+    if(Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) != 0)
+        return true;
+    Party *party = Game::get_game()->get_party();
+    bool torch = false;
+    for(int p = 0; p < party->get_party_size() && !torch; p++)
+    {
+        Actor *a = party->get_actor(p);
+        for(int k = 0; a && k < ACTOR_MAX_READIED_OBJECTS && !torch; k++)
+        {
+            Obj *o = a->inventory_get_readied_object((uint8)k);
+            if(o && o->obj_n == 0x5A && o->frame_n == 1 && (o->qty & 0xFF) > 0)
+                torch = true;
+        }
+    }
+    return view_light_turn(torch);
 }
 
 /* [U6 orig] plan 109i-29b: the turn's light level (0x13959..0x13A05) from the clock, the current level, the eclipse

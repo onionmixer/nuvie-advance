@@ -3672,6 +3672,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"sound-failure")) b->selftest_ambient_failure(luaL_checkinteger(L,2));
     else if(!strcmp(op,"hour-flag")) g->get_clock()->set_u6_hour_flag(luaL_checkinteger(L,2));
     else if(!strcmp(op,"render")) render_ok=b->effect_render();
+    else if(!strcmp(op,"view-load")) render_ok=b->view_load();   // plan 109i-29c: the load's view hook, as after the update
     else if(!strcmp(op,"render-badbinding") || !strcmp(op,"render-badidle"))
     {
         Obj *o=nscript_get_obj_from_args(L,2);
