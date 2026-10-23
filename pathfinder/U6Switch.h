@@ -27,8 +27,9 @@ struct State
     const uint16_t *basetile;
     bool undefined;                  // the original would read or write outside its tables
     bool complex;                    // a barrier to delete holds other records (its spill is not listed)
+    bool a0aa_clear;                 // plan 109i-40d2c: a creation found the pool empty (ds:A0AA bit 5 cleared)
     std::vector<U6Combat::Act> acts;
-    State() : m(0), flags2(0), basetile(0), undefined(false), complex(false) {}
+    State() : m(0), flags2(0), basetile(0), undefined(false), complex(false), a0aa_clear(false) {}
 };
 
 // 0x334B1(type, z, y, x): the first record at (z, y, x) of this type, or -1
@@ -79,9 +80,18 @@ inline int use(State &s, int r, bool lever, int z)
                 return CANT_CLOSE;                                       // 0x33C09: earlier changes stay
             int frame = lever ? (((m.objw[c] >> 10) & 2) ? 3 : 1) : 0;
             int n = m.create_on_map(z, y, x, 0, 0, (frame << 10) | barrier);
-            if(n < 0) { s.undefined = true; return result; }             // 0x33CA0 would write flags[-1]
-            m.flags[n] &= 0xDF;
-            U6Combat::Act cr = { U6Combat::ACT_CREATE, n, m.Z(n), m.Y(n), m.X(n), m.objw[n] }; s.acts.push_back(cr);
+            if(n < 0)
+            {
+                // [U6 orig] plan 109i-40d2c: the pool is empty - 0x33CA0 / 0x33E28 clear bit 5 of flags[-1] = ds:A0AA,
+                // actor 0xFF's status byte; no barrier, the walk goes on
+                m.astat[0xFF] &= 0xDF;
+                s.a0aa_clear = true;
+            }
+            else
+            {
+                m.flags[n] &= 0xDF;
+                U6Combat::Act cr = { U6Combat::ACT_CREATE, n, m.Z(n), m.Y(n), m.X(n), m.objw[n] }; s.acts.push_back(cr);
+            }
         }
         else
         {

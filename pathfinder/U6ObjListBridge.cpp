@@ -3327,6 +3327,14 @@ int U6ObjListBridge::use_switch(Obj *obj, bool lever)
     s.m = m; s.flags2 = &tf[0x800]; s.basetile = &basetile[0];
     int result = U6Switch::use(s, r, lever, m->level);
     attack_apply(s.acts, lever ? "lever" : "switch");
+    if(s.a0aa_clear && shadow)
+    {
+        // [U6 orig] plan 109i-40d2c: flags[-1] &= 0xDF is actor 0xFF's status byte (its alignment's low bit)
+        Actor *a255 = Game::get_game()->get_actor_manager()->get_actor(0xFF);
+        a255->u6_set_status_byte(a255->u6_status_byte() & 0xDF);
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST %s: the pool is empty - no barrier, actor 0xFF status %x\n", lever ? "lever" : "switch", a255->u6_status_byte());
+    }
     return result;
 }
 
