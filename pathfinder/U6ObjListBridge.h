@@ -243,6 +243,11 @@ public:
     // the model's sequence (the model has the 0x274B5 prefix, nuvie not yet): no payload sync, no binding verify
     bool seq_update(U6ObjList::Mem *x, uint8_t *mf, void (*td)(void *, int), void *tc, int k, int cx, int cy, int cz, bool reset);
     bool in_seq_update() const { return seq_upd; }
+    // [U6 orig] plan 109i-40d2b: the status view the original's 0x1A968 / 0x1B701 look at for ds:033A - ds:3533 roster,
+    // ds:04B3 (the viewed member) and ds:04C0 (0x92: the inventory shown); put back by view_state_end
+    void view_state_begin(int slot, bool shown, int &b3, int &c0);
+    void view_state_end(int b3, int c0) { m->dat04b3 = b3; m->dat04c0 = c0; }
+    bool pool_empty_only(const U6ObjList::Mem &t) const { return t.obj_free_n == 0 && !t.pred_fail && !t.ub_events && !t.uninit && !t.hang; }
     bool gather_damaging(U6ObjList::Mem &s, int r);      // 0x12F9B would hurt record r on its square
     // [U6 orig] plan 104: the list part of a save 0x14EDF / 0x1C88A on the model - the payload taken from nuvie's
     // objects, the window's blocks written out, the temporary blocks made the save's, the window read again - and the
@@ -330,10 +335,10 @@ public:
     void mirror_create_in(Obj *o, Obj *parent, int q, int flags, int word); // 0x1A968, no intermediate map object
     bool object_can_move(U6ObjList::Mem &s, int r, int x, int y, int leader,
                           const uint8 *status, const uint8 *move_flags, bool *fail);
-    int fish_catch(Actor *a);                            // plan 110c-2: then make_use_end(&fish, 1)
+    int fish_catch(Actor *a, int slot = 0, bool shown = false);   // plan 110c-2: then make_use_end(&fish, 1); -2: the pool is empty (109i-40d2b)
     int shovel_dig(int x, int y, int z, int tile, int r1, int r2);   // plan 110c-3: U6Make::dig, then dig_end
     void dig_end(Obj *o);
-    int meat_add(Actor *a, Obj **into);                  // plan 110c-4: 0x1B701(A, 0x81, 1), then meat_add_end
+    int meat_add(Actor *a, Obj **into, int slot = 0, bool shown = false);   // plan 110c-4: 0x1B701(A, 0x81, 1), then meat_add_end; -2: pool empty
     void meat_add_end(Obj *into, Obj *made);
     // [U6 orig] plan 106: the trap of a chest / door. trap_find is 0x19FA2(r, 0x151, 0x16) (a direct child); trap_delete
     // is 0x1AC65(0x21B03(r, 0x151, 0x16)) after the effect (the first descendant, made on the model and nuvie).

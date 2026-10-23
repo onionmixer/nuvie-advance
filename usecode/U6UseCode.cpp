@@ -1925,7 +1925,15 @@ bool U6UseCode::use_fishing_pole(Obj *obj, UseCodeEvent ev)
    {
     scroll->display_string("\nGot it!\n");
     U6ObjListBridge *bridge = U6ObjListBridge::get();
-    bridge->fish_catch(a);
+    int slot; bool shown;
+    u6_inventory_view_state(slot, shown);
+    if(bridge->fish_catch(a, slot, shown) == -2)
+      {
+       // [U6 orig] plan 109i-40d2b: the pool is empty - no fish, ds:2C6F still set (0x344A5)
+       u6_fished = 1;
+       game->get_view_manager()->update();
+       return true;
+      }
     Obj *fish = new Obj();
     fish->obj_n = OBJ_U6_FISH;
     fish->qty = 1;
@@ -2172,6 +2180,18 @@ bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
 }
 
 
+/* the status view the original's ds:033A writers test (ds:04B3 / ds:04C0 == 0x92): nuvie's inventory view member and
+ * whether that view is shown (as u6_use_torch) */
+void U6UseCode::u6_inventory_view_state(int &slot, bool &shown)
+{
+ ViewManager *vm = game->get_view_manager();
+ InventoryView *iv = vm ? vm->get_inventory_view() : NULL;
+ slot = iv ? iv->get_party_member_num() : 0;
+ if(party->get_actor(slot) == NULL)
+   slot = 0;
+ shown = iv && vm->get_current_view() == (View *)iv;
+}
+
 /* [U6 orig] plan 110c-4: 0x1B701(A, 0x81, 1) for a meat portion (stack class 2): the first direct unreadied record of
  * type 0x81 and quality 0 gets one more unless it already holds 0x90 - then a new record of one right after A (the
  * other stacks are not looked at). With the shadow the model picks the record. */
@@ -2179,7 +2199,16 @@ void U6UseCode::u6_add_meat(Actor *a)
 {
  U6ObjListBridge *bridge = U6ObjListBridge::get();
  Obj *into = NULL;
- if(bridge->meat_add(a, &into) < 0)
+ int slot; bool shown;
+ u6_inventory_view_state(slot, shown);
+ int mr = bridge->meat_add(a, &into, slot, shown);
+ if(mr == -2)
+   {
+    // [U6 orig] plan 109i-40d2b: a new record was needed and the pool is empty - no meat (the fountain goes on)
+    game->get_view_manager()->update();
+    return;
+   }
+ if(mr < 0)
    {
     into = NULL;
     U6LList *inv = a->get_inventory_list();

@@ -5774,7 +5774,7 @@ void U6ObjListBridge::dig_end(Obj *o)
 
 /* [U6 orig] plan 110c-4: the fountain's food 0x1B701(A, 0x81, 1) (model add_stack) on a copy, then live. *into: nuvie's
  * object of the record it merged into (NULL: a new record). meat_add_end compares the merged count or binds the new. */
-int U6ObjListBridge::meat_add(Actor *a, Obj **into)
+int U6ObjListBridge::meat_add(Actor *a, Obj **into, int slot, bool shown)
 {
     meat_rec = -1; meat_new = false;
     *into = NULL;
@@ -5787,10 +5787,27 @@ int U6ObjListBridge::meat_add(Actor *a, Obj **into)
     m->dat0656 = 1;
     int r0 = m->find_stack(0, 0x81, A);                 // the record 0x1B701's search finds (unreadied only)
     m->dat0656 = 0;
+    int b3, c0;
+    view_state_begin(slot, shown, b3, c0);
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     int n = t->add_stack(1, 0x81, A);
     bool bad = n < 0 || t->pred_fail || t->ub_events || t->uninit || t->hang;
+    bool empty = n < 0 && pool_empty_only(*t);
     delete t;
+    if(empty)
+    {
+        // [U6 orig] plan 109i-40d2b: 0x345EA's 0x1B701 needs a new record and the pool is empty - no meat; the fountain
+        // goes on (0x345EF ".\n")
+        n = m->add_stack(1, 0x81, A);
+        view_state_end(b3, c0);
+        if(n >= 0 || !pool_empty_only(*m))
+            { stop("meat: the live model differs from its copy (pool empty)"); return -1; }
+        bind_events();
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST meat: actor %d - the pool is empty, no meat (033A %d)\n", A, m->dat033a);
+        return -2;
+    }
+    view_state_end(b3, c0);
     if(bad)
         { stop("meat: no free record / undefined behaviour in the model"); return -1; }
     if(n == r0 && !rec_obj[r0])
@@ -5830,7 +5847,16 @@ void U6ObjListBridge::meat_add_end(Obj *into, Obj *made)
     verify();
 }
 
-int U6ObjListBridge::fish_catch(Actor *a)
+void U6ObjListBridge::view_state_begin(int slot, bool shown, int &b3, int &c0)
+{
+    Party *party = Game::get_game()->get_party();
+    for(int i = 0; i < 16; i++)
+        m->roster[i] = i < party->get_party_size() && party->get_actor(i) ? party->get_actor(i)->get_actor_num() : 0;
+    b3 = m->dat04b3; c0 = m->dat04c0;
+    m->dat04b3 = slot; m->dat04c0 = shown ? 0x92 : 0;
+}
+
+int U6ObjListBridge::fish_catch(Actor *a, int slot, bool shown)
 {
     make_result = -1; make_kind = 4; make_n = 0;
     make_kids.clear();
@@ -5840,10 +5866,27 @@ int U6ObjListBridge::fish_catch(Actor *a)
         { stop("fish: inside another operation"); return -1; }
     int A = a->get_actor_num();
     sync_payload();
+    int b3, c0;
+    view_state_begin(slot, shown, b3, c0);
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     int n = U6Make::fish(*t, A);
     bool bad = n < 0 || t->pred_fail || t->ub_events || t->uninit || t->hang;
+    bool empty = n < 0 && pool_empty_only(*t);
     delete t;
+    if(empty)
+    {
+        // [U6 orig] plan 109i-40d2b: 0x344A0's 0x1A968 finds the pool empty (after its ds:033A test) - no fish; 0x344A5
+        // still sets ds:2C6F (nuvie: u6_fished)
+        n = U6Make::fish(*m, A);
+        view_state_end(b3, c0);
+        if(n >= 0 || !pool_empty_only(*m))
+            { stop("fish: the live model differs from its copy (pool empty)"); return -1; }
+        bind_events();
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST fish: actor %d - the pool is empty, no fish (033A %d)\n", A, m->dat033a);
+        return -2;
+    }
+    view_state_end(b3, c0);
     if(bad)
         { stop("fish: no free record / undefined behaviour in the model (the original makes no fish)"); return -1; }
     n = U6Make::fish(*m, A);
