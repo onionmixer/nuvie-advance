@@ -2016,14 +2016,14 @@ function advance_time(num_turns)
 						if obj_n == 0x5a and obj.frame_n == 1 then --lit torch
 							-- [U6 orig] 0x13417..0x13477 (plan 109i-29b): a 0 keeps the fuel; otherwise more fuel than the
 							-- [U6 orig] turns burns them, else the torch burns out; a torch still lit is kept for the light level
+							-- [U6 orig] plan 109i-33: the fuel byte against the turns (signed word); a burned-out torch is
+							-- [U6 orig] deleted (0x1AC65) after "A torch burned out.", not unreadied
 							if random(0, 1) == 0 then
 								torch_lit = true
-							elseif obj.qty > num_turns then
-								obj.qty = obj.qty - num_turns
-								torch_lit = true
 							else
-								--print("A torch burned out.\n")
-								Actor.inv_unready_obj(actor, obj)
+								local lit = u6_torch_burn(obj, num_turns)
+								if lit == nil then return false end
+								if lit then torch_lit = true end
 							end
 						elseif obj_n == 0x102 then --invisibility ring
 							if random(0, 1000) == 429 then

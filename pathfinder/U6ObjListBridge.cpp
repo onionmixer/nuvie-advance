@@ -3567,6 +3567,42 @@ void U6ObjListBridge::object_damage_end()
     if(shadow) verify();
 }
 
+/* [U6 orig] plan 109i-33: a lit torch of a party member after a nonzero roll in 0x13305 - its fuel (the count byte
+ * ds:4EE4[2r], zero-extended) against the turns (a signed word, JG at 0x13436): more fuel keeps it lit, less by the
+ * turns' low byte (0x1346C, the quality byte stays); else 0x1AC65(r) deletes it (the caller has printed "A torch
+ * burned out."). The model's qty is not carried by sync_payload, so both counts change here. */
+int U6ObjListBridge::torch_burn(Obj *o, int turns)
+{
+    if(!shadow)
+        return -1;
+    if(cmd_on || !txns.empty())
+        { stop("torch burn: inside another operation"); return -2; }
+    int r = obj_record(o);
+    if(r < 0x100)
+        { stop("torch burn: the torch has no record"); return -2; }
+    sync_payload();
+    int fuel = m->qty[r] & 0xFF;
+    if(fuel != (o->qty & 0xFF))
+        { char b[120]; snprintf(b, sizeof(b), "torch burn: record %d fuel %d / nuvie %d", r, fuel, o->qty & 0xFF); stop(b); return -2; }
+    if(fuel > (int)(sint16)(uint16)turns)
+    {
+        m->qty[r] = (m->qty[r] & 0xFF00) | ((fuel - turns) & 0xFF);
+        o->qty = (o->qty & 0xFF00) | ((fuel - turns) & 0xFF);
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST torch burn: record %d fuel %d -> model %d nuvie %d\n", r, fuel, m->qty[r] & 0xFF, o->qty & 0xFF);
+        return 1;
+    }
+    const unsigned gen = model_generation;
+    bool deleted = false;
+    bool ok = object_damage_delete(o, &deleted);
+    if(ok) object_damage_end();
+    if(!ok || !deleted || !shadow || gen != model_generation)
+        { if(shadow) stop("torch burn: the deletion was not made"); return -2; }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST torch burn: record %d fuel %d burned out, deleted\n", r, fuel);
+    return 0;
+}
+
 // [U6 orig] 0x35482, player Use (109f). Run the exact iterator/relocation once on a copy, then apply that result.
 int U6ObjListBridge::passthrough_use(Obj *obj)
 {

@@ -400,6 +400,7 @@ static int nscript_mapwindow_get_loc(lua_State *L);
 static int nscript_mapwindow_set_loc(lua_State *L);
 static int nscript_mapwindow_set_enable_blacking(lua_State *L);
 static int nscript_u6_view_step(lua_State *L);
+static int nscript_u6_torch_burn(lua_State *L);
 static int nscript_u6_view_centre_clear(lua_State *L);
 static int nscript_u6_cache_origin(lua_State *L);
 
@@ -1167,6 +1168,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_view_step);
    lua_setglobal(L, "u6_view_step");
+
+   lua_pushcfunction(L, nscript_u6_torch_burn);
+   lua_setglobal(L, "u6_torch_burn");
 
    lua_pushcfunction(L, nscript_u6_view_centre_clear);
    lua_setglobal(L, "u6_view_centre_clear");
@@ -7384,6 +7388,47 @@ static int nscript_mapwindow_center_at_loc(lua_State *L)
   map_window->centerMap(x, y, z);
 
   return 0;
+}
+
+/***
+[U6 orig] plan 109i-33: a party member's lit torch after a nonzero roll in 0x13305 (0x13427..0x1346C) - more fuel than
+the turns (signed word) keeps it lit and burns them off the count byte; else "A torch burned out.\n" (0x3D513) and
+0x1AC65 deletes it (the shadow's 1AC65 port; without the shadow nuvie removes it without its unready usecode).
+@function u6_torch_burn
+@tparam Obj obj
+@int turns
+@treturn bool true: still lit, false: burned out, nil: the shadow refused (end the turn)
+@within Object
+ */
+static int nscript_u6_torch_burn(lua_State *L)
+{
+	Game *game = Game::get_game();
+	Obj *o = nscript_get_obj_from_args(L, 1);
+	int turns = (int)luaL_checkinteger(L, 2);
+	if(o == NULL)
+		return 0;
+	bool burn = (o->qty & 0xFF) <= (int)(sint16)(uint16)turns;
+	if(burn)
+		game->get_scroll()->display_string("A torch burned out.\n");
+	int r = U6ObjListBridge::get()->torch_burn(o, turns);
+	if(r == -2)
+		return 0;
+	if(r == -1)
+	{
+		if(!burn)
+			o->qty = (o->qty & 0xFF00) | (((o->qty & 0xFF) - turns) & 0xFF);
+		else
+		{
+			Actor *h = o->get_actor_holding_obj();
+			if(h) h->inventory_remove_obj(o, false);
+			else game->get_obj_manager()->unlink_from_engine(o, false);
+			delete_obj(o);
+		}
+	}
+	if(burn)
+		game->get_map_window()->updateBlacking();
+	lua_pushboolean(L, !burn);
+	return 1;
 }
 
 /***
