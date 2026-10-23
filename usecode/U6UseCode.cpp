@@ -856,7 +856,7 @@ bool U6UseCode::u6_object_damage(Obj *obj, int amount)
             obj->quality = (value >> 8) & 0xFF;
             if(active) bridge->model().qty[r] = value & 0xFFFF;
         }
-        void broken() { game->get_scroll()->display_string(std::string("`")+game->get_obj_manager()->get_obj_name(obj)+" broken!\n"); }
+        void broken() { game->get_scroll()->display_string(std::string("`")+uc->u6_name(obj)+" broken!\n"); } // [U6 orig] 0x2C835 (plan 109i-39b)
         bool trapped()
         {
             if(active) { Obj *t = NULL; return bridge->trap_find(obj,&t) > 0; }
@@ -2627,7 +2627,7 @@ bool U6UseCode::use_key(Obj *obj, UseCodeEvent ev)
 bool U6UseCode::u6_use_key(Obj *k, Obj *t)
 {
     Actor *u = player->get_actor();
-    scroll->display_string(obj_manager->get_obj_name(t));
+    scroll->display_string(u6_name(t)); // [U6 orig] 0x32486: the name alone (plan 109i-39b)
     scroll->display_string("\n");
     if(t->is_on_map())
     {

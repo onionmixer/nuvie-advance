@@ -992,7 +992,8 @@ bool Event::attack() {
   if ((!actor || !actor->is_visible()) && !tile_is_black) {
     Obj *obj = map_window->get_objAtCursor();
     if (obj && (!obj->is_on_map() || !map_window->tile_is_black(obj->x, obj->y, obj))) {
-      scroll->display_string(obj_manager->get_obj_name(obj->obj_n, obj->frame_n));
+      scroll->display_string(game->get_game_type() == NUVIE_GAME_U6 ? u6_name(obj) // [U6 orig] 0x2D926 (plan 109i-39b)
+                             : std::string(obj_manager->get_obj_name(obj->obj_n, obj->frame_n)));
       scroll->display_string(".\n");
     } else {
       scroll->display_string(game->get_game_map()->look(target.x, target.y, target.z));
@@ -1148,7 +1149,7 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
   MapCoord player_loc = player->get_actor()->get_location();
   bool display_prompt = true;
 
-  scroll->display_string(obj_manager->look_obj(obj));
+  scroll->display_string(u6_name(obj)); // [U6 orig] 0x358CF: the name alone (plan 109i-39b)
   scroll->display_string("\n");
 
   bool usable = usecode->has_usecode(obj);
@@ -1216,7 +1217,7 @@ bool Event::use(Actor *actor, uint16 x, uint16 y) {
     if (game->get_game_type() == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_HORSE_WITH_RIDER)
       scroll->display_string("horse");
     else
-      scroll->display_string(obj_manager->look_obj(obj));
+      scroll->display_string(u6_name(obj)); // [U6 orig] 0x358CF: the name alone (plan 109i-39b)
     scroll->display_string("\n");
 
     MapCoord player_loc = player->get_actor()->get_location();

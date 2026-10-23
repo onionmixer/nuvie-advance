@@ -40,6 +40,7 @@
 #include "Weather.h"
 #include "Script.h"
 #include "Event.h"
+#include "U6UseCode.h"
 #include "Player.h"
 #include "U6Actor.h"
 #include "U6ObjListBridge.h"
@@ -919,7 +920,11 @@ bool Player::attack_select_weapon_at_location(sint8 location, bool add_newline, 
         return true;
     if(add_newline)
         scroll->display_string("\n");
-    scroll->display_fmt_string("Attack with %s-", obj_manager->get_obj_name(weapon->obj_n));
+    Obj *wobj = game_type == NUVIE_GAME_U6 ? actor->inventory_get_readied_object((uint8)location) : NULL;
+    if(wobj) // [U6 orig] 0x2D84C / 0x2DA6B: the weapon record's name alone, ds:049D (plan 109i-39b)
+      scroll->display_fmt_string("Attack with %s-", static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_name(wobj).c_str());
+    else
+      scroll->display_fmt_string("Attack with %s-", obj_manager->get_obj_name(weapon->obj_n));
     return true;
    }
 

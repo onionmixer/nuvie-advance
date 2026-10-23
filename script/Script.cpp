@@ -407,6 +407,7 @@ static int nscript_u6_view_centre(lua_State *L);
 static int nscript_u6_text_number(lua_State *L);
 static int nscript_u6_look_count(lua_State *L);
 static int nscript_u6_look_weight(lua_State *L);
+static int nscript_u6_obj_name(lua_State *L);
 
 static int nscript_load_text_from_lzc(lua_State *L);
 
@@ -1193,6 +1194,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_look_weight);
    lua_setglobal(L, "u6_look_weight");
+
+   lua_pushcfunction(L, nscript_u6_obj_name);
+   lua_setglobal(L, "u6_obj_name");
 
    lua_pushcfunction(L, nscript_load_text_from_lzc);
    lua_setglobal(L, "load_text_from_lzc");
@@ -7551,6 +7555,21 @@ static int nscript_u6_look_count(lua_State *L)
 	lua_pushstring(L, t.c_str());
 	lua_pushinteger(L, n);
 	return 2;
+}
+
+/***
+[U6 orig] plan 109i-39b: a thing's name printed alone (0x1D15C + "%s"): its '/' sections follow ds:049D
+@function u6_obj_name
+@tparam Obj obj
+@treturn string
+@within Object
+ */
+static int nscript_u6_obj_name(lua_State *L)
+{
+	Obj *o = nscript_get_obj_from_args(L, 1);
+	if(o == NULL) return 0;
+	lua_pushstring(L, static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_name(o).c_str());
+	return 1;
 }
 
 /***

@@ -886,7 +886,7 @@ function acid_slug_dissolve_item(target_actor)
 	
 	if obj ~= nil then
 		if play_sfx(SFX_SLUG_DISSOLVE, true, true) == false then return false end -- plan 109i-23: a refused checked wait stops here
-		print("A slug dissolves "..target_actor.name.."'s "..obj.name.."!\n")
+		print("A slug dissolves "..target_actor.name.."'s "..u6_obj_name(obj).."!\n") -- [U6 orig] 0x2CF6B: the name alone (plan 109i-39b)
 		Actor.inv_remove_obj(target_actor, obj)
 		obj = nil
 	end
@@ -959,7 +959,8 @@ function actor_take_hit(attacker, defender, max_dmg)
       
       attacker.exp = attacker.exp + exp_gained
    else
-      print("`"..defender.name.." grazed.\n")
+      -- [U6 orig] 0x2CD26: a grazed object's name follows ds:049D (plan 109i-39b)
+      print("`"..(defender.luatype == "actor" and defender.name or u6_obj_name(defender)).." grazed.\n")
    end
    
    if defender_type == "actor" then
