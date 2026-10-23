@@ -139,6 +139,29 @@ inline U6Render::Scan render(U6ObjList::Mem &m, U6Render::State &s, const uint8_
     return out;
 }
 
+// [U6 orig] plan 109i-29b: 0x13959..0x13A05, the turn's light level ds:2C55 - dark (0) for the calendar / eclipse case
+// (day 1 of every third month, timer 15), outside the hours 5..19 (unsigned byte) or on the levels 1..4 (signed word);
+// else 7 but for the dawn (hour 5: minute / 10 + 1) and the dusk (hour 19: (59 - minute) / 10 + 1); then below 4
+// (signed byte) a lit torch kept this turn or the light spell (timer 0) gives 4. The caller runs 0x18F86 when it
+// differs from the old (sign-extended) value.
+inline uint8_t light_level(uint8_t minute, uint8_t hour, uint8_t day, uint8_t month, uint16_t level, uint8_t eclipse,
+                           uint8_t light_timer, bool torch)
+{
+    bool dark = (day == 1 && (month % 3) == 0) || eclipse != 0;
+    uint8_t l;
+    if(dark || hour < 5 || hour > 0x13 || ((int16_t)level > 0 && (int16_t)level < 5))
+        l = 0;
+    else if(hour == 5)
+        l = (uint8_t)(minute / 10 + 1);
+    else if(hour == 0x13)
+        l = (uint8_t)((int16_t)(0x3B - minute) / 10 + 1);
+    else
+        l = 7;
+    if((int8_t)l < 4 && (torch || light_timer != 0))
+        l = 4;
+    return l;
+}
+
 // [U6 orig] plan 109i-28: 0x18F86, the view update - the sight / light flags of the window's records, the light
 // floods (0x18DB1), the 11x11 terrain words with the wall edges, then 0x1CB82. Records through the model (the window
 // iterator, X / Y / objw), everything else in the view image (94B5 flags, ACAB light, 8E51 terrain, D7F5, the FIFO).

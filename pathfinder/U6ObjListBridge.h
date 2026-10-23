@@ -64,6 +64,7 @@ public:
     uint16 effect_idle_enable() const { return idle_enable; }
     void effect_idle_state(uint16 counter, uint16 enable) { idle_counter = counter; idle_enable = enable; }
     bool tiles_before_idle(); // true: active U6 or a display scope owns/froze this tile step
+    bool view_light_turn(bool torch); // [U6 orig] 0x13959..0x13A0E (plan 109i-29b); false: the full frame was refused
     bool effect_render(bool full = false); // 0x1CB82 (full: 0x18F86, plan 109i-29a); false: an unsupported active/binding boundary
     const U6Render::State &effect_render_state() const { return render_state; }
     bool effect_busy() const { return effect_depth!=0; }

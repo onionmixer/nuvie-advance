@@ -1990,6 +1990,7 @@ function advance_time(num_turns)
 	if volcano_active and u6_volcano("turn", volcano_generation) == false then return false end
 	local random = math.random
 	local cloak_readied = false
+	local torch_lit = false -- [U6 orig] 0x13305's [bp-0xC]: a lit torch kept this turn (plan 109i-29b)
 	local i
 	for i=0,0xff do
 		local actor = Actor.get(i)
@@ -2013,13 +2014,16 @@ function advance_time(num_turns)
 						local obj_n = obj.obj_n
 						local obj_name = nil
 						if obj_n == 0x5a and obj.frame_n == 1 then --lit torch
+							-- [U6 orig] 0x13417..0x13477 (plan 109i-29b): a 0 keeps the fuel; otherwise more fuel than the
+							-- [U6 orig] turns burns them, else the torch burns out; a torch still lit is kept for the light level
 							if random(0, 1) == 0 then
-								if obj.qty > num_turns then
-									obj.qty = obj.qty - num_turns
-								else
-									--print("A torch burned out.\n")
-									Actor.inv_unready_obj(actor, obj)
-								end
+								torch_lit = true
+							elseif obj.qty > num_turns then
+								obj.qty = obj.qty - num_turns
+								torch_lit = true
+							else
+								--print("A torch burned out.\n")
+								Actor.inv_unready_obj(actor, obj)
 							end
 						elseif obj_n == 0x102 then --invisibility ring
 							if random(0, 1000) == 429 then
@@ -2098,6 +2102,8 @@ function advance_time(num_turns)
 		
 		player_dec_alcohol(1)
 	end
+	-- [U6 orig] 0x13959..0x13A0E: the light level after the clock, its 0x18F86 when it changed (plan 109i-29b)
+	if u6_view_light_turn(torch_lit) == false then return false end
 	if g_avatar_died == true then
 		if actor_avatar_death() == false then return false end
 	end

@@ -6332,6 +6332,26 @@ bool U6ObjListBridge::selftest_render_binding(Obj *o, bool bound)
     return true;
 }
 
+/* [U6 orig] plan 109i-29b: the turn's light level (0x13959..0x13A05) from the clock, the current level, the eclipse
+ * (timer 15) and light spell (timer 0) timers and the lit torch the actor loop kept; when it differs from the old
+ * value the original calls 0x18F86 straight away (0x13A0E, outside the effects dispatcher). */
+bool U6ObjListBridge::view_light_turn(bool torch)
+{
+    if(!shadow || view_ds.empty())
+        return true;
+    GameClock *c = Game::get_game()->get_clock();
+    uint8 l = U6View::light_level(c->get_minute(), c->get_hour(), c->get_day(), c->get_month(), (uint16)m->level,
+                                  (uint8)c->get_timer(GAMECLOCK_TIMER_U6_ECLIPSE), (uint8)c->get_timer(GAMECLOCK_TIMER_U6_LIGHT), torch);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST light level: %d -> %d (torch %d)\n", (int)(sint8)view_light, (int)(sint8)l, (int)torch);
+    if(l == view_light)
+        return true;
+    view_light = l;
+    if(cmd_on || !txns.empty())
+        { stop("light level: changed inside another operation (its 0x18F86 is not translated there)"); return false; }
+    return effect_render(true);
+}
+
 /* [U6 orig] plan 109i-29a: the view caches' DS image (process lifetime, made once) - the original's constant tables
  * 05EA (distance), 062C / 0634 / 063C (the neighbour walk), 0644 (wall edges) as game.exe has them (checked by
  * tools/compare/u6_view_consts_check.py), the far pointers 6824 / B3EB / 8C46 / B3EF to basetile and tileflag 1 / 2 / 3

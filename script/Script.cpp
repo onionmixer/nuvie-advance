@@ -316,6 +316,7 @@ static int nscript_u6_explosion_source(lua_State *L);
 static int nscript_u6_keg(lua_State *L);
 static int nscript_u6_explosion_finish(lua_State *L);
 static int nscript_u6_effects_flush(lua_State *L);
+static int nscript_u6_view_light_turn(lua_State *L);
 static int nscript_u6_standing_hazard(lua_State *L);
 static int nscript_u6_effects_call_state(lua_State *L);
 static int nscript_u6_effects_call_current(lua_State *L);
@@ -849,6 +850,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_explosion_finish");
    lua_pushcfunction(L, nscript_u6_effects_flush);
    lua_setglobal(L, "u6_effects_flush");
+
+   lua_pushcfunction(L, nscript_u6_view_light_turn);
+   lua_setglobal(L, "u6_view_light_turn");
    lua_pushcfunction(L, nscript_u6_standing_hazard);
    lua_setglobal(L, "u6_standing_hazard");
    lua_pushcfunction(L, nscript_u6_effects_call_state);
@@ -6863,6 +6867,15 @@ static int nscript_u6_effects_call_state(lua_State *L)
     U6ObjListBridge *b=U6ObjListBridge::get();
     lua_pushinteger(L,b->generation());lua_pushboolean(L,b->active());
     lua_pushboolean(L,b->effects_frame_refused());return 3;
+}
+
+/* [U6 orig] plan 109i-29b: the turn's light level (0x13959..0x13A0E) with the lit torch the actor loop kept; false
+ * when the full frame its change runs was refused (the turn stops there) */
+static int nscript_u6_view_light_turn(lua_State *L)
+{
+	bool ok = Game::get_game()->get_game_type() != NUVIE_GAME_U6 || U6ObjListBridge::get()->view_light_turn(lua_toboolean(L, 1));
+	lua_pushboolean(L, ok);
+	return 1;
 }
 
 static int nscript_u6_effects_flush(lua_State *L)
