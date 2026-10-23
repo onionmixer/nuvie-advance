@@ -403,6 +403,7 @@ static int nscript_u6_view_step(lua_State *L);
 static int nscript_u6_torch_burn(lua_State *L);
 static int nscript_u6_view_centre_clear(lua_State *L);
 static int nscript_u6_cache_origin(lua_State *L);
+static int nscript_u6_view_centre(lua_State *L);
 
 static int nscript_load_text_from_lzc(lua_State *L);
 
@@ -1177,6 +1178,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_cache_origin);
    lua_setglobal(L, "u6_cache_origin");
+
+   lua_pushcfunction(L, nscript_u6_view_centre);
+   lua_setglobal(L, "u6_view_centre");
 
    lua_pushcfunction(L, nscript_load_text_from_lzc);
    lua_setglobal(L, "load_text_from_lzc");
@@ -7503,6 +7507,20 @@ static int nscript_u6_view_centre_clear(lua_State *L)
 	Game::get_game()->get_map_window()->u6_centre_override(false);
 	U6ObjListBridge::get()->view_special_set(0);
 	return 0;
+}
+
+/***
+[U6 orig] plan 109i-35: the centre ds:2C56/2C58 (the selected actor, the telescope's view or the Wizard Eye's)
+@function u6_view_centre
+@treturn int x, y
+@within mapwindow
+ */
+static int nscript_u6_view_centre(lua_State *L)
+{
+	uint16 x, y;
+	Game::get_game()->get_map_window()->u6_effect_centre(x, y);
+	lua_pushinteger(L, x); lua_pushinteger(L, y);
+	return 2;
 }
 
 /***

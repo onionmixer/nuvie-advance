@@ -3532,12 +3532,15 @@ end
 g_hear_something_warned = false
 function egg_hatched(x, y, z, evil_spawned)
    if g_hear_something_warned == true or evil_spawned ~= true then return end
-   local player_loc = player_get_location()
-   local dir = u6_direction_from_pixels((y - player_loc.y) * 16 + 0x58, (x - player_loc.x) * 16 + 0x58)
+   -- [U6 orig] plan 109i-35: 0x36C93..0x36D16 take the direction and Shamino's distance (0x2AFFB) from the centre
+   -- [U6 orig] ds:2C56/2C58, not the leader (the telescope's view hatches eggs too); 0x146A9 subtracts the same
+   -- [U6 orig] reference byte 04CA/04CB the caller adds, so 0x58 on both sides gives the same direction
+   local cx, cy = u6_view_centre()
+   local dir = u6_direction_from_pixels((y - cy) * 16 + 0x58, (x - cx) * 16 + 0x58)
    if math.random(0, 3) ~= 0 then
       local shamino = Actor.get(3)
       if shamino ~= nil and shamino.in_party == true and shamino.alive == true
-         and math.max(math.abs(shamino.x - player_loc.x), math.abs(shamino.y - player_loc.y)) < 6 then
+         and math.max(math.abs(shamino.x - cx), math.abs(shamino.y - cy)) < 6 then
          print("Shamino says, \"I hear something to the "..(u6_dir_names[dir] or "nowhere").."!\"\n")
       end
    end
