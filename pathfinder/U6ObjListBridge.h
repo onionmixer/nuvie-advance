@@ -231,6 +231,8 @@ public:
     int gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int f17b2, int f17b4, int leader, const uint8_t *mf, bool *fail,
                         bool *danger = NULL);
     bool gather_update(U6ObjList::Mem &s, int z, int y, int x);
+    void copy_update(U6ObjList::Mem &s, int z, int y, int x);   // plan 109i-40b2 (see square_loaded_in)
+    Obj *gather_obj(const U6ObjList::Mem &s, int r);
     // [U6 orig] plan 109i-40b: the live switching / skiff exit's 0x1838C (0x183EA) as nuvie's own update in the middle of
     // the model's sequence (the model has the 0x274B5 prefix, nuvie not yet): no payload sync, no binding verify
     bool seq_update(U6ObjList::Mem *x, uint8_t *mf, void (*td)(void *, int), void *tc, int k, int cx, int cy, int cz, bool reset);
@@ -429,6 +431,9 @@ private:
     int cmd_r, cmd_qword, cmd_type, cmd_objw, cmd_owner, cmd_qty;
     int cmd_first, cmd_parent, cmd_state;                // cmd_move: 0x19C1A record / the source's parent and flags & 0x18 at begin
     bool square_loaded(int x, int y, int z);
+    bool square_loaded_in(const U6ObjList::Mem &s, int x, int y, int z);
+    // [U6 orig] plan 109i-40b2: the trial copy of a vehicle sequence reads / writes blocks in its gathering's update -
+    // its records' objects come from its own L / U / D events (in order; an explicit NULL is not looked up again)
     bool model_broken() const { return m->pred_fail || m->ub_events || m->uninit || m->hang; }
     bool model_deleted_since(size_t ev0, int r) const;
     std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record
@@ -491,6 +496,8 @@ private:
     // the save's 0x1838C, 0x14A6A / 0x14EDF)
     bool aboard_pending;
     bool seq_upd;                 // plan 109i-40b: inside seq_update
+    const U6ObjList::Mem *copy_mem;   // plan 109i-40b2: the trial copy whose own block events copy_ov holds
+    std::map<int, Obj *> copy_ov;
     std::vector<int> aboard_roster;
     bool aboard_out(U6ObjList::Mem &x, const std::vector<int> &roster, int z, int y, int lx, bool live, std::string &why);
     bool vehicle_aboard_model() const;

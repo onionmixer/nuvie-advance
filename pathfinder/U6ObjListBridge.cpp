@@ -61,7 +61,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -210,6 +210,8 @@ void U6ObjListBridge::bind_events()
     for(size_t e = 0; e < m->events.size(); e++)
     {
         const U6ObjList::Event &ev = m->events[e];
+        if(getenv("U6_OBJLIST_TRACE") && (ev.kind == 'L' || ev.kind == 'U'))
+            fprintf(stderr, "U6OBJLIST block %d %s: %d records\n", ev.blk, ev.kind == 'L' ? "read" : "written out", (int)ev.recs.size());
         if(ev.kind == 'L')
         {
             std::vector<Obj *> &objs = blk_objs[ev.blk];
@@ -1123,6 +1125,11 @@ bool U6ObjListBridge::model_items(std::vector<U6CanMoveTo::Item> &items, uint16 
 // elsewhere the original has no records in memory either
 bool U6ObjListBridge::square_loaded(int x, int y, int z)
 {
+    return square_loaded_in(*m, x, y, z);
+}
+
+bool U6ObjListBridge::square_loaded_in(const U6ObjList::Mem &s, int x, int y, int z)
+{
     int mask = z == 0 ? 0x3FF : 0xFF;
     for(int a = 0; a < 4; a++)
     {
@@ -1131,10 +1138,10 @@ bool U6ObjListBridge::square_loaded(int x, int y, int z)
         if(z == 0)
         {
             int blk = ((qx >> 7) & 7) + (((qy >> 7) & 7) << 3);
-            loaded = m->win_level == 0 && (m->slots[0] == blk || m->slots[1] == blk || m->slots[2] == blk || m->slots[3] == blk);
+            loaded = s.win_level == 0 && (s.slots[0] == blk || s.slots[1] == blk || s.slots[2] == blk || s.slots[3] == blk);
         }
         else
-            loaded = m->win_level == z;
+            loaded = s.win_level == z;
         if(!loaded)
             return false;
     }
@@ -2685,7 +2692,7 @@ int U6ObjListBridge::gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int
     if(danger) *danger = false;
     int z = s.level, mask = z == 0 ? 0x3FF : 0xFF;
     x &= mask; y &= mask;
-    if(!square_loaded(x, y, z))
+    if(!square_loaded_in(s, x, y, z))
         { *fail = true; return 0; }
     std::vector<U6CanMoveTo::Item> items;
     for(int r = s.first_at(z, y, x, &tf[0x800], &basetile[0]); r >= 0; r = s.next_at())
@@ -2699,7 +2706,7 @@ int U6ObjListBridge::gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int
         }
         else
         {
-            Obj *o = rec_obj[r];
+            Obj *o = gather_obj(s, r);
             if(!o && gather_made && r == *gather_made)
             {
                 // [U6 orig] plan 107c-2: the vehicle record 0x274B5 made has no nuvie object until the end - the model's
@@ -2727,6 +2734,43 @@ bool U6ObjListBridge::gather_update(U6ObjList::Mem &s, int z, int y, int x)
         if(s.events[e].kind == 'L' || s.events[e].kind == 'U')
             return false;
     return true;
+}
+
+/* [U6 orig] plan 109i-40b2: the trial copy's 0x1838C - the model's window / cache refresh on the copy; its block reads,
+ * write-outs and deletions give the copy's records their objects for the rest of the trial (one update per run: a block
+ * it reads is not resident in m either, so its objects are in blk_objs, in file ordinal order) */
+void U6ObjListBridge::copy_update(U6ObjList::Mem &s, int z, int y, int x)
+{
+    size_t e0 = s.events.size();
+    s.window(*this, z, y, x);
+    s.cache_refresh(z, y, x);
+    for(size_t e = e0; e < s.events.size(); e++)
+    {
+        const U6ObjList::Event &ev = s.events[e];
+        if(ev.kind == 'L')
+        {
+            std::map<int, std::vector<Obj *> >::iterator it = blk_objs.find(ev.blk);
+            for(size_t k = 0; k < ev.recs.size(); k++)
+                copy_ov[ev.recs[k]] = (it != blk_objs.end() && k < it->second.size()) ? it->second[k] : NULL;
+        }
+        else if(ev.kind == 'U')
+            for(size_t k = 0; k < ev.recs.size(); k++)
+                copy_ov[ev.recs[k]] = NULL;
+        else if(ev.kind == 'D' && !ev.recs.empty())
+            copy_ov[ev.recs[0]] = NULL;                  // [record, its type]
+    }
+    s.events.erase(s.events.begin() + e0, s.events.end());
+}
+
+Obj *U6ObjListBridge::gather_obj(const U6ObjList::Mem &s, int r)
+{
+    if(&s != m && &s == copy_mem)
+    {
+        std::map<int, Obj *>::const_iterator it = copy_ov.find(r);
+        if(it != copy_ov.end())
+            return it->second;
+    }
+    return rec_obj[r];
 }
 
 /* [U6 orig] plan 109i-40b: switching (0x2722E aboard) and the skiff exit (0x274B5(0) -> 0x2722E(skiff)) run 0x183B2(2)'s
@@ -3894,14 +3938,14 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     bool replay, fail, damage, blocks;
     // plan 109i-40b: the live sequence's update is nuvie's own 0x1838C (seq_update) with the model's own movement flags,
     // tile damage and 06E6 put back meanwhile; reset: the skiff exit's 0x2B1AC (0x2732F) comes right before it
-    bool native_update, reset;
+    bool native_update, reset, copy;
     uint8_t *mf_out; void (*td_out)(void *, int); void *tc_out; int k_out;
     int leader;
     uint16_t f17a3;
     uint8_t f033c;
     uint8_t mpts[0x100], dex[0x100], wt[0x100], bo[0x200];
     U6Facing::Facing *face_;
-    GatherRun() : b(0), s(0), draws(0), at(0), replay(false), fail(false), damage(false), blocks(false), native_update(false), reset(false),
+    GatherRun() : b(0), s(0), draws(0), at(0), replay(false), fail(false), damage(false), blocks(false), native_update(false), reset(false), copy(false),
                   mf_out(0), td_out(0), tc_out(0), k_out(0), leader(0), last_danger(false), f17a3(0),
                   f033c(0), face_(0) {}
     ~GatherRun() { delete face_; }
@@ -3962,6 +4006,8 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     void dismount(int) { fail = true; }                  // the engine dismounted the riders before (plan 108b)
     void update()
     {
+        if(copy)
+            { b->copy_update(*s, g.cz, g.cy, g.cx); return; }
         if(!native_update)
             { if(!b->gather_update(*s, g.cz, g.cy, g.cx)) blocks = true; return; }
         if(!b->seq_update(s, mf_out, td_out, tc_out, k_out, g.cx, g.cy, g.cz, reset))
@@ -4238,7 +4284,8 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
     gr.setup(this, x, vs, tf, basetile, &draws, live);
     uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
     x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr; x->dat06e6 = 1;
-    gr.native_update = live; gr.reset = live && target < 0;
+    gr.native_update = live; gr.reset = live && target < 0; gr.copy = !live;
+    copy_ov.clear(); copy_mem = live ? NULL : x;
     gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
     gather_made = &vs.left;
     int del = -1, c = -1;
@@ -4259,10 +4306,10 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
     }
     x->move_flags = mf0; x->tile_damage = td0; x->tile_damage_ctx = tc0; x->dat06e6 = k0;
     gather_made = NULL;
+    copy_ov.clear(); copy_mem = NULL;
     *made = vs.left; *boarded = del;
-    if(gr.blocks)
-        why = "vehicle: not translated: the gathering's window update (0x1838C) moves a block";
-    else if(gr.damage)
+    // plan 109i-40b2: blocks moving in the gathering's update are the copy's own (copy_update) or nuvie's (seq_update)
+    if(gr.damage)
         why = "vehicle: not translated: a party member walks or forms over a damaging square (0x12F9B)";
     else if(gr.fail)
         why = "vehicle: not translated: a rider, a non-party roster actor, a corpser or an unloaded square";
