@@ -78,7 +78,7 @@ class U6UseCode: public UseCode, public CallBack
  bool look_obj(Obj *obj, Actor *actor);
  bool pass_obj(Obj *obj, Actor *actor, uint16 x, uint16 y);
  bool search_obj(Obj *obj, Actor *actor);
- std::string u6_count_name(Obj *o); // [U6 orig] 0x2FED1 + 0x1D15C (plan 106; ds:049D shared, plan 109i-39)
+ std::string u6_count_name(Obj *o, int *count = NULL); // [U6 orig] 0x2FED1 (returns the count, 1 for an article) + 0x1D15C
  std::string u6_name(Obj *o);       // [U6 orig] 0x1D15C alone: the name with the current ds:049D (plan 109i-39)
  int u6_trap(Obj *obj, Actor *viewer = NULL, bool strict = false); // 0x31F33: -1 refused, 0 absent, 1 executed
  bool u6_object_damage(Obj *obj, int amount);   // [U6 orig] 0x2C2E5's ordinary object branch; true only on completion

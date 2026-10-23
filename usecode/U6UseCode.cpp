@@ -465,7 +465,7 @@ int U6UseCode::u6_search(Obj *obj, uint16 x, uint16 y)
  * whole quantity word as a signed "%d ", class 2 without flag 0x80 (a lit torch) its count byte (1 too), anything else
  * the tile's article; a printed number sets the plural flag (value != 1, ds:049D), which the name's '/' '\' sections
  * follow - an article leaves it as it was */
-std::string U6UseCode::u6_count_name(Obj *o)
+std::string U6UseCode::u6_count_name(Obj *o, int *count)
 {
     TileManager *tm = game->get_tile_manager();
     uint16 tile = obj_manager->get_obj_tile_num(o->obj_n) + o->frame_n;
@@ -478,11 +478,13 @@ std::string U6UseCode::u6_count_name(Obj *o)
         snprintf(b, sizeof(b), "%d ", n);
         out = b;
         MsgScroll::u6_number(n);
+        if(count) *count = n;
     }
     else
     {
         static const char *art[4] = { "", "a ", "an ", "the " };
         out = art[tm->u6_article(tile)];
+        if(count) *count = 1;                             // [U6 orig] 0x2FF2D: 2FED1 returns 1 with an article
     }
     out += tm->u6_look_text(tile, MsgScroll::u6_plural);
     return out;
@@ -3888,6 +3890,7 @@ bool U6UseCode::look_clock(Obj *obj, UseCodeEvent ev)
         scroll->display_string("\nThe time is ");
         scroll->display_string(clock->get_time_string());
         scroll->display_string("\n");
+        MsgScroll::u6_number(clock->get_minute()); // [U6 orig] 0x3092C..0x30988: "%d:%02d", the minutes last (plan 109i-39)
     }
     return(true);
 }

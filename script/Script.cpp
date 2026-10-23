@@ -405,6 +405,8 @@ static int nscript_u6_view_centre_clear(lua_State *L);
 static int nscript_u6_cache_origin(lua_State *L);
 static int nscript_u6_view_centre(lua_State *L);
 static int nscript_u6_text_number(lua_State *L);
+static int nscript_u6_look_count(lua_State *L);
+static int nscript_u6_look_weight(lua_State *L);
 
 static int nscript_load_text_from_lzc(lua_State *L);
 
@@ -1185,6 +1187,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_text_number);
    lua_setglobal(L, "u6_text_number");
+
+   lua_pushcfunction(L, nscript_u6_look_count);
+   lua_setglobal(L, "u6_look_count");
+
+   lua_pushcfunction(L, nscript_u6_look_weight);
+   lua_setglobal(L, "u6_look_weight");
 
    lua_pushcfunction(L, nscript_load_text_from_lzc);
    lua_setglobal(L, "load_text_from_lzc");
@@ -7524,6 +7532,40 @@ static int nscript_u6_text_number(lua_State *L)
 {
 	MsgScroll::u6_number((int)luaL_checkinteger(L, 1));
 	return 0;
+}
+
+/***
+[U6 orig] plan 109i-39: Look's 0x30527 / 0x3056C - the count ("%d ", which sets ds:049D) or article and the name as
+ds:049D then chooses it; returns the text and 0x2FED1's value (the count, 1 for an article)
+@function u6_look_count
+@tparam Obj obj
+@treturn string,int
+@within Object
+ */
+static int nscript_u6_look_count(lua_State *L)
+{
+	Obj *o = nscript_get_obj_from_args(L, 1);
+	if(o == NULL) return 0;
+	int n = 1;
+	std::string t = static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_count_name(o, &n);
+	lua_pushstring(L, t.c_str());
+	lua_pushinteger(L, n);
+	return 2;
+}
+
+/***
+[U6 orig] plan 109i-39: Look's weight 0x1D8B1 + 0x1D957 (own + contents, word sums) as a signed word
+@function u6_look_weight
+@tparam Obj obj
+@treturn int
+@within Object
+ */
+static int nscript_u6_look_weight(lua_State *L)
+{
+	Obj *o = nscript_get_obj_from_args(L, 1);
+	if(o == NULL) return 0;
+	lua_pushinteger(L, (sint16)(uint16)Game::get_game()->get_obj_manager()->u6_obj_weight_int(o, true));
+	return 1;
 }
 
 /***

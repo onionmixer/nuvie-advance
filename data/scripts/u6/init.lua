@@ -184,49 +184,48 @@ function run_script(script)
 end
 
 function look_obj(obj)
-   print("Thou dost see " .. obj.look_string);
-   local weight = obj.weight; --FIXME this could be a problem if we want to change Lua_number type to int. 
-   if weight ~= 0 then
-      if obj.qty > 1 and obj.stackable then
-         print(". They weigh");
-      else
+   -- [U6 orig] plan 109i-39: 0x30527..0x3064B - the count / article and name (0x2FED1, its value picks It / They), the
+   -- weight own + contents as a signed word shown when non-zero and below 255 (" %d.%d stones": quotient then
+   -- remainder, truncated), the damage (". It" without the weight, "," before an armour value, else " and") and the
+   -- armour (always " and can absorb"); every printed number sets ds:049D, whose '\\s' sections follow
+   local text, n = u6_look_count(obj)
+   print("Thou dost see " .. text);
+   local weight = u6_look_weight(obj)
+   local shown = weight ~= 0 and weight < 255
+   if shown then
+      if n == 1 then
          print(". It weighs");
+      else
+         print(". They weigh");
       end
-      
-      print(string.format(" %.1f", weight).." stones");
+      local q = weight >= 0 and math.floor(weight / 10) or -math.floor(-weight / 10)
+      local r = weight - q * 10
+      print(string.format(" %d.%d stones", q, r));
+      u6_text_number(q) u6_text_number(r)
+   end
+
+   local dmg = weapon_dmg_tbl[obj.obj_n] or 0
+   local ac = armour_tbl[obj.obj_n] or 0
+   if dmg > 0 then
+      if not shown then
+         print(". It")
+      elseif ac ~= 0 then
+         print(",")
+      else
+         print(" and")
+      end
+      u6_text_number(dmg)
+      print(" can do "..dmg.." point"..(dmg ~= 1 and "s" or "").." of damage")
+   end
+   if ac > 0 then
+      u6_text_number(ac)
+      print(" and can absorb "..ac.." point"..(ac ~= 1 and "s" or "").." of damage")
    end
 
    --FIXME usecode look description should be lua code.
    if usecode_look(obj) then
       print("\n")
       return false
-   end
-   
-   local dmg = weapon_dmg_tbl[obj.obj_n];
-   if dmg ~= nil then
-      if weight ~= 0 then
-         print(" and")
-      else
-         print(". It")
-      end
-      
-      print(" can do "..dmg.." point")
-      if dmg > 1 then print("s") end
-      print(" of damage")
-
-   end
-   
-   local ac = armour_tbl[obj.obj_n]
-   if ac ~= nil then
-      if weight ~= 0 or dmg ~= 0 then
-         print(" and")
-      else
-         print(". It")
-      end
-      
-      print(" can absorb "..ac.." point")
-      if ac > 1 then print("s") end
-      print(" of damage")
    end
    
    print(".\n");

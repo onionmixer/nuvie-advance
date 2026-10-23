@@ -33,6 +33,7 @@
 #include "Script.h"
 #include "ConverseInterpret.h"
 #include "ConverseSpeech.h"
+#include "MsgScroll.h"
 
 //#define CONVERSE_DEBUG
 
@@ -298,6 +299,7 @@ string ConverseInterpret::get_formatted_text(const char *c_str)
     string output;
     const uint32 len = strlen(c_str);
     uint32 last_value = 0;
+    const bool u6 = Game::get_game()->get_game_type() == NUVIE_GAME_U6;
 
     while(i < len)
     {
@@ -327,6 +329,8 @@ string ConverseInterpret::get_formatted_text(const char *c_str)
                            && isdigit(symbol[1]))
                      {
                       last_value = converse->get_var(strtol(&symbol[1], NULL, 10));
+                      if(u6)
+                        MsgScroll::u6_number((int)last_value); // [U6 orig] 0x17B3A..0x17B4C: '#' sets ds:049D (plan 109i-39)
                       snprintf(intval, 16, "%u", last_value);
 
                       output.append((char *)intval);
@@ -355,16 +359,20 @@ string ConverseInterpret::get_formatted_text(const char *c_str)
          case '/' : // singular
          case '\\' : // plural
          {
+                   // [U6 orig] plan 109i-39: the outputter 0x17A13 (DPRINT 0x202C9) - '/' letters print when ds:049D is 0,
+                   // '\\' letters when it is not; letters are A-Z and a-z (DS3117 & 0xC); the whole section is copied
+                   bool plural = u6 ? MsgScroll::u6_plural : last_value != 1;
                    bool show = false;
-                   if ((last_value == 1 && c_str[i] == '/') ||
-                       (last_value != 1 && c_str[i] == '\\')) show = true;
+                   if ((!plural && c_str[i] == '/') ||
+                       (plural && c_str[i] == '\\')) show = true;
                    ++i;
                    unsigned int count = 0;
                    while (i+count < len &&
-                          c_str[i+count] >= 'a' && c_str[i+count] <= 'z')
+                          ((c_str[i+count] >= 'a' && c_str[i+count] <= 'z')
+                           || (u6 && c_str[i+count] >= 'A' && c_str[i+count] <= 'Z')))
                      // NOTE: the above check might not work for non-english
                      count++;
-                   if (show) output.append(count,c_str[i]);
+                   if (show) output.append(u6 ? std::string(&c_str[i], count) : std::string(count,c_str[i]));
                    i += count;
                    break;
          }
