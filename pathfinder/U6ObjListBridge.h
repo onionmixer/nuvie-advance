@@ -107,6 +107,20 @@ public:
     // false when a record cannot be matched to an engine object
     bool model_items(std::vector<U6CanMoveTo::Item> &items, uint16 x, uint16 y, uint8 z, bool others);
     int cannon_aim(Obj *source, uint16 *x, uint16 *y, uint8 *z); // -1 refused, 0 inactive, 1 range-clipped target
+    // [U6 orig] plan 109i-38: 0x2BB2F's result for the last cannon_aim - reached (1), the last tile that passed
+    // (ds:EBFE/EC00) and the step direction (ds:1D02/1D06 of the frame)
+    struct CannonPlan { bool valid, reached; uint16 last_x, last_y; int dx, dy; uint8 z; };
+    CannonPlan cannon_plan = { false, false, 0, 0, 0, 0, 0 };
+    int cannon_target(unsigned gen, uint16 x, uint16 y, uint8 z); // 0x19C1A + 0x1B687 == 0: the record, -1 none, -2 refused
+    struct ModelFootprintHost : U6ExplosionFootprint::Host {
+        U6ObjListBridge *b; U6ObjList::Mem *m; uint8 z; int count;
+        ModelFootprintHost(U6ObjListBridge *bridge, U6ObjList::Mem *mem, uint8 level) : b(bridge), m(mem), z(level), count(0) {}
+        bool terrain(int x, int y, uint8 &flags) override;
+        bool first(int x, int y, int &r) override;
+        bool next(int &r) override;
+        bool item(int r, uint16 &word, uint8 &movement, uint8 &flags) override;
+    };
+    static int cannon_random();                                   // 0x3B8F9(0x3C, 1): 1..60
     bool volcano_turn(unsigned generation); // 13392: request before the actor loop
     bool volcano_update(unsigned generation); // 1312A: selected record; eruption remains unsupported
     bool explosion_source(unsigned generation,Obj *source,uint16 &x,uint16 &y,uint8 &z); // 333BB top owner, then 1AC65

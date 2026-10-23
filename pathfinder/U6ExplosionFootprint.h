@@ -41,6 +41,40 @@ inline bool cell(Host &h,int x,int y,uint8_t *bits,State &s,int *append,bool &bl
 	}
 	return true;
 }
+// [U6 orig] plan 109i-38: 0x2BB2F -> 37CBD(flags 0, one path) from (fx,fy) to (tx,ty) within range (DS196C).
+// end = the last tile entered (the caller's x/y on return), last = ds:EBFE/EC00 (the last tile that passed, the start
+// at first: 37D07/37D11), reached = end is the requested tile; the shared EC1E list gets the path's actors (numeric
+// order, at most 63) and a new sentinel, its tail kept. The EC9E re-target (2B8E1) is not made.
+struct Line { bool reached; uint16_t end_x,end_y; };
+inline bool line(Host &h,uint16_t fx,uint16_t fy,uint16_t tx,uint16_t ty,int range,const uint8_t *range_tbl,Line &out,
+                 State &shared)
+{
+	State s=shared;s.last_x=fx;s.last_y=fy;
+	uint8_t bits[32]={0};
+	int px=fx*16+8,py=fy*16+8,x=fx,y=fy;
+	int a=(tx-fx)*16,b=(ty-fy)*16;
+	int xlo=a<0?-1:1,xhi=xlo,ylo=0,yhi=b<0?-1:1;
+	int major=a<0?-a:a,minor=b<0?-b:b;
+	if(major<minor) { int t=major;major=minor;minor=t;ylo=yhi;xhi=xlo;xlo=0; }
+	int error=2*minor-major,lo=2*minor,hi=2*(minor-major);
+	for(int step=0;step<major;++step) {
+		bool high=error>=0;error+=high?hi:lo;px+=high?xhi:xlo;py+=high?yhi:ylo;
+		int nx=px>>4,ny=py>>4;if(nx==x && ny==y) continue;
+		int ax=nx-fx,ay=ny-fy;if(ax<0) ax=-ax;if(ay<0) ay=-ay;
+		if(!(ax<8 && ay<8 && range_tbl[ax*8+ay]<=range)) break;
+		x=nx;y=ny;uint8_t flags=0;
+		if(!h.terrain(nx,ny,flags)) return false;
+		bool blocked=true;
+		if((ax<2 && ay<2 && (flags&8)) || !(flags&0x20))
+			if(!cell(h,nx,ny,bits,s,NULL,blocked)) return false;
+		if(blocked) break;
+		s.last_x=(uint16_t)nx;s.last_y=(uint16_t)ny;
+	}
+	int n=0;for(int r=0;r<256 && n<63;++r) if(bits[r>>3]&(1u<<(r&7))) s.hits[n++]=(int16_t)r;
+	s.hits[n]=-1;
+	out.end_x=(uint16_t)x;out.end_y=(uint16_t)y;out.reached=x==tx && y==ty;
+	shared=s;return true;
+}
 inline bool run(Host &h,uint16_t cx,uint16_t cy,State &out)
 {
 	struct Ray { int px,py,x,y,major,minor,xlo,xhi,ylo,yhi,error,lo,hi; } rays[16];

@@ -23,6 +23,7 @@
 #include "MsgScroll.h"
 #include "Player.h"
 #include "U6ObjListBridge.h"
+#include "U6UseCode.h"
 
 #include <cassert>
 
@@ -109,7 +110,9 @@ void Effect::add_anim(NuvieAnim *anim)
  *                                 -1=use cannon frame
  */
 CannonballEffect::CannonballEffect(Obj *src_obj, sint8 direction, const MapCoord *planned_target)
-                                   : anim(NULL), target_loc(), u6_guarded(false), u6_active(false), u6_generation(0)
+                                   : anim(NULL), target_loc(), u6_guarded(false), u6_active(false), u6_generation(0),
+                                     u6_plan(false), u6_state(0), u6_reached(false), u6_last_x(0), u6_last_y(0),
+                                     u6_exp_x(0), u6_exp_y(0), u6_dx(0), u6_dy(0), u6_z(0)
 {
     u6_guarded=game->get_game_type()==NUVIE_GAME_U6;
     if(u6_guarded)
@@ -128,6 +131,13 @@ CannonballEffect::CannonballEffect(Obj *src_obj, sint8 direction, const MapCoord
     if(u6_guarded && direction==-1 && planned_target)
     {
         target_loc=*planned_target;
+        const U6ObjListBridge::CannonPlan &p=U6ObjListBridge::get()->cannon_plan;
+        if(u6_active && p.valid)
+        {
+            u6_plan=true; u6_reached=p.reached; u6_last_x=p.last_x; u6_last_y=p.last_y;
+            u6_dx=p.dx; u6_dy=p.dy; u6_z=p.z;
+            U6ObjListBridge::get()->cannon_plan.valid=false;
+        }
         start_anim();
         return;
     }
@@ -188,9 +198,44 @@ void CannonballEffect::start_anim()
     this->pause_anims();
     this->pause_user();
 
+    // [U6 orig] plan 109i-38: the active shot's flight is display only (0x2BB2F decided where it ends); the hit flags
+    // stay so that every way the toss stops (an actor on a blocked square stops it whatever the flags) sends a message
     anim = new TossAnim(game->get_tile_manager()->get_tile(399),
                         obj_loc, target_loc, CANNON_SPEED, TOSS_TO_BLOCKING|TOSS_TO_ACTOR|TOSS_TO_OBJECT);
     add_anim(anim);
+}
+
+/* [U6 orig] plan 109i-38: 0x3319E..0x331E6 - the first record of the final tile (ds:EBFE/EC00), if its type is stack
+ * class 0, takes 0x2C2E5(random(1, 60)): an actor through actor_hit (no message), an object through the 0x2C2E5
+ * object branch (the vine 0x16E branch is not ported: refused); then the Use completes. */
+void CannonballEffect::u6_finish(uint16 x, uint16 y)
+{
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    int r=b->cannon_target(u6_generation,x,y,u6_z);
+    if(r==-2) { refuse(); return; }
+    if(getenv("U6_SELFTEST")) fprintf(stderr,"SELFTEST CANNON final=%u,%u,%u record=%d exploded=%d\n",x,y,u6_z,r,u6_reached?0:1);
+    if(r>=0)
+    {
+        int n=U6ObjListBridge::cannon_random();
+        bool good=false;
+        if(getenv("U6_SELFTEST")) fprintf(stderr,"SELFTEST CANNON hit record=%d damage=%d\n",r,n);
+        if(r<0x100)
+            good=Game::get_game()->get_script()->call_actor_hit(game->get_actor_manager()->get_actor((uint8)r),(uint8)n,false);
+        else
+        {
+            Obj *o=b->record_obj(r);
+            if(o && o->obj_n!=0x16E)
+                good=static_cast<U6UseCode *>(game->get_usecode())->u6_object_damage(o,n);
+            else if(o)
+                b->stop("cannon: the vine's 0x2C2E5 branch is not ported");
+        }
+        if(is_defunct()) return;
+        if(!good || !u6_call_valid()) { refuse(); return; }
+    }
+    this->release_pauses();
+    if(getenv("U6_SELFTEST")) fprintf(stderr,"SELFTEST CANNON normal-complete\n");
+    usecode->message_obj(obj, MESG_EFFECT_COMPLETE, this);
+    delete_self();
 }
 
 
@@ -201,6 +246,34 @@ uint16 CannonballEffect::callback(uint16 msg, CallBack *caller, void *msg_data)
     {
         if(is_defunct() || caller!=anim) return 0;
         if(!u6_call_valid()) { refuse(); return 0; }
+    }
+    if(u6_plan)
+    {
+        if(msg!=MESG_ANIM_DONE && msg!=MESG_ANIM_HIT && msg!=MESG_ANIM_HIT_WORLD) return 0;
+        if(u6_state==0)
+        {
+            if(msg!=MESG_ANIM_DONE) anim->stop();
+            anim=NULL;
+            if(u6_reached) { u6_finish(u6_last_x,u6_last_y); return 0; }
+            // [U6 orig] 0x3317B..0x33199: the last passed tile + the step, then 0x38962 there
+            u6_exp_x=(uint16)(u6_last_x+u6_dx); u6_exp_y=(uint16)(u6_last_y+u6_dy);
+            U6ObjListBridge *b=U6ObjListBridge::get();
+            if(!b->explosion_footprint(u6_generation,u6_exp_x,u6_exp_y,u6_z,u6_exp_plan)) { refuse(); return 0; }
+            vector<MapCoord> t;
+            for(int i=0;i<16;i++) t.push_back(MapCoord(u6_exp_plan.x[i],u6_exp_plan.y[i],u6_z));
+            MapCoord c(u6_exp_x,u6_exp_y,u6_z);
+            anim=new ProjectileAnim(EXP_EFFECT_TILE_NUM,&c,t,3,true); // EXP_EFFECT_SPEED
+            add_anim(anim);
+            u6_state=1;
+            return 0;
+        }
+        if(msg!=MESG_ANIM_DONE) return 0;                  // the explosion's display hits are not 0x38962's list
+        anim=NULL;
+        U6ExplosionFootprint::State cur;
+        if(!U6ObjListBridge::get()->explosion_footprint(u6_generation,u6_exp_x,u6_exp_y,u6_z,cur,&u6_exp_plan))
+            { refuse(); return 0; }
+        u6_finish(cur.last_x,cur.last_y);                  // 0x38962 left ds:EBFE/EC00 at ray 0's last passed tile
+        return 0;
     }
     bool stop_effect = false;
     Actor *hit_actor = NULL;

@@ -7,6 +7,7 @@
 #include "ObjManager.h"
 #include "AnimManager.h"
 #include "U6FadeRandom.h"
+#include "U6ExplosionFootprint.h"
 
 //class Actor;
 class EffectManager;
@@ -97,10 +98,15 @@ class CannonballEffect : public Effect, public U6CheckedWait
     MapCoord target_loc; // where cannonball will hit
     bool u6_guarded, u6_active;
     unsigned u6_generation;
+    // [U6 orig] plan 109i-38: the active shot follows 0x3316F..0x331E6 - flight, the explosion when 0x2BB2F stopped
+    // short (0x38962 at the last passed tile + the step), then one hit on the final tile's first record
+    bool u6_plan; int u6_state; bool u6_reached; uint16 u6_last_x, u6_last_y, u6_exp_x, u6_exp_y; int u6_dx, u6_dy; uint8 u6_z;
+    U6ExplosionFootprint::State u6_exp_plan;
 
     void start_anim();
     bool u6_call_valid() const;
     void refuse();
+    void u6_finish(uint16 x, uint16 y);
 
 public:
     CannonballEffect(Obj *src_obj, sint8 direction = -1, const MapCoord *planned_target = NULL);

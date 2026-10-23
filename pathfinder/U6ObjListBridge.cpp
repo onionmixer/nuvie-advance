@@ -1013,17 +1013,75 @@ int U6ObjListBridge::cannon_aim(Obj *source, uint16 *x, uint16 *y, uint8 *z)
     if(!U6CannonAim::aim(host,trial->objw[r],trial->X(r),trial->Y(r),trial->level,aim)
        || trial->uninit!=m->uninit || !supported(aim.x,aim.y))
         return refuse("cannon aim: query / requested target outside supported map");
-    uint16 stop_x=0,stop_y=0;
-    g->get_game_map()->u6_los_range_check(source->x,source->y,aim.x,aim.y,aim.z,5,&stop_x,&stop_y);
+    // [U6 orig] plan 109i-38: 0x2BB2F(0x18F, 5, &y, &x, source) on the model - 37CBD flags 0, range 5 (DS196C)
+    cannon_plan.valid=false;
+    for(int a=-6;a<=6;++a) for(int b2=-6;b2<=6;++b2)
+        if(!supported(source->x+a,source->y+b2)) return refuse("cannon aim: the path box leaves the loaded map");
+    static const uint8 range_tbl[64]={0,1,2,3,4,5,6,7, 1,1,2,3,4,5,6,7, 2,2,2,3,4,5,6,7, 3,3,3,4,5,6,7,7,
+                                      4,4,4,5,6,7,7,8, 5,5,5,6,7,7,8,8, 6,6,6,7,7,8,8,8, 7,7,7,7,8,8,8,8};
+    U6ExplosionFootprint::Line path;
+    U6ExplosionFootprint::State shared=explosion_state;
+    {
+        ModelFootprintHost lh(this,trial.get(),(uint8)aim.z);
+        if(!U6ExplosionFootprint::line(lh,source->x,source->y,aim.x,aim.y,5,range_tbl,path,shared) || model_broken()
+           || trial->uninit!=m->uninit || trial->pred_fail || trial->ub_events || trial->hang)
+            return refuse("cannon aim: path query / binding / tile differs");
+    }
+    uint16 stop_x=path.end_x,stop_y=path.end_y,pass_x=shared.last_x,pass_y=shared.last_y;
+    bool reached=path.reached;
     if(!shadow || gen!=model_generation || effects_frame_refused()) { effects_note_refused(); return -1; }
     if(!supported(stop_x,stop_y) || (stop_x==source->x && stop_y==source->y))
         return refuse("cannon aim: invalid / zero-distance clipped target");
     // No display/input callbacks in this prefix; commit the original query scratch only after validation.
     *m=*trial;
+    std::copy(shared.hits,shared.hits+64,explosion_state.hits);                               // EC1E: the path's actors
+    explosion_state.last_x=shared.last_x; explosion_state.last_y=shared.last_y;              // ds:EBFE/EC00
     *x=stop_x;*y=stop_y;*z=(uint8)aim.z;
-    if(getenv("U6_SELFTEST")) fprintf(stderr,"SELFTEST CANNON aim source=%u,%u,%u request=%u,%u,%u clip=%u,%u,%u steps=%u\n",
-        source->x,source->y,source->z,aim.x,aim.y,aim.z,stop_x,stop_y,*z,aim.distance);
+    {
+        int frame=(m->objw[r]>>10)&0x3F;
+        cannon_plan.valid=true;cannon_plan.reached=reached;cannon_plan.last_x=pass_x;cannon_plan.last_y=pass_y;
+        cannon_plan.dx=U6CannonAim::signed_byte(U6CannonAim::direction_x[frame]);
+        cannon_plan.dy=U6CannonAim::signed_byte(U6CannonAim::direction_y[frame]);
+        cannon_plan.z=(uint8)aim.z;
+    }
+    if(getenv("U6_SELFTEST")) fprintf(stderr,"SELFTEST CANNON aim source=%u,%u,%u request=%u,%u,%u clip=%u,%u,%u steps=%u reached=%d pass=%u,%u\n",
+        source->x,source->y,source->z,aim.x,aim.y,aim.z,stop_x,stop_y,*z,aim.distance,reached?1:0,pass_x,pass_y);
     return 1;
+}
+
+/* [U6 orig] plan 109i-38: 0x3319E..0x331C9 - the first record at the cannon's final tile (0x19C1A, ds:2C5A) when its
+ * type (no frame) is stack class 0 (0x1B687); the binding is checked as in the aim's query. */
+int U6ObjListBridge::cannon_target(unsigned gen, uint16 x, uint16 y, uint8 z)
+{
+    if(effects_frame_refused() || !shadow || gen!=model_generation) { effects_note_refused(); return -2; }
+    auto refuse=[&](const char *why)->int { stop(why); effects_note_refused(); return -2; };
+    if(cmd_on || !txns.empty()) return refuse("cannon target: inside another operation");
+    int limit=z==0 ? 0x400 : 0x100;
+    if(x>=limit || y>=limit || !square_loaded(x,y,z) || m->level!=z) return refuse("cannon target: outside the loaded map / level");
+    sync_payload();
+    int r=m->first_at(z,y,x,&tf[0x800],&basetile[0]);
+    if(model_broken()) return refuse("cannon target: model query");
+    if(r<0) return -1;
+    if(r<0x100)
+    {
+        Actor *a=Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+        if(!a || u6_objw_actor(a)!=m->objw[r] || a->get_x()!=m->X(r) || a->get_y()!=m->Y(r) || a->get_z()!=m->Z(r))
+            return refuse("cannon target: actor binding differs");
+    }
+    else
+    {
+        Obj *o=record_obj(r);
+        if(!o || obj_record(o)!=r || destroyed_bound.count(o) || !o->is_on_map() || u6_objw(o)!=m->objw[r]
+           || o->x!=m->X(r) || o->y!=m->Y(r) || o->z!=m->Z(r))
+            return refuse("cannon target: object binding differs");
+    }
+    if(U6ObjList::Mem::stack_class(m->objw[r]&0x3FF)!=0) return -1;
+    return r;
+}
+
+int U6ObjListBridge::cannon_random()
+{
+    return 1 + NUVIE_RAND() % 60;   // 0x3B8F9(0x3C, 1): unsigned min..max, as FaceCallbacks::random
 }
 
 bool U6ObjListBridge::model_items(std::vector<U6CanMoveTo::Item> &items, uint16 x, uint16 y, uint8 z, bool others)
@@ -6022,6 +6080,36 @@ bool U6ObjListBridge::volcano_update(unsigned gen)
     return true;
 }
 
+// [U6 orig] 37CBD's terrain / record queries on the shadow model (first_at / next_at), the bindings checked
+bool U6ObjListBridge::ModelFootprintHost::terrain(int x,int y,uint8 &flags)
+{
+    Map *map=Game::get_game()->get_game_map();uint8 *tiles=map->get_map_data(z);
+    if(!tiles || !b->square_loaded(x,y,z)) return false;
+    flags=b->tf[0x800+tiles[y*map->get_width(z)+x]];return true;
+}
+bool U6ObjListBridge::ModelFootprintHost::first(int x,int y,int &r)
+{
+    count=0;r=m->first_at(z,y,x,&b->tf[0x800],&b->basetile[0]);return true;
+}
+bool U6ObjListBridge::ModelFootprintHost::next(int &r) { r=m->next_at();return true; }
+bool U6ObjListBridge::ModelFootprintHost::item(int r,uint16 &word,uint8 &movement,uint8 &flags)
+{
+    if(++count>U6ObjList::N || r<0 || r>=U6ObjList::N) return false;
+    word=m->objw[r];movement=0;
+    if(r<0x100) {
+        Actor *a=Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+        if(!a || u6_objw_actor(a)!=word || a->get_x()!=m->X(r) || a->get_y()!=m->Y(r) || a->get_z()!=m->Z(r)) return false;
+        movement=a->get_movement_flags();
+    } else {
+        Obj *o=b->record_obj(r);
+        if(!o || b->obj_record(o)!=r || b->destroyed_bound.count(o) || !o->is_on_map() || u6_objw(o)!=word
+           || o->x!=m->X(r) || o->y!=m->Y(r) || o->z!=m->Z(r)) return false;
+    }
+    uint16 tile=(uint16)(b->basetile[word&0x3FF]+(word>>10)-m->dat0658);
+    if(tile>=0x800) return false;
+    flags=b->tf[0x800+tile];return true;
+}
+
 // [U6 orig] 38962/37CBD logical footprint. Visual preflight is read-only; commit repeats real queries after the wait.
 bool U6ObjListBridge::explosion_footprint(unsigned gen,uint16 x,uint16 y,uint8 z,U6ExplosionFootprint::State &out,
                                         const U6ExplosionFootprint::State *expected)
@@ -6038,35 +6126,7 @@ bool U6ObjListBridge::explosion_footprint(unsigned gen,uint16 x,uint16 y,uint8 z
     sync_payload();
     std::unique_ptr<U6ObjList::Mem> copy(expected?NULL:new U6ObjList::Mem(*m));
     U6ObjList::Mem *state=expected?m:copy.get();
-    struct Host : U6ExplosionFootprint::Host {
-        U6ObjListBridge *b;U6ObjList::Mem *m;uint8 z;int count;
-        Host(U6ObjListBridge *bridge,U6ObjList::Mem *mem,uint8 level):b(bridge),m(mem),z(level),count(0) {}
-        bool terrain(int x,int y,uint8 &flags) override {
-            Map *map=Game::get_game()->get_game_map();uint8 *tiles=map->get_map_data(z);
-            if(!tiles || !b->square_loaded(x,y,z)) return false;
-            flags=b->tf[0x800+tiles[y*map->get_width(z)+x]];return true;
-        }
-        bool first(int x,int y,int &r) override {
-            count=0;r=m->first_at(z,y,x,&b->tf[0x800],&b->basetile[0]);return true;
-        }
-        bool next(int &r) override { r=m->next_at();return true; }
-        bool item(int r,uint16 &word,uint8 &movement,uint8 &flags) override {
-            if(++count>U6ObjList::N || r<0 || r>=U6ObjList::N) return false;
-            word=m->objw[r];movement=0;
-            if(r<0x100) {
-                Actor *a=Game::get_game()->get_actor_manager()->get_actor((uint8)r);
-                if(!a || u6_objw_actor(a)!=word || a->get_x()!=m->X(r) || a->get_y()!=m->Y(r) || a->get_z()!=m->Z(r)) return false;
-                movement=a->get_movement_flags();
-            } else {
-                Obj *o=b->record_obj(r);
-                if(!o || b->obj_record(o)!=r || b->destroyed_bound.count(o) || !o->is_on_map() || u6_objw(o)!=word
-                   || o->x!=m->X(r) || o->y!=m->Y(r) || o->z!=m->Z(r)) return false;
-            }
-            uint16 tile=(uint16)(b->basetile[word&0x3FF]+(word>>10)-m->dat0658);
-            if(tile>=0x800) return false;
-            flags=b->tf[0x800+tile];return true;
-        }
-    } host(this,state,z);
+    U6ObjListBridge::ModelFootprintHost host(this,state,z);
     U6ExplosionFootprint::State result=explosion_state;
     if(!U6ExplosionFootprint::run(host,x,y,result) || state->uninit || state->pred_fail || state->ub_events || state->hang)
         return fail("explosion footprint: query / binding / tile differs");
