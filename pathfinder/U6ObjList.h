@@ -1241,6 +1241,7 @@ public:
             cleanup(z, bbca + 0x14, bbc8 + 0x14);
             prev_cache[0] = bbc8; prev_cache[1] = bbca; prev_cache[2] = z;
         }
+        dat17b0 = 1;   // [U6 orig] 0x18361: every 0x18146 asks for a map redraw, also with the origin unchanged (plan 109i-36)
     }
 
     int chain(std::vector<int> &out) const

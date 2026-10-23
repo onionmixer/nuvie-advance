@@ -269,6 +269,8 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint8 z)
         { stop("an update ran inside a command (event loop pumped during the landing)"); return; }
     model_del_actors.clear(); model_del_objs.clear(); model_del_bodies.clear();
     upd_x = x; upd_y = y; upd_z = z;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST leader update %d,%d,%d\n", x, y, z);
     m->level = z;
     m->window(*this, z, y, x);
     m->cache_refresh(z, y, x);

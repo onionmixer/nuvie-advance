@@ -626,8 +626,13 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
     }
 
     // update world around player
-    actor_manager->updateActors(x, y, z);
-    obj_manager->update(x, y, z); // remove temporary objs, hatch eggs
+    // [U6 orig] plan 109i-36: a step failing the passability test (ds:17AE) returns from 0x2787E (0x27AC9..0x27D64)
+    // before its 0x1838C - no window / cache refresh, no 17B0
+    if(game_type != NUVIE_GAME_U6 || !u6_walk_blocked)
+    {
+      actor_manager->updateActors(x, y, z);
+      obj_manager->update(x, y, z); // remove temporary objs, hatch eggs
+    }
     clock->inc_move_counter(); // doesn't update time
     actor_manager->startActors(); // end player turn
 }
