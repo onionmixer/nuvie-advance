@@ -635,7 +635,11 @@ void Party::u6_formation_after_teleport()
     defer_removing_dead_members = true;
     if(!is_in_combat_mode())
         for(int i = 0; i < 5; i++)
+        {
             pathfinder->u6_follow(true, false);
+            if(pathfinder->u6_follow_refused)
+                break; // plan 109i-34: a refused corpser escape hit ends the formation passes
+        }
     defer_removing_dead_members = false;
     for(int p=get_party_size()-1; p>=0;p--)
     {

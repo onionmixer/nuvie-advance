@@ -53,6 +53,9 @@ struct Env
     /* [U6 orig] plan 107c-2: the original reads every square and word from the records each time; a caller whose
      * apply_move can change more than the square (a horse's facing moves its head) refreshes the member here. */
     virtual void refresh(int member, Member &m) { (void)member; (void)m; }
+    /* plan 109i-34: nuvie's shadow refused a step of the participation test (the corpser escape's hit) - the run
+     * ends there, before the member's member_done and every later member or pass (no original counterpart) */
+    virtual bool aborted() { return false; }
 };
 
 /* Formation target of participant idx (0x26F03:44-47). */
@@ -112,7 +115,10 @@ inline std::vector<Move> run(std::vector<Member> &members, uint8_t dir4, bool te
             int idx = (int)lst.size();
             int16_t tx, ty;
             target(members[0], dir4, idx, tx, ty);
-            if(!env.eligible(p, pass, m))
+            bool in = env.eligible(p, pass, m);
+            if(env.aborted())
+                return moves;
+            if(!in)
                 continue;
             lst.push_back(p);
             int at = contact(members, lst, idx, m.x, m.y);

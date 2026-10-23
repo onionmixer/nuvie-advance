@@ -1543,7 +1543,17 @@ bool Script::call_actor_corpser_regurgitation(Actor *actor)
 {
    lua_getglobal(L, "actor_corpser_regurgitation");
    nscript_new_actor_var(L, actor->get_actor_num());
-   return call_function("actor_corpser_regurgitation", 1, 0);
+   // plan 109i-34: U6 reads the result - false is a refused hit (actor_hit), nil / anything else carries on
+   const bool checked = gametype == NUVIE_GAME_U6;
+   if(call_function("actor_corpser_regurgitation", 1, checked ? 1 : 0) == false)
+      return false;
+   if(checked)
+   {
+      bool good = !lua_isboolean(L, -1) || lua_toboolean(L, -1) != 0;
+      lua_pop(L, 1);
+      return good;
+   }
+   return true;
 }
 
 bool Script::call_actor_subtract_movement_points(Actor *actor, uint8 points)

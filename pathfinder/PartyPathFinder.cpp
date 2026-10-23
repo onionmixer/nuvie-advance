@@ -514,6 +514,8 @@ struct NuvieFormationEnv : public U6Formation::Env
     Map *map;
     Script *script;
     bool moved_any;
+    bool abort = false;
+    bool aborted() { return abort; }
 
     bool can_move_to(int member, int16_t x, int16_t y)
     {
@@ -550,8 +552,9 @@ struct NuvieFormationEnv : public U6Formation::Env
         Actor *m = actors[member];
         if(m->get_location().z != level || m->get_worktype() != WORKTYPE_U6_IN_PARTY)
             return false;
-        if(((U6Actor *)m)->get_corpser_flag() && corpser_checks)
-            script->call_actor_corpser_regurgitation(m);
+        // plan 109i-34: a refused hit of the escape roll (actor_hit false) ends the formation here
+        if(((U6Actor *)m)->get_corpser_flag() && corpser_checks && !script->call_actor_corpser_regurgitation(m))
+            { abort = true; return false; }
         if(!m->is_alive() || m->is_sleeping() || m->is_paralyzed() || ((U6Actor *)m)->get_corpser_flag())
             return false;
         saved_mpts[member] = m->get_moves_left();
@@ -576,6 +579,7 @@ struct NuvieFormationEnv : public U6Formation::Env
 bool PartyPathFinder::u6_follow(bool teleport, bool deduct_mpts, bool corpser_checks)
 {
     sint8 leader_num = get_leader();
+    u6_follow_refused = false;
     if(leader_num < 0)
         return false;
     Actor *leader = get_member(leader_num).actor;
@@ -622,7 +626,10 @@ bool PartyPathFinder::u6_follow(bool teleport, bool deduct_mpts, bool corpser_ch
     }
 
     U6Formation::run(members, dir4, teleport, env);
-    return env.moved_any;
+    u6_follow_refused = env.abort;
+    if(env.abort && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST formation: a refused corpser escape hit ended the run\n");
+    return env.moved_any && !env.abort;
 }
 
 /* Use a better pathfinder to search for the leader. */
