@@ -153,6 +153,7 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
     basetile.resize(1024);
     for(int i = 0; i < 1024; i++)
         basetile[i] = bt_raw[2 * i] | bt_raw[2 * i + 1] << 8;
+    view_init();
     delete m;
     m = new U6ObjList::Mem();
     m->set_tables(&tf[0], &tf[0x800], &basetile[0]);
@@ -268,6 +269,12 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint8 z)
     m->level = z;
     m->window(*this, z, y, x);
     m->cache_refresh(z, y, x);
+    if(!view_ds.empty())
+    {
+        // [U6 orig] 0x1814E..0x18187: every 0x18146 call, before its origin test (plan 109i-29a)
+        U6Layer::ww(&view_ds[0], 0x5E4, (uint16)((x - ((x - 0x10) & 0x3F8) - 5) & 0x1F));
+        U6Layer::ww(&view_ds[0], 0x5E6, (uint16)((y - ((y - 0x10) & 0x3F8) - 5) & 0x1F));
+    }
     bind_events();
     if(updates++ == 0)
         dump("B");
@@ -5797,7 +5804,7 @@ struct EffectsHost : public U6Effects::Host
     {
         trace("redraw");
         Game::get_game()->get_map_window()->updateBlacking(); // native LOS/pixel backend; availability projection is a separate 109 gap
-        return done(1,b->effect_render());
+        return done(1,b->effect_render(true)); // [U6 orig] 0x12C74 / 0x12CBD -> 0x18F86 (plan 109i-29a)
     }
     bool idle()
     {
@@ -6325,7 +6332,83 @@ bool U6ObjListBridge::selftest_render_binding(Obj *o, bool bound)
     return true;
 }
 
-bool U6ObjListBridge::effect_render()
+/* [U6 orig] plan 109i-29a: the view caches' DS image (process lifetime, made once) - the original's constant tables
+ * 05EA (distance), 062C / 0634 / 063C (the neighbour walk), 0644 (wall edges) as game.exe has them (checked by
+ * tools/compare/u6_view_consts_check.py), the far pointers 6824 / B3EB / 8C46 / B3EF to basetile and tileflag 1 / 2 / 3
+ * (each in a segment of its own, offset 0), 05E4 / 05E6 as 0x18146 leaves them at the start position. */
+void U6ObjListBridge::view_init()
+{
+    if(!view_ds.empty() || tf.size() < 0x1C00 || bt_raw.size() < 0x800)
+        return;
+    static const uint8 d5ea[64] = { 0,1,2,3,4,5,6,7, 1,1,2,3,4,5,6,7, 2,2,3,4,5,6,6,7, 3,3,4,4,5,6,7,8,
+                                    4,4,5,5,6,7,7,8, 5,5,6,6,7,7,8,9, 6,6,6,7,7,8,8,9, 7,7,7,8,8,9,9,10 };
+    static const uint8 d62c[24] = { 0x00,0x01,0x00,0x00,0xFF,0xFF,0x00,0x00, 0xFF,0x00,0x01,0x01,0x00,0x00,0xFF,0xFF,
+                                    0xD8,0x01,0x28,0x28,0xFF,0xFF,0xD8,0xD8 };
+    static const uint8 d644[16] = { 0x00,0x00,0x01,0x0A,0x00,0x00,0x02,0x02,0x01,0x05,0x01,0x01,0x0B,0x00,0x02,0x02 };
+    view_ds.assign(0x10000, 0);
+    view_far.assign(0x40000, 0);
+    memcpy(&view_ds[0x5EA], d5ea, 64);
+    memcpy(&view_ds[0x62C], d62c, 24);
+    memcpy(&view_ds[0x644], d644, 16);
+    memcpy(&view_far[0x00000], &bt_raw[0], 0x800);                // paragraph 0x1000: basetile
+    memcpy(&view_far[0x10000], &tf[0x0000], 0x800);               // 0x2000: tileflag1
+    memcpy(&view_far[0x20000], &tf[0x0800], 0x800);               // 0x3000: tileflag2
+    memcpy(&view_far[0x30000], &tf[0x1400], 0x800);               // 0x4000: tileflag3
+    static const uint16 ptr[4] = { 0x6824, 0xB3EB, 0x8C46, 0xB3EF };
+    for(int i = 0; i < 4; i++)
+        { U6Layer::ww(&view_ds[0], ptr[i], 0); U6Layer::ww(&view_ds[0], (uint16)(ptr[i] + 2), (uint16)(0x1000 * (i + 1))); }
+    U6Layer::ww(&view_ds[0], 0x5E4, 11); U6Layer::ww(&view_ds[0], 0x5E6, 11);
+}
+
+/* plan 109i-29a self-test (U6_SELFTEST and U6_VIEW_DUMP=<prefix>): the view image with the model's object-list
+ * bytes at their DS addresses (objw 3548, pos 6828, astat 9FAB, flags A0AB, chain BDDA, cell index D8E7, window /
+ * iterator globals, renderer state) and the movement flags, for tools/compare/u6_view_live_check.py */
+void U6ObjListBridge::view_dump(const char *suffix, const std::vector<uint8> &img, const U6ObjList::Mem &mm, const uint8 *mf)
+{
+    const char *pre = getenv("U6_VIEW_DUMP");
+    if(!getenv("U6_SELFTEST") || !pre || img.size() != 0x10000)
+        return;
+    std::vector<uint8> d(img);
+    uint8 *p = &d[0];
+    for(int r = 0; r < U6ObjList::N; r++)
+    {
+        U6Layer::ww(p, (uint16)(0x3548 + 2 * r), mm.objw[r]);
+        U6Layer::ww(p, (uint16)(0xBDDA + 2 * r), (uint16)mm.nxt[r]);
+        p[(uint16)(0x6828 + 3 * r)] = mm.pos[3 * r]; p[(uint16)(0x6829 + 3 * r)] = mm.pos[3 * r + 1]; p[(uint16)(0x682A + 3 * r)] = mm.pos[3 * r + 2];
+        p[(uint16)(0xA0AB + r)] = mm.flags[r];
+    }
+    for(int i = 0; i < 0x100; i++) p[0x9FAB + i] = mm.astat[i];
+    for(int i = 0; i < 1600; i++) U6Layer::ww(p, (uint16)(0xD8E7 + 2 * i), (uint16)mm.cache[i]);
+    U6Layer::ww(p, 0xBBC8, (uint16)mm.bbc8); U6Layer::ww(p, 0xBBCA, (uint16)mm.bbca);
+    U6Layer::ww(p, 0x05CA, (uint16)mm.coord_mask); U6Layer::ww(p, 0x2C5A, (uint16)mm.level);
+    U6Layer::ww(p, 0x0658, (uint16)mm.dat0658); U6Layer::ww(p, 0x06F4, (uint16)mm.it_cur); U6Layer::ww(p, 0x06F6, (uint16)mm.it_second);
+    p[0x06F8] = mm.it_key & 0xFF; p[0x06F9] = (mm.it_key >> 8) & 0xFF; p[0x06FA] = (mm.it_key >> 16) & 0xFF;
+    U6Layer::ww(p, 0x0703, (uint16)mm.a_cur); U6Layer::ww(p, 0x0705, (uint16)mm.a_stop);
+    for(int i = 0; i < 4; i++) U6Layer::ww(p, (uint16)(0xBDCE + 2 * i), (uint16)mm.a_box[i]);
+    U6Layer::ww(p, 0xBDD8, (uint16)mm.bdd8);
+    U6Layer::ww(p, 0x0342, render_state.selection); U6Layer::ww(p, 0x0654, render_state.musician);
+    p[0x28BA] = render_state.position; p[0x28BB] = render_state.song;
+    U6Layer::ww(p, 0xECAA, render_state.list.count);
+    for(int i = 0; i < 4; i++) { U6Layer::ww(p, (uint16)(0xECA2 + 2 * i), render_state.list.type[i]); U6Layer::ww(p, (uint16)(0xECAC + 2 * i), render_state.list.distance[i]); }
+    char name[512];
+    snprintf(name, sizeof(name), "%s-%d.%s", pre, view_dumps, suffix);
+    FILE *f = fopen(name, "wb");
+    if(!f) return;
+    fwrite(p, 1, 0x10000, f);
+    if(mf) fwrite(mf, 1, 0x100, f);
+    fclose(f);
+}
+
+uint8_t *U6ObjListBridge::view_seg(void *ctx, uint16_t para)
+{
+    U6ObjListBridge *b = (U6ObjListBridge *)ctx;
+    static uint8_t empty[0x10000];
+    if(para >= 0x1000 && para <= 0x4000 && (para & 0xFFF) == 0)
+        return &b->view_far[(size_t)(para / 0x1000 - 1) * 0x10000];
+    return empty;
+}
+
+bool U6ObjListBridge::effect_render(bool full)
 {
     if(!shadow || cmd_on || !txns.empty()) return false;
     const unsigned gen=model_generation;
@@ -6348,7 +6431,27 @@ bool U6ObjListBridge::effect_render()
     uint16 cx,cy;
     Game::get_game()->get_map_window()->u6_effect_centre(cx,cy);
     U6Render::State next=render_state;
-    U6Render::Scan out=U6Render::scan(*trial,next,mf,cx,cy);
+    U6Render::Scan out;
+    std::vector<uint8> vtrial;
+    if(view_ds.empty())
+        out=U6Render::scan(*trial,next,mf,cx,cy);
+    else
+    {
+        // [U6 orig] plan 109i-29a: the whole pass on the view image - 0x18F86 (full) or 0x1CB82 - with this pass's inputs:
+        // the centre, 05E8 0, the light level, the infravision timer byte and the terrain of the model's window
+        vtrial=view_ds;
+        uint8 *v=&vtrial[0];
+        U6Layer::ww(v,0x2C56,cx); U6Layer::ww(v,0x2C58,cy); U6Layer::ww(v,0x5E8,0);
+        v[0x2C55]=view_light;
+        v[0x2C5D]=(uint8)Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_INFRAVISION);
+        for(int y=0; y<40; ++y)
+            for(int x=0; x<40; ++x)
+                v[0x8E51+y*40+x]=(uint8)u6_terrain_tile(trial->level,trial->bbca+y,trial->bbc8+x);
+        U6Layer::Mem lm={v,view_seg,this};
+        if(full && view_dumps < 6) view_dump("pre",vtrial,*trial,mf);
+        RenderHost none;
+        out=full ? U6View::frame(*trial,next,mf,none,lm,false) : U6View::render(*trial,next,mf,none,lm,false);
+    }
     if(trial->uninit || trial->pred_fail || trial->hang || trial->ub_events)
         { stop("renderer: undefined model query"); return false; }
     for(size_t i=0; i<out.writes.size(); ++i)
@@ -6374,6 +6477,7 @@ bool U6ObjListBridge::effect_render()
     if(!shadow || gen!=model_generation) return false;
     *m=*trial;
     render_state=next;
+    if(!vtrial.empty()) view_ds.swap(vtrial);
     for(size_t i=0; i<out.writes.size(); ++i)
     {
         int r=out.writes[i];
@@ -6386,6 +6490,7 @@ bool U6ObjListBridge::effect_render()
         int actual=r<0x100 ? u6_objw_actor(am->get_actor((uint8)r)) : u6_objw(rec_obj[r]);
         if(actual!=m->objw[r]) { stop("renderer: applied frame differs before RNG"); return false; }
     }
+    if(full && !view_ds.empty() && view_dumps < 6) { view_dump("post",view_ds,*m,NULL); view_dumps++; }
     RenderHost host;
     U6Render::finish(render_state,out,host);
     if(getenv("U6_OBJLIST_TRACE"))

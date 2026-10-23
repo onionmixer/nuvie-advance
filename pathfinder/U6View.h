@@ -29,19 +29,25 @@ inline void cache_in(U6ObjList::Mem &m, const uint8_t *ds)
         m.cache[i] = U6ObjList::Mem::s16(U6Layer::rw(ds, (uint16_t)(0xD8E7 + 2 * i)));
 }
 
+// a view write can land in the model's cell index (D8E7) only for a square past row / column 10 (plan 109i-29a: the
+// other writes - E5E0, D5DC, E567 heads and D7F5 inside the 11x11 or before it - never reach it)
+inline bool may_alias(uint16_t row, uint16_t col) { return (int16_t)row > 10 || (int16_t)col > 10; }
 inline void sprite(U6ObjList::Mem &m, U6Layer::Mem &v, uint16_t row, uint16_t col, uint16_t attr, uint16_t tile)
 {
     U6Layer::sprite(v, row, col, attr, tile);
-    cache_in(m, v.ds);
+    if(may_alias(row, col)) cache_in(m, v.ds);
 }
 inline void insert(U6ObjList::Mem &m, U6Layer::Mem &v, uint16_t mode, uint16_t row, uint16_t col, uint16_t word)
 {
     U6Layer::insert(v, mode, row, col, word);
-    cache_in(m, v.ds);
+    if(may_alias(row, col)) cache_in(m, v.ds);
 }
 
 // 0x1CB82: cx / cy = ds:2C56 / ds:2C58 (the view image keeps the same words)
-inline U6Render::Scan render(U6ObjList::Mem &m, U6Render::State &s, const uint8_t *mf, U6Render::Host &host, U6Layer::Mem &v)
+// finish: the final RNG step (0x3B8F9) - a caller that commits the 0x7B words first passes false and runs
+// U6Render::finish itself afterwards (plan 109i-29a)
+inline U6Render::Scan render(U6ObjList::Mem &m, U6Render::State &s, const uint8_t *mf, U6Render::Host &host, U6Layer::Mem &v,
+                             bool finish = true)
 {
     uint8_t *ds = v.ds;
     uint16_t cx = U6Layer::rw(ds, 0x2C56), cy = U6Layer::rw(ds, 0x2C58);
@@ -119,7 +125,6 @@ inline U6Render::Scan render(U6ObjList::Mem &m, U6Render::State &s, const uint8_
                                 tail = ds[(uint16_t)(tail + 0xE5E0)];
                             ds[(uint16_t)(tail + 0xE5E0)] = ds[0xE5E0];
                             ds[0xE5E0] = (uint8_t)n;
-                            cache_in(m, ds);
                         }
                     }
                 }
@@ -129,14 +134,16 @@ inline U6Render::Scan render(U6ObjList::Mem &m, U6Render::State &s, const uint8_
             }
     }
     if(s.selection == 1) s.selection = 0;
-    U6Render::finish(s, out, host);
+    if(finish)
+        U6Render::finish(s, out, host);
     return out;
 }
 
 // [U6 orig] plan 109i-28: 0x18F86, the view update - the sight / light flags of the window's records, the light
 // floods (0x18DB1), the 11x11 terrain words with the wall edges, then 0x1CB82. Records through the model (the window
 // iterator, X / Y / objw), everything else in the view image (94B5 flags, ACAB light, 8E51 terrain, D7F5, the FIFO).
-inline U6Render::Scan frame(U6ObjList::Mem &m, U6Render::State &s, const uint8_t *mf, U6Render::Host &host, U6Layer::Mem &v)
+inline U6Render::Scan frame(U6ObjList::Mem &m, U6Render::State &s, const uint8_t *mf, U6Render::Host &host, U6Layer::Mem &v,
+                            bool finish = true)
 {
     uint8_t *ds = v.ds;
     uint16_t ox5 = U6Layer::rw(ds, 0x5E4), oy5 = U6Layer::rw(ds, 0x5E6);
@@ -149,7 +156,7 @@ inline U6Render::Scan frame(U6ObjList::Mem &m, U6Render::State &s, const uint8_t
         for(uint16_t y = 8; y < 0x20; y++)
             for(uint16_t x = 8; x < 0x20; x++)
                 ds[(uint16_t)((uint16_t)(y * 0x28) + x + 0xACAB)] = 4;
-        return render(m, s, mf, host, v);
+        return render(m, s, mf, host, v, finish);
     }
     {
         uint16_t si = 0x95FD, li = 0xADF3;
@@ -266,7 +273,7 @@ inline U6Render::Scan frame(U6ObjList::Mem &m, U6Render::State &s, const uint8_t
             si = (uint16_t)(si + 0x1D); tp = (uint16_t)(tp + 0x1D); lp = (uint16_t)(lp + 0x1D);
         }
     }
-    return render(m, s, mf, host, v);
+    return render(m, s, mf, host, v, finish);
 }
 
 } // namespace U6View

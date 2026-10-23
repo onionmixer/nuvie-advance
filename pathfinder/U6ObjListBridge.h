@@ -19,6 +19,7 @@
 #include "U6Vehicle.h"
 #include "U6Horse.h"
 #include "U6Render.h"
+#include "U6View.h"
 #include "U6Ambient.h"
 #include "U6Effects.h"
 #include "U6ExplosionFootprint.h"
@@ -63,7 +64,7 @@ public:
     uint16 effect_idle_enable() const { return idle_enable; }
     void effect_idle_state(uint16 counter, uint16 enable) { idle_counter = counter; idle_enable = enable; }
     bool tiles_before_idle(); // true: active U6 or a display scope owns/froze this tile step
-    bool effect_render(); // 0x1CB82 logical pass; false is an unsupported active/binding boundary
+    bool effect_render(bool full = false); // 0x1CB82 (full: 0x18F86, plan 109i-29a); false: an unsupported active/binding boundary
     const U6Render::State &effect_render_state() const { return render_state; }
     bool effect_busy() const { return effect_depth!=0; }
     bool ambient_ready() const { return shadow && !cmd_on && txns.empty() && (!effect_depth || effects_phase_depth); }
@@ -360,6 +361,12 @@ private:
     int cur_blk;
     std::string reason;
     std::vector<uint8> tf, bt_raw;
+    std::vector<uint8> view_ds, view_far;   // plan 109i-29a: the view caches' DS image and the far tables (process lifetime)
+    uint8 view_light = 7;                   // ds:2C55 (signed light level; 29b computes it, 29c loads / saves it)
+    void view_init();
+    void view_dump(const char *suffix, const std::vector<uint8> &img, const U6ObjList::Mem &mm, const uint8 *mf); // U6_SELFTEST + U6_VIEW_DUMP
+    int view_dumps = 0;
+    static uint8_t *view_seg(void *ctx, uint16_t para);
     std::vector<uint16> basetile;
     std::map<int, std::vector<U6ObjList::Rec8> > raw_blocks;   // records as loaded from the files
     std::map<int, std::vector<Obj *> > blk_objs;               // block -> Obj* by ordinal (file, or last unload)
