@@ -13,6 +13,7 @@
 #include "U6ObjList.h"
 #include "U6Render.h"
 #include "U6Layer.h"
+#include "U6Flood.h"
 
 namespace U6View
 {
@@ -130,6 +131,142 @@ inline U6Render::Scan render(U6ObjList::Mem &m, U6Render::State &s, const uint8_
     if(s.selection == 1) s.selection = 0;
     U6Render::finish(s, out, host);
     return out;
+}
+
+// [U6 orig] plan 109i-28: 0x18F86, the view update - the sight / light flags of the window's records, the light
+// floods (0x18DB1), the 11x11 terrain words with the wall edges, then 0x1CB82. Records through the model (the window
+// iterator, X / Y / objw), everything else in the view image (94B5 flags, ACAB light, 8E51 terrain, D7F5, the FIFO).
+inline U6Render::Scan frame(U6ObjList::Mem &m, U6Render::State &s, const uint8_t *mf, U6Render::Host &host, U6Layer::Mem &v)
+{
+    uint8_t *ds = v.ds;
+    uint16_t ox5 = U6Layer::rw(ds, 0x5E4), oy5 = U6Layer::rw(ds, 0x5E6);
+    if(U6Layer::rw(ds, 0x5E8) != 0)
+    {
+        for(uint16_t row = 0; row < 0xB; row++)
+            for(uint16_t col = 0; col < 0xB; col++)
+                U6Layer::ww(ds, (uint16_t)((uint16_t)(row * 0x16) + (uint16_t)(col << 1) + 0xD7F5),
+                            ds[(uint16_t)((uint16_t)((uint16_t)(row + oy5) * 0x28) + col + ox5 + 0x8E51)]);
+        for(uint16_t y = 8; y < 0x20; y++)
+            for(uint16_t x = 8; x < 0x20; x++)
+                ds[(uint16_t)((uint16_t)(y * 0x28) + x + 0xACAB)] = 4;
+        return render(m, s, mf, host, v);
+    }
+    {
+        uint16_t si = 0x95FD, li = 0xADF3;
+        for(int y = 8; y < 0x20; y++)
+        {
+            for(int x = 8; x < 0x20; x++)
+                { ds[li] = 0; ds[si] = 0; li++; si++; }
+            si = (uint16_t)(si + 0x10); li = (uint16_t)(li + 0x10);
+        }
+    }
+    uint16_t ox = (uint16_t)((U6Layer::rw(ds, 0x2C56) - 0x10) & 0xFFF8), oy = (uint16_t)((U6Layer::rw(ds, 0x2C58) - 0x10) & 0xFFF8);
+    for(int r = m.area_first(U6ObjList::Mem::s16(oy + 0x1F), U6ObjList::Mem::s16(ox + 0x1F),
+                             U6ObjList::Mem::s16(oy + 8), U6ObjList::Mem::s16(ox + 8)); r >= 0; r = m.area_next())
+    {
+        uint16_t dx = (uint16_t)(m.X(r) - ox), dy = (uint16_t)(m.Y(r) - oy);
+        uint16_t si = (uint16_t)((uint16_t)(dy * 0x28) + dx + 0x94B5);
+        uint16_t tile = (uint16_t)(U6Layer::far_w(v, 0x6824, (uint16_t)((m.objw[r] & 0x3FF) << 1)) + (m.objw[r] >> 10));
+        uint8_t f2 = U6Layer::far_b(v, 0x8C46, tile);
+        if(f2 & 8) ds[si] |= 0x10;
+        else if(f2 & 4) ds[si] |= 0x20;
+        else if(U6Layer::far_b(v, 0xB3EF, tile) & 0x20) ds[si] |= 4;
+        if(U6Layer::far_b(v, 0x8C46, (uint16_t)(tile - 1)) & 4)
+        {
+            if((f2 & 0x40) && dy != 0) ds[(uint16_t)(si - 0x28)] |= 0x20;
+            if((f2 & 0x80) && dx != 0) ds[(uint16_t)(si - 1)] |= 0x20;
+        }
+        if(U6Layer::far_b(v, 0xB3EB, tile) & 4)
+        {
+            ds[si] |= 8;
+            if((f2 & 0x40) && dy != 0) ds[(uint16_t)(si - 0x28)] |= 8;
+            if((f2 & 0x80) && dx != 0) ds[(uint16_t)(si - 1)] |= 8;
+        }
+        if(f2 & 3)
+        {
+            uint8_t l = f2 & 3;
+            if((ds[si] & 3) < l) ds[si] = (uint8_t)((ds[si] & 0xFC) | l);
+        }
+    }
+    U6Flood::Mem fm = { ds, v.seg(v.ctx, U6Layer::rw(ds, 0x8C48)) };
+    U6Flood::flood(fm, 1, (uint16_t)(int16_t)(int8_t)ds[0x2C55], (uint16_t)(oy5 + 5), (uint16_t)(ox5 + 5));
+    if((int8_t)ds[0x2C55] < 7)
+    {
+        uint16_t si = 0x95FD, tp = 0x8F99;
+        for(uint16_t row = 8; row < 0x20; row++)
+        {
+            for(uint16_t col = 8; col < 0x20; col++)
+            {
+                if(!(ds[si] & 3) || !(ds[si] & 0x80))
+                    { si++; tp++; continue; }
+                if(U6Layer::far_b(v, 0xB3EB, ds[tp]) & 4)
+                    if(!(ds[(uint16_t)(si + 0x28)] & 0x80) || !(ds[(uint16_t)(si + 0x28)] & 0x80))
+                        continue;                                // [U6 orig] 0x192A4: si / tp not advanced
+                for(uint16_t x = (uint16_t)(col - 3); (int16_t)x <= (int16_t)(col + 3); x++)
+                    for(uint16_t y = (uint16_t)(row - 3); (int16_t)y <= (int16_t)(row + 3); y++)
+                        ds[(uint16_t)((uint16_t)(y * 0x28) + x + 0x94B5)] &= 0xBF;
+                U6Flood::flood(fm, 0, (uint16_t)((ds[si] & 3) - 4), row, col);
+                si++; tp++;
+            }
+            si = (uint16_t)(si + 0x10); tp = (uint16_t)(tp + 0x10);
+        }
+    }
+    {
+        uint16_t dp = 0xD7F5;
+        uint16_t base = (uint16_t)((uint16_t)(oy5 * 0x28) + ox5);
+        uint16_t lp = (uint16_t)(base + 0xACAB), si = (uint16_t)(base + 0x94B5), tp = (uint16_t)(base + 0x8E51);
+        for(uint16_t row = 0; row < 0xB; row++)
+        {
+            for(uint16_t col = 0; col < 0xB; col++)
+            {
+                uint16_t w;
+                if(!(ds[si] & 0x80)) w = 0xFF;
+                else if(ds[lp] == 0) w = 0x1BC;
+                else
+                {
+                    w = ds[tp];
+                    if((U6Layer::far_b(v, 0xB3EB, w) & 0xF) == 6)
+                    {
+                        uint16_t e = (uint16_t)(w & 0xF0);
+                        if((int16_t)e < 0x90) e = 0x90;
+                        uint16_t mask = 0;
+                        if(ds[(uint16_t)(si - 0x28)] & 0x80) mask |= 8;
+                        if(ds[(uint16_t)(si + 1)] & 0x80) mask |= 4;
+                        if(ds[(uint16_t)(si + 0x28)] & 0x80) mask |= 2;
+                        if(ds[(uint16_t)(si - 1)] & 0x80) mask |= 1;
+                        if(mask != 0xF)
+                        {
+                            uint16_t a = (uint16_t)(U6Layer::far_b(v, 0xB3EB, w) >> 4);
+                            if(a & 4)
+                            {
+                                uint8_t n = ds[(uint16_t)(tp - 0x28)], tn = U6Layer::far_b(v, 0xB3EB, n);
+                                if(!(ds[(uint16_t)(si - 0x28)] & 8) && !((tn & 0xF & 4) && (tn & 0x20)))
+                                    a &= 0xFFF7;
+                            }
+                            if(a & 2)
+                            {
+                                uint8_t n = ds[(uint16_t)(tp - 1)], tn = U6Layer::far_b(v, 0xB3EB, n);
+                                if(!(ds[(uint16_t)(si - 1)] & 8) && !((tn & 0xF & 4) && (tn & 0x40)))
+                                    a &= 0xFFFE;
+                            }
+                            if(a == 7 || a == 0xB || (int16_t)a > 0xC || a == mask)
+                            {
+                                a &= mask;
+                                if(a == 3 || a == 0xC)
+                                    w = (uint16_t)((uint16_t)((int16_t)e >> 3) + ds[(uint16_t)(0x644 + a)] + 0xEE);
+                                else
+                                    w = (uint16_t)(ds[(uint16_t)(0x644 + a)] + e);
+                            }
+                        }
+                    }
+                }
+                U6Layer::ww(ds, dp, w);
+                dp = (uint16_t)(dp + 2); si++; tp++; lp++;
+            }
+            si = (uint16_t)(si + 0x1D); tp = (uint16_t)(tp + 0x1D); lp = (uint16_t)(lp + 0x1D);
+        }
+    }
+    return render(m, s, mf, host, v);
 }
 
 } // namespace U6View
