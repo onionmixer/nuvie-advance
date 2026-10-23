@@ -170,6 +170,10 @@ private:
 
 
  public:
+ // [U6 orig] plan 109i-39: ds:049D, shared by every scroll - a printed number (printf %d %u %o %x, the '#' substitution)
+ // sets it to (value != 1); the '/' (049D == 0) and '\\' (!= 0) sections of a name follow it; 1 at start
+ static bool u6_plural;
+ static void u6_number(int n) { u6_plural = (uint16)n != 1; }
 
  MsgScroll(Configuration *cfg, Font *f);
  MsgScroll() : GUI_Widget(NULL, 0, 0, 0, 0)

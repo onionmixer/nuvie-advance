@@ -304,6 +304,7 @@ friend class Magic; // FIXME
  void u6_move_inv_ask_target();
  void u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc); // [U6 orig] 0x31971-0x31F2D
  bool u6_actor_available(Actor *a, const char *site = "?"); // [U6 orig] 0x1EE03 (plan 109i-30: the view image)
+ std::string u6_name(Obj *o); // [U6 orig] 0x1D15C + "%s": the name with ds:049D (plan 109i-39)
  void u6_move_inv_end(bool prompt);
  bool u6_inv_waiting_quantity() { return u6_inv_move && u6_inv_asking_qty; }
  // [U6 orig] the original has no drag-and-drop (0x16399: a press is the only event, plan 28 22.1); a nuvie drag

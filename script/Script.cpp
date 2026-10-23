@@ -404,6 +404,7 @@ static int nscript_u6_torch_burn(lua_State *L);
 static int nscript_u6_view_centre_clear(lua_State *L);
 static int nscript_u6_cache_origin(lua_State *L);
 static int nscript_u6_view_centre(lua_State *L);
+static int nscript_u6_text_number(lua_State *L);
 
 static int nscript_load_text_from_lzc(lua_State *L);
 
@@ -1181,6 +1182,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_view_centre);
    lua_setglobal(L, "u6_view_centre");
+
+   lua_pushcfunction(L, nscript_u6_text_number);
+   lua_setglobal(L, "u6_text_number");
 
    lua_pushcfunction(L, nscript_load_text_from_lzc);
    lua_setglobal(L, "load_text_from_lzc");
@@ -7506,6 +7510,19 @@ static int nscript_u6_view_centre_clear(lua_State *L)
 {
 	Game::get_game()->get_map_window()->u6_centre_override(false);
 	U6ObjListBridge::get()->view_special_set(0);
+	return 0;
+}
+
+/***
+[U6 orig] plan 109i-39: a number the original prints (printf %d %u %o %x, '#') sets ds:049D to (value != 1); call it
+where the U6 scripts print such a number, so that later names choose their '/' '\\' sections from it
+@function u6_text_number
+@int n
+@within mapwindow
+ */
+static int nscript_u6_text_number(lua_State *L)
+{
+	MsgScroll::u6_number((int)luaL_checkinteger(L, 1));
 	return 0;
 }
 

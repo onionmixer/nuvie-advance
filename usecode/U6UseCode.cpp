@@ -369,7 +369,6 @@ bool U6UseCode::u6_use_crate(Obj *obj, bool square_valid, uint16 x, uint16 y)
     // [U6 orig] 0x30215: current level, source's own raw X/Y, nonmerging direct children; charges/traps stay inside.
     MapCoord where(obj->x,obj->y,selected->get_z());
     scroll->display_string("\nSearching here, you find ");
-    bool plural = false;
     for(size_t i = 0; i < direct.size(); ++i)
     {
         Obj *o = direct[i];
@@ -381,7 +380,7 @@ bool U6UseCode::u6_use_crate(Obj *obj, bool square_valid, uint16 x, uint16 y)
         if(o->obj_n == 0x165) o->frame_n = 0;
         else if(o->obj_n == 0x177) U6Actor::u6_slime_frames();
         if(i) scroll->display_string(i+1 < direct.size() ? ", " : " and ");
-        scroll->display_string(u6_count_name(o,&plural));
+        scroll->display_string(u6_count_name(o));
     }
     scroll->display_string(direct.empty() ? "nothing.\n" : ".\n");
     return true;
@@ -441,8 +440,7 @@ int U6UseCode::u6_search(Obj *obj, uint16 x, uint16 y)
     }
     // [U6 orig] plan 109i-11: each child is moved, A re-placed (0x12F9B), 0x18F86 / 0x12C6C, the next child read again,
     // then ", " / " and " (whether another follows, 0x30271-0x3029C) and this child's count / article and name
-    bool plural = false;                                  // ds:049D, started singular here (the original's carries over)
-    bool found = false;
+    bool found = false;                                   // ds:049D carries over from the last printed number (plan 109i-39)
     for(;;)
     {
         Obj *c = NULL;
@@ -454,7 +452,7 @@ int U6UseCode::u6_search(Obj *obj, uint16 x, uint16 y)
             break;
         if(found)
             scroll->display_string(more ? ", " : " and ");
-        scroll->display_string(u6_count_name(c, &plural));
+        scroll->display_string(u6_count_name(c));
         found = true;
         if(!more)
             break;
@@ -467,7 +465,7 @@ int U6UseCode::u6_search(Obj *obj, uint16 x, uint16 y)
  * whole quantity word as a signed "%d ", class 2 without flag 0x80 (a lit torch) its count byte (1 too), anything else
  * the tile's article; a printed number sets the plural flag (value != 1, ds:049D), which the name's '/' '\' sections
  * follow - an article leaves it as it was */
-std::string U6UseCode::u6_count_name(Obj *o, bool *plural)
+std::string U6UseCode::u6_count_name(Obj *o)
 {
     TileManager *tm = game->get_tile_manager();
     uint16 tile = obj_manager->get_obj_tile_num(o->obj_n) + o->frame_n;
@@ -479,15 +477,23 @@ std::string U6UseCode::u6_count_name(Obj *o, bool *plural)
     {
         snprintf(b, sizeof(b), "%d ", n);
         out = b;
-        *plural = n != 1;
+        MsgScroll::u6_number(n);
     }
     else
     {
         static const char *art[4] = { "", "a ", "an ", "the " };
         out = art[tm->u6_article(tile)];
     }
-    out += tm->u6_look_text(tile, *plural);
+    out += tm->u6_look_text(tile, MsgScroll::u6_plural);
     return out;
+}
+
+/* [U6 orig] plan 109i-39: a name printed alone (0x1D15C then "%s"): its '/' '\\' sections follow ds:049D as the last
+ * printed number left it, not the thing's quantity */
+std::string U6UseCode::u6_name(Obj *o)
+{
+    TileManager *tm = game->get_tile_manager();
+    return tm->u6_look_text(obj_manager->get_obj_tile_num(o->obj_n) + o->frame_n, MsgScroll::u6_plural);
 }
 
 /* Callback from timer or other class. User_data is the object which will

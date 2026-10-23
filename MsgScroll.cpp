@@ -213,6 +213,8 @@ void MsgScroll::init(Configuration *cfg, Font *f)
   }
 }
 
+bool MsgScroll::u6_plural = true; // [U6 orig] ds:049D starts 0001h (plan 109i-39)
+
 MsgScroll::MsgScroll(Configuration *cfg, Font *f) : GUI_Widget(NULL, 0, 0, 0, 0)
 {
  uint16 x, y;

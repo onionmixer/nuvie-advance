@@ -1945,6 +1945,13 @@ static bool u6_is_inside(Obj *o, Obj *ancestor) { // o is somewhere below ancest
  * otherwise a must lie within leader +-4 on both axes (signed, no wrap, no level test) on a square the
  * screen shows (E567 drawn objects / D7F5 tile not black 0xFF/0x1BC). With the shadow's view image the
  * original test runs on it (plan 109i-30); without it nuvie's tile_is_black approximates the screen. */
+/* [U6 orig] plan 109i-39: a thing's name printed alone (0x1D15C + "%s"), its '/' sections chosen by ds:049D */
+std::string Event::u6_name(Obj *o) {
+  if (game->get_game_type() != NUVIE_GAME_U6)
+    return obj_manager->look_obj(o);
+  return static_cast<U6UseCode *>(usecode)->u6_name(o);
+}
+
 bool Event::u6_actor_available(Actor *a, const char *site) {
   if (game->get_game_type() == NUVIE_GAME_U6) {
     int r = U6ObjListBridge::get()->view_available(a->get_actor_num(), site);
@@ -1977,7 +1984,7 @@ bool Event::u6_move_inv_start(Obj *obj) {
   u6_inv_move = true;
   u6_inv_owner = owner;
   u6_inv_qty = 0;
-  scroll->display_string(obj_manager->look_obj(obj));
+  scroll->display_string(u6_name(obj)); // [U6 orig] 0x3154C: the name alone, ds:049D as it is (plan 109i-39)
   scroll->display_string("\n");
   if (!u6_actor_available(owner, "move-owner")) {
     scroll->display_string("\nThis person is not around!\n");
@@ -2026,6 +2033,7 @@ uint16 Event::u6_quantity_answer(const std::string &str, bool escaped, uint16 un
   if (v == -1) {
     char buf[8];
     snprintf(buf, sizeof(buf), "%d\n", (int)(sint16)units);
+    MsgScroll::u6_number((sint16)units); // [U6 orig] 0x30B1D's "%d\n" sets ds:049D (plan 109i-39)
     scroll->display_string(buf);
     return units;
   }
@@ -2196,7 +2204,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
     }
   }
   U6ObjListBridge::get()->cmd_move_inv_end(cls != 0 ? U6OL_MOVE_CONT_STACK : U6OL_MOVE_CONT_OBJ, src, part, NULL, obj, qty, moved);
-  scroll->display_string(obj_manager->look_obj(obj));
+  scroll->display_string(u6_name(obj)); // [U6 orig] 0x31EFB: the container's name alone (plan 109i-39)
   scroll->display_string("\n");
   u6_move_inv_end(true);
 }
@@ -2643,7 +2651,7 @@ bool Event::u6_get(MapCoord coord) {
     return false;
   }
   u6_face_cursor(); // [U6 orig] 0x30F85: 0x146A9(B6A5, B6A3) -> 0x263D4 before the name (plan 102b)
-  scroll->display_string(obj_manager->look_obj(r, true)); // approximates 0x2FED1 + the name
+  scroll->display_string(static_cast<U6UseCode *>(usecode)->u6_count_name(r)); // [U6 orig] 0x3103B 0x2FED1 + 0x31043 the name (plan 109i-39)
   scroll->display_string("\n");
   if (abs((int)coord.x - (int)leader->get_x()) > 1 || abs((int)coord.y - (int)leader->get_y()) > 1) {
     scroll->display_string("\nOut of range!\n");
@@ -2802,7 +2810,7 @@ bool Event::u6_drop_select(Obj *obj) {
   u6_drop_asking = false;
   u6_drop_l.src = obj;
   u6_drop_l.owner = owner;
-  scroll->display_string(obj_manager->look_obj(obj));
+  scroll->display_string(u6_name(obj)); // [U6 orig] 0x30BA5: the name alone (plan 109i-39)
   scroll->display_string("\n");
   if (drop_from_key)
     close_gumps();
@@ -2992,7 +3000,7 @@ bool Event::pushFrom(MapCoord target) {
     scroll->display_string(push_actor->get_name());
     push_obj = NULL;
   } else if (push_obj) {
-    scroll->display_string(obj_manager->look_obj(push_obj));
+    scroll->display_string(game->get_game_type() == NUVIE_GAME_U6 ? u6_name(push_obj) : std::string(obj_manager->look_obj(push_obj)));
     push_actor = NULL;
   } else {
     scroll->display_string("nothing.\n");
@@ -4212,7 +4220,7 @@ bool Event::u6_ready(Obj *obj) {
   Actor *h = obj->get_actor_holding_obj();
   bool torch = obj->obj_n == OBJ_U6_TORCH;
   scroll->display_string("Ready-");
-  scroll->display_string(torch ? "torch" : obj_manager->look_obj(obj, false)); // [U6 orig] ds:08CB "torch\n" for 0x5A
+  scroll->display_string(torch ? std::string("torch") : u6_name(obj)); // [U6 orig] ds:08CB "torch\n" for 0x5A, else 0x1E6F0 the name alone
   scroll->display_string("\n");
   int cls = U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(obj->obj_n) + obj->frame_n);
   uint16 e6f4 = 0; // [U6 orig] 0x1D998 / 0x1DA30: weight bytes of the readied direct children
@@ -4279,7 +4287,7 @@ bool Event::u6_ready(Obj *obj) {
 bool Event::u6_unready(Obj *obj) {
   Actor *h = obj->get_actor_holding_obj();
   scroll->display_string("Unready-");
-  scroll->display_string(obj_manager->look_obj(obj, false));
+  scroll->display_string(u6_name(obj)); // [U6 orig] 0x1E9A0: the name alone (plan 109i-39)
   scroll->display_string("\n");
   bool done = false;
   if (obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION)
