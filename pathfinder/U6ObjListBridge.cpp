@@ -5226,7 +5226,7 @@ int U6ObjListBridge::balloon_plans()
     {
         Actor *a = party->get_actor(i);
         roster[i] = a->get_actor_num();
-        cb.present[roster[i]] = game->get_event()->u6_actor_available(a) ? 1 : 0;
+        cb.present[roster[i]] = game->get_event()->u6_actor_available(a, "balloon") ? 1 : 0;
     }
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     U6Balloon::State ts; ts.m = t;
@@ -6359,6 +6359,40 @@ bool U6ObjListBridge::view_load()
         }
     }
     return view_light_turn(torch);
+}
+
+/* [U6 orig] plan 109i-30: 0x1EE03(a) on the committed view image (the last 0x18F86 / 0x1CB82's E567 / D7F5) with the
+ * query-time inputs: aboard = 2C54 == 8E50 (the party in a vehicle, as the roster's 2C54 above), the actor's status
+ * byte (the live value effect_render copies into the model), its model position fields and the current centre
+ * (2C56 / 2C58: u6_effect_centre, as effect_render). -1 without the shadow or a view image: the caller's fallback.
+ * U6_SELFTEST + U6_AVAIL_LOG=<file> appends each query for tools/compare/u6_avail_check.py. */
+int U6ObjListBridge::view_available(uint8 a, const char *site)
+{
+    if(!shadow || view_ds.empty())
+        return -1;
+    Game *game = Game::get_game();
+    Actor *o = game->get_actor_manager()->get_actor(a);
+    uint8 st = o ? o->u6_status_byte() : m->astat[a];
+    uint16 cx, cy;
+    game->get_map_window()->u6_effect_centre(cx, cy);
+    bool aboard = game->get_party()->is_in_vehicle();
+    bool r = U6View::available(aboard, st, (uint16)m->X(a), (uint16)m->Y(a), cx, cy, &view_ds[0]);
+    const char *log = getenv("U6_AVAIL_LOG");
+    if(log && getenv("U6_SELFTEST"))
+    {
+        FILE *f = fopen(log, "a");
+        if(f)
+        {
+            fprintf(f, "%s %d %d %d %d %d %d %d %d %d ", site, a, aboard ? 1 : 0, st, m->pos[3 * a], m->pos[3 * a + 1],
+                    m->pos[3 * a + 2], cx, cy, r ? 1 : 0);
+            for(int i = 0; i < 121; i++) fprintf(f, "%02x", view_ds[0xE567 + i]);
+            fputc(' ', f);
+            for(int i = 0; i < 242; i++) fprintf(f, "%02x", view_ds[0xD7F5 + i]);
+            fputc('\n', f);
+            fclose(f);
+        }
+    }
+    return r ? 1 : 0;
 }
 
 /* [U6 orig] plan 109i-29b: the turn's light level (0x13959..0x13A05) from the clock, the current level, the eclipse

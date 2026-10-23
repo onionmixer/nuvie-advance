@@ -3673,6 +3673,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"hour-flag")) g->get_clock()->set_u6_hour_flag(luaL_checkinteger(L,2));
     else if(!strcmp(op,"render")) render_ok=b->effect_render();
     else if(!strcmp(op,"view-load")) render_ok=b->view_load();   // plan 109i-29c: the load's view hook, as after the update
+    else if(!strcmp(op,"view-frame")) render_ok=b->effect_render(true); // plan 109i-30: a 0x18F86 (the original teleport's 0x186B7)
+    else if(!strcmp(op,"avail")) render_ok=b->view_available((uint8)luaL_checkinteger(L,2),"probe")==1; // plan 109i-30: 0x1EE03(a)
     else if(!strcmp(op,"render-badbinding") || !strcmp(op,"render-badidle"))
     {
         Obj *o=nscript_get_obj_from_args(L,2);
@@ -5155,8 +5157,10 @@ static int nscript_u6_selftest_press_dir(lua_State *L)
 	return 1;
 }
 
-/* u6_selftest_get(rel_x, rel_y): the Get command on the square (rel_x, rel_y) from the player, through the
- * same Event steps as a cursor pick: GET_MODE -> select_target -> get(). Registered only with U6_SELFTEST. */
+/* u6_selftest_get(rel_x, rel_y[, px, py]): the Get command on the square (rel_x, rel_y) from the player, through the
+ * same Event steps as a cursor pick: GET_MODE -> select_target -> get(). px, py: the press pixel in the map window
+ * (ds:B6A3/B6A5, as MapWindow's press notes it - plan 109i-30: the turn and its 0x18F86). Registered only with
+ * U6_SELFTEST. */
 static int nscript_u6_selftest_get(lua_State *L)
 {
 	Event *event = Game::get_game()->get_event();
@@ -5164,6 +5168,8 @@ static int nscript_u6_selftest_get(lua_State *L)
 	sint16 rx = (sint16)luaL_checkinteger(L, 1), ry = (sint16)luaL_checkinteger(L, 2);
 
 	event->newAction(GET_MODE);
+	if(event->get_mode() == INPUT_MODE && lua_gettop(L) >= 4)
+		event->u6_note_cursor((sint16)luaL_checkinteger(L, 3), (sint16)luaL_checkinteger(L, 4));
 	if(event->get_mode() == INPUT_MODE)
 		event->select_target((uint16)(p.x + rx), (uint16)(p.y + ry), p.z);
 	for(int k = 0; k < 4 && event->get_mode() != MOVE_MODE; k++)

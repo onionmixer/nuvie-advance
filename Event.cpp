@@ -1943,8 +1943,14 @@ static bool u6_is_inside(Obj *o, Obj *ancestor) { // o is somewhere below ancest
 
 /* [U6 orig] 0x1EE03(a): aboard a vehicle (ds:2C54 == party count, 0x27463) a party member always counts;
  * otherwise a must lie within leader +-4 on both axes (signed, no wrap, no level test) on a square the
- * screen shows (E567 drawn objects / D7F5 tile not black 0xFF/0x1BC; nuvie: tile_is_black). */
-bool Event::u6_actor_available(Actor *a) {
+ * screen shows (E567 drawn objects / D7F5 tile not black 0xFF/0x1BC). With the shadow's view image the
+ * original test runs on it (plan 109i-30); without it nuvie's tile_is_black approximates the screen. */
+bool Event::u6_actor_available(Actor *a, const char *site) {
+  if (game->get_game_type() == NUVIE_GAME_U6) {
+    int r = U6ObjListBridge::get()->view_available(a->get_actor_num(), site);
+    if (r >= 0)
+      return r != 0;
+  }
   if (player->is_in_vehicle() && a->is_in_party())
     return true;
   MapCoord l = player->get_actor()->get_location();
@@ -1973,7 +1979,7 @@ bool Event::u6_move_inv_start(Obj *obj) {
   u6_inv_qty = 0;
   scroll->display_string(obj_manager->look_obj(obj));
   scroll->display_string("\n");
-  if (!u6_actor_available(owner)) {
+  if (!u6_actor_available(owner, "move-owner")) {
     scroll->display_string("\nThis person is not around!\n");
     u6_move_inv_end(true);
     return true;
@@ -2078,7 +2084,11 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
     return;
   }
   if (actor) {
-    if (!u6_actor_available(actor)) { // 0x3199E: an actor is always a map record (party view picks too)
+    // [U6 orig] 0x3198C..0x3199E: only a map record (flags & 0x18 == 0) is tested here - an actor held in a
+    // container (the roster aboard) goes on to the actor checks (plan 109i-30)
+    U6ObjListBridge *ob = U6ObjListBridge::get();
+    bool on_map = !ob->active() || (ob->model().flags[actor->get_actor_num()] & 0x18) == 0;
+    if (on_map && !u6_actor_available(actor, "move-target")) {
       scroll->display_string("\n\nOut of range!\n");
       u6_move_inv_end(true);
       return;
@@ -2088,7 +2098,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
     } else {
       scroll->display_string(actor->get_name());
       scroll->display_string(".\n");
-      if (!u6_actor_available(actor)) {
+      if (!u6_actor_available(actor, "move-actor")) {
         scroll->display_string("\nThis person is not around!\n");
         u6_move_inv_end(true);
         return;
@@ -2491,8 +2501,13 @@ void Event::u6_face_cursor() {
   if (!u6_cursor_active() || a == NULL || a->get_actor_num() == 0)
     return;
   sint8 d = u6_press_dir((sint16)(u6_cursor_px - 0x58), (sint16)(u6_cursor_py - 0x58));
-  if (d >= 0)
+  if (d >= 0) {
     static_cast<U6Actor *>(a)->u6_face(d, false);
+    // [U6 orig] every command turn 0x263D4 (Talk 0x20C77, Look 0x3033E, Get 0x3102C, Move 0x315E7 / 0x31BE6, Use
+    // 0x35977) is followed by 0x18F86 - the view the next 0x1EE03 reads (plan 109i-30); refused inside a command
+    if (!U6ObjListBridge::get()->effect_render(true) && getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST turn: 0x18F86 not run (no shadow / command open / refused)\n");
+  }
 }
 
 /* sub_x, sub_y: the drop pixel inside its square (0..15). [U6 orig] the Move sets the reference to the object's square
@@ -2695,7 +2710,7 @@ bool Event::u6_get(MapCoord coord) {
     ActorManager *am = game->get_actor_manager();
     for (int i = 1; i < 0xE0 && !seen; i++) {
       Actor *w8 = am->get_actor((uint8)i);
-      if (w8 && w8->get_alignment() == ACTOR_ALIGNMENT_NEUTRAL && u6_actor_available(w8) && !w8->is_sleeping())
+      if (w8 && w8->get_alignment() == ACTOR_ALIGNMENT_NEUTRAL && u6_actor_available(w8, "theft") && !w8->is_sleeping())
         seen = true;
     }
     if (seen) {

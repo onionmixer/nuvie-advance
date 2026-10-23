@@ -162,6 +162,29 @@ inline uint8_t light_level(uint8_t minute, uint8_t hour, uint8_t day, uint8_t mo
     return l;
 }
 
+// [U6 orig] plan 109i-30: 0x1EE03(a), an actor's availability - aboard (byte 2C54 == byte 8E50) a party member
+// (astat & 0x80) always is; else its square must lie strictly within the centre 2C56 / 2C58 +-5 (signed word
+// compares, no level / existence test) and the last view shows it: the drawn-object byte E567[row * 11 + col] or
+// the 11x11 tile word D7F5 (signed >= 0x200, or any word but 0xFF / 0x1BC). x / y are the record's position
+// fields (X & 0x3FF, (word >> 2) & 0x3FF); v is the view DS image.
+inline bool available(bool aboard, uint8_t astat, uint16_t x, uint16_t y, uint16_t cx, uint16_t cy, const uint8_t *v)
+{
+    if(aboard && (astat & 0x80))
+        return true;
+    x &= 0x3FF; y &= 0x3FF;
+    uint16_t lx = (uint16_t)(cx - 5), ly = (uint16_t)(cy - 5);
+    if(!((int16_t)x > (int16_t)lx && (int16_t)x < (int16_t)(uint16_t)(cx + 5)
+         && (int16_t)y > (int16_t)ly && (int16_t)y < (int16_t)(uint16_t)(cy + 5)))
+        return false;
+    uint16_t col = (uint16_t)(x - lx), row = (uint16_t)(y - ly);
+    if(v[(uint16_t)(0xE567 + (uint16_t)(row * 11) + col)] != 0)
+        return true;
+    int16_t w = (int16_t)U6Layer::rw(v, (uint16_t)(0xD7F5 + (uint16_t)(row * 0x16) + (uint16_t)(col * 2)));
+    if(w >= 0x200)
+        return true;
+    return w != 0xFF && w != 0x1BC;
+}
+
 // [U6 orig] plan 109i-28: 0x18F86, the view update - the sight / light flags of the window's records, the light
 // floods (0x18DB1), the 11x11 terrain words with the wall edges, then 0x1CB82. Records through the model (the window
 // iterator, X / Y / objw), everything else in the view image (94B5 flags, ACAB light, 8E51 terrain, D7F5, the FIFO).

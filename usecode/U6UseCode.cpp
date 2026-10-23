@@ -2682,6 +2682,20 @@ bool U6UseCode::u6_use_key(Obj *k, Obj *t)
 }
 
 
+/* [U6 orig] 0x34919's deed test 0x1F176(quality, 0x95): the first party member, in roster order, that is available
+ * (0x1EE03 - aboard every member is) and holds a deed of that quality (plan 109i-30; nuvie took any member). */
+static bool u6_deed_available(Party *party, uint8 quality)
+{
+ for(int i = 0; i < party->get_party_size(); i++)
+ {
+   Actor *a = party->get_actor(i);
+   if(a && Game::get_game()->get_event()->u6_actor_available(a, "deed")
+      && a->inventory_get_object(OBJ_U6_SHIP_DEED, quality, true) != NULL)
+     return true;
+ }
+ return false;
+}
+
 /* USE: Enter and exit sea-going vessels. (entire party)
  */
 // [U6 orig] 109g: boarding deletes the vehicle as type 58, spilling direct children without merging / effects.
@@ -2805,7 +2819,7 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
 
  if(obj->quality != 0)    //deed check
    {
-    if(party->has_obj(OBJ_U6_SHIP_DEED, obj->quality) == false)
+    if(!u6_deed_available(party, obj->quality))
       {
        scroll->display_string("\nA deed is required.\n");
        return true;
@@ -3040,7 +3054,7 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
  MapCoord vloc = vehicle->get_location();
 
  if((target->obj_n == OBJ_U6_SHIP || target->obj_n == OBJ_U6_SKIFF) && target->quality != 0
-    && party->has_obj(OBJ_U6_SHIP_DEED, target->quality) == false)
+    && !u6_deed_available(party, target->quality))
  {
    scroll->display_string("\nA deed is required.\n");
    return true;
@@ -3169,7 +3183,7 @@ bool U6UseCode::use_balloon_plans(Obj *obj, UseCodeEvent ev)
     for(int j = 0; j < party->get_party_size(); ++j)
     {
         Actor *a = party->get_actor(j);
-        if(game->get_event()->u6_actor_available(a) && a->inventory_get_object(U6Balloon::PARTS[i], 0, OBJ_NOMATCH_QUALITY))
+        if(game->get_event()->u6_actor_available(a, "balloon") && a->inventory_get_object(U6Balloon::PARTS[i], 0, OBJ_NOMATCH_QUALITY))
             { owners[i] = a; break; }
     }
     if(!owners[i]) { missing |= 1 << i; scroll->display_string(messages[i]); }

@@ -65,6 +65,7 @@ public:
     void effect_idle_state(uint16 counter, uint16 enable) { idle_counter = counter; idle_enable = enable; }
     bool tiles_before_idle(); // true: active U6 or a display scope owns/froze this tile step
     bool view_load();                 // [U6 orig] the load's end 0x14ED7 + 0x13305(0)'s light part (plan 109i-29c)
+    int view_available(uint8 a, const char *site); // [U6 orig] 0x1EE03 on the view image (plan 109i-30); -1: no view image
     bool view_light_byte(uint8 &l) const { if(view_ds.empty()) return false; l = view_light; return true; } // OBJLIST 0x1BFC
     bool view_light_turn(bool torch); // [U6 orig] 0x13959..0x13A0E (plan 109i-29b); false: the full frame was refused
     bool effect_render(bool full = false); // 0x1CB82 (full: 0x18F86, plan 109i-29a); false: an unsupported active/binding boundary
