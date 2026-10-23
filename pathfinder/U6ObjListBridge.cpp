@@ -61,7 +61,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
 }
@@ -308,7 +308,8 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint8 z)
                  (int)destroyed_bound.size(), r, r >= 0 ? m->objw[r] & 0x3FF : 0, r >= 0 ? m->X(r) : 0, r >= 0 ? m->Y(r) : 0, r >= 0 ? m->Z(r) : 0);
         stop(b); return;
     }
-    verify();
+    if(!seq_upd)
+        verify();   // plan 109i-40b: inside a vehicle sequence the model is ahead of nuvie (the 0x274B5 prefix)
     if(getenv("U6_OBJLIST_TRACE") && (ea.size() || eo.size()))
         fprintf(stderr, "U6OBJLIST update %d,%d,%d: both deleted %d actors, %d objects\n", x, y, z, (int)ea.size(), (int)eo.size());
     if(aboard_pending && shadow)
@@ -2728,6 +2729,36 @@ bool U6ObjListBridge::gather_update(U6ObjList::Mem &s, int z, int y, int x)
     return true;
 }
 
+/* [U6 orig] plan 109i-40b: switching (0x2722E aboard) and the skiff exit (0x274B5(0) -> 0x2722E(skiff)) run 0x183B2(2)'s
+ * 0x1838C (0x183EA) after the 0x274B5 prefix and before the walk. On the live model nuvie's own update runs here: the
+ * model has the prefix and nuvie not yet, so u6_update leaves out the payload sync and leader_update the binding
+ * verify (its deletion comparison stays); the model's own movement flags / tile damage / 06E6 are back meanwhile (a
+ * hatched actor's relocation must not count as the gathering's). reset: the skiff exit's 0x2B1AC (0x2732F) comes
+ * right before (the switch's comes before 0x274B5(1), U6UseCode). */
+bool U6ObjListBridge::seq_update(U6ObjList::Mem *x, uint8_t *mf, void (*td)(void *, int), void *tc, int k, int cx, int cy, int cz, bool reset)
+{
+    if(!shadow || x != m)
+        return false;
+    if(!m->events.empty())
+        { stop("vehicle: the sequence's update found the prefix's list events unbound"); return false; }
+    Game *game = Game::get_game();
+    uint8_t *mf1 = x->move_flags; void (*td1)(void *, int) = x->tile_damage; void *tc1 = x->tile_damage_ctx; int k1 = x->dat06e6;
+    x->move_flags = mf; x->tile_damage = td; x->tile_damage_ctx = tc; x->dat06e6 = k;
+    if(reset)
+        game->get_party()->u6_party_mode_reset();
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST vehicle sequence update %d,%d,%d\n", cx, cy, cz);
+    seq_upd = true;
+    MapWindow *mw = game->get_map_window();
+    mw->u6_centre_override(true, (uint16)cx, (uint16)cy);
+    game->get_actor_manager()->updateActors((uint16)cx, (uint16)cy, (uint8)cz);
+    game->get_obj_manager()->update((uint16)cx, (uint16)cy, (uint8)cz);
+    mw->u6_centre_override(false);
+    seq_upd = false;
+    x->move_flags = mf1; x->tile_damage = td1; x->tile_damage_ctx = tc1; x->dat06e6 = k1;
+    return shadow;
+}
+
 /* [U6 orig] plan 107c: whether 0x12F9B would hurt the actor record r on its square (a damaging terrain tile or object,
  * flags1 & 8 - the rule of plan 107b's aboard_out) */
 bool U6ObjListBridge::gather_damaging(U6ObjList::Mem &s, int r)
@@ -3861,12 +3892,17 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     std::vector<int> *draws;
     size_t at;
     bool replay, fail, damage, blocks;
+    // plan 109i-40b: the live sequence's update is nuvie's own 0x1838C (seq_update) with the model's own movement flags,
+    // tile damage and 06E6 put back meanwhile; reset: the skiff exit's 0x2B1AC (0x2732F) comes right before it
+    bool native_update, reset;
+    uint8_t *mf_out; void (*td_out)(void *, int); void *tc_out; int k_out;
     int leader;
     uint16_t f17a3;
     uint8_t f033c;
     uint8_t mpts[0x100], dex[0x100], wt[0x100], bo[0x200];
     U6Facing::Facing *face_;
-    GatherRun() : b(0), s(0), draws(0), at(0), replay(false), fail(false), damage(false), blocks(false), leader(0), last_danger(false), f17a3(0),
+    GatherRun() : b(0), s(0), draws(0), at(0), replay(false), fail(false), damage(false), blocks(false), native_update(false), reset(false),
+                  mf_out(0), td_out(0), tc_out(0), k_out(0), leader(0), last_danger(false), f17a3(0),
                   f033c(0), face_(0) {}
     ~GatherRun() { delete face_; }
     void setup(U6ObjListBridge *br, U6ObjList::Mem *mem, U6Vehicle::State &vs, const std::vector<uint8> &tf,
@@ -3924,7 +3960,20 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     }
     int map_tile(int x, int y, int z) { return u6_terrain_tile(z, y, x); }
     void dismount(int) { fail = true; }                  // the engine dismounted the riders before (plan 108b)
-    void update() { if(!b->gather_update(*s, g.cz, g.cy, g.cx)) blocks = true; }
+    void update()
+    {
+        if(!native_update)
+            { if(!b->gather_update(*s, g.cz, g.cy, g.cx)) blocks = true; return; }
+        if(!b->seq_update(s, mf_out, td_out, tc_out, k_out, g.cx, g.cy, g.cz, reset))
+            { fail = true; return; }
+        if(reset)
+        {
+            // [U6 orig] 0x2B1AC wrote the worktypes the walk reads (0x2936B)
+            ActorManager *am = Game::get_game()->get_actor_manager();
+            for(int i = 0; i < 0x100; i++)
+                { Actor *a = am->get_actor((uint8)i); if(a) wt[i] = a->get_worktype(); }
+        }
+    }
     // U6Facing::Callbacks (the facing's random draws go through the same record)
     static void tile_damage(void *ctx, int r)
     {
@@ -4189,6 +4238,8 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
     gr.setup(this, x, vs, tf, basetile, &draws, live);
     uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
     x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr; x->dat06e6 = 1;
+    gr.native_update = live; gr.reset = live && target < 0;
+    gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
     gather_made = &vs.left;
     int del = -1, c = -1;
     if(target >= 0)

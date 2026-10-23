@@ -3092,6 +3092,10 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
  // skiff boards a ship; 0x2722E aboard: 0x274B5(1) with the formation, the gathering, the boarding); nuvie's direct
  // handling below runs inside the transaction and its old vehicle object is bound at the end; the model is given the used part (0x2722E finds the centre)
  U6ObjListBridge *bridge = U6ObjListBridge::get();
+ // [U6 orig] plan 109i-40b: 0x2722E's party-mode reset 0x2B1AC (0x2732F) comes before 0x274B5(1) and the gathering's
+ // 0x1838C (its hatching reads ds:17B6, its walk the worktypes)
+ bool reset_first = original_active && bridge->active();
+ if(reset_first) party->u6_party_mode_reset();
  bool translated = bridge->vehicle_switch(used, used->obj_n == OBJ_U6_SHIP && vehicle->get_obj_n() == OBJ_U6_SKIFF,&target);
  if(original_active && !translated) return true;
  if(!original_active && !u6_vehicle_cargo(target,MapCoord(target->x,target->y,target->z),true)) return true;
@@ -3112,7 +3116,7 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
 
  // board the target (same steps as the normal boarding at the end of use_boat)
  vehicle->init_from_obj(target, ACTOR_CHANGE_BASE_OBJ_N);
- u6_board_vehicle_stats(vehicle, target);
+ u6_board_vehicle_stats(vehicle, target, !reset_first);
  vehicle->show();
  obj_manager->remove_obj_from_map(target);
  delete_obj(target);
@@ -3163,7 +3167,9 @@ bool U6UseCode::u6_vehicle_exit_to_skiff()
  obj_manager->add_obj(ship, OBJ_ADD_TOP);
 
  vehicle->init_from_obj(skiff, ACTOR_CHANGE_BASE_OBJ_N);
- u6_board_vehicle_stats(vehicle, skiff);
+ // [U6 orig] plan 109i-40b: with the shadow list the reset 0x2B1AC ran inside the bridge's sequence, after 0x274B5(0)'s
+ // formation and before the gathering's 0x1838C (U6ObjListBridge::seq_update)
+ u6_board_vehicle_stats(vehicle, skiff, !original_active);
  vehicle->show();
  delete_obj(skiff);
  bridge->vehicle_sequence_end(ship);

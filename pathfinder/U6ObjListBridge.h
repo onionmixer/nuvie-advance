@@ -231,6 +231,10 @@ public:
     int gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int f17b2, int f17b4, int leader, const uint8_t *mf, bool *fail,
                         bool *danger = NULL);
     bool gather_update(U6ObjList::Mem &s, int z, int y, int x);
+    // [U6 orig] plan 109i-40b: the live switching / skiff exit's 0x1838C (0x183EA) as nuvie's own update in the middle of
+    // the model's sequence (the model has the 0x274B5 prefix, nuvie not yet): no payload sync, no binding verify
+    bool seq_update(U6ObjList::Mem *x, uint8_t *mf, void (*td)(void *, int), void *tc, int k, int cx, int cy, int cz, bool reset);
+    bool in_seq_update() const { return seq_upd; }
     bool gather_damaging(U6ObjList::Mem &s, int r);      // 0x12F9B would hurt record r on its square
     // [U6 orig] plan 104: the list part of a save 0x14EDF / 0x1C88A on the model - the payload taken from nuvie's
     // objects, the window's blocks written out, the temporary blocks made the save's, the window read again - and the
@@ -486,6 +490,7 @@ private:
     // plan 107b: aboard, the roster goes back into record 0's inventory at the end of the next update (the load's and
     // the save's 0x1838C, 0x14A6A / 0x14EDF)
     bool aboard_pending;
+    bool seq_upd;                 // plan 109i-40b: inside seq_update
     std::vector<int> aboard_roster;
     bool aboard_out(U6ObjList::Mem &x, const std::vector<int> &roster, int z, int y, int lx, bool live, std::string &why);
     bool vehicle_aboard_model() const;

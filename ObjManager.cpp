@@ -2162,7 +2162,8 @@ void ObjManager::u6_cleanup(uint8 z, uint16 cy, uint16 cx)
 void ObjManager::u6_update(uint16 x, uint16 y, uint8 z, bool teleport)
 {
  U6ObjListBridge *bridge = U6ObjListBridge::get();
- bridge->sync_payload();
+ if(!bridge->in_seq_update())
+   bridge->sync_payload(); // plan 109i-40b: not in a vehicle sequence's update (the model is ahead of nuvie there)
  bridge->txn_begin(U6OL_CLEANUP); // the shadow model mirrors this cleanup in leader_update
  u6_window_step(z, y, x);  // (cleans up itself when it would unload)
  sint16 ox = (x - 0x10) & 0x3F8, oy = (y - 0x10) & 0x3F8;
