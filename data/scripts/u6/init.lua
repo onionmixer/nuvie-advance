@@ -457,6 +457,10 @@ function update_moongates(show_moongates)
 	local p = player_get_location()
 	local ox = bit32.band(p.x - 16, 0x3F8)
 	local oy = bit32.band(p.y - 16, 0x3F8)
+	-- [U6 orig] 0x13212..0x1322E test the cache origin ds:BBC8/BBCA (and its level), which follows the centre - the
+	-- telescope's view while it looks (plan 109i-32), not the player
+	local cx, cy, cz = u6_cache_origin()
+	if cx ~= nil then ox, oy, p = cx, cy, {z = cz} end
 	for i,loc in ipairs(g_moonstone_loc_tbl) do
 		if loc.z == p.z and loc.x >= ox and loc.x < ox + 0x28 and loc.y >= oy and loc.y < oy + 0x28 then
 			local moongate = map_get_obj(loc.x, loc.y, loc.z, 0x55) --moongate

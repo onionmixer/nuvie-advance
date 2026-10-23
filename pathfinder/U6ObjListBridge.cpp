@@ -6484,6 +6484,13 @@ void U6ObjListBridge::view_dump(const char *suffix, const std::vector<uint8> &im
     fclose(f);
 }
 
+// U6_VIEW_DUMP_MAX (plan 109i-32): more dumps than the default for a long special view
+int U6ObjListBridge::view_dump_max(int dflt)
+{
+    const char *e = getenv("U6_VIEW_DUMP_MAX");
+    return e ? atoi(e) : dflt;
+}
+
 uint8_t *U6ObjListBridge::view_seg(void *ctx, uint16_t para)
 {
     U6ObjListBridge *b = (U6ObjListBridge *)ctx;
@@ -6534,8 +6541,8 @@ bool U6ObjListBridge::effect_render(bool full)
             for(int x=0; x<40; ++x)
                 v[0x8E51+y*40+x]=(uint8)u6_terrain_tile(trial->level,trial->bbca+y,trial->bbc8+x);
         U6Layer::Mem lm={v,view_seg,this};
-        if(full && view_dumps < 6) view_dump("pre",vtrial,*trial,mf,"U6_VIEW_DUMP",view_dumps);
-        if(!full && view_special && view_rdumps < 4) view_dump("pre",vtrial,*trial,mf,"U6_VIEW_DUMP_RENDER",view_rdumps);
+        if(full && view_dumps < view_dump_max(6)) view_dump("pre",vtrial,*trial,mf,"U6_VIEW_DUMP",view_dumps);
+        if(!full && view_special && view_rdumps < view_dump_max(4)) view_dump("pre",vtrial,*trial,mf,"U6_VIEW_DUMP_RENDER",view_rdumps);
         RenderHost none;
         out=full ? U6View::frame(*trial,next,mf,none,lm,false) : U6View::render(*trial,next,mf,none,lm,false);
     }
@@ -6577,8 +6584,8 @@ bool U6ObjListBridge::effect_render(bool full)
         int actual=r<0x100 ? u6_objw_actor(am->get_actor((uint8)r)) : u6_objw(rec_obj[r]);
         if(actual!=m->objw[r]) { stop("renderer: applied frame differs before RNG"); return false; }
     }
-    if(full && !view_ds.empty() && view_dumps < 6) { view_dump("post",view_ds,*m,NULL,"U6_VIEW_DUMP",view_dumps); view_dumps++; }
-    if(!full && !view_ds.empty() && U6Layer::rw(&view_ds[0],0x5E8) && view_rdumps < 4)
+    if(full && !view_ds.empty() && view_dumps < view_dump_max(6)) { view_dump("post",view_ds,*m,NULL,"U6_VIEW_DUMP",view_dumps); view_dumps++; }
+    if(!full && !view_ds.empty() && U6Layer::rw(&view_ds[0],0x5E8) && view_rdumps < view_dump_max(4))
         { view_dump("post",view_ds,*m,NULL,"U6_VIEW_DUMP_RENDER",view_rdumps); view_rdumps++; }
     RenderHost host;
     U6Render::finish(render_state,out,host);

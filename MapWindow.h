@@ -171,6 +171,10 @@ class MapWindow: public GUI_Widget
  sint16 get_cur_x() { return cur_x; }
  sint16 get_cur_y() { return cur_y; }
  void u6_effect_centre(uint16 &x, uint16 &y); // original selected centre, or the WizardEye viewport's centre
+ // [U6 orig] plan 109i-32: the telescope (0x35127) moves ds:2C56/2C58 away from the selected actor for its view steps
+ void u6_centre_override(bool on, uint16 x = 0, uint16 y = 0) { u6_centre_on = on; u6_centre_x = x; u6_centre_y = y; }
+ bool u6_centre_on = false;
+ uint16 u6_centre_x = 0, u6_centre_y = 0;
  void u6_hit_display_begin();
  void u6_hit_display_end();
  void u6_hit_rain_screen(bool next_screen = false); // fresh per original screen, native redraws reuse that sample

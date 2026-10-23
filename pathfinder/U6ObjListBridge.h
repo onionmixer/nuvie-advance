@@ -373,6 +373,7 @@ private:
     void view_dump(const char *suffix, const std::vector<uint8> &img, const U6ObjList::Mem &mm, const uint8 *mf,
                    const char *env, int n); // U6_SELFTEST + U6_VIEW_DUMP (full) / U6_VIEW_DUMP_RENDER (0x1CB82 with 05E8 set)
     int view_dumps = 0, view_rdumps = 0;
+    static int view_dump_max(int dflt);
     static uint8_t *view_seg(void *ctx, uint16_t para);
     std::vector<uint16> basetile;
     std::map<int, std::vector<U6ObjList::Rec8> > raw_blocks;   // records as loaded from the files

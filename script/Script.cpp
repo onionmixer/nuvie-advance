@@ -399,6 +399,9 @@ static int nscript_mapwindow_center_at_loc(lua_State *L);
 static int nscript_mapwindow_get_loc(lua_State *L);
 static int nscript_mapwindow_set_loc(lua_State *L);
 static int nscript_mapwindow_set_enable_blacking(lua_State *L);
+static int nscript_u6_view_step(lua_State *L);
+static int nscript_u6_view_centre_clear(lua_State *L);
+static int nscript_u6_cache_origin(lua_State *L);
 
 static int nscript_load_text_from_lzc(lua_State *L);
 
@@ -1161,6 +1164,15 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_mapwindow_set_enable_blacking);
    lua_setglobal(L, "mapwindow_set_enable_blacking");
+
+   lua_pushcfunction(L, nscript_u6_view_step);
+   lua_setglobal(L, "u6_view_step");
+
+   lua_pushcfunction(L, nscript_u6_view_centre_clear);
+   lua_setglobal(L, "u6_view_centre_clear");
+
+   lua_pushcfunction(L, nscript_u6_cache_origin);
+   lua_setglobal(L, "u6_cache_origin");
 
    lua_pushcfunction(L, nscript_load_text_from_lzc);
    lua_setglobal(L, "load_text_from_lzc");
@@ -5123,6 +5135,8 @@ static int nscript_u6_selftest_dir(lua_State *L)
 	}
 	else if(action == "get")
 		event->newAction(GET_MODE);
+	else if(action == "direction") // plan 109i-32: a direction key answering a script's direction prompt
+		event->select_direction((sint16)a, (sint16)b);
 	else if(action == "escape_cast") // Escape as Event::cancelAction does it in CAST_MODE: the prompt ends, the
 	{                                 // spell script resumes with nil
 		if(event->get_mode() == INPUT_MODE)
@@ -7370,6 +7384,87 @@ static int nscript_mapwindow_center_at_loc(lua_State *L)
   map_window->centerMap(x, y, z);
 
   return 0;
+}
+
+/***
+[U6 orig] plan 109i-32: one view step of the telescope 0x35127 - ds:05E8 = special, the centre ds:2C56/2C58 = x, y
+(on) or the selected actor again (not on), 2A48 = 1 before the 0x1CB82 (exch 1) or before the 0x12C6C (exch 2), then
+0x1CB82, 0x1838C's list part on the centre (ObjManager::u6_update - also without the shadow), 17B0 = 1 (0x18361)
+and 0x12C6C. False: the shadow refused a pass or stopped in this step.
+@function u6_view_step
+@int x
+@int y
+@int z
+@int special
+@int exch
+@bool on
+@treturn bool
+@within mapwindow
+ */
+static int nscript_u6_view_step(lua_State *L)
+{
+	Game *game = Game::get_game();
+	uint16 x = (uint16)luaL_checkinteger(L, 1), y = (uint16)luaL_checkinteger(L, 2);
+	uint8 z = (uint8)luaL_checkinteger(L, 3);
+	uint16 special = (uint16)luaL_checkinteger(L, 4);
+	int exch = (int)luaL_checkinteger(L, 5);
+	bool on = lua_toboolean(L, 6);
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	MapWindow *mw = game->get_map_window();
+	b->view_special_set(special);
+	mw->u6_centre_override(on, x, y);
+	bool active = b->active();
+	unsigned gen = b->generation();
+	bool ok = true;
+	if(exch == 1) b->effect_exchange(1);
+	if(active) ok = b->effect_render(false);
+	game->get_obj_manager()->u6_update(x, y, z, false);
+	if(active && ok)
+	{
+		if(!b->active() || b->generation() != gen)
+			ok = false;
+		else
+		{
+			b->effect_pending(1);
+			if(exch == 2) b->effect_exchange(1);
+			ok = b->effect_dispatch(false, true) == U6ObjListBridge::EFFECTS_DONE;
+		}
+	}
+	if(getenv("U6_OBJLIST_TRACE"))
+		fprintf(stderr, "U6OBJLIST view step %d,%d,%d special %d exch %d centre %s: %s\n", x, y, z, special, exch,
+		        on ? "set" : "actor", ok ? "ok" : "refused");
+	lua_pushboolean(L, ok);
+	return 1;
+}
+
+/***
+[U6 orig] plan 109i-32: the telescope's "nowhere." - the centre goes back to the selected actor (the original
+keeps the telescope's centre until the next writer of ds:2C56; not ported) without a pass.
+@function u6_view_centre_clear
+@within mapwindow
+ */
+static int nscript_u6_view_centre_clear(lua_State *L)
+{
+	Game::get_game()->get_map_window()->u6_centre_override(false);
+	U6ObjListBridge::get()->view_special_set(0);
+	return 0;
+}
+
+/***
+[U6 orig] the cache origin ds:BBC8/BBCA and level of the last 0x18146 (plan 109i-32: the moongates 0x131CA test
+against it); nil before the first refresh.
+@function u6_cache_origin
+@treturn int x, y, z
+@within mapwindow
+ */
+static int nscript_u6_cache_origin(lua_State *L)
+{
+	sint16 x, y, z;
+	Game::get_game()->get_obj_manager()->u6_cache_origin(x, y, z);
+	if(x < 0)
+		return 0;
+	lua_pushinteger(L, x); lua_pushinteger(L, y); lua_pushinteger(L, z);
+	return 3;
 }
 
 /***

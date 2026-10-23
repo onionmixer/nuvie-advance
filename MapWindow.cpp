@@ -679,6 +679,8 @@ void MapWindow::get_pos(uint16 *x, uint16 *y, uint8 *px, uint8 *py)
 
 void MapWindow::u6_effect_centre(uint16 &x, uint16 &y)
 {
+    if(u6_centre_on)
+        { x = u6_centre_x; y = u6_centre_y; return; }
     Actor *p = game->get_player()->get_actor();
     x = p->get_x(); y = p->get_y();
     if(is_wizard_eye_mode())

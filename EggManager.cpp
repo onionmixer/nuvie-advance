@@ -40,6 +40,7 @@
 #include "U6objects.h" //needed for silver serpent exception
 #include "Script.h" // [U6 orig] egg hatch warning hook
 #include "Player.h"
+#include "MapWindow.h"
 #include "U6Actor.h"
 #include "U6EggHatch.h"
 #include "U6ObjListBridge.h"
@@ -397,8 +398,11 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
  c.hour = game->get_clock()->get_hour();
  c.armageddon = game->is_armageddon();
  c.teleport = teleport;
- MapCoord leader = game->get_player()->get_actor()->get_location();
- c.leader_x = leader.x; c.leader_y = leader.y;
+ // [U6 orig] 0x2B379..0x2B397: the box kept clear is around the centre ds:2C56/2C58 (the telescope's view while it
+ // looks, plan 109i-32), not the leader record
+ uint16 cx, cy;
+ game->get_map_window()->u6_effect_centre(cx, cy);
+ c.leader_x = cx; c.leader_y = cy;
  c.gargoyle_rule = false; // a gargoyle in the party, or actor 1 carrying the amulet of submission (0x4C)
  Party *party = game->get_party();
  for(uint8 m = 0; m < party->get_party_size() && !c.gargoyle_rule; m++)
