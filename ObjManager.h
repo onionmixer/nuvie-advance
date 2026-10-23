@@ -102,12 +102,12 @@ class ObjManager
  sint16 u6_cache_x, u6_cache_y, u6_cache_z;
  uint16 u6_coord_mask;
  void u6_window_step(uint8 z, uint16 y, uint16 x);
- bool u6_resident(Obj *o);
  // [U6 orig] map objects whose records are not in the original's list (their block / level was written out to an
  // objblk file and not loaded again); anything put on the map later is in the list wherever it is
  std::set<Obj *> u6_unloaded;
  void u6_mark_tree(iAVLTree *t, bool unloaded);
  public:
+ bool u6_resident(Obj *o); // [U6 orig] the record is in the original's list (its block is loaded)
  void u6_forget(Obj *o) { u6_unloaded.erase(o); }
  void u6_save_window_reset();
  protected:

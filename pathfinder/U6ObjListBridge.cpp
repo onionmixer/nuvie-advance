@@ -4021,6 +4021,34 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
         { stop("vehicle: no flags1 table"); return false; }
     if(upd_z != vehicle->z)
         { stop("vehicle: the last update (0x1838C) was not on the vehicle's level"); return false; }
+    // [U6 orig] plan 109i-40a: 0x2722E puts the centre ds:2C56/2C58 on the vehicle's centre square (0x2737F/0x27396)
+    // and 0x183B2(2) runs the whole 0x1838C there (0x183EA) before its walk - window blocks, the cache refresh's
+    // cleanup and egg hatching (around that centre) included. Nothing before it changes the list once the riders are
+    // off (the centre search 0x19C1A/0x199FF only reads; the party-mode reset ran before the dismount, U6UseCode).
+    // nuvie's own update does it here, once; the gathering's update below finds the same square (no L/U).
+    {
+        U6ObjList::Mem *p = new U6ObjList::Mem(*m);
+        U6Vehicle::State ps;
+        ps.m = p; ps.flags1 = &tf[0]; ps.basetile = &basetile[0]; ps.z = p->level;
+        int c = U6Vehicle::center(ps, r);
+        bool undef = ps.undefined;
+        int cx = c >= 0 ? p->X(c) : 0, cy = c >= 0 ? p->Y(c) : 0, cz = c >= 0 ? p->Z(c) : 0;
+        delete p;
+        if(c != r || undef)
+            { stop("vehicle: the original's ship centre is another record than nuvie's"); return false; }
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST vehicle board update %d,%d,%d\n", cx, cy, cz);
+        MapWindow *mw = game->get_map_window();
+        mw->u6_centre_override(true, (uint16)cx, (uint16)cy);   // the hatching's clear box / warning centre
+        game->get_actor_manager()->updateActors((uint16)cx, (uint16)cy, (uint8)cz);
+        game->get_obj_manager()->update((uint16)cx, (uint16)cy, (uint8)cz);
+        mw->u6_centre_override(false);
+        if(!shadow)
+            return false;
+        r = obj_record(vehicle);
+        if(r < 0)
+            { stop("vehicle: the vehicle object has no record after the update"); return false; }
+    }
     sync_payload();
     vehicle_sync_status();
     std::string why;

@@ -468,7 +468,9 @@ void EggManager::u6_spawn_eggs(uint16 x, uint16 y, uint8 z, bool teleport)
  {
    Obj *o = (*e)->obj;
    bool inside = o->z == z && o->x >= ox && o->x <= ox + 0x27 && o->y >= oy && o->y <= oy + 0x27;
-   if(inside && o->is_on_map())
+   // [U6 orig] plan 109i-40a: 0x36D4E finds the eggs with the list's box search 0x19E9E (BBC8/BBCA .. +0x27), so an
+   // egg of a block written out (outside the window - the cache box can reach past the window's edge) is not there
+   if(inside && o->is_on_map() && obj_manager->u6_resident(o))
      eggs.push_back(o);
  }
  if(Game::get_game()->is_armageddon())

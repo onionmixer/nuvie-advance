@@ -22,6 +22,8 @@
  */
 
 #include <cassert>
+#include <cstdio>
+#include <cstdlib>
 #include <algorithm>
 #include "nuvieDefs.h"
 
@@ -2167,6 +2169,8 @@ void ObjManager::u6_update(uint16 x, uint16 y, uint8 z, bool teleport)
  bool refresh = ox != u6_cache_x || oy != u6_cache_y || z != u6_cache_z;
  if(refresh)
    {
+    if(getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST cache refresh %d,%d,%d origin %d,%d\n", x, y, z, ox, oy);
     u6_coord_mask = (z == 0) ? 0x3FF : 0xFF;
     u6_cleanup(z, oy + 0x14, ox + 0x14);
     u6_cache_x = ox; u6_cache_y = oy; u6_cache_z = z;

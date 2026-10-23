@@ -2843,6 +2843,10 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  // walk to vehicle if necessary
  // [U6 orig] plan 107c: with the shadow list as the original's 0x2722E - the riders get off first (0x183B2's first
  // loop, 0x34C80) and the gathering walks the party there at once on the model (U6Gather.h), no timed walk
+ // [U6 orig] plan 109i-40a: 0x2722E's party-mode reset 0x2B1AC (0x2732F) comes before 0x183B2's dismount and its
+ // 0x1838C, whose egg hatching reads ds:17B6 (0x36C77) and whose walk reads the worktypes (0x2936B)
+ bool reset_first = original_active && U6ObjListBridge::get()->active();
+ if(reset_first) party->u6_party_mode_reset();
  if(!u6_party_dismount()) return true;
  if(original_active && !U6ObjListBridge::get()->active()) return true;
  if(!original_active && !u6_vehicle_cargo(obj,MapCoord(obj->x,obj->y,obj->z),false)) return true;
@@ -2858,7 +2862,7 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  if(original_active && !translated) return true;
  if(!original_active && !u6_vehicle_cargo(obj,MapCoord(obj->x,obj->y,obj->z),true)) return true;
  ship_actor->init_from_obj(obj, ACTOR_CHANGE_BASE_OBJ_N);
- u6_board_vehicle_stats(ship_actor, obj);
+ u6_board_vehicle_stats(ship_actor, obj, !reset_first);
  ship_actor->show(); // Swift!
  obj_manager->remove_obj_from_map(obj);
  delete_obj(obj);
@@ -2878,9 +2882,10 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  * [U6 orig] carry qty 0, which is harmless: hits on them go to a party member, balloons ignore hits),
  * [U6 orig] alignment GOOD (status bits 5-6 = 2) and worktype 2. Only the fields nuvie's vehicle actor uses
  * [U6 orig] are copied; obj_n comes from init_from_obj at the call sites. */
-void U6UseCode::u6_board_vehicle_stats(Actor *vehicle, Obj *obj)
+void U6UseCode::u6_board_vehicle_stats(Actor *vehicle, Obj *obj, bool reset)
 {
- party->u6_party_mode_reset();
+ if(reset)
+   party->u6_party_mode_reset();
  Actor *leader = party->get_actor(0);
  if(leader != NULL && leader != vehicle)
  {
@@ -3313,6 +3318,10 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
  // walk to vehicle if necessary
  // [U6 orig] plan 107c: with the shadow list as the original's 0x2722E - the riders get off first (0x183B2's first
  // loop, 0x34C80) and the gathering walks the party there at once on the model (U6Gather.h), no timed walk
+ // [U6 orig] plan 109i-40a: 0x2722E's party-mode reset 0x2B1AC (0x2732F) comes before 0x183B2's dismount and its
+ // 0x1838C, whose egg hatching reads ds:17B6 (0x36C77) and whose walk reads the worktypes (0x2936B)
+ bool reset_first = original_active && U6ObjListBridge::get()->active();
+ if(reset_first) party->u6_party_mode_reset();
  if(!u6_party_dismount()) return true;
  if(original_active && !U6ObjListBridge::get()->active()) return true;
  if(!original_active && !u6_vehicle_cargo(obj,MapCoord(obj->x,obj->y,obj->z),false)) return true;
@@ -3327,7 +3336,7 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
  if(original_active && !translated) return true;
  if(!original_active && !u6_vehicle_cargo(obj,MapCoord(obj->x,obj->y,obj->z),true)) return true;
  balloon_actor->init_from_obj(obj, ACTOR_CHANGE_BASE_OBJ_N);
- u6_board_vehicle_stats(balloon_actor, obj);
+ u6_board_vehicle_stats(balloon_actor, obj, !reset_first);
  balloon_actor->show(); // Swift!
  obj_manager->remove_obj_from_map(obj);
  delete_obj(obj);
