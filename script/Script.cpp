@@ -3720,6 +3720,13 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"render")) render_ok=b->effect_render();
     else if(!strcmp(op,"view-load")) render_ok=b->view_load();   // plan 109i-29c: the load's view hook, as after the update
     else if(!strcmp(op,"view-frame")) render_ok=b->effect_render(true); // plan 109i-30: a 0x18F86 (the original teleport's 0x186B7)
+    else if(!strcmp(op,"view-mode")) // plan 109i-39b2: the status panel - 0 party list, 1 inventory, 2 stats
+    {
+        int v=luaL_checkinteger(L,2);
+        if(v==0) g->get_view_manager()->set_party_mode();
+        else if(v==1) g->get_view_manager()->set_inventory_mode();
+        else g->get_view_manager()->set_actor_mode();
+    }
     else if(!strcmp(op,"avail")) render_ok=b->view_available((uint8)luaL_checkinteger(L,2),"probe")==1; // plan 109i-30: 0x1EE03(a)
     else if(!strcmp(op,"render-badbinding") || !strcmp(op,"render-badidle"))
     {

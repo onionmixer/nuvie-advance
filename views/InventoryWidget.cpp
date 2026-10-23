@@ -517,6 +517,7 @@ bool InventoryWidget::up_arrow()
   {
    row_offset--;
    Redraw();
+   Game::get_game()->get_view_manager()->u6_status_number(false); // [U6 orig] 0x1E45A: the page move redraws 0x1DF45 (plan 109i-39b2)
    return true;
   }
 
@@ -535,6 +536,7 @@ bool InventoryWidget::down_arrow()
    {
     row_offset++;
     Redraw();
+    Game::get_game()->get_view_manager()->u6_status_number(false); // [U6 orig] 0x1E48E (plan 109i-39b2)
     return true;
    }
 

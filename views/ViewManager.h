@@ -109,6 +109,8 @@ class ViewManager
  void close_spell_mode();
 
  View *get_current_view() { return(current_view); }
+ // [U6 orig] plan 109i-39b2: the status panel's last printed number (ds:049D) - 0x13A67 / the commands' 0x1E272
+ void u6_status_number(bool command);
  unsigned long long u6_current_view_version() const { return u6_view_version; }
  unsigned long long begin_u6_prompt() { return ++u6_prompt_serial; }
  void open_u6_prompt_views(Actor *actor, unsigned long long owner);

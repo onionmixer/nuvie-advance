@@ -2147,6 +2147,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
     // [U6 orig] target was picked with (plan 102b)
     u6_face_cursor();
     player->subtract_movement_points(5);
+    view_manager->u6_status_number(true); // [U6 orig] 0x31F11..0x31F1D: 0x1E272 at the common end (plan 109i-39b2)
     u6_move_inv_end(true);
     return;
   }
@@ -2207,6 +2208,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
   U6ObjListBridge::get()->cmd_move_inv_end(cls != 0 ? U6OL_MOVE_CONT_STACK : U6OL_MOVE_CONT_OBJ, src, part, NULL, obj, qty, moved);
   scroll->display_string(u6_name(obj)); // [U6 orig] 0x31EFB: the container's name alone (plan 109i-39)
   scroll->display_string("\n");
+  view_manager->u6_status_number(true); // [U6 orig] 0x31F1D: 0x1E272 after the name (plan 109i-39b2)
   u6_move_inv_end(true);
 }
 
@@ -2710,6 +2712,7 @@ bool Event::u6_get(MapCoord coord) {
     obj_manager->moveto_inventory(r, leader);
     U6ObjListBridge::get()->cmd_get_end(r, leader, U6OL_GET_OBJ, coord.z == 0);
   }
+  view_manager->u6_status_number(true); // [U6 orig] 0x3137B: 0x1E272 redraws the inventory (plan 109i-39b2)
   // [U6 orig] theft 0x31380-0x3140D (surface only)
   if (stolen && coord.z == 0) {
     r->set_ok_to_take(true, true);
@@ -2950,6 +2953,7 @@ void Event::u6_drop_land() {
   if (l.ring) // [U6 orig] 0x1E960: the owner loses invisibility whatever else it wears
     l.owner->set_invisible(false);
   view_manager->update();
+  view_manager->u6_status_number(true); // [U6 orig] 0x30F7A: 0x1E272 after the landing (plan 109i-39b2)
   if (getenv("U6_SELFTEST")) // tools/compare/u6_drop_selftest.lua: the animated landing happens after the hook
     fprintf(stderr, "SELFTEST drop landed at %d,%d,%d (from %d,%d) user_paused %d\n", l.req.x, l.req.y, l.req.z,
             l.from.x, l.from.y, (int)game->user_paused());
@@ -4274,6 +4278,8 @@ bool Event::u6_ready(Obj *obj) {
       e->run();
     }
   }
+  if (readied)
+    view_manager->u6_status_number(true); // [U6 orig] 0x1E852: 0x1E272 (plan 109i-39b2)
   scroll->display_string("\n");
   scroll->display_prompt();
   return readied;
@@ -4340,6 +4346,8 @@ bool Event::u6_unready(Obj *obj) {
       e->run();
     }
   }
+  if (done)
+    view_manager->u6_status_number(true); // [U6 orig] 0x1EA72: 0x1E272 (plan 109i-39b2)
   scroll->display_string("\n");
   scroll->display_prompt();
   return done;

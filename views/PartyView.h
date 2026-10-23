@@ -41,6 +41,9 @@ class PartyView : public View {
  Player *player;
  void *view_manager;
  uint16 row_offset; // first party member displayed
+ public:
+ uint16 u6_row_offset() const { return row_offset; } // plan 109i-39b2
+ protected:
  SunMoonStripWidget *sun_moon_widget;
 
  public:

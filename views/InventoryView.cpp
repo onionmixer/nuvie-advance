@@ -83,6 +83,8 @@ bool InventoryView::set_party_member(uint8 party_member)
      inventory_widget->set_actor(party->get_actor(cur_party_member));
 
    show_buttons();
+   if(Game::get_game()->get_view_manager()->get_current_view() == this)
+     Game::get_game()->get_view_manager()->u6_status_number(false); // [U6 orig] 0x1716A: a shown member change (plan 109i-39b2)
 
    if(combat_button)
    {

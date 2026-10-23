@@ -36,6 +36,7 @@
 #include "ActorView.h"
 #include "PortraitView.h"
 #include "InventoryView.h"
+#include "InventoryWidget.h"
 #include "DollViewGump.h"
 #include "ContainerViewGump.h"
 #include "PortraitViewGump.h"
@@ -195,6 +196,7 @@ bool ViewManager::set_current_view(View *view)
  gui->AddWidget((GUI_Widget *)view);
  view->Redraw();
  gui->Display();
+ u6_status_number(false); // [U6 orig] 0x171C3 sets ds:033A: 0x13A67 prints the new panel (plan 109i-39b2)
 
   if(actor_view)
   {
@@ -744,4 +746,39 @@ SDL_Surface *ViewManager::loadGenericDollImage(bool orig) {
   }
   NuvieBmpFile bmp;
   return bmp.getSdlSurface32(imagefile);
+}
+
+/* [U6 orig] plan 109i-39b2: the last number the status panel prints sets ds:049D - 0x13A67 (on ds:033A, by ds:04C0):
+ * the party list 0x1D25C ("%3d" hit points of each shown member: the last shown), a member's stats 0x1D4DA (its last
+ * "%d%/%d" ends with the experience) and the inventory 0x1DF45 ("%d%/%ds" weights ending with STR x 2). The commands'
+ * 0x1E272 redraws the inventory 0x1DF45, which leaves the party list alone (04C0 0x91). Called on the original's
+ * reprint events, not per frame. */
+void ViewManager::u6_status_number(bool command)
+{
+ if(game_type != NUVIE_GAME_U6 || current_view == NULL)
+   return;
+ if(current_view == (View *)party_view)
+   {
+    if(command)
+      return;
+    uint16 n = party->get_party_size(), end = party_view->u6_row_offset() + 5;
+    if(end > n) end = n;
+    if(end == 0) return;
+    Actor *a = party->get_actor((uint8)(end - 1));
+    if(a) MsgScroll::u6_number(a->get_hp());
+    return;
+   }
+ Actor *a = NULL;
+ if(current_view == (View *)inventory_view)
+   a = inventory_view->get_inventory_widget() ? inventory_view->get_inventory_widget()->get_actor() : NULL;
+ else if(current_view == (View *)actor_view)
+   a = party->get_actor(actor_view->get_party_member_num());
+ else
+   return;
+ if(a == NULL)
+   return;
+ if(current_view == (View *)actor_view && !command)
+   MsgScroll::u6_number((int)a->get_exp());
+ else
+   MsgScroll::u6_number(a->get_strength() * 2);
 }

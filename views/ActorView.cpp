@@ -31,6 +31,7 @@
 #include "Party.h"
 #include "Portrait.h"
 #include "ActorView.h"
+#include "ViewManager.h"
 #include "Font.h"
 #include "Player.h"
 #include "Event.h"
@@ -85,6 +86,8 @@ bool ActorView::set_party_member(uint8 party_member)
  {
     in_party = true;
     if(party_button) party_button->Show();
+    if(Game::get_game()->get_view_manager()->get_current_view() == this)
+      Game::get_game()->get_view_manager()->u6_status_number(false); // [U6 orig] 0x1716A (plan 109i-39b2)
  }
  else
  {
