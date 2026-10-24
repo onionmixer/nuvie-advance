@@ -4525,7 +4525,17 @@ bool U6ObjListBridge::vehicle_switch(Obj *target, bool prelude, Obj **boarded)
  * meanwhile (nuvie: the same square and level 0xF, hidden); [0x18F86, 0x39255, 0x13305(0) - not here, plan 109i-42-2];
  * 0x185BE(0): the whole roster to the destination (06E6 = 0), 0x13B62 and five formations (U6Gather::formation_after),
  * tried on a copy first, then nuvie's actors take the model's results. False: not done (stopped, or the shadow is off). */
+/* [U6 orig] plan 109i-42-2b-1: mode 2 is the level change 0x186DE for a used ladder (0x35DC5): 0x2B1AC in combat
+ * (0x186ED), the centre = the ladder's square (0x18724/0x1873B), 0x183B2(2) - the riders, 0x1838C on the old centre, up to
+ * 30 walking rounds and the parking, tried on a copy and replayed live (as vehicle_board) - then the destination (the
+ * caller's conversion, 0x1876A..0x1881A) without the red gate or the 28A0 pass, 0x18F86, the strip's wind part only when
+ * refresh (0x18828..0x1884C), 0x185BE(2). */
 bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
+{
+    return teleport_wrapper(0, dx, dy, dz, -1, -1, true);
+}
+
+bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx, int ly, bool refresh)
 {
     tele_started = false;
     if(!shadow)
@@ -4553,6 +4563,13 @@ bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
     }
     // 0x183B2(0)'s rider loop and its 0x1838C on the old centre
     tele_started = true;                                 // from here a refusal is not a fallback to nuvie's own teleport
+    if(mode == 2)
+    {
+        if(party->is_in_combat_mode())
+            party->u6_party_mode_reset();                // 0x186ED
+        mw->u6_centre_override(true, (uint16)lx, (uint16)ly);   // 0x18724/0x1873B
+        if(!shadow) return false;
+    }
     if(!static_cast<U6UseCode *>(game->get_usecode())->u6_party_dismount() || !shadow)
         { if(shadow) stop("teleport: a rider could not get off"); return false; }
     uint16 ocx, ocy;
@@ -4564,29 +4581,89 @@ bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
     // the roster to (old centre, level 0xF); nuvie parks the same members there, hidden
     struct Parked { Actor *a; uint16 x, y; uint8 z; bool vis; };
     std::vector<Parked> parked;
-    int k06e6 = m->dat06e6;
-    m->dat06e6 = 0;
+    std::vector<GatherOut> walked;
+    if(mode == 0)
+    {
+        int k06e6 = m->dat06e6;
+        m->dat06e6 = 0;
+        for(int i = 0; i < n; i++)
+        {
+            int r = party->get_actor(i)->get_actor_num();
+            if(m->Z(r) != 0xF && m->relocate(r, 0xF, ocy, ocx) < 0)
+                { m->dat06e6 = k06e6; stop("teleport: the roster's parking relocation failed in the model"); return false; }
+        }
+        m->dat06e6 = k06e6;
+    }
+    else
+    {
+        // 0x183B2(2)'s walking rounds and the parking (its 0x1838C was nuvie's own update above): a trial on a copy (drawing
+        // the random numbers), then the live model (replaying them)
+        std::vector<int> wdraws;
+        std::string wwhy;
+        for(int pass = 0; pass < 2 && wwhy.empty(); pass++)
+        {
+            bool live = pass == 1;
+            U6ObjList::Mem *x = live ? m : new U6ObjList::Mem(*m);
+            U6Vehicle::State vs;
+            if(!u6ol_vehicle_state(vs, x, tf, basetile, wwhy))
+                { if(!live) delete x; break; }
+            GatherRun gr;
+            gr.setup(this, x, vs, tf, basetile, &wdraws, live);
+            gr.g.cx = ocx; gr.g.cy = ocy; gr.g.cz = oz;
+            gr.copy = !live; gr.native_update = false;
+            uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
+            x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr; x->dat06e6 = 1;
+            copy_ov.clear(); copy_mem = live ? NULL : x;
+            U6Gather::gather(gr.g, 2);
+            x->move_flags = mf0; x->tile_damage = td0; x->tile_damage_ctx = tc0; x->dat06e6 = k0;
+            copy_ov.clear(); copy_mem = NULL;
+            if(gr.damage)
+                wwhy = "ladder: not translated: a party member walks over a damaging square (0x12F9B)";
+            else if(gr.fail || gr.blocks)
+                wwhy = "ladder: not translated: a rider, a non-party roster actor, a corpser or an unloaded square in the gathering";
+            else if(gr.g.undefined || x->pred_fail || x->ub_events || x->uninit || x->hang)
+                wwhy = "ladder: undefined behaviour in the model (0x183B2(2))";
+            else if(live && gr.at != wdraws.size())
+                wwhy = "ladder: the live gathering drew other random numbers than the trial";
+            if(live && wwhy.empty())
+                for(int i = 0; i < n; i++)
+                {
+                    int r = vs.roster[i];
+                    GatherOut go = { r, x->objw[r], vs.move_flags[r], x->astat[r] };
+                    walked.push_back(go);
+                }
+            if(!live) delete x;
+        }
+        if(!wwhy.empty())
+            { stop(wwhy); return false; }
+    }
+    // nuvie parks the same members on the model's square (level 0xF), hidden; the walk's words, status and movement flags
     for(int i = 0; i < n; i++)
     {
         Actor *a = party->get_actor(i);
         int r = a->get_actor_num();
-        if(m->Z(r) == 0xF)
-            continue;
-        if(m->relocate(r, 0xF, ocy, ocx) < 0)
-            { m->dat06e6 = k06e6; stop("teleport: the roster's parking relocation failed in the model"); return false; }
         Parked p = { a, a->get_x(), a->get_y(), a->get_z(), a->is_visible() };
         parked.push_back(p);
-        a->u6_place(m->X(r), m->Y(r), 0xF);   // the model's coordinates (0x1B26F masks them for a level != 0)
+        a->u6_place(m->X(r), m->Y(r), m->Z(r));   // the model's coordinates (0x1B26F masks them for a level != 0)
         a->hide();
     }
-    m->dat06e6 = k06e6;
+    for(size_t i = 0; i < walked.size(); i++)
+    {
+        Actor *a = am->get_actor((uint8)walked[i].a);
+        a->u6_set_status_byte(walked[i].st);
+        U6Actor *u = static_cast<U6Actor *>(a);
+        u->u6_set_type_keep_frame(walked[i].objw & 0x3FF);
+        u->u6_take_frame((walked[i].objw >> 10) & 0x3F);
+        a->set_movement_flags(walked[i].mf);
+    }
     bind_events();
     struct Unpark
     {
         std::vector<Parked> *p; bool done; bool *parking;
         ~Unpark() { *parking = false; if(done) return; for(size_t i = 0; i < p->size(); i++) { (*p)[i].a->u6_place((*p)[i].x, (*p)[i].y, (*p)[i].z); if((*p)[i].vis) (*p)[i].a->show(); } }
     } unpark = { &parked, false, &tele_parking };
-    // the red gate on the old centre
+    // the red gate on the old centre (not 0x186DE)
+    if(mode == 0)
     {
         int lv = m->level; m->level = oz;
         int g = m->find_type(ocy, ocx, 0x54);
@@ -4610,15 +4687,15 @@ bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
     mw->u6_centre_override(true, (uint16)dx, (uint16)dy);
     mw->centerMap((uint16)dx, (uint16)dy, (uint8)dz);
     tele_parking = true;   // plan 109i-42-2a: the selected actor's record waits on level 0xF until 0x185BE
-    if(!seq_update(m, m->move_flags, m->tile_damage, m->tile_damage_ctx, m->dat06e6, dx, dy, dz, false, true) || !shadow)
+    if(!seq_update(m, m->move_flags, m->tile_damage, m->tile_damage_ctx, m->dat06e6, dx, dy, dz, false, mode == 0) || !shadow)
         return false;
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST teleport 0x18668(0): %d,%d,%d -> %d,%d,%d, %d parked\n", ocx, ocy, oz, dx, dy, dz, (int)parked.size());
+        fprintf(stderr, "U6OBJLIST teleport %s: %d,%d,%d -> %d,%d,%d, %d parked\n", mode == 0 ? "0x18668(0)" : "0x186DE", ocx, ocy, oz, dx, dy, dz, (int)parked.size());
     // [U6 orig] plan 109i-42-2a: 0x186B7 0x18F86 (with its 0x1CB82); 0x186BC 0x39255 - the strip only in the views ds:04C0
     // 0x91 / 0x9E, then 0x132A6(1): on levels 1..4 a wind becomes calm (ds:2C53 = 0xFF, no random number)
     if(!effect_render(true) || !shadow)
         { if(shadow) stop("teleport: 0x18F86 refused"); return false; }
-    if((m->dat04c0 == 0x91 || m->dat04c0 == 0x9E) && dz > 0 && dz < 5)
+    if(refresh && (m->dat04c0 == 0x91 || m->dat04c0 == 0x9E) && dz > 0 && dz < 5)
         game->get_weather()->u6_set_calm();
     // 0x186C4 0x13305(0) is not run here yet (plan 109i-42-2a residual): run inside this call, its standing hazard's hit
     // display on a monster at the destination left the next command waiting (shovel self-test 110c3)
@@ -4647,7 +4724,7 @@ bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
             if(x->relocate(vs.roster[i], dz, dy, dx) < 0) gr.g.undefined = true;
         x->dat06e6 = 1;
         if(!gr.g.undefined)
-            U6Gather::formation_after(gr.g, 0);
+            U6Gather::formation_after(gr.g, mode);
         x->move_flags = mf0; x->tile_damage = td0; x->tile_damage_ctx = tc0; x->dat06e6 = k0;
         copy_ov.clear(); copy_mem = NULL;
         if(gr.damage)

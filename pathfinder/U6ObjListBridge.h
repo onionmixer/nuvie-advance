@@ -291,6 +291,7 @@ public:
     // nuvie's new vehicle object (made) to the record 0x274B5 made and compares
     bool vehicle_switch(Obj *target, bool prelude, Obj **boarded = NULL); // return the original centre, not a native re-selection
     bool teleport_wrapper0(int x, int y, int z);   // [U6 orig] plan 109i-42-1: 0x18668 in mode 0
+    bool teleport_wrapper(int mode, int x, int y, int z, int lx, int ly, bool refresh); // plan 109i-42-2b-1: mode 2 = 0x186DE
     bool tele_started;                             // plan 109i-42-2a: the last teleport_wrapper0 got past its checks
     bool tele_parking;                             // plan 109i-42-2a: the party waits on level 0xF (effects accept it)
     bool vehicle_exit_skiff(Obj **selected = NULL); // 109g: return the original list's selected skiff to the caller
@@ -343,7 +344,8 @@ public:
     int fish_catch(Actor *a, int slot = 0, bool shown = false);   // plan 110c-2: then make_use_end(&fish, 1); -2: the pool is empty (109i-40d2b)
     int shovel_dig(int x, int y, int z, int tile, int r1, int r2);   // plan 110c-3: U6Make::dig, then dig_end
     bool dig_no_record() const;                                       // plan 109i-40d2d: the hole's creation found the pool empty
-    int make_count() const { return make_n; }                         // plan 109i-40d2f: the records the model's Make made
+    int make_count() const { return make_n; }
+    void alias_a0aa_or(uint8_t v) { if(shadow && m) m->astat[0xFF] |= v; }   // plan 109i-40d2e: ds:A0AA through record -1                         // plan 109i-40d2f: the records the model's Make made
     void dig_end(Obj *o);
     int meat_add(Actor *a, Obj **into, int slot = 0, bool shown = false);   // plan 110c-4: 0x1B701(A, 0x81, 1), then meat_add_end; -2: pool empty
     void meat_add_end(Obj *into, Obj *made);

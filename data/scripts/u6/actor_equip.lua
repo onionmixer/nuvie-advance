@@ -9,16 +9,24 @@
 
 local food_tbl = { 129, 133, 128 } -- ds:28A3
 
-function u6_monster_equipment(monster_idx, spells, weapons, armour, treasure, rnd)
+-- [U6 orig] plan 109i-40d2e: budget (nil = unlimited) is the object records still free - a creation past it fails after its
+-- arguments (their random numbers) were drawn; a failed spell charge writes flags[-1] |= 2 (ds:A0AA, returned as the second
+-- value), a failed weapon skips its arrows / bolts (0x360CF -> 0x36121), a failed chest its contents (0x361C4 -> 0x363CC).
+function u6_monster_equipment(monster_idx, spells, weapons, armour, treasure, rnd, budget)
 	local out = {}
+	local a0aa_or = 0
 	local function add(obj_n, frame_n, qword, flags, parent)
+		if budget ~= nil then
+			if budget <= 0 then return nil end
+			budget = budget - 1
+		end
 		out[#out + 1] = { obj_n = obj_n, frame_n = frame_n, qword = qword, flags = flags, parent = parent }
 		return #out
 	end
 
 	-- spell charges: always, qty 1, quality = spell; flags 0x38 then |= 2
 	for _, b in ipairs(spells) do
-		add(0x150, 0, b * 256 + 1, 0x3A, 0)
+		if add(0x150, 0, b * 256 + 1, 0x3A, 0) == nil then a0aa_or = 2 end -- 0x3605A
 	end
 
 	-- weapons: entry i (1-based) only when rnd(1, 2^i) == 1
@@ -30,13 +38,14 @@ function u6_monster_equipment(monster_idx, spells, weapons, armour, treasure, rn
 				count = rnd(6, 12)
 			end
 			for _ = 1, count do
-				add(b, 0, 0, 0x39, 0)
+				if add(b, 0, 0, 0x39, 0) == nil then goto next_weapon end -- 0x360CF: no ammunition either
 				if b == 0x29 or b == 0x36 then -- bow, magic bow
 					add(0x37, 0, rnd(12, 24), 0x31, 0)
 				end
 				if b == 0x2A or b == 0x32 then -- crossbow, triple crossbow
 					add(0x38, 0, rnd(12, 24), 0x31, 0)
 				end
+				::next_weapon::
 			end
 		end
 		chance = chance * 2
@@ -57,6 +66,7 @@ function u6_monster_equipment(monster_idx, spells, weapons, armour, treasure, rn
 		if rnd(1, chance) == 1 then
 			if b == 0x62 then -- chest (frame 1) and its contents
 				local chest = add(0x62, 1, rnd(1, 100), 0x29, 0)
+				if chest == nil then goto next_treasure end -- 0x361C4 -> 0x363CC: no contents
 				if rnd(0, 1) ~= 0 and monster_idx ~= 0 then
 					add(0x151, 0, 0x1600, 0x29, chest) -- effect: qty 0, quality 22
 				end
@@ -91,7 +101,8 @@ function u6_monster_equipment(monster_idx, spells, weapons, armour, treasure, rn
 				add(b, 0, 1, 0x31, 0)
 			end
 		end
+		::next_treasure::
 		chance = chance * 2
 	end
-	return out
+	return out, a0aa_or
 end

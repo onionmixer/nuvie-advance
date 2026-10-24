@@ -967,6 +967,31 @@ bool U6UseCode::use_ladder(Obj *obj, UseCodeEvent ev)
   if(UseCode::out_of_use_range(obj, true))
     return true;
 
+ // [U6 orig] plan 109i-42-2b-1: with the shadow list the level change 0x186DE in the original's order
+ // (U6ObjListBridge::teleport_wrapper mode 2): the direction -1 on level 5 or for the word 0x531 (an up ladder) below
+ // the surface, else +1 (0x186F2..0x18711); the conversion 0x1876A..0x1881A; strip / wind only for 0<->1 and 4<->5
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ if(bridge->active() && !party->is_in_vehicle())
+   {
+    int oz = obj->z;
+    int si = (oz != 0 && (oz == 5 || (obj->obj_n | (obj->frame_n << 10)) == 0x531)) ? -1 : 1;
+    int nz = oz + si;
+    int nx = obj->x, ny = obj->y;
+    if(oz == 0 && nz == 1)
+      { nx = ((obj->x >> 2) & 0xF8) + (obj->x & 7); ny = ((obj->y >> 2) & 0xF8) + (obj->y & 7); }
+    else if(oz == 1 && nz == 0)
+      {
+       nx = ((obj->x << 2) & 0x3E0) + (obj->x & 7) + ((obj->quality & 1) ? 8 : 0) + ((obj->quality & 2) ? 16 : 0);
+       ny = ((obj->y << 2) & 0x3E0) + (obj->y & 7) + ((obj->quality & 4) ? 8 : 0) + ((obj->quality & 8) ? 16 : 0);
+      }
+    bool refresh = nz == 0 || nz == 5 || (nz == 1 && si == 1) || (nz == 4 && si == -1);
+    if(bridge->teleport_wrapper(2, nx, ny, nz, obj->x, obj->y, refresh) || bridge->tele_started)
+      {
+       party->update_music(); // stands in for 0x377C8 (its song choice / random number not translated)
+       return true;
+      }
+   }
+
  if(obj->frame_n == 0) // DOWN
    {
     if(obj->z == 0)//handle the transition from the surface to the first dungeon level

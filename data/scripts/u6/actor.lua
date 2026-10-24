@@ -665,7 +665,9 @@ function actor_init(actor, alignment, from_egg)
    -- creates weapons and the chest's effect with quantity 0, kept as 0 except for stackables (nuvie needs >= 1).
    local monster_idx = -1 -- only index 0 (acid slug) and 0x13 (gargoyle) matter in 0x3600E
    if actor.obj_n == 364 then monster_idx = 0 elseif actor.obj_n == 362 then monster_idx = 0x13 end
-   local items = u6_monster_equipment(monster_idx, actor_base[22], actor_base[23], actor_base[24], actor_base[25], math.random)
+   -- [U6 orig] plan 109i-40d2e: with the shadow list the records the pool still has after the bodies (u6_construct_budget)
+   local items, a0aa_or = u6_monster_equipment(monster_idx, actor_base[22], actor_base[23], actor_base[24], actor_base[25], math.random, u6_construct_budget(actor))
+   if a0aa_or ~= 0 then u6_alias_a0aa_or(a0aa_or) end
    local made = {}
    for k, it in ipairs(items) do
       local obj = Obj.new(it.obj_n, it.frame_n)

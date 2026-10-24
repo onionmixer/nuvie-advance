@@ -405,6 +405,8 @@ static int nscript_u6_torch_burn(lua_State *L);
 static int nscript_u6_view_centre_clear(lua_State *L);
 static int nscript_u6_cache_origin(lua_State *L);
 static int nscript_u6_obj_pool_free(lua_State *L);
+static int nscript_u6_construct_budget(lua_State *L);
+static int nscript_u6_alias_a0aa_or(lua_State *L);
 static int nscript_u6_view_centre(lua_State *L);
 static int nscript_u6_view_centre_state(lua_State *L);
 static int nscript_u6_text_number(lua_State *L);
@@ -1190,6 +1192,10 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_cache_origin");
    lua_pushcfunction(L, nscript_u6_obj_pool_free);
    lua_setglobal(L, "u6_obj_pool_free");
+   lua_pushcfunction(L, nscript_u6_construct_budget);
+   lua_setglobal(L, "u6_construct_budget");
+   lua_pushcfunction(L, nscript_u6_alias_a0aa_or);
+   lua_setglobal(L, "u6_alias_a0aa_or");
 
    lua_pushcfunction(L, nscript_u6_view_centre);
    lua_setglobal(L, "u6_view_centre");
@@ -7668,6 +7674,46 @@ a creation whose result the original does not look at (0x1326C's moongate) makes
 @treturn int|nil
 @within objects
  */
+/***
+[U6 orig] plan 109i-40d2e: the object records 0x3600E's equipment can still get - max(0, the model's free records - the
+body records 0x363E9 makes first: 0x19B 4, 0x176 8, >= 0x1AA 1), or nil without the shadow list
+@function u6_construct_budget
+@tparam Actor actor
+@treturn int|nil
+@within objects
+ */
+static int nscript_u6_construct_budget(lua_State *L)
+{
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	Actor *a = nscript_get_actor_from_args(L, 1);
+	if(!b->active() || !a)
+		return 0;
+	uint16 t = a->get_obj_n();
+	int bodies = t == 0x19B ? 4 : t == 0x176 ? 8 : t >= 0x1AA ? 1 : 0;
+	int free = b->model().obj_free_n - bodies;
+	lua_pushinteger(L, free > 0 ? free : 0);
+	return 1;
+}
+
+/***
+[U6 orig] plan 109i-40d2e: flags[-1] |= v through a failed creation (0x3605A) - ds:A0AA, actor 0xFF's status byte, in the
+shadow model and in nuvie
+@function u6_alias_a0aa_or
+@int v
+@within objects
+ */
+static int nscript_u6_alias_a0aa_or(lua_State *L)
+{
+	uint8 v = (uint8)luaL_checkinteger(L, 1);
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	Actor *a255 = Game::get_game()->get_actor_manager()->get_actor(0xFF);
+	if(b->active())
+		b->alias_a0aa_or(v);
+	if(a255)
+		a255->u6_set_status_byte(a255->u6_status_byte() | v);
+	return 0;
+}
+
 static int nscript_u6_obj_pool_free(lua_State *L)
 {
 	U6ObjListBridge *b = U6ObjListBridge::get();
