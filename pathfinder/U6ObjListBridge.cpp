@@ -2431,6 +2431,10 @@ bool U6ObjListBridge::actor_dies(Actor *actor, bool dismounted)
     // predecessor for the freed record - the original's own behaviour, accepted once here (plan 105)
     if(t0 == 0x19B && m->pred_fail == pf0 + 1)
         m->pred_fail = pf0;
+    // [U6 orig] plan 109i-40e-2c: the rearless horse's record is already free - 0x1AFFA still makes a corpse with its
+    // word 0x0486 when a record is free, and its 0x1B26F of the freed actor finds no predecessor (0x1B392..0x1B399)
+    if(s.self_freed == a && m->pred_fail == pf0 + 1)
+        m->pred_fail = pf0;
     if(s.complex)
         { stop("death: the list changes are not all translated (a spill)"); return false; }
     // [U6 orig] body records deleted with the actor (0x1A62D / 0x1A17E mode 1): exactly the actor's own body objects,
@@ -2453,7 +2457,7 @@ bool U6ObjListBridge::actor_dies(Actor *actor, bool dismounted)
         }
     if(model_broken())
         { stop("death: undefined behaviour in the model"); return false; }
-    if(m->objw[a] != 0 && m->Z(a) != 0xF)
+    if(m->objw[a] != 0 && m->Z(a) != 0xF && s.self_freed != a)
         { stop("death: no free record for the corpse (the original leaves the actor where it is)"); return false; }
     defer_del = model_bodies;                            // deleted by U6Actor::clear when the actor is freed
     // [U6 orig] plan 108b: a horse stays as its corpse - its rear goes inside the apply (not by U6Actor::clear)

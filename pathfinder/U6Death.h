@@ -67,8 +67,9 @@ struct State : public U6Combat::State
     Callbacks *dcb;
     bool aborted;        // an external call invalidated the engine generation; do not continue through old memory
     std::vector<std::pair<int, int> > bodies;   // plan 105: body records deleted with an actor (record, its type then)
+    int self_freed;      // plan 109i-40e-2c: a rearless horse that deleted its own record (0x2B661), else -1
     State() : hp(0), wt(0), move_flags(0), base_obj(0), cx(0), cy(0), d04a5(0), d04a7(0), d1968(0), d2a48(0),
-              d2c54(0), objw_m1(0), dcb(0), aborted(false) {}
+              d2c54(0), objw_m1(0), dcb(0), aborted(false), self_freed(-1) {}
 };
 
 inline int base_word(State &s, int a) { return s.base_obj[2 * a] | (s.base_obj[2 * a + 1] << 8); }
@@ -204,6 +205,10 @@ public:
                 U6Combat::del_listed(s, reply);
                 if(reply >= 0x100 && reply < U6ObjList::N)
                     s.bodies.push_back(std::make_pair(reply, 0x1AE));
+                // [U6 orig] plan 109i-40e-2c: no rear (0x363E9 found no record for it) - 0x19613 gave the horse itself,
+                // 0x2B668 0x1AC65 freed its own record (free chain head) and 0x2B676 still writes 0x0486 into it
+                else if(reply == actor)
+                    s.self_freed = actor;
                 else s.complex = true;                                  // existing full-death ownership boundary
                 m.objw[actor] = word;
                 {
