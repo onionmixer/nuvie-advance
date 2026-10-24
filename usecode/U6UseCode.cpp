@@ -4038,8 +4038,81 @@ bool U6UseCode::look_mirror(Obj *obj, UseCodeEvent ev)
 /* PASS: if not in party mode, say that you cannot enter and do normal move
  * else walk all party members to cave, give dungeon name, and move to dungeon
  */
+/* [U6 orig] plan 109i-42-2b-2: 0x275BD after a successful step (0x27D61) with the shadow list - the first red gate or
+ * cave / hole on the centre square in record order (a blue gate first: plan 109i-42-2b-3, nuvie's own PASS until then):
+ * a cave / hole: Shamino's hint (actor 3 in the party and alive, within 6 of the centre, quality 1..20); not in party
+ * mode: "You must be in party mode to enter."; else the level change 0x186DE (the ladder's rule, the object as the
+ * entrance). A red gate: quality 0 -> 0x18668(1) on the centre, else the table ds:171C/174E/1780 (12..14 are 0,0,0) and
+ * 0x377C8. Returns true when the party was moved (the step's own update is then not done). */
+bool U6UseCode::u6_step_handler(Actor *selected)
+{
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ if(!bridge->active() || party->is_in_vehicle() || party->is_in_combat_mode())
+   return false;
+ uint16 cx, cy;
+ game->get_map_window()->u6_effect_centre(cx, cy);
+ uint8 cz = selected->get_z();
+ int rec;
+ int kind = bridge->step_scan(cx, cy, cz, selected->get_actor_num(), &rec);
+ if(kind <= 1)
+   return false;
+ int q = bridge->record_quality(rec);
+ if(kind == 3)
+   {
+    Actor *sh = actor_manager->get_actor(3);
+    uint8 st = sh ? sh->u6_status_byte() : 0;
+    if((st & 0x80) && !(st & 0x10) && q >= 1 && q <= 20
+       && abs((int)sh->get_x() - (int)cx) < 6 && abs((int)sh->get_y() - (int)cy) < 6)
+      {
+       scroll->display_string("Shamino says, \"This is the ");
+       scroll->display_string(q < 8 ? "dungeon " : (q > 8 && q < 12) ? "shrine of " : "");
+       scroll->display_string(u6_dungeons[q]);
+       scroll->display_string(".\"\n");
+      }
+   }
+ if(!player->in_party_mode())
+   {
+    scroll->display_string("You must be in party mode to enter.\n");
+    return false;
+   }
+ if(kind == 2)
+   {
+    int dx = cx, dy = cy, dz = cz;
+    if(q != 0)
+      {
+       if(q > 25)
+         { bridge->stop("red gate: a quality past the original's table (0x27705)"); return false; }
+       dx = red_moongate_tbl[q].x; dy = red_moongate_tbl[q].y; dz = red_moongate_tbl[q].z;
+      }
+    if(bridge->teleport_wrapper(1, dx, dy, dz, -1, -1, true) || bridge->tele_started)
+      {
+       if(q != 0)
+         party->update_music(); // stands in for 0x377C8
+       return true;
+      }
+    return false;
+   }
+ // a cave / hole: 0x186DE with the ladder's direction rule (its word is never 0x531) and conversion
+ int ex = bridge->record_x(rec), ey = bridge->record_y(rec), oz = cz;
+ int si = (oz != 0 && oz == 5) ? -1 : 1;
+ int nz = oz + si, nx = ex, ny = ey;
+ if(oz == 0 && nz == 1)
+   { nx = ((ex >> 2) & 0xF8) + (ex & 7); ny = ((ey >> 2) & 0xF8) + (ey & 7); }
+ bool refresh = nz == 0 || nz == 5 || (nz == 1 && si == 1) || (nz == 4 && si == -1);
+ if(bridge->teleport_wrapper(2, nx, ny, nz, ex, ey, refresh) || bridge->tele_started)
+   {
+    party->update_music(); // stands in for 0x377C8
+    return true;
+   }
+ return false;
+}
+
 bool U6UseCode::enter_dungeon(Obj *obj, UseCodeEvent ev)
 {
+    // [U6 orig] plan 109i-42-2b-2: with the shadow list a step onto a cave / hole is 0x275BD after the step
+    // (Player::moveRelative -> u6_step_handler); the move itself does nothing here, for any actor
+    if(ev == USE_EVENT_PASS && U6ObjListBridge::get()->active() && !party->is_in_vehicle())
+        return true;
     if(!party->contains_actor(items.actor_ref))
         return false;
 
@@ -4124,6 +4197,9 @@ bool U6UseCode::enter_moongate(Obj *obj, UseCodeEvent ev)
     MapCoord exit(0,0,0);
 
     if(party->is_in_vehicle())
+      return true;
+    // [U6 orig] plan 109i-42-2b-2: a red gate is 0x275BD after the step with the shadow list (u6_step_handler)
+    if(ev == USE_EVENT_PASS && obj->obj_n == OBJ_U6_RED_GATE && U6ObjListBridge::get()->active())
       return true;
     if(items.mapcoord_ref->x != x)
       return true; // don't step onto the left tile of a moongate

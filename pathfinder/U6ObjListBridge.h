@@ -292,6 +292,10 @@ public:
     bool vehicle_switch(Obj *target, bool prelude, Obj **boarded = NULL); // return the original centre, not a native re-selection
     bool teleport_wrapper0(int x, int y, int z);   // [U6 orig] plan 109i-42-1: 0x18668 in mode 0
     bool teleport_wrapper(int mode, int x, int y, int z, int lx, int ly, bool refresh); // plan 109i-42-2b-1: mode 2 = 0x186DE
+    int step_scan(int x, int y, int z, int skip, int *rec);   // plan 109i-42-2b-2: 0x275BD's choice on the centre square
+    int record_quality(int r) const { return (r >= 0 && r < U6ObjList::N && m) ? (m->qty[r] >> 8) & 0xFF : 0; }
+    int record_x(int r) const { return m ? m->X(r) : 0; }
+    int record_y(int r) const { return m ? m->Y(r) : 0; }
     bool tele_started;                             // plan 109i-42-2a: the last teleport_wrapper0 got past its checks
     bool tele_parking;                             // plan 109i-42-2a: the party waits on level 0xF (effects accept it)
     bool vehicle_exit_skiff(Obj **selected = NULL); // 109g: return the original list's selected skiff to the caller

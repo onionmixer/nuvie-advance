@@ -4530,6 +4530,27 @@ bool U6ObjListBridge::vehicle_switch(Obj *target, bool prelude, Obj **boarded)
  * 30 walking rounds and the parking, tried on a copy and replayed live (as vehicle_board) - then the destination (the
  * caller's conversion, 0x1876A..0x1881A) without the red gate or the 28A0 pass, 0x18F86, the strip's wind part only when
  * refresh (0x18828..0x1884C), 0x185BE(2). */
+/* [U6 orig] plan 109i-42-2b-2: 0x275BD's search of the centre square (0x19C1A / 0x199FF, the selected actor's record
+ * skipped): the first record that is a blue gate 0x55 or a red gate 0x54 with ds:0658 == 0, or a cave 0x146 / hole 0x134.
+ * Returns 0 none, 1 blue, 2 red, 3 cave / hole (*rec its record), -1 without the shadow list. */
+int U6ObjListBridge::step_scan(int x, int y, int z, int skip, int *rec)
+{
+    *rec = -1;
+    if(!shadow)
+        return -1;
+    sync_payload();
+    for(int r = m->first_at(z, y, x, &tf[0x800], &basetile[0]); r >= 0; r = m->next_at())
+    {
+        if(r == skip)
+            continue;
+        int t = m->objw[r] & 0x3FF;
+        if(t == 0x55 && m->dat0658 == 0) { *rec = r; return 1; }
+        if(t == 0x54 && m->dat0658 == 0) { *rec = r; return 2; }
+        if(t == 0x146 || t == 0x134) { *rec = r; return 3; }
+    }
+    return 0;
+}
+
 bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
 {
     return teleport_wrapper(0, dx, dy, dz, -1, -1, true);
@@ -4614,7 +4635,7 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
             uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
             x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr; x->dat06e6 = 1;
             copy_ov.clear(); copy_mem = live ? NULL : x;
-            U6Gather::gather(gr.g, 2);
+            U6Gather::gather(gr.g, mode);
             x->move_flags = mf0; x->tile_damage = td0; x->tile_damage_ctx = tc0; x->dat06e6 = k0;
             copy_ov.clear(); copy_mem = NULL;
             if(gr.damage)
@@ -4663,7 +4684,7 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         ~Unpark() { *parking = false; if(done) return; for(size_t i = 0; i < p->size(); i++) { (*p)[i].a->u6_place((*p)[i].x, (*p)[i].y, (*p)[i].z); if((*p)[i].vis) (*p)[i].a->show(); } }
     } unpark = { &parked, false, &tele_parking };
     // the red gate on the old centre (not 0x186DE)
-    if(mode == 0)
+    if(mode != 2)
     {
         int lv = m->level; m->level = oz;
         int g = m->find_type(ocy, ocx, 0x54);
@@ -4687,10 +4708,10 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     mw->u6_centre_override(true, (uint16)dx, (uint16)dy);
     mw->centerMap((uint16)dx, (uint16)dy, (uint8)dz);
     tele_parking = true;   // plan 109i-42-2a: the selected actor's record waits on level 0xF until 0x185BE
-    if(!seq_update(m, m->move_flags, m->tile_damage, m->tile_damage_ctx, m->dat06e6, dx, dy, dz, false, mode == 0) || !shadow)
+    if(!seq_update(m, m->move_flags, m->tile_damage, m->tile_damage_ctx, m->dat06e6, dx, dy, dz, false, mode != 2) || !shadow)
         return false;
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST teleport %s: %d,%d,%d -> %d,%d,%d, %d parked\n", mode == 0 ? "0x18668(0)" : "0x186DE", ocx, ocy, oz, dx, dy, dz, (int)parked.size());
+        fprintf(stderr, "U6OBJLIST teleport %s: %d,%d,%d -> %d,%d,%d, %d parked\n", mode == 0 ? "0x18668(0)" : mode == 1 ? "0x18668(1)" : "0x186DE", ocx, ocy, oz, dx, dy, dz, (int)parked.size());
     // [U6 orig] plan 109i-42-2a: 0x186B7 0x18F86 (with its 0x1CB82); 0x186BC 0x39255 - the strip only in the views ds:04C0
     // 0x91 / 0x9E, then 0x132A6(1): on levels 1..4 a wind becomes calm (ds:2C53 = 0xFF, no random number)
     if(!effect_render(true) || !shadow)
