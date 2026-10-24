@@ -604,6 +604,9 @@ bool SaveGame::save(const char *filename, std::string *save_description)
           sint8 k = party->get_member_num(player->get_actor());
           raw[0x1BFB] = k >= 0 ? k : 0;
          }
+       // [U6 orig] plan 109i-42-2b-3: the moon state ds:2CC6..2CC9 is part of the saved block 2C4A..2CCB
+       for(int i = 0; i < 4; i++)
+         raw[0x1C6D + i] = U6ObjListBridge::get()->moon[i];
       }
     savefile->writeBuf(objlist.get_raw_data(), objlist.get_size());
     savefile->close();

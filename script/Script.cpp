@@ -405,6 +405,8 @@ static int nscript_u6_torch_burn(lua_State *L);
 static int nscript_u6_view_centre_clear(lua_State *L);
 static int nscript_u6_cache_origin(lua_State *L);
 static int nscript_u6_obj_pool_free(lua_State *L);
+static int nscript_u6_moon_update(lua_State *L);
+static int nscript_u6_gate_travel(lua_State *L);
 static int nscript_u6_construct_budget(lua_State *L);
 static int nscript_u6_alias_a0aa_or(lua_State *L);
 static int nscript_u6_view_centre(lua_State *L);
@@ -1192,6 +1194,10 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_cache_origin");
    lua_pushcfunction(L, nscript_u6_obj_pool_free);
    lua_setglobal(L, "u6_obj_pool_free");
+   lua_pushcfunction(L, nscript_u6_moon_update);
+   lua_setglobal(L, "u6_moon_update");
+   lua_pushcfunction(L, nscript_u6_gate_travel);
+   lua_setglobal(L, "u6_gate_travel");
    lua_pushcfunction(L, nscript_u6_construct_budget);
    lua_setglobal(L, "u6_construct_budget");
    lua_pushcfunction(L, nscript_u6_alias_a0aa_or);
@@ -7712,6 +7718,40 @@ static int nscript_u6_alias_a0aa_or(lua_State *L)
 	if(a255)
 		a255->u6_set_status_byte(a255->u6_status_byte() | v);
 	return 0;
+}
+
+/***
+[U6 orig] plan 109i-42-2b-3: 0x13305's moon check after the clock moved (the blue gate's moon state ds:2CC6..2CC9, only
+when the hour differs from the cache ds:0369); returns the four moon bytes
+@function u6_moon_update
+@treturn int,int,int,int
+@within clock
+ */
+static int nscript_u6_moon_update(lua_State *L)
+{
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+	{
+		GameClock *clock = Game::get_game()->get_clock();
+		b->moon_update(clock->get_day(), clock->get_hour());
+	}
+	for(int i = 0; i < 4; i++)
+		lua_pushinteger(L, b->moon[i]);
+	return 4;
+}
+
+/***
+[U6 orig] plan 109i-42-2b-3: Gate Travel's 0x1887A(i) with the shadow list (combat off, the moonstone i or the centre,
+the teleport 0x18668(1)); false when not done
+@function u6_gate_travel
+@int i moonstone 0..7
+@treturn boolean
+@within party
+ */
+static int nscript_u6_gate_travel(lua_State *L)
+{
+	lua_pushboolean(L, U6ObjListBridge::get()->gate_travel((int)luaL_checkinteger(L, 1)));
+	return 1;
 }
 
 static int nscript_u6_obj_pool_free(lua_State *L)

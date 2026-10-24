@@ -298,6 +298,12 @@ public:
     int record_y(int r) const { return m ? m->Y(r) : 0; }
     bool tele_started;                             // plan 109i-42-2a: the last teleport_wrapper0 got past its checks
     bool tele_parking;                             // plan 109i-42-2a: the party waits on level 0xF (effects accept it)
+    // [U6 orig] plan 109i-42-2b-3: the moon state ds:2CC6..2CC9 (saved at objlist 0x1C6D..0x1C70) and its hour cache
+    // ds:0369 (process state, 0xFF at start), the blue gate's choice; gate_travel = 0x1887A
+    uint8 moon[4];
+    uint8 moon_hour;
+    void moon_update(int day, int hour);
+    bool gate_travel(int i);
     bool vehicle_exit_skiff(Obj **selected = NULL); // 109g: return the original list's selected skiff to the caller
     void vehicle_sequence_end(Obj *made);
     bool vehicle_leave();

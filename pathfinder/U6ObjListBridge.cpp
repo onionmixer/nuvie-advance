@@ -65,6 +65,7 @@ U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
     tele_started = false; tele_parking = false;
+    moon[0] = moon[1] = moon[2] = moon[3] = 0; moon_hour = 0xFF;
 }
 
 void U6ObjListBridge::reset()
@@ -201,6 +202,21 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
             aboard_pending = true;
         }
         objlist->seek(save_pos);
+    }
+    // [U6 orig] plan 109i-42-2b-3: the load's block ds:2C4A..2CCB holds the moon state 2CC6..2CC9 (objlist 0x1C6D..0x1C70),
+    // then 0x149D7 ends with 0x13305(0): without a time stop (ds:2C6A, objlist 0x1C11) its moon check runs against the
+    // hour cache ds:0369, which the load does not touch
+    if(objlist->get_size() >= 0x1C73)
+    {
+        objlist->seek(0x1C6D);
+        for(int i = 0; i < 4; i++) moon[i] = objlist->read1();
+        objlist->seek(0x1C11);
+        int time_stop = objlist->read1();
+        objlist->seek(0x1BF4);
+        int hour = objlist->read1(), day = objlist->read1();
+        objlist->seek(save_pos);
+        if(time_stop == 0)
+            moon_update(day, hour);
     }
     dump("A");
     if(getenv("U6_OBJLIST_TRACE"))
@@ -4549,6 +4565,55 @@ int U6ObjListBridge::step_scan(int x, int y, int z, int skip, int *rec)
         if(t == 0x146 || t == 0x134) { *rec = r; return 3; }
     }
     return 0;
+}
+
+/* [U6 orig] plan 109i-42-2b-3: 0x13305's moon check 0x13867..0x1393F after the clock has moved - only when the hour
+ * differs from the cache ds:0369 (a whole day in one call is skipped): 2CC6 / 2CC8 from the table ds:036A by the day,
+ * 2CC7 = (2CC6 * 3 + 18 - hour) % 24 and 2CC9 = (2CC8 * 3 + 20 - hour) % 24 (idiv, the remainder stored as a byte).
+ * The cache follows the clock with or without the shadow list (0x13305 always runs it). */
+void U6ObjListBridge::moon_update(int day, int hour)
+{
+    static const uint8 tbl[56] = { 0,0, 7,0, 7,7, 6,6, 6,5, 5,4, 5,3, 4,2, 3,1, 3,0, 2,0, 2,7, 1,6, 1,5,
+                                   0,4, 7,3, 7,2, 6,1, 6,0, 5,0, 5,7, 4,6, 3,5, 3,4, 2,3, 2,2, 1,1, 1,0 };
+    if((uint8)hour == moon_hour)
+        return;
+    moon_hour = (uint8)hour;
+    if(day < 1 || day > 28)
+        { if(shadow) stop("moon: a day outside the table ds:036A (1..28)"); return; }
+    moon[0] = tbl[2 * (day - 1)];
+    moon[1] = (uint8)((3 * moon[0] + 18 - hour) % 24);
+    moon[2] = tbl[2 * (day - 1) + 1];
+    moon[3] = (uint8)((3 * moon[2] + 20 - hour) % 24);
+}
+
+/* [U6 orig] plan 109i-42-2b-3: 0x1887A(i) - Gate Travel and the blue gate: 0x2B1AC in combat (0x18881), the moonstone
+ * table ds:2C74 entry i (any of its x / y / z words non-zero) or else the centre, 0x18668(1) either way, then 0x377C8
+ * (nuvie's update_music stands in). False: not done. */
+bool U6ObjListBridge::gate_travel(int i)
+{
+    if(!shadow)
+        return false;
+    if(i < 0 || i > 7)
+        { stop("gate travel: a moonstone index outside 0..7"); return false; }
+    Game *game = Game::get_game();
+    Party *party = game->get_party();
+    if(party->is_in_combat_mode())
+        party->u6_party_mode_reset();
+    if(!shadow)
+        return false;
+    MapCoord d = game->get_weather()->get_moonstone((uint8)i);
+    if(d.x == 0 && d.y == 0 && d.z == 0)
+    {
+        uint16 cx, cy;
+        game->get_map_window()->u6_effect_centre(cx, cy);
+        d = MapCoord(cx, cy, game->get_player()->get_actor()->get_z());
+    }
+    if(teleport_wrapper(1, d.x, d.y, d.z, -1, -1, true) || tele_started)
+    {
+        party->update_music();
+        return true;
+    }
+    return false;
 }
 
 bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)

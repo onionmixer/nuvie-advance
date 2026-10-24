@@ -3422,7 +3422,11 @@ void Event::alt_code_infostring() {
 bool Event::alt_code_teleport_to_person(uint32 npc) {
   ActorManager *actor_manager = game->get_actor_manager();
   MapCoord actor_location = actor_manager->get_actor(npc)->get_location();
-  player->move(actor_location.x, actor_location.y, actor_location.z, true);
+  // [U6 orig] plan 109i-42-2b-3: nuvie's own cheat - U6 takes the original's teleport 0x18668(0), as the coordinate cheat
+  if (game->get_game_type() == NUVIE_GAME_U6)
+    player->u6_teleport(actor_location.x, actor_location.y, actor_location.z);
+  else
+    player->move(actor_location.x, actor_location.y, actor_location.z, true);
   if (!actor_manager->toss_actor(player->get_actor(), 2, 2))
     actor_manager->toss_actor(player->get_actor(), 4, 4);
   return (true);

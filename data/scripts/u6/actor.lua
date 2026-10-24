@@ -2104,6 +2104,7 @@ function advance_time(num_turns)
 	local minute = clock_get_minute()
 	
 	clock_inc(num_turns)
+	u6_moon_update() -- [U6 orig] 0x13867..0x1393F: the moon state after the clock, only when the hour changed (plan 109i-42-2b-3)
 	if not bell_compat then u6_ambient("turn") end
 	
 	if minute + num_turns >= 60 then

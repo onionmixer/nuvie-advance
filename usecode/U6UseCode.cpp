@@ -4043,7 +4043,10 @@ bool U6UseCode::look_mirror(Obj *obj, UseCodeEvent ev)
  * a cave / hole: Shamino's hint (actor 3 in the party and alive, within 6 of the centre, quality 1..20); not in party
  * mode: "You must be in party mode to enter."; else the level change 0x186DE (the ladder's rule, the object as the
  * entrance). A red gate: quality 0 -> 0x18668(1) on the centre, else the table ds:171C/174E/1780 (12..14 are 0,0,0) and
- * 0x377C8. Returns true when the party was moved (the step's own update is then not done). */
+ * 0x377C8. Returns true when the party was moved (the step's own update is then not done).
+ * [U6 orig] plan 109i-42-2b-3: a blue gate 0x55 (0x27620..0x276D5): not in party mode the same message; at 0:00..0:09
+ * 0x18668(1) to (0x18, 0x1D, 1), 0x3773A(8) (stones.m) and 0x13305(10); else the moon whose position byte (2CC7 / 2CC9)
+ * is nearer 7 - on a tie 2CC6 when (minute < 30) == (2CC7 < 2CC9), unsigned - and 0x1887A with its phase. */
 bool U6UseCode::u6_step_handler(Actor *selected)
 {
  U6ObjListBridge *bridge = U6ObjListBridge::get();
@@ -4054,7 +4057,7 @@ bool U6UseCode::u6_step_handler(Actor *selected)
  uint8 cz = selected->get_z();
  int rec;
  int kind = bridge->step_scan(cx, cy, cz, selected->get_actor_num(), &rec);
- if(kind <= 1)
+ if(kind <= 0)
    return false;
  int q = bridge->record_quality(rec);
  if(kind == 3)
@@ -4074,6 +4077,27 @@ bool U6UseCode::u6_step_handler(Actor *selected)
    {
     scroll->display_string("You must be in party mode to enter.\n");
     return false;
+   }
+ if(kind == 1)
+   {
+    GameClock *clock = game->get_clock();
+    int hour = clock->get_hour(), minute = clock->get_minute();
+    if(hour == 0 && minute < 10)
+      {
+       if(!bridge->teleport_wrapper(1, 0x18, 0x1D, 1, -1, -1, true))
+         return bridge->tele_started;
+       // 0x3773A(8): the song stones.m (nuvie restarts it even when it is playing)
+       game->get_sound_manager()->musicPlay("stones.m", 0);
+       // 0x13305(10), only after a teleport that was done
+       if(game->get_script()->call_advance_time(10))
+         game->time_changed();
+       return true;
+      }
+    int p = bridge->moon[1], q = bridge->moon[3];
+    int d = abs(7 - p) - abs(7 - q);
+    int phase = d < 0 ? bridge->moon[0] : d > 0 ? bridge->moon[2]
+              : (((minute < 30) == (p < q)) ? bridge->moon[0] : bridge->moon[2]);
+    return bridge->gate_travel(phase) || bridge->tele_started;
    }
  if(kind == 2)
    {
@@ -4199,7 +4223,8 @@ bool U6UseCode::enter_moongate(Obj *obj, UseCodeEvent ev)
     if(party->is_in_vehicle())
       return true;
     // [U6 orig] plan 109i-42-2b-2: a red gate is 0x275BD after the step with the shadow list (u6_step_handler)
-    if(ev == USE_EVENT_PASS && obj->obj_n == OBJ_U6_RED_GATE && U6ObjListBridge::get()->active())
+    // [U6 orig] plan 109i-42-2b-3: a blue gate too
+    if(ev == USE_EVENT_PASS && (obj->obj_n == OBJ_U6_RED_GATE || obj->obj_n == OBJ_U6_MOONGATE) && U6ObjListBridge::get()->active())
       return true;
     if(items.mapcoord_ref->x != x)
       return true; // don't step onto the left tile of a moongate

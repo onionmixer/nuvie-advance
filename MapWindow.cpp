@@ -2823,7 +2823,12 @@ void MapWindow::teleport_to_cursor()
 	screen->get_mouse_location(&mx, &my);
 
 	mouseToWorldCoords(mx, my, wx, wy);
-	game->get_player()->move(wx, wy, cur_level, true);
+	// [U6 orig] plan 109i-42-2b-3: nuvie's own cheat - the original's only teleport is 0x18668, so U6 takes it as the
+	// coordinate cheat does (mode 0, the shadow list's order)
+	if(game->get_game_type() == NUVIE_GAME_U6)
+		game->get_player()->u6_teleport(wx, wy, cur_level);
+	else
+		game->get_player()->move(wx, wy, cur_level, true);
 }
 
 void MapWindow::select_target(int x, int y)
