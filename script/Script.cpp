@@ -404,6 +404,7 @@ static int nscript_u6_view_step(lua_State *L);
 static int nscript_u6_torch_burn(lua_State *L);
 static int nscript_u6_view_centre_clear(lua_State *L);
 static int nscript_u6_cache_origin(lua_State *L);
+static int nscript_u6_obj_pool_free(lua_State *L);
 static int nscript_u6_view_centre(lua_State *L);
 static int nscript_u6_view_centre_state(lua_State *L);
 static int nscript_u6_text_number(lua_State *L);
@@ -1187,6 +1188,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_cache_origin);
    lua_setglobal(L, "u6_cache_origin");
+   lua_pushcfunction(L, nscript_u6_obj_pool_free);
+   lua_setglobal(L, "u6_obj_pool_free");
 
    lua_pushcfunction(L, nscript_u6_view_centre);
    lua_setglobal(L, "u6_view_centre");
@@ -7658,6 +7661,22 @@ against it); nil before the first refresh.
 @treturn int x, y, z
 @within mapwindow
  */
+/***
+[U6 orig] plan 109i-40d2f: the shadow model's free object records (ds:obj free count), or nil without the shadow list -
+a creation whose result the original does not look at (0x1326C's moongate) makes nothing when it is 0.
+@function u6_obj_pool_free
+@treturn int|nil
+@within objects
+ */
+static int nscript_u6_obj_pool_free(lua_State *L)
+{
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	if(!b->active())
+		return 0;
+	lua_pushinteger(L, b->model().obj_free_n);
+	return 1;
+}
+
 static int nscript_u6_cache_origin(lua_State *L)
 {
 	sint16 x, y, z;

@@ -50,6 +50,9 @@ inline Out use(U6ObjList::Mem &m, int kind, int a, bool heavy)
     for(int i = 0; i < n; i++)
     {
         int c = m.add_stack(1, outs[i], a);
+        // [U6 orig] plan 109i-40d2f: the churn's bucket 0x32E4A is not looked at - an empty pool leaves the butter only, "Done"
+        if(c < 0 && kind == MAKE_CHURN && i == 1)
+            break;
         if(c < 0)
             return o;
         o.made[o.nmade++] = c;
@@ -88,7 +91,13 @@ inline int dig(U6ObjList::Mem &m, int x, int y, int z, int tile, const uint8_t *
         {
             int n = m.create_dispatch(0, 0, 0x134, p, 0);
             if(n < 0)
-                return DIG_UNDEFINED;                   // 0x3473C writes through -1
+            {
+                // [U6 orig] plan 109i-40d2d: an empty pool - 0x34746 writes the quality 0x13 to qty[-1]'s high byte
+                // (ds:4EE3), then "You dig a hole." as usual; no hole
+                m.qty_neg = (m.qty_neg & 0x00FF) | 0x1300;
+                *made = -1;
+                return DIG_HOLE;
+            }
             m.qty[n] = (m.qty[n] & 0x00FF) | 0x1300;    // the quality byte 0x13
             *made = n;
             return DIG_HOLE;

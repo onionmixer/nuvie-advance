@@ -2079,8 +2079,11 @@ bool U6UseCode::use_shovel(Obj *obj, UseCodeEvent ev)
     Obj *made = NULL;
     if(hole_square && !hole_there)
     {
-        made = new_obj(OBJ_U6_HOLE, 0, wx, wy, z);
-        made->quality = 0x13;
+        if(!bridge->dig_no_record()) // [U6 orig] plan 109i-40d2d: 0x34734 found the pool empty - ds:4EE3 = 0x13, no hole
+        {
+            made = new_obj(OBJ_U6_HOLE, 0, wx, wy, z);
+            made->quality = 0x13;
+        }
         scroll->display_string("\nYou dig a hole.\n");
     }
     else if(!dungeon)
@@ -3519,6 +3522,8 @@ bool U6UseCode::u6_make(int kind)
    }
  const uint16 outs[2] = { (uint16)(kind == U6Make::MAKE_WELL ? OBJ_U6_BUCKET_OF_WATER : kind == U6Make::MAKE_COW ? OBJ_U6_BUCKET_OF_MILK : OBJ_U6_BUTTER), OBJ_U6_BUCKET };
  int n = kind == U6Make::MAKE_CHURN ? 2 : 1;
+ if(was_active && bridge->active())
+    n = bridge->make_count(); // [U6 orig] plan 109i-40d2f: the churn's bucket is missing when the pool is empty
  Obj *made[2] = { NULL, NULL };
  // [U6 orig] 0x1AC65 first moves the ingredient's direct records to the actor (the bridge did that with the shadow);
  // initially inactive compatibility cannot keep the original's order, so it refuses instead of deleting them

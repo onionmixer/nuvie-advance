@@ -228,6 +228,14 @@ void Weather::change_wind_dir()
 	return;
 }
 
+void Weather::u6_set_calm()
+{
+	if(wind_dir == NUVIE_DIR_NONE)
+		return;
+	wind_dir = NUVIE_DIR_NONE;
+	send_wind_change_notification_callback();
+}
+
 bool Weather::set_wind_dir(uint8 new_wind_dir)
 {
 	uint8 old_wind_dir = wind_dir;

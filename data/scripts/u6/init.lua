@@ -464,7 +464,8 @@ function update_moongates(show_moongates)
 		if loc.z == p.z and loc.x >= ox and loc.x < ox + 0x28 and loc.y >= oy and loc.y < oy + 0x28 then
 			local moongate = map_get_obj(loc.x, loc.y, loc.z, 0x55) --moongate
 			if show_moongates == true then
-				if moongate == nil then
+				-- [U6 orig] plan 109i-40d2f: 0x1326C's result is not looked at - with the shadow list's pool empty no gate
+				if moongate == nil and u6_obj_pool_free() ~= 0 then
 					moongate = Obj.new(0x55, 1)
 					moongate.temporary = true
 					Obj.moveToMap(moongate, loc)

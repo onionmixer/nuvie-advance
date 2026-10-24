@@ -50,7 +50,9 @@ inline int make(State &s, int z, int frame, int y, int x)
     unsigned ux = x & 0xFFFF, uy = y & 0xFFFF;
     uint8_t p[3] = { (uint8_t)ux, (uint8_t)((ux>>8)|(uy<<2)), (uint8_t)((z<<4)|(uy>>6)) };
     int r = s.m->create_dispatch(0,frame,0x10D,p,0);
-    if(r < 0) { s.undefined = true; return -1; } // original writes flags[-1]
+    // [U6 orig] plan 109i-40d2d: an empty pool - 0x335C9 flags[-1] &= 0xDF is ds:A0AA (actor 0xFF's status), the caller
+    // gets -1 and goes on (no part made)
+    if(r < 0) { s.m->astat[0xFF] &= 0xDF; s.a0aa_clear = true; return -1; }
     s.m->flags[r] &= 0xDF;
     s.created.push_back(r); // every generation, including a temporary frame7 subsequently deleted
     State::Change c = { 'C',r }; s.changes.push_back(c);
@@ -58,6 +60,7 @@ inline int make(State &s, int z, int frame, int y, int x)
 }
 inline void erase(State &s, int r)
 {
+    if(r < 0) return;                                    // [U6 orig] 0x1AC70..0x1AC74: 0x1AC65(-1) returns at once
     if(s.m->first_child(r) >= 0) s.complex = true;
     size_t e0 = s.m->events.size();
     s.m->del(r);
@@ -99,7 +102,8 @@ inline int toggle(State &s, int r, int z, Callbacks &cb)
         c = r; sx = x;
         int n = make(s,z,6,word(y-1),word(x-1));
         if(s.undefined) return 0;
-        m.qty[n] = (m.qty[n]&0xFF)|q;
+        if(n < 0) m.qty_neg = (m.qty_neg&0xFF)|q;          // 0x336C0: ds:4EE3
+        else m.qty[n] = (m.qty[n]&0xFF)|q;
         int last = -1;
         while(c >= 0)
         {
@@ -154,7 +158,8 @@ inline int toggle(State &s, int r, int z, Callbacks &cb)
         if(!tick(s)) return 0;
         int n = make(s,z,3,sy,sx); sx = word(sx+1);
         if(s.undefined) return 0;
-        m.qty[n] = (m.qty[n]&0xFF)|q;
+        if(n < 0) m.qty_neg = (m.qty_neg&0xFF)|q;          // 0x33859: ds:4EE3
+        else m.qty[n] = (m.qty[n]&0xFF)|q;
         for(int i = 0; i < word(width-4); ++i)
         {
             make(s,z,4,sy,sx); sx = word(sx+1);

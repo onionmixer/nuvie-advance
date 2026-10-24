@@ -370,6 +370,7 @@ end
 -- [U6 orig] 0x13305 -> 0x12F9B (plan 109i-14): with the shadow list the original selector (u6_standing_hazard), else Lua's
 function actor_standing_dmg(actor)
 	local r = u6_standing_hazard(actor)
+	if r == nil and actor.z > 5 then return true end -- plan 109i-42-2a: a parked record (level 0xF) has no map square
 	if r == nil then return actor_map_dmg(actor, actor.x, actor.y, actor.z) end
 	return r
 end
@@ -1910,6 +1911,11 @@ function actor_update_all()
          end
          
          if di <= 0 then
+            -- [U6 orig] 0x2AD9E..0x2ADC0: every actor slot's movement points, mpts < 0 ? mpts + DEX : DEX, then 0x13305(1)
+            for i = 0, 0xff do
+               local a = Actor.get(i)
+               if a.mpts >= 0 then a.mpts = a.dex else a.mpts = a.mpts + a.dex end
+            end
             if advance_time(1) == false then return false end
          end
       until di > 0
@@ -2017,14 +2023,8 @@ function advance_time(num_turns)
 		local actor = Actor.get(i)
 
 		if actor.obj_n ~= 0 then
-		
-			if actor.mpts >= 0 then
-				m = actor.dex
-			else
-				m = actor.mpts + actor.dex
-			end
-		
-			actor.mpts = m
+			-- [U6 orig] plan 109i-42-2a: the movement points are refilled by the turn dispatcher 0x2AD9E..0x2ADC0 before its
+			-- [U6 orig] 0x13305(1) (actor_update_all below), not by 0x13305 itself (its other callers do not refill)
 			-- [U6 orig] a FOLLOW member held by a corpser rolls its escape inside the party formation (0x26F03 ->
 			-- [U6 orig] 0x26D19), now done by PartyPathFinder::u6_follow; no roll here any more.
 

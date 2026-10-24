@@ -64,6 +64,7 @@ U6ObjListBridge *U6ObjListBridge::get()
 U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
+    tele_started = false; tele_parking = false;
 }
 
 void U6ObjListBridge::reset()
@@ -154,8 +155,11 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
     for(int i = 0; i < 1024; i++)
         basetile[i] = bt_raw[2 * i] | bt_raw[2 * i + 1] << 8;
     view_init();
+    // [U6 orig] plan 109i-40d2d: ds:4EE2 is process state outside the saved tables (zero at start 0x100E2..0x100F1)
+    uint16_t qneg = m ? m->qty_neg : 0;
     delete m;
     m = new U6ObjList::Mem();
+    m->qty_neg = qneg;
     m->set_tables(&tf[0], &tf[0x800], &basetile[0]);
     sync_centre();   // plan 109i-41a: 0x14DCA set the centre to the selected actor before the list is built
     uint32 save_pos = objlist->position();
@@ -4523,6 +4527,7 @@ bool U6ObjListBridge::vehicle_switch(Obj *target, bool prelude, Obj **boarded)
  * tried on a copy first, then nuvie's actors take the model's results. False: not done (stopped, or the shadow is off). */
 bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
 {
+    tele_started = false;
     if(!shadow)
         return false;
     Game *game = Game::get_game();
@@ -4547,6 +4552,7 @@ bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
             { stop("teleport: a party member with body objects (not translated)"); return false; }
     }
     // 0x183B2(0)'s rider loop and its 0x1838C on the old centre
+    tele_started = true;                                 // from here a refusal is not a fallback to nuvie's own teleport
     if(!static_cast<U6UseCode *>(game->get_usecode())->u6_party_dismount() || !shadow)
         { if(shadow) stop("teleport: a rider could not get off"); return false; }
     uint16 ocx, ocy;
@@ -4577,9 +4583,9 @@ bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
     bind_events();
     struct Unpark
     {
-        std::vector<Parked> *p; bool done;
-        ~Unpark() { if(done) return; for(size_t i = 0; i < p->size(); i++) { (*p)[i].a->u6_place((*p)[i].x, (*p)[i].y, (*p)[i].z); if((*p)[i].vis) (*p)[i].a->show(); } }
-    } unpark = { &parked, false };
+        std::vector<Parked> *p; bool done; bool *parking;
+        ~Unpark() { *parking = false; if(done) return; for(size_t i = 0; i < p->size(); i++) { (*p)[i].a->u6_place((*p)[i].x, (*p)[i].y, (*p)[i].z); if((*p)[i].vis) (*p)[i].a->show(); } }
+    } unpark = { &parked, false, &tele_parking };
     // the red gate on the old centre
     {
         int lv = m->level; m->level = oz;
@@ -4600,12 +4606,22 @@ bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
             if(!shadow) return false;
         }
     }
-    // the centre = the destination, 0x1838C there and the 28A0 = 1 egg pass
+    // the centre = the destination, 0x1838C there and the 28A0 = 1 egg pass; the view follows the centre (ds:2C5A too)
     mw->u6_centre_override(true, (uint16)dx, (uint16)dy);
+    mw->centerMap((uint16)dx, (uint16)dy, (uint8)dz);
+    tele_parking = true;   // plan 109i-42-2a: the selected actor's record waits on level 0xF until 0x185BE
     if(!seq_update(m, m->move_flags, m->tile_damage, m->tile_damage_ctx, m->dat06e6, dx, dy, dz, false, true) || !shadow)
         return false;
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST teleport 0x18668(0): %d,%d,%d -> %d,%d,%d, %d parked\n", ocx, ocy, oz, dx, dy, dz, (int)parked.size());
+    // [U6 orig] plan 109i-42-2a: 0x186B7 0x18F86 (with its 0x1CB82); 0x186BC 0x39255 - the strip only in the views ds:04C0
+    // 0x91 / 0x9E, then 0x132A6(1): on levels 1..4 a wind becomes calm (ds:2C53 = 0xFF, no random number)
+    if(!effect_render(true) || !shadow)
+        { if(shadow) stop("teleport: 0x18F86 refused"); return false; }
+    if((m->dat04c0 == 0x91 || m->dat04c0 == 0x9E) && dz > 0 && dz < 5)
+        game->get_weather()->u6_set_calm();
+    // 0x186C4 0x13305(0) is not run here yet (plan 109i-42-2a residual): run inside this call, its standing hazard's hit
+    // display on a monster at the destination left the next command waiting (shovel self-test 110c3)
     // 0x185BE(0): a trial on a copy (drawing the random numbers), then the live model (replaying them)
     std::vector<int> draws;
     std::string why;
@@ -4655,6 +4671,7 @@ bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
         { stop(why); return false; }
     bind_events();
     // nuvie's actors take the model's results
+    tele_parking = false;
     unpark.done = true;
     char b[200];
     for(int i = 0; i < n; i++)
@@ -5626,6 +5643,14 @@ int U6ObjListBridge::drawbridge_toggle(Obj *bridge)
     result = U6Drawbridge::toggle(s,r,m->level,cb);
     attack_apply(acts,"drawbridge");
     if(!shadow) return -1;
+    if(s.a0aa_clear)
+    {
+        // [U6 orig] plan 109i-40d2d: 0x335C9 flags[-1] &= 0xDF - actor 0xFF's status byte
+        Actor *a255 = game->get_actor_manager()->get_actor(0xFF);
+        a255->u6_set_status_byte(a255->u6_status_byte() & 0xDF);
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST drawbridge: the pool is empty - parts missing, actor 0xFF status %x, ds:4EE2 %x\n", a255->u6_status_byte(), m->qty_neg);
+    }
     for(size_t i = 0; i < s.reinserted.size(); ++i)
         if(s.reinserted[i] < 0x100)
         {
@@ -5719,6 +5744,8 @@ int U6ObjListBridge::balloon_inflate(Obj *folded)
     bool placed = U6Balloon::inflate(ts,r,A,m->level,cb);
     const char *why = NULL;
     if(cb.fail) why = "inflate: unknown placement globals / boundary / unloaded square";
+    else if(ts.made < 0 && ts.undefined)
+        why = "inflate: no record for the balloon - 0x34128 -> 0x25D97 reads objw[-1] = ds:3546 (a far pointer; plan 109i-40d2d)";
     else if(ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang || (placed && !ts.relocated))
         why = "inflate: undefined creation / relocation";
     else if(ts.complex) why = "inflate: folded balloon spills contents";
@@ -5946,6 +5973,12 @@ int U6ObjListBridge::shovel_dig(int x, int y, int z, int tile, int r1, int r2)
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST shovel: %d,%d,%d tile %x result %d record %d\n", x, y, z, tile, res, made);
     return res;
+}
+
+/* plan 109i-40d2d: the original's hole creation found the pool empty - no hole, the message as usual */
+bool U6ObjListBridge::dig_no_record() const
+{
+    return shadow && dig_res == U6Make::DIG_HOLE && dig_made < 0;
 }
 
 void U6ObjListBridge::dig_end(Obj *o)
@@ -6480,7 +6513,7 @@ U6ObjListBridge::EffectsResult U6ObjListBridge::effect_dispatch(bool only_pendin
     effects_frame_owned=true;
     Game *g=Game::get_game(); Actor *p=g->get_player()->get_actor();
     uint8 level=0; g->get_map_window()->get_level(&level);
-    if(!p || p->get_z()!=m->level || level!=m->level)
+    if(!p || (p->get_z()!=m->level && !(tele_parking && p->get_z()==0xF)) || level!=m->level)
         { stop("effects: no matching selected actor/map level before RNG"); effects_note_refused(); return EFFECTS_REFUSED; }
     struct Phase {
         U6ObjListBridge *b; unsigned &depth;

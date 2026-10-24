@@ -75,6 +75,7 @@ public:
     uint16_t qty[N];
     int16_t cache[1600];
     int16_t bdd8;                    // ds:BDD8 = next[-1]
+    uint16_t qty_neg;                // ds:4EE2 = qty[-1] (plan 109i-40d2d: drawbridge / shovel write its high byte 4EE3)
     int bbc8, bbca;                  // cache origin
     int actor_free, actor_free_n, obj_free, obj_free_n;
     int slots[4], win_origin, win_level;
@@ -115,7 +116,7 @@ public:
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
             memset(objw, 0, sizeof(objw)); memset(qty, 0, sizeof(qty)); for(int i = 0; i < 1600; i++) cache[i] = -1;
-            bdd8 = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
+            bdd8 = 0; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             it_cur = -1; it_second = 0; dat0658 = 0; it_key = 0; it_flags2 = 0; it_base = 0;
             tf1tab = tf2tab = 0; bttab = 0; level = 0; memset(astat, 0, sizeof(astat)); uninit = 0; pred_fail = 0; hang = 0; dat0656 = 0; dat065a = 0;

@@ -727,17 +727,15 @@ void Player::move(sint16 new_x, sint16 new_y, uint8 new_level, bool teleport)
 }
 
 /* [U6 orig] plan 109i-42-1: the teleport 0x18668 in mode 0 (arrest, Help / death, the coordinate cheat): with the shadow
- * list in the original's order (U6ObjListBridge::teleport_wrapper0), else nuvie's own teleport. The wind reset stays from
- * Player::move (it stands in for 0x13305(0)'s wind part, not translated yet - plan 109i-42-2). */
+ * list in the original's order (U6ObjListBridge::teleport_wrapper0, step 6 included - plan 109i-42-2a), else nuvie's own
+ * teleport. */
 void Player::u6_teleport(sint16 new_x, sint16 new_y, uint8 new_level)
 {
  U6ObjListBridge *bridge = U6ObjListBridge::get();
- if(game_type == NUVIE_GAME_U6 && bridge->active() && !party->is_in_vehicle()
-    && bridge->teleport_wrapper0(new_x, new_y, new_level))
+ if(game_type == NUVIE_GAME_U6 && bridge->active() && !party->is_in_vehicle())
  {
-   if(new_level != 0 && new_level != 5)
-     Game::get_game()->get_weather()->set_wind_dir(NUVIE_DIR_NONE);
-   return;
+   if(bridge->teleport_wrapper0(new_x, new_y, new_level) || bridge->tele_started)
+     return; // done, or stopped part way (its applied prefix is not done again by nuvie's own teleport)
  }
  move(new_x, new_y, new_level, true);
 }
