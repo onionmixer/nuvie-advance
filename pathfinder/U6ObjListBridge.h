@@ -312,6 +312,12 @@ public:
     bool rest_begin(Obj **campfire, uint16 x, uint16 y, uint8 z);
     int rest_gather_round(int cx, int cy, int cz);
     bool rest_frame();
+    // [U6 orig] plan 109i-43-2: the meal 0x3A56C..0x3A620 - 28BA = 0, a tick (033E = 1, 0x12C6C), the tune position the
+    // loop tests, and 0x39D14(k) (1 a member had food, 0 nobody, -1 stopped)
+    void rest_meal_begin() { render_state.position = 0; }
+    bool rest_tick();
+    int rest_tune_position() const { return render_state.position; }
+    int rest_eat(int k);
     bool vehicle_exit_skiff(Obj **selected = NULL); // 109g: return the original list's selected skiff to the caller
     void vehicle_sequence_end(Obj *made);
     bool vehicle_leave();

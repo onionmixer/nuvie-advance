@@ -915,6 +915,8 @@ TimedRest::TimedRest(uint8 hours, Actor *who_will_guard, Obj *campfire_obj)
     rest_hours = hours;
     ambushed = 0;
     first_without_food = -1;
+    u6_shadow = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active();
+    u6_si = 0;
 }
 
 /* This is the only place we know that the TimedAdvance has completed. */
@@ -979,8 +981,73 @@ TimedRest::~TimedRest()
     Game::get_game()->get_event()->endAction(true); // exit Rest mode
 }
 
+/* [U6 orig] plan 109i-43-2: the meal on the shadow list - "\nMealtime!\n" (ds:2E14), the first musician 0x182 plays
+ * (0x3A503..0x3A560), 0x1CB82 (0x3A56C, which picks the tune ds:28BB), 28BA = 0; then one loop tick per call: every 4th
+ * tick roster slot si/4 eats (0x39D14, " has food." / " has no food."), 033E = 1 and 0x12C6C (the musician's tune moves
+ * 28BA on); the loop runs while 28BA != 0 (0x3A5FD..0x3A612) - without a playing musician only slot 0 eats. */
+void TimedRest::u6_meal(uint32 evtime)
+{
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    if(evtime - prev_evtime < (uint32)(print_message == 0 ? 500 : 120))
+        return;
+    prev_evtime = evtime;
+    if(!b->active())
+    {
+        u6_shadow = false;
+        sleeping = true;
+        sleep();
+        return;
+    }
+    if(print_message == 0)
+    {
+        scroll->display_string("\nMealtime!\n");
+        bard_play(false);
+        if(!b->effect_render(false))
+            return;
+        b->rest_meal_begin();
+        u6_si = 0;
+        print_message = 1;
+        return;
+    }
+    sint32 n = party->get_party_size();
+    if((u6_si & 3) == 0 && u6_si / 4 < n)
+    {
+        sint16 k = u6_si / 4;
+        Actor *actor = party->get_actor(k);
+        scroll->display_string(actor->get_name());
+        int r = b->rest_eat(k);
+        if(r < 0)
+        {
+            scroll->display_string("\n"); // the shadow list stopped: nuvie's own rest goes on to the sleep
+            sleeping = true;
+            sleep();
+            return;
+        }
+        if(r == 1)
+            scroll->display_string(" has food.\n");
+        else
+        {
+            scroll->display_string(" has no food.\n");
+            if(first_without_food < 0)
+                first_without_food = k;
+        }
+    }
+    if(b->active())
+        b->rest_tick();
+    u6_si++;
+    if(b->active() && b->rest_tune_position() != 0)
+        return;
+    sleeping = true;
+    sleep();
+}
+
 void TimedRest::timed(uint32 evtime)
 {
+    if(u6_shadow && sleeping == false)
+    {
+        u6_meal(evtime);
+        return;
+    }
     if(sleeping == false) // mealtime
     {
         if(evtime-prev_evtime > 500) // print the next message
@@ -1056,9 +1123,10 @@ void TimedRest::eat(Actor *actor, uint8 member_num)
 }
 
 /* Look for a bard in the party and have them play a tune. */
-void TimedRest::bard_play()
+void TimedRest::bard_play(bool header)
 {
-    scroll->display_string("Mealtime!\n");
+    if(header)
+        scroll->display_string("Mealtime!\n");
     for(int b=0; b<party->get_party_size(); b++)
         if(party->get_actor(b)->get_obj_n() == OBJ_U6_MUSICIAN)
         {

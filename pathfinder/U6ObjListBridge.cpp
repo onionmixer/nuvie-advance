@@ -4759,6 +4759,73 @@ int U6ObjListBridge::rest_gather_round(int cx, int cy, int cz)
     return shadow ? any : -1;
 }
 
+/* [U6 orig] plan 109i-43-2: 0x39D14(k) - 0x39CB5 on roster slot k's actor, else on every slot in order: the records after
+ * the actor (next[], while contained and its descendants, 0x1B1EE) up to the first whose type is in ds:2CCE (0x39C8E:
+ * 0x80..0x85, 0x87, 0x5F, 0xB8, 0x60, 0x109, 0xB4, 0xD1, 0xD2), then 0x1B8B8(1, that type, the actor) - the type's first
+ * record in the subtree loses one (deleted when it was the last). nuvie's objects follow the model. */
+int U6ObjListBridge::rest_eat(int k)
+{
+    static const int food[14] = { 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x87, 0x5F, 0xB8, 0x60, 0x109, 0xB4, 0xD1, 0xD2 };
+    if(!shadow)
+        return -1;
+    if(cmd_on || !txns.empty())
+        { stop("rest: eating inside another list operation"); return -1; }
+    Party *party = Game::get_game()->get_party();
+    int n = party->get_party_size();
+    if(k < 0 || k >= n)
+        { stop("rest: eating for a slot outside the party"); return -1; }
+    sync_payload();
+    int owner = -1, t = -1;
+    for(int pass = -1; pass < n && owner < 0; pass++)
+    {
+        Actor *who = party->get_actor(pass < 0 ? k : pass);
+        if(!who) { stop("rest: a party slot without an actor"); return -1; }
+        int a = who->get_actor_num();
+        for(int r = m->nxt[a]; r >= 0 && (m->flags[r] & 0x18) && m->is_desc(a, r); r = m->nxt[r])
+        {
+            int w = m->objw[r] & 0x3FF;
+            for(int i = 0; i < 14 && t < 0; i++)
+                if(w == food[i]) t = w;
+            if(t >= 0) { owner = a; break; }
+        }
+    }
+    if(owner < 0)
+        return 0;
+    std::vector<int> recs; std::vector<int> old_q; std::vector<Obj *> objs;
+    for(int r = m->first_child(owner); r >= 0 && (m->flags[r] & 0x18) && m->is_desc(owner, r); r = m->nxt[r])
+    {
+        Obj *o = record_obj(r);
+        if(!o) { stop("rest: an unbound record in the eater's things"); return -1; }
+        recs.push_back(r); old_q.push_back(m->qty[r]); objs.push_back(o);
+    }
+    U6ObjList::Mem trial(*m);
+    trial.subtract(1, t, owner);
+    if(trial.pred_fail != m->pred_fail || trial.ub_events != m->ub_events || trial.uninit != m->uninit || trial.hang != m->hang)
+        { stop("rest: undefined behaviour in the model (0x1B8B8)"); return -1; }
+    int gone = -1, less = -1;
+    for(size_t i = 0; i < recs.size(); i++)
+    {
+        if(trial.objw[recs[i]] == 0) { if(gone >= 0) { stop("rest: 0x1B8B8 deleted more than one record"); return -1; } gone = (int)i; }
+        else if(trial.qty[recs[i]] != old_q[i]) less = (int)i;
+    }
+    if(gone < 0 && less < 0)
+        { stop("rest: 0x1B8B8 changed nothing"); return -1; }
+    if(gone >= 0 && objs[gone]->container && objs[gone]->container->start())
+        { stop("rest: the eaten record holds objects"); return -1; }
+    m->subtract(1, t, owner);
+    if(less >= 0)
+        objs[less]->qty = m->qty[recs[less]] & 0xFF;
+    if(gone >= 0)
+    {
+        txn_begin(U6OL_CLEANUP);
+        Game::get_game()->get_usecode()->destroy_obj(objs[gone], 0, false);
+        txn_end();
+    }
+    bind_events();
+    verify();
+    return shadow ? 1 : -1;
+}
+
 bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
 {
     return teleport_wrapper(0, dx, dy, dz, -1, -1, true);
@@ -6819,6 +6886,23 @@ bool U6ObjListBridge::rest_frame()
         return false;
     if(!effect_render(false) || !shadow)
         { if(shadow) stop("rest: 0x1CB82 refused"); return false; }
+    struct Phase {
+        U6ObjListBridge *b; unsigned &depth;
+        Phase(U6ObjListBridge *bridge,unsigned &d) : b(bridge),depth(d) { b->effect_begin(); ++depth; }
+        ~Phase() { --depth; b->effect_end(); }
+    } phase(this,effects_phase_depth);
+    EffectsHost host(this,true);
+    if(!U6Effects::dispatch(host) || !host.alive())
+        { effects_note_refused(); if(shadow) stop("rest: 0x12C6C refused"); return false; }
+    return shadow;
+}
+
+/* [U6 orig] plan 109i-43-2: a meal / rest step's 0x3A5E0 033E = 1 and 0x12C6C (0x114D0 and the cursor are screen only) */
+bool U6ObjListBridge::rest_tick()
+{
+    if(!shadow)
+        return false;
+    idle_enable = 1;
     struct Phase {
         U6ObjListBridge *b; unsigned &depth;
         Phase(U6ObjListBridge *bridge,unsigned &d) : b(bridge),depth(d) { b->effect_begin(); ++depth; }
