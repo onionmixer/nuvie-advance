@@ -83,6 +83,7 @@ inline void mount(State &s, int a, int h)
     if(m.relocate(a, s.z, y, x) < 0) { s.undefined = true; return; }
     { U6Combat::Act r = { U6Combat::ACT_RELOC, a, m.Z(a), m.Y(a), m.X(a), 0 }; s.acts.push_back(r); }
     m.objw[a] = ((f << 10) | 0x1AF) & 0xFFFF;
+    m.ctr_x = x; m.ctr_y = y;                            // 0x34AF0/0x34AF4: the centre = the horse's square (plan 109i-41a)
     int d = f & 6;
     int b = m.first_at(s.z, y - m.dsc(0x1AA + d), x - m.dsc(0x1A2 + d), m.tf2tab, m.bttab);
     if(b < 0) { s.undefined = true; return; }            // 0x34B40 writes objw[-1]
@@ -100,6 +101,7 @@ inline void mount_converse(State &s, int a, int f, int y, int x)
     if(m.relocate(a, s.z, y, x) < 0) { s.undefined = true; return; }
     { U6Combat::Act r = { U6Combat::ACT_RELOC, a, m.Z(a), m.Y(a), m.X(a), 0 }; s.acts.push_back(r); }
     m.objw[a] = ((f << 10) | 0x1AF) & 0xFFFF;
+    m.ctr_x = x; m.ctr_y = y;                            // 0x34AF0/0x34AF4: the centre = the arguments (plan 109i-41a)
     int d = f & 6;
     int rx = (x - m.dsc(0x1A2 + d)) & 0xFFFF, ry = ((y - m.dsc(0x1AA + d)) << 2) & 0xFFFF;
     uint8_t p[3] = { (uint8_t)(rx & 0xFF), (uint8_t)((rx >> 8) | (ry & 0xFF)), (uint8_t)(((s.z << 4) | (ry >> 8)) & 0xFF) };

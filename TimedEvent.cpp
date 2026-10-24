@@ -476,7 +476,14 @@ void TimedPartyMove::change_location()
         if(is_moongate)
             Game::get_game()->get_player()->move(target->x, target->y, target->z, true);
         else
+        {
+            // [U6 orig] plan 109i-41a: the level change 0x186DE (0x1876A..0x1881A; between dungeon levels the
+            // entrance stays) and the teleport 0x18668 (0x18693) write the destination as the centre before the
+            // party's relocation 0x185BE
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+                map_window->u6_centre_override(true, target->x, target->y);
             party->move(target->x, target->y, target->z);
+        }
         party->show(); // unhide everyone
 
         Game::get_game()->get_view_manager()->update(); // we do this to update party view sun moon display if visible.

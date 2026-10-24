@@ -287,6 +287,7 @@ static int nscript_party_set_combat_mode(lua_State *L);
 static int nscript_party_mode_reset(lua_State *L);
 static int nscript_party_set_party_mode(lua_State *L);
 static int nscript_party_u6_party_mode(lua_State *L);
+static int nscript_party_u6_control_fixup(lua_State *L);
 static int nscript_party_move(lua_State *L);
 static int nscript_party_use_entrance(lua_State *L);
 static int nscript_party_get_size(lua_State *L);
@@ -1069,6 +1070,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_party_u6_party_mode);
    lua_setglobal(L, "party_u6_party_mode");
+
+   lua_pushcfunction(L, nscript_party_u6_control_fixup);
+   lua_setglobal(L, "party_u6_control_fixup");
 
    lua_pushcfunction(L, nscript_party_move);
    lua_setglobal(L, "party_move");
@@ -3374,6 +3378,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"sound-update")) g->get_sound_manager()->update();
     else if(!strcmp(op,"call-actor-update")) { lua_pushboolean(L,g->get_script()->call_actor_update_all()); return 1; }
     else if(!strcmp(op,"move-actors")) { g->get_actor_manager()->startActors(); g->get_actor_manager()->moveActors(); }
+    else if(!strcmp(op,"toggle-combat")) { lua_pushboolean(L,g->get_event()->toggle_combat()); return 1; } // plan 109i-41a-1b-2: the 'C' command's body
     else if(!strcmp(op,"walk-pause-start"))
     {
         if(g->get_party()->get_autowalk()) return luaL_error(L,"walk pause fixture already moving");
@@ -4510,6 +4515,17 @@ U6: the original party mode 0x13B62 (roster 0 controlled, uncharmed members foll
 static int nscript_party_u6_party_mode(lua_State *L)
 {
 	Game::get_game()->get_party()->u6_party_mode();
+	return 0;
+}
+
+/***
+U6: the original controlled-member fix-up 0x2A8DA (plan 109i-41a-1b-2)
+@function party_u6_control_fixup
+@within party
+ */
+static int nscript_party_u6_control_fixup(lua_State *L)
+{
+	Game::get_game()->get_party()->u6_control_fixup();
 	return 0;
 }
 

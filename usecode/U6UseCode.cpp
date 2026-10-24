@@ -986,10 +986,12 @@ bool U6UseCode::use_ladder(Obj *obj, UseCodeEvent ev)
     z = obj->z - 1;
    }
 
- if(!party->dismount_from_horses()) return true;
- // [U6 orig] level change 0x186DE:8: party-mode reset 0x2B1AC only while in combat
+ // [U6 orig] level change 0x186DE:8: party-mode reset 0x2B1AC only while in combat (0x186ED), then the centre = the
+ // ladder's square (0x18724/0x1873B), then the gathering 0x183B2 with its dismounting (plan 109i-41a)
  if(party->is_in_combat_mode())
    party->u6_party_mode_reset();
+ game->get_map_window()->u6_centre_override(true, obj->x, obj->y);
+ if(!party->dismount_from_horses()) return true;
 
  MapCoord ladder(obj->x, obj->y, obj->z), destination(x, y, z);
  party->walk(&ladder, &destination, 100);
@@ -2876,6 +2878,9 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  // 0x1838C, whose egg hatching reads ds:17B6 (0x36C77) and whose walk reads the worktypes (0x2936B)
  bool reset_first = original_active && U6ObjListBridge::get()->active();
  if(reset_first) party->u6_party_mode_reset();
+ // [U6 orig] plan 109i-41a-1b-3: 0x2737F/0x27396 put the centre on the vehicle before 0x183B2(2) - its dismount
+ // 0x34C80 and 0x1838C read it; nothing puts the old one back (no restoring on a refused dismount either)
+ if(reset_first) game->get_map_window()->u6_centre_override(true, obj->x, obj->y);
  if(!u6_party_dismount()) return true;
  if(original_active && !U6ObjListBridge::get()->active()) return true;
  if(!original_active && !u6_vehicle_cargo(obj,MapCoord(obj->x,obj->y,obj->z),false)) return true;
@@ -3014,6 +3019,14 @@ void U6UseCode::u6_vehicle_leave(Actor *vehicle)
 {
  MapCoord loc = vehicle->get_location();
  bool balloon = (vehicle->get_obj_n() == OBJ_U6_INFLATED_BALLOON);
+ // [U6 orig] plan 109i-41a-1b-3: 0x274B5 reads the centre as the vehicle's square (0x274E6, 0x2758F) and writes none;
+ // fix its value now - the selected actor is still actor 0, which is parked at 0,0 below before the selection changes
+ if(!game->get_map_window()->u6_centre_on)
+ {
+   uint16 kx, ky;
+   game->get_map_window()->u6_effect_centre(kx, ky);
+   game->get_map_window()->u6_centre_override(true, kx, ky);
+ }
  // [U6 orig] plan 107: 0x274B5(1) and 0x185BE's first loop on the shadow list model first (U6Vehicle.h); nuvie's
  // moves to those squares are then skipped there, the formation's moves are mirrored as usual
  U6ObjListBridge *bridge = U6ObjListBridge::get();
@@ -3359,6 +3372,9 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
  // 0x1838C, whose egg hatching reads ds:17B6 (0x36C77) and whose walk reads the worktypes (0x2936B)
  bool reset_first = original_active && U6ObjListBridge::get()->active();
  if(reset_first) party->u6_party_mode_reset();
+ // [U6 orig] plan 109i-41a-1b-3: 0x2737F/0x27396 put the centre on the vehicle before 0x183B2(2) - its dismount
+ // 0x34C80 and 0x1838C read it; nothing puts the old one back (no restoring on a refused dismount either)
+ if(reset_first) game->get_map_window()->u6_centre_override(true, obj->x, obj->y);
  if(!u6_party_dismount()) return true;
  if(original_active && !U6ObjListBridge::get()->active()) return true;
  if(!original_active && !u6_vehicle_cargo(obj,MapCoord(obj->x,obj->y,obj->z),false)) return true;
@@ -3571,6 +3587,9 @@ bool U6UseCode::use_horse(Obj *obj, UseCodeEvent ev)
     actor_obj->obj_n = OBJ_U6_HORSE_WITH_RIDER;
 
 	player_actor->move(actor_obj->x,actor_obj->y,actor_obj->z, ACTOR_FORCE_MOVE); //this will center the map window
+    // [U6 orig] plan 109i-41a: 0x34AF0/0x34AF4 write the centre = the horse's square after the relocation (0x34AD8,
+    // which sees the old centre) and before the back record (0x34B17)
+    game->get_map_window()->u6_centre_override(true, actor_obj->x, actor_obj->y);
     player_actor->init_from_obj(actor_obj);
     player_actor->obj_flags = flags;
     if(tr)
@@ -3615,6 +3634,7 @@ bool U6UseCode::u6_converse_horse(Actor *a)
     if(generation != bridge->generation() || (active && !tr)) return false;
     a->move(cx, cy, z, ACTOR_FORCE_MOVE);
     if(generation != bridge->generation() || (active && !bridge->active())) return false;
+    game->get_map_window()->u6_centre_override(true, cx, cy);   // 0x34AF0/0x34AF4 with the centre itself (plan 109i-41a)
     Obj *o = a->make_obj();
     o->obj_n = OBJ_U6_HORSE_WITH_RIDER;
     o->frame_n = f;
@@ -3997,6 +4017,10 @@ bool U6UseCode::enter_dungeon(Obj *obj, UseCodeEvent ev)
     else
         prefix = "";
 
+    // [U6 orig] plan 109i-41a: the walk's 0x27849 -> 0x186DE writes the centre = the entrance's square before its
+    // gathering 0x183B2 dismounts the riders
+    if((ev == USE_EVENT_PASS || ev == USE_EVENT_USE) && items.actor_ref == player->get_actor() && !party->get_autowalk())
+        game->get_map_window()->u6_centre_override(true, obj->x, obj->y);
     if(!party->dismount_from_horses()) return true;
 
     // don't activate if autowalking from linking exit

@@ -981,9 +981,7 @@ function actor_take_hit(attacker, defender, max_dmg)
          	if play_sfx(SFX_CORPSER_DRAGGED_UNDER, true, true) == false then return false end -- plan 109i-23: a refused checked wait stops here
             print("`"..defender.name.." dragged under!\n")
             defender.corpser_flag = true
-            if defender.in_party == true then
-               party_update_leader()
-            end
+            -- [U6 orig] no hand-over here: 0x2A8DA does it at the next update (plan 109i-41a-1b-2)
          end
         
          if attacker_obj_n == 0x16c then --acid slug
@@ -1082,10 +1080,12 @@ function actor_hit(defender, max_dmg, attacker, no_hit_anim)
 						if actor_dead(defender) == false then return 0, false end
 
 						defender.wt = WT_NOTHING
-						if defender.in_party == true and defender.in_vehicle == false then
-							party_update_leader()
-						end
+						-- [U6 orig] 0x2C545..0x2C559: the fix-up 0x2A8DA when the selected actor is the victim (after the
+						-- [U6 orig] death's own 0x13B62 for a selected member, usually not; plan 109i-41a-1b-2)
+						if is_selected_actor(defender) then party_u6_control_fixup() end
 					end	
+				elseif is_selected_actor(defender) then
+					party_u6_control_fixup() -- [U6 orig] 0x2C3F2 -> 0x2C545: a hit on 0 HP goes to the same test
 				end
 			else
 				defender.hp = defender.hp - max_dmg
@@ -1795,6 +1795,12 @@ end
 --]]
 
 --
+-- [U6 orig] R[ds:2C54] == the actor (plan 109i-41a-1b-2)
+function is_selected_actor(actor)
+   local p = Actor.get_player_actor()
+   return p ~= nil and actor ~= nil and p.actor_num == actor.actor_num
+end
+
 -- actor_update_all()
 --
 function actor_update_all()
@@ -1807,6 +1813,8 @@ function actor_update_all()
       return
    end
    g_time_stopped = is_time_stopped()
+
+   party_u6_control_fixup() -- [U6 orig] 0x2AB83: 0x2A8DA, the controlled member's fix-up (plan 109i-41a-1b-2)
 
    -- [U6 orig] actor_update_all 0x2AB7A:24 — at the start of the update the party leader's combat_target
    -- [U6 orig] (objlist 0x18F1 byte) is reset to itself (= no target) when its worktype is 2..15.
@@ -1902,8 +1910,8 @@ function actor_update_all()
          if selected_actor.wt ~= WT_PLAYER and selected_actor.wt ~= WT_FOLLOW then
             --dgb("perform_worktype("..selected_actor.name.."("..selected_actor.actor_num..") dex = "..selected_actor.dex.." mpts = "..selected_actor.mpts..").\n")
             if perform_worktype(selected_actor) == false then return false end
-            -- [U6 orig] sub_1C34A = ours 0x2A8DA (Ghidra legacy_1C34A / FUN_25d7_4b6a). Called by actor_update_all 0x2AB7A after each worktype; not yet analysed.
-            --sub_1C34A() --update map window??
+            -- [U6 orig] sub_1C34A = ours 0x2A8DA (Ghidra legacy_1C34A / FUN_25d7_4b6a): 0x2ADFF, after the worktype
+            party_u6_control_fixup()
             if selected_actor.wt > 1 and selected_actor.wt < 0x10 then
                -- [U6 orig] actor_update_all 0x2AB7A:118 — after the actor's worktype ran, its combat_target
                -- [U6 orig] (objlist 0x18F1 byte, far ptr ds:342F) is reset to its own index when wt is 2..15.
@@ -2150,8 +2158,7 @@ function actor_update_flags(actor)
 		
 		if actor.paralyzed == true and random(0, 3) == 0 then
 			if actor_str_adj(actor) >= random(1, 0x1e) then
-				actor.paralyzed = false
-				party_update_leader()
+				actor.paralyzed = false -- [U6 orig] 0x1369E: no hand-over (0x2A8DA; plan 109i-41a-1b-2)
 			end
 		end
 		
@@ -2159,9 +2166,7 @@ function actor_update_flags(actor)
 			actor.asleep = false
 			actor.hit_flag = true
 			Actor.u6_restore_word(actor) -- 0x13705: restore the full raw word, not nuvie's old-frame cache
-			if actor.in_party == true then
-				party_update_leader()
-			end
+			-- [U6 orig] no hand-over (0x2A8DA; plan 109i-41a-1b-2)
 		end
 		
 		if actor.poisoned == true and actor.protected == false and random(0, 7) == 0 then
@@ -2186,10 +2191,7 @@ function actor_corpser_regurgitation(actor)
    if val < actor_str_adj(actor) then
       play_sfx(SFX_CORPSER_REGURGITATE, true)
       print("`"..actor.name.." regurgitated!\n")
-      actor.corpser_flag = false
-      if actor.in_party == true then
-         party_update_leader()
-      end
+      actor.corpser_flag = false -- [U6 orig] 0x26D95: no hand-over (0x2A8DA; plan 109i-41a-1b-2)
    else
       local _, hit_ok = actor_hit(actor, random(1, 0xf))
       if hit_ok == false then return false end
@@ -2219,8 +2221,7 @@ function actor_remove_charm(actor)
 	if actor.charmed == true then
 		actor.charmed = false;
 		actor.align = actor.old_align
-	
-		party_update_leader()
+		-- [U6 orig] 0x2B04E: no hand-over (0x2A8DA; plan 109i-41a-1b-2)
 		-- [U6 orig] remove_charm 0x2B04E (FUN_2aff_005e): after restoring the alignment (party -> GOOD) the
 		-- [U6 orig] worktype is restored for ANY actor: combat-mode flag (objlist 0x1C69) != 0 -> the actor's
 		-- [U6 orig] saved combat_mode (objlist 0x12F1); else solo byte (objlist 0x1C6A) == 0xFF (party mode)
@@ -3774,9 +3775,7 @@ function spell_charm_actor(attacker, foe)
 		Actor.u6_set_worktype(foe, WT_ASSAULT)
 		if not Actor.u6_hit(foe) then return false end
 		print("\n"..foe.name.." is charmed.\n")
-		if foe.in_party == true then
-			party_update_leader()
-		end
+		-- [U6 orig] no hand-over (0x2A8DA; plan 109i-41a-1b-2)
 	end
 	
 	return true

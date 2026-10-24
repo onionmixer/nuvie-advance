@@ -695,6 +695,69 @@ void Party::u6_party_mode()
 			member[p].actor->set_worktype(ACTOR_WT_FOLLOW);
 }
 
+/* [U6 orig] 0x2A8DA (plan 109i-41a-1b-2): called at the start of actor_update_all (0x2AB83), after a worktype ran
+ * (0x2ADFF) and at the end of a hit whose victim is the selected actor (0x2C559). s = the selected slot (ds:2C54; the
+ * vehicle, actor 0, is slot n = ds:8E50), unfit = status & 0x16 (paralysed, asleep, dead), the corpser flag
+ * (movement flags & 0x10) or charmed (object flags & 4). Not made here: the Avatar's death 0x2A86A (0x2A90C), which
+ * nuvie runs from actor_update_all's head (g_avatar_died). Differences kept: the control change goes through
+ * Player::set_actor (its worktype writes come before the update, the original's new WT 2 after it, 0x2AB74) and the
+ * update 0x1838C is Player::set_mapwindow_centered(true) (the selected actor's square and level). */
+void Party::u6_control_fixup()
+{
+	Player *player = game->get_player();
+	Actor *cur = player->get_actor();
+	if(cur == NULL)
+		return;
+	int n = num_in_party;
+	int s = (in_vehicle && cur->get_actor_num() == 0) ? n : get_member_num(cur);
+	if(s < 0)
+		return;                                                        // 0x2A8E4: s > n
+	if(s == n)                                                         // 0x2A8F0..0x2A909: aboard, actor 0
+	{
+		cur->obj_flags &= 0xBB;
+		cur->u6_set_status_byte(((cur->u6_status_byte() & 0xE1) & 0x9F) | 0x40);
+		cur->set_movement_flags(cur->get_movement_flags() & 0xEF);
+	}
+	struct { bool operator()(Actor *a) { return (a->u6_status_byte() & 0x16) || (a->get_movement_flags() & 0x10)
+	                                            || (a->obj_flags & 4); } } unfit;
+	if(!player->in_party_mode())                                       // 0x2A917..0x2A963: solo
+	{
+		if(unfit(cur))
+			u6_party_mode();                                           // 0x13B62
+		if(!player->in_party_mode())
+			return;                                                    // 0x2A968
+		cur = player->get_actor();
+		s = (in_vehicle && cur->get_actor_num() == 0) ? n : get_member_num(cur);
+		if(s < 0)
+			return;
+	}
+	if(unfit(cur))                                                     // 0x2A972..0x2AA81
+	{
+		for(int i = 0; i < n; i++)
+		{
+			Actor *a = member[i].actor;
+			if(unfit(a) || a->get_worktype() == 0)
+				continue;
+			player->set_actor(a);                                      // WT 1 / 2, ds:EBF3 = ds:2C54 = i, 033B
+			game->get_map_window()->u6_centre_override(false);         // 0x2AA52/0x2AA6D: the centre = its X/Y
+			player->set_mapwindow_centered(true);                      // 0x2AA70: 0x1838C
+			s = i;
+			break;
+		}
+	}
+	if(s >= n || s == 0 || !player->in_party_mode() || unfit(member[0].actor))
+		return;                                                        // 0x2AA84..0x2AAD7
+	if(in_combat_mode)                                                 // 0x2AAE1..0x2AB0E: the selection stays
+		member[s].actor->set_worktype(member[s].actor->get_combat_mode());
+	else                                                               // 0x2AB10..0x2AB64
+	{
+		player->set_actor(member[0].actor);
+		game->get_map_window()->u6_centre_override(false);
+		player->set_mapwindow_centered(true);
+	}
+	member[0].actor->set_worktype(ACTOR_WT_PLAYER);                    // 0x2AB69..0x2AB74
+}
+
 void Party::u6_party_mode_reset()
 {
 	Script::get_script()->u6_rearm_hear_something_warning();
@@ -728,12 +791,11 @@ void Party::u6_party_mode_reset()
 		}
 	}
 
+	// [U6 orig] 0x2B24B..0x2B284: only roster 0 (party mode) or the solo member gets WT 2 - a selected other member
+	// keeps its follow worktype until the fix-up 0x2A8DA (plan 109i-41a-1b-2)
 	Actor *designated = party_mode ? get_actor(0) : player->get_actor();
 	if(designated)
 		designated->set_worktype(ACTOR_WT_PLAYER);
-	Actor *controlled = player->get_actor();
-	if(!is_in_vehicle() && controlled && controlled != designated && contains_actor(controlled))
-		controlled->set_worktype(ACTOR_WT_PLAYER);
 }
 
 // Returns true if anyone in the party has a matching object.

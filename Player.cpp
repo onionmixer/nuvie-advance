@@ -229,11 +229,22 @@ void Player::set_actor(Actor *new_actor)
     }
     bool same_actor = (actor == new_actor);
     // [U6 orig] plan 109i-41a: selecting another member (0x13B10) or a boarding sets the centre to the new selected
-    // actor's square; 'Break off combat' (0x141A7) and leaving a vehicle (0x274B5) write no centre
-    if(!same_actor && game_type == NUVIE_GAME_U6 && !u6_keep_centre && map_window)
-        map_window->u6_centre_override(false);
+    // actor's square; 'Break off combat' (0x141A7) and leaving a vehicle (0x274B5) write no centre - there the
+    // centre keeps its value (taken before the selected actor changes, as "the selected actor's square" would move)
+    bool u6c = !same_actor && game_type == NUVIE_GAME_U6 && map_window;
+    uint16 kx = 0, ky = 0;
+    bool keep_value = u6c && u6_keep_centre && !map_window->u6_centre_on;
+    if(keep_value)
+        map_window->u6_effect_centre(kx, ky);
     if(!same_actor && Game::get_game()->get_game_type()==NUVIE_GAME_U6) U6ObjListBridge::get()->effect_enabled(1);
     actor = new_actor;
+    if(u6c)
+    {
+        if(!u6_keep_centre)
+            map_window->u6_centre_override(false);   // after the new actor: the model's ctr_x/ctr_y follow it
+        else if(keep_value)
+            map_window->u6_centre_override(true, kx, ky);
+    }
 
     actor->set_worktype(0x02); // WT_U6_PLAYER
     actor->delete_pathfinder();
@@ -672,9 +683,15 @@ void Player::try_open_door(uint16 x, uint16 y, uint8 z)
 void Player::move(sint16 new_x, sint16 new_y, uint8 new_level, bool teleport)
 {
  // [U6 orig] plan 109i-41a: a teleport (0x18693) writes the centre (its destination - the selected actor's new square);
- // leaving a vehicle (0x274B5) writes none
+ // leaving a vehicle (0x274B5) writes none - the centre keeps its value though the selected actor moves
  if(game_type == NUVIE_GAME_U6 && !u6_keep_centre)
    map_window->u6_centre_override(false);
+ else if(game_type == NUVIE_GAME_U6 && !map_window->u6_centre_on)
+   {
+    uint16 kx, ky;
+    map_window->u6_effect_centre(kx, ky);
+    map_window->u6_centre_override(true, kx, ky);
+   }
    // [U6 orig] plan 107d: a teleport while aboard (arrest 0x298D0, Help / death 0x1890C, Gate Travel 0x1887A, cheats):
    // the original's 0x18668 takes the roster out of record 0 and leaves the vehicle record on the map (recorded, not
    // followed); nuvie moves the vehicle actor instead

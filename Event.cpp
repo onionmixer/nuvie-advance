@@ -4142,15 +4142,9 @@ bool Event::toggle_combat() {
     scroll->display_string("\nNot while using control cheat!\n\n");
     scroll->display_prompt();
   } else if(u6 && !combat_mode && party->is_in_combat_mode()) {
-    // [U6 orig] 'Break off combat' 0x141A7 runs the party-mode reset 0x2B1AC. Control goes back to the leader
-    // first (nuvie), because Player::set_actor rewrites worktypes that the reset then settles. Aboard (only via
-    // Lua: boarding breaks off combat) the vehicle stays in control; 0x2B1AC keeps ds:2C54 too.
-    if (!party->is_in_vehicle())
-      {
-       player->u6_keep_centre = true; // plan 109i-41a: 0x141A7 writes no centre
-       player->set_actor(party->get_leader_actor());
-       player->u6_keep_centre = false;
-      }
+    // [U6 orig] 'Break off combat' 0x141A7 runs the party-mode reset 0x2B1AC, which keeps the selected member
+    // (ds:2C54) and the centre; the command's end 0x145FD runs actor_update_all, whose fix-up 0x2A8DA (0x2AB83)
+    // brings control back to roster slot 0 when that one is fit (plan 109i-41a-1b-2)
     party->u6_party_mode_reset();
   } else
     party->set_in_combat_mode(combat_mode);
@@ -4160,8 +4154,13 @@ bool Event::toggle_combat() {
       scroll->display_string("Begin combat!\n\n");
     else {
       scroll->display_string("Break off combat!\n\n");
-      if(game->get_game_type() != NUVIE_GAME_U6)
-        player->set_actor(party->get_leader_actor()); // return control to leader
+      if(u6)
+        {
+         // [U6 orig] 0x145FD: actor_update_all (its fix-up first) before the prompt (plan 109i-41a-1b-2)
+         game->get_actor_manager()->startActors();
+         return true;
+        }
+      player->set_actor(party->get_leader_actor()); // return control to leader
       player->set_mapwindow_centered(true); // center mapwindow
     }
     scroll->display_prompt();

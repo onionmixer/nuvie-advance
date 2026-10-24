@@ -2917,7 +2917,8 @@ bool U6ObjListBridge::seq_update(U6ObjList::Mem *x, uint8_t *mf, void (*td)(void
     mw->u6_centre_override(true, (uint16)cx, (uint16)cy);
     game->get_actor_manager()->updateActors((uint16)cx, (uint16)cy, (uint8)cz);
     game->get_obj_manager()->update((uint16)cx, (uint16)cy, (uint8)cz);
-    mw->u6_centre_override(false);
+    // [U6 orig] plan 109i-41a-1b-3: 0x2737F/0x27396 wrote this centre; nothing writes it again (no selection change
+    // aboard), so it stays as an explicit value - the next step attempt (0x278AA) puts the selected actor's back
     seq_upd = false;
     x->move_flags = mf1; x->tile_damage = td1; x->tile_damage_ctx = tc1; x->dat06e6 = k1;
     return shadow;
@@ -4262,10 +4263,11 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
         if(getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST vehicle board update %d,%d,%d\n", cx, cy, cz);
         MapWindow *mw = game->get_map_window();
+        // [U6 orig] plan 109i-41a-1b-3: the centre was put here before the dismount (use_boat); it stays until the
+        // engine's set_actor(vehicle), whose square is the same
         mw->u6_centre_override(true, (uint16)cx, (uint16)cy);   // the hatching's clear box / warning centre
         game->get_actor_manager()->updateActors((uint16)cx, (uint16)cy, (uint8)cz);
         game->get_obj_manager()->update((uint16)cx, (uint16)cy, (uint8)cz);
-        mw->u6_centre_override(false);
         if(!shadow)
             return false;
         r = obj_record(vehicle);

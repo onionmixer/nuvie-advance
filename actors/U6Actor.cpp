@@ -2253,7 +2253,7 @@ void U6Actor::die(bool create_body)
 	{
 		party->remove_actor(this, true);
 		if(player->get_actor() == this)
-			player->set_party_mode(party->get_actor(0)); //set party mode with the avatar as the leader.
+			party->u6_party_mode(); // [U6 orig] 0x2C4DD: 0x13B62 (plan 109i-41a-1b-2)
 	}
 
     if(party->get_member_num(this) != 0)
@@ -2819,7 +2819,7 @@ bool U6Actor::u6_dies(bool *refused)
     {
         party->remove_actor(this, true);
         if(player->get_actor() == this)
-            player->set_party_mode(party->get_actor(0));
+            party->u6_party_mode();   // [U6 orig] 0x2C4DD: 0x13B62 (before the roster's compression there; plan 109i-41a-1b-2)
     }
     return true;
 }

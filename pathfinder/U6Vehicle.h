@@ -167,6 +167,7 @@ inline int board(State &s, int r, bool aboard = false)
             L = -1;
     }
     s.cx = m.X(r); s.cy = m.Y(r);
+    m.ctr_x = s.cx; m.ctr_y = s.cy;                      // 0x2737F/0x27396: the centre = the vehicle (plan 109i-41a-1b-3)
     if(s.g)
     {
         // [U6 orig] plan 107c: 0x183B2(2) with its walking (U6Gather.h); its movement flags are this state's

@@ -10,8 +10,5 @@ print("\n")
 hit_anim(actor.x, actor.y)
 actor.paralyzed = true
 print(actor.name.." is paralyzed.\n")
-
-if actor.in_party == true then
-	party_update_leader()
-end
+-- [U6 orig] no hand-over: 0x2A8DA does it at the next update (plan 109i-41a-1b-2)
 
