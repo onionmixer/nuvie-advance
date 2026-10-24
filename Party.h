@@ -135,6 +135,7 @@ class Party {
  void hide(); // Actor::hide()
  virtual bool dismount_from_horses();
  virtual void update_music(); // set music depending on party location
+ void u6_music_377c8(); // [U6 orig] 0x377C8: the original's song choice (plan 109i-42 §34)
  virtual void split_gold();
  virtual void gather_gold();
  bool add_actor(Actor *actor);

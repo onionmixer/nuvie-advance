@@ -4651,7 +4651,7 @@ bool U6ObjListBridge::gate_travel(int i)
     }
     if(teleport_wrapper(1, d.x, d.y, d.z, -1, -1, true) || tele_started)
     {
-        party->update_music();
+        party->u6_music_377c8();                         // 0x18902
         return true;
     }
     return false;

@@ -987,7 +987,7 @@ bool U6UseCode::use_ladder(Obj *obj, UseCodeEvent ev)
     bool refresh = nz == 0 || nz == 5 || (nz == 1 && si == 1) || (nz == 4 && si == -1);
     if(bridge->teleport_wrapper(2, nx, ny, nz, obj->x, obj->y, refresh) || bridge->tele_started)
       {
-       party->update_music(); // stands in for 0x377C8 (its song choice / random number not translated)
+       party->u6_music_377c8(); // [U6 orig] 0x1886F 0x377C8
        return true;
       }
    }
@@ -4113,7 +4113,7 @@ bool U6UseCode::u6_step_handler(Actor *selected)
     if(bridge->teleport_wrapper(1, dx, dy, dz, -1, -1, true) || bridge->tele_started)
       {
        if(q != 0)
-         party->update_music(); // stands in for 0x377C8
+         party->u6_music_377c8(); // [U6 orig] 0x377C8
        return true;
       }
     return false;
@@ -4127,7 +4127,7 @@ bool U6UseCode::u6_step_handler(Actor *selected)
  bool refresh = nz == 0 || nz == 5 || (nz == 1 && si == 1) || (nz == 4 && si == -1);
  if(bridge->teleport_wrapper(2, nx, ny, nz, ex, ey, refresh) || bridge->tele_started)
    {
-    party->update_music(); // stands in for 0x377C8
+    party->u6_music_377c8(); // [U6 orig] 0x377C8 (0x1886F)
     return true;
    }
  return false;

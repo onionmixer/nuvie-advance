@@ -960,6 +960,39 @@ void Party::update_music()
  return;
 }
 
+/* [U6 orig] plan 109i-42 §34: 0x377C8 - with music on (ds:2C72) the song for the centre level: 5 -> 11 gargoyle.m,
+ * 0 -> rand(0, 3) (one draw) of 8 stones.m / 1 ultima.m / 5 forest.m / 10 brit.m, else 9 dungeon.m; the selected
+ * member a ship 0x19C / 0x19E -> 6 hornpipe.m, combat -> 7 engage.m; 0x3773A plays it unless it is the current one */
+void Party::u6_music_377c8()
+{
+ static const char *files[12] = { NULL, "ultima.m", "bootup.m", "intro.m", "create.m", "forest.m", "hornpipe.m",
+                                  "engage.m", "stones.m", "dungeon.m", "brit.m", "gargoyle.m" };
+ static int current = 0;
+ SoundManager *sm = Game::get_game()->get_sound_manager();
+ if(!sm || !sm->is_music_enabled())
+   return;
+ Actor *sel = Game::get_game()->get_player()->get_actor();
+ int z = sel ? sel->get_z() : 0, song;
+ if(z == 5)
+   song = 11;
+ else if(z == 0)
+   {
+    static const int surface[4] = { 8, 1, 5, 10 };
+    song = surface[NUVIE_RAND() % 4];
+   }
+ else
+   song = 9;
+ int t = sel ? sel->get_obj_n() : 0;
+ if(t == 0x19C || t == 0x19E)
+   song = 6;
+ if(in_combat_mode)
+   song = 7;
+ if(song == current)
+   return;
+ current = song;
+ sm->musicPlay(files[song], 0);
+}
+
 void Party::heal()
 {
  uint16 i;
