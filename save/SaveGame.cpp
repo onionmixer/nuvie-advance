@@ -293,6 +293,8 @@ bool SaveGame::load_objlist()
  }
  
  weather->load(&objlist);
+ if(game->get_game_type() == NUVIE_GAME_U6)
+   U6ObjListBridge::get()->load_wind_turn(); // [U6 orig] the load's 0x13305(0) wind part (plan 109i-42 §31)
  
  command_bar->set_combat_mode(party->is_in_combat_mode()); // update CommandBar
  command_bar->load(&objlist);

@@ -67,6 +67,9 @@ class Weather: public CallBack
 	bool is_displaying_from_wind_dir() { return display_from_wind_dir; }
 	bool set_wind_dir(uint8 new_wind_dir);
 	void u6_set_calm(); // [U6 orig] 0x132A6(1)'s reset: ds:2C53 = 0xFF, no random number, no new timer (plan 109i-42-2a)
+	void u6_wind_turn(int force); // [U6 orig] 0x132A6(force) on the centre level (plan 109i-42 §31)
+	void u6_set_wind_raw(uint8 dir); // [U6 orig] a direct write of ds:2C53 (the fan 0x35766), no level rule, no timer
+	static bool u6_party_view_shown(); // [U6 orig] ds:04C0 0x91 (the party list) / 0x9E (a portrait's key wait)
 	bool add_wind_change_notification_callback(CallBack *caller);
 	bool set_moonstone(uint8 moonstone,MapCoord where);
 	MapCoord get_moonstone(uint8 moonstone);

@@ -1209,10 +1209,17 @@ void Party::rest_gather()
         mw->u6_effect_centre(player_loc.x, player_loc.y);
         mw->u6_centre_override(true, player_loc.x, player_loc.y);
       }
+      // [U6 orig] plan 109i-43-1: with the shadow list the campfire is the original's record (0x3A475)
+      rest_campfire = NULL;
+      if(game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active() && !in_vehicle)
+        U6ObjListBridge::get()->rest_begin(&rest_campfire, player_loc.x, player_loc.y, player_loc.z);
+      if(rest_campfire == NULL)
+      {
       rest_campfire = new_obj(OBJ_U6_CAMPFIRE,1, player_loc.x,player_loc.y,player_loc.z);
       rest_campfire->set_temporary();
       rest_campfire->qty = 1; //this is set so the campfire may be destroyed by being attacked.
       game->get_obj_manager()->add_obj(rest_campfire, true); // addOnTop
+      }
 
       game->get_player()->set_mapwindow_centered(false);
       game->pause_user();

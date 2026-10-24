@@ -784,13 +784,35 @@ TimedRestGather::TimedRestGather(uint16 x, uint16 y)
     MapCoord center = MapCoord(x, y);
     init(&center, 0, 0); // set dest to campfire location
     Game::get_game()->get_map_window()->updateAmbience();
-    check_campfire();
+    // [U6 orig] plan 109i-43-1: with the shadow list the passes are the original's (nobody is moved off the campfire first)
+    u6_shadow = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active();
+    u6_rounds = 20;
+    u6_z = Game::get_game()->get_player()->get_actor()->get_z();
+    if(!u6_shadow)
+        check_campfire();
 }
 
 /* Repeat until everyone is in the circle. */
 void TimedRestGather::timed(uint32 evtime)
 {
     stop(); // cancelled further down with repeat(), if still moving
+
+    // [U6 orig] plan 109i-43-1: one pass 0x3A48B..0x3A4E6 per tick - every slot's 0x29317 toward the centre + ds:2CEA /
+    // 2CF2 (0x263D4 to ds:2CFA when no step), 0x1CB82, 0x12C6C; again while someone stepped and fewer than 20 passes ran
+    if(u6_shadow)
+    {
+        U6ObjListBridge *b = U6ObjListBridge::get();
+        int r = b->active() ? b->rest_gather_round(dest->x, dest->y, u6_z) : -1;
+        if(r >= 0 && !b->rest_frame())
+            r = -1;
+        if(r == 1 && --u6_rounds != 0)
+        {
+            repeat();
+            return;
+        }
+        Game::get_game()->get_event()->rest();
+        return;
+    }
 
     if(moves_left)
     {

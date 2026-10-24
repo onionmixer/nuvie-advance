@@ -3808,7 +3808,9 @@ bool U6UseCode::use_fan(Obj *obj, UseCodeEvent ev)
 		wind_dir = NUVIE_DIR_NW;
 	
 	//cycle through the wind directions.
-	weather->set_wind_dir(wind_tbl[wind_dir]);
+	// [U6 orig] plan 109i-42 §31: 0x35766 writes (wind + 1) & 7 directly (no level rule), then 0x13305(0)
+	weather->u6_set_wind_raw(wind_tbl[wind_dir]);
+	game->get_script()->call_advance_time(0);
 
  return true;
 }

@@ -237,6 +237,9 @@ public:
 protected:
     bool move_party();
     void check_campfire();
+    bool u6_shadow;     // [U6 orig] plan 109i-43-1: the original's passes on the shadow list (0x3A48B..0x3A4F5)
+    uint8 u6_rounds;    // ds:[bp-0x10]: at most 20 passes
+    uint8 u6_z;
 };
 
 /* Camping in the wilderness. Do a TimedAdvance until the requested time. The

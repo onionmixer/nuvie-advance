@@ -28,7 +28,7 @@ class Obj;
 class NuvieIO;
 class Actor;
 
-enum U6ObjListTxn { U6OL_NONE = 0, U6OL_MOVE, U6OL_CONSTRUCT, U6OL_EGG, U6OL_MOONGATE, U6OL_CLEANUP, U6OL_COMMAND, U6OL_FACE, U6OL_VEHICLE, U6OL_HORSE, U6OL_HORN };
+enum U6ObjListTxn { U6OL_NONE = 0, U6OL_MOVE, U6OL_CONSTRUCT, U6OL_EGG, U6OL_MOONGATE, U6OL_CLEANUP, U6OL_COMMAND, U6OL_FACE, U6OL_VEHICLE, U6OL_HORSE, U6OL_HORN, U6OL_REST };
 enum U6ObjListGet { U6OL_GET_STACK, U6OL_GET_TORCH, U6OL_GET_OBJ };
 enum U6ObjListDrop { U6OL_DROP_BREAK_STACK, U6OL_DROP_BREAK_FRAME, U6OL_DROP_BREAK_DELETE, U6OL_DROP_CONT_STACK,
                      U6OL_DROP_CONT_OBJ, U6OL_DROP_MAP_STACK, U6OL_DROP_MAP_OBJ };
@@ -302,8 +302,16 @@ public:
     // ds:0369 (process state, 0xFF at start), the blue gate's choice; gate_travel = 0x1887A
     uint8 moon[4];
     uint8 moon_hour;
-    void moon_update(int day, int hour);
+    bool moon_update(int day, int hour);           // true: the hour differed from the cache (0x13873's branch)
     bool gate_travel(int i);
+    bool moon_load_pending, moon_load_changed;     // plan 109i-42 §31: the load's 0x13305(0) wind part, after Weather's load
+    void load_wind_turn();
+    // [U6 orig] plan 109i-43-1: the rest 0x3A1DD - its campfire 0x3A475 (*campfire: nuvie's object, also when it stopped
+    // after making it), one gathering pass 0x3A48B..0x3A4E6 (1 someone stepped, 0 nobody, -1 stopped) and a frame
+    // 0x1CB82 + 0x12C6C
+    bool rest_begin(Obj **campfire, uint16 x, uint16 y, uint8 z);
+    int rest_gather_round(int cx, int cy, int cz);
+    bool rest_frame();
     bool vehicle_exit_skiff(Obj **selected = NULL); // 109g: return the original list's selected skiff to the caller
     void vehicle_sequence_end(Obj *made);
     bool vehicle_leave();

@@ -65,7 +65,7 @@ U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
     tele_started = false; tele_parking = false;
-    moon[0] = moon[1] = moon[2] = moon[3] = 0; moon_hour = 0xFF;
+    moon[0] = moon[1] = moon[2] = moon[3] = 0; moon_hour = 0xFF; moon_load_pending = moon_load_changed = false;
 }
 
 void U6ObjListBridge::reset()
@@ -215,8 +215,8 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
         objlist->seek(0x1BF4);
         int hour = objlist->read1(), day = objlist->read1();
         objlist->seek(save_pos);
-        if(time_stop == 0)
-            moon_update(day, hour);
+        moon_load_pending = time_stop == 0;
+        moon_load_changed = time_stop == 0 && moon_update(day, hour);
     }
     dump("A");
     if(getenv("U6_OBJLIST_TRACE"))
@@ -464,6 +464,13 @@ void U6ObjListBridge::hook_map_add(Obj *o)
         return;
     if(con_actor)
         con_map_added.push_back(o);
+    if(in_txn(U6OL_REST) && o->obj_n == OBJ_U6_CAMPFIRE && obj_record(o) < 0)
+    {
+        // [U6 orig] plan 109i-43-1: 0x3A475 0x1A80C(q 1, frame 1, 0xFD, the centre, flags 0) = 0x1A867(z, y, x, 1, 0, 0x4FD)
+        // (flags |= 0x20 there; 0x3A47F sets it again)
+        mirror_create_on_map(o, o->z, o->y, o->x, 1, 0, 0x4FD);
+        return;
+    }
     if(in_txn(U6OL_MOONGATE) && o->obj_n == 0x55 && obj_record(o) < 0)
     {
         // [U6 orig] 0x131CA creates a missing gate with 0x1A867(z, y, x, 0, 0, 0x455)
@@ -4571,19 +4578,33 @@ int U6ObjListBridge::step_scan(int x, int y, int z, int skip, int *rec)
  * differs from the cache ds:0369 (a whole day in one call is skipped): 2CC6 / 2CC8 from the table ds:036A by the day,
  * 2CC7 = (2CC6 * 3 + 18 - hour) % 24 and 2CC9 = (2CC8 * 3 + 20 - hour) % 24 (idiv, the remainder stored as a byte).
  * The cache follows the clock with or without the shadow list (0x13305 always runs it). */
-void U6ObjListBridge::moon_update(int day, int hour)
+bool U6ObjListBridge::moon_update(int day, int hour)
 {
     static const uint8 tbl[56] = { 0,0, 7,0, 7,7, 6,6, 6,5, 5,4, 5,3, 4,2, 3,1, 3,0, 2,0, 2,7, 1,6, 1,5,
                                    0,4, 7,3, 7,2, 6,1, 6,0, 5,0, 5,7, 4,6, 3,5, 3,4, 2,3, 2,2, 1,1, 1,0 };
     if((uint8)hour == moon_hour)
-        return;
+        return false;
     moon_hour = (uint8)hour;
     if(day < 1 || day > 28)
-        { if(shadow) stop("moon: a day outside the table ds:036A (1..28)"); return; }
+        { if(shadow) stop("moon: a day outside the table ds:036A (1..28)"); return true; }
     moon[0] = tbl[2 * (day - 1)];
     moon[1] = (uint8)((3 * moon[0] + 18 - hour) % 24);
     moon[2] = tbl[2 * (day - 1) + 1];
     moon[3] = (uint8)((3 * moon[2] + 20 - hour) % 24);
+    return true;
+}
+
+/* [U6 orig] plan 109i-42 §31: the rest of the load's 0x13305(0) for the wind - the changed hour's 0x39255 (the load set
+ * ds:04C0 = 0x91 at 0x149E8) with 0x132A6(1), then 0x132A6(0); run after Weather has read the saved wind */
+void U6ObjListBridge::load_wind_turn()
+{
+    if(!moon_load_pending)
+        return;
+    moon_load_pending = false;
+    Weather *w = Game::get_game()->get_weather();
+    if(moon_load_changed)
+        w->u6_wind_turn(1);
+    w->u6_wind_turn(0);
 }
 
 /* [U6 orig] plan 109i-42-2b-3: 0x1887A(i) - Gate Travel and the blue gate: 0x2B1AC in combat (0x18881), the moonstone
@@ -4614,6 +4635,128 @@ bool U6ObjListBridge::gate_travel(int i)
         return true;
     }
     return false;
+}
+
+/* [U6 orig] plan 109i-43-1: the rest's campfire 0x3A440..0x3A47F on the centre (2C56 / 2C58 / 2C5A). A party of more than
+ * 8 is refused before any change (0x3A497 would read past the tables ds:2CEA / 2CF2 / 2CFA); an empty pool stops (0x3A786
+ * would read the word of record -1, ds:3546 - plan 109i-40 §17). */
+bool U6ObjListBridge::rest_begin(Obj **campfire, uint16 x, uint16 y, uint8 z)
+{
+    *campfire = NULL;
+    if(!shadow)
+        return false;
+    if(cmd_on || !txns.empty())
+        { stop("rest: inside another list operation"); return false; }
+    if(Game::get_game()->get_party()->get_party_size() > 8)
+        { stop("rest: more than 8 members (0x3A497 reads past ds:2CEA / 2CF2 / 2CFA)"); return false; }
+    sync_payload();
+    if(m->obj_free_n < 1)
+        { stop("rest: no free record for the campfire (0x3A475 -1, then 0x3A786 reads ds:3546)"); return false; }
+    Obj *o = new_obj(OBJ_U6_CAMPFIRE, 1, x, y, z);
+    o->set_temporary();
+    o->qty = 1;
+    txn_begin(U6OL_REST);
+    Game::get_game()->get_obj_manager()->add_obj(o, true);
+    txn_end();
+    *campfire = o;
+    if(!shadow)
+        return false;
+    if(obj_record(o) < 0)
+        { stop("rest: the campfire is not bound to its record"); return false; }
+    bind_events();
+    verify();
+    return shadow;
+}
+
+/* [U6 orig] plan 109i-43-1: one gathering pass 0x3A493..0x3A4DF - for each roster slot i 0x29317(a, centre + ds:2CEA[i],
+ * ds:2CF2[i]); when it made no step 0x263D4(a, ds:2CFA[i]) - tried on a copy (drawing the random numbers), then live
+ * (replaying them); nuvie's actors take the model's squares, words, movement flags, worktypes and movement points.
+ * The pass's 0x1CB82 / 0x12C6C are rest_frame. */
+int U6ObjListBridge::rest_gather_round(int cx, int cy, int cz)
+{
+    static const int ox[8] = { 0, 0, 1, -1, 1, -1, 1, -1 }, oy[8] = { -1, 1, 0, 0, -1, 1, 1, -1 };
+    static const int od[8] = { 4, 0, 6, 2, 4, 0, 6, 2 };
+    if(!shadow)
+        return -1;
+    if(cmd_on || !txns.empty())
+        { stop("rest: a gathering pass inside another list operation"); return -1; }
+    Game *game = Game::get_game();
+    Party *party = game->get_party();
+    ActorManager *am = game->get_actor_manager();
+    int n = party->get_party_size();
+    if(n < 1 || n > 8)
+        { stop("rest: party size outside 1..8 in the gathering"); return -1; }
+    sync_payload();
+    m->level = cz; m->ctr_x = cx; m->ctr_y = cy;
+    std::vector<int> draws;
+    std::string why;
+    GatherOut outs[16];
+    uint8_t wt_out[16], mp_out[16];
+    int any = 0;
+    for(int pass = 0; pass < 2 && why.empty(); pass++)
+    {
+        bool live = pass == 1;
+        U6ObjList::Mem *x = live ? m : new U6ObjList::Mem(*m);
+        U6Vehicle::State vs;
+        if(!u6ol_vehicle_state(vs, x, tf, basetile, why))
+            { if(!live) delete x; break; }
+        GatherRun gr;
+        gr.setup(this, x, vs, tf, basetile, &draws, live);
+        gr.g.cx = cx; gr.g.cy = cy; gr.g.cz = cz;
+        gr.g.f2cc2 = 0;                                  // Party::can_rest refused combat mode (0x3A20C)
+        gr.copy = !live; gr.native_update = false;
+        uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx;
+        x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr;
+        copy_ov.clear(); copy_mem = live ? NULL : x;
+        any = 0;
+        for(int i = 0; i < n; i++)
+        {
+            int a = vs.roster[i];
+            if(U6Gather::walk_to(gr.g, a, cx + ox[i], cy + oy[i]))
+                any = 1;
+            else
+                gr.face(a, od[i]);
+        }
+        x->move_flags = mf0; x->tile_damage = td0; x->tile_damage_ctx = tc0;
+        copy_ov.clear(); copy_mem = NULL;
+        if(gr.damage)
+            why = "rest: not translated: a party member steps on a damaging square in the gathering (0x12F9B)";
+        else if(gr.fail || gr.blocks)
+            why = "rest: not translated: a door, a rider or an unloaded square in the gathering";
+        else if(gr.g.undefined || x->pred_fail || x->ub_events || x->uninit || x->hang)
+            why = "rest: undefined behaviour in the model (the gathering)";
+        else if(live && gr.at != draws.size())
+            why = "rest: the live gathering drew other random numbers than the trial";
+        if(live && why.empty())
+            for(int i = 0; i < n; i++)
+            {
+                int r = vs.roster[i];
+                GatherOut go = { r, x->objw[r], vs.move_flags[r], x->astat[r] };
+                outs[i] = go; wt_out[i] = gr.g.wt[r]; mp_out[i] = gr.g.mpts[r];
+            }
+        if(!live) delete x;
+    }
+    if(!why.empty())
+        { stop(why); return -1; }
+    bind_events();
+    char b[200];
+    for(int i = 0; i < n; i++)
+    {
+        const GatherOut &go = outs[i];
+        Actor *a = am->get_actor((uint8)go.a);
+        a->u6_place(m->X(go.a), m->Y(go.a), m->Z(go.a));
+        a->u6_set_status_byte(go.st);
+        U6Actor *u = static_cast<U6Actor *>(a);
+        u->u6_set_type_keep_frame(go.objw & 0x3FF);
+        u->u6_take_frame((go.objw >> 10) & 0x3F);
+        a->set_movement_flags(go.mf);
+        a->u6_set_worktype_byte(wt_out[i]);
+        a->set_moves_left(mp_out[i]);
+        if(u6_objw_actor(a) != go.objw)
+            { snprintf(b, sizeof(b), "rest: party member %d's word %x differs from the model's %x", go.a, u6_objw_actor(a), go.objw); stop(b); return -1; }
+    }
+    verify();
+    return shadow ? any : -1;
 }
 
 bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
@@ -4781,7 +4924,8 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     // 0x91 / 0x9E, then 0x132A6(1): on levels 1..4 a wind becomes calm (ds:2C53 = 0xFF, no random number)
     if(!effect_render(true) || !shadow)
         { if(shadow) stop("teleport: 0x18F86 refused"); return false; }
-    if(refresh && (m->dat04c0 == 0x91 || m->dat04c0 == 0x9E) && dz > 0 && dz < 5)
+    // (plan 109i-42 §30: the model's dat04c0 holds only 0 / 0x92 - 0x91 is nuvie's party view)
+    if(refresh && Weather::u6_party_view_shown() && dz > 0 && dz < 5)
         game->get_weather()->u6_set_calm();
     // 0x186C4 0x13305(0) is not run here yet (plan 109i-42-2a residual): run inside this call, its standing hazard's hit
     // display on a monster at the destination left the next command waiting (shovel self-test 110c3)
@@ -6666,6 +6810,24 @@ bool U6ObjListBridge::search_effects()
     if(!host.redraw() || !U6Effects::dispatch(host) || !host.alive())
         { effects_note_refused(); return false; }
     return true;
+}
+
+/* [U6 orig] plan 109i-43-1: the rest's 0x1CB82 then 0x12C6C (U6Effects::dispatch: pending redraw, idle, ambient sound) */
+bool U6ObjListBridge::rest_frame()
+{
+    if(!shadow)
+        return false;
+    if(!effect_render(false) || !shadow)
+        { if(shadow) stop("rest: 0x1CB82 refused"); return false; }
+    struct Phase {
+        U6ObjListBridge *b; unsigned &depth;
+        Phase(U6ObjListBridge *bridge,unsigned &d) : b(bridge),depth(d) { b->effect_begin(); ++depth; }
+        ~Phase() { --depth; b->effect_end(); }
+    } phase(this,effects_phase_depth);
+    EffectsHost host(this,true);
+    if(!U6Effects::dispatch(host) || !host.alive())
+        { effects_note_refused(); if(shadow) stop("rest: 0x12C6C refused"); return false; }
+    return shadow;
 }
 
 U6ObjListBridge::EffectsResult U6ObjListBridge::effect_dispatch(bool only_pending, bool explicit_call)

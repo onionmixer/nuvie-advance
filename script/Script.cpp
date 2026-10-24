@@ -407,6 +407,7 @@ static int nscript_u6_cache_origin(lua_State *L);
 static int nscript_u6_obj_pool_free(lua_State *L);
 static int nscript_u6_moon_update(lua_State *L);
 static int nscript_u6_gate_travel(lua_State *L);
+static int nscript_u6_wind_turn(lua_State *L);
 static int nscript_u6_construct_budget(lua_State *L);
 static int nscript_u6_alias_a0aa_or(lua_State *L);
 static int nscript_u6_view_centre(lua_State *L);
@@ -1198,6 +1199,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_moon_update");
    lua_pushcfunction(L, nscript_u6_gate_travel);
    lua_setglobal(L, "u6_gate_travel");
+   lua_pushcfunction(L, nscript_u6_wind_turn);
+   lua_setglobal(L, "u6_wind_turn");
    lua_pushcfunction(L, nscript_u6_construct_budget);
    lua_setglobal(L, "u6_construct_budget");
    lua_pushcfunction(L, nscript_u6_alias_a0aa_or);
@@ -3757,7 +3760,32 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"party-mode-cmd")) { lua_pushboolean(L,g->get_event()->party_mode()); return 1; } // plan 109i-41a-2: the '0' command's body
     else if(!strcmp(op,"actor-free")) { lua_pushinteger(L,b->active()?b->model().actor_free_n:-1); return 1; } // plan 109i-40e1
     else if(!strcmp(op,"rest-ambush")) { lua_pushboolean(L,g->get_party()->u6_rest_ambush()); return 1; }   // plan 109i-40e1
+    else if(!strcmp(op,"rest-start")) { lua_pushboolean(L,g->get_event()->newAction(REST_MODE)); lua_pushinteger(L,g->get_event()->get_mode()); return 2; } // plan 109i-43: the R command (answers through u6_selftest_answer)
+    else if(!strcmp(op,"rest-check")) { std::string e; bool ok=g->get_party()->can_rest(e); lua_pushboolean(L,ok); lua_pushstring(L,e.c_str()); return 2; } // plan 109i-43
+    else if(!strcmp(op,"input-poll")) { Event *e=g->get_event(); bool r=false; if(e->get_input()->get_text && g->get_scroll()->has_input()) { e->doAction(); r=true; } lua_pushboolean(L,r); return 1; } // plan 109i-43: Event::handleEvent's input tail without an SDL event
+    else if(!strcmp(op,"rest-state")) { lua_pushinteger(L,g->get_event()->get_mode()); lua_pushboolean(L,g->user_paused()); return 2; } // plan 109i-43
     else if(!strcmp(op,"pool-free")) { lua_pushinteger(L,b->active()?b->model().obj_free_n:-1); return 1; } // plan 109i-40d2a
+    else if(!strcmp(op,"pool-reserve") || !strcmp(op,"pool-release")) // plan 109i-40d2 scene tests: an exhausted pool
+    {
+        // test only: free records taken off the model's free list (as if in use elsewhere) until K are left, and put
+        // back in the same order - the original's allocator only pops that list
+        static std::vector<int> held; static unsigned held_gen=0;
+        if(!b->active()) { lua_pushinteger(L,-1); return 1; }
+        U6ObjList::Mem &mm=b->model();
+        if(!strcmp(op,"pool-reserve"))
+        {
+            int k=luaL_checkinteger(L,2);
+            if(!held.empty() && held_gen!=b->generation()) held.clear();
+            held_gen=b->generation();
+            while(mm.obj_free_n>k && mm.obj_free_n>0) { int r=mm.obj_free; held.push_back(r); mm.obj_free=mm.nxt[r]; mm.obj_free_n--; }
+        }
+        else if(held_gen==b->generation())
+        {
+            while(!held.empty()) { int r=held.back(); held.pop_back(); mm.nxt[r]=mm.obj_free; mm.obj_free=r; mm.obj_free_n++; }
+        }
+        else held.clear();
+        lua_pushinteger(L,mm.obj_free_n); return 1;
+    }
     else if(!strcmp(op,"actor-status-get")) { Actor *a=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); lua_pushinteger(L,a?a->u6_status_byte():-1); return 1; } // plan 109i-40d2a
     else if(!strcmp(op,"render-badbinding") || !strcmp(op,"render-badidle"))
     {
@@ -7733,7 +7761,9 @@ static int nscript_u6_moon_update(lua_State *L)
 	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
 	{
 		GameClock *clock = Game::get_game()->get_clock();
-		b->moon_update(clock->get_day(), clock->get_hour());
+		// [U6 orig] the changed hour's 0x13943 0x39255: in the views 0x91 / 0x9E it ends with 0x132A6(1) (plan 109i-42 §31)
+		if(b->moon_update(clock->get_day(), clock->get_hour()) && Weather::u6_party_view_shown())
+			Game::get_game()->get_weather()->u6_wind_turn(1);
 	}
 	for(int i = 0; i < 4; i++)
 		lua_pushinteger(L, b->moon[i]);
@@ -7748,6 +7778,18 @@ the teleport 0x18668(1)); false when not done
 @treturn boolean
 @within party
  */
+/***
+[U6 orig] plan 109i-42 §31: 0x13305's 0x13950 0x132A6(0) - the wind's chance to change (U6 has no wind timer)
+@function u6_wind_turn
+@within weather
+ */
+static int nscript_u6_wind_turn(lua_State *L)
+{
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+		Game::get_game()->get_weather()->u6_wind_turn(0);
+	return 0;
+}
+
 static int nscript_u6_gate_travel(lua_State *L)
 {
 	lua_pushboolean(L, U6ObjListBridge::get()->gate_travel((int)luaL_checkinteger(L, 1)));

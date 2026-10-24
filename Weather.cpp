@@ -41,6 +41,9 @@
 #include "MapWindow.h"
 #include "Map.h"
 #include "Script.h"
+#include "Player.h"
+#include "Actor.h"
+#include "PartyView.h"
 
 //the longest we will go before having a change in wind direction
 #define WEATHER_MAX_WIND 30 
@@ -154,10 +157,11 @@ bool Weather::save(NuvieIO *objlist)
 
 bool Weather::save_wind(NuvieIO *objlist)
 {
+	// [U6 orig] plan 109i-42 §31: indexed by NUVIE_DIR_* (N, E, S, W, ...) - the table had E and S swapped
 	const uint8 wind_tbl[] = {
 		OBJLIST_U6_WIND_DIR_N,
-		OBJLIST_U6_WIND_DIR_S,
 		OBJLIST_U6_WIND_DIR_E,
+		OBJLIST_U6_WIND_DIR_S,
 		OBJLIST_U6_WIND_DIR_W,
 		OBJLIST_U6_WIND_DIR_NE,
 		OBJLIST_U6_WIND_DIR_SE,
@@ -236,6 +240,48 @@ void Weather::u6_set_calm()
 	send_wind_change_notification_callback();
 }
 
+/* [U6 orig] plan 109i-42 §31: 0x132A6(force) - on the centre level 1..4 (signed) a blowing wind (ds:2C53 >= 0, a signed
+ * byte) becomes calm (0xFF) and force = 1; without force rand(0, 0x3F) is drawn, and when it is 0 on level 0 or 5 the
+ * wind becomes rand(0, 8) - 1 (-1 calm, 0..7 N NE E SE S SW W NW). */
+void Weather::u6_wind_turn(int force)
+{
+	static const sint8 to_orig[9] = { 0, 2, 4, 6, 1, 3, 5, 7, -1 };   // NUVIE_DIR_N, E, S, W, NE, SE, SW, NW, NONE
+	static const uint8 from_orig[8] = { NUVIE_DIR_N, NUVIE_DIR_NE, NUVIE_DIR_E, NUVIE_DIR_SE,
+	                                    NUVIE_DIR_S, NUVIE_DIR_SW, NUVIE_DIR_W, NUVIE_DIR_NW };
+	sint16 z = Game::get_game()->get_player()->get_actor()->get_z();   // ds:2C5A
+	sint8 w = wind_dir < 9 ? to_orig[wind_dir] : -1, old = w;
+	if(z > 0 && z < 5 && w >= 0)
+	{
+		w = -1;
+		force = 1;
+	}
+	if(force == 0)
+	{
+		int gate = NUVIE_RAND() % 64;                     // 0x3B8F9: lo + rand % (hi - lo + 1)
+		if(gate == 0 && (z == 0 || z == 5))
+			w = (sint8)(NUVIE_RAND() % 9) - 1;
+	}
+	if(w != old)
+	{
+		wind_dir = w < 0 ? NUVIE_DIR_NONE : from_orig[w];
+		send_wind_change_notification_callback();
+	}
+}
+
+void Weather::u6_set_wind_raw(uint8 dir)
+{
+	if(dir >= 9 || dir == wind_dir)
+		return;
+	wind_dir = dir;
+	send_wind_change_notification_callback();
+}
+
+bool Weather::u6_party_view_shown()
+{
+	ViewManager *vm = Game::get_game()->get_view_manager();
+	return vm && vm->get_current_view() == (View *)vm->get_party_view();
+}
+
 bool Weather::set_wind_dir(uint8 new_wind_dir)
 {
 	uint8 old_wind_dir = wind_dir;
@@ -259,6 +305,9 @@ bool Weather::set_wind_dir(uint8 new_wind_dir)
 
 inline void Weather::set_wind_change_callback()
 {
+	// [U6 orig] plan 109i-42 §31: U6's wind changes only in 0x132A6 (each 0x13305 call), never on a timer
+	if(gametype == NUVIE_GAME_U6)
+		return;
 	uint16 length = (NUVIE_RAND() % WEATHER_MAX_WIND) + 1;
 	uint8 *cb_msgid = new uint8;
 	*cb_msgid = WEATHER_CB_CHANGE_WIND_DIR;

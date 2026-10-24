@@ -2105,6 +2105,7 @@ function advance_time(num_turns)
 	
 	clock_inc(num_turns)
 	u6_moon_update() -- [U6 orig] 0x13867..0x1393F: the moon state after the clock, only when the hour changed (plan 109i-42-2b-3)
+	u6_wind_turn() -- [U6 orig] 0x13950 0x132A6(0): the wind's chance to change, every call (plan 109i-42 §31)
 	if not bell_compat then u6_ambient("turn") end
 	
 	if minute + num_turns >= 60 then
