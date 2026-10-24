@@ -656,16 +656,25 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
       actor->get_location(&x, &y, &z); //update location in case we have moved.
     }
 
-    // [U6 orig] plan 109i-42-2b-2: 0x27D61 0x275BD after the step's formation (and here its movement cost) - a red gate or
-    // a cave / hole on the centre square with the shadow list; when it moved the party, the step's update is not done
-    bool u6_entered = false;
-    if(game_type == NUVIE_GAME_U6 && movementStatus != BLOCKED && actor->id_n != 0)
-      u6_entered = static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_step_handler(actor);
-
-    // update world around player
+    // [U6 orig] plan 109i-42 §37: 0x27CDB 0x1838C runs on the destination centre (0x27CCF..0x27CD8) before 0x275BD - here
+    // with the actor's new square (it was the square before the step) and before the special-square handling below,
+    // also when that moves the party; the original runs it before the relocation 0x27CEB (recorded difference)
     // [U6 orig] plan 109i-36: a step failing the passability test (ds:17AE) returns from 0x2787E (0x27AC9..0x27D64)
     // before its 0x1838C - no window / cache refresh, no 17B0
-    if(!u6_entered && (game_type != NUVIE_GAME_U6 || !u6_walk_blocked))
+    if(game_type == NUVIE_GAME_U6 && !u6_walk_blocked)
+    {
+      actor->get_location(&x, &y, &z);
+      actor_manager->updateActors(x, y, z);
+      obj_manager->update(x, y, z); // remove temporary objs, hatch eggs
+    }
+
+    // [U6 orig] plan 109i-42-2b-2: 0x27D61 0x275BD after the step's formation (and here its movement cost) - a red gate or
+    // a cave / hole on the centre square with the shadow list
+    if(game_type == NUVIE_GAME_U6 && movementStatus != BLOCKED && actor->id_n != 0)
+      static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_step_handler(actor);
+
+    // update world around player
+    if(game_type != NUVIE_GAME_U6)
     {
       actor_manager->updateActors(x, y, z);
       obj_manager->update(x, y, z); // remove temporary objs, hatch eggs

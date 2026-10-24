@@ -4045,7 +4045,7 @@ bool U6UseCode::look_mirror(Obj *obj, UseCodeEvent ev)
  * a cave / hole: Shamino's hint (actor 3 in the party and alive, within 6 of the centre, quality 1..20); not in party
  * mode: "You must be in party mode to enter."; else the level change 0x186DE (the ladder's rule, the object as the
  * entrance). A red gate: quality 0 -> 0x18668(1) on the centre, else the table ds:171C/174E/1780 (12..14 are 0,0,0) and
- * 0x377C8. Returns true when the party was moved (the step's own update is then not done).
+ * 0x377C8. Returns true when the party was moved (plan 109i-42 §37: the step's update already ran before it).
  * [U6 orig] plan 109i-42-2b-3: a blue gate 0x55 (0x27620..0x276D5): not in party mode the same message; at 0:00..0:09
  * 0x18668(1) to (0x18, 0x1D, 1), 0x3773A(8) (stones.m) and 0x13305(10); else the moon whose position byte (2CC7 / 2CC9)
  * is nearer 7 - on a tie 2CC6 when (minute < 30) == (2CC7 < 2CC9), unsigned - and 0x1887A with its phase. */
