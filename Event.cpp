@@ -235,6 +235,8 @@ bool Event::u6_idle_input_poll()
       }
     if((size_t)n<keys.size())
     {
+      // [U6 orig] plan 109i-43: the rest owns the game (its own 0x1CB82 / 0x12C6C), the input loop is not running
+      if(U6ObjListBridge::get()->rest_owner) return true;
       U6ObjListBridge::get()->effect_input_idle();
       if(!game->anims_paused() && U6ObjListBridge::get()->effect_dispatch()==U6ObjListBridge::EFFECTS_REFUSED) return false;
       return true;

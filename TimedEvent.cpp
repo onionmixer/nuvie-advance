@@ -24,6 +24,8 @@
 #include "U6Actor.h"
 #include "TimedEvent.h"
 #include "U6ObjListBridge.h"
+#include "Script.h"
+#include "ObjManager.h"
 
 #define MESG_TIMED CB_TIMED
 
@@ -917,11 +919,19 @@ TimedRest::TimedRest(uint8 hours, Actor *who_will_guard, Obj *campfire_obj)
     first_without_food = -1;
     u6_shadow = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active();
     u6_si = 0;
+    u6_guard_wt = 0;
 }
 
 /* This is the only place we know that the TimedAdvance has completed. */
 TimedRest::~TimedRest()
 {
+    if(u6_shadow && sleeping && U6ObjListBridge::get()->active())
+    {
+        u6_end();
+        U6ObjListBridge::get()->rest_end();
+        return;
+    }
+    U6ObjListBridge::get()->rest_end();
     MapCoord loc = Game::get_game()->get_player()->get_actor()->get_location();
     assert(campfire != 0);
     campfire->frame_n = 0; // extinguish campfire
@@ -1038,7 +1048,143 @@ void TimedRest::u6_meal(uint32 evtime)
     if(b->active() && b->rest_tune_position() != 0)
         return;
     sleeping = true;
-    sleep();
+    if(b->active())
+        u6_sleep();
+    else
+        sleep();
+}
+
+/* [U6 orig] plan 109i-43-3: after the meal (0x3A623.. 0x1DF45 is screen only) the first playing musician back to 0x182
+ * and its facing; every non-guard 0x2B5A4 (the look only), the guard " stands guard while the party rests." (ds:2D0E +
+ * name + ds:2E4B); 0x1CB82; the guard's worktype kept and set to 0xC (0x3A6D1..0x3A6EE) */
+void TimedRest::u6_sleep()
+{
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    for(int i = 0; i < party->get_party_size() && i < 8; i++)
+        if(party->get_actor(i)->get_obj_n() == OBJ_U6_MUSICIAN_PLAYING)
+        {
+            static_cast<U6Actor *>(party->get_actor(i))->u6_set_type_keep_frame(OBJ_U6_MUSICIAN);
+            static_cast<U6Actor *>(party->get_actor(i))->u6_face(u6_camp_dir[i], false);
+            break;
+        }
+    for(int i = 0; i < party->get_party_size() && b->active(); i++)
+    {
+        Actor *actor = party->get_actor(i);
+        if(actor == lookout)
+        {
+            scroll->display_string("\n");
+            scroll->display_string(actor->get_name());
+            scroll->display_string(" stands guard while the party rests.\n");
+        }
+        else
+            static_cast<U6Actor *>(actor)->u6_rest_look();
+    }
+    if(b->active())
+        b->effect_render(false);
+    if(lookout)
+    {
+        u6_guard_wt = lookout->get_worktype();
+        lookout->u6_set_worktype_byte(0x0C);
+    }
+    u6_si = 0;
+}
+
+/* [U6 orig] plan 109i-43-3: one 10-minute step i (0x3A6F7..0x3A771): the guard's 0x29BDA, 0x13305(10) (Lua
+ * advance_time), 0x1CB82, 033E = 1 + 0x12C6C; when (i & 5) == 0 rand(1, 0x40) == 1 and 0x39F89 places an ambush: a guard
+ * hears it ("\nYou hear something!\n", 1), else 2 - the rest ends either way; after hours * 6 steps it ends */
+void TimedRest::u6_step(uint32 evtime)
+{
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    if(evtime - prev_evtime < 100)
+        return;
+    prev_evtime = evtime;
+    Script *script = Game::get_game()->get_script();
+    if(lookout && !script->call_u6_rest_guard_turn(lookout))
+        { stop(); return; }
+    if(!script->call_advance_time(10))
+        { stop(); return; }
+    Game::get_game()->time_changed();
+    if(b->active())
+        b->effect_render(false);
+    if(b->active())
+        b->rest_tick();
+    if((u6_si & 5) == 0 && (NUVIE_RAND() % 64) == 0 && party->u6_rest_ambush())
+    {
+        if(lookout)
+        {
+            scroll->display_string("\nYou hear something!\n");
+            ambushed = 1;
+        }
+        else
+            ambushed = 2;
+        stop();
+        return;
+    }
+    u6_si++;
+    if(u6_si >= rest_hours * 6)
+        stop();
+}
+
+/* [U6 orig] plan 109i-43-4: the rest's end 0x3A781..0x3A8AE in the original's order - the campfire's frame 0, 0x1CB82;
+ * every member: no ambush without a guard -> a non-guard takes its saved word ds:8C30 back (no asleep bit is cleared),
+ * else status |= 4; mpts = DEX; the guard's worktype back; 4 hours or more, ds:2C4B == 0 and no ambush -> 0x3A0E7 for the
+ * members before the first without food, the guard left out, and 2C4B = 12; the centre = the selected actor, 0x1CB82,
+ * 0x1838C, 0x12C6C */
+void TimedRest::u6_end()
+{
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    Game *game = Game::get_game();
+    if(b->rest_campfire_out(campfire))
+        b->effect_render(false);
+    for(int s = 0; s < party->get_party_size(); s++)
+    {
+        Actor *actor = party->get_actor(s);
+        if(ambushed < 2)
+        {
+            if(actor != lookout)
+                static_cast<U6Actor *>(actor)->u6_restore_base_obj();
+        }
+        else
+            actor->set_asleep(true);
+        actor->set_moves_left(actor->get_dexterity());
+    }
+    if(lookout)
+        lookout->u6_set_worktype_byte(u6_guard_wt);
+    GameClock *clock = game->get_clock();
+    if(rest_hours >= 4 && clock->get_rest_counter() == 0 && ambushed == 0)
+    {
+        sint16 heal_limit = first_without_food < 0 ? (sint16)party->get_party_size() : first_without_food;
+        for(int s = 0; s < heal_limit; s++)
+        {
+            Actor *actor = party->get_actor(s);
+            if(actor == lookout)
+                continue;
+            uint8 hp_diff = actor->get_maxhp() - actor->get_hp();
+            if(hp_diff > 0)
+            {
+                if(hp_diff == 1)
+                    hp_diff = 2;
+                uint16 heal = NUVIE_RAND() % (hp_diff / 2 + 1) + hp_diff / 2;
+                uint16 new_hp = actor->get_hp() + heal;
+                if(new_hp > actor->get_maxhp())
+                    new_hp = actor->get_maxhp();
+                actor->set_hp((uint8)new_hp);
+                scroll->display_fmt_string("%s has healed.\n", actor->get_name());
+            }
+            actor->set_magic(actor->get_maxmagic());
+        }
+        clock->set_rest_counter(12);
+    }
+    game->get_map_window()->u6_centre_override(false);
+    if(b->active())
+        b->effect_render(false);
+    MapCoord l = game->get_player()->get_actor()->get_location();
+    game->get_obj_manager()->update(l.x, l.y, l.z); // 0x3A891 0x1838C
+    if(b->active())
+        b->rest_tick();
+    game->get_player()->set_mapwindow_centered(true);
+    game->unpause_user();
+    game->get_event()->endAction(true); // exit Rest mode
 }
 
 void TimedRest::timed(uint32 evtime)
@@ -1046,6 +1192,11 @@ void TimedRest::timed(uint32 evtime)
     if(u6_shadow && sleeping == false)
     {
         u6_meal(evtime);
+        return;
+    }
+    if(u6_shadow && U6ObjListBridge::get()->active())
+    {
+        u6_step(evtime);
         return;
     }
     if(sleeping == false) // mealtime

@@ -896,6 +896,26 @@ bool U6Actor::u6_sleep()
  return sleep_native_look(current,dismounted,dead);
 }
 
+/* [U6 orig] plan 109i-43-3: 0x3A690 0x2B5A4 for a non-guard - the sleeping look (U6Sleep::appearance, 17B0 = 1), a captured
+ * dead member through the death look; the rest sets no asleep status and dismounted nobody (Party::can_rest) */
+bool U6Actor::u6_rest_look()
+{
+ U6ObjListBridge *bridge=U6ObjListBridge::get();
+ if(!bridge->active()) return false;
+ int dead=u6_status_byte()&0x10;
+ if(dead) return bridge->actor_sleep_look(this,false,dead);
+ bridge->sync_payload();
+ U6Sleep::Result r=U6Sleep::appearance(bridge->model().objw[id_n],get_u6_saved_word(),false);
+ if(r.wrote_saved) u6_set_saved_word(r.saved);
+ if(r.wrote_word)
+ {
+    u6_set_type_keep_frame(r.word&0x3FF);
+    u6_take_frame(r.word>>10);
+ }
+ bridge->actor_hit_result(this,r.wrote_word,r.pending);
+ return bridge->active();
+}
+
 void U6Actor::face_location(uint16 lx, uint16 ly)
 {
  if(obj_n != OBJ_U6_SILVER_SERPENT //snakes cannot turn on the spot.

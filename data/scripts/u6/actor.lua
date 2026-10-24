@@ -3736,6 +3736,21 @@ function perform_worktype(actor)
    
 end
 
+-- [U6 orig] plan 109i-43-3: the rest step's 0x29BDA(guard) in the dispatcher's own order - a party member that is not
+-- [U6 orig] charmed is put back first (0x29BE5..0x29BF4, 0x2B04E), then a time stop or another level than the centre's
+-- [U6 orig] leaves it with no movement points (0x29C01..0x29C26), else the worktype runs (perform_worktype)
+function u6_rest_guard_turn(actor)
+   if actor.in_party == true and actor.charmed == false then
+      actor_u6_reassert_party_state(actor)
+   end
+   if is_time_stopped() or actor.z ~= player_get_location().z then
+      actor.mpts = 0
+      return true
+   end
+   g_time_stopped = false
+   return perform_worktype(actor) ~= false
+end
+
 function spell_put_actor_to_sleep(attacker, foe)
 
    --dgb("spell_put_actor_to_sleep("..attacker.name..",foe)\n")

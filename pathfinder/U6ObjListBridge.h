@@ -318,6 +318,11 @@ public:
     bool rest_tick();
     int rest_tune_position() const { return render_state.position; }
     int rest_eat(int k);
+    bool rest_campfire_out(Obj *campfire);         // plan 109i-43-4: 0x3A781..0x3A792 the campfire word &= 0x3FF
+    // plan 109i-43: the rest 0x3A1DD runs its own 0x1CB82 / 0x12C6C - while it owns the game the input loop's idle
+    // dispatch (0x15541) does not run
+    bool rest_owner;
+    void rest_end() { rest_owner = false; }
     bool vehicle_exit_skiff(Obj **selected = NULL); // 109g: return the original list's selected skiff to the caller
     void vehicle_sequence_end(Obj *made);
     bool vehicle_leave();

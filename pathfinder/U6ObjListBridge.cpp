@@ -65,11 +65,12 @@ U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
     tele_started = false; tele_parking = false;
-    moon[0] = moon[1] = moon[2] = moon[3] = 0; moon_hour = 0xFF; moon_load_pending = moon_load_changed = false;
+    moon[0] = moon[1] = moon[2] = moon[3] = 0; moon_hour = 0xFF; moon_load_pending = moon_load_changed = false; rest_owner = false;
 }
 
 void U6ObjListBridge::reset()
 {
+    rest_owner = false;
     if(shadow && m) inactive_pending = m->dat17b0; // only the live model is authoritative
     shadow = false; capture_on = false; cur_blk = -1; updates = 0;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
@@ -4665,6 +4666,7 @@ bool U6ObjListBridge::rest_begin(Obj **campfire, uint16 x, uint16 y, uint8 z)
         { stop("rest: the campfire is not bound to its record"); return false; }
     bind_events();
     verify();
+    rest_owner = shadow;
     return shadow;
 }
 
@@ -4824,6 +4826,20 @@ int U6ObjListBridge::rest_eat(int k)
     bind_events();
     verify();
     return shadow ? 1 : -1;
+}
+
+/* [U6 orig] plan 109i-43-4: the rest's end puts the campfire's frame to 0 (word &= 0x3FF), in the model and nuvie */
+bool U6ObjListBridge::rest_campfire_out(Obj *campfire)
+{
+    if(!shadow)
+        return false;
+    int r = campfire ? obj_record(campfire) : -1;
+    if(r < 0)
+        { stop("rest: the campfire has no record at the rest's end"); return false; }
+    m->objw[r] &= 0x3FF;
+    campfire->frame_n = 0;
+    verify();
+    return shadow;
 }
 
 bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)

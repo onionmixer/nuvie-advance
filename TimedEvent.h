@@ -258,8 +258,12 @@ class TimedRest : public TimedAdvance
     uint8 ambushed;            // [U6 orig] cmd_rest local_6: 0 none, 1 guard heard something, 2 ambushed with no guard
     sint16 first_without_food; // [U6 orig] cmd_rest local_10: roster index of the first member without food, -1 = all fed
     bool u6_shadow;            // [U6 orig] plan 109i-43-2: the meal on the shadow list (0x3A4F7..0x3A620)
-    uint16 u6_si;              // cmd_rest si: the meal loop's tick
+    uint16 u6_si;              // cmd_rest si: the meal loop's tick / the 10-minute step
+    uint8 u6_guard_wt;         // cmd_rest [bp-8]: the guard's worktype before 0xC
     void u6_meal(uint32 evtime);
+    void u6_sleep();           // plan 109i-43-3: 0x3A630..0x3A6EE
+    void u6_step(uint32 evtime); // plan 109i-43-3: one step of 0x3A6F7..0x3A77E
+    void u6_end();             // plan 109i-43-4: 0x3A781..0x3A8AE
 public:
     TimedRest(uint8 hours, Actor *lookout, Obj *campfire_obj);
     ~TimedRest();

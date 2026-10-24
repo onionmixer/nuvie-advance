@@ -1631,6 +1631,16 @@ bool Script::call_actor_resurrect(Actor *actor)
    return true;
 }
 
+bool Script::call_u6_rest_guard_turn(Actor *actor)
+{
+   lua_getglobal(L, "u6_rest_guard_turn");
+   nscript_new_actor_var(L, actor->get_actor_num());
+   if(!call_function("u6_rest_guard_turn", 1, 1)) return false;
+   bool ok=!(lua_isboolean(L,-1) && !lua_toboolean(L,-1));
+   lua_pop(L,1);
+   return ok;
+}
+
 uint8 Script::call_actor_str_adj(Actor *actor)
 {
   lua_getglobal(L, "actor_str_adj");

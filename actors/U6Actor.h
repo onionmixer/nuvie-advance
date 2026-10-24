@@ -129,6 +129,7 @@ class U6Actor: public Actor
  void u6_restore_base_obj(); // [U6 orig] 0x13705 / 0x2CBE5: full word from far ds:8C30
  bool u6_hit(bool show = true); // [U6 orig] 0x2C20F: display first, then latest slot's MF/wake/full word
  bool u6_sleep(); // status4 + 2B5A4 only; hit/immune/int checks belong to the caller
+ bool u6_rest_look(); // [U6 orig] plan 109i-43-3: the rest's 0x2B5A4 alone (no asleep status, no hit result)
  void pathfind_to(MapCoord &d);
  void handle_lightsource(uint8 hour);
 

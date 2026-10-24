@@ -142,6 +142,7 @@ class Script
    void u6_rearm_hear_something_warning(); // g_hear_something_warned = false
    bool call_actor_move_towards_loc(Actor *actor, sint16 x, sint16 y); // may lie off the map edge (step direction only)
    bool call_actor_resurrect(Actor *actor);
+   bool call_u6_rest_guard_turn(Actor *actor); // [U6 orig] plan 109i-43-3: the rest step's 0x29BDA(guard)
    bool call_use_keg(Obj *obj); //we need this until we move all usecode into script.
    bool call_explode_obj(Obj *obj); // 333BB; consumes explicit failure, never reads obj after the call
    bool call_has_usecode(Obj *obj, UseCodeEvent usecode_type);
