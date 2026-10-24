@@ -1108,7 +1108,12 @@ void TimedRest::u6_step(uint32 evtime)
         b->effect_render(false);
     if(b->active())
         b->rest_tick();
-    if((u6_si & 5) == 0 && (NUVIE_RAND() % 64) == 0 && party->u6_rest_ambush())
+    // U6_REST_FORCE_AMBUSH=<step> (self-tests only): that step's roll counts as 1 - the number is still drawn
+    static const char *force = getenv("U6_SELFTEST") ? getenv("U6_REST_FORCE_AMBUSH") : NULL;
+    bool roll = false;
+    if((u6_si & 5) == 0)
+        roll = (NUVIE_RAND() % 64) == 0 || (force && atoi(force) == (int)u6_si);
+    if(roll && party->u6_rest_ambush())
     {
         if(lookout)
         {

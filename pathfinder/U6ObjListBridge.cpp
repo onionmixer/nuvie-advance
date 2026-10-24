@@ -686,7 +686,22 @@ void U6ObjListBridge::construct_end(Actor *a)
             { stop("constructed monster: nuvie reused an existing object as body (0x363E9 always creates one)"); return; }
         used[found] = true;
         int r = m->create_on_map(a->get_z(), by, bx, 0, 1, u6_objw(bodies[found]));
-        if(r < 0) { stop("model: no free record for a body"); return; }
+        if(r < 0)
+        {
+            // [U6 orig] plan 109i-40e-2a: 0x1A867 found the pool empty - 0x363E9 skips that body (0x36642 / 0x365D0 /
+            // 0x365F6 / 0x3661C / 0x3668C) and goes on; nuvie's body object for it goes away
+            Obj *o = bodies[found];
+            l->remove(o);
+            o->set_actor_obj(false);
+            txn_begin(U6OL_CONSTRUCT, a);
+            Game::get_game()->get_obj_manager()->remove_obj_from_map(o);
+            delete_obj(o);
+            txn_end();
+            if(!shadow) return;
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST construct %d: no record for the body at %d,%d - skipped\n", a->get_actor_num(), bx, by);
+            continue;
+        }
         m->flags[r] &= 0xDF;
         bind(r, bodies[found]);
         if(getenv("U6_OBJLIST_TRACE"))
@@ -5010,8 +5025,14 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     // (plan 109i-42 §30: the model's dat04c0 holds only 0 / 0x92 - 0x91 is nuvie's party view)
     if(refresh && Weather::u6_party_view_shown() && dz > 0 && dz < 5)
         game->get_weather()->u6_set_calm();
-    // 0x186C4 0x13305(0) is not run here yet (plan 109i-42-2a residual): run inside this call, its standing hazard's hit
-    // display on a monster at the destination left the next command waiting (shovel self-test 110c3)
+    // 0x186C4 0x13305(0) (0x186DE: only with the strip, 0x1884E..0x18856) - the zero-minute update with the party parked.
+    // (plan 109i-42 §33: the earlier "next command waits" was the self-test calling the next command without letting the
+    // game loop run the standing hazard's hit display it starts)
+    if(refresh)
+    {
+        bool ok = game->get_script()->call_advance_time(0);
+        if(!ok || !shadow) { if(shadow) stop("teleport: 0x13305(0) refused"); return false; }
+    }
     // 0x185BE(0): a trial on a copy (drawing the random numbers), then the live model (replaying them)
     std::vector<int> draws;
     std::string why;
