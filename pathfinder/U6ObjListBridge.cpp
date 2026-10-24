@@ -6653,13 +6653,21 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
     for(int r = 0; r < U6ObjList::N; r++)
         if(m->objw[r] != w0[r] || memcmp(&m->pos[3 * r], &p0[3 * r], 3) != 0)
             touched.push_back(r);
+    bool self_moved = false;
     for(size_t i = 0; i < touched.size(); i++)
     {
         int r = touched[i];
         if(r == a)
         {
             if(memcmp(&m->pos[3 * a], &p0[3 * a], 3) != 0)
-                { stop("facing: the original moves the actor itself (no other half found)"); return 0; }
+            {
+                // [U6 orig] plan 109i-40e-2b: a two-tile creature (>= 0x1AA) whose rear was never made (an empty pool at
+                // 0x363E9): 0x19613 gives a itself and 0x26848..0x26891 moves it one square behind (0x1B26F) - the
+                // original's head steps back; any other self-move is still refused
+                if(l || (m->objw[a] & 0x3FF) < 0x1AA)
+                    { stop("facing: the original moves the actor itself (no other half found)"); return 0; }
+                self_moved = true;
+            }
             continue;
         }
         if(r < 0x100)
@@ -6688,6 +6696,12 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
         }
     }
     txn_end();
+    if(self_moved)
+    {
+        actor->u6_place(m->X(a), m->Y(a), m->Z(a));
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST face %d: no rear - the head moved to %d,%d,%d\n", a, m->X(a), m->Y(a), m->Z(a));
+    }
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST face %d dir %d stepped %d: frame %d -> %d, %d records changed\n", a, dir8, stepped ? 1 : 0,
                 w0[a] >> 10, m->objw[a] >> 10, (int)touched.size());
