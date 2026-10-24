@@ -3384,7 +3384,10 @@ bool Event::alt_code_teleport(const char *location_string) {
 
   if ((x == 0 && y == 0) || z > 5)
     return false;
-  player->move(x, y, z, true);
+  if (game->get_game_type() == NUVIE_GAME_U6)
+    player->u6_teleport(x, y, z); // [U6 orig] the coordinate cheat 0x1458F: 0x18668(0) (plan 109i-42-1)
+  else
+    player->move(x, y, z, true);
 
   // This is a bit of a hack but we would like to update the music when teleporting.
   game->get_party()->update_music();

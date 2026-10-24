@@ -4596,7 +4596,11 @@ static int nscript_player_move(lua_State *L)
 	if(nscript_get_location_from_args(L, &x, &y, &z) == false)
 		return 0;
 
-	player->move(x, y, z, lua_toboolean(L, 4));
+	// [U6 orig] plan 109i-42-1: a teleport (the arrest, Help / death) is 0x18668 in mode 0
+	if(lua_toboolean(L, 4) && Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+		player->u6_teleport(x, y, z);
+	else
+		player->move(x, y, z, lua_toboolean(L, 4));
 
 	return 0;
 }

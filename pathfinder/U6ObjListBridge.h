@@ -243,7 +243,7 @@ public:
     Obj *gather_obj(const U6ObjList::Mem &s, int r);
     // [U6 orig] plan 109i-40b: the live switching / skiff exit's 0x1838C (0x183EA) as nuvie's own update in the middle of
     // the model's sequence (the model has the 0x274B5 prefix, nuvie not yet): no payload sync, no binding verify
-    bool seq_update(U6ObjList::Mem *x, uint8_t *mf, void (*td)(void *, int), void *tc, int k, int cx, int cy, int cz, bool reset);
+    bool seq_update(U6ObjList::Mem *x, uint8_t *mf, void (*td)(void *, int), void *tc, int k, int cx, int cy, int cz, bool reset, bool teleport = false);
     bool in_seq_update() const { return seq_upd; }
     // [U6 orig] plan 109i-40d2b: the status view the original's 0x1A968 / 0x1B701 look at for ds:033A - ds:3533 roster,
     // ds:04B3 (the viewed member) and ds:04C0 (0x92: the inventory shown); put back by view_state_end
@@ -290,6 +290,7 @@ public:
     // (0x274B5(0)) - the whole sequence on the model, then nuvie's direct handling inside the transaction; *_end binds
     // nuvie's new vehicle object (made) to the record 0x274B5 made and compares
     bool vehicle_switch(Obj *target, bool prelude, Obj **boarded = NULL); // return the original centre, not a native re-selection
+    bool teleport_wrapper0(int x, int y, int z);   // [U6 orig] plan 109i-42-1: 0x18668 in mode 0
     bool vehicle_exit_skiff(Obj **selected = NULL); // 109g: return the original list's selected skiff to the caller
     void vehicle_sequence_end(Obj *made);
     bool vehicle_leave();

@@ -2453,9 +2453,10 @@ function caught_by_guard(actor)
          party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (0x298D0:25, only in combat)
       end
    
-      -- [U6 orig] 0x2994E -> 0x18668 -> 0x185BE moves the whole roster and runs 0x13B62 after placing it; nuvie
-      -- [U6 orig] gives up solo mode first so that Player::move takes everyone (plan 109i-20)
-      party_u6_party_mode()
+      -- [U6 orig] 0x2994E -> 0x18668 -> 0x185BE moves the whole roster and runs 0x13B62 after placing it; without the
+      -- [U6 orig] shadow list nuvie gives up solo mode first so that Player::move takes everyone (plan 109i-20); with it the
+      -- [U6 orig] translated 0x18668 does the 0x13B62 itself (plan 109i-42-1)
+      if not u6_shadow_active() then party_u6_party_mode() end
       player_move(0xe7, 0xba, 0, true)
    
       local cur_hour = clock_get_hour()

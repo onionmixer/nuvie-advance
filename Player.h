@@ -114,6 +114,7 @@ class Player
  void moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement = false);
  void try_open_door(uint16 x, uint16 y, uint8 z);
  void move(sint16 new_x, sint16 new_y, uint8 new_level, bool teleport);
+ void u6_teleport(sint16 new_x, sint16 new_y, uint8 new_level); // [U6 orig] 0x18668 in mode 0 (plan 109i-42-1)
  void moveLeft();
  void moveRight();
  void moveUp();

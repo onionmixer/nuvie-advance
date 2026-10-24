@@ -2899,7 +2899,7 @@ int U6ObjListBridge::unbound_resident()
  * verify (its deletion comparison stays); the model's own movement flags / tile damage / 06E6 are back meanwhile (a
  * hatched actor's relocation must not count as the gathering's). reset: the skiff exit's 0x2B1AC (0x2732F) comes
  * right before (the switch's comes before 0x274B5(1), U6UseCode). */
-bool U6ObjListBridge::seq_update(U6ObjList::Mem *x, uint8_t *mf, void (*td)(void *, int), void *tc, int k, int cx, int cy, int cz, bool reset)
+bool U6ObjListBridge::seq_update(U6ObjList::Mem *x, uint8_t *mf, void (*td)(void *, int), void *tc, int k, int cx, int cy, int cz, bool reset, bool teleport)
 {
     if(!shadow || x != m)
         return false;
@@ -2916,7 +2916,7 @@ bool U6ObjListBridge::seq_update(U6ObjList::Mem *x, uint8_t *mf, void (*td)(void
     MapWindow *mw = game->get_map_window();
     mw->u6_centre_override(true, (uint16)cx, (uint16)cy);
     game->get_actor_manager()->updateActors((uint16)cx, (uint16)cy, (uint8)cz);
-    game->get_obj_manager()->update((uint16)cx, (uint16)cy, (uint8)cz);
+    game->get_obj_manager()->update((uint16)cx, (uint16)cy, (uint8)cz, teleport); // teleport: 0x186A6's 28A0 = 1 pass (plan 109i-42-1)
     // [U6 orig] plan 109i-41a-1b-3: 0x2737F/0x27396 wrote this centre; nothing writes it again (no selection change
     // aboard), so it stays as an explicit value - the next step attempt (0x278AA) puts the selected actor's back
     seq_upd = false;
@@ -4511,6 +4511,172 @@ bool U6ObjListBridge::vehicle_switch(Obj *target, bool prelude, Obj **boarded)
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST vehicle switch: target record %d, old vehicle record %d, %d draws\n", del, made, (int)draws.size());
     return true;
+}
+
+/* [U6 orig] plan 109i-42-1: the teleport 0x18668 in mode 0 (arrest 0x2994E, Help / death 0x18ACA, the coordinate cheat
+ * 0x1458F), in the original's order: 0x183B2(0) - the riders get off (nuvie's dismount first, as boarding), 0x1838C on
+ * the old centre, the roster to (old centre, level 0xF) except records already there (0x1856B..0x185B0, 06E6 = 0); the
+ * red gate 0x54 on the old centre deleted (0x18677..0x1868B); the centre = the destination (0x18693..0x1869F); 0x1838C
+ * there (0x186A3) and the 28A0 = 1 egg pass (0x186A6..0x186B1) - both nuvie's own update (seq_update), the party parked
+ * meanwhile (nuvie: the same square and level 0xF, hidden); [0x18F86, 0x39255, 0x13305(0) - not here, plan 109i-42-2];
+ * 0x185BE(0): the whole roster to the destination (06E6 = 0), 0x13B62 and five formations (U6Gather::formation_after),
+ * tried on a copy first, then nuvie's actors take the model's results. False: not done (stopped, or the shadow is off). */
+bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
+{
+    if(!shadow)
+        return false;
+    Game *game = Game::get_game();
+    Party *party = game->get_party();
+    Player *player = game->get_player();
+    MapWindow *mw = game->get_map_window();
+    ActorManager *am = game->get_actor_manager();
+    if(cmd_on || !txns.empty())
+        { stop("teleport: inside another operation"); return false; }
+    if(party->is_in_vehicle())
+        { vehicle_untranslated("a teleport while aboard (0x18668 aboard; plan 107d)"); return false; }
+    if(mw->u6_wizard_eye_active())
+        { stop("teleport: during Wizard Eye (not translated)"); return false; }
+    int n = party->get_party_size();
+    if(n < 1 || n > 16 || player->get_actor() != party->get_actor(0))
+        { stop("teleport: another member selected - 0x13B62's 0x13AE6(0) would move the centre again (not translated)"); return false; }
+    for(int i = 0; i < n; i++)
+    {
+        Actor *a = party->get_actor(i);
+        std::list<Obj *> *l = a->get_surrounding_obj_list();
+        if(l && !l->empty())
+            { stop("teleport: a party member with body objects (not translated)"); return false; }
+    }
+    // 0x183B2(0)'s rider loop and its 0x1838C on the old centre
+    if(!static_cast<U6UseCode *>(game->get_usecode())->u6_party_dismount() || !shadow)
+        { if(shadow) stop("teleport: a rider could not get off"); return false; }
+    uint16 ocx, ocy;
+    mw->u6_effect_centre(ocx, ocy);
+    int oz = player->get_actor()->get_z();
+    sync_payload();
+    if(!seq_update(m, m->move_flags, m->tile_damage, m->tile_damage_ctx, m->dat06e6, ocx, ocy, oz, false) || !shadow)
+        return false;
+    // the roster to (old centre, level 0xF); nuvie parks the same members there, hidden
+    struct Parked { Actor *a; uint16 x, y; uint8 z; bool vis; };
+    std::vector<Parked> parked;
+    int k06e6 = m->dat06e6;
+    m->dat06e6 = 0;
+    for(int i = 0; i < n; i++)
+    {
+        Actor *a = party->get_actor(i);
+        int r = a->get_actor_num();
+        if(m->Z(r) == 0xF)
+            continue;
+        if(m->relocate(r, 0xF, ocy, ocx) < 0)
+            { m->dat06e6 = k06e6; stop("teleport: the roster's parking relocation failed in the model"); return false; }
+        Parked p = { a, a->get_x(), a->get_y(), a->get_z(), a->is_visible() };
+        parked.push_back(p);
+        a->u6_place(m->X(r), m->Y(r), 0xF);   // the model's coordinates (0x1B26F masks them for a level != 0)
+        a->hide();
+    }
+    m->dat06e6 = k06e6;
+    bind_events();
+    struct Unpark
+    {
+        std::vector<Parked> *p; bool done;
+        ~Unpark() { if(done) return; for(size_t i = 0; i < p->size(); i++) { (*p)[i].a->u6_place((*p)[i].x, (*p)[i].y, (*p)[i].z); if((*p)[i].vis) (*p)[i].a->show(); } }
+    } unpark = { &parked, false };
+    // the red gate on the old centre
+    {
+        int lv = m->level; m->level = oz;
+        int g = m->find_type(ocy, ocx, 0x54);
+        m->level = lv;
+        if(g >= 0)
+        {
+            Obj *o = rec_obj[g];
+            if(!o || (o->container && o->container->start()) || m->first_child(g) >= 0)
+                { stop("teleport: the red gate on the old centre is unbound or holds objects"); return false; }
+            if(!m->del(g))
+                { stop("teleport: deleting the red gate does not end in the model"); return false; }
+            txn_begin(U6OL_MOONGATE);
+            game->get_obj_manager()->remove_obj_from_map(o);
+            delete_obj(o);
+            txn_end();
+            bind_events();
+            if(!shadow) return false;
+        }
+    }
+    // the centre = the destination, 0x1838C there and the 28A0 = 1 egg pass
+    mw->u6_centre_override(true, (uint16)dx, (uint16)dy);
+    if(!seq_update(m, m->move_flags, m->tile_damage, m->tile_damage_ctx, m->dat06e6, dx, dy, dz, false, true) || !shadow)
+        return false;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST teleport 0x18668(0): %d,%d,%d -> %d,%d,%d, %d parked\n", ocx, ocy, oz, dx, dy, dz, (int)parked.size());
+    // 0x185BE(0): a trial on a copy (drawing the random numbers), then the live model (replaying them)
+    std::vector<int> draws;
+    std::string why;
+    GatherOut outs[16];
+    uint8_t wt_out[16], mp_out[16];
+    for(int pass = 0; pass < 2 && why.empty(); pass++)
+    {
+        bool live = pass == 1;
+        U6ObjList::Mem *x = live ? m : new U6ObjList::Mem(*m);
+        U6Vehicle::State vs;
+        if(!u6ol_vehicle_state(vs, x, tf, basetile, why))
+            { if(!live) delete x; break; }
+        GatherRun gr;
+        gr.setup(this, x, vs, tf, basetile, &draws, live);
+        gr.g.cx = dx; gr.g.cy = dy; gr.g.cz = dz;
+        gr.g.f2cc2 = party->is_in_combat_mode() ? 1 : 0;
+        gr.copy = !live; gr.native_update = false;
+        uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
+        x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr;
+        copy_ov.clear(); copy_mem = live ? NULL : x;
+        x->dat06e6 = 0;
+        for(int i = 0; i < n; i++)
+            if(x->relocate(vs.roster[i], dz, dy, dx) < 0) gr.g.undefined = true;
+        x->dat06e6 = 1;
+        if(!gr.g.undefined)
+            U6Gather::formation_after(gr.g, 0);
+        x->move_flags = mf0; x->tile_damage = td0; x->tile_damage_ctx = tc0; x->dat06e6 = k0;
+        copy_ov.clear(); copy_mem = NULL;
+        if(gr.damage)
+            why = "teleport: not translated: a party member forms over a damaging square (0x12F9B)";
+        else if(gr.fail)
+            why = "teleport: not translated: a corpser, a rider or an unloaded square in the formation";
+        else if(gr.g.undefined || x->pred_fail || x->ub_events || x->uninit || x->hang)
+            why = "teleport: undefined behaviour in the model (0x185BE)";
+        else if(live && gr.at != draws.size())
+            why = "teleport: the live formation drew other random numbers than the trial";
+        if(live && why.empty())
+            for(int i = 0; i < n; i++)
+            {
+                int r = vs.roster[i];
+                GatherOut go = { r, x->objw[r], vs.move_flags[r], x->astat[r] };
+                outs[i] = go; wt_out[i] = gr.g.wt[r]; mp_out[i] = gr.g.mpts[r];
+            }
+        if(!live) delete x;
+    }
+    if(!why.empty())
+        { stop(why); return false; }
+    bind_events();
+    // nuvie's actors take the model's results
+    unpark.done = true;
+    char b[200];
+    for(int i = 0; i < n; i++)
+    {
+        const GatherOut &go = outs[i];
+        Actor *a = am->get_actor((uint8)go.a);
+        a->u6_place(m->X(go.a), m->Y(go.a), m->Z(go.a));
+        a->u6_set_status_byte(go.st);
+        U6Actor *u = static_cast<U6Actor *>(a);
+        u->u6_set_type_keep_frame(go.objw & 0x3FF);
+        u->u6_take_frame((go.objw >> 10) & 0x3F);
+        a->set_movement_flags(go.mf);
+        a->u6_set_worktype_byte(wt_out[i]);
+        a->set_moves_left(mp_out[i]);
+        a->show();
+        if(u6_objw_actor(a) != go.objw)
+            { snprintf(b, sizeof(b), "teleport: party member %d's word %x differs from the model's %x", go.a, u6_objw_actor(a), go.objw); stop(b); return false; }
+    }
+    player->set_party_mode(party->get_actor(0));
+    mw->centerMapOnActor(player->get_actor());
+    verify();
+    return shadow;
 }
 
 bool U6ObjListBridge::vehicle_exit_skiff(Obj **selected)

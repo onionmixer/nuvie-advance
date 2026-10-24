@@ -204,6 +204,7 @@ class MapWindow: public GUI_Widget
  void u6_walk_start() { u6_walk_sample_new = u6_walk_new = true; } // a new walking press (plan 47)
  int u6_walk_update(int mx, int my, sint8 delay_override = -1);
  void u6_wizard_eye_input(sint8 d);
+ bool u6_wizard_eye_active() { return is_wizard_eye_mode(); } // plan 109i-42-1
  void set_walk_button_mask();
  bool will_walk_with_left_button() { return walk_with_left_button; }
  void set_walk_with_left_button(bool val) { walk_with_left_button = val; set_walk_button_mask(); }
