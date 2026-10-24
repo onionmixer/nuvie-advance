@@ -188,6 +188,11 @@ function toss_actor(actor, from_x, from_y, from_z, arg_0)
 
    local random = math.random
    local player_loc = player_get_location()
+   if config_get_game_type() == "u6" then
+      -- [U6 orig] 0x2B379..0x2B397: the exclusion box is the centre ds:2C56/2C58 +-5 (plan 109i-41a-2a)
+      player_loc = {}
+      player_loc.x, player_loc.y = u6_view_centre()
+   end
 
    for i=1,8 do
 

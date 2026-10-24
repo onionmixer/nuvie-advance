@@ -1953,6 +1953,13 @@ std::string Event::u6_name(Obj *o) {
   return static_cast<U6UseCode *>(usecode)->u6_name(o);
 }
 
+/* [U6 orig] the centre ds:2C56/2C58 (MapWindow::u6_effect_centre) with the level of the selected actor (ds:2C5A) */
+MapCoord Event::u6_centre_loc() {
+  MapCoord l = player->get_actor()->get_location();
+  map_window->u6_effect_centre(l.x, l.y);
+  return l;
+}
+
 bool Event::u6_actor_available(Actor *a, const char *site) {
   if (game->get_game_type() == NUVIE_GAME_U6) {
     int r = U6ObjListBridge::get()->view_available(a->get_actor_num(), site);
@@ -1961,7 +1968,7 @@ bool Event::u6_actor_available(Actor *a, const char *site) {
   }
   if (player->is_in_vehicle() && a->is_in_party())
     return true;
-  MapCoord l = player->get_actor()->get_location();
+  MapCoord l = u6_centre_loc(); // [U6 orig] 0x1EE31..0x1EE9C: the centre, -5 < d < 5 (plan 109i-41a-2)
   int dx = (int)a->get_x() - (int)l.x, dy = (int)a->get_y() - (int)l.y;
   if (dx <= -5 || dx >= 5 || dy <= -5 || dy >= 5)
     return false;
@@ -2085,7 +2092,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
   Actor *leader = player->get_actor();
   int cls = u6_move_stack_class(src->obj_n);
   uint16 qty = u6_inv_qty;
-  (void)loc; // the map square picked (if any): the turn uses B6A3/B6A5 instead (plan 102b)
+  // the map square picked (if any): the turn uses B6A3/B6A5 instead (plan 102b); the range test reads it (0x319AF)
 
   if (!obj && !actor) {
     scroll->display_string("nobody.\n");
@@ -2154,7 +2161,10 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
 
   // a record >= 0x100
   if (obj->is_on_map()) {
-    if (abs((int)obj->x - (int)leader->get_x()) > 1 || abs((int)obj->y - (int)leader->get_y()) > 1)
+    // [U6 orig] 0x319AF..0x319D3 (plan 109i-41a-2): the picked square B6AF/B6B1 against the centre ds:2C56/2C58
+    MapCoord c = u6_centre_loc();
+    int px = loc ? loc->x : obj->x, py = loc ? loc->y : obj->y;
+    if (abs(px - (int)c.x) > 1 || abs(py - (int)c.y) > 1)
       scroll->display_string("\n\nOut of range!\n");
     else
       scroll->display_string("nobody.\n");
@@ -2603,7 +2613,7 @@ static int u6_cheb(Actor *a, uint16 x, uint16 y) { // [U6 orig] 0x2AFFB: unwrapp
 void Event::u6_city_alarm() {
   player->subtract_karma(5);
   ActorManager *am = game->get_actor_manager();
-  MapCoord l = player->get_actor()->get_location();
+  MapCoord l = u6_centre_loc(); // [U6 orig] 0x2CB66/0x2CBAA: the centre (plan 109i-41a-2)
   for (int i = 0; i < 0x100; i++) {
     Actor *a = am->get_actor((uint8)i);
     if (!a || a->get_obj_n() == 0 || a->get_z() != l.z || !a->is_alive() || a->is_in_party()
@@ -3021,7 +3031,8 @@ bool Event::pushFrom(MapCoord target) {
     // [U6 orig]  "To " + direction (pushTo). The 'nothing' case of 0x31523 (selected record == the displayed
     // [U6 orig]  inventory root ds:E709) is not ported.
     scroll->display_string("\n");
-    if (abs((int)target.x - (int)from.x) > 1 || abs((int)target.y - (int)from.y) > 1) {
+    MapCoord c = u6_centre_loc(); // [U6 orig] 0x31587..0x315AB: against the centre (plan 109i-41a-2)
+    if (abs((int)target.x - (int)c.x) > 1 || abs((int)target.y - (int)c.y) > 1) {
       scroll->display_string("\nOut of range!\n");
       endAction(true);
       return true;
@@ -4100,16 +4111,41 @@ bool Event::party_mode() {
   if (game->user_paused() && !was_in_control_cheat) // don't return if died in control cheat
     return false;
 
-  if (player->is_in_vehicle())
+  bool u6 = game->get_game_type() == NUVIE_GAME_U6;
+  if (player->is_in_vehicle()) {
+    if (!u6)
+      return false;
+    scroll->display_string("Not while aboard ship!\n"); // [U6 orig] 0x13E84 -> 0x141B8 (plan 109i-41a-2)
+    scroll->display_string("\n");
+    scroll->display_prompt();
     return false;
+  }
 
   bool success = false;
   leader_loc = actor->get_location();
+  // [U6 orig] 0x13E9A..0x13F15 (plan 109i-41a-2): every member within 8 of the centre ds:2C56/2C58 on both axes
+  // (signed, no level test); then "Party mode" and 0x13B62
+  bool here = was_in_control_cheat;
+  if (u6 && !here) {
+    MapCoord c = u6_centre_loc();
+    Party *party = player->get_party();
+    here = true;
+    for (int i = 0; i < party->get_party_size() && here; i++) {
+      Actor *m = party->get_actor(i);
+      here = abs((int)c.x - (int)m->get_x()) <= 8 && abs((int)c.y - (int)m->get_y()) <= 8;
+    }
+  } else if (!here)
+    here = player->get_party()->is_at(leader_loc, 6);
 
   if (player->get_party()->is_in_combat_mode())
     scroll->display_string("Not in combat mode!\n");
-  else if (player->get_party()->is_at(leader_loc, 6) || was_in_control_cheat) {
-    if (player->set_party_mode(player->get_party()->get_actor(0))) {
+  else if (here) {
+    if (u6) {
+      success = true;
+      scroll->display_string("Party mode\n");
+      player->get_party()->u6_party_mode();
+      player->set_mapwindow_centered(true);
+    } else if (player->set_party_mode(player->get_party()->get_actor(0))) {
       success = true;
       scroll->display_string("Party mode\n");
       player->set_mapwindow_centered(true);
@@ -4636,7 +4672,7 @@ bool Event::u6_buttons_held() {
  * square than when it was taken (ds:0527/0529). 16-bit signed arithmetic, no map wrap (plan 47). */
 void Event::u6_walk_target_update(sint16 px, sint16 py, bool new_press) {
   sint16 si = px >> 4, di = py >> 4;
-  MapCoord c = player->get_actor()->get_location(); // ds:2C56/2C58 (the view centre is the leader here)
+  MapCoord c = u6_centre_loc(); // ds:2C56/2C58 (plan 109i-41a-2)
   sint16 cx = (sint16)c.x, cy = (sint16)c.y;
   bool update = new_press || u6_tx == -1;
   if (!update) {

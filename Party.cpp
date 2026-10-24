@@ -657,11 +657,13 @@ void Party::u6_formation_after_teleport()
  * not refused by the original check (3F004 == 0). */
 bool Party::u6_rest_room(MapCoord &loc)
 {
-	Actor *mover = is_in_vehicle() ? actor_manager->get_actor(0) : get_leader_actor();
+	// [U6 orig] 0x39F4E..0x39F7E (plan 109i-41a-2): the mover is roster[ds:2C54] - the selected actor (actor 0 aboard),
+	// x outer, y inner
+	Actor *mover = game->get_player()->get_actor();
 	if(mover == NULL)
 		return true;
-	for(sint16 dy = -1; dy <= 1; dy++)
-		for(sint16 dx = -1; dx <= 1; dx++)
+	for(sint16 dx = -1; dx <= 1; dx++)
+		for(sint16 dy = -1; dy <= 1; dy++)
 		{
 			uint16 x = WRAPPED_COORD(loc.x + dx, loc.z), y = WRAPPED_COORD(loc.y + dy, loc.z);
 			if(!mover->check_move(x, y, loc.z, ACTOR_IGNORE_DANGER | ACTOR_IGNORE_PARTY_MEMBERS))
@@ -1198,6 +1200,15 @@ void Party::rest_gather()
     if(player_actor)
     {
       MapCoord player_loc = player_actor->get_location();
+      if(game->get_game_type() == NUVIE_GAME_U6)
+      {
+        // [U6 orig] 0x3A44A/0x3A4A5 (plan 109i-41a-2): the campfire and the gathering are on the centre ds:2C56/2C58, which
+        // keeps its value until the rest's end (0x3A867) - fixed here, as the gathering moves the selected actor
+        MapWindow *mw = game->get_map_window();
+        player_loc.z = game->get_player()->get_actor()->get_z();
+        mw->u6_effect_centre(player_loc.x, player_loc.y);
+        mw->u6_centre_override(true, player_loc.x, player_loc.y);
+      }
       rest_campfire = new_obj(OBJ_U6_CAMPFIRE,1, player_loc.x,player_loc.y,player_loc.z);
       rest_campfire->set_temporary();
       rest_campfire->qty = 1; //this is set so the campfire may be destroyed by being attacked.
@@ -1243,6 +1254,9 @@ bool Party::can_rest(std::string &err_str)
 	Player *player = game->get_player();
 	Actor *pActor = player->get_actor();
 	MapCoord loc = pActor->get_location();
+	// [U6 orig] 0x39D53/0x39DE0/0x39EA6/0x39F44 read the centre ds:2C56/2C58 (plan 109i-41a-2); the level stays
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+		game->get_map_window()->u6_effect_centre(loc.x, loc.y);
 
 	ActorList *enemies = 0;
 	ActorList *all_actors = 0;
@@ -1321,6 +1335,7 @@ bool Party::u6_rest_ambush()
 {
  static const uint16 types[4] = { OBJ_U6_WOLF, OBJ_U6_SNAKE, OBJ_U6_GIANT_RAT, OBJ_U6_GREMLIN };
  MapCoord loc = game->get_player()->get_actor()->get_location();
+ game->get_map_window()->u6_effect_centre(loc.x, loc.y); // [U6 orig] 0x3A03B..0x3A078: around the centre (plan 109i-41a-2)
  uint16 type = types[NUVIE_RAND() % 4];
  uint8 count = NUVIE_RAND() % 8 + 1;
  bool hit = false;

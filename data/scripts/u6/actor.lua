@@ -1409,12 +1409,16 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
    -- [U6 orig]   Only the foe==nil -> map_get_obj() path above (line ~1356) could still target the body Obj. See docs/gaps/combat-ai.md
    --FIXME run unknown func sub_1EABC here.
    local player_loc = player_get_location()  
+   -- [U6 orig] 0x2D426 (the wisp's relocation) and 0x2D628 (the swing sound within 6): the centre ds:2C56/2C58 on the
+   -- [U6 orig] map level (plan 109i-41a-2a); player_loc.z stays the level
+   local cx, cy = u6_view_centre()
 
    if weapon_obj_n == 0x150 or weapon_obj_n == 0x39 then --charge, spellbook
 
       if weapon_quality == 0x81 and actor_obj_n == 0x175 then -- special wisp magic (wisp teleport), wisp
                   
-         if toss_actor(attacker, player_loc.x, player_loc.y, player_loc.z) == true then
+         -- [U6 orig] 0x2D437..0x2D43E: 0x2B2CC with flag 0 - no exclusion box around the centre
+         if toss_actor(attacker, cx, cy, player_loc.z, 0) == true then
          
             print("Wisp teleports!\n")
          end
@@ -1509,7 +1513,7 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
       
       
    else --standard weapon
-      if actor_find_max_xy_distance(attacker, player_loc.x, player_loc.y) < 6 then
+      if actor_find_max_xy_distance(attacker, cx, cy) < 6 then
          --play_sound_effect(0x11, 0);
          if play_sfx(SFX_ATTACK_SWING, true, true) == false then return false end -- plan 109i-23: a refused checked wait stops here
       end
@@ -1666,10 +1670,9 @@ function actor_calculate_avg_coords()
    local avg_x = 0
    local avg_y = 0
    
-   local player_loc = player_get_location()
-   
-   local player_x = player_loc.x
-   local player_y = player_loc.y
+   -- [U6 orig] 0x2A57C/0x2A5F9..0x2A638/0x2A7EB (plan 109i-41a-2a): the fallback, the monster filter and the no-monster
+   -- [U6 orig] combat point all use the centre ds:2C56/2C58
+   local player_x, player_y = u6_view_centre()
    
    -- [U6 orig] 0x2A4B6:96-99/165-168 offsets by roster slot 0's last step direction (movement flags & 7,
    -- [U6 orig] 8 directions), not by the controlled actor's facing (nuvie used player.direction, 4 directions).
@@ -1841,8 +1844,15 @@ function actor_update_all()
       local dex_6 = 1
       repeat
          local player_loc = player_get_location()
-         local var_C = (player_loc.x - 16) - (player_loc.x - 16) % 8
-         local var_A = (player_loc.y - 16) - (player_loc.y - 16) % 8
+         -- [U6 orig] 0x2ABE2/0x2ABEE (plan 109i-41a-2a): the window origin is (ds:2C56/2C58 - 16) & 0x3F8 - the centre,
+         -- [U6 orig] not the selected actor; 0x2ACBA..0x2ACE2 then take ((X - origin) & mask) > 0x27 as outside (mask 0xFF
+         -- [U6 orig] underground, 0x3FF on the surface, 0x2ABC3): a one-sided window 0..39 from the origin
+         local cx, cy = u6_view_centre()
+         local var_C = (cx - 16) % 1024
+         var_C = var_C - var_C % 8
+         local var_A = (cy - 16) % 1024
+         var_A = var_A - var_A % 8
+         local win_w = player_loc.z == 0 and 1024 or 256
          
          -- [U6 orig] actor_update_all 0x2AB7A:37-45: for every party slot 1.., if that member's worktype is
          -- [U6 orig] FOLLOW (1) and its mpts < 1, the slot-0 member's mpts are set to 0 - the leader waits for
@@ -1864,11 +1874,13 @@ function actor_update_all()
          for i=0,0xff do
             local actor = Actor.get(i)
             if actor.obj_n ~= 0 and actor.z == player_z and actor.mpts > 0 and actor.paralyzed == false and actor.asleep == false and actor.wt ~= WT_NOTHING and actor.alive == true then
-                  if abs(actor.x - var_C) > 0x27 or abs(actor.y - var_A) > 0x27 then
+                  if (actor.x - var_C) % win_w > 0x27 or (actor.y - var_A) % win_w > 0x27 then
                      if actor.wt >= 0x83 and actor.wt <= 0x86 then
-                        --move actor to schedule location if it isn't on screen
+                        -- [U6 orig] 0x2868C: no teleport when the actor (0x286E2..0x2870A) or its schedule square
+                        -- [U6 orig] (0x28760..0x28788, tested with the actor's level) lies within the centre +-5 (inclusive)
                         local sched_loc = actor.sched_loc
-                        if map_is_on_screen(sched_loc.x, sched_loc.y, sched_loc.z) == false then
+                        local near = function(x, y) return cx - 5 <= x and x <= cx + 5 and cy - 5 <= y and y <= cy + 5 end
+                        if not near(actor.x, actor.y) and not near(sched_loc.x, sched_loc.y) then
                         	Actor.u6_schedule_move(actor, sched_loc.x, sched_loc.y, sched_loc.z) -- [U6 orig] 0x2ACF6 -> 0x2868C: ds:06E6 = 0
                         	actor_wt_walk_to_location(actor) --this will cancel the pathfinder and set the new worktype
                         	subtract_movement_pts(actor, 10)
@@ -2329,6 +2341,7 @@ function activate_city_guards()
 --dgb("activate_city_guards()")
    local i
    local player_loc = player_get_location()
+   local cx, cy = u6_view_centre() -- [U6 orig] 0x2CB66 (guards < 0x20) / 0x2CBAA (others < 6): the centre (plan 109i-41a-2a)
    
    player_subtract_karma(5)
    
@@ -2337,7 +2350,7 @@ function activate_city_guards()
    
       if actor.alive == true and actor.z == player_loc.z and actor.in_party == false and actor.align == ALIGNMENT_NEUTRAL then
          if actor.obj_n == 0x17e then -- guard
-            if actor_find_max_xy_distance(actor, player_loc.x, player_loc.y) < 0x20 then
+            if actor_find_max_xy_distance(actor, cx, cy) < 0x20 then
                actor.wt = WT_GUARD_ARREST_PLAYER
             end
          else
@@ -2347,7 +2360,7 @@ function activate_city_guards()
              and actor.paralyzed == false
              and actor.asleep == false
              and actor.corpser_flag == false then
-               if actor_find_max_xy_distance(actor, player_loc.x, player_loc.y) < 0x6 then
+               if actor_find_max_xy_distance(actor, cx, cy) < 0x6 then
                   if actor.wt < 0x80 then
                      actor.wt = WT_UNK_13
                   else
@@ -2578,6 +2591,9 @@ function actor_wt_front_1FB6E(actor)
    end
    
    local player_loc = player_get_location()
+   -- [U6 orig] 0x2E15C/0x2E172/0x2E25A/0x2E29A (plan 109i-41a-2a): a party member's reference is roster slot 0 (ds:3533),
+   -- [U6 orig] not the selected actor
+   local roster0 = party_get_member(0)
    
    local centre_x,centre_y,diff_x,diff_y,var_1E,var_24,var_14,var_12,var_20,var_1C,var_10,target_x,target_y,var_E
    local actor_x = actor.x
@@ -2588,8 +2604,8 @@ function actor_wt_front_1FB6E(actor)
       diff_x = wt_front_target_actor.x - centre_x
       diff_y = wt_front_target_actor.y - centre_y
    else
-      centre_x = player_loc.x
-      centre_y = player_loc.y
+      centre_x = roster0.x
+      centre_y = roster0.y
       diff_x = combat_avg_x - centre_x
       diff_y = combat_avg_y - centre_y
    end
@@ -2625,33 +2641,38 @@ function actor_wt_front_1FB6E(actor)
    
    local tmp_actor
    if actor.in_party == true then
-      tmp_actor = Actor.get_player_actor()
+      tmp_actor = roster0
    else
       tmp_actor = wt_front_target_actor
    end
    
    --dgb("tmp_actor = "..tmp_actor.name.." at ("..tmp_actor.x..","..tmp_actor.y..")\n")
-   var_20 = (tmp_actor.x - centre_x) * diff_x + (tmp_actor.y - centre_y) * diff_y
-   if actor.in_party == true then
-      var_20 = var_20 + abs(diff_x) + abs(diff_y)
+   -- [U6 orig] 0x2E262..0x2E2F1: 16-bit words - the products' low words, signed sums, cdq/idiv (truncated toward 0)
+   local s16 = function(v) return (v + 0x8000) % 0x10000 - 0x8000 end
+   local idiv = function(a, b) local q = a / b; if q < 0 then return math.ceil(q) end return math.floor(q) end
+   var_20 = s16((tmp_actor.x - centre_x) * diff_x + (tmp_actor.y - centre_y) * diff_y)
+   if roster0 ~= nil and tmp_actor.actor_num == roster0.actor_num then -- 0x2E29A: the reference is roster slot 0
+      var_20 = s16(var_20 + abs(diff_x) + abs(diff_y))
    end
    
-   var_1C = diff_x * diff_x + diff_y * diff_y
+   var_1C = s16(diff_x * diff_x + diff_y * diff_y)
    if var_1C == 0 then
       var_1C = 1
    end
    
    --dgb("getting target var_20 = "..var_20.." diff_x = "..diff_x.." diff_y = "..diff_y.." var_1C = "..var_1C.."\n")
-   target_x = math.floor((var_20 * diff_x) / var_1C) + centre_x
-   target_y = math.floor((var_20 * diff_y) / var_1C) + centre_y
+   target_x = s16(idiv(s16(var_20 * diff_x), var_1C) + centre_x)
+   target_y = s16(idiv(s16(var_20 * diff_y), var_1C) + centre_y)
    
    unk_30A72 = 0
    
-   local chunk_x = player_loc.x - 16
-   chunk_x = chunk_x - (chunk_x % 8)
-   
-   local chunk_y = player_loc.y - 16
-   chunk_y = chunk_y - (chunk_y % 8)
+   -- [U6 orig] 0x2E2FD..0x2E320: the cache origin ds:BBC8/BBCA of the last 0x18146 ((centre - 16) & 0x3F8), signed
+   local chunk_x, chunk_y = u6_cache_origin()
+   if chunk_x == nil then
+      local cx, cy = u6_view_centre()
+      chunk_x = (cx - 16) % 1024; chunk_x = chunk_x - chunk_x % 8
+      chunk_y = (cy - 16) % 1024; chunk_y = chunk_y - chunk_y % 8
+   end
    
    local found_actor = false
    repeat
@@ -2705,7 +2726,8 @@ end
 function actor_wt_rear(actor)
    --dgb("actor_wt_rear()\n")
    local var_C = 0
-   local player_loc = player_get_location()
+   local player_loc = {}
+   player_loc.x, player_loc.y = u6_view_centre() -- [U6 orig] 0x2E4D8/0x2E635/0x2E647: the centre (plan 109i-41a-2a)
    local var_2,var_4,avg_y,avg_x,dx,ax,avg_x_diff, avg_y_diff
    if actor.in_party == false then
       
@@ -2807,9 +2829,8 @@ end
 
 function actor_wt_flank(actor)
 
-   local player_loc = player_get_location()
-   local player_x = player_loc.x
-   local player_y = player_loc.y
+   -- [U6 orig] 0x2E7FC/0x2E81D/0x2E82F/0x2E9A9..0x2EA05: the centre (plan 109i-41a-2a)
+   local player_x, player_y = u6_view_centre()
    
    local random = math.random
    local abs = abs
@@ -3194,8 +3215,7 @@ function actor_move_towards_player(actor)
 local rand = math.random
 if actor.wt ~= WT_STATIONARY then
    if actor.in_party == true then
-      local player_loc = player_get_location()
-      local x,y = player_loc.x, player_loc.y
+      local x,y = u6_view_centre() -- [U6 orig] 0x29576/0x29590/0x295A7: the centre (plan 109i-41a-2a)
       -- [U6 orig] 0x2954B: step toward the leader when NOT on the leader's square (x or y differs), 1 in 4
       if (actor.x ~= x or actor.y ~= y) and rand(0, 3) == 0 then
          actor_move_towards_loc(actor, x, y)
@@ -3267,8 +3287,8 @@ function actor_wt_attack(actor)
 end
 
 function actor_wt_timid(actor)
-	local player_loc = player_get_location()
-	if actor_find_max_xy_distance(actor, player_loc.x, player_loc.y) > 7 then
+	local cx, cy = u6_view_centre() -- [U6 orig] 0x2EECE: the centre (plan 109i-41a-2a)
+	if actor_find_max_xy_distance(actor, cx, cy) > 7 then
 	   actor.mpts = 0
 	   return
 	end
@@ -3458,8 +3478,11 @@ function actor_wt_sleep(actor)
 end
 
 function actor_wt_beg(actor)
-	local player_loc = player_get_location()
-	if actor.z == player_loc.z and abs(actor.x - player_loc.x) < 5 or abs(actor.y - player_loc.y) < 5 then
+	-- [U6 orig] 0x29E2D/0x29E41 (plan 109i-41a-2a): the schedule square ([bp-0xc]/[bp-0xa], 0x29C4E..0x29C69) within 5 of
+	-- [U6 orig] the centre on both axes (no level test here; the dispatcher has one)
+	local sched = actor.sched_loc
+	local cx, cy = u6_view_centre()
+	if abs(sched.x - cx) < 5 and abs(sched.y - cy) < 5 then
 		if actor_catch_up_to_party(actor) == true then
 			actor.wt = WT_WORK
 			Actor.talk(actor)
@@ -3472,11 +3495,13 @@ end
 function actor_wt_brawling(actor)
 	if math.random(0, 3) == 0 then
 		local target = actor_find_target(actor)
-		local player_loc = player_get_location()
-		if target ~= nil and actor_find_max_xy_distance(target, player_loc.x, player_loc.y) < 5 then
+		-- [U6 orig] 0x29DA3..0x29DF6 (plan 109i-41a-2a): the target within 5 of the schedule square; next to it, 0x2C20F
+		-- [U6 orig] (Actor.u6_hit) and a step back toward the schedule square
+		local sched = actor.sched_loc
+		if target ~= nil and actor_find_max_xy_distance(target, sched.x, sched.y) < 5 then
 			if actor_find_max_xy_distance(actor, target.x, target.y) < 2 then
-				hit_anim(target.x, target.y)
-				actor_move_towards_loc(actor, player_loc.x, player_loc.y)
+				if Actor.u6_hit(target) == false then return false end
+				actor_move_towards_loc(actor, sched.x, sched.y)
 			else
 				actor_move_towards_loc(actor, target.x, target.y)
 			end
@@ -3616,9 +3641,8 @@ function actor_find_target(actor)
    local actor_y = actor.y
    local var_2 = 0x7fff
    local i
-   local player_loc = player_get_location()
-   local player_x = player_loc.x
-   local player_y = player_loc.y
+   -- [U6 orig] 0x2DD5E (0x2DEAE/0x2DEC1): a retreating target only within the centre +-5 (plan 109i-41a-2a)
+   local player_x, player_y = u6_view_centre()
                
    for i=0,0xff do
 

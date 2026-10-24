@@ -304,6 +304,7 @@ friend class Magic; // FIXME
  void u6_move_inv_ask_target();
  void u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc); // [U6 orig] 0x31971-0x31F2D
  bool u6_actor_available(Actor *a, const char *site = "?"); // [U6 orig] 0x1EE03 (plan 109i-30: the view image)
+ MapCoord u6_centre_loc(); // [U6 orig] ds:2C56/2C58 on the selected actor's level (plan 109i-41a-2)
  std::string u6_name(Obj *o); // [U6 orig] 0x1D15C + "%s": the name with ds:049D (plan 109i-39)
  void u6_move_inv_end(bool prompt);
  bool u6_inv_waiting_quantity() { return u6_inv_move && u6_inv_asking_qty; }

@@ -2811,6 +2811,7 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
      return u6_vehicle_switch(obj);
 
    ship_actor->get_location(&lx,&ly,&lz); //retrieve actor position for land check.
+   game->get_map_window()->u6_effect_centre(lx, ly); // [U6 orig] 0x349A9: find_land 0x34854 from the centre (plan 109i-41a-2)
 
    if(u6_vehicle_find_land(ship_actor, &lx,&ly,&lz)) //we must be next to land to disembark
       u6_vehicle_leave(ship_actor);
@@ -2868,7 +2869,7 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
     obj->quality = 0;
    }
 
- if(UseCode::out_of_use_range(obj, true))
+ if(u6_vehicle_out_of_range(obj))
     return true;
 
  // walk to vehicle if necessary
@@ -3104,6 +3105,23 @@ bool U6UseCode::u6_vehicle_find_land(Actor *vehicle, uint16 *x, uint16 *y, uint8
  * [U6 orig]   object is put into the new vehicle actor's inventory (FUN_194c_20dd(0x10, 0, idx)) instead
  * [U6 orig]   of staying on the map. The party stays hidden in vehicle actor 0.
  * [U6 orig]   Like every boarding, the new vehicle actor gets the leader's stats (u6_board_vehicle_stats). */
+/* [U6 orig] 0x34A62..0x34A84 (plan 109i-41a-2): with the shadow list the vehicle must be next to the centre ds:2C56/2C58
+ * (|dx|, |dy| <= 1, signed, no wrap), else "\n%s!\n" with "Out of range" (ds:1F24, ds:DE2); without it nuvie's own range
+ * rule (and its walk to a distant vehicle) stays. */
+bool U6UseCode::u6_vehicle_out_of_range(Obj *obj)
+{
+ if(!U6ObjListBridge::get()->active())
+   return UseCode::out_of_use_range(obj, true);
+ uint16 cx, cy;
+ game->get_map_window()->u6_effect_centre(cx, cy);
+ if(abs((int)obj->x - (int)cx) > 1 || abs((int)obj->y - (int)cy) > 1)
+ {
+   scroll->display_string("\nOut of range!\n");
+   return true;
+ }
+ return false;
+}
+
 bool U6UseCode::u6_vehicle_switch(Obj *target)
 {
  bool original_active = U6ObjListBridge::get()->active();
@@ -3116,8 +3134,10 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
    scroll->display_string("\nA deed is required.\n");
    return true;
  }
- if(target->z != vloc.z || abs((sint16)target->x - (sint16)vloc.x) >= 2
-    || abs((sint16)target->y - (sint16)vloc.y) >= 2)
+ MapCoord c = vloc;
+ game->get_map_window()->u6_effect_centre(c.x, c.y); // [U6 orig] 0x34A62..0x34A84: against the centre (plan 109i-41a-2)
+ if(target->z != vloc.z || abs((sint16)target->x - (sint16)c.x) >= 2
+    || abs((sint16)target->y - (sint16)c.y) >= 2)
  {
    scroll->display_string("\nOut of range!\n");
    return true;
@@ -3348,6 +3368,7 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
      return u6_vehicle_switch(obj);
 
    balloon_actor->get_location(&lx,&ly,&lz); //retrieve actor position for land check.
+   game->get_map_window()->u6_effect_centre(lx, ly); // [U6 orig] 0x349A9: find_land 0x34854 from the centre (plan 109i-41a-2)
 
    if(u6_vehicle_find_land(balloon_actor, &lx,&ly,&lz)) //we must be next to land to disembark
       u6_vehicle_leave(balloon_actor);
@@ -3363,7 +3384,7 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
     return(true);
    }
 
-  if(UseCode::out_of_use_range(obj, true))
+  if(u6_vehicle_out_of_range(obj))
     return true;
  // walk to vehicle if necessary
  // [U6 orig] plan 107c: with the shadow list as the original's 0x2722E - the riders get off first (0x183B2's first

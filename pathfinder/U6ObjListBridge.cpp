@@ -3192,6 +3192,7 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
         return false;
     }
     MapCoord ld = game->get_player()->get_actor()->get_location();
+    game->get_map_window()->u6_effect_centre(ld.x, ld.y); // [U6 orig] 0x1C926..0x1C933: the reload on the centre (plan 109i-41a-2)
     char b[200];
     b[0] = 0;
     // the payload from nuvie: words of actors and bound objects (sync_payload), counts / qualities of bound objects
@@ -4409,6 +4410,13 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
     if(!u6ol_vehicle_state(vs, x, tf, basetile, why))
         return false;
     Actor *v = Game::get_game()->get_actor_manager()->get_actor(0);
+    // [U6 orig] plan 109i-41a-2: 0x274B5 places the old vehicle / skiff and the party at the centre ds:2C56/2C58 (0x274E6,
+    // 0x2752B, 0x27579, 0x2758F); nuvie places them at actor 0 - not translated when the two differ
+    {
+        uint16 cx, cy; Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
+        if(cx != v->get_x() || cy != v->get_y())
+            { why = "vehicle: the centre is not the vehicle's square (0x274B5 uses the centre)"; return false; }
+    }
     vs.cx = v->get_x(); vs.cy = v->get_y(); vs.hp0 = v->get_hp();
     GatherRun gr;
     gr.setup(this, x, vs, tf, basetile, &draws, live);
@@ -4577,6 +4585,12 @@ bool U6ObjListBridge::vehicle_leave()
     Actor *v = game->get_actor_manager()->get_actor(0);
     if(!vehicle_aboard_model() || m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z())
         { stop("vehicle: record 0 is not nuvie's vehicle when leaving"); return false; }
+    {
+        // [U6 orig] plan 109i-41a-2: 0x274B5 places the vehicle object and the party at the centre ds:2C56/2C58
+        uint16 cx, cy; game->get_map_window()->u6_effect_centre(cx, cy);
+        if(cx != v->get_x() || cy != v->get_y())
+            { vehicle_untranslated("leaving with the centre off the vehicle's square (0x274B5 uses the centre)"); return false; }
+    }
     std::string why;
     U6Vehicle::State ts;
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);

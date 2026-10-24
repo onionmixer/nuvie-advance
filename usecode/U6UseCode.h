@@ -156,6 +156,7 @@ class U6UseCode: public UseCode, public CallBack
  inline Obj *use_boat_find_center(Obj *obj);
  inline bool use_boat_find_land(uint16 *x, uint16 *y, uint8 *z);
  bool u6_vehicle_find_land(Actor *vehicle, uint16 *x, uint16 *y, uint8 *z);
+ bool u6_vehicle_out_of_range(Obj *obj);
  bool u6_vehicle_switch(Obj *target);
  void u6_vehicle_leave(Actor *vehicle); // leave_vehicle(1) 0x274B5: party onto the vehicle's own square
  void u6_board_vehicle_stats(Actor *vehicle, Obj *obj, bool reset = true);

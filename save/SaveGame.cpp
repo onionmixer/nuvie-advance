@@ -610,6 +610,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     delete savefile;
     obj_manager->u6_save_window_reset();
     MapCoord l = player->get_actor()->get_location();
+    Game::get_game()->get_map_window()->u6_effect_centre(l.x, l.y); // [U6 orig] 0x151D8 -> 0x1838C on the centre (plan 109i-41a-2)
     obj_manager->update(l.x, l.y, l.z);
     return true;
    }

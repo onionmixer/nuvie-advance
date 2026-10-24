@@ -3738,6 +3738,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"avail")) render_ok=b->view_available((uint8)luaL_checkinteger(L,2),"probe")==1; // plan 109i-30: 0x1EE03(a)
     else if(!strcmp(op,"unbound")) { lua_pushinteger(L,b->unbound_resident()); return 1; } // plan 109i-40d1
     else if(!strcmp(op,"centre-model")) { int cx,cy; b->centre_model(cx,cy); lua_pushinteger(L,cx); lua_pushinteger(L,cy); return 2; } // plan 109i-41a: read only
+    else if(!strcmp(op,"centre-set")) { g->get_map_window()->u6_centre_override(true,(uint16)luaL_checkinteger(L,2),(uint16)luaL_checkinteger(L,3)); return 0; } // plan 109i-41a-2: an explicit centre
+    else if(!strcmp(op,"party-mode-cmd")) { lua_pushboolean(L,g->get_event()->party_mode()); return 1; } // plan 109i-41a-2: the '0' command's body
     else if(!strcmp(op,"actor-free")) { lua_pushinteger(L,b->active()?b->model().actor_free_n:-1); return 1; } // plan 109i-40e1
     else if(!strcmp(op,"rest-ambush")) { lua_pushboolean(L,g->get_party()->u6_rest_ambush()); return 1; }   // plan 109i-40e1
     else if(!strcmp(op,"pool-free")) { lua_pushinteger(L,b->active()?b->model().obj_free_n:-1); return 1; } // plan 109i-40d2a
