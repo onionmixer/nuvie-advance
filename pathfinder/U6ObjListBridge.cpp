@@ -4188,7 +4188,12 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     }
     // U6Gather::Callbacks
     bool last_danger;
-    int can_move(int a, int x, int y) { return b->gather_can_move(*s, a, x, y, g.f17b2, g.f17b4, leader, g.move_flags, &fail, &last_danger); }
+    // [U6 orig] plan 109i-42 §49: 0x25D7F reads roster[ds:2C54] each time (0x25DD5) - after 0x13B62's 0x13AE6(0) slot 0
+    int can_move(int a, int x, int y)
+    {
+        int sel = (g.d2c54 >= 0 && g.d2c54 < g.n) ? g.roster[g.d2c54] : leader;
+        return b->gather_can_move(*s, a, x, y, g.f17b2, g.f17b4, sel, g.move_flags, &fail, &last_danger);
+    }
     int danger() { return last_danger ? 1 : 0; }
     void face(int a, int dir) { f17a3 = g.f17a3; face_->face(dir, a); g.f17a3 = f17a3; if(fs.uninit) fail = true; }
     void door(int a, int) { if(!(s->astat[a] & 0x80)) fail = true; }   // 0x27D71 acts for a non-party roster actor only
@@ -4909,8 +4914,10 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     if(mw->u6_wizard_eye_active())
         { stop("teleport: during Wizard Eye (not translated)"); return false; }
     int n = party->get_party_size();
-    if(n < 1 || n > 16 || player->get_actor() != party->get_actor(0))
-        { stop("teleport: another member selected - 0x13B62's 0x13AE6(0) would move the centre again (not translated)"); return false; }
+    // [U6 orig] plan 109i-42 §49: another member selected (ds:2C54 != 0 - solo mode, or 0x2A8DA's substitute) is
+    // translated: 0x185BE's 0x13B62 runs 0x13AE6(0) (U6Gather::party_mode)
+    if(n < 1 || n > 16 || party->get_member_num(player->get_actor()) < 0)
+        { stop("teleport: the selected actor is not a party member"); return false; }
     for(int i = 0; i < n; i++)
     {
         Actor *a = party->get_actor(i);
@@ -5080,8 +5087,10 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         gr.setup(this, x, vs, tf, basetile, &draws, live);
         gr.g.cx = dx; gr.g.cy = dy; gr.g.cz = dz;
         gr.g.f2cc2 = party->is_in_combat_mode() ? 1 : 0;
-        gr.copy = !live; gr.native_update = false;
+        // plan 109i-42 §49: 0x13AE6(0)'s 0x1838C inside 0x13B62 - live nuvie's own update (as plan 109i-40b), the copy's
+        gr.copy = !live; gr.native_update = live;
         uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
+        gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
         x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr;
         copy_ov.clear(); copy_mem = live ? NULL : x;
         x->dat06e6 = 0;
@@ -5133,6 +5142,9 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
             { snprintf(b, sizeof(b), "teleport: party member %d's word %x differs from the model's %x", go.a, u6_objw_actor(a), go.objw); stop(b); return false; }
     }
     player->set_party_mode(party->get_actor(0));
+    // plan 109i-42 §49: set_actor wrote the old selected actor's worktype (1) and slot 0's (2) - the model's 0x13B62 stands
+    for(int i = 0; i < n; i++)
+        am->get_actor((uint8)outs[i].a)->u6_set_worktype_byte(wt_out[i]);
     mw->centerMapOnActor(player->get_actor());
     verify();
     return shadow;

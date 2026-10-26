@@ -365,7 +365,13 @@ inline void party_mode(State &s)
         if(!(m.flags[s.roster[i]] & 4))
             s.wt[s.roster[i]] = 1;
     if((s.d2c54 & 0xFF) != 0)
-        s.undefined = true;                              // 0x13AE6(0) would move the centre and run 0x1838C (not here)
+    {
+        // [U6 orig] plan 109i-42 §49: 0x13AE6(0) (0x13AEE..0x13B4E) - slot 0 selected, the centre = roster[0]'s record
+        // (X / Y & 0x3FF, Z), 0x1838C; its 0340 / 033B writes are the engine's set_actor / not translated
+        s.d2c54 = 0;
+        s.cx = m.X(s.roster[0]); s.cy = m.Y(s.roster[0]); s.cz = m.Z(s.roster[0]);
+        s.cb->update();
+    }
     s.d2cc3 = 0xFF;
 }
 
