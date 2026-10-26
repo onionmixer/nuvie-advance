@@ -2922,19 +2922,38 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         { stop("gathering hazard: no actor for the record"); return false; }
     uint8_t *mf1 = m->move_flags; void (*td1)(void *, int) = m->tile_damage; void *tc1 = m->tile_damage_ctx; int k1 = m->dat06e6;
     m->move_flags = mf_out; m->tile_damage = td_out; m->tile_damage_ctx = tc_out; m->dat06e6 = k_out;
+    // [U6 orig] plan 109i-42 §72: aboard (switching, the skiff drop) the original's roster is out of record 0 on the map
+    // (0x274B5) - for the hit nuvie's party is on foot on the model's squares too (Party::in_vehicle off, raw), so a
+    // death takes the translated path (Actor.u6_dies: the corpse on the square, the roster compaction); afterwards the
+    // flag and the living members' own squares / visibility come back (by actor, not by slot)
+    struct Saved { Actor *a; uint16 x, y; uint8 z; bool vis; };
+    std::vector<Saved> saved;
+    Party *party = Game::get_game()->get_party();
+    bool aboard_flag = aboard && party->is_in_vehicle();
+    if(aboard_flag)
+        party->u6_set_in_vehicle_raw(false);
     for(int i = 0; i < n; i++)
     {
         int a = roster[i];
         Actor *ac = am->get_actor((uint8)a);
         if(!ac)
             continue;
-        // aboard (switching, the skiff drop): nuvie keeps the party in the vehicle actor throughout - the hit changes
-        // the members' own values only, so they stay where nuvie has them. A member the gathering has already parked
-        // (level 0xF) is parked by nuvie too, hidden, as the teleport does after the gathering (hz_home keeps where
-        // it stood, for the teleport's own parking record)
+        // A member the gathering has already parked (level 0xF) is parked by nuvie too, hidden, as the teleport does
+        // after the gathering (hz_home keeps where it stood, for the teleport's own parking record); aboard the saved
+        // squares come back after the hit instead
         if(m->astat[a] & 0x10)
             continue;                                    // dead (§68): nuvie's death result stands
-        if(!aboard)
+        if(aboard_flag)
+        {
+            Saved sv = { ac, ac->get_x(), ac->get_y(), ac->get_z(), ac->is_visible() };
+            saved.push_back(sv);
+            ac->u6_place(m->X(a), m->Y(a), m->Z(a));
+            U6Actor *u = static_cast<U6Actor *>(ac);
+            u->u6_set_type_keep_frame(m->objw[a] & 0x3FF);
+            u->u6_take_frame((m->objw[a] >> 10) & 0x3F);
+            if(m->Z(a) == 0xF) ac->hide(); else ac->show();
+        }
+        else if(!aboard)
         {
             if(hz_home.find(a) == hz_home.end())
                 hz_home[a] = HzHome { ac->get_x(), ac->get_y(), ac->get_z(), ac->is_visible() };
@@ -2962,9 +2981,17 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
     }
     tele_parking = park0;
     // plan 109i-42 §68: a death is the original's too (actor_dies took the member out of the run's roster before its
-    // corpse); aboard nuvie's death takes another branch (the party inside the vehicle actor) - not translated there
-    if(ok && shadow && !victim->is_alive() && aboard)
-        { stop("gathering hazard: a party member died while the party is aboard (not translated)"); ok = false; }
+    // corpse); §72: aboard as well (the party was on foot for the hit)
+    if(aboard_flag)
+    {
+        party->u6_set_in_vehicle_raw(true);
+        for(size_t i = 0; i < saved.size(); i++)
+            if(saved[i].a->is_alive())
+            {
+                saved[i].a->u6_place(saved[i].x, saved[i].y, saved[i].z);
+                if(saved[i].vis) saved[i].a->show(); else saved[i].a->hide();
+            }
+    }
     if(ok && shadow)
     {
         if(victim->is_alive())

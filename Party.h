@@ -158,6 +158,7 @@ class Party {
  void set_in_vehicle(bool value);
  void set_in_combat_mode(bool value);
  bool is_in_vehicle() { return in_vehicle; }
+ void u6_set_in_vehicle_raw(bool value) { in_vehicle = value; } // plan 109i-42 §72: no music / combat side effects
  bool is_in_combat_mode() { return in_combat_mode; }
  Actor *get_slowest_actor(); // actor with lowest move count
 
