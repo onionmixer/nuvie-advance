@@ -2883,7 +2883,7 @@ void U6ObjListBridge::copy_update(U6ObjList::Mem &s, int z, int y, int x)
  * actor_hit_result) and the movement flags (the hit sets bit 8) go back to the model and the run's array. A death in the
  * middle of a formation is not translated (its roster, refresh and final placement assume living members). */
 bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*td_out)(void *, int), void *tc_out, int k_out,
-                                    const int *roster, int n)
+                                    const int *roster, int n, bool aboard)
 {
     if(!shadow || r <= 0 || r >= 0x100)
         return false;
@@ -2899,13 +2899,18 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         Actor *ac = am->get_actor((uint8)a);
         if(!ac)
             continue;
-        ac->u6_place(m->X(a), m->Y(a), m->Z(a));
-        U6Actor *u = static_cast<U6Actor *>(ac);
-        u->u6_set_type_keep_frame(m->objw[a] & 0x3FF);
-        u->u6_take_frame((m->objw[a] >> 10) & 0x3F);
+        // aboard (switching, the skiff drop): nuvie keeps the party in the vehicle actor throughout - the hit changes
+        // the members' own values only, so they stay where nuvie has them
+        if(!aboard)
+        {
+            ac->u6_place(m->X(a), m->Y(a), m->Z(a));
+            U6Actor *u = static_cast<U6Actor *>(ac);
+            u->u6_set_type_keep_frame(m->objw[a] & 0x3FF);
+            u->u6_take_frame((m->objw[a] >> 10) & 0x3F);
+            ac->show();
+        }
         ac->set_movement_flags(mf[a]);
         ac->u6_set_status_byte(m->astat[a]);
-        ac->show();
     }
     gather_hazards++;
     int rec, tile, k = search_hazard(r, &rec, &tile);
@@ -4202,12 +4207,12 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     // plan 109i-42 §59: fresh - the copy is a structural preflight with its own random numbers (rand() untouched), the live
     // run draws in place and runs 0x1B578's 0x12F9B where the original does (between the walk's / formation's draws);
     // hazard_gather: a hazard that paralyses or puts to sleep stops (the next round's wake-up reads the setup's words)
-    bool fresh, pre, hazard_gather, hazards;   // pre: the preflight copy (own random numbers, no hazards)
+    bool fresh, pre, hazard_gather, hazards, aboard;   // pre: the preflight copy (own random numbers, no hazards)
     uint32_t lcg;
     std::string hz_why;
     GatherRun() : b(0), s(0), draws(0), at(0), replay(false), fail(false), damage(false), blocks(false), native_update(false), reset(false), copy(false),
                   mf_out(0), td_out(0), tc_out(0), k_out(0), leader(0), last_danger(false), f17a3(0),
-                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), lcg(0x10942) {}
+                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), lcg(0x10942) {}
     ~GatherRun() { delete face_; }
     void setup(U6ObjListBridge *br, U6ObjList::Mem *mem, U6Vehicle::State &vs, const std::vector<uint8> &tf,
                const std::vector<uint16> &bt, std::vector<int> *d, bool rep_)
@@ -4304,7 +4309,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             return;                                      // the preflight cannot know the hit (§59)
         int st0 = gr->s->astat[r];
         gr->hazards = true;
-        if(!gr->b->gather_hazard(r, gr->g.move_flags, gr->mf_out, gr->td_out, gr->tc_out, gr->k_out, gr->g.roster, gr->g.n))
+        if(!gr->b->gather_hazard(r, gr->g.move_flags, gr->mf_out, gr->td_out, gr->tc_out, gr->k_out, gr->g.roster, gr->g.n, gr->aboard))
             { gr->hz_why = "a hazard in the gathering / formation (0x12F9B) was refused"; gr->fail = true; return; }
         if(gr->hazard_gather && (gr->s->astat[r] & 0x06) != (st0 & 0x06))
             { gr->hz_why = "a hazard paralysed or put to sleep a member in the gathering walk (not translated)"; gr->fail = true; }
@@ -4582,6 +4587,8 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
     uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
     x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr; x->dat06e6 = 1;
     gr.native_update = live; gr.reset = live && target < 0; gr.copy = !live;
+    // plan 109i-42 §59: the formation / gathering draws and runs 0x1B578's hazards in place (nuvie's party stays aboard)
+    gr.fresh = true; gr.pre = !live; gr.hazard_gather = true; gr.aboard = true;
     copy_ov.clear(); copy_mem = live ? NULL : x;
     gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
     gather_made = &vs.left;
@@ -4606,7 +4613,9 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
     copy_ov.clear(); copy_mem = NULL;
     *made = vs.left; *boarded = del;
     // plan 109i-40b2: blocks moving in the gathering's update are the copy's own (copy_update) or nuvie's (seq_update)
-    if(gr.damage)
+    if(!gr.hz_why.empty())
+        why = "vehicle: " + gr.hz_why;
+    else if(gr.damage)
         why = "vehicle: not translated: a party member walks or forms over a damaging square (0x12F9B)";
     else if(gr.fail)
         why = "vehicle: not translated: a rider, a non-party roster actor, a corpser or an unloaded square";

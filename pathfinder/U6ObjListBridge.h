@@ -60,7 +60,7 @@ public:
     void actor_hit_result(Actor *a, bool wrote_word, int pending);
     void status_sync(Actor *a);       // plan 109i-42 §45: nuvie's status byte into the model (a conversation JOIN / LEAVE)
     Obj *horse_converse_old_back() const { return hc_old_back; }   // plan 109i-42 §60: the buyer's back that 0x34AC1 leaves behind
-    bool gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*td_out)(void *, int), void *tc_out, int k_out, const int *roster, int n); // plan 109i-42 §59
+    bool gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*td_out)(void *, int), void *tc_out, int k_out, const int *roster, int n, bool aboard = false); // plan 109i-42 §59
     unsigned gather_hazards = 0;          // plan 109i-42 §59: hazards run inside gatherings / formations (they commit nuvie's party)
     void status_sync_gather();        // plan 109i-42 §45: before a gathering (0x183B2): party members and living map actors
     int effect_exchange() const { return screen_exchange; }
