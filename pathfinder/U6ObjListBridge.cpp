@@ -4757,8 +4757,10 @@ int U6ObjListBridge::rest_gather_round(int cx, int cy, int cz)
         gr.g.cx = cx; gr.g.cy = cy; gr.g.cz = cz;
         gr.g.f2cc2 = 0;                                  // Party::can_rest refused combat mode (0x3A20C)
         gr.copy = !live; gr.native_update = false;
-        uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx;
-        x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr;
+        uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
+        // [U6 orig] plan 109i-42 §55: ds:06E6 is 1 here (only 0x183B2 / 0x185BE's parking clears it), so each walking
+        // relocation ends with 0x1B578 (MF &= 0xF7, 0x12F9B) as at the other gathering sites
+        x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr; x->dat06e6 = 1;
         copy_ov.clear(); copy_mem = live ? NULL : x;
         any = 0;
         for(int i = 0; i < n; i++)
@@ -4769,7 +4771,7 @@ int U6ObjListBridge::rest_gather_round(int cx, int cy, int cz)
             else
                 gr.face(a, od[i]);
         }
-        x->move_flags = mf0; x->tile_damage = td0; x->tile_damage_ctx = tc0;
+        x->move_flags = mf0; x->tile_damage = td0; x->tile_damage_ctx = tc0; x->dat06e6 = k0;
         copy_ov.clear(); copy_mem = NULL;
         if(gr.damage)
             why = "rest: not translated: a party member steps on a damaging square in the gathering (0x12F9B)";
