@@ -109,6 +109,8 @@ class Player
  uint8 get_gender()         { return(gender); }
 
  bool check_moveRelative(sint16 rel_x, sint16 rel_y, sint8 u6_dir = -1); // u6_dir: the step direction before any slide (U6)
+ bool u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx, uint16 dy, uint8 dz); // [U6 orig] 0x27B0A..0x27CEB (plan 109i-42 §39)
+ bool u6_step_updated; // the step's 0x1838C already ran (plan 109i-42 §39)
  bool get_u6_walk_blocked() { return u6_walk_blocked; }
  void set_u6_walk_blocked(bool v) { u6_walk_blocked = v; }
  void moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement = false);

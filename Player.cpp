@@ -61,6 +61,7 @@ Player::Player(Configuration *cfg)
  karma = 0;
  gender = 0;
  u6_walk_blocked = false;
+ u6_step_updated = false;
  questf = 0;
  gargishf = 0;
  alcohol = 0;
@@ -374,6 +375,43 @@ bool Player::check_moveRelative(sint16 rel_x, sint16 rel_y, sint8 u6_dir)
 	return true;
 }
 
+/* [U6 orig] plan 109i-42 §39: 0x2787E after its passability test - a living party member on the destination steps
+ * aside first (0x27B0A..0x27C11: worktype 3 steps ahead, else to the player's square, facing the other way; not for
+ * a mouse), then 0x1838C on the destination centre (0x27CDB), then the relocation 0x1B26F (0x27CEB), which tests
+ * neither passability nor occupancy again: an actor the update put on the square (an egg) does not stop it. */
+bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx, uint16 dy, uint8 dz)
+{
+	Actor *member = actor_manager->get_actor(dx, dy, dz);
+	if(member && member != actor && party->contains_actor(member) && member->is_alive() && !member->is_immobile()
+	   && actor->get_obj_n() != OBJ_U6_MOUSE && member->get_obj_n() != OBJ_U6_MOUSE)
+	{
+		bool swap = true;
+		if(member->get_worktype() == WORKTYPE_U6_COMBAT_FRONT)
+		{
+			MapCoord dest = member->get_location();
+			MapCoord from = actor->get_location();
+			Script::get_script()->call_actor_move_towards_loc(member, 2*dest.x - from.x, 2*dest.y - from.y);
+			if(member->get_location() != dest)
+				swap = false;
+		}
+		if(swap)
+		{
+			member->move(actor->x, actor->y, actor->z, ACTOR_FORCE_MOVE);
+			if(u6_dir >= 0)
+				static_cast<U6Actor *>(member)->u6_face((u6_dir + 4) & 7, true);
+		}
+	}
+	actor_manager->updateActors(dx, dy, dz);
+	obj_manager->update(dx, dy, dz); // remove temporary objs, hatch eggs
+	u6_step_updated = true;
+	if(actor->moveRelative(rel_x, rel_y, ACTOR_IGNORE_DANGER)) /**MOVE**/
+		return true;
+	ActorError *e = actor->get_error();
+	if(e->err == ACTOR_BLOCKED_BY_ACTOR && e->blocking_actor && !party->contains_actor(e->blocking_actor))
+		return actor->moveRelative(rel_x, rel_y, (ActorMoveFlags)(ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS)); /**MOVE**/
+	return false;
+}
+
 // walk to adjacent square
 void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 {
@@ -396,6 +434,7 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 	if(game_type == NUVIE_GAME_U6)
 	{
 		u6_walk_blocked = false; // [U6 orig] 0x278C4: ds:17AE is cleared first (plan 47)
+		u6_step_updated = false;
 		// [U6 orig] plan 109i-41a: 0x278AA/0x278C1 - every step attempt first sets the centre to the selected actor
 		map_window->u6_centre_override(false);
 	}
@@ -541,9 +580,16 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
           // before the relocation 0x27CEB; 0x27D28/0x27D3F put the actor's square back when the relocation fails
           uint16 dx = (x + rel_x) & 0x3FF, dy = (y + rel_y) & 0x3FF;
           map_window->u6_centre_override(true, dx, dy);
-          moved = check_moveRelative(rel_x, rel_y, u6_step_dir);
+          moved = u6_step_commit(rel_x, rel_y, u6_step_dir, dx, dy, z);
           if(!moved || (actor->get_x() == dx && actor->get_y() == dy))
             map_window->u6_centre_override(false); // the selected actor's square (on success it is the destination)
+          if(!moved)
+          {
+            // [U6 orig] 0x27D18..0x27D42: a refused relocation puts the centre back and runs 0x1838C again there
+            MapCoord l = actor->get_location();
+            actor_manager->updateActors(l.x, l.y, l.z);
+            obj_manager->update(l.x, l.y, l.z);
+          }
         }
         if(!passable || !moved)
         {
@@ -658,10 +704,11 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 
     // [U6 orig] plan 109i-42 §37: 0x27CDB 0x1838C runs on the destination centre (0x27CCF..0x27CD8) before 0x275BD - here
     // with the actor's new square (it was the square before the step) and before the special-square handling below,
-    // also when that moves the party; the original runs it before the relocation 0x27CEB (recorded difference)
+    // also when that moves the party; plan 109i-42 §39: a passable step ran it already in u6_step_commit, before the
+    // relocation 0x27CEB as the original does - here only the steps that did not (u6_step_updated false)
     // [U6 orig] plan 109i-36: a step failing the passability test (ds:17AE) returns from 0x2787E (0x27AC9..0x27D64)
     // before its 0x1838C - no window / cache refresh, no 17B0
-    if(game_type == NUVIE_GAME_U6 && !u6_walk_blocked)
+    if(game_type == NUVIE_GAME_U6 && !u6_walk_blocked && !u6_step_updated)
     {
       actor->get_location(&x, &y, &z);
       actor_manager->updateActors(x, y, z);
