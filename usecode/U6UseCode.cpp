@@ -3702,8 +3702,13 @@ bool U6UseCode::u6_converse_horse(Actor *a)
     a->obj_flags = flags;
     delete_obj(o);
     if(old_back)
-      obj_manager->add_obj(old_back); // in front of the new back on a shared square: nuvie's type search then finds the
-                                      // new one first, as the model's list (the new record comes first, 0x1A911)
+      {
+       if(bridge->horse_converse_old_back_temp())
+         old_back->set_temporary();   // plan 109i-42 §62: the model's record is temporary (0x1A867) - the same cleanup
+       // in front of the new back on a shared square: nuvie's type search then finds the new one first, as the model's
+       // list (the new record comes first, 0x1A911)
+       obj_manager->add_obj(old_back);
+      }
     if(tr)
         bridge->horse_converse_end(a);
     return generation == bridge->generation() && (!active || bridge->active());

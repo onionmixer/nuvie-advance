@@ -271,6 +271,8 @@ void U6ObjListBridge::bind_events()
             if(r >= 0 && r < 0x100) model_del_actors.push_back(r);
             int t = ev.recs.size() > 1 ? ev.recs[1] : 0;
             bool body = r >= 0x100 && (t == 0x19B || t == 0x1A9 || t == 0x19D || t > 0x1A9);   // large-body parts
+            if(body && orphan_backs.erase(r))
+                body = false;                            // plan 109i-42 §62: a back nobody rides (an object of its own)
             if(getenv("U6_OBJLIST_TRACE"))
                 fprintf(stderr, "U6OBJLIST model deleted record %d type %x flags %x at %d,%d,%d%s%s\n", r, t, m->flags[r], m->X(r), m->Y(r), m->Z(r), body ? " (body)" : "", rec_obj[r] ? "" : " (no object bound)");
             if(r >= 0 && r < U6ObjList::N && rec_obj[r])
@@ -5575,6 +5577,11 @@ void U6ObjListBridge::horse_converse_end(Actor *rider)
         if(obj_record(o) != r || o->is_actor_obj() || o->get_engine_loc() != OBJ_LOC_MAP || m->X(r) != o->x || m->Y(r) != o->y
            || m->Z(r) != o->z || (m->objw[r] & 0x3FF) != o->obj_n || (m->objw[r] >> 10) != o->frame_n)
             { snprintf(b, sizeof(b), "conversation horse: the old back (type %x frame %d at %d,%d,%d) is not its record %d (word %x at %d,%d,%d) on the map", o->obj_n, o->frame_n, o->x, o->y, o->z, r, m->objw[r], m->X(r), m->Y(r), m->Z(r)); stop(b); return; }
+        // plan 109i-42 §62: from now on an object of its own - its deletion (a temporary one goes in the cleanup, the
+        // engine made it temporary when the record is) is an object's
+        if(((m->flags[r] & 0x20) != 0) != o->is_temporary())
+            { snprintf(b, sizeof(b), "conversation horse: the old back's temporary flag differs from record %d's flags %x", r, m->flags[r]); stop(b); return; }
+        orphan_backs.insert(r);
     }
     hm_destroyed.clear();
     verify();
