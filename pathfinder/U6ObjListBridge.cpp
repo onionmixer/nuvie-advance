@@ -989,6 +989,31 @@ void U6ObjListBridge::actor_word_written(Actor *a)
         m->objw[a->get_actor_num()] = u6_objw_actor(a);
 }
 
+// [U6 orig] plan 109i-42 §45: nuvie's status byte is the authority (as in save_prepare and effect_render); the model
+// learns a change the original makes elsewhere (the conversation's JOIN / LEAVE) here
+void U6ObjListBridge::status_sync(Actor *a)
+{
+    if(shadow && a)
+        m->astat[a->get_actor_num()] = a->u6_status_byte();
+}
+
+// [U6 orig] plan 109i-42 §45: the gatherings write the model's status bytes back (teleport 0x183B2, the rest's passes), so
+// they start from nuvie's: the party members (any level, as vehicle_sync_status) and the living actors on the map (the
+// rule of effect_render / save_prepare - level 0xF keeps the model's)
+void U6ObjListBridge::status_sync_gather()
+{
+    if(!shadow)
+        return;
+    Game *game = Game::get_game();
+    ActorManager *am = game->get_actor_manager();
+    for(int i = 1; i < 0x100; i++)
+    {
+        Actor *a = am->get_actor((uint8)i);
+        if(a && (game->get_party()->contains_actor(a) || (a->get_obj_n() != 0 && m->objw[i] != 0 && m->Z(i) != 0xF)))
+            m->astat[i] = a->u6_status_byte();
+    }
+}
+
 void U6ObjListBridge::actor_hit_result(Actor *a, bool wrote_word, int pending)
 {
     if(!a) return;
@@ -4708,6 +4733,7 @@ int U6ObjListBridge::rest_gather_round(int cx, int cy, int cz)
     if(n < 1 || n > 8)
         { stop("rest: party size outside 1..8 in the gathering"); return -1; }
     sync_payload();
+    status_sync_gather();
     m->level = cz; m->ctr_x = cx; m->ctr_y = cy;
     std::vector<int> draws;
     std::string why;
@@ -4907,6 +4933,7 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     mw->u6_effect_centre(ocx, ocy);
     int oz = player->get_actor()->get_z();
     sync_payload();
+    status_sync_gather();
     if(!seq_update(m, m->move_flags, m->tile_damage, m->tile_damage_ctx, m->dat06e6, ocx, ocy, oz, false) || !shadow)
         return false;
     // the roster to (old centre, level 0xF); nuvie parks the same members there, hidden

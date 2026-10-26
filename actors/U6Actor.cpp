@@ -1131,10 +1131,13 @@ U6CanMoveTo::Mover u6_mover_record(Actor *a)
     return m;
 }
 
+/* [U6 orig] plan 109i-42 §42: 0x25DD5..0x25DE2 - the party member that blocks a party mover (0x261DD) is the selected
+ * actor roster[ds:2C54] (nuvie's player actor; actor 0 in a vehicle), not the first mobile member */
 int u6_leader_record()
 {
-    Actor *leader = Game::get_game()->get_party()->get_leader_actor();
-    return leader ? leader->get_actor_num() : -1;
+    Player *player = Game::get_game()->get_player();
+    Actor *selected = player ? player->get_actor() : NULL;
+    return selected ? selected->get_actor_num() : -1;
 }
 }
 

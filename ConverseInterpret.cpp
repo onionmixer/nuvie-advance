@@ -34,6 +34,7 @@
 #include "ConverseInterpret.h"
 #include "ConverseSpeech.h"
 #include "MsgScroll.h"
+#include "U6ObjListBridge.h"
 
 //#define CONVERSE_DEBUG
 
@@ -1167,7 +1168,10 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
                 else if(player->get_actor()->get_actor_num() == 0) // vehicle
                     out.val = 1; // 1: NOT ON LAND
                 else
+                {
                     player->get_party()->add_actor(cnpc);
+                    U6ObjListBridge::get()->status_sync(cnpc); // plan 109i-42 §45: the model learns 0x80 / the alignment
+                }
                     // 0: SUCCESS
             }
             break;
@@ -1180,7 +1184,10 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
                 else if(player->get_actor()->get_actor_num() == 0) // vehicle
                     out.val = 1; // 1: NOT ON LAND
                 else
+                {
                     player->get_party()->remove_actor(cnpc);
+                    U6ObjListBridge::get()->status_sync(cnpc); // plan 109i-42 §45
+                }
                     // 0: SUCCESS
             }
             break;

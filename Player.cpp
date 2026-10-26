@@ -376,14 +376,26 @@ bool Player::check_moveRelative(sint16 rel_x, sint16 rel_y, sint8 u6_dir)
 }
 
 /* [U6 orig] plan 109i-42 §39: 0x2787E after its passability test - a living party member on the destination steps
- * aside first (0x27B0A..0x27C11: worktype 3 steps ahead, else to the player's square, facing the other way; not for
- * a mouse), then 0x1838C on the destination centre (0x27CDB), then the relocation 0x1B26F (0x27CEB), which tests
- * neither passability nor occupancy again: an actor the update put on the square (an egg) does not stop it. */
+ * aside first (0x27B0A..0x27C11: worktype 3 steps ahead, else to the player's square, facing the other way), then
+ * 0x1838C on the destination centre (0x27CDB), then the relocation 0x1B26F (0x27CEB), which tests neither
+ * passability nor occupancy again: an actor the update put on the square (an egg) does not stop it.
+ * [U6 orig] plan 109i-42 §42: no step-aside at all for a mouse mover (0x27B22); else the first member in party order
+ * (0x27B32..0x27C0C: not the selected one, not dead 0x27B4A, not a mouse 0x27B5F) on the destination - a mouse, or
+ * whoever is still there, ends up on the same square as the mover. */
 bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx, uint16 dy, uint8 dz)
 {
-	Actor *member = actor_manager->get_actor(dx, dy, dz);
-	if(member && member != actor && party->contains_actor(member) && member->is_alive() && !member->is_immobile()
-	   && actor->get_obj_n() != OBJ_U6_MOUSE && member->get_obj_n() != OBJ_U6_MOUSE)
+	Actor *member = NULL;
+	if(actor->get_obj_n() != OBJ_U6_MOUSE)
+	{
+		for(uint8 i = 0; i < party->get_party_size() && member == NULL; i++)
+		{
+			Actor *a = party->get_actor(i);
+			if(a && a != actor && a->is_alive() && a->get_obj_n() != OBJ_U6_MOUSE
+			   && a->get_x() == dx && a->get_y() == dy && a->get_z() == dz)
+				member = a;
+		}
+	}
+	if(member)
 	{
 		bool swap = true;
 		if(member->get_worktype() == WORKTYPE_U6_COMBAT_FRONT)
@@ -404,12 +416,7 @@ bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx,
 	actor_manager->updateActors(dx, dy, dz);
 	obj_manager->update(dx, dy, dz); // remove temporary objs, hatch eggs
 	u6_step_updated = true;
-	if(actor->moveRelative(rel_x, rel_y, ACTOR_IGNORE_DANGER)) /**MOVE**/
-		return true;
-	ActorError *e = actor->get_error();
-	if(e->err == ACTOR_BLOCKED_BY_ACTOR && e->blocking_actor && !party->contains_actor(e->blocking_actor))
-		return actor->moveRelative(rel_x, rel_y, (ActorMoveFlags)(ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS)); /**MOVE**/
-	return false;
+	return actor->moveRelative(rel_x, rel_y, (ActorMoveFlags)(ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS)); /**MOVE**/
 }
 
 // walk to adjacent square

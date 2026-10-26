@@ -58,6 +58,8 @@ public:
     void centre_model(int &x, int &y) const { x = m ? m->ctr_x : -1; y = m ? m->ctr_y : -1; }
     void actor_word_written(Actor *a); // explicit original word write, including record 0 / a restored zero word
     void actor_hit_result(Actor *a, bool wrote_word, int pending);
+    void status_sync(Actor *a);       // plan 109i-42 §45: nuvie's status byte into the model (a conversation JOIN / LEAVE)
+    void status_sync_gather();        // plan 109i-42 §45: before a gathering (0x183B2): party members and living map actors
     int effect_exchange() const { return screen_exchange; }
     void effect_exchange(int n) { screen_exchange = n & 0xFFFF; } // ds:2A48, consumed by screen(1)
     int effect_pending() const { return shadow ? m->dat17b0 : inactive_pending; }
