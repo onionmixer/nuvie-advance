@@ -1046,6 +1046,11 @@ bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFl
    }
  }
 
+ // [U6 orig] plan 109i-42 §70: the step's 0x1A62D carries the first back of the head's type behind it - a back nobody
+ // rides can be that one (a conversation horse for a rider): this rider takes it before its back object moves
+ if(obj_n == OBJ_U6_HORSE_WITH_RIDER)
+   U6ObjListBridge::get()->rear_step(this, new_z);
+
  if(has_surrounding_objs())
    remove_surrounding_objs_from_map();
 

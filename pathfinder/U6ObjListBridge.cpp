@@ -78,6 +78,7 @@ void U6ObjListBridge::reset()
     // ds:0338/033E/2A48 are process state, not object-list generation state.
     hm_rider = NULL; hm_word0 = -1; hm_body = -1; hm_old_body = NULL; hm_destroyed.clear(); hc_old_back = NULL; hc_old_rec = -1;
     hd_horse = -1; hd_body = -1; hd_no_room = false;
+    orphan_backs.clear();
     cmd_on = false; cmd_destroyed.clear();
     aboard_pending = false; aboard_roster.clear();
     destroyed_bound.clear();
@@ -187,6 +188,7 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
     m->window(*this, lz, ly, lx);
     shadow = true;
     bind_events();
+    rear_load_fixup();
     // [U6 orig] plan 107b: 0x14A6A ends with the roster put back into record 0 when ds:2C54 == ds:8E50 (objlist 0x1BFB /
     // 0xFF0), after the update 0x1838C (nuvie's load calls ObjManager::update next)
     aboard_pending = false; aboard_roster.clear();
@@ -247,6 +249,8 @@ void U6ObjListBridge::bind_events()
                 if(k >= objs.size() || r < 0x100) { stop("block load: record without an object"); continue; }
                 rec_obj[r] = objs[k];
                 if(objs[k]) obj_rec[objs[k]] = r;
+                // plan 109i-42 §70: a back record (0x1AF) whose object no rider owns is nobody's
+                if(objs[k] && (m->objw[r] & 0x3FF) == 0x1AF && !objs[k]->is_actor_obj()) orphan_backs.insert(r);
             }
             // plan 108: the block is resident now - its objects are bound; the list would keep pointers nuvie may free
             // later (a new object at a freed address then looks like a written-out block's object)
@@ -262,6 +266,7 @@ void U6ObjListBridge::bind_events()
                 objs.push_back(o);
                 if(o) obj_rec.erase(o);
                 if(r >= 0 && r < U6ObjList::N) rec_obj[r] = NULL;
+                orphan_backs.erase(r);
             }
             blk_objs[ev.blk] = objs;
         }
@@ -5590,6 +5595,94 @@ void U6ObjListBridge::horse_mount_end(Actor *rider)
     verify();
 }
 
+/* [U6 orig] plan 109i-42 §70: the original keeps no owner for a rider's back - 0x19613 / 0x1A62D take the first record of
+ * the head's type with the opposite tile bit on the square the head's tile points to, 0x34D31 the first 0x1AF behind.
+ * After a conversation horse for a rider that already rode (§60) a back nobody rides can be that record: nuvie's rider
+ * then takes it as its back object and its own becomes nobody's (temporary as its record), before the step / facing /
+ * idle / dismount moves or deletes it. Nothing to do without such a back. */
+void U6ObjListBridge::rear_adopt(Actor *rider, int sel)
+{
+    if(!shadow || orphan_backs.empty() || !rider || sel < 0x100 || sel >= U6ObjList::N || !orphan_backs.count(sel))
+        return;
+    Obj *o = rec_obj[sel];
+    std::list<Obj *> *l = rider->get_surrounding_obj_list();
+    if(!o || !o->is_on_map() || o->is_actor_obj() || !l || l->size() != 1)
+        { stop("rider's back: the model's back is not a free bound object, or the rider has not one back"); return; }
+    Obj *own = l->front();
+    int ro = obj_record(own);
+    if(ro < 0x100)
+        { stop("rider's back: the rider's back object has no record"); return; }
+    ObjManager *om = Game::get_game()->get_obj_manager();
+    rider->unlink_surrounding_objects(false);
+    orphan_backs.insert(ro);
+    if((m->flags[ro] & 0x20) && !own->is_temporary())
+        { own->set_temporary(); om->temp_obj_list_add(own); }
+    orphan_backs.erase(sel);
+    if(o->is_temporary())
+        { o->set_temporary(false); om->temp_obj_list_remove(o); }   // a rider's back is never nuvie's temporary (§60)
+    rider->add_surrounding_obj(o);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST rider's back: actor %d takes record %d, record %d is nobody's\n", rider->get_actor_num(), sel, ro);
+}
+
+/* 0x1A62D's pick for head a moving from its square (level z: the head's new level) */
+int U6ObjListBridge::rear_body_pick(int a, int z)
+{
+    int la = m->objw[a] & 0x3FF, b1 = m->tf1(a);
+    for(int d = 0; d < 8; d += 2)
+    {
+        if(!(b1 & m->dsb(0x75E + d)))
+            continue;
+        int c = m->first_at(z, m->dsc(0x1AA + d) + m->Y(a), m->dsc(0x1A2 + d) + m->X(a), m->tf2tab, m->bttab);
+        while(c >= 0 && (c < 0x100 || (m->objw[c] & 0x3FF) != la || (m->tf1(c) & m->dsb(0x75E + (d ^ 4))) == 0))
+            c = m->next_at();
+        if(c >= 0)
+            return c;
+    }
+    return -1;
+}
+
+/* 0x19613 (0x196AA..0x19748) for head a on level ds:2C5A */
+int U6ObjListBridge::rear_other_part(int a)
+{
+    int t = m->objw[a] & 0x3FF, f = m->tf1(a) & 0xF0, x = m->X(a), y = m->Y(a), want;
+    if(f == 0x80) { y--; want = 0x20; }
+    else if(f == 0x40) { x++; want = 0x10; }
+    else if(f == 0x20) { y++; want = 0x80; }
+    else if(f == 0x10) { x--; want = 0x40; }
+    else return a;
+    for(int c = m->first_at(m->level, y, x, m->tf2tab, m->bttab); c >= 0; c = m->next_at())
+        if((m->objw[c] & 0x3FF) == t && (m->tf1(c) & want))
+            return c;
+    return a;
+}
+
+/* plan 109i-42 §70: after a load nuvie's riders adopted their backs (U6Actor::init: type and quality on the square behind)
+ * before the model was built - each takes the record 0x19613 picks instead when that is a back nobody rides */
+void U6ObjListBridge::rear_load_fixup()
+{
+    if(!shadow || orphan_backs.empty())
+        return;
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int a = 1; a < 0x100 && shadow; a++)
+    {
+        Actor *o = am->get_actor((uint8)a);
+        if(o && o->get_obj_n() == OBJ_U6_HORSE_WITH_RIDER && (m->objw[a] & 0x3FF) == 0x1AF && m->Z(a) == m->level)
+            rear_adopt(o, rear_other_part(a));
+    }
+}
+
+/* plan 109i-42 §70: U6Actor::move, before nuvie takes the rider's back off the map to move it */
+void U6ObjListBridge::rear_step(Actor *rider, uint8 new_z)
+{
+    if(!shadow || orphan_backs.empty() || !rider || rider->get_obj_n() != OBJ_U6_HORSE_WITH_RIDER)
+        return;
+    int a = rider->get_actor_num();
+    if((m->objw[a] & 0x3FF) != 0x1AF || m->X(a) != rider->get_x() || m->Y(a) != rider->get_y() || m->Z(a) != rider->get_z())
+        return;                                          // the step's own checks decide
+    rear_adopt(rider, rear_body_pick(a, new_z));
+}
+
 /* [U6 orig] plan 109i-21: the conversation opcode 0x9C (0x208A1) - 0x34AC1(a, x, y, f, 0) on the model (copy first):
  * a to the centre square with its own word (the engine's move then runs 0x12F9B with that word, as mounting does),
  * f << 10 | 0x1AF, and a new back record behind. A rider already mounted (its back would be moved and another made),
@@ -5613,6 +5706,9 @@ bool U6ObjListBridge::horse_converse(Actor *rider, uint16 x, uint16 y, int f)
     int old_rec = -1, old_f = 0;
     if((m->objw[a] & 0x3FF) == 0x1AF || rider->get_obj_n() == OBJ_U6_HORSE_WITH_RIDER)
     {
+        rear_adopt(rider, rear_body_pick(a, m->level));   // plan 109i-42 §70: 0x34AD8's 0x1B26F carries this back
+        if(!shadow)
+            return false;
         std::list<Obj *> *l = rider->get_surrounding_obj_list();
         if((m->objw[a] & 0x3FF) != 0x1AF || rider->get_obj_n() != OBJ_U6_HORSE_WITH_RIDER || !l || l->size() != 1)
             { stop("conversation horse: a rider whose word / back object differs from the model's"); return false; }
@@ -5706,6 +5802,16 @@ bool U6ObjListBridge::horse_dismount_ready(Actor *rider, Obj **selected_rear, ui
     int edge = z == 0 ? 0x3FF : 0xFF;
     if(x < 0 || y < 0 || x > edge || y > edge)
         { stop("dismount: the actual rear's square is outside this level"); return false; }
+    if(shadow && rider->is_alive() && !orphan_backs.empty())
+    {
+        // plan 109i-42 §70: 0x34D31..0x34D5A deletes the first 0x1AF behind the old facing (no opposite-bit test)
+        int c = m->first_at(z, y, x, m->tf2tab, m->bttab);
+        while(c >= 0 && (m->objw[c] & 0x3FF) != 0x1AF)
+            c = m->next_at();
+        rear_adopt(rider, c);
+        if(!shadow)
+            return false;
+    }
     std::list<Obj *> *l = rider->get_surrounding_obj_list();
     Obj *rear = NULL;
     if(l && l->size() == 1)
@@ -6937,6 +7043,12 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
        || m->Y(a) != actor->get_y() || m->Z(a) != actor->get_z())
         { snprintf(b, sizeof(b), "facing: actor %d is not where the model has its record", a); stop(b); return 0; }
     sync_payload();
+    if((m->objw[a] & 0x3FF) == 0x1AF)
+    {
+        rear_adopt(actor, rear_other_part(a));             // plan 109i-42 §70: 0x263D4's 0x19613 picks the back
+        if(!shadow)
+            return 0;
+    }
     std::list<Obj *> *l = actor->get_surrounding_obj_list();
     if(l)
         for(std::list<Obj *>::iterator it = l->begin(); it != l->end(); it++)
@@ -8046,6 +8158,14 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
         ps.move_flags=mf; ps.status=status;
         ps.f17a3=&p17a3; ps.f033c=&p033c; ps.cz=m->level; ps.cb=&pcb; ps.uninit=0;
         U6Facing::Facing pf(ps);
+        // plan 109i-42 §70: the idle's 0x19613 picks a rider's back by its square - a back nobody rides first
+        if(!orphan_backs.empty())
+            for(int a=1; a<0x100; ++a)
+            {
+                Actor *o=am->get_actor((uint8)a);
+                if(o && o->get_obj_n()==OBJ_U6_HORSE_WITH_RIDER && (m->objw[a]&0x3FF)==0x1AF && m->Z(a)==m->level)
+                    { rear_adopt(o, rear_other_part(a)); if(!shadow) return true; }
+            }
         std::map<Obj *,int> body_owner;
         std::set<Obj *> shared_body;
         for(int a=0; a<0x100; ++a)

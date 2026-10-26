@@ -62,6 +62,8 @@ public:
     Obj *horse_converse_old_back() const { return hc_old_back; }   // plan 109i-42 §60: the buyer's back that 0x34AC1 leaves behind
     bool horse_converse_old_back_temp() const { return hc_old_back && hc_old_rec >= 0 && (m->flags[hc_old_rec] & 0x20); } // plan 109i-42 §62
     std::set<int> orphan_backs;           // plan 109i-42 §62: records of backs nobody rides (deleted as objects)
+    void rear_adopt(Actor *rider, int sel); int rear_body_pick(int a, int z); int rear_other_part(int a);   // plan 109i-42 §70
+    void rear_load_fixup(); void rear_step(Actor *rider, uint8 new_z);
     bool gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*td_out)(void *, int), void *tc_out, int k_out, const int *roster, int n, bool aboard = false); // plan 109i-42 §59
     struct HzHome { uint16 x, y; uint8 z; bool vis; };
     std::map<int, HzHome> hz_home;
