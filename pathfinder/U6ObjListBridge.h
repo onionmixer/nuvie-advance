@@ -64,7 +64,9 @@ public:
     std::set<int> orphan_backs;           // plan 109i-42 §62: records of backs nobody rides (deleted as objects)
     bool gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*td_out)(void *, int), void *tc_out, int k_out, const int *roster, int n, bool aboard = false); // plan 109i-42 §59
     struct HzHome { uint16 x, y; uint8 z; bool vis; };
-    std::map<int, HzHome> hz_home;        // plan 109i-42 §61: party members' squares before a gathering hazard placed them
+    std::map<int, HzHome> hz_home;
+    void hz_restore();                    // plan 109i-42 §61: back to hz_home after a stop
+    void (*gd_fn)(void *, int) = NULL; void *gd_ctx = NULL;   // plan 109i-42 §68: a gathering run's roster compaction on a death        // plan 109i-42 §61: party members' squares before a gathering hazard placed them
     unsigned gather_hazards = 0;          // plan 109i-42 §59: hazards run inside gatherings / formations (they commit nuvie's party)
     void status_sync_gather();        // plan 109i-42 §45: before a gathering (0x183B2): party members and living map actors
     int effect_exchange() const { return screen_exchange; }

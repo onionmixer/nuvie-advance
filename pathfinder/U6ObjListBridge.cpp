@@ -2453,6 +2453,12 @@ bool U6ObjListBridge::actor_dies(Actor *actor, bool dismounted)
     U6Facing::Facing face(fs);
     cb.face = &face;
     U6Death::death_look(s, a, dismounted);
+    // [U6 orig] plan 109i-42 §68: inside a gathering / formation run the dead party member leaves the run's roster here,
+    // between 0x2B5A4 and 0x1AFFA (0x2C4A2..0x2C525)
+    if(gd_fn)
+        gd_fn(gd_ctx, a);
+    if(!shadow)
+        return false;
     U6Death::corpse(s, a);
     // [U6 orig] the dragon (flags 0x1108) is deleted twice (0x2B6F2 and 0x2B77D): the second 0x1AC65 finds no
     // predecessor for the freed record - the original's own behaviour, accepted once here (plan 105)
@@ -2877,6 +2883,22 @@ void U6ObjListBridge::copy_update(U6ObjList::Mem &s, int z, int y, int x)
     s.events.erase(s.events.begin() + e0, s.events.end());
 }
 
+/* plan 109i-42 §61: a gathering run that stops after a hazard placed nuvie's party on the model's squares (parked ones
+ * hidden on level 0xF) puts each member back where it stood before (shadow off: nuvie goes on from its own state) */
+void U6ObjListBridge::hz_restore()
+{
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(std::map<int, HzHome>::iterator h = hz_home.begin(); h != hz_home.end(); ++h)
+    {
+        Actor *a = am->get_actor((uint8)h->first);
+        if(!a || !a->is_alive())
+            continue;                                    // a dead member keeps nuvie's death result
+        a->u6_place(h->second.x, h->second.y, h->second.z);
+        if(h->second.vis) a->show(); else a->hide();
+    }
+    hz_home.clear();
+}
+
 /* [U6 orig] plan 109i-42 §59: 0x1B578 -> 0x12F9B for party member r that a gathering walk or a formation has just
  * relocated, on the live model in the middle of the run (the original's place: between the walk's / formation's random
  * draws). The model's own hooks are put back meanwhile (as seq_update), and nuvie's party first takes the model's prefix -
@@ -2905,6 +2927,8 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         // the members' own values only, so they stay where nuvie has them. A member the gathering has already parked
         // (level 0xF) is parked by nuvie too, hidden, as the teleport does after the gathering (hz_home keeps where
         // it stood, for the teleport's own parking record)
+        if(m->astat[a] & 0x10)
+            continue;                                    // dead (§68): nuvie's death result stands
         if(!aboard)
         {
             if(hz_home.find(a) == hz_home.end())
@@ -2932,12 +2956,17 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         ok = hazard_apply(victim, k, rec, tile);
     }
     tele_parking = park0;
-    if(ok && shadow && !victim->is_alive())
-        { stop("gathering hazard: a party member died in the gathering / formation (not translated)"); ok = false; }
+    // plan 109i-42 §68: a death is the original's too (actor_dies took the member out of the run's roster before its
+    // corpse); aboard nuvie's death takes another branch (the party inside the vehicle actor) - not translated there
+    if(ok && shadow && !victim->is_alive() && aboard)
+        { stop("gathering hazard: a party member died while the party is aboard (not translated)"); ok = false; }
     if(ok && shadow)
     {
-        status_sync(victim);
+        if(victim->is_alive())
+            status_sync(victim);
         mf[r] = victim->get_movement_flags();
+        if(!victim->is_alive())
+            { mf[r] &= 0xF7; victim->set_movement_flags(mf[r]); }   // 0x1AFFA's relocation: 0x1B578 with 06E6 = 1
     }
     m->move_flags = mf1; m->tile_damage = td1; m->tile_damage_ctx = tc1; m->dat06e6 = k1;
     return ok && shadow;
@@ -4219,16 +4248,17 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     // run draws in place and runs 0x1B578's 0x12F9B where the original does (between the walk's / formation's draws);
     // hazard_gather: the run is a gathering walk (its next round's wake-up reads bo, refreshed after a hazard - §61)
     bool fresh, pre, hazard_gather, hazards, aboard;   // pre: the preflight copy (own random numbers, no hazards)
+    U6Vehicle::State *vsp;                              // the vehicle state whose roster copy follows g's (plan 109i-42 §68)
     uint32_t lcg;
     std::string hz_why;
     GatherRun() : b(0), s(0), draws(0), at(0), replay(false), fail(false), damage(false), blocks(false), native_update(false), reset(false), copy(false),
                   mf_out(0), td_out(0), tc_out(0), k_out(0), leader(0), last_danger(false), f17a3(0),
-                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), lcg(0x10942) {}
+                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), vsp(0), lcg(0x10942) {}
     ~GatherRun() { delete face_; }
     void setup(U6ObjListBridge *br, U6ObjList::Mem *mem, U6Vehicle::State &vs, const std::vector<uint8> &tf,
                const std::vector<uint16> &bt, std::vector<int> *d, bool rep_)
     {
-        b = br; s = mem; draws = d; replay = rep_;
+        b = br; s = mem; draws = d; replay = rep_; vsp = &vs;
         Game *game = Game::get_game();
         ActorManager *am = game->get_actor_manager();
         GameClock *clock = game->get_clock();
@@ -4308,6 +4338,49 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
                 { Actor *a = am->get_actor((uint8)i); if(a) wt[i] = a->get_worktype(); }
         }
     }
+    /* [U6 orig] plan 109i-42 §68: 0x2C4A2..0x2C525 for a party member a hazard kills inside this run (actor_dies calls
+     * this between 0x2B5A4 and 0x1AFFA): roster[0] stays; otherwise its slot di - 2CC3 (signed) one down when >= di,
+     * 2C54 == di would run 0x13B62 there (its 0x13AE6(0) 0x1838C inside the death: not translated - stop), 2C54 one down
+     * when > di, roster[di..] and the count shifted (the copy reaches the tail roster[n], 0x2C4F1..0x2C51F) in the run,
+     * its vehicle state and the model's own roster copy, 033A = 1. A selected Avatar's death (0x2C559 0x2A8DA ->
+     * 0x2A86A, the resurrection inside the run) is not translated either. */
+    static void death(void *ctx, int a)
+    {
+        GatherRun *gr = (GatherRun *)ctx;
+        U6Gather::State &g = gr->g;
+        if(!(gr->s->astat[a] & 0x80) || g.n < 1)
+            return;
+        if(g.roster[0] == a)
+        {
+            if((g.d2c54 & 0xFF) == 0)
+                gr->hz_why = "the selected Avatar died in the gathering / formation (0x2A8DA -> 0x2A86A inside it: not translated)";
+            return;
+        }
+        int di = -1;
+        for(int i = 1; i < g.n; i++)
+            if(g.roster[i] == a) { di = i; break; }
+        if(di < 0)
+            return;
+        if((int)(int8_t)(g.d2cc3 & 0xFF) >= di)
+            g.d2cc3 = (g.d2cc3 - 1) & 0xFF;
+        if((g.d2c54 & 0xFF) == di)
+            { gr->hz_why = "the selected member died in the gathering (0x2C4DD's 0x13B62 -> 0x13AE6(0)'s 0x1838C inside the death: not translated)"; return; }
+        if((g.d2c54 & 0xFF) > di)
+            g.d2c54 = (g.d2c54 - 1) & 0xFF;
+        int n = g.n;
+        for(int k = di; k < n; k++)
+            g.roster[k] = k + 1 < 16 ? g.roster[k + 1] : 0;
+        g.n = n - 1;
+        if(gr->vsp && gr->vsp->n == n)
+        {
+            for(int k = di; k < n; k++)
+                gr->vsp->roster[k] = k + 1 < 16 ? gr->vsp->roster[k + 1] : 0;
+            gr->vsp->n = n - 1;
+        }
+        for(int k = di; k < n && k < 16; k++)
+            gr->s->roster[k] = k + 1 < 16 ? gr->s->roster[k + 1] : 0;
+        gr->s->dat033a = 1;
+    }
     // U6Facing::Callbacks (the facing's random draws go through the same record)
     static void tile_damage(void *ctx, int r)
     {
@@ -4320,7 +4393,12 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             return;                                      // the preflight cannot know the hit (§59)
         int st0 = gr->s->astat[r];
         gr->hazards = true;
-        if(!gr->b->gather_hazard(r, gr->g.move_flags, gr->mf_out, gr->td_out, gr->tc_out, gr->k_out, gr->g.roster, gr->g.n, gr->aboard))
+        gr->b->gd_fn = GatherRun::death; gr->b->gd_ctx = gr;
+        bool ok = gr->b->gather_hazard(r, gr->g.move_flags, gr->mf_out, gr->td_out, gr->tc_out, gr->k_out, gr->g.roster, gr->g.n, gr->aboard);
+        gr->b->gd_fn = NULL; gr->b->gd_ctx = NULL;
+        if(!gr->hz_why.empty())
+            { gr->fail = true; return; }
+        if(!ok)
             { gr->hz_why = "a hazard in the gathering / formation (0x12F9B) was refused"; gr->fail = true; return; }
         // [U6 orig] plan 109i-42 §61: a member the hazard put to sleep gets its word back from ds:8C30 in the next round
         // (0x183B2's wake-up) - the sleep (0x2B60B, nuvie's sleep look) has written that word on the actor: the run's copy
@@ -4486,6 +4564,7 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
         { stop(why); return false; }
     U6Vehicle::State s;
     u6ol_vehicle_state(s, m, tf, basetile, why);
+    hz_home.clear();
     GatherRun lg;
     lg.setup(this, m, s, tf, basetile, &draws, true);
     uint8_t *mf0 = m->move_flags; void (*td0)(void *, int) = m->tile_damage; void *tc0 = m->tile_damage_ctx; int k0 = m->dat06e6;
@@ -4496,9 +4575,10 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
     U6Vehicle::board(s, r);
     m->move_flags = mf0; m->tile_damage = td0; m->tile_damage_ctx = tc0; m->dat06e6 = k0;
     if(!lg.hz_why.empty())
-        { stop("vehicle: " + lg.hz_why); return false; }
+        { hz_restore(); stop("vehicle: " + lg.hz_why); return false; }
     if(lg.fail || lg.damage || lg.blocks)
-        { stop("vehicle: the gathering's live run met what its copy did not (a rider, a non-party roster actor, an unloaded square, a block)"); return false; }
+        { hz_restore(); stop("vehicle: the gathering's live run met what its copy did not (a rider, a non-party roster actor, an unloaded square, a block)"); return false; }
+    hz_home.clear();
     veh_gather.clear();
     for(int i = 0; i < s.n; i++)
     {
@@ -4564,8 +4644,8 @@ void U6ObjListBridge::vehicle_aboard_check()
     {
         const GatherOut &go = veh_gather[i];
         Actor *ac = game->get_actor_manager()->get_actor((uint8)go.a);
-        if(!ac)
-            continue;
+        if(!ac || (go.st & 0x10))
+            continue;                                    // a dead Avatar (plan 109i-42 §68): nuvie's death result stands
         ac->u6_set_status_byte(go.st);
         U6Actor *u = static_cast<U6Actor *>(ac);
         u->u6_set_type_keep_frame(go.objw & 0x3FF);
@@ -4835,6 +4915,7 @@ bool U6ObjListBridge::rest_begin(Obj **campfire, uint16 x, uint16 y, uint8 z)
  * The pass's 0x1CB82 / 0x12C6C are rest_frame. */
 int U6ObjListBridge::rest_gather_round(int cx, int cy, int cz)
 {
+    hz_home.clear();
     static const int ox[8] = { 0, 0, 1, -1, 1, -1, 1, -1 }, oy[8] = { -1, 1, 0, 0, -1, 1, 1, -1 };
     static const int od[8] = { 4, 0, 6, 2, 4, 0, 6, 2 };
     if(!shadow)
@@ -4854,7 +4935,7 @@ int U6ObjListBridge::rest_gather_round(int cx, int cy, int cz)
     std::string why;
     GatherOut outs[16];
     uint8_t wt_out[16], mp_out[16];
-    int any = 0;
+    int any = 0, nout = 0;
     for(int pass = 0; pass < 2 && why.empty(); pass++)
     {
         bool live = pass == 1;
@@ -4875,10 +4956,13 @@ int U6ObjListBridge::rest_gather_round(int cx, int cy, int cz)
         x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr; x->dat06e6 = 1;
         copy_ov.clear(); copy_mem = live ? NULL : x;
         any = 0;
-        for(int i = 0; i < n; i++)
+        // [U6 orig] 0x3A493..0x3A4DF: roster[si] and ds:8E50 read every turn, the targets 2C56 / 2C58 + slot si's tables -
+        // a death in a walk compacts the run's roster (plan 109i-42 §68): the next member is passed over and the later
+        // ones take the following slots' tables
+        for(int i = 0; i < gr.g.n; i++)
         {
-            int a = vs.roster[i];
-            if(U6Gather::walk_to(gr.g, a, cx + ox[i], cy + oy[i]))
+            int a = gr.g.roster[i];
+            if(U6Gather::walk_to(gr.g, a, gr.g.cx + ox[i], gr.g.cy + oy[i]))
                 any = 1;
             else
                 gr.face(a, od[i]);
@@ -4896,21 +4980,27 @@ int U6ObjListBridge::rest_gather_round(int cx, int cy, int cz)
         else if(live && gr.at != draws.size())
             why = "rest: the live gathering drew other random numbers than the trial";
         if(live && why.empty())
-            for(int i = 0; i < n; i++)
+        {
+            nout = gr.g.n;                               // the live roster (a death took a member out, §68)
+            for(int i = 0; i < nout; i++)
             {
-                int r = vs.roster[i];
+                int r = gr.g.roster[i];
                 GatherOut go = { r, x->objw[r], vs.move_flags[r], x->astat[r] };
                 outs[i] = go; wt_out[i] = gr.g.wt[r]; mp_out[i] = gr.g.mpts[r];
             }
+        }
         if(!live) delete x;
     }
     if(!why.empty())
-        { stop(why); return -1; }
+        { hz_restore(); stop(why); return -1; }
+    hz_home.clear();
     bind_events();
     char b[200];
-    for(int i = 0; i < n; i++)
+    for(int i = 0; i < nout; i++)
     {
         const GatherOut &go = outs[i];
+        if(go.st & 0x10)
+            continue;                                    // a dead Avatar (roster[0] stays): nuvie's death result stands
         Actor *a = am->get_actor((uint8)go.a);
         a->u6_place(m->X(go.a), m->Y(go.a), m->Z(go.a));
         a->u6_set_status_byte(go.st);
@@ -5112,22 +5202,27 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
             else if(live && gr.at != wdraws.size())
                 wwhy = "ladder: the live gathering drew other random numbers than the trial";
             if(live && wwhy.empty())
-                for(int i = 0; i < n; i++)
+                for(int i = 0; i < gr.g.n; i++)          // the live roster (a death in the walk took one out, §68)
                 {
-                    int r = vs.roster[i];
+                    int r = gr.g.roster[i];
                     GatherOut go = { r, x->objw[r], vs.move_flags[r], x->astat[r] };
                     walked.push_back(go);
                 }
             if(!live) delete x;
         }
         if(!wwhy.empty())
-            { stop(wwhy); return false; }
+            { hz_restore(); stop(wwhy); return false; }
     }
     // nuvie parks the same members on the model's square (level 0xF), hidden; the walk's words, status and movement flags
+    // (plan 109i-42 §68: nuvie's party count now - a member that died in the walk has left it; a dead Avatar stays as
+    // nuvie's death left it)
+    n = party->get_party_size();
     for(int i = 0; i < n; i++)
     {
         Actor *a = party->get_actor(i);
         int r = a->get_actor_num();
+        if(!a->is_alive())
+            continue;
         Parked p = { a, a->get_x(), a->get_y(), a->get_z(), a->is_visible() };
         std::map<int, HzHome>::iterator h = hz_home.find(r);   // plan 109i-42 §61: where it stood before a gathering hazard
         if(h != hz_home.end()) { p.x = h->second.x; p.y = h->second.y; p.z = h->second.z; p.vis = h->second.vis; }
@@ -5137,6 +5232,8 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     }
     for(size_t i = 0; i < walked.size(); i++)
     {
+        if(walked[i].st & 0x10)
+            continue;
         Actor *a = am->get_actor((uint8)walked[i].a);
         a->u6_set_status_byte(walked[i].st);
         U6Actor *u = static_cast<U6Actor *>(a);
@@ -5148,7 +5245,7 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     struct Unpark
     {
         std::vector<Parked> *p; bool done; bool *parking;
-        ~Unpark() { *parking = false; if(done) return; for(size_t i = 0; i < p->size(); i++) { (*p)[i].a->u6_place((*p)[i].x, (*p)[i].y, (*p)[i].z); if((*p)[i].vis) (*p)[i].a->show(); } }
+        ~Unpark() { *parking = false; if(done) return; for(size_t i = 0; i < p->size(); i++) { if(!(*p)[i].a->is_alive()) continue; (*p)[i].a->u6_place((*p)[i].x, (*p)[i].y, (*p)[i].z); if((*p)[i].vis) (*p)[i].a->show(); } }
     } unpark = { &parked, false, &tele_parking };
     // the red gate on the old centre (not 0x186DE)
     if(mode != 2)
@@ -5197,6 +5294,7 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     // 0x185BE(0): a structural trial on a copy (its own random numbers), then the live model (drawing in place - plan
     // 109i-42 §59, with 0x1B578's hazards where the formation puts a member on a damaging square)
     unsigned hz0 = gather_hazards;
+    int nout = 0;
     std::vector<int> draws;
     std::string why;
     GatherOut outs[16];
@@ -5220,7 +5318,9 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr;
         copy_ov.clear(); copy_mem = live ? NULL : x;
         x->dat06e6 = 0;
-        for(int i = 0; i < n; i++)
+        // 0x185C8..0x185E9: every roster record (ds:8E50 now - nuvie's party after a death in the walk; a dead Avatar's
+        // record too, from level 0xF) to the destination
+        for(int i = 0; i < vs.n; i++)
             if(x->relocate(vs.roster[i], dz, dy, dx) < 0) gr.g.undefined = true;
         x->dat06e6 = 1;
         if(!gr.g.undefined)
@@ -5238,12 +5338,15 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         else if(live && gr.at != draws.size())
             why = "teleport: the live formation drew other random numbers than the trial";
         if(live && why.empty())
-            for(int i = 0; i < n; i++)
+        {
+            nout = gr.g.n;                               // the live roster (a death in the formation took one out, §68)
+            for(int i = 0; i < nout; i++)
             {
-                int r = vs.roster[i];
+                int r = gr.g.roster[i];
                 GatherOut go = { r, x->objw[r], vs.move_flags[r], x->astat[r] };
                 outs[i] = go; wt_out[i] = gr.g.wt[r]; mp_out[i] = gr.g.mpts[r];
             }
+        }
         if(!live) delete x;
     }
     if(gather_hazards != hz0)
@@ -5255,11 +5358,13 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     tele_parking = false;
     unpark.done = true;
     char b[200];
-    for(int i = 0; i < n; i++)
+    for(int i = 0; i < nout; i++)
     {
         const GatherOut &go = outs[i];
         Actor *a = am->get_actor((uint8)go.a);
         a->u6_place(m->X(go.a), m->Y(go.a), m->Z(go.a));
+        if(go.st & 0x10)
+            continue;                                    // a dead Avatar: on the model's square, otherwise nuvie's death result
         a->u6_set_status_byte(go.st);
         U6Actor *u = static_cast<U6Actor *>(a);
         u->u6_set_type_keep_frame(go.objw & 0x3FF);
@@ -5271,9 +5376,10 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         if(u6_objw_actor(a) != go.objw)
             { snprintf(b, sizeof(b), "teleport: party member %d's word %x differs from the model's %x", go.a, u6_objw_actor(a), go.objw); stop(b); return false; }
     }
+    hz_home.clear();
     player->set_party_mode(party->get_actor(0));
     // plan 109i-42 §49: set_actor wrote the old selected actor's worktype (1) and slot 0's (2) - the model's 0x13B62 stands
-    for(int i = 0; i < n; i++)
+    for(int i = 0; i < nout; i++)
         am->get_actor((uint8)outs[i].a)->u6_set_worktype_byte(wt_out[i]);
     mw->centerMapOnActor(player->get_actor());
     verify();

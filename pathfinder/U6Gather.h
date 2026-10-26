@@ -262,7 +262,29 @@ struct FormEnv : public U6Formation::Env
     std::vector<int> recs;          // the formation members' records (members[0] is the leader)
     int saved;                      // the member's movement points saved after the eligibility tests
     int last_danger;
-    bool elig[2][16];               // the eligibility answers per pass and member (for ds:EBD5's list)
+    bool elig[2][16];               // the eligibility answers per pass and member
+    // plan 109i-42 §68: the original's roster cursor [bp-0x26] and each visited member's roster slot (its 5-point
+    // deduction re-reads roster[slot], 0x271F7)
+    int leader_rec, cur;
+    std::vector<int> at;
+    void lead(int slot)
+    {
+        // roster[cur] is the leader: 0x26FBE writes it to ds:EBD5[slot], 0x2701B passes over it (slot unchanged)
+        while(cur < s->n && s->roster[cur] == leader_rec)
+            { if(slot < 18) s->ebd5[slot] = leader_rec & 0xFF; cur++; }
+    }
+    void pass_begin(int) { cur = 0; }
+    bool skip(int member, int slot)
+    {
+        lead(slot);
+        return cur >= s->n || s->roster[cur] != recs[member];   // died, or the compaction moved it onto a passed slot
+    }
+    void visit(int member, int slot)
+    {
+        if(slot < 18) s->ebd5[slot] = recs[member] & 0xFF;     // 0x26FBE
+        at[member] = cur++;
+    }
+    void pass_done(int, int slot) { lead(slot); }
     bool can_move_to(int member, int16_t x, int16_t y)
     {
         int ok = s->cb->can_move(recs[member], x & 0xFFFF, y & 0xFFFF) & 0xFFFF;
@@ -275,7 +297,10 @@ struct FormEnv : public U6Formation::Env
         U6ObjList::Mem &m = *s->m;
         int a = recs[member];
         if(m.relocate(a, s->cz, ny & 0xFFFF, nx & 0xFFFF) < 0) s->undefined = true;   // 0x271DD (result not looked at)
-        if(m.X(a) != (nx & 0xFFFF) || m.Y(a) != (ny & 0xFFFF)) s->undefined = true;   // a wrapped square: the port's search keeps raw ones
+        // a wrapped square: the port's search keeps raw ones; a member the relocation's hazard killed is on level 0xF
+        // (0x1AFFA - its coordinates masked), as plan 109i-42 §68
+        bool dead = (m.astat[a] & 0x10) && m.Z(a) == 0xF;
+        if(!dead && (m.X(a) != (nx & 0xFFFF) || m.Y(a) != (ny & 0xFFFF))) s->undefined = true;
         s->f17a3 = 1;                                    // 0x271E2
         s->cb->face(a, dir);                             // 0x271ED
         return true;
@@ -291,7 +316,10 @@ struct FormEnv : public U6Formation::Env
     {
         int a = recs[member];
         s->mpts[a] = saved & 0xFF;                       // 0x271F0
-        sub_mpts(*s, 5, a);                              // 0x27206
+        // 0x271F7..0x27206: roster[slot] read again - after a death's compaction the next member (or the copied tail,
+        // 0x2C4F1) takes the deduction (plan 109i-42 §68)
+        int k = at[member];
+        sub_mpts(*s, 5, (k >= 0 && k < 16) ? s->roster[k] : 0);
     }
     bool eligible(int member, int pass, const U6Formation::Member &)
     {
@@ -320,7 +348,8 @@ inline void formation(State &s, int leader, int teleport)
     int t = m.objw[leader] & 0x3FF;
     int dir4 = ((t >= 0x178 && t <= 0x19A) || t == 0x16B) ? ((m.objw[leader] >> 11) & 6) : (s.move_flags[leader] & 6);
     FormEnv env;
-    env.s = &s; env.saved = 0; env.last_danger = 0;
+    env.s = &s; env.saved = 0; env.last_danger = 0; env.leader_rec = leader; env.cur = 0;
+    s.ebd5[0] = leader & 0xFF;                           // 0x26F1A
     std::vector<U6Formation::Member> members;
     U6Formation::Member lm = { (int16_t)m.X(leader), (int16_t)m.Y(leader), (uint16_t)t, (uint8_t)(m.objw[leader] >> 10), true };
     members.push_back(lm); env.recs.push_back(leader);
@@ -333,24 +362,10 @@ inline void formation(State &s, int leader, int teleport)
         members.push_back(fm); env.recs.push_back(a);
     }
     for(int p = 0; p < 2; p++) for(int i = 0; i < 16; i++) env.elig[p][i] = false;
+    env.at.assign(members.size(), -1);
     U6Formation::run(members, dir4, teleport != 0, env);
     s.formed = true;
-    // [U6 orig] ds:EBD5 = the leader (0x26F1A); each pass writes every roster record it looks at to ds:EBD5[slot]
-    // before its tests (0x26FBE), the slot advancing past an eligible follower only
-    s.ebd5[0] = leader & 0xFF;
-    for(int p = 0; p < 2; p++)
-    {
-        int di = 1, k = 1;
-        for(int i = 0; i < s.n; i++)
-        {
-            int a = s.roster[i];
-            if(di < 18) s.ebd5[di] = a & 0xFF;
-            if(a == leader)
-                continue;
-            if(k < 16 && env.elig[p][k]) di++;
-            k++;
-        }
-    }
+    // [U6 orig] ds:EBD5: written during the passes as the original's cursor visits (FormEnv::visit / lead, §68)
 }
 
 // 0x13B62: the party mode - worktypes (the leader 2, every uncharmed follower 1), the selection 0x13AE6(0)

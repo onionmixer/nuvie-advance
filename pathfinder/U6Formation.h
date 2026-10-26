@@ -56,6 +56,15 @@ struct Env
     /* plan 109i-34: nuvie's shadow refused a step of the participation test (the corpser escape's hit) - the run
      * ends there, before the member's member_done and every later member or pass (no original counterpart) */
     virtual bool aborted() { return false; }
+    /* plan 109i-42 §68: the original's roster cursor (0x26FA9 / 0x26FB4 / 0x2720A: every pass walks roster[idx] for
+     * idx < ds:8E50, both read afresh each turn). A member's death in a relocation (0x271DD's 0x1B578 -> 0x12F9B ->
+     * 0x2C4F1 compaction) shifts the roster under the cursor. skip: the member at this place in the snapshot is not
+     * roster[idx] now (it died, or the shift passed over it) - not visited; visit: it is, at participant slot `slot`
+     * (ds:EBD5's index, written before the tests at 0x26FBE). Defaults: the snapshot order (nuvie's own formations). */
+    virtual void pass_begin(int pass) { (void)pass; }
+    virtual bool skip(int member, int slot) { (void)member; (void)slot; return false; }
+    virtual void visit(int member, int slot) { (void)member; (void)slot; }
+    virtual void pass_done(int pass, int slot) { (void)pass; (void)slot; }
 };
 
 /* Formation target of participant idx (0x26F03:44-47). */
@@ -109,10 +118,14 @@ inline std::vector<Move> run(std::vector<Member> &members, uint8_t dir4, bool te
     {
         std::vector<int> lst;
         lst.push_back(0);
+        env.pass_begin(pass);
         for(int p = 1; p < (int)members.size(); p++)
         {
             Member &m = members[p];
             int idx = (int)lst.size();
+            if(env.skip(p, idx))
+                continue;
+            env.visit(p, idx);
             int16_t tx, ty;
             target(members[0], dir4, idx, tx, ty);
             bool in = env.eligible(p, pass, m);
@@ -171,6 +184,7 @@ inline std::vector<Move> run(std::vector<Member> &members, uint8_t dir4, bool te
             }
             env.member_done(p, pass);
         }
+        env.pass_done(pass, (int)lst.size());
     }
     return moves;
 }
