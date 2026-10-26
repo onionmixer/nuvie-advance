@@ -2900,14 +2900,18 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         if(!ac)
             continue;
         // aboard (switching, the skiff drop): nuvie keeps the party in the vehicle actor throughout - the hit changes
-        // the members' own values only, so they stay where nuvie has them
+        // the members' own values only, so they stay where nuvie has them. A member the gathering has already parked
+        // (level 0xF) is parked by nuvie too, hidden, as the teleport does after the gathering (hz_home keeps where
+        // it stood, for the teleport's own parking record)
         if(!aboard)
         {
+            if(hz_home.find(a) == hz_home.end())
+                hz_home[a] = HzHome { ac->get_x(), ac->get_y(), ac->get_z(), ac->is_visible() };
             ac->u6_place(m->X(a), m->Y(a), m->Z(a));
             U6Actor *u = static_cast<U6Actor *>(ac);
             u->u6_set_type_keep_frame(m->objw[a] & 0x3FF);
             u->u6_take_frame((m->objw[a] >> 10) & 0x3F);
-            ac->show();
+            if(m->Z(a) == 0xF) ac->hide(); else ac->show();
         }
         ac->set_movement_flags(mf[a]);
         ac->u6_set_status_byte(m->astat[a]);
@@ -2915,12 +2919,17 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
     gather_hazards++;
     int rec, tile, k = search_hazard(r, &rec, &tile);
     bool ok = true;
+    Actor *sel = Game::get_game()->get_player()->get_actor();
+    bool park0 = tele_parking;
+    if(sel && sel->get_actor_num() < 0x100 && m->Z(sel->get_actor_num()) == 0xF)
+        tele_parking = true;                             // the selected actor's record waits on level 0xF (as 0x185BE's)
     if(k)
     {
         if(getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST gathering hazard: actor %d tile %d record %d\n", r, tile, rec);
         ok = hazard_apply(victim, k, rec, tile);
     }
+    tele_parking = park0;
     if(ok && shadow && !victim->is_alive())
         { stop("gathering hazard: a party member died in the gathering / formation (not translated)"); ok = false; }
     if(ok && shadow)
@@ -4206,7 +4215,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     U6Facing::Facing *face_;
     // plan 109i-42 §59: fresh - the copy is a structural preflight with its own random numbers (rand() untouched), the live
     // run draws in place and runs 0x1B578's 0x12F9B where the original does (between the walk's / formation's draws);
-    // hazard_gather: a hazard that paralyses or puts to sleep stops (the next round's wake-up reads the setup's words)
+    // hazard_gather: the run is a gathering walk (its next round's wake-up reads bo, refreshed after a hazard - §61)
     bool fresh, pre, hazard_gather, hazards, aboard;   // pre: the preflight copy (own random numbers, no hazards)
     uint32_t lcg;
     std::string hz_why;
@@ -4311,8 +4320,16 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         gr->hazards = true;
         if(!gr->b->gather_hazard(r, gr->g.move_flags, gr->mf_out, gr->td_out, gr->tc_out, gr->k_out, gr->g.roster, gr->g.n, gr->aboard))
             { gr->hz_why = "a hazard in the gathering / formation (0x12F9B) was refused"; gr->fail = true; return; }
-        if(gr->hazard_gather && (gr->s->astat[r] & 0x06) != (st0 & 0x06))
-            { gr->hz_why = "a hazard paralysed or put to sleep a member in the gathering walk (not translated)"; gr->fail = true; }
+        // [U6 orig] plan 109i-42 §61: a member the hazard put to sleep gets its word back from ds:8C30 in the next round
+        // (0x183B2's wake-up) - the sleep (0x2B60B, nuvie's sleep look) has written that word on the actor: the run's copy
+        // follows it
+        Actor *ac = Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+        if(ac)
+        {
+            uint16 w = ac->get_u6_saved_word(); gr->bo[2 * r] = w & 0xFF; gr->bo[2 * r + 1] = (w >> 8) & 0xFF;
+            gr->wt[r] = ac->get_worktype();               // a hit turns a fleeing member to assault (WT 9 -> 8)
+        }
+        (void)st0;
     }
 };
 }
@@ -5023,6 +5040,7 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
             { stop("teleport: a party member with body objects (not translated)"); return false; }
     }
     // 0x183B2(0)'s rider loop and its 0x1838C on the old centre
+    hz_home.clear();
     tele_started = true;                                 // from here a refusal is not a fallback to nuvie's own teleport
     if(mode == 2)
     {
@@ -5109,6 +5127,8 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         Actor *a = party->get_actor(i);
         int r = a->get_actor_num();
         Parked p = { a, a->get_x(), a->get_y(), a->get_z(), a->is_visible() };
+        std::map<int, HzHome>::iterator h = hz_home.find(r);   // plan 109i-42 §61: where it stood before a gathering hazard
+        if(h != hz_home.end()) { p.x = h->second.x; p.y = h->second.y; p.z = h->second.z; p.vis = h->second.vis; }
         parked.push_back(p);
         a->u6_place(m->X(r), m->Y(r), m->Z(r));   // the model's coordinates (0x1B26F masks them for a level != 0)
         a->hide();
