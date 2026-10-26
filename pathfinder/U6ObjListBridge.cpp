@@ -61,7 +61,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hc_old_back(NULL), hc_old_rec(-1), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
     tele_started = false; tele_parking = false;
@@ -76,7 +76,7 @@ void U6ObjListBridge::reset()
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
     explosion_state=U6ExplosionFootprint::State();
     // ds:0338/033E/2A48 are process state, not object-list generation state.
-    hm_rider = NULL; hm_word0 = -1; hm_body = -1; hm_old_body = NULL; hm_destroyed.clear();
+    hm_rider = NULL; hm_word0 = -1; hm_body = -1; hm_old_body = NULL; hm_destroyed.clear(); hc_old_back = NULL; hc_old_rec = -1;
     hd_horse = -1; hd_body = -1; hd_no_room = false;
     cmd_on = false; cmd_destroyed.clear();
     aboard_pending = false; aboard_roster.clear();
@@ -2875,6 +2875,58 @@ void U6ObjListBridge::copy_update(U6ObjList::Mem &s, int z, int y, int x)
     s.events.erase(s.events.begin() + e0, s.events.end());
 }
 
+/* [U6 orig] plan 109i-42 §59: 0x1B578 -> 0x12F9B for party member r that a gathering walk or a formation has just
+ * relocated, on the live model in the middle of the run (the original's place: between the walk's / formation's random
+ * draws). The model's own hooks are put back meanwhile (as seq_update), and nuvie's party first takes the model's prefix -
+ * squares, words, movement flags (the relocation cleared bit 8), status, shown - so the hit's own paths (the effects'
+ * sync_payload, actor_hit_result, verify) see one state. Afterwards the status (web / poison are set after
+ * actor_hit_result) and the movement flags (the hit sets bit 8) go back to the model and the run's array. A death in the
+ * middle of a formation is not translated (its roster, refresh and final placement assume living members). */
+bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*td_out)(void *, int), void *tc_out, int k_out,
+                                    const int *roster, int n)
+{
+    if(!shadow || r <= 0 || r >= 0x100)
+        return false;
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    Actor *victim = am->get_actor((uint8)r);
+    if(!victim)
+        { stop("gathering hazard: no actor for the record"); return false; }
+    uint8_t *mf1 = m->move_flags; void (*td1)(void *, int) = m->tile_damage; void *tc1 = m->tile_damage_ctx; int k1 = m->dat06e6;
+    m->move_flags = mf_out; m->tile_damage = td_out; m->tile_damage_ctx = tc_out; m->dat06e6 = k_out;
+    for(int i = 0; i < n; i++)
+    {
+        int a = roster[i];
+        Actor *ac = am->get_actor((uint8)a);
+        if(!ac)
+            continue;
+        ac->u6_place(m->X(a), m->Y(a), m->Z(a));
+        U6Actor *u = static_cast<U6Actor *>(ac);
+        u->u6_set_type_keep_frame(m->objw[a] & 0x3FF);
+        u->u6_take_frame((m->objw[a] >> 10) & 0x3F);
+        ac->set_movement_flags(mf[a]);
+        ac->u6_set_status_byte(m->astat[a]);
+        ac->show();
+    }
+    gather_hazards++;
+    int rec, tile, k = search_hazard(r, &rec, &tile);
+    bool ok = true;
+    if(k)
+    {
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST gathering hazard: actor %d tile %d record %d\n", r, tile, rec);
+        ok = hazard_apply(victim, k, rec, tile);
+    }
+    if(ok && shadow && !victim->is_alive())
+        { stop("gathering hazard: a party member died in the gathering / formation (not translated)"); ok = false; }
+    if(ok && shadow)
+    {
+        status_sync(victim);
+        mf[r] = victim->get_movement_flags();
+    }
+    m->move_flags = mf1; m->tile_damage = td1; m->tile_damage_ctx = tc1; m->dat06e6 = k1;
+    return ok && shadow;
+}
+
 Obj *U6ObjListBridge::gather_obj(const U6ObjList::Mem &s, int r)
 {
     if(&s != m && &s == copy_mem)
@@ -4147,9 +4199,15 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     uint8_t f033c;
     uint8_t mpts[0x100], dex[0x100], wt[0x100], bo[0x200];
     U6Facing::Facing *face_;
+    // plan 109i-42 §59: fresh - the copy is a structural preflight with its own random numbers (rand() untouched), the live
+    // run draws in place and runs 0x1B578's 0x12F9B where the original does (between the walk's / formation's draws);
+    // hazard_gather: a hazard that paralyses or puts to sleep stops (the next round's wake-up reads the setup's words)
+    bool fresh, pre, hazard_gather, hazards;   // pre: the preflight copy (own random numbers, no hazards)
+    uint32_t lcg;
+    std::string hz_why;
     GatherRun() : b(0), s(0), draws(0), at(0), replay(false), fail(false), damage(false), blocks(false), native_update(false), reset(false), copy(false),
                   mf_out(0), td_out(0), tc_out(0), k_out(0), leader(0), last_danger(false), f17a3(0),
-                  f033c(0), face_(0) {}
+                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), lcg(0x10942) {}
     ~GatherRun() { delete face_; }
     void setup(U6ObjListBridge *br, U6ObjList::Mem *mem, U6Vehicle::State &vs, const std::vector<uint8> &tf,
                const std::vector<uint16> &bt, std::vector<int> *d, bool rep_)
@@ -4199,6 +4257,13 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     void door(int a, int) { if(!(s->astat[a] & 0x80)) fail = true; }   // 0x27D71 acts for a non-party roster actor only
     int random(int a, int c)
     {
+        if(fresh)
+        {
+            int lo = a < c ? a : c, hi = a < c ? c : a;
+            if(pre)
+                { lcg = lcg * 1103515245u + 12345u; return lo + (int)((lcg >> 16) % (uint32_t)(hi - lo + 1)); }
+            return lo + NUVIE_RAND() % (hi - lo + 1);
+        }
         if(replay)
         {
             if(at >= draws->size()) { fail = true; return a; }
@@ -4231,7 +4296,18 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     static void tile_damage(void *ctx, int r)
     {
         GatherRun *gr = (GatherRun *)ctx;
-        if(r < 0x100 && gr->b->gather_damaging(*gr->s, r)) gr->damage = true;
+        if(r >= 0x100 || !gr->b->gather_damaging(*gr->s, r))
+            return;
+        if(!gr->fresh)
+            { gr->damage = true; return; }
+        if(gr->pre || gr->fail || !gr->hz_why.empty())
+            return;                                      // the preflight cannot know the hit (§59)
+        int st0 = gr->s->astat[r];
+        gr->hazards = true;
+        if(!gr->b->gather_hazard(r, gr->g.move_flags, gr->mf_out, gr->td_out, gr->tc_out, gr->k_out, gr->g.roster, gr->g.n))
+            { gr->hz_why = "a hazard in the gathering / formation (0x12F9B) was refused"; gr->fail = true; return; }
+        if(gr->hazard_gather && (gr->s->astat[r] & 0x06) != (st0 & 0x06))
+            { gr->hz_why = "a hazard paralysed or put to sleep a member in the gathering walk (not translated)"; gr->fail = true; }
     }
 };
 }
@@ -4364,6 +4440,7 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
         { delete t; stop(why); return false; }
     GatherRun tg;
     tg.setup(this, t, ts, tf, basetile, &draws, false);
+    tg.fresh = true; tg.pre = true;                      // plan 109i-42 §59: a structural preflight with its own draws
     t->move_flags = ts.move_flags; t->tile_damage = GatherRun::tile_damage; t->tile_damage_ctx = &tg; t->dat06e6 = 1;
     int c = U6Vehicle::center(ts, r);
     int del = c >= 0 ? U6Vehicle::board(ts, r) : -1;
@@ -4388,11 +4465,16 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
     GatherRun lg;
     lg.setup(this, m, s, tf, basetile, &draws, true);
     uint8_t *mf0 = m->move_flags; void (*td0)(void *, int) = m->tile_damage; void *tc0 = m->tile_damage_ctx; int k0 = m->dat06e6;
+    // plan 109i-42 §59: the live gathering draws in place and runs 0x1B578's hazards where they happen
+    lg.fresh = true; lg.hazard_gather = true;
+    lg.mf_out = mf0; lg.td_out = td0; lg.tc_out = tc0; lg.k_out = k0;
     m->move_flags = s.move_flags; m->tile_damage = GatherRun::tile_damage; m->tile_damage_ctx = &lg; m->dat06e6 = 1;
     U6Vehicle::board(s, r);
     m->move_flags = mf0; m->tile_damage = td0; m->tile_damage_ctx = tc0; m->dat06e6 = k0;
-    if(lg.fail || lg.damage || lg.blocks || lg.at != draws.size())
-        { stop("vehicle: the gathering's live run differs from its copy"); return false; }
+    if(!lg.hz_why.empty())
+        { stop("vehicle: " + lg.hz_why); return false; }
+    if(lg.fail || lg.damage || lg.blocks)
+        { stop("vehicle: the gathering's live run met what its copy did not (a rider, a non-party roster actor, an unloaded square, a block)"); return false; }
     veh_gather.clear();
     for(int i = 0; i < s.n; i++)
     {
@@ -4757,7 +4839,9 @@ int U6ObjListBridge::rest_gather_round(int cx, int cy, int cz)
         gr.g.cx = cx; gr.g.cy = cy; gr.g.cz = cz;
         gr.g.f2cc2 = 0;                                  // Party::can_rest refused combat mode (0x3A20C)
         gr.copy = !live; gr.native_update = false;
+        gr.fresh = true; gr.pre = !live; gr.hazard_gather = true;   // plan 109i-42 §59: draws and 0x1B578's hazards in place
         uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
+        gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
         // [U6 orig] plan 109i-42 §55: ds:06E6 is 1 here (only 0x183B2 / 0x185BE's parking clears it), so each walking
         // relocation ends with 0x1B578 (MF &= 0xF7, 0x12F9B) as at the other gathering sites
         x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr; x->dat06e6 = 1;
@@ -4773,7 +4857,9 @@ int U6ObjListBridge::rest_gather_round(int cx, int cy, int cz)
         }
         x->move_flags = mf0; x->tile_damage = td0; x->tile_damage_ctx = tc0; x->dat06e6 = k0;
         copy_ov.clear(); copy_mem = NULL;
-        if(gr.damage)
+        if(!gr.hz_why.empty())
+            why = "rest: " + gr.hz_why;
+        else if(gr.damage)
             why = "rest: not translated: a party member steps on a damaging square in the gathering (0x12F9B)";
         else if(gr.fail || gr.blocks)
             why = "rest: not translated: a door, a rider or an unloaded square in the gathering";
@@ -4978,13 +5064,17 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
             gr.setup(this, x, vs, tf, basetile, &wdraws, live);
             gr.g.cx = ocx; gr.g.cy = ocy; gr.g.cz = oz;
             gr.copy = !live; gr.native_update = false;
+            gr.fresh = true; gr.pre = !live; gr.hazard_gather = true;   // plan 109i-42 §59: hazards and draws in place
             uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
+            gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
             x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr; x->dat06e6 = 1;
             copy_ov.clear(); copy_mem = live ? NULL : x;
             U6Gather::gather(gr.g, mode);
             x->move_flags = mf0; x->tile_damage = td0; x->tile_damage_ctx = tc0; x->dat06e6 = k0;
             copy_ov.clear(); copy_mem = NULL;
-            if(gr.damage)
+            if(!gr.hz_why.empty())
+                wwhy = "ladder: " + gr.hz_why;
+            else if(gr.damage)
                 wwhy = "ladder: not translated: a party member walks over a damaging square (0x12F9B)";
             else if(gr.fail || gr.blocks)
                 wwhy = "ladder: not translated: a rider, a non-party roster actor, a corpser or an unloaded square in the gathering";
@@ -5073,7 +5163,9 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         bool ok = game->get_script()->call_advance_time(0);
         if(!ok || !shadow) { if(shadow) stop("teleport: 0x13305(0) refused"); return false; }
     }
-    // 0x185BE(0): a trial on a copy (drawing the random numbers), then the live model (replaying them)
+    // 0x185BE(0): a structural trial on a copy (its own random numbers), then the live model (drawing in place - plan
+    // 109i-42 §59, with 0x1B578's hazards where the formation puts a member on a damaging square)
+    unsigned hz0 = gather_hazards;
     std::vector<int> draws;
     std::string why;
     GatherOut outs[16];
@@ -5091,6 +5183,7 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         gr.g.f2cc2 = party->is_in_combat_mode() ? 1 : 0;
         // plan 109i-42 §49: 0x13AE6(0)'s 0x1838C inside 0x13B62 - live nuvie's own update (as plan 109i-40b), the copy's
         gr.copy = !live; gr.native_update = live;
+        gr.fresh = true; gr.pre = !live;                 // plan 109i-42 §59: the formation's hazards and draws in place
         uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
         gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
         x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr;
@@ -5103,7 +5196,9 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
             U6Gather::formation_after(gr.g, mode);
         x->move_flags = mf0; x->tile_damage = td0; x->tile_damage_ctx = tc0; x->dat06e6 = k0;
         copy_ov.clear(); copy_mem = NULL;
-        if(gr.damage)
+        if(!gr.hz_why.empty())
+            why = "teleport: " + gr.hz_why;
+        else if(gr.damage)
             why = "teleport: not translated: a party member forms over a damaging square (0x12F9B)";
         else if(gr.fail)
             why = "teleport: not translated: a corpser, a rider or an unloaded square in the formation";
@@ -5120,6 +5215,8 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
             }
         if(!live) delete x;
     }
+    if(gather_hazards != hz0)
+        unpark.done = true;                              // plan 109i-42 §59: a hazard committed nuvie's party to the model
     if(!why.empty())
         { stop(why); return false; }
     bind_events();
@@ -5362,7 +5459,7 @@ void U6ObjListBridge::horse_mount_end(Actor *rider)
  * a hidden / contained buyer (aboard) is not translated. */
 bool U6ObjListBridge::horse_converse(Actor *rider, uint16 x, uint16 y, int f)
 {
-    hm_rider = NULL; hm_word0 = -1; hm_body = -1; hm_old_body = NULL; hm_destroyed.clear();
+    hm_rider = NULL; hm_word0 = -1; hm_body = -1; hm_old_body = NULL; hm_destroyed.clear(); hc_old_back = NULL; hc_old_rec = -1;
     if(!shadow)
         return false;
     if(cmd_on || !txns.empty())
@@ -5371,8 +5468,24 @@ bool U6ObjListBridge::horse_converse(Actor *rider, uint16 x, uint16 y, int f)
     if(a <= 0 || a >= 0x100 || m->objw[a] == 0 || (m->flags[a] & 0x18) || m->X(a) != rider->get_x() || m->Y(a) != rider->get_y()
        || m->Z(a) != rider->get_z() || Game::get_game()->get_party()->is_in_vehicle())
         { stop("conversation horse: the buyer is not on the map where the model has its record (aboard: not translated)"); return false; }
+    // [U6 orig] plan 109i-42 §60: a buyer that already rides - 0x34AD8's 0x1B26F carries its back along with the old frame
+    // (0x1B559), 0x34AEC gives the new word and 0x34B46.. makes another back: two backs, the old one nobody's. nuvie's
+    // FORCE move carries the back object by the same offset; the engine then takes it off the rider (it stays on the map,
+    // bound to its record) before init_from_obj makes the new one
+    Obj *old_back = NULL;
+    int old_rec = -1, old_f = 0;
     if((m->objw[a] & 0x3FF) == 0x1AF || rider->get_obj_n() == OBJ_U6_HORSE_WITH_RIDER)
-        { stop("conversation horse: the buyer already rides (0x34AC1 would move its back and make another: not translated)"); return false; }
+    {
+        std::list<Obj *> *l = rider->get_surrounding_obj_list();
+        if((m->objw[a] & 0x3FF) != 0x1AF || rider->get_obj_n() != OBJ_U6_HORSE_WITH_RIDER || !l || l->size() != 1)
+            { stop("conversation horse: a rider whose word / back object differs from the model's"); return false; }
+        old_back = l->front();
+        old_rec = obj_record(old_back);
+        old_f = (m->objw[a] >> 10) & 6;
+        if(old_rec < 0x100 || (m->objw[old_rec] & 0x3FF) != 0x1AF || m->X(old_rec) != old_back->x || m->Y(old_rec) != old_back->y
+           || m->Z(old_rec) != old_back->z || (int)rider->get_z() != m->level)
+            { stop("conversation horse: the rider's back is not its bound record on the centre's level"); return false; }
+    }
     sync_payload();
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     U6Horse::State ts;
@@ -5387,6 +5500,13 @@ bool U6ObjListBridge::horse_converse(Actor *rider, uint16 x, uint16 y, int f)
     hm_word0 = m->objw[a];                               // the buyer's own word at 0x34AD8's 0x12F9B (plan 109i-18)
     U6Horse::mount_converse(s, a, f, y, x);
     hm_rider = rider; hm_body = s.body;
+    if(old_back)
+    {
+        int ex = (x - m->dsc(0x1A2 + old_f)) & 0x3FF, ey = (y - m->dsc(0x1AA + old_f)) & 0x3FF;
+        if(m->X(old_rec) != ex || m->Y(old_rec) != ey || m->Z(old_rec) != m->level)
+            { stop("conversation horse: the model did not carry the old back behind the rider's old frame"); return false; }
+        hc_old_back = old_back; hc_old_rec = old_rec;
+    }
     txn_begin(U6OL_HORSE, rider);
     return true;
 }
@@ -5418,6 +5538,15 @@ void U6ObjListBridge::horse_converse_end(Actor *rider)
     int a = rider->get_actor_num();
     if(m->objw[a] != u6_objw_actor(rider))
         { snprintf(b, sizeof(b), "conversation horse: the rider's word %x differs from nuvie's %x", m->objw[a], u6_objw_actor(rider)); stop(b); return; }
+    if(hc_old_back)
+    {
+        // plan 109i-42 §60: the old back - off the rider, on the map, still its record
+        Obj *o = hc_old_back; int r = hc_old_rec;
+        hc_old_back = NULL; hc_old_rec = -1;
+        if(obj_record(o) != r || o->is_actor_obj() || o->get_engine_loc() != OBJ_LOC_MAP || m->X(r) != o->x || m->Y(r) != o->y
+           || m->Z(r) != o->z || (m->objw[r] & 0x3FF) != o->obj_n || (m->objw[r] >> 10) != o->frame_n)
+            { snprintf(b, sizeof(b), "conversation horse: the old back (type %x frame %d at %d,%d,%d) is not its record %d (word %x at %d,%d,%d) on the map", o->obj_n, o->frame_n, o->x, o->y, o->z, r, m->objw[r], m->X(r), m->Y(r), m->Z(r)); stop(b); return; }
+    }
     hm_destroyed.clear();
     verify();
 }

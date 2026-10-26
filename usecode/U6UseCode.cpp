@@ -3686,6 +3686,14 @@ bool U6UseCode::u6_converse_horse(Actor *a)
     a->move(cx, cy, z, ACTOR_FORCE_MOVE);
     if(generation != bridge->generation() || (active && !bridge->active())) return false;
     game->get_map_window()->u6_centre_override(true, cx, cy);   // 0x34AF0/0x34AF4 with the centre itself (plan 109i-41a)
+    // [U6 orig] plan 109i-42 §60: a buyer that already rides keeps its old back on the map, nobody's (0x34AC1 makes a
+    // second one) - off the rider, and off the map while init_from_obj looks for a back to adopt, so the new one is made
+    Obj *old_back = tr ? bridge->horse_converse_old_back() : NULL;
+    if(old_back)
+      {
+       a->unlink_surrounding_objects(false);
+       obj_manager->remove_obj_from_map(old_back);
+      }
     Obj *o = a->make_obj();
     o->obj_n = OBJ_U6_HORSE_WITH_RIDER;
     o->frame_n = f;
@@ -3693,6 +3701,9 @@ bool U6UseCode::u6_converse_horse(Actor *a)
     a->init_from_obj(o);
     a->obj_flags = flags;
     delete_obj(o);
+    if(old_back)
+      obj_manager->add_obj(old_back); // in front of the new back on a shared square: nuvie's type search then finds the
+                                      // new one first, as the model's list (the new record comes first, 0x1A911)
     if(tr)
         bridge->horse_converse_end(a);
     return generation == bridge->generation() && (!active || bridge->active());

@@ -59,6 +59,9 @@ public:
     void actor_word_written(Actor *a); // explicit original word write, including record 0 / a restored zero word
     void actor_hit_result(Actor *a, bool wrote_word, int pending);
     void status_sync(Actor *a);       // plan 109i-42 §45: nuvie's status byte into the model (a conversation JOIN / LEAVE)
+    Obj *horse_converse_old_back() const { return hc_old_back; }   // plan 109i-42 §60: the buyer's back that 0x34AC1 leaves behind
+    bool gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*td_out)(void *, int), void *tc_out, int k_out, const int *roster, int n); // plan 109i-42 §59
+    unsigned gather_hazards = 0;          // plan 109i-42 §59: hazards run inside gatherings / formations (they commit nuvie's party)
     void status_sync_gather();        // plan 109i-42 §45: before a gathering (0x183B2): party members and living map actors
     int effect_exchange() const { return screen_exchange; }
     void effect_exchange(int n) { screen_exchange = n & 0xFFFF; } // ds:2A48, consumed by screen(1)
@@ -557,6 +560,7 @@ private:
     int hm_word0;                                        // mount: the rider's word before 0x34AEC (its 0x12F9B type)
     int hm_body;                                         // mount: the back record; dismount: the deleted back record
     Obj *hm_old_body;                                    // mount: the horse's body object nuvie deletes
+    Obj *hc_old_back; int hc_old_rec;                    // plan 109i-42 §60: a conversation horse for a rider: its old back (object, record)
     int hd_horse, hd_body;                               // dismount: the model's new horse and its body record
     bool hd_no_room;                                     // adopted constructor belongs to an already deleted transient
     std::vector<Obj *> hm_destroyed;
