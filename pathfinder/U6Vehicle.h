@@ -191,7 +191,12 @@ inline int board(State &s, int r, bool aboard = false)
     m.astat[0] = m.astat[l];
     s.move_flags[0] = s.move_flags[l];
     m.flags[0] &= 0xDD;
-    reloc(s, 0, s.z, m.Y(r), m.X(r), 1);
+    // [U6 orig] 0x273CB..0x273D7: record 0 goes to the centre 2C56 / 2C58 / 2C5A - the vehicle's square, unless a selected
+    // member's death in the gathering ran 0x13B62 (its 0x13AE6(0): roster[0]'s square, plan 109i-42 §75)
+    if(s.g)
+        reloc(s, 0, s.g->cz, s.g->cy, s.g->cx, 1);
+    else
+        reloc(s, 0, s.z, m.Y(r), m.X(r), 1);
     m.objw[0] = m.objw[r];
     m.astat[0] = (m.astat[0] & 0x9F) | 0xC0;
     m.objw[r] = 0x58;

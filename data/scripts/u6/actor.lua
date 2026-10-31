@@ -1080,9 +1080,11 @@ function actor_hit(defender, max_dmg, attacker, no_hit_anim)
 						--defender.mpts = 1
 						party_move(defender.x, defender.y, defender.z)
 					else
-						if actor_dead(defender) == false then return 0, false end
+						local dead_ok, keep_wt = actor_dead(defender)
+						if dead_ok == false then return 0, false end
 
-						defender.wt = WT_NOTHING
+						-- [U6 orig] plan 109i-42 §75: a selected member's death in a gathering ran 0x13B62, whose WT 1 stays
+						if keep_wt ~= true then defender.wt = WT_NOTHING end
 						-- [U6 orig] 0x2C545..0x2C559: the fix-up 0x2A8DA when the selected actor is the victim (after the
 						-- [U6 orig] death's own 0x13B62 for a selected member, usually not; plan 109i-41a-1b-2)
 						if is_selected_actor(defender) then party_u6_control_fixup() end
@@ -1174,11 +1176,11 @@ function actor_dead(actor)
 	-- [U6 orig] (the gazer's insects above, the horse, the dragon, large bodies, the slime ...): then the old path below.
 	-- [U6 orig] the Avatar too (plan 103c): he stays in party slot 0 and the resurrection 0x1890C raises him from the corpse
 	if in_vehicle == false then
-		local done, refused = Actor.u6_dies(actor)
+		local done, refused, keep_wt = Actor.u6_dies(actor)
 		if refused then return false end
 		if done then
 			if actor.actor_num == 1 then g_avatar_died = true end
-			return true
+			return true, keep_wt
 		end
 	end
 

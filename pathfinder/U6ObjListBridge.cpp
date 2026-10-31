@@ -2458,6 +2458,24 @@ bool U6ObjListBridge::actor_dies(Actor *actor, bool dismounted)
     U6Facing::Facing face(fs);
     cb.face = &face;
     U6Death::death_look(s, a, dismounted);
+    // [U6 orig] plan 109i-42 §75: the selected member's death inside a gathering runs 0x13B62 with its 0x1838C at
+    // 0x2C4DD, before 0x1AFFA - the death look (the actor's word, the blood with its frame) goes onto nuvie's objects
+    // first, so the update finds every list event bound; any other prefix (a deletion, a spill, a body) is not translated
+    if(gd_pre && gd_pre(gd_ctx, a))
+    {
+        bool plain = !s.complex && s.bodies.empty() && s.self_freed < 0 && !s.aborted;
+        for(size_t i = 0; i < s.acts.size() && plain; i++)
+        {
+            const U6Combat::Act &k = s.acts[i];
+            plain = (k.kind == U6Death::ACT_WORD && k.r == a) || k.kind == U6Combat::ACT_CREATE || k.kind == U6Switch::ACT_OBJW;
+        }
+        if(!plain || model_broken())
+            { stop("death: the selected member's death look in a gathering is not a word and blood (not translated)"); return false; }
+        attack_apply(s.acts, "death look");
+        if(!shadow)
+            return false;
+        s.acts.clear();
+    }
     // [U6 orig] plan 109i-42 §68: inside a gathering / formation run the dead party member leaves the run's roster here,
     // between 0x2B5A4 and 0x1AFFA (0x2C4A2..0x2C525)
     if(gd_fn)
@@ -4280,12 +4298,13 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     // run draws in place and runs 0x1B578's 0x12F9B where the original does (between the walk's / formation's draws);
     // hazard_gather: the run is a gathering walk (its next round's wake-up reads bo, refreshed after a hazard - §61)
     bool fresh, pre, hazard_gather, hazards, aboard;   // pre: the preflight copy (own random numbers, no hazards)
+    bool sel_update;                                    // plan 109i-42 §75: update() is 0x13B62's 0x13AE6(0) inside a death
     U6Vehicle::State *vsp;                              // the vehicle state whose roster copy follows g's (plan 109i-42 §68)
     uint32_t lcg;
     std::string hz_why;
     GatherRun() : b(0), s(0), draws(0), at(0), replay(false), fail(false), damage(false), blocks(false), native_update(false), reset(false), copy(false),
                   mf_out(0), td_out(0), tc_out(0), k_out(0), leader(0), last_danger(false), f17a3(0),
-                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), vsp(0), lcg(0x10942) {}
+                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), sel_update(false), vsp(0), lcg(0x10942) {}
     ~GatherRun() { delete face_; }
     void setup(U6ObjListBridge *br, U6ObjList::Mem *mem, U6Vehicle::State &vs, const std::vector<uint8> &tf,
                const std::vector<uint16> &bt, std::vector<int> *d, bool rep_)
@@ -4356,6 +4375,18 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     void dismount(int) { fail = true; }                  // the engine dismounted the riders before (plan 108b)
     void update()
     {
+        if(sel_update)
+        {
+            // [U6 orig] plan 109i-42 §75: 0x13AE6(0) inside the selected member's death (0x2C4DD): nuvie's selection goes to
+            // roster[0] (Party::u6_party_mode -> Player::set_actor: WT 2 for it, 1 for the others as 0x13B62's loop - the
+            // dying member is still in both rosters - and the centre override released), then the update 0x1838C at
+            // roster[0]'s square is nuvie's own (seq_update: the model's window and cache refresh with it); 0340 / 033B,
+            // 0x16125(0) (the status pointer) and EBF3 are the engine's
+            Game::get_game()->get_party()->u6_party_mode();
+            if(!b->seq_update(s, mf_out, td_out, tc_out, k_out, g.cx, g.cy, g.cz, false))
+                fail = true;
+            return;
+        }
         if(copy)
             { b->copy_update(*s, g.cz, g.cy, g.cx); return; }
         if(!native_update)
@@ -4372,7 +4403,8 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     }
     /* [U6 orig] plan 109i-42 §68: 0x2C4A2..0x2C525 for a party member a hazard kills inside this run (actor_dies calls
      * this between 0x2B5A4 and 0x1AFFA): roster[0] stays; otherwise its slot di - 2CC3 (signed) one down when >= di,
-     * 2C54 == di would run 0x13B62 there (its 0x13AE6(0) 0x1838C inside the death: not translated - stop), 2C54 one down
+     * 2C54 == di runs 0x13B62 there (plan 109i-42 §75: its 0x13AE6(0) - the centre = roster[0], 0x1838C - before the
+     * compaction; actor_dies has put the death look on nuvie's objects first, death_pre), 2C54 one down
      * when > di, roster[di..] and the count shifted (the copy reaches the tail roster[n], 0x2C4F1..0x2C51F) in the run,
      * its vehicle state and the model's own roster copy, 033A = 1. A selected Avatar's death (0x2C559 0x2A8DA ->
      * 0x2A86A, the resurrection inside the run) is not translated either. */
@@ -4396,7 +4428,21 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         if((int)(int8_t)(g.d2cc3 & 0xFF) >= di)
             g.d2cc3 = (g.d2cc3 - 1) & 0xFF;
         if((g.d2c54 & 0xFF) == di)
-            { gr->hz_why = "the selected member died in the gathering (0x2C4DD's 0x13B62 -> 0x13AE6(0)'s 0x1838C inside the death: not translated)"; return; }
+        {
+            // [U6 orig] 0x2C4DD 0x13B62 (plan 109i-42 §75). roster[0]'s record off the run's level (parked on 0xF, dead, or
+            // elsewhere) would put the centre's level there (0x13B41..0x13B4B) - not supported; an update already running
+            // (seq_upd is not nesting-safe) neither
+            if(gr->b->in_seq_update())
+                { gr->hz_why = "the selected member died inside an update (0x13B62's 0x1838C nested: not translated)"; return; }
+            if(U6Gather::level(g, g.roster[0]) != (g.cz & 0xFFFF))
+                { gr->hz_why = "the selected member died while roster[0] is off the run's level (0x13AE6(0)'s centre on another level: not supported)"; return; }
+            gr->sel_update = true;
+            U6Gather::party_mode(g);                     // WT, 2C54 = 0, the centre = roster[0], update(), 2CC3 = FF
+            gr->sel_update = false;
+            if(gr->fail || !gr->b->active())
+                { if(gr->hz_why.empty()) gr->hz_why = "0x13B62's update inside the selected member's death was refused"; return; }
+            gr->b->death_keep_wt = a;                    // 0x13BD1's WT 1 stays (no later write, 0x2C556..0x2C8BC)
+        }
         if((g.d2c54 & 0xFF) > di)
             g.d2c54 = (g.d2c54 - 1) & 0xFF;
         int n = g.n;
@@ -4413,6 +4459,18 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             gr->s->roster[k] = k + 1 < 16 ? gr->s->roster[k + 1] : 0;
         gr->s->dat033a = 1;
     }
+    // plan 109i-42 §75: actor_dies asks before death's call whether this death runs 0x13B62 (the selected member, 2C54 == di)
+    static bool death_pre(void *ctx, int a)
+    {
+        GatherRun *gr = (GatherRun *)ctx;
+        U6Gather::State &g = gr->g;
+        if(!(gr->s->astat[a] & 0x80) || g.n < 1 || g.roster[0] == a)
+            return false;
+        for(int i = 1; i < g.n; i++)
+            if(g.roster[i] == a)
+                return (g.d2c54 & 0xFF) == i;
+        return false;
+    }
     // U6Facing::Callbacks (the facing's random draws go through the same record)
     static void tile_damage(void *ctx, int r)
     {
@@ -4425,9 +4483,9 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             return;                                      // the preflight cannot know the hit (§59)
         int st0 = gr->s->astat[r];
         gr->hazards = true;
-        gr->b->gd_fn = GatherRun::death; gr->b->gd_ctx = gr;
+        gr->b->gd_fn = GatherRun::death; gr->b->gd_pre = GatherRun::death_pre; gr->b->gd_ctx = gr;
         bool ok = gr->b->gather_hazard(r, gr->g.move_flags, gr->mf_out, gr->td_out, gr->tc_out, gr->k_out, gr->g.roster, gr->g.n, gr->aboard);
-        gr->b->gd_fn = NULL; gr->b->gd_ctx = NULL;
+        gr->b->gd_fn = NULL; gr->b->gd_pre = NULL; gr->b->gd_ctx = NULL;
         if(!gr->hz_why.empty())
             { gr->fail = true; return; }
         if(!ok)
@@ -4610,6 +4668,10 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
         { hz_restore(); stop("vehicle: " + lg.hz_why); return false; }
     if(lg.fail || lg.damage || lg.blocks)
         { hz_restore(); stop("vehicle: the gathering's live run met what its copy did not (a rider, a non-party roster actor, an unloaded square, a block)"); return false; }
+    // plan 109i-42 §75: a selected member's death moved the centre (0x13B62), so 0x273CB put record 0 off the vehicle's square -
+    // nuvie places a skiff / raft actor there (U6UseCode::use_boat); a ship's parts around another square are not translated
+    if((m->X(0) != vehicle->x || m->Y(0) != vehicle->y || m->Z(0) != vehicle->z) && (m->objw[0] & 0x3FF) == 0x19C)
+        { hz_restore(); stop("vehicle: a death in the gathering moved the centre - a ship on another square is not translated"); return false; }
     hz_home.clear();
     veh_gather.clear();
     for(int i = 0; i < s.n; i++)
@@ -4945,7 +5007,7 @@ bool U6ObjListBridge::rest_begin(Obj **campfire, uint16 x, uint16 y, uint8 z)
  * ds:2CF2[i]); when it made no step 0x263D4(a, ds:2CFA[i]) - tried on a copy (drawing the random numbers), then live
  * (replaying them); nuvie's actors take the model's squares, words, movement flags, worktypes and movement points.
  * The pass's 0x1CB82 / 0x12C6C are rest_frame. */
-int U6ObjListBridge::rest_gather_round(int cx, int cy, int cz)
+int U6ObjListBridge::rest_gather_round(int &cx, int &cy, int cz)
 {
     hz_home.clear();
     static const int ox[8] = { 0, 0, 1, -1, 1, -1, 1, -1 }, oy[8] = { -1, 1, 0, 0, -1, 1, 1, -1 };
@@ -5013,6 +5075,9 @@ int U6ObjListBridge::rest_gather_round(int cx, int cy, int cz)
             why = "rest: the live gathering drew other random numbers than the trial";
         if(live && why.empty())
         {
+            // [U6 orig] plan 109i-42 §75: the passes read 2C56 / 2C58 each turn - a selected member's death ran 0x13B62
+            // (the centre = roster[0]'s square, its level cz: GatherRun::death refuses another) for the later passes too
+            cx = gr.g.cx; cy = gr.g.cy;
             nout = gr.g.n;                               // the live roster (a death took a member out, §68)
             for(int i = 0; i < nout; i++)
             {
@@ -5135,7 +5200,7 @@ bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
     return teleport_wrapper(0, dx, dy, dz, -1, -1, true);
 }
 
-bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx, int ly, bool refresh)
+bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx, int ly, bool refresh, int si, int q)
 {
     tele_started = false;
     if(!shadow)
@@ -5186,6 +5251,7 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     struct Parked { Actor *a; uint16 x, y; uint8 z; bool vis; };
     std::vector<Parked> parked;
     std::vector<GatherOut> walked;
+    int fcx = ocx, fcy = ocy;                            // plan 109i-42 §75: the centre after the walk (0x13B62 in a death)
     if(mode == 0)
     {
         int k06e6 = m->dat06e6;
@@ -5234,6 +5300,8 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
             else if(live && gr.at != wdraws.size())
                 wwhy = "ladder: the live gathering drew other random numbers than the trial";
             if(live && wwhy.empty())
+                { fcx = gr.g.cx; fcy = gr.g.cy; }    // (its level is oz: GatherRun::death refuses roster[0] elsewhere)
+            if(live && wwhy.empty())
                 for(int i = 0; i < gr.g.n; i++)          // the live roster (a death in the walk took one out, §68)
                 {
                     int r = gr.g.roster[i];
@@ -5279,11 +5347,27 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         std::vector<Parked> *p; bool done; bool *parking;
         ~Unpark() { *parking = false; if(done) return; for(size_t i = 0; i < p->size(); i++) { if(!(*p)[i].a->is_alive()) continue; (*p)[i].a->u6_place((*p)[i].x, (*p)[i].y, (*p)[i].z); if((*p)[i].vis) (*p)[i].a->show(); } }
     } unpark = { &parked, false, &tele_parking };
+    // [U6 orig] plan 109i-42 §75: a selected member's death in the walk ran 0x13B62 - the rest reads its centre: 0x18677..
+    // 0x1867F's red gate search, 0x186DE's conversion 0x18746..0x1881A (the level is unchanged: the direction and the used
+    // record's quality chosen before the walk, si / q)
+    if(mode == 2 && (fcx != ocx || fcy != ocy))
+    {
+        if(si != 1 && si != -1)
+            { stop("teleport: the walk's centre moved but the level change's direction is unknown"); return false; }
+        dx = fcx; dy = fcy;
+        if(dz == 1 && si == 1)
+            { dx = ((fcx >> 2) & 0xF8) + (fcx & 7); dy = ((fcy >> 2) & 0xF8) + (fcy & 7); }
+        else if(dz == 0 && si == -1)
+        {
+            dx = ((fcx << 2) & 0x3E0) + (fcx & 7) + ((q & 1) ? 8 : 0) + ((q & 2) ? 16 : 0);
+            dy = ((fcy << 2) & 0x3E0) + (fcy & 7) + ((q & 4) ? 8 : 0) + ((q & 8) ? 16 : 0);
+        }
+    }
     // the red gate on the old centre (not 0x186DE)
     if(mode != 2)
     {
         int lv = m->level; m->level = oz;
-        int g = m->find_type(ocy, ocx, 0x54);
+        int g = m->find_type(fcy, fcx, 0x54);
         m->level = lv;
         if(g >= 0)
         {

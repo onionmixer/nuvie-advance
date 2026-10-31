@@ -790,6 +790,7 @@ TimedRestGather::TimedRestGather(uint16 x, uint16 y)
     u6_shadow = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active();
     u6_rounds = 20;
     u6_z = Game::get_game()->get_player()->get_actor()->get_z();
+    u6_cx = x; u6_cy = y;
     if(!u6_shadow)
         check_campfire();
 }
@@ -804,7 +805,8 @@ void TimedRestGather::timed(uint32 evtime)
     if(u6_shadow)
     {
         U6ObjListBridge *b = U6ObjListBridge::get();
-        int r = b->active() ? b->rest_gather_round(dest->x, dest->y, u6_z) : -1;
+        // [U6 orig] plan 109i-42 §75: the centre the last pass left (a selected member's death there ran 0x13B62)
+        int r = b->active() ? b->rest_gather_round(u6_cx, u6_cy, u6_z) : -1;
         if(r >= 0 && !b->rest_frame())
             r = -1;
         if(r == 1 && --u6_rounds != 0)

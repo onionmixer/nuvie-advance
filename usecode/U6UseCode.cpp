@@ -985,7 +985,7 @@ bool U6UseCode::use_ladder(Obj *obj, UseCodeEvent ev)
        ny = ((obj->y << 2) & 0x3E0) + (obj->y & 7) + ((obj->quality & 4) ? 8 : 0) + ((obj->quality & 8) ? 16 : 0);
       }
     bool refresh = nz == 0 || nz == 5 || (nz == 1 && si == 1) || (nz == 4 && si == -1);
-    if(bridge->teleport_wrapper(2, nx, ny, nz, obj->x, obj->y, refresh) || bridge->tele_started)
+    if(bridge->teleport_wrapper(2, nx, ny, nz, obj->x, obj->y, refresh, si, obj->quality) || bridge->tele_started)
       {
        party->u6_music_377c8(); // [U6 orig] 0x1886F 0x377C8
        return true;
@@ -2925,6 +2925,13 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  if(original_active && !translated) return true;
  if(!original_active && !u6_vehicle_cargo(obj,MapCoord(obj->x,obj->y,obj->z),true)) return true;
  ship_actor->init_from_obj(obj, ACTOR_CHANGE_BASE_OBJ_N);
+ // [U6 orig] 0x273CB: record 0 goes to the centre - roster[0]'s square when a selected member's death in the gathering
+ // ran 0x13B62 (plan 109i-42 §75); before set_actor, whose centre then follows it
+ {
+  int vx, vy, vz;
+  if(original_active && U6ObjListBridge::get()->vehicle_record0(vx, vy, vz) && (vx != obj->x || vy != obj->y || vz != obj->z))
+    ship_actor->u6_place((uint16)vx, (uint16)vy, (uint8)vz);
+ }
  u6_board_vehicle_stats(ship_actor, obj, !reset_first);
  ship_actor->show(); // Swift!
  obj_manager->remove_obj_from_map(obj);
@@ -4141,7 +4148,7 @@ bool U6UseCode::u6_step_handler(Actor *selected)
  if(oz == 0 && nz == 1)
    { nx = ((ex >> 2) & 0xF8) + (ex & 7); ny = ((ey >> 2) & 0xF8) + (ey & 7); }
  bool refresh = nz == 0 || nz == 5 || (nz == 1 && si == 1) || (nz == 4 && si == -1);
- if(bridge->teleport_wrapper(2, nx, ny, nz, ex, ey, refresh) || bridge->tele_started)
+ if(bridge->teleport_wrapper(2, nx, ny, nz, ex, ey, refresh, si, bridge->record_quality(rec)) || bridge->tele_started)
    {
     party->u6_music_377c8(); // [U6 orig] 0x377C8 (0x1886F)
     return true;

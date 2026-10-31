@@ -68,7 +68,12 @@ public:
     struct HzHome { uint16 x, y; uint8 z; bool vis; };
     std::map<int, HzHome> hz_home;
     void hz_restore();                    // plan 109i-42 §61: back to hz_home after a stop
-    void (*gd_fn)(void *, int) = NULL; void *gd_ctx = NULL;   // plan 109i-42 §68: a gathering run's roster compaction on a death        // plan 109i-42 §61: party members' squares before a gathering hazard placed them
+    void (*gd_fn)(void *, int) = NULL; void *gd_ctx = NULL;   // plan 109i-42 §68: a gathering run's roster compaction on a death
+    // plan 109i-42 §75: true when the death in the run is the selected member's (0x2C4DD's 0x13B62 inside it) - the death
+    // look is put on nuvie's objects before gd_fn, whose 0x1838C needs every list event bound
+    bool (*gd_pre)(void *, int) = NULL;
+    int death_keep_wt = -1;               // plan 109i-42 §75: the actor whose WT 0x13B62 wrote inside its death (Lua keeps it)
+    bool take_death_keep_wt(int a) { bool k = death_keep_wt == a; death_keep_wt = -1; return k; }        // plan 109i-42 §61: party members' squares before a gathering hazard placed them
     unsigned gather_hazards = 0;          // plan 109i-42 §59: hazards run inside gatherings / formations (they commit nuvie's party)
     void status_sync_gather();        // plan 109i-42 §45: before a gathering (0x183B2): party members and living map actors
     int effect_exchange() const { return screen_exchange; }
@@ -298,13 +303,18 @@ public:
     // calls bind and compare. false: not handled (no shadow, or stopped). Switching vehicles and the skiff exit are
     // not translated (107b): vehicle_untranslated stops the shadow.
     bool vehicle_board(Obj *vehicle);
+    // plan 109i-42 §75: record 0's square after a boarding's model run (0x273CB: the centre, which a death in the
+    // gathering can have moved off the vehicle)
+    bool vehicle_record0(int &x, int &y, int &z) const { if(!shadow || !m) return false; x = m->X(0); y = m->Y(0); z = m->Z(0); return true; }
     void vehicle_board_end();
     // [U6 orig] plan 107c-2: switching vehicles (0x34919 + 0x2722E aboard) and leaving a ship into its skiff
     // (0x274B5(0)) - the whole sequence on the model, then nuvie's direct handling inside the transaction; *_end binds
     // nuvie's new vehicle object (made) to the record 0x274B5 made and compares
     bool vehicle_switch(Obj *target, bool prelude, Obj **boarded = NULL); // return the original centre, not a native re-selection
     bool teleport_wrapper0(int x, int y, int z);   // [U6 orig] plan 109i-42-1: 0x18668 in mode 0
-    bool teleport_wrapper(int mode, int x, int y, int z, int lx, int ly, bool refresh); // plan 109i-42-2b-1: mode 2 = 0x186DE
+    // plan 109i-42-2b-1: mode 2 = 0x186DE; si / q (mode 2): the direction 0x186F2..0x18711 chose and the used record's
+    // quality (0x187D1..0x1881A) - the conversion again from a centre a death in the walk moved (plan 109i-42 §75)
+    bool teleport_wrapper(int mode, int x, int y, int z, int lx, int ly, bool refresh, int si = 0, int q = 0);
     int step_scan(int x, int y, int z, int skip, int *rec);   // plan 109i-42-2b-2: 0x275BD's choice on the centre square
     int record_quality(int r) const { return (r >= 0 && r < U6ObjList::N && m) ? (m->qty[r] >> 8) & 0xFF : 0; }
     int record_x(int r) const { return m ? m->X(r) : 0; }
@@ -323,7 +333,7 @@ public:
     // after making it), one gathering pass 0x3A48B..0x3A4E6 (1 someone stepped, 0 nobody, -1 stopped) and a frame
     // 0x1CB82 + 0x12C6C
     bool rest_begin(Obj **campfire, uint16 x, uint16 y, uint8 z);
-    int rest_gather_round(int cx, int cy, int cz);
+    int rest_gather_round(int &cx, int &cy, int cz);   // cx / cy: the centre after the pass (plan 109i-42 §75)
     bool rest_frame();
     // [U6 orig] plan 109i-43-2: the meal 0x3A56C..0x3A620 - 28BA = 0, a tick (033E = 1, 0x12C6C), the tune position the
     // loop tests, and 0x39D14(k) (1 a member had food, 0 nobody, -1 stopped)

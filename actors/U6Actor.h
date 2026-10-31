@@ -180,7 +180,7 @@ class U6Actor: public Actor
  public:
  // [U6 orig] plan 100: a death through Lua actor_dead - 0x2B5A4 + 0x1AFFA (the death look, blood, the corpse with the
  // actor's things; 0x800 / 0x1000 types deleted). false: a type / case not translated (the caller keeps its old path)
- bool u6_dies(bool *refused = NULL);
+ bool u6_dies(bool *refused = NULL, bool *keep_wt = NULL); // keep_wt: 0x13B62 wrote the WT inside the death (plan 109i-42 §75)
  void u6_dismount_word(uint16 word); // 34D08, update native caches without init/clear or scalar side effects
  void u6_drop_bodies();                        // [U6 orig] plan 108b: a dead horse's rear (0x1AC65(0x19613(a)))
  static void u6_slime_frames();               // [U6 orig] 0x1A081 on nuvie's actors (plan 106)

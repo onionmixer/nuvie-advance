@@ -2734,9 +2734,10 @@ void U6Actor::u6_drop_bodies()
     clear_surrounding_objs_list(true);
 }
 
-bool U6Actor::u6_dies(bool *refused)
+bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
 {
     if(refused) *refused = false;
+    if(keep_wt) *keep_wt = false;
     U6ObjListBridge *bridge = U6ObjListBridge::get();
     bool active = bridge->active(); unsigned generation = bridge->generation();
     uint16 t = obj_n;
@@ -2789,6 +2790,9 @@ bool U6Actor::u6_dies(bool *refused)
     set_dead_flag(true);                                  // before the things move (the torch's unready usecode)
     hp = 0;
     bool translated = bridge->actor_dies(this, dismounted);
+    // [U6 orig] plan 109i-42 §75: the selected member's death in a gathering ran 0x13B62, whose loop gave it WT 1 (0x13BD1)
+    bool kept = bridge->take_death_keep_wt(id_n);
+    if(keep_wt) *keep_wt = kept;
     if(generation != bridge->generation() || (active && (!translated || !bridge->active())))
     {
         if(refused) *refused = true;

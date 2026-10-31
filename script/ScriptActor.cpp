@@ -1780,11 +1780,12 @@ static int nscript_actor_u6_dies(lua_State *L)
    Actor *actor = nscript_get_actor_from_args(L);
    if(actor == NULL || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
       return 0;
-   bool refused = false;
-   bool ok = static_cast<U6Actor *>(actor)->u6_dies(&refused);
+   bool refused = false, keep_wt = false;
+   bool ok = static_cast<U6Actor *>(actor)->u6_dies(&refused, &keep_wt);
    lua_pushboolean(L, ok);
    lua_pushboolean(L, refused); // distinguish a refused translated prefix from the old unsupported/native path
-   return 2;
+   lua_pushboolean(L, keep_wt); // plan 109i-42 §75: 0x13B62 wrote the WT inside the death - the caller keeps it
+   return 3;
 }
 
 static int nscript_actor_u6_dismount(lua_State *L)
