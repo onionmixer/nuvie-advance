@@ -1,6 +1,7 @@
 /* [U6 orig] Shadow bridge between nuvie and the original object-list model - see U6ObjListBridge.h and
  * docs/plan/28 §12.3. */
 #include <cstdio>
+#include <cassert>
 #include <cstdlib>
 #include <cstring>
 #include "nuvieDefs.h"
@@ -139,6 +140,34 @@ static bool read_game_file(const char *key, std::vector<uint8> &out)
     return true;
 }
 
+namespace {
+// [U6 orig] plan 109i-42 §106: immutable file bytes, explicit model-owned CHUNKS cursor.
+struct ModelTerrainSource : U6TerrainCache::Source
+{
+    const std::vector<uint8> &map_bytes, &chunk_bytes;
+    U6ObjList::Mem &model;
+    uint32 map_cursor;
+    ModelTerrainSource(const std::vector<uint8> &a, const std::vector<uint8> &b, U6ObjList::Mem &s)
+        : map_bytes(a), chunk_bytes(b), model(s), map_cursor(0) {}
+    void begin() { map_cursor = 0; }
+    static size_t read_data(const std::vector<uint8> &bytes, uint32 offset, bool seek,
+        uint32 &cursor, uint8 *out, size_t count)
+    {
+        if(seek) cursor = offset;
+        size_t got = cursor < bytes.size() ? std::min(count, bytes.size() - cursor) : 0;
+        if(got) memcpy(out, &bytes[cursor], got);
+        cursor += uint32(got);
+        return got;
+    }
+    size_t read(uint32 offset, bool seek, uint8 *out, size_t count)
+    { return read_data(map_bytes, offset, seek, map_cursor, out, count); }
+    size_t read_chunks(uint32 offset, bool seek, uint32 &cursor, uint8 *out, size_t count)
+    { assert(&cursor == &model.terrain.chunks_cursor); return read_data(chunk_bytes, offset, seek, cursor, out, count); }
+    void end() {}
+    void short_read() {} // original 01C6=1: ignore short reads, retaining the unread suffix
+};
+}
+
 /* [U6 orig] 0x14A6A after the files are read: actor records (OBJLIST raw values - nuvie normalises its own copy,
  * e.g. it clears actor 0's obj word 0x1A0), 0x1D03D insert_actors, then the first window 0x1C636 (merge + 0x1BFE7)
  * around the leader = checkpoint A. The following 0x1838C is the load's ObjManager::u6_update. */
@@ -157,12 +186,23 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
     basetile.resize(1024);
     for(int i = 0; i < 1024; i++)
         basetile[i] = bt_raw[2 * i] | bt_raw[2 * i + 1] << 8;
+    if(!read_game_file("map", terrain_map) || !read_game_file("chunks", terrain_chunks))
+    {
+        DEBUG(0, LEVEL_WARNING, "U6ObjListBridge: MAP/CHUNKS not readable, no shadow model\n");
+        return;
+    }
     view_init();
     // [U6 orig] plan 109i-40d2d: ds:4EE2 is process state outside the saved tables (zero at start 0x100E2..0x100F1)
     uint16_t qneg = m ? m->qty_neg : 0;
+    U6TerrainCache::State terrain_state = m ? m->terrain : U6TerrainCache::State();
+    terrain_state.reset_chunks(); // 149D7 before closing the old CHUNKS handle
+    terrain_state.close_chunks();
+    terrain_state.invalidate();   // 14A6A, preserving MAP and both caches' bytes
     delete m;
     m = new U6ObjList::Mem();
     m->qty_neg = qneg;
+    m->terrain = terrain_state;
+    m->bbc8 = terrain_state.origin_x; m->bbca = terrain_state.origin_y; m->coord_mask = terrain_state.mask;
     m->set_tables(&tf[0], &tf[0x800], &basetile[0]);
     sync_centre();   // plan 109i-41a: 0x14DCA set the centre to the selected actor before the list is built
     uint32 save_pos = objlist->position();
@@ -186,6 +226,9 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
     m->insert_actors();
     m->events.clear();
     m->window(*this, lz, ly, lx);
+    ModelTerrainSource terrain_source(terrain_map, terrain_chunks, *m);
+    m->terrain.map.load(terrain_source, m->level, m->ctr_y, m->ctr_x); // 14E88, fresh globals before CHUNKS.open
+    m->terrain.open_chunks();                     // 14E9A: the new file position is zero
     shadow = true;
     bind_events();
     rear_load_fixup();
@@ -308,13 +351,13 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         fprintf(stderr, "U6OBJLIST leader update %d,%d,%d\n", x, y, z);
     m->level = z;
     sync_centre();
-    m->window(*this, z, y, x);
-    m->cache_refresh(z, y, x);
+    ModelTerrainSource terrain_source(terrain_map, terrain_chunks, *m);
+    m->update(*this, terrain_source, z, y, x);
     if(!view_ds.empty())
     {
         // [U6 orig] 0x1814E..0x18187: every 0x18146 call, before its origin test (plan 109i-29a)
-        U6Layer::ww(&view_ds[0], 0x5E4, (uint16)((x - ((x - 0x10) & 0x3F8) - 5) & 0x1F));
-        U6Layer::ww(&view_ds[0], 0x5E6, (uint16)((y - ((y - 0x10) & 0x3F8) - 5) & 0x1F));
+        U6Layer::ww(&view_ds[0], 0x5E4, m->terrain.offset_x);
+        U6Layer::ww(&view_ds[0], 0x5E6, m->terrain.offset_y);
     }
     bind_events();
     if(updates++ == 0)
@@ -2896,8 +2939,8 @@ int U6ObjListBridge::gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int
 bool U6ObjListBridge::gather_update(U6ObjList::Mem &s, int z, int y, int x)
 {
     size_t e0 = s.events.size();
-    s.window(*this, z, y, x);
-    s.cache_refresh(z, y, x);
+    ModelTerrainSource terrain_source(terrain_map, terrain_chunks, s);
+    s.update(*this, terrain_source, z, y, x);
     for(size_t e = e0; e < s.events.size(); e++)
         if(s.events[e].kind == 'L' || s.events[e].kind == 'U')
             return false;
@@ -2907,11 +2950,26 @@ bool U6ObjListBridge::gather_update(U6ObjList::Mem &s, int z, int y, int x)
 /* [U6 orig] plan 109i-40b2: the trial copy's 0x1838C - the model's window / cache refresh on the copy; its block reads,
  * write-outs and deletions give the copy's records their objects for the rest of the trial (one update per run: a block
  * it reads is not resident in m either, so its objects are in blk_objs, in file ordinal order) */
+bool U6ObjListBridge::selftest_terrain_trial(int z, int y, int x)
+{
+    if(!getenv("U6_SELFTEST") || !shadow) return false;
+    U6ObjList::Mem trial = *m;
+    trial.dat06e6 = 0; trial.move_flags = NULL;
+    trial.tile_damage = NULL; trial.tile_damage_ctx = NULL;
+    const U6ObjList::Mem *old_mem = copy_mem;
+    std::map<int, Obj *> old_overlay;
+    old_overlay.swap(copy_ov); copy_mem = &trial;
+    copy_update(trial, z, y, x);
+    copy_mem = old_mem; copy_ov.swap(old_overlay);
+    return !trial.uninit && !trial.pred_fail && !trial.hang && trial.terrain_attached
+        && trial.terrain.map.level == (z & 0xFFFF) && trial.terrain.previous_z == (z & 0xFFFF);
+}
+
 void U6ObjListBridge::copy_update(U6ObjList::Mem &s, int z, int y, int x)
 {
     size_t e0 = s.events.size();
-    s.window(*this, z, y, x);
-    s.cache_refresh(z, y, x);
+    ModelTerrainSource terrain_source(terrain_map, terrain_chunks, s);
+    s.update(*this, terrain_source, z, y, x);
     for(size_t e = e0; e < s.events.size(); e++)
     {
         const U6ObjList::Event &ev = s.events[e];
@@ -8300,7 +8358,7 @@ bool U6ObjListBridge::full_redraw()
     uint16 cx, cy;
     game->get_map_window()->u6_effect_centre(cx, cy);
     int z = m->level;
-    if(((cx - 0x10) & 0x3F8) != m->prev_cache[0] || ((cy - 0x10) & 0x3F8) != m->prev_cache[1] || z != m->prev_cache[2])
+    if(m->needs_cache_refresh(z, cy, cx, true))
         { stop("full redraw 0x39231: its 0x18146 would rebuild the cache (another origin or level) - not translated"); return false; }
     const unsigned gen = model_generation;
     uint8 *v = &view_ds[0];
@@ -8319,7 +8377,8 @@ bool U6ObjListBridge::full_redraw()
     // 0x3924A 0x18146 with the origin unchanged
     U6Layer::ww(v, 0x5E4, (uint16)((cx - ((cx - 0x10) & 0x3F8) - 5) & 0x1F));
     U6Layer::ww(v, 0x5E6, (uint16)((cy - ((cy - 0x10) & 0x3F8) - 5) & 0x1F));
-    m->cache_refresh(z, cy, cx);
+    ModelTerrainSource terrain_source(terrain_map, terrain_chunks, *m);
+    m->cache_refresh(z, cy, cx, &terrain_source); // direct 18146: no additional 17F17
     if(!m->events.empty() || model_broken())
         { stop("full redraw 0x39231: the model's 0x18146 changed the list with its origin unchanged"); return false; }
     m->dat17b0 = 0;                                      // (cache_refresh wrote 0x18361's 17B0 = 1; 0x131CA comes first)

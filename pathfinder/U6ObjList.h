@@ -19,6 +19,8 @@
 #include <map>
 #include <vector>
 
+#include "U6TerrainCache.h"
+
 namespace U6ObjList {
 
 static const int N = 0xC00;
@@ -81,6 +83,8 @@ public:
     int slots[4], win_origin, win_level;
     int coord_mask;
     int prev_cache[3];
+    U6TerrainCache::State terrain;   // process MAP/chunk state and current terrain cache, copied with Mem
+    bool terrain_attached;          // a source-free legacy refresh requires a fresh attach/refill
     int tmp_flag[0x45];
     std::map<int, std::vector<Rec8> > tmp_files;
     uint8_t scratch[0x7800];
@@ -117,6 +121,7 @@ public:
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
             memset(objw, 0, sizeof(objw)); memset(qty, 0, sizeof(qty)); for(int i = 0; i < 1600; i++) cache[i] = -1;
             bdd8 = 0; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
+            terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             it_cur = -1; it_second = 0; dat0658 = 0; it_key = 0; it_flags2 = 0; it_base = 0;
             tf1tab = tf2tab = 0; bttab = 0; level = 0; memset(astat, 0, sizeof(astat)); uninit = 0; pred_fail = 0; hang = 0; dat0656 = 0; dat065a = 0;
@@ -1231,13 +1236,24 @@ public:
         if(local_c) fix_inventory();
     }
 
-    // ---- 0x18146 (list part)
-    void cache_refresh(int z, int y, int x)
+    bool needs_cache_refresh(int z, int y, int x, bool with_terrain = false) const
     {
+        int bx = (x - 0x10) & 0x3F8, by = (y - 0x10) & 0x3F8;
+        if(bx != prev_cache[0] || by != prev_cache[1] || z != prev_cache[2]) return true;
+        return with_terrain && (!terrain_attached || bx != terrain.previous_x || by != terrain.previous_y
+            || (z & 0xFFFF) != terrain.previous_z);
+    }
+
+    // ---- 0x18146 (list part)
+    void cache_refresh(int z, int y, int x, U6TerrainCache::Source *source = 0)
+    {
+        bool refresh = needs_cache_refresh(z, y, x, source != 0);
+        terrain_attached = source != 0;
+        if(source) terrain.prepare(uint16_t(z), uint16_t(y), uint16_t(x));
         bbc8 = (x - 0x10) & 0x3F8;
         bbca = (y - 0x10) & 0x3F8;
         coord_mask = (z == 0) ? 0x3FF : 0xFF;
-        if(bbc8 != prev_cache[0] || bbca != prev_cache[1] || z != prev_cache[2])
+        if(refresh)
         {
             cache_rebuild();
             // [U6 orig] 0x181C6 / 0x18294: the re-sort runs with ds:06E6 = 0 (no movement flag 8 clearing, no 0x12F9B);
@@ -1248,14 +1264,33 @@ public:
             for(int i = 0; i < 0x100; i++)
             {
                 int u5 = (X(i) - bbc8) & coord_mask, u1 = (Y(i) - bbca) & coord_mask;
-                if(objw[i] != 0 && (flags[i] & 0x18) == 0 && Z(i) == z && u5 < 0x28 && u1 < 0x28 && cache[u1 * 0x28 + u5] != i)
+                if(objw[i] != 0 && (flags[i] & 0x18) == 0 && Z(i) == (source ? level : z) && u5 < 0x28 && u1 < 0x28 && cache[u1 * 0x28 + u5] != i)
                     relocate(i, Z(i), Y(i), X(i));
             }
             dat06e6 = k;
-            cleanup(z, bbca + 0x14, bbc8 + 0x14);
-            prev_cache[0] = bbc8; prev_cache[1] = bbca; prev_cache[2] = z;
+            U6TerrainCache::State::Origin saved = {uint16_t(bbc8), uint16_t(bbca)};
+            cleanup(source ? level : z, bbca + 0x14, bbc8 + 0x14);
+            // 1829A..182C7: saved origin, but the global layer is read after cleanup.
+            int now_z = source ? (level & 0xFFFF) : z;
+            prev_cache[0] = saved.x; prev_cache[1] = saved.y; prev_cache[2] = now_z;
+            if(source)
+            {
+                terrain.origin_x = uint16_t(bbc8); terrain.origin_y = uint16_t(bbca);
+                terrain.mask = uint16_t(coord_mask);
+                terrain.refill(*source, uint16_t(now_z), saved);
+            }
         }
         dat17b0 = 1;   // [U6 orig] 0x18361: every 0x18146 asks for a map redraw, also with the origin unchanged (plan 109i-36)
+    }
+
+    // 1838C: the helper's arguments are the incoming globals; a window callback
+    // may rewrite them. Read the current values again for MAP and for 18146.
+    void update(BlockSource &objects, U6TerrainCache::Source &source, int z, int y, int x)
+    {
+        level = z & 0xFFFF; ctr_x = x & 0xFFFF; ctr_y = y & 0xFFFF;
+        window(objects, level, ctr_y, ctr_x);
+        terrain.map.load(source, uint16_t(level), uint16_t(ctr_y), uint16_t(ctr_x));
+        cache_refresh(level, ctr_y, ctr_x, &source);
     }
 
     int chain(std::vector<int> &out) const

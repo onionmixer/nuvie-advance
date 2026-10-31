@@ -3877,6 +3877,32 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,g->get_player()->get_actor()->get_z());
         return 3;
     }
+    else if(!strcmp(op,"word-terrain-trial")) { // §106: the production copied-model update, then discard
+        lua_pushboolean(L,b->selftest_terrain_trial(luaL_checkinteger(L,2),luaL_checkinteger(L,3),luaL_checkinteger(L,4)));
+        return 1;
+    }
+    else if(!strcmp(op,"word-terrain-state")) { // §106: read-only state after the real update/load path
+        if(!b->active()) return 0;
+        const U6TerrainCache::State &t=b->model().terrain;
+        lua_newtable(L);
+        lua_pushlstring(L,(const char *)t.map.table,sizeof(t.map.table)); lua_setfield(L,-2,"raw");
+        lua_pushlstring(L,(const char *)t.tiles,sizeof(t.tiles)); lua_setfield(L,-2,"tiles");
+        lua_pushlstring(L,(const char *)t.chunks,sizeof(t.chunks)); lua_setfield(L,-2,"chunks");
+        uint32 meta[]={t.map.level,t.map.slots[0],t.map.slots[1],t.map.slots[2],t.map.slots[3],
+            t.origin_x,t.origin_y,t.mask,t.offset_x,t.offset_y,t.previous_x,t.previous_y,t.previous_z,
+            t.chunks_cursor,t.chunks_open?1u:0u,b->model().terrain_attached?1u:0u,
+            uint32(t.map.revision),uint32(t.map.revision>>32)};
+        lua_newtable(L);
+        for(unsigned i=0;i<sizeof(meta)/sizeof(meta[0]);++i) { lua_pushinteger(L,meta[i]); lua_rawseti(L,-2,i+1); }
+        lua_setfield(L,-2,"meta");
+        lua_newtable(L);
+        for(unsigned i=0;i<16;++i) { lua_pushinteger(L,t.ids[i]); lua_rawseti(L,-2,i+1); }
+        lua_setfield(L,-2,"ids");
+        lua_newtable(L);
+        for(unsigned i=0;i<16;++i) { lua_pushinteger(L,t.ranks[i]); lua_rawseti(L,-2,i+1); }
+        lua_setfield(L,-2,"ranks");
+        return 1;
+    }
     else if(!strcmp(op,"word-map")) { // plan 109i-42 §93: the word-layer provider, without changing the live centre
         Map *map=g->get_game_map(); const uint8 *p=map->u6_word_map(0xFFFF);
         if(p) lua_pushlstring(L,(const char *)p,256*256); else lua_pushnil(L);

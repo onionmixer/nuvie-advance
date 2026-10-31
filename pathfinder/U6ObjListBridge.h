@@ -259,6 +259,7 @@ public:
     int gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int f17b2, int f17b4, int leader, const uint8_t *mf, bool *fail,
                         bool *danger = NULL);
     bool gather_update(U6ObjList::Mem &s, int z, int y, int x);
+    bool selftest_terrain_trial(int z, int y, int x); // U6_SELFTEST only: production copy_update on a discarded Mem
     void copy_update(U6ObjList::Mem &s, int z, int y, int x);   // plan 109i-40b2 (see square_loaded_in)
     // [U6 orig] plan 109i-40d1: a block read cut short by the full pool (0x1C0A8) leaves the rest of the block out of the
     // original's memory: nuvie drops those objects - before its own window marks the block resident (window_truncation,
@@ -466,6 +467,7 @@ private:
     bool capture_on, shadow;
     int cur_blk;
     std::string reason;
+    std::vector<uint8> terrain_map, terrain_chunks; // read-only sources; each Mem owns its cursor
     std::vector<uint8> tf, bt_raw;
     std::vector<uint8> view_ds, view_far;   // plan 109i-29a: the view caches' DS image and the far tables (process lifetime)
     uint8 view_light = 7;                   // ds:2C55 (signed light level; 29b computes it, 29c loads / saves it)
