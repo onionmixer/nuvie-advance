@@ -3434,6 +3434,18 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"display")) g->update_once_display();
     else if(!strcmp(op,"sound-update")) g->get_sound_manager()->update();
     else if(!strcmp(op,"call-actor-update")) { lua_pushboolean(L,g->get_script()->call_actor_update_all()); return 1; }
+    else if(!strcmp(op,"word-event-step")) { // §102: real Event entry and pending actor turn, including checked cancellation
+        Event *ev=g->get_event(); Player *p=g->get_player();
+        if(ev->get_mode()!=MOVE_MODE || g->user_paused()) return luaL_error(L,"word Event fixture is not ready");
+        uint32 before=g->get_clock()->get_turn();
+        SDL_Delay(p->get_walk_delay()+1);
+        bool accepted=ev->move((sint16)luaL_checkinteger(L,2),(sint16)luaL_checkinteger(L,3));
+        g->get_actor_manager()->moveActors();
+        g->get_actor_manager()->moveActors(); // a cancelled turn must now wait, rather than rerun the selector
+        lua_pushboolean(L,accepted);lua_pushboolean(L,p->get_u6_walk_blocked());
+        lua_pushinteger(L,before);lua_pushinteger(L,g->get_clock()->get_turn());
+        lua_pushboolean(L,g->user_paused());return 5;
+    }
     else if(!strcmp(op,"move-actors")) { g->get_actor_manager()->startActors(); g->get_actor_manager()->moveActors(); }
     else if(!strcmp(op,"toggle-combat")) { lua_pushboolean(L,g->get_event()->toggle_combat()); return 1; } // plan 109i-41a-1b-2: the 'C' command's body
     else if(!strcmp(op,"walk-pause-start"))
@@ -7804,7 +7816,7 @@ static int nscript_u6_look_weight(lua_State *L)
 /***
 [U6 orig] plan 109i-35: the centre ds:2C56/2C58 (the selected actor, the telescope's view or the Wizard Eye's)
 @function u6_view_centre
-@treturn int x, y
+@treturn int x, y, z (original full word layer)
 @within mapwindow
  */
 /* u6_view_centre_state(): whether the original centre holds an explicit value, then the centre (plan 109i-41a: the
@@ -7822,9 +7834,12 @@ static int nscript_u6_view_centre_state(lua_State *L)
 static int nscript_u6_view_centre(lua_State *L)
 {
 	uint16 x, y;
-	Game::get_game()->get_map_window()->u6_effect_centre(x, y);
+	Game *g=Game::get_game();
+	g->get_map_window()->u6_effect_centre(x, y);
+	U6ObjListBridge *b=U6ObjListBridge::get();
+	uint16 z=b->active() ? (uint16)b->model().level : g->get_player()->get_actor()->get_z();
 	lua_pushinteger(L, x); lua_pushinteger(L, y);
-	return 2;
+	lua_pushinteger(L,z);return 3;
 }
 
 /***

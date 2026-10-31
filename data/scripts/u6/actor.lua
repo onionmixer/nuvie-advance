@@ -1849,21 +1849,22 @@ function actor_update_all()
 
    local actor
    local selected_actor
+   -- 2ABC3 fixes the coordinate mask once, after the prefix; the global layer itself is read each scan.
+   local _, _, initial_level = u6_view_centre()
+   local win_w = initial_level == 0 and 1024 or 256
    repeat
       selected_actor = nil
       local di = 0
       local dex_6 = 1
       repeat
-         local player_loc = player_get_location()
          -- [U6 orig] 0x2ABE2/0x2ABEE (plan 109i-41a-2a): the window origin is (ds:2C56/2C58 - 16) & 0x3F8 - the centre,
          -- [U6 orig] not the selected actor; 0x2ACBA..0x2ACE2 then take ((X - origin) & mask) > 0x27 as outside (mask 0xFF
          -- [U6 orig] underground, 0x3FF on the surface, 0x2ABC3): a one-sided window 0..39 from the origin
-         local cx, cy = u6_view_centre()
+         local cx, cy, player_z = u6_view_centre()
          local var_C = (cx - 16) % 1024
          var_C = var_C - var_C % 8
          local var_A = (cy - 16) % 1024
          var_A = var_A - var_A % 8
-         local win_w = player_loc.z == 0 and 1024 or 256
          
          -- [U6 orig] actor_update_all 0x2AB7A:37-45: for every party slot 1.., if that member's worktype is
          -- [U6 orig] FOLLOW (1) and its mpts < 1, the slot-0 member's mpts are set to 0 - the leader waits for
@@ -1881,7 +1882,6 @@ function actor_update_all()
             end
          end
          
-         local player_z = player_loc.z
          for i=0,0xff do
             local actor = Actor.get(i)
             if actor.obj_n ~= 0 and actor.z == player_z and actor.mpts > 0 and actor.paralyzed == false and actor.asleep == false and actor.wt ~= WT_NOTHING and actor.alive == true then
