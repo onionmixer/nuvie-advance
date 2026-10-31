@@ -630,7 +630,7 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
           u6_step_generation = U6ObjListBridge::get()->generation();
           moved = u6_step_commit(rel_x, rel_y, u6_step_dir, dx, dy, z);
           if(!u6_step_intact()) return; // active refusal never falls back
-          if(!moved || (actor->get_x() == dx && actor->get_y() == dy))
+          if(!moved || (!u6_original_cost && actor->get_x() == dx && actor->get_y() == dy))
             map_window->u6_centre_override(false); // the selected actor's square (on success it is the destination)
           if(!moved)
           {
@@ -699,7 +699,7 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 			sint8 d = (u6_step_dir >= 0) ? u6_step_dir : get_original_dir_code(get_direction_code(rel_x, rel_y));
 			U6ObjListBridge::get()->selftest_player_phase("facing-before");
 			actor->set_u6_move_dir(d);
-			static_cast<U6Actor *>(actor)->u6_face(d, true);
+			static_cast<U6Actor *>(actor)->u6_face(d, true, u6_original_cost);
 			U6ObjListBridge::get()->selftest_player_phase("facing-after");
 			if(!u6_step_intact()) return;
 		}
@@ -788,6 +788,15 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
       U6ObjListBridge::get()->selftest_player_phase("handler-before");
       static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_step_handler(actor);
       U6ObjListBridge::get()->selftest_player_phase("handler-after");
+      if(!u6_step_intact()) return;
+    }
+
+    if(u6_original_cost)
+    {
+      // 27D0D..27D61 never recentres after facing's possible head relocation.
+      uint16 cx, cy;
+      map_window->u6_effect_centre(cx, cy);
+      if(cx == actor->get_x() && cy == actor->get_y()) map_window->u6_centre_override(false);
     }
 
     // update world around player

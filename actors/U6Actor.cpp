@@ -569,7 +569,7 @@ void U6Actor::u6_walk_frame_from_frame()
  * keeps its frame, only nuvie's direction is resolved for the Lua that reads it); a seated frame (people, & 3 == 3,
  * only made on a chair / throne) stops the idle animation as sit_on_chair does. Without the shadow: the old rule where
  * the original changes something. */
-void U6Actor::u6_face(sint8 dir8, bool stepped)
+void U6Actor::u6_face(sint8 dir8, bool stepped, bool player_commit)
 {
  static const sint8 dx8[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy8[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };   // ds:1A2 / ds:1AA
  if(dir8 < 0 || dir8 > 7)
@@ -577,18 +577,19 @@ void U6Actor::u6_face(sint8 dir8, bool stepped)
  int f = 0, mf = 0, shake = 0;
  U6ObjListBridge *bridge = U6ObjListBridge::get();
  bool was_active = bridge->active(); // U6Actor::move left the cyclops' shake to the facing
- if(bridge->actor_face(this, dir8, stepped, &f, &mf, &shake) == 0)
+ unsigned generation = bridge->generation();
+ if(bridge->actor_face(this, dir8, stepped, &f, &mf, &shake, player_commit) == 0)
  {
+   if(was_active) return; // an active refusal/reset cannot run the legacy facing on a changed actor
    // the old rule only where the original facing changes something (plan 102b): a type without an original branch
    // keeps its frame (nuvie's direction is resolved for the Lua), two-tile creatures and the ship turn only after a step
    if(u6_face_direction(obj_n, frame_n) < 0 && obj_n != 0x164)
      direction = (uint8)U6Facing::Facing::resolve(direction, dir8);
    else if(stepped || (obj_n < 0x1AA && obj_n != 0x19C))
      Actor::set_direction(dx8[dir8], dy8[dir8]);
-   if(was_active && stepped && actor_type->base_obj_n == OBJ_U6_CYCLOPS)
-     u6_cyclops_shake(); // the step's old shake, which U6Actor::move left out (the shadow stopped in the facing)
    return;
  }
+ if(generation != bridge->generation() || (was_active && !bridge->active())) return;
  movement_flags = (uint8)mf;
  int d = u6_take_frame(f);
  if(d >= 0 && d < 4)
@@ -927,6 +928,7 @@ void U6Actor::face_location(uint16 lx, uint16 ly)
 
 void U6Actor::clear()
 {
+ U6ObjListBridge::get()->note_actor_lifetime(id_n);
  if(has_surrounding_objs())
   {
    remove_surrounding_objs_from_map();
@@ -959,7 +961,7 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
  if(ret)
    {
     bool shadowed = bridge->active();
-    bridge->actor_moved(this, u6_door_step);
+    bridge->actor_moved(this, u6_door_step, (flags & ACTOR_U6_RELOCATE) != 0);
     if(generation != bridge->generation() || (active && !bridge->active())) return ret;
     // Preserve 109b's pending door/facing order; a refused active relocation never falls through to native doors.
     if(u6_door_step && shadowed && !bridge->door_stepped())
@@ -977,7 +979,12 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
     else if(bridge->active() && bridge->moved_step_actor() == (int)id_n)
       {
        if(flags & ACTOR_U6_RELOCATE) bridge->selftest_player_phase("hazard-before");
-       if(!bridge->step_hazard(this)) return ret;
+       if(!bridge->step_hazard(this))
+       {
+        if((flags & ACTOR_U6_RELOCATE) && generation == bridge->generation() && bridge->active())
+          bridge->hook_unsupported("Player step damage refused");
+        return ret;
+       }
        if(flags & ACTOR_U6_RELOCATE) bridge->selftest_player_phase("hazard-after");
       }
     else if(!Game::get_game()->get_script()->call_actor_map_dmg(this, get_location())) return ret;
@@ -2764,6 +2771,7 @@ void U6Actor::u6_drop_bodies()
 
 bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
 {
+    U6ObjListBridge::get()->note_actor_lifetime(id_n);
     if(refused) *refused = false;
     if(keep_wt) *keep_wt = false;
     U6ObjListBridge *bridge = U6ObjListBridge::get();

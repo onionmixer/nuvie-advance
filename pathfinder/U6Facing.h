@@ -17,6 +17,9 @@ struct Callbacks
     virtual ~Callbacks() {}
     virtual int map_tile(int x, int y, int z) = 0;   // 0x18C09: the map tile number at (x, y, z)
     virtual int random(int a, int b) = 0;           // 0x3B8F9(a, b): unsigned min(a, b)..max(a, b)
+    // The Player host commits 1B578's native damage before face writes its final frame.
+    // Other callers retain their explicit Mem hooks and the original relocation result.
+    virtual int relocate(U6ObjList::Mem &m, int r, int z, int y, int x) { return m.relocate(r, z, y, x); }
 };
 
 struct State
@@ -221,7 +224,7 @@ public:
                 {
                     if(frame(p) & 8) set_frame(p, (si & 7) + 8);
                     else set_frame(p, (si & 7) ^ 4);
-                    m.relocate(p, s.cz, (m.Y(a) - dy(di * 2)) & 0xFFFF, (m.X(a) - dx(di * 2)) & 0xFFFF);
+                    s.cb->relocate(m, p, s.cz, (m.Y(a) - dy(di * 2)) & 0xFFFF, (m.X(a) - dx(di * 2)) & 0xFFFF);
                 }
             }
             set_frame(a, si);
@@ -238,7 +241,7 @@ public:
                 if(c >= 0x100 && num(c) == 0x19C && frame(c) < 8 && (f1(tile(c)) & DS_17DE[d2 >> 1]))
                 {
                     set_frame(c, si - ((U6FACING_MUT == 4) ? 7 : 8));
-                    m.relocate(c, s.cz, (y + dy(di * 2)) & 0xFFFF, (x + dx(di * 2)) & 0xFFFF);
+                    s.cb->relocate(m, c, s.cz, (y + dy(di * 2)) & 0xFFFF, (x + dx(di * 2)) & 0xFFFF);
                     break;
                 }
                 c = m.next_at();
@@ -249,7 +252,7 @@ public:
                 if(c >= 0x100 && num(c) == 0x19C && frame(c) > 15 && (f1(tile(c)) & DS_17DE[(d2 >> 1) ^ 2]))
                 {
                     set_frame(c, si + 8);
-                    m.relocate(c, s.cz, (y - dy(di * 2)) & 0xFFFF, (x - dx(di * 2)) & 0xFFFF);
+                    s.cb->relocate(m, c, s.cz, (y - dy(di * 2)) & 0xFFFF, (x - dx(di * 2)) & 0xFFFF);
                     break;
                 }
                 c = m.next_at();

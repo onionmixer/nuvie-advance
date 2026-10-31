@@ -54,6 +54,7 @@
 #include <algorithm>
 #include <list>
 #include <memory>
+#include <functional>
 
 U6ObjListBridge *U6ObjListBridge::get()
 {
@@ -279,7 +280,7 @@ void U6ObjListBridge::selftest_player_phase(const char *phase)
         if(f) { fwrite(&bytes[0],1,bytes.size(),f); fclose(f); }
     }
     const char *fault=getenv("U6_PLAYER_FAULT");
-    bool boundary=!strcmp(phase,"update-after") || !strcmp(phase,"restore-after");
+    bool boundary=!strcmp(phase,"update-after") || !strcmp(phase,"restore-after") || !strcmp(phase,"facing-hazard-after");
     if(!fired && shadow && boundary && fault && std::string(fault)==std::string(phase)+":stop") {
         fired=true; fprintf(stderr,"U6PLAYER FAULT %s stop\n",phase); stop("selftest Player boundary stop");
     } else if(!fired && shadow && boundary && fault && std::string(fault)==std::string(phase)+":reset") {
@@ -752,6 +753,7 @@ static int u6_qword(Obj *o) { return o->obj_n == 0x58 ? (o->qty & 0xFFFF) : ((o-
 /* [U6 orig] 0x363E9: 0x1AA00 takes the head of the actor free chain - nuvie's number must be the same */
 void U6ObjListBridge::construct_begin(Actor *a, bool from_egg)
 {
+    note_actor_lifetime(a->get_actor_num());
     if(!shadow)
         return;
     if(con_actor)
@@ -945,7 +947,7 @@ void U6ObjListBridge::door_flush()
     door_apply(a, 0);
 }
 
-void U6ObjListBridge::actor_moved(Actor *a, bool door_step)
+void U6ObjListBridge::actor_moved(Actor *a, bool door_step, bool player_commit)
 {
     door_done = false;
     moved_step = -1;
@@ -980,10 +982,33 @@ void U6ObjListBridge::actor_moved(Actor *a, bool door_step)
         if(z != m->Z(0) || dx > 1 || dy > 1)
             { vehicle_untranslated("the vehicle actor jumped while aboard (0x18668 aboard; plan 107d)"); return; }
     }
-    m->objw[id] = u6_objw_actor(a);
     std::list<Obj *> *l = a->get_surrounding_obj_list();
     std::vector<Obj *> bodies;
     if(l) bodies.assign(l->begin(), l->end());
+    if(player_commit)
+    {
+        std::set<Obj *> seen;
+        std::set<int> records;
+        ActorManager *am = Game::get_game()->get_actor_manager();
+        for(size_t i = 0; i < bodies.size(); ++i)
+        {
+            Obj *o = bodies[i];
+            if(!o || destroyed_bound.count(o))
+                { stop("Player relocation: a body is missing or destroyed"); return; }
+            int r = obj_record(o);
+            if(r < 0x100 || r >= U6ObjList::N || rec_obj[r] != o || !seen.insert(o).second || !records.insert(r).second
+               || !o->is_actor_obj() || !o->is_on_map() || (m->flags[r] & 0x18) || (m->objw[r] & 0x3FF) != o->obj_n)
+                { stop("Player relocation: invalid or duplicate body ownership"); return; }
+            for(int k = 0; k < 0x100; ++k)
+            {
+                Actor *other = am->get_actor((uint8)k);
+                std::list<Obj *> *parts = other && other != a ? other->get_surrounding_obj_list() : NULL;
+                if(parts && std::find(parts->begin(), parts->end(), o) != parts->end())
+                    { stop("Player relocation: another actor owns a body"); return; }
+            }
+        }
+    }
+    m->objw[id] = u6_objw_actor(a);
     std::vector<int> recs;
     for(size_t i = 0; i < bodies.size(); i++)
     {
@@ -1039,6 +1064,23 @@ void U6ObjListBridge::actor_moved(Actor *a, bool door_step)
             int sw = -1;
             for(size_t j = 0; j < recs.size(); j++)
                 if(m->X(recs[j]) == bodies[i]->x && m->Y(recs[j]) == bodies[i]->y && m->Z(recs[j]) == bodies[i]->z) sw = recs[j];
+            if(sw < 0 && player_commit)
+            {
+                // 1A62D can miss a rear across the map seam. Keep that same bound object at the
+                // record's actual position; do not invent a second structural relocation or rear.
+                Obj *o = bodies[i];
+                if(r < 0x100 || r >= U6ObjList::N || rec_obj[r] != o || !o->is_actor_obj() || !o->is_on_map()
+                   || (m->flags[r] & 0x18) || (m->objw[r] & 0x3FF) != o->obj_n)
+                    { stop("Player relocation: the displaced body is not a bound map body"); return; }
+                unsigned gen = model_generation;
+                txn_begin(U6OL_MOVE, a);
+                bool placed = Game::get_game()->get_obj_manager()->move(o, m->X(r), m->Y(r), m->Z(r));
+                if(gen != model_generation) return;
+                txn_end();
+                if(!shadow) return;
+                if(!placed) { stop("Player relocation: could not place the bound body"); return; }
+                continue;
+            }
             if(sw < 0) { stop("a body object is not where the model moved its record"); return; }
             Obj *other = rec_obj[sw];
             bind(sw, bodies[i]);
@@ -2579,6 +2621,15 @@ struct FaceCallbacks : public U6Facing::Callbacks
     explicit FaceCallbacks(U6ObjList::Mem &s) : mem(s) {}
     int map_tile(int x, int y, int z) { return U6ObjListBridge::get()->terrain_tile(mem, z, y, x); }
     int random(int a, int b) { return rng.random(a, b); }
+};
+
+// No callback is installed in Mem: a hit may replace its contents while face is suspended.
+struct PlayerFaceAbort {};
+struct PlayerFaceCallbacks : public FaceCallbacks
+{
+    std::function<int(U6ObjList::Mem &, int, int, int, int)> move;
+    explicit PlayerFaceCallbacks(U6ObjList::Mem &s) : FaceCallbacks(s) {}
+    int relocate(U6ObjList::Mem &s, int r, int z, int y, int x) { return move(s, r, z, y, x); }
 };
 }
 
@@ -7494,7 +7545,7 @@ static bool u6ol_in_list(std::list<Obj *> *l, Obj *o)
  * ds:17A3 = stepped. Only changes to this actor's word and its own body objects are applied: the actor itself moved
  * (no other half: the original moves the head), another actor's record taken as a body part (0x19613 / 0x1A5B1 do not
  * skip actor records) or a record bound to another actor's body stop the shadow before anything is changed. */
-int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame, int *move_flags, int *shake)
+int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame, int *move_flags, int *shake, bool player_commit)
 {
     face_touched.clear();
     *shake = 0;
@@ -7512,7 +7563,8 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
     sync_payload();
     if((m->objw[a] & 0x3FF) == 0x1AF)
     {
-        rear_adopt(actor, rear_other_part(a));             // plan 109i-42 §70: 0x263D4's 0x19613 picks the back
+        int rear = rear_other_part(a);
+        if(!player_commit || rear != a) rear_adopt(actor, rear); // a seam miss retains the existing owned rear
         if(!shadow)
             return 0;
     }
@@ -7539,7 +7591,143 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
     s.ol = m; s.tf1 = &tf[0]; s.tf2 = &tf[0x800]; s.base = &basetile[0]; s.move_flags = mf; s.status = status;
     s.f17a3 = &f17a3; s.f033c = &f033c; s.cz = m->level; s.cb = &cb; s.uninit = 0;
     size_t ev0 = m->events.size();
-    U6Facing::Facing(s).face(dir8 & 0xFFFF, a);
+    if(player_commit && stepped && (m->objw[a] & 0x3FF) >= 0x1AA)
+    {
+        // 26848..26891 may pick the head even though a native rear still exists. The
+        // relocation's damage belongs here, before set_frame(a, si), not after face.
+        if(!txns.empty() || m->dat06e6 || m->move_flags || m->tile_damage || m->tile_damage_ctx
+           || gd_fn || gd_pre || gd_ctx)
+            { stop("Player facing: another operation owns relocation callbacks"); return 0; }
+        const unsigned gen = model_generation;
+        U6ObjList::Mem *const live = m;
+        const unsigned long long life = actor_lifetimes[a];
+        std::map<int, Obj *> own;
+        if(l) for(std::list<Obj *>::iterator it = l->begin(); it != l->end(); ++it)
+        {
+            int r = obj_record(*it);
+            if(r < 0x100 || r >= U6ObjList::N || own.count(r))
+                { stop("Player facing: invalid or duplicate body binding"); return 0; }
+            own[r] = *it;
+        }
+        auto owned = [&](int r) -> bool {
+            std::map<int, Obj *>::const_iterator it = own.find(r);
+            if(it == own.end() || !it->second || destroyed_bound.count(it->second)
+               || rec_obj[r] != it->second || obj_record(it->second) != r) return false;
+            Obj *o = it->second;
+            if(!o->is_actor_obj() || !o->is_on_map() || !u6ol_in_list(actor->get_surrounding_obj_list(), o)) return false;
+            for(int i = 0; i < 0x100; ++i)
+            {
+                Actor *other = am->get_actor((uint8)i);
+                if(i != a && other && u6ol_in_list(other->get_surrounding_obj_list(), o)) return false;
+            }
+            return (m->flags[r] & 0x18) == 0 && (m->objw[r] & 0x3FF) == o->obj_n;
+        };
+        for(std::map<int, Obj *>::const_iterator it = own.begin(); it != own.end(); ++it)
+            if(!owned(it->first)) { stop("Player facing: a body is not exclusively owned"); return 0; }
+        std::unique_ptr<U6ObjList::Mem> base(new U6ObjList::Mem(*m));
+        auto changes_ok = [&](const U6ObjList::Mem &now) -> bool {
+            if(now.pred_fail || now.ub_events || now.uninit || now.hang || now.events.size() != base->events.size()) return false;
+            for(int r = 0; r < U6ObjList::N; ++r)
+            {
+                if(now.qty[r] != base->qty[r] || now.flags[r] != base->flags[r]) return false;
+                if(now.objw[r] == base->objw[r] && !memcmp(now.pos + 3*r, base->pos + 3*r, 3)) continue;
+                if(r != a && !owned(r)) return false;
+                if((now.objw[r] & 0x3FF) != (base->objw[r] & 0x3FF)) return false;
+            }
+            return true; // predecessor links may change when an owned record is removed/reinserted
+        };
+        auto abort = [&](const char *why) { stop(why); throw PlayerFaceAbort(); };
+        // Preflight has its own Mem, MF and terrain host. No live RNG occurs for this
+        // stepped >=1AA branch. Validate every direct target, including foreign no-ops.
+        std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(*m));
+        trial->dat06e6 = 0; trial->move_flags = NULL; trial->tile_damage = NULL; trial->tile_damage_ctx = NULL;
+        uint8 tmf[0x100]; memcpy(tmf, mf, sizeof(tmf));
+        uint16_t ts17 = f17a3; uint8_t ts33 = 0;
+        PlayerFaceCallbacks tcb(*trial);
+        tcb.move = [&](U6ObjList::Mem &mem, int r, int z, int y, int x) -> int {
+            if(r != a && !owned(r)) abort("Player facing: the original picked a foreign body record");
+            return mem.relocate(r, z, y, x);
+        };
+        U6Facing::State ts = s;
+        ts.ol = trial.get(); ts.move_flags = tmf; ts.f17a3 = &ts17; ts.f033c = &ts33; ts.cb = &tcb;
+        try { U6Facing::Facing(ts).face(dir8 & 0xFFFF, a); }
+        catch(const PlayerFaceAbort &) { return 0; }
+        if(ts.uninit || !changes_ok(*trial))
+            { stop("Player facing: preflight changes records outside the actor and its bodies"); return 0; }
+        PlayerFaceCallbacks pcb(*m);
+        pcb.move = [&](U6ObjList::Mem &mem, int r, int z, int y, int x) -> int {
+            if(r != a && !owned(r)) abort("Player facing: the original picked a foreign body record");
+            int ret = mem.relocate(r, z, y, x);
+            if(!changes_ok(mem)) abort("Player facing: invalid relocation prefix");
+            if(r != a || ret < 0) return ret; // original face writes its final frame even after an ordinary refusal
+            if(!step_damage_suppressed()) mf[a] &= 0xF7;
+            // Apply the exact temporary word/position and all own body deltas first.
+            // ObjManager::move only updates native lists; it must not replay Mem::relocate.
+            txn_begin(U6OL_FACE, actor);
+            bool placed = true;
+            for(std::map<int, Obj *>::const_iterator it = own.begin(); it != own.end(); ++it)
+            {
+                int q = it->first; Obj *o = it->second;
+                o->frame_n = m->objw[q] >> 10;
+                if(o->x != m->X(q) || o->y != m->Y(q) || o->z != m->Z(q))
+                    placed = Game::get_game()->get_obj_manager()->move(o, m->X(q), m->Y(q), m->Z(q)) && placed;
+            }
+            if(gen != model_generation) throw PlayerFaceAbort();
+            txn_end();
+            if(!shadow || !placed) abort("Player facing: could not place the relocation prefix");
+            actor->u6_place(m->X(a), m->Y(a), m->Z(a));
+            static_cast<U6Actor *>(actor)->u6_take_frame(m->objw[a] >> 10);
+            actor->set_movement_flags(mf[a]);
+            const int px = m->X(a), py = m->Y(a), pz = m->Z(a), type = m->objw[a] & 0x3FF;
+            if(!step_damage_suppressed())
+            {
+                selftest_player_phase("facing-hazard-before");
+                int rec, tile;
+                int k = search_hazard(a, &rec, &tile); // current temporary word; no first-step or mounting gate
+                bool ok = !k || hazard_apply(actor, k, rec, tile);
+                selftest_player_phase("facing-hazard-after");
+                // Throw only after Lua returned. Nothing may resume Facing with stale slot/stack hooks.
+                if(gen != model_generation || m != live) throw PlayerFaceAbort(); // leave a new game's shadow alone
+                if(!ok || !shadow) abort("Player facing: damage refused");
+            }
+            Actor *fresh = am->get_actor((uint8)a);
+            if(fresh != actor || actor_lifetimes[a] != life || !fresh->is_alive()
+               || Game::get_game()->get_player()->get_actor() != fresh || fresh->get_obj_n() != type
+               || m->objw[a] == 0 || (m->objw[a] & 0x3FF) != type || (m->flags[a] & 0x18)
+               || m->X(a) != px || m->Y(a) != py || m->Z(a) != pz
+               || fresh->get_x() != px || fresh->get_y() != py || fresh->get_z() != pz)
+                abort("Player facing: damage changed the selected actor's lifetime or placement (not translated)");
+            std::list<Obj *> *parts = fresh->get_surrounding_obj_list();
+            if((parts ? parts->size() : 0) != own.size()) abort("Player facing: damage changed body ownership");
+            for(std::map<int, Obj *>::const_iterator it = own.begin(); it != own.end(); ++it)
+            {
+                int q = it->first;
+                if(!owned(q) || u6_objw(it->second) != m->objw[q] || it->second->x != m->X(q)
+                   || it->second->y != m->Y(q) || it->second->z != m->Z(q))
+                    abort("Player facing: damage left a stale body binding");
+            }
+            if(model_broken() || m->dat06e6 || m->move_flags || m->tile_damage || m->tile_damage_ctx)
+                abort("Player facing: damage left an invalid model or relocation hook");
+            // Damage legitimately writes records and MF. The validated prefix was committed
+            // before the hit; only now establish the baseline for face's remaining frame write.
+            for(int i = 0; i < 0x100; ++i)
+            {
+                Actor *other = am->get_actor((uint8)i);
+                status[i] = other ? other->get_status_flags() : 0;
+                mf[i] = other ? other->get_movement_flags() : 0;
+            }
+            memcpy(mf0, mf, sizeof(mf));
+            w0.assign(m->objw, m->objw + U6ObjList::N);
+            p0.assign(m->pos, m->pos + 3 * U6ObjList::N);
+            ev0 = m->events.size(); *base = *m;
+            return ret;
+        };
+        s.cb = &pcb;
+        try { U6Facing::Facing(s).face(dir8 & 0xFFFF, a); }
+        catch(const PlayerFaceAbort &) { return 0; }
+        s.cb = &cb;
+    }
+    else U6Facing::Facing(s).face(dir8 & 0xFFFF, a);
     if(model_broken() || s.uninit)
         { stop("facing: undefined behaviour in the model"); return 0; }
     if(m->events.size() != ev0)

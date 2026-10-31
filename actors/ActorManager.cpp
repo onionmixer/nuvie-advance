@@ -1036,6 +1036,7 @@ bool ActorManager::u6_discard_dismount_horse(Actor *a)
  for(int i=0; i<ACTOR_MAX_READIED_OBJECTS; ++i)
    if(a->inventory_get_readied_object(i)) return false;
  U6ObjListBridge::get()->hook_actor_free();
+ U6ObjListBridge::get()->note_actor_lifetime(a->id_n);
  u6_temp_free.remove(a->id_n);
  u6_temp_free.push_front(a->id_n);
  a->obj_n = 0;
@@ -1054,6 +1055,7 @@ bool ActorManager::u6_release_look_actor(Actor *a)
  for(int i=0; i<ACTOR_MAX_READIED_OBJECTS; ++i)
    if(a->inventory_get_readied_object(i)) return false;
  U6ObjListBridge::get()->hook_actor_free();
+ U6ObjListBridge::get()->note_actor_lifetime(a->id_n);
  u6_temp_free.push_front(a->id_n); // original deletion can free a fixed actor or record 0 too
  a->obj_n = 0; a->frame_n = 0;
  a->hide();

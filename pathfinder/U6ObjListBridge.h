@@ -134,6 +134,8 @@ public:
     void selftest_idle_query(std::vector<uint32> &out) const; // U6_SELFTEST only, numeric iterator state
     void selftest_idle_query_seed(int x, int y); // a real unrelated map query, to expose leaked preflight queries
     unsigned generation() const { return model_generation; }
+    // A slot's Actor pointer can survive death, release and reallocation within one model generation.
+    void note_actor_lifetime(int a) { if(a >= 0 && a < 0x100) ++actor_lifetimes[a]; }
     void effect_begin() { ++effect_depth; }
     void effect_end() { if(effect_depth) --effect_depth; }
     // can_move_to items for (x, y, z) in the original list order (map_objects_first_at / next_at 0x19C1A/0x199FF):
@@ -188,7 +190,7 @@ public:
     void construct_begin(Actor *a, bool from_egg);
     void construct_end(Actor *a);
     // actor relocation (U6Actor::move succeeded = 0x1B26F)
-    void actor_moved(Actor *a, bool door_step = false);
+    void actor_moved(Actor *a, bool door_step = false, bool player_commit = false);
     // [U6 orig] plan 109b: door_step - a step nuvie's U6Actor::move gives the door helper (not forced, same level, one
     // square): 0x27D71(a, 1) on the old square before the relocation, 0x27D71(a, 0) after the facing (actor_face, or
     // the next bridge call). door_stepped(): the step's door work was taken by the bridge (else the engine's helper)
@@ -245,7 +247,7 @@ public:
     // [U6 orig] plan 102a: the facing 0x263D4 (pathfinder/U6Facing.h) decided on the model. 0: not handled (nothing changed,
     // the caller keeps its old rule); 1: decided - the body objects are moved / re-framed here and *frame / *move_flags are
     // the actor's new values, which the caller sets before actor_face_check (also when the shadow stopped meanwhile)
-    int actor_face(Actor *a, int dir8, bool stepped, int *frame, int *move_flags, int *shake);   // shake: ds:033C
+    int actor_face(Actor *a, int dir8, bool stepped, int *frame, int *move_flags, int *shake, bool player_commit = false);   // shake: ds:033C
     void actor_face_check(Actor *a);
     // [U6 orig] plan 102c: one idle animation call 0x12023 (pathfinder/U6Idle.h) around (cx, cy) on the model; the
     // changed words / movement flags are put on nuvie's actors and their own body objects. false: no shadow (the caller
@@ -471,6 +473,7 @@ private:
     int inactive_pending; // active model is authoritative; retained when the model stops or is reset
     uint16 idle_counter, idle_enable; // ds:0338/033E survive model replacement
     bool capture_on, shadow;
+    unsigned long long actor_lifetimes[0x100] = {};
     int cur_blk;
     std::string reason;
     std::vector<uint8> terrain_map, terrain_chunks; // read-only sources; each Mem owns its cursor
