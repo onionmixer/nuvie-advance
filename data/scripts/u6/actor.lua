@@ -2450,8 +2450,9 @@ function caught_by_guard(actor)
    
    if var_6 == "Y" then
       print("es\n\nThe guard strikes thee unconscious!\n\nThou dost awaken to...\n")
-      -- [U6 orig] sub_2ACA1 = ours 0x39231 (Ghidra FUN_3789_09a1, 0x24 bytes). Not yet analysed.
-      --sub_2ACA1()
+      -- [U6 orig] sub_2ACA1 = ours 0x39231 (Ghidra FUN_3789_09a1, 0x24 bytes): the full redraw - 0x391CC, 17B0 = 0,
+      -- [U6 orig] 2A48 = 1, 0x1297E(1), 0x18146, 0x18F86 (with the shadow list; plan 109i-42 §81)
+      u6_full_redraw(false)
       
       fade_out()
       
@@ -4002,6 +4003,9 @@ local function avatar_death_body()
 	end
 	print("\nAn unending darkness engulfs thee...\n\n")
 	play_sfx(SFX_AVATAR_DEATH, true)
+	-- [U6 orig] 0x2A8B0 ds:0340 = 1, 0x2A8B6 0x39231 the full redraw (with the shadow list; plan 109i-42 §81); the fade is
+	-- [U6 orig] nuvie's presentation of the wait 0x3B832(0x1E) (output RNG)
+	u6_full_redraw(true)
 	fade_out()
 	print("A voice in the darkness intones, \"KAL LOR!\"\n")
 	if not corpse_death then

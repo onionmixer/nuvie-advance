@@ -90,6 +90,7 @@ public:
     bool view_light_byte(uint8 &l) const { if(view_ds.empty()) return false; l = view_light; return true; } // OBJLIST 0x1BFC
     bool view_light_turn(bool torch); // [U6 orig] 0x13959..0x13A0E (plan 109i-29b); false: the full frame was refused
     bool effect_render(bool full = false); // 0x1CB82 (full: 0x18F86, plan 109i-29a); false: an unsupported active/binding boundary
+    bool full_redraw();                   // 0x39231 (plan 109i-42 §81): the Avatar's death and the arrest
     const U6Render::State &effect_render_state() const { return render_state; }
     bool effect_busy() const { return effect_depth!=0; }
     bool ambient_ready() const { return shadow && !cmd_on && txns.empty() && (!effect_depth || effects_phase_depth); }

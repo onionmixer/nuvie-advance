@@ -483,6 +483,8 @@ public:
     uint32 selftest_pixel_calls() const { return pixel_random_calls; }
     bool selftest_private_pixels() const { return u6_startup_pixel_random; }
     void selftest_shared_pixels() { if(getenv("U6_SELFTEST")) u6_startup_pixel_random=false; }
+    // [U6 orig] plan 109i-42 §81: a fade the original does not have (nuvie's presentation) keeps off the gameplay RNG
+    void u6_output_pixels() { u6_startup_pixel_random=true; }
 
 protected:
     void init(FadeType fade, FadeDirection dir, uint32 color, SDL_Surface *capture, uint16 x, uint16 y, uint32 speed);

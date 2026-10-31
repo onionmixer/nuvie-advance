@@ -8205,6 +8205,56 @@ bool U6ObjListBridge::effect_render(bool full)
     return shadow && gen==model_generation;
 }
 
+/* [U6 orig] plan 109i-42 §81: 0x39231 - the full redraw of the Avatar's death 0x2A86A (0x2A8B6) and the arrest 0x298D0
+ * (0x29931): 0x391CC (the view's layer tables: ds:D7F5 11x11 words 0x00FF, ds:E5E0[i] = i + 1, ds:E567 11x11 zero), 17B0 = 0,
+ * 2A48 = 1, 0x1297E(1), 0x18146 and 0x18F86. Supported when the cache origin and level are unchanged (0x181A9..0x181BE
+ * skip the rebuild - its cleanup and eggs are nuvie's update's): then 0x18146 is 05E4 / 05E6, 0x131CA (the moongates,
+ * mirrored by Weather's U6OL_MOONGATE transaction; its own 0x18F86 after a change is not made - as on every update) and
+ * 17B0 = 1. Everything is checked before the first write; false: stopped or the shadow is off. */
+bool U6ObjListBridge::full_redraw()
+{
+    if(!shadow)
+        return false;
+    if(cmd_on || !txns.empty())
+        { stop("full redraw 0x39231: inside another operation"); return false; }
+    if(view_ds.size() < 0x10000)
+        { stop("full redraw 0x39231: no view image (0x18F86 needs it)"); return false; }
+    Game *game = Game::get_game();
+    uint16 cx, cy;
+    game->get_map_window()->u6_effect_centre(cx, cy);
+    int z = m->level;
+    if(((cx - 0x10) & 0x3F8) != m->prev_cache[0] || ((cy - 0x10) & 0x3F8) != m->prev_cache[1] || z != m->prev_cache[2])
+        { stop("full redraw 0x39231: its 0x18146 would rebuild the cache (another origin or level) - not translated"); return false; }
+    const unsigned gen = model_generation;
+    uint8 *v = &view_ds[0];
+    for(int row = 0; row < 11; row++)                    // 0x391CC
+        for(int col = 0; col < 11; col++)
+            U6Layer::ww(v, (uint16)(0xD7F5 + row * 0x16 + col * 2), 0x00FF);
+    for(int i = 0; i < 0x100; i++)
+        v[(uint16)(0xE5E0 + i)] = (uint8)(i + 1);
+    for(int row = 0; row < 11; row++)
+        for(int col = 0; col < 11; col++)
+            v[(uint16)(0xE567 + row * 0xB + col)] = 0;
+    m->dat17b0 = 0;                                      // 0x39235
+    effect_exchange(1);                                  // 0x3923B: ds:2A48
+    if(!game->get_map_window()->u6_effect_screen(1) || !shadow || gen != model_generation)   // 0x39245 0x1297E(1)
+        return false;
+    // 0x3924A 0x18146 with the origin unchanged
+    U6Layer::ww(v, 0x5E4, (uint16)((cx - ((cx - 0x10) & 0x3F8) - 5) & 0x1F));
+    U6Layer::ww(v, 0x5E6, (uint16)((cy - ((cy - 0x10) & 0x3F8) - 5) & 0x1F));
+    m->cache_refresh(z, cy, cx);
+    if(!m->events.empty() || model_broken())
+        { stop("full redraw 0x39231: the model's 0x18146 changed the list with its origin unchanged"); return false; }
+    m->dat17b0 = 0;                                      // (cache_refresh wrote 0x18361's 17B0 = 1; 0x131CA comes first)
+    game->get_weather()->update_moongates();             // 0x1835C 0x131CA
+    if(!shadow || gen != model_generation)
+        return false;
+    m->dat17b0 = 1;                                      // 0x18361
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST full redraw 0x39231 at %d,%d,%d\n", cx, cy, z);
+    return effect_render(true);                          // 0x3924F 0x18F86
+}
+
 // Native pause refreshes its current mapping/hour; an explicit effect/transaction freezes ambient tile work.
 void U6ObjListBridge::selftest_idle_query(std::vector<uint32> &out) const
 {

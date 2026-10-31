@@ -228,6 +228,7 @@ static int nscript_config_get_language(lua_State *L);
 static int nscript_objlist_seek(lua_State *L);
 static int nscript_u6_test_save(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
+static int nscript_u6_full_redraw(lua_State *L);
 static int nscript_u6_test_search(lua_State *L);
 static int nscript_u6_test_player_step(lua_State *L);
 static int nscript_u6_selftest_settle_load(lua_State *L);
@@ -754,6 +755,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_shadow_active);
    lua_setglobal(L, "u6_shadow_active");
+
+   lua_pushcfunction(L, nscript_u6_full_redraw);
+   lua_setglobal(L, "u6_full_redraw");
 
    lua_pushcfunction(L, nscript_u6_test_search);
    lua_setglobal(L, "u6_test_search");
@@ -3069,6 +3073,18 @@ static int nscript_u6_shadow_active(lua_State *L)
 	if(getenv("U6_SELFTEST") == NULL)
 		return 0;
 	lua_pushboolean(L, U6ObjListBridge::get()->active());
+	return 1;
+}
+
+/* [U6 orig] plan 109i-42 §81: u6_full_redraw(set_0340) - 0x39231, the full redraw of the Avatar's death (0x2A86A, which
+   writes 0340 = 1 just before it: set_0340) and of the arrest (0x298D0); with the shadow list only (U6ObjListBridge::
+   full_redraw). Returns whether it was done (false: the shadow is off or stopped there - nuvie's own path goes on). */
+static int nscript_u6_full_redraw(lua_State *L)
+{
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	if(lua_toboolean(L, 1))
+		b->effect_enabled(1); // [U6 orig] 0x2A8B0: ds:0340 = 1
+	lua_pushboolean(L, b->active() && b->full_redraw());
 	return 1;
 }
 
@@ -6362,7 +6378,10 @@ execute the pixelated map window fade out effect
  */
 static int nscript_fade_out(lua_State *L)
 {
-	AsyncEffect *e = new AsyncEffect(new FadeEffect(FADE_PIXELATED, FADE_OUT));
+	FadeEffect *f = new FadeEffect(FADE_PIXELATED, FADE_OUT);
+	// [U6 orig] plan 109i-42 §81: the Avatar's death, the arrest and Help have no such fade - its pixels use the output RNG
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) f->u6_output_pixels();
+	AsyncEffect *e = new AsyncEffect(f);
 	e->run();
 
 	return 0;
@@ -6375,7 +6394,9 @@ execute the pixelated map window fade in effect
  */
 static int nscript_fade_in(lua_State *L)
 {
-	AsyncEffect *e = new AsyncEffect(new FadeEffect(FADE_PIXELATED, FADE_IN));
+	FadeEffect *f = new FadeEffect(FADE_PIXELATED, FADE_IN);
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) f->u6_output_pixels();   // plan 109i-42 §81 (as fade_out)
+	AsyncEffect *e = new AsyncEffect(f);
 	e->run();
 
 	return 0;
