@@ -44,6 +44,7 @@ class Player
  GameClock *clock;
  Party *party;
  bool party_mode;
+ uint8 u6_solo_mode = 0xFF; // original signed mode byte, independent of the currently selected roster slot
  bool mapwindow_centered;
  Actor *actor;
  ActorManager *actor_manager;
@@ -84,6 +85,9 @@ class Player
  bool set_party_mode(Actor *new_actor);
  bool set_solo_mode(Actor *new_actor);
  bool in_party_mode()    { return(party_mode); }
+ sint8 u6_solo_member() const { return (sint8)u6_solo_mode; }
+ void u6_remove_party_slot(uint8 slot)
+   { if((sint8)u6_solo_mode >= slot) { --u6_solo_mode; party_mode = (sint8)u6_solo_mode < 0; } }
 
  void set_karma(uint8 val) { karma = val; }
  uint8 get_karma()         { return(karma); }
@@ -99,7 +103,7 @@ class Player
  void set_gargish_flag(uint8 val) { gargishf = val; }
  uint8 get_gargish_flag()          { return(gargishf); }
 
- void set_actor(Actor *new_actor);
+ void set_actor(Actor *new_actor, bool preserve_worktype = false);
  Actor *get_actor();
  void get_location(uint16 *ret_x, uint16 *ret_y, uint8 *ret_level);
  uint8 get_location_level();

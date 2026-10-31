@@ -144,7 +144,8 @@ bool SaveGame::load_new()
 
  update_objlist_for_new_game();
 
- load_objlist();
+ bool loaded = load_objlist();
+ if(!loaded) { free(data); return false; }
 
  Actor *player = Game::get_game()->get_player()->get_actor();
  // [U6 orig] a new game is the start save loaded by 0x14A6A: one egg pass from the cache refresh (done by
@@ -238,9 +239,7 @@ bool SaveGame::load_original()
  objlist.open(data, objlist_file.get_size(), NUVIE_BUF_COPY);
  free(data);
 
- load_objlist();
-
- return true;
+ return load_objlist();
 }
 
 
@@ -275,6 +274,24 @@ bool SaveGame::load_objlist()
  portrait = game->get_portrait();
  view_manager = game->get_view_manager();
  weather = game->get_weather();
+
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ const bool original = game->get_game_type() == NUVIE_GAME_U6 && bridge->loading_original();
+ MapCoord loaded_location(0, 0, 0);
+ if(original)
+   {
+    uint8 selected = 0; bool aboard = false;
+    if(!bridge->original_load_actor(&objlist, selected, aboard))
+      {
+       DEBUG(0, LEVEL_ERROR, "Original load: unsupported saved party/solo selector\n");
+       return false;
+      }
+    uint32 saved = objlist.position();
+    objlist.seek(0x100 + 3 * selected);
+    uint32 packed = objlist.read1(); packed |= (uint32)objlist.read1() << 8; packed |= (uint32)objlist.read1() << 16;
+    loaded_location = MapCoord(packed & 0x3FF, (packed >> 10) & 0x3FF, (packed >> 20) & 0xF);
+    objlist.seek(saved);
+   }
  
  portrait->load(&objlist); //load avatar portrait number.
 
@@ -283,12 +300,12 @@ bool SaveGame::load_objlist()
  actor_manager->load(&objlist);
 
  party->load(&objlist);
- player->load(&objlist);
+ if(!player->load(&objlist)) return false;
  if(game->get_game_type() == NUVIE_GAME_U6)
-   game->get_map_window()->u6_centre_override(false); // [U6 orig] plan 109i-41a: 0x14DCA - the selected actor's square
+   map_window->u6_centre_override(original, loaded_location.x, loaded_location.y); // 14DCA: raw selected, before native dead-proxy hiding
  {
    // [U6 orig] original-format loads: the list model is built here, before load_game and the 0x1838C update
-   MapCoord leader = player->get_actor()->get_location();
+   MapCoord leader = original ? loaded_location : player->get_actor()->get_location();
    U6ObjListBridge::get()->init_model(&objlist, leader.x, leader.y, leader.z);
  }
  
@@ -301,13 +318,32 @@ bool SaveGame::load_objlist()
 
   view_manager->reload();
 
-  game->get_script()->call_load_game(&objlist);
+  unsigned generation = bridge->generation();
+  if(!game->get_script()->call_load_game(&objlist)) return false;
+  if(bridge->generation() != generation) return true; // a nested load owns the new model and its suffix
+  if(original && !bridge->active()) return true; // native image loaded; stop this suffix without starting another game
   game->get_event()->set_control_cheat(false);
 
- player->get_location(&px, &py, &pz);
- obj_manager->update(px, py, pz); // spawn eggs.
+ if(original)
+   {
+    int cx, cy; bridge->centre_model(cx, cy);
+    uint16 z = (uint16)bridge->model().level;
+    obj_manager->u6_update(cx, cy, z, false); // fresh original globals, including a native hidden selected actor
+    if(bridge->generation() != generation) return true;
+    if(!bridge->active()) return true;
+    bridge->centre_model(cx, cy); z = (uint16)bridge->model().level;
+    if(!map_window->u6_center_word(cx, cy, z)) return false;
+    Actor *selected = player->get_actor();
+    if(selected && selected->get_x() == cx && selected->get_y() == cy && selected->get_z() == z)
+      map_window->u6_centre_override(false);
+   }
+ else
+   {
+    player->get_location(&px, &py, &pz);
+    obj_manager->update(px, py, pz); // spawn eggs.
+    map_window->centerMapOnActor(player->get_actor());
+   }
 
- map_window->centerMapOnActor(player->get_actor());
  if(game->get_game_type() == NUVIE_GAME_U6)
    U6ObjListBridge::get()->view_load(); // [U6 orig] 0x14ED7 0x18F86, 0x13305(0)'s light level (plan 109i-29c)
 
@@ -317,6 +353,8 @@ bool SaveGame::load_objlist()
 
  scroll->display_prompt();
 
+ if(game->get_game_type()==NUVIE_GAME_U6)
+   return game->get_script()->call_selftest_after_load();
  return true;
 }
 
@@ -458,9 +496,7 @@ bool SaveGame::load(const char *filename)
  loadfile->close();
  delete loadfile;
 
- load_objlist();
-
- return true;
+ return load_objlist();
 }
 
 /* [U6 orig] plan 104: a save written with the shadow list active holds the original's objblk files (64 surface blocks,

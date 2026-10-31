@@ -401,7 +401,10 @@ bool ActorManager::load(NuvieIO *objlist)
 
  //cleanup party actor if not currently set as the player.
 
- if(actors[ACTOR_VEHICLE_ID_N]->get_worktype() != ACTOR_WT_PLAYER)
+ uint8 loaded_actor = 0; bool loaded_aboard = false;
+ bool original_selection = game_type == NUVIE_GAME_U6 &&
+   U6ObjListBridge::get()->original_load_actor(objlist, loaded_actor, loaded_aboard);
+ if(original_selection ? !loaded_aboard : actors[ACTOR_VEHICLE_ID_N]->get_worktype() != ACTOR_WT_PLAYER)
  {
 	 Actor *a = actors[ACTOR_VEHICLE_ID_N];
 	 a->set_obj_n(0);
@@ -416,7 +419,7 @@ bool ActorManager::load(NuvieIO *objlist)
  // nuvie keeps such an actor hidden at 0,0,0 (plan 100, U6Actor::u6_dies)
  if(game_type == NUVIE_GAME_U6)
    for(i = 1; i < ACTORMANAGER_MAX_ACTORS; i++)
-     if(actors[i]->z == 0xF)
+     if(actors[i]->z == 0xF && !actors[i]->is_alive())
        {
         actors[i]->x = 0; actors[i]->y = 0; actors[i]->z = 0;
         actors[i]->hide();

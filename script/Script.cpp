@@ -228,6 +228,7 @@ static int nscript_config_get_language(lua_State *L);
 
 static int nscript_objlist_seek(lua_State *L);
 static int nscript_u6_test_save(lua_State *L);
+static int nscript_u6_test_load(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_full_redraw(lua_State *L);
 static int nscript_u6_gather_avatar_death(lua_State *L);
@@ -754,6 +755,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_test_save);
    lua_setglobal(L, "u6_test_save");
+   lua_pushcfunction(L, nscript_u6_test_load);
+   lua_setglobal(L, "u6_test_load");
 
    lua_pushcfunction(L, nscript_u6_shadow_active);
    lua_setglobal(L, "u6_shadow_active");
@@ -1426,6 +1429,17 @@ bool Script::call_actor_attack(Actor *actor, MapCoord location, Obj *weapon, Act
 bool Script::call_load_game(NuvieIO *objlist)
 {
 	return call_loadsave_game("load_game", objlist);
+}
+
+bool Script::call_selftest_after_load()
+{
+    if(!getenv("U6_SELFTEST") || u6_after_load_running) return true;
+    lua_getglobal(L,"u6_selftest_after_load");
+    if(!lua_isfunction(L,-1)) { lua_pop(L,1); return true; }
+    u6_after_load_running=true;
+    bool result=call_function("u6_selftest_after_load",0,0);
+    u6_after_load_running=false;
+    return result;
 }
 
 bool Script::call_save_game(NuvieIO *objlist)
@@ -3070,6 +3084,13 @@ static int nscript_u6_test_save(lua_State *L)
 		return 0;
 	lua_pushboolean(L, Game::get_game()->get_save_manager()->selftest_save((int)luaL_checkinteger(L, 1)));
 	return 1;
+}
+
+static int nscript_u6_test_load(lua_State *L)
+{
+    if(!getenv("U6_SELFTEST")) return 0;
+    lua_pushboolean(L,Game::get_game()->get_save_manager()->selftest_load((int)luaL_checkinteger(L,1)));
+    return 1;
 }
 
 /* plan 104 self-test only (env U6_SELFTEST): whether the original-order shadow list is active */

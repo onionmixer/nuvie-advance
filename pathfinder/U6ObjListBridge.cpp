@@ -57,6 +57,14 @@
 #include <memory>
 #include <functional>
 
+// The original keeps a dead actor's record at F while native death uses a hidden
+// proxy at 0,0,0. Living F actors (including parked living roster members) still
+// own their ordinary native payload; F alone is not a death/synchronization flag.
+static bool u6ol_dead_proxy(const U6ObjList::Mem &state, int r, Actor *actor)
+{
+    return state.Z(r) == 0xF && !actor->is_alive();
+}
+
 U6ObjListBridge *U6ObjListBridge::get()
 {
     static U6ObjListBridge *b = NULL;
@@ -97,6 +105,27 @@ void U6ObjListBridge::begin_original_load()
 {
     reset();
     capture_on = Game::get_game()->get_game_type() == NUVIE_GAME_U6;
+}
+
+bool U6ObjListBridge::original_load_actor(NuvieIO *objlist, uint8 &id, bool &aboard) const
+{
+    if(!capture_on || !objlist || objlist->get_size() < 0x1C73) return false;
+    uint32 saved = objlist->position();
+    objlist->seek(0xFF0); int count = objlist->read1();
+    objlist->seek(0x1BFB); int selected = objlist->read1();
+    // 14DAF uses the byte directly, including aliases beyond the roster. Native party storage supports only
+    // normal roster slots and the explicit trailing actor-0 vehicle sentinel; do not silently reselect by WT.
+    bool valid = count >= 1 && count <= 16 && (selected < count || (selected == count && count < 16));
+    aboard = selected == count;
+    if(valid)
+    {
+        objlist->seek(0xFE0 + selected); id = objlist->read1();
+        if(aboard && id != 0) valid = false;
+        objlist->seek(0x1C6A); int solo = (sint8)objlist->read1();
+        if(solo >= count) valid = false; // solo mode supports actual party slots only; raw aliases are unsupported
+    }
+    objlist->seek(saved);
+    return valid;
 }
 
 void U6ObjListBridge::stop(const std::string &why)
@@ -1238,7 +1267,7 @@ void U6ObjListBridge::status_sync_gather()
     for(int i = 1; i < 0x100; i++)
     {
         Actor *a = am->get_actor((uint8)i);
-        if(a && (game->get_party()->contains_actor(a) || (a->get_obj_n() != 0 && m->objw[i] != 0 && m->Z(i) != 0xF)))
+        if(a && (game->get_party()->contains_actor(a) || (a->get_obj_n() != 0 && m->objw[i] != 0 && !u6ol_dead_proxy(*m,i,a))))
             m->astat[i] = a->u6_status_byte();
     }
 }
@@ -1296,7 +1325,7 @@ void U6ObjListBridge::sync_payload()
     for(int i = 1; i < 0x100; i++)
     {
         Actor *a = am->get_actor((uint8)i);
-        if(a && a->get_obj_n() != 0 && m->objw[i] != 0 && m->Z(i) != 0xF)   // level 0xF: the death word stays (plan 100)
+        if(a && a->get_obj_n() != 0 && m->objw[i] != 0 && !u6ol_dead_proxy(*m,i,a)) // retain only the dead proxy's model word
             m->objw[i] = u6_objw_actor(a);
     }
     for(int r = 0x100; r < U6ObjList::N; r++)
@@ -2695,11 +2724,11 @@ bool U6ObjListBridge::actor_dies(Actor *actor, bool dismounted)
         slime_w0[i - 0xE0] = -1;
         if(!ms && !ns)
             continue;
-        if(ms != ns || (m->Z(i) != 0xF && (m->X(i) != sa->get_x() || m->Y(i) != sa->get_y() || m->Z(i) != sa->get_z())))
+        if(ms != ns || (!u6ol_dead_proxy(*m,i,sa) && (m->X(i) != sa->get_x() || m->Y(i) != sa->get_y() || m->Z(i) != sa->get_z())))
             { snprintf(b, sizeof(b), "death: slime %d differs between the model and nuvie", i); stop(b); return false; }
         if(i != a)
         {
-            if(m->Z(i) != 0xF) m->objw[i] = u6_objw_actor(sa);
+            if(!u6ol_dead_proxy(*m,i,sa)) m->objw[i] = u6_objw_actor(sa);
             m->astat[i] = sa->is_alive() ? (m->astat[i] & 0xEF) : (m->astat[i] | 0x10);
         }
         slime_w0[i - 0xE0] = m->objw[i];
@@ -3685,7 +3714,7 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
     for(int i = 1; i < 0x100; i++)
     {
         Actor *a = am->get_actor((uint8)i);
-        if(a && a->get_obj_n() != 0 && m->objw[i] != 0 && m->Z(i) != 0xF)
+        if(a && a->get_obj_n() != 0 && m->objw[i] != 0 && !u6ol_dead_proxy(*m,i,a))
         {
             m->astat[i] = a->u6_status_byte();
             m->flags[i] = (m->flags[i] & 0x18) | (a->u6_obj_flags_byte() & ~0x18);
@@ -4593,11 +4622,11 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         g.cb = this;
         Actor *p = game->get_player()->get_actor();
         leader = p ? p->get_actor_num() : vs.roster[0];  // roster[ds:2C54]: the selected member
-        // ds:2C54 (aboard: the party count), ds:2CC3 / 2CC4 (0x13B62's saved slot / worktype: nuvie keeps none - 0xFF)
+        // ds:2C54 (aboard: party count), independent signed solo slot ds:2CC3; 2CC4 remains the existing WT projection.
         g.d2c54 = vs.n;
         for(int i = 0; i < vs.n; i++) if(vs.roster[i] == leader) g.d2c54 = i;
         if(game->get_party()->is_in_vehicle()) g.d2c54 = vs.n;
-        g.d2cc3 = 0xFF; g.d2cc4 = wt[vs.roster[0]];
+        g.d2cc3 = (uint8)game->get_player()->u6_solo_member(); g.d2cc4 = wt[vs.roster[0]];
         fs.ol = mem; fs.tf1 = &tf[0]; fs.tf2 = &tf[0x800]; fs.base = &bt[0]; fs.move_flags = vs.move_flags;
         fs.status = mem->astat; fs.f17a3 = &f17a3; fs.f033c = &f033c; fs.cz = mem->level; fs.cb = this; fs.uninit = 0;
         face_ = new U6Facing::Facing(fs);
@@ -8689,7 +8718,7 @@ bool U6ObjListBridge::effect_render(bool full)
         Actor *o=am->get_actor((uint8)a);
         mf[a]=o ? o->get_movement_flags() : 0;
         // Original object flags of map records remain authoritative; refresh live actor payload only.
-        if(o && o->get_obj_n() && trial->objw[a] && trial->Z(a)!=0xF)
+        if(o && o->get_obj_n() && trial->objw[a] && !u6ol_dead_proxy(*trial,a,o))
         {
             trial->astat[a]=o->u6_status_byte();
             trial->flags[a]=(trial->flags[a]&0x18)|(o->u6_obj_flags_byte()&~0x18);

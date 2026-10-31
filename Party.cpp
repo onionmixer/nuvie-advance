@@ -138,9 +138,13 @@ bool Party::load(NuvieIO *objlist)
 
  autowalk=false;
    
- if(actor_manager->get_actor(ACTOR_VEHICLE_ID_N)->get_worktype() == ACTOR_WT_PLAYER) // WT_U6_PLAYER
+ uint8 loaded_actor = 0; bool loaded_aboard = false;
+ bool original_selection = game->get_game_type() == NUVIE_GAME_U6 &&
+   U6ObjListBridge::get()->original_load_actor(objlist, loaded_actor, loaded_aboard);
+ if(original_selection ? loaded_aboard : actor_manager->get_actor(ACTOR_VEHICLE_ID_N)->get_worktype() == ACTOR_WT_PLAYER)
   {
-   set_in_vehicle(true);
+   if(original_selection) u6_set_in_vehicle_raw(true); // passive load: no combat/WT rewrite
+   else set_in_vehicle(true);
    hide();
   }
 
@@ -217,6 +221,7 @@ bool Party::remove_actor(Actor *actor, bool keep_party_flag)
   {
    if(member[i].actor->id_n == actor->id_n)
      {
+      if(game->get_game_type() == NUVIE_GAME_U6) game->get_player()->u6_remove_party_slot(i);
       if(keep_party_flag == false)
       {
         for(int j = 0; j < member[i].actor->get_num_light_sources(); j++)
@@ -795,7 +800,8 @@ void Party::u6_party_mode_reset()
 
 	// [U6 orig] 0x2B24B..0x2B284: only roster 0 (party mode) or the solo member gets WT 2 - a selected other member
 	// keeps its follow worktype until the fix-up 0x2A8DA (plan 109i-41a-1b-2)
-	Actor *designated = party_mode ? get_actor(0) : player->get_actor();
+	int solo = player->u6_solo_member();
+	Actor *designated = party_mode ? get_actor(0) : get_actor(solo);
 	if(designated)
 		designated->set_worktype(ACTOR_WT_PLAYER);
 }

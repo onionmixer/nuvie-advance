@@ -42,6 +42,8 @@ public:
 
     void reset();                                   // any load starts: no model
     void begin_original_load();                     // load_new / load_original: capture the objblk records
+    bool loading_original() const { return capture_on; }
+    bool original_load_actor(NuvieIO *objlist, uint8 &id, bool &aboard) const; // saved selector, no native WT scan
     void set_block(int blk) { cur_blk = blk; }      // the caller names the block of the next load_super_chunk
     bool capturing() const { return capture_on && cur_blk >= 0; }
     void capture(Obj *obj, const uint8 raw[8]);

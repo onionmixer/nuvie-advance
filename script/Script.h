@@ -102,6 +102,7 @@ class Script
  nuvie_game_t gametype; // what game is being played?
  SoundManager *soundManager;
  lua_State *L;
+ bool u6_after_load_running=false;
 
  public:
 
@@ -117,6 +118,7 @@ class Script
  
  bool run_script(const char *script);
    bool call_load_game(NuvieIO *objlist);
+   bool call_selftest_after_load(); // opt-in observation after the complete SaveGame load suffix
    bool call_save_game(NuvieIO *objlist);
 
    bool play_cutscene(const char *script_file);

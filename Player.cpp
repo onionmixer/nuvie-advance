@@ -132,7 +132,17 @@ bool Player::load(NuvieIO *objlist)
     gender = objlist->read1();
    }
 
- if(solo_member_num == OBJLIST_PARTY_MODE)
+ if(game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->loading_original())
+   {
+    uint8 selected = 0; bool aboard = false;
+    if(!U6ObjListBridge::get()->original_load_actor(objlist, selected, aboard)) return false;
+    // 14DAF restores selected 2C54 independently of WT and signed solo-mode 2CC3. This is a load, not
+    // a command to switch modes: preserve both actors' saved WTs and accept immobile/charmed selections.
+    u6_solo_mode = solo_member_num;
+    party_mode = (sint8)solo_member_num < 0;
+    set_actor(actor_manager->get_actor(selected), true);
+   }
+ else if(solo_member_num == OBJLIST_PARTY_MODE)
    {
     party_mode = true;
     set_party_mode(find_actor());
@@ -160,7 +170,9 @@ bool Player::save(NuvieIO *objlist)
     objlist->write1(gargishf);
 
     objlist->seek(OBJLIST_OFFSET_U6_SOLO_MODE); // solo member num.
-    if(party_mode)
+    if(U6ObjListBridge::get()->active())
+      objlist->write1(u6_solo_mode);
+    else if(party_mode)
       objlist->write1(OBJLIST_PARTY_MODE); // 0xff
     else
       objlist->write1(party->get_member_num(actor)); //write the party member number of the solo actor
@@ -213,7 +225,7 @@ void Player::set_mapwindow_centered(bool state)
  obj_manager->update(x,y,z); // spawn eggs when teleporting. eg red moongate.
 }
 
-void Player::set_actor(Actor *new_actor)
+void Player::set_actor(Actor *new_actor, bool preserve_worktype)
 {
     MsgScroll *scroll = Game::get_game()->get_scroll();
     if(new_actor == NULL)
@@ -221,7 +233,7 @@ void Player::set_actor(Actor *new_actor)
       return;
     }
     
-    if(actor != NULL)
+    if(actor != NULL && !preserve_worktype)
     {
       if(party->contains_actor(actor))
         actor->set_worktype(0x01); //WT_U6_IN_PARTY
@@ -247,7 +259,7 @@ void Player::set_actor(Actor *new_actor)
             map_window->u6_centre_override(true, kx, ky);
     }
 
-    actor->set_worktype(0x02); // WT_U6_PLAYER
+    if(!preserve_worktype) actor->set_worktype(0x02); // WT_U6_PLAYER
     actor->delete_pathfinder();
     
     current_weapon = ACTOR_NO_READIABLE_LOCATION;
@@ -945,6 +957,7 @@ bool Player::set_party_mode(Actor *new_actor)
     if(party->contains_actor(new_actor) || party->is_in_vehicle())
     {
         party_mode = true;
+        u6_solo_mode = OBJLIST_PARTY_MODE;
         set_actor(new_actor);
         return(true);
     }
@@ -964,6 +977,7 @@ bool Player::set_solo_mode(Actor *new_actor)
             return false;
         }
         party_mode = false;
+        u6_solo_mode = party->get_member_num(new_actor);
         set_actor(new_actor);
         return(true);
     }

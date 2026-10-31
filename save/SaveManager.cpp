@@ -253,6 +253,16 @@ bool SaveManager::selftest_save(int save_num)
 	return savegame->save(fullpath.c_str(), &save_name);
 }
 
+bool SaveManager::selftest_load(int save_num)
+{
+	if(save_num < 0 || save_num > 999) return false;
+	char end_buf[8]; snprintf(end_buf,8,"%03d.sav",save_num);
+	std::string save_name="nuvie";
+	save_name.append(get_game_tag(game_type)); save_name.append("qs"); save_name.append(end_buf);
+	std::string fullpath; build_path(savedir,save_name.c_str(),fullpath);
+	return savegame->load(fullpath.c_str());
+}
+
 void SaveManager::create_dialog()
 {
  GUI *gui = GUI::get_gui();
