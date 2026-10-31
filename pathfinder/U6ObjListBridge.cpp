@@ -3339,17 +3339,6 @@ void U6ObjListBridge::res_apply_actors()
 // ---- plan 104: the shadow list through a nuvie save ------------------------------------------------------------
 
 namespace {
-struct RawSource : public U6ObjList::BlockSource
-{
-    std::map<int, std::vector<U6ObjList::Rec8> > *raw;
-    bool read_block(int blk, std::vector<U6ObjList::Rec8> &out)
-    {
-        std::map<int, std::vector<U6ObjList::Rec8> >::iterator it = raw->find(blk);
-        if(it == raw->end()) return false;
-        out = it->second;
-        return true;
-    }
-};
 // records whose quantity word nuvie uses for its own bookkeeping (body parts: segment number / actor number)
 bool u6ol_body_type(int w)
 {
@@ -3365,27 +3354,7 @@ bool u6ol_body_type(int w)
 bool U6ObjListBridge::save_sequence(U6ObjList::Mem &x, std::map<int, std::vector<U6ObjList::Rec8> > &raw, int lz, int ly, int lx)
 {
     x.prev_cache[0] = x.prev_cache[1] = x.prev_cache[2] = -1;
-    if(x.win_level == 0)
-    {
-        for(int s = 0; s < 4; s++)
-            if(x.slots[s] != -1)                               // (always four on the surface after a window)
-                x.unload(x.slots[s]);
-    }
-    else if(x.win_level > 0)
-        x.unload(x.win_level + 0x3F);
-    for(int blk = 0; blk < 0x45; blk++)
-        if(x.tmp_flag[blk])
-        {
-            raw[blk] = x.tmp_files[blk];
-            x.tmp_files.erase(blk);
-            x.tmp_flag[blk] = 0;
-        }
-    for(int s = 0; s < 4; s++) x.slots[s] = -1;
-    x.win_origin = -1; x.win_level = -1;
-    RawSource src; src.raw = &raw;
-    x.level = lz;
-    x.window(src, lz, ly, lx);
-    x.cache_rebuild();
+    U6ObjList::save_window(x, raw, lz, ly, lx);
     return !(x.pred_fail || x.ub_events || x.uninit || x.hang);
 }
 

@@ -1266,6 +1266,42 @@ public:
     }
 };
 
+// [U6 orig] plan 109i-42 §95: 1C88A writes blocks using global 2C5A, then promotes temporary files and reloads.
+inline void save_window(Mem &m, std::map<int, std::vector<Rec8> > &raw, int z, int y, int x)
+{
+    z &= 0xFFFF;
+    if(z == 0)
+    {
+        for(int s = 0; s < 4; s++)
+            if(m.slots[s] != -1) m.unload(m.slots[s]);
+    }
+    else if(Mem::s16(z) > 0 && Mem::s16(z) <= 5)
+        m.unload(Mem::s16(z) + 0x3F); // 1C473 rejects other signed word levels
+    for(int b = 0; b < 0x45; b++)
+        if(m.tmp_flag[b])
+        {
+            raw[b] = m.tmp_files[b];
+            m.tmp_files.erase(b);
+            m.tmp_flag[b] = 0;
+        }
+    for(int s = 0; s < 4; s++) m.slots[s] = -1;
+    m.win_origin = -1; m.win_level = -1;
+    struct Source : BlockSource
+    {
+        std::map<int, std::vector<Rec8> > &files;
+        Source(std::map<int, std::vector<Rec8> > &f) : files(f) {}
+        bool read_block(int b, std::vector<Rec8> &out)
+        {
+            std::map<int, std::vector<Rec8> >::const_iterator i = files.find(b);
+            if(i == files.end()) return false;
+            out = i->second; return true;
+        }
+    } src(raw);
+    m.level = z;
+    m.window(src, z, y, x);
+    m.cache_rebuild();
+}
+
 } // namespace U6ObjList
 
 #endif /* __U6ObjList_h__ */
