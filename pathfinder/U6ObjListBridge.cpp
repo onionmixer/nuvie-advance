@@ -5874,23 +5874,109 @@ void U6ObjListBridge::rear_adopt(Actor *rider, int sel)
         return;
     Obj *o = rec_obj[sel];
     std::list<Obj *> *l = rider->get_surrounding_obj_list();
-    if(!o || !o->is_on_map() || o->is_actor_obj() || !l || l->size() != 1)
-        { stop("rider's back: the model's back is not a free bound object, or the rider has not one back"); return; }
-    Obj *own = l->front();
-    int ro = obj_record(own);
-    if(ro < 0x100)
-        { stop("rider's back: the rider's back object has no record"); return; }
+    if(!o || !o->is_on_map() || o->is_actor_obj() || (l && l->size() > 1))
+        { stop("rider's back: the model's back is not free and bound, or the rider has multiple backs"); return; }
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int a = 0; a < 0x100; ++a)
+    {
+        Actor *other = am->get_actor((uint8)a);
+        std::list<Obj *> *parts = other ? other->get_surrounding_obj_list() : NULL;
+        if(other != rider && parts && std::find(parts->begin(), parts->end(), o) != parts->end())
+            { stop("rider's back: the selected object is still in another actor's body list"); return; }
+    }
     ObjManager *om = Game::get_game()->get_obj_manager();
-    rider->unlink_surrounding_objects(false);
-    orphan_backs.insert(ro);
-    if((m->flags[ro] & 0x20) && !own->is_temporary())
-        { own->set_temporary(); om->temp_obj_list_add(own); }
+    int ro = -1;
+    if(l && !l->empty())
+    {
+        Obj *own = l->front();
+        ro = obj_record(own);
+        if(ro < 0x100)
+            { stop("rider's back: the rider's back object has no record"); return; }
+        rider->unlink_surrounding_objects(false);
+        orphan_backs.insert(ro);
+        if((m->flags[ro] & 0x20) && !own->is_temporary())
+            { own->set_temporary(); om->temp_obj_list_add(own); }
+    }
+    // 14A6A/1D03D/19613 include dead heads. Native init skipped their split body;
+    // adopt the existing selected record without inventing or releasing an old Obj.
+
     orphan_backs.erase(sel);
     if(o->is_temporary())
         { o->set_temporary(false); om->temp_obj_list_remove(o); }   // a rider's back is never nuvie's temporary (§60)
     rider->add_surrounding_obj(o);
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST rider's back: actor %d takes record %d, record %d is nobody's\n", rider->get_actor_num(), sel, ro);
+    {
+        if(ro >= 0)
+            fprintf(stderr, "U6OBJLIST rider's back: actor %d takes record %d, record %d is nobody's\n", rider->get_actor_num(), sel, ro);
+        else
+            fprintf(stderr, "U6OBJLIST rider's back: actor %d takes record %d with no previous native back\n", rider->get_actor_num(), sel);
+    }
+}
+
+// Exercise ownership validation without creating/deleting Obj instances or pumping the game.
+bool U6ObjListBridge::selftest_rear_owner_guard(int a, int kind)
+{
+    if(!getenv("U6_SELFTEST") || !shadow || a <= 0 || a >= 0x100 || kind < 0 || kind > 2) return false;
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    Actor *rider = am->get_actor((uint8)a), *other = am->get_actor(a == 1 ? 2 : 1);
+    std::list<Obj *> *parts = rider ? rider->get_surrounding_obj_list() : NULL;
+    if(!other || !parts || parts->size() != 1 || rider->get_obj_n() != OBJ_U6_HORSE_WITH_RIDER) return false;
+    Obj *o = parts->front();
+    int sel = obj_record(o);
+    if(sel < 0x100 || !o->is_actor_obj() || o->is_temporary()) return false;
+    for(int i = 0; i < 0x100; ++i)
+    {
+        Actor *actor = am->get_actor((uint8)i);
+        std::list<Obj *> *p = actor ? actor->get_surrounding_obj_list() : NULL;
+        if(actor != rider && p && std::find(p->begin(), p->end(), o) != p->end()) return false;
+    }
+    const uint16 ow = m->objw[sel], mq = m->qty[sel];
+    const uint8 fl = m->flags[sel];
+    const int mx = m->X(sel), my = m->Y(sel), mz = m->Z(sel);
+    const uint16 type = o->obj_n, frame = o->frame_n, quality = o->quality, qty = o->qty, x = o->x, y = o->y;
+    const uint8 z = o->z, status = o->status;
+    struct Restore
+    {
+        std::list<Obj *> *parts; std::list<Obj *> saved;
+        Obj *o; Actor *foreign; ObjManager *om;
+        std::set<int> &orphans; std::set<int> prior;
+        Restore(std::list<Obj *> *p, Obj *obj, ObjManager *manager, std::set<int> &s)
+            : parts(p), o(obj), foreign(NULL), om(manager), orphans(s), prior(s)
+        { saved.swap(*parts); o->set_actor_obj(false); }
+        ~Restore()
+        {
+            std::list<Obj *> *p = foreign ? foreign->get_surrounding_obj_list() : NULL;
+            if(p) p->remove(o); // pointer nodes only, never delete the Obj
+            parts->clear(); parts->swap(saved); // original nodes/order, no allocation on restore
+            o->set_actor_obj(true);
+            if(o->is_temporary()) { o->set_temporary(false); om->temp_obj_list_remove(o); }
+            orphans.swap(prior);
+        }
+    };
+    const std::set<int> old_orphans = orphan_backs;
+    std::list<Obj *> old_other;
+    std::list<Obj *> *other_parts = other->get_surrounding_obj_list();
+    if(other_parts) old_other = *other_parts;
+    bool checked = false;
+    {
+        Restore restore(parts,o,Game::get_game()->get_obj_manager(),orphan_backs);
+        orphan_backs.insert(sel);
+        if(kind == 1) { rider->add_surrounding_obj(o); rider->add_surrounding_obj(o); o->set_actor_obj(false); }
+        if(kind == 2) { restore.foreign = other; other->add_surrounding_obj(o); o->set_actor_obj(false); }
+        rear_adopt(rider,sel);
+        std::list<Obj *> *now = rider->get_surrounding_obj_list();
+        bool result = kind == 0 ? (shadow && now && now->size() == 1 && now->front() == o && o->is_actor_obj())
+            : (!shadow && !o->is_actor_obj() && reason.find(kind == 1 ? "multiple backs" : "another actor") != std::string::npos);
+        checked = result && o->obj_n == type && o->frame_n == frame && o->quality == quality && o->qty == qty
+            && o->x == x && o->y == y && o->z == z && o->status == status
+            && m->objw[sel] == ow && m->qty[sel] == mq && m->flags[sel] == fl
+            && m->X(sel) == mx && m->Y(sel) == my && m->Z(sel) == mz;
+    } // restore before inspecting results or allocating Lua values
+    std::list<Obj *> *now = rider->get_surrounding_obj_list();
+    other_parts = other->get_surrounding_obj_list();
+    return checked && now && now->size() == 1 && now->front() == o && o->is_actor_obj()
+        && !o->is_temporary() && orphan_backs == old_orphans
+        && (other_parts ? *other_parts == old_other : old_other.empty());
 }
 
 /* 0x1A62D's pick for head a moving from its square (level z: the head's new level) */

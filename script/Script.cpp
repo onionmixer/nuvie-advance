@@ -3776,6 +3776,10 @@ static int nscript_u6_selftest_effects(lua_State *L)
     }
     else if(!strcmp(op,"render-state"))
         b->selftest_render_state(luaL_checkinteger(L,2),luaL_checkinteger(L,3),luaL_checkinteger(L,4),luaL_checkinteger(L,5));
+    else if(!strcmp(op,"rear-owner-guard")) { // §108: scoped ownership corruption, restored before returning to Lua
+        bool intact=b->selftest_rear_owner_guard(luaL_checkinteger(L,2),luaL_checkinteger(L,3));
+        lua_pushboolean(L,intact); lua_pushboolean(L,b->active()); return 2;
+    }
     else if(!strcmp(op,"actor-move-flags")) { // §107: raw fixture at the actual Use boundary, after 13305(0)
         int id=luaL_checkinteger(L,2);
         if(id<0 || id>255) return luaL_error(L,"invalid actor movement flags fixture");
