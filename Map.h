@@ -132,6 +132,7 @@ class Map
  uint8 *surface;
  uint8 *dungeons[5];
 	std::vector<uint8> u6_ffff_map;
+	std::vector<uint8> u6_word_projection[2]; // active F / FFFF; separate from the inactive legacy atlas
 
  bool roof_mode;
  uint16 *roof_surface;
@@ -153,6 +154,7 @@ class Map
  bool is_passable(uint16 x, uint16 y, uint16 level);
  bool is_water(uint16 x, uint16 y, uint16 level, bool ignore_objects=false);
  bool is_boundary(uint16 x, uint16 y, uint16 level);
+ bool is_boundary_tile(uint16 tile, uint16 x, uint16 y, uint16 level); // explicit terrain snapshot, same object rules
  bool is_missile_boundary(uint16 x, uint16 y, uint16 level, Obj *excluded_obj = NULL);
  /* [U6 orig] los_range_check 0x2BB2F -> projectile_engine 0x37CBD with flags=0 (no drawing): true when the
   * 16x-pixel Bresenham path from (from_x,from_y) reaches (to_x,to_y) within `range` (ds:196C table) without

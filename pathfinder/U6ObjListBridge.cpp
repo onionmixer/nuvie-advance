@@ -17,6 +17,7 @@
 #include "U6objects.h"
 #include "U6ObjListBridge.h"
 #include "U6PlayerCost.h"
+#include "U6TerrainProjection.h"
 #include "U6Facing.h"
 #include "U6Idle.h"
 #include "U6Actor.h"
@@ -174,6 +175,23 @@ int U6ObjListBridge::terrain_tile(U6ObjList::Mem &s, int z, int y, int x)
 {
     ModelTerrainSource source(terrain_map, terrain_chunks, s);
     return s.terrain.tile(source, uint16(z), uint16(y), uint16(x));
+}
+
+int U6ObjListBridge::terrain_projection_tile(uint16 z, uint16 y, uint16 x) const
+{
+    if(!shadow || !m) return -1;
+    return U6TerrainProjection::Snapshot(m->terrain, terrain_map, terrain_chunks).tile(z, y, x);
+}
+
+bool U6ObjListBridge::terrain_projection(uint16 z, std::vector<uint8> &out) const
+{
+    if(!shadow || !m) return false;
+    std::vector<uint8> pixels = U6TerrainProjection::Snapshot(m->terrain, terrain_map, terrain_chunks).atlas(z);
+    // A renderer can hold this buffer while it queries another tile. Repeated
+    // projection must update contents without invalidating established pointers.
+    if(out.size() != pixels.size()) out.resize(pixels.size());
+    std::copy(pixels.begin(), pixels.end(), out.begin());
+    return true;
 }
 
 namespace {

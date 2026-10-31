@@ -89,6 +89,7 @@ class MapWindow: public GUI_Widget
 
  uint16 *tmp_map_buf; // tempory buffer for flood fill, hide rooms.
  uint16 tmp_map_width, tmp_map_height;
+ std::vector<uint8> tmp_map_visited; // tile zero is valid terrain, not a flood-fill visitation marker
  SDL_Surface *overlay; // used for visual effects
  uint64_t overlay_generation; // successful acquisitions and explicit replacement/reacquisition
  uint8 overlay_level; // where the overlay surface is placed
@@ -258,7 +259,8 @@ class MapWindow: public GUI_Widget
  void get_level(uint8 *level);
  void get_word_level(uint16 *level) const { *level = cur_level; }
  bool u6_center_word(uint16 x, uint16 y, uint16 z); // checked viewport entry; no state change on missing terrain
- bool u6_selftest_word_view(uint16 z, std::vector<uint16> &tiles, uint16 &x, uint16 &y, uint16 &width, uint16 &height);
+ struct WordViewBlack { std::vector<uint16> tiles; uint16 x=0, y=0; bool xray=false; };
+ bool u6_selftest_word_view(uint16 z, std::vector<uint16> &tiles, uint16 &x, uint16 &y, uint16 &width, uint16 &height, WordViewBlack *black=NULL);
  void get_pos(uint16 *x, uint16 *y, uint8 *px = NULL, uint8 *py = NULL);
  void get_velocity(sint16 *vx, sint16 *vy) { *vx = vel_x; *vy = vel_y; }
  void get_windowSize(uint16 *width, uint16 *height);
@@ -338,7 +340,7 @@ protected:
 
  void updateLighting();
  void generateTmpMap();
- void boundaryFill(unsigned char *map_ptr, uint16 pitch, uint16 x, uint16 y);
+ void boundaryFill(const unsigned char *map_ptr, uint16 pitch, uint16 x, uint16 y);
  bool floorTilesVisible();
  bool boundaryLookThroughWindow(uint16 tile_num, uint16 x, uint16 y);
 

@@ -36,6 +36,7 @@
 
 #include "U6misc.h"
 #include "pathfinder/U6MapWord.h"
+#include "pathfinder/U6ObjListBridge.h"
 
 
 Map::Map(Configuration *cfg)
@@ -86,8 +87,16 @@ const uint8 *Map::u6_word_map(uint16 level)
 {
 	if(level <= 5)
 		return get_map_data((uint8)level);
-	if(level != 0xFFFF || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+	if((level != 0xF && level != 0xFFFF) || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
 		return NULL;
+	U6ObjListBridge *bridge = U6ObjListBridge::get();
+	if(bridge->active())
+	{
+		std::vector<uint8> &pixels = u6_word_projection[level == 0xF ? 0 : 1];
+		if(!bridge->terrain_projection(level, pixels)) return NULL;
+		return &pixels[0];
+	}
+	if(level == 0xF) return NULL;
 	if(!u6_ffff_map.empty())
 		return &u6_ffff_map[0];
 	// [U6 orig] 0x17F95..0x17FA5: sign-extend (FFFF * 3 << 9)'s low word, then add 5A00.
@@ -260,14 +269,20 @@ bool Map::is_passable(uint16 x1, uint16 y1, uint16 x2, uint16 y2, uint16 level)
 bool Map::is_boundary(uint16 x, uint16 y, uint16 level)
 {
  uint8 *ptr;
- Tile *map_tile;
 
  WRAP_COORD(x,level);
  WRAP_COORD(y,level);
 
  ptr = get_map_data(level);
  if(!ptr) return true;
- map_tile = tile_manager->get_tile(ptr[y * get_width(level) + x]);
+ return is_boundary_tile(ptr[y * get_width(level) + x], x, y, level);
+}
+
+bool Map::is_boundary_tile(uint16 tile, uint16 x, uint16 y, uint16 level)
+{
+ WRAP_COORD(x,level);
+ WRAP_COORD(y,level);
+ Tile *map_tile = tile_manager->get_tile(tile);
 
  if(map_tile->boundary && obj_manager->is_forced_passable(x, y, level) == false)
    return true;
@@ -602,6 +617,7 @@ const char *Map::look(uint16 x, uint16 y, uint16 level)
 bool Map::loadMap(TileManager *tm, ObjManager *om)
 {
 	u6_ffff_map.clear();
+	u6_word_projection[0].clear(); u6_word_projection[1].clear();
  std::string filename;
  NuvieIOFileRead map_file;
  NuvieIOFileRead chunks_file;

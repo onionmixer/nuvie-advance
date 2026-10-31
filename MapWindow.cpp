@@ -503,7 +503,7 @@ bool MapWindow::u6_center_word(uint16 x, uint16 y, uint16 z)
     return true;
 }
 
-bool MapWindow::u6_selftest_word_view(uint16 z, std::vector<uint16> &tiles, uint16 &x, uint16 &y, uint16 &width, uint16 &height)
+bool MapWindow::u6_selftest_word_view(uint16 z, std::vector<uint16> &tiles, uint16 &x, uint16 &y, uint16 &width, uint16 &height, WordViewBlack *black_out)
 {
     if(!getenv("U6_SELFTEST")) return false;
     sint16 ox=cur_x, oy=cur_y; uint16 oz=cur_level;
@@ -513,6 +513,11 @@ bool MapWindow::u6_selftest_word_view(uint16 z, std::vector<uint16> &tiles, uint
     enable_blacking=true;
     if(!u6_center_word(cx,cy,z)) { enable_blacking=black; return false; }
     Display(true); // original blacking/boundary-fill and draw path first
+    if(black_out)
+    {
+        black_out->tiles.assign(tmp_map_buf,tmp_map_buf+tmp_map_width*tmp_map_height);
+        black_out->x=last_boundary_fill_x; black_out->y=last_boundary_fill_y; black_out->xray=x_ray_view>X_RAY_OFF;
+    }
     enable_blacking=false;
     generateTmpMap(); Display(true);
     x=(cur_x-TMP_MAP_BORDER)&(map_width-1); y=(cur_y-TMP_MAP_BORDER)&(map_width-1);
@@ -1738,15 +1743,22 @@ void MapWindow::drawGrid()
 
 void MapWindow::generateTmpMap()
 {
- unsigned char *map_ptr;
+ const unsigned char *map_ptr;
  uint16 pitch;
  uint16 x, y;
  Tile *tile;
 
  m_ViewableMapTiles.clear();
 
- map_ptr = map->get_map_data(cur_level);
+ map_ptr = game_type == NUVIE_GAME_U6 && (cur_level == 0xF || cur_level == 0xFFFF)
+     ? map->u6_word_map(cur_level) : map->get_map_data(cur_level);
  pitch = map->get_width(cur_level);
+ if(!map_ptr)
+ {
+   memset(tmp_map_buf, 0, tmp_map_width * tmp_map_height * sizeof(uint16));
+   roof_display = ROOF_DISPLAY_NORMAL;
+   return;
+ }
 
   if (enable_blacking == false) {
     uint16 *ptr = tmp_map_buf;
@@ -1768,6 +1780,7 @@ void MapWindow::generateTmpMap()
  roof_display = ROOF_DISPLAY_NORMAL;
 
  memset(tmp_map_buf, 0, tmp_map_width * tmp_map_height * sizeof(uint16));
+ tmp_map_visited.assign(size_t(tmp_map_width) * tmp_map_height, 0);
 
  if(freeze_blacking_location == false)
   {
@@ -1804,7 +1817,7 @@ void MapWindow::generateTmpMap()
 	roof_display = ROOF_DISPLAY_OFF; // hide roof if a building's floor is showing.
 }
 
-void MapWindow::boundaryFill(unsigned char *map_ptr, uint16 pitch, uint16 x, uint16 y)
+void MapWindow::boundaryFill(const unsigned char *map_ptr, uint16 pitch, uint16 x, uint16 y)
 {
  unsigned char current;
  uint16 *ptr;
@@ -1837,8 +1850,9 @@ void MapWindow::boundaryFill(unsigned char *map_ptr, uint16 pitch, uint16 x, uin
 
  ptr = &tmp_map_buf[pos];
 
- if(*ptr != 0)
+ if(tmp_map_visited[pos])
    return;
+ tmp_map_visited[pos] = 1;
 
  current = map_ptr[y * pitch + x];
 
@@ -1846,7 +1860,11 @@ void MapWindow::boundaryFill(unsigned char *map_ptr, uint16 pitch, uint16 x, uin
 
   AddMapTileToVisibleList(current, tmp_x, tmp_y);
 
- if(x_ray_view <= X_RAY_OFF && map->is_boundary(x,y,cur_level)) //hit the boundary wall tiles
+ // Use the same projected atlas throughout this flood fill. A fresh atlas at
+ // every node would be costly and get_map_data(F) intentionally stays guarded.
+ bool boundary = x_ray_view <= X_RAY_OFF && (game_type == NUVIE_GAME_U6 && (cur_level == 0xF || cur_level == 0xFFFF)
+     ? map->is_boundary_tile(current,x,y,cur_level) : map->is_boundary(x,y,cur_level));
+ if(boundary) //hit the boundary wall tiles
   {
    if(boundaryLookThroughWindow(*ptr, x, y) == false)
       return;
@@ -2274,6 +2292,7 @@ bool MapWindow::blocked_by_wall(Actor *actor, Obj *obj)
 	if(game_type == NUVIE_GAME_U6 && obj->x == 282 && obj->y == 438 && cur_level == 0) // HACK for buggy location
 		return false;
 	Tile *tile = map->get_tile(obj->x, obj->y, cur_level);
+	if(!tile) return true; // a displayed word layer need not have native object-interaction support
 	if(((tile->flags1 & TILEFLAG_WALL) && !game->get_usecode()->is_door(obj))
        && (((tile->flags1 & TILEFLAG_WALL_MASK) == 208 && actor->get_y() < obj->y) // can't get items that are south
 	   || ((tile->flags1 & TILEFLAG_WALL_MASK) == 176 && actor->get_x() < obj->x) // can't get items that are east

@@ -3847,7 +3847,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         MapWindow *mw=g->get_map_window(); mw->get_word_level(&before);
         sint16 bx=mw->get_cur_x(), by=mw->get_cur_y(); int mx,my; b->centre_model(mx,my);
         std::vector<uint16> tiles; uint16 x=0,y=0,w=0,h=0;
-        bool ok=mw->u6_selftest_word_view(z,tiles,x,y,w,h);
+        MapWindow::WordViewBlack black;
+        bool ok=mw->u6_selftest_word_view(z,tiles,x,y,w,h,&black);
         uint16 after; mw->get_word_level(&after); int ax,ay; b->centre_model(ax,ay);
         Actor *p=g->get_player()->get_actor();
         bool alias=g->get_game_map()->get_actor(p->get_x(),p->get_y(),0xFFFF)==NULL
@@ -3863,7 +3864,10 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,x); lua_pushinteger(L,y); lua_pushinteger(L,w); lua_pushinteger(L,h);
         lua_pushboolean(L,before==after && bx==mw->get_cur_x() && by==mw->get_cur_y() && mx==ax && my==ay);
         lua_pushboolean(L,alias);
-        return 8;
+        std::string black_bytes; for(size_t i=0;i<black.tiles.size();i++) { black_bytes+=(char)(black.tiles[i]&0xFF); black_bytes+=(char)(black.tiles[i]>>8); }
+        lua_pushlstring(L,black_bytes.data(),black_bytes.size());
+        lua_pushinteger(L,black.x); lua_pushinteger(L,black.y); lua_pushboolean(L,black.xray);
+        return 12;
     }
     else if(!strcmp(op,"native-word-update")) { // plan 109i-42 §97: real cleanup/window/cache on a word layer
         if(!b->active()) return 0;
@@ -3927,6 +3931,23 @@ static int nscript_u6_selftest_effects(lua_State *L)
         for(unsigned i=0;i<16;++i) { lua_pushinteger(L,t.ranks[i]); lua_rawseti(L,-2,i+1); }
         lua_setfield(L,-2,"ranks");
         return 1;
+    }
+    else if(!strcmp(op,"word-projection-flags")) { // §112: current animation remap's native boundary/window flags
+        std::string flags;
+        for(int i=0;i<256;i++) flags+=(char)g->get_tile_manager()->get_tile(i)->flags2;
+        lua_pushlstring(L,flags.data(),flags.size()); return 1;
+    }
+    else if(!strcmp(op,"word-projection-tile")) { // §112: a readonly scalar query with full word coordinates
+        lua_pushinteger(L,b->terrain_projection_tile(luaL_checkinteger(L,2),luaL_checkinteger(L,3),luaL_checkinteger(L,4)));
+        return 1;
+    }
+    else if(!strcmp(op,"word-projection")) { // §112: production render provider; no logical F-map opening
+        uint16 z=luaL_checkinteger(L,2); Map *map=g->get_game_map();
+        const uint8 *p=map->u6_word_map(z);
+        if(p) lua_pushlstring(L,(const char *)p,256*256); else lua_pushnil(L);
+        lua_pushboolean(L,p && p==map->u6_word_map(z));
+        lua_pushboolean(L,map->get_map_data(0xF)==NULL);
+        return 3;
     }
     else if(!strcmp(op,"word-map")) { // plan 109i-42 §93: the word-layer provider, without changing the live centre
         Map *map=g->get_game_map(); const uint8 *p=map->u6_word_map(0xFFFF);

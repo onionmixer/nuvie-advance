@@ -49,6 +49,8 @@ public:
 
     bool active() const { return shadow; }
     int terrain_tile(U6ObjList::Mem &s, int z, int y, int x); // 18C09 on the explicit live/trial model
+    int terrain_projection_tile(uint16 z, uint16 y, uint16 x) const; // readonly 18C09 from current process state
+    bool terrain_projection(uint16 z, std::vector<uint8> &out) const; // stable caller-owned 256-square atlas
     uint16 movement_level(Actor *actor, uint8 packed_z) const; // global word for the selected FFFF/F Avatar's movement
     bool player_step_cost(int dir); // active-only 27C11..27CCF; caller re-reads the selected actor after step-aside
     bool selftest_player_snapshot(std::vector<uint8> &out) const; // U6_SELFTEST only; sparse DS + qty + far MF/WT, read-only
