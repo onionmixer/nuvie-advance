@@ -168,6 +168,12 @@ struct ModelTerrainSource : U6TerrainCache::Source
 };
 }
 
+int U6ObjListBridge::terrain_tile(U6ObjList::Mem &s, int z, int y, int x)
+{
+    ModelTerrainSource source(terrain_map, terrain_chunks, s);
+    return s.terrain.tile(source, uint16(z), uint16(y), uint16(x));
+}
+
 /* [U6 orig] 0x14A6A after the files are read: actor records (OBJLIST raw values - nuvie normalises its own copy,
  * e.g. it clears actor 0's obj word 0x1A0), 0x1D03D insert_actors, then the first window 0x1C636 (merge + 0x1BFE7)
  * around the leader = checkpoint A. The following 0x1838C is the load's ObjManager::u6_update. */
@@ -413,7 +419,7 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
 bool U6ObjListBridge::aboard_out(U6ObjList::Mem &x, const std::vector<int> &roster, int z, int y, int lx, bool live, std::string &why)
 {
     ActorManager *am = Game::get_game()->get_actor_manager();
-    int tt = u6_terrain_tile(z, y, lx);
+    int tt = terrain_tile(x, z, y, lx);
     if(tt < 0 || tt >= 0x800 || (tf[tt] & 8))
         { why = "save aboard: the party's square is damaging terrain (0x12F9B)"; return false; }
     for(int r = x.first_at(z, y, lx, &tf[0x800], &basetile[0]); r >= 0; r = x.next_at())
@@ -2106,7 +2112,7 @@ void U6ObjListBridge::cmd_unready_end(Obj *src)
 
 // ---- plan 99: what one attack spends -------------------------------------------------------------------------
 
-// [U6 orig] 0x18C09 map_tile_at(z, y, x): the terrain tile byte (objects play no part)
+// Inactive native fallback. Active original 18C09 callers use terrain_tile(explicit Mem, ...).
 int u6_terrain_tile(int z, int y, int x)
 {
     Map *map = Game::get_game()->get_game_map();
@@ -2123,10 +2129,11 @@ int u6_terrain_tile(int z, int y, int x)
 namespace {
 struct SpendCallbacks : public U6Combat::Callbacks
 {
+    U6ObjList::Mem &mem;
     int rnd, sleep_target;
     bool vanished;
-    SpendCallbacks(int r) : rnd(r), sleep_target(-1), vanished(false) {}
-    int map_tile(int z, int y, int x) { return u6_terrain_tile(z, y, x); }
+    SpendCallbacks(U6ObjList::Mem &s, int r) : mem(s), rnd(r), sleep_target(-1), vanished(false) {}
+    int map_tile(int z, int y, int x) { return U6ObjListBridge::get()->terrain_tile(mem, z, y, x); }
     int random(int, int) { return rnd; }                 // the wand's draw, made by the Lua caller
     void sleep(int target, int) { sleep_target = target; }
     void message(int, int, int) { vanished = true; }    // "A %s has vanished!\n" (printed by the Lua caller)
@@ -2399,7 +2406,7 @@ bool U6ObjListBridge::attack_spend(Actor *attacker, Obj *weapon, int ox, int oy,
     if(!attack_check_payload(a))
         return false;
     U6Combat::State s;
-    SpendCallbacks cb(rnd);
+    SpendCallbacks cb(*m, rnd);
     s.m = m; s.z = m->level; s.cb = &cb;
     U6Combat::ranged_effect(s, wr, a, oy, ox, ox, oy, ec9e);       // nuvie's end square is both *x / *y and EBFE / EC00
     if(s.complex)
@@ -2444,14 +2451,21 @@ int U6ObjListBridge::attack_has_ammo(Actor *attacker, uint16 type)
 // ---- plan 100: an actor's death --------------------------------------------------------------------------------
 
 namespace {
-struct FaceCallbacks : public U6Facing::Callbacks
+struct NativeRandom
 {
-    int map_tile(int x, int y, int z) { return u6_terrain_tile(z, y, x); }
     int random(int a, int b)                             // 0x3B8F9: unsigned min(a, b)..max(a, b)
     {
         int lo = a < b ? a : b, hi = a < b ? b : a;
         return lo + NUVIE_RAND() % (hi - lo + 1);
     }
+};
+struct FaceCallbacks : public U6Facing::Callbacks
+{
+    U6ObjList::Mem &mem;
+    NativeRandom rng;
+    explicit FaceCallbacks(U6ObjList::Mem &s) : mem(s) {}
+    int map_tile(int x, int y, int z) { return U6ObjListBridge::get()->terrain_tile(mem, z, y, x); }
+    int random(int a, int b) { return rng.random(a, b); }
 };
 }
 
@@ -2514,7 +2528,7 @@ bool U6ObjListBridge::actor_dies(Actor *actor, bool dismounted)
     memset(hp, 0, sizeof(hp)); memset(wt, 0, sizeof(wt)); memset(mf, 0, sizeof(mf)); memset(bo, 0, sizeof(bo));
     s.m = m; s.z = m->level; s.hp = hp; s.wt = wt; s.move_flags = mf; s.base_obj = bo; s.dcb = &cb;
     // [U6 orig] plan 108b: 0x19613 for the horse's rear - the model's lists, tile flags and level only
-    FaceCallbacks fcb;
+    FaceCallbacks fcb(*m);
     uint8 fst[0x100], fmf[0x100];
     uint16_t f17a3 = 0;
     uint8_t f033c = 0;
@@ -2795,7 +2809,7 @@ bool U6ObjListBridge::actor_sleep_look(Actor *actor, bool dismounted, int captur
         {
         case U6Death::LookRequest::OTHER_PART:
         {
-            FaceCallbacks cb; U6Facing::State fs; uint8 st[0x100],fm[0x100]; uint16_t f17a3=0; uint8_t f033c=0;
+            FaceCallbacks cb(*m); U6Facing::State fs; uint8 st[0x100],fm[0x100]; uint16_t f17a3=0; uint8_t f033c=0;
             memcpy(st,m->astat,sizeof(st)); memset(fm,0,sizeof(fm));
             fs.ol=m; fs.tf1=&tf[0]; fs.tf2=&tf[0x800]; fs.base=&basetile[0]; fs.status=st; fs.move_flags=fm;
             fs.f17a3=&f17a3; fs.f033c=&f033c; fs.cz=m->level; fs.cb=&cb; fs.uninit=0;
@@ -2866,9 +2880,10 @@ int U6ObjListBridge::res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *
 {
     int z = s.level, mask = z == 0 ? 0x3FF : 0xFF;
     x &= mask; y &= mask;                                // (how the original wraps x - r / y - r is not known)
-    if(!square_loaded(x, y, z))
+    if(!square_loaded_in(s, x, y, z))
         { *fail = true; return 0; }
     ActorManager *am = Game::get_game()->get_actor_manager();
+    int terrain = terrain_tile(s, z, y, x);
     std::vector<U6CanMoveTo::Item> items;
     for(int r = s.first_at(z, y, x, &tf[0x800], &basetile[0]); r >= 0; r = s.next_at())
     {
@@ -2892,7 +2907,7 @@ int U6ObjListBridge::res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *
     U6CanMoveTo::Mover mv = { a, (uint16_t)(s.objw[a] & 0x3FF), (uint8_t)(s.objw[a] >> 10), (int16_t)s.X(a), (int16_t)s.Y(a), s.astat[a], 0 };
     // [U6 orig] 0x25DD5: the leader is ds:3533[ds:2C54] and 0x1890C has set 2C54 = 0xFF: the byte ds:3632, the low byte
     // of the actor word objw[0x75]
-    return U6Actor::u6_can_move_items(mv, leader >= 0 ? leader : (s.objw[0x75] & 0xFF), (uint16)x, (uint16)y, (uint8)z, items) ? 1 : 0;
+    return U6Actor::u6_can_move_items(mv, leader >= 0 ? leader : (s.objw[0x75] & 0xFF), (uint16)x, (uint16)y, (uint16)z, items, true, false, NULL, terrain) ? 1 : 0;
 }
 
 /* [U6 orig] plan 107c: can_move_to 0x25D7F for the gathering's walking - res_can_move with the gathering's movement
@@ -2905,6 +2920,7 @@ int U6ObjListBridge::gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int
     x &= mask; y &= mask;
     if(!square_loaded_in(s, x, y, z))
         { *fail = true; return 0; }
+    int terrain = terrain_tile(s, z, y, x);
     std::vector<U6CanMoveTo::Item> items;
     for(int r = s.first_at(z, y, x, &tf[0x800], &basetile[0]); r >= 0; r = s.next_at())
     {
@@ -2931,7 +2947,7 @@ int U6ObjListBridge::gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int
         }
     }
     U6CanMoveTo::Mover mv = { a, (uint16_t)(s.objw[a] & 0x3FF), (uint8_t)(s.objw[a] >> 10), (int16_t)s.X(a), (int16_t)s.Y(a), s.astat[a], 0 };
-    return U6Actor::u6_can_move_items(mv, leader, (uint16)x, (uint16)y, (uint8)z, items, f17b4 != 0, f17b2 != 0, danger) ? 1 : 0;
+    return U6Actor::u6_can_move_items(mv, leader, (uint16)x, (uint16)y, (uint16)z, items, f17b4 != 0, f17b2 != 0, danger, terrain) ? 1 : 0;
 }
 
 /* [U6 orig] plan 107c: the gathering's window update 0x1838C at the vehicle's square - the window and cell index on
@@ -2950,6 +2966,17 @@ bool U6ObjListBridge::gather_update(U6ObjList::Mem &s, int z, int y, int x)
 /* [U6 orig] plan 109i-40b2: the trial copy's 0x1838C - the model's window / cache refresh on the copy; its block reads,
  * write-outs and deletions give the copy's records their objects for the rest of the trial (one update per run: a block
  * it reads is not resident in m either, so its objects are in blk_objs, in file ordinal order) */
+int U6ObjListBridge::selftest_terrain_query(int z, int y, int x, bool trial)
+{
+    if(!getenv("U6_SELFTEST") || !shadow) return -1;
+    if(trial)
+    {
+        U6ObjList::Mem copy = *m;
+        return terrain_tile(copy,z,y,x);
+    }
+    return terrain_tile(*m,z,y,x);
+}
+
 bool U6ObjListBridge::selftest_terrain_trial(int z, int y, int x)
 {
     if(!getenv("U6_SELFTEST") || !shadow) return false;
@@ -3230,7 +3257,7 @@ bool U6ObjListBridge::seq_update(U6ObjList::Mem *x, uint8_t *mf, void (*td)(void
 bool U6ObjListBridge::gather_damaging(U6ObjList::Mem &s, int r)
 {
     int z = s.Z(r), y = s.Y(r), x = s.X(r);
-    int tt = u6_terrain_tile(z, y, x);
+    int tt = terrain_tile(s, z, y, x);
     if(tt < 0 || tt >= 0x800 || (tf[tt] & 8))
         return true;
     for(int o = s.first_at(z, y, x, &tf[0x800], &basetile[0]); o >= 0; o = s.next_at())
@@ -3705,7 +3732,7 @@ int U6ObjListBridge::search_hazard(int a, int *rec, int *tile, int word)
     if(((m->X(a) - ((cx - 0x10) & 0x3F8)) & mask) >= 0x28 || ((m->Y(a) - ((cy - 0x10) & 0x3F8)) & mask) >= 0x28)
         return 0;
     int z = m->Z(a), y = m->Y(a), x = m->X(a);
-    int tt = u6_terrain_tile(z, y, x);
+    int tt = terrain_tile(*m, z, y, x);
     if(tt >= 0 && tt < 0x800 && (tf[tt] & 8))
         { *tile = tt; return 1; }
     for(int o = m->first_at(z, y, x, &tf[0x800], &basetile[0]); o >= 0; o = m->next_at())
@@ -4424,7 +4451,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         draws->push_back(r);
         return r;
     }
-    int map_tile(int x, int y, int z) { return u6_terrain_tile(z, y, x); }
+    int map_tile(int x, int y, int z) { return b->terrain_tile(*s, z, y, x); }
     void dismount(int) { fail = true; }                  // the engine dismounted the riders before (plan 108b)
     void update()
     {
@@ -6465,8 +6492,9 @@ bool U6ObjListBridge::object_can_move(U6ObjList::Mem &s, int a, int x, int y, in
                                       const uint8 *status, const uint8 *mf, bool *fail)
 {
     int z = s.level, mask = z == 0 ? 0x3FF : 0xFF;
-    if(a < 0x100 || a >= U6ObjList::N || x < 0 || y < 0 || x >= mask || y >= mask || !square_loaded(x,y,z))
+    if(a < 0x100 || a >= U6ObjList::N || x < 0 || y < 0 || x >= mask || y >= mask || !square_loaded_in(s,x,y,z))
         { *fail = true; return false; }
+    int terrain = terrain_tile(s, z, y, x);
     std::vector<U6CanMoveTo::Item> items;
     int guard = 0;
     for(int r = s.first_at(z,y,x,&tf[0x800],&basetile[0]); r >= 0; r = s.next_at())
@@ -6482,9 +6510,9 @@ bool U6ObjListBridge::object_can_move(U6ObjList::Mem &s, int a, int x, int y, in
     }
     U6CanMoveTo::Mover mover = { a, (uint16)(s.objw[a]&0x3FF), (uint8)(s.objw[a]>>10),
                                 (int16_t)s.X(a), (int16_t)s.Y(a), U6Balloon::mover_status(s,a), (uint8)(s.qty[a]>>8) };
-    bool result = U6Actor::u6_can_move_items(mover,leader,x,y,z,items,false,false);
+    bool result = U6Actor::u6_can_move_items(mover,leader,x,y,z,items,false,false,NULL,terrain);
     for(int avoid = 0; avoid < 2; ++avoid) for(int swap = 0; swap < 2; ++swap)
-        if(U6Actor::u6_can_move_items(mover,leader,x,y,z,items,avoid != 0,swap != 0) != result)
+        if(U6Actor::u6_can_move_items(mover,leader,x,y,z,items,avoid != 0,swap != 0,NULL,terrain) != result)
             { *fail = true; return false; } // these two original globals are not maintained by the live bridge
     return result;
 }
@@ -6632,19 +6660,18 @@ int U6ObjListBridge::drawbridge_toggle(Obj *bridge)
         { stop("drawbridge: target / current layer differs after display"); return -1; }
     struct BridgeCB : U6Drawbridge::Callbacks
     {
-        Map *map; bool fail;
+        U6ObjListBridge *b; U6ObjList::Mem &mem; bool fail;
+        BridgeCB(U6ObjListBridge *bridge, U6ObjList::Mem &s) : b(bridge), mem(s), fail(false) {}
         int terrain(int z, int y, int x)
         {
             int mask = z == 0 ? 0x3FF : 0xFF;
             if(z < 0 || z > 5 || x < 0 || y < 0 || x >= mask || y >= mask)
                 { fail = true; return 0xD6; }
-            Tile *t = map->get_tile(x,y,z,true);
-            if(!t || t->tile_num > 0xFF) { fail = true; return 0xD6; }
-            return t->tile_num;
+            return b->terrain_tile(mem,z,y,x);
         }
-    } cb;
-    cb.map = game->get_game_map(); cb.fail = false;
+    };
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    BridgeCB cb(this,*t);
     U6Drawbridge::State ts; ts.m = t; ts.flags2 = &tf[0x800]; ts.basetile = &basetile[0];
     int result = U6Drawbridge::toggle(ts,r,m->level,cb);
     const char *why = NULL;
@@ -6712,9 +6739,9 @@ int U6ObjListBridge::drawbridge_toggle(Obj *bridge)
     }
     delete t;
     if(why) { stop(why); return -1; }
-    cb.fail = false;
+    BridgeCB live_cb(this,*m);
     U6Drawbridge::State s; s.m = m; s.flags2 = &tf[0x800]; s.basetile = &basetile[0];
-    result = U6Drawbridge::toggle(s,r,m->level,cb);
+    result = U6Drawbridge::toggle(s,r,m->level,live_cb);
     attack_apply(acts,"drawbridge");
     if(!shadow) return -1;
     if(s.a0aa_clear)
@@ -7308,7 +7335,7 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
     std::vector<uint8> p0(m->pos, m->pos + 3 * U6ObjList::N);
     uint16_t f17a3 = stepped ? 1 : 0;
     uint8_t f033c = 0;                                   // the cyclops' shake request for 0x12C6C (plan 102c: to the caller)
-    FaceCallbacks cb;
+    FaceCallbacks cb(*m);
     U6Facing::State s;
     s.ol = m; s.tf1 = &tf[0]; s.tf2 = &tf[0x800]; s.base = &basetile[0]; s.move_flags = mf; s.status = status;
     s.f17a3 = &f17a3; s.f033c = &f033c; s.cz = m->level; s.cb = &cb; s.uninit = 0;
@@ -7414,7 +7441,7 @@ struct IdleCallbacks : public U6Idle::Callbacks
 {
     FaceCallbacks fc;
     bool render_requested;
-    IdleCallbacks() : render_requested(false) {}
+    explicit IdleCallbacks(U6ObjList::Mem &s) : fc(s), render_requested(false) {}
     int random(int a, int b)
     {
         if(getenv("U6_IDLE_RNG_TRACE"))
@@ -7431,13 +7458,13 @@ struct IdleCallbacks : public U6Idle::Callbacks
 
 struct RenderHost : public U6Render::Host
 {
-    FaceCallbacks fc;
+    NativeRandom fc;
     int random(uint16_t high, uint16_t low) { return fc.random(high,low); }
 };
 
 struct AmbientHost : public U6Ambient::Host
 {
-    FaceCallbacks fc;
+    NativeRandom fc;
     std::unique_ptr<U6AmbientPcm::Program> pcm;
     std::vector<uint16> &trace;
     uint32 &wait_mark;
@@ -7486,7 +7513,7 @@ struct EffectsHost : public U6Effects::Host
 {
     U6ObjListBridge *b;
     unsigned gen;
-    FaceCallbacks fc;
+    NativeRandom fc;
     bool snapshot_attempted;
     std::vector<unsigned char> pixels;
     SDL_Rect image_rect;
@@ -7667,7 +7694,7 @@ bool U6ObjListBridge::volcano_turn(unsigned gen)
     if(cmd_on || !txns.empty())
         { stop("volcano turn: inside another operation"); effects_note_refused(); return false; }
     struct Host : U6Volcano::Host {
-        FaceCallbacks fc;
+        NativeRandom fc;
         int random(uint16 high,uint16 low) override { return fc.random(high,low); }
         bool quake(uint16,uint16) override { return false; }
         bool erupt(uint16,uint16,uint16) override { return false; }
@@ -7709,7 +7736,7 @@ bool U6ObjListBridge::volcano_update(unsigned gen)
         ~Phase() { --depth;b->effect_end(); }
     } phase(this,effects_phase_depth);
     struct Host : U6Volcano::Host {
-        U6ObjListBridge *b;unsigned gen;FaceCallbacks fc;
+        U6ObjListBridge *b;unsigned gen;NativeRandom fc;
         Host(U6ObjListBridge *p,unsigned g):b(p),gen(g) {}
         bool valid() const { return b->active() && b->generation()==gen && !b->effects_frame_refused(); }
         int random(uint16 high,uint16 low) override { return fc.random(high,low); }
@@ -7729,9 +7756,8 @@ bool U6ObjListBridge::volcano_update(unsigned gen)
 // [U6 orig] 37CBD's terrain / record queries on the shadow model (first_at / next_at), the bindings checked
 bool U6ObjListBridge::ModelFootprintHost::terrain(int x,int y,uint8 &flags)
 {
-    Map *map=Game::get_game()->get_game_map();uint8 *tiles=map->get_map_data(z);
-    if(!tiles || !b->square_loaded(x,y,z)) return false;
-    flags=b->tf[0x800+tiles[y*map->get_width(z)+x]];return true;
+    if(!b->square_loaded_in(*m,x,y,z)) return false;
+    flags=b->tf[0x800+b->terrain_tile(*m,z,y,x)];return true;
 }
 bool U6ObjListBridge::ModelFootprintHost::first(int x,int y,int &r)
 {
@@ -8281,9 +8307,8 @@ bool U6ObjListBridge::effect_render(bool full)
         U6Layer::ww(v,0x2C56,cx); U6Layer::ww(v,0x2C58,cy); U6Layer::ww(v,0x5E8,view_special);
         v[0x2C55]=view_light;
         v[0x2C5D]=(uint8)Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_INFRAVISION);
-        for(int y=0; y<40; ++y)
-            for(int x=0; x<40; ++x)
-                v[0x8E51+y*40+x]=(uint8)u6_terrain_tile(trial->level,trial->bbca+y,trial->bbc8+x);
+        memcpy(v+0x8E51,trial->terrain.tiles,sizeof(trial->terrain.tiles));
+        U6Layer::ww(v,0x5E4,trial->terrain.offset_x); U6Layer::ww(v,0x5E6,trial->terrain.offset_y);
         U6Layer::Mem lm={v,view_seg,this};
         if(full && view_dumps < view_dump_max(6)) view_dump("pre",vtrial,*trial,mf,"U6_VIEW_DUMP",view_dumps);
         if(!full && view_special && view_rdumps < view_dump_max(4)) view_dump("pre",vtrial,*trial,mf,"U6_VIEW_DUMP_RENDER",view_rdumps);
@@ -8450,7 +8475,7 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
     {
         std::unique_ptr<U6ObjList::Mem> probe(new U6ObjList::Mem(*m));
         U6Facing::State ps;
-        uint16_t p17a3=0; uint8_t p033c=0; FaceCallbacks pcb;
+        uint16_t p17a3=0; uint8_t p033c=0; FaceCallbacks pcb(*probe);
         ps.ol=probe.get(); ps.tf1=&tf[0]; ps.tf2=&tf[0x800]; ps.base=&basetile[0];
         ps.move_flags=mf; ps.status=status;
         ps.f17a3=&p17a3; ps.f033c=&p033c; ps.cz=m->level; ps.cb=&pcb; ps.uninit=0;
@@ -8529,7 +8554,7 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
     std::vector<uint8> p0(trial->pos, trial->pos + 3 * U6ObjList::N);
     uint16_t f17a3 = 0;
     uint8_t f033c = 0;
-    IdleCallbacks icb;
+    IdleCallbacks icb(*trial);
     U6Facing::State fs;
     fs.ol = trial.get(); fs.tf1 = &tf[0]; fs.tf2 = &tf[0x800]; fs.base = &basetile[0]; fs.move_flags = mf; fs.status = status;
     fs.f17a3 = &f17a3; fs.f033c = &f033c; fs.cz = trial->level; fs.cb = &icb.fc; fs.uninit = 0;

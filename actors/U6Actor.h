@@ -92,9 +92,9 @@ class U6Actor: public Actor
  bool u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags);
  static bool u6_can_place(Actor *a, Obj *o, uint16 x, uint16 y, uint8 z); // [U6 orig] 0x25D7F for egg placement 0x2B2CC
  // [U6 orig] 0x25D7F with a mover and the records given by the shadow model (the resurrection's square search, plan 103c)
- static bool u6_can_move_items(const U6CanMoveTo::Mover &mover, int leader, uint16 x, uint16 y, uint8 z,
+ static bool u6_can_move_items(const U6CanMoveTo::Mover &mover, int leader, uint16 x, uint16 y, uint16 z,
                                const std::vector<U6CanMoveTo::Item> &items, bool avoid_danger = true, bool swap_ok = false,
-                               bool *danger = NULL);
+                               bool *danger = NULL, int terrain = -1);
  void twitch();
  void do_twitch();
  void die(bool create_body=true);

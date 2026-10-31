@@ -48,6 +48,7 @@ public:
     void init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 lz); // after the actors/party/player are loaded
 
     bool active() const { return shadow; }
+    int terrain_tile(U6ObjList::Mem &s, int z, int y, int x); // 18C09 on the explicit live/trial model
     uint16 movement_level(Actor *actor, uint8 packed_z) const; // global word for the selected FFFF/F Avatar's movement
     // 0x1838C (ObjManager::u6_update): nuvie's cleanup reports what it deleted, then the model runs its window and
     // cache refresh and must have deleted the same temporary actors / map objects (bodies go with their actor)
@@ -259,6 +260,7 @@ public:
     int gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int f17b2, int f17b4, int leader, const uint8_t *mf, bool *fail,
                         bool *danger = NULL);
     bool gather_update(U6ObjList::Mem &s, int z, int y, int x);
+    int selftest_terrain_query(int z, int y, int x, bool trial); // U6_SELFTEST only: production 18C09 host
     bool selftest_terrain_trial(int z, int y, int x); // U6_SELFTEST only: production copy_update on a discarded Mem
     void copy_update(U6ObjList::Mem &s, int z, int y, int x);   // plan 109i-40b2 (see square_loaded_in)
     // [U6 orig] plan 109i-40d1: a block read cut short by the full pool (0x1C0A8) leaves the rest of the block out of the

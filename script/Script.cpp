@@ -3776,6 +3776,18 @@ static int nscript_u6_selftest_effects(lua_State *L)
     }
     else if(!strcmp(op,"render-state"))
         b->selftest_render_state(luaL_checkinteger(L,2),luaL_checkinteger(L,3),luaL_checkinteger(L,4),luaL_checkinteger(L,5));
+    else if(!strcmp(op,"actor-move-flags")) { // §107: raw fixture at the actual Use boundary, after 13305(0)
+        int id=luaL_checkinteger(L,2);
+        if(id<0 || id>255) return luaL_error(L,"invalid actor movement flags fixture");
+        Actor *a=g->get_actor_manager()->get_actor((uint8)id);
+        if(!a) return luaL_error(L,"missing actor movement flags fixture");
+        if(lua_gettop(L)>=3) {
+            int flags=luaL_checkinteger(L,3);
+            if(flags<0 || flags>255) return luaL_error(L,"invalid raw actor movement flags");
+            a->set_movement_flags((uint8)flags);
+        }
+        lua_pushinteger(L,a->get_movement_flags()); return 1;
+    }
     else if(!strcmp(op,"actor-status"))
     {
         int a=luaL_checkinteger(L,2);
@@ -3876,6 +3888,10 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,b->model().level);
         lua_pushinteger(L,g->get_player()->get_actor()->get_z());
         return 3;
+    }
+    else if(!strcmp(op,"word-terrain-query")) { // §107: explicit live or discarded terrain host
+        lua_pushinteger(L,b->selftest_terrain_query(luaL_checkinteger(L,2),luaL_checkinteger(L,3),luaL_checkinteger(L,4),lua_toboolean(L,5)!=0));
+        return 1;
     }
     else if(!strcmp(op,"word-terrain-trial")) { // §106: the production copied-model update, then discard
         lua_pushboolean(L,b->selftest_terrain_trial(luaL_checkinteger(L,2),luaL_checkinteger(L,3),luaL_checkinteger(L,4)));

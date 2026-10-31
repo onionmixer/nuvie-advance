@@ -1153,9 +1153,14 @@ bool u6_fill_query(U6CanMoveTo::Query &q, uint16 new_x, uint16 new_y, uint16 new
  Game *game = Game::get_game();
  ObjManager *om = game->get_obj_manager();
  q.x = (int16_t)new_x; q.y = (int16_t)new_y;
- Tile *terrain = game->get_game_map()->get_tile(new_x, new_y, new_z, true);
- if(!terrain) return false;
- q.map_tile = terrain->tile_num;
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ if(bridge->active()) q.map_tile = bridge->terrain_tile(bridge->model(), new_z, new_y, new_x);
+ else
+ {
+   Tile *terrain = game->get_game_map()->get_tile(new_x, new_y, new_z, true);
+   if(!terrain) return false;
+   q.map_tile = terrain->tile_num;
+ }
  // 19C1A packs the word layer in its iterator key; terrain keeps the entire word.
  uint16 record_z = new_z == 0xFFFF ? 0xF : new_z;
  q.leader = u6_leader_record();
@@ -1224,15 +1229,21 @@ bool U6Actor::u6_can_place(Actor *a, Obj *o, uint16 x, uint16 y, uint8 z)
  * records come from the shadow model (an actor raised earlier in the same routine is not alive in nuvie yet); the map
  * tile of ds:2C5A's level, avoid / swap as u6_can_place (the original leaves the globals of the last mover) unless
  * the caller gives ds:17B4 / ds:17B2 (plan 107c). */
-bool U6Actor::u6_can_move_items(const U6CanMoveTo::Mover &mover, int leader, uint16 x, uint16 y, uint8 z,
-                                const std::vector<U6CanMoveTo::Item> &items, bool avoid_danger, bool swap_ok, bool *danger)
+bool U6Actor::u6_can_move_items(const U6CanMoveTo::Mover &mover, int leader, uint16 x, uint16 y, uint16 z,
+                                const std::vector<U6CanMoveTo::Item> &items, bool avoid_danger, bool swap_ok, bool *danger, int terrain)
 {
  NuvieU6Tiles tiles;
  U6CanMoveTo::Query q;
  Game *game = Game::get_game();
  q.mover = mover;
  q.x = (int16_t)x; q.y = (int16_t)y;
- q.map_tile = game->get_game_map()->get_tile(x, y, z, true)->tile_num;
+ if(terrain >= 0) q.map_tile = uint16(terrain);
+ else
+ {
+   Tile *tile = game->get_game_map()->get_tile(x, y, z, true);
+   if(!tile) { if(danger) *danger=false; return false; }
+   q.map_tile = tile->tile_num;
+ }
  q.leader = leader;
  q.quest = game->get_player()->get_quest_flag() != 0;
  q.avoid_danger = avoid_danger;                       // ds:17B4 (plan 107c: the gathering sets it)
