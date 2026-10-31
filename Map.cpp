@@ -21,6 +21,7 @@
  *
  */
 #include <string>
+#include <fstream>
 
 #include "nuvieDefs.h"
 #include "NuvieIOFile.h"
@@ -34,6 +35,7 @@
 #include "MapWindow.h"
 
 #include "U6misc.h"
+#include "pathfinder/U6MapWord.h"
 
 
 Map::Map(Configuration *cfg)
@@ -76,6 +78,40 @@ unsigned char *Map::get_map_data(uint8 level)
    return NULL;
 
  return dungeons[level - 1];
+}
+
+const uint8 *Map::u6_word_map(uint16 level)
+{
+	if(level <= 5)
+		return get_map_data((uint8)level);
+	if(level != 0xFFFF || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+		return NULL;
+	if(!u6_ffff_map.empty())
+		return &u6_ffff_map[0];
+	// [U6 orig] 0x17F95..0x17FA5: sign-extend (FFFF * 3 << 9)'s low word, then add 5A00.
+	std::string filename;
+	config_get_path(config, "map", filename);
+	std::ifstream map_file(filename.c_str(), std::ios::binary);
+	if(!map_file)
+		return NULL;
+	uint8 table[0x600];
+	map_file.seekg(0x5400);
+	if(!map_file.read((char *)table, sizeof(table)))
+		return NULL;
+	config_get_path(config, "chunks", filename);
+	std::ifstream chunks_file(filename.c_str(), std::ios::binary | std::ios::ate);
+	std::streamoff size = chunks_file.tellg();
+	if(size <= 0)
+		return NULL;
+	// Twelve-bit indices cannot refer beyond this prefix, even if the file has trailing data.
+	if(size > 4096 * 64) size = 4096 * 64;
+	std::vector<uint8> chunks((size_t)size), tiles(256 * 256);
+	chunks_file.seekg(0);
+	if(!chunks_file.read((char *)&chunks[0], chunks.size())
+	   || !U6MapWord::decode(table, sizeof(table), &chunks[0], chunks.size(), &tiles[0]))
+		return NULL;
+	u6_ffff_map.swap(tiles);
+	return &u6_ffff_map[0];
 }
 
 uint16 *Map::get_roof_data(uint8 level)
@@ -553,6 +589,7 @@ const char *Map::look(uint16 x, uint16 y, uint8 level)
 
 bool Map::loadMap(TileManager *tm, ObjManager *om)
 {
+	u6_ffff_map.clear();
  std::string filename;
  NuvieIOFileRead map_file;
  NuvieIOFileRead chunks_file;

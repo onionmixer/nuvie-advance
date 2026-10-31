@@ -25,6 +25,7 @@
  */
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include "ObjManager.h"
 
@@ -130,6 +131,7 @@ class Map
 
  uint8 *surface;
  uint8 *dungeons[5];
+	std::vector<uint8> u6_ffff_map;
 
  bool roof_mode;
  uint16 *roof_surface;
@@ -144,6 +146,7 @@ class Map
 
  bool loadMap(TileManager *tm, ObjManager *om);
  unsigned char *get_map_data(uint8 level);
+	const uint8 *u6_word_map(uint16 level); // original word layer, distinct from an actor's packed layer
  uint16 *get_roof_data(uint8 level);
  Tile *get_tile(uint16 x, uint16 y, uint8 level, bool original_tile=false);
  uint16 get_width(uint8 level);

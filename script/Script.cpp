@@ -3793,6 +3793,14 @@ static int nscript_u6_selftest_effects(lua_State *L)
     }
     else if(!strcmp(op,"avail")) render_ok=b->view_available((uint8)luaL_checkinteger(L,2),"probe")==1; // plan 109i-30: 0x1EE03(a)
     else if(!strcmp(op,"unbound")) { lua_pushinteger(L,b->unbound_resident()); return 1; } // plan 109i-40d1
+    else if(!strcmp(op,"word-map")) { // plan 109i-42 §93: the word-layer provider, without changing the live centre
+        Map *map=g->get_game_map(); const uint8 *p=map->u6_word_map(0xFFFF);
+        if(p) lua_pushlstring(L,(const char *)p,256*256); else lua_pushnil(L);
+        lua_pushboolean(L,p && p==map->u6_word_map(0xFFFF));
+        bool same=true; for(int z=0;z<=5;z++) same=same && map->u6_word_map(z)==map->get_map_data(z);
+        lua_pushboolean(L,same); lua_pushboolean(L,map->u6_word_map(6)==NULL && map->u6_word_map(0xFFFE)==NULL);
+        return 4;
+    }
     else if(!strcmp(op,"centre-model")) { int cx,cy; b->centre_model(cx,cy); lua_pushinteger(L,cx); lua_pushinteger(L,cy); return 2; } // plan 109i-41a: read only
     else if(!strcmp(op,"centre-set")) { g->get_map_window()->u6_centre_override(true,(uint16)luaL_checkinteger(L,2),(uint16)luaL_checkinteger(L,3)); return 0; } // plan 109i-41a-2: an explicit centre
     else if(!strcmp(op,"party-mode-cmd")) { lua_pushboolean(L,g->get_event()->party_mode()); return 1; } // plan 109i-41a-2: the '0' command's body

@@ -2044,10 +2044,10 @@ int u6_terrain_tile(int z, int y, int x)
 {
     Map *map = Game::get_game()->get_game_map();
     z &= 0xFFFF;
-    if(!map || z > 5)
+    if(!map)
         return 0;
-    int w = map->get_width((uint8)z);
-    unsigned char *d = map->get_map_data((uint8)z);
+    int w = z == 0 ? 1024 : 256;
+    const unsigned char *d = map->u6_word_map((uint16)z);
     if(!d || w <= 0)
         return 0;
     return d[(y & (w - 1)) * w + (x & (w - 1))];
