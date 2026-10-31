@@ -5310,7 +5310,7 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     struct Parked { Actor *a; uint16 x, y; uint8 z; bool vis; };
     std::vector<Parked> parked;
     std::vector<GatherOut> walked;
-    int fcx = ocx, fcy = ocy;                            // plan 109i-42 §75: the centre after the walk (0x13B62 in a death)
+    int fcx = ocx, fcy = ocy, fcz = oz;                  // plan 109i-42 §75 / §87: the centre after the walk (0x13B62 / 0x1890C)
     if(mode == 0)
     {
         int k06e6 = m->dat06e6;
@@ -5360,7 +5360,7 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
             else if(live && gr.at != wdraws.size())
                 wwhy = "ladder: the live gathering drew other random numbers than the trial";
             if(live && wwhy.empty())
-                { fcx = gr.g.cx; fcy = gr.g.cy; }    // (its level is oz: GatherRun::death refuses roster[0] elsewhere)
+                { fcx = gr.g.cx; fcy = gr.g.cy; fcz = gr.g.cz; }   // the run's centre (a parked record's level is 0xF)
             if(live && wwhy.empty())
                 for(int i = 0; i < gr.g.n; i++)          // the live roster (a death in the walk took one out, §68)
                 {
@@ -5408,12 +5408,17 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         ~Unpark() { *parking = false; if(done) return; for(size_t i = 0; i < p->size(); i++) { if(!(*p)[i].a->is_alive()) continue; (*p)[i].a->u6_place((*p)[i].x, (*p)[i].y, (*p)[i].z); if((*p)[i].vis) (*p)[i].a->show(); } }
     } unpark = { &parked, false, &tele_parking };
     // [U6 orig] plan 109i-42 §75: a selected member's death in the walk ran 0x13B62 - the rest reads its centre: 0x18677..
-    // 0x1867F's red gate search, 0x186DE's conversion 0x18746..0x1881A (the level is unchanged: the direction and the used
-    // record's quality chosen before the walk, si / q)
-    if(mode == 2 && (fcx != ocx || fcy != ocy))
+    // 0x1867F's red gate search, 0x186DE's conversion 0x18746..0x1881A (the direction and the used record's quality chosen
+    // before the walk, si / q); §87: a resurrection 0x1890C in the walk (the castle) changes the level too - 0x18746 adds si
+    // to the level then, and 0x18828..0x1884C's refresh reads the new level
+    if(mode == 2 && (fcx != ocx || fcy != ocy || fcz != oz))
     {
         if(si != 1 && si != -1)
             { stop("teleport: the walk's centre moved but the level change's direction is unknown"); return false; }
+        dz = fcz + si;
+        if(dz < 0 || dz > 5)
+            { stop("teleport: the walk's centre moved to a level the ladder's direction leaves (not supported)"); return false; }
+        refresh = dz == 0 || dz == 5 || (dz == 1 && si == 1) || (dz == 4 && si == -1);
         dx = fcx; dy = fcy;
         if(dz == 1 && si == 1)
             { dx = ((fcx >> 2) & 0xF8) + (fcx & 7); dy = ((fcy >> 2) & 0xF8) + (fcy & 7); }
