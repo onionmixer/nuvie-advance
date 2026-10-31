@@ -658,8 +658,9 @@ Actor *ActorManager::get_actor(uint8 actor_num)
  return actors[actor_num];
 }
 
-Actor *ActorManager::get_actor(uint16 x, uint16 y, uint8 z, bool inc_surrounding_objs, Actor *excluded_actor)
+Actor *ActorManager::get_actor(uint16 x, uint16 y, uint16 z, bool inc_surrounding_objs, Actor *excluded_actor)
 {
+ if(z > 0xFF) return NULL; // no packed actor layer can equal this world word (§98)
  uint16 i;
 
  for(i=0;i<ACTORMANAGER_MAX_ACTORS;i++)
@@ -754,7 +755,7 @@ const char *ActorManager::look_actor(Actor *a, bool show_prefix)
 }
 
 // Update area, and spawn or remove actors.
-void ActorManager::updateActors(uint16 x, uint16 y, uint8 z)
+void ActorManager::updateActors(uint16 x, uint16 y, uint16 z)
 {
 // uint8 cur_hour;
 // uint16 i;

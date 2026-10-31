@@ -439,14 +439,14 @@ void MapWindow::set_walking(bool state)
 	walking = state;
 }
 
-void MapWindow::moveLevel(uint8 new_level)
+void MapWindow::moveLevel(uint16 new_level)
 {
  cur_level = new_level;
 
  updateBlacking();
 }
 
-void MapWindow::moveMap(sint16 new_x, sint16 new_y, sint8 new_level, uint8 new_x_add, uint8 new_y_add)
+void MapWindow::moveMap(sint16 new_x, sint16 new_y, uint16 new_level, uint8 new_x_add, uint8 new_y_add)
 {
 
   map_width = map->get_width(new_level);
@@ -490,9 +490,38 @@ void MapWindow::shiftMapRelative(sint16 rel_x, sint16 rel_y)
 
 /* Center MapWindow on a location.
  */
-void MapWindow::centerMap(uint16 x, uint16 y, uint8 z)
+void MapWindow::centerMap(uint16 x, uint16 y, uint16 z)
 {
      moveMap(x - ((win_width - 1 - map_center_xoff) / 2) , y - ((win_height - 1) / 2), z);
+}
+
+bool MapWindow::u6_center_word(uint16 x, uint16 y, uint16 z)
+{
+    // [U6 orig] plan 109i-42 §98: keep the whole 2C5A word, independently of the actor's packed layer.
+    if(game_type != NUVIE_GAME_U6 || !map->u6_word_map(z)) return false;
+    centerMap(x,y,z);
+    return true;
+}
+
+bool MapWindow::u6_selftest_word_view(uint16 z, std::vector<uint16> &tiles, uint16 &x, uint16 &y, uint16 &width, uint16 &height)
+{
+    if(!getenv("U6_SELFTEST")) return false;
+    sint16 ox=cur_x, oy=cur_y; uint16 oz=cur_level;
+    uint16 boundary_x=last_boundary_fill_x, boundary_y=last_boundary_fill_y;
+    uint8 px=cur_x_add, py=cur_y_add; bool black=enable_blacking;
+    uint16 cx,cy; u6_effect_centre(cx,cy);
+    enable_blacking=true;
+    if(!u6_center_word(cx,cy,z)) { enable_blacking=black; return false; }
+    Display(true); // original blacking/boundary-fill and draw path first
+    enable_blacking=false;
+    generateTmpMap(); Display(true);
+    x=(cur_x-TMP_MAP_BORDER)&(map_width-1); y=(cur_y-TMP_MAP_BORDER)&(map_width-1);
+    width=tmp_map_width; height=tmp_map_height;
+    tiles.assign(tmp_map_buf,tmp_map_buf+width*height);
+    enable_blacking=black;
+    last_boundary_fill_x=boundary_x; last_boundary_fill_y=boundary_y;
+    moveMap(ox,oy,oz,px,py); Display(true);
+    return true;
 }
 
 void MapWindow::centerMapOnActor(Actor *actor)

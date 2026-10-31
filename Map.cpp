@@ -69,12 +69,14 @@ Map::~Map()
 }
 
 
-unsigned char *Map::get_map_data(uint8 level)
+unsigned char *Map::get_map_data(uint16 level)
 {
+ if(level == 0xFFFF)
+   return const_cast<uint8 *>(u6_word_map(level));
  if(level == 0)
    return surface;
 
- if(level > 5)
+ if(level > 5 && level != 0xFFFF)
    return NULL;
 
  return dungeons[level - 1];
@@ -114,7 +116,7 @@ const uint8 *Map::u6_word_map(uint16 level)
 	return &u6_ffff_map[0];
 }
 
-uint16 *Map::get_roof_data(uint8 level)
+uint16 *Map::get_roof_data(uint16 level)
 {
 	if(level == 0)
 		return roof_surface;
@@ -122,15 +124,16 @@ uint16 *Map::get_roof_data(uint8 level)
 	return NULL;
 }
 
-Tile *Map::get_tile(uint16 x, uint16 y, uint8 level, bool original_tile)
+Tile *Map::get_tile(uint16 x, uint16 y, uint16 level, bool original_tile)
 {
  Tile *map_tile;
  uint8 *ptr;
 
- if(level > 5)
+ if(level > 5 && level != 0xFFFF)
    return NULL;
 
  ptr = get_map_data(level);
+ if(!ptr) return NULL;
  
  WRAP_COORD(x,level);
  WRAP_COORD(y,level);
@@ -143,7 +146,7 @@ Tile *Map::get_tile(uint16 x, uint16 y, uint8 level, bool original_tile)
  return map_tile;
 }
 
-uint16 Map::get_width(uint8 level)
+uint16 Map::get_width(uint16 level)
 {
  if(level == 0)
    return 1024; // surface
@@ -151,10 +154,12 @@ uint16 Map::get_width(uint8 level)
  return 256; // dungeon
 }
 
-bool Map::is_passable(uint16 x, uint16 y, uint8 level)
+bool Map::is_passable(uint16 x, uint16 y, uint16 level)
 {
  uint8 *ptr;
  Tile *map_tile;
+ ptr = get_map_data(level);
+ if(!ptr) return false;
 
  WRAP_COORD(x,level);
  WRAP_COORD(y,level);
@@ -169,7 +174,7 @@ bool Map::is_passable(uint16 x, uint16 y, uint8 level)
  if(obj_status != OBJ_NO_OBJ && obj_manager->is_forced_passable(x, y, level))
    return true;
 
- ptr = get_map_data(level);
+
  map_tile = tile_manager->get_original_tile(ptr[y * get_width(level) + x]);
 
  return map_tile->passable;
@@ -179,7 +184,7 @@ bool Map::is_passable(uint16 x, uint16 y, uint8 level)
  * Can we enter this map location by traveling in a given direction?
  * Used by MD
  */
-bool Map::is_passable(uint16 x, uint16 y, uint8 level, uint8 dir)
+bool Map::is_passable(uint16 x, uint16 y, uint16 level, uint8 dir)
 {
   if(is_passable_from_dir(x, y, level, get_reverse_direction(dir)))
   {
@@ -193,10 +198,12 @@ bool Map::is_passable(uint16 x, uint16 y, uint8 level, uint8 dir)
   return false;
 }
 
-bool Map::is_passable_from_dir(uint16 x, uint16 y, uint8 level, uint8 dir)
+bool Map::is_passable_from_dir(uint16 x, uint16 y, uint16 level, uint8 dir)
 {
  uint8 *ptr;
  Tile *map_tile;
+ ptr = get_map_data(level);
+ if(!ptr) return false;
 
  WRAP_COORD(x,level);
  WRAP_COORD(y,level);
@@ -211,7 +218,7 @@ bool Map::is_passable_from_dir(uint16 x, uint16 y, uint8 level, uint8 dir)
  if(obj_status != OBJ_NO_OBJ && obj_manager->is_forced_passable(x, y, level))
    return true;
 
- ptr = get_map_data(level);
+
  map_tile = tile_manager->get_original_tile(ptr[y * get_width(level) + x]);
 
  if(!map_tile->passable && !(map_tile->flags1 & TILEFLAG_WALL))
@@ -241,7 +248,7 @@ bool Map::is_passable_from_dir(uint16 x, uint16 y, uint8 level, uint8 dir)
 }
 
 /* Returns true if an entire area is_passable(). */
-bool Map::is_passable(uint16 x1, uint16 y1, uint16 x2, uint16 y2, uint8 level)
+bool Map::is_passable(uint16 x1, uint16 y1, uint16 x2, uint16 y2, uint16 level)
 {
     for(int x = x1; x<=x2; x++)
         for(int y = y1; y<=y2; y++)
@@ -250,7 +257,7 @@ bool Map::is_passable(uint16 x1, uint16 y1, uint16 x2, uint16 y2, uint8 level)
     return true;
 }
 
-bool Map::is_boundary(uint16 x, uint16 y, uint8 level)
+bool Map::is_boundary(uint16 x, uint16 y, uint16 level)
 {
  uint8 *ptr;
  Tile *map_tile;
@@ -259,6 +266,7 @@ bool Map::is_boundary(uint16 x, uint16 y, uint8 level)
  WRAP_COORD(y,level);
 
  ptr = get_map_data(level);
+ if(!ptr) return true;
  map_tile = tile_manager->get_tile(ptr[y * get_width(level) + x]);
 
  if(map_tile->boundary && obj_manager->is_forced_passable(x, y, level) == false)
@@ -270,7 +278,7 @@ bool Map::is_boundary(uint16 x, uint16 y, uint8 level)
  return false;
 }
 
-bool Map::is_missile_boundary(uint16 x, uint16 y, uint8 level, Obj *excluded_obj)
+bool Map::is_missile_boundary(uint16 x, uint16 y, uint16 level, Obj *excluded_obj)
 {
  uint8 *ptr;
  Tile *map_tile;
@@ -279,6 +287,7 @@ bool Map::is_missile_boundary(uint16 x, uint16 y, uint8 level, Obj *excluded_obj
  WRAP_COORD(y,level);
 
  ptr = get_map_data(level);
+ if(!ptr) return true;
  map_tile = tile_manager->get_tile(ptr[y * get_width(level) + x]);
 
  if((map_tile->flags2 & TILEFLAG_MISSILE_BOUNDARY) != 0 && obj_manager->is_forced_passable(x, y, level) == false)
@@ -330,8 +339,9 @@ static bool u6_covered_tile_is_missile_boundary(TileManager *tm, uint16 tile_num
  * iterator skips records held in containers/inventories, which nuvie's per-tile lists never contain) and stop
  * at the first whose covering tile has tileflag2 & 0x20. Actors are records of the same table in the original,
  * so they are tested the same way here (unused records, obj_n == 0, are skipped). */
-bool Map::u6_obj_missile_boundary_at(uint16 x, uint16 y, uint8 z)
+bool Map::u6_obj_missile_boundary_at(uint16 x, uint16 y, uint16 z)
 {
+ if(!get_map_data(z)) return true;
  for(uint8 k = 0; k < 4; k++)
   {
    uint16 ax = WRAPPED_COORD(x + (k & 1), z);
@@ -368,9 +378,10 @@ bool Map::u6_obj_missile_boundary_at(uint16 x, uint16 y, uint8 z)
  * Not reproduced: the original also rewrites the caller's target coordinates to the stop tile and, when
  * iRam3f1ba >= 0 (los_range_check only), re-targets ec9e to the object at the stop tile. Map lookups wrap
  * at the map edge (the original does not wrap, but never reads outside the map in practice). */
-bool Map::u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 to_y, uint8 z, uint8 range,
+bool Map::u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 to_y, uint16 z, uint8 range,
                              uint16 *stop_x, uint16 *stop_y)
 {
+ if(!get_map_data(z)) return false;
  sint32 px = (sint32)from_x * 16 + 8, py = (sint32)from_y * 16 + 8;
  sint32 cur_x = from_x, cur_y = from_y;
  sint32 dx = ((sint32)to_x - (sint32)from_x) * 16;
@@ -434,6 +445,7 @@ bool Map::is_water(uint16 x, uint16 y, uint16 level, bool ignore_objects)
    }
 
  ptr = get_map_data(level);
+ if(!ptr) return false;
  map_tile = tile_manager->get_original_tile(ptr[y * get_width(level) + x]);
 
  if(map_tile->water)
@@ -442,9 +454,10 @@ bool Map::is_water(uint16 x, uint16 y, uint16 level, bool ignore_objects)
  return false;
 }
 
-bool Map::is_damaging(uint16 x, uint16 y, uint8 level, bool ignore_objects)
+bool Map::is_damaging(uint16 x, uint16 y, uint16 level, bool ignore_objects)
 {
   uint8 *ptr=get_map_data(level);
+ if(!ptr) return false;
 
   WRAP_COORD(x,level);
   WRAP_COORD(y,level);
@@ -462,8 +475,9 @@ bool Map::is_damaging(uint16 x, uint16 y, uint8 level, bool ignore_objects)
   return false;
 }
 
-bool Map::can_put_obj(uint16 x, uint16 y, uint8 level)
+bool Map::can_put_obj(uint16 x, uint16 y, uint16 level)
 {
+	if(!get_map_data(level)) return false;
 	LineTestResult lt;
 
 	if(lineTest(x, y, x, y, level, LT_HitActors | LT_HitUnpassable, lt))
@@ -492,9 +506,10 @@ bool Map::can_put_obj(uint16 x, uint16 y, uint8 level)
 	return true;
 }
 
-uint8 Map::get_impedance(uint16 x, uint16 y, uint8 level, bool ignore_objects)
+uint8 Map::get_impedance(uint16 x, uint16 y, uint16 level, bool ignore_objects)
 {
 	uint8 *ptr=get_map_data(level);
+ if(!ptr) return 255;
 	WRAP_COORD(x,level);
 	WRAP_COORD(y,level);
 	Tile *map_tile=tile_manager->get_original_tile(ptr[y*get_width(level) + x]);
@@ -526,17 +541,18 @@ uint8 Map::get_impedance(uint16 x, uint16 y, uint8 level, bool ignore_objects)
 	return impedance;
 }
 
-Tile *Map::get_dmg_tile(uint16 x, uint16 y, uint8 level)
+Tile *Map::get_dmg_tile(uint16 x, uint16 y, uint16 level)
 {
 	Tile *tile = get_tile(x, y, level);
 
+	if(!tile) return NULL;
 	if(tile->damages)
 		return tile;
 
 	return obj_manager->get_obj_dmg_tile(x, y, level);
 }
 
-bool Map::actor_at_location(uint16 x, uint16 y, uint8 level, bool inc_surrounding_objs)
+bool Map::actor_at_location(uint16 x, uint16 y, uint16 level, bool inc_surrounding_objs)
 {
   WRAP_COORD(x,level);
   WRAP_COORD(y,level);
@@ -549,7 +565,7 @@ bool Map::actor_at_location(uint16 x, uint16 y, uint8 level, bool inc_surroundin
 
 /* Return pointer to actor standing at map coordinates.
  */
-Actor *Map::get_actor(uint16 x, uint16 y, uint8 z, bool inc_surrounding_objs)
+Actor *Map::get_actor(uint16 x, uint16 y, uint16 z, bool inc_surrounding_objs)
 {
   WRAP_COORD(x,z);
   WRAP_COORD(y,z);
@@ -557,19 +573,15 @@ Actor *Map::get_actor(uint16 x, uint16 y, uint8 z, bool inc_surrounding_objs)
 }
 
 
-const char *Map::look(uint16 x, uint16 y, uint8 level)
+const char *Map::look(uint16 x, uint16 y, uint16 level)
 {
  unsigned char *ptr;
  uint16 tile_num;
  Obj *obj;
  uint16 qty = 0;
 
- if(level == 0)
-  {
-   ptr = surface;
-  }
- else
-   ptr = dungeons[level - 1];
+ ptr = get_map_data(level);
+ if(!ptr) return "";
 
  WRAP_COORD(x,level);
  WRAP_COORD(y,level);
@@ -676,7 +688,7 @@ if(surface == NULL)
  return true;
 }
 
-bool Map::has_roof(uint16 x, uint16 y, uint8 level)
+bool Map::has_roof(uint16 x, uint16 y, uint16 level)
 {
 	if(!roof_mode || level != 0)
 		return false;
@@ -921,8 +933,9 @@ bool MapCoord::is_visible()
 }
 
 
-bool Map::testIntersection(int x, int y, uint8 level, uint8 flags, LineTestResult &Result, Obj *excluded_obj)
+bool Map::testIntersection(int x, int y, uint16 level, uint8 flags, LineTestResult &Result, Obj *excluded_obj)
 {
+	if(!get_map_data(level)) { Result.init(x,y,level,NULL,NULL); return true; }
 /* more checks added, may need more testing (SB-X) */
 #if 0
 	if (flags & LT_HitUnpassable)
@@ -1015,7 +1028,7 @@ bool Map::testIntersection(int x, int y, uint8 level, uint8 flags, LineTestResul
 
 //	returns true if a line hits something travelling from (start_x, start_y) to
 //	(end_x, end_y).  If a hit occurs Result is filled in with the relevant info.
-bool Map::lineTest(int start_x, int start_y, int end_x, int end_y, uint8 level,
+bool Map::lineTest(int start_x, int start_y, int end_x, int end_y, uint16 level,
 				   uint8 flags, LineTestResult &Result, uint32 skip, Obj *excluded_obj)
 {
 	//	standard Bresenham's algorithm.

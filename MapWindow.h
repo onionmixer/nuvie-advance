@@ -115,7 +115,7 @@ class MapWindow: public GUI_Widget
  bool new_thumbnail;
 
  uint16 win_width, win_height, border_width;
- uint8 cur_level;
+ uint16 cur_level;
  uint16 map_width;
 
  uint8 cur_x_add, cur_y_add; // pixel offset from cur_x,cur_y (set by shiftMapRelative)
@@ -212,8 +212,8 @@ class MapWindow: public GUI_Widget
  int get_min_brightness() { return min_brightness; }
  void set_min_brightness(int brightness) { min_brightness = brightness; }
 
- void moveLevel(uint8 new_level);
- void moveMap(sint16 new_x, sint16 new_y, sint8 new_level, uint8 new_x_add = 0, uint8 new_y_add = 0);
+ void moveLevel(uint16 new_level);
+ void moveMap(sint16 new_x, sint16 new_y, uint16 new_level, uint8 new_x_add = 0, uint8 new_y_add = 0);
  void moveMapRelative(sint16 rel_x, sint16 rel_y);
  void shiftMapRelative(sint16 rel_x, sint16 rel_y);
  void set_mousecenter(sint16 new_x, sint16 new_y) { mousecenter_x = new_x; mousecenter_y = new_y; }
@@ -222,7 +222,7 @@ class MapWindow: public GUI_Widget
  sint16 get_mousecenter_y() { return mousecenter_y; }
  uint16 get_win_area() { return win_width*win_height; }
  void centerMapOnActor(Actor *actor);
- void centerMap(uint16 x, uint16 y, uint8 z);
+ void centerMap(uint16 x, uint16 y, uint16 z);
  void centerCursor();
 
  void moveCursor(sint16 new_x, sint16 new_y);
@@ -256,6 +256,9 @@ class MapWindow: public GUI_Widget
  uint64_t get_overlay_generation() const { return overlay_generation; }
 
  void get_level(uint8 *level);
+ void get_word_level(uint16 *level) const { *level = cur_level; }
+ bool u6_center_word(uint16 x, uint16 y, uint16 z); // checked viewport entry; no state change on missing terrain
+ bool u6_selftest_word_view(uint16 z, std::vector<uint16> &tiles, uint16 &x, uint16 &y, uint16 &width, uint16 &height);
  void get_pos(uint16 *x, uint16 *y, uint8 *px = NULL, uint8 *py = NULL);
  void get_velocity(sint16 *vx, sint16 *vy) { *vx = vel_x; *vy = vel_y; }
  void get_windowSize(uint16 *width, uint16 *height);

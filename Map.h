@@ -60,7 +60,7 @@ public:
 		hitLoc = NULL;
 		loc_to_hit = NULL;
 	}
-	void	init (int x, int y, uint8 level, Actor* actorHit, Obj* objHit)
+	void	init (int x, int y, uint16 level, Actor* actorHit, Obj* objHit)
 	{
 		hit_x = x;
 		hit_y = y;
@@ -71,7 +71,7 @@ public:
 
 	int		hit_x;		// x coord where object / actor was hit
 	int		hit_y;		// y coord where object / actor was hit
-	uint8	hit_level;	// map level where object / actor was hit
+	uint16	hit_level;	// map level where object / actor was hit
 	Actor*	hitActor;
 	Obj*	hitObj;
 	MapCoord*	hitLoc;
@@ -87,7 +87,7 @@ class MapCoord
 public:
     union { uint16 x; sint16 sx; };
     union { uint16 y; sint16 sy; };
-    uint8 z; // plane
+    uint8 z; // plane (packed actor/input location; world-layer word is separate)
 
     MapCoord(uint16 nx, uint16 ny, uint16 nz = 0) { x = nx; y = ny; z = nz; }
     MapCoord(Obj *obj) {x = obj->x; y = obj->y; z = obj->z; }
@@ -142,41 +142,41 @@ class Map
  ~Map();
 
  void set_actor_manager(ActorManager *am) { actor_manager = am; }
- Actor *get_actor(uint16 x, uint16 y, uint8 z, bool inc_surrounding_objs=true);
+ Actor *get_actor(uint16 x, uint16 y, uint16 z, bool inc_surrounding_objs=true);
 
  bool loadMap(TileManager *tm, ObjManager *om);
- unsigned char *get_map_data(uint8 level);
+ unsigned char *get_map_data(uint16 level);
 	const uint8 *u6_word_map(uint16 level); // original word layer, distinct from an actor's packed layer
- uint16 *get_roof_data(uint8 level);
- Tile *get_tile(uint16 x, uint16 y, uint8 level, bool original_tile=false);
- uint16 get_width(uint8 level);
- bool is_passable(uint16 x, uint16 y, uint8 level);
+ uint16 *get_roof_data(uint16 level);
+ Tile *get_tile(uint16 x, uint16 y, uint16 level, bool original_tile=false);
+ uint16 get_width(uint16 level);
+ bool is_passable(uint16 x, uint16 y, uint16 level);
  bool is_water(uint16 x, uint16 y, uint16 level, bool ignore_objects=false);
- bool is_boundary(uint16 x, uint16 y, uint8 level);
- bool is_missile_boundary(uint16 x, uint16 y, uint8 level, Obj *excluded_obj = NULL);
+ bool is_boundary(uint16 x, uint16 y, uint16 level);
+ bool is_missile_boundary(uint16 x, uint16 y, uint16 level, Obj *excluded_obj = NULL);
  /* [U6 orig] los_range_check 0x2BB2F -> projectile_engine 0x37CBD with flags=0 (no drawing): true when the
   * 16x-pixel Bresenham path from (from_x,from_y) reaches (to_x,to_y) within `range` (ds:196C table) without
   * being stopped by a missile boundary. stop_x/stop_y receive the last tile entered. See Map.cpp. */
- bool u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 to_y, uint8 z, uint8 range,
+ bool u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 to_y, uint16 z, uint8 range,
                          uint16 *stop_x = NULL, uint16 *stop_y = NULL);
- bool u6_obj_missile_boundary_at(uint16 x, uint16 y, uint8 z);
- bool is_damaging(uint16 x, uint16 y, uint8 level, bool ignore_objects=false);
- bool can_put_obj(uint16 x, uint16 y, uint8 level);
- bool actor_at_location(uint16 x, uint16 y, uint8 level, bool inc_surrounding_objs=true);
- uint8 get_impedance(uint16 x, uint16 y, uint8 level, bool ignore_objects=false);
- Tile *get_dmg_tile(uint16 x, uint16 y, uint8 level);
- bool is_passable(uint16 x, uint16 y, uint8 level, uint8 dir);
- bool is_passable(uint16 x1, uint16 y1, uint16 x2, uint16 y2, uint8 level);
- bool is_passable_from_dir(uint16 x, uint16 y, uint8 level, uint8 dir);
- bool has_roof(uint16 x, uint16 y, uint8 level);
+ bool u6_obj_missile_boundary_at(uint16 x, uint16 y, uint16 z);
+ bool is_damaging(uint16 x, uint16 y, uint16 level, bool ignore_objects=false);
+ bool can_put_obj(uint16 x, uint16 y, uint16 level);
+ bool actor_at_location(uint16 x, uint16 y, uint16 level, bool inc_surrounding_objs=true);
+ uint8 get_impedance(uint16 x, uint16 y, uint16 level, bool ignore_objects=false);
+ Tile *get_dmg_tile(uint16 x, uint16 y, uint16 level);
+ bool is_passable(uint16 x, uint16 y, uint16 level, uint8 dir);
+ bool is_passable(uint16 x1, uint16 y1, uint16 x2, uint16 y2, uint16 level);
+ bool is_passable_from_dir(uint16 x, uint16 y, uint16 level, uint8 dir);
+ bool has_roof(uint16 x, uint16 y, uint16 level);
  void set_roof_mode(bool roofs);
 
- const char *look(uint16 x, uint16 y, uint8 level);
+ const char *look(uint16 x, uint16 y, uint16 level);
 
- bool lineTest(int start_x, int start_y, int end_x, int end_y, uint8 level,
+ bool lineTest(int start_x, int start_y, int end_x, int end_y, uint16 level,
 	 	       uint8 flags, LineTestResult &Result, uint32 skip = 0, Obj *excluded_obj = NULL); // excluded_obj only works for LT_HitUnpassable
 
- bool testIntersection(int x, int y, uint8 level, uint8 flags, LineTestResult &Result, Obj *excluded_obj = NULL); // excluded_obj only works for LT_HitUnpassable
+ bool testIntersection(int x, int y, uint16 level, uint8 flags, LineTestResult &Result, Obj *excluded_obj = NULL); // excluded_obj only works for LT_HitUnpassable
 
  void saveRoofData();
  std::string getRoofTilesetFilename();

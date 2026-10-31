@@ -3794,6 +3794,29 @@ static int nscript_u6_selftest_effects(lua_State *L)
     }
     else if(!strcmp(op,"avail")) render_ok=b->view_available((uint8)luaL_checkinteger(L,2),"probe")==1; // plan 109i-30: 0x1EE03(a)
     else if(!strcmp(op,"unbound")) { lua_pushinteger(L,b->unbound_resident()); return 1; } // plan 109i-40d1
+    else if(!strcmp(op,"word-viewport")) { // plan 109i-42 §98: real boundary fill/draw, with exact viewport restoration
+        uint16 z=(uint16)luaL_checkinteger(L,2), before;
+        MapWindow *mw=g->get_map_window(); mw->get_word_level(&before);
+        sint16 bx=mw->get_cur_x(), by=mw->get_cur_y(); int mx,my; b->centre_model(mx,my);
+        std::vector<uint16> tiles; uint16 x=0,y=0,w=0,h=0;
+        bool ok=mw->u6_selftest_word_view(z,tiles,x,y,w,h);
+        uint16 after; mw->get_word_level(&after); int ax,ay; b->centre_model(ax,ay);
+        Actor *p=g->get_player()->get_actor();
+        bool alias=g->get_game_map()->get_actor(p->get_x(),p->get_y(),0xFFFF)==NULL
+            && g->get_actor_manager()->get_actor(p->get_x(),p->get_y(),0xFFFF)==NULL
+            && g->get_game_map()->get_actor(p->get_x(),p->get_y(),0x100)==NULL
+            && g->get_actor_manager()->get_actor(p->get_x(),p->get_y(),0x100)==NULL
+            && !g->get_game_map()->is_passable(379,90,0x100)
+            && !g->get_game_map()->is_passable_from_dir(379,90,0x100,0)
+            && g->get_game_map()->get_dmg_tile(379,90,0x100)==NULL
+            && !g->get_game_map()->can_put_obj(379,90,0x100);
+        std::string bytes; for(size_t i=0;i<tiles.size();i++) { bytes+=(char)(tiles[i]&0xFF); bytes+=(char)(tiles[i]>>8); }
+        lua_pushboolean(L,ok); lua_pushlstring(L,bytes.data(),bytes.size());
+        lua_pushinteger(L,x); lua_pushinteger(L,y); lua_pushinteger(L,w); lua_pushinteger(L,h);
+        lua_pushboolean(L,before==after && bx==mw->get_cur_x() && by==mw->get_cur_y() && mx==ax && my==ay);
+        lua_pushboolean(L,alias);
+        return 8;
+    }
     else if(!strcmp(op,"native-word-update")) { // plan 109i-42 §97: real cleanup/window/cache on a word layer
         if(!b->active()) return 0;
         uint16 z=(uint16)luaL_checkinteger(L,2);

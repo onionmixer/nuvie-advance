@@ -1082,7 +1082,7 @@ int U6ObjListBridge::cannon_aim(Obj *source, uint16 *x, uint16 *y, uint8 *z)
     if(r<0x100 || r>=U6ObjList::N || !source || rec_obj[r]!=source
        || destroyed_bound.find(source)!=destroyed_bound.end()) return refuse("cannon aim: source binding missing");
     sync_payload();
-    Game *g=Game::get_game();uint8 view_z=0;g->get_map_window()->get_level(&view_z);
+    Game *g=Game::get_game();uint16 view_z=0;g->get_map_window()->get_word_level(&view_z);
     if(source->obj_n!=OBJ_U6_CANNON || source->frame_n>3 || !source->is_on_map()
        || (m->flags[r]&0x18) || m->objw[r]!=u6_objw(source)
        || m->X(r)!=source->x || m->Y(r)!=source->y || m->Z(r)!=source->z
@@ -3145,7 +3145,7 @@ bool U6ObjListBridge::seq_update(U6ObjList::Mem *x, uint8_t *mf, void (*td)(void
     seq_upd = true;
     MapWindow *mw = game->get_map_window();
     mw->u6_centre_override(true, (uint16)cx, (uint16)cy);
-    game->get_actor_manager()->updateActors((uint16)cx, (uint16)cy, (uint8)cz);
+    game->get_actor_manager()->updateActors((uint16)cx, (uint16)cy, (uint16)cz);
     game->get_obj_manager()->u6_update((uint16)cx, (uint16)cy, (uint16)cz, teleport); // teleport: 0x186A6's 28A0 = 1 pass (plan 109i-42-1)
     // [U6 orig] plan 109i-41a-1b-3: 0x2737F/0x27396 wrote this centre; nothing writes it again (no selection change
     // aboard), so it stays as an explicit value - the next step attempt (0x278AA) puts the selected actor's back
@@ -4653,7 +4653,7 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
         // [U6 orig] plan 109i-41a-1b-3: the centre was put here before the dismount (use_boat); it stays until the
         // engine's set_actor(vehicle), whose square is the same
         mw->u6_centre_override(true, (uint16)cx, (uint16)cy);   // the hatching's clear box / warning centre
-        game->get_actor_manager()->updateActors((uint16)cx, (uint16)cy, (uint8)cz);
+        game->get_actor_manager()->updateActors((uint16)cx, (uint16)cy, (uint16)cz);
         game->get_obj_manager()->update((uint16)cx, (uint16)cy, (uint8)cz);
         if(!shadow)
             return false;
@@ -7560,7 +7560,7 @@ U6ObjListBridge::EffectsResult U6ObjListBridge::effect_dispatch(bool only_pendin
     if(!shadow || cmd_on || !txns.empty() || (effect_depth && !explicit_call)) return EFFECTS_NOT_READY;
     effects_frame_owned=true;
     Game *g=Game::get_game(); Actor *p=g->get_player()->get_actor();
-    uint8 level=0; g->get_map_window()->get_level(&level);
+    uint16 level=0; g->get_map_window()->get_word_level(&level);
     if(!p || (p->get_z()!=m->level && !(tele_parking && p->get_z()==0xF)) || level!=m->level)
         { stop("effects: no matching selected actor/map level before RNG"); effects_note_refused(); return EFFECTS_REFUSED; }
     struct Phase {
@@ -7613,7 +7613,7 @@ bool U6ObjListBridge::volcano_update(unsigned gen)
             valid=o && obj_record(o)==(int)r && !destroyed_bound.count(o) && o->is_on_map()
                 && u6_objw(o)==m->objw[r] && o->x==m->X(r) && o->y==m->Y(r) && o->z==m->Z(r);
         }
-        uint8 view_z=0;Game::get_game()->get_map_window()->get_level(&view_z);
+        uint16 view_z=0;Game::get_game()->get_map_window()->get_word_level(&view_z);
         if(!valid || m->Z(r)!=m->level || view_z!=m->level || !square_loaded(m->X(r),m->Y(r),m->Z(r)))
             return refuse("volcano: selected binding / position / level differs before RNG");
     }
@@ -7676,7 +7676,7 @@ bool U6ObjListBridge::explosion_footprint(unsigned gen,uint16 x,uint16 y,uint8 z
 {
     if(effects_frame_refused() || !shadow || gen!=model_generation) { effects_note_refused();return false; }
     auto fail=[&](const char *why)->bool { stop(why);effects_note_refused();return false; };
-    uint8 level=0;Game::get_game()->get_map_window()->get_level(&level);
+    uint16 level=0;Game::get_game()->get_map_window()->get_word_level(&level);
     int limit=z==0?0x400:0x100;
     if(cmd_on || !txns.empty() || level!=z || m->level!=z || tf.size()<0x1000 || basetile.size()<0x400
        || x<2 || y<2 || x+2>=limit || y+2>=limit || model_broken())
@@ -7790,7 +7790,7 @@ bool U6ObjListBridge::explosion_source(unsigned gen,Obj *source,uint16 &x,uint16
         top=parent;
     }
     x=m->X(top);y=m->Y(top);z=m->level;
-    uint8 level=0;Game::get_game()->get_map_window()->get_level(&level);int limit=z==0?0x400:0x100;
+    uint16 level=0;Game::get_game()->get_map_window()->get_word_level(&level);int limit=z==0?0x400:0x100;
     if(m->Z(top)!=z || level!=z || x<2 || y<2 || x+2>=limit || y+2>=limit)
         return fail("explosion source: owner level / bounds unsupported");
     for(int a=-2;a<=2;++a) for(int b=-2;b<=2;++b)
@@ -7826,7 +7826,7 @@ bool U6ObjListBridge::explosion_chain(unsigned gen,uint16 x,uint16 y,uint8 z)
     if(effects_frame_refused() || !shadow || gen!=model_generation)
         { effects_note_refused();return false; }
     auto refuse=[&](const char *why)->bool { stop(why);effects_note_refused();return false; };
-    uint8 view_z=0;Game::get_game()->get_map_window()->get_level(&view_z);
+    uint16 view_z=0;Game::get_game()->get_map_window()->get_word_level(&view_z);
     int limit=z==0 ? 0x400 : 0x100;
     if(cmd_on || !txns.empty() || z!=m->level || view_z!=m->level || tf.size()<0x1000 || basetile.size()<0x400
        || x<2 || y<2 || x+2>=limit || y+1>=limit)
@@ -7843,7 +7843,7 @@ bool U6ObjListBridge::explosion_chain(unsigned gen,uint16 x,uint16 y,uint8 z)
         Host(U6ObjListBridge *p,unsigned g,uint8 level):b(p),gen(g),z(level) {}
         bool valid() const {
             if(!b->active() || b->generation()!=gen || b->effects_frame_refused()) return false;
-            uint8 level=0;Game::get_game()->get_map_window()->get_level(&level);
+            uint16 level=0;Game::get_game()->get_map_window()->get_word_level(&level);
             return b->m->level==z && level==z;
         }
         bool fail(const char *why) { b->stop(why);b->effects_note_refused();return false; }

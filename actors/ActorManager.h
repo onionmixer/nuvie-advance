@@ -63,9 +63,9 @@ class ActorManager
  GameClock *clock;
 
  uint16 last_obj_blk_x, last_obj_blk_y;
- uint8 last_obj_blk_z;
+ uint16 last_obj_blk_z;
  uint16 cur_x, cur_y;
- uint8 cur_z;
+ uint16 cur_z;
  MapCoord *cmp_actor_loc; // data for sort_distance() & cmp_distance_to_loc()
 
  public:
@@ -86,7 +86,7 @@ class ActorManager
  ActorList *filter_party(ActorList *list);
 
  Actor *get_actor(uint8 actor_num);
- Actor *get_actor(uint16 x, uint16 y, uint8 z,  bool inc_surrounding_objs=true, Actor *excluded_actor = NULL);
+ Actor *get_actor(uint16 x, uint16 y, uint16 z,  bool inc_surrounding_objs=true, Actor *excluded_actor = NULL);
  Actor *get_actor_holding_obj(Obj *obj);
 
  Actor *get_avatar();
@@ -101,7 +101,7 @@ class ActorManager
  bool get_update()       { return(update); }
  void set_combat_movement(bool c);
 
- void updateActors(uint16 x, uint16 y, uint8 z);
+ void updateActors(uint16 x, uint16 y, uint16 z);
  void twitchActors();
  void moveActors();
  void startActors();

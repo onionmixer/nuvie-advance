@@ -1141,6 +1141,7 @@ U6LList *ObjManager::get_obj_list(uint16 x, uint16 y, uint8 level)
  WRAP_COORD(y,level);
  
  obj_tree = get_obj_tree(x,y,level);
+ if(!obj_tree) return NULL; // [U6 orig] §98: the FFFF viewport has no native object tree; do not alias it
  key = get_obj_tree_key(x,y,level);
 
  item = (ObjTreeNode *)iAVLSearch(obj_tree,key);
