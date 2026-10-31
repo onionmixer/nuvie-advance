@@ -45,11 +45,12 @@ struct State
     int d2c54, d2cc3, d2cc4;        // plan 107c-2: the selected slot, 0x13B62's saved slot / worktype
     uint8_t ebd5[18];               // plan 107c-2: ds:EBD5..: 0x26F03's participant list (the leader first)
     bool formed;                    // a formation ran (ebd5 holds its list)
+    bool in_force;                  // plan 109i-42 §84: inside 0x184ED..0x1850D's relocation onto the centre (a marker only)
     bool undefined;
     Callbacks *cb;
     State() : m(0), tf1(0), base(0), move_flags(0), mpts(0), dex(0), wt(0), base_obj(0), n(0), cx(0), cy(0), cz(0),
               f17ab(0), f17b2(0), f17b4(0), f17a3(0), f2cc2(0), f2c63(0), f2c66(0), d2a48(0), d2c54(0), d2cc3(0xFF), d2cc4(0),
-              formed(false), undefined(false), cb(0)
+              formed(false), in_force(false), undefined(false), cb(0)
     {
         for(int i = 0; i < 16; i++) roster[i] = 0;
         for(int i = 0; i < 18; i++) ebd5[i] = 0;
@@ -236,7 +237,9 @@ inline void gather(State &s, int mode)
                         all = false;
                     else if(s16(cheb(s, si, s.cx, s.cy)) < 2)
                     {
+                        s.in_force = true;
                         if(m.relocate(si, s.cz, s.cy, s.cx) < 0) s.undefined = true;
+                        s.in_force = false;
                     }
                     else
                         step(s, si, s.cb->random(3, 0) << 1, 1);

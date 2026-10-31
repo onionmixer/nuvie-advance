@@ -229,6 +229,7 @@ static int nscript_objlist_seek(lua_State *L);
 static int nscript_u6_test_save(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_full_redraw(lua_State *L);
+static int nscript_u6_gather_avatar_death(lua_State *L);
 static int nscript_u6_test_search(lua_State *L);
 static int nscript_u6_test_player_step(lua_State *L);
 static int nscript_u6_selftest_settle_load(lua_State *L);
@@ -758,6 +759,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_full_redraw);
    lua_setglobal(L, "u6_full_redraw");
+
+   lua_pushcfunction(L, nscript_u6_gather_avatar_death);
+   lua_setglobal(L, "u6_gather_avatar_death");
 
    lua_pushcfunction(L, nscript_u6_test_search);
    lua_setglobal(L, "u6_test_search");
@@ -3085,6 +3089,14 @@ static int nscript_u6_full_redraw(lua_State *L)
 	if(lua_toboolean(L, 1))
 		b->effect_enabled(1); // [U6 orig] 0x2A8B0: ds:0340 = 1
 	lua_pushboolean(L, b->active() && b->full_redraw());
+	return 1;
+}
+
+/* [U6 orig] plan 109i-42 §84: whether the selected Avatar's death just made is inside a gathering walk that runs 0x2A86A /
+   0x1890C right there (0x2C559 -> 0x2A8DA -> 0x2A90C); reading it clears the mark */
+static int nscript_u6_gather_avatar_death(lua_State *L)
+{
+	lua_pushboolean(L, U6ObjListBridge::get()->take_gather_avatar());
 	return 1;
 }
 

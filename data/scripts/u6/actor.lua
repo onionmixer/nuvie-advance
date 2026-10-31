@@ -1087,7 +1087,13 @@ function actor_hit(defender, max_dmg, attacker, no_hit_anim)
 						if keep_wt ~= true then defender.wt = WT_NOTHING end
 						-- [U6 orig] 0x2C545..0x2C559: the fix-up 0x2A8DA when the selected actor is the victim (after the
 						-- [U6 orig] death's own 0x13B62 for a selected member, usually not; plan 109i-41a-1b-2)
-						if is_selected_actor(defender) then party_u6_control_fixup() end
+						if is_selected_actor(defender) then
+							-- [U6 orig] plan 109i-42 §84: 0x2A8DA's 0x2A90C -> 0x2A86A -> 0x1890C inside this hit when the
+							-- [U6 orig] selected Avatar died in a ground down-ladder walk (nuvie defers it to actor_update_all
+							-- [U6 orig] elsewhere); the game loop is not run meanwhile (no fades, no waited sounds)
+							if u6_gather_avatar_death() and actor_avatar_death(true) == false then return 0, false end
+							party_u6_control_fixup()
+						end
 					end	
 				elseif is_selected_actor(defender) then
 					party_u6_control_fixup() -- [U6 orig] 0x2C3F2 -> 0x2C545: a hit on 0 HP goes to the same test
@@ -3983,7 +3989,7 @@ function get_LB_to_throne()
 end
 
 local avatar_reviving = false
-local function avatar_death_body()
+local function avatar_death_body(nopump)
 	local function refused()
 		g_avatar_died = true
 		return false
@@ -4002,11 +4008,11 @@ local function avatar_death_body()
 		avatar.asleep = true --we do this so it looks like the avatar is dead.
 	end
 	print("\nAn unending darkness engulfs thee...\n\n")
-	play_sfx(SFX_AVATAR_DEATH, true)
+	play_sfx(SFX_AVATAR_DEATH, not nopump)
 	-- [U6 orig] 0x2A8B0 ds:0340 = 1, 0x2A8B6 0x39231 the full redraw (with the shadow list; plan 109i-42 §81); the fade is
 	-- [U6 orig] nuvie's presentation of the wait 0x3B832(0x1E) (output RNG)
 	u6_full_redraw(true)
-	fade_out()
+	if not nopump then fade_out() end
 	print("A voice in the darkness intones, \"KAL LOR!\"\n")
 	if not corpse_death then
 		avatar.asleep = false
@@ -4046,7 +4052,7 @@ local function avatar_death_body()
 	-- [U6 orig] Help/resurrection routine 0x1890C: the "KAL LOR" sound (sfx 0x15) is played only after the
 	-- [U6 orig] teleport to the castle, the time skip and the redraw (0x1890C:56-59) - so the hit tile is no
 	-- [U6 orig] longer on screen while it plays. nuvie used to play it before the teleport.
-	play_sfx(SFX_KAL_LOR, true)
+	play_sfx(SFX_KAL_LOR, not nopump)
 
 	if not done then
 		for i=0,0xff do
@@ -4064,14 +4070,14 @@ local function avatar_death_body()
 		end
 	end
 	party_set_party_mode() -- combat was already broken off by party_mode_reset()
-	fade_in()
+	if not nopump then fade_in() end
 	return true
 end
 
-function actor_avatar_death()
+function actor_avatar_death(nopump)
 	if avatar_reviving then return false end
 	avatar_reviving = true
-	local ok, result = pcall(avatar_death_body)
+	local ok, result = pcall(avatar_death_body, nopump)
 	avatar_reviving = false
 	if not ok then
 		g_avatar_died = true

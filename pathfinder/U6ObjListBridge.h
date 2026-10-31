@@ -73,6 +73,11 @@ public:
     // look is put on nuvie's objects before gd_fn, whose 0x1838C needs every list event bound
     bool (*gd_pre)(void *, int) = NULL;
     int death_keep_wt = -1;               // plan 109i-42 §75: the actor whose WT 0x13B62 wrote inside its death (Lua keeps it)
+    // plan 109i-42 §84: the selected Avatar's death in a ground down-ladder walk - use_ladder allows it (tele_ladder_avatar),
+    // GatherRun::death marks it (gather_avatar) and Lua's actor_hit runs 0x2A86A / 0x1890C right there (u6_gather_avatar_death)
+    bool tele_ladder_avatar = false;
+    int gather_avatar = 0;
+    bool take_gather_avatar() { bool k = gather_avatar != 0; gather_avatar = 0; return k; }
     bool take_death_keep_wt(int a) { bool k = death_keep_wt == a; death_keep_wt = -1; return k; }        // plan 109i-42 §61: party members' squares before a gathering hazard placed them
     unsigned gather_hazards = 0;          // plan 109i-42 §59: hazards run inside gatherings / formations (they commit nuvie's party)
     void status_sync_gather();        // plan 109i-42 §45: before a gathering (0x183B2): party members and living map actors

@@ -4299,12 +4299,13 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     // hazard_gather: the run is a gathering walk (its next round's wake-up reads bo, refreshed after a hazard - §61)
     bool fresh, pre, hazard_gather, hazards, aboard;   // pre: the preflight copy (own random numbers, no hazards)
     bool sel_update;                                    // plan 109i-42 §75: update() is 0x13B62's 0x13AE6(0) inside a death
+    bool allow_avatar, avatar_path;                     // plan 109i-42 §84: the selected Avatar's death may resurrect inside
     U6Vehicle::State *vsp;                              // the vehicle state whose roster copy follows g's (plan 109i-42 §68)
     uint32_t lcg;
     std::string hz_why;
     GatherRun() : b(0), s(0), draws(0), at(0), replay(false), fail(false), damage(false), blocks(false), native_update(false), reset(false), copy(false),
                   mf_out(0), td_out(0), tc_out(0), k_out(0), leader(0), last_danger(false), f17a3(0),
-                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), sel_update(false), vsp(0), lcg(0x10942) {}
+                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), sel_update(false), allow_avatar(false), avatar_path(false), vsp(0), lcg(0x10942) {}
     ~GatherRun() { delete face_; }
     void setup(U6ObjListBridge *br, U6ObjList::Mem *mem, U6Vehicle::State &vs, const std::vector<uint8> &tf,
                const std::vector<uint16> &bt, std::vector<int> *d, bool rep_)
@@ -4401,6 +4402,46 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
                 { Actor *a = am->get_actor((uint8)i); if(a) wt[i] = a->get_worktype(); }
         }
     }
+    /* [U6 orig] plan 109i-42 §84: after 0x1890C returned into the walk, 0x183B2 / 0x29046 go on reading the globals the
+     * resurrection rewrote - the roster and its count (0x1EF66 appends the raised, nuvie's Party), the worktypes, movement
+     * points, DEX, saved words and movement flags (the array's contents: g / fs / the vehicle state share it), the centre
+     * and level (0x18668's destination), 2C54 = 0 / 2CC3 = FF (0x13B62), the timers. The round, the slot index, the walk's
+     * own locals, 17B2 / 17B4 and the accumulated errors stay. */
+    void resync_after_resurrection()
+    {
+        Game *game = Game::get_game();
+        ActorManager *am = game->get_actor_manager();
+        Party *party = game->get_party();
+        int n = party->get_party_size();
+        if(n < 1 || n > 16)
+            { hz_why = "after the resurrection inside the walk: a party size outside 1..16"; return; }
+        for(int i = 0; i < n; i++)
+            g.roster[i] = party->get_actor(i)->get_actor_num();
+        for(int i = n; i < 16; i++)
+            g.roster[i] = 0;
+        g.n = n;
+        // (the model's ds:3533 copy is not kept by the bridge - every run builds its roster from nuvie's party, as setup)
+        if(vsp)
+        {
+            for(int i = 0; i < 16; i++) vsp->roster[i] = g.roster[i];
+            vsp->n = n;
+        }
+        for(int i = 0; i < 0x100; i++)
+        {
+            Actor *a = am->get_actor((uint8)i);
+            mpts[i] = a ? (uint8_t)a->get_moves_left() : 0;
+            dex[i] = a ? a->get_dexterity() : 0;
+            wt[i] = a ? a->get_worktype() : 0;
+            uint16 w = a ? a->get_u6_saved_word() : 0;
+            bo[2 * i] = w & 0xFF; bo[2 * i + 1] = (w >> 8) & 0xFF;
+            if(g.move_flags) g.move_flags[i] = a ? a->get_movement_flags() : 0;
+        }
+        g.cx = s->ctr_x; g.cy = s->ctr_y; g.cz = s->level;
+        g.d2c54 = 0; g.d2cc3 = 0xFF; g.d2cc4 = wt[g.roster[0]];
+        g.f2c63 = game->get_clock()->get_timer(7); g.f2c66 = game->get_clock()->get_timer(10);
+        fs.cz = s->level;
+        b->hz_home.clear();
+    }
     /* [U6 orig] plan 109i-42 §68: 0x2C4A2..0x2C525 for a party member a hazard kills inside this run (actor_dies calls
      * this between 0x2B5A4 and 0x1AFFA): roster[0] stays; otherwise its slot di - 2CC3 (signed) one down when >= di,
      * 2C54 == di runs 0x13B62 there (plan 109i-42 §75: its 0x13AE6(0) - the centre = roster[0], 0x1838C - before the
@@ -4416,7 +4457,13 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             return;
         if(g.roster[0] == a)
         {
-            if((g.d2c54 & 0xFF) == 0)
+            if((g.d2c54 & 0xFF) != 0)
+                return;
+            // [U6 orig] plan 109i-42 §84: 0x2C559 0x2A8DA -> 0x2A90C -> 0x2A86A -> 0x1890C run inside this hit (Lua actor_hit,
+            // after the corpse); translated for a ground down-ladder walk's relocation onto the centre (0x184ED..0x1850D)
+            if(gr->allow_avatar && g.in_force && !gr->aboard)
+                { gr->avatar_path = true; gr->b->gather_avatar = 1; }
+            else
                 gr->hz_why = "the selected Avatar died in the gathering / formation (0x2A8DA -> 0x2A86A inside it: not translated)";
             return;
         }
@@ -4483,9 +4530,21 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             return;                                      // the preflight cannot know the hit (§59)
         int st0 = gr->s->astat[r];
         gr->hazards = true;
+        bool ts0 = gr->b->tele_started;                  // a resurrection's own teleport rewrites it (§84)
         gr->b->gd_fn = GatherRun::death; gr->b->gd_pre = GatherRun::death_pre; gr->b->gd_ctx = gr;
         bool ok = gr->b->gather_hazard(r, gr->g.move_flags, gr->mf_out, gr->td_out, gr->tc_out, gr->k_out, gr->g.roster, gr->g.n, gr->aboard);
         gr->b->gd_fn = NULL; gr->b->gd_pre = NULL; gr->b->gd_ctx = NULL;
+        if(gr->avatar_path)
+        {
+            gr->avatar_path = false;
+            gr->b->gather_avatar = 0;
+            gr->b->tele_started = ts0;
+            Actor *av = Game::get_game()->get_actor_manager()->get_actor(1);
+            if(gr->hz_why.empty() && (!ok || !gr->b->active() || !av || !av->is_alive()))
+                gr->hz_why = "the selected Avatar's death in the walk: the resurrection 0x1890C inside it was refused";
+            if(gr->hz_why.empty())
+                gr->resync_after_resurrection();
+        }
         if(!gr->hz_why.empty())
             { gr->fail = true; return; }
         if(!ok)
@@ -5282,6 +5341,7 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
             gr.g.cx = ocx; gr.g.cy = ocy; gr.g.cz = oz;
             gr.copy = !live; gr.native_update = false;
             gr.fresh = true; gr.pre = !live; gr.hazard_gather = true;   // plan 109i-42 §59: hazards and draws in place
+            gr.allow_avatar = mode == 2 && tele_ladder_avatar;          // plan 109i-42 §84: use_ladder's ground down ladder
             uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
             gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
             x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr; x->dat06e6 = 1;

@@ -985,7 +985,11 @@ bool U6UseCode::use_ladder(Obj *obj, UseCodeEvent ev)
        ny = ((obj->y << 2) & 0x3E0) + (obj->y & 7) + ((obj->quality & 4) ? 8 : 0) + ((obj->quality & 8) ? 16 : 0);
       }
     bool refresh = nz == 0 || nz == 5 || (nz == 1 && si == 1) || (nz == 4 && si == -1);
-    if(bridge->teleport_wrapper(2, nx, ny, nz, obj->x, obj->y, refresh, si, obj->quality) || bridge->tele_started)
+    // [U6 orig] plan 109i-42 §84: a ground down ladder's walk may resurrect the selected Avatar inside it (0x1890C)
+    bridge->tele_ladder_avatar = oz == 0 && si == 1;
+    bool done = bridge->teleport_wrapper(2, nx, ny, nz, obj->x, obj->y, refresh, si, obj->quality);
+    bridge->tele_ladder_avatar = false;
+    if(done || bridge->tele_started)
       {
        party->u6_music_377c8(); // [U6 orig] 0x1886F 0x377C8
        return true;
