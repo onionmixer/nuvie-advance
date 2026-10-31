@@ -4460,7 +4460,8 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             if((g.d2c54 & 0xFF) != 0)
                 return;
             // [U6 orig] plan 109i-42 §84: 0x2C559 0x2A8DA -> 0x2A90C -> 0x2A86A -> 0x1890C run inside this hit (Lua actor_hit,
-            // after the corpse); translated for a ground down-ladder walk's relocation onto the centre (0x184ED..0x1850D)
+            // after the corpse); translated for a down ladder's and a 0x18668(1)'s walk (§87 / §88) - the relocation onto
+            // the centre (0x184ED..0x1850D)
             if(gr->allow_avatar && g.in_force && !gr->aboard)
                 { gr->avatar_path = true; gr->b->gather_avatar = 1; }
             else
@@ -5341,7 +5342,9 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
             gr.g.cx = ocx; gr.g.cy = ocy; gr.g.cz = oz;
             gr.copy = !live; gr.native_update = false;
             gr.fresh = true; gr.pre = !live; gr.hazard_gather = true;   // plan 109i-42 §59: hazards and draws in place
-            gr.allow_avatar = mode == 2 && tele_ladder_avatar;          // plan 109i-42 §84: use_ladder's ground down ladder
+            // plan 109i-42 §84 / §88: use_ladder's down ladder, and every 0x18668(1) - the same walk; the Gate Travel after the
+            // telescope's "nowhere." starts it with the selected Avatar off the centre
+            gr.allow_avatar = mode == 1 || (mode == 2 && tele_ladder_avatar);
             uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
             gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
             x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr; x->dat06e6 = 1;
@@ -5428,10 +5431,10 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
             dy = ((fcy << 2) & 0x3E0) + (fcy & 7) + ((q & 4) ? 8 : 0) + ((q & 8) ? 16 : 0);
         }
     }
-    // the red gate on the old centre (not 0x186DE)
+    // the red gate on the centre after the walk (not 0x186DE; 0x18673..0x1868B)
     if(mode != 2)
     {
-        int lv = m->level; m->level = oz;
+        int lv = m->level; m->level = fcz;               // 0x19C67 reads ds:2C5A after the walk (§88: the castle's level 0)
         int g = m->find_type(fcy, fcx, 0x54);
         m->level = lv;
         if(g >= 0)
