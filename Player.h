@@ -90,6 +90,7 @@ class Player
  void add_karma(uint8 val = 1);
  void subtract_karma(uint8 val = 1);
  void subtract_movement_points(uint8 points);
+ uint8 get_alcohol() const { return alcohol; }
  void add_alcohol(uint8 val = 1) { alcohol = clamp_max(alcohol+val, 255); }
  void dec_alcohol(uint8 val = 1) { if(alcohol > val) { alcohol -= val; } else { alcohol = 0; } }
 

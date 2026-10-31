@@ -214,6 +214,79 @@ bool U6ObjListBridge::player_step_cost(int dir)
     return true;
 }
 
+bool U6ObjListBridge::selftest_player_snapshot(std::vector<uint8> &out) const
+{
+    if(!getenv("U6_SELFTEST") || !shadow || !m) return false;
+    // Sparse DS-shaped fields only: the oracle overlays documented ranges and
+    // preserves the original constants and far pointers. Quantity is appended
+    // separately and overlaid at DS:4EE4; MF/WT are genuine far tables.
+    out.assign(0x10000 + 2*U6ObjList::N + 0x200,0);
+    uint8 *p=&out[0];
+    for(int r=0;r<U6ObjList::N;r++) {
+        U6Layer::ww(p,0x3548+2*r,m->objw[r]); U6Layer::ww(p,0xBDDA+2*r,m->nxt[r]);
+        p[0xA0AB+r]=m->flags[r]; memcpy(p+0x6828+3*r,m->pos+3*r,3);
+        p[0x10000+2*r]=m->qty[r]; p[0x10001+2*r]=m->qty[r]>>8;
+    }
+    for(int i=0;i<1600;i++) U6Layer::ww(p,0xD8E7+2*i,m->cache[i]);
+    memcpy(p+0x8E51,m->terrain.tiles,1600);
+    U6Layer::ww(p,0xBBC8,m->bbc8); U6Layer::ww(p,0xBBCA,m->bbca); U6Layer::ww(p,0x5CA,m->coord_mask);
+    U6Layer::ww(p,0x2C56,m->ctr_x); U6Layer::ww(p,0x2C58,m->ctr_y); U6Layer::ww(p,0x2C5A,m->level);
+    U6Layer::ww(p,0x6F4,m->it_cur); U6Layer::ww(p,0x6F6,m->it_second); U6Layer::ww(p,0x658,m->dat0658);
+    p[0x6F8]=m->it_key; p[0x6F9]=m->it_key>>8; p[0x6FA]=m->it_key>>16;
+    U6Layer::ww(p,0x17B0,m->dat17b0);
+    // actor_moved replays a structural relocation with its model callback off;
+    // U6Actor::move owns the actual 1B578 suffix outside that transaction.
+    U6Layer::ww(p,0x6E6,step_damage_suppressed() ? 0 : 1);
+    U6Layer::ww(p,0xBDD8,m->bdd8);
+    U6Layer::ww(p,0x17B2,1); U6Layer::ww(p,0x17B4,0); // Player pass_flags: party may step aside, no avoid-danger
+    Game *game=Game::get_game(); Party *party=game->get_party();
+    Actor *selected=game->get_player()->get_actor();
+    p[0x8E50]=party->get_party_size(); p[0x2C54]=p[0x8E50];
+    for(int i=0;i<party->get_party_size();i++) {
+        Actor *a=party->get_actor(i); p[0x3533+i]=a->get_actor_num();
+        if(a==selected) p[0x2C54]=i;
+    }
+    p[0x2CC2]=party->is_in_combat_mode();
+    p[0x2C4A]=game->get_player()->get_quest_flag();
+    p[0x2C70]=game->get_player()->get_alcohol();
+    p[0x4BA]=game->get_event()->u6_buttons_held();
+    U6Layer::ww(p,0x4C6,game->get_event()->u6_tx); U6Layer::ww(p,0x4C8,game->get_event()->u6_ty);
+    p[0x2C53]=get_original_dir_code(game->get_weather()->get_wind_dir());
+    p[0x2C63]=game->get_clock()->get_timer(7); p[0x2C66]=game->get_clock()->get_timer(10);
+    for(int i=0;i<256;i++) {
+        Actor *a=game->get_actor_manager()->get_actor(i);
+        if(!a) { p[0x9FAB+i]=m->astat[i]; continue; }
+        p[0x9FAB+i]=a->u6_status_byte(); p[0x8D4A+i]=a->get_moves_left(); p[0x3316+i]=a->get_dexterity();
+        p[0x10000+2*U6ObjList::N+i]=a->get_movement_flags();
+        p[0x10100+2*U6ObjList::N+i]=a->get_worktype();
+    }
+    return true;
+}
+
+void U6ObjListBridge::selftest_player_phase(const char *phase)
+{
+    const char *prefix=getenv("U6_PLAYER_TRACE");
+    if(!getenv("U6_SELFTEST") || !prefix) return;
+    static unsigned serial=0; static bool fired=false;
+    unsigned n=serial++;
+    Actor *a=Game::get_game()->get_player()->get_actor();
+    fprintf(stderr,"U6PLAYER %u %s actor %d at %d,%d,%d points %d active %d generation %u\n",
+            n,phase,a->get_actor_num(),a->get_x(),a->get_y(),a->get_z(),a->get_moves_left(),shadow,model_generation);
+    std::vector<uint8> bytes;
+    if(selftest_player_snapshot(bytes)) {
+        char name[1024]; snprintf(name,sizeof(name),"%s-%u-%s.bin",prefix,n,phase);
+        FILE *f=fopen(name,"wb");
+        if(f) { fwrite(&bytes[0],1,bytes.size(),f); fclose(f); }
+    }
+    const char *fault=getenv("U6_PLAYER_FAULT");
+    bool boundary=!strcmp(phase,"update-after") || !strcmp(phase,"restore-after");
+    if(!fired && shadow && boundary && fault && std::string(fault)==std::string(phase)+":stop") {
+        fired=true; fprintf(stderr,"U6PLAYER FAULT %s stop\n",phase); stop("selftest Player boundary stop");
+    } else if(!fired && shadow && boundary && fault && std::string(fault)==std::string(phase)+":reset") {
+        fired=true; fprintf(stderr,"U6PLAYER FAULT %s reset\n",phase); reset();
+    }
+}
+
 /* [U6 orig] 0x14A6A after the files are read: actor records (OBJLIST raw values - nuvie normalises its own copy,
  * e.g. it clears actor 0's obj word 0x1A0), 0x1D03D insert_actors, then the first window 0x1C636 (merge + 0x1BFE7)
  * around the leader = checkpoint A. The following 0x1838C is the load's ObjManager::u6_update. */

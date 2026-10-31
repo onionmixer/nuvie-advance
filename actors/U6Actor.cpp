@@ -976,7 +976,9 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
       ;                                                  // [U6 orig] ds:06E6 = 0: no 0x12F9B (plan 109i-15)
     else if(bridge->active() && bridge->moved_step_actor() == (int)id_n)
       {
+       if(flags & ACTOR_U6_RELOCATE) bridge->selftest_player_phase("hazard-before");
        if(!bridge->step_hazard(this)) return ret;
+       if(flags & ACTOR_U6_RELOCATE) bridge->selftest_player_phase("hazard-after");
       }
     else if(!Game::get_game()->get_script()->call_actor_map_dmg(this, get_location())) return ret;
     if(generation != bridge->generation() || (active && !bridge->active())) return ret;

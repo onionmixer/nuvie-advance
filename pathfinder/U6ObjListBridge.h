@@ -51,6 +51,8 @@ public:
     int terrain_tile(U6ObjList::Mem &s, int z, int y, int x); // 18C09 on the explicit live/trial model
     uint16 movement_level(Actor *actor, uint8 packed_z) const; // global word for the selected FFFF/F Avatar's movement
     bool player_step_cost(int dir); // active-only 27C11..27CCF; caller re-reads the selected actor after step-aside
+    bool selftest_player_snapshot(std::vector<uint8> &out) const; // U6_SELFTEST only; sparse DS + qty + far MF/WT, read-only
+    void selftest_player_phase(const char *phase); // opt-in trace/snapshot and one-shot stop/reset injection
     // 0x1838C (ObjManager::u6_update): nuvie's cleanup reports what it deleted, then the model runs its window and
     // cache refresh and must have deleted the same temporary actors / map objects (bodies go with their actor)
     void note_engine_delete_actor(int id) { if(shadow) engine_del_actors.push_back(id); }

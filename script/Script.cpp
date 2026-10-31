@@ -3822,6 +3822,11 @@ static int nscript_u6_selftest_effects(lua_State *L)
     }
     else if(!strcmp(op,"avail")) render_ok=b->view_available((uint8)luaL_checkinteger(L,2),"probe")==1; // plan 109i-30: 0x1EE03(a)
     else if(!strcmp(op,"unbound")) { lua_pushinteger(L,b->unbound_resident()); return 1; } // plan 109i-40d1
+    else if(!strcmp(op,"player-snapshot")) { // §110: read-only sparse state for an original Player oracle
+        std::vector<uint8> bytes;
+        if(!b->selftest_player_snapshot(bytes)) return 0;
+        lua_pushlstring(L,(const char *)&bytes[0],bytes.size()); return 1;
+    }
     else if(!strcmp(op,"word-world-state")) { // plan 109i-42 §99: full globals, separate from packed actor locations
         if(!b->active()) return 0;
         uint16 z; g->get_map_window()->get_word_level(&z);
