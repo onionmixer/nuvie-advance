@@ -3794,6 +3794,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
     }
     else if(!strcmp(op,"avail")) render_ok=b->view_available((uint8)luaL_checkinteger(L,2),"probe")==1; // plan 109i-30: 0x1EE03(a)
     else if(!strcmp(op,"unbound")) { lua_pushinteger(L,b->unbound_resident()); return 1; } // plan 109i-40d1
+    else if(!strcmp(op,"word-world-state")) { // plan 109i-42 §99: full globals, separate from packed actor locations
+        if(!b->active()) return 0;
+        uint16 z; g->get_map_window()->get_word_level(&z);
+        lua_pushinteger(L,(uint16)b->model().level); lua_pushinteger(L,z);
+        lua_pushinteger(L,g->get_actor_manager()->world_level()); return 3;
+    }
     else if(!strcmp(op,"word-viewport")) { // plan 109i-42 §98: real boundary fill/draw, with exact viewport restoration
         uint16 z=(uint16)luaL_checkinteger(L,2), before;
         MapWindow *mw=g->get_map_window(); mw->get_word_level(&before);

@@ -5283,7 +5283,7 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         { if(shadow) stop("teleport: a rider could not get off"); return false; }
     uint16 ocx, ocy;
     mw->u6_effect_centre(ocx, ocy);
-    int oz = player->get_actor()->get_z();
+    int oz = m->level & 0xFFFF; // [U6 orig] 18668 / 183B2 read global 2C5A, even when actor records pack FFFF to F
     sync_payload();
     status_sync_gather();
     if(!seq_update(m, m->move_flags, m->tile_damage, m->tile_damage_ctx, m->dat06e6, ocx, ocy, oz, false) || !shadow)
@@ -5399,8 +5399,8 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     {
         if(si != 1 && si != -1)
             { stop("teleport: the walk's centre moved but the level change's direction is unknown"); return false; }
-        dz = fcz + si;
-        if(dz < 0 || dz > 5)
+        dz = (fcz + si) & 0xFFFF; // [U6 orig] 18746 adds a word; up after resurrection is FFFF (§99)
+        if(dz > 5 && dz != 0xFFFF)
             { stop("teleport: the walk's centre moved to a level the ladder's direction leaves (not supported)"); return false; }
         refresh = dz == 0 || dz == 5 || (dz == 1 && si == 1) || (dz == 4 && si == -1);
         dx = fcx; dy = fcy;
@@ -5434,8 +5434,11 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         }
     }
     // the centre = the destination, 0x1838C there and the 28A0 = 1 egg pass; the view follows the centre (ds:2C5A too)
+    if(!game->get_game_map()->u6_word_map((uint16)dz))
+        { stop("teleport: destination word layer terrain is unavailable"); return false; }
     mw->u6_centre_override(true, (uint16)dx, (uint16)dy);
-    mw->centerMap((uint16)dx, (uint16)dy, (uint8)dz);
+    if(!mw->u6_center_word((uint16)dx, (uint16)dy, (uint16)dz))
+        { stop("teleport: destination word viewport was refused"); return false; }
     tele_parking = true;   // plan 109i-42-2a: the selected actor's record waits on level 0xF until 0x185BE
     if(!seq_update(m, m->move_flags, m->tile_damage, m->tile_damage_ctx, m->dat06e6, dx, dy, dz, false, mode != 2) || !shadow)
         return false;
@@ -5546,7 +5549,14 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     // plan 109i-42 §49: set_actor wrote the old selected actor's worktype (1) and slot 0's (2) - the model's 0x13B62 stands
     for(int i = 0; i < nout; i++)
         am->get_actor((uint8)outs[i].a)->u6_set_worktype_byte(wt_out[i]);
-    mw->centerMapOnActor(player->get_actor());
+    if(dz == 0xFFFF)
+    {
+        // 185BE does not select again when slot 0 was already selected: retain raw global (133,160,FFFF), not (33,60,F).
+        mw->u6_centre_override(true, (uint16)dx, (uint16)dy);
+        if(!mw->u6_center_word((uint16)dx, (uint16)dy, (uint16)dz))
+            { stop("teleport: final word viewport was refused"); return false; }
+    }
+    else mw->centerMapOnActor(player->get_actor());
     verify();
     return shadow;
 }
@@ -7561,7 +7571,12 @@ U6ObjListBridge::EffectsResult U6ObjListBridge::effect_dispatch(bool only_pendin
     effects_frame_owned=true;
     Game *g=Game::get_game(); Actor *p=g->get_player()->get_actor();
     uint16 level=0; g->get_map_window()->get_word_level(&level);
-    if(!p || (p->get_z()!=m->level && !(tele_parking && p->get_z()==0xF)) || level!=m->level)
+    int a=p ? p->get_actor_num() : -1;
+    bool word_avatar=p && a>=0 && a<0x100 && m->level==0xFFFF && p->get_z()==0xF
+        && g->get_party()->get_actor(0)==p
+        && g->get_actor_manager()->get_actor((uint8)a)==p && m->Z(a)==p->get_z()
+        && m->X(a)==p->get_x() && m->Y(a)==p->get_y();
+    if(!p || (p->get_z()!=m->level && !word_avatar && !(tele_parking && p->get_z()==0xF)) || level!=m->level)
         { stop("effects: no matching selected actor/map level before RNG"); effects_note_refused(); return EFFECTS_REFUSED; }
     struct Phase {
         U6ObjListBridge *b; unsigned &depth;

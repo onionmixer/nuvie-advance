@@ -102,6 +102,7 @@ class ActorManager
  void set_combat_movement(bool c);
 
  void updateActors(uint16 x, uint16 y, uint16 z);
+ uint16 world_level() const { return cur_z; }
  void twitchActors();
  void moveActors();
  void startActors();
