@@ -982,7 +982,7 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
     if(generation != bridge->generation() || (active && !bridge->active())) return ret;
    }
    // temp. fix; this too should be done with UseCode (and don't move the mirror)
-   if(old_pos.y > 0 && new_y > 0)
+   if(!(active && (flags & ACTOR_U6_RELOCATE)) && old_pos.y > 0 && new_y > 0)
    {
      Obj *old_mirror = obj_manager->get_obj_of_type_from_location(OBJ_U6_MIRROR,old_pos.x,old_pos.y-1,old_pos.z);
      Obj *mirror = obj_manager->get_obj_of_type_from_location(OBJ_U6_MIRROR,new_x,new_y-1,new_z);
@@ -1003,7 +1003,9 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
 
 bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags)
 {
- assert(new_z < 6 || U6ObjListBridge::get()->movement_level(this, new_z) == 0xFFFF);
+ bool player_relocate = U6ObjListBridge::get()->active() && (flags & ACTOR_U6_RELOCATE);
+ assert(new_z < 6 || U6ObjListBridge::get()->movement_level(this, new_z) == 0xFFFF
+        || (player_relocate && new_z == (U6ObjListBridge::get()->model().level & 15)));
 
 // bool force_move = flags & ACTOR_FORCE_MOVE;
  bool ret;
@@ -1014,12 +1016,19 @@ bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFl
  MapCoord old_pos = get_location();
 
  relocation_refused = false;
+ // 1B29C refuses the amulet before any map/body mutation. Player already ran
+ // 25D7F; this scope must not run it again or invoke a native passcode.
+ if(player_relocate && obj_n == OBJ_U6_AMULET_OF_SUBMISSION)
+ {
+   relocation_refused = true;
+   return false;
+ }
  bool u6_bodies_left = false;
  if(obj_n == OBJ_U6_SILVER_SERPENT && !(flags & ACTOR_FORCE_MOVE))
  {
    // [U6 orig] can_move_to sees the serpent's own body (its first segment has quality head+1 and blocks),
    // [U6 orig] so test before the body is lifted off the map; the actors are checked later as usual.
-   if(!check_move(new_x, new_y, new_z, (flags & ACTOR_IGNORE_DANGER) | ACTOR_IGNORE_OTHERS))
+   if(!player_relocate && !check_move(new_x, new_y, new_z, (flags & ACTOR_IGNORE_DANGER) | ACTOR_IGNORE_OTHERS))
    {
      set_error(ACTOR_BLOCKED_BY_OBJECT);
      return false;
@@ -1035,7 +1044,7 @@ bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFl
    {
      // [U6 orig] 0x29046 finishes can_move_to (actors included) before the relocation: an actor on the square
      // [U6 orig] blocks the step, which is then not counted (plan 102d)
-     if(!check_move(new_x, new_y, new_z, flags & ACTOR_IGNORE_DANGER))
+     if(!player_relocate && !check_move(new_x, new_y, new_z, flags & ACTOR_IGNORE_DANGER))
      {
        set_error(ACTOR_BLOCKED_BY_ACTOR);
        return false;
@@ -1072,7 +1081,7 @@ bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFl
 
  if(ret == true)
  {
-   if(!(flags & ACTOR_FORCE_MOVE) && old_pos.z == new_z && abs(rel_x) <= 1 && abs(rel_y) <= 1)
+   if(!player_relocate && !(flags & ACTOR_FORCE_MOVE) && old_pos.z == new_z && abs(rel_x) <= 1 && abs(rel_y) <= 1)
    {
      u6_door_step = true;
      u6_door_old_x = old_pos.x; u6_door_old_y = old_pos.y;
@@ -1091,7 +1100,7 @@ bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFl
      move_surrounding_objs_relative(rel_x, rel_y);
    
    Obj *obj = obj_manager->get_obj(new_x,new_y,new_z,false); // Ouch, we get obj in Actor::move() too :(
-   if(obj)
+   if(obj && !player_relocate)
    {
      if(actor_type->can_sit)
        sit_on_chair(obj); // make the Actor sit if they are on top of a chair.

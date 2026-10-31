@@ -517,7 +517,9 @@ bool Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags)
  clear_error();
  Game *game = Game::get_game();
  bool u6 = game->get_game_type() == NUVIE_GAME_U6;
- uint16 level = u6 ? U6ObjListBridge::get()->movement_level(this, new_z) : new_z;
+ bool u6_relocate = u6 && U6ObjListBridge::get()->active() && (flags & ACTOR_U6_RELOCATE);
+ uint16 level = u6_relocate ? uint16(U6ObjListBridge::get()->model().level)
+                          : u6 ? U6ObjListBridge::get()->movement_level(this, new_z) : new_z;
  if(level != new_z && !map->u6_word_map(level))
    {
     set_error(ACTOR_BLOCKED_BY_OBJECT);
@@ -537,7 +539,7 @@ bool Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags)
  obj = obj_manager->get_obj(new_x,new_y,new_z, OBJ_SEARCH_TOP, OBJ_INCLUDE_IGNORED); //we include ignored objects here to pick up the sacred quest blocking object.
  // [U6 orig] can_move_to 0x25D7F tests danger itself (global 3F004), so U6 passes the caller's choice in
  ActorMoveFlags check_flags = u6 ? ((flags & ACTOR_IGNORE_DANGER) | ACTOR_IGNORE_OTHERS) : (ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS);
- if(!force_move && !check_move(new_x, new_y, new_z, check_flags))
+ if(!force_move && !u6_relocate && !check_move(new_x, new_y, new_z, check_flags))
    {
     // open door
     if(!(obj && usecode->is_unlocked_door(obj) && open_doors)
@@ -559,7 +561,7 @@ bool Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags)
     return false;
    }
  // usecode must allow movement
- if(obj && usecode->has_passcode(obj))
+ if(!u6_relocate && obj && usecode->has_passcode(obj))
    {
     if(!usecode->pass_obj(obj, this, new_x,new_y) && !force_move) // calling item is this actor
       {
@@ -569,7 +571,7 @@ bool Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags)
       }
    }
  Actor *other = map->get_actor(new_x, new_y, new_z, false);
- if(!ignore_actors && !force_move && other && !other->can_be_passed(this)
+ if(!u6_relocate && !ignore_actors && !force_move && other && !other->can_be_passed(this)
     && (!game->get_party()->get_autowalk() || other->is_visible()))
    {
     set_error(ACTOR_BLOCKED_BY_ACTOR);

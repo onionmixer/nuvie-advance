@@ -16,6 +16,7 @@
 #include "ActorManager.h"
 #include "U6objects.h"
 #include "U6ObjListBridge.h"
+#include "U6PlayerCost.h"
 #include "U6Facing.h"
 #include "U6Idle.h"
 #include "U6Actor.h"
@@ -172,6 +173,45 @@ int U6ObjListBridge::terrain_tile(U6ObjList::Mem &s, int z, int y, int x)
 {
     ModelTerrainSource source(terrain_map, terrain_chunks, s);
     return s.terrain.tile(source, uint16(z), uint16(y), uint16(x));
+}
+
+namespace {
+struct PlayerCostHost : U6Gather::Callbacks
+{
+    U6ObjListBridge &bridge; U6ObjList::Mem &mem;
+    PlayerCostHost(U6ObjListBridge &b, U6ObjList::Mem &s) : bridge(b), mem(s) {}
+    int map_tile(int x, int y, int z) { return bridge.terrain_tile(mem,z,y,x); }
+    int can_move(int, int, int) { assert(false); return 0; }
+    void face(int, int) { assert(false); }
+    int random(int, int) { assert(false); return 0; }
+    void dismount(int) { assert(false); }
+};
+}
+
+bool U6ObjListBridge::player_step_cost(int dir)
+{
+    if(!shadow) return false;
+    if(dir < 0 || dir > 7) { stop("player cost: no held direction"); return false; }
+    sync_payload();
+    Game *game = Game::get_game();
+    Actor *actor = game->get_player()->get_actor(); // 27C11: fresh after the step-aside callbacks
+    if(!actor) { stop("player cost: no selected actor"); return false; }
+    int a = actor->get_actor_num();
+    status_sync(actor);
+    // Actor 0 is deliberately excluded by the general sync_payload loop.
+    if(a == 0) m->objw[0] = u6_objw_actor(actor);
+    uint8_t mp[256] = {}; mp[a] = uint8_t(actor->get_moves_left());
+    PlayerCostHost host(*this,*m);
+    U6Gather::State s; s.m = m; s.tf1 = &tf[0]; s.base = &basetile[0]; s.mpts = mp; s.cb = &host;
+    s.f2c63 = game->get_clock()->get_timer(7); s.f2c66 = game->get_clock()->get_timer(10);
+    U6PlayerCost::charge(s,a,dir,get_original_dir_code(game->get_weather()->get_wind_dir()));
+    if(s.undefined || m->uninit || m->hang || m->pred_fail)
+        { stop("player cost: undefined terrain/object cost"); return false; }
+    actor->u6_set_mpts(mp[a]);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr,"U6OBJLIST player cost actor %d dir %d centre %d,%d,%d packed %d,%d,%d points %d\n",
+                a,dir,m->ctr_x,m->ctr_y,m->level,m->X(a),m->Y(a),m->Z(a),actor->get_moves_left());
+    return true;
 }
 
 /* [U6 orig] 0x14A6A after the files are read: actor records (OBJLIST raw values - nuvie normalises its own copy,

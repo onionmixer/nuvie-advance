@@ -384,7 +384,11 @@ bool Player::check_moveRelative(sint16 rel_x, sint16 rel_y, sint8 u6_dir)
  * whoever is still there, ends up on the same square as the mover. */
 bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx, uint16 dy, uint8 dz)
 {
-	uint16 level = U6ObjListBridge::get()->movement_level(actor, dz);
+	U6ObjListBridge *bridge = U6ObjListBridge::get();
+	const bool active = bridge->active();
+	const unsigned generation = bridge->generation();
+	auto intact = [&]() { return !active || (bridge->active() && bridge->generation() == generation); };
+	uint16 level = bridge->active() ? uint16(bridge->model().level) : bridge->movement_level(actor, dz);
 	Actor *member = NULL;
 	if(actor->get_obj_n() != OBJ_U6_MOUSE)
 	{
@@ -404,19 +408,34 @@ bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx,
 			MapCoord dest = member->get_location();
 			MapCoord from = actor->get_location();
 			Script::get_script()->call_actor_move_towards_loc(member, 2*dest.x - from.x, 2*dest.y - from.y);
+			if(!intact()) return false;
 			if(member->get_location() != dest)
 				swap = false;
 		}
 		if(swap)
 		{
 			member->move(actor->x, actor->y, actor->z, ACTOR_FORCE_MOVE);
+			if(!intact()) return false;
 			if(u6_dir >= 0)
 				static_cast<U6Actor *>(member)->u6_face((u6_dir + 4) & 7, true);
+			if(!intact()) return false;
 		}
 	}
+	if(bridge->active())
+	{
+		if(!bridge->player_step_cost(u6_dir)) return false;
+		if(!intact()) return false;
+		level = uint16(bridge->model().level); // fresh global after the step-aside/cost callbacks
+	}
+	map_window->u6_centre_override(true, dx, dy); // 27CCF: only after cost
 	actor_manager->updateActors(dx, dy, level);
+	if(!intact()) return false;
 	obj_manager->u6_update(dx, dy, level, false); // 27CDB uses global 2C5A, independently of the packed actor layer
+	if(!intact()) return false;
 	u6_step_updated = true;
+	if(bridge->active())
+		return actor->move(dx, dy, uint8(bridge->model().level & 15),
+		                   (ActorMoveFlags)(ACTOR_U6_RELOCATE | ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS));
 	return actor->moveRelative(rel_x, rel_y, (ActorMoveFlags)(ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS)); /**MOVE**/
 }
 
@@ -439,6 +458,11 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
     MovementStatus movementStatus = CAN_MOVE;
 	bool can_change_rel_dir = true;
 	sint8 u6_step_dir = -1;
+	bool u6_relocation_attempted = false;
+	bool u6_original_cost = false;
+	unsigned u6_step_generation = 0;
+	auto u6_step_intact = [&]() { return !u6_original_cost || (U6ObjListBridge::get()->active()
+		&& U6ObjListBridge::get()->generation() == u6_step_generation); };
 	if(game_type == NUVIE_GAME_U6)
 	{
 		u6_walk_blocked = false; // [U6 orig] 0x278C4: ds:17AE is cleared first (plan 47)
@@ -485,10 +509,13 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
     			sint8 in_dir = get_original_dir_code(get_direction_code(rel_x, rel_y));
     			uint8 dir = (in_dir < 0) ? 0 : (uint8)in_dir;
     			can_change_rel_dir = false;
-    			Tile *t = Game::get_game()->get_game_map()->get_tile(x, y, z, true);
-				if(t->tile_num >= 8 && t->tile_num < 16)
+				U6ObjListBridge *bridge = U6ObjListBridge::get();
+				int tile = bridge->active() ? bridge->terrain_tile(bridge->model(), bridge->model().level,
+				                 bridge->model().ctr_y, bridge->model().ctr_x)
+				              : Game::get_game()->get_game_map()->get_tile(x, y, z, true)->tile_num;
+				if(tile >= 8 && tile < 16)
 				{
-					dir = t->tile_num - 8;
+					dir = tile - 8;
 				}
 				if(wind_dir != NUVIE_DIR_NONE)
 				{
@@ -515,13 +542,7 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
     		}
     	}
 
-		ActorMoveFlags move_flags = ACTOR_IGNORE_DANGER | ACTOR_IGNORE_PARTY_MEMBERS;
-		// don't allow diagonal move between blocked tiles (player only)
-		if(rel_x && rel_y && !actor->check_move(x + rel_x, y + 0, z, move_flags)
-		   && !actor->check_move(x + 0, y + rel_y, z, move_flags)) {
-			movementStatus = BLOCKED;
-			u6_walk_blocked = true; // [U6 orig] 0x27A81-0x27AC3 (also the destination test's slide failing both axes)
-		}
+		// Destination is tested before the diagonal sides below (279D1..27ABC).
 	}
     else if(game_type == NUVIE_GAME_MD)
     {
@@ -558,7 +579,8 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
         // [U6 orig] 0x279AA: the direction is kept in di from here on - a slide changes the destination only (plan 102a)
         u6_step_dir = get_original_dir_code(get_direction_code(rel_x, rel_y));
         ActorMoveFlags pass_flags = ACTOR_IGNORE_DANGER | ACTOR_IGNORE_PARTY_MEMBERS;
-        bool passable = actor->check_move(x + rel_x, y + rel_y, z, pass_flags);
+        uint16 target_x = (x + rel_x) & 0x3FF, target_y = (y + rel_y) & 0x3FF;
+        bool passable = actor->check_move(target_x, target_y, z, pass_flags);
         if(!passable)
         {
           Event *ev = Game::get_game()->get_event();
@@ -570,7 +592,7 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
             for(int k = 0; k < 2 && !passable; k++)
             {
               bool try_x = ((k == 0) == x_first);
-              if(try_x ? actor->check_move(x + rel_x, y, z, pass_flags) : actor->check_move(x, y + rel_y, z, pass_flags))
+              if(try_x ? actor->check_move(target_x, y, z, pass_flags) : actor->check_move(x, target_y, z, pass_flags))
               {
                 if(try_x)
                   rel_y = 0;
@@ -582,32 +604,45 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
             }
           }
         }
+        else if(rel_x && rel_y && !actor->check_move(target_x, y, z, pass_flags)
+                && !actor->check_move(x, target_y, z, pass_flags))
+        {
+          passable = false;
+          u6_walk_blocked = true; // 27A81..27AC3: no slide after a blocked corner
+        }
         bool moved = false;
         if(passable)
         {
           // [U6 orig] plan 109i-41a: 0x27CD2/0x27CD8 - the centre = the destination (& 0x3FF on every level, 0x279B6)
           // before the relocation 0x27CEB; 0x27D28/0x27D3F put the actor's square back when the relocation fails
           uint16 dx = (x + rel_x) & 0x3FF, dy = (y + rel_y) & 0x3FF;
-          map_window->u6_centre_override(true, dx, dy);
+          u6_original_cost = U6ObjListBridge::get()->active();
+          u6_relocation_attempted = u6_original_cost;
+          u6_step_generation = U6ObjListBridge::get()->generation();
           moved = u6_step_commit(rel_x, rel_y, u6_step_dir, dx, dy, z);
+          if(!u6_step_intact()) return; // active refusal never falls back
           if(!moved || (actor->get_x() == dx && actor->get_y() == dy))
             map_window->u6_centre_override(false); // the selected actor's square (on success it is the destination)
           if(!moved)
           {
             // [U6 orig] 0x27D18..0x27D42: a refused relocation puts the centre back and runs 0x1838C again there
             MapCoord l = actor->get_location();
-            uint16 lz = U6ObjListBridge::get()->movement_level(actor, l.z);
+            uint16 lz = U6ObjListBridge::get()->active() ? uint16(U6ObjListBridge::get()->model().level)
+                                                       : U6ObjListBridge::get()->movement_level(actor, l.z);
             actor_manager->updateActors(l.x, l.y, lz);
+            if(!u6_step_intact()) return;
             obj_manager->u6_update(l.x, l.y, lz, false);
+            if(!u6_step_intact()) return;
+            if(u6_original_cost) Game::get_game()->get_scroll()->display_string("Object mismatch\n");
           }
         }
         if(!passable || !moved)
         {
           movementStatus = BLOCKED;
           // Try opening a door FIXME: shouldn't be U6 specific
-          if (obj_manager->is_door(x + rel_x, y + rel_y, z))
+          if ((!passable || !u6_original_cost) && obj_manager->is_door(x + rel_x, y + rel_y, z))
             try_open_door(x + rel_x, y + rel_y, z);
-          if(movementStatus == BLOCKED) {
+          if(!passable || !u6_original_cost) {
             Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_BLOCKED);
             if(actor->id_n == 0) //vehicle actor.
               actor->set_moves_left(0); //zero movement points here so U6 can change wind direction by advancing game time.
@@ -642,29 +677,34 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 		actor->set_direction(rel_x, rel_y);
 
     // post-move
-    if(movementStatus != BLOCKED)
+    if(movementStatus != BLOCKED || u6_relocation_attempted)
     {
 		// [U6 orig] player_move 0x2787E:159-161: the step direction (after a stumble, current or wind, but before any
 		// [U6 orig] slide: 0x279AA keeps it in di) goes into the movement flags bits 0-2, then ds:17A3 = 1 and the facing
 		// [U6 orig] 0x263D4 (0x27CFD-0x27D0D), before the formation runs - for the vehicle actor too (plan 107: the ship's
 		// [U6 orig] parts in front and behind move with its turn)
-		if(game_type == NUVIE_GAME_U6)
+		if(game_type == NUVIE_GAME_U6 && movementStatus != BLOCKED)
 		{
 			sint8 d = (u6_step_dir >= 0) ? u6_step_dir : get_original_dir_code(get_direction_code(rel_x, rel_y));
 			actor->set_u6_move_dir(d);
 			static_cast<U6Actor *>(actor)->u6_face(d, true);
+			if(!u6_step_intact()) return;
 		}
 		if(party_mode && party->is_leader(actor)) // lead party
 		{
 			party->follow(rel_x, rel_y);
+			if(!u6_step_intact()) return;
 		}
 		else if(actor->id_n == 0 && game_type != NUVIE_GAME_MD) // using vehicle; drag party along
 		{
 			MapCoord new_xyz = actor->get_location();
 			party->move(new_xyz.x, new_xyz.y, new_xyz.z);
+			if(!u6_step_intact()) return;
 		}
 
-		if(game_type == NUVIE_GAME_U6 && (actor->obj_n == OBJ_U6_INFLATED_BALLOON || actor->obj_n == OBJ_U6_RAFT))
+		if(u6_original_cost)
+			; // 27C11..27CCF already charged before the destination update, including refused relocation
+		else if(game_type == NUVIE_GAME_U6 && (actor->obj_n == OBJ_U6_INFLATED_BALLOON || actor->obj_n == OBJ_U6_RAFT))
 		{
 			actor->set_moves_left(actor->get_moves_left() - PLAYER_BASE_MOVEMENT_COST);
 		}
@@ -728,7 +768,7 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 
     // [U6 orig] plan 109i-42-2b-2: 0x27D61 0x275BD after the step's formation (and here its movement cost) - a red gate or
     // a cave / hole on the centre square with the shadow list
-    if(game_type == NUVIE_GAME_U6 && movementStatus != BLOCKED && actor->id_n != 0)
+    if(game_type == NUVIE_GAME_U6 && (movementStatus != BLOCKED || u6_relocation_attempted) && actor->id_n != 0)
       static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_step_handler(actor);
 
     // update world around player

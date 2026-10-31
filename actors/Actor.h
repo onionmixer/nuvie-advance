@@ -62,6 +62,7 @@ using std::vector;
 #define ACTOR_IGNORE_MOVES 0x10
 #define ACTOR_IGNORE_PARTY_MEMBERS 0x20 // only used in Actor::check_move. In U6, player diagonal movement
                                         // between two blocked tiles isn't allowed (non-party actors block)
+#define ACTOR_U6_RELOCATE 0x40 // active Player's 1B26F after 25D7F: preserve body/refusal rules, no new passability/passcode
 
 // push-flags (exclusive)
 #define ACTOR_PUSH_ANYWHERE 0
@@ -389,6 +390,7 @@ class Actor
  void heal() { set_hp(get_maxhp()); }
  void cure();
  void set_moves_left(sint8 val);
+ void u6_set_mpts(uint8 val) { moves = val < 0x80 ? int(val) : int(val) - 0x100; } // original byte, without dex/-127 clamp
  void set_dead_flag(bool value);
  virtual void update_time() { set_moves_left(get_moves_left() + get_dexterity()); }
  void set_poisoned(bool poisoned);
