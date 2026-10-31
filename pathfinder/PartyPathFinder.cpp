@@ -14,6 +14,7 @@
 #include "ActorPathFinder.h"
 #include "PartyPathFinder.h"
 #include "U6Formation.h"
+#include "U6ObjListBridge.h"
 
 using std::vector;
 
@@ -507,7 +508,7 @@ struct NuvieFormationEnv : public U6Formation::Env
 {
     PartyPathFinder *pf;
     std::vector<Actor *> actors; // same order as the members vector
-    uint8 level;
+    uint16 level;
     bool deduct_mpts;
     bool corpser_checks; // false for nuvie's cut-scene fall_in (no original counterpart)
     std::vector<sint8> saved_mpts;
@@ -597,7 +598,7 @@ bool PartyPathFinder::u6_follow(bool teleport, bool deduct_mpts, bool corpser_ch
 
     NuvieFormationEnv env;
     env.pf = this;
-    env.level = ll.z;
+    env.level = U6ObjListBridge::get()->movement_level(leader, ll.z);
     env.deduct_mpts = deduct_mpts;
     env.corpser_checks = corpser_checks;
     env.map = Game::get_game()->get_game_map();
@@ -618,7 +619,7 @@ bool PartyPathFinder::u6_follow(bool teleport, bool deduct_mpts, bool corpser_ch
         U6Formation::Member fm;
         fm.x = (int16_t)mloc.x; fm.y = (int16_t)mloc.y;
         fm.obj_n = m->get_obj_n(); fm.frame_n = m->get_frame_n();
-        fm.eligible = (mloc.z == ll.z && m->get_worktype() == WORKTYPE_U6_IN_PARTY && m->is_alive()
+        fm.eligible = (mloc.z == env.level && m->get_worktype() == WORKTYPE_U6_IN_PARTY && m->is_alive()
                        && !m->is_sleeping() && !m->is_paralyzed() && !((U6Actor *)m)->get_corpser_flag());
         members.push_back(fm);
         env.actors.push_back(m);

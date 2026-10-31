@@ -1003,7 +1003,7 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
 
 bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags)
 {
- assert(new_z < 6);
+ assert(new_z < 6 || U6ObjListBridge::get()->movement_level(this, new_z) == 0xFFFF);
 
 // bool force_move = flags & ACTOR_FORCE_MOVE;
  bool ret;
@@ -1148,12 +1148,16 @@ int u6_leader_record()
 
 namespace {
 /* destination, map tile, leader, quest flag and the records on the four anchors (see check_move) */
-void u6_fill_query(U6CanMoveTo::Query &q, uint16 new_x, uint16 new_y, uint8 new_z, Actor *self, Obj *self_obj, bool others)
+bool u6_fill_query(U6CanMoveTo::Query &q, uint16 new_x, uint16 new_y, uint16 new_z, Actor *self, Obj *self_obj, bool others)
 {
  Game *game = Game::get_game();
  ObjManager *om = game->get_obj_manager();
  q.x = (int16_t)new_x; q.y = (int16_t)new_y;
- q.map_tile = game->get_game_map()->get_tile(new_x, new_y, new_z, true)->tile_num;
+ Tile *terrain = game->get_game_map()->get_tile(new_x, new_y, new_z, true);
+ if(!terrain) return false;
+ q.map_tile = terrain->tile_num;
+ // 19C1A packs the word layer in its iterator key; terrain keeps the entire word.
+ uint16 record_z = new_z == 0xFFFF ? 0xF : new_z;
  q.leader = u6_leader_record();
  q.quest = game->get_player()->get_quest_flag() != 0;
  const sint8 ax[4] = {0, 1, 0, 1}, ay[4] = {0, 0, 1, 1};
@@ -1170,14 +1174,14 @@ void u6_fill_query(U6CanMoveTo::Query &q, uint16 new_x, uint16 new_y, uint8 new_
        Actor *other = am->get_actor((uint8)i);
        if(other == NULL || other == self || !other->is_visible() || other->get_obj_n() == 0)
          continue;
-       if(other->get_x() != x2 || other->get_y() != y2 || other->get_z() != new_z)
+       if(other->get_x() != x2 || other->get_y() != y2 || other->get_z() != record_z)
          continue;
        U6CanMoveTo::Item it = { other->get_actor_num(), other->get_obj_n(), (uint8_t)other->get_frame_n(), a,
                                 other->get_status_flags(), other->get_movement_flags(), 0 };
        q.items.push_back(it);
      }
    }
-   U6LList *list = om->get_obj_list(x2, y2, new_z);
+   U6LList *list = om->get_obj_list(x2, y2, record_z);
    if(list)
      for(U6Link *link = list->end(); link != NULL; link = link->prev)
      {
@@ -1188,6 +1192,7 @@ void u6_fill_query(U6CanMoveTo::Query &q, uint16 new_x, uint16 new_y, uint8 new_
        q.items.push_back(it);
      }
  }
+ return true;
 }
 }
 
@@ -1211,7 +1216,7 @@ bool U6Actor::u6_can_place(Actor *a, Obj *o, uint16 x, uint16 y, uint8 z)
  }
  q.avoid_danger = true;
  q.swap_ok = false;
- u6_fill_query(q, x, y, z, a, o, true);
+ if(!u6_fill_query(q, x, y, z, a, o, true)) return false;
  return U6CanMoveTo::can_move_to(tiles, q).result != 0;
 }
 
@@ -1259,20 +1264,21 @@ bool U6Actor::check_move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags
  q.mover = u6_mover_record(this);
  q.avoid_danger = !(flags & ACTOR_IGNORE_DANGER);
  q.swap_ok = (flags & ACTOR_IGNORE_PARTY_MEMBERS) != 0;
- u6_fill_query(q, new_x, new_y, new_z, this, NULL, !(flags & ACTOR_IGNORE_OTHERS));
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ uint16 level = bridge->movement_level(this, new_z);
+ if(!u6_fill_query(q, new_x, new_y, level, this, NULL, !(flags & ACTOR_IGNORE_OTHERS))) return false;
  U6CanMoveTo::Result r = U6CanMoveTo::can_move_to(tiles, q);
  u6_move_reason = r.reason;
  // [U6 orig] shadow list model (plan 28 2a-3b, observe-only): the same test with the records in the original
  // list order (own body records included, as in the original), counted when the answer differs
- U6ObjListBridge *bridge = U6ObjListBridge::get();
  if(bridge->active())
    {
     U6CanMoveTo::Query q2 = q;
     q2.items.clear();
-    if(bridge->model_items(q2.items, new_x, new_y, new_z, !(flags & ACTOR_IGNORE_OTHERS)))
+    if(bridge->model_items(q2.items, new_x, new_y, level, !(flags & ACTOR_IGNORE_OTHERS)))
       {
        U6CanMoveTo::Result r2 = U6CanMoveTo::can_move_to(tiles, q2);
-       bridge->note_query(r.result != 0, r2.result != 0, new_x, new_y, new_z, id_n);
+       bridge->note_query(r.result != 0, r2.result != 0, new_x, new_y, level, id_n);
        if((r.result != 0) != (r2.result != 0) && bridge->query_diffs <= 6 && getenv("U6_OBJLIST_TRACE"))
          {
           fprintf(stderr, "U6OBJLIST   mover %x frame %d flags %x | nuvie reason %d item %d:", obj_n, frame_n, (int)flags, r.reason, r.item);

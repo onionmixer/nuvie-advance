@@ -841,7 +841,7 @@ void U6ObjListBridge::actor_moved(Actor *a, bool door_step)
             return;
         door_done = true;
     }
-    int ret = m->relocate(id, a->get_z(), a->get_y(), a->get_x());
+    int ret = m->relocate(id, movement_level(a, a->get_z()), a->get_y(), a->get_x());
     bind_events();
     if(ret < 0)
         { stop("the model refused a relocation nuvie made"); return; }
@@ -1041,6 +1041,19 @@ void U6ObjListBridge::sync_centre()
     m->ctr_x = cx; m->ctr_y = cy;
 }
 
+uint16 U6ObjListBridge::movement_level(Actor *actor, uint8 packed_z) const
+{
+    // 2787E reads global 2C5A throughout the step. Its record key still packs that word into four bits.
+    if(!shadow || !m || (uint16)m->level != 0xFFFF || packed_z != 0xF || !actor || actor->get_z() != 0xF)
+        return packed_z;
+    Game *g = Game::get_game();
+    int id = actor->get_actor_num();
+    if(id >= 0 && id < 0x100 && g->get_player()->get_actor() == actor && g->get_party()->get_actor(0) == actor
+       && g->get_actor_manager()->get_actor((uint8)id) == actor && m->Z(id) == 0xF)
+        return 0xFFFF;
+    return packed_z;
+}
+
 void U6ObjListBridge::write_save_centre(NuvieIO *out)
 {
     // [U6 orig] 151BF writes DS:2C4A..2CCB; 2C56/2C58/2C5A map to OBJLIST 1BFD/1BFF/1C01.
@@ -1190,7 +1203,7 @@ int U6ObjListBridge::cannon_random()
     return 1 + NUVIE_RAND() % 60;   // 0x3B8F9(0x3C, 1): unsigned min..max, as FaceCallbacks::random
 }
 
-bool U6ObjListBridge::model_items(std::vector<U6CanMoveTo::Item> &items, uint16 x, uint16 y, uint8 z, bool others)
+bool U6ObjListBridge::model_items(std::vector<U6CanMoveTo::Item> &items, uint16 x, uint16 y, uint16 z, bool others)
 {
     if(!shadow)
         return false;
@@ -1244,14 +1257,14 @@ bool U6ObjListBridge::square_loaded_in(const U6ObjList::Mem &s, int x, int y, in
             loaded = s.win_level == 0 && (s.slots[0] == blk || s.slots[1] == blk || s.slots[2] == blk || s.slots[3] == blk);
         }
         else
-            loaded = s.win_level == z;
+            loaded = (uint16)s.win_level == (uint16)z;
         if(!loaded)
             return false;
     }
     return true;
 }
 
-void U6ObjListBridge::note_query(bool compat_ok, bool model_ok, uint16 x, uint16 y, uint8 z, int mover)
+void U6ObjListBridge::note_query(bool compat_ok, bool model_ok, uint16 x, uint16 y, uint16 z, int mover)
 {
     queries++;
     if(getenv("U6_OBJLIST_TRACE") && queries % 5000 == 0)

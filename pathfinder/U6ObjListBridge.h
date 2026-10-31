@@ -48,6 +48,7 @@ public:
     void init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 lz); // after the actors/party/player are loaded
 
     bool active() const { return shadow; }
+    uint16 movement_level(Actor *actor, uint8 packed_z) const; // global word for the selected FFFF/F Avatar's movement
     // 0x1838C (ObjManager::u6_update): nuvie's cleanup reports what it deleted, then the model runs its window and
     // cache refresh and must have deleted the same temporary actors / map objects (bodies go with their actor)
     void note_engine_delete_actor(int id) { if(shadow) engine_del_actors.push_back(id); }
@@ -132,7 +133,7 @@ public:
     void effect_end() { if(effect_depth) --effect_depth; }
     // can_move_to items for (x, y, z) in the original list order (map_objects_first_at / next_at 0x19C1A/0x199FF):
     // false when a record cannot be matched to an engine object
-    bool model_items(std::vector<U6CanMoveTo::Item> &items, uint16 x, uint16 y, uint8 z, bool others);
+    bool model_items(std::vector<U6CanMoveTo::Item> &items, uint16 x, uint16 y, uint16 z, bool others);
     int cannon_aim(Obj *source, uint16 *x, uint16 *y, uint8 *z); // -1 refused, 0 inactive, 1 range-clipped target
     // [U6 orig] plan 109i-38: 0x2BB2F's result for the last cannon_aim - reached (1), the last tile that passed
     // (ds:EBFE/EC00) and the step direction (ds:1D02/1D06 of the frame)
@@ -159,7 +160,7 @@ public:
     bool explosion_footprint(unsigned generation,uint16 x,uint16 y,uint8 z,U6ExplosionFootprint::State &out,
                              const U6ExplosionFootprint::State *expected=NULL);
     bool explosion_target(unsigned generation,int slot,int &actor,uint16 *word=NULL); // current numeric slot/word
-    void note_query(bool compat_ok, bool model_ok, uint16 x, uint16 y, uint8 z, int mover);
+    void note_query(bool compat_ok, bool model_ok, uint16 x, uint16 y, uint16 z, int mover);
     int queries, query_diffs;   // obj words (type | frame) of live actors and bound objects from nuvie, before nuvie's cleanup
 
     // transactions: structural changes inside one are expected (and mirrored by the code that opened it);

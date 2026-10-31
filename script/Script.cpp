@@ -3800,6 +3800,15 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,(uint16)b->model().level); lua_pushinteger(L,z);
         lua_pushinteger(L,g->get_actor_manager()->world_level()); return 3;
     }
+    else if(!strcmp(op,"word-walk-type")) { // §101 structural movement control; no polymorph spell claim
+        Actor *a=g->get_player()->get_actor(); uint16 word=(uint16)luaL_checkinteger(L,2);
+        if(!a || !b->active() || b->movement_level(a,a->get_z())!=0xFFFF || (a->get_surrounding_obj_list() && !a->get_surrounding_obj_list()->empty())
+           || ((word&0x3FF)!=OBJ_U6_BIRD && (word&0x3FF)!=(a->get_u6_saved_word()&0x3FF)))
+            return luaL_error(L,"word walk type needs the bodyless FFFF Avatar and bird/original word");
+        uint16 previous=b->model().objw[a->get_actor_num()];
+        static_cast<U6Actor *>(a)->u6_dismount_word(word); b->actor_word_written(a);
+        lua_pushinteger(L,previous); return 1;
+    }
     else if(!strcmp(op,"word-viewport")) { // plan 109i-42 §98: real boundary fill/draw, with exact viewport restoration
         uint16 z=(uint16)luaL_checkinteger(L,2), before;
         MapWindow *mw=g->get_map_window(); mw->get_word_level(&before);
@@ -4193,7 +4202,8 @@ static int nscript_u6_test_player_step(lua_State *L)
 	MapCoord p = player->get_actor()->get_location();
 	lua_pushinteger(L, p.x);
 	lua_pushinteger(L, p.y);
-	return 2;
+	lua_pushboolean(L, player->get_u6_walk_blocked());
+	return 3;
 }
 
 /* plan 108 self-test only (env U6_SELFTEST): the player's Use of an actor (a horse, the player's own mount), as

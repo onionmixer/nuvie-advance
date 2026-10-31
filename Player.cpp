@@ -384,6 +384,7 @@ bool Player::check_moveRelative(sint16 rel_x, sint16 rel_y, sint8 u6_dir)
  * whoever is still there, ends up on the same square as the mover. */
 bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx, uint16 dy, uint8 dz)
 {
+	uint16 level = U6ObjListBridge::get()->movement_level(actor, dz);
 	Actor *member = NULL;
 	if(actor->get_obj_n() != OBJ_U6_MOUSE)
 	{
@@ -391,7 +392,7 @@ bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx,
 		{
 			Actor *a = party->get_actor(i);
 			if(a && a != actor && a->is_alive() && a->get_obj_n() != OBJ_U6_MOUSE
-			   && a->get_x() == dx && a->get_y() == dy && a->get_z() == dz)
+			   && a->get_x() == dx && a->get_y() == dy && a->get_z() == level)
 				member = a;
 		}
 	}
@@ -413,8 +414,8 @@ bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx,
 				static_cast<U6Actor *>(member)->u6_face((u6_dir + 4) & 7, true);
 		}
 	}
-	actor_manager->updateActors(dx, dy, dz);
-	obj_manager->update(dx, dy, dz); // remove temporary objs, hatch eggs
+	actor_manager->updateActors(dx, dy, level);
+	obj_manager->u6_update(dx, dy, level, false); // 27CDB uses global 2C5A, independently of the packed actor layer
 	u6_step_updated = true;
 	return actor->moveRelative(rel_x, rel_y, (ActorMoveFlags)(ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS)); /**MOVE**/
 }
@@ -449,6 +450,7 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
     uint16 x, y;
     uint8 z;
     actor->get_location(&x, &y, &z);
+	uint16 movement_level = game_type == NUVIE_GAME_U6 ? U6ObjListBridge::get()->movement_level(actor, z) : z;
 
 	if(game_type == NUVIE_GAME_U6)
 	{
@@ -594,8 +596,9 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
           {
             // [U6 orig] 0x27D18..0x27D42: a refused relocation puts the centre back and runs 0x1838C again there
             MapCoord l = actor->get_location();
-            actor_manager->updateActors(l.x, l.y, l.z);
-            obj_manager->update(l.x, l.y, l.z);
+            uint16 lz = U6ObjListBridge::get()->movement_level(actor, l.z);
+            actor_manager->updateActors(l.x, l.y, lz);
+            obj_manager->u6_update(l.x, l.y, lz, false);
           }
         }
         if(!passable || !moved)
@@ -697,7 +700,7 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 		}
 		else
 		{
-			actor->set_moves_left(actor->get_moves_left() - (PLAYER_BASE_MOVEMENT_COST+Game::get_game()->get_game_map()->get_impedance(x, y, z)));
+			actor->set_moves_left(actor->get_moves_left() - (PLAYER_BASE_MOVEMENT_COST+Game::get_game()->get_game_map()->get_impedance(x, y, movement_level)));
 			if(rel_x != 0 && rel_y != 0) // diagonal move, double cost
 				actor->set_moves_left(actor->get_moves_left() - PLAYER_BASE_MOVEMENT_COST);
 		}
@@ -718,8 +721,9 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
     if(game_type == NUVIE_GAME_U6 && !u6_walk_blocked && !u6_step_updated)
     {
       actor->get_location(&x, &y, &z);
-      actor_manager->updateActors(x, y, z);
-      obj_manager->update(x, y, z); // remove temporary objs, hatch eggs
+      uint16 lz = U6ObjListBridge::get()->movement_level(actor, z);
+      actor_manager->updateActors(x, y, lz);
+      obj_manager->u6_update(x, y, lz, false); // remove temporary objs, hatch eggs
     }
 
     // [U6 orig] plan 109i-42-2b-2: 0x27D61 0x275BD after the step's formation (and here its movement cost) - a red gate or

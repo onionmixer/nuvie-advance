@@ -4083,7 +4083,7 @@ bool U6UseCode::u6_step_handler(Actor *selected)
    return false;
  uint16 cx, cy;
  game->get_map_window()->u6_effect_centre(cx, cy);
- uint8 cz = selected->get_z();
+ uint16 cz = bridge->movement_level(selected, selected->get_z());
  int rec;
  int kind = bridge->step_scan(cx, cy, cz, selected->get_actor_num(), &rec);
  if(kind <= 0)
