@@ -56,6 +56,7 @@ public:
     void sync_payload();
     void sync_centre();   // [U6 orig] plan 109i-41a: the model's ctr_x/ctr_y (ds:2C56/2C58) = MapWindow::u6_effect_centre
     void centre_model(int &x, int &y) const { x = m ? m->ctr_x : -1; y = m ? m->ctr_y : -1; }
+    void write_save_centre(NuvieIO *out); // OBJLIST 1BFD..1C02: global centre including the full word level
     void actor_word_written(Actor *a); // explicit original word write, including record 0 / a restored zero word
     void actor_hit_result(Actor *a, bool wrote_word, int pending);
     void status_sync(Actor *a);       // plan 109i-42 §45: nuvie's status byte into the model (a conversation JOIN / LEAVE)

@@ -1041,6 +1041,17 @@ void U6ObjListBridge::sync_centre()
     m->ctr_x = cx; m->ctr_y = cy;
 }
 
+void U6ObjListBridge::write_save_centre(NuvieIO *out)
+{
+    // [U6 orig] 151BF writes DS:2C4A..2CCB; 2C56/2C58/2C5A map to OBJLIST 1BFD/1BFF/1C01.
+    Game *game = Game::get_game();
+    uint16 cx, cy;
+    game->get_map_window()->u6_effect_centre(cx, cy);
+    uint16 z = shadow && m ? (uint16)m->level : game->get_player()->get_actor()->get_z();
+    out->seek(0x1BFD);
+    out->write2(cx); out->write2(cy); out->write2(z);
+}
+
 void U6ObjListBridge::sync_payload()
 {
     sync_centre();   // plan 109i-41a: before a command's model run (its relocations read ds:2C56/2C58, 0x1B39C)
@@ -3380,6 +3391,7 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
         return false;
     }
     MapCoord ld = game->get_player()->get_actor()->get_location();
+    int lz = m->level & 0xFFFF; // [U6 orig] 2C5A is a word; MapCoord.z is only the packed actor layer (§96)
     game->get_map_window()->u6_effect_centre(ld.x, ld.y); // [U6 orig] 0x1C926..0x1C933: the reload on the centre (plan 109i-41a-2)
     char b[200];
     b[0] = 0;
@@ -3438,9 +3450,9 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
         U6ObjList::Mem *t = new U6ObjList::Mem(*m);
         std::map<int, std::vector<U6ObjList::Rec8> > raw_t = raw;
         std::string w;
-        if(aboard && !aboard_out(*t, roster, ld.z, ld.y, ld.x, false, w))
+        if(aboard && !aboard_out(*t, roster, lz, ld.y, ld.x, false, w))
             snprintf(b, sizeof(b), "%s", w.c_str());
-        else if(!save_sequence(*t, raw_t, ld.z, ld.y, ld.x))
+        else if(!save_sequence(*t, raw_t, lz, ld.y, ld.x))
             snprintf(b, sizeof(b), "save: undefined behaviour in the model's write-out / reload");
         delete t;
     }
@@ -3454,16 +3466,16 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
     if(aboard)
     {
         std::string w;
-        aboard_out(*m, roster, ld.z, ld.y, ld.x, true, w);
+        aboard_out(*m, roster, lz, ld.y, ld.x, true, w);
         aboard_roster = roster;
         aboard_pending = true;                             // back into record 0 after the save's update 0x1838C
     }
-    save_sequence(*m, raw_blocks, ld.z, ld.y, ld.x);
+    save_sequence(*m, raw_blocks, lz, ld.y, ld.x);
     bind_events();                                         // 'U' (ordinals of the written-out blocks) then 'L'
     if(!shadow)
         return false;                                     // (a binding failed: the shadow stopped)
     for(int r = 0x100; r < U6ObjList::N; r++)
-        if(m->objw[r] != 0 && !rec_obj[r] && (m->flags[r] & 0x18) == 0 && m->Z(r) == ld.z)
+        if(m->objw[r] != 0 && !rec_obj[r] && (m->flags[r] & 0x18) == 0 && m->Z(r) == lz)
         {
             // (a resident record of the reloaded window without its object)
             snprintf(b, sizeof(b), "save: record %d (type %x) at %d,%d,%d has no object after the reload", r, m->objw[r] & 0x3FF, m->X(r), m->Y(r), m->Z(r));
@@ -3489,7 +3501,7 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
         actor_area[0x800 + i] = m->astat[i];
     }
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST save: original images written (leader %d,%d,%d, slots %d %d %d %d)\n", ld.x, ld.y, ld.z, m->slots[0], m->slots[1], m->slots[2], m->slots[3]);
+        fprintf(stderr, "U6OBJLIST save: original images written (leader %d,%d,%d, slots %d %d %d %d)\n", ld.x, ld.y, lz, m->slots[0], m->slots[1], m->slots[2], m->slots[3]);
     verify();
     return shadow;
 }

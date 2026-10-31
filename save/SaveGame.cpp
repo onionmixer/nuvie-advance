@@ -683,12 +683,7 @@ bool SaveGame::save_objlist()
    if(game->get_game_type() == NUVIE_GAME_U6)
    {
      // [U6 orig] plan 109i-41a: 0x151BF writes ds:2C4A..2CCB - the centre ds:2C56/2C58 lands at 0x1BFD / 0x1BFF
-     uint16 cx, cy;
-     game->get_map_window()->u6_effect_centre(cx, cy);
-     objlist.seek(0x1BFD);
-     objlist.write2(cx);
-     objlist.write2(cy);
-     objlist.write2(player->get_actor()->get_z()); // ds:2C5A (0x1C01)
+     U6ObjListBridge::get()->write_save_centre(&objlist); // full word 2C5A, distinct from an actor's packed level
    }
  }
 

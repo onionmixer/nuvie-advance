@@ -26,6 +26,7 @@
 #include <cassert>
 #include <memory>
 #include "nuvieDefs.h"
+#include "NuvieIO.h"
 #include "Configuration.h"
 #include "U6misc.h"
 #include "U6objects.h"
@@ -3793,6 +3794,25 @@ static int nscript_u6_selftest_effects(lua_State *L)
     }
     else if(!strcmp(op,"avail")) render_ok=b->view_available((uint8)luaL_checkinteger(L,2),"probe")==1; // plan 109i-30: 0x1EE03(a)
     else if(!strcmp(op,"unbound")) { lua_pushinteger(L,b->unbound_resident()); return 1; } // plan 109i-40d1
+    else if(!strcmp(op,"save-centre-word")) { // plan 109i-42 §96: exercise the production metadata writer in memory
+        if(!b->active()) return 0;
+        int z=(int)luaL_checkinteger(L,2); // read Lua arguments before changing the model
+        int cx=(int)luaL_checkinteger(L,3), cy=(int)luaL_checkinteger(L,4);
+        uint8 bytes[0x1C03]; memset(bytes,0xA5,sizeof(bytes));
+        NuvieIOBuffer out; if(!out.open(bytes,sizeof(bytes),false)) return 0;
+        MapWindow *mw=g->get_map_window();
+        bool on=mw->u6_centre_on; uint16 oldx=mw->u6_centre_x, oldy=mw->u6_centre_y;
+        int old=b->model().level;
+        mw->u6_centre_override(true,(uint16)cx,(uint16)cy);
+        b->model().level=z;
+        b->write_save_centre(&out);
+        b->model().level=old; // restore before any Lua allocation / error path
+        mw->u6_centre_override(on,oldx,oldy);
+        lua_pushlstring(L,(const char *)bytes,sizeof(bytes));
+        lua_pushinteger(L,b->model().level);
+        lua_pushinteger(L,g->get_player()->get_actor()->get_z());
+        return 3;
+    }
     else if(!strcmp(op,"word-map")) { // plan 109i-42 §93: the word-layer provider, without changing the live centre
         Map *map=g->get_game_map(); const uint8 *p=map->u6_word_map(0xFFFF);
         if(p) lua_pushlstring(L,(const char *)p,256*256); else lua_pushnil(L);
