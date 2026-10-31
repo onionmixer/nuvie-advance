@@ -1177,8 +1177,10 @@ public:
     // ---- 0x1C636
     void window(BlockSource &src, int z, int y, int x)
     {
+        // [U6 orig] plan 109i-42 §94: 06F2 / the parameter are signed words (FFFF and -1 are identical).
+        z = s16(z); win_level = s16(win_level);
         int local_c = 0, local_e = 0;
-        if(win_level > 0 && win_level != z) { cleanup(z, y, x); unload(win_level + 0x3F); local_e = 1; }
+        if(win_level > 0 && win_level != z) { cleanup(z, y, x); if(win_level <= 5) unload(win_level + 0x3F); local_e = 1; }
         int want[4];
         if(z == 0)
         {
@@ -1224,7 +1226,7 @@ public:
                 if(s < 4) slots[s] = want[i]; else win_origin = want[i];
             }
         }
-        else if(win_level != z) { load_block(src, z + 0x3F); local_c = 1; }
+        else if(win_level != z) { if(z >= 0 && z <= 5) load_block(src, z + 0x3F); local_c = 1; } // 1C566's guard; 1C87F still sorts
         win_level = z;
         if(local_c) fix_inventory();
     }
