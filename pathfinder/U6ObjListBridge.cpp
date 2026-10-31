@@ -292,7 +292,7 @@ void U6ObjListBridge::bind_events()
     m->events.clear();
 }
 
-void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint8 z)
+void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
 {
     door_flush();
     if(!shadow)
@@ -3146,7 +3146,7 @@ bool U6ObjListBridge::seq_update(U6ObjList::Mem *x, uint8_t *mf, void (*td)(void
     MapWindow *mw = game->get_map_window();
     mw->u6_centre_override(true, (uint16)cx, (uint16)cy);
     game->get_actor_manager()->updateActors((uint16)cx, (uint16)cy, (uint8)cz);
-    game->get_obj_manager()->update((uint16)cx, (uint16)cy, (uint8)cz, teleport); // teleport: 0x186A6's 28A0 = 1 pass (plan 109i-42-1)
+    game->get_obj_manager()->u6_update((uint16)cx, (uint16)cy, (uint16)cz, teleport); // teleport: 0x186A6's 28A0 = 1 pass (plan 109i-42-1)
     // [U6 orig] plan 109i-41a-1b-3: 0x2737F/0x27396 wrote this centre; nothing writes it again (no selection change
     // aboard), so it stays as an explicit value - the next step attempt (0x278AA) puts the selected actor's back
     seq_upd = false;

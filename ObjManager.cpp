@@ -89,7 +89,7 @@ ObjManager::ObjManager(Configuration *cfg, TileManager *tm, EggManager *em)
 
  // [U6 orig] list init 0x1CFDD: no window, no cache yet
  for(int w = 0; w < 4; w++) u6_win_slots[w] = -1;
- u6_win_origin = -1; u6_win_level = -1;
+ u6_win_origin = -1; u6_win_level = -1; u6_window_first = true;
  u6_cache_x = u6_cache_y = u6_cache_z = -1;
  u6_coord_mask = 0x3FF;
 
@@ -460,7 +460,7 @@ void ObjManager::clean()
 
  // [U6 orig] list init 0x1CFDD: no window, no cache yet
  for(int w = 0; w < 4; w++) u6_win_slots[w] = -1;
- u6_win_origin = -1; u6_win_level = -1;
+ u6_win_origin = -1; u6_win_level = -1; u6_window_first = true;
  u6_cache_x = u6_cache_y = u6_cache_z = -1;
  u6_coord_mask = 0x3FF;
 
@@ -2010,18 +2010,18 @@ void ObjManager::u6_mark_tree(iAVLTree *t, bool unloaded)
      }
 }
 
-void ObjManager::u6_window_step(uint8 z, uint16 y, uint16 x)
+void ObjManager::u6_window_step(uint16 z, uint16 y, uint16 x)
 {
  bool clean = false;
  int local_e = 0;
- if(u6_win_level == -1) // first window after a load: only what this call loads is in the list
+ if(u6_window_first) // a real load only; word FFFF is also represented as -1
    {
     u6_unloaded.clear();
     for(int i = 0; i < 64; i++) u6_mark_tree(surface[i], true);
     for(int i = 0; i < 5; i++) u6_mark_tree(dungeon[i], true);
    }
  // [U6 orig] the cleanup around the leader runs before the first unload, with the old window still loaded
- if(u6_win_level > 0 && u6_win_level != z) { u6_cleanup(z, y, x); clean = true; local_e = 1; u6_mark_tree(dungeon[u6_win_level - 1], true); }
+ if(u6_win_level > 0 && u6_win_level != (sint16)z) { u6_cleanup(z, y, x); clean = true; local_e = 1; if(u6_win_level <= 5) u6_mark_tree(dungeon[u6_win_level - 1], true); }
  int want[4];
  if(z == 0)
    {
@@ -2062,7 +2062,7 @@ void ObjManager::u6_window_step(uint8 z, uint16 y, uint16 x)
      }
  // [U6 orig] plan 109i-40d1: a read the full object pool cuts short (0x1C0A8) leaves the rest of its block out of the
  // original's memory - nuvie drops those objects before it marks the block resident (and before its cleanup sees them)
- bool reads = z != 0 ? u6_win_level != z : false;
+ bool reads = z >= 1 && z <= 5 && u6_win_level != (sint16)z;
  for(int i = 0; z == 0 && i < 4; i++)
    {
     bool have = false;
@@ -2082,9 +2082,10 @@ void ObjManager::u6_window_step(uint8 z, uint16 y, uint16 x)
       u6_mark_tree(surface[want[i]], false);
       if(s < 4) u6_win_slots[s] = want[i]; else u6_win_origin = want[i];
      }
- else if(z != 0 && u6_win_level != z)
+ else if(z >= 1 && z <= 5 && u6_win_level != (sint16)z)
    u6_mark_tree(dungeon[z - 1], false);
- u6_win_level = z;
+ u6_win_level = (sint16)z;
+ u6_window_first = false;
  (void)clean;
 }
 
@@ -2100,10 +2101,10 @@ void ObjManager::u6_save_window_reset()
       if(u6_win_slots[s] != -1)
         u6_mark_tree(surface[u6_win_slots[s]], true);
    }
- else if(u6_win_level > 0)
+ else if(u6_win_level > 0 && u6_win_level <= 5)
    u6_mark_tree(dungeon[u6_win_level - 1], true);
  for(int s = 0; s < 4; s++) u6_win_slots[s] = -1;
- u6_win_origin = -1; u6_win_level = -2;
+ u6_win_origin = -1; u6_win_level = -2; u6_window_first = false;
  u6_cache_x = u6_cache_y = u6_cache_z = -1;
 }
 
@@ -2133,7 +2134,7 @@ void ObjManager::u6_delete_obj_spill(Obj *obj)
  * map records in list order - a temporary one outside the box is deleted (its contents spilled; temporary
  * contents are then met later in the same pass), a permanent egg outside loses its active bit. nuvie's order
  * for phase 2 is the order objects became temporary (temp_obj_list), eggs after them. */
-void ObjManager::u6_cleanup(uint8 z, uint16 cy, uint16 cx)
+void ObjManager::u6_cleanup(uint16 z, uint16 cy, uint16 cx)
 {
  cx &= u6_coord_mask; cy &= u6_coord_mask;
  Game::get_game()->get_actor_manager()->u6_cleanup(z, cx, cy);
@@ -2170,7 +2171,7 @@ void ObjManager::u6_cleanup(uint8 z, uint16 cy, uint16 cx)
  * when it unloads), then the cache refresh 0x18146 - when its origin (x-16 & ~7, y-16 & ~7) or the level changed:
  * cleanup around origin+20, egg selection - and the moongates 0x131CA every time; a teleport (0x18668) then
  * runs the egg selection again with ds:28A0 set. */
-void ObjManager::u6_update(uint16 x, uint16 y, uint8 z, bool teleport)
+void ObjManager::u6_update(uint16 x, uint16 y, uint16 z, bool teleport)
 {
  U6ObjListBridge *bridge = U6ObjListBridge::get();
  if(!bridge->in_seq_update())
@@ -2178,7 +2179,7 @@ void ObjManager::u6_update(uint16 x, uint16 y, uint8 z, bool teleport)
  bridge->txn_begin(U6OL_CLEANUP); // the shadow model mirrors this cleanup in leader_update
  u6_window_step(z, y, x);  // (cleans up itself when it would unload)
  sint16 ox = (x - 0x10) & 0x3F8, oy = (y - 0x10) & 0x3F8;
- bool refresh = ox != u6_cache_x || oy != u6_cache_y || z != u6_cache_z;
+ bool refresh = ox != u6_cache_x || oy != u6_cache_y || z != (uint16)u6_cache_z;
  if(refresh)
    {
     if(getenv("U6_OBJLIST_TRACE"))
@@ -2190,10 +2191,10 @@ void ObjManager::u6_update(uint16 x, uint16 y, uint8 z, bool teleport)
  bridge->txn_end();
  bridge->leader_update(x, y, z); // the shadow model does the same window / refresh (plan 28 2a-3a)
  if(refresh)
-   egg_manager->spawn_eggs(x, y, z, false);
+   egg_manager->u6_spawn_eggs(x, y, z, false);
  Game::get_game()->get_weather()->update_moongates();
  if(teleport)
-   egg_manager->spawn_eggs(x, y, z, true);
+   egg_manager->u6_spawn_eggs(x, y, z, true);
  last_obj_blk_x = x >> 3; last_obj_blk_y = y >> 3; last_obj_blk_z = z;
 }
 

@@ -1106,7 +1106,7 @@ void ActorManager::u6_delete_temp_actor(Actor *a)
 /* [U6 orig] 0x1AE6A phase 1: temporary actor records 0xE0..0xFF outside the box cx-20 <= x < cx+20,
  * cy-20 <= y < cy+20 (centre already masked by the caller) or on another level are deleted, in record order.
  * The original has no party test; nuvie keeps one as a guard (a temporary actor is never in the party there). */
-void ActorManager::u6_cleanup(uint8 z, uint16 cx, uint16 cy)
+void ActorManager::u6_cleanup(uint16 z, uint16 cx, uint16 cy)
 {
  for(uint16 i = 203; i < ACTORMANAGER_MAX_ACTORS; i++)
    {

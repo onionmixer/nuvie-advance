@@ -460,7 +460,7 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
  * or the level changes, and again with the teleport flag ds:28A0 after a teleport (0x18668) - ObjManager::u6_update.
  * The refresh's cleanup 0x1AE6A (ObjManager::u6_cleanup) has already cleared the 'active' bit of permanent eggs
  * outside. Eggs are visited in the original list order (approximation: y, then x; same square keeps nuvie's order). */
-void EggManager::u6_spawn_eggs(uint16 x, uint16 y, uint8 z, bool teleport)
+void EggManager::u6_spawn_eggs(uint16 x, uint16 y, uint16 z, bool teleport)
 {
  int ox = (x - 0x10) & 0x3F8, oy = (y - 0x10) & 0x3F8;
  std::vector<Obj *> eggs;

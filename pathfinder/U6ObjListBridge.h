@@ -52,7 +52,7 @@ public:
     // cache refresh and must have deleted the same temporary actors / map objects (bodies go with their actor)
     void note_engine_delete_actor(int id) { if(shadow) engine_del_actors.push_back(id); }
     void note_engine_delete_obj(Obj *o) { if(shadow) engine_del_objs.push_back(o); }
-    void leader_update(uint16 x, uint16 y, uint8 z);
+    void leader_update(uint16 x, uint16 y, uint16 z);
     void sync_payload();
     void sync_centre();   // [U6 orig] plan 109i-41a: the model's ctr_x/ctr_y (ds:2C56/2C58) = MapWindow::u6_effect_centre
     void centre_model(int &x, int &y) const { x = m ? m->ctr_x : -1; y = m ? m->ctr_y : -1; }

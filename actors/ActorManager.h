@@ -117,7 +117,7 @@ class ActorManager
  int u6_next_free_actor() const; // same candidate as find_free_temp_actor, without removing it
  bool u6_discard_dismount_horse(Actor *actor); // No room: keep constructor payload when freeing its word
  bool u6_release_look_actor(Actor *actor); // 1AC65 only: empty slot, preserve all scalar fields/raw saved word
- void u6_cleanup(uint8 z, uint16 cx, uint16 cy); // [U6 orig] 0x1AE6A phase 1 (temporary actors outside cx-20..cx+19 / cy-20..cy+19 or another level)
+ void u6_cleanup(uint16 z, uint16 cx, uint16 cy); // [U6 orig] 0x1AE6A phase 1 (temporary actors outside cx-20..cx+19 / cy-20..cy+19 or another level)
  bool clone_actor(Actor *actor, Actor **new_actor, MapCoord new_location);
  bool toss_actor(Actor *actor, uint16 xrange, uint16 yrange);
  bool toss_actor_get_location(uint16 start_x, uint16 start_y, uint8 start_z, uint16 xrange, uint16 yrange, MapCoord *location);

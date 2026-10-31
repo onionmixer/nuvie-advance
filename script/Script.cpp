@@ -3794,6 +3794,20 @@ static int nscript_u6_selftest_effects(lua_State *L)
     }
     else if(!strcmp(op,"avail")) render_ok=b->view_available((uint8)luaL_checkinteger(L,2),"probe")==1; // plan 109i-30: 0x1EE03(a)
     else if(!strcmp(op,"unbound")) { lua_pushinteger(L,b->unbound_resident()); return 1; } // plan 109i-40d1
+    else if(!strcmp(op,"native-word-update")) { // plan 109i-42 §97: real cleanup/window/cache on a word layer
+        if(!b->active()) return 0;
+        uint16 z=(uint16)luaL_checkinteger(L,2);
+        Obj *probe=nscript_get_obj_from_args(L,3); // test uses a permanent map object, which cleanup cannot delete
+        if(!probe || (probe->status & OBJ_STATUS_TEMPORARY)) return luaL_error(L,"permanent probe required");
+        uint16 x,y; g->get_map_window()->u6_effect_centre(x,y);
+        g->get_obj_manager()->u6_update(x,y,z,false);
+        int temps=0; ActorManager *am=g->get_actor_manager();
+        for(int i=203;i<256;i++) { Actor *a=am->get_actor(i); if(a && a->get_obj_n() && am->is_temp_actor(a)) temps++; }
+        lua_pushinteger(L,b->model().level); lua_pushinteger(L,(uint16)b->model().win_level);
+        lua_pushinteger(L,b->model().obj_free_n); lua_pushinteger(L,temps);
+        lua_pushboolean(L,g->get_obj_manager()->u6_resident(probe));
+        return 5;
+    }
     else if(!strcmp(op,"save-centre-word")) { // plan 109i-42 §96: exercise the production metadata writer in memory
         if(!b->active()) return 0;
         int z=(int)luaL_checkinteger(L,2); // read Lua arguments before changing the model
@@ -7891,7 +7905,7 @@ static int nscript_u6_cache_origin(lua_State *L)
 	Game::get_game()->get_obj_manager()->u6_cache_origin(x, y, z);
 	if(x < 0)
 		return 0;
-	lua_pushinteger(L, x); lua_pushinteger(L, y); lua_pushinteger(L, z);
+	lua_pushinteger(L, x); lua_pushinteger(L, y); lua_pushinteger(L, (uint16)z);
 	return 3;
 }
 

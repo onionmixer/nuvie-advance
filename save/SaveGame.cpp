@@ -616,7 +616,11 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     obj_manager->u6_save_window_reset();
     MapCoord l = player->get_actor()->get_location();
     Game::get_game()->get_map_window()->u6_effect_centre(l.x, l.y); // [U6 orig] 0x151D8 -> 0x1838C on the centre (plan 109i-41a-2)
-    obj_manager->update(l.x, l.y, l.z);
+    // [U6 orig] 151D8 reads global 2C5A, including word FFFF (the actor's layer holds only its low four bits).
+    if(U6ObjListBridge::get()->active())
+      obj_manager->u6_update(l.x, l.y, (uint16)U6ObjListBridge::get()->model().level, false);
+    else
+      obj_manager->update(l.x, l.y, l.z);
     return true;
    }
 
