@@ -2175,10 +2175,16 @@ void ObjManager::u6_cleanup(uint16 z, uint16 cy, uint16 cx)
 void ObjManager::u6_update(uint16 x, uint16 y, uint16 z, bool teleport)
 {
  U6ObjListBridge *bridge = U6ObjListBridge::get();
+ const unsigned generation = bridge->generation();
+ const bool was_active = bridge->active();
+ auto current = [&]() { return bridge->generation() == generation && (!was_active || bridge->active()); };
  if(!bridge->in_seq_update())
    bridge->sync_payload(); // plan 109i-40b: not in a vehicle sequence's update (the model is ahead of nuvie there)
+ if(!current()) return;
  bridge->txn_begin(U6OL_CLEANUP); // the shadow model mirrors this cleanup in leader_update
+ if(!current()) { if(bridge->generation() == generation) bridge->txn_end(); return; } // txn_begin first flushes a pending door
  u6_window_step(z, y, x);  // (cleans up itself when it would unload)
+ if(!current()) { if(bridge->generation() == generation) bridge->txn_end(); return; }
  sint16 ox = (x - 0x10) & 0x3F8, oy = (y - 0x10) & 0x3F8;
  bool refresh = ox != u6_cache_x || oy != u6_cache_y || z != (uint16)u6_cache_z;
  if(refresh)
@@ -2187,15 +2193,20 @@ void ObjManager::u6_update(uint16 x, uint16 y, uint16 z, bool teleport)
       fprintf(stderr, "U6OBJLIST cache refresh %d,%d,%d origin %d,%d\n", x, y, z, ox, oy);
     u6_coord_mask = (z == 0) ? 0x3FF : 0xFF;
     u6_cleanup(z, oy + 0x14, ox + 0x14);
+    if(!current()) { if(bridge->generation() == generation) bridge->txn_end(); return; }
     u6_cache_x = ox; u6_cache_y = oy; u6_cache_z = z;
    }
  bridge->txn_end();
  bridge->leader_update(x, y, z); // the shadow model does the same window / refresh (plan 28 2a-3a)
+ if(!current()) return;
  if(refresh)
    egg_manager->u6_spawn_eggs(x, y, z, false);
+ if(!current()) return;
  Game::get_game()->get_weather()->update_moongates();
+ if(!current()) return;
  if(teleport)
    egg_manager->u6_spawn_eggs(x, y, z, true);
+ if(!current()) return;
  last_obj_blk_x = x >> 3; last_obj_blk_y = y >> 3; last_obj_blk_z = z;
 }
 

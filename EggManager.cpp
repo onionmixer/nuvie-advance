@@ -462,6 +462,9 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
  * outside. Eggs are visited in the original list order (approximation: y, then x; same square keeps nuvie's order). */
 void EggManager::u6_spawn_eggs(uint16 x, uint16 y, uint16 z, bool teleport)
 {
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ const unsigned generation = bridge->generation();
+ const bool was_active = bridge->active();
  int ox = (x - 0x10) & 0x3F8, oy = (y - 0x10) & 0x3F8;
  std::vector<Obj *> eggs;
  for(std::list<Egg *>::iterator e = egg_list.begin(); e != egg_list.end(); e++)
@@ -481,6 +484,8 @@ void EggManager::u6_spawn_eggs(uint16 x, uint16 y, uint16 z, bool teleport)
    Obj *o = eggs[i];
    if(teleport || abs((int)o->x - (int)x) > 8 || abs((int)o->y - (int)y) > 8 || (o->status & OBJ_STATUS_TEMPORARY))
      u6_hatch(o, teleport);
+   // egg_hatched is Lua: a new load owns a different list, even if its allocations reuse these addresses.
+   if(bridge->generation() != generation || (was_active && !bridge->active())) return;
  }
 }
 

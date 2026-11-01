@@ -3896,13 +3896,26 @@ static int nscript_u6_selftest_effects(lua_State *L)
         Obj *probe=nscript_get_obj_from_args(L,3); // test uses a permanent map object, which cleanup cannot delete
         if(!probe || (probe->status & OBJ_STATUS_TEMPORARY)) return luaL_error(L,"permanent probe required");
         uint16 x,y; g->get_map_window()->u6_effect_centre(x,y);
+        unsigned generation=b->generation();
         g->get_obj_manager()->u6_update(x,y,z,false);
+        if(b->generation()!=generation || !b->active()) return 0; // the callback may have freed probe and replaced the model
         int temps=0; ActorManager *am=g->get_actor_manager();
         for(int i=203;i<256;i++) { Actor *a=am->get_actor(i); if(a && a->get_obj_n() && am->is_temp_actor(a)) temps++; }
         lua_pushinteger(L,b->model().level); lua_pushinteger(L,(uint16)b->model().win_level);
         lua_pushinteger(L,b->model().obj_free_n); lua_pushinteger(L,temps);
         lua_pushboolean(L,g->get_obj_manager()->u6_resident(probe));
         return 5;
+    }
+    else if(!strcmp(op,"native-update-call")) { // §114: include inactive compatibility, no borrowed probe/model after Lua
+        uint16 z=(uint16)luaL_checkinteger(L,2), x,y; bool teleport=lua_toboolean(L,3)!=0;
+        g->get_map_window()->u6_effect_centre(x,y);
+        unsigned generation=b->generation(); bool was_active=b->active();
+        g->get_obj_manager()->u6_update(x,y,z,teleport);
+        lua_pushboolean(L,b->generation()==generation && (!was_active || b->active())); return 1;
+    }
+    else if(!strcmp(op,"native-update-last")) { // §114: read only, after callback replacement/abort
+        uint16 x,y; uint8 z; g->get_obj_manager()->u6_selftest_last_update(x,y,z);
+        lua_pushinteger(L,x); lua_pushinteger(L,y); lua_pushinteger(L,z); return 3;
     }
     else if(!strcmp(op,"save-centre-word")) { // plan 109i-42 §96: exercise the production metadata writer in memory
         if(!b->active()) return 0;

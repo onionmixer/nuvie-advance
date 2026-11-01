@@ -104,9 +104,17 @@ bool Weather::set_moonstone(uint8 moonstone,MapCoord where)
 
 void Weather::update_moongates()
 {
-	U6ObjListBridge::get()->txn_begin(U6OL_MOONGATE); // [U6 orig] 0x131CA: gates created/deleted are mirrored in the shadow list model
+	U6ObjListBridge *bridge = U6ObjListBridge::get();
+	const unsigned generation = bridge->generation();
+	const bool was_active = bridge->active();
+	bridge->txn_begin(U6OL_MOONGATE); // [U6 orig] 0x131CA: gates created/deleted are mirrored in the shadow list model
+	if(bridge->generation() != generation || (was_active && !bridge->active()))
+	{
+		if(bridge->generation() == generation) bridge->txn_end();
+		return;
+	}
 	Game::get_game()->get_script()->call_update_moongates(is_moon_visible());
-	U6ObjListBridge::get()->txn_end();
+	if(bridge->generation() == generation) bridge->txn_end(); // same-model stop still closes its scope; a new load owns its transactions
 }
 
 uint8 Weather::load_wind(NuvieIO *objlist)
