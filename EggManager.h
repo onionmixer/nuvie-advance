@@ -26,6 +26,8 @@
 
 #include <string>
 #include <list>
+#include <map>
+#include <stdint.h>
 
 #include "ObjManager.h"
 
@@ -50,6 +52,10 @@ class EggManager
  nuvie_game_t gametype; // what game is being played?
  
  std::list<Egg *> egg_list;
+ uint64_t next_token;
+ std::map<Obj *, uint64_t> egg_tokens;
+ struct Watch { uint64_t token; unsigned users; };
+ std::map<Obj *, Watch> object_tokens;
 
  public:
 
@@ -64,6 +70,11 @@ class EggManager
  void add_egg(Obj *egg);
  void ensure_egg(Obj *egg); // raw sleep spill: loaded inventory eggs may already be registered
  void remove_egg(Obj *egg, bool keep_egg=true);
+ uint64_t egg_token(Obj *obj) const;
+ uint64_t watch_object(Obj *obj);
+ bool object_alive(Obj *obj, uint64_t token) const;
+ void unwatch_object(Obj *obj, uint64_t token);
+ void forget_object(Obj *obj); // logical deletion, before a script reference can defer physical free
  void set_egg_visibility(bool show_eggs);
  bool spawn_egg(Obj *egg, uint8 hatch_probability);
  void spawn_eggs(uint16 x, uint16 y, uint8 z, bool teleport = false);

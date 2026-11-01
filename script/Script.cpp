@@ -25,6 +25,7 @@
 #include <stack>
 #include <cassert>
 #include <memory>
+#include <new>
 #include "nuvieDefs.h"
 #include "NuvieIO.h"
 #include "Configuration.h"
@@ -3919,6 +3920,39 @@ static int nscript_u6_selftest_effects(lua_State *L)
     }
     else if(!strcmp(op,"sequence-clean")) { // §114: no borrowed hook/overlay survives a returned sequence
         lua_pushboolean(L,b->selftest_sequence_clean()); return 1;
+    }
+    else if(!strcmp(op,"egg-registered")) { // §114: inspect registration, without dereferencing the borrowed Obj
+        lua_pushboolean(L,g->get_egg_manager()->egg_token(nscript_get_obj_from_args(L,2))!=0); return 1;
+    }
+    else if(!strcmp(op,"egg-lifetime-check")) { // §114: deterministic same-address reuse, separate from the live world
+        EggManager eggs(g->get_config(),NUVIE_GAME_U6,g->get_game_map());
+        Obj *p=new Obj(); p->obj_n=OBJ_U6_EGG;
+        bool ok=true; unsigned checks=0;
+        auto check=[&](bool v) { ok=ok&&v; ++checks; };
+        eggs.add_egg(p); uint64_t reg=eggs.egg_token(p);
+        eggs.add_egg(p); eggs.ensure_egg(p);
+        check(reg && eggs.egg_token(p)==reg && eggs.get_egg_list()->size()==1);
+        uint64_t first=eggs.watch_object(p), second=eggs.watch_object(p);
+        check(first && first==second && eggs.object_alive(p,first));
+        eggs.unwatch_object(p,first); check(eggs.object_alive(p,second));
+        eggs.unwatch_object(p,second); check(!eggs.object_alive(p,second));
+        first=eggs.watch_object(p); second=eggs.watch_object(p);
+        eggs.remove_egg(p); check(!eggs.egg_token(p) && eggs.get_egg_list()->empty());
+        eggs.add_egg(p); check(eggs.egg_token(p)!=reg && eggs.object_alive(p,first));
+        p->obj_n=1; eggs.forget_object(p);
+        check(!eggs.egg_token(p) && !eggs.object_alive(p,first) && eggs.get_egg_list()->empty());
+        p->~Obj(); p=new(p) Obj(); p->obj_n=OBJ_U6_EGG;
+        eggs.add_egg(p); uint64_t fresh=eggs.watch_object(p);
+        check(fresh!=first && eggs.egg_token(p)!=reg && eggs.object_alive(p,fresh));
+        eggs.unwatch_object(p,first); eggs.unwatch_object(p,second);
+        check(eggs.object_alive(p,fresh));
+        eggs.clean(true); check(!eggs.object_alive(p,fresh) && !eggs.egg_token(p));
+        eggs.add_egg(p); uint64_t after=eggs.watch_object(p);
+        check(after!=fresh && eggs.egg_token(p)!=reg);
+        eggs.unwatch_object(p,fresh); check(eggs.object_alive(p,after));
+        eggs.unwatch_object(p,after); check(!eggs.object_alive(p,after));
+        eggs.clean(true); delete p;
+        lua_pushboolean(L,ok); lua_pushinteger(L,checks); return 2;
     }
     else if(!strcmp(op,"save-centre-word")) { // plan 109i-42 §96: exercise the production metadata writer in memory
         if(!b->active()) return 0;

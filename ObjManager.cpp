@@ -1835,6 +1835,10 @@ bool ObjManager::add_obj(Obj *obj, bool addOnTop)
    temp_obj_list_add(obj);
 
  obj->set_on_map(obj_list); //mark object as on map.
+ // U6 eggs created by another egg, or moved off and back onto the map,
+ // participate in the same selection as loaded eggs. Registration is idempotent.
+ if(game_type == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_EGG)
+   egg_manager->ensure_egg(obj);
  U6ObjListBridge::get()->hook_map_add(obj);
  
  return true;
@@ -2550,6 +2554,8 @@ Obj *new_obj(uint16 obj_n, uint8 frame_n, uint16 x, uint16 y, uint16 z)
 
 void delete_obj(Obj *obj)
 {
+ if(Game::get_game() && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->get_egg_manager())
+   Game::get_game()->get_egg_manager()->forget_object(obj);
  if(Game::get_game() && Game::get_game()->get_obj_manager())
    Game::get_game()->get_obj_manager()->u6_forget(obj);
  U6ObjListBridge::get()->hook_destroy(obj);

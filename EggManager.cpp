@@ -48,6 +48,16 @@
 #include <algorithm>
 #include <vector>
 
+namespace {
+struct EggObjectWatch
+{
+ EggManager *eggs; Obj *obj; uint64_t token;
+ EggObjectWatch(EggManager *e, Obj *o) : eggs(e), obj(o), token(e->watch_object(o)) {}
+ ~EggObjectWatch() { eggs->unwatch_object(obj,token); }
+ bool alive() const { return eggs->object_alive(obj,token); }
+};
+}
+
 /* ALWAYS means the time is unset, is unknown, or day and night are both set */
 typedef enum
 {
@@ -68,6 +78,7 @@ EggManager::EggManager(Configuration *cfg, nuvie_game_t type, Map *m)
  actor_manager = NULL;
  obj_manager = NULL;
  not_spawning_actors = false;
+ next_token = 0;
 }
 
 EggManager::~EggManager()
@@ -77,6 +88,7 @@ EggManager::~EggManager()
 
 void EggManager::clean(bool keep_obj)
 {
+ egg_tokens.clear(); object_tokens.clear(); // the process serial is never reused after a load
  Egg *egg;
  std::list<Egg *>::iterator egg_iter;
 
@@ -100,11 +112,13 @@ void EggManager::add_egg(Obj *egg_obj)
 
  if(egg_obj == NULL)
   return;
+ if(egg_tokens.find(egg_obj) != egg_tokens.end()) return;
 
  egg = new Egg();
  egg->obj = egg_obj;
 
  egg_list.push_back(egg);
+ egg_tokens[egg_obj] = ++next_token;
 
  return;
 }
@@ -120,9 +134,10 @@ void EggManager::ensure_egg(Obj *egg_obj)
 
 void EggManager::remove_egg(Obj *egg_obj, bool keep_obj)
 {
+ egg_tokens.erase(egg_obj);
  std::list<Egg *>::iterator egg_iter;
 
- for(egg_iter = egg_list.begin(); egg_iter != egg_list.end(); egg_iter++)
+ for(egg_iter = egg_list.begin(); egg_iter != egg_list.end();)
    {
     if((*egg_iter)->obj == egg_obj)
        {
@@ -132,13 +147,46 @@ void EggManager::remove_egg(Obj *egg_obj, bool keep_obj)
         //delete_obj((*egg_iter)->obj);
 
         delete *egg_iter;
-        egg_list.erase(egg_iter);
-
-        break;
+        egg_iter = egg_list.erase(egg_iter);
        }
+    else ++egg_iter;
    }
 
  return;
+}
+
+uint64_t EggManager::egg_token(Obj *obj) const
+{
+ std::map<Obj *,uint64_t>::const_iterator it = egg_tokens.find(obj);
+ return it == egg_tokens.end() ? 0 : it->second;
+}
+
+uint64_t EggManager::watch_object(Obj *obj)
+{
+ if(!obj) return 0;
+ std::map<Obj *,Watch>::iterator it = object_tokens.find(obj);
+ if(it == object_tokens.end())
+   { Watch w = { ++next_token, 1 }; object_tokens[obj] = w; return w.token; }
+ ++it->second.users;
+ return it->second.token;
+}
+
+bool EggManager::object_alive(Obj *obj, uint64_t token) const
+{
+ std::map<Obj *,Watch>::const_iterator it = object_tokens.find(obj);
+ return token && it != object_tokens.end() && it->second.token == token;
+}
+
+void EggManager::unwatch_object(Obj *obj, uint64_t token)
+{
+ std::map<Obj *,Watch>::iterator it = object_tokens.find(obj);
+ if(it != object_tokens.end() && it->second.token == token && --it->second.users == 0) object_tokens.erase(it);
+}
+
+void EggManager::forget_object(Obj *obj)
+{
+ remove_egg(obj); // independent of current obj_n, including a retyped egg
+ object_tokens.erase(obj);
 }
 
 void EggManager::set_egg_visibility(bool show_eggs)
@@ -299,13 +347,19 @@ int EggManager::u6_silver_horn()
  struct HornHost : U6SilverHorn::Host
  {
     EggManager *eggs; ActorManager *am; ObjManager *om; U6ObjListBridge *bridge;
-    bool active, transaction;
-    std::vector<Obj *> objs;
+    U6ObjListBridge::CallOwner owner;
+    bool active, transaction, probe_done;
+    struct Owned { Obj *obj; uint64_t token; };
+    std::vector<Owned> objs;
     HornHost(EggManager *e, ActorManager *a, ObjManager *o, U6ObjListBridge *b)
-        : eggs(e), am(a), om(o), bridge(b), active(b->active()), transaction(false) {}
-    ~HornHost() { finish(); }
-    void finish() { if(transaction) { bridge->horn_end(); transaction = false; } }
-    bool ok() { return !active || bridge->active(); }
+        : eggs(e), am(a), om(o), bridge(b), owner(b), active(b->active()), transaction(false), probe_done(false) {}
+    ~HornHost()
+    {
+        finish();
+        for(size_t i=0;i<objs.size();++i) eggs->unwatch_object(objs[i].obj,objs[i].token);
+    }
+    void finish() { if(transaction) { transaction = false; if(owner.same()) bridge->horn_end(); } }
+    bool ok() { return owner.same() && (!active || bridge->active()) && (probe_done || objs.empty() || object(0x100)); }
     bool prepare()
     {
         if(active)
@@ -315,8 +369,13 @@ int EggManager::u6_silver_horn()
         }
         return true;
     }
-    Obj *object(int id) { return id >= 0x100 && (size_t)(id-0x100) < objs.size() ? objs[id-0x100] : NULL; }
-    int keep(Obj *o) { objs.push_back(o); return 0x100+(int)objs.size()-1; }
+    Obj *object(int id)
+    {
+        if(!owner.same() || id<0x100 || (size_t)(id-0x100)>=objs.size()) return NULL;
+        const Owned &o=objs[id-0x100];
+        return eggs->object_alive(o.obj,o.token) ? o.obj : NULL;
+    }
+    int keep(Obj *o) { Owned entry={o,eggs->watch_object(o)}; objs.push_back(entry); return 0x100+(int)objs.size()-1; }
     int actor_word(int a)
     {
         if(active) return bridge->model().objw[a]; // includes dead original words which nuvie hides
@@ -355,16 +414,28 @@ int EggManager::u6_silver_horn()
     void hatch(int id)
     {
         Obj *egg = object(id);
-        if(ok() && egg && eggs->u6_hatch(egg,false))
-            egg->set_invisible(Game::get_game()->are_cheats_enabled() ? !om->is_showing_eggs() : true);
+        if(ok() && egg)
+        {
+            bool ran=eggs->u6_hatch(egg,false);
+            // The original only increments generated after hatch. A deleted egg
+            // still counts; native visibility must not touch its old allocation.
+            if(ok() && ran && object(id)==egg && eggs->egg_token(egg) && egg->obj_n==OBJ_U6_EGG)
+                egg->set_invisible(Game::get_game()->are_cheats_enabled() ? !om->is_showing_eggs() : true);
+        }
         // Armageddon returns before the original flags|=0x42, so its new egg stays at flags0x20.
     }
     void destroy(int id)
     {
+        if(id==0x100) probe_done=true;
         Obj *o = object(id);
+        // reset can retire the model without disposing of the native world.
+        // Only this scope's still-live probe can be reclaimed there; a reader's
+        // native clean invalidates its physical watch before any address reuse.
+        if(!o && id==0x100 && !bridge->active() && !objs.empty()
+           && eggs->object_alive(objs[0].obj,objs[0].token)) o=objs[0].obj;
         if(!o) return;
-        bridge->mirror_delete(-1,o);
-        om->remove_obj_from_map(o); delete_obj(o); objs[id-0x100] = NULL;
+        if(owner.same()) bridge->mirror_delete(-1,o);
+        om->unlink_from_engine(o,false); delete_obj(o); objs[id-0x100].obj = NULL;
     }
     void message(int) {} // the Use handler prints the original message after this connection has verified
  } host(this,actor_manager,obj_manager,bridge);
@@ -384,6 +455,10 @@ int EggManager::u6_silver_horn()
 bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
 {
  Game *game = Game::get_game();
+ if(!egg_token(egg_obj)) return false; // test registration before dereferencing a borrowed pointer
+ EggObjectWatch watch(this,egg_obj);
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ U6ObjListBridge::CallOwner owner(bridge);
  U6EggHatch::Egg egg;
  egg.x = egg_obj->x; egg.y = egg_obj->y; egg.z = egg_obj->z;
  egg.qty = egg_obj->qty & 0xFF; egg.quality = egg_obj->quality; egg.flags = egg_obj->status;
@@ -415,7 +490,6 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
  }
  NuvieEggHost host(actor_manager, obj_manager, not_spawning_actors && game->are_cheats_enabled());
  bool evil = false;
- U6ObjListBridge *bridge = U6ObjListBridge::get();
  if(bridge->active())
  {
    // [U6 orig] 0x366B0 walks the egg's direct children in list order (0x19D00 / 0x19D59): with the shadow list the
@@ -445,9 +519,12 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
    }
  }
  bridge->txn_begin(U6OL_EGG);
+ if(!owner.same() || !watch.alive())
+   { if(owner.same()) bridge->txn_end(); return false; }
  bool ran = U6EggHatch::hatch(host, c, egg, evil);
- bridge->txn_end();
- if(ran)
+ if(owner.same()) bridge->txn_end();
+ if(!owner.same() || !watch.alive()) return ran;
+ if(ran && egg_token(egg_obj) && egg_obj->obj_n == OBJ_U6_EGG)
  {
    bridge->mirror_egg_hatched(egg_obj);
    egg_obj->status |= OBJ_STATUS_EGG_ACTIVE; // the original also sets 0x02; nuvie keeps the egg's visibility for the cheat
@@ -459,33 +536,60 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
 /* [U6 orig] egg selection 0x36D4E, run from the cache refresh 0x18146 when the cache origin (x-16 & ~7, y-16 & ~7)
  * or the level changes, and again with the teleport flag ds:28A0 after a teleport (0x18668) - ObjManager::u6_update.
  * The refresh's cleanup 0x1AE6A (ObjManager::u6_cleanup) has already cleared the 'active' bit of permanent eggs
- * outside. Eggs are visited in the original list order (approximation: y, then x; same square keeps nuvie's order). */
+ * outside. The active model uses the actual shared numeric area cursor; native compatibility keeps a registered
+ * snapshot, rechecking eligibility and registration before every access after Lua. */
 void EggManager::u6_spawn_eggs(uint16 x, uint16 y, uint16 z, bool teleport)
 {
  U6ObjListBridge *bridge = U6ObjListBridge::get();
- const unsigned generation = bridge->generation();
+ U6ObjListBridge::CallOwner owner(bridge);
  const bool was_active = bridge->active();
+ auto current = [&]() { return owner.same() && (!was_active || bridge->active()); };
  int ox = (x - 0x10) & 0x3F8, oy = (y - 0x10) & 0x3F8;
- std::vector<Obj *> eggs;
+ if(Game::get_game()->is_armageddon()) return;
+ if(was_active)
+ {
+   U6ObjList::Mem &m = bridge->model();
+   for(int r = m.area_first(oy+0x27,ox+0x27,oy,ox); r >= 0; r = m.area_next())
+   {
+     if((m.objw[r]&0x3FF) != OBJ_U6_EGG || m.Z(r) != m.level) continue;
+     if(!teleport && abs(m.X(r)-m.ctr_x) <= 8 && abs(m.Y(r)-m.ctr_y) <= 8 && !(m.flags[r]&0x20)) continue;
+     Obj *o = bridge->record_obj(r);
+     if(!o || !egg_token(o) || bridge->obj_record(o) != r)
+       { bridge->stop("egg selection: record has no live native egg binding"); return; }
+     // A live registration proves memory liveness; validate the original payload before using it.
+     if(o->obj_n != OBJ_U6_EGG || !o->is_on_map() || !obj_manager->u6_resident(o)
+        || o->x != m.X(r) || o->y != m.Y(r) || o->z != m.Z(r)
+        || (o->obj_n|(o->frame_n<<10)) != m.objw[r] || (o->qty&0xFF) != (m.qty[r]&0xFF)
+        || o->quality != ((m.qty[r]>>8)&0xFF) || ((o->status^m.flags[r])&0x60))
+       { bridge->stop("egg selection: native egg differs from current record"); return; }
+     u6_hatch(o,teleport);
+     if(!current()) return;
+     // Do not restore/snapshot this cursor: a deletion, reuse or nested area search is visible to 19DCD.
+   }
+   return;
+ }
+ struct Entry { Obj *obj; uint64_t token; uint16 x,y; };
+ std::vector<Entry> eggs;
  for(std::list<Egg *>::iterator e = egg_list.begin(); e != egg_list.end(); e++)
  {
    Obj *o = (*e)->obj;
    bool inside = o->z == z && o->x >= ox && o->x <= ox + 0x27 && o->y >= oy && o->y <= oy + 0x27;
    // [U6 orig] plan 109i-40a: 0x36D4E finds the eggs with the list's box search 0x19E9E (BBC8/BBCA .. +0x27), so an
    // egg of a block written out (outside the window - the cache box can reach past the window's edge) is not there
-   if(inside && o->is_on_map() && obj_manager->u6_resident(o))
-     eggs.push_back(o);
+   if(inside && o->obj_n == OBJ_U6_EGG && o->is_on_map() && obj_manager->u6_resident(o))
+     { Entry entry = { o,egg_token(o),o->x,o->y }; eggs.push_back(entry); }
  }
- if(Game::get_game()->is_armageddon())
-   return;
- std::stable_sort(eggs.begin(), eggs.end(), [](Obj *a, Obj *b) { return a->y != b->y ? a->y < b->y : a->x < b->x; });
+ std::stable_sort(eggs.begin(), eggs.end(), [](const Entry &a, const Entry &b) { return a.y != b.y ? a.y < b.y : a.x < b.x; });
  for(size_t i = 0; i < eggs.size(); i++)
  {
-   Obj *o = eggs[i];
+   Obj *o = eggs[i].obj;
+   if(!eggs[i].token || egg_token(o) != eggs[i].token) continue;
+   if(o->obj_n != OBJ_U6_EGG || !o->is_on_map() || !obj_manager->u6_resident(o)
+      || o->z != z || o->x < ox || o->x > ox+0x27 || o->y < oy || o->y > oy+0x27) continue;
    if(teleport || abs((int)o->x - (int)x) > 8 || abs((int)o->y - (int)y) > 8 || (o->status & OBJ_STATUS_TEMPORARY))
      u6_hatch(o, teleport);
    // egg_hatched is Lua: a new load owns a different list, even if its allocations reuse these addresses.
-   if(bridge->generation() != generation || (was_active && !bridge->active())) return;
+   if(!current()) return;
  }
 }
 
