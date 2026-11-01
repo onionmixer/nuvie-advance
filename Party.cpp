@@ -1381,6 +1381,9 @@ bool Party::can_rest(std::string &err_str)
  * nuvie: Actor::check_move stands in for can_move_to(actor). */
 bool Party::u6_rest_ambush()
 {
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ U6ObjListBridge::CallOwner owner(bridge);
+ const bool was_active = bridge->active();
  static const uint16 types[4] = { OBJ_U6_WOLF, OBJ_U6_SNAKE, OBJ_U6_GIANT_RAT, OBJ_U6_GREMLIN };
  MapCoord loc = game->get_player()->get_actor()->get_location();
  game->get_map_window()->u6_effect_centre(loc.x, loc.y); // [U6 orig] 0x3A03B..0x3A078: around the centre (plan 109i-41a-2)
@@ -1391,12 +1394,14 @@ bool Party::u6_rest_ambush()
  for(uint8 c = 0; c < count; c++)
   {
    Actor *a = NULL;
-   if(!actor_manager->create_temp_actor(type, 0, 0, 0, loc.z, ACTOR_ALIGNMENT_EVIL, 8, &a) || a == NULL)
+   bool cancelled = false;
+   bool made = actor_manager->create_temp_actor(type, 0, 0, 0, loc.z, ACTOR_ALIGNMENT_EVIL, 8, &a, false, &cancelled);
+   if(cancelled || !owner.same() || (was_active && !bridge->active())) return false;
+   if(!made || a == NULL)
      {
       // [U6 orig] plan 109i-40e1: 0x39FF5's constructor gives -1 when no actor record is free and the ambush goes on with
       // it - its placement test reads the mover's type from objw[-1] = ds:3546, the worktype table pointer's segment
       // (0x3A086 -> 0x25D97): the shadow list stops there (user decision: far pointer aliases stop)
-      U6ObjListBridge *bridge = U6ObjListBridge::get();
       if(bridge->active())
         bridge->stop(bridge->model().actor_free_n == 0
                      ? "rest ambush: no free actor - the original goes on with actor record -1 and reads its type from ds:3546, the worktype table pointer's segment (0x3A086 -> 0x25D97)"

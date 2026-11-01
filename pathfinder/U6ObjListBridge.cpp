@@ -149,7 +149,7 @@ void U6ObjListBridge::reset()
     cmd_on = false; cmd_destroyed.clear();
     aboard_pending = false; aboard_roster.clear();
     destroyed_bound.clear();
-    txns.clear(); con_actor = NULL; con_items.clear(); con_map_added.clear();
+    txns.clear(); con_actor = NULL; con_token = 0; con_depth = 0; con_items.clear(); con_map_added.clear();
     reason.clear();
     engine_del_actors.clear(); engine_del_objs.clear(); model_del_actors.clear(); model_del_objs.clear();
     raw_blocks.clear(); blk_objs.clear(); obj_rec.clear();
@@ -853,28 +853,29 @@ static int u6_objw(Obj *o) { return (o->obj_n & 0x3FF) | ((o->frame_n & 0x3F) <<
 static int u6_qword(Obj *o) { return o->obj_n == 0x58 ? (o->qty & 0xFFFF) : ((o->qty & 0xFF) | ((o->quality & 0xFF) << 8)); }
 
 /* [U6 orig] 0x363E9: 0x1AA00 takes the head of the actor free chain - nuvie's number must be the same */
-void U6ObjListBridge::construct_begin(Actor *a, bool from_egg)
+unsigned long long U6ObjListBridge::construct_begin(Actor *a, bool from_egg)
 {
     note_actor_lifetime(a->get_actor_num());
     if(!shadow)
-        return;
+        return 0;
     if(con_actor)
-        { stop("a monster constructed while constructing another (non-egg tangle vines)"); return; }
+        { stop("a monster constructed while constructing another (non-egg tangle vines)"); return 0; }
     uint16 t = a->get_obj_n();
     if(!from_egg && (t == 0x19D || t == 0x16D))
-        { stop("silver serpent / tangle vine pod created outside egg hatching"); return; }
+        { stop("silver serpent / tangle vine pod created outside egg hatching"); return 0; }
     if(!(hd_horse >= 0 && hd_no_room) && (a->get_x() == 0 || a->get_y() == 0) && (t == 0x19B || t == 0x176 || t >= 0x1AA))
-        { stop("large monster created at coordinate 0 (nuvie makes no body there)"); return; }
+        { stop("large monster created at coordinate 0 (nuvie makes no body there)"); return 0; }
     if(hd_horse >= 0)
     {
         // [U6 orig] plan 108: the dismount's 0x363E9 already made this horse in the model (0x34D79, then relocated)
         bool at = hd_no_room ? a->get_x() == 0 && a->get_y() == 0 && a->get_z() == m->level && m->objw[hd_horse] == 0
                   : m->X(hd_horse) == a->get_x() && m->Y(hd_horse) == a->get_y() && m->Z(hd_horse) == a->get_z();
         if(a->get_actor_num() != hd_horse || t != 0x1AE || !at)
-            { stop("dismount: nuvie's horse is not the model's"); return; }
+            { stop("dismount: nuvie's horse is not the model's"); return 0; }
         con_actor = a; con_egg = false; con_items.clear(); con_map_added.clear();
+        con_depth = txns.size(); con_token = ++con_serial;
         txn_begin(U6OL_CONSTRUCT, a);
-        return;
+        return con_token;
     }
     if(m->actor_free != a->get_actor_num())
     {
@@ -882,38 +883,54 @@ void U6ObjListBridge::construct_begin(Actor *a, bool from_egg)
         snprintf(b, sizeof(b), "temporary actor number differs from the original free chain (nuvie %d, model head %d, next %d, count %d)",
                  a->get_actor_num(), m->actor_free, m->actor_free >= 0 ? m->nxt[m->actor_free] : -1, m->actor_free_n);
         stop(b);
-        return;
+        return 0;
     }
     int r = m->create_actor(a->get_z(), a->get_y(), a->get_x(), t);
     if(r != a->get_actor_num())
-        { stop("model create_actor failed"); return; }
+        { stop("model create_actor failed"); return 0; }
     // [U6 orig] 0x363E9 writes the first frame right after 0x1AA00 (plan 102a): 19 for 0x16A / 0x1A8, 6 for >= 0x1AA, else
     // the word as passed (0). The body helper 0x1A62D finds the body by the head's tile, so an egg monster deleted in its
     // own hatch needs it before any payload sync.
     int f0 = (t == 0x16A || t == 0x1A8) ? 19 : (t >= 0x1AA ? 6 : 0);
     m->objw[r] = (t & 0x3FF) + (f0 << 10);
     if(a->get_frame_n() != f0)
-        { stop("constructed monster: nuvie's first frame differs from 0x363E9"); return; }
+        { stop("constructed monster: nuvie's first frame differs from 0x363E9"); return 0; }
     con_actor = a; con_egg = from_egg; con_items.clear(); con_map_added.clear();
+    con_depth = txns.size(); con_token = ++con_serial;
     txn_begin(U6OL_CONSTRUCT, a);
+    return con_token;
 }
 
 /* [U6 orig] 0x363E9 after 0x1AA00: the body records (dragon N,S,W,E / hydra direction 0..7 / split body east, temp
  * bit cleared), then 0x3600E's equipment, each 0x1A968 right after its parent - in nuvie's creation order */
-void U6ObjListBridge::construct_end(Actor *a)
+void U6ObjListBridge::construct_abort(const CallOwner &owner, unsigned long long token)
 {
-    if(con_actor != a)
-        return;
-    txn_end();
-    con_actor = NULL;
-    if(!shadow)
-        return;
+    if(!owner.same() || !token || con_token != token) return;
+    if(con_depth < txns.size() && txns[con_depth].kind == U6OL_CONSTRUCT && txns[con_depth].actor == con_actor)
+        txns.erase(txns.begin()+con_depth);
+    else if(shadow) stop("constructor abort lost its owned transaction");
+    con_actor = NULL; con_token = 0; con_depth = 0;
+    con_items.clear(); con_map_added.clear();
+}
+
+void U6ObjListBridge::construct_end(Actor *a, unsigned long long token)
+{
+    if(!token || con_token != token || con_actor != a)
+        { if(shadow) stop("constructor finish lost its owned context"); return; }
+    if(con_depth >= txns.size() || txns[con_depth].kind != U6OL_CONSTRUCT || txns[con_depth].actor != a)
+        { if(shadow) stop("constructor finish lost its owned transaction"); return; }
+    txns.erase(txns.begin()+con_depth);
+    // Captures belong to this finish, including every unsupported early return.
+    std::vector<Item> items; items.swap(con_items);
+    std::vector<Obj *> map_added; map_added.swap(con_map_added);
+    con_actor = NULL; con_token = 0; con_depth = 0;
+    if(!shadow) return;
     uint16 t = a->get_obj_n();
     if(hd_horse >= 0 && hd_no_room)
     {
         // 34D79 still runs the constructor/statistics/raw writer before No room deletes the horse.
         // Its body has no surviving engine object; the model already retained its create/delete/free history.
-        if(a->get_surrounding_obj_list() || !con_items.empty() || !con_map_added.empty())
+        if(a->get_surrounding_obj_list() || !items.empty() || !map_added.empty())
             { stop("dismount: transient horse unexpectedly owns body/equipment/map objects"); return; }
         hd_horse = -1;
         return;
@@ -934,13 +951,13 @@ void U6ObjListBridge::construct_end(Actor *a)
         int hb = hd_body;
         hd_horse = -1;
         bool fresh = false;
-        for(size_t i = 0; i < con_map_added.size(); i++) if(con_map_added[i] == bodies[0]) fresh = true;
+        for(size_t i = 0; i < map_added.size(); i++) if(map_added[i] == bodies[0]) fresh = true;
         if(!fresh || hb < 0 || m->X(hb) != bodies[0]->x || m->Y(hb) != bodies[0]->y || m->Z(hb) != bodies[0]->z
-           || (m->objw[hb] & 0x3FF) != bodies[0]->obj_n || !con_items.empty())
+           || (m->objw[hb] & 0x3FF) != bodies[0]->obj_n || !items.empty())
             { stop("dismount: nuvie's new horse body is not the model's body record"); return; }
         m->objw[hb] = u6_objw(bodies[0]);
         bind(hb, bodies[0]);
-        con_items.clear(); con_map_added.clear();
+        items.clear(); map_added.clear();
         return;
     }
     int mask = a->get_z() == 0 ? 0x3FF : 0xFF;
@@ -954,7 +971,7 @@ void U6ObjListBridge::construct_end(Actor *a)
         if(found < 0)
             { stop("constructed monster: a body is not where 0x363E9 puts it"); return; }
         bool fresh = false;
-        for(size_t i = 0; i < con_map_added.size(); i++) if(con_map_added[i] == bodies[found]) fresh = true;
+        for(size_t i = 0; i < map_added.size(); i++) if(map_added[i] == bodies[found]) fresh = true;
         if(!fresh)
             { stop("constructed monster: nuvie reused an existing object as body (0x363E9 always creates one)"); return; }
         used[found] = true;
@@ -980,9 +997,9 @@ void U6ObjListBridge::construct_end(Actor *a)
         if(getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST construct %d: body record %d type %x\n", a->get_actor_num(), r, bodies[found]->obj_n);
     }
-    for(size_t i = 0; i < con_items.size(); i++)
+    for(size_t i = 0; i < items.size(); i++)
     {
-        const Item &it = con_items[i];
+        const Item &it = items[i];
         int par = it.parent ? obj_record(it.parent) : a->get_actor_num();
         if(par < 0) { stop("constructed monster: equipment container without a record"); return; }
         int r = m->create_in(par, u6_qword(it.obj), it.status & 0xDF, u6_objw(it.obj));
@@ -991,7 +1008,7 @@ void U6ObjListBridge::construct_end(Actor *a)
             fprintf(stderr, "U6OBJLIST construct %d: item record %d type %x parent %d\n", a->get_actor_num(), r, it.obj->obj_n, par);
         bind(r, it.obj);
     }
-    con_items.clear(); con_map_added.clear();
+    items.clear(); map_added.clear();
 }
 
 /* [U6 orig] 0x1B26F for a moved actor: the model moves the head and, through 0x1A62D / 0x1A17E, its body records;

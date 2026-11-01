@@ -203,8 +203,11 @@ namespace {
 struct NuvieEggHost : public U6EggHatch::Host
 {
     ActorManager *am; ObjManager *om; bool no_actors;
+    U6ObjListBridge *bridge; U6ObjListBridge::CallOwner owner; bool active;
     std::vector<Obj *> objs;
-    NuvieEggHost(ActorManager *a, ObjManager *o, bool na) : am(a), om(o), no_actors(na) {}
+    NuvieEggHost(ActorManager *a, ObjManager *o, bool na) : am(a), om(o), no_actors(na),
+        bridge(U6ObjListBridge::get()), owner(bridge), active(bridge->active()) {}
+    void require_current() { if(!owner.same() || (active && !bridge->active())) throw U6ObjListBridge::CallCancelled(owner); }
     Obj *O(int id) { return (id >= 0x100 && (size_t)(id - 0x100) < objs.size()) ? objs[id - 0x100] : NULL; }
     Actor *A(int id) { return (id >= 0 && id < 0x100) ? am->get_actor((uint8)id) : NULL; }
     int rnd(int a, int b) { int lo = std::min(a, b), hi = std::max(a, b); return lo + (int)(NUVIE_RAND() % (hi - lo + 1)); }
@@ -228,10 +231,17 @@ struct NuvieEggHost : public U6EggHatch::Host
         if(no_actors) return -1;
         uint16 t = tf & 0x7FFF;
         Actor *a = NULL;
+        struct Pending {
+            ActorManager *am; unsigned long long world; sint16 previous;
+            Pending(ActorManager *a) : am(a), world(a->u6_native_generation), previous(a->u6_pending_serpent_qty) {}
+            ~Pending() { if(am->u6_native_generation==world) am->u6_pending_serpent_qty=previous; }
+        } pending(am);
         if(t == OBJ_U6_SILVER_SERPENT) am->u6_pending_serpent_qty = -2;   // segments come later (after placement)
+        bool cancelled = false;
         bool ok = am->create_temp_actor(t, (tf & 0x8000) ? OBJ_STATUS_MUTANT : NO_OBJ_STATUS, x, y, z,
-                                        ACTOR_ALIGNMENT_DEFAULT, 8, &a, true);
-        am->u6_pending_serpent_qty = -1;
+                                        ACTOR_ALIGNMENT_DEFAULT, 8, &a, true, &cancelled);
+        require_current(); // Lua has returned; cancel the borrowed pure core before reading its old Actor.
+        if(cancelled) throw U6ObjListBridge::CallCancelled(owner);
         return (ok && a) ? a->get_actor_num() : -1;
     }
     bool has_children(int id)
@@ -459,6 +469,7 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
  EggObjectWatch watch(this,egg_obj);
  U6ObjListBridge *bridge = U6ObjListBridge::get();
  U6ObjListBridge::CallOwner owner(bridge);
+ const bool was_active = bridge->active();
  U6EggHatch::Egg egg;
  egg.x = egg_obj->x; egg.y = egg_obj->y; egg.z = egg_obj->z;
  egg.qty = egg_obj->qty & 0xFF; egg.quality = egg_obj->quality; egg.flags = egg_obj->status;
@@ -519,11 +530,14 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
    }
  }
  bridge->txn_begin(U6OL_EGG);
- if(!owner.same() || !watch.alive())
+ if(!owner.same() || (was_active && !bridge->active()) || !watch.alive())
    { if(owner.same()) bridge->txn_end(); return false; }
- bool ran = U6EggHatch::hatch(host, c, egg, evil);
+ bool ran;
+ try { ran = U6EggHatch::hatch(host, c, egg, evil); }
+ catch(const U6ObjListBridge::CallCancelled &)
+   { if(owner.same()) bridge->txn_end(); return false; } // never unwind through a Lua C leaf
  if(owner.same()) bridge->txn_end();
- if(!owner.same() || !watch.alive()) return ran;
+ if(!owner.same() || (was_active && !bridge->active()) || !watch.alive()) return ran;
  if(ran && egg_token(egg_obj) && egg_obj->obj_n == OBJ_U6_EGG)
  {
    bridge->mirror_egg_hatched(egg_obj);

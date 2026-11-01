@@ -206,8 +206,13 @@ public:
     void hook_init_from_obj() { if(!in_txn(U6OL_VEHICLE) && !in_txn(U6OL_HORSE)) hook_unsupported("actor made from an object (vehicle switch / skiff exit, morph, an untranslated horse path)"); }
     void hook_actor_free() { if(shadow && txns.empty()) stop("a temporary actor was freed outside a translated operation"); }
     // monster constructor (ActorManager::create_temp_actor = 0x363E9): begin after the record is taken, end after Lua
-    void construct_begin(Actor *a, bool from_egg);
-    void construct_end(Actor *a);
+    unsigned long long construct_begin(Actor *a, bool from_egg);
+    void construct_end(Actor *a, unsigned long long token);
+    void construct_abort(const CallOwner &owner, unsigned long long token);
+    bool selftest_construct_clean() const {
+        return !con_actor && !con_token && con_items.empty() && con_map_added.empty()
+            && !in_txn(U6OL_CONSTRUCT) && !in_txn(U6OL_EGG) && !in_txn(U6OL_HORN);
+    }
     // actor relocation (U6Actor::move succeeded = 0x1B26F)
     void actor_moved(Actor *a, bool door_step = false, bool player_commit = false);
     // [U6 orig] plan 109b: door_step - a step nuvie's U6Actor::move gives the door helper (not forced, same level, one
@@ -515,6 +520,8 @@ private:
     std::vector<Txn> txns;
     struct Item { Obj *obj; Obj *parent; uint8 status; };
     Actor *con_actor; bool con_egg; std::vector<Item> con_items; std::vector<Obj *> con_map_added;
+    unsigned long long con_serial = 0, con_token = 0;
+    size_t con_depth = 0;
     std::vector<int> txn_kinds() const { std::vector<int> k; for(size_t i = 0; i < txns.size(); i++) k.push_back((int)txns[i].kind); return k; }
     int txn_mover() const;
     bool in_txn(U6ObjListTxn k) const { for(size_t i = 0; i < txns.size(); i++) if(txns[i].kind == k) return true; return false; }

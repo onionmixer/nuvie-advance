@@ -3921,6 +3921,26 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"sequence-clean")) { // §114: no borrowed hook/overlay survives a returned sequence
         lua_pushboolean(L,b->selftest_sequence_clean()); return 1;
     }
+    else if(!strcmp(op,"constructor-pending")) { // §114: explicitly injected previous borrowed scalar for the native test
+        ActorManager *am=g->get_actor_manager();
+        if(lua_gettop(L)>1) am->u6_pending_serpent_qty=(sint16)luaL_checkinteger(L,2);
+        lua_pushinteger(L,am->u6_pending_serpent_qty); return 1;
+    }
+    else if(!strcmp(op,"constructor-state")) { // §114: native state, including free slots hidden from the model view
+        ActorManager *am=g->get_actor_manager();
+        lua_pushinteger(L,am->u6_pending_serpent_qty);
+        lua_pushboolean(L,b->selftest_construct_clean());
+        std::string bytes;
+        auto word=[&](unsigned n) { bytes+=(char)(n&0xFF); bytes+=(char)((n>>8)&0xFF); };
+        for(unsigned i=0;i<0x100;i++) {
+            Actor *a=am->get_actor((uint8)i);
+            word(a!=NULL);
+            if(!a) continue;
+            word(a->get_obj_n()); word(a->get_frame_n()); word(a->get_worktype()); word(a->is_visible());
+            word(a->get_x()); word(a->get_y()); word(a->get_z());
+        }
+        lua_pushlstring(L,bytes.data(),bytes.size()); return 3;
+    }
     else if(!strcmp(op,"egg-registered")) { // §114: inspect registration, without dereferencing the borrowed Obj
         lua_pushboolean(L,g->get_egg_manager()->egg_token(nscript_get_obj_from_args(L,2))!=0); return 1;
     }

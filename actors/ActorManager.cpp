@@ -79,6 +79,8 @@ ActorManager::~ActorManager()
 
 void ActorManager::init()
 {
+ ++u6_native_generation;
+ u6_pending_serpent_qty = -1; // borrowed constructor state never carries into a newly loaded native world
  player_actor = 1;
 
  last_obj_blk_x = cur_x = 0;
@@ -959,15 +961,36 @@ bool ActorManager::is_temp_actor(uint8 id_n)
  return false;
 }
 
-bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, uint16 y, uint8 z, uint8 alignment, uint8 worktype, Actor **new_actor, bool from_egg)
+bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, uint16 y, uint8 z, uint8 alignment, uint8 worktype, Actor **new_actor, bool from_egg, bool *cancelled)
 {
+ if(new_actor) *new_actor = NULL;
+ if(cancelled) *cancelled = false;
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ const bool u6 = Game::get_game()->get_game_type() == NUVIE_GAME_U6, was_active = bridge->active();
+ U6ObjListBridge::CallOwner owner(bridge);
+ auto current = [&]() { return !u6 || (owner.same() && (!was_active || bridge->active())); };
+ auto cancel = [&]() { if(cancelled) *cancelled = true; return false; };
+ struct Construction {
+   U6ObjListBridge *bridge; U6ObjListBridge::CallOwner owner; unsigned long long token;
+   Construction(U6ObjListBridge *b) : bridge(b), owner(b), token(0) {}
+   ~Construction() { bridge->construct_abort(owner,token); }
+ } construction(bridge);
  Actor *actor;
  actor = find_free_temp_actor();
    
 
  if(actor)
   {
+   const uint8 id = actor->get_actor_num();
+   unsigned long long lifetime = bridge->actor_lifetime(id);
+   auto valid = [&]() {
+     if(!current()) return false; // do not read the old Actor after a reader
+     if(u6 && (get_actor(id) != actor || bridge->actor_lifetime(id) != lifetime))
+       { if(bridge->active()) bridge->stop("temporary actor slot reused during construction"); return false; }
+     return true;
+   };
    actor->inventory_del_all_objs(); //We need to do this because the original game doesn't unset inventory flag when temp actors die.
+   if(!valid()) return cancel();
      
    actor->base_obj_n = obj_n;
    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
@@ -997,10 +1020,16 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
    } // U6 1AA00/363E9 keeps these three bytes of the reused actor slot.
    actor->alignment = ACTOR_ALIGNMENT_NEUTRAL;
 
-   U6ObjListBridge::get()->construct_begin(actor, from_egg); // [U6 orig] 0x363E9 (shadow list model, plan 28 2a-3a)
+   construction.token = bridge->construct_begin(actor, from_egg); // [U6 orig] 0x363E9
+   if(!current()) return cancel();
+   lifetime = bridge->actor_lifetime(id);
    actor->init(obj_status);
+   if(!valid()) return cancel();
 
-   Game::get_game()->get_script()->call_actor_init(actor, alignment, from_egg);
+   bool initialized = Game::get_game()->get_script()->call_actor_init(actor, alignment, from_egg);
+   if(!valid()) return cancel();
+   if(u6 && !initialized)
+     { if(bridge->active()) bridge->stop("actor_init failed during construction"); return cancel(); }
 
    // spawn double-tiled actors, like cows, facing west (SB-X); U6: the frame above already does (0x363E9)
    if(actor->get_tile_type() == ACTOR_DT && Game::get_game()->get_game_type() != NUVIE_GAME_U6)
@@ -1008,13 +1037,15 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
    //if(worktype != 0)
     actor->set_worktype(worktype);
    actor->show();
-   U6ObjListBridge::get()->construct_end(actor);
+   bridge->construct_end(actor,construction.token);
+   if(!valid()) return cancel();
 
    DEBUG(0,LEVEL_INFORMATIONAL,"Adding Temp Actor #%d: %s (%x,%x,%x).\n", actor->id_n,tile_manager->lookAtTile(obj_manager->get_obj_tile_num(actor->obj_n)+actor->frame_n,0,false),actor->x,actor->y,actor->z);
 
+   actor->handle_lightsource(clock->get_hour());
+   if(!valid()) return cancel();
    if(new_actor)
     *new_actor = actor;
-   actor->handle_lightsource(clock->get_hour());
    return true;
   }
  else

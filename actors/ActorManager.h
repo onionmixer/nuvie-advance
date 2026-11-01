@@ -53,6 +53,7 @@ class ActorManager
  bool should_clean_temp_actors; // If set, temp actors are cleaned when > 19 tiles from player.
  public:
  sint16 u6_pending_serpent_qty; // [U6 orig] embryo qty for a silver serpent being hatched (egg_spawn 0x366B0), -1 otherwise
+ unsigned long long u6_native_generation = 0; // physical actor world, distinct from a bridge-only reset
  protected:
 
  Map *map;
@@ -113,7 +114,7 @@ class ActorManager
 
  bool is_temp_actor(Actor *actor);
  bool is_temp_actor(uint8 id_n);
- bool create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, uint16 y, uint8 z, uint8 alignment, uint8 worktype, Actor **new_actor = NULL, bool from_egg = false);
+ bool create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, uint16 y, uint8 z, uint8 alignment, uint8 worktype, Actor **new_actor = NULL, bool from_egg = false, bool *cancelled = NULL);
  void u6_delete_temp_actor(Actor *actor); // [U6 orig] 0x1AC65 for a temporary actor: spill its inventory on its square, then clear
  int u6_next_free_actor() const; // same candidate as find_free_temp_actor, without removing it
  bool u6_discard_dismount_horse(Actor *actor); // No room: keep constructor payload when freeing its word
