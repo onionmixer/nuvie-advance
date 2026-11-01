@@ -50,12 +50,26 @@ public:
     void init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 lz); // after the actors/party/player are loaded
 
     bool active() const { return shadow; }
+    // A callback can replace every table/binding while a pure core still borrows Mem.
+    // Cancellation is caught inside native entry points, never through the Lua C ABI.
+    struct CallOwner {
+        U6ObjListBridge *bridge; U6ObjList::Mem *root; unsigned epoch;
+        explicit CallOwner(U6ObjListBridge *b) : bridge(b), root(b->m), epoch(b->model_generation) {}
+        bool same() const { return epoch == bridge->model_generation && root == bridge->m; }
+        bool current() const { return same() && bridge->active(); }
+        void require() const;
+    };
+    struct CallCancelled { CallOwner owner; explicit CallCancelled(const CallOwner &o) : owner(o) {} };
     int terrain_tile(U6ObjList::Mem &s, int z, int y, int x); // 18C09 on the explicit live/trial model
     int terrain_projection_tile(uint16 z, uint16 y, uint16 x) const; // readonly 18C09 from current process state
     bool terrain_projection(uint16 z, std::vector<uint8> &out) const; // stable caller-owned 256-square atlas
     uint16 movement_level(Actor *actor, uint8 packed_z) const; // global word for the selected FFFF/F Avatar's movement
     bool player_step_cost(int dir); // active-only 27C11..27CCF; caller re-reads the selected actor after step-aside
     bool selftest_player_snapshot(std::vector<uint8> &out) const; // U6_SELFTEST only; sparse DS + qty + far MF/WT, read-only
+    bool selftest_sequence_clean() const {
+        return !seq_upd && !copy_mem && copy_ov.empty() && !gather_made && !gd_fn && !gd_pre && !gd_ctx
+            && !tele_parking && !gather_avatar && (!m || (!m->move_flags && !m->tile_damage && !m->tile_damage_ctx && !m->dat06e6));
+    }
     void selftest_player_phase(const char *phase); // opt-in trace/snapshot and one-shot stop/reset injection
     // 0x1838C (ObjManager::u6_update): nuvie's cleanup reports what it deleted, then the model runs its window and
     // cache refresh and must have deleted the same temporary actors / map objects (bodies go with their actor)
@@ -76,7 +90,7 @@ public:
     bool selftest_rear_owner_guard(int a, int kind); // U6_SELFTEST only; restores all injected ownership
     void rear_load_fixup(); void rear_step(Actor *rider, uint8 new_z);
     bool gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*td_out)(void *, int), void *tc_out, int k_out, const int *roster, int n, bool aboard = false); // plan 109i-42 §59
-    struct HzHome { uint16 x, y; uint8 z; bool vis; };
+    struct HzHome { uint16 x, y; uint8 z; bool vis; unsigned epoch, lifetime; };
     std::map<int, HzHome> hz_home;
     void hz_restore();                    // plan 109i-42 §61: back to hz_home after a stop
     void (*gd_fn)(void *, int) = NULL; void *gd_ctx = NULL;   // plan 109i-42 §68: a gathering run's roster compaction on a death
@@ -140,6 +154,7 @@ public:
     unsigned generation() const { return model_generation; }
     // A slot's Actor pointer can survive death, release and reallocation within one model generation.
     void note_actor_lifetime(int a) { if(a >= 0 && a < 0x100) ++actor_lifetimes[a]; }
+    unsigned actor_lifetime(int a) const { return actor_lifetimes[a]; }
     void effect_begin() { ++effect_depth; }
     void effect_end() { if(effect_depth) --effect_depth; }
     // can_move_to items for (x, y, z) in the original list order (map_objects_first_at / next_at 0x19C1A/0x199FF):
@@ -591,6 +606,7 @@ private:
     // the save's 0x1838C, 0x14A6A / 0x14EDF)
     bool aboard_pending;
     bool seq_upd;                 // plan 109i-40b: inside seq_update
+    struct GatherScope;
     const U6ObjList::Mem *copy_mem;   // plan 109i-40b2: the trial copy whose own block events copy_ov holds
     std::map<int, Obj *> copy_ov;
     std::vector<int> aboard_roster;

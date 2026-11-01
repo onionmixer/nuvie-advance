@@ -210,13 +210,13 @@ Actor *Player::find_actor()
 
 
 // keep MapWindow focused on Player actor, or remove focus
-void Player::set_mapwindow_centered(bool state)
+void Player::set_mapwindow_centered(bool state, bool refresh)
 {
  uint16 x,y;
  uint8 z;
 
  mapwindow_centered = state;
- if(mapwindow_centered == false)
+ if(mapwindow_centered == false || !refresh)
     return;
  map_window->centerMapOnActor(actor); // center immediately
 
@@ -888,7 +888,10 @@ void Player::u6_teleport(sint16 new_x, sint16 new_y, uint8 new_level)
  U6ObjListBridge *bridge = U6ObjListBridge::get();
  if(game_type == NUVIE_GAME_U6 && bridge->active() && !party->is_in_vehicle())
  {
-   if(bridge->teleport_wrapper0(new_x, new_y, new_level) || bridge->tele_started)
+   unsigned generation = bridge->generation();
+   bool done = bridge->teleport_wrapper0(new_x, new_y, new_level);
+   if(generation != bridge->generation() || !bridge->active()) return;
+   if(done || bridge->tele_started)
      return; // done, or stopped part way (its applied prefix is not done again by nuvie's own teleport)
  }
  move(new_x, new_y, new_level, true);

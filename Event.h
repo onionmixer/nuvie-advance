@@ -153,6 +153,7 @@ friend class Magic; // FIXME
  uint16 drop_qty;
  sint32 drop_x, drop_y; // only to allow pre-targeting from MapWindow, feel free to ignore this
  uint8 rest_time; // How many hours?
+ const void *u6_rest_gather_owner;
  uint8 rest_guard; // Who will guard?
  Obj *push_obj;
  Actor *push_actor;
@@ -205,6 +206,9 @@ friend class Magic; // FIXME
  TimeQueue *get_time_queue() { return(time_queue); }
  TimeQueue *get_game_time_queue() { return(game_time_queue); }
  EventMode get_mode() { return(mode); }
+ void u6_claim_rest_gather(const void *owner) { u6_rest_gather_owner = owner; }
+ bool u6_owns_rest_gather(const void *owner) const { return u6_rest_gather_owner == owner; }
+ bool u6_release_rest_gather(const void *owner, bool cancel);
  EventMode get_last_mode() { return(last_mode); }
  void selftest_magic_prompt_cleanup() { finish_u6_magic_prompt(true); }
  void set_mode(EventMode new_mode);

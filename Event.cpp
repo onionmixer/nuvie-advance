@@ -108,6 +108,7 @@ Event::Event(Configuration *cfg) {
   drop_qty = 0;
   drop_x = drop_y = -1;
   rest_time = 0;
+  u6_rest_gather_owner = NULL;
   rest_guard = 0;
   push_obj = NULL;
   push_actor = NULL;
@@ -1132,6 +1133,10 @@ bool Event::use_start() {
 }
 
 bool Event::use(Obj *obj, const MapCoord *use_square) {
+  U6ObjListBridge::CallOwner owner(U6ObjListBridge::get());
+  const bool was_active = owner.bridge->active();
+  const auto cancelled = [&]() { return game->get_game_type() == NUVIE_GAME_U6
+      && (!owner.same() || (was_active && !owner.bridge->active())); };
   if (game->user_paused())
     return false;
   if (obj && obj->is_on_map() && map_window->tile_is_black(obj->x, obj->y, obj)) {
@@ -1182,6 +1187,7 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
           || obj->obj_n == OBJ_U6_INFLATED_BALLOON);
   if (usable && obj->is_on_map())
     u6_face_cursor(); // [U6 orig] 0x35809: a usable map record turns the selected member before the range test (plan 102b)
+  if(cancelled()) return true;
   if (!usable) {
     scroll->display_string("\nNot usable\n");
     DEBUG(0, LEVEL_DEBUGGING, "Object %d:%d\n", obj->obj_n, obj->frame_n);
@@ -1201,6 +1207,7 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
   {
     display_prompt = use_square ? usecode->use_obj_at(obj, player->get_actor(), use_square->x, use_square->y)
                                : usecode->use_obj(obj, player->get_actor());
+    if(cancelled()) return true; // the old Use cannot charge or finish a newly loaded command
     player->subtract_movement_points(MOVE_COST_USE);
   }
 
@@ -1210,6 +1217,10 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
 }
 
 bool Event::use(Actor *actor, uint16 x, uint16 y) {
+  U6ObjListBridge::CallOwner owner(U6ObjListBridge::get());
+  const bool was_active = owner.bridge->active();
+  const auto cancelled = [&]() { return game->get_game_type() == NUVIE_GAME_U6
+      && (!owner.same() || (was_active && !owner.bridge->active())); };
   if (game->user_paused())
     return false;
   bool display_prompt = true;
@@ -1226,6 +1237,7 @@ bool Event::use(Actor *actor, uint16 x, uint16 y) {
     MapCoord target = MapCoord(x, y, player_loc.z);
 
     u6_face_cursor(); // [U6 orig] 0x35809: a usable map record turns the selected member before the range test (plan 102b)
+    if(cancelled()) { delete_obj(obj); return true; }
     if (player_loc.distance(target) > 1
         && map_window->get_interface() == INTERFACE_NORMAL) {
       scroll->display_string("\nOut of range!\n");
@@ -1234,6 +1246,7 @@ bool Event::use(Actor *actor, uint16 x, uint16 y) {
       scroll->display_string("\nBlocked.\n");
     else {
       display_prompt = usecode->use_obj(obj, player->get_actor());
+      if(cancelled()) { delete_obj(obj); return true; }
       player->subtract_movement_points(5);
     }
   } else {
@@ -4579,6 +4592,16 @@ bool Event::drop(Obj *obj, uint16 qty, uint16 x, uint16 y) {
   return false;
 }
 
+bool Event::u6_release_rest_gather(const void *owner, bool cancel) {
+  if(u6_rest_gather_owner != owner) return false;
+  u6_rest_gather_owner = NULL;
+  if(cancel) {
+    rest_time = rest_guard = 0;
+    endAction(true);
+  }
+  return true;
+}
+
 bool Event::rest() {
   if (rest_time != 0) // already got time & started the campfire; time to Rest
   {
@@ -4921,6 +4944,10 @@ void Event::doAction() {
     endAction();
   } else if (mode == USE_MODE) {
 
+    U6ObjListBridge::CallOwner owner(U6ObjListBridge::get());
+    const bool was_active = owner.bridge->active();
+    const auto cancelled = [&]() { return game->get_game_type() == NUVIE_GAME_U6
+        && (!owner.same() || (was_active && !owner.bridge->active())); };
     if (usecode) {
       ScriptThread *usecode_script = usecode->get_running_script();
       if (usecode_script != NULL) {
@@ -4929,9 +4956,11 @@ void Event::doAction() {
           case NUVIE_SCRIPT_GET_DIRECTION :
             if (input.type == EVENTINPUT_MAPCOORD_DIR) {
               usecode_script->resume_with_direction(get_direction_code(input.loc->sx, input.loc->sy));
+              if(cancelled()) return;
             }
             break;
           case NUVIE_SCRIPT_GET_OBJ :usecode_script->resume_with_obj(input.obj);
+            if(cancelled()) return;
             if (!game->is_new_style()) {
               view_manager->get_inventory_view()->release_focus();
               sint8 leader = game->get_party()->get_leader();
@@ -4964,6 +4993,7 @@ void Event::doAction() {
         }
       }
 
+      if(cancelled()) return;
       usecode_script = usecode->get_running_script();
       if (usecode_script != NULL) {
         uint8 script_state = usecode_script->get_state();
@@ -5319,6 +5349,7 @@ bool Event::newAction(EventMode new_mode) {
 
   if (game->user_paused())
     return (false);
+  u6_rest_gather_owner = NULL; // a new command cannot be ended by a retired rest timer
   cursor_mode = false;
 // FIXME: make ATTACK_MODE use INPUT_MODE
   if (mode == ATTACK_MODE && new_mode == ATTACK_MODE) {
@@ -5454,6 +5485,7 @@ bool Event::newAction(EventMode new_mode) {
  * This clears visible cursors, and resets all variables used by actions.
  */
 void Event::endAction(bool prompt) {
+  u6_rest_gather_owner = NULL;
   if (prompt) {
     scroll->display_string("\n");
     scroll->display_prompt();

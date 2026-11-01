@@ -987,8 +987,11 @@ bool U6UseCode::use_ladder(Obj *obj, UseCodeEvent ev)
     bool refresh = nz == 0 || nz == 5 || (nz == 1 && si == 1) || (nz == 4 && si == -1);
     // [U6 orig] plan 109i-42 §99: both directions may resurrect inside 0x183B2; an up walk leaves word level FFFF.
     bridge->tele_ladder_avatar = true;
+    unsigned generation = bridge->generation();
     bool done = bridge->teleport_wrapper(2, nx, ny, nz, obj->x, obj->y, refresh, si, obj->quality);
+    if(generation != bridge->generation()) return true;
     bridge->tele_ladder_avatar = false;
+    if(!bridge->active()) return true;
     if(done || bridge->tele_started)
       {
        party->u6_music_377c8(); // [U6 orig] 0x1886F 0x377C8
@@ -4079,6 +4082,7 @@ bool U6UseCode::look_mirror(Obj *obj, UseCodeEvent ev)
 bool U6UseCode::u6_step_handler(Actor *selected)
 {
  U6ObjListBridge *bridge = U6ObjListBridge::get();
+ unsigned generation = bridge->generation();
  if(!bridge->active() || party->is_in_vehicle() || party->is_in_combat_mode())
    return false;
  uint16 cx, cy;
@@ -4113,7 +4117,9 @@ bool U6UseCode::u6_step_handler(Actor *selected)
     int hour = clock->get_hour(), minute = clock->get_minute();
     if(hour == 0 && minute < 10)
       {
-       if(!bridge->teleport_wrapper(1, 0x18, 0x1D, 1, -1, -1, true))
+       bool done = bridge->teleport_wrapper(1, 0x18, 0x1D, 1, -1, -1, true);
+       if(generation != bridge->generation() || !bridge->active()) return true;
+       if(!done)
          return bridge->tele_started;
        // 0x3773A(8): the song stones.m (nuvie restarts it even when it is playing)
        game->get_sound_manager()->musicPlay("stones.m", 0);
@@ -4126,7 +4132,9 @@ bool U6UseCode::u6_step_handler(Actor *selected)
     int d = abs(7 - p) - abs(7 - q);
     int phase = d < 0 ? bridge->moon[0] : d > 0 ? bridge->moon[2]
               : (((minute < 30) == (p < q)) ? bridge->moon[0] : bridge->moon[2]);
-    return bridge->gate_travel(phase) || bridge->tele_started;
+    bool done = bridge->gate_travel(phase);
+    if(generation != bridge->generation() || !bridge->active()) return true;
+    return done || bridge->tele_started;
    }
  if(kind == 2)
    {
@@ -4137,7 +4145,9 @@ bool U6UseCode::u6_step_handler(Actor *selected)
          { bridge->stop("red gate: a quality past the original's table (0x27705)"); return false; }
        dx = red_moongate_tbl[q].x; dy = red_moongate_tbl[q].y; dz = red_moongate_tbl[q].z;
       }
-    if(bridge->teleport_wrapper(1, dx, dy, dz, -1, -1, true) || bridge->tele_started)
+    bool done = bridge->teleport_wrapper(1, dx, dy, dz, -1, -1, true);
+    if(generation != bridge->generation() || !bridge->active()) return true;
+    if(done || bridge->tele_started)
       {
        if(q != 0)
          party->u6_music_377c8(); // [U6 orig] 0x377C8
@@ -4152,7 +4162,9 @@ bool U6UseCode::u6_step_handler(Actor *selected)
  if(oz == 0 && nz == 1)
    { nx = ((ex >> 2) & 0xF8) + (ex & 7); ny = ((ey >> 2) & 0xF8) + (ey & 7); }
  bool refresh = nz == 0 || nz == 5 || (nz == 1 && si == 1) || (nz == 4 && si == -1);
- if(bridge->teleport_wrapper(2, nx, ny, nz, ex, ey, refresh, si, bridge->record_quality(rec)) || bridge->tele_started)
+ bool done = bridge->teleport_wrapper(2, nx, ny, nz, ex, ey, refresh, si, bridge->record_quality(rec));
+ if(generation != bridge->generation() || !bridge->active()) return true;
+ if(done || bridge->tele_started)
    {
     party->u6_music_377c8(); // [U6 orig] 0x377C8 (0x1886F)
     return true;

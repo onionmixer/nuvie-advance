@@ -57,6 +57,54 @@
 #include <memory>
 #include <functional>
 
+void U6ObjListBridge::CallOwner::require() const
+{
+    if(!current()) throw CallCancelled(*this);
+}
+
+namespace {
+// Same-model stop still releases borrowed stack hooks. Replacement must never
+// write the old hooks, overlays or native positions into the new generation.
+struct CallCleanup {
+    U6ObjListBridge::CallOwner owner;
+    std::function<void()> cleanup;
+    bool open;
+    CallCleanup(const U6ObjListBridge::CallOwner &o, std::function<void()> f) : owner(o), cleanup(f), open(true) {}
+    void restore() { if(open) { open = false; if(owner.same()) cleanup(); } }
+    ~CallCleanup() { restore(); }
+};
+}
+
+struct U6ObjListBridge::GatherScope {
+    CallOwner owner;
+    U6ObjList::Mem *x;
+    uint8_t *mf;
+    void (*td)(void *, int);
+    void *tc;
+    int k;
+    const U6ObjList::Mem *copy;
+    std::map<int, Obj *> overlay;
+    const int *made;
+    bool open;
+    GatherScope(U6ObjListBridge *b, U6ObjList::Mem *mem, bool live) : owner(b), x(mem),
+        mf(mem->move_flags), td(mem->tile_damage), tc(mem->tile_damage_ctx), k(mem->dat06e6),
+        copy(b->copy_mem), made(b->gather_made), open(true)
+    {
+        overlay.swap(b->copy_ov);
+        b->copy_mem = live ? NULL : mem;
+    }
+    void restore()
+    {
+        if(!open) return;
+        open = false;
+        if(!owner.same()) return;
+        x->move_flags = mf; x->tile_damage = td; x->tile_damage_ctx = tc; x->dat06e6 = k;
+        U6ObjListBridge *b = owner.bridge;
+        b->copy_mem = copy; b->copy_ov.swap(overlay); b->gather_made = made;
+    }
+    ~GatherScope() { restore(); }
+};
+
 // The original keeps a dead actor's record at F while native death uses a hidden
 // proxy at 0,0,0. Living F actors (including parked living roster members) still
 // own their ordinary native payload; F alone is not a death/synchronization flag.
@@ -85,7 +133,14 @@ void U6ObjListBridge::reset()
     rest_owner = false;
     if(shadow && m) inactive_pending = m->dat17b0; // only the live model is authoritative
     shadow = false; capture_on = false; cur_blk = -1; updates = 0;
+    if(m) { m->move_flags = NULL; m->tile_damage = NULL; m->tile_damage_ctx = NULL; m->dat06e6 = 0; }
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
+    // These borrow old stack frames/tables. Depth counters belong to their still
+    // live RAII scopes and deliberately retain their previous reset contract.
+    seq_upd = false; copy_mem = NULL; copy_ov.clear(); gather_made = NULL;
+    gd_fn = NULL; gd_pre = NULL; gd_ctx = NULL; death_keep_wt = -1;
+    tele_started = false; tele_parking = false; tele_ladder_avatar = false; gather_avatar = 0;
+    hz_home.clear(); res = NULL; body_drop = NULL;
     explosion_state=U6ExplosionFootprint::State();
     // ds:0338/033E/2A48 are process state, not object-list generation state.
     hm_rider = NULL; hm_word0 = -1; hm_body = -1; hm_old_body = NULL; hm_destroyed.clear(); hc_old_back = NULL; hc_old_rec = -1;
@@ -2698,6 +2753,7 @@ struct DeathCallbacks : public U6Death::Callbacks
 /* [U6 orig] 0x2B5A4 + 0x1AFFA (plan 100): the death look and the corpse, decided on the model and made on nuvie's
  * objects. The caller (u6 actor death) has set the dead flag and filters the types that are not translated. */
 bool U6ObjListBridge::actor_dies(Actor *actor, bool dismounted)
+try
 {
     if(!shadow)
         return false;
@@ -2826,6 +2882,10 @@ bool U6ObjListBridge::actor_dies(Actor *actor, bool dismounted)
             { snprintf(b, sizeof(b), "death: slime %d frame not taken by nuvie", i); stop(b); return true; }
     }
     return true;
+}
+catch(const CallCancelled &cancel)
+{
+    return false;
 }
 
 namespace {
@@ -3234,7 +3294,7 @@ void U6ObjListBridge::hz_restore()
     for(std::map<int, HzHome>::iterator h = hz_home.begin(); h != hz_home.end(); ++h)
     {
         Actor *a = am->get_actor((uint8)h->first);
-        if(!a || !a->is_alive())
+        if(h->second.epoch != model_generation || h->second.lifetime != actor_lifetime(h->first) || !a || !a->is_alive())
             continue;                                    // a dead member keeps nuvie's death result
         a->u6_place(h->second.x, h->second.y, h->second.z);
         if(h->second.vis) a->show(); else a->hide();
@@ -3254,6 +3314,7 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
 {
     if(!shadow || r <= 0 || r >= 0x100)
         return false;
+    CallOwner owner(this);
     ActorManager *am = Game::get_game()->get_actor_manager();
     Actor *victim = am->get_actor((uint8)r);
     if(!victim)
@@ -3264,10 +3325,25 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
     // (0x274B5) - for the hit nuvie's party is on foot on the model's squares too (Party::in_vehicle off, raw), so a
     // death takes the translated path (Actor.u6_dies: the corpse on the square, the roster compaction); afterwards the
     // flag and the living members' own squares / visibility come back (by actor, not by slot)
-    struct Saved { Actor *a; uint16 x, y; uint8 z; bool vis; };
+    struct Saved { Actor *a; uint16 x, y; uint8 z; bool vis; int id; unsigned lifetime; };
     std::vector<Saved> saved;
     Party *party = Game::get_game()->get_party();
     bool aboard_flag = aboard && party->is_in_vehicle();
+    bool park0 = tele_parking;
+    CallCleanup restore(owner, [&]() {
+        tele_parking = park0;
+        if(aboard_flag)
+        {
+            party->u6_set_in_vehicle_raw(true);
+            for(size_t i = 0; i < saved.size(); i++)
+                if(saved[i].lifetime == actor_lifetime(saved[i].id) && am->get_actor((uint8)saved[i].id) == saved[i].a && saved[i].a->is_alive())
+                {
+                    saved[i].a->u6_place(saved[i].x, saved[i].y, saved[i].z);
+                    if(saved[i].vis) saved[i].a->show(); else saved[i].a->hide();
+                }
+        }
+        m->move_flags = mf1; m->tile_damage = td1; m->tile_damage_ctx = tc1; m->dat06e6 = k1;
+    });
     if(aboard_flag)
         party->u6_set_in_vehicle_raw(false);
     for(int i = 0; i < n; i++)
@@ -3283,7 +3359,7 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
             continue;                                    // dead (§68): nuvie's death result stands
         if(aboard_flag)
         {
-            Saved sv = { ac, ac->get_x(), ac->get_y(), ac->get_z(), ac->is_visible() };
+            Saved sv = { ac, ac->get_x(), ac->get_y(), ac->get_z(), ac->is_visible(), a, actor_lifetime(a) };
             saved.push_back(sv);
             ac->u6_place(m->X(a), m->Y(a), m->Z(a));
             U6Actor *u = static_cast<U6Actor *>(ac);
@@ -3294,7 +3370,7 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         else if(!aboard)
         {
             if(hz_home.find(a) == hz_home.end())
-                hz_home[a] = HzHome { ac->get_x(), ac->get_y(), ac->get_z(), ac->is_visible() };
+                hz_home[a] = HzHome { ac->get_x(), ac->get_y(), ac->get_z(), ac->is_visible(), model_generation, actor_lifetime(a) };
             ac->u6_place(m->X(a), m->Y(a), m->Z(a));
             U6Actor *u = static_cast<U6Actor *>(ac);
             u->u6_set_type_keep_frame(m->objw[a] & 0x3FF);
@@ -3308,7 +3384,6 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
     int rec, tile, k = search_hazard(r, &rec, &tile);
     bool ok = true;
     Actor *sel = Game::get_game()->get_player()->get_actor();
-    bool park0 = tele_parking;
     if(sel && sel->get_actor_num() < 0x100 && m->Z(sel->get_actor_num()) == 0xF)
         tele_parking = true;                             // the selected actor's record waits on level 0xF (as 0x185BE's)
     if(k)
@@ -3317,19 +3392,12 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
             fprintf(stderr, "U6OBJLIST gathering hazard: actor %d tile %d record %d\n", r, tile, rec);
         ok = hazard_apply(victim, k, rec, tile);
     }
-    tele_parking = park0;
+    // No old saved Actor/table/flag is touched after replacement. Same-model
+    // stop still restores the temporary native parking and suspended hooks.
+    restore.restore();
+    if(!owner.current()) return false;
     // plan 109i-42 §68: a death is the original's too (actor_dies took the member out of the run's roster before its
     // corpse); §72: aboard as well (the party was on foot for the hit)
-    if(aboard_flag)
-    {
-        party->u6_set_in_vehicle_raw(true);
-        for(size_t i = 0; i < saved.size(); i++)
-            if(saved[i].a->is_alive())
-            {
-                saved[i].a->u6_place(saved[i].x, saved[i].y, saved[i].z);
-                if(saved[i].vis) saved[i].a->show(); else saved[i].a->hide();
-            }
-    }
     if(ok && shadow)
     {
         if(victim->is_alive())
@@ -3338,7 +3406,6 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         if(!victim->is_alive())
             { mf[r] &= 0xF7; victim->set_movement_flags(mf[r]); }   // 0x1AFFA's relocation: 0x1B578 with 06E6 = 1
     }
-    m->move_flags = mf1; m->tile_damage = td1; m->tile_damage_ctx = tc1; m->dat06e6 = k1;
     return ok && shadow;
 }
 
@@ -3446,6 +3513,12 @@ bool U6ObjListBridge::seq_update(U6ObjList::Mem *x, uint8_t *mf, void (*td)(void
         { stop("vehicle: the sequence's update found the prefix's list events unbound"); return false; }
     Game *game = Game::get_game();
     uint8_t *mf1 = x->move_flags; void (*td1)(void *, int) = x->tile_damage; void *tc1 = x->tile_damage_ctx; int k1 = x->dat06e6;
+    CallOwner owner(this);
+    bool old_seq = seq_upd;
+    CallCleanup restore(owner, [&]() {
+        seq_upd = old_seq;
+        x->move_flags = mf1; x->tile_damage = td1; x->tile_damage_ctx = tc1; x->dat06e6 = k1;
+    });
     x->move_flags = mf; x->tile_damage = td; x->tile_damage_ctx = tc; x->dat06e6 = k;
     if(reset)
         game->get_party()->u6_party_mode_reset();
@@ -3458,9 +3531,7 @@ bool U6ObjListBridge::seq_update(U6ObjList::Mem *x, uint8_t *mf, void (*td)(void
     game->get_obj_manager()->u6_update((uint16)cx, (uint16)cy, (uint16)cz, teleport); // teleport: 0x186A6's 28A0 = 1 pass (plan 109i-42-1)
     // [U6 orig] plan 109i-41a-1b-3: 0x2737F/0x27396 wrote this centre; nothing writes it again (no selection change
     // aboard), so it stays as an explicit value - the next step attempt (0x278AA) puts the selected actor's back
-    seq_upd = false;
-    x->move_flags = mf1; x->tile_damage = td1; x->tile_damage_ctx = tc1; x->dat06e6 = k1;
-    return shadow;
+    return owner.current();
 }
 
 /* [U6 orig] plan 107c: whether 0x12F9B would hurt the actor record r on its square (a damaging terrain tile or object,
@@ -4568,6 +4639,7 @@ namespace {
  * replays them). The arrays are nuvie's actor values; the movement flags are the vehicle state's. */
 struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
 {
+    U6ObjListBridge::CallOwner owner;
     U6ObjListBridge *b;
     U6ObjList::Mem *s;
     U6Gather::State g;
@@ -4593,14 +4665,14 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     U6Vehicle::State *vsp;                              // the vehicle state whose roster copy follows g's (plan 109i-42 §68)
     uint32_t lcg;
     std::string hz_why;
-    GatherRun() : b(0), s(0), draws(0), at(0), replay(false), fail(false), damage(false), blocks(false), native_update(false), reset(false), copy(false),
+    GatherRun() : owner(U6ObjListBridge::get()), b(0), s(0), draws(0), at(0), replay(false), fail(false), damage(false), blocks(false), native_update(false), reset(false), copy(false),
                   mf_out(0), td_out(0), tc_out(0), k_out(0), leader(0), last_danger(false), f17a3(0),
                   f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), sel_update(false), allow_avatar(false), avatar_path(false), vsp(0), lcg(0x10942) {}
     ~GatherRun() { delete face_; }
     void setup(U6ObjListBridge *br, U6ObjList::Mem *mem, U6Vehicle::State &vs, const std::vector<uint8> &tf,
                const std::vector<uint16> &bt, std::vector<int> *d, bool rep_)
     {
-        b = br; s = mem; draws = d; replay = rep_; vsp = &vs;
+        b = br; owner = U6ObjListBridge::CallOwner(br); s = mem; draws = d; replay = rep_; vsp = &vs;
         Game *game = Game::get_game();
         ActorManager *am = game->get_actor_manager();
         GameClock *clock = game->get_clock();
@@ -4666,6 +4738,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     void dismount(int) { fail = true; }                  // the engine dismounted the riders before (plan 108b)
     void update()
     {
+        owner.require();
         if(sel_update)
         {
             // [U6 orig] plan 109i-42 §75: 0x13AE6(0) inside the selected member's death (0x2C4DD): nuvie's selection goes to
@@ -4676,14 +4749,16 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             Game::get_game()->get_party()->u6_party_mode();
             if(!b->seq_update(s, mf_out, td_out, tc_out, k_out, g.cx, g.cy, g.cz, false))
                 fail = true;
+            owner.require();
             return;
         }
         if(copy)
             { b->copy_update(*s, g.cz, g.cy, g.cx); return; }
         if(!native_update)
             { if(!b->gather_update(*s, g.cz, g.cy, g.cx)) blocks = true; return; }
-        if(!b->seq_update(s, mf_out, td_out, tc_out, k_out, g.cx, g.cy, g.cz, reset))
-            { fail = true; return; }
+        bool ok = b->seq_update(s, mf_out, td_out, tc_out, k_out, g.cx, g.cy, g.cz, reset);
+        owner.require(); // false alone lets U6Gather resume the borrowed (possibly freed) Mem
+        if(!ok) { fail = true; return; }
         if(reset)
         {
             // [U6 orig] 0x2B1AC wrote the worktypes the walk reads (0x2936B)
@@ -4742,6 +4817,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     static void death(void *ctx, int a)
     {
         GatherRun *gr = (GatherRun *)ctx;
+        gr->owner.require();
         U6Gather::State &g = gr->g;
         if(!(gr->s->astat[a] & 0x80) || g.n < 1)
             return;
@@ -4801,6 +4877,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     static bool death_pre(void *ctx, int a)
     {
         GatherRun *gr = (GatherRun *)ctx;
+        gr->owner.require();
         U6Gather::State &g = gr->g;
         if(!(gr->s->astat[a] & 0x80) || g.n < 1 || g.roster[0] == a)
             return false;
@@ -4813,6 +4890,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     static void tile_damage(void *ctx, int r)
     {
         GatherRun *gr = (GatherRun *)ctx;
+        gr->owner.require();
         if(r >= 0x100 || !gr->b->gather_damaging(*gr->s, r))
             return;
         if(!gr->fresh)
@@ -4822,9 +4900,16 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         int st0 = gr->s->astat[r];
         gr->hazards = true;
         bool ts0 = gr->b->tele_started;                  // a resurrection's own teleport rewrites it (§84)
+        int avatar0 = gr->b->gather_avatar;
+        auto fn0 = gr->b->gd_fn; auto pre0 = gr->b->gd_pre; void *ctx0 = gr->b->gd_ctx;
+        CallCleanup restore(gr->owner, [=]() {
+            gr->b->gd_fn = fn0; gr->b->gd_pre = pre0; gr->b->gd_ctx = ctx0;
+            if(gr->avatar_path) { gr->b->gather_avatar = avatar0; gr->b->tele_started = ts0; }
+        });
         gr->b->gd_fn = GatherRun::death; gr->b->gd_pre = GatherRun::death_pre; gr->b->gd_ctx = gr;
         bool ok = gr->b->gather_hazard(r, gr->g.move_flags, gr->mf_out, gr->td_out, gr->tc_out, gr->k_out, gr->g.roster, gr->g.n, gr->aboard);
-        gr->b->gd_fn = NULL; gr->b->gd_pre = NULL; gr->b->gd_ctx = NULL;
+        gr->owner.require(); // Lua has returned: unwind before touching any old run/table
+        restore.restore();
         if(gr->avatar_path)
         {
             gr->avatar_path = false;
@@ -4925,7 +5010,9 @@ bool U6ObjListBridge::vehicle_cargo_apply(const U6Vehicle::State &out)
 }
 
 bool U6ObjListBridge::vehicle_board(Obj *vehicle)
+try
 {
+    CallOwner owner(this);
     veh_obj = NULL; veh_destroyed.clear();
     if(!shadow)
         return false;
@@ -4947,13 +5034,14 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
     // off (the centre search 0x19C1A/0x199FF only reads; the party-mode reset ran before the dismount, U6UseCode).
     // nuvie's own update does it here, once; the gathering's update below finds the same square (no L/U).
     {
-        U6ObjList::Mem *p = new U6ObjList::Mem(*m);
+        std::unique_ptr<U6ObjList::Mem> owned_p(new U6ObjList::Mem(*m));
+        U6ObjList::Mem *p = owned_p.get();
         U6Vehicle::State ps;
         ps.m = p; ps.flags1 = &tf[0]; ps.basetile = &basetile[0]; ps.z = p->level;
         int c = U6Vehicle::center(ps, r);
         bool undef = ps.undefined;
         int cx = c >= 0 ? p->X(c) : 0, cy = c >= 0 ? p->Y(c) : 0, cz = c >= 0 ? p->Z(c) : 0;
-        delete p;
+        owned_p.reset();
         if(c != r || undef)
             { stop("vehicle: the original's ship centre is another record than nuvie's"); return false; }
         if(getenv("U6_OBJLIST_TRACE"))
@@ -4964,8 +5052,7 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
         mw->u6_centre_override(true, (uint16)cx, (uint16)cy);   // the hatching's clear box / warning centre
         game->get_actor_manager()->updateActors((uint16)cx, (uint16)cy, (uint16)cz);
         game->get_obj_manager()->update((uint16)cx, (uint16)cy, (uint8)cz);
-        if(!shadow)
-            return false;
+        owner.require();
         r = obj_record(vehicle);
         if(r < 0)
             { stop("vehicle: the vehicle object has no record after the update"); return false; }
@@ -4977,9 +5064,10 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
     // numbers), then on the live model (replaying them); the riders were dismounted by the engine before (plan 108b)
     std::vector<int> draws;
     U6Vehicle::State ts;
-    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    std::unique_ptr<U6ObjList::Mem> owned_t(new U6ObjList::Mem(*m));
+    U6ObjList::Mem *t = owned_t.get();
     if(!u6ol_vehicle_state(ts, t, tf, basetile, why))
-        { delete t; stop(why); return false; }
+        { owned_t.reset(); stop(why); return false; }
     GatherRun tg;
     tg.setup(this, t, ts, tf, basetile, &draws, false);
     tg.fresh = true; tg.pre = true;                      // plan 109i-42 §59: a structural preflight with its own draws
@@ -4999,7 +5087,7 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
     else if(ts.undefined || t->pred_fail || t->ub_events || t->uninit || del != r)
         why = "vehicle: undefined behaviour in the model";
     if(why.empty()) vehicle_cargo_check(*m,r,ts,why);
-    delete t;
+    owned_t.reset();
     if(!why.empty())
         { stop(why); return false; }
     U6Vehicle::State s;
@@ -5011,9 +5099,10 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
     // plan 109i-42 §59: the live gathering draws in place and runs 0x1B578's hazards where they happen
     lg.fresh = true; lg.hazard_gather = true;
     lg.mf_out = mf0; lg.td_out = td0; lg.tc_out = tc0; lg.k_out = k0;
+    GatherScope scope(this, m, true);
     m->move_flags = s.move_flags; m->tile_damage = GatherRun::tile_damage; m->tile_damage_ctx = &lg; m->dat06e6 = 1;
     U6Vehicle::board(s, r);
-    m->move_flags = mf0; m->tile_damage = td0; m->tile_damage_ctx = tc0; m->dat06e6 = k0;
+    scope.restore();
     if(!lg.hz_why.empty())
         { hz_restore(); stop("vehicle: " + lg.hz_why); return false; }
     if(lg.fail || lg.damage || lg.blocks)
@@ -5038,6 +5127,11 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST vehicle board: record %d type %x, %d acts\n", r, vehicle->obj_n, (int)s.acts.size());
     return true;
+}
+catch(const CallCancelled &cancel)
+{
+    if(cancel.owner.same()) hz_restore();
+    return false;
 }
 
 // the status bytes 0x183B2 reads are nuvie's
@@ -5128,11 +5222,12 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
     GatherRun gr;
     gr.setup(this, x, vs, tf, basetile, &draws, live);
     uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
+    GatherScope scope(this, x, live);
     x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr; x->dat06e6 = 1;
     gr.native_update = live; gr.reset = live && target < 0; gr.copy = !live;
     // plan 109i-42 §59: the formation / gathering draws and runs 0x1B578's hazards in place (nuvie's party stays aboard)
     gr.fresh = true; gr.pre = !live; gr.hazard_gather = true; gr.aboard = true;
-    copy_ov.clear(); copy_mem = live ? NULL : x;
+
     gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
     gather_made = &vs.left;
     int del = -1, c = -1;
@@ -5151,9 +5246,8 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
         if(S >= 0 && !vs.undefined)
             del = U6Vehicle::board(vs, S, false);
     }
-    x->move_flags = mf0; x->tile_damage = td0; x->tile_damage_ctx = tc0; x->dat06e6 = k0;
-    gather_made = NULL;
-    copy_ov.clear(); copy_mem = NULL;
+    scope.restore();
+
     *made = vs.left; *boarded = del;
     // plan 109i-40b2: blocks moving in the gathering's update are the copy's own (copy_update) or nuvie's (seq_update)
     if(!gr.hz_why.empty())
@@ -5186,6 +5280,7 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
 }
 
 bool U6ObjListBridge::vehicle_switch(Obj *target, bool prelude, Obj **boarded)
+try
 {
     veh_obj = NULL; veh_destroyed.clear(); veh_new = -1;
     if(!shadow)
@@ -5205,9 +5300,10 @@ bool U6ObjListBridge::vehicle_switch(Obj *target, bool prelude, Obj **boarded)
     std::string why;
     std::vector<int> draws;
     int made, del;
-    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    std::unique_ptr<U6ObjList::Mem> owned_t(new U6ObjList::Mem(*m));
+    U6ObjList::Mem *t = owned_t.get();
     bool ok = vehicle_sequence(t, draws, false, r, prelude, &made, &del, why);
-    delete t;
+    owned_t.reset();
     if(!ok)
         { stop(why); return false; }
     Obj *original_target = record_obj(del);
@@ -5222,6 +5318,11 @@ bool U6ObjListBridge::vehicle_switch(Obj *target, bool prelude, Obj **boarded)
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST vehicle switch: target record %d, old vehicle record %d, %d draws\n", del, made, (int)draws.size());
     return true;
+}
+catch(const CallCancelled &cancel)
+{
+    if(cancel.owner.same()) hz_restore();
+    return false;
 }
 
 /* [U6 orig] plan 109i-42-1: the teleport 0x18668 in mode 0 (arrest 0x2994E, Help / death 0x18ACA, the coordinate cheat
@@ -5296,6 +5397,7 @@ void U6ObjListBridge::load_wind_turn()
  * (nuvie's update_music stands in). False: not done. */
 bool U6ObjListBridge::gate_travel(int i)
 {
+    CallOwner owner(this);
     if(!shadow)
         return false;
     if(i < 0 || i > 7)
@@ -5313,7 +5415,9 @@ bool U6ObjListBridge::gate_travel(int i)
         game->get_map_window()->u6_effect_centre(cx, cy);
         d = MapCoord(cx, cy, game->get_player()->get_actor()->get_z());
     }
-    if(teleport_wrapper(1, d.x, d.y, d.z, -1, -1, true) || tele_started)
+    bool done = teleport_wrapper(1, d.x, d.y, d.z, -1, -1, true);
+    if(!owner.current()) return false;
+    if(done || tele_started)
     {
         party->u6_music_377c8();                         // 0x18902
         return true;
@@ -5358,6 +5462,7 @@ bool U6ObjListBridge::rest_begin(Obj **campfire, uint16 x, uint16 y, uint8 z)
  * (replaying them); nuvie's actors take the model's squares, words, movement flags, worktypes and movement points.
  * The pass's 0x1CB82 / 0x12C6C are rest_frame. */
 int U6ObjListBridge::rest_gather_round(int &cx, int &cy, int cz)
+try
 {
     hz_home.clear();
     static const int ox[8] = { 0, 0, 1, -1, 1, -1, 1, -1 }, oy[8] = { -1, 1, 0, 0, -1, 1, 1, -1 };
@@ -5383,10 +5488,11 @@ int U6ObjListBridge::rest_gather_round(int &cx, int &cy, int cz)
     for(int pass = 0; pass < 2 && why.empty(); pass++)
     {
         bool live = pass == 1;
-        U6ObjList::Mem *x = live ? m : new U6ObjList::Mem(*m);
+        std::unique_ptr<U6ObjList::Mem> trial(live ? NULL : new U6ObjList::Mem(*m));
+        U6ObjList::Mem *x = live ? m : trial.get();
         U6Vehicle::State vs;
         if(!u6ol_vehicle_state(vs, x, tf, basetile, why))
-            { if(!live) delete x; break; }
+            { break; }
         GatherRun gr;
         gr.setup(this, x, vs, tf, basetile, &draws, live);
         gr.g.cx = cx; gr.g.cy = cy; gr.g.cz = cz;
@@ -5397,8 +5503,9 @@ int U6ObjListBridge::rest_gather_round(int &cx, int &cy, int cz)
         gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
         // [U6 orig] plan 109i-42 §55: ds:06E6 is 1 here (only 0x183B2 / 0x185BE's parking clears it), so each walking
         // relocation ends with 0x1B578 (MF &= 0xF7, 0x12F9B) as at the other gathering sites
+        GatherScope scope(this, x, live);
         x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr; x->dat06e6 = 1;
-        copy_ov.clear(); copy_mem = live ? NULL : x;
+
         any = 0;
         // [U6 orig] 0x3A493..0x3A4DF: roster[si] and ds:8E50 read every turn, the targets 2C56 / 2C58 + slot si's tables -
         // a death in a walk compacts the run's roster (plan 109i-42 §68): the next member is passed over and the later
@@ -5411,8 +5518,8 @@ int U6ObjListBridge::rest_gather_round(int &cx, int &cy, int cz)
             else
                 gr.face(a, od[i]);
         }
-        x->move_flags = mf0; x->tile_damage = td0; x->tile_damage_ctx = tc0; x->dat06e6 = k0;
-        copy_ov.clear(); copy_mem = NULL;
+        scope.restore();
+
         if(!gr.hz_why.empty())
             why = "rest: " + gr.hz_why;
         else if(gr.damage)
@@ -5436,7 +5543,7 @@ int U6ObjListBridge::rest_gather_round(int &cx, int &cy, int cz)
                 outs[i] = go; wt_out[i] = gr.g.wt[r]; mp_out[i] = gr.g.mpts[r];
             }
         }
-        if(!live) delete x;
+
     }
     if(!why.empty())
         { hz_restore(); stop(why); return -1; }
@@ -5462,6 +5569,11 @@ int U6ObjListBridge::rest_gather_round(int &cx, int &cy, int cz)
     }
     verify();
     return shadow ? any : -1;
+}
+catch(const CallCancelled &cancel)
+{
+    if(cancel.owner.same()) hz_restore();
+    return -1;
 }
 
 /* [U6 orig] plan 109i-43-2: 0x39D14(k) - 0x39CB5 on roster slot k's actor, else on every slot in order: the records after
@@ -5551,7 +5663,9 @@ bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
 }
 
 bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx, int ly, bool refresh, int si, int q)
+try
 {
+    CallOwner owner(this);
     tele_started = false;
     if(!shadow)
         return false;
@@ -5588,7 +5702,9 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         mw->u6_centre_override(true, (uint16)lx, (uint16)ly);   // 0x18724/0x1873B
         if(!shadow) return false;
     }
-    if(!static_cast<U6UseCode *>(game->get_usecode())->u6_party_dismount() || !shadow)
+    bool dismounted = static_cast<U6UseCode *>(game->get_usecode())->u6_party_dismount();
+    owner.require();
+    if(!dismounted)
         { if(shadow) stop("teleport: a rider could not get off"); return false; }
     uint16 ocx, ocy;
     mw->u6_effect_centre(ocx, ocy);
@@ -5598,7 +5714,7 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     if(!seq_update(m, m->move_flags, m->tile_damage, m->tile_damage_ctx, m->dat06e6, ocx, ocy, oz, false) || !shadow)
         return false;
     // the roster to (old centre, level 0xF); nuvie parks the same members there, hidden
-    struct Parked { Actor *a; uint16 x, y; uint8 z; bool vis; };
+    struct Parked { Actor *a; uint16 x, y; uint8 z; bool vis; int id; unsigned lifetime; };
     std::vector<Parked> parked;
     std::vector<GatherOut> walked;
     int fcx = ocx, fcy = ocy, fcz = oz;                  // plan 109i-42 §75 / §87: the centre after the walk (0x13B62 / 0x1890C)
@@ -5623,10 +5739,11 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         for(int pass = 0; pass < 2 && wwhy.empty(); pass++)
         {
             bool live = pass == 1;
-            U6ObjList::Mem *x = live ? m : new U6ObjList::Mem(*m);
+            std::unique_ptr<U6ObjList::Mem> trial(live ? NULL : new U6ObjList::Mem(*m));
+            U6ObjList::Mem *x = live ? m : trial.get();
             U6Vehicle::State vs;
             if(!u6ol_vehicle_state(vs, x, tf, basetile, wwhy))
-                { if(!live) delete x; break; }
+                { break; }
             GatherRun gr;
             gr.setup(this, x, vs, tf, basetile, &wdraws, live);
             gr.g.cx = ocx; gr.g.cy = ocy; gr.g.cz = oz;
@@ -5637,11 +5754,12 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
             gr.allow_avatar = mode == 1 || (mode == 2 && tele_ladder_avatar);
             uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
             gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
+            GatherScope scope(this, x, live);
             x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr; x->dat06e6 = 1;
-            copy_ov.clear(); copy_mem = live ? NULL : x;
+
             U6Gather::gather(gr.g, mode);
-            x->move_flags = mf0; x->tile_damage = td0; x->tile_damage_ctx = tc0; x->dat06e6 = k0;
-            copy_ov.clear(); copy_mem = NULL;
+            scope.restore();
+
             if(!gr.hz_why.empty())
                 wwhy = "ladder: " + gr.hz_why;
             else if(gr.damage)
@@ -5661,7 +5779,7 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
                     GatherOut go = { r, x->objw[r], vs.move_flags[r], x->astat[r] };
                     walked.push_back(go);
                 }
-            if(!live) delete x;
+
         }
         if(!wwhy.empty())
             { hz_restore(); stop(wwhy); return false; }
@@ -5676,9 +5794,10 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         int r = a->get_actor_num();
         if(!a->is_alive())
             continue;
-        Parked p = { a, a->get_x(), a->get_y(), a->get_z(), a->is_visible() };
+        Parked p = { a, a->get_x(), a->get_y(), a->get_z(), a->is_visible(), r, actor_lifetime(r) };
         std::map<int, HzHome>::iterator h = hz_home.find(r);   // plan 109i-42 §61: where it stood before a gathering hazard
-        if(h != hz_home.end()) { p.x = h->second.x; p.y = h->second.y; p.z = h->second.z; p.vis = h->second.vis; }
+        if(h != hz_home.end() && h->second.epoch == model_generation && h->second.lifetime == actor_lifetime(r))
+            { p.x = h->second.x; p.y = h->second.y; p.z = h->second.z; p.vis = h->second.vis; }
         parked.push_back(p);
         a->u6_place(m->X(r), m->Y(r), m->Z(r));   // the model's coordinates (0x1B26F masks them for a level != 0)
         a->hide();
@@ -5695,11 +5814,18 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         a->set_movement_flags(walked[i].mf);
     }
     bind_events();
-    struct Unpark
-    {
-        std::vector<Parked> *p; bool done; bool *parking;
-        ~Unpark() { *parking = false; if(done) return; for(size_t i = 0; i < p->size(); i++) { if(!(*p)[i].a->is_alive()) continue; (*p)[i].a->u6_place((*p)[i].x, (*p)[i].y, (*p)[i].z); if((*p)[i].vis) (*p)[i].a->show(); } }
-    } unpark = { &parked, false, &tele_parking };
+    bool unpark_done = false;
+    CallCleanup unpark(owner, [&]() {
+        tele_parking = false;
+        if(unpark_done) return;
+        for(size_t i = 0; i < parked.size(); i++)
+        {
+            const Parked &p = parked[i];
+            if(p.lifetime != actor_lifetime(p.id) || am->get_actor((uint8)p.id) != p.a || !p.a->is_alive()) continue;
+            p.a->u6_place(p.x, p.y, p.z);
+            if(p.vis) p.a->show(); else p.a->hide();
+        }
+    });
     // [U6 orig] plan 109i-42 §75: a selected member's death in the walk ran 0x13B62 - the rest reads its centre: 0x18677..
     // 0x1867F's red gate search, 0x186DE's conversion 0x18746..0x1881A (the direction and the used record's quality chosen
     // before the walk, si / q); §87: a resurrection 0x1890C in the walk (the castle) changes the level too - 0x18746 adds si
@@ -5755,7 +5881,9 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         fprintf(stderr, "U6OBJLIST teleport %s: %d,%d,%d -> %d,%d,%d, %d parked\n", mode == 0 ? "0x18668(0)" : mode == 1 ? "0x18668(1)" : "0x186DE", ocx, ocy, oz, dx, dy, dz, (int)parked.size());
     // [U6 orig] plan 109i-42-2a: 0x186B7 0x18F86 (with its 0x1CB82); 0x186BC 0x39255 - the strip only in the views ds:04C0
     // 0x91 / 0x9E, then 0x132A6(1): on levels 1..4 a wind becomes calm (ds:2C53 = 0xFF, no random number)
-    if(!effect_render(true) || !shadow)
+    bool rendered = effect_render(true);
+    owner.require();
+    if(!rendered)
         { if(shadow) stop("teleport: 0x18F86 refused"); return false; }
     // (plan 109i-42 §30: the model's dat04c0 holds only 0 / 0x92 - 0x91 is nuvie's party view)
     if(refresh && Weather::u6_party_view_shown() && dz > 0 && dz < 5)
@@ -5766,6 +5894,7 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     if(refresh)
     {
         bool ok = game->get_script()->call_advance_time(0);
+        owner.require();
         if(!ok || !shadow) { if(shadow) stop("teleport: 0x13305(0) refused"); return false; }
     }
     // 0x185BE(0): a structural trial on a copy (its own random numbers), then the live model (drawing in place - plan
@@ -5779,10 +5908,11 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     for(int pass = 0; pass < 2 && why.empty(); pass++)
     {
         bool live = pass == 1;
-        U6ObjList::Mem *x = live ? m : new U6ObjList::Mem(*m);
+        std::unique_ptr<U6ObjList::Mem> trial(live ? NULL : new U6ObjList::Mem(*m));
+        U6ObjList::Mem *x = live ? m : trial.get();
         U6Vehicle::State vs;
         if(!u6ol_vehicle_state(vs, x, tf, basetile, why))
-            { if(!live) delete x; break; }
+            { break; }
         GatherRun gr;
         gr.setup(this, x, vs, tf, basetile, &draws, live);
         gr.g.cx = dx; gr.g.cy = dy; gr.g.cz = dz;
@@ -5792,8 +5922,9 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         gr.fresh = true; gr.pre = !live;                 // plan 109i-42 §59: the formation's hazards and draws in place
         uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
         gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
+        GatherScope scope(this, x, live);
         x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr;
-        copy_ov.clear(); copy_mem = live ? NULL : x;
+
         x->dat06e6 = 0;
         // 0x185C8..0x185E9: every roster record (ds:8E50 now - nuvie's party after a death in the walk; a dead Avatar's
         // record too, from level 0xF) to the destination
@@ -5802,8 +5933,8 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
         x->dat06e6 = 1;
         if(!gr.g.undefined)
             U6Gather::formation_after(gr.g, mode);
-        x->move_flags = mf0; x->tile_damage = td0; x->tile_damage_ctx = tc0; x->dat06e6 = k0;
-        copy_ov.clear(); copy_mem = NULL;
+        scope.restore();
+
         if(!gr.hz_why.empty())
             why = "teleport: " + gr.hz_why;
         else if(gr.damage)
@@ -5824,16 +5955,16 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
                 outs[i] = go; wt_out[i] = gr.g.wt[r]; mp_out[i] = gr.g.mpts[r];
             }
         }
-        if(!live) delete x;
+
     }
     if(gather_hazards != hz0)
-        unpark.done = true;                              // plan 109i-42 §59: a hazard committed nuvie's party to the model
+        unpark_done = true;                              // plan 109i-42 §59: a hazard committed nuvie's party to the model
     if(!why.empty())
         { stop(why); return false; }
     bind_events();
     // nuvie's actors take the model's results
     tele_parking = false;
-    unpark.done = true;
+    unpark_done = true;
     char b[200];
     for(int i = 0; i < nout; i++)
     {
@@ -5869,8 +6000,14 @@ bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx,
     verify();
     return shadow;
 }
+catch(const CallCancelled &cancel)
+{
+    if(cancel.owner.same()) hz_restore();
+    return false;
+}
 
 bool U6ObjListBridge::vehicle_exit_skiff(Obj **selected)
+try
 {
     veh_obj = NULL; veh_destroyed.clear(); veh_new = -1;
     if(!shadow)
@@ -5887,9 +6024,10 @@ bool U6ObjListBridge::vehicle_exit_skiff(Obj **selected)
     std::string why;
     std::vector<int> draws;
     int made, del;
-    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    std::unique_ptr<U6ObjList::Mem> owned_t(new U6ObjList::Mem(*m));
+    U6ObjList::Mem *t = owned_t.get();
     bool ok = vehicle_sequence(t, draws, false, -1, false, &made, &del, why);
-    delete t;
+    owned_t.reset();
     if(!ok)
         { stop(why); return false; }
     Obj *original_skiff = record_obj(del);
@@ -5904,6 +6042,11 @@ bool U6ObjListBridge::vehicle_exit_skiff(Obj **selected)
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST vehicle skiff exit: skiff record %d, ship record %d, %d draws\n", del, made, (int)draws.size());
     return true;
+}
+catch(const CallCancelled &cancel)
+{
+    if(cancel.owner.same()) hz_restore();
+    return false;
 }
 
 /* [U6 orig] plan 107c-2: after nuvie's own switch / skiff exit: its new vehicle object takes the record 0x274B5 made

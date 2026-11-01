@@ -77,7 +77,7 @@ class Player
  void update_player(Actor *next_player);
 
  bool is_mapwindow_centered()            { return(mapwindow_centered); }
- void set_mapwindow_centered(bool state);
+ void set_mapwindow_centered(bool state, bool refresh = true);
 
  bool is_in_vehicle() { return (get_actor()->get_actor_num() == 0); }
 

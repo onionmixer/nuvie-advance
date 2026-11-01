@@ -1260,9 +1260,11 @@ void Party::rest_gather()
       game->get_obj_manager()->add_obj(rest_campfire, true); // addOnTop
       }
 
+      bool follow_before = game->get_player()->is_mapwindow_centered();
       game->get_player()->set_mapwindow_centered(false);
-      game->pause_user();
-      new TimedRestGather(player_loc.x, player_loc.y);
+      bool original_gather = game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active();
+      if(!original_gather) game->pause_user();
+      new TimedRestGather(player_loc.x, player_loc.y, follow_before);
     }
 }
 

@@ -3917,6 +3917,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
         uint16 x,y; uint8 z; g->get_obj_manager()->u6_selftest_last_update(x,y,z);
         lua_pushinteger(L,x); lua_pushinteger(L,y); lua_pushinteger(L,z); return 3;
     }
+    else if(!strcmp(op,"sequence-clean")) { // §114: no borrowed hook/overlay survives a returned sequence
+        lua_pushboolean(L,b->selftest_sequence_clean()); return 1;
+    }
     else if(!strcmp(op,"save-centre-word")) { // plan 109i-42 §96: exercise the production metadata writer in memory
         if(!b->active()) return 0;
         int z=(int)luaL_checkinteger(L,2); // read Lua arguments before changing the model

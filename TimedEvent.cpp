@@ -780,7 +780,7 @@ void TimedAdvance::get_time_from_string(uint8 &hour, uint8 &minute, std::string 
 // [U6 orig] ds:2CFA: the direction each party slot faces at the camp (0x3A1DD; slots as in move_party's positions)
 static const sint8 u6_camp_dir[8] = { 4, 0, 6, 2, 4, 0, 6, 2 };
 
-TimedRestGather::TimedRestGather(uint16 x, uint16 y)
+TimedRestGather::TimedRestGather(uint16 x, uint16 y, bool follow_before)
                                  : TimedPartyMove(50)
 {
     MapCoord center = MapCoord(x, y);
@@ -788,11 +788,34 @@ TimedRestGather::TimedRestGather(uint16 x, uint16 y)
     Game::get_game()->get_map_window()->updateAmbience();
     // [U6 orig] plan 109i-43-1: with the shadow list the passes are the original's (nobody is moved off the campfire first)
     u6_shadow = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active();
+    u6_generation = U6ObjListBridge::get()->generation();
+    u6_user_pause = u6_shadow; u6_follow_before = follow_before; u6_finished = false;
+    if(u6_user_pause)
+    {
+        Game::get_game()->u6_effect_user_pause(this,true);
+        Game::get_game()->get_event()->u6_claim_rest_gather(this);
+    }
     u6_rounds = 20;
     u6_z = Game::get_game()->get_player()->get_actor()->get_z();
     u6_cx = x; u6_cy = y;
     if(!u6_shadow)
         check_campfire();
+}
+
+TimedRestGather::~TimedRestGather()
+{
+    Game *game = Game::get_game();
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr,"U6OBJLIST rest gather retire: same-generation %d owned-input %d\n",u6_generation == U6ObjListBridge::get()->generation(),u6_user_pause);
+    if(u6_user_pause) game->u6_effect_user_pause(this,false);
+    bool cancel = u6_shadow && !u6_finished && u6_generation == U6ObjListBridge::get()->generation();
+    bool owned = game->get_event()->u6_release_rest_gather(this,cancel);
+    if(cancel && owned)
+    {
+        // Return input/following without starting another update, rest, music or
+        // time advance. A replacement owns its own camera/Event state.
+        game->get_player()->set_mapwindow_centered(u6_follow_before,false);
+    }
 }
 
 /* Repeat until everyone is in the circle. */
@@ -805,15 +828,23 @@ void TimedRestGather::timed(uint32 evtime)
     if(u6_shadow)
     {
         U6ObjListBridge *b = U6ObjListBridge::get();
+        if(u6_generation != b->generation() || !b->active() || !Game::get_game()->get_event()->u6_owns_rest_gather(this)) return;
         // [U6 orig] plan 109i-42 §75: the centre the last pass left (a selected member's death there ran 0x13B62)
         int r = b->active() ? b->rest_gather_round(u6_cx, u6_cy, u6_z) : -1;
+        if(u6_generation != b->generation() || !b->active() || r < 0 || !Game::get_game()->get_event()->u6_owns_rest_gather(this)) return;
         if(r >= 0 && !b->rest_frame())
             r = -1;
+        if(u6_generation != b->generation() || !b->active() || r < 0 || !Game::get_game()->get_event()->u6_owns_rest_gather(this)) return;
         if(r == 1 && --u6_rounds != 0)
         {
             repeat();
             return;
         }
+        // Successful gathering hands the input pause to the existing rest phase.
+        if(!Game::get_game()->get_event()->u6_release_rest_gather(this,false)) return;
+        u6_finished = true;
+        Game::get_game()->pause_user();
+        Game::get_game()->u6_effect_user_pause(this,false); u6_user_pause = false;
         Game::get_game()->get_event()->rest();
         return;
     }
