@@ -35,6 +35,7 @@ GameClock::GameClock(Configuration *cfg, nuvie_game_t type)
  game_type = type;
 
  day_of_week = 0;
+ u6_load_serial = 0; // never reset by init(): load() calls init() first
  date_string[10] = '\0';
  time_string[10] = '\0';
 
@@ -75,6 +76,7 @@ bool GameClock::load(NuvieIO *objlist)
  {
    objlist->seek(OBJLIST_OFFSET_WOU_GAMETIME); // start of time data
  }
+ ++u6_load_serial; // an inc_minute suffix suspended in an hour's weather callback must not touch the loaded time
  minute = objlist->read1();
  hour = objlist->read1();
  day = objlist->read1();
@@ -221,9 +223,14 @@ void GameClock::inc_minute(uint16 amount)
 
  if(minute >= 60)
    {
+	 // plan 109i-42 §114-e: inc_hour ends with Weather::update_moongates (Lua). A reader there loads
+	 // another clock; the rest of this increment (minute -= 60, more hours) belongs to the replaced one.
+	 const uint32 serial = u6_load_serial;
 	 for(;minute >= 60; minute -= 60)
 	 {
 		 inc_hour();
+		 if(u6_load_serial != serial)
+			 return;
 	 }
 	 time_counter += minute;
 	 DEBUG(0,LEVEL_INFORMATIONAL,"%s\n",get_time_string());

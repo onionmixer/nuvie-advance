@@ -109,6 +109,7 @@ Event::Event(Configuration *cfg) {
   drop_x = drop_y = -1;
   rest_time = 0;
   u6_rest_gather_owner = NULL;
+  u6_rest_timer_owner = NULL;
   rest_guard = 0;
   push_obj = NULL;
   push_actor = NULL;

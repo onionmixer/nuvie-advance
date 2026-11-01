@@ -26,6 +26,7 @@
 #include "U6ObjListBridge.h"
 #include "Script.h"
 #include "ObjManager.h"
+#include "EggManager.h"
 
 #define MESG_TIMED CB_TIMED
 
@@ -718,6 +719,7 @@ void TimedAdvance::timed(uint32 evtime)
     for(uint32 m = 0; m < minutes_per_fraction; m++)
     {
         clock->inc_minute();
+        if(!advance_owned()) return; // plan 109i-42 §114-e: the hour's weather Lua replaced the native world
         minutes += 1;
         if(++minutes_this_hour > 59)
         {
@@ -840,12 +842,14 @@ void TimedRestGather::timed(uint32 evtime)
             repeat();
             return;
         }
-        // Successful gathering hands the input pause to the existing rest phase.
+        // Successful gathering hands the input pause to the rest phase: the shadow TimedRest takes its own lease
+        // before this one is returned (plan 109i-42 §114-e); a legacy TimedRest inherits one legacy pause.
         if(!Game::get_game()->get_event()->u6_release_rest_gather(this,false)) return;
         u6_finished = true;
-        Game::get_game()->pause_user();
-        Game::get_game()->u6_effect_user_pause(this,false); u6_user_pause = false;
+        if(!b->active())
+            Game::get_game()->pause_user();
         Game::get_game()->get_event()->rest();
+        Game::get_game()->u6_effect_user_pause(this,false); u6_user_pause = false;
         return;
     }
 
@@ -944,44 +948,124 @@ TimedRest::TimedRest(uint8 hours, Actor *who_will_guard, Obj *campfire_obj)
                       scroll(Game::get_game()->get_scroll()), sleeping(0),
                       print_message(0)
 {
+    Game *game = Game::get_game();
     lookout = who_will_guard;
     campfire = campfire_obj;
     number_that_had_food = 0;
     rest_hours = hours;
     ambushed = 0;
     first_without_food = -1;
-    u6_shadow = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active();
+    u6_shadow = game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active();
     u6_si = 0;
     u6_guard_wt = 0;
+    // plan 109i-42 §114-e: the native world, the bridge model and Event's rest-timer slot this rest owns
+    U6ObjListBridge::CallOwner owner(U6ObjListBridge::get());
+    u6_epoch = owner.epoch; u6_root = owner.root;
+    u6_world = game->get_actor_manager()->u6_native_generation;
+    u6_retired = false;
+    u6_lease = u6_shadow;          // TimedRestGather returns its own lease after this one is taken
+    u6_legacy_pause = !u6_shadow;  // Party::rest_gather / TimedRestGather took a legacy pause_user()
+    u6_campfire_token = campfire ? game->get_egg_manager()->watch_object(campfire) : 0;
+    u6_slept = u6_synced = false;
+    u6_sleep_clock = 0;
+    game->get_event()->u6_claim_rest_timer(this);
+    if(u6_lease)
+        game->u6_effect_user_pause(this, true);
+}
+
+/* plan 109i-42 §114-e: the rest still owns its native world and REST_MODE (not U6: always) */
+bool TimedRest::u6_owned()
+{
+    Game *game = Game::get_game();
+    if(game->get_game_type() != NUVIE_GAME_U6)
+        return true;
+    return !u6_retired && game->get_actor_manager()->u6_native_generation == u6_world
+           && game->get_event()->u6_owns_rest_timer(this);
+}
+
+bool TimedRest::u6_shadow_ok()
+{
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    U6ObjListBridge::CallOwner now(b);
+    return u6_owned() && now.epoch == u6_epoch && now.root == u6_root && b->active();
+}
+
+/* After a callback: true when the rest lost its world - it is retired (no further world access) */
+bool TimedRest::u6_lost()
+{
+    if(u6_owned())
+        return false;
+    if(!u6_retired && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST rest timer retire: step %d sleeping %d\n", (int)u6_si, (int)sleeping);
+    u6_retired = true;
+    stop();
+    return true;
+}
+
+bool TimedRest::u6_campfire_alive()
+{
+    if(Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+        return campfire != 0;
+    return campfire && Game::get_game()->get_egg_manager()->object_alive(campfire, u6_campfire_token);
+}
+
+/* The rest's input: its own lease, or the one legacy pause it inherited - each released once */
+void TimedRest::u6_release_input()
+{
+    Game *game = Game::get_game();
+    if(u6_lease)
+    {
+        u6_lease = false;
+        game->u6_effect_user_pause(this, false);
+    }
+    if(u6_legacy_pause)
+    {
+        u6_legacy_pause = false;
+        game->unpause_user();
+    }
 }
 
 /* This is the only place we know that the TimedAdvance has completed. */
 TimedRest::~TimedRest()
 {
-    if(u6_shadow && sleeping && U6ObjListBridge::get()->active())
+    Game *game = Game::get_game();
+    // plan 109i-42 §114-e: a retired rest returns its input lease (or inherited pause) and its watch only - the
+    // campfire, party, camera, Event and bridge rest_owner belong to whatever world or rest replaced it
+    if(!u6_owned())
+    {
+        u6_release_input();
+        if(u6_campfire_token) game->get_egg_manager()->unwatch_object(campfire, u6_campfire_token);
+        game->get_event()->u6_release_rest_timer(this);
+        return;
+    }
+    if(u6_shadow && sleeping && u6_shadow_ok())
     {
         u6_end();
-        U6ObjListBridge::get()->rest_end();
+        if(u6_owned())
+            U6ObjListBridge::get()->rest_end();
+        u6_release_input();
+        if(u6_campfire_token) game->get_egg_manager()->unwatch_object(campfire, u6_campfire_token);
+        game->get_event()->u6_release_rest_timer(this);
         return;
     }
     U6ObjListBridge::get()->rest_end();
-    MapCoord loc = Game::get_game()->get_player()->get_actor()->get_location();
-    assert(campfire != 0);
-    campfire->frame_n = 0; // extinguish campfire
+    if(u6_campfire_alive())
+        campfire->frame_n = 0; // extinguish campfire
 
     // [U6 orig] cmd_rest 0x3A1DD:242-248: heal only when hours > 3, the rest counter (objlist 0x1BF2) is 0 and
     // [U6 orig] no ambush happened; members with roster index below the first one without food, guard excluded;
     // [U6 orig] FUN_39c8_0467 (0x3A0E7): diff = max-hp (1 -> 2), heal = rand(0..diff/2) + diff/2 (inclusive),
     // [U6 orig] clamped to max, and the member's magic is set to its maximum even when hp was full. Then every
     // [U6 orig] member gets moves = dex; an ambush without a guard leaves the sleepers asleep (status |= 4).
-    bool u6 = (Game::get_game()->get_game_type() == NUVIE_GAME_U6);
-    bool can_heal = (Game::get_game()->get_clock()->get_rest_counter() == 0); //only heal once every 12 hours.
+    bool u6 = (game->get_game_type() == NUVIE_GAME_U6);
+    bool can_heal = (game->get_clock()->get_rest_counter() == 0); //only heal once every 12 hours.
     if(u6 && (rest_hours <= 3 || ambushed != 0))
         can_heal = false;
     sint16 heal_limit = u6 ? (first_without_food < 0 ? (sint16)party->get_party_size() : first_without_food)
                            : (sint16)number_that_had_food;
+    bool lost = false;
 
-    for(int s=0; s<party->get_party_size(); s++)
+    for(int s=0; s<party->get_party_size() && !lost; s++)
     {
     	Actor *actor = party->get_actor(s);
 
@@ -1002,9 +1086,16 @@ TimedRest::~TimedRest()
         		scroll->display_fmt_string("%s has healed.\n", actor->get_name());
         	}
         	if(u6)
-        		actor->set_magic(actor->get_maxmagic());
+        	{
+        		uint8 max_magic = actor->get_maxmagic(); // Lua actor_get_max_magic_points
+        		if((lost = !u6_owned()))
+        			break;
+        		actor->set_magic(max_magic);
+        	}
         }
         party->get_actor(s)->revert_worktype(); // "wake up"
+        if((lost = !u6_owned()))
+            break;
         if(u6)
         {
             actor->set_moves_left(actor->get_dexterity()); // [U6 orig] 0x3A1DD:235-237
@@ -1013,15 +1104,20 @@ TimedRest::~TimedRest()
         }
     }
 
-    if(can_heal)
-    	Game::get_game()->get_clock()->set_rest_counter(12); //don't heal by resting for another 12 hours.
+    if(!lost && can_heal)
+    	game->get_clock()->set_rest_counter(12); //don't heal by resting for another 12 hours.
 
     // [U6 orig] plan 109i-41a: 0x3A867/0x3A889 - the rest's end sets the centre to the selected actor's square
-    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
-        Game::get_game()->get_map_window()->u6_centre_override(false);
-    Game::get_game()->get_player()->set_mapwindow_centered(true);
-    Game::get_game()->unpause_user();
-    Game::get_game()->get_event()->endAction(true); // exit Rest mode
+    if(!lost && u6)
+        game->get_map_window()->u6_centre_override(false);
+    if(!lost)
+        game->get_player()->set_mapwindow_centered(true); // updateActors + ObjManager::update (eggs, weather Lua)
+    lost = lost || !u6_owned();
+    u6_release_input();
+    if(u6_campfire_token) game->get_egg_manager()->unwatch_object(campfire, u6_campfire_token);
+    if(!lost)
+        game->get_event()->endAction(true); // exit Rest mode
+    game->get_event()->u6_release_rest_timer(this);
 }
 
 /* [U6 orig] plan 109i-43-2: the meal on the shadow list - "\nMealtime!\n" (ds:2E14), the first musician 0x182 plays
@@ -1034,7 +1130,7 @@ void TimedRest::u6_meal(uint32 evtime)
     if(evtime - prev_evtime < (uint32)(print_message == 0 ? 500 : 120))
         return;
     prev_evtime = evtime;
-    if(!b->active())
+    if(!u6_shadow_ok())
     {
         u6_shadow = false;
         sleeping = true;
@@ -1045,7 +1141,7 @@ void TimedRest::u6_meal(uint32 evtime)
     {
         scroll->display_string("\nMealtime!\n");
         bard_play(false);
-        if(!b->effect_render(false))
+        if(!b->effect_render(false) || u6_lost())
             return;
         b->rest_meal_begin();
         u6_si = 0;
@@ -1059,6 +1155,8 @@ void TimedRest::u6_meal(uint32 evtime)
         Actor *actor = party->get_actor(k);
         scroll->display_string(actor->get_name());
         int r = b->rest_eat(k);
+        if(u6_lost())
+            return;
         if(r < 0)
         {
             scroll->display_string("\n"); // the shadow list stopped: nuvie's own rest goes on to the sleep
@@ -1075,13 +1173,15 @@ void TimedRest::u6_meal(uint32 evtime)
                 first_without_food = k;
         }
     }
-    if(b->active())
+    if(u6_shadow_ok())
         b->rest_tick();
+    if(u6_lost()) // the tick's screen dispatch can draw Lua-backed views
+        return;
     u6_si++;
-    if(b->active() && b->rest_tune_position() != 0)
+    if(u6_shadow_ok() && b->rest_tune_position() != 0)
         return;
     sleeping = true;
-    if(b->active())
+    if(u6_shadow_ok())
         u6_sleep();
     else
         sleep();
@@ -1093,6 +1193,9 @@ void TimedRest::u6_meal(uint32 evtime)
 void TimedRest::u6_sleep()
 {
     U6ObjListBridge *b = U6ObjListBridge::get();
+    GameClock *clock = Game::get_game()->get_clock();
+    u6_slept = true; // plan 109i-42 §114-e: the clock a legacy fallback measures its elapsed rest from
+    u6_sleep_clock = clock->get_hour() * 60 + clock->get_minute();
     for(int i = 0; i < party->get_party_size() && i < 8; i++)
         if(party->get_actor(i)->get_obj_n() == OBJ_U6_MUSICIAN_PLAYING)
         {
@@ -1100,7 +1203,7 @@ void TimedRest::u6_sleep()
             static_cast<U6Actor *>(party->get_actor(i))->u6_face(u6_camp_dir[i], false);
             break;
         }
-    for(int i = 0; i < party->get_party_size() && b->active(); i++)
+    for(int i = 0; i < party->get_party_size() && u6_shadow_ok(); i++)
     {
         Actor *actor = party->get_actor(i);
         if(actor == lookout)
@@ -1110,10 +1213,14 @@ void TimedRest::u6_sleep()
             scroll->display_string(" stands guard while the party rests.\n");
         }
         else
-            static_cast<U6Actor *>(actor)->u6_rest_look();
+            static_cast<U6Actor *>(actor)->u6_rest_look(); // a dead member's look can construct (Lua actor_init)
+        if(u6_lost())
+            return;
     }
-    if(b->active())
+    if(u6_shadow_ok())
         b->effect_render(false);
+    if(u6_lost())
+        return;
     if(lookout)
     {
         u6_guard_wt = lookout->get_worktype();
@@ -1132,21 +1239,36 @@ void TimedRest::u6_step(uint32 evtime)
         return;
     prev_evtime = evtime;
     Script *script = Game::get_game()->get_script();
-    if(lookout && !script->call_u6_rest_guard_turn(lookout))
+    // plan 109i-42 §114-e: after each Lua call - another world retires this rest; the same world with the shadow
+    // list stopped goes on with nuvie's own rest from the next tick (timed); a false result otherwise ends the rest
+    bool ok = !lookout || script->call_u6_rest_guard_turn(lookout);
+    if(u6_lost() || !u6_shadow_ok())
+        return;
+    if(!ok)
         { stop(); return; }
-    if(!script->call_advance_time(10))
+    ok = script->call_advance_time(10);
+    if(u6_lost() || !u6_shadow_ok())
+        return;
+    if(!ok)
         { stop(); return; }
     Game::get_game()->time_changed();
-    if(b->active())
+    if(u6_shadow_ok())
         b->effect_render(false);
-    if(b->active())
+    if(u6_shadow_ok())
         b->rest_tick();
+    if(u6_lost() || !u6_shadow_ok())
+        return;
     // U6_REST_FORCE_AMBUSH=<step> (self-tests only): that step's roll counts as 1 - the number is still drawn
     static const char *force = getenv("U6_SELFTEST") ? getenv("U6_REST_FORCE_AMBUSH") : NULL;
     bool roll = false;
     if((u6_si & 5) == 0)
         roll = (NUVIE_RAND() % 64) == 0 || (force && atoi(force) == (int)u6_si);
-    if(roll && party->u6_rest_ambush())
+    if(force && atoi(force) < 0)
+        roll = false; // U6_REST_FORCE_AMBUSH=-1: never (the number is still drawn)
+    bool ambush = roll && party->u6_rest_ambush(); // false also when its constructor was cancelled
+    if(roll && (u6_lost() || (!ambush && !u6_shadow_ok())))
+        return;
+    if(ambush)
     {
         if(lookout)
         {
@@ -1172,7 +1294,7 @@ void TimedRest::u6_end()
 {
     U6ObjListBridge *b = U6ObjListBridge::get();
     Game *game = Game::get_game();
-    if(b->rest_campfire_out(campfire))
+    if(u6_campfire_alive() && b->rest_campfire_out(campfire))
         b->effect_render(false);
     for(int s = 0; s < party->get_party_size(); s++)
     {
@@ -1209,7 +1331,10 @@ void TimedRest::u6_end()
                 actor->set_hp((uint8)new_hp);
                 scroll->display_fmt_string("%s has healed.\n", actor->get_name());
             }
-            actor->set_magic(actor->get_maxmagic());
+            uint8 max_magic = actor->get_maxmagic(); // Lua actor_get_max_magic_points (plan 109i-42 §114-e)
+            if(!u6_owned())
+                return;
+            actor->set_magic(max_magic);
         }
         clock->set_rest_counter(12);
     }
@@ -1217,24 +1342,46 @@ void TimedRest::u6_end()
     if(b->active())
         b->effect_render(false);
     MapCoord l = game->get_player()->get_actor()->get_location();
-    game->get_obj_manager()->update(l.x, l.y, l.z); // 0x3A891 0x1838C
+    game->get_obj_manager()->update(l.x, l.y, l.z); // 0x3A891 0x1838C (eggs, weather Lua)
+    if(!u6_owned()) // another world: none of the rest's end belongs to it; the same world goes on natively
+        return;
     if(b->active())
         b->rest_tick();
+    if(!u6_owned())
+        return;
     game->get_player()->set_mapwindow_centered(true);
-    game->unpause_user();
+    if(!u6_owned())
+        return;
+    u6_release_input();
     game->get_event()->endAction(true); // exit Rest mode
 }
 
 void TimedRest::timed(uint32 evtime)
 {
+    if(u6_lost())
+        return;
     if(u6_shadow && sleeping == false)
     {
         u6_meal(evtime);
         return;
     }
-    if(u6_shadow && U6ObjListBridge::get()->active())
+    if(u6_shadow && u6_shadow_ok())
     {
         u6_step(evtime);
+        return;
+    }
+    // plan 109i-42 §114-e: the same world after the shadow list stopped during its sleep - nuvie's rest takes over the
+    // elapsed clock (a rest is at most 9 hours, so the minutes of the day are unambiguous; Lua's time-stop steps
+    // that did not move the clock are counted as not yet rested - a compatibility approximation)
+    if(u6_slept && !u6_synced)
+    {
+        GameClock *clock = Game::get_game()->get_clock();
+        uint16 now = clock->get_hour() * 60 + clock->get_minute();
+        set_minutes_advanced((uint16)((now + 1440 - u6_sleep_clock) % 1440));
+        u6_synced = true;
+        prev_evtime = evtime;
+        if(time_passed())
+            { stop(); return; }
         return;
     }
     if(sleeping == false) // mealtime
@@ -1246,7 +1393,11 @@ void TimedRest::timed(uint32 evtime)
             if(print_message == 0)
                 bard_play(); // Iolo plays a tune.
             else if(print_message <= party->get_party_size())
+            {
                 eat(party->get_actor(print_message-1), print_message-1); // print each person's message
+                if(u6_lost())
+                    return;
+            }
             else
             {
                 sleeping = true; // finished eating
@@ -1259,6 +1410,8 @@ void TimedRest::timed(uint32 evtime)
     {
         uint16 steps_before = minutes / 10;
         TimedAdvance::timed(evtime);
+        if(u6_lost())
+            return;
         for(int s=0; s<party->get_party_size(); s++)
             party->get_actor(s)->update_time(); // checks status effects
 
@@ -1274,7 +1427,10 @@ void TimedRest::timed(uint32 evtime)
             for(uint16 k = steps_before + 1; k <= steps_after && ambushed == 0; k++)
             {
                 uint16 it = k - 1;
-                if((it & 5) == 0 && (NUVIE_RAND() % 64) == 0 && party->u6_rest_ambush())
+                bool ambush = (it & 5) == 0 && (NUVIE_RAND() % 64) == 0 && party->u6_rest_ambush();
+                if(u6_lost())
+                    return;
+                if(ambush)
                 {
                     if(lookout)
                     {

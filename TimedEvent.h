@@ -220,6 +220,11 @@ public:
 
     virtual void timed(uint32 evtime);
     bool time_passed(); // returns true if stop time has passed
+protected:
+    // plan 109i-42 §114-e: called after every clock minute (an hour's U6 weather can run Lua); false ends this call
+    virtual bool advance_owned() { return true; }
+    void set_minutes_advanced(uint16 m) { minutes = m < advance ? m : advance; }
+public:
     void get_time_from_string(uint8 &hour, uint8 &minute, std::string timestring);
 };
 
@@ -268,6 +273,23 @@ class TimedRest : public TimedAdvance
     void u6_sleep();           // plan 109i-43-3: 0x3A630..0x3A6EE
     void u6_step(uint32 evtime); // plan 109i-43-3: one step of 0x3A6F7..0x3A77E
     void u6_end();             // plan 109i-43-4: 0x3A781..0x3A8AE
+    // plan 109i-42 §114-e: the rest's lifetime. A callback (Lua, an AsyncEffect pump, an update's egg/weather) can load
+    // another native world, reset or stop the shadow list, or start another rest. The timer owns its native world
+    // (ActorManager::u6_native_generation) and Event's rest-timer slot; the shadow path also needs its bridge model.
+    unsigned long long u6_world;
+    unsigned u6_epoch; const void *u6_root; // the bridge model (U6ObjListBridge::CallOwner) at construction
+    bool u6_retired;           // ownership lost: the destructor returns only this timer's input and watch
+    bool u6_lease;             // u6_effect_user_pause(this) - the shadow rest's input lease
+    bool u6_legacy_pause;      // the legacy pause_user() this rest inherited (legacy entry), released once
+    uint64_t u6_campfire_token; // EggManager physical watch of the temporary campfire
+    bool u6_slept, u6_synced;  // the shadow sleep began / the legacy fallback took over its elapsed time
+    uint16 u6_sleep_clock;     // hour * 60 + minute when the shadow sleep began
+    bool u6_owned();
+    bool u6_shadow_ok();       // owned, the same bridge model, and the shadow list still active
+    bool u6_lost();            // !u6_owned(): retire (stop, no further world access)
+    bool u6_campfire_alive();
+    void u6_release_input();
+    bool advance_owned() { return !u6_lost(); }
 public:
     TimedRest(uint8 hours, Actor *lookout, Obj *campfire_obj);
     ~TimedRest();

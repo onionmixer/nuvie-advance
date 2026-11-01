@@ -154,6 +154,7 @@ friend class Magic; // FIXME
  sint32 drop_x, drop_y; // only to allow pre-targeting from MapWindow, feel free to ignore this
  uint8 rest_time; // How many hours?
  const void *u6_rest_gather_owner;
+ const void *u6_rest_timer_owner; // plan 109i-42 §114-e: the TimedRest that owns REST_MODE; endAction does not clear it
  uint8 rest_guard; // Who will guard?
  Obj *push_obj;
  Actor *push_actor;
@@ -209,6 +210,9 @@ friend class Magic; // FIXME
  void u6_claim_rest_gather(const void *owner) { u6_rest_gather_owner = owner; }
  bool u6_owns_rest_gather(const void *owner) const { return u6_rest_gather_owner == owner; }
  bool u6_release_rest_gather(const void *owner, bool cancel);
+ void u6_claim_rest_timer(const void *owner) { u6_rest_timer_owner = owner; } // a newer rest replaces an older one
+ bool u6_owns_rest_timer(const void *owner) const { return u6_rest_timer_owner == owner; }
+ void u6_release_rest_timer(const void *owner) { if(u6_rest_timer_owner == owner) u6_rest_timer_owner = NULL; }
  EventMode get_last_mode() { return(last_mode); }
  void selftest_magic_prompt_cleanup() { finish_u6_magic_prompt(true); }
  void set_mode(EventMode new_mode);

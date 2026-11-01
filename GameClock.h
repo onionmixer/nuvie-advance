@@ -59,6 +59,7 @@ class GameClock
 
  uint32 move_counter; // player steps taken since start
  uint32 time_counter; // game minutes
+ uint32 u6_load_serial; // plan 109i-42 §114-e: load() replaced the clock (the hour's U6 weather can run Lua)
 // uint32 tick_counter; // moves/turns since last minute
 
  char date_string[11];
