@@ -139,7 +139,7 @@ void U6ObjListBridge::reset()
     // live RAII scopes and deliberately retain their previous reset contract.
     seq_upd = false; copy_mem = NULL; copy_ov.clear(); gather_made = NULL;
     gd_fn = NULL; gd_pre = NULL; gd_ctx = NULL; death_keep_wt = -1;
-    tele_started = false; tele_parking = false; tele_ladder_avatar = false; gather_avatar = 0; d17b2 = 1;
+    tele_started = false; tele_parking = false; tele_ladder_avatar = false; gather_avatar = 0; d17b2 = 1; rest_fire_rec = -1;
     hz_home.clear(); res = NULL; body_drop = NULL;
     explosion_state=U6ExplosionFootprint::State();
     // ds:0338/033E/2A48 are process state, not object-list generation state.
@@ -5558,6 +5558,9 @@ bool U6ObjListBridge::rest_begin(Obj **campfire, uint16 x, uint16 y, uint8 z)
     bind_events();
     verify();
     rest_owner = shadow;
+    rest_fire_rec = obj_record(o);                       // iVar6 (plan 109i-42 §117)
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST rest campfire record %d word %x at %d,%d,%d\n", rest_fire_rec, m->objw[rest_fire_rec], x, y, z);
     return shadow;
 }
 
@@ -5565,7 +5568,7 @@ bool U6ObjListBridge::rest_begin(Obj **campfire, uint16 x, uint16 y, uint8 z)
  * ds:2CF2[i]); when it made no step 0x263D4(a, ds:2CFA[i]) - tried on a copy (drawing the random numbers), then live
  * (replaying them); nuvie's actors take the model's squares, words, movement flags, worktypes and movement points.
  * The pass's 0x1CB82 / 0x12C6C are rest_frame. */
-int U6ObjListBridge::rest_gather_round(int &cx, int &cy, int cz)
+int U6ObjListBridge::rest_gather_round(int &cx, int &cy, int &cz)
 try
 {
     hz_home.clear();
@@ -5604,6 +5607,9 @@ try
         gr.g.f2cc2 = 0;                                  // Party::can_rest refused combat mode (0x3A20C)
         gr.copy = !live; gr.native_update = false;
         gr.fresh = true; gr.pre = !live; gr.hazard_gather = true;   // plan 109i-42 §59: draws and 0x1B578's hazards in place
+        // [U6 orig] plan 109i-42 §117: the selected Avatar's death in a pass's 0x29317 raises it inside the hit (as §116);
+        // the passes and the whole rest then go on at the castle centre (2C56 / 2C58 / 2C5A read each turn)
+        gr.allow_avatar = live;
         uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
         gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
         // [U6 orig] plan 109i-42 §55: ds:06E6 is 1 here (only 0x183B2 / 0x185BE's parking clears it), so each walking
@@ -5618,7 +5624,10 @@ try
         for(int i = 0; i < gr.g.n; i++)
         {
             int a = gr.g.roster[i];
-            if(U6Gather::walk_to(gr.g, a, gr.g.cx + ox[i], gr.g.cy + oy[i]))
+            gr.g.in_walk = true;
+            int w = U6Gather::walk_to(gr.g, a, gr.g.cx + ox[i], gr.g.cy + oy[i]);
+            gr.g.in_walk = false;
+            if(w)
                 any = 1;
             else
                 gr.face(a, od[i]);
@@ -5639,7 +5648,7 @@ try
         {
             // [U6 orig] plan 109i-42 §75: the passes read 2C56 / 2C58 each turn - a selected member's death ran 0x13B62
             // (the centre = roster[0]'s square, its level cz: GatherRun::death refuses another) for the later passes too
-            cx = gr.g.cx; cy = gr.g.cy;
+            cx = gr.g.cx; cy = gr.g.cy; cz = gr.g.cz;
             nout = gr.g.n;                               // the live roster (a death took a member out, §68)
             for(int i = 0; i < nout; i++)
             {
@@ -5751,15 +5760,22 @@ int U6ObjListBridge::rest_eat(int k)
 }
 
 /* [U6 orig] plan 109i-43-4: the rest's end puts the campfire's frame to 0 (word &= 0x3FF), in the model and nuvie */
-bool U6ObjListBridge::rest_campfire_out(Obj *campfire)
+bool U6ObjListBridge::rest_campfire_out()
 {
     if(!shadow)
         return false;
-    int r = campfire ? obj_record(campfire) : -1;
-    if(r < 0)
-        { stop("rest: the campfire has no record at the rest's end"); return false; }
+    int r = rest_fire_rec;
+    if(r < 0x100 || r >= U6ObjList::N)
+        { stop("rest: no campfire record at the rest's end"); return false; }
+    bind_events();
+    int w0 = m->objw[r];
     m->objw[r] &= 0x3FF;
-    campfire->frame_n = 0;
+    Obj *o = record_obj(r);
+    bool bound = o && !bound_destroyed(o);
+    if(bound)
+        o->frame_n = (m->objw[r] >> 10) & 0x3F;          // the campfire itself, or what took its record
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST rest campfire out: record %d word %x -> %x bound %d type %x\n", r, w0, m->objw[r], (int)bound, bound ? o->obj_n : 0);
     verify();
     return shadow;
 }

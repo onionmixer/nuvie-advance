@@ -832,7 +832,9 @@ void TimedRestGather::timed(uint32 evtime)
         U6ObjListBridge *b = U6ObjListBridge::get();
         if(u6_generation != b->generation() || !b->active() || !Game::get_game()->get_event()->u6_owns_rest_gather(this)) return;
         // [U6 orig] plan 109i-42 §75: the centre the last pass left (a selected member's death there ran 0x13B62)
-        int r = b->active() ? b->rest_gather_round(u6_cx, u6_cy, u6_z) : -1;
+        int z = u6_z;
+        int r = b->active() ? b->rest_gather_round(u6_cx, u6_cy, z) : -1;
+        u6_z = (uint8)z;                               // plan 109i-42 §117: a resurrection in the pass moved it
         if(u6_generation != b->generation() || !b->active() || r < 0 || !Game::get_game()->get_event()->u6_owns_rest_gather(this)) return;
         if(r >= 0 && !b->rest_frame())
             r = -1;
@@ -1294,7 +1296,8 @@ void TimedRest::u6_end()
 {
     U6ObjListBridge *b = U6ObjListBridge::get();
     Game *game = Game::get_game();
-    if(u6_campfire_alive() && b->rest_campfire_out(campfire))
+    // plan 109i-42 §117: by the record number, also when nuvie's campfire is gone (a resurrection's cleanup)
+    if(b->rest_campfire_out())
         b->effect_render(false);
     for(int s = 0; s < party->get_party_size(); s++)
     {

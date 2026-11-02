@@ -379,7 +379,7 @@ public:
     // after making it), one gathering pass 0x3A48B..0x3A4E6 (1 someone stepped, 0 nobody, -1 stopped) and a frame
     // 0x1CB82 + 0x12C6C
     bool rest_begin(Obj **campfire, uint16 x, uint16 y, uint8 z);
-    int rest_gather_round(int &cx, int &cy, int cz);   // cx / cy: the centre after the pass (plan 109i-42 §75)
+    int rest_gather_round(int &cx, int &cy, int &cz);  // cx / cy / cz: the centre after the pass (plan 109i-42 §75 / §117)
     bool rest_frame();
     // [U6 orig] plan 109i-43-2: the meal 0x3A56C..0x3A620 - 28BA = 0, a tick (033E = 1, 0x12C6C), the tune position the
     // loop tests, and 0x39D14(k) (1 a member had food, 0 nobody, -1 stopped)
@@ -387,11 +387,14 @@ public:
     bool rest_tick();
     int rest_tune_position() const { return render_state.position; }
     int rest_eat(int k);
-    bool rest_campfire_out(Obj *campfire);         // plan 109i-43-4: 0x3A781..0x3A792 the campfire word &= 0x3FF
+    // plan 109i-43-4 / 109i-42 §117: 0x3A781..0x3A792 - the campfire's record number's word &= 0x3FF (the record 0x1A80C
+    // made, whatever it holds by now: a resurrection's cleanup may have freed or reused it)
+    bool rest_campfire_out();
+    int rest_fire_rec = -1;
     // plan 109i-43: the rest 0x3A1DD runs its own 0x1CB82 / 0x12C6C - while it owns the game the input loop's idle
     // dispatch (0x15541) does not run
     bool rest_owner;
-    void rest_end() { rest_owner = false; }
+    void rest_end() { rest_owner = false; rest_fire_rec = -1; }
     bool vehicle_exit_skiff(Obj **selected = NULL); // 109g: return the original list's selected skiff to the caller
     void vehicle_sequence_end(Obj *made);
     bool vehicle_leave();

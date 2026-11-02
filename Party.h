@@ -112,6 +112,7 @@ class Party {
  bool defer_removing_dead_members;
 
  Obj *rest_campfire;
+ uint64_t rest_campfire_token; // plan 109i-42 §117: the campfire may be deleted before rest_sleep (a resurrection's cleanup)
 
  public:
 

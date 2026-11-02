@@ -25,6 +25,7 @@
 #include "U6misc.h"
 #include "NuvieIO.h"
 #include "Game.h"
+#include "EggManager.h"
 #include "Converse.h"
 #include "TimedEvent.h"
 #include "Configuration.h"
@@ -53,6 +54,7 @@ Party::Party(Configuration *cfg)
  map = NULL;
  pathfinder = NULL;
  rest_campfire = NULL;
+ rest_campfire_token = 0;
 
  formation = PARTY_FORM_STANDARD;
  num_in_party = 0;
@@ -1338,6 +1340,8 @@ void Party::rest_gather()
         mw->u6_centre_override(true, player_loc.x, player_loc.y);
       }
       // [U6 orig] plan 109i-43-1: with the shadow list the campfire is the original's record (0x3A475)
+      if(rest_campfire_token) game->get_egg_manager()->unwatch_object(rest_campfire, rest_campfire_token);
+      rest_campfire_token = 0;
       rest_campfire = NULL;
       if(game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active() && !in_vehicle)
         U6ObjListBridge::get()->rest_begin(&rest_campfire, player_loc.x, player_loc.y, player_loc.z);
@@ -1348,6 +1352,8 @@ void Party::rest_gather()
       rest_campfire->qty = 1; //this is set so the campfire may be destroyed by being attacked.
       game->get_obj_manager()->add_obj(rest_campfire, true); // addOnTop
       }
+      if(game->get_game_type() == NUVIE_GAME_U6 && rest_campfire)
+        rest_campfire_token = game->get_egg_manager()->watch_object(rest_campfire);
 
       bool follow_before = game->get_player()->is_mapwindow_centered();
       game->get_player()->set_mapwindow_centered(false);
@@ -1363,7 +1369,17 @@ void Party::rest_sleep(uint8 hours, sint16 guard)
 {
     // FIXME: change music to Stones when asking "How many hours?", change to
     // a random song when finished camping (or if cancelled)
-    new TimedRest(hours, guard >= 0 ? member[guard].actor : 0, rest_campfire);
+    // plan 109i-42 §117: only a campfire still alive (a resurrection inside the gathering can have cleaned it up)
+    Obj *fire = rest_campfire;
+    if(rest_campfire_token)
+    {
+        EggManager *eggs = game->get_egg_manager();
+        if(!eggs->object_alive(rest_campfire, rest_campfire_token))
+            fire = NULL;
+        eggs->unwatch_object(rest_campfire, rest_campfire_token);
+        rest_campfire_token = 0;
+    }
+    new TimedRest(hours, guard >= 0 ? member[guard].actor : 0, fire);
 }
 
 /* [U6 orig] FUN_39c8_00d3 (0x39D53), called by cmd_rest 0x3A1DD: fails ("-Only in the wilderness!") when any
