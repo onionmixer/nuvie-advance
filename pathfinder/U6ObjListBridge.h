@@ -102,6 +102,10 @@ public:
     // GatherRun::death marks it (gather_avatar) and Lua's actor_hit runs 0x2A86A / 0x1890C right there (u6_gather_avatar_death)
     bool tele_ladder_avatar = false;
     int gather_avatar = 0;
+    // plan 109i-42 §116: ds:17B2 (party swap) as the outer run's walk has it while a hazard inside it runs (a step's death
+    // with 0 - 0x29317 / 0x291E0 put 1 back only before they return); 1 otherwise (its initial data, every walk's end).
+    // A run set up inside (the resurrection's 0x185BE / 0x26F03, which read it and do not write it) starts from it
+    int d17b2 = 1;
     bool take_gather_avatar() { bool k = gather_avatar != 0; gather_avatar = 0; return k; }
     bool take_death_keep_wt(int a) { bool k = death_keep_wt == a; death_keep_wt = -1; return k; }        // plan 109i-42 §61: party members' squares before a gathering hazard placed them
     unsigned gather_hazards = 0;          // plan 109i-42 §59: hazards run inside gatherings / formations (they commit nuvie's party)

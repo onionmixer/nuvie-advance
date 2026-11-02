@@ -46,11 +46,12 @@ struct State
     uint8_t ebd5[18];               // plan 107c-2: ds:EBD5..: 0x26F03's participant list (the leader first)
     bool formed;                    // a formation ran (ebd5 holds its list)
     bool in_force;                  // plan 109i-42 §84: inside 0x184ED..0x1850D's relocation onto the centre (a marker only)
+    bool in_walk;                   // plan 109i-42 §116: inside the round's 0x29317 / 0x18528 0x29046 (a marker only)
     bool undefined;
     Callbacks *cb;
     State() : m(0), tf1(0), base(0), move_flags(0), mpts(0), dex(0), wt(0), base_obj(0), n(0), cx(0), cy(0), cz(0),
               f17ab(0), f17b2(0), f17b4(0), f17a3(0), f2cc2(0), f2c63(0), f2c66(0), d2a48(0), d2c54(0), d2cc3(0xFF), d2cc4(0),
-              formed(false), in_force(false), undefined(false), cb(0)
+              formed(false), in_force(false), in_walk(false), undefined(false), cb(0)
     {
         for(int i = 0; i < 16; i++) roster[i] = 0;
         for(int i = 0; i < 18; i++) ebd5[i] = 0;
@@ -233,16 +234,27 @@ inline void gather(State &s, int mode)
                         m.dat06e6 = 1;
                         if(mode == 1) { s.d2a48 = 1; s.cb->render(); }
                     }
-                    else if(walk_to(s, si, s.cx, s.cy))
-                        all = false;
-                    else if(s16(cheb(s, si, s.cx, s.cy)) < 2)
-                    {
-                        s.in_force = true;
-                        if(m.relocate(si, s.cz, s.cy, s.cx) < 0) s.undefined = true;
-                        s.in_force = false;
-                    }
                     else
-                        step(s, si, s.cb->random(3, 0) << 1, 1);
+                    {
+                        s.in_walk = true;
+                        int w = walk_to(s, si, s.cx, s.cy);
+                        s.in_walk = false;
+                        if(w)
+                            all = false;
+                        else if(s16(cheb(s, si, s.cx, s.cy)) < 2)
+                        {
+                            s.in_force = true;
+                            if(m.relocate(si, s.cz, s.cy, s.cx) < 0) s.undefined = true;
+                            s.in_force = false;
+                        }
+                        else
+                        {
+                            int d = s.cb->random(3, 0) << 1;   // 0x1851C before 0x18528's 0x29046
+                            s.in_walk = true;
+                            step(s, si, d, 1);
+                            s.in_walk = false;
+                        }
+                    }
                 }
                 s.mpts[si] = s.dex[si];
             }

@@ -139,7 +139,7 @@ void U6ObjListBridge::reset()
     // live RAII scopes and deliberately retain their previous reset contract.
     seq_upd = false; copy_mem = NULL; copy_ov.clear(); gather_made = NULL;
     gd_fn = NULL; gd_pre = NULL; gd_ctx = NULL; death_keep_wt = -1;
-    tele_started = false; tele_parking = false; tele_ladder_avatar = false; gather_avatar = 0;
+    tele_started = false; tele_parking = false; tele_ladder_avatar = false; gather_avatar = 0; d17b2 = 1;
     hz_home.clear(); res = NULL; body_drop = NULL;
     explosion_state=U6ExplosionFootprint::State();
     // ds:0338/033E/2A48 are process state, not object-list generation state.
@@ -4748,7 +4748,9 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         g.base_obj = bo; g.n = vs.n;
         for(int i = 0; i < 16; i++) g.roster[i] = vs.roster[i];
         g.f17ab = 0;                                     // [U6 orig] ds:17AB: initialised 0, never written (only 0x29322 reads it)
-        g.f17b2 = 1; g.f17b4 = 0; g.f17a3 = 0;
+        g.f17b2 = br->d17b2 & 0xFFFF; g.f17b4 = 0; g.f17a3 = 0;   // ds:17B2 inherited inside a hazard (plan 109i-42 §116)
+        if(g.f17b2 != 1 && getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST gathering run set up with 17B2 %d (inside a walk's hazard)\n", g.f17b2);
         g.f2cc2 = 0;                                     // [U6 orig] 0x2722E's 0x2B1AC has ended combat mode before
         g.f2c63 = clock->get_timer(7); g.f2c66 = clock->get_timer(10);   // ds:2C63 / 2C66 = timers 7 / 10
         g.cb = this;
@@ -4905,9 +4907,12 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             if((g.d2c54 & 0xFF) != 0)
                 return;
             // [U6 orig] plan 109i-42 §84: 0x2C559 0x2A8DA -> 0x2A90C -> 0x2A86A -> 0x1890C run inside this hit (Lua actor_hit,
-            // after the corpse); translated for a down ladder's and a 0x18668(1)'s walk (§87 / §88) - the relocation onto
-            // the centre (0x184ED..0x1850D)
-            if(gr->allow_avatar && g.in_force && !gr->aboard)
+            // after the corpse); translated for a down ladder's, a 0x18668(1)'s and a boarding's walk (§87 / §88 / §115) - the
+            // relocation onto the centre (0x184ED..0x1850D) and the round's steps (0x29317's 0x29046 / 0x291E0, 0x18528's
+            // 0x29046, §116: their tails after 0x1B26F run on the raised state, the nested runs read ds:17B2 = 0)
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST gathering Avatar death: in_walk %d in_force %d aboard %d 17B2 %d\n", (int)g.in_walk, (int)g.in_force, (int)gr->aboard, g.f17b2);
+            if(gr->allow_avatar && (g.in_force || g.in_walk) && !gr->aboard)
                 { gr->avatar_path = true; gr->b->gather_avatar = 1; }
             else
                 gr->hz_why = "the selected Avatar died in the gathering / formation (0x2A8DA -> 0x2A86A inside it: not translated)";
@@ -4986,8 +4991,10 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         bool ts0 = gr->b->tele_started;                  // a resurrection's own teleport rewrites it (§84)
         int avatar0 = gr->b->gather_avatar;
         auto fn0 = gr->b->gd_fn; auto pre0 = gr->b->gd_pre; void *ctx0 = gr->b->gd_ctx;
+        int k17b2 = gr->b->d17b2;
+        gr->b->d17b2 = gr->g.f17b2;                      // plan 109i-42 §116: what a run set up inside the hazard reads
         CallCleanup restore(gr->owner, [=]() {
-            gr->b->gd_fn = fn0; gr->b->gd_pre = pre0; gr->b->gd_ctx = ctx0;
+            gr->b->gd_fn = fn0; gr->b->gd_pre = pre0; gr->b->gd_ctx = ctx0; gr->b->d17b2 = k17b2;
             if(gr->avatar_path) { gr->b->gather_avatar = avatar0; gr->b->tele_started = ts0; }
         });
         gr->b->gd_fn = GatherRun::death; gr->b->gd_pre = GatherRun::death_pre; gr->b->gd_ctx = gr;
