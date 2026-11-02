@@ -82,8 +82,8 @@ class Player
  bool is_in_vehicle() { return (get_actor()->get_actor_num() == 0); }
 
  Party *get_party()      { return(party); }
- bool set_party_mode(Actor *new_actor);
- bool set_solo_mode(Actor *new_actor);
+ bool set_party_mode(Actor *new_actor, bool preserve_worktype = false);
+ bool set_solo_mode(Actor *new_actor, bool preserve_worktype = false);
  bool in_party_mode()    { return(party_mode); }
  sint8 u6_solo_member() const { return (sint8)u6_solo_mode; }
  void u6_remove_party_slot(uint8 slot)

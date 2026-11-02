@@ -955,13 +955,13 @@ void Player::pass()
 
 /* Enter party mode, with everyone following actor. (must be in the party)
  */
-bool Player::set_party_mode(Actor *new_actor)
+bool Player::set_party_mode(Actor *new_actor, bool preserve_worktype)
 {
     if(party->contains_actor(new_actor) || party->is_in_vehicle())
     {
         party_mode = true;
         u6_solo_mode = OBJLIST_PARTY_MODE;
-        set_actor(new_actor);
+        set_actor(new_actor, preserve_worktype);
         return(true);
     }
     return(false);
@@ -970,7 +970,7 @@ bool Player::set_party_mode(Actor *new_actor)
 
 /* Enter solo mode as actor. (must be in the party)
  */
-bool Player::set_solo_mode(Actor *new_actor)
+bool Player::set_solo_mode(Actor *new_actor, bool preserve_worktype)
 {
     if(party->contains_actor(new_actor))
     {
@@ -981,7 +981,7 @@ bool Player::set_solo_mode(Actor *new_actor)
         }
         party_mode = false;
         u6_solo_mode = party->get_member_num(new_actor);
-        set_actor(new_actor);
+        set_actor(new_actor, preserve_worktype);
         return(true);
     }
     return(false);

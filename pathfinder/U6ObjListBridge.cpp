@@ -4797,8 +4797,8 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         if(sel_update)
         {
             // [U6 orig] plan 109i-42 §75: 0x13AE6(0) inside the selected member's death (0x2C4DD): nuvie's selection goes to
-            // roster[0] (Party::u6_party_mode -> Player::set_actor: WT 2 for it, 1 for the others as 0x13B62's loop - the
-            // dying member is still in both rosters - and the centre override released), then the update 0x1838C at
+            // roster[0] (Party::u6_party_mode: the ds:2CC4 restore / snapshot, WT 2 for it, 1 for the others as 0x13B62's
+            // loop - the dying member is still in both rosters - and the centre override released), then the update 0x1838C at
             // roster[0]'s square is nuvie's own (seq_update: the model's window and cache refresh with it); 0340 / 033B,
             // 0x16125(0) (the status pointer) and EBF3 are the engine's
             Game::get_game()->get_party()->u6_party_mode();

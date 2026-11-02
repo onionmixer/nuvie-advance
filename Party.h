@@ -130,6 +130,8 @@ class Party {
  bool u6_rest_room(MapCoord &loc); // U6: original 3x3 room check for Rest (0x39F44)
  void u6_party_mode_reset(); // U6: original party-mode reset 0x2B1AC
  void u6_party_mode(); // U6: original party mode 0x13B62 (plan 109i-20)
+ void u6_solo_mode(int k); // U6: the original solo key's worktype writes and selection (0x13FB4..0x14063)
+ static bool u6_unfit(Actor *a); // U6: status & 0x16, corpser flag (movement flags & 0x10) or charmed (object flags & 4)
  void u6_control_fixup(); // U6: original controlled-member fix-up 0x2A8DA (plan 109i-41a-1b-2)
  bool move(uint16 dx, uint16 dy, uint8 dz);
  void show(); // Actor::show()

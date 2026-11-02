@@ -4097,15 +4097,28 @@ void Event::solo_mode(uint32 party_member) {
   if (game->user_paused())
     return;
 
-  if (!actor || player->is_in_vehicle())
+  if (!actor)
     return;
 
-  if (player->get_party()->is_in_combat_mode())
+  bool u6 = game->get_game_type() == NUVIE_GAME_U6;
+  if (!u6 && player->is_in_vehicle())
+    return;
+
+  // [U6 orig] the solo key (0x13C64, plan 109i-42 ds2CC4): an unfit member (status & 0x16, corpser flag, charmed)
+  // "fails to respond" first, then aboard "Not while aboard ship!" (0x315), then "Not in combat mode!" (0x435)
+  if (u6 && Party::u6_unfit(actor))
+    scroll->display_fmt_string("%s fails to respond.\n\n", actor->get_name());
+  else if (u6 && player->is_in_vehicle())
+    scroll->display_string("Not while aboard ship!\n\n");
+  else if (player->get_party()->is_in_combat_mode())
     scroll->display_string("Not in combat mode!\n\n");
-  else if (player->set_solo_mode(actor)) {
+  else if (u6 || player->set_solo_mode(actor)) {
+    if (u6)
+      player->get_party()->u6_solo_mode(party_member); // ds:2CC4 restore / snapshot, WT 1 -> 0, selection, WT 2
     scroll->display_string("Solo mode\n\n");
     player->set_mapwindow_centered(true);
-    actor->set_worktype(0x02); // Player
+    if (!u6)
+      actor->set_worktype(0x02); // Player
     if (in_control_cheat)
       game->get_party()->update_light_sources();
     in_control_cheat = false;

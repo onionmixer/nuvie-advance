@@ -700,17 +700,52 @@ bool Party::u6_rest_room(MapCoord &loc)
  * [U6 orig]   vehicle) also gets wt 2 so a conscious substitute leader keeps control. */
 /* [U6 orig] 0x13B62 (plan 109i-20): roster[0] becomes the controlled actor (WT 2), every member after it that is not
  * charmed (record flags & 4, 0x13BC6) follows (WT 1), the solo slot ds:2CC3 is given up and 0x13AE6(0) selects slot 0.
- * The combat flag is left as it is (0x29BDA -> 0x2B04E puts the combat worktypes back). Not made: the saved
- * worktype ds:2CC4 (Party::u6_saved_wt; its 0x13B62 restore / snapshot are not made here yet) and 0x16125's status redraw. */
+ * The combat flag is left as it is (0x29BDA -> 0x2B04E puts the combat worktypes back). Not made: 0x16125's status redraw.
+ * [U6 orig] plan 109i-42 ds2CC4: first the solo member (ds:2CC3, roster 0 in party mode) gets the saved worktype ds:2CC4
+ * back (0x13B6B / 0x13B7F), then ds:2CC4 = roster[0]'s worktype (0x13BA7) and roster[0] WT 2. The worktypes are plain
+ * byte writes as the original's (no set_worktype side effects); the selection (0x13AE6(0)) and the mode byte come after. */
 void Party::u6_party_mode()
 {
 	Player *player = game->get_player();
 	// aboard, nuvie's controlled actor is the vehicle: the teleport that follows stops as untranslated (plan 107d)
-	if(in_vehicle || num_in_party < 1 || !player->set_party_mode(member[0].actor))
+	if(in_vehicle || num_in_party < 1 || !contains_actor(member[0].actor))
 		return;
+	sint8 solo = player->u6_solo_member();
+	int slot = solo < 0 ? 0 : solo;
+	if(slot < num_in_party)
+		member[slot].actor->u6_set_worktype_byte(u6_saved_wt);
+	u6_saved_wt = member[0].actor->get_worktype();
+	member[0].actor->u6_set_worktype_byte(ACTOR_WT_PLAYER);
 	for(int p = 1; p < num_in_party; p++)
 		if(!member[p].actor->is_charmed())
-			member[p].actor->set_worktype(ACTOR_WT_FOLLOW);
+			member[p].actor->u6_set_worktype_byte(ACTOR_WT_FOLLOW);
+	player->set_party_mode(member[0].actor, true);
+}
+
+/* [U6 orig] the solo key k (main command loop 0x13C64, 0x13FB4..0x14063; plan 109i-42 ds2CC4), after Event::solo_mode's
+ * checks: the previous controlled member (the solo member ds:2CC3, in party mode the selected slot ds:2C54) gets the saved
+ * worktype ds:2CC4 back, ds:2CC4 = member k's worktype, every member with WT 1 gets 0, 0x13AE6(k) selects k, then its
+ * WT 2 and ds:2CC3 = k. Plain byte writes, as the original's. */
+void Party::u6_solo_mode(int k)
+{
+	Player *player = game->get_player();
+	if(in_vehicle || k < 0 || k >= num_in_party)
+		return;
+	sint8 solo = player->u6_solo_member();
+	int prev = solo < 0 ? get_member_num(player->get_actor()) : solo;
+	if(prev >= 0 && prev < num_in_party)
+		member[prev].actor->u6_set_worktype_byte(u6_saved_wt);           // 0x13FBB / 0x13FD7
+	u6_saved_wt = member[k].actor->get_worktype();                      // 0x14000
+	for(int p = 0; p < num_in_party; p++)                               // 0x14019..0x1402E
+		if(member[p].actor->get_worktype() == ACTOR_WT_FOLLOW)
+			member[p].actor->u6_set_worktype_byte(0);
+	player->set_solo_mode(member[k].actor, true);                       // 0x13AE6(k); nuvie writes the mode byte here
+	member[k].actor->u6_set_worktype_byte(ACTOR_WT_PLAYER);
+}
+
+bool Party::u6_unfit(Actor *a)
+{
+	return (a->u6_status_byte() & 0x16) || (a->get_movement_flags() & 0x10) || (a->obj_flags & 4);
 }
 
 /* [U6 orig] 0x2A8DA (plan 109i-41a-1b-2): called at the start of actor_update_all (0x2AB83), after a worktype ran
@@ -736,8 +771,7 @@ void Party::u6_control_fixup()
 		cur->u6_set_status_byte(((cur->u6_status_byte() & 0xE1) & 0x9F) | 0x40);
 		cur->set_movement_flags(cur->get_movement_flags() & 0xEF);
 	}
-	struct { bool operator()(Actor *a) { return (a->u6_status_byte() & 0x16) || (a->get_movement_flags() & 0x10)
-	                                            || (a->obj_flags & 4); } } unfit;
+	bool (*unfit)(Actor *) = &Party::u6_unfit;
 	if(!player->in_party_mode())                                       // 0x2A917..0x2A963: solo
 	{
 		if(unfit(cur))
