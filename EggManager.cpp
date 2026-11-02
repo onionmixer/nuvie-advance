@@ -430,7 +430,8 @@ int EggManager::u6_silver_horn()
     {
         Obj *o = object(id);
         if(active) return bridge->horn_can_move(o,x,y);
-        return o && U6Actor::u6_can_place(NULL,o,(uint16)x,(uint16)y,o->z);
+        // [U6 orig] 0x3525F: can_move_to with ds:17B4 = 0 (only the walks 0x29046 / 0x291E0 set it; plan 109i-42 §114-k)
+        return o && U6Actor::u6_can_place(NULL,o,(uint16)x,(uint16)y,o->z,false);
     }
     void hatch(int id)
     {
