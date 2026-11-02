@@ -7002,9 +7002,20 @@ bool U6ObjListBridge::object_can_move(U6ObjList::Mem &s, int a, int x, int y, in
     U6CanMoveTo::Mover mover = { a, (uint16)(s.objw[a]&0x3FF), (uint8)(s.objw[a]>>10),
                                 (int16_t)s.X(a), (int16_t)s.Y(a), U6Balloon::mover_status(s,a), (uint8)(s.qty[a]>>8) };
     bool result = U6Actor::u6_can_move_items(mover,leader,x,y,z,items,false,false,NULL,terrain);
-    for(int avoid = 0; avoid < 2; ++avoid) for(int swap = 0; swap < 2; ++swap)
-        if(U6Actor::u6_can_move_items(mover,leader,x,y,z,items,avoid != 0,swap != 0,NULL,terrain) != result)
-            { *fail = true; return false; } // these two original globals are not maintained by the live bridge
+    if(getenv("U6_OBJLIST_TRACE"))
+    {
+        std::string its; char b[48];
+        for(size_t i = 0; i < items.size(); ++i) { snprintf(b, sizeof(b), " %d:%x/%d", items[i].idx, items[i].obj_n, items[i].anchor); its += b; }
+        fprintf(stderr, "U6OBJLIST object can_move %d (%x) to %d,%d,%d terrain %d items%s: %d %d %d %d\n", a, mover.obj_n, x, y, z, terrain, its.c_str(),
+                (int)result, (int)U6Actor::u6_can_move_items(mover,leader,x,y,z,items,true,false,NULL,terrain),
+                (int)U6Actor::u6_can_move_items(mover,leader,x,y,z,items,false,true,NULL,terrain),
+                (int)U6Actor::u6_can_move_items(mover,leader,x,y,z,items,true,true,NULL,terrain));
+    }
+    // [U6 orig] ds:17B4 (avoid danger) is 0 here: only the walks 0x29046 / 0x291E0 set it and both clear it before they
+    // return (plan 109i-42 §114-k). ds:17B2 (party swap) is left by the last mover (0x29317 / 0x2E0FE leave 1, 0x291E0
+    // 0) and the live bridge does not keep it: refuse when it would change the answer (an object's status alias 0x80).
+    if(U6Actor::u6_can_move_items(mover,leader,x,y,z,items,false,true,NULL,terrain) != result)
+        { *fail = true; return false; }
     return result;
 }
 
