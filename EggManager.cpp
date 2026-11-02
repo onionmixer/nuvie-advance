@@ -295,6 +295,7 @@ struct NuvieEggHost : public U6EggHatch::Host
                     return;
             }
             a->move((uint16)(x & m), (uint16)(y & m), (uint8)z, ACTOR_FORCE_MOVE);
+            require_current(); // plan 109i-42 §114-h: the move's map damage / hazard Lua has returned
             return;
         }
         Obj *o = O(id);

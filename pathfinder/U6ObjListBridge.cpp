@@ -3120,6 +3120,7 @@ bool U6ObjListBridge::actor_sleep_look(Actor *actor, bool dismounted, int captur
             if(!ready) { stop("sleep: constructor slot ownership differs"); return false; }
             Actor *made=NULL;
             am->create_temp_actor(q.d,0,q.c,q.b,q.a,ACTOR_ALIGNMENT_NEUTRAL,8,&made);
+            if(!shadow || gen!=model_generation) return false; // §114-h: a cancelled constructor is not an allocation failure of a new model
             if(!made && shadow) { stop("sleep: original constructor allocation unexpectedly failed"); return false; }
             break;
         }
