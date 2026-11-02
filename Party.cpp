@@ -527,10 +527,15 @@ void Party::follow(sint8 rel_x, sint8 rel_y)
     if(leader <= -1)
         return;
 
+    bool u6 = game->get_game_type() == NUVIE_GAME_U6;
     if(is_in_combat_mode()) // just update everyone's combat mode
     {
-        for(int p=0; p<get_party_size();p++)
-            get_actor(p)->set_worktype(get_actor(p)->get_combat_mode());
+        // [U6 orig] not in U6: party_formation 0x26F03 writes no worktype (its only WT access is the WT == 1 test,
+        // 26F03:52); the combat worktypes come from 0x2B0B8 / 0x2B04E. Not made (plan 109i-42 ds2CC4 residual a):
+        // 0x2787E runs the formation in combat too, for WT 1 members only - nuvie runs none in combat.
+        if(!u6)
+            for(int p=0; p<get_party_size();p++)
+                get_actor(p)->set_worktype(get_actor(p)->get_combat_mode());
         return;
     }
 
@@ -549,7 +554,8 @@ void Party::follow(sint8 rel_x, sint8 rel_y)
         {
             if(member[p].actor->get_pathfinder())
                 pathfinder->end_seek(p);
-            get_actor(p)->set_worktype(0x01); // revert to normal worktype
+            // [U6 orig] no "revert to WT 1" here: 0x26F03 writes no worktype, so a charmed member keeps its own
+            // (the uncharmed ones are put back by the dispatcher head 0x2B04E)
         }
     }
     else
@@ -600,21 +606,16 @@ void Party::follow(sint8 rel_x, sint8 rel_y)
 }
 
 /* [U6 orig] The original never rearranges the party when the leader passes a turn (party_formation
- * is only called from player_move 0x2787E and party_teleport 0x185BE). Keep follow()'s bookkeeping
- * (combat worktypes, dead-member removal, worktype reset) without moving anyone. */
+ * is only called from player_move 0x2787E and party_teleport 0x185BE). Keep follow()'s dead-member removal
+ * without moving anyone. [U6 orig] no worktype writes either (plan 109i-42 ds2CC4 residual a): a pass leaves
+ * every worktype - a charmed member's, the combat entry's WT 2 - as it is. */
 void Party::u6_follow_idle()
 {
     sint8 leader = get_leader();
     if(leader <= -1)
         return;
     if(is_in_combat_mode())
-    {
-        for(int p=0; p<get_party_size();p++)
-            get_actor(p)->set_worktype(get_actor(p)->get_combat_mode());
         return;
-    }
-    for(uint32 p = (leader+1); p < num_in_party; p++)
-        get_actor(p)->set_worktype(0x01);
     for(int p=get_party_size()-1; p>=0;p--)
     {
         Actor *a = get_actor(p);
