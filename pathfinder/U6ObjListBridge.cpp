@@ -4749,11 +4749,11 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         g.cb = this;
         Actor *p = game->get_player()->get_actor();
         leader = p ? p->get_actor_num() : vs.roster[0];  // roster[ds:2C54]: the selected member
-        // ds:2C54 (aboard: party count), independent signed solo slot ds:2CC3; 2CC4 remains the existing WT projection.
+        // ds:2C54 (aboard: party count), independent signed solo slot ds:2CC3; ds:2CC4 = Party::u6_saved_wt (plan 109i-42 ds2CC4)
         g.d2c54 = vs.n;
         for(int i = 0; i < vs.n; i++) if(vs.roster[i] == leader) g.d2c54 = i;
         if(game->get_party()->is_in_vehicle()) g.d2c54 = vs.n;
-        g.d2cc3 = (uint8)game->get_player()->u6_solo_member(); g.d2cc4 = wt[vs.roster[0]];
+        g.d2cc3 = (uint8)game->get_player()->u6_solo_member(); g.d2cc4 = game->get_party()->u6_saved_worktype();
         fs.ol = mem; fs.tf1 = &tf[0]; fs.tf2 = &tf[0x800]; fs.base = &bt[0]; fs.move_flags = vs.move_flags;
         fs.status = mem->astat; fs.f17a3 = &f17a3; fs.f033c = &f033c; fs.cz = mem->level; fs.cb = this; fs.uninit = 0;
         face_ = new U6Facing::Facing(fs);
@@ -4802,6 +4802,9 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             // roster[0]'s square is nuvie's own (seq_update: the model's window and cache refresh with it); 0340 / 033B,
             // 0x16125(0) (the status pointer) and EBF3 are the engine's
             Game::get_game()->get_party()->u6_party_mode();
+            // plan 109i-42 ds2CC4: the model's 0x13B62 has made its ds:2CC4 already; nuvie's must give the same
+            if(Game::get_game()->get_party()->u6_saved_worktype() != (g.d2cc4 & 0xFF))
+                { hz_why = "0x13B62 inside the selected member's death: nuvie's ds:2CC4 differs from the model's"; fail = true; return; }
             if(!b->seq_update(s, mf_out, td_out, tc_out, k_out, g.cx, g.cy, g.cz, false))
                 fail = true;
             owner.require();
@@ -4820,6 +4823,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             ActorManager *am = Game::get_game()->get_actor_manager();
             for(int i = 0; i < 0x100; i++)
                 { Actor *a = am->get_actor((uint8)i); if(a) wt[i] = a->get_worktype(); }
+            g.d2cc4 = Game::get_game()->get_party()->u6_saved_worktype();   // and its ds:2CC4 (0x2B272)
         }
     }
     /* [U6 orig] plan 109i-42 §84: after 0x1890C returned into the walk, 0x183B2 / 0x29046 go on reading the globals the
@@ -4857,7 +4861,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             if(g.move_flags) g.move_flags[i] = a ? a->get_movement_flags() : 0;
         }
         g.cx = s->ctr_x; g.cy = s->ctr_y; g.cz = s->level;
-        g.d2c54 = 0; g.d2cc3 = 0xFF; g.d2cc4 = wt[g.roster[0]];
+        g.d2c54 = 0; g.d2cc3 = 0xFF; g.d2cc4 = party->u6_saved_worktype();   // 0x13B62 / 0x2B1AC wrote it (ds2CC4)
         g.f2c63 = game->get_clock()->get_timer(7); g.f2c66 = game->get_clock()->get_timer(10);
         fs.cz = s->level;
         b->hz_home.clear();
@@ -4905,6 +4909,11 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
                 { gr->hz_why = "the selected member died inside an update (0x13B62's 0x1838C nested: not translated)"; return; }
             if(U6Gather::level(g, g.roster[0]) != (g.cz & 0xFFFF))
                 { gr->hz_why = "the selected member died while roster[0] is off the run's level (0x13AE6(0)'s centre on another level: not supported)"; return; }
+            // [U6 orig] 0x2C4C6..: ds:2CC3 one down (above) comes before 0x13B62 - nuvie's own solo slot goes down only when
+            // its Party::remove_actor runs after this callback, so it is taken down here first (plan 109i-42 ds2CC4)
+            Player *pl = Game::get_game()->get_player();
+            if(pl->u6_solo_member() >= di)
+                pl->u6_remove_party_slot((uint8)di);
             gr->sel_update = true;
             U6Gather::party_mode(g);                     // WT, 2C54 = 0, the centre = roster[0], update(), 2CC3 = FF
             gr->sel_update = false;
@@ -5539,6 +5548,7 @@ try
     std::string why;
     GatherOut outs[16];
     uint8_t wt_out[16], mp_out[16];
+    uint8_t saved_wt_out = 0;                            // ds:2CC4 of the live run (plan 109i-42 ds2CC4)
     int any = 0, nout = 0;
     for(int pass = 0; pass < 2 && why.empty(); pass++)
     {
@@ -5597,6 +5607,7 @@ try
                 GatherOut go = { r, x->objw[r], vs.move_flags[r], x->astat[r] };
                 outs[i] = go; wt_out[i] = gr.g.wt[r]; mp_out[i] = gr.g.mpts[r];
             }
+            saved_wt_out = gr.g.d2cc4 & 0xFF;
         }
 
     }
@@ -5622,6 +5633,7 @@ try
         if(u6_objw_actor(a) != go.objw)
             { snprintf(b, sizeof(b), "rest: party member %d's word %x differs from the model's %x", go.a, u6_objw_actor(a), go.objw); stop(b); return -1; }
     }
+    Game::get_game()->get_party()->u6_set_saved_worktype(saved_wt_out);
     verify();
     return shadow ? any : -1;
 }
@@ -5960,6 +5972,7 @@ try
     std::string why;
     GatherOut outs[16];
     uint8_t wt_out[16], mp_out[16];
+    uint8_t saved_wt_out = 0;                            // ds:2CC4 of the live run (plan 109i-42 ds2CC4)
     for(int pass = 0; pass < 2 && why.empty(); pass++)
     {
         bool live = pass == 1;
@@ -6009,6 +6022,7 @@ try
                 GatherOut go = { r, x->objw[r], vs.move_flags[r], x->astat[r] };
                 outs[i] = go; wt_out[i] = gr.g.wt[r]; mp_out[i] = gr.g.mpts[r];
             }
+            saved_wt_out = gr.g.d2cc4 & 0xFF;
         }
 
     }
@@ -6044,6 +6058,7 @@ try
     // plan 109i-42 §49: set_actor wrote the old selected actor's worktype (1) and slot 0's (2) - the model's 0x13B62 stands
     for(int i = 0; i < nout; i++)
         am->get_actor((uint8)outs[i].a)->u6_set_worktype_byte(wt_out[i]);
+    party->u6_set_saved_worktype(saved_wt_out);           // [U6 orig] 0x185BE's 0x13B62 wrote ds:2CC4 (plan 109i-42 ds2CC4)
     if(dz == 0xFFFF)
     {
         // 185BE does not select again when slot 0 was already selected: retain raw global (133,160,FFFF), not (33,60,F).

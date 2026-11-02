@@ -165,6 +165,7 @@ class Party {
  void u6_set_in_vehicle_raw(bool value) { in_vehicle = value; } // plan 109i-42 §72: no music / combat side effects
  bool is_in_combat_mode() { return in_combat_mode; }
  uint8 u6_saved_worktype() const { return u6_saved_wt; }
+ void u6_set_saved_worktype(uint8 wt) { u6_saved_wt = wt; } // [U6 orig] ds:2CC4 from the shadow model's run (plan 109i-42 ds2CC4)
  Actor *get_slowest_actor(); // actor with lowest move count
 
  // Check specific actors
