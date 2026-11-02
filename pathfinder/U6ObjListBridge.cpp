@@ -3196,7 +3196,10 @@ int U6ObjListBridge::res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *
     U6CanMoveTo::Mover mv = { a, (uint16_t)(s.objw[a] & 0x3FF), (uint8_t)(s.objw[a] >> 10), (int16_t)s.X(a), (int16_t)s.Y(a), s.astat[a], 0 };
     // [U6 orig] 0x25DD5: the leader is ds:3533[ds:2C54] and 0x1890C has set 2C54 = 0xFF: the byte ds:3632, the low byte
     // of the actor word objw[0x75]
-    return U6Actor::u6_can_move_items(mv, leader >= 0 ? leader : (s.objw[0x75] & 0xFF), (uint16)x, (uint16)y, (uint16)z, items, true, false, NULL, terrain) ? 1 : 0;
+    // [U6 orig] ds:17B4 (avoid danger) is 0 for the resurrection's 0x22B02 and the dismount's 0x34C80: only the walks
+    // 0x29046 / 0x291E0 set it and both clear it before they return (plan 109i-42 §114-k). ds:17B2 (party swap) depends
+    // on the last mover; it stays 0 here - a raised party member (status 0x80) can differ from the original (limit).
+    return U6Actor::u6_can_move_items(mv, leader >= 0 ? leader : (s.objw[0x75] & 0xFF), (uint16)x, (uint16)y, (uint16)z, items, false, false, NULL, terrain) ? 1 : 0;
 }
 
 /* [U6 orig] plan 107c: can_move_to 0x25D7F for the gathering's walking - res_can_move with the gathering's movement
@@ -4125,8 +4128,9 @@ bool U6ObjListBridge::step_hazard(Actor *a)
 
 /* [U6 orig] 0x34C80 (plan 109i-19): the new horse is put on its square by 0x1B26F (0x34DCE), whose end 0x1B578 clears
  * its movement flag 8 and runs 0x12F9B - unless ds:06E6 is 0 (the resurrection's gathering, 0x18668 -> 0x183DB). Run
- * after horse_dismount_end. The square passed 0x25D7F with danger avoided, so a hazard here lies behind a breakthrough
- * record; inside another operation (a sleep or death dismount) such a hazard is not translated (typed stop). */
+ * after horse_dismount_end. The square passed 0x25D7F with ds:17B4 = 0 (danger not avoided, plan 109i-42 §114-k), so the
+ * square itself can be damaging; inside another operation (a sleep or death dismount) such a hazard is not translated
+ * (typed stop). */
 bool U6ObjListBridge::dismount_hazard(Actor *horse)
 {
     if(!shadow)
