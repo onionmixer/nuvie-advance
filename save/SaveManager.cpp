@@ -57,6 +57,7 @@
 
 SaveManager::SaveManager(Configuration *cfg)
 {
+ u6_startup = false; u6_keep = false;
  config = cfg;
  dialog = NULL;
  actor_manager = NULL;
@@ -133,6 +134,13 @@ SaveManager::~SaveManager()
 }
 
 bool SaveManager::load_save()
+{
+	// [U6 orig] the start load (plan 109i-42 ds2CC4 residual b); a nested load inside it is a restore (selftest_load)
+	struct Startup { bool &f, prev; Startup(bool &v) : f(v), prev(v) { f = true; } ~Startup() { f = prev; } } startup(u6_startup);
+	return load_save_startup();
+}
+
+bool SaveManager::load_save_startup()
 {
 	bool newsave = false;
 
@@ -255,6 +263,7 @@ bool SaveManager::selftest_save(int save_num)
 
 bool SaveManager::selftest_load(int save_num)
 {
+	struct Restore { bool &f, prev; Restore(bool &v) : f(v), prev(v) { f = false; } ~Restore() { f = prev; } } restore(u6_startup);
 	if(save_num < 0 || save_num > 999) return false;
 	char end_buf[8]; snprintf(end_buf,8,"%03d.sav",save_num);
 	std::string save_name="nuvie";

@@ -716,7 +716,7 @@ void Actor::delete_pathfinder()
     pathfinder = NULL;
 }
 
-void Actor::set_in_party(bool state)
+void Actor::set_in_party(bool state, bool keep_worktype)
 {
 	if(Game::get_game()->is_ethereal())
 		set_ethereal(state);
@@ -726,7 +726,8 @@ void Actor::set_in_party(bool state)
     {
 //        obj_n = base_obj_n; U6Actor::set_worktype
         can_move = true;
-        set_worktype(0x01); // U6_IN_PARTY
+        if(!keep_worktype)
+            set_worktype(0x01); // U6_IN_PARTY
         status_flags |= ACTOR_STATUS_IN_PARTY;
         if(!is_charmed())
             set_alignment(ACTOR_ALIGNMENT_GOOD);

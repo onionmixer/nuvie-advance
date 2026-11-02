@@ -55,6 +55,11 @@ class SaveManager : public GUI_CallBack
 
  SaveDialog *dialog;
 
+ // [U6 orig] plan 109i-42 ds2CC4 residual b: the start load (main 0x1190E) runs no party-mode reset 0x2B1AC when not
+ // in combat, the restore 0x149D7 does. u6_startup: the current load request is the start load (Game.cpp); u6_keep: the
+ // load being finished is an original-image start load (set by SaveGame::load_objlist for its load_game)
+ bool u6_startup, u6_keep;
+
  public:
 
  SaveManager(Configuration *cfg);
@@ -63,6 +68,7 @@ class SaveManager : public GUI_CallBack
  bool init();
 
  bool load_save();
+ bool load_save_startup();
  bool load_latest_save();
 
  void create_dialog();
@@ -73,6 +79,9 @@ class SaveManager : public GUI_CallBack
  bool quick_save(int save_num, bool load);
  bool selftest_save(int save_num); // plan 104 self-test (U6_SELFTEST): a quick save without the UI checks
  bool selftest_load(int save_num); // plan 109i-42 section 113: same production load path, without UI checks
+ bool u6_load_is_startup() const { return u6_startup; }
+ void u6_set_load_keeps_party(bool keep) { u6_keep = keep; }
+ bool u6_load_keeps_party() const { return u6_keep; }
 
  std::string get_new_savefilename();
  std::string get_savegame_directory() { return savedir; }

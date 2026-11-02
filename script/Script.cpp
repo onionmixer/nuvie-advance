@@ -230,6 +230,7 @@ static int nscript_config_get_language(lua_State *L);
 static int nscript_objlist_seek(lua_State *L);
 static int nscript_u6_test_save(lua_State *L);
 static int nscript_u6_test_load(lua_State *L);
+static int nscript_u6_load_keeps_party(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_full_redraw(lua_State *L);
 static int nscript_u6_gather_avatar_death(lua_State *L);
@@ -759,6 +760,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_test_save");
    lua_pushcfunction(L, nscript_u6_test_load);
    lua_setglobal(L, "u6_test_load");
+   lua_pushcfunction(L, nscript_u6_load_keeps_party);
+   lua_setglobal(L, "u6_load_keeps_party");
 
    lua_pushcfunction(L, nscript_u6_shadow_active);
    lua_setglobal(L, "u6_shadow_active");
@@ -3088,6 +3091,15 @@ static int nscript_u6_test_save(lua_State *L)
 	if(getenv("U6_SELFTEST") == NULL)
 		return 0;
 	lua_pushboolean(L, Game::get_game()->get_save_manager()->selftest_save((int)luaL_checkinteger(L, 1)));
+	return 1;
+}
+
+/* [U6 orig] plan 109i-42 ds2CC4 residual b: whether the load being finished is an original-image start load, which runs
+   no party-mode reset 0x2B1AC when not in combat (main 0x1190E); a restore (0x149D7) or a nuvie-format save resets */
+static int nscript_u6_load_keeps_party(lua_State *L)
+{
+	SaveManager *sm = Game::get_game()->get_save_manager();
+	lua_pushboolean(L, sm && sm->u6_load_keeps_party());
 	return 1;
 }
 

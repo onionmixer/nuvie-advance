@@ -404,7 +404,10 @@ function load_game()
 		g_avatar_died = true -- [U6 orig] plan 103c: a dead Avatar (saved before his resurrection) is raised at the next check
 	end
 	if party_is_in_combat_mode() == false then
-		party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (load 0x149D7:27, only when not in combat)
+		-- [U6 orig] the start load (main 0x1190E) runs no 0x2B1AC: an original-image start load keeps the saved worktypes, targets and ds:2CC4
+		if not u6_load_keeps_party() then
+			party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (load 0x149D7:27, only when not in combat)
+		end
 	else
 		party_u6_combat_entry() -- [U6 orig] combat entry 0x2B0B8 (start load 0x11F7C, restore 0x14A4F: in combat)
 	end

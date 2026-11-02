@@ -34,6 +34,7 @@
 #include "GUI.h"
 #include "Console.h"
 #include "SaveGame.h"
+#include "SaveManager.h"
 #include "U6ObjListBridge.h"
 #include "Configuration.h"
 #include "Game.h"
@@ -319,6 +320,8 @@ bool SaveGame::load_objlist()
   view_manager->reload();
 
   unsigned generation = bridge->generation();
+  if(game->get_save_manager())   // [U6 orig] ds2CC4 residual b: an original-image start load keeps the saved party state
+    game->get_save_manager()->u6_set_load_keeps_party(original && game->get_save_manager()->u6_load_is_startup());
   if(!game->get_script()->call_load_game(&objlist)) return false;
   if(bridge->generation() != generation) return true; // a nested load owns the new model and its suffix
   if(original && !bridge->active()) return true; // native image loaded; stop this suffix without starting another game

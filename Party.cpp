@@ -124,7 +124,9 @@ bool Party::load(NuvieIO *objlist)
   {
    actor_num = objlist->read1();
    member[i].actor = actor_manager->get_actor(actor_num);
-   member[i].actor->set_in_party(true);
+   // [U6 orig] an original-image load (0x14A6A) keeps the saved worktype bytes, without set_worktype's side effects
+   // (plan 109i-42 ds2CC4 residual b: the start load runs no 0x2B1AC to put them back); nuvie-format loads write WT 1
+   member[i].actor->set_in_party(true, game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->loading_original());
    //member[i].inactive = false; // false unless actor is asleep, or paralyzed (is_immobile)
   }
 

@@ -452,7 +452,7 @@ class Actor
  virtual bool can_be_moved();
  virtual bool can_be_passed(Actor *other);
  virtual void update();
- void set_in_party(bool state);
+ void set_in_party(bool state, bool keep_worktype = false); // keep_worktype: U6 original-image load (the saved WT byte stays)
  void set_pathfinder(ActorPathFinder *new_pf, Path *path_type=0);
  ActorPathFinder *get_pathfinder() { return(pathfinder); }
  void delete_pathfinder();
