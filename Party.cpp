@@ -551,7 +551,15 @@ void Party::follow(sint8 rel_x, sint8 rel_y, Actor *anchor)
         // [U6 orig] party_formation 0x26F03 after a successful player step: two passes of the
         // [U6 orig] original scoring algorithm (see PartyPathFinder::u6_follow); no seek mode, no bumping,
         // [U6 orig] movement points handled inside (subtract_movement_pts(5) per pass).
+        U6ObjListBridge *bridge = U6ObjListBridge::get();
+        unsigned generation = bridge->generation();
         pathfinder->u6_follow(false, true, true, anchor);
+        // plan 109i-42 §120: a reset inside the formation (a hazard's Lua) may have replaced the world - no suffix on it
+        if(bridge->generation() != generation)
+        {
+            defer_removing_dead_members = false;
+            return;
+        }
         for(uint32 p = anchor ? 0 : (leader+1); p < num_in_party; p++)
         {
             if(p == (uint32)leader)

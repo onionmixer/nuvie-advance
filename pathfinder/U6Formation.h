@@ -173,7 +173,10 @@ inline std::vector<Move> run(std::vector<Member> &members, uint8_t dir4, bool te
                 if(best >= 0)
                 {
                     int16_t nx = (int16_t)(m.x + DIR_DX[best]), ny = (int16_t)(m.y + DIR_DY[best]);
-                    if(env.apply_move(p, best, nx, ny))
+                    bool applied = env.apply_move(p, best, nx, ny);
+                    if(env.aborted())             // plan 109i-42 §120: nothing after a stop / reset inside the move
+                        return moves;
+                    if(applied)
                     {
                         m.x = nx; m.y = ny;
                         env.refresh(p, m);

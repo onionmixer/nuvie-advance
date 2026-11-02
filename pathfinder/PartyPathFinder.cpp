@@ -517,6 +517,12 @@ struct NuvieFormationEnv : public U6Formation::Env
     bool moved_any;
     bool abort = false;
     bool aborted() { return abort; }
+    // plan 109i-42 §120: a hazard's Lua inside a move (or the corpser escape) can stop or reset the bridge - the formation
+    // ends there (no facing, no movement points, no later member on a replaced world)
+    U6ObjListBridge *bridge = NULL;
+    unsigned gen0 = 0;
+    bool active0 = false;
+    bool lost() { return bridge->generation() != gen0 || (active0 && !bridge->active()); }
 
     bool can_move_to(int member, int16_t x, int16_t y)
     {
@@ -535,8 +541,13 @@ struct NuvieFormationEnv : public U6Formation::Env
         Actor *m = actors[member];
         bool moved = m->move(WRAPPED_COORD(nx, level), WRAPPED_COORD(ny, level), level,
                              ACTOR_IGNORE_MOVES | ACTOR_IGNORE_DANGER | ACTOR_IGNORE_OTHERS);
+        bridge->selftest_player_phase("formation-move-after");
+        if(lost())
+            { abort = true; return false; }
         if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
             static_cast<U6Actor *>(m)->u6_face((sint8)dir, true);
+        if(lost())
+            { abort = true; return false; }
         else if(moved)
             m->set_direction(U6Formation::DIR_DX[dir], U6Formation::DIR_DY[dir]);
         if(!moved)
@@ -555,6 +566,8 @@ struct NuvieFormationEnv : public U6Formation::Env
             return false;
         // plan 109i-34: a refused hit of the escape roll (actor_hit false) ends the formation here
         if(((U6Actor *)m)->get_corpser_flag() && corpser_checks && !script->call_actor_corpser_regurgitation(m))
+            { abort = true; return false; }
+        if(lost())
             { abort = true; return false; }
         if(!m->is_alive() || m->is_sleeping() || m->is_paralyzed() || ((U6Actor *)m)->get_corpser_flag())
             return false;
@@ -605,6 +618,9 @@ bool PartyPathFinder::u6_follow(bool teleport, bool deduct_mpts, bool corpser_ch
     env.map = Game::get_game()->get_game_map();
     env.script = Game::get_game()->get_script();
     env.moved_any = false;
+    env.bridge = U6ObjListBridge::get();
+    env.gen0 = env.bridge->generation();
+    env.active0 = env.bridge->active();
 
     std::vector<U6Formation::Member> members;
     U6Formation::Member lm = {(int16_t)ll.x, (int16_t)ll.y, leader->get_obj_n(), leader->get_frame_n(), true};

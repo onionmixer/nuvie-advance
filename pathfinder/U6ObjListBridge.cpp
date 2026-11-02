@@ -382,7 +382,8 @@ void U6ObjListBridge::selftest_player_phase(const char *phase)
         if(f) { fwrite(&bytes[0],1,bytes.size(),f); fclose(f); }
     }
     const char *fault=getenv("U6_PLAYER_FAULT");
-    bool boundary=!strcmp(phase,"update-after") || !strcmp(phase,"restore-after") || !strcmp(phase,"facing-hazard-after");
+    bool boundary=!strcmp(phase,"update-after") || !strcmp(phase,"restore-after") || !strcmp(phase,"facing-hazard-after")
+                  || !strcmp(phase,"formation-move-after");   // plan 109i-42 §120
     if(!fired && shadow && boundary && fault && std::string(fault)==std::string(phase)+":stop") {
         fired=true; fprintf(stderr,"U6PLAYER FAULT %s stop\n",phase); stop("selftest Player boundary stop");
     } else if(!fired && shadow && boundary && fault && std::string(fault)==std::string(phase)+":reset") {
