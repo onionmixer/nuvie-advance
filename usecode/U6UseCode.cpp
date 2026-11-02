@@ -3391,7 +3391,7 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
     obj_manager->add_obj(inflated,OBJ_ADD_TOP);
     bool placed = false;
     for(int i = 0; i < 3 && !placed; ++i) for(int j = 0; j < 3; ++j)
-        if((i != 0 || j != 0) && U6Actor::u6_can_place(NULL,inflated,spot.x+i-1,spot.y+j-1,spot.z))
+        if((i != 0 || j != 0) && U6Actor::u6_can_place(NULL,inflated,spot.x+i-1,spot.y+j-1,spot.z,false)) // ds:17B4 = 0 (§114-k)
         {
             obj_manager->moveto_map(inflated,MapCoord(spot.x+i-1,spot.y+j-1,spot.z));
             placed = true; break;
