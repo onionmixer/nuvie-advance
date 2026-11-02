@@ -2894,7 +2894,9 @@ void Event::u6_drop_target(const MapCoord *loc) {
     Obj *first = (!recs.empty() && recs[0].obj) ? recs[0].obj : NULL;
     bool support = u6_support_covering(game, recs);
     bool accepts = first && u6_container_accepts(first, s);
-    bool m = U6Actor::u6_can_place(NULL, s, x, y, o.z);
+    // [U6 orig] 0x30B6A: can_move_to with ds:17B4 = 0 (only the walks 0x29046 / 0x291E0 set it) - a damaging
+    // square is not refused (plan 109i-42 §114-k)
+    bool m = U6Actor::u6_can_place(NULL, s, x, y, o.z, false);
     ok = (m || support || accepts) && game->get_game_map()->u6_los_range_check(o.x, o.y, x, y, o.z, 8);
     u6_drop_l.from = o;
     u6_drop_l.req = MapCoord(x, y, o.z);
