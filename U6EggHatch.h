@@ -32,6 +32,9 @@ struct Host
     virtual void set_worktype(int id, int wt) = 0;                       // ds:3544 and ds:9E35
     virtual void set_direction_bits(int id, int d) = 0;                  // 4D4C low 3 bits
     virtual void double_stats(int id) = 0;                               // STR, DEX, INT << 1 (bytes)
+    // [U6 orig] the placement's 0x1B26F -> 0x12F9B -> 0x12CCD on swamp (tiles 2-5) looks for readied swamp boots with
+    // 0x19FA2(-1, 0x1C, actor): an actor with children rewrites the embryo iterator ds:06FB/06FD (plan 109i-42 §114-j)
+    virtual bool placement_iterator_lost(int id) = 0;
 };
 
 struct Context
@@ -133,6 +136,8 @@ inline bool hatch(Host &h, const Context &c, Egg &egg, bool &evil_spawned)
                         if(h.has_children(id)) iterator_lost = true;
                         h.destroy(id);                                  // the original goes on with the record anyway
                     }
+                    else if(id < 0x100 && h.placement_iterator_lost(id))
+                        iterator_lost = true;                           // 06FB = -1: this embryo's count still runs
                     if(t == 0x19D)
                     {
                         h.set_objw(id, h.objw(id) & 0x3FF);

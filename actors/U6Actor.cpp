@@ -1221,8 +1221,10 @@ bool u6_fill_query(U6CanMoveTo::Query &q, uint16 new_x, uint16 new_y, uint16 new
 
 /* [U6 orig] can_move_to 0x25D7F with any record as the mover, for the egg placement 0x2B2CC (U6EggHatch):
  * a hatched actor, or a hatched object (o, record >= 0x100: default type flags 0x6000). The original reads
- * the global 3F004 (avoid danger) left by whatever moved last; nuvie uses "avoid" (plan 28 §10.7). */
-bool U6Actor::u6_can_place(Actor *a, Obj *o, uint16 x, uint16 y, uint8 z)
+ * the global 3F004 (avoid danger) left by whatever moved last. The default keeps "avoid" (plan 28 §10.7) for the other
+ * callers; the egg placement passes the original's 0 - only the walks 0x29046 / 0x291E0 set 3F004 and both clear it
+ * before they return (plan 109i-42 §114-j). */
+bool U6Actor::u6_can_place(Actor *a, Obj *o, uint16 x, uint16 y, uint8 z, bool avoid_danger)
 {
  NuvieU6Tiles tiles;
  U6CanMoveTo::Query q;
@@ -1237,7 +1239,7 @@ bool U6Actor::u6_can_place(Actor *a, Obj *o, uint16 x, uint16 y, uint8 z)
    U6CanMoveTo::Mover m = { 0x7FFF, o->obj_n, o->frame_n, (int16_t)o->x, (int16_t)o->y, 0, o->quality };
    q.mover = m;
  }
- q.avoid_danger = true;
+ q.avoid_danger = avoid_danger;
  q.swap_ok = false;
  if(!u6_fill_query(q, x, y, z, a, o, true)) return false;
  return U6CanMoveTo::can_move_to(tiles, q).result != 0;

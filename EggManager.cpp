@@ -206,7 +206,7 @@ struct NuvieEggHost : public U6EggHatch::Host
     U6ObjListBridge *bridge; U6ObjListBridge::CallOwner owner; bool active;
     std::vector<Obj *> objs;
     NuvieEggHost(ActorManager *a, ObjManager *o, bool na) : am(a), om(o), no_actors(na),
-        bridge(U6ObjListBridge::get()), owner(bridge), active(bridge->active()) {}
+        bridge(U6ObjListBridge::get()), owner(bridge), active(bridge->active()), iterator_lost_id(-1) {}
     void require_current() { if(!owner.same() || (active && !bridge->active())) throw U6ObjListBridge::CallCancelled(owner); }
     Obj *O(int id) { return (id >= 0x100 && (size_t)(id - 0x100) < objs.size()) ? objs[id - 0x100] : NULL; }
     Actor *A(int id) { return (id >= 0 && id < 0x100) ? am->get_actor((uint8)id) : NULL; }
@@ -279,11 +279,15 @@ struct NuvieEggHost : public U6EggHatch::Host
     {
         int px, py, pz; position(id, px, py, pz);
         if(!A(id) && !O(id)) return false;
-        return U6Actor::u6_can_place(A(id), O(id), (uint16)x, (uint16)y, (uint8)pz);
+        // [U6 orig] ds:17B4 (avoid danger) is 0 here: only the walks 0x29046 / 0x291E0 set it, and both clear it before
+        // they return (plan 109i-42 §114-j; also 0 in the original memory image) - the placement does not avoid danger
+        return U6Actor::u6_can_place(A(id), O(id), (uint16)x, (uint16)y, (uint8)pz, false);
     }
+    int iterator_lost_id; // plan 109i-42 §114-j: the last relocation's 0x12F9B rewrote the embryo iterator
     void relocate(int z, int y, int x, int id)
     {
         int m = (z == 0) ? 0x3FF : 0xFF;
+        iterator_lost_id = -1;
         Actor *a = A(id);
         if(a)
         {
@@ -294,8 +298,13 @@ struct NuvieEggHost : public U6EggHatch::Host
                 if(!((dx == 0 || dy == 0) && (dx != 0 || dy != 0) && abs(dx) < 2 && abs(dy) < 2 && (dx8[f] != dx || dy8[f] != dy)))
                     return;
             }
-            a->move((uint16)(x & m), (uint16)(y & m), (uint8)z, ACTOR_FORCE_MOVE);
+            // decided on the destination before nuvie's move and its hazard Lua (12CCD looks for the boots first)
+            bool swamp = bridge->egg_place_swamp(id, z, y & m, x & m);
+            require_current(); // its unsupported case stops the shadow before anything moves
+            bool moved = a->move((uint16)(x & m), (uint16)(y & m), (uint8)z, ACTOR_FORCE_MOVE);
             require_current(); // plan 109i-42 §114-h: the move's map damage / hazard Lua has returned
+            if(swamp && moved && a->get_x() == (x & m) && a->get_y() == (y & m) && a->get_z() == z)
+                iterator_lost_id = id;
             return;
         }
         Obj *o = O(id);
@@ -340,6 +349,7 @@ struct NuvieEggHost : public U6EggHatch::Host
         a->set_u6_move_dir((sint8)(d & 7));
         static_cast<U6Actor *>(a)->u6_set_dir_state((uint8)((d & 7) / 2));
     }
+    bool placement_iterator_lost(int id) { bool lost = iterator_lost_id == id; iterator_lost_id = -1; return lost; }
     void double_stats(int id)
     {
         Actor *a = A(id);

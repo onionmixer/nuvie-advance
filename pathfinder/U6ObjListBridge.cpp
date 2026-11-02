@@ -4046,6 +4046,39 @@ int U6ObjListBridge::search_hazard(int a, int *rec, int *tile, int word)
     return 0;
 }
 
+/* [U6 orig] plan 109i-42 §114-j: the egg hatch's placement 0x2B2CC -> 0x1B26F -> 0x12F9B -> 0x12CCD, decided on the
+ * destination before nuvie's move (and its Lua): 0x12F9B's gates as search_hazard (type, type flag 0x100, level, the
+ * centre's 40x40 window; the relocation clears MF8), the terrain tile first (no record tile can be 2-5: basetile <= 5 only
+ * for type 0 and the unused types 691..1023); 0x12CCD skips status 0x10, and its swamp case (tiles 2-5) calls
+ * 0x19FA2(-1, 0x1C, a), which rewrites the embryo iterator ds:06FB/06FD when a has a first child (0x19D00's test) */
+bool U6ObjListBridge::egg_place_swamp(int a, int z, int y, int x)
+{
+    if(!shadow || a < 0 || a >= 0x100 || z != m->level)
+        return false;
+    int type = m->objw[a] & 0x3FF;
+    if(type == 0x1A7 || type == 0x19E || type == 0x19F || type == 0x19C)
+        return false;
+    int ti = U6CanMoveTo::type_index((uint16_t)type);
+    if(ti >= 0 && (U6CanMoveTo::type_flags(ti) & 0x100))
+        return false;
+    uint16 cx, cy;
+    Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
+    int mask = m->level == 0 ? 0x3FF : 0xFF;
+    if(((x - ((cx - 0x10) & 0x3F8)) & mask) >= 0x28 || ((y - ((cy - 0x10) & 0x3F8)) & mask) >= 0x28)
+        return false;
+    int tt = terrain_tile(*m, z, y, x);
+    if(tt < 2 || tt > 5 || !(tf[tt] & 8) || (m->astat[a] & 0x10))
+        return false;
+    int c = m->first_child(a);
+    if(c < 0)
+        return false;                                     // 0x19FA2 returns at once, the iterator stays
+    // readied swamp boots: 0x19EF7 leaves 06FB after them and 0x366B0 goes on with a's remaining children as embryos
+    for(int r = c; r >= 0 && (m->flags[r] & 0x18); r = m->nxt[r])
+        if((m->flags[r] & 0x18) == 0x18 && m->parent(r) == a && (m->objw[r] & 0x3FF) == 0x1C)
+            { stop("egg: a placed monster wears swamp boots on swamp (the original hatches its remaining children; not translated)"); return false; }
+    return true;
+}
+
 /* [U6 orig] 0x13108 / 0x12CCD (plans 109i-11 / 109i-13): the record 0x12F9B picked is shown (flags &= 0xFD - an actor's
  * object flags too, the original does not tell them apart), then the tile's effect on a. False: refused / stopped. */
 bool U6ObjListBridge::hazard_apply(Actor *a, int k, int rec, int tile)
