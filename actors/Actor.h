@@ -491,7 +491,7 @@ class Actor
  const CombatType *inventory_get_readied_object_combat_type(uint8 location);
  bool inventory_add_object(Obj *obj, Obj *container = 0, bool stack=true);
  bool inventory_add_object_nostack(Obj *obj, Obj *container = 0) { return inventory_add_object(obj, container, false); }
- void inventory_del_all_objs();
+ void inventory_del_all_objs(bool run_usecode = true);
  bool inventory_remove_obj(Obj *obj, bool run_usecode = true);
  Obj *inventory_new_object(uint16 obj_n, uint32 qty, uint8 quality = 0);
  uint32 inventory_del_object(uint16 obj_n, uint32 qty, uint8 quality);

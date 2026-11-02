@@ -1026,7 +1026,7 @@ uint32 Actor::inventory_del_object(uint16 obj_n, uint32 qty, uint8 quality)
  return(deleted);
 }
 
-void Actor::inventory_del_all_objs()
+void Actor::inventory_del_all_objs(bool run_usecode)
 {
    U6LList *inventory = get_inventory_list();
    if(!inventory)
@@ -1037,7 +1037,7 @@ void Actor::inventory_del_all_objs()
    {
       Obj *obj = (Obj *)link->data;
       link = link->next;
-      inventory_remove_obj(obj);
+      inventory_remove_obj(obj, run_usecode);
       delete_obj(obj);
    }
    

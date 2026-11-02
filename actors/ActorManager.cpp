@@ -989,7 +989,10 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
        { if(bridge->active()) bridge->stop("temporary actor slot reused during construction"); return false; }
      return true;
    };
-   actor->inventory_del_all_objs(); //We need to do this because the original game doesn't unset inventory flag when temp actors die.
+   actor->inventory_del_all_objs(!u6); //We need to do this because the original game doesn't unset inventory flag when temp actors die.
+   // [U6 orig] the constructor 0x363E9 / 0x1AA00 rewrites the free record's flags / position / word and never runs an
+   // unready handler or the 0x37940 fade on what the reused record still had - so no unready usecode here (plan 109i-42
+   // §114-g: a readied storm cloak's AsyncEffect would pump the game while this loop holds the next inventory link)
    if(!valid()) return cancel();
      
    actor->base_obj_n = obj_n;
