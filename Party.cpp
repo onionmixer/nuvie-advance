@@ -530,14 +530,12 @@ void Party::follow(sint8 rel_x, sint8 rel_y)
         return;
 
     bool u6 = game->get_game_type() == NUVIE_GAME_U6;
-    if(is_in_combat_mode()) // just update everyone's combat mode
+    // [U6 orig] not in U6: 0x2787E runs party_formation 0x26F03 in combat too (no combat test; only WT 1 members take
+    // part, 26F03:50-52) and it writes no worktype - the combat worktypes come from 0x2B0B8 / 0x2B04E (plan 109i-42 ds2CC4)
+    if(!u6 && is_in_combat_mode()) // just update everyone's combat mode
     {
-        // [U6 orig] not in U6: party_formation 0x26F03 writes no worktype (its only WT access is the WT == 1 test,
-        // 26F03:52); the combat worktypes come from 0x2B0B8 / 0x2B04E. Not made (plan 109i-42 ds2CC4 residual a):
-        // 0x2787E runs the formation in combat too, for WT 1 members only - nuvie runs none in combat.
-        if(!u6)
-            for(int p=0; p<get_party_size();p++)
-                get_actor(p)->set_worktype(get_actor(p)->get_combat_mode());
+        for(int p=0; p<get_party_size();p++)
+            get_actor(p)->set_worktype(get_actor(p)->get_combat_mode());
         return;
     }
 
