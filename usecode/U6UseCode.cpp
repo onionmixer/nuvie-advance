@@ -1855,7 +1855,8 @@ bool U6UseCode::use_orb(Obj *obj, UseCodeEvent ev)
 		Obj *gate = new_obj(OBJ_U6_RED_GATE,1,0,0,z);
 		gate->qty = 0; gate->quality = U6Orb::selector(cx,cy,x,y) & 0xFF;
 		gate->status = OBJ_STATUS_TEMPORARY;
-		if(U6Actor::u6_can_place(NULL,gate,x,y,z)
+		// [U6 orig] 0x34E19: can_move_to with ds:17B4 = 0 (only the walks 0x29046 / 0x291E0 set it; plan 109i-42 §114-k)
+		if(U6Actor::u6_can_place(NULL,gate,x,y,z,false)
 		   && !obj_manager->get_obj_of_type_from_location(0x12D,x,y,z)
 		   && !obj_manager->get_obj_of_type_from_location(0x12E,x,y,z))
 		{
