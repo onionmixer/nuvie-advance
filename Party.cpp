@@ -61,6 +61,7 @@ Party::Party(Configuration *cfg)
  autowalk = false;
  in_vehicle = false;
  in_combat_mode = false;
+ u6_saved_wt = 0;
  lightsources = 0;
 
  memset(&member, 0, sizeof member );
@@ -129,6 +130,11 @@ bool Party::load(NuvieIO *objlist)
 
  objlist->seek(OBJLIST_OFFSET_U6_COMBAT_MODE); // combat mode flag. NOTE! this offset is probably U6 specifix FIXME
  in_combat_mode = (bool)objlist->read1();
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+   {
+    objlist->seek(OBJLIST_OFFSET_U6_SAVED_WORKTYPE); // [U6 orig] ds:2CC4 (0x14A6A); load 0x149D7 rewrites it at once (0x2B1AC / 0x2B0B8)
+    u6_saved_wt = objlist->read1();
+   }
 
  MapCoord leader_loc = get_leader_location(); // previous leader location
  prev_leader_x = leader_loc.x;
@@ -181,6 +187,11 @@ bool Party::save(NuvieIO *objlist)
 
  objlist->seek(OBJLIST_OFFSET_U6_COMBAT_MODE); // combat mode flag. NOTE! this offset is probably U6 specifix FIXME
  objlist->write1((uint8)in_combat_mode);
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+   {
+    objlist->seek(OBJLIST_OFFSET_U6_SAVED_WORKTYPE); // [U6 orig] ds:2CC4 (0x14EDF)
+    objlist->write1(u6_saved_wt);
+   }
 
  return true;
 }
@@ -690,7 +701,7 @@ bool Party::u6_rest_room(MapCoord &loc)
 /* [U6 orig] 0x13B62 (plan 109i-20): roster[0] becomes the controlled actor (WT 2), every member after it that is not
  * charmed (record flags & 4, 0x13BC6) follows (WT 1), the solo slot ds:2CC3 is given up and 0x13AE6(0) selects slot 0.
  * The combat flag is left as it is (0x29BDA -> 0x2B04E puts the combat worktypes back). Not made: the saved
- * worktype ds:2CC4 (nuvie keeps none) and 0x16125's status redraw. */
+ * worktype ds:2CC4 (Party::u6_saved_wt; its 0x13B62 restore / snapshot are not made here yet) and 0x16125's status redraw. */
 void Party::u6_party_mode()
 {
 	Player *player = game->get_player();
@@ -803,7 +814,10 @@ void Party::u6_party_mode_reset()
 	int solo = player->u6_solo_member();
 	Actor *designated = party_mode ? get_actor(0) : get_actor(solo);
 	if(designated)
+	{
+		u6_saved_wt = designated->get_worktype();                  // [U6 orig] 0x2B272: ds:2CC4 = its worktype after the loop
 		designated->set_worktype(ACTOR_WT_PLAYER);
+	}
 }
 
 // Returns true if anyone in the party has a matching object.

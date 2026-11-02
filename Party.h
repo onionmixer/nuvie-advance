@@ -107,6 +107,7 @@ class Party {
  bool autowalk; // party is automatically walking to a destination
  bool in_vehicle; //Party is in a vehicle.
  bool in_combat_mode;
+ uint8 u6_saved_wt; // [U6 orig] ds:2CC4: the designated member's worktype before 0x2B1AC / 0x13B62 / the solo key / 0x2B0B8 made it 2
 
  bool defer_removing_dead_members;
 
@@ -160,6 +161,7 @@ class Party {
  bool is_in_vehicle() { return in_vehicle; }
  void u6_set_in_vehicle_raw(bool value) { in_vehicle = value; } // plan 109i-42 §72: no music / combat side effects
  bool is_in_combat_mode() { return in_combat_mode; }
+ uint8 u6_saved_worktype() const { return u6_saved_wt; }
  Actor *get_slowest_actor(); // actor with lowest move count
 
  // Check specific actors

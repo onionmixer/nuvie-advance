@@ -65,6 +65,8 @@
 
 #define OBJLIST_OFFSET_U6_COMBAT_MODE  0x1c69
 #define OBJLIST_OFFSET_U6_SOLO_MODE    0x1c6a
+// [U6 orig] ds:2CC4, the saved worktype of the designated member (2C4A..2CCB block, 0x14A6A / 0x14EDF; plan 109i-42 ds2CC4)
+#define OBJLIST_OFFSET_U6_SAVED_WORKTYPE 0x1c6b
 #define OBJLIST_OFFSET_U6_COMMAND_BAR  0x1c6c
 #define OBJLIST_OFFSET_U6_GENDER       0x1c71
 
