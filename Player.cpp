@@ -716,9 +716,12 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 			if(!u6_step_intact()) return;
 		}
 		U6ObjListBridge::get()->selftest_player_phase("formation-before");
-		if(party_mode && party->is_leader(actor)) // lead party
+		// [U6 orig] 0x2787E always ends with party_formation 0x26F03 anchored on the actor that stepped (roster[2C54]),
+		// in party and solo mode alike (only WT 1 members take part); not aboard (0x26F03: 2C54 != 8E50)
+		bool u6_form = game_type == NUVIE_GAME_U6 && actor->id_n != 0 && !party->is_in_vehicle() && party->contains_actor(actor);
+		if(u6_form || (game_type != NUVIE_GAME_U6 && party_mode && party->is_leader(actor))) // lead party
 		{
-			party->follow(rel_x, rel_y);
+			party->follow(rel_x, rel_y, u6_form ? actor : NULL);
 			if(!u6_step_intact()) return;
 		}
 		else if(actor->id_n == 0 && game_type != NUVIE_GAME_MD) // using vehicle; drag party along

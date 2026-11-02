@@ -123,7 +123,7 @@ class Party {
  virtual bool save(NuvieIO *objlist);
 
  // Basic methods
- void follow(sint8 rel_x, sint8 rel_y); // follow in direction leader moved
+ void follow(sint8 rel_x, sint8 rel_y, Actor *anchor = NULL); // follow in direction leader moved (U6: anchor = the actor that stepped)
  void u6_follow_idle(); // U6: the bookkeeping part of follow() without any movement (pass turn)
  void u6_formation_after_teleport(); // U6: original 0x185BE - formation x5 (teleport mode), mpts = dex
  bool u6_formation_step(bool teleport); // U6: one formation update without movement-point cost

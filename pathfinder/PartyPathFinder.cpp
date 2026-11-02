@@ -577,9 +577,10 @@ struct NuvieFormationEnv : public U6Formation::Env
  * a corpser. (The original also runs the corpser escape roll here, 0x26D19; nuvie does that in
  * actor.lua when time advances.) Movement points: the move itself is free (mpts restored), then
  * subtract_movement_pts(5) per pass (actor.lua keeps the horse / timer modifiers). */
-bool PartyPathFinder::u6_follow(bool teleport, bool deduct_mpts, bool corpser_checks)
+bool PartyPathFinder::u6_follow(bool teleport, bool deduct_mpts, bool corpser_checks, Actor *anchor)
 {
-    sint8 leader_num = get_leader();
+    // [U6 orig] 0x2787E passes the actor that stepped (roster[2C54], 2787E:123) as 0x26F03's anchor; other callers the leader
+    sint8 leader_num = anchor ? party->get_member_num(anchor) : get_leader();
     u6_follow_refused = false;
     if(leader_num < 0)
         return false;

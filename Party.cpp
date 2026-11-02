@@ -518,14 +518,14 @@ MapCoord Party::get_formation_coords(uint8 m)
 
 /* Update the actual locations of the party actors on the map, so that they are
  * in the proper formation. */
-void Party::follow(sint8 rel_x, sint8 rel_y)
+void Party::follow(sint8 rel_x, sint8 rel_y, Actor *anchor)
 {
 #if _MSC_VER >= 1300
 	bool *try_again = (bool*)alloca( sizeof(bool) * get_party_max() );
 #else
     bool try_again[get_party_max()]; // true if a member needs to try first pass again
 #endif
-    sint8 leader = get_leader();
+    sint8 leader = anchor ? get_member_num(anchor) : get_leader();
     if(leader <= -1)
         return;
 
@@ -549,9 +549,11 @@ void Party::follow(sint8 rel_x, sint8 rel_y)
         // [U6 orig] party_formation 0x26F03 after a successful player step: two passes of the
         // [U6 orig] original scoring algorithm (see PartyPathFinder::u6_follow); no seek mode, no bumping,
         // [U6 orig] movement points handled inside (subtract_movement_pts(5) per pass).
-        pathfinder->u6_follow(false, true);
-        for(uint32 p = (leader+1); p < num_in_party; p++)
+        pathfinder->u6_follow(false, true, true, anchor);
+        for(uint32 p = anchor ? 0 : (leader+1); p < num_in_party; p++)
         {
+            if(p == (uint32)leader)
+                continue;
             if(member[p].actor->get_pathfinder())
                 pathfinder->end_seek(p);
             // [U6 orig] no "revert to WT 1" here: 0x26F03 writes no worktype, so a charmed member keeps its own
