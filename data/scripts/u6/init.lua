@@ -405,6 +405,8 @@ function load_game()
 	end
 	if party_is_in_combat_mode() == false then
 		party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (load 0x149D7:27, only when not in combat)
+	else
+		party_u6_combat_entry() -- [U6 orig] combat entry 0x2B0B8 (start load 0x11F7C, restore 0x14A4F: in combat)
 	end
 end
 

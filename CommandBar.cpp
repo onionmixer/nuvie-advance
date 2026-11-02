@@ -432,7 +432,9 @@ void CommandBar::set_combat_mode(bool mode)
     }
 
     //FIXME this probably should be moved else where. I think this was added to get party to fight first. It may not be needed now.
-    if (combat_mode) // make sure party attacks
+    // [U6 orig] not in U6: the original's combat worktypes come from 0x2B0B8 (Party::u6_combat_entry), which keeps
+    // charmed members' and writes the designated member's WT 2; this follow() would overwrite them (plan 109i-42 ds2CC4)
+    if (combat_mode && game->get_game_type() != NUVIE_GAME_U6) // make sure party attacks
     {
         Player *player = game->get_player();
         Party *party = player->get_party();

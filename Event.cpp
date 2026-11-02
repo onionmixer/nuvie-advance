@@ -4220,7 +4220,9 @@ bool Event::toggle_combat() {
     // (ds:2C54) and the centre; the command's end 0x145FD runs actor_update_all, whose fix-up 0x2A8DA (0x2AB83)
     // brings control back to roster slot 0 when that one is fit (plan 109i-41a-1b-2)
     party->u6_party_mode_reset();
-  } else
+  } else if(u6 && combat_mode)
+    party->u6_combat_entry(); // [U6 orig] "Begin combat!" (0x22E) then 0x2B0B8 (0x141D9)
+  else
     party->set_in_combat_mode(combat_mode);
 
   if (party->is_in_combat_mode() == combat_mode) {

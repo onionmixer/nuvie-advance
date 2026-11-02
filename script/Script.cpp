@@ -292,6 +292,7 @@ static int nscript_party_set_combat_mode(lua_State *L);
 static int nscript_party_mode_reset(lua_State *L);
 static int nscript_party_set_party_mode(lua_State *L);
 static int nscript_party_u6_party_mode(lua_State *L);
+static int nscript_party_u6_combat_entry(lua_State *L);
 static int nscript_party_u6_control_fixup(lua_State *L);
 static int nscript_party_move(lua_State *L);
 static int nscript_party_use_entrance(lua_State *L);
@@ -1089,6 +1090,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_party_u6_party_mode);
    lua_setglobal(L, "party_u6_party_mode");
+
+   lua_pushcfunction(L, nscript_party_u6_combat_entry);
+   lua_setglobal(L, "party_u6_combat_entry");
 
    lua_pushcfunction(L, nscript_party_u6_control_fixup);
    lua_setglobal(L, "party_u6_control_fixup");
@@ -4858,6 +4862,17 @@ U6: the original party mode 0x13B62 (roster 0 controlled, uncharmed members foll
 static int nscript_party_u6_party_mode(lua_State *L)
 {
 	Game::get_game()->get_party()->u6_party_mode();
+	return 0;
+}
+
+/***
+U6: the original combat entry 0x2B0B8 (combat worktypes, no targets, the designated member WT 2, ds:2CC4)
+@function party_u6_combat_entry
+@within party
+ */
+static int nscript_party_u6_combat_entry(lua_State *L)
+{
+	Game::get_game()->get_party()->u6_combat_entry();
 	return 0;
 }
 

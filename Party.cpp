@@ -986,6 +986,44 @@ void Party::set_in_combat_mode(bool value)
   }
 }
 
+/* [U6 orig] the combat entry 0x2B0B8 (plan 109i-42 ds2CC4 slice 3), from the 'C' command (0x141D9) and from the start
+ * load (0x11F7C) / restore (0x14A4F) when the combat flag is set: ds:2CC2 = 1; every member that is not charmed gets its
+ * combat mode (ds:9E35) as worktype, every member's combat target byte (ds:342F) = its own actor number (no target);
+ * the designated slot - the solo slot ds:2CC3, in party mode the first member without status & 0x16 or the corpser
+ * flag (charm is not tested) - has its worktype saved in ds:2CC4 and becomes WT 2. Plain byte writes. Not made: when
+ * every member is unfit the original reads roster byte n (ds:3533 + n) and writes that actor's WT; nuvie writes none.
+ * The selection (ds:2C54) is not changed. Then the window / combat music (0x36E2:091A(7)): nuvie's update_music and
+ * the command bar icon. */
+void Party::u6_combat_entry()
+{
+	in_combat_mode = true;
+	actor_manager->set_combat_movement(true);
+	for(int p = 0; p < num_in_party; p++)
+	{
+		Actor *a = member[p].actor;
+		if(!a->is_charmed())
+			a->u6_set_worktype_byte(a->get_combat_mode());
+		a->set_combat_target(a->get_actor_num());
+	}
+	sint8 solo = game->get_player()->u6_solo_member();
+	int slot = solo;
+	if(solo < 0)
+		for(slot = 0; slot < num_in_party; slot++)
+		{
+			Actor *a = member[slot].actor;
+			if(!(a->u6_status_byte() & 0x16) && !(a->get_movement_flags() & 0x10))
+				break;
+		}
+	if(slot < num_in_party)
+	{
+		u6_saved_wt = member[slot].actor->get_worktype();                // 0x2B15A
+		member[slot].actor->u6_set_worktype_byte(ACTOR_WT_PLAYER);
+	}
+	update_music();
+	if(game->get_command_bar() != NULL)
+		game->get_command_bar()->set_combat_mode(true);
+}
+
 void Party::update_music()
 {
  SoundManager *s = Game::get_game()->get_sound_manager();
