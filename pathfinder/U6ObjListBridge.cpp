@@ -5196,9 +5196,10 @@ try
     lg.fresh = true; lg.hazard_gather = true;
     lg.mf_out = mf0; lg.td_out = td0; lg.tc_out = tc0; lg.k_out = k0;
     // [U6 orig] plan 109i-42 §115: the selected Avatar's death in this walk raises it inside the hit (0x2C559 0x2A8DA ->
-    // 0x2A86A -> 0x1890C, §78); the walk then goes on to the castle centre and 0x273CB puts record 0 there. Ships, skiffs
-    // and rafts only (use_boat places actor 0 on record 0's square; the balloon's caller does not: it keeps the stop)
-    if(vehicle->obj_n == OBJ_U6_SHIP || vehicle->obj_n == OBJ_U6_SKIFF || vehicle->obj_n == OBJ_U6_RAFT)
+    // 0x2A86A -> 0x1890C, §78); the walk then goes on to the castle centre and 0x273CB puts record 0 there. Ships, skiffs,
+    // rafts and inflated balloons (use_boat / use_balloon place actor 0 on record 0's square)
+    if(vehicle->obj_n == OBJ_U6_SHIP || vehicle->obj_n == OBJ_U6_SKIFF || vehicle->obj_n == OBJ_U6_RAFT
+       || vehicle->obj_n == OBJ_U6_INFLATED_BALLOON)        // §118: use_balloon places actor 0 on record 0 too
     {
         lg.allow_avatar = true;
         lg.keep_rec = r; lg.keep_obj = vehicle; lg.keep_w = m->objw[r]; lg.keep_x = m->X(r); lg.keep_y = m->Y(r); lg.keep_z = m->Z(r);

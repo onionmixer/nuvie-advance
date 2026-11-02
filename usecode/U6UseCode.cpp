@@ -3453,6 +3453,13 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
  if(original_active && !translated) return true;
  if(!original_active && !u6_vehicle_cargo(obj,MapCoord(obj->x,obj->y,obj->z),true)) return true;
  balloon_actor->init_from_obj(obj, ACTOR_CHANGE_BASE_OBJ_N);
+ // [U6 orig] 0x273CB: record 0 goes to the centre - the castle's when the selected Avatar was raised inside the
+ // gathering (plan 109i-42 §118, as use_boat)
+ {
+  int vx, vy, vz;
+  if(original_active && U6ObjListBridge::get()->vehicle_record0(vx, vy, vz) && (vx != obj->x || vy != obj->y || vz != obj->z))
+    balloon_actor->u6_place((uint16)vx, (uint16)vy, (uint8)vz);
+ }
  u6_board_vehicle_stats(balloon_actor, obj, !reset_first);
  balloon_actor->show(); // Swift!
  obj_manager->remove_obj_from_map(obj);
