@@ -4718,11 +4718,16 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     bool sel_update;                                    // plan 109i-42 §75: update() is 0x13B62's 0x13AE6(0) inside a death
     bool allow_avatar, avatar_path;                     // plan 109i-42 §84: the selected Avatar's death may resurrect inside
     U6Vehicle::State *vsp;                              // the vehicle state whose roster copy follows g's (plan 109i-42 §68)
+    // plan 109i-42 §115: the boarding's vehicle record r, which 0x2722E reads and deletes after the walk - a resurrection
+    // inside the walk must leave it the same object (keep_rec < 0: no such record)
+    int keep_rec, keep_w, keep_x, keep_y, keep_z;
+    Obj *keep_obj;
     uint32_t lcg;
     std::string hz_why;
     GatherRun() : owner(U6ObjListBridge::get()), b(0), s(0), draws(0), at(0), replay(false), fail(false), damage(false), blocks(false), native_update(false), reset(false), copy(false),
                   mf_out(0), td_out(0), tc_out(0), k_out(0), leader(0), last_danger(false), f17a3(0),
-                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), sel_update(false), allow_avatar(false), avatar_path(false), vsp(0), lcg(0x10942) {}
+                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), sel_update(false), allow_avatar(false), avatar_path(false), vsp(0),
+                  keep_rec(-1), keep_w(0), keep_x(0), keep_y(0), keep_z(0), keep_obj(0), lcg(0x10942) {}
     ~GatherRun() { delete face_; }
     void setup(U6ObjListBridge *br, U6ObjList::Mem *mem, U6Vehicle::State &vs, const std::vector<uint8> &tf,
                const std::vector<uint16> &bt, std::vector<int> *d, bool rep_)
@@ -4831,6 +4836,21 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
      * points, DEX, saved words and movement flags (the array's contents: g / fs / the vehicle state share it), the centre
      * and level (0x18668's destination), 2C54 = 0 / 2CC3 = FF (0x13B62), the timers. The round, the slot index, the walk's
      * own locals, 17B2 / 17B4 and the accumulated errors stay. */
+    /* [U6 orig] plan 109i-42 §115: 0x18668(0)'s 0x1838C inside the resurrection moves the window (0x1C636): an outgoing
+     * block's temporary objects are cleaned (0x1AE6A), its map records go back to the free chain (0x1BD48) and the castle's
+     * blocks may reuse them. 0x2722E then copies objw[r] into record 0 and deletes r (0x2735C..0x27421) - translated only
+     * while r is still the vehicle (bound both ways, not destroyed by nuvie, the same word and square); otherwise the
+     * boarding's tail is skipped (undefined: U6Vehicle::board returns before r) and the run stops */
+    bool kept_record_same()
+    {
+        if(keep_rec < 0)
+            return true;
+        b->bind_pending();
+        if(!keep_obj || b->bound_destroyed(keep_obj) || b->obj_record(keep_obj) != keep_rec || b->record_obj(keep_rec) != keep_obj)
+            return false;
+        return (s->flags[keep_rec] & 0x18) == 0 && s->objw[keep_rec] == keep_w && s->X(keep_rec) == keep_x
+               && s->Y(keep_rec) == keep_y && s->Z(keep_rec) == keep_z;
+    }
     void resync_after_resurrection()
     {
         Game *game = Game::get_game();
@@ -4984,6 +5004,11 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
                 gr->hz_why = "the selected Avatar's death in the walk: the resurrection 0x1890C inside it was refused";
             if(gr->hz_why.empty())
                 gr->resync_after_resurrection();
+            if(gr->hz_why.empty() && !gr->kept_record_same())
+            {
+                gr->hz_why = "the selected Avatar's resurrection in the boarding walk: the vehicle record left the window or was deleted / reused (0x2722E then deletes another record: not translated)";
+                gr->g.undefined = true;
+            }
         }
         if(!gr->hz_why.empty())
             { gr->fail = true; return; }
@@ -5163,6 +5188,14 @@ try
     // plan 109i-42 §59: the live gathering draws in place and runs 0x1B578's hazards where they happen
     lg.fresh = true; lg.hazard_gather = true;
     lg.mf_out = mf0; lg.td_out = td0; lg.tc_out = tc0; lg.k_out = k0;
+    // [U6 orig] plan 109i-42 §115: the selected Avatar's death in this walk raises it inside the hit (0x2C559 0x2A8DA ->
+    // 0x2A86A -> 0x1890C, §78); the walk then goes on to the castle centre and 0x273CB puts record 0 there. Ships, skiffs
+    // and rafts only (use_boat places actor 0 on record 0's square; the balloon's caller does not: it keeps the stop)
+    if(vehicle->obj_n == OBJ_U6_SHIP || vehicle->obj_n == OBJ_U6_SKIFF || vehicle->obj_n == OBJ_U6_RAFT)
+    {
+        lg.allow_avatar = true;
+        lg.keep_rec = r; lg.keep_obj = vehicle; lg.keep_w = m->objw[r]; lg.keep_x = m->X(r); lg.keep_y = m->Y(r); lg.keep_z = m->Z(r);
+    }
     GatherScope scope(this, m, true);
     m->move_flags = s.move_flags; m->tile_damage = GatherRun::tile_damage; m->tile_damage_ctx = &lg; m->dat06e6 = 1;
     U6Vehicle::board(s, r);

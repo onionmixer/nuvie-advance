@@ -467,6 +467,10 @@ public:
     U6ObjList::Mem &model() { return *m; }
     Obj *record_obj(int r) { return (r >= 0x100 && r < U6ObjList::N) ? rec_obj[r] : NULL; }
     int obj_record(Obj *o) { std::map<Obj *, int>::iterator it = obj_rec.find(o); return it == obj_rec.end() ? -1 : it->second; }
+    // plan 109i-42 §115: the model's pending events bound now (a nested teleport's written-out / deleted records), and
+    // whether nuvie destroyed a bound object (its binding stays until the model's own delete)
+    void bind_pending() { bind_events(); }
+    bool bound_destroyed(Obj *o) const { return destroyed_bound.count(o) != 0; }
     bool inventory_weight_readied(Obj *obj); // 1D998/1DA30 use original flags, including records without native slots
 
 private:
