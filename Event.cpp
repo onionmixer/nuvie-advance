@@ -1722,10 +1722,10 @@ bool Event::u6_objs_support_at(uint16 x, uint16 y, uint8 z) {
 
 /* [U6 orig] P(q) = can_move_to(q, mover) || objs_support_at(q) (0x3143B ORs the two tests), with can_move_to
  * 0x25D7F for the moved record itself (U6Actor::u6_can_place: actor or object mover, pathfinder/U6CanMoveTo.h).
- * The original reads the danger global 3F004 left by the last movement; nuvie uses "avoid" as the egg
- * placement does (plan 28 10.7). */
+ * The original reads the danger global 3F004, which is 0 here: only the walks 0x29046 / 0x291E0 set it and both
+ * clear it before they return - a damaging square is not refused (plan 109i-42 §114-k). */
 bool Event::u6_move_dest_passable(uint16 x, uint16 y, uint8 z) {
-  if (U6Actor::u6_can_place(push_actor, push_actor ? NULL : push_obj, x, y, z))
+  if (U6Actor::u6_can_place(push_actor, push_actor ? NULL : push_obj, x, y, z, false))
     return true;
   return u6_objs_support_at(x, y, z);
 }
