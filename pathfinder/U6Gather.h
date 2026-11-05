@@ -25,6 +25,10 @@ struct Callbacks
     virtual void update() {}                             // 0x1838C
     virtual void render() {}                             // 0x1CB82 / 0x12C6C (and ds:2A48 for mode 1)
     virtual int danger() { return 0; }                   // ds:17A9 as the last can_move left it (plan 107c-2)
+    // plan 109i-42 §126: 0x26D19 for a corpser-held member in 0x26F03 - -1 not translated, 0 escaped (MF bit 4 cleared),
+    // 1 still held (a hit, mpts 0), 2 refused (nuvie's hit refused: the run ends there, 109i-34)
+    virtual int corpser(int a) { (void)a; return -1; }
+    virtual bool formation_aborted() { return false; }
 };
 
 struct State
@@ -336,17 +340,27 @@ struct FormEnv : public U6Formation::Env
         int k = at[member];
         sub_mpts(*s, 5, (k >= 0 && k < 16) ? s->roster[k] : 0);
     }
+    bool aborted() { return s->cb->formation_aborted(); }
     bool eligible(int member, int pass, const U6Formation::Member &)
     {
         U6ObjList::Mem &m = *s->m;
         int a = recs[member];
         bool ok = true;
+        // [U6 orig] 26F03:50-52: the level, WT 1, 0x26D19 == 0 (a corpser-held member's escape roll / hit), status & 0x16,
+        // movement flags & 0x10 - in this order
         if(level(*s, a) != (s->cz & 0xFFFF) || s->wt[a] != 1)
             ok = false;
-        else if(s->move_flags[a] & 0x10)
-            { s->undefined = true; ok = false; }         // 0x26D19: held by a corpser (its escape roll / damage: not translated)
-        else if(m.astat[a] & 0x16)
-            ok = false;
+        else
+        {
+            if(s->move_flags[a] & 0x10)
+            {
+                int r = s->cb->corpser(a);
+                if(r < 0) { s->undefined = true; ok = false; }   // (other formation callers: not translated)
+                else if(r != 0) ok = false;
+            }
+            if(ok && (m.astat[a] & 0x16)) ok = false;
+            if(ok && (s->move_flags[a] & 0x10)) ok = false;
+        }
         if(ok)
             saved = s->mpts[a];
         if(member < 16) elig[pass & 1][member] = ok;

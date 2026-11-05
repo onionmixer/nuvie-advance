@@ -3332,7 +3332,7 @@ void U6ObjListBridge::hz_restore()
  * actor_hit_result) and the movement flags (the hit sets bit 8) go back to the model and the run's array. A death in the
  * middle of a formation is not translated (its roster, refresh and final placement assume living members). */
 bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*td_out)(void *, int), void *tc_out, int k_out,
-                                    const int *roster, int n, bool aboard)
+                                    const int *roster, int n, bool aboard, bool corpser)
 {
     if(!shadow || r <= 0 || r >= 0x100)
         return false;
@@ -3403,12 +3403,19 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         ac->u6_set_status_byte(m->astat[a]);
     }
     gather_hazards++;
-    int rec, tile, k = search_hazard(r, &rec, &tile);
+    int rec = -1, tile = 0, k = corpser ? 0 : search_hazard(r, &rec, &tile);
     bool ok = true;
     Actor *sel = Game::get_game()->get_player()->get_actor();
     if(sel && sel->get_actor_num() < 0x100 && m->Z(sel->get_actor_num()) == 0xF)
         tele_parking = true;                             // the selected actor's record waits on level 0xF (as 0x185BE's)
-    if(k)
+    if(corpser)
+    {
+        // [U6 orig] plan 109i-42 §126: 0x26D19's roll / 0x2C2E5 hit (Lua actor_corpser_regurgitation, false: refused)
+        ok = Game::get_game()->get_script()->call_actor_corpser_regurgitation(victim);
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST formation corpser escape: actor %d result %d held %d\n", r, (int)ok, (int)victim->get_corpser_flag());
+    }
+    else if(k)
     {
         if(getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST gathering hazard: actor %d tile %d record %d\n", r, tile, rec);
@@ -3420,7 +3427,7 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
     if(!owner.current()) return false;
     // plan 109i-42 §68: a death is the original's too (actor_dies took the member out of the run's roster before its
     // corpse); §72: aboard as well (the party was on foot for the hit)
-    if(ok && shadow)
+    if((ok || corpser) && shadow)                       // §126: a refused escape hit keeps its partial effects
     {
         if(victim->is_alive())
             status_sync(victim);
@@ -4717,7 +4724,8 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     // hazard_gather: the run is a gathering walk (its next round's wake-up reads bo, refreshed after a hazard - §61)
     bool fresh, pre, hazard_gather, hazards, aboard;   // pre: the preflight copy (own random numbers, no hazards)
     bool sel_update;                                    // plan 109i-42 §75: update() is 0x13B62's 0x13AE6(0) inside a death
-    bool step_form;                                     // plan 109i-42 §124: the live run is the step's 0x26F03
+    bool step_form;                                     // plan 109i-42 §124: the run (trial or live) is the step's 0x26F03
+    bool aborted_run;                                   // §126: a refused corpser escape hit ended it
     bool allow_avatar, avatar_path;                     // plan 109i-42 §84: the selected Avatar's death may resurrect inside
     U6Vehicle::State *vsp;                              // the vehicle state whose roster copy follows g's (plan 109i-42 §68)
     // plan 109i-42 §115: the boarding's vehicle record r, which 0x2722E reads and deletes after the walk - a resurrection
@@ -4728,7 +4736,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     std::string hz_why;
     GatherRun() : owner(U6ObjListBridge::get()), b(0), s(0), draws(0), at(0), replay(false), fail(false), damage(false), blocks(false), native_update(false), reset(false), copy(false),
                   mf_out(0), td_out(0), tc_out(0), k_out(0), leader(0), last_danger(false), f17a3(0),
-                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), sel_update(false), step_form(false), allow_avatar(false), avatar_path(false), vsp(0),
+                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), sel_update(false), step_form(false), aborted_run(false), allow_avatar(false), avatar_path(false), vsp(0),
                   keep_rec(-1), keep_w(0), keep_x(0), keep_y(0), keep_z(0), keep_obj(0), lcg(0x10942) {}
     ~GatherRun() { delete face_; }
     void setup(U6ObjListBridge *br, U6ObjList::Mem *mem, U6Vehicle::State &vs, const std::vector<uint8> &tf,
@@ -4779,7 +4787,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     int danger() { return last_danger ? 1 : 0; }
     void face(int a, int dir)
     {
-        if(step_form)
+        if(step_form && !pre)
         {
             // plan 109i-42 §124: a stop / reset in the formation move's hazard ends the run here (self-test injection point)
             b->selftest_player_phase("formation-move-after");
@@ -4808,6 +4816,43 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         return r;
     }
     int map_tile(int x, int y, int z) { return b->terrain_tile(*s, z, y, x); }
+    bool formation_aborted() { return aborted_run; }
+    /* [U6 orig] plan 109i-42 §126: 0x26D19 for a corpser-held member of the step's 0x26F03. The trial (structural, no Lua)
+     * takes the escape; the live run puts nuvie's party on the run's squares and runs Lua actor_corpser_regurgitation
+     * there (gather_hazard's corpser mode, the death hooks as tile_damage: a lethal hit compacts the run's roster at once,
+     * no member_done for it), then the member's movement points / WT / word / flags come back into the run */
+    int corpser(int a)
+    {
+        if(!step_form)
+            return -1;
+        if(pre)
+            { g.move_flags[a] &= 0xEF; return 0; }
+        if(!fresh || a <= 0 || a >= 0x100)
+            return -1;
+        owner.require();
+        auto fn0 = b->gd_fn; auto pre0 = b->gd_pre; void *ctx0 = b->gd_ctx;
+        int k17b2 = b->d17b2;
+        b->d17b2 = g.f17b2;
+        CallCleanup restore(owner, [=]() { b->gd_fn = fn0; b->gd_pre = pre0; b->gd_ctx = ctx0; b->d17b2 = k17b2; });
+        b->gd_fn = GatherRun::death; b->gd_pre = GatherRun::death_pre; b->gd_ctx = this;
+        bool ok = b->gather_hazard(a, g.move_flags, mf_out, td_out, tc_out, k_out, g.roster, g.n, aboard, true);
+        owner.require();
+        restore.restore();
+        if(!hz_why.empty())
+            { fail = true; return 1; }
+        Actor *ac = Game::get_game()->get_actor_manager()->get_actor((uint8)a);
+        if(ac)
+        {
+            mpts[a] = (uint8_t)ac->get_moves_left();
+            wt[a] = ac->get_worktype();
+            uint16 w = ac->get_u6_saved_word(); bo[2 * a] = w & 0xFF; bo[2 * a + 1] = (w >> 8) & 0xFF;
+        }
+        if(!ok)
+            { aborted_run = true; return 2; }
+        if(!(g.move_flags[a] & 0x10))
+            { s->dat17b0 = 1; return 0; }                // [U6 orig] 0x26DAB: ds:17B0 = 1 after the escape
+        return 1;
+    }
     void dismount(int) { fail = true; }                  // the engine dismounted the riders before (plan 108b)
     void update()
     {
@@ -5798,7 +5843,7 @@ bool U6ObjListBridge::rest_campfire_out()
  * relocation's 0x1B578 -> 0x12F9B there (gather_hazard); a member's death compacts the run's roster at once (§68: the
  * cursor passes over the next member, roster[slot] takes the 5 points). nuvie's actors take the model's squares, words,
  * movement flags, status and movement points; the dead keep nuvie's death result (their restored points only). Not used
- * aboard, inside a command or transaction, with a corpser-held member (0x26D19 not translated), a rider, a body-part
+ * aboard, inside a command or transaction, with a rider (a corpser-held member: 0x26D19, §126), a body-part
  * type or a type without human frames, or when a record is not where nuvie has its actor. */
 int U6ObjListBridge::step_formation(Actor *anchor)
 try
@@ -5819,7 +5864,7 @@ try
     {
         Actor *ac = party->get_actor(i);
         int t = ac->get_obj_n();
-        if(ac->get_corpser_flag() || t == 0x1AF || ac->get_surrounding_obj_list() || !((t >= 0x178 && t <= 0x19A) || t == 0x16B))
+        if(t == 0x1AF || ac->get_surrounding_obj_list() || !((t >= 0x178 && t <= 0x19A) || t == 0x16B))
             return -1;
         snap.push_back(ac->get_actor_num());
     }
@@ -5833,8 +5878,7 @@ try
         Actor *ac = am->get_actor((uint8)a);
         if(!ac->is_alive())
             continue;
-        if(m->objw[a] == 0 || (m->flags[a] & 0x18) != 0 || m->X(a) != ac->get_x() || m->Y(a) != ac->get_y() || m->Z(a) != ac->get_z()
-           || (game->get_actor_manager()->get_actor((uint8)a)->get_movement_flags() & 0x10))
+        if(m->objw[a] == 0 || (m->flags[a] & 0x18) != 0 || m->X(a) != ac->get_x() || m->Y(a) != ac->get_y() || m->Z(a) != ac->get_z())
             return -1;
     }
     if(m->level != anchor->get_z())
@@ -5858,7 +5902,7 @@ try
         gr.g.cx = anchor->get_x(); gr.g.cy = anchor->get_y(); gr.g.cz = anchor->get_z();
         gr.g.f2cc2 = party->is_in_combat_mode() ? 1 : 0;
         gr.copy = !live; gr.native_update = false;
-        gr.fresh = true; gr.pre = !live; gr.hazard_gather = true; gr.step_form = live;
+        gr.fresh = true; gr.pre = !live; gr.hazard_gather = true; gr.step_form = true;
         uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
         gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
         if(gr.leader != a0 || (gr.g.d2c54 & 0xFF) >= vs.n)

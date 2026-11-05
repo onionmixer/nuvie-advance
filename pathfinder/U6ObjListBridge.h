@@ -89,7 +89,8 @@ public:
     void rear_adopt(Actor *rider, int sel); int rear_body_pick(int a, int z); int rear_other_part(int a);   // plan 109i-42 §70
     bool selftest_rear_owner_guard(int a, int kind); // U6_SELFTEST only; restores all injected ownership
     void rear_load_fixup(); void rear_step(Actor *rider, uint8 new_z);
-    bool gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*td_out)(void *, int), void *tc_out, int k_out, const int *roster, int n, bool aboard = false); // plan 109i-42 §59
+    bool gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*td_out)(void *, int), void *tc_out, int k_out, const int *roster, int n, bool aboard = false,
+                       bool corpser = false); // plan 109i-42 §59; §126: corpser - the escape roll / hit (Lua) instead of 0x12F9B
     struct HzHome { uint16 x, y; uint8 z; bool vis; unsigned epoch, lifetime; };
     std::map<int, HzHome> hz_home;
     void hz_restore();                    // plan 109i-42 §61: back to hz_home after a stop
