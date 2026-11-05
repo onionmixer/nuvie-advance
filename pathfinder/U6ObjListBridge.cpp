@@ -4726,6 +4726,8 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     bool sel_update;                                    // plan 109i-42 §75: update() is 0x13B62's 0x13AE6(0) inside a death
     bool step_form;                                     // plan 109i-42 §124: the run (trial or live) is the step's 0x26F03
     bool aborted_run;                                   // §126: a refused corpser escape hit ended it
+    bool rider_party;                                   // §131: a horse rider takes part - no hazard (gather_hazard moves no back)
+    bool pre_hazard;                                    // §131: the trial met a damaging square or a corpser escape
     bool allow_avatar, avatar_path;                     // plan 109i-42 §84: the selected Avatar's death may resurrect inside
     U6Vehicle::State *vsp;                              // the vehicle state whose roster copy follows g's (plan 109i-42 §68)
     // plan 109i-42 §115: the boarding's vehicle record r, which 0x2722E reads and deletes after the walk - a resurrection
@@ -4736,7 +4738,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     std::string hz_why;
     GatherRun() : owner(U6ObjListBridge::get()), b(0), s(0), draws(0), at(0), replay(false), fail(false), damage(false), blocks(false), native_update(false), reset(false), copy(false),
                   mf_out(0), td_out(0), tc_out(0), k_out(0), leader(0), last_danger(false), f17a3(0),
-                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), sel_update(false), step_form(false), aborted_run(false), allow_avatar(false), avatar_path(false), vsp(0),
+                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), sel_update(false), step_form(false), aborted_run(false), rider_party(false), pre_hazard(false), allow_avatar(false), avatar_path(false), vsp(0),
                   keep_rec(-1), keep_w(0), keep_x(0), keep_y(0), keep_z(0), keep_obj(0), lcg(0x10942) {}
     ~GatherRun() { delete face_; }
     void setup(U6ObjListBridge *br, U6ObjList::Mem *mem, U6Vehicle::State &vs, const std::vector<uint8> &tf,
@@ -4826,9 +4828,16 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         if(!step_form)
             return -1;
         if(pre)
-            { g.move_flags[a] &= 0xEF; return 0; }
+            { if(rider_party) pre_hazard = true; g.move_flags[a] &= 0xEF; return 0; }
         if(!fresh || a <= 0 || a >= 0x100)
             return -1;
+        if(rider_party)
+        {
+            // plan 109i-42 §131: the trial already sent this step to nuvie's formation
+            if(hz_why.empty()) hz_why = "not translated: a corpser escape with a horse rider in the party";
+            aborted_run = true;
+            return 2;
+        }
         owner.require();
         auto fn0 = b->gd_fn; auto pre0 = b->gd_pre; void *ctx0 = b->gd_ctx;
         int k17b2 = b->d17b2;
@@ -5040,6 +5049,14 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             return;
         if(!gr->fresh)
             { gr->damage = true; return; }
+        if(gr->rider_party)
+        {
+            // plan 109i-42 §131: with a rider the trial sends the step to nuvie's formation; the live run (the same
+            // deterministic run) only reaches this when the trial was wrong
+            if(gr->pre) gr->pre_hazard = true;
+            else if(gr->hz_why.empty()) gr->hz_why = "not translated: a hazard with a horse rider in the party (no back moves with gather_hazard)";
+            return;
+        }
         if(gr->pre || gr->fail || !gr->hz_why.empty())
             return;                                      // the preflight cannot know the hit (§59)
         int st0 = gr->s->astat[r];
@@ -5860,11 +5877,30 @@ try
     if(n < 1 || n > 16 || a0 <= 0 || a0 >= 0x100 || anchor->get_z() > 5)
         return -1;
     std::vector<int> snap;
+    // plan 109i-42 §131: horse riders (0x1AF) whose one back object is bound to the record 0x19613 picks; at most one
+    // rider that moves (the anchor may ride too)
+    struct Back { int a, rb; Obj *o; };
+    std::vector<Back> backs;
+    int movers = 0, mover_back = -1;
     for(int i = 0; i < n; i++)
     {
         Actor *ac = party->get_actor(i);
         int t = ac->get_obj_n();
-        if(t == 0x1AF || ac->get_surrounding_obj_list() || !((t >= 0x178 && t <= 0x19A) || t == 0x16B))
+        std::list<Obj *> *l = ac->get_surrounding_obj_list();
+        if(t == 0x1AF)
+        {
+            if(!l || l->size() != 1)
+                return -1;
+            Obj *bo = l->front();
+            int rb = obj_record(bo);
+            if(rb < 0x100 || rb >= U6ObjList::N || rec_obj[rb] != bo || !bo->is_on_map() || bo->obj_n != 0x1AF)
+                return -1;
+            Back k = { ac->get_actor_num(), rb, bo };
+            backs.push_back(k);
+            if(ac != anchor)
+                { if(++movers > 1) return -1; mover_back = rb; }
+        }
+        else if(l || !((t >= 0x178 && t <= 0x19A) || t == 0x16B))
             return -1;
         snap.push_back(ac->get_actor_num());
     }
@@ -5872,6 +5908,26 @@ try
     status_sync_gather();
     if(!shadow)
         return 0;
+    for(size_t i = 0; i < backs.size(); i++)
+    {
+        const Back &k = backs[i];
+        if((m->flags[k.rb] & 0x18) != 0 || (m->objw[k.rb] & 0x3FF) != 0x1AF || u6_objw(k.o) != m->objw[k.rb]
+           || m->X(k.rb) != k.o->x || m->Y(k.rb) != k.o->y || m->Z(k.rb) != k.o->z || rear_other_part(k.a) != k.rb)
+            return -1;
+    }
+    const bool riders = !backs.empty();
+    // records a rider run may change: the members' own and the moving rider's back (the rest is refused before any change)
+    std::set<int> may_change(snap.begin(), snap.end());
+    if(mover_back >= 0)
+        may_change.insert(mover_back);
+    auto changed_outside = [&](const U6ObjList::Mem &after, const std::vector<uint16> &w0, const std::vector<uint8> &p0) -> bool {
+        for(int r = 0; r < U6ObjList::N; r++)
+            if((after.objw[r] != w0[r] || memcmp(&after.pos[3 * r], &p0[3 * r], 3) != 0) && !may_change.count(r))
+                return true;
+        return false;
+    };
+    const std::vector<uint16> w_start(m->objw, m->objw + U6ObjList::N);
+    const std::vector<uint8> p_start(m->pos, m->pos + 3 * U6ObjList::N);
     for(size_t i = 0; i < snap.size(); i++)
     {
         int a = snap[i];
@@ -5902,7 +5958,7 @@ try
         gr.g.cx = anchor->get_x(); gr.g.cy = anchor->get_y(); gr.g.cz = anchor->get_z();
         gr.g.f2cc2 = party->is_in_combat_mode() ? 1 : 0;
         gr.copy = !live; gr.native_update = false;
-        gr.fresh = true; gr.pre = !live; gr.hazard_gather = true; gr.step_form = true;
+        gr.fresh = true; gr.pre = !live; gr.hazard_gather = true; gr.step_form = true; gr.rider_party = riders;
         uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
         gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
         if(gr.leader != a0 || (gr.g.d2c54 & 0xFF) >= vs.n)
@@ -5922,6 +5978,14 @@ try
             why = "step formation: undefined behaviour in the model (0x26F03)";
         if(!live && !why.empty())
             return -1;                                   // the trial decided against it: nothing was changed
+        // plan 109i-42 §131: with a rider, only the members' records and the moving rider's back may change
+        if(riders && why.empty() && changed_outside(*x, w_start, p_start))
+        {
+            if(!live) return -1;
+            why = "step formation: a record outside the riders' bodies changed (not translated)";
+        }
+        if(riders && !live && gr.pre_hazard)
+            return -1;                                   // a hazard / corpser escape with a rider: nuvie's formation
         if(live && why.empty())
             for(size_t i = 0; i < snap.size(); i++)
             {
@@ -5952,6 +6016,30 @@ try
         a->u6_set_status_byte(o.st);
         if(u6_objw_actor(a) != o.objw)
             { snprintf(b, sizeof(b), "step formation: party member %d's word %x differs from the model's %x", o.a, u6_objw_actor(a), o.objw); stop(b); return 0; }
+    }
+    // [U6 orig] plan 109i-42 §131: the moving rider's back as the run left it - 0x1B26F's body() and 0x263D4 (as actor_face)
+    for(size_t i = 0; i < backs.size(); i++)
+    {
+        const Back &k = backs[i];
+        if(k.rb != mover_back)
+            continue;
+        Actor *rider = am->get_actor((uint8)k.a);
+        std::list<Obj *> *l = rider->get_surrounding_obj_list();
+        if(rec_obj[k.rb] != k.o || obj_record(k.o) != k.rb || !l || l->size() != 1 || l->front() != k.o || (m->flags[k.rb] & 0x18) != 0)
+            { stop("step formation: the rider's back is not bound as before the run"); return 0; }
+        ObjManager *om = game->get_obj_manager();
+        txn_begin(U6OL_FACE, rider);
+        k.o->frame_n = m->objw[k.rb] >> 10;
+        if(k.o->x != m->X(k.rb) || k.o->y != m->Y(k.rb) || k.o->z != m->Z(k.rb))
+        {
+            if(!om->remove_obj_from_map(k.o))
+                { txn_end(); stop("step formation: the rider's back to move is not on the map"); return 0; }
+            k.o->x = m->X(k.rb); k.o->y = m->Y(k.rb); k.o->z = m->Z(k.rb);
+            om->add_obj(k.o, OBJ_ADD_TOP);
+        }
+        txn_end();
+        if(u6_objw(k.o) != m->objw[k.rb])
+            { stop("step formation: the rider's back word differs from the model's"); return 0; }
     }
     hz_home.clear();
     if(getenv("U6_OBJLIST_TRACE"))
