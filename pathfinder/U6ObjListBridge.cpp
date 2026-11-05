@@ -5938,11 +5938,9 @@ try
     if(n < 1 || n > 16 || a0 <= 0 || a0 >= 0x100 || anchor->get_z() > 5)
         return -1;
     std::vector<int> snap;
-    // plan 109i-42 §131: horse riders (0x1AF) whose one back object is bound to the record 0x19613 picks; at most one
-    // rider that moves (the anchor may ride too)
+    // plan 109i-42 §131/§135: horse riders (0x1AF) whose one back object is bound to the record 0x19613 picks, each its own
     struct Back { int a, rb; Obj *o; };
     std::vector<Back> backs;
-    int movers = 0, mover_back = -1;
     for(int i = 0; i < n; i++)
     {
         Actor *ac = party->get_actor(i);
@@ -5958,10 +5956,11 @@ try
             if(rb < 0x100 || rb >= U6ObjList::N || rec_obj[rb] != bo || !bo->is_on_map() || bo->obj_n != 0x1AF
                || !ac->is_visible() || bo->is_invisible())
                 return -1;
+            for(size_t j = 0; j < backs.size(); j++)
+                if(backs[j].rb == rb || backs[j].o == bo)
+                    return -1;                           // §135: two riders with one back
             Back k = { ac->get_actor_num(), rb, bo };
             backs.push_back(k);
-            if(ac != anchor)
-                { if(++movers > 1) return -1; mover_back = rb; }
         }
         else if(l || !((t >= 0x178 && t <= 0x19A) || t == 0x16B))
             return -1;
@@ -5979,10 +5978,10 @@ try
             return -1;
     }
     const bool riders = !backs.empty();
-    // records a rider run may change: the members' own and the moving rider's back (the rest is refused before any change)
+    // records a rider run may change: the members' own and the riders' backs (the rest is refused before any change)
     std::set<int> may_change(snap.begin(), snap.end());
-    if(mover_back >= 0)
-        may_change.insert(mover_back);
+    for(size_t i = 0; i < backs.size(); i++)
+        may_change.insert(backs[i].rb);
     auto changed_outside = [&](const U6ObjList::Mem &after, const std::vector<uint16> &w0, const std::vector<uint8> &p0) -> bool {
         for(int r = 0; r < U6ObjList::N; r++)
             if((after.objw[r] != w0[r] || memcmp(&after.pos[3 * r], &p0[3 * r], 3) != 0) && !may_change.count(r))
@@ -6051,13 +6050,21 @@ try
         {
             bool effects = live && (gr.hazards || gr.corpser_ran);
             bool bad = !effects && changed_outside(*x, w_start, p_start);
+            // the anchor is not a member of its own formation (and is not applied below)
+            if(x->objw[a0] != w_start[a0] || memcmp(&x->pos[3 * a0], &p_start[3 * a0], 3) != 0)
+                bad = true;
+            // §135: every living rider's 0x19613 still picks its own back - another rider's (the original's geometry
+            // can swap them) leaves nuvie's body lists wrong for the next step; nothing re-adopts an owned back
+            for(size_t i = 0; i < backs.size() && !bad; i++)
+                if(!gr.dead_riders.count(backs[i].a) && !(x->astat[backs[i].a] & 0x10)
+                   && rear_other_part_in(*x, backs[i].a) != backs[i].rb)
+                    bad = true;
             for(size_t i = 0; i < backs.size() && effects && !bad; i++)
             {
                 if(gr.dead_riders.count(backs[i].a))
                     continue;                            // §134: its back went with 0x2B5A4's dismount
                 int rb = backs[i].rb;
-                if(rec_obj[rb] != backs[i].o || obj_record(backs[i].o) != rb || (x->flags[rb] & 0x18) != 0
-                   || (rb != mover_back && (x->objw[rb] != w_start[rb] || memcmp(&x->pos[3 * rb], &p_start[3 * rb], 3) != 0)))
+                if(rec_obj[rb] != backs[i].o || obj_record(backs[i].o) != rb || (x->flags[rb] & 0x18) != 0)
                     bad = true;
             }
             if(bad)
@@ -6105,7 +6112,7 @@ try
     for(size_t i = 0; i < backs.size(); i++)
     {
         const Back &k = backs[i];
-        if(k.rb != mover_back || dead_riders_live.count(k.a))
+        if(dead_riders_live.count(k.a))
             continue;                                    // §134: a dead rider's back went with its dismount
         Actor *rider = am->get_actor((uint8)k.a);
         std::list<Obj *> *l = rider->get_surrounding_obj_list();
@@ -6836,6 +6843,12 @@ int U6ObjListBridge::rear_body_pick(int a, int z)
 /* 0x19613 (0x196AA..0x19748) for head a on level ds:2C5A */
 int U6ObjListBridge::rear_other_part(int a)
 {
+    return rear_other_part_in(*m, a);
+}
+
+int U6ObjListBridge::rear_other_part_in(U6ObjList::Mem &mm, int a)
+{
+    U6ObjList::Mem *m = &mm;                             // the same body on the given model
     int t = m->objw[a] & 0x3FF, f = m->tf1(a) & 0xF0, x = m->X(a), y = m->Y(a), want;
     if(f == 0x80) { y--; want = 0x20; }
     else if(f == 0x40) { x++; want = 0x10; }
