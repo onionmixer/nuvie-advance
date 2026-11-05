@@ -358,6 +358,9 @@ public:
     // nuvie's new vehicle object (made) to the record 0x274B5 made and compares
     bool vehicle_switch(Obj *target, bool prelude, Obj **boarded = NULL); // return the original centre, not a native re-selection
     bool teleport_wrapper0(int x, int y, int z);   // [U6 orig] plan 109i-42-1: 0x18668 in mode 0
+    // [U6 orig] plan 109i-42 §124: 0x2787E's 0x26F03(0, roster[2C54]) on the model (a death inside: §68's roster compaction
+    // and cursor); -1 not used (nuvie's native formation runs), 0 stopped, 1 done
+    int step_formation(Actor *anchor);
     // plan 109i-42-2b-1: mode 2 = 0x186DE; si / q (mode 2): the direction 0x186F2..0x18711 chose and the used record's
     // quality (0x187D1..0x1881A) - the conversion again from a centre a death in the walk moved (plan 109i-42 §75)
     bool teleport_wrapper(int mode, int x, int y, int z, int lx, int ly, bool refresh, int si = 0, int q = 0);

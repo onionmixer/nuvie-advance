@@ -553,7 +553,10 @@ void Party::follow(sint8 rel_x, sint8 rel_y, Actor *anchor)
         // [U6 orig] movement points handled inside (subtract_movement_pts(5) per pass).
         U6ObjListBridge *bridge = U6ObjListBridge::get();
         unsigned generation = bridge->generation();
-        pathfinder->u6_follow(false, true, true, anchor);
+        // [U6 orig] plan 109i-42 §124: with the shadow list the formation runs on the model (a death inside it as 0x26F03);
+        // nuvie's native formation only when the model is not used for it
+        if(!anchor || bridge->step_formation(anchor) < 0)
+            pathfinder->u6_follow(false, true, true, anchor);
         // plan 109i-42 §120: a reset inside the formation (a hazard's Lua) may have replaced the world - no suffix on it
         if(bridge->generation() != generation)
         {

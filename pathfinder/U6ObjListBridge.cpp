@@ -4717,6 +4717,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     // hazard_gather: the run is a gathering walk (its next round's wake-up reads bo, refreshed after a hazard - §61)
     bool fresh, pre, hazard_gather, hazards, aboard;   // pre: the preflight copy (own random numbers, no hazards)
     bool sel_update;                                    // plan 109i-42 §75: update() is 0x13B62's 0x13AE6(0) inside a death
+    bool step_form;                                     // plan 109i-42 §124: the live run is the step's 0x26F03
     bool allow_avatar, avatar_path;                     // plan 109i-42 §84: the selected Avatar's death may resurrect inside
     U6Vehicle::State *vsp;                              // the vehicle state whose roster copy follows g's (plan 109i-42 §68)
     // plan 109i-42 §115: the boarding's vehicle record r, which 0x2722E reads and deletes after the walk - a resurrection
@@ -4727,7 +4728,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     std::string hz_why;
     GatherRun() : owner(U6ObjListBridge::get()), b(0), s(0), draws(0), at(0), replay(false), fail(false), damage(false), blocks(false), native_update(false), reset(false), copy(false),
                   mf_out(0), td_out(0), tc_out(0), k_out(0), leader(0), last_danger(false), f17a3(0),
-                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), sel_update(false), allow_avatar(false), avatar_path(false), vsp(0),
+                  f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), sel_update(false), step_form(false), allow_avatar(false), avatar_path(false), vsp(0),
                   keep_rec(-1), keep_w(0), keep_x(0), keep_y(0), keep_z(0), keep_obj(0), lcg(0x10942) {}
     ~GatherRun() { delete face_; }
     void setup(U6ObjListBridge *br, U6ObjList::Mem *mem, U6Vehicle::State &vs, const std::vector<uint8> &tf,
@@ -4776,7 +4777,16 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         return b->gather_can_move(*s, a, x, y, g.f17b2, g.f17b4, sel, g.move_flags, &fail, &last_danger);
     }
     int danger() { return last_danger ? 1 : 0; }
-    void face(int a, int dir) { f17a3 = g.f17a3; face_->face(dir, a); g.f17a3 = f17a3; if(fs.uninit) fail = true; }
+    void face(int a, int dir)
+    {
+        if(step_form)
+        {
+            // plan 109i-42 §124: a stop / reset in the formation move's hazard ends the run here (self-test injection point)
+            b->selftest_player_phase("formation-move-after");
+            owner.require();
+        }
+        f17a3 = g.f17a3; face_->face(dir, a); g.f17a3 = f17a3; if(fs.uninit) fail = true;
+    }
     void door(int a, int) { if(!(s->astat[a] & 0x80)) fail = true; }   // 0x27D71 acts for a non-party roster actor only
     int random(int a, int c)
     {
@@ -5780,6 +5790,135 @@ bool U6ObjListBridge::rest_campfire_out()
         fprintf(stderr, "U6OBJLIST rest campfire out: record %d word %x -> %x bound %d type %x\n", r, w0, m->objw[r], (int)bound, bound ? o->obj_n : 0);
     verify();
     return shadow;
+}
+
+/* [U6 orig] plan 109i-42 §124: 0x2787E 0x27CF8..0x27D12 - after the selected actor's step (its hazard and facing done by
+ * nuvie) 0x26F03(0, roster[2C54]) on the model: a trial copy (its own random numbers, no hazards) decides whether the
+ * model can run it (else -1, nothing changed, nuvie's native formation), then the live model draws in place and runs each
+ * relocation's 0x1B578 -> 0x12F9B there (gather_hazard); a member's death compacts the run's roster at once (§68: the
+ * cursor passes over the next member, roster[slot] takes the 5 points). nuvie's actors take the model's squares, words,
+ * movement flags, status and movement points; the dead keep nuvie's death result (their restored points only). Not used
+ * aboard, inside a command or transaction, with a corpser-held member (0x26D19 not translated), a rider, a body-part
+ * type or a type without human frames, or when a record is not where nuvie has its actor. */
+int U6ObjListBridge::step_formation(Actor *anchor)
+try
+{
+    if(!shadow || cmd_on || !txns.empty() || !anchor)
+        return -1;
+    Game *game = Game::get_game();
+    Party *party = game->get_party();
+    ActorManager *am = game->get_actor_manager();
+    if(party->is_in_vehicle() || anchor != game->get_player()->get_actor() || !party->contains_actor(anchor))
+        return -1;
+    int n = party->get_party_size();
+    int a0 = anchor->get_actor_num();
+    if(n < 1 || n > 16 || a0 <= 0 || a0 >= 0x100 || anchor->get_z() > 5)
+        return -1;
+    std::vector<int> snap;
+    for(int i = 0; i < n; i++)
+    {
+        Actor *ac = party->get_actor(i);
+        int t = ac->get_obj_n();
+        if(ac->get_corpser_flag() || t == 0x1AF || ac->get_surrounding_obj_list() || !((t >= 0x178 && t <= 0x19A) || t == 0x16B))
+            return -1;
+        snap.push_back(ac->get_actor_num());
+    }
+    sync_payload();
+    status_sync_gather();
+    if(!shadow)
+        return 0;
+    for(size_t i = 0; i < snap.size(); i++)
+    {
+        int a = snap[i];
+        Actor *ac = am->get_actor((uint8)a);
+        if(!ac->is_alive())
+            continue;
+        if(m->objw[a] == 0 || (m->flags[a] & 0x18) != 0 || m->X(a) != ac->get_x() || m->Y(a) != ac->get_y() || m->Z(a) != ac->get_z()
+           || (game->get_actor_manager()->get_actor((uint8)a)->get_movement_flags() & 0x10))
+            return -1;
+    }
+    if(m->level != anchor->get_z())
+        return -1;
+    CallOwner owner(this);
+    hz_home.clear();
+    std::vector<int> draws;
+    std::string why;
+    struct Out { int a; int x, y, z, objw, mf, st, mp; };
+    std::vector<Out> outs;
+    for(int pass = 0; pass < 2 && why.empty(); pass++)
+    {
+        bool live = pass == 1;
+        std::unique_ptr<U6ObjList::Mem> trial(live ? NULL : new U6ObjList::Mem(*m));
+        U6ObjList::Mem *x = live ? m : trial.get();
+        U6Vehicle::State vs;
+        if(!u6ol_vehicle_state(vs, x, tf, basetile, why))
+            { if(!live) return -1; break; }
+        GatherRun gr;
+        gr.setup(this, x, vs, tf, basetile, &draws, live);
+        gr.g.cx = anchor->get_x(); gr.g.cy = anchor->get_y(); gr.g.cz = anchor->get_z();
+        gr.g.f2cc2 = party->is_in_combat_mode() ? 1 : 0;
+        gr.copy = !live; gr.native_update = false;
+        gr.fresh = true; gr.pre = !live; gr.hazard_gather = true; gr.step_form = live;
+        uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
+        gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
+        if(gr.leader != a0 || (gr.g.d2c54 & 0xFF) >= vs.n)
+            { if(!live) return -1; why = "step formation: the selected actor is not the run's leader"; break; }
+        GatherScope scope(this, x, live);
+        x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr;
+        x->dat06e6 = step_damage_suppressed() ? 0 : 1;   // [U6 orig] 06E6: the relocations' MF bit 3 and 0x12F9B
+        U6Gather::formation(gr.g, a0, 0);
+        scope.restore();
+        if(!gr.hz_why.empty())
+            why = "step formation: " + gr.hz_why;
+        else if(gr.damage)
+            why = "step formation: not translated: a member forms over a damaging square (0x12F9B)";
+        else if(gr.fail || gr.blocks)
+            why = "step formation: not translated: an unloaded square or a facing outside the model";
+        else if(gr.g.undefined || x->pred_fail || x->ub_events || x->uninit || x->hang)
+            why = "step formation: undefined behaviour in the model (0x26F03)";
+        if(!live && !why.empty())
+            return -1;                                   // the trial decided against it: nothing was changed
+        if(live && why.empty())
+            for(size_t i = 0; i < snap.size(); i++)
+            {
+                int a = snap[i];
+                Out o = { a, x->X(a), x->Y(a), x->Z(a), x->objw[a], vs.move_flags[a], x->astat[a], gr.g.mpts[a] };
+                outs.push_back(o);
+            }
+    }
+    if(!why.empty())
+        { hz_restore(); stop(why); return 0; }
+    bind_events();
+    // nuvie's actors take the model's results (the anchor is not a member of its own formation)
+    char b[200];
+    for(size_t i = 0; i < outs.size(); i++)
+    {
+        const Out &o = outs[i];
+        if(o.a == a0)
+            continue;
+        Actor *a = am->get_actor((uint8)o.a);
+        a->set_moves_left((sint8)(o.mp & 0xFF));
+        if((o.st & 0x10) || !a->is_alive())
+            continue;                                    // dead: nuvie's death result stands
+        a->u6_place((uint16)o.x, (uint16)o.y, (uint8)o.z);
+        U6Actor *u = static_cast<U6Actor *>(a);
+        u->u6_set_type_keep_frame(o.objw & 0x3FF);
+        u->u6_take_frame((o.objw >> 10) & 0x3F);
+        a->set_movement_flags(o.mf);
+        a->u6_set_status_byte(o.st);
+        if(u6_objw_actor(a) != o.objw)
+            { snprintf(b, sizeof(b), "step formation: party member %d's word %x differs from the model's %x", o.a, u6_objw_actor(a), o.objw); stop(b); return 0; }
+    }
+    hz_home.clear();
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST step formation on the model: anchor %d, %d members\n", a0, (int)snap.size());
+    verify();
+    return shadow ? 1 : 0;
+}
+catch(const CallCancelled &cancel)
+{
+    if(cancel.owner.same()) hz_restore();
+    return 0;
 }
 
 bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
