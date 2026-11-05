@@ -8643,9 +8643,30 @@ bool U6ObjListBridge::volcano_update(unsigned gen)
             EffectsHost host(b,true);
             return U6Effects::shake(host,magnitude,count) && valid();
         }
-        bool erupt(uint16,uint16,uint16) override {
-            b->hook_unsupported("volcano: fumarole eruption requires translated explosion");
-            b->effects_note_refused();return false;
+        // [U6 orig] 0x1316F..0x131BC (plan 109i-42 §130): sub_1A867(z,y,x,0,0,0xAB) = Mem::create_on_map makes a
+        // [U6 orig] temporary fumarole (flags 0x20) at the head of the selected record's square, then explode_obj(di)
+        // [U6 orig] 0x333BB - the translated active Lua explode_obj (own XY, 1AC65 delete, 38962, chain, redraw)
+        bool erupt(uint16 z,uint16 y,uint16 x) override {
+            if(!valid()) return false;
+            auto fail=[&](const char *why)->bool { b->stop(why);b->effects_note_refused();return false; };
+            if(b->cmd_on || !b->txns.empty()) return fail("volcano eruption: inside another operation");
+            b->sync_payload();
+            // [U6 orig] no free record: sub_1A867 returns -1 and 0x333BB reads flags[-1] (undefined)
+            if(b->m->obj_free_n<1) return fail("volcano eruption: no free record - 0x333BB would read record -1");
+            const int r=b->m->create_on_map(z,y,x,0,0,0xAB);
+            if(r<0x100) return fail("volcano eruption: creation differs");
+            std::vector<U6Combat::Act> acts;
+            U6Combat::Act a={ U6Combat::ACT_CREATE,r,b->m->Z(r),b->m->Y(r),b->m->X(r),b->m->objw[r] };
+            acts.push_back(a);
+            b->attack_apply(acts,"volcano eruption");
+            if(!valid()) return false;
+            Obj *source=b->record_obj(r);
+            if(!source || b->obj_record(source)!=r || !source->is_on_map() || source->obj_n!=0xAB)
+                return fail("volcano eruption: created fumarole binding differs");
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr,"U6OBJLIST volcano eruption: record %d at %d,%d,%d\n",r,(int)x,(int)y,(int)z);
+            // source can be gone after the call; never read it again
+            return Game::get_game()->get_script()->call_explode_obj(source) && valid();
         }
     } host(this,gen);
     if(!U6Volcano::consume(*m,render_state.selection,host)) { effects_note_refused();return false; }

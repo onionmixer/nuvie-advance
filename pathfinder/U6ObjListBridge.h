@@ -181,7 +181,7 @@ public:
     };
     static int cannon_random();                                   // 0x3B8F9(0x3C, 1): 1..60
     bool volcano_turn(unsigned generation); // 13392: request before the actor loop
-    bool volcano_update(unsigned generation); // 1312A: selected record; eruption remains unsupported
+    bool volcano_update(unsigned generation); // 1312A: selected record; eruption = 1A867 + 333BB (plan 109i-42 §130)
     bool explosion_source(unsigned generation,Obj *source,uint16 &x,uint16 &y,uint8 &z); // 333BB top owner, then 1AC65
     bool keg_record(unsigned generation,Obj *source,int &record,bool &held); // 331E9/21E8F current numeric reservation
     bool keg_object(unsigned generation,int record,Obj *&source); // 13389 current binding; never scan
