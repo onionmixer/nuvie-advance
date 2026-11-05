@@ -4781,6 +4781,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     bool rider_party;                                   // §131: a horse rider takes part (gather_hazard moves no back)
     bool pre_hazard;                                    // §131: the trial met a hazard / corpser escape it cannot take
     bool corpser_ran;                                   // §132: a live corpser escape ran Lua (an effect, as a hazard)
+    std::set<int> dead_riders;                          // §134: riders the live run's hazards killed (dismounted by 0x2B5A4)
     // §132/§133: the riders' head records - a hazard / corpser escape is taken while the victim is not a rider
     // (gather_hazard puts every rider's head and back on the run's squares first, §133)
     std::vector<int> rider_heads;
@@ -4890,16 +4891,11 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         if(!step_form)
             return -1;
         if(pre)
-            { if(rider_party && !riders_unchanged(a)) pre_hazard = true; g.move_flags[a] &= 0xEF; return 0; }
+            { g.move_flags[a] &= 0xEF; return 0; }
         if(!fresh || a <= 0 || a >= 0x100)
             return -1;
-        if(rider_party && !riders_unchanged(a))
-        {
-            // plan 109i-42 §131/§132: the trial sends this step to nuvie's formation
-            if(hz_why.empty()) hz_why = "not translated: a corpser escape of a horse rider";
-            aborted_run = true;
-            return 2;
-        }
+        // plan 109i-42 §134: a held rider too (§133 put its back on the run's square); only its death is refused (below)
+        const bool rider_victim = rider_party && !riders_unchanged(a);
         corpser_ran = true;
         owner.require();
         auto fn0 = b->gd_fn; auto pre0 = b->gd_pre; void *ctx0 = b->gd_ctx;
@@ -4913,6 +4909,8 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         if(!hz_why.empty())
             { fail = true; return 1; }
         Actor *ac = Game::get_game()->get_actor_manager()->get_actor((uint8)a);
+        if(rider_victim && ok && (!ac || !ac->is_alive()))
+            dead_riders.insert(a);                       // plan 109i-42 §134: 0x2B5A4 dismounted it; by actor (record reuse)
         if(ac)
         {
             mpts[a] = (uint8_t)ac->get_moves_left();
@@ -5112,14 +5110,8 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             return;
         if(!gr->fresh)
             { gr->damage = true; return; }
-        if(gr->rider_party && !gr->riders_unchanged(r))
-        {
-            // plan 109i-42 §131/§132: a rider that moved / turned, or a rider hit - the trial sends the step to nuvie's
-            // formation; the live run only reaches this after a death's compaction made it differ from the trial
-            if(gr->pre) gr->pre_hazard = true;
-            else if(gr->hz_why.empty()) gr->hz_why = "not translated: a hazard to a horse rider";
-            return;
-        }
+        // plan 109i-42 §134: a rider victim too (§133 put its back on the run's square); only its death is refused (below)
+        const bool rider_victim = gr->rider_party && !gr->riders_unchanged(r);
         if(gr->pre || gr->fail || !gr->hz_why.empty())
             return;                                      // the preflight cannot know the hit (§59)
         int st0 = gr->s->astat[r];
@@ -5157,6 +5149,12 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             { gr->fail = true; return; }
         if(!ok)
             { gr->hz_why = "a hazard in the gathering / formation (0x12F9B) was refused"; gr->fail = true; return; }
+        if(rider_victim)
+        {
+            Actor *rv = Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+            if(!rv || !rv->is_alive())
+                gr->dead_riders.insert(r);                // plan 109i-42 §134: 0x2B5A4 dismounted it; by actor (record reuse)
+        }
         // [U6 orig] plan 109i-42 §61: a member the hazard put to sleep gets its word back from ds:8C30 in the next round
         // (0x183B2's wake-up) - the sleep (0x2B60B, nuvie's sleep look) has written that word on the actor: the run's copy
         // follows it
@@ -6009,6 +6007,7 @@ try
     std::vector<int> draws;
     std::string why;
     struct Out { int a; int x, y, z, objw, mf, st, mp; };
+    std::set<int> dead_riders_live;                      // §134
     std::vector<Out> outs;
     for(int pass = 0; pass < 2 && why.empty(); pass++)
     {
@@ -6054,6 +6053,8 @@ try
             bool bad = !effects && changed_outside(*x, w_start, p_start);
             for(size_t i = 0; i < backs.size() && effects && !bad; i++)
             {
+                if(gr.dead_riders.count(backs[i].a))
+                    continue;                            // §134: its back went with 0x2B5A4's dismount
                 int rb = backs[i].rb;
                 if(rec_obj[rb] != backs[i].o || obj_record(backs[i].o) != rb || (x->flags[rb] & 0x18) != 0
                    || (rb != mover_back && (x->objw[rb] != w_start[rb] || memcmp(&x->pos[3 * rb], &p_start[3 * rb], 3) != 0)))
@@ -6067,6 +6068,8 @@ try
         }
         if(riders && !live && gr.pre_hazard)
             return -1;                                   // a hazard / corpser escape with a rider: nuvie's formation
+        if(live && why.empty())
+            dead_riders_live = gr.dead_riders;
         if(live && why.empty())
             for(size_t i = 0; i < snap.size(); i++)
             {
@@ -6102,8 +6105,8 @@ try
     for(size_t i = 0; i < backs.size(); i++)
     {
         const Back &k = backs[i];
-        if(k.rb != mover_back)
-            continue;
+        if(k.rb != mover_back || dead_riders_live.count(k.a))
+            continue;                                    // §134: a dead rider's back went with its dismount
         Actor *rider = am->get_actor((uint8)k.a);
         std::list<Obj *> *l = rider->get_surrounding_obj_list();
         if(rec_obj[k.rb] != k.o || obj_record(k.o) != k.rb || !l || l->size() != 1 || l->front() != k.o || (m->flags[k.rb] & 0x18) != 0)
