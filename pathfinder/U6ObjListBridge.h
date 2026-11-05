@@ -93,6 +93,9 @@ public:
                        bool corpser = false); // plan 109i-42 §59; §126: corpser - the escape roll / hit (Lua) instead of 0x12F9B
     struct HzHome { uint16 x, y; uint8 z; bool vis; unsigned epoch, lifetime; };
     std::map<int, HzHome> hz_home;
+    // plan 109i-42 §133: a rider's back (and its head's type / frame) as nuvie had it before gather_hazard put it on the run's square
+    struct HzBack { int rec; uint16 x, y; uint8 z, frame; uint16 head_n; uint8 head_frame; int actor; unsigned epoch, lifetime; };
+    std::map<Obj *, HzBack> hz_back;
     void hz_restore();                    // plan 109i-42 §61: back to hz_home after a stop
     void (*gd_fn)(void *, int) = NULL; void *gd_ctx = NULL;   // plan 109i-42 §68: a gathering run's roster compaction on a death
     // plan 109i-42 §75: true when the death in the run is the selected member's (0x2C4DD's 0x13B62 inside it) - the death
