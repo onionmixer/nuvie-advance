@@ -3346,7 +3346,6 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
 {
  bool original_active = U6ObjListBridge::get()->active();
  Actor *balloon_actor;
- Actor *balloonist;
  MapCoord spot(0,0,0);
  uint16 lx, ly;
  uint8 lz;
@@ -3354,15 +3353,11 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
  if(ev != USE_EVENT_USE)
     return(false);
 
- if (Game::get_game()->get_player()->in_party_mode())
- {
-   balloonist=Game::get_game()->get_party()->get_leader_actor();
- } else
- {
-   balloonist=Game::get_game()->get_player()->get_actor();
- }
- spot=balloonist->get_location();
- if(obj->obj_n == OBJ_U6_BALLOON) spot = player->get_actor()->get_location(); // ds:2C5A of the selected actor
+ // [U6 orig] 0x35D40/0x34053 (folded) and 0x35C56/0x34919 (inflated) act for the selected actor roster[ds:2C54]
+ // [U6 orig] alone - there is no "first mobile member" (plan 109i-42 §129: nuvie's party leader was NULL, a crash,
+ // [U6 orig] when every member was held, asleep or paralysed). 0x35D40 reads ds:2C5A, the selected actor's layer;
+ // [U6 orig] 0x35C56/0x34919 have no layer check at all - the inflated balloon's 1..4 check below is nuvie's own
+ spot = player->get_actor()->get_location();
  if ((obj->obj_n == OBJ_U6_BALLOON && spot.z != 0 && spot.z != 5)
      || (obj->obj_n != OBJ_U6_BALLOON && spot.z > 0 && spot.z < 5))
  {
