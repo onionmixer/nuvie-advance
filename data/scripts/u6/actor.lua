@@ -532,7 +532,10 @@ function actor_dex_adj(actor)
       end
    end
         
-   if g_time_stopped == true or actor.asleep == true then
+   -- [U6 orig] 0x2B401 (plan 109i-42 §140): the time stop byte ds:2C6A (timer 14) is read live and spares a party
+   -- [U6 orig] member (status 0x80); a sleeping actor (status 4) is 1 either way. g_time_stopped is only refreshed at
+   -- [U6 orig] the start of actor_update_all and stays set after advance_time(1) ends the stop inside its loop.
+   if (is_time_stopped() and actor.in_party == false) or actor.asleep == true then
      dex = 1
    end
    
@@ -592,7 +595,9 @@ function actor_combat_hit_check(attacker, foe, weapon_obj)
    
    --dgb("foe_dex = "..foe_dex.." attack_role = "..attack_role.." random(1,30) = "..roll.."\n\n")
    
-   if math.floor((foe_dex + 30 - attack_role) / 2) >= roll then
+   -- [U6 orig] 0x2C8BF (plan 109i-42 §140): r = 0x3B8F9(30, 1); 0x2C96C `cmp r, (d + 30 - a) / 2; jl miss` - a miss only
+   -- [U6 orig] when r is below the half (C division towards 0; with a negative numerator no roll misses either way)
+   if math.floor((foe_dex + 30 - attack_role) / 2) > roll then
       return false
    end
    
