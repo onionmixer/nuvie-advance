@@ -52,7 +52,8 @@ inline bool line(Host &h,uint16_t fx,uint16_t fy,uint16_t tx,uint16_t ty,int ran
 	State s=shared;s.last_x=fx;s.last_y=fy;
 	uint8_t bits[32]={0};
 	int px=fx*16+8,py=fy*16+8,x=fx,y=fy;
-	int a=(tx-fx)*16,b=(ty-fy)*16;
+	// [U6 orig] 37CBD:104-105: the pixel deltas are 16-bit words (an endpoint 0xFFFF lies west of x 1) - plan 109i-42 §143b
+	int a=(int16_t)(uint16_t)((tx-fx)*16),b=(int16_t)(uint16_t)((ty-fy)*16);
 	int xlo=a<0?-1:1,xhi=xlo,ylo=0,yhi=b<0?-1:1;
 	int major=a<0?-a:a,minor=b<0?-b:b;
 	if(major<minor) { int t=major;major=minor;minor=t;ylo=yhi;xhi=xlo;xlo=0; }
@@ -63,16 +64,16 @@ inline bool line(Host &h,uint16_t fx,uint16_t fy,uint16_t tx,uint16_t ty,int ran
 		int ax=nx-fx,ay=ny-fy;if(ax<0) ax=-ax;if(ay<0) ay=-ay;
 		if(!(ax<8 && ay<8 && range_tbl[ax*8+ay]<=range)) break;
 		x=nx;y=ny;uint8_t flags=0;
-		if(!h.terrain(nx,ny,flags)) return false;
+		if(!h.terrain((uint16_t)nx,(uint16_t)ny,flags)) return false;   // the original's tile words
 		bool blocked=true;
 		if((ax<2 && ay<2 && (flags&8)) || !(flags&0x20))
-			if(!cell(h,nx,ny,bits,s,NULL,blocked)) return false;
+			if(!cell(h,(uint16_t)nx,(uint16_t)ny,bits,s,NULL,blocked)) return false;
 		if(blocked) break;
 		s.last_x=(uint16_t)nx;s.last_y=(uint16_t)ny;
 	}
 	int n=0;for(int r=0;r<256 && n<63;++r) if(bits[r>>3]&(1u<<(r&7))) s.hits[n++]=(int16_t)r;
 	s.hits[n]=-1;
-	out.end_x=(uint16_t)x;out.end_y=(uint16_t)y;out.reached=x==tx && y==ty;
+	out.end_x=(uint16_t)x;out.end_y=(uint16_t)y;out.reached=out.end_x==tx && out.end_y==ty;
 	shared=s;return true;
 }
 // [U6 orig] plan 109i-42 §143a: 37CBD(flags 0) with n paths (1..16) from (fx,fy) to (tx[i],ty[i]) within range (DS196C)
@@ -92,7 +93,7 @@ inline bool lines(Host &h,uint16_t fx,uint16_t fy,int n,const uint16_t *tx,const
 	uint8_t bits[32]={0};int steps=0;
 	for(int i=0;i<n;++i) {
 		Ray &r=rays[i];r.x=fx;r.y=fy;r.px=fx*16+8;r.py=fy*16+8;
-		int a=(tx[i]-fx)*16,b=(ty[i]-fy)*16;
+		int a=(int16_t)(uint16_t)((tx[i]-fx)*16),b=(int16_t)(uint16_t)((ty[i]-fy)*16);   // 37CBD:104-105 words
 		r.xlo=r.xhi=a<0?-1:1;r.ylo=0;r.yhi=b<0?-1:1;
 		r.major=a<0?-a:a;r.minor=b<0?-b:b;
 		if(r.major<r.minor) { int t=r.major;r.major=r.minor;r.minor=t;r.ylo=r.yhi;r.xhi=r.xlo;r.xlo=0; }
@@ -108,10 +109,10 @@ inline bool lines(Host &h,uint16_t fx,uint16_t fy,int n,const uint16_t *tx,const
 		if(!stop) {
 			r.x=nx;r.y=ny; // lines: before the boundary test
 			uint8_t flags=0;
-			if(!h.terrain(nx,ny,flags)) return false;
+			if(!h.terrain((uint16_t)nx,(uint16_t)ny,flags)) return false;   // the original's tile words
 			bool blocked=true;
 			if((ax<2 && ay<2 && (flags&8)) || !(flags&0x20))
-				if(!cell(h,nx,ny,bits,s,NULL,blocked)) return false;
+				if(!cell(h,(uint16_t)nx,(uint16_t)ny,bits,s,NULL,blocked)) return false;
 			stop=blocked;
 		}
 		if(stop) { r.major=step;break; } // lines

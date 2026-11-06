@@ -125,6 +125,7 @@ U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
     tele_started = false; tele_parking = false;
+    atk_count = 0; atk_index = 0;   // plan 109i-42 §143b: ds:1A25 / ds:1A27 at the program start
     moon[0] = moon[1] = moon[2] = moon[3] = 0; moon_hour = 0xFF; moon_load_pending = moon_load_changed = false; rest_owner = false;
 }
 
@@ -9248,16 +9249,80 @@ int U6ObjListBridge::combat_obj_at(uint16 x,uint16 y,Actor *attacker,bool &ok)
     return t;
 }
 
-/* [U6 orig] plan 109i-42 §142: a ranged attack's flight - 0x2BB89 -> los_range_check 0x2BB2F(tile, 0x2BA04(weapon), &y, &x,
- * a) -> 0x37CBD flags 0, one path, ds:3F1BA = a. The path runs on a copy of the model (U6ExplosionFootprint::line: the
- * start tile is not tested, an adjacent terrain window passes, the ds:196C range cut, a boundary tile can be the end);
- * a zero-length path reaches. After it the copy (its iterator scratch), EC1E (the path's actors) and EBFE / EC00 (the
- * last square passed) are committed, as the cannon's aim does; then, when the end differs from the request (blocked or
- * cut, 0x37CBD:293-301), ec9e = 0x2B8E1(end, a) on the live model and 0x2D615 its owner 0x2D04C. Returns that record
- * (-1 when the request was reached or nothing is there); ok false: no shadow model or refused (stopped). */
-int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,uint16 &sx,uint16 &sy,bool &reached,bool &ok)
+/* [U6 orig] plan 109i-42 §143b: the original bytes 0x2BB89 reads for the triple crossbow's side bolts (game.exe, Python
+ * dump: runtime/work/109i42/s141/triple_arrays.txt) - ds:1988..1A48 (the ds:19AC table and its neighbours: the tail of the
+ * ds:196C range table, the counters ds:1A25 / ds:1A27, a word table), ds:1A2..1B9 (the direction bytes 1A2[k] / 1AA[k],
+ * k up to 15), and ds:1B0B (0x2C0D4's 37 weapon types). A capstone sweep of the code finds writes only to ds:1A25 / 1A27
+ * (0x2D7C8, 0x2D7CB, 0x2D7F9, 0x2DA1A). */
+static const uint8 u6_ds1988[193]={
+    0x05,0x06,0x07,0x07,0x04,0x04,0x04,0x05,0x06,0x07,0x07,0x08,0x05,0x05,0x05,0x06,
+    0x07,0x07,0x08,0x08,0x06,0x06,0x06,0x07,0x07,0x08,0x08,0x08,0x07,0x07,0x07,0x07,
+    0x08,0x08,0x08,0x08,0x42,0x52,0x52,0x52,0x52,0x62,0x63,0x63,0x63,0x63,0x64,0x41,
+    0x42,0x52,0x52,0x52,0x62,0x63,0x63,0x63,0x64,0x74,0x41,0x41,0x42,0x52,0x52,0x62,
+    0x63,0x63,0x64,0x74,0x74,0x41,0x41,0x41,0x42,0x52,0x62,0x63,0x64,0x74,0x74,0x74,
+    0x41,0x41,0x41,0x41,0x42,0x62,0x64,0x74,0x74,0x74,0x74,0x40,0x40,0x40,0x40,0x40,
+    0x00,0x04,0x04,0x04,0x04,0x04,0x30,0x30,0x30,0x30,0x20,0x26,0x06,0x05,0x05,0x05,
+    0x05,0x30,0x30,0x30,0x20,0x27,0x26,0x16,0x06,0x05,0x05,0x05,0x30,0x30,0x20,0x27,
+    0x27,0x26,0x16,0x16,0x06,0x05,0x05,0x30,0x20,0x27,0x27,0x27,0x26,0x16,0x16,0x16,
+    0x06,0x05,0x20,0x27,0x27,0x27,0x27,0x26,0x16,0x16,0x16,0x16,0x06,0x00,0x00,0x00,
+    0x00,0xAE,0x01,0x86,0x04,0x6F,0x01,0x53,0x01,0x6B,0x01,0x53,0x01,0x73,0x01,0x53,
+    0x01,0x72,0x01,0x53,0x05,0xA8,0x01,0x54,0x0D,0x7C,0x01,0x53,0x09,0x7B,0x01,0x53,
+    0x09
+};
+static const uint8 u6_ds01a2[24]={
+    0x00,0x01,0x01,0x01,0x00,0xFF,0xFF,0xFF,0xFF,0xFF,0x00,0x01,0x01,0x01,0x00,0xFF,
+    0x26,0x02,0x2C,0x02,0x36,0x02,0x3B,0x02
+};
+static const uint16 u6_ds1b0b[37]={0x004,0x021,0x022,0x023,0x024,0x025,0x026,0x027,0x028,0x029,0x02A,0x02B,0x02C,0x02D,0x02E,0x02F,0x031,0x032,0x030,0x00D,0x0DD,0x053,0x036,0x06D,0x064,0x065,0x067,0x068,0x069,0x071,0x072,0x08D,0x19C,0x05B,0x04E,0x04F,0x050};
+
+/* [U6 orig] plan 109i-42 §143b: ds:1A25 / ds:1A27 - 0x2DA99 (Attack) calls 0x2D7B5 once: index 0, count = the controlled
+ * actor's direct records readied (flags & 0x18 == 0x18) whose type is in ds:1B0B (0x2C0D4 >= 0), at most 8; each attempt
+ * 0x2D865 ends with index + 1. Kept across NPC attacks; not saved (0 when the program starts). */
+void U6ObjListBridge::player_attack_begin(Actor *a)
 {
-    ok=false;sx=x;sy=y;reached=true;
+    atk_index=0;atk_count=0;
+    U6LList *inv=a ? a->get_inventory_list() : NULL;
+    for(U6Link *k=inv ? inv->start() : NULL;k && atk_count<8;k=k->next) {
+        Obj *o=(Obj *)k->data;
+        if(!o || !o->is_readied()) continue;
+        for(int i=0;i<37;++i) if(o->obj_n==u6_ds1b0b[i]) { ++atk_count;break; }
+    }
+}
+void U6ObjListBridge::player_attack_step() { atk_index=(uint16)(atk_index+1); }
+
+/* [U6 orig] 0x2BC54-0x2BD02 (plan 109i-42 §143b): the triple crossbow's three squares - path 0 the target, paths 1 / 2 the
+ * target + (ds:1A2[k], ds:1AA[k]) for k = v >> 4 / v & 0xF, v = ds:19B1[(dy + 5) * 11 + dx], d = target - attacker in
+ * 16-bit words. false: |dx| or |dy| > 8 (outside the bytes kept - the range gate and the scatter keep d within 8) */
+bool U6ObjListBridge::triple_squares(int ax,int ay,uint16 tx,uint16 ty,uint16 *xs,uint16 *ys)
+{
+    const int dx=(sint16)(uint16)(tx-ax),dy=(sint16)(uint16)(ty-ay);
+    if(dx<-8 || dx>8 || dy<-8 || dy>8) return false;
+    const int a=0x19B1+(dy+5)*11+dx;                                   // ds offset, 0x1988..0x1A48
+    int v;
+    if(a>=0x1A25 && a<=0x1A28) {
+        const uint16 w=a<0x1A27 ? atk_count : atk_index;
+        v=((a-0x1A25)&1) ? (w>>8) : (w&0xFF);
+    } else
+        v=u6_ds1988[a-0x1988];
+    const int k1=v>>4,k2=v&0xF;
+    xs[0]=tx;ys[0]=ty;
+    xs[1]=(uint16)(tx+(sint8)u6_ds01a2[k1]);ys[1]=(uint16)(ty+(sint8)u6_ds01a2[8+k1]);
+    xs[2]=(uint16)(tx+(sint8)u6_ds01a2[k2]);ys[2]=(uint16)(ty+(sint8)u6_ds01a2[8+k2]);
+    return true;
+}
+
+/* [U6 orig] plan 109i-42 §142 / §143b: a ranged attack's flight - 0x2BB89 -> 0x37CBD flags 0, ds:196A (linear 3F1BA) = a:
+ * one path (los_range_check 0x2BB2F), or for the triple crossbow n = its bolts (at most 3) paths to triple_squares. The
+ * paths run on a copy of the model (U6ExplosionFootprint::line / lines: the start tile is not tested, an adjacent
+ * terrain window passes, the ds:196C range cut, a boundary tile can be the end, 16-bit word deltas); a zero-length path
+ * reaches. After it the copy (its iterator scratch), EC1E (the paths' actors) and EBFE / EC00 (path 0's last square
+ * passed) are committed, as the cannon's aim does; then, when path 0's end differs from the request (blocked or cut,
+ * 0x37CBD:293-301), ec9e = 0x2B8E1(end, a) on the live model and 0x2D615 its owner 0x2D04C. ex / ey: every path's end.
+ * Returns that record (-1 when the request was reached or nothing is there); ok false: no shadow model or refused. */
+int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,int n,uint16 *ex,uint16 *ey,bool &reached,bool &ok)
+{
+    ok=false;reached=true;
+    for(int i=0;i<3;++i) { ex[i]=x;ey[i]=y; }
     if(!shadow || !attacker) return -1;
     if(cmd_on || !txns.empty()) { stop("attack flight: inside another operation");return -1; }
     if(tf.size()<0x1C00 || basetile.size()<0x400) { stop("attack flight: tileflag / basetile not loaded");return -1; }
@@ -9268,37 +9333,58 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,u
        || m->Y(a)!=attacker->get_y() || m->Z(a)!=attacker->get_z() || m->Z(a)!=m->level)
         { stop("attack flight: the attacker is not where the model has its record");return -1; }
     const int fx=m->X(a),fy=m->Y(a),z=m->level,limit=z==0 ? 0x400 : 0x100;
-    if(range<0 || range>8 || x>=limit || y>=limit) { stop("attack flight: the range / requested square is outside the model");return -1; }
-    for(int cx=std::min(fx,(int)x);cx<=std::max(fx,(int)x);++cx)          // Bresenham stays inside the box
-        for(int cy=std::min(fy,(int)y);cy<=std::max(fy,(int)y);++cy)
-            if(!square_loaded(cx,cy,z)) { stop("attack flight: the path box leaves the loaded map");return -1; }
+    if(range<0 || range>8 || n<1 || n>3) { stop("attack flight: the range / path count is outside the model");return -1; }
+    uint16 tx[3]={x,x,x},ty[3]={y,y,y};
+    if(n>1 && !triple_squares(fx,fy,x,y,tx,ty))
+        { stop("attack flight: the triple crossbow's target is more than 8 squares away");return -1; }
+    // the tiles a path tests lie in the box from the start to its end, cut at the range table's 8 (the ds:196C cut)
+    for(int i=0;i<n;++i) {
+        const int ux=fx+(sint16)(uint16)(tx[i]-fx),uy=fy+(sint16)(uint16)(ty[i]-fy);
+        const int x0=std::max(std::min(fx,ux),fx-8),x1=std::min(std::max(fx,ux),fx+8);
+        const int y0=std::max(std::min(fy,uy),fy-8),y1=std::min(std::max(fy,uy),fy+8);
+        for(int cx=x0;cx<=x1;++cx)
+            for(int cy=y0;cy<=y1;++cy)
+                if(cx<0 || cy<0 || cx>=limit || cy>=limit || !square_loaded(cx,cy,z))
+                    { stop("attack flight: the path box leaves the loaded map");return -1; }
+    }
     static const uint8 range_tbl[64]={0,1,2,3,4,5,6,7, 1,1,2,3,4,5,6,7, 2,2,2,3,4,5,6,7, 3,3,3,4,5,6,7,7,
                                       4,4,4,5,6,7,7,8, 5,5,5,6,7,7,8,8, 6,6,6,7,7,8,8,8, 7,7,7,7,8,8,8,8};   // ds:196C (0x325DC)
     std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(*m));
-    U6ExplosionFootprint::Line path;
     U6ExplosionFootprint::State shared=explosion_state;
     {
         ModelFootprintHost lh(this,trial.get(),(uint8)z);
-        if(!U6ExplosionFootprint::line(lh,(uint16)fx,(uint16)fy,x,y,range,range_tbl,path,shared) || model_broken()
-           || trial->uninit!=m->uninit || trial->pred_fail || trial->ub_events || trial->hang)
+        bool good;
+        if(n==1) {
+            U6ExplosionFootprint::Line path;
+            good=U6ExplosionFootprint::line(lh,(uint16)fx,(uint16)fy,x,y,range,range_tbl,path,shared);
+            ex[0]=path.end_x;ey[0]=path.end_y;reached=path.reached;
+        } else {
+            U6ExplosionFootprint::Lines paths;
+            good=U6ExplosionFootprint::lines(lh,(uint16)fx,(uint16)fy,n,tx,ty,range,range_tbl,paths,shared);
+            for(int i=0;i<n;++i) { ex[i]=paths.end_x[i];ey[i]=paths.end_y[i]; }
+            reached=paths.reached[0];
+        }
+        if(!good || model_broken() || trial->uninit!=m->uninit || trial->pred_fail || trial->ub_events || trial->hang)
             { stop("attack flight: path query / binding / tile differs");return -1; }
     }
     *m=*trial;
-    std::copy(shared.hits,shared.hits+64,explosion_state.hits);                               // EC1E: the path's actors
+    std::copy(shared.hits,shared.hits+64,explosion_state.hits);                               // EC1E: the paths' actors
     explosion_state.last_x=shared.last_x; explosion_state.last_y=shared.last_y;              // ds:EBFE/EC00
-    sx=path.end_x;sy=path.end_y;reached=path.reached;
     int rec=-1;
     if(!reached) {
         bool q=false;
-        rec=combat_obj_at(sx,sy,attacker,q);
+        rec=combat_obj_at(ex[0],ey[0],attacker,q);
         if(!q) return -1;
         rec=combat_resolve(rec,q);
         if(!q) return -1;
     }
     ok=true;
-    if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr,"U6OBJLIST attack flight: attacker %d %d,%d -> %d,%d range %d: end %d,%d reached %d record %d\n",
-                a,fx,fy,(int)x,(int)y,range,(int)sx,(int)sy,reached ? 1 : 0,rec);
+    if(getenv("U6_OBJLIST_TRACE")) {
+        fprintf(stderr,"U6OBJLIST attack flight: attacker %d %d,%d -> %d,%d range %d paths %d: end %d,%d reached %d record %d",
+                a,fx,fy,(int)x,(int)y,range,n,(int)ex[0],(int)ey[0],reached ? 1 : 0,rec);
+        for(int i=1;i<n;++i) fprintf(stderr," | path %d %d,%d -> %d,%d",i,(int)tx[i],(int)ty[i],(int)ex[i],(int)ey[i]);
+        fprintf(stderr," (counters %d %d)\n",(int)atk_count,(int)atk_index);
+    }
     return rec;
 }
 

@@ -1474,8 +1474,9 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
    local hit_actor = actor_combat_hit_check(attacker, foe, weapon)
    local num_bolts
    local missed_target = false
+   local triple_ends = nil   -- plan 109i-42 §143b: the bolts' end squares from the model flight
    
-   if is_range_weapon == true and weapon_obj_n ~= 0x32 and u6_shadow_active() then
+   if is_range_weapon == true and u6_shadow_active() then
       -- [U6 orig] 0x2D13D's ranged path on the model (plan 109i-42 §141 / §142; IDA 0x2D593-0x2D668):
       -- [U6 orig] 1. the first roll only against an actor owner (else var_10 stays -1: decided after the flight);
       -- [U6 orig] 2. a missed roll scatters x then y by rnd(0,2) - 1, ec9e = 0x2B8E1(y, x, a) and its owner 0x2D04C,
@@ -1492,7 +1493,19 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
          foe = u6_combat_obj_at(target_x, target_y, attacker, true)
          pending = true
       end
-      local end_x, end_y, reached, end_rec, compat = u6_attack_flight(attacker, target_x, target_y, get_weapon_range(weapon_obj_n))
+      -- [U6 orig] the triple crossbow (0x2D13D:87, 0x2BB89): n = min(its bolts, 3) paths - the target and the two side
+      -- [U6 orig] squares 0x2BB89 looks up from target - attacker (§143b); 0x2D677 below takes each path's end
+      local paths = 1
+      if weapon_obj_n == 0x32 then
+         num_bolts = Actor.inv_get_obj_total_qty(attacker, 0x38)
+         if num_bolts > 3 then num_bolts = 3 end
+         paths = num_bolts
+      end
+      local end_x, end_y, reached, end_rec, compat, e1x, e1y, e2x, e2y =
+         u6_attack_flight(attacker, target_x, target_y, get_weapon_range(weapon_obj_n), paths)
+      if compat ~= true and weapon_obj_n == 0x32 then
+         triple_ends = {{x=end_x, y=end_y, z=target_z}, {x=e1x, y=e1y, z=target_z}, {x=e2x, y=e2y, z=target_z}}
+      end
       if compat == true then
          -- the model stopped: nuvie's line check for the rest of this attack (a miss when another square stops it)
          end_x, end_y = map_line_hit_check(attacker.x, attacker.y, target_x, target_y, attacker.z)
@@ -1507,7 +1520,7 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
          foe = end_rec
       end
       target_x, target_y = end_x, end_y
-      if combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, weapon) == false then return false end
+      if combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, weapon, triple_ends, num_bolts) == false then return false end
       if pending == true then
          hit_actor = actor_combat_hit_check(attacker, foe, weapon)
       end
@@ -1571,7 +1584,30 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
       end
    end
    
-   if weapon_obj_n == 0x32 then --triple crossbow
+   if weapon_obj_n == 0x32 and triple_ends ~= nil then
+      -- [U6 orig] 0x2D677-0x2D6D4 (plan 109i-42 §143b): bolt i > 0 - ec9e = 0x2B8E1(its end square), the owner 0x2D04C,
+      -- [U6 orig] then 0x2C8BF unconditionally (an empty square still rolls: -1 < 0x100; an object is hit without a roll);
+      -- [U6 orig] bolt 0 keeps the post-flight target and roll. Damage when hit, the record exists and is not the
+      -- [U6 orig] attacker; no half damage for the triple crossbow
+      for i=1,num_bolts do
+         local bolt_foe, bolt_hit = foe, hit_actor
+         if i > 1 then
+            bolt_foe = u6_combat_obj_at(triple_ends[i].x, triple_ends[i].y, attacker, true)
+            if bolt_foe == nil then
+               random(1, 30)
+               bolt_hit = false
+            else
+               bolt_hit = actor_combat_hit_check(attacker, bolt_foe, weapon)
+            end
+         end
+         if bolt_hit == true and bolt_foe ~= nil and bolt_foe ~= attacker then
+            if actor_take_hit(attacker, bolt_foe, dmg) == false then return false end
+            if g_avatar_died == true then
+               return
+            end
+         end
+      end
+   elseif weapon_obj_n == 0x32 then --triple crossbow
 
       local off = ((attacker.y - target_y + 5) * 11) + (attacker.x - target_x + 5)
       local i
@@ -1636,12 +1672,17 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
 end
 
 
-function combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, weapon)
+function combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, weapon, triple_ends, num_bolts)
 
    local weapon_obj_n = weapon.obj_n
    local random = math.random
    
-   if weapon_obj_n == 0x32 then --triple cross bow
+   if weapon_obj_n == 0x32 and triple_ends ~= nil then
+      -- [U6 orig] plan 109i-42 §143b: 0x37CBD draws each of the n paths to the end it reached
+      local targets = {}
+      for i=1,num_bolts do targets[i] = triple_ends[i] end
+      projectile_anim_multi(projectile_weapon_tbl[weapon_obj_n][1], attacker.x, attacker.y, targets, projectile_weapon_tbl[weapon_obj_n][3], 0, projectile_weapon_tbl[weapon_obj_n][2])
+   elseif weapon_obj_n == 0x32 then --triple cross bow
       local index = ((attacker.y - target_y + 5) * 11) + (attacker.x - target_x + 5) + 1
       local triple_crossbow_targets = {
                       {x=target_x,

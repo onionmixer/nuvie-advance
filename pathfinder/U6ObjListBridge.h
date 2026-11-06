@@ -205,7 +205,14 @@ public:
     // [U6 orig] 0x2BB89 -> 0x2BB2F -> 0x37CBD (plan 109i-42 §142): a ranged attack's path on the model; the end square
     // (sx, sy), whether it is the request, and the end square's record's owner when it is not (-1: none); ok false:
     // no shadow model or refused (stopped) - the caller keeps nuvie's line check
-    int attack_flight(Actor *attacker,uint16 x,uint16 y,int range,uint16 &sx,uint16 &sy,bool &reached,bool &ok);
+    // §143b: n paths (the triple crossbow's bolts, at most 3); ex / ey get every path's end
+    int attack_flight(Actor *attacker,uint16 x,uint16 y,int range,int n,uint16 *ex,uint16 *ey,bool &reached,bool &ok);
+    // [U6 orig] plan 109i-42 §143b: ds:1A25 / ds:1A27, the player's Attack command - the readied weapons counted (0x2D7B5)
+    // and the attempts made (0x2D865); 0x2BB89 reads them for some triple crossbow offsets. Kept across NPC attacks
+    void player_attack_begin(Actor *a);
+    void player_attack_step();
+    bool triple_squares(int ax,int ay,uint16 tx,uint16 ty,uint16 *xs,uint16 *ys);
+    uint16 atk_count, atk_index;
     bool explosion_footprint(unsigned generation,uint16 x,uint16 y,uint8 z,U6ExplosionFootprint::State &out,
                              const U6ExplosionFootprint::State *expected=NULL);
     bool explosion_target(unsigned generation,int slot,int &actor,uint16 *word=NULL); // current numeric slot/word

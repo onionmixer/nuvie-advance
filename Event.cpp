@@ -963,6 +963,12 @@ void Event::try_next_attack() {
 }
 
 bool Event::attack() {
+  // [U6 orig] 0x2D865 ends every attempt with ds:1A27 + 1 (plan 109i-42 §143b) - after the attack, on every way out
+  struct U6AttackStep {
+    bool on;
+    U6AttackStep(bool u6) : on(u6) {}
+    ~U6AttackStep() { if(on) U6ObjListBridge::get()->player_attack_step(); }
+  } u6_attack_step(game->get_game_type() == NUVIE_GAME_U6);
   MapCoord target = map_window->get_cursorCoord();
   Actor *actor = map_window->get_actorAtCursor();
   Actor *p = player->get_actor();
@@ -5456,6 +5462,8 @@ bool Event::newAction(EventMode new_mode) {
         }
         break;
       }
+      // [U6 orig] 0x2DB0C: 0x2D7B5 counts the readied weapons into ds:1A25 and sets ds:1A27 = 0 (plan 109i-42 §143b)
+      U6ObjListBridge::get()->player_attack_begin(player->get_actor());
       player->attack_select_init();
       map_window->set_show_cursor(true);
       break;

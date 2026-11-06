@@ -4110,6 +4110,14 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,mm.obj_free_n); return 1;
     }
     else if(!strcmp(op,"model-actor")) { int a=(int)luaL_checkinteger(L,2); Actor *ac=(a>=0 && a<256)?g->get_actor_manager()->get_actor((uint8)a):NULL; lua_pushinteger(L,(b->active() && ac)?b->model().astat[a]:-1); lua_pushinteger(L,(b->active() && ac)?b->model().flags[a]:-1); lua_pushinteger(L,ac?ac->u6_obj_flags_byte():-1); return 3; } // plan 109i-42 §138: the model's status / flags bytes and nuvie's object flags (read only)
+    else if(!strcmp(op,"triple-squares")) { // plan 109i-42 §143b: triple_squares(ax, ay, tx, ty) with the counters given (read only, restored)
+        uint16 c0=b->atk_count,i0=b->atk_index; b->atk_count=(uint16)luaL_checkinteger(L,6); b->atk_index=(uint16)luaL_checkinteger(L,7);
+        uint16 xs[3],ys[3]; bool ok=b->triple_squares((int)luaL_checkinteger(L,2),(int)luaL_checkinteger(L,3),(uint16)luaL_checkinteger(L,4),(uint16)luaL_checkinteger(L,5),xs,ys);
+        b->atk_count=c0; b->atk_index=i0;
+        lua_pushboolean(L,ok); for(int i=1;i<3;++i) { lua_pushinteger(L,ok?xs[i]:-1); lua_pushinteger(L,ok?ys[i]:-1); } return 5; }
+    else if(!strcmp(op,"atk-counters-set")) { b->atk_count=(uint16)luaL_checkinteger(L,2); b->atk_index=(uint16)luaL_checkinteger(L,3); return 0; } // plan 109i-42 §143b (test only)
+    else if(!strcmp(op,"atk-begin")) { b->player_attack_begin(nscript_get_actor_from_args(L,2)); lua_pushinteger(L,b->atk_count); lua_pushinteger(L,b->atk_index); return 2; } // §143b: 0x2D7B5's count (test only)
+    else if(!strcmp(op,"atk-counters")) { lua_pushinteger(L,b->atk_count); lua_pushinteger(L,b->atk_index); return 2; } // plan 109i-42 §143b (read only)
     else if(!strcmp(op,"actor-status-get")) { Actor *a=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); lua_pushinteger(L,a?a->u6_status_byte():-1); return 1; } // plan 109i-40d2a
     else if(!strcmp(op,"render-badbinding") || !strcmp(op,"render-badidle"))
     {
@@ -7320,30 +7328,33 @@ static int nscript_u6_combat_obj_at(lua_State *L)
     return 2;
 }
 
-// [U6 orig] 0x2BB89 -> 0x2BB2F -> 0x37CBD (plan 109i-42 §142): u6_attack_flight(attacker, x, y, range) -> end x, end y,
-// reached, the end square's record's owner when not reached (an Actor, an Obj or nil) and false; without the shadow
-// model (or after its stop) x, y, true, nil and true (compatibility: the caller keeps nuvie's line check)
+// [U6 orig] 0x2BB89 -> 0x37CBD (plan 109i-42 §142 / §143b): u6_attack_flight(attacker, x, y, range[, n]) -> path 0's end x,
+// end y, reached, the end square's record's owner when not reached (an Actor, an Obj or nil), false, then the other paths'
+// ends (n - 1 pairs; n = the triple crossbow's bolts, at most 3); without the shadow model (or after its stop) x, y, true,
+// nil and true (compatibility: the caller keeps nuvie's line check)
 static int nscript_u6_attack_flight(lua_State *L)
 {
     Actor *attacker=nscript_get_actor_from_args(L,1);
     uint16 x=(uint16)luaL_checkinteger(L,2),y=(uint16)luaL_checkinteger(L,3);
     int range=(int)luaL_checkinteger(L,4);
+    int n=(int)luaL_optinteger(L,5,1);
     if(attacker==NULL) return 0;
     U6ObjListBridge *b=U6ObjListBridge::get();
-    uint16 sx=x,sy=y;bool reached=true,ok=false;
-    int r=b->attack_flight(attacker,x,y,range,sx,sy,reached,ok);
+    uint16 ex[3],ey[3];bool reached=true,ok=false;
+    int r=b->attack_flight(attacker,x,y,range,n,ex,ey,reached,ok);
     if(!ok) {
         lua_pushinteger(L,x);lua_pushinteger(L,y);lua_pushboolean(L,true);lua_pushnil(L);lua_pushboolean(L,true);
         return 5;
     }
-    lua_pushinteger(L,sx);lua_pushinteger(L,sy);lua_pushboolean(L,reached);
+    lua_pushinteger(L,ex[0]);lua_pushinteger(L,ey[0]);lua_pushboolean(L,reached);
     Obj *o=r>=0x100 ? b->record_obj(r) : NULL;
     if(r<0) lua_pushnil(L);
     else if(r<0x100) { if(!nscript_new_actor_var(L,(uint16)r)) lua_pushnil(L); }
     else if(o) nscript_obj_new(L,o);
     else lua_pushnil(L);
     lua_pushboolean(L,false);
-    return 5;
+    for(int i=1;i<n;++i) { lua_pushinteger(L,ex[i]);lua_pushinteger(L,ey[i]); }
+    return 5+2*(n-1);
 }
 
 static int nscript_u6_explosion_source(lua_State *L)
