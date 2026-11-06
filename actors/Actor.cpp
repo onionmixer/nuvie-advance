@@ -819,6 +819,10 @@ void Actor::attack(sint8 readied_obj_location, MapCoord target, Actor *foe)
 
    if(!Game::get_game()->get_script()->call_actor_attack(this, target, get_weapon_obj(readied_obj_location), foe)) return;
 
+   // [U6 orig] plan 109i-42 §149: the Attack command 0x2DA99 costs 0x26CC4(10) once, at its end (0x2DBC6 - Event's
+   // try_next_attack); 0x2D865 / 0x2D13D take nothing per weapon
+   if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+      return;
    set_moves_left(moves - attack_cost);
 }
 const CombatType *Actor::get_weapon(sint8 readied_obj_location)

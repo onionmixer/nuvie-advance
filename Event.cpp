@@ -989,6 +989,12 @@ bool Event::attack() {
         actor = a;
       else if (actor->get_actor_num() == player->get_actor()->get_actor_num()) {
         scroll->display_string("pass.\n");
+        if (game->get_game_type() == NUVIE_GAME_U6) {
+          // [U6 orig] 0x2D865:38-80 (plan 109i-42 §149): "pass." makes no attack; the attempt still counts (ds:1A27 + 1) and
+          // the command goes on with the next weapon, or ends with 0x2DA99's one cost 0x26CC4(10) (0x2DBC6)
+          try_next_attack();
+          return true;
+        }
         player->subtract_movement_points(10);
         endAction(true);
         return true;
@@ -1012,6 +1018,10 @@ bool Event::attack() {
   }
 
   map_window->set_show_cursor(false);
+  // [U6 orig] 0x2D865:45-46 (plan 109i-42 §149): "\n" (ds:1BD0) after the target's name, before 0x2D13D; Player::attack's
+  // "Out of range!\n" follows it
+  if (game->get_game_type() == NUVIE_GAME_U6)
+    scroll->display_string("\n");
   player->attack(target, actor);
 
   try_next_attack();

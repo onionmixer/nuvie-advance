@@ -269,6 +269,8 @@ static int nscript_u6_selftest_ready(lua_State *L);
 static int nscript_u6_selftest_unready(lua_State *L);
 static int nscript_u6_selftest_drop(lua_State *L);
 static int nscript_u6_selftest_new_action(lua_State *L);
+static int nscript_u6_selftest_attack_begin(lua_State *L);
+static int nscript_u6_selftest_attack_at(lua_State *L);
 static int nscript_u6_selftest_drag_map_obj(lua_State *L);
 static int nscript_u6_selftest_press_dir(lua_State *L);
 static int nscript_u6_selftest_move_click(lua_State *L);
@@ -1046,6 +1048,10 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_drop");
       lua_pushcfunction(L, nscript_u6_selftest_new_action);
       lua_setglobal(L, "u6_selftest_new_action");
+      lua_pushcfunction(L, nscript_u6_selftest_attack_begin);
+      lua_setglobal(L, "u6_selftest_attack_begin");
+      lua_pushcfunction(L, nscript_u6_selftest_attack_at);
+      lua_setglobal(L, "u6_selftest_attack_at");
       lua_pushcfunction(L, nscript_u6_selftest_drag_map_obj);
       lua_setglobal(L, "u6_selftest_drag_map_obj");
       lua_pushcfunction(L, nscript_u6_selftest_press_dir);
@@ -5184,6 +5190,45 @@ static int nscript_u6_selftest_unready(lua_State *L)
  * does (Drop: set_drop_from_key first, as ActionDrop), then cancel it (back to MOVE_MODE). Returns newAction's result
  * (false: refused, e.g. aboard a vehicle), whether a target or spell was being asked for, and whether the mode right
  * after newAction was MOVE_MODE. Registered only with U6_SELFTEST (plan 30). */
+/* u6_selftest_attack_begin(): the Attack command as the keyboard starts it (Event::newAction(ATTACK_MODE)) from MOVE_MODE
+ * (plan 109i-42 §149). Returns whether ATTACK_MODE followed. Registered only with U6_SELFTEST. */
+static int nscript_u6_selftest_attack_begin(lua_State *L)
+{
+	Event *event = Game::get_game()->get_event();
+	if(event->get_mode() != MOVE_MODE)
+		return luaL_error(L, "u6_selftest_attack_begin: not in MOVE_MODE");
+	event->newAction(ATTACK_MODE);
+	lua_pushboolean(L, event->get_mode() == ATTACK_MODE);
+	return 1;
+}
+
+/* u6_selftest_attack_at(x, y): in ATTACK_MODE the cursor put on the square x,y (relative to the map window, as
+ * Player::attack_select_init does) and Return (Event::doAction -> Event::attack, plan 109i-42 §149). The square must be
+ * one the direction keys could reach (Player::weapon_can_hit, Event::move); the cursor is read back. Returns whether
+ * ATTACK_MODE (a next weapon) or MOVE_MODE (the command ended) followed. Registered only with U6_SELFTEST. */
+static int nscript_u6_selftest_attack_at(lua_State *L)
+{
+	uint16 x = (uint16)luaL_checkinteger(L, 1), y = (uint16)luaL_checkinteger(L, 2);
+	Game *g = Game::get_game();
+	Event *event = g->get_event();
+	if(event->get_mode() != ATTACK_MODE)
+		return luaL_error(L, "u6_selftest_attack_at: not in ATTACK_MODE");
+	if(!g->get_player()->weapon_can_hit(x, y))
+		return luaL_error(L, "u6_selftest_attack_at: the square is out of the weapon's range");
+	MapWindow *mw = g->get_map_window();
+	uint16 mx, my;
+	uint8 mz;
+	mw->get_pos(&mx, &my, &mz);
+	mw->moveCursor(x - mx, y - my);
+	MapCoord c = mw->get_cursorCoord();
+	if(c.x != x || c.y != y)
+		return luaL_error(L, "u6_selftest_attack_at: the cursor is not on the square");
+	event->doAction();
+	lua_pushboolean(L, event->get_mode() == ATTACK_MODE);
+	lua_pushboolean(L, event->get_mode() == MOVE_MODE);
+	return 2;
+}
+
 static int nscript_u6_selftest_new_action(lua_State *L)
 {
 	Event *event = Game::get_game()->get_event();

@@ -1172,7 +1172,7 @@ void Player::attack(MapCoord target, Actor *target_actor)
    }
  }
  else
-   scroll->display_string("\nOut of range!\n");
+   scroll->display_string(game_type == NUVIE_GAME_U6 ? "Out of range!\n" : "\nOut of range!\n"); // U6: Event::attack gave the "\n" (§149)
 
  //actor_manager->startActors(); // end player turn
  return;

@@ -1406,7 +1406,16 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
    if weapon_obj_n ~= 40 and weapon_obj_n ~= 47 then -- morning star, halberd
       if abs(x_diff) > 1 or abs(y_diff) > 1 or g_u6_ranged_weapon[weapon_obj_n] == true then
          is_range_weapon = true
-         if combat_range_check_target(attacker) == false then return 1 end
+         if combat_range_check_target(attacker) == false then
+            -- [U6 orig] 0x2D13D returns 1; the player's 0x2D865:52-55 plays sound 0xC (SFX_FAILURE: 0x370FC's sweep
+            -- [U6 orig] 800 / 2000 / 50 / 1) and prints "`%s interferes!\n" with its combat_target (plan 109i-42 §149)
+            if from_player == true then
+               local blocker = Actor.get(attacker.combat_target)
+               play_sfx(SFX_FAILURE)
+               print("`"..blocker.name.." interferes!\n")
+            end
+            return 1
+         end
       end
    end
      
