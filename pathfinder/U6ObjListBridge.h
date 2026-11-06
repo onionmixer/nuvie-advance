@@ -194,6 +194,8 @@ public:
     bool explosion_chain(unsigned generation,uint16 x,uint16 y,uint8 z); // 33271, including bound map keg recursion
     // [U6 orig] 0x2F3C2 (plan 109i-42 §138): the tangle vine's trail 0x16E at the square it left, quality = the vine
     void vine_trail(Actor *vine,uint16 x,uint16 y,uint8 z,uint8 frame);
+    // [U6 orig] 0x2C2E5's vine branch (plan 109i-42 §138): the trail's owner (its quality) dies in place; false: refused
+    bool vine_damage(Obj *trail);
     bool explosion_footprint(unsigned generation,uint16 x,uint16 y,uint8 z,U6ExplosionFootprint::State &out,
                              const U6ExplosionFootprint::State *expected=NULL);
     bool explosion_target(unsigned generation,int slot,int &actor,uint16 *word=NULL); // current numeric slot/word

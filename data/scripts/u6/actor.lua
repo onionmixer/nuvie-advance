@@ -1111,13 +1111,13 @@ function actor_hit(defender, max_dmg, attacker, no_hit_anim)
 	else
 		--object logic here
 		if defender_obj_n == 0x16e then -- tangle vine
-			-- [U6 orig] the message exists in the original as "Tangle vine killed!\n" (segment 3D32:208); nothing else
-			-- [U6 orig] is attached to it, so printing it is all that is needed.
-			print("\nTangle vine killed!\n") -- The pod doesn't have this text in the original for some reason
-		else
-			-- [U6 orig] 0x2C2E5: full-word stack class, byte durability, trap first, then original del/spill.
-			if u6_object_damage(defender, max_dmg) == false then return 0, false end
+			-- [U6 orig] the attack prints its own "\n" (3D85:1BD0, 0x2D8B3) after the target; nuvie's attack output has
+			-- [U6 orig] none, so the vine's message keeps its blank line here (0x2C2E5's branch prints the bare text)
+			print("\n")
 		end
+		-- [U6 orig] 0x2C2E5: full-word stack class, byte durability, trap first, then original del/spill; a trail 0x16E
+		-- [U6 orig] kills its owner vine (plan 109i-42 §138)
+		if u6_object_damage(defender, max_dmg) == false then return 0, false end
 	end
 	
 	return exp_gained, true

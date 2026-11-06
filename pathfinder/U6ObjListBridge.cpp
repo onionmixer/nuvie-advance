@@ -9182,6 +9182,39 @@ void U6ObjListBridge::vine_trail(Actor *vine,uint16 x,uint16 y,uint8 z,uint8 fra
     om->add_obj(o,true);
 }
 
+/* [U6 orig] 0x2C2E5's vine branch (2C2E5:24-35, plan 109i-42 §138): for a record > 0xFF of type 0x16E, q = its quality
+ * byte; HP[q] (ds:66E4) = 0, status[q] (ds:9FAB) |= 0x10, flags[q] (ds:A0AB) &= 0xFD, worktype[q] (ds:3544) = 0, then
+ * "Tangle vine killed!\n" (3D32:208), 033B = 1 (not modelled), result 0 (no experience). No corpse, no deletion, no hit
+ * animation: the vine stays where it is, dead (drawn, blocking, skipped by the turn / target searches). The trail stays.
+ * The caller has already passed 0x2C2F0's signed test. Nuvie's exception: q == 0 (a trail an older nuvie made, the
+ * original never makes one) only prints - the original would write actor 0, nuvie's vehicle slot. */
+bool U6ObjListBridge::vine_damage(Obj *trail)
+{
+    if(!trail || trail->obj_n!=0x16E) return false;
+    const bool was=shadow;const unsigned gen=model_generation;
+    if(effects_frame_refused()) { effects_note_refused();return false; }
+    if(shadow) {
+        const int r=obj_record(trail);
+        if(cmd_on || !txns.empty()) { stop("vine damage: inside another operation");effects_note_refused();return false; }
+        if(r<0x100 || record_obj(r)!=trail || (m->objw[r]&0x3FF)!=0x16E || ((m->qty[r]>>8)&0xFF)!=trail->quality)
+            { stop("vine damage: the trail's record differs");effects_note_refused();return false; }
+    }
+    const int q=trail->quality;
+    Actor *a=q ? Game::get_game()->get_actor_manager()->get_actor((uint8)q) : NULL;
+    if(a) {
+        a->set_hp(0);
+        a->u6_set_status_byte(a->u6_status_byte()|ACTOR_STATUS_DEAD);
+        a->set_invisible(false);        // flags &= 0xFD; nuvie draws by visible_flag, and the vine stays on the map
+        a->u6_set_worktype_byte(0);
+        if(shadow) { m->astat[q]|=0x10;m->flags[q]&=0xFD; }
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr,"U6OBJLIST vine damage: actor %d killed in place active %d\n",q,(int)shadow);
+    }
+    Game::get_game()->get_scroll()->display_string("Tangle vine killed!\n");
+    if(gen!=model_generation || (was && !shadow) || effects_frame_refused()) { effects_note_refused();return false; }
+    return true;
+}
+
 void U6ObjListBridge::ambient_config()
 {
     if(sound_config_loaded) return;

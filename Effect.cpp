@@ -207,7 +207,7 @@ void CannonballEffect::start_anim()
 
 /* [U6 orig] plan 109i-38: 0x3319E..0x331E6 - the first record of the final tile (ds:EBFE/EC00), if its type is stack
  * class 0, takes 0x2C2E5(random(1, 60)): an actor through actor_hit (no message), an object through the 0x2C2E5
- * object branch (the vine 0x16E branch is not ported: refused); then the Use completes. */
+ * object branch (a trail 0x16E: its vine branch, plan 109i-42 §138); then the Use completes. */
 void CannonballEffect::u6_finish(uint16 x, uint16 y)
 {
     U6ObjListBridge *b=U6ObjListBridge::get();
@@ -224,10 +224,8 @@ void CannonballEffect::u6_finish(uint16 x, uint16 y)
         else
         {
             Obj *o=b->record_obj(r);
-            if(o && o->obj_n!=0x16E)
-                good=static_cast<U6UseCode *>(game->get_usecode())->u6_object_damage(o,n);
-            else if(o)
-                b->stop("cannon: the vine's 0x2C2E5 branch is not ported");
+            if(o)
+                good=static_cast<U6UseCode *>(game->get_usecode())->u6_object_damage(o,n); // a trail: the vine branch (§138)
         }
         if(is_defunct()) return;
         if(!good || !u6_call_valid()) { refuse(); return; }

@@ -782,7 +782,10 @@ static Obj *u6_trap_child(Obj *obj, bool deep)
 // [U6 orig] 0x2C2E5: byte durability, qualified trap before deletion, original spill and mirror exception.
 bool U6UseCode::u6_object_damage(Obj *obj, int amount)
 {
-    if(!obj || obj->obj_n == 0x16E) return false; // the vine's special branch is a separate algorithm
+    if(!obj) return false;
+    // [U6 orig] 0x2C2E5 (plan 109i-42 §138): a signed negative word does nothing (0x2C2F0, zero still kills); a trail
+    // [U6 orig] 0x16E (record > 0xFF) takes the vine branch before any durability / trap / deletion test
+    if(obj->obj_n == 0x16E) return U6Combat::s16(amount) < 0 || U6ObjListBridge::get()->vine_damage(obj);
     U6ObjListBridge *bridge = U6ObjListBridge::get();
     InventoryView *iv = game->get_view_manager()->get_inventory_view();
     Actor *viewer = iv && iv->get_inventory_widget() ? iv->get_inventory_widget()->get_actor() : NULL;
