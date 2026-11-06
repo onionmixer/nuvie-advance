@@ -4252,6 +4252,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
         return 1;
     }
     else if(!strcmp(op,"record")) { lua_pushinteger(L,b->obj_record(nscript_get_obj_from_args(L,2))); return 1; }
+    else if(!strcmp(op,"model-children")) { // plan 109i-42 §151: read-only, the model's direct children of r in chain order (0x19D00 / 0x19D59)
+        int r=luaL_checkinteger(L,2); if(!b->active() || r<0 || r>=U6ObjList::N) return 0;
+        const U6ObjList::Mem &mm=b->model(); std::string s; char t[16];
+        for(int c=mm.first_child(r); c>=0; c=mm.next_child(r,c)) { snprintf(t,sizeof(t),"%s%d",s.empty() ? "" : ",",c); s+=t; }
+        lua_pushstring(L,s.c_str()); lua_pushinteger(L,mm.dat0656); return 2;
+    }
     else if(!strcmp(op,"body-list")) { // plan 109i-42 §150: read-only, an actor's own body list "rec,x,y,z,frame,quality,actorobj;..."
         int id=luaL_checkinteger(L,2); if(id<0 || id>255) return luaL_error(L,"bad body-list actor");
         Actor *a=g->get_actor_manager()->get_actor((uint8)id);

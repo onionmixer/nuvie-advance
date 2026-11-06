@@ -8039,8 +8039,9 @@ int U6ObjListBridge::make_use(int kind, Actor *a, bool heavy, Obj **found)
     make_found = o.found;
     make_kids = kids;
     txn_begin(U6OL_COMMAND);
-    for(size_t i = 0; i < kobj.size(); i++)              // in the model's order; each lands at the end of nuvie's list
-    {                                                    // (the original puts each right after the actor: reversed)
+    for(size_t i = 0; i < kobj.size(); i++)              // in the model's order; each lands at the head of nuvie's list
+    {                                                    // (list_add_obj pos 0), as 0x1B59D puts each right after the
+                                                         // actor: both reversed (plan 109i-42 §151, measured equal)
         Obj *k = kobj[i];
         // [U6 orig] 0x1B59D keeps the flags outside the location bits: no stacking, take / temporary bits kept
         uint8 keep = k->status & (OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY);
