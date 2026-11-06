@@ -2611,7 +2611,7 @@ static int u6_terrain_flags1(uint8 z, uint16 y, uint16 x, int *tile)
     return tl ? tl->flags1 : 0;
 }
 
-bool u6_attack_spend(Actor *attacker, Obj *weapon, uint16 x, uint16 y, int rnd, Actor **sleep_target, bool *vanished, int lx, int ly)
+bool u6_attack_spend(Actor *attacker, Obj *weapon, uint16 x, uint16 y, int rnd, Actor **sleep_target, bool *vanished, int lx, int ly, int ec9e_given)
 {
     *sleep_target = NULL;
     *vanished = false;
@@ -2621,6 +2621,10 @@ bool u6_attack_spend(Actor *attacker, Obj *weapon, uint16 x, uint16 y, int rnd, 
     uint8 z = attacker->get_z();
     Actor *end = am->get_actor(x, y, z, false);
     int ec9e = (end && !end->is_invisible()) ? end->get_actor_num() : -1;
+    // [U6 orig] plan 109i-42 §145: after a scatter (0x2D5EA) or a blocked flight (0x37CBD:300) ds:EC9E is that square's raw
+    // 0x2B8E1 record; the caller passes it (an actor below 0x100, an object record, -1). Otherwise the guess above
+    if(ec9e_given != U6_EC9E_NONE)
+        ec9e = ec9e_given;
     int st = -1;
     if(U6ObjListBridge::get()->attack_spend(attacker, weapon, x, y, ec9e, rnd, &st, vanished, lx, ly))   // lx / ly: the model only (§144)
     {

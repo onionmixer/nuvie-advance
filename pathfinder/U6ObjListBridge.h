@@ -207,7 +207,8 @@ public:
     // no shadow model or refused (stopped) - the caller keeps nuvie's line check
     // §143b: n paths (the triple crossbow's bolts, at most 3); ex / ey get every path's end
     // §144: lx / ly = the committed ds:EBFE / EC00 (path 0's last square passed)
-    int attack_flight(Actor *attacker,uint16 x,uint16 y,int range,int n,uint16 *ex,uint16 *ey,bool &reached,bool &ok,uint16 &lx,uint16 &ly);
+    // §145: raw = the end square's 0x2B8E1 record before 0x2D04C (ds:EC9E) when not reached, else -1
+    int attack_flight(Actor *attacker,uint16 x,uint16 y,int range,int n,uint16 *ex,uint16 *ey,bool &reached,bool &ok,uint16 &lx,uint16 &ly,int &raw);
     // [U6 orig] plan 109i-42 §143b: ds:1A25 / ds:1A27, the player's Attack command - the readied weapons counted (0x2D7B5)
     // and the attempts made (0x2D865); 0x2BB89 reads them for some triple crossbow offsets. Kept across NPC attacks
     void player_attack_begin(Actor *a);

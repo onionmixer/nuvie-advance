@@ -1487,10 +1487,15 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
       -- [U6 orig] 4. 0x2D645: var_10 == -1 -> a roll against an actor, an object is hit, nothing misses.
       -- [U6 orig] There is no line check before the roll: a blocked first hit lands on the blocker's record.
       local pending = not (foe ~= nil and foe.luatype == "actor")
+      -- [U6 orig] plan 109i-42 §145: ds:EC9E as a scatter / a blocked flight leaves it (the raw 0x2B8E1 record, before
+      -- [U6 orig] 0x2D04C) for the spend's jump table; nil set = untouched (the spend keeps nuvie's end-square guess)
+      local ec9e_set, ec9e_raw = false, nil
       if pending == false and hit_actor == false then
          target_x = target_x + random(0, 2) - 1
          target_y = target_y + random(0, 2) - 1
-         foe = u6_combat_obj_at(target_x, target_y, attacker, true)
+         local scatter_compat, scatter_raw
+         foe, scatter_compat, scatter_raw = u6_combat_obj_at(target_x, target_y, attacker, true)
+         if scatter_compat == false then ec9e_set, ec9e_raw = true, scatter_raw end
          pending = true
       end
       -- [U6 orig] the triple crossbow (0x2D13D:87, 0x2BB89): n = min(its bolts, 3) paths - the target and the two side
@@ -1501,7 +1506,7 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
          if num_bolts > 3 then num_bolts = 3 end
          paths = num_bolts
       end
-      local end_x, end_y, reached, end_rec, compat, last_x, last_y, e1x, e1y, e2x, e2y =
+      local end_x, end_y, reached, end_rec, compat, last_x, last_y, end_raw, e1x, e1y, e2x, e2y =
          u6_attack_flight(attacker, target_x, target_y, get_weapon_range(weapon_obj_n), paths)
       if compat ~= true and weapon_obj_n == 0x32 then
          triple_ends = {{x=end_x, y=end_y, z=target_z}, {x=e1x, y=e1y, z=target_z}, {x=e2x, y=e2y, z=target_z}}
@@ -1518,10 +1523,12 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
          end
       elseif reached == false then
          foe = end_rec
+         ec9e_set, ec9e_raw = true, end_raw
       end
+      if compat == true then ec9e_set = false end
       target_x, target_y = end_x, end_y
       if compat == true then last_x, last_y = nil, nil end
-      if combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, weapon, triple_ends, num_bolts, last_x, last_y) == false then return false end
+      if combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, weapon, triple_ends, num_bolts, last_x, last_y, ec9e_set, ec9e_raw) == false then return false end
       if pending == true then
          hit_actor = actor_combat_hit_check(attacker, foe, weapon)
       end
@@ -1673,7 +1680,7 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
 end
 
 
-function combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, weapon, triple_ends, num_bolts, last_x, last_y)
+function combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, weapon, triple_ends, num_bolts, last_x, last_y, ec9e_set, ec9e_raw)
 
    local weapon_obj_n = weapon.obj_n
    local random = math.random
@@ -1710,7 +1717,7 @@ function combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, 
       rnd = random(1, 100)
    end
    -- [U6 orig] plan 109i-42 §144: the jump table's EBFE / EC00 from the model flight (nil: the end square)
-   local sleep_target, vanished = Actor.u6_attack_spend(attacker, weapon, target_x, target_y, rnd, last_x, last_y)
+   local sleep_target, vanished = Actor.u6_attack_spend(attacker, weapon, target_x, target_y, rnd, last_x, last_y, ec9e_set, ec9e_raw)
    if weapon_obj_n == 0x5b and sleep_target ~= nil then
       --Zu Ylem: spent with or without a target; the raw target of the end square sleeps
       if spell_put_actor_to_sleep(attacker, sleep_target) == false then return false end

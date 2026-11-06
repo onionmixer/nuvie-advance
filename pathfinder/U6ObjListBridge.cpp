@@ -9321,9 +9321,9 @@ bool U6ObjListBridge::triple_squares(int ax,int ay,uint16 tx,uint16 ty,uint16 *x
  * passed) are committed, as the cannon's aim does; then, when path 0's end differs from the request (blocked or cut,
  * 0x37CBD:293-301), ec9e = 0x2B8E1(end, a) on the live model and 0x2D615 its owner 0x2D04C. ex / ey: every path's end.
  * Returns that record (-1 when the request was reached or nothing is there); ok false: no shadow model or refused. */
-int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,int n,uint16 *ex,uint16 *ey,bool &reached,bool &ok,uint16 &lx,uint16 &ly)
+int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,int n,uint16 *ex,uint16 *ey,bool &reached,bool &ok,uint16 &lx,uint16 &ly,int &raw)
 {
-    ok=false;reached=true;lx=x;ly=y;
+    ok=false;reached=true;lx=x;ly=y;raw=-1;
     for(int i=0;i<3;++i) { ex[i]=x;ey[i]=y; }
     if(!shadow || !attacker) return -1;
     if(cmd_on || !txns.empty()) { stop("attack flight: inside another operation");return -1; }
@@ -9378,6 +9378,7 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
         bool q=false;
         rec=combat_obj_at(ex[0],ey[0],attacker,q);
         if(!q) return -1;
+        raw=rec;                                                    // ds:EC9E keeps the raw record (0x37CBD:300)
         rec=combat_resolve(rec,q);
         if(!q) return -1;
     }

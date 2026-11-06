@@ -7310,6 +7310,7 @@ static int nscript_u6_combat_obj_at(lua_State *L)
     U6ObjListBridge *b=U6ObjListBridge::get();
     bool ok=false;
     int r=b->combat_obj_at(x,y,attacker,ok);
+    const int raw=r;                            // §145: the raw record (ds:EC9E) before 0x2D04C
     if(ok && resolve)
         r=b->combat_resolve(r,ok);
     if(ok)
@@ -7320,7 +7321,13 @@ static int nscript_u6_combat_obj_at(lua_State *L)
         else if(o) nscript_obj_new(L,o);
         else lua_pushnil(L);
         lua_pushboolean(L,false);
-        return 2;
+        if(!resolve) return 2;
+        Obj *ro=raw>=0x100 ? b->record_obj(raw) : NULL;   // §145: the third value, the raw record
+        if(raw<0) lua_pushnil(L);
+        else if(raw<0x100) { if(!nscript_new_actor_var(L,(uint16)raw)) lua_pushnil(L); }
+        else if(ro) nscript_obj_new(L,ro);
+        else lua_pushnil(L);
+        return 3;
     }
     Actor *a=Game::get_game()->get_actor_manager()->get_actor(x,y,attacker->get_z(),true,NULL);
     if(!a || !nscript_new_actor_var(L,a->get_actor_num())) lua_pushnil(L);
@@ -7330,7 +7337,7 @@ static int nscript_u6_combat_obj_at(lua_State *L)
 
 // [U6 orig] 0x2BB89 -> 0x37CBD (plan 109i-42 §142 / §143b / §144): u6_attack_flight(attacker, x, y, range[, n]) -> path 0's end
 // x, end y, reached, the end square's record's owner when not reached (an Actor, an Obj or nil), false, ds:EBFE, ds:EC00 (path
-// 0's last square passed), then the other paths' ends (n - 1 pairs; n = the triple crossbow's bolts, at most 3); without the shadow model (or after its stop) x, y, true,
+// 0's last square passed), the raw end square record when not reached (§145: ds:EC9E), then the other paths' ends (n - 1 pairs; n = the triple crossbow's bolts, at most 3); without the shadow model (or after its stop) x, y, true,
 // nil and true (compatibility: the caller keeps nuvie's line check)
 static int nscript_u6_attack_flight(lua_State *L)
 {
@@ -7340,8 +7347,8 @@ static int nscript_u6_attack_flight(lua_State *L)
     int n=(int)luaL_optinteger(L,5,1);
     if(attacker==NULL) return 0;
     U6ObjListBridge *b=U6ObjListBridge::get();
-    uint16 ex[3],ey[3],lx=0,ly=0;bool reached=true,ok=false;
-    int r=b->attack_flight(attacker,x,y,range,n,ex,ey,reached,ok,lx,ly);
+    uint16 ex[3],ey[3],lx=0,ly=0;bool reached=true,ok=false;int raw=-1;
+    int r=b->attack_flight(attacker,x,y,range,n,ex,ey,reached,ok,lx,ly,raw);
     if(!ok) {
         lua_pushinteger(L,x);lua_pushinteger(L,y);lua_pushboolean(L,true);lua_pushnil(L);lua_pushboolean(L,true);
         return 5;
@@ -7354,8 +7361,13 @@ static int nscript_u6_attack_flight(lua_State *L)
     else lua_pushnil(L);
     lua_pushboolean(L,false);
     lua_pushinteger(L,lx);lua_pushinteger(L,ly);   // ds:EBFE / EC00 committed by attack_flight
+    Obj *ro=raw>=0x100 ? b->record_obj(raw) : NULL; // §145: the raw end square record (ds:EC9E) when not reached
+    if(raw<0) lua_pushnil(L);
+    else if(raw<0x100) { if(!nscript_new_actor_var(L,(uint16)raw)) lua_pushnil(L); }
+    else if(ro) nscript_obj_new(L,ro);
+    else lua_pushnil(L);
     for(int i=1;i<n;++i) { lua_pushinteger(L,ex[i]);lua_pushinteger(L,ey[i]); }
-    return 7+2*(n-1);
+    return 8+2*(n-1);
 }
 
 static int nscript_u6_explosion_source(lua_State *L)

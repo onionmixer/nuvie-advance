@@ -207,7 +207,9 @@ class U6Actor: public Actor
 
 // [U6 orig] plan 99: what one attack spends (the weapon jump table of 0x2BB89, the glass sword / wand 0x1AC65,
 // attack_with_weapon's ammunition gate 0x19FA2); the shadow's model decides while it is active
-bool u6_attack_spend(Actor *attacker, Obj *weapon, uint16 x, uint16 y, int rnd, Actor **sleep_target, bool *vanished, int lx = -1, int ly = -1);
+// §145: ec9e_given >= -1 is ds:EC9E as the attack left it (a scatter / a blocked flight); U6_EC9E_NONE: nuvie's end-square guess
+#define U6_EC9E_NONE (-0x10000)
+bool u6_attack_spend(Actor *attacker, Obj *weapon, uint16 x, uint16 y, int rnd, Actor **sleep_target, bool *vanished, int lx = -1, int ly = -1, int ec9e_given = U6_EC9E_NONE);
 void u6_attack_destroy(Actor *attacker, Obj *weapon);
 bool u6_attack_has_ammo(Actor *attacker, uint16 type);
 

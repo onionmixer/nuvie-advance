@@ -1705,6 +1705,8 @@ thrown weapons, oil, Zu Ylem, wands) after the projectile, before the damage
 @int rnd the wand's draw random(1, 100), 0 for other weapons
 @int[opt] last_x ds:EBFE / EC00 from u6_attack_flight (plan 109i-42 §144; omitted: the end square)
 @int[opt] last_y
+@bool[opt] ec9e_set ds:EC9E was set by a scatter / a blocked flight (plan 109i-42 §145)
+@tparam[opt] Actor|Obj|nil ec9e_target that raw record
 @treturn Actor|nil the actor Zu Ylem puts to sleep (the raw target of the end square)
 @treturn bool a wand has vanished
 @within Actor
@@ -1725,9 +1727,25 @@ static int nscript_actor_u6_attack_spend(lua_State *L)
    uint16 y = (uint16)luaL_checkinteger(L, 4);
    int rnd = (int)luaL_optinteger(L, 5, 0);
    int lx = (int)luaL_optinteger(L, 6, -1), ly = (int)luaL_optinteger(L, 7, -1);
+   int ec9e = U6_EC9E_NONE;
+   if(lua_toboolean(L, 8))
+   {
+      ec9e = -1;
+      if(luaL_testudata(L, 9, "nuvie.Actor"))
+      {
+         Actor *t = nscript_get_actor_from_args(L, 9);
+         ec9e = t ? t->get_actor_num() : -1;
+      }
+      else
+      {
+         Obj **t = (Obj **)luaL_testudata(L, 9, "nuvie.Obj");
+         if(t && *t)
+            ec9e = U6ObjListBridge::get()->obj_record(*t);   // a record >= 0x100 (-1 without a binding)
+      }
+   }
    Actor *sleep_target = NULL;
    bool vanished = false;
-   u6_attack_spend(actor, *s_obj, x, y, rnd, &sleep_target, &vanished, lx, ly);
+   u6_attack_spend(actor, *s_obj, x, y, rnd, &sleep_target, &vanished, lx, ly, ec9e);
    if(sleep_target == NULL || nscript_new_actor_var(L, sleep_target->get_actor_num()) == false)
       lua_pushnil(L);
    lua_pushboolean(L, vanished);
