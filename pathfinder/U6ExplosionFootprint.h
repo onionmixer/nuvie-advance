@@ -75,6 +75,56 @@ inline bool line(Host &h,uint16_t fx,uint16_t fy,uint16_t tx,uint16_t ty,int ran
 	out.end_x=(uint16_t)x;out.end_y=(uint16_t)y;out.reached=x==tx && y==ty;
 	shared=s;return true;
 }
+// [U6 orig] plan 109i-42 §143a: 37CBD(flags 0) with n paths (1..16) from (fx,fy) to (tx[i],ty[i]) within range (DS196C)
+// - the triple crossbow's 0x2BB89 call (n = its bolts, at most 3). The paths step together, one pixel each in path order
+// (37CBD:138-149). When a path enters a new tile: the range cut first (37CBD:195-196), then the tile becomes its current
+// one, then the terrain boundary (an adjacent window passes) and the blocking object; a stop sets its length to this
+// pixel AND ends this pixel's inner loop (37CBD:236), so the later paths do not move on this pixel and can end a pixel
+// short. end = the last tile entered, reached = it is the request (a blocked request still counts), last = path 0's last
+// tile passed (EBFE/EC00, the start at first); EC1E as line(). No centre scan (that is 38962's), no EC9E re-target.
+struct Lines { bool reached[16]; uint16_t end_x[16],end_y[16]; };
+inline bool lines(Host &h,uint16_t fx,uint16_t fy,int n,const uint16_t *tx,const uint16_t *ty,int range,const uint8_t *range_tbl,
+                  Lines &out,State &shared)
+{
+	if(n<1 || n>16) return false;
+	struct Ray { int px,py,x,y,major,minor,xlo,xhi,ylo,yhi,error,lo,hi; } rays[16];
+	State s=shared;s.last_x=fx;s.last_y=fy; // lines: EC1E tail kept
+	uint8_t bits[32]={0};int steps=0;
+	for(int i=0;i<n;++i) {
+		Ray &r=rays[i];r.x=fx;r.y=fy;r.px=fx*16+8;r.py=fy*16+8;
+		int a=(tx[i]-fx)*16,b=(ty[i]-fy)*16;
+		r.xlo=r.xhi=a<0?-1:1;r.ylo=0;r.yhi=b<0?-1:1;
+		r.major=a<0?-a:a;r.minor=b<0?-b:b;
+		if(r.major<r.minor) { int t=r.major;r.major=r.minor;r.minor=t;r.ylo=r.yhi;r.xhi=r.xlo;r.xlo=0; }
+		r.error=2*r.minor-r.major;r.lo=2*r.minor;r.hi=2*(r.minor-r.major);
+		if(r.major>steps) steps=r.major;
+	}
+	for(int step=0;step<steps;++step) for(int i=0;i<n;++i) {
+		Ray &r=rays[i];if(step>=r.major) continue;
+		bool high=r.error>=0;r.error+=high?r.hi:r.lo;r.px+=high?r.xhi:r.xlo;r.py+=high?r.yhi:r.ylo;
+		int nx=r.px>>4,ny=r.py>>4;if(nx==r.x && ny==r.y) continue;
+		int ax=nx-fx,ay=ny-fy;if(ax<0) ax=-ax;if(ay<0) ay=-ay;
+		bool stop=!(ax<8 && ay<8 && range_tbl[ax*8+ay]<=range); // lines
+		if(!stop) {
+			r.x=nx;r.y=ny; // lines: before the boundary test
+			uint8_t flags=0;
+			if(!h.terrain(nx,ny,flags)) return false;
+			bool blocked=true;
+			if((ax<2 && ay<2 && (flags&8)) || !(flags&0x20))
+				if(!cell(h,nx,ny,bits,s,NULL,blocked)) return false;
+			stop=blocked;
+		}
+		if(stop) { r.major=step;break; } // lines
+		if(i==0) { s.last_x=(uint16_t)nx;s.last_y=(uint16_t)ny; } // lines
+	}
+	for(int i=0;i<n;++i) {
+		out.end_x[i]=(uint16_t)rays[i].x;out.end_y[i]=(uint16_t)rays[i].y;
+		out.reached[i]=out.end_x[i]==tx[i] && out.end_y[i]==ty[i];
+	}
+	int k=0;for(int r=0;r<256 && k<63;++r) if(bits[r>>3]&(1u<<(r&7))) s.hits[k++]=(int16_t)r; // lines hits
+	s.hits[k]=-1;
+	shared=s;return true;
+}
 inline bool run(Host &h,uint16_t cx,uint16_t cy,State &out)
 {
 	struct Ray { int px,py,x,y,major,minor,xlo,xhi,ylo,yhi,error,lo,hi; } rays[16];
