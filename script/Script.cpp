@@ -320,6 +320,7 @@ static int nscript_clock_inc(lua_State *L);
 static int nscript_u6_ambient(lua_State *L);
 static int nscript_u6_volcano(lua_State *L);
 static int nscript_u6_explosion_chain(lua_State *L);
+static int nscript_u6_vine_trail(lua_State *L);
 static int nscript_u6_explosion_source(lua_State *L);
 static int nscript_u6_keg(lua_State *L);
 static int nscript_u6_explosion_finish(lua_State *L);
@@ -876,6 +877,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_volcano");
    lua_pushcfunction(L, nscript_u6_explosion_chain);
    lua_setglobal(L, "u6_explosion_chain");
+   lua_pushcfunction(L, nscript_u6_vine_trail);
+   lua_setglobal(L, "u6_vine_trail");
    lua_pushcfunction(L, nscript_u6_explosion_source);
    lua_setglobal(L, "u6_explosion_source");
    lua_pushcfunction(L, nscript_u6_keg);
@@ -7266,6 +7269,17 @@ static int nscript_u6_explosion_chain(lua_State *L)
     uint16 x=(uint16)luaL_checkinteger(L,2),y=(uint16)luaL_checkinteger(L,3);
     uint8 z=(uint8)luaL_checkinteger(L,4);
     lua_pushboolean(L,U6ObjListBridge::get()->explosion_chain(gen,x,y,z));return 1;
+}
+
+// [U6 orig] 0x2F3C2 (plan 109i-42 §138): u6_vine_trail(vine, x, y, z, frame) - the trail at the square the vine left
+static int nscript_u6_vine_trail(lua_State *L)
+{
+    Actor *vine=nscript_get_actor_from_args(L,1);
+    if(vine==NULL) return 0;
+    uint16 x=(uint16)luaL_checkinteger(L,2),y=(uint16)luaL_checkinteger(L,3);
+    uint8 z=(uint8)luaL_checkinteger(L,4),frame=(uint8)luaL_checkinteger(L,5);
+    U6ObjListBridge::get()->vine_trail(vine,x,y,z,frame);
+    return 0;
 }
 
 static int nscript_u6_explosion_source(lua_State *L)

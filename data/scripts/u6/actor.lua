@@ -2551,13 +2551,9 @@ function move_tanglevine(actor, new_direction)
       if actor_move(actor, new_direction, 1) ~= 0 then
          local player_loc = player_get_location()
 
-         local tangle_obj = Obj.new(0x16e) --tanglevine
-
-         tangle_obj.frame_n = tangle_vine_frame_n_tbl[old_direction * 4 + new_direction + 1]
-         tangle_obj.status = 0x20
-         tangle_obj.quality = 0 --actor.id_n
-
-         Obj.moveToMap(tangle_obj, actor_x, actor_y, player_loc.z)
+         -- [U6 orig] 0x2F3C2 (plan 109i-42 §138): sub_1A867(z, y, x, qword = vine << 8, flags 0x20, 0x16E | frame << 10) -
+         -- [U6 orig] a temporary trail whose quality is the vine's actor number (shadow model record included)
+         u6_vine_trail(actor, actor_x, actor_y, player_loc.z, tangle_vine_frame_n_tbl[old_direction * 4 + new_direction + 1])
          
          actor.frame_n = tangle_vine_frame_n_tbl[new_direction * 4 + math.random(0, 3) + 1]
 
@@ -3096,7 +3092,7 @@ function actor_wt_combat_tanglevine(actor)
          
             di = (target_y <= 0) and DIR_NORTH or DIR_SOUTH
 
-            if move_tanglevine(actor, di) == 0  then
+            if move_tanglevine(actor, di) == false then -- [U6 orig] 0x2F615: a failed step tries the other axis (plan 109i-42 §138)
             
                di = (target_x <= 0) and DIR_WEST or DIR_EAST
                move_tanglevine(actor, di)
@@ -3107,7 +3103,7 @@ function actor_wt_combat_tanglevine(actor)
          
             di = (target_x <= 0) and DIR_WEST or DIR_EAST
 
-            if move_tanglevine(actor, di) == 0 then
+            if move_tanglevine(actor, di) == false then -- [U6 orig] 0x2F63B: a failed step tries the other axis (plan 109i-42 §138)
             
                di = (target_y <= 0) and DIR_NORTH or DIR_SOUTH
                move_tanglevine(actor, di)

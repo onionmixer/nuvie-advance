@@ -192,6 +192,8 @@ public:
     bool keg_redraw(unsigned generation); // 21FB5, redraw only
     bool explosion_finish(unsigned generation); // 3349F: redraw then dispatch
     bool explosion_chain(unsigned generation,uint16 x,uint16 y,uint8 z); // 33271, including bound map keg recursion
+    // [U6 orig] 0x2F3C2 (plan 109i-42 §138): the tangle vine's trail 0x16E at the square it left, quality = the vine
+    void vine_trail(Actor *vine,uint16 x,uint16 y,uint8 z,uint8 frame);
     bool explosion_footprint(unsigned generation,uint16 x,uint16 y,uint8 z,U6ExplosionFootprint::State &out,
                              const U6ExplosionFootprint::State *expected=NULL);
     bool explosion_target(unsigned generation,int slot,int &actor,uint16 *word=NULL); // current numeric slot/word

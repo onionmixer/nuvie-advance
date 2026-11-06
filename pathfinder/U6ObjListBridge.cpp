@@ -9134,6 +9134,54 @@ bool U6ObjListBridge::explosion_chain(unsigned gen,uint16 x,uint16 y,uint8 z)
     return true;
 }
 
+/* [U6 orig] 0x2F3C2 (plan 109i-42 §138): once 0x32D6(1, dir, vine) has moved the vine, sub_1A867(leader z, old y, old x,
+ * qword = vine << 8, flags 0x20, 0x16E | frame << 10) leaves a temporary trail at the square it left - its quantity byte
+ * is 0 and its quality byte the vine's actor number (0x2C2E5's vine branch reads it). With the shadow model the record
+ * is made as the original makes it and nuvie's object comes from it; without it (or after a stop) nuvie's object alone.
+ * Not translated (stop): no free record, where 1A867 returns -1 and 0x2F3C2 moves the vine back (0x1DAF). */
+void U6ObjListBridge::vine_trail(Actor *vine,uint16 x,uint16 y,uint8 z,uint8 frame)
+{
+    if(!vine) return;
+    const int id=vine->get_actor_num(),word=0x16E|((frame&0x3F)<<10);
+    ObjManager *om=Game::get_game()->get_obj_manager();
+    auto trails=[&]()->int {
+        int n=0;U6LList *l=om->get_obj_list(x,y,z);
+        if(l) for(U6Link *k=l->start();k;k=k->next) {
+            Obj *o=(Obj *)k->data;
+            if(o->obj_n==0x16E && o->frame_n==(frame&0x3F) && o->quality==id) ++n;
+        }
+        return n;
+    };
+    const int before=trails();
+    if(shadow) {
+        if(cmd_on || !txns.empty()) stop("vine trail: inside another operation");
+        else {
+            sync_payload();
+            if(shadow && m->obj_free_n<1) stop("vine trail: no free record - 0x2F3C2 moves the vine back (not translated)");
+            else if(shadow) {
+                const int r=m->create_on_map(z,y,x,id<<8,0x20,word);
+                if(r<0x100) stop("vine trail: creation differs");
+                else {
+                    std::vector<U6Combat::Act> acts;
+                    U6Combat::Act c={ U6Combat::ACT_CREATE,r,m->Z(r),m->Y(r),m->X(r),m->objw[r] };
+                    acts.push_back(c);
+                    attack_apply(acts,"vine trail");
+                    Obj *o=shadow ? record_obj(r) : NULL;
+                    if(shadow && (!o || obj_record(o)!=r || !o->is_on_map() || o->obj_n!=0x16E || o->frame_n!=(frame&0x3F)
+                                  || o->quality!=id || o->qty!=0 || !(o->status&OBJ_STATUS_TEMPORARY)))
+                        stop("vine trail: created trail binding differs");
+                    else if(shadow && getenv("U6_OBJLIST_TRACE"))
+                        fprintf(stderr,"U6OBJLIST vine trail: record %d actor %d at %d,%d,%d\n",r,id,(int)x,(int)y,(int)z);
+                }
+            }
+        }
+    }
+    if(trails()>before) return; // attack_apply made nuvie's object (even if a later check stopped); never make another
+    Obj *o=new_obj(0x16E,frame&0x3F,x,y,z);
+    o->qty=0;o->quality=id;o->status|=OBJ_STATUS_TEMPORARY;
+    om->add_obj(o,true);
+}
+
 void U6ObjListBridge::ambient_config()
 {
     if(sound_config_loaded) return;
