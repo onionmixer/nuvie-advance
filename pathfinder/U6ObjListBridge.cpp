@@ -9200,8 +9200,9 @@ int U6ObjListBridge::combat_obj_at(uint16 x,uint16 y,Actor *attacker,bool &ok)
     if(tf.size()<0x1C00 || basetile.size()<0x400) { stop("combat target query: tileflag / basetile not loaded");return -1; }
     sync_payload();
     if(!shadow) return -1;
-    if(a<=0 || a>=0x100 || m->objw[a]==0 || (m->flags[a]&0x18) || m->X(a)!=attacker->get_x() || m->Y(a)!=attacker->get_y()
-       || m->Z(a)!=attacker->get_z())
+    // plan 109i-42 §142: aboard, the vehicle actor 0 attacks (a ship's cannons) - record 0 is the boarded vehicle
+    if(a<0 || a>=0x100 || (a==0 && !vehicle_aboard_model()) || m->objw[a]==0 || (m->flags[a]&0x18) || m->X(a)!=attacker->get_x()
+       || m->Y(a)!=attacker->get_y() || m->Z(a)!=attacker->get_z())
         { stop("combat target query: the attacker is not where the model has its record");return -1; }
     bool bad=false;
     auto bound=[&](int r)->bool {
@@ -9245,6 +9246,60 @@ int U6ObjListBridge::combat_obj_at(uint16 x,uint16 y,Actor *attacker,bool &ok)
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr,"U6OBJLIST combat target: attacker %d at %d,%d -> record %d\n",a,(int)x,(int)y,t);
     return t;
+}
+
+/* [U6 orig] plan 109i-42 §142: a ranged attack's flight - 0x2BB89 -> los_range_check 0x2BB2F(tile, 0x2BA04(weapon), &y, &x,
+ * a) -> 0x37CBD flags 0, one path, ds:3F1BA = a. The path runs on a copy of the model (U6ExplosionFootprint::line: the
+ * start tile is not tested, an adjacent terrain window passes, the ds:196C range cut, a boundary tile can be the end);
+ * a zero-length path reaches. After it the copy (its iterator scratch), EC1E (the path's actors) and EBFE / EC00 (the
+ * last square passed) are committed, as the cannon's aim does; then, when the end differs from the request (blocked or
+ * cut, 0x37CBD:293-301), ec9e = 0x2B8E1(end, a) on the live model and 0x2D615 its owner 0x2D04C. Returns that record
+ * (-1 when the request was reached or nothing is there); ok false: no shadow model or refused (stopped). */
+int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,uint16 &sx,uint16 &sy,bool &reached,bool &ok)
+{
+    ok=false;sx=x;sy=y;reached=true;
+    if(!shadow || !attacker) return -1;
+    if(cmd_on || !txns.empty()) { stop("attack flight: inside another operation");return -1; }
+    if(tf.size()<0x1C00 || basetile.size()<0x400) { stop("attack flight: tileflag / basetile not loaded");return -1; }
+    sync_payload();
+    if(!shadow) return -1;
+    const int a=attacker->get_actor_num();
+    if(a<0 || a>=0x100 || (a==0 && !vehicle_aboard_model()) || m->objw[a]==0 || (m->flags[a]&0x18) || m->X(a)!=attacker->get_x()
+       || m->Y(a)!=attacker->get_y() || m->Z(a)!=attacker->get_z() || m->Z(a)!=m->level)
+        { stop("attack flight: the attacker is not where the model has its record");return -1; }
+    const int fx=m->X(a),fy=m->Y(a),z=m->level,limit=z==0 ? 0x400 : 0x100;
+    if(range<0 || range>8 || x>=limit || y>=limit) { stop("attack flight: the range / requested square is outside the model");return -1; }
+    for(int cx=std::min(fx,(int)x);cx<=std::max(fx,(int)x);++cx)          // Bresenham stays inside the box
+        for(int cy=std::min(fy,(int)y);cy<=std::max(fy,(int)y);++cy)
+            if(!square_loaded(cx,cy,z)) { stop("attack flight: the path box leaves the loaded map");return -1; }
+    static const uint8 range_tbl[64]={0,1,2,3,4,5,6,7, 1,1,2,3,4,5,6,7, 2,2,2,3,4,5,6,7, 3,3,3,4,5,6,7,7,
+                                      4,4,4,5,6,7,7,8, 5,5,5,6,7,7,8,8, 6,6,6,7,7,8,8,8, 7,7,7,7,8,8,8,8};   // ds:196C (0x325DC)
+    std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(*m));
+    U6ExplosionFootprint::Line path;
+    U6ExplosionFootprint::State shared=explosion_state;
+    {
+        ModelFootprintHost lh(this,trial.get(),(uint8)z);
+        if(!U6ExplosionFootprint::line(lh,(uint16)fx,(uint16)fy,x,y,range,range_tbl,path,shared) || model_broken()
+           || trial->uninit!=m->uninit || trial->pred_fail || trial->ub_events || trial->hang)
+            { stop("attack flight: path query / binding / tile differs");return -1; }
+    }
+    *m=*trial;
+    std::copy(shared.hits,shared.hits+64,explosion_state.hits);                               // EC1E: the path's actors
+    explosion_state.last_x=shared.last_x; explosion_state.last_y=shared.last_y;              // ds:EBFE/EC00
+    sx=path.end_x;sy=path.end_y;reached=path.reached;
+    int rec=-1;
+    if(!reached) {
+        bool q=false;
+        rec=combat_obj_at(sx,sy,attacker,q);
+        if(!q) return -1;
+        rec=combat_resolve(rec,q);
+        if(!q) return -1;
+    }
+    ok=true;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr,"U6OBJLIST attack flight: attacker %d %d,%d -> %d,%d range %d: end %d,%d reached %d record %d\n",
+                a,fx,fy,(int)x,(int)y,range,(int)sx,(int)sy,reached ? 1 : 0,rec);
+    return rec;
 }
 
 /* [U6 orig] 0x2D04C(r) (plan 109i-42 §141; IDA 0x2D04C-0x2D13A): r < 0 gives -1. Type t = word & 0x3FF:

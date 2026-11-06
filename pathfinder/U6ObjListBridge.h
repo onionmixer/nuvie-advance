@@ -202,6 +202,10 @@ public:
     // [U6 orig] 0x2D04C (plan 109i-42 §141): a body record's owner (hydra body, two-tile half, serpent segment) on the
     // model, else the record itself; ok false: no shadow model or refused (stopped)
     int combat_resolve(int r,bool &ok);
+    // [U6 orig] 0x2BB89 -> 0x2BB2F -> 0x37CBD (plan 109i-42 §142): a ranged attack's path on the model; the end square
+    // (sx, sy), whether it is the request, and the end square's record's owner when it is not (-1: none); ok false:
+    // no shadow model or refused (stopped) - the caller keeps nuvie's line check
+    int attack_flight(Actor *attacker,uint16 x,uint16 y,int range,uint16 &sx,uint16 &sy,bool &reached,bool &ok);
     bool explosion_footprint(unsigned generation,uint16 x,uint16 y,uint8 z,U6ExplosionFootprint::State &out,
                              const U6ExplosionFootprint::State *expected=NULL);
     bool explosion_target(unsigned generation,int slot,int &actor,uint16 *word=NULL); // current numeric slot/word

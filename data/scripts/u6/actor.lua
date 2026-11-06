@@ -1475,7 +1475,43 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
    local num_bolts
    local missed_target = false
    
-   if is_range_weapon == true then
+   if is_range_weapon == true and weapon_obj_n ~= 0x32 and u6_shadow_active() then
+      -- [U6 orig] 0x2D13D's ranged path on the model (plan 109i-42 §141 / §142; IDA 0x2D593-0x2D668):
+      -- [U6 orig] 1. the first roll only against an actor owner (else var_10 stays -1: decided after the flight);
+      -- [U6 orig] 2. a missed roll scatters x then y by rnd(0,2) - 1, ec9e = 0x2B8E1(y, x, a) and its owner 0x2D04C,
+      -- [U6 orig]    var_10 = -1 (no roll yet);
+      -- [U6 orig] 3. 0x2BB89: the flight 0x2BB2F / 0x37CBD - an end short of the request (blocked, range cut) makes
+      -- [U6 orig]    ec9e the end square's record (0x37CBD:293-301), its owner (0x2D615) - then the animation and the
+      -- [U6 orig]    weapon's spend (the jump table, a wand's draw);
+      -- [U6 orig] 4. 0x2D645: var_10 == -1 -> a roll against an actor, an object is hit, nothing misses.
+      -- [U6 orig] There is no line check before the roll: a blocked first hit lands on the blocker's record.
+      local pending = not (foe ~= nil and foe.luatype == "actor")
+      if pending == false and hit_actor == false then
+         target_x = target_x + random(0, 2) - 1
+         target_y = target_y + random(0, 2) - 1
+         foe = u6_combat_obj_at(target_x, target_y, attacker, true)
+         pending = true
+      end
+      local end_x, end_y, reached, end_rec, compat = u6_attack_flight(attacker, target_x, target_y, get_weapon_range(weapon_obj_n))
+      if compat == true then
+         -- the model stopped: nuvie's line check for the rest of this attack (a miss when another square stops it)
+         end_x, end_y = map_line_hit_check(attacker.x, attacker.y, target_x, target_y, attacker.z)
+         if foe ~= nil and (foe.x ~= end_x or foe.y ~= end_y) then
+            local impact_actor = map_get_actor(end_x, end_y, attacker.z)
+            if impact_actor == nil or impact_actor ~= foe then
+               hit_actor = false
+               pending = false
+            end
+         end
+      elseif reached == false then
+         foe = end_rec
+      end
+      target_x, target_y = end_x, end_y
+      if combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, weapon) == false then return false end
+      if pending == true then
+         hit_actor = actor_combat_hit_check(attacker, foe, weapon)
+      end
+   elseif is_range_weapon == true then
       --FIXME might need to get new foe here.
       target_x, target_y = map_line_hit_check(attacker.x, attacker.y, target_x, target_y, attacker.z)
 
@@ -1498,24 +1534,12 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
          if foe ~= nil then
             target_x = target_x + random(0, 2) - 1
             target_y = target_y + random(0, 2) - 1
-            -- [U6 orig] 0x2D5B8-0x2D5F2 / 0x2D645-0x2D668 (plan 109i-42 §141): ec9e = 0x2B8E1(y, x, a), its owner
-            -- [U6 orig] 0x2D04C; an actor is rolled again (the same one too), an object is hit without a roll, nothing
-            -- [U6 orig] misses. The triple crossbow keeps nuvie's lookup (its bolts are a later step).
-            local new_foe, compat = nil, true
-            if weapon_obj_n ~= 0x32 then
-               new_foe, compat = u6_combat_obj_at(target_x, target_y, attacker, true)
-            end
-            if compat ~= true then
+            local new_foe = map_get_actor(target_x, target_y, attacker.z)
+            -- Actor __eq (actor_num) makes this comparison meaningful; before it, two lookups of the same
+            -- actor always compared unequal and a multi-tile actor got a second hit check on a miss.
+            if new_foe ~= foe then -- make sure multi-tile actors don't get attacked again on a miss
                foe = new_foe
                hit_actor = actor_combat_hit_check(attacker, foe, weapon)
-            else
-               new_foe = map_get_actor(target_x, target_y, attacker.z)
-               -- Actor __eq (actor_num) makes this comparison meaningful; before it, two lookups of the same
-               -- actor always compared unequal and a multi-tile actor got a second hit check on a miss.
-               if new_foe ~= foe then -- make sure multi-tile actors don't get attacked again on a miss
-                  foe = new_foe
-                  hit_actor = actor_combat_hit_check(attacker, foe, weapon)
-               end
             end
          end
       end
@@ -1584,7 +1608,7 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
 
       -- [U6 orig] 0x2D13D (2D13D:180, plan 109i-42 §141): no damage when the target is the attacker itself (a scatter
       -- [U6 orig] onto its own square); the roll was still made
-      if hit_actor == true and foe ~= attacker then
+      if hit_actor == true and foe ~= nil and foe ~= attacker then
 
          local actor_base = actor_tbl[foe.obj_n]
          if actor_base ~= nil and actor_base[14] == 1 -- takes half dmg

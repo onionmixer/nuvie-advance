@@ -322,6 +322,7 @@ static int nscript_u6_volcano(lua_State *L);
 static int nscript_u6_explosion_chain(lua_State *L);
 static int nscript_u6_vine_trail(lua_State *L);
 static int nscript_u6_combat_obj_at(lua_State *L);
+static int nscript_u6_attack_flight(lua_State *L);
 static int nscript_u6_explosion_source(lua_State *L);
 static int nscript_u6_keg(lua_State *L);
 static int nscript_u6_explosion_finish(lua_State *L);
@@ -882,6 +883,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_vine_trail");
    lua_pushcfunction(L, nscript_u6_combat_obj_at);
    lua_setglobal(L, "u6_combat_obj_at");
+   lua_pushcfunction(L, nscript_u6_attack_flight);
+   lua_setglobal(L, "u6_attack_flight");
    lua_pushcfunction(L, nscript_u6_explosion_source);
    lua_setglobal(L, "u6_explosion_source");
    lua_pushcfunction(L, nscript_u6_keg);
@@ -7315,6 +7318,32 @@ static int nscript_u6_combat_obj_at(lua_State *L)
     if(!a || !nscript_new_actor_var(L,a->get_actor_num())) lua_pushnil(L);
     lua_pushboolean(L,true);
     return 2;
+}
+
+// [U6 orig] 0x2BB89 -> 0x2BB2F -> 0x37CBD (plan 109i-42 §142): u6_attack_flight(attacker, x, y, range) -> end x, end y,
+// reached, the end square's record's owner when not reached (an Actor, an Obj or nil) and false; without the shadow
+// model (or after its stop) x, y, true, nil and true (compatibility: the caller keeps nuvie's line check)
+static int nscript_u6_attack_flight(lua_State *L)
+{
+    Actor *attacker=nscript_get_actor_from_args(L,1);
+    uint16 x=(uint16)luaL_checkinteger(L,2),y=(uint16)luaL_checkinteger(L,3);
+    int range=(int)luaL_checkinteger(L,4);
+    if(attacker==NULL) return 0;
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    uint16 sx=x,sy=y;bool reached=true,ok=false;
+    int r=b->attack_flight(attacker,x,y,range,sx,sy,reached,ok);
+    if(!ok) {
+        lua_pushinteger(L,x);lua_pushinteger(L,y);lua_pushboolean(L,true);lua_pushnil(L);lua_pushboolean(L,true);
+        return 5;
+    }
+    lua_pushinteger(L,sx);lua_pushinteger(L,sy);lua_pushboolean(L,reached);
+    Obj *o=r>=0x100 ? b->record_obj(r) : NULL;
+    if(r<0) lua_pushnil(L);
+    else if(r<0x100) { if(!nscript_new_actor_var(L,(uint16)r)) lua_pushnil(L); }
+    else if(o) nscript_obj_new(L,o);
+    else lua_pushnil(L);
+    lua_pushboolean(L,false);
+    return 5;
 }
 
 static int nscript_u6_explosion_source(lua_State *L)
