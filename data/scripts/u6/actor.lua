@@ -1337,7 +1337,7 @@ end
 -- actor_attack(attacker, target, weapon)
 --
 
-function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
+function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_player)
 
    local random = math.random
    local weapon_obj_n = weapon.obj_n
@@ -1490,6 +1490,19 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
       -- [U6 orig] plan 109i-42 §145: ds:EC9E as a scatter / a blocked flight leaves it (the raw 0x2B8E1 record, before
       -- [U6 orig] 0x2D04C) for the spend's jump table; nil set = untouched (the spend keeps nuvie's end-square guess)
       local ec9e_set, ec9e_raw = false, nil
+      -- [U6 orig] plan 109i-42 §147: the first ds:EC9E is b6b3 (0x2D13D:71). An AI work type sets it to its target actor
+      -- [U6 orig] (0x2DF2E, 0x2E7E2, 0x2EC2A, 0x2F2DE, 0x2F4E6); the player's is 0x2B8E1 of the target square (0x15747:17,
+      -- [U6 orig] 0x2D865:48). nuvie's Event may pick another actor than that record's owner (it skips the player and
+      -- [U6 orig] good party members): then the spend keeps its end-square guess rather than mixing two targets.
+      if from_player == true then
+         local owner, first_compat, first_raw = u6_combat_obj_at(target_x, target_y, attacker, true)
+         if first_compat == false and ((owner == nil and foe == nil)
+            or (owner ~= nil and foe ~= nil and owner.luatype == "actor" and foe.luatype == "actor" and owner == foe)) then
+            ec9e_set, ec9e_raw = true, first_raw
+         end
+      elseif foe ~= nil and foe.luatype == "actor" then
+         ec9e_set, ec9e_raw = true, foe
+      end
       if pending == false and hit_actor == false then
          target_x = target_x + random(0, 2) - 1
          target_y = target_y + random(0, 2) - 1

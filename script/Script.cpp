@@ -1418,7 +1418,7 @@ bool Script::call_actor_attack(Actor *actor, MapCoord location, Obj *weapon, Act
    lua_getglobal(L, "actor_attack");
    nscript_new_actor_var(L, actor->get_actor_num());
    //nscript_new_actor_var(L, foe->get_actor_num());
-   uint8 num_arg = 6;
+   uint8 num_arg = 7;
    lua_pushnumber(L, (lua_Number)location.x);
    lua_pushnumber(L, (lua_Number)location.y);
    lua_pushnumber(L, (lua_Number)location.z);
@@ -1427,9 +1427,12 @@ bool Script::call_actor_attack(Actor *actor, MapCoord location, Obj *weapon, Act
    else
       nscript_obj_new(L, weapon);
    if(foe == NULL)
-      num_arg = 5;
+      lua_pushnil(L);
    else
       nscript_new_actor_var(L, foe->get_actor_num());
+   // plan 109i-42 §147: the 7th argument marks a player attack (Actor::attack is reached only from Player::attack); the
+   // U6 script then takes 0x15747 / 0x2D865's b6b3 - the raw 0x2B8E1 record of the target square - as the first ds:EC9E
+   lua_pushboolean(L, 1);
 
    if(call_function("actor_attack", num_arg, 1) == false)
    {
