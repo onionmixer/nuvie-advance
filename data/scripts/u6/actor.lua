@@ -1498,12 +1498,24 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
          if foe ~= nil then
             target_x = target_x + random(0, 2) - 1
             target_y = target_y + random(0, 2) - 1
-            local new_foe = map_get_actor(target_x, target_y, attacker.z)
-            -- Actor __eq (actor_num) makes this comparison meaningful; before it, two lookups of the same
-            -- actor always compared unequal and a multi-tile actor got a second hit check on a miss.
-            if new_foe ~= foe then -- make sure multi-tile actors don't get attacked again on a miss
+            -- [U6 orig] 0x2D5B8-0x2D5F2 / 0x2D645-0x2D668 (plan 109i-42 §141): ec9e = 0x2B8E1(y, x, a), its owner
+            -- [U6 orig] 0x2D04C; an actor is rolled again (the same one too), an object is hit without a roll, nothing
+            -- [U6 orig] misses. The triple crossbow keeps nuvie's lookup (its bolts are a later step).
+            local new_foe, compat = nil, true
+            if weapon_obj_n ~= 0x32 then
+               new_foe, compat = u6_combat_obj_at(target_x, target_y, attacker, true)
+            end
+            if compat ~= true then
                foe = new_foe
                hit_actor = actor_combat_hit_check(attacker, foe, weapon)
+            else
+               new_foe = map_get_actor(target_x, target_y, attacker.z)
+               -- Actor __eq (actor_num) makes this comparison meaningful; before it, two lookups of the same
+               -- actor always compared unequal and a multi-tile actor got a second hit check on a miss.
+               if new_foe ~= foe then -- make sure multi-tile actors don't get attacked again on a miss
+                  foe = new_foe
+                  hit_actor = actor_combat_hit_check(attacker, foe, weapon)
+               end
             end
          end
       end
@@ -1569,9 +1581,11 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
 
       end
    else
-   
-      if hit_actor == true then
-      
+
+      -- [U6 orig] 0x2D13D (2D13D:180, plan 109i-42 §141): no damage when the target is the attacker itself (a scatter
+      -- [U6 orig] onto its own square); the roll was still made
+      if hit_actor == true and foe ~= attacker then
+
          local actor_base = actor_tbl[foe.obj_n]
          if actor_base ~= nil and actor_base[14] == 1 -- takes half dmg
             and weapon_obj_n ~= 0x30 and weapon_obj_n ~= 0x32 and weapon_obj_n ~= 0x36 then --glass sword, triple crossbow, magic bow

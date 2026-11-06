@@ -199,6 +199,9 @@ public:
     // [U6 orig] 0x2B8E1 + 0x2B827 (plan 109i-42 §139): the record an attack by `attacker` picks on the square (leader
     // level); ok false: no shadow model or refused (stopped) - the caller keeps its compatibility lookup
     int combat_obj_at(uint16 x,uint16 y,Actor *attacker,bool &ok);
+    // [U6 orig] 0x2D04C (plan 109i-42 §141): a body record's owner (hydra body, two-tile half, serpent segment) on the
+    // model, else the record itself; ok false: no shadow model or refused (stopped)
+    int combat_resolve(int r,bool &ok);
     bool explosion_footprint(unsigned generation,uint16 x,uint16 y,uint8 z,U6ExplosionFootprint::State &out,
                              const U6ExplosionFootprint::State *expected=NULL);
     bool explosion_target(unsigned generation,int slot,int &actor,uint16 *word=NULL); // current numeric slot/word

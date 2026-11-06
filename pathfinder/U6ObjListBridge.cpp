@@ -9247,6 +9247,55 @@ int U6ObjListBridge::combat_obj_at(uint16 x,uint16 y,Actor *attacker,bool &ok)
     return t;
 }
 
+/* [U6 orig] 0x2D04C(r) (plan 109i-42 §141; IDA 0x2D04C-0x2D13A): r < 0 gives -1. Type t = word & 0x3FF:
+ * - t >= 0x1AA or 0x19B / 0x19C / 0x19D: a record >= 0x100 goes through 0x19613 - a silver serpent segment (0x19D) to the
+ *   head in its qty low byte (ds:4EE4) when that is a 0x19D, a two-tile half to the record of its type on the square
+ *   tileflag1's direction nibble names (rear_other_part_in), else itself; an actor stays itself;
+ * - t == 0x1A9 (a hydra body): the first record < 0x100 of type 0x176 on (X - ds:1A2[word >> 12], Y - ds:1AA[word >> 12])
+ *   of the leader's level in first_at order (DEAD included), else the body itself;
+ * - anything else itself.
+ * The result may still be a body record (an unboarded ship's centre): the caller takes it as an object, as 0x2CD10's
+ * object branch does. Its binding is checked; a difference stops the model. */
+int U6ObjListBridge::combat_resolve(int r,bool &ok)
+{
+    ok=false;
+    if(!shadow) return -1;
+    if(r<0) { ok=true;return -1; }
+    if(r>=U6ObjList::N || m->objw[r]==0) { stop("combat target resolve: no such record");return -1; }
+    const int t=m->objw[r]&0x3FF;
+    int res=r;
+    if(t>=0x1AA || t==0x19B || t==0x19C || t==0x19D) {
+        if(r>=0x100) {
+            if(t==0x19D) { const int h=m->qty[r]&0xFF;if((m->objw[h]&0x3FF)==0x19D) res=h; }
+            else res=rear_other_part_in(*m,r);
+        }
+    }
+    else if(t==0x1A9) {
+        static const int dx[8]={0,1,1,1,0,-1,-1,-1},dy[8]={-1,-1,0,1,1,1,0,-1};   // ds:1A2 / ds:1AA (game.exe 0x30E12)
+        const int k=(m->objw[r]>>12)&0xF;
+        if(k>=8) { stop("combat target resolve: a hydra body's frame is past the 8-entry table");return -1; }
+        int count=0;
+        for(int c=m->first_at(m->level,(m->Y(r)-dy[k])&0xFFFF,(m->X(r)-dx[k])&0xFFFF,m->tf2tab,m->bttab);c>=0;c=m->next_at()) {
+            if(++count>U6ObjList::N) { stop("combat target resolve: the square's list does not end");return -1; }
+            if(c<0x100 && (m->objw[c]&0x3FF)==0x176) { res=c;break; }
+        }
+    }
+    bool bound=false;
+    if(res<0x100) {
+        Actor *o=Game::get_game()->get_actor_manager()->get_actor((uint8)res);
+        bound=o && u6_objw_actor(o)==m->objw[res] && o->get_x()==m->X(res) && o->get_y()==m->Y(res) && o->get_z()==m->Z(res);
+    } else {
+        Obj *o=record_obj(res);
+        bound=o && obj_record(o)==res && !destroyed_bound.count(o) && o->is_on_map()
+            && u6_objw(o)==m->objw[res] && o->x==m->X(res) && o->y==m->Y(res) && o->z==m->Z(res);
+    }
+    if(!bound || model_broken()) { stop("combat target resolve: the owner record's binding differs");return -1; }
+    ok=true;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr,"U6OBJLIST combat resolve: record %d -> %d\n",r,res);
+    return res;
+}
+
 /* [U6 orig] 0x2C2E5's vine branch (2C2E5:24-35, plan 109i-42 §138): for a record > 0xFF of type 0x16E, q = its quality
  * byte; HP[q] (ds:66E4) = 0, status[q] (ds:9FAB) |= 0x10, flags[q] (ds:A0AB) &= 0xFD, worktype[q] (ds:3544) = 0, then
  * "Tangle vine killed!\n" (3D32:208), 033B = 1 (not modelled), result 0 (no experience). No corpse, no deletion, no hit

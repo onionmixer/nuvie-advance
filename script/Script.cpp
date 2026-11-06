@@ -7289,14 +7289,18 @@ static int nscript_u6_vine_trail(lua_State *L)
 // [U6 orig] 0x2B8E1 (plan 109i-42 §139): u6_combat_obj_at(x, y, attacker) -> the record an attack picks on the square
 // (an Actor, an Obj or nil) and false; without the shadow model (or after its stop) nuvie's own lookup - the actor
 // standing there or owning a body object there (map_get_actor) - and true (compatibility)
+// With a 4th argument true (plan 109i-42 §141) the record goes through 0x2D04C first: a body record's owner.
 static int nscript_u6_combat_obj_at(lua_State *L)
 {
     uint16 x=(uint16)luaL_checkinteger(L,1),y=(uint16)luaL_checkinteger(L,2);
     Actor *attacker=nscript_get_actor_from_args(L,3);
     if(attacker==NULL) return 0;
+    const bool resolve=lua_toboolean(L,4)!=0;   // plan 109i-42 §141: then 0x2D04C, the record's owner
     U6ObjListBridge *b=U6ObjListBridge::get();
     bool ok=false;
     int r=b->combat_obj_at(x,y,attacker,ok);
+    if(ok && resolve)
+        r=b->combat_resolve(r,ok);
     if(ok)
     {
         Obj *o=r>=0x100 ? b->record_obj(r) : NULL;
