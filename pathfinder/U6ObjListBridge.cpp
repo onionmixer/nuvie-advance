@@ -9182,6 +9182,71 @@ void U6ObjListBridge::vine_trail(Actor *vine,uint16 x,uint16 y,uint8 z,uint8 fra
     om->add_obj(o,true);
 }
 
+/* [U6 orig] 0x2B8E1(y, x, attacker) (plan 109i-42 §139): the records of the square on the leader's level (ds:2C5A) in
+ * first_at / next_at order (0x19C1A / 0x199FF: covered tiles and actors included). F = the first record 0x2B827 accepts
+ * (N = the first one it refuses before or after); from F on, the first accepted actor (< 0x100) that is not DEAD wins;
+ * else F, else N, else -1. 0x2B827(r, a): not invisible (flags & 2), or both party actors; an actor not in a corpser's
+ * grip (movement flags & 0x10); not the whole word 0x165 (an underground corpser); tileflag3[basetile + frame] & 0x10
+ * (Ignore) clear; the same level as a. An actor's status / flags / movement flags are nuvie's (the model's status
+ * bytes are refreshed only at save / render); an object's flags are the model's. Every visited record's binding is
+ * checked; a difference stops the model (the caller falls back to its compatibility lookup). */
+int U6ObjListBridge::combat_obj_at(uint16 x,uint16 y,Actor *attacker,bool &ok)
+{
+    ok=false;
+    if(!shadow || !attacker) return -1;
+    ActorManager *am=Game::get_game()->get_actor_manager();
+    const int a=attacker->get_actor_num();
+    if(cmd_on || !txns.empty()) { stop("combat target query: inside another operation");return -1; }
+    if(tf.size()<0x1C00 || basetile.size()<0x400) { stop("combat target query: tileflag / basetile not loaded");return -1; }
+    sync_payload();
+    if(!shadow) return -1;
+    if(a<=0 || a>=0x100 || m->objw[a]==0 || (m->flags[a]&0x18) || m->X(a)!=attacker->get_x() || m->Y(a)!=attacker->get_y()
+       || m->Z(a)!=attacker->get_z())
+        { stop("combat target query: the attacker is not where the model has its record");return -1; }
+    bool bad=false;
+    auto bound=[&](int r)->bool {
+        if(r<0 || r>=U6ObjList::N) return false;
+        if(r<0x100) {
+            Actor *t=am->get_actor((uint8)r);
+            return t && u6_objw_actor(t)==m->objw[r] && t->get_x()==m->X(r) && t->get_y()==m->Y(r) && t->get_z()==m->Z(r);
+        }
+        Obj *o=record_obj(r);
+        return o && obj_record(o)==r && !destroyed_bound.count(o) && o->is_on_map()
+            && u6_objw(o)==m->objw[r] && o->x==m->X(r) && o->y==m->Y(r) && o->z==m->Z(r);
+    };
+    auto can=[&](int r)->bool {                                      // 0x2B827(r, a)
+        if(!bound(r)) { bad=true;return false; }
+        Actor *t=r<0x100 ? am->get_actor((uint8)r) : NULL;
+        const int w=m->objw[r];
+        int v=((t ? t->u6_obj_flags_byte() : m->flags[r])&2) ? 0 : 1;
+        if((attacker->u6_status_byte()&0x80) && v==0 && t && (t->u6_status_byte()&0x80)) v=1;
+        if(t && (t->get_movement_flags()&0x10)) v=0;
+        if(w==0x165) v=0;
+        const int tile=basetile[w&0x3FF]+(w>>10);
+        if(tile>=0x800) { bad=true;return false; }                   // past the 2048-entry table: outside the model
+        if(tf[0x1400+tile]&0x10) v=0;
+        if(m->Z(a)!=m->Z(r)) v=0;
+        return v!=0;
+    };
+    int n=-1,count=0;
+    int r=m->first_at(m->level,y,x,&tf[0x800],&basetile[0]);
+    while(r>=0 && !can(r) && !bad) { if(n<0) n=r;if(++count>U6ObjList::N) { bad=true;break; } r=m->next_at(); }
+    const int f=bad ? -1 : r;
+    int t=f;
+    while(!bad && t>=0) {
+        if(!can(t)) { if(bad) break;if(n<0) n=t; }
+        else if(t<0x100 && am->get_actor((uint8)t)->is_alive()) break;
+        if(++count>U6ObjList::N) { bad=true;break; }
+        t=m->next_at();
+    }
+    if(bad || model_broken()) { stop("combat target query: a record's binding / table differs");return -1; }
+    if(t<0) { t=f;if(n>=0 && f<0) t=n; }
+    ok=true;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr,"U6OBJLIST combat target: attacker %d at %d,%d -> record %d\n",a,(int)x,(int)y,t);
+    return t;
+}
+
 /* [U6 orig] 0x2C2E5's vine branch (2C2E5:24-35, plan 109i-42 §138): for a record > 0xFF of type 0x16E, q = its quality
  * byte; HP[q] (ds:66E4) = 0, status[q] (ds:9FAB) |= 0x10, flags[q] (ds:A0AB) &= 0xFD, worktype[q] (ds:3544) = 0, then
  * "Tangle vine killed!\n" (3D32:208), 033B = 1 (not modelled), result 0 (no experience). No corpse, no deletion, no hit

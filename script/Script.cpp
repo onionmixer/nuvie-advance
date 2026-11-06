@@ -321,6 +321,7 @@ static int nscript_u6_ambient(lua_State *L);
 static int nscript_u6_volcano(lua_State *L);
 static int nscript_u6_explosion_chain(lua_State *L);
 static int nscript_u6_vine_trail(lua_State *L);
+static int nscript_u6_combat_obj_at(lua_State *L);
 static int nscript_u6_explosion_source(lua_State *L);
 static int nscript_u6_keg(lua_State *L);
 static int nscript_u6_explosion_finish(lua_State *L);
@@ -879,6 +880,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_explosion_chain");
    lua_pushcfunction(L, nscript_u6_vine_trail);
    lua_setglobal(L, "u6_vine_trail");
+   lua_pushcfunction(L, nscript_u6_combat_obj_at);
+   lua_setglobal(L, "u6_combat_obj_at");
    lua_pushcfunction(L, nscript_u6_explosion_source);
    lua_setglobal(L, "u6_explosion_source");
    lua_pushcfunction(L, nscript_u6_keg);
@@ -7281,6 +7284,33 @@ static int nscript_u6_vine_trail(lua_State *L)
     uint8 z=(uint8)luaL_checkinteger(L,4),frame=(uint8)luaL_checkinteger(L,5);
     U6ObjListBridge::get()->vine_trail(vine,x,y,z,frame);
     return 0;
+}
+
+// [U6 orig] 0x2B8E1 (plan 109i-42 §139): u6_combat_obj_at(x, y, attacker) -> the record an attack picks on the square
+// (an Actor, an Obj or nil) and false; without the shadow model (or after its stop) nuvie's own lookup - the actor
+// standing there or owning a body object there (map_get_actor) - and true (compatibility)
+static int nscript_u6_combat_obj_at(lua_State *L)
+{
+    uint16 x=(uint16)luaL_checkinteger(L,1),y=(uint16)luaL_checkinteger(L,2);
+    Actor *attacker=nscript_get_actor_from_args(L,3);
+    if(attacker==NULL) return 0;
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    bool ok=false;
+    int r=b->combat_obj_at(x,y,attacker,ok);
+    if(ok)
+    {
+        Obj *o=r>=0x100 ? b->record_obj(r) : NULL;
+        if(r<0) lua_pushnil(L);
+        else if(r<0x100) { if(!nscript_new_actor_var(L,(uint16)r)) lua_pushnil(L); }
+        else if(o) nscript_obj_new(L,o);
+        else lua_pushnil(L);
+        lua_pushboolean(L,false);
+        return 2;
+    }
+    Actor *a=Game::get_game()->get_actor_manager()->get_actor(x,y,attacker->get_z(),true,NULL);
+    if(!a || !nscript_new_actor_var(L,a->get_actor_num())) lua_pushnil(L);
+    lua_pushboolean(L,true);
+    return 2;
 }
 
 static int nscript_u6_explosion_source(lua_State *L)

@@ -196,6 +196,9 @@ public:
     void vine_trail(Actor *vine,uint16 x,uint16 y,uint8 z,uint8 frame);
     // [U6 orig] 0x2C2E5's vine branch (plan 109i-42 §138): the trail's owner (its quality) dies in place; false: refused
     bool vine_damage(Obj *trail);
+    // [U6 orig] 0x2B8E1 + 0x2B827 (plan 109i-42 §139): the record an attack by `attacker` picks on the square (leader
+    // level); ok false: no shadow model or refused (stopped) - the caller keeps its compatibility lookup
+    int combat_obj_at(uint16 x,uint16 y,Actor *attacker,bool &ok);
     bool explosion_footprint(unsigned generation,uint16 x,uint16 y,uint8 z,U6ExplosionFootprint::State &out,
                              const U6ExplosionFootprint::State *expected=NULL);
     bool explosion_target(unsigned generation,int slot,int &actor,uint16 *word=NULL); // current numeric slot/word

@@ -3145,11 +3145,14 @@ function actor_wt_combat_stationary(actor)
 
       local target_x = rand(0, 8) + actor.x - 4
       local target_y = rand(0, 8) + actor.y - 4
--- [U6 orig] sub_1D351 = ours 0x2B8E1 (Ghidra FUN_2aff_0af1, 0x92 bytes). Not yet analysed.
---      local g_obj = sub_1D351(actor, target_x, target_y)
-      local target_actor = map_get_actor(target_x, target_y, actor.z)
+      -- [U6 orig] 0x2F2DE (plan 109i-42 §139): t = 0x2B8E1(y, x, actor) - the square's record, a body object stays an
+      -- [U6 orig] object (no 0x2D04C here) - then t < 0x100, 0x2B827(t, actor) and a different nonzero alignment; no
+      -- [U6 orig] alive test (0x2B8E1 prefers a living actor; a dead one is taken when it is the only one it accepts).
+      -- [U6 orig] Without the shadow model nuvie's lookup (map_get_actor) and its alive test remain.
+      local target_actor, compat = u6_combat_obj_at(target_x, target_y, actor)
 
-      if target_actor ~= nil and actor_ok_to_attack(actor, target_actor) == true and target_actor.alive == true and target_actor.align ~= align and target_actor.align ~= ALIGNMENT_NEUTRAL then
+      if target_actor ~= nil and target_actor.luatype == "actor" and actor_ok_to_attack(actor, target_actor) == true
+         and (compat ~= true or target_actor.alive == true) and target_actor.align ~= align and target_actor.align ~= ALIGNMENT_NEUTRAL then
       
          if actor_attack(actor, target_x, target_y, actor.z, actor_get_weapon(actor, target_actor), target_actor) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
          subtract_movement_pts(actor, 10)
