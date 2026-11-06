@@ -207,7 +207,7 @@ class U6Actor: public Actor
 
 // [U6 orig] plan 99: what one attack spends (the weapon jump table of 0x2BB89, the glass sword / wand 0x1AC65,
 // attack_with_weapon's ammunition gate 0x19FA2); the shadow's model decides while it is active
-bool u6_attack_spend(Actor *attacker, Obj *weapon, uint16 x, uint16 y, int rnd, Actor **sleep_target, bool *vanished);
+bool u6_attack_spend(Actor *attacker, Obj *weapon, uint16 x, uint16 y, int rnd, Actor **sleep_target, bool *vanished, int lx = -1, int ly = -1);
 void u6_attack_destroy(Actor *attacker, Obj *weapon);
 bool u6_attack_has_ammo(Actor *attacker, uint16 type);
 

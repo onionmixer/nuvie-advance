@@ -206,7 +206,8 @@ public:
     // (sx, sy), whether it is the request, and the end square's record's owner when it is not (-1: none); ok false:
     // no shadow model or refused (stopped) - the caller keeps nuvie's line check
     // §143b: n paths (the triple crossbow's bolts, at most 3); ex / ey get every path's end
-    int attack_flight(Actor *attacker,uint16 x,uint16 y,int range,int n,uint16 *ex,uint16 *ey,bool &reached,bool &ok);
+    // §144: lx / ly = the committed ds:EBFE / EC00 (path 0's last square passed)
+    int attack_flight(Actor *attacker,uint16 x,uint16 y,int range,int n,uint16 *ex,uint16 *ey,bool &reached,bool &ok,uint16 &lx,uint16 &ly);
     // [U6 orig] plan 109i-42 §143b: ds:1A25 / ds:1A27, the player's Attack command - the readied weapons counted (0x2D7B5)
     // and the attempts made (0x2D865); 0x2BB89 reads them for some triple crossbow offsets. Kept across NPC attacks
     void player_attack_begin(Actor *a);
@@ -291,7 +292,8 @@ public:
     // of 0x2BB89 / 0x1AC65 for the glass sword and the wands) and the same changes are made to nuvie's objects inside a
     // command transaction. false: no shadow, or the model cannot decide (then nothing has been changed and the caller
     // applies the rules to its own objects). ec9e = the raw target of the end square (an actor number, or -1).
-    bool attack_spend(Actor *attacker, Obj *weapon, int ox, int oy, int ec9e, int rnd, int *sleep_target, bool *vanished);
+    // plan 109i-42 §144: lx / ly = ds:EBFE / EC00 from the model flight (-1: the end square, as before)
+    bool attack_spend(Actor *attacker, Obj *weapon, int ox, int oy, int ec9e, int rnd, int *sleep_target, bool *vanished, int lx = -1, int ly = -1);
     bool attack_destroy(Actor *attacker, Obj *weapon);
     int attack_has_ammo(Actor *attacker, uint16 type);   // 0x19FA2(-1, type, A) >= 0; -1: no shadow
     // [U6 orig] plan 100: 0x2B5A4 + 0x1AFFA for a dead actor (the death look, blood, the corpse with the actor's things,

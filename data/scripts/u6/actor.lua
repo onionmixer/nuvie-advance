@@ -1501,7 +1501,7 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
          if num_bolts > 3 then num_bolts = 3 end
          paths = num_bolts
       end
-      local end_x, end_y, reached, end_rec, compat, e1x, e1y, e2x, e2y =
+      local end_x, end_y, reached, end_rec, compat, last_x, last_y, e1x, e1y, e2x, e2y =
          u6_attack_flight(attacker, target_x, target_y, get_weapon_range(weapon_obj_n), paths)
       if compat ~= true and weapon_obj_n == 0x32 then
          triple_ends = {{x=end_x, y=end_y, z=target_z}, {x=e1x, y=e1y, z=target_z}, {x=e2x, y=e2y, z=target_z}}
@@ -1520,7 +1520,8 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
          foe = end_rec
       end
       target_x, target_y = end_x, end_y
-      if combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, weapon, triple_ends, num_bolts) == false then return false end
+      if compat == true then last_x, last_y = nil, nil end
+      if combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, weapon, triple_ends, num_bolts, last_x, last_y) == false then return false end
       if pending == true then
          hit_actor = actor_combat_hit_check(attacker, foe, weapon)
       end
@@ -1672,7 +1673,7 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe)
 end
 
 
-function combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, weapon, triple_ends, num_bolts)
+function combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, weapon, triple_ends, num_bolts, last_x, last_y)
 
    local weapon_obj_n = weapon.obj_n
    local random = math.random
@@ -1708,7 +1709,8 @@ function combat_range_weapon_1D5F9(attacker, target_x, target_y, target_z, foe, 
    if weapon_obj_n == 0x4f or weapon_obj_n == 0x50 then --lightning wand, fire wand
       rnd = random(1, 100)
    end
-   local sleep_target, vanished = Actor.u6_attack_spend(attacker, weapon, target_x, target_y, rnd)
+   -- [U6 orig] plan 109i-42 §144: the jump table's EBFE / EC00 from the model flight (nil: the end square)
+   local sleep_target, vanished = Actor.u6_attack_spend(attacker, weapon, target_x, target_y, rnd, last_x, last_y)
    if weapon_obj_n == 0x5b and sleep_target ~= nil then
       --Zu Ylem: spent with or without a target; the raw target of the end square sleeps
       if spell_put_actor_to_sleep(attacker, sleep_target) == false then return false end

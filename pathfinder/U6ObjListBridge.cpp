@@ -2668,7 +2668,7 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
 }
 
 /* [U6 orig] 0x2BD86-0x2C0D1 (plan 99) */
-bool U6ObjListBridge::attack_spend(Actor *attacker, Obj *weapon, int ox, int oy, int ec9e, int rnd, int *sleep_target, bool *vanished)
+bool U6ObjListBridge::attack_spend(Actor *attacker, Obj *weapon, int ox, int oy, int ec9e, int rnd, int *sleep_target, bool *vanished, int lx, int ly)
 {
     *sleep_target = -1;
     *vanished = false;
@@ -2684,7 +2684,9 @@ bool U6ObjListBridge::attack_spend(Actor *attacker, Obj *weapon, int ox, int oy,
     U6Combat::State s;
     SpendCallbacks cb(*m, rnd);
     s.m = m; s.z = m->level; s.cb = &cb;
-    U6Combat::ranged_effect(s, wr, a, oy, ox, ox, oy, ec9e);       // nuvie's end square is both *x / *y and EBFE / EC00
+    // [U6 orig] plan 109i-42 §144: the jump table's sink test, relocation and oil field use ds:EBFE / EC00 (path 0's last square
+    // passed, from the model flight); without it nuvie's end square stands in for both
+    U6Combat::ranged_effect(s, wr, a, oy, ox, lx >= 0 ? lx : ox, ly >= 0 ? ly : oy, ec9e);
     if(s.complex)
         { stop("attack: a record the original deletes holds others (the spill is not translated)"); return false; }
     if(model_broken())
@@ -9319,9 +9321,9 @@ bool U6ObjListBridge::triple_squares(int ax,int ay,uint16 tx,uint16 ty,uint16 *x
  * passed) are committed, as the cannon's aim does; then, when path 0's end differs from the request (blocked or cut,
  * 0x37CBD:293-301), ec9e = 0x2B8E1(end, a) on the live model and 0x2D615 its owner 0x2D04C. ex / ey: every path's end.
  * Returns that record (-1 when the request was reached or nothing is there); ok false: no shadow model or refused. */
-int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,int n,uint16 *ex,uint16 *ey,bool &reached,bool &ok)
+int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,int n,uint16 *ex,uint16 *ey,bool &reached,bool &ok,uint16 &lx,uint16 &ly)
 {
-    ok=false;reached=true;
+    ok=false;reached=true;lx=x;ly=y;
     for(int i=0;i<3;++i) { ex[i]=x;ey[i]=y; }
     if(!shadow || !attacker) return -1;
     if(cmd_on || !txns.empty()) { stop("attack flight: inside another operation");return -1; }
@@ -9370,6 +9372,7 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
     *m=*trial;
     std::copy(shared.hits,shared.hits+64,explosion_state.hits);                               // EC1E: the paths' actors
     explosion_state.last_x=shared.last_x; explosion_state.last_y=shared.last_y;              // ds:EBFE/EC00
+    lx=shared.last_x;ly=shared.last_y;
     int rec=-1;
     if(!reached) {
         bool q=false;

@@ -1703,6 +1703,8 @@ thrown weapons, oil, Zu Ylem, wands) after the projectile, before the damage
 @int x the end square
 @int y
 @int rnd the wand's draw random(1, 100), 0 for other weapons
+@int[opt] last_x ds:EBFE / EC00 from u6_attack_flight (plan 109i-42 §144; omitted: the end square)
+@int[opt] last_y
 @treturn Actor|nil the actor Zu Ylem puts to sleep (the raw target of the end square)
 @treturn bool a wand has vanished
 @within Actor
@@ -1722,9 +1724,10 @@ static int nscript_actor_u6_attack_spend(lua_State *L)
    uint16 x = (uint16)luaL_checkinteger(L, 3);
    uint16 y = (uint16)luaL_checkinteger(L, 4);
    int rnd = (int)luaL_optinteger(L, 5, 0);
+   int lx = (int)luaL_optinteger(L, 6, -1), ly = (int)luaL_optinteger(L, 7, -1);
    Actor *sleep_target = NULL;
    bool vanished = false;
-   u6_attack_spend(actor, *s_obj, x, y, rnd, &sleep_target, &vanished);
+   u6_attack_spend(actor, *s_obj, x, y, rnd, &sleep_target, &vanished, lx, ly);
    if(sleep_target == NULL || nscript_new_actor_var(L, sleep_target->get_actor_num()) == false)
       lua_pushnil(L);
    lua_pushboolean(L, vanished);

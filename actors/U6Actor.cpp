@@ -2611,7 +2611,7 @@ static int u6_terrain_flags1(uint8 z, uint16 y, uint16 x, int *tile)
     return tl ? tl->flags1 : 0;
 }
 
-bool u6_attack_spend(Actor *attacker, Obj *weapon, uint16 x, uint16 y, int rnd, Actor **sleep_target, bool *vanished)
+bool u6_attack_spend(Actor *attacker, Obj *weapon, uint16 x, uint16 y, int rnd, Actor **sleep_target, bool *vanished, int lx, int ly)
 {
     *sleep_target = NULL;
     *vanished = false;
@@ -2622,7 +2622,7 @@ bool u6_attack_spend(Actor *attacker, Obj *weapon, uint16 x, uint16 y, int rnd, 
     Actor *end = am->get_actor(x, y, z, false);
     int ec9e = (end && !end->is_invisible()) ? end->get_actor_num() : -1;
     int st = -1;
-    if(U6ObjListBridge::get()->attack_spend(attacker, weapon, x, y, ec9e, rnd, &st, vanished))
+    if(U6ObjListBridge::get()->attack_spend(attacker, weapon, x, y, ec9e, rnd, &st, vanished, lx, ly))   // lx / ly: the model only (§144)
     {
         if(st >= 0)
             *sleep_target = am->get_actor((uint8)st);

@@ -7328,9 +7328,9 @@ static int nscript_u6_combat_obj_at(lua_State *L)
     return 2;
 }
 
-// [U6 orig] 0x2BB89 -> 0x37CBD (plan 109i-42 §142 / §143b): u6_attack_flight(attacker, x, y, range[, n]) -> path 0's end x,
-// end y, reached, the end square's record's owner when not reached (an Actor, an Obj or nil), false, then the other paths'
-// ends (n - 1 pairs; n = the triple crossbow's bolts, at most 3); without the shadow model (or after its stop) x, y, true,
+// [U6 orig] 0x2BB89 -> 0x37CBD (plan 109i-42 §142 / §143b / §144): u6_attack_flight(attacker, x, y, range[, n]) -> path 0's end
+// x, end y, reached, the end square's record's owner when not reached (an Actor, an Obj or nil), false, ds:EBFE, ds:EC00 (path
+// 0's last square passed), then the other paths' ends (n - 1 pairs; n = the triple crossbow's bolts, at most 3); without the shadow model (or after its stop) x, y, true,
 // nil and true (compatibility: the caller keeps nuvie's line check)
 static int nscript_u6_attack_flight(lua_State *L)
 {
@@ -7340,8 +7340,8 @@ static int nscript_u6_attack_flight(lua_State *L)
     int n=(int)luaL_optinteger(L,5,1);
     if(attacker==NULL) return 0;
     U6ObjListBridge *b=U6ObjListBridge::get();
-    uint16 ex[3],ey[3];bool reached=true,ok=false;
-    int r=b->attack_flight(attacker,x,y,range,n,ex,ey,reached,ok);
+    uint16 ex[3],ey[3],lx=0,ly=0;bool reached=true,ok=false;
+    int r=b->attack_flight(attacker,x,y,range,n,ex,ey,reached,ok,lx,ly);
     if(!ok) {
         lua_pushinteger(L,x);lua_pushinteger(L,y);lua_pushboolean(L,true);lua_pushnil(L);lua_pushboolean(L,true);
         return 5;
@@ -7353,8 +7353,9 @@ static int nscript_u6_attack_flight(lua_State *L)
     else if(o) nscript_obj_new(L,o);
     else lua_pushnil(L);
     lua_pushboolean(L,false);
+    lua_pushinteger(L,lx);lua_pushinteger(L,ly);   // ds:EBFE / EC00 committed by attack_flight
     for(int i=1;i<n;++i) { lua_pushinteger(L,ex[i]);lua_pushinteger(L,ey[i]); }
-    return 5+2*(n-1);
+    return 7+2*(n-1);
 }
 
 static int nscript_u6_explosion_source(lua_State *L)
