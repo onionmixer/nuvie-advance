@@ -6010,6 +6010,7 @@ try
     std::string why;
     struct Out { int a; int x, y, z, objw, mf, st, mp; };
     std::set<int> dead_riders_live;                      // §134
+    std::vector<int> swap_live;                          // §150: the live run's 0x19613 picks when they exchanged the backs
     std::vector<Out> outs;
     for(int pass = 0; pass < 2 && why.empty(); pass++)
     {
@@ -6056,12 +6057,38 @@ try
             // the anchor is not a member of its own formation (and is not applied below)
             if(x->objw[a0] != w_start[a0] || memcmp(&x->pos[3 * a0], &p_start[3 * a0], 3) != 0)
                 bad = true;
-            // §135: every living rider's 0x19613 still picks its own back - another rider's (the original's geometry
-            // can swap them) leaves nuvie's body lists wrong for the next step; nothing re-adopts an owned back
-            for(size_t i = 0; i < backs.size() && !bad; i++)
-                if(!gr.dead_riders.count(backs[i].a) && !(x->astat[backs[i].a] & 0x10)
-                   && rear_other_part_in(*x, backs[i].a) != backs[i].rb)
-                    bad = true;
+            // §135: every living rider's 0x19613 still picks its own back. [U6 orig] plan 109i-42 §150: the original keeps
+            // no owner (0x19613 / 0x1A62D find the back by geometry), so its geometry can exchange the riders' backs: an
+            // effect-free run with no dead rider whose picks are a permutation of the riders' own backs is taken, and
+            // nuvie's body lists follow the live run's picks afterwards (below). Anything else is refused as before
+            bool any_dead = false, same = true, swapped_bad = false;
+            std::vector<int> picks;
+            for(size_t i = 0; i < backs.size(); i++)
+            {
+                bool dead = gr.dead_riders.count(backs[i].a) || (x->astat[backs[i].a] & 0x10);
+                int p = rear_other_part_in(*x, backs[i].a);
+                any_dead = any_dead || dead;
+                picks.push_back(p);
+                if(!dead && p != backs[i].rb)
+                    same = false;
+            }
+            if(!bad && !same)
+            {
+                bool perm = !effects && !any_dead;
+                std::set<int> seen;
+                for(size_t i = 0; i < picks.size() && perm; i++)
+                {
+                    bool own = false;
+                    for(size_t j = 0; j < backs.size(); j++)
+                        if(backs[j].rb == picks[i]) own = true;
+                    if(!own || !seen.insert(picks[i]).second)
+                        perm = false;
+                }
+                if(!perm)
+                    bad = swapped_bad = true;
+                else if(live)
+                    swap_live = picks;
+            }
             for(size_t i = 0; i < backs.size() && effects && !bad; i++)
             {
                 if(gr.dead_riders.count(backs[i].a))
@@ -6073,7 +6100,8 @@ try
             if(bad)
             {
                 if(!live) return -1;
-                why = "step formation: a record outside the riders' bodies changed (not translated)";
+                why = swapped_bad ? "step formation: the riders' backs were exchanged in a run with effects or a dead rider (not translated)"
+                                  : "step formation: a record outside the riders' bodies changed (not translated)";
             }
         }
         if(riders && !live && gr.pre_hazard)
@@ -6134,6 +6162,36 @@ try
         txn_end();
         if(u6_objw(k.o) != m->objw[k.rb])
             { stop("step formation: the rider's back word differs from the model's"); return 0; }
+    }
+    // [U6 orig] plan 109i-42 §150: the backs exchanged by the original's geometry - each rider takes the object bound to
+    // the record its 0x19613 now picks (every list is unlinked first: an unlink clears the object's actor flag), and the
+    // back's quality names its rider as nuvie's own bodies do (U6Actor::init_surrounding_obj; the save keeps the model's)
+    if(!swap_live.empty())
+    {
+        std::vector<Obj *> to(backs.size(), (Obj *)NULL);
+        for(size_t i = 0; i < backs.size(); i++)
+        {
+            int p = swap_live[i];
+            Actor *rider = am->get_actor((uint8)backs[i].a);
+            std::list<Obj *> *l = rider ? rider->get_surrounding_obj_list() : NULL;
+            for(size_t j = 0; j < backs.size(); j++)
+                if(backs[j].rb == p) to[i] = backs[j].o;
+            if(!to[i] || rec_obj[p] != to[i] || obj_record(to[i]) != p || !l || l->size() != 1 || l->front() != backs[i].o
+               || rear_other_part(backs[i].a) != p)
+                { stop("step formation: the riders' exchanged backs are not bound as the run left them"); return 0; }
+        }
+        for(size_t i = 0; i < backs.size(); i++)
+            if(to[i] != backs[i].o)
+                am->get_actor((uint8)backs[i].a)->unlink_surrounding_objects(false);
+        for(size_t i = 0; i < backs.size(); i++)
+            if(to[i] != backs[i].o)
+            {
+                Actor *rider = am->get_actor((uint8)backs[i].a);
+                rider->add_surrounding_obj(to[i]);
+                to[i]->quality = (uint8)backs[i].a;
+                if(getenv("U6_OBJLIST_TRACE"))
+                    fprintf(stderr, "U6OBJLIST step formation: rider %d's back is record %d (was %d)\n", backs[i].a, swap_live[i], backs[i].rb);
+            }
     }
     hz_home.clear(); hz_back.clear();
     if(getenv("U6_OBJLIST_TRACE"))

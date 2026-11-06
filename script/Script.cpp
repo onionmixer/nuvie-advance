@@ -4252,6 +4252,20 @@ static int nscript_u6_selftest_effects(lua_State *L)
         return 1;
     }
     else if(!strcmp(op,"record")) { lua_pushinteger(L,b->obj_record(nscript_get_obj_from_args(L,2))); return 1; }
+    else if(!strcmp(op,"body-list")) { // plan 109i-42 §150: read-only, an actor's own body list "rec,x,y,z,frame,quality,actorobj;..."
+        int id=luaL_checkinteger(L,2); if(id<0 || id>255) return luaL_error(L,"bad body-list actor");
+        Actor *a=g->get_actor_manager()->get_actor((uint8)id);
+        std::list<Obj *> *parts=a ? a->get_surrounding_obj_list() : NULL;
+        std::string s; char t[96];
+        if(parts)
+            for(std::list<Obj *>::iterator i=parts->begin(); i!=parts->end(); ++i)
+            {
+                snprintf(t,sizeof(t),"%s%d,%d,%d,%d,%d,%d,%d",s.empty() ? "" : ";",b->obj_record(*i),(*i)->x,(*i)->y,(*i)->z,
+                         (*i)->frame_n,(*i)->quality,(int)(*i)->is_actor_obj());
+                s+=t;
+            }
+        lua_pushinteger(L,parts ? (int)parts->size() : 0); lua_pushstring(L,s.c_str()); return 2;
+    }
     else if(!strcmp(op,"redraw")) { g->get_gui()->force_full_redraw(); g->get_gui()->Display(); }
     else if(!strcmp(op,"seed-query"))
         b->selftest_idle_query_seed(luaL_checkinteger(L,2),luaL_checkinteger(L,3));
