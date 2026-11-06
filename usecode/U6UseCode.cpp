@@ -4516,7 +4516,8 @@ bool U6UseCode::torch(Obj *obj, UseCodeEvent ev)
  *   count > 1: one is split off - on the map a torch of r's quality and frame on its square (flags 0x20), elsewhere a
  *   readied frame-0 torch of quality 0 for the viewed member (0x1A968 - the original gives it no cached hand);
  *   a single unlit torch is readied by its holder (the original changes its state only - a torch inside a container
- *   stays there readied: recorded, the shadow stops);
+ *   stays there readied: recorded, the shadow stops); with the holder's hands full it is readied without a slot and
+ *   the slots follow 0x1DA30 (plan 109i-42 §153);
  *   the lit one: frame 1, lit, count 0xC8, "Torch is lit." (always). */
 bool U6UseCode::u6_use_torch(Obj *obj)
 {
@@ -4532,12 +4533,10 @@ bool U6UseCode::u6_use_torch(Obj *obj)
     }
     bool shown = iv && vm->get_current_view() == (View *)iv;
     bool arm = viewed && viewed->inventory_get_readied_object(ACTOR_ARM) != NULL;
-    bool arm2 = viewed && viewed->inventory_get_readied_object(ACTOR_ARM_2) != NULL;
+    // a two-handed object holds the other hand too (the original's ds:E6EE = 1, plan 109i-42 §153)
+    bool arm2 = viewed && (viewed->inventory_get_readied_object(ACTOR_ARM_2) != NULL || viewed->is_double_handed_obj_readied());
     uint8 count = obj->qty & 0xFF;
-    Actor *holder = (obj->is_in_inventory() && !obj->is_in_container()) ? actor_manager->get_actor_holding_obj(obj) : NULL;
-    bool single_ok = holder && (holder->inventory_get_readied_object(ACTOR_ARM) == NULL
-                                || holder->inventory_get_readied_object(ACTOR_ARM_2) == NULL);
-    bridge->torch_use(obj, slot, shown, arm, arm2, single_ok);
+    bridge->torch_use(obj, slot, shown, arm, arm2);
 
     if(obj->is_lit())                                       // 0x3267E-0x326A3
     {
@@ -4580,12 +4579,20 @@ bool U6UseCode::u6_use_torch(Obj *obj)
     else if(!obj->is_on_map() && !obj->is_readied())        // 0x3278D-0x327D8 (see above for the differences)
     {
         Actor *a = obj->is_in_inventory() ? actor_manager->get_actor_holding_obj(obj) : player->get_actor();
+        bool direct = obj->is_in_inventory() && !obj->is_in_container();
         if(!a->add_readied_object(obj))
         {
-            scroll->display_string("\nNo free hand to hold the torch.\n");
-            bridge->torch_use_end(NULL);
-            return true;
+            if(!direct)
+            {
+                scroll->display_string("\nNo free hand to hold the torch.\n");
+                bridge->torch_use_end(NULL);
+                return true;
+            }
+            // [U6 orig] plan 109i-42 §153: 0x327B0-0x327CB readies the holder's record in place whatever its hands hold
+            obj->readied();
         }
+        if(a->has_slotless_readied())
+            a->rebuild_readied_slots();                     // 0x1DA30: a later hand object can hide it
     }
     torch->frame_n = 1;                                     // 0x327DD-0x32813
     torch->status |= OBJ_STATUS_LIT;

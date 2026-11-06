@@ -274,6 +274,7 @@ class Actor
  string name;
 
  ReadiedObj *readied_objects[ACTOR_MAX_READIED_OBJECTS];
+ int readied_remove_depth; // §153: nested remove_readied_object calls (readycode can re-enter); rebuild at the outer end
 
  Schedule **sched;
  int num_schedules;
@@ -313,6 +314,10 @@ class Actor
  bool is_invisible() { return(obj_flags & OBJ_STATUS_INVISIBLE); }
  virtual bool is_immobile(); // frozen by worktype or status
  virtual bool is_sleeping() { return(status_flags & ACTOR_STATUS_ASLEEP); }
+ // plan 109i-42 §153: U6 keeps readied objects without a slot (the original's slot cache is rebuilt from the chain)
+ virtual bool keep_slotless_readied() { return false; }
+ virtual void rebuild_readied_slots() { }
+ bool has_slotless_readied();
  virtual bool is_paralyzed() { return(status_flags & ACTOR_STATUS_PARALYZED); }
  virtual bool is_protected() { return(status_flags & ACTOR_STATUS_PROTECTED); }
  virtual bool is_charmed() { return(obj_flags & OBJ_STATUS_CHARMED); }

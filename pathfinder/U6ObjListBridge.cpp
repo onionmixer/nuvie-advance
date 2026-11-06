@@ -7278,9 +7278,10 @@ int U6ObjListBridge::consume(Obj *k, int rule)
 /* [U6 orig] plan 110b: 0x32661 (U6Torch.h) on a copy, then on the live model; nuvie's handling follows inside a command
  * transaction and torch_use_end binds the split-off record and compares. viewed_slot: nuvie's inventory view party
  * member (ds:04B3), shown: that view is on screen (ds:04C0 == 0x92), arm / arm2: its two hands (the cached
- * ds:E6E8 / ds:E6EE), single_ok: the holder of a single unlit torch can ready it in nuvie. Returns the U6Torch kind,
- * or -1 (no shadow / stopped before anything is changed). */
-int U6ObjListBridge::torch_use(Obj *o, int viewed_slot, bool shown, bool arm, bool arm2, bool single_ok)
+ * ds:E6E8 / ds:E6EE; a two-handed object holds both). A single unlit torch is readied in place whatever its holder's
+ * hands hold - without a slot when they are full (plan 109i-42 §153). Returns the U6Torch kind, or -1 (no shadow /
+ * stopped before anything is changed). */
+int U6ObjListBridge::torch_use(Obj *o, int viewed_slot, bool shown, bool arm, bool arm2)
 {
     torch_kind = -1; torch_made = -1; torch_lit = -1; torch_src = NULL;
     if(!shadow)
@@ -7316,8 +7317,6 @@ int U6ObjListBridge::torch_use(Obj *o, int viewed_slot, bool shown, bool arm, bo
         }
         if(q <= 1 && st == 8)
             { stop("torch: a single torch in a container becomes readied inside it in the original (recorded, plan 110b)"); return -1; }
-        if(q <= 1 && st == 0x10 && !single_ok)
-            { stop("torch: the holder of a single torch has no free hand in nuvie (the original uses the viewed member's hands)"); return -1; }
         if(q > 1 && st == 0 && o->z != m->level)
             { stop("torch: a torch stack on another level than ds:2C5A"); return -1; }
     }
@@ -9621,19 +9620,28 @@ bool U6ObjListBridge::view_load()
         return false;
     if(Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) != 0)
         return true;
+    return view_light_turn(party_lit_torch());
+}
+
+/* view_load's reduced 0x13305 actor loop: a party member has a readied lit torch with fuel */
+bool U6ObjListBridge::party_lit_torch()
+{
     Party *party = Game::get_game()->get_party();
     bool torch = false;
+    // [U6 orig] 0x13305 walks the members' direct records (13305_FUN_11fb_1355.c:59-65), not the slot cache: a readied
+    // torch without a slot counts too (plan 109i-42 §153)
     for(int p = 0; p < party->get_party_size() && !torch; p++)
     {
         Actor *a = party->get_actor(p);
-        for(int k = 0; a && k < ACTOR_MAX_READIED_OBJECTS && !torch; k++)
+        U6LList *inv = a ? a->get_inventory_list() : NULL;
+        for(U6Link *k = inv ? inv->start() : NULL; k && !torch; k = k->next)
         {
-            Obj *o = a->inventory_get_readied_object((uint8)k);
-            if(o && o->obj_n == 0x5A && o->frame_n == 1 && (o->qty & 0xFF) > 0)
+            Obj *o = (Obj *)k->data;
+            if(o->is_readied() && o->obj_n == 0x5A && o->frame_n == 1 && (o->qty & 0xFF) > 0)
                 torch = true;
         }
     }
-    return view_light_turn(torch);
+    return torch;
 }
 
 /* [U6 orig] plan 109i-30: 0x1EE03(a) on the committed view image (the last 0x18F86 / 0x1CB82's E567 / D7F5) with the

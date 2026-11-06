@@ -127,6 +127,7 @@ public:
     void view_special_set(uint16 v) { view_special = v; } // [U6 orig] ds:05E8 (plan 109i-31)
     int view_available(uint8 a, const char *site); // [U6 orig] 0x1EE03 on the view image (plan 109i-30); -1: no view image
     bool view_light_byte(uint8 &l) const { if(view_ds.empty()) return false; l = view_light; return true; } // OBJLIST 0x1BFC
+    bool party_lit_torch();           // view_load's torch input (plan 109i-42 §153: readied lit torch with fuel)
     bool view_light_turn(bool torch); // [U6 orig] 0x13959..0x13A0E (plan 109i-29b); false: the full frame was refused
     bool effect_render(bool full = false); // 0x1CB82 (full: 0x18F86, plan 109i-29a); false: an unsupported active/binding boundary
     bool full_redraw();                   // 0x39231 (plan 109i-42 §81): the Avatar's death and the arrest
@@ -453,7 +454,7 @@ public:
     int consume(Obj *o, int rule);
     // [U6 orig] plan 110b: the torch Use 0x32661 (U6Torch.h): the model first, nuvie's handling inside the transaction,
     // then torch_use_end(the lit torch object, or NULL) binds the split-off record and compares
-    int torch_use(Obj *o, int viewed_slot, bool shown, bool arm, bool arm2, bool single_ok);
+    int torch_use(Obj *o, int viewed_slot, bool shown, bool arm, bool arm2);
     void torch_use_end(Obj *lit_obj);
     // [U6 orig] plan 110c-1: well / cow / churn / beehive (U6Make.h); make_use_end(the made objects in creation order)
     int make_use(int kind, Actor *a, bool heavy, Obj **found);

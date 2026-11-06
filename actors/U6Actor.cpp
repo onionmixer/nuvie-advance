@@ -1375,9 +1375,62 @@ uint8 U6Actor::get_object_readiable_location(Obj *obj)
    }
 }
 
+/* [U6 orig] plan 109i-42 §153: 0x1E272 -> 0x1DA30 for this actor - the readied direct inventory objects in list (chain)
+ * order fill the slots by U6ObjList::rebuild_slots; the cache index maps to nuvie's location (0 HEAD, 1 NECK, 2 ARM,
+ * 3 HAND, 4 BODY, 5 ARM_2, 6 HAND_2, 7 FOOT). A two-handed object (class 8), or slot 5 marked with 1 under another, is
+ * ARM double_handed. Objects without a slot stay readied (OBJ_LOC_READIED). No readycode runs (the original only
+ * redraws); readied_armor_class follows the slots. */
+void U6Actor::rebuild_readied_slots()
+{
+ static const uint8 loc[8] = { ACTOR_HEAD, ACTOR_NECK, ACTOR_ARM, ACTOR_HAND, ACTOR_BODY, ACTOR_ARM_2, ACTOR_HAND_2, ACTOR_FOOT };
+ std::vector<std::pair<int, int> > items;
+ std::vector<Obj *> objs;
+ U6LList *inv = obj_manager->actor_has_inventory(id_n) ? get_inventory_list() : NULL;
+ for(U6Link *link = inv ? inv->start() : NULL; link != NULL; link = link->next)
+   {
+    Obj *o = (Obj *)link->data;
+    if(!o->is_readied())
+      continue;
+    items.push_back(std::make_pair((int)objs.size() + 2, (int)(obj_manager->get_obj_tile_num(o->obj_n) + o->frame_n)));
+    objs.push_back(o);
+   }
+ int cache[8];
+ U6ObjList::rebuild_slots(items, cache);
+ for(int k = 0; k < ACTOR_MAX_READIED_OBJECTS; k++)
+   {
+    delete readied_objects[k];
+    readied_objects[k] = NULL;
+   }
+ readied_armor_class = 0;
+ for(int s = 0; s < 8; s++)
+   {
+    if(cache[s] < 2)
+      continue;
+    Obj *o = objs[cache[s] - 2];
+    ReadiedObj *r = new ReadiedObj;
+    r->obj = o;
+    r->combat_type = get_object_combat_type(o->obj_n);
+    r->double_handed = U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(o->obj_n) + o->frame_n) == 8;
+    readied_objects[loc[s]] = r;
+    if(r->combat_type)
+      readied_armor_class += r->combat_type->defence;
+   }
+ if(cache[5] == 1 && readied_objects[ACTOR_ARM])
+   readied_objects[ACTOR_ARM]->double_handed = true;     // the other hand marked as taken (E6EE = 1)
+ if(getenv("U6_OBJLIST_TRACE"))
+   {
+    fprintf(stderr, "U6OBJLIST readied slots rebuilt: actor %d", id_n);
+    for(int k = 0; k < 8; k++)
+      fprintf(stderr, " %d", cache[k] >= 2 ? (int)U6ObjListBridge::get()->obj_record(objs[cache[k] - 2]) : cache[k] - 1);
+    fprintf(stderr, "\n");
+   }
+}
+
 // [U6 orig] 1AC65/1B59D give readied children state18. Check the native slot representation without changing it.
 bool U6Actor::u6_can_ready_spill(Obj *source, const std::vector<Obj *> &children)
 {
+ if(has_slotless_readied())
+   return false;                                         // plan 109i-42 §153: a hidden one would take the freed slot
  Obj *slots[ACTOR_MAX_READIED_OBJECTS];
  int removed=-1, count=0;
  for(int i=0;i<ACTOR_MAX_READIED_OBJECTS;++i)

@@ -63,6 +63,7 @@ Actor::Actor(Map *m, ObjManager *om, GameClock *c)
  can_move = true;
  relocation_refused = false;
  temp_actor = false;
+ readied_remove_depth = 0;
  visible_flag = true;
  met_player = false;
 // active = false;
@@ -1233,6 +1234,7 @@ void Actor::inventory_parse_readied_objects()
    return;
 
  inventory = obj_manager->get_actor_inventory(id_n);
+ bool slotless = false;
 
  for(link=inventory->start();link != NULL;)
   {
@@ -1242,15 +1244,23 @@ void Actor::inventory_parse_readied_objects()
    if(obj->is_readied()) //object readied
       {
        // no slot for it (a save made with another readied-location rule, plan 28 24.7): keep it as an ordinary
-       // inventory object instead of a readied one that no view shows and nothing can unready
+       // inventory object instead of a readied one that no view shows and nothing can unready.
+       // [U6 orig] plan 109i-42 §153: U6 keeps it readied without a slot - 0x1DA30 rebuilds the slots from the chain
        if(!add_readied_object(obj))
-         obj->set_in_inventory();
+         {
+          if(keep_slotless_readied())
+            slotless = true;
+          else
+            obj->set_in_inventory();
+         }
       }
    if(obj->status & OBJ_STATUS_LIT) // torch
       {
        add_light(TORCH_LIGHT_LEVEL); // light up actor
       }
   }
+ if(slotless)
+   rebuild_readied_slots();
 
  return;
 }
@@ -1342,23 +1352,52 @@ bool Actor::add_readied_object(Obj *obj)
 void Actor::remove_readied_object(Obj *obj, bool run_usecode)
 {
  uint8 location;
+ bool found = false;
 
+ readied_remove_depth++;
  for(location=0; location < ACTOR_MAX_READIED_OBJECTS; location++)
    {
     if(readied_objects[location] != NULL && readied_objects[location]->obj == obj)
       {
        remove_readied_object(location, run_usecode);
+       found = true;
        break;
       }
    }
+ // [U6 orig] plan 109i-42 §153: a readied object without a slot has no slot metadata (no readycode: the original's
+ // Unready reaches only cached slots, 0x1E644)
+ if(!found && keep_slotless_readied() && obj->is_readied() && obj->get_actor_holding_obj() == this)
+   obj->set_in_inventory();
+ readied_remove_depth--;
+ if(readied_remove_depth == 0 && keep_slotless_readied() && has_slotless_readied())
+   rebuild_readied_slots();   // the original's next 0x1E272 shows a hidden one
 
  return;
+}
+
+/* plan 109i-42 §153: a readied direct inventory object that is in no slot */
+bool Actor::has_slotless_readied()
+{
+ U6LList *inv = obj_manager->actor_has_inventory(id_n) ? get_inventory_list() : NULL;
+ for(U6Link *link = inv ? inv->start() : NULL; link != NULL; link = link->next)
+   {
+    Obj *o = (Obj *)link->data;
+    if(!o->is_readied())
+      continue;
+    bool slotted = false;
+    for(int k = 0; k < ACTOR_MAX_READIED_OBJECTS && !slotted; k++)
+      slotted = readied_objects[k] != NULL && readied_objects[k]->obj == o;
+    if(!slotted)
+      return true;
+   }
+ return false;
 }
 
 void Actor::remove_readied_object(uint8 location, bool run_usecode)
 {
  Obj *obj;
 
+ readied_remove_depth++;
  obj = inventory_get_readied_object(location);
 
  if(obj)
@@ -1385,6 +1424,10 @@ void Actor::remove_readied_object(uint8 location, bool run_usecode)
        readied_objects[ACTOR_HAND_2] = NULL;
       }
    }
+ readied_remove_depth--;
+ // plan 109i-42 §153: after the outermost removal (readycode can re-enter), a hidden one takes the freed slot
+ if(readied_remove_depth == 0 && keep_slotless_readied() && has_slotless_readied())
+   rebuild_readied_slots();
 
  return;
 }
@@ -1393,11 +1436,18 @@ void Actor::remove_all_readied_objects()
 {
  uint8 location;
 
+ readied_remove_depth++;
  for(location=0; location < ACTOR_MAX_READIED_OBJECTS; location++)
    {
     if(readied_objects[location] != NULL)
       remove_readied_object(location);
    }
+ // plan 109i-42 §153: the ones without a slot are unreadied too (no slot metadata, no readycode)
+ U6LList *inv = keep_slotless_readied() && obj_manager->actor_has_inventory(id_n) ? get_inventory_list() : NULL;
+ for(U6Link *link = inv ? inv->start() : NULL; link != NULL; link = link->next)
+   if(((Obj *)link->data)->is_readied())
+     ((Obj *)link->data)->set_in_inventory();
+ readied_remove_depth--;
 
  return;
 }

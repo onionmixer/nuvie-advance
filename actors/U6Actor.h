@@ -76,6 +76,8 @@ class U6Actor: public Actor
  uint8 u6_selftest_readied_armor() const { return readied_armor_class; }
 
  bool u6_can_ready_spill(Obj *source, const std::vector<Obj *> &children);
+ bool keep_slotless_readied() { return true; }
+ void rebuild_readied_slots();
 
  bool init(uint8 obj_status=NO_OBJ_STATUS);
  virtual uint16 get_downward_facing_tile_num();

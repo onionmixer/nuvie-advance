@@ -4252,6 +4252,27 @@ static int nscript_u6_selftest_effects(lua_State *L)
         return 1;
     }
     else if(!strcmp(op,"record")) { lua_pushinteger(L,b->obj_record(nscript_get_obj_from_args(L,2))); return 1; }
+    else if(!strcmp(op,"readied-slots")) { // plan 109i-42 §153: read-only, "loc:record:double_handed" per occupied nuvie slot
+        int id=luaL_checkinteger(L,2); if(id<0 || id>255) return luaL_error(L,"bad readied-slots actor");
+        Actor *a=g->get_actor_manager()->get_actor((uint8)id); if(!a) return 0;
+        std::string s; char t[32];
+        for(int k=0;k<ACTOR_MAX_READIED_OBJECTS;k++) {
+            Obj *o=a->inventory_get_readied_object((uint8)k); if(!o) continue;
+            snprintf(t,sizeof(t),"%s%d:%d:%d",s.empty() ? "" : ",",k,b->obj_record(o),(int)a->is_double_handed_obj_readied());
+            s+=t;
+        }
+        lua_pushstring(L,s.c_str()); return 1;
+    }
+    else if(!strcmp(op,"inventory-member")) { // §153: the inventory view on party member n (ds:04B3), unlocked
+        InventoryView *iv=g->get_view_manager()->get_inventory_view();
+        iv->lock_to_actor(false); g->get_view_manager()->set_inventory_mode(); // set_current_view copies the old view's member
+        lua_pushboolean(L,iv->set_party_member((uint8)luaL_checkinteger(L,2))); return 1;
+    }
+    else if(!strcmp(op,"inventory-shown")) { // §153: the inventory widget's actor and the view's party slot
+        InventoryView *iv=g->get_view_manager()->get_inventory_view(); Actor *a=iv->get_inventory_widget()->get_actor();
+        lua_pushinteger(L,a ? a->get_actor_num() : -1); lua_pushinteger(L,iv->get_party_member_num()); return 2;
+    }
+    else if(!strcmp(op,"lit-torch")) { lua_pushboolean(L,b->party_lit_torch()); return 1; } // §153: view_load's torch input
     else if(!strcmp(op,"model-children")) { // plan 109i-42 §151: read-only, the model's direct children of r in chain order (0x19D00 / 0x19D59)
         int r=luaL_checkinteger(L,2); if(!b->active() || r<0 || r>=U6ObjList::N) return 0;
         const U6ObjList::Mem &mm=b->model(); std::string s; char t[16];

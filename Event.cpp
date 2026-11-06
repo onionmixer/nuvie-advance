@@ -2728,16 +2728,22 @@ bool Event::u6_get(MapCoord coord) {
   } else if (r->obj_n == OBJ_U6_TORCH && r->frame_n == 1) {
     // [U6 orig] 0x31249: a lit torch is readied as it is (its qty is its remaining life); the hands are checked
     // only while the inventory view shows the leader (slots 2 and 5 = nuvie ACTOR_ARM / ACTOR_ARM_2)
+    // (a two-handed object takes both: the original's ds:E6EE = 1)
     Actor *shown = view_manager->get_inventory_view()->get_inventory_widget()->get_actor();
     if (shown == leader && leader->inventory_get_readied_object(ACTOR_ARM) != NULL
-        && leader->inventory_get_readied_object(ACTOR_ARM_2) != NULL) {
+        && (leader->inventory_get_readied_object(ACTOR_ARM_2) != NULL || leader->is_double_handed_obj_readied())) {
       scroll->display_string("No free hand\n");
       scroll->display_prompt();
       return false;
     }
     U6ObjListBridge::get()->cmd_get_begin(r);
     obj_manager->moveto_inventory(r, leader); // lit: adds the light once
-    leader->add_readied_object(r);
+    // [U6 orig] plan 109i-42 §153: 0x1B59D(0x18) readies it first in the chain whatever the hands hold; no slot -> readied
+    // without one, and the slots follow 0x1DA30 (which can hide another readied object instead)
+    if (!leader->add_readied_object(r))
+      r->readied();
+    if (leader->has_slotless_readied())
+      leader->rebuild_readied_slots();
     U6ObjListBridge::get()->cmd_get_end(r, leader, U6OL_GET_TORCH, coord.z == 0);
   } else {
     if (r->obj_n == OBJ_U6_CANDLE || r->obj_n == OBJ_U6_CANDELABRA) { // [U6 orig] 0x312A0: frame 0

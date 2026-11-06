@@ -55,6 +55,26 @@ inline int slot_of_tile(int t)
     return 0xFFFF;
 }
 
+/* [U6 orig] plan 109i-42 §153: 0x1DA30's slot loop (1DA30_FUN_1d25_07e0.c:19-58) - the readied direct children, in chain
+ * order, as (id, tile) fill the shown actor's cache E6E4[0..7], overwriting: a two-handed one (class 8) goes to slot 2
+ * and marks slot 5 with 1; class 2 with slot 2 taken goes to 5, class 5 with slot 5 taken (or marked) to 2, a ring (9)
+ * to 3, else 6. A record a later one overwrites stays readied without a slot. ids are the caller's, never 0 or 1; the
+ * original writes a not-readiable class (0xFFFF) to E6E4[-1] (ds:E6E2) - that record gets no slot here. */
+inline void rebuild_slots(const std::vector<std::pair<int, int> > &items, int cache[8])
+{
+    for(int k = 0; k < 8; k++) cache[k] = 0;
+    for(size_t i = 0; i < items.size(); i++)
+    {
+        int s = slot_of_tile(items[i].second);
+        if(s == 8) { s = 2; cache[5] = 1; }
+        else if(s == 2 && cache[2] != 0) s = 5;
+        else if(s == 5 && cache[5] != 0) s = 2;
+        else if(s == 9) s = cache[3] == 0 ? 3 : 6;
+        if(s >= 0 && s < 8)
+            cache[s] = items[i].first;
+    }
+}
+
 /* What the list did, in order, for the engine bridge: blocks merged in (file ordinal k -> record recs[k]), blocks
  * written out (ordinal k <- record recs[k]) and records freed. */
 struct Event { char kind; int blk; std::vector<int> recs; int free0; int total; Event() : kind(0), blk(-1), free0(-1), total(-1) {} };   // L: free count before the read, records in the file
