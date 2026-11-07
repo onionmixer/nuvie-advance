@@ -292,7 +292,7 @@ function select_obj_with_projectile(projectile_tile, caster)
 	if not reached then magic_blocked() return end
 	if obj == nil then magic_no_effect() return end
 
-	return obj
+	return obj, loc -- the chosen square too: Dispel Field's 0x229AD walks it (plan 109i-42 §178)
 end
 
 function select_location_with_projectile(projectile_tile, caster)

@@ -472,6 +472,8 @@ public:
     int spell_web(int cx, int cy, int z, int *count);            // 109i-42 §176: 0x246AC's nine webs - 1 done (count made), -1 inactive / refused
     int spell_reappear(int word, int x, int y, int z, Obj **made); // 109i-42 §177: 0x234B2 - 1 made, 0 refused (No effect), -1 inactive
     int spell_vanish(Obj *o);                                    // 109i-42 §177: 0x225D6's 0x1AC65 with its spill - 1 deleted, -1 inactive / stopped
+    int spell_dispel_field(int x, int y, int z);                 // 109i-42 §178: 0x229AD - 1 deleted, 0 no field, -1 inactive / stopped
+    int spell_replicate(int word, int x, int y, int z, Obj **made); // 109i-42 §178: one 0x227F4 try - 1 made, 0 refused (deleted), -1 inactive
     int spell_place(int word, bool take, int x, int y, int z, Obj **made, const char *what);
     int crank_find(Obj *crank, Obj **bridge); // 110d-7: first quality match; 0 absent, 1 found, -1 refused
     int drawbridge_toggle(Obj *bridge); // original result0..4, -1 refused before object-list mutation

@@ -180,6 +180,8 @@ static int nscript_u6_spell_field(lua_State *L);
 static int nscript_u6_spell_web(lua_State *L);
 static int nscript_u6_spell_vanish(lua_State *L);
 static int nscript_u6_spell_reappear(lua_State *L);
+static int nscript_u6_spell_dispel_field(lua_State *L);
+static int nscript_u6_spell_replicate(lua_State *L);
 static int nscript_u6_create_food(lua_State *L);
 static int nscript_obj_movetoinv(lua_State *L);
 static int nscript_obj_movetocont(lua_State *L);
@@ -1208,6 +1210,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_spell_reappear);
    lua_setglobal(L, "u6_spell_reappear");
+
+   lua_pushcfunction(L, nscript_u6_spell_dispel_field);
+   lua_setglobal(L, "u6_spell_dispel_field");
+
+   lua_pushcfunction(L, nscript_u6_spell_replicate);
+   lua_setglobal(L, "u6_spell_replicate");
 
    lua_pushcfunction(L, nscript_u6_create_food);
    lua_setglobal(L, "u6_create_food");
@@ -2847,6 +2855,30 @@ static int nscript_u6_spell_reappear(lua_State *L)
    int x = (int)luaL_checkinteger(L, 3), y = (int)luaL_checkinteger(L, 4), z = (int)luaL_checkinteger(L, 5);
    Obj *made = NULL;
    int r = U6ObjListBridge::get()->spell_reappear((obj_n & 0x3FF) | (frame_n << 10), x, y, z, &made);
+   lua_pushinteger(L, r);
+   if(made) { nscript_obj_new(L, made); return 2; }
+   return 1;
+}
+
+/* u6_spell_dispel_field(x, y, z): Dispel Field's search and deletion through the shadow model (plan 109i-42 §178,
+ * U6ObjListBridge::spell_dispel_field): 1 (deleted), 0 (no field: No effect), or -1 (no active shadow / stopped) */
+static int nscript_u6_spell_dispel_field(lua_State *L)
+{
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
+   int x = (int)luaL_checkinteger(L, 1), y = (int)luaL_checkinteger(L, 2), z = (int)luaL_checkinteger(L, 3);
+   lua_pushinteger(L, U6ObjListBridge::get()->spell_dispel_field(x, y, z));
+   return 1;
+}
+
+/* u6_spell_replicate(obj_n, frame_n, x, y, z): one Replicate try through the shadow model (plan 109i-42 §178,
+ * U6ObjListBridge::spell_replicate): 1 and the object, 0 (refused: deleted again), or -1 (no active shadow) */
+static int nscript_u6_spell_replicate(lua_State *L)
+{
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
+   int obj_n = (int)luaL_checkinteger(L, 1), frame_n = (int)luaL_checkinteger(L, 2);
+   int x = (int)luaL_checkinteger(L, 3), y = (int)luaL_checkinteger(L, 4), z = (int)luaL_checkinteger(L, 5);
+   Obj *made = NULL;
+   int r = U6ObjListBridge::get()->spell_replicate((obj_n & 0x3FF) | (frame_n << 10), x, y, z, &made);
    lua_pushinteger(L, r);
    if(made) { nscript_obj_new(L, made); return 2; }
    return 1;

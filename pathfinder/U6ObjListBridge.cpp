@@ -7912,6 +7912,52 @@ int U6ObjListBridge::spell_vanish(Obj *o)
     return 1;
 }
 
+/* [U6 orig] Dispel Field's 0x229AD (plan 109i-42 §178): 0x19C1A(ds:2C5A, y, x) / 0x199FF over the records covering the
+ * square (the right / below / diagonal neighbours' double tiles too) - on the live model, as the original's global
+ * iterator - and the first of type 0x13D-0x140 goes to 0x1AC65 (as the object damage deletion), then 0x2C20F(it):
+ * its status alias 9FAB[r] = flags[r - 0x100] bit 4 would write a far 8C30 word into the freed record (not supported,
+ * stopped as object_damage_prepare). 1 deleted, 0 no field (EBB2 2), -1 inactive / stopped. */
+int U6ObjListBridge::spell_dispel_field(int x, int y, int z)
+{
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("dispel field: inside another operation"); return -1; }
+    sync_payload(); verify();
+    if(!shadow) return -1;
+    if(m->level != z || !square_loaded(x, y, z) || !m->tf2tab || !m->bttab)
+        { stop("dispel field: layer differs / the square is not loaded"); return -1; }
+    const int u0 = m->uninit, p0 = m->pred_fail, e0 = m->ub_events, h0 = m->hang;
+    int r = -1;
+    for(int c = m->first_at(z, y, x, m->tf2tab, m->bttab); c >= 0; c = m->next_at())
+    {
+        int t = m->objw[c] & 0x3FF;
+        if(t >= 0x13D && t <= 0x140) { r = c; break; }
+    }
+    if(m->uninit != u0 || m->pred_fail != p0 || m->ub_events != e0 || m->hang != h0)
+        { stop("dispel field: undefined behaviour in the square walk (0x199FF)"); return -1; }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST dispel field at %d,%d,%d: record %d\n", x, y, z, r);
+    if(r < 0) return 0;
+    Obj *o = r >= 0x100 ? rec_obj[r] : NULL;
+    if(!o || obj_record(o) != r || u6_objw(o) != m->objw[r] || !o->is_on_map())
+        { stop("dispel field: the field record has no bound map object of the same word"); return -1; }
+    if(m->flags[r - 0x100] & 4)
+        { stop("dispel field: 0x2C20F's status alias has bit4 (unsupported)"); return -1; }
+    bool deleted = false;
+    if(!object_damage_delete(o, &deleted) || !shadow)
+        return -1;
+    object_damage_end();
+    if(!shadow) return -1;
+    if(!deleted) { stop("dispel field: 0x1AC65 kept the record"); return -1; }
+    return 1;
+}
+
+/* [U6 orig] one try of Replicate's 0x227F4 (plan 109i-42 §178): 0x1A80C(1, frame, type, the square, 0), 0x2F82E (take),
+ * 0x25D7F(y, x, it) - true -> made, false -> 0x1AC65 deletes it (the caller tries again, at most 8 times) */
+int U6ObjListBridge::spell_replicate(int word, int x, int y, int z, Obj **made)
+{
+    return spell_place(word & 0xFFFF, true, x, y, z, made, "replicate");
+}
+
 /* [U6 orig] Web's 0x246AC after the path 0x38BAE (plan 109i-42 §176): x = centre -1..+1 (outer), y = -1..+1 (inner):
  * 0x1A80C(1, 0, 0x35) with the position words 0 / z << 4 - a temporary web record at (0, 0, z) - then 0x25D7F(y, x, it)
  * with the selected actor: true -> 0x1B26F(z, y, x, it), false -> 0x1AC65 deletes it (the next square reuses the record).
