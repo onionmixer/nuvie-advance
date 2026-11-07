@@ -1195,13 +1195,14 @@ function actor_wound_msg(actor, lead)
 end
 
 -- [U6 orig] Wing Strike 0x2502C, the dragon on the target's square (plan 109i-42 §161): rand(1, 0x14) 0x252A7, HIT
--- 0x252AD, the EXP to the selected actor ds:3533[ds:2C54] 0x252C6, the wound text 0x252CC; no newline, no yell.
+-- 0x252AD, the EXP to ds:3533[ds:2C54] 0x252C6 - the caster: an NPC cast sets that slot to itself, 0x2D4C0-0x2D4D0,
+-- restored 0x2D58D (plan 109i-42 §162) - the wound text 0x252CC; no newline, no yell.
 -- Called by WingStrikeEffect at its hit; false when the hit was refused (nothing after it).
 function u6_wing_strike_hit(actor)
 	local exp, hit_ok = actor_hit(actor, math.random(1, 0x14))
 	if hit_ok == false then return false end
 	if exp ~= 0 then
-		local p = Actor.get_player_actor()
+		local p = magic_get_caster()
 		p.exp = p.exp + exp
 	end
 	actor_wound_msg(actor)
