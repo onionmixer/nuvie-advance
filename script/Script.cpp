@@ -176,6 +176,7 @@ static int nscript_obj_set(lua_State *L);
 static int nscript_obj_movetomap(lua_State *L);
 static int nscript_u6_telekinesis_move(lua_State *L);
 static int nscript_u6_obj_type_weight(lua_State *L);
+static int nscript_u6_spell_field(lua_State *L);
 static int nscript_obj_movetoinv(lua_State *L);
 static int nscript_obj_movetocont(lua_State *L);
 static int nscript_obj_use(lua_State *L);
@@ -1191,6 +1192,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_obj_type_weight);
    lua_setglobal(L, "u6_obj_type_weight");
+
+   lua_pushcfunction(L, nscript_u6_spell_field);
+   lua_setglobal(L, "u6_spell_field");
 
    lua_pushcfunction(L, nscript_hail_storm_effect);
    lua_setglobal(L, "hail_storm_effect");
@@ -2766,6 +2770,19 @@ static int nscript_u6_telekinesis_move(lua_State *L)
    if(obj == NULL || g->get_game_type() != NUVIE_GAME_U6) return 0;
    sint16 dx = (sint16)luaL_checkinteger(L, 2), dy = (sint16)luaL_checkinteger(L, 3);
    lua_pushboolean(L, g->get_event()->u6_telekinesis_move(obj, dx, dy));
+   return 1;
+}
+
+/* u6_spell_field(type, x, y, z): the field spells' creation through the shadow model (plan 109i-42 §174,
+ * U6ObjListBridge::spell_field): 1 and the field object, 0 (Not possible), or -1 (no active shadow: the caller's own path) */
+static int nscript_u6_spell_field(lua_State *L)
+{
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
+   int type = (int)luaL_checkinteger(L, 1), x = (int)luaL_checkinteger(L, 2), y = (int)luaL_checkinteger(L, 3), z = (int)luaL_checkinteger(L, 4);
+   Obj *made = NULL;
+   int r = U6ObjListBridge::get()->spell_field(type, x, y, z, &made);
+   lua_pushinteger(L, r);
+   if(made) { nscript_obj_new(L, made); return 2; }
    return 1;
 }
 

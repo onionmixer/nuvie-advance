@@ -7820,6 +7820,61 @@ int U6ObjListBridge::orb_gate(Obj *orb, int x, int y)
     return shadow ? result : -1;
 }
 
+/* [U6 orig] the field spells' 0x2386F (plan 109i-42 §174): 0x1A80C(1, 0, type) = create_on_map(z, y, x, 1, 0, type) (the
+ * temporary bit 0x20 at 0x1A8BC, before the square's records), then 0x25D7F(y, x, the new record) with the selected
+ * actor (0x25DD5) - the record itself is skipped (0x25F21) - true -> made (ds:2A48 = 1, the redraw, "Success" with no
+ * sound), false -> 0x1AC65 deletes it ("Not possible"). A trial copy first, as orb_gate. */
+int U6ObjListBridge::spell_field(int type, int x, int y, int z, Obj **made)
+{
+    *made = NULL;
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("field: inside another operation"); return -1; }
+    Game *game = Game::get_game();
+    Actor *actor = game->get_player()->get_actor();
+    int A = actor->get_actor_num();
+    if(A == 0 || (m->flags[A]&0x18))
+        { stop("field: contained selected actor"); return -1; }
+    sync_payload(); verify();
+    if(!shadow) return -1;
+    if(m->level != z || !square_loaded(x, y, z))
+        { stop("field: layer differs / the square is not loaded"); return -1; }
+    struct FieldCB { U6ObjListBridge *b; int leader; uint8 status[256], mf[256]; bool fail; } cb;
+    cb.b = this; cb.leader = A; cb.fail = false;
+    for(int i = 0; i < 256; ++i)
+    {
+        Actor *a = game->get_actor_manager()->get_actor((uint8)i);
+        cb.status[i] = a ? a->get_status_flags() : 0;
+        cb.mf[i] = a ? a->get_movement_flags() : 0;
+    }
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    int tr = t->create_on_map(z, y, x, 1, 0, type);
+    bool tok = tr >= 0 && object_can_move(*t, tr, x, y, A, cb.status, cb.mf, &cb.fail);
+    if(tr >= 0 && !tok && !cb.fail && !t->del(tr)) cb.fail = true;
+    const char *why = NULL;
+    if(tr < 0) why = "field: no free record (0x1A80C's negative record)";
+    else if(cb.fail) why = "field: unknown placement globals / boundary / unloaded square";
+    else if(t->pred_fail || t->ub_events || t->uninit || t->hang) why = "field: undefined creation / deletion";
+    else if(tok && rec_obj[tr]) why = "field: allocator record already bound";
+    delete t;
+    if(why) { stop(why); return -1; }
+    int r = m->create_on_map(z, y, x, 1, 0, type);
+    cb.fail = false;
+    bool ok = object_can_move(*m, r, x, y, A, cb.status, cb.mf, &cb.fail);
+    std::vector<U6Combat::Act> acts;
+    if(ok)
+    {
+        U6Combat::Act a = { U6Combat::ACT_CREATE, r, m->Z(r), m->Y(r), m->X(r), m->objw[r] };
+        acts.push_back(a);
+    }
+    else if(!m->del(r))
+        { stop("field: the original would hang deleting the field record"); return -1; }
+    attack_apply(acts, "field");            // the failed creation leaves only an unbound D event: an empty list consumes it
+    if(!shadow) return -1;
+    if(ok)
+        *made = rec_obj[r];
+    return ok ? 1 : 0;
+}
+
 int U6ObjListBridge::balloon_inflate(Obj *folded)
 {
     if(!shadow) return -1;

@@ -2,7 +2,15 @@ loc = select_location_with_projectile(0x17c)
 
 if loc == nil then return end
 
-if map_can_put_obj(loc) and map_is_water(loc.x,loc.y,loc.z) == false then
+-- [U6 orig] 0x2386F (plan 109i-42 §174): the field record made through the shadow model, then 0x25D7F with it:
+-- [U6 orig] "\nSuccess\n" with no sound, or deleted again and "Not possible"; -1: no active shadow (nuvie's path)
+local made, field = u6_spell_field(318, loc.x, loc.y, loc.z)
+if made == 1 then
+	fade_obj_in(field)
+	if caster_is_player() then print("\nSuccess\n") end
+elseif made == 0 then
+	magic_not_possible()
+elseif map_can_put_obj(loc) and map_is_water(loc.x,loc.y,loc.z) == false then
 	obj = Obj.new(318); --poison field
 	obj.temporary = true
 	obj.x,obj.y,obj.z = loc.x,loc.y,loc.z
