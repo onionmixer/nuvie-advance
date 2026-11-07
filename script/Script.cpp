@@ -1538,6 +1538,13 @@ bool Script::call_actor_tile_dmg(Actor *actor, uint16 tile_num)
    return ok;
 }
 
+bool Script::call_actor_wound_msg(Actor *actor)
+{
+   lua_getglobal(L, "actor_wound_msg");
+   nscript_new_actor_var(L, actor->get_actor_num());
+   return call_function("actor_wound_msg", 1, 0);
+}
+
 bool Script::call_actor_hit(Actor *actor, uint8 dmg, bool display_hit_msg)
 {
    lua_getglobal(L, "actor_hit");

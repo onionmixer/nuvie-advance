@@ -1152,7 +1152,10 @@ function actor_hit(defender, max_dmg, attacker, no_hit_anim)
    return table.unpack(r, 2, r.n)
 end
 
-function actor_hit_msg(actor)
+-- [U6 orig] 0x2C97F: the wound text - "`%s " (ds:1BD2, 0x1D15C's name) and critical / heavily / lightly / barely,
+-- nothing for a balloon, hp 0 or di 4. lead: nuvie's own text before it, printed only with it (plan 109i-42 §158:
+-- the original Get 0x31110 prints its '\n' itself, whatever the hp).
+function actor_wound_msg(actor, lead)
 
 	if actor.obj_n == 0x1a7 then return end --balloon
 	
@@ -1165,7 +1168,7 @@ function actor_hit_msg(actor)
 	local s
 	
 	if di < 4 then
-		s = "\n`"..Actor.u6_name(actor).." " -- [U6 orig] 0x2C9C2, ds:1BD2 "`%s ": 0x1D15C's name (plan 109i-42 §157)
+		s = (lead or "").."`"..Actor.u6_name(actor).." " -- [U6 orig] 0x2C9C2, ds:1BD2 "`%s ": 0x1D15C's name (plan 109i-42 §157)
 	end
 	
 	if di == 0 then
@@ -1189,6 +1192,11 @@ function actor_hit_msg(actor)
 	if s ~= nil then
 		print(s)
 	end
+end
+
+-- nuvie's callers print a newline with the wound text (not audited per 0x2C97F caller; plan 109i-42 §158)
+function actor_hit_msg(actor)
+	actor_wound_msg(actor, "\n")
 end
 
 function actor_dead(actor)

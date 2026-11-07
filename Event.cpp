@@ -2713,8 +2713,20 @@ bool Event::u6_get(MapCoord coord) {
     scroll->display_prompt();
     return false;
   }
-  if (obj_manager->obj_is_damaging(r, leader)) // [U6 orig] flags1 & 8: "Not possible" + 0x12CCD tile damage
+  // [U6 orig] 0x310EC-0x3111B (plan 109i-42 §158): tileflag[basetile[type] + frame] & 8 -> printf("\n%s", "Not
+  // possible") without a newline after it, 0x12CCD tile damage on the selected actor, putchar('\n'), 0x2C97F wound
+  // text (Lua actor_wound_msg), then the command ends with no cost; the prompt is nuvie's, as for the other refusals here
+  Tile *rt = game->get_tile_manager()->get_original_tile(obj_manager->get_obj_tile_num(r->obj_n) + r->frame_n);
+  if (rt && rt->damages) {
+    scroll->display_string("\nNot possible");
+    if (!game->get_script()->call_actor_tile_dmg(leader, rt->tile_num))
+      return false;
+    scroll->display_string("\n");
+    if (!game->get_script()->call_actor_wound_msg(leader))
+      return false;
+    scroll->display_prompt();
     return false;
+  }
   // weight (0x3111E-0x311DF), signed 16-bit as the original
   uint16 w = (uint16)(u6_weight_own(obj_manager, r) + u6_weight_desc(obj_manager, r));
   if ((w == 0 && !u6_reduced_weight(r->obj_n)) || (sint16)w >= 10000 || r->obj_n == 0x19B) {
