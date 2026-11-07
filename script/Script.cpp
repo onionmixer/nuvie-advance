@@ -179,6 +179,7 @@ static int nscript_u6_obj_type_weight(lua_State *L);
 static int nscript_u6_spell_field(lua_State *L);
 static int nscript_u6_spell_web(lua_State *L);
 static int nscript_u6_spell_vanish(lua_State *L);
+static int nscript_u6_spell_animate(lua_State *L);
 static int nscript_u6_spell_reappear(lua_State *L);
 static int nscript_u6_spell_dispel_field(lua_State *L);
 static int nscript_u6_spell_effects(lua_State *L);
@@ -1211,6 +1212,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_spell_vanish);
    lua_setglobal(L, "u6_spell_vanish");
+
+   lua_pushcfunction(L, nscript_u6_spell_animate);
+   lua_setglobal(L, "u6_spell_animate");
 
    lua_pushcfunction(L, nscript_u6_spell_reappear);
    lua_setglobal(L, "u6_spell_reappear");
@@ -2859,6 +2863,20 @@ static int nscript_u6_spell_vanish(lua_State *L)
    Obj *obj = nscript_get_obj_from_args(L, 1);
    if(obj == NULL) return 0;
    lua_pushinteger(L, U6ObjListBridge::get()->spell_vanish(obj));
+   return 1;
+}
+
+/* u6_spell_animate(obj, actor, leader): Animate's status / worktype check and 0x1AC65 through the shadow model (plan 109i-42
+ * §183, U6ObjListBridge::spell_animate) - actor is Actor.new's result: nil (no free actor) stays NULL, not actor 0 as
+ * nscript_get_actor_from_args would read it: 1, or -1 (no active shadow / stopped) */
+static int nscript_u6_spell_animate(lua_State *L)
+{
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
+   Obj *obj = nscript_get_obj_from_args(L, 1);
+   if(obj == NULL) return 0;
+   Actor *actor = lua_isnoneornil(L, 2) ? NULL : nscript_get_actor_from_args(L, 2);
+   Actor *leader = lua_isnoneornil(L, 3) ? NULL : nscript_get_actor_from_args(L, 3);
+   lua_pushinteger(L, U6ObjListBridge::get()->spell_animate(obj, actor, leader));
    return 1;
 }
 

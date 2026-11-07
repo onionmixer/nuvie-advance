@@ -479,6 +479,8 @@ public:
     int spell_untrap(Obj *lockable);                             // 109i-42 §181: 0x23148 - 1 deleted, 0 no trap, -1 inactive / stopped
     int spell_enchant(Obj *staff, int spell);                    // 109i-42 §182: 0x24810's 0x1B701 - 1 made, -1 inactive / stopped
     int contained_add(Obj *par, int r, int qword, int type, const char *what); // §181/§182: 0x1B701 into a container record
+    int spell_map_delete(Obj *o, const char *what);              // §177/§183: 0x1AC65 of a bound map object - 1 deleted, -1 inactive / stopped
+    int spell_animate(Obj *o, Actor *a, Actor *leader);          // 109i-42 §183: 0x22780 after 0x363E9 - 1 deleted, -1 inactive / stopped
     int spell_dispel_field(int x, int y, int z);                 // 109i-42 §178: 0x229AD - 1 deleted, 0 no field, -1 inactive / stopped
     int spell_replicate(int word, int x, int y, int z, Obj **made); // 109i-42 §178: one 0x227F4 try - 1 made, 0 refused (deleted), -1 inactive
     int spell_place(int word, bool take, int x, int y, int z, Obj **made, const char *what);

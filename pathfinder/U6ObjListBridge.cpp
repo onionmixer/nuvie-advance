@@ -8084,25 +8084,59 @@ int U6ObjListBridge::spell_place(int word, bool take, int x, int y, int z, Obj *
     return ok ? 1 : 0;
 }
 
-/* [U6 orig] Vanish's 0x225D6 (plan 109i-42 §177), after the caller's flag test and ds:2C6C: 0x1AC65(r) - each direct
- * child moved to the square in chain order, then the record freed - as the object damage deletion (the same checks
- * and act list, U6ObjectDamage::erase). 1 deleted, -1 inactive / stopped. */
-int U6ObjListBridge::spell_vanish(Obj *o)
+/* [U6 orig] 0x1AC65(r) of a map object straight from a spell handler (Vanish's 0x225D6, plan 109i-42 §177; Animate's
+ * 0x227EC, §183) - each direct child moved to the square in chain order, then the record freed - as the object damage
+ * deletion (the same checks and act list, U6ObjectDamage::erase; no damage / trap path). 1 deleted, -1 inactive / stopped. */
+int U6ObjListBridge::spell_map_delete(Obj *o, const char *what)
 {
+    char b[160];
     if(!shadow) return -1;
-    if(cmd_on || !txns.empty()) { stop("vanish: inside another operation"); return -1; }
+    if(cmd_on || !txns.empty()) { snprintf(b, sizeof(b), "%s: inside another operation", what); stop(b); return -1; }
     sync_payload(); verify();
     if(!shadow) return -1;
     int r = obj_record(o);
     if(r < 0x100 || u6_objw(o) != m->objw[r] || (m->flags[r]&0x18) || !o->is_on_map())
-        { stop("vanish: the target is not a bound map object of the same word"); return -1; }
+        { snprintf(b, sizeof(b), "%s: the target is not a bound map object of the same word", what); stop(b); return -1; }
     bool deleted = false;
     if(!object_damage_delete(o, &deleted) || !shadow)
         return -1;
     object_damage_end();
     if(!shadow) return -1;
-    if(!deleted) { stop("vanish: 0x1AC65 kept the record"); return -1; }
+    if(!deleted) { snprintf(b, sizeof(b), "%s: 0x1AC65 kept the record", what); stop(b); return -1; }
     return 1;
+}
+
+/* [U6 orig] Vanish's 0x225D6 (plan 109i-42 §177), after the caller's flag test and ds:2C6C: 0x1AC65(r) */
+int U6ObjListBridge::spell_vanish(Obj *o)
+{
+    return spell_map_delete(o, "vanish");
+}
+
+/* [U6 orig] Animate's 0x22780 (plan 109i-42 §183), after 0x1D766 found a slot and nuvie's Actor.new made the actor through
+ * the constructor translation (construct_begin / construct_end = 0x363E9(ds:2C5A, y, x, type): the object's square, the
+ * frame dropped, the generic stats, no equipment - list -1 is ds:0192's four empty lists): 0x227CE-0x227E4 write
+ * status[r] = status[r] & 0x9F | status[ds:3533[ds:2C54]] & 0x60 (the controlled actor's alignment; nuvie's actor_init
+ * took leader's) and worktype[r] = 8, then 0x227EC: 0x1AC65(the object), its children onto the square. The actor is
+ * checked against that before any payload sync (sync_payload takes nuvie's words). 0x363E9's -1 (no free actor) is not
+ * checked by the original: it writes status[-1] (ds:9FAA) and worktype[-1] - unsupported, stopped. 1 deleted, -1
+ * inactive / stopped. */
+int U6ObjListBridge::spell_animate(Obj *o, Actor *a, Actor *leader)
+{
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("animate: inside another operation"); return -1; }
+    if(!a)
+        { stop("animate: no new actor (0x363E9's -1 writes status[-1] / worktype[-1]: unsupported, or nuvie's pool differs)"); return -1; }
+    int n = a->get_actor_num();
+    if(!leader || !a->is_temp() || a->get_obj_n() != o->obj_n || a->get_frame_n() != 0 || !o->is_on_map()
+       || a->get_x() != o->x || a->get_y() != o->y || a->get_z() != o->z || o->z != m->level
+       || m->objw[n] != (o->obj_n & 0x3FF) || m->X(n) != o->x || m->Y(n) != o->y || m->Z(n) != o->z)
+        { stop("animate: the new actor is not 0x363E9's at the object's square"); return -1; }
+    if(a->get_worktype() != 8 || a->get_alignment() != leader->get_alignment() || (a->u6_status_byte() & 0x9F))
+        { stop("animate: the new actor's status / worktype differ from 0x227CE-0x227E4"); return -1; }
+    status_sync(a);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST animate: object record %d actor %d type %x status %x\n", obj_record(o), n, m->objw[n], m->astat[n]);
+    return spell_map_delete(o, "animate");
 }
 
 /* [U6 orig] Dispel Field's 0x229AD (plan 109i-42 §178): 0x19C1A(ds:2C5A, y, x) / 0x199FF over the records covering the
