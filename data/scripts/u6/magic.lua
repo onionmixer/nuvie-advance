@@ -133,7 +133,7 @@ select_actor = function()
 		print("nothing\n");
 	else
 		print(Actor.u6_name(actor).."\n"); -- [U6 orig] 0x22F62: 0x1D15C's name (plan 109i-42 §157)
-		if out_of_spell_range(actor.x, actor.y) then return end
+		-- [U6 orig] 0x22EB4 tests the range after the fade (Disable's script, plan 109i-42 §169)
 	end
 
 	return actor
@@ -150,7 +150,10 @@ select_obj = function()
 		print("nothing\n");
 	else
 		print(obj.name .. "\n");
-		if obj.on_map and out_of_spell_range(obj.x, obj.y) then return end
+		-- [U6 orig] 0x22FF9-0x23015 (plan 109i-42 §169): the 0x22EB4 object spells (Detect Magic / Trap, Trap, Untrap, Lock,
+		-- [U6 orig] Unlock Magic) have no range test; Enchant / Resurrect keep nuvie's (other original routines)
+		local u6_no_range = {[0x01]=true,[0x02]=true,[0x16]=true,[0x17]=true,[0x18]=true,[0x24]=true}
+		if obj.on_map and not u6_no_range[g_magic_spell_num] and out_of_spell_range(obj.x, obj.y) then return end
 	end
 
 	return obj 

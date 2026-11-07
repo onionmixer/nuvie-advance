@@ -4061,7 +4061,7 @@ function spell_hit_actor(attacker, foe, spell_num)
 		attacker.exp = attacker.exp + exp
 	end
 	
-	actor_yell_for_help(attacker, foe, 1)
+	actor_yell_for_help(attacker, foe, dmg) -- [U6 orig] 0x21D48: the damage (Disable at hp 1: 0, no yell; plan 109i-42 §169)
 	
 	actor_wound_msg(foe)
 	g_u6_spell_result = 0xff -- [U6 orig] 0x21D56 (plan 109i-42 §165)
