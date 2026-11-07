@@ -4686,6 +4686,85 @@ int U6ObjListBridge::trap_delete(Obj *lockable)
     return 1;
 }
 
+/* [U6 orig] Trap's 0x2319A (plan 109i-42 §181), after the caller's type test (0x62 or a door 0x129-0x12C): 0x19FA2(0x16,
+ * 0x151, r) - a direct trap of quality 0x16 - means "No effect"; else 0x1B701(0x1601, 0x151, r) (add_stack: 0x151 is a
+ * stackable type, a new record with flags 8 | 1 | 0x20 from 0x1A968, quality 0x16, count 1). nuvie's object is made after
+ * the model and put into the container without stacking, inside a command transaction (the meat_add way). The original
+ * ignores 0x1B701's result: an empty pool is a success without a trap. 1 done, 0 already trapped, -1 inactive / stopped. */
+int U6ObjListBridge::spell_trap(Obj *lockable)
+{
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("trap spell: inside another operation"); return -1; }
+    door_flush();                                        // txn_begin would do it after the checks
+    if(!shadow) return -1;
+    const unsigned gen = model_generation;
+    sync_payload(); verify();
+    if(!shadow || gen != model_generation) return -1;
+    int r = obj_record(lockable);
+    if(r < 0x100 || u6_objw(lockable) != m->objw[r] || bound_destroyed(lockable))
+        { stop("trap spell: the target is not a bound record of the same word"); return -1; }
+    int had = m->find_stack(0x16, 0x151, r);
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST trap spell: record %d direct trap %d\n", r, had);
+    if(had >= 0) return 0;
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    int n = t->add_stack(0x1601, 0x151, r);
+    bool empty = n < 0 && pool_empty_only(*t);
+    bool bad = (n < 0 && !empty) || t->pred_fail || t->ub_events || t->uninit || t->hang;
+    int tn = n;
+    delete t;
+    if(bad) { stop("trap spell: undefined behaviour in the model (0x1B701)"); return -1; }
+    n = m->add_stack(0x1601, 0x151, r);
+    if(empty)
+    {
+        if(n >= 0 || !pool_empty_only(*m)) { stop("trap spell: the live model differs from its copy (pool empty)"); return -1; }
+        bind_events();
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST trap spell: record %d - the pool is empty, no trap\n", r);
+        return shadow ? 1 : -1;
+    }
+    if(n != tn || n < 0x100 || rec_obj[n] || (m->objw[n] & 0x3FF) != 0x151)
+        { stop("trap spell: the live model differs from its copy"); return -1; }
+    Obj *o = new Obj();
+    o->obj_n = 0x151; o->frame_n = 0;
+    o->quality = (m->qty[n] >> 8) & 0xFF;
+    o->qty = m->qty[n] & 0xFFFF;                         // a stackable's quantity word, as nuvie's loader reads it (ObjManager loadObj)
+    o->status = m->flags[n];                             // 0x29 as a loaded contained record's raw status; the location is nuvie_status
+    txn_begin(U6OL_COMMAND);
+    bool put = Game::get_game()->get_obj_manager()->moveto_container(o, lockable, false);
+    txn_end();
+    if(!shadow) return -1;
+    if(!put || o->get_container_obj() != lockable)
+        { stop("trap spell: nuvie did not put the trap into the container"); return -1; }
+    bind(n, o);
+    bind_events();
+    if(u6_objw(o) != m->objw[n] || (o->qty & 0xFF) != (m->qty[n] & 0xFF) || o->quality != ((m->qty[n] >> 8) & 0xFF)
+       || (o->status & 0xE6) != (m->flags[n] & 0xE6))
+        { stop("trap spell: the new trap differs from its record"); return -1; }
+    verify();
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST trap spell: record %d trap record %d flags %x qty %x\n", r, n, m->flags[n], m->qty[n]);
+    return shadow ? 1 : -1;
+}
+
+/* [U6 orig] Untrap's 0x23148 (plan 109i-42 §181), after the type test: 0x19FA2(0x16, 0x151, r) - a direct trap - else "No
+ * effect"; then 0x1AC65(0x21B03(0x16, 0x151, r)) - the first trap among the descendants (trap_find / trap_delete, plan
+ * 106; a trap holding records is refused there). 1 deleted, 0 no trap, -1 inactive / stopped. */
+int U6ObjListBridge::spell_untrap(Obj *lockable)
+{
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("untrap spell: inside another operation"); return -1; }
+    const unsigned gen = model_generation;
+    sync_payload(); verify();
+    if(!shadow || gen != model_generation) return -1;
+    Obj *trap = NULL;
+    int k = trap_find(lockable, &trap);
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST untrap spell: record %d direct trap %d\n", obj_record(lockable), k > 0 ? obj_record(trap) : -1);
+    if(k <= 0) return shadow ? k : -1;
+    int d = trap_delete(lockable);
+    if(!shadow || gen != model_generation) return -1;
+    if(d != 1) { stop("untrap spell: the trap was not deleted"); return -1; }
+    return 1;
+}
+
 int U6ObjListBridge::use_blocked(Obj *obj)
 {
     if(!shadow)

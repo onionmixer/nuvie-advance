@@ -182,6 +182,8 @@ static int nscript_u6_spell_vanish(lua_State *L);
 static int nscript_u6_spell_reappear(lua_State *L);
 static int nscript_u6_spell_dispel_field(lua_State *L);
 static int nscript_u6_spell_effects(lua_State *L);
+static int nscript_u6_spell_trap(lua_State *L);
+static int nscript_u6_spell_untrap(lua_State *L);
 static int nscript_u6_spell_replicate(lua_State *L);
 static int nscript_u6_create_food(lua_State *L);
 static int nscript_obj_movetoinv(lua_State *L);
@@ -1217,6 +1219,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_spell_effects);
    lua_setglobal(L, "u6_spell_effects");
+
+   lua_pushcfunction(L, nscript_u6_spell_trap);
+   lua_setglobal(L, "u6_spell_trap");
+
+   lua_pushcfunction(L, nscript_u6_spell_untrap);
+   lua_setglobal(L, "u6_spell_untrap");
 
    lua_pushcfunction(L, nscript_u6_spell_replicate);
    lua_setglobal(L, "u6_spell_replicate");
@@ -2861,6 +2869,26 @@ static int nscript_u6_spell_reappear(lua_State *L)
    int r = U6ObjListBridge::get()->spell_reappear((obj_n & 0x3FF) | (frame_n << 10), x, y, z, &made);
    lua_pushinteger(L, r);
    if(made) { nscript_obj_new(L, made); return 2; }
+   return 1;
+}
+
+/* u6_spell_trap(obj) / u6_spell_untrap(obj): Trap / Untrap through the shadow model (plan 109i-42 §181,
+ * U6ObjListBridge::spell_trap / spell_untrap): 1 done, 0 No effect, -1 no active shadow / stopped */
+static int nscript_u6_spell_trap(lua_State *L)
+{
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
+   Obj *obj = nscript_get_obj_from_args(L, 1);
+   if(obj == NULL) return 0;
+   lua_pushinteger(L, U6ObjListBridge::get()->spell_trap(obj));
+   return 1;
+}
+
+static int nscript_u6_spell_untrap(lua_State *L)
+{
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
+   Obj *obj = nscript_get_obj_from_args(L, 1);
+   if(obj == NULL) return 0;
+   lua_pushinteger(L, U6ObjListBridge::get()->spell_untrap(obj));
    return 1;
 }
 

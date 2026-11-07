@@ -475,6 +475,8 @@ public:
     bool spell_effects(int mode, const char *what);      // 109i-42 §179: 0x18F86 (mode 0), + 0x12C6C (1), 2A48 = 1 first (2)
     int staff_first_child(Obj *staff, int *quality);            // 109i-42 §180: 0x32BC7's 0x19D00 - 1 (quality), 0 none, -1 inactive / stopped
     int staff_charge_use(Obj *staff, int rec, int spell);        // 109i-42 §180: 0x32BC7's 0x1B8B8 after the spell - 1 deleted, 0 none, -1
+    int spell_trap(Obj *lockable);                               // 109i-42 §181: 0x2319A - 1 trapped (or the pool was empty), 0 already, -1
+    int spell_untrap(Obj *lockable);                             // 109i-42 §181: 0x23148 - 1 deleted, 0 no trap, -1 inactive / stopped
     int spell_dispel_field(int x, int y, int z);                 // 109i-42 §178: 0x229AD - 1 deleted, 0 no field, -1 inactive / stopped
     int spell_replicate(int word, int x, int y, int z, Obj **made); // 109i-42 §178: one 0x227F4 try - 1 made, 0 refused (deleted), -1 inactive
     int spell_place(int word, bool take, int x, int y, int z, Obj **made, const char *what);
