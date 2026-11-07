@@ -298,14 +298,15 @@ if caster == nil then caster = magic_get_caster() end
 
 local loc = select_location_with_prompt("Location: ")
 
+-- [U6 orig] 0x2362A (mass) / 0x2386F (fields), plan 109i-42 §168: "\n" (0x2367D / 0x238BF), the fade, no coordinates ->
+-- [U6 orig] "No effect"; the path 0x2BB2F(tile, 8) failing -> "\nBlocked\n" (ds:14BA + ds:DE4) and sound 0xD - no range message
+print("\n")
 magic_casting_fade_effect(caster)
 if loc == nil then magic_no_effect() return end
-if out_of_spell_range(loc.x, loc.y) then return end
-
-local hit_x, hit_y =  map_line_hit_check(caster.x, caster.y, loc.x, loc.y, loc.z)
-projectile(projectile_tile, caster.x, caster.y, hit_x, hit_y, 4)
-
-if hit_x ~= loc.x or hit_y ~= loc.y then magic_blocked() return end
+if not u6_spell_path(projectile_tile, caster, loc) then
+	if caster_is_player() then print("\nBlocked\n") play_sfx(SFX_FAILURE) end
+	return
+end
 
 return loc
 end
