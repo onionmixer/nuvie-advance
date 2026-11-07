@@ -23,15 +23,30 @@ end
 
 projectile_anim_multi(564, caster.x, caster.y, targets, 2, 0, 0) --564 = web tile num
 
-local hit_x, hit_y =  map_line_hit_check(caster.x, caster.y, loc.x, loc.y, loc.z)
-
-if hit_x ~= loc.x or hit_y ~= loc.y then magic_blocked() return end
-
-local k, v
+-- [U6 orig] 0x38BAE: 0x37CBD(0xC, the web tile, range 7) with the eight neighbours and the centre at once - false
+-- [U6 orig] when any of the nine stops short. Each target's stop rule is 0x2BB2F's (flags 4 / 8 only change sound and
+-- [U6 orig] drawing), and the lost step of the targets after a stopped one never changes a reached square (plan
+-- [U6 orig] 109i-42 §176), so the nine checks together are the same test. A failure is "\nBlocked\n" + sound 0xD.
+local reached = true
 for k,v in ipairs(targets) do
-	if map_can_put_obj(v) then
-		local obj = Obj.new(0x35, 0) --web obj
-		Obj.moveToMap(obj, v)
+	if not map_los_range_check(caster.x, caster.y, v.x, v.y, target_z, 7) then reached = false end
+end
+
+if not reached then
+	if caster_is_player() then print("\nBlocked\n") play_sfx(SFX_FAILURE) end
+	return
+end
+
+-- [U6 orig] 0x246AC: per square (x outer, y inner) a temporary web made at (0, 0), moved there when 0x25D7F allows it,
+-- [U6 orig] else deleted - through the shadow model (Obj.moveToMap stopped it) - then "\nSuccess\n" + sound 0xE
+local made = u6_spell_web(target_x, target_y, target_z)
+if made ~= 1 then
+	local k, v
+	for k,v in ipairs(targets) do
+		if map_can_put_obj(v) then
+			local obj = Obj.new(0x35, 0) --web obj
+			Obj.moveToMap(obj, v)
+		end
 	end
 end
 

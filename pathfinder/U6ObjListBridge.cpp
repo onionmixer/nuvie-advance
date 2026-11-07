@@ -7875,6 +7875,75 @@ int U6ObjListBridge::spell_field(int type, int x, int y, int z, Obj **made)
     return ok ? 1 : 0;
 }
 
+/* [U6 orig] Web's 0x246AC after the path 0x38BAE (plan 109i-42 §176): x = centre -1..+1 (outer), y = -1..+1 (inner):
+ * 0x1A80C(1, 0, 0x35) with the position words 0 / z << 4 - a temporary web record at (0, 0, z) - then 0x25D7F(y, x, it)
+ * with the selected actor: true -> 0x1B26F(z, y, x, it), false -> 0x1AC65 deletes it (the next square reuses the record).
+ * A trial copy first, as spell_field; the webs that stay are made in nuvie at their final squares. */
+int U6ObjListBridge::spell_web(int cx, int cy, int z, int *count)
+{
+    *count = 0;
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("web: inside another operation"); return -1; }
+    Game *game = Game::get_game();
+    Actor *actor = game->get_player()->get_actor();
+    int A = actor->get_actor_num();
+    if(A == 0 || (m->flags[A]&0x18))
+        { stop("web: contained selected actor"); return -1; }
+    sync_payload(); verify();
+    if(!shadow) return -1;
+    if(m->level != z)
+        { stop("web: layer differs"); return -1; }
+    uint8 status[256], mf[256];
+    for(int i = 0; i < 256; ++i)
+    {
+        Actor *a = game->get_actor_manager()->get_actor((uint8)i);
+        status[i] = a ? a->get_status_flags() : 0;
+        mf[i] = a ? a->get_movement_flags() : 0;
+    }
+    std::vector<int> kept;
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    bool fail = false, neg = false;
+    for(int x = cx - 1; x <= cx + 1 && !fail && !neg; ++x)
+        for(int y = cy - 1; y <= cy + 1 && !fail && !neg; ++y)
+        {
+            int r = t->create_on_map(z, 0, 0, 1, 0, 0x35);
+            if(r < 0) { neg = true; break; }
+            if(object_can_move(*t, r, x, y, A, status, mf, &fail))
+            {
+                if(t->relocate(r, z, y, x) != r) fail = true;
+                else kept.push_back(r);
+            }
+            else if(!fail && !t->del(r)) fail = true;
+        }
+    const char *why = NULL;
+    if(neg) why = "web: no free record (0x1A80C's negative record)";
+    else if(fail) why = "web: unknown placement globals / boundary / unloaded square";
+    else if(t->pred_fail || t->ub_events || t->uninit || t->hang) why = "web: undefined creation / relocation / deletion";
+    for(size_t i = 0; !why && i < kept.size(); ++i)
+        if(rec_obj[kept[i]]) why = "web: allocator record already bound";
+    delete t;
+    if(why) { stop(why); return -1; }
+    std::vector<U6Combat::Act> acts;
+    for(int x = cx - 1; x <= cx + 1; ++x)
+        for(int y = cy - 1; y <= cy + 1; ++y)
+        {
+            int r = m->create_on_map(z, 0, 0, 1, 0, 0x35);
+            fail = false;
+            if(object_can_move(*m, r, x, y, A, status, mf, &fail))
+            {
+                m->relocate(r, z, y, x);
+                U6Combat::Act a = { U6Combat::ACT_CREATE, r, m->Z(r), m->Y(r), m->X(r), m->objw[r] };
+                acts.push_back(a);
+            }
+            else if(!m->del(r))
+                { stop("web: the original would hang deleting the web record"); return -1; }
+        }
+    attack_apply(acts, "web");              // the refused squares leave only unbound D events: the list consumes them
+    if(!shadow) return -1;
+    *count = (int)acts.size();
+    return 1;
+}
+
 int U6ObjListBridge::balloon_inflate(Obj *folded)
 {
     if(!shadow) return -1;

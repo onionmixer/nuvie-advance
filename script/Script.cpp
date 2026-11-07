@@ -177,6 +177,7 @@ static int nscript_obj_movetomap(lua_State *L);
 static int nscript_u6_telekinesis_move(lua_State *L);
 static int nscript_u6_obj_type_weight(lua_State *L);
 static int nscript_u6_spell_field(lua_State *L);
+static int nscript_u6_spell_web(lua_State *L);
 static int nscript_u6_create_food(lua_State *L);
 static int nscript_obj_movetoinv(lua_State *L);
 static int nscript_obj_movetocont(lua_State *L);
@@ -1196,6 +1197,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_spell_field);
    lua_setglobal(L, "u6_spell_field");
+
+   lua_pushcfunction(L, nscript_u6_spell_web);
+   lua_setglobal(L, "u6_spell_web");
 
    lua_pushcfunction(L, nscript_u6_create_food);
    lua_setglobal(L, "u6_create_food");
@@ -2800,6 +2804,19 @@ static int nscript_u6_spell_field(lua_State *L)
    lua_pushinteger(L, r);
    if(made) { nscript_obj_new(L, made); return 2; }
    return 1;
+}
+
+/* u6_spell_web(x, y, z): Web's nine webs around (x, y) through the shadow model (plan 109i-42 §176,
+ * U6ObjListBridge::spell_web): 1 and the number made, or -1 (no active shadow: the caller's own path) */
+static int nscript_u6_spell_web(lua_State *L)
+{
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
+   int x = (int)luaL_checkinteger(L, 1), y = (int)luaL_checkinteger(L, 2), z = (int)luaL_checkinteger(L, 3);
+   int count = 0;
+   int r = U6ObjListBridge::get()->spell_web(x, y, z, &count);
+   lua_pushinteger(L, r);
+   lua_pushinteger(L, count);
+   return 2;
 }
 
 /* u6_obj_type_weight(obj_n): the raw weight byte of a type (tileflag + 0x1000, the original ds:B417; plan 109i-42 §173) */

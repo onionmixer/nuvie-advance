@@ -469,6 +469,7 @@ public:
     int balloon_inflate(Obj *folded); // 110d-5: 0 No room (created), 1 Done, -1 inactive / refused
     int orb_gate(Obj *orb, int x, int y); // 110d-6: 0 Failed, 1 made; -1 inactive / refused before mutation
     int spell_field(int type, int x, int y, int z, Obj **made); // 109i-42 §174: 0x2386F's field - 0 Not possible, 1 made, -1 inactive / refused
+    int spell_web(int cx, int cy, int z, int *count);            // 109i-42 §176: 0x246AC's nine webs - 1 done (count made), -1 inactive / refused
     int crank_find(Obj *crank, Obj **bridge); // 110d-7: first quality match; 0 absent, 1 found, -1 refused
     int drawbridge_toggle(Obj *bridge); // original result0..4, -1 refused before object-list mutation
     bool horn_prepare(int cx, int cy, int z); // 110d-8: explicit command centre, then support checks / outer operation
