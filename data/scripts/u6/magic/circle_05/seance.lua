@@ -13,14 +13,8 @@ if loc ~= nil then
 	if item == nil then item = map_get_obj(loc) end
 end
 
--- nuvie extension, not in the original (Malignant Manor's seance patch, nuvie 4604da31): Quenton's ghost (actor 91,
--- type 0x160) gets talk flag 7 and a conversation. The original rejects it (0x160 is not in the list): "No effect".
-if item ~= nil and item.luatype == "actor" and item.actor_num == 91 and item.obj_n == 0x160 then
-	print(Actor.u6_name(item).."\n")
-	Actor.set_talk_flag(item, 7)
-	actor_talk(item)
-	return
-end
+-- [U6 orig] Quenton's ghost (actor 91, type 0x160) is not in the list: "No effect" (plan 109i-42 §172, the user's decision:
+-- [U6 orig] as the original; nuvie 4604da31's Malignant Manor branch - talk flag 7 and a conversation - is removed)
 
 local obj_n = item and item.obj_n
 if obj_n ~= 0x153 and obj_n ~= 0x162 and obj_n ~= 0x155 and obj_n ~= 0x154 then
