@@ -6,4 +6,7 @@
   
   if actor == nil then return end
   
-  return spell_take_fire_dmg(caster, actor)
+  local ret = spell_take_fire_dmg(caster, actor)
+  -- [U6 orig] 0x226B7: 0 (immune) -> EBB2 2 -> "\nNo effect\n" (0x22A44) and the failure sound (plan 109i-42 §164)
+  if ret == 0 then magic_no_effect() end
+  return ret

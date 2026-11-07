@@ -3971,11 +3971,13 @@ function spell_take_fire_dmg(attacker, foe, numeric_word)
    local current = u6_effects_call_guard()
    if not current() then return false end
    local actor_base = actor_tbl[numeric_word and numeric_word % 1024 or foe.obj_n]
-   if actor_base == nil or actor_base[18] == 1 then return end --immune to magic
+   -- [U6 orig] 0x222F2 (plan 109i-42 §164): immune only by the type flag & 8 (0x2231D; an unknown type, index -1, skips
+   -- [U6 orig] it), double by & 0x10 (index -1 reads 2CEA:0240 = 0x6000: not doubled); 0 when immune, 1 after the damage
+   if actor_base ~= nil and actor_base[18] == 1 then return 0 end --immune to fire
    
    local dmg = math.random(1, 0x14)
    
-   if actor_base == nil or actor_base[17] == 1 then dmg = dmg * 2 end --double dmg from fire
+   if actor_base ~= nil and actor_base[17] == 1 then dmg = dmg * 2 end --double dmg from fire
    
    local exp, good = actor_hit(foe, dmg)
    if good == false or not current() then return false end
@@ -3989,6 +3991,7 @@ function spell_take_fire_dmg(attacker, foe, numeric_word)
    if not current() then return false end
    actor_wound_msg(foe)
    if not current() then return false end
+   return 1
 end
 
 function spell_charm_actor(attacker, foe)
