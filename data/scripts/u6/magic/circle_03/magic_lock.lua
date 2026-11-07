@@ -27,6 +27,10 @@ if obj.obj_n >= 297 and obj.obj_n <= 300 then
 elseif obj.obj_n == 0x62 and (obj.frame_n == 1 or obj.frame_n == 2) then
 	obj.frame_n = 3
 	print("\nmagically locked!\n")
+elseif obj.obj_n == 0x62 then
+	-- [U6 orig] 0x3224C(0, 1, 0, chest), frames 0 / 3: '\n' and "%s\n" "No effect" (0x323A1, ds:0DE0), no change; EBB2 FF makes
+	-- [U6 orig] the 0x22EB4 tail silent - no failure sound (plan 109i-42 §166)
+	print("\nNo effect\n")
 else
   magic_no_effect()
 end
