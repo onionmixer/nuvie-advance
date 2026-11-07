@@ -1021,7 +1021,7 @@ function actor_take_hit(attacker, defender, max_dmg)
          end
          
          if max_dmg > 0 then
-         	actor_hit_msg(defender)
+         	actor_wound_msg(defender) -- [U6 orig] 0x2D041: 0x2C97F with no newline before it (plan 109i-42 §159)
          end
       else
          print("`"..Actor.u6_name(defender).." killed!\n") -- [U6 orig] 0x2CD26: 0x1D15C's name (plan 109i-42 §157)
@@ -1065,7 +1065,7 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 			local rand_party_member = party_get_member(party_member_num)
 			local _, hit_ok = actor_hit(rand_party_member, max_dmg, attacker)
 			if hit_ok == false then return 0, false end
-			actor_hit_msg(rand_party_member)
+			actor_wound_msg(rand_party_member) -- [U6 orig] 0x2C386: 0x2C97F right after the member's hit (plan 109i-42 §159)
 		else
 			-- actor hit logic here
 			if max_dmg >= defender.hp then
@@ -1194,7 +1194,8 @@ function actor_wound_msg(actor, lead)
 	end
 end
 
--- nuvie's callers print a newline with the wound text (not audited per 0x2C97F caller; plan 109i-42 §158)
+-- nuvie's callers print a newline with the wound text (the spell / use callers are not audited per 0x2C97F caller yet;
+-- combat 0x2CD10 and the skiff hit 0x2C2E5 print none and call actor_wound_msg: plan 109i-42 §158 / §159)
 function actor_hit_msg(actor)
 	actor_wound_msg(actor, "\n")
 end
