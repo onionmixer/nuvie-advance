@@ -974,7 +974,9 @@ bool Event::attack() {
   Actor *p = player->get_actor();
   bool tile_is_black = map_window->tile_is_black(target.x, target.y);
 
-  if (game->get_script()->call_out_of_ammo(p, p->get_weapon_obj(player->get_current_weapon()), true)) {
+  // plan 109i-42 §154: U6 names the weapon by its place in 0x2D7B5's list, not by a slot
+  Obj *cur_weapon = game->get_game_type() == NUVIE_GAME_U6 ? player->u6_current_weapon_obj() : p->get_weapon_obj(player->get_current_weapon());
+  if (game->get_script()->call_out_of_ammo(p, cur_weapon, true)) {
     // the function prints out the message
     try_next_attack(); // SE and MD have weapons that need ammo and only take up 1 slot
     return true;
@@ -4354,10 +4356,13 @@ bool Event::u6_ready(Obj *obj) {
     else {
       U6ObjListBridge *bridge = U6ObjListBridge::get();
       bridge->cmd_ready_torch_begin(obj, h);
+      bool direct = obj->is_in_inventory() && !obj->is_in_container() && obj->get_actor_holding_obj() == h;
       Obj *t = obj_manager->get_obj_from_stack(obj, 1); // obj itself when it is the last one
       if (t != obj)
         h->inventory_add_object_nostack(t);
       readied = h->add_readied_object(t);
+      if (readied && t == obj && direct)
+        h->u6_inventory_to_front(t); // [U6 orig] the last one too: 0x1A968 puts the new record after the actor (§154)
       t->quality = 0;
       t->status = (t->status & (OBJ_STATUS_MASK_GET | OBJ_STATUS_OK_TO_TAKE)) | OBJ_STATUS_TEMPORARY;
       bridge->cmd_ready_torch_end(obj, t, readied);
@@ -4365,7 +4370,10 @@ bool Event::u6_ready(Obj *obj) {
   } else {
     U6ObjListBridge *bridge = U6ObjListBridge::get();
     bridge->cmd_ready_begin(obj, h);
+    bool direct = obj->is_in_inventory() && !obj->is_in_container() && obj->get_actor_holding_obj() == h;
     readied = h->add_readied_object(obj);
+    if (readied && direct)
+      h->u6_inventory_to_front(obj); // [U6 orig] 0x1E836 0x1B59D(0x18): the record right after the actor (plan 109i-42 §154)
     bridge->cmd_ready_end(obj, readied);
     if (!readied)
       scroll->display_string("\nNo place to put!\n");

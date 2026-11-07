@@ -213,6 +213,7 @@ public:
     // [U6 orig] plan 109i-42 §143b: ds:1A25 / ds:1A27, the player's Attack command - the readied weapons counted (0x2D7B5)
     // and the attempts made (0x2D865); 0x2BB89 reads them for some triple crossbow offsets. Kept across NPC attacks
     void player_attack_begin(Actor *a);
+    void player_attack_weapons(Actor *a, std::vector<Obj *> &out);   // plan 109i-42 §154: 0x2D7B5's list ds:EC0E
     void player_attack_step();
     bool triple_squares(int ax,int ay,uint16 tx,uint16 ty,uint16 *xs,uint16 *ys);
     uint16 atk_count, atk_index;

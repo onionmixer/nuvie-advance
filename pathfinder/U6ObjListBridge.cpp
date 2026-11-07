@@ -9340,12 +9340,21 @@ static const uint16 u6_ds1b0b[37]={0x004,0x021,0x022,0x023,0x024,0x025,0x026,0x0
  * 0x2D865 ends with index + 1. Kept across NPC attacks; not saved (0 when the program starts). */
 void U6ObjListBridge::player_attack_begin(Actor *a)
 {
-    atk_index=0;atk_count=0;
+    std::vector<Obj *> w;
+    player_attack_weapons(a,w);
+    atk_index=0;atk_count=(uint16)w.size();
+}
+/* [U6 orig] plan 109i-42 §154: 0x2D7B5's list ds:EC0E - the actor's direct records in chain order (nuvie's list order:
+ * Ready relinks at the head as 0x1B59D, §154 A) that are readied (flags & 0x18 == 0x18) and whose type 0x2C0D4 finds in
+ * ds:1B0B (any damage byte, 0 included), at most 8; readied without a slot too (§153) */
+void U6ObjListBridge::player_attack_weapons(Actor *a,std::vector<Obj *> &out)
+{
+    out.clear();
     U6LList *inv=a ? a->get_inventory_list() : NULL;
-    for(U6Link *k=inv ? inv->start() : NULL;k && atk_count<8;k=k->next) {
+    for(U6Link *k=inv ? inv->start() : NULL;k && out.size()<8;k=k->next) {
         Obj *o=(Obj *)k->data;
         if(!o || !o->is_readied()) continue;
-        for(int i=0;i<37;++i) if(o->obj_n==u6_ds1b0b[i]) { ++atk_count;break; }
+        for(int i=0;i<37;++i) if(o->obj_n==u6_ds1b0b[i]) { out.push_back(o);break; }
     }
 }
 void U6ObjListBridge::player_attack_step() { atk_index=(uint16)(atk_index+1); }

@@ -813,7 +813,33 @@ bool Actor::weapon_can_hit(const CombatType *weapon, uint16 target_x, uint16 tar
  return true;
 }
 
+bool Actor::weapon_can_hit_type(uint16 obj_n, uint16 target_x, uint16 target_y)
+{
+ Script *script = Game::get_game()->get_script();
+ return get_range(target_x, target_y) <= script->call_get_weapon_range(obj_n);
+}
+
 // attack another actor with melee attack or a weapon (short or long range)
+// plan 109i-42 §154: as attack() with the weapon object itself (NULL: bare hands / the ship, Lua takes the actor)
+void Actor::attack_with(Obj *weapon, MapCoord target, Actor *foe)
+{
+   if(!Game::get_game()->get_script()->call_actor_attack(this, target, weapon, foe)) return;
+   if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+      return;                                    // §149: the command's one 10 points (Event's try_next_attack)
+   set_moves_left(moves - 10);
+}
+
+/* [U6 orig] plan 109i-42 §154: Ready's 0x1B59D(0x18, A, r) relinks r right after the actor - the head of nuvie's list
+ * (a held object only; the container case is added at the head already) */
+void Actor::u6_inventory_to_front(Obj *obj)
+{
+ U6LList *inv = get_inventory_list();
+ if(!inv || !inv->start() || inv->start()->data == obj)
+   return;
+ if(inv->remove(obj))
+   inv->addAtPos(0, obj);
+}
+
 void Actor::attack(sint8 readied_obj_location, MapCoord target, Actor *foe)
 {
    const uint8 attack_cost = 10; // base cost to attack

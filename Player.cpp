@@ -263,6 +263,7 @@ void Player::set_actor(Actor *new_actor, bool preserve_worktype)
     actor->delete_pathfinder();
     
     current_weapon = ACTOR_NO_READIABLE_LOCATION;
+    u6_weapons.clear();
     map_window->centerCursor();
     if(same_actor)
         return;
@@ -1039,12 +1040,46 @@ bool Player::check_walk_delay()
 
 bool Player::weapon_can_hit(uint16 x, uint16 y)
 {   
+ if(game_type == NUVIE_GAME_U6)
+   return actor->weapon_can_hit(u6_combat_type(), x, y);
  return actor->weapon_can_hit(actor->get_weapon(current_weapon), x, y);
+}
+
+/* plan 109i-42 §154: the list entry while it is still one of the actor's readied direct objects - found by pointer in
+ * the actor's list before it is touched (a thrown / spent one may be gone) */
+Obj *Player::u6_weapon_at(int i)
+{
+ if(i < 0 || i >= (int)u6_weapons.size())
+   return NULL;
+ U6LList *inv = actor->get_inventory_list();
+ for(U6Link *k = inv ? inv->start() : NULL; k != NULL; k = k->next)
+   if(k->data == u6_weapons[i])
+     return ((Obj *)k->data)->is_readied() ? (Obj *)k->data : NULL;
+ return NULL;
+}
+
+const CombatType *Player::u6_combat_type()
+{
+ if(current_weapon < 0)
+   return actor->get_weapon(ACTOR_NO_READIABLE_LOCATION);   // bare hands / the ship's cannons
+ Obj *o = u6_weapon_at(current_weapon);
+ if(!o)
+   return NULL;
+ const CombatType *t = actor->get_object_combat_type(o->obj_n);
+ if(t)
+   return t;
+ // [U6 orig] a ds:1B0B weapon nuvie has no CombatType for (scythe 100, pitchfork 101, pick 103, shovel 104, hoe 105,
+ // decorative sword 141): the range tests use the type alone (Lua get_weapon_range); damage is Lua's weapon_dmg_tbl
+ memset(&u6_tool_type, 0, sizeof(u6_tool_type));
+ u6_tool_type.obj_n = o->obj_n;
+ return &u6_tool_type;
 }
 
 void Player::attack_select_init(bool use_attack_text)
 {
  current_weapon = ACTOR_NO_READIABLE_LOCATION;
+ if(game_type == NUVIE_GAME_U6)
+   U6ObjListBridge::get()->player_attack_weapons(actor, u6_weapons);   // [U6 orig] 0x2D7B5, once per command
  
  if(attack_select_next_weapon(false, use_attack_text) == false)
    attack_select_weapon_at_location(ACTOR_NO_READIABLE_LOCATION, use_attack_text); // attack with hands.
@@ -1064,7 +1099,8 @@ void Player::attack_select_init(bool use_attack_text)
 	 map_window->get_pos(&x, &y, &z);
 	 target_x = x;
 	 target_y = y;
-	 if(target_actor && target_actor->is_onscreen() && target_actor->is_alive() && target_actor->is_visible() && actor->weapon_can_hit(actor->get_weapon(current_weapon), target_actor, &target_x, &target_y))
+	 if(target_actor && target_actor->is_onscreen() && target_actor->is_alive() && target_actor->is_visible()
+	    && actor->weapon_can_hit(game_type == NUVIE_GAME_U6 ? u6_combat_type() : actor->get_weapon(current_weapon), target_actor, &target_x, &target_y))
 	 {
 		 map_window->moveCursor(target_x-x,target_y-y);
 	 }
@@ -1097,6 +1133,26 @@ void Player::attack_select_init(bool use_attack_text)
 bool Player::attack_select_next_weapon(bool add_newline, bool use_attack_text)
 {
  sint8 i;
+
+ if(game_type == NUVIE_GAME_U6)
+ {
+   // [U6 orig] plan 109i-42 §154: 0x2DA1A's next index into the list - chain order, slotless ones too, no damage test
+   for(i = current_weapon + 1; i < (sint8)u6_weapons.size(); i++)
+   {
+     Obj *o = u6_weapon_at(i);
+     if(!o)
+       return false;                           // gone in this command: the list ends here (the original keeps the record)
+     current_weapon = i;
+     if(use_attack_text == false)
+       return true;
+     MsgScroll *scroll = Game::get_game()->get_scroll();
+     if(add_newline)
+       scroll->display_string("\n");
+     scroll->display_fmt_string("Attack with %s-", static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_name(o).c_str());
+     return true;
+   }
+   return false;
+ }
 
  for(i=current_weapon + 1; i < ACTOR_MAX_READIED_OBJECTS;i++)
    {
@@ -1156,7 +1212,14 @@ void Player::attack(MapCoord target, Actor *target_actor)
    if(!target_actor)
        target_actor = actor_manager->get_actor(target.x,target.y,actor->get_z());
 
-   actor->attack(current_weapon, target, target_actor);
+   if(game_type == NUVIE_GAME_U6)
+   {
+     Obj *w = current_weapon >= 0 ? u6_weapon_at(current_weapon) : NULL;
+     if(current_weapon < 0 || w)
+       actor->attack_with(w, target, target_actor);   // §154: the list's object (NULL: bare hands / the ship)
+   }
+   else
+     actor->attack(current_weapon, target, target_actor);
 
    if(target_actor)
    {

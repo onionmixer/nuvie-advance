@@ -62,7 +62,13 @@ class Player
  MapWindow *map_window;
  
  sint8 current_weapon;
- 
+ // plan 109i-42 §154: U6's Attack takes 0x2D7B5's list (ds:EC0E) once per command; current_weapon indexes it
+ std::vector<Obj *> u6_weapons;
+ CombatType u6_tool_type;             // a listed weapon without a CombatType (scythe, hoe ...): its type for the range test
+
+ Obj *u6_weapon_at(int i);            // the entry while it is still one of the actor's readied direct objects, else NULL
+ const CombatType *u6_combat_type();  // the current weapon's type for the range tests (bare hands: the actor's own)
+
  public:
  bool u6_keep_centre = false; // plan 109i-41a: set_actor / move for a path the original writes no centre on (break off combat, leaving a vehicle)
 
@@ -138,6 +144,7 @@ class Player
 
  void attack(MapCoord target, Actor *target_actor);
  sint8 get_current_weapon() { return current_weapon; }
+ Obj *u6_current_weapon_obj() { return current_weapon >= 0 ? u6_weapon_at(current_weapon) : NULL; }
 
  protected:
  

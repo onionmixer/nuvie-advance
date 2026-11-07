@@ -318,6 +318,9 @@ class Actor
  virtual bool keep_slotless_readied() { return false; }
  virtual void rebuild_readied_slots() { }
  bool has_slotless_readied();
+ void u6_inventory_to_front(Obj *obj);  // plan 109i-42 §154: 0x1B59D's place - right after the actor in the chain
+ bool weapon_can_hit_type(uint16 obj_n, uint16 target_x, uint16 target_y); // the range test by weapon type
+ void attack_with(Obj *weapon, MapCoord target, Actor *foe);    // Actor::attack with the weapon object (U6 list)
  virtual bool is_paralyzed() { return(status_flags & ACTOR_STATUS_PARALYZED); }
  virtual bool is_protected() { return(status_flags & ACTOR_STATUS_PROTECTED); }
  virtual bool is_charmed() { return(obj_flags & OBJ_STATUS_CHARMED); }
