@@ -174,7 +174,7 @@ class U6UseCode: public UseCode, public CallBack
  uint8 u6_fished;
  sint32 u6_fish_hours;
  void u6_fish_hour_check();
- void u6_add_meat(Actor *a);
+ void u6_add_meat(Actor *a, int count = 1); // 0x1B701(count, 0x81, a): the fountain (1), Create Food (1..10)
  void u6_fish_load(NuvieIO *objlist);
  void u6_fish_save(NuvieIO *objlist);
  bool use_churn(Obj *obj, UseCodeEvent ev);

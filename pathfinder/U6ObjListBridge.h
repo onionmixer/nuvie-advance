@@ -483,7 +483,7 @@ public:
     int make_count() const { return make_n; }
     void alias_a0aa_or(uint8_t v) { if(shadow && m) m->astat[0xFF] |= v; }   // plan 109i-40d2e: ds:A0AA through record -1                         // plan 109i-40d2f: the records the model's Make made
     void dig_end(Obj *o);
-    int meat_add(Actor *a, Obj **into, int slot = 0, bool shown = false);   // plan 110c-4: 0x1B701(A, 0x81, 1), then meat_add_end; -2: pool empty
+    int meat_add(Actor *a, Obj **into, int slot = 0, bool shown = false, int count = 1);   // plan 110c-4: 0x1B701(count, 0x81, A) (Create Food: 1..10, 109i-42 §175), then meat_add_end; -2: pool empty
     void meat_add_end(Obj *into, Obj *made);
     // [U6 orig] plan 106: the trap of a chest / door. trap_find is 0x19FA2(r, 0x151, 0x16) (a direct child); trap_delete
     // is 0x1AC65(0x21B03(r, 0x151, 0x16)) after the effect (the first descendant, made on the model and nuvie).

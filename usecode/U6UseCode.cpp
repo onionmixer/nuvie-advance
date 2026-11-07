@@ -2233,16 +2233,17 @@ void U6UseCode::u6_inventory_view_state(int &slot, bool &shown)
  shown = iv && vm->get_current_view() == (View *)iv;
 }
 
-/* [U6 orig] plan 110c-4: 0x1B701(A, 0x81, 1) for a meat portion (stack class 2): the first direct unreadied record of
- * type 0x81 and quality 0 gets one more unless it already holds 0x90 - then a new record of one right after A (the
- * other stacks are not looked at). With the shadow the model picks the record. */
-void U6UseCode::u6_add_meat(Actor *a)
+/* [U6 orig] plan 110c-4 / 109i-42 §175: 0x1B701(count, 0x81, A) for meat portions (stack class 2): the first direct
+ * unreadied record of type 0x81 and quality 0 takes the count when the sum stays within 0x90 (0x1B82B); else it is
+ * filled to 0x90 and a new record right after A gets the rest (the other stacks are not looked at). The fountain gives
+ * one, Create Food 0x23C5A rand(1, 10). With the shadow the model picks the record. */
+void U6UseCode::u6_add_meat(Actor *a, int count)
 {
  U6ObjListBridge *bridge = U6ObjListBridge::get();
  Obj *into = NULL;
  int slot; bool shown;
  u6_inventory_view_state(slot, shown);
- int mr = bridge->meat_add(a, &into, slot, shown);
+ int mr = bridge->meat_add(a, &into, slot, shown, count);
  if(mr == -2)
    {
     // [U6 orig] plan 109i-40d2b: a new record was needed and the pool is empty - no meat (the fountain goes on)
@@ -2259,17 +2260,24 @@ void U6UseCode::u6_add_meat(Actor *a)
        if(o->obj_n == OBJ_U6_MEAT_PORTION && o->quality == 0 && !o->is_readied())
          { into = o; break; }
       }
-    if(into && (into->qty & 0xFF) >= 0x90)
-       into = NULL;
    }
  Obj *made = NULL;
+ int left = count;
  if(into)
-    into->qty++;
- else
+   {
+    int lo = into->qty & 0xFF;
+    if(lo + left <= 0x90)
+      { into->qty = (into->qty & 0xFF00) | (lo + left); left = 0; }
+    else
+      { left -= 0x90 - lo; into->qty = (into->qty & 0xFF00) | 0x90; }
+    if(left > 0 && mr >= 0)
+       into = NULL; // with the shadow a new record was made: the full stack is unchanged
+   }
+ if(left > 0)
    {
     made = new Obj();
     made->obj_n = OBJ_U6_MEAT_PORTION;
-    made->qty = 1;
+    made->qty = left;
     a->inventory_add_object_nostack(made);
     made->status |= OBJ_STATUS_TEMPORARY | OBJ_STATUS_OK_TO_TAKE;
    }

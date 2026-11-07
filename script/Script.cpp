@@ -177,6 +177,7 @@ static int nscript_obj_movetomap(lua_State *L);
 static int nscript_u6_telekinesis_move(lua_State *L);
 static int nscript_u6_obj_type_weight(lua_State *L);
 static int nscript_u6_spell_field(lua_State *L);
+static int nscript_u6_create_food(lua_State *L);
 static int nscript_obj_movetoinv(lua_State *L);
 static int nscript_obj_movetocont(lua_State *L);
 static int nscript_obj_use(lua_State *L);
@@ -1195,6 +1196,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_spell_field);
    lua_setglobal(L, "u6_spell_field");
+
+   lua_pushcfunction(L, nscript_u6_create_food);
+   lua_setglobal(L, "u6_create_food");
 
    lua_pushcfunction(L, nscript_hail_storm_effect);
    lua_setglobal(L, "hail_storm_effect");
@@ -2771,6 +2775,18 @@ static int nscript_u6_telekinesis_move(lua_State *L)
    sint16 dx = (sint16)luaL_checkinteger(L, 2), dy = (sint16)luaL_checkinteger(L, 3);
    lua_pushboolean(L, g->get_event()->u6_telekinesis_move(obj, dx, dy));
    return 1;
+}
+
+/* u6_create_food(actor, count): Create Food's 0x1B701(count, 0x81, the caster) through U6UseCode::u6_add_meat (plan 109i-42
+ * §175; the shadow model's meat_add). U6 only. */
+static int nscript_u6_create_food(lua_State *L)
+{
+   Game *g = Game::get_game();
+   Actor *actor = nscript_get_actor_from_args(L, 1);
+   if(actor == NULL || g->get_game_type() != NUVIE_GAME_U6) return 0;
+   int count = (int)luaL_checkinteger(L, 2);
+   static_cast<U6UseCode *>(g->get_usecode())->u6_add_meat(actor, count);
+   return 0;
 }
 
 /* u6_spell_field(type, x, y, z): the field spells' creation through the shadow model (plan 109i-42 §174,

@@ -8172,9 +8172,9 @@ void U6ObjListBridge::dig_end(Obj *o)
     verify();
 }
 
-/* [U6 orig] plan 110c-4: the fountain's food 0x1B701(A, 0x81, 1) (model add_stack) on a copy, then live. *into: nuvie's
+/* [U6 orig] plan 110c-4: the fountain's food 0x1B701(1, 0x81, A) (model add_stack; 0x345E1, 109i-42 §175) on a copy, then live. *into: nuvie's
  * object of the record it merged into (NULL: a new record). meat_add_end compares the merged count or binds the new. */
-int U6ObjListBridge::meat_add(Actor *a, Obj **into, int slot, bool shown)
+int U6ObjListBridge::meat_add(Actor *a, Obj **into, int slot, bool shown, int count)
 {
     meat_rec = -1; meat_new = false;
     *into = NULL;
@@ -8187,10 +8187,16 @@ int U6ObjListBridge::meat_add(Actor *a, Obj **into, int slot, bool shown)
     m->dat0656 = 1;
     int r0 = m->find_stack(0, 0x81, A);                 // the record 0x1B701's search finds (unreadied only)
     m->dat0656 = 0;
+    if(count < 1 || count > 0x90)
+        { stop("meat: unsupported count"); return -1; }
+    // [U6 orig] 0x1B82B: a sum over 0x90 fills that stack and puts the rest in a new record - two records; only a full
+    // stack (all of the count in the new one) is translated (plan 109i-42 §175)
+    if(r0 >= 0 && (m->qty[r0] & 0xFF) < 0x90 && (m->qty[r0] & 0xFF) + count > 0x90)
+        { stop("meat: a partly filled stack would spill (two records, not translated)"); return -1; }
     int b3, c0;
     view_state_begin(slot, shown, b3, c0);
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
-    int n = t->add_stack(1, 0x81, A);
+    int n = t->add_stack(count, 0x81, A);
     bool bad = n < 0 || t->pred_fail || t->ub_events || t->uninit || t->hang;
     bool empty = n < 0 && pool_empty_only(*t);
     delete t;
@@ -8198,7 +8204,7 @@ int U6ObjListBridge::meat_add(Actor *a, Obj **into, int slot, bool shown)
     {
         // [U6 orig] plan 109i-40d2b: 0x345EA's 0x1B701 needs a new record and the pool is empty - no meat; the fountain
         // goes on (0x345EF ".\n")
-        n = m->add_stack(1, 0x81, A);
+        n = m->add_stack(count, 0x81, A);
         view_state_end(b3, c0);
         if(n >= 0 || !pool_empty_only(*m))
             { stop("meat: the live model differs from its copy (pool empty)"); return -1; }
@@ -8207,12 +8213,13 @@ int U6ObjListBridge::meat_add(Actor *a, Obj **into, int slot, bool shown)
             fprintf(stderr, "U6OBJLIST meat: actor %d - the pool is empty, no meat (033A %d)\n", A, m->dat033a);
         return -2;
     }
-    view_state_end(b3, c0);
     if(bad)
-        { stop("meat: no free record / undefined behaviour in the model"); return -1; }
+        { view_state_end(b3, c0); stop("meat: no free record / undefined behaviour in the model"); return -1; }
     if(n == r0 && !rec_obj[r0])
-        { stop("meat: the stack's record has no object"); return -1; }
-    n = m->add_stack(1, 0x81, A);
+        { view_state_end(b3, c0); stop("meat: the stack's record has no object"); return -1; }
+    // [U6 orig] 0x1A970: the displayed parent's ds:033A is set during the live call too (plan 109i-42 §175)
+    n = m->add_stack(count, 0x81, A);
+    view_state_end(b3, c0);
     meat_rec = n; meat_new = n != r0;
     if(!meat_new)
         *into = rec_obj[n];
