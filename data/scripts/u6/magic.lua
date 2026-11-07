@@ -63,6 +63,10 @@ function magic_cast_spell(spell_num, caster, target)
 	if not ok then error(result, 0) end
 	local current_generation, current_active, refused = u6_effects_call_state()
 	if refused or current_generation ~= generation or (active and not current_active) then return false end
+	-- [U6 orig] the spell routine 0x25495 always ends at 0x259D6: 0x18F86, 0x12C6C - after every handler, whatever its
+	-- [U6 orig] result (plan 109i-42 §179); its three callers (Cast 0x25CCA, the spellbook / charge attack 0x2D51D, the
+	-- [U6 orig] staff 0x32C84) all come here
+	if active and u6_spell_effects(1, "tail") == false then return false end
 	if g_avatar_died == true then
 		if actor_avatar_death() == false then return false end
 	end

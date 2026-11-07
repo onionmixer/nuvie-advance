@@ -20,7 +20,10 @@ if item.luatype == "obj" then
 		print("`"..direction_string(dir).."\n")
 		-- [U6 orig] 0x3143B with the object as the mover, the relocation 0x1B26F and a cannon's turn (plan 109i-42 §173)
 		local new_x, new_y = direction_get_loc(dir, item.x, item.y)
-		u6_telekinesis_move(item, new_x - item.x, new_y - item.y)
+		if u6_telekinesis_move(item, new_x - item.x, new_y - item.y) then
+			-- [U6 orig] 0x240DF: 0x18F86 after the relocation 0x1B26F (and a cannon's turn) (plan 109i-42 §179)
+			if u6_spell_effects(0, "telekinesis") == false then return false end
+		end
 	else
 		print("\nNot Possible\n")
 	end

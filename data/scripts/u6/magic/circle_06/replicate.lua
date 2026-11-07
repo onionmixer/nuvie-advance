@@ -21,6 +21,8 @@ if tile_get_flag(obj.tile_num, 3, 3) == true then
 
 		local made, replicated_obj = u6_spell_replicate(obj.obj_n, obj.frame_n, loc.x, loc.y, level)
 		if made == 1 then
+			-- [U6 orig] 0x228C9-0x228D4: ds:2A48 = 1, 0x18F86, 0x12C6C (plan 109i-42 §179)
+			if u6_spell_effects(2, "replicate") == false then return false end
 			fade_obj_in(replicated_obj)
 			return magic_success()
 		elseif made ~= 0 then

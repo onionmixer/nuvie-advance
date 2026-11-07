@@ -6,6 +6,8 @@
   -- [U6 orig] "\nSuccess\n" with no sound, or deleted again and "Not possible"; -1: no active shadow (nuvie's path)
   local made, field = u6_spell_field(317, loc.x, loc.y, loc.z)
   if made == 1 then
+  	-- [U6 orig] 0x23A09-0x23A14: ds:2A48 = 1, 0x18F86, 0x12C6C before "Success" (plan 109i-42 §179)
+  	if u6_spell_effects(2, "field") == false then return false end
   	fade_obj_in(field)
   	if caster_is_player() then print("\nSuccess\n") end
   elseif made == 0 then

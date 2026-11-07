@@ -40,7 +40,10 @@ end
 -- [U6 orig] 0x246AC: per square (x outer, y inner) a temporary web made at (0, 0), moved there when 0x25D7F allows it,
 -- [U6 orig] else deleted - through the shadow model (Obj.moveToMap stopped it) - then "\nSuccess\n" + sound 0xE
 local made = u6_spell_web(target_x, target_y, target_z)
-if made ~= 1 then
+if made == 1 then
+	-- [U6 orig] 0x247C7: 0x18F86 after the nine squares, before "Success" (plan 109i-42 §179)
+	if u6_spell_effects(0, "web") == false then return false end
+else
 	local k, v
 	for k,v in ipairs(targets) do
 		if map_can_put_obj(v) then

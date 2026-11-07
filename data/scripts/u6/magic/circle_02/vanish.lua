@@ -11,7 +11,10 @@ if tile_get_flag(obj.tile_num, 3, 3) == true then
 	fade_obj_out(obj)
 	-- [U6 orig] ds:2C6C = the word, then 0x1AC65: the contents are spilled onto the square (plan 109i-42 §177), through
 	-- [U6 orig] the shadow model (map_remove_obj stopped it and lost the contents); -1: no active shadow (nuvie's path)
-	if u6_spell_vanish(obj) ~= 1 then
+	if u6_spell_vanish(obj) == 1 then
+		-- [U6 orig] 0x22623-0x2262E: ds:2A48 = 1, 0x18F86, 0x12C6C after 0x1AC65 (plan 109i-42 §179)
+		if u6_spell_effects(2, "vanish") == false then return false end
+	else
 		map_remove_obj(obj)
 	end
   

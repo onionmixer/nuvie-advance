@@ -8985,6 +8985,32 @@ bool U6ObjListBridge::search_effects()
     return true;
 }
 
+/* [U6 orig] plan 109i-42 §179: the spells' explicit view work - mode 0 a 0x18F86 (Dispel Field 0x229F0, Web 0x247C7,
+ * Telekinesis 0x240DF), mode 1 0x18F86 + 0x12C6C (the spell routine 0x25495's common tail 0x259D6), mode 2 ds:2A48 = 1
+ * first (the fields 0x23A09, Vanish 0x22623, Replicate 0x228C9, Reappear 0x235C7). As search_effects, inside an effects
+ * phase; no shadow: nothing (nuvie draws by itself). */
+bool U6ObjListBridge::spell_effects(int mode, const char *what)
+{
+    if(!shadow) return true;
+    if(cmd_on || !txns.empty())
+        { hook_unsupported((std::string("spell effects (")+what+"): inside an open command/transaction").c_str()); effects_note_refused(); return false; }
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST spell effects %s mode %d begin\n",what,mode);
+    bool ok;
+    {
+        struct Phase {
+            U6ObjListBridge *b; unsigned &depth;
+            Phase(U6ObjListBridge *bridge,unsigned &d) : b(bridge),depth(d) { b->effect_begin(); ++depth; }
+            ~Phase() { --depth; b->effect_end(); }
+        } phase(this,effects_phase_depth);
+        if(mode == 2) effect_exchange(1);
+        EffectsHost host(this,true);
+        ok = host.redraw() && (mode == 0 || U6Effects::dispatch(host)) && host.alive();
+    }
+    if(!ok) effects_note_refused();
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST spell effects %s mode %d end %s\n",what,mode,ok ? "ok" : "refused");
+    return ok;
+}
+
 /* [U6 orig] plan 109i-43-1: the rest's 0x1CB82 then 0x12C6C (U6Effects::dispatch: pending redraw, idle, ambient sound) */
 bool U6ObjListBridge::rest_frame()
 {

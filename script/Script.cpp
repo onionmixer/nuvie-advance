@@ -181,6 +181,7 @@ static int nscript_u6_spell_web(lua_State *L);
 static int nscript_u6_spell_vanish(lua_State *L);
 static int nscript_u6_spell_reappear(lua_State *L);
 static int nscript_u6_spell_dispel_field(lua_State *L);
+static int nscript_u6_spell_effects(lua_State *L);
 static int nscript_u6_spell_replicate(lua_State *L);
 static int nscript_u6_create_food(lua_State *L);
 static int nscript_obj_movetoinv(lua_State *L);
@@ -1213,6 +1214,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_spell_dispel_field);
    lua_setglobal(L, "u6_spell_dispel_field");
+
+   lua_pushcfunction(L, nscript_u6_spell_effects);
+   lua_setglobal(L, "u6_spell_effects");
 
    lua_pushcfunction(L, nscript_u6_spell_replicate);
    lua_setglobal(L, "u6_spell_replicate");
@@ -2857,6 +2861,18 @@ static int nscript_u6_spell_reappear(lua_State *L)
    int r = U6ObjListBridge::get()->spell_reappear((obj_n & 0x3FF) | (frame_n << 10), x, y, z, &made);
    lua_pushinteger(L, r);
    if(made) { nscript_obj_new(L, made); return 2; }
+   return 1;
+}
+
+/* u6_spell_effects(mode, what): a spell's explicit 0x18F86 (mode 0), 0x18F86 + 0x12C6C (1) or ds:2A48 = 1 and both (2)
+ * through the shadow model (plan 109i-42 §179, U6ObjListBridge::spell_effects): false when refused (the caller stops) */
+static int nscript_u6_spell_effects(lua_State *L)
+{
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) { lua_pushboolean(L, true); return 1; }
+   int mode = (int)luaL_checkinteger(L, 1);
+   const char *what = luaL_optstring(L, 2, "spell");
+   if(mode < 0 || mode > 2) return luaL_error(L, "u6_spell_effects: mode 0..2");
+   lua_pushboolean(L, U6ObjListBridge::get()->spell_effects(mode, what));
    return 1;
 }
 
