@@ -4706,42 +4706,83 @@ int U6ObjListBridge::spell_trap(Obj *lockable)
     int had = m->find_stack(0x16, 0x151, r);
     if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST trap spell: record %d direct trap %d\n", r, had);
     if(had >= 0) return 0;
+    int n = contained_add(lockable, r, 0x1601, 0x151, "trap spell");
+    if(n < 0) return -1;
+    if(n == 0)
+    {
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST trap spell: record %d - the pool is empty, no trap\n", r);
+        return shadow ? 1 : -1;
+    }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST trap spell: record %d trap record %d flags %x qty %x\n", r, n, m->flags[n], m->qty[n]);
+    return shadow ? 1 : -1;
+}
+
+/* [U6 orig] plan 109i-42 §181 / §182: 0x1B701(qword, type, par) for a container record par (add_stack: state 8, flags | 1, and
+ * 0x20 from 0x1A968) on a trial copy, then live; nuvie's object made after the model - the quantity as nuvie's loader keeps
+ * it (a stackable's whole word, else the count byte), the raw status the model's flags - and put into par without stacking
+ * inside a command transaction. The record (>= 0x100), 0 when the pool was empty (the callers ignore 0x1B701's result, as
+ * the original does: no record, no object), -1 stopped. */
+int U6ObjListBridge::contained_add(Obj *par, int r, int qword, int type, const char *what)
+{
+    char b[160];
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
-    int n = t->add_stack(0x1601, 0x151, r);
+    int n = t->add_stack(qword, type, r);
     bool empty = n < 0 && pool_empty_only(*t);
     bool bad = (n < 0 && !empty) || t->pred_fail || t->ub_events || t->uninit || t->hang;
     int tn = n;
     delete t;
-    if(bad) { stop("trap spell: undefined behaviour in the model (0x1B701)"); return -1; }
-    n = m->add_stack(0x1601, 0x151, r);
+    if(bad) { snprintf(b, sizeof(b), "%s: undefined behaviour in the model (0x1B701)", what); stop(b); return -1; }
+    n = m->add_stack(qword, type, r);
     if(empty)
     {
-        if(n >= 0 || !pool_empty_only(*m)) { stop("trap spell: the live model differs from its copy (pool empty)"); return -1; }
+        if(n >= 0 || !pool_empty_only(*m)) { snprintf(b, sizeof(b), "%s: the live model differs from its copy (pool empty)", what); stop(b); return -1; }
         bind_events();
-        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST trap spell: record %d - the pool is empty, no trap\n", r);
-        return shadow ? 1 : -1;
+        return shadow ? 0 : -1;
     }
-    if(n != tn || n < 0x100 || rec_obj[n] || (m->objw[n] & 0x3FF) != 0x151)
-        { stop("trap spell: the live model differs from its copy"); return -1; }
+    if(n != tn || n < 0x100 || rec_obj[n] || (m->objw[n] & 0x3FF) != type)
+        { snprintf(b, sizeof(b), "%s: the live model differs from its copy", what); stop(b); return -1; }
+    ObjManager *om = Game::get_game()->get_obj_manager();
     Obj *o = new Obj();
-    o->obj_n = 0x151; o->frame_n = 0;
+    o->obj_n = type; o->frame_n = (m->objw[n] >> 10) & 0x3F;
     o->quality = (m->qty[n] >> 8) & 0xFF;
-    o->qty = m->qty[n] & 0xFFFF;                         // a stackable's quantity word, as nuvie's loader reads it (ObjManager loadObj)
-    o->status = m->flags[n];                             // 0x29 as a loaded contained record's raw status; the location is nuvie_status
+    o->qty = om->is_stackable(o) ? (m->qty[n] & 0xFFFF) : (m->qty[n] & 0xFF);   // nuvie's loader (ObjManager loadObj)
+    o->status = m->flags[n];                             // as a loaded contained record's raw status; the location is nuvie_status
     txn_begin(U6OL_COMMAND);
-    bool put = Game::get_game()->get_obj_manager()->moveto_container(o, lockable, false);
+    bool put = om->moveto_container(o, par, false);
     txn_end();
     if(!shadow) return -1;
-    if(!put || o->get_container_obj() != lockable)
-        { stop("trap spell: nuvie did not put the trap into the container"); return -1; }
+    if(!put || o->get_container_obj() != par)
+        { snprintf(b, sizeof(b), "%s: nuvie did not put the object into the container", what); stop(b); return -1; }
     bind(n, o);
     bind_events();
     if(u6_objw(o) != m->objw[n] || (o->qty & 0xFF) != (m->qty[n] & 0xFF) || o->quality != ((m->qty[n] >> 8) & 0xFF)
        || (o->status & 0xE6) != (m->flags[n] & 0xE6))
-        { stop("trap spell: the new trap differs from its record"); return -1; }
+        { snprintf(b, sizeof(b), "%s: the new object differs from its record", what); stop(b); return -1; }
     verify();
+    return shadow ? n : -1;
+}
+
+/* [U6 orig] Enchant's 0x24810 (plan 109i-42 §182), after the caller's tests (a staff 0x4E, not exactly 10 direct records,
+ * a spell chosen): 0x1B701(spell << 8 | 1, 0x150, the staff) - 0x150 is not stackable, so one record with flags 0x29, count
+ * 0, quality = the spell. 1 made (or the pool was empty), -1 inactive / stopped. */
+int U6ObjListBridge::spell_enchant(Obj *staff, int spell)
+{
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("enchant: inside another operation"); return -1; }
+    door_flush();
+    if(!shadow) return -1;
+    const unsigned gen = model_generation;
+    sync_payload(); verify();
+    if(!shadow || gen != model_generation) return -1;
+    int r = obj_record(staff);
+    if(r < 0x100 || (m->objw[r] & 0x3FF) != 0x4E || u6_objw(staff) != m->objw[r] || bound_destroyed(staff))
+        { stop("enchant: the staff is not a bound record of the same word"); return -1; }
+    int n = contained_add(staff, r, ((spell & 0xFF) << 8) | 1, 0x150, "enchant");
+    if(n < 0) return -1;
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST trap spell: record %d trap record %d flags %x qty %x\n", r, n, m->flags[n], m->qty[n]);
+        fprintf(stderr, "U6OBJLIST enchant: staff %d spell %d charge record %d flags %x qty %x\n", r, spell, n,
+                n ? m->flags[n] : 0, n ? m->qty[n] : 0);
     return shadow ? 1 : -1;
 }
 

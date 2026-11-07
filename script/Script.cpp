@@ -184,6 +184,7 @@ static int nscript_u6_spell_dispel_field(lua_State *L);
 static int nscript_u6_spell_effects(lua_State *L);
 static int nscript_u6_spell_trap(lua_State *L);
 static int nscript_u6_spell_untrap(lua_State *L);
+static int nscript_u6_spell_enchant(lua_State *L);
 static int nscript_u6_spell_replicate(lua_State *L);
 static int nscript_u6_create_food(lua_State *L);
 static int nscript_obj_movetoinv(lua_State *L);
@@ -1225,6 +1226,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_spell_untrap);
    lua_setglobal(L, "u6_spell_untrap");
+
+   lua_pushcfunction(L, nscript_u6_spell_enchant);
+   lua_setglobal(L, "u6_spell_enchant");
 
    lua_pushcfunction(L, nscript_u6_spell_replicate);
    lua_setglobal(L, "u6_spell_replicate");
@@ -2880,6 +2884,17 @@ static int nscript_u6_spell_trap(lua_State *L)
    Obj *obj = nscript_get_obj_from_args(L, 1);
    if(obj == NULL) return 0;
    lua_pushinteger(L, U6ObjListBridge::get()->spell_trap(obj));
+   return 1;
+}
+
+/* u6_spell_enchant(staff, spell): Enchant's charge through the shadow model (plan 109i-42 §182,
+ * U6ObjListBridge::spell_enchant): 1 made, -1 no active shadow / stopped */
+static int nscript_u6_spell_enchant(lua_State *L)
+{
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
+   Obj *obj = nscript_get_obj_from_args(L, 1);
+   if(obj == NULL) return 0;
+   lua_pushinteger(L, U6ObjListBridge::get()->spell_enchant(obj, (int)luaL_checkinteger(L, 2)));
    return 1;
 }
 

@@ -477,6 +477,8 @@ public:
     int staff_charge_use(Obj *staff, int rec, int spell);        // 109i-42 §180: 0x32BC7's 0x1B8B8 after the spell - 1 deleted, 0 none, -1
     int spell_trap(Obj *lockable);                               // 109i-42 §181: 0x2319A - 1 trapped (or the pool was empty), 0 already, -1
     int spell_untrap(Obj *lockable);                             // 109i-42 §181: 0x23148 - 1 deleted, 0 no trap, -1 inactive / stopped
+    int spell_enchant(Obj *staff, int spell);                    // 109i-42 §182: 0x24810's 0x1B701 - 1 made, -1 inactive / stopped
+    int contained_add(Obj *par, int r, int qword, int type, const char *what); // §181/§182: 0x1B701 into a container record
     int spell_dispel_field(int x, int y, int z);                 // 109i-42 §178: 0x229AD - 1 deleted, 0 no field, -1 inactive / stopped
     int spell_replicate(int word, int x, int y, int z, Obj **made); // 109i-42 §178: one 0x227F4 try - 1 made, 0 refused (deleted), -1 inactive
     int spell_place(int word, bool take, int x, int y, int z, Obj **made, const char *what);
