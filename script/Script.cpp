@@ -6333,7 +6333,9 @@ that is itself a boundary still counts as reached. See Map::u6_los_range_check.
 @int y1
 @int z
 @int range
-@treturn bool
+@treturn bool reached
+@treturn int stop x (the target's when reached)
+@treturn int stop y
 @within map
  */
 static int nscript_map_los_range_check(lua_State *L)
@@ -6347,8 +6349,12 @@ static int nscript_map_los_range_check(lua_State *L)
 	uint8 level = (uint8) luaL_checkinteger(L, 5);
 	uint8 range = (uint8) luaL_checkinteger(L, 6);
 
-	lua_pushboolean(L, (int)map->u6_los_range_check(x, y, x1, y1, level, range));
-	return 1;
+	// plan 109i-42 §167: also the stop square, written back by the original 0x37CBD into the target coordinates
+	uint16 sx = x1, sy = y1;
+	lua_pushboolean(L, (int)map->u6_los_range_check(x, y, x1, y1, level, range, &sx, &sy));
+	lua_pushinteger(L, sx);
+	lua_pushinteger(L, sy);
+	return 3;
 }
 
 /***

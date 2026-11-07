@@ -185,6 +185,16 @@ function select_actor_or_obj()
 	return actor
 end
 
+-- [U6 orig] 0x2BB2F(tile, 8, &y, &x, caster) from 0x223BC / 0x24235 (plan 109i-42 §167): the original path rules (range
+-- [U6 orig] table ds:196C <= 8, both axes < 8; Map::u6_los_range_check, plan 11) on the caster's level; the projectile
+-- [U6 orig] flies to the stop square, which the original writes back into the target coordinates - so its later
+-- [U6 orig] "|d| > 8 -> Out of range" test (0x22A82-0x22AC8) never holds and a failure is "Blocked!".
+function u6_spell_path(projectile_tile, caster, loc)
+	local reached, hit_x, hit_y = map_los_range_check(caster.x, caster.y, loc.x, loc.y, caster.z, 8)
+	projectile(projectile_tile, caster.x, caster.y, hit_x, hit_y, 4)
+	return reached, hit_x, hit_y
+end
+
 function select_actor_with_projectile(projectile_tile, caster)
 
 	if caster == nil then caster = magic_get_caster() end
@@ -208,13 +218,19 @@ function select_actor_with_projectile(projectile_tile, caster)
 	
 	magic_casting_fade_effect(caster)
 	if loc == nil then magic_no_effect() return end
-	if out_of_spell_range(loc.x, loc.y) then return end
-
-	local hit_x, hit_y =  map_line_hit_check(caster.x, caster.y, loc.x, loc.y, loc.z)
-	projectile(projectile_tile, caster.x, caster.y, hit_x, hit_y, 4)
-
-	if hit_x ~= loc.x or hit_y ~= loc.y then magic_blocked() return end
-
+	local reached, hit_x, hit_y = u6_spell_path(projectile_tile, caster, loc)
+	-- [U6 orig] Pickpocket 0x24235 tests the target kind first (line 49) and then prints "\nBlocked\n" (ds:14BA + ds:DE4)
+	if g_magic_spell_num == 0x46 then
+		if actor == nil then magic_no_effect() return end
+		if not reached then
+			if caster_is_player() then print("\nBlocked\n") play_sfx(SFX_FAILURE) end
+			return
+		end
+		return actor
+	end
+	-- [U6 orig] 0x223BC: a square with no record -> "No effect" whatever the path; a failed path -> "\nBlocked!\n"; then the kind test
+	if actor == nil and map_get_obj(loc) == nil then magic_no_effect() return end
+	if not reached then magic_blocked() return end
 	if actor == nil then magic_no_effect() return end
 
 	return actor
@@ -267,13 +283,10 @@ function select_obj_with_projectile(projectile_tile, caster)
 
 	magic_casting_fade_effect(caster)
 	if loc == nil then magic_no_effect() return end
-	if out_of_spell_range(loc.x, loc.y) then return end
-
-	local hit_x, hit_y =  map_line_hit_check(caster.x, caster.y, loc.x, loc.y, loc.z)
-	projectile(projectile_tile, caster.x, caster.y, hit_x, hit_y, 4)
-
-	if hit_x ~= loc.x or hit_y ~= loc.y then magic_blocked() return end
-
+	local reached = u6_spell_path(projectile_tile, caster, loc)
+	-- [U6 orig] 0x223BC (as select_actor_with_projectile): no record -> "No effect"; a failed path -> "\nBlocked!\n"
+	if obj == nil and map_get_actor(loc) == nil then magic_no_effect() return end
+	if not reached then magic_blocked() return end
 	if obj == nil then magic_no_effect() return end
 
 	return obj
