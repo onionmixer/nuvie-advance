@@ -16,4 +16,4 @@ for k,v in pairs(hit_items) do
 	end
 end
 
-magic_success()
+u6_mass_spell_success() -- [U6 orig] 0x23830 (plan 109i-42 §165)

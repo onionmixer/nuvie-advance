@@ -1515,7 +1515,7 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
       -- [U6 orig] plan 109i-42 §156: 0x2D501 ds:04A5 = 0, the spell routine 0x25495(1, quality), 0x2D522 ds:04A5 = 1 (set,
       -- [U6 orig] not restored); then "%s is charmed.\n" (ds:1BD7) for 'P' when EBB2 == 0xFE, "%s is paralyzed.\n" (ds:1BE7)
       -- [U6 orig] for 'E' when EBB2 == 0 - the target's 0x1D15C name, no capital or article
-      g_u6_spell_result = 0
+      -- [U6 orig] EBB2 is not reset here: the spell routine does it for its own family (plan 109i-42 §165, magic_cast_spell)
       U6_SCROLL_OUTPUT = 0
       local ok, cast = pcall(magic_cast_spell, weapon_quality, attacker, {x = target_x, y = target_y, z = target_z})
       U6_SCROLL_OUTPUT = 1
@@ -4042,7 +4042,7 @@ end
 
 function spell_hit_actor(attacker, foe, spell_num)
 
-	if actor_int_check(foe, attacker) == true then return false end
+	if actor_int_check(foe, attacker) == true then g_u6_spell_result = 1 return false end -- [U6 orig] 0x21CD9
 	local random = math.random
 	local dmg = 0
 	
@@ -4064,6 +4064,7 @@ function spell_hit_actor(attacker, foe, spell_num)
 	actor_yell_for_help(attacker, foe, 1)
 	
 	actor_wound_msg(foe)
+	g_u6_spell_result = 0xff -- [U6 orig] 0x21D56 (plan 109i-42 §165)
 	
 	return true
 end

@@ -28,6 +28,7 @@ local potion_name = {
 }
 
 fade_obj_blue(obj)
+_G.g_u6_spell_result = 0xff -- [U6 orig] 0x23140: every valid Detect Magic (plan 109i-42 §165)
  
 if magical_tiles[obj.tile_num] ~= nil then
 	--magical object.

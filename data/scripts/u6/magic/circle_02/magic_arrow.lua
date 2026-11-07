@@ -16,7 +16,9 @@ if  (((actor_dex_adj(actor) / 2) + 0x1e) - actor_int_adj(caster)) / 2 <= random(
 	actor_yell_for_help(caster, actor, 1)
 	print("\n")
 	actor_wound_msg(actor)
+	_G.g_u6_spell_result = 0xff -- [U6 orig] 0x21CA7 (plan 109i-42 §165)
 
 else
+	_G.g_u6_spell_result = 1 -- [U6 orig] 0x21C5D
 	magic_failed()
 end

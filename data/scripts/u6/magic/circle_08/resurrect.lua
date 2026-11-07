@@ -14,6 +14,7 @@ if obj ~= nil and g_armageddon == false then
       if obj.quality ~= 0 then
         local actor = body_actor
         Actor.resurrect(actor, obj.x, obj.y, obj.z, obj)
+        _G.g_u6_spell_result = 0 -- [U6 orig] 0x22E60: EBB2 0 after a resurrection only (plan 109i-42 §165)
         magic_success()
       else
         print("\nThe corpse is too old!\n")

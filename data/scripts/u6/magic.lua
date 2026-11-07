@@ -35,12 +35,25 @@ g_magic_target = nil
 g_magic_caster = nil
 g_magic_spell_num = nil
 
+-- [U6 orig] ds:EBB2 (plan 109i-42 §165): the 0x223BC spells (0x2251B) and the 0x22EB4 spells (0x23065) start with 0; the
+-- [U6 orig] original writes it after the target is accepted, so a missing / out-of-range / blocked target keeps the old
+-- [U6 orig] value there (not translated). Other spells leave it: the mass spells' 0x2362A reads the last value (0x23830).
+local U6_EBB2_RESET = {}
+for _,n in ipairs({0x03,0x04,0x05,0x06,0x08,0x11,0x12,0x14,0x19,0x20,0x21,0x22,0x28,0x30,0x34,0x43,0x44,0x45,0x50,0x51,0x58,0x60,0x65,
+                   0x01,0x02,0x16,0x17,0x18,0x24,0x32}) do U6_EBB2_RESET[n] = true end
+
+-- [U6 orig] 0x2362A's end (0x23830-0x23840): "\nSuccess\n" when EBB2 is not FF, printed only (no sound)
+function u6_mass_spell_success()
+	if g_u6_spell_result ~= 0xff then print("\nSuccess\n") end
+end
+
 function magic_cast_spell(spell_num, caster, target)
 	local generation, active = u6_effects_call_state()
 	local old_caster, old_target, old_spell = g_magic_caster, g_magic_target, g_magic_spell_num
 	g_magic_target = target
 	g_magic_caster = caster
 	g_magic_spell_num = spell_num
+	if U6_EBB2_RESET[spell_num] then g_u6_spell_result = 0 end
 	local ok, result = pcall(function()
 		if magic[spell_num+1] ~= nil then
 			return run_script(magic[spell_num+1].script)

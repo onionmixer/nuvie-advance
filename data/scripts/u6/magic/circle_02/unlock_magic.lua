@@ -9,9 +9,11 @@ if obj == nil then magic_no_effect() return end
 -- [U6 orig] result 2 (No effect). nuvie used frame >= 13 and so missed frame 12.
 if obj.obj_n >= 297 and obj.obj_n <= 300 and obj.frame_n >= 12 then --magically locked door
 	obj.frame_n = obj.frame_n - 8
+	_G.g_u6_spell_result = 0xff -- [U6 orig] 0x23112 -> 0x23140 (plan 109i-42 §165)
 	return print("\nunlocked!\n");
 elseif obj.obj_n == 0x62 and obj.frame_n == 3 then --magically locked chest
 	obj.frame_n = 1
+	_G.g_u6_spell_result = 0xff -- [U6 orig] 0x2313B -> 0x23140 (plan 109i-42 §165)
 	return print("\nunlocked!\n");
 end
 

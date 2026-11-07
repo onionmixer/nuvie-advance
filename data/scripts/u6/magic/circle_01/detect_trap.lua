@@ -6,6 +6,7 @@ magic_casting_fade_effect(caster)
 if obj == nil then magic_no_effect() return end
 
 fade_obj_blue(obj)
+_G.g_u6_spell_result = 0xff -- [U6 orig] 0x23140: every valid Detect Trap (plan 109i-42 §165)
 local found = false
 
 local dice_roll = math.random(1, 0x1e)

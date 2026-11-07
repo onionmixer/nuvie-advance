@@ -23,4 +23,4 @@ end
 
 if not current() then return false end
 if explode_surrounding_objects(loc.x, loc.y, loc.z) == false then return false end
-magic_success()
+u6_mass_spell_success() -- [U6 orig] 0x23830 (plan 109i-42 §165)
