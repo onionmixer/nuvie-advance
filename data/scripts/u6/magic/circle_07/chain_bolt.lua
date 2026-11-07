@@ -5,13 +5,14 @@ if actor == nil then return end
 
 local random = math.random
 
+-- [U6 orig] 0x220F8, the first target: HIT, "\n" (0x2211F), EXP, yell (0x2214F), wound (0x22155) (plan 109i-42 §160)
 local exp = actor_hit(actor, random(1, 0x1e))
-if exp ~= 0 then         
+print("\n")
+if exp ~= 0 then
 	caster.exp = caster.exp + exp
 end
-
 actor_yell_for_help(caster, actor, 1)
-actor_hit_msg(actor)
+actor_wound_msg(actor)
 
 local i,j
 
@@ -56,11 +57,12 @@ for i=0,6 do
 	
 	actor = new_target
 	
+	-- [U6 orig] 0x221C3-0x221F4, a later target: HIT, EXP, "\n", wound; no yell (plan 109i-42 §160)
 	local exp = actor_hit(actor, random(1, 0x1e))
-	if exp ~= 0 then         
-	caster.exp = caster.exp + exp
+	if exp ~= 0 then
+		caster.exp = caster.exp + exp
 	end
-	
-	actor_yell_for_help(caster, actor, 1)
-	actor_hit_msg(actor)
+
+	print("\n")
+	actor_wound_msg(actor)
 end

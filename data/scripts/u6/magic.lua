@@ -421,8 +421,9 @@ function magic_wind_spell(spell_num, tile_num)
 					caster.exp = caster.exp + exp
 				end
 						
+				-- [U6 orig] 0x24FC4-0x25002 (energy wind): HIT, EXP, wound, yell, no newline (plan 109i-42 §160)
+				actor_wound_msg(v)
 				actor_yell_for_help(caster, v, 1)
-				actor_hit_msg(v)
 				
 			elseif spell_num == 113 then --death wind
 				if spell_kill_actor(caster, v) == false then return false end

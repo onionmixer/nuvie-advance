@@ -22,11 +22,11 @@ for x = x - 5,loc_x + 5 do
 				local actor_base = actor_tbl[actor.obj_n]
 				if actor_base == nil or actor_base[13] == 0 then -- 13 is immune to tremor
 					local exp = actor_hit(actor, random(1, 0x1e))
-					if exp ~= 0 then         
+					if exp ~= 0 then
 						caster.exp = caster.exp + exp
 					end
-
-					actor_hit_msg(actor)
+					print("\n") -- [U6 orig] 0x24BED: HIT, EXP, "\n" (0x24CAD), wound (0x24CB5) (plan 109i-42 §160)
+					actor_wound_msg(actor)
 					if g_avatar_died == true then
 						break -- don't keep casting once Avatar is dead
 					end

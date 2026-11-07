@@ -3965,9 +3965,11 @@ function spell_take_fire_dmg(attacker, foe, numeric_word)
       attacker.exp = attacker.exp + exp
    end
    
+   -- [U6 orig] 0x222F2: HIT, EXP, "\n" (0x22388), yell (0x223A2), wound (0x223A8) (plan 109i-42 §160)
+   print("\n")
    actor_yell_for_help(attacker, foe, 1)
    if not current() then return false end
-   actor_hit_msg(foe)
+   actor_wound_msg(foe)
    if not current() then return false end
 end
 
@@ -4008,9 +4010,10 @@ function spell_kill_actor(attacker, foe, numeric_word)
 		attacker.exp = attacker.exp + exp
 	end
 	
+	-- [U6 orig] 0x21E06: HIT, EXP, yell (0x21E6F), wound (0x21E75), no newline (plan 109i-42 §160)
 	actor_yell_for_help(attacker, foe, 1)
 	if not current() then return false end
-	actor_hit_msg(foe)
+	actor_wound_msg(foe)
 	if not current() then return false end
 	
 	return -1
@@ -4030,16 +4033,16 @@ function spell_hit_actor(attacker, foe, spell_num)
 		dmg = foe.hp - 1
 	end
 	
-	print("\n")
+	print("\n") -- [U6 orig] 0x21CB4: "\n" (0x21D27), HIT, EXP, yell (0x21D48), wound (0x21D51) (plan 109i-42 §160)
 	
 	local exp = actor_hit(foe, dmg)
 	if exp ~= 0 then         
 		attacker.exp = attacker.exp + exp
 	end
 	
-	actor_hit_msg(foe)
-	
 	actor_yell_for_help(attacker, foe, 1)
+	
+	actor_wound_msg(foe)
 	
 	return true
 end
