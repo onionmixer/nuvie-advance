@@ -164,7 +164,7 @@ function select_actor_or_obj()
 
 	local is_player = caster_is_player()
 
-	local loc = select_location_with_prompt("On Whom: ")
+	local loc = select_location_with_prompt("On whom: ") -- [U6 orig] ds:DEE (plan 109i-42 §170)
 	local actor = map_get_actor(loc)
 	local obj
 	if actor == nil then
@@ -204,7 +204,7 @@ function select_actor_with_projectile(projectile_tile, caster)
 
 	local is_player = caster_is_player()
 	
-	local loc = select_location_with_prompt("On Whom: ")
+	local loc = select_location_with_prompt("On whom: ") -- [U6 orig] ds:DEE (0x223BC, plan 109i-42 §170)
 	local actor = map_get_actor(loc)
 	if actor == nil then
 		local obj = map_get_obj(loc)
@@ -276,7 +276,7 @@ function select_obj_with_projectile(projectile_tile, caster)
 
 	if caster == nil then caster = magic_get_caster() end
 
-	local loc = select_location_with_prompt("On What: ")
+	local loc = select_location_with_prompt("On what: ") -- [U6 orig] ds:DEC (0x223BC, plan 109i-42 §170)
 	local obj = map_get_obj(loc)
 	if obj == nil then
 		print("nothing\n");
