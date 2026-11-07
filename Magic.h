@@ -93,6 +93,10 @@ class Magic : public CallBack {
     bool check_u6_resume();
     void detach_u6_timer();
     Obj *spellbook_obj;
+    // [U6 orig] plan 109i-42 §180: a staff's Use (0x32BC7) deletes its charge after the spell routine returned
+    struct U6Staff { Actor *holder; Obj *staff; int rec; uint8 spell; bool set; };
+    U6Staff u6_staff_staged, u6_staff_cur;
+    void u6_staff_finish(const U6Staff &s);
     /* TODO
      * add a register array, or a pointer to a list of variables?
      */
@@ -108,6 +112,9 @@ class Magic : public CallBack {
     bool cast();
     bool cast_spell_directly(uint8 spell_num);
     bool u6_action_refused() const { return u6_refused; }
+    void u6_staff_stage(Actor *holder, Obj *staff, int rec, uint8 spell) { u6_staff_staged = { holder, staff, rec, spell, true }; }
+    void u6_staff_unstage() { u6_staff_staged.set = false; } // the Use always clears what the cast did not take
+    void display_spell_incantation(uint8 index);
 
     uint16 callback(uint16 msg, CallBack *caller, void *data = NULL);
     bool process_script_return(uint8 ret);
@@ -134,7 +141,6 @@ class Magic : public CallBack {
 private:
     bool spellbook_has_spell(Obj *book, uint8 spell_index);
     void display_ingredients(uint8 index);
-    void display_spell_incantation(uint8 index);
 
 };
 

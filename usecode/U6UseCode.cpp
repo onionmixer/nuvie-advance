@@ -56,6 +56,7 @@
 
 #include "U6UseCode.h"
 #include "U6ObjListBridge.h"
+#include "Magic.h"
 #include "U6Rune.h"
 #include "U6Vortex.h"
 #include "U6Balloon.h"
@@ -3911,28 +3912,63 @@ bool U6UseCode::use_sextant(Obj *obj, UseCodeEvent ev)
  return(true);
 }
 
+/* [U6 orig] the staff's Use 0x35EA0 (plan 109i-42 §180): on the map "\nNot usable\n" (ds:1F13 + ds:DF2); held but not
+ * readied "\nNot readied.\n" (ds:2891); readied -> 0x32BC7: the first direct child (0x19D00, any type) - none: "\nNo
+ * effect\n", no sound - its quality is the spell; "With " and the syllables (ds:225D, ds:AF0 / ds:BF0), the spell routine
+ * 0x25495(0, spell) (its "\n" first), and only after it returned 0x1B8B8(spell << 8 | 1, 0x150, staff) - one charge of that
+ * quality under the staff (Magic::u6_staff_finish). nuvie took the first charge and deleted it before the spell, outside
+ * the shadow model (which stopped it). */
 bool U6UseCode::use_staff(Obj *obj, UseCodeEvent ev)
 {
 	 if(ev != USE_EVENT_USE)
 	   return false;
 
+	 if(obj->is_on_map())
+	 {
+		 scroll->display_string("\nNot usable\n");
+		 return true;
+	 }
 	 if(obj->is_readied() == false)
 	 {
 		 scroll->display_string("\nNot readied.\n");
 		 return true;
 	 }
 
-	 Obj *charge = obj->find_in_container(OBJ_U6_CHARGE, 0, OBJ_NOMATCH_QUALITY);
-
-	 if(charge)
+	 U6ObjListBridge *bridge = U6ObjListBridge::get();
+	 int spell = -1, rec = -1;
+	 if(bridge->active())
 	 {
-		 uint8 spell_num = charge->quality;
-		 obj_manager->unlink_from_engine(charge);
-		 delete_obj(charge);
-
-		 Game::get_game()->get_event()->cast_spell_directly(spell_num);
+		 int quality = 0;
+		 int k = bridge->staff_first_child(obj, &quality);
+		 if(k == 0)
+		 {
+			 scroll->display_string("\nNo effect\n");
+			 return true;
+		 }
+		 if(k == 1) { spell = quality; rec = bridge->obj_record(obj); }
+	 }
+	 if(spell < 0)
+	 {
+		 if(bridge->active()) return true;             // refused above with the shadow still on: nothing more
+		 // no shadow: nuvie's first charge (not the original's untyped first child)
+		 Obj *charge = obj->find_in_container(OBJ_U6_CHARGE, 0, OBJ_NOMATCH_QUALITY);
+		 if(!charge)
+		 {
+			 scroll->display_string("\nNo effect\n");
+			 return true;
+		 }
+		 spell = charge->quality;
 	 }
 
+	 Magic *magic = game->get_magic();
+	 if(magic->get_spell((uint8)spell) == NULL)
+		 return true;                                // a quality naming no spell nuvie has (not ported, plan 109i-42 §180)
+	 scroll->display_string("With ");
+	 magic->display_spell_incantation((uint8)spell);
+	 scroll->display_string("\n");
+	 magic->u6_staff_stage(obj->get_actor_holding_obj(), obj, rec, (uint8)spell);
+	 game->get_event()->cast_spell_directly((uint8)spell);
+	 magic->u6_staff_unstage();
 	 return true;
 }
 

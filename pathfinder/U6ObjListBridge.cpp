@@ -5897,6 +5897,79 @@ int U6ObjListBridge::rest_eat(int k)
     return shadow ? 1 : -1;
 }
 
+/* [U6 orig] plan 109i-42 §180: the staff's 0x32BC7 - 0x19D00(staff), its first direct child whatever its type; the spell
+ * is that child's quality byte (0x4EE5 + 2c). 1 and the quality, 0 no child ("No effect"), -1 inactive / stopped. */
+int U6ObjListBridge::staff_first_child(Obj *staff, int *quality)
+{
+    *quality = 0;
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("staff: inside another operation"); return -1; }
+    sync_payload(); verify();
+    if(!shadow) return -1;
+    int r = obj_record(staff);
+    if(r < 0x100 || (m->flags[r] & 0x18) != 0x18 || u6_objw(staff) != m->objw[r])
+        { stop("staff: the staff is not a bound readied record of the same word"); return -1; }
+    int c = m->first_child(r);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST staff first child of %d: %d quality %d\n", r, c, c >= 0 ? (m->qty[c] >> 8) & 0xFF : -1);
+    if(c < 0) return 0;
+    Obj *o = record_obj(c);
+    if(!o || bound_destroyed(o) || ((m->qty[c] >> 8) & 0xFF) != o->quality)
+        { stop("staff: the first child has no live object of the same quality"); return -1; }
+    *quality = (m->qty[c] >> 8) & 0xFF;
+    return 1;
+}
+
+/* [U6 orig] plan 109i-42 §180: after 0x25495 returned, 0x1B8B8(spell << 8 | 1, 0x150, staff) - the first charge 0x150 of
+ * that quality under the staff (descendants, 0x1B1EE) loses one unit; 0x150 is not stackable (ds:0765), so it is deleted
+ * (0x1AC65). As rest_eat: a trial copy, at most one deletion, nuvie's object destroyed after the model. The staff's
+ * record is the one kept from the Use (the original keeps the index). 1 deleted, 0 nothing matched, -1 inactive / stopped. */
+int U6ObjListBridge::staff_charge_use(Obj *staff, int rec, int spell)
+{
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("staff charge: inside another operation"); return -1; }
+    if(rec < 0x100 || rec >= U6ObjList::N || rec_obj[rec] != staff || !m->objw[rec])
+        { stop("staff charge: the staff's record changed during the spell"); return -1; }
+    sync_payload();
+    if(!shadow) return -1;
+    std::vector<int> recs; std::vector<int> old_q; std::vector<Obj *> objs;
+    for(int r = m->first_child(rec); r >= 0 && (m->flags[r] & 0x18) && m->is_desc(rec, r); r = m->nxt[r])
+    {
+        Obj *o = record_obj(r);
+        if(!o || bound_destroyed(o)) { stop("staff charge: an unbound record under the staff"); return -1; }
+        recs.push_back(r); old_q.push_back(m->qty[r]); objs.push_back(o);
+    }
+    const int qword = ((spell & 0xFF) << 8) | 1;
+    U6ObjList::Mem trial(*m);
+    trial.subtract(qword, 0x150, rec);
+    if(trial.pred_fail != m->pred_fail || trial.ub_events != m->ub_events || trial.uninit != m->uninit || trial.hang != m->hang)
+        { stop("staff charge: undefined behaviour in the model (0x1B8B8)"); return -1; }
+    int gone = -1, less = -1;
+    for(size_t i = 0; i < recs.size(); i++)
+    {
+        if(trial.objw[recs[i]] == 0) { if(gone >= 0) { stop("staff charge: 0x1B8B8 deleted more than one record"); return -1; } gone = (int)i; }
+        else if(trial.qty[recs[i]] != old_q[i]) less = (int)i;
+    }
+    if(gone >= 0 && objs[gone]->container && objs[gone]->container->start())
+        { stop("staff charge: the used record holds objects"); return -1; }
+    m->subtract(qword, 0x150, rec);
+    if(less >= 0)
+        objs[less]->qty = m->qty[recs[less]] & 0xFF;
+    if(gone >= 0)
+    {
+        txn_begin(U6OL_CLEANUP);
+        Game::get_game()->get_usecode()->destroy_obj(objs[gone], 0, false);
+        txn_end();
+    }
+    bind_events();
+    verify();
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST staff charge: staff %d spell %d record %d %s\n", rec, spell, gone >= 0 ? recs[gone] : -1,
+                gone >= 0 ? "deleted" : (less >= 0 ? "reduced" : "no match"));
+    if(!shadow) return -1;
+    return gone >= 0 || less >= 0 ? 1 : 0;
+}
+
 /* [U6 orig] plan 109i-43-4: the rest's end puts the campfire's frame to 0 (word &= 0x3FF), in the model and nuvie */
 bool U6ObjListBridge::rest_campfire_out()
 {

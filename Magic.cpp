@@ -84,6 +84,7 @@ Magic::Magic()
   u6_script_timer = NULL;u6_refused=false;
   spellbook_obj = NULL;
   state = 0;
+  u6_staff_staged.set = u6_staff_cur.set = false;
 
  for (uint16 index=0;index<256;index++) spell[index]=NULL;
  clear_cast_buffer();
@@ -416,6 +417,8 @@ bool Magic::cast_spell_directly(uint8 spell_num)
         detach_u6_timer();
         if(magic_script) { magic_script->discard_u6_magic();delete magic_script;magic_script=NULL; }
         u6_refused=false;
+        // plan 109i-42 §180: the replaced script's staff charge is forgotten; this cast takes the one the Use staged
+        u6_staff_cur=u6_staff_staged; u6_staff_staged.set=false;
     }
 	string lua = u6 ? "return run_magic_script(\"" : "run_magic_script(\"";
 	lua += spell[spell_num]->invocation;
@@ -429,6 +432,7 @@ bool Magic::cast_spell_directly(uint8 spell_num)
 		bool good=process_script_return(magic_script->start());
         return u6 ? good : true;
     }
+    u6_staff_cur.set=false;
     return false;
 }
 
@@ -492,6 +496,28 @@ bool Magic::resume()
 	return true;
 }
 
+/* [U6 orig] plan 109i-42 §180: 0x32C89-0x32C9A - after 0x25495 returned, 0x1B8B8(spell << 8 | 1, 0x150, staff) on the
+ * record the Use found (U6ObjListBridge::staff_charge_use). A Use started without the shadow takes nuvie's first charge of
+ * that quality, once the staff is still in its holder's inventory (a conservative check, the original keeps the index). */
+void Magic::u6_staff_finish(const U6Staff &s)
+{
+  U6ObjListBridge *bridge=U6ObjListBridge::get();
+  if(s.rec >= 0)
+  {
+    if(bridge->active()) bridge->staff_charge_use(s.staff,s.rec,s.spell);
+    return;
+  }
+  if(!s.holder) return;
+  U6LList *inv=s.holder->get_inventory_list();
+  bool held=false;
+  for(U6Link *l=inv ? inv->start() : NULL; l && !held; l=l->next) held = l->data == s.staff;
+  if(!held) return;
+  Obj *charge=s.staff->find_in_container(OBJ_U6_CHARGE,s.spell,OBJ_MATCH_QUALITY);
+  if(!charge) return;
+  Game::get_game()->get_obj_manager()->unlink_from_engine(charge);
+  delete_obj(charge);
+}
+
 bool Magic::spellbook_has_spell(Obj *book, uint8 spell_index)
 {
   if(!book)
@@ -510,6 +536,7 @@ bool Magic::process_script_return(uint8 ret)
 {
   if(ret==NUVIE_SCRIPT_REFUSED)
   {
+    u6_staff_cur.set=false; // a refused spell's suffix does not run (plan 109i-42 §180)
     detach_u6_timer();delete magic_script;magic_script=NULL;
     state=MAGIC_STATE_READY;u6_refused=true;return false;
   }
@@ -518,6 +545,7 @@ bool Magic::process_script_return(uint8 ret)
   Game::get_game()->get_view_manager()->close_all_gumps();
   if(ret == NUVIE_SCRIPT_ERROR)
   {
+    u6_staff_cur.set=false;
     delete magic_script; magic_script = NULL;
     return false;
   }
@@ -525,7 +553,9 @@ bool Magic::process_script_return(uint8 ret)
   uint32 nturns; uint8 *cb_msgid;
   switch(ret)
   {
-    case NUVIE_SCRIPT_FINISHED : delete magic_script; magic_script = NULL; state = MAGIC_STATE_READY; break;
+    case NUVIE_SCRIPT_FINISHED : delete magic_script; magic_script = NULL; state = MAGIC_STATE_READY;
+      if(u6_staff_cur.set) { U6Staff s=u6_staff_cur; u6_staff_cur.set=false; u6_staff_finish(s); }
+      break;
     case NUVIE_SCRIPT_GET_TARGET : state = MAGIC_STATE_ACQUIRE_TARGET;  break;
     case NUVIE_SCRIPT_GET_DIRECTION : state = MAGIC_STATE_ACQUIRE_DIRECTION;  break;
     case NUVIE_SCRIPT_GET_INV_OBJ : state = MAGIC_STATE_ACQUIRE_INV_OBJ;  break;
