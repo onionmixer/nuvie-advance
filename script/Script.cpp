@@ -174,6 +174,8 @@ static int nscript_obj_gc(lua_State *L);
 static int nscript_obj_get(lua_State *L);
 static int nscript_obj_set(lua_State *L);
 static int nscript_obj_movetomap(lua_State *L);
+static int nscript_u6_telekinesis_move(lua_State *L);
+static int nscript_u6_obj_type_weight(lua_State *L);
 static int nscript_obj_movetoinv(lua_State *L);
 static int nscript_obj_movetocont(lua_State *L);
 static int nscript_obj_use(lua_State *L);
@@ -1183,6 +1185,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_wing_strike_effect);
    lua_setglobal(L, "wing_strike_effect");
+
+   lua_pushcfunction(L, nscript_u6_telekinesis_move);
+   lua_setglobal(L, "u6_telekinesis_move");
+
+   lua_pushcfunction(L, nscript_u6_obj_type_weight);
+   lua_setglobal(L, "u6_obj_type_weight");
 
    lua_pushcfunction(L, nscript_hail_storm_effect);
    lua_setglobal(L, "hail_storm_effect");
@@ -2749,6 +2757,26 @@ Move an object to the map.
 @tparam[opt] MapCoord|x,y,z location Map location. If not supplied the location will be taken from the object's x,y and z variables
 @within Object
  */
+/* u6_telekinesis_move(obj, dx, dy): Telekinesis' move of a map object (plan 109i-42 §173, Event::u6_telekinesis_move):
+ * true when it moved. U6 only. */
+static int nscript_u6_telekinesis_move(lua_State *L)
+{
+   Game *g = Game::get_game();
+   Obj *obj = nscript_get_obj_from_args(L, 1);
+   if(obj == NULL || g->get_game_type() != NUVIE_GAME_U6) return 0;
+   sint16 dx = (sint16)luaL_checkinteger(L, 2), dy = (sint16)luaL_checkinteger(L, 3);
+   lua_pushboolean(L, g->get_event()->u6_telekinesis_move(obj, dx, dy));
+   return 1;
+}
+
+/* u6_obj_type_weight(obj_n): the raw weight byte of a type (tileflag + 0x1000, the original ds:B417; plan 109i-42 §173) */
+static int nscript_u6_obj_type_weight(lua_State *L)
+{
+   uint16 obj_n = (uint16)luaL_checkinteger(L, 1);
+   lua_pushinteger(L, Game::get_game()->get_obj_manager()->get_obj_weight_unscaled(obj_n & 0x3FF));
+   return 1;
+}
+
 static int nscript_obj_movetomap(lua_State *L)
 {
    ObjManager *obj_manager = Game::get_game()->get_obj_manager();

@@ -1777,6 +1777,38 @@ bool Event::u6_move_dest_blocked(MapCoord from, uint8 dir) {
   return false;
 }
 
+/* [U6 orig] Telekinesis 0x23E67 after the direction (plan 109i-42 §173): 0x3143B(dir, y, x, the object) from the
+ * object's own square (the Move command's rule, the object as the mover) -> "\nBlocked\n" (no sound, no cannon turn);
+ * else the relocation 0x1B26F (the shadow model's cmd_move_map, as cmd_move) and a cannon 0xDD's frame (dir >> 1) & 3
+ * (0x240B2). */
+bool Event::u6_telekinesis_move(Obj *obj, sint16 dx, sint16 dy) {
+  if (!obj || !obj->is_on_map())
+    return false;
+  MapCoord from(obj->x, obj->y, obj->z);
+  uint8 dir = u6_dir_index(dx, dy);
+  Actor *old_actor = push_actor;
+  Obj *old_obj = push_obj;
+  push_actor = NULL;
+  push_obj = obj;
+  bool blocked = u6_move_dest_blocked(from, dir);
+  push_actor = old_actor;
+  push_obj = old_obj;
+  if (blocked) {
+    scroll->display_string("\nBlocked\n");
+    return false;
+  }
+  uint16 mask = (from.z == 0) ? 0x3FF : 0xFF;
+  MapCoord to((from.x + u6_dir_dx[dir + 1]) & mask, (from.y + u6_dir_dy[dir + 1]) & mask, from.z);
+  U6ObjListBridge *bridge = U6ObjListBridge::get();
+  Obj *first = NULL;
+  bridge->cmd_move_map_begin(obj, to.x, to.y, to.z, &first);
+  obj_manager->move(obj, to.x, to.y, to.z);
+  if (obj->obj_n == OBJ_U6_CANNON)
+    obj->frame_n = (dir >> 1) & 3;
+  bridge->cmd_move_map_end(U6OL_MOVE_MAP_RELOCATE, obj, NULL, false, false, to.x, to.y, to.z);
+  return true;
+}
+
 /* [U6 orig] effective strength 0x2B3D7: STR (ds:8C4A), minus 3 when the record flag 0x40 (cursed) is set,
  * at least 1. */
 static int u6_effective_str(Actor *a) {
