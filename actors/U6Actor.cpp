@@ -667,6 +667,35 @@ void U6Actor::u6_dismount_word(uint16 word)
  discover_direction();
 }
 
+/* [U6 orig] 0x1D15C (plan 109i-42 §156 / §157): the name of an actor record in combat and command text. Status 0x80:
+ * the roster name of the member that is this record (0x1D1AD-0x1D1D6 search ds:3533 up to ds:8E50; dead members included),
+ * else - not found - the current word's look text. Otherwise the look text of the saved word ds:8C30 when it sleeps
+ * or is dead (status & 0x14; its frame by sar, 0x1D219) or of the current word ds:3548 (frame by shr, 0x1D198 /
+ * 0x1D246). No article and no capitalisation; the original prints the raw look text and its printer chooses the
+ * plural sections by ds:049D (0x17BC0 / 0x17BD6; MsgScroll::u6_plural). Never the conversation name (0x1EDC6 is only called by the
+ * conversation and its portrait display 0x2F969). */
+std::string U6Actor::u6_name()
+{
+	Game *g = Game::get_game();
+	uint8 st = u6_status_byte();
+	uint16 w = (obj_n & 0x3FF) | ((frame_n & 0x3F) << 10);
+	sint16 frame = (sint16)(w >> 10);
+	if(st & 0x80)
+	{
+		Party *party = g->get_party();
+		sint8 member = party->get_member_num(this);
+		if(member >= 0)
+			return party->get_actor_name((uint8)member);
+	}
+	else if(st & 0x14)
+	{
+		w = u6_saved_word;
+		frame = ((sint16)w) >> 10;
+	}
+	uint16 tile = g->get_obj_manager()->get_obj_tile_num(w & 0x3FF) + frame;
+	return g->get_tile_manager()->u6_look_text(tile, MsgScroll::u6_plural);
+}
+
 void U6Actor::u6_restore_base_obj()
 {
  u6_set_type_keep_frame(u6_saved_word & 0x3FF);

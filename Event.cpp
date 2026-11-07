@@ -1003,7 +1003,8 @@ bool Event::attack() {
       }
     }
     if (actor->is_visible()) {
-      scroll->display_string(actor->get_name());
+      // [U6 orig] 0x2D926: 0x1D15C's name, then ds:1BF9 "%s.\n" (plan 109i-42 §157)
+      scroll->display_string(actor_text_name(actor));
       scroll->display_string(".\n");
     }
   }
@@ -1987,6 +1988,13 @@ std::string Event::u6_name(Obj *o) {
   return static_cast<U6UseCode *>(usecode)->u6_name(o);
 }
 
+// an actor's name in command text: U6 0x1D15C (U6Actor::u6_name, plan 109i-42 §157), other games get_name
+std::string Event::actor_text_name(Actor *a) {
+  if (game->get_game_type() == NUVIE_GAME_U6)
+    return static_cast<U6Actor *>(a)->u6_name();
+  return a->get_name();
+}
+
 /* [U6 orig] the centre ds:2C56/2C58 (MapWindow::u6_effect_centre) with the level of the selected actor (ds:2C5A) */
 MapCoord Event::u6_centre_loc() {
   MapCoord l = player->get_actor()->get_location();
@@ -2146,7 +2154,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
     if (actor == owner) { // 0x31BB4: "yourself." then the leader's turn and cost
       scroll->display_string("yourself.\n");
     } else {
-      scroll->display_string(actor->get_name());
+      scroll->display_string(actor_text_name(actor)); // [U6 orig] 0x31A0B: 0x1D15C's name, then ".\n" (plan 109i-42 §157)
       scroll->display_string(".\n");
       if (!u6_actor_available(actor, "move-actor")) {
         scroll->display_string("\nThis person is not around!\n");
@@ -3054,7 +3062,7 @@ bool Event::pushFrom(MapCoord target) {
     push_obj = NULL; // nuvie: immovable objects count as "nothing." (U6 handles weight 0 below)
 
   if (push_actor && push_actor->is_visible()) {
-    scroll->display_string(push_actor->get_name());
+    scroll->display_string(actor_text_name(push_actor)); // [U6 orig] 0x3154C: 0x1D15C's name (plan 109i-42 §157)
     push_obj = NULL;
   } else if (push_obj) {
     scroll->display_string(game->get_game_type() == NUVIE_GAME_U6 ? u6_name(push_obj) : std::string(obj_manager->look_obj(push_obj)));

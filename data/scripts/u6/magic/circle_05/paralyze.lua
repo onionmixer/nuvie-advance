@@ -11,6 +11,6 @@ print("\n")
 
 hit_anim(actor.x, actor.y)
 actor.paralyzed = true
-print(actor.name.." is paralyzed.\n")
+print(Actor.u6_name(actor).." is paralyzed.\n") -- [U6 orig] 0x2270B: 0x1D15C's name (plan 109i-42 §157)
 -- [U6 orig] no hand-over: 0x2A8DA does it at the next update (plan 109i-41a-1b-2)
 

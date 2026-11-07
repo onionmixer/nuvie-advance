@@ -2488,8 +2488,6 @@ bool U6UseCode::use_food(Obj *obj, UseCodeEvent ev)
  * actor2. */
 bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
 {
-    ActorManager *am = actor_manager;
-
     if(ev == USE_EVENT_USE)
     {
         if(!items.actor2_ref && !items.obj_ref && !items.mapcoord_ref)
@@ -2505,8 +2503,8 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
         else // use potion
         {
             sint8 party_num = party->get_member_num(items.actor2_ref);
-            scroll->display_string(party_num >= 0 ? party->get_actor_name(party_num)
-                                   : am->look_actor(items.actor2_ref));
+            // [U6 orig] 0x32F29: 0x1D15C's name, then "\n" (plan 109i-42 §157)
+            scroll->display_string(static_cast<U6Actor *>(items.actor2_ref)->u6_name());
             scroll->display_string("\n");
 
             if(party_num < 0) // can't force potions on non-party members

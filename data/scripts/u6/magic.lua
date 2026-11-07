@@ -119,7 +119,7 @@ select_actor = function()
 	if actor == nil then
 		print("nothing\n");
 	else
-		print(actor.name.."\n");
+		print(Actor.u6_name(actor).."\n"); -- [U6 orig] 0x22F62: 0x1D15C's name (plan 109i-42 §157)
 		if out_of_spell_range(actor.x, actor.y) then return end
 	end
 
@@ -162,7 +162,7 @@ function select_actor_or_obj()
 			end
 		end
 	elseif is_player == true then
-		print(actor.name.."\n")
+		print(Actor.u6_name(actor).."\n") -- [U6 orig] 0x24D89 (the original names only a corpse type there): 0x1D15C's name (plan 109i-42 §157)
 	end
 
 	magic_casting_fade_effect(caster)
@@ -190,7 +190,7 @@ function select_actor_with_projectile(projectile_tile, caster)
 			end
 		end
 	elseif is_player == true then
-		print(actor.name.."\n")
+		print(Actor.u6_name(actor).."\n") -- [U6 orig] 0x2245E: 0x1D15C's name (plan 109i-42 §157)
 	end
 	
 	magic_casting_fade_effect(caster)
@@ -218,7 +218,7 @@ function select_actor_or_obj_with_projectile(projectile_tile, caster)
 	end
 	
 	if item ~= nil then
-		print(item.name)
+		print(item.luatype == "actor" and Actor.u6_name(item) or item.name) -- [U6 orig] 0x23EE4 for an actor: 0x1D15C's name (plan 109i-42 §157)
 	else
 		print("nothing")
 	end

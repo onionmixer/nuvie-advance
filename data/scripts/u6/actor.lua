@@ -431,7 +431,7 @@ function actor_tile_dmg(actor, map_tile)
 					-- [U6 orig] 0x12D93-0x12DBD: even a giant spider consumes the STR/roll before its type exception.
 					if str < random(1, 0x1e) and obj_n ~= 0x169 then
 						actor.paralyzed = true
-						print("`"..actor.name.." is stuck in a web!\n")
+						print("`"..Actor.u6_name(actor).." is stuck in a web!\n") -- [U6 orig] 0x12DC8: 0x1D15C's name (plan 109i-42 §157)
 					end
 				end
 			elseif (map_tile >= 2 and map_tile <= 5) or map_tile == 1165 then --swamp tiles or poison field.
@@ -445,7 +445,7 @@ function actor_tile_dmg(actor, map_tile)
 				end
 				if swamp_boots == false then
 					if actor.protected == false and (actor_type == nil or actor_type[19] == 0) and actor.poisoned == false then --19 immune to poison
-						print(actor.name.." poisoned!\n")
+						print("`"..Actor.u6_name(actor).." poisoned!\n") -- [U6 orig] 0x12E53, "`%s poisoned!\n": 0x1D15C's name (plan 109i-42 §157)
 						if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 						if not Actor.u6_hit(actor) then return false end -- 0x12CB6 remains a following stage
 						actor.poisoned = true -- 0x12CCD: message, hit/wake, then poison
@@ -908,7 +908,7 @@ function acid_slug_dissolve_item(target_actor)
 	
 	if obj ~= nil then
 		if play_sfx(SFX_SLUG_DISSOLVE, true, true) == false then return false end -- plan 109i-23: a refused checked wait stops here
-		print("A slug dissolves "..target_actor.name.."'s "..u6_obj_name(obj).."!\n") -- [U6 orig] 0x2CF6B: the name alone (plan 109i-39b)
+		print("A slug dissolves "..Actor.u6_name(target_actor).."'s "..u6_obj_name(obj).."!\n") -- [U6 orig] 0x2CF57 / 0x2CF6B: 0x1D15C's names (plan 109i-39b, 109i-42 §157)
 		Actor.inv_remove_obj(target_actor, obj)
 		obj = nil
 	end
@@ -930,7 +930,7 @@ function gremlin_steal_item(target_actor)
 	
 	if obj ~= nil then
 		if play_sfx(SFX_FAILURE, true, true) == false then return false end -- plan 109i-23: a refused checked wait stops here
-		print("`"..target_actor.name.."  has been robbed!\n")
+		print("`"..Actor.u6_name(target_actor).." has been robbed!\n") -- [U6 orig] 0x2CFB5, "`%s has been robbed!\n": 0x1D15C's name (plan 109i-42 §157)
 		Actor.inv_remove_obj(target_actor, obj)
 		obj = nil
 	end
@@ -982,7 +982,7 @@ function actor_take_hit(attacker, defender, max_dmg)
       attacker.exp = attacker.exp + exp_gained
    else
       -- [U6 orig] 0x2CD26: a grazed object's name follows ds:049D (plan 109i-39b)
-      print("`"..(defender.luatype == "actor" and defender.name or u6_obj_name(defender)).." grazed.\n")
+      print("`"..(defender.luatype == "actor" and Actor.u6_name(defender) or u6_obj_name(defender)).." grazed.\n") -- [U6 orig] 0x2CD26 (the name kept for 0x2CDBD): 0x1D15C's name (plan 109i-42 §157)
    end
    
    if defender_type == "actor" then
@@ -1001,7 +1001,7 @@ function actor_take_hit(attacker, defender, max_dmg)
          
          if attacker_obj_n == 0x165 then --corpser
          	if play_sfx(SFX_CORPSER_DRAGGED_UNDER, true, true) == false then return false end -- plan 109i-23: a refused checked wait stops here
-            print("`"..defender.name.." dragged under!\n")
+            print("`"..Actor.u6_name(defender).." dragged under!\n") -- [U6 orig] 0x2CD26: 0x1D15C's name (plan 109i-42 §157)
             defender.corpser_flag = true
             -- [U6 orig] no hand-over here: 0x2A8DA does it at the next update (plan 109i-41a-1b-2)
          end
@@ -1017,14 +1017,14 @@ function actor_take_hit(attacker, defender, max_dmg)
          local actor_type = actor_tbl[attacker_obj_n]
          if actor_type ~= nil and actor_type[15] == 1 and math.random(0, 3) == 0 and defender.actor_num ~= 0 then --actor is poisonous, don't poison vehicles.
          	defender.poisoned = true
-         	print("`"..defender.name.." poisoned!\n")
+         	print("`"..Actor.u6_name(defender).." poisoned!\n") -- [U6 orig] 0x2CD26: 0x1D15C's name (plan 109i-42 §157)
          end
          
          if max_dmg > 0 then
          	actor_hit_msg(defender)
          end
       else
-         print("`"..defender.name.." killed!\n")
+         print("`"..Actor.u6_name(defender).." killed!\n") -- [U6 orig] 0x2CD26: 0x1D15C's name (plan 109i-42 §157)
          --FIXME do party roster change. maybe
       end
       
@@ -1165,7 +1165,7 @@ function actor_hit_msg(actor)
 	local s
 	
 	if di < 4 then
-		s = "\n`"..actor.name.." "
+		s = "\n`"..Actor.u6_name(actor).." " -- [U6 orig] 0x2C9C2, ds:1BD2 "`%s ": 0x1D15C's name (plan 109i-42 §157)
 	end
 	
 	if di == 0 then
@@ -1436,7 +1436,7 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
             if from_player == true then
                local blocker = Actor.get(attacker.combat_target)
                play_sfx(SFX_FAILURE)
-               print("`"..blocker.name.." interferes!\n")
+               print("`"..Actor.u6_name(blocker).." interferes!\n") -- [U6 orig] 0x2D9DB: 0x1D15C's name (plan 109i-42 §157)
             end
             return 1
          end
@@ -2356,7 +2356,7 @@ function actor_corpser_regurgitation(actor)
    if actor.corpser_flag == false then return end
    
    if actor.wt == WT_PLAYER then
-      print("\n"..actor.name..":\nARGH!\n")
+      print("\n"..Actor.u6_name(actor)..":\nARGH!\n") -- [U6 orig] 0x26D38: 0x1D15C's name (plan 109i-42 §157)
    end
    
    local random = math.random
@@ -2364,7 +2364,7 @@ function actor_corpser_regurgitation(actor)
      
    if val < actor_str_adj(actor) then
       play_sfx(SFX_CORPSER_REGURGITATE, true)
-      print("`"..actor.name.." regurgitated!\n")
+      print(Actor.u6_name(actor).." regurgitated!\n") -- [U6 orig] 0x26D75: 0x1D15C's name printed as it is (no capital), then " regurgitated!\n" (plan 109i-42 §157)
       actor.corpser_flag = false -- [U6 orig] 0x26D95: no hand-over (0x2A8DA; plan 109i-41a-1b-2)
    else
       local _, hit_ok = actor_hit(actor, random(1, 0xf))
@@ -2418,7 +2418,7 @@ function actor_yell_for_help(attacking_actor, defending_actor, dmg)
 
       if attacking_actor.wt == WT_PLAYER and actor_base ~= nil then
          if actor_base[7] ~= 0 and dmg > 0 then  --[7] == can_talk 
-            print("`"..defending_actor.name.." yells for help!\n")
+            print("`"..Actor.u6_name(defending_actor).." yells for help!\n") -- [U6 orig] 0x2CC70: 0x1D15C's name (plan 109i-42 §157)
             activate_city_guards()
          end
       end
@@ -3976,7 +3976,7 @@ function spell_charm_actor(attacker, foe)
 		-- [U6 orig] (asleep flag cleared, obj/frame word restored from the old-frame table).
 		Actor.u6_set_worktype(foe, WT_ASSAULT)
 		if not Actor.u6_hit(foe) then return false end
-		print("\n"..foe.name.." is charmed.\n")
+		print("\n"..Actor.u6_name(foe).." is charmed.\n") -- [U6 orig] 0x21DCD: 0x1D15C's name (plan 109i-42 §157)
 		g_u6_spell_result = 0xfe -- [U6 orig] 0x21DE6
 		-- [U6 orig] no hand-over (0x2A8DA; plan 109i-41a-1b-2)
 	end

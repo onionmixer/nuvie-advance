@@ -1839,8 +1839,9 @@ static int nscript_actor_u6_restore_word(lua_State *L)
 
 // [U6 orig] 0x2C20F. show is the explicit ds:1968 input; normal damage uses true.
 /***
-[U6 orig] plan 109i-42 §156: 0x1D15C's name of an actor record - a party member's (status 0x80) name, otherwise the look
-text of its word: the saved word (ds:8C30) when it sleeps or is dead (status & 0x14), else the current one. No article.
+[U6 orig] plan 109i-42 §156 / §157: 0x1D15C's name of an actor record (U6Actor::u6_name) - a party member's (status
+0x80) roster name, dead or alive, otherwise the look text of its word: the saved word (ds:8C30) when it sleeps or is
+dead (status & 0x14), else the current one. No article.
 @function Actor.u6_name
 @tparam Actor actor
 @treturn string
@@ -1848,18 +1849,9 @@ text of its word: the saved word (ds:8C30) when it sleeps or is dead (status & 0
 static int nscript_actor_u6_name(lua_State *L)
 {
    Actor *actor = nscript_get_actor_from_args(L);
-   if(actor == NULL)
+   if(actor == NULL || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
       return 0;
-   uint8 st = actor->u6_status_byte();
-   if(st & 0x80)
-   {
-      lua_pushstring(L, actor->get_name());
-      return 1;
-   }
-   int w = (st & 0x14) ? actor->get_u6_saved_word() : ((actor->get_obj_n() & 0x3FF) | ((actor->get_frame_n() & 0x3F) << 10));
-   Game *g = Game::get_game();
-   uint16 tile = g->get_obj_manager()->get_obj_tile_num(w & 0x3FF) + (w >> 10);
-   lua_pushstring(L, g->get_tile_manager()->u6_look_text(tile, MsgScroll::u6_plural));
+   lua_pushstring(L, static_cast<U6Actor *>(actor)->u6_name().c_str());
    return 1;
 }
 

@@ -3854,6 +3854,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(a<0 || a>255) return luaL_error(L,"bad raw actor status fixture");
         g->get_actor_manager()->get_actor(a)->u6_set_status_byte(luaL_checkinteger(L,3));
     }
+    else if(!strcmp(op,"saved-word")) // plan 109i-42 §157: raw saved word ds:8C30 fixture (Actor.u6_name's sleep/death branch)
+    {
+        int a=luaL_checkinteger(L,2);
+        if(a<0 || a>255) return luaL_error(L,"bad raw saved word fixture");
+        g->get_actor_manager()->get_actor(a)->u6_set_saved_word((uint16)luaL_checkinteger(L,3));
+    }
     else if(!strcmp(op,"sound")) sound_ok=b->effect_sound();
     else if(!strcmp(op,"sound-depth") || !strcmp(op,"sound-txn"))
     {
