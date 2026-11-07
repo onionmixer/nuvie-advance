@@ -1985,7 +1985,16 @@ static int nscript_actor_inv_ready_obj(lua_State *L)
 
    obj = *s_obj;
 
-   actor->add_readied_object(obj);
+   bool ok = actor->add_readied_object(obj);
+   // [U6 orig] plan 109i-42 §155: the original's records are readied (0x18) without a slot test (0x3600E); U6 keeps a
+   // directly held object it cannot slot readied without a slot, and the slots follow 0x1DA30 (§153)
+   if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+   {
+      if(!ok && obj->is_in_inventory() && !obj->is_in_container() && obj->get_actor_holding_obj() == actor)
+         obj->readied();
+      if(actor->has_slotless_readied())
+         actor->rebuild_readied_slots();
+   }
 
    return 0;
 }

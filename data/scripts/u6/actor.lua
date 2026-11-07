@@ -692,7 +692,9 @@ function actor_init(actor, alignment, from_egg)
          Obj.moveToCont(obj, made[it.parent])
       else
          Actor.inv_add_obj(actor, obj)
-         if it.obj_n ~= 0x150 and it.flags == 0x39 then -- weapons and armour are created readied
+         -- [U6 orig] 0x3600E creates weapons / armour (0x39) and spell charges (0x38 | 2) readied (0x18); nuvie keeps the
+         -- [U6 orig] ones without a slot readied too (plan 109i-42 §155 / §153)
+         if bit32.band(it.flags, 0x18) == 0x18 then
             Actor.inv_ready_obj(actor, obj)
          end
       end
@@ -1758,23 +1760,26 @@ function actor_get_weapon(attacker, foe)
    
    if foe == nil then return nil end
    
-   local in_party = attacker.in_party
-   local range = Actor.get_range(attacker, foe.x, foe.y)
-   --dgb("range = "..range.."\n")
+   -- [U6 orig] plan 109i-42 §155: 0x2DC33(foe, attacker) - the distance 0x2DBDE is ds:196C of the raw coordinate
+   -- [U6 orig] differences (no map seam wrap); the attacker's readied direct records in chain order, party or not: a
+   -- [U6 orig] spellbook 0x39 / charge 0x150 is taken at once when 0x3B8F9(3,0) == 0, then ds:2C69 (storm) == 0, then
+   -- [U6 orig] 0x3B8F9(quality,0) < 16; otherwise (that object too) the strictly higher 0x2C0D4 damage (the weapon table
+   -- [U6 orig] for a record >= 0x100; best starts at 0) whose range 0x2BA04 reaches; else the attacker (bare hands)
+   local range = get_combat_range(math.abs(foe.x - attacker.x), math.abs(foe.y - attacker.y))
    local max_dmg = 0
    local obj, weapon
    
    for obj in actor_inventory(attacker) do
-      if obj.obj_n == 336 and timer_get(TIMER_STORM) == 0 and math.random(0,3) == 0 and math.random(0, obj.quality) < 16 then --charge (spell)
-         --dgb("magic object quality = "..obj.quality.."\n");
-         return obj
-      else
-         if in_party == false or obj.readied == true then
-            local dmg = get_weapon_dmg(obj.obj_n)  
-            if dmg ~= nil and dmg > max_dmg and get_weapon_range(obj.obj_n) >= range then
-               max_dmg = dmg
-               weapon = obj
-            end
+      if obj.readied == true then
+         local obj_n = obj.obj_n
+         if (obj_n == 0x39 or obj_n == 0x150) and math.random(0,3) == 0 and timer_get(TIMER_STORM) == 0
+            and math.random(0, obj.quality) < 16 then
+            return obj
+         end
+         local dmg = weapon_dmg_tbl[obj_n]
+         if dmg ~= nil and dmg > max_dmg and get_weapon_range(obj_n) >= range then
+            max_dmg = dmg
+            weapon = obj
          end
       end
    end
