@@ -1,8 +1,10 @@
 local caster = magic_get_caster()
 local actor = select_actor_with_projectile(0x17f, caster)
 
-if actor == nil then return end
+-- plan 109i-42 §156: these returns are nuvie's own (no target / god mode): the NPC branch prints no result for them
+if actor == nil then _G.g_u6_spell_result = 1 return end
 if is_god_mode_enabled() and actor.in_party then
+	_G.g_u6_spell_result = 1
 	return
 end
 print("\n")

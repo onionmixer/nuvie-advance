@@ -1,3 +1,15 @@
+-- [U6 orig] plan 109i-42 §156: ds:04A5, the switch of the scroll output routines (0x1753A / 0x17A13 / 0x17C83 print
+-- [U6 orig] nothing while it is 0). An NPC's spell attack turns it off around the spell routine (0x2D501 / 0x2D522) and the
+-- [U6 orig] hit routine 0x2C2E5 turns it on for its own body (save / 1 / restore). Only Lua print is gated here: prompts,
+-- [U6 orig] input and the engine's own scroll text are not (recorded boundary).
+U6_SCROLL_OUTPUT = 1
+if U6_RAW_PRINT == nil then U6_RAW_PRINT = print end
+function print(...)
+   if U6_SCROLL_OUTPUT == 0 then return end
+   return U6_RAW_PRINT(...)
+end
+g_u6_spell_result = 0 -- [U6 orig] ds:EBB2: 0x223BC's spell result (0xFE a new charm, 1 resisted)
+
 io.stderr:write("actor.lua get here\n")
 
 
@@ -1019,7 +1031,7 @@ function actor_take_hit(attacker, defender, max_dmg)
    end
 end
 
-function actor_hit(defender, max_dmg, attacker, no_hit_anim)
+local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 	
 	local defender_obj_n = defender.obj_n
 	local exp_gained = 0
@@ -1128,6 +1140,16 @@ function actor_hit(defender, max_dmg, attacker, no_hit_anim)
 	end
 	
 	return exp_gained, true
+end
+
+-- [U6 orig] plan 109i-42 §156: 0x2C2E5 saves ds:04A5, sets 1 for its body and restores it (0x2C313-0x2C319, 0x2C8AE-0x2C8B1)
+function actor_hit(defender, max_dmg, attacker, no_hit_anim)
+   local old = U6_SCROLL_OUTPUT
+   U6_SCROLL_OUTPUT = 1
+   local r = table.pack(pcall(actor_hit_body, defender, max_dmg, attacker, no_hit_anim))
+   U6_SCROLL_OUTPUT = old
+   if not r[1] then error(r[2], 0) end
+   return table.unpack(r, 2, r.n)
 end
 
 function actor_hit_msg(actor)
@@ -1466,14 +1488,22 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
          attacker.magic = attacker.magic - circle
       end
       
-      local spell_retcode = 0
-
-      magic_cast_spell(weapon_quality, attacker, {x = target_x, y = target_y, z = target_z})
+      -- [U6 orig] plan 109i-42 §156: 0x2D501 ds:04A5 = 0, the spell routine 0x25495(1, quality), 0x2D522 ds:04A5 = 1 (set,
+      -- [U6 orig] not restored); then "%s is charmed.\n" (ds:1BD7) for 'P' when EBB2 == 0xFE, "%s is paralyzed.\n" (ds:1BE7)
+      -- [U6 orig] for 'E' when EBB2 == 0 - the target's 0x1D15C name, no capital or article
+      g_u6_spell_result = 0
+      U6_SCROLL_OUTPUT = 0
+      local ok, cast = pcall(magic_cast_spell, weapon_quality, attacker, {x = target_x, y = target_y, z = target_z})
+      U6_SCROLL_OUTPUT = 1
+      if not ok then error(cast, 0) end
+      if cast == false then return false end -- refused / replaced effects (magic_cast_spell)
       
-      if weapon_quality == 0x50 and spell_retcode == 0xfe then
-         print("`"..foe.name .. " is charmed.\n")
-      elseif weapon_quality == 0x45 and spell_retcode == 0 then
-         print("`"..foe.name .. " is paralyzed.\n")
+      if foe ~= nil and foe.luatype == "actor" then
+         if weapon_quality == 0x50 and g_u6_spell_result == 0xfe then
+            print(Actor.u6_name(foe) .. " is charmed.\n")
+         elseif weapon_quality == 0x45 and g_u6_spell_result == 0 then
+            print(Actor.u6_name(foe) .. " is paralyzed.\n")
+         end
       end
       
       return
@@ -3933,7 +3963,7 @@ function spell_take_fire_dmg(attacker, foe, numeric_word)
 end
 
 function spell_charm_actor(attacker, foe)
-	if actor_int_check(foe, attacker) == true then return false end
+	if actor_int_check(foe, attacker) == true then g_u6_spell_result = 1 return false end -- [U6 orig] 0x21DFC
 	
 	if foe.charmed == true then
 		actor_remove_charm(foe)
@@ -3947,6 +3977,7 @@ function spell_charm_actor(attacker, foe)
 		Actor.u6_set_worktype(foe, WT_ASSAULT)
 		if not Actor.u6_hit(foe) then return false end
 		print("\n"..foe.name.." is charmed.\n")
+		g_u6_spell_result = 0xfe -- [U6 orig] 0x21DE6
 		-- [U6 orig] no hand-over (0x2A8DA; plan 109i-41a-1b-2)
 	end
 	

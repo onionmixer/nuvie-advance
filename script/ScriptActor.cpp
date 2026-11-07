@@ -149,6 +149,7 @@ static int nscript_actor_u6_dies(lua_State *L);
 static int nscript_actor_u6_dismount(lua_State *L);
 static int nscript_actor_u6_restore_word(lua_State *L);
 static int nscript_actor_u6_hit(lua_State *L);
+static int nscript_actor_u6_name(lua_State *L);
 static int nscript_actor_u6_sleep(lua_State *L);
 static int nscript_actor_u6_set_worktype(lua_State *L);
 static int nscript_actor_u6_resurrect_party(lua_State *L);
@@ -203,6 +204,7 @@ static const struct luaL_Reg nscript_actorlib_f[] =
    { "u6_dismount", nscript_actor_u6_dismount },
    { "u6_restore_word", nscript_actor_u6_restore_word },
    { "u6_hit", nscript_actor_u6_hit },
+   { "u6_name", nscript_actor_u6_name },
    { "u6_sleep", nscript_actor_u6_sleep },
    { "u6_set_worktype", nscript_actor_u6_set_worktype },
    { "u6_resurrect_party", nscript_actor_u6_resurrect_party },
@@ -1836,6 +1838,31 @@ static int nscript_actor_u6_restore_word(lua_State *L)
 }
 
 // [U6 orig] 0x2C20F. show is the explicit ds:1968 input; normal damage uses true.
+/***
+[U6 orig] plan 109i-42 §156: 0x1D15C's name of an actor record - a party member's (status 0x80) name, otherwise the look
+text of its word: the saved word (ds:8C30) when it sleeps or is dead (status & 0x14), else the current one. No article.
+@function Actor.u6_name
+@tparam Actor actor
+@treturn string
+ */
+static int nscript_actor_u6_name(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   if(actor == NULL)
+      return 0;
+   uint8 st = actor->u6_status_byte();
+   if(st & 0x80)
+   {
+      lua_pushstring(L, actor->get_name());
+      return 1;
+   }
+   int w = (st & 0x14) ? actor->get_u6_saved_word() : ((actor->get_obj_n() & 0x3FF) | ((actor->get_frame_n() & 0x3F) << 10));
+   Game *g = Game::get_game();
+   uint16 tile = g->get_obj_manager()->get_obj_tile_num(w & 0x3FF) + (w >> 10);
+   lua_pushstring(L, g->get_tile_manager()->u6_look_text(tile, MsgScroll::u6_plural));
+   return 1;
+}
+
 static int nscript_actor_u6_hit(lua_State *L)
 {
    Actor *actor = nscript_get_actor_from_args(L);
