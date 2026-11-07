@@ -7826,18 +7826,32 @@ int U6ObjListBridge::orb_gate(Obj *orb, int x, int y)
  * sound), false -> 0x1AC65 deletes it ("Not possible"). A trial copy first, as orb_gate. */
 int U6ObjListBridge::spell_field(int type, int x, int y, int z, Obj **made)
 {
+    return spell_place(type, false, x, y, z, made, "field");
+}
+
+/* [U6 orig] Reappear's 0x234B2 (plan 109i-42 §177): 0x1A80C(1, word >> 10, word & 0x3FF, flags 0) at the target, 0x2F82E
+ * (the take bit) and 0x25D7F(y, x, it): true -> made, false -> 0x1AC65 deletes it (the caller keeps ds:2C6C) */
+int U6ObjListBridge::spell_reappear(int word, int x, int y, int z, Obj **made)
+{
+    return spell_place(word & 0xFFFF, true, x, y, z, made, "reappear");
+}
+
+// 0x1A80C at (x, y, z) with the word, 0x2F82E when take, then 0x25D7F: 1 made, 0 refused (deleted), -1 inactive / stopped
+int U6ObjListBridge::spell_place(int word, bool take, int x, int y, int z, Obj **made, const char *what)
+{
     *made = NULL;
+    char b[160];
     if(!shadow) return -1;
-    if(cmd_on || !txns.empty()) { stop("field: inside another operation"); return -1; }
+    if(cmd_on || !txns.empty()) { snprintf(b, sizeof(b), "%s: inside another operation", what); stop(b); return -1; }
     Game *game = Game::get_game();
     Actor *actor = game->get_player()->get_actor();
     int A = actor->get_actor_num();
     if(A == 0 || (m->flags[A]&0x18))
-        { stop("field: contained selected actor"); return -1; }
+        { snprintf(b, sizeof(b), "%s: contained selected actor", what); stop(b); return -1; }
     sync_payload(); verify();
     if(!shadow) return -1;
     if(m->level != z || !square_loaded(x, y, z))
-        { stop("field: layer differs / the square is not loaded"); return -1; }
+        { snprintf(b, sizeof(b), "%s: layer differs / the square is not loaded", what); stop(b); return -1; }
     struct FieldCB { U6ObjListBridge *b; int leader; uint8 status[256], mf[256]; bool fail; } cb;
     cb.b = this; cb.leader = A; cb.fail = false;
     for(int i = 0; i < 256; ++i)
@@ -7847,17 +7861,19 @@ int U6ObjListBridge::spell_field(int type, int x, int y, int z, Obj **made)
         cb.mf[i] = a ? a->get_movement_flags() : 0;
     }
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
-    int tr = t->create_on_map(z, y, x, 1, 0, type);
+    int tr = t->create_on_map(z, y, x, 1, 0, word);
+    if(tr >= 0 && take) t->mark_ok(tr);
     bool tok = tr >= 0 && object_can_move(*t, tr, x, y, A, cb.status, cb.mf, &cb.fail);
     if(tr >= 0 && !tok && !cb.fail && !t->del(tr)) cb.fail = true;
     const char *why = NULL;
-    if(tr < 0) why = "field: no free record (0x1A80C's negative record)";
-    else if(cb.fail) why = "field: unknown placement globals / boundary / unloaded square";
-    else if(t->pred_fail || t->ub_events || t->uninit || t->hang) why = "field: undefined creation / deletion";
-    else if(tok && rec_obj[tr]) why = "field: allocator record already bound";
+    if(tr < 0) why = "no free record (0x1A80C's negative record)";
+    else if(cb.fail) why = "unknown placement globals / boundary / unloaded square";
+    else if(t->pred_fail || t->ub_events || t->uninit || t->hang) why = "undefined creation / deletion";
+    else if(tok && rec_obj[tr]) why = "allocator record already bound";
     delete t;
-    if(why) { stop(why); return -1; }
-    int r = m->create_on_map(z, y, x, 1, 0, type);
+    if(why) { snprintf(b, sizeof(b), "%s: %s", what, why); stop(b); return -1; }
+    int r = m->create_on_map(z, y, x, 1, 0, word);
+    if(take) m->mark_ok(r);
     cb.fail = false;
     bool ok = object_can_move(*m, r, x, y, A, cb.status, cb.mf, &cb.fail);
     std::vector<U6Combat::Act> acts;
@@ -7867,12 +7883,33 @@ int U6ObjListBridge::spell_field(int type, int x, int y, int z, Obj **made)
         acts.push_back(a);
     }
     else if(!m->del(r))
-        { stop("field: the original would hang deleting the field record"); return -1; }
-    attack_apply(acts, "field");            // the failed creation leaves only an unbound D event: an empty list consumes it
+        { snprintf(b, sizeof(b), "%s: the original would hang deleting the new record", what); stop(b); return -1; }
+    attack_apply(acts, what);               // the failed creation leaves only an unbound D event: an empty list consumes it
     if(!shadow) return -1;
     if(ok)
         *made = rec_obj[r];
     return ok ? 1 : 0;
+}
+
+/* [U6 orig] Vanish's 0x225D6 (plan 109i-42 §177), after the caller's flag test and ds:2C6C: 0x1AC65(r) - each direct
+ * child moved to the square in chain order, then the record freed - as the object damage deletion (the same checks
+ * and act list, U6ObjectDamage::erase). 1 deleted, -1 inactive / stopped. */
+int U6ObjListBridge::spell_vanish(Obj *o)
+{
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("vanish: inside another operation"); return -1; }
+    sync_payload(); verify();
+    if(!shadow) return -1;
+    int r = obj_record(o);
+    if(r < 0x100 || u6_objw(o) != m->objw[r] || (m->flags[r]&0x18) || !o->is_on_map())
+        { stop("vanish: the target is not a bound map object of the same word"); return -1; }
+    bool deleted = false;
+    if(!object_damage_delete(o, &deleted) || !shadow)
+        return -1;
+    object_damage_end();
+    if(!shadow) return -1;
+    if(!deleted) { stop("vanish: 0x1AC65 kept the record"); return -1; }
+    return 1;
 }
 
 /* [U6 orig] Web's 0x246AC after the path 0x38BAE (plan 109i-42 §176): x = centre -1..+1 (outer), y = -1..+1 (inner):

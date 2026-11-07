@@ -371,12 +371,9 @@ function load_game()
 	objlist_seek(OBJLIST_OFFSET_VANISH_OBJ)
 	local tmp_obj_dat = objlist_read2()
 
-	local obj_n = tmp_obj_dat
-	local frame_n = 0
-	if tmp_obj_dat > 1023 then
-		frame_n = tmp_obj_dat - 1023
-		obj_n = tmp_obj_dat - frame_n
-	end
+	-- [U6 orig] ds:2C6C (OBJLIST 0x1C13) is the whole object word: type | frame << 10 (plan 109i-42 §177)
+	local obj_n = tmp_obj_dat % 1024
+	local frame_n = math.floor(tmp_obj_dat / 1024)
 	
 	g_vanish_obj.obj_n = obj_n
 	g_vanish_obj.frame_n = frame_n
@@ -416,12 +413,8 @@ end
 function save_game()
 	objlist_seek(OBJLIST_OFFSET_VANISH_OBJ)
 	
-	local tmp_obj_dat = g_vanish_obj.obj_n
-	local frame_n = g_vanish_obj.frame_n
-
-	if frame_n > 0 then
-		tmp_obj_dat = tmp_obj_dat + (frame_n + 1023)
-	end
+	-- [U6 orig] the whole object word, as 0x225D6 stores it in ds:2C6C (plan 109i-42 §177)
+	local tmp_obj_dat = g_vanish_obj.obj_n + g_vanish_obj.frame_n * 1024
 
 	objlist_write2(tmp_obj_dat)
 	

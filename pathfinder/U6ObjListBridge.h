@@ -470,6 +470,9 @@ public:
     int orb_gate(Obj *orb, int x, int y); // 110d-6: 0 Failed, 1 made; -1 inactive / refused before mutation
     int spell_field(int type, int x, int y, int z, Obj **made); // 109i-42 §174: 0x2386F's field - 0 Not possible, 1 made, -1 inactive / refused
     int spell_web(int cx, int cy, int z, int *count);            // 109i-42 §176: 0x246AC's nine webs - 1 done (count made), -1 inactive / refused
+    int spell_reappear(int word, int x, int y, int z, Obj **made); // 109i-42 §177: 0x234B2 - 1 made, 0 refused (No effect), -1 inactive
+    int spell_vanish(Obj *o);                                    // 109i-42 §177: 0x225D6's 0x1AC65 with its spill - 1 deleted, -1 inactive / stopped
+    int spell_place(int word, bool take, int x, int y, int z, Obj **made, const char *what);
     int crank_find(Obj *crank, Obj **bridge); // 110d-7: first quality match; 0 absent, 1 found, -1 refused
     int drawbridge_toggle(Obj *bridge); // original result0..4, -1 refused before object-list mutation
     bool horn_prepare(int cx, int cy, int z); // 110d-8: explicit command centre, then support checks / outer operation

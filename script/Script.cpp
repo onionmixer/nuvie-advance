@@ -178,6 +178,8 @@ static int nscript_u6_telekinesis_move(lua_State *L);
 static int nscript_u6_obj_type_weight(lua_State *L);
 static int nscript_u6_spell_field(lua_State *L);
 static int nscript_u6_spell_web(lua_State *L);
+static int nscript_u6_spell_vanish(lua_State *L);
+static int nscript_u6_spell_reappear(lua_State *L);
 static int nscript_u6_create_food(lua_State *L);
 static int nscript_obj_movetoinv(lua_State *L);
 static int nscript_obj_movetocont(lua_State *L);
@@ -1200,6 +1202,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_spell_web);
    lua_setglobal(L, "u6_spell_web");
+
+   lua_pushcfunction(L, nscript_u6_spell_vanish);
+   lua_setglobal(L, "u6_spell_vanish");
+
+   lua_pushcfunction(L, nscript_u6_spell_reappear);
+   lua_setglobal(L, "u6_spell_reappear");
 
    lua_pushcfunction(L, nscript_u6_create_food);
    lua_setglobal(L, "u6_create_food");
@@ -2817,6 +2825,31 @@ static int nscript_u6_spell_web(lua_State *L)
    lua_pushinteger(L, r);
    lua_pushinteger(L, count);
    return 2;
+}
+
+/* u6_spell_vanish(obj): Vanish's deletion through the shadow model (plan 109i-42 §177, U6ObjListBridge::spell_vanish) -
+ * the contents spilled onto the square as the original 0x1AC65: 1, or -1 (no active shadow / refused: the caller's path) */
+static int nscript_u6_spell_vanish(lua_State *L)
+{
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
+   Obj *obj = nscript_get_obj_from_args(L, 1);
+   if(obj == NULL) return 0;
+   lua_pushinteger(L, U6ObjListBridge::get()->spell_vanish(obj));
+   return 1;
+}
+
+/* u6_spell_reappear(obj_n, frame_n, x, y, z): Reappear's object through the shadow model (plan 109i-42 §177,
+ * U6ObjListBridge::spell_reappear): 1 and the object, 0 (No effect: deleted again), or -1 (no active shadow) */
+static int nscript_u6_spell_reappear(lua_State *L)
+{
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
+   int obj_n = (int)luaL_checkinteger(L, 1), frame_n = (int)luaL_checkinteger(L, 2);
+   int x = (int)luaL_checkinteger(L, 3), y = (int)luaL_checkinteger(L, 4), z = (int)luaL_checkinteger(L, 5);
+   Obj *made = NULL;
+   int r = U6ObjListBridge::get()->spell_reappear((obj_n & 0x3FF) | (frame_n << 10), x, y, z, &made);
+   lua_pushinteger(L, r);
+   if(made) { nscript_obj_new(L, made); return 2; }
+   return 1;
 }
 
 /* u6_obj_type_weight(obj_n): the raw weight byte of a type (tileflag + 0x1000, the original ds:B417; plan 109i-42 §173) */
