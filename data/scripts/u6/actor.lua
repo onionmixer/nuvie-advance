@@ -3951,13 +3951,16 @@ function spell_put_actor_to_sleep(attacker, foe)
    return 2
 end
 
+-- [U6 orig] 0x21BF2 (Poison, Poison Wind; plan 109i-42 §163): immune only by the current type's flag (seg 2CEA:0242 & 4,
+-- [U6 orig] 0x21C13 = actor_tbl[19]); an unknown type - a sleeper's body 0x153 - reads 2CEA:0240 = 0x6000, not immune.
+-- [U6 orig] Then the resistance 0x212F2, status |= 8 (0x21C2D) and 0x2C20F (0x21C33: flash, hit flag, a sleeper woken).
 function spell_poison_actor(attacker, foe)
 	local actor_base = actor_tbl[foe.obj_n]
-	if actor_base == nil or actor_base[19] == 1 or foe.actor_num == 0 then return 2 end --immune to poison
+	if actor_base ~= nil and actor_base[19] == 1 then return 2 end --immune to poison
 	
 	if math.floor((math.floor(actor_str_adj(foe) / 2) + 0x1e - actor_int_adj(attacker)) / 2) <= math.random(1, 0x1e) then
 		foe.poisoned = true
-		hit_anim(foe.x, foe.y)
+		if not Actor.u6_hit(foe) then return false end
 		return -1
 	end
 	

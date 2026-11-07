@@ -413,7 +413,7 @@ function magic_wind_spell(spell_num, tile_num)
 				if spell_take_fire_dmg(caster, v) == false then return false end
 				
 			elseif spell_num == 87 then --poison wind
-				spell_poison_actor(caster, v)
+				if spell_poison_actor(caster, v) == false then return false end -- a refused 0x2C20F stops (plan 109i-42 §163)
 				
 			elseif spell_num == 98 then --energy wind
 				local exp = actor_hit(v, math.random(1, 0x1e))
