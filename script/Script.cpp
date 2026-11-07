@@ -1545,6 +1545,16 @@ bool Script::call_actor_wound_msg(Actor *actor)
    return call_function("actor_wound_msg", 1, 0);
 }
 
+bool Script::call_wing_strike_hit(Actor *actor)
+{
+   lua_getglobal(L, "u6_wing_strike_hit");
+   nscript_new_actor_var(L, actor->get_actor_num());
+   if(!call_function("u6_wing_strike_hit", 1, 1)) return false;
+   bool ok = !lua_isboolean(L,-1) || lua_toboolean(L,-1) != 0;
+   lua_pop(L,1);
+   return ok;
+}
+
 bool Script::call_actor_hit(Actor *actor, uint8 dmg, bool display_hit_msg)
 {
    lua_getglobal(L, "actor_hit");

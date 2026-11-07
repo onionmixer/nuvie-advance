@@ -2343,9 +2343,13 @@ bool U6UseCode::use_crystal_ball(Obj *obj, UseCodeEvent ev)
     	actor = items.actor_ref;
     	if(NUVIE_RAND()%30 < (45 - actor->get_intelligence()) / 2) //use crystal ball saving roll.
     	{
-    		game->get_script()->call_actor_hit(actor, (NUVIE_RAND()%10)+1, SCRIPT_DISPLAY_HIT_MSG);
-    		scroll->display_string("\n");
-    		scroll->display_prompt();
+    		// [U6 orig] 0x34FF6-0x35012 (plan 109i-42 §161): rand(1, 10), the hit, '\n', the wound text, then the command ends
+    		if(game->get_script()->call_actor_hit(actor, (NUVIE_RAND()%10)+1))
+    		{
+    			scroll->display_string("\n");
+    			if(game->get_script()->call_actor_wound_msg(actor))
+    				scroll->display_prompt();
+    		}
     		return false;
     	}
 

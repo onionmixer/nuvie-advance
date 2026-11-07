@@ -1194,6 +1194,20 @@ function actor_wound_msg(actor, lead)
 	end
 end
 
+-- [U6 orig] Wing Strike 0x2502C, the dragon on the target's square (plan 109i-42 §161): rand(1, 0x14) 0x252A7, HIT
+-- 0x252AD, the EXP to the selected actor ds:3533[ds:2C54] 0x252C6, the wound text 0x252CC; no newline, no yell.
+-- Called by WingStrikeEffect at its hit; false when the hit was refused (nothing after it).
+function u6_wing_strike_hit(actor)
+	local exp, hit_ok = actor_hit(actor, math.random(1, 0x14))
+	if hit_ok == false then return false end
+	if exp ~= 0 then
+		local p = Actor.get_player_actor()
+		p.exp = p.exp + exp
+	end
+	actor_wound_msg(actor)
+	return true
+end
+
 -- nuvie's callers print a newline with the wound text (the spell / use callers are not audited per 0x2C97F caller yet;
 -- combat 0x2CD10 and the skiff hit 0x2C2E5 print none and call actor_wound_msg: plan 109i-42 §158 / §159)
 function actor_hit_msg(actor)
@@ -4064,8 +4078,8 @@ function u6_trap_effect(actor, x, y)
 		print("Acid!\n")
 		local _, hit_ok = actor_hit(actor, random(1, 0x14))
 		if hit_ok == false then return false end
-		print("\n")
-		actor_hit_msg(actor)
+		print("\n") -- [U6 orig] 0x31FCB putchar('\n'), 0x31FD1 the wound text (plan 109i-42 §161)
+		actor_wound_msg(actor)
 	elseif effect_type == 1 then
 		print("Poison!\n")
 		actor.poisoned = true
@@ -4077,8 +4091,8 @@ function u6_trap_effect(actor, x, y)
 			if v.luatype == "actor" then
 				local _, hit_ok = actor_hit(v, random(1, 0x14))
 				if hit_ok == false then return false end
-				print("\n")
-				actor_hit_msg(v)
+				print("\n") -- [U6 orig] 0x32038 putchar('\n'), 0x32043 the wound text (plan 109i-42 §161)
+				actor_wound_msg(v)
 			end
 		end
 	else

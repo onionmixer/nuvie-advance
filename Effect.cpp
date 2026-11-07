@@ -2724,7 +2724,10 @@ uint16 WingStrikeEffect::callback(uint16 msg, CallBack *caller, void *data)
 	{
 		case MESG_ANIM_HIT :
 			DEBUG(0,LEVEL_DEBUGGING,"hit target!\n");
-			if(!Game::get_game()->get_script()->call_actor_hit(actor, (NUVIE_RAND()%20)+1)
+			// [U6 orig] 0x252A7-0x252CC (plan 109i-42 §161): rand(1, 0x14), the hit, the EXP to the selected actor and the
+			// wound text, in Lua u6_wing_strike_hit
+			if(!(game->get_game_type()==NUVIE_GAME_U6 ? Game::get_game()->get_script()->call_wing_strike_hit(actor)
+                                                     : Game::get_game()->get_script()->call_actor_hit(actor, (NUVIE_RAND()%20)+1))
                && game->get_game_type()==NUVIE_GAME_U6)
             { U6ObjListBridge::get()->effects_note_refused(); cancel_wait(); }
 			break;
