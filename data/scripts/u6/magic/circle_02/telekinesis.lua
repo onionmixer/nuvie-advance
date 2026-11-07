@@ -4,10 +4,11 @@ item = select_actor_or_obj_with_projectile(0x17f)
 if item == nil then return end
 
 if item.luatype == "obj" then
-	fade_obj_blue(item)
+	-- [U6 orig] 0x23F84-0x23FD1 (plan 109i-42 §171): crank / lever and the weight test come before the object's fade
 	if item.obj_n == 0x120 or item.obj_n == 0x10c then --crank, lever
 		Obj.use(item)
 	elseif item.weight >= 0.01 then
+		fade_obj_blue(item)
 		-- [U6 orig] 0x24000: the direction's map presses count from the object (ds:04CA/04CB, plan 49); a direction
 		-- prints "<Dir>\n" (ds:14B6), anything else "nowhere\n" (ds:15F5) and nothing moves
 		direction_set_reference(item.x, item.y)
