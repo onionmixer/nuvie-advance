@@ -4795,6 +4795,12 @@ bool U6UseCode::magic_ring(Obj *obj, UseCodeEvent ev)
 bool U6UseCode::storm_cloak(Obj *obj, UseCodeEvent ev)
 {
     Actor *actor = obj->get_actor_holding_obj();
+    // [U6 orig] plan 109i-42 §202: the unready effect 0x1E937 (ds:2C69 = 0, the fade 0x37940) runs only from the commands
+    // Unready 0x1E988 / throw 0x24235 / Drop 0x30B6A / Move 0x3151B; the death 0x2C2E5 -> 0x2B5A4 -> 0x1AFFA moves the
+    // cloak into the corpse and leaves the storm timer (0x13305 counts it down by the minutes). The holder is dead then
+    // (u6_dies / die set it before the move): no effect
+    if(actor && !actor->is_alive())
+        return true;
     if(!actor)
         actor = player->get_actor();
     if(actor->inventory_get_readied_object(ACTOR_BODY) != NULL
