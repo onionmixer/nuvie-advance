@@ -5573,6 +5573,7 @@ static int nscript_u6_selftest_new_action(lua_State *L)
  *                the key's Event path (Magic::callback passes DO_ACTION -> endAction -> doAction), as Event::target_spell
  *  "cancel"      SpellView::cancel_spell's Cast branch (or the look / event-mode branches)
  *  "press", key  (§187) up / down / left / right / home / end / kp7 / kp3 / return through SpellView::KeyDown -> "pass" / "yum"
+ *  "key", k      (§188) a-z / backspace / return / space as SDL delivers it (GUI first, then Event) -> "pass" / "yum"
  *  "page"        (§187) SpellView::u6_selftest_page() (nil when the view is not current); "click", row; "button", 0 / 1;
  *                "wheel", step
  * Returns the mode name after the command as the last value. */
@@ -5635,6 +5636,25 @@ static int nscript_u6_selftest_spell_view(lua_State *L)
 		GUI_status s = view->KeyDown(ks);
 		if(s == GUI_PASS && k == "return")   // Cast: the key reaches Event (Magic::callback passes DO_ACTION -> doAction)
 			event->target_spell();
+		lua_pushstring(L, s == GUI_PASS ? "pass" : "yum");
+		n = 1;
+	}
+	else if(cmd == "key")     // plan 109i-42 §188: a key as SDL delivers it: GUI::HandleEvent, then (GUI_PASS) Event::handleEvent
+	{
+		std::string k = luaL_checkstring(L, 2);
+		SDL_Event ev;
+		memset(&ev, 0, sizeof(ev));
+		ev.type = SDL_KEYDOWN;
+		ev.key.state = SDL_PRESSED;
+		ev.key.keysym.mod = KMOD_NONE;
+		if(k.size() == 1 && k[0] >= 'a' && k[0] <= 'z') { ev.key.keysym.sym = (SDL_Keycode)k[0]; ev.key.keysym.scancode = (SDL_Scancode)(SDL_SCANCODE_A + (k[0] - 'a')); }
+		else if(k == "backspace") { ev.key.keysym.sym = SDLK_BACKSPACE; ev.key.keysym.scancode = SDL_SCANCODE_BACKSPACE; }
+		else if(k == "return") { ev.key.keysym.sym = SDLK_RETURN; ev.key.keysym.scancode = SDL_SCANCODE_RETURN; }
+		else if(k == "space") { ev.key.keysym.sym = SDLK_SPACE; ev.key.keysym.scancode = SDL_SCANCODE_SPACE; }
+		else return luaL_error(L, "u6_selftest_spell_view: unknown key");
+		GUI_status s = GUI::get_gui()->HandleEvent(&ev);
+		if(s == GUI_PASS)
+			event->handleEvent(&ev);
 		lua_pushstring(L, s == GUI_PASS ? "pass" : "yum");
 		n = 1;
 	}
