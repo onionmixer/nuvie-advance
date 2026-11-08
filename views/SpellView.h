@@ -104,6 +104,8 @@ public:
  virtual std::string u6_selftest_page();
  void u6_selftest_click(int row);
  void u6_selftest_button(int right);
+ GUI_status u6_selftest_cancel() { return cancel_spell(); }           // §189: the production cancellation
+ void u6_selftest_mouse(int x, int y, int button) { MouseDown(area.x + x, area.y + y, button); }
 
  protected:
 

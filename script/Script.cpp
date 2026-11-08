@@ -5571,7 +5571,8 @@ static int nscript_u6_selftest_new_action(lua_State *L)
  *  "move", d     a cursor move (0 up, 1 down, 2 left, 3 right)
  *  "enter"       the view's DO_ACTION_KEY branch (Look: the description, Enchant: select_spell_num); for Cast (GUI_PASS)
  *                the key's Event path (Magic::callback passes DO_ACTION -> endAction -> doAction), as Event::target_spell
- *  "cancel"      SpellView::cancel_spell's Cast branch (or the look / event-mode branches)
+ *  "cancel"      SpellView::cancel_spell (§189: the production function)
+ *  "mouse", x, y, b (§189) SpellView::MouseDown at (x, y) inside the view; "target" (§189) Event's input target
  *  "press", key  (§187) up / down / left / right / home / end / kp7 / kp3 / return through SpellView::KeyDown -> "pass" / "yum"
  *  "key", k      (§188) a-z / backspace / return / space as SDL delivers it (GUI first, then Event) -> "pass" / "yum"
  *  "page"        (§187) SpellView::u6_selftest_page() (nil when the view is not current); "click", row; "button", 0 / 1;
@@ -5651,6 +5652,11 @@ static int nscript_u6_selftest_spell_view(lua_State *L)
 		else if(k == "backspace") { ev.key.keysym.sym = SDLK_BACKSPACE; ev.key.keysym.scancode = SDL_SCANCODE_BACKSPACE; }
 		else if(k == "return") { ev.key.keysym.sym = SDLK_RETURN; ev.key.keysym.scancode = SDL_SCANCODE_RETURN; }
 		else if(k == "space") { ev.key.keysym.sym = SDLK_SPACE; ev.key.keysym.scancode = SDL_SCANCODE_SPACE; }
+		else if(k == "escape") { ev.key.keysym.sym = SDLK_ESCAPE; ev.key.keysym.scancode = SDL_SCANCODE_ESCAPE; }
+		else if(k == "up") { ev.key.keysym.sym = SDLK_UP; ev.key.keysym.scancode = SDL_SCANCODE_UP; }
+		else if(k == "down") { ev.key.keysym.sym = SDLK_DOWN; ev.key.keysym.scancode = SDL_SCANCODE_DOWN; }
+		else if(k == "left") { ev.key.keysym.sym = SDLK_LEFT; ev.key.keysym.scancode = SDL_SCANCODE_LEFT; }
+		else if(k == "right") { ev.key.keysym.sym = SDLK_RIGHT; ev.key.keysym.scancode = SDL_SCANCODE_RIGHT; }
 		else return luaL_error(L, "u6_selftest_spell_view: unknown key");
 		GUI_status s = GUI::get_gui()->HandleEvent(&ev);
 		if(s == GUI_PASS)
@@ -5672,20 +5678,15 @@ static int nscript_u6_selftest_spell_view(lua_State *L)
 		view->u6_selftest_button((int)luaL_checkinteger(L, 2));
 	else if(cmd == "wheel")
 		view->MouseWheel(0, (sint32)luaL_checkinteger(L, 2));
-	else if(cmd == "cancel")
+	else if(cmd == "cancel")   // plan 109i-42 §189: SpellView::cancel_spell itself (it was duplicated here)
+		view->u6_selftest_cancel();
+	else if(cmd == "mouse")    // §189: SpellView::MouseDown at (x, y) inside the view, button 1 left / 3 right
+		view->u6_selftest_mouse((int)luaL_checkinteger(L, 2), (int)luaL_checkinteger(L, 3), (int)luaL_checkinteger(L, 4));
+	else if(cmd == "target")   // §189: Event's input target: "magic", "none" or "other"
 	{
-		if(event->is_looking_at_spellbook())
-			view->close_look();
-		else if(event->get_mode() == KEYINPUT_MODE)
-		{
-			event->set_mode(CAST_MODE);
-			event->cancelAction();
-		}
-		else
-		{
-			event->select_spell_num(-1);
-			view->release_focus();
-		}
+		CallBack *c = event->CallBack::get_target(); // Event::get_target(prompt) hides it
+		lua_pushstring(L, c == NULL ? "none" : c == (CallBack *)g->get_magic() ? "magic" : "other");
+		n = 1;
 	}
 	else
 		return luaL_error(L, "u6_selftest_spell_view: unknown command");
