@@ -5572,6 +5572,9 @@ static int nscript_u6_selftest_new_action(lua_State *L)
  *  "enter"       the view's DO_ACTION_KEY branch (Look: the description, Enchant: select_spell_num); for Cast (GUI_PASS)
  *                the key's Event path (Magic::callback passes DO_ACTION -> endAction -> doAction), as Event::target_spell
  *  "cancel"      SpellView::cancel_spell's Cast branch (or the look / event-mode branches)
+ *  "press", key  (§187) up / down / left / right / home / end / kp7 / kp3 / return through SpellView::KeyDown -> "pass" / "yum"
+ *  "page"        (§187) SpellView::u6_selftest_page() (nil when the view is not current); "click", row; "button", 0 / 1;
+ *                "wheel", step
  * Returns the mode name after the command as the last value. */
 static int nscript_u6_selftest_spell_view(lua_State *L)
 {
@@ -5613,6 +5616,42 @@ static int nscript_u6_selftest_spell_view(lua_State *L)
 		if(view->u6_selftest_action() == GUI_PASS)
 			event->target_spell();
 	}
+	else if(cmd == "press")   // plan 109i-42 §187: a key through SpellView::KeyDown (the focused view first, as the GUI)
+	{
+		std::string k = luaL_checkstring(L, 2);
+		SDL_Keysym ks;
+		memset(&ks, 0, sizeof(ks));
+		ks.mod = KMOD_NONE;
+		if(k == "up") { ks.sym = SDLK_UP; ks.scancode = SDL_SCANCODE_UP; }
+		else if(k == "down") { ks.sym = SDLK_DOWN; ks.scancode = SDL_SCANCODE_DOWN; }
+		else if(k == "left") { ks.sym = SDLK_LEFT; ks.scancode = SDL_SCANCODE_LEFT; }
+		else if(k == "right") { ks.sym = SDLK_RIGHT; ks.scancode = SDL_SCANCODE_RIGHT; }
+		else if(k == "home") { ks.sym = SDLK_HOME; ks.scancode = SDL_SCANCODE_HOME; }
+		else if(k == "end") { ks.sym = SDLK_END; ks.scancode = SDL_SCANCODE_END; }
+		else if(k == "kp7") { ks.sym = SDLK_KP_7; ks.scancode = SDL_SCANCODE_KP_7; }
+		else if(k == "kp3") { ks.sym = SDLK_KP_3; ks.scancode = SDL_SCANCODE_KP_3; }
+		else if(k == "return") { ks.sym = SDLK_RETURN; ks.scancode = SDL_SCANCODE_RETURN; }
+		else return luaL_error(L, "u6_selftest_spell_view: unknown key");
+		GUI_status s = view->KeyDown(ks);
+		if(s == GUI_PASS && k == "return")   // Cast: the key reaches Event (Magic::callback passes DO_ACTION -> doAction)
+			event->target_spell();
+		lua_pushstring(L, s == GUI_PASS ? "pass" : "yum");
+		n = 1;
+	}
+	else if(cmd == "page")
+	{
+		if(view && g->get_view_manager()->get_current_view() == (View *)view)
+			lua_pushstring(L, view->u6_selftest_page().c_str());
+		else
+			lua_pushnil(L);
+		n = 1;
+	}
+	else if(cmd == "click")
+		view->u6_selftest_click((int)luaL_checkinteger(L, 2));
+	else if(cmd == "button")
+		view->u6_selftest_button((int)luaL_checkinteger(L, 2));
+	else if(cmd == "wheel")
+		view->MouseWheel(0, (sint32)luaL_checkinteger(L, 2));
 	else if(cmd == "cancel")
 	{
 		if(event->is_looking_at_spellbook())

@@ -590,6 +590,36 @@ std::string SpellView::u6_selftest_state()
 	return s + b;
 }
 
+std::string SpellView::u6_selftest_page()
+{
+	update_buttons(); // as Display() does each frame
+	sint8 index = get_selected_index();
+	int off = index >= num_spells_per_page ? num_spells_per_page : 0;
+	std::string s = std::string("label ") + circle_num_tbl[level-1] + " rows ";
+	char b[32];
+	int arrow = -1;
+	for(int i = 0; i < num_spells_per_page && off + i < 16 && cur_spells[off+i] != -1; i++)
+	{
+		snprintf(b, sizeof(b), "%s%x", i ? "," : "", cur_spells[off+i]);
+		s += b;
+		if(cur_spells[off+i] == spell_container->quality)
+			arrow = i;
+	}
+	snprintf(b, sizeof(b), " arrow %d left %d right %d", arrow, left_button && left_button->Status() == WIDGET_VISIBLE,
+	         right_button && right_button->Status() == WIDGET_VISIBLE);
+	return s + b;
+}
+
+void SpellView::u6_selftest_click(int row)
+{
+	MouseDown(area.x + 60, area.y + (row + 1) * 8 + 3, SDL_BUTTON_LEFT);
+}
+
+void SpellView::u6_selftest_button(int right)
+{
+	callback(0, right ? (GUI_CallBack *)right_button : (GUI_CallBack *)left_button, NULL);
+}
+
 void SpellView::u6_selftest_move(int dir)
 {
 	if(dir == 0) move_up();

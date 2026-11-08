@@ -86,6 +86,11 @@ public:
  std::string u6_selftest_state();
  void u6_selftest_move(int dir);
  GUI_status u6_selftest_action();
+ // plan 109i-42 §187: the page as drawn "label L rows a,b arrow R left V right V" (+ the original's page state when kept);
+ // a row clicked; a page button (0 left, 1 right); a wheel step
+ virtual std::string u6_selftest_page();
+ void u6_selftest_click(int row);
+ void u6_selftest_button(int right);
 
  protected:
 
