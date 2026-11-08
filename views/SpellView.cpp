@@ -303,9 +303,9 @@ void SpellView::u6_dir_key(int dir)
 /* [U6 orig] the list's Enter (0x16F8A-0x17023 / 0x16855-0x16940): q = EB96's quality (EB98's without it), into both books,
  * 0x213E1 again (the quality-0 init too) and 0x21833, then q - the saved value, not the rebuilt EBB3 - looked for in the 8
  * cells of EBB6: -1 makes 0x259E6 print "nothing" (Enchant: "none", Look: no description). */
-sint16 SpellView::u6_enter()
+sint16 SpellView::u6_enter(sint16 saved)
 {
-	uint8 q = spell_container ? spell_container->quality : (spell_container2 ? spell_container2->quality : 0);
+	uint8 q = saved >= 0 ? (uint8)saved : spell_container ? spell_container->quality : (spell_container2 ? spell_container2->quality : 0);
 	set_cursor(q);
 	Magic::u6_spell_bits(spell_container, spell_container2, u6_bits, true);
 	for(int i = 0; i < 8; i++)

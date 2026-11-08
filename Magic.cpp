@@ -280,8 +280,53 @@ bool Magic::cast()
   // FIXME? original allows random order of syllables, do we want that?
   // easy enough to sort invocations, but would somewhat limit custom spells  
   uint16 index;
+  const bool u6typed = Game::get_game()->get_game_type()==NUVIE_GAME_U6 && cast_buffer_len != 0;
 
-  if(cast_buffer_len != 0)
+  if(u6typed)
+  {
+	  /* [U6 orig] plan 109i-42 §188: the Cast prompt's Enter (0x16855-0x16896) ORs 1 << (letter - 'A') of the typed letters;
+	   * 0x15F18 takes the first spell 0..0x7F of the list's bitmap (ds:EB9A) whose letters (ds:0AF0) give the same mask -
+	   * any order, a letter twice the same; none -> "\nThat spell is not in thy spellbook!\n"; then "\n" (ds:05B4) either way,
+	   * and none ends in 0x259E6's "nothing\n". nuvie compared the invocation in order over all 256 spells. */
+	  uint32 mask = 0;
+	  for(uint8 i = 0; i < cast_buffer_len; i++)
+		  mask |= (uint32)1 << (cast_buffer_str[i] - SDLK_a);
+	  uint16 bits[8];
+	  Magic::u6_spell_bits(spellbook_obj, spellbook2_obj, bits, false);
+	  for(int i = 0; i < 8; i++)
+		  if(Game::get_game()->has_unlimited_casting())
+			  bits[i] = 0x3FF;
+	  sint16 found = -1;
+	  for(int s = 0; s < 0x80 && found < 0; s++)
+	  {
+		  if(!u6_spell_bit(bits, (uint8)s) || spell[s] == NULL)
+			  continue;
+		  uint32 m = 0;
+		  for(const char *c = spell[s]->invocation; *c; c++)
+			  m |= (uint32)1 << (*c - 'a');
+		  if(m == mask)
+			  found = s;
+	  }
+	  if(getenv("U6_OBJLIST_TRACE"))
+		  fprintf(stderr, "U6OBJLIST typed cast: '%s' mask %x spell %d\n", cast_buffer_str, mask, found);
+	  if(found < 0)
+		  event->scroll->display_string("\nThat spell is not in thy spellbook!\n");
+	  event->scroll->display_string("\n");
+	  if(found >= 0)
+	  {
+		  // 0x168E2-0x1694C: q into both books, 0x213E1, 0x21833, q looked for in EBB6 (the classic list; SpellViewGump: q)
+		  SpellView *sv = Game::get_game()->get_view_manager()->get_spell_view();
+		  if(sv && sv->u6_classic_view())
+			  found = sv->u6_enter(found);
+	  }
+	  if(found < 0)
+	  {
+		  event->scroll->display_string("nothing\n");
+		  return false;
+	  }
+	  index = (uint16)found;
+  }
+  else if(cast_buffer_len != 0)
   {
 	  for (index=0;index<256;index++)
 	  {
@@ -322,7 +367,15 @@ bool Magic::cast()
     return false;
   }
 //20110701 Pieter Luteijn: add an assert(spell[index]) to be sure it's not NULL?
-  if(cast_buffer_len != 0)
+  if(u6typed)
+  {
+    // [U6 orig] 0x25AC9-0x25AF2: "(%s)" (the "\n" before it came from 0x15F18); nuvie's ")\n" stands for 0x25495's "\n" /
+    // the first of a failure's "\n\n" as on the list path
+    event->scroll->display_string("(");
+    event->scroll->display_string(spell[index]->name);
+    event->scroll->display_string(")\n");
+  }
+  else if(cast_buffer_len != 0)
   {
     event->scroll->display_string("\n(");
     event->scroll->display_string(spell[index]->name);
@@ -336,10 +389,10 @@ bool Magic::cast()
     event->scroll->display_string("\"\n");
   }
 
-  // [U6 orig] plan 109i-42 §186: 0x25BDF-0x25C13 - a spell chosen from the list ([bp-4] = 0) is written into both books
-  // (EB96 / EB98, those of the list) before the level / magic / reagent tests; a typed one is not (0x25B88)
+  // [U6 orig] plan 109i-42 §186 / §188: 0x25BDF-0x25C13 - the chosen spell (from the list or typed: both leave B6AF /
+  // B6B1 = -1 so [bp-4] = 0, 0x16943) is written into both books (EB96 / EB98) before the level / magic / reagent tests
   const bool u6cast = Game::get_game()->get_game_type()==NUVIE_GAME_U6;
-  if(u6cast && cast_buffer_len == 0)
+  if(u6cast)
   {
     u6_book_quality(spellbook_obj, (uint8)index);
     u6_book_quality(spellbook2_obj, (uint8)index);

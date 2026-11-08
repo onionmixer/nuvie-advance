@@ -293,7 +293,12 @@ bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
     SDL_Keycode sym = event->key.keysym.sym;
     ActionKeyType action_key_type = OTHER_KEY;
 
-    if (!((magic->is_selecting_spell() && ((sym >= SDLK_a && sym <= SDLK_z) || sym == SDLK_BACKSPACE)) ||
+    // [U6 orig] plan 109i-42 §188: at the Cast prompt (0x16693) every letter A-Z is a syllable - the list has no script yet,
+    // so is_selecting_spell() was false and 'q' (always-available quit) never reached Magic. Unmodified letters / Backspace
+    // go to Magic while it holds the key redirect in SELECT_SPELL; Ctrl / Alt combinations keep their bindings.
+    const bool u6_typing = game->get_game_type() == NUVIE_GAME_U6 && callback_target == (CallBack *) magic
+                           && magic->u6_choosing_spell() && (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) == 0;
+    if (!(((magic->is_selecting_spell() || u6_typing) && ((sym >= SDLK_a && sym <= SDLK_z) || sym == SDLK_BACKSPACE)) ||
         ((magic->is_waiting_for_location() || last_mode == USE_MODE) && sym >= SDLK_1 && sym <= SDLK_9))) {
       ActionType a = keybinder->get_ActionType(event->key.keysym);
       action_key_type = keybinder->GetActionKeyType(a);

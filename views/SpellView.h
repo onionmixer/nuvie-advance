@@ -74,7 +74,7 @@ public:
  void set_spell_caster(Actor *actor, Obj *s_container, bool eventMode, Obj *second_container = NULL);
  // [U6 orig] plan 109i-42 §187: the keyboard Enter (0x16F8A / 0x16855): the spell found, or -1 ("nothing"); a clicked row's
  // spell taken once (-1: none)
- sint16 u6_enter();
+ sint16 u6_enter(sint16 saved = -1); // saved: a typed match (0x168E2), else EB96's quality
  sint16 u6_take_row_spell() { sint16 s = u6_row_spell; u6_row_spell = -1; return s; }
  bool u6_classic_view() { return u6_classic(); }
  sint16 get_selected_spell() { if(spell_container) { return spell_container->quality; } else return -1; }

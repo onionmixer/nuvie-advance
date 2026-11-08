@@ -136,6 +136,7 @@ class Magic : public CallBack {
     bool is_waiting_to_talk() { if(state == MAGIC_STATE_TALK_TO_ACTOR) return true; else return false; }
     bool is_waiting_for_spell() { if(magic_script && state == MAGIC_STATE_ACQUIRE_SPELL) return true; else return false; }
     bool is_selecting_spell() { if(magic_script && state == MAGIC_STATE_SELECT_SPELL) return true; else return false; }
+    bool u6_choosing_spell() const { return state == MAGIC_STATE_SELECT_SPELL; } // plan 109i-42 §188: the Cast prompt (no script yet)
 
     bool is_waiting_to_resume() { if(magic_script) return true; else return false; }
 
