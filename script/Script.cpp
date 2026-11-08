@@ -52,6 +52,7 @@
 #include "ContainerWidgetGump.h"
 #include "DollWidget.h"
 #include "CommandBar.h"
+#include "keybinding/KeyActions.h" // plan 109i-42 §194: the keyboard Attack for the self-test
 #include "MapWindow.h"
 #include "GUI.h"
 #include "SaveManager.h"
@@ -4381,6 +4382,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushboolean(L,ok); for(int i=1;i<3;++i) { lua_pushinteger(L,ok?xs[i]:-1); lua_pushinteger(L,ok?ys[i]:-1); } return 5; }
     else if(!strcmp(op,"atk-counters-set")) { b->atk_count=(uint16)luaL_checkinteger(L,2); b->atk_index=(uint16)luaL_checkinteger(L,3); return 0; } // plan 109i-42 §143b (test only)
     else if(!strcmp(op,"atk-begin")) { b->player_attack_begin(nscript_get_actor_from_args(L,2)); lua_pushinteger(L,b->atk_count); lua_pushinteger(L,b->atk_index); return 2; } // §143b: 0x2D7B5's count (test only)
+    else if(!strcmp(op,"atk-record")) { lua_pushinteger(L,g->get_player()->u6_attack_record); return 1; } // plan 109i-42 §194: ds:04A7 (read only)
     else if(!strcmp(op,"atk-counters")) { lua_pushinteger(L,b->atk_count); lua_pushinteger(L,b->atk_index); return 2; } // plan 109i-42 §143b (read only)
     else if(!strcmp(op,"actor-status-get")) { Actor *a=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); lua_pushinteger(L,a?a->u6_status_byte():-1); return 1; } // plan 109i-40d2a
     else if(!strcmp(op,"render-badbinding") || !strcmp(op,"render-badidle"))
@@ -5499,12 +5501,23 @@ static int nscript_u6_selftest_unready(lua_State *L)
  * (plan 109i-42 §149). Returns whether ATTACK_MODE followed. Registered only with U6_SELFTEST. */
 static int nscript_u6_selftest_attack_begin(lua_State *L)
 {
-	Event *event = Game::get_game()->get_event();
+	Game *g = Game::get_game();
+	Event *event = g->get_event();
 	if(event->get_mode() != MOVE_MODE)
 		return luaL_error(L, "u6_selftest_attack_begin: not in MOVE_MODE");
-	event->newAction(ATTACK_MODE);
+	// plan 109i-42 §194: "key" as the keyboard's ActionAttack (0x13CE9), "icon" as the command bar (0x81 -> 0x1416A)
+	std::string how = lua_gettop(L) >= 1 && lua_isstring(L, 1) ? lua_tostring(L, 1) : "";
+	if(how == "key")
+		ActionAttack(NULL);
+	else if(how == "icon")
+		g->get_command_bar()->try_selected_action(0);
+	else
+		event->newAction(ATTACK_MODE);
 	lua_pushboolean(L, event->get_mode() == ATTACK_MODE);
-	return 1;
+	MapCoord c = g->get_map_window()->get_cursorCoord();
+	lua_pushinteger(L, c.x);
+	lua_pushinteger(L, c.y);
+	return 3;
 }
 
 /* u6_selftest_attack_at(x, y): in ATTACK_MODE the cursor put on the square x,y (relative to the map window, as
@@ -5518,7 +5531,8 @@ static int nscript_u6_selftest_attack_at(lua_State *L)
 	Event *event = g->get_event();
 	if(event->get_mode() != ATTACK_MODE)
 		return luaL_error(L, "u6_selftest_attack_at: not in ATTACK_MODE");
-	if(!g->get_player()->weapon_can_hit(x, y))
+	bool far = lua_gettop(L) >= 3 && lua_toboolean(L, 3);   // plan 109i-42 §194: a mouse pick beyond the range
+	if(!far && !g->get_player()->weapon_can_hit(x, y))
 		return luaL_error(L, "u6_selftest_attack_at: the square is out of the weapon's range");
 	MapWindow *mw = g->get_map_window();
 	uint16 mx, my;
@@ -5531,7 +5545,10 @@ static int nscript_u6_selftest_attack_at(lua_State *L)
 	event->doAction();
 	lua_pushboolean(L, event->get_mode() == ATTACK_MODE);
 	lua_pushboolean(L, event->get_mode() == MOVE_MODE);
-	return 2;
+	MapCoord after = mw->get_cursorCoord();             // plan 109i-42 §194: where the next weapon's prompt left the cursor
+	lua_pushinteger(L, after.x);
+	lua_pushinteger(L, after.y);
+	return 4;
 }
 
 static int nscript_u6_selftest_new_action(lua_State *L)

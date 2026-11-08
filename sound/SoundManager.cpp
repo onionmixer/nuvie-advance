@@ -893,6 +893,7 @@ bool SoundManager::playInstrumentNote(uint8 voice, uint16 freq)
 
 bool SoundManager::playSfx(uint16 sfx_id, bool async)
 {
+	if(getenv("U6_SELFTEST")) fprintf(stderr, "SELFTEST SFX %u\n", (unsigned)sfx_id); // plan 109i-42 §194: before the audio-off return
 
 	if(m_SfxManager == NULL || audio_enabled == false || sfx_enabled == false)
 		return false;
@@ -926,6 +927,7 @@ bool SoundManager::playSfx(uint16 sfx_id, bool async)
  * idle / tile processing as every checked wait does; the audio already started is not stopped. */
 int SoundManager::playSfxChecked(uint16 sfx_id)
 {
+	if(getenv("U6_SELFTEST")) fprintf(stderr, "SELFTEST SFX %u\n", (unsigned)sfx_id); // plan 109i-42 §194
 	if(m_SfxManager == NULL || audio_enabled == false || sfx_enabled == false)
 		return 1;
 	if(!m_SfxManager->playSfx(sfx_id, sfx_volume))

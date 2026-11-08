@@ -145,6 +145,9 @@ class Player
  void attack(MapCoord target, Actor *target_actor);
  sint8 get_current_weapon() { return current_weapon; }
  Obj *u6_current_weapon_obj() { return current_weapon >= 0 ? u6_weapon_at(current_weapon) : NULL; }
+ // [U6 orig] plan 109i-42 §194: ds:04A7, the record the Attack command's first input picked (0x2DB69); -1 none. A global
+ // of the original (not per party member, not saved, never reset by a load)
+ int u6_attack_record;
 
  protected:
  

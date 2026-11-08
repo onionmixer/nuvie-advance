@@ -58,6 +58,7 @@ Player::Player(Configuration *cfg)
  actor_manager = NULL;
  obj_manager = NULL;
  map_window = NULL;
+ u6_attack_record = -1; // [U6 orig] ds:04A7's initial FFFF (file 0x31117)
  karma = 0;
  gender = 0;
  u6_walk_blocked = false;
