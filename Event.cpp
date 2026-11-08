@@ -33,6 +33,7 @@
 #include "MapWindow.h"
 #include "U6UseCode.h"
 #include "MsgScroll.h"
+#include "TileManager.h"
 #include "ActorManager.h"
 #include "Actor.h"
 #include "U6Actor.h"
@@ -985,10 +986,15 @@ bool Event::attack() {
   MapCoord target = map_window->get_cursorCoord();
   // [U6 orig] plan 109i-42 §194: 0x2DB66-0x2DB69 - ds:04A7 = b6b3 after the command's first input only (0x15747's map
   // record: the last view's shown square, then 0x2B8E1 with the controlled actor; else -1), before 0x2D865's ammo / name
-  if (game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active() && U6ObjListBridge::get()->atk_index == 0) {
-    bool ok = false;
-    int r = U6ObjListBridge::get()->spell_target(target.x, target.y, target.z, 0, ok);
-    player->u6_attack_record = ok ? r : -1;
+  // plan 109i-42 §195: the same input's b6b3 / b6df name the target in 0x2D865 (every weapon's input)
+  bool u6_ok = false;
+  int u6_r = -1, u6_dark = 0;
+  if (game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active()) {
+    u6_r = U6ObjListBridge::get()->spell_target(target.x, target.y, target.z, 0, u6_ok, &u6_dark);
+    if (U6ObjListBridge::get()->atk_index == 0)
+      player->u6_attack_record = u6_ok ? u6_r : -1;
+    if (!U6ObjListBridge::get()->active())
+      u6_ok = false;
   }
   Actor *actor = map_window->get_actorAtCursor();
   Actor *p = player->get_actor();
@@ -1000,6 +1006,35 @@ bool Event::attack() {
     // the function prints out the message
     try_next_attack(); // SE and MD have weapons that need ammo and only take up 1 slot
     return true;
+  } else if (u6_ok) {
+    // [U6 orig] plan 109i-42 §195: 0x2D865 (export 2D865_FUN_2aff_2875.c:26-45) - b6b3 < 0: b6df ? "nothing!\n" : 0x1D0DB(0x18C09 terrain tile) "%s.\n";
+    // b6b3 == the controlled actor: "pass.\n" (no attack, next weapon); else 0x1D15C(b6b3) "%s.\n"
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    if (u6_r < 0) {
+      if (u6_dark)
+        scroll->display_string("nothing!\n");
+      else {
+        int t = b->terrain_tile(b->model(), b->model().level, target.y, target.x);
+        scroll->display_string(t >= 0 && t < 2048 ? game->get_tile_manager()->u6_look_text((uint16)t, MsgScroll::u6_plural) : "");
+        scroll->display_string(".\n");
+      }
+    } else if (u6_r == p->get_actor_num()) {
+      scroll->display_string("pass.\n");
+      try_next_attack();
+      return true;
+    } else {
+      Actor *ra = u6_r < 0x100 ? game->get_actor_manager()->get_actor((uint8)u6_r) : NULL;
+      Obj *ro = u6_r >= 0x100 ? b->record_obj(u6_r) : NULL;
+      scroll->display_string(ra ? actor_text_name(ra) : ro ? u6_name(ro) : std::string(""));
+      scroll->display_string(".\n");
+    }
+    // the attack's own actor stays nuvie's choice (Lua actor_attack takes b6b3 itself, §147): another actor on a
+    // party member's square; the controlled actor's own square gives b6b3 = itself (pass above)
+    if (actor && actor->is_in_party() && actor->get_alignment() == ACTOR_ALIGNMENT_GOOD) {
+      Actor *a = game->get_actor_manager()->get_actor(actor->get_x(), actor->get_y(), actor->get_z(), true, actor);
+      if (a)
+        actor = a;
+    }
   } else if (tile_is_black)
     scroll->display_string("nothing!\n");
   else if (actor) {
@@ -1028,7 +1063,7 @@ bool Event::attack() {
       scroll->display_string(".\n");
     }
   }
-  if ((!actor || !actor->is_visible()) && !tile_is_black) {
+  if (!u6_ok && (!actor || !actor->is_visible()) && !tile_is_black) {
     Obj *obj = map_window->get_objAtCursor();
     if (obj && (!obj->is_on_map() || !map_window->tile_is_black(obj->x, obj->y, obj))) {
       scroll->display_string(game->get_game_type() == NUVIE_GAME_U6 ? u6_name(obj) // [U6 orig] 0x2D926 (plan 109i-39b)
