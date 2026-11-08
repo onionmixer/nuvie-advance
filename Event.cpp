@@ -5433,6 +5433,13 @@ void Event::cancelAction() {
 
       scroll->display_string("nothing\n");
       view_manager->close_spell_mode();
+      // [U6 orig] plan 109i-42 §189: the original's cancel (0x1682C / 0x16F64 -> 0x8F, 0x259E6 "nothing") ends the Cast and
+      // the next command runs. nuvie left Magic as the key redirect's target (SpellView::cancel_spell, Esc / Space / the
+      // mouse), so the next doAction() went to Magic and ended there (a direct cast, a Get / Look target, ...)
+      if (game->get_game_type() == NUVIE_GAME_U6 && callback_target == (CallBack *) magic) {
+        callback_target = NULL;
+        callback_user_data = NULL;
+      }
     }
     if(game->get_game_type()==NUVIE_GAME_U6 && magic->u6_action_refused())
     { finish_u6_magic_prompt(true);endAction(false);return; }
