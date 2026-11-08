@@ -1246,6 +1246,25 @@ bool U6ObjListBridge::inventory_weight_readied(Obj *obj)
     return obj->is_readied();
 }
 
+/* [U6 orig] plan 109i-42 §198: the inventory grid 0x1DF45 (and its selection list E70F) takes records in state 0x10 / 8
+ * only; 0x32661's single torch in a container is in state 0x18 under it (nuvie: contained) until 0x1BA62 writes the
+ * block out (state 8 after the re-read). Looked up each time: an unloaded block's objects are unbound. */
+bool U6ObjListBridge::grid_hidden(Obj *obj)
+{
+    if(!shadow || !obj || destroyed_bound.count(obj) || !obj->is_in_container()) return false;
+    int r = obj_record(obj);
+    return r >= 0x100 && r < U6ObjList::N && rec_obj[r] == obj && m->objw[r] && (m->flags[r] & 0x18) == 0x18
+           && m->parent(r) >= 0x100;
+}
+
+// plan 109i-42 §198: a contained record's model state - 8, or 0x18 for 0x32661's single torch kept in its container (in
+// the audited paths the only maker of state 0x18 under a parent >= 0x100); the caller compares the parent
+static bool u6_contained_state(const U6ObjList::Mem &s, int r)
+{
+    int st = s.flags[r] & 0x18;
+    return st == 8 || (st == 0x18 && (s.objw[r] & 0x3FF) == 0x5A);
+}
+
 /* every bound record must be where nuvie's object is (map position / container / actor), every live actor on the
  * map where nuvie's actor is */
 void U6ObjListBridge::verify()
@@ -1270,7 +1289,7 @@ void U6ObjListBridge::verify()
         case OBJ_LOC_CONT:
         {
             Obj *c = o->get_container_obj();
-            if(st != 8 || !c || m->parent(r) != obj_record(c))
+            if(!u6_contained_state(*m, r) || !c || m->parent(r) != obj_record(c))
             {
                 int p = m->parent(r);
                 Obj *po = p >= 0x100 && p < U6ObjList::N ? rec_obj[p] : NULL;
@@ -4468,7 +4487,7 @@ bool U6ObjListBridge::object_damage_children(U6ObjList::Mem &state, int r)
         {
             int c = obj_record((Obj *)link->data);
             if(c < 0x100 || c >= U6ObjList::N || !state.objw[c]
-               || (state.flags[c] & 0x18) != 8 || state.parent(c) != par) return false;
+               || !u6_contained_state(state, c) || state.parent(c) != par) return false;
             engine.push_back(c);
         }
         std::sort(model.begin(),model.end()); std::sort(engine.begin(),engine.end());
@@ -7610,8 +7629,8 @@ int U6ObjListBridge::torch_use(Obj *o, int viewed_slot, bool shown, bool arm, bo
                 if((m->flags[c] & 0x18) != 0x10 && (m->objw[c] & 0x3FF) == 0x5A && (m->objw[c] >> 10) == 1 && (m->qty[c] & 0xFF) == 0)
                     { stop("torch: 0x13305(0) would burn out a party member's spent torch (not translated)"); return -1; }
         }
-        if(q <= 1 && st == 8)
-            { stop("torch: a single torch in a container becomes readied inside it in the original (recorded, plan 110b)"); return -1; }
+        // [U6 orig] plan 109i-42 §198: a single torch in a container (st == 8) becomes state 0x18 inside it - the model
+        // does so; nuvie lights it in place (torch_use_end compares)
         if(q > 1 && st == 0 && o->z != m->level)
             { stop("torch: a torch stack on another level than ds:2C5A"); return -1; }
     }
@@ -7660,8 +7679,11 @@ void U6ObjListBridge::torch_use_end(Obj *lit_obj)
         int n = torch_lit;
         int st = m->flags[n] & 0x18;
         bool where = st == 0 ? lit_obj->is_on_map() && lit_obj->x == m->X(n) && lit_obj->y == m->Y(n) && lit_obj->z == m->Z(n)
-                   : st == 0x18 ? lit_obj->is_readied() && m->parent(n) < 0x100
+                   : st == 0x18 && m->parent(n) < 0x100 ? lit_obj->is_readied()
                                   && Game::get_game()->get_actor_manager()->get_actor_holding_obj(lit_obj)->get_actor_num() == m->parent(n)
+                   // plan 109i-42 §198: 0x32661's single torch in a container keeps its parent (nuvie: still contained)
+                   : st == 0x18 ? lit_obj == torch_src && lit_obj->is_in_container() && lit_obj->get_container_obj()
+                                  && obj_record(lit_obj->get_container_obj()) == m->parent(n)
                    : false;
         if(!where || lit_obj->frame_n != 1 || (m->objw[n] >> 10) != 1 || lit_obj->qty != 0xC8 || (m->qty[n] & 0xFF) != 0xC8
            || lit_obj->quality != (m->qty[n] >> 8) || (lit_obj->status & 0xE6) != (m->flags[n] & 0xE6))   // see U6_STATUS_CMP

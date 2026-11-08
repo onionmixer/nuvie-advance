@@ -533,6 +533,7 @@ public:
     void bind_pending() { bind_events(); }
     bool bound_destroyed(Obj *o) const { return destroyed_bound.count(o) != 0; }
     bool inventory_weight_readied(Obj *obj); // 1D998/1DA30 use original flags, including records without native slots
+    bool grid_hidden(Obj *obj);       // plan 109i-42 §198: 0x1DF45 does not list a record in state 0x18 under a container
 
 private:
     U6ExplosionFootprint::State explosion_state;

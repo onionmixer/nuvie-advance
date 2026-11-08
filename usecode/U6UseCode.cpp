@@ -4561,9 +4561,9 @@ bool U6UseCode::torch(Obj *obj, UseCodeEvent ev)
  *   both hands of the viewed member taken: "No free hand to hold the torch." (also for a torch on the map);
  *   count > 1: one is split off - on the map a torch of r's quality and frame on its square (flags 0x20), elsewhere a
  *   readied frame-0 torch of quality 0 for the viewed member (0x1A968 - the original gives it no cached hand);
- *   a single unlit torch is readied by its holder (the original changes its state only - a torch inside a container
- *   stays there readied: recorded, the shadow stops); with the holder's hands full it is readied without a slot and
- *   the slots follow 0x1DA30 (plan 109i-42 §153);
+ *   a single unlit torch is readied by its holder (the original changes its state only); with the holder's hands
+ *   full it is readied without a slot and the slots follow 0x1DA30 (plan 109i-42 §153); one inside a container stays
+ *   there, lit, in the original's state 0x18 under the container (plan 109i-42 §198; nuvie keeps it contained);
  *   the lit one: frame 1, lit, count 0xC8, "Torch is lit." (always). */
 bool U6UseCode::u6_use_torch(Obj *obj)
 {
@@ -4621,6 +4621,12 @@ bool U6UseCode::u6_use_torch(Obj *obj)
             torch->status |= OBJ_STATUS_TEMPORARY;
         }
         obj->qty = count - 1;
+    }
+    else if(obj->is_in_container())
+    {
+        // [U6 orig] plan 109i-42 §198: 0x327B0-0x327CB give a single torch in a container state 0x18 with its parent
+        // unchanged - it is lit where it is (not taken out, no hand, no light: 0x13305 walks an actor's direct records
+        // only); the grid 0x1DF45 does not show it until 0x1BA62 writes its block out (state 8 after the re-read)
     }
     else if(!obj->is_on_map() && !obj->is_readied())        // 0x3278D-0x327D8 (see above for the differences)
     {

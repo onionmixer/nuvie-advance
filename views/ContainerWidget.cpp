@@ -42,11 +42,16 @@
 #include "InventoryFont.h"
 #include "ViewManager.h"
 #include "U6objects.h"
+#include "U6ObjListBridge.h"
 
 #define USE_BUTTON 1 /* FIXME: put this in a common location */
 #define ACTION_BUTTON 3
 #define DRAG_BUTTON 1
 
+
+// [U6 orig] plan 109i-42 section 198: the grid 0x1DF45 lists records in state 0x10 / 8 only - nuvie skips a readied
+// object and one the shadow list holds in state 0x18 inside a container (0x32661's single torch)
+static inline bool grid_skip(Obj *obj) { return obj->is_readied() || U6ObjListBridge::get()->grid_hidden(obj); }
 
 ContainerWidget::ContainerWidget(Configuration *cfg, GUI_CallBack *callback): GUI_Widget(NULL, 0, 0, 0, 0)
 {
@@ -142,7 +147,7 @@ void ContainerWidget::display_inventory_list()
  for(i=0;link != NULL && i < skip_num; link = link->next)
    {
     obj = (Obj *)link->data;
-    if(obj->is_readied() == false)
+    if(grid_skip(obj) == false)
       i++;
    }
 
@@ -153,9 +158,9 @@ void ContainerWidget::display_inventory_list()
        if(link != NULL)
          {
           obj = (Obj *)link->data;
-          if(obj->is_readied()) //skip any readied objects
+          if(grid_skip(obj)) //skip any readied objects
             {
-             for(;link != NULL && obj->is_readied(); link = link->next)
+             for(;link != NULL && grid_skip(obj); link = link->next)
                 obj = (Obj *)link->data;
             }
           else
@@ -164,7 +169,7 @@ void ContainerWidget::display_inventory_list()
           tile = tile_manager->get_tile(obj_manager->get_obj_tile_num(obj)+obj->frame_n);
           if(link == NULL)
             {
-             if(obj->is_readied()) //last object is readied so skip it.
+             if(grid_skip(obj)) //last object is readied so skip it.
                 tile = empty_tile;
             }
          }
@@ -279,11 +284,11 @@ Obj *ContainerWidget::get_obj_at_location(int x, int y)
     for(i=0;link != NULL && i <= location;link=link->next)
      {
       obj = (Obj *)link->data;
-      if(obj->is_readied() == false)
+      if(grid_skip(obj) == false)
         i++;
      }
 
-    if(i > location && obj && obj->is_readied() == false) // don't return readied or non existent objects
+    if(i > location && obj && grid_skip(obj) == false) // don't return readied or non existent objects
       return obj;
 
  return NULL;
