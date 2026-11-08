@@ -104,7 +104,7 @@ struct EventInput_s
         std::string *str; // ???
 //    };
     void set_loc(MapCoord c);
-    EventInput_s() : loc(0), str(0), obj(0), actor(0), use_square_valid(false), use_x(0), use_y(0), get_direction(false), get_text(false), target_init(0), select_from_inventory(false), select_range(0) { spell_num = 0; type = 0; }
+    EventInput_s() : loc(0), str(0), obj(0), actor(0), use_square_valid(false), use_x(0), use_y(0), get_direction(false), get_text(false), target_init(0), select_from_inventory(false), select_range(0), u6_map_pick(false) { spell_num = 0; type = 0; }
     ~EventInput_s();
 
     Obj *obj; // top object at loc (or object from inventory)
@@ -117,6 +117,7 @@ struct EventInput_s
     bool select_from_inventory; // if true, objects from inventory will be selected (and not from the map)
     uint8 select_range; // limits movement of MapWindow cursor from center
     sint16 spell_num;
+    bool u6_map_pick; // [U6 orig] plan 109i-42 §185: this MAPCOORD is a map square pick (select_target), not an actor by number / icon
 };
 typedef struct EventInput_s EventInput;
 

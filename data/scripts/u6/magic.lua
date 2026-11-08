@@ -121,12 +121,29 @@ function select_location()
 	return select_location_with_prompt("Location: ")
 end
 
+local function u6_record_name(rec)
+	if rec == nil then return "nothing" end
+	if rec.luatype == "actor" then return Actor.u6_name(rec) end -- [U6 orig] 0x1D15C of the raw record
+	return rec.name
+end
+
 select_actor = function()
 	if g_magic_target ~= nil then return map_get_actor(g_magic_target) end
 	
 	print("On whom: ");
 
+	local current = u6_effects_call_guard()
 	local loc = get_target()
+	-- [U6 orig] plan 109i-42 §185: Disable 0x22EB4(kind 1) - the Enter key's record (0x15747 -> 0x2B8E1, as §184), its raw name;
+	-- [U6 orig] a record >= 0x100 -> "No effect" after the fade (the range test before it cannot fail for an Enter square: the
+	-- [U6 orig] cursor stays within 5 of the centre)
+	local rec, modelled = u6_spell_enter_record(loc, 1)
+	if not current() then return end
+	if modelled then
+		print(u6_record_name(rec).."\n")
+		if rec ~= nil and rec.luatype == "actor" then return rec end
+		return nil
+	end
 	local actor
 	
 	if loc ~= nil then
@@ -143,12 +160,39 @@ select_actor = function()
 	return actor
 end
 
+-- [U6 orig] plan 109i-42 §185: the record kinds of select_obj's handlers - 0x22EB4's object spells -1 (an actor -> "No effect",
+-- [U6 orig] then 0x2D04C), Enchant 0x24810 and Resurrect 0x22D11 0 (the raw record, no 0x2D04C)
+local U6_SELECT_OBJ_KIND = {[0x01]=-1,[0x02]=-1,[0x16]=-1,[0x17]=-1,[0x18]=-1,[0x24]=-1,[0x61]=0,[0x75]=0}
+
 select_obj = function()
 	if g_magic_target ~= nil then return map_get_obj(g_magic_target) end
 	
-	print("On what: ");
+	-- [U6 orig] Resurrect 0x22D16: "On whom: " (ds:0DEE); the others "On what: " (ds:0DEC)
+	print(g_magic_spell_num == 0x75 and "On whom: " or "On what: ");
 
+	local current = u6_effects_call_guard()
 	local obj = get_obj()
+	local lx, ly, lz = u6_magic_select_loc()
+	local kind = U6_SELECT_OBJ_KIND[g_magic_spell_num]
+	-- [U6 orig] a map square pick: the record 0x15747 -> 0x2B8E1 gives (as §184); a panel pick keeps the picked object
+	local rec, modelled = nil, false
+	if lx ~= nil and kind ~= nil then rec, modelled = u6_spell_enter_record({x=lx, y=ly, z=lz}, kind) end
+	if not current() then return end
+	if modelled then
+		print(u6_record_name(rec).."\n")
+		if rec == nil then return nil end
+		if rec.luatype == "actor" then
+			if kind < 0 then return nil end -- 0x2303C: kind -1, a record < 0x100 -> "No effect"
+			-- an actor of the staff's type 0x4E (an animated staff) would make Enchant count an actor's records - not
+			-- supported: "No effect"
+			if g_magic_spell_num == 0x61 and rec.obj_n == 0x4E then return nil end
+			return rec
+		end
+		obj = rec
+		local u6_no_range = {[0x01]=true,[0x02]=true,[0x16]=true,[0x17]=true,[0x18]=true,[0x24]=true,[0x61]=true}
+		if obj.on_map and not u6_no_range[g_magic_spell_num] and out_of_spell_range(obj.x, obj.y) then return end
+		return obj
+	end
 	
 	if obj == nil then
 		print("nothing\n");
@@ -211,12 +255,6 @@ end
 function u6_spell_enter_record(loc, kind)
 	if g_magic_target ~= nil or loc == nil then return nil, false end
 	return u6_spell_target(loc.x, loc.y, loc.z, kind)
-end
-
-local function u6_record_name(rec)
-	if rec == nil then return "nothing" end
-	if rec.luatype == "actor" then return Actor.u6_name(rec) end -- [U6 orig] 0x1D15C of the raw record
-	return rec.name
 end
 
 function select_actor_with_projectile(projectile_tile, caster)

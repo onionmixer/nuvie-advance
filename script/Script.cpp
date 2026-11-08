@@ -339,6 +339,7 @@ static int nscript_u6_explosion_chain(lua_State *L);
 static int nscript_u6_vine_trail(lua_State *L);
 static int nscript_u6_combat_obj_at(lua_State *L);
 static int nscript_u6_spell_target(lua_State *L);
+static int nscript_u6_magic_select_loc(lua_State *L);
 static int nscript_u6_attack_flight(lua_State *L);
 static int nscript_u6_explosion_source(lua_State *L);
 static int nscript_u6_keg(lua_State *L);
@@ -903,6 +904,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_spell_target);
    lua_setglobal(L, "u6_spell_target");
+
+   lua_pushcfunction(L, nscript_u6_magic_select_loc);
+   lua_setglobal(L, "u6_magic_select_loc");
    lua_pushcfunction(L, nscript_u6_attack_flight);
    lua_setglobal(L, "u6_attack_flight");
    lua_pushcfunction(L, nscript_u6_explosion_source);
@@ -7642,6 +7646,17 @@ static int nscript_u6_vine_trail(lua_State *L)
 // [U6 orig] 0x15747 -> 0x2B8E1 (plan 109i-42 §184): u6_spell_target(x, y, z, kind) -> the record a spell's Enter key picks (an
 // Actor, an Obj or nil) and true; nil and false without the shadow model / view image or outside the 11x11 cursor area
 // (the caller keeps nuvie's lookup). kind -1: an object spell (0x223BC's [bp+8]).
+// [U6 orig] plan 109i-42 §185: u6_magic_select_loc() -> x, y, z of the map square the Obj being resumed was picked on (Event's
+// select_target while a spell waits for an object), once; nothing for an inventory / panel pick or an actor chosen by number
+static int nscript_u6_magic_select_loc(lua_State *L)
+{
+    MapCoord c;
+    Magic *magic=Game::get_game()->get_magic();
+    if(!magic || !magic->u6_select_take(c)) return 0;
+    lua_pushinteger(L,c.x);lua_pushinteger(L,c.y);lua_pushinteger(L,c.z);
+    return 3;
+}
+
 static int nscript_u6_spell_target(lua_State *L)
 {
     int x=(int)luaL_checkinteger(L,1),y=(int)luaL_checkinteger(L,2),z=(int)luaL_checkinteger(L,3),kind=(int)luaL_checkinteger(L,4);

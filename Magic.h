@@ -96,6 +96,7 @@ class Magic : public CallBack {
     // [U6 orig] plan 109i-42 §180: a staff's Use (0x32BC7) deletes its charge after the spell routine returned
     struct U6Staff { Actor *holder; Obj *staff; int rec; uint8 spell; bool set; };
     U6Staff u6_staff_staged, u6_staff_cur;
+    MapCoord u6_select_loc; bool u6_select_valid = false;
     void u6_staff_finish(const U6Staff &s);
     /* TODO
      * add a register array, or a pointer to a list of variables?
@@ -127,6 +128,10 @@ class Magic : public CallBack {
     bool is_waiting_for_direction() { if(magic_script && state == MAGIC_STATE_ACQUIRE_DIRECTION) return true; else return false; }
     bool is_waiting_for_inventory_obj() { if(magic_script && state == MAGIC_STATE_ACQUIRE_INV_OBJ) return true; else return false; }
     bool is_waiting_for_obj() { if(magic_script && state == MAGIC_STATE_ACQUIRE_OBJ) return true; else return false; }
+    // [U6 orig] plan 109i-42 §185: the map square of the Obj being resumed (a select_target pick), read once by select_obj
+    void u6_select_set(const MapCoord &c) { u6_select_loc = c; u6_select_valid = true; }
+    void u6_select_clear() { u6_select_valid = false; }
+    bool u6_select_take(MapCoord &c) { if(!u6_select_valid) return false; c = u6_select_loc; u6_select_valid = false; return true; }
     bool is_waiting_to_talk() { if(state == MAGIC_STATE_TALK_TO_ACTOR) return true; else return false; }
     bool is_waiting_for_spell() { if(magic_script && state == MAGIC_STATE_ACQUIRE_SPELL) return true; else return false; }
     bool is_selecting_spell() { if(magic_script && state == MAGIC_STATE_SELECT_SPELL) return true; else return false; }

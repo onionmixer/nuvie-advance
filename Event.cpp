@@ -634,6 +634,7 @@ bool Event::select_actor(Actor *actor) {
   assert(mode == INPUT_MODE);
 
   input.type = EVENTINPUT_MAPCOORD;
+  input.u6_map_pick = false;
   input.use_square_valid = false;
   input.actor = actor;
   input.set_loc(actor->get_location());
@@ -719,6 +720,7 @@ bool Event::select_target(uint16 x, uint16 y, uint8 z, sint8 sub_x, sint8 sub_y)
     assert(mode == INPUT_MODE);
 
     input.type = EVENTINPUT_MAPCOORD;
+    input.u6_map_pick = true;
     input.set_loc(MapCoord(x, y, z));
     // assumes mapwindow cursor is at the location
     input.actor = map_window->get_actorAtCursor();
@@ -5212,9 +5214,15 @@ void Event::doAction() {
     if (input.type == EVENTINPUT_MAPCOORD) {
       if (magic->is_waiting_for_location())
         magic->resume(MapCoord(input.loc->x, input.loc->y, input.loc->z));
-      else if (magic->is_waiting_for_obj())
+      else if (magic->is_waiting_for_obj()) {
+        // [U6 orig] plan 109i-42 §185: a map pick's square goes with the Obj to select_obj (0x15747 -> 0x2B8E1 picks the
+        // record from it); only for the length of this resume - the script reads it before its next wait
+        if (game->get_game_type() == NUVIE_GAME_U6 && input.u6_map_pick && input.loc)
+          magic->u6_select_set(*input.loc);
+        input.u6_map_pick = false;
         magic->resume(input.obj);
-      else {
+        magic->u6_select_clear();
+      } else {
         magic->resume();
         if(refused()) return;
         if (!game->is_new_style() && game->get_party()->get_leader() != -1)

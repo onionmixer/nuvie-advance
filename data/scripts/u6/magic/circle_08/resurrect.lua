@@ -2,7 +2,12 @@ local obj = select_obj()
 
 magic_casting_fade_effect()
 
-if obj ~= nil and g_armageddon == false then
+-- [U6 orig] 0x22DB5: 0x37940(1, the record) - the chosen record fades blue even when it is an actor (plan 109i-42 §185: the
+-- [U6 orig] Enter key's record can be one), then the corpse type test fails -> "No effect"
+if obj ~= nil and g_armageddon == false and obj.luatype == "actor" then
+  fade_actor_blue(obj)
+  magic_no_effect()
+elseif obj ~= nil and g_armageddon == false then
   fade_obj_blue(obj)
 -- if statement is redundant with ObjManager::is_corpse(Obj *obj) but not really worth adding to the scripting language
   --dead body, mouse, dead gargoyle, dead cyclops;
