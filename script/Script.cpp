@@ -338,6 +338,7 @@ static int nscript_u6_volcano(lua_State *L);
 static int nscript_u6_explosion_chain(lua_State *L);
 static int nscript_u6_vine_trail(lua_State *L);
 static int nscript_u6_combat_obj_at(lua_State *L);
+static int nscript_u6_spell_target(lua_State *L);
 static int nscript_u6_attack_flight(lua_State *L);
 static int nscript_u6_explosion_source(lua_State *L);
 static int nscript_u6_keg(lua_State *L);
@@ -899,6 +900,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_vine_trail");
    lua_pushcfunction(L, nscript_u6_combat_obj_at);
    lua_setglobal(L, "u6_combat_obj_at");
+
+   lua_pushcfunction(L, nscript_u6_spell_target);
+   lua_setglobal(L, "u6_spell_target");
    lua_pushcfunction(L, nscript_u6_attack_flight);
    lua_setglobal(L, "u6_attack_flight");
    lua_pushcfunction(L, nscript_u6_explosion_source);
@@ -7633,6 +7637,25 @@ static int nscript_u6_vine_trail(lua_State *L)
     uint8 z=(uint8)luaL_checkinteger(L,4),frame=(uint8)luaL_checkinteger(L,5);
     U6ObjListBridge::get()->vine_trail(vine,x,y,z,frame);
     return 0;
+}
+
+// [U6 orig] 0x15747 -> 0x2B8E1 (plan 109i-42 §184): u6_spell_target(x, y, z, kind) -> the record a spell's Enter key picks (an
+// Actor, an Obj or nil) and true; nil and false without the shadow model / view image or outside the 11x11 cursor area
+// (the caller keeps nuvie's lookup). kind -1: an object spell (0x223BC's [bp+8]).
+static int nscript_u6_spell_target(lua_State *L)
+{
+    int x=(int)luaL_checkinteger(L,1),y=(int)luaL_checkinteger(L,2),z=(int)luaL_checkinteger(L,3),kind=(int)luaL_checkinteger(L,4);
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    bool ok=false;
+    int r=b->spell_target(x,y,z,kind,ok);
+    if(!ok) { lua_pushnil(L);lua_pushboolean(L,false);return 2; }
+    Obj *o=r>=0x100 ? b->record_obj(r) : NULL;
+    if(r<0) lua_pushnil(L);
+    else if(r<0x100) { if(!nscript_new_actor_var(L,(uint16)r)) lua_pushnil(L); }
+    else if(o) nscript_obj_new(L,o);
+    else lua_pushnil(L);
+    lua_pushboolean(L,true);
+    return 2;
 }
 
 // [U6 orig] 0x2B8E1 (plan 109i-42 §139): u6_combat_obj_at(x, y, attacker) -> the record an attack picks on the square

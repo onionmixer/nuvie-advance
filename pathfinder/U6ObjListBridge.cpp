@@ -9935,6 +9935,50 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
  * - anything else itself.
  * The result may still be a body record (an unboarded ship's centre): the caller takes it as an object, as 0x2CD10's
  * object branch does. Its binding is checked; a difference stops the model. */
+/* [U6 orig] plan 109i-42 §184: the record a spell's Enter key picks - 0x16A06 -> 0x15747's map branch: the cursor cell
+ * (col, row) = (x - (2C56 - 5), y - (2C58 - 5)); E567[row * 11 + col] != 0 or the signed D7F5 word >= 0x200 (0x157B8 jl) of
+ * the last view -> b6b3 = 0x2B8E1(y, x, ds:3533[ds:2C54]) (combat_obj_at, the controlled actor / boarded vehicle), else -1.
+ * The view image is the committed one (read before the fade 0x37940 rebuilds E567). kind -1 (0x223BC's object spells):
+ * a record 0x2D04C would turn into another (a body's owner) is not supported - stopped. ok false: no shadow / view image,
+ * another level or a square outside the 11x11 cursor area (nuvie's larger window): the caller keeps nuvie's lookup. */
+int U6ObjListBridge::spell_target(int x, int y, int z, int kind, bool &ok)
+{
+    ok = false;
+    if(!shadow || view_ds.empty()) return -1;
+    if(cmd_on || !txns.empty()) { stop("spell target: inside another operation"); return -1; }
+    Game *game = Game::get_game();
+    uint16 cx, cy;
+    game->get_map_window()->u6_effect_centre(cx, cy);
+    const int col = x - ((int)cx - 5), row = y - ((int)cy - 5);
+    if(z != m->level || col < 0 || col > 10 || row < 0 || row > 10)
+    {
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST spell target %d,%d,%d: outside the 11x11 cursor area of %d,%d,%d - nuvie's lookup\n", x, y, z, cx, cy, m->level);
+        return -1;
+    }
+    const uint8 e = view_ds[(uint16)(0xE567 + row * 11 + col)];
+    const int16_t w = (int16_t)U6Layer::rw(&view_ds[0], (uint16)(0xD7F5 + row * 0x16 + col * 2));
+    int r = -1;
+    if(e != 0 || w >= 0x200)
+    {
+        r = combat_obj_at((uint16)x, (uint16)y, game->get_player()->get_actor(), ok);
+        if(!ok) return -1;
+    }
+    else
+        ok = true;
+    if(kind < 0 && r >= 0x100)
+    {
+        bool rok = false;
+        int o = combat_resolve(r, rok);
+        if(!rok) { ok = false; return -1; }
+        if(o != r)
+            { stop("spell target: an object spell on a record 0x2D04C turns into another (a body's owner) - unsupported"); ok = false; return -1; }
+    }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST spell target %d,%d: e %d w %x record %d\n", x, y, e, (uint16)w, r);
+    return r;
+}
+
 int U6ObjListBridge::combat_resolve(int r,bool &ok)
 {
     ok=false;

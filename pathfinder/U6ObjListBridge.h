@@ -203,6 +203,7 @@ public:
     // [U6 orig] 0x2D04C (plan 109i-42 §141): a body record's owner (hydra body, two-tile half, serpent segment) on the
     // model, else the record itself; ok false: no shadow model or refused (stopped)
     int combat_resolve(int r,bool &ok);
+    int spell_target(int x, int y, int z, int kind, bool &ok);  // 109i-42 §184: the Enter key's record (0x15747 -> 0x2B8E1) for 0x223BC
     // [U6 orig] 0x2BB89 -> 0x2BB2F -> 0x37CBD (plan 109i-42 §142): a ranged attack's path on the model; the end square
     // (sx, sy), whether it is the request, and the end square's record's owner when it is not (-1: none); ok false:
     // no shadow model or refused (stopped) - the caller keeps nuvie's line check

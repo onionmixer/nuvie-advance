@@ -202,13 +202,54 @@ function u6_spell_path(projectile_tile, caster, loc)
 	return reached, hit_x, hit_y
 end
 
+-- [U6 orig] plan 109i-42 §184: the record of a chosen square for the 0x223BC spells and Pickpocket - the Enter key's
+-- [U6 orig] 0x15747: shown in the last view (E567 / D7F5), then 0x2B8E1(y, x, the controlled actor): an eligible living
+-- [U6 orig] actor first, else the first eligible record, else the first record (an invisible non-party actor, an Ignore
+-- [U6 orig] tile...). Only for an interactive choice: a supplied target (g_magic_target: the attack's spell 0x2D51D puts
+-- [U6 orig] its own b6b3) keeps nuvie's lookup. Returns the record (Actor / Obj / nil) and true, or nil and false when
+-- [U6 orig] the model does not answer (no shadow, outside the 11x11 cursor area): the caller's nuvie lookup.
+function u6_spell_enter_record(loc, kind)
+	if g_magic_target ~= nil or loc == nil then return nil, false end
+	return u6_spell_target(loc.x, loc.y, loc.z, kind)
+end
+
+local function u6_record_name(rec)
+	if rec == nil then return "nothing" end
+	if rec.luatype == "actor" then return Actor.u6_name(rec) end -- [U6 orig] 0x1D15C of the raw record
+	return rec.name
+end
+
 function select_actor_with_projectile(projectile_tile, caster)
 
 	if caster == nil then caster = magic_get_caster() end
 
 	local is_player = caster_is_player()
+	local current = u6_effects_call_guard()
 	
 	local loc = select_location_with_prompt("On whom: ") -- [U6 orig] ds:DEE (0x223BC, plan 109i-42 §170)
+	local rec, modelled = u6_spell_enter_record(loc, 1)
+	if not current() then return end
+	if modelled then
+		-- [U6 orig] 0x2245E: the raw record's name; the fade; the path; no record -> "No effect"; a failed path -> Blocked;
+		-- [U6 orig] the kind test on the raw record (0x224DF: >= 0x100, a body record too, -> "No effect"), then 0x2D04C
+		-- [U6 orig] (an actor stays itself). Pickpocket 0x24235: the kind before the path's result, no 0x2D04C.
+		if is_player == true then print(u6_record_name(rec).."\n") end
+		magic_casting_fade_effect(caster)
+		local reached = u6_spell_path(projectile_tile, caster, loc)
+		local is_actor = rec ~= nil and rec.luatype == "actor"
+		if g_magic_spell_num == 0x46 then
+			if not is_actor then magic_no_effect() return end
+			if not reached then
+				if caster_is_player() then print("\nBlocked\n") play_sfx(SFX_FAILURE) end
+				return
+			end
+			return rec
+		end
+		if rec == nil then magic_no_effect() return end
+		if not reached then magic_blocked() return end
+		if not is_actor then magic_no_effect() return end
+		return rec
+	end
 	local actor = map_get_actor(loc)
 	if actor == nil then
 		local obj = map_get_obj(loc)
@@ -280,7 +321,21 @@ function select_obj_with_projectile(projectile_tile, caster)
 
 	if caster == nil then caster = magic_get_caster() end
 
+	local current = u6_effects_call_guard()
 	local loc = select_location_with_prompt("On what: ") -- [U6 orig] ds:DEC (0x223BC, plan 109i-42 §170)
+	local rec, modelled = u6_spell_enter_record(loc, -1)
+	if not current() then return end
+	if modelled then
+		-- [U6 orig] plan 109i-42 §184: as select_actor_with_projectile; the kind test 0x224EA: an actor -> "No effect" except
+		-- [U6 orig] Dispel Field 0x21 (it gets the actor and the square)
+		print(u6_record_name(rec).."\n")
+		magic_casting_fade_effect(caster)
+		local reached = u6_spell_path(projectile_tile, caster, loc)
+		if rec == nil then magic_no_effect() return end
+		if not reached then magic_blocked() return end
+		if rec.luatype == "actor" and g_magic_spell_num ~= 0x21 then magic_no_effect() return end
+		return rec, loc
+	end
 	local obj = map_get_obj(loc)
 	if obj == nil then
 		print("nothing\n");
