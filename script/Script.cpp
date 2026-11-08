@@ -5572,6 +5572,7 @@ static int nscript_u6_selftest_new_action(lua_State *L)
  *  "enter"       the view's DO_ACTION_KEY branch (Look: the description, Enchant: select_spell_num); for Cast (GUI_PASS)
  *                the key's Event path (Magic::callback passes DO_ACTION -> endAction -> doAction), as Event::target_spell
  *  "cancel"      SpellView::cancel_spell (§189: the production function)
+ *  "mapclick", x, y (§190) a left press on map square (x, y) through SpellView::MouseDown (the map left of the view)
  *  "mouse", x, y, b (§189) SpellView::MouseDown at (x, y) inside the view; "target" (§189) Event's input target
  *  "press", key  (§187) up / down / left / right / home / end / kp7 / kp3 / return through SpellView::KeyDown -> "pass" / "yum"
  *  "key", k      (§188) a-z / backspace / return / space as SDL delivers it (GUI first, then Event) -> "pass" / "yum"
@@ -5682,6 +5683,14 @@ static int nscript_u6_selftest_spell_view(lua_State *L)
 		view->u6_selftest_cancel();
 	else if(cmd == "mouse")    // §189: SpellView::MouseDown at (x, y) inside the view, button 1 left / 3 right
 		view->u6_selftest_mouse((int)luaL_checkinteger(L, 2), (int)luaL_checkinteger(L, 3), (int)luaL_checkinteger(L, 4));
+	else if(cmd == "mapclick") // plan 109i-42 §190: a left press at the centre of map square (x, y), through SpellView::MouseDown
+	{
+		MapWindow *mw = g->get_map_window();
+		SDL_Rect mr = mw->GetRect();
+		int px = mr.x + ((int)luaL_checkinteger(L, 2) - mw->get_cur_x()) * 16 + 8;
+		int py = mr.y + ((int)luaL_checkinteger(L, 3) - mw->get_cur_y()) * 16 + 8;
+		view->MouseDown(px, py, SDL_BUTTON_LEFT);
+	}
 	else if(cmd == "target")   // §189: Event's input target: "magic", "none" or "other"
 	{
 		CallBack *c = event->CallBack::get_target(); // Event::get_target(prompt) hides it
