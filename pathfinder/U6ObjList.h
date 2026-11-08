@@ -136,6 +136,9 @@ public:
     int dat033a, dat17b0;            // outputs: ds:033A (redraw the status view), word ds:17B0 (redraw the map)
     void (*tile_damage)(void *ctx, int r);   // 0x12F9B actor tile damage
     void *tile_damage_ctx;
+    // plan 109i-42 §193: when set, each successful relocate puts its record here (a head before the body it pulls);
+    // set only around one call by its owner and cleared at once (a copy or assignment of Mem copies the pointer)
+    std::vector<int> *reloc_log;
     std::vector<Event> events;
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
@@ -146,7 +149,7 @@ public:
             it_cur = -1; it_second = 0; dat0658 = 0; it_key = 0; it_flags2 = 0; it_base = 0;
             tf1tab = tf2tab = 0; bttab = 0; level = 0; memset(astat, 0, sizeof(astat)); uninit = 0; pred_fail = 0; hang = 0; dat0656 = 0; dat065a = 0;
             dat04c0 = dat04b3 = 0; memset(roster, 0, sizeof(roster)); ctr_x = ctr_y = 0; dat06e6 = 0; move_flags = 0;
-            dat033a = dat17b0 = 0; tile_damage = 0; tile_damage_ctx = 0;
+            dat033a = dat17b0 = 0; tile_damage = 0; tile_damage_ctx = 0; reloc_log = 0;
             a_cur = a_stop = -1; a_box[0] = a_box[1] = a_box[2] = a_box[3] = 0; init_lists(); }
 
     void set_tables(const uint8_t *tileflag1, const uint8_t *tileflag2, const uint16_t *basetile)
@@ -770,6 +773,7 @@ public:
         set_map_pos(r, z, y, x);
         int u6 = (x - bbc8) & 0x3FF, u8 = (y - bbca) & 0x3FF;
         if(u6 < 0x28 && u8 < 0x28) cache[u8 * 0x28 + u6] = r;
+        if(reloc_log) reloc_log->push_back(r);         // plan 109i-42 §193: before 0x1A62D moves the body (0x1B52E)
         if(t == 0x177) slime();
         else if(t == 0x19D && r < 0x100) serpent(0, oy, ox, r);
         else if(r < 0x100 && (t == 0x176 || t == 0x19B || t == 0x19C || t > 0x1A9)) body(0, oy, ox, r);

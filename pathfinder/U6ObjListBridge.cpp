@@ -4238,7 +4238,8 @@ int U6ObjListBridge::standing_hazard(Actor *a)
  * record to its square and A again on its captured square, each validated on a copy and applied in its own short
  * command; then - A's relocation succeeded - movement flag 8 cleared and 0x12F9B (0x1B578); then 0x18F86 / 0x12C6C,
  * and the next child is read again from the start. The engine re-placement of A is not mirrored by attack_apply, so A
- * must still stand on its captured square, alive and without a body (else a typed stop before any change). */
+ * must still stand on its captured square, alive and without a body (else a typed stop before any change) - except a
+ * horse rider (plan 109i-42 §193), whose back 0x1A62D re-places on its square: that relocation is mirrored. */
 int U6ObjListBridge::search_step(Obj **got, bool *more)
 {
     *got = NULL; *more = false;
@@ -4255,17 +4256,34 @@ int U6ObjListBridge::search_step(Obj **got, bool *more)
     ActorManager *am = Game::get_game()->get_actor_manager();
     Actor *a = am->get_actor((uint8)srch_l);
     int type = m->objw[srch_l] & 0x3FF;
+    // [U6 orig] plan 109i-42 §193: 0x30227 re-places A whatever its type; for a horse rider 0x1B26F's 0x1B52E-0x1B559
+    // runs 0x1A62D, which puts its back again on its own square (at the head of that square's chain). The back must be
+    // the rider's one bound map record (as §133); other bodies stay refused
+    int rb = -1;
+    if(a && type == 0x1AF && a->get_obj_n() == OBJ_U6_HORSE_WITH_RIDER)
+    {
+        std::list<Obj *> *l = a->get_surrounding_obj_list();
+        Obj *bo = (l && l->size() == 1) ? l->front() : NULL;
+        int b = bo ? obj_record(bo) : -1;
+        if(b >= 0x100 && b < U6ObjList::N && rec_obj[b] == bo && !destroyed_bound.count(bo) && bo->is_on_map()
+           && (m->flags[b] & 0x18) == 0 && (m->objw[b] & 0x3FF) == 0x1AF
+           && m->X(b) == bo->x && m->Y(b) == bo->y && m->Z(b) == bo->z)
+            rb = b;
+    }
     if(!a || !a->is_alive() || !a->is_visible() || (m->flags[srch_l] & 0x18) || m->Z(srch_l) != m->level
        || m->X(srch_l) != srch_lx || m->Y(srch_l) != srch_ly || a->get_x() != srch_lx || a->get_y() != srch_ly
        || a->get_z() != m->level || type == 0x165 || type == 0x177 || type == 0x176 || type == 0x19B || type == 0x19C
-       || type == 0x19D || type > 0x1A9)
+       || type == 0x19D || (type > 0x1A9 && rb < 0))
         { stop("search: the searching actor moved, died or has a body (its re-placement is not mirrored)"); srch_on = false; return -1; }
     // this pass on a copy first: the same checks the whole search made
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     U6Search::State ts;
     ts.m = t; ts.flags1 = &tf[0]; ts.flags2 = &tf[0x800]; ts.flags3 = &tf[0x1400]; ts.basetile = &basetile[0]; ts.leader = srch_l;
     bool a_moved;
+    std::vector<int> tlog;
+    t->reloc_log = &tlog;
     int c = U6Search::step(ts, srch_r, t->level, srch_lx, srch_ly, &a_moved);
+    t->reloc_log = NULL;
     const char *why = NULL;
     if(ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang)
         why = "search: undefined behaviour in the model (a child that cannot move)";
@@ -4299,13 +4317,37 @@ int U6ObjListBridge::search_step(Obj **got, bool *more)
                 why = "search: unsupported object word change";
             words.push_back(std::make_pair(w,t->objw[w]));
         }
+    // plan 109i-42 §193: the copy's relocations are c, then A when it moved, then (a rider) its own back on its square
+    if(!why)
+    {
+        std::vector<int> want(1, c);
+        if(a_moved) want.push_back(srch_l);
+        bool back = a_moved && rb >= 0 && tlog.size() == want.size() + 1 && tlog.back() == rb
+                    && t->X(rb) == m->X(rb) && t->Y(rb) == m->Y(rb) && t->Z(rb) == m->Z(rb) && (t->flags[rb] & 0x18) == 0;
+        if(back) want.push_back(rb);
+        if(tlog != want)
+            why = "search: the searching rider's re-placement moved another record than its own back (not translated)";
+    }
     delete t;
     if(why)
         { stop(why); srch_on = false; return -1; }
     U6Search::State s;
     s.m = m; s.flags1 = &tf[0]; s.flags2 = &tf[0x800]; s.flags3 = &tf[0x1400]; s.basetile = &basetile[0]; s.leader = srch_l;
-    if(U6Search::step(s, srch_r, m->level, srch_lx, srch_ly, &a_moved) != c)
+    std::vector<int> llog;
+    m->reloc_log = &llog;
+    int lc = U6Search::step(s, srch_r, m->level, srch_lx, srch_ly, &a_moved);
+    m->reloc_log = NULL;
+    if(lc != c || llog != tlog)
         { stop("search: the live pass differs from its copy"); srch_on = false; return -1; }
+    if(llog.size() == 3)
+    {
+        // [U6 orig] 0x1A62D's relocation of the back (same square, now first there): nuvie's back object to the top,
+        // right after A's own act (U6Search::step puts it last); attack_apply moves it with moveto_map
+        if(s.acts.empty() || s.acts.back().kind != U6Combat::ACT_RELOC || s.acts.back().r != srch_l)
+            { stop("search: the rider's re-placement has no act"); srch_on = false; return -1; }
+        U6Combat::Act rbact = { U6Combat::ACT_RELOC, rb, m->Z(rb), m->Y(rb), m->X(rb), 0 };
+        s.acts.push_back(rbact);
+    }
     std::set<int> assigned;
     for(size_t i = 0; i < s.acts.size(); ++i)
         if(s.acts[i].kind == U6Switch::ACT_OBJW) assigned.insert(s.acts[i].r);
