@@ -377,7 +377,7 @@ GUI_status SpellViewGump::MouseUp(int x, int y, int button)
 
 	if(spell != -1 && spell == selected_spell)
 	{
-		spell_container->quality = spell;
+		set_cursor(spell);
 		if(Game::get_game()->get_event()->is_looking_at_spellbook())
 			show_spell_description();
 		else if(event_mode)

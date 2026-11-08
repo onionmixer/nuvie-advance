@@ -104,7 +104,7 @@ class ViewManager
  void set_inventory_mode();
  void set_party_mode();
  void set_actor_mode();
- void set_spell_mode(Actor *caster, Obj *spell_container, bool eventMode=false);
+ void set_spell_mode(Actor *caster, Obj *spell_container, bool eventMode=false, Obj *second_container=NULL);
 
  void close_spell_mode();
 

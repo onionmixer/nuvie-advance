@@ -235,7 +235,7 @@ friend class Magic; // FIXME
 // void freeselect_mode(Obj *src, const char *prompt = NULL); // deprecated
  void get_scroll_input(const char *allowed = NULL, bool can_escape = true, bool using_target_cursor = false, bool set_numbers_only_to_true = true);
  void get_inventory_obj(Actor *actor, bool getting_target = true);
- void get_spell_num(Actor *caster, Obj *spell_container);
+ void get_spell_num(Actor *caster, Obj *spell_container, Obj *second_container = NULL);
 // void get_amount();
  void get_direction(const char *prompt);
  void get_direction(const MapCoord &from, const char *prompt);

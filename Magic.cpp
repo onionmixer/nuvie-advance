@@ -23,6 +23,7 @@
 
 #include <cassert>
 #include <cstring>
+#include <vector>
 //#include <iostream>
 #include "SDL.h"
 #include "nuvieDefs.h"
@@ -83,6 +84,7 @@ Magic::Magic()
   magic_script = NULL;
   u6_script_timer = NULL;u6_refused=false;
   spellbook_obj = NULL;
+  spellbook2_obj = NULL;
   state = 0;
   u6_staff_staged.set = u6_staff_cur.set = false;
 
@@ -127,10 +129,109 @@ Obj *Magic::book_equipped()
   return NULL;
 }
 
+void Magic::u6_readied_books(Actor *actor, Obj *&b1, Obj *&b2)
+{
+  b1 = b2 = NULL;
+  U6LList *inv = actor ? actor->get_inventory_list() : NULL;
+  for(U6Link *link = inv ? inv->start() : NULL; link != NULL; link = link->next)
+  {
+    Obj *o = (Obj *)link->data;
+    if(o->obj_n != OBJ_U6_SPELLBOOK || !o->is_readied()) // 0x25D19-0x25D35: (status & 0x18) == 0x18, type 0x39
+      continue;
+    if(b1 == NULL) b1 = o; else b2 = o;                 // 0x25D37-0x25D48: the first, then [bp-2] overwritten
+  }
+}
+
+/* [U6 orig] 0x213E1: each book's direct children (0x19D00 / 0x19D59, chain order, any type) give their quality bytes q;
+ * q = 0xFF marks the wildcard and ends that book's walk; otherwise a bit not yet set is set, and the first such q while
+ * the book's "first" is still 0 becomes it (a zero sentinel: [0,5] gives 5). A book of quality 0 without a direct 0x3A of
+ * quality 0 (0x19FA2) then gets that first (0x214B7 / 0x2157A). The second book starts its first at 0 again but shares
+ * the bitmap. After both walks the wildcard sets all eight words, and every word keeps its low 10 bits (0x2157E-0x215AA).
+ * Unsupported: a child quality 0x80..0xFE (the original reads / writes past ds:EB9A) is skipped. */
+bool Magic::u6_spell_bits(Obj *b1, Obj *b2, uint16 bits[8], bool init)
+{
+  bool wild = false;
+  for(int i = 0; i < 8; i++)
+    bits[i] = 0;
+  Obj *books[2] = { b1, b2 };
+  for(int k = 0; k < 2; k++)
+  {
+    Obj *b = books[k];
+    if(b == NULL)
+      continue;
+    uint8 first = 0;
+    bool spell0 = false;
+    // the chain order is the model's (nuvie's list has a loaded book's children reversed); without the model nuvie's order
+    std::vector<std::pair<uint8, bool> > kids;
+    if(!U6ObjListBridge::get()->book_children(b, kids))
+    {
+      kids.clear();
+      for(U6Link *link = b->container ? b->container->start() : NULL; link != NULL; link = link->next)
+        kids.push_back(std::make_pair(((Obj *)link->data)->quality, ((Obj *)link->data)->obj_n == OBJ_U6_SPELL));
+      if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST spell bits: book %d without the model - nuvie's child order\n", U6ObjListBridge::get()->obj_record(b));
+    }
+    for(size_t i = 0; i < kids.size(); i++)
+      if(kids[i].second && kids[i].first == 0)                 // 0x19FA2(book, 0x3A, 0): a direct spell 0
+        spell0 = true;
+    for(size_t i = 0; i < kids.size(); i++)
+    {
+      uint8 q = kids[i].first;
+      if(q == 0xFF)
+      {
+        wild = true;
+        break;
+      }
+      if(q >= 0x80)
+      {
+        if(getenv("U6_OBJLIST_TRACE"))
+          fprintf(stderr, "U6OBJLIST spell bits: a child quality %x skipped (the original reads past ds:EB9A) - unsupported\n", q);
+        continue;
+      }
+      if(!((bits[q >> 4] >> (q & 15)) & 1))
+      {
+        if(first == 0)
+          first = q;
+        bits[q >> 4] |= (uint16)(1 << (q & 15));
+      }
+    }
+    if(init && b->quality == 0 && !spell0)
+      u6_book_quality(b, first);
+  }
+  bool any = false;
+  for(int i = 0; i < 8; i++)
+  {
+    if(wild)
+      bits[i] = 0xFFFF;
+    bits[i] &= 0x3FF;
+    any = any || bits[i] != 0;
+  }
+  if(getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST spell bits: books %d / %d quality %d / %d wild %d words %x %x %x %x %x %x %x %x\n",
+            b1 ? U6ObjListBridge::get()->obj_record(b1) : -1, b2 ? U6ObjListBridge::get()->obj_record(b2) : -1,
+            b1 ? b1->quality : -1, b2 ? b2->quality : -1, (int)wild, bits[0], bits[1], bits[2], bits[3], bits[4], bits[5], bits[6], bits[7]);
+  return any;
+}
+
+void Magic::u6_book_quality(Obj *book, uint8 q)
+{
+  if(book == NULL)
+    return;
+  book->quality = q;
+  U6ObjListBridge::get()->mirror_quality(-1, book, q);
+}
+
 bool Magic::start_new_spell() 
 {
-  if(Game::get_game()->get_game_type()==NUVIE_GAME_U6) u6_refused=false;
-  spellbook_obj = book_equipped();
+  const bool u6 = Game::get_game()->get_game_type()==NUVIE_GAME_U6;
+  if(u6) u6_refused=false;
+  // [U6 orig] plan 109i-42 §186: 0x25CEF - the controlled actor's first readied 0x39 in chain order and the last other one
+  // (nuvie took the ARM book, else the ARM_2 book, and only that one)
+  spellbook2_obj = NULL;
+  if(u6)
+    u6_readied_books(event->player->get_actor(), spellbook_obj, spellbook2_obj);
+  else
+    spellbook_obj = book_equipped();
 
   // [U6 orig] Cast command 0x25CEF -> 0x259E6: first the readied-spellbook search ("No spellbook is
   // [U6 orig] readied." ds:1701), then the no-magic timer (objlist 0x1C10, timer 13: "No magic at this
@@ -143,10 +244,20 @@ bool Magic::start_new_spell()
   }
   else
   {
+    // [U6 orig] 0x259E6: 0x213E1 (the quality-0 books get their first spell even here), then all eight words 0 ->
+    // "No spells in the spellbook!\n" (ds:1683) and no list (nuvie opened an empty list); nuvie's unlimited casting
+    // (an extension) lists every spell
+    uint16 bits[8];
+    if(u6 && !u6_spell_bits(spellbook_obj, spellbook2_obj, bits, true) && !Game::get_game()->has_unlimited_casting())
+    {
+      event->scroll->display_string("No spells in the spellbook!\n\n");
+      state=MAGIC_STATE_READY;
+      return false;
+    }
     state=MAGIC_STATE_SELECT_SPELL;
     clear_cast_buffer();
     event->close_gumps();
-    Game::get_game()->get_view_manager()->set_spell_mode(event->player->get_actor(), spellbook_obj);
+    Game::get_game()->get_view_manager()->set_spell_mode(event->player->get_actor(), spellbook_obj, false, spellbook2_obj);
     Game::get_game()->get_view_manager()->get_spell_view()->grab_focus();
     return true;
   }
@@ -211,6 +322,15 @@ bool Magic::cast()
     event->scroll->display_string("\"\n");
   }
 
+  // [U6 orig] plan 109i-42 §186: 0x25BDF-0x25C13 - a spell chosen from the list ([bp-4] = 0) is written into both books
+  // (EB96 / EB98, those of the list) before the level / magic / reagent tests; a typed one is not (0x25B88)
+  const bool u6cast = Game::get_game()->get_game_type()==NUVIE_GAME_U6;
+  if(u6cast && cast_buffer_len == 0)
+  {
+    u6_book_quality(spellbook_obj, (uint8)index);
+    u6_book_quality(spellbook2_obj, (uint8)index);
+  }
+
   if(Game::get_game()->has_unlimited_casting())
   {
     return cast_spell_directly(index);
@@ -238,6 +358,29 @@ bool Magic::cast()
   
   // book(s) equipped? Maybe should check all locations?
   Actor *caster=event->player->get_actor();
+  // [U6 orig] plan 109i-42 §186: the original casts only what its list (0x213E1 of EB96 / EB98) holds; nuvie looked for any
+  // nested 0x3A in the ARM / ARM_2 books. The list's books and bitmap here (no quality-0 init: the list was made)
+  if(u6cast)
+  {
+    uint16 bits[8];
+    if(spellbook_obj == NULL)
+    {
+      event->scroll->display_string("\nNo spellbook is readied.\n");
+      return false;
+    }
+    if(!u6_spell_bits(spellbook_obj, spellbook2_obj, bits, false))
+    {
+      event->scroll->display_string("\nNo spells in the spellbook!\n"); // [U6 orig] ds:1683
+      return false;
+    }
+    if(!u6_spell_bit(bits, (uint8)index))
+    {
+      event->scroll->display_string("\nThat spell is not in thy spellbook!\n");
+      return false;
+    }
+  }
+  else
+  {
   Obj *right=caster->inventory_get_readied_object(ACTOR_ARM); 
   Obj *left=caster->inventory_get_readied_object(ACTOR_ARM_2); 
   uint8 books=0;
@@ -276,6 +419,7 @@ bool Magic::cast()
   {
     event->scroll->display_string("\nThat spell is not in thy spellbook!\n"); 
     return false;
+  }
   }
 
   // [U6 orig] 0x259E6: circle = spell/16 + 1; level (ds:8E4C) < circle -> failure sfx (0x0D) +

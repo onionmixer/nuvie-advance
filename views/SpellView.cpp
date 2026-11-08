@@ -53,7 +53,8 @@ static const int obj_n_reagent[8]={OBJ_U6_MANDRAKE_ROOT, OBJ_U6_NIGHTSHADE, OBJ_
 
 SpellView::SpellView(Configuration *cfg) : DraggableView(cfg)
 {
-	spell_container = NULL; background = NULL;
+	spell_container = NULL; spell_container2 = NULL; background = NULL;
+	for(int i = 0; i < 8; i++) u6_bits[i] = 0;
 	level = 1; all_spells_mode = false;
 	spell_num = 0; event_mode = false;
 	num_spells_per_page = 8; caster = NULL;
@@ -90,11 +91,16 @@ void SpellView::PlaceOnScreen(Screen *s, GUI_DragManager *dm, int x, int y)
  GUI_Widget::PlaceOnScreen(s,dm,x,y);
 }
 
-void SpellView::set_spell_caster(Actor *actor, Obj *s_container, bool eventMode)
+void SpellView::set_spell_caster(Actor *actor, Obj *s_container, bool eventMode, Obj *second_container)
 {
 	caster = actor;
 	spell_container = s_container;
+	spell_container2 = second_container;
 	event_mode = eventMode;
+	// [U6 orig] plan 109i-42 §186: 0x213E1 when the list opens (Cast 0x259E6, Enchant 0x2496E, Look 0x30795 - one book):
+	// the two books' union, the wildcard 0xFF of either, 10 spells a circle, the quality-0 books given their first spell
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+		Magic::u6_spell_bits(spell_container, spell_container2, u6_bits, true);
 
 	for(int shift=0;shift<8;shift++)
 	{
@@ -105,7 +111,8 @@ void SpellView::set_spell_caster(Actor *actor, Obj *s_container, bool eventMode)
 	spell_num = spell_container->quality - (16 * level);
 
 
-	if(Game::get_game()->has_unlimited_casting() || spell_container->find_in_container(OBJ_U6_SPELL, MAGIC_ALL_SPELLS, OBJ_MATCH_QUALITY))
+	if(Game::get_game()->has_unlimited_casting() || (Game::get_game()->get_game_type() != NUVIE_GAME_U6
+	   && spell_container->find_in_container(OBJ_U6_SPELL, MAGIC_ALL_SPELLS, OBJ_MATCH_QUALITY)))
 		all_spells_mode = true;
 	else
 		all_spells_mode = false;
@@ -149,7 +156,9 @@ uint8 SpellView::fill_cur_spell_list()
 	{
 		cur_spells[i] = -1;
 
-		if(m->get_spell((level-1)*16+i) != NULL && (all_spells_mode || spell_container->find_in_container(OBJ_U6_SPELL, (level-1)*16+i, OBJ_MATCH_QUALITY)))
+		bool in_book = Game::get_game()->get_game_type() == NUVIE_GAME_U6 ? Magic::u6_spell_bit(u6_bits, (uint8)((level-1)*16+i))
+		               : spell_container->find_in_container(OBJ_U6_SPELL, (level-1)*16+i, OBJ_MATCH_QUALITY) != NULL;
+		if(m->get_spell((level-1)*16+i) != NULL && (all_spells_mode || in_book))
 			cur_spells[j++] = (level-1)*16+i;
 	}
 
@@ -167,6 +176,18 @@ sint8 SpellView::get_selected_index()
 	}
 
 	return -1;
+}
+
+void SpellView::set_cursor(sint16 spell)
+{
+	// [U6 orig] 0x15FD1(q): EBB3 = q, the quality byte of EB96 and of EB98 (when there) = q, in the shadow model too
+	if(Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+	{
+		spell_container->quality = spell;
+		return;
+	}
+	Magic::u6_book_quality(spell_container, (uint8)spell);
+	Magic::u6_book_quality(spell_container2, (uint8)spell);
 }
 
 void SpellView::set_prev_level()
@@ -195,10 +216,10 @@ void SpellView::set_prev_level()
 	}
 
 	if(num_spells > num_spells_per_page)
-		spell_container->quality = cur_spells[num_spells_per_page];
+		set_cursor(cur_spells[num_spells_per_page]);
 	else
 	{
-		spell_container->quality = cur_spells[0];
+		set_cursor(cur_spells[0]);
 	}
 }
 
@@ -227,7 +248,7 @@ void SpellView::set_next_level()
 		fill_cur_spell_list();
 	}
 	else
-		spell_container->quality = cur_spells[0];
+		set_cursor(cur_spells[0]);
 }
 
 void SpellView::move_left()
@@ -238,7 +259,7 @@ void SpellView::move_left()
 
 	if(index >= num_spells_per_page)
 	{
-		spell_container->quality = cur_spells[0];
+		set_cursor(cur_spells[0]);
 	}
 	else
 	{
@@ -261,7 +282,7 @@ void SpellView::move_right()
 	}
 	else
 	{
-		spell_container->quality = cur_spells[num_spells_per_page];
+		set_cursor(cur_spells[num_spells_per_page]);
 	}
 
 	update_buttons();
@@ -274,7 +295,7 @@ GUI_status SpellView::move_up()
 
 	if(index > 0 && index != num_spells_per_page)
 	{
-		spell_container->quality = cur_spells[index-1];
+		set_cursor(cur_spells[index-1]);
 		update_display = true;
 	}
 	else
@@ -290,7 +311,7 @@ GUI_status SpellView::move_down()
 	{
 		if(cur_spells[index+1] != -1)
 		{
-			spell_container->quality = cur_spells[index+1];
+			set_cursor(cur_spells[index+1]);
 			update_display = true;
 		}
 		else
@@ -391,6 +412,10 @@ void SpellView::add_command_icons(Screen *tmp_screen, void *view_manager)
 void SpellView::event_mode_select_spell()
 {
 	sint16 spell_num = get_selected_spell();
+	// [U6 orig] plan 109i-42 §186: the list's Enter (0x16F8A-0x17005, Enchant's list too) writes the chosen spell (EB96's
+	// quality) into both books before it is handed back
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && spell_num >= 0)
+		set_cursor(spell_num);
 	Game::get_game()->get_event()->select_spell_num(spell_num);
 	release_focus();
 }
@@ -529,7 +554,7 @@ GUI_status SpellView::MouseDown(int x, int y, int button)
 
 	if(cur_spells[index+y] != -1)
 	{
-		spell_container->quality = cur_spells[index+y];
+		set_cursor(cur_spells[index+y]);
 		update_display = true;
 		if(event->is_looking_at_spellbook())
 			show_spell_description();
@@ -637,7 +662,9 @@ void SpellView::show_spell_description()
 {
 	if(get_selected_index() != -1)
 	{
-		uint8 index = (level-1)*16 + get_selected_index();
+		// [U6 orig] plan 109i-42 §186: Look 0x307CB describes EBB6[b6b3], the chosen spell (nuvie took the list position as
+		// the spell's place in its circle: a sparse list described another spell)
+		uint8 index = (uint8)cur_spells[get_selected_index()];
 		Game::get_game()->get_magic()->show_spell_description(index);
 	}
 	close_look();

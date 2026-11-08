@@ -474,6 +474,9 @@ public:
     int spell_reappear(int word, int x, int y, int z, Obj **made); // 109i-42 §177: 0x234B2 - 1 made, 0 refused (No effect), -1 inactive
     int spell_vanish(Obj *o);                                    // 109i-42 §177: 0x225D6's 0x1AC65 with its spill - 1 deleted, -1 inactive / stopped
     bool spell_effects(int mode, const char *what);      // 109i-42 §179: 0x18F86 (mode 0), + 0x12C6C (1), 2A48 = 1 first (2)
+    // 109i-42 §186: 0x213E1's 0x19D00 / 0x19D59 walk of a book - the direct children's quality bytes and "is a 0x3A" in
+    // chain order (nuvie's container list has the loaded children reversed); false: inactive, or the book / a child unbound
+    bool book_children(Obj *book, std::vector<std::pair<uint8, bool> > &kids);
     int staff_first_child(Obj *staff, int *quality);            // 109i-42 §180: 0x32BC7's 0x19D00 - 1 (quality), 0 none, -1 inactive / stopped
     int staff_charge_use(Obj *staff, int rec, int spell);        // 109i-42 §180: 0x32BC7's 0x1B8B8 after the spell - 1 deleted, 0 none, -1
     int spell_trap(Obj *lockable);                               // 109i-42 §181: 0x2319A - 1 trapped (or the pool was empty), 0 already, -1

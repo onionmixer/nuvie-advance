@@ -579,9 +579,9 @@ void Event::finish_u6_magic_prompt(bool close)
   }
 }
 
-void Event::get_spell_num(Actor *caster, Obj *spell_container) {
+void Event::get_spell_num(Actor *caster, Obj *spell_container, Obj *second_container) {
   //get_target("");
-  view_manager->set_spell_mode(caster, spell_container, true);
+  view_manager->set_spell_mode(caster, spell_container, true, second_container);
   view_manager->get_current_view()->grab_focus();
 }
 
@@ -5267,7 +5267,20 @@ void Event::doAction() {
     else if (magic->is_waiting_for_inventory_obj()) {
       get_inventory_obj(magic->get_actor_from_script());
     } else if (magic->is_waiting_for_spell()) {
-      get_spell_num(player->get_actor(), magic->get_spellbook_obj());
+      if (game->get_game_type() == NUVIE_GAME_U6) {
+        // [U6 orig] plan 109i-42 §186: Enchant 0x2490F-0x2496B looks for the controlled actor's readied books again
+        // (nuvie used the last Cast's book); none: the original's 0x213E1 walks record 0 (EB96 = 0, unguarded) -
+        // unsupported, no list and no spell ("none")
+        Obj *b1, *b2;
+        Magic::u6_readied_books(player->get_actor(), b1, b2);
+        if (b1 == NULL) {
+          if (getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST spell list: no readied spellbook (the original walks record 0) - unsupported, none\n");
+          select_spell_num(-1);
+        } else
+          get_spell_num(player->get_actor(), b1, b2);
+      } else
+        get_spell_num(player->get_actor(), magic->get_spellbook_obj());
     } else {
       endAction(true);
     }

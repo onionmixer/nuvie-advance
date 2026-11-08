@@ -45,6 +45,8 @@ protected:
  bool event_mode; //this means we are reporting the spell_num back to the event class. Used by the enchant spell.
 
  Obj *spell_container;
+ Obj *spell_container2; // [U6 orig] plan 109i-42 §186: ds:EB98, the other readied book (NULL: one book)
+ uint16 u6_bits[8];     // [U6 orig] 0x213E1's ds:EB9A, made once when the list opens
  Actor *caster;
  uint16 caster_reagents[8];
 
@@ -61,7 +63,7 @@ public:
 
  virtual bool init(Screen *tmp_screen, void *view_manager, uint16 x, uint16 y, Font *f, Party *p, TileManager *tm, ObjManager *om);
 
- void set_spell_caster(Actor *actor, Obj *s_container, bool eventMode);
+ void set_spell_caster(Actor *actor, Obj *s_container, bool eventMode, Obj *second_container = NULL);
  sint16 get_selected_spell() { if(spell_container) { return spell_container->quality; } else return -1; }
  void Display(bool full_redraw);
  void PlaceOnScreen(Screen *s, GUI_DragManager *dm, int x, int y);
@@ -100,6 +102,7 @@ public:
  GUI_status move_down();
 
  void set_prev_level();
+ void set_cursor(sint16 spell); // [U6 orig] 0x15FD1: the cursor into both books
  void set_next_level();
 
  virtual uint8 fill_cur_spell_list();

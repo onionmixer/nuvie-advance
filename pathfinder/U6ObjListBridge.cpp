@@ -6019,6 +6019,24 @@ int U6ObjListBridge::rest_eat(int k)
 
 /* [U6 orig] plan 109i-42 §180: the staff's 0x32BC7 - 0x19D00(staff), its first direct child whatever its type; the spell
  * is that child's quality byte (0x4EE5 + 2c). 1 and the quality, 0 no child ("No effect"), -1 inactive / stopped. */
+bool U6ObjListBridge::book_children(Obj *book, std::vector<std::pair<uint8, bool> > &kids)
+{
+    kids.clear();
+    if(!shadow) return false;
+    int r = obj_record(book);
+    if(r < 0x100 || u6_objw(book) != m->objw[r]) return false;
+    for(int c = m->first_child(r); c >= 0; c = m->next_child(r, c))
+    {
+        Obj *o = record_obj(c);
+        if(!o || bound_destroyed(o) || o->get_container_obj() != book || ((m->qty[c] >> 8) & 0xFF) != o->quality)
+            { kids.clear(); return false; }
+        kids.push_back(std::make_pair((uint8)((m->qty[c] >> 8) & 0xFF), (m->objw[c] & 0x3FF) == 0x3A));
+    }
+    if(kids.size() != (book->container ? book->container->count() : 0))   // a nuvie child the model does not hold
+        { kids.clear(); return false; }
+    return true;
+}
+
 int U6ObjListBridge::staff_first_child(Obj *staff, int *quality)
 {
     *quality = 0;

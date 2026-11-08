@@ -289,11 +289,11 @@ void ViewManager::set_actor_mode()
  }
 }
 
-void ViewManager::set_spell_mode(Actor *caster, Obj *spell_container, bool eventMode)
+void ViewManager::set_spell_mode(Actor *caster, Obj *spell_container, bool eventMode, Obj *second_container)
 {
  if(spell_view != NULL)
  {
-   spell_view->set_spell_caster(caster, spell_container, eventMode);
+   spell_view->set_spell_caster(caster, spell_container, eventMode, second_container);
    set_current_view((View *)spell_view);
  }
  return;

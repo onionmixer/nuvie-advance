@@ -93,6 +93,7 @@ class Magic : public CallBack {
     bool check_u6_resume();
     void detach_u6_timer();
     Obj *spellbook_obj;
+    Obj *spellbook2_obj; // [U6 orig] plan 109i-42 §186: ds:EB98, the last other readied spellbook (EB96 = spellbook_obj)
     // [U6 orig] plan 109i-42 §180: a staff's Use (0x32BC7) deletes its charge after the spell routine returned
     struct U6Staff { Actor *holder; Obj *staff; int rec; uint8 spell; bool set; };
     U6Staff u6_staff_staged, u6_staff_cur;
@@ -140,6 +141,16 @@ class Magic : public CallBack {
 
     Spell *get_spell(uint8 spell_num) { return spell[spell_num]; }
     Obj *get_spellbook_obj() { return spellbook_obj; }
+    Obj *get_spellbook2_obj() { return spellbook2_obj; }
+    // [U6 orig] plan 109i-42 §186: 0x25CEF / 0x2490F - the actor's readied 0x39 in inventory (chain) order, the first -> b1
+    // (ds:EB96), every later one -> b2 (ds:EB98, the last wins); NULL when none
+    static void u6_readied_books(Actor *actor, Obj *&b1, Obj *&b2);
+    // [U6 orig] 0x213E1 - the spell bitmap ds:EB9A of the two books (init: the quality-0 books get their first new spell);
+    // false when no bit is set
+    static bool u6_spell_bits(Obj *b1, Obj *b2, uint16 bits[8], bool init);
+    // [U6 orig] a book's quality byte (ds:4EE5 + 2r) written, in the shadow model too
+    static void u6_book_quality(Obj *book, uint8 q);
+    static bool u6_spell_bit(const uint16 bits[8], uint8 n) { return n < 0x80 && ((bits[n >> 4] >> (n & 15)) & 1); }
 
     Actor *get_actor_from_script();
     void show_spell_description(uint8 index);
