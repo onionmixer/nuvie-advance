@@ -4821,6 +4821,13 @@ bool U6UseCode::amulet_of_submission(Obj *obj, UseCodeEvent ev)
 {
     if(obj->is_readied())
     {
+        // [U6 orig] plan 109i-42 §201: the text (ds:1464 through ds:0DF4) is printed only by commands - 0x1E8B6 from
+        // Unready 0x1E988 / the throw check 0x24235 / Drop 0x30B6A / Move 0x3151B, and 0x3151B itself; a death moves the
+        // amulet into the corpse silently (0x1AFFA -> 0x1B59D(8) with ds:065A set). The holder is dead then (u6_dies /
+        // die set it before the move): no text, the veto unchanged (a forced removal does not read it)
+        Actor *holder = obj->get_actor_holding_obj();
+        if(ev == USE_EVENT_READY && holder && !holder->is_alive())
+            return false;
         scroll->display_string("\nMagical energy prevents you from removing the amulet.\n");
         return false;
     }
