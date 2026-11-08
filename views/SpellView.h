@@ -47,6 +47,14 @@ protected:
  Obj *spell_container;
  Obj *spell_container2; // [U6 orig] plan 109i-42 §186: ds:EB98, the other readied book (NULL: one book)
  uint16 u6_bits[8];     // [U6 orig] 0x213E1's ds:EB9A, made once when the list opens
+ // [U6 orig] plan 109i-42 §187: the original's page (globals kept between openings: unwritten EBB6 cells stay stale)
+ uint16 u6_pbits[8];    // the bitmap the page walks (u6_bits; every spell with nuvie's unlimited casting)
+ uint8 u6_ebb1;         // ds:EBB1, the page's first ordinal in the flattened list (FF: none)
+ uint8 u6_ebb6[8];      // ds:EBB6, the page's spells
+ uint8 u6_ebaa;         // ds:EBAA, rows drawn
+ uint8 u6_tgt[4];       // ds:EBAD..EBB0: <<, <, >, >> (FF: none)
+ sint8 u6_page_circle;  // the drawn page's circle (-1: none)
+ sint16 u6_row_spell;   // a clicked row's spell for the cast it starts (-1: none)
  Actor *caster;
  uint16 caster_reagents[8];
 
@@ -64,6 +72,11 @@ public:
  virtual bool init(Screen *tmp_screen, void *view_manager, uint16 x, uint16 y, Font *f, Party *p, TileManager *tm, ObjManager *om);
 
  void set_spell_caster(Actor *actor, Obj *s_container, bool eventMode, Obj *second_container = NULL);
+ // [U6 orig] plan 109i-42 §187: the keyboard Enter (0x16F8A / 0x16855): the spell found, or -1 ("nothing"); a clicked row's
+ // spell taken once (-1: none)
+ sint16 u6_enter();
+ sint16 u6_take_row_spell() { sint16 s = u6_row_spell; u6_row_spell = -1; return s; }
+ bool u6_classic_view() { return u6_classic(); }
  sint16 get_selected_spell() { if(spell_container) { return spell_container->quality; } else return -1; }
  void Display(bool full_redraw);
  void PlaceOnScreen(Screen *s, GUI_DragManager *dm, int x, int y);
@@ -108,6 +121,13 @@ public:
 
  void set_prev_level();
  void set_cursor(sint16 spell); // [U6 orig] 0x15FD1: the cursor into both books
+ virtual bool u6_classic(); // the original's page model (U6, this view; SpellViewGump keeps nuvie's)
+ void u6_page_from_cursor(); // [U6 orig] 0x213E1's end: EBB1 from EBB3
+ void u6_draw_page();        // [U6 orig] 0x21833: EBB6, EBAA, EBAD..EBB0
+ uint8 u6_circle_start(uint8 circle);
+ void u6_page_key(bool next, bool move); // [U6 orig] 0xA3 / 0xA4 (0x17299 / 0x17303) -> 0x17056
+ void u6_dir_key(int dir);   // [U6 orig] 0x16016: 0 up, 4 down, 6 left, 2 right
+ sint8 u6_find(uint8 q);
  void set_next_level();
 
  virtual uint8 fill_cur_spell_list();

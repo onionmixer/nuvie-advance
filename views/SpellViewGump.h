@@ -65,6 +65,7 @@ public:
  sint16 getSpell(int x, int y);
 
  virtual uint8 fill_cur_spell_list();
+ virtual bool u6_classic() { return false; } // plan 109i-42 §187: nuvie's own paging stays
  void loadCircleString(std::string datadir);
  void loadCircleSuffix(std::string datadir, std::string image);
  void printSpellQty(uint8 spell_num, uint16 x, uint16 y);

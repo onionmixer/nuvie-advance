@@ -295,7 +295,21 @@ bool Magic::cast()
   }
   else
   {
-	  sint16 view_spell = Game::get_game()->get_view_manager()->get_spell_view()->get_selected_spell();
+	  SpellView *sv = Game::get_game()->get_view_manager()->get_spell_view();
+	  sint16 view_spell = sv->get_selected_spell();
+	  // [U6 orig] plan 109i-42 §187: a clicked row's EBB6 spell (0x25ABC), else the keyboard Enter's search (0x16F8A); not
+	  // found -> 0x25A7F "nothing\n" (ds:16A0) before any name, and the Cast ends
+	  if(sv->u6_classic_view())
+	  {
+	    view_spell = sv->u6_take_row_spell();
+	    if(view_spell < 0)
+	      view_spell = sv->u6_enter();
+	    if(view_spell < 0)
+	    {
+	      event->scroll->display_string("nothing\n");
+	      return false;
+	    }
+	  }
 	  if(view_spell < 256 && view_spell != -1)
 		  index = (uint16)view_spell;
 	  else

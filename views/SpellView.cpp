@@ -54,7 +54,8 @@ static const int obj_n_reagent[8]={OBJ_U6_MANDRAKE_ROOT, OBJ_U6_NIGHTSHADE, OBJ_
 SpellView::SpellView(Configuration *cfg) : DraggableView(cfg)
 {
 	spell_container = NULL; spell_container2 = NULL; background = NULL;
-	for(int i = 0; i < 8; i++) u6_bits[i] = 0;
+	for(int i = 0; i < 8; i++) { u6_bits[i] = 0; u6_pbits[i] = 0; u6_ebb6[i] = 0; }
+	u6_ebb1 = 0xFF; u6_ebaa = 0; u6_tgt[0] = u6_tgt[1] = u6_tgt[2] = u6_tgt[3] = 0xFF; u6_page_circle = -1; u6_row_spell = -1;
 	level = 1; all_spells_mode = false;
 	spell_num = 0; event_mode = false;
 	num_spells_per_page = 8; caster = NULL;
@@ -118,8 +119,203 @@ void SpellView::set_spell_caster(Actor *actor, Obj *s_container, bool eventMode,
 		all_spells_mode = false;
 
 	fill_cur_spell_list();
+	// [U6 orig] plan 109i-42 §187: the page from the cursor (0x213E1's end), then drawn (0x21833)
+	u6_row_spell = -1;
+	if(u6_classic())
+	{
+		for(int i = 0; i < 8; i++)
+			u6_pbits[i] = Game::get_game()->has_unlimited_casting() ? 0x3FF : u6_bits[i];
+		u6_page_from_cursor();
+		u6_draw_page();
+	}
 	update_buttons();
 	Game::get_game()->set_mouse_pointer(1); // crosshairs
+}
+
+bool SpellView::u6_classic()
+{
+	return Game::get_game()->get_game_type() == NUVIE_GAME_U6;
+}
+
+/* [U6 orig] 0x215DB-0x21668: EBB1 = FF; for circles 0..EBB3/16 and bits 0..15 set in the bitmap, counting them: in EBB3's
+ * circle the first one gives EBB1 the count; at EBB3 itself, when EBB1 + 8 <= its count, EBB1 += 8. EBB3 missing: the
+ * circle's first page; an empty circle: FF. */
+void SpellView::u6_page_from_cursor()
+{
+	uint8 q = spell_container->quality;
+	int circ = q / 16, count = 0;
+	u6_ebb1 = 0xFF;
+	if(circ >= 8)
+	{
+		if(getenv("U6_OBJLIST_TRACE"))
+			fprintf(stderr, "U6OBJLIST spell page: cursor %x past circle 8 (the original reads past ds:EB9A) - unsupported, none\n", q);
+		return;
+	}
+	for(int c = 0; c <= circ; c++)
+		for(int b = 0; b < 16; b++)
+		{
+			if(!((u6_pbits[c] >> b) & 1))
+				continue;
+			if(c == circ)
+			{
+				if(u6_ebb1 == 0xFF)
+					u6_ebb1 = (uint8)count;
+				if(c * 16 + b == q)
+				{
+					if(u6_ebb1 + 8 <= count)
+						u6_ebb1 += 8;
+					break;
+				}
+			}
+			count++;
+		}
+}
+
+/* [U6 orig] 0x21833: EBAD..EBB0 = FF; the bits counted in order; before EBB1 only counted (the first circle, di = the
+ * circle, the bit); from EBB1 on, the first circle met is the page's; up to 8 of it are drawn into EBB6 (the first one
+ * sets EBAE = 2 when the circle has earlier entries, EBAD = di - EBAE (or di) in bytes when an earlier circle has
+ * entries, EBAE = 1 when EBAD is set but EBAE is not); every later entry sets EBAF (2: the page's circle again, else 1)
+ * and EBB0 (the first later circle). EBAA = the rows drawn; cells past them keep their old spells. */
+void SpellView::u6_draw_page()
+{
+	int di = -1, prevb = -1, firstc = -1, pagec = -1, shown = 0, count = 0;
+	u6_tgt[0] = u6_tgt[1] = u6_tgt[2] = u6_tgt[3] = 0xFF;
+	for(int c = 0; c < 8; c++)
+		for(int b = 0; b < 16; b++)
+		{
+			if(!((u6_pbits[c] >> b) & 1))
+				continue;
+			if(u6_ebb1 > count)
+			{
+				count++;
+				if(firstc == -1)
+					firstc = c;
+				di = c;
+				prevb = b;
+				continue;
+			}
+			if(pagec == -1)
+				pagec = c;
+			if(shown < 8 && c == pagec)
+			{
+				if(c == di && b > prevb && shown == 0)
+					u6_tgt[1] = 2;
+				if(c > firstc && shown == 0)
+					u6_tgt[0] = (uint8)((uint8)di - (u6_tgt[1] == 0xFF ? 0 : u6_tgt[1]));
+				if(u6_tgt[0] != 0xFF && u6_tgt[1] == 0xFF)
+					u6_tgt[1] = 1;
+				u6_ebb6[shown] = (uint8)(c * 16 + b);
+				di = c;
+				prevb = b;
+				shown++;
+			}
+			else
+			{
+				if(u6_tgt[2] == 0xFF && c == di && b > prevb)
+					u6_tgt[2] = 2;
+				if(u6_tgt[2] == 0xFF)
+					u6_tgt[2] = 1;
+				if(u6_tgt[3] == 0xFF && c > di)
+					u6_tgt[3] = (uint8)c;
+			}
+		}
+	u6_ebaa = (uint8)shown;
+	u6_page_circle = (sint8)pagec;
+	if(pagec >= 0)
+		level = pagec + 1; // nuvie's level follows the drawn page
+	update_display = true;
+}
+
+// [U6 orig] 0x1720B / 0x172B0 / 0x17311: the count of the bitmap's entries in circles before the given one
+uint8 SpellView::u6_circle_start(uint8 circle)
+{
+	int count = 0;
+	if(circle >= 8 && getenv("U6_OBJLIST_TRACE"))
+		fprintf(stderr, "U6OBJLIST spell page: circle %d past ds:EB9A - unsupported, 8 words\n", circle);
+	for(int c = 0; c < circle && c < 8; c++)
+		for(int b = 0; b < 16; b++)
+			if((u6_pbits[c] >> b) & 1)
+				count++;
+	return (uint8)count;
+}
+
+/* [U6 orig] 0xA3 (0x17299): EBAE = 2 -> EBB1 -= 8; else EBB1 = the start of circle EBAD, + 8 when the old EBB1 is more
+ * than 8 past it. 0xA4 (0x17303): EBAF = 2 -> EBB1 += 8; else the start of circle EBB0. Then 0x17056: drawn, and for the
+ * keyboard (ds:0496) the cursor = EBB6[0] (0x15FD1, both books); a button leaves the cursor. */
+void SpellView::u6_page_key(bool next, bool move)
+{
+	if(!next)
+	{
+		if(u6_tgt[1] == 2)
+			u6_ebb1 -= 8;
+		else
+		{
+			uint8 old = u6_ebb1;
+			u6_ebb1 = u6_circle_start(u6_tgt[0]);
+			if((int)old - (int)u6_ebb1 > 8)
+				u6_ebb1 += 8;
+		}
+	}
+	else
+	{
+		if(u6_tgt[2] == 2)
+			u6_ebb1 += 8;
+		else
+			u6_ebb1 = u6_circle_start(u6_tgt[3]);
+	}
+	u6_draw_page();
+	if(move)
+		set_cursor(u6_ebb6[0]);
+}
+
+// [U6 orig] 0x2178A: the cursor's place in all 8 cells of EBB6 (stale ones too), -1 none
+sint8 SpellView::u6_find(uint8 q)
+{
+	for(int i = 0; i < 8; i++)
+		if(u6_ebb6[i] == q)
+			return (sint8)i;
+	return -1;
+}
+
+/* [U6 orig] 0x16016 (key 0x80, ds:B6D9): right with EBAF != FF -> 0xA4, left with EBAE != FF -> 0xA3 (the cursor to the
+ * new page's first); up: the cursor's cell (none: 0), 0 stays, else EBB6[cell - 1]; down: EBB6[cell + 1] when
+ * EBAA - 1 > cell and cell < 7; the diagonals (Home / PgUp / End / PgDn) nothing. Up / down never leave the page. */
+void SpellView::u6_dir_key(int dir)
+{
+	if(dir == 2 || dir == 6)
+	{
+		if(dir == 2 && u6_tgt[2] != 0xFF)
+			u6_page_key(true, true);
+		else if(dir == 6 && u6_tgt[1] != 0xFF)
+			u6_page_key(false, true);
+		return;
+	}
+	sint8 si = u6_find(spell_container->quality);
+	if(si < 0)
+		si = 0;
+	if(dir == 0 && si != 0)
+		set_cursor(u6_ebb6[si - 1]);
+	else if(dir == 4 && (int)u6_ebaa - 1 > si && si < 7)
+		set_cursor(u6_ebb6[si + 1]);
+	update_display = true;
+}
+
+/* [U6 orig] the list's Enter (0x16F8A-0x17023 / 0x16855-0x16940): q = EB96's quality (EB98's without it), into both books,
+ * 0x213E1 again (the quality-0 init too) and 0x21833, then q - the saved value, not the rebuilt EBB3 - looked for in the 8
+ * cells of EBB6: -1 makes 0x259E6 print "nothing" (Enchant: "none", Look: no description). */
+sint16 SpellView::u6_enter()
+{
+	uint8 q = spell_container ? spell_container->quality : (spell_container2 ? spell_container2->quality : 0);
+	set_cursor(q);
+	Magic::u6_spell_bits(spell_container, spell_container2, u6_bits, true);
+	for(int i = 0; i < 8; i++)
+		u6_pbits[i] = Game::get_game()->has_unlimited_casting() ? 0x3FF : u6_bits[i];
+	u6_page_from_cursor();
+	u6_draw_page();
+	sint8 i = u6_find(q);
+	if(getenv("U6_OBJLIST_TRACE"))
+		fprintf(stderr, "U6OBJLIST spell list enter: quality %x cell %d page %d rows %d\n", q, i, u6_ebb1, u6_ebaa);
+	return i < 0 ? -1 : u6_ebb6[i];
 }
 
 void SpellView::Display(bool full_redraw)
@@ -253,6 +449,7 @@ void SpellView::set_next_level()
 
 void SpellView::move_left()
 {
+	if(u6_classic()) { u6_dir_key(6); return; } // [U6 orig] plan 109i-42 §187: 0x16016
 	sint8 index = get_selected_index();
 	if(index < 0)
 		index = 0;
@@ -272,6 +469,7 @@ void SpellView::move_left()
 
 void SpellView::move_right()
 {
+	if(u6_classic()) { u6_dir_key(2); return; }
 	sint8 index = get_selected_index();
 	if(index < 0)
 		index = 0;
@@ -291,6 +489,7 @@ void SpellView::move_right()
 
 GUI_status SpellView::move_up()
 {
+	if(u6_classic()) { u6_dir_key(0); return GUI_YUM; }
 	sint8 index = get_selected_index();
 
 	if(index > 0 && index != num_spells_per_page)
@@ -305,6 +504,7 @@ GUI_status SpellView::move_up()
 
 GUI_status SpellView::move_down()
 {
+	if(u6_classic()) { u6_dir_key(4); return GUI_YUM; }
 	sint8 index = get_selected_index();
 
 	if(index != -1 && index < 15 && index != (num_spells_per_page-1))
@@ -324,6 +524,13 @@ GUI_status SpellView::move_down()
 
 void SpellView::display_level_text()
 {
+ if(u6_classic()) // [U6 orig] plan 109i-42 §187: the drawn page's circle (0x21AB9: table 0xDC4; none: the empty ds:0)
+   {
+    if(u6_page_circle >= 0)
+      font->drawString(screen, circle_num_tbl[u6_page_circle], area.x + 96 + 8, area.y+NEWMAGIC_BMP_H);
+    font->drawString(screen, "level", area.x + 96, area.y+NEWMAGIC_BMP_H+8);
+    return;
+   }
  font->drawString(screen, circle_num_tbl[level-1], area.x + 96 + 8, area.y+NEWMAGIC_BMP_H);
  font->drawString(screen, "level", area.x + 96, area.y+NEWMAGIC_BMP_H+8);
  return;
@@ -332,6 +539,16 @@ void SpellView::display_level_text()
 void SpellView::display_spell_list_text()
 {
 	Magic *m = Game::get_game()->get_magic();
+	if(u6_classic()) // [U6 orig] plan 109i-42 §187: EBB6[0..EBAA-1], the arrow at EBB3 (0x219C4)
+	{
+		for(uint8 i = 0; i < u6_ebaa; i++)
+		{
+			Spell *spell = m->get_spell(u6_ebb6[i]);
+			if(spell)
+				display_spell_text(spell, i, spell_container->quality);
+		}
+		return;
+	}
 
 	sint8 index = get_selected_index();
 
@@ -411,6 +628,15 @@ void SpellView::add_command_icons(Screen *tmp_screen, void *view_manager)
 
 void SpellView::event_mode_select_spell()
 {
+	if(u6_classic()) // [U6 orig] plan 109i-42 §187: a clicked row's spell (0x249C6: EBB6[b6b3]), else the keyboard Enter
+	{
+		sint16 spell = u6_take_row_spell();
+		if(spell < 0)
+			spell = u6_enter();
+		Game::get_game()->get_event()->select_spell_num(spell); // -1: Enchant's "none"
+		release_focus();
+		return;
+	}
 	sint16 spell_num = get_selected_spell();
 	// [U6 orig] plan 109i-42 §186: the list's Enter (0x16F8A-0x17005, Enchant's list too) writes the chosen spell (EB96's
 	// quality) into both books before it is handed back
@@ -552,6 +778,23 @@ GUI_status SpellView::MouseDown(int x, int y, int button)
 	y = (y / num_spells_per_page) - 1;
 	//printf("x = %d, y = %d index=%d\n", x, y, index);
 
+	if(u6_classic())
+	{
+		// [U6 orig] plan 109i-42 §187: 0x15C80-0x15C9D - a row below EBAA chooses EBB6[row] at once (no cursor write, no
+		// new page; a cast writes both books in 0x25BDF), a row past it nothing
+		if(y >= 0 && y < u6_ebaa)
+		{
+			u6_row_spell = u6_ebb6[y];
+			update_display = true;
+			if(event->is_looking_at_spellbook())
+				show_spell_description();
+			else if(event_mode)
+				event_mode_select_spell();
+			else
+				Game::get_game()->get_event()->target_spell();
+		}
+		return GUI_YUM;
+	}
 	if(cur_spells[index+y] != -1)
 	{
 		set_cursor(cur_spells[index+y]);
@@ -593,6 +836,24 @@ std::string SpellView::u6_selftest_state()
 std::string SpellView::u6_selftest_page()
 {
 	update_buttons(); // as Display() does each frame
+	if(u6_classic())
+	{
+		std::string s = std::string("label ") + (u6_page_circle >= 0 ? circle_num_tbl[u6_page_circle] : "-") + " rows ";
+		char b[96];
+		int arrow = -1;
+		for(int i = 0; i < u6_ebaa; i++)
+		{
+			snprintf(b, sizeof(b), "%s%x", i ? "," : "", u6_ebb6[i]);
+			s += b;
+			if(u6_ebb6[i] == spell_container->quality)
+				arrow = i;
+		}
+		snprintf(b, sizeof(b), " arrow %d left %d right %d ebb1 %d ebb6 %x,%x,%x,%x,%x,%x,%x,%x tgt %x,%x,%x,%x", arrow,
+		         left_button && left_button->Status() == WIDGET_VISIBLE, right_button && right_button->Status() == WIDGET_VISIBLE,
+		         u6_ebb1, u6_ebb6[0], u6_ebb6[1], u6_ebb6[2], u6_ebb6[3], u6_ebb6[4], u6_ebb6[5], u6_ebb6[6], u6_ebb6[7],
+		         u6_tgt[0], u6_tgt[1], u6_tgt[2], u6_tgt[3]);
+		return s + b;
+	}
 	sint8 index = get_selected_index();
 	int off = index >= num_spells_per_page ? num_spells_per_page : 0;
 	std::string s = std::string("label ") + circle_num_tbl[level-1] + " rows ";
@@ -658,6 +919,12 @@ void SpellView::show_buttons()
 void SpellView::update_buttons()
 {
 	show_buttons();
+	if(u6_classic()) // [U6 orig] plan 109i-42 §187: 0x21A56-0x21AA6 draws < for EBAE and > for EBAF, a blank tile for FF
+	{
+		if(left_button && u6_tgt[1] == 0xFF) left_button->Hide();
+		if(right_button && u6_tgt[2] == 0xFF) right_button->Hide();
+		return;
+	}
 	sint8 index = get_selected_index();
 
 	if(level == 1 && index <= (num_spells_per_page-1) && left_button)
@@ -690,6 +957,16 @@ void SpellView::close_look()
 
 void SpellView::show_spell_description()
 {
+	if(u6_classic()) // [U6 orig] plan 109i-42 §187: Look 0x307CB describes EBB6[b6b3] (a clicked row, else the Enter's)
+	{
+		sint16 spell = u6_take_row_spell();
+		if(spell < 0)
+			spell = u6_enter();
+		if(spell >= 0 && Game::get_game()->get_magic()->get_spell((uint8)spell))
+			Game::get_game()->get_magic()->show_spell_description((uint8)spell);
+		close_look();
+		return;
+	}
 	if(get_selected_index() != -1)
 	{
 		// [U6 orig] plan 109i-42 §186: Look 0x307CB describes EBB6[b6b3], the chosen spell (nuvie took the list position as
@@ -703,6 +980,13 @@ void SpellView::show_spell_description()
 GUI_status SpellView::callback(uint16 msg, GUI_CallBack *caller, void *data)
 {
 
+	if(u6_classic() && (caller == left_button || caller == right_button))
+	{
+		// [U6 orig] plan 109i-42 §187: the drawn < / > (mouse 0x15C2B -> keys 0xA3 / 0xA4): the page only, the cursor stays
+		if(caller == left_button && u6_tgt[1] != 0xFF) u6_page_key(false, false);
+		if(caller == right_button && u6_tgt[2] != 0xFF) u6_page_key(true, false);
+		return GUI_YUM;
+	}
 	if(caller == left_button)
 	{
 		move_left();
