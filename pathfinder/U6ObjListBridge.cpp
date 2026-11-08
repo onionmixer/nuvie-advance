@@ -4259,21 +4259,34 @@ int U6ObjListBridge::search_step(Obj **got, bool *more)
     // [U6 orig] plan 109i-42 §193: 0x30227 re-places A whatever its type; for a horse rider 0x1B26F's 0x1B52E-0x1B559
     // runs 0x1A62D, which puts its back again on its own square (at the head of that square's chain). The back must be
     // the rider's one bound map record (as §133); other bodies stay refused
-    int rb = -1;
-    if(a && type == 0x1AF && a->get_obj_n() == OBJ_U6_HORSE_WITH_RIDER)
+    // [U6 orig] plan 109i-42 §196: the same 0x1B542 branch for a ship (0x19C, the party aboard: A = roster[count] =
+    // record 0) - 0x1A62D re-places its two body records, each on its own square; the ship takes no 0x12F9B damage
+    // (0x12FDB). The bodies must be the actor's bound map records of its own type (a rider one, a ship two)
+    std::vector<int> rbs;
+    size_t nb = 0;
+    if(a && type == 0x1AF && a->get_obj_n() == OBJ_U6_HORSE_WITH_RIDER) nb = 1;
+    else if(a && type == 0x19C && a->get_obj_n() == OBJ_U6_SHIP) nb = 2;
+    if(nb)
     {
         std::list<Obj *> *l = a->get_surrounding_obj_list();
-        Obj *bo = (l && l->size() == 1) ? l->front() : NULL;
-        int b = bo ? obj_record(bo) : -1;
-        if(b >= 0x100 && b < U6ObjList::N && rec_obj[b] == bo && !destroyed_bound.count(bo) && bo->is_on_map()
-           && (m->flags[b] & 0x18) == 0 && (m->objw[b] & 0x3FF) == 0x1AF
-           && m->X(b) == bo->x && m->Y(b) == bo->y && m->Z(b) == bo->z)
-            rb = b;
+        if(l && l->size() == nb)
+            for(std::list<Obj *>::iterator i = l->begin(); i != l->end(); ++i)
+            {
+                Obj *bo = *i;
+                int b = bo ? obj_record(bo) : -1;
+                if(b >= 0x100 && b < U6ObjList::N && rec_obj[b] == bo && !destroyed_bound.count(bo) && bo->is_on_map()
+                   && (m->flags[b] & 0x18) == 0 && (m->objw[b] & 0x3FF) == type
+                   && m->X(b) == bo->x && m->Y(b) == bo->y && m->Z(b) == bo->z
+                   && std::find(rbs.begin(), rbs.end(), b) == rbs.end())
+                    rbs.push_back(b);
+            }
+        if(rbs.size() != nb)
+            rbs.clear();
     }
     if(!a || !a->is_alive() || !a->is_visible() || (m->flags[srch_l] & 0x18) || m->Z(srch_l) != m->level
        || m->X(srch_l) != srch_lx || m->Y(srch_l) != srch_ly || a->get_x() != srch_lx || a->get_y() != srch_ly
-       || a->get_z() != m->level || type == 0x165 || type == 0x177 || type == 0x176 || type == 0x19B || type == 0x19C
-       || type == 0x19D || (type > 0x1A9 && rb < 0))
+       || a->get_z() != m->level || type == 0x165 || type == 0x177 || type == 0x176 || type == 0x19B
+       || (type == 0x19C && rbs.empty()) || type == 0x19D || (type > 0x1A9 && rbs.empty()))
         { stop("search: the searching actor moved, died or has a body (its re-placement is not mirrored)"); srch_on = false; return -1; }
     // this pass on a copy first: the same checks the whole search made
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
@@ -4317,15 +4330,23 @@ int U6ObjListBridge::search_step(Obj **got, bool *more)
                 why = "search: unsupported object word change";
             words.push_back(std::make_pair(w,t->objw[w]));
         }
-    // plan 109i-42 §193: the copy's relocations are c, then A when it moved, then (a rider) its own back on its square
+    // plan 109i-42 §193 / §196: the copy's relocations are c, then A when it moved, then (a rider / a ship) its own body
+    // records on their squares, in the order 0x1A62D took them - each one of rbs once, where it was, still on the map
+    size_t head = 0;
     if(!why)
     {
         std::vector<int> want(1, c);
         if(a_moved) want.push_back(srch_l);
-        bool back = a_moved && rb >= 0 && tlog.size() == want.size() + 1 && tlog.back() == rb
-                    && t->X(rb) == m->X(rb) && t->Y(rb) == m->Y(rb) && t->Z(rb) == m->Z(rb) && (t->flags[rb] & 0x18) == 0;
-        if(back) want.push_back(rb);
-        if(tlog != want)
+        head = want.size();
+        bool ok = tlog.size() >= head && std::equal(want.begin(), want.end(), tlog.begin())
+                  && (a_moved || tlog.size() == head) && tlog.size() - head <= rbs.size();
+        for(size_t i = head; ok && i < tlog.size(); ++i)
+        {
+            int b = tlog[i];
+            ok = std::find(rbs.begin(), rbs.end(), b) != rbs.end() && std::find(tlog.begin() + head, tlog.begin() + i, b) == tlog.begin() + i
+                 && t->X(b) == m->X(b) && t->Y(b) == m->Y(b) && t->Z(b) == m->Z(b) && (t->flags[b] & 0x18) == 0;
+        }
+        if(!ok)
             why = "search: the searching rider's re-placement moved another record than its own back (not translated)";
     }
     delete t;
@@ -4339,14 +4360,23 @@ int U6ObjListBridge::search_step(Obj **got, bool *more)
     m->reloc_log = NULL;
     if(lc != c || llog != tlog)
         { stop("search: the live pass differs from its copy"); srch_on = false; return -1; }
-    if(llog.size() == 3)
+    std::string bodies;
+    if(llog.size() > head)
     {
-        // [U6 orig] 0x1A62D's relocation of the back (same square, now first there): nuvie's back object to the top,
-        // right after A's own act (U6Search::step puts it last); attack_apply moves it with moveto_map
+        // [U6 orig] 0x1A62D's relocations of the body records (each on its own square, now first there): nuvie's body
+        // objects to the top in that order, right after A's own act (U6Search::step puts it last); attack_apply moves
+        // them with moveto_map
         if(s.acts.empty() || s.acts.back().kind != U6Combat::ACT_RELOC || s.acts.back().r != srch_l)
             { stop("search: the rider's re-placement has no act"); srch_on = false; return -1; }
-        U6Combat::Act rbact = { U6Combat::ACT_RELOC, rb, m->Z(rb), m->Y(rb), m->X(rb), 0 };
-        s.acts.push_back(rbact);
+        for(size_t i = head; i < llog.size(); ++i)
+        {
+            int b = llog[i];
+            U6Combat::Act bact = { U6Combat::ACT_RELOC, b, m->Z(b), m->Y(b), m->X(b), 0 };
+            s.acts.push_back(bact);
+            char nb2[16];
+            snprintf(nb2, sizeof(nb2), "%s%d", bodies.empty() ? "" : ",", b);
+            bodies += nb2;
+        }
     }
     std::set<int> assigned;
     for(size_t i = 0; i < s.acts.size(); ++i)
@@ -4369,7 +4399,19 @@ int U6ObjListBridge::search_step(Obj **got, bool *more)
     if(!shadow || model_generation != srch_gen)
         { srch_on = false; return -1; }
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr,"U6OBJLIST search step: record %d to %d,%d a %d moved %d\n", c, m->X(c), m->Y(c), srch_l, a_moved ? 1 : 0);
+    {
+        // each re-placed body object now the top of its square's engine list (read after attack_apply)
+        std::string tops;
+        for(size_t i = head; i < llog.size(); ++i)
+        {
+            Obj *bo = rec_obj[llog[i]];
+            U6LList *sq = bo ? Game::get_game()->get_obj_manager()->get_obj_list(bo->x, bo->y, bo->z) : NULL;
+            tops += (i > head ? "," : "");
+            tops += (sq && sq->end() && sq->end()->data == bo) ? "1" : "0";
+        }
+        fprintf(stderr,"U6OBJLIST search step: record %d to %d,%d a %d moved %d bodies [%s] tops [%s]\n", c, m->X(c), m->Y(c),
+                srch_l, a_moved ? 1 : 0, bodies.c_str(), tops.c_str());
+    }
     if(a_moved)
     {
         // [U6 orig] 0x1B585-0x1B58E: movement flag 8 off, then 0x12F9B
