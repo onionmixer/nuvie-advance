@@ -10001,9 +10001,10 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
  * The view image is the committed one (read before the fade 0x37940 rebuilds E567). kind -1 (0x223BC's object spells):
  * a record 0x2D04C would turn into another (a body's owner) is not supported - stopped. ok false: no shadow / view image,
  * another level or a square outside the 11x11 cursor area (nuvie's larger window): the caller keeps nuvie's lookup. */
-int U6ObjListBridge::spell_target(int x, int y, int z, int kind, bool &ok)
+int U6ObjListBridge::spell_target(int x, int y, int z, int kind, bool &ok, int *dark)
 {
     ok = false;
+    if(dark) *dark = 0;                                   // [U6 orig] 0x15748: b6df = 0 first (plan 109i-42 §195)
     if(!shadow || view_ds.empty()) return -1;
     if(cmd_on || !txns.empty()) { stop("spell target: inside another operation"); return -1; }
     Game *game = Game::get_game();
@@ -10025,7 +10026,10 @@ int U6ObjListBridge::spell_target(int x, int y, int z, int kind, bool &ok)
         if(!ok) return -1;
     }
     else
+    {
         ok = true;
+        if(dark) *dark = (w == 0xFF || w == 0x1BC) ? 1 : 0;   // [U6 orig] 0x157FD-0x15814: a black view tile (plan 109i-42 §195)
+    }
     if(kind < 0 && r >= 0x100)
     {
         bool rok = false;

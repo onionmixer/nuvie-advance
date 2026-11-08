@@ -4385,6 +4385,13 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushboolean(L,ok); for(int i=1;i<3;++i) { lua_pushinteger(L,ok?xs[i]:-1); lua_pushinteger(L,ok?ys[i]:-1); } return 5; }
     else if(!strcmp(op,"atk-counters-set")) { b->atk_count=(uint16)luaL_checkinteger(L,2); b->atk_index=(uint16)luaL_checkinteger(L,3); return 0; } // plan 109i-42 §143b (test only)
     else if(!strcmp(op,"atk-begin")) { b->player_attack_begin(nscript_get_actor_from_args(L,2)); lua_pushinteger(L,b->atk_count); lua_pushinteger(L,b->atk_index); return 2; } // §143b: 0x2D7B5's count (test only)
+    else if(!strcmp(op,"attack-name")) { // plan 109i-42 §195 (read only but the query's own sync): the square's 0x15747 record, b6df, terrain tile, its 0x1D0DB text
+        int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3); bool ok=false; int dark=0;
+        int r=b->active() ? b->spell_target(x,y,b->model().level,0,ok,&dark) : -1;
+        int t=(ok && b->active()) ? b->terrain_tile(b->model(),b->model().level,y,x) : -1;
+        lua_pushboolean(L,ok); lua_pushinteger(L,r); lua_pushinteger(L,dark); lua_pushinteger(L,t);
+        lua_pushstring(L,t>=0 && t<2048 ? g->get_tile_manager()->u6_look_text((uint16)t,MsgScroll::u6_plural) : ""); return 5;
+    }
     else if(!strcmp(op,"atk-record")) { lua_pushinteger(L,g->get_player()->u6_attack_record); return 1; } // plan 109i-42 §194: ds:04A7 (read only)
     else if(!strcmp(op,"atk-counters")) { lua_pushinteger(L,b->atk_count); lua_pushinteger(L,b->atk_index); return 2; } // plan 109i-42 §143b (read only)
     else if(!strcmp(op,"actor-status-get")) { Actor *a=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); lua_pushinteger(L,a?a->u6_status_byte():-1); return 1; } // plan 109i-40d2a
