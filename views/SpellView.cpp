@@ -55,7 +55,7 @@ SpellView::SpellView(Configuration *cfg) : DraggableView(cfg)
 {
 	spell_container = NULL; spell_container2 = NULL; background = NULL;
 	for(int i = 0; i < 8; i++) { u6_bits[i] = 0; u6_pbits[i] = 0; u6_ebb6[i] = 0; }
-	u6_ebb1 = 0xFF; u6_ebaa = 0; u6_tgt[0] = u6_tgt[1] = u6_tgt[2] = u6_tgt[3] = 0xFF; u6_page_circle = -1; u6_row_spell = -1;
+	u6_ebb1 = 0xFF; u6_ebaa = 0; u6_tgt[0] = u6_tgt[1] = u6_tgt[2] = u6_tgt[3] = 0xFF; u6_page_circle = -1; u6_row_spell = -1; u6_map_cast = false;
 	level = 1; all_spells_mode = false;
 	spell_num = 0; event_mode = false;
 	num_spells_per_page = 8; caster = NULL;
@@ -754,7 +754,11 @@ GUI_status SpellView::MouseDown(int x, int y, int button)
 			return GUI_YUM;
 		}
 
+		// [U6 orig] plan 109i-42 §190: a press on the map during Cast (0x15DC6 -> 0x15E37: 0x8E whatever 0x15747 found) casts
+		// the cursor's spell as it is ([bp-4] = 1); the target is the pressed square (select_target below)
+		u6_map_cast = u6_classic() && !event_mode;
 		event->target_spell();
+		u6_map_cast = false;
 		if(event->get_mode() == INPUT_MODE)
 		{
 			y += area.y;

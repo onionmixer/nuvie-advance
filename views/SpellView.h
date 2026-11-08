@@ -55,6 +55,7 @@ protected:
  uint8 u6_tgt[4];       // ds:EBAD..EBB0: <<, <, >, >> (FF: none)
  sint8 u6_page_circle;  // the drawn page's circle (-1: none)
  sint16 u6_row_spell;   // a clicked row's spell for the cast it starts (-1: none)
+ bool u6_map_cast;      // [U6 orig] plan 109i-42 §190: a map press started the cast (0x15DC6 -> 0x15747, [bp-4] = 1)
  Actor *caster;
  uint16 caster_reagents[8];
 
@@ -76,6 +77,7 @@ public:
  // spell taken once (-1: none)
  sint16 u6_enter(sint16 saved = -1); // saved: a typed match (0x168E2), else EB96's quality
  sint16 u6_take_row_spell() { sint16 s = u6_row_spell; u6_row_spell = -1; return s; }
+ bool u6_take_map_cast() { bool m = u6_map_cast; u6_map_cast = false; return m; }
  bool u6_classic_view() { return u6_classic(); }
  sint16 get_selected_spell() { if(spell_container) { return spell_container->quality; } else return -1; }
  void Display(bool full_redraw);

@@ -281,8 +281,20 @@ bool Magic::cast()
   // easy enough to sort invocations, but would somewhat limit custom spells  
   uint16 index;
   const bool u6typed = Game::get_game()->get_game_type()==NUVIE_GAME_U6 && cast_buffer_len != 0;
+  // [U6 orig] plan 109i-42 §190: 0x259E6 with B6AF / B6B1 set by a map press (0x15747): [bp-8] = EBB3, the cursor's spell
+  // (no typed search, no EBB6 search, no "nothing"), [bp-4] = 1 - 0x25B91-0x25C13 (both books' writes) skipped
+  SpellView *u6sv = Game::get_game()->get_view_manager()->get_spell_view();
+  const bool u6map = Game::get_game()->get_game_type()==NUVIE_GAME_U6 && u6sv && u6sv->u6_classic_view() && u6sv->u6_take_map_cast();
 
-  if(u6typed)
+  if(u6map)
+  {
+	  index = spellbook_obj ? spellbook_obj->quality : (spellbook2_obj ? spellbook2_obj->quality : 256);
+	  if(index < 256 && spell[index] == NULL)
+		  index = 256; // an undefined cursor spell (the original would index its tables) - nuvie's refusal, a boundary
+	  if(getenv("U6_OBJLIST_TRACE"))
+		  fprintf(stderr, "U6OBJLIST map cast: the cursor's spell %d (typed %d)\n", (int)index, (int)cast_buffer_len);
+  }
+  else if(u6typed)
   {
 	  /* [U6 orig] plan 109i-42 §188: the Cast prompt's Enter (0x16855-0x16896) ORs 1 << (letter - 'A') of the typed letters;
 	   * 0x15F18 takes the first spell 0..0x7F of the list's bitmap (ds:EB9A) whose letters (ds:0AF0) give the same mask -
@@ -367,7 +379,21 @@ bool Magic::cast()
     return false;
   }
 //20110701 Pieter Luteijn: add an assert(spell[index]) to be sure it's not NULL?
-  if(u6typed)
+  if(u6map && cast_buffer_len != 0)
+  {
+    // [U6 orig] 0x25AC9: typed letters left (ds:04B5) -> "(%s)" (no 0x15F18 "\n" before it: the map press skipped it)
+    event->scroll->display_string("(");
+    event->scroll->display_string(spell[index]->name);
+    event->scroll->display_string(")\n");
+  }
+  else if(u6map)
+  {
+    event->scroll->display_string(spell[index]->name);
+    event->scroll->display_string("\n\"");
+    display_spell_incantation(index);
+    event->scroll->display_string("\"\n");
+  }
+  else if(u6typed)
   {
     // [U6 orig] 0x25AC9-0x25AF2: "(%s)" (the "\n" before it came from 0x15F18); nuvie's ")\n" stands for 0x25495's "\n" /
     // the first of a failure's "\n\n" as on the list path
@@ -392,7 +418,7 @@ bool Magic::cast()
   // [U6 orig] plan 109i-42 §186 / §188: 0x25BDF-0x25C13 - the chosen spell (from the list or typed: both leave B6AF /
   // B6B1 = -1 so [bp-4] = 0, 0x16943) is written into both books (EB96 / EB98) before the level / magic / reagent tests
   const bool u6cast = Game::get_game()->get_game_type()==NUVIE_GAME_U6;
-  if(u6cast)
+  if(u6cast && !u6map) // §190: a map press ([bp-4] = 1) writes neither book
   {
     u6_book_quality(spellbook_obj, (uint8)index);
     u6_book_quality(spellbook2_obj, (uint8)index);
