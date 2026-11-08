@@ -1,8 +1,9 @@
 local caster = magic_get_caster()
 local actor = select_actor_with_projectile(0x17f, caster)
 
--- plan 109i-42 §156: these returns are nuvie's own (no target / god mode): the NPC branch prints no result for them
-if actor == nil then _G.g_u6_spell_result = 1 return end
+-- [U6 orig] plan 109i-42 §192: no target (0x224B2-0x22501, before 0x2251B) keeps EBB2 as it was - the attack's 0x2D56C reads
+-- [U6 orig] that (nuvie wrote 1 here). plan 109i-42 §156: the god-mode return is nuvie's own: the NPC branch prints nothing
+if actor == nil then return end
 if is_god_mode_enabled() and actor.in_party then
 	_G.g_u6_spell_result = 1
 	return

@@ -35,12 +35,20 @@ g_magic_target = nil
 g_magic_caster = nil
 g_magic_spell_num = nil
 
--- [U6 orig] ds:EBB2 (plan 109i-42 §165): the 0x223BC spells (0x2251B) and the 0x22EB4 spells (0x23065) start with 0; the
--- [U6 orig] original writes it after the target is accepted, so a missing / out-of-range / blocked target keeps the old
--- [U6 orig] value there (not translated). Other spells leave it: the mass spells' 0x2362A reads the last value (0x23830).
+-- [U6 orig] ds:EBB2 (plan 109i-42 §165, §192): the 0x223BC spells (0x2251B) and the 0x22EB4 spells (0x23065) set it to 0
+-- [U6 orig] once the target passed the common tests (a record, the path, the kind; 0x22EB4 the range too) - a missing /
+-- [U6 orig] blocked / wrong-kind / out-of-range target keeps the old value. u6_ebb2_accept() at the selectors' accepting
+-- [U6 orig] returns (and Disable's range test). Resurrect clears it only when it raises (0x22E60); the mass spells' 0x2362A
+-- [U6 orig] reads the last value (0x23830).
 local U6_EBB2_RESET = {}
 for _,n in ipairs({0x03,0x04,0x05,0x06,0x08,0x11,0x12,0x14,0x19,0x20,0x21,0x22,0x28,0x30,0x34,0x43,0x44,0x45,0x50,0x51,0x58,0x60,0x65,
                    0x01,0x02,0x16,0x17,0x18,0x24,0x32}) do U6_EBB2_RESET[n] = true end
+
+-- [U6 orig] 0x2251B / 0x23065 (plan 109i-42 §192): the accepted target's reset; returns its arguments
+function u6_ebb2_accept(...)
+	if select('#', ...) > 0 and (...) ~= nil and U6_EBB2_RESET[g_magic_spell_num] then g_u6_spell_result = 0 end
+	return ...
+end
 
 -- [U6 orig] 0x2362A's end (0x23830-0x23840): "\nSuccess\n" when EBB2 is not FF, printed only (no sound)
 function u6_mass_spell_success()
@@ -53,7 +61,6 @@ function magic_cast_spell(spell_num, caster, target)
 	g_magic_target = target
 	g_magic_caster = caster
 	g_magic_spell_num = spell_num
-	if U6_EBB2_RESET[spell_num] then g_u6_spell_result = 0 end
 	local ok, result = pcall(function()
 		if magic[spell_num+1] ~= nil then
 			return run_script(magic[spell_num+1].script)
@@ -165,7 +172,7 @@ end
 local U6_SELECT_OBJ_KIND = {[0x01]=-1,[0x02]=-1,[0x16]=-1,[0x17]=-1,[0x18]=-1,[0x24]=-1,[0x61]=0,[0x75]=0}
 
 select_obj = function()
-	if g_magic_target ~= nil then return map_get_obj(g_magic_target) end
+	if g_magic_target ~= nil then return u6_ebb2_accept(map_get_obj(g_magic_target)) end
 	
 	-- [U6 orig] Resurrect 0x22D16: "On whom: " (ds:0DEE); the others "On what: " (ds:0DEC)
 	print(g_magic_spell_num == 0x75 and "On whom: " or "On what: ");
@@ -191,7 +198,7 @@ select_obj = function()
 		obj = rec
 		local u6_no_range = {[0x01]=true,[0x02]=true,[0x16]=true,[0x17]=true,[0x18]=true,[0x24]=true,[0x61]=true}
 		if obj.on_map and not u6_no_range[g_magic_spell_num] and out_of_spell_range(obj.x, obj.y) then return end
-		return obj
+		return u6_ebb2_accept(obj)
 	end
 	
 	if obj == nil then
@@ -204,7 +211,7 @@ select_obj = function()
 		if obj.on_map and not u6_no_range[g_magic_spell_num] and out_of_spell_range(obj.x, obj.y) then return end
 	end
 
-	return obj 
+	return u6_ebb2_accept(obj)
 end
 
 function select_actor_or_obj()
@@ -286,7 +293,7 @@ function select_actor_with_projectile(projectile_tile, caster)
 		if rec == nil then magic_no_effect() return end
 		if not reached then magic_blocked() return end
 		if not is_actor then magic_no_effect() return end
-		return rec
+		return u6_ebb2_accept(rec)
 	end
 	local actor = map_get_actor(loc)
 	if actor == nil then
@@ -319,7 +326,7 @@ function select_actor_with_projectile(projectile_tile, caster)
 	if not reached then magic_blocked() return end
 	if actor == nil then magic_no_effect() return end
 
-	return actor
+	return u6_ebb2_accept(actor)
 end
 
 function select_actor_or_obj_with_projectile(projectile_tile, caster)
@@ -372,7 +379,7 @@ function select_obj_with_projectile(projectile_tile, caster)
 		if rec == nil then magic_no_effect() return end
 		if not reached then magic_blocked() return end
 		if rec.luatype == "actor" and g_magic_spell_num ~= 0x21 then magic_no_effect() return end
-		return rec, loc
+		return u6_ebb2_accept(rec), loc
 	end
 	local obj = map_get_obj(loc)
 	if obj == nil then
@@ -389,7 +396,7 @@ function select_obj_with_projectile(projectile_tile, caster)
 	if not reached then magic_blocked() return end
 	if obj == nil then magic_no_effect() return end
 
-	return obj, loc -- the chosen square too: Dispel Field's 0x229AD walks it (plan 109i-42 §178)
+	return u6_ebb2_accept(obj), loc -- the chosen square too: Dispel Field's 0x229AD walks it (plan 109i-42 §178)
 end
 
 function select_location_with_projectile(projectile_tile, caster)

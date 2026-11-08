@@ -12,6 +12,8 @@ if math.abs(actor.x - caster.x) > 8 or math.abs(actor.y - caster.y) > 8 then
 	return
 end
 
+u6_ebb2_accept(actor) -- [U6 orig] 0x23065 after the range test (plan 109i-42 §192)
+
 if spell_hit_actor(caster, actor, 50) == false then -- 50 = disable spell number
 	magic_failed()
 end
