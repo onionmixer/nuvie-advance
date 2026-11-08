@@ -4555,6 +4555,17 @@ static int nscript_u6_selftest_effects(lua_State *L)
                 { snprintf(t,sizeof(t),"%s%d",s.empty() ? "" : ",",c); s+=t; }
         lua_pushstring(L,s.c_str()); return 1;
     }
+    else if(!strcmp(op,"search-body")) { // plan 109i-42 §196: u6_search(obj) with actor 0's body list changed for the call
+        // ("drop": its first part out, "dup": its first part twice), restored after - the search's body validation
+        Obj *o=nscript_get_obj_from_args(L,2); const char *how=luaL_checkstring(L,3);
+        Actor *a=g->get_actor_manager()->get_actor(0); std::list<Obj *> *parts=a ? a->get_surrounding_obj_list() : NULL;
+        if(!o || !parts || parts->empty() || (strcmp(how,"drop") && strcmp(how,"dup"))) return luaL_error(L,"bad search-body");
+        std::list<Obj *> saved=*parts;
+        if(!strcmp(how,"drop")) parts->pop_front(); else parts->push_back(parts->front());
+        int rs=static_cast<U6UseCode *>(g->get_usecode())->u6_search(o,o->x,o->y);
+        *parts=saved;
+        lua_pushinteger(L,rs); return 1;
+    }
     else if(!strcmp(op,"body-list")) { // plan 109i-42 §150: read-only, an actor's own body list "rec,x,y,z,frame,quality,actorobj;..."
         int id=luaL_checkinteger(L,2); if(id<0 || id>255) return luaL_error(L,"bad body-list actor");
         Actor *a=g->get_actor_manager()->get_actor((uint8)id);
