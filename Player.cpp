@@ -59,6 +59,7 @@ Player::Player(Configuration *cfg)
  obj_manager = NULL;
  map_window = NULL;
  u6_attack_record = -1; // [U6 orig] ds:04A7's initial FFFF (file 0x31117)
+ u6_attack_key = false;
  karma = 0;
  gender = 0;
  u6_walk_blocked = false;
@@ -1046,6 +1047,34 @@ bool Player::weapon_can_hit(uint16 x, uint16 y)
  return actor->weapon_can_hit(actor->get_weapon(current_weapon), x, y);
 }
 
+/* plan 109i-42 §194: the cursor on the world square (wx, wy) - moveCursor takes the map window's own cell; a square the
+ * window does not show leaves the cursor where it was */
+bool Player::u6_cursor_world(uint16 wx, uint16 wy)
+{
+ uint16 x, y;
+ uint8 z;
+ map_window->get_pos(&x, &y, &z);
+ uint16 pitch = (z == 0) ? 1024 : 256;
+ map_window->moveCursor((sint16)((wx - x) & (pitch - 1)), (sint16)((wy - y) & (pitch - 1)));
+ MapCoord c = map_window->get_cursorCoord();
+ return c.x == wx && c.y == wy;
+}
+
+/* [U6 orig] plan 109i-42 §194: 0x2DB39-0x2DB5C / 0x2D865:67-72 - 0x2DBDE(5, 5, cursor) is ds:196C[|dx| * 8 + |dy|] (9 from
+ * 8 on) of the cursor cell against the centre cell; beyond the weapon's range 0x2BA04 the cursor goes back to 5, 5 */
+void Player::u6_attack_recentre(uint16 range)
+{
+ uint16 cx, cy;
+ map_window->u6_effect_centre(cx, cy);
+ MapCoord c = map_window->get_cursorCoord();
+ uint16 pitch = (c.z == 0) ? 1024 : 256;
+ sint16 dx = (sint16)((c.x - cx) & (pitch - 1)), dy = (sint16)((c.y - cy) & (pitch - 1));
+ if(dx >= pitch / 2) dx -= pitch;
+ if(dy >= pitch / 2) dy -= pitch;
+ if(Game::get_game()->get_script()->call_get_combat_range(abs(dx), abs(dy)) > range)
+   u6_cursor_world(cx, cy);
+}
+
 /* plan 109i-42 §154: the list entry while it is still one of the actor's readied direct objects - found by pointer in
  * the actor's list before it is touched (a thrown / spent one may be gone) */
 Obj *Player::u6_weapon_at(int i)
@@ -1086,6 +1115,30 @@ void Player::attack_select_init(bool use_attack_text)
    attack_select_weapon_at_location(ACTOR_NO_READIABLE_LOCATION, use_attack_text); // attack with hands.
  
  map_window->centerCursor();
+
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ if(game_type == NUVIE_GAME_U6 && u6_attack_key && bridge->active())
+ {
+   // [U6 orig] plan 109i-42 §194: the keyboard's A (0x13CFE-0x13D72) - the cursor cell 5, 5; ds:04A7 >= 0: its record's X
+   // and Y low bytes against the centre's (2C56 / 2C58) + 5, bytes, kept when both are 0..10 (signed). No level, life or
+   // visibility test; the record's fields are read whatever it is now (moved, dead, reused, inside something)
+   uint16 cx, cy;
+   map_window->u6_effect_centre(cx, cy);
+   u6_cursor_world(cx, cy);
+   int r = u6_attack_record;
+   if(r >= 0 && r < U6ObjList::N)
+   {
+     const U6ObjList::Mem &m = bridge->model();
+     sint8 col = (sint8)(uint8)((m.X(r) & 0xFF) - (cx & 0xFF) + 5);
+     sint8 row = (sint8)(uint8)((m.Y(r) & 0xFF) - (cy & 0xFF) + 5);
+     if(col >= 0 && col <= 10 && row >= 0 && row <= 10)
+       u6_cursor_world(WRAPPED_COORD(cx - 5 + col, actor->get_z()), WRAPPED_COORD(cy - 5 + row, actor->get_z()));
+   }
+   // [U6 orig] 0x2DB0F-0x2DB5C: the first listed weapon's range (none listed: the controlled actor's record, 0x2BA04)
+   Obj *w = u6_weapons.empty() ? NULL : u6_weapons[0];
+   u6_attack_recentre(Game::get_game()->get_script()->call_get_weapon_range(w ? w->obj_n : actor->get_obj_n()));
+   return;
+ }
 
  CombatTarget target = party->get_combat_target(actor->id_n == 0 ? 0 : party->get_member_num(actor));
  Actor *target_actor = NULL;
@@ -1236,7 +1289,15 @@ void Player::attack(MapCoord target, Actor *target_actor)
    }
  }
  else
+ {
    scroll->display_string(game_type == NUVIE_GAME_U6 ? "Out of range!\n" : "\nOut of range!\n"); // U6: Event::attack gave the "\n" (§149)
+   if(game_type == NUVIE_GAME_U6)
+   {
+     // [U6 orig] plan 109i-42 §194: 0x2DA08 ds:04A7 = -1, 0x2DA0E-0x2DA15 sound 0xC (SFX_FAILURE)
+     u6_attack_record = -1;
+     Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_FAILURE);
+   }
+ }
 
  //actor_manager->startActors(); // end player turn
  return;

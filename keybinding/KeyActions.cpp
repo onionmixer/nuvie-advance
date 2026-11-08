@@ -136,7 +136,11 @@ void ActionToggleCombat(int const *params)
 
 void ActionAttack(int const *params)
 {
+	// [U6 orig] plan 109i-42 §194: only the keyboard's A starts the cursor from ds:04A7 (0x13CE9); the icon's 0x81 does not
+	Player *player = Game::get_game()->get_player();
+	player->u6_attack_key = true;
 	EVENT->newAction(ATTACK_MODE);
+	player->u6_attack_key = false;
 }
 
 void ActionRest(int const *params)

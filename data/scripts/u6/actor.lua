@@ -1069,6 +1069,7 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 		else
 			-- actor hit logic here
 			if max_dmg >= defender.hp then
+				u6_attack_forget(defender) -- [U6 orig] 0x2C39C-0x2C3A3: ds:04A7 == the dying actor -> -1, first (plan 109i-42 §194)
 
 				if defender.hp ~= 0 then
 					if defender.in_party == true then player_subtract_karma(5) end --allowing your party to die is bad karma.

@@ -962,6 +962,12 @@ void Event::try_next_attack() {
     game->get_actor_manager()->startActors(); // end player turn
     endAction();
   } else {
+    if (game->get_game_type() == NUVIE_GAME_U6) {
+      // [U6 orig] plan 109i-42 §194: 0x2D865:67-72 - the next weapon's range 0x2BA04; a cursor beyond it goes to 5, 5
+      Obj *w = player->u6_current_weapon_obj();
+      if (w)
+        player->u6_attack_recentre(game->get_script()->call_get_weapon_range(w->obj_n));
+    }
     map_window->set_show_cursor(true);
     mode = ATTACK_MODE; // FIXME: need to return after WAIT_MODE
     //endAction(false);
@@ -977,6 +983,13 @@ bool Event::attack() {
     ~U6AttackStep() { if(on) U6ObjListBridge::get()->player_attack_step(); }
   } u6_attack_step(game->get_game_type() == NUVIE_GAME_U6);
   MapCoord target = map_window->get_cursorCoord();
+  // [U6 orig] plan 109i-42 §194: 0x2DB66-0x2DB69 - ds:04A7 = b6b3 after the command's first input only (0x15747's map
+  // record: the last view's shown square, then 0x2B8E1 with the controlled actor; else -1), before 0x2D865's ammo / name
+  if (game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active() && U6ObjListBridge::get()->atk_index == 0) {
+    bool ok = false;
+    int r = U6ObjListBridge::get()->spell_target(target.x, target.y, target.z, 0, ok);
+    player->u6_attack_record = ok ? r : -1;
+  }
   Actor *actor = map_window->get_actorAtCursor();
   Actor *p = player->get_actor();
   bool tile_is_black = map_window->tile_is_black(target.x, target.y);

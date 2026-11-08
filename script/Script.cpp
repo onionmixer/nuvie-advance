@@ -341,6 +341,7 @@ static int nscript_u6_volcano(lua_State *L);
 static int nscript_u6_explosion_chain(lua_State *L);
 static int nscript_u6_vine_trail(lua_State *L);
 static int nscript_u6_combat_obj_at(lua_State *L);
+static int nscript_u6_attack_forget(lua_State *L);
 static int nscript_u6_spell_target(lua_State *L);
 static int nscript_u6_magic_select_loc(lua_State *L);
 static int nscript_u6_attack_flight(lua_State *L);
@@ -904,6 +905,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_vine_trail");
    lua_pushcfunction(L, nscript_u6_combat_obj_at);
    lua_setglobal(L, "u6_combat_obj_at");
+   lua_pushcfunction(L, nscript_u6_attack_forget);
+   lua_setglobal(L, "u6_attack_forget");
 
    lua_pushcfunction(L, nscript_u6_spell_target);
    lua_setglobal(L, "u6_spell_target");
@@ -7842,6 +7845,17 @@ static int nscript_u6_spell_target(lua_State *L)
     else lua_pushnil(L);
     lua_pushboolean(L,true);
     return 2;
+}
+
+// [U6 orig] plan 109i-42 §194: u6_attack_forget(actor) - 0x2C39C-0x2C3A3, the lethal branch of the hit 0x2C2E5: ds:04A7 ==
+// the actor -> -1 (other deaths, e.g. Armageddon's Actor.kill, leave it)
+static int nscript_u6_attack_forget(lua_State *L)
+{
+	Actor *actor = nscript_get_actor_from_args(L);
+	Player *player = Game::get_game()->get_player();
+	if(actor && player && player->u6_attack_record == actor->get_actor_num())
+		player->u6_attack_record = -1;
+	return 0;
 }
 
 // [U6 orig] 0x2B8E1 (plan 109i-42 §139): u6_combat_obj_at(x, y, attacker) -> the record an attack picks on the square

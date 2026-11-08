@@ -148,6 +148,9 @@ class Player
  // [U6 orig] plan 109i-42 §194: ds:04A7, the record the Attack command's first input picked (0x2DB69); -1 none. A global
  // of the original (not per party member, not saved, never reset by a load)
  int u6_attack_record;
+ bool u6_attack_key;                  // §194: the command came from the keyboard's A (0x13CE9), not the icon (0x81)
+ bool u6_cursor_world(uint16 wx, uint16 wy);   // the cursor on a world square of the map window (false: not shown)
+ void u6_attack_recentre(uint16 range);        // 0x2DBDE(5, 5, cursor) > range: the cursor to the centre (5, 5)
 
  protected:
  
