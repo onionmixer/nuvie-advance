@@ -2593,6 +2593,15 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
             if(m->flags[a.r] & 0x20) o->status |= OBJ_STATUS_TEMPORARY;
             if(m->flags[a.r] & 0x01) o->status |= OBJ_STATUS_OK_TO_TAKE;
             bool readied = a.w == 0x18 && ac->add_readied_object(o);
+            // [U6 orig] plan 109i-42 §200: 0x1B112 gives every 0x4C child 0x18 whatever the neck holds (0x1B19D-0x1B1B5);
+            // a corpse with two leaves one without a slot - readied without one (§153), the slots follow 0x1DA30 (the
+            // last in the chain takes slot 1, the grid 0x1DF45 does not list the other)
+            if(a.w == 0x18 && !readied && ac->keep_slotless_readied())
+            {
+                o->readied();
+                readied = true;
+                ac->rebuild_readied_slots();
+            }
             if(o->is_lit() && !readied)
                 ac->subtract_light(TORCH_LIGHT_LEVEL);
             break;
