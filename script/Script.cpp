@@ -4535,6 +4535,14 @@ static int nscript_u6_selftest_effects(lua_State *L)
         for(int c=mm.first_child(r); c>=0; c=mm.next_child(r,c)) { snprintf(t,sizeof(t),"%s%d",s.empty() ? "" : ",",c); s+=t; }
         lua_pushstring(L,s.c_str()); lua_pushinteger(L,mm.dat0656); return 2;
     }
+    else if(!strcmp(op,"model-square")) { // plan 109i-42 §193: read-only, the map object records (>= 0x100) placed exactly on x,y,z in chain order
+        int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), z=luaL_checkinteger(L,4); if(!b->active()) return 0;
+        const U6ObjList::Mem &mm=b->model(); std::string s; char t[16]; int steps=0;
+        for(int c=mm.nxt[0x100]; c>=0 && c<U6ObjList::N && ++steps<=U6ObjList::N; c=mm.nxt[c])
+            if(c>=0x100 && mm.objw[c] && (mm.flags[c]&0x18)==0 && mm.X(c)==x && mm.Y(c)==y && mm.Z(c)==z)
+                { snprintf(t,sizeof(t),"%s%d",s.empty() ? "" : ",",c); s+=t; }
+        lua_pushstring(L,s.c_str()); return 1;
+    }
     else if(!strcmp(op,"body-list")) { // plan 109i-42 §150: read-only, an actor's own body list "rec,x,y,z,frame,quality,actorobj;..."
         int id=luaL_checkinteger(L,2); if(id<0 || id>255) return luaL_error(L,"bad body-list actor");
         Actor *a=g->get_actor_manager()->get_actor((uint8)id);
