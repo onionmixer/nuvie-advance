@@ -130,6 +130,7 @@ class ViewManager
 
  void open_container_view(Obj *obj) { open_container_view(NULL, obj); }
  void open_container_view(Actor *actor) { open_container_view(actor, NULL); }
+ ContainerViewGump *selftest_container_view(Obj *obj) { return get_container_view(NULL, obj); } // plan 109i-42 section 198 self-test only
 
  void close_container_view(Actor *actor);
 

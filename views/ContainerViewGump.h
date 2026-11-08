@@ -65,6 +65,7 @@ public:
  Actor *get_actor() { return actor; }
  void set_container_obj(Obj *o);
  Obj *get_container_obj() { return container_obj; }
+ ContainerWidgetGump *selftest_widget() { return container_widget; } // plan 109i-42 section 198 self-test only
 
  bool is_actor_container() { return (container_obj == NULL); }
 

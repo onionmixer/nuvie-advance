@@ -105,6 +105,9 @@ protected:
  bool up_arrow();
  bool down_arrow();
  Obj *get_obj_at_location(int x, int y);
+ // plan 109i-42 section 198 self-test only: the object in grid cell k (row-major, the first page)
+ Obj *selftest_grid_obj(int k) { return get_obj_at_location((k % cols) * 16, (k / cols) * 16); }
+ void selftest_set_row(int r) { row_offset = r; } // the page scrolled down by r rows
 };
 
 #endif /* __ContainerWidget_h__ */

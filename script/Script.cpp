@@ -50,6 +50,7 @@
 #include "InventoryWidget.h"
 #include "ContainerWidget.h"
 #include "ContainerWidgetGump.h"
+#include "ContainerViewGump.h"
 #include "DollWidget.h"
 #include "CommandBar.h"
 #include "keybinding/KeyActions.h" // plan 109i-42 §194: the keyboard Attack for the self-test
@@ -4519,6 +4520,28 @@ static int nscript_u6_selftest_effects(lua_State *L)
         return 1;
     }
     else if(!strcmp(op,"record")) { lua_pushinteger(L,b->obj_record(nscript_get_obj_from_args(L,2))); return 1; }
+    else if(!strcmp(op,"model-rec")) { // plan 109i-42 §198: read-only, record r's flags, parent, word and quantity word in the model
+        int r=luaL_checkinteger(L,2); if(!b->active() || r<0 || r>=U6ObjList::N) return 0;
+        const U6ObjList::Mem &mm=b->model();
+        lua_pushinteger(L,mm.flags[r]); lua_pushinteger(L,mm.parent(r)); lua_pushinteger(L,mm.objw[r]); lua_pushinteger(L,mm.qty[r]); return 4;
+    }
+    else if(!strcmp(op,"grid")) { // plan 109i-42 §198: the records in grid cells 0..11 of the inventory widget ("inv") or the
+        // gump container view ("gump", opened on the object) showing container obj, -1 for an empty cell; the page
+        // scrolled down by the optional row count
+        const char *which=luaL_checkstring(L,2); Obj *c=nscript_get_obj_from_args(L,3); if(!c) return 0;
+        int row=lua_isnumber(L,4) ? (int)lua_tointeger(L,4) : 0;
+        std::string s; char t[16];
+        if(!strcmp(which,"inv")) {
+            InventoryWidget *w=g->get_view_manager()->get_inventory_view()->get_inventory_widget(); w->set_container(c); w->selftest_set_row(row);
+            for(int k=0;k<12;k++) { Obj *o=w->selftest_grid_obj(k); snprintf(t,sizeof(t),"%s%d",k ? "," : "",o ? b->obj_record(o) : -1); s+=t; }
+        } else {
+            g->get_view_manager()->open_container_view(c); ContainerViewGump *v=g->get_view_manager()->selftest_container_view(c);
+            ContainerWidgetGump *w=v ? v->selftest_widget() : NULL; if(!w) return 0;
+            w->selftest_set_row(row);
+            for(int k=0;k<12;k++) { Obj *o=w->selftest_grid_obj(k); snprintf(t,sizeof(t),"%s%d",k ? "," : "",o ? b->obj_record(o) : -1); s+=t; }
+        }
+        lua_pushstring(L,s.c_str()); return 1;
+    }
     else if(!strcmp(op,"model-qty")) { int r=luaL_checkinteger(L,2); lua_pushinteger(L,(b->active() && r>=0 && r<U6ObjList::N)?b->model().qty[r]:-1); return 1; } // plan 109i-42 §186: read-only, the model's quantity word (count / quality byte)
     else if(!strcmp(op,"readied-slots")) { // plan 109i-42 §153: read-only, "loc:record:double_handed" per occupied nuvie slot
         int id=luaL_checkinteger(L,2); if(id<0 || id>255) return luaL_error(L,"bad readied-slots actor");
