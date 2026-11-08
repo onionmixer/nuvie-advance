@@ -79,6 +79,12 @@ public:
  GUI_status MouseHeld(int x, int y, int button) { return GUI_YUM; }
  GUI_status MouseWheel(sint32 x, sint32 y);
 
+ // plan 109i-42 §186 (U6_SELFTEST only): the circles' lists "c:a,b|..." (the level restored), the level, the view's
+ // selected spell; a cursor move (0 up, 1 down, 2 left, 3 right); the view's DO_ACTION_KEY branch (GUI_PASS: Cast)
+ std::string u6_selftest_state();
+ void u6_selftest_move(int dir);
+ GUI_status u6_selftest_action();
+
  protected:
 
  void event_mode_select_spell();

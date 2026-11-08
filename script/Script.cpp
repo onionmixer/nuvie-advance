@@ -44,6 +44,7 @@
 #include "ActorManager.h"
 #include "TileManager.h"
 #include "ViewManager.h"
+#include "SpellView.h"
 #include "InventoryView.h"
 #include "PartyView.h"
 #include "InventoryWidget.h"
@@ -283,6 +284,7 @@ static int nscript_u6_selftest_ready(lua_State *L);
 static int nscript_u6_selftest_unready(lua_State *L);
 static int nscript_u6_selftest_drop(lua_State *L);
 static int nscript_u6_selftest_new_action(lua_State *L);
+static int nscript_u6_selftest_spell_view(lua_State *L);
 static int nscript_u6_selftest_attack_begin(lua_State *L);
 static int nscript_u6_selftest_attack_at(lua_State *L);
 static int nscript_u6_selftest_drag_map_obj(lua_State *L);
@@ -1070,6 +1072,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_drop");
       lua_pushcfunction(L, nscript_u6_selftest_new_action);
       lua_setglobal(L, "u6_selftest_new_action");
+      lua_pushcfunction(L, nscript_u6_selftest_spell_view);
+      lua_setglobal(L, "u6_selftest_spell_view");
       lua_pushcfunction(L, nscript_u6_selftest_attack_begin);
       lua_setglobal(L, "u6_selftest_attack_begin");
       lua_pushcfunction(L, nscript_u6_selftest_attack_at);
@@ -4503,6 +4507,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         return 1;
     }
     else if(!strcmp(op,"record")) { lua_pushinteger(L,b->obj_record(nscript_get_obj_from_args(L,2))); return 1; }
+    else if(!strcmp(op,"model-qty")) { int r=luaL_checkinteger(L,2); lua_pushinteger(L,(b->active() && r>=0 && r<U6ObjList::N)?b->model().qty[r]:-1); return 1; } // plan 109i-42 §186: read-only, the model's quantity word (count / quality byte)
     else if(!strcmp(op,"readied-slots")) { // plan 109i-42 §153: read-only, "loc:record:double_handed" per occupied nuvie slot
         int id=luaL_checkinteger(L,2); if(id<0 || id>255) return luaL_error(L,"bad readied-slots actor");
         Actor *a=g->get_actor_manager()->get_actor((uint8)id); if(!a) return 0;
@@ -5557,6 +5562,78 @@ static int nscript_u6_selftest_new_action(lua_State *L)
 	lua_pushboolean(L, asking);
 	lua_pushboolean(L, idle);
 	return 3;
+}
+
+/* u6_selftest_spell_view(cmd, ...) (plan 109i-42 §186, U6_SELFTEST only): the spell list view as the player drives it.
+ *  "cast"        Event::newAction(CAST_MODE) from MOVE_MODE -> newAction's result, the view open (KEYINPUT_MODE)
+ *  "look", book  Look-, then the book picked (Event::select_obj) -> the view open
+ *  "state"       SpellView::u6_selftest_state() (nil when the view is not the current view)
+ *  "move", d     a cursor move (0 up, 1 down, 2 left, 3 right)
+ *  "enter"       the view's DO_ACTION_KEY branch (Look: the description, Enchant: select_spell_num); for Cast (GUI_PASS)
+ *                the key's Event path (Magic::callback passes DO_ACTION -> endAction -> doAction), as Event::target_spell
+ *  "cancel"      SpellView::cancel_spell's Cast branch (or the look / event-mode branches)
+ * Returns the mode name after the command as the last value. */
+static int nscript_u6_selftest_spell_view(lua_State *L)
+{
+	Game *g = Game::get_game();
+	Event *event = g->get_event();
+	SpellView *view = g->get_view_manager()->get_spell_view();
+	std::string cmd = luaL_checkstring(L, 1);
+	int n = 0;
+	if(cmd == "cast")
+	{
+		if(event->get_mode() != MOVE_MODE)
+			return luaL_error(L, "u6_selftest_spell_view: not in MOVE_MODE");
+		lua_pushboolean(L, event->newAction(CAST_MODE));
+		n = 1;
+	}
+	else if(cmd == "look")
+	{
+		Obj *obj = nscript_get_obj_from_args(L, 2);
+		if(obj == NULL || event->get_mode() != MOVE_MODE)
+			return luaL_error(L, "u6_selftest_spell_view: look needs a book in MOVE_MODE");
+		event->newAction(LOOK_MODE);
+		if(event->get_mode() != INPUT_MODE)
+			return luaL_error(L, "u6_selftest_spell_view: Look did not ask");
+		lua_pushboolean(L, event->select_obj(obj, NULL));
+		n = 1;
+	}
+	else if(cmd == "state")
+	{
+		if(view && g->get_view_manager()->get_current_view() == (View *)view)
+			lua_pushstring(L, view->u6_selftest_state().c_str());
+		else
+			lua_pushnil(L);
+		n = 1;
+	}
+	else if(cmd == "move")
+		view->u6_selftest_move((int)luaL_checkinteger(L, 2));
+	else if(cmd == "enter")
+	{
+		if(view->u6_selftest_action() == GUI_PASS)
+			event->target_spell();
+	}
+	else if(cmd == "cancel")
+	{
+		if(event->is_looking_at_spellbook())
+			view->close_look();
+		else if(event->get_mode() == KEYINPUT_MODE)
+		{
+			event->set_mode(CAST_MODE);
+			event->cancelAction();
+		}
+		else
+		{
+			event->select_spell_num(-1);
+			view->release_focus();
+		}
+	}
+	else
+		return luaL_error(L, "u6_selftest_spell_view: unknown command");
+	EventMode m = event->get_mode();
+	lua_pushstring(L, m == MOVE_MODE ? "move" : m == KEYINPUT_MODE ? "keyinput" : m == INPUT_MODE ? "input" : m == CAST_MODE ? "cast"
+	               : m == LOOK_MODE ? "look" : m == SPELL_MODE ? "spell" : "other");
+	return n + 1;
 }
 
 /* u6_selftest_drag_map_obj(obj, x, y [, sub_x, sub_y]): a map object dropped on the map square x,y (at the pixel

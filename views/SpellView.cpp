@@ -542,6 +542,52 @@ GUI_status SpellView::MouseDown(int x, int y, int button)
 	return GUI_YUM;
 }
 
+std::string SpellView::u6_selftest_state()
+{
+	std::string s;
+	char b[32];
+	uint8 old_level = level;
+	for(uint8 l = 1; l <= 8; l++)
+	{
+		level = l;
+		fill_cur_spell_list();
+		snprintf(b, sizeof(b), "%s%d:", l == 1 ? "" : "|", l);
+		s += b;
+		for(int i = 0; i < 16 && cur_spells[i] != -1; i++)
+		{
+			snprintf(b, sizeof(b), "%s%x", i ? "," : "", cur_spells[i]);
+			s += b;
+		}
+	}
+	level = old_level;
+	fill_cur_spell_list();
+	snprintf(b, sizeof(b), " level %d sel %d idx %d", level, (int)get_selected_spell(), (int)get_selected_index());
+	return s + b;
+}
+
+void SpellView::u6_selftest_move(int dir)
+{
+	if(dir == 0) move_up();
+	else if(dir == 1) move_down();
+	else if(dir == 2) move_left();
+	else move_right();
+}
+
+GUI_status SpellView::u6_selftest_action()
+{
+	if(Game::get_game()->get_event()->is_looking_at_spellbook())
+	{
+		show_spell_description();
+		return GUI_YUM;
+	}
+	if(event_mode)
+	{
+		event_mode_select_spell();
+		return GUI_YUM;
+	}
+	return GUI_PASS;
+}
+
 void SpellView::hide_buttons()
 {
 	if(left_button) left_button->Hide();
