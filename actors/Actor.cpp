@@ -64,6 +64,7 @@ Actor::Actor(Map *m, ObjManager *om, GameClock *c)
  relocation_refused = false;
  temp_actor = false;
  readied_remove_depth = 0;
+ readied_parsing = false;
  visible_flag = true;
  met_player = false;
 // active = false;
@@ -838,6 +839,10 @@ void Actor::u6_inventory_to_front(Obj *obj)
    return;
  if(inv->remove(obj))
    inv->addAtPos(0, obj);
+ // [U6 orig] plan 109i-42 §197: a readied one moved first in the chain - the slots follow 0x1DA30 (Ready's 0x1E272 after
+ // 0x1B59D)
+ if(keep_slotless_readied() && obj->is_readied() && readied_remove_depth == 0 && !readied_parsing)
+   rebuild_readied_slots();
 }
 
 void Actor::attack(sint8 readied_obj_location, MapCoord target, Actor *foe)
@@ -1262,6 +1267,7 @@ void Actor::inventory_parse_readied_objects()
  inventory = obj_manager->get_actor_inventory(id_n);
  bool slotless = false;
 
+ readied_parsing = true;
  for(link=inventory->start();link != NULL;)
   {
    obj = (Obj *)link->data;
@@ -1285,7 +1291,10 @@ void Actor::inventory_parse_readied_objects()
        add_light(TORCH_LIGHT_LEVEL); // light up actor
       }
   }
- if(slotless)
+ readied_parsing = false;
+ // [U6 orig] plan 109i-42 §197: the slots are 0x1DA30's from the chain (the same as the add order unless a class-5
+ // object comes before a class-2 one, or two of one class)
+ if(slotless || keep_slotless_readied())
    rebuild_readied_slots();
 
  return;
@@ -1372,6 +1381,11 @@ bool Actor::add_readied_object(Obj *obj)
    readied_armor_class += readied_objects[location]->combat_type->defence;
 
  obj->readied(); //set object to readied status
+ // [U6 orig] plan 109i-42 §197: Ready 0x1E69B calls 0x1E272 after 0x1B59D - the slots are rebuilt from the chain by
+ // 0x1DA30 (a class-5 object alone in slot 5, the first of two weapons in slot 2); not inside a removal (its readycode
+ // can re-enter) nor while loading (the rest are readied but not slotted yet)
+ if(keep_slotless_readied() && readied_remove_depth == 0 && !readied_parsing)
+   rebuild_readied_slots();
  return true;
 }
 
@@ -1395,8 +1409,9 @@ void Actor::remove_readied_object(Obj *obj, bool run_usecode)
  if(!found && keep_slotless_readied() && obj->is_readied() && obj->get_actor_holding_obj() == this)
    obj->set_in_inventory();
  readied_remove_depth--;
- if(readied_remove_depth == 0 && keep_slotless_readied() && has_slotless_readied())
-   rebuild_readied_slots();   // the original's next 0x1E272 shows a hidden one
+ // plan 109i-42 §197: always - the original's next 0x1E272 rebuilds from the chain (a hidden one shown, no compaction)
+ if(readied_remove_depth == 0 && keep_slotless_readied())
+   rebuild_readied_slots();
 
  return;
 }
@@ -1451,8 +1466,9 @@ void Actor::remove_readied_object(uint8 location, bool run_usecode)
       }
    }
  readied_remove_depth--;
- // plan 109i-42 §153: after the outermost removal (readycode can re-enter), a hidden one takes the freed slot
- if(readied_remove_depth == 0 && keep_slotless_readied() && has_slotless_readied())
+ // plan 109i-42 §153 / §197: after the outermost removal (readycode can re-enter) the slots are 0x1DA30's again - a
+ // hidden one takes the freed slot, the other hand is not compacted into ARM / HAND
+ if(readied_remove_depth == 0 && keep_slotless_readied())
    rebuild_readied_slots();
 
  return;

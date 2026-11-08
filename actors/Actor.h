@@ -275,6 +275,7 @@ class Actor
 
  ReadiedObj *readied_objects[ACTOR_MAX_READIED_OBJECTS];
  int readied_remove_depth; // §153: nested remove_readied_object calls (readycode can re-enter); rebuild at the outer end
+ bool readied_parsing;      // §197: inventory_parse_readied_objects runs (its readied objects are not all slotted yet)
 
  Schedule **sched;
  int num_schedules;
