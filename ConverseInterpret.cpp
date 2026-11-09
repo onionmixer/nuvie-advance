@@ -563,6 +563,23 @@ bool ConverseInterpret::op_create_new(stack<converse_typed_value> &i)
       Obj *cnpc_obj = cnpc->inventory_new_object(76, 1, 0);
       cnpc->add_readied_object(cnpc_obj);
     }
+    else if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && ((uint16)v[1] & 0x3ff) == OBJ_U6_GOLD && (uint16)v[1] != OBJ_U6_GOLD)
+    {
+      // [U6 orig] plan 109i-42 §205: NEW 0x20574 passes (qual << 8) | quant (shl and or of whole words) and the full word to
+      // 0x1B701; 0x1B687 classes the full word, so a framed gold (0x58 | f << 10, Iolo's cheat menu) is class 0: quant & 0xFF
+      // separate records (0x1A968, chain head, flags 0x31), each with the quantity word's high byte only, never merged
+      uint16 qword = (uint16)((v[2] << 8) | v[3]);
+      for(uint16 n = qword & 0xff; n > 0; n--)
+      {
+        Obj *gold = new Obj;
+        gold->obj_n = OBJ_U6_GOLD;
+        gold->frame_n = (uint8)((uint16)v[1] >> 10);
+        gold->quality = (uint8)(qword >> 8);
+        gold->qty = qword & 0xff00;
+        cnpc->inventory_add_object(gold, NULL, false);
+        gold->set_temporary(true); // inventory_add_object clears it
+      }
+    }
     else
       cnpc->inventory_new_object(v[1], v[3], v[2]);
   }

@@ -4378,6 +4378,15 @@ static int nscript_u6_selftest_effects(lua_State *L)
         else held.clear();
         lua_pushinteger(L,mm.obj_free_n); return 1;
     }
+    else if(!strcmp(op,"converse-new")) // plan 109i-42 §205: the real NEW opcode (ConverseInterpret::op) with npc, word, qual, quant
+    {
+        struct NewOp : public U6ConverseInterpret { NewOp(Converse *c) : U6ConverseInterpret(c) { } bool run(stack<converse_typed_value> &s) { return op(s); } };
+        stack<converse_typed_value> s; converse_typed_value v; v.type=0;
+        v.val=(converse_value)luaL_checknumber(L,5); s.push(v); v.val=(converse_value)luaL_checknumber(L,4); s.push(v);
+        v.val=(converse_value)luaL_checknumber(L,3); s.push(v); v.val=(converse_value)luaL_checknumber(L,2); s.push(v);
+        v.val=U6OP_NEW; s.push(v);
+        NewOp interp(g->get_converse()); interp.run(s); return 0;
+    }
     else if(!strcmp(op,"model-actor")) { int a=(int)luaL_checkinteger(L,2); Actor *ac=(a>=0 && a<256)?g->get_actor_manager()->get_actor((uint8)a):NULL; lua_pushinteger(L,(b->active() && ac)?b->model().astat[a]:-1); lua_pushinteger(L,(b->active() && ac)?b->model().flags[a]:-1); lua_pushinteger(L,ac?ac->u6_obj_flags_byte():-1); return 3; } // plan 109i-42 §138: the model's status / flags bytes and nuvie's object flags (read only)
     else if(!strcmp(op,"triple-squares")) { // plan 109i-42 §143b: triple_squares(ax, ay, tx, ty) with the counters given (read only, restored)
         uint16 c0=b->atk_count,i0=b->atk_index; b->atk_count=(uint16)luaL_checkinteger(L,6); b->atk_index=(uint16)luaL_checkinteger(L,7);

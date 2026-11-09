@@ -1558,7 +1558,8 @@ float ObjManager::get_obj_weight(Obj *obj, bool include_container_items, bool sc
  {
    if(include_qty)
    {
-     if(obj->qty == 0)
+     // [U6 orig] plan 109i-42 §205: gold's quantity word can be 0 (NEW of a framed gold, 0x1B701) and stays 0
+     if(obj->qty == 0 && !(game_type == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_GOLD))
        obj->qty = 1;
      weight *= obj->qty; 
    }
