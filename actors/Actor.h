@@ -274,6 +274,9 @@ class Actor
  string name;
 
  ReadiedObj *readied_objects[ACTOR_MAX_READIED_OBJECTS];
+ public:
+ void u6_replace_readied(Obj *old_obj, Obj *new_obj); // plan 109i-42 section 205: the slot holding old_obj now holds new_obj
+ protected:
  int readied_remove_depth; // §153: nested remove_readied_object calls (readycode can re-enter); rebuild at the outer end
  bool readied_parsing;      // §197: inventory_parse_readied_objects runs (its readied objects are not all slotted yet)
 

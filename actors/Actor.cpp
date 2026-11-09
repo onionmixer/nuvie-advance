@@ -1334,6 +1334,13 @@ bool Actor::can_ready_obj(Obj *obj)
 }
 
 //FIX handle not readiable, no place to put, double handed objects
+void Actor::u6_replace_readied(Obj *old_obj, Obj *new_obj)
+{
+ for(int i = 0; i < ACTOR_MAX_READIED_OBJECTS; i++)
+   if(readied_objects[i] != NULL && readied_objects[i]->obj == old_obj)
+     readied_objects[i]->obj = new_obj;
+}
+
 bool Actor::add_readied_object(Obj *obj)
 {
  uint8 location;

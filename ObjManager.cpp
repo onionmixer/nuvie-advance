@@ -2598,6 +2598,42 @@ void delete_obj(Obj *obj)
 
 //FIXME!!!!! We need to set on_map() etc if going to the map.
 
+// [U6 orig] plan 109i-42 §205: 0x1B701 class 4 (Get / Drop / Move / Pickpocket pass the masked type, NEW the word 0x58): the
+// first direct gold child, of any frame, quality or readied state, takes the quantity and keeps its frame, flags and place;
+// without one a frame-0 record, flags 0x31 / 0x29 (location bits apart). nuvie keeps obj (callers hold it) and frees the
+// target, so obj takes its place. Returns true if merged; false: the caller adds obj.
+bool ObjManager::u6_gold_merge(U6LList *list, Obj *obj)
+{
+ Obj *target = NULL;
+ for(U6Link *link = list->start(); link != NULL && target == NULL; link = link->next)
+   {
+    Obj *e = (Obj *)link->data;
+    if(e != obj && e->obj_n == OBJ_U6_GOLD)
+      target = e;
+   }
+ if(target == NULL)
+   {
+    obj->frame_n = 0;
+    obj->quality = (uint8)(obj->qty >> 8);
+    obj->status = OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY;
+    return false;
+   }
+ obj->qty = (uint16)(obj->qty + target->qty);
+ obj->frame_n = target->frame_n;
+ obj->quality = (uint8)(obj->qty >> 8);
+ obj->status = target->status;
+ if(target->is_readied())
+   {
+    obj->readied();
+    Actor *holder = target->get_actor_holding_obj();
+    if(holder)
+      holder->u6_replace_readied(target, obj);
+   }
+ list->replace(target, obj);
+ delete_obj(target);
+ return true;
+}
+
 bool ObjManager::list_add_obj(U6LList *llist, Obj *obj, bool stack_objects, uint32 pos)
 {
  Obj *stack_with;
@@ -2609,7 +2645,12 @@ bool ObjManager::list_add_obj(U6LList *llist, Obj *obj, bool stack_objects, uint
  
  assert(pos == 0 || pos < llist->count());
    
- if(stack_objects && is_stackable(obj))
+ if(stack_objects && game_type == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_GOLD)
+  {
+   if(u6_gold_merge(llist, obj))
+     return true;
+  }
+ else if(stack_objects && is_stackable(obj))
   {
    for(link=llist->start();link != NULL; )
     {

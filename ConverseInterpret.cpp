@@ -580,6 +580,14 @@ bool ConverseInterpret::op_create_new(stack<converse_typed_value> &i)
         gold->set_temporary(true); // inventory_add_object clears it
       }
     }
+    else if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && (uint16)v[1] == OBJ_U6_GOLD)
+    {
+      // [U6 orig] plan 109i-42 §205: NEW 0x20574 -> 0x1B701 class 4: (qual << 8) | quant is added whole to the first gold child
+      Obj *gold = new Obj;
+      gold->obj_n = OBJ_U6_GOLD;
+      gold->qty = (uint16)((v[2] << 8) | v[3]);
+      cnpc->inventory_add_object(gold, NULL, true);
+    }
     else
       cnpc->inventory_new_object(v[1], v[3], v[2]);
   }

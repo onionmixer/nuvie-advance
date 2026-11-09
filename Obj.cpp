@@ -200,7 +200,14 @@ void Obj::add(Obj *obj, bool stack)
   if(container == NULL)
     make_container();
   
-  if(stack && Game::get_game()->get_obj_manager()->is_stackable(obj))
+  ObjManager *obj_manager = Game::get_game()->get_obj_manager();
+  if(stack && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_GOLD)
+  {
+    // [U6 orig] plan 109i-42 §205: 0x1B701 class 4, as list_add_obj
+    if(!obj_manager->u6_gold_merge(container, obj))
+      container->addAtPos(0, obj);
+  }
+  else if(stack && obj_manager->is_stackable(obj))
     add_and_stack(obj);
   else
     container->addAtPos(0, obj);

@@ -152,6 +152,7 @@ class ObjManager
  bool is_forced_passable(uint16 x, uint16 y, uint8 level);
  bool is_stackable(Obj *obj);
  bool is_qty_shown(Obj *obj);
+ bool u6_gold_merge(U6LList *list, Obj *obj);
  bool is_breakable(Obj *obj);
  bool can_store_obj(Obj *target, Obj *src); // Bag, open chest, spellbook.
  bool can_get_obj(Obj *obj);
