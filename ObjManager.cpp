@@ -422,7 +422,8 @@ bool ObjManager::save_obj(NuvieIO *save_buf, Obj *obj, uint16 parent_objblk_n)
 
  save_buf->write1((uint8)(obj->qty & 0xff)); //only save the lower byte to disk.
 
- if(is_stackable(obj))
+ // [U6 orig] plan 109i-42 §205: gold's bytes 6-7 are its whole quantity word in every state (readied too)
+ if(is_stackable(obj) || (game_type == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_GOLD))
    save_buf->write1(obj->qty >> 8);
  else
    save_buf->write1(obj->quality);
@@ -1907,8 +1908,10 @@ Obj *ObjManager::loadObj(NuvieIO *buf)
  obj->qty = buf->read1();
  obj->quality = buf->read1();
  // [U6 orig] 0x1B687 / 0x1B6BD: the word 0x58 (frame-0 gold) counts with its whole quantity word in any state,
- // also readied (0x18: a child spilled from a deleted readied record, 0x1AD90); is_stackable refuses readied objects
- if(is_stackable(obj) || (game_type == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_GOLD && obj->frame_n == 0))
+ // also readied (0x18: a child spilled from a deleted readied record, 0x1AD90); is_stackable refuses readied objects.
+ // Plan 109i-42 §205: gold of any frame keeps the record's whole 16-bit quantity word (the original never splits it:
+ // a framed gold, word 0x58 | f << 10, can be readied in a hand - Iolo's cheat menu makes one)
+ if(is_stackable(obj) || (game_type == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_GOLD))
    obj->qty = (uint16)(obj->quality << 8) + obj->qty;
 
  //if(obj->qty == 0)
