@@ -1040,16 +1040,25 @@ Obj *Actor::inventory_new_object(uint16 obj_n, uint32 qty, uint8 quality)
 
 /* Delete `qty' objects of type from inventory (or from a container).
  * Returns the number removed (may be less than requested). */
-// [U6 orig] plan 109i-42 §205: gold records in the chain order (the object, then its contents)
-static void u6_gold_walk(U6LList *list, std::vector<Obj *> &out)
+// [U6 orig] plan 109i-42 §205: the record after o in the chain order, as 0x1B8B8 saves it before a deletion: o's first child, else the next
+// after o in its own list, else after its parent (the walk ends at root, the list it runs under)
+static Obj *u6_chain_next(Obj *o, U6LList *root)
 {
- for(U6Link *link = list->start(); link != NULL; link = link->next)
+ if(o->container && o->container->start())
+   return (Obj *)o->container->start()->data;
+ for(;;)
    {
-    Obj *o = (Obj *)link->data;
-    if(o->obj_n == OBJ_U6_GOLD)
-      out.push_back(o);
-    if(o->container)
-      u6_gold_walk(o->container, out);
+    U6LList *list = o->is_in_container() ? ((Obj *)o->parent)->container : root;
+    for(U6Link *link = list->start(); link != NULL; link = link->next)
+      if(link->data == o)
+        {
+         if(link->next)
+           return (Obj *)link->next->data;
+         break;
+        }
+    if(list == root)
+      return NULL;
+    o = (Obj *)o->parent;
    }
 }
 
@@ -1090,13 +1099,16 @@ void Actor::u6_delete_gold(Obj *o)
 // [U6 orig] plan 109i-42 §205: 0x1B8B8 for the word 0x58: the records of gold's type in chain order, a record's units from its full
 // word (framed = 1); need < units (signed): the whole word takes the rest; else the record goes and the walk goes on after it.
 // Returns the amount it could not subtract.
-uint16 Actor::u6_subtract_gold(uint16 need)
+uint16 Actor::u6_subtract_gold(uint16 need, U6LList *scope)
 {
- std::vector<Obj *> golds;
- u6_gold_walk(get_inventory_list(), golds);
- for(size_t i = 0; i < golds.size(); i++)
+ U6LList *root = scope ? scope : get_inventory_list();
+ Obj *next = root->start() ? (Obj *)root->start()->data : NULL;
+ while(next != NULL)
    {
-    Obj *o = golds[i];
+    Obj *o = next;
+    next = u6_chain_next(o, root); // [U6 orig] 0x1B950: saved before the deletion, which moves the children
+    if(o->obj_n != OBJ_U6_GOLD)
+      continue;
     uint16 units = obj_manager->u6_units(o);
     if((sint16)need < (sint16)units)
       {

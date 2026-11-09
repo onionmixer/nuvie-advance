@@ -2046,6 +2046,17 @@ static Obj *u6_take_units(ObjManager *om, Obj *src, uint16 qty) {
   part->set_noloc();
   part->qty = qty;
   src->qty -= qty;
+  if (src->obj_n == OBJ_U6_GOLD)
+    src->quality = (uint8)(src->qty >> 8); // plan 109i-42 section 205: gold's two bytes are one word
+  return part;
+}
+
+// [U6 orig] plan 109i-42 section 205: the result of a gold landing: a new record, frame 0 (0x1B701 / 0x1A867 take the masked type)
+static Obj *u6_new_gold(uint16 qty) {
+  Obj *part = new Obj;
+  part->obj_n = OBJ_U6_GOLD;
+  part->qty = qty;
+  part->quality = (uint8)(qty >> 8);
   return part;
 }
 
@@ -2270,11 +2281,13 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
       }
       bool was_ring = src->is_readied() && src->obj_n == OBJ_U6_INVISIBILITY_RING;
       U6ObjListBridge::get()->cmd_move_inv_begin(src, owner);
-      Obj *part = cls != 0 ? u6_take_units(obj_manager, src, qty) : src;
+      Obj *part = cls == 4 ? u6_new_gold(qty) : cls != 0 ? u6_take_units(obj_manager, src, qty) : src;
       if (cls != 0)
         obj_manager->moveto_inventory(part, actor);
       else
         actor->inventory_add_object(part, NULL, false); // [U6 orig] 0x31B9D 0x1B59D: no stacking
+      if (cls == 4) // [U6 orig] 0x31B8D: 0x1B8B8 over the subtree of the source's parent (section 205)
+        owner->u6_subtract_gold(qty, src->is_in_container() ? src->get_container_obj()->container : NULL);
       U6ObjListBridge::get()->cmd_move_inv_end(cls != 0 ? U6OL_MOVE_ACTOR_STACK : U6OL_MOVE_ACTOR_OBJ, src, part, actor, NULL, qty, true);
       if (was_ring) // [U6 orig] 0x1E960: the owner loses invisibility whatever else it wears
         owner->set_invisible(false);
@@ -2334,7 +2347,16 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
   bool moved = out_of || !u6_is_inside(obj, src);
   Obj *part = src;
   if (moved) {
-    part = cls != 0 ? u6_take_units(obj_manager, src, qty) : src;
+    if (cls == 4) { // [U6 orig] 0x31DD8-0x31DF4 / 0x31EAF-0x31ECB: the stored word (section 205); the source goes first, its children spilling
+      part = u6_new_gold(qty);
+      if (src->qty == qty)
+        owner->u6_delete_gold(src);
+      else {
+        src->qty = (uint16)(src->qty - qty);
+        src->quality = (uint8)(src->qty >> 8);
+      }
+    } else
+      part = cls != 0 ? u6_take_units(obj_manager, src, qty) : src;
     if (dest_obj)
       obj_manager->moveto_container(part, dest_obj, cls != 0); // [U6 orig] class 0: 0x1B59D, no stacking
     else if (dest_actor) {
@@ -3088,9 +3110,11 @@ void Event::u6_drop_land() {
     }
     scroll->display_string("\nIt broke!\n");
   } else if (l.accepts && !l.support) { // [U6 orig] 0x30E5E: into the first record at the asked square
-    Obj *part = cls != 0 ? u6_take_units(obj_manager, s, l.qty) : s;
+    Obj *part = cls == 4 ? u6_new_gold(l.qty) : cls != 0 ? u6_take_units(obj_manager, s, l.qty) : s;
     obj_manager->moveto_container(part, l.first, cls != 0);
     part->set_ok_to_take(true, true);
+    if (cls == 4) // [U6 orig] 0x30F50 after 0x30EB1: over the owner's subtree (section 205)
+      l.owner->u6_subtract_gold(l.qty);
     bridge->cmd_drop_end(cls != 0 ? U6OL_DROP_CONT_STACK : U6OL_DROP_CONT_OBJ, s, part, l.first, l.req.x, l.req.y, l.req.z);
   } else if (cls != 0) { // [U6 orig] 0x30F05: a new frame-0 record (0x1A867 marks it temporary)
     Obj *n = obj_manager->copy_obj(s);
@@ -3098,7 +3122,11 @@ void Event::u6_drop_land() {
     n->qty = l.qty;
     n->frame_n = 0;
     n->status = OBJ_STATUS_TEMPORARY | OBJ_STATUS_OK_TO_TAKE; // on the map, unlit
-    u6_remove_units(obj_manager, s, l.qty);
+    if (cls == 4) { // [U6 orig] 0x30F50: over the owner's subtree (section 205)
+      n->quality = (uint8)(n->qty >> 8);
+      l.owner->u6_subtract_gold(l.qty);
+    } else
+      u6_remove_units(obj_manager, s, l.qty);
     n->x = l.req.x;
     n->y = l.req.y;
     n->z = l.req.z;

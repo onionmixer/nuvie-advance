@@ -1798,9 +1798,10 @@ void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj 
     char b[220];
     int r = cmd_r, O = cmd_owner, t = cmd_type, res = -1;
     bool stack = (kind == U6OL_DROP_BREAK_STACK || kind == U6OL_DROP_CONT_STACK || kind == U6OL_DROP_MAP_STACK);
+    bool gold = stack && t == 0x58;   // plan 109i-42 §205: nuvie walks the subtree as 0x1B8B8 (gold_subtract_check); E is found below
     // nuvie's deletions during the landing: s (all units used / broken) and, for a merge in the container, E
     bool s_gone = false; Obj *E = NULL; int e_rec = -1;
-    for(size_t i = 0; i < cmd_destroyed.size(); i++)
+    for(size_t i = 0; i < cmd_destroyed.size() && !gold; i++)
     {
         if(cmd_destroyed[i].first == s) s_gone = true;
         else if(!E) { E = cmd_destroyed[i].first; e_rec = cmd_destroyed[i].second; }
@@ -1817,6 +1818,9 @@ void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj 
         res = m->add_stack(cmd_qword, t, fr);                               // 0x30EB1
         allocated = before - m->obj_free_n;
         if(res < 0 || m->uninit) { stop("drop: 0x1B701 failed in the model"); return; }
+        // a merge target only when no record was allocated (a deleted source's record can be reused for the new one)
+        for(size_t i = 0; gold && allocated == 0 && i < cmd_destroyed.size(); i++)
+            if(cmd_destroyed[i].second == res) { E = cmd_destroyed[i].first; e_rec = res; }
         if(E ? !(allocated == 0 && res == e_rec) : allocated != 1)
             { snprintf(b, sizeof(b), "drop: container merge differs (model record %d, %d new; nuvie merged into record %d)", res, allocated, e_rec); stop(b); return; }
         m->mark_ok(res);                                                    // 0x30F46
@@ -1851,7 +1855,12 @@ void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj 
         else
             m->mark_ok(res);                                                // 0x30F46
     }
-    if(stack)
+    if(gold)
+    {
+        if(!gold_subtract_check("drop", cmd_qword, O, e_rec))
+            return;
+    }
+    else if(stack)
     {
         // [U6 orig] 0x30DE4 / 0x30F50: subtract from the owner's whole subtree, first match first; nuvie took the
         // units from s, so the model must change exactly r
@@ -1918,6 +1927,41 @@ void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj 
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST drop: kind %d record %d -> %d type %x\n", (int)kind, r, res, t);
     verify();
+}
+
+/* [U6 orig] plan 109i-42 §205: nuvie's u6_subtract_gold has run; the model's 0x1B8B8 over par (qword, gold) must delete exactly the records
+ * nuvie destroyed (e_rec: nuvie's merged destination E apart) and leave every other gold record's word as its object holds it. */
+bool U6ObjListBridge::gold_subtract_check(const char *what, int qword, int par, int e_rec)
+{
+    char b[200];
+    std::vector<int> recs;
+    for(int i = 0x100; i < U6ObjList::N; i++)
+        if(m->objw[i] && (m->flags[i] & 0x18) && m->is_desc(par, i))
+            recs.push_back(i);
+    size_t ev0 = m->events.size();
+    m->subtract(qword, 0x58, par);
+    if(model_broken())
+        { stop("model: broken order / undefined behaviour in 0x1B8B8"); return false; }
+    for(size_t k = 0; k < recs.size(); k++)
+    {
+        int r = recs[k];
+        if(r == e_rec)
+            continue;
+        bool model_gone = model_deleted_since(ev0, r), nuvie_gone = false;
+        for(size_t i = 0; i < cmd_destroyed.size(); i++)
+            if(cmd_destroyed[i].second == r) nuvie_gone = true;
+        if(model_gone != nuvie_gone)
+            { snprintf(b, sizeof(b), "%s: gold record %d is gone on one side only (model %d, nuvie %d)", what, r, (int)model_gone, (int)nuvie_gone); stop(b); return false; }
+        if(model_gone || (m->objw[r] & 0x3FF) != 0x58)
+            continue;
+        Obj *o = record_obj(r);
+        if(!o || o->qty != m->qty[r])
+            { snprintf(b, sizeof(b), "%s: gold record %d differs (model word %x, nuvie %d)", what, r, m->qty[r], o ? (int)o->qty : -1); stop(b); return false; }
+    }
+    for(size_t i = 0; i < cmd_destroyed.size(); i++)
+        if(cmd_destroyed[i].second >= 0 && cmd_destroyed[i].second != e_rec && !model_deleted_since(ev0, cmd_destroyed[i].second))
+            { snprintf(b, sizeof(b), "%s: nuvie destroyed record %d the model kept", what, cmd_destroyed[i].second); stop(b); return false; }
+    return true;
 }
 
 bool U6ObjListBridge::model_deleted_since(size_t ev0, int r) const
@@ -2011,7 +2055,7 @@ void U6ObjListBridge::cmd_move_inv_begin(Obj *src, Actor *owner)
     if(cls == 2 && (m->qty[cmd_r] >> 8) != src->quality)
         { stop("move: quality differs between the model and nuvie"); return; }
     // a stack type with contents: the original's 0x1AC65 spills them, nuvie moves them along
-    if(cls != 0 && (m->first_child(cmd_r) >= 0 || (src->container && src->container->count() > 0)))
+    if(cls != 0 && cmd_type != 0x58 && (m->first_child(cmd_r) >= 0 || (src->container && src->container->count() > 0)))
         { stop("move: a stack object with contents"); return; }
     cmd_destroyed.clear();
     cmd_on = true;
@@ -2031,8 +2075,10 @@ void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, 
     if(m->parent(r) != cmd_parent)
         { stop("move: the source's parent changed in the model"); return; }
     // nuvie's deletions: only a merged stack E at the destination (with its record)
+    // plan 109i-42 §205: gold's stack paths delete by the original's rules: checked against the model below
+    bool gold = t == 0x58 && (kind == U6OL_MOVE_ACTOR_STACK || kind == U6OL_MOVE_CONT_STACK);
     Obj *E = NULL; int e_rec = -1;
-    for(size_t i = 0; i < cmd_destroyed.size(); i++)
+    for(size_t i = 0; i < cmd_destroyed.size() && !gold; i++)
     {
         if(cmd_destroyed[i].first == src || cmd_destroyed[i].first == part || E || cmd_destroyed[i].second < 0)
             { stop("move: nuvie destroyed an unexpected object"); return; }
@@ -2059,12 +2105,19 @@ void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, 
         {
             // [U6 orig] 0x31D88-0x31DFB / 0x31E5F-0x31ED2: delete the source if all its units go, else subtract
             // (class 2: the quantity byte), then qword with the source's quality byte
-            bool all = m->units(r) == qty;
-            if(all != whole)
+            bool all = gold ? m->qty[r] == qty : m->units(r) == qty;          // [U6 orig] 0x31DD8: gold compares the stored word
+            bool nuvie_all = whole;
+            if(gold)
+            {
+                nuvie_all = false;
+                for(size_t i = 0; i < cmd_destroyed.size(); i++)
+                    if(cmd_destroyed[i].first == src && cmd_destroyed[i].second == r) nuvie_all = true;
+            }
+            if(all != nuvie_all)
                 { stop("move: the source stack is gone on one side only"); return; }
             if(all)
             {
-                unbind_obj(src);
+                if(!gold) unbind_obj(src);
                 size_t ev0 = m->events.size();
                 if(!m->del(r) || !model_deleted_since(ev0, r))
                     { stop("move: the original would hang deleting the source stack"); return; }
@@ -2083,9 +2136,17 @@ void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, 
         int allocated = free_before - m->obj_free_n;
         if(res < 0 || model_broken())
             { stop("move: 0x1B701 failed in the model"); return; }
+        // a merge target only when no record was allocated (a deleted source's record can be reused for the new one)
+        for(size_t i = 0; gold && allocated == 0 && i < cmd_destroyed.size(); i++)
+            if(cmd_destroyed[i].second == res) { E = cmd_destroyed[i].first; e_rec = res; }
         if(E ? !(allocated == 0 && res == e_rec) : allocated != 1)
             { snprintf(b, sizeof(b), "move: stack merge differs (model record %d, %d new; nuvie merged into record %d)", res, allocated, e_rec); stop(b); return; }
-        if(kind == U6OL_MOVE_ACTOR_STACK)
+        if(gold && kind == U6OL_MOVE_ACTOR_STACK)
+        {
+            if(!gold_subtract_check("move", qw, cmd_parent, e_rec))
+                return;
+        }
+        else if(kind == U6OL_MOVE_ACTOR_STACK)
         {
             // [U6 orig] 0x31B8D: subtract from the whole subtree of the source's parent, first match first; nuvie
             // took the units from the selected stack, so the model must change exactly r
@@ -2113,7 +2174,7 @@ void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, 
         bind_events();
         if(E) { unbind_obj(E); destroyed_bound.erase(E); }
         bind(res, part);
-        if(!whole)
+        if(!whole && !gold)
         {
             int nq = cls == 4 ? src->qty : (src->qty & 0xFF);
             if(m->units(r) != nq || (m->objw[r] & 0x3FF) != src->obj_n)
@@ -2134,7 +2195,7 @@ void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, 
     // the result must be what nuvie holds
     Obj *o = part;
     int st = m->flags[res] & 0x18;
-    int units = m->units(res), nq = cls == 4 ? o->qty : cls == 2 ? (o->qty & 0xFF) : 1;
+    int units = cls == 4 ? m->qty[res] : m->units(res), nq = cls == 4 ? o->qty : cls == 2 ? (o->qty & 0xFF) : 1;   // a framed destination: the word (§205)
     bool where_ok;
     if(o->get_engine_loc() == OBJ_LOC_CONT)
         where_ok = st == 8 && o->get_container_obj() && m->parent(res) == obj_record(o->get_container_obj());

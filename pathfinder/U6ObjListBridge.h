@@ -620,6 +620,7 @@ private:
     // its records' objects come from its own L / U / D events (in order; an explicit NULL is not looked up again)
     bool model_broken() const { return m->pred_fail || m->ub_events || m->uninit || m->hang; }
     bool model_deleted_since(size_t ev0, int r) const;
+    bool gold_subtract_check(const char *what, int qword, int par, int e_rec);
     std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record
     bool attack_check_payload(int a);
     void attack_apply(const std::vector<U6Combat::Act> &acts, const char *what, bool res = false, bool empty_del = false,
