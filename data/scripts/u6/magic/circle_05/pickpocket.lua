@@ -16,7 +16,7 @@ if obj ~= nil then
 	end
 
 	projectile(obj.tile_num, actor.x, actor.y, caster.x, caster.y, 2)
-	Actor.inv_add_obj(caster, obj)
+	u6_pickpocket_take(caster, actor, obj) -- [U6 orig] 0x24509 / 0x2451C (plan 109i-42 §205)
 	player_subtract_karma(5)
 	magic_success()
 else

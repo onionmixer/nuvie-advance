@@ -447,6 +447,7 @@ static int nscript_u6_view_centre(lua_State *L);
 static int nscript_u6_view_centre_state(lua_State *L);
 static int nscript_u6_text_number(lua_State *L);
 static int nscript_u6_look_count(lua_State *L);
+static int nscript_u6_pickpocket_take(lua_State *L);
 static int nscript_u6_look_weight(lua_State *L);
 static int nscript_u6_obj_name(lua_State *L);
 
@@ -1324,6 +1325,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_look_count);
    lua_setglobal(L, "u6_look_count");
+   lua_pushcfunction(L, nscript_u6_pickpocket_take);
+   lua_setglobal(L, "u6_pickpocket_take");
 
    lua_pushcfunction(L, nscript_u6_look_weight);
    lua_setglobal(L, "u6_look_weight");
@@ -6228,6 +6231,48 @@ static int nscript_u6_selftest_press_dir(lua_State *L)
 {
 	lua_pushinteger(L, (int)Event::u6_press_dir((sint16)luaL_checkinteger(L, 1), (sint16)luaL_checkinteger(L, 2)));
 	return 1;
+}
+
+
+/* [U6 orig] plan 109i-42 §205: Pickpocket 0x24235 line 96-103: class of the masked type: 0 moves the record whole (0x1B59D keeps its other
+ * flags); else 0x1B701(the selected word, type, caster) then 0x1B8B8(the selected word re-read, type, target). The second read
+ * sees the addition when the caster takes its own first gold. */
+static int nscript_u6_pickpocket_take(lua_State *L)
+{
+	Game *game = Game::get_game();
+	Actor *caster = nscript_get_actor_from_args(L, 1), *target = nscript_get_actor_from_args(L, 2);
+	Obj *obj = nscript_get_obj_from_args(L, 3);
+	if(!caster || !target || !obj)
+		return 0;
+	if(obj->obj_n == OBJ_U6_GOLD)
+	{
+		uint16 word = obj->qty;
+		if(caster == target)
+		{
+			Obj *first = NULL;
+			for(U6Link *link = caster->get_inventory_list()->start(); link != NULL && first == NULL; link = link->next)
+				if(((Obj *)link->data)->obj_n == OBJ_U6_GOLD)
+					first = (Obj *)link->data;
+			if(first == obj)
+				word = (uint16)(word + word);
+		}
+		Obj *part = new Obj;
+		part->obj_n = OBJ_U6_GOLD;
+		part->qty = obj->qty;
+		part->quality = (uint8)(part->qty >> 8);
+		caster->inventory_add_object(part, NULL, true);
+		target->u6_subtract_gold(word);
+		return 0;
+	}
+	if(U6ObjList::Mem::stack_class(obj->obj_n) != 0)
+		caster->inventory_add_object(obj, NULL, true);
+	else
+	{
+		uint8 status = obj->status;
+		caster->inventory_add_object(obj, NULL, false);
+		obj->status = status;
+	}
+	return 0;
 }
 
 /* u6_selftest_get(rel_x, rel_y[, px, py]): the Get command on the square (rel_x, rel_y) from the player, through the

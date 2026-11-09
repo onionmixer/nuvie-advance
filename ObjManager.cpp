@@ -36,6 +36,7 @@
 #include "UseCode.h"
 #include "U6misc.h"
 #include "U6objects.h"
+#include "U6UseCode.h"
 #include "U6LList.h"
 #include "NuvieIOFile.h"
 #include "Game.h"
@@ -2612,6 +2613,9 @@ uint16 ObjManager::u6_units(Obj *obj)
 bool ObjManager::u6_gold_merge(U6LList *list, Obj *obj)
 {
  Obj *target = NULL;
+ // inventory_add_object lit the actor for obj before the list add; obj gives up its flags here
+ if(obj->is_lit() && obj->is_in_inventory(OBJ_DONT_CHECK_PARENT) && obj->parent)
+   ((Actor *)obj->parent)->subtract_light(TORCH_LIGHT_LEVEL);
  for(U6Link *link = list->start(); link != NULL && target == NULL; link = link->next)
    {
     Obj *e = (Obj *)link->data;
@@ -2636,7 +2640,24 @@ bool ObjManager::u6_gold_merge(U6LList *list, Obj *obj)
     if(holder)
       holder->u6_replace_readied(target, obj);
    }
+ if(target->container)                                    // the target's children stay under it (obj takes its place)
+   {
+    if(obj->container == NULL)
+      {
+       obj->container = target->container;
+       target->container = NULL;
+      }
+    else
+      {
+       for(U6Link *link = target->container->start(); link != NULL; link = link->next)
+         obj->container->add(link->data);
+       target->container->removeAll();
+      }
+    for(U6Link *link = obj->container->start(); link != NULL; link = link->next)
+      ((Obj *)link->data)->set_in_container(obj);
+   }
  list->replace(target, obj);
+ target->set_noloc();                                     // a Lua reference may keep it: not in the list any more
  delete_obj(target);
  return true;
 }
