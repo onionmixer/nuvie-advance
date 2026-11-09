@@ -707,6 +707,12 @@ bool ObjManager::is_damaging(uint16 x, uint16 y, uint8 level)
  return false;
 }
 
+// [U6 orig] plan 109i-42 §205: the cell draw 0x15371 classes the object's full word (0x1B687), so only frame 0 stacks show a count
+bool ObjManager::is_qty_shown(Obj *obj)
+{
+ return is_stackable(obj) && (game_type != NUVIE_GAME_U6 || obj->frame_n == 0);
+}
+
 bool ObjManager::is_stackable(Obj *obj)
 {
 // Tile *tile;

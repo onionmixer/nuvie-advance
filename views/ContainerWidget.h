@@ -108,6 +108,7 @@ protected:
  // plan 109i-42 section 198 self-test only: the object in grid cell k (row-major, the first page)
  Obj *selftest_grid_obj(int k) { return get_obj_at_location((k % cols) * 16, (k / cols) * 16); }
  void selftest_set_row(int r) { row_offset = r; } // the page scrolled down by r rows
+ std::vector<uint16> *selftest_qty_sink; // plan 109i-42 section 205: test only, the counts drawn while set
 };
 
 #endif /* __ContainerWidget_h__ */

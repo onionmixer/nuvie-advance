@@ -57,6 +57,7 @@ ContainerWidget::ContainerWidget(Configuration *cfg, GUI_CallBack *callback): GU
 {
  config = cfg;
  callback_object = callback;
+ selftest_qty_sink = NULL;
 
  container_obj = NULL; tile_manager = NULL; obj_manager = NULL;
  selected_obj = NULL; target_cont = NULL; actor = NULL;
@@ -182,7 +183,7 @@ void ContainerWidget::display_inventory_list()
        if(tile != empty_tile)
         {
          //draw qty string for stackable items
-         if(obj_manager->is_stackable(obj))       
+         if(obj_manager->is_qty_shown(obj))
            display_qty_string(area.x+j*16,area.y+i*16,obj->qty);
        
          //draw special char for Keys.
@@ -199,6 +200,9 @@ void ContainerWidget::display_qty_string(uint16 x, uint16 y, uint16 qty)
 {
  uint8 len, i, offset;
  char buf[6];
+
+ if(selftest_qty_sink)
+   selftest_qty_sink->push_back(qty);
 
  sprintf(buf,"%d",qty);
  len = strlen(buf);

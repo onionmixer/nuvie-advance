@@ -57,6 +57,7 @@ InventoryWidget::InventoryWidget(Configuration *cfg, GUI_CallBack *callback): GU
 {
  config = cfg;
  callback_object = callback;
+ selftest_qty_sink = NULL;
 
  container_obj = NULL; tile_manager = NULL; obj_manager = NULL;
  selected_obj = NULL; font = NULL; actor = NULL;
@@ -251,7 +252,7 @@ void InventoryWidget::display_inventory_list()
        if(tile != empty_tile)
         {
          //draw qty string for stackable items
-         if(obj_manager->is_stackable(obj))       
+         if(obj_manager->is_qty_shown(obj))
            display_qty_string((area.x+objlist_offset_x)+j*16,area.y+objlist_offset_y+i*16,obj->qty);
        
          //draw special char for Keys.
@@ -268,6 +269,9 @@ void InventoryWidget::display_qty_string(uint16 x, uint16 y, uint16 qty)
 {
  uint8 len, i, offset;
  char buf[6];
+
+ if(selftest_qty_sink)
+   selftest_qty_sink->push_back(qty);
 
  sprintf(buf,"%d",qty);
  len = strlen(buf);

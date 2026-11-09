@@ -4378,6 +4378,27 @@ static int nscript_u6_selftest_effects(lua_State *L)
         else held.clear();
         lua_pushinteger(L,mm.obj_free_n); return 1;
     }
+    else if(!strcmp(op,"qty-draws")) // plan 109i-42 §205: the counts the real grid passes to display_qty_string (actor grid, or a gump container)
+    {
+        std::vector<uint16> drawn; const char *which=luaL_checkstring(L,2); ViewManager *vm=g->get_view_manager(); std::string cells; char t[32];
+        if(!strcmp(which,"inv"))
+        {
+            Actor *a=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,3)); if(!a) return 0;
+            vm->set_inventory_mode(); InventoryWidget *w=vm->get_inventory_view()->get_inventory_widget();
+            w->set_actor(a); w->selftest_set_row(0); w->selftest_qty_sink=&drawn; w->Display(true); w->selftest_qty_sink=NULL;
+            for(int k=0;k<12;k++) { Obj *o=w->selftest_grid_obj(k); if(o) { snprintf(t,sizeof(t),"%x:%d:%u;",o->obj_n,o->frame_n,(unsigned)o->qty); cells+=t; } }
+        }
+        else
+        {
+            Obj *c=nscript_get_obj_from_args(L,3); if(!c) return 0;
+            vm->open_container_view(c); ContainerViewGump *v=vm->selftest_container_view(c);
+            ContainerWidgetGump *w=v ? v->selftest_widget() : NULL; if(!w) return 0;
+            w->selftest_set_row(0); w->selftest_qty_sink=&drawn; w->Display(true); w->selftest_qty_sink=NULL;
+            for(int k=0;k<12;k++) { Obj *o=w->selftest_grid_obj(k); if(o) { snprintf(t,sizeof(t),"%x:%d:%u;",o->obj_n,o->frame_n,(unsigned)o->qty); cells+=t; } }
+        }
+        std::string s; for(size_t k=0;k<drawn.size();k++) { snprintf(t,sizeof(t),"%s%u",k ? "," : "",(unsigned)drawn[k]); s+=t; }
+        lua_pushstring(L,s.c_str()); lua_pushstring(L,cells.c_str()); return 2;
+    }
     else if(!strcmp(op,"converse-new")) // plan 109i-42 §205: the real NEW opcode (ConverseInterpret::op) with npc, word, qual, quant
     {
         struct NewOp : public U6ConverseInterpret { NewOp(Converse *c) : U6ConverseInterpret(c) { } bool run(stack<converse_typed_value> &s) { return op(s); } };
