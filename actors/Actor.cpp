@@ -923,6 +923,8 @@ uint32 Actor::inventory_count_object(uint16 obj_n)
           qty += obj->get_total_qty(obj_n);
     }
 
+    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+      qty = (uint16)qty; // [U6 orig] plan 109i-42 §205: 0x1B9ED sums in a word (0x1BA14)
     return(qty);
 }
 
@@ -1038,11 +1040,88 @@ Obj *Actor::inventory_new_object(uint16 obj_n, uint32 qty, uint8 quality)
 
 /* Delete `qty' objects of type from inventory (or from a container).
  * Returns the number removed (may be less than requested). */
+// [U6 orig] plan 109i-42 §205: gold records in the chain order (the object, then its contents)
+static void u6_gold_walk(U6LList *list, std::vector<Obj *> &out)
+{
+ for(U6Link *link = list->start(); link != NULL; link = link->next)
+   {
+    Obj *o = (Obj *)link->data;
+    if(o->obj_n == OBJ_U6_GOLD)
+      out.push_back(o);
+    if(o->container)
+      u6_gold_walk(o->container, out);
+   }
+}
+
+// [U6 orig] plan 109i-42 §205: 0x1AC65's spill: each direct child goes to the deleted record's parent in the record's location
+// class, flags and order kept (0x1B59D, no stacking; each to the head)
+void Actor::u6_delete_gold(Obj *o)
+{
+ Obj *parent = o->is_in_container() ? o->get_container_obj() : NULL;
+ bool readied = o->is_readied();
+ std::vector<Obj *> children;
+ if(o->container)
+   for(U6Link *link = o->container->start(); link != NULL; link = link->next)
+     children.push_back((Obj *)link->data);
+ for(size_t i = 0; i < children.size(); i++)
+   {
+    Obj *c = children[i];
+    uint8 status = c->status;
+    if(parent)
+      {
+       obj_manager->unlink_from_engine(c);
+       parent->add(c, false);
+      }
+    else
+      {
+       inventory_add_object(c, NULL, false);
+       if(readied)
+         {
+          c->readied();
+          rebuild_readied_slots();
+         }
+      }
+    c->status = status;
+   }
+ inventory_remove_obj(o, false);
+ delete_obj(o);
+}
+
+// [U6 orig] plan 109i-42 §205: 0x1B8B8 for the word 0x58: the records of gold's type in chain order, a record's units from its full
+// word (framed = 1); need < units (signed): the whole word takes the rest; else the record goes and the walk goes on after it.
+// Returns the amount it could not subtract.
+uint16 Actor::u6_subtract_gold(uint16 need)
+{
+ std::vector<Obj *> golds;
+ u6_gold_walk(get_inventory_list(), golds);
+ for(size_t i = 0; i < golds.size(); i++)
+   {
+    Obj *o = golds[i];
+    uint16 units = obj_manager->u6_units(o);
+    if((sint16)need < (sint16)units)
+      {
+       if(need != 0)
+         {
+          U6ObjListBridge::get()->hook_inv_remove(this, o);
+          o->qty = (uint16)(o->qty - need);
+          o->quality = (uint8)(o->qty >> 8);
+         }
+       return 0;
+      }
+    need = (uint16)(need - units);
+    u6_delete_gold(o);
+   }
+ return need;
+}
+
 uint32 Actor::inventory_del_object(uint16 obj_n, uint32 qty, uint8 quality)
 {
  Obj *obj;
  uint16 oqty = 0;
  uint32 deleted = 0;
+
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && obj_n == OBJ_U6_GOLD)
+   return (uint16)qty - u6_subtract_gold((uint16)qty);
 
  while((obj = inventory_get_object(obj_n, quality, false))
        && (deleted < qty))

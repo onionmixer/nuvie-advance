@@ -4399,6 +4399,21 @@ static int nscript_u6_selftest_effects(lua_State *L)
         std::string s; for(size_t k=0;k<drawn.size();k++) { snprintf(t,sizeof(t),"%s%u",k ? "," : "",(unsigned)drawn[k]); s+=t; }
         lua_pushstring(L,s.c_str()); lua_pushstring(L,cells.c_str()); return 2;
     }
+    else if(!strcmp(op,"converse-del") || !strcmp(op,"converse-count")) // plan 109i-42 §205: the real DELETE opcode / OBJCOUNT expression (npc, word, qual, quant)
+    {
+        struct ConvOp : public U6ConverseInterpret { ConvOp(Converse *c) : U6ConverseInterpret(c) { }
+            bool run(stack<converse_typed_value> &s) { return op(s); } bool ev(stack<converse_typed_value> &s) { return evop(s); }
+            converse_value top(stack<converse_typed_value> &s) { return pop_arg(s); } };
+        ConvOp interp(g->get_converse()); stack<converse_typed_value> s; converse_typed_value v; v.type=0;
+        if(!strcmp(op,"converse-del"))
+        {
+            v.val=(converse_value)luaL_checknumber(L,5); s.push(v); v.val=(converse_value)luaL_checknumber(L,4); s.push(v);
+            v.val=(converse_value)luaL_checknumber(L,3); s.push(v); v.val=(converse_value)luaL_checknumber(L,2); s.push(v);
+            v.val=U6OP_DELETE; s.push(v); interp.run(s); return 0;
+        }
+        v.val=(converse_value)luaL_checknumber(L,2); s.push(v); v.val=(converse_value)luaL_checknumber(L,3); s.push(v);
+        v.val=U6OP_OBJCOUNT; s.push(v); interp.ev(s); lua_pushnumber(L,(lua_Number)interp.top(s)); return 1;
+    }
     else if(!strcmp(op,"converse-new")) // plan 109i-42 §205: the real NEW opcode (ConverseInterpret::op) with npc, word, qual, quant
     {
         struct NewOp : public U6ConverseInterpret { NewOp(Converse *c) : U6ConverseInterpret(c) { } bool run(stack<converse_typed_value> &s) { return op(s); } };

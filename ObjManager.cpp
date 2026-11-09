@@ -2598,6 +2598,13 @@ void delete_obj(Obj *obj)
 
 //FIXME!!!!! We need to set on_map() etc if going to the map.
 
+// [U6 orig] plan 109i-42 §205: 0x1B6BD, the units of a record by its full word: class 4 the whole word, class 2 the low byte, else 1
+uint16 ObjManager::u6_units(Obj *obj)
+{
+ int cls = U6ObjList::Mem::stack_class(obj->obj_n | (obj->frame_n << 10));
+ return cls == 4 ? obj->qty : cls == 2 ? (obj->qty & 0xff) : 1;
+}
+
 // [U6 orig] plan 109i-42 §205: 0x1B701 class 4 (Get / Drop / Move / Pickpocket pass the masked type, NEW the word 0x58): the
 // first direct gold child, of any frame, quality or readied state, takes the quantity and keeps its frame, flags and place;
 // without one a frame-0 record, flags 0x31 / 0x29 (location bits apart). nuvie keeps obj (callers hold it) and frees the

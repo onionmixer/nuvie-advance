@@ -787,7 +787,15 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
             v[3] = pop_arg(i); // quant
             cnpc = converse->actors->get_actor(npc_num(v[0]));
             if(cnpc)
-                cnpc->inventory_del_object(v[1], v[3], v[2]);
+            {
+                bool u6 = Game::get_game()->get_game_type() == NUVIE_GAME_U6;
+                // [U6 orig] plan 109i-42 §205: DELETE 0x2056C -> 0x1B8B8 with the full word and (qual << 8) | quant; a framed word
+                // never equals a record's masked type: nothing goes
+                if(u6 && (uint16)v[1] == OBJ_U6_GOLD)
+                    cnpc->inventory_del_object(OBJ_U6_GOLD, (uint16)((v[2] << 8) | v[3]), 0);
+                else if(!(u6 && ((uint16)v[1] & 0x3ff) == OBJ_U6_GOLD))
+                    cnpc->inventory_del_object(v[1], v[3], v[2]);
+            }
             break;
         case U6OP_GIVE: // 0xc9
             v[0] = pop_arg(i); // obj
@@ -1158,7 +1166,11 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
             v[0] = pop_arg(i); // npc
             cnpc = converse->actors->get_actor(npc_num(v[0])); //FIXME should this be party?
             if(cnpc)
+            {
                 out.val = cnpc->inventory_count_object(v[1]);
+                if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) // [U6 orig] plan 109i-42 §205: 0x1F40B cwd: the word is signed
+                    out.val = (converse_value)(sint32)(sint16)out.val;
+            }
             break;
         case U6OP_INPARTY: // 0xc6
             if(player->get_party()->contains_actor(npc_num(pop_arg(i))))

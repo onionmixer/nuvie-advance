@@ -301,6 +301,15 @@ Obj *Obj::find_in_container(uint16 obj_n, uint8 quality, bool match_quality, uin
   return NULL;
 }
 
+// [U6 orig] plan 109i-42 §205: the count 0x1B9ED sums 0x1B6BD's units (a framed gold is 1, a class-2 stack its low byte)
+static uint16 obj_units(Obj *o)
+{
+  Game *game = Game::get_game();
+  if(game->get_game_type() == NUVIE_GAME_U6)
+    return game->get_obj_manager()->u6_units(o);
+  return o->qty == 0 ? 1 : o->qty;
+}
+
 uint32 Obj::get_total_qty(uint16 match_obj_n)
 {
   U6Link *link;
@@ -308,12 +317,7 @@ uint32 Obj::get_total_qty(uint16 match_obj_n)
   uint16 total_qty = 0;
   
   if(obj_n == match_obj_n)
-  {
-    if(qty == 0)
-      total_qty += 1;
-    else
-      total_qty += qty;
-  }
+    total_qty += obj_units(this);
 
   if(container != NULL)
   {
@@ -325,12 +329,7 @@ uint32 Obj::get_total_qty(uint16 match_obj_n)
         if(obj->container)
           total_qty += obj->get_total_qty(match_obj_n);
         else if(obj->obj_n == match_obj_n)
-        {
-          if(obj->qty == 0)
-            total_qty += 1;
-          else
-            total_qty += obj->qty;
-        }
+          total_qty += obj_units(obj);
       }
     }
   }
