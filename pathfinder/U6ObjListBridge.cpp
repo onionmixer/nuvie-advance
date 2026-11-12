@@ -175,8 +175,10 @@ bool U6ObjListBridge::original_load_actor(NuvieIO *objlist, uint8 &id, bool &abo
     aboard = selected == count;
     if(valid)
     {
+        // [U6 orig] plan 109i-42 §207 (docs/original-bugs/party-selector-alias.md): aboard is selected == count alone
+        // (0x14EAD); the attack 0x2D13D can leave roster[count] a party member's number - the load still centres on it
+        // (0x14DAF) and puts the roster into record 0 (0x14EB6-0x14ED5), whatever record 0 is
         objlist->seek(0xFE0 + selected); id = objlist->read1();
-        if(aboard && id != 0) valid = false;
         objlist->seek(0x1C6A); int solo = (sint8)objlist->read1();
         if(solo >= count) valid = false; // solo mode supports actual party slots only; raw aliases are unsupported
     }
