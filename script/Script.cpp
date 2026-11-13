@@ -4435,6 +4435,13 @@ static int nscript_u6_selftest_effects(lua_State *L)
         v.val=!strcmp(op,"converse-join") ? U6OP_JOIN : U6OP_LEAVE; s.push(v);
         interp.ev(s); lua_pushnumber(L,(lua_Number)interp.top(s)); return 1;
     }
+    else if(!strcmp(op,"use-at")) { // plan 109i-42 §213: Use with the map square x, y, z picked (the cursor on it, B6A3/B6A5, Event::select_target - a direction in U6) -> the mode after
+        Event *e=g->get_event(); int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), z=luaL_checkinteger(L,4);
+        if(e->get_mode()!=MOVE_MODE) return luaL_error(L,"use-at needs MOVE_MODE");
+        e->newAction(USE_MODE);
+        if(e->get_mode()==INPUT_MODE) { MapWindow *mw=g->get_map_window(); MapCoord c=mw->get_cursorCoord(); mw->moveCursorRelative((sint16)(x-c.x),(sint16)(y-c.y));
+            e->u6_note_cursor_square((uint16)x,(uint16)y,(uint8)z); e->select_target((uint16)x,(uint16)y,(uint8)z); }
+        lua_pushinteger(L,(int)e->get_mode()); return 1; }
     else if(!strcmp(op,"look-at")) { // plan 109i-42 §212: Look with the map square x, y, z picked (B6A3/B6A5 = its top-left pixel, Event::select_target) -> the mode after
         Event *e=g->get_event(); int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), z=luaL_checkinteger(L,4);
         if(e->get_mode()!=MOVE_MODE) return luaL_error(L,"look-at needs MOVE_MODE");

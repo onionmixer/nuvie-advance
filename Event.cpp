@@ -1355,9 +1355,61 @@ bool Event::use(sint16 rel_x, sint16 rel_y) {
   return use(map_window->get_cursorCoord());
 }
 
+static Obj *u6_get_under(ObjManager *om, TileManager *tm, uint16 x, uint16 y, uint8 z, Obj *except);
+
 bool Event::use(MapCoord coord) {
   if (game->user_paused())
     return false;
+
+  /* [U6 orig] plan 109i-42 §213: aboard (ds:2C54 == ds:8E50, roster[2C54] = record 0) the picked record is 0x15747's
+   * (the view test, then 0x2B8E1 with the vehicle: a live selectable actor before the objects there), turned by 0x2D04C
+   * (a horse's rear -> its head, a part of the boarded ship -> record 0); an actor stays the target - 0x35847 skips the
+   * not-aboard redirect to the object under it (0x2FFA9) unless its tile is Ignore (tileflag3 & 0x10). An actor whose
+   * type is not usable (ds:1C30) gets its 0x1D15C name and "\nNot usable\n". Only for actor 0 aboard: in the selector
+   * alias the selected member is inside record 0 and the bridge's query stops for it (with the position helpers, B).
+   * Bounded: the Ignore redirect looks at the objects anchored on the actor's square (0x2FFA9 also sees covering
+   * ones); an object record keeps nuvie's lookup below. */
+  if (game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard() && player->get_actor()->get_actor_num() == 0) {
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    bool ok = false;
+    int r = bridge->active() ? bridge->spell_target(coord.x, coord.y, coord.z, 0, ok) : -1;
+    if (ok && r >= 0) {
+      bool rok = false;
+      r = bridge->combat_resolve(r, rok);
+      ok = rok;
+    }
+    if (ok && r < 0) {
+      scroll->display_string("nothing\n");
+      endAction(true);
+      return true;
+    }
+    if (ok && r < 0x100) {
+      Actor *a = game->get_actor_manager()->get_actor((uint8)r);
+      Tile *t = game->get_tile_manager()->get_original_tile(obj_manager->get_obj_tile_num(a->get_obj_n()) + a->get_frame_n());
+      if (t && (t->flags3 & TILEFLAG_IGNORE)) {
+        Obj *under = u6_get_under(obj_manager, game->get_tile_manager(), a->get_x(), a->get_y(), a->get_z(), NULL);
+        if (!under) {
+          scroll->display_string("nothing\n");
+          endAction(true);
+          return true;
+        }
+        // [U6 orig] 0x358AA: the redirected record goes through 0x2D04C again (a body part -> its owner)
+        int ur = bridge->obj_record(under);
+        bool uok = false;
+        int rr = ur >= 0 ? bridge->combat_resolve(ur, uok) : -1;
+        if (!uok || rr < 0 || rr >= 0x100)
+          return use(under, &coord);
+        a = game->get_actor_manager()->get_actor((uint8)rr);
+      }
+      if (u6_aboard_use_refused(NULL, a) || usecode->has_usecode(a))
+        return use(a, coord.x, coord.y);
+      scroll->display_string(actor_text_name(a));
+      scroll->display_string("\n");
+      scroll->display_string("\nNot usable\n");
+      endAction(true);
+      return true;
+    }
+  }
 
   if (!map_window->tile_is_black(coord.x, coord.y)) {
     Actor *actor = game->get_actor_manager()->get_actor(coord.x, coord.y, coord.z);
@@ -5209,7 +5261,10 @@ void Event::doAction() {
           use(input.obj, input.use_square_valid ? &square : NULL);
         }
         else if (input.type == EVENTINPUT_MAPCOORD_DIR) {
-          if (input.actor && input.actor->is_visible() && usecode->has_usecode(input.actor)) {
+          // [U6 orig] plan 109i-42 §213: aboard the pick goes through use(MapCoord) - the original's record, not the cursor's actor
+          bool u6_aboard_pick = game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard()
+              && player->get_actor()->get_actor_num() == 0;
+          if (!u6_aboard_pick && input.actor && input.actor->is_visible() && usecode->has_usecode(input.actor)) {
             MapCoord loc = game->get_player()->get_actor()->get_location();
             use(input.actor, loc.x + input.loc->sx, loc.y + input.loc->sy);
           } else
