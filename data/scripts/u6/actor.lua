@@ -2747,26 +2747,33 @@ function caught_by_guard(actor)
    return
 end
 
+-- [U6 orig] ds:1BB8; plan 109i-42 §219i: entries 17-18 are the two bytes after the table ("wa" of a string) that 0x2F3C2's
+-- [U6 orig] trail index old*2 + new/2 reaches for old 7 (NW) and a step S / W (the bridge keeps frame & 0x3F: 55 / 33)
 local tangle_vine_frame_n_tbl = {
 1, 3, 1, 4,
 5, 0, 4, 0,
 1, 2, 1, 5,
-2, 0, 3, 0
+2, 0, 3, 0,
+119, 97
 }
 
 function move_tanglevine(actor, new_direction)
    local actor_x = actor.x
    local actor_y = actor.y
-   local old_direction = actor.direction
+   -- [U6 orig] plan 109i-42 §219i: 0x2F3C2 takes the last step from the movement flags & 7 (actor.move_dir, original
+   -- [U6 orig] numbering, read before the step), not the facing; a step with (new xor old) == 4 is refused. A new vine
+   -- [U6 orig] keeps the reused slot's flags (odd values included)
+   local old8 = actor.move_dir
+   local new8 = u6_orig_dir[new_direction]
    
-   if new_direction ~= direction_reverse(old_direction) then
+   if bit32.bxor(new8, old8) ~= 4 then
 
       if actor_move(actor, new_direction, 1) ~= 0 then
          local player_loc = player_get_location()
 
          -- [U6 orig] 0x2F3C2 (plan 109i-42 §138): sub_1A867(z, y, x, qword = vine << 8, flags 0x20, 0x16E | frame << 10) -
          -- [U6 orig] a temporary trail whose quality is the vine's actor number (shadow model record included)
-         u6_vine_trail(actor, actor_x, actor_y, player_loc.z, tangle_vine_frame_n_tbl[old_direction * 4 + new_direction + 1])
+         u6_vine_trail(actor, actor_x, actor_y, player_loc.z, tangle_vine_frame_n_tbl[old8 * 2 + math.floor(new8 / 2) + 1])
          
          actor.frame_n = tangle_vine_frame_n_tbl[new_direction * 4 + math.random(0, 3) + 1]
 
@@ -3338,7 +3345,8 @@ function actor_wt_combat_tanglevine(actor)
    if random(0, 3) == 0 then
 
       di = random(0, 3) --random direction north south east west
-      if actor.direction == di then
+      -- [U6 orig] plan 109i-42 §219i: 0x2F66B compares 2*r with the movement flags & 7 (not the facing); equal -> xor 4
+      if actor.move_dir == u6_orig_dir[di] then
       
          di = direction_reverse(di)
       end 
