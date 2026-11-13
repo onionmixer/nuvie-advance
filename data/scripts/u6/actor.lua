@@ -659,19 +659,19 @@ function actor_init(actor, alignment, from_egg)
 
     	if map_can_put(actor_x + 1, actor_y, actor_z) then
     		a = Actor.new(0x16e, actor_x + 1, actor_y, actor_z, actor.align, WT_TANGLE)
-    		if a ~= nil then a.direction = DIR_EAST end
+    		if a ~= nil then a.direction = DIR_EAST; a.move_dir = 2 end -- plan 109i-42 §219i/j: the hatch's movement bits
     	end
      	if map_can_put(actor_x - 1, actor_y, actor_z) then
      		a = Actor.new(0x16e, actor_x - 1, actor_y, actor_z, actor.align, WT_TANGLE)
-     		if a ~= nil then a.direction = DIR_WEST end
+     		if a ~= nil then a.direction = DIR_WEST; a.move_dir = 6 end -- plan 109i-42 §219i/j: the hatch's movement bits
      	end 
      	if map_can_put(actor_x, actor_y + 1, actor_z) then
      		a = Actor.new(0x16e, actor_x, actor_y + 1, actor_z, actor.align, WT_TANGLE)
-     		if a ~= nil then a.direction = DIR_SOUTH end
+     		if a ~= nil then a.direction = DIR_SOUTH; a.move_dir = 4 end -- plan 109i-42 §219i/j: the hatch's movement bits
      	end  
 		if map_can_put(actor_x, actor_y - 1, actor_z) then
      	   	a = Actor.new(0x16e, actor_x, actor_y - 1, actor_z, actor.align, WT_TANGLE)
-     	   	if a ~= nil then a.direction = DIR_NORTH end
+     	   	if a ~= nil then a.direction = DIR_NORTH; a.move_dir = 0 end -- plan 109i-42 §219i/j: the hatch's movement bits
      	end    	
 	end
    
@@ -3438,8 +3438,10 @@ function actor_wt_wander_around(actor)
    
    local abs=abs
    local sched = actor.sched_loc
-   local sched_x_offset = actor.x - sched.x;
-   local sched_y_offset = actor.y - sched.y;
+   -- [U6 orig] plan 109i-42 §219j: 0x29134 measures the record's ds:6828 X / Y against the schedule square
+   local rec_x, rec_y = u6_actor_record_xy(actor)
+   local sched_x_offset = rec_x - sched.x;
+   local sched_y_offset = rec_y - sched.y;
    local direction
    
    if abs(sched_y_offset) - abs(sched_x_offset) >= random_wander_range() then
@@ -3448,7 +3450,8 @@ function actor_wt_wander_around(actor)
       direction = (random_wander_range() <= sched_x_offset) and DIR_WEST or DIR_EAST
    end
 
-   Actor.u6_set_dir_state(actor, direction) -- plan 102a: the state only; the step turns the actor (0x263D4)
+   -- [U6 orig] plan 109i-42 §219j: 0x29134 writes nothing before 0x29046 (a refused step changes no state; the counted
+   -- [U6 orig] step records the direction and turns the actor) - no direction state here (as walk-straight, plan 102d)
    actor_move(actor, direction, 1)
 
    return
