@@ -2994,7 +2994,10 @@ function actor_wt_rear(actor)
       
       if a.alive and a.wt == WT_FRONT and a.align == align then
          
-         var_12 = (a.x - avg_x) * avg_x_diff + (a.y - avg_y) * avg_y_diff
+         -- [U6 orig] plan 109i-42 §219g: 0x2E4B9 reads the records' ds:6828; the dots / crosses are words (mul, add / sub
+         -- [U6 orig] dx, ax: 0x2E5B7-0x2E5D6, 0x2E602-0x2E620, 0x2E6B6-0x2E6D4, 0x2E6ED-0x2E70C, 0x2E762-0x2E781)
+         local ax_, ay_ = u6_actor_record_xy(a)
+         var_12 = u6_s16((ax_ - avg_x) * avg_x_diff + (ay_ - avg_y) * avg_y_diff)
 
          if var_12 < var_10 then var_10 = var_12 end
          
@@ -3002,46 +3005,45 @@ function actor_wt_rear(actor)
       
    end
    
-   var_12 = (actor.x - avg_x) * avg_x_diff + (actor.y - avg_y) * avg_y_diff
+   local actor_x, actor_y = u6_actor_record_xy(actor)
+   var_12 = u6_s16((actor_x - avg_x) * avg_x_diff + (actor_y - avg_y) * avg_y_diff)
    local mpts = actor.mpts
+   -- [U6 orig] C = 1 when the move returned 0 (`neg ax; sbb ax, ax; inc ax`); nuvie had (r and -1 or 0) + 1 - always 0, the
+   -- [U6 orig] number 0 being true in Lua: a failed formation move never fell back to the attack
+   local function failed(r) if r == 0 then return 1 end return 0 end
    local var_C 
    if actor.in_party == false or actor_find_max_xy_distance(actor, player_loc.x, player_loc.y) <= 3 then
       
       if var_12 < var_10 then
          
-         var_12 = (actor.x - avg_x) * avg_y_diff - (actor.y - avg_y) * avg_x_diff
+         var_12 = u6_s16((actor_x - avg_x) * avg_y_diff - (actor_y - avg_y) * avg_x_diff)
          
-         dx = (var_4.x - avg_x) * avg_y_diff
-         if dx - (var_4.y - avg_y) * avg_x_diff >= var_12 then
+         local s4x, s4y = u6_actor_record_xy(var_4)
+         if u6_s16((s4x - avg_x) * avg_y_diff - (s4y - avg_y) * avg_x_diff) >= var_12 then
             
-            dx = (var_2.x - avg_x) * avg_y_diff
-            ax = (var_2.y - avg_y) * avg_x_diff
-            if dx - ax <= var_12 then
+            local s2x, s2y = u6_actor_record_xy(var_2)
+            if u6_s16((s2x - avg_x) * avg_y_diff - (s2y - avg_y) * avg_x_diff) <= var_12 then
                
                var_C = 1
                
             else
                
-               ax = (actor_move_towards_loc(actor, actor.x + avg_y_diff, actor.y - avg_x_diff) and -1 or 0) + 1
-               var_C = ax
+               var_C = failed(actor_move_towards_loc(actor, actor_x + avg_y_diff, actor_y - avg_x_diff))
             end
             
          else
             
-            ax = (actor_move_towards_loc(actor, actor.x - avg_y_diff, actor.y + avg_x_diff) and -1 or 0) + 1
-            var_C = ax
+            var_C = failed(actor_move_towards_loc(actor, actor_x - avg_y_diff, actor_y + avg_x_diff))
          end
          
       else
          
-         ax = (actor_move_towards_loc(actor, actor.x - avg_x_diff, actor.y - avg_y_diff) and -1 or 0) + 1
-         var_C = ax
+         var_C = failed(actor_move_towards_loc(actor, actor_x - avg_x_diff, actor_y - avg_y_diff))
       end
       
    else
       
-      ax = (actor_move_towards_loc(actor, player_loc.x, player_loc.y) and -1 or 0) + 1
-      var_C = ax
+      var_C = failed(actor_move_towards_loc(actor, player_loc.x, player_loc.y))
    end
    
    if var_C ~= 0 then
