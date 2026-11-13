@@ -3295,10 +3295,9 @@ function actor_wt_combat_tanglevine(actor)
    local target = actor_find_target(actor)
    if target ~= nil then
 
-      local target_x = target.x
-      local target_y = target.y
-      local actor_x = actor.x
-      local actor_y = actor.y
+      -- [U6 orig] plan 109i-42 §219h: 0x2F4E6 reads the target's and the vine's ds:6828
+      local target_x, target_y = u6_actor_record_xy(target)
+      local actor_x, actor_y = u6_actor_record_xy(actor)
       if abs(target_x - actor_x) < 2 and abs(target_y - actor_y) < 2 and random(0, 1) ~= 0 then
       
          if actor_attack(actor, target_x, target_y, actor.z, actor, target) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
@@ -3741,12 +3740,17 @@ function actor_wt_brawling(actor)
 		-- [U6 orig] 0x29DA3..0x29DF6 (plan 109i-41a-2a): the target within 5 of the schedule square; next to it, 0x2C20F
 		-- [U6 orig] (Actor.u6_hit) and a step back toward the schedule square
 		local sched = actor.sched_loc
-		if target ~= nil and actor_find_max_xy_distance(target, sched.x, sched.y) < 5 then
-			if actor_find_max_xy_distance(actor, target.x, target.y) < 2 then
+		-- [U6 orig] plan 109i-42 §219h: both 0x2AFFB read the records' ds:6828 - the target's against the schedule square,
+		-- [U6 orig] the brawler's against the target's; the pursuit goes to the target's record square
+		local tx, ty = 0, 0
+		if target ~= nil then tx, ty = u6_actor_record_xy(target) end
+		if target ~= nil and math.max(abs(tx - sched.x), abs(ty - sched.y)) < 5 then
+			local bx, by = u6_actor_record_xy(actor)
+			if math.max(abs(bx - tx), abs(by - ty)) < 2 then
 				if Actor.u6_hit(target) == false then return false end
 				actor_move_towards_loc(actor, sched.x, sched.y)
 			else
-				actor_move_towards_loc(actor, target.x, target.y)
+				actor_move_towards_loc(actor, tx, ty)
 			end
 			
 			return
