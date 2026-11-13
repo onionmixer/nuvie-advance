@@ -4650,7 +4650,7 @@ bool U6ObjListBridge::object_damage_prepare(Obj *obj, int amount, Actor *viewer)
     if(trial->find_stack(0x16,0x151,r) >= 0)
     {
         // [U6 orig] 0x2F698 ignores the viewed roster slot when the controlled actor is vehicle record 0.
-        if(!Game::get_game()->get_player()->is_in_vehicle() && (trial->flags[r] & 0x18)
+        if(!Game::get_game()->get_player()->u6_aboard() && (trial->flags[r] & 0x18)   // aboard: ds:2C54 == ds:8E50 (§214)
            && (!viewer || !Game::get_game()->get_party()->contains_actor(viewer)))
             why = "contained trap viewer not in roster";
         int tr = trial->find_desc(r,0x151,0x16); // direct trigger and descendant deletion are intentionally distinct

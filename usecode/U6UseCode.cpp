@@ -844,7 +844,7 @@ bool U6UseCode::u6_object_damage(Obj *obj, int amount)
             if(breaking && trapped())
             {
                 Obj *t = u6_trap_child(obj,true);
-                if((!game->get_player()->is_in_vehicle() && !obj->is_on_map() && (!viewer || !game->get_party()->contains_actor(viewer)))
+                if((!game->get_player()->u6_aboard() && !obj->is_on_map() && (!viewer || !game->get_party()->contains_actor(viewer)))
                    || !t || (t->container && t->container->count())) return false;
             }
             return true;
@@ -934,11 +934,13 @@ int U6UseCode::u6_trap(Obj *obj, Actor *viewer, bool strict)
         return 0;
     Actor *target = viewer ? viewer : player->get_actor();
     uint16 cx = viewer ? viewer->get_x() : obj->x, cy = viewer ? viewer->get_y() : obj->y;
-    if(player->is_in_vehicle())
+    if(player->u6_aboard())
     {
-        // [U6 orig] 0x2F698/0x2F6B8/0x2F6E1: aboard ignores the viewed roster slot; target roster[0], centre record 0.
-        Actor *vehicle = player->get_actor();
-        cx = vehicle->get_x(); cy = vehicle->get_y();
+        // [U6 orig] 0x2F698/0x2F6B8/0x2F6E1: aboard (ds:2C54 == ds:8E50) ignores the viewed roster slot; target roster[0],
+        // centre record 0's X / Y - actor 0, not the player actor (plan 109i-42 §214: in the selector alias actor 0 is no
+        // vehicle, at 0,0; after an orange potion aboard nuvie selects the leader). The level stays the effect's.
+        Actor *record0 = actor_manager->get_actor(0);
+        cx = record0->get_x(); cy = record0->get_y();
         target = party->get_actor(0);
     }
     if(target && !game->get_script()->call_u6_trap_effect(target, cx, cy)) return -1;
@@ -1948,7 +1950,10 @@ bool U6UseCode::use_fishing_pole(Obj *obj, UseCodeEvent ev)
  if(a == NULL)
     return true;
  u6_fish_hour_check();
- MapCoord at = player->get_actor()->get_location();
+ // [U6 orig] 0x343D6: the square is 0x2F6B8 / 0x2F6E1(a) - aboard record 0's (plan 109i-42 §214), else a's - on the
+ // level ds:2C5A (the selected actor's)
+ Actor *square = player->u6_aboard() ? actor_manager->get_actor(0) : a;
+ MapCoord at(square->get_x(), square->get_y(), player->get_actor()->get_z());
  bool water = false;
  for(int si = 0; si < 3 && !water; si++)
    for(int j = 0; j < 3 && !water; j++)
@@ -2349,8 +2354,10 @@ bool U6UseCode::use_crystal_ball(Obj *obj, UseCodeEvent ev)
     scroll->cancel_input_request();
     if(ev == USE_EVENT_USE)
     {
-    	actor = items.actor_ref;
-    	if(NUVIE_RAND()%30 < (45 - actor->get_intelligence()) / 2) //use crystal ball saving roll.
+    	// [U6 orig] 0x34FC5: the actor is 0x2F698(ds:2C54) - party member 0 aboard (plan 109i-42 §214); the saving roll
+    	// 0x323F1 is random(1, 30) < (45 - INT) / 2 (signed)
+    	actor = u6_use_actor();
+    	if(NUVIE_RAND()%30 + 1 < (45 - actor->get_intelligence()) / 2) //use crystal ball saving roll.
     	{
     		// [U6 orig] 0x34FF6-0x35012 (plan 109i-42 §161): rand(1, 10), the hit, '\n', the wound text, then the command ends
     		if(game->get_script()->call_actor_hit(actor, (NUVIE_RAND()%10)+1))
@@ -2401,7 +2408,7 @@ bool U6UseCode::use_crystal_ball(Obj *obj, UseCodeEvent ev)
 
 			loc.x = lon * 8 + 304;
 
-			actor->get_location(NULL, NULL, &loc.z);
+			loc.z = player->get_actor()->get_z(); // [U6 orig] 0x350FA: ds:2C5A, the current level (plan 109i-42 §214)
 			if(loc.z != 0)
 			{
 				loc.x = loc.x / 4;
@@ -3486,7 +3493,7 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
  * member (the player's actor) */
 Actor *U6UseCode::u6_use_actor()
 {
- return party->is_in_vehicle() ? party->get_actor(0) : player->get_actor();
+ return player->u6_aboard() ? party->get_actor(0) : player->get_actor(); // aboard: ds:2C54 == ds:8E50 (plan 109i-42 §214)
 }
 
 /* [U6 orig] 0x19FA2(A, t, 0): the first direct record of a of type t and quality 0 (not inside a bag; a readied one
