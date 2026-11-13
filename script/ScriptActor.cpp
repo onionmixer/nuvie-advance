@@ -864,7 +864,12 @@ static int nscript_actor_set_move_dir(Actor *actor, lua_State *L)
 
 static int nscript_actor_set_movement_pts(Actor *actor, lua_State *L)
 {
-   actor->set_moves_left((sint8)lua_tointeger(L, 3));
+   // [U6 orig] plan 109i-42 §219k: the movement points are the signed byte ds:8D4A; every original write is a byte store
+   // [U6 orig] (0x26CC4 `sub byte`, the saved-byte restores, the refill 0x2AD9E) - no clamp to [-127, DEX]
+   if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+      actor->u6_set_mpts((uint8)(lua_tointeger(L, 3) & 0xFF));
+   else
+      actor->set_moves_left((sint8)lua_tointeger(L, 3));
    return 0;
 }
 
