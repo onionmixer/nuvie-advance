@@ -4426,6 +4426,16 @@ static int nscript_u6_selftest_effects(lua_State *L)
         v.val=U6OP_NEW; s.push(v);
         NewOp interp(g->get_converse()); interp.run(s); return 0;
     }
+    else if(!strcmp(op,"converse-join") || !strcmp(op,"converse-leave")) // plan 109i-42 §210: the real JOIN / LEAVE expression (npc) -> its value
+    {
+        struct PartyOp : public U6ConverseInterpret { PartyOp(Converse *c) : U6ConverseInterpret(c) { }
+            bool ev(stack<converse_typed_value> &s) { return evop(s); } converse_value top(stack<converse_typed_value> &s) { return pop_arg(s); } };
+        PartyOp interp(g->get_converse()); stack<converse_typed_value> s; converse_typed_value v; v.type=0;
+        v.val=(converse_value)luaL_checknumber(L,2); s.push(v);
+        v.val=!strcmp(op,"converse-join") ? U6OP_JOIN : U6OP_LEAVE; s.push(v);
+        interp.ev(s); lua_pushnumber(L,(lua_Number)interp.top(s)); return 1;
+    }
+    else if(!strcmp(op,"alt-code")) { g->get_event()->alt_code(luaL_checkstring(L,2)); lua_pushinteger(L,(int)g->get_event()->get_mode()); return 1; } // plan 109i-42 §210: Event::alt_code as the ALT digits give it -> the mode after
     else if(!strcmp(op,"model-actor")) { int a=(int)luaL_checkinteger(L,2); Actor *ac=(a>=0 && a<256)?g->get_actor_manager()->get_actor((uint8)a):NULL; lua_pushinteger(L,(b->active() && ac)?b->model().astat[a]:-1); lua_pushinteger(L,(b->active() && ac)?b->model().flags[a]:-1); lua_pushinteger(L,ac?ac->u6_obj_flags_byte():-1); return 3; } // plan 109i-42 §138: the model's status / flags bytes and nuvie's object flags (read only)
     else if(!strcmp(op,"triple-squares")) { // plan 109i-42 §143b: triple_squares(ax, ay, tx, ty) with the counters given (read only, restored)
         uint16 c0=b->atk_count,i0=b->atk_index; b->atk_count=(uint16)luaL_checkinteger(L,6); b->atk_index=(uint16)luaL_checkinteger(L,7);
@@ -5656,14 +5666,48 @@ static int nscript_u6_selftest_new_action(lua_State *L)
 		m = PUSH_MODE;
 	else if(name == "drop")
 		m = DROP_MODE;
+	else if(name == "attack")
+		m = ATTACK_MODE;
+	else if(name == "combat")
+		m = COMBAT_MODE;
+	else if(name == "rest")
+		m = REST_MODE;
+	else if(name == "party" || name == "solo1")
+		m = MOVE_MODE;                     // keys only: '0' party mode, '1' solo mode as member 0
 	else
 		return luaL_error(L, "u6_selftest_new_action: unknown command");
 	if(event->get_mode() != MOVE_MODE)
 		return luaL_error(L, "u6_selftest_new_action: not in MOVE_MODE");
 
-	if(m == DROP_MODE)
-		event->set_drop_from_key(true);
-	bool r = event->newAction(m);
+	// plan 109i-42 §210: "key" delivers the bound key as SDL does (GUI::HandleEvent, then Event::handleEvent ->
+	// KeyBinder::DoAction and its action function), else Event::newAction directly
+	bool key = lua_gettop(L) >= 2 && std::string(luaL_checkstring(L, 2)) == "key";
+	if(m == MOVE_MODE && !key)
+		return luaL_error(L, "u6_selftest_new_action: party / solo1 need \"key\"");
+	bool r;
+	if(key)
+	{
+		static const struct { const char *n; SDL_Keycode sym; SDL_Scancode sc; } keys[] = {
+			{ "get", SDLK_g, SDL_SCANCODE_G }, { "cast", SDLK_c, SDL_SCANCODE_C }, { "move", SDLK_m, SDL_SCANCODE_M },
+			{ "drop", SDLK_d, SDL_SCANCODE_D }, { "attack", SDLK_a, SDL_SCANCODE_A }, { "combat", SDLK_b, SDL_SCANCODE_B },
+			{ "rest", SDLK_r, SDL_SCANCODE_R }, { "party", SDLK_0, SDL_SCANCODE_0 }, { "solo1", SDLK_1, SDL_SCANCODE_1 } };
+		SDL_Event ev;
+		memset(&ev, 0, sizeof(ev));
+		ev.type = SDL_KEYDOWN;
+		ev.key.state = SDL_PRESSED;
+		ev.key.keysym.mod = KMOD_NONE;
+		for(size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+			if(name == keys[i].n) { ev.key.keysym.sym = keys[i].sym; ev.key.keysym.scancode = keys[i].sc; }
+		if(GUI::get_gui()->HandleEvent(&ev) == GUI_PASS)
+			event->handleEvent(&ev);
+		r = event->get_mode() != MOVE_MODE;
+	}
+	else
+	{
+		if(m == DROP_MODE)
+			event->set_drop_from_key(true);
+		r = event->newAction(m);
+	}
 	bool idle = (event->get_mode() == MOVE_MODE);
 	bool asking = (event->get_mode() == INPUT_MODE || event->get_mode() == KEYINPUT_MODE);
 	if(event->get_mode() == KEYINPUT_MODE)   // the spell view is open: as SpellView::cancel_spell

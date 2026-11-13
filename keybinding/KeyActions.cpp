@@ -355,7 +355,9 @@ void ActionSoloMode(int const *params)
 	}
 	if(EVENT->get_mode() == INPUT_MODE)
 		EVENT->select_party_member(params[0] -1);
-	else if(PLAYER->is_in_vehicle())
+	// [U6 orig] U6: the solo key 0x13C64 tests unfit, then aboard (0x13F8F), then combat - all in Event::solo_mode
+	// (plan 109i-42 §210)
+	else if(PLAYER->is_in_vehicle() && GAME->get_game_type() != NUVIE_GAME_U6)
 		EVENT->display_not_aboard_vehicle();
 	else
 		EVENT->solo_mode(params[0] - 1);

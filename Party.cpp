@@ -1434,7 +1434,8 @@ bool Party::can_rest(std::string &err_str)
 		else
 			err_str = "-Not while in Combat!";
 	}
-	else if(is_in_vehicle()
+	// [U6 orig] 0x3A222: ds:2C54 == ds:8E50 (Player::u6_aboard, plan 109i-42 §210) and roster[2C54]'s type not 0x19C
+	else if((Game::get_game()->get_game_type() == NUVIE_GAME_U6 ? player->u6_aboard() : is_in_vehicle())
 			&& pActor->get_obj_n() != OBJ_U6_SHIP) // player is a vehicle
 		err_str = "-Can not be repaired!";
 	else if(Game::get_game()->get_game_type() == NUVIE_GAME_U6

@@ -282,6 +282,17 @@ void Player::set_actor(Actor *new_actor, bool preserve_worktype)
     scroll->set_prompt((char *)prompt.c_str());
 }
 
+/* [U6 orig] ds:2C54 == ds:8E50 (plan 109i-42 §209 / §210, docs/original-bugs/party-selector-alias.md). Boarding sets both
+ * (0x27463-0x27474: selected = count, roster[count] = 0) and nuvie sets the party flag with actor 0 selected. The flag is
+ * the test, not "the player is actor 0": the selector alias load (§208: selected == count with a party member in
+ * roster[count]) sets the flag with that member selected, and an orange potion drunk aboard leaves nuvie's party
+ * leader selected (U6UseCode use_potion) while the original's selection stays (0x32EC2 writes no 2C54). The live
+ * alias (0x2D13D's restore while the party walks) is not made yet; it extends this function. */
+bool Player::u6_aboard()
+{
+    return party->is_in_vehicle();
+}
+
 Actor *Player::get_actor()
 {
  return actor;

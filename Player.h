@@ -86,6 +86,9 @@ class Player
  void set_mapwindow_centered(bool state, bool refresh = true);
 
  bool is_in_vehicle() { return (get_actor()->get_actor_num() == 0); }
+ // [U6 orig] ds:2C54 == ds:8E50 (the selected roster index equals the party count): the original's one 'aboard' test,
+ // read at 36 places (plan 109i-42 §209). nuvie keeps no selector byte; see Player.cpp.
+ bool u6_aboard();
 
  Party *get_party()      { return(party); }
  bool set_party_mode(Actor *new_actor, bool preserve_worktype = false);

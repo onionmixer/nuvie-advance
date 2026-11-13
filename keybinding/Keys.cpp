@@ -419,7 +419,10 @@ ActionKeyType KeyBinder::GetActionKeyType(ActionType a)
 
 bool KeyBinder::DoAction(ActionType const& a) const
 {
-	if (!a.action->allow_in_vehicle && Game::get_game()->get_player()->is_in_vehicle() && Game::get_game()->get_game_type() != NUVIE_GAME_MD)
+	// [U6 orig] not for U6: 0x13C64 is one entry for keys and icons; Get / Move / Drop refuse in Event::newAction ("%s-",
+	// 0x141F7) and the combat toggle in Event::toggle_combat (0x14178: solo, break off, then aboard) (plan 109i-42 §210)
+	if (!a.action->allow_in_vehicle && Game::get_game()->get_player()->is_in_vehicle() && Game::get_game()->get_game_type() != NUVIE_GAME_MD
+	    && Game::get_game()->get_game_type() != NUVIE_GAME_U6)
 	{
 		Game::get_game()->get_event()->display_not_aboard_vehicle();
 		return true;

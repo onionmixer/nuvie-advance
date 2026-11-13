@@ -3475,7 +3475,8 @@ void Event::alt_code(const char *cs) {
             break;
 */
     case 214:
-      if (player->is_in_vehicle()) {
+      // [U6 orig] 0x14501: aboard is ds:2C54 == ds:8E50 (Player::u6_aboard, plan 109i-42 §210)
+      if (game->get_game_type() == NUVIE_GAME_U6 ? player->u6_aboard() : player->is_in_vehicle()) {
         if (game->get_game_type() == NUVIE_GAME_U6)
           scroll->display_string("\n<nat uail abord wip!>\n");
         else
@@ -4267,7 +4268,7 @@ void Event::solo_mode(uint32 party_member) {
   // "fails to respond" first, then aboard "Not while aboard ship!" (0x315), then "Not in combat mode!" (0x435)
   if (u6 && Party::u6_unfit(actor))
     scroll->display_fmt_string("%s fails to respond.\n\n", actor->get_name());
-  else if (u6 && player->is_in_vehicle())
+  else if (u6 && player->u6_aboard()) // [U6 orig] 0x13F8F: ds:2C54 == ds:8E50 (plan 109i-42 §210)
     scroll->display_string("Not while aboard ship!\n\n");
   else if (player->get_party()->is_in_combat_mode())
     scroll->display_string("Not in combat mode!\n\n");
@@ -4309,7 +4310,8 @@ bool Event::party_mode() {
     return false;
 
   bool u6 = game->get_game_type() == NUVIE_GAME_U6;
-  if (player->is_in_vehicle()) {
+  // [U6 orig] 0x13E84: ds:2C54 == ds:8E50 (Player::u6_aboard, plan 109i-42 §210)
+  if (u6 ? player->u6_aboard() : player->is_in_vehicle()) {
     if (!u6)
       return false;
     scroll->display_string("Not while aboard ship!\n"); // [U6 orig] 0x13E84 -> 0x141B8 (plan 109i-41a-2)
@@ -4365,7 +4367,7 @@ bool Event::toggle_combat() {
   if (!player->in_party_mode()) {
     scroll->display_string(u6 ? "Not in solo mode!\n\n" : "Not in solo mode.\n\n");
     scroll->display_prompt();
-  } else if (party->is_in_vehicle() && !(u6 && party->is_in_combat_mode())) {
+  } else if ((u6 ? player->u6_aboard() : party->is_in_vehicle()) && !(u6 && party->is_in_combat_mode())) { // 0x141AF (§210)
     if (u6) {
       scroll->display_string("Not while aboard ship!\n\n");
       scroll->display_prompt();
@@ -5595,7 +5597,7 @@ bool Event::newAction(EventMode new_mode) {
       scroll->display_string("Cast-");
       // [U6 orig] 0x141E1/0x141F7: aboard, "Cast-" + "Not while aboard ship!\n" before any spellbook test; the only way
       // into the spell routine 0x25CEF is this command (its one caller 0x14249), so this also covers use_spellbook
-      if (game->get_game_type() == NUVIE_GAME_U6 && player->is_in_vehicle()) {
+      if (game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard()) { // ds:2C54 == ds:8E50 (plan 109i-42 §210)
         scroll->display_string("Not while aboard ship!\n");
         endAction(true);
         return false;
@@ -5614,8 +5616,8 @@ bool Event::newAction(EventMode new_mode) {
     case USE_MODE: use_start();
       break;
     case GET_MODE:
-      // [U6 orig] 0x141E1/0x141F7: "Get-" + "Not while aboard ship!\n" aboard (plan 30)
-      if (game->get_game_type() == NUVIE_GAME_U6 && player->is_in_vehicle()) {
+      // [U6 orig] 0x141E1/0x141F7: "Get-" + "Not while aboard ship!\n" aboard (plan 30; ds:2C54 == ds:8E50, §210)
+      if (game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard()) {
         scroll->display_string("Get-");
         scroll->display_string("Not while aboard ship!\n");
         endAction(true);
@@ -5628,8 +5630,9 @@ bool Event::newAction(EventMode new_mode) {
         player->attack_select_init(false);
       break;
     case ATTACK_MODE: close_gumps();
+      // [U6 orig] 0x2DAAA: ds:2C54 == ds:8E50 (plan 109i-42 §210) and roster[2C54]'s type (the player actor) not 0x19C
       if (game->get_game_type() == NUVIE_GAME_U6
-          && player->is_in_vehicle()
+          && player->u6_aboard()
           && player->get_actor()->get_obj_n() != OBJ_U6_SHIP) {
         // [U6 orig] 0x2DA99: "Attack" + "-" + "Not while aboard ship!\n" (the one aboard text, no balloon one) when
         // aboard anything but the ship 0x19C, then the common prompt 0x145DD (plan 44)
@@ -5654,8 +5657,8 @@ bool Event::newAction(EventMode new_mode) {
       break;
     case PUSH_MODE:
       // [U6 orig] 0x141E1/0x141F7: Cast, Get, Drop and Move (table cs:2106) print "%s-" and then
-      // "Not while aboard ship!\n" (2D32:0315) while the party is aboard (ds:2C54 == ds:8E50)
-      if (game->get_game_type() == NUVIE_GAME_U6 && player->is_in_vehicle()) {
+      // "Not while aboard ship!\n" (2D32:0315) while the party is aboard (ds:2C54 == ds:8E50, Player::u6_aboard, §210)
+      if (game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard()) {
         scroll->display_string("Move-");
         scroll->display_string("Not while aboard ship!\n");
         endAction(true);
@@ -5664,8 +5667,8 @@ bool Event::newAction(EventMode new_mode) {
       push_start();
       break;
     case DROP_MODE:
-      // [U6 orig] 0x141E1/0x141F7: "Drop-" + "Not while aboard ship!\n" aboard (before the EQUIP fallthrough)
-      if (game->get_game_type() == NUVIE_GAME_U6 && player->is_in_vehicle()) {
+      // [U6 orig] 0x141E1/0x141F7: "Drop-" + "Not while aboard ship!\n" aboard (before the EQUIP fallthrough; §210)
+      if (game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard()) {
         scroll->display_string("Drop-");
         scroll->display_string("Not while aboard ship!\n");
         endAction(true);

@@ -1197,7 +1197,12 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
             cnpc = converse->actors->get_actor(npc_num(pop_arg(i)));
             if(cnpc)
             {
-                if(player->get_party()->contains_actor(cnpc))
+                // [U6 orig] 0x1EF66 (from 0x1F53A): aboard (ds:2C54 == ds:8E50, plan 109i-42 §210) answers 1 before
+                // anything, then a party of 8 answers 2. It has no 'already in party' answer (on land the original
+                // would append the member again - nuvie's 3 stays, recorded)
+                if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard())
+                    out.val = 1; // 1: NOT ON LAND
+                else if(player->get_party()->contains_actor(cnpc))
                     out.val = 3; // 3: ALREADY IN PARTY
                 else if(player->get_party()->get_party_size() >=
                         player->get_party()->get_party_max())
@@ -1216,7 +1221,11 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
             cnpc = converse->actors->get_actor(npc_num(pop_arg(i)));
             if(cnpc)
             {
-                if(!player->get_party()->contains_actor(cnpc))
+                // [U6 orig] 0x1F048 (from 0x1F5DC): aboard (ds:2C54 == ds:8E50, plan 109i-42 §210) answers 1 before the
+                // roster search's 2
+                if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard())
+                    out.val = 1; // 1: NOT ON LAND
+                else if(!player->get_party()->contains_actor(cnpc))
                     out.val = 2; // 2: NOT IN PARTY
                 else if(player->get_actor()->get_actor_num() == 0) // vehicle
                     out.val = 1; // 1: NOT ON LAND
