@@ -1269,6 +1269,9 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
   bool map_vehicle = game->get_game_type() == NUVIE_GAME_U6 && obj->is_on_map()
       && (obj->obj_n == OBJ_U6_SHIP || obj->obj_n == OBJ_U6_SKIFF || obj->obj_n == OBJ_U6_RAFT
           || obj->obj_n == OBJ_U6_INFLATED_BALLOON);
+  bool u6 = game->get_game_type() == NUVIE_GAME_U6;
+  bool u6_not_in_hand = u6 && obj->is_readied() && obj->obj_n != OBJ_U6_TORCH
+      && (player->u6_aboard() || obj->get_actor_holding_obj() != player->get_actor());
   if (usable && !aboard_refused && obj->is_on_map())
     u6_face_cursor(); // [U6 orig] 0x35809: a usable map record turns the selected member before the range test (plan 102b)
   if(cancelled()) return true;
@@ -1284,9 +1287,19 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
       DEBUG(0, LEVEL_DEBUGGING, "selected Use square out of range: %u,%u\n", use_x, use_y);
     else
       DEBUG(0, LEVEL_DEBUGGING, "distance to object: %d\n", player_loc.distance(target));
+  } else if (u6 && obj->is_on_map() && U6ObjListBridge::get()->use_blocked(obj) == 1) {
+    // [U6 orig] plan 109i-42 §219m: 0x35A3A-0x35A99 after the range test - a door whose square's first record is not a
+    // door / flags3 & 0x10 tile, or a secret door under another record: "Not now!", ending at 0x35F4D (no 0x26CC4 cost)
+    scroll->display_string("\nNot now!\n");
+  } else if (u6_not_in_hand) {
+    // [U6 orig] plan 109i-42 §219m: 0x35A9C-0x35ACA - the selected slot (ds:2C54) is not the viewed inventory's (ds:04B3),
+    // a readied record, not a torch 0x5A: "Must be in your hand.", no cost. A readied object is picked from its
+    // holder's doll, so the holder stands for 04B3; aboard the selected slot is the party count (no member)
+    scroll->display_string("\nMust be in your hand.\n");
   } else if (!player->in_party_mode() && obj->is_in_inventory() && !obj->get_actor_holding_obj()->is_onscreen()) {
     scroll->display_string("\nNot on screen.\n");
-  } else if (!obj->is_in_inventory() && !map_container_use && !map_crank && !map_crate && !passthrough && !map_vehicle && !game->get_script()->call_is_ranged_select(USE)
+  } else if (game->get_game_type() != NUVIE_GAME_U6 // [U6 orig] §219m: the original Use has no reach / wall / line test
+      && !obj->is_in_inventory() && !map_container_use && !map_crank && !map_crate && !passthrough && !map_vehicle && !game->get_script()->call_is_ranged_select(USE)
       && !map_window->can_get_obj(player->get_actor(), obj) && player_loc != target) {
     scroll->display_string("\nCan't reach it\n");
   } else // Usable
