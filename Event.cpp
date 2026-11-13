@@ -2709,10 +2709,12 @@ bool Event::u6_aboard_use_refused(Obj *obj, Actor *actor) {
 
 /* [U6 orig] Talk 0x20AD3, Look 0x302F7, Get 0x30F85, Move 0x3151B and Use 0x35809: d = 0x146A9(B6A5, B6A3) against
  * the reference 0x58, 0x58 (Move changes it only after its first turn); d != -1 turns the selected party member
- * through 0x263D4 (ds:17A3 = 0). Aboard a vehicle nothing (0x35785 and the vehicle's turn are not ported). */
+ * through 0x263D4 (ds:17A3 = 0). Aboard the turned actor is roster[2C54] too - the vehicle, record 0 (Talk 0x20C77,
+ * Look 0x3033E, Use 0x35977; plan 109i-42 §212): with ds:17A3 = 0 the facing turns only a skiff 0x19E (one frame a
+ * direction); the ship, the raft and the balloon keep their word (U6ObjListBridge::actor_face's replica). */
 void Event::u6_face_cursor() {
   Actor *a = player->get_actor();
-  if (!u6_cursor_active() || a == NULL || a->get_actor_num() == 0)
+  if (!u6_cursor_active() || a == NULL || (a->get_actor_num() == 0 && !player->u6_aboard()))
     return;
   sint8 d = u6_press_dir((sint16)(u6_cursor_px - 0x58), (sint16)(u6_cursor_py - 0x58));
   if (d >= 0) {

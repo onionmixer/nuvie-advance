@@ -4435,6 +4435,13 @@ static int nscript_u6_selftest_effects(lua_State *L)
         v.val=!strcmp(op,"converse-join") ? U6OP_JOIN : U6OP_LEAVE; s.push(v);
         interp.ev(s); lua_pushnumber(L,(lua_Number)interp.top(s)); return 1;
     }
+    else if(!strcmp(op,"look-at")) { // plan 109i-42 §212: Look with the map square x, y, z picked (B6A3/B6A5 = its top-left pixel, Event::select_target) -> the mode after
+        Event *e=g->get_event(); int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), z=luaL_checkinteger(L,4);
+        if(e->get_mode()!=MOVE_MODE) return luaL_error(L,"look-at needs MOVE_MODE");
+        e->newAction(LOOK_MODE);
+        if(e->get_mode()==INPUT_MODE) { MapWindow *mw=g->get_map_window(); MapCoord c=mw->get_cursorCoord(); mw->moveCursorRelative((sint16)(x-c.x),(sint16)(y-c.y)); // the cursor on the square, as the keys move it
+            e->u6_note_cursor_square((uint16)x,(uint16)y,(uint8)z); e->select_target((uint16)x,(uint16)y,(uint8)z); }
+        lua_pushinteger(L,(int)e->get_mode()); return 1; }
     else if(!strcmp(op,"cursor-square")) { g->get_event()->u6_note_cursor_square((uint16)luaL_checkinteger(L,2),(uint16)luaL_checkinteger(L,3),(uint8)luaL_checkinteger(L,4)); return 0; } // plan 109i-42 §211: B6A3/B6A5 as a keyboard target on that square (Event::u6_note_cursor_square)
     else if(!strcmp(op,"use-actor")) { // plan 109i-42 §211: the Use command with the actor's square picked (Event::select_actor -> use(MapCoord)) -> the mode after
         Actor *ac=nscript_get_actor_from_args(L,2); Event *e=g->get_event();
