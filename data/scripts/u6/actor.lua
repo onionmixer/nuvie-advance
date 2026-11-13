@@ -1854,6 +1854,13 @@ end
 --
 -- actor_calculate_avg_coords()
 --
+-- [U6 orig] a 16-bit signed result: the original's mul / sub keep AX (plan 109i-42 §219d, §219e)
+local function u6_s16(v)
+   v = v % 65536
+   if v >= 32768 then v = v - 65536 end
+   return v
+end
+
 function actor_calculate_avg_coords()
    local n = 0
    local avg_x = 0
@@ -1869,11 +1876,14 @@ function actor_calculate_avg_coords()
    local player_dir = roster0 ~= nil and roster0.move_dir or 0
       
    local actor
+   -- [U6 orig] plan 109i-42 §219e: 0x2A4B6 reads the records' ds:6828 (aboard / in the selector alias the roster is
+   -- [U6 orig] inside record 0: (0, Y & 0x3C0))
    for actor in party_members() do
       if actor.wt ~= WT_FLANK and actor.wt ~= WT_BERSERK then
+         local x, y = u6_actor_record_xy(actor)
          n = n + 1
-         avg_x = avg_x + actor.x
-         avg_y = avg_y + actor.y
+         avg_x = avg_x + x
+         avg_y = avg_y + y
       end
    end
    
@@ -1896,14 +1906,15 @@ function actor_calculate_avg_coords()
    for i=1,0xff do -- [U6 orig] 0x2A4B6:66 starts at 1 (record 0 is skipped)
       actor = Actor.get(i)
       
-      if actor.obj_n ~= 0 and actor.alive then
-         
+      -- [U6 orig] 0x2A5A4: the whole type/frame word != 0; the X / Y from ds:6828 (§219e)
+      if (actor.obj_n ~= 0 or actor.frame_n ~= 0) and actor.alive then
          if (actor.align == ALIGNMENT_EVIL or actor.align == ALIGNMENT_CHAOTIC) then
-            if actor.wt ~= WT_RETREAT or (abs(actor.x -  player_x) <= 5 and abs(actor.y - player_y) <= 5) then
-               if abs(actor.x - player_x) < 0x18 and abs(actor.y - player_y) < 0x18 then
+            local x, y = u6_actor_record_xy(actor)
+            if actor.wt ~= WT_RETREAT or (abs(x -  player_x) <= 5 and abs(y - player_y) <= 5) then
+               if abs(x - player_x) < 0x18 and abs(y - player_y) < 0x18 then
                   n = n + 1
-                  avg_x = avg_x + actor.x
-                  avg_y = avg_y + actor.y
+                  avg_x = avg_x + x
+                  avg_y = avg_y + y
                end
             end
          end
@@ -1936,7 +1947,9 @@ function actor_calculate_avg_coords()
          actor = Actor.get(i)
          if actor.alive and (actor.wt == WT_FRONT or actor.wt == WT_PLAYER) then -- [U6 orig] 0x2A4B6:110 no obj_n test
             --var_C = ((actor.x - party_avg_x) * tmp_x) + ((actor.y - party_avg_y) * tmp_y)
-            var_A = ((actor.x - party_avg_x) * tmp_y) - ((actor.y - party_avg_y) * tmp_x)
+            -- [U6 orig] §219e: the record's X / Y; 16-bit (mul keeps AX, 0x2A6F2-0x2A756), compared signed
+            local fx, fy = u6_actor_record_xy(actor)
+            var_A = u6_s16(((fx - party_avg_x) * tmp_y) - ((fy - party_avg_y) * tmp_x))
           --  --dgb("ok "..actor.name.."\n")
             if actor.in_party == false then
                if wt_front_target_actor == nil then wt_front_target_actor = actor end
@@ -3035,13 +3048,6 @@ function actor_wt_rear(actor)
    end
 
 
-end
-
--- [U6 orig] a 16-bit signed result: the original's mul / sub keep AX (plan 109i-42 §219d)
-local function u6_s16(v)
-   v = v % 65536
-   if v >= 32768 then v = v - 65536 end
-   return v
 end
 
 function actor_wt_flank(actor)
