@@ -56,6 +56,7 @@
 
 #include "U6UseCode.h"
 #include "U6ObjListBridge.h"
+#include "U6Combat.h"
 #include "Magic.h"
 #include "U6Rune.h"
 #include "U6Vortex.h"
@@ -4006,14 +4007,28 @@ bool U6UseCode::look_sign(Obj *obj, UseCodeEvent ev)
 
     if(ev == USE_EVENT_LOOK)
     {
-        MapCoord obj_loc = MapCoord(obj->x, obj->y, obj->z);
-        MapCoord player_loc = player->get_actor()->get_location();
         InterfaceType interface = game->get_map_window()->get_interface();
-        bool too_far = (player_loc.distance(obj_loc) > 1 && interface == INTERFACE_NORMAL);
+        // [U6 orig] plan 109i-42 §217b: 0x2FD67 - a type of ds:1CDA (book, book of circles, scroll, balloon plans, codex)
+        // on the map (flags & 0x18 == 0) is not read when |X - X(sel)| > 1 or |Y - Y(sel)| > 1 (0x3C3B:000C, signed
+        // 16-bit, no wrap; sel = roster[2C54], the alias's location bytes); ds:1CE4 (sign, sign arrow, picture, cross,
+        // tombstone) at any distance. Not read -> 0x302F7 prints ".\n" (0x30993) and calls 0x30031 (0x309B1): no usecode
+        // look here, so look_obj prints ".\n" and Event::search runs U6Search (the square is not near: nothing).
+        bool first_class = (obj->obj_n == OBJ_U6_BOOK || obj->obj_n == OBJ_U6_BOOK_OF_CIRCLES || obj->obj_n == OBJ_U6_SCROLL
+                            || obj->obj_n == OBJ_U6_BALLOON_PLANS || obj->obj_n == OBJ_U6_CODEX);
+        if(first_class && obj->is_on_map() && interface == INTERFACE_NORMAL)
+        {
+            int sel_x, sel_y;
+            game->get_event()->u6_selected_xy(&sel_x, &sel_y);
+            if(U6Combat::abs16((int)obj->x - sel_x) > 1 || U6Combat::abs16((int)obj->y - sel_y) > 1)
+            {
+                return false;
+            }
+        }
+        // nuvie: the reach test (the original has none - recorded) and the quality-0 rule
         bool blocked = (interface != INTERFACE_IGNORE_BLOCK
                         && !game->get_map_window()->can_get_obj(player->get_actor(), obj));
         if((obj->quality == 0 && obj->obj_n != OBJ_U6_BOOK) || (!obj->is_in_inventory()
-          && (obj->obj_n == OBJ_U6_BOOK || obj->obj_n == OBJ_U6_SCROLL) && (too_far || blocked)))
+          && (obj->obj_n == OBJ_U6_BOOK || obj->obj_n == OBJ_U6_SCROLL) && blocked))
         {
             scroll->display_string("\n");
             return true; // display prompt
@@ -4496,6 +4511,10 @@ bool U6UseCode::use_spellbook(Obj *obj, UseCodeEvent ev)
   else
     if(ev == USE_EVENT_LOOK)
   {
+      // [U6 orig] plan 109i-42 §217b: a refused spellbook (Event::u6_spellbook_opens) - 0x302F7 prints ".\n" at 0x30993 and
+      // calls 0x30031, which never searches type 0x39: no usecode look (look_obj prints ".\n"; U6Search gives nothing)
+      if(!game->get_event()->u6_spellbook_opens(obj))
+          return false;
       scroll->display_string("\n");
     /* TODO open spellbook for reading */
 

@@ -1466,7 +1466,8 @@ bool Event::look(Obj *obj) {
         Actor *actor = game->get_actor_manager()->get_actor(obj->quality);
         look(actor);
         return false;
-      } else if (obj->obj_n == OBJ_U6_SPELLBOOK) {
+      } else if (obj->obj_n == OBJ_U6_SPELLBOOK && u6_spellbook_opens(obj)) {
+        // [U6 orig] plan 109i-42 §217b: a refused spellbook takes the ordinary Look below (its search finds nothing)
         looking_at_spellbook = true;
         game->get_script()->call_look_obj(obj);
         Actor *reader = obj->get_actor_holding_obj();
@@ -1490,6 +1491,28 @@ bool Event::look(Obj *obj) {
   }
 
   return true;
+}
+
+// [U6 orig] plan 109i-42 §217b: Look 0x302F7 / 0x2FD67 measure from roster[2C54]'s location bytes - in the selector alias
+// the member inside record 0 reads (0, Y & 0x3C0) (§217), else the selected (player) actor's square
+void Event::u6_selected_xy(int *x, int *y) {
+  if (U6ObjListBridge::get()->selected_in_record0(player->get_actor(), x, y))
+    return;
+  *x = player->get_actor()->get_x();
+  *y = player->get_actor()->get_y();
+}
+
+// [U6 orig] 0x302F7 (0x30700..): a spellbook that is not readable opens the spell list only if 0x19D00 finds a direct
+// child and the picked square B6AF/B6B1 is within 1 of roster[2C54] (signed 16-bit abs, no wrap) or the book is contained
+// (flags & 0x18). A spellbook's tile is a single square, so B6AF/B6B1 is its own square. INTERFACE_NORMAL as look_sign.
+bool Event::u6_spellbook_opens(Obj *obj) {
+  if (obj->container_count_objects() == 0)
+    return false;
+  if (!obj->is_on_map() || map_window->get_interface() != INTERFACE_NORMAL)
+    return true;
+  int sel_x, sel_y;
+  u6_selected_xy(&sel_x, &sel_y);
+  return U6Combat::abs16((int)obj->x - sel_x) < 2 && U6Combat::abs16((int)obj->y - sel_y) < 2;
 }
 
 /* Returns true if there was a portrait for actor. */
