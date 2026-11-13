@@ -631,14 +631,16 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     if(objlist.get_size() >= 0x1C73)
       {
        // [U6 orig] plan 107b: ds:2C54 (objlist 0x1BFB) - aboard the party count (ds:8E50) with roster[count] = 0 (the
-       // vehicle's slot, 0x2722E), else the selected member
+       // vehicle's slot, 0x2722E), else the selected member. Plan 109i-42 §215: 0x14EDF writes the 16 roster bytes as
+       // they are - roster[count] is 0 only when record 0 carries the vehicle (boarding wrote it); in the selector
+       // alias it is the selected member (nuvie's player actor, roster[2C54])
        unsigned char *raw = objlist.get_raw_data();
        Party *party = Game::get_game()->get_party();
        int n = party->get_party_size();
-       if(party->is_in_vehicle())
+       if(player->u6_aboard())
          {
           raw[0x1BFB] = n & 0xFF;
-          if(n < 16) raw[0xFE0 + n] = 0;
+          if(n < 16) raw[0xFE0 + n] = U6ObjListBridge::get()->record0_carries_vehicle() ? 0 : player->get_actor()->get_actor_num();
          }
        else
          {

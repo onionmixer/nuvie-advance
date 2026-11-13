@@ -664,6 +664,9 @@ bool U6ObjListBridge::aboard_out(U6ObjList::Mem &x, const std::vector<int> &rost
         {
             Actor *a = am->get_actor((uint8)roster[i]);
             if(a) a->set_movement_flags(mf[roster[i]]);
+            // [U6 orig] plan 109i-42 §215: 0x1B26F puts the member on the square; nuvie's hidden member takes it too (after a
+            // boarding it is there already; in the selector alias the load left each on its own square)
+            if(a) a->u6_place((uint16)x.X(roster[i]), (uint16)x.Y(roster[i]), (uint8)x.Z(roster[i]));   // the relocated record's square
         }
     return true;
 }
@@ -3934,7 +3937,9 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
     Actor *avatar = am->get_actor(1);
     if(cmd_on || !txns.empty())
         why = "inside an operation";
-    else if(game->get_party()->is_in_vehicle() && !vehicle_aboard_model())
+    // [U6 orig] plan 109i-42 §215: 0x14EDF never looks at record 0's type - aboard with a party member selected (the
+    // selector alias, §208) is saved the original way; only actor 0 selected without a vehicle (no original state) is not
+    else if(game->get_player()->u6_aboard() && !vehicle_aboard_model() && game->get_player()->get_actor()->get_actor_num() == 0)
         why = "the party is aboard but record 0 carries no vehicle";
     else if(!avatar || !avatar->is_alive())
         why = "the Avatar is dead (the resurrection follows the load on nuvie's old path)";
@@ -3995,7 +4000,7 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
     }
     // [U6 orig] plan 107b: aboard (ds:2C54 == ds:8E50), 0x14EDF first puts the roster on the party's square
     std::vector<int> roster;
-    bool aboard = game->get_party()->is_in_vehicle();
+    bool aboard = game->get_player()->u6_aboard();       // ds:2C54 == ds:8E50 (plan 109i-42 §215)
     if(aboard)
         for(int i = 0; i < game->get_party()->get_party_size(); i++)
             roster.push_back(game->get_party()->get_actor(i)->get_actor_num());
