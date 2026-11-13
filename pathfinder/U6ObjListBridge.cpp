@@ -8976,6 +8976,18 @@ bool U6ObjListBridge::selected_in_record0(Actor *a, int *x, int *y, int *z) cons
     return true;
 }
 
+bool U6ObjListBridge::actor_on_map(Actor *a) const
+{
+    if(!a)
+        return false;
+    int n = a->get_actor_num();
+    if(shadow && m && n >= 0 && n < 0x100)
+        return (m->flags[n] & 0x18) == 0;
+    // nuvie: boarding (0x2722E) and the alias load (0x14EAD) put the roster into record 0; actor 0 (the vehicle record,
+    // also given the party bit by 0x2740D) stays on the map
+    return !(Game::get_game()->get_party()->is_in_vehicle() && a->is_in_party() && n != 0);
+}
+
 int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame, int *move_flags, int *shake, bool player_commit)
 {
     face_touched.clear();

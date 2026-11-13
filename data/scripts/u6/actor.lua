@@ -1990,6 +1990,19 @@ function is_selected_actor(actor)
    return p ~= nil and actor ~= nil and p.actor_num == actor.actor_num
 end
 
+-- [U6 orig] plan 109i-42 §218: whether 0x2AB7A's scan can pick a WT-2 actor at all - one on the map (0x2AC84), on the
+-- view level, inside the window (status / mpts aside: they change by themselves). None: the selector alias's soft-lock
+local function u6_wt_player_on_map(var_C, var_A, win_w, z)
+   for i = 0, 0xff do
+      local a = Actor.get(i)
+      if a.obj_n ~= 0 and a.wt == WT_PLAYER and a.z == z and u6_actor_on_map(a)
+         and (a.x - var_C) % win_w <= 0x27 and (a.y - var_A) % win_w <= 0x27 then
+         return true
+      end
+   end
+   return false
+end
+
 -- actor_update_all()
 --
 function actor_update_all()
@@ -2059,7 +2072,8 @@ function actor_update_all()
          
          for i=0,0xff do
             local actor = Actor.get(i)
-            if actor.obj_n ~= 0 and actor.z == player_z and actor.mpts > 0 and actor.paralyzed == false and actor.asleep == false and actor.wt ~= WT_NOTHING and actor.alive == true then
+            -- [U6 orig] plan 109i-42 §218: 0x2AC84 - only records on the map (a party inside record 0 is not a candidate)
+            if actor.obj_n ~= 0 and actor.z == player_z and actor.mpts > 0 and actor.paralyzed == false and actor.asleep == false and actor.wt ~= WT_NOTHING and actor.alive == true and u6_actor_on_map(actor) then
                   if (actor.x - var_C) % win_w > 0x27 or (actor.y - var_A) % win_w > 0x27 then
                      if actor.wt >= 0x83 and actor.wt <= 0x86 then
                         -- [U6 orig] 0x2868C: no teleport when the actor (0x286E2..0x2870A) or its schedule square
@@ -2102,6 +2116,10 @@ function actor_update_all()
                if a.mpts >= 0 then a.mpts = a.dex else a.mpts = a.mpts + a.dex end
             end
             if advance_time(1) == false then return false end
+            -- [U6 orig] plan 109i-42 §218 (user decision 2026-11-13): no WT-2 actor can be picked - the original refills and
+            -- runs turns here for ever (the selector alias, §207); nuvie stays in this loop as well and per turn takes
+            -- only the window's quit request
+            if not u6_wt_player_on_map(var_C, var_A, win_w, player_z) and u6_softlock_quit() then return false end
          end
       until di > 0
 
@@ -2129,7 +2147,9 @@ function actor_update_all()
 
    until selected_actor.obj_n ~= 0 and selected_actor.wt == WT_PLAYER and selected_actor.corpser_flag == false
    
-   if selected_actor ~= nil then --swap player to next party member with 'command' combat worktype.
+   -- [U6 orig] plan 109i-42 §218: 0x2AE4E-0x2AE94 - aboard (ds:2C54 == ds:8E50) the candidate becomes 0, which is
+   -- roster[n] or not in the roster at all: the selection is never changed
+   if selected_actor ~= nil and not party_is_in_vehicle() then --swap player to next party member with 'command' combat worktype.
     local old_player = Actor.get_player_actor()
 	player_set_actor(selected_actor)
 	old_player.wt = WT_PLAYER --reset worktype to player as it gets changed to follow in Player::set_actor() :-(

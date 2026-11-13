@@ -323,6 +323,7 @@ static int nscript_party_update_leader(lua_State *L);
 static int nscript_party_resurrect_dead_members(lua_State *L);
 static int nscript_party_exit_vehicle(lua_State *L);
 static int nscript_party_set_in_vehicle(lua_State *L);
+static int nscript_party_is_in_vehicle(lua_State *L);
 static int nscript_party_dismount_from_horses(lua_State *L);
 static int nscript_party_show_all(lua_State *L);
 static int nscript_party_hide_all(lua_State *L);
@@ -444,6 +445,8 @@ static int nscript_u6_wind_turn(lua_State *L);
 static int nscript_u6_construct_budget(lua_State *L);
 static int nscript_u6_alias_a0aa_or(lua_State *L);
 static int nscript_u6_view_centre(lua_State *L);
+static int nscript_u6_actor_on_map(lua_State *L);
+static int nscript_u6_softlock_quit(lua_State *L);
 static int nscript_u6_view_centre_state(lua_State *L);
 static int nscript_u6_text_number(lua_State *L);
 static int nscript_u6_look_count(lua_State *L);
@@ -1164,6 +1167,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_party_set_in_vehicle);
    lua_setglobal(L, "party_set_in_vehicle");
+   lua_pushcfunction(L, nscript_party_is_in_vehicle);
+   lua_setglobal(L, "party_is_in_vehicle");
 
    lua_pushcfunction(L, nscript_party_dismount_from_horses);
    lua_setglobal(L, "party_dismount_from_horses");
@@ -1299,6 +1304,10 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_view_centre_clear);
    lua_setglobal(L, "u6_view_centre_clear");
+   lua_pushcfunction(L, nscript_u6_actor_on_map);
+   lua_setglobal(L, "u6_actor_on_map");
+   lua_pushcfunction(L, nscript_u6_softlock_quit);
+   lua_setglobal(L, "u6_softlock_quit");
 
    lua_pushcfunction(L, nscript_u6_cache_origin);
    lua_setglobal(L, "u6_cache_origin");
@@ -4465,6 +4474,11 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(!ac || e->get_mode()!=MOVE_MODE) return luaL_error(L,"use-actor needs an actor in MOVE_MODE");
         e->newAction(USE_MODE); if(e->get_mode()==INPUT_MODE) e->select_actor(ac);
         lua_pushinteger(L,(int)e->get_mode()); return 1; }
+    else if(!strcmp(op,"use-on")) { // plan 109i-42 §218: Use the object, then the actor at its target prompt (Event::select_obj -> select_actor) -> the mode after
+        Obj *o=nscript_get_obj_from_args(L,2); Actor *ac=nscript_get_actor_from_args(L,3); Event *e=g->get_event();
+        if(!o || !ac || e->get_mode()!=MOVE_MODE) return luaL_error(L,"use-on needs an object and an actor in MOVE_MODE");
+        e->newAction(USE_MODE); if(e->get_mode()==INPUT_MODE) e->select_obj(o,NULL); if(e->get_mode()==INPUT_MODE) e->select_actor(ac);
+        lua_pushinteger(L,(int)e->get_mode()); return 1; }
     else if(!strcmp(op,"alt-code")) { g->get_event()->alt_code(luaL_checkstring(L,2)); lua_pushinteger(L,(int)g->get_event()->get_mode()); return 1; } // plan 109i-42 §210: Event::alt_code as the ALT digits give it -> the mode after
     else if(!strcmp(op,"model-actor")) { int a=(int)luaL_checkinteger(L,2); Actor *ac=(a>=0 && a<256)?g->get_actor_manager()->get_actor((uint8)a):NULL; lua_pushinteger(L,(b->active() && ac)?b->model().astat[a]:-1); lua_pushinteger(L,(b->active() && ac)?b->model().flags[a]:-1); lua_pushinteger(L,ac?ac->u6_obj_flags_byte():-1); return 3; } // plan 109i-42 §138: the model's status / flags bytes and nuvie's object flags (read only)
     else if(!strcmp(op,"triple-squares")) { // plan 109i-42 §143b: triple_squares(ax, ay, tx, ty) with the counters given (read only, restored)
@@ -6554,6 +6568,18 @@ static int nscript_party_set_in_vehicle(lua_State *L)
    Party *party = Game::get_game()->get_party();
    party->set_in_vehicle((bool) lua_toboolean(L, 1));
    return 0;
+}
+
+/***
+Is the party aboard a vehicle (U6: the original's ds:2C54 == ds:8E50, Player::u6_aboard; plan 109i-42 §218)
+@function party_is_in_vehicle
+@treturn bool
+@within party
+ */
+static int nscript_party_is_in_vehicle(lua_State *L)
+{
+   lua_pushboolean(L, Game::get_game()->get_party()->is_in_vehicle());
+   return 1;
 }
 
 /***
@@ -8899,6 +8925,61 @@ static int nscript_u6_view_centre(lua_State *L)
 	uint16 z=b->active() ? (uint16)b->model().level : g->get_player()->get_actor()->get_z();
 	lua_pushinteger(L, x); lua_pushinteger(L, y);
 	lua_pushinteger(L,z);return 3;
+}
+
+/***
+[U6 orig] plan 109i-42 §218: 0x2AB7A's candidate test 0x2AC84 - the actor's record is on the map (flags & 0x18 == 0)
+@function u6_actor_on_map
+@tparam Actor actor
+@treturn bool
+ */
+static int nscript_u6_actor_on_map(lua_State *L)
+{
+	Actor *actor = nscript_get_actor_from_args(L, 1);
+	lua_pushboolean(L, U6ObjListBridge::get()->actor_on_map(actor));
+	return 1;
+}
+
+/***
+plan 109i-42 §218 (user decision 2026-11-13): the selector alias's soft-lock - 0x2AB7A never finds a WT-2 actor on the map
+and refills / advances turns forever; the loop stays in actor_update_all and, at each refill while no WT-2 actor is on the
+map, takes only the window's quit request: SDL_QUIT (pumped, removed, nothing else touched) -> Game::quit(), true.
+Test only (U6_SELFTEST and U6_SELFTEST_SOFTLOCK_QUIT=N, N >= 1): the N-th poll pushes an SDL_QUIT first.
+@function u6_softlock_quit
+@treturn bool true when the game is to quit
+ */
+static int nscript_u6_softlock_quit(lua_State *L)
+{
+	static int polls = 0;
+	Game *g = Game::get_game();
+	polls++;
+	const char *st = getenv("U6_SELFTEST"), *qn = getenv("U6_SELFTEST_SOFTLOCK_QUIT");
+	if(st && qn)
+	{
+		int n = atoi(qn);
+		GameClock *c = g->get_clock();
+		fprintf(stderr, "U6 softlock poll %d day %u minute %u\n", polls, (unsigned)c->get_day(), (unsigned)(c->get_hour() * 60 + c->get_minute()));
+		if(n >= 1 && polls == n)
+		{
+			SDL_Event quit;
+			memset(&quit, 0, sizeof(quit));
+			quit.type = SDL_QUIT;
+			if(SDL_PushEvent(&quit) != 1)
+				fprintf(stderr, "U6 softlock test quit not pushed: %s\n", SDL_GetError());
+		}
+	}
+	SDL_PumpEvents();
+	SDL_Event ev;
+	if(SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_QUIT, SDL_QUIT) > 0)
+	{
+		if(st)
+			fprintf(stderr, "U6 softlock quit at poll %d\n", polls);
+		g->quit();
+		lua_pushboolean(L, true);
+		return 1;
+	}
+	lua_pushboolean(L, false);
+	return 1;
 }
 
 /***

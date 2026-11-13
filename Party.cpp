@@ -778,14 +778,17 @@ void Party::u6_control_fixup()
 	if(cur == NULL)
 		return;
 	int n = num_in_party;
-	int s = (in_vehicle && cur->get_actor_num() == 0) ? n : get_member_num(cur);
+	// [U6 orig] plan 109i-42 §218: aboard is ds:2C54 == ds:8E50 (§210: nuvie's party flag) - also in the selector alias,
+	// whose player actor is roster[n], a member inside record 0 (or whatever the image's roster[n] is)
+	int s = in_vehicle ? n : get_member_num(cur);
 	if(s < 0)
 		return;                                                        // 0x2A8E4: s > n
-	if(s == n)                                                         // 0x2A8F0..0x2A909: aboard, actor 0
+	if(s == n)                                                         // 0x2A8F0..0x2A909: aboard - record 0's bits
 	{
-		cur->obj_flags &= 0xBB;
-		cur->u6_set_status_byte(((cur->u6_status_byte() & 0xE1) & 0x9F) | 0x40);
-		cur->set_movement_flags(cur->get_movement_flags() & 0xEF);
+		Actor *a0 = game->get_actor_manager()->get_actor(0);           // not Party::get_actor (the roster)
+		a0->obj_flags &= 0xBB;
+		a0->u6_set_status_byte(((a0->u6_status_byte() & 0xE1) & 0x9F) | 0x40);
+		a0->set_movement_flags(a0->get_movement_flags() & 0xEF);
 	}
 	bool (*unfit)(Actor *) = &Party::u6_unfit;
 	if(!player->in_party_mode())                                       // 0x2A917..0x2A963: solo
@@ -795,7 +798,7 @@ void Party::u6_control_fixup()
 		if(!player->in_party_mode())
 			return;                                                    // 0x2A968
 		cur = player->get_actor();
-		s = (in_vehicle && cur->get_actor_num() == 0) ? n : get_member_num(cur);
+		s = in_vehicle ? n : get_member_num(cur);
 		if(s < 0)
 			return;
 	}

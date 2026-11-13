@@ -2574,9 +2574,9 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
                     case USE_U6_POTION_ORANGE:
                         new HitEffect(target); // [U6 orig] 0x2C20F before the sleep flag
                         items.actor2_ref->set_asleep(true);
-                        //party->set_active(party_num, !(items.actor2_ref->is_sleeping() || items.actor2_ref->is_paralyzed()));
-                        player->set_actor(party->get_leader_actor());
-                        player->set_mapwindow_centered(true);
+                        // [U6 orig] plan 109i-42 §218: 0x3304A-0x33062 (0x2C20F, the sleep bit, 0x2B5A4) select nobody - a
+                        // sleeping selected member is replaced by 0x2A8DA's unfit search at the next turn (Party::
+                        // u6_control_fixup); aboard the vehicle stays selected (nuvie's set_actor made actor 0 WT 0)
                         u6_consume(obj, U6ObjListBridge::CONSUME_DEL);
                         break;
 

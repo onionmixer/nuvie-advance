@@ -207,6 +207,9 @@ public:
     // [U6 orig] plan 109i-42 §217: the selector alias's selected member (roster[2C54], the player actor) directly inside
     // record 0 (0x1B59D: its location word is the parent, the third byte kept); x / y / z its record's bytes as read
     bool selected_in_record0(Actor *a, int *x = NULL, int *y = NULL, int *z = NULL) const;
+    // [U6 orig] plan 109i-42 §218: 0x2AB7A's candidate test 0x2AC84 - the actor's record is on the map (flags & 0x18 == 0);
+    // without the shadow: not a party-flagged (status 0x80) actor other than 0 while the party is aboard
+    bool actor_on_map(Actor *a) const;
     int spell_target(int x, int y, int z, int kind, bool &ok, int *dark = NULL);   // §195: dark = b6df  // 109i-42 §184: the Enter key's record (0x15747 -> 0x2B8E1) for 0x223BC
     // [U6 orig] 0x2BB89 -> 0x2BB2F -> 0x37CBD (plan 109i-42 §142): a ranged attack's path on the model; the end square
     // (sx, sy), whether it is the request, and the end square's record's owner when it is not (-1: none); ok false:
