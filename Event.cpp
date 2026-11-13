@@ -2170,7 +2170,7 @@ bool Event::u6_actor_available(Actor *a, const char *site) {
     if (r >= 0)
       return r != 0;
   }
-  if (player->is_in_vehicle() && a->is_in_party())
+  if (player->u6_aboard() && a->is_in_party()) // [U6 orig] 0x1EE0E: ds:2C54 == ds:8E50 (plan 109i-42 §216)
     return true;
   MapCoord l = u6_centre_loc(); // [U6 orig] 0x1EE31..0x1EE9C: the centre, -5 < d < 5 (plan 109i-41a-2)
   int dx = (int)a->get_x() - (int)l.x, dy = (int)a->get_y() - (int)l.y;
@@ -5269,6 +5269,22 @@ void Event::doAction() {
             use(input.actor, loc.x + input.loc->sx, loc.y + input.loc->sy);
           } else
             use(input.loc->sx, input.loc->sy);
+        } else if (input.type == EVENTINPUT_MAPCOORD && game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard()
+                   && !input.u6_map_pick && input.actor && player->get_party()->contains_actor(input.actor)) {
+          // [U6 orig] plan 109i-42 §216: a party member picked by number (0x16D2B-0x16D86: b6b3 = roster[n - 1]; aboard
+          // B6AF / B6B1 = the centre) or by its icon is the Use target itself: 0x35847 keeps it aboard (no redirect to an
+          // object under it), the name 0x1D15C, then 0x2F86E - a party member's type is not usable -> "\nNot usable\n".
+          // A refused type (§211) or one with a usecode goes to use(Actor*) on the centre (its own name text - recorded).
+          Actor *member = input.actor;
+          if (u6_aboard_use_refused(NULL, member) || usecode->has_usecode(member)) {
+            MapCoord c = u6_centre_loc();
+            use(member, c.x, c.y);
+          } else {
+            scroll->display_string(actor_text_name(member));
+            scroll->display_string("\n");
+            scroll->display_string("\nNot usable\n");
+            endAction(true);
+          }
         } else if (input.type == EVENTINPUT_MAPCOORD) {
           use(*input.loc);
         } else {

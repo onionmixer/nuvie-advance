@@ -4435,6 +4435,16 @@ static int nscript_u6_selftest_effects(lua_State *L)
         v.val=!strcmp(op,"converse-join") ? U6OP_JOIN : U6OP_LEAVE; s.push(v);
         interp.ev(s); lua_pushnumber(L,(lua_Number)interp.top(s)); return 1;
     }
+    else if(!strcmp(op,"use-key")) { // plan 109i-42 §216: Use, then the digit key k as SDL delivers it (ActionSoloMode's INPUT_MODE branch) -> the mode after
+        Event *e=g->get_event(); int k=luaL_checkinteger(L,2);
+        if(e->get_mode()!=MOVE_MODE || k<1 || k>9) return luaL_error(L,"use-key needs MOVE_MODE and a digit 1-9");
+        e->newAction(USE_MODE);
+        if(e->get_mode()==INPUT_MODE) {
+            SDL_Event ev; memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYDOWN; ev.key.state=SDL_PRESSED; ev.key.keysym.mod=KMOD_NONE;
+            ev.key.keysym.sym=(SDL_Keycode)(SDLK_0+k); ev.key.keysym.scancode=(SDL_Scancode)(SDL_SCANCODE_1+k-1);
+            if(GUI::get_gui()->HandleEvent(&ev)==GUI_PASS) e->handleEvent(&ev);
+        }
+        lua_pushinteger(L,(int)e->get_mode()); return 1; }
     else if(!strcmp(op,"use-at")) { // plan 109i-42 §213: Use with the map square x, y, z picked (the cursor on it, B6A3/B6A5, Event::select_target - a direction in U6) -> the mode after
         Event *e=g->get_event(); int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), z=luaL_checkinteger(L,4);
         if(e->get_mode()!=MOVE_MODE) return luaL_error(L,"use-at needs MOVE_MODE");

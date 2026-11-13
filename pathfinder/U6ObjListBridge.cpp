@@ -350,8 +350,11 @@ bool U6ObjListBridge::selftest_player_snapshot(std::vector<uint8> &out) const
     p[0x8E50]=party->get_party_size(); p[0x2C54]=p[0x8E50];
     for(int i=0;i<party->get_party_size();i++) {
         Actor *a=party->get_actor(i); p[0x3533+i]=a->get_actor_num();
-        if(a==selected) p[0x2C54]=i;
+        if(a==selected && !game->get_player()->u6_aboard()) p[0x2C54]=i;   // aboard: the count (plan 109i-42 §216)
     }
+    // aboard roster[count] = roster[2C54]: 0 with the vehicle in record 0, else the selected member (as the save, §215)
+    if(game->get_player()->u6_aboard() && party->get_party_size() < 16)
+        p[0x3533+party->get_party_size()]=record0_carries_vehicle() ? 0 : (selected ? selected->get_actor_num() : 0);
     p[0x2CC2]=party->is_in_combat_mode();
     p[0x2C4A]=game->get_player()->get_quest_flag();
     p[0x2C70]=game->get_player()->get_alcohol();
