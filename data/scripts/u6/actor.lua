@@ -2808,7 +2808,9 @@ end
 
 function actor_wt_front_1FB6E(actor)
    --dgb("actor_wt_front_1FB6E()\n")
-   if (wt_num_monsters_near == 0 or wt_front_target_actor == nil) and actor.in_party == false then
+   -- [U6 orig] 0x2E109-0x2E128: (EBFB == 0 or EBF7 == 0 - actor 0) and not party; nil (EBF7 = -1) kept as a defensive
+   -- [U6 orig] guard (a non-party front actor is itself a formation candidate after a fresh 0x2A4B6)
+   if (wt_num_monsters_near == 0 or wt_front_target_actor == nil or wt_front_target_actor.actor_num == 0) and actor.in_party == false then
       subtract_movement_pts(actor, 5)
       return 1
    end
@@ -2819,22 +2821,22 @@ function actor_wt_front_1FB6E(actor)
    local roster0 = party_get_member(0)
    
    local centre_x,centre_y,diff_x,diff_y,var_1E,var_24,var_14,var_12,var_20,var_1C,var_10,target_x,target_y,var_E
-   local actor_x = actor.x
-   local actor_y = actor.y
+   -- [U6 orig] plan 109i-42 §219f: 0x2E0FE reads the records' ds:6828 (the actor, EBF7, roster[0], the reference)
+   local actor_x, actor_y = u6_actor_record_xy(actor)
    if actor.in_party == false then 
       centre_x = party_avg_x
       centre_y = party_avg_y
-      diff_x = wt_front_target_actor.x - centre_x
-      diff_y = wt_front_target_actor.y - centre_y
+      local fx, fy = u6_actor_record_xy(wt_front_target_actor)
+      diff_x = fx - centre_x
+      diff_y = fy - centre_y
    else
-      centre_x = roster0.x
-      centre_y = roster0.y
+      centre_x, centre_y = u6_actor_record_xy(roster0)
       diff_x = combat_avg_x - centre_x
       diff_y = combat_avg_y - centre_y
    end
    
    --dgb("actor_wt_front_1FB6E() actor = ("..actor_x..","..actor_y..") centre = ("..centre_x..","..centre_y..") player = ("..player_loc.x..","..player_loc.y..")\n")
-   var_1E = (actor_x - centre_x) * diff_y - (actor_y - centre_y) * diff_x
+   var_1E = u6_s16((actor_x - centre_x) * diff_y - (actor_y - centre_y) * diff_x)   -- [U6 orig] §219f: a word
    if var_1E <= 0 then
       var_24 = 0
    else
@@ -2870,10 +2872,11 @@ function actor_wt_front_1FB6E(actor)
    end
    
    --dgb("tmp_actor = "..tmp_actor.name.." at ("..tmp_actor.x..","..tmp_actor.y..")\n")
-   -- [U6 orig] 0x2E262..0x2E2F1: 16-bit words - the products' low words, signed sums, cdq/idiv (truncated toward 0)
+   -- [U6 orig] 0x2E262..0x2E2F1: 16-bit words - the products' low words, signed sums, CWD / word IDIV (toward 0)
    local s16 = function(v) return (v + 0x8000) % 0x10000 - 0x8000 end
    local idiv = function(a, b) local q = a / b; if q < 0 then return math.ceil(q) end return math.floor(q) end
-   var_20 = s16((tmp_actor.x - centre_x) * diff_x + (tmp_actor.y - centre_y) * diff_y)
+   local ref_x, ref_y = u6_actor_record_xy(tmp_actor)
+   var_20 = s16((ref_x - centre_x) * diff_x + (ref_y - centre_y) * diff_y)
    if roster0 ~= nil and tmp_actor.actor_num == roster0.actor_num then -- 0x2E29A: the reference is roster slot 0
       var_20 = s16(var_20 + abs(diff_x) + abs(diff_y))
    end
@@ -2905,20 +2908,19 @@ function actor_wt_front_1FB6E(actor)
          return 1
       end
    
-      if map_get_actor(target_x, target_y, player_loc.z) ~= nil then
-         found_actor = true
-      else
-         found_actor = false
-      end
+      -- [U6 orig] §219f: 0x19FFD(y, x, 0) - an actor whose record is on the square (not map_get_actor's native squares,
+      -- [U6 orig] actor 0, body parts); the trials are words, |s16(trial - k)| by 0x3C3B:000C (abs16), x when ex < ey
+      found_actor = u6_actor_at_record(target_x, target_y) ~= nil
    
       if found_actor then
-         var_10 = (target_x + var_14 - centre_x) * diff_x + (target_y - centre_y) * diff_y
-         var_E = (target_x - centre_x) * diff_x + (target_y + var_12 - centre_y) * diff_y
+         var_10 = s16((target_x + var_14 - centre_x) * diff_x + (target_y - centre_y) * diff_y)
+         var_E = s16((target_x - centre_x) * diff_x + (target_y + var_12 - centre_y) * diff_y)
+         local function abs16(v) v = s16(v); if v < 0 then v = s16(-v) end; return v end
    
-         if abs(var_10 - var_20) >= abs(var_E - var_20) then
-            target_y = target_y + var_12
-         else
+         if abs16(var_10 - var_20) < abs16(var_E - var_20) then
             target_x = target_x + var_14
+         else
+            target_y = target_y + var_12
          end
       end
    until found_actor == false
@@ -2926,7 +2928,8 @@ function actor_wt_front_1FB6E(actor)
    
    local mpts = actor.mpts
    if actor_move_towards_loc(actor, target_x, target_y) ~= 0 then
-      if actor.in_party == false or actor.x == target_x and actor.y == target_y then
+      local ax, ay = u6_actor_record_xy(actor)                         -- [U6 orig] fresh record reads after the move
+      if actor.in_party == false or ax == target_x and ay == target_y then
          return 0
       end
    

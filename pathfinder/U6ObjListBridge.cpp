@@ -9002,6 +9002,27 @@ bool U6ObjListBridge::actor_record_xy(Actor *a, int &x, int &y) const
     return true;
 }
 
+int U6ObjListBridge::actor_at_record(int x, int y) const
+{
+    if(shadow && m)
+    {
+        for(int i = 1; i < 0x100; i++)
+            if(m->objw[i] != 0 && (m->astat[i] & 0x10) == 0 && m->X(i) == x && m->Y(i) == y && m->Z(i) == m->level)
+                return i;
+        return -1;
+    }
+    Game *game = Game::get_game();
+    ActorManager *am = game->get_actor_manager();
+    uint8 level = game->get_player()->get_actor()->get_z();
+    for(int i = 1; i < 0x100; i++)
+    {
+        Actor *a = am->get_actor((uint8)i);
+        if(a && (a->get_obj_n() != 0 || a->get_frame_n() != 0) && a->is_alive() && a->get_x() == x && a->get_y() == y && a->get_z() == level)
+            return i;
+    }
+    return -1;
+}
+
 int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame, int *move_flags, int *shake, bool player_commit)
 {
     face_touched.clear();

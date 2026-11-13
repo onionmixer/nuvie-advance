@@ -214,6 +214,9 @@ public:
     // record 0 aboard / in the selector alias: 0x1B59D's parent word, X 0, Y & 0x3C0 of when it went in) gives the model's
     // bytes (true); a record on the map, or no shadow (compatibility), the native square (false)
     bool actor_record_xy(Actor *a, int &x, int &y) const;
+    // [U6 orig] plan 109i-42 §219f: 0x19FFD(y, x, 0) - the first actor 1..255 with a nonzero type/frame word, not dead
+    // (status 0x10), whose record X / Y / Z is (x, y, the current level); -1. Without the shadow: the native actors
+    int actor_at_record(int x, int y) const;
     int spell_target(int x, int y, int z, int kind, bool &ok, int *dark = NULL);   // §195: dark = b6df  // 109i-42 §184: the Enter key's record (0x15747 -> 0x2B8E1) for 0x223BC
     // [U6 orig] 0x2BB89 -> 0x2BB2F -> 0x37CBD (plan 109i-42 §142): a ranged attack's path on the model; the end square
     // (sx, sy), whether it is the request, and the end square's record's owner when it is not (-1: none); ok false:

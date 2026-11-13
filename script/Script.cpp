@@ -447,6 +447,7 @@ static int nscript_u6_alias_a0aa_or(lua_State *L);
 static int nscript_u6_view_centre(lua_State *L);
 static int nscript_u6_actor_on_map(lua_State *L);
 static int nscript_u6_actor_record_xy(lua_State *L);
+static int nscript_u6_actor_at_record(lua_State *L);
 static int nscript_u6_softlock_quit(lua_State *L);
 static int nscript_u6_view_centre_state(lua_State *L);
 static int nscript_u6_text_number(lua_State *L);
@@ -1309,6 +1310,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_actor_on_map");
    lua_pushcfunction(L, nscript_u6_actor_record_xy);
    lua_setglobal(L, "u6_actor_record_xy");
+   lua_pushcfunction(L, nscript_u6_actor_at_record);
+   lua_setglobal(L, "u6_actor_at_record");
    lua_pushcfunction(L, nscript_u6_softlock_quit);
    lua_setglobal(L, "u6_softlock_quit");
 
@@ -8958,6 +8961,22 @@ static int nscript_u6_actor_record_xy(lua_State *L)
 	U6ObjListBridge::get()->actor_record_xy(actor, x, y);
 	lua_pushinteger(L, x); lua_pushinteger(L, y);
 	return 2;
+}
+
+/***
+[U6 orig] plan 109i-42 §219f: 0x19FFD(y, x, 0) - the actor whose record is on the square (records, not native squares)
+@function u6_actor_at_record
+@int x
+@int y
+@treturn Actor|nil
+ */
+static int nscript_u6_actor_at_record(lua_State *L)
+{
+	int i = U6ObjListBridge::get()->actor_at_record((int)luaL_checkinteger(L, 1), (int)luaL_checkinteger(L, 2));
+	if(i < 0)
+		return 0;
+	nscript_new_actor_var(L, (uint16)i);
+	return 1;
 }
 
 /***
