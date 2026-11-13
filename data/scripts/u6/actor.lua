@@ -2597,8 +2597,8 @@ function actor_catch_up_to_party(actor)
 
       if party_actor.alive == true and actor_ok_to_attack(actor, party_actor) == true then
    
-         local party_actor_x = party_actor.x
-         local party_actor_y = party_actor.y
+         -- [U6 orig] plan 109i-42 §219a: 0x29723 reads roster[i]'s ds:6828 (a member inside record 0: (0, Y & 0x3C0))
+         local party_actor_x, party_actor_y = u6_actor_record_xy(party_actor)
          local var_4 = (party_actor_x - actor_x) * (party_actor_x - actor_x) + (party_actor_y - actor_y) * (party_actor_y - actor_y)
          if var_4 < var_2 or var_4 == var_2 and random(0, 1) ~= 0 then
             var_2 = var_4
@@ -2612,9 +2612,11 @@ function actor_catch_up_to_party(actor)
       return false 
    end
 
-   actor_move_towards_loc(actor, target_actor.x, target_actor.y)
+   local tx, ty = u6_actor_record_xy(target_actor)
+   actor_move_towards_loc(actor, tx, ty)
 
-   if abs(target_actor.x - actor.x) > 1 or abs(target_actor.y - actor.y) > 1 then
+   tx, ty = u6_actor_record_xy(target_actor)                          -- [U6 orig] read again after the move
+   if abs(tx - actor.x) > 1 or abs(ty - actor.y) > 1 then
      return false
    end
 
@@ -3451,30 +3453,31 @@ function actor_wt_attack(actor)
    
    if g_obj ~= nil then
 
-      local target_x = g_obj.x
-      local target_y = g_obj.y
-      local actor_x = actor.x
-      local actor_y = actor.y
+      -- [U6 orig] plan 109i-42 §219a: 0x2DF2E reads the target's (and the attacker's) ds:6828 for the range, the attack
+      -- square and the sidesteps
+      local target_x, target_y = u6_actor_record_xy(g_obj)
+      local foe_x, foe_y = target_x, target_y
+      local actor_x, actor_y = u6_actor_record_xy(actor)
       local weapon_range = get_weapon_range(weapon_obj.obj_n)
 
       if abs(target_x - actor_x) < 8 and abs(target_y - actor_y) < 8 and 
        Actor.get_range(actor, target_x, target_y) <= weapon_range then
 
          if sub_1D59F(actor, target_x, target_y, weapon_range, 0) == true then
-            if actor_attack(actor, g_obj.x, g_obj.y, g_obj.z, weapon_obj, g_obj) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
+            if actor_attack(actor, foe_x, foe_y, g_obj.z, weapon_obj, g_obj) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
             subtract_movement_pts(actor, 10)
             return
          end
 
          if math.random(0, 1) == 0 then
          
-            target_x = g_obj.y - actor_y + actor_x
-            target_y = actor_y - g_obj.x - actor_x
+            target_x = foe_y - actor_y + actor_x
+            target_y = actor_y - foe_x - actor_x
          
          else
          
-            target_x = actor_x - g_obj.y - actor_y
-            target_y = g_obj.x - actor_x + actor_y
+            target_x = actor_x - foe_y - actor_y
+            target_y = foe_x - actor_x + actor_y
          end
 
          actor_move_towards_loc(actor, target_x, target_y)
@@ -3505,8 +3508,10 @@ function actor_wt_timid(actor)
 	   actor_move_towards_player(actor)
 	   return
 	end
-	local diff_x = target.x - actor.x
-	local diff_y = target.y - actor.y
+	-- [U6 orig] plan 109i-42 §219a: 0x2EEC2 - the found target's ds:6828 minus the actor's
+	local target_x, target_y = u6_actor_record_xy(target)
+	local diff_x = target_x - actor.x
+	local diff_y = target_y - actor.y
 	local var_4
 	if actor.wt ~= WT_RETREAT then
 	   var_4 = 3
@@ -3552,7 +3557,8 @@ function actor_wt_like(actor)
 	
 	for party_actor in party_members() do
 
-	   if abs(party_actor.x - actor_x) < 3 and abs(party_actor.y - actor_y) < 3 then
+	   local px, py = u6_actor_record_xy(party_actor) -- [U6 orig] plan 109i-42 §219a: 0x2F06F reads roster[i]'s ds:6828
+	   if abs(px - actor_x) < 3 and abs(py - actor_y) < 3 then
 	      if random(0, 1) == 0 then
 	         actor_move_towards_loc(actor, party_avg_x, party_avg_y)
 	         return
@@ -3591,7 +3597,8 @@ function actor_wt_unfriendly(actor)
 	local random = math.random
 	
 	for party_actor in party_members() do
-	   if abs(party_actor.x - actor_x) < 3 and abs(party_actor.y - actor_y) < 3 then
+	   local px, py = u6_actor_record_xy(party_actor) -- [U6 orig] plan 109i-42 §219a: 0x2F1A7 reads roster[i]'s ds:6828
+	   if abs(px - actor_x) < 3 and abs(py - actor_y) < 3 then
 	
 	      if random(0, 7) == 0 then
 	         actor.wt = WT_ASSAULT
@@ -3845,8 +3852,9 @@ function actor_find_target(actor)
 
    local target_actor = nil
    local align = actor.align
-   local actor_x = actor.x
-   local actor_y = actor.y
+   -- [U6 orig] plan 109i-42 §219a: 0x2DD5E reads the attacker's and each candidate's ds:6828 - a party member inside
+   -- record 0 (aboard / the selector alias) is at (0, Y & 0x3C0), not at its native square
+   local actor_x, actor_y = u6_actor_record_xy(actor)
    local var_2 = 0x7fff
    local i
    -- [U6 orig] 0x2DD5E (0x2DEAE/0x2DEC1): a retreating target only within the centre +-5 (plan 109i-41a-2a)
@@ -3869,10 +3877,10 @@ function actor_find_target(actor)
             (align ~= ALIGNMENT_GOOD or alignment_is_evil(tmp_actor.align) == true) and
             (align ~= ALIGNMENT_EVIL or tmp_actor.align == ALIGNMENT_GOOD or tmp_actor.align == ALIGNMENT_CHAOTIC) then
          
-            local target_x = tmp_actor.x
-            local target_y = tmp_actor.y
+            local target_x, target_y = u6_actor_record_xy(tmp_actor)
 
-            if actor_find_max_xy_distance(actor, target_x, target_y) <= 8 and (tmp_actor.wt ~= WT_RETREAT or abs(target_x - player_x) <= 5 and abs(target_y - player_y) <= 5) then
+            -- [U6 orig] 0x2AFFB: Chebyshev from the attacker's ds:6828 as well
+            if math.max(abs(target_x - actor_x), abs(target_y - actor_y)) <= 8 and (tmp_actor.wt ~= WT_RETREAT or abs(target_x - player_x) <= 5 and abs(target_y - player_y) <= 5) then
             
                local var_6 = (target_x - actor_x)^2 + (target_y - actor_y)^2 
                if var_6 < var_2 or var_6 == var_2 and math.random(0, 1) ~= 0 then

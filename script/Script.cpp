@@ -446,6 +446,7 @@ static int nscript_u6_construct_budget(lua_State *L);
 static int nscript_u6_alias_a0aa_or(lua_State *L);
 static int nscript_u6_view_centre(lua_State *L);
 static int nscript_u6_actor_on_map(lua_State *L);
+static int nscript_u6_actor_record_xy(lua_State *L);
 static int nscript_u6_softlock_quit(lua_State *L);
 static int nscript_u6_view_centre_state(lua_State *L);
 static int nscript_u6_text_number(lua_State *L);
@@ -1306,6 +1307,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_view_centre_clear");
    lua_pushcfunction(L, nscript_u6_actor_on_map);
    lua_setglobal(L, "u6_actor_on_map");
+   lua_pushcfunction(L, nscript_u6_actor_record_xy);
+   lua_setglobal(L, "u6_actor_record_xy");
    lua_pushcfunction(L, nscript_u6_softlock_quit);
    lua_setglobal(L, "u6_softlock_quit");
 
@@ -8938,6 +8941,23 @@ static int nscript_u6_actor_on_map(lua_State *L)
 	Actor *actor = nscript_get_actor_from_args(L, 1);
 	lua_pushboolean(L, U6ObjListBridge::get()->actor_on_map(actor));
 	return 1;
+}
+
+/***
+[U6 orig] plan 109i-42 §219a: the X/Y the original's worktypes read from ds:6828 - the model's location bytes for a record
+inside another (the roster aboard / in the selector alias), else the native square
+@function u6_actor_record_xy
+@tparam Actor actor
+@treturn int x
+@treturn int y
+ */
+static int nscript_u6_actor_record_xy(lua_State *L)
+{
+	Actor *actor = nscript_get_actor_from_args(L, 1);
+	int x, y;
+	U6ObjListBridge::get()->actor_record_xy(actor, x, y);
+	lua_pushinteger(L, x); lua_pushinteger(L, y);
+	return 2;
 }
 
 /***

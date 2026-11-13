@@ -210,6 +210,10 @@ public:
     // [U6 orig] plan 109i-42 §218: 0x2AB7A's candidate test 0x2AC84 - the actor's record is on the map (flags & 0x18 == 0);
     // without the shadow: not a party-flagged (status 0x80) actor other than 0 while the party is aboard
     bool actor_on_map(Actor *a) const;
+    // [U6 orig] plan 109i-42 §219a: the X/Y an original reader of ds:6828 sees - a record inside another (the roster in
+    // record 0 aboard / in the selector alias: 0x1B59D's parent word, X 0, Y & 0x3C0 of when it went in) gives the model's
+    // bytes (true); a record on the map, or no shadow (compatibility), the native square (false)
+    bool actor_record_xy(Actor *a, int &x, int &y) const;
     int spell_target(int x, int y, int z, int kind, bool &ok, int *dark = NULL);   // §195: dark = b6df  // 109i-42 §184: the Enter key's record (0x15747 -> 0x2B8E1) for 0x223BC
     // [U6 orig] 0x2BB89 -> 0x2BB2F -> 0x37CBD (plan 109i-42 §142): a ranged attack's path on the model; the end square
     // (sx, sy), whether it is the request, and the end square's record's owner when it is not (-1: none); ok false:

@@ -8988,6 +8988,20 @@ bool U6ObjListBridge::actor_on_map(Actor *a) const
     return !(Game::get_game()->get_party()->is_in_vehicle() && a->is_in_party() && n != 0);
 }
 
+bool U6ObjListBridge::actor_record_xy(Actor *a, int &x, int &y) const
+{
+    x = a ? a->get_x() : 0;
+    y = a ? a->get_y() : 0;
+    if(!a || !shadow || !m)
+        return false;
+    int n = a->get_actor_num();
+    if(n < 0 || n >= 0x100 || (m->flags[n] & 0x18) == 0)
+        return false;
+    x = m->X(n);
+    y = m->Y(n);
+    return true;
+}
+
 int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame, int *move_flags, int *shake, bool player_commit)
 {
     face_touched.clear();
