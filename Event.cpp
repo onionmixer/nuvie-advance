@@ -1257,7 +1257,9 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
       && (obj->obj_n == OBJ_U6_CRATE || obj->obj_n == OBJ_U6_BARREL);
   // [U6 orig] 0x359C1-0x359E3: Use range also reads B6AF/B6B1, with signed 16-bit abs and no map wrapping.
   uint16 use_x = use_square ? use_square->x : obj->x, use_y = use_square ? use_square->y : obj->y;
-  bool out_of_use_range = map_crate
+  // [U6 orig] plan 109i-42 §219p: 0x359C1-0x359E3 measure every map record from the picked square B6AF / B6B1 (the
+  // anchor only when no square was picked), signed 16-bit differences, no world wrap
+  bool out_of_use_range = (map_crate || game->get_game_type() == NUVIE_GAME_U6)
       ? (U6Combat::abs16((int)use_x-player_loc.x) >= 2 || U6Combat::abs16((int)use_y-player_loc.y) >= 2)
       : player_loc.distance(target) > 1;
   // [U6 orig] plan 109i-42 §217: 0x359C1-0x359E3 measure from roster[2C54]'s location bytes - in the selector alias the
@@ -1281,6 +1283,7 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
     scroll->display_string("\nNot usable\n");
     DEBUG(0, LEVEL_DEBUGGING, "Object %d:%d\n", obj->obj_n, obj->frame_n);
   } else if (!obj->is_in_inventory() && !map_container_use && map_window->get_interface() == INTERFACE_NORMAL
+      && !(game->get_game_type() == NUVIE_GAME_U6 && obj->is_in_container()) // [U6 orig] §219p: 0x35947 (& 0x18) skips the range
       && !game->get_script()->call_is_ranged_select(USE) && out_of_use_range) {
     scroll->display_string("\nOut of range!\n");
     if (map_crate)
@@ -1345,6 +1348,7 @@ bool Event::use(Actor *actor, uint16 x, uint16 y) {
     if(cancelled()) { delete_obj(obj); return true; }
     int sel_x, sel_y; // [U6 orig] plan 109i-42 §217: the alias's hidden selected member's location bytes (raw differences)
     bool alias_sel = game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->selected_in_record0(player->get_actor(), &sel_x, &sel_y);
+    if (!alias_sel && game->get_game_type() == NUVIE_GAME_U6) { sel_x = player_loc.x; sel_y = player_loc.y; alias_sel = true; } // [U6 orig] §219p: signed, no wrap
     if ((alias_sel ? (U6Combat::abs16((int)x - sel_x) >= 2 || U6Combat::abs16((int)y - sel_y) >= 2) : player_loc.distance(target) > 1)
         && map_window->get_interface() == INTERFACE_NORMAL) {
       scroll->display_string("\nOut of range!\n");
@@ -5187,8 +5191,10 @@ void Event::multiuse(uint16 wx, uint16 wy) {
     talk(obj);
   } else // use a real object
   {
-    if (newAction(USE_MODE))
-      select_obj(obj);
+    if (newAction(USE_MODE)) {
+      MapCoord square(wx, wy, target.z); // [U6 orig] §219p: the picked square is the range test's B6AF / B6B1
+      select_obj(obj, NULL, game->get_game_type() == NUVIE_GAME_U6 ? &square : NULL);
+    }
   }
 }
 
