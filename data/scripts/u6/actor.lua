@@ -3537,7 +3537,9 @@ end
 
 function actor_wt_timid(actor)
 	local cx, cy = u6_view_centre() -- [U6 orig] 0x2EECE: the centre (plan 109i-41a-2a)
-	if actor_find_max_xy_distance(actor, cx, cy) > 7 then
+	-- [U6 orig] plan 109i-42 §219l: 0x2EEC2 reads the actor's ds:6828 for the centre distance, the offsets and the destination
+	local ax, ay = u6_actor_record_xy(actor)
+	if math.max(abs(ax - cx), abs(ay - cy)) > 7 then
 	   actor.mpts = 0
 	   return
 	end
@@ -3548,8 +3550,8 @@ function actor_wt_timid(actor)
 	end
 	-- [U6 orig] plan 109i-42 §219a: 0x2EEC2 - the found target's ds:6828 minus the actor's
 	local target_x, target_y = u6_actor_record_xy(target)
-	local diff_x = target_x - actor.x
-	local diff_y = target_y - actor.y
+	local diff_x = target_x - ax
+	local diff_y = target_y - ay
 	local var_4
 	if actor.wt ~= WT_RETREAT then
 	   var_4 = 3
@@ -3559,10 +3561,11 @@ function actor_wt_timid(actor)
 	
 	if abs(diff_x) < var_4 and abs(diff_y) < var_4 then
 	   local var_2 = actor.mpts
-	   if actor_move_towards_loc(actor, actor.x - diff_x, actor.y - diff_y) == 0 then
-	      --original logic -- actor.mpts = var_2
+	   if actor_move_towards_loc(actor, ax - diff_x, ay - diff_y) == 0 then
+	      -- [U6 orig] plan 109i-42 §219l: 0x2EFC3 restores the points before the WT 0x9A / 9 test (the dispatcher's
+	      -- [U6 orig] no-spend charge 0x29FBA, actor.lua perform_worktype, then takes 10)
+	      actor.mpts = var_2
 	      if actor.wt ~= WT_MOUSE and actor.wt ~= WT_FLEE then
-	         actor.mpts = var_2 --moved here.
 	         if actor_wt_attack(actor) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
 	      end
 	   end
@@ -3576,12 +3579,16 @@ function actor_wt_timid(actor)
 	
 	if actor.wt == WT_RETREAT then
 	   if math.random(0, 3) == 0 then
-	      if actor.level > actor.hp then
+	      -- [U6 orig] plan 109i-42 §219l: 0x2B519 = clamp(level * 30, 1, 255) (nuvie compared and divided by the level);
+	      -- [U6 orig] back to the combat mode (ds:9E35) as a byte copy
+	      local mx = actor.level * 30
+	      if mx < 1 then mx = 1 elseif mx > 255 then mx = 255 end
+	      if mx > actor.hp then
 	         actor.hp = actor.hp + 1
 	      end
 	
-	      if math.floor((actor.hp * 4) / actor.level) > 0 then
-	         actor.wt = actor.combat_mode
+	      if math.floor((actor.hp * 4) / mx) > 0 then
+	         Actor.u6_set_worktype(actor, actor.combat_mode)
 	      end
 	   end
 	end
