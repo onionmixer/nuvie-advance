@@ -1349,7 +1349,7 @@ bool Event::use(Actor *actor, uint16 x, uint16 y) {
         && map_window->get_interface() == INTERFACE_NORMAL) {
       scroll->display_string("\nOut of range!\n");
       DEBUG(0, LEVEL_DEBUGGING, "distance to object: %d\n", player_loc.distance(target));
-    } else if (!can_get_to_actor(actor, x, y))
+    } else if (game->get_game_type() != NUVIE_GAME_U6 && !can_get_to_actor(actor, x, y)) // [U6 orig] §219o: 0x35809-0x35AF2 has no line test for an actor
       scroll->display_string("\nBlocked.\n");
     else {
       display_prompt = usecode->use_obj(obj, player->get_actor());
