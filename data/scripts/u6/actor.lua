@@ -3037,6 +3037,13 @@ function actor_wt_rear(actor)
 
 end
 
+-- [U6 orig] a 16-bit signed result: the original's mul / sub keep AX (plan 109i-42 §219d)
+local function u6_s16(v)
+   v = v % 65536
+   if v >= 32768 then v = v - 65536 end
+   return v
+end
+
 function actor_wt_flank(actor)
 
    -- [U6 orig] 0x2E7FC/0x2E81D/0x2E82F/0x2E9A9..0x2EA05: the centre (plan 109i-41a-2a)
@@ -3058,11 +3065,12 @@ function actor_wt_flank(actor)
    end
    
    local actor_align = actor.align
-   local actor_x = actor.x
-   local actor_y = actor.y
+   -- [U6 orig] plan 109i-42 §219d: 0x2E7E2 reads the attacker's / each candidate's / the target's ds:6828; the
+   -- [U6 orig] determinants are 16-bit (mul keeps AX, sub dx, ax: 0x2E8A1-0x2E8B2, 0x2EA32-0x2EA50), compared signed
+   local actor_x, actor_y = u6_actor_record_xy(actor)
    local tmp_x = combat_avg_x - party_avg_x
    local tmp_y = combat_avg_y - party_avg_y
-   local var_20 = (actor_x - party_avg_x) * tmp_y - (actor_y - party_avg_y) * tmp_x
+   local var_20 = u6_s16((actor_x - party_avg_x) * tmp_y - (actor_y - party_avg_y) * tmp_x)
    
    local var_1E, var_10, var_E
    
@@ -3082,7 +3090,7 @@ function actor_wt_flank(actor)
    
       var_10 = -tmp_y
       var_E = tmp_x
-      var_20 = -var_20
+      var_20 = u6_s16(-var_20)
    else
    
       var_10 = tmp_y
@@ -3093,26 +3101,26 @@ function actor_wt_flank(actor)
    local target_actor = nil
    
    local i, tmp_actor
-   for i=1,0xff do
+   for i=0,0xff do                                                      -- [U6 orig] 0..255, objw != 0 (export 62-64)
       tmp_actor = Actor.get(i)
    
       if tmp_actor ~= nil
+       and tmp_actor.obj_n ~= 0
        and tmp_actor.alive == true
        and tmp_actor.align ~= actor_align
        and actor_ok_to_attack(actor, tmp_actor) == true
        and (actor_align ~= ALIGNMENT_GOOD or alignment_is_evil(tmp_actor.align) == true)
        and (actor_align ~= ALIGNMENT_EVIL or tmp_actor.align == ALIGNMENT_GOOD or tmp_actor.align == ALIGNMENT_CHAOTIC) then
       
-         local target_x = tmp_actor.x
-         local target_y = tmp_actor.y
+         local target_x, target_y = u6_actor_record_xy(tmp_actor)
 
          if (tmp_actor.wt ~= WT_RETREAT and tmp_actor.wt ~= WT_FLEE and tmp_actor.wt ~= WT_MOUSE or player_x - 5 <= target_x and player_x + 5 >= target_x and player_y - 5 <= target_y and player_y + 5 >= target_y)
           and (abs(target_x - player_x) <= 7 and abs(target_y - player_y) <= 7 or abs(target_x - actor_x) <= 5 and abs(target_y - actor_y) <= 5) then
 
-            local var_1C = (target_x - party_avg_x) * tmp_y - (target_y - party_avg_y) * tmp_x
+            local var_1C = u6_s16((target_x - party_avg_x) * tmp_y - (target_y - party_avg_y) * tmp_x)
             if var_1E == 0 then
             
-               var_1C = -var_1C
+               var_1C = u6_s16(-var_1C)
             end
    
             if var_1C > var_1A then
@@ -3130,8 +3138,8 @@ function actor_wt_flank(actor)
    end
    
    g_obj = target_actor
-   tmp_x = target_actor.x
-   tmp_y = target_actor.y
+   tmp_x, tmp_y = u6_actor_record_xy(target_actor)                      -- [U6 orig] export 98-99
+   local foe_x, foe_y = tmp_x, tmp_y
    
    local should_move_actor = false
    local weapon_obj = actor_get_weapon(actor, target_actor)
@@ -3142,11 +3150,11 @@ function actor_wt_flank(actor)
       if sub_1D59F(actor, tmp_x, tmp_y, weapon_range) == false then
          if random(0, 1) == 0 then
             -- [U6 orig] plan 109i-42 §219b: 0x2E7E2 (export 113-126) - (aX + dy, aY - dx) or (aX - dy, aY + dx)
-            tmp_x = target_actor.y - actor_y + actor_x
-            tmp_y = actor_y - (target_actor.x - actor_x)
+            tmp_x = foe_y - actor_y + actor_x
+            tmp_y = actor_y - (foe_x - actor_x)
          else
-            tmp_x = actor_x - (target_actor.y - actor_y)
-            tmp_y = target_actor.x - actor_x + actor_y
+            tmp_x = actor_x - (foe_y - actor_y)
+            tmp_y = foe_x - actor_x + actor_y
          end
          should_move_actor = true
       else
