@@ -1260,6 +1260,11 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
   bool out_of_use_range = map_crate
       ? (U6Combat::abs16((int)use_x-player_loc.x) >= 2 || U6Combat::abs16((int)use_y-player_loc.y) >= 2)
       : player_loc.distance(target) > 1;
+  // [U6 orig] plan 109i-42 §217: 0x359C1-0x359E3 measure from roster[2C54]'s location bytes - in the selector alias the
+  // member inside record 0 reads (0, Y & 0x3C0): raw signed differences, no wrap
+  int sel_x, sel_y;
+  if (game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->selected_in_record0(player->get_actor(), &sel_x, &sel_y))
+    out_of_use_range = U6Combat::abs16((int)use_x - sel_x) >= 2 || U6Combat::abs16((int)use_y - sel_y) >= 2;
   // [U6 orig] 0x35A3A/0x21B69: map vehicles also skip the door-only reach barrier.
   bool map_vehicle = game->get_game_type() == NUVIE_GAME_U6 && obj->is_on_map()
       && (obj->obj_n == OBJ_U6_SHIP || obj->obj_n == OBJ_U6_SKIFF || obj->obj_n == OBJ_U6_RAFT
@@ -1325,7 +1330,9 @@ bool Event::use(Actor *actor, uint16 x, uint16 y) {
 
     u6_face_cursor(); // [U6 orig] 0x35809: a usable map record turns the selected member before the range test (plan 102b)
     if(cancelled()) { delete_obj(obj); return true; }
-    if (player_loc.distance(target) > 1
+    int sel_x, sel_y; // [U6 orig] plan 109i-42 §217: the alias's hidden selected member's location bytes (raw differences)
+    bool alias_sel = game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->selected_in_record0(player->get_actor(), &sel_x, &sel_y);
+    if ((alias_sel ? (U6Combat::abs16((int)x - sel_x) >= 2 || U6Combat::abs16((int)y - sel_y) >= 2) : player_loc.distance(target) > 1)
         && map_window->get_interface() == INTERFACE_NORMAL) {
       scroll->display_string("\nOut of range!\n");
       DEBUG(0, LEVEL_DEBUGGING, "distance to object: %d\n", player_loc.distance(target));
@@ -1369,7 +1376,8 @@ bool Event::use(MapCoord coord) {
    * alias the selected member is inside record 0 and the bridge's query stops for it (with the position helpers, B).
    * Bounded: the Ignore redirect looks at the objects anchored on the actor's square (0x2FFA9 also sees covering
    * ones); an object record keeps nuvie's lookup below. */
-  if (game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard() && player->get_actor()->get_actor_num() == 0) {
+  if (game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard() && (player->get_actor()->get_actor_num() == 0
+      || U6ObjListBridge::get()->selected_in_record0(player->get_actor()))) { // §217: also the alias's hidden selected member
     U6ObjListBridge *bridge = U6ObjListBridge::get();
     bool ok = false;
     int r = bridge->active() ? bridge->spell_target(coord.x, coord.y, coord.z, 0, ok) : -1;
@@ -5263,7 +5271,7 @@ void Event::doAction() {
         else if (input.type == EVENTINPUT_MAPCOORD_DIR) {
           // [U6 orig] plan 109i-42 §213: aboard the pick goes through use(MapCoord) - the original's record, not the cursor's actor
           bool u6_aboard_pick = game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard()
-              && player->get_actor()->get_actor_num() == 0;
+              && (player->get_actor()->get_actor_num() == 0 || U6ObjListBridge::get()->selected_in_record0(player->get_actor())); // §217
           if (!u6_aboard_pick && input.actor && input.actor->is_visible() && usecode->has_usecode(input.actor)) {
             MapCoord loc = game->get_player()->get_actor()->get_location();
             use(input.actor, loc.x + input.loc->sx, loc.y + input.loc->sy);

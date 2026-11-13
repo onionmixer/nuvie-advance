@@ -4135,7 +4135,10 @@ int U6ObjListBridge::search_begin(Obj *target, int x, int y, bool *door)
         { stop("search: the object has no record"); return -1; }
     Actor *la = Game::get_game()->get_player()->get_actor();
     int l = la ? la->get_actor_num() : -1;
-    if(l < 0 || m->X(l) != la->get_x() || m->Y(l) != la->get_y() || m->Z(l) != la->get_z()
+    // [U6 orig] plan 109i-42 §217: in the selector alias roster[2C54] is inside record 0 - 0x30041-0x30077 capture its
+    // location bytes (0, Y & 0x3C0) and the distance test rejects the square: nothing is searched
+    const bool contained = selected_in_record0(la);
+    if(l < 0 || (!contained && (m->X(l) != la->get_x() || m->Y(l) != la->get_y() || m->Z(l) != la->get_z()))
        || m->Z(l) != m->level)
         { stop("search: the selected actor is not where the model has its record"); return -1; }
     if(tf.size() < 0x1C00)
@@ -4155,6 +4158,17 @@ int U6ObjListBridge::search_begin(Obj *target, int x, int y, bool *door)
         { stop("search: undefined behaviour in the model (no record under an ignored tile)"); return -1; }
     U6Search::State s;
     s.m = m; s.flags1 = &tf[0]; s.flags2 = &tf[0x800]; s.flags3 = &tf[0x1400]; s.basetile = &basetile[0]; s.leader = l;
+    if(contained)
+    {
+        U6Search::State c;                               // a copy decides whether the hidden member would search at all
+        U6ObjList::Mem *ct = new U6ObjList::Mem(*m);
+        c.m = ct; c.flags1 = &tf[0]; c.flags2 = &tf[0x800]; c.flags3 = &tf[0x1400]; c.basetile = &basetile[0]; c.leader = l;
+        int cr = U6Search::begin(c, y, x, r, ct->level, &lx, &ly);
+        bool searched = c.searched;
+        delete ct;
+        if(searched || cr >= 0)
+            { stop("search: the selector alias's hidden member searches next to its location bytes - its re-placement is not mirrored"); return -1; }
+    }
     rr = U6Search::begin(s, y, x, r, m->level, &lx, &ly);
     *door = s.secret_door;
     srch_door_acts = s.acts;                             // the door's word (the live model has it already)
@@ -8948,6 +8962,20 @@ static bool u6ol_in_list(std::list<Obj *> *l, Obj *o)
  * ds:17A3 = stepped. Only changes to this actor's word and its own body objects are applied: the actor itself moved
  * (no other half: the original moves the head), another actor's record taken as a body part (0x19613 / 0x1A5B1 do not
  * skip actor records) or a record bound to another actor's body stop the shadow before anything is changed. */
+bool U6ObjListBridge::selected_in_record0(Actor *a, int *x, int *y, int *z) const
+{
+    Game *game = Game::get_game();
+    if(!shadow || !m || !a || a != game->get_player()->get_actor() || !game->get_player()->u6_aboard())
+        return false;
+    int n = a->get_actor_num();
+    if(n <= 0 || n >= 0x100 || (m->flags[n] & 0x18) != 0x10 || m->parent(n) != 0)
+        return false;
+    if(x) *x = m->X(n);
+    if(y) *y = m->Y(n);
+    if(z) *z = m->Z(n);
+    return true;
+}
+
 int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame, int *move_flags, int *shake, bool player_commit)
 {
     face_touched.clear();
@@ -8960,8 +8988,14 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
     char b[200];
     if(cmd_on)
         { stop("facing: inside a command"); return 0; }
-    if(actor->get_obj_n() == 0 || m->objw[a] == 0 || (m->flags[a] & 0x18) != 0 || m->X(a) != actor->get_x()
-       || m->Y(a) != actor->get_y() || m->Z(a) != actor->get_z())
+    // [U6 orig] plan 109i-42 §217: Talk / Look / Use turn roster[2C54] - in the selector alias the selected member inside
+    // record 0: 0x263D4 runs on its record as it is (25D7:056E tests its location bytes against the window; a human
+    // turns by its word) - a command's turn of a human type with no body only
+    const int ft = m->objw[a] & 0x3FF;                  // the human types of 0x263D4's first branch
+    bool contained = !stepped && ((ft > 0x177 && ft < 0x184) || ft == 0x199 || ft == 0x19A) && !actor->get_surrounding_obj_list()
+                     && selected_in_record0(actor);
+    if(actor->get_obj_n() == 0 || m->objw[a] == 0 || (!contained && ((m->flags[a] & 0x18) != 0 || m->X(a) != actor->get_x()
+       || m->Y(a) != actor->get_y() || m->Z(a) != actor->get_z())))
         { snprintf(b, sizeof(b), "facing: actor %d is not where the model has its record", a); stop(b); return 0; }
     sync_payload();
     if((m->objw[a] & 0x3FF) == 0x1AF)
@@ -9933,8 +9967,11 @@ int U6ObjListBridge::combat_obj_at(uint16 x,uint16 y,Actor *attacker,bool &ok)
     sync_payload();
     if(!shadow) return -1;
     // plan 109i-42 §142: aboard, the vehicle actor 0 attacks (a ship's cannons) - record 0 is the boarded vehicle
-    if(a<0 || a>=0x100 || (a==0 && !vehicle_aboard_model()) || m->objw[a]==0 || (m->flags[a]&0x18) || m->X(a)!=attacker->get_x()
-       || m->Y(a)!=attacker->get_y() || m->Z(a)!=attacker->get_z())
+    // plan 109i-42 §217: in the selector alias roster[2C54] is inside record 0 - 0x2B827 reads only its party bit and the
+    // level byte of its location (x / y unused), so its record serves as it is
+    const bool contained=selected_in_record0(attacker);
+    if(a<0 || a>=0x100 || (a==0 && !vehicle_aboard_model()) || m->objw[a]==0
+       || (!contained && ((m->flags[a]&0x18) || m->X(a)!=attacker->get_x() || m->Y(a)!=attacker->get_y() || m->Z(a)!=attacker->get_z())))
         { stop("combat target query: the attacker is not where the model has its record");return -1; }
     bool bad=false;
     auto bound=[&](int r)->bool {

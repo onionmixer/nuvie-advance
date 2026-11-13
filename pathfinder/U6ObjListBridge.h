@@ -204,6 +204,9 @@ public:
     // model, else the record itself; ok false: no shadow model or refused (stopped)
     int combat_resolve(int r,bool &ok);
     bool record0_carries_vehicle() const { return shadow && vehicle_aboard_model(); } // plan 109i-42 §215 (the save's roster[count])
+    // [U6 orig] plan 109i-42 §217: the selector alias's selected member (roster[2C54], the player actor) directly inside
+    // record 0 (0x1B59D: its location word is the parent, the third byte kept); x / y / z its record's bytes as read
+    bool selected_in_record0(Actor *a, int *x = NULL, int *y = NULL, int *z = NULL) const;
     int spell_target(int x, int y, int z, int kind, bool &ok, int *dark = NULL);   // §195: dark = b6df  // 109i-42 §184: the Enter key's record (0x15747 -> 0x2B8E1) for 0x223BC
     // [U6 orig] 0x2BB89 -> 0x2BB2F -> 0x37CBD (plan 109i-42 §142): a ranged attack's path on the model; the end square
     // (sx, sy), whether it is the request, and the end square's record's owner when it is not (-1: none); ok false:
