@@ -4435,6 +4435,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
         v.val=!strcmp(op,"converse-join") ? U6OP_JOIN : U6OP_LEAVE; s.push(v);
         interp.ev(s); lua_pushnumber(L,(lua_Number)interp.top(s)); return 1;
     }
+    else if(!strcmp(op,"cursor-square")) { g->get_event()->u6_note_cursor_square((uint16)luaL_checkinteger(L,2),(uint16)luaL_checkinteger(L,3),(uint8)luaL_checkinteger(L,4)); return 0; } // plan 109i-42 §211: B6A3/B6A5 as a keyboard target on that square (Event::u6_note_cursor_square)
+    else if(!strcmp(op,"use-actor")) { // plan 109i-42 §211: the Use command with the actor's square picked (Event::select_actor -> use(MapCoord)) -> the mode after
+        Actor *ac=nscript_get_actor_from_args(L,2); Event *e=g->get_event();
+        if(!ac || e->get_mode()!=MOVE_MODE) return luaL_error(L,"use-actor needs an actor in MOVE_MODE");
+        e->newAction(USE_MODE); if(e->get_mode()==INPUT_MODE) e->select_actor(ac);
+        lua_pushinteger(L,(int)e->get_mode()); return 1; }
     else if(!strcmp(op,"alt-code")) { g->get_event()->alt_code(luaL_checkstring(L,2)); lua_pushinteger(L,(int)g->get_event()->get_mode()); return 1; } // plan 109i-42 §210: Event::alt_code as the ALT digits give it -> the mode after
     else if(!strcmp(op,"model-actor")) { int a=(int)luaL_checkinteger(L,2); Actor *ac=(a>=0 && a<256)?g->get_actor_manager()->get_actor((uint8)a):NULL; lua_pushinteger(L,(b->active() && ac)?b->model().astat[a]:-1); lua_pushinteger(L,(b->active() && ac)?b->model().flags[a]:-1); lua_pushinteger(L,ac?ac->u6_obj_flags_byte():-1); return 3; } // plan 109i-42 §138: the model's status / flags bytes and nuvie's object flags (read only)
     else if(!strcmp(op,"triple-squares")) { // plan 109i-42 §143b: triple_squares(ax, ay, tx, ty) with the counters given (read only, restored)

@@ -1235,6 +1235,10 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
   scroll->display_string("\n");
 
   bool usable = usecode->has_usecode(obj);
+  // [U6 orig] 0x35910 (plan 109i-42 §211): aboard (ds:2C54 == ds:8E50) 0x35785 refuses with "\n" + "Not while aboard
+  // ship!\n" after the usable test 0x2F86E (type only: the ten types are always usable there, whatever the frame) and
+  // before the turn and the range tests
+  bool aboard_refused = game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard() && u6_aboard_use_refused(obj, NULL);
   // [U6 orig] 0x35947 skips map range for flags&0x18; orb 0x57 also skips the door reach predicate 0x21B69.
   // A map container's child has parent data in x/y, not map coordinates. Correct the orb and passthroughs here.
   bool map_container_orb = game->get_game_type() == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_ORB_OF_THE_MOONS
@@ -1260,10 +1264,12 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
   bool map_vehicle = game->get_game_type() == NUVIE_GAME_U6 && obj->is_on_map()
       && (obj->obj_n == OBJ_U6_SHIP || obj->obj_n == OBJ_U6_SKIFF || obj->obj_n == OBJ_U6_RAFT
           || obj->obj_n == OBJ_U6_INFLATED_BALLOON);
-  if (usable && obj->is_on_map())
+  if (usable && !aboard_refused && obj->is_on_map())
     u6_face_cursor(); // [U6 orig] 0x35809: a usable map record turns the selected member before the range test (plan 102b)
   if(cancelled()) return true;
-  if (!usable) {
+  if (aboard_refused) {
+    scroll->display_string("\nNot while aboard ship!\n");
+  } else if (!usable) {
     scroll->display_string("\nNot usable\n");
     DEBUG(0, LEVEL_DEBUGGING, "Object %d:%d\n", obj->obj_n, obj->frame_n);
   } else if (!obj->is_in_inventory() && !map_container_use && map_window->get_interface() == INTERFACE_NORMAL
@@ -1300,14 +1306,20 @@ bool Event::use(Actor *actor, uint16 x, uint16 y) {
     return false;
   bool display_prompt = true;
   Obj *obj = actor->make_obj();
+  // [U6 orig] 0x35910 (plan 109i-42 §211): aboard, 0x35785 of the actor record (its own vehicle - roster[2C54] - is not
+  // refused); the ten types are usable in the original whatever nuvie's usecode table says
+  bool aboard_refused = game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard() && u6_aboard_use_refused(NULL, actor);
 
-  if (!map_window->tile_is_black(x, y) && usecode->has_usecode(actor)) {
+  if (!map_window->tile_is_black(x, y) && (aboard_refused || usecode->has_usecode(actor))) {
     if (game->get_game_type() == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_HORSE_WITH_RIDER)
       scroll->display_string("horse");
     else
       scroll->display_string(u6_name(obj)); // [U6 orig] 0x358CF: the name alone (plan 109i-39b)
     scroll->display_string("\n");
-
+  }
+  if (!map_window->tile_is_black(x, y) && aboard_refused) {
+    scroll->display_string("\nNot while aboard ship!\n");
+  } else if (!map_window->tile_is_black(x, y) && usecode->has_usecode(actor)) {
     MapCoord player_loc = player->get_actor()->get_location();
     MapCoord target = MapCoord(x, y, player_loc.z);
 
@@ -2663,6 +2675,36 @@ void Event::u6_note_cursor_square(uint16 x, uint16 y, uint8 z) {
 // Move's "To " (0x3161D) and the other ds:04BE = 0 prompts (plan 49) ask for a direction, not a target
 bool Event::u6_in_dir_prompt() {
   return u6_press_dir_input || (last_mode == PUSH_MODE && (push_obj || push_actor));
+}
+
+/* [U6 orig] 0x35785(r) (plan 109i-42 §211), asked by Use 0x35910 aboard: the types ds:1D59 - inflated balloon 0x1A7,
+ * balloon plans 0x10E, cannon 0xDD, balloon 0x1A4, horse 0x1AE, ladder 0x131, raft 0x19F, ship 0x19C, skiff 0x19E,
+ * staff 0x4E - are refused, unless r is roster[2C54] itself (the boarded vehicle; a part of the boarded ship is turned
+ * into it by 0x2D04C -> 0x19613 - nuvie: the vehicle actor's surrounding objects) or a skiff uses a ship. So aboard
+ * the only switch to another vehicle by Use is skiff -> ship: 0x34919 (no xrefs) is reached only through the handler
+ * table after 0x35910. roster[2C54] is nuvie's player actor (actor 0 aboard, the selected member in the alias). */
+bool Event::u6_aboard_use_refused(Obj *obj, Actor *actor) {
+  static const uint16 types[] = { 0x1A7, 0x10E, 0xDD, 0x1A4, 0x1AE, 0x131, 0x19F, 0x19C, 0x19E, 0x4E };
+  uint16 t = obj ? obj->obj_n : actor->get_obj_n();
+  bool listed = false;
+  for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++)
+    if (types[i] == t)
+      listed = true;
+  if (!listed)
+    return false;
+  Actor *c = player->get_actor();
+  if (actor && actor == c)
+    return false;
+  if (obj && c) {
+    std::list<Obj *> *parts = c->get_surrounding_obj_list();
+    if (parts)
+      for (std::list<Obj *>::iterator it = parts->begin(); it != parts->end(); it++)
+        if (*it == obj)
+          return false;
+  }
+  if (c && c->get_obj_n() == OBJ_U6_SKIFF && t == OBJ_U6_SHIP)
+    return false;
+  return true;
 }
 
 /* [U6 orig] Talk 0x20AD3, Look 0x302F7, Get 0x30F85, Move 0x3151B and Use 0x35809: d = 0x146A9(B6A5, B6A3) against

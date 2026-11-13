@@ -406,6 +406,7 @@ friend class Magic; // FIXME
  void u6_note_cursor_square(uint16 x, uint16 y, uint8 z);
  bool u6_in_dir_prompt(); // a direction prompt the original reads with ds:04BE = 0 (no target): B6A3 is not written
  void u6_face_cursor();
+ bool u6_aboard_use_refused(Obj *obj, Actor *actor); // [U6 orig] 0x35785 (plan 109i-42 §211)
  void u6_walk_target_update(sint16 px, sint16 py, bool new_press);
  int u6_walk_sample(uint32 mx, uint32 my, bool sample_new, bool &walk_new, sint8 delay_override = -1);
  void multiuse(uint16 wx, uint16 wy);
