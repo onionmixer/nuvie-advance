@@ -1820,7 +1820,10 @@ function actor_get_weapon(attacker, foe)
    -- [U6 orig] spellbook 0x39 / charge 0x150 is taken at once when 0x3B8F9(3,0) == 0, then ds:2C69 (storm) == 0, then
    -- [U6 orig] 0x3B8F9(quality,0) < 16; otherwise (that object too) the strictly higher 0x2C0D4 damage (the weapon table
    -- [U6 orig] for a record >= 0x100; best starts at 0) whose range 0x2BA04 reaches; else the attacker (bare hands)
-   local range = get_combat_range(math.abs(foe.x - attacker.x), math.abs(foe.y - attacker.y))
+   -- [U6 orig] plan 109i-42 §219c: 0x2DC33 reads both records' ds:6828 (a party member inside record 0: (0, Y & 0x3C0))
+   local ax, ay = u6_actor_record_xy(attacker)
+   local fx, fy = u6_actor_record_xy(foe)
+   local range = get_combat_range(math.abs(fx - ax), math.abs(fy - ay))
    local max_dmg = 0
    local obj, weapon
    
@@ -3133,11 +3136,10 @@ function actor_wt_flank(actor)
    local should_move_actor = false
    local weapon_obj = actor_get_weapon(actor, target_actor)
    local weapon_range = get_weapon_range(weapon_obj.obj_n)
-   local attack_range = Actor.get_range(actor, tmp_x, tmp_y)
+   -- [U6 orig] plan 109i-42 §219c: 0x2E7E2 |dx| < 8, |dy| < 8, ds:196C <= the range, then LOS 0x2BB2F (export 100-108)
+   if abs(tmp_x - actor_x) < 8 and abs(tmp_y - actor_y) < 8 and Actor.get_range(actor, tmp_x, tmp_y) <= weapon_range then
    
-   if attack_range < 9 and attack_range <= weapon_range then
-   
-      if map_can_reach_point(actor_x, actor_y, tmp_x, tmp_y, actor.z) == false then
+      if sub_1D59F(actor, tmp_x, tmp_y, weapon_range) == false then
          if random(0, 1) == 0 then
             -- [U6 orig] plan 109i-42 §219b: 0x2E7E2 (export 113-126) - (aX + dy, aY - dx) or (aX - dy, aY + dx)
             tmp_x = target_actor.y - actor_y + actor_x
@@ -3190,18 +3192,21 @@ end
 function actor_wt_berserk(actor)
    local target_actor = nil
    local alignment = actor.align
-   local actor_x = actor.x
-   local actor_y = actor.y
+   -- [U6 orig] plan 109i-42 §219c: 0x2EC2A - the attacker's and each candidate's ds:6828; the scan is 0..255
+   -- [U6 orig] (0x2EC7A) and drops an empty record (objw 0, 0x2EC83)
+   local actor_x, actor_y = u6_actor_record_xy(actor)
    local max_stats = 0
 
    local i
-   for i=1,0xff do
+   for i=0,0xff do
       local tmp_actor = Actor.get(i)
+      local cand_x, cand_y = u6_actor_record_xy(tmp_actor)
 
       if tmp_actor ~= nil
+       and tmp_actor.obj_n ~= 0
        and tmp_actor.alive == true
        and tmp_actor.actor_num ~= actor.actor_num
-       and actor_find_max_xy_distance(tmp_actor, actor_x, actor_y) <= 8
+       and math.max(abs(cand_x - actor_x), abs(cand_y - actor_y)) <= 8
        and actor_ok_to_attack(actor, tmp_actor) == true
        and (alignment ~= ALIGNMENT_GOOD or tmp_actor.align == ALIGNMENT_EVIL)
        and (alignment ~= ALIGNMENT_EVIL or tmp_actor.align == ALIGNMENT_GOOD)
@@ -3220,24 +3225,24 @@ function actor_wt_berserk(actor)
       return
    end
 
-   local target_x = target_actor.x
-   local target_y = target_actor.y
+   local target_x, target_y = u6_actor_record_xy(target_actor)
+   local foe_x, foe_y = target_x, target_y
    local weapon_obj = actor_get_weapon(actor, target_actor)
    local weapon_range = get_weapon_range(weapon_obj.obj_n)
-   local attack_range = Actor.get_range(actor, target_x, target_y)
 
-   if attack_range < 9 and attack_range <= weapon_range then
+   -- [U6 orig] plan 109i-42 §219c: 0x2ED97-0x2EDBE |dx| < 8, |dy| < 8, ds:196C <= the range; LOS 0x2BB2F (0x2EDD9)
+   if abs(target_x - actor_x) < 8 and abs(target_y - actor_y) < 8 and Actor.get_range(actor, target_x, target_y) <= weapon_range then
 
       --g_obj = target_actor
-      if map_can_reach_point(actor_x, actor_y, target_x, target_y, actor.z) == false then
+      if sub_1D59F(actor, target_x, target_y, weapon_range) == false then
       
          if math.random(0, 1) == 0 then
             -- [U6 orig] plan 109i-42 §219b: 0x2EC2A (0x2EE02..; continuation 0x2ED25) - (aX + dy, aY - dx) or (aX - dy, aY + dx)
-            target_x = target_actor.y - actor_y + actor_x
-            target_y = actor_y - (target_actor.x - actor_x)
+            target_x = foe_y - actor_y + actor_x
+            target_y = actor_y - (foe_x - actor_x)
          else
-            target_x = actor_x - (target_actor.y - actor_y)
-            target_y = target_actor.x - actor_x + actor_y
+            target_x = actor_x - (foe_y - actor_y)
+            target_y = foe_x - actor_x + actor_y
          end
       else
          if actor_attack(actor, target_x, target_y, actor.z, weapon_obj, target_actor) == false then return false end -- plan 109i-24: a refused attack ends the dispatch (perform_worktype)
