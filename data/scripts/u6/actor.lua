@@ -3139,10 +3139,11 @@ function actor_wt_flank(actor)
    
       if map_can_reach_point(actor_x, actor_y, tmp_x, tmp_y, actor.z) == false then
          if random(0, 1) == 0 then
+            -- [U6 orig] plan 109i-42 §219b: 0x2E7E2 (export 113-126) - (aX + dy, aY - dx) or (aX - dy, aY + dx)
             tmp_x = target_actor.y - actor_y + actor_x
-            tmp_y = actor_y - target_actor.x - actor_x
+            tmp_y = actor_y - (target_actor.x - actor_x)
          else
-            tmp_x = actor_x - target_actor.y - actor_y
+            tmp_x = actor_x - (target_actor.y - actor_y)
             tmp_y = target_actor.x - actor_x + actor_y
          end
          should_move_actor = true
@@ -3231,10 +3232,11 @@ function actor_wt_berserk(actor)
       if map_can_reach_point(actor_x, actor_y, target_x, target_y, actor.z) == false then
       
          if math.random(0, 1) == 0 then
+            -- [U6 orig] plan 109i-42 §219b: 0x2EC2A (0x2EE02..; continuation 0x2ED25) - (aX + dy, aY - dx) or (aX - dy, aY + dx)
             target_x = target_actor.y - actor_y + actor_x
-            target_y = actor_y - target_actor.x - actor_x
+            target_y = actor_y - (target_actor.x - actor_x)
          else
-            target_x = actor_x - target_actor.y - actor_y
+            target_x = actor_x - (target_actor.y - actor_y)
             target_y = target_actor.x - actor_x + actor_y
          end
       else
@@ -3471,12 +3473,14 @@ function actor_wt_attack(actor)
 
          if math.random(0, 1) == 0 then
          
+            -- [U6 orig] plan 109i-42 §219b: 0x2E08A-0x2E0BF / 0x2E050-0x2E085 - a quarter turn about the attacker:
+            -- (aX + dy, aY - dx) or (aX - dy, aY + dx) (nuvie had aY - tX - aX and aX - tY - aY)
             target_x = foe_y - actor_y + actor_x
-            target_y = actor_y - foe_x - actor_x
+            target_y = actor_y - (foe_x - actor_x)
          
          else
          
-            target_x = actor_x - foe_y - actor_y
+            target_x = actor_x - (foe_y - actor_y)
             target_y = foe_x - actor_x + actor_y
          end
 
