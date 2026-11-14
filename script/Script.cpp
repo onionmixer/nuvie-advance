@@ -4509,6 +4509,10 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,(int)e->get_mode()); lua_pushboolean(L,e->get_input()->select_from_inventory); lua_pushboolean(L,e->cursor_mode);
         lua_pushboolean(L,mw->selftest_show_cursor()); lua_pushinteger(L,(int)WRAPPED_COORD(c.x-mw->get_cur_x(),c.z)); lua_pushinteger(L,(int)(c.y-mw->get_cur_y()));
         lua_pushboolean(L,vm->get_current_view()==vm->get_inventory_view()); lua_pushboolean(L,g->get_gui()->get_focused_widget()==vm->get_inventory_view()); return 8; }
+    else if(!strcmp(op,"cmd-hit")) { // plan 109i-42 §220d (test only): a command-bar icon's left click as CommandBar::hit (MOVE / EQUIP only) -> the mode
+        Event *e=g->get_event(); if(e->get_mode()==MOVE_MODE || e->get_mode()==EQUIP_MODE) g->get_command_bar()->try_selected_action((sint8)luaL_checkinteger(L,2));
+        lua_pushinteger(L,(int)e->get_mode()); return 1; }
+    else if(!strcmp(op,"view-pick")) { Obj *o=nscript_get_obj_from_args(L,2); if(!o) return luaL_error(L,"view-pick needs an object"); lua_pushboolean(L,g->get_view_manager()->get_inventory_view()->select_obj(o)); lua_pushinteger(L,(int)g->get_event()->get_mode()); return 2; } // §220d (test only): InventoryView::select_obj as its INVSELECT callback
     else if(!strcmp(op,"prompt-state")) { Event *e=g->get_event(); lua_pushinteger(L,(int)e->get_last_mode()); lua_pushboolean(L,e->get_input()->get_direction); lua_pushboolean(L,e->get_input()->get_text); return 3; } // plan 109i-42 §220c (test only): last_mode, get_direction, get_text
     else if(!strcmp(op,"inv-cursor")) { lua_pushboolean(L,g->get_view_manager()->get_inventory_view()->selftest_show_cursor()); return 1; } // plan 109i-42 §220b (test only): the inventory cursor shown
     else if(!strcmp(op,"cmd-select")) { g->get_command_bar()->select_action((sint8)luaL_checkinteger(L,2)); lua_pushinteger(L,g->get_command_bar()->get_selected_action()); return 1; } // plan 109i-42 §220a (test only): the right-click command (CommandBar::select_action)

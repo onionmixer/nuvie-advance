@@ -5446,7 +5446,10 @@ void Event::doAction() {
         scroll->display_string("nothing\n");
         return endAction(true);
       }
-      if (input.select_from_inventory == false)
+      // [U6 orig] plan 109i-42 §220d: 0x30B6A takes the record picked whatever the focus (an inventory click with no
+      // cursor or the map cursor: 0x15EE1 -> 0x15747 -> 8E), so an object pick does not end here
+      bool u6_obj_pick = game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style() && input.type == EVENTINPUT_OBJECT;
+      if (input.select_from_inventory == false && !u6_obj_pick)
         return endAction(true);
 
       if (input.type == EVENTINPUT_MAPCOORD) {
@@ -5780,6 +5783,9 @@ bool Event::newAction(EventMode new_mode) {
     return (false);
   u6_rest_gather_owner = NULL; // a new command cannot be ended by a retired rest timer
   // [U6 orig] plan 109i-42 §220a: a key command from the idle map cursor clears it (0x13E10 / 0x13E34 call 0x16125(0));
+  // [U6 orig] plan 109i-42 §220d: the focus before an icon command - 0 no cursor (MOVE_MODE), 1 the idle map cursor,
+  // 2 the inventory focus (EQUIP_MODE); keyed on the mode (a cancelled focus leaves select_from_inventory)
+  int u6_prev_focus = mode != EQUIP_MODE ? 0 : cursor_mode ? 1 : input.select_from_inventory ? 2 : 0;
   // Combat and a refused Cast set MOVE_MODE directly, so hide the cursor here
   if (cursor_mode && game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style())
     map_window->set_show_cursor(false);
@@ -5832,8 +5838,10 @@ bool Event::newAction(EventMode new_mode) {
       break;
     case SPELL_MODE: break;
     case LOOK_MODE: look_start();
+      u6_icon_prompt_focus(u6_prev_focus);
       break;
     case TALK_MODE: talk_start();
+      u6_icon_prompt_focus(u6_prev_focus);
       break;
     case USE_MODE: use_start();
       break;
@@ -5907,6 +5915,12 @@ bool Event::newAction(EventMode new_mode) {
         }
       }
       drop_start();
+      // [U6 orig] plan 109i-42 §220d: an icon Drop keeps the idle focus - no cursor or the map cursor: no inventory focus
+      // and the panel kept (0x141E1 writes neither 0492 nor 04C0); the inventory focus: as below
+      if (u6_icon_command && game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style() && u6_prev_focus != 2) {
+        u6_icon_prompt_focus(u6_prev_focus);
+        break;
+      }
       // drop to EQUIP_MODE (move cursor to inventory)
     case EQUIP_MODE: // if this was called from moveCursorToInventory, the
       // mode has now changed, so it wont be called again
@@ -6069,6 +6083,23 @@ void Event::moveCursorToMapWindow(bool ToggleCursor) {
     map_window->set_show_cursor(true);
 
 //    map_window->grab_focus(); FIXME add move() and keyhandler to MapWindow, and uncomment this
+}
+
+/* [U6 orig] plan 109i-42 §220d: after an icon's Look / Talk / Drop prompt started (get_target showed the centred map
+ * cursor): the idle focus kept - 0: no cursor (the §220c state: TAB brings one, other keys "what?", the mouse picks);
+ * 1: the map cursor (nuvie centres it; the original keeps 0493/0494 - recorded); 2: the inventory focus. */
+void Event::u6_icon_prompt_focus(int prev) {
+  if (!u6_icon_command || game->get_game_type() != NUVIE_GAME_U6 || game->is_new_style() || mode != INPUT_MODE)
+    return;
+  if (prev == 0) {
+    map_window->set_show_cursor(false); // also the inventory / actor view cursors
+    InventoryView *iv = view_manager->get_inventory_view();
+    if (gui->get_focused_widget() == iv)
+      iv->release_focus();
+    input.select_from_inventory = false;
+    u6_prompt_no_cursor = true;
+  } else if (prev == 2)
+    moveCursorToInventory(); // INPUT_MODE: the inventory cursor on the current inventory view
 }
 
 /* [U6 orig] plan 109i-42 §220c: the first-level object prompt of Look, Talk and Drop (0x1421B: 04BE = 1, 0x17099; a

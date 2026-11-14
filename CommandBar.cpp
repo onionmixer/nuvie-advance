@@ -387,7 +387,10 @@ bool CommandBar::try_selected_action(sint8 command_num)
 		default: break;
 	}
 
+	// [U6 orig] plan 109i-42 §220d: an icon command keeps the idle focus (0x141E1 -> 0x1421B write no ds:0492)
+	event->u6_icon_command = true;
 	bool started = event->newAction(mode);
+	event->u6_icon_command = false;
 	// a U6 action that did not start (Cast/Get/Drop/Move aboard a vehicle, nuvie's Attack aboard, paused, ...) leaves no
 	// input for this press: callers would select a target (select_target asserts outside INPUT_MODE). [U6 orig] a
 	// refused command's handler reads no target (0x141F7, plan 43)
