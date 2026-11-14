@@ -5435,6 +5435,14 @@ void Event::doAction() {
       return;
     }
     if (!drop_obj) {
+      // [U6 orig] plan 109i-42 §219z: Drop 0x30B6A refuses a map pick (B6B3 -1, or A0AB & 0x18 == 0: a map record or
+      // actor) with "%s\n" (ds:1D6D) and "nothing" (ds:0DE6 -> ds:1420), whatever the focus (0492 1 or 2); nuvie
+      // ended silently for a map-cursor pick (D, TAB back to the map). An actor by number (select_actor) is unchanged.
+      if (game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style()
+          && input.type == EVENTINPUT_MAPCOORD && input.u6_map_pick) {
+        scroll->display_string("nothing\n");
+        return endAction(true);
+      }
       if (input.select_from_inventory == false)
         return endAction(true);
 

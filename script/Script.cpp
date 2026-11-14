@@ -4492,6 +4492,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
         SDL_Event ev; memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYDOWN; ev.key.state=SDL_PRESSED; ev.key.keysym.mod=KMOD_NONE; ev.key.keysym.sym=SDLK_TAB; ev.key.keysym.scancode=SDL_SCANCODE_TAB;
         if(GUI::get_gui()->HandleEvent(&ev)==GUI_PASS) g->get_event()->handleEvent(&ev);
         lua_pushinteger(L,(int)g->get_event()->get_mode()); lua_pushboolean(L,g->get_event()->get_input()->select_from_inventory); return 2; }
+    else if(!strcmp(op,"drop-key")) { // plan 109i-42 §219z (test only): the D key's ActionDrop from MOVE_MODE, no cleanup -> the mode, select_from_inventory
+        Event *e=g->get_event(); if(e->get_mode()!=MOVE_MODE) return luaL_error(L,"drop-key needs MOVE_MODE");
+        ActionDrop(NULL); lua_pushinteger(L,(int)e->get_mode()); lua_pushboolean(L,e->get_input()->select_from_inventory); return 2; }
+    else if(!strcmp(op,"select-member")) { // plan 109i-42 §219z (test only): Event::select_party_member(n) in INPUT_MODE, as a number key in a prompt -> the mode after
+        Event *e=g->get_event(); if(e->get_mode()!=INPUT_MODE) return luaL_error(L,"select-member needs INPUT_MODE");
+        e->select_party_member((uint8)luaL_checkinteger(L,2)); lua_pushinteger(L,(int)e->get_mode()); return 1; }
     else if(!strcmp(op,"use-blocked")) { lua_pushinteger(L,b->use_blocked(nscript_get_obj_from_args(L,2))); return 1; } // plan 109i-42 §219m: 0x35A3A's barrier for the object (1 = "Not now!"; test only)
     else if(!strcmp(op,"alt-code")) { g->get_event()->alt_code(luaL_checkstring(L,2)); lua_pushinteger(L,(int)g->get_event()->get_mode()); return 1; } // plan 109i-42 §210: Event::alt_code as the ALT digits give it -> the mode after
     else if(!strcmp(op,"model-actor")) { int a=(int)luaL_checkinteger(L,2); Actor *ac=(a>=0 && a<256)?g->get_actor_manager()->get_actor((uint8)a):NULL; lua_pushinteger(L,(b->active() && ac)?b->model().astat[a]:-1); lua_pushinteger(L,(b->active() && ac)?b->model().flags[a]:-1); lua_pushinteger(L,ac?ac->u6_obj_flags_byte():-1); return 3; } // plan 109i-42 §138: the model's status / flags bytes and nuvie's object flags (read only)
