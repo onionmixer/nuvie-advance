@@ -4508,6 +4508,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,(int)e->get_mode()); lua_pushboolean(L,e->get_input()->select_from_inventory); lua_pushboolean(L,e->cursor_mode);
         lua_pushboolean(L,mw->selftest_show_cursor()); lua_pushinteger(L,(int)WRAPPED_COORD(c.x-mw->get_cur_x(),c.z)); lua_pushinteger(L,(int)(c.y-mw->get_cur_y()));
         lua_pushboolean(L,vm->get_current_view()==vm->get_inventory_view()); lua_pushboolean(L,g->get_gui()->get_focused_widget()==vm->get_inventory_view()); return 8; }
+    else if(!strcmp(op,"inv-cursor")) { lua_pushboolean(L,g->get_view_manager()->get_inventory_view()->selftest_show_cursor()); return 1; } // plan 109i-42 §220b (test only): the inventory cursor shown
     else if(!strcmp(op,"cmd-select")) { g->get_command_bar()->select_action((sint8)luaL_checkinteger(L,2)); lua_pushinteger(L,g->get_command_bar()->get_selected_action()); return 1; } // plan 109i-42 §220a (test only): the right-click command (CommandBar::select_action)
     else if(!strcmp(op,"drop-key")) { // plan 109i-42 §219z (test only): the D key's ActionDrop from MOVE_MODE, no cleanup -> the mode, select_from_inventory
         Event *e=g->get_event(); if(e->get_mode()!=MOVE_MODE) return luaL_error(L,"drop-key needs MOVE_MODE");

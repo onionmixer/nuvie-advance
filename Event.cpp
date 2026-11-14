@@ -5737,6 +5737,16 @@ void Event::cancelAction() {
       callback_user_data = NULL;
     }
   } else if (mode == EQUIP_MODE) {
+    // [U6 orig] plan 109i-42 §220b: space / ESC with a cursor up and no command (0x169EB): 0x16125(0) restores the
+    // inventory highlight, ds:0492 = 0 (no cursor), the key swallowed; the panel stays. nuvie kept the inventory cursor,
+    // its focus and select_from_inventory after endAction
+    if (game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style()) {
+      InventoryView *iv = view_manager->get_inventory_view();
+      iv->set_show_cursor(false);
+      if (gui->get_focused_widget() == iv) // release_focus clears the GUI's focus whatever it is
+        iv->release_focus();
+      input.select_from_inventory = false;
+    }
     endAction();
     return;
   } else if (looking_at_spellbook && view_manager->get_spell_view() != NULL) {

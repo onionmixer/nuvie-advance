@@ -73,6 +73,7 @@ class InventoryView : public View {
  bool set_actor(Actor *actor, bool pickpocket = false);
  unsigned long long u6_actor_version() const { return u6_content_version; }
  void set_show_cursor(bool state);
+ bool selftest_show_cursor() const { return show_cursor; } // plan 109i-42 §220b (test only)
  void moveCursorToSlot(uint8 slot_num);
  void moveCursorToInventory(uint8 inv_x = 0, uint8 inv_y = 0);
  void moveCursorRelative(sint8 new_x, sint8 new_y);
