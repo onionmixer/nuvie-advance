@@ -119,10 +119,12 @@ const U6ObjectType U6ObjectTypes[] =
     { OBJ_U6_MEAT,        0,0,USE_EVENT_USE,&U6UseCode::use_food,OBJTYPE_FOOD },
     { OBJ_U6_GRAPES,      0,0,USE_EVENT_USE,&U6UseCode::use_food,OBJTYPE_FOOD },
     { OBJ_U6_HAM,         0,0,USE_EVENT_USE,&U6UseCode::use_food,OBJTYPE_FOOD },
-    { OBJ_U6_GARLIC,      0,0,USE_EVENT_USE,&U6UseCode::use_food,OBJTYPE_FOOD },
+    // [U6 orig] plan 109i-42 §219t: garlic 0x43 and the dragon egg 0x1A1 are not in 0x2F86E's list (ds:1C30): Use says
+    // [U6 orig] "Not usable" without cost. The FOOD property stays for nuvie's camp meals (the camp set is §219u).
+    { OBJ_U6_GARLIC,      0,0,0,NULL,OBJTYPE_FOOD },
     { OBJ_U6_HORSE_CHOPS, 0,0,USE_EVENT_USE,&U6UseCode::use_food,OBJTYPE_FOOD },
     { OBJ_U6_JAR_OF_HONEY,0,0,USE_EVENT_USE,&U6UseCode::use_food,OBJTYPE_FOOD },
-    { OBJ_U6_DRAGON_EGG,  0,0,USE_EVENT_USE,&U6UseCode::use_food,OBJTYPE_FOOD },
+    { OBJ_U6_DRAGON_EGG,  0,0,0,NULL,OBJTYPE_FOOD }, // §219t: not usable (see garlic)
     { OBJ_U6_FISH,        0,0,USE_EVENT_USE,&U6UseCode::use_food,OBJTYPE_FOOD },
     
     { OBJ_U6_FAN, 0, 0,USE_EVENT_USE,&U6UseCode::use_fan,OBJTYPE_NONE },
