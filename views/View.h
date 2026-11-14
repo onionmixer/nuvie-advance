@@ -51,6 +51,7 @@ class View: public GUI_Widget
  Party *party;
 
  uint8 cur_party_member;
+ bool u6_solo_clamp_off = false; // [U6 orig] §219r: an explicit actor's display (InventoryView::set_actor) is not the panel refresh
  uint8 bg_color;
  bool new_ui_mode;
 

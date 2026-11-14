@@ -28,6 +28,8 @@
 #include "ViewManager.h"
 #include "View.h"
 #include "Actor.h"
+#include "Game.h"
+#include "Player.h"
 
 #include "GUI_widget.h"
 #include "GUI_button.h"
@@ -74,6 +76,14 @@ bool View::init(uint16 x, uint16 y, Font *f, Party *p, TileManager *tm, ObjManag
 bool View::set_party_member(uint8 party_member)
 {
  uint16 size = party->get_party_size();
+ // [U6 orig] plan 109i-42 §219r: the panel refresh 0x13A67 (ds:033A dirty) sets ds:04B3 to the solo slot (ds:2CC3 >= 0),
+ // so in solo mode the status / inventory panel shows the solo member after any browse (the arrows, a member pick)
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+   {
+    sint8 solo = Game::get_game()->get_player()->u6_solo_member();
+    if(solo >= 0 && solo < (sint8)size && !u6_solo_clamp_off)
+      party_member = (uint8)solo;
+   }
  
  if(party_member < size)
    {

@@ -88,7 +88,7 @@ bool InventoryView::set_party_member(uint8 party_member)
 
    if(combat_button)
    {
-     if(party_member == 0)
+     if(cur_party_member == 0) // §219r: the slot shown (the solo clamp)
        combat_button->Hide();
      else
        combat_button->Show();
@@ -112,7 +112,11 @@ bool InventoryView::set_actor(Actor *actor, bool pickpocket)
 
    if(party->contains_actor(actor))
    {
+     // [U6 orig] plan 109i-42 §219r: a target's inventory (e.g. Pickpocket 0x24235) is drawn for that actor directly,
+     // not through the solo panel clamp of 0x13A67
+     u6_solo_clamp_off = true;
      set_party_member(party->get_member_num(actor));
+     u6_solo_clamp_off = false;
      return true;
    }
    picking_pocket = pickpocket;
