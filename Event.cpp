@@ -5385,7 +5385,13 @@ void Event::doAction() {
 
     // assert(mode != USE_MODE);
   } else if (mode == GET_MODE) {
-    if (input.type == EVENTINPUT_OBJECT)
+    // [U6 orig] plan 109i-42 §220e: Get 0x30F85 refuses a contained record (A0AB & 0x18 != 0) with "%s\n" "nothing"
+    // (an inventory pick: the mouse, the inventory focus after TAB, the a9 paths); nuvie took it into the inventory
+    if (game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style() && input.type == EVENTINPUT_OBJECT
+        && input.obj && !input.obj->is_on_map()) {
+      scroll->display_string("nothing\n"); // as u6_get's refusal
+      scroll->display_prompt();
+    } else if (input.type == EVENTINPUT_OBJECT)
       perform_get(input.obj);
     else if (input.type == EVENTINPUT_MAPCOORD_DIR)
       get(input.loc->sx, input.loc->sy);
@@ -6106,9 +6112,16 @@ void Event::u6_icon_prompt_focus(int prev) {
  * result other than 0x8E prints "what?\n", 0x142BB). Get / Move / Use start a direction prompt in nuvie (is_ranged_select
  * false) - not here (recorded). */
 bool Event::u6_first_prompt() {
-  return game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style() && mode == INPUT_MODE && !input.get_text
-      && !input.get_direction && callback_target == NULL && !(magic && magic->is_waiting_for_inventory_obj())
-      && !u6_magic_prompt && (last_mode == LOOK_MODE || last_mode == TALK_MODE || (last_mode == DROP_MODE && !drop_obj));
+  if (game->get_game_type() != NUVIE_GAME_U6 || game->is_new_style() || mode != INPUT_MODE || input.get_text
+      || callback_target != NULL || (magic && magic->is_waiting_for_inventory_obj()) || u6_magic_prompt)
+    return false;
+  // [U6 orig] §220e: Get / Move / Use (0x13E10: 0495 = 0xFF) start nuvie's direction prompt (is_ranged_select false);
+  // after the hidden-cursor TAB it is a free cursor (0495 = 7, get_direction cleared) - both forms count
+  if (last_mode == GET_MODE || (last_mode == USE_MODE && !usecode->is_script_running())
+      || (last_mode == PUSH_MODE && !push_obj && !push_actor && !u6_inv_move))
+    return true;
+  return !input.get_direction
+      && (last_mode == LOOK_MODE || last_mode == TALK_MODE || (last_mode == DROP_MODE && !drop_obj));
 }
 
 /* [U6 orig] plan 109i-42 §220c: 0x16399 in a command's prompt (04BE = 1). With a cursor (ds:0492 1 / 2) space / ESC
@@ -6125,8 +6138,9 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
   bool cancel_key = kt == CANCEL_ACTION_KEY || event->key.keysym.sym == SDLK_ESCAPE;
   InventoryView *iv = view_manager->get_inventory_view();
   if (!u6_prompt_no_cursor) {
-    if (!cancel_key || !(map_window->get_show_cursor() || iv->get_show_cursor()))
+    if (!cancel_key || !(map_window->get_show_cursor() || map_window->get_show_use_cursor() || iv->get_show_cursor()))
       return false;
+    map_window->set_show_use_cursor(false); // §220e: the direction prompt's cursor
     map_window->set_show_cursor(false); // also the inventory / actor view cursors
     if (gui->get_focused_widget() == iv) // release_focus clears the GUI's focus whatever it is
       iv->release_focus();
@@ -6136,6 +6150,7 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
   }
   if (kt == TOGGLE_CURSOR_KEY) {
     u6_prompt_no_cursor = false;
+    input.get_direction = false; // [U6 orig] §220e: 0x16DD1 0495 = 7 - Get / Move / Use get a free cursor (any square)
     if (view_manager->get_current_view() == iv) { // 0x16DA6: the inventory focus (0492 = 2), the panel kept
       iv->set_show_cursor(true);
       iv->grab_focus();

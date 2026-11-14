@@ -4497,7 +4497,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
             { "tab", SDLK_TAB, SDL_SCANCODE_TAB }, { "return", SDLK_RETURN, SDL_SCANCODE_RETURN }, { "space", SDLK_SPACE, SDL_SCANCODE_SPACE },
             { "escape", SDLK_ESCAPE, SDL_SCANCODE_ESCAPE }, { "right", SDLK_RIGHT, SDL_SCANCODE_RIGHT }, { "left", SDLK_LEFT, SDL_SCANCODE_LEFT },
             { "up", SDLK_UP, SDL_SCANCODE_UP }, { "down", SDLK_DOWN, SDL_SCANCODE_DOWN }, { "b", SDLK_b, SDL_SCANCODE_B },
-            { "l", SDLK_l, SDL_SCANCODE_L }, { "t", SDLK_t, SDL_SCANCODE_T }, { "d", SDLK_d, SDL_SCANCODE_D }, { "c", SDLK_c, SDL_SCANCODE_C }, { "1", SDLK_1, SDL_SCANCODE_1 } }; // §220c: l t d c 1
+            { "l", SDLK_l, SDL_SCANCODE_L }, { "t", SDLK_t, SDL_SCANCODE_T }, { "d", SDLK_d, SDL_SCANCODE_D }, { "c", SDLK_c, SDL_SCANCODE_C }, { "1", SDLK_1, SDL_SCANCODE_1 },
+            { "g", SDLK_g, SDL_SCANCODE_G }, { "m", SDLK_m, SDL_SCANCODE_M }, { "u", SDLK_u, SDL_SCANCODE_U } }; // §220c: l t d c 1; §220e: g m u
         const char *n=luaL_checkstring(L,2); size_t i=0;
         for(; i<sizeof(keys)/sizeof(keys[0]) && strcmp(n,keys[i].n); i++) ;
         if(i==sizeof(keys)/sizeof(keys[0])) return luaL_error(L,"key-sym: unknown key");
@@ -4513,7 +4514,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         Event *e=g->get_event(); if(e->get_mode()==MOVE_MODE || e->get_mode()==EQUIP_MODE) g->get_command_bar()->try_selected_action((sint8)luaL_checkinteger(L,2));
         lua_pushinteger(L,(int)e->get_mode()); return 1; }
     else if(!strcmp(op,"view-pick")) { Obj *o=nscript_get_obj_from_args(L,2); if(!o) return luaL_error(L,"view-pick needs an object"); lua_pushboolean(L,g->get_view_manager()->get_inventory_view()->select_obj(o)); lua_pushinteger(L,(int)g->get_event()->get_mode()); return 2; } // §220d (test only): InventoryView::select_obj as its INVSELECT callback
-    else if(!strcmp(op,"prompt-state")) { Event *e=g->get_event(); lua_pushinteger(L,(int)e->get_last_mode()); lua_pushboolean(L,e->get_input()->get_direction); lua_pushboolean(L,e->get_input()->get_text); return 3; } // plan 109i-42 §220c (test only): last_mode, get_direction, get_text
+    else if(!strcmp(op,"prompt-state")) { Event *e=g->get_event(); lua_pushinteger(L,(int)e->get_last_mode()); lua_pushboolean(L,e->get_input()->get_direction); lua_pushboolean(L,e->get_input()->get_text); lua_pushboolean(L,g->get_map_window()->get_show_use_cursor()); return 4; } // §220e: + the use cursor // plan 109i-42 §220c (test only): last_mode, get_direction, get_text
     else if(!strcmp(op,"inv-cursor")) { lua_pushboolean(L,g->get_view_manager()->get_inventory_view()->selftest_show_cursor()); return 1; } // plan 109i-42 §220b (test only): the inventory cursor shown
     else if(!strcmp(op,"cmd-select")) { g->get_command_bar()->select_action((sint8)luaL_checkinteger(L,2)); lua_pushinteger(L,g->get_command_bar()->get_selected_action()); return 1; } // plan 109i-42 §220a (test only): the right-click command (CommandBar::select_action)
     else if(!strcmp(op,"drop-key")) { // plan 109i-42 §219z (test only): the D key's ActionDrop from MOVE_MODE, no cleanup -> the mode, select_from_inventory
