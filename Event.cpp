@@ -3158,6 +3158,7 @@ bool Event::u6_drop_select(Obj *obj) {
   drop_obj = obj;
   u6_drop_active = true;
   u6_drop_asking = false;
+  u6_drop_src_hidden = u6_prompt_was_hidden; // [U6 orig] §220h: the pick's endAction just ran (select_obj -> endAction -> doAction)
   u6_drop_l.src = obj;
   u6_drop_l.owner = owner;
   scroll->display_string(u6_name(obj)); // [U6 orig] 0x30BA5: the name alone (plan 109i-39)
@@ -3198,6 +3199,12 @@ void Event::u6_drop_ask_location() {
     u6_drop_preset = false;
     MapCoord l = u6_drop_preset_loc;
     select_target(l.x, l.y, l.z);
+    return;
+  }
+  // [U6 orig] plan 109i-42 §220h: 0x30B6A keeps ds:0492 = 0 (no cursor) if the object was picked with none
+  if (u6_drop_src_hidden && game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style() && mode == INPUT_MODE) {
+    map_window->set_show_cursor(false);
+    u6_prompt_no_cursor = true;
   }
 }
 
@@ -4800,6 +4807,7 @@ bool Event::drop_start() {
   drop_qty = 0;
   drop_x = drop_y = -1;
   u6_drop_cmd = true; // [U6 orig] a Drop command; MapWindow's inventory-to-map drag clears it
+  u6_drop_src_hidden = false; // §220h
 
 //    get_obj_from_inventory(some actor, "Drop-");
 //    get_obj_from_inventory("Drop-");
@@ -5954,6 +5962,7 @@ bool Event::newAction(EventMode new_mode) {
  * This clears visible cursors, and resets all variables used by actions.
  */
 void Event::endAction(bool prompt) {
+  u6_prompt_was_hidden = u6_prompt_no_cursor; // §220h: read by u6_drop_select right after the object pick
   u6_prompt_no_cursor = false; // [U6 orig] §220c: the prompt is over
   u6_rest_gather_owner = NULL;
   if (prompt) {
@@ -6136,6 +6145,8 @@ bool Event::u6_first_prompt() {
   if (last_mode == GET_MODE || (last_mode == USE_MODE && !usecode->is_script_running())
       || (last_mode == PUSH_MODE && !push_obj && !push_actor && !u6_inv_move))
     return true;
+  if (u6_drop_location_prompt()) // §220h: Drop's "Location: " (0x30B6A reads through 0x17099 with 04BE = 1)
+    return true;
   return !input.get_direction
       && (last_mode == LOOK_MODE || last_mode == TALK_MODE || (last_mode == DROP_MODE && !drop_obj));
 }
@@ -6179,8 +6190,17 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
     return true;
   }
   u6_prompt_no_cursor = false;
+  if (u6_drop_location_prompt()) { // [U6 orig] §220h: the raw key reaches 0x30B6A: B6B1 -1 -> "\n" "\nNot possible\n"
+    endAction(); // INPUT -> DROP_MODE, as a selection does
+    u6_drop_target(NULL);
+    return true;
+  }
   cancelAction(); // the command's "what?\n"
   return true;
+}
+
+bool Event::u6_drop_location_prompt() {
+  return mode == INPUT_MODE && last_mode == DROP_MODE && drop_obj && u6_drop_active && !u6_drop_asking && !input.get_text;
 }
 
 /* [U6 orig] plan 109i-42 §220a: TAB with no cursor (ds:0492 == 0, no command) and a panel other than the inventory

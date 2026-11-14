@@ -434,7 +434,10 @@ friend class Magic; // FIXME
  void moveCursorToMapWindow(bool ToggleCursor = false);
  void moveCursorToInventory();
  void u6_idle_map_cursor(); // [U6 orig] plan 109i-42 §220a: the idle TAB's map cursor (0x16D89, ds:0492 0 -> 1)
+ bool u6_prompt_was_hidden = false; // [U6 orig] §220h: the hidden state the last endAction cleared
+ bool u6_drop_src_hidden = false; // §220h: Drop's object picked with no cursor (0492 0 kept by 0x30B6A), past the quantity
  bool u6_prompt_no_cursor = false; // [U6 orig] plan 109i-42 §220c: a Look / Talk / Drop prompt whose cursor space / ESC hid (ds:0492 = 0)
+ bool u6_drop_location_prompt(); // §220h
  bool u6_first_prompt(); // §220c: the first-level object prompt of Look, Talk or Drop (0x1421B -> 0x17099)
  bool u6_prompt_key(const SDL_Event *event); // §220c: true if the key was taken
 
