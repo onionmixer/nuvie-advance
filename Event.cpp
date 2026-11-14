@@ -5850,6 +5850,7 @@ bool Event::newAction(EventMode new_mode) {
       u6_icon_prompt_focus(u6_prev_focus);
       break;
     case USE_MODE: use_start();
+      u6_icon_prompt_focus(u6_prev_focus); // [U6 orig] §220f: the icon's Use (0x1421B directly) keeps the idle focus
       break;
     case GET_MODE:
       // [U6 orig] 0x141E1/0x141F7: "Get-" + "Not while aboard ship!\n" aboard (plan 30; ds:2C54 == ds:8E50, §210)
@@ -5860,6 +5861,7 @@ bool Event::newAction(EventMode new_mode) {
         return false;
       }
       get_start();
+      u6_icon_prompt_focus(u6_prev_focus); // §220f
       break;
     case MULTIUSE_MODE: get_target("");
       if (game->get_party()->is_in_combat_mode())
@@ -5901,6 +5903,7 @@ bool Event::newAction(EventMode new_mode) {
         return false;
       }
       push_start();
+      u6_icon_prompt_focus(u6_prev_focus); // §220f
       break;
     case DROP_MODE:
       // [U6 orig] 0x141E1/0x141F7: "Drop-" + "Not while aboard ship!\n" aboard (before the EQUIP fallthrough; §210)
@@ -6098,14 +6101,27 @@ void Event::u6_icon_prompt_focus(int prev) {
   if (!u6_icon_command || game->get_game_type() != NUVIE_GAME_U6 || game->is_new_style() || mode != INPUT_MODE)
     return;
   if (prev == 0) {
+    map_window->set_show_use_cursor(false); // §220f: Get / Move / Use's direction prompt cursor
     map_window->set_show_cursor(false); // also the inventory / actor view cursors
     InventoryView *iv = view_manager->get_inventory_view();
     if (gui->get_focused_widget() == iv)
       iv->release_focus();
     input.select_from_inventory = false;
     u6_prompt_no_cursor = true;
-  } else if (prev == 2)
+  } else if (prev == 1) {
+    // [U6 orig] §220f: Get / Move / Use from the icon skip 0x13E10 (0495 = 0xFF): the idle map cursor's 0495 = 7
+    // (0x16DD1) stays - a free cursor, not the adjacent-square prompt
+    if (input.get_direction) {
+      input.get_direction = false;
+      map_window->set_show_use_cursor(false);
+      map_window->centerCursor();
+      map_window->set_show_cursor(true);
+    }
+  } else if (prev == 2) {
+    input.get_direction = false; // §220f: the inventory focus kept (Get / Move / Use pick from it)
+    map_window->set_show_use_cursor(false); // before: it hides the inventory cursor too
     moveCursorToInventory(); // INPUT_MODE: the inventory cursor on the current inventory view
+  }
 }
 
 /* [U6 orig] plan 109i-42 §220c: the first-level object prompt of Look, Talk and Drop (0x1421B: 04BE = 1, 0x17099; a
