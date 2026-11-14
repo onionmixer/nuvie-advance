@@ -1177,6 +1177,15 @@ bool U6UseCode::use_switch(Obj *obj, UseCodeEvent ev)
 
 /* USE: light or douse various fire objects (toggling their frame number)
  */
+/* [U6 orig] plan 109i-42 §219s: 0x35EAB - "\n%s\n" with ds:0DF2 ("Not usable") from a type's handler (the brazier with
+ * frame & 2), after the command's range tests; the command then charges 5 (0x35F2C) */
+bool U6UseCode::u6_not_usable_late(Obj *obj, UseCodeEvent ev)
+{
+    if(ev == USE_EVENT_USE)
+        scroll->display_string("\nNot usable\n");
+    return true;
+}
+
 bool U6UseCode::use_firedevice(Obj *obj, UseCodeEvent ev)
 {
     if(obj->obj_n == OBJ_U6_BRAZIER && obj->frame_n == 2)

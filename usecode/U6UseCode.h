@@ -144,6 +144,7 @@ class U6UseCode: public UseCode, public CallBack
  bool use_silver_horn(Obj *obj, UseCodeEvent ev);
  bool use_food(Obj *obj, UseCodeEvent ev);
  bool use_firedevice(Obj *obj, UseCodeEvent ev);
+ bool u6_not_usable_late(Obj *obj, UseCodeEvent ev); // [U6 orig] §219s: 0x35EAB "Not usable" after the dispatch
  bool use_fan(Obj *obj, UseCodeEvent ev);
  bool use_sextant(Obj *obj, UseCodeEvent ev);
  bool use_staff(Obj *obj, UseCodeEvent ev);

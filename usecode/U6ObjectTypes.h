@@ -78,6 +78,13 @@ const U6ObjectType U6ObjectTypes[] =
     { OBJ_U6_BRAZIER,   0,0,USE_EVENT_USE,&U6UseCode::use_firedevice,OBJTYPE_NONE },
     { OBJ_U6_BRAZIER,   1,0,USE_EVENT_USE,&U6UseCode::use_firedevice,OBJTYPE_NONE },
     { OBJ_U6_BRAZIER,   2,0,USE_EVENT_LOOK,&U6UseCode::holy_flame,OBJTYPE_NONE },
+    // [U6 orig] plan 109i-42 §219s: 0x35CC4 - a brazier with frame & 2 is a usable type whose Use prints "Not usable" (0x35EAB)
+    // [U6 orig] after the range / barrier / hand tests, then the 0x35F2C cost
+    { OBJ_U6_BRAZIER,   2,0,USE_EVENT_USE,&U6UseCode::u6_not_usable_late,OBJTYPE_NONE },
+    { OBJ_U6_BRAZIER,   3,0,USE_EVENT_USE,&U6UseCode::u6_not_usable_late,OBJTYPE_NONE },
+    // [U6 orig] §219s: the bucket of milk 0xB4 is in the food group 0x35CDF -> 0x355D3 ("You eat the food.", the record
+    // [U6 orig] deleted: not stackable); not a food for nuvie's camp meals (OBJTYPE_NONE)
+    { OBJ_U6_BUCKET_OF_MILK, 255,0,USE_EVENT_USE,&U6UseCode::use_food,OBJTYPE_NONE },
     { OBJ_U6_TORCH,     255,0,USE_EVENT_USE|USE_EVENT_READY|USE_EVENT_GET|USE_EVENT_DROP,&U6UseCode::torch,OBJTYPE_NONE },
     { OBJ_U6_SPELLBOOK, 255,0,USE_EVENT_USE|USE_EVENT_LOOK,&U6UseCode::use_spellbook,OBJTYPE_NONE },
 
