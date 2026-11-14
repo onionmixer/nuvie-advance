@@ -1547,6 +1547,23 @@ bool Event::look(Actor *actor) {
   }
 
   actor_manager->print_actor(actor); // DEBUG
+  // [U6 orig] plan 109i-42 §219v: 0x302F7's actor branch - "Thou dost see ", then for a record without the party bit (or
+  // aboard: 2C54 == 8E50) 0x2FED1's article of the CURRENT word's tile (0x2FCAE; an actor type is never a counted stack
+  // class), then 0x1D15C (U6Actor::u6_name: the roster name of a party member, the saved word when asleep / dead, else
+  // the current word) and LF. The statues' actors (no word: nuvie's statue redirect) keep the old text (recorded).
+  if (game->get_game_type() == NUVIE_GAME_U6 && actor->get_obj_n() != 0) {
+    U6Actor *ua = static_cast<U6Actor *>(actor);
+    std::string s = "Thou dost see ";
+    if (!(ua->u6_status_byte() & 0x80) || player->u6_aboard()) {
+      static const char *art[4] = { "", "a ", "an ", "the " };
+      uint16 tile = obj_manager->get_obj_tile_num(actor->get_obj_n()) + actor->get_frame_n();
+      s += art[game->get_tile_manager()->u6_article(tile) & 3];
+    }
+    s += ua->u6_name();
+    s += "\n";
+    scroll->display_string(s);
+    return (had_portrait);
+  }
   scroll->display_string("Thou dost see ");
   // show real actor name and portrait if in avatar's party
   if ((p_id = player->get_party()->get_member_num(actor)) >= 0)
