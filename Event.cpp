@@ -1541,7 +1541,10 @@ bool Event::look(Actor *actor) {
   if (game->user_paused())
     return (false);
 
-  if (actor->get_actor_num() != 0) {
+  // [U6 orig] plan 109i-42 §219w: 0x302F7 calls the Look panel 0x2F969 (portrait / doll) only when not aboard (2C54 !=
+  // 8E50); the statues' actors (no word, nuvie's statue redirect) keep nuvie's portrait (recorded)
+  bool u6_aboard_look = game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard() && actor->get_obj_n() != 0;
+  if (actor->get_actor_num() != 0 && !u6_aboard_look) {
     display_portrait(actor);
     had_portrait = view_manager->get_portrait_view()->get_waiting();
   }
