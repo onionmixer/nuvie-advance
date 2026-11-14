@@ -4510,6 +4510,21 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,(int)e->get_mode()); lua_pushboolean(L,e->get_input()->select_from_inventory); lua_pushboolean(L,e->cursor_mode);
         lua_pushboolean(L,mw->selftest_show_cursor()); lua_pushinteger(L,(int)WRAPPED_COORD(c.x-mw->get_cur_x(),c.z)); lua_pushinteger(L,(int)(c.y-mw->get_cur_y()));
         lua_pushboolean(L,vm->get_current_view()==vm->get_inventory_view()); lua_pushboolean(L,g->get_gui()->get_focused_widget()==vm->get_inventory_view()); return 8; }
+    else if(!strcmp(op,"scroll-show")) { g->get_scroll()->Show(); return 0; } // plan 109i-42 §220j (test only): the after-load hook runs before Game::loadGame's scroll->Show() (Game.cpp 392); a hidden MsgScroll gets no locked input (GUI.cpp 354)
+    else if(!strcmp(op,"real-key")) { // plan 109i-42 §220j (test only): KEYDOWN + KEYUP pushed to SDL, then one Event::update (the real loop: GUI, Event on GUI_PASS, its scroll-input tail) -> the mode, update's result, the events left
+        static const struct { const char *n; SDL_Keycode sym; SDL_Scancode sc; } keys[] = {
+            { "tab", SDLK_TAB, SDL_SCANCODE_TAB }, { "return", SDLK_RETURN, SDL_SCANCODE_RETURN }, { "space", SDLK_SPACE, SDL_SCANCODE_SPACE },
+            { "escape", SDLK_ESCAPE, SDL_SCANCODE_ESCAPE }, { "right", SDLK_RIGHT, SDL_SCANCODE_RIGHT }, { "left", SDLK_LEFT, SDL_SCANCODE_LEFT },
+            { "d", SDLK_d, SDL_SCANCODE_D }, { "1", SDLK_1, SDL_SCANCODE_1 }, { "2", SDLK_2, SDL_SCANCODE_2 } };
+        const char *n=luaL_checkstring(L,2); size_t i=0;
+        for(; i<sizeof(keys)/sizeof(keys[0]) && strcmp(n,keys[i].n); i++) ;
+        if(i==sizeof(keys)/sizeof(keys[0])) return luaL_error(L,"real-key: unknown key");
+        SDL_Event ev; memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYDOWN; ev.key.state=SDL_PRESSED; ev.key.keysym.mod=KMOD_NONE; ev.key.keysym.sym=keys[i].sym; ev.key.keysym.scancode=keys[i].sc;
+        int pushed=SDL_PushEvent(&ev); ev.type=SDL_KEYUP; ev.key.state=SDL_RELEASED; pushed+=SDL_PushEvent(&ev);
+        bool ok=g->get_event()->update();
+        SDL_PumpEvents(); int left=SDL_PeepEvents(NULL,0,SDL_PEEKEVENT,SDL_FIRSTEVENT,SDL_LASTEVENT);
+        lua_pushinteger(L,(int)g->get_event()->get_mode()); lua_pushboolean(L,ok); lua_pushinteger(L,pushed); lua_pushinteger(L,left); return 4; }
+    else if(!strcmp(op,"scroll-input")) { MsgScroll *m=g->get_scroll(); lua_pushboolean(L,!m->has_input()); lua_pushboolean(L,g->get_gui()->get_locked_widget()==(GUI_Widget *)m); lua_pushboolean(L,m->Status()==WIDGET_VISIBLE); return 3; } // §220j (test only): text input open, the GUI locked to the scroll, the scroll visible
     else if(!strcmp(op,"cmd-hit")) { // plan 109i-42 §220d (test only): a command-bar icon's left click as CommandBar::hit (MOVE / EQUIP only) -> the mode
         Event *e=g->get_event(); if(e->get_mode()==MOVE_MODE || e->get_mode()==EQUIP_MODE) g->get_command_bar()->try_selected_action((sint8)luaL_checkinteger(L,2));
         lua_pushinteger(L,(int)e->get_mode()); return 1; }
