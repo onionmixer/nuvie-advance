@@ -426,6 +426,21 @@ void ActionToggleCursor(int const *params)
 {
 	if(!GAME->is_new_style())
 	{
+		// [U6 orig] plan 109i-42 §220a: with no command and no cursor (MOVE_MODE; ds:0492 == 0, 0x16D89) TAB goes to the
+		// inventory only when it is shown (04C0 == 0x92); else to the map cursor (0492 = 1). Keyed on the mode: a
+		// cancelled inventory focus leaves select_from_inventory set (endAction)
+		if(GAME->get_game_type() == NUVIE_GAME_U6 && EVENT->get_mode() == MOVE_MODE
+		   && VIEW_MANAGER->get_current_view() != INVENTORY_VIEW)
+		{
+			EVENT->u6_idle_map_cursor();
+			return;
+		}
+		if(GAME->get_game_type() == NUVIE_GAME_U6 && EVENT->get_mode() == MOVE_MODE)
+		{
+			EVENT->get_input()->select_from_inventory = false; // a stale flag from a cancelled inventory focus
+			EVENT->moveCursorToInventory();
+			return;
+		}
 		if(EVENT->get_input()->select_from_inventory == false)
 		{
 			// [U6 orig] plan 109i-42 §219y: TAB from the map focus (0x16979, ds:0492 1 -> 2) shows the inventory panel,

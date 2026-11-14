@@ -242,6 +242,7 @@ class MapWindow: public GUI_Widget
  Obj *get_objAtCoord(MapCoord coord, bool top_obj, bool include_ignored_objects, bool for_use = false);
  Actor *get_actorAtCursor();
  MapCoord get_cursorCoord();
+ bool selftest_show_cursor() const { return show_cursor; } // plan 109i-42 §220a (test only)
  Obj *get_objAtMousePos(int x, int y);
  Actor *get_actorAtMousePos(int x, int y);
  void teleport_to_cursor();

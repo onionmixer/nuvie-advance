@@ -4492,6 +4492,23 @@ static int nscript_u6_selftest_effects(lua_State *L)
         SDL_Event ev; memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYDOWN; ev.key.state=SDL_PRESSED; ev.key.keysym.mod=KMOD_NONE; ev.key.keysym.sym=SDLK_TAB; ev.key.keysym.scancode=SDL_SCANCODE_TAB;
         if(GUI::get_gui()->HandleEvent(&ev)==GUI_PASS) g->get_event()->handleEvent(&ev);
         lua_pushinteger(L,(int)g->get_event()->get_mode()); lua_pushboolean(L,g->get_event()->get_input()->select_from_inventory); return 2; }
+    else if(!strcmp(op,"key-sym")) { // plan 109i-42 §220a (test only): a key as SDL delivers it (GUI::HandleEvent, then Event::handleEvent on GUI_PASS) -> the mode
+        static const struct { const char *n; SDL_Keycode sym; SDL_Scancode sc; } keys[] = {
+            { "tab", SDLK_TAB, SDL_SCANCODE_TAB }, { "return", SDLK_RETURN, SDL_SCANCODE_RETURN }, { "space", SDLK_SPACE, SDL_SCANCODE_SPACE },
+            { "escape", SDLK_ESCAPE, SDL_SCANCODE_ESCAPE }, { "right", SDLK_RIGHT, SDL_SCANCODE_RIGHT }, { "left", SDLK_LEFT, SDL_SCANCODE_LEFT },
+            { "up", SDLK_UP, SDL_SCANCODE_UP }, { "down", SDLK_DOWN, SDL_SCANCODE_DOWN }, { "b", SDLK_b, SDL_SCANCODE_B } };
+        const char *n=luaL_checkstring(L,2); size_t i=0;
+        for(; i<sizeof(keys)/sizeof(keys[0]) && strcmp(n,keys[i].n); i++) ;
+        if(i==sizeof(keys)/sizeof(keys[0])) return luaL_error(L,"key-sym: unknown key");
+        SDL_Event ev; memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYDOWN; ev.key.state=SDL_PRESSED; ev.key.keysym.mod=KMOD_NONE; ev.key.keysym.sym=keys[i].sym; ev.key.keysym.scancode=keys[i].sc;
+        if(GUI::get_gui()->HandleEvent(&ev)==GUI_PASS) g->get_event()->handleEvent(&ev);
+        lua_pushinteger(L,(int)g->get_event()->get_mode()); return 1; }
+    else if(!strcmp(op,"cursor-state")) { // plan 109i-42 §220a (test only): mode, select_from_inventory, cursor_mode, the map cursor shown, its window x / y, inventory current / focused
+        Event *e=g->get_event(); MapWindow *mw=g->get_map_window(); MapCoord c=mw->get_cursorCoord(); ViewManager *vm=g->get_view_manager();
+        lua_pushinteger(L,(int)e->get_mode()); lua_pushboolean(L,e->get_input()->select_from_inventory); lua_pushboolean(L,e->cursor_mode);
+        lua_pushboolean(L,mw->selftest_show_cursor()); lua_pushinteger(L,(int)WRAPPED_COORD(c.x-mw->get_cur_x(),c.z)); lua_pushinteger(L,(int)(c.y-mw->get_cur_y()));
+        lua_pushboolean(L,vm->get_current_view()==vm->get_inventory_view()); lua_pushboolean(L,g->get_gui()->get_focused_widget()==vm->get_inventory_view()); return 8; }
+    else if(!strcmp(op,"cmd-select")) { g->get_command_bar()->select_action((sint8)luaL_checkinteger(L,2)); lua_pushinteger(L,g->get_command_bar()->get_selected_action()); return 1; } // plan 109i-42 §220a (test only): the right-click command (CommandBar::select_action)
     else if(!strcmp(op,"drop-key")) { // plan 109i-42 §219z (test only): the D key's ActionDrop from MOVE_MODE, no cleanup -> the mode, select_from_inventory
         Event *e=g->get_event(); if(e->get_mode()!=MOVE_MODE) return luaL_error(L,"drop-key needs MOVE_MODE");
         ActionDrop(NULL); lua_pushinteger(L,(int)e->get_mode()); lua_pushboolean(L,e->get_input()->select_from_inventory); return 2; }

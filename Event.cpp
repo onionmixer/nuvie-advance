@@ -5588,13 +5588,25 @@ void Event::doAction() {
     MapCoord loc = map_window->get_cursorCoord(); // need to preserve locations if a target is needed
     uint16 cursor_x = loc.x - map_window->get_cur_x();
     uint16 cursor_y = loc.y - map_window->get_cur_y();
+    bool u6 = game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style();
 
+    // [U6 orig] plan 109i-42 §220a: Enter on the idle map cursor (0x16A0F): without a right-click command (ds:2CC5 ==
+    // 0xFF) the key is 0x8E, which no main-loop table takes: "what?\n" (0x3D32:00CC) - nuvie's idle Enter path
+    if (u6 && game->get_command_bar()->get_selected_action() == -1) {
+      map_window->set_show_cursor(false);
+      cursor_mode = false;
+      set_mode(MOVE_MODE);
+      doAction();
+      return;
+    }
     if (!game->get_command_bar()->try_selected_action_a9()) // no input needed
     {
       map_window->set_show_cursor(false);
       return;
     }
     map_window->moveCursor(cursor_x, cursor_y);
+    if (u6) // [U6 orig] §220a: Enter writes B6A3/B6A5 = 16 * the cursor (0x16A3F-0x16A52)
+      u6_note_cursor_square(loc.x, loc.y, loc.z);
     select_target(loc.x, loc.y, loc.z); // the returned location
   } else if (mode == SCRIPT_MODE) {
     if(scriptThread != NULL) {
@@ -5754,6 +5766,10 @@ bool Event::newAction(EventMode new_mode) {
   if (game->user_paused())
     return (false);
   u6_rest_gather_owner = NULL; // a new command cannot be ended by a retired rest timer
+  // [U6 orig] plan 109i-42 §220a: a key command from the idle map cursor clears it (0x13E10 / 0x13E34 call 0x16125(0));
+  // Combat and a refused Cast set MOVE_MODE directly, so hide the cursor here
+  if (cursor_mode && game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style())
+    map_window->set_show_cursor(false);
   cursor_mode = false;
 // FIXME: make ATTACK_MODE use INPUT_MODE
   if (mode == ATTACK_MODE && new_mode == ATTACK_MODE) {
@@ -6024,7 +6040,11 @@ void Event::moveCursorToMapWindow(bool ToggleCursor) {
   if (input.get_direction) // show the correct MapWindow cursor
     map_window->set_show_use_cursor(true);
   else if (ToggleCursor && mode == EQUIP_MODE) {
-    if (game->get_command_bar()->get_selected_action() == -1)
+    // [U6 orig] plan 109i-42 §220a: TAB with the inventory focus (0x169C7) goes to the map cursor (ds:0492 = 1) whatever
+    // the right-click command; nuvie went back to MOVE_MODE (no cursor) without one. nuvie centres the cursor (the
+    // original keeps 0493/0494 - recorded)
+    if (game->get_command_bar()->get_selected_action() == -1
+        && !(game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style()))
       mode = MOVE_MODE;
     else {
       cursor_mode = true;
@@ -6035,6 +6055,22 @@ void Event::moveCursorToMapWindow(bool ToggleCursor) {
     map_window->set_show_cursor(true);
 
 //    map_window->grab_focus(); FIXME add move() and keyhandler to MapWindow, and uncomment this
+}
+
+/* [U6 orig] plan 109i-42 §220a: TAB with no cursor (ds:0492 == 0, no command) and a panel other than the inventory
+ * (0x16D89): ds:0492 = 1, the cursor at the view centre (0493 = 0494 = 5), 0495 = 7 (every square of the 11 x 11 view is
+ * within it, ds:196C), the sticky 0497 = 1. Here nuvie's EQUIP_MODE with cursor_mode: the directions move the cursor
+ * (Event::move), Enter runs the right-click command at it or "what?" (doAction), space / ESC end it (cancelAction). */
+void Event::u6_idle_map_cursor() {
+  if (game->user_paused())
+    return;
+  map_window->set_looking(false); // as newAction
+  map_window->set_walking(false);
+  set_mode(EQUIP_MODE);
+  game->set_mouse_pointer(1);
+  moveCursorToMapWindow(); // select_from_inventory false, the inventory cursor hidden, the map cursor shown
+  map_window->centerCursor();
+  cursor_mode = true;
 }
 
 static const char eventModeStrings[][17] = {

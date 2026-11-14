@@ -431,6 +431,7 @@ friend class Magic; // FIXME
  // may each independantly show/hide their own cursors)
  void moveCursorToMapWindow(bool ToggleCursor = false);
  void moveCursorToInventory();
+ void u6_idle_map_cursor(); // [U6 orig] plan 109i-42 §220a: the idle TAB's map cursor (0x16D89, ds:0492 0 -> 1)
 
  void toggleFpsDisplay();
  void close_gumps();
