@@ -4496,7 +4496,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         static const struct { const char *n; SDL_Keycode sym; SDL_Scancode sc; } keys[] = {
             { "tab", SDLK_TAB, SDL_SCANCODE_TAB }, { "return", SDLK_RETURN, SDL_SCANCODE_RETURN }, { "space", SDLK_SPACE, SDL_SCANCODE_SPACE },
             { "escape", SDLK_ESCAPE, SDL_SCANCODE_ESCAPE }, { "right", SDLK_RIGHT, SDL_SCANCODE_RIGHT }, { "left", SDLK_LEFT, SDL_SCANCODE_LEFT },
-            { "up", SDLK_UP, SDL_SCANCODE_UP }, { "down", SDLK_DOWN, SDL_SCANCODE_DOWN }, { "b", SDLK_b, SDL_SCANCODE_B } };
+            { "up", SDLK_UP, SDL_SCANCODE_UP }, { "down", SDLK_DOWN, SDL_SCANCODE_DOWN }, { "b", SDLK_b, SDL_SCANCODE_B },
+            { "l", SDLK_l, SDL_SCANCODE_L }, { "t", SDLK_t, SDL_SCANCODE_T }, { "d", SDLK_d, SDL_SCANCODE_D }, { "c", SDLK_c, SDL_SCANCODE_C }, { "1", SDLK_1, SDL_SCANCODE_1 } }; // §220c: l t d c 1
         const char *n=luaL_checkstring(L,2); size_t i=0;
         for(; i<sizeof(keys)/sizeof(keys[0]) && strcmp(n,keys[i].n); i++) ;
         if(i==sizeof(keys)/sizeof(keys[0])) return luaL_error(L,"key-sym: unknown key");
@@ -4508,6 +4509,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,(int)e->get_mode()); lua_pushboolean(L,e->get_input()->select_from_inventory); lua_pushboolean(L,e->cursor_mode);
         lua_pushboolean(L,mw->selftest_show_cursor()); lua_pushinteger(L,(int)WRAPPED_COORD(c.x-mw->get_cur_x(),c.z)); lua_pushinteger(L,(int)(c.y-mw->get_cur_y()));
         lua_pushboolean(L,vm->get_current_view()==vm->get_inventory_view()); lua_pushboolean(L,g->get_gui()->get_focused_widget()==vm->get_inventory_view()); return 8; }
+    else if(!strcmp(op,"prompt-state")) { Event *e=g->get_event(); lua_pushinteger(L,(int)e->get_last_mode()); lua_pushboolean(L,e->get_input()->get_direction); lua_pushboolean(L,e->get_input()->get_text); return 3; } // plan 109i-42 §220c (test only): last_mode, get_direction, get_text
     else if(!strcmp(op,"inv-cursor")) { lua_pushboolean(L,g->get_view_manager()->get_inventory_view()->selftest_show_cursor()); return 1; } // plan 109i-42 §220b (test only): the inventory cursor shown
     else if(!strcmp(op,"cmd-select")) { g->get_command_bar()->select_action((sint8)luaL_checkinteger(L,2)); lua_pushinteger(L,g->get_command_bar()->get_selected_action()); return 1; } // plan 109i-42 §220a (test only): the right-click command (CommandBar::select_action)
     else if(!strcmp(op,"drop-key")) { // plan 109i-42 §219z (test only): the D key's ActionDrop from MOVE_MODE, no cleanup -> the mode, select_from_inventory

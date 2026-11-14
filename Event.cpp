@@ -320,6 +320,9 @@ bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
     return true;
   }
 
+  if (u6_prompt_key(event))
+    return true;
+
   SDL_Keymod mods = SDL_GetModState();
   // alt-code input
   if (mods & KMOD_ALT) {
@@ -5928,6 +5931,7 @@ bool Event::newAction(EventMode new_mode) {
  * This clears visible cursors, and resets all variables used by actions.
  */
 void Event::endAction(bool prompt) {
+  u6_prompt_no_cursor = false; // [U6 orig] §220c: the prompt is over
   u6_rest_gather_owner = NULL;
   if (prompt) {
     scroll->display_string("\n");
@@ -6065,6 +6069,56 @@ void Event::moveCursorToMapWindow(bool ToggleCursor) {
     map_window->set_show_cursor(true);
 
 //    map_window->grab_focus(); FIXME add move() and keyhandler to MapWindow, and uncomment this
+}
+
+/* [U6 orig] plan 109i-42 §220c: the first-level object prompt of Look, Talk and Drop (0x1421B: 04BE = 1, 0x17099; a
+ * result other than 0x8E prints "what?\n", 0x142BB). Get / Move / Use start a direction prompt in nuvie (is_ranged_select
+ * false) - not here (recorded). */
+bool Event::u6_first_prompt() {
+  return game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style() && mode == INPUT_MODE && !input.get_text
+      && !input.get_direction && callback_target == NULL && !(magic && magic->is_waiting_for_inventory_obj())
+      && !u6_magic_prompt && (last_mode == LOOK_MODE || last_mode == TALK_MODE || (last_mode == DROP_MODE && !drop_obj));
+}
+
+/* [U6 orig] plan 109i-42 §220c: 0x16399 in a command's prompt (04BE = 1). With a cursor (ds:0492 1 / 2) space / ESC
+ * (0x169EB) only turn it off - 0x16125(0), 0492 = 0, the key swallowed (0x16DE4) - and the prompt waits. With no cursor
+ * (0x165F5 -> 0x16D89) TAB brings one back (an inventory panel: the inventory, else the map cursor at the centre) and
+ * an ordinary key (Enter, space, ESC, letters, digits, directions - the letter -> Enter and digit mappings need 0492 != 0)
+ * is returned to the command: "what?\n" (0x142BB). Modified keys keep their bindings. */
+bool Event::u6_prompt_key(const SDL_Event *event) {
+  if (event->type != SDL_KEYDOWN || !u6_first_prompt())
+    return false;
+  if (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
+    return false;
+  ActionKeyType kt = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
+  bool cancel_key = kt == CANCEL_ACTION_KEY || event->key.keysym.sym == SDLK_ESCAPE;
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (!u6_prompt_no_cursor) {
+    if (!cancel_key || !(map_window->get_show_cursor() || iv->get_show_cursor()))
+      return false;
+    map_window->set_show_cursor(false); // also the inventory / actor view cursors
+    if (gui->get_focused_widget() == iv) // release_focus clears the GUI's focus whatever it is
+      iv->release_focus();
+    input.select_from_inventory = false;
+    u6_prompt_no_cursor = true;
+    return true;
+  }
+  if (kt == TOGGLE_CURSOR_KEY) {
+    u6_prompt_no_cursor = false;
+    if (view_manager->get_current_view() == iv) { // 0x16DA6: the inventory focus (0492 = 2), the panel kept
+      iv->set_show_cursor(true);
+      iv->grab_focus();
+      input.select_from_inventory = true;
+    } else { // 0x16DBD: the map cursor (0492 = 1) at 5,5 (0x16DC9)
+      map_window->centerCursor();
+      map_window->set_show_cursor(true);
+      input.select_from_inventory = false;
+    }
+    return true;
+  }
+  u6_prompt_no_cursor = false;
+  cancelAction(); // the command's "what?\n"
+  return true;
 }
 
 /* [U6 orig] plan 109i-42 §220a: TAB with no cursor (ds:0492 == 0, no command) and a panel other than the inventory
