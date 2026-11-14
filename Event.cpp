@@ -5676,6 +5676,15 @@ void Event::cancelAction() {
     return close_gumps();
   if (mode == INPUT_MODE) // cancel action of previous mode
   {
+    // [U6 orig] plan 109i-42 §220k: the first target read of a command (0x14251) ends with "what?\n" on any result but
+    // 0x8E (0x142BB) - Use too; nuvie's USE_MODE cancel printed nothing. Decided here, in INPUT, before endAction (Use's
+    // sub-prompts - scripts, callbacks, an instrument's key redirect - keep their own texts)
+    if (game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style() && last_mode == USE_MODE && u6_first_prompt()) {
+      endAction(); // back to USE_MODE
+      scroll->display_string("what?\n");
+      endAction(true);
+      return;
+    }
     bool scoped=game->get_game_type()==NUVIE_GAME_U6 && u6_magic_prompt;
     if(scoped) finish_u6_magic_prompt(true);
     if (magic != NULL && magic->is_waiting_for_inventory_obj()) {
