@@ -427,7 +427,22 @@ void ActionToggleCursor(int const *params)
 	if(!GAME->is_new_style())
 	{
 		if(EVENT->get_input()->select_from_inventory == false)
+		{
+			// [U6 orig] plan 109i-42 §219y: TAB from the map focus (0x16979, ds:0492 1 -> 2) shows the inventory panel,
+			// when it is not already shown (04C0 != 0x92), on party slot 0 aboard (2C54 == 8E50) or the selected
+			// member (04B3 = 2C54), then the refresh 0x13A67 (the solo clamp, View::set_party_member). An inventory
+			// panel already shown keeps its member. nuvie's set_show_cursor kept the previous view's member.
+			bool u6 = GAME->get_game_type() == NUVIE_GAME_U6;
+			bool was_inventory = VIEW_MANAGER->get_current_view() == INVENTORY_VIEW;
 			EVENT->moveCursorToInventory();
+			if(u6 && !was_inventory && EVENT->get_input()->select_from_inventory
+			   && !EVENT->using_control_cheat() && VIEW_MANAGER->get_current_view() == INVENTORY_VIEW)
+			{
+				sint8 slot = PLAYER->u6_aboard() ? 0 : PARTY->get_member_num(PLAYER->get_actor());
+				if(slot >= 0)
+					INVENTORY_VIEW->set_party_member((uint8)slot);
+			}
+		}
 		else // cursor is on inventory
 			EVENT->moveCursorToMapWindow(true);
 	}
