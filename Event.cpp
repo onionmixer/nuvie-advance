@@ -5859,6 +5859,16 @@ bool Event::newAction(EventMode new_mode) {
         endAction(true);
         return false;
       }
+      // [U6 orig] plan 109i-42 §219x: the keyboard D (0x13D9E -> 0x13DCA), not aboard: a panel other than the selected
+      // member's inventory (04C0 != 0x92 or 04B3 != 2C54) becomes it, dirty, the refresh 0x13A67 (its solo clamp)
+      if (game->get_game_type() == NUVIE_GAME_U6 && u6_drop_key_panel && !game->is_new_style()) {
+        sint8 sel = player->get_party()->get_member_num(player->get_actor());
+        InventoryView *iv = view_manager->get_inventory_view();
+        if (sel >= 0 && (view_manager->get_current_view() != iv || iv->get_party_member_num() != (uint8)sel)) {
+          view_manager->set_inventory_mode();
+          iv->set_party_member((uint8)sel);
+        }
+      }
       drop_start();
       // drop to EQUIP_MODE (move cursor to inventory)
     case EQUIP_MODE: // if this was called from moveCursorToInventory, the

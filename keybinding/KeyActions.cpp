@@ -126,7 +126,9 @@ void ActionMove(int const *params)
 void ActionDrop(int const *params)
 {
 	EVENT->set_drop_from_key(true);
+	EVENT->set_u6_drop_key_panel(true);  // [U6 orig] plan 109i-42 §219x: only the key (0x13D9E), not the icon (0x141E1 directly)
 	EVENT->newAction(DROP_MODE);
+	EVENT->set_u6_drop_key_panel(false);
 }
 
 void ActionToggleCombat(int const *params)
