@@ -4324,7 +4324,7 @@ bool U6ObjListBridge::hazard_apply(Actor *a, int k, int rec, int tile)
 
 /* [U6 orig] 0x1B578 -> 0x12F9B after an actor's ordinary relocation (plan 109i-13), for the actor actor_moved has just
  * relocated on its main path; nuvie's U6Actor::move cleared the movement flag 8 before. */
-bool U6ObjListBridge::step_hazard(Actor *a)
+bool U6ObjListBridge::step_hazard(Actor *a, bool player_step)
 {
     int id = a->get_actor_num();
     if(!shadow || moved_step != id)
@@ -4338,7 +4338,21 @@ bool U6ObjListBridge::step_hazard(Actor *a)
         return true;
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr,"U6OBJLIST step hazard: actor %d tile %d record %d\n", id, tile, rec);
-    return hazard_apply(a, k, rec, tile);
+    // [U6 orig] plan 109i-42 §231: the player's own step (0x2787E:151 0x1B26F, nuvie ACTOR_U6_RELOCATE) - a selected
+    // [U6 orig] Avatar killed here is raised inside the hit (0x2C2E5:186 -> 0x2A8DA -> 0x2A86A -> 0x1890C); 0x2787E's
+    // [U6 orig] facing 0x263D4 (163) and formation 0x26F03 (167) then run on him at the castle. Lua's actor_hit takes the
+    // [U6 orig] mark (u6_gather_avatar_death) only in its selected-victim death branch
+    Player *pl = Game::get_game()->get_player();
+    const bool may_raise = player_step && id == 1 && pl && pl->get_actor() == a && a->is_alive() && gather_avatar == 0;
+    if(may_raise) gather_avatar = 1;
+    bool ok = hazard_apply(a, k, rec, tile);
+    if(may_raise)
+    {
+        if(gather_avatar == 0 && getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr,"U6OBJLIST step hazard: the Avatar raised inside the hit, now at %d,%d,%d\n", a->get_x(), a->get_y(), a->get_z());
+        gather_avatar = 0;
+    }
+    return ok;
 }
 
 /* [U6 orig] 0x34C80 (plan 109i-19): the new horse is put on its square by 0x1B26F (0x34DCE), whose end 0x1B578 clears

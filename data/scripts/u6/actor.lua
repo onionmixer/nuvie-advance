@@ -1120,6 +1120,7 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 							-- [U6 orig] selected Avatar died in a ground down-ladder walk (nuvie defers it to actor_update_all
 							-- [U6 orig] elsewhere); the game loop is not run meanwhile (no fades, no waited sounds)
 							-- [U6 orig] plan 109i-42 §229: inside an attack's hit too (actor_take_hit), without the presentation pump
+							-- [U6 orig] plan 109i-42 §230 / §231: a search pass's and the player's own step's tile damage mark it in C++
 							if (u6_gather_avatar_death() or (g_take_hit_depth > 0 and defender.actor_num == 1))
 							   and actor_avatar_death(true) == false then return 0, false end
 							party_u6_control_fixup()

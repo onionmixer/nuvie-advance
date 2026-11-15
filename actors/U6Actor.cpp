@@ -1008,7 +1008,7 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
     else if(bridge->active() && bridge->moved_step_actor() == (int)id_n)
       {
        if(flags & ACTOR_U6_RELOCATE) bridge->selftest_player_phase("hazard-before");
-       if(!bridge->step_hazard(this))
+       if(!bridge->step_hazard(this, (flags & ACTOR_U6_RELOCATE) != 0))
        {
         if((flags & ACTOR_U6_RELOCATE) && generation == bridge->generation() && bridge->active())
           bridge->hook_unsupported("Player step damage refused");

@@ -390,7 +390,7 @@ public:
     void step_damage_begin() { ++step_damage_off; }
     void step_damage_end() { if(step_damage_off) --step_damage_off; }
     bool step_damage_suppressed() const { return step_damage_off != 0; }
-    bool step_hazard(Actor *a);                            // [U6 orig] 0x12F9B after that relocation (0x1B578)
+    bool step_hazard(Actor *a, bool player_step = false);  // [U6 orig] 0x12F9B after that relocation (0x1B578)
     bool egg_place_swamp(int a, int z, int y, int x);      // [U6 orig] egg placement: 0x12CCD's swamp boots search (§114-j)
     int standing_hazard(Actor *a);                         // [U6 orig] 0x13305's 0x12F9B: -1 no shadow, 0 refused, 1 done
     bool horse_converse(Actor *rider, uint16 x, uint16 y, int f); // [U6 orig] the conversation's 0x34AC1(p = 0) (plan 109i-21)
