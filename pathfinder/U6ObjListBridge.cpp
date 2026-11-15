@@ -4163,6 +4163,7 @@ int U6ObjListBridge::search_begin(Obj *target, int x, int y, bool *door)
 {
     *door = false;
     srch_on = false;
+    srch_raised = false;
     srch_door_acts.clear();
     if(!shadow)
         return -1;
@@ -4443,8 +4444,12 @@ int U6ObjListBridge::search_step(Obj **got, bool *more)
         if(rbs.size() != nb)
             rbs.clear();
     }
+    // [U6 orig] plan 109i-42 §230: after the selected Avatar's resurrection inside a pass's hit 0x30031 drags A back from
+    // the castle - nuvie's A and the model's record must stand together (wherever 0x1890C put them)
+    const bool raised_ok = srch_raised && a && a->is_alive() && (m->flags[srch_l] & 0x18) == 0 && m->Z(srch_l) == m->level
+                           && a->get_x() == m->X(srch_l) && a->get_y() == m->Y(srch_l) && a->get_z() == m->level;
     if(!a || !a->is_alive() || !a->is_visible() || (m->flags[srch_l] & 0x18) || m->Z(srch_l) != m->level
-       || m->X(srch_l) != srch_lx || m->Y(srch_l) != srch_ly || a->get_x() != srch_lx || a->get_y() != srch_ly
+       || (!raised_ok && (m->X(srch_l) != srch_lx || m->Y(srch_l) != srch_ly || a->get_x() != srch_lx || a->get_y() != srch_ly))
        || a->get_z() != m->level || type == 0x165 || type == 0x177 || type == 0x176 || type == 0x19B
        || (type == 0x19C && nb && rbs.empty()) || type == 0x19D || (type > 0x1A9 && rbs.empty()))
         { stop("search: the searching actor moved, died or has a body (its re-placement is not mirrored)"); srch_on = false; return -1; }
@@ -4547,6 +4552,8 @@ int U6ObjListBridge::search_step(Obj **got, bool *more)
             U6Combat::Act w = { U6Switch::ACT_OBJW, words[i].first, 0, 0, 0, words[i].second };
             s.acts.push_back(w);
         }
+    if(raised_ok && a_moved && (a->get_x() != m->X(srch_l) || a->get_y() != m->Y(srch_l)))
+        a->u6_place((uint16)m->X(srch_l), (uint16)m->Y(srch_l), (uint8)m->Z(srch_l));   // 0x1B26F: A back on its captured square (before the acts' verify)
     attack_apply(s.acts, "search");
     for(size_t i = 0; i < words.size() && shadow; ++i)
         if(words[i].first < 0x100)
@@ -4580,8 +4587,20 @@ int U6ObjListBridge::search_step(Obj **got, bool *more)
         int k = search_hazard(srch_l, &hr, &tile);
         if(getenv("U6_OBJLIST_TRACE") && k)
             fprintf(stderr,"U6OBJLIST search hazard: actor %d tile %d record %d\n", srch_l, tile, hr);
-        if(k && !hazard_apply(a, k, hr, tile))
+        // [U6 orig] plan 109i-42 §230: 0x12F9B's hit raises the selected Avatar inside it (0x2C2E5 -> 0x2A8DA -> 0x1890C)
+        const bool may_raise = srch_l == 1 && Game::get_game()->get_player()->get_actor() == a;
+        if(may_raise) gather_avatar = 1;
+        bool hz_ok = !k || hazard_apply(a, k, hr, tile);
+        const bool took = may_raise && gather_avatar == 0;   // Lua's actor_hit took it: the death's resurrection ran
+        gather_avatar = 0;
+        if(!hz_ok)
             { if(shadow) stop("search: 0x12CCD tile effect refused"); srch_on = false; return -1; }
+        if(took && shadow && a->is_alive())
+        {
+            srch_raised = true;
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST search: the Avatar raised inside the hazard, now at %d,%d,%d\n", a->get_x(), a->get_y(), a->get_z());
+        }
         if(!shadow || model_generation != srch_gen)
             { srch_on = false; return -1; }
     }
