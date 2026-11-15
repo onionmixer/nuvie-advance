@@ -50,6 +50,7 @@
 #include "PortraitView.h"
 #include "TimedEvent.h"
 #include "InventoryView.h"
+#include "InventoryWidget.h"
 #include "PartyView.h"
 #include "ActorView.h"
 #include "CommandBar.h"
@@ -3321,6 +3322,13 @@ void Event::u6_drop_land() {
 }
 
 bool Event::pushFrom(Obj *obj) {
+  // [U6 orig] plan 109i-42 §220m: 0x3151B refuses B6B3 == E709 (the inventory root - here a shown container) first
+  if (game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style() && obj
+      && U6ObjListBridge::get()->obj_record(obj) == u6_inv_root) {
+    scroll->display_string("nothing\n");
+    endAction(true);
+    return false;
+  }
   if (u6_move_inv_start(obj))
     return true;
   scroll->display_string(obj_manager->look_obj(obj));
@@ -3366,6 +3374,17 @@ bool Event::pushFrom(MapCoord target) {
       && (obj_manager->get_obj_weight(push_obj, OBJ_WEIGHT_EXCLUDE_CONTAINER_ITEMS) == 0))
     push_obj = NULL; // nuvie: immovable objects count as "nothing." (U6 handles weight 0 below)
 
+  // [U6 orig] plan 109i-42 §220m: 0x3151B refuses B6B3 == E709 - the record whose inventory the panel last drew (an
+  // actor - 0x2B8E1 picks it before the square's objects - or a shown container) - with "nothing\n", before its name
+  if (game->get_game_type() == NUVIE_GAME_U6 && map_window->get_interface() == INTERFACE_NORMAL && !game->is_new_style()) {
+    bool actor_pick = push_actor && push_actor->is_visible();
+    if ((actor_pick && push_actor->get_actor_num() == u6_inv_root)
+        || (!actor_pick && push_obj && U6ObjListBridge::get()->obj_record(push_obj) == u6_inv_root)) {
+      scroll->display_string(u6_nothing);
+      endAction(true);
+      return false;
+    }
+  }
   if (push_actor && push_actor->is_visible()) {
     scroll->display_string(actor_text_name(push_actor)); // [U6 orig] 0x3154C: 0x1D15C's name (plan 109i-42 §157)
     push_obj = NULL;
@@ -6144,6 +6163,25 @@ void Event::u6_icon_prompt_focus(int prev) {
     map_window->set_show_use_cursor(false); // before: it hides the inventory cursor too
     moveCursorToInventory(); // INPUT_MODE: the inventory cursor on the current inventory view
   }
+}
+
+/* [U6 orig] plan 109i-42 §220m: ds:E709 is set only when the inventory panel (0x92) is drawn (0x1E2B5: roster[04B3],
+ * or E70D) and by the container moves in it (0x171D9 the parent, 0x171E1 the entered container); the party list
+ * (0x1D25C) and status (0x1D4DA) draws keep it. nuvie: called when the inventory view becomes current, when its
+ * member / actor changes while current, and when its widget enters / leaves a container while current. */
+void Event::u6_note_inventory_root() {
+  if (game->get_game_type() != NUVIE_GAME_U6 || game->is_new_style())
+    return;
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (!iv || view_manager->get_current_view() != iv || !iv->get_inventory_widget())
+    return;
+  InventoryWidget *w = iv->get_inventory_widget();
+  Obj *c = w->get_container();
+  if (c) {
+    int r = U6ObjListBridge::get()->obj_record(c);
+    u6_inv_root = r >= 0 ? r : -2; // a container without a record (the shadow off): no match
+  } else if (w->get_actor())
+    u6_inv_root = w->get_actor()->get_actor_num();
 }
 
 /* [U6 orig] plan 109i-42 §220c: the first-level object prompt of Look, Talk and Drop (0x1421B: 04BE = 1, 0x17099; a

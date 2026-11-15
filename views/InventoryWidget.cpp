@@ -316,6 +316,14 @@ void InventoryWidget::display_arrows()
     font->drawChar(screen, 25, area.x, area.y + 3 * 16 + 8);
 }
 
+void InventoryWidget::set_container(Obj *obj)
+{
+ container_obj = obj;
+ row_offset = 0;
+ Redraw();
+ Game::get_game()->get_event()->u6_note_inventory_root(); // [U6 orig] §220m: 0x171D9 / 0x171E1 set ds:E709 (while shown)
+}
+
 GUI_status InventoryWidget::MouseDown(int x, int y, int button)
 {
  Event *event = Game::get_game()->get_event();

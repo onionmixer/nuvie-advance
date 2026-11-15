@@ -67,7 +67,7 @@ protected:
  void set_actor(Actor *a);
  Actor *get_actor() { return(actor); }
  Obj *get_container() { return(container_obj); }
- void set_container(Obj *obj) { container_obj = obj; row_offset = 0; Redraw(); }
+ void set_container(Obj *obj); // §220m: also notes the shown inventory root
  Obj *get_prev_container();
  void set_prev_container();
  bool is_showing_container() { return (container_obj != NULL ? true : false); }

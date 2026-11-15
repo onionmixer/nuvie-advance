@@ -194,6 +194,8 @@ bool ViewManager::set_current_view(View *view)
  current_view = view;
  view->Show();
  gui->AddWidget((GUI_Widget *)view);
+ if (view == (View *)inventory_view) // [U6 orig] plan 109i-42 §220m: the inventory panel drawn (0x1E2B5 sets ds:E709)
+   Game::get_game()->get_event()->u6_note_inventory_root();
  view->Redraw();
  gui->Display();
  u6_status_number(false); // [U6 orig] 0x171C3 sets ds:033A: 0x13A67 prints the new panel (plan 109i-39b2)
