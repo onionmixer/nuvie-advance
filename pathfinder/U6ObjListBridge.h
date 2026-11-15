@@ -229,7 +229,9 @@ public:
     // (status 0x10), whose record X / Y / Z is (x, y, the current level); -1. Without the shadow: the native actors
     int actor_at_record(int x, int y) const;
     bool idle_for_query() const { return !cmd_on && txns.empty(); }   // plan 109i-42 §244: a read query would not stop
-    int spell_target(int x, int y, int z, int kind, bool &ok, int *dark = NULL);   // §195: dark = b6df  // 109i-42 §184: the Enter key's record (0x15747 -> 0x2B8E1) for 0x223BC
+    // plan 109i-42 §246: Get 'G' / Use 'U' / Look 'L''s B6B3 changes on the model; ok false: the model cannot say
+    int pick_transform(char cmd, int r, int b6af, int b6b1, bool aboard, bool dark, bool &ok);
+    int spell_target(int x, int y, int z, int kind, bool &ok, int *dark = NULL, bool quiet = false);   // §246: quiet - no trace (the B6B3 mirror)   // §195: dark = b6df  // 109i-42 §184: the Enter key's record (0x15747 -> 0x2B8E1) for 0x223BC
     // [U6 orig] 0x2BB89 -> 0x2BB2F -> 0x37CBD (plan 109i-42 §142): a ranged attack's path on the model; the end square
     // (sx, sy), whether it is the request, and the end square's record's owner when it is not (-1: none); ok false:
     // no shadow model or refused (stopped) - the caller keeps nuvie's line check

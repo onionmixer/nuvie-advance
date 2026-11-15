@@ -677,7 +677,25 @@ void Event::u6_map_pick_rec(int x, int y, int z) {
     return;
   const unsigned gen = b->generation();
   bool ok = false;
-  int r = b->spell_target(x, y, z, 0, ok);
+  int dark = 0;
+  int r = b->spell_target(x, y, z, 0, ok, &dark, true);
+  if (ok && b->active() && b->generation() == gen) {
+    u6_pick_rec = r;
+    u6_pick_dark = dark;
+  }
+}
+
+/* [U6 orig] plan 109i-42 §246 (S14 step 3): the command's own B6B3 changes after a map pick - Get 0x30F85:18-23, Use
+ * 0x35809:14-28, Look 0x302F7:32-85 - on the model (pick_transform); kept when the model cannot say */
+void Event::u6_pick_command(char cmd) {
+  if (!game_type_u6())
+    return;
+  U6ObjListBridge *b = U6ObjListBridge::get();
+  if (!b->active() || !b->idle_for_query())
+    return;
+  const unsigned gen = b->generation();
+  bool ok = false;
+  int r = b->pick_transform(cmd, u6_pick_rec, u6_pick_x, u6_pick_y, player->u6_aboard(), u6_pick_dark != 0, ok);
   if (ok && b->active() && b->generation() == gen)
     u6_pick_rec = r;
 }
@@ -1049,8 +1067,10 @@ bool Event::attack() {
     u6_r = U6ObjListBridge::get()->spell_target(target.x, target.y, target.z, 0, u6_ok, &u6_dark);
     if (U6ObjListBridge::get()->atk_index == 0)
       player->u6_attack_record = u6_ok ? u6_r : -1;
-    if (u6_ok)
+    if (u6_ok) {
       u6_pick_rec = u6_r; // [U6 orig] §244: every weapon's input is 0x17099 -> 0x15747 (0x2DB5F, 0x2DB8F)
+      u6_pick_dark = u6_dark;
+    }
     if (!U6ObjListBridge::get()->active())
       u6_ok = false;
   }
@@ -1442,6 +1462,7 @@ static Obj *u6_get_under(ObjManager *om, TileManager *tm, uint16 x, uint16 y, ui
 bool Event::use(MapCoord coord) {
   if (game->user_paused())
     return false;
+  u6_pick_command('U'); // [U6 orig] §246: 0x35809:14-28 (the B6B3 mirror)
 
   /* [U6 orig] plan 109i-42 §213: aboard (ds:2C54 == ds:8E50, roster[2C54] = record 0) the picked record is 0x15747's
    * (the view test, then 0x2B8E1 with the vehicle: a live selectable actor before the objects there), turned by 0x2D04C
@@ -3029,6 +3050,7 @@ Obj *Event::u6_get_select(MapCoord coord) {
 }
 
 bool Event::u6_get(MapCoord coord) {
+  u6_pick_command('G'); // [U6 orig] §246: 0x30F85:18-23 (the B6B3 mirror; the selection below is nuvie's lookup)
   Actor *leader = player->get_actor();
   Obj *r = u6_get_select(coord);
   if (!r || !r->is_on_map()) {
@@ -5366,6 +5388,8 @@ void Event::doAction() {
       view_manager->get_spell_view()->close_look();
       return;
     }
+    if (input.type == EVENTINPUT_MAPCOORD && input.u6_map_pick)
+      u6_pick_command('L'); // [U6 orig] §246: 0x302F7:32-85 (the B6B3 mirror)
     // [U6 orig] 0x302F7 turns the selected party member first, whatever is looked at (plan 102b; a target in an
     // inventory turns it by the inventory pixel in the original - not ported, no turn)
     if (input.type == EVENTINPUT_MAPCOORD || (input.type == EVENTINPUT_OBJECT && input.obj && input.obj->is_on_map()))

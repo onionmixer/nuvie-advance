@@ -447,7 +447,9 @@ friend class Magic; // FIXME
  // [U6 orig] plan 109i-42 §244 (S14 step 1): ds:B6B3, the last picked record (BSS 0 at start: entry 0x10000 zeroes
  // DS:322E..EDF9). Mirrored at 0x15747's map picks; the other writers are later steps. Nothing reads it yet
  int u6_pick_rec = 0;
+ int u6_pick_dark = 0; // [U6 orig] §246: ds:B6DF, 0x15747's black view tile (BSS 0)
  void u6_map_pick_rec(int x, int y, int z); // 0x15747's map branch on the model (kept when the model cannot say)
+ void u6_pick_command(char cmd); // §246: Get 0x30F85 / Use 0x35809 / Look 0x302F7's own B6B3 changes on the model
  bool game_type_u6();
  bool u6_use_first_hidden = false, u6_use_first_free = false, u6_enter_pick = false; // [U6 orig] §220p: Use's first read ended hidden / free; a map-cursor Enter pick
  bool u6_use_target_prompt(); // §220p: Use's key / lockpick / potion / orb target read

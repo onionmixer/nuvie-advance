@@ -281,6 +281,7 @@ static int nscript_player_move(lua_State *L);
 static int nscript_u6_selftest_move(lua_State *L);
 static int nscript_u6_selftest_move_inv(lua_State *L);
 static int nscript_u6_selftest_get(lua_State *L);
+static int nscript_u6_selftest_use_at(lua_State *L);
 static int nscript_u6_selftest_drag(lua_State *L);
 static int nscript_u6_selftest_drag_map(lua_State *L);
 static int nscript_u6_selftest_ready(lua_State *L);
@@ -1083,6 +1084,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
       lua_setglobal(L, "u6_selftest_unready");
       lua_pushcfunction(L, nscript_u6_selftest_get);
       lua_setglobal(L, "u6_selftest_get");
+      lua_pushcfunction(L, nscript_u6_selftest_use_at);
+      lua_setglobal(L, "u6_selftest_use_at");
       lua_pushcfunction(L, nscript_u6_selftest_drop);
       lua_setglobal(L, "u6_selftest_drop");
       lua_pushcfunction(L, nscript_u6_selftest_new_action);
@@ -6454,6 +6457,21 @@ static int nscript_u6_pickpocket_take(lua_State *L)
  * same Event steps as a cursor pick: GET_MODE -> select_target -> get(). px, py: the press pixel in the map window
  * (ds:B6A3/B6A5, as MapWindow's press notes it - plan 109i-30: the turn and its 0x18F86). Registered only with
  * U6_SELFTEST. */
+/* plan 109i-42 §246 self-test only: Use with the map square (dx, dy) from the player picked as a key press would, through
+   Event::select_target (Use's first prompt: select_direction for a neighbour) */
+static int nscript_u6_selftest_use_at(lua_State *L)
+{
+	Event *event = Game::get_game()->get_event();
+	MapCoord p = Game::get_game()->get_player()->get_actor()->get_location();
+	sint16 rx = (sint16)luaL_checkinteger(L, 1), ry = (sint16)luaL_checkinteger(L, 2);
+	event->newAction(USE_MODE);
+	if(event->get_mode() == INPUT_MODE)
+		event->select_target((uint16)(p.x + rx), (uint16)(p.y + ry), p.z);
+	for(int k = 0; k < 4 && event->get_mode() != MOVE_MODE; k++)
+		event->endAction();
+	return 0;
+}
+
 static int nscript_u6_selftest_get(lua_State *L)
 {
 	Event *event = Game::get_game()->get_event();

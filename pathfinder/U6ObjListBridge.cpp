@@ -10497,7 +10497,7 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
  * The view image is the committed one (read before the fade 0x37940 rebuilds E567). kind -1 (0x223BC's object spells):
  * a record 0x2D04C would turn into another (a body's owner) is not supported - stopped. ok false: no shadow / view image,
  * another level or a square outside the 11x11 cursor area (nuvie's larger window): the caller keeps nuvie's lookup. */
-int U6ObjListBridge::spell_target(int x, int y, int z, int kind, bool &ok, int *dark)
+int U6ObjListBridge::spell_target(int x, int y, int z, int kind, bool &ok, int *dark, bool quiet)
 {
     ok = false;
     if(dark) *dark = 0;                                   // [U6 orig] 0x15748: b6df = 0 first (plan 109i-42 §195)
@@ -10509,7 +10509,7 @@ int U6ObjListBridge::spell_target(int x, int y, int z, int kind, bool &ok, int *
     const int col = x - ((int)cx - 5), row = y - ((int)cy - 5);
     if(z != m->level || col < 0 || col > 10 || row < 0 || row > 10)
     {
-        if(getenv("U6_OBJLIST_TRACE"))
+        if(!quiet && getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST spell target %d,%d,%d: outside the 11x11 cursor area of %d,%d,%d - nuvie's lookup\n", x, y, z, cx, cy, m->level);
         return -1;
     }
@@ -10535,7 +10535,71 @@ int U6ObjListBridge::spell_target(int x, int y, int z, int kind, bool &ok, int *
             { stop("spell target: an object spell on a record 0x2D04C turns into another (a body's owner) - unsupported"); ok = false; return -1; }
     }
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST spell target %d,%d: e %d w %x record %d\n", x, y, e, (uint16)w, r);
+        fprintf(stderr, quiet ? "U6OBJLIST pick record %d,%d: e %d w %x record %d\n" : "U6OBJLIST spell target %d,%d: e %d w %x record %d\n", x, y, e, (uint16)w, r);
+    return r;
+}
+
+/* [U6 orig] plan 109i-42 §246: the commands' B6B3 changes after the pick - read only on the model.
+ *   Get 0x30F85:18-23: (r < 0x100 && B6AF != -1) || Ignore(r) -> r = 0x2FFA9(r)
+ *   Use 0x35809:14-28: r = 0x2D04C(r); (r < 0x100 && B6AF != -1 && type not 1AE / 1AF / 1AC && !aboard) || Ignore(r) ->
+ *                      r = 0x2FFA9(r); r != -1 -> r = 0x2D04C(r)
+ *   Look 0x302F7:32-85: B6DF or r == -1 or flags & 2: none; r < 0x100 || type 1AE -> 0x2D04C; not an actor (types 18D-18F
+ *                      or r < 0x100): tile 0x4DC -> the first record at (B6AF, B6B1 - 1), 0x4DD -> (B6AF - 1, B6B1)
+ * 0x2FFA9(r): the first record on r's square that is not r, not Ignore and not an actor (2FFA9:9-18). A negative r read as
+ * a record (the original reads 6828[-3]) is not said: ok false. */
+int U6ObjListBridge::pick_transform(char cmd, int r, int b6af, int b6b1, bool aboard, bool dark, bool &ok)
+{
+    ok = false;
+    if(!shadow || tf.size() < 0x1C00 || basetile.size() < 0x400) return r;
+    auto valid = [&](int q) { return q >= 0 && q < U6ObjList::N && m->objw[q] != 0; };
+    auto ignore = [&](int q) {
+        int t = basetile[m->objw[q] & 0x3FF] + (m->objw[q] >> 10);
+        return t >= 0 && t < 0x800 && (tf[0x1400 + t] & 0x10) != 0;
+    };
+    auto under = [&](int q) {
+        int c = m->first_at(m->level, m->Y(q), m->X(q), m->tf2tab, m->bttab);
+        while(c >= 0 && (c == q || ignore(c) || c < 0x100))
+            c = m->next_at();
+        return c;
+    };
+    auto resolve = [&](int q, bool &rok) { rok = true; if(q < 0) return q; return combat_resolve(q, rok); };
+    bool rok = true;
+    if(cmd == 'G')
+    {
+        if(r < 0x100 && b6af != -1)
+            { if(!valid(r)) return r; r = under(r); }
+        else if(valid(r) && ignore(r))
+            r = under(r);
+        else if(r >= 0 && !valid(r))
+            return r;
+    }
+    else if(cmd == 'U')
+    {
+        if(r < 0) { if(b6af != -1) return r; ok = true; return r; }   // 0x2D04C(-1) = -1, then 3548[-1] read: not said
+        if(!valid(r)) return r;
+        r = resolve(r, rok); if(!rok || !valid(r)) return r;
+        int t = m->objw[r] & 0x3FF;
+        if((r < 0x100 && b6af != -1 && t != 0x1AE && t != 0x1AF && t != 0x1AC && !aboard) || ignore(r))
+            r = under(r);
+        if(r != -1) { r = resolve(r, rok); if(!rok) return r; }
+    }
+    else if(cmd == 'L')
+    {
+        if(dark || r == -1) { ok = true; return r; }
+        if(!valid(r)) return r;
+        if(m->flags[r] & 2) { ok = true; return r; }
+        int t = m->objw[r] & 0x3FF;
+        if(r < 0x100 || t == 0x1AE) { r = resolve(r, rok); if(!rok || !valid(r)) return r; }
+        if(!(t == 0x18D || t == 0x18E || t == 0x18F || r < 0x100))
+        {
+            int tile = basetile[m->objw[r] & 0x3FF] + (m->objw[r] >> 10);
+            if(tile == 0x4DC) r = m->first_at(m->level, b6b1 - 1, b6af, m->tf2tab, m->bttab);
+            else if(tile == 0x4DD) r = m->first_at(m->level, b6b1, b6af - 1, m->tf2tab, m->bttab);
+        }
+    }
+    else
+        return r;
+    ok = true;
     return r;
 }
 
