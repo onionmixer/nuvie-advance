@@ -2988,6 +2988,10 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
   if(original_active && U6ObjListBridge::get()->vehicle_record0(vx, vy, vz) && (vx != obj->x || vy != obj->y || vz != obj->z))
     ship_actor->u6_place((uint16)vx, (uint16)vy, (uint8)vz);
  }
+ // [U6 orig] plan 109i-42 §223: 0x2722E leaves the hull records where they were; the ship's parts are those 0x1A62D
+ // finds around record 0 (init_from_obj bound the old square's) - none when a death in the walk moved the centre
+ if(original_active && ship_actor->get_obj_n() == OBJ_U6_SHIP)
+   U6ObjListBridge::get()->vehicle_ship_parts();
  u6_board_vehicle_stats(ship_actor, obj, !reset_first);
  ship_actor->show(); // Swift!
  obj_manager->remove_obj_from_map(obj);

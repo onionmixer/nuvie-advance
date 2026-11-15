@@ -399,6 +399,11 @@ public:
     // gathering can have moved off the vehicle)
     bool vehicle_record0(int &x, int &y, int &z) const { if(!shadow || !m) return false; x = m->X(0); y = m->Y(0); z = m->Z(0); return true; }
     void vehicle_board_end();
+    // [U6 orig] plan 109i-42 §223: a ship's hull records are found by geometry each time record 0 moves (0x1B26F ->
+    // 0x1A62D); nuvie's body list follows the model's pick (record 0 re-placed on its own square on a copy)
+    bool vehicle_ship_parts(const char *what = "vehicle");
+    std::vector<int> ship_picks_here();
+    bool ship_adopt(Actor *ship, const std::vector<int> &picks, bool place, const char *what);
     // [U6 orig] plan 107c-2: switching vehicles (0x34919 + 0x2722E aboard) and leaving a ship into its skiff
     // (0x274B5(0)) - the whole sequence on the model, then nuvie's direct handling inside the transaction; *_end binds
     // nuvie's new vehicle object (made) to the record 0x274B5 made and compares

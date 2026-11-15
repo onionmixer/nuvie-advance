@@ -1157,12 +1157,31 @@ void U6ObjListBridge::actor_moved(Actor *a, bool door_step, bool player_commit)
             return;
         door_done = true;
     }
+    // [U6 orig] plan 109i-42 §223: the ship record 0's hulls are 0x1A62D's geometric picks from its old square
+    const bool ship = id == 0 && (m->objw[0] & 0x3FF) == 0x19C && a->get_obj_n() == OBJ_U6_SHIP && !m->reloc_log;
+    std::vector<int> slog;
+    if(ship) m->reloc_log = &slog;
     int ret = m->relocate(id, movement_level(a, a->get_z()), a->get_y(), a->get_x());
+    if(ship) m->reloc_log = NULL;
     bind_events();
     if(ret < 0)
         { stop("the model refused a relocation nuvie made"); return; }
     if(m->pred_fail || m->ub_events || m->uninit || m->hang)
         { stop("model: broken order / undefined behaviour in a relocation"); return; }
+    if(ship)
+    {
+        std::vector<int> picks;
+        for(size_t i = 0; i < slog.size(); i++)
+            if(slog[i] >= 0x100 && (m->objw[slog[i]] & 0x3FF) == 0x19C)
+                picks.push_back(slog[i]);
+        if(!ship_adopt(a, picks, true, "ship move"))
+            return;
+        std::list<Obj *> *sl = a->get_surrounding_obj_list();
+        bodies.clear();
+        if(sl) bodies.assign(sl->begin(), sl->end());
+        recs.clear();
+        for(size_t i = 0; i < bodies.size(); i++) recs.push_back(obj_record(bodies[i]));
+    }
     moved_step = id;                                     // plan 109i-13: 0x1B578's step side effects follow
     if(door_step)
         door_pending = id;                               // 0x27D71(a, 0) after the facing
@@ -4384,7 +4403,16 @@ int U6ObjListBridge::search_step(Obj **got, bool *more)
     std::vector<int> rbs;
     size_t nb = 0;
     if(a && type == 0x1AF && a->get_obj_n() == OBJ_U6_HORSE_WITH_RIDER) nb = 1;
-    else if(a && type == 0x19C && a->get_obj_n() == OBJ_U6_SHIP) nb = 2;
+    else if(a && type == 0x19C && a->get_obj_n() == OBJ_U6_SHIP)
+    {
+        // [U6 orig] plan 109i-42 §223: the hulls 0x1A62D finds around record 0 (none for a ship a death in the boarding walk
+        // moved off its hull) - nuvie's list must be those objects (checked below)
+        // (0x30227 re-places record 0 on its own square: the hulls around it become its parts, as on a move)
+        std::vector<int> sp = ship_picks_here();
+        if(!ship_adopt(a, sp, false, "search"))
+            { srch_on = false; return -1; }
+        nb = sp.size();
+    }
     if(nb)
     {
         std::list<Obj *> *l = a->get_surrounding_obj_list();
@@ -4405,7 +4433,7 @@ int U6ObjListBridge::search_step(Obj **got, bool *more)
     if(!a || !a->is_alive() || !a->is_visible() || (m->flags[srch_l] & 0x18) || m->Z(srch_l) != m->level
        || m->X(srch_l) != srch_lx || m->Y(srch_l) != srch_ly || a->get_x() != srch_lx || a->get_y() != srch_ly
        || a->get_z() != m->level || type == 0x165 || type == 0x177 || type == 0x176 || type == 0x19B
-       || (type == 0x19C && rbs.empty()) || type == 0x19D || (type > 0x1A9 && rbs.empty()))
+       || (type == 0x19C && nb && rbs.empty()) || type == 0x19D || (type > 0x1A9 && rbs.empty()))
         { stop("search: the searching actor moved, died or has a body (its re-placement is not mirrored)"); srch_on = false; return -1; }
     // this pass on a copy first: the same checks the whole search made
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
@@ -5673,9 +5701,8 @@ try
     if(lg.fail || lg.damage || lg.blocks)
         { hz_restore(); stop("vehicle: the gathering's live run met what its copy did not (a rider, a non-party roster actor, an unloaded square, a block)"); return false; }
     // plan 109i-42 §75: a selected member's death moved the centre (0x13B62), so 0x273CB put record 0 off the vehicle's square -
-    // nuvie places a skiff / raft actor there (U6UseCode::use_boat); a ship's parts around another square are not translated
-    if((m->X(0) != vehicle->x || m->Y(0) != vehicle->y || m->Z(0) != vehicle->z) && (m->objw[0] & 0x3FF) == 0x19C)
-        { hz_restore(); stop("vehicle: a death in the gathering moved the centre - a ship on another square is not translated"); return false; }
+    // nuvie places the vehicle actor there (U6UseCode::use_boat). [U6 orig] plan 109i-42 §223: a ship too - 0x2722E leaves
+    // its two hull records where they were; the ship's parts are then the model's picks there (vehicle_ship_parts)
     hz_home.clear();
     veh_gather.clear();
     for(int i = 0; i < s.n; i++)
@@ -7313,6 +7340,106 @@ int U6ObjListBridge::rear_body_pick(int a, int z)
             return c;
     }
     return -1;
+}
+
+/* [U6 orig] plan 109i-42 §223: 0x1A62D's pick for the ship record 0 where it stands - the model's own body() on a copy
+ * (record 0 re-placed on its own square as 0x30227 does, ds:06E6 = 0: no step side effects); the hull records it moves,
+ * in its order (d = 0, 2, 4, 6). ok false: the copy's relocation was refused or undefined */
+std::vector<int> U6ObjListBridge::ship_picks_here()
+{
+    std::vector<int> picks;
+    if(!shadow || !m || (m->objw[0] & 0x3FF) != 0x19C || (m->flags[0] & 0x18))
+        return picks;
+    std::unique_ptr<U6ObjList::Mem> c(new U6ObjList::Mem(*m));
+    std::vector<int> log;
+    c->reloc_log = &log; c->dat06e6 = 0; c->tile_damage = NULL; c->tile_damage_ctx = NULL;
+    if(c->relocate(0, c->Z(0), c->Y(0), c->X(0)) < 0 || c->pred_fail || c->ub_events || c->uninit || c->hang)
+        { picks.push_back(-1); return picks; }
+    for(size_t i = 0; i < log.size(); i++)
+        if(log[i] >= 0x100 && (c->objw[log[i]] & 0x3FF) == 0x19C)
+            picks.push_back(log[i]);
+    return picks;
+}
+
+/* [U6 orig] plan 109i-42 §223: nuvie's body list of the ship actor := the model's hull picks (0x1A62D finds them by
+ * geometry; the original keeps no owner). The same objects: nuvie's list and order stay. Otherwise the list is rebuilt
+ * (the fore part, frame < 8, first as U6Actor::set_direction_of_surrounding_ship_objs expects) and, place: after a
+ * model move, every old part and every pick goes onto its record's square (nuvie moved its old list with the actor).
+ * One pick is not translated (nuvie's ship turn assumes the fore part first). */
+bool U6ObjListBridge::ship_adopt(Actor *ship, const std::vector<int> &picks, bool place, const char *what)
+{
+    char b[220];
+    if(!picks.empty() && picks[0] < 0)
+        { snprintf(b, sizeof(b), "%s: the ship's hull pick (0x1A62D on a copy) was refused", what); stop(b); return false; }
+    if(picks.size() == 1 || picks.size() > 2)
+        { snprintf(b, sizeof(b), "%s: a ship with %d hull records found by 0x1A62D (not translated)", what, (int)picks.size()); stop(b); return false; }
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    std::vector<Obj *> want;
+    for(size_t i = 0; i < picks.size(); i++)
+    {
+        Obj *o = rec_obj[picks[i]];
+        if(!o || destroyed_bound.count(o) || !o->is_on_map() || o->obj_n != OBJ_U6_SHIP || (m->flags[picks[i]] & 0x18))
+            { snprintf(b, sizeof(b), "%s: hull record %d has no ship object on the map", what, picks[i]); stop(b); return false; }
+        for(int k = 1; k < 0x100; k++)
+        {
+            Actor *other = am->get_actor((uint8)k);
+            std::list<Obj *> *pl = other ? other->get_surrounding_obj_list() : NULL;
+            if(pl && std::find(pl->begin(), pl->end(), o) != pl->end())
+                { snprintf(b, sizeof(b), "%s: hull record %d is another actor's body", what, picks[i]); stop(b); return false; }
+        }
+        want.push_back(o);
+    }
+    std::list<Obj *> *l = ship->get_surrounding_obj_list();
+    std::vector<Obj *> now;
+    if(l) now.assign(l->begin(), l->end());
+    if(std::set<Obj *>(now.begin(), now.end()) == std::set<Obj *>(want.begin(), want.end()) && now.size() == want.size())
+        return true;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST ship parts: %d bound -> %d picked (%s)\n", (int)now.size(), (int)want.size(), what);
+    if(place)
+    {
+        // the U6OL_MOVE transaction lets only the actor's own body objects leave / enter the map (allowed()): every
+        // object placed here is in the list while it moves (old parts and picks), then the list becomes the picks
+        std::vector<Obj *> all(now);
+        for(size_t i = 0; i < want.size(); i++)
+            if(std::find(all.begin(), all.end(), want[i]) == all.end()) all.push_back(want[i]);
+        ship->unlink_surrounding_objects();
+        for(size_t i = 0; i < all.size(); i++) ship->add_surrounding_obj(all[i]);
+        for(size_t i = 0; i < all.size(); i++)
+        {
+            Obj *o = all[i];
+            int r = obj_record(o);
+            if(r < 0x100 || r >= U6ObjList::N || rec_obj[r] != o || (m->flags[r] & 0x18))
+                { snprintf(b, sizeof(b), "%s: a ship part is not a bound map record", what); stop(b); return false; }
+            if(o->x == m->X(r) && o->y == m->Y(r) && o->z == m->Z(r))
+                continue;
+            unsigned gen = model_generation;
+            txn_begin(U6OL_MOVE, ship);
+            bool placed = Game::get_game()->get_obj_manager()->move(o, m->X(r), m->Y(r), m->Z(r));
+            if(gen != model_generation) return false;
+            txn_end();
+            if(!shadow) return false;
+            if(!placed) { snprintf(b, sizeof(b), "%s: could not place a ship part on its record's square", what); stop(b); return false; }
+        }
+    }
+    ship->unlink_surrounding_objects();
+    for(int pass = 0; pass < 2; pass++)
+        for(size_t i = 0; i < want.size(); i++)
+            if((want[i]->frame_n < 8) == (pass == 0))
+                ship->add_surrounding_obj(want[i]);
+    return true;
+}
+
+/* [U6 orig] plan 109i-42 §223: after a boarding (0x2722E's 0x1B26F of record 0 onto the centre, which a death in the
+ * gathering can have moved) the ship actor's parts are the model's picks there - none on another square */
+bool U6ObjListBridge::vehicle_ship_parts(const char *what)
+{
+    if(!shadow)
+        return false;
+    Actor *v = Game::get_game()->get_actor_manager()->get_actor(0);
+    if(!v || v->get_obj_n() != OBJ_U6_SHIP || (m->objw[0] & 0x3FF) != 0x19C || (m->flags[0] & 0x18) || m->Z(0) != m->level)
+        return true;
+    return ship_adopt(v, ship_picks_here(), false, what);
 }
 
 /* 0x19613 (0x196AA..0x19748) for head a on level ds:2C5A */

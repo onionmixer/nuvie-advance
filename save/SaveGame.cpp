@@ -334,6 +334,9 @@ bool SaveGame::load_objlist()
     obj_manager->u6_update(cx, cy, z, false); // fresh original globals, including a native hidden selected actor
     if(bridge->generation() != generation) return true;
     if(!bridge->active()) return true;
+    // [U6 orig] plan 109i-42 §223: U6Actor::init_ship bound whatever lies fore and aft of a loaded ship actor; the
+    // original's hulls are 0x1A62D's geometric pick around record 0 (the cache 0x18146 is built now)
+    if(!bridge->vehicle_ship_parts("load")) return true;
     bridge->centre_model(cx, cy); z = (uint16)bridge->model().level;
     if(!map_window->u6_center_word(cx, cy, z)) return false;
     Actor *selected = player->get_actor();
