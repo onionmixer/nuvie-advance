@@ -3353,8 +3353,12 @@ bool Event::pushFrom(MapCoord target) {
     push_obj = obj_manager->get_obj(target.x, target.y, from.z);
   }
   push_actor = actor_manager->get_actor(target.x, target.y, from.z);
+  // [U6 orig] plan 109i-42 §220l: Move 0x3151B with no record picked (B6B3 0xFFFF; 0x15747 picks none on an unseen square)
+  // prints "%s\n" (ds:1D6D) with "nothing" (ds:0DE6 -> ds:1420) - no period
+  const char *u6_nothing = (game->get_game_type() == NUVIE_GAME_U6 && map_window->get_interface() == INTERFACE_NORMAL)
+                           ? "nothing\n" : "nothing.\n";
   if (map_window->tile_is_black(target.x, target.y, push_obj)) {
-    scroll->display_string("nothing.\n");
+    scroll->display_string(u6_nothing);
     endAction(true);
     return false;
   }
@@ -3369,7 +3373,7 @@ bool Event::pushFrom(MapCoord target) {
     scroll->display_string(game->get_game_type() == NUVIE_GAME_U6 ? u6_name(push_obj) : std::string(obj_manager->look_obj(push_obj)));
     push_actor = NULL;
   } else {
-    scroll->display_string("nothing.\n");
+    scroll->display_string(u6_nothing);
     endAction(true);
     return false;
   }
