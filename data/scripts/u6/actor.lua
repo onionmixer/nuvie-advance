@@ -938,6 +938,7 @@ function gremlin_steal_item(target_actor)
 	end
 end
 
+g_take_hit_depth = 0 -- plan 109i-42 §229: inside actor_take_hit's hit
 function actor_take_hit(attacker, defender, max_dmg)
    if attacker.obj_n == 357 then --corpser
       attacker.frame_n = 1 --reveal corpser.
@@ -978,7 +979,12 @@ function actor_take_hit(attacker, defender, max_dmg)
          end
       end
 
-      local exp_gained, hit_ok = actor_hit(defender, max_dmg, attacker)
+      -- [U6 orig] plan 109i-42 §229: the attack's hit (0x2CD10 -> 0x2C2E5) raises a selected dead Avatar inside it
+      -- [U6 orig] (0x2A8DA -> 0x2A86A -> 0x1890C); the attack then reads his HP again (2CD10:69) and goes on
+      g_take_hit_depth = g_take_hit_depth + 1
+      local call_ok, exp_gained, hit_ok = pcall(actor_hit, defender, max_dmg, attacker)
+      g_take_hit_depth = g_take_hit_depth - 1
+      if not call_ok then error(exp_gained, 0) end
       if hit_ok == false then return false end
       
       attacker.exp = attacker.exp + exp_gained
@@ -1113,7 +1119,9 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 							-- [U6 orig] plan 109i-42 §84: 0x2A8DA's 0x2A90C -> 0x2A86A -> 0x1890C inside this hit when the
 							-- [U6 orig] selected Avatar died in a ground down-ladder walk (nuvie defers it to actor_update_all
 							-- [U6 orig] elsewhere); the game loop is not run meanwhile (no fades, no waited sounds)
-							if u6_gather_avatar_death() and actor_avatar_death(true) == false then return 0, false end
+							-- [U6 orig] plan 109i-42 §229: inside an attack's hit too (actor_take_hit), without the presentation pump
+							if (u6_gather_avatar_death() or (g_take_hit_depth > 0 and defender.actor_num == 1))
+							   and actor_avatar_death(true) == false then return 0, false end
 							party_u6_control_fixup()
 						end
 					end	
