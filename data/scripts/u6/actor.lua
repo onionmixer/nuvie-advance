@@ -1239,7 +1239,12 @@ function actor_dead(actor)
 		local done, refused, keep_wt = Actor.u6_dies(actor)
 		if refused then return false end
 		if done then
-			if actor.actor_num == 1 then g_avatar_died = true end
+			if actor.actor_num == 1 then
+				g_avatar_died = true
+				-- [U6 orig] plan 109i-42 §221: whether the Avatar was the selected actor at his death (0x2C2E5 runs 0x2A8DA
+				-- [U6 orig] in the hit only then; an unselected Avatar waits for the turn loop's next 0x2A8DA)
+				g_avatar_died_selected = Actor.get_player_actor().actor_num == 1
+			end
 			return true, keep_wt
 		end
 	end
@@ -1269,6 +1274,7 @@ function actor_dead(actor)
 	else
 		actor.hp = 0 -- hackish way of making the Avatar not extinguish his torch
 		g_avatar_died = true
+		g_avatar_died_selected = Actor.get_player_actor().actor_num == 1 -- plan 109i-42 §221
 	end
 	
 	if actor.obj_n == 0x177 then
@@ -2131,7 +2137,7 @@ function actor_update_all()
                local a = Actor.get(i)
                if a.mpts >= 0 then a.mpts = a.dex else a.mpts = a.mpts + a.dex end
             end
-            if advance_time(1) == false then return false end
+            if advance_time(1, true) == false then return false end
             -- [U6 orig] plan 109i-42 §218 (user decision 2026-11-13): no WT-2 actor can be picked - the original refills and
             -- runs turns here for ever (the selector alias, §207); nuvie stays in this loop as well and per turn takes
             -- only the window's quit request
@@ -2148,6 +2154,12 @@ function actor_update_all()
             --dgb("perform_worktype("..selected_actor.name.."("..selected_actor.actor_num..") dex = "..selected_actor.dex.." mpts = "..selected_actor.mpts..").\n")
             if perform_worktype(selected_actor) == false then return false end
             -- [U6 orig] sub_1C34A = ours 0x2A8DA (Ghidra legacy_1C34A / FUN_25d7_4b6a): 0x2ADFF, after the worktype
+            -- [U6 orig] plan 109i-42 §221: its 9FAC & 0x10 test raises a dead Avatar here (0x2A912 -> 0x2A86A -> 0x1890C),
+            -- [U6 orig] the loop then goes on (selected_actor, the level mask kept as the original's local_a / 2ABC3).
+            -- [U6 orig] 0x2A8DA's aboard bits come first in the original - a death aboard is nuvie's old path (no such case)
+            if g_avatar_died == true then
+               if actor_avatar_death() == false then return false end
+            end
             party_u6_control_fixup()
             if selected_actor.wt > 1 and selected_actor.wt < 0x10 then
                -- [U6 orig] actor_update_all 0x2AB7A:118 — after the actor's worktype ran, its combat_target
@@ -2200,7 +2212,8 @@ function actor_update_all()
    display_prompt(true)
 end
 
-function advance_time(num_turns)
+-- [U6 orig] plan 109i-42 §221: turn_loop - the turn loop's 0x13305(1) (0x2AB7A:105)
+function advance_time(num_turns, turn_loop)
 	local volcano_generation, volcano_active, volcano_failed = u6_effects_call_state()
 	if volcano_failed then return false end
 	if volcano_active then g_update_volcano = false end
@@ -2348,7 +2361,13 @@ function advance_time(num_turns)
 	end
 	-- [U6 orig] 0x13959..0x13A0E: the light level after the clock, its 0x18F86 when it changed (plan 109i-29b)
 	if u6_view_light_turn(torch_lit) == false then return false end
-	if g_avatar_died == true then
+	-- [U6 orig] plan 109i-42 §221: 0x13305 raises nobody (no 0x2A8DA / 0x2A86A / 0x1890C among its calls). In the turn
+	-- [U6 orig] loop an unselected Avatar killed here (poison, 13305:218-225) stays dead until the loop's next 0x2A8DA
+	-- [U6 orig] (0x2ADFF after an NPC's worktype, or the next 0x2AB7A) - a party member's turn first returns to the
+	-- [U6 orig] player with him dead (0x2AB7A:123-137), and Q saves him so (0x14EDF). A selected Avatar is raised in the
+	-- [U6 orig] hit itself (0x2C2E5 -> 0x2A8DA); nuvie raises him here, at the end of the time step (an approximation).
+	-- [U6 orig] The other callers keep nuvie's raising here (not compared yet: §221 S7b)
+	if g_avatar_died == true and not (turn_loop and not g_avatar_died_selected) then
 		if actor_avatar_death() == false then return false end
 	end
 	

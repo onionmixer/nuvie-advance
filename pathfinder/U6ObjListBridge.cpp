@@ -3944,8 +3944,14 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
     // selector alias, §208) is saved the original way; only actor 0 selected without a vehicle (no original state) is not
     else if(game->get_player()->u6_aboard() && !vehicle_aboard_model() && game->get_player()->get_actor()->get_actor_num() == 0)
         why = "the party is aboard but record 0 carries no vehicle";
-    else if(!avatar || !avatar->is_alive())
-        why = "the Avatar is dead (the resurrection follows the load on nuvie's old path)";
+    // [U6 orig] plan 109i-42 §221: 0x14EDF writes ds:9FAB as it is - an unselected dead Avatar (the poison of the turn
+    // loop's 0x13305(1), 0x2AB7A:105, and a party member's turn next returns without 0x2A8DA, 0x2AB7A:123-137) is saved
+    // with its dead bit, its record on 0xF and its corpse; the load's first 0x2AB7A -> 0x2A8DA raises him (init.lua
+    // g_avatar_died). A selected Avatar's death is raised at once (0x2C2E5 -> 0x2A8DA); a death aboard is nuvie's old path
+    else if(!avatar)
+        why = "no Avatar";
+    else if(!avatar->is_alive() && (game->get_player()->get_actor() == avatar || game->get_player()->u6_aboard()))
+        why = "the Avatar is dead while selected or aboard (the resurrection follows the load on nuvie's old path)";
     else if(model_broken())
         why = "the model is broken";
     if(why)

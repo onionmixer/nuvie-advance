@@ -66,6 +66,7 @@ g_keg_record = 0 -- [U6 orig] DS2CA6 / OBJLIST1C4D, numeric reservation, not a p
 g_keg_generation = nil
 g_armageddon = false
 g_avatar_died = false -- used so we don't keep casting once Avatar is dead
+g_avatar_died_selected = false -- plan 109i-42 §221: the Avatar was the selected actor at his death
 function is_avatar_dead()
 	return g_avatar_died
 end
@@ -399,6 +400,7 @@ function load_game()
 	g_avatar_died = false
 	if Actor.get(1).alive == false then
 		g_avatar_died = true -- [U6 orig] plan 103c: a dead Avatar (saved before his resurrection) is raised at the next check
+		g_avatar_died_selected = false -- [U6 orig] plan 109i-42 §221: saved unselected (the turn loop's next 0x2A8DA)
 	end
 	if party_is_in_combat_mode() == false then
 		-- [U6 orig] the start load (main 0x1190E) runs no 0x2B1AC: an original-image start load keeps the saved worktypes, targets and ds:2CC4
