@@ -4200,7 +4200,7 @@ end
 -- [U6 orig] Acid: damage 1..20 to the target, newline, wound message (0x2C97F); Poison: the target poisoned (no
 -- [U6 orig] immunity check), 0x2C20F; Bomb / Gas: each actor of the explosion 0x17E / 0x17C at (x, y) as Acid / Poison.
 -- [U6 orig] The explosion's squares and order are nuvie's explosion() (the original's 0x38962 footprint: a gap).
-function u6_trap_effect(actor, x, y)
+local function u6_trap_effect_body(actor, x, y)
 	local random = math.random
 	local effect_type = random(0, 3)
 	if effect_type == 0 then
@@ -4235,6 +4235,16 @@ function u6_trap_effect(actor, x, y)
 		end
 	end
     return true
+end
+
+-- [U6 orig] plan 109i-42 §240: the trap's hits are 0x2C2E5, whose 0x2A8DA (186) raises a selected Avatar inside them;
+-- [U6 orig] the trap then prints '\n' and the wound text for him (full HP: none)
+function u6_trap_effect(actor, x, y)
+	g_take_hit_depth = g_take_hit_depth + 1
+	local ok, r = pcall(u6_trap_effect_body, actor, x, y)
+	g_take_hit_depth = g_take_hit_depth - 1
+	if not ok then error(r, 0) end
+	return r
 end
 
 function actor_use_effect(actor, effect)

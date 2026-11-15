@@ -593,14 +593,23 @@ function explode_obj(obj, actor)
 		if not good or not current() then return false end
 		local targets, completed = explosion(0x189, x, y, true)
 		if completed == false or not current() then return false end
-		for _, victim, numeric_word, damageable in pairs(targets) do
-			if not current() then return false end
-			-- 3345E..3346D passes current word & 3FF to 1B687 before damage RNG.
-			if damageable then
-				local _, hit_good = actor_hit(victim, math.random(1, 0x3c))
-				if hit_good == false or not current() then return false end
+		-- [U6 orig] plan 109i-42 §240: each hit is 0x2C2E5, whose 0x2A8DA (186) raises a selected Avatar inside it; the
+		-- [U6 orig] loop goes on with the other targets
+		g_take_hit_depth = g_take_hit_depth + 1
+		local loop_ok, loop_r = pcall(function()
+			for _, victim, numeric_word, damageable in pairs(targets) do
+				if not current() then return false end
+				-- 3345E..3346D passes current word & 3FF to 1B687 before damage RNG.
+				if damageable then
+					local _, hit_good = actor_hit(victim, math.random(1, 0x3c))
+					if hit_good == false or not current() then return false end
+				end
 			end
-		end
+			return true
+		end)
+		g_take_hit_depth = g_take_hit_depth - 1
+		if not loop_ok then error(loop_r, 0) end
+		if loop_r == false then return false end
 		if not current() then return false end
 		if explode_surrounding_objects(x, y, z) == false or not current() then return false end
 		return u6_explosion_finish(gen)
