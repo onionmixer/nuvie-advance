@@ -1121,6 +1121,7 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 							-- [U6 orig] elsewhere); the game loop is not run meanwhile (no fades, no waited sounds)
 							-- [U6 orig] plan 109i-42 §229: inside an attack's hit too (actor_take_hit), without the presentation pump
 							-- [U6 orig] plan 109i-42 §230 / §231 / §232: a search pass's, the player's own step's and Get's tile damage mark it in C++
+							-- [U6 orig] plan 109i-42 §238: the time step 0x13305's poison and standing damage through g_take_hit_depth
 							if (u6_gather_avatar_death() or (g_take_hit_depth > 0 and defender.actor_num == 1))
 							   and actor_avatar_death(true) == false then return 0, false end
 							party_u6_control_fixup()
@@ -2331,12 +2332,21 @@ function advance_time(num_turns, turn_loop)
 					end
 				end
 			end
-			local j
-			for j=1,num_turns do
-				if actor_update_flags(actor) == false then return false end
-			end
-			
-			if actor_standing_dmg(actor) == false then return false end
+			-- [U6 orig] plan 109i-42 §238: 0x13305's slot loop (57-231) - the poison hit (222-226) and 0x12F9B (228) raise a
+			-- [U6 orig] selected Avatar inside the hit (0x2C2E5:186 -> 0x2A8DA -> 0x2A86A -> 0x1890C, its nested 0x13305(15));
+			-- [U6 orig] the loop then goes on with the next slots, the party at the castle
+			g_take_hit_depth = g_take_hit_depth + 1
+			local step_ok, step_r = pcall(function()
+				local j
+				for j=1,num_turns do
+					if actor_update_flags(actor) == false then return false end
+				end
+				if actor_standing_dmg(actor) == false then return false end
+				return true
+			end)
+			g_take_hit_depth = g_take_hit_depth - 1
+			if not step_ok then error(step_r, 0) end
+			if step_r == false then return false end
 			actor.hit_flag = false
 		end
 	end
