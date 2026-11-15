@@ -4342,17 +4342,20 @@ bool U6ObjListBridge::step_hazard(Actor *a, bool player_step)
     // [U6 orig] Avatar killed here is raised inside the hit (0x2C2E5:186 -> 0x2A8DA -> 0x2A86A -> 0x1890C); 0x2787E's
     // [U6 orig] facing 0x263D4 (163) and formation 0x26F03 (167) then run on him at the castle. Lua's actor_hit takes the
     // [U6 orig] mark (u6_gather_avatar_death) only in its selected-victim death branch
-    Player *pl = Game::get_game()->get_player();
-    const bool may_raise = player_step && id == 1 && pl && pl->get_actor() == a && a->is_alive() && gather_avatar == 0;
-    if(may_raise) gather_avatar = 1;
+    const bool may_raise = player_step && arm_avatar_raise(a);
     bool ok = hazard_apply(a, k, rec, tile);
-    if(may_raise)
-    {
-        if(gather_avatar == 0 && getenv("U6_OBJLIST_TRACE"))
-            fprintf(stderr,"U6OBJLIST step hazard: the Avatar raised inside the hit, now at %d,%d,%d\n", a->get_x(), a->get_y(), a->get_z());
-        gather_avatar = 0;
-    }
+    if(avatar_raise_taken(may_raise) && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr,"U6OBJLIST step hazard: the Avatar raised inside the hit, now at %d,%d,%d\n", a->get_x(), a->get_y(), a->get_z());
     return ok;
+}
+
+bool U6ObjListBridge::arm_avatar_raise(Actor *a)
+{
+    Player *pl = Game::get_game()->get_player();
+    if(!a || a->get_actor_num() != 1 || !pl || pl->get_actor() != a || !a->is_alive() || gather_avatar != 0)
+        return false;
+    gather_avatar = 1;
+    return true;
 }
 
 /* [U6 orig] 0x34C80 (plan 109i-19): the new horse is put on its square by 0x1B26F (0x34DCE), whose end 0x1B578 clears

@@ -118,6 +118,11 @@ public:
     // A run set up inside (the resurrection's 0x185BE / 0x26F03, which read it and do not write it) starts from it
     int d17b2 = 1;
     bool take_gather_avatar() { bool k = gather_avatar != 0; gather_avatar = 0; return k; }
+    // [U6 orig] plan 109i-42 §231 / §232: a hit on the selected Avatar a (actor 1) inside the caller's call raises him there
+    // (0x2C2E5:186 -> 0x2A8DA -> 0x2A86A -> 0x1890C): arm before the call, then avatar_raise_taken(armed) - true when the
+    // resurrection ran (Lua's actor_hit took the mark); the mark is cleared either way
+    bool arm_avatar_raise(Actor *a);
+    bool avatar_raise_taken(bool armed) { if(!armed) return false; bool k = gather_avatar == 0; gather_avatar = 0; return k; }
     bool take_death_keep_wt(int a) { bool k = death_keep_wt == a; death_keep_wt = -1; return k; }        // plan 109i-42 §61: party members' squares before a gathering hazard placed them
     unsigned gather_hazards = 0;          // plan 109i-42 §59: hazards run inside gatherings / formations (they commit nuvie's party)
     void status_sync_gather();        // plan 109i-42 §45: before a gathering (0x183B2): party members and living map actors

@@ -3028,7 +3028,15 @@ bool Event::u6_get(MapCoord coord) {
   Tile *rt = game->get_tile_manager()->get_original_tile(obj_manager->get_obj_tile_num(r->obj_n) + r->frame_n);
   if (rt && rt->damages) {
     scroll->display_string("\nNot possible");
-    if (!game->get_script()->call_actor_tile_dmg(leader, rt->tile_num))
+    // [U6 orig] plan 109i-42 §232: 0x30F85:148 0x12CCD on the selected actor (17: uVar5) - a selected Avatar killed here is
+    // raised inside the hit (0x2C2E5:186 -> 0x2A8DA -> 0x2A86A -> 0x1890C); then 149 '\n' and 150 0x2C97F for him (full HP:
+    // no text)
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    const bool armed = bridge->arm_avatar_raise(leader);
+    const bool dmg_ok = game->get_script()->call_actor_tile_dmg(leader, rt->tile_num);
+    if (bridge->avatar_raise_taken(armed) && getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST get: the Avatar raised inside the hit, now at %d,%d,%d\n", leader->get_x(), leader->get_y(), leader->get_z());
+    if (!dmg_ok)
       return false;
     scroll->display_string("\n");
     if (!game->get_script()->call_actor_wound_msg(leader))
