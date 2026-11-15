@@ -251,6 +251,7 @@ static int nscript_u6_load_keeps_party(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_full_redraw(lua_State *L);
 static int nscript_u6_gather_avatar_death(lua_State *L);
+static int nscript_u6_set_pick_rec(lua_State *L);
 static int nscript_u6_test_search(lua_State *L);
 static int nscript_u6_test_player_step(lua_State *L);
 static int nscript_u6_selftest_settle_load(lua_State *L);
@@ -803,6 +804,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_gather_avatar_death);
    lua_setglobal(L, "u6_gather_avatar_death");
+
+   lua_pushcfunction(L, nscript_u6_set_pick_rec);
+   lua_setglobal(L, "u6_set_pick_rec");
 
    lua_pushcfunction(L, nscript_u6_test_search);
    lua_setglobal(L, "u6_test_search");
@@ -3423,6 +3427,28 @@ static int nscript_u6_full_redraw(lua_State *L)
 
 /* [U6 orig] plan 109i-42 §84: whether the selected Avatar's death just made is inside a gathering walk that runs 0x2A86A /
    0x1890C right there (0x2C559 -> 0x2A8DA -> 0x2A90C); reading it clears the mark */
+/* [U6 orig] plan 109i-42 §245 (S14 step 2): u6_set_pick_rec(v) - ds:B6B3 = v as the original's writer does: nil -> FFFF, a
+   number as it is, an actor -> its number, an object -> its record (kept when the model has none) */
+static int nscript_u6_set_pick_rec(lua_State *L)
+{
+	Event *ev = Game::get_game()->get_event();
+	if(Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+		return 0;
+	if(lua_isnoneornil(L, 1))
+		ev->u6_pick_rec = -1;
+	else if(lua_type(L, 1) == LUA_TNUMBER)
+		ev->u6_pick_rec = (int)(sint16)lua_tointeger(L, 1);          // a word, signed as the original's compares
+	else if(uint16 *an = (uint16 *)luaL_testudata(L, 1, "nuvie.Actor"))
+		ev->u6_pick_rec = *an;
+	else if(Obj **op = (Obj **)luaL_testudata(L, 1, "nuvie.Obj"))
+	{
+		int r = (*op && U6ObjListBridge::get()->active()) ? U6ObjListBridge::get()->obj_record(*op) : -1;
+		if(r >= 0)
+			ev->u6_pick_rec = r;
+	}
+	return 0;                                                           // any other value: unchanged
+}
+
 static int nscript_u6_gather_avatar_death(lua_State *L)
 {
 	lua_pushboolean(L, U6ObjListBridge::get()->take_gather_avatar());

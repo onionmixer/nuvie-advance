@@ -3193,6 +3193,7 @@ function actor_wt_flank(actor)
       return
    end
    
+   u6_set_pick_rec(target_actor) -- [U6 orig] plan 109i-42 §245: 0x2E7E2 B6B3 = the best candidate (2E7E2:97)
    g_obj = target_actor
    tmp_x, tmp_y = u6_actor_record_xy(target_actor)                      -- [U6 orig] export 98-99
    local foe_x, foe_y = tmp_x, tmp_y
@@ -3297,6 +3298,7 @@ function actor_wt_berserk(actor)
    -- [U6 orig] plan 109i-42 §219c: 0x2ED97-0x2EDBE |dx| < 8, |dy| < 8, ds:196C <= the range; LOS 0x2BB2F (0x2EDD9)
    if abs(target_x - actor_x) < 8 and abs(target_y - actor_y) < 8 and Actor.get_range(actor, target_x, target_y) <= weapon_range then
 
+      u6_set_pick_rec(target_actor) -- [U6 orig] plan 109i-42 §245: 0x2EC2A B6B3 = the target in range (2ED25:34)
       --g_obj = target_actor
       if sub_1D59F(actor, target_x, target_y, weapon_range) == false then
       
@@ -3338,6 +3340,7 @@ function actor_wt_combat_tanglevine(actor)
    local abs = abs
    
    local target = actor_find_target(actor)
+   u6_set_pick_rec(target) -- [U6 orig] plan 109i-42 §245: 0x2F4E6 B6B3 = 0x2DD5E(actor) (2F4E6:16)
    if target ~= nil then
 
       -- [U6 orig] plan 109i-42 §219h: 0x2F4E6 reads the target's and the vine's ds:6828
@@ -3418,6 +3421,7 @@ function actor_wt_combat_stationary(actor)
       -- [U6 orig] alive test (0x2B8E1 prefers a living actor; a dead one is taken when it is the only one it accepts).
       -- [U6 orig] Without the shadow model nuvie's lookup (map_get_actor) and its alive test remain.
       local target_actor, compat = u6_combat_obj_at(target_x, target_y, actor)
+      if compat ~= true then u6_set_pick_rec(target_actor) end -- [U6 orig] plan 109i-42 §245: 0x2F2DE B6B3 = each try's 0x2B8E1 (2F2DE:21)
 
       if target_actor ~= nil and target_actor.luatype == "actor" and actor_ok_to_attack(actor, target_actor) == true
          and (compat ~= true or target_actor.alive == true) and target_actor.align ~= align and target_actor.align ~= ALIGNMENT_NEUTRAL then
@@ -3519,6 +3523,7 @@ function actor_wt_attack(actor)
 --dgb("actor_wt_attack()\n");
 
    g_obj = actor_find_target(actor)
+   u6_set_pick_rec(g_obj) -- [U6 orig] plan 109i-42 §245: 0x2DF2E B6B3 = 0x2DD5E(actor) (2DF2E:15)
    if g_obj ~= nil then
    	--dgb("target at ("..g_obj.x..","..g_obj.y..")\n")
    end
