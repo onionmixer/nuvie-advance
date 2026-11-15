@@ -1260,6 +1260,30 @@ void Party::exit_vehicle(uint16 x, uint16 y, uint16 z)
     set_in_vehicle(false);
 }
 
+Obj *Party::u6_leave_vehicle_raw()
+{
+	Actor *v = actor_manager->get_actor(0);
+	Obj *made = NULL;
+	if(v && (v->get_obj_n() == OBJ_U6_SKIFF || v->get_obj_n() == OBJ_U6_RAFT))
+	{
+		made = v->make_obj();
+		made->qty = v->get_hp();   // [U6 orig] 0x274B5: the new record's quantity byte from 66E4[0] (hull / HP)
+		made->quality = 0;
+	}
+	if(v)
+	{
+		v->unlink_surrounding_objects();
+		v->hide();
+		v->set_worktype(0);
+		v->obj_n = 0; //OBJ_U6_NO_VEHICLE
+		v->frame_n = 0;
+		v->init();
+		v->u6_place(0, 0, 0);
+	}
+	in_vehicle = false;
+	return made;
+}
+
 void Party::set_in_vehicle(bool value)
 {
  in_vehicle = value;

@@ -164,6 +164,10 @@ class Party {
  void set_in_combat_mode(bool value);
  bool is_in_vehicle() { return in_vehicle; }
  void u6_set_in_vehicle_raw(bool value) { in_vehicle = value; } // plan 109i-42 §72: no music / combat side effects
+ // plan 109i-42 §224: 0x274B5(1)'s result on nuvie in the middle of an aboard switch walk (the original's party is on foot
+ // since it): actor 0 emptied and parked as u6_vehicle_leave does, the old skiff / raft made an object (not on the map),
+ // in_vehicle off raw. Returns that object (NULL: the vehicle is neither)
+ Obj *u6_leave_vehicle_raw();
  bool is_in_combat_mode() { return in_combat_mode; }
  uint8 u6_saved_worktype() const { return u6_saved_wt; }
  void u6_set_saved_worktype(uint8 wt) { u6_saved_wt = wt; } // [U6 orig] ds:2CC4 from the shadow model's run (plan 109i-42 ds2CC4)

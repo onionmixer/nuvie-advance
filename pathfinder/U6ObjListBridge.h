@@ -107,6 +107,12 @@ public:
     // GatherRun::death marks it (gather_avatar) and Lua's actor_hit runs 0x2A86A / 0x1890C right there (u6_gather_avatar_death)
     bool tele_ladder_avatar = false;
     int gather_avatar = 0;
+    // [U6 orig] plan 109i-42 §224: the selected Avatar died in the live walk of an aboard switch (skiff -> ship): the
+    // original's party is on foot since 0x274B5(1) - nuvie leaves the old vehicle for good after that hit
+    bool aboard_promote = false;
+    Obj *promoted_vehicle = NULL;                       // the old skiff / raft object made then (not on the map)
+    void aboard_promote_leave();
+    bool take_aboard_promote(Obj **old_vehicle) { bool k = aboard_promote; aboard_promote = false; *old_vehicle = promoted_vehicle; promoted_vehicle = NULL; return k; }
     // plan 109i-42 §116: ds:17B2 (party swap) as the outer run's walk has it while a hazard inside it runs (a step's death
     // with 0 - 0x29317 / 0x291E0 put 1 back only before they return); 1 otherwise (its initial data, every walk's end).
     // A run set up inside (the resurrection's 0x185BE / 0x26F03, which read it and do not write it) starts from it

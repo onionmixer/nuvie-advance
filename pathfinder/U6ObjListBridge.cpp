@@ -3492,11 +3492,16 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
     Party *party = Game::get_game()->get_party();
     bool aboard_flag = aboard && party->is_in_vehicle();
     bool park0 = tele_parking;
+    Player *hz_player = Game::get_game()->get_player();
+    Actor *hz_sel0 = hz_player->get_actor();
     CallCleanup restore(owner, [&]() {
         tele_parking = park0;
-        if(aboard_flag)
+        if(aboard_flag && aboard_promote)
+            aboard_promote_leave();                      // plan 109i-42 §224: the party stays on foot (0x274B5(1)'s state)
+        else if(aboard_flag)
         {
             party->u6_set_in_vehicle_raw(true);
+            if(hz_player->get_actor() != hz_sel0) hz_player->u6_select_raw(hz_sel0);
             for(size_t i = 0; i < saved.size(); i++)
                 if(saved[i].lifetime == actor_lifetime(saved[i].id) && am->get_actor((uint8)saved[i].id) == saved[i].a && saved[i].a->is_alive())
                 {
@@ -3507,7 +3512,13 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         m->move_flags = mf1; m->tile_damage = td1; m->tile_damage_ctx = tc1; m->dat06e6 = k1;
     });
     if(aboard_flag)
+    {
         party->u6_set_in_vehicle_raw(false);
+        // [U6 orig] plan 109i-42 §224: 0x274B5(1) selected roster[0] (ds:2C54 = 0, 0x27587) - the hit's 0x2C2E5 reads it
+        // (roster[ds:2C54] == the victim -> 0x2A8DA, the selected Avatar's resurrection inside the hit)
+        Actor *r0 = n > 0 ? am->get_actor((uint8)roster[0]) : NULL;
+        if(r0) hz_player->u6_select_raw(r0);
+    }
     for(int i = 0; i < n; i++)
     {
         int a = roster[i];
@@ -5394,6 +5405,10 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
                 fprintf(stderr, "U6OBJLIST gathering Avatar death: in_walk %d in_force %d aboard %d 17B2 %d\n", (int)g.in_walk, (int)g.in_force, (int)gr->aboard, g.f17b2);
             if(gr->allow_avatar && (g.in_force || g.in_walk) && !gr->aboard)
                 { gr->avatar_path = true; gr->b->gather_avatar = 1; }
+            // [U6 orig] plan 109i-42 §224: the walk of an aboard switch - the original's party left the old vehicle in
+            // 0x274B5(1); nuvie stays on foot after this hit (aboard_promote, gather_hazard's cleanup)
+            else if(gr->allow_avatar && (g.in_force || g.in_walk) && gr->aboard && gr->replay)
+                { gr->avatar_path = true; gr->b->gather_avatar = 1; gr->b->aboard_promote = true; }
             else
                 gr->hz_why = "the selected Avatar died in the gathering / formation (0x2A8DA -> 0x2A86A inside it: not translated)";
             return;
@@ -5828,6 +5843,13 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
         if(prelude && x->into_container(0x10, target, 0) < 0)
             vs.undefined = true;
         c = U6Vehicle::center(vs, target);
+        // [U6 orig] plan 109i-42 §224: as the walking boarding (§115) - the selected Avatar's death raises him inside the
+        // walk; 0x2722E then deletes the target centre, which must still be that record (else S4: not translated)
+        if(live && c >= 0 && !vs.undefined)
+        {
+            gr.allow_avatar = true;
+            gr.keep_rec = c; gr.keep_obj = rec_obj[c]; gr.keep_w = x->objw[c]; gr.keep_x = x->X(c); gr.keep_y = x->Y(c); gr.keep_z = x->Z(c);
+        }
         del = (c >= 0 && !vs.undefined) ? U6Vehicle::board(vs, target, true) : -1;
     }
     else
@@ -7428,6 +7450,21 @@ bool U6ObjListBridge::ship_adopt(Actor *ship, const std::vector<int> &picks, boo
             if((want[i]->frame_n < 8) == (pass == 0))
                 ship->add_surrounding_obj(want[i]);
     return true;
+}
+
+/* [U6 orig] plan 109i-42 §224: 0x274B5(1)'s state on nuvie after the selected Avatar's death in an aboard switch walk:
+ * the old skiff / raft an object held for the stowing (0x2722E puts local_4 into record 0 at the end), actor 0 emptied;
+ * the party stays where gather_hazard put it (the model's squares), the selection as the resurrection left it */
+void U6ObjListBridge::aboard_promote_leave()
+{
+    if(promoted_vehicle)
+        return;                                          // a second hit after the first one's leave
+    Obj *made = Game::get_game()->get_party()->u6_leave_vehicle_raw();
+    if(!made)
+        { stop("vehicle: the Avatar's death in an aboard switch from neither a skiff nor a raft (not translated)"); return; }
+    promoted_vehicle = made;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST aboard switch: the party on foot after the selected Avatar's death (old vehicle %x)\n", made->obj_n);
 }
 
 /* [U6 orig] plan 109i-42 §223: after a boarding (0x2722E's 0x1B26F of record 0 onto the centre, which a death in the

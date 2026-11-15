@@ -114,6 +114,7 @@ class Player
 
  void set_actor(Actor *new_actor, bool preserve_worktype = false);
  Actor *get_actor();
+ void u6_select_raw(Actor *a) { actor = a; } // plan 109i-42 §224: ds:2C54 only (an aboard switch walk's hit: 0x274B5(1) selected roster[0]); no worktype / centre side effects
  void get_location(uint16 *ret_x, uint16 *ret_y, uint8 *ret_level);
  uint8 get_location_level();
 

@@ -3264,17 +3264,35 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
    target->quality = 0;
  }
 
+ // [U6 orig] plan 109i-42 §224: the selected Avatar's death in the walk left nuvie's party on foot with the old skiff /
+ // raft made an object already (0x274B5(1)'s state; GatherRun::death -> U6ObjListBridge::aboard_promote_leave)
+ Obj *promoted_old = NULL;
+ bool promoted = original_active && bridge->take_aboard_promote(&promoted_old);
+ if(promoted && !promoted_old) return true;      // stopped there
  // current vehicle becomes an object (leave_vehicle(1): qty = hp, frame kept)
- Obj *old_vehicle = vehicle->make_obj();
- old_vehicle->qty = vehicle->get_hp();
- old_vehicle->quality = 0;
+ Obj *old_vehicle = promoted ? promoted_old : vehicle->make_obj();
+ if(!promoted)
+ {
+   old_vehicle->qty = vehicle->get_hp();
+   old_vehicle->quality = 0;
+ }
  bool stow = (old_vehicle->obj_n == OBJ_U6_SKIFF || old_vehicle->obj_n == OBJ_U6_RAFT);
- vehicle->unlink_surrounding_objects();
+ if(!promoted)
+   vehicle->unlink_surrounding_objects();
  if(!stow)
    obj_manager->add_obj(old_vehicle, OBJ_ADD_TOP);
 
  // board the target (same steps as the normal boarding at the end of use_boat)
  vehicle->init_from_obj(target, ACTOR_CHANGE_BASE_OBJ_N);
+ // [U6 orig] plan 109i-42 §224: 0x273CB puts record 0 on the centre of that moment (the castle after the resurrection,
+ // roster[0]'s square after a selected member's death); the ship's parts are 0x1A62D's pick there (§223)
+ {
+  int vx, vy, vz;
+  if(original_active && bridge->vehicle_record0(vx, vy, vz) && (vx != target->x || vy != target->y || vz != target->z))
+    vehicle->u6_place((uint16)vx, (uint16)vy, (uint8)vz);
+ }
+ if(original_active && vehicle->get_obj_n() == OBJ_U6_SHIP)
+   bridge->vehicle_ship_parts();
  u6_board_vehicle_stats(vehicle, target, !reset_first);
  vehicle->show();
  obj_manager->remove_obj_from_map(target);
@@ -3282,6 +3300,13 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
 
  if(stow)
    vehicle->inventory_add_object_nostack(old_vehicle);
+ if(promoted)
+ {
+   // the boarding's end as use_boat's: the party in the vehicle, actor 0 selected
+   party->hide();
+   player->set_actor(vehicle);
+   party->set_in_vehicle(true);
+ }
 
  bridge->vehicle_sequence_end(old_vehicle);
  return true;
