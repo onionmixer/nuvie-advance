@@ -644,6 +644,7 @@ void Event::display_portrait(Actor *actor, const char *name) {
 void Event::request_input(CallBack *caller, void *user_data) {
   callback_target = caller;
   callback_user_data = (char *) user_data;
+  u6_use_target_entry(); // [U6 orig] §220p
 }
 
 // typically this will be coming from inventory
@@ -5312,7 +5313,9 @@ void Event::doAction() {
     else {
       if (!u6_in_dir_prompt()) // [U6 orig] Enter on the map cursor: (ds:0493 << 4, ds:0494 << 4) (plan 102b)
         u6_note_cursor_square(map_window->get_cursorCoord().x, map_window->get_cursorCoord().y, map_window->get_cursorCoord().z);
+      u6_enter_pick = true; // [U6 orig] §220p: Enter on the map cursor leaves 0492 = 0 (0x16A3A)
       select_target(map_window->get_cursorCoord().x, map_window->get_cursorCoord().y, map_window->get_cursorCoord().z);
+      u6_enter_pick = false;
     }
     // the above function will switch back to the previous mode that
     // started getting input, and call doAction() again, which should
@@ -5681,7 +5684,9 @@ void Event::doAction() {
     map_window->moveCursor(cursor_x, cursor_y);
     if (u6) // [U6 orig] §220a: Enter writes B6A3/B6A5 = 16 * the cursor (0x16A3F-0x16A52)
       u6_note_cursor_square(loc.x, loc.y, loc.z);
+    u6_enter_pick = true; // [U6 orig] §220p: the idle Enter too (0x16A3A)
     select_target(loc.x, loc.y, loc.z); // the returned location
+    u6_enter_pick = false;
   } else if (mode == SCRIPT_MODE) {
     if(scriptThread != NULL) {
       uint8 script_state = scriptThread->get_state();
@@ -5854,6 +5859,7 @@ void Event::cancelAction() {
  * object/direction for this action" prompt is displayed)
  */
 bool Event::newAction(EventMode new_mode) {
+  u6_use_first_hidden = u6_use_first_free = false; // §220p: not left to a later command
   map_window->set_looking(false);
   map_window->set_walking(false);
 
@@ -6027,6 +6033,10 @@ bool Event::newAction(EventMode new_mode) {
  * This clears visible cursors, and resets all variables used by actions.
  */
 void Event::endAction(bool prompt) {
+  if (last_mode == USE_MODE && u6_first_prompt()) { // [U6 orig] §220p: Use's first read ends - its cursor state for the helper
+    u6_use_first_hidden = u6_prompt_no_cursor;
+    u6_use_first_free = !input.get_direction;
+  }
   u6_prompt_was_hidden = u6_prompt_no_cursor; // §220h: read by u6_drop_select right after the object pick
   u6_prompt_no_cursor = false; // [U6 orig] §220c: the prompt is over
   u6_rest_gather_owner = NULL;
@@ -6168,6 +6178,54 @@ void Event::moveCursorToMapWindow(bool ToggleCursor) {
 //    map_window->grab_focus(); FIXME add move() and keyhandler to MapWindow, and uncomment this
 }
 
+/* §220d / §220f / §220p: an INPUT prompt with no cursor (ds:0492 = 0: the §220c state) */
+void Event::u6_prompt_hide_cursor() {
+  map_window->set_show_use_cursor(false); // §220f: Get / Move / Use's direction prompt cursor
+  map_window->set_show_cursor(false); // also the inventory / actor view cursors
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (gui->get_focused_widget() == iv)
+    iv->release_focus();
+  input.select_from_inventory = false;
+  u6_prompt_no_cursor = true;
+}
+
+/* §220f / §220p: a direction prompt made a free cursor (ds:0495 = 7) */
+void Event::u6_prompt_free_cursor() {
+  if (input.get_direction) {
+    input.get_direction = false;
+    map_window->set_show_use_cursor(false);
+    map_window->centerCursor();
+    map_window->set_show_cursor(true);
+  }
+}
+
+/* [U6 orig] plan 109i-42 §220p: Use's second-target reads with 04BE = 1 - key / lockpick 0x3241E ("On "), potion 0x32EC2
+ * ("On whom: "), orb 0x34E19 ("Where: "): 0x17099 with the first read's prompt rules (§220c). Their pending object is
+ * callback_user_data (request_input). */
+bool Event::u6_use_target_prompt() {
+  if (!game_type_u6() || mode != INPUT_MODE || last_mode != USE_MODE || input.get_text || !callback_target || !callback_user_data)
+    return false;
+  if (callback_target != static_cast<CallBack *>(static_cast<U6UseCode *>(usecode)))
+    return false;
+  uint16 n = ((Obj *) callback_user_data)->obj_n;
+  return n == OBJ_U6_KEY || n == OBJ_U6_LOCK_PICK || n == OBJ_U6_POTION || n == OBJ_U6_ORB_OF_THE_MOONS;
+}
+
+/* [U6 orig] §220p: the helper's cursor - key 0x32453-0x32467: 0492 != 0 -> 0x16125(0), 0492 = 1, 0495 kept; potion /
+ * orb: 0492 != 0 -> 1, 0495 = 7. 0492 is 0 when the first read ended with no cursor (§220c) or by Enter on the map
+ * cursor (0x16A3A, in a prompt and idle); a free first read (0495 = 7: the hidden TAB 0x16DD1, the icon from the idle
+ * cursor) leaves the key's "On " free. nuvie's get_direction / get_target show a cursor (adjacent for the key). */
+void Event::u6_use_target_entry() {
+  if (!u6_use_target_prompt())
+    return;
+  bool hide = u6_use_first_hidden || u6_enter_pick, free_cursor = u6_use_first_free;
+  u6_use_first_hidden = u6_use_first_free = false;
+  if (hide)
+    u6_prompt_hide_cursor();
+  else if (free_cursor)
+    u6_prompt_free_cursor(); // potion / orb: get_target is free already
+}
+
 /* [U6 orig] plan 109i-42 §220d: after an icon's Look / Talk / Drop prompt started (get_target showed the centred map
  * cursor): the idle focus kept - 0: no cursor (the §220c state: TAB brings one, other keys "what?", the mouse picks);
  * 1: the map cursor (nuvie centres it; the original keeps 0493/0494 - recorded); 2: the inventory focus. */
@@ -6175,22 +6233,11 @@ void Event::u6_icon_prompt_focus(int prev) {
   if (!u6_icon_command || game->get_game_type() != NUVIE_GAME_U6 || game->is_new_style() || mode != INPUT_MODE)
     return;
   if (prev == 0) {
-    map_window->set_show_use_cursor(false); // §220f: Get / Move / Use's direction prompt cursor
-    map_window->set_show_cursor(false); // also the inventory / actor view cursors
-    InventoryView *iv = view_manager->get_inventory_view();
-    if (gui->get_focused_widget() == iv)
-      iv->release_focus();
-    input.select_from_inventory = false;
-    u6_prompt_no_cursor = true;
+    u6_prompt_hide_cursor();
   } else if (prev == 1) {
     // [U6 orig] §220f: Get / Move / Use from the icon skip 0x13E10 (0495 = 0xFF): the idle map cursor's 0495 = 7
     // (0x16DD1) stays - a free cursor, not the adjacent-square prompt
-    if (input.get_direction) {
-      input.get_direction = false;
-      map_window->set_show_use_cursor(false);
-      map_window->centerCursor();
-      map_window->set_show_cursor(true);
-    }
+    u6_prompt_free_cursor();
   } else if (prev == 2) {
     input.get_direction = false; // §220f: the inventory focus kept (Get / Move / Use pick from it)
     map_window->set_show_use_cursor(false); // before: it hides the inventory cursor too
@@ -6227,6 +6274,11 @@ bool Event::u6_empty_inventory_pick() {
   if (u6_drop_location_prompt()) { // checked first: u6_first_prompt takes it too
     endAction();
     u6_drop_target(NULL);
+    return true;
+  }
+  if (u6_use_target_prompt()) { // [U6 orig] §220p: B6B3 -1 - key "nothing" (0x32477), potion "nothing", orb "Failed"
+    u6_set_pick(0, -1);
+    cancelAction();
     return true;
   }
   if (!u6_first_prompt())
@@ -6272,7 +6324,7 @@ bool Event::u6_first_prompt() {
  * an ordinary key (Enter, space, ESC, letters, digits, directions - the letter -> Enter and digit mappings need 0492 != 0)
  * is returned to the command: "what?\n" (0x142BB). Modified keys keep their bindings. */
 bool Event::u6_prompt_key(const SDL_Event *event) {
-  if (event->type != SDL_KEYDOWN || !u6_first_prompt())
+  if (event->type != SDL_KEYDOWN || !(u6_first_prompt() || u6_use_target_prompt())) // §220p: Use's second reads too
     return false;
   if (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
     return false;
@@ -6310,7 +6362,7 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
     u6_drop_target(NULL);
     return true;
   }
-  cancelAction(); // the command's "what?\n"
+  cancelAction(); // the command's "what?\n" (§220p: the helper's own cancel: "nothing" / "nothing" / "Failed")
   return true;
 }
 

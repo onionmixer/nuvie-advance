@@ -152,6 +152,7 @@ class U6UseCode: public UseCode, public CallBack
  bool use_rune(Obj *obj, UseCodeEvent ev);
  bool use_vortex_cube(Obj *obj, UseCodeEvent ev);
  bool use_key(Obj *obj, UseCodeEvent ev);
+ bool u6_key_prompting = false; // [U6 orig] §220p: use_key's "On " pending (was the macro's static)
  bool use_boat(Obj *obj, UseCodeEvent ev);
  bool u6_vehicle_cargo(Obj *source, MapCoord where, bool apply); // inactive 1AC65 spill; active bridge applies its own result
  inline Obj *use_boat_find_center(Obj *obj);

@@ -2525,6 +2525,12 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
             game->get_event()->get_target(items.actor_ref->get_location(), "On whom: ");
             game->get_event()->request_input(this, obj);
         }
+        else if(!game->is_new_style() && items.obj_ref && !items.obj_ref->is_on_map())
+        {
+            // [U6 orig] §220p: an inventory / doll pick sets B6B1 -1 -> 0x32EC2 "nothing\n" (nuvie gave the potion to the owner)
+            scroll->display_string("nothing\n");
+            return(true);
+        }
         else if(!items.actor2_ref) // no selection
         {
             scroll->display_string("nobody\n");
@@ -2606,7 +2612,8 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
     }
     else if(ev == USE_EVENT_INPUT_CANCEL)
     {
-    	scroll->display_string("No effect\n");
+    	// [U6 orig] §220p: a raw key / an empty slot (B6B3 / B6B1 -1, 32EC2:328) -> "nothing\n"
+    	scroll->display_string(game->is_new_style() ? "No effect\n" : "nothing\n");
     	return true;
     }
     else if(ev == USE_EVENT_MESSAGE) // assume message is from potion effect
@@ -2642,7 +2649,16 @@ bool U6UseCode::use_key(Obj *obj, UseCodeEvent ev)
     Obj *door_obj = NULL;
     if(ev == USE_EVENT_USE)
     {
-        USECODE_SELECT_OBJ(door_obj, "On "); // door_obj <- items.obj_ref or from user
+        // [U6 orig] §220p: the macro's static flag survived a cancel (the next Use skipped "On "): a member, reset by the cancel
+        if(!u6_key_prompting)
+        {
+            game->get_event()->get_direction("On ");
+            game->get_event()->request_input(this, obj);
+            u6_key_prompting = true;
+            return false;
+        }
+        door_obj = items.obj_ref;
+        u6_key_prompting = false;
         if(!door_obj)
         {
             scroll->display_string("nothing\n");
@@ -2710,6 +2726,7 @@ bool U6UseCode::use_key(Obj *obj, UseCodeEvent ev)
     }
     else if(ev == USE_EVENT_INPUT_CANCEL)
     {
+    	u6_key_prompting = false;
     	scroll->display_string("nothing\n");
     	return true;
     }

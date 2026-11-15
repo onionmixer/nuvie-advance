@@ -445,6 +445,11 @@ friend class Magic; // FIXME
  bool u6_cast_icon = false; // §220o: the current Cast came from the command-bar icon (ds:0492 left as it was, not 3)
  void u6_set_pick(int x, int y) { if(game_type_u6()) { u6_pick_x = x; u6_pick_y = y; } }
  bool game_type_u6();
+ bool u6_use_first_hidden = false, u6_use_first_free = false, u6_enter_pick = false; // [U6 orig] §220p: Use's first read ended hidden / free; a map-cursor Enter pick
+ bool u6_use_target_prompt(); // §220p: Use's key / lockpick / potion / orb target read
+ void u6_use_target_entry(); // §220p: called by request_input
+ void u6_prompt_hide_cursor(); // §220d/f/p
+ void u6_prompt_free_cursor(); // §220f/p
  bool u6_first_prompt(); // §220c: the first-level object prompt of Look, Talk or Drop (0x1421B -> 0x17099)
  bool u6_prompt_key(const SDL_Event *event); // §220c: true if the key was taken
 
