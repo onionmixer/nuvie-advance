@@ -406,6 +406,9 @@ public:
     // calls bind and compare. false: not handled (no shadow, or stopped). Switching vehicles and the skiff exit are
     // not translated (107b): vehicle_untranslated stops the shadow.
     bool vehicle_board(Obj *vehicle);
+    // [U6 orig] plan 109i-42 §233: a ship part nuvie finds no centre for (0x2D04C kept the part) - 0x2722E's own search
+    // (12-39) of the first 0x19C its direction points at; -1: none (0x2722E does nothing), -2: stopped
+    int vehicle_part_centre(Obj *part);
     // plan 109i-42 §75: record 0's square after a boarding's model run (0x273CB: the centre, which a death in the
     // gathering can have moved off the vehicle)
     bool vehicle_record0(int &x, int &y, int &z) const { if(!shadow || !m) return false; x = m->X(0); y = m->Y(0); z = m->Z(0); return true; }

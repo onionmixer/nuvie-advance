@@ -2933,12 +2933,23 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
 
   if(obj->obj_n == OBJ_U6_SHIP) //If we are using a ship we need to use its center object.
    {
-    obj = use_boat_find_center(obj); //return the center object
-    if(obj == NULL)
+    Obj *centre = use_boat_find_center(obj); //return the center object
+    if(centre == NULL)
      {
-      scroll->display_string("\nShip not usable\n");
+      // [U6 orig] plan 109i-42 §233: 0x34919:14's 0x2D04C keeps a part whose centre is gone (the hulls a death in the
+      // walk left behind, §223); the deed (39-42) and range (46-52) tests read that part, then 0x2722E finds no 0x19C
+      // its direction points at and does nothing (40) - no text
+      if(obj->quality != 0 && !u6_deed_available(party, obj->quality))
+       {
+        scroll->display_string("\nA deed is required.\n");
+        return true;
+       }
+      if(u6_vehicle_out_of_range(obj))
+        return true;
+      U6ObjListBridge::get()->vehicle_part_centre(obj);
       return true;
      }
+    obj = centre;
    }
 
  if(obj->quality != 0)    //deed check

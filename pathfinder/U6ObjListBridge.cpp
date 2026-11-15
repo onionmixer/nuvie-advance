@@ -5659,6 +5659,36 @@ bool U6ObjListBridge::vehicle_cargo_apply(const U6Vehicle::State &out)
     return shadow;
 }
 
+int U6ObjListBridge::vehicle_part_centre(Obj *part)
+{
+    if(!shadow)
+        return -1;
+    if(cmd_on || !txns.empty())
+        { stop("vehicle: a ship part's Use inside another operation"); return -2; }
+    int r = obj_record(part);
+    if(r < 0)
+        { stop("vehicle: the used ship part has no record"); return -2; }
+    if(tf.size() < 0x800)
+        { stop("vehicle: no flags1 table"); return -2; }
+    bool rok = false;
+    int h = combat_resolve(r, rok);                      // [U6 orig] 0x34919:14 0x2D04C -> 0x19613
+    if(!rok)
+        return -2;
+    if(h != r)
+        { stop("vehicle: the original resolves the ship part to its head, nuvie found no centre"); return -2; }
+    U6ObjList::Mem p(*m);                                // the search only reads; its iteration on a copy
+    U6Vehicle::State ps;
+    ps.m = &p; ps.flags1 = &tf[0]; ps.basetile = &basetile[0]; ps.z = p.level;
+    int c = U6Vehicle::center(ps, r);
+    if(ps.undefined)
+        { stop("vehicle: the ship part's tile is past the tables"); return -2; }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST vehicle part %d: 0x2722E centre %d\n", r, c);
+    if(c >= 0)
+        { stop("vehicle: 0x2722E takes another 0x19C next to a ship part without its centre (not translated)"); return -2; }
+    return -1;
+}
+
 bool U6ObjListBridge::vehicle_board(Obj *vehicle)
 try
 {
