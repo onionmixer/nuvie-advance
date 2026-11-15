@@ -4556,6 +4556,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushstring(L,t>=0 && t<2048 ? g->get_tile_manager()->u6_look_text((uint16)t,MsgScroll::u6_plural) : ""); return 5;
     }
     else if(!strcmp(op,"atk-record")) { lua_pushinteger(L,g->get_player()->u6_attack_record); return 1; } // plan 109i-42 §194: ds:04A7 (read only)
+    else if(!strcmp(op,"pick-rec")) { lua_pushinteger(L,g->get_event()->u6_pick_rec); return 1; } // plan 109i-42 §244: ds:B6B3 (read only)
     else if(!strcmp(op,"atk-counters")) { lua_pushinteger(L,b->atk_count); lua_pushinteger(L,b->atk_index); return 2; } // plan 109i-42 §143b (read only)
     else if(!strcmp(op,"actor-status-get")) { Actor *a=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); lua_pushinteger(L,a?a->u6_status_byte():-1); return 1; } // plan 109i-40d2a
     else if(!strcmp(op,"render-badbinding") || !strcmp(op,"render-badidle"))

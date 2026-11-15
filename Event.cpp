@@ -666,9 +666,27 @@ bool Event::select_obj(Obj *obj, Actor *actor, const MapCoord *use_square) {
   return true;
 }
 
+/* [U6 orig] plan 109i-42 §244: 0x15747's map branch - B6B3 = 0x2B8E1(the square, roster[2C54]) when the last view showed
+ * it, else FFFF (spell_target, §184). Without the model, inside another operation or outside its 11x11 area the mirror
+ * keeps its value (nuvie cannot say what the original wrote). */
+void Event::u6_map_pick_rec(int x, int y, int z) {
+  if (!game_type_u6())
+    return;
+  U6ObjListBridge *b = U6ObjListBridge::get();
+  if (!b->active() || !b->idle_for_query())
+    return;
+  const unsigned gen = b->generation();
+  bool ok = false;
+  int r = b->spell_target(x, y, z, 0, ok);
+  if (ok && b->active() && b->generation() == gen)
+    u6_pick_rec = r;
+}
+
 bool Event::select_actor(Actor *actor) {
   assert(mode == INPUT_MODE);
   u6_set_pick(actor->get_x(), actor->get_y()); // [U6 orig] §220o: a number key (0x16D4E / 0x16D54: the member's square)
+  if (game_type_u6())
+    u6_pick_rec = actor->get_actor_num(); // [U6 orig] §244: 0x16D3F B6B3 = the roster entry (16399:361)
 
   input.type = EVENTINPUT_MAPCOORD;
   input.u6_map_pick = false;
@@ -686,6 +704,7 @@ bool Event::select_direction(sint16 rel_x, sint16 rel_y) {
   if (u6_first_prompt()) { // [U6 orig] §220o: Get / Move / Use's adjacent pick (0x16B38 -> 0x15747: the square)
     MapCoord pl = player->get_actor()->get_location();
     u6_set_pick(WRAPPED_COORD(pl.x + rel_x, pl.z), WRAPPED_COORD(pl.y + rel_y, pl.z));
+    u6_map_pick_rec(WRAPPED_COORD(pl.x + rel_x, pl.z), WRAPPED_COORD(pl.y + rel_y, pl.z), pl.z); // §244: B6B3 too
   }
 
   input.type = EVENTINPUT_MAPCOORD_DIR;
@@ -764,6 +783,7 @@ bool Event::select_target(uint16 x, uint16 y, uint8 z, sint8 sub_x, sint8 sub_y)
     input.u6_map_pick = true;
     input.set_loc(MapCoord(x, y, z));
     u6_set_pick(x, y); // [U6 orig] §220o: a map pick (0x15747: 0x15767 / 0x15778)
+    u6_map_pick_rec(x, y, z); // [U6 orig] §244: and B6B3 (0x157D5 / 0x157DE)
     // assumes mapwindow cursor is at the location
     input.actor = map_window->get_actorAtCursor();
     input.obj = map_window->get_objAtCursor();
@@ -1029,6 +1049,8 @@ bool Event::attack() {
     u6_r = U6ObjListBridge::get()->spell_target(target.x, target.y, target.z, 0, u6_ok, &u6_dark);
     if (U6ObjListBridge::get()->atk_index == 0)
       player->u6_attack_record = u6_ok ? u6_r : -1;
+    if (u6_ok)
+      u6_pick_rec = u6_r; // [U6 orig] §244: every weapon's input is 0x17099 -> 0x15747 (0x2DB5F, 0x2DB8F)
     if (!U6ObjListBridge::get()->active())
       u6_ok = false;
   }
