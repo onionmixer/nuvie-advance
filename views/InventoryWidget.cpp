@@ -316,6 +316,13 @@ void InventoryWidget::display_arrows()
     font->drawChar(screen, 25, area.x, area.y + 3 * 16 + 8);
 }
 
+bool InventoryWidget::u6_in_grid(int x, int y) const
+{
+ // [U6 orig] plan 109i-42 §220n: the grid's 4 x 3 slots of 16 x 16 (not the arrow gutter, the top icon or the buttons)
+ return Game::get_game()->get_game_type() == NUVIE_GAME_U6 && x >= objlist_offset_x && x < objlist_offset_x + 64
+        && y >= objlist_offset_y && y < objlist_offset_y + 48;
+}
+
 void InventoryWidget::set_container(Obj *obj)
 {
  container_obj = obj;
@@ -358,6 +365,8 @@ GUI_status InventoryWidget::MouseDown(int x, int y, int button)
  {
     if(obj)
        event->select_obj(obj, NULL, game_type == NUVIE_GAME_U6 ? &use_square : NULL);
+    else if(u6_in_grid(x, y) && event->u6_empty_inventory_pick())
+       return GUI_YUM; // [U6 orig] §220n: the command's own "nothing"
     else
     {
        Game::get_game()->get_scroll()->display_string("nothing!\n");
@@ -383,6 +392,9 @@ GUI_status InventoryWidget::MouseDown(int x, int y, int button)
            selected_obj = obj; // start dragging
        return GUI_YUM;
       }
+    else if(button == USE_BUTTON && event->get_mode() == INPUT_MODE && u6_in_grid(x, y)
+            && event->u6_empty_inventory_pick())
+      return GUI_YUM; // [U6 orig] §220n: a left press on an empty slot (0x15EE1 -> 0x15747 -> 0x8E)
    }
  return GUI_PASS;
 }

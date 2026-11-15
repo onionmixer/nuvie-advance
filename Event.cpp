@@ -6184,6 +6184,36 @@ void Event::u6_note_inventory_root() {
     u6_inv_root = w->get_actor()->get_actor_num();
 }
 
+/* [U6 orig] plan 109i-42 §220n: an empty inventory grid / doll slot picked (the mouse 0x15ED7 -> 0x15747, the keyboard
+ * Enter 0x16A62 -> 0x15747: B6B3 -1, B6B1 -1; the read returns 0x8E) ends the command with its own "nothing": Look
+ * 0x302F7 "Thou dost see " + "nothing" + ".\n" (ds:1DC9 / 1DE3 / 1DC6), Talk 0x1EBEC "nothing!\n" (ds:097E), Get /
+ * Drop / Move / Use "%s\n" "nothing"; Drop's "Location: " -> "\n\nNot possible\n" (§220h). Other prompts: false. */
+bool Event::u6_empty_inventory_pick() {
+  if (game->get_game_type() != NUVIE_GAME_U6 || game->is_new_style() || mode != INPUT_MODE)
+    return false;
+  if (u6_drop_location_prompt()) { // checked first: u6_first_prompt takes it too
+    endAction();
+    u6_drop_target(NULL);
+    return true;
+  }
+  if (!u6_first_prompt())
+    return false;
+  EventMode m = last_mode;
+  endAction(); // INPUT -> the command's mode
+  switch (m) {
+    case LOOK_MODE: scroll->display_string("Thou dost see nothing.\n"); break;
+    case TALK_MODE: scroll->display_string("nothing!\n"); break;
+    case GET_MODE: // nuvie's Get prompt spacing (u6_get's refusals: no LF before the prompt - recorded)
+      scroll->display_string("nothing\n");
+      scroll->display_prompt();
+      endAction();
+      return true;
+    default: scroll->display_string("nothing\n"); break; // Drop, Move, Use
+  }
+  endAction(true);
+  return true;
+}
+
 /* [U6 orig] plan 109i-42 §220c: the first-level object prompt of Look, Talk and Drop (0x1421B: 04BE = 1, 0x17099; a
  * result other than 0x8E prints "what?\n", 0x142BB). Get / Move / Use start a direction prompt in nuvie (is_ranged_select
  * false) - not here (recorded). */

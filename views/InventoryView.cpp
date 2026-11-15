@@ -685,6 +685,8 @@ void InventoryView::select_objAtCursor()
     {
         // [U6 orig] 0x15747/0x1E4B7: visible slot, not the scroll-adjusted object index.
         MapCoord square(cursor_pos.y * 4 + cursor_pos.x + 1,0xFFFF);
+        if(!obj && Game::get_game()->get_event()->u6_empty_inventory_pick())
+            return; // [U6 orig] §220n: the keyboard Enter on an empty slot (0x16A62 -> 0x15747: B6B3 -1)
         select_obj(obj, cursor_pos.area == INVAREA_LIST ? &square : NULL);
     }
 }

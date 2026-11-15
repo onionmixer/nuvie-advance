@@ -68,6 +68,7 @@ protected:
  Actor *get_actor() { return(actor); }
  Obj *get_container() { return(container_obj); }
  void set_container(Obj *obj); // §220m: also notes the shown inventory root
+ bool u6_in_grid(int x, int y) const; // §220n: inside the 4 x 3 slots (widget-local)
  Obj *get_prev_container();
  void set_prev_container();
  bool is_showing_container() { return (container_obj != NULL ? true : false); }

@@ -440,6 +440,7 @@ friend class Magic; // FIXME
  bool u6_drop_location_prompt(); // §220h
  int u6_inv_root = 0; // [U6 orig] plan 109i-42 §220m: ds:E709 - the record (actor number / object record) whose inventory the panel last drew (0x1E2B5, the container moves 0x171D9 / 0x171E1); BSS 0 at start, kept by a reload
  void u6_note_inventory_root(); // §220m: call when the shown inventory changes
+ bool u6_empty_inventory_pick(); // [U6 orig] §220n: an empty grid / doll slot picked in a command prompt (B6B3 -1); true if handled
  bool u6_first_prompt(); // §220c: the first-level object prompt of Look, Talk or Drop (0x1421B -> 0x17099)
  bool u6_prompt_key(const SDL_Event *event); // §220c: true if the key was taken
 

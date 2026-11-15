@@ -404,6 +404,8 @@ GUI_status DollWidget::MouseDown(int x, int y, int button)
         		  event->select_obj(obj, actor);
                   return GUI_YUM;
         	  }
+        	  else if(event->u6_empty_inventory_pick())
+        		  return GUI_YUM; // [U6 orig] §220n: an empty equipment slot (0x1E55E: B6B3 -1)
         	  else
         	  {
         		  // has not found a target yet
@@ -422,6 +424,8 @@ GUI_status DollWidget::MouseDown(int x, int y, int button)
              else // send to View
                  callback_object->callback(INVSELECT_CB, this, obj);
            }
+          else if(button == USE_BUTTON && event->get_mode() == INPUT_MODE)
+             event->u6_empty_inventory_pick(); // [U6 orig] §220n: a left press on an empty equipment slot
           return GUI_YUM;
          }
       }
