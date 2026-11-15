@@ -2033,8 +2033,9 @@ function actor_update_all()
    if volcano_active then g_update_volcano = false end -- discard compatibility reservations on model ownership
 --dgb("actor_update_all()\n")
    if g_avatar_died == true then
+      -- [U6 orig] plan 109i-42 §227: 0x2AB7A's first 0x2A8DA raises the dead Avatar (0x2A86A -> 0x1890C) and returns into
+      -- [U6 orig] the loop - its control fix-ups and the actor turns follow (no return here)
       if actor_avatar_death() == false then return false end
-      return
    end
    g_time_stopped = is_time_stopped()
 
