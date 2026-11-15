@@ -2980,7 +2980,29 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  bool translated = U6ObjListBridge::get()->vehicle_board(obj);
  if(original_active && !translated) return true;
  if(!original_active && !u6_vehicle_cargo(obj,MapCoord(obj->x,obj->y,obj->z),true)) return true;
- ship_actor->init_from_obj(obj, ACTOR_CHANGE_BASE_OBJ_N);
+ // [U6 orig] plan 109i-42 §225: the resurrection in the walk let a castle record reuse the vehicle's number - record 0
+ // takes that record's word (0x2722E: objw[0] = objw[r]) and its count byte as HP (66E4[0] = 4EE4[2r]); that record is
+ // deleted, the vehicle object stays where it was
+ Obj *src = obj;
+ if(original_active && U6ObjListBridge::get()->vehicle_reused())
+   src = U6ObjListBridge::get()->vehicle_reused();
+ ship_actor->init_from_obj(src, ACTOR_CHANGE_BASE_OBJ_N);
+ if(src != obj)
+ {
+   // [U6 orig] plan 109i-42 §225: record 0 is that word alone - a large body's parts are 0x1A62D's geometric pick, none on
+   // the castle centre; nuvie's U6Actor::init made new body objects for such a type (no record): removed again
+   std::list<Obj *> *made = ship_actor->get_surrounding_obj_list();
+   if(made)
+   {
+     std::vector<Obj *> parts(made->begin(), made->end());
+     ship_actor->unlink_surrounding_objects();
+     for(size_t i = 0; i < parts.size(); i++)
+       {
+        obj_manager->remove_obj_from_map(parts[i]);
+        delete_obj(parts[i]);
+       }
+   }
+ }
  // [U6 orig] 0x273CB: record 0 goes to the centre - roster[0]'s square when a selected member's death in the gathering
  // ran 0x13B62 (plan 109i-42 §75); before set_actor, whose centre then follows it
  {
@@ -2992,10 +3014,20 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  // finds around record 0 (init_from_obj bound the old square's) - none when a death in the walk moved the centre
  if(original_active && ship_actor->get_obj_n() == OBJ_U6_SHIP)
    U6ObjListBridge::get()->vehicle_ship_parts();
- u6_board_vehicle_stats(ship_actor, obj, !reset_first);
+ u6_board_vehicle_stats(ship_actor, src, !reset_first);
+ if(src != obj)
+   ship_actor->set_hp(src->qty & 0xFF);
  ship_actor->show(); // Swift!
- obj_manager->remove_obj_from_map(obj);
- delete_obj(obj);
+ if(src != obj)
+   {
+    obj_manager->unlink_from_engine(src, false);     // a map or a contained record: 0x1AC65
+    delete_obj(src);
+   }
+ else
+   {
+    obj_manager->remove_obj_from_map(obj);
+    delete_obj(obj);
+   }
 
  party->hide(); // set in-vehicle
  player->set_actor(ship_actor);

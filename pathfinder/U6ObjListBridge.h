@@ -408,6 +408,7 @@ public:
     // [U6 orig] plan 109i-42 §223: a ship's hull records are found by geometry each time record 0 moves (0x1B26F ->
     // 0x1A62D); nuvie's body list follows the model's pick (record 0 re-placed on its own square on a copy)
     bool vehicle_ship_parts(const char *what = "vehicle");
+    Obj *vehicle_reused() const { return veh_reused; }  // plan 109i-42 §225: record 0 takes its word (0x2722E: objw[0] = objw[r])
     std::vector<int> ship_picks_here();
     bool ship_adopt(Actor *ship, const std::vector<int> &picks, bool place, const char *what);
     // [U6 orig] plan 107c-2: switching vehicles (0x34919 + 0x2722E aboard) and leaving a ship into its skiff
@@ -682,6 +683,7 @@ private:
     int face_mf;                                         // actor_face: the actor's new movement flags
     // plan 107: the vehicle transaction
     Obj *veh_obj;                                        // board: the vehicle object nuvie deletes
+    Obj *veh_reused = NULL;                              // plan 109i-42 §225: the castle object that reused the vehicle record r
     std::vector<Obj *> veh_destroyed;                    // objects nuvie destroyed in the transaction
     bool veh_leave;                                      // leave: nuvie's moves to the record's own square are skipped
     int veh_new;                                         // leave: the vehicle object's new record

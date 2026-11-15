@@ -5161,6 +5161,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     // plan 109i-42 §115: the boarding's vehicle record r, which 0x2722E reads and deletes after the walk - a resurrection
     // inside the walk must leave it the same object (keep_rec < 0: no such record)
     int keep_rec, keep_w, keep_x, keep_y, keep_z;
+    bool keep_failed = false;                           // plan 109i-42 §225: r left the window and was reused (0x2722E goes on)
     Obj *keep_obj;
     uint32_t lcg;
     std::string hz_why;
@@ -5510,8 +5511,20 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
                 gr->resync_after_resurrection();
             if(gr->hz_why.empty() && !gr->kept_record_same())
             {
-                gr->hz_why = "the selected Avatar's resurrection in the boarding walk: the vehicle record left the window or was deleted / reused (0x2722E then deletes another record: not translated)";
-                gr->g.undefined = true;
+                // [U6 orig] plan 109i-42 §225: 0x2722E reads and deletes r whatever it is now - another record that reused it
+                // goes on (the boarding takes its word); a record back in the free chain is the original's undefined 0x1AC65
+                int kr = gr->keep_rec;
+                bool isfree = false;
+                for(int c = gr->s->obj_free, n2 = 0; c >= 0 && c < U6ObjList::N && n2 < U6ObjList::N; c = gr->s->nxt[c], n2++)
+                    if(c == kr) { isfree = true; break; }
+                if(isfree)
+                    gr->hz_why = "the selected Avatar's resurrection in the boarding walk: the vehicle record went back to the free chain (0x2722E's 0x1AC65 on a free record: undefined)";
+                else if(kr < 0x100 || !gr->b->record_obj(kr) || gr->b->record_obj(kr) == gr->keep_obj)
+                    gr->hz_why = "the selected Avatar's resurrection in the boarding walk: the vehicle record left the window or was deleted / reused (0x2722E then deletes another record: not translated)";
+                else
+                    gr->keep_failed = true;
+                if(!gr->hz_why.empty())
+                    gr->g.undefined = true;
             }
         }
         if(!gr->hz_why.empty())
@@ -5612,7 +5625,7 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
 try
 {
     CallOwner owner(this);
-    veh_obj = NULL; veh_destroyed.clear();
+    veh_obj = NULL; veh_destroyed.clear(); veh_reused = NULL;
     if(!shadow)
         return false;
     if(cmd_on || !txns.empty())
@@ -5715,6 +5728,20 @@ try
         { hz_restore(); stop("vehicle: " + lg.hz_why); return false; }
     if(lg.fail || lg.damage || lg.blocks)
         { hz_restore(); stop("vehicle: the gathering's live run met what its copy did not (a rider, a non-party roster actor, an unloaded square, a block)"); return false; }
+    if(lg.keep_failed)
+    {
+        // [U6 orig] plan 109i-42 §225: the resurrection's castle window wrote the vehicle's block out (0x1BD48) and a castle
+        // record reused r: 0x2722E's objw[0] = objw[r], 66E4[0] = its count byte, then 0x1AC65(r) deletes that record. The
+        // vehicle object stays where it was (its record in the written-out block). Children of r (0x1AC65's spill) or a
+        // reused ship part are not translated
+        Obj *o2 = rec_obj[r];
+        if(!o2 || o2 == vehicle || o2->obj_n == OBJ_U6_SHIP || (o2->container && o2->container->start()))
+            { hz_restore(); stop("vehicle: the record the resurrection's window gave the vehicle's number is a ship part or holds others (not translated)"); return false; }
+        veh_reused = o2;
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST vehicle reused record %d: object type %x frame %d qty %d %s\n", r, o2->obj_n, o2->frame_n, o2->qty,
+                    o2->is_on_map() ? "on the map" : "contained");
+    }
     // plan 109i-42 §75: a selected member's death moved the centre (0x13B62), so 0x273CB put record 0 off the vehicle's square -
     // nuvie places the vehicle actor there (U6UseCode::use_boat). [U6 orig] plan 109i-42 §223: a ship too - 0x2722E leaves
     // its two hull records where they were; the ship's parts are then the model's picks there (vehicle_ship_parts)
@@ -5726,7 +5753,7 @@ try
         GatherOut go = { a, m->objw[a], s.move_flags[a], m->astat[a] };
         veh_gather.push_back(go);
     }
-    veh_obj = vehicle;
+    veh_obj = veh_reused ? veh_reused : vehicle;
     // the deletion is bound now: an update inside the transaction (Player::set_actor) must not find it pending
     bind_events();
     txn_begin(U6OL_VEHICLE);
@@ -5876,6 +5903,8 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
         why = "vehicle: undefined behaviour in the model (switching / skiff exit)";
     else if(live && gr.at != draws.size())
         why = "vehicle: the live run drew other random numbers than the copy";
+    else if(gr.keep_failed)
+        why = "vehicle: the switch target's record was reused after the resurrection (0x2722E deletes another record: not translated in a switch)";
     if(why.empty() && !live) vehicle_cargo_check(*m,del,vs,why);
     if(!why.empty())
         return false;
