@@ -61,11 +61,14 @@ function magic_cast_spell(spell_num, caster, target)
 	g_magic_target = target
 	g_magic_caster = caster
 	g_magic_spell_num = spell_num
+	-- [U6 orig] plan 109i-42 §239: every spell damage is 0x2C2E5, whose 0x2A8DA (186) raises a selected Avatar inside it
+	g_take_hit_depth = g_take_hit_depth + 1
 	local ok, result = pcall(function()
 		if magic[spell_num+1] ~= nil then
 			return run_script(magic[spell_num+1].script)
 		end
 	end)
+	g_take_hit_depth = g_take_hit_depth - 1
 	g_magic_caster, g_magic_target, g_magic_spell_num = old_caster, old_target, old_spell
 	if not ok then error(result, 0) end
 	local current_generation, current_active, refused = u6_effects_call_state()
@@ -74,7 +77,9 @@ function magic_cast_spell(spell_num, caster, target)
 	-- [U6 orig] result (plan 109i-42 §179); its three callers (Cast 0x25CCA, the spellbook / charge attack 0x2D51D, the
 	-- [U6 orig] staff 0x32C84) all come here
 	if active and u6_spell_effects(1, "tail") == false then return false end
-	if g_avatar_died == true then
+	-- [U6 orig] 0x259D6 raises nobody: an unselected dead Avatar waits for the next 0x2A8DA (plan 109i-42 §239; the
+	-- [U6 orig] selected one rose inside the hit) - kept for a selected death outside an actor_hit
+	if g_avatar_died == true and g_avatar_died_selected then
 		if actor_avatar_death() == false then return false end
 	end
 	return result

@@ -6,7 +6,8 @@ if actor == nil then return end
 local random = math.random
 
 -- [U6 orig] 0x220F8, the first target: HIT, "\n" (0x2211F), EXP, yell (0x2214F), wound (0x22155) (plan 109i-42 §160)
-local exp = actor_hit(actor, random(1, 0x1e))
+local exp, hit_ok = actor_hit(actor, random(1, 0x1e))
+if hit_ok == false then return false end -- a refused hit / resurrection (plan 109i-42 §239)
 print("\n")
 if exp ~= 0 then
 	caster.exp = caster.exp + exp
@@ -16,10 +17,9 @@ actor_wound_msg(actor)
 
 local i,j
 
-for i=0,6 do
-	if g_avatar_died == true then
-		break -- don't keep casting once Avatar is dead
-	end
+-- [U6 orig] 0x220F8:21-35: at most six more targets (local_c < 6), no stop on the Avatar's death - a selected Avatar
+-- [U6 orig] is raised inside his hit (0x2C2E5:186, plan 109i-42 §239), an unselected one waits for 0x2A8DA
+for i=0,5 do
 	local var_c = 32769
 	local new_target = nil
 	for j=1,0xff do
@@ -58,7 +58,8 @@ for i=0,6 do
 	actor = new_target
 	
 	-- [U6 orig] 0x221C3-0x221F4, a later target: HIT, EXP, "\n", wound; no yell (plan 109i-42 §160)
-	local exp = actor_hit(actor, random(1, 0x1e))
+	local exp, hit_ok = actor_hit(actor, random(1, 0x1e))
+	if hit_ok == false then return false end
 	if exp ~= 0 then
 		caster.exp = caster.exp + exp
 	end
