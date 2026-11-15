@@ -346,6 +346,7 @@ public:
     // and actors (the castle teleport, the time skip and the party mode are left to the Lua caller). false: nothing
     // changed (no shadow, or a check stopped it: the caller keeps its old path); true also when the apply stopped
     bool resurrect_party();
+    int res_b6b3 = 0;                 // plan 109i-42 §247: the model resurrection's ds:B6B3 (its last corpse; 0 none)
     // the square search's can_move_to 0x25D7F on the model copy s (ds:2C5A's level); *fail when a record has no
     // engine counterpart or the square is not loaded
     int res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *fail, int leader = -1);   // leader: its word's low byte (-1: objw[0x75], 0x1890C)

@@ -3819,6 +3819,7 @@ bool U6ObjListBridge::resurrect_party()
     s->dat06e6 = 1; s->move_flags = ra->mf; s->tile_damage = res_tile_damage; s->tile_damage_ctx = &tdmg;
     U6Resurrect::resurrect_party(ps);
     s->dat06e6 = 0; s->move_flags = NULL; s->tile_damage = NULL; s->tile_damage_ctx = NULL;
+    res_b6b3 = ps.b6b3;                                  // plan 109i-42 §247: 1890C:69's last corpse (0: none found)
     ra->party_n = ps.party_n;
     b[0] = 0;
     if(rc.fail)
@@ -3877,6 +3878,9 @@ bool U6ObjListBridge::resurrect_party()
     attack_apply(ps.acts, "resurrection", true);
     res = NULL;
     delete ra;
+    // [U6 orig] plan 109i-42 §247: 0x1890C:69 left B6B3 = the last corpse it found (actor ids 0..223); none: unchanged
+    if(shadow && res_b6b3 != 0)
+        Game::get_game()->get_event()->u6_pick_rec = res_b6b3;
     return true;
 }
 

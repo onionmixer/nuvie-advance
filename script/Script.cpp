@@ -3447,7 +3447,18 @@ static int nscript_u6_set_pick_rec(lua_State *L)
 	{
 		int r = (*op && U6ObjListBridge::get()->active()) ? U6ObjListBridge::get()->obj_record(*op) : -1;
 		if(r >= 0)
+		{
+			// [U6 orig] plan 109i-42 §247: u6_set_pick_rec(obj, true) - 0x2D04C of the record first (0x223BC:71, 0x22EB4:59)
+			if(lua_toboolean(L, 2) && r >= 0x100 && U6ObjListBridge::get()->idle_for_query())
+			{
+				bool rok = false;
+				int q = U6ObjListBridge::get()->combat_resolve(r, rok);
+				if(!rok)
+					return 0;
+				r = q;
+			}
 			ev->u6_pick_rec = r;
+		}
 	}
 	return 0;                                                           // any other value: unchanged
 }

@@ -1106,6 +1106,15 @@ bool Event::attack() {
       scroll->display_string(ra ? actor_text_name(ra) : ro ? u6_name(ro) : std::string(""));
       scroll->display_string(".\n");
     }
+    // [U6 orig] plan 109i-42 §247: 0x2D865:46-49 - a target other than the attacker with B6B3 < 0 (a black square) takes
+    // B6B3 = 0x2B8E1(B6B1, B6AF, the attacker) before 0x2D13D
+    if (u6_r < 0 && b->active() && b->idle_for_query()) {
+      const unsigned g0 = b->generation();
+      bool ok2 = false;
+      int r2 = b->combat_obj_at(target.x, target.y, p, ok2);
+      if (ok2 && b->active() && b->generation() == g0)
+        u6_pick_rec = r2;
+    }
     // the attack's own actor stays nuvie's choice (Lua actor_attack takes b6b3 itself, §147): another actor on a
     // party member's square; the controlled actor's own square gives b6b3 = itself (pass above)
     if (actor && actor->is_in_party() && actor->get_alignment() == ACTOR_ALIGNMENT_GOOD) {
@@ -5119,6 +5128,10 @@ bool Event::rest_input(uint16 input) {
     }
   } else {
     rest_guard = input;
+    // [U6 orig] plan 109i-42 §247: 0x3A1DD:75-77 - a digit '1' .. '0' + n - 1 (strictly below n) with no map cursor writes
+    // B6B3 = that roster entry (the last member's digit does not)
+    if (game_type_u6() && rest_guard >= 1 && rest_guard < party->get_party_size() && party->get_actor(rest_guard - 1))
+      u6_pick_rec = party->get_actor(rest_guard - 1)->get_actor_num();
     if (rest_guard > party->get_party_size())
       rest_guard = 0;
     if (rest_guard == 0)

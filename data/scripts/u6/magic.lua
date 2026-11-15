@@ -46,7 +46,11 @@ for _,n in ipairs({0x03,0x04,0x05,0x06,0x08,0x11,0x12,0x14,0x19,0x20,0x21,0x22,0
 
 -- [U6 orig] 0x2251B / 0x23065 (plan 109i-42 §192): the accepted target's reset; returns its arguments
 function u6_ebb2_accept(...)
-	if select('#', ...) > 0 and (...) ~= nil and U6_EBB2_RESET[g_magic_spell_num] then g_u6_spell_result = 0 end
+	if select('#', ...) > 0 and (...) ~= nil and U6_EBB2_RESET[g_magic_spell_num] then
+		g_u6_spell_result = 0
+		-- [U6 orig] plan 109i-42 §247: the same branch (0x223BC:69-71 / 0x22EB4:58-59) first writes B6B3 = 0x2D04C(B6B3)
+		u6_set_pick_rec((...), true)
+	end
 	return ...
 end
 
