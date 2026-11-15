@@ -294,7 +294,9 @@ function subtract_movement_pts(actor, pts)
    
    actor.mpts = actor.mpts - pts
 
-   if g_avatar_died == true then
+   -- [U6 orig] plan 109i-42 §228: a selected Avatar is raised inside the hit (0x2C2E5 -> 0x2A8DA; nuvie: after the
+   -- [U6 orig] action's cost); an unselected one waits for the loop's 0x2A8DA (0x2ADFF after the worktype, 0x2AB7A)
+   if g_avatar_died == true and g_avatar_died_selected then
       if actor_avatar_death() == false then return false end
    end
 end
@@ -2367,8 +2369,9 @@ function advance_time(num_turns, turn_loop)
 	-- [U6 orig] (0x2ADFF after an NPC's worktype, or the next 0x2AB7A) - a party member's turn first returns to the
 	-- [U6 orig] player with him dead (0x2AB7A:123-137), and Q saves him so (0x14EDF). A selected Avatar is raised in the
 	-- [U6 orig] hit itself (0x2C2E5 -> 0x2A8DA); nuvie raises him here, at the end of the time step (an approximation).
-	-- [U6 orig] The other callers keep nuvie's raising here (not compared yet: §221 S7b)
-	if g_avatar_died == true and not (turn_loop and not g_avatar_died_selected) then
+	-- [U6 orig] plan 109i-42 §228: every caller alike (repair 0x3A194, rest 0x3A1DD, arrest 0x298D0 go on after their
+	-- [U6 orig] 0x13305; the next 0x2A8DA raises an unselected Avatar)
+	if g_avatar_died == true and g_avatar_died_selected then
 		if actor_avatar_death() == false then return false end
 	end
 	
