@@ -656,6 +656,19 @@ bool Event::select_obj(Obj *obj, Actor *actor, const MapCoord *use_square) {
   assert(mode == INPUT_MODE);
   //assert(input.select_from_inventory == true);
 
+  // [U6 orig] plan 109i-42 §248 (S14 step 4b): a prompt's pick of an object - from the inventory grid / doll (0x1E4B7:26
+  // E70F[cell], 0x1E55E:26-30 E6E4[slot]) its record; a map object (multiuse, a drag) goes through 0x15747's map branch;
+  // the owner icon / an actor alone (0x1E4B7:22 E709) its number
+  if (game_type_u6()) {
+    if (obj && obj->is_on_map())
+      u6_map_pick_rec(obj->x, obj->y, obj->z);
+    else if (obj) {
+      int r = U6ObjListBridge::get()->active() ? U6ObjListBridge::get()->obj_record(obj) : -1;
+      if (r >= 0)
+        u6_pick_rec = r;
+    } else if (actor)
+      u6_pick_rec = actor->get_actor_num();
+  }
   input.type = EVENTINPUT_OBJECT;
   input.obj = obj;
   input.actor = actor;
@@ -5911,6 +5924,10 @@ void Event::cancelAction() {
   } else {
     scroll->display_string("what?\n");
     if (mode == ATTACK_MODE) {
+      // [U6 orig] plan 109i-42 §248 (S14 step 5): 0x2DB66-0x2DB69 copy B6B3 to 04A7 after the first input whatever its
+      // result - an ESC leaves B6B3 as its last writer set it (0x17099 does not write it), so 04A7 takes that record
+      if (game_type_u6() && U6ObjListBridge::get()->atk_index == 0)
+        player->u6_attack_record = u6_pick_rec;
       player->subtract_movement_points(10);
       game->get_actor_manager()->startActors(); // end player turn
       endAction();
@@ -6345,12 +6362,14 @@ bool Event::u6_empty_inventory_pick() {
   }
   if (u6_use_target_prompt()) { // [U6 orig] §220p: B6B3 -1 - key "nothing" (0x32477), potion "nothing", orb "Failed"
     u6_set_pick(0, -1);
+    u6_pick_rec = -1; // [U6 orig] §248: the empty cell's B6B3 -1 (0x1E4B7:27-28 / 0x1E55E:33-34)
     cancelAction();
     return true;
   }
   if (!u6_first_prompt())
     return false;
   u6_set_pick(0, -1); // [U6 orig] §220o: an empty inventory / doll pick still sets B6B1 -1 (0x15821)
+  u6_pick_rec = -1; // [U6 orig] §248: and B6B3 -1 (0x1E4B7:27-28 / 0x1E55E:33-34)
   EventMode m = last_mode;
   endAction(); // INPUT -> the command's mode
   switch (m) {
