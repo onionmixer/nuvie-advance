@@ -624,7 +624,9 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
     {
         // [U6 orig] plan 107b: 0x1B59D(0x10, 0, roster[i]) after the load's / save's 0x1838C
         aboard_pending = false;
-        if(!Game::get_game()->get_party()->is_in_vehicle() || (m->objw[0] & 0x3FF) == 0x58)
+        // [U6 orig] plan 109i-42 §226: 0x14A6A looks at no word - a record 0 parked by 0x274B5 (0x58 on level 0xE) takes
+        // the roster too (the selector alias after leaving a vehicle)
+        if(!Game::get_game()->get_party()->is_in_vehicle())
             { stop("aboard: the save says aboard, nuvie or record 0 does not"); return; }
         for(size_t i = 0; i < aboard_roster.size(); i++)
             if(m->into_container(0x10, 0, aboard_roster[i]) < 0)
