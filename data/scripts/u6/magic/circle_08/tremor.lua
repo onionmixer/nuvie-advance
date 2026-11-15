@@ -27,9 +27,7 @@ for x = x - 5,loc_x + 5 do
 					end
 					print("\n") -- [U6 orig] 0x24BED: HIT, EXP, "\n" (0x24CAD), wound (0x24CB5) (plan 109i-42 §160)
 					actor_wound_msg(actor)
-					if g_avatar_died == true then
-						break -- don't keep casting once Avatar is dead
-					end
+					-- [U6 orig] plan 109i-42 §241: 0x24BED goes on after the Avatar's death
 				end
 			end
 		end

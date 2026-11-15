@@ -567,9 +567,7 @@ function magic_wind_spell(spell_num, tile_num)
 			elseif spell_num == 113 then --death wind
 				if spell_kill_actor(caster, v) == false then return false end
 			end
-			if g_avatar_died == true then
-				break -- don't keep casting once Avatar is dead
-			end
+			-- [U6 orig] plan 109i-42 §241: 0x24E78 goes on after the Avatar's death
 		end
 	end
 end

@@ -16,9 +16,7 @@ for k,v,numeric_word in pairs(hit_items) do
 		if spell_kill_actor(caster, v, numeric_word) == false then return false end
 		if not current() then return false end
 	end
-	if g_avatar_died == true then
-		break -- don't keep casting once Avatar is dead
-	end
+	-- [U6 orig] plan 109i-42 §241: 0x2362A goes on after the Avatar's death (a selected one rose inside his hit)
 end
 
 if not current() then return false end

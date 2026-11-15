@@ -21,9 +21,7 @@ for i=1,0xff do
 			if wing_strike_effect(actor) == false then return false end
 			foes_present = true
 		end
-		if g_avatar_died == true then
-			break -- don't keep casting once Avatar is dead
-		end
+		-- [U6 orig] plan 109i-42 §241: 0x2502C goes on after the Avatar's death
 	end
 end
 

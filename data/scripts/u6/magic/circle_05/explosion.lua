@@ -15,9 +15,7 @@ for k,v,numeric_word in pairs(hit_items) do
 		_G.g_u6_spell_result = 0xff -- [U6 orig] 0x237A9: after every actor's fire routine, immune or not (plan 109i-42 §165)
 		if not current() then return false end
 	end
-	if g_avatar_died == true then
-		break -- don't keep casting once Avatar is dead
-	end
+	-- [U6 orig] plan 109i-42 §241: 0x2362A goes on after the Avatar's death (a selected one rose inside his hit)
 end
 
 if not current() then return false end

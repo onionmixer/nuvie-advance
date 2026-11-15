@@ -1707,9 +1707,7 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
          end
          if bolt_hit == true and bolt_foe ~= nil and bolt_foe ~= attacker then
             if actor_take_hit(attacker, bolt_foe, dmg) == false then return false end
-            if g_avatar_died == true then
-               return
-            end
+            -- [U6 orig] plan 109i-42 §241: 0x2D13D:165-177 goes on with the next bolt after the Avatar's death
          end
       end
    elseif weapon_obj_n == 0x32 then --triple crossbow
@@ -1739,9 +1737,7 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
          if hit_actor == true then
             --dgb("triple xbow hit actor dmg = "..dmg.."\n");
             if actor_take_hit(attacker, foe, dmg) == false then return false end
-            if g_avatar_died == true then
-                return
-            end
+            -- [U6 orig] plan 109i-42 §241: 0x2D13D:165-177 goes on with the next bolt after the Avatar's death
          end
 
       end
