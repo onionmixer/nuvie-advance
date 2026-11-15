@@ -26,6 +26,8 @@
 #include "MsgScroll.h"
 #include "SaveManager.h"
 #include "InventoryView.h"
+#include "PartyView.h"
+#include "Converse.h"
 #include "CommandBar.h"
 #include "ActorView.h"
 #include "MapWindow.h"
@@ -231,6 +233,16 @@ void ActionInventory(int const *params)
 		return;
 	if(PARTY->get_party_size() >= params[0])
 	{
+		// [U6 orig] plan 109i-42 §249 (S14 step 6): 0x16399 (384-433) - in the inventory (0x92), actor (0x90) and party
+		// (0x91) panels, ds:098B 0 (no conversation, 20AD3:85 / 223), the F-key 0x13B + i (i < the party count) writes
+		// B6B3 = i, a roster index (a cancelled Attack's 04A7 then reads it as a record: an original bug)
+		if(GAME->get_game_type() == NUVIE_GAME_U6 && !GAME->is_new_style() && !GAME->get_converse()->running())
+		{
+			View *cur = VIEW_MANAGER->get_current_view();
+			if(cur && (cur == (View *)VIEW_MANAGER->get_inventory_view() || cur == (View *)VIEW_MANAGER->get_party_view()
+			           || cur == (View *)VIEW_MANAGER->get_actor_view()))
+				EVENT->u6_pick_rec = params[0] - 1;
+		}
 		if(!GAME->is_new_style())
 		{
 			VIEW_MANAGER->set_inventory_mode();

@@ -4538,7 +4538,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
             { "escape", SDLK_ESCAPE, SDL_SCANCODE_ESCAPE }, { "right", SDLK_RIGHT, SDL_SCANCODE_RIGHT }, { "left", SDLK_LEFT, SDL_SCANCODE_LEFT },
             { "up", SDLK_UP, SDL_SCANCODE_UP }, { "down", SDLK_DOWN, SDL_SCANCODE_DOWN }, { "b", SDLK_b, SDL_SCANCODE_B },
             { "l", SDLK_l, SDL_SCANCODE_L }, { "t", SDLK_t, SDL_SCANCODE_T }, { "d", SDLK_d, SDL_SCANCODE_D }, { "c", SDLK_c, SDL_SCANCODE_C }, { "1", SDLK_1, SDL_SCANCODE_1 },
-            { "g", SDLK_g, SDL_SCANCODE_G }, { "m", SDLK_m, SDL_SCANCODE_M }, { "u", SDLK_u, SDL_SCANCODE_U } }; // §220c: l t d c 1; §220e: g m u
+            { "g", SDLK_g, SDL_SCANCODE_G }, { "m", SDLK_m, SDL_SCANCODE_M }, { "u", SDLK_u, SDL_SCANCODE_U },
+            { "f2", SDLK_F2, SDL_SCANCODE_F2 } }; // §220c: l t d c 1; §220e: g m u; §249: f2
         const char *n=luaL_checkstring(L,2); size_t i=0;
         for(; i<sizeof(keys)/sizeof(keys[0]) && strcmp(n,keys[i].n); i++) ;
         if(i==sizeof(keys)/sizeof(keys[0])) return luaL_error(L,"key-sym: unknown key");
