@@ -289,11 +289,36 @@ bool Event::update() {
   return true;
 }
 
+bool Event::game_type_u6() { return game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style(); }
+
 bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
   // when casting the magic class will handle keyboard events
   if (mode == KEYINPUT_MODE) {
     SDL_Keycode sym = event->key.keysym.sym;
     ActionKeyType action_key_type = OTHER_KEY;
+
+    // [U6 orig] plan 109i-42 §220o: the Cast icon leaves ds:0492 at 0 (the key C sets 3), so the list (04C0 = 0xA1) takes
+    // only Enter, space / ESC, the directions and the page keys (0x16F4F-0x17044); another key returns raw to 0x259E6
+    // (0x25A72-0x25AC6): B6AF == -1 -> "nothing"; else B6B1 == -1 -> EBB6[B6B3] (a stale record - an unchecked read, an
+    // original bug: here the cancel, recorded); else the cursor's spell (EBB3) cast as a map press does ([bp-4] = 1: no
+    // redraw, no book writes) - the pick words not rewritten
+    if (game_type_u6() && u6_cast_icon && callback_target == (CallBack *) magic && magic->u6_choosing_spell()
+        && (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) == 0) {
+      const bool raw = (sym >= SDLK_a && sym <= SDLK_z) || (sym >= SDLK_0 && sym <= SDLK_9) || sym == SDLK_BACKSPACE
+                       || sym == SDLK_DELETE || (sym >= 0x21 && sym <= 0x2F) || (sym >= 0x3A && sym <= 0x40)
+                       || (sym >= 0x5B && sym <= 0x60) || (sym >= 0x7B && sym <= 0x7E);
+      if (raw) {
+        if (u6_pick_x == -1 || u6_pick_y == -1) {
+          set_mode(CAST_MODE); // as SpellView::cancel_spell: "nothing"
+          cancelAction();
+        } else {
+          SpellView *sv = view_manager->get_spell_view();
+          if (sv) sv->u6_set_map_cast(true);
+          target_spell(); // the raw branch writes neither word (Magic::cast's map path keeps them)
+        }
+        return true;
+      }
+    }
 
     // [U6 orig] plan 109i-42 §188: at the Cast prompt (0x16693) every letter A-Z is a syllable - the list has no script yet,
     // so is_selecting_spell() was false and 'q' (always-available quit) never reached Magic. Unmodified letters / Backspace
@@ -642,6 +667,7 @@ bool Event::select_obj(Obj *obj, Actor *actor, const MapCoord *use_square) {
 
 bool Event::select_actor(Actor *actor) {
   assert(mode == INPUT_MODE);
+  u6_set_pick(actor->get_x(), actor->get_y()); // [U6 orig] §220o: a number key (0x16D4E / 0x16D54: the member's square)
 
   input.type = EVENTINPUT_MAPCOORD;
   input.u6_map_pick = false;
@@ -656,6 +682,10 @@ bool Event::select_actor(Actor *actor) {
 bool Event::select_direction(sint16 rel_x, sint16 rel_y) {
   assert(mode == INPUT_MODE);
   assert(input.get_direction == true);
+  if (u6_first_prompt()) { // [U6 orig] §220o: Get / Move / Use's adjacent pick (0x16B38 -> 0x15747: the square)
+    MapCoord pl = player->get_actor()->get_location();
+    u6_set_pick(WRAPPED_COORD(pl.x + rel_x, pl.z), WRAPPED_COORD(pl.y + rel_y, pl.z));
+  }
 
   input.type = EVENTINPUT_MAPCOORD_DIR;
   input.use_square_valid = false;
@@ -732,6 +762,7 @@ bool Event::select_target(uint16 x, uint16 y, uint8 z, sint8 sub_x, sint8 sub_y)
     input.type = EVENTINPUT_MAPCOORD;
     input.u6_map_pick = true;
     input.set_loc(MapCoord(x, y, z));
+    u6_set_pick(x, y); // [U6 orig] §220o: a map pick (0x15747: 0x15767 / 0x15778)
     // assumes mapwindow cursor is at the location
     input.actor = map_window->get_actorAtCursor();
     input.obj = map_window->get_objAtCursor();
@@ -5762,6 +5793,7 @@ void Event::cancelAction() {
   if (mode == MOVE_MODE) {
     player->pass();
   } else if (mode == CAST_MODE || (game->get_game_type()==NUVIE_GAME_U6 && mode==SPELL_MODE)) {
+    u6_set_pick(-1, -1); // [U6 orig] §220o: the list's cancel (0x16F7B) / the typed cancel (0x1695F)
     if (magic->is_waiting_to_resume())
       magic->resume();
     else {
@@ -5867,6 +5899,7 @@ bool Event::newAction(EventMode new_mode) {
     game->set_mouse_pointer(1);
   switch (new_mode) {
     case CAST_MODE:
+      u6_cast_icon = u6_icon_command && game_type_u6(); // [U6 orig] §220o
       /* TODO check if spellbook ready before changing mode */
       scroll->display_string("Cast-");
       // [U6 orig] 0x141E1/0x141F7: aboard, "Cast-" + "Not while aboard ship!\n" before any spellbook test; the only way
@@ -6198,6 +6231,7 @@ bool Event::u6_empty_inventory_pick() {
   }
   if (!u6_first_prompt())
     return false;
+  u6_set_pick(0, -1); // [U6 orig] §220o: an empty inventory / doll pick still sets B6B1 -1 (0x15821)
   EventMode m = last_mode;
   endAction(); // INPUT -> the command's mode
   switch (m) {
@@ -6420,6 +6454,8 @@ bool Event::can_get_to_actor(Actor *actor, uint16 x, uint16 y) // need the exact
 }
 
 bool Event::select_view_obj(Obj *obj, Actor *actor, const MapCoord *use_square) {
+  // [U6 orig] §220o: an inventory / doll pick (0x15821: both -1, then 0x1E50A the cell, 0x1E57C.. the doll slot; B6B1 -1)
+  u6_set_pick(use_square && use_square->y == 0xFFFF ? (int)use_square->x : 0, -1);
   if ((last_mode == CAST_MODE || last_mode == SPELL_MODE)
       && !magic->is_waiting_for_obj() && !magic->is_waiting_for_inventory_obj())
     cancelAction();

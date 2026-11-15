@@ -78,6 +78,7 @@ public:
  sint16 u6_enter(sint16 saved = -1); // saved: a typed match (0x168E2), else EB96's quality
  sint16 u6_take_row_spell() { sint16 s = u6_row_spell; u6_row_spell = -1; return s; }
  bool u6_take_map_cast() { bool m = u6_map_cast; u6_map_cast = false; return m; }
+ void u6_set_map_cast(bool m) { u6_map_cast = m; } // §220o: the icon Cast's raw key casts the cursor spell as a map press
  bool u6_classic_view() { return u6_classic(); }
  sint16 get_selected_spell() { if(spell_container) { return spell_container->quality; } else return -1; }
  void Display(bool full_redraw);

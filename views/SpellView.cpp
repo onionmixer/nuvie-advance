@@ -757,6 +757,13 @@ GUI_status SpellView::MouseDown(int x, int y, int button)
 		// [U6 orig] plan 109i-42 §190: a press on the map during Cast (0x15DC6 -> 0x15E37: 0x8E whatever 0x15747 found) casts
 		// the cursor's spell as it is ([bp-4] = 1); the target is the pressed square (select_target below)
 		u6_map_cast = u6_classic() && !event_mode;
+		if(u6_map_cast)
+		{
+			// [U6 orig] §220o: 0x15747 writes B6AF / B6B1 = the pressed square before the cast (kept by it)
+			int wx, wy;
+			Game::get_game()->get_map_window()->mouseToWorldCoords(x + area.x, y + area.y, wx, wy);
+			event->u6_set_pick(wx, wy);
+		}
 		event->target_spell();
 		u6_map_cast = false;
 		if(event->get_mode() == INPUT_MODE)

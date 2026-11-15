@@ -296,6 +296,7 @@ bool Magic::cast()
   }
   else if(u6typed)
   {
+	  event->u6_set_pick(-1, -1); // [U6 orig] §220o: the typed Enter writes B6AF / B6B1 = -1, found (0x16949) or not (0x1695F)
 	  /* [U6 orig] plan 109i-42 §188: the Cast prompt's Enter (0x16855-0x16896) ORs 1 << (letter - 'A') of the typed letters;
 	   * 0x15F18 takes the first spell 0..0x7F of the list's bitmap (ds:EB9A) whose letters (ds:0AF0) give the same mask -
 	   * any order, a letter twice the same; none -> "\nThat spell is not in thy spellbook!\n"; then "\n" (ds:05B4) either way,
@@ -361,6 +362,8 @@ bool Magic::cast()
 	    view_spell = sv->u6_take_row_spell();
 	    if(view_spell < 0)
 	      view_spell = sv->u6_enter();
+	    if(view_spell >= 0) // [U6 orig] §220o: the row press (0x15C9F) / the list's Enter (0x1702C) write B6AF / B6B1 = -1
+	      event->u6_set_pick(-1, -1);
 	    if(view_spell < 0)
 	    {
 	      event->scroll->display_string("nothing\n");
