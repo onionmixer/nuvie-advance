@@ -7484,13 +7484,14 @@ std::vector<int> U6ObjListBridge::ship_picks_here()
  * geometry; the original keeps no owner). The same objects: nuvie's list and order stay. Otherwise the list is rebuilt
  * (the fore part, frame < 8, first as U6Actor::set_direction_of_surrounding_ship_objs expects) and, place: after a
  * model move, every old part and every pick goes onto its record's square (nuvie moved its old list with the actor).
- * One pick is not translated (nuvie's ship turn assumes the fore part first). */
+ * One pick is the original's too (plan 109i-42 §234: nuvie's ship turn places each part by its frame); more than two
+ * are not translated. */
 bool U6ObjListBridge::ship_adopt(Actor *ship, const std::vector<int> &picks, bool place, const char *what)
 {
     char b[220];
     if(!picks.empty() && picks[0] < 0)
         { snprintf(b, sizeof(b), "%s: the ship's hull pick (0x1A62D on a copy) was refused", what); stop(b); return false; }
-    if(picks.size() == 1 || picks.size() > 2)
+    if(picks.size() > 2)                                 // plan 109i-42 §234: one hull alone is 0x1A62D's too
         { snprintf(b, sizeof(b), "%s: a ship with %d hull records found by 0x1A62D (not translated)", what, (int)picks.size()); stop(b); return false; }
     ActorManager *am = Game::get_game()->get_actor_manager();
     std::vector<Obj *> want;

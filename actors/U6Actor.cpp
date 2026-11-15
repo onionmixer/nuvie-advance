@@ -2045,79 +2045,42 @@ inline void U6Actor::set_direction_of_surrounding_objs(uint8 new_direction)
 
 inline void U6Actor::set_direction_of_surrounding_ship_objs(uint8 new_direction)
 {
- std::list<Obj *>::iterator obj;
+ // [U6 orig] plan 109i-42 §234: 0x263D4's ship branch (138-187) looks for the fore part (frame < 8) and the aft part
+ // (frame > 15) separately - the hulls are 0x1A62D's geometric picks (§223), one of them alone too: each part keeps its
+ // own side by its frame (frames 8-15 are no part)
  uint16 pitch = map->get_width(z);
+ std::list<Obj *>::iterator obj;
 
- obj = surrounding_objects.begin();
- if(obj == surrounding_objects.end())
-  return;
-
- (*obj)->x = x;
- (*obj)->y = y;
-
- (*obj)->frame_n =  new_direction * actor_type->tiles_per_direction + actor_type->tiles_per_frame - 1;
- switch(new_direction)
+ for(obj = surrounding_objects.begin(); obj != surrounding_objects.end(); obj++)
   {
-   case NUVIE_DIR_N : if(y == 0)
-                        (*obj)->y = pitch - 1;
-                      else
-                        (*obj)->y = y - 1;
-                      break;
-
-   case NUVIE_DIR_E : if(x == pitch - 1)
-                        (*obj)->x = 0;
-                      else
-                        (*obj)->x = x + 1;
-                      break;
-
-   case NUVIE_DIR_S : if(y == pitch - 1)
-                        (*obj)->y = 0;
-                      else
-                        (*obj)->y = y + 1;
-                      break;
-
-   case NUVIE_DIR_W : if(x == 0)
-                        (*obj)->x = pitch - 1;
-                      else
-                        (*obj)->x = x - 1;
-                      break;
+   bool fore = (*obj)->frame_n < 8;
+   if(!fore && (*obj)->frame_n < 16)
+     continue;
+   (*obj)->x = x;
+   (*obj)->y = y;
+   if(fore)
+     {
+      (*obj)->frame_n =  new_direction * actor_type->tiles_per_direction + actor_type->tiles_per_frame - 1;
+      switch(new_direction)
+       {
+        case NUVIE_DIR_N : (*obj)->y = (y == 0) ? pitch - 1 : y - 1; break;
+        case NUVIE_DIR_E : (*obj)->x = (x == pitch - 1) ? 0 : x + 1; break;
+        case NUVIE_DIR_S : (*obj)->y = (y == pitch - 1) ? 0 : y + 1; break;
+        case NUVIE_DIR_W : (*obj)->x = (x == 0) ? pitch - 1 : x - 1; break;
+       }
+     }
+   else
+     {
+      (*obj)->frame_n =  16 + (new_direction * actor_type->tiles_per_direction + actor_type->tiles_per_frame - 1);
+      switch(new_direction)
+       {
+        case NUVIE_DIR_N : (*obj)->y = (y == pitch - 1) ? 0 : y + 1; break;
+        case NUVIE_DIR_E : (*obj)->x = (x == 0) ? pitch - 1 : x - 1; break;
+        case NUVIE_DIR_S : (*obj)->y = (y == 0) ? pitch - 1 : y - 1; break;
+        case NUVIE_DIR_W : (*obj)->x = (x == pitch - 1) ? 0 : x + 1; break;
+       }
+     }
   }
-
- obj++;
- if(obj == surrounding_objects.end())
-  return;
-
- (*obj)->x = x;
- (*obj)->y = y;
-
- (*obj)->frame_n =  16 + (new_direction * actor_type->tiles_per_direction + actor_type->tiles_per_frame - 1);
- switch(new_direction)
-  {
-   case NUVIE_DIR_N : if(y == pitch - 1)
-                        (*obj)->y = 0;
-                      else
-                        (*obj)->y = y + 1;
-                      break;
-
-   case NUVIE_DIR_E : if(x == 0)
-                        (*obj)->x = pitch - 1;
-                      else
-                        (*obj)->x = x - 1;
-                      break;
-
-   case NUVIE_DIR_S : if(y == 0)
-                        (*obj)->y = pitch - 1;
-                      else
-                        (*obj)->y = y - 1;
-                      break;
-
-   case NUVIE_DIR_W : if(x == pitch - 1)
-                        (*obj)->x = 0;
-                      else
-                        (*obj)->x = x + 1;
-                      break;
-  }
-
 }
 
 inline void U6Actor::set_direction_of_surrounding_splitactor_objs(uint8 new_direction)
