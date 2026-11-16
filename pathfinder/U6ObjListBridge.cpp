@@ -4168,6 +4168,7 @@ int U6ObjListBridge::search_begin(Obj *target, int x, int y, bool *door)
     *door = false;
     srch_on = false;
     srch_raised = false;
+    srch_dead = false;
     srch_door_acts.clear();
     if(!shadow)
         return -1;
@@ -4469,7 +4470,15 @@ int U6ObjListBridge::search_step(Obj **got, bool *more)
     // the castle - nuvie's A and the model's record must stand together (wherever 0x1890C put them)
     const bool raised_ok = srch_raised && a && a->is_alive() && (m->flags[srch_l] & 0x18) == 0 && m->Z(srch_l) == m->level
                            && a->get_x() == m->X(srch_l) && a->get_y() == m->Y(srch_l) && a->get_z() == m->level;
-    if(!a || !a->is_alive() || !a->is_visible() || (m->flags[srch_l] & 0x18) || m->Z(srch_l) != m->level
+    // [U6 orig] plan 109i-42 §251: a selected member killed by a pass's hit - 0x1AFFA parked its record on level 0xF (nuvie's
+    // hidden 0,0,0 proxy) - is still A: 0x30031:57 / 61 puts the dead record back on its captured square
+    const bool dead_ok = srch_dead && a && !a->is_alive() && (m->flags[srch_l] & 0x18) == 0
+                         && (m->Z(srch_l) == 0xF ? (a->get_x() == 0 && a->get_y() == 0 && a->get_z() == 0)
+                                                 : (m->Z(srch_l) == m->level && m->X(srch_l) == srch_lx && m->Y(srch_l) == srch_ly
+                                                    && a->get_x() == srch_lx && a->get_y() == srch_ly && a->get_z() == m->level));
+    if(dead_ok)
+        ;
+    else if(!a || !a->is_alive() || !a->is_visible() || (m->flags[srch_l] & 0x18) || m->Z(srch_l) != m->level
        || (!raised_ok && (m->X(srch_l) != srch_lx || m->Y(srch_l) != srch_ly || a->get_x() != srch_lx || a->get_y() != srch_ly))
        || a->get_z() != m->level || type == 0x165 || type == 0x177 || type == 0x176 || type == 0x19B
        || (type == 0x19C && nb && rbs.empty()) || type == 0x19D || (type > 0x1A9 && rbs.empty()))
@@ -4575,6 +4584,14 @@ int U6ObjListBridge::search_step(Obj **got, bool *more)
         }
     if(raised_ok && a_moved && (a->get_x() != m->X(srch_l) || a->get_y() != m->Y(srch_l)))
         a->u6_place((uint16)m->X(srch_l), (uint16)m->Y(srch_l), (uint8)m->Z(srch_l));   // 0x1B26F: A back on its captured square (before the acts' verify)
+    if(dead_ok && a_moved && m->Z(srch_l) == m->level && (a->get_x() != m->X(srch_l) || a->get_y() != m->Y(srch_l) || a->get_z() != m->Z(srch_l)))
+    {
+        // [U6 orig] plan 109i-42 §251: the dead record on the map again (as the vine's death in place, §138) - shown, dead
+        a->u6_place((uint16)m->X(srch_l), (uint16)m->Y(srch_l), (uint8)m->Z(srch_l));
+        a->show();
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST search: the dead member %d back on %d,%d,%d\n", srch_l, a->get_x(), a->get_y(), a->get_z());
+    }
     attack_apply(s.acts, "search");
     for(size_t i = 0; i < words.size() && shadow; ++i)
         if(words[i].first < 0x100)
@@ -4616,6 +4633,8 @@ int U6ObjListBridge::search_step(Obj **got, bool *more)
         gather_avatar = 0;
         if(!hz_ok)
             { if(shadow) stop("search: 0x12CCD tile effect refused"); srch_on = false; return -1; }
+        if(shadow && srch_l != 1 && !a->is_alive())
+            srch_dead = true;                            // §251: a selected member died in the hit (0x2C2E5 -> 0x2B5A4 / 0x1AFFA)
         if(took && shadow && a->is_alive())
         {
             srch_raised = true;

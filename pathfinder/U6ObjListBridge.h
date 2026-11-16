@@ -705,6 +705,7 @@ private:
     int make_result, make_kind, make_n, make_found, make_made[2];   // plan 110c-1: the model's result
     int srch_r, srch_l, srch_lx, srch_ly;                // plan 109i-11: the searched record, A and A's captured square
     bool srch_raised = false;                            // plan 109i-42 §230: A (the selected Avatar) was raised by a pass's hit
+    bool srch_dead = false;                              // plan 109i-42 §251: A (a selected member) died in a pass's hit
     unsigned srch_gen; bool srch_on;
     std::vector<U6Combat::Act> srch_door_acts;
     bool search_effects();                               // 0x18F86 then 0x12C6C inside an effects phase
