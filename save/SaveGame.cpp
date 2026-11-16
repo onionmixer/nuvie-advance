@@ -565,6 +565,14 @@ bool SaveGame::save(const char *filename, std::string *save_description)
  Actor *avatar = Game::get_game()->get_actor_manager()->get_actor(1); // get the avatar actor.
 
  config->value("config/GameType",game_type);
+ if(game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->fn_save_blocked())
+   {
+    // [U6 orig] plan 109i-42 §259: hidden records (S7e) - see U6ObjListBridge::fn_save_blocked; nothing is written
+    DEBUG(0, LEVEL_WARNING, "SaveGame: not saved - records hidden from their parent's walk (S7e; the original's 0x1BA62 search, stage 2)\n");
+    if(getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST save refused: records hidden from their parent's walk (S7e stage 2)\n");
+    return false;
+   }
  bool newgame;
  config->value("config/newgame", newgame, false);
  if(newgame) {
