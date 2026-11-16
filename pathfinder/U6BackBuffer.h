@@ -1,0 +1,175 @@
+#ifndef __U6BackBuffer_h__
+#define __U6BackBuffer_h__
+/* [U6 orig] plan 109i-42 §268 (S7e stage 2c): the original's 176x176 map back buffer (the far buffer ds:9E39, 0x7900
+ * bytes) as 0x1297E draws it through the MCGA driver (u6mcga.drv) function 0x42 - a port of the reference
+ * runtime/work/109i42/s301/render.py, which rebuilds a dosbox capture byte for byte (§267):
+ *  - for row 0..10, col 0..10 at (row * 16, col * 16): the terrain word D7F5[cell], then the cell's list E567 / E5E0 / D5DC;
+ *  - then (0x1297E(1)) the cursor tile (ds:0492 == 1), the border tiles 0x1B0..0x1B7.
+ * blit (driver 0x24D9): dest = buf + y * 176 + x, no clipping; mask kind 0 plain 16x16, 1 transparent (0xFF skipped),
+ * 2 / 3 pixel block (skip byte 0, then {disp word, len byte, 0 ends, copy len}); a word with 0x1800 bits draws the
+ * outline (0x23C6) in 0x0B / 0x0C / 0x09. Tiles below 0x200 come from the in-memory maptiles (tileindx paragraphs),
+ * tiles from 0x200 from objtiles.vga by masktype's blocks.
+ * What this port does not reproduce is reported as unknown cells (the caller leaves those bytes unknown): tile aliases
+ * (driver 0x4B from 1190E / 12023 / 13305 / 32A1D), the water / shore tiles the driver cycles in place (8..47), the
+ * clock pixels (0x128E1), the cursor, the mouse pointer and the ds:2C69 random pixels. */
+#include <stdint.h>
+#include <string.h>
+#include <vector>
+#include <set>
+
+namespace U6BackBuffer
+{
+
+enum { W = 176, SIZE = 176 * 176 };
+
+struct Tiles
+{
+    std::vector<uint8_t> mapt;      // maptiles.vga, LZW-decompressed
+    std::vector<uint16_t> tidx;     // tileindx.vga (2048 words: paragraphs)
+    std::vector<uint8_t> mt;        // masktype.vga, LZW-decompressed (0xF80)
+    std::vector<uint8_t> objt;      // objtiles.vga
+    std::vector<uint16_t> basetile; // basetile (1024 words)
+    std::set<int> unknown_tiles;    // tiles whose pixels this port cannot give (aliases, cycled water, the clock)
+    bool ok() const { return !mapt.empty() && tidx.size() >= 2048 && mt.size() >= 0xE00 && !objt.empty() && basetile.size() >= 1024; }
+    uint8_t mask(int n) const { return mt[n & 0x7FF]; }
+};
+
+inline uint16_t rw(const uint8_t *p, uint16_t o) { return (uint16_t)(p[o] | (p[(uint16_t)(o + 1)] << 8)); }
+
+// driver 0x2249 for n >= 0x200: the 2 KB block cs:[0x1E88 + 2 * blk] paragraphs into objtiles.vga (0x7F0 read); the
+// block's tiles laid out from its first tile, plain / transparent 0x10 paragraphs, a pixel block (mask bit 3) byte 0's
+inline bool obj_tile(const Tiles &t, int n, uint8_t out[256])
+{
+    const uint8_t *blk = &t.mt[0x600];
+    int b = blk[n], first = n;
+    while(first - 1 >= 0x200 && blk[first - 1] == b) first--;
+    size_t boff_i = 0xE00 + 2 * (size_t)b;
+    if(boff_i + 1 >= t.mt.size()) return false;
+    size_t base = (size_t)(t.mt[boff_i] | t.mt[boff_i + 1] << 8) * 16, p = 0;
+    for(int k = first; k < n; k++)
+    {
+        if(base + p >= t.objt.size()) return false;
+        p += (t.mask(k) & 8) ? t.objt[base + p] * 16 : 0x100;
+    }
+    memset(out, 0, 256);
+    for(size_t i = 0; i < 256 && base + p + i < t.objt.size() && p + i < 0x7F0; i++) out[i] = t.objt[base + p + i];
+    return true;
+}
+
+inline bool tile_data(const Tiles &t, int n, uint8_t out[256])
+{
+    n &= 0x7FF;
+    if(n < 0x200)
+    {
+        size_t off = (size_t)t.tidx[n] * 16;
+        if(off + 256 > t.mapt.size()) return false;
+        memcpy(out, &t.mapt[off], 256);
+        return true;
+    }
+    return obj_tile(t, n, out);
+}
+
+// driver 0x42 (0x24D9): one tile word at (y, x)
+inline bool blit(const Tiles &t, uint8_t *buf, int y, int x, uint16_t word)
+{
+    uint8_t data[256];
+    const int n = word & 0x7FF;
+    if(!tile_data(t, n, data)) return false;
+    int kind = t.mask(n) & 3;
+    unsigned di = (unsigned)(y * W + x);
+    if(word & 0x1800)
+    {
+        // 0x23C6: the tile decoded to 16x16 (a pixel block: 0xFF fill, the 176-stride displacements folded to 16),
+        // pixel 0 -> the colour, anything else -> 0xFF; drawn as kind 1
+        const uint8_t col = (word & 0x1800) == 0x800 ? 0x0B : (word & 0x1800) == 0x1000 ? 0x0C : 0x09;
+        uint8_t tt[256];
+        if(t.mask(n) & 2)
+        {
+            memset(tt, 0xFF, 256);
+            int si = 1, d = 0;
+            for(int guard = 0; guard < 256; guard++)
+            {
+                int ax = (int16_t)(data[si] | data[si + 1] << 8); si += 2;
+                d += ax;
+                while(ax >= 16) { d -= 160; ax -= 176; }
+                int ln = data[si]; si++;
+                if(ln == 0) break;
+                d &= 0xFF;
+                for(int i = 0; i < ln && d + i < 256 && si + i < 256; i++) tt[d + i] = data[si + i];
+                si += ln; d += ln;
+                if(si >= 253) break;
+            }
+        }
+        else
+            memcpy(tt, data, 256);
+        for(int i = 0; i < 256; i++) data[i] = tt[i] == 0 ? col : 0xFF;
+        kind = 1;
+    }
+    if(kind == 0)
+    {
+        for(int r = 0; r < 16; r++) memcpy(buf + di + r * W, data + r * 16, 16);
+    }
+    else if(kind == 1)
+    {
+        for(int r = 0; r < 16; r++)
+            for(int c = 0; c < 16; c++)
+                if(data[r * 16 + c] != 0xFF) buf[di + r * W + c] = data[r * 16 + c];
+    }
+    else
+    {
+        int si = 1;
+        for(int guard = 0; guard < 256; guard++)
+        {
+            int disp = data[si] | data[si + 1] << 8; si += 2;
+            di = (di + disp) & 0xFFFF;
+            int ln = data[si]; si++;
+            if(ln == 0) break;
+            for(int i = 0; i < ln && si + i < 256; i++) if(di + i < SIZE) buf[di + i] = data[si + i];
+            si += ln; di += ln;
+            if(si >= 253) break;
+        }
+    }
+    return true;
+}
+
+/* the frame from a DS image (D7F5 / E567 / E5E0 / D5DC): buf (SIZE bytes) drawn from what it holds; known[i] = 0 for the
+ * cells this port cannot give. cursor: ds:0492 == 1 (cy, cx, 0495 < 0) - pass cursor_on false when unknown, then
+ * cursor_unknown marks everything unknown. Returns false when the tiles are missing. */
+inline bool render(const Tiles &t, const uint8_t *ds, uint8_t *buf, uint8_t *known, bool cursor_unknown)
+{
+    if(!t.ok()) return false;
+    memset(known, 1, SIZE);
+    const int clock_tile = t.basetile[0x9F] & 0x7FF;
+    for(int row = 0; row < 11; row++)
+        for(int col = 0; col < 11; col++)
+        {
+            const int y = row * 16, x = col * 16;
+            bool unk = false;
+            uint16_t wd = rw(ds, (uint16_t)(0xD7F5 + 2 * (row * 11 + col)));
+            if(t.unknown_tiles.count(wd & 0x7FF)) unk = true;
+            if(!blit(t, buf, y, x, wd)) unk = true;
+            int k = ds[(uint16_t)(0xE567 + row * 11 + col)], guard = 0;
+            while(k && guard++ < 256)
+            {
+                uint16_t nw = rw(ds, (uint16_t)(0xD5DC + 2 * k));
+                if(t.unknown_tiles.count(nw & 0x7FF) || (nw & 0x7FF) == clock_tile) unk = true;
+                if(!blit(t, buf, y, x, nw)) unk = true;
+                k = ds[(uint16_t)(0xE5E0 + k)];
+            }
+            if(unk)
+                for(int r = 0; r < 16; r++) memset(known + (y + r) * W + x, 0, 16);
+        }
+    // 0x1297E(1): the border (pixel-block tiles inside their cells)
+    blit(t, buf, 0, 0, 0x1B0); blit(t, buf, 0, 0xA0, 0x1B2); blit(t, buf, 0xA0, 0, 0x1B3); blit(t, buf, 0xA0, 0xA0, 0x1B5);
+    for(int i = 1; i < 10; i++)
+    {
+        blit(t, buf, 0, i * 16, 0x1B1); blit(t, buf, 0xA0, i * 16, 0x1B4);
+        blit(t, buf, i * 16, 0, 0x1B6); blit(t, buf, i * 16, 0xA0, 0x1B7);
+    }
+    if(cursor_unknown) memset(known, 0, SIZE);
+    return true;
+}
+
+} // namespace U6BackBuffer
+
+#endif /* __U6BackBuffer_h__ */

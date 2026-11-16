@@ -10,6 +10,7 @@
 #include <vector>
 #include <algorithm>
 #include "nuvieDefs.h"
+#include "U6BackBuffer.h"
 #include "U6ObjList.h"
 #include "U6CanMoveTo.h"
 #include "U6Combat.h"
@@ -619,7 +620,7 @@ public:
     // plan 109i-42 §259 (S7e step D): hidden records exist - the original's save writer 0x1BA62 then searches its 64KB
     // window for a parent not written yet (§256, the diag3 image hangs); nuvie's own format would leave the parked
     // objects out. Until stage 2 a save is refused before any file is written.
-    bool fn_save_blocked() const { return shadow && (fn_orphans || !fn_parked.empty()) && !(getenv("U6_SELFTEST") && getenv("U6_S7E_WINDOW")); } // §265: not in the window test
+    bool fn_save_blocked() const { return shadow && (fn_orphans || !fn_parked.empty()) && !(getenv("U6_SELFTEST") && (getenv("U6_S7E_WINDOW") || getenv("U6_S7E_TRIAL"))); } // §265 / §268: not in the window tests
     void fn_release(bool restore);       // §258: reset (false: deleted, nuvie reloads its world) / stop (true: back home)
 private:
     bool fn_park(Obj *o, int r, std::vector<Actor *> &touched);
@@ -655,6 +656,13 @@ private:
     std::string reason;
     std::vector<uint8> terrain_map, terrain_chunks; // read-only sources; each Mem owns its cursor
     std::vector<uint8> tf, bt_raw;
+    // plan 109i-42 §268 (S7e 2c): the original's map back buffer from the last view pass, for the save writer's window
+    U6BackBuffer::Tiles bb_tiles; bool bb_loaded = false;
+public:
+    void bb_fill(U6ObjList::Mem &x);                     // the window's [0, 0x7900) from the last frame (known where ported)
+    bool bb_render_ds(const uint8 *ds, std::vector<uint8> &buf, std::vector<uint8> &known);   // §268: test entry
+private:
+    bool bb_load();
     std::vector<uint8> view_ds, view_far;   // plan 109i-29a: the view caches' DS image and the far tables (process lifetime)
     uint8 view_light = 7;                   // ds:2C55 (signed light level; 29b computes it, 29c loads / saves it)
     uint16 view_special = 0;                // ds:05E8 (plan 109i-31: 1 while the X-ray / telescope / Wizard Eye view; not saved)

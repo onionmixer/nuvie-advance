@@ -49,11 +49,13 @@
 #include "MsgScroll.h"
 #include "GUI.h"
 #include "Screen.h"
+#include "U6Lzw.h"
 #include "SoundManager.h"
 #include "U6AmbientPcm.h"
 #include "EggManager.h"
 #include <algorithm>
 void s7e_window_fill(U6ObjList::Mem &x, void *); // plan 109i-42 §265 (test only)
+static void bridge_window_fill(U6ObjList::Mem &x, void *ctx) { if(ctx) static_cast<U6ObjListBridge *>(ctx)->bb_fill(x); } // §268
 #include <list>
 #include <memory>
 #include <functional>
@@ -441,6 +443,8 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
     // plan 109i-42 §265 (test only): U6_S7E_WINDOW = a 64KB dump of 9E39's segment (dosbox) as every operation's window
     if(getenv("U6_SELFTEST") && getenv("U6_S7E_WINDOW"))
         m->win_fill = s7e_window_fill;
+    else
+        { m->win_fill = bridge_window_fill; m->win_fill_ctx = this; }   // §268: the last frame's back buffer
     m->qty_neg = qneg;
     m->terrain = terrain_state;
     m->bbc8 = terrain_state.origin_x; m->bbca = terrain_state.origin_y; m->coord_mask = terrain_state.mask;
@@ -797,6 +801,69 @@ void s7e_window_fill(U6ObjList::Mem &x, void *)
         fclose(f);
     }
     for(int o = 0; o < 0x10000 && !img.empty(); o++) x.wset(o, img[o]);
+}
+
+/* [U6 orig] plan 109i-42 §268: the tables U6BackBuffer draws from - maptiles / masktype (LZW), tileindx, objtiles,
+ * basetile - and the tiles it cannot give: animdata's animated tiles (12023's 0x4B aliases, dst 67E4), basetile[0xEB]
+ * (the sundial, 13305) / [0xEC] (32A1D's one-shot), the water and shore tiles the driver cycles in place (8..47) */
+bool U6ObjListBridge::bb_load()
+{
+    if(bb_loaded) return bb_tiles.ok();
+    bb_loaded = true;
+    std::vector<uint8> mt_raw, mk_raw, ti, an, bt;
+    if(!read_game_file("maptiles.vga", mt_raw) || !read_game_file("masktype.vga", mk_raw) || !read_game_file("tileindx.vga", ti)
+       || !read_game_file("objtiles.vga", bb_tiles.objt) || !read_game_file("basetile", bt) || !read_game_file("animdata", an))
+        return false;
+    U6Lzw lzw;
+    uint32 n1 = 0, n2 = 0;
+    unsigned char *a = lzw.decompress_buffer(&mt_raw[0], (uint32)mt_raw.size(), n1);
+    unsigned char *b = lzw.decompress_buffer(&mk_raw[0], (uint32)mk_raw.size(), n2);
+    if(a) bb_tiles.mapt.assign(a, a + n1);
+    if(b) bb_tiles.mt.assign(b, b + n2);
+    free(a); free(b);
+    bb_tiles.tidx.resize(ti.size() / 2);
+    for(size_t i = 0; i < bb_tiles.tidx.size(); i++) bb_tiles.tidx[i] = (uint16)(ti[2 * i] | ti[2 * i + 1] << 8);
+    bb_tiles.basetile.resize(bt.size() / 2);
+    for(size_t i = 0; i < bb_tiles.basetile.size(); i++) bb_tiles.basetile[i] = (uint16)(bt[2 * i] | bt[2 * i + 1] << 8);
+    for(int t = 8; t <= 47; t++) bb_tiles.unknown_tiles.insert(t);
+    if(an.size() >= 66)
+    {
+        int cnt = an[0] | an[1] << 8;
+        for(int i = 0; i < cnt && i < 32; i++) bb_tiles.unknown_tiles.insert((an[2 + 2 * i] | an[3 + 2 * i] << 8) & 0x7FF);
+    }
+    if(bb_tiles.basetile.size() > 0xEC) { bb_tiles.unknown_tiles.insert(bb_tiles.basetile[0xEB] & 0x7FF); bb_tiles.unknown_tiles.insert(bb_tiles.basetile[0xEC] & 0x7FF); }
+    return bb_tiles.ok();
+}
+
+bool U6ObjListBridge::bb_render_ds(const uint8 *ds, std::vector<uint8> &buf, std::vector<uint8> &known)
+{
+    if(!bb_load() || !ds) return false;
+    buf.assign(U6BackBuffer::SIZE, 0); known.assign(U6BackBuffer::SIZE, 0);
+    return U6BackBuffer::render(bb_tiles, ds, &buf[0], &known[0], false);
+}
+
+void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
+{
+    if(view_ds.empty() || !bb_load())
+    {
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST back buffer: none (view %d tiles %d)\n", (int)!view_ds.empty(), (int)bb_tiles.ok());
+        return;
+    }
+    // the original draws its mouse pointer into the buffer (ds:01D0) and the keyboard cursor (ds:0492 == 1): this port
+    // has neither - the whole buffer stays unknown while either is over the map
+    bool cur = Game::get_game()->get_map_window()->get_show_cursor();
+    int mx = 0, my = 0;
+    SDL_GetMouseState(&mx, &my);
+    Game::get_game()->get_screen()->scale_sdl_window_coords(&mx, &my);
+    // 0x1297E(1): the pointer goes into the buffer when the mouse is in (8..0xA7, 8..0xA7) of the 320x200 screen
+    const bool over = mx >= 8 && mx <= 0xA7 && my >= 8 && my <= 0xA7;
+    if(over) cur = true;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST back buffer: cursor %d mouse %d,%d over the view %d\n", (int)Game::get_game()->get_map_window()->get_show_cursor(), mx, my, (int)over);
+    std::vector<uint8> buf(U6BackBuffer::SIZE, 0), known(U6BackBuffer::SIZE, 0);
+    if(!U6BackBuffer::render(bb_tiles, &view_ds[0], &buf[0], &known[0], cur)) return;
+    for(int i = 0; i < U6BackBuffer::SIZE; i++)
+        if(known[i]) x.wset(i, buf[i]);
 }
 
 bool U6ObjListBridge::q_reagent(int a, int t, int &out)
@@ -4456,7 +4523,7 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
             snprintf(b, sizeof(b), "%s", w.c_str());
         else
         {
-            t->writer_log.clear();
+            t->writer_log.clear(); t->writer_unknown_o.clear();
             const bool seq = save_sequence(*t, raw_t, lz, ld.y, ld.x);
             // plan 109i-42 §265: the writer's parent searches that went past ordinal 0 (traced) - HANG: 0x1BB34 never ends
             for(size_t i = 0; i < t->writer_log.size() && getenv("U6_OBJLIST_TRACE"); i++)
@@ -4465,6 +4532,8 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
                 if(v > 0xBFF)                                   // a normal search ends at an ordinal of this block
                     fprintf(stderr, "U6OBJLIST writer search: record %d -> %s %d\n", t->writer_log[i].first,
                             v == 0x10000 ? "HANG" : v == 0x10001 ? "UNDECIDED" : "ordinal", v < 0x10000 ? (int)(sint16)v : 0);
+            for(size_t i = 0; i < t->writer_unknown_o.size() && getenv("U6_OBJLIST_TRACE"); i++)
+                fprintf(stderr, "U6OBJLIST writer search: unknown word at %04x\n", t->writer_unknown_o[i]);
             }
             if(!seq)
                 snprintf(b, sizeof(b), "save: undefined behaviour in the model's write-out / reload");

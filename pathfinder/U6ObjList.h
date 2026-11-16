@@ -119,6 +119,7 @@ public:
     void *win_fill_ctx;
     int writer_hang, writer_undecided;           // the search found no match in a fully known window / met unknown memory
     std::vector<std::pair<int, int> > writer_log; // record, the found j (16 bits) or 0x10000 hang / 0x10001 undecided
+    std::vector<int> writer_unknown_o;            // §268: for each undecided search, the window offset of the unknown word
     int ub_events;                   // parent searches that left the ordinal table (original undefined behaviour)
     int last_spilled;
     // iterator state (0x19C1A / 0x199FF)
@@ -526,7 +527,7 @@ public:
             for(;;)
             {
                 const int w = table_word(j, kn);
-                if(!kn) { writer_undecided++; writer_log.push_back(std::make_pair(r, 0x10001)); return false; }
+                if(!kn) { writer_undecided++; writer_log.push_back(std::make_pair(r, 0x10001)); writer_unknown_o.push_back((0x6000 + 2 * j) & 0xFFFF); return false; }
                 if(w == parent(r)) break;
                 j = s16(j - 1);
                 if(++n > 0x8000) { writer_hang++; writer_log.push_back(std::make_pair(r, 0x10000)); return false; }   // every word read: 0x1BB34 never ends

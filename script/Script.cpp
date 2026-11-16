@@ -4796,6 +4796,19 @@ static int nscript_u6_selftest_effects(lua_State *L)
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); Actor *a=iv->get_inventory_widget()->get_actor();
         lua_pushinteger(L,a ? a->get_actor_num() : -1); lua_pushinteger(L,iv->get_party_member_num()); return 2;
     }
+    else if(!strcmp(op,"bb-render")) { // plan 109i-42 §268 (test only): (ds file, seg file) -> compared, differences, unknown cells' bytes
+        std::vector<uint8> ds(0x10000, 0), seg(0x10000, 0), buf, known;
+        FILE *f1 = fopen(luaL_checkstring(L,2), "rb"), *f2 = fopen(luaL_checkstring(L,3), "rb");
+        bool rd = f1 && f2 && fread(&ds[0], 1, 0x10000, f1) == 0x10000 && fread(&seg[0], 1, 0x10000, f2) == 0x10000;
+        if(f1) fclose(f1); if(f2) fclose(f2);
+        if(!rd || !b->bb_render_ds(&ds[0], buf, known)) return 0;
+        int cmp = 0, diff = 0, unk = 0;
+        for(int i = 0; i < 176 * 176; i++) {
+            if(i < 0x770 || (i >= 0x6000 && i < 0x61DC)) continue;   // the save's entries and table overwrote these
+            if(!known[i]) { unk++; continue; }
+            cmp++; if(buf[i] != seg[i]) diff++;
+        }
+        lua_pushinteger(L,cmp); lua_pushinteger(L,diff); lua_pushinteger(L,unk); return 3; }
     else if(!strcmp(op,"spell-count")) { SpellView *sv=g->get_view_manager()->get_spell_view(); int n=luaL_checkinteger(L,2); if(!sv || n<0 || n>255) return 0; lua_pushinteger(L,sv->u6_shown_count((uint8)n)); return 1; } // plan 109i-42 §263 (test only)
     else if(!strcmp(op,"fn-project")) { b->fn_project("selftest"); lua_pushboolean(L,b->active()); return 1; } // plan 109i-42 §258 (test only): a frame's projection
     else if(!strcmp(op,"lit-torch")) { lua_pushboolean(L,b->party_lit_torch()); return 1; } // §153: view_load's torch input
