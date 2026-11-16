@@ -2212,7 +2212,7 @@ function actor_update_all()
    
    -- [U6 orig] plan 109i-42 §218: 0x2AE4E-0x2AE94 - aboard (ds:2C54 == ds:8E50) the candidate becomes 0, which is
    -- roster[n] or not in the roster at all: the selection is never changed
-   if selected_actor ~= nil and not party_is_in_vehicle() then --swap player to next party member with 'command' combat worktype.
+   if selected_actor ~= nil and not u6_is_aboard() then --swap player to next party member with 'command' combat worktype. (S15b-2a: the alias too)
     local old_player = Actor.get_player_actor()
 	player_set_actor(selected_actor)
 	old_player.wt = WT_PLAYER --reset worktype to player as it gets changed to follow in Player::set_actor() :-(

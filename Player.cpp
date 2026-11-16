@@ -90,6 +90,7 @@ bool Player::init(ObjManager *om, ActorManager *am, MapWindow *mw, GameClock *c,
 
 void Player::init()
 {
+ u6_alias = false; // plan 109 S15b-2a
  actor = NULL;
 
  party_mode = true;
@@ -98,6 +99,7 @@ void Player::init()
 
 bool Player::load(NuvieIO *objlist)
 {
+ u6_alias = false; // plan 109 S15b-2a (the loaded alias is the vehicle flag, §208)
  uint8 solo_member_num = OBJLIST_PARTY_MODE;
 
  init();
@@ -234,6 +236,7 @@ void Player::set_actor(Actor *new_actor, bool preserve_worktype)
     {
       return;
     }
+    u6_alias = false; // plan 109 S15b-2a: a selection write (0x13AE6 and its kin) ends the runtime alias
     
     if(actor != NULL && !preserve_worktype)
     {
@@ -310,7 +313,7 @@ bool Player::u6_death_selected(Actor *victim)
 
 bool Player::u6_aboard()
 {
-    return party->is_in_vehicle();
+    return party->is_in_vehicle() || u6_alias; // plan 109 S15b-2a: the on-map runtime alias too
 }
 
 Actor *Player::get_actor()
@@ -755,13 +758,14 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 		U6ObjListBridge::get()->selftest_player_phase("formation-before");
 		// [U6 orig] 0x2787E always ends with party_formation 0x26F03 anchored on the actor that stepped (roster[2C54]),
 		// in party and solo mode alike (only WT 1 members take part); not aboard (0x26F03: 2C54 != 8E50)
-		bool u6_form = game_type == NUVIE_GAME_U6 && actor->id_n != 0 && !party->is_in_vehicle() && party->contains_actor(actor);
+		// plan 109 S15b-2a: the runtime alias too (0x26F0B returns at 2C54 == 8E50)
+		bool u6_form = game_type == NUVIE_GAME_U6 && actor->id_n != 0 && !u6_aboard() && party->contains_actor(actor);
 		if(u6_form || (game_type != NUVIE_GAME_U6 && party_mode && party->is_leader(actor))) // lead party
 		{
 			party->follow(rel_x, rel_y, u6_form ? actor : NULL);
 			if(!u6_step_intact()) return;
 		}
-		else if(actor->id_n == 0 && game_type != NUVIE_GAME_MD) // using vehicle; drag party along
+		else if(actor->id_n == 0 && game_type != NUVIE_GAME_MD && (game_type != NUVIE_GAME_U6 || party->is_in_vehicle())) // using vehicle; drag party along (S15b-2a: not the alias's record 0)
 		{
 			MapCoord new_xyz = actor->get_location();
 			party->move(new_xyz.x, new_xyz.y, new_xyz.z);

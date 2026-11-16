@@ -252,6 +252,7 @@ static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_model_active(lua_State *L);
 static int nscript_u6_cast_window(lua_State *L);
 static int nscript_u6_selected_num(lua_State *L);
+static int nscript_u6_is_aboard(lua_State *L);
 static int nscript_u6_sched_takeover(lua_State *L);
 static int nscript_u6_city_alarm(lua_State *L);
 static int nscript_u6_sched_live(lua_State *L);
@@ -823,6 +824,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_selected_num);
    lua_setglobal(L, "u6_selected_num");
+
+   lua_pushcfunction(L, nscript_u6_is_aboard);
+   lua_setglobal(L, "u6_is_aboard");
 
    lua_pushcfunction(L, nscript_u6_city_alarm);
    lua_setglobal(L, "u6_city_alarm");
@@ -3500,9 +3504,28 @@ static int nscript_u6_cast_window(lua_State *L)
 		Actor *a = pa->get_actor(S);
 		if(a && a != pl->get_actor()) pl->u6_select_raw(a);
 	}
+	else if(S == n && !pa->is_in_vehicle())
+	{   // [U6 orig] plan 109 S15b-2a: the runtime alias - 2C54 == 8E50 with the party on the map; roster[n] = T is
+		// controlled; the centre stays until T's first step attempt (0x278AA)
+		uint16 cx, cy;
+		MapWindow *mw = g->get_map_window();
+		mw->u6_effect_centre(cx, cy);
+		mw->u6_centre_override(true, cx, cy);
+		Actor *t = g->get_actor_manager()->get_actor(pa->u6_raw_roster()[S]);
+		if(t) pl->u6_set_alias(t);
+		if(getenv("U6_OBJLIST_TRACE"))
+			fprintf(stderr, "U6OBJLIST cast window: the runtime alias (2C54 %d == count, T %d)\n", S, pa->u6_raw_roster()[S]);
+	}
 	else if(!pl->u6_aboard() && getenv("U6_OBJLIST_TRACE"))
-		fprintf(stderr, "U6OBJLIST cast window: 2C54 %d >= count %d left as nuvie's selection (the runtime alias, S15b-2)\n", S, n);
+		fprintf(stderr, "U6OBJLIST cast window: 2C54 %d > count %d left as nuvie's selection (0x2AB7A reselects; recorded)\n", S, n);
 	return 0;
+}
+
+/* plan 109 S15b-2a: u6_is_aboard() -> ds:2C54 == ds:8E50 (the vehicle or the runtime alias; Player::u6_aboard) */
+static int nscript_u6_is_aboard(lua_State *L)
+{
+	lua_pushboolean(L, Game::get_game()->get_game_type() == NUVIE_GAME_U6 ? Game::get_game()->get_player()->u6_aboard() : Game::get_game()->get_party()->is_in_vehicle());
+	return 1;
 }
 
 /* plan 109 S15b: u6_selected_num() -> roster[2C54]'s record (the attack spell window's byte inside it) */

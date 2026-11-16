@@ -120,7 +120,11 @@ class Player
  int u6_cast_S = 0, u6_cast_sel = 0, u6_cast_caster = 0;
  int u6_selected_num(); // roster[2C54]'s record: the window's raw byte / the caster, else the player actor's number
  bool u6_death_selected(Actor *victim); // 0x2C4D4: 2C54 == the victim's slot (before the compaction)
- void u6_select_raw(Actor *a) { actor = a; } // plan 109i-42 §224: ds:2C54 only (an aboard switch walk's hit: 0x274B5(1) selected roster[0]); no worktype / centre side effects
+ void u6_select_raw(Actor *a) { actor = a; }
+ // [U6 orig] plan 109 S15b-2a: the runtime selector alias - ds:2C54 == ds:8E50 with the party on the map (the attack
+ // spell window closed so); the player actor is roster[n] = T. u6_aboard() reads it; any other selection clears it
+ bool u6_alias = false;
+ void u6_set_alias(Actor *t) { actor = t; u6_alias = true; } // plan 109i-42 §224: ds:2C54 only (an aboard switch walk's hit: 0x274B5(1) selected roster[0]); no worktype / centre side effects
  void get_location(uint16 *ret_x, uint16 *ret_y, uint8 *ret_level);
  uint8 get_location_level();
 

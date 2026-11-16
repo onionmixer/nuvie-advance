@@ -829,7 +829,7 @@ void Party::u6_control_fixup()
 	int n = num_in_party;
 	// [U6 orig] plan 109i-42 §218: aboard is ds:2C54 == ds:8E50 (§210: nuvie's party flag) - also in the selector alias,
 	// whose player actor is roster[n], a member inside record 0 (or whatever the image's roster[n] is)
-	int s = in_vehicle ? n : get_member_num(cur);
+	int s = player->u6_aboard() ? n : get_member_num(cur); // S15b-2a: the runtime alias is 2C54 == 8E50 too
 	if(game->get_player()->u6_cast_win)
 		s = game->get_player()->u6_cast_sel; // [U6 orig] plan 109 S15b: the attack spell window's 2C54 (> n: 0x2A8E4 returns)
 	if(s < 0)
@@ -849,7 +849,7 @@ void Party::u6_control_fixup()
 		if(!player->in_party_mode())
 			return;                                                    // 0x2A968
 		cur = player->get_actor();
-		s = in_vehicle ? n : get_member_num(cur);
+		s = player->u6_aboard() ? n : get_member_num(cur);
 		if(s < 0)
 			return;
 	}
@@ -860,7 +860,9 @@ void Party::u6_control_fixup()
 			Actor *a = member[i].actor;
 			if(unfit(a) || a->get_worktype() == 0)
 				continue;
+			Actor *old_t = player->u6_alias ? cur : NULL;
 			player->set_actor(a);                                      // WT 1 / 2, ds:EBF3 = ds:2C54 = i, 033B
+			if(old_t) old_t->u6_set_worktype_byte(1);                  // S15b-2a: 0x2A8DA gives the alias's T WT 1 (a non-member too)
 			game->get_map_window()->u6_centre_override(false);         // 0x2AA52/0x2AA6D: the centre = its X/Y
 			player->set_mapwindow_centered(true);                      // 0x2AA70: 0x1838C
 			s = i;
@@ -1361,6 +1363,7 @@ Obj *Party::u6_leave_vehicle_raw()
 void Party::set_in_vehicle(bool value)
 {
  in_vehicle = value;
+ if(game && game->get_player()) game->get_player()->u6_alias = false; // plan 109 S15b-2a: boarding / leaving rewrites 2C54
  if(vehicles_change_music)
    update_music();
  if(value)

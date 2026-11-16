@@ -4279,7 +4279,7 @@ bool U6UseCode::u6_step_handler(Actor *selected)
 {
  U6ObjListBridge *bridge = U6ObjListBridge::get();
  unsigned generation = bridge->generation();
- if(!bridge->active() || party->is_in_vehicle() || party->is_in_combat_mode())
+ if(!bridge->active() || player->u6_aboard() || party->is_in_combat_mode()) // S15b-2a: 0x275D4 at 2C54 == 8E50
    return false;
  uint16 cx, cy;
  game->get_map_window()->u6_effect_centre(cx, cy);
