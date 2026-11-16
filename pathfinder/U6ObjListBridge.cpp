@@ -963,6 +963,35 @@ void U6ObjListBridge::music_select(bool on_foot)
     song_request(song);
 }
 
+/* [U6 orig] plan 109i-42 §276 (S7e 2d): 0x1BB34 never ends - the game stops where it is: no further logic, input or
+ * drawing; closing the window ends the process (the original can only be switched off). Selftest: traced, then exit. */
+void U6ObjListBridge::u6_hang(const char *where)
+{
+    fprintf(stderr, "U6OBJLIST hung (0x1BB34, %s)\n", where);
+    fflush(stderr);
+    if(getenv("U6_SELFTEST"))
+        exit(0);
+    for(;;)
+    {
+        SDL_Event e;
+        while(SDL_PollEvent(&e))
+            if(e.type == SDL_QUIT || (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE))
+                exit(0);
+        SDL_Delay(20);
+    }
+}
+
+/* §276: the save's trial only - 0 the writer decided every search (an ordinal save, not enabled before stage 3),
+ * 1 unknown memory met (refused), 2 a hang */
+int U6ObjListBridge::save_probe_run()
+{
+    std::vector<std::vector<uint8> > images; std::vector<uint8> actor_area;
+    save_probe = true; save_probe_hang = save_probe_undecided = false;
+    save_prepare(images, actor_area);
+    save_probe = false;
+    return save_probe_hang ? 2 : save_probe_undecided ? 1 : 0;
+}
+
 bool U6ObjListBridge::q_reagent(int a, int t, int &out)
 {
     out = 0;
@@ -1139,6 +1168,8 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
     bind_events();
     if(updates++ == 0)
         dump("B");
+    if(m->writer_hang)
+        u6_hang("window");   // [U6 orig] plan 109i-42 §276: a block written out on the walk - 0x1BB34 never ends
     if(m->ub_events || m->pred_fail || m->uninit || m->hang)
         { stop("model: undefined behaviour / broken order in the window or cache refresh"); return; }
     // compare the deletions: bodies of deleted actors are not reported by nuvie (U6Actor::clear deletes them)
@@ -4634,8 +4665,11 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
             }
             if(!seq)
                 snprintf(b, sizeof(b), "save: undefined behaviour in the model's write-out / reload");
+            save_probe_hang = t->writer_hang != 0;            // §276
+            save_probe_undecided = t->writer_undecided != 0;
         }
         delete t;
+        if(save_probe) { save_probe = false; return false; } // §276: the trial only (the save is not done here)
     }
     if(b[0])
     {

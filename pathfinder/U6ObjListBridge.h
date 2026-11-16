@@ -620,7 +620,7 @@ public:
     // plan 109i-42 §259 (S7e step D): hidden records exist - the original's save writer 0x1BA62 then searches its 64KB
     // window for a parent not written yet (§256, the diag3 image hangs); nuvie's own format would leave the parked
     // objects out. Until stage 2 a save is refused before any file is written.
-    bool fn_save_blocked() const { return shadow && (fn_orphans || !fn_parked.empty()) && !(getenv("U6_SELFTEST") && (getenv("U6_S7E_WINDOW") || getenv("U6_S7E_TRIAL"))); } // §265 / §268: not in the window tests
+    bool fn_save_blocked() const { return shadow && (fn_orphans || !fn_parked.empty()) && !(getenv("U6_SELFTEST") && getenv("U6_S7E_TRIAL")); } // §268: the trial test lets the refused save run on (§276: a window dump goes through the probe)
     void fn_release(bool restore);       // §258: reset (false: deleted, nuvie reloads its world) / stop (true: back home)
 private:
     bool fn_park(Obj *o, int r, std::vector<Actor *> &touched);
@@ -671,6 +671,9 @@ public:
     // loaded). Process lifetime (not reset with the model). Until every original caller of 091A / 09A8 is wired (§272
     // list) the mirror is not put in the save writer's window (b4d50_wired).
     void song_request(int n);            // 091A(n)
+    void u6_hang(const char *where);     // §276: never returns (the window's close ends the process)
+    int save_probe_run();                // §276: 0 decided / 1 unknown / 2 hang
+    bool save_probe = false, save_probe_hang = false, save_probe_undecided = false;
     void music_select(bool on_foot = false);   // 09A8 = 377C8 (on_foot: the selected member is not a vehicle, §274)
     void buf4d50_write(const uint8 *p, size_t n, bool raw_known = true);   // a load from offset 0
     void book_load(int quality);                                           // §272: 0x2FE1F's read

@@ -559,7 +559,7 @@ public:
                 hit = Z(si) == blk - 0x3F;
             if(!hit) { prev = si; si = nxt[si]; continue; }
             if(si < 0x100) prev = si;
-            else { put_table(di, si); if(!serialise(di, si, out)) uninit++; ev.recs.push_back(si); di++; obj_free_n++; }
+            else { put_table(di, si); if(!serialise(di, si, out)) { uninit++; if(writer_hang) return; } ev.recs.push_back(si); di++; obj_free_n++; }   // §276: a hang stops here
             int var6;
             for(;;)
             {
@@ -567,7 +567,7 @@ public:
                 si = nxt[si];
                 if(si >= 0 && (flags[si] & 0x18) != 0)
                 {
-                    if(di < 0xC00) { put_table(di, si); if(!serialise(di, si, out)) uninit++; ev.recs.push_back(si); di++; }
+                    if(di < 0xC00) { put_table(di, si); if(!serialise(di, si, out)) { uninit++; if(writer_hang) return; } ev.recs.push_back(si); di++; }
                     obj_free_n++;
                     continue;
                 }
@@ -1234,7 +1234,7 @@ public:
         // [U6 orig] plan 109i-42 §94: 06F2 / the parameter are signed words (FFFF and -1 are identical).
         z = s16(z); win_level = s16(win_level);
         int local_c = 0, local_e = 0;
-        if(win_level > 0 && win_level != z) { cleanup(z, y, x); if(win_level <= 5) unload(win_level + 0x3F); local_e = 1; }
+        if(win_level > 0 && win_level != z) { cleanup(z, y, x); if(win_level <= 5) unload(win_level + 0x3F); local_e = 1; if(writer_hang) return; }
         int want[4];
         if(z == 0)
         {
@@ -1265,6 +1265,7 @@ public:
                 {
                     if(local_e == 0) cleanup(z, y, x);
                     unload(slots[s]); local_e++; slots[s] = -1;
+                    if(writer_hang) return;                   // §276: 0x1BB34 never returns
                 }
             }
         if(z == 0)
@@ -1358,10 +1359,10 @@ inline void save_window(Mem &m, std::map<int, std::vector<Rec8> > &raw, int z, i
     if(z == 0)
     {
         for(int s = 0; s < 4; s++)
-            if(m.slots[s] != -1) m.unload(m.slots[s]);
+            if(m.slots[s] != -1) { m.unload(m.slots[s]); if(m.writer_hang) return; }   // §276
     }
     else if(Mem::s16(z) > 0 && Mem::s16(z) <= 5)
-        m.unload(Mem::s16(z) + 0x3F); // 1C473 rejects other signed word levels
+        { m.unload(Mem::s16(z) + 0x3F); if(m.writer_hang) return; } // 1C473 rejects other signed word levels
     for(int b = 0; b < 0x45; b++)
         if(m.tmp_flag[b])
         {

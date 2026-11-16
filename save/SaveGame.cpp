@@ -569,6 +569,10 @@ bool SaveGame::save(const char *filename, std::string *save_description)
  config->value("config/GameType",game_type);
  if(game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->fn_save_blocked())
    {
+    // [U6 orig] plan 109i-42 §276: the original writes on - its 0x1BA62 search either hangs (nothing of this save on disk:
+    // the earlier blocks' .tmp files only; OBJBLK and OBJLIST unchanged) or finds an ordinal (stage 3, still refused)
+    if(U6ObjListBridge::get()->save_probe_run() == 2)
+      U6ObjListBridge::get()->u6_hang("save");
     // [U6 orig] plan 109i-42 §259: hidden records (S7e) - see U6ObjListBridge::fn_save_blocked; nothing is written
     DEBUG(0, LEVEL_WARNING, "SaveGame: not saved - records hidden from their parent's walk (S7e; the original's 0x1BA62 search, stage 2)\n");
     if(getenv("U6_OBJLIST_TRACE"))
