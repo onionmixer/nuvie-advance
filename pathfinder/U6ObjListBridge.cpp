@@ -898,6 +898,8 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
     // §272: the shared buffer [0x93B8, 0xBBB8) once its callers are all wired
     if(b4d50_wired)
         for(int i = 0; i < 0x2800; i++) if(b4d50_known[i]) x.wset(0x93B8 + i, b4d50[i]);
+    if(b4d50_beyond)                                                 // §273: a script wrote past 4D50 into what follows
+        for(int o = 0xBBB8; o < 0x10000; o++) x.win_known[o] = 0;
 }
 
 void U6ObjListBridge::buf4d50_write(const uint8 *p, size_t n, bool raw_known)

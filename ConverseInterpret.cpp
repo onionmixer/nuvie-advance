@@ -1565,6 +1565,10 @@ void ConverseInterpret::set_db_integer(uint32 loc, uint32 i, converse_value val)
 	if(!converse->script->overflow(+1))
 		converse->script->write2(val);
 	converse->script->seek(old_pos);
+	// [U6 orig] plan 109i-42 §273: 0x201EB case 0xA6 / 0xD2 writes the word into the script as ds:4D50 holds it (no bound
+	// test; 0x1F1BE's token 0xC1 rewrites a byte only when it is 0xEB, which no U6 script has after 0xC1 - scanned)
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active())
+		U6ObjListBridge::get()->buf4d50_patch(loc + p, (uint16)val);
 
 	return;
 }

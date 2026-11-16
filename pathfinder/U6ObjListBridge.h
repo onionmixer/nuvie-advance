@@ -660,6 +660,7 @@ private:
     U6BackBuffer::Tiles bb_tiles; bool bb_loaded = false;
     std::vector<uint8> b4d50 = std::vector<uint8>(0x2800, 0), b4d50_known = std::vector<uint8>(0x2800, 1);
     int song28c0 = 0;
+    bool b4d50_beyond = false;               // §273: a script wrote past the buffer (the window after it is not trusted)
     static const bool b4d50_wired = false;   // §272: flipped once all callers are wired
 public:
     void bb_fill(U6ObjList::Mem &x);                     // the window's [0, 0x7900) from the last frame (known where ported)
@@ -673,6 +674,11 @@ public:
     void music_select();                 // 09A8 = 377C8
     void buf4d50_write(const uint8 *p, size_t n, bool raw_known = true);   // a load from offset 0
     void book_load(int quality);                                           // §272: 0x2FE1F's read
+    void buf4d50_patch(uint32 off, uint16 w)                               // §273: a script's DB word in place
+    {
+        if(off + 1 < b4d50.size()) { b4d50[off] = w & 0xFF; b4d50[off + 1] = w >> 8; }
+        else b4d50_beyond = true;                                          // past the buffer: other memory (not modelled)
+    }
     int song_loaded() const { return song28c0; }
     const std::vector<uint8> &buf4d50() const { return b4d50; }
 private:
