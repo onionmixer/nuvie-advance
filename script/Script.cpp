@@ -4796,6 +4796,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); Actor *a=iv->get_inventory_widget()->get_actor();
         lua_pushinteger(L,a ? a->get_actor_num() : -1); lua_pushinteger(L,iv->get_party_member_num()); return 2;
     }
+    else if(!strcmp(op,"fn-project")) { b->fn_project("selftest"); lua_pushboolean(L,b->active()); return 1; } // plan 109i-42 §258 (test only): a frame's projection
     else if(!strcmp(op,"lit-torch")) { lua_pushboolean(L,b->party_lit_torch()); return 1; } // §153: view_load's torch input
     else if(!strcmp(op,"model-children")) { // plan 109i-42 §151: read-only, the model's direct children of r in chain order (0x19D00 / 0x19D59)
         int r=luaL_checkinteger(L,2); if(!b->active() || r<0 || r>=U6ObjList::N) return 0;

@@ -338,6 +338,8 @@ bool SaveGame::load_objlist()
     // original's hulls are 0x1A62D's geometric pick around record 0 (the cache 0x18146 is built now)
     if(!bridge->vehicle_ship_parts("load")) return true;
     bridge->centre_model(cx, cy); z = (uint16)bridge->model().level;
+    bridge->fn_project("load"); // [U6 orig] plan 109i-42 §258: the walk's view after the load's 0x1838C update (§257's transient gone)
+    if(!bridge->active()) return true;
     if(!map_window->u6_center_word(cx, cy, z)) return false;
     Actor *selected = player->get_actor();
     if(selected && selected->get_x() == cx && selected->get_y() == cy && selected->get_z() == z)

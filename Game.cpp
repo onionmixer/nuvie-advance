@@ -775,6 +775,7 @@ void Game::play()
      converse->continue_script();
      //scroll->updateScroll();
      effect_manager->update_effects();
+     if(game_type==NUVIE_GAME_U6) U6ObjListBridge::get()->fn_project("frame"); // plan 109i-42 §258: the walk's view, between commands
 
      gui->Display();
      if(cursor) cursor->display();

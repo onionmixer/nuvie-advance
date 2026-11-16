@@ -585,6 +585,19 @@ private:
     void fn_view_scan(const char *where);
     std::vector<int> fn_hidden;          // sorted records hidden from their parent's walk
     bool fn_orphans = false;             // fn_hidden is not empty: verify() re-scans
+public:
+    // [U6 orig] plan 109i-42 §258 (S7e step B): nuvie's objects follow the walk - a hidden record's object waits in a
+    // private holder (never on the map, in a view or bound to a record of its own) and goes back when the walk reaches it
+    // again; run at the end of an original-format load and once a frame (outside commands / transactions)
+    void fn_project(const char *where);
+    bool fn_is_parked(Obj *o) const;
+    void fn_release(bool restore);       // §258: reset (false: deleted, nuvie reloads its world) / stop (true: back home)
+private:
+    bool fn_park(Obj *o, int r, std::vector<Actor *> &touched);
+    bool fn_unpark(Obj *o, int r, std::vector<Actor *> &touched);
+    Obj *fn_holder = NULL;
+    bool fn_releasing = false;
+    std::vector<std::pair<Obj *, int> > fn_parked;   // object, its record
     void ambient_config();
     void dump(const char *tag);
 

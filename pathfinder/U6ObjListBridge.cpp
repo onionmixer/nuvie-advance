@@ -155,6 +155,10 @@ void U6ObjListBridge::reset()
     engine_del_actors.clear(); engine_del_objs.clear(); model_del_actors.clear(); model_del_objs.clear();
     raw_blocks.clear(); blk_objs.clear(); obj_rec.clear();
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
+    // plan 109i-42 §258: a new model - the parked objects of the old world go with it; last, with the shadow off and the
+    // bindings gone (a parked bag's bound children would otherwise reach hook_destroy's stop)
+    fn_release(false);
+    fn_hidden.clear(); fn_orphans = false;
 }
 
 void U6ObjListBridge::begin_original_load()
@@ -194,6 +198,7 @@ void U6ObjListBridge::stop(const std::string &why)
     inactive_pending = m->dat17b0;
     shadow = false;
     reason = why;
+    fn_release(true); // plan 109i-42 §258: nuvie's own game goes on - the parked objects back under their parents
     DEBUG(0, LEVEL_INFORMATIONAL, "U6ObjListBridge: compatibility mode from now on: %s\n", why.c_str());
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST stop: %s\n", why.c_str());
@@ -572,6 +577,167 @@ void U6ObjListBridge::bind_events()
         fn_view_scan("block read");
 }
 
+/* [U6 orig] plan 109i-42 §258 (S7e step B): the walk's view applied to nuvie's objects. A hidden record's object leaves its
+ * actor's inventory (readied ones unreadied without usecode, a lit torch's light taken off: 0x13305 finds torches by the
+ * same walk) or its container through the raw lists (no bridge hook, no stacking, no model change) and waits in fn_holder;
+ * a parked record the walk reaches again goes back to its model parent (an actor: readied when its flags are 0x18; a
+ * container: the parent record's bound object), before its next reached sibling. The actors touched rebuild their slots
+ * from the list (0x1DA30). Deferred inside a command or a transaction. */
+static const uint8 FN_TORCH_LIGHT = 3;   // TORCH_LIGHT_LEVEL (U6UseCode.h)
+
+static bool fn_list_insert(U6LList *l, Obj *o, const std::vector<Obj *> &order)
+{
+    // before the first object that follows o in the walk and is already in the list; else at the end
+    size_t i = 0;
+    while(i < order.size() && order[i] != o) i++;
+    for(size_t j = i + 1; j < order.size(); j++)
+    {
+        uint32 pos = 0;
+        for(U6Link *k = l->start(); k != NULL; k = k->next, pos++)
+            if(k->data == order[j])
+            {
+                if(!l->addAtPos(pos, o)) return false;
+                // U6LList::addAtPos (U6LList.cpp:126-130) leaves the next link's prev on the old one inside the list
+                for(U6Link *n = l->start(); n != NULL; n = n->next)
+                    if(n->data == o) { if(n->next) n->next->prev = n; break; }
+                return true;
+            }
+    }
+    return l->add(o);
+}
+
+bool U6ObjListBridge::fn_is_parked(Obj *o) const
+{
+    for(size_t i = 0; i < fn_parked.size(); i++)
+        if(fn_parked[i].first == o) return true;
+    return false;
+}
+
+bool U6ObjListBridge::fn_park(Obj *o, int r, std::vector<Actor *> &touched)
+{
+    const uint8 loc = o->get_engine_loc();
+    if(loc == OBJ_LOC_INV || loc == OBJ_LOC_READIED)
+    {
+        Actor *a = o->get_actor_holding_obj();
+        if(!a) return false;
+        if(o->is_readied())
+            a->remove_readied_object(o, false);
+        if(!a->get_inventory_list()->remove(o)) return false;
+        if(o->status & OBJ_STATUS_LIT) a->subtract_light(FN_TORCH_LIGHT);
+        touched.push_back(a);
+    }
+    else if(loc == OBJ_LOC_CONT)
+    {
+        Obj *c = o->get_container_obj();
+        if(!c || !c->container || !c->container->remove(o)) return false;
+    }
+    else
+        return false;
+    if(!fn_holder)
+    {
+        fn_holder = new Obj();
+        fn_holder->make_container();
+    }
+    fn_holder->container->add(o);
+    o->set_in_container(fn_holder);
+    fn_parked.push_back(std::make_pair(o, r));
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST fn view: record %d parked (type %x)\n", r, o->obj_n);
+    return true;
+}
+
+bool U6ObjListBridge::fn_unpark(Obj *o, int r, std::vector<Actor *> &touched)
+{
+    if(!m || !fn_holder || r < 0x100 || r >= U6ObjList::N || m->objw[r] == 0 || (m->flags[r] & 0x18) == 0)
+        return false;
+    const int p = m->parent(r);
+    if(p < 0 || p >= U6ObjList::N || (p >= 0x100 && (!rec_obj[p] || !rec_obj[p]->container)))
+        return false;                                           // checked before the walk (a parent with no object waits)
+    std::vector<Obj *> order;                                   // p's walk as nuvie objects
+    {
+        const int saved = m->dat0656; m->dat0656 = 0; int n = 0;
+        for(int c = m->first_child(p); c >= 0 && n <= U6ObjList::N; c = m->next_child(p, c), n++)
+            order.push_back(c >= 0x100 ? rec_obj[c] : NULL);
+        m->dat0656 = saved;
+    }
+    if(p >= 0 && p < 0x100)
+    {
+        Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)p);
+        if(!a || !a->get_inventory_list()) return false;
+        fn_holder->container->remove(o);
+        fn_list_insert(a->get_inventory_list(), o, order);
+        o->set_in_inventory();
+        o->parent = (void *)a;
+        if((m->flags[r] & 0x18) == 0x18) o->readied();
+        if(o->status & OBJ_STATUS_LIT) a->add_light(FN_TORCH_LIGHT);
+        touched.push_back(a);
+    }
+    else if(p >= 0x100 && p < U6ObjList::N && rec_obj[p] && rec_obj[p]->container)
+    {
+        fn_holder->container->remove(o);
+        fn_list_insert(rec_obj[p]->container, o, order);
+        o->set_in_container(rec_obj[p]);
+    }
+    else
+        return false;                                           // the parent has no object (a freed record): it waits
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST fn view: record %d back under %d\n", r, p);
+    return true;
+}
+
+void U6ObjListBridge::fn_project(const char *where)
+{
+    if(!shadow || (!fn_orphans && fn_parked.empty()) || cmd_on || !txns.empty())
+        return;
+    fn_view_scan(where);
+    if(!shadow) return;
+    std::vector<Actor *> touched;
+    for(size_t i = 0; i < fn_parked.size(); )                    // back first: a record the walk reaches again
+    {
+        Obj *o = fn_parked[i].first; const int r = fn_parked[i].second;
+        const bool hidden = std::binary_search(fn_hidden.begin(), fn_hidden.end(), r);
+        if(rec_obj[r] != o) { stop("fn view: a parked object lost its record"); return; }
+        if(!hidden && fn_unpark(o, r, touched)) { fn_parked.erase(fn_parked.begin() + i); continue; }
+        i++;
+    }
+    for(size_t i = 0; i < fn_hidden.size(); i++)
+    {
+        const int r = fn_hidden[i]; Obj *o = rec_obj[r];
+        if(!o || fn_is_parked(o)) continue;
+        if(!fn_park(o, r, touched)) { stop("fn view: a hidden record's object cannot be parked"); return; }
+    }
+    for(size_t i = 0; i < touched.size(); i++)
+    {
+        bool dup = false;
+        for(size_t j = 0; j < i && !dup; j++) dup = touched[j] == touched[i];
+        if(!dup) touched[i]->rebuild_readied_slots();
+    }
+    verify();
+}
+
+void U6ObjListBridge::fn_release(bool restore)
+{
+    if(fn_releasing || fn_parked.empty())
+        return;
+    fn_releasing = true;                                         // a deletion's hook may stop() (and come back here)
+    std::vector<std::pair<Obj *, int> > work;
+    work.swap(fn_parked);
+    std::vector<Actor *> touched;
+    for(size_t i = 0; i < work.size(); i++)                      // the parking order: siblings go back in their order
+    {
+        Obj *o = work[i].first; const int r = work[i].second;
+        if(restore && m && fn_unpark(o, r, touched))             // the model's parent, as the walk would have it
+            continue;
+        if(fn_holder) fn_holder->container->remove(o);
+        if(r >= 0 && r < U6ObjList::N && rec_obj[r] == o) rec_obj[r] = NULL;
+        obj_rec.erase(o);
+        o->set_noloc();
+        delete_obj(o);                                           // a reload (or a parent with no object): nuvie's world has no place for it
+    }
+    for(size_t i = 0; i < touched.size(); i++) touched[i]->rebuild_readied_slots();
+    fn_releasing = false;
+}
+
 /* [U6 orig] plan 109i-42 §257 (S7e step A): every bound record in state 8 / 0x10 / 0x18 whose parent's first child 0x19D00
  * (19D00:9-12: nxt[p] contained with parent p) and next child 0x19D59 (19D59:14-22: the contained run after it, parent p;
  * ds:0656 0 here, as the inventory view 0x1DF45 walks) never reach it. Detection only: nuvie's objects stay. */
@@ -903,7 +1069,11 @@ void U6ObjListBridge::hook_destroy(Obj *o)
     if(!shadow || obj_record(o) < 0)
         return;
     if(!allowed(o))
-        { stop("a bound object was destroyed outside a translated operation"); return; }
+    {
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST destroyed outside: record %d type %x parked %d\n", obj_record(o), o->obj_n, (int)fn_is_parked(o));
+        stop("a bound object was destroyed outside a translated operation"); return;
+    }
     destroyed_bound.insert(o);
 }
 
@@ -1366,6 +1536,13 @@ void U6ObjListBridge::verify()
         case OBJ_LOC_CONT:
         {
             Obj *c = o->get_container_obj();
+            if(c && c == fn_holder)
+            {
+                // plan 109i-42 §258: a parked object - hidden by the walk, or reached again and waiting for the next projection
+                if(!fn_is_parked(o) || (m->flags[r] & 0x18) == 0)   // inventory (0x10 / 0x18) or contained (8) records alike
+                    { snprintf(b, sizeof(b), "verify: record %d (type %x) flags %x in the walk's holder, not parked as contained", r, m->objw[r] & 0x3FF, m->flags[r]); stop(b); return; }
+                break;
+            }
             if(!u6_contained_state(*m, r) || !c || m->parent(r) != obj_record(c))
             {
                 int p = m->parent(r);
