@@ -428,7 +428,9 @@ void ActionSoloMode(int const *params)
 
 void ActionPartyMode(int const *params)
 {
-	if(EVENT->get_mode() == MOVE_MODE)
+	// [U6 orig] plan 109 S14d: '0' reaches the key loop's party command (0x13E5D-0x13E84) with the idle map cursor or
+	// the inventory focus too (0x16399:357 takes only 0x31.. with 0492 1)
+	if(EVENT->get_mode() == MOVE_MODE || (GAME->get_game_type() == NUVIE_GAME_U6 && !GAME->is_new_style() && EVENT->get_mode() == EQUIP_MODE))
 		EVENT->party_mode();
 	else
 		EVENT->cancelAction();

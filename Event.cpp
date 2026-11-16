@@ -4609,6 +4609,7 @@ void Event::solo_mode(uint32 party_member) {
       player->get_party()->u6_solo_mode(party_member); // ds:2CC4 restore / snapshot, WT 1 -> 0, selection, WT 2
     scroll->display_string("Solo mode\n\n");
     if (u6) u6_erase_any(); // [U6 orig] plan 109 S14b-4: 0x1408B - before the panel shows the new member (033A redraw later)
+    if (u6) u6_focus_clear(); // [U6 orig] plan 109 S14d: 0x14090 - 0492 0 after the solo command
     player->set_mapwindow_centered(true);
     if (!u6)
       actor->set_worktype(0x02); // Player
@@ -4677,6 +4678,7 @@ bool Event::party_mode() {
       scroll->display_string("Party mode\n");
       player->get_party()->u6_party_mode();
       player->set_mapwindow_centered(true);
+      u6_focus_clear(); // [U6 orig] plan 109 S14d: 0x13F35-0x14090 (04BE 0, 0492 0) after the success
     } else if (player->set_party_mode(player->get_party()->get_actor(0))) {
       success = true;
       scroll->display_string("Party mode\n");
@@ -6399,6 +6401,22 @@ bool Event::u6_panel_cursor_values(int &rec, int &px, int &py, bool need_shown) 
     px = orig_slot[x];
   } // INVAREA_COMMAND: -1 / -1 / -1
   return true;
+}
+
+/* [U6 orig] plan 109 S14d: ds:0492 = 0 after a successful solo / party command (0x14090) from the idle focus - the
+ * cursors hidden, the inventory focus released and nuvie back in MOVE_MODE, as the EQUIP cancel does (no erase here:
+ * the command erased already) */
+void Event::u6_focus_clear() {
+  if (!game_type_u6() || game->is_new_style() || mode != EQUIP_MODE)
+    return;
+  InventoryView *iv = view_manager->get_inventory_view();
+  iv->set_show_cursor(false);
+  if (gui->get_focused_widget() == iv)
+    iv->release_focus();
+  ActorView *av = view_manager->get_actor_view();
+  if (av) av->set_show_cursor(false);
+  input.select_from_inventory = false;
+  endAction(); // EQUIP_MODE -> the map cursor hidden, MOVE_MODE
 }
 
 /* §220d / §220f / §220p: an INPUT prompt with no cursor (ds:0492 = 0: the §220c state) */

@@ -474,6 +474,7 @@ friend class Magic; // FIXME
  void u6_panel_cursor_commit(int rec, int px, int py) { u6_pick_rec = rec; u6_pick_x = px; u6_pick_y = py; u6_pick_dark = 0; }
  void u6_panel_cursor_erase() { int r, x, y; if(u6_panel_cursor_values(r, x, y)) u6_panel_cursor_commit(r, x, y); }
  // S14b-4: 0x16125(0) from outside a prompt (the solo key 0x1408B, party mode 0x13B62): the idle focus, else a command's
+ void u6_focus_clear(); // S14d: 0x14090
  void u6_erase_any() { int r, x, y; if(mode == EQUIP_MODE && input.select_from_inventory && u6_panel_cursor_values(r, x, y)) u6_panel_cursor_commit(r, x, y);
    else if(u6_cmd_focus2 && u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); }
  bool u6_key_cmd = false; // S14a: a command key (A / C / D / G / M / U / T / L / R), not an icon or the mouse
