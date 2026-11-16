@@ -4846,6 +4846,44 @@ static int nscript_u6_selftest_effects(lua_State *L)
         b->sched_ds1a2_test = v; lua_pushboolean(L, v.size() == 0x108); return 1; }
     else if(!strcmp(op,"sched-pass-live")) { // plan 109 S6b (test only): -> ok
         lua_pushboolean(L, b->sched_pass_live()); return 1; }
+    else if(!strcmp(op,"sched-phase")) { // plan 109 S6c (test only): (what 2/3/4) -> calls, ok - every actor 2..0xDF that is a
+        // 0x2AB7A candidate (word, wt, status bits 2/4(unless wt 0x80)/0x10, mpts > 0, A0AB & 0x18 == 0, z == 2C5A) and:
+        // 2 out of the window with wt 0x83..0x86; 3 in the window with wt 0x80; 4 in the window with wt 0x81 / 0x83..0x86
+        int wh = luaL_checkinteger(L,2), n = 0; bool ok = true;
+        ActorManager *am = g->get_actor_manager();
+        if(wh == 5)
+        {   // the turn loop's refill 0x2AD9E..0x2ADC0 (raw, every slot): mpts < 0 ? mpts + DEX : DEX
+            for(int a = 0; a < 0x100; a++) { Actor *ac = am->get_actor((uint8)a); if(!ac) continue; int mp = (sint8)(uint8)ac->get_moves_left();
+                ac->u6_set_mpts((uint8)(mp < 0 ? mp + ac->get_dexterity() : ac->get_dexterity())); }
+            lua_pushinteger(L, 0x100); lua_pushboolean(L, true); return 2;
+        }
+        if(wh == 6)
+        {   // test fixture: the first in-window non-party actor 2..0xDF with a word and wt >= 0x81 gets wt 0x80 (raw)
+            U6ObjList::Mem &mm = b->model(); int mask = mm.level == 0 ? 0x3FF : 0xFF;
+            for(int a = 2; a < 0xE0; a++) { Actor *ac = am->get_actor((uint8)a);
+                if(!ac || !mm.objw[a] || (mm.astat[a] & 0x80) || (mm.flags[a] & 0x18) || mm.Z(a) != mm.level || ac->get_worktype() < 0x81) continue;
+                if(((mm.X(a) - ((mm.ctr_x - 0x10) & 0x3F8)) & mask) >= 0x28 || ((mm.Y(a) - ((mm.ctr_y - 0x10) & 0x3F8)) & mask) >= 0x28) continue;
+                ac->u6_set_worktype_byte(0x80); lua_pushinteger(L, a); lua_pushboolean(L, true); return 2; }
+            lua_pushinteger(L, -1); lua_pushboolean(L, true); return 2;
+        }
+        for(int a = 2; a < 0xE0 && ok; a++)
+        {
+            U6ObjList::Mem &mm = b->model(); Actor *ac = am->get_actor((uint8)a);
+            if(!ac || mm.objw[a] == 0) continue;
+            int w = ac->get_worktype(), st = mm.astat[a], mp = (sint8)(uint8)ac->get_moves_left();
+            if(w == 0 || (st & 2) || ((st & 4) && w != 0x80) || (st & 0x10) || mp <= 0 || (mm.flags[a] & 0x18) || mm.Z(a) != mm.level) continue;   // (codex) the full word 2C5A
+            int mask = mm.level == 0 ? 0x3FF : 0xFF;
+            bool in = ((mm.X(a) - ((mm.ctr_x - 0x10) & 0x3F8)) & mask) < 0x28 && ((mm.Y(a) - ((mm.ctr_y - 0x10) & 0x3F8)) & mask) < 0x28;
+            // wh 2: every out-of-window candidate (mpts 0; the teleport only for 0x83..0x86)
+            bool take = wh == 2 ? !in : wh == 3 ? (in && w == 0x80) : (in && (w == 0x81 || (w >= 0x83 && w <= 0x86)) && !((st & 0x80) && !(mm.flags[a] & 4)));
+            if(!take) continue;
+            n++;
+            ok = wh == 2 ? b->sched_outside_live(a) : wh == 3 ? b->sched_adopt_live(a) : b->sched_dispatch_live(a);
+        }
+        lua_pushinteger(L, n); lua_pushboolean(L, ok); return 2; }
+    else if(!strcmp(op,"sched-entry-live")) { // plan 109 S6c (test only): (what 2 outside / 3 adopt / 4 dispatch, actor) -> ok
+        int wh = luaL_checkinteger(L,2), a = luaL_checkinteger(L,3);
+        lua_pushboolean(L, wh == 2 ? b->sched_outside_live(a) : wh == 3 ? b->sched_adopt_live(a) : b->sched_dispatch_live(a)); return 1; }
     else if(!strcmp(op,"sched-snap")) { // plan 109 S6a (test only): sync, then hour day | index | wt | model words | nuvie words | status | mpts | target (actors 2..0xDF)
         if(!b->active()) return 0;
         if(lua_gettop(L) >= 2 && lua_toboolean(L,2)) b->sync_payload_public();   // only the first (after the test's mutation)
@@ -4875,6 +4913,19 @@ static int nscript_u6_selftest_effects(lua_State *L)
         o += " ";
         for(int i = 0; i < 24; i++) { snprintf(t, sizeof(t), "%02x", b->sched_store.slots[i]); o += t; }
         snprintf(t, sizeof(t), " %02x %d %d", b->sched_proc.g[5], b->sched_proc.tele_budget, b->sched_proc.search_count); o += t;
+        {   // S6c: the doors / passthroughs on the map: record:word:xyz in the model, then nuvie's object frame / square
+            std::string dm, dn; U6ObjList::Mem &mm = b->model(); char q[40];
+            for(int r = 0x100; r < U6ObjList::N; r++)
+            {
+                int ty = mm.objw[r] & 0x3FF;
+                if(!mm.objw[r] || (mm.flags[r] & 0x18) || !((ty >= 0x129 && ty <= 0x12C) || ty == 0x116 || ty == 0x118)) continue;
+                snprintf(q, sizeof(q), "%03x:%04x:%06x,", r, mm.objw[r], mm.X(r) | mm.Y(r) << 10 | mm.Z(r) << 20); dm += q;
+                Obj *ob = b->record_obj(r);
+                if(ob) snprintf(q, sizeof(q), "%03x:%04x:%06x,", r, ob->obj_n | ob->frame_n << 10, ob->x | ob->y << 10 | ob->z << 20); else snprintf(q, sizeof(q), "%03x:none,", r);
+                dn += q;
+            }
+            o += " " + (dm.empty() ? std::string("-") : dm) + " " + (dn.empty() ? std::string("-") : dn);
+        }
         lua_pushstring(L, o.c_str()); return 1; }
     else if(!strcmp(op,"sched-store")) { // plan 109 schedule S1 (test only): (kind 0 index / 1 path / 2 slots, i [, v]) -> loaded, byte
         int k = luaL_checkinteger(L,2), i = luaL_checkinteger(L,3);

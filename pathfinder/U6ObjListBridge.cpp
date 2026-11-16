@@ -12190,9 +12190,25 @@ struct SchedLiveCb : public U6Schedule::Callbacks
 {
     U6Facing::Facing *face_ = 0; int bad = 0, lies = 0; std::vector<int> faced, moved;
     U6ObjList::Mem *t = 0; U6Schedule::State *st = 0; bool pass = false;
+    U6ObjListBridge *br = 0; int leader = 0; bool fail = false; std::vector<int> door_changed;
     void teleport(int) { bad++; }
     void adopt(int) { bad++; }
-    // S6b: 0x2868C's 0x1B26F on the copy (06E6 as the port sets it - 0 for a teleport)
+    // S6c: the walk step's 0x25D7F (17B2 = 1, 17B4 = the step's avoid), 0x27D71 and 0x18C09, all on the copy
+    int can_move(int a, int x, int y)
+    {
+        if(!br || !t || !st) { bad++; return 0; }
+        return br->gather_can_move(*t, a, x, y, 1, st->avoid, leader, t->move_flags, &fail, 0);
+    }
+    void door(int a, int flag)
+    {
+        if(!t) { bad++; return; }
+        U6Door::State ds; ds.m = t; ds.cz = t->level;
+        U6Door::npc_door(ds, a, flag);
+        if(ds.undefined) { bad++; return; }
+        door_changed.insert(door_changed.end(), ds.changed.begin(), ds.changed.end());
+    }
+    int map_tile(int x, int y, int z) { return br && t ? br->terrain_tile(*t, z, y, x) : 0; }
+    // S6b: 0x2868C's 0x1B26F on the copy (06E6 as the port sets it - 0 for a teleport); S6c: the walk's 06E6 = 1 step
     void relocate(int a, int x, int y, int z)
     {
         if(!pass || !t || !st) { bad++; return; }
@@ -12206,12 +12222,15 @@ int U6ObjListBridge::actor_word(Actor *a) { return u6_objw_actor(a); }
 
 bool U6ObjListBridge::sched_hourly_live() { return sched_live_run(1); }
 bool U6ObjListBridge::sched_pass_live() { return sched_live_run(0); }
+bool U6ObjListBridge::sched_outside_live(int a) { return sched_live_run(2, a); }
+bool U6ObjListBridge::sched_adopt_live(int a) { return sched_live_run(3, a); }
+bool U6ObjListBridge::sched_dispatch_live(int a) { return sched_live_run(4, a); }
 
 /* [U6 orig] plan 109 schedule S6b: what 1 = 0x2AED5 (S6a), what 0 = 0x2A3BA (teleports, path searches, adoption). The
  * pass also writes positions (projected raw with u6_place: 0x1B26F's result, the model being the authority), status,
  * movement points, combat targets / path slots, the store's path and slots and the planner's globals; an actor with a
  * multi-tile body that moves, and 0x2B5A4 (lie down), are refused before anything changes (S6b-1) */
-bool U6ObjListBridge::sched_live_run(int what)
+bool U6ObjListBridge::sched_live_run(int what, int act)
 {
     if(!sched_live_on()) return true;
     char b[200];
@@ -12264,11 +12283,52 @@ bool U6ObjListBridge::sched_live_run(int what)
     st.hour = clock->get_hour(); st.day = clock->get_day(); st.cb = &cb;
     st.f2c63 = clock->get_timer(7); st.f2c66 = clock->get_timer(10); st.f2cc2 = Game::get_game()->get_party()->is_in_combat_mode() ? 1 : 0;
     memcpy(st.g, sched_proc.g, sizeof(st.g)); st.tele_budget = sched_proc.tele_budget; st.search_count = sched_proc.search_count;
-    cb.t = trial.get(); cb.st = &st; cb.pass = what == 0;
+    cb.t = trial.get(); cb.st = &st; cb.pass = what != 1; cb.br = this;
+    { Actor *p = Game::get_game()->get_player()->get_actor(); cb.leader = p ? p->get_actor_num() : 1; }
+    st.f17a1 = 0; st.avoid = 0;
+    static const char *const names[] = { "pass", "hourly", "outside", "adopt", "dispatch" };
     U6Schedule::Walker w(st);
-    if(what == 1) w.hourly_select(); else w.schedule_pass();
-    if(cb.bad || st.uninit || st.runaway || fs.uninit || trial->uninit || trial->pred_fail || trial->hang || trial->ub_events)
-        { snprintf(b, sizeof(b), "schedule: %s undefined (%d %d %d %s)", what ? "hourly" : "pass", cb.bad, st.uninit, fs.uninit, st.why ? st.why : "-"); stop(b); return false; }
+    if((what >= 2) && (act < 2 || act >= 0xE0)) { snprintf(b, sizeof(b), "schedule: %s for actor %d", names[what], act); stop(b); return false; }
+    if(what == 1) w.hourly_select();
+    else if(what == 0) w.schedule_pass();
+    else if(what == 2)
+    {
+        // [U6 orig] 0x2AB7A's out-of-window branch (0x2ACE4..0x2AD26): 0x2868C for wt 0x83..0x86, then (the wt read
+        // again) for 0x83..0x85 2CAA[342F[a]] = 0 and wt 0x81; mpts 0 for every out-of-window candidate
+        if(wt[act] > 0x82 && wt[act] < 0x87) w.teleport(act);
+        if(wt[act] > 0x82 && wt[act] < 0x86)
+        {
+            if(p2f[act] >= 24) { snprintf(b, sizeof(b), "schedule: actor %d's path slot %d past 2CAA..2CC1", act, p2f[act]); stop(b); return false; }
+            st.slots[p2f[act]] = 0; wt[act] = 0x81;
+        }
+        mpts[act] = 0;
+    }
+    else if(what == 3) w.adopt(act);                      // 0x2AB7A: an in-window candidate with wt 0x80 (0x27FE6)
+    else
+    {
+        // [U6 orig] 0x29BDA for wt 0x81..0x86: the party pre-call 2AFF:005E (status & 0x80, !(A0AB & 4)) is not ported
+        // (refused); mpts saved after it; time stop (2C6A) or z != 2C5A: mpts 0; 0x83..0x85 -> 0x29E82 0x295ED(entry y,
+        // x, a) then 0x29FBA; no handler (0x81, 0x86): 0x29FB1 0x26CC4(5) then 0x29FBA: 0x26CC4(10) if mpts is unchanged
+        if(wt[act] < 0x81 || wt[act] > 0x86 || wt[act] == 0x82) { snprintf(b, sizeof(b), "schedule: dispatch of wt %x", wt[act]); stop(b); return false; }
+        if((status[act] & 0x80) && !(trial->flags[act] & 4)) { stop("schedule: the dispatcher's party pre-call (2AFF:005E) - not ported"); return false; }
+        int c0 = mpts[act];
+        if(clock->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) != 0 || trial->Z(act) != (trial->level & 0xF))
+            mpts[act] = 0;
+        else
+        {
+            if(wt[act] >= 0x83 && wt[act] <= 0x85)
+            {
+                uint8_t lb[3]; w.entry_loc(w.entry(act), lb);
+                int ex = (lb[0] | (lb[1] << 8)) & 0x3FF, ey = (U6Schedule::s16(lb[1] | (lb[2] << 8)) >> 2) & 0x3FF;
+                w.path_step(ey, ex, act);
+            }
+            else
+                w.sub_mpts(5, act);
+            if(mpts[act] == c0) w.sub_mpts(10, act);
+        }
+    }
+    if(cb.bad || cb.fail || st.uninit || st.runaway || fs.uninit || trial->uninit || trial->pred_fail || trial->hang || trial->ub_events)
+        { snprintf(b, sizeof(b), "schedule: %s undefined (%d %d %d %d %s)", names[what], cb.bad, (int)cb.fail, st.uninit, fs.uninit, st.why ? st.why : "-"); stop(b); return false; }
     if(cb.lies) { stop("schedule: 0x2B5A4 (lie down) in the pass - not supported yet (S6b-1)"); return false; }
     if(trial->events.size() != ev0) { stop("schedule: the list changed"); return false; }
     if(what == 1 && memcmp(trial->pos, &pp0[0], 3 * U6ObjList::N) != 0) { stop("schedule: hourly changed a position"); return false; }
@@ -12280,6 +12340,7 @@ bool U6ObjListBridge::sched_live_run(int what)
     {
         if(memcmp(trial->pos + 3 * r, &pp0[3 * r], 3) == 0) continue;
         Actor *o = r < 0x100 ? am->get_actor((uint8)r) : NULL;
+        if(r >= 0x100 && std::find(cb.door_changed.begin(), cb.door_changed.end(), r) != cb.door_changed.end() && rec_obj[r]) continue; // S6c: a passthrough 0x35482 moved
         // an empty actor slot (word 0, e.g. 189 on diag2 with wt 0x81) moves in the original as well: its record's square
         if(r < 2 || r >= 0xE0 || !o) { snprintf(b, sizeof(b), "schedule: record %d moved", r); stop(b); return false; }
         std::list<Obj *> *sl = o->get_surrounding_obj_list();
@@ -12308,7 +12369,7 @@ bool U6ObjListBridge::sched_live_run(int what)
                 body = ow && rec_obj[r] && u6ol_in_list(ow->get_surrounding_obj_list(), rec_obj[r]) && rec_obj[r]->obj_n == (trial->objw[r] & 0x3FF);
             }
             // S6b: the adoption's set_ow on a chair / instrument / plate / bed (frame only, a map object)
-            if(!body && what == 0)
+            if(!body && what != 1)
                 body = rec_obj[r] && rec_obj[r]->obj_n == (trial->objw[r] & 0x3FF) && (trial->flags[r] & 0x18) == 0 && rec_obj[r]->is_on_map();
             if(!body) { snprintf(b, sizeof(b), "schedule: record %d changed outside a faced actor's body", r); stop(b); return false; }
         }
@@ -12328,6 +12389,22 @@ bool U6ObjListBridge::sched_live_run(int what)
     {
         int r = moved_actors[k];
         am->get_actor((uint8)r)->u6_place((uint16)m->X(r), (uint16)m->Y(r), (uint8)m->Z(r));   // 0x1B26F's result
+    }
+    if(!cb.door_changed.empty())
+    {
+        // [U6 orig] S6c: 0x27D71's door frames / passthrough squares, projected as door_apply does
+        ObjManager *om = Game::get_game()->get_obj_manager();
+        txn_begin(U6OL_COMMAND);
+        for(size_t i = 0; i < cb.door_changed.size() && shadow; i++)
+        {
+            int r = cb.door_changed[i]; Obj *o = rec_obj[r];
+            if(!o) { stop("schedule: a door record has no object"); break; }
+            if(o->x != m->X(r) || o->y != m->Y(r) || o->z != m->Z(r)) om->move(o, m->X(r), m->Y(r), m->Z(r));
+            o->frame_n = m->objw[r] >> 10;
+        }
+        txn_end();
+        bind_events();
+        if(!shadow) return false;
     }
     for(int a = 2; a < 0xE0; a++)
     {
@@ -12360,7 +12437,7 @@ bool U6ObjListBridge::sched_live_run(int what)
         if(nw != m->objw[r]) { snprintf(b, sizeof(b), "schedule: record %d word %x in the model, %x in nuvie", r, m->objw[r], nw); stop(b); return false; }
     }
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST schedule %s %d day %d: %d words, faced %d, moved %d, budget %d searches %d\n", what ? "hourly" : "pass", st.hour, st.day,
+        fprintf(stderr, "U6OBJLIST schedule %s %d %d day %d: %d words, faced %d, moved %d, budget %d searches %d\n", names[what], act, st.hour, st.day,
                 (int)touched.size(), (int)cb.faced.size(), (int)moved_actors.size(), st.tele_budget, st.search_count);
     verify();
     return true;

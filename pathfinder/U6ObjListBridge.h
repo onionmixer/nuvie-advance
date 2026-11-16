@@ -95,7 +95,10 @@ public:
     static bool sched_live_on() { return getenv("U6_SCHED_LIVE") != 0; }   // S6: the original schedule machine live (test switch, default off)
     bool sched_hourly_live();                                  // S6a: 0x2AED5 at each hour (GameClock::inc_hour)
     bool sched_pass_live();                                    // S6b: 0x2A3BA
-    bool sched_live_run(int what);
+    bool sched_live_run(int what, int act = -1);
+    bool sched_outside_live(int a);                            // S6c: 0x2AB7A's out-of-window branch
+    bool sched_adopt_live(int a);                              // S6c: 0x27FE6 for an in-window wt 0x80
+    bool sched_dispatch_live(int a);                           // S6c: 0x29BDA for wt 0x81, 0x83..0x86
     struct SchedProc { uint8 g[0x13]; uint16 tele_budget, search_count; };   // ds:EBC4..EBD6, 17A5, 17A7 (process globals, BSS 0)
     SchedProc sched_proc = SchedProc();
     void sync_payload_public() { sync_payload(); }             // S6a tests
