@@ -1623,6 +1623,7 @@ bool MapWindow::u6_effect_screen(int n)
 	game->get_gui()->force_full_redraw();
 	game->get_gui()->Display();
 	if(generation != bridge->generation() || (active && !bridge->active())) return false;
+	bridge->bb_capture();   // [U6 orig] plan 109 S6e-2: what 0x1297E drew into the back buffer (9E39 [0, 0x7900))
 	game->get_screen()->update();
 	if(exchange) bridge->effect_exchange(0);
 	if(getenv("U6_OBJLIST_TRACE"))

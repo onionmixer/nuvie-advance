@@ -874,6 +874,23 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
         if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST back buffer: none (view %d tiles %d)\n", (int)!view_ds.empty(), (int)bb_tiles.ok());
         return;
     }
+    // [U6 orig] plan 109 S6e-2 (codex): the buffer is what 0x1297E last drew (MapWindow::u6_effect_screen -> bb_capture),
+    // not a drawing of today's view tables; the live planner's writes since then lie over it. Before any capture of this
+    // model: today's drawing (the load's own screen)
+    std::vector<uint8> buf, known;
+    if(bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE) { buf = bb_drawn; known = bb_drawn_known; }
+    else if(!bb_render_now(buf, known)) return;
+    for(int i = 0; i < U6BackBuffer::SIZE; i++)
+        if(known[i]) x.wset(i, buf[i]);
+    for(int i = 0; i < 0x1280; i++)
+        if(planner_known[i]) x.wset(i, planner_ws[i]);
+    bb_fill_rest(x);
+}
+
+/* plan 109 S6e-2: 0x1297E's drawing of today's view tables (the cursor / mouse rule of §268 / S6-0) */
+bool U6ObjListBridge::bb_render_now(std::vector<uint8> &buf, std::vector<uint8> &known)
+{
+    if(view_ds.empty() || !bb_load()) return false;
     // the original draws its mouse pointer into the buffer (ds:01D0) and the keyboard cursor (ds:0492 == 1): this port
     // has neither - the whole buffer stays unknown while either is over the map
     bool cur = Game::get_game()->get_map_window()->get_show_cursor();
@@ -887,14 +904,22 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
     if(over && sound_state.mouse) cur = true;
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST back buffer: cursor %d mouse %d,%d over the view %d\n", (int)Game::get_game()->get_map_window()->get_show_cursor(), mx, my, (int)over);
-    std::vector<uint8> buf(U6BackBuffer::SIZE, 0), known(U6BackBuffer::SIZE, 0);
-    if(!U6BackBuffer::render(bb_tiles, &view_ds[0], &buf[0], &known[0], cur)) return;
-    for(int i = 0; i < U6BackBuffer::SIZE; i++)
-        if(known[i]) x.wset(i, buf[i]);
-    // [U6 orig] plan 109 S6e-1: a live planner run (0x28AA7's scratch [0, 0x1280) of the 9E39 segment) after the last
-    // render (0x12CB6 renders only with 17B0 pending - codex): those bytes are the planner's, not modelled yet - unknown
-    if(planner_dirty)
-        for(int i = 0; i < 0x1280; i++) x.win_known[i] = 0;
+    buf.assign(U6BackBuffer::SIZE, 0); known.assign(U6BackBuffer::SIZE, 0);
+    return U6BackBuffer::render(bb_tiles, &view_ds[0], &buf[0], &known[0], cur);
+}
+
+/* plan 109 S6e-2: 0x1297E ran (u6_effect_screen) - the drawn buffer is kept, the planner's scratch is drawn over */
+void U6ObjListBridge::bb_capture()
+{
+    if(!shadow) return;
+    std::vector<uint8> buf, known;
+    if(!bb_render_now(buf, known)) { bb_drawn.clear(); return; }
+    bb_drawn.swap(buf); bb_drawn_known.swap(known); bb_drawn_gen = model_generation;
+    memset(planner_known, 0, sizeof(planner_known));
+}
+
+void U6ObjListBridge::bb_fill_rest(U6ObjList::Mem &x)
+{
     // [U6 orig] plan 109i-42 §269 (S7e 2b-1): [0xBBC0, 0x10000) is the driver's tile memory 581A:0 - the decompressed
     // maptiles.vga from its start (§264: equal to a dosbox capture but for the water bytes); driver 0x3F copies masked
     // spans into tiles 16..47 from 9 / 11 / 13 / 15 (drv.asm 2D2F) - tiles 8..47's data stay unknown until that is
@@ -11836,7 +11861,6 @@ uint8_t *U6ObjListBridge::view_seg(void *ctx, uint16_t para)
 bool U6ObjListBridge::effect_render(bool full)
 {
     if(!shadow || cmd_on || !txns.empty()) return false;
-    planner_dirty = false;                               // S6e-1: the back buffer is drawn again (0x18F86 / 0x1CB82)
     const unsigned gen=model_generation;
     sync_payload();
     if(!shadow || gen!=model_generation) return false;
@@ -12293,7 +12317,7 @@ bool U6ObjListBridge::sched_dispatch_live(int a) { return sched_live_run(4, a); 
  * pass also writes positions (projected raw with u6_place: 0x1B26F's result, the model being the authority), status,
  * movement points, combat targets / path slots, the store's path and slots and the planner's globals; an actor with a
  * multi-tile body that moves, and 0x2B5A4 (lie down), are refused before anything changes (S6b-1) */
-bool U6ObjListBridge::sched_live_run(int what, int act)
+bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<uint8_t> *probe_ws)
 {
     if(!sched_live_on()) return true;
     char b[200];
@@ -12327,7 +12351,7 @@ bool U6ObjListBridge::sched_live_run(int what, int act)
     std::vector<uint16> w0(trial->objw, trial->objw + U6ObjList::N);
     std::vector<uint8> pp0(trial->pos, trial->pos + 3 * U6ObjList::N);
     size_t ev0 = trial->events.size();
-    std::vector<uint8_t> sched(0x10000, 0), ws(0x10000, 0xA5);   // S6e-1: a fill the planner (which reads only what it
+    std::vector<uint8_t> sched(0x10000, 0), ws(0x10000, (uint8_t)fill);   // S6e-1/2: a fill the planner (which reads only what it
     std::copy(sb.begin(), sb.end(), sched.begin());              // wrote, codex) leaves where it did not write
     uint8_t ds1a2[0x108]; sched_ds1a2(ds1a2);
     uint16_t f17a3 = 0; uint8_t f033c = 0;
@@ -12460,7 +12484,18 @@ bool U6ObjListBridge::sched_live_run(int what, int act)
         if(mf[i] != mf0[i] && (!am->get_actor((uint8)i) || am->get_actor((uint8)i)->get_obj_n() == 0))
             { stop("schedule: movement flags of an empty actor slot"); return false; }
     // commit (codex: the port and the facing write the separate status array - into the model's astat first)
-    for(int i = 0; i < 0x1280; i++) if(ws[i] != 0xA5) { planner_dirty = true; break; }   // S6e-1
+    // S6e-2: the planner's writes - the same run again with another fill (nothing committed): written bytes agree (codex:
+    // unwritten reads never change a committed result), unwritten ones keep the two fills
+    bool wrote = false;
+    for(int i = 0; i < 0x1280 && !wrote; i++) wrote = ws[i] != fill;
+    std::vector<uint8_t> ws2;
+    if(probe_ws) { probe_ws->assign(ws.begin(), ws.begin() + 0x1280); return true; }
+    if(wrote)
+    {
+        if(!sched_live_run(what, act, 0x5A, &ws2) || ws2.size() != 0x1280) { stop("schedule: the planner probe differs"); return false; }
+        for(int i = 0; i < 0x1280; i++)
+            if(ws[i] == ws2[i]) { planner_ws[i] = ws[i]; planner_known[i] = 1; }
+    }
     memcpy(trial->astat, status, 0x100);
     *m = *trial;
     m->move_flags = 0;

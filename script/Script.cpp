@@ -4971,6 +4971,11 @@ static int nscript_u6_selftest_effects(lua_State *L)
             }
             o += " " + (dm.empty() ? std::string("-") : dm) + " " + (dn.empty() ? std::string("-") : dn);
         }
+        {   // S6e-2: the planner overlay - known mask then bytes (unknown as "..")
+            std::string pw;
+            for(int i = 0; i < 0x1280; i++) { if(b->planner_known[i]) { snprintf(t, sizeof(t), "%02x", b->planner_ws[i]); pw += t; } else pw += ".."; }
+            o += " " + pw;
+        }
         lua_pushstring(L, o.c_str()); return 1; }
     else if(!strcmp(op,"sched-store")) { // plan 109 schedule S1 (test only): (kind 0 index / 1 path / 2 slots, i [, v]) -> loaded, byte
         int k = luaL_checkinteger(L,2), i = luaL_checkinteger(L,3);
