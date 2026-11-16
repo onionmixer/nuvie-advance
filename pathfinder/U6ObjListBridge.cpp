@@ -2089,9 +2089,16 @@ void U6ObjListBridge::sched_save(NuvieIO *ol)
 struct SchedDryCb : public U6Schedule::Callbacks
 {
     std::vector<std::pair<int, int> > faces; std::vector<int> lies; int relocs = 0, others = 0;
+    U6ObjList::Mem *t = 0; U6Schedule::State *st = 0;     // S2b: relocations go to the copy (0x1B26F, 06E6 as the pass sets it)
+    std::string rlog;
     void teleport(int) { others++; }
     void adopt(int) { others++; }
-    void relocate(int, int, int, int) { relocs++; }
+    void relocate(int a, int x, int y, int z)
+    {
+        relocs++;
+        char b[64]; snprintf(b, sizeof(b), " %d:%d,%d,%d/%d", a, x, y, z, st ? st->no_damage : -1); rlog += b;
+        if(t && st) { t->dat06e6 = st->no_damage; t->relocate(a, z & 0xFFFF, y & 0xFFFF, x & 0xFFFF); }
+    }
     void face(int a, int dir) { faces.push_back(std::make_pair(a, dir)); }
     void lie_down(int a) { lies.push_back(a); }
 };
@@ -2100,7 +2107,7 @@ struct SchedDryCb : public U6Schedule::Callbacks
  * tables live in the 9E39 segment's heap: 8C28 = 53EE:0000 (0x7900 above 9E39), 3544 / 9491 at +0x84B8 / +0x86B8
  * (dosbox DS capture) - an entry read past the 0xBB8 schedule buffer would read those arrays / the heap beyond; such
  * an actor is reported (not modelled here) */
-bool U6ObjListBridge::sched_dry_hourly(int hour, int day, bool file_wt, std::string &out, int mut_a, int mut_ow)
+bool U6ObjListBridge::sched_dry_hourly(int hour, int day, bool file_wt, std::string &out, int mut_a, int mut_ow, int what)
 {
     char b[256];
     out.clear();
@@ -2142,11 +2149,13 @@ bool U6ObjListBridge::sched_dry_hourly(int hour, int day, bool file_wt, std::str
         int s0 = (sint16)(bb_sched[2 * a] | bb_sched[2 * a + 1] << 8), s1 = (sint16)(bb_sched[2 * a + 2] | bb_sched[2 * a + 3] << 8) - 1;
         if(s1 >= s0 && (s0 < 0 || 5 * s1 + 1 >= 0xBB8)) past++;
     }
-    uint8_t wt0[0x100], ix0[0x100]; uint16_t ow0[0x100];
-    memcpy(wt0, wt, 0x100); memcpy(ix0, index, 0x100);
+    uint8_t wt0[0x100], ix0[0x100], st0[0x100]; uint16_t ow0[0x100];
+    memcpy(wt0, wt, 0x100); memcpy(ix0, index, 0x100); memcpy(st0, status, 0x100);
     for(int a = 0; a < 0x100; a++) ow0[a] = t->objw[a];
+    cb.t = t.get(); cb.st = &st;
     U6Schedule::Walker w(st);
-    w.hourly_select();
+    if(what == 1 || what == 2) w.hourly_select();
+    if(what == 0 || what == 2) w.schedule_pass();   // S2b: 0x2A3BA (teleports, path searches)
     std::string ix, w2, ow;
     for(int a = 2; a < 0xE0; a++)
     {
@@ -2165,11 +2174,27 @@ bool U6ObjListBridge::sched_dry_hourly(int hour, int day, bool file_wt, std::str
     std::string iw, is, io, ib, ii, fo;
     for(int a = 2; a < 0xE0; a++)
     {
-        snprintf(b, sizeof(b), "%02x", wt0[a]); iw += b; snprintf(b, sizeof(b), "%02x", status[a]); is += b;
+        snprintf(b, sizeof(b), "%02x", wt0[a]); iw += b; snprintf(b, sizeof(b), "%02x", st0[a]); is += b;
         snprintf(b, sizeof(b), "%04x", ow0[a]); io += b; snprintf(b, sizeof(b), "%02x%02x", bo[2 * a], bo[2 * a + 1]); ib += b;
         snprintf(b, sizeof(b), "%02x", ix0[a]); ii += b; snprintf(b, sizeof(b), "%04x", t->objw[a]); fo += b;
     }
     out += "IN_WT " + iw + "\nIN_ST " + is + "\nIN_OW " + io + "\nIN_BO " + ib + "\nIN_IX " + ii + "\nFIN_OW " + fo + "\n";
+    // S2b: positions, path commands, slots, planner globals, budgets, the scratch [0, 0x1280), relocations
+    std::string ps, ph, sl, gg, wsx;
+    for(int a = 2; a < 0xE0; a++) { snprintf(b, sizeof(b), "%02x%02x%02x", t->pos[3 * a], t->pos[3 * a + 1], t->pos[3 * a + 2]); ps += b; }
+    for(int i = 0; i < 0x100; i++) { snprintf(b, sizeof(b), "%02x", path[i]); ph += b; }
+    for(int i = 0; i < 24; i++) { snprintf(b, sizeof(b), "%02x", st.slots[i]); sl += b; }
+    for(int i = 0; i < 0x13; i++) { snprintf(b, sizeof(b), "%02x", st.g[i]); gg += b; }
+    for(int i = 0; i < 0x1280; i++) { snprintf(b, sizeof(b), "%02x", ws[i]); wsx += b; }
+    snprintf(b, sizeof(b), "BUD %d %d runaway %d why %s\n", st.tele_budget, st.search_count, st.runaway, st.why ? st.why : "-");
+    out += "POS " + ps + "\nPATH " + ph + "\nSLOTS " + sl + "\nG " + gg + "\n" + b + "RELOC" + cb.rlog + "\nWS " + wsx + "\n";
+    std::string wn, lz, fs;
+    for(int a = 2; a < 0xE0; a++) { snprintf(b, sizeof(b), "%02x", status[a]); fs += b; }
+    out += "FIN_ST " + fs + "\n";
+    for(int i = 0; i < 1600; i++) { snprintf(b, sizeof(b), "%02x", t->terrain.tiles[i]); wn += b; }
+    for(size_t i = 0; i < cb.lies.size(); i++) { snprintf(b, sizeof(b), " %d", cb.lies[i]); lz += b; }
+    snprintf(b, sizeof(b), "IN_CTR %d %d %d\n", (sint16)st.cx, (sint16)st.cy, (sint16)st.cz);
+    out += "IN_WIN " + wn + "\n" + b + "LIES" + lz + "\n";
     return true;
 }
 
