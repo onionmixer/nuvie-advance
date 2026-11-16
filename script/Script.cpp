@@ -4832,6 +4832,10 @@ static int nscript_u6_selftest_effects(lua_State *L)
             if(ac->get_level() != seg[0x8BB8 + a]) d[3]++; }
         if(amg->get_actor(0) && amg->get_actor(0)->get_worktype() != seg[0x84B8]) d[4]++;
         for(int i = 0; i < 5; i++) lua_pushinteger(L, d[i]); return 5; }
+    else if(!strcmp(op,"sched-hourly")) { // plan 109 schedule S2a (test only): (hour, day, file_wt) -> ok, text
+        std::string o; bool ok = b->sched_dry_hourly(luaL_checkinteger(L,2), luaL_checkinteger(L,3), lua_toboolean(L,4) != 0, o,
+                                                     lua_gettop(L) >= 5 ? luaL_checkinteger(L,5) : -1, lua_gettop(L) >= 6 ? luaL_checkinteger(L,6) : 0);
+        lua_pushboolean(L, ok); lua_pushstring(L, o.c_str()); return 2; }
     else if(!strcmp(op,"sched-store")) { // plan 109 schedule S1 (test only): (kind 0 index / 1 path / 2 slots, i [, v]) -> loaded, byte
         int k = luaL_checkinteger(L,2), i = luaL_checkinteger(L,3);
         U6ObjListBridge::SchedStore &st = b->sched_store;

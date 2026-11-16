@@ -86,10 +86,12 @@ public:
     // [U6 orig] plan 109 schedule S1: the original schedule machine's saved state, owned here independently of the
     // shadow model - far 9491 (entry index, OBJLIST 0x10F1), far 8C42 (path commands, 0x1AF1), ds:2CAA..2CC1 (the
     // 8 path slots' actor / command / step, 0x1C51); 14A6A / 14EDF move 0x100 / 0x100 and (in 2C4A..2CCB) 24 bytes
-    struct SchedStore { uint8 index[0x100], path[0x100], slots[24]; bool loaded; };
+    struct SchedStore { uint8 index[0x100], path[0x100], slots[24]; uint8 wt_file[0x100]; bool loaded; }; // wt_file: OBJLIST 0x11F1 as loaded (S2 tests)
     SchedStore sched_store = SchedStore();
     void sched_load(NuvieIO *objlist);
     void sched_save(NuvieIO *objlist);
+    // plan 109 schedule S2a: the port's 0x2AED5 on copies (nothing of the game changes) - false + why when refused
+    bool sched_dry_hourly(int hour, int day, bool file_wt, std::string &out, int mut_a = -1, int mut_ow = 0);
     void actor_word_written(Actor *a); // explicit original word write, including record 0 / a restored zero word
     void actor_hit_result(Actor *a, bool wrote_word, int pending);
     void status_sync(Actor *a);       // plan 109i-42 §45: nuvie's status byte into the model (a conversation JOIN / LEAVE)

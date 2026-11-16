@@ -19,6 +19,7 @@
 #include "U6PlayerCost.h"
 #include "U6TerrainProjection.h"
 #include "U6Facing.h"
+#include "U6Schedule.h"
 #include "U6Idle.h"
 #include "U6Actor.h"
 #include "ObjManager.h"
@@ -2069,6 +2070,7 @@ void U6ObjListBridge::sched_load(NuvieIO *ol)
     ol->seek(0x10F1); for(int i = 0; i < 0x100; i++) sched_store.index[i] = ol->read1();
     ol->seek(0x1AF1); for(int i = 0; i < 0x100; i++) sched_store.path[i] = ol->read1();
     ol->seek(0x1C51); for(int i = 0; i < 24; i++) sched_store.slots[i] = ol->read1();
+    ol->seek(0x11F1); for(int i = 0; i < 0x100; i++) sched_store.wt_file[i] = ol->read1();
     ol->seek(saved);
     sched_store.loaded = true;
 }
@@ -2081,6 +2083,94 @@ void U6ObjListBridge::sched_save(NuvieIO *ol)
     ol->seek(0x1AF1); for(int i = 0; i < 0x100; i++) ol->write1(sched_store.path[i]);
     ol->seek(0x1C51); for(int i = 0; i < 24; i++) ol->write1(sched_store.slots[i]);
     ol->seek(saved);
+}
+
+/* plan 109 schedule S2a: the callbacks of a dry run - recorded, nothing applied (0x2AED5 reaches face only) */
+struct SchedDryCb : public U6Schedule::Callbacks
+{
+    std::vector<std::pair<int, int> > faces; std::vector<int> lies; int relocs = 0, others = 0;
+    void teleport(int) { others++; }
+    void adopt(int) { others++; }
+    void relocate(int, int, int, int) { relocs++; }
+    void face(int a, int dir) { faces.push_back(std::make_pair(a, dir)); }
+    void lie_down(int a) { lies.push_back(a); }
+};
+
+/* plan 109 schedule S2a: 0x2AED5 (hourly selection) of the port on copies of the moment's state. The original's far
+ * tables live in the 9E39 segment's heap: 8C28 = 53EE:0000 (0x7900 above 9E39), 3544 / 9491 at +0x84B8 / +0x86B8
+ * (dosbox DS capture) - an entry read past the 0xBB8 schedule buffer would read those arrays / the heap beyond; such
+ * an actor is reported (not modelled here) */
+bool U6ObjListBridge::sched_dry_hourly(int hour, int day, bool file_wt, std::string &out, int mut_a, int mut_ow)
+{
+    char b[256];
+    out.clear();
+    if(!shadow || !m) { out = "refused: no shadow model"; return false; }
+    if(!sched_store.loaded) { out = "refused: no schedule store"; return false; }
+    std::vector<uint8> sb;
+    if(!bb_schedule(sb) || bb_sched.size() < 0x202) { out = "refused: no schedule file"; return false; }
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
+    uint8_t wt[0x100], status[0x100], mpts[0x100], index[0x100], mf[0x100], bo[0x200], p2f[0x100], path[0x100];
+    for(int a = 0; a < 0x100; a++)
+    {
+        Actor *ac = am->get_actor((uint8)a);
+        wt[a] = file_wt ? sched_store.wt_file[a] : (ac ? ac->get_worktype() : 0);
+        status[a] = t->astat[a];
+        mpts[a] = ac ? (uint8_t)ac->get_moves_left() : 0;
+        mf[a] = ac ? ac->get_movement_flags() : 0;
+        bo[2 * a] = ac ? ac->get_u6_saved_word() & 0xFF : 0; bo[2 * a + 1] = ac ? ac->get_u6_saved_word() >> 8 : 0;
+        p2f[a] = ac ? ac->get_combat_target() : 0;
+    }
+    memcpy(index, sched_store.index, 0x100); memcpy(path, sched_store.path, 0x100);
+    if(mut_a >= 0 && mut_a < 0x100) t->objw[mut_a] = mut_ow & 0xFFFF;   // test only: one word changed on the copy
+    t->move_flags = mf; t->tile_damage = 0; t->tile_damage_ctx = 0; t->reloc_log = 0; t->win_fill = 0; t->win_fill_ctx = 0;
+    std::vector<uint8_t> sched(0x10000, 0), ws(0x10000, 0);
+    std::copy(sb.begin(), sb.end(), sched.begin());
+    uint8_t ds1a2[0x108]; memset(ds1a2, 0, sizeof(ds1a2));
+    SchedDryCb cb;
+    U6Schedule::State st; memset(&st, 0, sizeof(st));
+    st.ol = t.get(); st.tf1 = &tf[0]; st.tf2 = &tf[0x800]; st.base = &basetile[0]; st.window = t->terrain.tiles;
+    st.wt = wt; st.p2f = p2f; st.path = path; memcpy(st.slots, sched_store.slots, 24);
+    st.cx = t->ctr_x; st.cy = t->ctr_y; st.cz = t->level; st.no_damage = t->dat06e6;
+    st.ws = &ws[0]; st.ws_off = 0; st.status = status; st.mpts = mpts; st.index = index; st.move_flags = mf; st.base_obj = bo;
+    st.b421 = &bb_sched[0]; st.sched = &sched[0]; st.sched_off = 0; st.ds1a2 = ds1a2;
+    st.hour = hour & 0xFF; st.day = day & 0xFF; st.cb = &cb;
+    // the entries the selection reads: [5 * B421[a], 5 * B421[a + 1]) for the eligible actors - all inside the buffer?
+    int past = 0;
+    for(int a = 2; a < 0xE0; a++)
+    {
+        int s0 = (sint16)(bb_sched[2 * a] | bb_sched[2 * a + 1] << 8), s1 = (sint16)(bb_sched[2 * a + 2] | bb_sched[2 * a + 3] << 8) - 1;
+        if(s1 >= s0 && (s0 < 0 || 5 * s1 + 1 >= 0xBB8)) past++;
+    }
+    uint8_t wt0[0x100], ix0[0x100]; uint16_t ow0[0x100];
+    memcpy(wt0, wt, 0x100); memcpy(ix0, index, 0x100);
+    for(int a = 0; a < 0x100; a++) ow0[a] = t->objw[a];
+    U6Schedule::Walker w(st);
+    w.hourly_select();
+    std::string ix, w2, ow;
+    for(int a = 2; a < 0xE0; a++)
+    {
+        snprintf(b, sizeof(b), "%02x", index[a]); ix += b;
+        snprintf(b, sizeof(b), "%02x", wt[a]); w2 += b;
+        if(t->objw[a] != ow0[a]) { snprintf(b, sizeof(b), " %d:%04x>%04x", a, ow0[a], t->objw[a]); ow += b; }
+    }
+    std::string fc;
+    for(size_t i = 0; i < cb.faces.size(); i++) { snprintf(b, sizeof(b), " %d:%d", cb.faces[i].first, cb.faces[i].second); fc += b; }
+    int dw = 0, di = 0;
+    for(int a = 2; a < 0xE0; a++) { if(wt[a] != wt0[a]) dw++; if(index[a] != ix0[a]) di++; }
+    snprintf(b, sizeof(b), "hour %d day %d file_wt %d uninit %d past %d changed wt %d index %d faces %d lies %d relocs %d others %d\n",
+             hour, day, file_wt ? 1 : 0, st.uninit, past, dw, di, (int)cb.faces.size(), (int)cb.lies.size(), cb.relocs, cb.others);
+    out = b; out += "INDEX " + ix + "\nWT " + w2 + "\nOBJW" + ow + "\nFACE" + fc + "\n";
+    // the inputs (actors 2..0xDF) and the final words, whole
+    std::string iw, is, io, ib, ii, fo;
+    for(int a = 2; a < 0xE0; a++)
+    {
+        snprintf(b, sizeof(b), "%02x", wt0[a]); iw += b; snprintf(b, sizeof(b), "%02x", status[a]); is += b;
+        snprintf(b, sizeof(b), "%04x", ow0[a]); io += b; snprintf(b, sizeof(b), "%02x%02x", bo[2 * a], bo[2 * a + 1]); ib += b;
+        snprintf(b, sizeof(b), "%02x", ix0[a]); ii += b; snprintf(b, sizeof(b), "%04x", t->objw[a]); fo += b;
+    }
+    out += "IN_WT " + iw + "\nIN_ST " + is + "\nIN_OW " + io + "\nIN_BO " + ib + "\nIN_IX " + ii + "\nFIN_OW " + fo + "\n";
+    return true;
 }
 
 void U6ObjListBridge::write_save_centre(NuvieIO *out)
