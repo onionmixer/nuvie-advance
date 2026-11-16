@@ -1126,10 +1126,34 @@ void Actor::u6_delete_gold(Obj *o)
 uint16 Actor::u6_subtract_gold(uint16 need, U6LList *scope)
 {
  U6LList *root = scope ? scope : get_inventory_list();
- // [U6 orig] plan 109i-42 §261: an irregular chain (S7e) - 0x1B8B8's run is not nuvie's list: typed stop, then nuvie's
- // own subtraction (the callers credit the destination first: refusing here would duplicate the gold)
- if(U6ObjListBridge::get()->fn_scope_irregular(this, root))
-    U6ObjListBridge::get()->stop("fn view: a subtraction on an irregular chain (S7e, step C3)");
+ // [U6 orig] plan 109i-42 §262: an irregular chain (S7e) - 0x1B8B8 on a copy of the model says which records go and
+ // which keeps the rest; nuvie applies that with the same calls as below (the command's check then sees the same).
+ // Anything else (a spill) is a typed stop and nuvie's own subtraction (refusing would duplicate a credited gold)
+ U6ObjListBridge *fb = U6ObjListBridge::get();
+ if(fb->fn_scope_irregular(this, root))
+   {
+    std::vector<int> gone; int part = -1, part_qty = 0;
+    if(fb->fn_subtract_trial(need, OBJ_U6_GOLD, fb->fn_scope_record(this, root), gone, part, part_qty))
+      {
+       std::vector<Obj *> objs; Obj *po = part >= 0 ? fb->record_obj(part) : NULL;
+       bool bound = part < 0 || po != NULL;
+       for(size_t i = 0; i < gone.size() && bound; i++) { Obj *o = fb->record_obj(gone[i]); bound = o != NULL && !o->container; objs.push_back(o); }
+       if(bound)
+         {
+          uint16 left = need;
+          for(size_t i = 0; i < objs.size(); i++) { left = (uint16)(left - obj_manager->u6_units(objs[i])); u6_delete_gold(objs[i]); }
+          if(po)
+            {
+             U6ObjListBridge::get()->hook_inv_remove(this, po);
+             po->qty = (uint16)part_qty;
+             po->quality = (uint8)(po->qty >> 8);
+             return 0;
+            }
+          return left;
+         }
+      }
+    fb->stop("fn view: a subtraction on an irregular chain (S7e, step C3)");
+   }
  Obj *next = root->start() ? (Obj *)root->start()->data : NULL;
  while(next != NULL)
    {

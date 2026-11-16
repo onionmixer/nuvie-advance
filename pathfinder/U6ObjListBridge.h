@@ -597,6 +597,11 @@ public:
     // (0x21B03); false: p is regular, nuvie's own lists are the original's
     bool fn_desc_run(int p, bool from_first, std::vector<Obj *> &run);
     bool fn_scope_irregular(Actor *a, U6LList *scope);   // §261: the actor's inventory or an irregular parent's list
+    int fn_scope_record(Actor *a, U6LList *scope);       // §262: that scope's record (-1 none)
+    // [U6 orig] plan 109i-42 §262 (S7e step C3): 0x1B8B8(qword, t, par) on a copy of the model - the records it deletes (in
+    // its order) and the one it leaves with a new quantity (-1 none, then its qty word); false: anything else changed (a
+    // spill, an undefined read) - the caller stops
+    bool fn_subtract_trial(int qword, int t, int par, std::vector<int> &deleted, int &partial, int &partial_qty);
 private:
     bool fn_orphans = false;             // fn_hidden is not empty: verify() re-scans
 public:

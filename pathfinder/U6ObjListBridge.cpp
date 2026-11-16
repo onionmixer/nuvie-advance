@@ -769,6 +769,56 @@ bool U6ObjListBridge::fn_scope_irregular(Actor *a, U6LList *scope)
     return false;
 }
 
+int U6ObjListBridge::fn_scope_record(Actor *a, U6LList *scope)
+{
+    if(a && (scope == NULL || scope == a->get_inventory_list()))
+        return a->get_actor_num();
+    for(size_t i = 0; i < fn_irregular.size(); i++)
+        if(fn_irregular[i] >= 0x100 && rec_obj[fn_irregular[i]] && rec_obj[fn_irregular[i]]->container == scope)
+            return fn_irregular[i];
+    return -1;
+}
+
+bool U6ObjListBridge::fn_subtract_trial(int qword, int t, int par, std::vector<int> &deleted, int &partial, int &partial_qty)
+{
+    deleted.clear(); partial = -1; partial_qty = 0;
+    if(!shadow || par < 0 || par >= U6ObjList::N)
+        return false;
+    U6ObjList::Mem *x = new U6ObjList::Mem(*m);
+    x->reloc_log = NULL; x->move_flags = NULL; x->tile_damage = NULL; x->tile_damage_ctx = NULL;   // shared pointers off
+    const size_t ev0 = x->events.size();
+    const int c0 = x->uninit, h0 = x->hang, p0 = x->pred_fail, u0 = x->ub_events;
+    x->subtract(qword & 0xFFFF, t, par);
+    bool ok = x->uninit == c0 && x->hang == h0 && x->pred_fail == p0 && x->ub_events == u0;
+    for(size_t e = ev0; ok && e < x->events.size(); e++)
+    {
+        const U6ObjList::Event &ev = x->events[e];
+        if(ev.kind == 'D' && !ev.recs.empty()) deleted.push_back(ev.recs[0]);
+        else ok = false;                                            // only deletions may happen
+    }
+    for(int r = 0; ok && r < U6ObjList::N; r++)
+    {
+        const bool del = std::find(deleted.begin(), deleted.end(), r) != deleted.end();
+        if(del)
+        {
+            if(m->objw[r] == 0 || x->objw[r] != 0 || r < 0x100) ok = false;
+            continue;
+        }
+        if(x->objw[r] != m->objw[r] || x->flags[r] != m->flags[r] || memcmp(&x->pos[3 * r], &m->pos[3 * r], 3) != 0)
+            { ok = false; break; }                                  // a spill or another structural change
+        if(x->qty[r] != m->qty[r])
+        {
+            if(partial >= 0) { ok = false; break; }
+            partial = r; partial_qty = x->qty[r] & 0xFFFF;
+        }
+    }
+    delete x;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST fn subtract trial: par %d type %x word %x -> %d deleted, partial %d (%x) %s\n", par, t, qword & 0xFFFF,
+                (int)deleted.size(), partial, partial_qty, ok ? "ok" : "refused");
+    return ok;
+}
+
 /* [U6 orig] plan 109i-42 §257 (S7e step A): every bound record in state 8 / 0x10 / 0x18 whose parent's first child 0x19D00
  * (19D00:9-12: nxt[p] contained with parent p) and next child 0x19D59 (19D59:14-22: the contained run after it, parent p;
  * ds:0656 0 here, as the inventory view 0x1DF45 walks) never reach it. Detection only: nuvie's objects stay. */
