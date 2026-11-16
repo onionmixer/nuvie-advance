@@ -921,6 +921,11 @@ bool Event::perform_talk(Actor *actor) {
   if (game->get_game_type() != NUVIE_GAME_U6) {
     return game->get_script()->call_talk_to_actor(actor);
   }
+  // [U6 orig] plan 109i-42 §274: 0x1EA97 stops the song (0x1EBC1) before 20AD3's refusals and runs 09A8 (0x1EBD5) after
+  // them; Converse::start does both itself when it is reached
+  U6ObjListBridge *u6b = U6ObjListBridge::get()->active() ? U6ObjListBridge::get() : NULL;
+  if (u6b) u6b->song_request(0);
+  struct SongAfter { U6ObjListBridge *b; bool on; ~SongAfter() { if (b && on) b->music_select(); } } song_after = { u6b, true };
 
   if (actor->is_in_vehicle()) {
     scroll->display_string("Not in vehicle.\n");
@@ -958,6 +963,7 @@ bool Event::perform_talk(Actor *actor) {
     // [U6 orig] 0x20AD3: past the "No response" test the selected party member turns to the cursor pixel before the
     // [U6 orig] script is loaded; the other actor is not turned (plan 102b; nuvie turned both towards each other)
     u6_face_cursor();
+    song_after.on = false;                     // Converse::start does its own stop and 09A8 (§272)
     if (game->get_converse()->start(actor))    // load and begin npc script
     {
       // try to use real name
@@ -3872,9 +3878,11 @@ bool Event::alt_code_teleport(const char *location_string) {
 
   if ((x == 0 && y == 0) || z > 5)
     return false;
-  if (game->get_game_type() == NUVIE_GAME_U6)
+  if (game->get_game_type() == NUVIE_GAME_U6) {
     player->u6_teleport(x, y, z); // [U6 orig] the coordinate cheat 0x1458F: 0x18668(0) (plan 109i-42-1)
-  else
+    if (U6ObjListBridge::get()->active() && !player->u6_aboard())
+      U6ObjListBridge::get()->music_select(); // [U6 orig] plan 109i-42 §274: then 09A8 (0x14594)
+  } else
     player->move(x, y, z, true);
 
   // This is a bit of a hack but we would like to update the music when teleporting.
@@ -5098,6 +5106,15 @@ bool Event::u6_release_rest_gather(const void *owner, bool cancel) {
   return true;
 }
 
+/* [U6 orig] plan 109i-42 §274: the Rest command's 09A8 (0x142F8) once, at whichever way the rest ends */
+void Event::u6_rest_song_end() {
+  if (!u6_rest_song)
+    return;
+  u6_rest_song = false;
+  if (U6ObjListBridge::get()->active())
+    U6ObjListBridge::get()->music_select();
+}
+
 bool Event::rest() {
   if (rest_time != 0) // already got time & started the campfire; time to Rest
   {
@@ -5105,6 +5122,11 @@ bool Event::rest() {
     // exiting Wait mode
     player->get_party()->rest_sleep(rest_time, rest_guard - 1);
     return true;
+  }
+  // [U6 orig] plan 109i-42 §274: Rest 0x142D8 - not aboard: 091A(8) (0x142E5) before 3A1DD, 09A8 (0x142F8) after it
+  if (game_type_u6() && U6ObjListBridge::get()->active() && !player->u6_aboard()) {
+    U6ObjListBridge::get()->song_request(8);
+    u6_rest_song = true;
   }
   scroll->display_string("Rest");
 
@@ -5441,12 +5463,18 @@ void Event::doAction() {
       lookAtCursor();
     }
   } else if (mode == TALK_MODE) {
+    // [U6 orig] plan 109i-42 §274: the Talk command 0x142A1 runs 1EBEC then 09A8 (0x142B4) whatever happened
+    u6_talk_cmd = game_type_u6() && U6ObjListBridge::get()->active();
     if (input.type == EVENTINPUT_OBJECT)
       talk(input.obj);
     else if (input.type == EVENTINPUT_MAPCOORD && input.actor && input.actor->is_visible())
       talk(input.actor);
     else
       talk_cursor();
+    if (u6_talk_cmd && !game->get_converse()->running()) {
+      u6_talk_cmd = false;
+      U6ObjListBridge::get()->music_select();
+    }
     endAction();
   } else if (mode == USE_MODE) {
 
@@ -6156,6 +6184,7 @@ void Event::endAction(bool prompt) {
   } else if (mode == REST_MODE) {
     rest_time = rest_guard = 0;
     scroll->set_using_target_cursor(false);
+    u6_rest_song_end();
   }
   if (cursor_mode || mode == EQUIP_MODE) {
     cursor_mode = false;

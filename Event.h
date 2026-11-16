@@ -442,7 +442,10 @@ friend class Magic; // FIXME
  void u6_note_inventory_root(); // §220m: call when the shown inventory changes
  bool u6_empty_inventory_pick(); // [U6 orig] §220n: an empty grid / doll slot picked in a command prompt (B6B3 -1); true if handled
  int u6_pick_x = 0, u6_pick_y = 0; // [U6 orig] plan 109i-42 §220o: ds:B6AF / B6B1, the last picked square (BSS 0 at start; -1 after a Cast's choice)
- bool u6_cast_icon = false; // §220o: the current Cast came from the command-bar icon (ds:0492 left as it was, not 3)
+ bool u6_cast_icon = false;
+ bool u6_talk_cmd = false; // [U6 orig] plan 109i-42 §274: a Talk command's 0x142B4 09A8 still due
+ bool u6_rest_song = false; // §274: the Rest command's 0x142F8 09A8 still due
+ void u6_rest_song_end(); // §220o: the current Cast came from the command-bar icon (ds:0492 left as it was, not 3)
  void u6_set_pick(int x, int y) { if(game_type_u6()) { u6_pick_x = x; u6_pick_y = y; } }
  // [U6 orig] plan 109i-42 §244 (S14 step 1): ds:B6B3, the last picked record (BSS 0 at start: entry 0x10000 zeroes
  // DS:322E..EDF9). Mirrored at 0x15747's map picks; the other writers are later steps. Nothing reads it yet

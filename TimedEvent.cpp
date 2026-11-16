@@ -1118,7 +1118,12 @@ TimedRest::~TimedRest()
     u6_release_input();
     if(u6_campfire_token) game->get_egg_manager()->unwatch_object(campfire, u6_campfire_token);
     if(!lost)
+    {
+        game->get_event()->u6_rest_song_end(); // [U6 orig] plan 109i-42 §274: 0x142F8
         game->get_event()->endAction(true); // exit Rest mode
+    }
+    else
+        game->get_event()->u6_rest_song = false;   // the world was replaced: its load did its own 09A8
     game->get_event()->u6_release_rest_timer(this);
 }
 
@@ -1356,6 +1361,7 @@ void TimedRest::u6_end()
     if(!u6_owned())
         return;
     u6_release_input();
+    game->get_event()->u6_rest_song_end(); // [U6 orig] plan 109i-42 §274: 0x142F8
     game->get_event()->endAction(true); // exit Rest mode
 }
 

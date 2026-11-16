@@ -3044,6 +3044,8 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  player->set_actor(ship_actor);
  party->set_in_vehicle(true);
  U6ObjListBridge::get()->vehicle_board_end();
+ // [U6 orig] plan 109i-42 §274: 0x2722E ends with 09A8 (0x274A8: the selected record now the vehicle - hornpipe for a ship)
+ if(U6ObjListBridge::get()->active()) U6ObjListBridge::get()->music_select();
  return(true);
 }
 
@@ -3200,6 +3202,7 @@ void U6UseCode::u6_vehicle_leave(Actor *vehicle)
    obj->frame_n = 0;
  }
  bridge->vehicle_leave_end(obj);
+ if(bridge->active()) bridge->music_select(); // [U6 orig] plan 109i-42 §274: 0x274B5 ends with 09A8 (0x275AD)
 }
 
 /* [U6 orig] find_land 0x34854 (FUN_2f69_51c4): can the Avatar (roster slot 0) step off the vehicle?
@@ -3352,6 +3355,8 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
  }
 
  bridge->vehicle_sequence_end(old_vehicle);
+ // [U6 orig] plan 109i-42 §274: a switch is 274B5(1) (its 09A8 with the member on foot) then 2722E (its 09A8)
+ if(bridge->active()) { bridge->music_select(true); bridge->music_select(); }
  return true;
 }
 
@@ -3400,6 +3405,8 @@ bool U6UseCode::u6_vehicle_exit_to_skiff()
  vehicle->show();
  delete_obj(skiff);
  bridge->vehicle_sequence_end(ship);
+ // [U6 orig] plan 109i-42 §274: leaving to a skiff is 274B5(0) with 2722E(skiff) inside - two 09A8 (both aboard)
+ if(bridge->active()) { bridge->music_select(); bridge->music_select(); }
  return true;
 }
 
@@ -3584,6 +3591,8 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
  player->set_actor(balloon_actor);
  party->set_in_vehicle(true);
  U6ObjListBridge::get()->vehicle_board_end();
+ // [U6 orig] plan 109i-42 §274: 0x2722E ends with 09A8 (0x274A8: the selected record now the vehicle - hornpipe for a ship)
+ if(U6ObjListBridge::get()->active()) U6ObjListBridge::get()->music_select();
  return(true);
 }
 
@@ -4302,6 +4311,7 @@ bool U6UseCode::u6_step_handler(Actor *selected)
        if(!done)
          return bridge->tele_started;
        // 0x3773A(8): the song stones.m (nuvie restarts it even when it is playing)
+       bridge->song_request(8); // [U6 orig] plan 109i-42 §274: 0x27658 - 28C0 and the shared buffer
        game->get_sound_manager()->musicPlay("stones.m", 0);
        // 0x13305(10), only after a teleport that was done
        if(game->get_script()->call_advance_time(10))

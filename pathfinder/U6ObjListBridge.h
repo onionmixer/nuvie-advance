@@ -661,7 +661,7 @@ private:
     std::vector<uint8> b4d50 = std::vector<uint8>(0x2800, 0), b4d50_known = std::vector<uint8>(0x2800, 1);
     int song28c0 = 0;
     bool b4d50_beyond = false;               // §273: a script wrote past the buffer (the window after it is not trusted)
-    static const bool b4d50_wired = false;   // §272: flipped once all callers are wired
+    static const bool b4d50_wired = true;    // §272 / §274: every 091A / 09A8 caller wired (the exit / endgame stops: the game quits)
 public:
     void bb_fill(U6ObjList::Mem &x);                     // the window's [0, 0x7900) from the last frame (known where ported)
     bool bb_render_ds(const uint8 *ds, std::vector<uint8> &buf, std::vector<uint8> &known);   // §268: test entry
@@ -671,7 +671,7 @@ public:
     // loaded). Process lifetime (not reset with the model). Until every original caller of 091A / 09A8 is wired (§272
     // list) the mirror is not put in the save writer's window (b4d50_wired).
     void song_request(int n);            // 091A(n)
-    void music_select();                 // 09A8 = 377C8
+    void music_select(bool on_foot = false);   // 09A8 = 377C8 (on_foot: the selected member is not a vehicle, §274)
     void buf4d50_write(const uint8 *p, size_t n, bool raw_known = true);   // a load from offset 0
     void book_load(int quality);                                           // §272: 0x2FE1F's read
     void buf4d50_patch(uint32 off, uint16 w)                               // §273: a script's DB word in place

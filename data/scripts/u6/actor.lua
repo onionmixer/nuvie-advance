@@ -2757,6 +2757,7 @@ function caught_by_guard(actor)
          obj.frame_n = 9 --close and lock door.
       end
       
+      u6_music_select() -- [U6 orig] plan 109i-42 §274: 0x298D0's 09A8 (0x29A91) after the door, before 12C6C
       fade_in()
       
    --[[
@@ -3791,6 +3792,7 @@ function actor_wt_beg(actor)
 		if actor_catch_up_to_party(actor) == true then
 			actor.wt = WT_WORK
 			Actor.talk(actor)
+			u6_music_select() -- [U6 orig] plan 109i-42 §274: 0x29B78 then 09A8 (0x29B89)
 		end
 	else
 		actor_wt_wander_around(actor)
@@ -4325,6 +4327,7 @@ local function avatar_death_body(nopump)
 	if not corpse_death then
 		avatar.asleep = true --we do this so it looks like the avatar is dead.
 	end
+	u6_song_request(0) -- [U6 orig] plan 109i-42 §274: 0x2A86A's 091A(0) (0x2A875) before the message
 	print("\nAn unending darkness engulfs thee...\n\n")
 	play_sfx(SFX_AVATAR_DEATH, not nopump)
 	-- [U6 orig] 0x2A8B0 ds:0340 = 1, 0x2A8B6 0x39231 the full redraw (with the shadow list; plan 109i-42 §81); the fade is
@@ -4371,6 +4374,7 @@ local function avatar_death_body(nopump)
 	-- [U6 orig] teleport to the castle, the time skip and the redraw (0x1890C:56-59) - so the hit tile is no
 	-- [U6 orig] longer on screen while it plays. nuvie used to play it before the teleport.
 	play_sfx(SFX_KAL_LOR, not nopump)
+	u6_music_select() -- [U6 orig] plan 109i-42 §274: 0x1890C's 09A8 (0x18B21)
 
 	if not done then
 		for i=0,0xff do

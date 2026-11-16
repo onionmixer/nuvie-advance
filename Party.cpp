@@ -1045,6 +1045,10 @@ void Party::u6_combat_entry()
 		u6_saved_wt = member[slot].actor->get_worktype();                // 0x2B15A
 		member[slot].actor->u6_set_worktype_byte(ACTOR_WT_PLAYER);
 	}
+	// [U6 orig] plan 109i-42 §274: 0x2B0B8 ends with 091A(7) (0x2B1A4) - 'C' and a combat load come here, not through
+	// set_in_combat_mode
+	if(U6ObjListBridge::get()->active())
+		U6ObjListBridge::get()->song_request(7);
 	update_music();
 	if(game->get_command_bar() != NULL)
 		game->get_command_bar()->set_combat_mode(true);
@@ -1087,6 +1091,18 @@ void Party::u6_music_377c8()
                                   "engage.m", "stones.m", "dungeon.m", "brit.m", "gargoyle.m" };
  static int current = 0;
  SoundManager *sm = Game::get_game()->get_sound_manager();
+ // [U6 orig] plan 109i-42 §274: the bridge's 09A8 (one draw, 28C0 and the shared buffer as the original) chooses; nuvie
+ // plays the song it loaded (its own `current` no longer decides)
+ if(sm && U6ObjListBridge::get()->active())
+   {
+    const int before = U6ObjListBridge::get()->song_loaded();
+    U6ObjListBridge::get()->music_select();
+    const int now = U6ObjListBridge::get()->song_loaded();
+    if(now > 0 && now <= 11 && now != before && sm->is_music_enabled())
+      sm->musicPlay(files[now], 0);
+    current = now;
+    return;
+   }
  if(!sm || !sm->is_music_enabled())
    return;
  Actor *sel = Game::get_game()->get_player()->get_actor();

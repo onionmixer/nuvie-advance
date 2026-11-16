@@ -252,6 +252,8 @@ static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_full_redraw(lua_State *L);
 static int nscript_u6_gather_avatar_death(lua_State *L);
 static int nscript_u6_set_pick_rec(lua_State *L);
+static int nscript_u6_music_select(lua_State *L);
+static int nscript_u6_song_request(lua_State *L);
 static int nscript_u6_resolve_pick_rec(lua_State *L);
 static int nscript_u6_test_search(lua_State *L);
 static int nscript_u6_test_player_step(lua_State *L);
@@ -809,6 +811,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_set_pick_rec);
    lua_setglobal(L, "u6_set_pick_rec");
+
+   lua_pushcfunction(L, nscript_u6_music_select);
+   lua_setglobal(L, "u6_music_select");
+
+   lua_pushcfunction(L, nscript_u6_song_request);
+   lua_setglobal(L, "u6_song_request");
 
    lua_pushcfunction(L, nscript_u6_resolve_pick_rec);
    lua_setglobal(L, "u6_resolve_pick_rec");
@@ -3490,6 +3498,22 @@ static int nscript_u6_resolve_pick_rec(lua_State *L)
 	return 0;
 }
 
+/* [U6 orig] plan 109i-42 §274: u6_music_select() = 09A8 (0x377C8), u6_song_request(n) = 091A(n) (0x3773A) - the bridge's
+   ds:28C0 / shared buffer state (nuvie's playback is its own); for the Lua ports of Help / death / arrest / the beggar */
+static int nscript_u6_music_select(lua_State *L)
+{
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active())
+		U6ObjListBridge::get()->music_select();
+	return 0;
+}
+
+static int nscript_u6_song_request(lua_State *L)
+{
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active())
+		U6ObjListBridge::get()->song_request((int)luaL_checkinteger(L, 1));
+	return 0;
+}
+
 static int nscript_u6_gather_avatar_death(lua_State *L)
 {
 	lua_pushboolean(L, U6ObjListBridge::get()->take_gather_avatar());
@@ -4796,6 +4820,13 @@ static int nscript_u6_selftest_effects(lua_State *L)
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); Actor *a=iv->get_inventory_widget()->get_actor();
         lua_pushinteger(L,a ? a->get_actor_num() : -1); lua_pushinteger(L,iv->get_party_member_num()); return 2;
     }
+    else if(!strcmp(op,"buf4d50-cmp")) { // plan 109i-42 §274 (test only): (seg file) -> the song, differences against [0x93B8, 0xBBB8)
+        std::vector<uint8> seg(0x10000, 0); FILE *f = fopen(luaL_checkstring(L,2), "rb");
+        bool rd = f && fread(&seg[0], 1, 0x10000, f) == 0x10000; if(f) fclose(f);
+        if(!rd) return 0;
+        const std::vector<uint8> &bf = b->buf4d50(); int diff = 0;
+        for(int i = 0; i < 0x2800 && i < (int)bf.size(); i++) if(bf[i] != seg[0x93B8 + i]) diff++;
+        lua_pushinteger(L, b->song_loaded()); lua_pushinteger(L, diff); return 2; }
     else if(!strcmp(op,"bb-water")) { // plan 109i-42 §270 (test only): (counter, seg file) -> compared, differences over the tile memory 0xBBC0..
         std::vector<uint8> seg(0x10000, 0), mem; FILE *f = fopen(luaL_checkstring(L,3), "rb");
         bool rd = f && fread(&seg[0], 1, 0x10000, f) == 0x10000; if(f) fclose(f);

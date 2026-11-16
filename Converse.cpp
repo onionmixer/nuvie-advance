@@ -445,7 +445,11 @@ void Converse::stop()
     reset(); // free memory
     // [U6 orig] plan 109i-42 §272: 0x1EBD5 - the song again after the talk (09A8)
     if(gametype == NUVIE_GAME_U6 && U6ObjListBridge::get()->active())
+    {
         U6ObjListBridge::get()->music_select();
+        Event *ev = Game::get_game()->get_event();
+        if(ev && ev->u6_talk_cmd) { ev->u6_talk_cmd = false; U6ObjListBridge::get()->music_select(); }   // §274: 0x142B4
+    }
 
     if(Game::get_game()->using_new_converse_gump())
     {

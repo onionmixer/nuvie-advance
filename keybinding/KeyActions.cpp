@@ -28,6 +28,7 @@
 #include "InventoryView.h"
 #include "PartyView.h"
 #include "Converse.h"
+#include "U6ObjListBridge.h"
 #include "CommandBar.h"
 #include "ActorView.h"
 #include "MapWindow.h"
@@ -567,7 +568,12 @@ void ActionU6SoundToggle(int const *params)
 		return;
 	SoundManager *sm = GAME->get_sound_manager();
 	bool audio = !sm->is_audio_enabled();
+	// [U6 orig] plan 109i-42 §274: off -> 091A(0) first (0x1443F); on -> 2C72 = 1, then 09A8 (0x14462)
+	if(!audio && U6ObjListBridge::get()->active())
+		U6ObjListBridge::get()->song_request(0);
 	sm->set_audio_enabled(audio);
+	if(audio && U6ObjListBridge::get()->active())
+		U6ObjListBridge::get()->music_select();
 	MsgScroll *scroll = GAME->get_scroll();
 	scroll->display_string(audio ? "Sound on\n\n" : "Sound off\n\n");
 	scroll->display_prompt();

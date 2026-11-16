@@ -945,7 +945,7 @@ void U6ObjListBridge::song_request(int n)
 /* [U6 orig] 0x377C8 (09A8): with sound on - level ds:2C5A 5 -> 11, 1..4 -> 9, 0 -> one draw rand(0, 3) of 8 / 1 / 5 /
  * 10 (the user's rule: nuvie's random numbers - the original's stream is seeded at start); the selected roster
  * member a ship 0x19C / skiff 0x19E -> 6; combat (2CC2) -> 7; then 091A */
-void U6ObjListBridge::music_select()
+void U6ObjListBridge::music_select(bool on_foot)
 {
     SoundManager *sm = Game::get_game()->get_sound_manager();
     if(!sm || !sm->is_audio_enabled()) return;
@@ -955,7 +955,7 @@ void U6ObjListBridge::music_select()
     else song = 9;
     Actor *sel = Game::get_game()->get_player()->get_actor();
     int t = sel ? sel->get_obj_n() : 0;
-    if(t == 0x19C || t == 0x19E) song = 6;
+    if(!on_foot && (t == 0x19C || t == 0x19E)) song = 6;
     if(Game::get_game()->get_party()->is_in_combat_mode()) song = 7;
     song_request(song);
 }
