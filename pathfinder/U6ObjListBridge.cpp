@@ -4812,6 +4812,7 @@ void U6ObjListBridge::res_apply_actors()
         if(party->get_member_num(ac) < 0)
             party->add_actor(ac);                              // (set_in_party writes the worktype and the alignment)
         ac->u6_set_worktype_byte(ra->wt[i]);
+        ac->u6_set_combat_mode_byte(ra->ce[i]);               // plan 109 S8c: the model's 0x1EF66 combat mode (set_in_party's 3)
         ac->u6_set_status_byte(m->astat[i]);
     }
     for(int k = 0; k < 16; k++)                                // ds:2C5C

@@ -728,7 +728,19 @@ void Actor::set_in_party(bool state, bool keep_worktype)
     {
 //        obj_n = base_obj_n; U6Actor::set_worktype
         can_move = true;
-        if(!keep_worktype)
+        // [U6 orig] plan 109 S8c: with the original schedule machine live the join 0x1EF66 writes ds:3544 = 1 and
+        // ds:9E35 = 3 raw and turns a playing musician's type 0x188 into 0x182 (frame kept) - no wake, no base type
+        if(!keep_worktype && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->sched_live_now())
+        {
+            u6_set_worktype_byte(0x01);
+            u6_set_combat_mode_byte(3);
+            if((obj_n & 0x3FF) == 0x188)
+            {
+                static_cast<U6Actor *>(this)->u6_set_type_keep_frame(0x182);
+                U6ObjListBridge::get()->actor_word_written(this);
+            }
+        }
+        else if(!keep_worktype)
             set_worktype(0x01); // U6_IN_PARTY
         status_flags |= ACTOR_STATUS_IN_PARTY;
         if(!is_charmed())
@@ -742,7 +754,10 @@ void Actor::set_in_party(bool state, bool keep_worktype)
           {
            if(is_invisible())
                visible_flag = false;
-           set_worktype(0x8f); // U6_WANDER_AROUND
+           if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->sched_live_now())
+               u6_set_worktype_byte(0x8f); // [U6 orig] plan 109 S8c: the leave 0x1F048 writes ds:3544 = 0x8F raw
+           else
+               set_worktype(0x8f); // U6_WANDER_AROUND
            status_flags ^= ACTOR_STATUS_IN_PARTY;
            inventory_drop_all(); // needs to be after party status change
            if(is_charmed())
