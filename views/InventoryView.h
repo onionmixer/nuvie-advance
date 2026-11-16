@@ -83,6 +83,9 @@ class InventoryView : public View {
  bool select_obj(Obj *obj, const MapCoord *use_square=NULL);
  void select_objAtCursor();
  Obj *get_objAtCursor();
+ // plan 109 S14a: the cursor cell for 0x16125(0)'s B6B3 write - area 0 list (x, y), 1 the owner icon, 2 doll slot x
+ // (nuvie location), 3 command icon x
+ void u6_cursor_cell(int &area, int &x, int &y) const { area = cursor_pos.area; x = cursor_pos.x; y = cursor_pos.y; }
  InventoryWidget *get_inventory_widget(){return(inventory_widget);};
  DollWidget *get_doll_widget(){return(doll_widget);}; // the U6_SELFTEST right press helper (plan 46)
 

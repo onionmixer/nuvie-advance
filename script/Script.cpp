@@ -4653,7 +4653,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
             { "g", SDLK_g, SDL_SCANCODE_G }, { "m", SDLK_m, SDL_SCANCODE_M }, { "u", SDLK_u, SDL_SCANCODE_U },
             { "f2", SDLK_F2, SDL_SCANCODE_F2 }, { "f1", SDLK_F1, SDL_SCANCODE_F1 }, { "f4", SDLK_F4, SDL_SCANCODE_F4 },
             { "kp*", SDLK_KP_MULTIPLY, SDL_SCANCODE_KP_MULTIPLY }, { "kp+", SDLK_KP_PLUS, SDL_SCANCODE_KP_PLUS },
-            { "minus", SDLK_MINUS, SDL_SCANCODE_MINUS } }; // §220c: l t d c 1; §220e: g m u; §249: f2; §255: f1 f4 kp* kp+ minus
+            { "minus", SDLK_MINUS, SDL_SCANCODE_MINUS }, { "a", SDLK_a, SDL_SCANCODE_A } }; // plan 109 S14a: a // §220c: l t d c 1; §220e: g m u; §249: f2; §255: f1 f4 kp* kp+ minus
         const char *n=luaL_checkstring(L,2); size_t i=0;
         for(; i<sizeof(keys)/sizeof(keys[0]) && strcmp(n,keys[i].n); i++) ;
         if(i==sizeof(keys)/sizeof(keys[0])) return luaL_error(L,"key-sym: unknown key");
@@ -4711,7 +4711,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushstring(L,t>=0 && t<2048 ? g->get_tile_manager()->u6_look_text((uint16)t,MsgScroll::u6_plural) : ""); return 5;
     }
     else if(!strcmp(op,"atk-record")) { lua_pushinteger(L,g->get_player()->u6_attack_record); return 1; } // plan 109i-42 §194: ds:04A7 (read only)
-    else if(!strcmp(op,"pick-rec")) { lua_pushinteger(L,g->get_event()->u6_pick_rec); return 1; } // plan 109i-42 §244: ds:B6B3 (read only)
+    else if(!strcmp(op,"pick-rec")) { Event *pe=g->get_event(); lua_pushinteger(L,pe->u6_pick_rec); lua_pushinteger(L,pe->u6_pick_x); lua_pushinteger(L,pe->u6_pick_y); lua_pushinteger(L,pe->u6_pick_dark); return 4; } // plan 109 S14a: also B6AF / B6B1 / B6DF // plan 109i-42 §244: ds:B6B3 (read only)
     else if(!strcmp(op,"atk-counters")) { lua_pushinteger(L,b->atk_count); lua_pushinteger(L,b->atk_index); return 2; } // plan 109i-42 §143b (read only)
     else if(!strcmp(op,"actor-status-get")) { Actor *a=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); lua_pushinteger(L,a?a->u6_status_byte():-1); return 1; } // plan 109i-40d2a
     else if(!strcmp(op,"render-badbinding") || !strcmp(op,"render-badidle"))
@@ -4838,6 +4838,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         return 1;
     }
     else if(!strcmp(op,"record")) { lua_pushinteger(L,b->obj_record(nscript_get_obj_from_args(L,2))); return 1; }
+    else if(!strcmp(op,"pick-seed")) { // plan 109 S14a (test only): B6B3 / B6AF / B6B1 / B6DF fixture values
+        Event *pe=g->get_event(); pe->u6_pick_rec=luaL_checkinteger(L,2); pe->u6_pick_x=luaL_checkinteger(L,3); pe->u6_pick_y=luaL_checkinteger(L,4); pe->u6_pick_dark=luaL_checkinteger(L,5); return 0; }
     else if(!strcmp(op,"converse-cd")) { // plan 109 S8a (test only): the conversation's worktype opcode 0xCD on actor a, value v
         Actor *ca = Game::get_game()->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2));
         if(ca) ConverseInterpret::u6_op_worktype(ca, (uint32)luaL_checkinteger(L,3));

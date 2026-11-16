@@ -5954,6 +5954,8 @@ void Event::cancelAction() {
     // its focus and select_from_inventory after endAction
     if (game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style()) {
       InventoryView *iv = view_manager->get_inventory_view();
+      if (input.select_from_inventory)
+        u6_panel_cursor_erase(); // [U6 orig] plan 109 S14a: 16399:377 - 0x16125(0) before the cursor goes
       iv->set_show_cursor(false);
       if (gui->get_focused_widget() == iv) // release_focus clears the GUI's focus whatever it is
         iv->release_focus();
@@ -5997,6 +5999,10 @@ bool Event::newAction(EventMode new_mode) {
   // [U6 orig] plan 109i-42 §220d: the focus before an icon command - 0 no cursor (MOVE_MODE), 1 the idle map cursor,
   // 2 the inventory focus (EQUIP_MODE); keyed on the mode (a cancelled focus leaves select_from_inventory)
   int u6_prev_focus = mode != EQUIP_MODE ? 0 : cursor_mode ? 1 : input.select_from_inventory ? 2 : 0;
+  // [U6 orig] plan 109 S14a: the key stubs 0x13CEF (A) / 0x13D7B (C) / 0x13DA4 (D) / 0x13E13 (G M U) / 0x13E37 (T L R)
+  // call 0x16125(0) first; an icon (0x141E1) and the mouse do not
+  if (u6_prev_focus == 2 && u6_key_cmd && !u6_icon_command)
+    u6_panel_cursor_erase();
   // Combat and a refused Cast set MOVE_MODE directly, so hide the cursor here
   if (cursor_mode && game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style())
     map_window->set_show_cursor(false);
@@ -6306,6 +6312,56 @@ void Event::moveCursorToMapWindow(bool ToggleCursor) {
 //    map_window->grab_focus(); FIXME add move() and keyhandler to MapWindow, and uncomment this
 }
 
+/* [U6 orig] plan 109 S14a: 0x16125(0) -> 0x15747 with ds:0492 == 2 and ds:04C0 == 0x92 (16125:13 / :72; 15747:31-41):
+ * B6DF = 0; B6AF = B6B1 = -1; 0x1E4B7 - a grid cell: B6B3 = E70F[cell] (0 -> -1), B6AF = cell + 1; the owner icon:
+ * B6B3 = E709, B6AF / B6B1 = the centre ds:2C56 / 2C58 when E709 < 0x100, else B6AF = 0; otherwise B6B3 = -1 and
+ * 0x1E55E - a doll slot (the original slot by screen position): B6B3 = E6E4[slot] (0 / 1 -> -1), B6AF = slot; else -1.
+ * nuvie's inventory view with its cursor shown stands for 0492 2 / 04C0 0x92; the caller checks the moment. */
+bool Event::u6_panel_cursor_values(int &rec, int &px, int &py) {
+  if (!game_type_u6() || game->is_new_style())
+    return false;
+  U6ObjListBridge *b = U6ObjListBridge::get();
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (!b->active() || !iv || view_manager->get_current_view() != iv || !iv->get_show_cursor())
+    return false;
+  int area, x, y;
+  iv->u6_cursor_cell(area, x, y);
+  rec = -1; px = -1; py = -1;
+  if (area == 0) { // INVAREA_LIST: the visible cell (get_objAtCursor is scroll-adjusted, as E70F)
+    Obj *o = iv->get_objAtCursor();
+    if (o) {
+      rec = b->obj_record(o);
+      if (rec < 0)
+        return false; // an object the model has no record for: nuvie cannot say
+    }
+    px = y * 4 + x + 1;
+  } else if (area == 1) { // INVAREA_TOP: E709
+    if (u6_inv_root == -2)
+      return false;
+    rec = u6_inv_root;
+    if (u6_inv_root < 0x100) {
+      uint16 cx, cy;
+      map_window->u6_effect_centre(cx, cy);
+      px = cx; py = cy;
+    } else
+      px = 0;
+  } else if (area == 2) { // INVAREA_DOLL: nuvie location -> the original slot (0x1E55E's rectangles)
+    static const int orig_slot[8] = {0, 1, 4, 2, 5, 3, 6, 7};
+    if (x < 0 || x > 7)
+      return false;
+    Obj *o = iv->get_objAtCursor();
+    if (o) {
+      rec = b->obj_record(o);
+      if (rec < 0)
+        return false;
+      if (rec == 0 || rec == 1)
+        rec = -1;
+    }
+    px = orig_slot[x];
+  } // INVAREA_COMMAND: -1 / -1 / -1
+  return true;
+}
+
 /* §220d / §220f / §220p: an INPUT prompt with no cursor (ds:0492 = 0: the §220c state) */
 void Event::u6_prompt_hide_cursor() {
   map_window->set_show_use_cursor(false); // §220f: Get / Move / Use's direction prompt cursor
@@ -6464,6 +6520,8 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
   if (!u6_prompt_no_cursor) {
     if (!cancel_key || !(map_window->get_show_cursor() || map_window->get_show_use_cursor() || iv->get_show_cursor()))
       return false;
+    if (input.select_from_inventory)
+      u6_panel_cursor_erase(); // [U6 orig] plan 109 S14a: 16399:377 - 0x16125(0) before the cursors go
     map_window->set_show_use_cursor(false); // §220e: the direction prompt's cursor
     map_window->set_show_cursor(false); // also the inventory / actor view cursors
     if (gui->get_focused_widget() == iv) // release_focus clears the GUI's focus whatever it is

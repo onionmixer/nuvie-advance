@@ -458,6 +458,12 @@ friend class Magic; // FIXME
  bool u6_use_target_prompt(); // §220p: Use's key / lockpick / potion / orb target read
  void u6_use_target_entry(); // §220p: called by request_input
  void u6_prompt_hide_cursor(); // §220d/f/p
+ // [U6 orig] plan 109 S14a: 0x16125(0)'s 0x15747 call with the inventory focus (ds:0492 2, 04C0 0x92) - B6B3 / B6AF /
+ // B6B1 / B6DF from the inventory cursor cell. values(): false when nuvie cannot say (no model, cursor hidden, ...)
+ bool u6_panel_cursor_values(int &rec, int &px, int &py);
+ void u6_panel_cursor_commit(int rec, int px, int py) { u6_pick_rec = rec; u6_pick_x = px; u6_pick_y = py; u6_pick_dark = 0; }
+ void u6_panel_cursor_erase() { int r, x, y; if(u6_panel_cursor_values(r, x, y)) u6_panel_cursor_commit(r, x, y); }
+ bool u6_key_cmd = false; // S14a: a command key (A / C / D / G / M / U / T / L / R), not an icon or the mouse
  void u6_prompt_free_cursor(); // §220f/p
  bool u6_first_prompt(); // §220c: the first-level object prompt of Look, Talk or Drop (0x1421B -> 0x17099)
  bool u6_prompt_key(const SDL_Event *event); // §220c: true if the key was taken

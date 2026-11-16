@@ -98,39 +98,55 @@ void ActionCast(int const *params)
 		return;
 	}
 	else
+	{
+		EVENT->u6_key_cmd = true; // plan 109 S14a
 		EVENT->newAction(CAST_MODE); // [U6 orig] the aboard refusal is in Event::newAction (0x141F7, plan 30)
+		EVENT->u6_key_cmd = false;
+	}
 }
 
 void ActionLook(int const *params)
 {
+	EVENT->u6_key_cmd = true; // plan 109 S14a
 	EVENT->newAction(LOOK_MODE);
+	EVENT->u6_key_cmd = false;
 }
 
 void ActionTalk(int const *params)
 {
+	EVENT->u6_key_cmd = true; // plan 109 S14a
 	EVENT->newAction(TALK_MODE);
+	EVENT->u6_key_cmd = false;
 }
 
 void ActionUse(int const *params)
 {
+	EVENT->u6_key_cmd = true; // plan 109 S14a
 	EVENT->newAction(USE_MODE);
+	EVENT->u6_key_cmd = false;
 }
 
 void ActionGet(int const *params)
 {
+	EVENT->u6_key_cmd = true; // plan 109 S14a
 	EVENT->newAction(GET_MODE);
+	EVENT->u6_key_cmd = false;
 }
 
 void ActionMove(int const *params)
 {
+	EVENT->u6_key_cmd = true; // plan 109 S14a
 	EVENT->newAction(PUSH_MODE);
+	EVENT->u6_key_cmd = false;
 }
 
 void ActionDrop(int const *params)
 {
 	EVENT->set_drop_from_key(true);
 	EVENT->set_u6_drop_key_panel(true);  // [U6 orig] plan 109i-42 §219x: only the key (0x13D9E), not the icon (0x141E1 directly)
+	EVENT->u6_key_cmd = true; // plan 109 S14a
 	EVENT->newAction(DROP_MODE);
+	EVENT->u6_key_cmd = false;
 	EVENT->set_u6_drop_key_panel(false);
 }
 
@@ -144,13 +160,17 @@ void ActionAttack(int const *params)
 	// [U6 orig] plan 109i-42 §194: only the keyboard's A starts the cursor from ds:04A7 (0x13CE9); the icon's 0x81 does not
 	Player *player = Game::get_game()->get_player();
 	player->u6_attack_key = true;
+	EVENT->u6_key_cmd = true; // plan 109 S14a
 	EVENT->newAction(ATTACK_MODE);
+	EVENT->u6_key_cmd = false;
 	player->u6_attack_key = false;
 }
 
 void ActionRest(int const *params)
 {
+	EVENT->u6_key_cmd = true; // plan 109 S14a
 	EVENT->newAction(REST_MODE);
+	EVENT->u6_key_cmd = false;
 }
 
 void ActionMultiUse(int const *params)

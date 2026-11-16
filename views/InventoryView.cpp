@@ -364,32 +364,47 @@ GUI_status InventoryView::KeyDown(SDL_Keysym key)
         return(GUI_PASS);
     KeyBinder *keybinder = Game::get_game()->get_keybinder();
     ActionType a = keybinder->get_ActionType(key);
+    // [U6 orig] plan 109 S14a: 0x16399's inventory direction keys (302 / 307 / 331) erase the cursor - 0x16125(0) writes
+    // B6B3 from the cell being left - before an accepted move; a scroll (0x95 / 0x96) erases nothing. The departure
+    // cell's values are taken first and written once the cursor really moved (a diagonal is one move)
+    Event *u6ev = Game::get_game()->get_event();
+    int u6_area0, u6_x0, u6_y0, u6_rec = 0, u6_px = 0, u6_py = 0;
+    u6_cursor_cell(u6_area0, u6_x0, u6_y0);
+    bool u6_dir = false, u6_have = u6ev->u6_panel_cursor_values(u6_rec, u6_px, u6_py);
 
     switch(keybinder->GetActionKeyType(a))
     {
 		//	keypad arrow keys (moveCursorRelative doesn't accept diagonals)
         case SOUTH_WEST_KEY:
+            u6_dir = true;
             moveCursorRelative(0, 1); moveCursorRelative(-1, 0);
             break;
         case SOUTH_EAST_KEY:
+            u6_dir = true;
             moveCursorRelative(0, 1); moveCursorRelative(1, 0);
             break;
         case NORTH_WEST_KEY:
+            u6_dir = true;
             moveCursorRelative(0, -1); moveCursorRelative(-1, 0);
             break;
         case NORTH_EAST_KEY:
+            u6_dir = true;
             moveCursorRelative(0, -1); moveCursorRelative(1, 0);
             break;
         case NORTH_KEY:
+            u6_dir = true;
             moveCursorRelative(0, -1);
             break;
         case SOUTH_KEY:
+            u6_dir = true;
             moveCursorRelative(0, 1);
             break;
         case WEST_KEY:
+            u6_dir = true;
             moveCursorRelative(-1, 0);
             break;
         case EAST_KEY:
+            u6_dir = true;
             moveCursorRelative(1, 0);
             break;
         case DO_ACTION_KEY:
@@ -398,6 +413,7 @@ GUI_status InventoryView::KeyDown(SDL_Keysym key)
         case TOGGLE_CURSOR_KEY :
         	if (is_party_member) // when in pickpocket mode we don't want to allow tabing to map window.
         	{
+        		if(u6_have) u6ev->u6_panel_cursor_commit(u6_rec, u6_px, u6_py); // [U6 orig] S14a: 16399:232 TAB (0492 2 -> 1)
         		set_show_cursor(false);
         		return GUI_PASS;
         	}
@@ -405,6 +421,13 @@ GUI_status InventoryView::KeyDown(SDL_Keysym key)
         default:
 //            set_show_cursor(false); // newAction() can move cursor here
             return GUI_PASS;
+    }
+    if(u6_dir && u6_have)
+    {
+        int area1, x1, y1;
+        u6_cursor_cell(area1, x1, y1);
+        if(area1 != u6_area0 || x1 != u6_x0 || y1 != u6_y0)
+            u6ev->u6_panel_cursor_commit(u6_rec, u6_px, u6_py);
     }
     return(GUI_YUM);
 }
