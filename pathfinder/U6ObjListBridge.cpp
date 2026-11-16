@@ -12214,7 +12214,10 @@ struct SchedLiveCb : public U6Schedule::Callbacks
         if(!pass || !t || !st) { bad++; return; }
         t->dat06e6 = st->no_damage; t->relocate(a, z & 0xFFFF, y & 0xFFFF, x & 0xFFFF); moved.push_back(a);
     }
-    void lie_down(int) { lies++; }                       // S6b-1: 0x2B5A4 not modelled on the copy yet - refused
+    // S6b-2: 0x2B5A4 for a living, non-rider sleeper (adoption's wt 0x91 without a bed) on the copy - Look to DONE with at
+    // most the actor's own ACT_WORD; any request or other act is refused
+    void lie_down(int a) { lies++; if(!br || !t || !st || !br->sched_lie_trial(*t, *st, a)) bad_lie++; }
+    int bad_lie = 0;
     void face(int a, int dir) { faced.push_back(a); if(face_) face_->face(dir, a); else bad++; }
 };
 
@@ -12233,6 +12236,31 @@ bool U6ObjListBridge::sched_entry(int a, int &x, int &y, int &z, int &w)
     x = (sb[e + 2] | sb[e + 3] << 8) & 0x3FF;
     y = (U6Schedule::s16(sb[e + 3] | sb[e + 4] << 8) >> 2) & 0x3FF;
     z = sb[e + 4] >> 4;
+    return true;
+}
+
+/* plan 109 schedule S6b-2: 0x2B5A4 inside the schedule run's copy (codex: a living sleeper - no death bit, no rider - gets
+ * only DONE with zero or one ACT_WORD; RENDER / SCREEN / RANDOM / DISMOUNT / SPAWN / OTHER_PART are refused) */
+bool U6ObjListBridge::sched_lie_trial(U6ObjList::Mem &t, U6Schedule::State &st, int a)
+{
+    if(a < 1 || a >= 0x100 || (st.status[a] & 0x10)) return false;
+    memcpy(t.astat, st.status, 0x100);                   // the adoption has set the sleep bit in the run's array
+    U6Death::State s; s.m = &t; s.base_obj = st.base_obj; s.wt = st.wt; s.move_flags = st.move_flags;
+    uint8 hp[0x100]; ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int i = 0; i < 0x100; i++) { Actor *ac = am->get_actor((uint8)i); hp[i] = ac ? ac->get_hp() : 0; }
+    s.hp = hp; s.z = t.level; s.cx = t.ctr_x; s.cy = t.ctr_y; s.d2a48 = screen_exchange;
+    U6Death::Look look(a, false, -1);
+    for(int n = 0; n < 16; n++)
+    {
+        U6Death::LookRequest q = look.next(s, 0);
+        if(q.kind != U6Death::LookRequest::DONE) return false;
+        break;
+    }
+    if(s.complex || s.aborted || !s.bodies.empty()) return false;
+    for(size_t i = 0; i < s.acts.size(); i++)
+        if(s.acts[i].kind != U6Death::ACT_WORD || s.acts[i].r != a) return false;
+    if(t.uninit || t.pred_fail || t.hang || t.ub_events) return false;
+    memcpy(st.status, t.astat, 0x100);
     return true;
 }
 
@@ -12345,7 +12373,7 @@ bool U6ObjListBridge::sched_live_run(int what, int act)
     }
     if(cb.bad || cb.fail || st.uninit || st.runaway || fs.uninit || trial->uninit || trial->pred_fail || trial->hang || trial->ub_events)
         { snprintf(b, sizeof(b), "schedule: %s undefined (%d %d %d %d %s)", names[what], cb.bad, (int)cb.fail, st.uninit, fs.uninit, st.why ? st.why : "-"); stop(b); return false; }
-    if(cb.lies) { stop("schedule: 0x2B5A4 (lie down) in the pass - not supported yet (S6b-1)"); return false; }
+    if(cb.bad_lie) { stop("schedule: 0x2B5A4 (lie down) not a living sleeper's (S6b-2)"); return false; }
     if(trial->events.size() != ev0) { stop("schedule: the list changed"); return false; }
     if(what == 1 && memcmp(trial->pos, &pp0[0], 3 * U6ObjList::N) != 0) { stop("schedule: hourly changed a position"); return false; }
     if(what == 1 && (memcmp(st0, status, 0x100) || memcmp(mp0, mpts, 0x100) || memcmp(p2f0, p2f, 0x100) || memcmp(path, sched_store.path, 0x100) || memcmp(st.slots, sched_store.slots, 24)))
@@ -12427,6 +12455,8 @@ bool U6ObjListBridge::sched_live_run(int what, int act)
         Actor *ac = am->get_actor((uint8)a);
         if(!ac) continue;
         if(status[a] != st0[a]) ac->u6_set_status_byte(status[a]);
+        uint16 sw = bo[2 * a] | bo[2 * a + 1] << 8;
+        if(sw != ac->get_u6_saved_word()) ac->u6_set_saved_word(sw);   // S6b-2: 0x2B5A4's saved word
         if(mpts[a] != mp0[a]) ac->u6_set_mpts(mpts[a]);
         if(p2f[a] != p2f0[a]) ac->set_combat_target(p2f[a]);
     }
@@ -12453,8 +12483,8 @@ bool U6ObjListBridge::sched_live_run(int what, int act)
         if(nw != m->objw[r]) { snprintf(b, sizeof(b), "schedule: record %d word %x in the model, %x in nuvie", r, m->objw[r], nw); stop(b); return false; }
     }
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST schedule %s %d %d day %d: %d words, faced %d, moved %d, budget %d searches %d\n", names[what], act, st.hour, st.day,
-                (int)touched.size(), (int)cb.faced.size(), (int)moved_actors.size(), st.tele_budget, st.search_count);
+        fprintf(stderr, "U6OBJLIST schedule %s %d %d day %d: %d words, faced %d, moved %d, budget %d searches %d lies %d\n", names[what], act, st.hour, st.day,
+                (int)touched.size(), (int)cb.faced.size(), (int)moved_actors.size(), st.tele_budget, st.search_count, cb.lies);
     verify();
     return true;
 }

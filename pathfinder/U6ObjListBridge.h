@@ -28,6 +28,7 @@
 
 class Obj;
 class NuvieIO;
+namespace U6Schedule { struct State; }
 class Actor;
 class U6LList;
 
@@ -97,6 +98,7 @@ public:
     bool sched_pass_live();                                    // S6b: 0x2A3BA
     bool sched_live_run(int what, int act = -1);
     bool sched_entry(int a, int &x, int &y, int &z, int &w);   // S6c-2: the current entry (9491 + B421) as the original reads it
+    bool sched_lie_trial(U6ObjList::Mem &t, U6Schedule::State &st, int a);   // S6b-2: 0x2B5A4 on the run's copy
     bool sched_outside_live(int a);                            // S6c: 0x2AB7A's out-of-window branch
     bool sched_adopt_live(int a);                              // S6c: 0x27FE6 for an in-window wt 0x80
     bool sched_dispatch_live(int a);                           // S6c: 0x29BDA for wt 0x81, 0x83..0x86
