@@ -41,6 +41,7 @@
 #include "UseCode.h"
 #include "ViewManager.h"
 #include "Script.h"
+#include "U6ObjListBridge.h"
 #include "U6objects.h"
 #include "Magic.h"
 #include "Keys.h"
@@ -578,7 +579,7 @@ void SpellView::display_spell_text(Spell *spell, uint16 line_num, uint8 selected
 	line_num++;
 
 	font->drawString(screen, spell->name, area.x + 16, area.y+(line_num * 8));
-	snprintf(num_str, 3, "%d", get_available_spell_count(spell));
+	snprintf(num_str, 3, "%d", (int)(sint16)get_available_spell_count(spell));
 	font->drawString(screen, num_str, area.x + NEWMAGIC_BMP_W-24, area.y+(line_num * 8));
 
 	if(spell->num == selected_spell)
@@ -587,12 +588,28 @@ void SpellView::display_spell_text(Spell *spell, uint16 line_num, uint8 selected
  return;
 }
 
+sint16 SpellView::u6_shown_count(uint8 n)
+{
+	Spell *sp = Game::get_game()->get_magic()->get_spell(n);
+	return sp ? (sint16)get_available_spell_count(sp) : -32768;
+}
+
 uint16 SpellView::get_available_spell_count(Spell *s)
 {
 	if(s->reagents == 0) // Help and Armageddon
 		return 1;
 	if(Game::get_game()->has_unlimited_casting())
 		return 99;
+	// [U6 orig] plan 109i-42 §263 (S7e C4): 0x216F9 - 99, lowered by each reagent's 0x2137E (quality 0, the low quantity
+	// byte, the contained run after the actor without a parent test; signed compare), read when the page is drawn
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && caster && U6ObjListBridge::get()->active())
+	{
+		int lo = 99, q = 0;
+		for(int shift = 0; shift < 8; shift++)
+			if((1 << shift & s->reagents) && U6ObjListBridge::get()->q_reagent(caster->get_actor_num(), obj_n_reagent[shift], q) && q < lo)
+				lo = q;
+		return (uint16)(sint16)lo;
+	}
 	sint32 min_reagents = -1;
 	for(int shift=0;shift<8;shift++)
 	{

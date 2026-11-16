@@ -67,6 +67,8 @@ protected:
  uint8 num_spells_per_page;
 
 public:
+ // plan 109i-42 §263 (test only): the count the list shows for a spell (signed, as 0x216F9's %d)
+ sint16 u6_shown_count(uint8 n);
  SpellView(Configuration *cfg);
  ~SpellView();
 

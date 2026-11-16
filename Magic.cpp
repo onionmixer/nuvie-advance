@@ -542,7 +542,23 @@ bool Magic::cast()
 
   
   // reagents available
-  for (uint8 shift=0;shift<8;shift++) 
+  // [U6 orig] plan 109i-42 §263 (S7e C4): Cast 0x259E6:94 - (EBBE[cell] & 0x7f) == 0 -> "No Reagents"; the Enter redraws the
+  // page first (16399:202), so EBBE is 0x216F9's value now: min(99, 0x2137E of each reagent) as a byte
+  bool u6q = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active() && caster;
+  if (u6q)
+  {
+    int lo = 99, q = 0;
+    for (uint8 shift=0;shift<8;shift++)
+      if ((1<<shift&spell[index]->reagents) && U6ObjListBridge::get()->q_reagent(caster->get_actor_num(), obj_n_reagent[shift], q) && q < lo)
+        lo = q;
+    if (spell[index]->reagents != 0 && (((uint8)lo) & 0x7f) == 0)
+    {
+      event->scroll->display_string("\nNo Reagents.\n");
+      Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_FAILURE);
+      return false;
+    }
+  }
+  for (uint8 shift=0;shift<8 && !u6q;shift++) 
   {
     if (1<<shift&spell[index]->reagents) {
       if (!caster->inventory_has_object(obj_n_reagent[shift],0,false))

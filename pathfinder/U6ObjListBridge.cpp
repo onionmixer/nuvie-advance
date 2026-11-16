@@ -779,6 +779,38 @@ int U6ObjListBridge::fn_scope_record(Actor *a, U6LList *scope)
     return -1;
 }
 
+static int u6_qword(Obj *o);
+bool U6ObjListBridge::q_reagent(int a, int t, int &out)
+{
+    out = 0;
+    if(!shadow || a < 0 || a >= U6ObjList::N)
+        return false;
+    int sum = 0;
+    for(int c = m->nxt[a], g = 0; c >= 0 && c < U6ObjList::N && (m->flags[c] & 0x18) != 0 && g <= U6ObjList::N; c = m->nxt[c], g++)
+    {
+        if((m->objw[c] & 0x3FF) != t)
+            continue;
+        int w = (c >= 0x100 && rec_obj[c]) ? u6_qword(rec_obj[c]) : (m->qty[c] & 0xFFFF);
+        if(((w >> 8) & 0xFF) == 0)
+            sum = (sum + (w & 0xFF)) & 0xFFFF;
+    }
+    out = (sint16)sum;
+    return true;
+}
+
+int U6ObjListBridge::book_reader(Obj *book)
+{
+    int r = obj_record(book);
+    if(!shadow || r < 0x100 || r >= U6ObjList::N)
+        return -1;
+    int w = m->w0(r) & 0xFFFF;
+    Party *party = Game::get_game()->get_party();
+    for(int i = 0; i < party->get_party_size() && i < 8; i++)
+        if(party->get_actor(i) && party->get_actor(i)->get_actor_num() == w)
+            return w;
+    return -1;
+}
+
 bool U6ObjListBridge::fn_subtract_trial(int qword, int t, int par, std::vector<int> &deleted, int &partial, int &partial_qty)
 {
     deleted.clear(); partial = -1; partial_qty = 0;

@@ -598,6 +598,12 @@ public:
     bool fn_desc_run(int p, bool from_first, std::vector<Obj *> &run);
     bool fn_scope_irregular(Actor *a, U6LList *scope);   // §261: the actor's inventory or an irregular parent's list
     int fn_scope_record(Actor *a, U6LList *scope);       // §262: that scope's record (-1 none)
+    // [U6 orig] plan 109i-42 §263 (S7e step C4): 0x2137E(0, t, a) - from nxt[a] while contained (no parent test), the low
+    // quantity byte of every record of type t with quality byte 0, a 16-bit sum (nuvie's objects' words where bound)
+    bool q_reagent(int a, int t, int &out);
+    // §263: Look 0x302F7:128-136 - the book record's packed first word equal to a roster entry selects that member while
+    // the list is built; -1: the selection stays
+    int book_reader(Obj *book);
     // [U6 orig] plan 109i-42 §262 (S7e step C3): 0x1B8B8(qword, t, par) on a copy of the model - the records it deletes (in
     // its order) and the one it leaves with a new quantity (-1 none, then its qty word); false: anything else changed (a
     // spill, an undefined read) - the caller stops

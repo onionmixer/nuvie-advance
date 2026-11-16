@@ -1591,6 +1591,13 @@ bool Event::look(Obj *obj) {
         Actor *reader = obj->get_actor_holding_obj();
         if (!reader)
           reader = player->get_actor();
+        // [U6 orig] plan 109i-42 §263: 0x302F7:128-136 - only the book record's own first word (its parent when held)
+        // equal to a roster entry selects a member for the list; otherwise the selected actor's reagents are counted
+        if (game_type_u6() && U6ObjListBridge::get()->active())
+        {
+          int rd = U6ObjListBridge::get()->book_reader(obj);
+          reader = rd >= 0 ? game->get_actor_manager()->get_actor((uint8)rd) : player->get_actor();
+        }
         view_manager->close_all_gumps();
         view_manager->set_spell_mode(reader, obj, false);
         view_manager->get_current_view()->grab_focus();
