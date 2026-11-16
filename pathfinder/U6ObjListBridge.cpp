@@ -806,6 +806,20 @@ void s7e_window_fill(U6ObjList::Mem &x, void *)
 /* [U6 orig] plan 109i-42 §268: the tables U6BackBuffer draws from - maptiles / masktype (LZW), tileindx, objtiles,
  * basetile - and the tiles it cannot give: animdata's animated tiles (12023's 0x4B aliases, dst 67E4), basetile[0xEB]
  * (the sundial, 13305) / [0xEC] (32A1D's one-shot), the water and shore tiles the driver cycles in place (8..47) */
+/* §278: the 0xBB8 bytes of the schedule buffer 8C28 - 0x14A6A (0x14AAA-0x14AC2) reads 5 * ds:B621 (the index's word at
+ * 0x200, sign-extended, 32-bit product 0x107F3) bytes from file offset 0x202, then the allocator's zeros (every load reads
+ * the same count); false when the file is missing, the count is negative, short or would overrun 3544 */
+bool U6ObjListBridge::bb_schedule(std::vector<uint8> &out)
+{
+    if(!bb_sched_loaded) { bb_sched_loaded = true; if(!read_game_file("schedule", bb_sched)) bb_sched.clear(); }
+    if(bb_sched.size() < 0x202) return false;
+    long n = 5L * (sint16)(bb_sched[0x200] | bb_sched[0x201] << 8);
+    if(n < 0 || n > 0xBB8 || 0x202 + (size_t)n > bb_sched.size()) return false;
+    out.assign(0xBB8, 0);
+    std::copy(bb_sched.begin() + 0x202, bb_sched.begin() + 0x202 + n, out.begin());
+    return true;
+}
+
 bool U6ObjListBridge::bb_load()
 {
     if(bb_loaded) return bb_tiles.ok();
@@ -912,6 +926,14 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
             x.wset(0x89B9 + 2 * a, ac->get_u6_saved_word() >> 8);
             x.wset(0x8BB8 + a, ac->get_level());
         }
+    }
+    // [U6 orig] plan 109i-42 §278 (S7e 2b-6): [0x7900, 0x84B8) is the schedule buffer far ds:8C28 (0xBB8, zero-filled by
+    // the allocator 0x10CB1; 14A6A reads 5 * B621 bytes of `schedule` from 0x202 into it on every load; its seven
+    // `les bx, [8C28]` users 28007 / 28031 / 2872A / 29C44 / 2A431 / 2AF48 / 2AFB5 only read)
+    {
+        std::vector<uint8> sb;
+        if(bb_schedule(sb))
+            for(int i = 0; i < 0xBB8; i++) x.wset(0x7900 + i, sb[i]);
     }
     // [U6 orig] plan 109i-42 §275 (S7e 2b-4): [0x8DB8, 0x93B8) is the map cache ds:B7A4 (4 x 0x180 surface superchunks
     // 05D2..05D8, or a dungeon level's 0x600) - the model's U6MapLoader::State table (0x14A6A / 0x1C636's loads)

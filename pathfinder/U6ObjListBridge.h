@@ -658,6 +658,7 @@ private:
     std::vector<uint8> tf, bt_raw;
     // plan 109i-42 §268 (S7e 2c): the original's map back buffer from the last view pass, for the save writer's window
     U6BackBuffer::Tiles bb_tiles; bool bb_loaded = false;
+    std::vector<uint8> bb_sched; bool bb_sched_loaded = false;   // §278: the `schedule` file
     std::vector<uint8> b4d50 = std::vector<uint8>(0x2800, 0), b4d50_known = std::vector<uint8>(0x2800, 1);
     int song28c0 = 0;
     bool b4d50_beyond = false;               // §273: a script wrote past the buffer (the window after it is not trusted)
@@ -665,6 +666,7 @@ private:
 public:
     void bb_fill(U6ObjList::Mem &x);                     // the window's [0, 0x7900) from the last frame (known where ported)
     bool bb_render_ds(const uint8 *ds, std::vector<uint8> &buf, std::vector<uint8> &known);   // §268: test entry
+    bool bb_schedule(std::vector<uint8> &out);            // §278: the window's [0x7900, 0x84B8)
     bool bb_tile_memory(unsigned counter, std::vector<uint8> &mem) { return bb_load() && U6BackBuffer::tile_memory(bb_tiles, counter, mem); } // §270: test entry
     // [U6 orig] plan 109i-42 §272 (S7e 2b-3a): the shared buffer ds:4D50 (0x2800, zeroed once at start by 1190E) as the
     // original fills it - 091A(n) (3773A) loads song n there, Talk loads the script, Look a book - and ds:28C0 (the song

@@ -4832,6 +4832,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
             if(ac->get_level() != seg[0x8BB8 + a]) d[3]++; }
         if(amg->get_actor(0) && amg->get_actor(0)->get_worktype() != seg[0x84B8]) d[4]++;
         for(int i = 0; i < 5; i++) lua_pushinteger(L, d[i]); return 5; }
+    else if(!strcmp(op,"sched-cmp")) { // plan 109i-42 §278 (test only): (seg file) -> differences of the schedule buffer against [0x7900, 0x84B8)
+        std::vector<uint8> seg(0x10000, 0), sb; FILE *f = fopen(luaL_checkstring(L,2), "rb");
+        bool rd = f && fread(&seg[0], 1, 0x10000, f) == 0x10000; if(f) fclose(f);
+        if(!rd || !b->bb_schedule(sb)) return 0;
+        int diff = 0; for(int i = 0; i < 0xBB8; i++) if(sb[i] != seg[0x7900 + i]) diff++;
+        lua_pushinteger(L, diff); return 1; }
     else if(!strcmp(op,"mapcache-cmp")) { // plan 109i-42 §275 (test only): (seg file) -> differences of the model's map cache against [0x8DB8, 0x93B8)
         std::vector<uint8> seg(0x10000, 0); FILE *f = fopen(luaL_checkstring(L,2), "rb");
         bool rd = f && fread(&seg[0], 1, 0x10000, f) == 0x10000; if(f) fclose(f);
