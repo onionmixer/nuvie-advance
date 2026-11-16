@@ -59,6 +59,7 @@ Party::Party(Configuration *cfg)
  formation = PARTY_FORM_STANDARD;
  num_in_party = 0;
  memset(u6_roster_raw, 0, sizeof(u6_roster_raw)); // plan 109 S15a
+ memset(u6_names_raw, 0, sizeof(u6_names_raw)); // plan 109 S15a-2
  prev_leader_x = prev_leader_y = 0;
  defer_removing_dead_members = false;
  autowalk = false;
@@ -118,9 +119,11 @@ bool Party::load(NuvieIO *objlist)
 
 
  objlist->seek(OBJLIST_OFFSET_PARTY_NAMES);
+ objlist->readToBuf((unsigned char *)u6_names_raw, 16 * 14); // [U6 orig] plan 109 S15a-2: 0x14A6A reads the 224 bytes
  for(i=0;i<num_in_party;i++)
   {
-   objlist->readToBuf((unsigned char *)member[i].name,PARTY_NAME_MAX_LENGTH + 1); // read in Player name.
+   memcpy(member[i].name, u6_names_raw + i * 14, PARTY_NAME_MAX_LENGTH + 1); // read in Player name.
+   member[i].name[PARTY_NAME_MAX_LENGTH] = '\0';
   }
  objlist->seek(OBJLIST_OFFSET_PARTY_ROSTER);
  for(i=0;i<16;i++)
@@ -181,10 +184,7 @@ bool Party::save(NuvieIO *objlist)
 
 
  objlist->seek(OBJLIST_OFFSET_PARTY_NAMES);
- for(i=0;i<num_in_party;i++)
-  {
-   objlist->writeBuf((unsigned char *)member[i].name,PARTY_NAME_MAX_LENGTH + 1);
-  }
+ objlist->writeBuf((unsigned char *)u6_names_raw, 16 * 14); // [U6 orig] plan 109 S15a-2: 0x14EDF writes the 224 bytes
 
  objlist->seek(OBJLIST_OFFSET_PARTY_ROSTER);
  u6_raw_sync();
@@ -219,11 +219,34 @@ bool Party::add_actor(Actor *actor)
 
     num_in_party++;
     u6_roster_raw[num_in_party - 1] = actor->get_actor_num(); // [U6 orig] plan 109 S15a: 0x1EF66 ds:3532[8E50] (the old [n])
+    {   // [U6 orig] plan 109 S15a-2: 0x1EF66:18-24 - the name: strcpy if shorter than 14, else strncpy 13 (byte 13 kept)
+        // (nuvie's Converse::npc_name stands for 0x1ED50: up to 15 bytes, '_' -> '.'; 0x1ED50 stops at a high-bit byte
+        // and fixes only NPC 110's third byte - recorded)
+        const char *nm = converse->npc_name(actor->id_n);
+        char *d = u6_names_raw + (num_in_party - 1) * 14;
+        size_t len = nm ? strlen(nm) : 0;
+        if(len < 14) memcpy(d, nm ? nm : "", len + 1);
+        else { memcpy(d, nm, 13); }
+    }
     reform_party();
     return true;
    }
 
  return false;
+}
+
+/* [U6 orig] plan 109 S15a-2: 0x3C20E strcpy(slot dst, slot src) - to the NUL included; the original reads on past the
+ * block when there is none (nuvie stops at the block's end, logged) */
+void Party::u6_names_strcpy(int dst, int src)
+{
+ int d = dst * 14, s = src * 14;
+ for(; s < 16 * 14 && d < 16 * 14; s++, d++)
+   {
+    u6_names_raw[d] = u6_names_raw[s];
+    if(u6_names_raw[s] == '\0')
+      return;
+   }
+ DEBUG(0, LEVEL_WARNING, "Party: a party name without its NUL inside the block (slot %d)\n", src);
 }
 
 /* plan 109 S15a: the members are the authority for the first n roster bytes; a path that changed them without the
@@ -261,7 +284,10 @@ bool Party::remove_actor(Actor *actor, bool keep_party_flag)
       }
       // [U6 orig] plan 109 S15a: 0x1F048:23 / 0x2C2E5:174 pull i < n down - the old tail [n] becomes the new [n]
       for(int j = i; j < num_in_party && j + 1 < 16; j++)
-        u6_roster_raw[j] = u6_roster_raw[j + 1];
+        {
+         u6_roster_raw[j] = u6_roster_raw[j + 1];
+         u6_names_strcpy(j, j + 1); // [U6 orig] plan 109 S15a-2: 0x1F048:25 / the death's 0x3C20E
+        }
       if(i != (num_in_party - 1))
         {
          for(;i+1<num_in_party;i++)

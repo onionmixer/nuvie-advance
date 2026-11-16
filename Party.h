@@ -104,9 +104,12 @@ class Party {
  // tail past the count included (the join 0x1EF66 writes [n], LEAVE 0x1F048 / the death 0x2C2E5 pull i < n down,
  // boarding 0x2722E writes [n] = 0, the load / save move all 16)
  uint8 u6_roster_raw[16];
+ // [U6 orig] plan 109 S15a-2: ds:3236 (OBJLIST 0xF00..0xFDF) - 16 names x 14 bytes as the original keeps them
+ char u6_names_raw[16 * 14];
+ void u6_names_strcpy(int dst, int src); // 0x3C20E between slots (to the NUL, bounded by the block)
  public:
  const uint8 *u6_raw_roster() const { return u6_roster_raw; }
- void u6_board_raw() { if(num_in_party < 16) u6_roster_raw[num_in_party] = 0; } // 0x2722E:68-69
+ void u6_board_raw() { if(num_in_party < 16) { u6_roster_raw[num_in_party] = 0; memcpy(u6_names_raw + num_in_party * 14, u6_names_raw, 14); } } // 0x2722E:68-72
  void u6_raw_sync(); // the first n bytes = the members (a safety net; logged when they differed)
  protected:
  uint8 formation; // walking formation
