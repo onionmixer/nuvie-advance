@@ -915,6 +915,16 @@ uint32 Actor::inventory_count_object(uint16 obj_n)
     U6Link *link = 0;
     Obj *obj = 0;
     U6LList *inv = get_inventory_list();
+    std::vector<Obj *> run;
+    // [U6 orig] plan 109i-42 §261: an irregular chain (S7e) - 0x1B9ED's run from the first child, while below the actor
+    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->fn_desc_run(id_n, true, run))
+    {
+        uint16 q = 0;
+        for(size_t i = 0; i < run.size(); i++)
+            if(run[i]->obj_n == obj_n)
+                q = (uint16)(q + obj_manager->u6_units(run[i]));
+        return q;
+    }
 
     for(link = inv->start(); link != NULL; link = link->next)
     {
@@ -936,6 +946,20 @@ Obj *Actor::inventory_get_object(uint16 obj_n, uint8 qual, bool match_quality, u
  U6LList *inventory;
  U6Link *link;
  Obj *obj;
+ std::vector<Obj *> run;
+ // [U6 orig] plan 109i-42 §261: an irregular chain (S7e) - 0x21B03's run from nxt[actor], while below it; nuvie's match
+ // rules kept (the frame only for a direct inventory object, as the recursion below)
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->fn_desc_run(id_n, false, run))
+ {
+   for(size_t i = 0; i < run.size(); i++)
+   {
+     Obj *o = run[i];
+     bool direct = o->get_engine_loc() == OBJ_LOC_INV || o->get_engine_loc() == OBJ_LOC_READIED;
+     if(o->obj_n == obj_n && (match_quality == false || o->quality == qual) && (!direct || match_frame_n == false || o->frame_n == frame_n))
+       return o;
+   }
+   return NULL;
+ }
 
  inventory = get_inventory_list();
  for(link=inventory->start();link != NULL;link=link->next)
@@ -1102,6 +1126,10 @@ void Actor::u6_delete_gold(Obj *o)
 uint16 Actor::u6_subtract_gold(uint16 need, U6LList *scope)
 {
  U6LList *root = scope ? scope : get_inventory_list();
+ // [U6 orig] plan 109i-42 §261: an irregular chain (S7e) - 0x1B8B8's run is not nuvie's list: typed stop, then nuvie's
+ // own subtraction (the callers credit the destination first: refusing here would duplicate the gold)
+ if(U6ObjListBridge::get()->fn_scope_irregular(this, root))
+    U6ObjListBridge::get()->stop("fn view: a subtraction on an irregular chain (S7e, step C3)");
  Obj *next = root->start() ? (Obj *)root->start()->data : NULL;
  while(next != NULL)
    {
@@ -1131,6 +1159,10 @@ uint32 Actor::inventory_del_object(uint16 obj_n, uint32 qty, uint8 quality)
  Obj *obj;
  uint16 oqty = 0;
  uint32 deleted = 0;
+ // [U6 orig] plan 109i-42 §261: an irregular chain (S7e) - 0x1B8B8's run is not nuvie's list: typed stop, then nuvie's
+ // own deletion (a caller may have credited something already)
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->fn_scope_irregular(this, NULL))
+    U6ObjListBridge::get()->stop("fn view: a subtraction on an irregular chain (S7e, step C3)");
 
  if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && obj_n == OBJ_U6_GOLD)
    return (uint16)qty - u6_subtract_gold((uint16)qty);

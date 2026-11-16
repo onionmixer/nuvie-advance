@@ -272,6 +272,25 @@ Obj *Obj::find_in_container(uint16 obj_n, uint8 quality, bool match_quality, uin
   
   if(container == NULL)
     return NULL;
+  // [U6 orig] plan 109i-42 §261: an irregular chain below this container (S7e) - 0x21B03's run from nxt (nuvie's rules)
+  if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+  {
+    std::vector<Obj *> run;
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    if(b->fn_desc_run(b->obj_record(this), false, run))
+    {
+      for(size_t i = 0; i < run.size(); i++)
+      {
+        Obj *o = run[i];
+        if(o->obj_n == obj_n && (match_quality == false || o->quality == quality) && (match_frame_n == false || o->frame_n == frame_n))
+        {
+          if(prev_obj != NULL && o == *prev_obj) prev_obj = NULL;
+          else if(prev_obj == NULL || *prev_obj == NULL) return o;
+        }
+      }
+      return NULL;
+    }
+  }
   
   for(link = container->start();link != NULL;link=link->next)
   {
@@ -318,6 +337,19 @@ uint32 Obj::get_total_qty(uint16 match_obj_n)
   
   if(obj_n == match_obj_n)
     total_qty += obj_units(this);
+  // [U6 orig] plan 109i-42 §261: an irregular chain below this container (S7e) - 0x1B9ED's run instead of the lists
+  if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && container)
+  {
+    std::vector<Obj *> run;
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    if(b->fn_desc_run(b->obj_record(this), true, run))
+    {
+      for(size_t i = 0; i < run.size(); i++)
+        if(run[i]->obj_n == match_obj_n)
+          total_qty = (uint16)(total_qty + obj_units(run[i]));
+      return total_qty;
+    }
+  }
 
   if(container != NULL)
   {

@@ -738,6 +738,37 @@ void U6ObjListBridge::fn_release(bool restore)
     fn_releasing = false;
 }
 
+bool U6ObjListBridge::fn_desc_run(int p, bool from_first, std::vector<Obj *> &run)
+{
+    run.clear();
+    if(!shadow || p < 0 || p >= U6ObjList::N || !fn_is_irregular(p))
+        return false;
+    int c = from_first ? m->first_child(p) : m->nxt[p];
+    for(int g = 0; c >= 0 && (m->flags[c] & 0x18) != 0 && m->is_desc(p, c) && g <= U6ObjList::N; c = m->nxt[c], g++)
+    {
+        Obj *o = c >= 0x100 ? rec_obj[c] : NULL;
+        if(!o || fn_is_parked(o))
+            { stop("fn view: a record of a descendant run has no object in nuvie's lists"); run.clear(); return false; }
+        run.push_back(o);
+    }
+    return true;
+}
+
+bool U6ObjListBridge::fn_scope_irregular(Actor *a, U6LList *scope)
+{
+    if(!shadow || fn_irregular.empty())
+        return false;
+    if(a && (scope == NULL || scope == a->get_inventory_list()) && fn_is_irregular(a->get_actor_num()))
+        return true;
+    for(size_t i = 0; i < fn_irregular.size(); i++)
+    {
+        const int p = fn_irregular[i];
+        if(p >= 0x100 && rec_obj[p] && rec_obj[p]->container == scope)
+            return true;
+    }
+    return false;
+}
+
 /* [U6 orig] plan 109i-42 §257 (S7e step A): every bound record in state 8 / 0x10 / 0x18 whose parent's first child 0x19D00
  * (19D00:9-12: nxt[p] contained with parent p) and next child 0x19D59 (19D59:14-22: the contained run after it, parent p;
  * ds:0656 0 here, as the inventory view 0x1DF45 walks) never reach it. Detection only: nuvie's objects stay. */

@@ -28,6 +28,7 @@
 class Obj;
 class NuvieIO;
 class Actor;
+class U6LList;
 
 enum U6ObjListTxn { U6OL_NONE = 0, U6OL_MOVE, U6OL_CONSTRUCT, U6OL_EGG, U6OL_MOONGATE, U6OL_CLEANUP, U6OL_COMMAND, U6OL_FACE, U6OL_VEHICLE, U6OL_HORSE, U6OL_HORN, U6OL_REST };
 enum U6ObjListGet { U6OL_GET_STACK, U6OL_GET_TORCH, U6OL_GET_OBJ };
@@ -590,6 +591,13 @@ private:
     // recursive count / find / subtract would reach other records than the original's
     std::vector<int> fn_irregular;
     bool fn_is_irregular(int p) const { return std::binary_search(fn_irregular.begin(), fn_irregular.end(), p); }
+public:
+    // [U6 orig] plan 109i-42 §261 (S7e step C2): for an irregular parent p (an actor number or a container record), the
+    // original's descendant run as nuvie objects in chain order - from first_child(p) (0x1B9ED / 0x1B8B8) or from nxt[p]
+    // (0x21B03); false: p is regular, nuvie's own lists are the original's
+    bool fn_desc_run(int p, bool from_first, std::vector<Obj *> &run);
+    bool fn_scope_irregular(Actor *a, U6LList *scope);   // §261: the actor's inventory or an irregular parent's list
+private:
     bool fn_orphans = false;             // fn_hidden is not empty: verify() re-scans
 public:
     // [U6 orig] plan 109i-42 §258 (S7e step B): nuvie's objects follow the walk - a hidden record's object waits in a
