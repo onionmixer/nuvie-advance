@@ -460,7 +460,11 @@ friend class Magic; // FIXME
  void u6_prompt_hide_cursor(); // §220d/f/p
  // [U6 orig] plan 109 S14a: 0x16125(0)'s 0x15747 call with the inventory focus (ds:0492 2, 04C0 0x92) - B6B3 / B6AF /
  // B6B1 / B6DF from the inventory cursor cell. values(): false when nuvie cannot say (no model, cursor hidden, ...)
- bool u6_panel_cursor_values(int &rec, int &px, int &py);
+ bool u6_panel_cursor_values(int &rec, int &px, int &py, bool need_shown = true);
+ // [U6 orig] plan 109 S14b-1: the command common end 0x142CA -> 0x14303 -> 0x16125(0) -> 0x145D3 (Cast, Talk, Look,
+ // Get, Drop, Move, Use, Rest): u6_cmd_focus2 = the command's last read ended with the inventory focus (0492 still 2)
+ bool u6_cmd_focus2 = false;
+ void u6_cmd_complete() { int r, x, y; if(u6_cmd_focus2 && u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); u6_cmd_focus2 = false; }
  void u6_panel_cursor_commit(int rec, int px, int py) { u6_pick_rec = rec; u6_pick_x = px; u6_pick_y = py; u6_pick_dark = 0; }
  void u6_panel_cursor_erase() { int r, x, y; if(u6_panel_cursor_values(r, x, y)) u6_panel_cursor_commit(r, x, y); }
  bool u6_key_cmd = false; // S14a: a command key (A / C / D / G / M / U / T / L / R), not an icon or the mouse

@@ -448,7 +448,7 @@ void Converse::stop()
     {
         U6ObjListBridge::get()->music_select();
         Event *ev = Game::get_game()->get_event();
-        if(ev && ev->u6_talk_cmd) { ev->u6_talk_cmd = false; U6ObjListBridge::get()->music_select(); }   // §274: 0x142B4
+        if(ev && ev->u6_talk_cmd) { ev->u6_talk_cmd = false; U6ObjListBridge::get()->music_select(); ev->u6_cmd_complete(); }   // §274: 0x142B4; plan 109 S14b-1: 0x14306
     }
 
     if(Game::get_game()->using_new_converse_gump())

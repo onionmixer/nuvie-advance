@@ -5482,6 +5482,7 @@ void Event::doAction() {
     if (u6_talk_cmd && !game->get_converse()->running()) {
       u6_talk_cmd = false;
       U6ObjListBridge::get()->music_select();
+      u6_cmd_complete(); // [U6 orig] plan 109 S14b-1: 0x142B4 then 0x142CA -> 0x14306
     }
     endAction();
   } else if (mode == USE_MODE) {
@@ -6003,6 +6004,7 @@ bool Event::newAction(EventMode new_mode) {
   // call 0x16125(0) first; an icon (0x141E1) and the mouse do not
   if (u6_prev_focus == 2 && u6_key_cmd && !u6_icon_command)
     u6_panel_cursor_erase();
+  u6_cmd_focus2 = false; // S14b-1: a new command
   // Combat and a refused Cast set MOVE_MODE directly, so hide the cursor here
   if (cursor_mode && game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style())
     map_window->set_show_cursor(false);
@@ -6214,6 +6216,10 @@ void Event::endAction(bool prompt) {
        to return, but leave returned input. Clear returned input only when
        entering INPUT_MODE, or deleting Event. */
   if (/*game->user_paused() ||*/ mode == INPUT_MODE || mode == KEYINPUT_MODE) {
+    // [U6 orig] plan 109 S14b-1: an inventory pick leaves ds:0492 at 2 (16399:255) until the command's common end; a
+    // cursor hidden by space / ESC (0492 0) or a map read (0492 1) does not
+    if (mode == INPUT_MODE && game_type_u6())
+      u6_cmd_focus2 = input.select_from_inventory && !u6_prompt_was_hidden;
     if (mode == INPUT_MODE)
       u6_press_dir_end(); // plan 49
     mode = last_mode;
@@ -6228,8 +6234,13 @@ void Event::endAction(bool prompt) {
       view_manager->get_inventory_view()->set_show_cursor(false);
 //    game->set_mouse_pointer(0);
     return;
-  } else if (!looking_at_spellbook)
+  } else if (!looking_at_spellbook) {
+    // [U6 orig] plan 109 S14b-1: the command's own end (Talk ends after its conversation: talk / Converse)
+    if (game_type_u6() && (mode == CAST_MODE || mode == LOOK_MODE || mode == GET_MODE || mode == DROP_MODE
+        || mode == PUSH_MODE || mode == USE_MODE || mode == REST_MODE))
+      u6_cmd_complete();
     set_mode(MOVE_MODE);
+  }
 
   map_window->updateBlacking();
 }
@@ -6317,12 +6328,12 @@ void Event::moveCursorToMapWindow(bool ToggleCursor) {
  * B6B3 = E709, B6AF / B6B1 = the centre ds:2C56 / 2C58 when E709 < 0x100, else B6AF = 0; otherwise B6B3 = -1 and
  * 0x1E55E - a doll slot (the original slot by screen position): B6B3 = E6E4[slot] (0 / 1 -> -1), B6AF = slot; else -1.
  * nuvie's inventory view with its cursor shown stands for 0492 2 / 04C0 0x92; the caller checks the moment. */
-bool Event::u6_panel_cursor_values(int &rec, int &px, int &py) {
+bool Event::u6_panel_cursor_values(int &rec, int &px, int &py, bool need_shown) {
   if (!game_type_u6() || game->is_new_style())
     return false;
   U6ObjListBridge *b = U6ObjListBridge::get();
   InventoryView *iv = view_manager->get_inventory_view();
-  if (!b->active() || !iv || view_manager->get_current_view() != iv || !iv->get_show_cursor())
+  if (!b->active() || !iv || view_manager->get_current_view() != iv || (need_shown && !iv->get_show_cursor()))
     return false;
   int area, x, y;
   iv->u6_cursor_cell(area, x, y);
