@@ -2546,7 +2546,9 @@ function actor_yell_for_help(attacking_actor, defending_actor, dmg)
       if defending_actor.wt >= 0x80 then
          if attacking_actor.wt == WT_PLAYER then
             if defending_actor.obj_n == 0x188 then -- musician
-               defending_actor.frame_n = defending_actor.old_frame_n
+               -- [U6 orig] plan 109 S8b: 0x2CC0E:34 - the full saved word ds:8C30 (with the original list model)
+               if u6_model_active() then Actor.u6_restore_word(defending_actor)
+               else defending_actor.frame_n = defending_actor.old_frame_n end
             end
             defending_actor.wt = WT_ATTACK_PARTY
          end
@@ -2621,6 +2623,9 @@ end
 
 function activate_city_guards()
 --dgb("activate_city_guards()")
+   -- [U6 orig] plan 109 S8b: with the original list model the C++ 0x2CAFE (Event::u6_city_alarm: karma -5, raw
+   -- worktype bytes, the lute player's saved word); this Lua copy stays for nuvie's own lists
+   if u6_city_alarm() then return end
    local i
    local player_loc = player_get_location()
    local cx, cy = u6_view_centre() -- [U6 orig] 0x2CB66 (guards < 0x20) / 0x2CBAA (others < 6): the centre (plan 109i-41a-2a)
@@ -2794,7 +2799,7 @@ function caught_by_guard(actor)
       actor.align = ALIGNMENT_EVIL
    
       local i 
-      for i=1,0xff do
+      for i=0,0xff do -- [U6 orig] plan 109 S8b: 0x298D0:72 from record 0 (codex)
          local a = Actor.get(i)
          if a.wt == WT_GUARD_ARREST_PLAYER then
             a.wt = WT_ASSAULT

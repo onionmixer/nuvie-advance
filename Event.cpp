@@ -3046,7 +3046,7 @@ void Event::u6_city_alarm() {
   MapCoord l = u6_centre_loc(); // [U6 orig] 0x2CB66/0x2CBAA: the centre (plan 109i-41a-2)
   for (int i = 0; i < 0x100; i++) {
     Actor *a = am->get_actor((uint8)i);
-    if (!a || a->get_obj_n() == 0 || a->get_z() != l.z || !a->is_alive() || a->is_in_party()
+    if (!a || (a->get_obj_n() == 0 && a->get_frame_n() == 0) || a->get_z() != l.z || !a->is_alive() || a->is_in_party() // the full word (codex)
         || a->get_alignment() != ACTOR_ALIGNMENT_NEUTRAL)
       continue;
     if (a->get_obj_n() == 0x17E) {

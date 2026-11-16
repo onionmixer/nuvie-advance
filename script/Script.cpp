@@ -249,6 +249,8 @@ static int nscript_u6_test_save(lua_State *L);
 static int nscript_u6_test_load(lua_State *L);
 static int nscript_u6_load_keeps_party(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
+static int nscript_u6_model_active(lua_State *L);
+static int nscript_u6_city_alarm(lua_State *L);
 static int nscript_u6_sched_live(lua_State *L);
 static int nscript_u6_full_redraw(lua_State *L);
 static int nscript_u6_gather_avatar_death(lua_State *L);
@@ -806,6 +808,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_sched_live);
    lua_setglobal(L, "u6_sched_live");
+
+   lua_pushcfunction(L, nscript_u6_model_active);
+   lua_setglobal(L, "u6_model_active");
+
+   lua_pushcfunction(L, nscript_u6_city_alarm);
+   lua_setglobal(L, "u6_city_alarm");
 
    lua_pushcfunction(L, nscript_u6_full_redraw);
    lua_setglobal(L, "u6_full_redraw");
@@ -3443,6 +3451,22 @@ static int nscript_u6_sched_live(lua_State *L)
    bool ok = !strcmp(op, "pass") ? b->sched_pass_live() : !strcmp(op, "outside") ? b->sched_outside_live(a)
            : !strcmp(op, "adopt") ? b->sched_adopt_live(a) : !strcmp(op, "dispatch") ? b->sched_dispatch_live(a) : false;
    lua_pushboolean(L, ok && b->active()); return 1;
+}
+
+/* [U6 orig] plan 109 S8b: u6_model_active() -> whether the original list model follows this game (production, unlike
+ * the self-test u6_shadow_active); u6_city_alarm() -> 0x2CAFE (Event::u6_city_alarm) with the model active, true when run */
+static int nscript_u6_model_active(lua_State *L)
+{
+	lua_pushboolean(L, Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active());
+	return 1;
+}
+
+static int nscript_u6_city_alarm(lua_State *L)
+{
+	bool on = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active();
+	if(on) Game::get_game()->get_event()->u6_city_alarm();
+	lua_pushboolean(L, on);
+	return 1;
 }
 
 static int nscript_u6_shadow_active(lua_State *L)

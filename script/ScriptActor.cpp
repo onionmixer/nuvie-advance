@@ -929,7 +929,13 @@ static int nscript_actor_set_visible_flag(Actor *actor, lua_State *L)
 
 static int nscript_actor_set_worktype(Actor *actor, lua_State *L)
 {
-   actor->set_worktype((uint8)lua_tointeger(L, 3));
+   // [U6 orig] plan 109 S8b: with the original schedule machine live every original writer of ds:3544 behind a Lua
+   // `actor.wt =` writes the byte raw (survey runtime/work/109i42/s311/notes.md, codex audit); U6Actor::set_worktype's
+   // wake / frame / base type / walk / facing effects belong to nuvie's own schedules
+   if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->sched_live_now())
+      actor->u6_set_worktype_byte((uint8)lua_tointeger(L, 3));
+   else
+      actor->set_worktype((uint8)lua_tointeger(L, 3));
    return 0;
 }
 
