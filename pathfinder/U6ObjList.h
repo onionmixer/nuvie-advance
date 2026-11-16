@@ -118,6 +118,7 @@ public:
     void (*win_fill)(struct Mem &, void *);
     void *win_fill_ctx;
     int writer_hang, writer_undecided;           // the search found no match in a fully known window / met unknown memory
+    int b3_residue;                              // §283: 0x1BA62's unwritten [bp-4] for this write-out (-1: not decided)
     std::vector<std::pair<int, int> > writer_log; // record, the found j (16 bits) or 0x10000 hang / 0x10001 undecided
     std::vector<int> writer_unknown_o;            // §268: for each undecided search, the window offset of the unknown word
     int ub_events;                   // parent searches that left the ordinal table (original undefined behaviour)
@@ -157,7 +158,7 @@ public:
             bdd8 = 0; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
-            memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0;
+            memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1;
             it_cur = -1; it_second = 0; dat0658 = 0; it_key = 0; it_flags2 = 0; it_base = 0;
             tf1tab = tf2tab = 0; bttab = 0; level = 0; memset(astat, 0, sizeof(astat)); uninit = 0; pred_fail = 0; hang = 0; dat0656 = 0; dat065a = 0;
             dat04c0 = dat04b3 = 0; memset(roster, 0, sizeof(roster)); ctr_x = ctr_y = 0; dat06e6 = 0; move_flags = 0;
@@ -536,7 +537,9 @@ public:
             // byte 3 in the buffer: the low byte of [bp-4] (1BB5B copies 3 bytes from bp-6); 1BA62 never writes [bp-4] and
             // 1BD48 calls nothing else between its calls, so it is the stack's leftover - 0 in the measured Save (dosbox
             // run3: all 26 contained entries, and SS:FF90 = 0). The file's byte 3 is left as before (recorded, §265)
-            if(8 * k + 8 <= 0x6000) { wset(8 * k + 1, rec.b[1]); wset(8 * k + 2, rec.b[2]); wset(8 * k + 3, 0); }
+            // §283 (§266 measured): with the residue decided, the file and the buffer get it (dosbox run4 / Unicorn pre3c-d)
+            if(b3_residue >= 0) rec.b[3] = b3_residue & 0xFF;
+            if(8 * k + 8 <= 0x6000) { wset(8 * k + 1, rec.b[1]); wset(8 * k + 2, rec.b[2]); wset(8 * k + 3, b3_residue >= 0 ? b3_residue & 0xFF : 0); }
             writer_log.push_back(std::make_pair(r, j & 0xFFFF));
         }
         out.push_back(rec);
@@ -1356,6 +1359,13 @@ inline void save_window(Mem &m, std::map<int, std::vector<Rec8> > &raw, int z, i
 {
     m.win_begin(); // §265: the buffer was the map back buffer until now
     z &= 0xFFFF;
+    // [U6 orig] §283: the Save (Ctrl-S, 0x14318-0x14350) prints the answer with 0x17C83 right before 0x14EDF; its 0x1791E
+    // push bp leaves FFB4 FD37 at SS:FF90..FF95 and nothing up to the write-out touches them (Unicorn pre3d, dosbox run4).
+    // 0x1BA62's [bp-4] is SS:FF90 under 1BD48 (surface: B4) and SS:FF94 under 1C473 (a dungeon level: FD). A timer
+    // interrupt landing in 1BD48's loop may push other bytes there in the original (run4: 0 after record 268) - nuvie's
+    // write-out takes no interrupt (the user's rule for timing-dependent bytes: nuvie's state at that moment)
+    struct B3 { Mem &m; int old; B3(Mem &mm, int v) : m(mm), old(mm.b3_residue) { m.b3_residue = v; } ~B3() { m.b3_residue = old; } };
+    B3 b3(m, z == 0 ? 0xB4 : 0xFD);
     if(z == 0)
     {
         for(int s = 0; s < 4; s++)
