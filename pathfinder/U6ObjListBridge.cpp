@@ -10630,11 +10630,15 @@ int U6ObjListBridge::pick_transform(char cmd, int r, int b6af, int b6b1, bool ab
     return r;
 }
 
-int U6ObjListBridge::combat_resolve(int r,bool &ok)
+int U6ObjListBridge::combat_resolve(int r,bool &ok,bool bind)
 {
     ok=false;
     if(!shadow) return -1;
     if(r<0) { ok=true;return -1; }
+    // [U6 orig] plan 109i-42 §255: bind false (0x2D13D:130 on the B6B3 mirror, any stale value) - 0x2D04C only reads the
+    // record's word: a free record (word 0, type 0) is itself; nothing is stopped, nuvie's objects are not compared
+    if(!bind && r<U6ObjList::N && m->objw[r]==0) { ok=true;return r; }
+    if(!bind && r>=U6ObjList::N) return -1;                                  // past the tables: the caller keeps its value
     if(r>=U6ObjList::N || m->objw[r]==0) { stop("combat target resolve: no such record");return -1; }
     const int t=m->objw[r]&0x3FF;
     int res=r;
@@ -10654,6 +10658,7 @@ int U6ObjListBridge::combat_resolve(int r,bool &ok)
             if(c<0x100 && (m->objw[c]&0x3FF)==0x176) { res=c;break; }
         }
     }
+    if(!bind) { ok=!model_broken();return ok ? res : -1; }
     bool bound=false;
     if(res<0x100) {
         Actor *o=Game::get_game()->get_actor_manager()->get_actor((uint8)res);

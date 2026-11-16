@@ -313,6 +313,9 @@ sint16 SpellView::u6_enter(sint16 saved)
 	u6_page_from_cursor();
 	u6_draw_page();
 	sint8 i = u6_find(q);
+	// [U6 orig] plan 109i-42 §255 (S14 step 7): the Enter (0x16399:194-206 Cast, 455-470 the A1 Look too) writes
+	// B6B3 = 0x2178A(q) - the cell, -1 none - and B6AF / B6B1 = FFFF after redrawing the page
+	Game::get_game()->get_event()->u6_pick_rec = i;
 	if(getenv("U6_OBJLIST_TRACE"))
 		fprintf(stderr, "U6OBJLIST spell list enter: quality %x cell %d page %d rows %d\n", q, i, u6_ebb1, u6_ebaa);
 	return i < 0 ? -1 : u6_ebb6[i];
@@ -793,6 +796,10 @@ GUI_status SpellView::MouseDown(int x, int y, int button)
 	{
 		// [U6 orig] plan 109i-42 §187: 0x15C80-0x15C9D - a row below EBAA chooses EBB6[row] at once (no cursor write, no
 		// new page; a cast writes both books in 0x25BDF), a row past it nothing
+		// [U6 orig] plan 109i-42 §255: 0x15C8F writes B6B3 = the row (0-7) before the EBAA test (the pixel edges of the
+		// original's x > 0xB8 / 16 <= y < 0x50 against doing_nothing above are recorded, not matched)
+		if(y >= 0 && y < 8)
+			event->u6_pick_rec = y;
 		if(y >= 0 && y < u6_ebaa)
 		{
 			u6_row_spell = u6_ebb6[y];

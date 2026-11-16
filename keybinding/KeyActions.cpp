@@ -261,6 +261,16 @@ void ActionPartyView(int const *params)
 		VIEW_MANAGER->set_party_mode();
 }
 
+/* [U6 orig] plan 109i-42 §255 (S14 step 7): the keyboard 0x16399 reads '*' and +/- in the inventory (0x92) and actor (0x90)
+ * panels only, with ds:098B 0 (no conversation, 20AD3:85) - whether the current view is one of those for a U6 classic game */
+static bool u6_b6b3_panel_key()
+{
+	if(GAME->get_game_type() != NUVIE_GAME_U6 || GAME->is_new_style() || GAME->get_converse()->running())
+		return false;
+	View *cur = VIEW_MANAGER->get_current_view();
+	return cur && (cur == (View *)VIEW_MANAGER->get_inventory_view() || cur == (View *)VIEW_MANAGER->get_actor_view());
+}
+
 void ActionNextPartyMember(int const *params)
 {
 	if(EVENT->using_control_cheat())
@@ -271,11 +281,18 @@ void ActionNextPartyMember(int const *params)
 		{
 			uint8 party_num = ACTOR_VIEW->get_party_member_num();
 			if(PARTY->get_party_size() >= party_num+2)
+			{
+				// [U6 orig] §255: 0x99 -> 0x17178: 04B3 < 8E50 - 1 -> 04B3 + 1, 033A = 1, B6B3 = FFFF (0x1716F); at the end nothing
+				if(u6_b6b3_panel_key())
+					EVENT->u6_pick_rec = -1;
 				ACTOR_VIEW->set_party_member(party_num+1);
+			}
 		}
 		else if(!INVENTORY_VIEW->is_picking_pocket())
 		{
 			uint8 party_num = INVENTORY_VIEW->get_party_member_num();
+			if(PARTY->get_party_size() >= party_num+2 && u6_b6b3_panel_key())
+				EVENT->u6_pick_rec = -1; // [U6 orig] §255: as above (the bounds test, whatever nuvie's member change does)
 			if(PARTY->get_party_size() >= party_num+2
 			   && INVENTORY_VIEW->set_party_member(party_num+1))
 				VIEW_MANAGER->set_inventory_mode();
@@ -293,11 +310,18 @@ void ActionPreviousPartyMember(int const *params)
 		{
 			uint8 party_num = ACTOR_VIEW->get_party_member_num();
 			if(party_num >= 1)
+			{
+				// [U6 orig] §255: 0x9A -> 0x1715C: 04B3 > 0 -> 04B3 - 1, 033A = 1, B6B3 = FFFF (0x1716F); at 0 nothing
+				if(u6_b6b3_panel_key())
+					EVENT->u6_pick_rec = -1;
 				ACTOR_VIEW->set_party_member(party_num-1);
+			}
 		}
 		else if(!INVENTORY_VIEW->is_picking_pocket())
 		{
 			uint8 party_num = INVENTORY_VIEW->get_party_member_num();
+			if(party_num >= 1 && u6_b6b3_panel_key())
+				EVENT->u6_pick_rec = -1; // [U6 orig] §255: as above
 			if(party_num >= 1 && INVENTORY_VIEW->set_party_member(party_num-1))
 				VIEW_MANAGER->set_inventory_mode();
 		}
@@ -340,6 +364,10 @@ void ActionToggleView(int const *params)
 {
 	if(!GAME->is_new_style())
 	{
+		// [U6 orig] plan 109i-42 §255: '*' (0x16399:384-402) in the actor (0x90) or inventory (0x92) panel - the steal's
+		// panel 0x92 (24235:58) too - writes B6B3 = FFFF (nuvie does not switch a pickpocket's view: recorded)
+		if(u6_b6b3_panel_key())
+			EVENT->u6_pick_rec = -1;
 		if(VIEW_MANAGER->get_current_view() == ACTOR_VIEW)
 			VIEW_MANAGER->set_inventory_mode();
 		else if(VIEW_MANAGER->get_current_view() == INVENTORY_VIEW && !INVENTORY_VIEW->is_picking_pocket())

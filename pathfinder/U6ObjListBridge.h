@@ -213,7 +213,7 @@ public:
     int combat_obj_at(uint16 x,uint16 y,Actor *attacker,bool &ok);
     // [U6 orig] 0x2D04C (plan 109i-42 §141): a body record's owner (hydra body, two-tile half, serpent segment) on the
     // model, else the record itself; ok false: no shadow model or refused (stopped)
-    int combat_resolve(int r,bool &ok);
+    int combat_resolve(int r,bool &ok,bool bind=true);   // bind false: the model only (§255, the B6B3 mirror)
     bool record0_carries_vehicle() const { return shadow && vehicle_aboard_model(); } // plan 109i-42 §215 (the save's roster[count])
     // [U6 orig] plan 109i-42 §217: the selector alias's selected member (roster[2C54], the player actor) directly inside
     // record 0 (0x1B59D: its location word is the parent, the third byte kept); x / y / z its record's bytes as read

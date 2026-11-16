@@ -1530,6 +1530,8 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
          end
          attacker.magic = attacker.magic - circle
       end
+      -- [U6 orig] plan 109i-42 §255: 0x2D13D:130 B6B3 = 0x2D04C(EC9E) before the spell routine (after the magic test)
+      u6_resolve_pick_rec()
       
       -- [U6 orig] plan 109i-42 §156: 0x2D501 ds:04A5 = 0, the spell routine 0x25495(1, quality), 0x2D522 ds:04A5 = 1 (set,
       -- [U6 orig] not restored); then "%s is charmed.\n" (ds:1BD7) for 'P' when EBB2 == 0xFE, "%s is paralyzed.\n" (ds:1BE7)

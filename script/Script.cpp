@@ -252,6 +252,7 @@ static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_full_redraw(lua_State *L);
 static int nscript_u6_gather_avatar_death(lua_State *L);
 static int nscript_u6_set_pick_rec(lua_State *L);
+static int nscript_u6_resolve_pick_rec(lua_State *L);
 static int nscript_u6_test_search(lua_State *L);
 static int nscript_u6_test_player_step(lua_State *L);
 static int nscript_u6_selftest_settle_load(lua_State *L);
@@ -808,6 +809,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_set_pick_rec);
    lua_setglobal(L, "u6_set_pick_rec");
+
+   lua_pushcfunction(L, nscript_u6_resolve_pick_rec);
+   lua_setglobal(L, "u6_resolve_pick_rec");
 
    lua_pushcfunction(L, nscript_u6_test_search);
    lua_setglobal(L, "u6_test_search");
@@ -3463,6 +3467,29 @@ static int nscript_u6_set_pick_rec(lua_State *L)
 	return 0;                                                           // any other value: unchanged
 }
 
+/* [U6 orig] plan 109i-42 §255 (S14 step 7): 0x2D13D:130 - a spellbook / 0x150 attack's spell branch writes B6B3 =
+   0x2D04C(EC9E), EC9E being that attack's B6B3 (2D13D:71: the player's input / an AI worktype's target, both on the mirror);
+   ds:B6B3 = 0x2D04C(ds:B6B3) on the model's words only (the mirror may hold any stale value: 0 at start, a freed record);
+   unchanged when the model cannot answer */
+static int nscript_u6_resolve_pick_rec(lua_State *L)
+{
+	Event *ev = Game::get_game()->get_event();
+	if(Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+		return 0;
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	int r0 = ev->u6_pick_rec;
+	if(!b->active() || !b->idle_for_query())
+		return 0;
+	bool rok = false;
+	int q = b->combat_resolve(r0, rok, false);                       // a number only: no binding compared, no stop
+	if(!rok)
+		return 0;
+	ev->u6_pick_rec = q;
+	if(getenv("U6_OBJLIST_TRACE"))
+		fprintf(stderr, "U6OBJLIST pick record resolve: %d -> %d\n", r0, q);
+	return 0;
+}
+
 static int nscript_u6_gather_avatar_death(lua_State *L)
 {
 	lua_pushboolean(L, U6ObjListBridge::get()->take_gather_avatar());
@@ -4539,7 +4566,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
             { "up", SDLK_UP, SDL_SCANCODE_UP }, { "down", SDLK_DOWN, SDL_SCANCODE_DOWN }, { "b", SDLK_b, SDL_SCANCODE_B },
             { "l", SDLK_l, SDL_SCANCODE_L }, { "t", SDLK_t, SDL_SCANCODE_T }, { "d", SDLK_d, SDL_SCANCODE_D }, { "c", SDLK_c, SDL_SCANCODE_C }, { "1", SDLK_1, SDL_SCANCODE_1 },
             { "g", SDLK_g, SDL_SCANCODE_G }, { "m", SDLK_m, SDL_SCANCODE_M }, { "u", SDLK_u, SDL_SCANCODE_U },
-            { "f2", SDLK_F2, SDL_SCANCODE_F2 } }; // §220c: l t d c 1; §220e: g m u; §249: f2
+            { "f2", SDLK_F2, SDL_SCANCODE_F2 }, { "f1", SDLK_F1, SDL_SCANCODE_F1 }, { "f4", SDLK_F4, SDL_SCANCODE_F4 },
+            { "kp*", SDLK_KP_MULTIPLY, SDL_SCANCODE_KP_MULTIPLY }, { "kp+", SDLK_KP_PLUS, SDL_SCANCODE_KP_PLUS },
+            { "minus", SDLK_MINUS, SDL_SCANCODE_MINUS } }; // §220c: l t d c 1; §220e: g m u; §249: f2; §255: f1 f4 kp* kp+ minus
         const char *n=luaL_checkstring(L,2); size_t i=0;
         for(; i<sizeof(keys)/sizeof(keys[0]) && strcmp(n,keys[i].n); i++) ;
         if(i==sizeof(keys)/sizeof(keys[0])) return luaL_error(L,"key-sym: unknown key");
