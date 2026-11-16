@@ -112,6 +112,8 @@ protected:
  // plan 109i-42 section 198 self-test only: the object in grid cell k (0..11, the first page)
  Obj *selftest_grid_obj(int k) { return get_obj_at_location(objlist_offset_x + (k % 4) * 16, objlist_offset_y + (k / 4) * 16); }
  void selftest_set_row(int r) { row_offset = r; } // the page scrolled down by r rows
+ uint16 u6_row_offset() const { return row_offset; } // plan 109 S14c: ds:07CE = 4 * this
+ uint32 u6_shown_count(); // plan 109 S14c: ds:E6F6 - the listed objects (grid_skip's filter)
  std::vector<uint16> *selftest_qty_sink; // plan 109i-42 section 205: test only, the counts drawn while set
 
 

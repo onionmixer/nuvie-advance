@@ -371,6 +371,23 @@ GUI_status InventoryView::KeyDown(SDL_Keysym key)
     int u6_area0, u6_x0, u6_y0, u6_rec = 0, u6_px = 0, u6_py = 0;
     u6_cursor_cell(u6_area0, u6_x0, u6_y0);
     bool u6_dir = false, u6_have = u6ev->u6_panel_cursor_values(u6_rec, u6_px, u6_py);
+    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+    {   // [U6 orig] plan 109 S14c: the original's graph, one move per key (a diagonal too); B6D9 set as 0x164F1 does
+        static const sint8 kdx[8] = {0, 1, 1, 1, 0, -1, -1, -1}, kdy[8] = {-1, -1, 0, 1, 1, 1, 0, -1}; // ds:1A2 / ds:1AA
+        int d = -1;
+        switch(keybinder->GetActionKeyType(a))
+        {
+            case NORTH_KEY: d = 0; break; case NORTH_EAST_KEY: d = 1; break; case EAST_KEY: d = 2; break; case SOUTH_EAST_KEY: d = 3; break;
+            case SOUTH_KEY: d = 4; break; case SOUTH_WEST_KEY: d = 5; break; case WEST_KEY: d = 6; break; case NORTH_WEST_KEY: d = 7; break;
+            default: break;
+        }
+        if(d >= 0)
+        {
+            u6ev->u6_b6d9 = d;
+            u6_cursor_move(kdx[d], kdy[d]);
+            return GUI_YUM;
+        }
+    }
 
     switch(keybinder->GetActionKeyType(a))
     {
@@ -459,6 +476,66 @@ void InventoryView::moveCursorToButton(uint8 button_num)
 void InventoryView::moveCursorToTop()
 {
     cursor_pos.area = INVAREA_TOP;
+    u6_top_col = -1; // S14c: nuvie's own entry - the column is cursor_pos.x + 3
+}
+
+/* [U6 orig] plan 109 S14c: 0x16399:292-340 - the inventory focus' direction keys on the original's cells: 0499 0..6
+ * (0-2 the doll's columns, 3-6 the grid's), 049A 0..2; 049A -1 the owner icon (0499 kept), 3 the command row (0499
+ * 0..4). In range: 0x16125(0), the doll's centre (1,1) jumps one more step, 0x16125(1). Out of range, from a grid column
+ * or below the rows: above with no scroll - the owner icon (not while picking a pocket, ds:EBB5); above scrolled -
+ * key 0x95 (0x1E48E, 0499 = x, no erase); below, south, more than 12 left - key 0x96 (0x1E45A); else below - the
+ * command row with 0499 clamped 0..4 (not while picking a pocket); anything else is ignored. Each erase writes B6B3
+ * (S14a's 0x15747 values of the cell left), the owner icon / command row ones too when the cell stays. */
+static const int u6_doll_cell_loc[3][3] = { {1, 0, 2}, {3, -1, 4}, {5, 7, 6} }; // [049A][0499] -> nuvie location
+void InventoryView::u6_cursor_move(sint8 dx, sint8 dy)
+{
+    Event *ev = Game::get_game()->get_event();
+    int c, r; // the original's 0499 / 049A
+    if(cursor_pos.area == INVAREA_LIST) { c = cursor_pos.x + 3; r = cursor_pos.y; }
+    else if(cursor_pos.area == INVAREA_TOP) { c = u6_top_col >= 0 ? u6_top_col : cursor_pos.x + 3; r = -1; }
+    else if(cursor_pos.area == INVAREA_COMMAND) { c = cursor_pos.x; r = 3; }
+    else { c = 1; r = 0;
+        for(int rr = 0; rr < 3; rr++) for(int cc = 0; cc < 3; cc++) if(u6_doll_cell_loc[rr][cc] == cursor_pos.x) { c = cc; r = rr; } }
+    int x = c + dx, y = r + dy;
+    int rec = 0, px = 0, py = 0;
+    bool have = ev->u6_panel_cursor_values(rec, px, py); // the cell being left
+    const bool pocket = picking_pocket;                  // ds:EBB5
+    const bool south = dx == 0 && dy > 0;                // ds:B6D9 == 4
+    const int skipped = inventory_widget->u6_row_offset() * 4;  // ds:07CE
+    const int shown = (int)inventory_widget->u6_shown_count(); // ds:E6F6
+    int nc = c, nr = r;
+    if(x >= 0 && x <= 6 && y >= 0 && y <= 2) {
+        if(x == 1 && y == 1) { x = 1 + dx; y = 1 + dy; }
+        nc = x; nr = y;
+    } else if((x > 2 && x < 7) || y > 2) {
+        if(y < 3 || shown - skipped < 0xD || !south) {
+            if(y >= 0 || skipped == 0) {
+                if(y < 0 && !pocket) nr = -1;            // the owner icon, 0499 kept
+                else if(y < 3 || pocket) return;         // LAB_1464_27a9
+                else { nr = 3; nc = x < 0 ? 0 : x > 4 ? 4 : x; }
+            } else { // 0x95: 0x1E48E scrolls up, 0499 = x, the cursor redrawn (0x17200 -> 0x16125(1))
+                if(inventory_widget->up_arrow()) update_display = true;
+                if(r >= 0 && r <= 2 && x >= 3) { cursor_pos.area = INVAREA_LIST; cursor_pos.x = x - 3; }
+                else if(r == -1) { u6_top_col = x; if(x >= 3) cursor_pos.x = x - 3; }
+                update_cursor();
+                return;
+            }
+        } else { // 0x96: 0x1E45A scrolls down, 0499 = x
+            if(inventory_widget->down_arrow()) update_display = true;
+            if(r == 3) cursor_pos.x = x < 0 ? 0 : x > 4 ? 4 : x;
+            else if(x >= 3) { cursor_pos.area = INVAREA_LIST; cursor_pos.x = x - 3; }
+            update_cursor();
+            return;
+        }
+    } else
+        return; // ignored
+    if(have) ev->u6_panel_cursor_commit(rec, px, py); // 0x16125(0)
+    if(nr == -1) { cursor_pos.area = INVAREA_TOP; u6_top_col = c; if(c >= 3) cursor_pos.x = c - 3; }
+    else if(nr == 3) { cursor_pos.area = INVAREA_COMMAND; cursor_pos.x = nc; }
+    else if(nc >= 3) { cursor_pos.area = INVAREA_LIST; cursor_pos.x = nc - 3; cursor_pos.y = nr; }
+    else { cursor_pos.area = INVAREA_DOLL; cursor_pos.x = u6_doll_cell_loc[nr][nc]; }
+    update_display = true;
+    update_cursor(); // 0x16125(1)
 }
 
 /* Put cursor over the next slot or icon in relative direction new_x, new_y. */

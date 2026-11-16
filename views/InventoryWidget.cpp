@@ -399,6 +399,18 @@ GUI_status InventoryWidget::MouseDown(int x, int y, int button)
  return GUI_PASS;
 }
 
+/* [U6 orig] plan 109 S14c: ds:E6F6, the objects the grid lists (0x1DA30: direct, not readied; nuvie's grid_skip) */
+uint32 InventoryWidget::u6_shown_count()
+{
+ U6LList *inventory = container_obj ? container_obj->container : (actor ? actor->get_inventory_list() : NULL);
+ uint32 n = 0;
+ if(inventory)
+   for(U6Link *link = inventory->start(); link != NULL; link = link->next)
+     if(!grid_skip((Obj *)link->data))
+       n++;
+ return n;
+}
+
 inline uint16 InventoryWidget::get_list_position(int x, int y)
 {
  uint16 list_pos;

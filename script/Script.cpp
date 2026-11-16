@@ -4653,7 +4653,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
             { "g", SDLK_g, SDL_SCANCODE_G }, { "m", SDLK_m, SDL_SCANCODE_M }, { "u", SDLK_u, SDL_SCANCODE_U },
             { "f2", SDLK_F2, SDL_SCANCODE_F2 }, { "f1", SDLK_F1, SDL_SCANCODE_F1 }, { "f4", SDLK_F4, SDL_SCANCODE_F4 },
             { "kp*", SDLK_KP_MULTIPLY, SDL_SCANCODE_KP_MULTIPLY }, { "kp+", SDLK_KP_PLUS, SDL_SCANCODE_KP_PLUS },
-            { "minus", SDLK_MINUS, SDL_SCANCODE_MINUS }, { "a", SDLK_a, SDL_SCANCODE_A } }; // plan 109 S14a: a // §220c: l t d c 1; §220e: g m u; §249: f2; §255: f1 f4 kp* kp+ minus
+            { "minus", SDLK_MINUS, SDL_SCANCODE_MINUS }, { "a", SDLK_a, SDL_SCANCODE_A },
+            { "kp7", SDLK_KP_7, SDL_SCANCODE_KP_7 }, { "kp9", SDLK_KP_9, SDL_SCANCODE_KP_9 }, { "kp1", SDLK_KP_1, SDL_SCANCODE_KP_1 },
+            { "kp3", SDLK_KP_3, SDL_SCANCODE_KP_3 } }; // plan 109 S14a: a; S14c: the keypad diagonals // §220c: l t d c 1; §220e: g m u; §249: f2; §255: f1 f4 kp* kp+ minus
         const char *n=luaL_checkstring(L,2); size_t i=0;
         for(; i<sizeof(keys)/sizeof(keys[0]) && strcmp(n,keys[i].n); i++) ;
         if(i==sizeof(keys)/sizeof(keys[0])) return luaL_error(L,"key-sym: unknown key");
@@ -4838,6 +4840,10 @@ static int nscript_u6_selftest_effects(lua_State *L)
         return 1;
     }
     else if(!strcmp(op,"record")) { lua_pushinteger(L,b->obj_record(nscript_get_obj_from_args(L,2))); return 1; }
+    else if(!strcmp(op,"inv-cell")) { // plan 109 S14c (test only, read-only): the inventory cursor's area, x, y, shown count
+        InventoryView *iv=g->get_view_manager()->get_inventory_view(); int ar, cx, cy; iv->u6_cursor_cell(ar, cx, cy);
+        lua_pushinteger(L,ar); lua_pushinteger(L,cx); lua_pushinteger(L,cy); lua_pushinteger(L,(int)iv->get_inventory_widget()->u6_shown_count()); return 4; }
+    else if(!strcmp(op,"inv-row")) { lua_pushinteger(L,g->get_view_manager()->get_inventory_view()->get_inventory_widget()->u6_row_offset()); return 1; } // S14c (test only)
     else if(!strcmp(op,"pick-seed")) { // plan 109 S14a (test only): B6B3 / B6AF / B6B1 / B6DF fixture values
         Event *pe=g->get_event(); pe->u6_pick_rec=luaL_checkinteger(L,2); pe->u6_pick_x=luaL_checkinteger(L,3); pe->u6_pick_y=luaL_checkinteger(L,4); pe->u6_pick_dark=luaL_checkinteger(L,5); return 0; }
     else if(!strcmp(op,"converse-cd")) { // plan 109 S8a (test only): the conversation's worktype opcode 0xCD on actor a, value v
