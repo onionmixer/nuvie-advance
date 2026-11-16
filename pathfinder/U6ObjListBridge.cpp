@@ -1298,13 +1298,23 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         aboard_pending = false;
         // [U6 orig] plan 109i-42 §226: 0x14A6A looks at no word - a record 0 parked by 0x274B5 (0x58 on level 0xE) takes
         // the roster too (the selector alias after leaving a vehicle)
-        if(!Game::get_game()->get_party()->is_in_vehicle())
+        // [U6 orig] plan 109 S15b-2c: the on-map runtime alias saved (0x14EDF:47-51) - the roster goes into record 0 too,
+        // and the running game becomes the loaded alias (§208's state, set last)
+        Game *g15 = Game::get_game();
+        const bool live_alias = !g15->get_party()->is_in_vehicle() && g15->get_player()->u6_alias;
+        if(!g15->get_party()->is_in_vehicle() && !live_alias)
             { stop("aboard: the save says aboard, nuvie or record 0 does not"); return; }
         for(size_t i = 0; i < aboard_roster.size(); i++)
             if(m->into_container(0x10, 0, aboard_roster[i]) < 0)
                 { stop("aboard: a roster record could not go into record 0"); return; }
         if(model_broken())
             { stop("aboard: undefined behaviour putting the roster into record 0"); return; }
+        if(live_alias)
+        {
+            g15->get_party()->u6_set_in_vehicle_raw(true); // passive, as the §208 load (no music / combat / worktype)
+            g15->get_party()->hide();
+            g15->get_player()->u6_alias = false;            // Party::in_vehicle carries 2C54 == 8E50 now
+        }
         if(getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST aboard: %d roster records into record 0\n", (int)aboard_roster.size());
     }
