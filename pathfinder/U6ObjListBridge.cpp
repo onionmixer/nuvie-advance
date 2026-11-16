@@ -814,6 +814,15 @@ bool U6ObjListBridge::bb_load()
     if(!read_game_file("maptiles.vga", mt_raw) || !read_game_file("masktype.vga", mk_raw) || !read_game_file("tileindx.vga", ti)
        || !read_game_file("objtiles.vga", bb_tiles.objt) || !read_game_file("basetile", bt) || !read_game_file("animdata", an))
         return false;
+    bb_tiles.animdata = an;
+    std::vector<uint8> am_raw;
+    if(read_game_file("animmask.vga", am_raw) && !am_raw.empty())
+    {
+        U6Lzw lz; uint32 n3 = 0;
+        unsigned char *c3 = lz.decompress_buffer(&am_raw[0], (uint32)am_raw.size(), n3);
+        if(c3) bb_tiles.animmask.assign(c3, c3 + n3);
+        free(c3);
+    }
     U6Lzw lzw;
     uint32 n1 = 0, n2 = 0;
     unsigned char *a = lzw.decompress_buffer(&mt_raw[0], (uint32)mt_raw.size(), n1);
@@ -868,14 +877,24 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
     // maptiles.vga from its start (§264: equal to a dosbox capture but for the water bytes); driver 0x3F copies masked
     // spans into tiles 16..47 from 9 / 11 / 13 / 15 (drv.asm 2D2F) - tiles 8..47's data stay unknown until that is
     // reproduced; [0xBBB8, 0xBBC0) is uninitialised padding (unknown)
+    // §270: the shore tiles 16..47 as driver 0x3F left them at the idle counter ds:0338 (the bridge's idle_counter:
+    // the user's rule for the timing-dependent bytes - nuvie's state at that moment)
+    std::vector<uint8> tm;
+    const bool water_ok = U6BackBuffer::tile_memory(bb_tiles, idle_counter, tm);
     std::vector<uint8> water(bb_tiles.mapt.size(), 0);
-    for(int t = 8; t <= 47; t++)
-        for(size_t k = (size_t)bb_tiles.tidx[t] * 16; k < (size_t)bb_tiles.tidx[t] * 16 + 256 && k < water.size(); k++) water[k] = 1;
+    if(!water_ok)
+        for(int t = 16; t <= 47; t++)
+            for(size_t k = (size_t)bb_tiles.tidx[t] * 16; k < (size_t)bb_tiles.tidx[t] * 16 + 256 && k < water.size(); k++) water[k] = 1;
     for(int o = 0xBBC0; o < 0x10000; o++)
     {
         size_t k = (size_t)(o - 0xBBC0);
-        if(k < bb_tiles.mapt.size() && !water[k]) x.wset(o, bb_tiles.mapt[k]);
+        if(k < bb_tiles.mapt.size() && !water[k]) x.wset(o, water_ok ? tm[k] : bb_tiles.mapt[k]);
     }
+    // §269: the 8 bytes between 4D50's end and the driver's paragraph (FUN_10cb_04db rounds up to 581A:0) are never
+    // allocated, so never zeroed - three dosbox captures hold the same leftover "111127\0" "2" there (the startup's
+    // earlier use of that memory; recorded: another start path could leave other bytes)
+    static const uint8 pad[8] = { 0x31, 0x31, 0x31, 0x31, 0x32, 0x37, 0x00, 0x32 };
+    for(int i = 0; i < 8; i++) x.wset(0xBBB8 + i, pad[i]);
 }
 
 bool U6ObjListBridge::q_reagent(int a, int t, int &out)

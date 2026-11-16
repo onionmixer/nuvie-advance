@@ -30,6 +30,8 @@ struct Tiles
     std::vector<uint8_t> objt;      // objtiles.vga
     std::vector<uint16_t> basetile; // basetile (1024 words)
     std::set<int> unknown_tiles;    // tiles whose pixels this port cannot give (aliases, cycled water, the clock)
+    std::vector<uint8_t> animmask;  // animmask.vga, LZW-decompressed (§270: driver 0x3F's 32 masks, 0x40 each)
+    std::vector<uint8_t> animdata;  // animdata (count, tile_to_animate[32], first_anim_frame[32], and_masks[32], shift_values[32])
     bool ok() const { return !mapt.empty() && tidx.size() >= 2048 && mt.size() >= 0xE00 && !objt.empty() && basetile.size() >= 1024; }
     uint8_t mask(int n) const { return mt[n & 0x7FF]; }
 };
@@ -167,6 +169,50 @@ inline bool render(const Tiles &t, const uint8_t *ds, uint8_t *buf, uint8_t *kno
         blit(t, buf, i * 16, 0, 0x1B6); blit(t, buf, i * 16, 0xA0, 0x1B7);
     }
     if(cursor_unknown) memset(known, 0, SIZE);
+    return true;
+}
+
+/* [U6 orig] plan 109i-42 §270 (S7e 2b-2): the driver's tile memory after the idle routine 0x12023 - each run does
+ * `inc ds:0338`, re-points the animated tiles (0x4B: tile_to_animate[i] -> first_anim_frame[i] + ((and_mask[i] & c) >>
+ * shift[i]) for the water entries, mode 1) and, when the new counter is even, driver 0x3F (2D2F): for i = 0..31 a masked
+ * copy (0x2CFA, animmask + 0x40 * i: m[0] bytes, then {skip, copy} pairs until 0, the same offsets in source and
+ * destination) from the tile the static table cs:0x2C00 names (as re-pointed) into shore tile 16 + i. Sources (frames
+ * 448..511) and destinations do not overlap, so the memory depends on the last call only; before the first call it is
+ * the file (= frame 4). A dosbox capture (ds:0338 = 0x9D) is rebuilt with 0 differences (runtime/work/109i42/s302/water.py). */
+inline bool tile_memory(const Tiles &t, unsigned counter, std::vector<uint8_t> &mem)
+{
+    mem = t.mapt;
+    if(counter < 2) return true;                                     // 0x3F has not run yet
+    if(t.animmask.size() < 32 * 0x40 || t.animdata.size() < 194) return false;
+    static const uint8_t src_tile[32] = { 11,11,13,13,15,15,9,9, 13,15,11,9,11,13,15,9, 13,15,15,9,9,11,11,13, 9,11,15,13,13,15,9,11 };
+    std::vector<uint32_t> par(512);
+    for(int n = 0; n < 512; n++) par[n] = t.tidx[n];
+    const uint8_t *a = &t.animdata[0];
+    const int cnt = a[0] | a[1] << 8;
+    for(int i = 0; i < cnt && i < 32; i++)
+    {
+        const int tile = a[2 + 2 * i] | a[3 + 2 * i] << 8, first = a[66 + 2 * i] | a[67 + 2 * i] << 8;
+        const int msk = a[130 + i], shf = a[162 + i] & 0x1F;
+        if(tile < 8 || tile > 15) continue;                          // only the water tiles feed 0x3F (mode 1 entries)
+        const int v = first + ((msk & counter) >> shf);
+        if(v < 0x200) par[tile] = par[v];
+    }
+    for(int i = 0; i < 32; i++)
+    {
+        size_t si = (size_t)par[src_tile[i]] * 16, di = (size_t)par[16 + i] * 16, bx = 0x40 * (size_t)i;
+        if(si + 256 > mem.size() || di + 256 > mem.size()) return false;
+        int c = t.animmask[bx++];
+        for(int k = 0; k < c; k++) mem[di + k] = mem[si + k];
+        si += c; di += c;
+        for(int guard = 0; guard < 64; guard++)
+        {
+            c = t.animmask[bx++]; if(c == 0) break;
+            si += c; di += c;
+            c = t.animmask[bx++]; if(c == 0) break;
+            for(int k = 0; k < c && di + k < mem.size() && si + k < mem.size(); k++) mem[di + k] = mem[si + k];
+            si += c; di += c;
+        }
+    }
     return true;
 }
 

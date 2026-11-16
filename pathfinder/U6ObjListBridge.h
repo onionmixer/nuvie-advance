@@ -661,6 +661,7 @@ private:
 public:
     void bb_fill(U6ObjList::Mem &x);                     // the window's [0, 0x7900) from the last frame (known where ported)
     bool bb_render_ds(const uint8 *ds, std::vector<uint8> &buf, std::vector<uint8> &known);   // §268: test entry
+    bool bb_tile_memory(unsigned counter, std::vector<uint8> &mem) { return bb_load() && U6BackBuffer::tile_memory(bb_tiles, counter, mem); } // §270: test entry
 private:
     bool bb_load();
     std::vector<uint8> view_ds, view_far;   // plan 109i-29a: the view caches' DS image and the far tables (process lifetime)

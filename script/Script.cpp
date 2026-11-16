@@ -4796,6 +4796,13 @@ static int nscript_u6_selftest_effects(lua_State *L)
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); Actor *a=iv->get_inventory_widget()->get_actor();
         lua_pushinteger(L,a ? a->get_actor_num() : -1); lua_pushinteger(L,iv->get_party_member_num()); return 2;
     }
+    else if(!strcmp(op,"bb-water")) { // plan 109i-42 §270 (test only): (counter, seg file) -> compared, differences over the tile memory 0xBBC0..
+        std::vector<uint8> seg(0x10000, 0), mem; FILE *f = fopen(luaL_checkstring(L,3), "rb");
+        bool rd = f && fread(&seg[0], 1, 0x10000, f) == 0x10000; if(f) fclose(f);
+        if(!rd || !b->bb_tile_memory((unsigned)luaL_checkinteger(L,2), mem)) return 0;
+        int cmp = 0, diff = 0;
+        for(int o = 0xBBC0; o < 0x10000 && (size_t)(o - 0xBBC0) < mem.size(); o++) { cmp++; if(mem[o - 0xBBC0] != seg[o]) diff++; }
+        lua_pushinteger(L,cmp); lua_pushinteger(L,diff); return 2; }
     else if(!strcmp(op,"bb-render")) { // plan 109i-42 §268 (test only): (ds file, seg file) -> compared, differences, unknown cells' bytes
         std::vector<uint8> ds(0x10000, 0), seg(0x10000, 0), buf, known;
         FILE *f1 = fopen(luaL_checkstring(L,2), "rb"), *f2 = fopen(luaL_checkstring(L,3), "rb");
