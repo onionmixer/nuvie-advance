@@ -335,11 +335,10 @@ struct NuvieEggHost : public U6EggHatch::Host
         return ((a->get_alignment() - 1) & 3) << 5;
     }
     void set_alignment_bits(int id, int bits) { U6ObjListBridge::get()->mirror_alignment(id, bits); if(A(id)) A(id)->set_alignment((uint8)(((bits & 0x60) >> 5) + 1)); }
-    // [U6 orig] the hatch goes on writing the worktype of a monster it has just deleted (U6EggHatch: place() failed);
-    // the original's write only reaches the worktype table. nuvie's U6Actor::set_worktype would also restore the freed
-    // slot's obj_n (base type), and find_free_temp_actor then drops that slot from the free chain (plan 101): a freed
-    // slot is left alone - create_temp_actor sets the worktype again when the slot is reused.
-    void set_worktype(int id, int wt) { Actor *a = A(id); if(a && a->get_obj_n() != 0) a->set_worktype((uint8)wt); }
+    // [U6 orig] 0x366B0 (0x36BB5 / 0x36BFC): the worktype ds:3544 and the combat mode ds:9E35 get the same byte, raw -
+    // also for a monster the hatch has just deleted (place() failed; the save writes the freed slot's bytes). Plan 109
+    // S8a: nuvie's U6Actor::set_worktype restored the freed slot's obj_n (plan 101) and wrote no combat mode.
+    void set_worktype(int id, int wt) { Actor *a = A(id); if(a) { a->u6_set_worktype_byte((uint8)wt); a->u6_set_combat_mode_byte((uint8)wt); } }
     // [U6 orig] 0x36C10-0x36C2F: only the movement flags' low 3 bits (plan 102a; nuvie's set_direction also turned the
     // frame and the body) - nuvie's direction follows for the Lua that keeps its walking state there
     void set_direction_bits(int id, int d)

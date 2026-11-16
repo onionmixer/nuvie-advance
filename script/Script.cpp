@@ -4802,6 +4802,21 @@ static int nscript_u6_selftest_effects(lua_State *L)
         return 1;
     }
     else if(!strcmp(op,"record")) { lua_pushinteger(L,b->obj_record(nscript_get_obj_from_args(L,2))); return 1; }
+    else if(!strcmp(op,"converse-cd")) { // plan 109 S8a (test only): the conversation's worktype opcode 0xCD on actor a, value v
+        Actor *ca = Game::get_game()->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2));
+        if(ca) ConverseInterpret::u6_op_worktype(ca, (uint32)luaL_checkinteger(L,3));
+        lua_pushboolean(L, ca != NULL); return 1;
+    }
+    else if(!strcmp(op,"actor-model")) { // plan 109 S8a (test only, read-only): nuvie status, model status, model word, nuvie word, saved word
+        int a = luaL_checkinteger(L,2);
+        Actor *ca = Game::get_game()->get_actor_manager()->get_actor((uint8)a);
+        U6ObjListBridge *br = U6ObjListBridge::get();
+        if(!ca || !br->active()) return 0;
+        const U6ObjList::Mem &mm = br->model();
+        lua_pushinteger(L, ca->u6_status_byte()); lua_pushinteger(L, mm.astat[a]); lua_pushinteger(L, mm.objw[a]);
+        lua_pushinteger(L, (ca->get_obj_n() & 0x3FF) | ((ca->get_frame_n() & 0x3F) << 10)); lua_pushinteger(L, ca->get_u6_saved_word());
+        return 5;
+    }
     else if(!strcmp(op,"model-rec")) { // plan 109i-42 §198: read-only, record r's flags, parent, word and quantity word in the model
         int r=luaL_checkinteger(L,2); if(!b->active() || r<0 || r>=U6ObjList::N) return 0;
         const U6ObjList::Mem &mm=b->model();

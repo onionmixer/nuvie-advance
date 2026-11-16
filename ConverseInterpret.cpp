@@ -35,8 +35,38 @@
 #include "ConverseSpeech.h"
 #include "MsgScroll.h"
 #include "U6ObjListBridge.h"
+#include "U6Actor.h"
 
 //#define CONVERSE_DEBUG
+
+/* [U6 orig] plan 109 S8a: the worktype opcode 0xCD, 0x205A1-0x2060C (with the original list model active): the byte is
+ * written raw (no same-value test); a full word 0x91 also sets the asleep status (ds:9FAB | 4) and lays the actor down
+ * (0x2B5A4, its rider dismount included); unless the word is 0x95 a playing musician's type 0x188 becomes 0x182 (frame
+ * kept). Without the model nuvie's own set_worktype. Also the self-test op converse-cd. */
+void ConverseInterpret::u6_op_worktype(Actor *cnpc, uint32 value)
+{
+    if(!(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active()))
+    {
+        cnpc->set_worktype(value);
+        return;
+    }
+    U6ObjListBridge *bridge = U6ObjListBridge::get();
+    uint8 id = cnpc->get_actor_num();
+    uint16 w = value & 0xFFFF;
+    cnpc->u6_set_worktype_byte((uint8)(w & 0xFF));
+    if(w == 0x91)
+    {
+        cnpc->u6_set_status_byte(cnpc->u6_status_byte() | 4);
+        bridge->status_sync(cnpc);
+        static_cast<U6Actor *>(cnpc)->u6_sleep();   // status | 4 (again, idempotent) and 0x2B5A4
+    }
+    Actor *cur = Game::get_game()->get_actor_manager()->get_actor(id);
+    if(w != 0x95 && cur && (cur->get_obj_n() & 0x3FF) == 0x188)
+    {
+        static_cast<U6Actor *>(cur)->u6_set_type_keep_frame(0x182);
+        bridge->actor_word_written(cur);
+    }
+}
 
 ConverseInterpret::ConverseInterpret(Converse *owner)
 {
@@ -867,7 +897,7 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
             v[1] = pop_arg(i); // worktype
             cnpc = converse->actors->get_actor(npc_num(v[0]));
             if(cnpc)
-                cnpc->set_worktype(v[1]);
+                u6_op_worktype(cnpc, v[1]);
             break;
         case U6OP_INVENTORY: // 0xbe
             converse->print("!inventory\n");

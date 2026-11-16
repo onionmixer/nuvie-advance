@@ -180,6 +180,8 @@ protected:
     bool get_run()       { return(top_frame() ? top_frame()->run : true); }
 
 public:
+    static void u6_op_worktype(Actor *cnpc, uint32 value); // [U6 orig] plan 109 S8a: 0xCD (0x205A1)
+
     ConverseInterpret(Converse *owner);
     virtual ~ConverseInterpret();
 

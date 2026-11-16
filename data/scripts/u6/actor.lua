@@ -4392,6 +4392,15 @@ local function avatar_death_body(nopump)
 		end
 		party_heal() -- need to heal before player_move
 	end
+	-- [U6 orig] plan 109 S8a: 0x1890C turns worktype 0x9B into 0x81 for records 0..0xDF (raw, no temp test) in its record
+	-- loop, before its 0x13B62 / 0x2B1AC / teleport / time skip; with the original schedule machine live the old path
+	-- does the same (nuvie's own schedules keep the old 0x86 below)
+	if not done and u6_sched_live() then
+		for i=0,0xdf do
+			local actor = Actor.get(i)
+			if actor.wt == WT_ATTACK_PARTY then Actor.u6_set_worktype(actor, 0x81) end
+		end
+	end
 	party_update_leader()
 	party_u6_party_mode() -- [U6 orig] 0x1890C's 0x13B62 (0x18AB3) before 0x2B1AC and the teleport (plan 109i-20)
 	party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (0x1890C:44, unconditional)
@@ -4409,7 +4418,7 @@ local function avatar_death_body(nopump)
 			local actor = Actor.get(i)
 			actor.mpts = 0
 			if actor.temp == false and actor.wt == WT_ATTACK_PARTY then
-				actor.wt = WT_WALK_TO_LOCATION
+				actor.wt = WT_WALK_TO_LOCATION -- nuvie's own schedules (the live machine wrote 0x81 above)
 			end
 		end
 		avatar.mpts=1
