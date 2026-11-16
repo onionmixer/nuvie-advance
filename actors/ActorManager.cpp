@@ -799,11 +799,11 @@ void ActorManager::updateSchedules(bool teleport)
     for(int i=0;i<ACTORMANAGER_MAX_ACTORS;i++)
     	if(!actors[i]->is_in_party()) // don't do scheduled activities while partying
     	{
-    		// [U6 orig] plan 109 schedule S6a: with the original machine live (0x2AED5 at GameClock::inc_hour) nuvie's own
-    		// schedule step is not run; its torch policy (not traced to the original yet) is kept
-    		if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->sched_live_now())
-    			actors[i]->handle_lightsource(cur_hour);
-    		else
+    		// [U6 orig] plan 109 schedule S6a / S6f-2: with the original machine live (0x2AED5 at GameClock::inc_hour)
+    		// nuvie's own schedule step is not run, nor its torch policy (handle_lightsource): the original has no NPC torch
+    		// lighting by hour / level / eclipse (0x13305 burns lit torches of party members only; Use 0x32661 and the
+    		// light spells 0x21E8F change torches)
+    		if(!(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->sched_live_now()))
     			actors[i]->updateSchedule(cur_hour, teleport);
     	}
 }
