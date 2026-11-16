@@ -895,6 +895,9 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
     // earlier use of that memory; recorded: another start path could leave other bytes)
     static const uint8 pad[8] = { 0x31, 0x31, 0x31, 0x31, 0x32, 0x37, 0x00, 0x32 };
     for(int i = 0; i < 8; i++) x.wset(0xBBB8 + i, pad[i]);
+    // [U6 orig] plan 109i-42 §275 (S7e 2b-4): [0x8DB8, 0x93B8) is the map cache ds:B7A4 (4 x 0x180 surface superchunks
+    // 05D2..05D8, or a dungeon level's 0x600) - the model's U6MapLoader::State table (0x14A6A / 0x1C636's loads)
+    for(int i = 0; i < 0x600; i++) x.wset(0x8DB8 + i, x.terrain.map.table[i]);
     // §272: the shared buffer [0x93B8, 0xBBB8) once its callers are all wired
     if(b4d50_wired)
         for(int i = 0; i < 0x2800; i++) if(b4d50_known[i]) x.wset(0x93B8 + i, b4d50[i]);

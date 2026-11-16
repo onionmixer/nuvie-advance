@@ -4820,6 +4820,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); Actor *a=iv->get_inventory_widget()->get_actor();
         lua_pushinteger(L,a ? a->get_actor_num() : -1); lua_pushinteger(L,iv->get_party_member_num()); return 2;
     }
+    else if(!strcmp(op,"mapcache-cmp")) { // plan 109i-42 §275 (test only): (seg file) -> differences of the model's map cache against [0x8DB8, 0x93B8)
+        std::vector<uint8> seg(0x10000, 0); FILE *f = fopen(luaL_checkstring(L,2), "rb");
+        bool rd = f && fread(&seg[0], 1, 0x10000, f) == 0x10000; if(f) fclose(f);
+        if(!rd || !b->active()) return 0;
+        int diff = 0; for(int i = 0; i < 0x600; i++) if(b->model().terrain.map.table[i] != seg[0x8DB8 + i]) diff++;
+        lua_pushinteger(L, diff); return 1; }
     else if(!strcmp(op,"buf4d50-cmp")) { // plan 109i-42 §274 (test only): (seg file) -> the song, differences against [0x93B8, 0xBBB8)
         std::vector<uint8> seg(0x10000, 0); FILE *f = fopen(luaL_checkstring(L,2), "rb");
         bool rd = f && fread(&seg[0], 1, 0x10000, f) == 0x10000; if(f) fclose(f);
