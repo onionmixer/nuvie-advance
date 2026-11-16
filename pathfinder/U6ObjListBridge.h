@@ -91,7 +91,8 @@ public:
     void sched_load(NuvieIO *objlist);
     void sched_save(NuvieIO *objlist);
     // plan 109 schedule S2a: the port's 0x2AED5 on copies (nothing of the game changes) - false + why when refused
-    bool sched_dry_hourly(int hour, int day, bool file_wt, std::string &out, int mut_a = -1, int mut_ow = 0, int what = 1); // what: 1 hourly, 0 pass, 2 both
+    bool sched_dry_hourly(int hour, int day, bool file_wt, std::string &out, int mut_a = -1, int mut_ow = 0, int what = 1); // what: 1 hourly, 0 pass, 2 both, 3 both + 4 rounds of steps
+    std::vector<uint8> sched_ds1a2_test;                   // S2c (test only): ds:01A2-02A9
     void actor_word_written(Actor *a); // explicit original word write, including record 0 / a restored zero word
     void actor_hit_result(Actor *a, bool wrote_word, int pending);
     void status_sync(Actor *a);       // plan 109i-42 §45: nuvie's status byte into the model (a conversation JOIN / LEAVE)

@@ -4837,6 +4837,10 @@ static int nscript_u6_selftest_effects(lua_State *L)
                                                      lua_gettop(L) >= 5 ? luaL_checkinteger(L,5) : -1, lua_gettop(L) >= 6 ? luaL_checkinteger(L,6) : 0,
                                                      lua_gettop(L) >= 7 ? luaL_checkinteger(L,7) : 1);
         lua_pushboolean(L, ok); lua_pushstring(L, o.c_str()); return 2; }
+    else if(!strcmp(op,"sched-ds1a2")) { // plan 109 schedule S2c (test only): (hex of 0x108 bytes) -> ok
+        const char *h = luaL_checkstring(L,2); size_t n = strlen(h); std::vector<uint8> v;
+        for(size_t i = 0; i + 1 < n; i += 2) { unsigned x = 0; sscanf(h + i, "%2x", &x); v.push_back((uint8)x); }
+        b->sched_ds1a2_test = v; lua_pushboolean(L, v.size() == 0x108); return 1; }
     else if(!strcmp(op,"sched-store")) { // plan 109 schedule S1 (test only): (kind 0 index / 1 path / 2 slots, i [, v]) -> loaded, byte
         int k = luaL_checkinteger(L,2), i = luaL_checkinteger(L,3);
         U6ObjListBridge::SchedStore &st = b->sched_store;

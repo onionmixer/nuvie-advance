@@ -2101,6 +2101,15 @@ struct SchedDryCb : public U6Schedule::Callbacks
     }
     void face(int a, int dir) { faces.push_back(std::make_pair(a, dir)); }
     void lie_down(int a) { lies.push_back(a); }
+    // S2c: the walk's step - 0x25D7F on the copy (17B2 = 1, 17B4 = the step's avoid), doors recorded, 18C09 on the copy
+    U6ObjListBridge *br = 0; int leader = 0; bool fail = false; std::string dlog;
+    int can_move(int a, int x, int y)
+    {
+        if(!br || !t || !st) { fail = true; return 0; }
+        return br->gather_can_move(*t, a, x, y, 1, st->avoid, leader, t->move_flags, &fail, 0);
+    }
+    void door(int a, int flag) { char b[32]; snprintf(b, sizeof(b), " %d:%d", a, flag); dlog += b; }
+    int map_tile(int x, int y, int z) { return br && t ? br->terrain_tile(*t, z, y, x) : 0; }
 };
 
 /* plan 109 schedule S2a: 0x2AED5 (hourly selection) of the port on copies of the moment's state. The original's far
@@ -2134,6 +2143,13 @@ bool U6ObjListBridge::sched_dry_hourly(int hour, int day, bool file_wt, std::str
     std::vector<uint8_t> sched(0x10000, 0), ws(0x10000, 0);
     std::copy(sb.begin(), sb.end(), sched.begin());
     uint8_t ds1a2[0x108]; memset(ds1a2, 0, sizeof(ds1a2));
+    if(what == 3)
+    {
+        // S2c (test only for now): the ds:01A2-02A9 table as the test gives it (game.exe's constants and the original's
+        // 1C8..1D2); S6 builds it from game.exe's data and config.u6
+        if(sched_ds1a2_test.size() != 0x108) { out = "refused: no ds:1A2 table"; return false; }
+        memcpy(ds1a2, &sched_ds1a2_test[0], 0x108);
+    }
     SchedDryCb cb;
     U6Schedule::State st; memset(&st, 0, sizeof(st));
     st.ol = t.get(); st.tf1 = &tf[0]; st.tf2 = &tf[0x800]; st.base = &basetile[0]; st.window = t->terrain.tiles;
@@ -2142,6 +2158,11 @@ bool U6ObjListBridge::sched_dry_hourly(int hour, int day, bool file_wt, std::str
     st.ws = &ws[0]; st.ws_off = 0; st.status = status; st.mpts = mpts; st.index = index; st.move_flags = mf; st.base_obj = bo;
     st.b421 = &bb_sched[0]; st.sched = &sched[0]; st.sched_off = 0; st.ds1a2 = ds1a2;
     st.hour = hour & 0xFF; st.day = day & 0xFF; st.cb = &cb;
+    {
+        GameClock *clock = Game::get_game()->get_clock();
+        st.f2c63 = clock->get_timer(7); st.f2c66 = clock->get_timer(10);   // ds:2C63 / 2C66 = timers 7 / 10 (as GatherRun)
+        st.f2cc2 = Game::get_game()->get_party()->is_in_combat_mode() ? 1 : 0;   // ds:2CC2
+    }
     // the entries the selection reads: [5 * B421[a], 5 * B421[a + 1]) for the eligible actors - all inside the buffer?
     int past = 0;
     for(int a = 2; a < 0xE0; a++)
@@ -2151,11 +2172,23 @@ bool U6ObjListBridge::sched_dry_hourly(int hour, int day, bool file_wt, std::str
     }
     uint8_t wt0[0x100], ix0[0x100], st0[0x100]; uint16_t ow0[0x100];
     memcpy(wt0, wt, 0x100); memcpy(ix0, index, 0x100); memcpy(st0, status, 0x100);
+    std::string mp0; for(int a = 2; a < 0xE0; a++) { snprintf(b, sizeof(b), "%02x%02x", mpts[a], mf[a]); mp0 += b; }
     for(int a = 0; a < 0x100; a++) ow0[a] = t->objw[a];
-    cb.t = t.get(); cb.st = &st;
+    cb.t = t.get(); cb.st = &st; cb.br = this;
+    { Actor *p = Game::get_game()->get_player()->get_actor(); cb.leader = p ? p->get_actor_num() : 1; }
     U6Schedule::Walker w(st);
-    if(what == 1 || what == 2) w.hourly_select();
-    if(what == 0 || what == 2) w.schedule_pass();   // S2b: 0x2A3BA (teleports, path searches)
+    if(what == 1 || what == 2 || what == 3) w.hourly_select();
+    if(what == 0 || what == 2 || what == 3) w.schedule_pass();   // S2b: 0x2A3BA (teleports, path searches)
+    int steps = 0;
+    if(what == 3)
+        for(int round = 0; round < 4; round++)       // S2c: 0x29BDA's 0x83..0x85 case (0x29E82): 0x295ED(entry y, x, a)
+            for(int a = 2; a < 0xE0; a++)
+            {
+                if(wt[a] < 0x83 || wt[a] > 0x85) continue;
+                uint8_t lb[3]; w.entry_loc(w.entry(a), lb);
+                int ex = (lb[0] | (lb[1] << 8)) & 0x3FF, ey = (U6Schedule::s16(lb[1] | (lb[2] << 8)) >> 2) & 0x3FF;
+                w.path_step(ey, ex, a); steps++;
+            }
     std::string ix, w2, ow;
     for(int a = 2; a < 0xE0; a++)
     {
@@ -2195,6 +2228,10 @@ bool U6ObjListBridge::sched_dry_hourly(int hour, int day, bool file_wt, std::str
     for(size_t i = 0; i < cb.lies.size(); i++) { snprintf(b, sizeof(b), " %d", cb.lies[i]); lz += b; }
     snprintf(b, sizeof(b), "IN_CTR %d %d %d\n", (sint16)st.cx, (sint16)st.cy, (sint16)st.cz);
     out += "IN_WIN " + wn + "\n" + b + "LIES" + lz + "\n";
+    std::string mp; for(int a = 2; a < 0xE0; a++) { snprintf(b, sizeof(b), "%02x%02x", mpts[a], mf[a]); mp += b; }
+    snprintf(b, sizeof(b), "STEPS %d fail %d leader %d quest %d\n", steps, cb.fail ? 1 : 0, cb.leader,
+             Game::get_game()->get_player()->get_quest_flag() != 0 ? 1 : 0);
+    out += "MPMF " + mp + "\nIN_MPMF " + mp0 + "\nDOORS" + cb.dlog + "\n" + b;
     return true;
 }
 
