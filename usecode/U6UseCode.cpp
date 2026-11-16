@@ -1519,6 +1519,7 @@ bool U6UseCode::use_vortex_cube(Obj *obj, UseCodeEvent ev)
         if(!captured) return true;
         obj_manager->unlink_from_engine(codex);
         delete_obj(codex);
+        game->get_event()->u6_focus2_erase(0); // [U6 orig] plan 109 S14b-3: 0x3945E (0x16125(0), 0492 = 0) inside the Use
         new U6SwirlEffect(obj, captured);
         return false;
     }
@@ -1530,6 +1531,7 @@ bool U6UseCode::use_vortex_cube(Obj *obj, UseCodeEvent ev)
     if(!captured) return true;
     if(bridge->vortex_use(obj, &codex, true) == 1)
     {
+        game->get_event()->u6_focus2_erase(0); // [U6 orig] plan 109 S14b-3: 0x3945E inside the Use
         new U6SwirlEffect(obj, captured);
         return false;
     }
@@ -2087,6 +2089,7 @@ bool U6UseCode::use_shovel(Obj *obj, UseCodeEvent ev)
 
 //        game->get_event()->useselect_mode(obj, "Direction: ");
         // [U6 orig] 0x34656: "Direction:" (ds:25E6), read with ds:04BE = 0 from the view centre (plan 49)
+        game->get_event()->u6_focus2_erase(1); // [U6 orig] plan 109 S14b-3: 0x34656:15-19 (04BE 0, 0x16125(0), 0492 1)
         game->get_event()->get_direction(from, "Direction:");
         game->get_event()->u6_press_dir_begin();
         if(game->get_map_window()->get_interface() == INTERFACE_NORMAL)
@@ -2379,6 +2382,7 @@ bool U6UseCode::use_crystal_ball(Obj *obj, UseCodeEvent ev)
     		return false;
     	}
 
+    	game->get_event()->u6_focus2_erase(0); // [U6 orig] plan 109 S14b-3: 0x34FC5:18-22 after the saving roll
     	mode = GET_LAT;
     	scroll->display_string("Enter degrees followed by N, S, E or W.\n\nAt latitude=");
     	scroll->set_input_mode(true);

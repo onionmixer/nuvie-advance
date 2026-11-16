@@ -5177,6 +5177,9 @@ bool Event::rest_input(uint16 input) {
     }
     if (party->get_party_size() > 1) {
       scroll->display_string("Who will guard? ");
+      // [U6 orig] plan 109 S14b-3: 0x3A1DD:67-73 - with the Rest's start focus 0x16125(0), 0492 = 1
+      if (u6_rest_focus2) { u6_cmd_focus2 = true; u6_focus2_erase(1); }
+      u6_rest_focus2 = false;
       get_target("");
       get_scroll_input("0123456789", true, true);
     } else {
@@ -6010,7 +6013,13 @@ bool Event::newAction(EventMode new_mode) {
   // call 0x16125(0) first; an icon (0x141E1) and the mouse do not
   if (u6_prev_focus == 2 && u6_key_cmd && !u6_icon_command)
     u6_panel_cursor_erase();
-  u6_cmd_focus2 = false; // S14b-1: a new command
+  // [U6 orig] plan 109 S14b-3: the command's start focus - a key stub sets 0492 (D 2: 0x13DAE, C 3, the others 1); an
+  // icon (0x141E1) and the mouse keep it; Attack does not reach the common end
+  {
+    bool key = u6_key_cmd && !u6_icon_command;
+    u6_cmd_focus2 = new_mode != ATTACK_MODE && (key ? new_mode == DROP_MODE : u6_prev_focus == 2);
+    u6_rest_focus2 = new_mode == REST_MODE && u6_cmd_focus2; // 0x3A1DD:31 cVar3
+  }
   // Combat and a refused Cast set MOVE_MODE directly, so hide the cursor here
   if (cursor_mode && game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style())
     map_window->set_show_cursor(false);
@@ -6052,11 +6061,13 @@ bool Event::newAction(EventMode new_mode) {
       // [U6 orig] 0x141E1/0x141F7: aboard, "Cast-" + "Not while aboard ship!\n" before any spellbook test; the only way
       // into the spell routine 0x25CEF is this command (its one caller 0x14249), so this also covers use_spellbook
       if (game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard()) { // ds:2C54 == ds:8E50 (plan 109i-42 §210)
+        u6_cmd_focus2 = false; // [U6 orig] plan 109 S14b-3: 0x141F7 refuses before 0x1421B - no common end 0x14306
         scroll->display_string("Not while aboard ship!\n");
         endAction(true);
         return false;
       }
       if (!magic->start_new_spell()) {
+        u6_cmd_complete(); // [U6 orig] plan 109 S14b-3: 0x25CEF returns to 0x1424E -> 0x142CA -> 0x16125(0)
         mode = MOVE_MODE;
         scroll->display_prompt();
       } else
@@ -6075,6 +6086,7 @@ bool Event::newAction(EventMode new_mode) {
     case GET_MODE:
       // [U6 orig] 0x141E1/0x141F7: "Get-" + "Not while aboard ship!\n" aboard (plan 30; ds:2C54 == ds:8E50, §210)
       if (game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard()) {
+        u6_cmd_focus2 = false; // [U6 orig] plan 109 S14b-3: 0x141F7 refuses before 0x1421B - no common end 0x14306
         scroll->display_string("Get-");
         scroll->display_string("Not while aboard ship!\n");
         endAction(true);
@@ -6117,6 +6129,7 @@ bool Event::newAction(EventMode new_mode) {
       // [U6 orig] 0x141E1/0x141F7: Cast, Get, Drop and Move (table cs:2106) print "%s-" and then
       // "Not while aboard ship!\n" (2D32:0315) while the party is aboard (ds:2C54 == ds:8E50, Player::u6_aboard, §210)
       if (game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard()) {
+        u6_cmd_focus2 = false; // [U6 orig] plan 109 S14b-3: 0x141F7 refuses before 0x1421B - no common end 0x14306
         scroll->display_string("Move-");
         scroll->display_string("Not while aboard ship!\n");
         endAction(true);
@@ -6128,6 +6141,7 @@ bool Event::newAction(EventMode new_mode) {
     case DROP_MODE:
       // [U6 orig] 0x141E1/0x141F7: "Drop-" + "Not while aboard ship!\n" aboard (before the EQUIP fallthrough; §210)
       if (game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard()) {
+        u6_cmd_focus2 = false; // [U6 orig] plan 109 S14b-3: 0x141F7 refuses before 0x1421B - no common end 0x14306
         scroll->display_string("Drop-");
         scroll->display_string("Not while aboard ship!\n");
         endAction(true);
@@ -6224,7 +6238,7 @@ void Event::endAction(bool prompt) {
   if (/*game->user_paused() ||*/ mode == INPUT_MODE || mode == KEYINPUT_MODE) {
     // [U6 orig] plan 109 S14b-1: an inventory pick leaves ds:0492 at 2 (16399:255) until the command's common end; a
     // cursor hidden by space / ESC (0492 0) or a map read (0492 1) does not
-    if (mode == INPUT_MODE && game_type_u6())
+    if (mode == INPUT_MODE && game_type_u6() && !input.get_text) // S14b-3: a text read (0x16D3A / 0x1737A) keeps 0492
       u6_cmd_focus2 = input.select_from_inventory && !u6_prompt_was_hidden;
     if (mode == INPUT_MODE)
       u6_press_dir_end(); // plan 49

@@ -464,6 +464,7 @@ friend class Magic; // FIXME
  // [U6 orig] plan 109 S14b-1: the command common end 0x142CA -> 0x14303 -> 0x16125(0) -> 0x145D3 (Cast, Talk, Look,
  // Get, Drop, Move, Use, Rest): u6_cmd_focus2 = the command's last read ended with the inventory focus (0492 still 2)
  bool u6_cmd_focus2 = false;
+ bool u6_rest_focus2 = false; // S14b-3: 0x3A1DD's 0492 at the Rest start was 2
  // S14b-2: a prompt inside the command - 0492 != 0 -> 0x16125(0), 0492 = new (only 2 keeps the inventory focus)
  void u6_focus2_erase(int new_0492) { int r, x, y; if(u6_cmd_focus2 && u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); u6_cmd_focus2 = new_0492 == 2; }
  // S14b-2: 0x30A4E's quantity read - 0x16125(0) with B6B3 and 0492 saved and put back after the read (B6AF / B6B1 /
