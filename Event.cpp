@@ -3813,6 +3813,13 @@ void Event::alt_code(const char *cs) {
     case 215:
       //clock->advance_to_next_hour();
       if(!game->get_script()->call_advance_time(60)) { active_alt_code = 0; break; }
+      // [U6 orig] plan 109 schedule S6d-2: 0x1459B - 0x13305(0x3C), then ds:17A1 = 1, 0x2A3BA, ds:17A1 = 0
+      if(game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::sched_live_on() && U6ObjListBridge::get()->active())
+      {
+        U6ObjListBridge::get()->sched_f17a1 = 1;
+        U6ObjListBridge::get()->sched_pass_live();
+        U6ObjListBridge::get()->sched_f17a1 = 0;
+      }
       scroll->display_string(clock->get_time_string());
       scroll->display_string("\n");
       scroll->display_prompt();

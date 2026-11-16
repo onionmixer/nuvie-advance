@@ -4329,6 +4329,8 @@ function get_LB_to_throne()
 	-- [U6 orig] at a time (FUN_11fb_1355(0xF)) with an actor update (FUN_25d7_464a) per step.
 	while cur_hour < 8 or cur_hour > 17 or (cur_hour > 11 and cur_hour < 14) do
 		if advance_time(15) == false then return false end
+		-- [U6 orig] plan 109 schedule S6d-2: with the machine live the step's 0x2A3BA, ds:17A1 = 1 (0x18AD9 / 0x18ADE)
+		if u6_sched_live() and not u6_sched_live("pass17a1") then return false end
 		cur_hour = clock_get_hour()
 	end
     return true

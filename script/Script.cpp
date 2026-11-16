@@ -3435,6 +3435,11 @@ static int nscript_u6_sched_live(lua_State *L)
    if(!on) { lua_pushboolean(L, false); return 1; }
    const char *op = luaL_checkstring(L, 1);
    int a = lua_gettop(L) >= 2 ? luaL_checkinteger(L, 2) : -1;
+   if(!strcmp(op, "pass17a1"))
+   {   // [U6 orig] S6d-2: a pass with ds:17A1 = 1 (0x18ACD..0x18AFF, the resurrection's 15-minute steps)
+      b->sched_f17a1 = 1; bool r = b->sched_pass_live(); b->sched_f17a1 = 0;
+      lua_pushboolean(L, r && b->active()); return 1;
+   }
    bool ok = !strcmp(op, "pass") ? b->sched_pass_live() : !strcmp(op, "outside") ? b->sched_outside_live(a)
            : !strcmp(op, "adopt") ? b->sched_adopt_live(a) : !strcmp(op, "dispatch") ? b->sched_dispatch_live(a) : false;
    lua_pushboolean(L, ok && b->active()); return 1;
@@ -4851,7 +4856,15 @@ static int nscript_u6_selftest_effects(lua_State *L)
             if(ac->get_u6_saved_word() != (seg[0x89B8 + 2 * a] | seg[0x89B9 + 2 * a] << 8)) d[2]++;
             if(ac->get_level() != seg[0x8BB8 + a]) d[3]++; }
         if(amg->get_actor(0) && amg->get_actor(0)->get_worktype() != seg[0x84B8]) d[4]++;
-        for(int i = 0; i < 5; i++) lua_pushinteger(L, d[i]); return 5; }
+        // S6e-1: the schedule arrays as the live machine holds them - 3544, 9491, 342F, 8C42
+        int e[4] = { 0, 0, 0, 0 };
+        for(int a = 0; a < 0x100; a++) { Actor *ac = amg->get_actor((uint8)a); if(!ac) continue;
+            if(ac->get_worktype() != seg[0x84B8 + a]) e[0]++;
+            if(b->sched_store.index[a] != seg[0x86B8 + a]) e[1]++;
+            if(ac->get_combat_target() != seg[0x87B8 + a]) e[2]++;
+            if(b->sched_store.path[a] != seg[0x8CB8 + a]) e[3]++; }
+        for(int i = 0; i < 5; i++) lua_pushinteger(L, d[i]);
+        for(int i = 0; i < 4; i++) lua_pushinteger(L, e[i]); return 9; }
     else if(!strcmp(op,"sched-hourly")) { // plan 109 schedule S2a (test only): (hour, day, file_wt) -> ok, text
         std::string o; bool ok = b->sched_dry_hourly(luaL_checkinteger(L,2), luaL_checkinteger(L,3), lua_toboolean(L,4) != 0, o,
                                                      lua_gettop(L) >= 5 ? luaL_checkinteger(L,5) : -1, lua_gettop(L) >= 6 ? luaL_checkinteger(L,6) : 0,
@@ -4864,8 +4877,10 @@ static int nscript_u6_selftest_effects(lua_State *L)
         const char *h = luaL_checkstring(L,2); size_t n = strlen(h); std::vector<uint8> v;
         for(size_t i = 0; i + 1 < n; i += 2) { unsigned x = 0; sscanf(h + i, "%2x", &x); v.push_back((uint8)x); }
         b->sched_ds1a2_test = v; lua_pushboolean(L, v.size() == 0x108); return 1; }
-    else if(!strcmp(op,"sched-pass-live")) { // plan 109 S6b (test only): -> ok
-        lua_pushboolean(L, b->sched_pass_live()); return 1; }
+    else if(!strcmp(op,"sched-pass-live")) { // plan 109 S6b (test only): ([f17a1]) -> ok
+        b->sched_f17a1 = lua_gettop(L) >= 2 ? luaL_checkinteger(L,2) : 0;
+        bool ok = b->sched_pass_live(); b->sched_f17a1 = 0;
+        lua_pushboolean(L, ok); return 1; }
     else if(!strcmp(op,"sched-phase")) { // plan 109 S6c (test only): (what 2/3/4) -> calls, ok - every actor 2..0xDF that is a
         // 0x2AB7A candidate (word, wt, status bits 2/4(unless wt 0x80)/0x10, mpts > 0, A0AB & 0x18 == 0, z == 2C5A) and:
         // 2 out of the window with wt 0x83..0x86; 3 in the window with wt 0x80; 4 in the window with wt 0x81 / 0x83..0x86

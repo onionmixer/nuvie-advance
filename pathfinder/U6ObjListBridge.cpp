@@ -891,6 +891,10 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
     if(!U6BackBuffer::render(bb_tiles, &view_ds[0], &buf[0], &known[0], cur)) return;
     for(int i = 0; i < U6BackBuffer::SIZE; i++)
         if(known[i]) x.wset(i, buf[i]);
+    // [U6 orig] plan 109 S6e-1: a live planner run (0x28AA7's scratch [0, 0x1280) of the 9E39 segment) after the last
+    // render (0x12CB6 renders only with 17B0 pending - codex): those bytes are the planner's, not modelled yet - unknown
+    if(planner_dirty)
+        for(int i = 0; i < 0x1280; i++) x.win_known[i] = 0;
     // [U6 orig] plan 109i-42 §269 (S7e 2b-1): [0xBBC0, 0x10000) is the driver's tile memory 581A:0 - the decompressed
     // maptiles.vga from its start (§264: equal to a dosbox capture but for the water bytes); driver 0x3F copies masked
     // spans into tiles 16..47 from 9 / 11 / 13 / 15 (drv.asm 2D2F) - tiles 8..47's data stay unknown until that is
@@ -915,11 +919,13 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
     for(int i = 0; i < 8; i++) x.wset(0xBBB8 + i, pad[i]);
     // [U6 orig] plan 109i-42 §277 (S7e 2b-5): the per-actor arrays nuvie holds at a committed boundary (not inside a
     // command / transaction: the movement flags are borrowed there) - 9E35 combat mode, 4D4C movement flags, 8C30 the raw
-    // word (2 bytes), 8E4C experience level. 3544 (worktype) and 342F (combat target / path slot) depend on the original
-    // schedule machinery (0x2AED5 / 0x28AA7:160) nuvie does not run yet, 9491 and 8C42 too: unknown
+    // word (2 bytes), 8E4C experience level. 3544 (worktype), 342F (combat target / path slot), 9491 and 8C42 follow
+    // the original schedule machinery: known only with it live (plan 109 S6e-1: the raw worktype / target bytes, the
+    // store's index / path), else unknown
     if(!cmd_on && txns.empty())
     {
         ActorManager *amg = Game::get_game()->get_actor_manager();
+        const bool live = sched_live_on() && sched_store.loaded;
         for(int a = 0; a < 0x100; a++)
         {
             Actor *ac = amg->get_actor((uint8)a);
@@ -929,6 +935,13 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
             x.wset(0x89B8 + 2 * a, ac->get_u6_saved_word() & 0xFF);
             x.wset(0x89B9 + 2 * a, ac->get_u6_saved_word() >> 8);
             x.wset(0x8BB8 + a, ac->get_level());
+            if(live)
+            {
+                x.wset(0x84B8 + a, ac->get_worktype());
+                x.wset(0x86B8 + a, sched_store.index[a]);
+                x.wset(0x87B8 + a, ac->get_combat_target());
+                x.wset(0x8CB8 + a, sched_store.path[a]);
+            }
         }
     }
     // [U6 orig] plan 109i-42 §278 (S7e 2b-6): [0x7900, 0x84B8) is the schedule buffer far ds:8C28 (0xBB8, zero-filled by
@@ -11823,6 +11836,7 @@ uint8_t *U6ObjListBridge::view_seg(void *ctx, uint16_t para)
 bool U6ObjListBridge::effect_render(bool full)
 {
     if(!shadow || cmd_on || !txns.empty()) return false;
+    planner_dirty = false;                               // S6e-1: the back buffer is drawn again (0x18F86 / 0x1CB82)
     const unsigned gen=model_generation;
     sync_payload();
     if(!shadow || gen!=model_generation) return false;
@@ -12313,8 +12327,8 @@ bool U6ObjListBridge::sched_live_run(int what, int act)
     std::vector<uint16> w0(trial->objw, trial->objw + U6ObjList::N);
     std::vector<uint8> pp0(trial->pos, trial->pos + 3 * U6ObjList::N);
     size_t ev0 = trial->events.size();
-    std::vector<uint8_t> sched(0x10000, 0), ws(0x10000, 0);
-    std::copy(sb.begin(), sb.end(), sched.begin());
+    std::vector<uint8_t> sched(0x10000, 0), ws(0x10000, 0xA5);   // S6e-1: a fill the planner (which reads only what it
+    std::copy(sb.begin(), sb.end(), sched.begin());              // wrote, codex) leaves where it did not write
     uint8_t ds1a2[0x108]; sched_ds1a2(ds1a2);
     uint16_t f17a3 = 0; uint8_t f033c = 0;
     FaceCallbacks fcb(*trial);
@@ -12334,7 +12348,7 @@ bool U6ObjListBridge::sched_live_run(int what, int act)
     memcpy(st.g, sched_proc.g, sizeof(st.g)); st.tele_budget = sched_proc.tele_budget; st.search_count = sched_proc.search_count;
     cb.t = trial.get(); cb.st = &st; cb.pass = what != 1; cb.br = this;
     { Actor *p = Game::get_game()->get_player()->get_actor(); cb.leader = p ? p->get_actor_num() : 1; }
-    st.f17a1 = 0; st.avoid = 0;
+    st.f17a1 = sched_f17a1 & 0xFFFF; st.avoid = 0;        // S6d-2: ds:17A1 = 1 only in the +60 key / resurrection pass
     static const char *const names[] = { "pass", "hourly", "outside", "adopt", "dispatch" };
     U6Schedule::Walker w(st);
     if((what >= 2) && (act < 2 || act >= 0xE0)) { snprintf(b, sizeof(b), "schedule: %s for actor %d", names[what], act); stop(b); return false; }
@@ -12446,6 +12460,7 @@ bool U6ObjListBridge::sched_live_run(int what, int act)
         if(mf[i] != mf0[i] && (!am->get_actor((uint8)i) || am->get_actor((uint8)i)->get_obj_n() == 0))
             { stop("schedule: movement flags of an empty actor slot"); return false; }
     // commit (codex: the port and the facing write the separate status array - into the model's astat first)
+    for(int i = 0; i < 0x1280; i++) if(ws[i] != 0xA5) { planner_dirty = true; break; }   // S6e-1
     memcpy(trial->astat, status, 0x100);
     *m = *trial;
     m->move_flags = 0;

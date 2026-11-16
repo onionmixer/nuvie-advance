@@ -100,6 +100,8 @@ public:
     bool sched_entry(int a, int &x, int &y, int &z, int &w);   // S6c-2: the current entry (9491 + B421) as the original reads it
     bool sched_lie_trial(U6ObjList::Mem &t, U6Schedule::State &st, int a);   // S6b-2: 0x2B5A4 on the run's copy
     int walk_scope = 0;                                        // §290: inside an on-foot Player::moveRelative (0x2787E)
+    int sched_f17a1 = 0;                                       // S6d-2: ds:17A1 for the next live schedule run
+    bool planner_dirty = false;                                // S6e-1: a live planner wrote 9E39 [0, 0x1280) since the last render
     bool sched_outside_live(int a);                            // S6c: 0x2AB7A's out-of-window branch
     bool sched_adopt_live(int a);                              // S6c: 0x27FE6 for an in-window wt 0x80
     bool sched_dispatch_live(int a);                           // S6c: 0x29BDA for wt 0x81, 0x83..0x86
