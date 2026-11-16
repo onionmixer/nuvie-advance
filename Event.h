@@ -473,6 +473,9 @@ friend class Magic; // FIXME
  void u6_cmd_complete() { int r, x, y; if(u6_cmd_focus2 && u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); u6_cmd_focus2 = false; }
  void u6_panel_cursor_commit(int rec, int px, int py) { u6_pick_rec = rec; u6_pick_x = px; u6_pick_y = py; u6_pick_dark = 0; }
  void u6_panel_cursor_erase() { int r, x, y; if(u6_panel_cursor_values(r, x, y)) u6_panel_cursor_commit(r, x, y); }
+ // S14b-4: 0x16125(0) from outside a prompt (the solo key 0x1408B, party mode 0x13B62): the idle focus, else a command's
+ void u6_erase_any() { int r, x, y; if(mode == EQUIP_MODE && input.select_from_inventory && u6_panel_cursor_values(r, x, y)) u6_panel_cursor_commit(r, x, y);
+   else if(u6_cmd_focus2 && u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); }
  bool u6_key_cmd = false; // S14a: a command key (A / C / D / G / M / U / T / L / R), not an icon or the mouse
  void u6_prompt_free_cursor(); // §220f/p
  bool u6_first_prompt(); // §220c: the first-level object prompt of Look, Talk or Drop (0x1421B -> 0x17099)

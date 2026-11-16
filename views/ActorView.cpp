@@ -319,6 +319,16 @@ GUI_status ActorView::KeyDown(SDL_Keysym key)
 	KeyBinder *keybinder = Game::get_game()->get_keybinder();
 	ActionType a = keybinder->get_ActionType(key);
 
+	// [U6 orig] plan 109 S14b-4: 16399:343-353 - any direction in the actor panel erases first (B6B3 / B6AF / B6B1 -1),
+	// a clamped move too
+	switch(keybinder->GetActionKeyType(a))
+	{
+		case SOUTH_WEST_KEY: case NORTH_WEST_KEY: case WEST_KEY: case NORTH_EAST_KEY: case SOUTH_EAST_KEY: case EAST_KEY:
+		case NORTH_KEY: case SOUTH_KEY:
+			if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) Game::get_game()->get_event()->u6_panel_cursor_erase();
+			break;
+		default: break;
+	}
 	switch(keybinder->GetActionKeyType(a))
 	{
 		case SOUTH_WEST_KEY:

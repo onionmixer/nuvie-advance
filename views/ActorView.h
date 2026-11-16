@@ -58,6 +58,7 @@ class ActorView : public View {
  void Display(bool full_redraw);
  void update() { update_display = true; }
  void set_show_cursor(bool state);
+ bool get_show_cursor() const { return show_cursor; } // plan 109 S14b-4
  void moveCursorToButton(sint8 button_num);
 
  protected:

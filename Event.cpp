@@ -4608,6 +4608,7 @@ void Event::solo_mode(uint32 party_member) {
     if (u6)
       player->get_party()->u6_solo_mode(party_member); // ds:2CC4 restore / snapshot, WT 1 -> 0, selection, WT 2
     scroll->display_string("Solo mode\n\n");
+    if (u6) u6_erase_any(); // [U6 orig] plan 109 S14b-4: 0x1408B - before the panel shows the new member (033A redraw later)
     player->set_mapwindow_centered(true);
     if (!u6)
       actor->set_worktype(0x02); // Player
@@ -6353,6 +6354,13 @@ bool Event::u6_panel_cursor_values(int &rec, int &px, int &py, bool need_shown) 
     return false;
   U6ObjListBridge *b = U6ObjListBridge::get();
   InventoryView *iv = view_manager->get_inventory_view();
+  ActorView *av = view_manager->get_actor_view();
+  if (b->active() && av && view_manager->get_current_view() == av) { // [U6 orig] S14b-4: 04C0 0x90 (15747:43-47)
+    if (need_shown && !av->get_show_cursor())
+      return false;
+    rec = px = py = -1;
+    return true;
+  }
   if (!b->active() || !iv || view_manager->get_current_view() != iv || (need_shown && !iv->get_show_cursor()))
     return false;
   int area, x, y;

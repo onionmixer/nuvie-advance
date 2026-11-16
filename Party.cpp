@@ -720,7 +720,7 @@ bool Party::u6_rest_room(MapCoord &loc)
  * [U6 orig] plan 109i-42 ds2CC4: first the solo member (ds:2CC3, roster 0 in party mode) gets the saved worktype ds:2CC4
  * back (0x13B6B / 0x13B7F), then ds:2CC4 = roster[0]'s worktype (0x13BA7) and roster[0] WT 2. The worktypes are plain
  * byte writes as the original's (no set_worktype side effects); the selection (0x13AE6(0)) and the mode byte come after. */
-void Party::u6_party_mode()
+void Party::u6_party_mode(bool u6_erase)
 {
 	Player *player = game->get_player();
 	// aboard, nuvie's controlled actor is the vehicle: the teleport that follows stops as untranslated (plan 107d)
@@ -736,6 +736,7 @@ void Party::u6_party_mode()
 		if(!member[p].actor->is_charmed())
 			member[p].actor->u6_set_worktype_byte(ACTOR_WT_FOLLOW);
 	player->set_party_mode(member[0].actor, true);
+	if(u6_erase) game->get_event()->u6_erase_any(); // [U6 orig] plan 109 S14b-4: 0x13B62:27 0x16125(0) (0492 kept) after 0x13AE6
 }
 
 /* [U6 orig] the solo key k (main command loop 0x13C64, 0x13FB4..0x14063; plan 109i-42 ds2CC4), after Event::solo_mode's
