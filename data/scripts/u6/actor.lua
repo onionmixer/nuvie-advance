@@ -4031,7 +4031,7 @@ function perform_worktype(actor)
    
    -- [U6 orig] plan 109 schedule S6c-2: with the machine live, 0x29BDA for the schedule worktypes (0x81, 0x83..0x86) runs
    -- [U6 orig] in the bridge in its own order (no party pre-call needed: a party member keeps nuvie's path)
-   if u6_sched_live() and (actor.wt == 0x81 or (actor.wt >= 0x83 and actor.wt <= 0x86)) and not (actor.in_party == true and actor.charmed == false) then
+   if u6_sched_live() and actor.wt >= 0x81 and actor.wt <= 0x86 and not (actor.in_party == true and actor.charmed == false) then
       if not u6_sched_live("dispatch", actor.actor_num) then return false end
       return
    end

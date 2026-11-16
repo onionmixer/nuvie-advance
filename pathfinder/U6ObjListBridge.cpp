@@ -12358,7 +12358,7 @@ bool U6ObjListBridge::sched_live_run(int what, int act)
         // [U6 orig] 0x29BDA for wt 0x81..0x86: the party pre-call 2AFF:005E (status & 0x80, !(A0AB & 4)) is not ported
         // (refused); mpts saved after it; time stop (2C6A) or z != 2C5A: mpts 0; 0x83..0x85 -> 0x29E82 0x295ED(entry y,
         // x, a) then 0x29FBA; no handler (0x81, 0x86): 0x29FB1 0x26CC4(5) then 0x29FBA: 0x26CC4(10) if mpts is unchanged
-        if(wt[act] < 0x81 || wt[act] > 0x86 || wt[act] == 0x82) { snprintf(b, sizeof(b), "schedule: dispatch of wt %x", wt[act]); stop(b); return false; }
+        if(wt[act] < 0x81 || wt[act] > 0x86) { snprintf(b, sizeof(b), "schedule: dispatch of wt %x", wt[act]); stop(b); return false; }
         if((status[act] & 0x80) && !(trial->flags[act] & 4)) { stop("schedule: the dispatcher's party pre-call (2AFF:005E) - not ported"); return false; }
         int c0 = mpts[act];
         if(clock->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) != 0 || trial->Z(act) != (trial->level & 0xF))
@@ -12370,6 +12370,24 @@ bool U6ObjListBridge::sched_live_run(int what, int act)
                 uint8_t lb[3]; w.entry_loc(w.entry(act), lb);
                 int ex = (lb[0] | (lb[1] << 8)) & 0x3FF, ey = (U6Schedule::s16(lb[1] | (lb[2] << 8)) >> 2) & 0x3FF;
                 w.path_step(ey, ex, act);
+            }
+            else if(wt[act] == 0x82)
+            {
+                // [U6 orig] S6d-1: 0x29E90 - EBC9 = 0x29B97; below 8: 0x28AA7(ds:1799[342F[a]], -1, a) (object mode)
+                // then 0x29FB1's 5; else mpts 0 and 0x29FBA. ds:1799 + 2k for k >= 4 reads 17A1 / 17A3 / 17A5 / 17A7
+                int sl = w.free_slot(); w.gbset(0xEBC9, sl);
+                if(w.gb(0xEBC9) < 8)
+                {
+                    int k = p2f[act], want;
+                    if(k < 4) want = U6Schedule::DS_1799[k];
+                    else if(k == 4) want = st.f17a1; else if(k == 5) want = st.f17a3;
+                    else if(k == 6) want = st.tele_budget; else if(k == 7) want = st.search_count;
+                    else { snprintf(b, sizeof(b), "schedule: 0x29E90's ds:1799 index %d not modelled", k); stop(b); return false; }
+                    w.plan(want & 0xFFFF, 0xFFFF, act);
+                    w.sub_mpts(5, act);
+                }
+                else
+                    mpts[act] = 0;
             }
             else
                 w.sub_mpts(5, act);

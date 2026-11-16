@@ -4877,6 +4877,16 @@ static int nscript_u6_selftest_effects(lua_State *L)
                 ac->u6_set_mpts((uint8)(mp < 0 ? mp + ac->get_dexterity() : ac->get_dexterity())); }
             lua_pushinteger(L, 0x100); lua_pushboolean(L, true); return 2;
         }
+        if(wh == 7)
+        {   // test fixture (S6d-1): the first in-window non-party actor 2..0xDF with a word and wt >= 0x87 gets wt 0x82 and
+            // path slot / object index 342F = (actor & 3) (raw) - 0x29E90's chair / bed / plate / pull chain search
+            U6ObjList::Mem &mm = b->model(); int mask = mm.level == 0 ? 0x3FF : 0xFF;
+            for(int a = 2; a < 0xE0; a++) { Actor *ac = am->get_actor((uint8)a);
+                if(!ac || !mm.objw[a] || (mm.astat[a] & 0x80) || (mm.flags[a] & 0x18) || mm.Z(a) != mm.level || ac->get_worktype() < 0x87) continue;
+                if(((mm.X(a) - ((mm.ctr_x - 0x10) & 0x3F8)) & mask) >= 0x28 || ((mm.Y(a) - ((mm.ctr_y - 0x10) & 0x3F8)) & mask) >= 0x28) continue;
+                ac->u6_set_worktype_byte(0x82); ac->set_combat_target((uint8)(a & 3)); lua_pushinteger(L, a); lua_pushboolean(L, true); return 2; }
+            lua_pushinteger(L, -1); lua_pushboolean(L, true); return 2;
+        }
         if(wh == 6)
         {   // test fixture: the first in-window non-party actor 2..0xDF with a word and wt >= 0x81 gets wt 0x80 (raw)
             U6ObjList::Mem &mm = b->model(); int mask = mm.level == 0 ? 0x3FF : 0xFF;
@@ -4895,7 +4905,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
             int mask = mm.level == 0 ? 0x3FF : 0xFF;
             bool in = ((mm.X(a) - ((mm.ctr_x - 0x10) & 0x3F8)) & mask) < 0x28 && ((mm.Y(a) - ((mm.ctr_y - 0x10) & 0x3F8)) & mask) < 0x28;
             // wh 2: every out-of-window candidate (mpts 0; the teleport only for 0x83..0x86)
-            bool take = wh == 2 ? !in : wh == 3 ? (in && w == 0x80) : (in && (w == 0x81 || (w >= 0x83 && w <= 0x86)) && !((st & 0x80) && !(mm.flags[a] & 4)));
+            bool take = wh == 2 ? !in : wh == 3 ? (in && w == 0x80) : (in && (w >= 0x81 && w <= 0x86) && !((st & 0x80) && !(mm.flags[a] & 4)));
             if(!take) continue;
             n++;
             ok = wh == 2 ? b->sched_outside_live(a) : wh == 3 ? b->sched_adopt_live(a) : b->sched_dispatch_live(a);
