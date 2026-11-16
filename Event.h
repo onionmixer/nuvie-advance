@@ -464,6 +464,11 @@ friend class Magic; // FIXME
  // [U6 orig] plan 109 S14b-1: the command common end 0x142CA -> 0x14303 -> 0x16125(0) -> 0x145D3 (Cast, Talk, Look,
  // Get, Drop, Move, Use, Rest): u6_cmd_focus2 = the command's last read ended with the inventory focus (0492 still 2)
  bool u6_cmd_focus2 = false;
+ // S14b-2: a prompt inside the command - 0492 != 0 -> 0x16125(0), 0492 = new (only 2 keeps the inventory focus)
+ void u6_focus2_erase(int new_0492) { int r, x, y; if(u6_cmd_focus2 && u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); u6_cmd_focus2 = new_0492 == 2; }
+ // S14b-2: 0x30A4E's quantity read - 0x16125(0) with B6B3 and 0492 saved and put back after the read (B6AF / B6B1 /
+ // B6DF keep the erase's values)
+ void u6_quantity_erase() { int saved = u6_pick_rec; bool f = u6_cmd_focus2; u6_focus2_erase(0); u6_pick_rec = saved; u6_cmd_focus2 = f; }
  void u6_cmd_complete() { int r, x, y; if(u6_cmd_focus2 && u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); u6_cmd_focus2 = false; }
  void u6_panel_cursor_commit(int rec, int px, int py) { u6_pick_rec = rec; u6_pick_x = px; u6_pick_y = py; u6_pick_dark = 0; }
  void u6_panel_cursor_erase() { int r, x, y; if(u6_panel_cursor_values(r, x, y)) u6_panel_cursor_commit(r, x, y); }

@@ -2395,6 +2395,7 @@ bool Event::u6_move_inv_start(Obj *obj) {
     return true;
   }
   scroll->display_string("How many? ");
+  u6_quantity_erase(); // [U6 orig] plan 109 S14b-2: 0x30A4E:23-31
   u6_inv_asking_qty = true;
   get_scroll_input(NULL, true, false, false); // [U6 orig] 0x1737A takes any printable character
   scroll->set_input_keyboard_only(); // [U6 orig] 0x1737A ignores the mouse (plan 42)
@@ -2459,6 +2460,7 @@ void Event::u6_move_inv_ask_target() {
     u6_move_inv_end(true);
     return;
   }
+  u6_focus2_erase(1); // [U6 orig] plan 109 S14b-2: 0x3151B:141-144 (0495 = 7, 0x16125(0), 0492 = 1) after the amulet
   get_target("");
   if (u6_inv_preset_actor || u6_inv_preset_obj) { // a drag (plan 28 22): the dropped-on target, as if clicked
     Actor *a = u6_inv_preset_actor;
@@ -3294,6 +3296,7 @@ bool Event::u6_drop_select(Obj *obj) {
     return true;
   }
   scroll->display_string("How many? ");
+  u6_quantity_erase(); // [U6 orig] plan 109 S14b-2: 0x30A4E:23-31
   u6_drop_asking = true;
   get_scroll_input(NULL, true, false, false);
   scroll->set_input_keyboard_only(); // [U6 orig] 0x1737A ignores the mouse (plan 42)
@@ -3315,6 +3318,9 @@ void Event::u6_drop_quantity(const std::string &str, bool escaped) {
 void Event::u6_drop_ask_location() {
   drop_qty = u6_drop_l.qty; // the DROP_MODE handler's "quantity known" state
   scroll->display_string("Location: ");
+  // [U6 orig] plan 109 S14b-2: 0x30B6A:46-49 - 0492 != 0 -> 0x16125(0), 0492 = 1. A drag (u6_drop_preset) forces nuvie's
+  // inventory selection whatever the focus was, so it erases nothing (nuvie cannot say; recorded)
+  if (u6_drop_preset) u6_cmd_focus2 = false; else u6_focus2_erase(1);
   get_target("");
   if (u6_drop_preset) { // a drag (plan 28 23): the dropped-on square, as if clicked
     u6_drop_preset = false;
@@ -6413,6 +6419,7 @@ bool Event::u6_use_target_prompt() {
 void Event::u6_use_target_entry() {
   if (!u6_use_target_prompt())
     return;
+  u6_focus2_erase(1); // [U6 orig] plan 109 S14b-2: key 0x3245D / potion 0x32EE7 / orb 0x34E57 - 0x16125(0), 0492 = 1
   bool hide = u6_use_first_hidden || u6_enter_pick, free_cursor = u6_use_first_free;
   u6_use_first_hidden = u6_use_first_free = false;
   if (hide)
