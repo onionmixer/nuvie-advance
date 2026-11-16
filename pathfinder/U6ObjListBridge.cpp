@@ -1202,7 +1202,12 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
     m->level = z;
     sync_centre();
     ModelTerrainSource terrain_source(terrain_map, terrain_chunks, *m);
+    m->walk_window = walk_scope > 0;                     // §290: the write-out residue of a walk's window change
+    m->walk_b3_used = -1;
     m->update(*this, terrain_source, z, y, x);
+    m->walk_window = false;
+    if(m->walk_b3_used >= 0 && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST walk write-out residue %02x\n", m->walk_b3_used);
     if(!view_ds.empty())
     {
         // [U6 orig] 0x1814E..0x18187: every 0x18146 call, before its origin test (plan 109i-29a)

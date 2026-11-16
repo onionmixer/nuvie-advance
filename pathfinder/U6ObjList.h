@@ -119,6 +119,9 @@ public:
     void *win_fill_ctx;
     int writer_hang, writer_undecided;           // the search found no match in a fully known window / met unknown memory
     int b3_residue;                              // §283: 0x1BA62's unwritten [bp-4] for this write-out (-1: not decided)
+    bool walk_window;                            // §290: the window change comes from an on-foot step (0x2787E -> 0x1838C)
+    int last_pred;                               // §290: the last 0x1AC65's 0x1AB25 result ([bp-2]), -2 none
+    int walk_b3_used;                            // §290: the residue the last walk write-out used (-1 none; tests)
     std::vector<std::pair<int, int> > writer_log; // record, the found j (16 bits) or 0x10000 hang / 0x10001 undecided
     std::vector<int> writer_unknown_o;            // §268: for each undecided search, the window offset of the unknown word
     int ub_events;                   // parent searches that left the ordinal table (original undefined behaviour)
@@ -158,7 +161,7 @@ public:
             bdd8 = 0; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
-            memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1;
+            memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1; walk_window = false; last_pred = -2; walk_b3_used = -1;
             it_cur = -1; it_second = 0; dat0658 = 0; it_key = 0; it_flags2 = 0; it_base = 0;
             tf1tab = tf2tab = 0; bttab = 0; level = 0; memset(astat, 0, sizeof(astat)); uninit = 0; pred_fail = 0; hang = 0; dat0656 = 0; dat065a = 0;
             dat04c0 = dat04b3 = 0; memset(roster, 0, sizeof(roster)); ctr_x = ctr_y = 0; dat06e6 = 0; move_flags = 0;
@@ -654,6 +657,7 @@ public:
         }
         objw[r] = 0;
         int i1 = pred(r);
+        last_pred = i1;                                  // §290: 0x1ADCA mov [bp-2], ax
         if(i1 >= 0)
         {
             nxt[i1] = nxt[r];
@@ -1266,8 +1270,15 @@ public:
                 for(int i = 0; i < 4; i++) if(want[i] == slots[s]) wanted = true;
                 if(!wanted && slots[s] != -1)
                 {
-                    if(local_e == 0) cleanup(z, y, x);
-                    unload(slots[s]); local_e++; slots[s] = -1;
+                    if(local_e == 0) { last_pred = -2; cleanup(z, y, x); }
+                    // [U6 orig] §290: a surface window change on an on-foot step (0x2787E -> 0x28F67 -> 0x199FF, then
+                    // 0x1838C -> 0x1C636 -> 0x1BD48): 0x1BA62's [bp-4] holds what 0x199FF's second 0x10C6E copy pushed
+                    // (DI = 0xFFFF, 0x19A07) - unless the cleanup above deleted a record through 0x1AC65's 0x1ADC7 path,
+                    // whose [bp-2] = the 0x1AB25 result lands there (codex, 0x1C7CB -> 0x1AE6A -> 0x1AC65). dosbox run5g
+                    // / run5h BPM: nothing else but a timer interrupt (none in nuvie) writes it, between the blocks too.
+                    // Other window changes (teleports, vehicles) are not measured: -1 as before
+                    { int keep = b3_residue; if(keep < 0 && walk_window) walk_b3_used = b3_residue = last_pred != -2 ? (last_pred & 0xFF) : 0xFF; unload(slots[s]); b3_residue = keep; }
+                    local_e++; slots[s] = -1;
                     if(writer_hang) return;                   // §276: 0x1BB34 never returns
                 }
             }
