@@ -579,6 +579,12 @@ private:
     bool sleep_prepare(const U6ObjList::Mem &trial, const U6Death::State &s, int actor,
                        std::set<int> &push, std::set<Obj *> &detach);
     void bind_events();
+    // [U6 orig] plan 109i-42 §257 (S7e step A): records that their parent's 0x19D00 -> 0x19D59 walk (the inventory /
+    // container views 0x1DF45 / 0x1DA30 and most consumers) does not reach - the merge 0x1C098 leaves a container's run
+    // behind another actor on a square with two or more actors (§221, §256)
+    void fn_view_scan(const char *where);
+    std::vector<int> fn_hidden;          // sorted records hidden from their parent's walk
+    bool fn_orphans = false;             // fn_hidden is not empty: verify() re-scans
     void ambient_config();
     void dump(const char *tag);
 

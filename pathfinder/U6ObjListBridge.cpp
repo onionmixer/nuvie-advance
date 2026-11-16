@@ -403,6 +403,9 @@ void U6ObjListBridge::selftest_player_phase(const char *phase)
 void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 lz)
 {
     effects_enabled=1; // original 149DD load writer, not reset()/stop()
+    if(!fn_hidden.empty() && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST fn view (new model): 0 hidden\n");
+    fn_hidden.clear(); fn_orphans = false; // plan 109i-42 §257: a new model's walk view is scanned at its block reads
     if(!capture_on)
         return;
     capture_on = false;
@@ -561,7 +564,50 @@ void U6ObjListBridge::bind_events()
             }
         }
     }
+    bool read = false;
+    for(size_t e = 0; e < m->events.size(); e++)
+        if(m->events[e].kind == 'L') read = true;
     m->events.clear();
+    if(read)
+        fn_view_scan("block read");
+}
+
+/* [U6 orig] plan 109i-42 §257 (S7e step A): every bound record in state 8 / 0x10 / 0x18 whose parent's first child 0x19D00
+ * (19D00:9-12: nxt[p] contained with parent p) and next child 0x19D59 (19D59:14-22: the contained run after it, parent p;
+ * ds:0656 0 here, as the inventory view 0x1DF45 walks) never reach it. Detection only: nuvie's objects stay. */
+void U6ObjListBridge::fn_view_scan(const char *where)
+{
+    std::vector<int> hid;
+    if(shadow)
+    {
+        const int saved = m->dat0656;
+        m->dat0656 = 0;
+        std::vector<char> seen(U6ObjList::N, 0), done(U6ObjList::N, 0);
+        for(int r = 0; r < U6ObjList::N; r++)
+        {
+            if(m->objw[r] == 0 || (m->flags[r] & 0x18) == 0)
+                continue;
+            const int p = m->parent(r);
+            if(p < 0 || p >= U6ObjList::N || done[p])
+                continue;
+            done[p] = 1;
+            int n = 0;
+            for(int c = m->first_child(p); c >= 0 && n <= U6ObjList::N; c = m->next_child(p, c), n++)
+                seen[c] = 1;
+        }
+        m->dat0656 = saved;
+        for(int r = 0x100; r < U6ObjList::N; r++)
+            if(rec_obj[r] && m->objw[r] != 0 && (m->flags[r] & 0x18) != 0 && !seen[r])
+                hid.push_back(r);
+    }
+    if(hid != fn_hidden && getenv("U6_OBJLIST_TRACE"))
+    {
+        fprintf(stderr, "U6OBJLIST fn view (%s): %d hidden\n", where, (int)hid.size());
+        for(size_t i = 0; i < hid.size(); i++)
+            fprintf(stderr, "U6OBJLIST fn view: record %d (type %x, parent %d) hidden\n", hid[i], m->objw[hid[i]] & 0x3FF, m->parent(hid[i]));
+    }
+    fn_hidden.swap(hid);
+    fn_orphans = !fn_hidden.empty();
 }
 
 void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
@@ -1300,6 +1346,8 @@ void U6ObjListBridge::verify()
 {
     if(!shadow)
         return;
+    if(fn_orphans)
+        fn_view_scan("verify"); // plan 109i-42 §257: the walk's view follows every chain change while orphans exist
     if(!destroyed_bound.empty())
         { stop("nuvie destroyed an object whose record the model keeps"); return; }
     char b[320];
