@@ -93,7 +93,9 @@ public:
     void sched_save(NuvieIO *objlist);
     // plan 109 schedule S2a: the port's 0x2AED5 on copies (nothing of the game changes) - false + why when refused
     bool sched_dry_hourly(int hour, int day, bool file_wt, std::string &out, int mut_a = -1, int mut_ow = 0, int what = 1); // what: 1 hourly, 0 pass, 2 both, 3 both + 4 rounds of steps
-    static bool sched_live_on() { return getenv("U6_SCHED_LIVE") != 0; }   // S6: the original schedule machine live (test switch, default off)
+    // S6f: the original schedule machine is live by default; U6_SCHED_LIVE=0 keeps nuvie's own (comparison / diagnosis)
+    static bool sched_live_on() { const char *e = getenv("U6_SCHED_LIVE"); return !e || strcmp(e, "0") != 0; }
+    bool sched_live_now() { return sched_live_on() && (active() || loading_original()); }   // S6f: the machine owns the NPCs now
     bool sched_hourly_live();                                  // S6a: 0x2AED5 at each hour (GameClock::inc_hour)
     bool sched_pass_live();                                    // S6b: 0x2A3BA
     bool sched_live_run(int what, int act = -1, int fill = 0xA5, std::vector<uint8_t> *probe_ws = 0);

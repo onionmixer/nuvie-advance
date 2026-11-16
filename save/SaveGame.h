@@ -25,8 +25,10 @@
  */
 
 #define NUVIE_SAVE_VERSION_MAJOR 0
-#define NUVIE_SAVE_VERSION_MINOR 4  // [U6 orig] plan 104: 4 = a flag byte after the thumbnail (1: original objblk images)
+#define NUVIE_SAVE_VERSION_MINOR 5  // [U6 orig] plan 104: 4 = a flag byte after the thumbnail (1: original objblk images);
+                                    // plan 109 schedule S6f: 5 = the same layout, written with the original schedule machine
 #define NUVIE_SAVE_VERSION_OLD   (0 * 256 + 3)
+#define NUVIE_SAVE_VERSION_V4    (0 * 256 + 4)
 
 #define NUVIE_SAVE_VERSION       NUVIE_SAVE_VERSION_MAJOR * 256 + NUVIE_SAVE_VERSION_MINOR
 

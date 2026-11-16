@@ -436,7 +436,10 @@ bool SaveGame::check_version(NuvieIOFileRead *loadfile)
  loadfile->seekStart();
  
  version = loadfile->read2();
- if(version != NUVIE_SAVE_VERSION && version != NUVIE_SAVE_VERSION_OLD) // [U6 orig] plan 104: version 3 still loads
+ // [U6 orig] plan 109 schedule S6f (plan 96 §3 user decision 3): a nuvie save from before the original schedule machine
+ // (3, 4) is refused - the start then falls back to the original savegame / a new game (SaveManager); the self-tests'
+ // fixtures (U6_SELFTEST) still load them
+ if(version != NUVIE_SAVE_VERSION && !((version == NUVIE_SAVE_VERSION_OLD || version == NUVIE_SAVE_VERSION_V4) && getenv("U6_SELFTEST")))
   {
    DEBUG(0,LEVEL_ERROR,"Incompatible savegame version. Savegame version '%d', current system version '%d'\n", version, NUVIE_SAVE_VERSION);
    return false;
@@ -447,7 +450,6 @@ bool SaveGame::check_version(NuvieIOFileRead *loadfile)
 
 bool SaveGame::load(const char *filename)
 {
- U6ObjListBridge::get()->reset(); // a nuvie save: no original list history (plan 28 2a-3a)
  uint8 i;
  uint32 objlist_size;
  uint32 bytes_read;
@@ -476,18 +478,21 @@ bool SaveGame::load(const char *filename)
    delete loadfile;
    return false;
   }
+ U6ObjListBridge::get()->reset(); // a nuvie save: no original list history (plan 28 2a-3a); after the check (codex: a
+                                  // refused load kept the running game's shadow)
 
  loadfile->seekStart();
  uint16 version = loadfile->read2();
  load_info(loadfile); //load header info (no game state yet)
- uint8 image_flag = version == NUVIE_SAVE_VERSION ? loadfile->read1() : 0;
+ const bool flagged = version == NUVIE_SAVE_VERSION || version == NUVIE_SAVE_VERSION_V4;   // 4 and 5: the image flag
+ uint8 image_flag = flagged ? loadfile->read1() : 0;
  if(image_flag == 1)
    return load_images(loadfile);
 
  init(obj_manager); // needs to come after checking for failure
 
  load_info(loadfile); //load header info (init cleared the description)
- if(version == NUVIE_SAVE_VERSION)
+ if(flagged)
    loadfile->read1(); // the image flag (0)
 
  // load actor inventories
@@ -599,6 +604,20 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     config->write();
  }
 
+ // plan 109 schedule S6f: a refused older nuvie save in the target slot is kept aside, not overwritten (codex)
+ {
+   NuvieIOFileRead old;
+   if(old.open(filename))
+   {
+     uint16 v = old.get_size() >= 2 ? old.read2() : 0;
+     old.close();
+     if(v == NUVIE_SAVE_VERSION_OLD || v == NUVIE_SAVE_VERSION_V4)
+     {
+       std::string keep = std::string(filename) + (v == NUVIE_SAVE_VERSION_V4 ? ".v4" : ".v3");
+       if(rename(filename, keep.c_str()) != 0) { DEBUG(0,LEVEL_ERROR,"cannot keep the older save %s\n", filename); return false; }
+     }
+   }
+ }
  savefile = new NuvieIOFileWrite();
 
  if(savefile->open(filename) == false)

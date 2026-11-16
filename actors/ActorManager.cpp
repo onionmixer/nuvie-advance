@@ -801,7 +801,7 @@ void ActorManager::updateSchedules(bool teleport)
     	{
     		// [U6 orig] plan 109 schedule S6a: with the original machine live (0x2AED5 at GameClock::inc_hour) nuvie's own
     		// schedule step is not run; its torch policy (not traced to the original yet) is kept
-    		if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::sched_live_on())
+    		if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->sched_live_now())
     			actors[i]->handle_lightsource(cur_hour);
     		else
     			actors[i]->updateSchedule(cur_hour, teleport);

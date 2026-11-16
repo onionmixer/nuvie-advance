@@ -1714,7 +1714,7 @@ void U6Actor::u6_load_worktype(uint8 new_worktype)
  Actor::set_worktype(new_worktype, true);
  // Nuvie's legacy WT86 still needs a pathfinder, without setup_walk_to_location's at-goal WT change.
  // [U6 orig] plan 109 schedule S6a: not with the original machine live (0x86 has no handler there)
- if(new_worktype == WORKTYPE_U6_WALK_TO_LOCATION && !U6ObjListBridge::sched_live_on() && sched && sched_pos < num_schedules && sched[sched_pos]
+ if(new_worktype == WORKTYPE_U6_WALK_TO_LOCATION && !U6ObjListBridge::get()->sched_live_now() && sched && sched_pos < num_schedules && sched[sched_pos]
     && (x != sched[sched_pos]->x || y != sched[sched_pos]->y || z != sched[sched_pos]->z))
  {
     work_location = MapCoord(sched[sched_pos]->x, sched[sched_pos]->y, sched[sched_pos]->z);
