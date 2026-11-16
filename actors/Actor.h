@@ -552,6 +552,9 @@ class Actor
  void loadSchedule(unsigned char *schedule_data, uint16 num);
  virtual bool updateSchedule(uint8 hour, bool teleport = false);
  uint16 getSchedulePos(uint8 hour);
+ // plan 109 S6f-3: nuvie's own schedules take over after the original list model stopped (no original counterpart)
+ void u6_schedule_refresh_pos(uint8 hour) { if(sched && sched[0]) sched_pos = getSchedulePos(hour); }
+ bool u6_schedule_takeover(uint8 hour);
 // uint16 getSchedulePos(uint8 hour, uint8 day_of_week);
 // inline uint16 Actor::getSchedulePos(uint8 hour);
 

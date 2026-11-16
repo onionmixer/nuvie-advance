@@ -250,6 +250,7 @@ static int nscript_u6_test_load(lua_State *L);
 static int nscript_u6_load_keeps_party(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_model_active(lua_State *L);
+static int nscript_u6_sched_takeover(lua_State *L);
 static int nscript_u6_city_alarm(lua_State *L);
 static int nscript_u6_sched_live(lua_State *L);
 static int nscript_u6_full_redraw(lua_State *L);
@@ -811,6 +812,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_model_active);
    lua_setglobal(L, "u6_model_active");
+
+   lua_pushcfunction(L, nscript_u6_sched_takeover);
+   lua_setglobal(L, "u6_sched_takeover");
 
    lua_pushcfunction(L, nscript_u6_city_alarm);
    lua_setglobal(L, "u6_city_alarm");
@@ -3459,6 +3463,14 @@ static int nscript_u6_model_active(lua_State *L)
 {
 	lua_pushboolean(L, Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active());
 	return 1;
+}
+
+/* plan 109 S6f-3: u6_sched_takeover() - nuvie's own schedules after the original list model stopped (a no-op otherwise) */
+static int nscript_u6_sched_takeover(lua_State *L)
+{
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+		Game::get_game()->get_actor_manager()->u6_schedule_takeover();
+	return 0;
 }
 
 static int nscript_u6_city_alarm(lua_State *L)

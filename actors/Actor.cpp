@@ -1829,6 +1829,19 @@ bool Actor::updateSchedule(uint8 hour, bool teleport)
  return true;
 }
 
+/* plan 109 S6f-3 (nuvie only: the compatibility mode after the original list model stopped): rebuild this actor's own
+ * schedule step for the current hour as at a load (the original machine's worktypes 0x81 / 0x83..0x85 have no nuvie
+ * handler). The caller checks eligibility; the index is forced to a different valid entry so updateSchedule runs. */
+bool Actor::u6_schedule_takeover(uint8 hour)
+{
+ if(!sched || !sched[0])
+   return false;
+ uint16 p = getSchedulePos(hour);
+ delete_pathfinder();
+ sched_pos = (p == 0) ? 1 : 0; // sched[] ends with NULL, so index 1 is valid when there is one entry
+ return updateSchedule(hour, false);
+}
+
 // returns the current schedule entry based on hour
 uint16 Actor::getSchedulePos(uint8 hour)
 {

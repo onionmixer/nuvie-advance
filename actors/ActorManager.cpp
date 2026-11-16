@@ -38,6 +38,7 @@
 #include "TileManager.h"
 #include "U6LList.h"
 #include "ActorManager.h"
+#include "Event.h"
 #include "NuvieIOFile.h"
 #include "GameClock.h"
 #include "Game.h"
@@ -792,9 +793,36 @@ void ActorManager::startActors()
     //ERIC Game::get_game()->pause_user();
 }
 
+/* plan 109 S6f-3: after the original list model stopped while the original schedule machine was live */
+void ActorManager::u6_schedule_refresh_pos()
+{
+    uint8 h = clock->get_hour();
+    for(int i=0;i<ACTORMANAGER_MAX_ACTORS;i++)
+        if(actors[i]) actors[i]->u6_schedule_refresh_pos(h);
+}
+
+void ActorManager::u6_schedule_takeover()
+{
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    if(!b->sched_fallback || b->sched_live_now())
+        return;
+    b->sched_fallback = false; // before any callback (reentry)
+    uint8 h = clock->get_hour();
+    Actor *player_actor = Game::get_game()->get_player()->get_actor();
+    bool cheat = Game::get_game()->get_event()->using_control_cheat();
+    for(int i=0;i<ACTORMANAGER_MAX_ACTORS;i++)
+    {
+        Actor *a = actors[i];
+        if(!a || a->is_in_party() || !a->is_alive() || is_temp_actor(a) || (i >= 188 && i <= 200) || (cheat && a == player_actor))
+            continue;
+        a->u6_schedule_takeover(h);
+    }
+}
+
 void ActorManager::updateSchedules(bool teleport)
 {
     uint8 cur_hour = clock->get_hour();
+    u6_schedule_takeover(); // plan 109 S6f-3 (also the rest's hourly advance_time)
 
     for(int i=0;i<ACTORMANAGER_MAX_ACTORS;i++)
     	if(!actors[i]->is_in_party()) // don't do scheduled activities while partying

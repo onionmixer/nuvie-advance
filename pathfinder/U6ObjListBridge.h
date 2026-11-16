@@ -45,6 +45,7 @@ public:
     static U6ObjListBridge *get();
 
     void reset();                                   // any load starts: no model
+    bool sched_fallback = false;                    // plan 109 S6f-3: stopped while the original machine was live
     void begin_original_load();                     // load_new / load_original: capture the objblk records
     bool loading_original() const { return capture_on; }
     bool original_load_actor(NuvieIO *objlist, uint8 &id, bool &aboard) const; // saved selector, no native WT scan

@@ -108,6 +108,8 @@ class ActorManager
  void moveActors();
  void startActors();
  void updateSchedules(bool teleport = false);
+ void u6_schedule_refresh_pos(); // plan 109 S6f-3
+ void u6_schedule_takeover();
 
  void clear_actor(Actor *actor);
  bool resurrect_actor(Obj *actor_obj, MapCoord new_position);

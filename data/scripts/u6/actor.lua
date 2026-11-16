@@ -2038,6 +2038,7 @@ end
 -- actor_update_all()
 --
 function actor_update_all()
+   u6_sched_takeover() -- plan 109 S6f-3: nuvie's own schedules take over after the original list model stopped (nuvie only)
    local volcano_generation, volcano_active, volcano_failed = u6_effects_call_state()
    if volcano_failed then return false end
    if volcano_active then g_update_volcano = false end -- discard compatibility reservations on model ownership

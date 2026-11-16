@@ -139,6 +139,7 @@ void U6ObjListBridge::reset()
     rest_owner = false;
     if(shadow && m) inactive_pending = m->dat17b0; // only the live model is authoritative
     shadow = false; capture_on = false; cur_blk = -1; updates = 0;
+    sched_fallback = false; // the load's own updateSchedules sets nuvie's schedule state
     if(m) { m->move_flags = NULL; m->tile_damage = NULL; m->tile_damage_ctx = NULL; m->dat06e6 = 0; }
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
     // These borrow old stack frames/tables. Depth counters belong to their still
@@ -203,6 +204,12 @@ void U6ObjListBridge::stop(const std::string &why)
     inactive_pending = m->dat17b0;
     shadow = false;
     reason = why;
+    if(Game::get_game() && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && sched_live_on() && Game::get_game()->get_actor_manager())
+    {   // plan 109 S6f-3: nuvie's own schedules follow; their indices now (the Lua getters read them), the worktypes at
+        // the next ActorManager::u6_schedule_takeover (no callbacks here)
+        sched_fallback = true;
+        Game::get_game()->get_actor_manager()->u6_schedule_refresh_pos();
+    }
     fn_release(true); // plan 109i-42 §258: nuvie's own game goes on - the parked objects back under their parents
     DEBUG(0, LEVEL_INFORMATIONAL, "U6ObjListBridge: compatibility mode from now on: %s\n", why.c_str());
     if(getenv("U6_OBJLIST_TRACE"))
