@@ -365,13 +365,12 @@ bool U6ObjListBridge::selftest_player_snapshot(std::vector<uint8> &out) const
     Game *game=Game::get_game(); Party *party=game->get_party();
     Actor *selected=game->get_player()->get_actor();
     p[0x8E50]=party->get_party_size(); p[0x2C54]=p[0x8E50];
+    party->u6_raw_sync();
+    for(int i=0;i<16;i++) p[0x3533+i]=party->u6_raw_roster()[i]; // plan 109 S15a: the 16 raw bytes (tail included)
     for(int i=0;i<party->get_party_size();i++) {
-        Actor *a=party->get_actor(i); p[0x3533+i]=a->get_actor_num();
+        Actor *a=party->get_actor(i);
         if(a==selected && !game->get_player()->u6_aboard()) p[0x2C54]=i;   // aboard: the count (plan 109i-42 §216)
     }
-    // aboard roster[count] = roster[2C54]: 0 with the vehicle in record 0, else the selected member (as the save, §215)
-    if(game->get_player()->u6_aboard() && party->get_party_size() < 16)
-        p[0x3533+party->get_party_size()]=record0_carries_vehicle() ? 0 : (selected ? selected->get_actor_num() : 0);
     p[0x2CC2]=party->is_in_combat_mode();
     p[0x2C4A]=game->get_player()->get_quest_flag();
     p[0x2C70]=game->get_player()->get_alcohol();
@@ -4685,8 +4684,9 @@ bool U6ObjListBridge::resurrect_party()
     memcpy(ra->mp, ra->mp0, 0x100); memcpy(ra->mv, ra->mv0, 0x100); memcpy(ra->ce, ra->ce0, 0x100);
     memcpy(ra->xp, ra->xp0, 0x200);
     ra->party_n0 = party->get_party_size();
-    for(int k = 0; k < ra->party_n0 && k < 16; k++)
-        ra->roster[k] = party->get_actor(k)->get_actor_num();
+    party->u6_raw_sync();
+    for(int k = 0; k < 16; k++)
+        ra->roster[k] = party->u6_raw_roster()[k]; // plan 109 S15a: the raw bytes, the tail included
     ResCanMove rc; rc.b = this; rc.s = s; rc.fail = false;
     ResParty pc;
     DeathCallbacks dcb;
@@ -10051,8 +10051,9 @@ void U6ObjListBridge::meat_add_end(Obj *into, Obj *made)
 void U6ObjListBridge::view_state_begin(int slot, bool shown, int &b3, int &c0)
 {
     Party *party = Game::get_game()->get_party();
+    party->u6_raw_sync();
     for(int i = 0; i < 16; i++)
-        m->roster[i] = i < party->get_party_size() && party->get_actor(i) ? party->get_actor(i)->get_actor_num() : 0;
+        m->roster[i] = party->u6_raw_roster()[i]; // plan 109 S15a: the raw bytes, the tail included
     b3 = m->dat04b3; c0 = m->dat04c0;
     m->dat04b3 = slot; m->dat04c0 = shown ? 0x92 : 0;
 }

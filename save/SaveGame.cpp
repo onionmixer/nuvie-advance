@@ -691,7 +691,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
        if(player->u6_aboard())
          {
           raw[0x1BFB] = n & 0xFF;
-          if(n < 16) raw[0xFE0 + n] = U6ObjListBridge::get()->record0_carries_vehicle() ? 0 : player->get_actor()->get_actor_num();
+          // plan 109 S15a: roster[count] is Party's raw byte (Party::save wrote all 16): boarding's 0, the alias's T
          }
        else
          {

@@ -58,6 +58,7 @@ Party::Party(Configuration *cfg)
 
  formation = PARTY_FORM_STANDARD;
  num_in_party = 0;
+ memset(u6_roster_raw, 0, sizeof(u6_roster_raw)); // plan 109 S15a
  prev_leader_x = prev_leader_y = 0;
  defer_removing_dead_members = false;
  autowalk = false;
@@ -122,9 +123,11 @@ bool Party::load(NuvieIO *objlist)
    objlist->readToBuf((unsigned char *)member[i].name,PARTY_NAME_MAX_LENGTH + 1); // read in Player name.
   }
  objlist->seek(OBJLIST_OFFSET_PARTY_ROSTER);
+ for(i=0;i<16;i++)
+   u6_roster_raw[i] = objlist->read1(); // [U6 orig] plan 109 S15a: 0x14A6A reads the whole block
  for(i=0;i<num_in_party;i++)
   {
-   actor_num = objlist->read1();
+   actor_num = u6_roster_raw[i];
    member[i].actor = actor_manager->get_actor(actor_num);
    // [U6 orig] an original-image load (0x14A6A) keeps the saved worktype bytes, without set_worktype's side effects
    // (plan 109i-42 ds2CC4 residual b: the start load runs no 0x2B1AC to put them back); nuvie-format loads write WT 1
@@ -184,10 +187,9 @@ bool Party::save(NuvieIO *objlist)
   }
 
  objlist->seek(OBJLIST_OFFSET_PARTY_ROSTER);
- for(i=0;i<num_in_party;i++)
-  {
-   objlist->write1(member[i].actor->get_actor_num());
-  }
+ u6_raw_sync();
+ for(i=0;i<16;i++)
+   objlist->write1(u6_roster_raw[i]); // [U6 orig] plan 109 S15a: 0x14EDF writes the 16 bytes as they are
 
  objlist->seek(OBJLIST_OFFSET_U6_COMBAT_MODE); // combat mode flag. NOTE! this offset is probably U6 specifix FIXME
  objlist->write1((uint8)in_combat_mode);
@@ -216,11 +218,25 @@ bool Party::add_actor(Actor *actor)
 //    member[num_in_party].leader_y = member[0].actor->get_location().y;
 
     num_in_party++;
+    u6_roster_raw[num_in_party - 1] = actor->get_actor_num(); // [U6 orig] plan 109 S15a: 0x1EF66 ds:3532[8E50] (the old [n])
     reform_party();
     return true;
    }
 
  return false;
+}
+
+/* plan 109 S15a: the members are the authority for the first n roster bytes; a path that changed them without the
+ * original's raw move is logged here (none expected) */
+void Party::u6_raw_sync()
+{
+ for(int k = 0; k < num_in_party && k < 16; k++)
+   if(member[k].actor && u6_roster_raw[k] != member[k].actor->get_actor_num())
+     {
+      DEBUG(0, LEVEL_WARNING, "Party: raw roster[%d] %d != member %d\n", k, u6_roster_raw[k], member[k].actor->get_actor_num());
+      if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST raw roster differs: slot %d raw %d member %d\n", k, u6_roster_raw[k], member[k].actor->get_actor_num());
+      u6_roster_raw[k] = member[k].actor->get_actor_num();
+     }
 }
 
 
@@ -243,6 +259,9 @@ bool Party::remove_actor(Actor *actor, bool keep_party_flag)
           subtract_light_source();
         member[i].actor->set_in_party(false);
       }
+      // [U6 orig] plan 109 S15a: 0x1F048:23 / 0x2C2E5:174 pull i < n down - the old tail [n] becomes the new [n]
+      for(int j = i; j < num_in_party && j + 1 < 16; j++)
+        u6_roster_raw[j] = u6_roster_raw[j + 1];
       if(i != (num_in_party - 1))
         {
          for(;i+1<num_in_party;i++)

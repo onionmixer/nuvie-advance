@@ -100,6 +100,15 @@ class Party {
  PartyMember member[PARTY_MAX_MEMBERS];
  uint8 lightsources;
  uint8 num_in_party; // number of party members.
+ // [U6 orig] plan 109 S15a: ds:3533..3542 (OBJLIST 0xFE0..0xFEF) - the 16 roster bytes as the original keeps them, the
+ // tail past the count included (the join 0x1EF66 writes [n], LEAVE 0x1F048 / the death 0x2C2E5 pull i < n down,
+ // boarding 0x2722E writes [n] = 0, the load / save move all 16)
+ uint8 u6_roster_raw[16];
+ public:
+ const uint8 *u6_raw_roster() const { return u6_roster_raw; }
+ void u6_board_raw() { if(num_in_party < 16) u6_roster_raw[num_in_party] = 0; } // 0x2722E:68-69
+ void u6_raw_sync(); // the first n bytes = the members (a safety net; logged when they differed)
+ protected:
  uint8 formation; // walking formation
  uint16 prev_leader_x; // last location of leader
  uint16 prev_leader_y;

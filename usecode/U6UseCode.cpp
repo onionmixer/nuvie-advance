@@ -3046,6 +3046,7 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
 
  party->hide(); // set in-vehicle
  player->set_actor(ship_actor);
+ party->u6_board_raw(); // [U6 orig] plan 109 S15a: 0x2722E:68-69 roster[count] = 0
  party->set_in_vehicle(true);
  U6ObjListBridge::get()->vehicle_board_end();
  // [U6 orig] plan 109i-42 §274: 0x2722E ends with 09A8 (0x274A8: the selected record now the vehicle - hornpipe for a ship)
@@ -3355,6 +3356,7 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
    // the boarding's end as use_boat's: the party in the vehicle, actor 0 selected
    party->hide();
    player->set_actor(vehicle);
+   party->u6_board_raw(); // [U6 orig] plan 109 S15a: 0x2722E:68-69 roster[count] = 0
    party->set_in_vehicle(true);
  }
 
@@ -3593,6 +3595,7 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
 
  party->hide(); // set in-vehicle
  player->set_actor(balloon_actor);
+ party->u6_board_raw(); // [U6 orig] plan 109 S15a: 0x2722E:68-69 roster[count] = 0
  party->set_in_vehicle(true);
  U6ObjListBridge::get()->vehicle_board_end();
  // [U6 orig] plan 109i-42 §274: 0x2722E ends with 09A8 (0x274A8: the selected record now the vehicle - hornpipe for a ship)
