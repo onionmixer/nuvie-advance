@@ -895,6 +895,24 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
     // earlier use of that memory; recorded: another start path could leave other bytes)
     static const uint8 pad[8] = { 0x31, 0x31, 0x31, 0x31, 0x32, 0x37, 0x00, 0x32 };
     for(int i = 0; i < 8; i++) x.wset(0xBBB8 + i, pad[i]);
+    // [U6 orig] plan 109i-42 §277 (S7e 2b-5): the per-actor arrays nuvie holds at a committed boundary (not inside a
+    // command / transaction: the movement flags are borrowed there) - 9E35 combat mode, 4D4C movement flags, 8C30 the raw
+    // word (2 bytes), 8E4C experience level. 3544 (worktype) and 342F (combat target / path slot) depend on the original
+    // schedule machinery (0x2AED5 / 0x28AA7:160) nuvie does not run yet, 9491 and 8C42 too: unknown
+    if(!cmd_on && txns.empty())
+    {
+        ActorManager *amg = Game::get_game()->get_actor_manager();
+        for(int a = 0; a < 0x100; a++)
+        {
+            Actor *ac = amg->get_actor((uint8)a);
+            if(!ac) continue;
+            x.wset(0x85B8 + a, ac->get_combat_mode());
+            x.wset(0x88B8 + a, ac->get_movement_flags());
+            x.wset(0x89B8 + 2 * a, ac->get_u6_saved_word() & 0xFF);
+            x.wset(0x89B9 + 2 * a, ac->get_u6_saved_word() >> 8);
+            x.wset(0x8BB8 + a, ac->get_level());
+        }
+    }
     // [U6 orig] plan 109i-42 §275 (S7e 2b-4): [0x8DB8, 0x93B8) is the map cache ds:B7A4 (4 x 0x180 surface superchunks
     // 05D2..05D8, or a dungeon level's 0x600) - the model's U6MapLoader::State table (0x14A6A / 0x1C636's loads)
     for(int i = 0; i < 0x600; i++) x.wset(0x8DB8 + i, x.terrain.map.table[i]);

@@ -4820,6 +4820,18 @@ static int nscript_u6_selftest_effects(lua_State *L)
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); Actor *a=iv->get_inventory_widget()->get_actor();
         lua_pushinteger(L,a ? a->get_actor_num() : -1); lua_pushinteger(L,iv->get_party_member_num()); return 2;
     }
+    else if(!strcmp(op,"arrays-cmp")) { // plan 109i-42 §277 (test only): (seg file) -> differences of 9E35 / 4D4C / 8C30 / 8E4C and actor 0's worktype
+        std::vector<uint8> seg(0x10000, 0); FILE *f = fopen(luaL_checkstring(L,2), "rb");
+        bool rd = f && fread(&seg[0], 1, 0x10000, f) == 0x10000; if(f) fclose(f);
+        if(!rd) return 0;
+        ActorManager *amg = g->get_actor_manager(); int d[5] = { 0, 0, 0, 0, 0 };
+        for(int a = 0; a < 0x100; a++) { Actor *ac = amg->get_actor((uint8)a); if(!ac) continue;
+            if(ac->get_combat_mode() != seg[0x85B8 + a]) d[0]++;
+            if(ac->get_movement_flags() != seg[0x88B8 + a]) d[1]++;
+            if(ac->get_u6_saved_word() != (seg[0x89B8 + 2 * a] | seg[0x89B9 + 2 * a] << 8)) d[2]++;
+            if(ac->get_level() != seg[0x8BB8 + a]) d[3]++; }
+        if(amg->get_actor(0) && amg->get_actor(0)->get_worktype() != seg[0x84B8]) d[4]++;
+        for(int i = 0; i < 5; i++) lua_pushinteger(L, d[i]); return 5; }
     else if(!strcmp(op,"mapcache-cmp")) { // plan 109i-42 §275 (test only): (seg file) -> differences of the model's map cache against [0x8DB8, 0x93B8)
         std::vector<uint8> seg(0x10000, 0); FILE *f = fopen(luaL_checkstring(L,2), "rb");
         bool rd = f && fread(&seg[0], 1, 0x10000, f) == 0x10000; if(f) fclose(f);

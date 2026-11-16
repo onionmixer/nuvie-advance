@@ -341,6 +341,16 @@ bool SaveGame::load_objlist()
     bridge->fn_project("load"); // [U6 orig] plan 109i-42 §258: the walk's view after the load's 0x1838C update (§257's transient gone)
     if(!bridge->active()) return true;
     game->get_event()->u6_rest_song = false; game->get_event()->u6_talk_cmd = false; // §274: no command's 09A8 survives a load
+    {
+      // [U6 orig] plan 109i-42 §277: 0x2AE9A (0x14A3E in the restore, 0x11F5C at the start) - every DEX 0 becomes 1, actor
+      // 0's worktype byte >= 0x80 becomes 0 (its 2CC3 / EBF3 step and the 0x2A4B6 call are recorded, not ported yet)
+      ActorManager *amg = game->get_actor_manager();
+      for(int a = 0; a < 0x100; a++)
+        if(amg->get_actor((uint8)a) && amg->get_actor((uint8)a)->get_dexterity() == 0)
+          amg->get_actor((uint8)a)->set_dexterity(1);
+      if(amg->get_actor(0) && amg->get_actor(0)->get_worktype() >= 0x80)
+        amg->get_actor(0)->u6_set_worktype_byte(0);
+    }
     bridge->music_select(); // [U6 orig] plan 109i-42 §272: 0x149D7 (and the start 0x1190E) end with 09A8
     if(!map_window->u6_center_word(cx, cy, z)) return false;
     Actor *selected = player->get_actor();
