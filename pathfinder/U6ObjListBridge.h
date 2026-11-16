@@ -83,6 +83,13 @@ public:
     void sync_centre();   // [U6 orig] plan 109i-41a: the model's ctr_x/ctr_y (ds:2C56/2C58) = MapWindow::u6_effect_centre
     void centre_model(int &x, int &y) const { x = m ? m->ctr_x : -1; y = m ? m->ctr_y : -1; }
     void write_save_centre(NuvieIO *out); // OBJLIST 1BFD..1C02: global centre including the full word level
+    // [U6 orig] plan 109 schedule S1: the original schedule machine's saved state, owned here independently of the
+    // shadow model - far 9491 (entry index, OBJLIST 0x10F1), far 8C42 (path commands, 0x1AF1), ds:2CAA..2CC1 (the
+    // 8 path slots' actor / command / step, 0x1C51); 14A6A / 14EDF move 0x100 / 0x100 and (in 2C4A..2CCB) 24 bytes
+    struct SchedStore { uint8 index[0x100], path[0x100], slots[24]; bool loaded; };
+    SchedStore sched_store = SchedStore();
+    void sched_load(NuvieIO *objlist);
+    void sched_save(NuvieIO *objlist);
     void actor_word_written(Actor *a); // explicit original word write, including record 0 / a restored zero word
     void actor_hit_result(Actor *a, bool wrote_word, int pending);
     void status_sync(Actor *a);       // plan 109i-42 §45: nuvie's status byte into the model (a conversation JOIN / LEAVE)

@@ -4832,6 +4832,13 @@ static int nscript_u6_selftest_effects(lua_State *L)
             if(ac->get_level() != seg[0x8BB8 + a]) d[3]++; }
         if(amg->get_actor(0) && amg->get_actor(0)->get_worktype() != seg[0x84B8]) d[4]++;
         for(int i = 0; i < 5; i++) lua_pushinteger(L, d[i]); return 5; }
+    else if(!strcmp(op,"sched-store")) { // plan 109 schedule S1 (test only): (kind 0 index / 1 path / 2 slots, i [, v]) -> loaded, byte
+        int k = luaL_checkinteger(L,2), i = luaL_checkinteger(L,3);
+        U6ObjListBridge::SchedStore &st = b->sched_store;
+        uint8 *a = k == 0 ? st.index : k == 1 ? st.path : st.slots; int n = k == 2 ? 24 : 0x100;
+        if(i < 0 || i >= n) return 0;
+        if(lua_gettop(L) >= 4) a[i] = (uint8)luaL_checkinteger(L,4);
+        lua_pushboolean(L, st.loaded); lua_pushinteger(L, a[i]); return 2; }
     else if(!strcmp(op,"sched-cmp")) { // plan 109i-42 §278 (test only): (seg file) -> differences of the schedule buffer against [0x7900, 0x84B8)
         std::vector<uint8> seg(0x10000, 0), sb; FILE *f = fopen(luaL_checkstring(L,2), "rb");
         bool rd = f && fread(&seg[0], 1, 0x10000, f) == 0x10000; if(f) fclose(f);

@@ -2059,6 +2059,30 @@ uint16 U6ObjListBridge::movement_level(Actor *actor, uint8 packed_z) const
     return packed_z;
 }
 
+/* plan 109 schedule S1: every U6 load path fills SaveGame's OBJLIST buffer with the whole original payload (new game
+ * from the default savegame, original files, nuvie saves, images) before its callbacks - read the three ranges there */
+void U6ObjListBridge::sched_load(NuvieIO *ol)
+{
+    sched_store.loaded = false;
+    if(!ol || ol->get_size() < 0x1C69) return;
+    uint32 saved = ol->position();
+    ol->seek(0x10F1); for(int i = 0; i < 0x100; i++) sched_store.index[i] = ol->read1();
+    ol->seek(0x1AF1); for(int i = 0; i < 0x100; i++) sched_store.path[i] = ol->read1();
+    ol->seek(0x1C51); for(int i = 0; i < 24; i++) sched_store.slots[i] = ol->read1();
+    ol->seek(saved);
+    sched_store.loaded = true;
+}
+
+void U6ObjListBridge::sched_save(NuvieIO *ol)
+{
+    if(!ol || !sched_store.loaded || ol->get_size() < 0x1C69) return;
+    uint32 saved = ol->position();
+    ol->seek(0x10F1); for(int i = 0; i < 0x100; i++) ol->write1(sched_store.index[i]);
+    ol->seek(0x1AF1); for(int i = 0; i < 0x100; i++) ol->write1(sched_store.path[i]);
+    ol->seek(0x1C51); for(int i = 0; i < 24; i++) ol->write1(sched_store.slots[i]);
+    ol->seek(saved);
+}
+
 void U6ObjListBridge::write_save_centre(NuvieIO *out)
 {
     // [U6 orig] 151BF writes DS:2C4A..2CCB; 2C56/2C58/2C5A map to OBJLIST 1BFD/1BFF/1C01.

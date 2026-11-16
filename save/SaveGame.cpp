@@ -294,6 +294,9 @@ bool SaveGame::load_objlist()
     objlist.seek(saved);
    }
  
+ if(game->get_game_type() == NUVIE_GAME_U6)
+   bridge->sched_load(&objlist); // [U6 orig] plan 109 schedule S1: 9491 / 8C42 / 2CAA.. before any callback or nested load
+
  portrait->load(&objlist); //load avatar portrait number.
 
  clock->load(&objlist);
@@ -758,6 +761,7 @@ bool SaveGame::save_objlist()
    {
      // [U6 orig] plan 109i-41a: 0x151BF writes ds:2C4A..2CCB - the centre ds:2C56/2C58 lands at 0x1BFD / 0x1BFF
      U6ObjListBridge::get()->write_save_centre(&objlist); // full word 2C5A, distinct from an actor's packed level
+     U6ObjListBridge::get()->sched_save(&objlist);        // plan 109 schedule S1: 14EDF writes 9491 / 8C42 / 2CAA..
    }
  }
 
