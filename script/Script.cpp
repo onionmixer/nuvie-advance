@@ -4844,18 +4844,22 @@ static int nscript_u6_selftest_effects(lua_State *L)
         const char *h = luaL_checkstring(L,2); size_t n = strlen(h); std::vector<uint8> v;
         for(size_t i = 0; i + 1 < n; i += 2) { unsigned x = 0; sscanf(h + i, "%2x", &x); v.push_back((uint8)x); }
         b->sched_ds1a2_test = v; lua_pushboolean(L, v.size() == 0x108); return 1; }
+    else if(!strcmp(op,"sched-pass-live")) { // plan 109 S6b (test only): -> ok
+        lua_pushboolean(L, b->sched_pass_live()); return 1; }
     else if(!strcmp(op,"sched-snap")) { // plan 109 S6a (test only): sync, then hour day | index | wt | model words | nuvie words | status | mpts | target (actors 2..0xDF)
         if(!b->active()) return 0;
         if(lua_gettop(L) >= 2 && lua_toboolean(L,2)) b->sync_payload_public();   // only the first (after the test's mutation)
         ActorManager *am = g->get_actor_manager(); std::string o; char t[16];
         snprintf(t, sizeof(t), "%d %d", g->get_clock()->get_hour(), g->get_clock()->get_day()); o += t;
-        for(int k = 0; k < 7; k++)
+        for(int k = 0; k < 9; k++)
         {
             o += " ";
             for(int a = 2; a < 0xE0; a++)
             {
                 Actor *ac = am->get_actor((uint8)a);
                 switch(k) {
+                case 7: { int v = b->model().X(a) | b->model().Y(a) << 10 | b->model().Z(a) << 20; snprintf(t, sizeof(t), "%06x", v); break; }
+                case 8: { int v = ac ? (ac->get_x() | ac->get_y() << 10 | ac->get_z() << 20) : 0; snprintf(t, sizeof(t), "%06x", v); break; }
                 case 0: snprintf(t, sizeof(t), "%02x", b->sched_store.index[a]); break;
                 case 1: snprintf(t, sizeof(t), "%02x", ac ? ac->get_worktype() : 0); break;
                 case 2: snprintf(t, sizeof(t), "%04x", b->model().objw[a]); break;
@@ -4866,6 +4870,11 @@ static int nscript_u6_selftest_effects(lua_State *L)
                 o += t;
             }
         }
+        o += " ";
+        for(int i = 0; i < 0x100; i++) { snprintf(t, sizeof(t), "%02x", b->sched_store.path[i]); o += t; }
+        o += " ";
+        for(int i = 0; i < 24; i++) { snprintf(t, sizeof(t), "%02x", b->sched_store.slots[i]); o += t; }
+        snprintf(t, sizeof(t), " %02x %d %d", b->sched_proc.g[5], b->sched_proc.tele_budget, b->sched_proc.search_count); o += t;
         lua_pushstring(L, o.c_str()); return 1; }
     else if(!strcmp(op,"sched-store")) { // plan 109 schedule S1 (test only): (kind 0 index / 1 path / 2 slots, i [, v]) -> loaded, byte
         int k = luaL_checkinteger(L,2), i = luaL_checkinteger(L,3);

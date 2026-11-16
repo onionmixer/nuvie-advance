@@ -12188,17 +12188,30 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
  * Status, movement points and combat targets are not written by 0x2AED5 (checked). A refusal changes nothing. */
 struct SchedLiveCb : public U6Schedule::Callbacks
 {
-    U6Facing::Facing *face_ = 0; int bad = 0; std::vector<int> faced;
+    U6Facing::Facing *face_ = 0; int bad = 0, lies = 0; std::vector<int> faced, moved;
+    U6ObjList::Mem *t = 0; U6Schedule::State *st = 0; bool pass = false;
     void teleport(int) { bad++; }
     void adopt(int) { bad++; }
-    void relocate(int, int, int, int) { bad++; }
-    void lie_down(int) { bad++; }
+    // S6b: 0x2868C's 0x1B26F on the copy (06E6 as the port sets it - 0 for a teleport)
+    void relocate(int a, int x, int y, int z)
+    {
+        if(!pass || !t || !st) { bad++; return; }
+        t->dat06e6 = st->no_damage; t->relocate(a, z & 0xFFFF, y & 0xFFFF, x & 0xFFFF); moved.push_back(a);
+    }
+    void lie_down(int) { lies++; }                       // S6b-1: 0x2B5A4 not modelled on the copy yet - refused
     void face(int a, int dir) { faced.push_back(a); if(face_) face_->face(dir, a); else bad++; }
 };
 
 int U6ObjListBridge::actor_word(Actor *a) { return u6_objw_actor(a); }
 
-bool U6ObjListBridge::sched_hourly_live()
+bool U6ObjListBridge::sched_hourly_live() { return sched_live_run(1); }
+bool U6ObjListBridge::sched_pass_live() { return sched_live_run(0); }
+
+/* [U6 orig] plan 109 schedule S6b: what 1 = 0x2AED5 (S6a), what 0 = 0x2A3BA (teleports, path searches, adoption). The
+ * pass also writes positions (projected raw with u6_place: 0x1B26F's result, the model being the authority), status,
+ * movement points, combat targets / path slots, the store's path and slots and the planner's globals; an actor with a
+ * multi-tile body that moves, and 0x2B5A4 (lie down), are refused before anything changes (S6b-1) */
+bool U6ObjListBridge::sched_live_run(int what)
 {
     if(!sched_live_on()) return true;
     char b[200];
@@ -12250,14 +12263,32 @@ bool U6ObjListBridge::sched_hourly_live()
     st.b421 = &bb_sched[0]; st.sched = &sched[0]; st.ds1a2 = ds1a2;
     st.hour = clock->get_hour(); st.day = clock->get_day(); st.cb = &cb;
     st.f2c63 = clock->get_timer(7); st.f2c66 = clock->get_timer(10); st.f2cc2 = Game::get_game()->get_party()->is_in_combat_mode() ? 1 : 0;
+    memcpy(st.g, sched_proc.g, sizeof(st.g)); st.tele_budget = sched_proc.tele_budget; st.search_count = sched_proc.search_count;
+    cb.t = trial.get(); cb.st = &st; cb.pass = what == 0;
     U6Schedule::Walker w(st);
-    w.hourly_select();
+    if(what == 1) w.hourly_select(); else w.schedule_pass();
     if(cb.bad || st.uninit || st.runaway || fs.uninit || trial->uninit || trial->pred_fail || trial->hang || trial->ub_events)
-        { snprintf(b, sizeof(b), "schedule: hourly undefined (%d %d %d %s)", cb.bad, st.uninit, fs.uninit, st.why ? st.why : "-"); stop(b); return false; }
-    if(trial->events.size() != ev0 || memcmp(trial->pos, &pp0[0], 3 * U6ObjList::N) != 0)
-        { stop("schedule: hourly changed a position or the list"); return false; }
-    if(memcmp(st0, status, 0x100) || memcmp(mp0, mpts, 0x100) || memcmp(p2f0, p2f, 0x100) || memcmp(path, sched_store.path, 0x100) || memcmp(st.slots, sched_store.slots, 24))
+        { snprintf(b, sizeof(b), "schedule: %s undefined (%d %d %d %s)", what ? "hourly" : "pass", cb.bad, st.uninit, fs.uninit, st.why ? st.why : "-"); stop(b); return false; }
+    if(cb.lies) { stop("schedule: 0x2B5A4 (lie down) in the pass - not supported yet (S6b-1)"); return false; }
+    if(trial->events.size() != ev0) { stop("schedule: the list changed"); return false; }
+    if(what == 1 && memcmp(trial->pos, &pp0[0], 3 * U6ObjList::N) != 0) { stop("schedule: hourly changed a position"); return false; }
+    if(what == 1 && (memcmp(st0, status, 0x100) || memcmp(mp0, mpts, 0x100) || memcmp(p2f0, p2f, 0x100) || memcmp(path, sched_store.path, 0x100) || memcmp(st.slots, sched_store.slots, 24)))
         { stop("schedule: hourly wrote status / mpts / target / path / slots"); return false; }
+    // S6b: only actors 2..0xDF move, and none with a body of more than one square (its body records are not relocated)
+    std::vector<int> moved_actors;
+    for(int r = 0; r < U6ObjList::N; r++)
+    {
+        if(memcmp(trial->pos + 3 * r, &pp0[3 * r], 3) == 0) continue;
+        Actor *o = r < 0x100 ? am->get_actor((uint8)r) : NULL;
+        // an empty actor slot (word 0, e.g. 189 on diag2 with wt 0x81) moves in the original as well: its record's square
+        if(r < 2 || r >= 0xE0 || !o) { snprintf(b, sizeof(b), "schedule: record %d moved", r); stop(b); return false; }
+        std::list<Obj *> *sl = o->get_surrounding_obj_list();
+        if(sl && !sl->empty()) { snprintf(b, sizeof(b), "schedule: actor %d with a multi-square body moved (S6b-1)", r); stop(b); return false; }
+        moved_actors.push_back(r);
+    }
+    for(int a = 0; a < 0x100; a++)
+        if((status[a] != st0[a] || mpts[a] != mp0[a] || p2f[a] != p2f0[a]) && (a < 2 || a >= 0xE0 || !am->get_actor((uint8)a)))
+            { snprintf(b, sizeof(b), "schedule: actor slot %d's bytes written", a); stop(b); return false; }
     // every changed record: an actor 2..0xDF (its own word) or a body record of an actor the facing ran for
     std::vector<int> touched;
     for(int r = 0; r < U6ObjList::N; r++)
@@ -12276,6 +12307,9 @@ bool U6ObjListBridge::sched_hourly_live()
                 Actor *ow = am->get_actor((uint8)cb.faced[k]);
                 body = ow && rec_obj[r] && u6ol_in_list(ow->get_surrounding_obj_list(), rec_obj[r]) && rec_obj[r]->obj_n == (trial->objw[r] & 0x3FF);
             }
+            // S6b: the adoption's set_ow on a chair / instrument / plate / bed (frame only, a map object)
+            if(!body && what == 0)
+                body = rec_obj[r] && rec_obj[r]->obj_n == (trial->objw[r] & 0x3FF) && (trial->flags[r] & 0x18) == 0 && rec_obj[r]->is_on_map();
             if(!body) { snprintf(b, sizeof(b), "schedule: record %d changed outside a faced actor's body", r); stop(b); return false; }
         }
         touched.push_back(r);
@@ -12283,10 +12317,26 @@ bool U6ObjListBridge::sched_hourly_live()
     for(int i = 0; i < 0x100; i++)
         if(mf[i] != mf0[i] && (!am->get_actor((uint8)i) || am->get_actor((uint8)i)->get_obj_n() == 0))
             { stop("schedule: movement flags of an empty actor slot"); return false; }
-    // commit
+    // commit (codex: the port and the facing write the separate status array - into the model's astat first)
+    memcpy(trial->astat, status, 0x100);
     *m = *trial;
     m->move_flags = 0;
     memcpy(sched_store.index, index, 0x100);
+    memcpy(sched_store.path, path, 0x100); memcpy(sched_store.slots, st.slots, 24);
+    memcpy(sched_proc.g, st.g, sizeof(sched_proc.g)); sched_proc.tele_budget = st.tele_budget; sched_proc.search_count = st.search_count;
+    for(size_t k = 0; k < moved_actors.size(); k++)
+    {
+        int r = moved_actors[k];
+        am->get_actor((uint8)r)->u6_place((uint16)m->X(r), (uint16)m->Y(r), (uint8)m->Z(r));   // 0x1B26F's result
+    }
+    for(int a = 2; a < 0xE0; a++)
+    {
+        Actor *ac = am->get_actor((uint8)a);
+        if(!ac) continue;
+        if(status[a] != st0[a]) ac->u6_set_status_byte(status[a]);
+        if(mpts[a] != mp0[a]) ac->u6_set_mpts(mpts[a]);
+        if(p2f[a] != p2f0[a]) ac->set_combat_target(p2f[a]);
+    }
     for(int a = 2; a < 0xE0; a++)
         if(wt[a] != wt0[a] && am->get_actor((uint8)a)) am->get_actor((uint8)a)->u6_set_worktype_byte(wt[a]);
     for(size_t k = 0; k < touched.size(); k++)
@@ -12310,7 +12360,8 @@ bool U6ObjListBridge::sched_hourly_live()
         if(nw != m->objw[r]) { snprintf(b, sizeof(b), "schedule: record %d word %x in the model, %x in nuvie", r, m->objw[r], nw); stop(b); return false; }
     }
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST schedule hourly %d day %d: %d words, faced %d\n", st.hour, st.day, (int)touched.size(), (int)cb.faced.size());
+        fprintf(stderr, "U6OBJLIST schedule %s %d day %d: %d words, faced %d, moved %d, budget %d searches %d\n", what ? "hourly" : "pass", st.hour, st.day,
+                (int)touched.size(), (int)cb.faced.size(), (int)moved_actors.size(), st.tele_budget, st.search_count);
     verify();
     return true;
 }
