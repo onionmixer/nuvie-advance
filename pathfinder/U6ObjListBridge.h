@@ -92,6 +92,10 @@ public:
     void sched_save(NuvieIO *objlist);
     // plan 109 schedule S2a: the port's 0x2AED5 on copies (nothing of the game changes) - false + why when refused
     bool sched_dry_hourly(int hour, int day, bool file_wt, std::string &out, int mut_a = -1, int mut_ow = 0, int what = 1); // what: 1 hourly, 0 pass, 2 both, 3 both + 4 rounds of steps
+    static bool sched_live_on() { return getenv("U6_SCHED_LIVE") != 0; }   // S6: the original schedule machine live (test switch, default off)
+    bool sched_hourly_live();                                  // S6a: 0x2AED5 at each hour (GameClock::inc_hour)
+    void sync_payload_public() { sync_payload(); }             // S6a tests
+    int actor_word(Actor *a);                                  // S6a tests: u6_objw_actor
     std::vector<uint8> sched_ds1a2_test;                   // S2c (test only): ds:01A2-02A9
     uint8 pal_count = 0;                                   // S6-0: ds:01D2 (exe 0; a process global, loads keep it)
     void palette_tick();                                   // S6-0: 0x114D0's count

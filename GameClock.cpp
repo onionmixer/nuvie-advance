@@ -28,6 +28,7 @@
 #include "Objlist.h"
 #include "Weather.h"
 #include "GameClock.h"
+#include "U6ObjListBridge.h"
 
 GameClock::GameClock(Configuration *cfg, nuvie_game_t type)
 {
@@ -260,6 +261,10 @@ void GameClock::inc_hour()
     time_counter += 60;
    }
 
+
+ // [U6 orig] plan 109 schedule S6a: 0x13305's hour loop - the date roll, then 0x2AED5 (0x137CA) for every hour
+ if(game_type == NUVIE_GAME_U6 && U6ObjListBridge::sched_live_on())
+	 U6ObjListBridge::get()->sched_hourly_live();
 
  if(game_type == NUVIE_GAME_U6)
 	 Game::get_game()->get_weather()->update_moongates();

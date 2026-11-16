@@ -798,7 +798,14 @@ void ActorManager::updateSchedules(bool teleport)
 
     for(int i=0;i<ACTORMANAGER_MAX_ACTORS;i++)
     	if(!actors[i]->is_in_party()) // don't do scheduled activities while partying
-    		actors[i]->updateSchedule(cur_hour, teleport);
+    	{
+    		// [U6 orig] plan 109 schedule S6a: with the original machine live (0x2AED5 at GameClock::inc_hour) nuvie's own
+    		// schedule step is not run; its torch policy (not traced to the original yet) is kept
+    		if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::sched_live_on())
+    			actors[i]->handle_lightsource(cur_hour);
+    		else
+    			actors[i]->updateSchedule(cur_hour, teleport);
+    	}
 }
 
 void ActorManager::twitchActors()

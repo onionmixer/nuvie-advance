@@ -12182,6 +12182,139 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
     return true;
 }
 
+/* [U6 orig] plan 109 schedule S6a: 0x13305's hourly 0x2AED5 (0x137CA) live - the port's hourly_select on a copy of the
+ * model with the original facing 0x263D4 on that copy, every write validated, then committed like idle_step: the model,
+ * the store's index, raw worktypes, the changed words (actors' type / frame, body records' frames) and movement flags.
+ * Status, movement points and combat targets are not written by 0x2AED5 (checked). A refusal changes nothing. */
+struct SchedLiveCb : public U6Schedule::Callbacks
+{
+    U6Facing::Facing *face_ = 0; int bad = 0; std::vector<int> faced;
+    void teleport(int) { bad++; }
+    void adopt(int) { bad++; }
+    void relocate(int, int, int, int) { bad++; }
+    void lie_down(int) { bad++; }
+    void face(int a, int dir) { faced.push_back(a); if(face_) face_->face(dir, a); else bad++; }
+};
+
+int U6ObjListBridge::actor_word(Actor *a) { return u6_objw_actor(a); }
+
+bool U6ObjListBridge::sched_hourly_live()
+{
+    if(!sched_live_on()) return true;
+    char b[200];
+    if(!shadow || !m) return true;                       // nothing to run on (the store keeps the index)
+    if(!sched_store.loaded) { stop("schedule: no store"); return false; }
+    if(cmd_on || !txns.empty()) { stop("schedule: hourly inside a command"); return false; }
+    std::vector<uint8> sb;
+    if(!bb_schedule(sb) || bb_sched.size() < 0x202) { stop("schedule: no schedule file"); return false; }
+    sync_payload();
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    GameClock *clock = Game::get_game()->get_clock();
+    // an entry read past the 0xBB8 buffer reads the far tables / heap after it - not modelled: refused
+    for(int a = 2; a < 0xE0; a++)
+    {
+        int s0 = (sint16)(bb_sched[2 * a] | bb_sched[2 * a + 1] << 8), s1 = (sint16)(bb_sched[2 * a + 2] | bb_sched[2 * a + 3] << 8) - 1;
+        if(s1 >= s0 && (s0 < 0 || 5 * s1 + 1 >= 0xBB8)) { snprintf(b, sizeof(b), "schedule: actor %d's entries past the buffer", a); stop(b); return false; }
+    }
+    std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(*m));
+    uint8_t wt[0x100], status[0x100], mpts[0x100], index[0x100], mf[0x100], mf0[0x100], bo[0x200], p2f[0x100], path[0x100];
+    for(int a = 0; a < 0x100; a++)
+    {
+        Actor *ac = am->get_actor((uint8)a);
+        wt[a] = ac ? ac->get_worktype() : 0; status[a] = trial->astat[a];
+        mpts[a] = ac ? (uint8_t)ac->get_moves_left() : 0; mf[a] = ac ? ac->get_movement_flags() : 0;
+        bo[2 * a] = ac ? ac->get_u6_saved_word() & 0xFF : 0; bo[2 * a + 1] = ac ? ac->get_u6_saved_word() >> 8 : 0;
+        p2f[a] = ac ? ac->get_combat_target() : 0;
+    }
+    memcpy(mf0, mf, 0x100); memcpy(index, sched_store.index, 0x100); memcpy(path, sched_store.path, 0x100);
+    uint8_t wt0[0x100], st0[0x100], mp0[0x100], p2f0[0x100]; memcpy(wt0, wt, 0x100); memcpy(st0, status, 0x100); memcpy(mp0, mpts, 0x100); memcpy(p2f0, p2f, 0x100);
+    trial->move_flags = mf; trial->tile_damage = 0; trial->tile_damage_ctx = 0; trial->reloc_log = 0; trial->win_fill = 0; trial->win_fill_ctx = 0;
+    std::vector<uint16> w0(trial->objw, trial->objw + U6ObjList::N);
+    std::vector<uint8> pp0(trial->pos, trial->pos + 3 * U6ObjList::N);
+    size_t ev0 = trial->events.size();
+    std::vector<uint8_t> sched(0x10000, 0), ws(0x10000, 0);
+    std::copy(sb.begin(), sb.end(), sched.begin());
+    uint8_t ds1a2[0x108]; sched_ds1a2(ds1a2);
+    uint16_t f17a3 = 0; uint8_t f033c = 0;
+    FaceCallbacks fcb(*trial);
+    U6Facing::State fs;
+    fs.ol = trial.get(); fs.tf1 = &tf[0]; fs.tf2 = &tf[0x800]; fs.base = &basetile[0]; fs.move_flags = mf; fs.status = status;
+    fs.f17a3 = &f17a3; fs.f033c = &f033c; fs.cz = trial->level; fs.cb = &fcb; fs.uninit = 0;
+    U6Facing::Facing face(fs);
+    SchedLiveCb cb; cb.face_ = &face;
+    U6Schedule::State st; memset(&st, 0, sizeof(st));
+    st.ol = trial.get(); st.tf1 = &tf[0]; st.tf2 = &tf[0x800]; st.base = &basetile[0]; st.window = trial->terrain.tiles;
+    st.wt = wt; st.p2f = p2f; st.path = path; memcpy(st.slots, sched_store.slots, 24);
+    st.cx = trial->ctr_x; st.cy = trial->ctr_y; st.cz = trial->level; st.no_damage = trial->dat06e6;
+    st.ws = &ws[0]; st.status = status; st.mpts = mpts; st.index = index; st.move_flags = mf; st.base_obj = bo;
+    st.b421 = &bb_sched[0]; st.sched = &sched[0]; st.ds1a2 = ds1a2;
+    st.hour = clock->get_hour(); st.day = clock->get_day(); st.cb = &cb;
+    st.f2c63 = clock->get_timer(7); st.f2c66 = clock->get_timer(10); st.f2cc2 = Game::get_game()->get_party()->is_in_combat_mode() ? 1 : 0;
+    U6Schedule::Walker w(st);
+    w.hourly_select();
+    if(cb.bad || st.uninit || st.runaway || fs.uninit || trial->uninit || trial->pred_fail || trial->hang || trial->ub_events)
+        { snprintf(b, sizeof(b), "schedule: hourly undefined (%d %d %d %s)", cb.bad, st.uninit, fs.uninit, st.why ? st.why : "-"); stop(b); return false; }
+    if(trial->events.size() != ev0 || memcmp(trial->pos, &pp0[0], 3 * U6ObjList::N) != 0)
+        { stop("schedule: hourly changed a position or the list"); return false; }
+    if(memcmp(st0, status, 0x100) || memcmp(mp0, mpts, 0x100) || memcmp(p2f0, p2f, 0x100) || memcmp(path, sched_store.path, 0x100) || memcmp(st.slots, sched_store.slots, 24))
+        { stop("schedule: hourly wrote status / mpts / target / path / slots"); return false; }
+    // every changed record: an actor 2..0xDF (its own word) or a body record of an actor the facing ran for
+    std::vector<int> touched;
+    for(int r = 0; r < U6ObjList::N; r++)
+    {
+        if(trial->objw[r] == w0[r]) continue;
+        if(r < 0x100)
+        {
+            Actor *o = am->get_actor((uint8)r);
+            if(r < 2 || r >= 0xE0 || !o || o->get_obj_n() == 0) { snprintf(b, sizeof(b), "schedule: actor %d's word changed", r); stop(b); return false; }
+        }
+        else
+        {
+            bool body = false;
+            for(size_t k = 0; k < cb.faced.size() && !body; k++)
+            {
+                Actor *ow = am->get_actor((uint8)cb.faced[k]);
+                body = ow && rec_obj[r] && u6ol_in_list(ow->get_surrounding_obj_list(), rec_obj[r]) && rec_obj[r]->obj_n == (trial->objw[r] & 0x3FF);
+            }
+            if(!body) { snprintf(b, sizeof(b), "schedule: record %d changed outside a faced actor's body", r); stop(b); return false; }
+        }
+        touched.push_back(r);
+    }
+    for(int i = 0; i < 0x100; i++)
+        if(mf[i] != mf0[i] && (!am->get_actor((uint8)i) || am->get_actor((uint8)i)->get_obj_n() == 0))
+            { stop("schedule: movement flags of an empty actor slot"); return false; }
+    // commit
+    *m = *trial;
+    m->move_flags = 0;
+    memcpy(sched_store.index, index, 0x100);
+    for(int a = 2; a < 0xE0; a++)
+        if(wt[a] != wt0[a] && am->get_actor((uint8)a)) am->get_actor((uint8)a)->u6_set_worktype_byte(wt[a]);
+    for(size_t k = 0; k < touched.size(); k++)
+    {
+        int r = touched[k];
+        if(r < 0x100)
+        {
+            U6Actor *o = static_cast<U6Actor *>(am->get_actor((uint8)r));
+            if((m->objw[r] & 0x3FF) != o->get_obj_n()) o->u6_set_type_keep_frame(m->objw[r] & 0x3FF);
+            o->u6_take_frame(m->objw[r] >> 10);
+        }
+        else
+            rec_obj[r]->frame_n = m->objw[r] >> 10;
+    }
+    for(int i = 0; i < 0x100; i++)
+        if(mf[i] != mf0[i]) static_cast<U6Actor *>(am->get_actor((uint8)i))->u6_set_move_flags(mf[i]);
+    for(size_t k = 0; k < touched.size(); k++)
+    {
+        int r = touched[k];
+        int nw = r < 0x100 ? u6_objw_actor(am->get_actor((uint8)r)) : u6_objw(rec_obj[r]);
+        if(nw != m->objw[r]) { snprintf(b, sizeof(b), "schedule: record %d word %x in the model, %x in nuvie", r, m->objw[r], nw); stop(b); return false; }
+    }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST schedule hourly %d day %d: %d words, faced %d\n", st.hour, st.day, (int)touched.size(), (int)cb.faced.size());
+    verify();
+    return true;
+}
+
 int U6ObjListBridge::txn_mover() const
 {
     return (!txns.empty() && txns.back().actor) ? txns.back().actor->get_actor_num() : -1;

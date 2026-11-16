@@ -4844,6 +4844,29 @@ static int nscript_u6_selftest_effects(lua_State *L)
         const char *h = luaL_checkstring(L,2); size_t n = strlen(h); std::vector<uint8> v;
         for(size_t i = 0; i + 1 < n; i += 2) { unsigned x = 0; sscanf(h + i, "%2x", &x); v.push_back((uint8)x); }
         b->sched_ds1a2_test = v; lua_pushboolean(L, v.size() == 0x108); return 1; }
+    else if(!strcmp(op,"sched-snap")) { // plan 109 S6a (test only): sync, then hour day | index | wt | model words | nuvie words | status | mpts | target (actors 2..0xDF)
+        if(!b->active()) return 0;
+        if(lua_gettop(L) >= 2 && lua_toboolean(L,2)) b->sync_payload_public();   // only the first (after the test's mutation)
+        ActorManager *am = g->get_actor_manager(); std::string o; char t[16];
+        snprintf(t, sizeof(t), "%d %d", g->get_clock()->get_hour(), g->get_clock()->get_day()); o += t;
+        for(int k = 0; k < 7; k++)
+        {
+            o += " ";
+            for(int a = 2; a < 0xE0; a++)
+            {
+                Actor *ac = am->get_actor((uint8)a);
+                switch(k) {
+                case 0: snprintf(t, sizeof(t), "%02x", b->sched_store.index[a]); break;
+                case 1: snprintf(t, sizeof(t), "%02x", ac ? ac->get_worktype() : 0); break;
+                case 2: snprintf(t, sizeof(t), "%04x", b->model().objw[a]); break;
+                case 3: snprintf(t, sizeof(t), "%04x", ac ? b->actor_word(ac) : 0); break;
+                case 4: snprintf(t, sizeof(t), "%02x", b->model().astat[a]); break;
+                case 5: snprintf(t, sizeof(t), "%02x", ac ? (uint8)ac->get_moves_left() : 0); break;
+                default: snprintf(t, sizeof(t), "%02x", ac ? ac->get_combat_target() : 0); break; }
+                o += t;
+            }
+        }
+        lua_pushstring(L, o.c_str()); return 1; }
     else if(!strcmp(op,"sched-store")) { // plan 109 schedule S1 (test only): (kind 0 index / 1 path / 2 slots, i [, v]) -> loaded, byte
         int k = luaL_checkinteger(L,2), i = luaL_checkinteger(L,3);
         U6ObjListBridge::SchedStore &st = b->sched_store;
