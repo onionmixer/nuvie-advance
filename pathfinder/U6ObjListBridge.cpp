@@ -864,6 +864,18 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
     if(!U6BackBuffer::render(bb_tiles, &view_ds[0], &buf[0], &known[0], cur)) return;
     for(int i = 0; i < U6BackBuffer::SIZE; i++)
         if(known[i]) x.wset(i, buf[i]);
+    // [U6 orig] plan 109i-42 §269 (S7e 2b-1): [0xBBC0, 0x10000) is the driver's tile memory 581A:0 - the decompressed
+    // maptiles.vga from its start (§264: equal to a dosbox capture but for the water bytes); driver 0x3F copies masked
+    // spans into tiles 16..47 from 9 / 11 / 13 / 15 (drv.asm 2D2F) - tiles 8..47's data stay unknown until that is
+    // reproduced; [0xBBB8, 0xBBC0) is uninitialised padding (unknown)
+    std::vector<uint8> water(bb_tiles.mapt.size(), 0);
+    for(int t = 8; t <= 47; t++)
+        for(size_t k = (size_t)bb_tiles.tidx[t] * 16; k < (size_t)bb_tiles.tidx[t] * 16 + 256 && k < water.size(); k++) water[k] = 1;
+    for(int o = 0xBBC0; o < 0x10000; o++)
+    {
+        size_t k = (size_t)(o - 0xBBC0);
+        if(k < bb_tiles.mapt.size() && !water[k]) x.wset(o, bb_tiles.mapt[k]);
+    }
 }
 
 bool U6ObjListBridge::q_reagent(int a, int t, int &out)
