@@ -108,7 +108,17 @@ public:
     int tmp_flag[0x45];
     std::map<int, std::vector<Rec8> > tmp_files;
     uint8_t scratch[0x7800];
-    std::vector<uint8_t> below;      // memory before the scratch buffer (unknown in the engine: empty)
+    // [U6 orig] plan 109i-42 §265 (S7e stage 2a): 0x1BA62's parent search reads es:[9E39 + 0x6000 + 2j] with a 16-bit
+    // offset (9E39 = seg:0000), so a search past ordinal 0 walks the whole 64KB segment: [0, 0x7800) = scratch (the
+    // 0x7900 buffer is the 176x176 map back buffer between operations, 1297E), [0x7800, 0x10000) = win_hi (the buffer's
+    // tail and the allocations after it, §264). Every write-out operation starts with all of it unknown; its own
+    // writes / reads are known; win_fill (§265 test, 2b / 2c later) may supply the rest.
+    uint8_t win_hi[0x8800];
+    uint8_t win_known[0x10000];
+    void (*win_fill)(struct Mem &, void *);
+    void *win_fill_ctx;
+    int writer_hang, writer_undecided;           // the search found no match in a fully known window / met unknown memory
+    std::vector<std::pair<int, int> > writer_log; // record, the found j (16 bits) or 0x10000 hang / 0x10001 undecided
     int ub_events;                   // parent searches that left the ordinal table (original undefined behaviour)
     int last_spilled;
     // iterator state (0x19C1A / 0x199FF)
@@ -146,6 +156,7 @@ public:
             bdd8 = 0; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
+            memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0;
             it_cur = -1; it_second = 0; dat0658 = 0; it_key = 0; it_flags2 = 0; it_base = 0;
             tf1tab = tf2tab = 0; bttab = 0; level = 0; memset(astat, 0, sizeof(astat)); uninit = 0; pred_fail = 0; hang = 0; dat0656 = 0; dat065a = 0;
             dat04c0 = dat04b3 = 0; memset(roster, 0, sizeof(roster)); ctr_x = ctr_y = 0; dat06e6 = 0; move_flags = 0;
@@ -379,13 +390,16 @@ public:
         }
     }
 
-    void put_table(int k, int v) { int o = 0x6000 + 2 * k; scratch[o] = v & 0xFF; scratch[o + 1] = (v >> 8) & 0xFF; }
+    uint8_t wbyte(int o) const { return o < 0x7800 ? scratch[o] : win_hi[o - 0x7800]; }
+    void wset(int o, uint8_t v) { if(o < 0x7800) scratch[o] = v; else win_hi[o - 0x7800] = v; win_known[o] = 1; }
+    void win_begin() { memset(win_known, 0, sizeof(win_known)); if(win_fill) win_fill(*this, win_fill_ctx); }   // writer_log: cleared by its reader
+    void put_table(int k, int v) { int o = 0x6000 + 2 * k; wset(o, v & 0xFF); wset(o + 1, (v >> 8) & 0xFF); }
 
     // ---- 0x1C098
     std::vector<int> load_merge(const std::vector<Rec8> &records)
     {
         int count = (int)records.size();
-        for(int k = 0; k < count && 8 * k + 8 <= 0x6000; k++) memcpy(scratch + 8 * k, records[k].b, 8);
+        for(int k = 0; k < count && 8 * k + 8 <= 0x6000; k++) for(int i = 0; i < 8; i++) wset(8 * k + i, records[k].b[i]);
         std::vector<int> table(count > 0 ? count : 1, 0);
         int k = 0;
         for(;;)
@@ -484,14 +498,11 @@ public:
         if(block_records(src, blk, recs) && !recs.empty()) { Event e; e.kind = 'L'; e.blk = blk; e.free0 = obj_free_n; e.total = (int)recs.size(); e.recs = load_merge(recs); events.push_back(e); }
     }
 
-    int table_word(int j)
+    int table_word(int j, bool &known) const
     {
-        if(j == -1) ub_events++;
-        int off = 0x6000 + 2 * j;
-        if(off >= 0) return s16(scratch[off] | scratch[off + 1] << 8);
-        int b = (int)below.size() + off;
-        if(b < 0) return -0x8000;  // unknown memory: no record number can match, the caller gives up (see serialise)
-        return s16(below[b] | below[b + 1] << 8);
+        const int o = (0x6000 + 2 * j) & 0xFFFF;                 // even: o + 1 <= 0xFFFF
+        known = win_known[o] && win_known[o + 1];
+        return s16(wbyte(o) | wbyte(o + 1) << 8);
     }
 
     // ---- 0x1BA62
@@ -508,13 +519,25 @@ public:
         rec.b[1] = pos[3 * r]; rec.b[2] = pos[3 * r + 1]; rec.b[3] = pos[3 * r + 2];
         rec.b[4] = objw[r] & 0xFF; rec.b[5] = objw[r] >> 8;
         rec.b[6] = qty[r] & 0xFF; rec.b[7] = qty[r] >> 8;
+        if(8 * k + 8 <= 0x6000) for(int i = 0; i < 8; i++) wset(8 * k + i, rec.b[i]);   // 1BA62 writes the entry before the search
         if((flags[r] & 0x18) == 8)
         {
-            int j = k, guard = 0;
-            while(table_word(j) != parent(r)) { j--; if(++guard > 0x10000) return false; }
+            int j = k, n = 0; bool kn = false;
+            for(;;)
+            {
+                const int w = table_word(j, kn);
+                if(!kn) { writer_undecided++; writer_log.push_back(std::make_pair(r, 0x10001)); return false; }
+                if(w == parent(r)) break;
+                j = s16(j - 1);
+                if(++n > 0x8000) { writer_hang++; writer_log.push_back(std::make_pair(r, 0x10000)); return false; }   // every word read: 0x1BB34 never ends
+            }
             rec.b[1] = j & 0xFF; rec.b[2] = (j >> 8) & 0xFF;   // byte 3: an uninitialised stack byte in the original
+            // byte 3 in the buffer: the low byte of [bp-4] (1BB5B copies 3 bytes from bp-6); 1BA62 never writes [bp-4] and
+            // 1BD48 calls nothing else between its calls, so it is the stack's leftover - 0 in the measured Save (dosbox
+            // run3: all 26 contained entries, and SS:FF90 = 0). The file's byte 3 is left as before (recorded, §265)
+            if(8 * k + 8 <= 0x6000) { wset(8 * k + 1, rec.b[1]); wset(8 * k + 2, rec.b[2]); wset(8 * k + 3, 0); }
+            writer_log.push_back(std::make_pair(r, j & 0xFFFF));
         }
-        if(8 * k + 8 <= 0x6000) memcpy(scratch + 8 * k, rec.b, 8);
         out.push_back(rec);
         objw[r] = 0;
         return true;
@@ -1206,6 +1229,7 @@ public:
     // ---- 0x1C636
     void window(BlockSource &src, int z, int y, int x)
     {
+        win_begin(); // §265: the buffer was the map back buffer until now
         // [U6 orig] plan 109i-42 §94: 06F2 / the parameter are signed words (FFFF and -1 are identical).
         z = s16(z); win_level = s16(win_level);
         int local_c = 0, local_e = 0;
@@ -1328,6 +1352,7 @@ public:
 // [U6 orig] plan 109i-42 §95: 1C88A writes blocks using global 2C5A, then promotes temporary files and reloads.
 inline void save_window(Mem &m, std::map<int, std::vector<Rec8> > &raw, int z, int y, int x)
 {
+    m.win_begin(); // §265: the buffer was the map back buffer until now
     z &= 0xFFFF;
     if(z == 0)
     {

@@ -619,7 +619,7 @@ public:
     // plan 109i-42 §259 (S7e step D): hidden records exist - the original's save writer 0x1BA62 then searches its 64KB
     // window for a parent not written yet (§256, the diag3 image hangs); nuvie's own format would leave the parked
     // objects out. Until stage 2 a save is refused before any file is written.
-    bool fn_save_blocked() const { return shadow && (fn_orphans || !fn_parked.empty()); }
+    bool fn_save_blocked() const { return shadow && (fn_orphans || !fn_parked.empty()) && !(getenv("U6_SELFTEST") && getenv("U6_S7E_WINDOW")); } // §265: not in the window test
     void fn_release(bool restore);       // §258: reset (false: deleted, nuvie reloads its world) / stop (true: back home)
 private:
     bool fn_park(Obj *o, int r, std::vector<Actor *> &touched);

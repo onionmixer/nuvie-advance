@@ -53,6 +53,7 @@
 #include "U6AmbientPcm.h"
 #include "EggManager.h"
 #include <algorithm>
+void s7e_window_fill(U6ObjList::Mem &x, void *); // plan 109i-42 §265 (test only)
 #include <list>
 #include <memory>
 #include <functional>
@@ -437,6 +438,9 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
     terrain_state.invalidate();   // 14A6A, preserving MAP and both caches' bytes
     delete m;
     m = new U6ObjList::Mem();
+    // plan 109i-42 §265 (test only): U6_S7E_WINDOW = a 64KB dump of 9E39's segment (dosbox) as every operation's window
+    if(getenv("U6_SELFTEST") && getenv("U6_S7E_WINDOW"))
+        m->win_fill = s7e_window_fill;
     m->qty_neg = qneg;
     m->terrain = terrain_state;
     m->bbc8 = terrain_state.origin_x; m->bbca = terrain_state.origin_y; m->coord_mask = terrain_state.mask;
@@ -780,6 +784,21 @@ int U6ObjListBridge::fn_scope_record(Actor *a, U6LList *scope)
 }
 
 static int u6_qword(Obj *o);
+// plan 109i-42 §265 (test only): the whole window known, from the dump file
+void s7e_window_fill(U6ObjList::Mem &x, void *)
+{
+    static std::vector<uint8_t> img;
+    if(img.empty())
+    {
+        FILE *f = fopen(getenv("U6_S7E_WINDOW"), "rb");
+        if(!f) return;
+        img.resize(0x10000);
+        if(fread(&img[0], 1, 0x10000, f) != 0x10000) img.clear();
+        fclose(f);
+    }
+    for(int o = 0; o < 0x10000 && !img.empty(); o++) x.wset(o, img[o]);
+}
+
 bool U6ObjListBridge::q_reagent(int a, int t, int &out)
 {
     out = 0;
@@ -4435,8 +4454,21 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
         std::string w;
         if(aboard && !aboard_out(*t, roster, lz, ld.y, ld.x, false, w))
             snprintf(b, sizeof(b), "%s", w.c_str());
-        else if(!save_sequence(*t, raw_t, lz, ld.y, ld.x))
-            snprintf(b, sizeof(b), "save: undefined behaviour in the model's write-out / reload");
+        else
+        {
+            t->writer_log.clear();
+            const bool seq = save_sequence(*t, raw_t, lz, ld.y, ld.x);
+            // plan 109i-42 §265: the writer's parent searches that went past ordinal 0 (traced) - HANG: 0x1BB34 never ends
+            for(size_t i = 0; i < t->writer_log.size() && getenv("U6_OBJLIST_TRACE"); i++)
+            {
+                const int v = t->writer_log[i].second;
+                if(v > 0xBFF)                                   // a normal search ends at an ordinal of this block
+                    fprintf(stderr, "U6OBJLIST writer search: record %d -> %s %d\n", t->writer_log[i].first,
+                            v == 0x10000 ? "HANG" : v == 0x10001 ? "UNDECIDED" : "ordinal", v < 0x10000 ? (int)(sint16)v : 0);
+            }
+            if(!seq)
+                snprintf(b, sizeof(b), "save: undefined behaviour in the model's write-out / reload");
+        }
         delete t;
     }
     if(b[0])
