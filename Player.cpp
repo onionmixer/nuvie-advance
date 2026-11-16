@@ -305,6 +305,8 @@ int Player::u6_selected_num()
 
 bool Player::u6_death_selected(Actor *victim)
 {
+    if(!u6_cast_win && u6_alias)
+        return false; // [U6 orig] plan 109 S15b-2b: 2C54 == 8E50 equals no slot (0x2C4D4); the post-compaction test ends it
     if(!u6_cast_win)
         return actor == victim;
     sint8 k = party->get_member_num(victim);

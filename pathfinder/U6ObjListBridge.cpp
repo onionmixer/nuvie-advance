@@ -6163,7 +6163,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         // ds:2C54 (aboard: party count), independent signed solo slot ds:2CC3; ds:2CC4 = Party::u6_saved_wt (plan 109i-42 ds2CC4)
         g.d2c54 = vs.n;
         for(int i = 0; i < vs.n; i++) if(vs.roster[i] == leader) g.d2c54 = i;
-        if(game->get_party()->is_in_vehicle()) g.d2c54 = vs.n;
+        if(game->get_player()->u6_aboard()) g.d2c54 = vs.n; // plan 109 S15b-2b: the runtime alias too
         g.d2cc3 = (uint8)game->get_player()->u6_solo_member(); g.d2cc4 = game->get_party()->u6_saved_worktype();
         fs.ol = mem; fs.tf1 = &tf[0]; fs.tf2 = &tf[0x800]; fs.base = &bt[0]; fs.move_flags = vs.move_flags;
         fs.status = mem->astat; fs.f17a3 = &f17a3; fs.f033c = &f033c; fs.cz = mem->level; fs.cb = this; fs.uninit = 0;
@@ -7420,8 +7420,8 @@ try
     Game *game = Game::get_game();
     Party *party = game->get_party();
     ActorManager *am = game->get_actor_manager();
-    if(party->is_in_vehicle() || anchor != game->get_player()->get_actor() || !party->contains_actor(anchor))
-        return -1;
+    if(game->get_player()->u6_aboard() || anchor != game->get_player()->get_actor() || !party->contains_actor(anchor))
+        return -1; // plan 109 S15b-2b: 0x26F0B returns at 2C54 == 8E50 (the runtime alias too)
     int n = party->get_party_size();
     int a0 = anchor->get_actor_num();
     if(n < 1 || n > 16 || a0 <= 0 || a0 >= 0x100 || anchor->get_z() > 5)
@@ -7715,6 +7715,8 @@ try
         { stop("teleport: inside another operation"); return false; }
     if(party->is_in_vehicle())
         { vehicle_untranslated("a teleport while aboard (0x18668 aboard; plan 107d)"); return false; }
+    if(game->get_player()->u6_alias) // plan 109 S15b-2b: 0x18668's aboard path with the roster on the map is not studied
+        { vehicle_untranslated("a teleport in the runtime selector alias (0x18668 aboard, the party on the map)"); return false; }
     if(mw->u6_wizard_eye_active())
         { stop("teleport: during Wizard Eye (not translated)"); return false; }
     int n = party->get_party_size();
@@ -11743,7 +11745,7 @@ int U6ObjListBridge::view_available(uint8 a, const char *site)
     uint8 st = o ? o->u6_status_byte() : m->astat[a];
     uint16 cx, cy;
     game->get_map_window()->u6_effect_centre(cx, cy);
-    bool aboard = game->get_party()->is_in_vehicle();
+    bool aboard = game->get_player()->u6_aboard(); // plan 109 S15b-2b: 0x1EE0E's 2C54 == 8E50 (the runtime alias too)
     bool r = U6View::available(aboard, st, (uint16)m->X(a), (uint16)m->Y(a), cx, cy, &view_ds[0]);
     const char *log = getenv("U6_AVAIL_LOG");
     if(log && getenv("U6_SELFTEST"))
