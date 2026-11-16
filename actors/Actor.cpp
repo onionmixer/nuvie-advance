@@ -743,7 +743,15 @@ void Actor::set_in_party(bool state, bool keep_worktype)
         else if(!keep_worktype)
             set_worktype(0x01); // U6_IN_PARTY
         status_flags |= ACTOR_STATUS_IN_PARTY;
-        if(!is_charmed())
+        if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+        {
+            // [U6 orig] plan 109 S8d: 0x1EF66:27-29 turns a neutral alignment (ds:9FAB & 0x60 == 0) good and leaves
+            // any other - a charmed actor's current one too - and the charm's saved alignment (4D4C) alone; the
+            // original-image load (keep_worktype) keeps the saved byte
+            if(!keep_worktype && get_alignment() == ACTOR_ALIGNMENT_NEUTRAL)
+                set_alignment(ACTOR_ALIGNMENT_GOOD);
+        }
+        else if(!is_charmed())
             set_alignment(ACTOR_ALIGNMENT_GOOD);
         else
             set_old_alignment(ACTOR_ALIGNMENT_GOOD);
@@ -760,7 +768,12 @@ void Actor::set_in_party(bool state, bool keep_worktype)
                set_worktype(0x8f); // U6_WANDER_AROUND
            status_flags ^= ACTOR_STATUS_IN_PARTY;
            inventory_drop_all(); // needs to be after party status change
-           if(is_charmed())
+           if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+           {   // [U6 orig] plan 109 S8d: 0x1F048:31-33 - only a good alignment becomes neutral; the saved one is left
+               if(get_alignment() == ACTOR_ALIGNMENT_GOOD)
+                   set_alignment(ACTOR_ALIGNMENT_NEUTRAL);
+           }
+           else if(is_charmed())
                 set_old_alignment(ACTOR_ALIGNMENT_NEUTRAL);
            else
                 set_alignment(ACTOR_ALIGNMENT_NEUTRAL);
