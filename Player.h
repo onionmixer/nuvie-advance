@@ -114,6 +114,12 @@ class Player
 
  void set_actor(Actor *new_actor, bool preserve_worktype = false);
  Actor *get_actor();
+ // [U6 orig] plan 109 S15b: the attack spell window 0x2D4C0-0x2D58D - ds:2C54 saved (S), 0x10 with roster[0x10] (ds:3543)
+ // = the caster; a death inside pulls it down (0x2C4E2-0x2C4EB); closed: 2C54 = S again
+ bool u6_cast_win = false;
+ int u6_cast_S = 0, u6_cast_sel = 0, u6_cast_caster = 0;
+ int u6_selected_num(); // roster[2C54]'s record: the window's raw byte / the caster, else the player actor's number
+ bool u6_death_selected(Actor *victim); // 0x2C4D4: 2C54 == the victim's slot (before the compaction)
  void u6_select_raw(Actor *a) { actor = a; } // plan 109i-42 §224: ds:2C54 only (an aboard switch walk's hit: 0x274B5(1) selected roster[0]); no worktype / centre side effects
  void get_location(uint16 *ret_x, uint16 *ret_y, uint8 *ret_level);
  uint8 get_location_level();

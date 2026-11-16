@@ -282,6 +282,9 @@ bool Party::remove_actor(Actor *actor, bool keep_party_flag)
           subtract_light_source();
         member[i].actor->set_in_party(false);
       }
+      // [U6 orig] plan 109 S15b: inside the attack spell window 0x2C4E2-0x2C4EB pulls the window's 2C54 down too
+      if(game->get_game_type() == NUVIE_GAME_U6 && game->get_player()->u6_cast_win && game->get_player()->u6_cast_sel > i)
+        game->get_player()->u6_cast_sel--;
       // [U6 orig] plan 109 S15a: 0x1F048:23 / 0x2C2E5:174 pull i < n down - the old tail [n] becomes the new [n]
       for(int j = i; j < num_in_party && j + 1 < 16; j++)
         {
@@ -827,6 +830,8 @@ void Party::u6_control_fixup()
 	// [U6 orig] plan 109i-42 §218: aboard is ds:2C54 == ds:8E50 (§210: nuvie's party flag) - also in the selector alias,
 	// whose player actor is roster[n], a member inside record 0 (or whatever the image's roster[n] is)
 	int s = in_vehicle ? n : get_member_num(cur);
+	if(game->get_player()->u6_cast_win)
+		s = game->get_player()->u6_cast_sel; // [U6 orig] plan 109 S15b: the attack spell window's 2C54 (> n: 0x2A8E4 returns)
 	if(s < 0)
 		return;                                                        // 0x2A8E4: s > n
 	if(s == n)                                                         // 0x2A8F0..0x2A909: aboard - record 0's bits

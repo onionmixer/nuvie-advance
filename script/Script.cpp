@@ -250,6 +250,8 @@ static int nscript_u6_test_load(lua_State *L);
 static int nscript_u6_load_keeps_party(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_model_active(lua_State *L);
+static int nscript_u6_cast_window(lua_State *L);
+static int nscript_u6_selected_num(lua_State *L);
 static int nscript_u6_sched_takeover(lua_State *L);
 static int nscript_u6_city_alarm(lua_State *L);
 static int nscript_u6_sched_live(lua_State *L);
@@ -815,6 +817,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_sched_takeover);
    lua_setglobal(L, "u6_sched_takeover");
+
+   lua_pushcfunction(L, nscript_u6_cast_window);
+   lua_setglobal(L, "u6_cast_window");
+
+   lua_pushcfunction(L, nscript_u6_selected_num);
+   lua_setglobal(L, "u6_selected_num");
 
    lua_pushcfunction(L, nscript_u6_city_alarm);
    lua_setglobal(L, "u6_city_alarm");
@@ -3462,6 +3470,45 @@ static int nscript_u6_sched_live(lua_State *L)
 static int nscript_u6_model_active(lua_State *L)
 {
 	lua_pushboolean(L, Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active());
+	return 1;
+}
+
+/* [U6 orig] plan 109 S15b: u6_cast_window(true, caster) / u6_cast_window(false) - the attack spell window 0x2D4C0-0x2D58D:
+ * 2C54 saved (S: aboard the count, else the selected member's slot), 0x10 with roster[0x10] = the caster; closed, S
+ * again: S below the count selects the member now in slot S raw (no centre / worktype; a death pulled the others down);
+ * S at or past the count (the runtime alias) keeps nuvie's selection for now (plan S15b-2, recorded) */
+static int nscript_u6_cast_window(lua_State *L)
+{
+	Game *g = Game::get_game();
+	if(g->get_game_type() != NUVIE_GAME_U6) return 0;
+	Player *pl = g->get_player(); Party *pa = g->get_party();
+	if(lua_toboolean(L, 1))
+	{
+		if(pl->u6_cast_win) { lua_pushboolean(L, false); return 1; }
+		int n = pa->get_party_size();
+		int S = pl->u6_aboard() ? n : pa->get_member_num(pl->get_actor());
+		uint16 *cn = (uint16 *)luaL_testudata(L, 2, "nuvie.Actor");
+		if(S < 0 || !cn) { lua_pushboolean(L, false); return 1; }
+		pl->u6_cast_S = S; pl->u6_cast_sel = 0x10; pl->u6_cast_caster = *cn; pl->u6_cast_win = true;
+		lua_pushboolean(L, true); return 1;
+	}
+	if(!pl->u6_cast_win) return 0;
+	pl->u6_cast_win = false;
+	int S = pl->u6_cast_S, n = pa->get_party_size();
+	if(S < n)
+	{
+		Actor *a = pa->get_actor(S);
+		if(a && a != pl->get_actor()) pl->u6_select_raw(a);
+	}
+	else if(!pl->u6_aboard() && getenv("U6_OBJLIST_TRACE"))
+		fprintf(stderr, "U6OBJLIST cast window: 2C54 %d >= count %d left as nuvie's selection (the runtime alias, S15b-2)\n", S, n);
+	return 0;
+}
+
+/* plan 109 S15b: u6_selected_num() -> roster[2C54]'s record (the attack spell window's byte inside it) */
+static int nscript_u6_selected_num(lua_State *L)
+{
+	lua_pushinteger(L, Game::get_game()->get_player()->u6_selected_num());
 	return 1;
 }
 

@@ -288,6 +288,26 @@ void Player::set_actor(Actor *new_actor, bool preserve_worktype)
  * roster[count]) sets the flag with that member selected, and an orange potion drunk aboard leaves nuvie's party
  * leader selected (U6UseCode use_potion) while the original's selection stays (0x32EC2 writes no 2C54). The live
  * alias (0x2D13D's restore while the party walks) is not made yet; it extends this function. */
+/* [U6 orig] plan 109 S15b: roster[2C54] - inside the attack spell window the selector is the window's byte (0x10: the
+ * caster in ds:3543; below: the raw roster bytes, ds:3542 after a first death) */
+int Player::u6_selected_num()
+{
+    if(u6_cast_win)
+    {
+        if(u6_cast_sel >= 16) return u6_cast_caster;
+        return u6_cast_sel >= 0 ? party->u6_raw_roster()[u6_cast_sel] : -1;
+    }
+    return actor ? actor->get_actor_num() : -1;
+}
+
+bool Player::u6_death_selected(Actor *victim)
+{
+    if(!u6_cast_win)
+        return actor == victim;
+    sint8 k = party->get_member_num(victim);
+    return k >= 0 && k == u6_cast_sel;
+}
+
 bool Player::u6_aboard()
 {
     return party->is_in_vehicle();

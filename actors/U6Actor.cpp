@@ -2365,7 +2365,7 @@ void U6Actor::die(bool create_body)
 	{
 		// [U6 orig] plan 109 S14b-4: 0x13B62's 0x16125(0) runs before the roster's compression (2C2E5:167-171), on the
 		// panel as last drawn - erased before nuvie's remove_actor retargets the inventory view
-		bool sel = player->get_actor() == this;
+		bool sel = player->u6_death_selected(this); // plan 109 S15b: the attack spell window's selector
 		if(sel) game->get_event()->u6_erase_any();
 		party->remove_actor(this, true);
 		if(sel)
@@ -2952,7 +2952,7 @@ bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
     }
     if(is_in_party() && !slot0)
     {
-        bool sel = player->get_actor() == this; // plan 109 S14b-4: 0x13B62's erase before the compression (2C2E5:167-171)
+        bool sel = player->u6_death_selected(this); // plan 109 S14b-4 / S15b: 0x13B62's erase before the compression (2C2E5:167-171)
         if(sel) game->get_event()->u6_erase_any();
         party->remove_actor(this, true);
         if(sel)

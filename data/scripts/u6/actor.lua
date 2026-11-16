@@ -1255,7 +1255,7 @@ function actor_dead(actor)
 				g_avatar_died = true
 				-- [U6 orig] plan 109i-42 §221: whether the Avatar was the selected actor at his death (0x2C2E5 runs 0x2A8DA
 				-- [U6 orig] in the hit only then; an unselected Avatar waits for the turn loop's next 0x2A8DA)
-				g_avatar_died_selected = Actor.get_player_actor().actor_num == 1
+				g_avatar_died_selected = u6_selected_num() == 1 -- plan 109 S15b: roster[2C54] (the window's byte)
 			end
 			return true, keep_wt
 		end
@@ -1286,7 +1286,7 @@ function actor_dead(actor)
 	else
 		actor.hp = 0 -- hackish way of making the Avatar not extinguish his torch
 		g_avatar_died = true
-		g_avatar_died_selected = Actor.get_player_actor().actor_num == 1 -- plan 109i-42 §221
+		g_avatar_died_selected = u6_selected_num() == 1 -- plan 109i-42 §221; plan 109 S15b: roster[2C54]
 	end
 	
 	if actor.obj_n == 0x177 then
@@ -1530,6 +1530,9 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
          end
          attacker.magic = attacker.magic - circle
       end
+      -- [U6 orig] plan 109 S15b: 0x2D4C0-0x2D4D0 - 2C54 saved, 0x10, roster[0x10] = the caster (closed below, 0x2D58A)
+      local u6_win = u6_cast_window(true, attacker)
+      local function u6_win_close() if u6_win then u6_cast_window(false); u6_win = false end end
       -- [U6 orig] plan 109i-42 §255: 0x2D13D:130 B6B3 = 0x2D04C(EC9E) before the spell routine (after the magic test)
       u6_resolve_pick_rec()
       
@@ -1540,8 +1543,8 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
       U6_SCROLL_OUTPUT = 0
       local ok, cast = pcall(magic_cast_spell, weapon_quality, attacker, {x = target_x, y = target_y, z = target_z})
       U6_SCROLL_OUTPUT = 1
-      if not ok then error(cast, 0) end
-      if cast == false then return false end -- refused / replaced effects (magic_cast_spell)
+      if not ok then u6_win_close(); error(cast, 0) end
+      if cast == false then u6_win_close(); return false end -- refused / replaced effects (magic_cast_spell)
       
       if foe ~= nil and foe.luatype == "actor" then
          if weapon_quality == 0x50 and g_u6_spell_result == 0xfe then
@@ -1550,6 +1553,7 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
             print(Actor.u6_name(foe) .. " is paralyzed.\n")
          end
       end
+      u6_win_close() -- [U6 orig] 0x2D58A-0x2D58D after the messages
       
       return
    end
@@ -2018,8 +2022,8 @@ end
 --
 -- [U6 orig] R[ds:2C54] == the actor (plan 109i-41a-1b-2)
 function is_selected_actor(actor)
-   local p = Actor.get_player_actor()
-   return p ~= nil and actor ~= nil and p.actor_num == actor.actor_num
+   -- [U6 orig] plan 109 S15b: roster[2C54] - inside the attack spell window the window's byte (u6_selected_num)
+   return actor ~= nil and u6_selected_num() == actor.actor_num
 end
 
 -- [U6 orig] plan 109i-42 §218: whether 0x2AB7A's scan can pick a WT-2 actor at all - one on the map (0x2AC84), on the
