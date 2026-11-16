@@ -12220,6 +12220,22 @@ struct SchedLiveCb : public U6Schedule::Callbacks
 
 int U6ObjListBridge::actor_word(Actor *a) { return u6_objw_actor(a); }
 
+/* [U6 orig] plan 109 schedule S6c-2: the actor's current entry as the original reads it - 8C28 + (9491[a] + B421[a]) * 5:
+ * byte 1 the worktype, bytes 2..4 the square (x = word & 0x3FF, y = (signed word >> 2) & 0x3FF, z = byte 4 >> 4; 0x29BDA
+ * / 0x2868C). False when the bytes lie past the 0xBB8 buffer (not modelled) */
+bool U6ObjListBridge::sched_entry(int a, int &x, int &y, int &z, int &w)
+{
+    std::vector<uint8> sb;
+    if(a < 0 || a >= 0x100 || !sched_store.loaded || !bb_schedule(sb) || bb_sched.size() < 0x202) return false;
+    int n = (sched_store.index[a] + (bb_sched[2 * a] | bb_sched[2 * a + 1] << 8)) & 0xFFFF, e = (n * 5) & 0xFFFF;
+    if(e + 4 >= 0xBB8) return false;
+    w = sb[e + 1];
+    x = (sb[e + 2] | sb[e + 3] << 8) & 0x3FF;
+    y = (U6Schedule::s16(sb[e + 3] | sb[e + 4] << 8) >> 2) & 0x3FF;
+    z = sb[e + 4] >> 4;
+    return true;
+}
+
 bool U6ObjListBridge::sched_hourly_live() { return sched_live_run(1); }
 bool U6ObjListBridge::sched_pass_live() { return sched_live_run(0); }
 bool U6ObjListBridge::sched_outside_live(int a) { return sched_live_run(2, a); }

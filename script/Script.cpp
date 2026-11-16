@@ -249,6 +249,7 @@ static int nscript_u6_test_save(lua_State *L);
 static int nscript_u6_test_load(lua_State *L);
 static int nscript_u6_load_keeps_party(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
+static int nscript_u6_sched_live(lua_State *L);
 static int nscript_u6_full_redraw(lua_State *L);
 static int nscript_u6_gather_avatar_death(lua_State *L);
 static int nscript_u6_set_pick_rec(lua_State *L);
@@ -802,6 +803,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_shadow_active);
    lua_setglobal(L, "u6_shadow_active");
+
+   lua_pushcfunction(L, nscript_u6_sched_live);
+   lua_setglobal(L, "u6_sched_live");
 
    lua_pushcfunction(L, nscript_u6_full_redraw);
    lua_setglobal(L, "u6_full_redraw");
@@ -3420,6 +3424,22 @@ static int nscript_u6_test_load(lua_State *L)
 }
 
 /* plan 104 self-test only (env U6_SELFTEST): whether the original-order shadow list is active */
+/* [U6 orig] plan 109 schedule S6c-2: u6_sched_live() -> bool (the original schedule machine live); u6_sched_live(op, a):
+ * "pass" -> 0x2A3BA, "outside" -> 0x2AB7A's out-of-window branch, "adopt" -> 0x27FE6, "dispatch" -> 0x29BDA (wt 0x81,
+ * 0x83..0x86) - false when refused (the shadow stopped) */
+static int nscript_u6_sched_live(lua_State *L)
+{
+   U6ObjListBridge *b = U6ObjListBridge::get();
+   bool on = U6ObjListBridge::sched_live_on() && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && b->active();
+   if(lua_gettop(L) < 1) { lua_pushboolean(L, on); return 1; }
+   if(!on) { lua_pushboolean(L, false); return 1; }
+   const char *op = luaL_checkstring(L, 1);
+   int a = lua_gettop(L) >= 2 ? luaL_checkinteger(L, 2) : -1;
+   bool ok = !strcmp(op, "pass") ? b->sched_pass_live() : !strcmp(op, "outside") ? b->sched_outside_live(a)
+           : !strcmp(op, "adopt") ? b->sched_adopt_live(a) : !strcmp(op, "dispatch") ? b->sched_dispatch_live(a) : false;
+   lua_pushboolean(L, ok && b->active()); return 1;
+}
+
 static int nscript_u6_shadow_active(lua_State *L)
 {
 	if(getenv("U6_SELFTEST") == NULL)

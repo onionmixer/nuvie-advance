@@ -1172,7 +1172,14 @@ static int nscript_actor_get_sched_loc(Actor *actor, lua_State *L)
 {
    MapCoord sched_loc;
    
-   if(actor->get_schedule_location(&sched_loc) == false)
+   // [U6 orig] plan 109 schedule S6c-2: with the original machine live, the entry 9491 + B421 selects (0x29BDA)
+   int ex, ey, ez, ew;
+   if(U6ObjListBridge::sched_live_on() && Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+   {
+      if(!U6ObjListBridge::get()->sched_entry(actor->get_actor_num(), ex, ey, ez, ew)) return 0;
+      sched_loc = MapCoord(ex, ey, ez);
+   }
+   else if(actor->get_schedule_location(&sched_loc) == false)
       return 0;
 
    lua_newtable(L);
@@ -1193,6 +1200,12 @@ static int nscript_actor_get_sched_loc(Actor *actor, lua_State *L)
 
 static int nscript_actor_get_sched_worktype(Actor *actor, lua_State *L)
 {
+	int ex, ey, ez, ew;
+	if(U6ObjListBridge::sched_live_on() && Game::get_game()->get_game_type() == NUVIE_GAME_U6)   // [U6 orig] S6c-2: the entry's byte 1
+	{
+		if(!U6ObjListBridge::get()->sched_entry(actor->get_actor_num(), ex, ey, ez, ew)) return 0;
+		lua_pushinteger(L, ew); return 1;
+	}
 	lua_pushinteger(L, actor->get_sched_worktype()); return 1;
 }
 

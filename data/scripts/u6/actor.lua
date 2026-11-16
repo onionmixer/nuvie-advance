@@ -2051,6 +2051,13 @@ function actor_update_all()
 
    party_u6_control_fixup() -- [U6 orig] 0x2AB83: 0x2A8DA, the controlled member's fix-up (plan 109i-41a-1b-2)
 
+   local sched_live = u6_sched_live()
+   if sched_live then
+      -- [U6 orig] plan 109 schedule S6c-2: 0x2AB7A's head in order - 0x2A8DA, 0x2A4B6, 0x2A3BA, then the leader's target
+      actor_calculate_avg_coords()
+      if not u6_sched_live("pass") then return false end
+   end
+
    -- [U6 orig] actor_update_all 0x2AB7A:24 — at the start of the update the party leader's combat_target
    -- [U6 orig] (objlist 0x18F1 byte) is reset to itself (= no target) when its worktype is 2..15.
    local leader_actor = Actor.get_player_actor()
@@ -2058,7 +2065,7 @@ function actor_update_all()
       leader_actor.combat_target = leader_actor.actor_num
    end
    
-   actor_calculate_avg_coords()
+   if not sched_live then actor_calculate_avg_coords() end
 
    -- Inactive compatibility only. Active hour detection runs after clock_inc in the original turn boundary.
    local bell_compat = bell_compat_sync()
@@ -2106,9 +2113,17 @@ function actor_update_all()
          for i=0,0xff do
             local actor = Actor.get(i)
             -- [U6 orig] plan 109i-42 §218: 0x2AC84 - only records on the map (a party inside record 0 is not a candidate)
-            if actor.obj_n ~= 0 and actor.z == player_z and actor.mpts > 0 and actor.paralyzed == false and actor.asleep == false and actor.wt ~= WT_NOTHING and actor.alive == true and u6_actor_on_map(actor) then
+            -- [U6 orig] S6c-2: with the machine live a sleeping actor is a candidate when its wt is 0x80 (0x2AC6A)
+            if actor.obj_n ~= 0 and actor.z == player_z and actor.mpts > 0 and actor.paralyzed == false and (actor.asleep == false or (sched_live and actor.wt == 0x80)) and actor.wt ~= WT_NOTHING and actor.alive == true and u6_actor_on_map(actor) then
                   if (actor.x - var_C) % win_w > 0x27 or (actor.y - var_A) % win_w > 0x27 then
-                     if actor.wt >= 0x83 and actor.wt <= 0x86 then
+                     if sched_live then
+                        -- [U6 orig] 0x2ACE4..0x2AD26: 0x2868C for 0x83..0x86, slot / 0x81 for 0x83..0x85, mpts 0 (any wt)
+                        if actor.wt >= 0x83 and actor.wt <= 0x86 then
+                           if not u6_sched_live("outside", actor.actor_num) then return false end
+                        else
+                           actor.mpts = 0
+                        end
+                     elseif actor.wt >= 0x83 and actor.wt <= 0x86 then
                         -- [U6 orig] 0x2868C: no teleport when the actor (0x286E2..0x2870A) or its schedule square
                         -- [U6 orig] (0x28760..0x28788, tested with the actor's level) lies within the centre +-5 (inclusive)
                         local sched_loc = actor.sched_loc
@@ -2123,8 +2138,12 @@ function actor_update_all()
                   else
                      if actor.wt ~= WT_FOLLOW then
                         if actor.wt == 0x80 then
-                           -- actor_set_worktype_from_schedule(actor)
-                           actor.wt = actor.sched_wt
+                           if sched_live then
+                              if not u6_sched_live("adopt", actor.actor_num) then return false end   -- [U6 orig] 0x2AD3A: 0x27FE6
+                           else
+                              -- actor_set_worktype_from_schedule(actor)
+                              actor.wt = actor.sched_wt
+                           end
                         end
                         
                         local dx = (actor.mpts * dex_6) - actor.dex * di
@@ -4010,6 +4029,13 @@ end
 
 function perform_worktype(actor)
    
+   -- [U6 orig] plan 109 schedule S6c-2: with the machine live, 0x29BDA for the schedule worktypes (0x81, 0x83..0x86) runs
+   -- [U6 orig] in the bridge in its own order (no party pre-call needed: a party member keeps nuvie's path)
+   if u6_sched_live() and (actor.wt == 0x81 or (actor.wt >= 0x83 and actor.wt <= 0x86)) and not (actor.in_party == true and actor.charmed == false) then
+      if not u6_sched_live("dispatch", actor.actor_num) then return false end
+      return
+   end
+
    if g_time_stopped == true then
       actor.mpts = 0
       return
