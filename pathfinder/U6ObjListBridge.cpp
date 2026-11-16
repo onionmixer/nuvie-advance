@@ -6508,7 +6508,8 @@ bool U6ObjListBridge::rest_campfire_out()
  * cursor passes over the next member, roster[slot] takes the 5 points). nuvie's actors take the model's squares, words,
  * movement flags, status and movement points; the dead keep nuvie's death result (their restored points only). Not used
  * aboard, inside a command or transaction, with a rider (a corpser-held member: 0x26D19, §126), a body-part
- * type or a type without human frames, or when a record is not where nuvie has its actor. */
+ * type or a type other than the humans, the gargoyle 0x16B, the mouse 0x162 (§253) and a rider, or when a record is not
+ * where nuvie has its actor. */
 int U6ObjListBridge::step_formation(Actor *anchor)
 try
 {
@@ -6548,7 +6549,10 @@ try
             Back k = { ac->get_actor_num(), rb, bo };
             backs.push_back(k);
         }
-        else if(l || !((t >= 0x178 && t <= 0x19A) || t == 0x16B))
+        // [U6 orig] plan 109i-42 §253: the mouse 0x162 (Sherry joins) too - 0x26DC6's contact exception (26DC6:19, the
+        // model U6Formation.h:84) and 0x263D4's one-frame-a-direction branch (263D4:188, U6Facing.h:262); nuvie's mouse
+        // frame is its direction (U6Actor.cpp:547), so the model's word goes onto it unchanged
+        else if(l || !((t >= 0x178 && t <= 0x19A) || t == 0x16B || t == 0x162))
             return -1;
         snap.push_back(ac->get_actor_num());
     }
