@@ -158,7 +158,7 @@ void U6ObjListBridge::reset()
     // plan 109i-42 §258: a new model - the parked objects of the old world go with it; last, with the shadow off and the
     // bindings gone (a parked bag's bound children would otherwise reach hook_destroy's stop)
     fn_release(false);
-    fn_hidden.clear(); fn_orphans = false;
+    fn_hidden.clear(); fn_irregular.clear(); fn_orphans = false;
 }
 
 void U6ObjListBridge::begin_original_load()
@@ -410,7 +410,7 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
     effects_enabled=1; // original 149DD load writer, not reset()/stop()
     if(!fn_hidden.empty() && getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST fn view (new model): 0 hidden\n");
-    fn_hidden.clear(); fn_orphans = false; // plan 109i-42 §257: a new model's walk view is scanned at its block reads
+    fn_hidden.clear(); fn_irregular.clear(); fn_orphans = false; // plan 109i-42 §257: a new model's walk view is scanned at its block reads
     if(!capture_on)
         return;
     capture_on = false;
@@ -766,6 +766,46 @@ void U6ObjListBridge::fn_view_scan(const char *where)
             if(rec_obj[r] && m->objw[r] != 0 && (m->flags[r] & 0x18) != 0 && !seen[r])
                 hid.push_back(r);
     }
+    // §260: the flattened walk against the descendant run, for every parent with a child either way
+    std::vector<int> irr;
+    if(shadow)
+    {
+        const int saved = m->dat0656;
+        m->dat0656 = 0;
+        std::vector<char> done(U6ObjList::N, 0);
+        for(int r = 0; r < U6ObjList::N; r++)
+        {
+            if(m->objw[r] == 0 || (m->flags[r] & 0x18) == 0)
+                continue;
+            const int p = m->parent(r);
+            if(p < 0 || p >= U6ObjList::N || done[p] || (p >= 0x100 && !rec_obj[p]))
+                continue;
+            done[p] = 1;
+            std::vector<int> fl, st(1, p), it;                   // depth first over the walk
+            std::vector<int> cur(1, m->first_child(p));
+            int guard = 0;
+            while(!cur.empty() && guard++ <= U6ObjList::N)
+            {
+                int c = cur.back();
+                if(c < 0) { cur.pop_back(); st.pop_back(); if(!cur.empty()) cur.back() = m->next_child(st.back(), cur.back()); continue; }
+                fl.push_back(c);
+                st.push_back(c); cur.push_back(m->first_child(c));
+            }
+            std::vector<int> run;
+            guard = 0;
+            for(int c = m->nxt[p]; c >= 0 && (m->flags[c] & 0x18) != 0 && m->is_desc(p, c) && guard++ <= U6ObjList::N; c = m->nxt[c])
+                run.push_back(c);
+            if(fl != run) irr.push_back(p);
+        }
+        m->dat0656 = saved;
+    }
+    if(irr != fn_irregular && getenv("U6_OBJLIST_TRACE"))
+    {
+        fprintf(stderr, "U6OBJLIST fn view (%s): %d irregular\n", where, (int)irr.size());
+        for(size_t i = 0; i < irr.size(); i++)
+            fprintf(stderr, "U6OBJLIST fn view: parent %d irregular\n", irr[i]);
+    }
+    fn_irregular.swap(irr);
     if(hid != fn_hidden && getenv("U6_OBJLIST_TRACE"))
     {
         fprintf(stderr, "U6OBJLIST fn view (%s): %d hidden\n", where, (int)hid.size());
@@ -773,7 +813,7 @@ void U6ObjListBridge::fn_view_scan(const char *where)
             fprintf(stderr, "U6OBJLIST fn view: record %d (type %x, parent %d) hidden\n", hid[i], m->objw[hid[i]] & 0x3FF, m->parent(hid[i]));
     }
     fn_hidden.swap(hid);
-    fn_orphans = !fn_hidden.empty();
+    fn_orphans = !fn_hidden.empty() || !fn_irregular.empty();   // §260: an irregular chain is re-scanned at verify too
 }
 
 void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)

@@ -8,6 +8,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <algorithm>
 #include "nuvieDefs.h"
 #include "U6ObjList.h"
 #include "U6CanMoveTo.h"
@@ -584,6 +585,11 @@ private:
     // behind another actor on a square with two or more actors (§221, §256)
     void fn_view_scan(const char *where);
     std::vector<int> fn_hidden;          // sorted records hidden from their parent's walk
+    // plan 109i-42 §260 (S7e step C): parents whose nuvie-shaped subtree (the F/N walk, depth first) is not the original's
+    // descendant run after them (0x1B9ED / 0x21B03 / 0x1B8B8 / 0x1D957: nxt while contained and below p) - there nuvie's
+    // recursive count / find / subtract would reach other records than the original's
+    std::vector<int> fn_irregular;
+    bool fn_is_irregular(int p) const { return std::binary_search(fn_irregular.begin(), fn_irregular.end(), p); }
     bool fn_orphans = false;             // fn_hidden is not empty: verify() re-scans
 public:
     // [U6 orig] plan 109i-42 §258 (S7e step B): nuvie's objects follow the walk - a hidden record's object waits in a
