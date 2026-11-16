@@ -68,6 +68,7 @@ public:
    uint32 get_num_items();
    uint32 get_item_size(uint32 item_number);
    uint32 get_item_offset(uint32 item_number);
+   uint32 read_raw(uint32 offset, unsigned char *buf, uint32 n); // plan 109i-42 §272: n bytes from offset, up to the end
    const char *get_item_name(uint32 item_number);
    bool is_compressed(uint32 item_number);
 

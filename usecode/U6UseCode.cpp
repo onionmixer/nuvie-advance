@@ -4134,6 +4134,14 @@ bool U6UseCode::look_sign(Obj *obj, UseCodeEvent ev)
         // read
         if(items.actor_ref == player->get_actor())
         {
+            // [U6 orig] plan 109i-42 §272: 0x2FE1F - 091A(0), the word at 2 * (quality - 1) of book.dat is the offset,
+            // 0x2800 bytes from there into ds:4D50 (up to the file's end), then 09A8; quality 0 seeks to -2 (unknown)
+            if(U6ObjListBridge::get()->active())
+            {
+                U6ObjListBridge::get()->song_request(0);
+                U6ObjListBridge::get()->book_load(obj->quality);
+                U6ObjListBridge::get()->music_select();
+            }
             scroll->display_string(":\n\n");
             uint8 book_num = obj->quality - 1;
             if(obj->quality == 0)

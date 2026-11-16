@@ -529,3 +529,14 @@ void U6Lib_n::write_item(uint32 item_number)
         data->seek(items[item_number].offset + 4);
     ((NuvieIOFileWrite *)data)->writeBuf(items[item_number].data, items[item_number].size);
 }
+
+// plan 109i-42 §272: the raw bytes 0x395D0 reads for a zero-header script (across the next items)
+uint32 U6Lib_n::read_raw(uint32 offset, unsigned char *buf, uint32 n)
+{
+  if(!data || offset >= data->get_size())
+    return 0;
+  if(n > data->get_size() - offset)
+    n = data->get_size() - offset;
+  data->seek(offset);
+  return data->readToBuf(buf, n) ? n : 0;
+}

@@ -340,6 +340,7 @@ bool SaveGame::load_objlist()
     bridge->centre_model(cx, cy); z = (uint16)bridge->model().level;
     bridge->fn_project("load"); // [U6 orig] plan 109i-42 §258: the walk's view after the load's 0x1838C update (§257's transient gone)
     if(!bridge->active()) return true;
+    bridge->music_select(); // [U6 orig] plan 109i-42 §272: 0x149D7 (and the start 0x1190E) end with 09A8
     if(!map_window->u6_center_word(cx, cy, z)) return false;
     Actor *selected = player->get_actor();
     if(selected && selected->get_x() == cx && selected->get_y() == cy && selected->get_z() == z)

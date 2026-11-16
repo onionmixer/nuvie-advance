@@ -984,8 +984,15 @@ bool Party::contains_actor(uint8 actor_num)
 void Party::set_in_combat_mode(bool value)
 {
   if(!value && in_combat_mode && Game::get_game()->get_game_type()==NUVIE_GAME_U6) U6ObjListBridge::get()->effect_enabled(1);
+  // [U6 orig] plan 109i-42 §272: combat on 0x2B0B8 -> 091A(7) (engage); off 0x2B1AC -> 09A8 when engage is the song
+  const bool was = in_combat_mode;
   in_combat_mode = value;
   actor_manager->set_combat_movement(value);
+  if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active())
+  {
+    if(value && !was) U6ObjListBridge::get()->song_request(7);
+    else if(!value && was && U6ObjListBridge::get()->song_loaded() == 7) U6ObjListBridge::get()->music_select();
+  }
 
   if(in_combat_mode)
   {

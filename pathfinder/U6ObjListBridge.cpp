@@ -895,6 +895,67 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
     // earlier use of that memory; recorded: another start path could leave other bytes)
     static const uint8 pad[8] = { 0x31, 0x31, 0x31, 0x31, 0x32, 0x37, 0x00, 0x32 };
     for(int i = 0; i < 8; i++) x.wset(0xBBB8 + i, pad[i]);
+    // §272: the shared buffer [0x93B8, 0xBBB8) once its callers are all wired
+    if(b4d50_wired)
+        for(int i = 0; i < 0x2800; i++) if(b4d50_known[i]) x.wset(0x93B8 + i, b4d50[i]);
+}
+
+void U6ObjListBridge::buf4d50_write(const uint8 *p, size_t n, bool raw_known)
+{
+    for(size_t i = 0; i < n && i < b4d50.size(); i++) { b4d50[i] = p[i]; b4d50_known[i] = raw_known; }
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST shared buffer: %d bytes loaded\n", (int)n);
+}
+
+void U6ObjListBridge::book_load(int quality)
+{
+    std::vector<uint8> bk;
+    if(quality <= 0 || !read_game_file("book.dat", bk)) { b4d50_known.assign(0x2800, 0); return; }   // a seek to -2: unknown
+    size_t at = 2 * (size_t)(quality - 1);
+    if(at + 2 > bk.size()) { b4d50_known.assign(0x2800, 0); return; }
+    size_t off = bk[at] | bk[at + 1] << 8;
+    if(off >= bk.size()) return;                                    // nothing read: the buffer as it was
+    size_t n = bk.size() - off; if(n > 0x2800) n = 0x2800;
+    buf4d50_write(&bk[off], n);
+}
+
+/* [U6 orig] 0x3773A (091A): with a sound driver (ds:01CA; nuvie: a SoundManager) and n not the loaded song: the loaded
+ * one stops (28C0 = 0, even with sound off); n != 0 and sound on (ds:2C72; nuvie: audio enabled) -> the LZW song
+ * ds:2955[n - 1] into 4D50 from offset 0, 28C0 = n. Only the buffer and 28C0 here: nuvie's playback is its own. */
+void U6ObjListBridge::song_request(int n)
+{
+    static const char *names[12] = { "ultima.m", "bootup.m", "intro.m", "create.m", "forest.m", "hornpipe.m", "engage.m",
+                                     "stones.m", "dungeon.m", "brit.m", "gargoyle.m", "end.m" };
+    SoundManager *sm = Game::get_game()->get_sound_manager();
+    if(!sm || n == song28c0) return;
+    if(song28c0 != 0) song28c0 = 0;
+    if(n <= 0 || n > 12 || !sm->is_audio_enabled()) return;
+    std::vector<uint8> raw;
+    if(!read_game_file(names[n - 1], raw) || raw.empty()) { b4d50_known.assign(0x2800, 0); return; }   // unknown from now on
+    U6Lzw lz; uint32 len = 0;
+    unsigned char *d = lz.decompress_buffer(&raw[0], (uint32)raw.size(), len);
+    if(!d) { b4d50_known.assign(0x2800, 0); return; }
+    buf4d50_write(d, len);
+    free(d);
+    song28c0 = n;
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST song %d (%s) loaded\n", n, names[n - 1]);
+}
+
+/* [U6 orig] 0x377C8 (09A8): with sound on - level ds:2C5A 5 -> 11, 1..4 -> 9, 0 -> one draw rand(0, 3) of 8 / 1 / 5 /
+ * 10 (the user's rule: nuvie's random numbers - the original's stream is seeded at start); the selected roster
+ * member a ship 0x19C / skiff 0x19E -> 6; combat (2CC2) -> 7; then 091A */
+void U6ObjListBridge::music_select()
+{
+    SoundManager *sm = Game::get_game()->get_sound_manager();
+    if(!sm || !sm->is_audio_enabled()) return;
+    int z = shadow && m ? (int)(int16_t)m->level : (int)Game::get_game()->get_player()->get_actor()->get_z(), song;
+    if(z == 5) song = 11;
+    else if(z == 0) { static const int surface[4] = { 8, 1, 5, 10 }; song = surface[NUVIE_RAND() % 4]; }
+    else song = 9;
+    Actor *sel = Game::get_game()->get_player()->get_actor();
+    int t = sel ? sel->get_obj_n() : 0;
+    if(t == 0x19C || t == 0x19E) song = 6;
+    if(Game::get_game()->get_party()->is_in_combat_mode()) song = 7;
+    song_request(song);
 }
 
 bool U6ObjListBridge::q_reagent(int a, int t, int &out)

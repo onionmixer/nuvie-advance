@@ -36,6 +36,7 @@
 #include "ConverseSpeech.h"
 #include "ConverseGump.h"
 #include "Converse.h"
+#include "U6ObjListBridge.h"
 #include "GUI.h"
 #include "Background.h"
 
@@ -356,15 +357,34 @@ bool Converse::start(uint8 n)
     // load, but make sure previous script is unloaded first
     if(running())
         stop();
+    // [U6 orig] plan 109i-42 §272: Talk 0x1EA97 stops the song first (091A(0)), then talks, then 09A8
+    const bool u6b = gametype == NUVIE_GAME_U6 && U6ObjListBridge::get()->active();
+    if(u6b)
+        U6ObjListBridge::get()->song_request(0);
     if(!(npc = actors->get_actor(n)))
-        return(false);
+        { if(u6b) U6ObjListBridge::get()->music_select(); return(false); }
     // get script num for npc number (and open file)
     script_num = get_script_num(n);
     real_script_num = load_conv(script_num);
     if(!src)
-        return(false);
+        { if(u6b) U6ObjListBridge::get()->music_select(); return(false); }
 
     script = load_script(real_script_num);
+    // [U6 orig] plan 109i-42 §272: 0x395D0 puts the script into ds:4D50 - the LZW item decompressed, or (a zero header)
+    // 0x2800 bytes read raw from item + 4 (into the next items, up to the file's end)
+    if(u6b && script && script->buf && script->buf_len)
+    {
+        if(script->compressed)
+            U6ObjListBridge::get()->buf4d50_write(script->buf, script->buf_len);
+        else if(src)
+        {
+            std::vector<uint8> raw(0x2800, 0);
+            uint32 n = src->read_raw(src->get_item_offset(real_script_num) + 4, &raw[0], 0x2800);
+            U6ObjListBridge::get()->buf4d50_write(&raw[0], n);
+        }
+    }
+    else if(u6b && !script)
+        U6ObjListBridge::get()->music_select();             // no script: 0x1EA97 still reaches its 09A8
     
     // begin
     if(script)
@@ -423,6 +443,9 @@ void Converse::stop()
     }
 
     reset(); // free memory
+    // [U6 orig] plan 109i-42 §272: 0x1EBD5 - the song again after the talk (09A8)
+    if(gametype == NUVIE_GAME_U6 && U6ObjListBridge::get()->active())
+        U6ObjListBridge::get()->music_select();
 
     if(Game::get_game()->using_new_converse_gump())
     {
