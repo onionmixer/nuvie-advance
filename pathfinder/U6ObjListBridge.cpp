@@ -20,6 +20,7 @@
 #include "U6TerrainProjection.h"
 #include "U6Facing.h"
 #include "U6Schedule.h"
+#include "U6ScheduleDs.h"
 #include "U6Idle.h"
 #include "U6Actor.h"
 #include "ObjManager.h"
@@ -881,7 +882,9 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
     Game::get_game()->get_screen()->scale_sdl_window_coords(&mx, &my);
     // 0x1297E(1): the pointer goes into the buffer when the mouse is in (8..0xA7, 8..0xA7) of the 320x200 screen
     const bool over = mx >= 8 && mx <= 0xA7 && my >= 8 && my <= 0xA7;
-    if(over) cur = true;
+    // [U6 orig] plan 109 S6-0: only with ds:01D0 != 0 (config.u6 'M'; 1297E:96) - 'K' draws no pointer at all
+    ambient_config();
+    if(over && sound_state.mouse) cur = true;
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST back buffer: cursor %d mouse %d,%d over the view %d\n", (int)Game::get_game()->get_map_window()->get_show_cursor(), mx, my, (int)over);
     std::vector<uint8> buf(U6BackBuffer::SIZE, 0), known(U6BackBuffer::SIZE, 0);
@@ -2233,6 +2236,28 @@ bool U6ObjListBridge::sched_dry_hourly(int hour, int day, bool file_wt, std::str
              Game::get_game()->get_player()->get_quest_flag() != 0 ? 1 : 0);
     out += "MPMF " + mp + "\nIN_MPMF " + mp0 + "\nDOORS" + cb.dlog + "\n" + b;
     return true;
+}
+
+/* [U6 orig] plan 109 S6-0: 0x114D0 (the palette cycle) adds 1 to byte ds:01D2 (0x114F6 / 0x1165B, both video branches)
+ * unless time is stopped (ds:2C6A) - the walk's blocked third try reads it through ds:1A2 + 0x30 */
+void U6ObjListBridge::palette_tick()
+{
+    if(Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0)
+        pal_count = (uint8)(pal_count + 1);
+}
+
+/* [U6 orig] plan 109 S6-0: ds:01A2-02A9 at this moment - game.exe's data (U6ScheduleDs.h) with 1C8..1D2 as the original
+ * sets them: 1C8 video, 1CA sound driver, 1CC port (config.u6 through 0x117F6), 1CE '$', 1D0 mouse, 1D1 = 1 (0x11C62,
+ * before the game loop), 1D2 the palette count */
+void U6ObjListBridge::sched_ds1a2(uint8 out[0x108])
+{
+    ambient_config();
+    memcpy(out, U6_DS_1A2, 0x108);
+    const U6Ambient::State &c = sound_state;
+    uint8 *p = out + (0x1C8 - 0x1A2);
+    p[0] = c.video & 0xFF; p[1] = c.video >> 8; p[2] = c.driver & 0xFF; p[3] = c.driver >> 8;
+    p[4] = c.port & 0xFF; p[5] = c.port >> 8; p[6] = c.dollar & 0xFF; p[7] = c.dollar >> 8;
+    p[8] = c.mouse; p[9] = 1; p[10] = pal_count;
 }
 
 void U6ObjListBridge::write_save_centre(NuvieIO *out)
@@ -10662,11 +10687,14 @@ bool U6ObjListBridge::rest_frame()
     return shadow;
 }
 
-/* [U6 orig] plan 109i-43-2: a meal / rest step's 0x3A5E0 033E = 1 and 0x12C6C (0x114D0 and the cursor are screen only) */
-bool U6ObjListBridge::rest_tick()
+/* [U6 orig] plan 109i-43-2: a meal / rest step's 0x3A5E0 033E = 1 and 0x12C6C (0x114D0 and the cursor are screen only)
+ * plan 109 S6-0: then 0x114D0 (0x3A5EB meal step, 0x3A71F rest step) - its ds:01D2 count; the rest's end (0x3A896)
+ * has 0x12C6C without it (palette false) */
+bool U6ObjListBridge::rest_tick(bool palette)
 {
     if(!shadow)
         return false;
+    if(palette) palette_tick();
     idle_enable = 1;
     struct Phase {
         U6ObjListBridge *b; unsigned &depth;
@@ -11546,6 +11574,9 @@ void U6ObjListBridge::ambient_config()
         uint32 n=std::min((uint32)6,file.get_size());
         if(n && file.readToBuf(buf,n)) U6Ambient::config(sound_state,buf,n);
     }
+    // [U6 orig] plan 109 S6-0: the shipped start ultima6 -> u.exe -> game.exe: u.exe appends '$' for Tandy (its video
+    // mode 9 = index 2, u.exe 0x6E66 / 0x1E35..0x1E9D) - nuvie plays as that start
+    if(sound_state.video==2) sound_state.dollar=1;
 }
 
 void U6ObjListBridge::ambient_turn()

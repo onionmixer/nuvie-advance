@@ -93,6 +93,9 @@ public:
     // plan 109 schedule S2a: the port's 0x2AED5 on copies (nothing of the game changes) - false + why when refused
     bool sched_dry_hourly(int hour, int day, bool file_wt, std::string &out, int mut_a = -1, int mut_ow = 0, int what = 1); // what: 1 hourly, 0 pass, 2 both, 3 both + 4 rounds of steps
     std::vector<uint8> sched_ds1a2_test;                   // S2c (test only): ds:01A2-02A9
+    uint8 pal_count = 0;                                   // S6-0: ds:01D2 (exe 0; a process global, loads keep it)
+    void palette_tick();                                   // S6-0: 0x114D0's count
+    void sched_ds1a2(uint8 out[0x108]);                    // S6-0: ds:01A2-02A9 now
     void actor_word_written(Actor *a); // explicit original word write, including record 0 / a restored zero word
     void actor_hit_result(Actor *a, bool wrote_word, int pending);
     void status_sync(Actor *a);       // plan 109i-42 §45: nuvie's status byte into the model (a conversation JOIN / LEAVE)
@@ -470,7 +473,7 @@ public:
     // [U6 orig] plan 109i-43-2: the meal 0x3A56C..0x3A620 - 28BA = 0, a tick (033E = 1, 0x12C6C), the tune position the
     // loop tests, and 0x39D14(k) (1 a member had food, 0 nobody, -1 stopped)
     void rest_meal_begin() { render_state.position = 0; }
-    bool rest_tick();
+    bool rest_tick(bool palette = true);
     int rest_tune_position() const { return render_state.position; }
     int rest_eat(int k);
     // plan 109i-43-4 / 109i-42 §117: 0x3A781..0x3A792 - the campfire's record number's word &= 0x3FF (the record 0x1A80C

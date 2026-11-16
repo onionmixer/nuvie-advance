@@ -15,7 +15,8 @@ struct Host {
 struct State {
 	uint16_t limit, driver, port;
 	uint8_t clock_strikes, bell_strikes, previous_hour;
-	State() : limit(1), driver(0), port(0x388), clock_strikes(0), bell_strikes(0), previous_hour(0xFF) {}
+	uint16_t video, dollar; uint8_t mouse;   // [U6 orig] plan 109 S6-0: ds:1C8 / 1CE / 1D0 (exe 0 / 0 / 1)
+	State() : limit(1), driver(0), port(0x388), clock_strikes(0), bell_strikes(0), previous_hour(0xFF), video(0), dollar(0), mouse(1) {}
 };
 // Original ds:28DA,2910,28C2; includes each tune's FF sentinel.
 static const uint8_t tune0[] = {2,6,6,0,0,2,7,7,0,0,6,11,8,11,9,6,8,7,2,6,0,0,0,2,7,0,0,0,6,11,8,7,8,6,0,0,0,7,10,10,11,7,8,10,11,7,6,8,7,6,5,3,2,255};
@@ -105,6 +106,14 @@ inline void config(State &s, const uint8_t *p, size_t n)
 	for(size_t i=0; i<n && p[i]; ++i) {
 		bool hex=false;
 		switch(upper(p[i])) {
+		case '$': s.dollar=1; break;          // 0x11860 (nothing clears it)
+		case 'V': s.video=0; break;           // 0x11869..0x1188D: ds:1C8 = 0..4
+		case 'E': s.video=1; break;
+		case 'T': s.video=2; break;
+		case 'C': s.video=3; break;
+		case 'H': s.video=4; break;
+		case 'M': s.mouse=1; break;           // 0x11895 / 0x1189C: ds:1D0
+		case 'K': s.mouse=0; break;
 		case 'N': s.driver=0; break;
 		case 'A': s.driver=1; s.port=0x388; hex=i+1<n && (p[i+1]=='2' || p[i+1]=='3'); break;
 		case 'X': s.driver=2; s.port=0x220; hex=i+1<n && p[i+1]=='2'; break;

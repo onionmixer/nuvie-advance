@@ -4837,6 +4837,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
                                                      lua_gettop(L) >= 5 ? luaL_checkinteger(L,5) : -1, lua_gettop(L) >= 6 ? luaL_checkinteger(L,6) : 0,
                                                      lua_gettop(L) >= 7 ? luaL_checkinteger(L,7) : 1);
         lua_pushboolean(L, ok); lua_pushstring(L, o.c_str()); return 2; }
+    else if(!strcmp(op,"sched-ds1c8")) { // plan 109 S6-0 (test only): -> hex of ds:1C8..1D2 now, and of the whole table's sha-able hex
+        uint8 t[0x108]; b->sched_ds1a2(t); char h[0x211]; for(int i = 0; i < 0x108; i++) snprintf(h + 2 * i, 3, "%02x", t[i]);
+        std::string all(h); lua_pushstring(L, all.substr(2 * 0x26, 22).c_str()); lua_pushstring(L, all.c_str()); return 2; }
     else if(!strcmp(op,"sched-ds1a2")) { // plan 109 schedule S2c (test only): (hex of 0x108 bytes) -> ok
         const char *h = luaL_checkstring(L,2); size_t n = strlen(h); std::vector<uint8> v;
         for(size_t i = 0; i + 1 < n; i += 2) { unsigned x = 0; sscanf(h + i, "%2x", &x); v.push_back((uint8)x); }

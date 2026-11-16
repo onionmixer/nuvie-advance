@@ -1354,7 +1354,7 @@ void TimedRest::u6_end()
     if(!u6_owned()) // another world: none of the rest's end belongs to it; the same world goes on natively
         return;
     if(b->active())
-        b->rest_tick();
+        b->rest_tick(false); // [U6 orig] plan 109 S6-0: 0x3A896's 0x12C6C, no 0x114D0 after it
     if(!u6_owned())
         return;
     game->get_player()->set_mapwindow_centered(true);

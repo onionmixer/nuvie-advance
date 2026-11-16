@@ -243,6 +243,7 @@ bool Event::u6_idle_input_poll()
       if(U6ObjListBridge::get()->rest_owner) return true;
       U6ObjListBridge::get()->effect_input_idle();
       if(!game->anims_paused() && U6ObjListBridge::get()->effect_dispatch()==U6ObjListBridge::EFFECTS_REFUSED) return false;
+      if(!game->anims_paused()) U6ObjListBridge::get()->palette_tick(); // [U6 orig] plan 109 S6-0: 0x15553 0x114D0 after 0x12C6C
       return true;
     }
     if(keys.size()>=65536) return true; // truncated/continually changing queue: retain the previous state
