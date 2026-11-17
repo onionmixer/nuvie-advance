@@ -658,7 +658,8 @@ public:
     // plan 109i-42 §259 (S7e step D): hidden records exist - the original's save writer 0x1BA62 then searches its 64KB
     // window for a parent not written yet (§256, the diag3 image hangs); nuvie's own format would leave the parked
     // objects out. Until stage 2 a save is refused before any file is written.
-    bool alias_record0_project(Actor *a0);               // plan 109 S15b-2d-2: the alias with T = 0 controls record 0
+    bool alias_record0_project(Actor *a0);
+    void alias_record0_visibility(Actor *a0);            // plan 109 S15b-2d-3: record 0 drawn as any actor               // plan 109 S15b-2d-2: the alias with T = 0 controls record 0
     bool free_link_live() const { return shadow && m && m->free_link >= 0; }   // plan 109 free L: the save is not translated yet
     bool fn_save_blocked() const { return shadow && (fn_orphans || !fn_parked.empty()) && !(getenv("U6_SELFTEST") && getenv("U6_S7E_TRIAL")); } // §268: the trial test lets the refused save run on (§276: a window dump goes through the probe)
     void fn_release(bool restore);       // §258: reset (false: deleted, nuvie reloads its world) / stop (true: back home)

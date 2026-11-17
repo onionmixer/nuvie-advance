@@ -1784,9 +1784,21 @@ bool U6ObjListBridge::alias_record0_project(Actor *a0)
     a0->u6_place((uint16)m->X(0), (uint16)m->Y(0), (uint8)m->Z(0));
     a0->set_obj_n(m->objw[0] & 0x3FF);
     a0->set_frame_n(m->objw[0] >> 10);
+    alias_record0_visibility(a0);
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST alias T = 0: actor 0 takes record 0 (word %x at %d,%d,%d)\n", m->objw[0], m->X(0), m->Y(0), m->Z(0));
     return true;
+}
+
+/* [U6 orig] plan 109 S15b-2d-3: the renderer (0x19DCD / 0x1CB82) draws record 0 as any actor - on the current level, on
+ * the map, (!(flags & 2) || status & 0x80) and not movement flag 0x10 */
+void U6ObjListBridge::alias_record0_visibility(Actor *a0)
+{
+    if(!shadow || !a0)
+        return;
+    bool vis = (m->flags[0] & 0x18) == 0 && m->Z(0) == m->level && (!(m->flags[0] & 2) || (m->astat[0] & 0x80))
+               && !(a0->get_movement_flags() & 0x10);
+    if(vis) a0->show(); else a0->hide();
 }
 
 void U6ObjListBridge::actor_moved(Actor *a, bool door_step, bool player_commit)

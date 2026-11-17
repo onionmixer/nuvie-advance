@@ -719,6 +719,7 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
           u6_step_generation = U6ObjListBridge::get()->generation();
           moved = u6_step_commit(rel_x, rel_y, u6_step_dir, dx, dy, z);
           if(!u6_step_intact()) return; // active refusal never falls back
+          if(moved && u6_alias_t0) U6ObjListBridge::get()->alias_record0_visibility(actor); // plan 109 S15b-2d-3
           if(!moved || (!u6_original_cost && actor->get_x() == dx && actor->get_y() == dy))
             map_window->u6_centre_override(false); // the selected actor's square (on success it is the destination)
           if(!moved)
