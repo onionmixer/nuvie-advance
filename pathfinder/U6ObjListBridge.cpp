@@ -485,6 +485,24 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
     shadow = true;
     bind_events();
     rear_load_fixup();
+    // [U6 orig] plan 109 S7e 3d: the load's reader for odd parent ordinals (0x1C17E-0x1C1B1), and their objects (left
+    // unplaced by the native loader) parked; fn_project after the load's update puts them where the model's walk has them
+    for(size_t i = 0; i + 4 < m->reader_log.size() && getenv("U6_OBJLIST_TRACE"); i += 5)
+        fprintf(stderr, "U6OBJLIST load reader: record %d ordinal %d at %04x -> %d (%s)\n", m->reader_log[i], m->reader_log[i + 1],
+                m->reader_log[i + 2], m->reader_log[i + 3], m->reader_log[i + 4] == 0 ? "parent" : m->reader_log[i + 4] == 1 ? "unknown" : "outside the records");
+    for(size_t i = 0; i + 4 < m->reader_log.size(); i += 5)
+    {
+        int r = m->reader_log[i];
+        Obj *o = (r >= 0x100 && r < U6ObjList::N) ? rec_obj[r] : NULL;
+        if(!o || fn_is_parked(o) || o->get_container_obj() != NULL || o->get_engine_loc() != OBJ_LOC_CONT)
+            continue;
+        if(!fn_holder) { fn_holder = new Obj(); fn_holder->make_container(); }
+        fn_holder->container->add(o);
+        o->set_in_container(fn_holder);
+        fn_parked.push_back(std::make_pair(o, r));
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST fn view: record %d parked (an odd ordinal's object, type %x)\n", r, o->obj_n);
+    }
     // [U6 orig] plan 107b: 0x14A6A ends with the roster put back into record 0 when ds:2C54 == ds:8E50 (objlist 0x1BFB /
     // 0xFF0), after the update 0x1838C (nuvie's load calls ObjManager::update next)
     aboard_pending = false; aboard_roster.clear();

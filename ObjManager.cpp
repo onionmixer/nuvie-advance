@@ -238,7 +238,12 @@ bool ObjManager::load_super_chunk(NuvieIO *chunk_buf, uint8 level, uint8 chunk_o
      {
       if(obj->is_in_container()) //object in container
         {
-         addObjToContainer(list,obj);
+         // [U6 orig] plan 109 S7e 3d: a parent ordinal that is not an earlier record of this file (an S7e ordinal save:
+         // odd, -1 / 0xFFFF, or the record itself) - 0x1C098 takes the parent word from its buffer (the model's
+         // reader); nuvie leaves the object unplaced and the bridge parks it under the model's parent
+         uint16 pidx = ((obj->y & 0x3f) << 10) + obj->x;
+         if(!(bridge->capturing() && pidx >= i))
+           addObjToContainer(list,obj);
         }
       else
         {
