@@ -720,6 +720,7 @@ public:
     int save_probe_run();                // §276: 0 decided / 1 unknown / 2 hang
     bool save_probe = false, save_probe_hang = false, save_probe_undecided = false;
     bool save_probe_fail = false, save_probe_cycle = false;   // plan 109 S7e 3c
+    const char *save_probe_site = "0x1BB34";          // plan 109 F4-2: where the trial's re-read stops (probe 4)
     std::vector<std::vector<uint8> > s3_images;          // plan 109 S7e S3: the block files of a save whose re-read cycles
     void music_select(bool on_foot = false);   // 09A8 = 377C8 (on_foot: the selected member is not a vehicle, §274)
     void buf4d50_write(const uint8 *p, size_t n, bool raw_known = true);   // a load from offset 0
@@ -782,7 +783,7 @@ private:
     bool square_loaded_in(const U6ObjList::Mem &s, int x, int y, int z);
     // [U6 orig] plan 109i-40b2: the trial copy of a vehicle sequence reads / writes blocks in its gathering's update -
     // its records' objects come from its own L / U / D events (in order; an explicit NULL is not looked up again)
-    bool model_broken() const { return m->pred_fail || m->ub_events || m->uninit || m->hang || m->free_collide || m->merge_hang; }
+    bool model_broken() const { return m->pred_fail || m->ub_events || m->uninit || m->hang || m->free_collide || m->merge_hang || m->inv_hang; }
     bool model_deleted_since(size_t ev0, int r) const;
     bool gold_subtract_check(const char *what, int qword, int par, int e_rec);
     std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record

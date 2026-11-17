@@ -612,8 +612,28 @@ bool SaveGame::save(const char *filename, std::string *save_description)
  config->value("config/GameType",game_type);
  if(game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->free_link_live())
    {
-    // [U6 orig] plan 109 free L: the original saves the free record L as record 0's type-0 item; not translated yet -
-    // nothing is written (nuvie's own format would lose it)
+    // [U6 orig] plan 109 free L F3: 1C88A writes the window out, renames every .tmp to OBJBLK and only then re-reads
+    // (1C88A:8-41); the re-read past the junction stops the game (0x1C098's merge / 0x1BFE7 on its cycle / 0x1BE84) before
+    // 14EDF writes OBJLIST - the slot gets the trial's block images with its previous objlist, then the hang (as S7e S3)
+    const int probe = U6ObjListBridge::get()->save_probe_run();
+    if(probe == 2)
+      U6ObjListBridge::get()->u6_hang("save");
+    if(probe == 4 && !U6ObjListBridge::get()->save_s3_images().empty())
+     {
+      std::vector<unsigned char> prev;
+      if(!u6_slot_objlist(filename, prev) && objlist.get_size() > 0)
+        prev.assign(objlist.get_raw_data(), objlist.get_raw_data() + objlist.get_size());   // the objlist last loaded / saved
+      if(!prev.empty())
+        {
+         s3_prev_objlist.swap(prev);
+         s3_mixed = true;
+        }
+     }
+   }
+ if(game_type == NUVIE_GAME_U6 && !s3_mixed && U6ObjListBridge::get()->free_link_live())
+   {
+    // [U6 orig] plan 109 free L: a re-read the original finishes (or one not determined) is not translated yet -
+    // nothing is written (nuvie's own format would lose L as record 0's type-0 item)
     DEBUG(0, LEVEL_WARNING, "SaveGame: not saved - the free chain runs through record 0's inventory (plan 109 free L)\n");
     if(getenv("U6_OBJLIST_TRACE"))
       fprintf(stderr, "U6OBJLIST save refused: the free chain runs through record 0's inventory (free L)\n");
@@ -736,8 +756,9 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     savefile->close();
     delete savefile;
     if(getenv("U6_OBJLIST_TRACE"))
-      fprintf(stderr, "U6OBJLIST save: S7e mixed save written (new blocks, the previous objlist %u bytes); the re-read's parent cycle\n", (unsigned)s3_prev_objlist.size());
-    U6ObjListBridge::get()->u6_hang("save");
+      fprintf(stderr, "U6OBJLIST save: S7e mixed save written (new blocks, the previous objlist %u bytes); %s %s\n", (unsigned)s3_prev_objlist.size(),
+              strcmp(U6ObjListBridge::get()->save_probe_site, "0x1BE84") ? "the re-read stops at" : "the re-read's parent cycle at", U6ObjListBridge::get()->save_probe_site);
+    U6ObjListBridge::get()->u6_hang("save", U6ObjListBridge::get()->save_probe_site);   // plan 109 F4-2 (codex): the stopping routine
     return false;
    }
  std::vector<std::vector<uint8> > images;

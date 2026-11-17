@@ -99,7 +99,9 @@ public:
     int16_t bdd8;                    // ds:BDD8 = next[-1]
     int free_link;                   // plan 109 free L: a free record 0x1B59D linked into record 0 (the free chain runs there), -1 none
     int free_collide;                // plan 109 free L: an allocation reached that record (not translated past it)
-    int merge_hang;                  // plan 109 free L F4-2: 0x1C2AF's merge never ends (a list cycle through the junction)
+    int merge_hang;                  // plan 109 free L F4-2: 0x1C098's merge (called by 0x1C2AF) never ends (a list cycle through the junction)
+    int inv_hang;                    // plan 109 free L F4-2: the merge ended with a cycle - 0x1BFE7 never ends
+    mutable int tail_cycle;          // plan 109 F4-2: tail() met a cycle of contained records (more than N steps)
     std::vector<int> alloc_log;      // plan 109 F4a/F4c stage 1: (ordinal or -1 for a create, record, kind) past the junction:
                                      // kind 0 free, 1 L, 2 a live actor record, 3 a live object record (F4d), 4 the chain's end (-1)
     int free_end;                    // plan 109 F4e: the free chain ended with free records counted (the original writes DS words
@@ -169,7 +171,7 @@ public:
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
             memset(objw, 0, sizeof(objw)); memset(qty, 0, sizeof(qty)); for(int i = 0; i < 1600; i++) cache[i] = -1;
-            bdd8 = 0; free_link = -1; free_collide = 0; merge_hang = 0; free_end = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
+            bdd8 = 0; free_link = -1; free_collide = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1; walk_window = false; last_pred = -2; walk_b3_used = -1;
@@ -352,9 +354,10 @@ public:
     int tail(int p) const
     {
         if(p < 0) return -1;
-        int i3 = p, res = p;
+        int i3 = p, res = p, n = 0;
         while(nxt[i3] >= 0 && (flags[nxt[i3]] & 0x18) != 0)
         {
+            if(++n > N) { tail_cycle++; return res; }   // plan 109 F4-2: only a cycle walks more than N records
             i3 = nxt[i3];
             if(is_desc(p, i3)) res = i3;
         }
@@ -527,17 +530,25 @@ public:
     void fix_inventory()
     {
         int c = SENTINEL;
+        long long steps = 0;                             // plan 109 F4-2 (codex): cmp(L, L) == -1 lets the merge end with a cycle
         while(nxt[c] >= 0)
         {
+            if(++steps > (long long)N * N) { inv_hang++; return; }
             int i1 = nxt[c];
             if(flags[i1] & 0x10)
             {
                 int owner = parent(i1);
                 int i2 = nxt[owner];
-                while(i2 >= 0 && (flags[i2] & 0x18) != 0 && i2 != i1) i2 = nxt[i2];
+                while(i2 >= 0 && (flags[i2] & 0x18) != 0 && i2 != i1)
+                {
+                    if(++steps > (long long)N * N) { inv_hang++; return; }
+                    i2 = nxt[i2];
+                }
                 if(i2 != i1)
                 {
+                    const int tc = tail_cycle;
                     int t1 = tail(i1), t3 = tail(owner);
+                    if(tail_cycle != tc) { inv_hang++; return; }
                     nxt[c] = nxt[t1]; nxt[t1] = nxt[t3]; nxt[t3] = i1;
                     i1 = c;
                 }
@@ -1389,7 +1400,7 @@ public:
                 int s = 0;
                 while(s < 4 && slots[s] != -1) s++;
                 load_block(src, want[i]); local_c++;
-                if(merge_hang) return;                    // plan 109 F4-2: 0x1C2AF's merge never returns (its cycle would
+                if(merge_hang) return;                    // plan 109 F4-2: 0x1C098's merge never returns (its cycle would
                                                           // also make 0x1BFE7 loop for ever in nuvie)
                 if(s < 4) slots[s] = want[i]; else win_origin = want[i];
             }
@@ -1453,7 +1464,7 @@ public:
     {
         level = z & 0xFFFF; ctr_x = x & 0xFFFF; ctr_y = y & 0xFFFF;
         window(objects, level, ctr_y, ctr_x);
-        if(merge_hang) return;                           // plan 109 F4-2: 0x1C2AF never returns (0x18146 would walk the cycle)
+        if(merge_hang || inv_hang) return;               // plan 109 F4-2: 0x1C098 / 0x1BFE7 never return (0x18146 would walk the cycle)
         terrain.map.load(source, uint16_t(level), uint16_t(ctr_y), uint16_t(ctr_x));
         cache_refresh(level, ctr_y, ctr_x, &source);
     }
@@ -1509,6 +1520,7 @@ inline void save_window(Mem &m, std::map<int, std::vector<Rec8> > &raw, int z, i
     m.win_keep = true;                                   // plan 109 S7e 3a: 1C88A re-reads with the writer's bytes in place
     m.window(src, z, y, x);
     m.win_keep = false;
+    if(m.merge_hang || m.inv_hang) return;               // plan 109 F4-2: 0x1C098 / 0x1BFE7 never return (the cache walk would loop)
     m.cache_rebuild();
 }
 

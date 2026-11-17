@@ -1314,8 +1314,10 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
     m->update(*this, terrain_source, z, y, x);
     m->walk_window = false;
     if(m->merge_hang)
-        u6_hang("window", "0x1C2AF");   // [U6 orig] plan 109 free L F4-2: the block read's merge runs round the junction for ever
-                                        // (before any binding: the original never returns from 0x1C2AF)
+        u6_hang("window", "0x1C098");   // [U6 orig] plan 109 free L F4-2: the block read's merge runs round the junction for ever
+                                        // (before any binding: the original never returns from 0x1C098, called by 0x1C2AF)
+    if(m->inv_hang)
+        u6_hang("window", "0x1BFE7");   // [U6 orig] the merge left a cycle (cmp(L, L) == -1): 0x1BFE7 walks it for ever
     if(m->walk_b3_used >= 0 && getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST walk write-out residue %02x\n", m->walk_b3_used);
     if(!view_ds.empty())
@@ -5005,7 +5007,7 @@ bool U6ObjListBridge::save_sequence(U6ObjList::Mem &x, std::map<int, std::vector
     x.prev_cache[0] = x.prev_cache[1] = x.prev_cache[2] = -1;
     x.reader_cycle = 0; x.reader_log.clear();           // plan 109 S7e 3a: this save's re-read only
     U6ObjList::save_window(x, raw, lz, ly, lx);
-    return !(x.pred_fail || x.ub_events || x.uninit || x.hang || x.reader_cycle || x.merge_hang);
+    return !(x.pred_fail || x.ub_events || x.uninit || x.hang || x.reader_cycle || x.merge_hang || x.inv_hang);
 }
 
 bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std::vector<uint8> &actor_area)
@@ -5123,16 +5125,31 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
                         t->reader_log[i + 2], t->reader_log[i + 3], t->reader_log[i + 4] == 0 ? "parent" : t->reader_log[i + 4] == 1 ? "unknown" : "outside the records");
             if(t->reader_cycle && getenv("U6_OBJLIST_TRACE"))
                 fprintf(stderr, "U6OBJLIST reader: 0x1BE84 met a parent cycle / outside parent (%d)\n", t->reader_cycle);
+            // plan 109 F4c: the re-read's allocations past the free-L junction (non-free kinds; the record's payload after it)
+            for(size_t i = 0; i + 2 < t->alloc_log.size() && getenv("U6_OBJLIST_TRACE"); i += 3)
+                if(t->alloc_log[i + 2] != 0)
+                {
+                    const int r = t->alloc_log[i + 1];
+                    fprintf(stderr, "U6OBJLIST save trial allocation: ordinal %d record %d kind %d", t->alloc_log[i], r, t->alloc_log[i + 2]);
+                    if(r >= 0 && r < U6ObjList::N)
+                        fprintf(stderr, " (now flags %02x word %04x)", t->flags[r] & 0xFF, t->objw[r] & 0xFFFF);
+                    fprintf(stderr, "\n");
+                }
+            if(t->free_link >= 0 && getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST save trial: merge_hang %d free_end %d free_collide %d\n", t->merge_hang, t->free_end, t->free_collide);
             if(!seq)
                 snprintf(b, sizeof(b), "save: undefined behaviour in the model's write-out / reload");
             save_probe_hang = t->writer_hang != 0;            // §276
             save_probe_undecided = t->writer_undecided != 0;
-            save_probe_cycle = t->reader_cycle != 0 || t->merge_hang != 0;   // plan 109 S7e 3c (free L F4-2: the re-read's merge never ends: the same disk)
+            save_probe_cycle = t->reader_cycle != 0 || t->merge_hang != 0 || t->inv_hang != 0;
+            // plan 109 F4-2 (codex): where the original stops - 0x1BE84's parent walk (inside the merge) first, then the
+            // merge 0x1C098, then 0x1BFE7 on a cycle the merge left
+            save_probe_site = t->reader_cycle ? "0x1BE84" : t->merge_hang ? "0x1C098" : t->inv_hang ? "0x1BFE7" : "0x1BB34";   // plan 109 S7e 3c (free L F4-2: the re-read's merge never ends: the same disk)
             save_probe_fail = !seq;
             // plan 109 S7e S3: the re-read's parent cycle alone - the original has written the new OBJBLK files by then
             // (1C88A's rename) and never returns from 0x1BE84: the trial's block files are what its disk holds
             s3_images.clear();
-            if((t->reader_cycle || t->merge_hang) && !t->writer_hang && !t->writer_undecided && !t->reader_unknown && !t->reader_outside)
+            if((t->reader_cycle || t->merge_hang || t->inv_hang) && !t->writer_hang && !t->writer_undecided && !t->reader_unknown && !t->reader_outside)
             {
                 s3_images.assign(0x45, std::vector<uint8>());
                 for(int blk = 0; blk < 0x45; blk++)

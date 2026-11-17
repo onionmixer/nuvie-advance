@@ -4922,6 +4922,20 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,d); lua_pushinteger(L,t->free_collide); lua_pushinteger(L,t->merge_hang);
         char kb[96]; snprintf(kb,sizeof(kb),"free %d L %d actor %d object %d end %d first %d:%d",kinds[0],kinds[1],kinds[2],kinds[3],kinds[4],first_rec,first_kind);
         lua_pushstring(L,kb); return 4; }
+    else if(!strcmp(op,"inv-cycle")) { // plan 109 F4-2 (test only, a copy): the main list's last two records made a cycle,
+        // then 0x1BFE7 (fix_inventory) - inv_hang, no endless loop; arg 1: a control without the cycle
+        U6ObjListBridge *br=U6ObjListBridge::get();
+        if(!br->active()) return 0;
+        std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(br->model()));
+        std::vector<int> ch; t->chain(ch);
+        if(ch.size() < 2) return 0;
+        if(!lua_toboolean(L,2)) t->nxt[ch.back()] = ch[ch.size()-2];
+        t->fix_inventory();
+        lua_pushinteger(L,t->inv_hang); lua_pushinteger(L,(int)ch.size()); return 2; }
+    else if(!strcmp(op,"save-trial")) { // plan 109 F4c (test only): the save's trial on a copy (write-out and re-read), no save
+        U6ObjListBridge *br=U6ObjListBridge::get();
+        if(!br->active()) return 0;
+        lua_pushinteger(L, br->save_probe_run()); return 1; }
     else if(!strcmp(op,"u6-update")) { // plan 109 F4c (test only): the live window update at x, y on the model's level
         // (ObjManager::u6_update -> the bridge's window move: block write-outs and reads on the model and nuvie)
         int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3); U6ObjListBridge *br=U6ObjListBridge::get();
