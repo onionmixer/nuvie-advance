@@ -4431,6 +4431,8 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
 {
     if(!shadow || r <= 0 || r >= 0x100)
         return false;
+    if(aboard && !Game::get_game()->get_party()->is_in_vehicle() && Game::get_game()->get_player()->u6_alias)
+        { stop("gathering hazard in the on-foot alias's vehicle Use (plan 109 #12b b1: not translated)"); return false; }
     CallOwner owner(this);
     ActorManager *am = Game::get_game()->get_actor_manager();
     Actor *victim = am->get_actor((uint8)r);
@@ -7017,12 +7019,15 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
     Actor *v = Game::get_game()->get_actor_manager()->get_actor(0);
     // [U6 orig] plan 109i-41a-2: 0x274B5 places the old vehicle / skiff and the party at the centre ds:2C56/2C58 (0x274E6,
     // 0x2752B, 0x27579, 0x2758F); nuvie places them at actor 0 - not translated when the two differ
+    Player *vsp = Game::get_game()->get_player();
+    const bool alias0 = vsp->u6_alias && vsp->get_actor() == v && !Game::get_game()->get_party()->is_in_vehicle();
     {
         uint16 cx, cy; Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
-        if(cx != v->get_x() || cy != v->get_y())
+        if(!alias0 && (cx != v->get_x() || cy != v->get_y()))
             { why = "vehicle: the centre is not the vehicle's square (0x274B5 uses the centre)"; return false; }
+        vs.cx = cx; vs.cy = cy;                          // plan 109 #12b b1: the alias's frozen centre (else the vehicle's square)
     }
-    vs.cx = v->get_x(); vs.cy = v->get_y(); vs.hp0 = v->get_hp();
+    vs.hp0 = v->get_hp();
     GatherRun gr;
     gr.setup(this, x, vs, tf, basetile, &draws, live);
     uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
@@ -7135,7 +7140,10 @@ try
     if(cmd_on || !txns.empty())
         { stop("vehicle: switching inside another operation"); return false; }
     Actor *v = Game::get_game()->get_actor_manager()->get_actor(0);
-    if(!vehicle_aboard_model() || m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z())
+    // plan 109 S15b-2 #12b b1: the on-foot alias with T = record 0 (projected, §325) switches from record 0 as it is
+    Player *vp = Game::get_game()->get_player();
+    const bool alias0 = vp->u6_alias && vp->get_actor() == v && !Game::get_game()->get_party()->is_in_vehicle();
+    if((!alias0 && !vehicle_aboard_model()) || m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z())
         { stop("vehicle: record 0 is not nuvie's vehicle when switching"); return false; }
     int r = obj_record(target);
     if(r < 0)
