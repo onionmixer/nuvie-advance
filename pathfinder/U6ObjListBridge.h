@@ -660,6 +660,7 @@ public:
     // objects out. Until stage 2 a save is refused before any file is written.
     bool alias_record0_project(Actor *a0);
     void alias_record0_visibility(Actor *a0);            // plan 109 S15b-2d-3: record 0 drawn as any actor               // plan 109 S15b-2d-2: the alias with T = 0 controls record 0
+    const std::vector<std::vector<uint8> > &save_s3_images() const { return s3_images; }   // plan 109 S7e S3
     bool free_link_live() const { return shadow && m && m->free_link >= 0; }   // plan 109 free L: the save is not translated yet
     bool fn_save_blocked() const { return shadow && (fn_orphans || !fn_parked.empty()) && !(getenv("U6_SELFTEST") && getenv("U6_S7E_TRIAL")); } // §268: the trial test lets the refused save run on (§276: a window dump goes through the probe)
     void fn_release(bool restore);       // §258: reset (false: deleted, nuvie reloads its world) / stop (true: back home)
@@ -718,6 +719,7 @@ public:
     int save_probe_run();                // §276: 0 decided / 1 unknown / 2 hang
     bool save_probe = false, save_probe_hang = false, save_probe_undecided = false;
     bool save_probe_fail = false, save_probe_cycle = false;   // plan 109 S7e 3c
+    std::vector<std::vector<uint8> > s3_images;          // plan 109 S7e S3: the block files of a save whose re-read cycles
     void music_select(bool on_foot = false);   // 09A8 = 377C8 (on_foot: the selected member is not a vehicle, §274)
     void buf4d50_write(const uint8 *p, size_t n, bool raw_known = true);   // a load from offset 0
     void book_load(int quality);                                           // §272: 0x2FE1F's read

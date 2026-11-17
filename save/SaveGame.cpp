@@ -572,6 +572,31 @@ bool SaveGame::load_images(NuvieIOFileRead *loadfile)
  return ok;
 }
 
+/* plan 109 S7e S3: the objlist part of the slot's previous .sav (an original image, marker 1: after the 0x45 block
+ * images) - the original's OBJLIST is still the previous save's when its save stops in the re-read */
+static bool u6_slot_objlist(const char *filename, std::vector<unsigned char> &out)
+{
+ NuvieIOFileRead old;
+ if(!old.open(filename)) return false;
+ uint32 size = old.get_size();
+ std::vector<unsigned char> d(size);
+ if(size == 0) { old.close(); return false; }
+ old.readToBuf(&d[0], size);
+ old.close();
+ size_t pos = 2 + 11 + 2 + 2 + MAX_SAVE_DESC_LENGTH + 14 + 1 + 4 + 2 + MAPWINDOW_THUMBNAIL_SIZE * MAPWINDOW_THUMBNAIL_SIZE * 3;
+ if(pos >= size || d[pos] != 1) return false;
+ pos++;
+ for(int blk = 0; blk < 0x45; blk++)
+   {
+    if(pos + 2 > size) return false;
+    size_t n = d[pos] | (d[pos + 1] << 8);
+    pos += 2 + 8 * n;
+    if(pos > size) return false;
+   }
+ out.assign(d.begin() + pos, d.end());
+ return !out.empty();
+}
+
 bool SaveGame::save(const char *filename, std::string *save_description)
 {
  uint8 i;
@@ -601,8 +626,22 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     const int probe = U6ObjListBridge::get()->save_probe_run();
     if(probe == 2)
       U6ObjListBridge::get()->u6_hang("save");
+    // [U6 orig] plan 109 S7e S3 (user decision 2026-11-17): the re-read's parent cycle - 0x1BE84 never returns after
+    // 1C88A put the new OBJBLK files in place while OBJLIST is still the previous save's (14EDF writes it after): the
+    // slot gets those block images with its previous objlist, then the game stops as the original
+    if(probe == 4 && !U6ObjListBridge::get()->save_s3_images().empty())
+     {
+      std::vector<unsigned char> prev;
+      if(!u6_slot_objlist(filename, prev) && objlist.get_size() > 0)
+        prev.assign(objlist.get_raw_data(), objlist.get_raw_data() + objlist.get_size());   // the objlist last loaded / saved
+      if(!prev.empty())
+        {
+         s3_prev_objlist.swap(prev);
+         s3_mixed = true;
+        }
+     }
     // [U6 orig] plan 109 S7e 3c: an ordinal found and the re-read fully determined - the original finishes the save
-    if(probe != 0)
+    if(probe != 0 && !s3_mixed)
      {
       // [U6 orig] plan 109i-42 §259: hidden records (S7e) - see U6ObjListBridge::fn_save_blocked; nothing is written
       // (plan 109 S7e 3c: 4 = the re-read's parent cycle - the original hangs after writing OBJBLK; the mixed .sav is next)
@@ -611,7 +650,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
         fprintf(stderr, "U6OBJLIST save refused: records hidden from their parent's walk (S7e stage 2%s)\n", probe == 4 ? "; re-read parent cycle" : "");
       return false;
      }
-    if(getenv("U6_OBJLIST_TRACE"))
+    if(getenv("U6_OBJLIST_TRACE") && probe == 0)
       fprintf(stderr, "U6OBJLIST save: S7e ordinal save, the re-read determined (stage 3c)\n");
    }
  bool newgame;
@@ -685,6 +724,22 @@ bool SaveGame::save(const char *filename, std::string *save_description)
 
  // [U6 orig] plan 104: with the shadow list active the save is the original's (0x14EDF): the list written out and
  // read again on the model, the objblk images and the objlist with the model's actor records; then the update 0x1838C
+ if(s3_mixed)
+   {
+    // plan 109 S7e S3: the mixed save - the new block images, the slot's previous objlist; then the original's hang
+    s3_mixed = false;
+    savefile->write1(1);
+    const std::vector<std::vector<uint8> > &s3 = U6ObjListBridge::get()->save_s3_images();
+    for(size_t blk = 0; blk < s3.size(); blk++)
+      savefile->writeBuf(&s3[blk][0], s3[blk].size());
+    savefile->writeBuf(&s3_prev_objlist[0], s3_prev_objlist.size());
+    savefile->close();
+    delete savefile;
+    if(getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST save: S7e mixed save written (new blocks, the previous objlist %u bytes); the re-read's parent cycle\n", (unsigned)s3_prev_objlist.size());
+    U6ObjListBridge::get()->u6_hang("save");
+    return false;
+   }
  std::vector<std::vector<uint8> > images;
  std::vector<uint8> actor_area;
  bool image = game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->save_prepare(images, actor_area);

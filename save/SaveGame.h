@@ -65,6 +65,8 @@ struct SaveHeader
 
 class SaveGame
 {
+ bool s3_mixed = false;                         // plan 109 S7e S3: the next save is the mixed one (then the hang)
+ std::vector<unsigned char> s3_prev_objlist;
  Configuration *config;
 
  SaveHeader header;

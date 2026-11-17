@@ -5050,6 +5050,21 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
             save_probe_undecided = t->writer_undecided != 0;
             save_probe_cycle = t->reader_cycle != 0;          // plan 109 S7e 3c
             save_probe_fail = !seq;
+            // plan 109 S7e S3: the re-read's parent cycle alone - the original has written the new OBJBLK files by then
+            // (1C88A's rename) and never returns from 0x1BE84: the trial's block files are what its disk holds
+            s3_images.clear();
+            if(t->reader_cycle && !t->writer_hang && !t->writer_undecided && !t->reader_unknown && !t->reader_outside)
+            {
+                s3_images.assign(0x45, std::vector<uint8>());
+                for(int blk = 0; blk < 0x45; blk++)
+                {
+                    std::vector<U6ObjList::Rec8> &recs = raw_t[blk];
+                    std::vector<uint8> &im = s3_images[blk];
+                    im.push_back(recs.size() & 0xFF); im.push_back((recs.size() >> 8) & 0xFF);
+                    for(size_t k = 0; k < recs.size(); k++)
+                        im.insert(im.end(), recs[k].b, recs[k].b + 8);
+                }
+            }
         }
         delete t;
         if(save_probe) { save_probe = false; return false; } // §276: the trial only (the save is not done here)
