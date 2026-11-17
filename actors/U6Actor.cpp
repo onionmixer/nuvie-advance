@@ -97,7 +97,12 @@ bool U6Actor::init(uint8 obj_status)
  if(has_surrounding_objs())
    clear_surrounding_objs_list(); //clean up the old list if required.
 
- if(is_alive() && x != 0 && y != 0) //only try to init multi-tile actors if they are alive.
+ // [U6 orig] plan 109 S4b(d1): record 0 (the vehicle actor) is its word alone - the load 0x14A6A and the boarding
+ // 0x2722E make no parts for it; only a ship has its hull records (init_ship binds them). A castle object's word
+ // taken by the reused-record chain (section 225, e.g. a cow) gets no body from nuvie (0x1B26F's geometric pick of
+ // existing parts, 0x1A62D, is not ported: recorded)
+ bool u6_vehicle_word_alone = id_n == 0 && obj_n != OBJ_U6_SHIP;
+ if(!u6_vehicle_word_alone && is_alive() && x != 0 && y != 0) //only try to init multi-tile actors if they are alive.
  {
   switch(obj_n) //gather surrounding objects from map if required
   {
