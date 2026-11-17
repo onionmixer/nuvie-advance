@@ -1261,8 +1261,13 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
                     out.val = 1; // 1: NOT ON LAND
                 else
                 {
+                    // [U6 orig] plan 109 S15e: 0x1F048 writes neither 2C54 nor 2CC3 - the selector stays S after the pull
+                    bool u6 = Game::get_game()->get_game_type() == NUVIE_GAME_U6;
+                    int S = !u6 ? -1 : player->u6_aboard() ? player->get_party()->get_party_size()
+                                       : player->get_party()->get_member_num(player->get_actor());
                     player->get_party()->remove_actor(cnpc);
                     U6ObjListBridge::get()->status_sync(cnpc); // plan 109i-42 §45
+                    if(u6 && U6ObjListBridge::get()->active()) player->u6_restore_selector(S, "LEAVE");
                 }
                     // 0: SUCCESS
             }

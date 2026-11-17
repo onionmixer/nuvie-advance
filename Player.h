@@ -118,6 +118,7 @@ class Player
  // = the caster; a death inside pulls it down (0x2C4E2-0x2C4EB); closed: 2C54 = S again
  bool u6_cast_win = false;
  int u6_cast_S = 0, u6_cast_sel = 0, u6_cast_caster = 0;
+ void u6_restore_selector(int S, const char *why); // S15b / S15e: 2C54 = S after the roster shrank
  int u6_selected_num(); // roster[2C54]'s record: the window's raw byte / the caster, else the player actor's number
  bool u6_death_selected(Actor *victim); // 0x2C4D4: 2C54 == the victim's slot (before the compaction)
  void u6_select_raw(Actor *a) { actor = a; }

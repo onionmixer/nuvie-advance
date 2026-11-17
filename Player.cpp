@@ -303,6 +303,36 @@ int Player::u6_selected_num()
     return actor ? actor->get_actor_num() : -1;
 }
 
+/* [U6 orig] plan 109 S15b / S15e: 2C54 = S written back (the attack spell window 0x2D58A) or left as it was (LEAVE
+ * 0x1F048) after the roster shrank: S below the count selects the member now in slot S raw; S == the count with the
+ * party on the map is the runtime alias (T = raw roster[S], the centre kept until T's first step attempt 0x278AA);
+ * past the count nuvie's selection stays (0x2AB7A reselects at the next WT-2 turn; recorded) */
+void Player::u6_restore_selector(int S, const char *why)
+{
+    Game *g = Game::get_game();
+    int n = party->get_party_size();
+    if(S < 0)
+        return;
+    if(S < n)
+    {
+        Actor *a = party->get_actor(S);
+        if(a && a != actor) u6_select_raw(a);
+    }
+    else if(S == n && !party->is_in_vehicle())
+    {
+        uint16 cx, cy;
+        MapWindow *mw = g->get_map_window();
+        mw->u6_effect_centre(cx, cy);
+        mw->u6_centre_override(true, cx, cy);
+        Actor *t = g->get_actor_manager()->get_actor(party->u6_raw_roster()[S]);
+        if(t) u6_set_alias(t);
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST %s: the runtime alias (2C54 %d == count, T %d)\n", why, S, party->u6_raw_roster()[S]);
+    }
+    else if(!u6_aboard() && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST %s: 2C54 %d > count %d left as nuvie's selection (0x2AB7A reselects; recorded)\n", why, S, n);
+}
+
 bool Player::u6_death_selected(Actor *victim)
 {
     if(!u6_cast_win && u6_alias)

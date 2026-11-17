@@ -3498,26 +3498,7 @@ static int nscript_u6_cast_window(lua_State *L)
 	}
 	if(!pl->u6_cast_win) return 0;
 	pl->u6_cast_win = false;
-	int S = pl->u6_cast_S, n = pa->get_party_size();
-	if(S < n)
-	{
-		Actor *a = pa->get_actor(S);
-		if(a && a != pl->get_actor()) pl->u6_select_raw(a);
-	}
-	else if(S == n && !pa->is_in_vehicle())
-	{   // [U6 orig] plan 109 S15b-2a: the runtime alias - 2C54 == 8E50 with the party on the map; roster[n] = T is
-		// controlled; the centre stays until T's first step attempt (0x278AA)
-		uint16 cx, cy;
-		MapWindow *mw = g->get_map_window();
-		mw->u6_effect_centre(cx, cy);
-		mw->u6_centre_override(true, cx, cy);
-		Actor *t = g->get_actor_manager()->get_actor(pa->u6_raw_roster()[S]);
-		if(t) pl->u6_set_alias(t);
-		if(getenv("U6_OBJLIST_TRACE"))
-			fprintf(stderr, "U6OBJLIST cast window: the runtime alias (2C54 %d == count, T %d)\n", S, pa->u6_raw_roster()[S]);
-	}
-	else if(!pl->u6_aboard() && getenv("U6_OBJLIST_TRACE"))
-		fprintf(stderr, "U6OBJLIST cast window: 2C54 %d > count %d left as nuvie's selection (0x2AB7A reselects; recorded)\n", S, n);
+	pl->u6_restore_selector(pl->u6_cast_S, "cast window");
 	return 0;
 }
 
@@ -4914,6 +4895,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); int ar, cx, cy; iv->u6_cursor_cell(ar, cx, cy);
         lua_pushinteger(L,ar); lua_pushinteger(L,cx); lua_pushinteger(L,cy); lua_pushinteger(L,(int)iv->get_inventory_widget()->u6_shown_count()); return 4; }
     else if(!strcmp(op,"inv-row")) { lua_pushinteger(L,g->get_view_manager()->get_inventory_view()->get_inventory_widget()->u6_row_offset()); return 1; } // S14c (test only)
+    else if(!strcmp(op,"select-raw")) { // plan 109 S15e (test only): ds:2C54 = the actor's slot, no worktype / centre (Player::u6_select_raw)
+        Actor *a=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); if(a) g->get_player()->u6_select_raw(a);
+        lua_pushboolean(L, a != NULL); return 1; }
     else if(!strcmp(op,"pick-seed")) { // plan 109 S14a (test only): B6B3 / B6AF / B6B1 / B6DF fixture values
         Event *pe=g->get_event(); pe->u6_pick_rec=luaL_checkinteger(L,2); pe->u6_pick_x=luaL_checkinteger(L,3); pe->u6_pick_y=luaL_checkinteger(L,4); pe->u6_pick_dark=luaL_checkinteger(L,5); return 0; }
     else if(!strcmp(op,"converse-cd")) { // plan 109 S8a (test only): the conversation's worktype opcode 0xCD on actor a, value v
