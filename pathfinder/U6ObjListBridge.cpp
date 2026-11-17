@@ -2753,6 +2753,7 @@ void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, i
 {
     if(!shadow) return;
     const int front0 = m->f4a_front, back0 = m->f4a_back, taken0 = m->f4c_taken;
+    m->f4d_taken = -1;
     int r = m->create_on_map(z, y, x, q, f, w);
     if(r < 0) { stop("model: no free record"); return; }
     if(m->free_collide)
@@ -2760,6 +2761,26 @@ void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, i
     if(m->f4c_taken != taken0)
     {
         f4c_take_actor(o, r, z, y, x, w);
+        return;
+    }
+    if(m->f4d_taken == r)
+    {
+        // [U6 orig] plan 109 F4c-2d: the record of a cut object (held since the cut) is the new object now - the old
+        // object is gone in the original: bound to the new one first (bind clears the old binding), then deleted
+        Obj *old = rec_obj[r];
+        if(old && !f4a_parked.count(old))
+            { stop("free L: the create took a cut object record whose object is not held (not translated)"); return; }
+        bind(r, o);
+        if(old)
+        {
+            txn_begin(U6OL_CLEANUP);
+            Game::get_game()->get_obj_manager()->unlink_from_engine(old, false);
+            f4a_parked.erase(old); f4a_hide.erase(old); f4a_skip_seen.erase(old);
+            delete_obj(old);
+            txn_end();
+        }
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST free L: the create took cut object record %d (word %x at %d,%d,%d); its old object deleted\n", r, w, x, y, z);
         return;
     }
     bind(r, o);
