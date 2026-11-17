@@ -498,7 +498,9 @@ bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx,
 		}
 		if(swap)
 		{
-			member->move(actor->x, actor->y, actor->z, ACTOR_FORCE_MOVE);
+			// [U6 orig] plan 109 S15b-2 #12c: the alias's record 0 (parked on 0xE) swaps the member onto its old X/Y on 2C5A
+			const bool alias_t0 = u6_alias && actor->id_n == 0 && active;
+			member->move(actor->x, actor->y, alias_t0 ? (uint8)level : actor->z, ACTOR_FORCE_MOVE);
 			if(!intact()) return false;
 			if(u6_dir >= 0)
 				static_cast<U6Actor *>(member)->u6_face((u6_dir + 4) & 7, true);

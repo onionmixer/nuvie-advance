@@ -717,6 +717,13 @@ void Event::u6_pick_command(char cmd) {
 bool Event::select_actor(Actor *actor) {
   assert(mode == INPUT_MODE);
   u6_set_pick(actor->get_x(), actor->get_y()); // [U6 orig] §220o: a number key (0x16D4E / 0x16D54: the member's square)
+  if (game_type_u6() && player->u6_aboard()) {
+    // [U6 orig] plan 109 S15b-2 #12a: 0x16D42 with 2C54 == 8E50 takes the centre 2C56 / 2C58 (the frozen alias centre)
+    uint16 cx, cy;
+    Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
+    u6_set_pick(cx, cy);
+    u6_pick_dark = 0;
+  }
   if (game_type_u6())
     u6_pick_rec = actor->get_actor_num(); // [U6 orig] §244: 0x16D3F B6B3 = the roster entry (16399:361)
 
