@@ -4922,6 +4922,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,d); lua_pushinteger(L,t->free_collide); lua_pushinteger(L,t->merge_hang);
         char kb[96]; snprintf(kb,sizeof(kb),"free %d L %d actor %d object %d end %d first %d:%d",kinds[0],kinds[1],kinds[2],kinds[3],kinds[4],first_rec,first_kind);
         lua_pushstring(L,kb); return 4; }
+    else if(!strcmp(op,"u6-update")) { // plan 109 F4c (test only): the live window update at x, y on the model's level
+        // (ObjManager::u6_update -> the bridge's window move: block write-outs and reads on the model and nuvie)
+        int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3); U6ObjListBridge *br=U6ObjListBridge::get();
+        if(!br->active()) return 0;
+        g->get_obj_manager()->u6_update((uint16)x,(uint16)y,(uint16)br->model().level,false);
+        lua_pushboolean(L, br->active()); return 1; }
     else if(!strcmp(op,"effect-screen")) { // plan 109 S7e restore (test only): 0x1297E's screen (MapWindow::u6_effect_screen,
         // which captures the drawn back buffer)
         lua_pushboolean(L, g->get_map_window()->u6_effect_screen(0)); return 1; }

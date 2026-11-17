@@ -1313,6 +1313,9 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
     m->walk_b3_used = -1;
     m->update(*this, terrain_source, z, y, x);
     m->walk_window = false;
+    if(m->merge_hang)
+        u6_hang("window", "0x1C2AF");   // [U6 orig] plan 109 free L F4-2: the block read's merge runs round the junction for ever
+                                        // (before any binding: the original never returns from 0x1C2AF)
     if(m->walk_b3_used >= 0 && getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST walk write-out residue %02x\n", m->walk_b3_used);
     if(!view_ds.empty())
@@ -1342,8 +1345,6 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
     m->alloc_log.clear();
     if(m->writer_hang)
         u6_hang("window");   // [U6 orig] plan 109i-42 §276: a block written out on the walk - 0x1BB34 never ends
-    if(m->merge_hang)
-        u6_hang("window", "0x1C2AF");   // [U6 orig] plan 109 free L F4-2: the block read's merge runs round the junction for ever
     if(m->ub_events || m->pred_fail || m->uninit || m->hang)
         { stop("model: undefined behaviour / broken order in the window or cache refresh"); return; }
     // compare the deletions: bodies of deleted actors are not reported by nuvie (U6Actor::clear deletes them)

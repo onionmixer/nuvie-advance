@@ -1389,10 +1389,13 @@ public:
                 int s = 0;
                 while(s < 4 && slots[s] != -1) s++;
                 load_block(src, want[i]); local_c++;
+                if(merge_hang) return;                    // plan 109 F4-2: 0x1C2AF's merge never returns (its cycle would
+                                                          // also make 0x1BFE7 loop for ever in nuvie)
                 if(s < 4) slots[s] = want[i]; else win_origin = want[i];
             }
         }
         else if(win_level != z) { if(z >= 0 && z <= 5) load_block(src, z + 0x3F); local_c = 1; } // 1C566's guard; 1C87F still sorts
+        if(merge_hang) return;
         win_level = z;
         if(local_c) fix_inventory();
     }
@@ -1450,6 +1453,7 @@ public:
     {
         level = z & 0xFFFF; ctr_x = x & 0xFFFF; ctr_y = y & 0xFFFF;
         window(objects, level, ctr_y, ctr_x);
+        if(merge_hang) return;                           // plan 109 F4-2: 0x1C2AF never returns (0x18146 would walk the cycle)
         terrain.map.load(source, uint16_t(level), uint16_t(ctr_y), uint16_t(ctr_x));
         cache_refresh(level, ctr_y, ctr_x, &source);
     }
