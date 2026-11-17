@@ -548,7 +548,12 @@ void U6ObjListBridge::bind_events()
             for(size_t k = 0; k < ev.recs.size(); k++)
             {
                 int r = ev.recs[k];
-                if(k >= objs.size() || r < 0x100) { stop("block load: record without an object"); continue; }
+                if(k >= objs.size() || r < 0x100)
+                {
+                    char bb[160];
+                    snprintf(bb, sizeof(bb), "block load: record without an object (block %d ordinal %d of %d, %d objects, record %d)", ev.blk, (int)k, (int)ev.recs.size(), (int)objs.size(), r);
+                    stop(bb); continue;
+                }
                 rec_obj[r] = objs[k];
                 if(objs[k]) obj_rec[objs[k]] = r;
                 // plan 109 S7e 3b: a parked object (S7e) keeps its parking under its new record number
