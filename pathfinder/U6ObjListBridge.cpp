@@ -1826,11 +1826,13 @@ void U6ObjListBridge::actor_moved(Actor *a, bool door_step, bool player_commit)
     // [U6 orig] plan 109 S15b-2d-2: the alias's step of record 0 (0x2787E's 0x1B26F onto 2C5A, from the parked level 0xE)
     Player *pl0 = Game::get_game()->get_player();
     const bool alias_t0 = id == 0 && player_commit && pl0->u6_alias && pl0->get_actor() == a;
-    if(!alias_t0 && ((id == 0 && !vehicle_aboard_model()) || a->get_obj_n() == 0))
+    // [U6 orig] plan 109 S4b(d): aboard a record 0 of any word (section 225's castle object) 0x2787E walks it as any record
+    const bool word0 = id == 0 && player_commit && pl0->get_actor() == a && word0_aboard();
+    if(!alias_t0 && ((id == 0 && !vehicle_aboard_model() && !word0) || a->get_obj_n() == 0))
         { stop("vehicle actor / actor without a type moved"); return; }
     // [U6 orig] plan 107d: aboard, the vehicle only steps (0x2787E); a jump outside a translated operation is a
     // teleport the original does as 0x18668 (the roster out of record 0) - a fallback to Player::move's stop
-    if(id == 0 && !alias_t0 && txns.empty() && !cmd_on)
+    if(id == 0 && !alias_t0 && !word0 && txns.empty() && !cmd_on)
     {
         int z = a->get_z(), mk = z == 0 ? 0x3FF : 0xFF, n = mk + 1;
         int dx = (a->get_x() - m->X(0)) & mk, dy = (a->get_y() - m->Y(0)) & mk;
@@ -1888,10 +1890,14 @@ void U6ObjListBridge::actor_moved(Actor *a, bool door_step, bool player_commit)
     // [U6 orig] plan 109i-42 §223: the ship record 0's hulls are 0x1A62D's geometric picks from its old square
     const bool ship = id == 0 && (m->objw[0] & 0x3FF) == 0x19C && a->get_obj_n() == OBJ_U6_SHIP && !m->reloc_log;
     std::vector<int> slog;
-    if(ship) m->reloc_log = &slog;
+    if(ship || (word0 && !m->reloc_log)) m->reloc_log = &slog;
     int ret = m->relocate(id, movement_level(a, a->get_z()), a->get_y(), a->get_x());
-    if(ship) m->reloc_log = NULL;
+    if(m->reloc_log == &slog) m->reloc_log = NULL;
     bind_events();
+    if(word0 && !ship)
+        for(size_t i = 0; i < slog.size(); i++)
+            if(slog[i] != id)
+                { stop("record 0 of a castle object's word: 0x1B26F's 0x1A62D moved an existing part (not translated)"); return; }
     if(ret < 0)
         { stop("the model refused a relocation nuvie made"); return; }
     if(m->pred_fail || m->ub_events || m->uninit || m->hang)
@@ -6098,6 +6104,12 @@ int U6ObjListBridge::use_blocked(Obj *obj)
 // ---- plan 107: boarding and leaving a vehicle --------------------------------------------------------------------
 
 // record 0 carries a vehicle on the map while nuvie's party is aboard
+// plan 109 S4b(d): the party inside an on-map record 0 whose word is not a vehicle's (section 225's reused castle object)
+bool U6ObjListBridge::word0_aboard() const
+{
+    return Game::get_game()->get_party()->is_in_vehicle() && (m->flags[0] & 0x18) == 0 && !vehicle_aboard_model();
+}
+
 bool U6ObjListBridge::vehicle_aboard_model() const
 {
     int t = m->objw[0] & 0x3FF;
@@ -10432,8 +10444,8 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
     if(!shadow)
         return 0;
     int a = actor->get_actor_num();
-    if(a == 0 && !vehicle_aboard_model())
-        return 0;                                        // the vehicle actor when it carries no vehicle
+    if(a == 0 && !vehicle_aboard_model() && !(player_commit && Game::get_game()->get_player()->get_actor() == actor && word0_aboard()))
+        return 0;                                        // the vehicle actor when it carries no vehicle (plan 109 S4b(d): or any word aboard)
     char b[200];
     if(cmd_on)
         { stop("facing: inside a command"); return 0; }
