@@ -571,6 +571,16 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 
 	if(game_type == NUVIE_GAME_U6)
 	{
+		// [U6 orig] player_move 0x2787E:21-24 (0x278CA): alcohol (ds:2C70 = OBJLIST 0x1C17) > 3 and rand(0,1) != 0 ->
+		// [U6 orig] "Hic!\n" (ds:1951) and the step goes in a random one of the 8 directions (rand(0,7)); never a
+		// [U6 orig] standstill. Before the type tests (plan 109 S4b(d2)): every vehicle too - the raft then reads this
+		// [U6 orig] direction (local_4), the balloon overwrites it with the wind. nuvie used 75% and rand%3-1 per axis.
+		if(alcohol > 3 && NUVIE_RAND()%2 != 0)
+		{
+			get_relative_dir(get_nuvie_dir_code(NUVIE_RAND()%8), &rel_x, &rel_y); // stumble and change direction
+			can_change_rel_dir = false;
+			Game::get_game()->get_scroll()->display_string("Hic!\n");
+		}
 		if(actor->id_n == 0) // vehicle actor
     	{
     		if(actor->obj_n == OBJ_U6_INFLATED_BALLOON &&
@@ -620,18 +630,6 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 				}
 
 				get_relative_dir(dir, &rel_x, &rel_y);
-    		}
-    	}
-    	else // normal actor
-    	{
-    		// [U6 orig] player_move 0x2787E: alcohol (objlist 0x1C70) > 3 and rand(0,1) != 0 -> "Hic!\n" (ds:1951)
-    		// [U6 orig] and the step goes in a random one of the 8 directions (rand(0,7)); never a standstill.
-    		// [U6 orig] nuvie used 75% and rand%3-1 per axis.
-    		if(alcohol > 3 && NUVIE_RAND()%2 != 0)
-    		{
-    			get_relative_dir(get_nuvie_dir_code(NUVIE_RAND()%8), &rel_x, &rel_y); // stumble and change direction
-    			can_change_rel_dir = false;
-    			Game::get_game()->get_scroll()->display_string("Hic!\n");
     		}
     	}
 
