@@ -4917,8 +4917,9 @@ bool u6ol_body_type(int w)
 bool U6ObjListBridge::save_sequence(U6ObjList::Mem &x, std::map<int, std::vector<U6ObjList::Rec8> > &raw, int lz, int ly, int lx)
 {
     x.prev_cache[0] = x.prev_cache[1] = x.prev_cache[2] = -1;
+    x.reader_cycle = 0; x.reader_log.clear();           // plan 109 S7e 3a: this save's re-read only
     U6ObjList::save_window(x, raw, lz, ly, lx);
-    return !(x.pred_fail || x.ub_events || x.uninit || x.hang);
+    return !(x.pred_fail || x.ub_events || x.uninit || x.hang || x.reader_cycle);
 }
 
 bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std::vector<uint8> &actor_area)
@@ -5030,6 +5031,12 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
             for(size_t i = 0; i < t->writer_unknown_o.size() && getenv("U6_OBJLIST_TRACE"); i++)
                 fprintf(stderr, "U6OBJLIST writer search: unknown word at %04x\n", t->writer_unknown_o[i]);
             }
+            // plan 109 S7e 3a: the re-read's parent words for those ordinals (0x1C17E-0x1C1B1)
+            for(size_t i = 0; i + 4 < t->reader_log.size() && getenv("U6_OBJLIST_TRACE"); i += 5)
+                fprintf(stderr, "U6OBJLIST reader: record %d ordinal %d at %04x -> %d (%s)\n", t->reader_log[i], t->reader_log[i + 1],
+                        t->reader_log[i + 2], t->reader_log[i + 3], t->reader_log[i + 4] == 0 ? "parent" : t->reader_log[i + 4] == 1 ? "unknown" : "outside the records");
+            if(t->reader_cycle && getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST reader: 0x1BE84 met a parent cycle / outside parent (%d)\n", t->reader_cycle);
             if(!seq)
                 snprintf(b, sizeof(b), "save: undefined behaviour in the model's write-out / reload");
             save_probe_hang = t->writer_hang != 0;            // §276

@@ -125,6 +125,10 @@ public:
     int last_pred;                               // §290: the last 0x1AC65's 0x1AB25 result ([bp-2]), -2 none
     int walk_b3_used;                            // §290: the residue the last walk write-out used (-1 none; tests)
     std::vector<std::pair<int, int> > writer_log; // record, the found j (16 bits) or 0x10000 hang / 0x10001 undecided
+    std::vector<int> reader_log;     // plan 109 S7e 3a: (record, j, offset, T, kind 0 found / 1 unknown / 2 outside) per odd ordinal
+    int reader_unknown, reader_outside;
+    mutable int reader_cycle;        // plan 109 S7e 3a: 0x1BE84 followed a parent cycle (the original hangs) / an outside parent
+    bool win_keep;                   // plan 109 S7e 3a: the save's re-read keeps the writer's bytes (no second win_begin)
     std::vector<int> writer_unknown_o;            // §268: for each undecided search, the window offset of the unknown word
     int ub_events;                   // parent searches that left the ordinal table (original undefined behaviour)
     int last_spilled;
@@ -160,7 +164,7 @@ public:
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
             memset(objw, 0, sizeof(objw)); memset(qty, 0, sizeof(qty)); for(int i = 0; i < 1600; i++) cache[i] = -1;
-            bdd8 = 0; free_link = -1; free_collide = 0; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
+            bdd8 = 0; free_link = -1; free_collide = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1; walk_window = false; last_pred = -2; walk_b3_used = -1;
@@ -231,21 +235,33 @@ public:
     }
 
     // ---- 0x1BE84
+    // plan 109 S7e 3a: one parent walk of 0x1BE84 - a cycle (the original never ends) or a parent outside the records
+    // (the original reads other memory) is not modelled: counted, the walk stops
+    int up_contained(int i) const
+    {
+        for(int n = 0; i >= 0 && i < N && (flags[i] & 0x18) == 8; n++)
+        {
+            if(n > N) { reader_cycle++; return i; }
+            i = parent(i);
+        }
+        if(i < 0 || i >= N) { reader_cycle++; return 0; }
+        return i;
+    }
     int cmp(int p1, int p2) const
     {
         if(p2 == -1) return 1;
         int i1 = p2;
         if(p1 != -1)
         {
-            while((flags[i1] & 0x18) == 8) i1 = parent(i1);
+            i1 = up_contained(i1);
             int i2 = p1;
-            while((flags[i2] & 0x18) == 8) i2 = parent(i2);
+            i2 = up_contained(i2);
             if((flags[i1] & 0x18) == 0 || (flags[p1] & 0x18) != 0)
             {
                 if((flags[i2] & 0x18) == 0 || (flags[p2] & 0x18) != 0)
                 {
-                    if(flags[i1] & 0x10) i1 = parent(i1);
-                    if(flags[i2] & 0x10) i2 = parent(i2);
+                    if(flags[i1] & 0x10) { i1 = parent(i1); if(i1 < 0 || i1 >= N) { reader_cycle++; i1 = 0; } }
+                    if(flags[i2] & 0x10) { i2 = parent(i2); if(i2 < 0 || i2 >= N) { reader_cycle++; i2 = 0; } }
                     int d = Y(i1) - Y(i2);
                     if(d == 0) d = X(i1) - X(i2);
                     if(d == 0) d = Z(i2) - Z(i1);
@@ -431,8 +447,20 @@ public:
             qty[i4] = rec[6] | rec[7] << 8;
             if((flags[i4] & 0x18) == 8)
             {
-                int ord = w0(i4);                     // a parent ordinal; out of range only after the undefined case
-                if(ord < k) set_w0(i4, table[ord]); else { ub_events++; set_w0(i4, -1); }
+                int ord = w0(i4);                     // a parent ordinal; out of range only after the writer's search
+                if(ord < k) set_w0(i4, table[ord]);
+                else
+                {
+                    // [U6 orig] plan 109 S7e 3a: 0x1C17E-0x1C1B1 read the parent word at (0x6000 + 2j) & 0xFFFF of the
+                    // buffer (after table[k] is written: j == k gives the record itself) - known bytes only
+                    int j = s16(ord), o = (0x6000 + 2 * j) & 0xFFFF;
+                    bool known = false;
+                    int T = table_word(j, known);
+                    int kind = !known ? 1 : (T < 0 || T >= N) ? 2 : 0;
+                    reader_log.push_back(i4); reader_log.push_back(j); reader_log.push_back(o); reader_log.push_back(T); reader_log.push_back(kind);
+                    if(kind == 0) set_w0(i4, T);
+                    else { ub_events++; if(kind == 1) reader_unknown++; else reader_outside++; set_w0(i4, -1); }
+                }
             }
             k++;
         }
@@ -1250,7 +1278,7 @@ public:
     // ---- 0x1C636
     void window(BlockSource &src, int z, int y, int x)
     {
-        win_begin(); // §265: the buffer was the map back buffer until now
+        if(!win_keep) win_begin(); // §265: the buffer was the map back buffer until now (S7e 3a: not in the save's re-read)
         // [U6 orig] plan 109i-42 §94: 06F2 / the parameter are signed words (FFFF and -1 are identical).
         z = s16(z); win_level = s16(win_level);
         int local_c = 0, local_e = 0;
@@ -1418,7 +1446,9 @@ inline void save_window(Mem &m, std::map<int, std::vector<Rec8> > &raw, int z, i
         }
     } src(raw);
     m.level = z;
+    m.win_keep = true;                                   // plan 109 S7e 3a: 1C88A re-reads with the writer's bytes in place
     m.window(src, z, y, x);
+    m.win_keep = false;
     m.cache_rebuild();
 }
 
