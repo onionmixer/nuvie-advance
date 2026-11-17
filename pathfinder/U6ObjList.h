@@ -97,6 +97,8 @@ public:
     uint16_t qty[N];
     int16_t cache[1600];
     int16_t bdd8;                    // ds:BDD8 = next[-1]
+    int free_link;                   // plan 109 free L: a free record 0x1B59D linked into record 0 (the free chain runs there), -1 none
+    int free_collide;                // plan 109 free L: an allocation reached that record (not translated past it)
     uint16_t qty_neg;                // ds:4EE2 = qty[-1] (plan 109i-40d2d: drawbridge / shovel write its high byte 4EE3)
     int bbc8, bbca;                  // cache origin
     int actor_free, actor_free_n, obj_free, obj_free_n;
@@ -158,7 +160,7 @@ public:
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
             memset(objw, 0, sizeof(objw)); memset(qty, 0, sizeof(qty)); for(int i = 0; i < 1600; i++) cache[i] = -1;
-            bdd8 = 0; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
+            bdd8 = 0; free_link = -1; free_collide = 0; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1; walk_window = false; last_pred = -2; walk_b3_used = -1;
@@ -418,6 +420,7 @@ public:
                 count = k;
                 break;
             }
+            if(free_link >= 0 && obj_free == free_link) free_collide++;   // plan 109 free L
             table[k] = obj_free; put_table(k, obj_free);
             obj_free_n--;
             obj_free = nxt[obj_free];
@@ -699,6 +702,14 @@ public:
             flags[s] |= 1;
     }
 
+    // plan 109 free L: r is on the free chain (obj_free -> nxt)
+    bool on_free_chain(int r) const
+    {
+        int i = obj_free;
+        for(int n = 0; i >= 0 && n < N; n++) { if(i == r) return true; i = nxt[i]; }
+        return false;
+    }
+
     // ---- 0x1B59D
     int into_container(int state, int par, int r)
     {
@@ -720,6 +731,7 @@ public:
     {
         int m = (z == 0) ? 0x3FF : 0xFF; x &= m; y &= m;
         if(obj_free_n < 1) return -1;
+        if(free_link >= 0 && obj_free == free_link) free_collide++;   // plan 109 free L
         int i = obj_free, i4 = head_tent(1, y, x);
         obj_free = nxt[obj_free]; obj_free_n--;
         flags[i] = fl | 0x20; set_map_pos(i, z, y, x); objw[i] = ow; qty[i] = q;
@@ -731,6 +743,7 @@ public:
     int create_in(int par, int q, int fl, int ow)
     {
         if(obj_free_n < 1) return -1;
+        if(free_link >= 0 && obj_free == free_link) free_collide++;   // plan 109 free L
         int i = obj_free;
         obj_free = nxt[obj_free]; obj_free_n--;
         flags[i] = (ow == 0x18C) ? fl : (fl | 0x20);

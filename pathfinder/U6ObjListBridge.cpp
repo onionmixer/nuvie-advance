@@ -6908,6 +6908,7 @@ static bool u6ol_rec_free(const U6ObjList::Mem &x, int r)
 
 bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draws, bool live, int target, bool prelude, int *made, int *boarded, std::string &why)
 {
+    (void)u6ol_rec_free;
     U6Vehicle::State vs;
     if(!u6ol_vehicle_state(vs, x, tf, basetile, why))
         return false;
@@ -6961,8 +6962,8 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
     // plan 109i-40b2: blocks moving in the gathering's update are the copy's own (copy_update) or nuvie's (seq_update)
     // [U6 orig] plan 109 S4b(c): L's block written out by the resurrection's castle window and L left on the free chain -
     // 0x2722E:65-66 0x1B59D(0x10, 0, L) then links a free record (diagnosed before the model's generic undefined state)
-    if(live && vs.left_kept >= 0 && veh_left_blk >= 0 && u6ol_rec_free(*x, vs.left_kept))
-        why = "vehicle: the old vehicle record went back to the free chain (0x2722E:65-66 0x1B59D on a free record: not translated)";
+    if(live && vs.left_free && veh_left_blk < 0)
+        why = "vehicle: the old vehicle record was free without its block's write-out noted (not translated)";
     else if(!gr.hz_why.empty())
         why = "vehicle: " + gr.hz_why;
     else if(gr.damage)
@@ -6999,6 +7000,15 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
     if(why.empty() && !live) vehicle_cargo_check(*m,del,vs,why);
     if(!why.empty())
         return false;
+    if(live && vs.left_free)
+    {
+        // [U6 orig] plan 109 free L (user decision 2026-11-17: as the original): the free record L is record 0's first child
+        veh_left_free = true;
+        int L = vs.left_kept;
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST vehicle switch: the old vehicle record %d stays free, linked into record 0 (first child %d flags %x parent %d word %x, next[-1] %d)\n",
+                    L, x->nxt[0], x->flags[L], x->parent(L), x->objw[L], x->bdd8);
+    }
     if(live)
     {
         veh_cargo.cargo = vs.cargo; veh_cargo.cargo_words = vs.cargo_words;
@@ -7017,7 +7027,7 @@ bool U6ObjListBridge::vehicle_switch(Obj *target, bool prelude, Obj **boarded)
 try
 {
     veh_obj = NULL; veh_destroyed.clear(); veh_new = -1;
-    veh_reused = NULL; veh_left_blk = -1; veh_left_k = -1; veh_left_reused = NULL;   // plan 109 S4b(c)
+    veh_reused = NULL; veh_left_blk = -1; veh_left_k = -1; veh_left_reused = NULL; veh_left_free = false;   // plan 109 S4b(c)
     if(!shadow)
         return false;
     if(cmd_on || !txns.empty())
@@ -7046,7 +7056,7 @@ try
         { stop(why); return false; }
     veh_obj = veh_reused ? veh_reused : rec_obj[del];
     veh_new = made;
-    if(veh_left_blk >= 0)
+    if(veh_left_blk >= 0 && !veh_left_free)
     {
         // [U6 orig] plan 109 S4b(c): L's number went to the castle record Y - 0x2722E:65-66 pulls Y (with its subtree) into
         // record 0; the old skiff / raft stays in the written-out block
@@ -8170,7 +8180,7 @@ bool U6ObjListBridge::vehicle_exit_skiff(Obj **selected)
 try
 {
     veh_obj = NULL; veh_destroyed.clear(); veh_new = -1;
-    veh_left_blk = -1; veh_left_k = -1; veh_left_reused = NULL;   // plan 109 S4b(c): only a switch uses them
+    veh_left_blk = -1; veh_left_k = -1; veh_left_reused = NULL; veh_left_free = false;   // plan 109 S4b(c): only a switch uses them
     if(!shadow)
         return false;
     if(cmd_on || !txns.empty())
@@ -8216,6 +8226,8 @@ catch(const CallCancelled &cancel)
  * take / temporary bits kept, the model's); false when the switch has no such record */
 bool U6ObjListBridge::vehicle_left_stow(Actor *v0)
 {
+    if(veh_left_free)
+        return true;                                     // plan 109 free L: record 0 took a free record, nuvie nothing
     if(!veh_left_reused || veh_new < 0)
         return false;
     Obj *y = veh_left_reused;
@@ -8235,15 +8247,18 @@ void U6ObjListBridge::vehicle_sequence_end(Obj *made)
     char b[220];
     if(veh_destroyed.size() != 1 || veh_destroyed[0] != veh_obj)
         { snprintf(b, sizeof(b), "vehicle: nuvie destroyed %d objects (the original deletes the boarded record only)", (int)veh_destroyed.size()); stop(b); return; }
-    if(veh_left_reused)
+    if(veh_left_reused || veh_left_free)
     {
         // [U6 orig] plan 109 S4b(c): Y in record 0; the old vehicle object is the written-out block's record at L's ordinal
+        // (plan 109 free L: no Y - the free record L is record 0's first child with no nuvie object)
         Obj *y = veh_left_reused; veh_left_reused = NULL;
+        bool lfree = veh_left_free; veh_left_free = false;
         Actor *v0 = Game::get_game()->get_actor_manager()->get_actor(0);
         std::map<int, std::vector<U6ObjList::Rec8> >::const_iterator tf_it = m->tmp_files.find(veh_left_blk);
         std::map<int, std::vector<Obj *> >::iterator bo = blk_objs.find(veh_left_blk);
-        if(veh_new < 0 || !made || rec_obj[veh_new] != y || !y->is_in_inventory() || y->get_actor_holding_obj() != v0 || m->parent(veh_new) != 0)
-            { stop("vehicle: the record that reused the old vehicle's number is not in record 0"); return; }
+        if(lfree ? (veh_new < 0 || !made || rec_obj[veh_new] || m->free_link != veh_new || m->nxt[0] != veh_new || m->parent(veh_new) != 0)
+                 : (veh_new < 0 || !made || rec_obj[veh_new] != y || !y->is_in_inventory() || y->get_actor_holding_obj() != v0 || m->parent(veh_new) != 0))
+            { stop(lfree ? "vehicle: the free old vehicle record is not record 0's first child" : "vehicle: the record that reused the old vehicle's number is not in record 0"); return; }
         if(tf_it == m->tmp_files.end() || bo == blk_objs.end() || veh_left_k < 0 || veh_left_k >= (int)tf_it->second.size()
            || veh_left_k >= (int)bo->second.size() || bo->second[veh_left_k] != NULL)
             { stop("vehicle: the old vehicle's place in the written-out block is gone"); return; }

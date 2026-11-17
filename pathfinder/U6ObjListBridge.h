@@ -658,6 +658,7 @@ public:
     // plan 109i-42 §259 (S7e step D): hidden records exist - the original's save writer 0x1BA62 then searches its 64KB
     // window for a parent not written yet (§256, the diag3 image hangs); nuvie's own format would leave the parked
     // objects out. Until stage 2 a save is refused before any file is written.
+    bool free_link_live() const { return shadow && m && m->free_link >= 0; }   // plan 109 free L: the save is not translated yet
     bool fn_save_blocked() const { return shadow && (fn_orphans || !fn_parked.empty()) && !(getenv("U6_SELFTEST") && getenv("U6_S7E_TRIAL")); } // §268: the trial test lets the refused save run on (§276: a window dump goes through the probe)
     void fn_release(bool restore);       // §258: reset (false: deleted, nuvie reloads its world) / stop (true: back home)
 private:
@@ -775,7 +776,7 @@ private:
     bool square_loaded_in(const U6ObjList::Mem &s, int x, int y, int z);
     // [U6 orig] plan 109i-40b2: the trial copy of a vehicle sequence reads / writes blocks in its gathering's update -
     // its records' objects come from its own L / U / D events (in order; an explicit NULL is not looked up again)
-    bool model_broken() const { return m->pred_fail || m->ub_events || m->uninit || m->hang; }
+    bool model_broken() const { return m->pred_fail || m->ub_events || m->uninit || m->hang || m->free_collide; }
     bool model_deleted_since(size_t ev0, int r) const;
     bool gold_subtract_check(const char *what, int qword, int par, int e_rec);
     std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record
@@ -816,7 +817,8 @@ private:
     Obj *veh_obj;                                        // board: the vehicle object nuvie deletes
     Obj *veh_reused = NULL;
     int veh_left_blk = -1, veh_left_k = -1;             // plan 109 S4b(c): the switch's old vehicle record in a written-out block
-    Obj *veh_left_reused = NULL;                         // plan 109 S4b(c): the castle record that reused that number                              // plan 109i-42 §225: the castle object that reused the vehicle record r
+    Obj *veh_left_reused = NULL;
+    bool veh_left_free = false;                          // plan 109 free L: the switch linked a free L into record 0                         // plan 109 S4b(c): the castle record that reused that number                              // plan 109i-42 §225: the castle object that reused the vehicle record r
     std::vector<Obj *> veh_destroyed;                    // objects nuvie destroyed in the transaction
     bool veh_leave;                                      // leave: nuvie's moves to the record's own square are skipped
     int veh_new;                                         // leave: the vehicle object's new record

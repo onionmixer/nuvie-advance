@@ -585,6 +585,15 @@ bool SaveGame::save(const char *filename, std::string *save_description)
  Actor *avatar = Game::get_game()->get_actor_manager()->get_actor(1); // get the avatar actor.
 
  config->value("config/GameType",game_type);
+ if(game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->free_link_live())
+   {
+    // [U6 orig] plan 109 free L: the original saves the free record L as record 0's type-0 item; not translated yet -
+    // nothing is written (nuvie's own format would lose it)
+    DEBUG(0, LEVEL_WARNING, "SaveGame: not saved - the free chain runs through record 0's inventory (plan 109 free L)\n");
+    if(getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST save refused: the free chain runs through record 0's inventory (free L)\n");
+    return false;
+   }
  if(game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->fn_save_blocked())
    {
     // [U6 orig] plan 109i-42 §276: the original writes on - its 0x1BA62 search either hangs (nothing of this save on disk:

@@ -46,11 +46,12 @@ struct State
     std::vector<U6Combat::Act> acts;
     std::vector<U6Combat::Act> cargo; // 109g: actual direct-child spills, separately applied inside the vehicle transaction
     std::vector<std::pair<int,int> > cargo_words; // relocation can reset type 165 / refresh all temporary slime frames
+    bool left_free;                 // plan 109 free L: L was on the free chain when 0x2722E:65-66 linked it
     int left_kept;                  // plan 109 S4b(c): 0x2722E:44-48's L (the old skiff / raft record kept for :65-66), -1 none
     bool want_pre;                  // plan 109 S4b(a): keep the model just before 0x1AC65(r) (the reused record's cargo check)
     std::shared_ptr<U6ObjList::Mem> pre_erase;
     State() : m(0), flags1(0), basetile(0), n(0), cx(0), cy(0), z(0), hp0(0), tile_damage(0), td_ctx(0), walk(false), rider(false),
-              switching(false), undefined(false), g(0), left(-1), left_kept(-1), want_pre(false)
+              switching(false), undefined(false), g(0), left(-1), left_free(false), left_kept(-1), want_pre(false)
     {
         for(int i = 0; i < 16; i++) roster[i] = 0;
         for(int i = 0; i < 0x100; i++) { base_w[i] = 0; move_flags[i] = 0; }
@@ -221,8 +222,22 @@ inline int board(State &s, int r, bool aboard = false)
     for(int i = 0; i < s.n; i++)
         if(m.into_container(0x10, 0, s.roster[i]) < 0)
             s.undefined = true;
-    if(L >= 0 && m.into_container(0x10, 0, L) < 0)      // 0x27454-0x2745E
-        s.undefined = true;
+    if(L >= 0)                                           // 0x27454-0x2745E
+    {
+        // [U6 orig] plan 109 free L: L's block written out by the resurrection's castle window and L left free -
+        // 0x1AB25 finds no predecessor (-1): the original writes next[-1] (ds:BDD8) and links L (with 0x1B220's tail)
+        // at record 0's head; the free chain now runs through record 0's inventory
+        bool lfree = m.on_free_chain(L);
+        int pf = m.pred_fail;
+        if(m.into_container(0x10, 0, L) < 0)
+            s.undefined = true;
+        else if(lfree)
+        {
+            if(m.pred_fail == pf + 1) m.pred_fail = pf;   // that one expected miss
+            else s.undefined = true;
+            m.free_link = L; s.left_free = true;
+        }
+    }
     m.dat17b0 = 1;                                       // 0x274A2: the map is redrawn
     return r;
 }
