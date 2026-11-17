@@ -854,6 +854,7 @@ private:
     bool aboard_out(U6ObjList::Mem &x, const std::vector<int> &roster, int z, int y, int lx, bool live, std::string &why);
     bool vehicle_aboard_model() const;
     bool word0_aboard() const;                           // plan 109 S4b(d)
+    bool word0_adopt(Actor *a0, const std::vector<int> &picks);
     // plan 108: the horse transaction
     Actor *hm_rider;                                     // mount: the rider whose step to the horse is already modelled
     int hm_word0;                                        // mount: the rider's word before 0x34AEC (its 0x12F9B type)

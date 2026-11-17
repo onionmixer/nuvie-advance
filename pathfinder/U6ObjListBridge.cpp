@@ -1894,14 +1894,29 @@ void U6ObjListBridge::actor_moved(Actor *a, bool door_step, bool player_commit)
     int ret = m->relocate(id, movement_level(a, a->get_z()), a->get_y(), a->get_x());
     if(m->reloc_log == &slog) m->reloc_log = NULL;
     bind_events();
-    if(word0 && !ship)
-        for(size_t i = 0; i < slog.size(); i++)
-            if(slog[i] != id)
-                { stop("record 0 of a castle object's word: 0x1B26F's 0x1A62D moved an existing part (not translated)"); return; }
     if(ret < 0)
         { stop("the model refused a relocation nuvie made"); return; }
     if(m->pred_fail || m->ub_events || m->uninit || m->hang)
         { stop("model: broken order / undefined behaviour in a relocation"); return; }
+    if(word0 && !ship)
+    {
+        // [U6 orig] plan 109 S4b(d) / 0x1A62D: record 0 of a split type picks the first matching part (>= 0x100, its type,
+        // the link bit) around its old square and moves it by the same offset (frame kept) - no owner test; nuvie places
+        // that object as the model did and takes it as actor 0's rear before the facing turns it
+        std::vector<int> picks;
+        for(size_t i = 0; i < slog.size(); i++)
+            if(slog[i] != id) picks.push_back(slog[i]);
+        if(!picks.empty())
+        {
+            if(!word0_adopt(a, picks))
+                return;
+            std::list<Obj *> *wl = a->get_surrounding_obj_list();
+            bodies.clear();
+            if(wl) bodies.assign(wl->begin(), wl->end());
+            recs.clear();
+            for(size_t i = 0; i < bodies.size(); i++) recs.push_back(obj_record(bodies[i]));
+        }
+    }
     if(ship)
     {
         std::vector<int> picks;
@@ -6104,6 +6119,42 @@ int U6ObjListBridge::use_blocked(Obj *obj)
 // ---- plan 107: boarding and leaving a vehicle --------------------------------------------------------------------
 
 // record 0 carries a vehicle on the map while nuvie's party is aboard
+// plan 109 S4b(d): 0x1A62D's pick for record 0 of a castle object's word - one part, placed and bound as actor 0's rear
+bool U6ObjListBridge::word0_adopt(Actor *a0, const std::vector<int> &picks)
+{
+    char b[200];
+    if(picks.size() != 1)
+        { snprintf(b, sizeof(b), "record 0's 0x1A62D moved %d parts (not translated)", (int)picks.size()); stop(b); return false; }
+    int r = picks[0];
+    Obj *o = r >= 0x100 && r < U6ObjList::N ? rec_obj[r] : NULL;
+    if(!o || destroyed_bound.count(o) || !o->is_on_map() || (m->flags[r] & 0x18) || (m->objw[r] & 0x3FF) != o->obj_n)
+        { snprintf(b, sizeof(b), "record 0's 0x1A62D moved record %d without a bound map object", r); stop(b); return false; }
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int k = 1; k < 0x100; k++)
+    {
+        std::list<Obj *> *pl = am->get_actor((uint8)k)->get_surrounding_obj_list();
+        if(pl && std::find(pl->begin(), pl->end(), o) != pl->end())
+            { snprintf(b, sizeof(b), "record 0's 0x1A62D took actor %d's part (the donor's next pick not translated)", k); stop(b); return false; }
+    }
+    std::list<Obj *> *l = a0->get_surrounding_obj_list();
+    if(!l || std::find(l->begin(), l->end(), o) == l->end())
+        a0->add_surrounding_obj(o);
+    o->frame_n = m->objw[r] >> 10;
+    if(o->x != m->X(r) || o->y != m->Y(r) || o->z != m->Z(r))
+    {
+        unsigned gen = model_generation;
+        txn_begin(U6OL_MOVE, a0);
+        bool placed = Game::get_game()->get_obj_manager()->move(o, m->X(r), m->Y(r), m->Z(r));
+        if(gen != model_generation) return false;
+        txn_end();
+        if(!shadow) return false;
+        if(!placed) { stop("record 0's picked part could not be placed on its record's square"); return false; }
+    }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST record 0 picked part %d (type %x frame %d) at %d,%d,%d\n", r, o->obj_n, o->frame_n, o->x, o->y, o->z);
+    return true;
+}
+
 // plan 109 S4b(d): the party inside an on-map record 0 whose word is not a vehicle's (section 225's reused castle object)
 bool U6ObjListBridge::word0_aboard() const
 {
