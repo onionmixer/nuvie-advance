@@ -4871,8 +4871,11 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
     if(cmd_on || !txns.empty())
         why = "inside an operation";
     // [U6 orig] plan 109i-42 §215: 0x14EDF never looks at record 0's type - aboard with a party member selected (the
-    // selector alias, §208) is saved the original way; only actor 0 selected without a vehicle (no original state) is not
-    else if(game->get_player()->u6_aboard() && !vehicle_aboard_model() && game->get_player()->get_actor()->get_actor_num() == 0)
+    // selector alias, §208) is saved the original way, and (plan 109 S4b(f)) so is the party inside record 0 of any word
+    // (section 225's reused castle object); only actor 0 selected with the party not inside an on-map record 0 (the on-foot
+    // runtime alias with T = 0, S15b-2d) is not
+    else if(game->get_player()->u6_aboard() && game->get_player()->get_actor()->get_actor_num() == 0
+            && !(game->get_party()->is_in_vehicle() && (m->flags[0] & 0x18) == 0))
         why = "the party is aboard but record 0 carries no vehicle";
     // [U6 orig] plan 109i-42 §221: 0x14EDF writes ds:9FAB as it is - an unselected dead Avatar (the poison of the turn
     // loop's 0x13305(1), 0x2AB7A:105, and a party member's turn next returns without 0x2A8DA, 0x2AB7A:123-137) is saved
