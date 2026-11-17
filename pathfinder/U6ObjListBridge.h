@@ -663,7 +663,8 @@ public:
     const std::vector<std::vector<uint8> > &save_s3_images() const { return s3_images; }   // plan 109 S7e S3
     bool free_link_live() const { return shadow && m && m->free_link >= 0; }   // plan 109 free L: the save is not translated yet
     bool fn_save_blocked() const { return shadow && (fn_orphans || !fn_parked.empty()) && !(getenv("U6_SELFTEST") && getenv("U6_S7E_TRIAL")); } // §268: the trial test lets the refused save run on (§276: a window dump goes through the probe)
-    void fn_release(bool restore);       // §258: reset (false: deleted, nuvie reloads its world) / stop (true: back home)
+    void fn_release(bool restore);
+    void fn_park_reader_children(const char *where);   // plan 109 S7e 3d / 3e       // §258: reset (false: deleted, nuvie reloads its world) / stop (true: back home)
 private:
     bool fn_park(Obj *o, int r, std::vector<Actor *> &touched);
     bool fn_unpark(Obj *o, int r, std::vector<Actor *> &touched);

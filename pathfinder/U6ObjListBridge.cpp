@@ -490,19 +490,7 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
     for(size_t i = 0; i + 4 < m->reader_log.size() && getenv("U6_OBJLIST_TRACE"); i += 5)
         fprintf(stderr, "U6OBJLIST load reader: record %d ordinal %d at %04x -> %d (%s)\n", m->reader_log[i], m->reader_log[i + 1],
                 m->reader_log[i + 2], m->reader_log[i + 3], m->reader_log[i + 4] == 0 ? "parent" : m->reader_log[i + 4] == 1 ? "unknown" : "outside the records");
-    for(size_t i = 0; i + 4 < m->reader_log.size(); i += 5)
-    {
-        int r = m->reader_log[i];
-        Obj *o = (r >= 0x100 && r < U6ObjList::N) ? rec_obj[r] : NULL;
-        if(!o || fn_is_parked(o) || o->get_container_obj() != NULL || o->get_engine_loc() != OBJ_LOC_CONT)
-            continue;
-        if(!fn_holder) { fn_holder = new Obj(); fn_holder->make_container(); }
-        fn_holder->container->add(o);
-        o->set_in_container(fn_holder);
-        fn_parked.push_back(std::make_pair(o, r));
-        if(getenv("U6_OBJLIST_TRACE"))
-            fprintf(stderr, "U6OBJLIST fn view: record %d parked (an odd ordinal's object, type %x)\n", r, o->obj_n);
-    }
+    fn_park_reader_children("load");
     // [U6 orig] plan 107b: 0x14A6A ends with the roster put back into record 0 when ds:2C54 == ds:8E50 (objlist 0x1BFB /
     // 0xFF0), after the update 0x1838C (nuvie's load calls ObjManager::update next)
     aboard_pending = false; aboard_roster.clear();
@@ -580,6 +568,9 @@ void U6ObjListBridge::bind_events()
             {
                 int r = ev.recs[k];
                 Obj *o = (r >= 0 && r < U6ObjList::N) ? rec_obj[r] : NULL;
+                // plan 109 S7e 3e: a parked object written out waits (record -1) until its block is read again ('L')
+                for(size_t q = 0; o && q < fn_parked.size(); q++)
+                    if(fn_parked[q].first == o) fn_parked[q].second = -1;
                 // [U6 orig] plan 109 S4b(c): the old vehicle record 0x274B5(1) made in a switch has no nuvie object yet -
                 // its place in the written-out block is noted for the old skiff / raft object nuvie makes at the end
                 if(!o && gather_made && r == *gather_made)
@@ -730,6 +721,34 @@ bool U6ObjListBridge::fn_unpark(Obj *o, int r, std::vector<Actor *> &touched)
     return true;
 }
 
+/* [U6 orig] plan 109 S7e 3d / 3e: the children whose parent word the reader took from the buffer (odd ordinals) - their
+ * objects (unplaced by a load, or under their old container after a window move's re-read) are parked; fn_project then
+ * puts them where the model's walk has them */
+void U6ObjListBridge::fn_park_reader_children(const char *where)
+{
+    std::vector<Actor *> touched;
+    for(size_t i = 0; i + 4 < m->reader_log.size(); i += 5)
+    {
+        int r = m->reader_log[i];
+        Obj *o = (r >= 0x100 && r < U6ObjList::N) ? rec_obj[r] : NULL;
+        if(!o || fn_is_parked(o) || m->reader_log[i + 4] != 0)
+            continue;
+        if(o->get_engine_loc() == OBJ_LOC_CONT && o->get_container_obj() == NULL)
+        {
+            if(!fn_holder) { fn_holder = new Obj(); fn_holder->make_container(); }
+            fn_holder->container->add(o);
+            o->set_in_container(fn_holder);
+            fn_parked.push_back(std::make_pair(o, r));
+        }
+        else if(!fn_park(o, r, touched))
+            { stop("fn view: an odd ordinal's object cannot be parked"); return; }
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST fn view: record %d parked (an odd ordinal's object, type %x, %s)\n", r, o->obj_n, where);
+    }
+    m->reader_log.clear();
+    for(size_t i = 0; i < touched.size(); i++) touched[i]->rebuild_readied_slots();
+}
+
 void U6ObjListBridge::fn_project(const char *where)
 {
     if(!shadow || (!fn_orphans && fn_parked.empty()) || cmd_on || !txns.empty())
@@ -740,6 +759,7 @@ void U6ObjListBridge::fn_project(const char *where)
     for(size_t i = 0; i < fn_parked.size(); )                    // back first: a record the walk reaches again
     {
         Obj *o = fn_parked[i].first; const int r = fn_parked[i].second;
+        if(r < 0) { i++; continue; }                     // plan 109 S7e 3e: its block is written out (waits for 'L')
         const bool hidden = std::binary_search(fn_hidden.begin(), fn_hidden.end(), r);
         if(rec_obj[r] != o) { stop("fn view: a parked object lost its record"); return; }
         if(!hidden && fn_unpark(o, r, touched)) { fn_parked.erase(fn_parked.begin() + i); continue; }
@@ -1292,6 +1312,16 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
     bind_events();
     if(updates++ == 0)
         dump("B");
+    // plan 109 S7e 3e: the window move's writer searches past ordinal 0 and the re-read's parent words (traced)
+    for(size_t i = 0; i < m->writer_log.size() && getenv("U6_OBJLIST_TRACE"); i++)
+        if(m->writer_log[i].second > 0xBFF)
+            fprintf(stderr, "U6OBJLIST window writer search: record %d -> %s %d\n", m->writer_log[i].first,
+                    m->writer_log[i].second == 0x10000 ? "HANG" : m->writer_log[i].second == 0x10001 ? "UNDECIDED" : "ordinal",
+                    m->writer_log[i].second < 0x10000 ? (int)(sint16)m->writer_log[i].second : 0);
+    for(size_t i = 0; i + 4 < m->reader_log.size() && getenv("U6_OBJLIST_TRACE"); i += 5)
+        fprintf(stderr, "U6OBJLIST window reader: record %d ordinal %d at %04x -> %d (%s)\n", m->reader_log[i], m->reader_log[i + 1],
+                m->reader_log[i + 2], m->reader_log[i + 3], m->reader_log[i + 4] == 0 ? "parent" : m->reader_log[i + 4] == 1 ? "unknown" : "outside the records");
+    m->writer_log.clear();
     if(m->writer_hang)
         u6_hang("window");   // [U6 orig] plan 109i-42 §276: a block written out on the walk - 0x1BB34 never ends
     if(m->merge_hang)
@@ -1322,7 +1352,15 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         stop(b); return;
     }
     if(!seq_upd)
+    {
+        // [U6 orig] plan 109 S7e 3e: a re-read in this window move gave odd ordinals their buffer parent words - the
+        // objects follow the model's walk (as after a load / a save)
+        if(!m->reader_log.empty())
+            { fn_park_reader_children("window"); if(!shadow) return; }
+        fn_project("window");
+        if(!shadow) return;
         verify();   // plan 109i-40b: inside a vehicle sequence the model is ahead of nuvie (the 0x274B5 prefix)
+    }
     if(getenv("U6_OBJLIST_TRACE") && (ea.size() || eo.size()))
         fprintf(stderr, "U6OBJLIST update %d,%d,%d: both deleted %d actors, %d objects\n", x, y, z, (int)ea.size(), (int)eo.size());
     if(aboard_pending && shadow)
