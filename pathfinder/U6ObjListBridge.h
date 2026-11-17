@@ -715,7 +715,7 @@ public:
     // loaded). Process lifetime (not reset with the model). Until every original caller of 091A / 09A8 is wired (§272
     // list) the mirror is not put in the save writer's window (b4d50_wired).
     void song_request(int n);            // 091A(n)
-    void u6_hang(const char *where);     // §276: never returns (the window's close ends the process)
+    void u6_hang(const char *where, const char *site = "0x1BB34");     // §276: never returns (the window's close ends the process)
     int save_probe_run();                // §276: 0 decided / 1 unknown / 2 hang
     bool save_probe = false, save_probe_hang = false, save_probe_undecided = false;
     bool save_probe_fail = false, save_probe_cycle = false;   // plan 109 S7e 3c
@@ -781,7 +781,7 @@ private:
     bool square_loaded_in(const U6ObjList::Mem &s, int x, int y, int z);
     // [U6 orig] plan 109i-40b2: the trial copy of a vehicle sequence reads / writes blocks in its gathering's update -
     // its records' objects come from its own L / U / D events (in order; an explicit NULL is not looked up again)
-    bool model_broken() const { return m->pred_fail || m->ub_events || m->uninit || m->hang || m->free_collide; }
+    bool model_broken() const { return m->pred_fail || m->ub_events || m->uninit || m->hang || m->free_collide || m->merge_hang; }
     bool model_deleted_since(size_t ev0, int r) const;
     bool gold_subtract_check(const char *what, int qword, int par, int e_rec);
     std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record

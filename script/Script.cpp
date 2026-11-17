@@ -4905,6 +4905,18 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(ca) ConverseInterpret::u6_op_worktype(ca, (uint32)luaL_checkinteger(L,3));
         lua_pushboolean(L, ca != NULL); return 1;
     }
+    else if(!strcmp(op,"freel-probe")) { // plan 109 free L F4 (test only, a copy of the model): the free records before the
+        // junction L (d0), then a block read of d0 + 5 map records on row 360 (sorting after record 0 at the castle
+        // centre) - its free_collide and merge_hang (the original's 0x1C2AF never ends there)
+        U6ObjListBridge *br=U6ObjListBridge::get();
+        if(!br->active() || br->model().free_link < 0) return 0;
+        std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(br->model()));
+        int d=0; for(int i=t->obj_free; i>=0 && i<U6ObjList::N && i!=t->free_link && d<=U6ObjList::N; i=t->nxt[i]) d++;
+        std::vector<U6ObjList::Rec8> recs(d+5);
+        for(int k=0;k<d+5;k++) { int x=300+(k%40), y=360+k/40; int loc=x|y<<10; U6ObjList::Rec8 &r=recs[k];
+            r.b[0]=0; r.b[1]=loc&0xFF; r.b[2]=(loc>>8)&0xFF; r.b[3]=(loc>>16)&0xFF; r.b[4]=0x58; r.b[5]=0; r.b[6]=1; r.b[7]=0; }
+        t->load_merge(recs);
+        lua_pushinteger(L,d); lua_pushinteger(L,t->free_collide); lua_pushinteger(L,t->merge_hang); return 3; }
     else if(!strcmp(op,"model-pos")) { // plan 109 S15b-2d-2 (test only, read-only): record r's X, Y, Z in the model
         int r=luaL_checkinteger(L,2); U6ObjListBridge *br=U6ObjListBridge::get();
         if(!br->active() || r<0 || r>=U6ObjList::N) return 0;

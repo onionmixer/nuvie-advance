@@ -1064,9 +1064,9 @@ void U6ObjListBridge::music_select(bool on_foot)
 
 /* [U6 orig] plan 109i-42 §276 (S7e 2d): 0x1BB34 never ends - the game stops where it is: no further logic, input or
  * drawing; closing the window ends the process (the original can only be switched off). Selftest: traced, then exit. */
-void U6ObjListBridge::u6_hang(const char *where)
+void U6ObjListBridge::u6_hang(const char *where, const char *site)
 {
-    fprintf(stderr, "U6OBJLIST hung (0x1BB34, %s)\n", where);
+    fprintf(stderr, "U6OBJLIST hung (%s, %s)\n", site, where);
     fflush(stderr);
     if(getenv("U6_SELFTEST"))
         exit(0);
@@ -1276,6 +1276,8 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         dump("B");
     if(m->writer_hang)
         u6_hang("window");   // [U6 orig] plan 109i-42 §276: a block written out on the walk - 0x1BB34 never ends
+    if(m->merge_hang)
+        u6_hang("window", "0x1C2AF");   // [U6 orig] plan 109 free L F4-2: the block read's merge runs round the junction for ever
     if(m->ub_events || m->pred_fail || m->uninit || m->hang)
         { stop("model: undefined behaviour / broken order in the window or cache refresh"); return; }
     // compare the deletions: bodies of deleted actors are not reported by nuvie (U6Actor::clear deletes them)
@@ -2616,6 +2618,8 @@ void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, i
     if(!shadow) return;
     int r = m->create_on_map(z, y, x, q, f, w);
     if(r < 0) { stop("model: no free record"); return; }
+    if(m->free_collide)
+        { stop("model: a creation took a live record (the free chain runs through record 0 since the switch's free L: not translated)"); return; }
     bind(r, o);
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST created record %d type %x at %d,%d,%d\n", r, w & 0x3FF, x, y, z);
@@ -4926,7 +4930,7 @@ bool U6ObjListBridge::save_sequence(U6ObjList::Mem &x, std::map<int, std::vector
     x.prev_cache[0] = x.prev_cache[1] = x.prev_cache[2] = -1;
     x.reader_cycle = 0; x.reader_log.clear();           // plan 109 S7e 3a: this save's re-read only
     U6ObjList::save_window(x, raw, lz, ly, lx);
-    return !(x.pred_fail || x.ub_events || x.uninit || x.hang || x.reader_cycle);
+    return !(x.pred_fail || x.ub_events || x.uninit || x.hang || x.reader_cycle || x.merge_hang);
 }
 
 bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std::vector<uint8> &actor_area)
@@ -5048,12 +5052,12 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
                 snprintf(b, sizeof(b), "save: undefined behaviour in the model's write-out / reload");
             save_probe_hang = t->writer_hang != 0;            // §276
             save_probe_undecided = t->writer_undecided != 0;
-            save_probe_cycle = t->reader_cycle != 0;          // plan 109 S7e 3c
+            save_probe_cycle = t->reader_cycle != 0 || t->merge_hang != 0;   // plan 109 S7e 3c (free L F4-2: the re-read's merge never ends: the same disk)
             save_probe_fail = !seq;
             // plan 109 S7e S3: the re-read's parent cycle alone - the original has written the new OBJBLK files by then
             // (1C88A's rename) and never returns from 0x1BE84: the trial's block files are what its disk holds
             s3_images.clear();
-            if(t->reader_cycle && !t->writer_hang && !t->writer_undecided && !t->reader_unknown && !t->reader_outside)
+            if((t->reader_cycle || t->merge_hang) && !t->writer_hang && !t->writer_undecided && !t->reader_unknown && !t->reader_outside)
             {
                 s3_images.assign(0x45, std::vector<uint8>());
                 for(int blk = 0; blk < 0x45; blk++)
@@ -9535,6 +9539,8 @@ void U6ObjListBridge::mirror_create_in(Obj *o, Obj *parent, int q, int flags, in
     if(p < 0) { stop("contained creation: parent has no record"); return; }
     int r = m->create_1a968(p,q,flags,word);
     if(r < 0) { stop("contained creation: no free record"); return; }
+    if(m->free_collide)
+        { stop("model: a creation took a live record (the free chain runs through record 0 since the switch's free L: not translated)"); return; }
     bind(r,o);
 }
 
