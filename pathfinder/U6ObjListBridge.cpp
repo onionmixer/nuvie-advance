@@ -10575,6 +10575,13 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
         if(m->objw[r] != w0[r] || memcmp(&m->pos[3 * r], &p0[3 * r], 3) != 0)
             touched.push_back(r);
     bool self_moved = false;
+    // [U6 orig] plan 109 S3f: 0x263D4:138-186 takes the first fore / aft hull on the ship's sides by type, frame and the
+    // ds:17DE link bits - nobody's ownership is tested, so after section 223's chain a left-behind hull or another
+    // ship's hull can turn with record 0; such a record is taken as the ship's for the move, then the body list is
+    // 0x1A62D's pick at the new pose
+    const bool ship_face = a == 0 && (m->objw[a] & 0x3FF) == 0x19C;
+    std::vector<Obj *> foreign;
+    ActorManager *fam = Game::get_game()->get_actor_manager();
     for(size_t i = 0; i < touched.size(); i++)
     {
         int r = touched[i];
@@ -10594,8 +10601,22 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
         if(r < 0x100)
             { snprintf(b, sizeof(b), "facing: actor %d's record changed (taken as a body part of actor %d)", r, a); stop(b); return 0; }
         if(!u6ol_in_list(l, rec_obj[r]))
-            { snprintf(b, sizeof(b), "facing: record %d (type %x) changed but is not a body object of actor %d", r, m->objw[r] & 0x3FF, a); stop(b); return 0; }
+        {
+            Obj *o = rec_obj[r];
+            bool ok = ship_face && o && !destroyed_bound.count(o) && o->is_on_map() && o->obj_n == OBJ_U6_SHIP
+                      && (m->objw[r] & 0x3FF) == 0x19C && (m->flags[r] & 0x18) == 0;
+            for(int k = 1; ok && k < 0x100; k++)
+            {
+                std::list<Obj *> *pl = fam->get_actor((uint8)k)->get_surrounding_obj_list();
+                if(pl && std::find(pl->begin(), pl->end(), o) != pl->end()) ok = false;
+            }
+            if(!ok)
+                { snprintf(b, sizeof(b), "facing: record %d (type %x) changed but is not a body object of actor %d", r, m->objw[r] & 0x3FF, a); stop(b); return 0; }
+            foreign.push_back(o);
+        }
     }
+    for(size_t i = 0; i < foreign.size(); i++)
+        actor->add_surrounding_obj(foreign[i]);          // allowed(): the move below may lift it
     for(int i = 0; i < 0x100; i++)
         if(i != a && mf[i] != mf0[i])
             { stop("facing: another actor's movement flags changed"); return 0; }
@@ -10617,6 +10638,13 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
         }
     }
     txn_end();
+    if(!foreign.empty())
+    {
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST ship facing: %d hull record(s) not the ship's turned with record 0\n", (int)foreign.size());
+        if(!ship_adopt(actor, ship_picks_here(), false, "ship facing") || !shadow)
+            return 0;
+    }
     if(self_moved)
     {
         actor->u6_place(m->X(a), m->Y(a), m->Z(a));
