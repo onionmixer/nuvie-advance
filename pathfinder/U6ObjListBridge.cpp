@@ -4719,8 +4719,10 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
 {
     if(!shadow || r <= 0 || r >= 0x100)
         return false;
-    if(aboard && !Game::get_game()->get_party()->is_in_vehicle() && Game::get_game()->get_player()->u6_alias)
-        { stop("gathering hazard in the on-foot alias's vehicle Use (plan 109 #12b b1: not translated)"); return false; }
+    // [U6 orig] plan 109 #12b: in the on-foot alias's vehicle Use the roster is on the map already (Party::in_vehicle off):
+    // the same projection onto the model's squares (0x274B5(1) -> 0x185BE's relocation and formation) and the selection of
+    // roster[0] (2C54 = 0, 274B5:33) for the hit, nuvie's squares and the alias's selection back afterwards
+    const bool alias_on_foot = aboard && !Game::get_game()->get_party()->is_in_vehicle() && Game::get_game()->get_player()->u6_alias;
     CallOwner owner(this);
     ActorManager *am = Game::get_game()->get_actor_manager();
     Actor *victim = am->get_actor((uint8)r);
@@ -4736,6 +4738,7 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
     std::vector<Saved> saved;
     Party *party = Game::get_game()->get_party();
     bool aboard_flag = aboard && party->is_in_vehicle();
+    const bool proj = aboard_flag || alias_on_foot;
     bool park0 = tele_parking;
     Player *hz_player = Game::get_game()->get_player();
     Actor *hz_sel0 = hz_player->get_actor();
@@ -4743,9 +4746,9 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         tele_parking = park0;
         if(aboard_flag && aboard_promote)
             aboard_promote_leave();                      // plan 109i-42 §224: the party stays on foot (0x274B5(1)'s state)
-        else if(aboard_flag)
+        else if(proj)
         {
-            party->u6_set_in_vehicle_raw(true);
+            if(aboard_flag) party->u6_set_in_vehicle_raw(true);
             if(hz_player->get_actor() != hz_sel0) hz_player->u6_select_raw(hz_sel0);
             for(size_t i = 0; i < saved.size(); i++)
                 if(saved[i].lifetime == actor_lifetime(saved[i].id) && am->get_actor((uint8)saved[i].id) == saved[i].a && saved[i].a->is_alive())
@@ -4756,9 +4759,9 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         }
         m->move_flags = mf1; m->tile_damage = td1; m->tile_damage_ctx = tc1; m->dat06e6 = k1;
     });
-    if(aboard_flag)
+    if(proj)
     {
-        party->u6_set_in_vehicle_raw(false);
+        if(aboard_flag) party->u6_set_in_vehicle_raw(false);
         // [U6 orig] plan 109i-42 §224: 0x274B5(1) selected roster[0] (ds:2C54 = 0, 0x27587) - the hit's 0x2C2E5 reads it
         // (roster[ds:2C54] == the victim -> 0x2A8DA, the selected Avatar's resurrection inside the hit)
         Actor *r0 = n > 0 ? am->get_actor((uint8)roster[0]) : NULL;
@@ -4775,7 +4778,7 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         // squares come back after the hit instead
         if(m->astat[a] & 0x10)
             continue;                                    // dead (§68): nuvie's death result stands
-        if(aboard_flag)
+        if(proj)
         {
             Saved sv = { ac, ac->get_x(), ac->get_y(), ac->get_z(), ac->is_visible(), a, actor_lifetime(a) };
             saved.push_back(sv);
