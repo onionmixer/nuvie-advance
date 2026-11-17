@@ -106,6 +106,7 @@ public:
     // records between L's old next and i4 out of the main list (dropped: not reachable, not free)
     int f4a_front, f4a_back, f4a_dropped_actors, f4a_dropped_objs, f4a_first, f4a_last;
     std::vector<char> dropped;
+    int f4c_taken;                   // plan 109 F4c-2a: a map create handed out this cut actor record (a party member aboard)
     int area_hang;                   // plan 109 F4a-1a: 0x19DCD's walk went round a list cycle (more than 2N steps from 0x19E9E)
     long long a_steps;
     std::vector<int> alloc_log;      // plan 109 F4a/F4c stage 1: (ordinal or -1 for a create, record, kind) past the junction:
@@ -177,7 +178,7 @@ public:
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
             memset(objw, 0, sizeof(objw)); memset(qty, 0, sizeof(qty)); for(int i = 0; i < 1600; i++) cache[i] = -1;
-            bdd8 = 0; free_link = -1; free_collide = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; f4a_front = f4a_back = f4a_dropped_actors = f4a_dropped_objs = 0; f4a_first = f4a_last = -1; dropped.clear(); area_hang = 0; a_steps = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
+            bdd8 = 0; free_link = -1; free_collide = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; f4a_front = f4a_back = f4a_dropped_actors = f4a_dropped_objs = 0; f4a_first = f4a_last = -1; dropped.clear(); f4c_taken = -1; area_hang = 0; a_steps = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1; walk_window = false; last_pred = -2; walk_b3_used = -1;
@@ -825,10 +826,12 @@ public:
         {
             const int kind = alloc_kind(obj_free, NULL);
             alloc_log.push_back(-1); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
-            if(kind == 2 || kind == 3 || kind == 5) free_collide++;   // plan 109 free L F4-0 (L itself: F4a-1a below)
+            // plan 109 F4c-2a: a cut actor record (kind 5, r < 0x100) is handed out as the original does (below)
+            if(kind == 2 || kind == 3 || (kind == 5 && (obj_free >= 0x100 || f4c_taken >= 0))) free_collide++;
             if(kind == 4) { free_end++; uninit++; return -1; }
         }
         int i = obj_free, i4 = head_tent(1, y, x);
+        const bool take_actor = free_link >= 0 && i < 0x100 && !dropped.empty() && dropped[i] && f4c_taken < 0;
         // [U6 orig] plan 109 F4a-1a: 0x1A867 splices L after i4 (1A867:34-35: nxt[L] = nxt[i4], nxt[i4] = L) while L stays
         // where it was in the main list - i4 before L or L itself closes a cycle (codex), i4 after L cuts the records between
         const bool take_l = free_link >= 0 && i == free_link;
@@ -842,6 +845,13 @@ public:
         obj_free = nxt[obj_free]; obj_free_n--;
         flags[i] = fl | 0x20; set_map_pos(i, z, y, x); objw[i] = ow; qty[i] = q;
         nxt[i] = nxt[i4]; nxt[i4] = i;
+        if(take_actor)
+        {
+            // [U6 orig] 0x1A867 writes the object's flags / position / word / quantity into actor record i (its actor
+            // arrays stay) and splices it in as a map record: its old children (nxt[i] before) stay cut
+            dropped[i] = 0; f4c_taken = i;
+            if(f4a_dropped_actors > 0) f4a_dropped_actors--;
+        }
         if(take_l)
         {
             if(i4_first) f4a_front++;

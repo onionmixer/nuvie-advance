@@ -4922,6 +4922,15 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,d); lua_pushinteger(L,t->free_collide); lua_pushinteger(L,t->merge_hang);
         char kb[96]; snprintf(kb,sizeof(kb),"free %d L %d actor %d object %d end %d first %d:%d",kinds[0],kinds[1],kinds[2],kinds[3],kinds[4],first_rec,first_kind);
         lua_pushstring(L,kb); return 4; }
+    else if(!strcmp(op,"f4c-rec")) { // plan 109 F4c-2a (test only): actor record r in the model - flags, word, quantity,
+        // position, reachable from nxt[0x100], cut, the model's taken record, and whether the consumed object is unbound
+        int r=luaL_checkinteger(L,2); U6ObjListBridge *br=U6ObjListBridge::get();
+        if(!br->active() || r < 0 || r >= 0x100) return 0;
+        const U6ObjList::Mem &mm = br->model();
+        char e[200]; snprintf(e,sizeof(e),"flags %02x word %04x qty %d at %d,%d,%d reachable %d cut %d taken %d consumed %d",
+            mm.flags[r]&0xFF, mm.objw[r]&0xFFFF, mm.qty[r]&0xFFFF, mm.X(r), mm.Y(r), mm.Z(r), (int)mm.reachable(r),
+            (int)(!mm.dropped.empty() && mm.dropped[r]), mm.f4c_taken, (int)(br->f4c_consumed && br->obj_record(br->f4c_consumed) < 0));
+        lua_pushstring(L,e); return 1; }
     else if(!strcmp(op,"f4a-rec")) { // plan 109 F4a-1c (test only): record r's nuvie object - bound, its location kind,
         // held by the F4a holder, cut
         int r=luaL_checkinteger(L,2); U6ObjListBridge *br=U6ObjListBridge::get();

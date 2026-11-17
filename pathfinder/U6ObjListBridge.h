@@ -732,6 +732,9 @@ public:
     std::set<Obj *> f4a_parked;                       // plan 109 F4a-1c: parked at the cache rebuild
     Obj *f4a_holder = NULL;
     void f4a_park();
+    int f4c_actor = -1;                               // plan 109 F4c-2a: the party member whose record became a map object
+    Obj *f4c_consumed = NULL;                         // the created object whose record that was (kept for the caller, unbound)
+    void f4c_take_actor(Obj *o, int r, int z, int y, int x, int w);
     std::vector<std::vector<uint8> > s3_images;          // plan 109 S7e S3: the block files of a save whose re-read cycles
     void music_select(bool on_foot = false);   // 09A8 = 377C8 (on_foot: the selected member is not a vehicle, §274)
     void buf4d50_write(const uint8 *p, size_t n, bool raw_known = true);   // a load from offset 0

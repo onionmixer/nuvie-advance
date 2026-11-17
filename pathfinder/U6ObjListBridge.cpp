@@ -145,7 +145,7 @@ void U6ObjListBridge::reset()
     // reads (0x1C636, the reader of odd ordinals) see it; a capture of the outgoing model stays the buffer's content
     const bool bb_carry = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
-    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear();   // (the holder's objects go with the old world)
+    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_consumed = NULL;   // (the holder's objects go with the old world)
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
     // live RAII scopes and deliberately retain their previous reset contract.
@@ -1309,6 +1309,8 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         fprintf(stderr, "U6OBJLIST leader update %d,%d,%d\n", x, y, z);
     m->level = z;
     bool f4a_rebuild = false;
+    if(f4c_actor >= 0)
+        { stop("free L: a party member's record is a map object (the party's moves, turns, unboarding: not translated)"); return; }
     if(f4a_active && m->needs_cache_refresh(z, y, x))
     {
         // [U6 orig] plan 109 F4a-1c: 18146 rebuilds the cache heads from nxt[0x100] (1C38C:11-26) - the cut map records
@@ -2175,7 +2177,7 @@ void U6ObjListBridge::verify()
             if(c && f4a_holder && c == f4a_holder)
             {
                 // plan 109 F4a-1c: a cut map record parked at the cache rebuild - its record stays as it was (on the map)
-                if(!f4a_parked.count(o) || st != 0 || m->dropped.empty() || !m->dropped[r])
+                if(!f4a_parked.count(o) || m->dropped.empty() || !m->dropped[r])
                     { snprintf(b, sizeof(b), "verify: record %d (type %x) in the free-L holder but not a cut map record", r, m->objw[r] & 0x3FF); stop(b); return; }
                 break;
             }
@@ -2721,11 +2723,16 @@ int U6ObjListBridge::u6_objw_actor(Actor *a) { return (a->get_obj_n() & 0x3FF) |
 void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, int f, int w)
 {
     if(!shadow) return;
-    const int front0 = m->f4a_front, back0 = m->f4a_back;
+    const int front0 = m->f4a_front, back0 = m->f4a_back, taken0 = m->f4c_taken;
     int r = m->create_on_map(z, y, x, q, f, w);
     if(r < 0) { stop("model: no free record"); return; }
     if(m->free_collide)
         { stop("model: a creation took a live record (the free chain runs through record 0 since the switch's free L: not translated)"); return; }
+    if(m->f4c_taken != taken0)
+    {
+        f4c_take_actor(o, r, z, y, x, w);
+        return;
+    }
     bind(r, o);
     if(m->f4a_front != front0)
     {
@@ -2753,6 +2760,52 @@ void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, i
     }
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST created record %d type %x at %d,%d,%d\n", r, w & 0x3FF, x, y, z);
+}
+
+/* [U6 orig] plan 109 F4c-2a: 0x1A867 handed out party member r's cut actor record as the new object - representation B:
+ * nuvie's Actor r takes the record's position and word (status, worktype, party membership stay; 2722E / 14EDF keep the
+ * roster), shows on the map (1CB82 draws a record < 0x100 with its word); the created object is consumed; the member's
+ * old children (cut with it, 0x1A867 relinks r after i4) leave its nuvie inventory for the holder */
+void U6ObjListBridge::f4c_take_actor(Obj *o, int r, int z, int y, int x, int w)
+{
+    Game *g = Game::get_game();
+    ObjManager *om = g->get_obj_manager();
+    Actor *a = g->get_actor_manager()->get_actor((uint8)r);
+    if(!a) { stop("free L: the create took an actor record without an actor"); return; }
+    if(o->obj_n == OBJ_U6_SILVER_SERPENT)
+        { stop("free L: the create took an actor record for a serpent body segment (an actor's surrounding object: not translated)"); return; }
+    txn_begin(U6OL_CLEANUP);
+    if(o->obj_n == OBJ_U6_EGG) g->get_egg_manager()->remove_egg(o);
+    if(o->status & OBJ_STATUS_TEMPORARY) om->temp_obj_list_remove(o);
+    om->unlink_from_engine(o, false);
+    // the caller may keep the pointer (EggManager's create_map pushes it first): the consumed object waits unbound
+    if(!f4a_holder) { f4a_holder = new Obj(); f4a_holder->make_container(); }
+    f4a_holder->container->add(o);
+    o->set_in_container(f4a_holder);
+    f4c_consumed = o;
+    std::string inv;
+    U6LList *il = a->get_inventory_list();
+    std::vector<Obj *> items;
+    for(U6Link *l = il ? il->start() : NULL; l; l = l->next) items.push_back((Obj *)l->data);
+    for(size_t i = 0; i < items.size(); i++)
+    {
+        Obj *it = items[i];
+        if(it->is_readied()) a->remove_readied_object(it, false);
+        il->remove(it);
+        if(!f4a_holder) { f4a_holder = new Obj(); f4a_holder->make_container(); }
+        f4a_holder->container->add(it);
+        it->set_in_container(f4a_holder);
+        f4a_parked.insert(it);
+        if(inv.size() < 120) { char e[16]; snprintf(e, sizeof(e), " %d", obj_record(it)); inv += e; }
+    }
+    txn_end();
+    a->u6_place((uint16)x, (uint16)y, (uint8)z);
+    static_cast<U6Actor *>(a)->u6_set_type_keep_frame((uint16)(w & 0x3FF));
+    a->set_frame_n((uint16)(w >> 10));
+    a->show();
+    f4c_actor = r;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST free L: the create took party member record %d as the object (word %x at %d,%d,%d); its items held:%s\n", r, w, x, y, z, inv.c_str());
 }
 
 /* plan 109 F4a-1c: after 18146's rebuild nothing reaches the cut map records - their nuvie objects leave the map (kept
