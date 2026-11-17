@@ -3180,6 +3180,10 @@ inline bool U6UseCode::use_boat_find_land(uint16 *x, uint16 *y, uint8 *z)
  * [U6 orig] and walk off; a balloon left over water leaves the leader on the water square (as in DOS). */
 void U6UseCode::u6_vehicle_leave(Actor *vehicle)
 {
+ // plan 109 F4c-2b: 274B5's replacement vehicle create and 185BE's roster relocation with a member whose record is a map
+ // object (and the free chain running on through the cut records) - not translated yet
+ if(U6ObjListBridge::get()->active() && U6ObjListBridge::get()->f4c_actor >= 0)
+   U6ObjListBridge::get()->vehicle_untranslated("leaving the vehicle with a party member's record taken as a map object (free L F4c: 274B5 / 185BE)");
  MapCoord loc = vehicle->get_location();
  bool balloon = (vehicle->get_obj_n() == OBJ_U6_INFLATED_BALLOON);
  // [U6 orig] plan 109i-41a-1b-3: 0x274B5 reads the centre as the vehicle's square (0x274E6, 0x2758F) and writes none;

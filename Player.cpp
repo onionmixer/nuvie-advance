@@ -808,7 +808,20 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 		else if(actor->id_n == 0 && game_type != NUVIE_GAME_MD && (game_type != NUVIE_GAME_U6 || party->is_in_vehicle())) // using vehicle; drag party along (S15b-2a: not the alias's record 0)
 		{
 			MapCoord new_xyz = actor->get_location();
-			party->move(new_xyz.x, new_xyz.y, new_xyz.z);
+			const int f4c = U6ObjListBridge::get()->active() ? U6ObjListBridge::get()->f4c_actor : -1;
+			if(game_type == NUVIE_GAME_U6 && f4c >= 0)
+			{
+				// [U6 orig] plan 109 F4c-2b: the members aboard live inside record 0 (no squares of their own); the one
+				// whose record a create took is a map record now and stays where it is
+				U6StepDamageOff no_step_damage;
+				for(int m = 0; m < party->get_party_size(); m++)
+				{
+					Actor *pa = party->get_actor(m);
+					if(pa && pa->get_actor_num() != f4c) pa->move(new_xyz.x, new_xyz.y, new_xyz.z, ACTOR_FORCE_MOVE);
+				}
+			}
+			else
+				party->move(new_xyz.x, new_xyz.y, new_xyz.z);
 			if(!u6_step_intact()) return;
 		}
 

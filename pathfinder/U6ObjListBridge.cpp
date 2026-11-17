@@ -1310,7 +1310,14 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
     m->level = z;
     bool f4a_rebuild = false;
     if(f4c_actor >= 0)
-        { stop("free L: a party member's record is a map object (the party's moves, turns, unboarding: not translated)"); return; }
+    {
+        // plan 109 F4c-2b: the member whose record a create took stays a map record - nuvie's actor must match it
+        Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)f4c_actor);
+        const int w = m->objw[f4c_actor] & 0xFFFF;
+        if(!a || a->get_x() != m->X(f4c_actor) || a->get_y() != m->Y(f4c_actor) || a->get_z() != m->Z(f4c_actor)
+           || a->get_obj_n() != (w & 0x3FF) || a->get_frame_n() != (w >> 10) || (m->flags[f4c_actor] & 0x18) != 0)
+            { stop("free L: the party member whose record is a map object moved or changed (not translated)"); return; }
+    }
     if(f4a_active && m->needs_cache_refresh(z, y, x))
     {
         // [U6 orig] plan 109 F4a-1c: 18146 rebuilds the cache heads from nxt[0x100] (1C38C:11-26) - the cut map records
@@ -1366,7 +1373,7 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
     for(size_t i = 0; i + 2 < m->alloc_log.size() && getenv("U6_OBJLIST_TRACE"); i += 3)
         if(m->alloc_log[i + 2] != 0)
             fprintf(stderr, "U6OBJLIST junction allocation: ordinal %d record %d (%s)\n", m->alloc_log[i], m->alloc_log[i + 1],
-                    m->alloc_log[i + 2] == 1 ? "L" : m->alloc_log[i + 2] == 2 ? "a live actor record" : m->alloc_log[i + 2] == 3 ? "a live object record" : "the free chain's end");
+                    m->alloc_log[i + 2] == 1 ? "L" : m->alloc_log[i + 2] == 2 ? "a live actor record" : m->alloc_log[i + 2] == 3 ? "a live object record" : m->alloc_log[i + 2] == 5 ? "a cut record" : "the free chain's end");
     m->alloc_log.clear();
     if(m->writer_hang)
         u6_hang("window");   // [U6 orig] plan 109i-42 §276: a block written out on the walk - 0x1BB34 never ends
