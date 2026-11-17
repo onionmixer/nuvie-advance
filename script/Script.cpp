@@ -4922,6 +4922,14 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,d); lua_pushinteger(L,t->free_collide); lua_pushinteger(L,t->merge_hang);
         char kb[96]; snprintf(kb,sizeof(kb),"free %d L %d actor %d object %d end %d first %d:%d",kinds[0],kinds[1],kinds[2],kinds[3],kinds[4],first_rec,first_kind);
         lua_pushstring(L,kb); return 4; }
+    else if(!strcmp(op,"f4a-rec")) { // plan 109 F4a-1c (test only): record r's nuvie object - bound, its location kind,
+        // held by the F4a holder, cut
+        int r=luaL_checkinteger(L,2); U6ObjListBridge *br=U6ObjListBridge::get();
+        if(!br->active() || r < 0 || r >= U6ObjList::N) return 0;
+        Obj *o = br->record_obj(r);
+        lua_pushboolean(L, o != NULL); lua_pushinteger(L, o ? o->get_engine_loc() : -1);
+        lua_pushboolean(L, o && br->f4a_holder && o->get_engine_loc() == OBJ_LOC_CONT && o->get_container_obj() == br->f4a_holder);
+        lua_pushboolean(L, !br->model().dropped.empty() && br->model().dropped[r]); return 4; }
     else if(!strcmp(op,"live-create")) { // plan 109 F4a (test only): n creates of a temporary type-0x58 object at x, y on the
         // live model and nuvie as 0x1A867 (EggManager's create_map form, inside an egg transaction); returns the last record
         int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), n=luaL_optinteger(L,4,1); U6ObjListBridge *br=U6ObjListBridge::get();

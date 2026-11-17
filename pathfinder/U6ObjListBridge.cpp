@@ -145,7 +145,7 @@ void U6ObjListBridge::reset()
     // reads (0x1C636, the reader of odd ordinals) see it; a capture of the outgoing model stays the buffer's content
     const bool bb_carry = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
-    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear();
+    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear();   // (the holder's objects go with the old world)
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
     // live RAII scopes and deliberately retain their previous reset contract.
@@ -1308,14 +1308,32 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST leader update %d,%d,%d\n", x, y, z);
     m->level = z;
+    bool f4a_rebuild = false;
     if(f4a_active && m->needs_cache_refresh(z, y, x))
-        { stop("free L: the cache heads rebuild with records cut out (18146 / 1C38C, then 1daf's re-placement: not translated)"); return; }
+    {
+        // [U6 orig] plan 109 F4a-1c: 18146 rebuilds the cache heads from nxt[0x100] (1C38C:11-26) - the cut map records
+        // are then reachable by no cell query, pred or area walk; a window change in the same update writes blocks out
+        // (1BD48 from nxt[0x100] leaves them out) and reads (the free chain hands out the cut records): not translated
+        std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
+        const size_t e0 = t->events.size();
+        t->window(*this, z, y, x);
+        bool blocks = false;
+        for(size_t e = e0; e < t->events.size(); e++) if(t->events[e].kind == 'U' || t->events[e].kind == 'L') blocks = true;
+        if(blocks)
+            { stop("free L: a window change with records cut out (the write-out leaves them out, the reads take them: not translated)"); return; }
+        // 331E9 keeps an armed keg's record number (04F6) and 333BB reads it or its on-map ancestor directly
+        for(int r = 0x100; r < U6ObjList::N; r++)
+            if(m->dropped[r] && (m->objw[r] & 0x3FF) == OBJ_U6_POWDER_KEG && (m->objw[r] >> 10) != 0)
+                { stop("free L: an armed keg among the records cut out (331E9 / 333BB by record number: not translated)"); return; }
+        f4a_rebuild = true;
+    }
     sync_centre();
     ModelTerrainSource terrain_source(terrain_map, terrain_chunks, *m);
     m->walk_window = walk_scope > 0;                     // §290: the write-out residue of a walk's window change
     m->walk_b3_used = -1;
     m->update(*this, terrain_source, z, y, x);
     m->walk_window = false;
+    if(f4a_rebuild && shadow) f4a_park();
     if(m->merge_hang)
         u6_hang("window", "0x1C098");   // [U6 orig] plan 109 free L F4-2: the block read's merge runs round the junction for ever
                                         // (before any binding: the original never returns from 0x1C098, called by 0x1C2AF)
@@ -2154,6 +2172,13 @@ void U6ObjListBridge::verify()
         case OBJ_LOC_CONT:
         {
             Obj *c = o->get_container_obj();
+            if(c && f4a_holder && c == f4a_holder)
+            {
+                // plan 109 F4a-1c: a cut map record parked at the cache rebuild - its record stays as it was (on the map)
+                if(!f4a_parked.count(o) || st != 0 || m->dropped.empty() || !m->dropped[r])
+                    { snprintf(b, sizeof(b), "verify: record %d (type %x) in the free-L holder but not a cut map record", r, m->objw[r] & 0x3FF); stop(b); return; }
+                break;
+            }
             if(c && c == fn_holder)
             {
                 // plan 109i-42 §258: a parked object - hidden by the walk, or reached again and waiting for the next projection
@@ -2730,6 +2755,36 @@ void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, i
         fprintf(stderr, "U6OBJLIST created record %d type %x at %d,%d,%d\n", r, w & 0x3FF, x, y, z);
 }
 
+/* plan 109 F4a-1c: after 18146's rebuild nothing reaches the cut map records - their nuvie objects leave the map (kept
+ * bound, eggs / temporary registrations off), held apart from S7e's parking */
+void U6ObjListBridge::f4a_park()
+{
+    Game *g = Game::get_game();
+    ObjManager *om = g->get_obj_manager();
+    std::string list;
+    txn_begin(U6OL_CLEANUP);
+    for(int r = 0x100; r < U6ObjList::N; r++)
+    {
+        if(!m->dropped[r] || (m->flags[r] & 0x18) != 0 || !rec_obj[r] || f4a_parked.count(rec_obj[r]))
+            continue;
+        Obj *o = rec_obj[r];
+        if(o->get_engine_loc() != OBJ_LOC_MAP)
+            continue;
+        if(o->obj_n == OBJ_U6_EGG) g->get_egg_manager()->remove_egg(o);
+        if(o->status & OBJ_STATUS_TEMPORARY) om->temp_obj_list_remove(o);
+        om->unlink_from_engine(o, false);
+        if(!f4a_holder) { f4a_holder = new Obj(); f4a_holder->make_container(); }
+        f4a_holder->container->add(o);
+        o->set_in_container(f4a_holder);
+        f4a_parked.insert(o);
+        if(list.size() < 160) { char e[24]; snprintf(e, sizeof(e), " %d", r); list += e; }
+    }
+    txn_end();
+    f4a_hide.clear();
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST free L: the cache rebuild left the cut map records unreachable - parked:%s\n", list.c_str());
+}
+
 /* plan 109 F4a-1b: the cut map records the original's frame does not draw - on a copy (area_first sets ds:BDD8), the
  * drawn rectangle's walk from its cache head (19E9E / 19DCD); a cut light source stops (native lighting reads cells) */
 void U6ObjListBridge::f4a_frame(int x0, int y0, int x1, int y1, int z)
@@ -2748,7 +2803,7 @@ void U6ObjListBridge::f4a_frame(int x0, int y0, int x1, int y1, int z)
     std::string hidden;
     for(int r = 0x100; r < U6ObjList::N; r++)
     {
-        if(!m->dropped[r] || (m->flags[r] & 0x18) != 0 || shown[r] || !rec_obj[r])
+        if(!m->dropped[r] || (m->flags[r] & 0x18) != 0 || shown[r] || !rec_obj[r] || f4a_parked.count(rec_obj[r]))
             continue;
         Obj *o = rec_obj[r];
         Tile *tile = Game::get_game()->get_obj_manager()->get_obj_tile(o->obj_n, o->frame_n);

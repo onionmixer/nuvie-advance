@@ -729,6 +729,9 @@ public:
     bool f4a_hidden(Obj *o) const { return f4a_active && f4a_hide.count(o) != 0; }
     void f4a_skipped(Obj *o) { if(f4a_skip_seen.insert(o).second && getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST free L: drawObj skipped record %d\n", obj_record(o)); }
     std::set<Obj *> f4a_skip_seen;
+    std::set<Obj *> f4a_parked;                       // plan 109 F4a-1c: parked at the cache rebuild
+    Obj *f4a_holder = NULL;
+    void f4a_park();
     std::vector<std::vector<uint8> > s3_images;          // plan 109 S7e S3: the block files of a save whose re-read cycles
     void music_select(bool on_foot = false);   // 09A8 = 377C8 (on_foot: the selected member is not a vehicle, §274)
     void buf4d50_write(const uint8 *p, size_t n, bool raw_known = true);   // a load from offset 0
