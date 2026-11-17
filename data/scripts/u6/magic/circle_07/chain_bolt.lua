@@ -9,10 +9,11 @@ local random = math.random
 local exp, hit_ok = actor_hit(actor, random(1, 0x1e))
 if hit_ok == false then return false end -- a refused hit / resurrection (plan 109i-42 §239)
 print("\n")
+local receiver = u6_spell_exp_actor(caster) -- plan 109 S15: 0x22126 / 0x2213D
 if exp ~= 0 then
-	caster.exp = caster.exp + exp
+	receiver.exp = receiver.exp + exp
 end
-actor_yell_for_help(caster, actor, 1)
+actor_yell_for_help(receiver, actor, 1)
 actor_wound_msg(actor)
 
 local i,j
@@ -61,7 +62,8 @@ for i=0,5 do
 	local exp, hit_ok = actor_hit(actor, random(1, 0x1e))
 	if hit_ok == false then return false end
 	if exp ~= 0 then
-		caster.exp = caster.exp + exp
+		local receiver = u6_spell_exp_actor(caster) -- plan 109 S15: 0x221D1
+		receiver.exp = receiver.exp + exp
 	end
 
 	print("\n")

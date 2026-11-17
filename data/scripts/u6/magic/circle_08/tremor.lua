@@ -23,7 +23,8 @@ for x = x - 5,loc_x + 5 do
 				if actor_base == nil or actor_base[13] == 0 then -- 13 is immune to tremor
 					local exp = actor_hit(actor, random(1, 0x1e))
 					if exp ~= 0 then
-						caster.exp = caster.exp + exp
+						local receiver = u6_spell_exp_actor(caster) -- plan 109 S15: 0x24C92
+						receiver.exp = receiver.exp + exp
 					end
 					print("\n") -- [U6 orig] 0x24BED: HIT, EXP, "\n" (0x24CAD), wound (0x24CB5) (plan 109i-42 §160)
 					actor_wound_msg(actor)

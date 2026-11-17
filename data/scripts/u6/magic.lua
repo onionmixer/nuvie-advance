@@ -560,13 +560,14 @@ function magic_wind_spell(spell_num, tile_num)
 				
 			elseif spell_num == 98 then --energy wind
 				local exp = actor_hit(v, math.random(1, 0x1e))
+				local receiver = u6_spell_exp_actor(caster) -- plan 109 S15: 0x24FCB / 0x24FF0
 				if exp ~= 0 then         
-					caster.exp = caster.exp + exp
+					receiver.exp = receiver.exp + exp
 				end
 						
 				-- [U6 orig] 0x24FC4-0x25002 (energy wind): HIT, EXP, wound, yell, no newline (plan 109i-42 §160)
 				actor_wound_msg(v)
-				actor_yell_for_help(caster, v, 1)
+				actor_yell_for_help(receiver, v, 1)
 				
 			elseif spell_num == 113 then --death wind
 				if spell_kill_actor(caster, v) == false then return false end

@@ -1215,7 +1215,7 @@ function u6_wing_strike_hit(actor)
 	local exp, hit_ok = actor_hit(actor, math.random(1, 0x14))
 	if hit_ok == false then return false end
 	if exp ~= 0 then
-		local p = magic_get_caster()
+		local p = u6_spell_exp_actor(magic_get_caster()) -- plan 109 S15: 0x252B5
 		p.exp = p.exp + exp
 	end
 	actor_wound_msg(actor)
@@ -4129,6 +4129,16 @@ function spell_poison_actor(attacker, foe)
 	return 1
 end
 
+-- [U6 orig] plan 109 S15: the spell routines read ds:3533[ds:2C54] again after each hit for the EXP and the yell's
+-- [U6 orig] attacker (0x222F2:23/25, 0x220F8:18/19/32, 0x22667/0x22696, 0x24FCB/0x24FF0, 0x24C92, 0x252B5): inside the
+-- [U6 orig] attack spell window the caster (roster[0x10]) until a party member's death there moves 2C54 to 0x0F (raw
+-- [U6 orig] roster[15], often 0 = record 0); outside it the selected member (nuvie's caster there)
+function u6_spell_exp_actor(caster)
+   local n = u6_selected_num()
+   if n == nil or n < 0 then return caster end
+   return Actor.get(n)
+end
+
 function spell_take_fire_dmg(attacker, foe, numeric_word)
    local current = u6_effects_call_guard()
    if not current() then return false end
@@ -4143,13 +4153,14 @@ function spell_take_fire_dmg(attacker, foe, numeric_word)
    
    local exp, good = actor_hit(foe, dmg)
    if good == false or not current() then return false end
+   local receiver = u6_spell_exp_actor(attacker) -- plan 109 S15: 0x2236D / 0x22390
    if exp ~= 0 then         
-      attacker.exp = attacker.exp + exp
+      receiver.exp = receiver.exp + exp
    end
    
    -- [U6 orig] 0x222F2: HIT, EXP, "\n" (0x22388), yell (0x223A2), wound (0x223A8) (plan 109i-42 §160)
    print("\n")
-   actor_yell_for_help(attacker, foe, 1)
+   actor_yell_for_help(receiver, foe, 1)
    if not current() then return false end
    actor_wound_msg(foe)
    if not current() then return false end
