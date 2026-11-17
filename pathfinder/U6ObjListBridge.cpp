@@ -7343,13 +7343,16 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
     // 0x2752B, 0x27579, 0x2758F); nuvie places them at actor 0 - not translated when the two differ
     Player *vsp = Game::get_game()->get_player();
     const bool alias0 = vsp->u6_alias && vsp->get_actor() == v && !Game::get_game()->get_party()->is_in_vehicle();
+    // plan 109 #12b b2: the on-foot alias with T a member - 0x274B5(1) acts on T at the frozen centre
+    const bool aliasT = vsp->u6_alias && vsp->get_actor() != v && !Game::get_game()->get_party()->is_in_vehicle();
+    if(aliasT) vs.sel = vsp->get_actor()->get_actor_num();
     {
         uint16 cx, cy; Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
-        if(!alias0 && (cx != v->get_x() || cy != v->get_y()))
+        if(!alias0 && !aliasT && (cx != v->get_x() || cy != v->get_y()))
             { why = "vehicle: the centre is not the vehicle's square (0x274B5 uses the centre)"; return false; }
         vs.cx = cx; vs.cy = cy;                          // plan 109 #12b b1: the alias's frozen centre (else the vehicle's square)
     }
-    vs.hp0 = v->get_hp();
+    vs.hp0 = aliasT ? vsp->get_actor()->get_hp() : v->get_hp();   // 274B5:12 ds:66E4[T]
     GatherRun gr;
     gr.setup(this, x, vs, tf, basetile, &draws, live);
     uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
@@ -7465,7 +7468,15 @@ try
     // plan 109 S15b-2 #12b b1: the on-foot alias with T = record 0 (projected, §325) switches from record 0 as it is
     Player *vp = Game::get_game()->get_player();
     const bool alias0 = vp->u6_alias && vp->get_actor() == v && !Game::get_game()->get_party()->is_in_vehicle();
-    if((!alias0 && !vehicle_aboard_model()) || m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z())
+    const bool aliasT = vp->u6_alias && vp->get_actor() != v && !Game::get_game()->get_party()->is_in_vehicle();   // #12b b2
+    if(aliasT)
+    {
+        // the member T (not record 0) is what 0x274B5(1) reads - its record must be nuvie's actor
+        Actor *t = vp->get_actor(); const int tr = t->get_actor_num();
+        if(m->objw[tr] != u6_objw_actor(t) || (m->flags[tr] & 0x18) != 0 || m->X(tr) != t->get_x() || m->Y(tr) != t->get_y() || m->Z(tr) != t->get_z())
+            { stop("vehicle: the alias's member is not where the model has its record when switching"); return false; }
+    }
+    else if((!alias0 && !vehicle_aboard_model()) || m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z())
         { stop("vehicle: record 0 is not nuvie's vehicle when switching"); return false; }
     int r = obj_record(target);
     if(r < 0)

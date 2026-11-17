@@ -2975,10 +2975,8 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
    {
     // [U6 orig] plan 109 S15b-2 #12b b1: T = record 0 - the aboard-switch sequence (0x274B5(1) leaves record 0 as N
     // at the centre, 0x185BE(2), the boarding); T a member (b2): not translated yet
-    if(player->get_actor() == actor_manager->get_actor(0))
-       return u6_vehicle_switch(obj);
-    U6ObjListBridge::get()->vehicle_untranslated("Use of a vehicle in the on-foot selector alias with a member as roster[count] (0x274B5(1) on it)");
-    return true;
+    // plan 109 #12b b2: T a member - the same sequence on T (U6Vehicle::leave_full's sel)
+    return u6_vehicle_switch(obj);
    }
 
  // walk to vehicle if necessary
@@ -3297,8 +3295,13 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
  // [U6 orig] plan 109 S15b-2 #12b b1: the on-foot alias with T = record 0 - 0x274B5(1) acts on record 0 at the frozen
  // centre (2C56 / 2C58 / 2C5A) while the party stands on the map
  const bool alias0 = original_active && player->u6_alias && player->get_actor() == vehicle && !party->is_in_vehicle();
- const uint16 alias_w0 = alias0 ? (uint16)((vehicle->get_obj_n() & 0x3FF) | (vehicle->get_frame_n() << 10)) : 0;
- if(alias0)
+ // [U6 orig] plan 109 S15b-2 #12b b2: T a member (roster[8E50]) - 0x274B5(1) makes T's word an object on the centre and
+ // T gold (0x58) with worktype 0 (274B5:11-30); 0x185BE's party mode then makes it a follower again (WT 1)
+ Actor *aliasT = (original_active && player->u6_alias && player->get_actor() != vehicle && !party->is_in_vehicle()) ? player->get_actor() : NULL;
+ const uint16 alias_w0 = alias0 ? (uint16)((vehicle->get_obj_n() & 0x3FF) | (vehicle->get_frame_n() << 10))
+                       : aliasT ? (uint16)((aliasT->get_obj_n() & 0x3FF) | (aliasT->get_frame_n() << 10)) : 0;
+ const uint8 alias_hp = aliasT ? (uint8)(aliasT->get_hp() & 0xFF) : 0;
+ if(alias0 || aliasT)
    {
     game->get_map_window()->u6_effect_centre(vloc.x, vloc.y);
     vloc.z = (uint8)U6ObjListBridge::get()->model().level;
@@ -3355,24 +3358,33 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
  if(promoted && !promoted_old) return true;      // stopped there
  // current vehicle becomes an object (leave_vehicle(1): qty = hp, frame kept)
  Obj *old_vehicle = NULL;
- if(alias0)
+ if(alias0 || aliasT)
  {
-   // [U6 orig] plan 109 S15b-2 #12b b1: 0x274B5(1)'s N - record 0's word on entry, qty = HP[0], flags 1, on the centre
+   // [U6 orig] plan 109 S15b-2 #12b b1 / b2: 0x274B5(1)'s N - T's word on entry, qty = HP[T], flags 1, on the centre
    old_vehicle = new Obj();
    old_vehicle->obj_n = alias_w0 & 0x3FF; old_vehicle->frame_n = alias_w0 >> 10;
-   old_vehicle->qty = vehicle->get_hp() & 0xFF; old_vehicle->quality = 0;
+   old_vehicle->qty = aliasT ? alias_hp : (vehicle->get_hp() & 0xFF); old_vehicle->quality = 0;
    old_vehicle->set_ok_to_take(true);
    old_vehicle->x = vloc.x; old_vehicle->y = vloc.y; old_vehicle->z = vloc.z;
  }
  else
    old_vehicle = promoted ? promoted_old : vehicle->make_obj();
- if(!promoted && !alias0)
+ const bool alias_any = alias0 || aliasT;
+ if(!promoted && !alias_any)
  {
    old_vehicle->qty = vehicle->get_hp();
    old_vehicle->quality = 0;
  }
- bool stow = !alias0 && (old_vehicle->obj_n == OBJ_U6_SKIFF || old_vehicle->obj_n == OBJ_U6_RAFT);
- if(!promoted && !alias0)
+ if(aliasT)
+ {
+   // [U6 orig] 274B5:28-30: T's word 0x58 (frame 0); its worktype 0 there is undone by 0x185BE's party mode (U6Gather
+   // party_mode: an uncharmed follower 1) - nuvie keeps the follower's; the projection keeps sync_payload from
+   // writing T's old word back into the model
+   static_cast<U6Actor *>(aliasT)->u6_set_type_keep_frame(0x58);
+   aliasT->set_frame_n(0);
+ }
+ bool stow = !alias_any && (old_vehicle->obj_n == OBJ_U6_SKIFF || old_vehicle->obj_n == OBJ_U6_RAFT);
+ if(!promoted && !alias_any)
    vehicle->unlink_surrounding_objects();
  // [U6 orig] plan 109 S4b(c): L's number reused by a castle record Y: Y goes into record 0, the old skiff / raft stays on the
  // entry centre (0x274B5(1)'s square) in the written-out block
@@ -3414,9 +3426,9 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
 
  if(stow)
    vehicle->inventory_add_object_nostack(old_vehicle);
- if(promoted || alias0)
+ if(promoted || alias_any)
  {
-   // the boarding's end as use_boat's: the party in the vehicle, actor 0 selected (plan 109 #12b b1: the alias too)
+   // the boarding's end as use_boat's: the party in the vehicle, actor 0 selected (plan 109 #12b b1 / b2: the alias too)
    party->hide();
    player->set_actor(vehicle);
    party->u6_board_raw(); // [U6 orig] plan 109 S15a: 0x2722E:68-69 roster[count] = 0
@@ -3623,11 +3635,8 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
   // [U6 orig] plan 109 S15b-2 #12b: the on-foot selector alias - 0x274B5(1) on roster[count] first (not translated yet)
   if(U6ObjListBridge::get()->active() && player->u6_alias)
     {
-     // [U6 orig] plan 109 S15b-2 #12b b1 (see use_boat)
-     if(player->get_actor() == actor_manager->get_actor(0))
-        return u6_vehicle_switch(obj);
-     U6ObjListBridge::get()->vehicle_untranslated("Use of a vehicle in the on-foot selector alias with a member as roster[count] (0x274B5(1) on it)");
-     return true;
+     // [U6 orig] plan 109 S15b-2 #12b b1 / b2 (see use_boat): T record 0 or a member
+     return u6_vehicle_switch(obj);
     }
  // walk to vehicle if necessary
  // [U6 orig] plan 107c: with the shadow list as the original's 0x2722E - the riders get off first (0x183B2's first

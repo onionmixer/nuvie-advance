@@ -37,7 +37,8 @@ struct State
     int base_w[0x100];              // ds:8C30: a sleeper's word comes back from here
     uint8_t move_flags[0x100];      // ds:4D4C
     int cx, cy, z;                  // ds:2C56 / 2C58 / 2C5A
-    int hp0;                        // record 0's HP (ds:66E4[0]) for leave
+    int hp0;                        // record 0's HP (ds:66E4[0]) for leave (plan 109 #12b b2: T's, ds:66E4[T])
+    int sel = 0;                    // plan 109 #12b b2: roster[8E50] - 0x274B5(1)'s T (record 0, or a member in the on-foot alias)
     void (*tile_damage)(void *ctx, int r);   // 0x12F9B after a relocation with ds:06E6 set (the engine's: none)
     void *td_ctx;
     bool walk, rider, switching, undefined;
@@ -126,7 +127,8 @@ inline int leave_full(State &s, int p, int *skiff)
 {
     U6ObjList::Mem &m = *s.m;
     if(!s.g) { s.undefined = true; return -1; }
-    int n = m.create_on_map(s.z, s.cy, s.cx, s.hp0 & 0xFF, 1, m.objw[0] & 0x3FF);
+    const int T = s.sel;                                 // [U6 orig] 274B5:11 uVar1 = roster[8E50]
+    int n = m.create_on_map(s.z, s.cy, s.cx, s.hp0 & 0xFF, 1, m.objw[T] & 0x3FF);
     if(skiff) *skiff = -1;
     if(p == 0)
         for(int c = m.first_child(0); c >= 0; c = m.next_child(0, c))
@@ -138,12 +140,12 @@ inline int leave_full(State &s, int p, int *skiff)
             }
     if(n < 0) { s.undefined = true; return -1; }     // 0x2754C would write flags[-1]
     m.flags[n] &= 0xDF;
-    m.objw[n] = m.objw[0];
+    m.objw[n] = m.objw[T];                               // 274B5:25-27 (T's word, frame included)
     s.left = n;
     { U6Combat::Act c = { U6Combat::ACT_CREATE, n, m.Z(n), m.Y(n), m.X(n), m.objw[n] }; s.acts.push_back(c); }
-    m.objw[0] = 0x58;
-    s.g->wt[0] = 0;
-    reloc(s, 0, 0xE, s.cy, s.cx, 1);
+    m.objw[T] = 0x58;                                    // 274B5:28-30: T becomes gold with worktype 0 on level 0xE
+    s.g->wt[T] = 0;
+    reloc(s, T, 0xE, s.cy, s.cx, 1);
     s.g->d2c54 = 0;
     for(int i = 0; i < s.n; i++)                         // 0x185BE's first loop
         reloc(s, s.roster[i], s.z, s.cy, s.cx, 0);
