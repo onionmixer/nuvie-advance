@@ -4922,6 +4922,44 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,d); lua_pushinteger(L,t->free_collide); lua_pushinteger(L,t->merge_hang);
         char kb[96]; snprintf(kb,sizeof(kb),"free %d L %d actor %d object %d end %d first %d:%d",kinds[0],kinds[1],kinds[2],kinds[3],kinds[4],first_rec,first_kind);
         lua_pushstring(L,kb); return 4; }
+    else if(!strcmp(op,"live-create")) { // plan 109 F4a (test only): n creates of a temporary type-0x58 object at x, y on the
+        // live model and nuvie as 0x1A867 (EggManager's create_map form, inside an egg transaction); returns the last record
+        int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), n=luaL_optinteger(L,4,1); U6ObjListBridge *br=U6ObjListBridge::get();
+        if(!br->active()) return 0;
+        int z=br->model().level, last=-1, k=0;
+        br->txn_begin(U6OL_EGG);
+        for(;k<n && br->active();k++) {
+            Obj *o = new Obj(); o->obj_n = 0x58; o->frame_n = 0; o->x = x; o->y = y; o->z = z; o->qty = 1; o->status = OBJ_STATUS_TEMPORARY;
+            g->get_obj_manager()->add_obj(o,OBJ_ADD_TOP);
+            br->mirror_create_on_map(o,z,y,x,1,0,0x58);
+            last = br->active() ? br->obj_record(o) : -1; }
+        br->txn_end();
+        lua_pushinteger(L,k); lua_pushinteger(L,last); lua_pushboolean(L,br->active()); return 3; }
+    else if(!strcmp(op,"freel-create")) { // plan 109 F4a (test only, a copy): create_on_map at x, y past the junction -
+        // the record it takes, front (cycle) or back, and the records dropped from the main list (actors / objects)
+        int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3); U6ObjListBridge *br=U6ObjListBridge::get();
+        if(!br->active() || br->model().free_link < 0) return 0;
+        std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(br->model()));
+        int fillers = 0;   // arg 4: fill the free records ahead of L first (creates at fx, fy)
+        if(lua_toboolean(L,4)) { int fx=luaL_checkinteger(L,5), fy=luaL_checkinteger(L,6);
+            while(t->obj_free >= 0 && t->obj_free != t->free_link && fillers < 4000) { t->create_on_map(t->level, fy, fx, 1, 0, 0x58); fillers++; } }
+        std::vector<int> before; t->chain(before);
+        int i4 = t->head_tent(1, y, x);
+        int pos0 = -1, pos4 = -1;
+        for(size_t q=0;q<before.size();q++) { if(before[q]==0) pos0=(int)q; if(before[q]==i4) pos4=(int)q; }
+        int r = t->create_on_map(t->level, y, x, 1, 0, 0x58);
+        std::vector<int> after; int n = t->chain(after);
+        bool cyc = n > U6ObjList::N;
+        std::vector<char> in(U6ObjList::N, 0); if(!cyc) for(size_t q=0;q<after.size();q++) if(after[q]>=0&&after[q]<U6ObjList::N) in[after[q]]=1;
+        int da=0, dob=0, first=-1, last=-1;
+        if(!cyc) for(size_t q=0;q<before.size();q++) if(!in[before[q]]) { if(before[q]<0x100) da++; else dob++; if(first<0) first=before[q]; last=before[q]; }
+        std::string seg;   // the first dropped records: number, flags, parent word (contained) and the roster
+        { int shown=0; if(!cyc) for(size_t q=0;q<before.size()&&shown<8;q++) if(!in[before[q]]) { int rr=before[q]; char f[48];
+            snprintf(f,sizeof(f)," %d:%02x/%d", rr, t->flags[rr]&0xFF, (t->flags[rr]&0x18) ? t->parent(rr) : -1); seg+=f; shown++; } }
+        { char f[64]; snprintf(f,sizeof(f)," roster"); seg+=f; for(int k=0;k<6;k++){ snprintf(f,sizeof(f)," %d", t->roster[k]); seg+=f; } }
+        char e[240]; snprintf(e,sizeof(e),"fillers %d took %d i4 %d pos0 %d pos4 %d cycle %d dropped actors %d objects %d first %d last %d obj_free %d (kind %d)",
+            fillers, r, i4, pos0, pos4, (int)cyc, da, dob, first, last, t->obj_free, t->alloc_kind(t->obj_free, NULL));
+        lua_pushstring(L,(std::string(e)+" |"+seg).c_str()); return 1; }
     else if(!strcmp(op,"inv-cycle")) { // plan 109 F4-2 (test only, a copy): the main list's last two records made a cycle,
         // then 0x1BFE7 (fix_inventory) - inv_hang, no endless loop; arg 1: a control without the cycle
         U6ObjListBridge *br=U6ObjListBridge::get();

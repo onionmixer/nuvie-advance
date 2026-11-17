@@ -2693,11 +2693,27 @@ int U6ObjListBridge::u6_objw_actor(Actor *a) { return (a->get_obj_n() & 0x3FF) |
 void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, int f, int w)
 {
     if(!shadow) return;
+    const int front0 = m->f4a_front, back0 = m->f4a_back;
     int r = m->create_on_map(z, y, x, q, f, w);
     if(r < 0) { stop("model: no free record"); return; }
     if(m->free_collide)
         { stop("model: a creation took a live record (the free chain runs through record 0 since the switch's free L: not translated)"); return; }
     bind(r, o);
+    if(m->f4a_front != front0)
+    {
+        // [U6 orig] plan 109 F4a-1a: the splice closed a cycle - 0x1A867 returns; the next redraw's area walk
+        // (18F86 -> 19E9E / 19DCD, which ends only at its end head or -1) never ends (Mem::area_hang)
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST free L: the create took L %d and put it at or before its own place (record 0's child): a list cycle - the next redraw hangs\n", r);
+    }
+    else if(m->f4a_back != back0)
+    {
+        char b[220];
+        snprintf(b, sizeof(b), "model: the create took L %d behind its own place: %d actor and %d object records cut out of the main list (%d..%d; the next drawing skips them at once: not translated)",
+                 r, m->f4a_dropped_actors, m->f4a_dropped_objs, m->f4a_first, m->f4a_last);
+        stop(b);
+        return;
+    }
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST created record %d type %x at %d,%d,%d\n", r, w & 0x3FF, x, y, z);
 }
@@ -12342,6 +12358,8 @@ bool U6ObjListBridge::effect_render(bool full)
         RenderHost none;
         out=full ? U6View::frame(*trial,next,mf,none,lm,false) : U6View::render(*trial,next,mf,none,lm,false);
     }
+    if(trial->area_hang)
+        u6_hang("redraw", "0x19DCD");   // [U6 orig] plan 109 F4a-1a: the frame's area walk (18F86 -> 19E9E / 19DCD) round the cycle
     if(trial->uninit || trial->pred_fail || trial->hang || trial->ub_events)
         { stop("renderer: undefined model query"); return false; }
     for(size_t i=0; i<out.writes.size(); ++i)

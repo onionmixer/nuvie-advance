@@ -102,6 +102,12 @@ public:
     int merge_hang;                  // plan 109 free L F4-2: 0x1C098's merge (called by 0x1C2AF) never ends (a list cycle through the junction)
     int inv_hang;                    // plan 109 free L F4-2: the merge ended with a cycle - 0x1BFE7 never ends
     mutable int tail_cycle;          // plan 109 F4-2: tail() met a cycle of contained records (more than N steps)
+    // plan 109 F4a-1a: a map create (0x1A867) took L - front: its splice closed a cycle through record 0; back: it cut the
+    // records between L's old next and i4 out of the main list (dropped: not reachable, not free)
+    int f4a_front, f4a_back, f4a_dropped_actors, f4a_dropped_objs, f4a_first, f4a_last;
+    std::vector<char> dropped;
+    int area_hang;                   // plan 109 F4a-1a: 0x19DCD's walk went round a list cycle (more than 2N steps from 0x19E9E)
+    long long a_steps;
     std::vector<int> alloc_log;      // plan 109 F4a/F4c stage 1: (ordinal or -1 for a create, record, kind) past the junction:
                                      // kind 0 free, 1 L, 2 a live actor record, 3 a live object record (F4d), 4 the chain's end (-1)
     int free_end;                    // plan 109 F4e: the free chain ended with free records counted (the original writes DS words
@@ -171,7 +177,7 @@ public:
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
             memset(objw, 0, sizeof(objw)); memset(qty, 0, sizeof(qty)); for(int i = 0; i < 1600; i++) cache[i] = -1;
-            bdd8 = 0; free_link = -1; free_collide = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
+            bdd8 = 0; free_link = -1; free_collide = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; f4a_front = f4a_back = f4a_dropped_actors = f4a_dropped_objs = 0; f4a_first = f4a_last = -1; dropped.clear(); area_hang = 0; a_steps = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1; walk_window = false; last_pred = -2; walk_b3_used = -1;
@@ -452,7 +458,7 @@ public:
                 // plan 109 F4a/F4c stage 1: what this ordinal receives; F4e: the chain's end with records counted
                 const int kind = alloc_kind(obj_free, &live);
                 alloc_log.push_back(k); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
-                if(kind == 1 || kind == 2 || kind == 3) free_collide++;   // plan 109 free L F4-0
+                if(kind == 1 || kind == 2 || kind == 3 || kind == 5) free_collide++;   // plan 109 free L F4-0 (5: F4a-1a)
             }
             if(obj_free < 0 || obj_free >= N)
             {
@@ -773,6 +779,7 @@ public:
     {
         if(r < 0 || r >= N) return 4;
         if(r == free_link) return 1;
+        if(!dropped.empty() && dropped[r]) return 5;    // plan 109 F4a-1a: cut out of the main list by the L create (back)
         bool lv = live ? (*live)[r] != 0 : reachable(r);
         if(lv) return r < 0x100 ? 2 : 3;
         return 0;
@@ -818,13 +825,43 @@ public:
         {
             const int kind = alloc_kind(obj_free, NULL);
             alloc_log.push_back(-1); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
-            if(kind == 1 || kind == 2 || kind == 3) free_collide++;   // plan 109 free L F4-0
+            if(kind == 2 || kind == 3 || kind == 5) free_collide++;   // plan 109 free L F4-0 (L itself: F4a-1a below)
             if(kind == 4) { free_end++; uninit++; return -1; }
         }
         int i = obj_free, i4 = head_tent(1, y, x);
+        // [U6 orig] plan 109 F4a-1a: 0x1A867 splices L after i4 (1A867:34-35: nxt[L] = nxt[i4], nxt[i4] = L) while L stays
+        // where it was in the main list - i4 before L or L itself closes a cycle (codex), i4 after L cuts the records between
+        const bool take_l = free_link >= 0 && i == free_link;
+        std::vector<int> before; int i4_first = 0;
+        if(take_l)
+        {
+            chain(before);
+            for(size_t q = 0; q < before.size(); q++) { if(before[q] == i4) { i4_first = 1; break; } if(before[q] == i) break; }
+            if(i4 == SENTINEL) i4_first = 1;
+        }
         obj_free = nxt[obj_free]; obj_free_n--;
         flags[i] = fl | 0x20; set_map_pos(i, z, y, x); objw[i] = ow; qty[i] = q;
         nxt[i] = nxt[i4]; nxt[i4] = i;
+        if(take_l)
+        {
+            if(i4_first) f4a_front++;
+            else
+            {
+                f4a_back++;
+                std::vector<int> after; chain(after);
+                std::vector<char> in(N, 0);
+                for(size_t q = 0; q < after.size(); q++) if(after[q] >= 0 && after[q] < N) in[after[q]] = 1;
+                dropped.assign(N, 0);
+                for(size_t q = 0; q < before.size(); q++)
+                    if(before[q] >= 0 && before[q] < N && !in[before[q]])
+                    {
+                        dropped[before[q]] = 1;
+                        if(before[q] < 0x100) f4a_dropped_actors++; else f4a_dropped_objs++;
+                        if(f4a_first < 0) f4a_first = before[q];
+                        f4a_last = before[q];
+                    }
+            }
+        }
         int u2 = (x - bbc8) & 0x3FF, u5 = (y - bbca) & 0x3FF;
         if(u2 < 0x28 && u5 < 0x28) cache[u5 * 0x28 + u2] = i;
         return i;
@@ -836,7 +873,7 @@ public:
         {
             const int kind = alloc_kind(obj_free, NULL);
             alloc_log.push_back(-1); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
-            if(kind == 1 || kind == 2 || kind == 3) free_collide++;   // plan 109 free L F4-0
+            if(kind == 1 || kind == 2 || kind == 3 || kind == 5) free_collide++;   // plan 109 free L F4-0 (5: F4a-1a)
             if(kind == 4) { free_end++; uninit++; return -1; }
         }
         int i = obj_free;
@@ -1231,6 +1268,7 @@ public:
         bdd8 = level;
         a_cur = head_tent(0, y1, x1);
         a_stop = head_tent(0, y2, x2 + 1);
+        a_steps = 0;                                     // plan 109 F4a-1a
         return area_next();
     }
     int area_next()
@@ -1240,6 +1278,9 @@ public:
         {
             while(a_cur != a_stop && a_cur >= 0 && res < 0)
             {
+                // [U6 orig] plan 109 F4a-1a: 19DCD:12 ends only at its end head or -1 - round a cycle it never does
+                // (the caller's loop with it); a walk from 0x19E9E covers the list at most once
+                if(++a_steps > 2LL * N) { area_hang++; a_stop = -1; a_cur = -1; return -1; }
                 int c = a_cur;
                 if((flags[c] & 0x18) == 0)
                 {
