@@ -3902,6 +3902,9 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
             // the flags' take / temporary bits of the record the model made
             Obj *n = new_obj(a.w & 0x3FF, (a.w >> 10) & 0x3F, a.x, a.y, a.z);
             n->qty = m->qty[a.r] & 0xFF; n->quality = (m->qty[a.r] >> 8) & 0xFF;
+            // [U6 orig] 0x1B687's class 4 (gold 0x58, frame 0): the whole quantity word is the count (u6_qword's inverse) -
+            // plan 109 #12b: a member 0x274B5(1) turned gold dies: its body is (id << 8) coins
+            if(a.w == 0x58) { n->qty = m->qty[a.r]; n->quality = 0; }
             if(m->flags[a.r] & 0x20) n->status |= OBJ_STATUS_TEMPORARY;
             if(m->flags[a.r] & 0x01) n->status |= OBJ_STATUS_OK_TO_TAKE;
             om->add_obj(n, true);
