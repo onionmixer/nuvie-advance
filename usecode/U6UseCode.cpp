@@ -3315,7 +3315,10 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
  bool translated = bridge->vehicle_switch(used, used->obj_n == OBJ_U6_SHIP && vehicle->get_obj_n() == OBJ_U6_SKIFF,&target);
  if(original_active && !translated) return true;
  if(!original_active && !u6_vehicle_cargo(target,MapCoord(target->x,target->y,target->z),true)) return true;
- if(target->quality != 0)
+ // [U6 orig] plan 109 S4b(c): the castle record X that reused the target's number gives record 0 its word / count and is
+ // deleted; the target keeps its deed and flags where it was (S4b(e)'s rule)
+ Obj *src = (original_active && bridge->vehicle_reused()) ? bridge->vehicle_reused() : target;
+ if(src == target && target->quality != 0)
  {
    if(target->obj_n == OBJ_U6_SKIFF) target->set_ok_to_take(true);
    target->quality = 0;
@@ -3336,24 +3339,43 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
  bool stow = (old_vehicle->obj_n == OBJ_U6_SKIFF || old_vehicle->obj_n == OBJ_U6_RAFT);
  if(!promoted)
    vehicle->unlink_surrounding_objects();
- if(!stow)
+ // [U6 orig] plan 109 S4b(c): L's number reused by a castle record Y: Y goes into record 0, the old skiff / raft stays on the
+ // entry centre (0x274B5(1)'s square) in the written-out block
+ bool left_swapped = original_active && stow && bridge->vehicle_left_stow(vehicle);
+ if(left_swapped)
+ {
+   old_vehicle->x = vloc.x; old_vehicle->y = vloc.y; old_vehicle->z = vloc.z;
+   obj_manager->add_obj(old_vehicle, OBJ_ADD_TOP);
+   stow = false;
+ }
+ else if(!stow)
    obj_manager->add_obj(old_vehicle, OBJ_ADD_TOP);
 
  // board the target (same steps as the normal boarding at the end of use_boat)
- vehicle->init_from_obj(target, ACTOR_CHANGE_BASE_OBJ_N);
+ vehicle->init_from_obj(src, ACTOR_CHANGE_BASE_OBJ_N);
  // [U6 orig] plan 109i-42 §224: 0x273CB puts record 0 on the centre of that moment (the castle after the resurrection,
  // roster[0]'s square after a selected member's death); the ship's parts are 0x1A62D's pick there (§223)
  {
   int vx, vy, vz;
-  if(original_active && bridge->vehicle_record0(vx, vy, vz) && (vx != target->x || vy != target->y || vz != target->z))
+  if(original_active && bridge->vehicle_record0(vx, vy, vz) && (src != target || vx != target->x || vy != target->y || vz != target->z))
     vehicle->u6_place((uint16)vx, (uint16)vy, (uint8)vz);
  }
  if(original_active && vehicle->get_obj_n() == OBJ_U6_SHIP)
    bridge->vehicle_ship_parts();
- u6_board_vehicle_stats(vehicle, target, !reset_first);
+ u6_board_vehicle_stats(vehicle, src, !reset_first);
+ if(src != target)
+   vehicle->set_hp(src->qty & 0xFF);
  vehicle->show();
- obj_manager->remove_obj_from_map(target);
- delete_obj(target);
+ if(src != target)
+ {
+   obj_manager->unlink_from_engine(src, false);       // a map or a contained record: 0x1AC65
+   delete_obj(src);
+ }
+ else
+ {
+   obj_manager->remove_obj_from_map(target);
+   delete_obj(target);
+ }
 
  if(stow)
    vehicle->inventory_add_object_nostack(old_vehicle);

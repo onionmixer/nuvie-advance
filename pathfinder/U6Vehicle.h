@@ -46,10 +46,11 @@ struct State
     std::vector<U6Combat::Act> acts;
     std::vector<U6Combat::Act> cargo; // 109g: actual direct-child spills, separately applied inside the vehicle transaction
     std::vector<std::pair<int,int> > cargo_words; // relocation can reset type 165 / refresh all temporary slime frames
+    int left_kept;                  // plan 109 S4b(c): 0x2722E:44-48's L (the old skiff / raft record kept for :65-66), -1 none
     bool want_pre;                  // plan 109 S4b(a): keep the model just before 0x1AC65(r) (the reused record's cargo check)
     std::shared_ptr<U6ObjList::Mem> pre_erase;
     State() : m(0), flags1(0), basetile(0), n(0), cx(0), cy(0), z(0), hp0(0), tile_damage(0), td_ctx(0), walk(false), rider(false),
-              switching(false), undefined(false), g(0), left(-1), want_pre(false)
+              switching(false), undefined(false), g(0), left(-1), left_kept(-1), want_pre(false)
     {
         for(int i = 0; i < 16; i++) roster[i] = 0;
         for(int i = 0; i < 0x100; i++) { base_w[i] = 0; move_flags[i] = 0; }
@@ -168,6 +169,7 @@ inline int board(State &s, int r, bool aboard = false)
         if(s.undefined) return -1;
         if(L >= 0 && (m.objw[L] & 0x3FF) != 0x19E && (m.objw[L] & 0x3FF) != 0x19F)
             L = -1;
+        s.left_kept = L;
     }
     s.cx = m.X(r); s.cy = m.Y(r);
     m.ctr_x = s.cx; m.ctr_y = s.cy;                      // 0x2737F/0x27396: the centre = the vehicle (plan 109i-41a-1b-3)

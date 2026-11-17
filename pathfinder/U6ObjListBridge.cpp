@@ -559,6 +559,14 @@ void U6ObjListBridge::bind_events()
             {
                 int r = ev.recs[k];
                 Obj *o = (r >= 0 && r < U6ObjList::N) ? rec_obj[r] : NULL;
+                // [U6 orig] plan 109 S4b(c): the old vehicle record 0x274B5(1) made in a switch has no nuvie object yet -
+                // its place in the written-out block is noted for the old skiff / raft object nuvie makes at the end
+                if(!o && gather_made && r == *gather_made)
+                {
+                    veh_left_blk = ev.blk; veh_left_k = (int)k;
+                    if(getenv("U6_OBJLIST_TRACE"))
+                        fprintf(stderr, "U6OBJLIST vehicle switch: the old vehicle record %d written out with block %d (ordinal %d)\n", r, ev.blk, (int)k);
+                }
                 objs.push_back(o);
                 if(o) obj_rec.erase(o);
                 if(r >= 0 && r < U6ObjList::N) rec_obj[r] = NULL;
@@ -6885,6 +6893,18 @@ void U6ObjListBridge::vehicle_aboard_check()
  * boarding a ship, then 0x2722E aboard: 0x274B5(1) with 0x185BE's formation, the gathering, the boarding and the old
  * skiff / raft into record 0) or the skiff exit (0x274B5(0) and 0x2722E(the skiff)); the copy draws the random numbers.
  * Returns false (stopped) when anything is not translated. */
+// plan 109 S4b(c): record r is on the model's free chain (obj_free -> nxt)
+static bool u6ol_rec_free(const U6ObjList::Mem &x, int r)
+{
+    int i = x.obj_free;
+    for(int n = 0; i >= 0 && n < U6ObjList::N; n++)
+    {
+        if(i == r) return true;
+        i = x.nxt[i];
+    }
+    return false;
+}
+
 bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draws, bool live, int target, bool prelude, int *made, int *boarded, std::string &why)
 {
     U6Vehicle::State vs;
@@ -6922,6 +6942,7 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
         {
             gr.allow_avatar = true;
             gr.keep_rec = c; gr.keep_obj = rec_obj[c]; gr.keep_w = x->objw[c]; gr.keep_x = x->X(c); gr.keep_y = x->Y(c); gr.keep_z = x->Z(c);
+            vs.want_pre = true;                          // plan 109 S4b(c): the reused target's cargo is checked on it
         }
         del = (c >= 0 && !vs.undefined) ? U6Vehicle::board(vs, target, true) : -1;
     }
@@ -6937,7 +6958,11 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
 
     *made = vs.left; *boarded = del;
     // plan 109i-40b2: blocks moving in the gathering's update are the copy's own (copy_update) or nuvie's (seq_update)
-    if(!gr.hz_why.empty())
+    // [U6 orig] plan 109 S4b(c): L's block written out by the resurrection's castle window and L left on the free chain -
+    // 0x2722E:65-66 0x1B59D(0x10, 0, L) then links a free record (diagnosed before the model's generic undefined state)
+    if(live && vs.left_kept >= 0 && veh_left_blk >= 0 && u6ol_rec_free(*x, vs.left_kept))
+        why = "vehicle: the old vehicle record went back to the free chain (0x2722E:65-66 0x1B59D on a free record: not translated)";
+    else if(!gr.hz_why.empty())
         why = "vehicle: " + gr.hz_why;
     else if(gr.damage)
         why = "vehicle: not translated: a party member walks or forms over a damaging square (0x12F9B)";
@@ -6950,7 +6975,26 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
     else if(live && gr.at != draws.size())
         why = "vehicle: the live run drew other random numbers than the copy";
     else if(gr.keep_failed)
-        why = "vehicle: the switch target's record was reused after the resurrection (0x2722E deletes another record: not translated in a switch)";
+    {
+        // [U6 orig] plan 109 S4b(c): as the walking boarding (section 225 / S4b(a)) - the castle record X that reused the
+        // target's number gives record 0 its word and count and is deleted with its spill; the target stays where it was
+        Obj *o2 = rec_obj[c];
+        if(!o2 || o2 == gr.keep_obj || o2->obj_n == OBJ_U6_SHIP)
+            why = "vehicle: the record the resurrection's window gave the switch target's number is a ship part (not translated)";
+        else if(o2->container && o2->container->start())
+        {
+            if(!vs.pre_erase) why = "vehicle: no model before the reused record's erase";
+            else vehicle_cargo_check(*vs.pre_erase, c, vs, why);
+            if(!why.empty()) why += " (the reused switch target's children)";
+        }
+        if(why.empty())
+        {
+            veh_reused = o2;
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST vehicle switch reused record %d: object type %x frame %d qty %d %s\n", c, o2->obj_n, o2->frame_n, o2->qty,
+                        o2->is_on_map() ? "on the map" : "contained");
+        }
+    }
     if(why.empty() && !live) vehicle_cargo_check(*m,del,vs,why);
     if(!why.empty())
         return false;
@@ -6972,6 +7016,7 @@ bool U6ObjListBridge::vehicle_switch(Obj *target, bool prelude, Obj **boarded)
 try
 {
     veh_obj = NULL; veh_destroyed.clear(); veh_new = -1;
+    veh_reused = NULL; veh_left_blk = -1; veh_left_k = -1; veh_left_reused = NULL;   // plan 109 S4b(c)
     if(!shadow)
         return false;
     if(cmd_on || !txns.empty())
@@ -6998,8 +7043,27 @@ try
     Obj *original_target = record_obj(del);
     if(!vehicle_sequence(m, draws, true, r, prelude, &made, &del, why))
         { stop(why); return false; }
-    veh_obj = rec_obj[del];
+    veh_obj = veh_reused ? veh_reused : rec_obj[del];
     veh_new = made;
+    if(veh_left_blk >= 0)
+    {
+        // [U6 orig] plan 109 S4b(c): L's number went to the castle record Y - 0x2722E:65-66 pulls Y (with its subtree) into
+        // record 0; the old skiff / raft stays in the written-out block
+        Obj *y = made >= 0 ? rec_obj[made] : NULL;
+        bool body = false;
+        ActorManager *am = Game::get_game()->get_actor_manager();
+        for(int a = 0; y && a < 0x100 && !body; ++a)
+        {
+            std::list<Obj *> *l = am->get_actor((uint8)a)->get_surrounding_obj_list();
+            for(std::list<Obj *>::iterator i = l ? l->begin() : std::list<Obj *>::iterator(); l && i != l->end(); ++i)
+                if(*i == y) { body = true; break; }
+        }
+        if(!y || y->obj_n == OBJ_U6_SHIP || body || y->is_readied() || (m->flags[made] & 0x18) != 0x10 || m->parent(made) != 0)
+            { stop("vehicle: the old vehicle's number went to a record not translated here (a ship part, a body, a readied object or none)"); return false; }
+        veh_left_reused = y;
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST vehicle switch: the old vehicle record %d reused by object type %x frame %d\n", made, y->obj_n, y->frame_n);
+    }
     bind_events();
     txn_begin(U6OL_VEHICLE);
     if(!vehicle_cargo_apply(veh_cargo)) { txn_end(); return false; }
@@ -8105,6 +8169,7 @@ bool U6ObjListBridge::vehicle_exit_skiff(Obj **selected)
 try
 {
     veh_obj = NULL; veh_destroyed.clear(); veh_new = -1;
+    veh_left_blk = -1; veh_left_k = -1; veh_left_reused = NULL;   // plan 109 S4b(c): only a switch uses them
     if(!shadow)
         return false;
     if(cmd_on || !txns.empty())
@@ -8146,6 +8211,19 @@ catch(const CallCancelled &cancel)
 
 /* [U6 orig] plan 107c-2: after nuvie's own switch / skiff exit: its new vehicle object takes the record 0x274B5 made
  * (on the map, or in record 0's inventory for a stowed skiff / raft) */
+/* [U6 orig] plan 109 S4b(c): 0x2722E:65-66 0x1B59D(0x10, 0, L) with L's number reused by Y - Y into record 0 (its flags'
+ * take / temporary bits kept, the model's); false when the switch has no such record */
+bool U6ObjListBridge::vehicle_left_stow(Actor *v0)
+{
+    if(!veh_left_reused || veh_new < 0)
+        return false;
+    Obj *y = veh_left_reused;
+    v0->inventory_add_object(y, NULL, false);
+    y->set_ok_to_take((m->flags[veh_new] & 1) != 0);
+    y->set_temporary((m->flags[veh_new] & 0x20) != 0);
+    return true;
+}
+
 void U6ObjListBridge::vehicle_sequence_end(Obj *made)
 {
     if(!in_txn(U6OL_VEHICLE))
@@ -8156,6 +8234,29 @@ void U6ObjListBridge::vehicle_sequence_end(Obj *made)
     char b[220];
     if(veh_destroyed.size() != 1 || veh_destroyed[0] != veh_obj)
         { snprintf(b, sizeof(b), "vehicle: nuvie destroyed %d objects (the original deletes the boarded record only)", (int)veh_destroyed.size()); stop(b); return; }
+    if(veh_left_reused)
+    {
+        // [U6 orig] plan 109 S4b(c): Y in record 0; the old vehicle object is the written-out block's record at L's ordinal
+        Obj *y = veh_left_reused; veh_left_reused = NULL;
+        Actor *v0 = Game::get_game()->get_actor_manager()->get_actor(0);
+        std::map<int, std::vector<U6ObjList::Rec8> >::const_iterator tf_it = m->tmp_files.find(veh_left_blk);
+        std::map<int, std::vector<Obj *> >::iterator bo = blk_objs.find(veh_left_blk);
+        if(veh_new < 0 || !made || rec_obj[veh_new] != y || !y->is_in_inventory() || y->get_actor_holding_obj() != v0 || m->parent(veh_new) != 0)
+            { stop("vehicle: the record that reused the old vehicle's number is not in record 0"); return; }
+        if(tf_it == m->tmp_files.end() || bo == blk_objs.end() || veh_left_k < 0 || veh_left_k >= (int)tf_it->second.size()
+           || veh_left_k >= (int)bo->second.size() || bo->second[veh_left_k] != NULL)
+            { stop("vehicle: the old vehicle's place in the written-out block is gone"); return; }
+        const uint8_t *rb = tf_it->second[veh_left_k].b;
+        int loc = rb[1] | rb[2] << 8 | rb[3] << 16, w = rb[4] | rb[5] << 8;
+        if(!made->is_on_map() || made->x != (loc & 0x3FF) || made->y != ((loc >> 10) & 0x3FF) || made->z != ((loc >> 20) & 0xF)
+           || u6_objw(made) != w || (made->qty & 0xFF) != rb[6])
+            { snprintf(b, sizeof(b), "vehicle: the old vehicle object differs from its written-out record (word %x qty %d at %d,%d,%d)", w, rb[6], loc & 0x3FF, (loc >> 10) & 0x3FF, (loc >> 20) & 0xF); stop(b); return; }
+        bo->second[veh_left_k] = made;
+        veh_left_blk = -1; veh_left_k = -1;
+        veh_new = -1;
+        vehicle_aboard_check();
+        return;
+    }
     if(veh_new < 0 || !made || rec_obj[veh_new])
         { stop("vehicle: the old vehicle object and its record do not match"); return; }
     bool stowed = (m->flags[veh_new] & 0x18) != 0;
