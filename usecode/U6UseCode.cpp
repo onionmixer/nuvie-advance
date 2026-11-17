@@ -2958,14 +2958,13 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
 
  if(obj->quality != 0)    //deed check
    {
+    // [U6 orig] plan 109 S4b(e): 0x34919:39-40 only reads the deed; nuvie's clearing of the deed / the skiff's take flag
+    // moved to the boarding's commit below, on the object really deleted (a reused record keeps the vehicle object)
     if(!u6_deed_available(party, obj->quality))
       {
        scroll->display_string("\nA deed is required.\n");
        return true;
       }
-    if(obj->obj_n == OBJ_U6_SKIFF)
-       obj->set_ok_to_take(true);
-    obj->quality = 0;
    }
 
  if(u6_vehicle_out_of_range(obj))
@@ -3001,6 +3000,13 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  Obj *src = obj;
  if(original_active && U6ObjListBridge::get()->vehicle_reused())
    src = U6ObjListBridge::get()->vehicle_reused();
+ if(src == obj && obj->quality != 0)
+   {   // [U6 orig] plan 109 S4b(e): the deleted vehicle's deed and take flag (no field of record 0 keeps them; the
+       // reused-record chain keeps the vehicle object with both, as the original)
+    if(obj->obj_n == OBJ_U6_SKIFF)
+       obj->set_ok_to_take(true);
+    obj->quality = 0;
+   }
  ship_actor->init_from_obj(src, ACTOR_CHANGE_BASE_OBJ_N);
  if(src != obj)
  {
