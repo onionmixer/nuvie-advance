@@ -4905,6 +4905,10 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(ca) ConverseInterpret::u6_op_worktype(ca, (uint32)luaL_checkinteger(L,3));
         lua_pushboolean(L, ca != NULL); return 1;
     }
+    else if(!strcmp(op,"model-pos")) { // plan 109 S15b-2d-2 (test only, read-only): record r's X, Y, Z in the model
+        int r=luaL_checkinteger(L,2); U6ObjListBridge *br=U6ObjListBridge::get();
+        if(!br->active() || r<0 || r>=U6ObjList::N) return 0;
+        const U6ObjList::Mem &mm=br->model(); lua_pushinteger(L,mm.X(r)); lua_pushinteger(L,mm.Y(r)); lua_pushinteger(L,mm.Z(r)); return 3; }
     else if(!strcmp(op,"actor-model")) { // plan 109 S8a (test only, read-only): nuvie status, model status, model word, nuvie word, saved word
         int a = luaL_checkinteger(L,2);
         Actor *ca = Game::get_game()->get_actor_manager()->get_actor((uint8)a);

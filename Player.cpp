@@ -325,6 +325,9 @@ void Player::u6_restore_selector(int S, const char *why)
         mw->u6_effect_centre(cx, cy);
         mw->u6_centre_override(true, cx, cy);
         Actor *t = g->get_actor_manager()->get_actor(party->u6_raw_roster()[S]);
+        // [U6 orig] plan 109 S15b-2d-2: T = record 0 - nuvie's actor 0 is the model's record 0 (a leave / load emptied it)
+        if(t && t->get_actor_num() == 0 && U6ObjListBridge::get()->active() && !U6ObjListBridge::get()->alias_record0_project(t))
+            t = NULL;
         if(t) u6_set_alias(t);
         if(getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST %s: the runtime alias (2C54 %d == count, T %d)\n", why, S, party->u6_raw_roster()[S]);
@@ -567,6 +570,10 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
     uint16 x, y;
     uint8 z;
     actor->get_location(&x, &y, &z);
+	// [U6 orig] plan 109 S15b-2d-2: the alias's record 0 steps on the level 2C5A (0x2787E), not its own (parked 0xE)
+	const bool u6_alias_t0 = game_type == NUVIE_GAME_U6 && u6_alias && actor->id_n == 0 && U6ObjListBridge::get()->active();
+	if(u6_alias_t0)
+		z = (uint8)U6ObjListBridge::get()->model().level;
 	uint16 movement_level = game_type == NUVIE_GAME_U6 ? U6ObjListBridge::get()->movement_level(actor, z) : z;
 
 	if(game_type == NUVIE_GAME_U6)
@@ -737,7 +744,7 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
             try_open_door(x + rel_x, y + rel_y, z);
           if(!passable || !u6_original_cost) {
             Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_BLOCKED);
-            if(actor->id_n == 0) //vehicle actor.
+            if(actor->id_n == 0 && !u6_alias_t0) //vehicle actor (plan 109 S15b-2d-2: not the alias's record 0)
               actor->set_moves_left(0); //zero movement points here so U6 can change wind direction by advancing game time.
           }
         }

@@ -1772,6 +1772,23 @@ void U6ObjListBridge::door_flush()
     door_apply(a, 0);
 }
 
+/* [U6 orig] plan 109 S15b-2d-2: the on-foot alias with T = record 0 - the original moves record 0 itself (0x2787E on
+ * roster[2C54]): nuvie's actor 0 takes the model's record 0 (square, level, word / frame; hidden, no map insertion -
+ * after a voyage 0x274B5 parked it as 0x58 at (X & 0xFF, Y & 0xFF, 0xE); the start save's 0x1A0 at 0,0,0) */
+bool U6ObjListBridge::alias_record0_project(Actor *a0)
+{
+    if(!shadow || !a0 || a0->get_actor_num() != 0)
+        return false;
+    if(m->flags[0] & 0x18)
+        { stop("alias T = 0: record 0 is not on the map (not translated)"); return false; }
+    a0->u6_place((uint16)m->X(0), (uint16)m->Y(0), (uint8)m->Z(0));
+    a0->set_obj_n(m->objw[0] & 0x3FF);
+    a0->set_frame_n(m->objw[0] >> 10);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST alias T = 0: actor 0 takes record 0 (word %x at %d,%d,%d)\n", m->objw[0], m->X(0), m->Y(0), m->Z(0));
+    return true;
+}
+
 void U6ObjListBridge::actor_moved(Actor *a, bool door_step, bool player_commit)
 {
     door_done = false;
@@ -1794,11 +1811,14 @@ void U6ObjListBridge::actor_moved(Actor *a, bool door_step, bool player_commit)
     }
     if(veh_leave && (m->flags[id] & 0x18) == 0 && m->X(id) == a->get_x() && m->Y(id) == a->get_y() && m->Z(id) == a->get_z())
         return;                                          // leaving: 0x185BE's first loop already put it there
-    if((id == 0 && !vehicle_aboard_model()) || a->get_obj_n() == 0)
+    // [U6 orig] plan 109 S15b-2d-2: the alias's step of record 0 (0x2787E's 0x1B26F onto 2C5A, from the parked level 0xE)
+    Player *pl0 = Game::get_game()->get_player();
+    const bool alias_t0 = id == 0 && player_commit && pl0->u6_alias && pl0->get_actor() == a;
+    if(!alias_t0 && ((id == 0 && !vehicle_aboard_model()) || a->get_obj_n() == 0))
         { stop("vehicle actor / actor without a type moved"); return; }
     // [U6 orig] plan 107d: aboard, the vehicle only steps (0x2787E); a jump outside a translated operation is a
     // teleport the original does as 0x18668 (the roster out of record 0) - a fallback to Player::move's stop
-    if(id == 0 && txns.empty() && !cmd_on)
+    if(id == 0 && !alias_t0 && txns.empty() && !cmd_on)
     {
         int z = a->get_z(), mk = z == 0 ? 0x3FF : 0xFF, n = mk + 1;
         int dx = (a->get_x() - m->X(0)) & mk, dy = (a->get_y() - m->Y(0)) & mk;
