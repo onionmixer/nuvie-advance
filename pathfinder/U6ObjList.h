@@ -834,13 +834,10 @@ public:
         {
             const int kind = alloc_kind(obj_free, NULL);
             alloc_log.push_back(-1); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
-            // plan 109 F4c-2a / 2d: a cut actor record (once) or a cut object record without children is handed out as
-            // the original does (below); a cut object with children (F4d: they go under the new object) is not yet
-            bool cut_children = false;
-            if(kind == 5 && obj_free >= 0x100)
-                for(int c = 0; c < N && !cut_children; c++)
-                    if(c != obj_free && (flags[c] & 0x18) != 0 && parent(c) == obj_free) cut_children = true;
-            if(kind == 2 || kind == 3 || (kind == 5 && ((obj_free < 0x100 && f4c_taken >= 0) || cut_children))) free_collide++;
+            // plan 109 F4c-2a / 2d / F4d: a cut actor record (once) or a cut object record is handed out as the original does
+            // (below) - a cut object's children keep its number as their parent but stay cut (the new object's walk
+            // follows its new next, not them)
+            if(kind == 2 || kind == 3 || (kind == 5 && obj_free < 0x100 && f4c_taken >= 0)) free_collide++;
             if(kind == 4) { free_end++; uninit++; return -1; }
         }
         int i = obj_free, i4 = head_tent(1, y, x);

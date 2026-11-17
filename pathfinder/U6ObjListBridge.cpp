@@ -2774,6 +2774,17 @@ void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, i
         if(old)
         {
             txn_begin(U6OL_CLEANUP);
+            // [U6 orig] plan 109 F4d: the old object's children (records whose parent is r) stay cut in the original - they
+            // leave the old object for the holder, still bound (delete_obj would take them with it)
+            std::vector<Obj *> kids;
+            for(U6Link *k = old->container ? old->container->start() : NULL; k; k = k->next) kids.push_back((Obj *)k->data);
+            for(size_t q = 0; q < kids.size(); q++)
+            {
+                old->container->remove(kids[q]);
+                f4a_holder->container->add(kids[q]);
+                kids[q]->set_in_container(f4a_holder);
+                f4a_parked.insert(kids[q]);
+            }
             Game::get_game()->get_obj_manager()->unlink_from_engine(old, false);
             f4a_parked.erase(old); f4a_hide.erase(old); f4a_skip_seen.erase(old);
             delete_obj(old);
