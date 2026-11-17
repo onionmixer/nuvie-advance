@@ -2969,6 +2969,13 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
 
  if(u6_vehicle_out_of_range(obj))
     return true;
+ // [U6 orig] plan 109 S15b-2 #12b: in the on-foot selector alias (2C54 == 8E50, the party on the map) 0x2722E runs
+ // 0x274B5(1) on roster[count] (T: a member or record 0) before the boarding - not translated yet (b1/b2)
+ if(original_active && player->u6_alias)
+   {
+    U6ObjListBridge::get()->vehicle_untranslated("Use of a vehicle in the on-foot selector alias (0x274B5(1) on roster[count])");
+    return true;
+   }
 
  // walk to vehicle if necessary
  // [U6 orig] plan 107c: with the shadow list as the original's 0x2722E - the riders get off first (0x183B2's first
@@ -3585,6 +3592,12 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
 
   if(u6_vehicle_out_of_range(obj))
     return true;
+  // [U6 orig] plan 109 S15b-2 #12b: the on-foot selector alias - 0x274B5(1) on roster[count] first (not translated yet)
+  if(U6ObjListBridge::get()->active() && player->u6_alias)
+    {
+     U6ObjListBridge::get()->vehicle_untranslated("Use of a vehicle in the on-foot selector alias (0x274B5(1) on roster[count])");
+     return true;
+    }
  // walk to vehicle if necessary
  // [U6 orig] plan 107c: with the shadow list as the original's 0x2722E - the riders get off first (0x183B2's first
  // loop, 0x34C80) and the gathering walks the party there at once on the model (U6Gather.h), no timed walk
