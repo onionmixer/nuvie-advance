@@ -16,6 +16,7 @@
  *   leave(1): a record of the vehicle's type with quantity = its HP byte, flags 1, at ds:2C5A / 2C58 / 2C56 (0x1A867),
  *   flags &= 0xDF, word = record 0's; record 0 becomes gold and goes to level 0xE; 0x185BE's first loop puts every roster
  *   actor on the square (ds:06E6 = 0). The formation that follows is the engine's (Party::u6_formation_after_teleport). */
+#include <memory>
 #include <vector>
 #include <utility>
 #include "U6ObjList.h"
@@ -45,8 +46,10 @@ struct State
     std::vector<U6Combat::Act> acts;
     std::vector<U6Combat::Act> cargo; // 109g: actual direct-child spills, separately applied inside the vehicle transaction
     std::vector<std::pair<int,int> > cargo_words; // relocation can reset type 165 / refresh all temporary slime frames
+    bool want_pre;                  // plan 109 S4b(a): keep the model just before 0x1AC65(r) (the reused record's cargo check)
+    std::shared_ptr<U6ObjList::Mem> pre_erase;
     State() : m(0), flags1(0), basetile(0), n(0), cx(0), cy(0), z(0), hp0(0), tile_damage(0), td_ctx(0), walk(false), rider(false),
-              switching(false), undefined(false), g(0), left(-1)
+              switching(false), undefined(false), g(0), left(-1), want_pre(false)
     {
         for(int i = 0; i < 16; i++) roster[i] = 0;
         for(int i = 0; i < 0x100; i++) { base_w[i] = 0; move_flags[i] = 0; }
@@ -201,6 +204,7 @@ inline int board(State &s, int r, bool aboard = false)
     m.astat[0] = (m.astat[0] & 0x9F) | 0xC0;
     m.objw[r] = 0x58;
     uint16_t words[U6ObjList::N]; memcpy(words,m.objw,sizeof(words));
+    if(s.want_pre) s.pre_erase.reset(new U6ObjList::Mem(m));
     size_t a0 = s.acts.size();
     if(!U6ObjectDamage::erase(m,r,s.acts)) s.undefined = true;
     for(size_t i = a0; i < s.acts.size(); ++i)
@@ -208,6 +212,8 @@ inline int board(State &s, int r, bool aboard = false)
         {
             U6Combat::Act a = s.acts[i]; a.w = m.objw[a.r]; s.cargo.push_back(a);
         }
+        else if(s.acts[i].kind == U6ObjectDamage::ACT_PARENT)
+            s.cargo.push_back(s.acts[i]);   // [U6 orig] plan 109 S4b(a): r contained - 0x1B59D(flags[r] & 0x18, r's parent, child); a.w the flags
     for(int i = 0; i < U6ObjList::N; ++i)
         if(i != r && words[i] != m.objw[i]) s.cargo_words.push_back(std::make_pair(i,m.objw[i]));
     for(int i = 0; i < s.n; i++)

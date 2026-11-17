@@ -6569,10 +6569,39 @@ bool U6ObjListBridge::vehicle_cargo_check(U6ObjList::Mem &before, int source, co
 bool U6ObjListBridge::vehicle_cargo_apply(const U6Vehicle::State &out)
 {
     ObjManager *om = Game::get_game()->get_obj_manager();
+    // plan 109 S4b(a): every spill checked before any move (a contained reused record spills into its parent)
+    for(size_t i = 0; i < out.cargo.size(); ++i)
+    {
+        const U6Combat::Act &a = out.cargo[i];
+        if(!record_obj(a.r))
+            { stop("vehicle: actual cargo lost its object"); return false; }
+        if(a.kind == U6ObjectDamage::ACT_PARENT)
+        {
+            int state = a.w & 0x18;
+            if(state == 0x18)
+                { stop("vehicle: the reused record was readied - its children's readied spill (0x1B59D 0x18) not translated"); return false; }
+            if(state == 8 ? !record_obj(a.y) : !(state == 0x10 && a.y >= 0 && a.y < 0x100))
+                { stop("vehicle: the reused record's spill destination has no object"); return false; }
+        }
+        else if(a.kind != U6Combat::ACT_RELOC)
+            { stop("vehicle: unexpected cargo act"); return false; }
+    }
     for(size_t i = 0; i < out.cargo.size(); ++i)
     {
         const U6Combat::Act &a = out.cargo[i];
         Obj *o = record_obj(a.r);
+        if(a.kind == U6ObjectDamage::ACT_PARENT)
+        {
+            // [U6 orig] 0x1AC65:29-40 / 0x1B59D: each direct child goes to the head of r's parent's children (A, B -> B, A),
+            // as moveto_container / inventory_add_object without stacking (the attack_apply ACT_PARENT translation)
+            if((a.w & 0x18) == 8)
+                om->moveto_container(o, record_obj(a.y), false);
+            else
+                Game::get_game()->get_actor_manager()->get_actor((uint8)a.y)->inventory_add_object(o, NULL, false);
+            o->set_ok_to_take((a.w & 1) != 0);
+            o->set_temporary((a.w & 0x20) != 0);
+            continue;
+        }
         if(!o || !om->moveto_map(o,MapCoord(a.x,a.y,a.z)))
             { stop("vehicle: actual cargo relocation failed"); return false; }
     }
@@ -6722,6 +6751,7 @@ try
     {
         lg.allow_avatar = true;
         lg.keep_rec = r; lg.keep_obj = vehicle; lg.keep_w = m->objw[r]; lg.keep_x = m->X(r); lg.keep_y = m->Y(r); lg.keep_z = m->Z(r);
+        s.want_pre = true;                               // plan 109 S4b(a): the reused record's cargo is checked on it
     }
     GatherScope scope(this, m, true);
     m->move_flags = s.move_flags; m->tile_damage = GatherRun::tile_damage; m->tile_damage_ctx = &lg; m->dat06e6 = 1;
@@ -6737,9 +6767,19 @@ try
         // record reused r: 0x2722E's objw[0] = objw[r], 66E4[0] = its count byte, then 0x1AC65(r) deletes that record. The
         // vehicle object stays where it was (its record in the written-out block). Children of r (0x1AC65's spill) or a
         // reused ship part are not translated
+        // [U6 orig] plan 109 S4b(a): children of r are 0x1AC65's spill (U6Vehicle::board's cargo: RELOC onto r's square, or
+        // PARENT into r's parent), checked on the model just before the erase as the plain vehicle's cargo is
         Obj *o2 = rec_obj[r];
-        if(!o2 || o2 == vehicle || o2->obj_n == OBJ_U6_SHIP || (o2->container && o2->container->start()))
-            { hz_restore(); stop("vehicle: the record the resurrection's window gave the vehicle's number is a ship part or holds others (not translated)"); return false; }
+        if(!o2 || o2 == vehicle || o2->obj_n == OBJ_U6_SHIP)
+            { hz_restore(); stop("vehicle: the record the resurrection's window gave the vehicle's number is a ship part (not translated)"); return false; }
+        if(o2->container && o2->container->start())
+        {
+            std::string cwhy;
+            if(!s.pre_erase) cwhy = "vehicle: no model before the reused record's erase";
+            else vehicle_cargo_check(*s.pre_erase, r, s, cwhy);
+            if(!cwhy.empty())
+                { hz_restore(); stop(cwhy + " (the reused record's children)"); return false; }
+        }
         veh_reused = o2;
         if(getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST vehicle reused record %d: object type %x frame %d qty %d %s\n", r, o2->obj_n, o2->frame_n, o2->qty,
