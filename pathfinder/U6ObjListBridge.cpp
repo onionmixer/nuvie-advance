@@ -581,6 +581,26 @@ void U6ObjListBridge::bind_events()
                     snprintf(bb, sizeof(bb), "block load: record without an object (block %d ordinal %d of %d, %d objects, record %d)", ev.blk, (int)k, (int)ev.recs.size(), (int)objs.size(), r);
                     stop(bb); continue;
                 }
+                if(rec_obj[r] && f4a_parked.count(rec_obj[r]) && objs[k] != rec_obj[r])
+                {
+                    // [U6 orig] plan 109 F4a-1d: the block read took a cut object record (held since the cut) - its old
+                    // object is gone in the original: the block's object first, then the held one deleted (its children
+                    // stay held: they keep its number as their parent, cut)
+                    Obj *old = rec_obj[r];
+                    bind(r, objs[k]);
+                    txn_begin(U6OL_CLEANUP);
+                    std::vector<Obj *> kids;
+                    for(U6Link *kl = old->container ? old->container->start() : NULL; kl; kl = kl->next) kids.push_back((Obj *)kl->data);
+                    for(size_t q = 0; q < kids.size(); q++)
+                        { old->container->remove(kids[q]); f4a_holder->container->add(kids[q]); kids[q]->set_in_container(f4a_holder); f4a_parked.insert(kids[q]); }
+                    Game::get_game()->get_obj_manager()->unlink_from_engine(old, false);
+                    f4a_parked.erase(old); f4a_hide.erase(old); f4a_skip_seen.erase(old);
+                    delete_obj(old);
+                    txn_end();
+                    if(getenv("U6_OBJLIST_TRACE"))
+                        fprintf(stderr, "U6OBJLIST free L: block %d ordinal %d took cut object record %d; its old object deleted\n", ev.blk, (int)k, r);
+                    continue;
+                }
                 rec_obj[r] = objs[k];
                 if(objs[k]) obj_rec[objs[k]] = r;
                 // plan 109 S7e 3b: a parked object (S7e) keeps its parking under its new record number
@@ -1345,13 +1365,8 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         // [U6 orig] plan 109 F4a-1c: 18146 rebuilds the cache heads from nxt[0x100] (1C38C:11-26) - the cut map records
         // are then reachable by no cell query, pred or area walk; a window change in the same update writes blocks out
         // (1BD48 from nxt[0x100] leaves them out) and reads (the free chain hands out the cut records): not translated
-        std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
-        const size_t e0 = t->events.size();
-        t->window(*this, z, y, x);
-        bool blocks = false;
-        for(size_t e = e0; e < t->events.size(); e++) if(t->events[e].kind == 'U' || t->events[e].kind == 'L') blocks = true;
-        if(blocks)
-            { stop("free L: a window change with records cut out (the write-out leaves them out, the reads take them: not translated)"); return; }
+        if(!f4a_window_prepare(z, y, x))
+            return;
         // 331E9 keeps an armed keg's record number (04F6) and 333BB reads it or its on-map ancestor directly
         for(int r = 0x100; r < U6ObjList::N; r++)
             if(m->dropped[r] && (m->objw[r] & 0x3FF) == OBJ_U6_POWDER_KEG && (m->objw[r] >> 10) != 0)
@@ -2867,6 +2882,44 @@ void U6ObjListBridge::f4c_take_actor(Obj *o, int r, int z, int y, int x, int w)
     f4c_actor = r;
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST free L: the create took party member record %d as the object (word %x at %d,%d,%d); its items held:%s\n", r, w, x, y, z, inv.c_str());
+}
+
+/* [U6 orig] plan 109 F4a-1d: a window change with records cut out - 1BD48's write-out walks from nxt[0x100] and leaves
+ * them out; the reads (0x1C098) take what the free chain hands out. Preflight on a copy: a read of a cut actor record
+ * (F4c-1), L, a live record or the chain's end stops; else every cut map object is parked before nuvie's own unload
+ * (its cleanup would delete them while their records stay) */
+bool U6ObjListBridge::f4a_window_prepare(int z, int y, int x)
+{
+    if(!shadow || !f4a_active)
+        return true;
+    std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
+    const size_t e0 = t->events.size(), a0 = t->alloc_log.size();
+    t->window(*this, z, y, x);
+    bool blocks = false;
+    for(size_t e = e0; e < t->events.size(); e++) if(t->events[e].kind == 'U' || t->events[e].kind == 'L') blocks = true;
+    if(!blocks)
+        return true;
+    // the reads run on through the cut records into L and the live list: 0x1C098's merge (or 0x1BFE7 on the cycle it
+    // left) never ends - the live update hangs there as the original (leader_update's u6_hang); nothing to translate
+    const bool hangs = t->merge_hang || t->inv_hang;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST free L: window change with records cut out - the copy's reads %s\n", hangs ? "end in the merge's hang" : "complete");
+    for(size_t i = a0; !hangs && i + 2 < t->alloc_log.size(); i += 3)
+    {
+        const int r = t->alloc_log[i + 1], kind = t->alloc_log[i + 2];
+        if(kind == 1 || kind == 2 || kind == 3 || kind == 4 || (kind == 5 && r < 0x100))
+        {
+            char b[200];
+            snprintf(b, sizeof(b), "free L: a window change's read takes record %d (%s: not translated)", r,
+                     kind == 1 ? "L" : kind == 2 ? "a live actor" : kind == 3 ? "a live object" : kind == 4 ? "the chain's end" : "a cut actor, F4c-1");
+            stop(b); return false;
+        }
+    }
+    for(int r = 0x100; r < U6ObjList::N; r++)
+        if(m->dropped[r] && (m->objw[r] & 0x3FF) == OBJ_U6_POWDER_KEG && (m->objw[r] >> 10) != 0)
+            { stop("free L: an armed keg among the records cut out (331E9 / 333BB by record number: not translated)"); return false; }
+    f4a_park();
+    return shadow;
 }
 
 /* plan 109 F4a-1c: after 18146's rebuild nothing reaches the cut map records - their nuvie objects leave the map (kept

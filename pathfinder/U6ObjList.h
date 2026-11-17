@@ -460,7 +460,9 @@ public:
                 // plan 109 F4a/F4c stage 1: what this ordinal receives; F4e: the chain's end with records counted
                 const int kind = alloc_kind(obj_free, &live);
                 alloc_log.push_back(k); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
-                if(kind == 1 || kind == 2 || kind == 3 || kind == 5) free_collide++;   // plan 109 free L F4-0 (5: F4a-1a)
+                // plan 109 F4a-1d: a cut object record (kind 5, >= 0x100) is read into as the original does
+                if(kind == 1 || kind == 2 || kind == 3 || (kind == 5 && obj_free < 0x100)) free_collide++;
+                if(kind == 5 && obj_free >= 0x100) dropped[obj_free] = 0;
             }
             if(obj_free < 0 || obj_free >= N)
             {

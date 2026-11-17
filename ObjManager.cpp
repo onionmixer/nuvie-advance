@@ -2033,6 +2033,9 @@ void ObjManager::u6_mark_tree(iAVLTree *t, bool unloaded)
 
 void ObjManager::u6_window_step(uint16 z, uint16 y, uint16 x)
 {
+ // [U6 orig] plan 109 F4a-1d: records cut out of the main list - their map objects are parked before this cleanup
+ if(U6ObjListBridge::get()->active() && U6ObjListBridge::get()->f4a_active)
+   U6ObjListBridge::get()->f4a_window_prepare(z, y, x);
  bool clean = false;
  int local_e = 0;
  if(u6_window_first) // a real load only; word FFFF is also represented as -1
