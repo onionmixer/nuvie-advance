@@ -363,6 +363,10 @@ void Player::get_location(uint16 *ret_x, uint16 *ret_y, uint8 *ret_level)
 
 uint8 Player::get_location_level()
 {
+ // [U6 orig] plan 109 S15b-2d: ds:2C5A - in the alias with T = record 0, record 0 is parked on 0xE (0x274B5) while the
+ // level stays the party's (the sky ribbon 0x1F4xx and the wind 0x132A6 read 2C5A)
+ if(game_type == NUVIE_GAME_U6 && u6_alias && actor->id_n == 0 && U6ObjListBridge::get()->active())
+   return (uint8)U6ObjListBridge::get()->model().level;
  return actor->z;
 }
 

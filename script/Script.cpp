@@ -4922,6 +4922,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,d); lua_pushinteger(L,t->free_collide); lua_pushinteger(L,t->merge_hang);
         char kb[96]; snprintf(kb,sizeof(kb),"free %d L %d actor %d object %d end %d first %d:%d",kinds[0],kinds[1],kinds[2],kinds[3],kinds[4],first_rec,first_kind);
         lua_pushstring(L,kb); return 4; }
+    else if(!strcmp(op,"player-level")) { // plan 109 S15b-2d (test only): Player::get_location_level and the actor's z
+        lua_pushinteger(L, g->get_player()->get_location_level()); lua_pushinteger(L, g->get_player()->get_actor()->get_z()); return 2; }
     else if(!strcmp(op,"stale-count")) { // plan 109 S7e restore (test only): object records outside the main list with a
         // nonzero word (0x1CFDD keeps the payload of records a reload does not reach) and the first of them
         U6ObjListBridge *br=U6ObjListBridge::get();

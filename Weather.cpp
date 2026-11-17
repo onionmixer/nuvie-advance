@@ -256,7 +256,7 @@ void Weather::u6_wind_turn(int force)
 	static const sint8 to_orig[9] = { 0, 2, 4, 6, 1, 3, 5, 7, -1 };   // NUVIE_DIR_N, E, S, W, NE, SE, SW, NW, NONE
 	static const uint8 from_orig[8] = { NUVIE_DIR_N, NUVIE_DIR_NE, NUVIE_DIR_E, NUVIE_DIR_SE,
 	                                    NUVIE_DIR_S, NUVIE_DIR_SW, NUVIE_DIR_W, NUVIE_DIR_NW };
-	sint16 z = Game::get_game()->get_player()->get_actor()->get_z();   // ds:2C5A
+	sint16 z = Game::get_game()->get_player()->get_location_level();   // ds:2C5A (plan 109: the parked alias record 0 too)
 	sint8 w = wind_dir < 9 ? to_orig[wind_dir] : -1, old = w;
 	if(z > 0 && z < 5 && w >= 0)
 	{
