@@ -4916,7 +4916,25 @@ static int nscript_u6_selftest_effects(lua_State *L)
         for(int k=0;k<d+5;k++) { int x=300+(k%40), y=360+k/40; int loc=x|y<<10; U6ObjList::Rec8 &r=recs[k];
             r.b[0]=0; r.b[1]=loc&0xFF; r.b[2]=(loc>>8)&0xFF; r.b[3]=(loc>>16)&0xFF; r.b[4]=0x58; r.b[5]=0; r.b[6]=1; r.b[7]=0; }
         t->load_merge(recs);
-        lua_pushinteger(L,d); lua_pushinteger(L,t->free_collide); lua_pushinteger(L,t->merge_hang); return 3; }
+        // plan 109 F4a/F4c stage 1: the kinds handed out (0 free, 1 L, 2 actor, 3 object, 4 end) and the first non-free
+        int kinds[5]={0,0,0,0,0}, first_rec=-1, first_kind=-1;
+        for(size_t q=0;q+2<t->alloc_log.size();q+=3) { int kk=t->alloc_log[q+2]; if(kk>=0&&kk<5) kinds[kk]++; if(kk!=0&&first_kind<0) { first_kind=kk; first_rec=t->alloc_log[q+1]; } }
+        lua_pushinteger(L,d); lua_pushinteger(L,t->free_collide); lua_pushinteger(L,t->merge_hang);
+        char kb[96]; snprintf(kb,sizeof(kb),"free %d L %d actor %d object %d end %d first %d:%d",kinds[0],kinds[1],kinds[2],kinds[3],kinds[4],first_rec,first_kind);
+        lua_pushstring(L,kb); return 4; }
+    else if(!strcmp(op,"freel-end")) { // plan 109 F4e (test only, a copy): the free chain ending at L with records counted
+        U6ObjListBridge *br=U6ObjListBridge::get();
+        if(!br->active() || br->model().free_link < 0) return 0;
+        std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(br->model()));
+        const int Lr=t->free_link; t->obj_free=Lr; t->nxt[Lr]=-1; t->obj_free_n=2;
+        std::vector<U6ObjList::Rec8> recs(2);
+        for(int k=0;k<2;k++) { int loc=(300+k)|(360<<10); U6ObjList::Rec8 &r=recs[k];
+            r.b[0]=0; r.b[1]=loc&0xFF; r.b[2]=(loc>>8)&0xFF; r.b[3]=(loc>>16)&0xFF; r.b[4]=0x58; r.b[5]=0; r.b[6]=1; r.b[7]=0; }
+        t->load_merge(recs);
+        std::string sq; char e[24];
+        for(size_t q=0;q+2<t->alloc_log.size();q+=3) { snprintf(e,sizeof(e),"%s%d:%d",sq.empty()?"":",",t->alloc_log[q+1],t->alloc_log[q+2]); sq+=e; }
+        lua_pushstring(L,sq.c_str()); lua_pushinteger(L,t->free_end); lua_pushinteger(L,t->uninit);
+        lua_pushinteger(L,br->model().free_end); return 4; }
     else if(!strcmp(op,"model-pos")) { // plan 109 S15b-2d-2 (test only, read-only): record r's X, Y, Z in the model
         int r=luaL_checkinteger(L,2); U6ObjListBridge *br=U6ObjListBridge::get();
         if(!br->active() || r<0 || r>=U6ObjList::N) return 0;

@@ -100,6 +100,10 @@ public:
     int free_link;                   // plan 109 free L: a free record 0x1B59D linked into record 0 (the free chain runs there), -1 none
     int free_collide;                // plan 109 free L: an allocation reached that record (not translated past it)
     int merge_hang;                  // plan 109 free L F4-2: 0x1C2AF's merge never ends (a list cycle through the junction)
+    std::vector<int> alloc_log;      // plan 109 F4a/F4c stage 1: (ordinal or -1 for a create, record, kind) past the junction:
+                                     // kind 0 free, 1 L, 2 a live actor record, 3 a live object record (F4d), 4 the chain's end (-1)
+    int free_end;                    // plan 109 F4e: the free chain ended with free records counted (the original writes DS words
+                                     // the model does not hold) - refused
     uint16_t qty_neg;                // ds:4EE2 = qty[-1] (plan 109i-40d2d: drawbridge / shovel write its high byte 4EE3)
     int bbc8, bbca;                  // cache origin
     int actor_free, actor_free_n, obj_free, obj_free_n;
@@ -165,7 +169,7 @@ public:
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
             memset(objw, 0, sizeof(objw)); memset(qty, 0, sizeof(qty)); for(int i = 0; i < 1600; i++) cache[i] = -1;
-            bdd8 = 0; free_link = -1; free_collide = 0; merge_hang = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
+            bdd8 = 0; free_link = -1; free_collide = 0; merge_hang = 0; free_end = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1; walk_window = false; last_pred = -2; walk_b3_used = -1;
@@ -440,7 +444,21 @@ public:
                 count = k;
                 break;
             }
-            if(free_link >= 0 && obj_free >= 0 && obj_free < N && live[obj_free]) free_collide++;   // plan 109 free L F4-0
+            if(free_link >= 0)
+            {
+                // plan 109 F4a/F4c stage 1: what this ordinal receives; F4e: the chain's end with records counted
+                const int kind = alloc_kind(obj_free, &live);
+                alloc_log.push_back(k); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
+                if(kind == 1 || kind == 2 || kind == 3) free_collide++;   // plan 109 free L F4-0
+            }
+            if(obj_free < 0 || obj_free >= N)
+            {
+                free_end++; uninit++;                    // the original's next[-1] / payload writes land in DS words not modelled
+                table[k] = -1; put_table(k, -1);
+                if(k != 0) nxt[table[k - 1]] = -1;
+                count = k;
+                break;
+            }
             table[k] = obj_free; put_table(k, obj_free);
             obj_free_n--;
             obj_free = nxt[obj_free];
@@ -498,7 +516,9 @@ public:
                     if(b3) break;
                 }
                 i6 = i4;
-                if(nxt[i5] < 0) { nxt[i5] = i4; i5 = -1; }
+                // plan 109 F4e: i5 == -1 here (i5 = i2 at the end of a run) reads next[-1] = ds:BDD8 as the original
+                if(i5 == -1) { if(bdd8 < 0) { bdd8 = i4; i5 = -1; } }
+                else if(nxt[i5] < 0) { nxt[i5] = i4; i5 = -1; }
             }
         }
     }
@@ -737,6 +757,15 @@ public:
             flags[s] |= 1;
     }
 
+    // plan 109 F4a/F4c stage 1: the kind of the record the allocator hands out past the junction (before it is overwritten)
+    int alloc_kind(int r, const std::vector<char> *live) const
+    {
+        if(r < 0 || r >= N) return 4;
+        if(r == free_link) return 1;
+        bool lv = live ? (*live)[r] != 0 : reachable(r);
+        if(lv) return r < 0x100 ? 2 : 3;
+        return 0;
+    }
     // plan 109 free L F4-0: r is reachable from the main list's head (a live record, actors included) - the allocator
     // 0x197A3 checks only the free count, so after the junction it hands out live records
     bool reachable(int r) const
@@ -774,7 +803,13 @@ public:
     {
         int m = (z == 0) ? 0x3FF : 0xFF; x &= m; y &= m;
         if(obj_free_n < 1) return -1;
-        if(free_link >= 0 && reachable(obj_free)) free_collide++;   // plan 109 free L F4-0
+        if(free_link >= 0)
+        {
+            const int kind = alloc_kind(obj_free, NULL);
+            alloc_log.push_back(-1); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
+            if(kind == 1 || kind == 2 || kind == 3) free_collide++;   // plan 109 free L F4-0
+            if(kind == 4) { free_end++; uninit++; return -1; }
+        }
         int i = obj_free, i4 = head_tent(1, y, x);
         obj_free = nxt[obj_free]; obj_free_n--;
         flags[i] = fl | 0x20; set_map_pos(i, z, y, x); objw[i] = ow; qty[i] = q;
@@ -786,7 +821,13 @@ public:
     int create_in(int par, int q, int fl, int ow)
     {
         if(obj_free_n < 1) return -1;
-        if(free_link >= 0 && reachable(obj_free)) free_collide++;   // plan 109 free L F4-0
+        if(free_link >= 0)
+        {
+            const int kind = alloc_kind(obj_free, NULL);
+            alloc_log.push_back(-1); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
+            if(kind == 1 || kind == 2 || kind == 3) free_collide++;   // plan 109 free L F4-0
+            if(kind == 4) { free_end++; uninit++; return -1; }
+        }
         int i = obj_free;
         obj_free = nxt[obj_free]; obj_free_n--;
         flags[i] = (ow == 0x18C) ? fl : (fl | 0x20);

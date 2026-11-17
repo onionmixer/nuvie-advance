@@ -1327,6 +1327,12 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         fprintf(stderr, "U6OBJLIST window reader: record %d ordinal %d at %04x -> %d (%s)\n", m->reader_log[i], m->reader_log[i + 1],
                 m->reader_log[i + 2], m->reader_log[i + 3], m->reader_log[i + 4] == 0 ? "parent" : m->reader_log[i + 4] == 1 ? "unknown" : "outside the records");
     m->writer_log.clear();
+    // plan 109 F4a/F4c stage 1: the records the allocator handed out past the free-L junction (non-free kinds traced)
+    for(size_t i = 0; i + 2 < m->alloc_log.size() && getenv("U6_OBJLIST_TRACE"); i += 3)
+        if(m->alloc_log[i + 2] != 0)
+            fprintf(stderr, "U6OBJLIST junction allocation: ordinal %d record %d (%s)\n", m->alloc_log[i], m->alloc_log[i + 1],
+                    m->alloc_log[i + 2] == 1 ? "L" : m->alloc_log[i + 2] == 2 ? "a live actor record" : m->alloc_log[i + 2] == 3 ? "a live object record" : "the free chain's end");
+    m->alloc_log.clear();
     if(m->writer_hang)
         u6_hang("window");   // [U6 orig] plan 109i-42 §276: a block written out on the walk - 0x1BB34 never ends
     if(m->merge_hang)
