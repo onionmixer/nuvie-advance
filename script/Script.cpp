@@ -4922,6 +4922,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,d); lua_pushinteger(L,t->free_collide); lua_pushinteger(L,t->merge_hang);
         char kb[96]; snprintf(kb,sizeof(kb),"free %d L %d actor %d object %d end %d first %d:%d",kinds[0],kinds[1],kinds[2],kinds[3],kinds[4],first_rec,first_kind);
         lua_pushstring(L,kb); return 4; }
+    else if(!strcmp(op,"effect-screen")) { // plan 109 S7e restore (test only): 0x1297E's screen (MapWindow::u6_effect_screen,
+        // which captures the drawn back buffer)
+        lua_pushboolean(L, g->get_map_window()->u6_effect_screen(0)); return 1; }
     else if(!strcmp(op,"freel-end")) { // plan 109 F4e (test only, a copy): the free chain ending at L with records counted
         U6ObjListBridge *br=U6ObjListBridge::get();
         if(!br->active() || br->model().free_link < 0) return 0;

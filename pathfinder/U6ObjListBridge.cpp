@@ -141,7 +141,11 @@ void U6ObjListBridge::reset()
     shadow = false; capture_on = false; cur_blk = -1; updates = 0;
     sched_fallback = false; // the load's own updateSchedules sets nuvie's schedule state
     if(m) { m->move_flags = NULL; m->tile_damage = NULL; m->tile_damage_ctx = NULL; m->dat06e6 = 0; }
+    // [U6 orig] plan 109 S7e (real restore): the 9E39 buffer is physically the last drawn frame (1297E) - a load's block
+    // reads (0x1C636, the reader of odd ordinals) see it; a capture of the outgoing model stays the buffer's content
+    const bool bb_carry = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
+    if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
     // live RAII scopes and deliberately retain their previous reset contract.
     seq_upd = false; copy_mem = NULL; copy_ov.clear(); gather_made = NULL;
@@ -938,8 +942,11 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
     // not a drawing of today's view tables; the live planner's writes since then lie over it. Before any capture of this
     // model: today's drawing (the load's own screen)
     std::vector<uint8> buf, known;
-    if(bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE) { buf = bb_drawn; known = bb_drawn_known; }
+    const bool captured = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
+    if(captured) { buf = bb_drawn; known = bb_drawn_known; }
     else if(!bb_render_now(buf, known)) return;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST back buffer: %s\n", captured ? "the captured frame" : "drawn now (no capture of this model)");
     for(int i = 0; i < U6BackBuffer::SIZE; i++)
         if(known[i]) x.wset(i, buf[i]);
     for(int i = 0; i < 0x1280; i++)
