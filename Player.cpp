@@ -476,11 +476,24 @@ bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx,
 	Actor *member = NULL;
 	if(actor->get_obj_n() != OBJ_U6_MOUSE)
 	{
+		// [U6 orig] 0x2787E:102-121 compares roster[i]'s record position bytes (6828 X / Y, 682A >> 4 == 2C5A) for
+		// i != 2C54: aboard (2C54 == 8E50) no slot is left out and the members' records lie inside record 0 (their bytes
+		// hold the parent word), so none steps aside - nuvie's hidden members keep the squares they had (plan 109: the
+		// drunk check's stop, 1 in 4)
+		const int sel = (active && u6_aboard()) ? -1 : party->get_member_num(actor);
 		for(uint8 i = 0; i < party->get_party_size() && member == NULL; i++)
 		{
 			Actor *a = party->get_actor(i);
-			if(a && a != actor && a->is_alive() && a->get_obj_n() != OBJ_U6_MOUSE
-			   && a->get_x() == dx && a->get_y() == dy && a->get_z() == level)
+			if(!a || a->get_obj_n() == OBJ_U6_MOUSE || !a->is_alive())
+				continue;
+			if(active)
+			{
+				const int r = a->get_actor_num();
+				const U6ObjList::Mem &mm = bridge->model();
+				if(i != sel && a != actor && mm.X(r) == dx && mm.Y(r) == dy && mm.Z(r) == level)
+					member = a;
+			}
+			else if(a != actor && a->get_x() == dx && a->get_y() == dy && a->get_z() == level)
 				member = a;
 		}
 	}
