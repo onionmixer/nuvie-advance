@@ -787,6 +787,13 @@ public:
     }
     // plan 109 free L F4-0: r is reachable from the main list's head (a live record, actors included) - the allocator
     // 0x197A3 checks only the free count, so after the junction it hands out live records
+    // plan 109 S7e restore: the records in the main list (free records may keep stale payload after a load, 0x1CFDD)
+    std::vector<char> live_set() const
+    {
+        std::vector<char> v(N, 0);
+        for(int i = nxt[SENTINEL], n = 0; i >= 0 && i < N && n <= N; i = nxt[i], n++) v[i] = 1;
+        return v;
+    }
     bool reachable(int r) const
     {
         int i = nxt[SENTINEL];

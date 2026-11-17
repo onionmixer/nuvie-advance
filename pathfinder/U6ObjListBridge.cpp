@@ -451,8 +451,30 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
     terrain_state.reset_chunks(); // 149D7 before closing the old CHUNKS handle
     terrain_state.close_chunks();
     terrain_state.invalidate();   // 14A6A, preserving MAP and both caches' bytes
+    // [U6 orig] plan 109 S7e (restore): 0x1CFDD re-initialises the links and the free chain only - every object record
+    // keeps its flags / location / word / quantity until a block read writes it (an early merge or the odd-ordinal
+    // reader can follow a parent into a record a later block overwrites). At the first start there is no old model
+    // (the process's tables start zeroed)
+    std::vector<uint8_t> old_payload;
+    if(m)
+    {
+        const size_t n = U6ObjList::N - 0x100;
+        old_payload.resize(n * 8);                       // flags n, location 3n, word 2n, quantity 2n
+        memcpy(&old_payload[0], m->flags + 0x100, n);
+        memcpy(&old_payload[n], m->pos + 3 * 0x100, 3 * n);
+        memcpy(&old_payload[4 * n], m->objw + 0x100, 2 * n);
+        memcpy(&old_payload[6 * n], m->qty + 0x100, 2 * n);
+    }
     delete m;
     m = new U6ObjList::Mem();
+    if(!old_payload.empty())
+    {
+        const size_t n = U6ObjList::N - 0x100;
+        memcpy(m->flags + 0x100, &old_payload[0], n);
+        memcpy(m->pos + 3 * 0x100, &old_payload[n], 3 * n);
+        memcpy(m->objw + 0x100, &old_payload[4 * n], 2 * n);
+        memcpy(m->qty + 0x100, &old_payload[6 * n], 2 * n);
+    }
     // plan 109i-42 §265 (test only): U6_S7E_WINDOW = a 64KB dump of 9E39's segment (dosbox) as every operation's window
     if(getenv("U6_SELFTEST") && getenv("U6_S7E_WINDOW"))
         m->win_fill = s7e_window_fill;
@@ -1228,7 +1250,7 @@ void U6ObjListBridge::fn_view_scan(const char *where)
         std::vector<char> seen(U6ObjList::N, 0), done(U6ObjList::N, 0);
         for(int r = 0; r < U6ObjList::N; r++)
         {
-            if(m->objw[r] == 0 || (m->flags[r] & 0x18) == 0)
+            if(m->objw[r] == 0 || (m->flags[r] & 0x18) == 0 || (r >= 0x100 && !rec_obj[r]))   // (stale free payload, 0x1CFDD)
                 continue;
             const int p = m->parent(r);
             if(p < 0 || p >= U6ObjList::N || done[p])
@@ -1252,7 +1274,7 @@ void U6ObjListBridge::fn_view_scan(const char *where)
         std::vector<char> done(U6ObjList::N, 0);
         for(int r = 0; r < U6ObjList::N; r++)
         {
-            if(m->objw[r] == 0 || (m->flags[r] & 0x18) == 0)
+            if(m->objw[r] == 0 || (m->flags[r] & 0x18) == 0 || (r >= 0x100 && !rec_obj[r]))   // (stale free payload, 0x1CFDD)
                 continue;
             const int p = m->parent(r);
             if(p < 0 || p >= U6ObjList::N || done[p] || (p >= 0x100 && !rec_obj[p]))
@@ -3110,8 +3132,9 @@ void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj 
         // [U6 orig] 0x30DE4 / 0x30F50: subtract from the owner's whole subtree, first match first; nuvie took the
         // units from s, so the model must change exactly r
         std::vector<int> recs; std::vector<int> old_w, old_q;
+        std::vector<char> lv = m->live_set();               // (stale free payload, 0x1CFDD)
         for(int i = 0x100; i < U6ObjList::N; i++)
-            if(m->objw[i] && (m->flags[i] & 0x18) && m->is_desc(O, i))
+            if(lv[i] && m->objw[i] && (m->flags[i] & 0x18) && m->is_desc(O, i))
                 { recs.push_back(i); old_w.push_back(m->objw[i]); old_q.push_back(m->qty[i]); }
         int old_units = m->units(r);
         if(result == s)
@@ -3180,8 +3203,9 @@ bool U6ObjListBridge::gold_subtract_check(const char *what, int qword, int par, 
 {
     char b[200];
     std::vector<int> recs;
+    std::vector<char> lv = m->live_set();                   // (stale free payload, 0x1CFDD)
     for(int i = 0x100; i < U6ObjList::N; i++)
-        if(m->objw[i] && (m->flags[i] & 0x18) && m->is_desc(par, i))
+        if(lv[i] && m->objw[i] && (m->flags[i] & 0x18) && m->is_desc(par, i))
             recs.push_back(i);
     size_t ev0 = m->events.size();
     m->subtract(qword, 0x58, par);
@@ -3396,8 +3420,9 @@ void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, 
             // [U6 orig] 0x31B8D: subtract from the whole subtree of the source's parent, first match first; nuvie
             // took the units from the selected stack, so the model must change exactly r
             std::vector<int> recs, old_w, old_q;
+            std::vector<char> lv = m->live_set();           // (stale free payload, 0x1CFDD)
             for(int i = 0x100; i < U6ObjList::N; i++)
-                if(m->objw[i] && (m->flags[i] & 0x18) && m->is_desc(cmd_parent, i))
+                if(lv[i] && m->objw[i] && (m->flags[i] & 0x18) && m->is_desc(cmd_parent, i))
                     { recs.push_back(i); old_w.push_back(m->objw[i]); old_q.push_back(m->qty[i]); }
             int old_units = m->units(r);
             if(whole)
@@ -5360,8 +5385,10 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
     bind_events();                                         // 'U' (ordinals of the written-out blocks) then 'L'
     if(!shadow)
         return false;                                     // (a binding failed: the shadow stopped)
+    std::vector<char> live_now(U6ObjList::N, 0);          // plan 109 S7e restore: free records keep stale payload (0x1CFDD)
+    { std::vector<int> ch; m->chain(ch); for(size_t q = 0; q < ch.size(); q++) if(ch[q] >= 0 && ch[q] < U6ObjList::N) live_now[ch[q]] = 1; }
     for(int r = 0x100; r < U6ObjList::N; r++)
-        if(m->objw[r] != 0 && !rec_obj[r] && (m->flags[r] & 0x18) == 0 && m->Z(r) == lz)
+        if(live_now[r] && m->objw[r] != 0 && !rec_obj[r] && (m->flags[r] & 0x18) == 0 && m->Z(r) == lz)
         {
             // (a resident record of the reloaded window without its object)
             snprintf(b, sizeof(b), "save: record %d (type %x) at %d,%d,%d has no object after the reload", r, m->objw[r] & 0x3FF, m->X(r), m->Y(r), m->Z(r));

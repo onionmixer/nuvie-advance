@@ -4922,6 +4922,13 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,d); lua_pushinteger(L,t->free_collide); lua_pushinteger(L,t->merge_hang);
         char kb[96]; snprintf(kb,sizeof(kb),"free %d L %d actor %d object %d end %d first %d:%d",kinds[0],kinds[1],kinds[2],kinds[3],kinds[4],first_rec,first_kind);
         lua_pushstring(L,kb); return 4; }
+    else if(!strcmp(op,"stale-count")) { // plan 109 S7e restore (test only): object records outside the main list with a
+        // nonzero word (0x1CFDD keeps the payload of records a reload does not reach) and the first of them
+        U6ObjListBridge *br=U6ObjListBridge::get();
+        if(!br->active()) return 0;
+        std::vector<char> lv = br->model().live_set(); int n=0, first=-1;
+        for(int r=0x101;r<U6ObjList::N;r++) if(!lv[r] && br->model().objw[r]!=0) { n++; if(first<0) first=r; }
+        lua_pushinteger(L,n); lua_pushinteger(L,first); return 2; }
     else if(!strcmp(op,"f4c-rec")) { // plan 109 F4c-2a (test only): actor record r in the model - flags, word, quantity,
         // position, reachable from nxt[0x100], cut, the model's taken record, and whether the consumed object is unbound
         int r=luaL_checkinteger(L,2); U6ObjListBridge *br=U6ObjListBridge::get();
