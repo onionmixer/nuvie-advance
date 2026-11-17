@@ -721,6 +721,14 @@ public:
     bool save_probe = false, save_probe_hang = false, save_probe_undecided = false;
     bool save_probe_fail = false, save_probe_cycle = false;   // plan 109 S7e 3c
     const char *save_probe_site = "0x1BB34";          // plan 109 F4-2: where the trial's re-read stops (probe 4)
+    // plan 109 F4a-1b: the L create behind its place cut records out of the main list (Mem::dropped); each frame the
+    // original's rectangle walk (19E9E / 19DCD from the cache heads) skips the cut map records it does not reach
+    bool f4a_active = false;
+    std::set<Obj *> f4a_hide;
+    void f4a_frame(int x0, int y0, int x1, int y1, int z);
+    bool f4a_hidden(Obj *o) const { return f4a_active && f4a_hide.count(o) != 0; }
+    void f4a_skipped(Obj *o) { if(f4a_skip_seen.insert(o).second && getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST free L: drawObj skipped record %d\n", obj_record(o)); }
+    std::set<Obj *> f4a_skip_seen;
     std::vector<std::vector<uint8> > s3_images;          // plan 109 S7e S3: the block files of a save whose re-read cycles
     void music_select(bool on_foot = false);   // 09A8 = 377C8 (on_foot: the selected member is not a vehicle, §274)
     void buf4d50_write(const uint8 *p, size_t n, bool raw_known = true);   // a load from offset 0

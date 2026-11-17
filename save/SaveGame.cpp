@@ -610,6 +610,13 @@ bool SaveGame::save(const char *filename, std::string *save_description)
  Actor *avatar = Game::get_game()->get_actor_manager()->get_actor(1); // get the avatar actor.
 
  config->value("config/GameType",game_type);
+ if(game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->f4a_active)
+   {
+    // plan 109 F4a-1b: the write-out (1BD48 from nxt[0x100]) leaves the cut records out - not translated yet
+    if(getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST save refused: records cut out of the main list (free L F4a)\n");
+    return false;
+   }
  if(game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->free_link_live())
    {
     // [U6 orig] plan 109 free L F3: 1C88A writes the window out, renames every .tmp to OBJBLK and only then re-reads

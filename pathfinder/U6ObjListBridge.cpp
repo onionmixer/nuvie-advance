@@ -145,6 +145,7 @@ void U6ObjListBridge::reset()
     // reads (0x1C636, the reader of odd ordinals) see it; a capture of the outgoing model stays the buffer's content
     const bool bb_carry = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
+    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear();
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
     // live RAII scopes and deliberately retain their previous reset contract.
@@ -1307,6 +1308,8 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST leader update %d,%d,%d\n", x, y, z);
     m->level = z;
+    if(f4a_active && m->needs_cache_refresh(z, y, x))
+        { stop("free L: the cache heads rebuild with records cut out (18146 / 1C38C, then 1daf's re-placement: not translated)"); return; }
     sync_centre();
     ModelTerrainSource terrain_source(terrain_map, terrain_chunks, *m);
     m->walk_window = walk_scope > 0;                     // §290: the write-out residue of a walk's window change
@@ -2708,14 +2711,57 @@ void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, i
     }
     else if(m->f4a_back != back0)
     {
-        char b[220];
-        snprintf(b, sizeof(b), "model: the create took L %d behind its own place: %d actor and %d object records cut out of the main list (%d..%d; the next drawing skips them at once: not translated)",
+        // [U6 orig] plan 109 F4a-1b: the records between L's old next and i4 are cut out of the main list; their own
+        // chain still runs into L, so the cache heads (cell queries 19C1A, pred 1AB25 for map records) still reach them
+        // until 18146 rebuilds from nxt[0x100] (1C38C:11-26); the rectangle walk of each frame reaches them only from a
+        // head inside the cut (f4a_frame)
+        int map_actors = 0;
+        for(int i = 0; i < 0x100; i++) if(m->dropped[i] && (m->flags[i] & 0x18) == 0) map_actors++;
+        char b[240];
+        snprintf(b, sizeof(b), "the create took L %d behind its own place: %d actor and %d object records cut out of the main list (%d..%d)",
                  r, m->f4a_dropped_actors, m->f4a_dropped_objs, m->f4a_first, m->f4a_last);
-        stop(b);
-        return;
+        if(map_actors)
+            { stop((std::string("model: ") + b + "; map actors among them (drawActors / 18146's re-placement: not translated)").c_str()); return; }
+        f4a_active = true;
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST free L: %s\n", b);
     }
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST created record %d type %x at %d,%d,%d\n", r, w & 0x3FF, x, y, z);
+}
+
+/* plan 109 F4a-1b: the cut map records the original's frame does not draw - on a copy (area_first sets ds:BDD8), the
+ * drawn rectangle's walk from its cache head (19E9E / 19DCD); a cut light source stops (native lighting reads cells) */
+void U6ObjListBridge::f4a_frame(int x0, int y0, int x1, int y1, int z)
+{
+    f4a_hide.clear();
+    if(!shadow || !f4a_active || m->dropped.empty())
+        return;
+    std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
+    t->level = z;
+    std::vector<char> shown(U6ObjList::N, 0);
+    const int h0 = t->head_tent(0, y0 < 0 ? 0 : y0, x0 < 0 ? 0 : x0), h1 = t->head_tent(0, y1, x1 + 1);
+    for(int r = t->area_first(y1, x1, y0, x0); r >= 0; r = t->area_next())
+        shown[r] = 1;
+    if(t->area_hang) { stop("free L: the frame's rectangle walk went round a cycle with records cut out (not translated)"); return; }
+    TileManager *tm = Game::get_game()->get_tile_manager();
+    std::string hidden;
+    for(int r = 0x100; r < U6ObjList::N; r++)
+    {
+        if(!m->dropped[r] || (m->flags[r] & 0x18) != 0 || shown[r] || !rec_obj[r])
+            continue;
+        Obj *o = rec_obj[r];
+        Tile *tile = Game::get_game()->get_obj_manager()->get_obj_tile(o->obj_n, o->frame_n);
+        if(tile && GET_TILE_LIGHT_LEVEL(tile) > 0)
+            { stop("free L: a cut map record gives light (native lighting reads the cell lists: not translated)"); return; }
+        f4a_hide.insert(o);
+        if(hidden.size() < 160) { char e[24]; snprintf(e, sizeof(e), " %d", r); hidden += e; }
+    }
+    (void)tm;
+    static std::string last;
+    if(getenv("U6_OBJLIST_TRACE") && hidden != last)
+        fprintf(stderr, "U6OBJLIST free L frame %d,%d-%d,%d (heads %d..%d): %u cut map records not drawn:%s\n", x0, y0, x1, y1, h0, h1, (unsigned)f4a_hide.size(), hidden.c_str());
+    last = hidden;
 }
 
 void U6ObjListBridge::mirror_delete(int actor_id, Obj *o)

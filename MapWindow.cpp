@@ -1242,6 +1242,8 @@ inline void MapWindow::drawActor(Actor *actor)
 void MapWindow::drawObjs()
 {
  //FIX we need to make this more efficent.
+ if(U6ObjListBridge::get()->f4a_active)   // [U6 orig] plan 109 F4a-1b: the cut records the original's frame skips
+   U6ObjListBridge::get()->f4a_frame(cur_x < 0 ? 0 : cur_x, cur_y < 0 ? 0 : cur_y, cur_x + win_width, cur_y + win_height, cur_level);
 
  drawObjSuperBlock(true,false); //draw force lower objects
  drawObjSuperBlock(false,false); //draw lower objects
@@ -1315,6 +1317,9 @@ inline void MapWindow::drawObj(Obj *obj, bool draw_lowertiles, bool toptile)
 {
  sint16 x,y;
  Tile *tile;
+
+ if(U6ObjListBridge::get()->f4a_hidden(obj))
+   { U6ObjListBridge::get()->f4a_skipped(obj); return; }
 
  y = obj->y - cur_y;
  x = WRAP_VIEWP(cur_x, obj->x, map_width);
