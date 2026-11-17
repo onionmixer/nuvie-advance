@@ -717,6 +717,7 @@ public:
     void u6_hang(const char *where);     // §276: never returns (the window's close ends the process)
     int save_probe_run();                // §276: 0 decided / 1 unknown / 2 hang
     bool save_probe = false, save_probe_hang = false, save_probe_undecided = false;
+    bool save_probe_fail = false, save_probe_cycle = false;   // plan 109 S7e 3c
     void music_select(bool on_foot = false);   // 09A8 = 377C8 (on_foot: the selected member is not a vehicle, §274)
     void buf4d50_write(const uint8 *p, size_t n, bool raw_known = true);   // a load from offset 0
     void book_load(int quality);                                           // §272: 0x2FE1F's read

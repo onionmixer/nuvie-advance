@@ -598,13 +598,21 @@ bool SaveGame::save(const char *filename, std::string *save_description)
    {
     // [U6 orig] plan 109i-42 §276: the original writes on - its 0x1BA62 search either hangs (nothing of this save on disk:
     // the earlier blocks' .tmp files only; OBJBLK and OBJLIST unchanged) or finds an ordinal (stage 3, still refused)
-    if(U6ObjListBridge::get()->save_probe_run() == 2)
+    const int probe = U6ObjListBridge::get()->save_probe_run();
+    if(probe == 2)
       U6ObjListBridge::get()->u6_hang("save");
-    // [U6 orig] plan 109i-42 §259: hidden records (S7e) - see U6ObjListBridge::fn_save_blocked; nothing is written
-    DEBUG(0, LEVEL_WARNING, "SaveGame: not saved - records hidden from their parent's walk (S7e; the original's 0x1BA62 search, stage 2)\n");
+    // [U6 orig] plan 109 S7e 3c: an ordinal found and the re-read fully determined - the original finishes the save
+    if(probe != 0)
+     {
+      // [U6 orig] plan 109i-42 §259: hidden records (S7e) - see U6ObjListBridge::fn_save_blocked; nothing is written
+      // (plan 109 S7e 3c: 4 = the re-read's parent cycle - the original hangs after writing OBJBLK; the mixed .sav is next)
+      DEBUG(0, LEVEL_WARNING, "SaveGame: not saved - records hidden from their parent's walk (S7e; the original's 0x1BA62 search, stage 2)\n");
+      if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST save refused: records hidden from their parent's walk (S7e stage 2%s)\n", probe == 4 ? "; re-read parent cycle" : "");
+      return false;
+     }
     if(getenv("U6_OBJLIST_TRACE"))
-      fprintf(stderr, "U6OBJLIST save refused: records hidden from their parent's walk (S7e stage 2)\n");
-    return false;
+      fprintf(stderr, "U6OBJLIST save: S7e ordinal save, the re-read determined (stage 3c)\n");
    }
  bool newgame;
  config->value("config/newgame", newgame, false);
@@ -722,6 +730,9 @@ bool SaveGame::save(const char *filename, std::string *save_description)
       obj_manager->u6_update(l.x, l.y, (uint16)U6ObjListBridge::get()->model().level, false);
     else
       obj_manager->update(l.x, l.y, l.z);
+    // [U6 orig] plan 109 S7e 3b: the save's re-read gave the children with an odd ordinal their parent word - parked
+    // objects follow the model's walk again (as after a load)
+    U6ObjListBridge::get()->fn_project("save");
     return true;
    }
 

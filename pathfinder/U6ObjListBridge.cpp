@@ -545,6 +545,9 @@ void U6ObjListBridge::bind_events()
                 if(k >= objs.size() || r < 0x100) { stop("block load: record without an object"); continue; }
                 rec_obj[r] = objs[k];
                 if(objs[k]) obj_rec[objs[k]] = r;
+                // plan 109 S7e 3b: a parked object (S7e) keeps its parking under its new record number
+                for(size_t q = 0; objs[k] && q < fn_parked.size(); q++)
+                    if(fn_parked[q].first == objs[k]) fn_parked[q].second = r;
                 // plan 109i-42 §70: a back record (0x1AF) whose object no rider owns is nobody's
                 if(objs[k] && (m->objw[r] & 0x3FF) == 0x1AF && !objs[k]->is_actor_obj()) orphan_backs.insert(r);
             }
@@ -1082,10 +1085,12 @@ void U6ObjListBridge::u6_hang(const char *where)
 int U6ObjListBridge::save_probe_run()
 {
     std::vector<std::vector<uint8> > images; std::vector<uint8> actor_area;
-    save_probe = true; save_probe_hang = save_probe_undecided = false;
+    save_probe = true; save_probe_hang = save_probe_undecided = false; save_probe_fail = save_probe_cycle = false;
     save_prepare(images, actor_area);
     save_probe = false;
-    return save_probe_hang ? 2 : save_probe_undecided ? 1 : 0;
+    // plan 109 S7e 3c: 0 only for a fully determined trial (write and re-read); the re-read's parent cycle (the original
+    // hangs in 0x1BE84) is 4
+    return save_probe_hang ? 2 : save_probe_cycle ? 4 : (save_probe_undecided || save_probe_fail) ? 1 : 0;
 }
 
 bool U6ObjListBridge::q_reagent(int a, int t, int &out)
@@ -5043,6 +5048,8 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
                 snprintf(b, sizeof(b), "save: undefined behaviour in the model's write-out / reload");
             save_probe_hang = t->writer_hang != 0;            // §276
             save_probe_undecided = t->writer_undecided != 0;
+            save_probe_cycle = t->reader_cycle != 0;          // plan 109 S7e 3c
+            save_probe_fail = !seq;
         }
         delete t;
         if(save_probe) { save_probe = false; return false; } // §276: the trial only (the save is not done here)
