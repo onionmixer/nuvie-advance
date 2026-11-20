@@ -1472,8 +1472,28 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
     ModelTerrainSource terrain_source(terrain_map, terrain_chunks, *m);
     m->walk_window = walk_scope > 0;                     // §290: the write-out residue of a walk's window change
     m->walk_b3_used = -1;
+    m->veh_b3 = -1;
+    if(veh_step_x >= 0 && x == veh_step_x && y == veh_step_y && z == 0)
+    {
+        // [U6 orig] plan 109 F4c-1 A: the straight 0x25D7F's first_at on the destination, before the refresh (on a copy:
+        // the step's own queries are not the model's) - unless 0x25D7F returned before it (a damaging tile, 25D7F:63-66)
+        const int tt = terrain_tile(*m, z, y, x);
+        if(!(tt >= 0 && tt < 0x800 && (tf[tt] & 8)))
+        {
+            std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
+            t->na_tile = -1;
+            t->first_at(z, y, x, &tf[0x800], &basetile[0]);
+            m->veh_b3 = t->na_tile >= 0 ? (t->na_tile & 0xFF) : (((y - m->bbca) & 0x3FF) & 0xFF);
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST vehicle step residue %02x (%s) at %d,%d\n", m->veh_b3, t->na_tile >= 0 ? "a candidate's tile" : "y - BBCA", x, y);
+        }
+    }
+    veh_step_x = veh_step_y = -1;
     m->update(*this, terrain_source, z, y, x);
     m->walk_window = false;
+    if(m->veh_b3 >= 0 && m->walk_b3_used >= 0 && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST vehicle write-out residue %02x\n", m->walk_b3_used);
+    m->veh_b3 = -1;
     if(f4a_rebuild && shadow) f4a_park();
     if(m->merge_hang)
         u6_hang("window", "0x1C098");   // [U6 orig] plan 109 free L F4-2: the block read's merge runs round the junction for ever

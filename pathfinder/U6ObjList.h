@@ -140,6 +140,8 @@ public:
     bool walk_window;                            // §290: the window change comes from an on-foot step (0x2787E -> 0x1838C)
     int last_pred;                               // §290: the last 0x1AC65's 0x1AB25 result ([bp-2]), -2 none
     int walk_b3_used;                            // §290: the residue the last walk write-out used (-1 none; tests)
+    int veh_b3;                                  // plan 109 F4c-1 A: a skiff step's write-out residue (-1: not decided)
+    int na_tile;                                 // the last candidate tile next_at computed (0x199FF:0x19AFA [bp-8])
     std::vector<std::pair<int, int> > writer_log; // record, the found j (16 bits) or 0x10000 hang / 0x10001 undecided
     std::vector<int> reader_log;     // plan 109 S7e 3a: (record, j, offset, T, kind 0 found / 1 unknown / 2 outside) per odd ordinal
     int reader_unknown, reader_outside;
@@ -183,7 +185,7 @@ public:
             bdd8 = 0; free_link = -1; free_collide = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; f4a_front = f4a_back = f4a_dropped_actors = f4a_dropped_objs = 0; f4a_first = f4a_last = -1; dropped.clear(); f4c_taken = -1; f4d_taken = -1; f4c_reads.clear(); area_hang = 0; a_steps = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
-            memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1; walk_window = false; last_pred = -2; walk_b3_used = -1;
+            memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1; walk_window = false; last_pred = -2; walk_b3_used = -1; veh_b3 = -1; na_tile = -1;
             it_cur = -1; it_second = 0; dat0658 = 0; it_key = 0; it_flags2 = 0; it_base = 0;
             tf1tab = tf2tab = 0; bttab = 0; level = 0; memset(astat, 0, sizeof(astat)); uninit = 0; pred_fail = 0; hang = 0; dat0656 = 0; dat065a = 0;
             dat04c0 = dat04b3 = 0; memset(roster, 0, sizeof(roster)); ctr_x = ctr_y = 0; dat06e6 = 0; move_flags = 0;
@@ -1401,6 +1403,7 @@ public:
             // [U6 orig] flags2 is read only for the right / below / diagonal squares (0x19B35..), never for the square
             // itself (0x19AFD-0x19B1B); a tile past the 2048-entry table is outside the model (plan 94 / 97)
             int tile = it_base ? it_base[objw[c] & 0x3FF] + (objw[c] >> 10) : -1;
+            na_tile = tile;                              // 0x19AFA: mov [bp-8], ax (before the position compare)
             if(pw == kw) i3 = c;
             else if(pw == k1) { i3 = res; if(it_f2(tile) & 0x80) { dat0658 = 1; i3 = c; } }
             else if(pw == k2) { int f2 = it_f2(tile); i3 = res; if(f2 & 0x40) { dat0658 = (f2 & 0x80) ? 2 : 1; i3 = c; } }
@@ -1459,7 +1462,13 @@ public:
                     // whose [bp-2] = the 0x1AB25 result lands there (codex, 0x1C7CB -> 0x1AE6A -> 0x1AC65). dosbox run5g
                     // / run5h BPM: nothing else but a timer interrupt (none in nuvie) writes it, between the blocks too.
                     // Other window changes (teleports, vehicles) are not measured: -1 as before
-                    { int keep = b3_residue; if(keep < 0 && walk_window) walk_b3_used = b3_residue = last_pred != -2 ? (last_pred & 0xFF) : 0xFF; unload(slots[s]); b3_residue = keep; }
+                    // [U6 orig] plan 109 F4c-1 A: a skiff's orthogonal step (dosbox runA / runB, s347): 0x2787E's straight
+                    // 0x25D7F -> 0x19C1A leaves 0x197BA's [bp-2] = (y - BBCA) & 0x3FF there, or - when its nested 0x199FF
+                    // met a candidate - 0x19AFA's tile; 0x0F54 has no frame below it and 0x1838C comes before 0x1B26F
+                    // (0x2787E:150-151); the cleanup's 0x1AB25 result above it again
+                    { int keep = b3_residue; if(keep < 0 && walk_window) walk_b3_used = b3_residue = last_pred != -2 ? (last_pred & 0xFF) : 0xFF;
+                      else if(keep < 0 && veh_b3 >= 0) walk_b3_used = b3_residue = last_pred != -2 ? (last_pred & 0xFF) : (veh_b3 & 0xFF);
+                      unload(slots[s]); b3_residue = keep; }
                     local_e++; slots[s] = -1;
                     if(writer_hang) return;                   // §276: 0x1BB34 never returns
                 }

@@ -535,7 +535,11 @@ bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx,
 	bridge->selftest_player_phase("update-before");
 	actor_manager->updateActors(dx, dy, level);
 	if(!intact()) return false;
+	// [U6 orig] plan 109 F4c-1 A: a skiff's orthogonal step - the update's write-out takes 0x25D7F's residue (dosbox s347)
+	if(bridge->active() && u6_aboard() && actor->id_n == 0 && (bridge->model().objw[0] & 0x3FF) == OBJ_U6_SKIFF && level == 0 && (rel_x == 0 || rel_y == 0))
+		{ bridge->veh_step_x = dx; bridge->veh_step_y = dy; }
 	obj_manager->u6_update(dx, dy, level, false); // 27CDB uses global 2C5A, independently of the packed actor layer
+	bridge->veh_step_x = bridge->veh_step_y = -1;
 	bridge->selftest_player_phase("update-after");
 	if(!intact()) return false;
 	u6_step_updated = true;
