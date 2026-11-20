@@ -448,6 +448,12 @@ void ConverseInterpret::do_ctrl()
         DEBUG(1,LEVEL_DEBUGGING," 0x%02x", get_val(v));
     DEBUG(1,LEVEL_DEBUGGING,"\n");
 #endif
+    if(getenv("U6_CONVERSE_TRACE"))
+    {   // (test only) the instruction about to run: its offset and its values (the last is the op)
+        std::string vs;
+        for(uint32 k = 0; k < val_count() && vs.size() < 120; k++) { char e[12]; snprintf(e, sizeof(e), " %x", (unsigned)get_val(k)); vs += e; }
+        fprintf(stderr, "U6CONV %04x:%s\n", (unsigned)in_start, vs.c_str());
+    }
 
     converse_typed_value v = {U6OP_VAR, 0};
     while(val_count())

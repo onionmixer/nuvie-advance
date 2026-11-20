@@ -4724,7 +4724,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         Converse *cv=g->get_converse();
         if(g->get_scroll()->get_page_break()) { SDL_Keysym k; memset(&k,0,sizeof(k)); k.sym=SDLK_RETURN; g->get_scroll()->KeyDown(k); } // (a page break: Return, MsgScroll::KeyDown)
         if(cv->running()) cv->continue_script();
-        lua_pushboolean(L,cv->running()); lua_pushboolean(L,g->get_scroll()->is_input_open()); lua_pushboolean(L,g->get_scroll()->get_page_break()); return 3; }
+        lua_pushboolean(L,cv->running()); lua_pushboolean(L,g->get_scroll()->is_input_open()); lua_pushboolean(L,g->get_scroll()->get_page_break());
+        if(cv->get_allowed_input()) lua_pushstring(L,cv->get_allowed_input()); else lua_pushnil(L); return 4; }
     else if(!strcmp(op,"scroll-show")) { g->get_scroll()->Show(); return 0; } // plan 109i-42 §220j (test only): the after-load hook runs before Game::loadGame's scroll->Show() (Game.cpp 392); a hidden MsgScroll gets no locked input (GUI.cpp 354)
     else if(!strcmp(op,"real-key")) { // plan 109i-42 §220j (test only): KEYDOWN + KEYUP pushed to SDL, then one Event::update (the real loop: GUI, Event on GUI_PASS, its scroll-input tail) -> the mode, update's result, the events left
         static const struct { const char *n; SDL_Keycode sym; SDL_Scancode sc; } keys[] = {
