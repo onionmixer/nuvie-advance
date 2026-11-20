@@ -566,8 +566,12 @@ static int u6_objw(Obj *o);
  * word, npc), qword = (qual << 8 | quant) & 0xFFFF and the full word (0x20555-0x2058A; nothing else in the wrapper). The model
  * decides (a copy first, then live) and nuvie's objects follow its records: a new record becomes a nuvie object in npc's
  * inventory (no stacking, readied as the record is - 0x4C, the Amulet of Submission, unreadies the first neck item, 1B701:25),
- * a changed record's object gets its quantity / readied state, a deleted record's object leaves without usecode. A deletion
- * that spills children (a container among them) is not translated. Every record is checked afterwards. */
+ * a changed record's object gets its quantity / readied state, a deleted record's object leaves without usecode. Every record
+ * is checked afterwards.
+ * plan 109 §372: a deleted record's children survive - 0x1AC65 spills each (U6ObjList.h del) to the deleted record's parent
+ * with its location bits (0x10 at the npc, 0x08 in a bag), the child's subtree with it - so Glen's cremation (converse.b 47:
+ * DELETE a member's corpse 0x153) leaves the corpse's things in the member's inventory; nuvie's delete_obj took them along. A
+ * deleted record inside another deleted one (nuvie's recursive delete) or a spill into a readied slot stays a typed stop. */
 int U6ObjListBridge::converse_items(Actor *a, bool add, int word, int qual, int quant)
 {
     if(!shadow) return 0;
@@ -601,19 +605,32 @@ int U6ObjListBridge::converse_items(Actor *a, bool add, int word, int qual, int 
         if(tc->pred_fail || tc->ub_events || tc->uninit || tc->hang || tc->free_collide)
             { snprintf(b, sizeof(b), "%s: undefined behaviour in the model (no record / broken order)", what); stop(b); return -1; }
         if(!add)
-        {   // a deleted container whose children 0x1AC65 spills (they survive): not translated
+        {   // a deleted container's children 0x1AC65 spills (they survive): each to the deleted record's parent, its location bits
             const std::vector<Rec> aft = snap(*tc);
             std::set<int> left; for(size_t k = 0; k < aft.size(); k++) left.insert(aft[k].r);
             for(size_t k = 0; k < before.size(); k++)
-                if(!left.count(before[k].r))
+            {
+                const int s = before[k].r;
+                if(!left.count(s))
+                {
                     for(size_t q = 0; q < before.size(); q++)
-                        if(left.count(before[q].r) && tc->parent(before[q].r) != m->parent(before[q].r))
-                            { snprintf(b, sizeof(b), "%s: the deletion moves another record (a spill: not translated)", what); stop(b); return -1; }
+                        if(q != k && !left.count(before[q].r) && m->is_desc(s, before[q].r))
+                            { snprintf(b, sizeof(b), "%s: a deleted record %d inside the deleted record %d (not translated)", what, before[q].r, s); stop(b); return -1; }
+                    continue;
+                }
+                const int op = m->parent(s);
+                if(tc->parent(s) == op) continue;
+                if(left.count(op) || tc->parent(s) != m->parent(op) || (tc->flags[s] & 0x18) != (m->flags[op] & 0x18) || (tc->flags[s] & 0x18) == 0x18)
+                    { snprintf(b, sizeof(b), "%s: the deletion moves record %d otherwise than a spill (not translated)", what, s); stop(b); return -1; }
+            }
         }
     }
     for(size_t k = 0; k < before.size(); k++)
         if(!rec_obj[before[k].r])
             { snprintf(b, sizeof(b), "%s: record %d of the npc has no object (not translated)", what, before[k].r); stop(b); return -1; }
+    std::map<int, int> parent0;
+    for(size_t k = 0; k < before.size(); k++) parent0[before[k].r] = m->parent(before[k].r);
+    auto was_parent = [&](int r) { return parent0[r]; };
     if(add) m->add_stack(qword, t, par); else m->subtract(qword, t, par);
     if(nothing) m->uninit--;                             // (the accepted undefined return value)
     if(model_broken()) { snprintf(b, sizeof(b), "%s: the live model differs from its copy", what); stop(b); return -1; }
@@ -622,14 +639,31 @@ int U6ObjListBridge::converse_items(Actor *a, bool add, int word, int qual, int 
     for(size_t k = 0; k < before.size(); k++) was[before[k].r] = before[k];
     for(size_t k = 0; k < after.size(); k++) now[after[k].r] = after[k];
     ObjManager *om = Game::get_game()->get_obj_manager();
-    std::vector<int> made, changed, gone;
+    std::vector<int> made, changed, gone, spilled;
     txn_begin(U6OL_COMMAND);
+    for(size_t k = 0; k < before.size() && shadow; k++)
+    {   // the spills first (out of the container that goes): to the npc or the deleted record's bag, not stacked
+        const int r = before[k].r;
+        if(!now.count(r) || m->parent(r) == was_parent(r)) continue;
+        Obj *o = rec_obj[r];
+        const int np = m->parent(r);
+        Obj *dest = np == par ? NULL : rec_obj[np];
+        if(np != par && !dest) { txn_end(); snprintf(b, sizeof(b), "%s: spill record %d's new parent %d has no object", what, r, np); stop(b); return -1; }
+        spilled.push_back(r);
+        if(!a->inventory_remove_obj(o, false)) { txn_end(); snprintf(b, sizeof(b), "%s: nuvie could not take spill record %d out", what, r); stop(b); return -1; }
+        a->inventory_add_object(o, dest, false);                 // (at the list's head, as 0x1B59D at the chain's)
+        if(m->flags[r] & 1) o->status |= OBJ_STATUS_OK_TO_TAKE; else o->status &= ~OBJ_STATUS_OK_TO_TAKE;
+        o->set_temporary((m->flags[r] & 0x20) != 0);
+        o->status = (o->status & OBJ_STATUS_MASK_SET) | (m->flags[r] & 0x18);   // the live byte's location bits as the record's
+    }
     for(size_t k = 0; k < before.size() && shadow; k++)
     {
         const int r = before[k].r;
         Obj *o = rec_obj[r];
         if(!now.count(r))
         {   // deleted: out of the inventory (or its bag) without usecode
+            if(o->container && o->container->start())
+                { txn_end(); snprintf(b, sizeof(b), "%s: deleted record %d's nuvie container is not empty after the spills", what, r); stop(b); return -1; }
             gone.push_back(r);
             if(o->is_readied()) a->remove_readied_object(o, false);
             a->inventory_remove_obj(o, false);
@@ -671,7 +705,10 @@ int U6ObjListBridge::converse_items(Actor *a, bool add, int word, int qual, int 
     {
         const int r = after[k].r; Obj *o = rec_obj[r];
         if(!o || u6_objw(o) != after[k].w || (o->qty & 0xFF) != (after[k].q & 0xFF) || (o->obj_n != 0x58 && o->quality != ((after[k].q >> 8) & 0xFF))
-           || (u6_qword(o) & 0xFFFF) != (after[k].q & 0xFFFF) || ((after[k].f & 0x18) == 0x18) != (o->is_readied() ? true : false))
+           || (u6_qword(o) & 0xFFFF) != (after[k].q & 0xFFFF) || ((after[k].f & 0x18) == 0x18) != (o->is_readied() ? true : false)
+           || (std::find(spilled.begin(), spilled.end(), r) != spilled.end()      // (§372: a spilled record's place and take bit)
+               && ((m->parent(r) == par ? o->get_engine_loc() != OBJ_LOC_INV || o->get_actor_holding_obj() != a : o->get_container_obj() != rec_obj[m->parent(r)])
+                   || ((after[k].f & 1) != 0) != ((o->status & OBJ_STATUS_OK_TO_TAKE) != 0))))
         {
             snprintf(b, sizeof(b), "%s: record %d differs after the op (model word %x qty %x flags %x; nuvie %s)", what, r, after[k].w, after[k].q, after[k].f, o ? "object differs" : "none");
             stop(b); return -1;
@@ -679,11 +716,13 @@ int U6ObjListBridge::converse_items(Actor *a, bool add, int word, int qual, int 
     }
     if(getenv("U6_OBJLIST_TRACE"))
     {
-        std::string sm, sc, sg;
+        std::string sm, sc, sg, ss;
+        for(size_t k = 0; k < spilled.size(); k++) { char e[16]; snprintf(e, sizeof(e), " %d", spilled[k]); ss += e; }
         for(size_t k = 0; k < made.size(); k++) { char e[16]; snprintf(e, sizeof(e), " %d", made[k]); sm += e; }
         for(size_t k = 0; k < changed.size(); k++) { char e[16]; snprintf(e, sizeof(e), " %d", changed[k]); sc += e; }
         for(size_t k = 0; k < gone.size(); k++) { char e[16]; snprintf(e, sizeof(e), " %d", gone[k]); sg += e; }
-        fprintf(stderr, "U6OBJLIST %s: actor %d word %x qword %x - made%s, changed%s, deleted%s\n", what, par, t, qword, sm.c_str(), sc.c_str(), sg.c_str());
+        fprintf(stderr, "U6OBJLIST %s: actor %d word %x qword %x - made%s, changed%s, deleted%s%s%s\n", what, par, t, qword, sm.c_str(), sc.c_str(), sg.c_str(),
+                spilled.empty() ? "" : ", spilled", ss.c_str());
     }
     return 1;
 }
