@@ -1473,22 +1473,20 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
     m->walk_window = walk_scope > 0;                     // §290: the write-out residue of a walk's window change
     m->walk_b3_used = -1;
     m->veh_b3 = -1;
-    if(veh_step_x >= 0 && x == veh_step_x && y == veh_step_y && z == 0)
+    if(veh_step_x >= 0 && x == veh_step_x && y == veh_step_y && z == 0 && veh_q_x >= 0)
     {
-        // [U6 orig] plan 109 F4c-1 A: the straight 0x25D7F's first_at on the destination, before the refresh (on a copy:
-        // the step's own queries are not the model's) - unless 0x25D7F returned before it (a damaging tile, 25D7F:63-66)
-        const int tt = terrain_tile(*m, z, y, x);
-        if(!(tt >= 0 && tt < 0x800 && (tf[tt] & 8)))
-        {
-            std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
-            t->na_tile = -1;
-            t->first_at(z, y, x, &tf[0x800], &basetile[0]);
-            m->veh_b3 = t->na_tile >= 0 ? (t->na_tile & 0xFF) : (((y - m->bbca) & 0x3FF) & 0xFF);
-            if(getenv("U6_OBJLIST_TRACE"))
-                fprintf(stderr, "U6OBJLIST vehicle step residue %02x (%s) at %d,%d\n", m->veh_b3, t->na_tile >= 0 ? "a candidate's tile" : "y - BBCA", x, y);
-        }
+        // [U6 orig] plan 109 F4c-1 A: the step's last 0x25D7F's first_at (its square veh_q), before the refresh (on a copy:
+        // the step's own queries are not the model's); 25D7F:63-66 returns before it only with ds:17B4 set - never at the
+        // player's step (only 0x29046 / 0x291E0 set it, and clear it on both paths)
+        const int qx = veh_q_x, qy = veh_q_y;
+        std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
+        t->na_tile = -1;
+        t->first_at(z, qy, qx, &tf[0x800], &basetile[0]);
+        m->veh_b3 = t->na_tile >= 0 ? (t->na_tile & 0xFF) : (((qy - m->bbca) & 0x3FF) & 0xFF);
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST vehicle step residue %02x (%s) at %d,%d (step to %d,%d)\n", m->veh_b3, t->na_tile >= 0 ? "a candidate's tile" : "y - BBCA", qx, qy, x, y);
     }
-    veh_step_x = veh_step_y = -1;
+    veh_step_x = veh_step_y = veh_q_x = veh_q_y = -1;
     m->update(*this, terrain_source, z, y, x);
     m->walk_window = false;
     if(m->veh_b3 >= 0 && m->walk_b3_used >= 0 && getenv("U6_OBJLIST_TRACE"))

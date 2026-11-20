@@ -58,6 +58,7 @@ class Player
  uint8 gargishf; // learned Gargish
  uint8 alcohol; // number of alcoholic drinks consumed
  bool u6_walk_blocked; // [U6 orig] ds:17AE: the last step failed the passability test (0x25D7F) (plan 47)
+ sint32 u6_lq_x = -1, u6_lq_y = -1; // plan 109 F4c-1 A: the square of the step's last 0x25D7F (its first_at's residue)
 
  MapWindow *map_window;
  

@@ -535,11 +535,12 @@ bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx,
 	bridge->selftest_player_phase("update-before");
 	actor_manager->updateActors(dx, dy, level);
 	if(!intact()) return false;
-	// [U6 orig] plan 109 F4c-1 A: a skiff's orthogonal step - the update's write-out takes 0x25D7F's residue (dosbox s347)
-	if(bridge->active() && u6_aboard() && actor->id_n == 0 && (bridge->model().objw[0] & 0x3FF) == OBJ_U6_SKIFF && level == 0 && (rel_x == 0 || rel_y == 0))
-		{ bridge->veh_step_x = dx; bridge->veh_step_y = dy; }
+	// [U6 orig] plan 109 F4c-1 A: a skiff's step - the update's write-out takes the step's last 0x25D7F's residue (dosbox
+	// s347; the last query is the destination, a slide's axis square or a diagonal's corner, 2787E:51-91)
+	if(bridge->active() && u6_aboard() && actor->id_n == 0 && (bridge->model().objw[0] & 0x3FF) == OBJ_U6_SKIFF && level == 0 && u6_lq_x >= 0)
+		{ bridge->veh_step_x = dx; bridge->veh_step_y = dy; bridge->veh_q_x = u6_lq_x; bridge->veh_q_y = u6_lq_y; }
 	obj_manager->u6_update(dx, dy, level, false); // 27CDB uses global 2C5A, independently of the packed actor layer
-	bridge->veh_step_x = bridge->veh_step_y = -1;
+	bridge->veh_step_x = bridge->veh_step_y = bridge->veh_q_x = bridge->veh_q_y = -1;
 	bridge->selftest_player_phase("update-after");
 	if(!intact()) return false;
 	u6_step_updated = true;
@@ -560,6 +561,7 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
  // [U6 orig] §290: 0x2787E's on-foot step - its window change writes out with 0x199FF's residue (U6ObjList.h window)
  struct WalkScope { bool on; WalkScope(bool o) : on(o) { if(on) U6ObjListBridge::get()->walk_scope++; } ~WalkScope() { if(on) U6ObjListBridge::get()->walk_scope--; } };
  WalkScope walk_scope(game_type == NUVIE_GAME_U6 && !Game::get_game()->get_party()->is_in_vehicle());
+ u6_lq_x = u6_lq_y = -1; // plan 109 F4c-1 A: set by this step's 0x25D7F checks only
 	const uint8 raft_movement_tbl[] = {
 			NUVIE_DIR_N, NUVIE_DIR_NE, NUVIE_DIR_N, NUVIE_DIR_NW, NUVIE_DIR_N, NUVIE_DIR_NE, NUVIE_DIR_NW, NUVIE_DIR_N,
 			NUVIE_DIR_NE, NUVIE_DIR_NE, NUVIE_DIR_E, NUVIE_DIR_N, NUVIE_DIR_NE, NUVIE_DIR_E, NUVIE_DIR_NE, NUVIE_DIR_N,
@@ -701,6 +703,7 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
         u6_step_dir = get_original_dir_code(get_direction_code(rel_x, rel_y));
         ActorMoveFlags pass_flags = ACTOR_IGNORE_DANGER | ACTOR_IGNORE_PARTY_MEMBERS;
         uint16 target_x = (x + rel_x) & 0x3FF, target_y = (y + rel_y) & 0x3FF;
+        u6_lq_x = target_x; u6_lq_y = target_y;   // plan 109 F4c-1 A: each 0x25D7F's square, in the original order
         bool passable = actor->check_move(target_x, target_y, z, pass_flags);
         if(!passable)
         {
@@ -713,6 +716,7 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
             for(int k = 0; k < 2 && !passable; k++)
             {
               bool try_x = ((k == 0) == x_first);
+              if(try_x) { u6_lq_x = target_x; u6_lq_y = y; } else { u6_lq_x = x; u6_lq_y = target_y; }
               if(try_x ? actor->check_move(target_x, y, z, pass_flags) : actor->check_move(x, target_y, z, pass_flags))
               {
                 if(try_x)
@@ -725,11 +729,20 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
             }
           }
         }
-        else if(rel_x && rel_y && !actor->check_move(target_x, y, z, pass_flags)
-                && !actor->check_move(x, target_y, z, pass_flags))
+        else if(rel_x && rel_y)
         {
-          passable = false;
-          u6_walk_blocked = true; // 27A81..27AC3: no slide after a blocked corner
+          // 0x27A81..0x27AC3 (2787E:86-91): the corner (current y, destination x), then - only if it fails - (destination
+          // y, current x); both failing: no slide after a blocked corner
+          u6_lq_x = target_x; u6_lq_y = y;
+          if(!actor->check_move(target_x, y, z, pass_flags))
+          {
+            u6_lq_x = x; u6_lq_y = target_y;
+            if(!actor->check_move(x, target_y, z, pass_flags))
+            {
+              passable = false;
+              u6_walk_blocked = true; // 27A81..27AC3: no slide after a blocked corner
+            }
+          }
         }
         bool moved = false;
         if(passable)
