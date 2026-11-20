@@ -739,6 +739,8 @@ public:
     bool f4a_window_prepare(int z, int y, int x);   // plan 109 F4a-1d
     int f4c_actor = -1;                               // plan 109 F4c-2a: the party member whose record became a map object (the last)
     std::set<int> f4c_actors;                         // plan 109 F4c-1: every party member whose record became a map object
+    bool f4c_old_elsewhere(Obj *old, int blk);
+    std::vector<std::pair<Obj *, int> > f4c_kids_out;   // (F4c-1: the consumed entry's children, now actor r's)
     bool f4c_is(int n) const { return f4c_actors.count(n) != 0 || f4c_contained.count(n) != 0; }
     // plan 109 F4c-1 (representation A): a member whose record a block read made a contained object - the block's object
     // stays in its container (unbound), nuvie's actor stays hidden with the party aboard

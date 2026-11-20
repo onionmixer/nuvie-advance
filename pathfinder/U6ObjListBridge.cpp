@@ -558,6 +558,21 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
 
 /* model events -> Obj* bindings: 'L' block merged (file ordinal k -> record), 'U' block written out (ordinal k <-
  * record; the Obj* list of the block is kept for the next load), 'D' record freed */
+/* plan 109 F4c-1: an object a block read's overwrite deletes must not stand in another block's list (a written-out
+ * block's saved object: clearing it would hide its loss) - a typed stop then */
+bool U6ObjListBridge::f4c_old_elsewhere(Obj *old, int blk)
+{
+    for(std::map<int, std::vector<Obj *> >::iterator it = blk_objs.begin(); it != blk_objs.end(); it++)
+        if(it->first != blk && std::find(it->second.begin(), it->second.end(), old) != it->second.end())
+        {
+            char bb[160];
+            snprintf(bb, sizeof(bb), "free L: a block read overwrote a record whose object is in written-out block %d's list (not translated)", it->first);
+            stop(bb);
+            return true;
+        }
+    return false;
+}
+
 void U6ObjListBridge::bind_events()
 {
     for(size_t e = 0; e < m->events.size(); e++)
@@ -572,6 +587,7 @@ void U6ObjListBridge::bind_events()
             if(blk_objs[ev.blk].size() > ev.recs.size())
                 drop_suffix(ev.blk, ev.recs.size());     // plan 109i-40d1: a path without nuvie's own window step
             std::vector<Obj *> &objs = blk_objs[ev.blk];
+            std::vector<std::pair<Obj *, int> > moved;   // (F4c-1: an overwritten object's children, to the new one)
             for(size_t k = 0; k < ev.recs.size(); k++)
             {
                 if(!shadow) break;                       // (a stop above: nuvie's own game goes on - nothing more to bind)
@@ -598,6 +614,7 @@ void U6ObjListBridge::bind_events()
                     { std::vector<Obj *> &bv = blk_objs[ev.blk]; for(size_t q = 0; q < bv.size(); q++) if(bv[q] == ob) bv[q] = NULL; }
                     f4c_take_actor(ob, r, m->Z(r), m->Y(r), m->X(r), m->objw[r]);
                     if(!shadow) continue;
+                    moved.insert(moved.end(), f4c_kids_out.begin(), f4c_kids_out.end());   // (checked after the read)
                     if(getenv("U6_OBJLIST_TRACE"))
                         fprintf(stderr, "U6OBJLIST free L: block %d ordinal %d took party member record %d (word %x)\n", ev.blk, (int)k, r, m->objw[r]);
                     continue;
@@ -613,11 +630,18 @@ void U6ObjListBridge::bind_events()
                     // [U6 orig] plan 109 F4c-1: the read writes a record that is still bound - L's created object, or an
                     // earlier ordinal of this read (the free chain passes L again): that object has no record any more
                     Obj *old = rec_obj[r];
-                    if(old->container && old->container->start())
-                        { stop("free L: a block read overwrote a bound record whose object holds things (not translated)"); continue; }
+                    // [U6 orig] plan 109 F4c-1: the old object's children keep r as their parent word - they are the new
+                    // object's now (a later ordinal that reuses a child's record replaces that child in its turn)
+                    std::vector<Obj *> kids;
+                    for(U6Link *kl = old->container ? old->container->start() : NULL; kl; kl = kl->next) kids.push_back((Obj *)kl->data);
+                    if(f4c_old_elsewhere(old, ev.blk)) continue;
                     { std::vector<Obj *> &bv = blk_objs[ev.blk]; for(size_t q = 0; q < bv.size(); q++) if(bv[q] == old) bv[q] = NULL; }
+                    for(size_t q = 0; q < moved.size(); q++) if(moved[q].first == old) moved[q].first = NULL;   // (deleted below)
                     bind(r, objs[k]);
                     txn_begin(U6OL_CLEANUP);
+                    if(!kids.empty() && !objs[k]->container) objs[k]->make_container();
+                    for(size_t q = 0; q < kids.size(); q++)
+                        { old->container->remove(kids[q]); objs[k]->container->add(kids[q]); kids[q]->set_in_container(objs[k]); moved.push_back(std::make_pair(kids[q], r)); }
                     if(old->obj_n == OBJ_U6_EGG) Game::get_game()->get_egg_manager()->remove_egg(old);
                     if(old->status & OBJ_STATUS_TEMPORARY) Game::get_game()->get_obj_manager()->temp_obj_list_remove(old);
                     Game::get_game()->get_obj_manager()->unlink_from_engine(old, false);
@@ -634,6 +658,9 @@ void U6ObjListBridge::bind_events()
                     // object is gone in the original: the block's object first, then the held one deleted (its children
                     // stay held: they keep its number as their parent, cut)
                     Obj *old = rec_obj[r];
+                    if(f4c_old_elsewhere(old, ev.blk)) continue;
+                    { std::vector<Obj *> &bv = blk_objs[ev.blk]; for(size_t q = 0; q < bv.size(); q++) if(bv[q] == old) bv[q] = NULL; }
+                    for(size_t q = 0; q < moved.size(); q++) if(moved[q].first == old) moved[q].first = NULL;   // (deleted below)
                     bind(r, objs[k]);
                     txn_begin(U6OL_CLEANUP);
                     std::vector<Obj *> kids;
@@ -655,6 +682,26 @@ void U6ObjListBridge::bind_events()
                     if(fn_parked[q].first == objs[k]) fn_parked[q].second = r;
                 // plan 109i-42 §70: a back record (0x1AF) whose object no rider owns is nobody's
                 if(objs[k] && (m->objw[r] & 0x3FF) == 0x1AF && !objs[k]->is_actor_obj()) orphan_backs.insert(r);
+            }
+            // plan 109 F4c-1: a moved child still bound must be in the model what nuvie shows - its record contained
+            // in the new object's; else (its record a map object or another's child, not rewritten by this read) a stop
+            // (0x19D00 / 0x19D59: the parent's content walk must reach it too, else the original hides it - not translated)
+            for(size_t q = 0; shadow && q < moved.size(); q++)
+            {
+                if(!moved[q].first) continue;            // (replaced by a later ordinal: deleted)
+                const int cr = obj_record(moved[q].first), p = moved[q].second;
+                bool reach = false;
+                for(int c = m->first_child(p); c >= 0 && !reach; c = m->next_child(p, c)) reach = (c == cr);
+                // (under an actor record only state 8 - unreadied inventory - is what nuvie holds)
+                if(cr < 0 || (m->flags[cr] & 0x18) == 0 || (p < 0x100 && (m->flags[cr] & 0x18) != 8) || m->parent(cr) != p || !reach)
+                {
+                    char bb[200];
+                    snprintf(bb, sizeof(bb), "free L: an overwritten object's child record %d is not its new object's (flags %x parent %d, new %d, reached %d: not translated)",
+                             cr, cr >= 0 ? m->flags[cr] : 0, cr >= 0 ? m->parent(cr) : -1, p, (int)reach);
+                    stop(bb);
+                }
+                else if(getenv("U6_OBJLIST_TRACE"))
+                    fprintf(stderr, "U6OBJLIST free L: child record %d stays under the overwritten record %d's new owner\n", cr, p);
             }
             // plan 108: the block is resident now - its objects are bound; the list would keep pointers nuvie may free
             // later (a new object at a freed address then looks like a written-out block's object)
@@ -2925,6 +2972,17 @@ void U6ObjListBridge::f4c_take_actor(Obj *o, int r, int z, int y, int x, int w)
         it->set_in_container(f4a_holder);
         f4a_parked.insert(it);
         if(inv.size() < 120) { char e[16]; snprintf(e, sizeof(e), " %d", obj_record(it)); inv += e; }
+    }
+    // [U6 orig] plan 109 F4c-1: the consumed entry's children keep r as their parent word (state 8) - the original's
+    // inventory of actor r is the records under r (0x19D00 / 0x19D59), so they are its unreadied inventory now
+    f4c_kids_out.clear();
+    std::vector<Obj *> kids;
+    for(U6Link *l = o->container ? o->container->start() : NULL; l; l = l->next) kids.push_back((Obj *)l->data);
+    for(size_t i = 0; i < kids.size(); i++)
+    {
+        o->container->remove(kids[i]);
+        a->inventory_add_object(kids[i], NULL, false);
+        f4c_kids_out.push_back(std::make_pair(kids[i], r));
     }
     txn_end();
     a->u6_place((uint16)x, (uint16)y, (uint8)z);
@@ -5871,6 +5929,10 @@ int U6ObjListBridge::standing_hazard(Actor *a)
     int k = search_hazard(id, &rec, &tile);
     if(!k)
         return 1;
+    // [U6 orig] plan 109 F4c-1 (A): 0x12F9B searched the contained record's raw bytes as a square (search_hazard does
+    // too); what the hit then does to the hidden member is not translated
+    if(f4c_contained.count(id))
+        { stop("free L: a standing hazard on a party member whose record is a contained object (F4c-1 A: not translated)"); return 0; }
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr,"U6OBJLIST standing hazard: actor %d tile %d record %d\n", id, tile, rec);
     return hazard_apply(a, k, rec, tile) ? 1 : 0;
