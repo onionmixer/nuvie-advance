@@ -1245,6 +1245,8 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
                     U6ObjListBridge::get()->status_sync(cnpc); // plan 109i-42 §45: the model learns 0x80 / the alignment
                 }
                     // 0: SUCCESS
+                if(getenv("U6_OBJLIST_TRACE"))
+                    fprintf(stderr, "U6OBJLIST converse JOIN npc %d -> %d\n", cnpc->get_actor_num(), (int)out.val);
             }
             break;
         case U6OP_LEAVE: // 0xcc
