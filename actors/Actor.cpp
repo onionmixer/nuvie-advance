@@ -2191,6 +2191,17 @@ void Actor::resurrect(MapCoord new_position, Obj *body_obj)
 	//actor->set_worktype(0x1);
 
 	// [U6 orig] plan 103c: a dead Avatar stays in party slot 0 (0x2C4AC-0x2C4B5): do not add it twice
+	// [U6 orig] plan 109 §377: 0x22B02 (22B02.c:70-71) joins every raised actor with 0x80 through 0x1EF66 - no membership
+	// test, so a dead copy still in the roster (a member twice there, 0x2C4AC pulled one slot) gets another slot;
+	// 0x1EF66's own answers stay (aboard 1, a party of 8 2). The Avatar is raised without it (0x1890C: 0x1897B)
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && id_n != 1)
+	{
+		Party *pty = Game::get_game()->get_party();
+		pty->u6_dead_kept_erase(id_n);
+		if(is_in_party() && !Game::get_game()->get_player()->u6_aboard() && pty->get_party_size() < pty->get_party_max())
+			pty->add_actor(this);
+	}
+	else
 	if(is_in_party() && Game::get_game()->get_party()->get_member_num(this) < 0) //actor in party
 		Game::get_game()->get_party()->add_actor(this);
 

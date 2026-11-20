@@ -23,6 +23,7 @@
  *
  */
 
+#include <set>
 #include <string>
 //#include <cassert>
 #include "ObjManager.h"
@@ -122,6 +123,13 @@ class Party {
  uint8 u6_saved_wt; // [U6 orig] ds:2CC4: the designated member's worktype before 0x2B1AC / 0x13B62 / the solo key / 0x2B0B8 made it 2
 
  bool defer_removing_dead_members;
+ // [U6 orig] plan 109 §377: dead actors that stay in the roster - the death 0x2C4AC-0x2C536 pulls only the first slot
+ // of a member twice in the roster (0x1EF66), and a load keeps whatever the roster holds; the cleanup loops pass them
+ std::set<uint8> u6_dead_kept;
+public:
+ void u6_dead_kept_erase(uint8 n) { u6_dead_kept.erase(n); }
+ bool u6_dead_keeps(Actor *a);
+protected:
 
  Obj *rest_campfire;
  uint64_t rest_campfire_token; // plan 109i-42 §117: the campfire may be deleted before rest_sleep (a resurrection's cleanup)

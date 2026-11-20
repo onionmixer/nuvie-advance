@@ -116,6 +116,7 @@ bool Party::load(NuvieIO *objlist)
 
  objlist->seek(OBJLIST_OFFSET_NUM_IN_PARTY);
  num_in_party = objlist->read1();
+ u6_dead_kept.clear();
 
 
  objlist->seek(OBJLIST_OFFSET_PARTY_NAMES);
@@ -142,6 +143,9 @@ bool Party::load(NuvieIO *objlist)
     member[i].actor->set_in_party(true, game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->loading_original());
     if(game->get_game_type() == NUVIE_GAME_U6)
       member[i].actor->u6_set_status_byte(st);
+    // plan 109 §377: a dead actor the saved roster holds stays there (0x14A6A reads the roster as it is)
+    if(game->get_game_type() == NUVIE_GAME_U6 && i != 0 && (st & ACTOR_STATUS_DEAD))
+      u6_dead_kept.insert(actor_num);
    }
    //member[i].inactive = false; // false unless actor is asleep, or paralyzed (is_immobile)
   }
@@ -305,6 +309,9 @@ bool Party::remove_actor(Actor *actor, bool keep_party_flag)
            member[i] = member[i+1];
         }
       num_in_party--;
+      // [U6 orig] plan 109 §377: 0x2C4C8-0x2C52A removes this one slot and ends - another slot of the dead actor stays
+      if(game->get_game_type() == NUVIE_GAME_U6 && actor->is_alive() == false && contains_actor(actor))
+        u6_dead_kept.insert(actor->get_actor_num());
 
       reform_party();
       if(game->is_new_style())
@@ -326,6 +333,11 @@ bool Party::remove_actor(Actor *actor, bool keep_party_flag)
   }
 
  return false;
+}
+
+bool Party::u6_dead_keeps(Actor *a)
+{
+  return game->get_game_type() == NUVIE_GAME_U6 && u6_dead_kept.count(a->get_actor_num()) != 0;
 }
 
 bool Party::remove_dead_actor(Actor *actor)
@@ -671,7 +683,7 @@ void Party::follow(sint8 rel_x, sint8 rel_y, Actor *anchor)
     for(int p=get_party_size()-1; p>=0;p--)
     {
         Actor *a = get_actor(p);
-        if(a->is_alive() == false && p != 0)   // [U6 orig] 0x2C4AC-0x2C4B5: roster slot 0 (the Avatar) stays (plan 103c)
+        if(a->is_alive() == false && p != 0 && !u6_dead_keeps(a))   // [U6 orig] 0x2C4AC-0x2C4B5: roster slot 0 (the Avatar) stays (plan 103c)
         	remove_actor(a, PARTY_KEEP_PARTY_FLAG);
     }
 }
@@ -690,7 +702,7 @@ void Party::u6_follow_idle()
     for(int p=get_party_size()-1; p>=0;p--)
     {
         Actor *a = get_actor(p);
-        if(a->is_alive() == false && p != 0)   // [U6 orig] 0x2C4AC-0x2C4B5: roster slot 0 (the Avatar) stays (plan 103c)
+        if(a->is_alive() == false && p != 0 && !u6_dead_keeps(a))   // [U6 orig] 0x2C4AC-0x2C4B5: roster slot 0 (the Avatar) stays (plan 103c)
         	remove_actor(a, PARTY_KEEP_PARTY_FLAG);
     }
 }
@@ -707,7 +719,7 @@ bool Party::u6_formation_step(bool teleport)
     for(int p=get_party_size()-1; p>=0;p--)
     {
         Actor *a = get_actor(p);
-        if(a->is_alive() == false && p != 0)   // [U6 orig] 0x2C4AC-0x2C4B5: roster slot 0 (the Avatar) stays (plan 103c)
+        if(a->is_alive() == false && p != 0 && !u6_dead_keeps(a))   // [U6 orig] 0x2C4AC-0x2C4B5: roster slot 0 (the Avatar) stays (plan 103c)
         	remove_actor(a, PARTY_KEEP_PARTY_FLAG);
     }
     return moved;
@@ -732,7 +744,7 @@ void Party::u6_formation_after_teleport()
     for(int p=get_party_size()-1; p>=0;p--)
     {
         Actor *a = get_actor(p);
-        if(a->is_alive() == false && p != 0)   // [U6 orig] 0x2C4AC-0x2C4B5: roster slot 0 (the Avatar) stays (plan 103c)
+        if(a->is_alive() == false && p != 0 && !u6_dead_keeps(a))   // [U6 orig] 0x2C4AC-0x2C4B5: roster slot 0 (the Avatar) stays (plan 103c)
         	remove_actor(a, PARTY_KEEP_PARTY_FLAG);
     }
     for(int p = 0; p < get_party_size(); p++)

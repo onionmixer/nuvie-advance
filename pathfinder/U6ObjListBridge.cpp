@@ -5838,8 +5838,9 @@ void U6ObjListBridge::res_apply_actors()
         int i = ra->roster[k];
         Actor *ac = am->get_actor((uint8)i);
         if(!ac) continue;
-        if(party->get_member_num(ac) < 0)
-            party->add_actor(ac);                              // (set_in_party writes the worktype and the alignment)
+        party->u6_dead_kept_erase((uint8)i);
+        party->add_actor(ac);                                  // (set_in_party writes the worktype and the alignment; plan 109
+                                                               // §377: as the model's 0x1EF66 - a dead copy in the roster too)
         ac->u6_set_worktype_byte(ra->wt[i]);
         ac->u6_set_combat_mode_byte(ra->ce[i]);               // plan 109 S8c: the model's 0x1EF66 combat mode (set_in_party's 3)
         ac->u6_set_status_byte(m->astat[i]);
