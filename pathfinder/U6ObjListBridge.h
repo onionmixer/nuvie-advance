@@ -746,6 +746,7 @@ public:
     // plan 109 §370: the conversation's NEW (0x20574 -> 0x1B701) / DELETE (0x2056C -> 0x1B8B8) on actor a's things:
     // 1 translated (nuvie's own op skipped), 0 no shadow, -1 stopped (nuvie's own op follows in compatibility)
     int converse_items(Actor *a, bool add, int word, int qual, int quant);
+    int converse_give(Actor *from, Actor *to, int word, int qual);   // plan 109 §371: GIVE 0x20632 (1 / 0 / -1 as above)
     int recut_seen = 0;                                        // plan 109 F4c-1: Mem::recut already parked
     std::vector<std::pair<Obj *, int> > f4c_kids_out;   // (F4c-1: the consumed entry's children, now actor r's)
     bool f4c_is(int n) const { return f4c_actors.count(n) != 0 || f4c_contained.count(n) != 0; }

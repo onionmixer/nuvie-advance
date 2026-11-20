@@ -688,6 +688,56 @@ int U6ObjListBridge::converse_items(Actor *a, bool add, int word, int qual, int 
     return 1;
 }
 
+/* [U6 orig] plan 109 §371: the conversation's GIVE 0x20632 (table cs:0x155C, op - 0x9C = 0x2D): r = 0x19FA2(quality, word,
+ * from) - from's first direct child of that type (record word & 0x3FF == word) and quality (the quantity's high byte; a
+ * negative signed quality: any; ds:0656 set: unreadied only) - then 0x1B59D(0x10, to, r): r with its contents into to's
+ * inventory at the chain's head (the record moves: a whole stack, its identity kept); nothing when there is none (1B59D(-1)).
+ * nuvie's own GIVE took one unit and made a new one (even from nothing). The model decides, nuvie's object follows. */
+int U6ObjListBridge::converse_give(Actor *from, Actor *to, int word, int qual)
+{
+    if(!shadow) return 0;
+    char b[220];
+    if(cmd_on || !txns.empty()) { stop("converse GIVE: inside another operation"); return -1; }
+    sync_payload();
+    const int pf = from->get_actor_num(), pt = to->get_actor_num();
+    const int q = (int16_t)(qual & 0xFFFF);
+    int r = -1, moved = -1;
+    {
+        std::unique_ptr<U6ObjList::Mem> tc(new U6ObjList::Mem(*m));
+        r = tc->find_stack(q, word & 0xFFFF, pf);
+        if(r >= 0) moved = tc->into_container(0x10, pt, r);
+        if(tc->pred_fail || tc->ub_events || tc->uninit || tc->hang)
+            { stop("converse GIVE: undefined behaviour in the model"); return -1; }
+    }
+    if(r < 0 || moved < 0)
+    {
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST converse GIVE: %d -> %d word %x quality %d - %s\n", pf, pt, word & 0xFFFF, q, r < 0 ? "none found" : "refused (0x1B59D)");
+        return 1;                                        // the original changes nothing
+    }
+    Obj *o = rec_obj[r];
+    if(!o || o->get_actor_holding_obj() != from || o->get_engine_loc() == OBJ_LOC_CONT)
+        { snprintf(b, sizeof(b), "converse GIVE: record %d is not an object of the giver's inventory (not translated)", r); stop(b); return -1; }
+    m->find_stack(q, word & 0xFFFF, pf);
+    if(m->into_container(0x10, pt, r) != r || model_broken())
+        { stop("converse GIVE: the live model differs from its copy"); return -1; }
+    txn_begin(U6OL_COMMAND);
+    if(o->is_readied()) from->remove_readied_object(o, false);
+    from->inventory_remove_obj(o, false);
+    to->inventory_add_object(o, NULL, false);
+    if(m->flags[r] & 1) o->status |= OBJ_STATUS_OK_TO_TAKE; else o->status &= ~OBJ_STATUS_OK_TO_TAKE;
+    o->set_temporary((m->flags[r] & 0x20) != 0);
+    txn_end();
+    bind_events();
+    if(!shadow) return -1;
+    if(rec_obj[r] != o || o->get_actor_holding_obj() != to || o->is_readied() || (m->flags[r] & 0x18) != 0x10 || m->parent(r) != pt
+       || u6_objw(o) != m->objw[r] || (u6_qword(o) & 0xFFFF) != (m->qty[r] & 0xFFFF))
+        { snprintf(b, sizeof(b), "converse GIVE: record %d differs after the move", r); stop(b); return -1; }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST converse GIVE: record %d (word %x qty %x) from %d to %d\n", r, m->objw[r], m->qty[r], pf, pt);
+    return 1;
+}
+
 /* [U6 orig] plan 109 §368: the conversation's LEAVE 0x1F048 (1F048.c:30-38) - after the roster pull, while npc r has a first
  * child: 0x1B26F(that child) onto r's square (the subtree moves, 0x18 cleared, at the square's chain head), 0x2F82E (the
  * take flag on it and its contained run); then 0x1B26F(r) on its own square. Done here before Party::remove_actor:

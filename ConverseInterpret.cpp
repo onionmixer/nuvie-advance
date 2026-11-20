@@ -849,6 +849,13 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
             cnpc = converse->actors->get_actor(npc_num(v[2]));
             if(!cnpc)
                 break;
+            // [U6 orig] plan 109 §371: GIVE 0x20632 = 0x19FA2(quality, word, from) then 0x1B59D(0x10, to, r) - the record moves
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active())
+            {
+                Actor *to_npc = converse->actors->get_actor(npc_num(v[3]));
+                if(to_npc && U6ObjListBridge::get()->converse_give(cnpc, to_npc, (int)v[0], (int)v[1]) == 1)
+                    break;
+            }
             cnpc->inventory_del_object(v[0], 1, v[1]);
             cnpc = converse->actors->get_actor(npc_num(v[3]));
             if(cnpc)
