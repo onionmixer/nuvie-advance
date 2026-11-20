@@ -537,14 +537,15 @@ bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx,
 	if(!intact()) return false;
 	// [U6 orig] plan 109 F4c-1 A: a vehicle step - the update's write-out takes the step's last 0x25D7F's residue (dosbox
 	// s347; the last query is the destination, a slide's axis square or a diagonal's corner, 2787E:51-91): a skiff, a raft
-	// (0x0F54(5) only, 2787E:138) and a ship in a wind (ds:2C53 >= 0: 0x0F54 with its table) - a becalmed ship runs
+	// or a balloon (0x0F54(5) only, 2787E:138) and a ship in a wind (ds:2C53 >= 0: 0x0F54 with its table) - a becalmed ship runs
 	// 0x28F67 on its own square instead (2787E:125-143), the on-foot step's cost: §290's residue (0xFF / the cleanup's)
 	bool calm_ship = false;
 	if(bridge->active() && u6_aboard() && actor->id_n == 0 && level == 0 && u6_lq_x >= 0)
 	{
 		const int vt = bridge->model().objw[0] & 0x3FF;
 		const bool wind = Game::get_game()->get_weather()->get_wind_dir() != NUVIE_DIR_NONE;
-		if(vt == OBJ_U6_SKIFF || vt == OBJ_U6_RAFT || (vt == OBJ_U6_SHIP && wind))
+		// (a balloon: one 0x1A7 record, 0x34053:25; its direction the wind's, 2787E:25-44, cost 0x0F54(5))
+		if(vt == OBJ_U6_SKIFF || vt == OBJ_U6_RAFT || vt == OBJ_U6_INFLATED_BALLOON || (vt == OBJ_U6_SHIP && wind))
 			{ bridge->veh_step_x = dx; bridge->veh_step_y = dy; bridge->veh_q_x = u6_lq_x; bridge->veh_q_y = u6_lq_y; }
 		else if(vt == OBJ_U6_SHIP)
 			{ calm_ship = true; bridge->walk_scope++; }
