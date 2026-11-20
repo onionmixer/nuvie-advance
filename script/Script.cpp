@@ -4977,14 +4977,14 @@ static int nscript_u6_selftest_effects(lua_State *L)
         std::vector<int> after; int n = t->chain(after);
         bool cyc = n > U6ObjList::N;
         std::vector<char> in(U6ObjList::N, 0); if(!cyc) for(size_t q=0;q<after.size();q++) if(after[q]>=0&&after[q]<U6ObjList::N) in[after[q]]=1;
-        int da=0, dob=0, first=-1, last=-1;
-        if(!cyc) for(size_t q=0;q<before.size();q++) if(!in[before[q]]) { if(before[q]<0x100) da++; else dob++; if(first<0) first=before[q]; last=before[q]; }
+        int da=0, dob=0, first=-1, last=-1, dmap=0;
+        if(!cyc) for(size_t q=0;q<before.size();q++) if(!in[before[q]]) { if(before[q]<0x100) { da++; if((t->flags[before[q]]&0x18)==0) dmap++; } else dob++; if(first<0) first=before[q]; last=before[q]; }
         std::string seg;   // the first dropped records: number, flags, parent word (contained) and the roster
         { int shown=0; if(!cyc) for(size_t q=0;q<before.size()&&shown<8;q++) if(!in[before[q]]) { int rr=before[q]; char f[48];
             snprintf(f,sizeof(f)," %d:%02x/%d", rr, t->flags[rr]&0xFF, (t->flags[rr]&0x18) ? t->parent(rr) : -1); seg+=f; shown++; } }
         { char f[64]; snprintf(f,sizeof(f)," roster"); seg+=f; for(int k=0;k<6;k++){ snprintf(f,sizeof(f)," %d", t->roster[k]); seg+=f; } }
-        char e[240]; snprintf(e,sizeof(e),"fillers %d took %d i4 %d pos0 %d pos4 %d cycle %d dropped actors %d objects %d first %d last %d obj_free %d (kind %d)",
-            fillers, r, i4, pos0, pos4, (int)cyc, da, dob, first, last, t->obj_free, t->alloc_kind(t->obj_free, NULL));
+        char e[260]; snprintf(e,sizeof(e),"fillers %d took %d i4 %d pos0 %d pos4 %d cycle %d dropped actors %d objects %d first %d last %d obj_free %d (kind %d) map actors %d",
+            fillers, r, i4, pos0, pos4, (int)cyc, da, dob, first, last, t->obj_free, t->alloc_kind(t->obj_free, NULL), dmap);
         lua_pushstring(L,(std::string(e)+" |"+seg).c_str()); return 1; }
     else if(!strcmp(op,"inv-cycle")) { // plan 109 F4-2 (test only, a copy): the main list's last two records made a cycle,
         // then 0x1BFE7 (fix_inventory) - inv_hang, no endless loop; arg 1: a control without the cycle
