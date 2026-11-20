@@ -108,6 +108,7 @@ public:
     std::vector<char> dropped;
     int f4c_taken;                   // plan 109 F4c-2a: a map create handed out this cut actor record (a party member aboard)
     int f4d_taken;                   // plan 109 F4c-2d: the last cut object record a map create handed out (-1: none)
+    std::vector<int> f4c_reads;      // plan 109 F4c-1: the cut actor records block reads handed out (the bridge takes them)
     int area_hang;                   // plan 109 F4a-1a: 0x19DCD's walk went round a list cycle (more than 2N steps from 0x19E9E)
     long long a_steps;
     std::vector<int> alloc_log;      // plan 109 F4a/F4c stage 1: (ordinal or -1 for a create, record, kind) past the junction:
@@ -179,7 +180,7 @@ public:
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
             memset(objw, 0, sizeof(objw)); memset(qty, 0, sizeof(qty)); for(int i = 0; i < 1600; i++) cache[i] = -1;
-            bdd8 = 0; free_link = -1; free_collide = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; f4a_front = f4a_back = f4a_dropped_actors = f4a_dropped_objs = 0; f4a_first = f4a_last = -1; dropped.clear(); f4c_taken = -1; f4d_taken = -1; area_hang = 0; a_steps = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
+            bdd8 = 0; free_link = -1; free_collide = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; f4a_front = f4a_back = f4a_dropped_actors = f4a_dropped_objs = 0; f4a_first = f4a_last = -1; dropped.clear(); f4c_taken = -1; f4d_taken = -1; f4c_reads.clear(); area_hang = 0; a_steps = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1; walk_window = false; last_pred = -2; walk_b3_used = -1;
@@ -460,9 +461,12 @@ public:
                 // plan 109 F4a/F4c stage 1: what this ordinal receives; F4e: the chain's end with records counted
                 const int kind = alloc_kind(obj_free, &live);
                 alloc_log.push_back(k); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
-                // plan 109 F4a-1d: a cut object record (kind 5, >= 0x100) is read into as the original does
-                if(kind == 1 || kind == 2 || kind == 3 || (kind == 5 && obj_free < 0x100)) free_collide++;
+                // plan 109 F4a-1d / F4c-1: a cut object record (kind 5, >= 0x100) is read into as the original does; a cut
+                // actor record (a party member aboard) once - the member becomes this ordinal's object (the bridge's B)
+                // (L itself, kind 1, is overwritten too - the chain can pass it several times: every such ordinal aliases L)
+                if(kind == 2 || kind == 3) free_collide++;
                 if(kind == 5 && obj_free >= 0x100) dropped[obj_free] = 0;
+                if(kind == 5 && obj_free < 0x100) { dropped[obj_free] = 0; f4c_reads.push_back(obj_free); }
             }
             if(obj_free < 0 || obj_free >= N)
             {

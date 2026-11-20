@@ -737,7 +737,12 @@ public:
     Obj *f4a_holder = NULL;
     void f4a_park();
     bool f4a_window_prepare(int z, int y, int x);   // plan 109 F4a-1d
-    int f4c_actor = -1;                               // plan 109 F4c-2a: the party member whose record became a map object
+    int f4c_actor = -1;                               // plan 109 F4c-2a: the party member whose record became a map object (the last)
+    std::set<int> f4c_actors;                         // plan 109 F4c-1: every party member whose record became a map object
+    bool f4c_is(int n) const { return f4c_actors.count(n) != 0 || f4c_contained.count(n) != 0; }
+    // plan 109 F4c-1 (representation A): a member whose record a block read made a contained object - the block's object
+    // stays in its container (unbound), nuvie's actor stays hidden with the party aboard
+    std::map<int, Obj *> f4c_contained;
     Obj *f4c_consumed = NULL;                         // the created object whose record that was (kept for the caller, unbound)
     void f4c_take_actor(Obj *o, int r, int z, int y, int x, int w);
     std::vector<std::vector<uint8> > s3_images;          // plan 109 S7e S3: the block files of a save whose re-read cycles

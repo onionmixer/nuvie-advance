@@ -1733,7 +1733,7 @@ void U6Actor::set_worktype(uint8 new_worktype, bool init)
  if(new_worktype == worktype)
    return;
  // plan 109 F4c-2b: nuvie's worktype change can restore the old body word (1743) - not for a record a create took
- if(U6ObjListBridge::get()->active() && U6ObjListBridge::get()->f4c_actor == (int)id_n)
+ if(U6ObjListBridge::get()->active() && U6ObjListBridge::get()->f4c_is((int)id_n))
    U6ObjListBridge::get()->vehicle_untranslated("a worktype change for a party member whose record is a map object (free L F4c)");
 
  if(worktype == WORKTYPE_U6_SLEEP || worktype == WORKTYPE_U6_PLAY_LUTE)
