@@ -145,7 +145,7 @@ void U6ObjListBridge::reset()
     // reads (0x1C636, the reader of odd ordinals) see it; a capture of the outgoing model stays the buffer's content
     const bool bb_carry = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
-    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
+    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
     // live RAII scopes and deliberately retain their previous reset contract.
@@ -1507,6 +1507,42 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         U6Layer::ww(&view_ds[0], 0x5E6, m->terrain.offset_y);
     }
     bind_events();
+    if(shadow && m->recut != recut_seen)
+    {
+        // [U6 orig] plan 109 F4c-1: the reads left records outside the main list (Mem::remark_cut); 18146's rebuild after
+        // the window change (1838C) leaves them unreachable as F4a-1c's cut records - their new objects leave the map too
+        recut_seen = m->recut;
+        if(!f4a_active || !f4a_rebuild)
+            { stop("free L: a window read left records outside the main list without the F4a cut state (not translated)"); return; }
+        f4a_park();
+    }
+    if(getenv("U6_OBJLIST_TRACE") && shadow && m->free_link >= 0)
+    {   // (measurement, plan 109 free L: records nuvie binds that the model's main list does not reach)
+        const std::vector<char> lv = m->live_set();
+        std::string ks; int n = 0, nf = 0;
+        std::vector<char> onfree(U6ObjList::N, 0);
+        for(int i = m->obj_free, c = 0; i >= 0 && i < U6ObjList::N && c < m->obj_free_n; i = m->nxt[i], c++) onfree[i] = 1;
+        for(int r = 0x100; r < U6ObjList::N; r++)
+            if(rec_obj[r] && !lv[r] && !(m->dropped.size() && m->dropped[r]) && !f4a_parked.count(rec_obj[r]))
+            {
+                n++; if(onfree[r]) nf++;
+                if(ks.size() < 260) { char e[40]; snprintf(e, sizeof(e), " %d:%x%s", r, rec_obj[r]->obj_n, onfree[r] ? "f" : ""); ks += e; }
+            }
+        if(n) fprintf(stderr, "U6OBJLIST free L: %d bound records outside the main list (%d on the free chain):%s\n", n, nf, ks.c_str());
+        for(int r = 0x100; n && r < U6ObjList::N; r++)
+            if(rec_obj[r] && !lv[r] && !(m->dropped.size() && m->dropped[r]) && !f4a_parked.count(rec_obj[r]))
+            {   // the first one in detail: its predecessors, its chain, the L / free-head distances
+                std::string pr, ch;
+                for(int i = 0; i < U6ObjList::N; i++) if(m->nxt[i] == r && pr.size() < 120) { char e[40]; snprintf(e, sizeof(e), " %d(f%x lv%d)", i, m->flags[i], (int)lv[i]); pr += e; }
+                for(int i = r, c = 0; i >= 0 && i < U6ObjList::N && c < 12; i = m->nxt[i], c++) { char e[24]; snprintf(e, sizeof(e), " %d%s", i, lv[i] ? "*" : ""); ch += e; }
+                int dl = -1, df = -1;
+                for(int i = m->free_link, c = 0; i >= 0 && i < U6ObjList::N && c < 4 * U6ObjList::N; i = m->nxt[i], c++) if(i == r) { dl = c; break; }
+                for(int i = m->obj_free, c = 0; i >= 0 && i < U6ObjList::N && c < 4 * U6ObjList::N; i = m->nxt[i], c++) if(i == r) { df = c; break; }
+                fprintf(stderr, "U6OBJLIST free L: record %d (flags %x at %d,%d,%d word %x): pointed to by%s; chain%s; from L %d, from the free head %d (free %d, count %d), L %d\n",
+                        r, m->flags[r], m->X(r), m->Y(r), m->Z(r), m->objw[r], pr.c_str(), ch.c_str(), dl, df, m->obj_free, m->obj_free_n, m->free_link);
+                break;
+            }
+    }
     if(updates++ == 0)
         dump("B");
     // plan 109 S7e 3e: the window move's writer searches past ordinal 0 and the re-read's parent words (traced)
@@ -1859,6 +1895,9 @@ unsigned long long U6ObjListBridge::construct_begin(Actor *a, bool from_egg)
         stop(b);
         return 0;
     }
+    // plan 109 free L: 0x1AA00 takes the actor free list's head - a record of the main list there is not translated
+    if(m->actor_free >= 0 && m->reachable(m->actor_free))
+        { stop("model: a construction's actor record is a live record (not translated)"); return 0; }
     int r = m->create_actor(a->get_z(), a->get_y(), a->get_x(), t);
     if(r != a->get_actor_num())
         { stop("model create_actor failed"); return 0; }
@@ -1949,7 +1988,14 @@ void U6ObjListBridge::construct_end(Actor *a, unsigned long long token)
         if(!fresh)
             { stop("constructed monster: nuvie reused an existing object as body (0x363E9 always creates one)"); return; }
         used[found] = true;
+        const int fc0 = m->free_collide, fr0 = m->f4a_front, bk0 = m->f4a_back, ct0 = m->f4c_taken;
+        m->f4d_taken = -1;
         int r = m->create_on_map(a->get_z(), by, bx, 0, 1, u6_objw(bodies[found]));
+        // plan 109 free L: past the junction 0x1A867 hands out L, live or cut records (U6ObjList.h create_on_map: live ones
+        // count in free_collide, L / cut ones in the F4a / F4c / F4d marks) - mirror_create_on_map translates those for a
+        // map create; for a body, not translated: a stop before the record is bound
+        if(r >= 0 && (m->free_collide != fc0 || m->f4a_front != fr0 || m->f4a_back != bk0 || m->f4c_taken != ct0 || m->f4d_taken >= 0))
+            { stop("model: a construction took L, a live or a cut record (the free chain runs through record 0 since the switch's free L: not translated)"); return; }
         if(r < 0)
         {
             // [U6 orig] plan 109i-40e-2a: 0x1A867 found the pool empty - 0x363E9 skips that body (0x36642 / 0x365D0 /
@@ -1976,10 +2022,61 @@ void U6ObjListBridge::construct_end(Actor *a, unsigned long long token)
         const Item &it = items[i];
         int par = it.parent ? obj_record(it.parent) : a->get_actor_num();
         if(par < 0) { stop("constructed monster: equipment container without a record"); return; }
+        const int fc0 = m->free_collide;
+        // plan 109 F4c-1: a cut object record next on the free chain (the classification create_in makes) - its old object
+        // must be the held one (parked), checked before anything changes
+        int cut = -1; Obj *old = NULL;
+        if(m->obj_free_n >= 1 && m->free_link >= 0 && m->obj_free >= 0x100 && m->alloc_kind(m->obj_free, NULL) == 5)
+        {
+            cut = m->obj_free; old = rec_obj[cut];
+            if(old && !f4a_parked.count(old))
+                { stop("free L: a construction took a cut record whose object is not held (not translated)"); return; }
+        }
+        m->f4d_taken = -1;
         int r = m->create_in(par, u6_qword(it.obj), it.status & 0xDF, u6_objw(it.obj));
         if(r < 0) { stop("model: no free record for equipment"); return; }
+        if(cut >= 0 && r == cut && m->f4d_taken == r && m->free_collide == fc0 + 1)
+        {
+            // [U6 orig] plan 109 F4c-1: 0x1A968 wrote the equipment into the cut record - its old object is gone, the old
+            // children keep r as their parent word but stay cut (create_in's nxt[i] = nxt[par]): held, still bound (F4d)
+            m->free_collide--;                          // (the accepted take: not a broken model)
+            bind(r, it.obj);
+            if(old)
+            {
+                txn_begin(U6OL_CLEANUP);
+                std::vector<Obj *> kids;
+                for(U6Link *k = old->container ? old->container->start() : NULL; k; k = k->next) kids.push_back((Obj *)k->data);
+                for(size_t q = 0; q < kids.size(); q++)
+                {
+                    old->container->remove(kids[q]);
+                    f4a_holder->container->add(kids[q]);
+                    kids[q]->set_in_container(f4a_holder);
+                    f4a_parked.insert(kids[q]);
+                }
+                Game::get_game()->get_obj_manager()->unlink_from_engine(old, false);
+                f4a_parked.erase(old); f4a_hide.erase(old); f4a_skip_seen.erase(old);
+                delete_obj(old);
+                txn_end();
+                if(!shadow) return;
+            }
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST construct %d: item record %d type %x parent %d took a cut record (old object %s)\n",
+                        a->get_actor_num(), r, it.obj->obj_n, par, old ? "deleted, its children held" : "none");
+            continue;
+        }
+        // plan 109 free L: 0x1A968 past the junction (create_in counts L, live and cut records) - not translated
+        if(m->free_collide != fc0)
+            { stop("model: a construction took L, a live or a cut record (the free chain runs through record 0 since the switch's free L: not translated)"); return; }
         if(getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST construct %d: item record %d type %x parent %d\n", a->get_actor_num(), r, it.obj->obj_n, par);
+        if(getenv("U6_OBJLIST_TRACE") && rec_obj[r] && rec_obj[r] != it.obj)
+        {   // (measurement, plan 109 F4c-1: the allocation reached a record nuvie still binds)
+            Obj *old = rec_obj[r]; std::string kl;
+            for(U6Link *q = old->container ? old->container->start() : NULL; q && kl.size() < 120; q = q->next)
+            { char e[32]; snprintf(e, sizeof(e), " %x:%d", ((Obj *)q->data)->obj_n, obj_record((Obj *)q->data)); kl += e; }
+            fprintf(stderr, "U6OBJLIST construct %d: record %d was bound to type %x (loc %d at %d,%d,%d) holding:%s; model kind %d next %d first child %d\n",
+                    a->get_actor_num(), r, old->obj_n, old->get_engine_loc(), old->x, old->y, old->z, kl.c_str(), m->alloc_kind(r, NULL), m->nxt[r], m->first_child(r));
+        }
         bind(r, it.obj);
     }
     items.clear(); map_added.clear();

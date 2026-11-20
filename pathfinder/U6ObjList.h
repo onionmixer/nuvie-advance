@@ -99,6 +99,7 @@ public:
     int16_t bdd8;                    // ds:BDD8 = next[-1]
     int free_link;                   // plan 109 free L: a free record 0x1B59D linked into record 0 (the free chain runs there), -1 none
     int free_collide;                // plan 109 free L: an allocation reached that record (not translated past it)
+    int recut;                       // plan 109 F4c-1: records a read wrote that its merge left outside the main list
     int merge_hang;                  // plan 109 free L F4-2: 0x1C098's merge (called by 0x1C2AF) never ends (a list cycle through the junction)
     int inv_hang;                    // plan 109 free L F4-2: the merge ended with a cycle - 0x1BFE7 never ends
     mutable int tail_cycle;          // plan 109 F4-2: tail() met a cycle of contained records (more than N steps)
@@ -182,7 +183,7 @@ public:
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
             memset(objw, 0, sizeof(objw)); memset(qty, 0, sizeof(qty)); for(int i = 0; i < 1600; i++) cache[i] = -1;
-            bdd8 = 0; free_link = -1; free_collide = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; f4a_front = f4a_back = f4a_dropped_actors = f4a_dropped_objs = 0; f4a_first = f4a_last = -1; dropped.clear(); f4c_taken = -1; f4d_taken = -1; f4c_reads.clear(); area_hang = 0; a_steps = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
+            bdd8 = 0; free_link = -1; free_collide = 0; recut = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; f4a_front = f4a_back = f4a_dropped_actors = f4a_dropped_objs = 0; f4a_first = f4a_last = -1; dropped.clear(); f4c_taken = -1; f4d_taken = -1; f4c_reads.clear(); area_hang = 0; a_steps = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1; walk_window = false; last_pred = -2; walk_b3_used = -1; veh_b3 = -1; na_tile = -1;
@@ -514,7 +515,7 @@ public:
             int i5 = SENTINEL, i6 = i4; bool b3 = false;
             for(;;)
             {
-                if(i5 < 0 || i6 < 0) return loaded;
+                if(i5 < 0 || i6 < 0) { remark_cut(loaded); return loaded; }
                 if(++steps > (long long)N * N) { merge_hang++; return loaded; }
                 int r = cmp(i6, nxt[i5]);
                 if(r < 0) { i5 = nxt[i5]; i4 = i6; }
@@ -540,6 +541,29 @@ public:
                 else if(nxt[i5] < 0) { nxt[i5] = i4; i5 = -1; }
             }
         }
+    }
+
+    // plan 109 F4c-1: past the free L junction a read's records (taken from the free chain, which runs into L) can stay
+    // outside the main list after the merge - the same cut state as F4a-1b's (their chain runs into L, nxt[0x100] does not
+    // reach them): marked again (load_merge cleared the mark of a cut record it read, :470); bookkeeping only (alloc_kind
+    // 5, the bridge's frame / parking), object records only
+    void remark_cut(const std::vector<int> &loaded)
+    {
+        if(free_link < 0) return;
+        const std::vector<char> lv = live_set();
+        int added = 0;
+        for(size_t q = 0; q < loaded.size(); q++)
+        {
+            const int r = loaded[q];
+            if(r < 0x100 || r >= N || lv[r]) continue;
+            if(dropped.empty()) dropped.assign(N, 0);
+            if(!dropped[r]) { dropped[r] = 1; added++; }
+        }
+        if(!added) return;
+        recut += added;
+        int n = 0;
+        for(int r = 0x100; r < N; r++) if(dropped[r]) n++;
+        f4a_dropped_objs = n;
     }
 
     // ---- 0x1BFE7
@@ -904,14 +928,23 @@ public:
     int create_in(int par, int q, int fl, int ow)
     {
         if(obj_free_n < 1) return -1;
+        bool take_cut = false;
         if(free_link >= 0)
         {
             const int kind = alloc_kind(obj_free, NULL);
             alloc_log.push_back(-1); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
             if(kind == 1 || kind == 2 || kind == 3 || kind == 5) free_collide++;   // plan 109 free L F4-0 (5: F4a-1a)
             if(kind == 4) { free_end++; uninit++; return -1; }
+            take_cut = kind == 5 && obj_free >= 0x100;
         }
         int i = obj_free;
+        if(take_cut)
+        {
+            // [U6 orig] plan 109 F4c-1: 0x1A968 overwrites the cut object record i (its old object is gone in the original);
+            // nxt[i] = nxt[par] below leaves its old children's chain cut (bookkeeping: f4d_taken for the caller)
+            dropped[i] = 0; f4d_taken = i;
+            if(f4a_dropped_objs > 0) f4a_dropped_objs--;
+        }
         obj_free = nxt[obj_free]; obj_free_n--;
         flags[i] = (ow == 0x18C) ? fl : (fl | 0x20);
         set_w0(i, par); objw[i] = ow; qty[i] = q;
