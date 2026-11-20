@@ -32,6 +32,7 @@
 #include "Effect.h"
 #include "Script.h"
 #include "ConverseInterpret.h"
+#include "Event.h"
 #include "ConverseSpeech.h"
 #include "MsgScroll.h"
 #include "U6ObjListBridge.h"
@@ -1224,7 +1225,22 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
             }
             break;
         case U6OP_INPARTY: // 0xc6
-            if(player->get_party()->contains_actor(npc_num(pop_arg(i))))
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+            {
+                // [U6 orig] plan 109 §374: 0x1FA8D (evaluator 0x1F1BE, table cs:0x614) - a = 0x1ED3A(arg); 1 only when the
+                // status byte (ds:9FAB) has 0x80, 0x1EE03(a) (aboard any 0x80 actor, else the centre +-4 on a square the
+                // screen shows) and none of 0x10 / 0x04 / 0x02 (dead, asleep, paralysed), in that order; else 0. nuvie
+                // looked at the roster only (a member at the screen's edge, or dead / asleep, answered 1)
+                cnpc = converse->actors->get_actor(npc_num(pop_arg(i)));
+                bool in = cnpc && (cnpc->get_status_flags() & 0x80)
+                          && Game::get_game()->get_event()->u6_actor_available(cnpc, "inparty")
+                          && !(cnpc->get_status_flags() & 0x16);
+                if(in)
+                    out.val = 1;
+                if(getenv("U6_OBJLIST_TRACE"))
+                    fprintf(stderr, "U6OBJLIST converse INPARTY npc %d -> %d\n", cnpc ? cnpc->get_actor_num() : -1, in ? 1 : 0);
+            }
+            else if(player->get_party()->contains_actor(npc_num(pop_arg(i))))
                 out.val = 1;
             break;
         case U6OP_OBJINPARTY: // 0xc7 ?? check if party has object
