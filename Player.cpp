@@ -535,12 +535,23 @@ bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx,
 	bridge->selftest_player_phase("update-before");
 	actor_manager->updateActors(dx, dy, level);
 	if(!intact()) return false;
-	// [U6 orig] plan 109 F4c-1 A: a skiff's step - the update's write-out takes the step's last 0x25D7F's residue (dosbox
-	// s347; the last query is the destination, a slide's axis square or a diagonal's corner, 2787E:51-91)
-	if(bridge->active() && u6_aboard() && actor->id_n == 0 && (bridge->model().objw[0] & 0x3FF) == OBJ_U6_SKIFF && level == 0 && u6_lq_x >= 0)
-		{ bridge->veh_step_x = dx; bridge->veh_step_y = dy; bridge->veh_q_x = u6_lq_x; bridge->veh_q_y = u6_lq_y; }
+	// [U6 orig] plan 109 F4c-1 A: a vehicle step - the update's write-out takes the step's last 0x25D7F's residue (dosbox
+	// s347; the last query is the destination, a slide's axis square or a diagonal's corner, 2787E:51-91): a skiff, a raft
+	// (0x0F54(5) only, 2787E:138) and a ship in a wind (ds:2C53 >= 0: 0x0F54 with its table) - a becalmed ship runs
+	// 0x28F67 on its own square instead (2787E:125-143), the on-foot step's cost: §290's residue (0xFF / the cleanup's)
+	bool calm_ship = false;
+	if(bridge->active() && u6_aboard() && actor->id_n == 0 && level == 0 && u6_lq_x >= 0)
+	{
+		const int vt = bridge->model().objw[0] & 0x3FF;
+		const bool wind = Game::get_game()->get_weather()->get_wind_dir() != NUVIE_DIR_NONE;
+		if(vt == OBJ_U6_SKIFF || vt == OBJ_U6_RAFT || (vt == OBJ_U6_SHIP && wind))
+			{ bridge->veh_step_x = dx; bridge->veh_step_y = dy; bridge->veh_q_x = u6_lq_x; bridge->veh_q_y = u6_lq_y; }
+		else if(vt == OBJ_U6_SHIP)
+			{ calm_ship = true; bridge->walk_scope++; }
+	}
 	obj_manager->u6_update(dx, dy, level, false); // 27CDB uses global 2C5A, independently of the packed actor layer
 	bridge->veh_step_x = bridge->veh_step_y = bridge->veh_q_x = bridge->veh_q_y = -1;
+	if(calm_ship) bridge->walk_scope--;
 	bridge->selftest_player_phase("update-after");
 	if(!intact()) return false;
 	u6_step_updated = true;
