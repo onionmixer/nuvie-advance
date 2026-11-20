@@ -574,6 +574,7 @@ struct NuvieFormationEnv : public U6Formation::Env
         saved_mpts[member] = m->get_moves_left();
         return true;
     }
+    bool same_actor(int a, int b) { return actors[a] == actors[b]; }
     void member_done(int member, int pass)
     {
         Actor *m = actors[member];

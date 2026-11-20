@@ -766,7 +766,12 @@ void Actor::set_in_party(bool state, bool keep_worktype)
                u6_set_worktype_byte(0x8f); // [U6 orig] plan 109 S8c: the leave 0x1F048 writes ds:3544 = 0x8F raw
            else
                set_worktype(0x8f); // U6_WANDER_AROUND
-           status_flags ^= ACTOR_STATUS_IN_PARTY;
+           // [U6 orig] plan 109 §373: 0x1F048:29 clears 0x80 (& 0x7F) - a member twice in the roster (0x1EF66) left twice
+           // stays out (nuvie's ^= turned it back on)
+           if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+               status_flags &= ~ACTOR_STATUS_IN_PARTY;
+           else
+               status_flags ^= ACTOR_STATUS_IN_PARTY;
            inventory_drop_all(); // needs to be after party status change
            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
            {   // [U6 orig] plan 109 S8d: 0x1F048:31-33 - only a good alignment becomes neutral; the saved one is left

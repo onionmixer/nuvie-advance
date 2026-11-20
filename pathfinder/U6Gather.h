@@ -311,6 +311,7 @@ struct FormEnv : public U6Formation::Env
         return ok != 0;
     }
     bool is_damaging(int16_t, int16_t) { return last_danger != 0; }   // ds:17A9 of the probe just before (0x2714A)
+    bool same_actor(int a, int b) { return recs[a] == recs[b]; }     // plan 109 §373: a member twice in the roster
     bool apply_move(int member, int dir, int16_t nx, int16_t ny)
     {
         U6ObjList::Mem &m = *s->m;

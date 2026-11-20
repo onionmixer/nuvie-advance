@@ -1251,19 +1251,22 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
                 // [U6 orig] 0x1EF66 (from 0x1F53A): aboard (ds:2C54 == ds:8E50, plan 109i-42 §210) answers 1 before
                 // anything, then a party of 8 answers 2 (1EF66.c:9-13) - a member too. It has no 'already in party'
                 // answer: on land it appends the member again (a second roster entry, 1EF66.c:16-37; reached by asking
-                // a member Julia to join - her join keyword tests only her flag 1, plan 109 §367). Not translated: the
-                // shadow list stops there, nuvie's 3 stays
+                // a member Julia to join - her join keyword tests only her flag 1, plan 109 §367). plan 109 §373: as the
+                // original - a second roster slot for the member (add_actor: the slot, the name, the raw roster; set_in_party
+                // writes 0x1EF66's worktype 1, combat mode 3, 0x188 -> 0x182 and the alignment again), the answer 0
                 const bool u6 = Game::get_game()->get_game_type() == NUVIE_GAME_U6;
                 if(u6 && player->u6_aboard())
                     out.val = 1; // 1: NOT ON LAND
                 else if(u6 && player->get_party()->get_party_size() >= player->get_party()->get_party_max())
                     out.val = 2; // 2: PARTY TOO LARGE (the original's order)
-                else if(player->get_party()->contains_actor(cnpc))
+                else if(u6 && player->get_party()->contains_actor(cnpc))
                 {
-                    if(u6 && U6ObjListBridge::get()->active())
-                        U6ObjListBridge::get()->stop("converse JOIN of a party member: the original appends the member again (0x1EF66: not translated)");
-                    out.val = 3; // 3: ALREADY IN PARTY
+                    player->get_party()->add_actor(cnpc);
+                    U6ObjListBridge::get()->status_sync(cnpc);
+                    // 0: SUCCESS (the member twice in the roster)
                 }
+                else if(player->get_party()->contains_actor(cnpc))
+                    out.val = 3; // 3: ALREADY IN PARTY
                 else if(player->get_party()->get_party_size() >=
                         player->get_party()->get_party_max())
                     out.val = 2; // 2: PARTY TOO LARGE

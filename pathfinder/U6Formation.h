@@ -53,6 +53,9 @@ struct Env
     /* [U6 orig] plan 107c-2: the original reads every square and word from the records each time; a caller whose
      * apply_move can change more than the square (a horse's facing moves its head) refreshes the member here. */
     virtual void refresh(int member, Member &m) { (void)member; (void)m; }
+    /* plan 109 §373: two members are the same actor (a member twice in the roster, 0x1EF66) - the original reads the
+     * actor's square afresh (ds:6828), so a move updates every copy */
+    virtual bool same_actor(int a, int b) { (void)a; (void)b; return false; }
     /* plan 109i-34: nuvie's shadow refused a step of the participation test (the corpser escape's hit) - the run
      * ends there, before the member's member_done and every later member or pass (no original counterpart) */
     virtual bool aborted() { return false; }
@@ -180,6 +183,9 @@ inline std::vector<Move> run(std::vector<Member> &members, uint8_t dir4, bool te
                     {
                         m.x = nx; m.y = ny;
                         env.refresh(p, m);
+                        for(int q = 0; q < (int)members.size(); q++)   // (§373: the other roster copies of this actor)
+                            if(q != p && env.same_actor(p, q))
+                                { members[q].x = m.x; members[q].y = m.y; members[q].obj_n = m.obj_n; members[q].frame_n = m.frame_n; }
                         Move mv = {p, pass, best, nx, ny};
                         moves.push_back(mv);
                     }
