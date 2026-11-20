@@ -2906,7 +2906,18 @@ bool U6ObjListBridge::f4a_window_prepare(int z, int y, int x)
     // left) never ends - the live update hangs there as the original (leader_update's u6_hang); nothing to translate
     const bool hangs = t->merge_hang || t->inv_hang;
     if(getenv("U6_OBJLIST_TRACE"))
+    {
         fprintf(stderr, "U6OBJLIST free L: window change with records cut out - the copy's reads %s\n", hangs ? "end in the merge's hang" : "complete");
+        std::string ks; int cnt[6] = {0, 0, 0, 0, 0, 0}, seq = 0;   // (plan 109 F4c-1: what the reads take, by kind)
+        for(size_t i = a0; i + 2 < t->alloc_log.size(); i += 3, seq++)
+        {
+            const int r = t->alloc_log[i + 1], kk = t->alloc_log[i + 2];
+            if(kk >= 0 && kk < 6) cnt[kk]++;
+            if((kk != 0 && kk != 5) || (kk == 5 && r < 0x100))
+                if(ks.size() < 300) { char e[32]; snprintf(e, sizeof(e), " #%d %d:%d", seq, r, kk); ks += e; }
+        }
+        fprintf(stderr, "U6OBJLIST free L: the copy's reads took free %d L %d actor %d object %d end %d cut %d;%s\n", cnt[0], cnt[1], cnt[2], cnt[3], cnt[4], cnt[5], ks.c_str());
+    }
     for(size_t i = a0; !hangs && i + 2 < t->alloc_log.size(); i += 3)
     {
         const int r = t->alloc_log[i + 1], kind = t->alloc_log[i + 2];
