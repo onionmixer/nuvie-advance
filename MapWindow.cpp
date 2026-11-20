@@ -963,6 +963,8 @@ void MapWindow::updateLighting()
             for(U6Link *link=obj_list->start();link != NULL;link=link->next)
             {
               Obj *obj = (Obj *)link->data;
+              if(U6ObjListBridge::get()->f4a_hidden(obj))   // [U6 orig] plan 109 F4a-1e: 18F86's walk lights no cut record it misses
+                continue;
               tile = tile_manager->get_tile(obj_manager->get_obj_tile_num(obj)+obj->frame_n); //FIXME do we need to check the light for each tile in a multi-tile object.
               if(GET_TILE_LIGHT_LEVEL(tile) > 0 && can_display_obj(x, y, obj))
                 screen->drawalphamap8globe( x-TMP_MAP_BORDER, y-TMP_MAP_BORDER, GET_TILE_LIGHT_LEVEL(tile) );
@@ -1156,6 +1158,8 @@ void MapWindow::drawActors()
  for(i=0;i < 256;i++)
    {
     actor = actor_manager->get_actor(i);
+    if(U6ObjListBridge::get()->f4a_hidden_actor(i))   // [U6 orig] plan 109 F4a-1e: 1CB82's walk does not reach it
+      { U6ObjListBridge::get()->f4a_skipped_actor(i); continue; }
 
     if(actor->z == cur_level)
       {

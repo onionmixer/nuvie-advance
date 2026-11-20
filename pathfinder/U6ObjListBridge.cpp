@@ -145,7 +145,7 @@ void U6ObjListBridge::reset()
     // reads (0x1C636, the reader of odd ordinals) see it; a capture of the outgoing model stays the buffer's content
     const bool bb_carry = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
-    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_consumed = NULL;   // (the holder's objects go with the old world)
+    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
     // live RAII scopes and deliberately retain their previous reset contract.
@@ -1415,7 +1415,11 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
     if(m->writer_hang)
         u6_hang("window");   // [U6 orig] plan 109i-42 §276: a block written out on the walk - 0x1BB34 never ends
     if(m->ub_events || m->pred_fail || m->uninit || m->hang)
-        { stop("model: undefined behaviour / broken order in the window or cache refresh"); return; }
+    {
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST window / cache refresh counters: ub %d pred_fail %d uninit %d hang %d\n", m->ub_events, m->pred_fail, m->uninit, m->hang);
+        stop("model: undefined behaviour / broken order in the window or cache refresh"); return;
+    }
     // compare the deletions: bodies of deleted actors are not reported by nuvie (U6Actor::clear deletes them)
     std::vector<int> ea = engine_del_actors, ma = model_del_actors;
     std::sort(ea.begin(), ea.end()); std::sort(ma.begin(), ma.end());
@@ -2828,8 +2832,7 @@ void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, i
         char b[240];
         snprintf(b, sizeof(b), "the create took L %d behind its own place: %d actor and %d object records cut out of the main list (%d..%d)",
                  r, m->f4a_dropped_actors, m->f4a_dropped_objs, m->f4a_first, m->f4a_last);
-        if(map_actors)
-            { stop((std::string("model: ") + b + "; map actors among them (drawActors / 18146's re-placement: not translated)").c_str()); return; }
+        // plan 109 F4a-1e: cut map actors keep their turns by number (2AB7A / 13305); the frame's walk decides their drawing
         f4a_active = true;
         if(getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST free L: %s\n", b);
@@ -2968,21 +2971,27 @@ void U6ObjListBridge::f4a_frame(int x0, int y0, int x1, int y1, int z)
     if(t->area_hang) { stop("free L: the frame's rectangle walk went round a cycle with records cut out (not translated)"); return; }
     TileManager *tm = Game::get_game()->get_tile_manager();
     std::string hidden;
+    // [U6 orig] plan 109 F4a-1e: 1CB82 draws actor records through the same walk (1CB82:45-103) - a cut map actor the walk
+    // does not reach is not drawn; a cut record its own move put back into the main list (1B26F) is drawn again
+    std::vector<char> live = m->live_set();
+    f4a_hide_actors.clear();
+    for(int r = 1; r < 0x100; r++)
+        if(m->dropped[r] && !live[r] && (m->flags[r] & 0x18) == 0 && !shown[r])
+            { f4a_hide_actors.insert(r); if(hidden.size() < 160) { char e[24]; snprintf(e, sizeof(e), " a%d", r); hidden += e; } }
     for(int r = 0x100; r < U6ObjList::N; r++)
     {
-        if(!m->dropped[r] || (m->flags[r] & 0x18) != 0 || shown[r] || !rec_obj[r] || f4a_parked.count(rec_obj[r]))
+        if(!m->dropped[r] || live[r] || (m->flags[r] & 0x18) != 0 || shown[r] || !rec_obj[r] || f4a_parked.count(rec_obj[r]))
             continue;
         Obj *o = rec_obj[r];
-        Tile *tile = Game::get_game()->get_obj_manager()->get_obj_tile(o->obj_n, o->frame_n);
-        if(tile && GET_TILE_LIGHT_LEVEL(tile) > 0)
-            { stop("free L: a cut map record gives light (native lighting reads the cell lists: not translated)"); return; }
+        // (a cut light source the walk misses gives no light either: 18F86 lights through the same walk; MapWindow's
+        // lighting pass skips the hidden set)
         f4a_hide.insert(o);
         if(hidden.size() < 160) { char e[24]; snprintf(e, sizeof(e), " %d", r); hidden += e; }
     }
     (void)tm;
     static std::string last;
     if(getenv("U6_OBJLIST_TRACE") && hidden != last)
-        fprintf(stderr, "U6OBJLIST free L frame %d,%d-%d,%d (heads %d..%d): %u cut map records not drawn:%s\n", x0, y0, x1, y1, h0, h1, (unsigned)f4a_hide.size(), hidden.c_str());
+        fprintf(stderr, "U6OBJLIST free L frame %d,%d-%d,%d (heads %d..%d): %u cut map records not drawn:%s\n", x0, y0, x1, y1, h0, h1, (unsigned)(f4a_hide.size() + f4a_hide_actors.size()), hidden.c_str());
     last = hidden;
 }
 

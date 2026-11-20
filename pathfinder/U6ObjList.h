@@ -1510,7 +1510,16 @@ public:
             {
                 int u5 = (X(i) - bbc8) & coord_mask, u1 = (Y(i) - bbca) & coord_mask;
                 if(objw[i] != 0 && (flags[i] & 0x18) == 0 && Z(i) == (source ? level : z) && u5 < 0x28 && u1 < 0x28 && cache[u1 * 0x28 + u5] != i)
+                {
+                    // [U6 orig] plan 109 F4a-1e: a map actor cut out of the main list has no predecessor from the rebuilt
+                    // heads - 0x1B26F does nothing and returns -1 (1B26F:43, :99), 18146 goes on (18146:41)
+                    if(!dropped.empty() && dropped[i])
+                    {
+                        const int pf = pred_fail;          // (pred counts its failure; this one is 1B26F's defined -1)
+                        if(pred(i) < 0) { pred_fail = pf; continue; }
+                    }
                     relocate(i, Z(i), Y(i), X(i));
+                }
             }
             dat06e6 = k;
             U6TerrainCache::State::Origin saved = {uint16_t(bbc8), uint16_t(bbca)};

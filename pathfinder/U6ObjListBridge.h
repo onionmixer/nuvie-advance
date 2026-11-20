@@ -727,6 +727,10 @@ public:
     std::set<Obj *> f4a_hide;
     void f4a_frame(int x0, int y0, int x1, int y1, int z);
     bool f4a_hidden(Obj *o) const { return f4a_active && f4a_hide.count(o) != 0; }
+    std::set<int> f4a_hide_actors;                    // plan 109 F4a-1e: cut map actors the frame's walk does not reach
+    bool f4a_hidden_actor(int n) const { return f4a_active && f4a_hide_actors.count(n) != 0; }
+    std::set<int> f4a_skip_actor_seen;
+    void f4a_skipped_actor(int n) { if(f4a_skip_actor_seen.insert(n).second && getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST free L: drawActors skipped actor %d\n", n); }
     void f4a_skipped(Obj *o) { if(f4a_skip_seen.insert(o).second && getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST free L: drawObj skipped record %d\n", obj_record(o)); }
     std::set<Obj *> f4a_skip_seen;
     std::set<Obj *> f4a_parked;                       // plan 109 F4a-1c: parked at the cache rebuild
