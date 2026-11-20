@@ -742,6 +742,7 @@ public:
     int f4c_actor = -1;                               // plan 109 F4c-2a: the party member whose record became a map object (the last)
     std::set<int> f4c_actors;                         // plan 109 F4c-1: every party member whose record became a map object
     bool f4c_old_elsewhere(Obj *old, int blk);
+    bool converse_leave_drop(Actor *a);                        // plan 109 §368: 0x1F048's drop loop, before Party::remove_actor
     int recut_seen = 0;                                        // plan 109 F4c-1: Mem::recut already parked
     std::vector<std::pair<Obj *, int> > f4c_kids_out;   // (F4c-1: the consumed entry's children, now actor r's)
     bool f4c_is(int n) const { return f4c_actors.count(n) != 0 || f4c_contained.count(n) != 0; }

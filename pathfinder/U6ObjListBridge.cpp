@@ -560,6 +560,118 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
  * record; the Obj* list of the block is kept for the next load), 'D' record freed */
 /* plan 109 F4c-1: an object a block read's overwrite deletes must not stand in another block's list (a written-out
  * block's saved object: clearing it would hide its loss) - a typed stop then */
+static int u6_qword(Obj *o);
+/* [U6 orig] plan 109 §368: the conversation's LEAVE 0x1F048 (1F048.c:30-38) - after the roster pull, while npc r has a first
+ * child: 0x1B26F(that child) onto r's square (the subtree moves, 0x18 cleared, at the square's chain head), 0x2F82E (the
+ * take flag on it and its contained run); then 0x1B26F(r) on its own square. Done here before Party::remove_actor:
+ * nuvie's objects leave the inventory without usecode in the model's order (inventory_drop_all finds none left), each on
+ * top of the square's list (the model's head), with OK_TO_TAKE on it and its contents; charges too (the original moves
+ * every child). Checked on a copy first; a hazard on r's square (the re-place's 0x1B578) is not translated. False: stopped. */
+bool U6ObjListBridge::converse_leave_drop(Actor *a)
+{
+    if(!shadow) return false;
+    if(cmd_on || !txns.empty()) { stop("converse LEAVE: inside another operation"); return false; }
+    sync_payload();
+    const int r = a->get_actor_num();
+    if(r <= 0 || r >= 0x100 || (m->flags[r] & 0x18) != 0 || m->Z(r) > 5 || m->X(r) != a->get_x() || m->Y(r) != a->get_y() || m->Z(r) != a->get_z())
+        { stop("converse LEAVE: the member's record is not on its square (not translated)"); return false; }
+    const int z = m->Z(r), y = m->Y(r), x = m->X(r);
+    std::vector<int> seq;
+    {
+        std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
+        t->tile_damage = NULL;
+        for(int c = t->first_child(r), n = 0; c >= 0 && n < U6ObjList::N; c = t->first_child(r), n++)
+        {
+            if(t->relocate(c, z, y, x) < 0) { stop("converse LEAVE: the drop's relocation refused in the model"); return false; }
+            t->mark_ok(c); seq.push_back(c);
+        }
+        if(t->first_child(r) >= 0) { stop("converse LEAVE: the drop loop does not end in the model"); return false; }
+    }
+    // the nuvie objects of those records: the member's own inventory (top level), every one bound
+    U6LList *inv = a->get_inventory_list();
+    size_t top = 0;
+    for(U6Link *l = inv ? inv->start() : NULL; l; l = l->next) top++;
+    if(top != seq.size())
+    {
+        if(getenv("U6_OBJLIST_TRACE"))
+        {   // (measurement)
+            std::string a1, a2;
+            for(size_t k = 0; k < seq.size(); k++) { char e[40]; snprintf(e, sizeof(e), " %d:%x:f%x", seq[k], m->objw[seq[k]], m->flags[seq[k]]); a1 += e; }
+            for(U6Link *l = inv ? inv->start() : NULL; l; l = l->next) { Obj *o = (Obj *)l->data; char e[40]; snprintf(e, sizeof(e), " %d:%x", obj_record(o), o->obj_n); a2 += e; }
+            fprintf(stderr, "U6OBJLIST converse LEAVE: model children%s; nuvie inventory%s\n", a1.c_str(), a2.c_str());
+        }
+        stop("converse LEAVE: the member's inventory and the model's children differ (not translated)"); return false;
+    }
+    std::vector<Obj *> objs;
+    for(size_t k = 0; k < seq.size(); k++)
+    {
+        Obj *o = rec_obj[seq[k]];
+        if(!o || o->get_engine_loc() == OBJ_LOC_MAP || o->get_actor_holding_obj() != a)
+            { stop("converse LEAVE: a child record has no object in the member's inventory (not translated)"); return false; }
+        objs.push_back(o);
+    }
+    int hr, ht;
+    if(search_hazard(r, &hr, &ht)) { stop("converse LEAVE: a hazard on the member's square (the re-place's 0x1B578: not translated)"); return false; }
+    ObjManager *om = Game::get_game()->get_obj_manager();
+    txn_begin(U6OL_COMMAND);
+    for(size_t k = 0; k < seq.size() && shadow; k++)
+    {
+        if(m->relocate(seq[k], z, y, x) < 0) { txn_end(); stop("converse LEAVE: relocation refused in the model"); return false; }
+        m->mark_ok(seq[k]);
+        Obj *o = objs[k];
+        if(!a->inventory_remove_obj(o, false)) { txn_end(); stop("converse LEAVE: nuvie refused to take a child out"); return false; }
+        o->status |= OBJ_STATUS_OK_TO_TAKE;
+        std::vector<Obj *> st(1, o);                 // 0x2F82E: its contents too
+        while(!st.empty())
+        {
+            Obj *q = st.back(); st.pop_back();
+            for(U6Link *l = q->container ? q->container->start() : NULL; l; l = l->next)
+                { Obj *cq = (Obj *)l->data; cq->status |= OBJ_STATUS_OK_TO_TAKE; st.push_back(cq); }
+        }
+        o->x = x; o->y = y; o->z = z;
+        om->add_obj(o, true);                        // on top: the model's chain head (1B26F)
+    }
+    if(shadow && m->relocate(r, z, y, x) < 0) { txn_end(); stop("converse LEAVE: the member's re-place refused in the model"); return false; }
+    txn_end();
+    bind_events();
+    if(!shadow) return false;
+    // the result: each record bound to its object on the square with its payload; the square's object chain = nuvie's list reversed
+    for(size_t k = 0; k < seq.size(); k++)
+    {
+        Obj *o = objs[k]; const int c = seq[k];
+        if(rec_obj[c] != o || !o->is_on_map() || o->x != x || o->y != y || o->z != z || (m->flags[c] & 0x18) != 0
+           || (m->objw[c] & 0x3FF) != o->obj_n || (m->objw[c] >> 10) != o->frame_n || u6_qword(o) != m->qty[c] || !(m->flags[c] & 1))
+        {
+            char e[200]; snprintf(e, sizeof(e), "converse LEAVE: record %d differs after the drop (model word %x qty %x flags %x; nuvie type %x frame %d)", c, m->objw[c], m->qty[c], m->flags[c], o->obj_n, o->frame_n);
+            stop(e); return false;
+        }
+    }
+    std::vector<int> chain;
+    for(int o2 = m->first_at(z, y, x, &tf[0x800], &basetile[0]); o2 >= 0; o2 = m->next_at())
+        if(o2 >= 0x100 && m->X(o2) == x && m->Y(o2) == y) chain.push_back(o2);   // (first_at also yields a wide neighbour's record)
+    std::vector<int> list;
+    U6LList *sq = om->get_obj_list(x, y, z);
+    for(U6Link *l = sq ? sq->start() : NULL; l; l = l->next) { const int rr = obj_record((Obj *)l->data); if(rr >= 0x100) list.push_back(rr); }
+    std::reverse(list.begin(), list.end());
+    if(chain != list)
+    {
+        if(getenv("U6_OBJLIST_TRACE"))
+        {   // (measurement)
+            std::string a1, a2;
+            for(size_t k = 0; k < chain.size(); k++) { char e[40]; snprintf(e, sizeof(e), " %d(%d,%d)", chain[k], m->X(chain[k]), m->Y(chain[k])); a1 += e; }
+            for(size_t k = 0; k < list.size(); k++) { char e[16]; snprintf(e, sizeof(e), " %d", list[k]); a2 += e; }
+            fprintf(stderr, "U6OBJLIST converse LEAVE: model chain%s; nuvie list reversed%s\n", a1.c_str(), a2.c_str());
+        }
+        stop("converse LEAVE: the square's object order differs from the model's chain (not translated)"); return false;
+    }
+    if(getenv("U6_OBJLIST_TRACE"))
+    {
+        std::string sl; for(size_t k = 0; k < seq.size(); k++) { char e[16]; snprintf(e, sizeof(e), " %d", seq[k]); sl += e; }
+        fprintf(stderr, "U6OBJLIST converse LEAVE: actor %d dropped%s at %d,%d,%d\n", r, sl.c_str(), x, y, z);
+    }
+    return true;
+}
+
 bool U6ObjListBridge::f4c_old_elsewhere(Obj *old, int blk)
 {
     for(std::map<int, std::vector<Obj *> >::iterator it = blk_objs.begin(); it != blk_objs.end(); it++)

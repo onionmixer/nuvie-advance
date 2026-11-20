@@ -1276,6 +1276,9 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
                     bool u6 = Game::get_game()->get_game_type() == NUVIE_GAME_U6;
                     int S = !u6 ? -1 : player->u6_aboard() ? player->get_party()->get_party_size()
                                        : player->get_party()->get_member_num(player->get_actor());
+                    // [U6 orig] plan 109 §368: 0x1F048's drop loop (the member's children onto its square) - mirrored first
+                    if(u6 && U6ObjListBridge::get()->active())
+                        U6ObjListBridge::get()->converse_leave_drop(cnpc);
                     player->get_party()->remove_actor(cnpc);
                     U6ObjListBridge::get()->status_sync(cnpc); // plan 109i-42 §45
                     if(u6 && U6ObjListBridge::get()->active()) player->u6_restore_selector(S, "LEAVE");
