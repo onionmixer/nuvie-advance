@@ -561,6 +561,133 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
 /* plan 109 F4c-1: an object a block read's overwrite deletes must not stand in another block's list (a written-out
  * block's saved object: clearing it would hide its loss) - a typed stop then */
 static int u6_qword(Obj *o);
+static int u6_objw(Obj *o);
+/* [U6 orig] plan 109 §370: the conversation's NEW 0x20574 -> 0x1B701(qword, word, npc) and DELETE 0x2056C -> 0x1B8B8(qword,
+ * word, npc), qword = (qual << 8 | quant) & 0xFFFF and the full word (0x20555-0x2058A; nothing else in the wrapper). The model
+ * decides (a copy first, then live) and nuvie's objects follow its records: a new record becomes a nuvie object in npc's
+ * inventory (no stacking, readied as the record is - 0x4C, the Amulet of Submission, unreadies the first neck item, 1B701:25),
+ * a changed record's object gets its quantity / readied state, a deleted record's object leaves without usecode. A deletion
+ * that spills children (a container among them) is not translated. Every record is checked afterwards. */
+int U6ObjListBridge::converse_items(Actor *a, bool add, int word, int qual, int quant)
+{
+    if(!shadow) return 0;
+    const char *what = add ? "converse NEW" : "converse DELETE";
+    char b[220];
+    if(cmd_on || !txns.empty()) { snprintf(b, sizeof(b), "%s: inside another operation", what); stop(b); return -1; }
+    sync_payload();
+    const int par = a->get_actor_num();
+    const int qword = ((qual << 8) | (quant & 0xFFFF)) & 0xFFFF, t = word & 0xFFFF;
+    struct Rec { int r, w, q, f; };
+    auto snap = [&](const U6ObjList::Mem &mm) {
+        std::vector<Rec> v; std::vector<char> lv = mm.live_set();
+        for(int i = 0x100; i < U6ObjList::N; i++)
+            if(lv[i] && mm.objw[i] && (mm.flags[i] & 0x18) && mm.is_desc(par, i)) { Rec e = { i, mm.objw[i], mm.qty[i], mm.flags[i] }; v.push_back(e); }
+        return v;
+    };
+    const std::vector<Rec> before = snap(*m);
+    bool nothing = false;   // 0x1B701 making no record (a count of 0): its return value is undefined, NEW ignores it (0x20585)
+    {
+        std::unique_ptr<U6ObjList::Mem> tc(new U6ObjList::Mem(*m));
+        const int u0 = tc->uninit;
+        const int rr = add ? tc->add_stack(qword, t, par) : tc->subtract(qword, t, par);
+        if(add && rr < 0 && tc->uninit == u0 + 1)
+        {
+            const std::vector<Rec> aft = snap(*tc);
+            bool same = aft.size() == before.size();
+            for(size_t k = 0; same && k < aft.size(); k++)
+                same = aft[k].r == before[k].r && aft[k].w == before[k].w && aft[k].q == before[k].q && aft[k].f == before[k].f;
+            if(same) { nothing = true; tc->uninit = u0; }
+        }
+        if(tc->pred_fail || tc->ub_events || tc->uninit || tc->hang || tc->free_collide)
+            { snprintf(b, sizeof(b), "%s: undefined behaviour in the model (no record / broken order)", what); stop(b); return -1; }
+        if(!add)
+        {   // a deleted container whose children 0x1AC65 spills (they survive): not translated
+            const std::vector<Rec> aft = snap(*tc);
+            std::set<int> left; for(size_t k = 0; k < aft.size(); k++) left.insert(aft[k].r);
+            for(size_t k = 0; k < before.size(); k++)
+                if(!left.count(before[k].r))
+                    for(size_t q = 0; q < before.size(); q++)
+                        if(left.count(before[q].r) && tc->parent(before[q].r) != m->parent(before[q].r))
+                            { snprintf(b, sizeof(b), "%s: the deletion moves another record (a spill: not translated)", what); stop(b); return -1; }
+        }
+    }
+    for(size_t k = 0; k < before.size(); k++)
+        if(!rec_obj[before[k].r])
+            { snprintf(b, sizeof(b), "%s: record %d of the npc has no object (not translated)", what, before[k].r); stop(b); return -1; }
+    if(add) m->add_stack(qword, t, par); else m->subtract(qword, t, par);
+    if(nothing) m->uninit--;                             // (the accepted undefined return value)
+    if(model_broken()) { snprintf(b, sizeof(b), "%s: the live model differs from its copy", what); stop(b); return -1; }
+    const std::vector<Rec> after = snap(*m);
+    std::map<int, Rec> was, now;
+    for(size_t k = 0; k < before.size(); k++) was[before[k].r] = before[k];
+    for(size_t k = 0; k < after.size(); k++) now[after[k].r] = after[k];
+    ObjManager *om = Game::get_game()->get_obj_manager();
+    std::vector<int> made, changed, gone;
+    txn_begin(U6OL_COMMAND);
+    for(size_t k = 0; k < before.size() && shadow; k++)
+    {
+        const int r = before[k].r;
+        Obj *o = rec_obj[r];
+        if(!now.count(r))
+        {   // deleted: out of the inventory (or its bag) without usecode
+            gone.push_back(r);
+            if(o->is_readied()) a->remove_readied_object(o, false);
+            a->inventory_remove_obj(o, false);
+            unbind_obj(o);
+            delete_obj(o);
+            continue;
+        }
+        const Rec &n = now[r];
+        if(n.w != before[k].w || n.q != before[k].q || n.f != before[k].f)
+        {
+            changed.push_back(r);
+            if((before[k].f & 0x18) == 0x18 && (n.f & 0x18) != 0x18 && o->is_readied()) a->remove_readied_object(o, false);
+            o->obj_n = n.w & 0x3FF; o->frame_n = (n.w >> 10) & 0x3F;
+            o->quality = (n.q >> 8) & 0xFF;
+            o->qty = om->is_stackable(o) ? (n.q & 0xFFFF) : (n.q & 0xFF);
+        }
+    }
+    for(size_t k = 0; k < after.size() && shadow; k++)
+    {
+        const int r = after[k].r;
+        if(was.count(r)) continue;
+        if(!add) { txn_end(); snprintf(b, sizeof(b), "%s: the deletion made record %d", what, r); stop(b); return -1; }
+        if(m->parent(r) != par) { txn_end(); snprintf(b, sizeof(b), "%s: a new record %d not directly under the npc (not translated)", what, r); stop(b); return -1; }
+        made.push_back(r);
+        Obj *o = new Obj();
+        o->obj_n = after[k].w & 0x3FF; o->frame_n = (after[k].w >> 10) & 0x3F;
+        o->quality = (after[k].q >> 8) & 0xFF;
+        o->qty = om->is_stackable(o) ? (after[k].q & 0xFFFF) : (after[k].q & 0xFF);   // nuvie's loader (ObjManager loadObj)
+        a->inventory_add_object(o, NULL, false);
+        if(after[k].f & 1) o->status |= OBJ_STATUS_OK_TO_TAKE; else o->status &= ~OBJ_STATUS_OK_TO_TAKE;
+        if(after[k].f & 0x20) o->set_temporary(true);
+        bind(r, o);
+        if((after[k].f & 0x18) == 0x18 && !a->add_readied_object(o)) { txn_end(); snprintf(b, sizeof(b), "%s: nuvie could not ready record %d", what, r); stop(b); return -1; }
+    }
+    txn_end();
+    bind_events();
+    if(!shadow) return -1;
+    for(size_t k = 0; k < after.size(); k++)
+    {
+        const int r = after[k].r; Obj *o = rec_obj[r];
+        if(!o || u6_objw(o) != after[k].w || (o->qty & 0xFF) != (after[k].q & 0xFF) || (o->obj_n != 0x58 && o->quality != ((after[k].q >> 8) & 0xFF))
+           || (u6_qword(o) & 0xFFFF) != (after[k].q & 0xFFFF) || ((after[k].f & 0x18) == 0x18) != (o->is_readied() ? true : false))
+        {
+            snprintf(b, sizeof(b), "%s: record %d differs after the op (model word %x qty %x flags %x; nuvie %s)", what, r, after[k].w, after[k].q, after[k].f, o ? "object differs" : "none");
+            stop(b); return -1;
+        }
+    }
+    if(getenv("U6_OBJLIST_TRACE"))
+    {
+        std::string sm, sc, sg;
+        for(size_t k = 0; k < made.size(); k++) { char e[16]; snprintf(e, sizeof(e), " %d", made[k]); sm += e; }
+        for(size_t k = 0; k < changed.size(); k++) { char e[16]; snprintf(e, sizeof(e), " %d", changed[k]); sc += e; }
+        for(size_t k = 0; k < gone.size(); k++) { char e[16]; snprintf(e, sizeof(e), " %d", gone[k]); sg += e; }
+        fprintf(stderr, "U6OBJLIST %s: actor %d word %x qword %x - made%s, changed%s, deleted%s\n", what, par, t, qword, sm.c_str(), sc.c_str(), sg.c_str());
+    }
+    return 1;
+}
+
 /* [U6 orig] plan 109 §368: the conversation's LEAVE 0x1F048 (1F048.c:30-38) - after the roster pull, while npc r has a first
  * child: 0x1B26F(that child) onto r's square (the subtree moves, 0x18 cleared, at the square's chain head), 0x2F82E (the
  * take flag on it and its contained run); then 0x1B26F(r) on its own square. Done here before Party::remove_actor:

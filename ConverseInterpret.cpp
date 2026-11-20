@@ -591,6 +591,10 @@ bool ConverseInterpret::op_create_new(stack<converse_typed_value> &i)
   v[2] = pop_arg(i); // qual
   v[3] = pop_arg(i); // quant
   cnpc = converse->actors->get_actor(npc_num(v[0]));
+  // [U6 orig] plan 109 §370: NEW 0x20574 -> 0x1B701 on the model, nuvie's objects after it (with the shadow list)
+  if(cnpc && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active()
+     && U6ObjListBridge::get()->converse_items(cnpc, true, (uint16)v[1], (int)v[2], (int)v[3]) == 1)
+    return true;
   if(cnpc)
   {
     if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && v[1] == 76) // Amulet of Submission
@@ -822,6 +826,10 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
             v[2] = pop_arg(i); // qual
             v[3] = pop_arg(i); // quant
             cnpc = converse->actors->get_actor(npc_num(v[0]));
+            // [U6 orig] plan 109 §370: DELETE 0x2056C -> 0x1B8B8 on the model, nuvie's objects after it (with the shadow list)
+            if(cnpc && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active()
+               && U6ObjListBridge::get()->converse_items(cnpc, false, (uint16)v[1], (int)v[2], (int)v[3]) == 1)
+                break;
             if(cnpc)
             {
                 bool u6 = Game::get_game()->get_game_type() == NUVIE_GAME_U6;
