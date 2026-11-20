@@ -886,20 +886,7 @@ GUI_status InventoryView::callback(uint16 msg, GUI_CallBack *caller, void *data)
             {
                 Actor *actor = party->get_actor(cur_party_member);
                 if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
-                {
-                    // [U6 orig] plan 109 §380: 0x159A4-0x15A29 - the combat mode ds:9E35[roster[04B3]] + 1 (9 -> 2); in combat
-                    // (ds:2CC2) the worktype gets it only when the shown slot is not the selected one (2C54 != 04B3, slot
-                    // numbers; aboard 2C54 is the count) and the member is not charmed (A0AB & 4) - plain byte writes.
-                    // nuvie wrote the worktype always (the controlled member's WT 2 too), through set_worktype
-                    Player *pl = Game::get_game()->get_player();
-                    uint8 mode = actor->get_combat_mode() + 1;
-                    if(mode > ACTOR_WT_ASSAULT)
-                        mode = ACTOR_WT_PLAYER;
-                    actor->u6_set_combat_mode_byte(mode);
-                    int sel = pl->u6_aboard() ? (int)party->get_party_size() : (int)pl->u6_selected_slot();
-                    if(party->is_in_combat_mode() && sel != (int)cur_party_member && !actor->is_charmed())
-                        actor->u6_set_worktype_byte(mode);
-                }
+                    u6_combat_button(actor, cur_party_member);   // plan 109 §380: 0x159A4-0x15A29
                 else
                     set_combat_mode(actor);
                 update_display = true;

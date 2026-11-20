@@ -582,7 +582,10 @@ void DollViewGump::activate_combat_button()
 {
 	Event *event = Game::get_game()->get_event();
 	if(actor->is_in_party() && party->get_member_num(actor) != 0) {
-		set_combat_mode(actor);
+		if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+			u6_combat_button(actor, party->get_member_num(actor)); // plan 109 §381: the original's rule (0x159A4)
+		else
+			set_combat_mode(actor);
 		update_display = true;
 	} else if(event->get_mode() != INPUT_MODE && event->get_mode() != CAST_MODE
 	          && event->get_mode() != ATTACK_MODE )

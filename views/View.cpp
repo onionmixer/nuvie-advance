@@ -140,6 +140,24 @@ void View::fill_md_background(uint8 color, SDL_Rect area)
 
 }
 
+/* [U6 orig] plan 109 §380 / §381: the combat mode button 0x159A4-0x15A29 for the member of roster slot `slot` (ds:04B3) -
+ * the combat mode ds:9E35 + 1 (9 -> 2); in combat (ds:2CC2) the worktype gets it only when the slot is not the selected
+ * one (2C54 != 04B3, slot numbers; aboard 2C54 is the count) and the member is not charmed (A0AB & 4) - plain byte
+ * writes. nuvie wrote the worktype always (the controlled member's WT 2 too), through set_worktype. The new-style
+ * gump (nuvie's own panel) passes the first slot holding its actor. */
+void View::u6_combat_button(Actor *actor, int slot)
+{
+	Player *pl = Game::get_game()->get_player();
+	Party *pty = Game::get_game()->get_party();
+	uint8 mode = actor->get_combat_mode() + 1;
+	if(mode > ACTOR_WT_ASSAULT)
+		mode = ACTOR_WT_PLAYER;
+	actor->u6_set_combat_mode_byte(mode);
+	int sel = pl->u6_aboard() ? (int)pty->get_party_size() : (int)pl->u6_selected_slot();
+	if(pty->is_in_combat_mode() && sel != slot && !actor->is_charmed())
+		actor->u6_set_worktype_byte(mode);
+}
+
 void View::set_combat_mode(Actor *actor)
 {
 	uint8 combat_mode = actor->get_combat_mode();

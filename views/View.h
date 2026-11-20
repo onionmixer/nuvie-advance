@@ -68,6 +68,7 @@ class View: public GUI_Widget
  bool prev_party_member();
  void fill_md_background(uint8 color, SDL_Rect area);
  void set_combat_mode(Actor *actor);
+ void u6_combat_button(Actor *actor, int slot); // [U6 orig] 0x159A4-0x15A29 (plan 109 §380)
  uint8 get_combat_mode_index(Actor *actor);
 
  virtual void close_view() {}
