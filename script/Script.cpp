@@ -5083,6 +5083,11 @@ static int nscript_u6_selftest_effects(lua_State *L)
         iv->lock_to_actor(false); g->get_view_manager()->set_inventory_mode(); // set_current_view copies the old view's member
         lua_pushboolean(L,iv->set_party_member((uint8)luaL_checkinteger(L,2))); return 1;
     }
+    else if(!strcmp(op,"combat-button")) { // plan 109 §380 (test only): the inventory panel's combat mode button (0x159A4)
+        InventoryView *iv=g->get_view_manager()->get_inventory_view();
+        if(g->get_view_manager()->get_current_view()!=iv) { lua_pushboolean(L,0); return 1; }
+        iv->simulate_CB_callback(); lua_pushboolean(L,1); return 1;
+    }
     else if(!strcmp(op,"inventory-shown")) { // §153: the inventory widget's actor and the view's party slot
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); Actor *a=iv->get_inventory_widget()->get_actor();
         lua_pushinteger(L,a ? a->get_actor_num() : -1); lua_pushinteger(L,iv->get_party_member_num()); return 2;
