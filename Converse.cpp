@@ -304,6 +304,21 @@ void Converse::init_variables()
     set_var(U6TALK_VAR_PARTYLIVE, player->get_party()->get_party_size() - 1);
     // FIXME: count dead party members in PARTYALL, not in PARTYLIVE
     set_var(U6TALK_VAR_PARTYALL, get_var(U6TALK_VAR_PARTYLIVE));
+    if(gametype == NUVIE_GAME_U6)
+    {
+        // [U6 orig] plan 109 §376: variable 0x18 (ds:B711) = the roster count - 1 (0x1EB48, a member twice in the roster
+        // counted twice); variable 0x17 (ds:B70F) = the roster slots whose actor passes 0x1EE03 (nearby on the screen;
+        // no status test), - 1 (0x1EF3B, once at the conversation's start 0x20CD0)
+        Party *party = player->get_party();
+        int live = 0;
+        for(int k = 0; k < party->get_party_size(); k++)
+            if(Game::get_game()->get_event()->u6_actor_available(party->get_actor(k), "partylive"))
+                live++;
+        set_var(U6TALK_VAR_PARTYLIVE, live - 1);
+        set_var(U6TALK_VAR_PARTYALL, party->get_party_size() - 1);
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST converse vars live %d all %d\n", live - 1, party->get_party_size() - 1);
+    }
     set_var(U6TALK_VAR_HP, player->get_actor()->get_hp());
     set_svar(U6TALK_VAR_NPC_NAME, npc_name(npc_num));
     set_svar(U6TALK_VAR_PLAYER_NAME, player->get_name());
