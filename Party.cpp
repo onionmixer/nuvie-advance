@@ -134,7 +134,15 @@ bool Party::load(NuvieIO *objlist)
    member[i].actor = actor_manager->get_actor(actor_num);
    // [U6 orig] an original-image load (0x14A6A) keeps the saved worktype bytes, without set_worktype's side effects
    // (plan 109i-42 ds2CC4 residual b: the start load runs no 0x2B1AC to put them back); nuvie-format loads write WT 1
-   member[i].actor->set_in_party(true, game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->loading_original());
+   {
+    // [U6 orig] plan 109 §375: 0x14A6A reads the status block (ds:9FAB) as it is - no 0x80, no alignment write for a
+    // roster member (a member twice in the roster left once keeps its copy unflagged, §373); set_in_party's other
+    // effects stay, the loaded byte (and the alignment it carries) comes back
+    const uint8 st = member[i].actor->get_status_flags();
+    member[i].actor->set_in_party(true, game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->loading_original());
+    if(game->get_game_type() == NUVIE_GAME_U6)
+      member[i].actor->u6_set_status_byte(st);
+   }
    //member[i].inactive = false; // false unless actor is asleep, or paralyzed (is_immobile)
   }
 
