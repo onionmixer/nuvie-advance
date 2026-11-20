@@ -6879,6 +6879,10 @@ static int nscript_u6_selftest_dir(lua_State *L)
 	}
 	else if(action == "get")
 		event->newAction(GET_MODE);
+	else if(action == "use") // (test only) the Use command's prompt - answered by "direction" / "click" as a key / press
+		event->newAction(USE_MODE);
+	else if(action == "multiuse") // (test only) a map double-click on the square a, b (Event::multiuse)
+		event->multiuse((uint16)a, (uint16)b);
 	else if(action == "direction") // plan 109i-32: a direction key answering a script's direction prompt
 		event->select_direction((sint16)a, (sint16)b);
 	else if(action == "escape_cast") // Escape as Event::cancelAction does it in CAST_MODE: the prompt ends, the
