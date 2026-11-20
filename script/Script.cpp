@@ -3490,7 +3490,7 @@ static int nscript_u6_cast_window(lua_State *L)
 	{
 		if(pl->u6_cast_win) { lua_pushboolean(L, false); return 1; }
 		int n = pa->get_party_size();
-		int S = pl->u6_aboard() ? n : pa->get_member_num(pl->get_actor());
+		int S = pl->u6_aboard() ? n : pl->u6_selected_slot();
 		uint16 *cn = (uint16 *)luaL_testudata(L, 2, "nuvie.Actor");
 		if(S < 0 || !cn) { lua_pushboolean(L, false); return 1; }
 		pl->u6_cast_S = S; pl->u6_cast_sel = 0x10; pl->u6_cast_caster = *cn; pl->u6_cast_win = true;

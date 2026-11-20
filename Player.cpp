@@ -145,6 +145,11 @@ bool Player::load(NuvieIO *objlist)
     u6_solo_mode = solo_member_num;
     party_mode = (sint8)solo_member_num < 0;
     set_actor(actor_manager->get_actor(selected), true);
+    {   // plan 109 §379: 0x14DAF's 2C54 is the saved slot byte (file 0x1BFB) itself
+     uint32 pos = objlist->position();
+     objlist->seek(0x1BFB); int sl = objlist->read1(); objlist->seek(pos);
+     if(sl < (int)party->get_party_size() && party->get_actor((uint8)sl) == actor) u6_sel_slot = (sint8)sl;
+    }
    }
  else if(solo_member_num == OBJLIST_PARTY_MODE)
    {
@@ -152,7 +157,7 @@ bool Player::load(NuvieIO *objlist)
     set_party_mode(find_actor());
    }
  else
-    set_solo_mode(party->get_actor(solo_member_num));
+    set_solo_mode(party->get_actor(solo_member_num), false, solo_member_num);
 
  return true;
 }
@@ -179,7 +184,7 @@ bool Player::save(NuvieIO *objlist)
     else if(party_mode)
       objlist->write1(OBJLIST_PARTY_MODE); // 0xff
     else
-      objlist->write1(party->get_member_num(actor)); //write the party member number of the solo actor
+      objlist->write1(u6_selected_slot()); //write the party member number of the solo actor
     
     objlist->seek(OBJLIST_OFFSET_U6_GENDER); // Player Gender.
     objlist->write1(gender);
@@ -229,6 +234,13 @@ void Player::set_mapwindow_centered(bool state, bool refresh)
  obj_manager->update(x,y,z); // spawn eggs when teleporting. eg red moongate.
 }
 
+sint8 Player::u6_selected_slot()
+{
+    if(u6_sel_slot >= 0 && u6_sel_slot < (sint8)party->get_party_size() && party->get_actor((uint8)u6_sel_slot) == actor)
+        return u6_sel_slot;
+    return party->get_member_num(actor);
+}
+
 void Player::set_actor(Actor *new_actor, bool preserve_worktype)
 {
     MsgScroll *scroll = Game::get_game()->get_scroll();
@@ -236,6 +248,7 @@ void Player::set_actor(Actor *new_actor, bool preserve_worktype)
     {
       return;
     }
+    u6_sel_slot = -1; // plan 109 §379: a selection by actor is the first slot holding it
     u6_alias = false; // plan 109 S15b-2a: a selection write (0x13AE6 and its kin) ends the runtime alias
     
     if(actor != NULL && !preserve_worktype)
@@ -317,6 +330,7 @@ void Player::u6_restore_selector(int S, const char *why)
     {
         Actor *a = party->get_actor(S);
         if(a && a != actor) u6_select_raw(a);
+        if(a) u6_sel_slot = (sint8)S; // plan 109 §379: 2C54 = S itself (a member twice in the roster)
     }
     else if(S == n && !party->is_in_vehicle())
     {
@@ -341,7 +355,10 @@ bool Player::u6_death_selected(Actor *victim)
     if(!u6_cast_win && u6_alias)
         return false; // [U6 orig] plan 109 S15b-2b: 2C54 == 8E50 equals no slot (0x2C4D4); the post-compaction test ends it
     if(!u6_cast_win)
-        return actor == victim;
+    {   // plan 109 §379: 0x2C4D4 compares 2C54 with the slot the death removes (the victim's first)
+        sint8 kv = party->get_member_num(victim);
+        return kv >= 0 && kv == u6_selected_slot();
+    }
     sint8 k = party->get_member_num(victim);
     return k >= 0 && k == u6_cast_sel;
 }
@@ -1113,7 +1130,7 @@ bool Player::set_party_mode(Actor *new_actor, bool preserve_worktype)
 
 /* Enter solo mode as actor. (must be in the party)
  */
-bool Player::set_solo_mode(Actor *new_actor, bool preserve_worktype)
+bool Player::set_solo_mode(Actor *new_actor, bool preserve_worktype, int u6_slot)
 {
     if(party->contains_actor(new_actor))
     {
@@ -1123,8 +1140,11 @@ bool Player::set_solo_mode(Actor *new_actor, bool preserve_worktype)
             return false;
         }
         party_mode = false;
-        u6_solo_mode = party->get_member_num(new_actor);
+        // [U6 orig] plan 109 §379: 0x13AE6(k) / the solo key write the slot number k itself (2C54 = 2CC3 = k)
+        const bool slot_ok = u6_slot >= 0 && u6_slot < (int)party->get_party_size() && party->get_actor((uint8)u6_slot) == new_actor;
+        u6_solo_mode = slot_ok ? (uint8)u6_slot : party->get_member_num(new_actor);
         set_actor(new_actor, preserve_worktype);
+        if(slot_ok) u6_sel_slot = (sint8)u6_slot;
         return(true);
     }
     return(false);

@@ -795,7 +795,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
          }
        else
          {
-          sint8 k = party->get_member_num(player->get_actor());
+          sint8 k = player->u6_selected_slot();                 // plan 109 §379: 2C54 as a slot number
           raw[0x1BFB] = k >= 0 ? k : 0;
          }
        // [U6 orig] plan 109i-42-2b-3: the moon state ds:2CC6..2CC9 is part of the saved block 2C4A..2CCB

@@ -817,14 +817,14 @@ void Party::u6_solo_mode(int k)
 	if(in_vehicle || k < 0 || k >= num_in_party)
 		return;
 	sint8 solo = player->u6_solo_member();
-	int prev = solo < 0 ? get_member_num(player->get_actor()) : solo;
+	int prev = solo < 0 ? player->u6_selected_slot() : solo;
 	if(prev >= 0 && prev < num_in_party)
 		member[prev].actor->u6_set_worktype_byte(u6_saved_wt);           // 0x13FBB / 0x13FD7
 	u6_saved_wt = member[k].actor->get_worktype();                      // 0x14000
 	for(int p = 0; p < num_in_party; p++)                               // 0x14019..0x1402E
 		if(member[p].actor->get_worktype() == ACTOR_WT_FOLLOW)
 			member[p].actor->u6_set_worktype_byte(0);
-	player->set_solo_mode(member[k].actor, true);                       // 0x13AE6(k); nuvie writes the mode byte here
+	player->set_solo_mode(member[k].actor, true, k);                    // 0x13AE6(k); nuvie writes the mode byte here
 	member[k].actor->u6_set_worktype_byte(ACTOR_WT_PLAYER);
 }
 

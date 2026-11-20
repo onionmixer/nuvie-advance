@@ -93,11 +93,19 @@ class Player
 
  Party *get_party()      { return(party); }
  bool set_party_mode(Actor *new_actor, bool preserve_worktype = false);
- bool set_solo_mode(Actor *new_actor, bool preserve_worktype = false);
+ bool set_solo_mode(Actor *new_actor, bool preserve_worktype = false, int u6_slot = -1);
  bool in_party_mode()    { return(party_mode); }
  sint8 u6_solo_member() const { return (sint8)u6_solo_mode; }
  void u6_remove_party_slot(uint8 slot)
-   { if((sint8)u6_solo_mode >= slot) { --u6_solo_mode; party_mode = (sint8)u6_solo_mode < 0; } }
+   {
+    if((sint8)u6_solo_mode >= slot) { --u6_solo_mode; party_mode = (sint8)u6_solo_mode < 0; }
+    // [U6 orig] plan 109 §379: 0x2C4E2-0x2C4EB - 2C54 above the removed slot comes down (2C54 == it: 0x13B62 reselects)
+    if(u6_sel_slot > (sint8)slot) --u6_sel_slot; else if(u6_sel_slot == (sint8)slot) u6_sel_slot = -1;
+   }
+ // [U6 orig] plan 109 §379: ds:2C54 as a slot number - a member twice in the roster (0x1EF66) can be selected in its
+ // second slot (the solo key 0x13AE6(k), a load); -1: the first slot holding the player actor (every other selection)
+ sint8 u6_sel_slot = -1;
+ sint8 u6_selected_slot();
 
  void set_karma(uint8 val) { karma = val; }
  uint8 get_karma()         { return(karma); }
@@ -122,7 +130,7 @@ class Player
  void u6_restore_selector(int S, const char *why); // S15b / S15e: 2C54 = S after the roster shrank
  int u6_selected_num(); // roster[2C54]'s record: the window's raw byte / the caster, else the player actor's number
  bool u6_death_selected(Actor *victim); // 0x2C4D4: 2C54 == the victim's slot (before the compaction)
- void u6_select_raw(Actor *a) { actor = a; }
+ void u6_select_raw(Actor *a) { actor = a; u6_sel_slot = -1; }
  // [U6 orig] plan 109 S15b-2a: the runtime selector alias - ds:2C54 == ds:8E50 with the party on the map (the attack
  // spell window closed so); the player actor is roster[n] = T. u6_aboard() reads it; any other selection clears it
  bool u6_alias = false;

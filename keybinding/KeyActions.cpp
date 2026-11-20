@@ -516,7 +516,7 @@ void ActionToggleCursor(int const *params)
 			if(u6 && !was_inventory && EVENT->get_input()->select_from_inventory
 			   && !EVENT->using_control_cheat() && VIEW_MANAGER->get_current_view() == INVENTORY_VIEW)
 			{
-				sint8 slot = PLAYER->u6_aboard() ? 0 : PARTY->get_member_num(PLAYER->get_actor());
+				sint8 slot = PLAYER->u6_aboard() ? 0 : PLAYER->u6_selected_slot();
 				if(slot >= 0)
 					INVENTORY_VIEW->set_party_member((uint8)slot);
 			}

@@ -7277,6 +7277,10 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         // ds:2C54 (aboard: party count), independent signed solo slot ds:2CC3; ds:2CC4 = Party::u6_saved_wt (plan 109i-42 ds2CC4)
         g.d2c54 = vs.n;
         for(int i = 0; i < vs.n; i++) if(vs.roster[i] == leader) g.d2c54 = i;
+        {   // plan 109 §379: the selected slot itself when the leader is twice in the roster
+            const int sl = game->get_player()->u6_selected_slot();
+            if(sl >= 0 && sl < vs.n && vs.roster[sl] == leader) g.d2c54 = sl;
+        }
         if(game->get_player()->u6_aboard()) g.d2c54 = vs.n; // plan 109 S15b-2b: the runtime alias too
         g.d2cc3 = (uint8)game->get_player()->u6_solo_member(); g.d2cc4 = game->get_party()->u6_saved_worktype();
         fs.ol = mem; fs.tf1 = &tf[0]; fs.tf2 = &tf[0x800]; fs.base = &bt[0]; fs.move_flags = vs.move_flags;
