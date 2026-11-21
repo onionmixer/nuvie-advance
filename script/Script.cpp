@@ -5047,6 +5047,20 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(!br->active()) { lua_pushboolean(L,0); return 1; }
         g->get_egg_manager()->spawn_eggs((uint16)x,(uint16)y,(uint8)br->model().level,false);
         lua_pushboolean(L,1); return 1; }
+    else if(!strcmp(op,"f4c-children")) { // plan 109 §394 (test only): record r's children as 0x19D00 / 0x19D59 walk them -
+        // "rec:flags:word:engine-loc(parent actor / container type)" each; "?" when no nuvie object is bound
+        int r=luaL_checkinteger(L,2); U6ObjListBridge *br=U6ObjListBridge::get(); std::string s;
+        if(!br->active() || r < 0 || r >= U6ObjList::N) { lua_pushboolean(L,0); return 1; }
+        const U6ObjList::Mem &mm = br->model(); int n = 0;
+        for(int c = mm.first_child(r); c >= 0 && n < 64; c = mm.next_child(r, c), n++)
+        {
+            char b[96]; Obj *o = br->record_obj(c);
+            if(o) snprintf(b,sizeof(b),"%d:%02x:%04x:%d(%d) ", c, mm.flags[c], mm.objw[c], (int)o->get_engine_loc(),
+                           o->is_in_inventory(false) ? (int)o->get_actor_holding_obj()->get_actor_num() : o->is_in_container() ? (int)o->get_container_obj()->obj_n : -1);
+            else snprintf(b,sizeof(b),"%d:%02x:%04x:? ", c, mm.flags[c], mm.objw[c]);
+            s += b;
+        }
+        lua_pushstring(L, s.c_str()); return 1; }
     else if(!strcmp(op,"f4c-flag")) { // plan 109 §393 (test only): set bits (0x02 / 0x04 / 0x40) in an F4c-1 A record's flags byte;
         // returns the byte and the block object's status after
         int r=luaL_checkinteger(L,2), v=luaL_checkinteger(L,3); U6ObjListBridge *br=U6ObjListBridge::get();
