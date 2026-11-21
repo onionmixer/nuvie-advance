@@ -1438,6 +1438,13 @@ bool U6ObjListBridge::bb_render_ds(const uint8 *ds, std::vector<uint8> &buf, std
     buf.assign(U6BackBuffer::SIZE, 0); known.assign(U6BackBuffer::SIZE, 0);
     // plan 109 §416 (test only so far): water_counter >= 0 draws the water / shore cells from that counter's tiles
     U6BackBuffer::Tiles wt;
+    if(water_counter >= 0 && getenv("U6_BB_CELLS"))
+    {   // (plan 109 §417, measurement: the mask bytes and the tile index words of the water / shore tiles and of the frames)
+        std::string s1, s2;
+        for(int k = 8; k <= 47; k++) { char e[24]; snprintf(e, sizeof(e), " %d:%02x@%x", k, bb_tiles.mask(k), bb_tiles.tidx[k]); s1 += e; }
+        for(int k = 448; k < 512; k += 8) { char e[24]; snprintf(e, sizeof(e), " %d:%02x@%x", k, bb_tiles.mask(k), bb_tiles.tidx[k]); s2 += e; }
+        fprintf(stderr, "U6OBJLIST bb tiles (mask@index):%s\nU6OBJLIST bb frames:%s; mapt bytes %u\n", s1.c_str(), s2.c_str(), (unsigned)bb_tiles.mapt.size());
+    }
     if(water_counter >= 0 && U6BackBuffer::animated(bb_tiles, (unsigned)water_counter, wt))
         return U6BackBuffer::render(wt, ds, &buf[0], &known[0], false);
     return U6BackBuffer::render(bb_tiles, ds, &buf[0], &known[0], false);
@@ -1455,10 +1462,28 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
     // model: today's drawing (the load's own screen)
     std::vector<uint8> buf, known;
     const bool captured = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
-    if(captured) { buf = bb_drawn; known = bb_drawn_known; }
+    if(captured)
+    {
+        buf = bb_drawn; known = bb_drawn_known;
+        // [U6 orig] plan 109 §417: the water / shore cells follow the idle counter between frames (the capture at ds:0338 = 7
+        // holds counter 6 / 7's water, not the first frame's): those cells of the captured frame are drawn again from
+        // its own tables with today's counter; every other cell stays as captured
+        U6BackBuffer::Tiles wt;
+        if(!bb_drawn_cursor && bb_drawn_ds.size() == view_ds.size() && !bb_drawn_ds.empty() && U6BackBuffer::animated(bb_tiles, idle_counter, wt))
+        {
+            std::vector<uint8> wb(U6BackBuffer::SIZE, 0), wk(U6BackBuffer::SIZE, 0), pk(U6BackBuffer::SIZE, 0), pb(U6BackBuffer::SIZE, 0);
+            if(U6BackBuffer::render(wt, &bb_drawn_ds[0], &wb[0], &wk[0], false) && U6BackBuffer::render(bb_tiles, &bb_drawn_ds[0], &pb[0], &pk[0], false))
+                for(int i = 0; i < U6BackBuffer::SIZE; i++)
+                    if(wk[i] && !pk[i]) { buf[i] = wb[i]; known[i] = 1; }     // (a cell only the water tiles made unknown)
+        }
+    }
     else if(!bb_render_now(buf, known)) return;
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST back buffer: %s\n", captured ? "the captured frame" : "drawn now (no capture of this model)");
+    {
+        int kn = 0; for(int i = 0; i < U6BackBuffer::SIZE; i++) kn += known[i] ? 1 : 0;
+        fprintf(stderr, "U6OBJLIST back buffer: %s (known %d of %d; idle counter %u%s)\n", captured ? "the captured frame" : "drawn now (no capture of this model)",
+                kn, (int)U6BackBuffer::SIZE, (unsigned)idle_counter, getenv("U6_BB_UNKNOWN") ? (known[0x5FFE] ? "; 5FFE known" : "; 5FFE unknown") : "");
+    }
     for(int i = 0; i < U6BackBuffer::SIZE; i++)
         if(known[i]) x.wset(i, buf[i]);
     for(int i = 0; i < 0x1280; i++)
@@ -1484,7 +1509,13 @@ bool U6ObjListBridge::bb_render_now(std::vector<uint8> &buf, std::vector<uint8> 
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST back buffer: cursor %d mouse %d,%d over the view %d\n", (int)Game::get_game()->get_map_window()->get_show_cursor(), mx, my, (int)over);
     buf.assign(U6BackBuffer::SIZE, 0); known.assign(U6BackBuffer::SIZE, 0);
-    const bool rok = U6BackBuffer::render(bb_tiles, &view_ds[0], &buf[0], &known[0], cur);
+    bb_now_cursor = cur;
+    // [U6 orig] plan 109 §417: the water / shore cells are in the buffer as the idle counter's tiles draw them (the water
+    // tiles 8..15 re-pointed to their frames and drawn as those plain frames, the shore tiles 16..47 as driver 0x3F left
+    // them) - a dosbox-x capture with 37 such cells is rebuilt with 0 differences at its ds:0338
+    U6BackBuffer::Tiles wt;
+    const bool rok = U6BackBuffer::animated(bb_tiles, idle_counter, wt) ? U6BackBuffer::render(wt, &view_ds[0], &buf[0], &known[0], cur)
+                                                                         : U6BackBuffer::render(bb_tiles, &view_ds[0], &buf[0], &known[0], cur);
     if(rok && getenv("U6_OBJLIST_TRACE") && getenv("U6_BB_UNKNOWN"))
     {   // plan 109 §401 (measurement): the cells this port cannot give, with their tile words (base, then the object chain)
         for(int row = 0; row < 11; row++)
@@ -1508,6 +1539,7 @@ void U6ObjListBridge::bb_capture()
     std::vector<uint8> buf, known;
     if(!bb_render_now(buf, known)) { bb_drawn.clear(); return; }
     bb_drawn.swap(buf); bb_drawn_known.swap(known); bb_drawn_gen = model_generation;
+    bb_drawn_ds = view_ds; bb_drawn_cursor = bb_now_cursor;   // plan 109 §417: the tables that frame was drawn from
     memset(planner_known, 0, sizeof(planner_known));
 }
 
@@ -14462,6 +14494,9 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
             if(ws[i] == ws2[i]) { planner_ws[i] = ws[i]; planner_known[i] = 1; }
     }
     memcpy(trial->astat, status, 0x100);
+    // plan 109 §418: the trial ran without the window fill (its own writes only); the live model keeps its hook - the
+    // commit used to carry the cleared one over, so every later save's window was unfilled (its searches "undecided")
+    trial->win_fill = m->win_fill; trial->win_fill_ctx = m->win_fill_ctx;
     *m = *trial;
     m->move_flags = 0;
     memcpy(sched_store.index, index, 0x100);

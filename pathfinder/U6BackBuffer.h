@@ -233,7 +233,13 @@ inline bool animated(const Tiles &t, unsigned counter, Tiles &o)
         const int msk = a[130 + i], shf = a[162 + i] & 0x1F;
         if(tile < 8 || tile > 15) continue;
         const int v = first + ((msk & counter) >> shf);
-        if(v < 0x200 && (size_t)v < t.tidx.size() && (size_t)tile < o.tidx.size()) o.tidx[tile] = t.tidx[v];
+        if(v < 0x200 && (size_t)v < t.tidx.size() && (size_t)tile < o.tidx.size())
+        {
+            o.tidx[tile] = t.tidx[v];
+            // (plan 109 §417: the frame is drawn as the frame - a plain tile; the file's water tiles 8..15 are 16-byte
+            //  pixel-block stubs with mask 0x0A, the frames 448.. have mask 0: measured against the dosbox capture)
+            if((size_t)v < o.mt.size() && (size_t)tile < o.mt.size()) o.mt[tile] = t.mt[v];
+        }
     }
     for(int k = 8; k <= 47; k++) o.unknown_tiles.erase(k);
     return true;

@@ -5416,6 +5416,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
             if(!known[i]) { unk++; continue; }
             cmp++; if(buf[i] != seg[i]) diff++;
         }
+        if(getenv("U6_BB_OUT")) { FILE *fo = fopen(getenv("U6_BB_OUT"), "wb"); if(fo) { fwrite(&buf[0], 1, buf.size(), fo); fwrite(&known[0], 1, known.size(), fo); fclose(fo); } }   // §417 (measurement)
         if(getenv("U6_BB_CELLS"))   // plan 109 §416 (measurement): the cells that differ, with their base tile and object chain
             for(int row = 0; row < 11; row++) for(int col = 0; col < 11; col++) {
                 int dc = 0;
