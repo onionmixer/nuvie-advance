@@ -426,7 +426,7 @@ function actor_tile_dmg(actor, map_tile)
 		-- [U6 orig] plan 109 §383 (F4c-1 A): a member whose record a block read made a contained object - 0x12CCD reads the
 		-- [U6 orig] record: its word (the object's) for the type index / flags and the 0x169 / 0x16E tests, its children for
 		-- [U6 orig] the boots, its flag 0x40 for 0x2B3D7; status and STR are the member's. Effects that write the word or
-		-- [U6 orig] go through 0x2C2E5 are not translated: a typed stop
+		-- [U6 orig] go through a lethal 0x2C2E5 are not translated: a typed stop (§386: a non-lethal hit is translated)
 		local a_word, a_sleep_imm, a_poison_imm, a_fire_imm, a_fire_x2, a_boots, a_cursed = u6_f4c_a(actor)
 		local a_mode = a_word ~= nil
 		if a_mode then obj_n = a_word; actor_type = nil end
@@ -469,13 +469,12 @@ function actor_tile_dmg(actor, map_tile)
 				--fire
 				-- [U6 orig] 0x12E85: protection and type flags bit 3 reject before consuming any roll.
 				if actor.protected or (actor_type ~= nil and actor_type[18] == 1) or (a_mode and a_fire_imm) then return end
-				if a_mode then u6_f4c_a_stop("a burning hazard (0x2C2E5)"); return false end
 				if map_tile == 1164 then
 					dmg = random(1, 0x1e)
 				else
 					dmg = random(1, 8)
 				end
-				if actor_type ~= nil and actor_type[17] == 1 then --double damage from fire
+				if (actor_type ~= nil and actor_type[17] == 1) or (a_mode and a_fire_x2) then --double damage from fire
 					dmg = dmg * 2
 				end
 				if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
@@ -487,7 +486,6 @@ function actor_tile_dmg(actor, map_tile)
 				--trap, log saw
 
 				if actor.protected == false then
-					if a_mode then u6_f4c_a_stop("a trap / saw hazard (0x2C2E5)"); return false end
 					if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 					local _, hit_ok = actor_hit(actor, random(1, 0x1e), nil)
 					return hit_ok
@@ -495,7 +493,6 @@ function actor_tile_dmg(actor, map_tile)
 
 			elseif (map_tile >= 1458 and map_tile <= 1463) then
 				if actor.protected == false and obj_n ~= 0x16e then --tangle vine
-					if a_mode then u6_f4c_a_stop("a vine hazard (0x2C2E5)"); return false end
 					if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 					local _, hit_ok = actor_hit(actor, random(1, 8), nil)
 					return hit_ok
@@ -503,7 +500,6 @@ function actor_tile_dmg(actor, map_tile)
 			elseif map_tile == 562 or map_tile == 731 then
 				--force field, spikes
 				if actor.protected == false then
-					if a_mode then u6_f4c_a_stop("a force field / spikes hazard (0x2C2E5)"); return false end
 					if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 					local _, hit_ok = actor_hit(actor, random(1, 8), nil)
 					return hit_ok
@@ -1062,6 +1058,12 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 	local exp_gained = 0
 	max_dmg = max_dmg % 0x10000
 	if max_dmg >= 0x8000 then return 0, true end -- 0x2C2F0: signed word negative, before any hit
+	-- [U6 orig] plan 109 §386 (F4c-1 A): 0x2C2E5's type tests (0x1A7, 0x35F9B == 0x1F, 0x19E / 0x19F, the 0x30 split) read
+	-- [U6 orig] the record's word - a contained object's for a member whose record a block read took; HP, worktype and
+	-- [U6 orig] status are the member's
+	local a_word = nil
+	if defender.luatype == "actor" then a_word = u6_f4c_a(defender) end
+	if a_word ~= nil then defender_obj_n = a_word end
 	
 	if defender_obj_n == 0x1a7 then -- balloon.
 		return 0, true
@@ -1076,6 +1078,8 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 			end
 		end
 		--actor logic here
+		-- (§386: 0x2C20F wakes a sleeper by writing the record's word - not translated for such a member)
+		if a_word ~= nil and defender.asleep then u6_f4c_a_stop("a hit on a sleeping member (0x2C20F's word write)"); return 0, false end
 		if not Actor.u6_hit(defender, no_hit_anim == nil) then return 0, false end
 		if defender_obj_n == 409 then --lord british
 			defender.hp = 0xff
@@ -1151,6 +1155,8 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 					party_u6_control_fixup() -- [U6 orig] 0x2C3F2 -> 0x2C545: a hit on 0 HP goes to the same test
 				end
 			else
+				-- (§386: the 0x30 split copies the record and reads its raw square - not translated for such a member)
+				if a_word ~= nil and defender_obj_n == 375 then u6_f4c_a_stop("a hit on a slime-typed record (0x2C2E5's split)"); return 0, false end
 				defender.hp = defender.hp - max_dmg
 				if defender.wt == WT_FLEE then --flee
 					defender.wt = WT_ASSAULT --assault
@@ -1190,7 +1196,9 @@ end
 -- the original Get 0x31110 prints its '\n' itself, whatever the hp).
 function actor_wound_msg(actor, lead)
 
-	if actor.obj_n == 0x1a7 then return end --balloon
+	-- (§386: 0x2C97F tests the record's word - a contained object's for a member whose record a block read took)
+	local w_word = u6_f4c_a(actor)
+	if (w_word or actor.obj_n) == 0x1a7 then return end --balloon
 	
 	local hp = actor.hp
 	
