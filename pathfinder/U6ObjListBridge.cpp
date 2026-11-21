@@ -6297,6 +6297,8 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
     if(!b[0])
     {
         U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+        t->f4e_model = true;                             // plan 109 §404: the re-read takes "record -1" as the original does
+        t->m1_taken = 0; t->m1_parent_reads = 0;
         std::map<int, std::vector<U6ObjList::Rec8> > raw_t = raw;
         std::string w;
         if(aboard && !aboard_out(*t, roster, lz, ld.y, ld.x, false, w))
@@ -6350,7 +6352,15 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
             save_probe_fail = !seq;
             // plan 109 §403: the re-read reached the free chain's end (the original writes DS words not modelled) or read
             // other unmodelled memory before any hang - such a "hang" is not a determined one
-            save_probe_undef = t->free_end != 0 || t->uninit != 0;
+            // plan 109 §404: record -1 is modelled on this copy (m1_taken); what stays unmodelled: any other end of the free
+            // chain, a read through a parent word -1 (0x1BE84 / 0x1B1EE on ds:A0AA / 6825), and a save that FINISHES after
+            // record -1 (0x14EDF then writes the worktype bytes through the overwritten far pointer ds:3544)
+            const bool hung = t->writer_hang || t->reader_cycle || t->merge_hang || t->inv_hang;
+            save_probe_undef = t->free_end != 0 || t->uninit != 0 || t->m1_parent_reads != 0 || (t->m1_taken != 0 && !hung);
+            if(t->m1_taken && getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST save trial: record -1 taken %d times (F4e: ds:A0AA %02x, 6825 %02x %02x %02x, 3546 %04x, 4EE2 %04x; BDD8 %d), reads through a parent -1: %d, free_end %d uninit %d - %s\n",
+                        t->m1_taken, t->astat[0xFF], t->m1_pos[0], t->m1_pos[1], t->m1_pos[2], t->m1_objw & 0xFFFF, t->m1_qty & 0xFFFF, t->bdd8, t->m1_parent_reads, t->free_end, t->uninit,
+                        save_probe_undef ? "not determined" : "a determined hang");
             if(aboard_passed)
             {
                 // plan 109 §403: the copy's result with the cut roster records passed over - a hang is the original's; a save
@@ -6358,7 +6368,7 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
                 if(getenv("U6_OBJLIST_TRACE"))
                     fprintf(stderr, "U6OBJLIST save trial: %d cut roster records passed over (0x14EDF does not test 0x1B26F); writer hang %d undecided %d, reader cycle %d merge %d inv %d unknown %d - %s\n",
                             aboard_passed, t->writer_hang, t->writer_undecided, t->reader_cycle, t->merge_hang, t->inv_hang, t->reader_unknown,
-                            save_probe_undef ? "undefined memory first (the free chain's end)" : !seq ? "not determined" : (t->writer_hang || t->reader_cycle || t->merge_hang || t->inv_hang) ? "the original hangs" : "the original finishes this save");
+                            save_probe_undef ? "unmodelled memory first" : (t->writer_hang || t->reader_cycle || t->merge_hang || t->inv_hang) ? "the original hangs" : !seq ? "not determined" : "the original finishes this save");
                 if(!t->writer_hang && !t->reader_cycle && !t->merge_hang && !t->inv_hang) save_probe_fail = true;
             }
             // plan 109 S7e S3: the re-read's parent cycle alone - the original has written the new OBJBLK files by then

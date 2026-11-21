@@ -114,6 +114,15 @@ public:
     long long a_steps;
     std::vector<int> alloc_log;      // plan 109 F4a/F4c stage 1: (ordinal or -1 for a create, record, kind) past the junction:
                                      // kind 0 free, 1 L, 2 a live actor record, 3 a live object record (F4d), 4 the chain's end (-1)
+    // plan 109 §404 (F4e, a save's trial copy only: f4e_model): 0x1C098 takes "record -1" when the free chain has ended with
+    // records still counted (1C0E6-1C17A, the old head in si): next[-1] is ds:BDD8 (bdd8), flags[-1] ds:A0AA = astat[255],
+    // pos[-1] ds:6825..6827 (m1_pos), objw[-1] ds:3546 = the segment word of the worktype table's far pointer (m1_objw),
+    // qty[-1] ds:4EE2 = the last word of the screen row table ds:4D54 (m1_qty). The read goes on from next[-1].
+    // m1_parent_reads: a later read through a parent word -1 (0x1BE84 / 0x1B1EE read those cells): not modelled
+    bool f4e_model = false;
+    int m1_taken = 0, m1_objw = 0, m1_qty = 0;
+    mutable int m1_parent_reads = 0;
+    uint8_t m1_pos[3] = { 0, 0, 0 };
     int free_end;                    // plan 109 F4e: the free chain ended with free records counted (the original writes DS words
                                      // the model does not hold) - refused
     uint16_t qty_neg;                // ds:4EE2 = qty[-1] (plan 109i-40d2d: drawbridge / shovel write its high byte 4EE3)
@@ -248,6 +257,7 @@ public:
     {
         for(;;)
         {
+            if(r < 0 || r >= N) { m1_parent_reads++; return 0; }   // plan 109 §404: a parent word outside the records
             if((flags[r] & 0x18) == 0) return 0;
             r = parent(r);
             if(r == p) return 1;
@@ -452,11 +462,12 @@ public:
         for(;;)
         {
             int i4 = obj_free;
-            if(count <= k) { if(k == count && count > 0) nxt[table[k - 1]] = -1; break; }
+            // (plan 109 §404: the chain's end written through a table entry -1 lands on ds:BDD8 - 1C0DD / 1C1DB)
+            if(count <= k) { if(k == count && count > 0) { if(table[k - 1] >= 0) nxt[table[k - 1]] = -1; else bdd8 = -1; } break; }
             if(obj_free_n == 0)
             {
                 table[k] = -1; put_table(k, -1);
-                if(k != 0) nxt[table[k - 1]] = -1;
+                if(k != 0) { if(table[k - 1] >= 0) nxt[table[k - 1]] = -1; else bdd8 = -1; }
                 count = k;
                 break;
             }
@@ -471,6 +482,36 @@ public:
                 if(kind == 2 || kind == 3) free_collide++;
                 if(kind == 5 && obj_free >= 0x100) dropped[obj_free] = 0;
                 if(kind == 5 && obj_free < 0x100) { dropped[obj_free] = 0; f4c_reads.push_back(obj_free); }
+            }
+            if(obj_free == -1 && f4e_model)
+            {
+                // [U6 orig] plan 109 §404: record -1 (see m1_*) - the entry goes into the DS cells before the tables, the
+                // free head becomes ds:BDD8's word, the read goes on
+                m1_taken++;
+                table[k] = -1; put_table(k, -1);
+                obj_free = s16(bdd8);
+                obj_free_n--;
+                const uint8_t *rec = records[k].b;
+                astat[0xFF] = rec[0];
+                m1_pos[0] = rec[1]; m1_pos[1] = rec[2]; m1_pos[2] = rec[3];
+                m1_objw = rec[4] | rec[5] << 8;
+                m1_qty = rec[6] | rec[7] << 8;
+                if((astat[0xFF] & 0x18) == 8)
+                {
+                    const int ord = m1_pos[0] | m1_pos[1] << 8;     // 1C17E-1C1B1 on ds:6825
+                    int T;
+                    if(ord < k) T = table[ord];
+                    else
+                    {
+                        const int j = s16(ord);
+                        bool known = false;
+                        T = table_word(j, known);
+                        if(!known) { ub_events++; reader_unknown++; T = -1; }
+                    }
+                    m1_pos[0] = T & 0xFF; m1_pos[1] = (T >> 8) & 0xFF;
+                }
+                k++;
+                continue;
             }
             if(obj_free < 0 || obj_free >= N)
             {
