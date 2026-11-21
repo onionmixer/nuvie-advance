@@ -722,6 +722,15 @@ public:
     int save_probe_run();                // §276: 0 decided / 1 unknown / 2 hang
     bool save_probe = false, save_probe_hang = false, save_probe_undecided = false;
     bool save_probe_fail = false, save_probe_cycle = false;   // plan 109 S7e 3c
+    // plan 109 §410 (user decision 2026-11-22: the reference environment): a trial that took "record -1" and finished -
+    // its block images, its actor area (records 0..0xFF after the re-read) and the word that overwrote the segment of
+    // the worktype table's far pointer ds:3544
+    bool f4e_ready = false;
+    int f4e_w = -1;
+    std::vector<std::vector<uint8> > f4e_images;
+    std::vector<uint8> f4e_area;
+    bool f4e_worktype_bytes(uint8 *out, std::string &why);   // the 0x100 bytes 0x14EDF writes through that pointer
+    void f4e_done_stop();
     bool save_probe_f4e = false;                               // plan 109 §406: the free chain's end beyond what the trial follows
     bool save_probe_undef = false;                             // plan 109 §403: the trial read / wrote unmodelled memory
     int aboard_passed = 0;                                     // plan 109 §403: cut roster records the aboard loop passed over (trial)

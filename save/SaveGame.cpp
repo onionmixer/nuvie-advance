@@ -610,7 +610,25 @@ bool SaveGame::save(const char *filename, std::string *save_description)
  Actor *avatar = Game::get_game()->get_actor_manager()->get_actor(1); // get the avatar actor.
 
  config->value("config/GameType",game_type);
- if(game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->f4a_active)
+ // [U6 orig] plan 109 §410 (user decision 2026-11-22): a free-L save whose re-read takes "record -1" and finishes -
+ // 0x14EDF writes the worktype bytes through the far pointer whose segment that record's word overwrote. In the reference
+ // environment (dosbox-x, load segment 0x0824) those are program bytes: with them the save is the original's
+ bool f4e_fin = false;
+ unsigned char f4e_wt[0x100];
+ if(game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->free_link_live())
+   {
+    U6ObjListBridge *eb = U6ObjListBridge::get();
+    eb->save_probe_run();
+    if(eb->f4e_ready)
+      {
+       std::string why;
+       f4e_fin = eb->f4e_worktype_bytes(f4e_wt, why);
+       if(getenv("U6_OBJLIST_TRACE"))
+         fprintf(stderr, "U6OBJLIST save through the overwritten worktype pointer (F4e): %04X:0008 - %s\n", eb->f4e_w & 0xFFFF,
+                 f4e_fin ? "the program's bytes in the reference environment" : why.c_str());
+      }
+   }
+ if(!f4e_fin && game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->f4a_active)
    {
     // plan 109 F4a-1b: the write-out (1BD48 from nxt[0x100]) leaves the cut records out - a save the original finishes
     // is not translated yet. [U6 orig] plan 109 §390: one that ends in the original's hang is - the order is F3's
@@ -631,7 +649,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
        return false;
       }
    }
- if(game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->free_link_live())
+ if(!f4e_fin && game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->free_link_live())
    {
     // [U6 orig] plan 109 free L F3: 1C88A writes the window out, renames every .tmp to OBJBLK and only then re-reads
     // (1C88A:8-41); the re-read past the junction stops the game (0x1C098's merge / 0x1BFE7 on its cycle / 0x1BE84) before
@@ -651,7 +669,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
         }
      }
    }
- if(game_type == NUVIE_GAME_U6 && !s3_mixed && U6ObjListBridge::get()->free_link_live())
+ if(!f4e_fin && game_type == NUVIE_GAME_U6 && !s3_mixed && U6ObjListBridge::get()->free_link_live())
    {
     // [U6 orig] plan 109 free L: a re-read the original finishes (or one not determined) is not translated yet -
     // nothing is written (nuvie's own format would lose L as record 0's type-0 item)
@@ -660,7 +678,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
       fprintf(stderr, "U6OBJLIST save refused: the free chain runs through record 0's inventory (free L)\n");
     return false;
    }
- if(game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->fn_save_blocked())
+ if(!f4e_fin && game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->fn_save_blocked())
    {
     // [U6 orig] plan 109i-42 §276: the original writes on - its 0x1BA62 search either hangs (nothing of this save on disk:
     // the earlier blocks' .tmp files only; OBJBLK and OBJLIST unchanged) or finds an ordinal (stage 3, still refused)
@@ -781,6 +799,44 @@ bool SaveGame::save(const char *filename, std::string *save_description)
               strcmp(U6ObjListBridge::get()->save_probe_site, "0x1BE84") ? "the re-read stops at" : "the re-read's parent cycle at", U6ObjListBridge::get()->save_probe_site);
     U6ObjListBridge::get()->u6_hang("save", U6ObjListBridge::get()->save_probe_site);   // plan 109 F4-2 (codex): the stopping routine
     return false;
+   }
+ if(f4e_fin)
+   {
+    // plan 109 §410: the trial's block images; OBJLIST as 0x14EDF writes it after that re-read - the actor records
+    // 0x000-0x8FF from the trial's model (the re-read overwrote live ones), the worktype bytes 0x11F1-0x12F0 from the
+    // overwritten pointer; the rest as any save. Then the typed stop: the play after it is not translated
+    U6ObjListBridge *eb = U6ObjListBridge::get();
+    eb->save_probe_run();                                // (the images of this moment)
+    if(!eb->f4e_ready || eb->f4e_area.size() != 0x900)
+      {
+       savefile->close(); delete savefile;
+       if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST save refused: the F4e trial changed between its two runs\n");
+       return false;
+      }
+    savefile->write1(1);
+    for(size_t blk = 0; blk < eb->f4e_images.size(); blk++)
+      savefile->writeBuf(&eb->f4e_images[blk][0], eb->f4e_images[blk].size());
+    save_objlist();
+    if(objlist.get_size() >= 0x1C73)
+      {
+       unsigned char *raw = objlist.get_raw_data();
+       memcpy(raw, &eb->f4e_area[0], 0x900);
+       memcpy(raw + 0x11F1, f4e_wt, 0x100);
+       Party *party = Game::get_game()->get_party();
+       if(player->u6_aboard())
+         raw[0x1BFB] = party->get_party_size() & 0xFF;
+       else
+         { sint8 k = player->u6_selected_slot(); raw[0x1BFB] = k >= 0 ? k : 0; }
+       for(int i = 0; i < 4; i++)
+         raw[0x1C6D + i] = eb->moon[i];
+      }
+    savefile->writeBuf(objlist.get_raw_data(), objlist.get_size());
+    savefile->close();
+    delete savefile;
+    if(getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST save: F4e save written (the trial's blocks, its actor records, the worktype bytes at %04X:0008)\n", eb->f4e_w & 0xFFFF);
+    eb->f4e_done_stop();
+    return true;
    }
  std::vector<std::vector<uint8> > images;
  std::vector<uint8> actor_area;

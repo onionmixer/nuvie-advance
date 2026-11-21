@@ -56,6 +56,7 @@
 #include "U6AmbientPcm.h"
 #include "EggManager.h"
 #include <algorithm>
+#include "U6ExePack.h"
 void s7e_window_fill(U6ObjList::Mem &x, void *); // plan 109i-42 §265 (test only)
 static void bridge_window_fill(U6ObjList::Mem &x, void *ctx) { if(ctx) static_cast<U6ObjListBridge *>(ctx)->bb_fill(x); } // §268
 #include <list>
@@ -1656,7 +1657,7 @@ void U6ObjListBridge::u6_hang(const char *where, const char *site)
 int U6ObjListBridge::save_probe_run()
 {
     std::vector<std::vector<uint8> > images; std::vector<uint8> actor_area;
-    save_probe = true; save_probe_hang = save_probe_undecided = false; save_probe_fail = save_probe_cycle = false; save_probe_undef = false; save_probe_f4e = false; aboard_passed = 0;
+    save_probe = true; save_probe_hang = save_probe_undecided = false; save_probe_fail = save_probe_cycle = false; save_probe_undef = false; save_probe_f4e = false; aboard_passed = 0; f4e_ready = false;
     save_prepare(images, actor_area);
     save_probe = false;
     // plan 109 S7e 3c: 0 only for a fully determined trial (write and re-read); the re-read's parent cycle (the original
@@ -6423,6 +6424,34 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
                         im.insert(im.end(), recs[k].b, recs[k].b + 8);
                 }
             }
+            // plan 109 §410: a trial that took record -1 and finishes, with nothing else unmodelled - what the original's
+            // disk holds after it: these block images, OBJLIST with the re-read's actor records and, at 0x11F1, the 0x100
+            // bytes at <that word>:0008
+            f4e_ready = false;
+            if(seq && t->m1_taken && !hung && !t->free_end && !t->uninit && !t->m1_parent_reads && !t->writer_undecided
+               && !t->reader_unknown && !t->reader_outside && !t->pred_fail && !t->ub_events)
+            {
+                f4e_images.assign(0x45, std::vector<uint8>());
+                for(int blk = 0; blk < 0x45; blk++)
+                {
+                    std::vector<U6ObjList::Rec8> &recs = raw_t[blk];
+                    std::vector<uint8> &im = f4e_images[blk];
+                    im.push_back(recs.size() & 0xFF); im.push_back((recs.size() >> 8) & 0xFF);
+                    for(size_t k = 0; k < recs.size(); k++)
+                        im.insert(im.end(), recs[k].b, recs[k].b + 8);
+                }
+                f4e_area.assign(0x900, 0);
+                for(int i = 0; i < 0x100; i++)
+                {
+                    f4e_area[i] = t->flags[i];
+                    f4e_area[0x100 + 3 * i] = t->pos[3 * i]; f4e_area[0x101 + 3 * i] = t->pos[3 * i + 1]; f4e_area[0x102 + 3 * i] = t->pos[3 * i + 2];
+                    f4e_area[0x400 + 2 * i] = t->objw[i] & 0xFF; f4e_area[0x401 + 2 * i] = t->objw[i] >> 8;
+                    f4e_area[0x600 + 2 * i] = t->qty[i] & 0xFF; f4e_area[0x601 + 2 * i] = t->qty[i] >> 8;
+                    f4e_area[0x800 + i] = t->astat[i];
+                }
+                f4e_w = t->m1_objw & 0xFFFF;
+                f4e_ready = true;
+            }
         }
         delete t;
         if(save_probe) { save_probe = false; return false; } // §276: the trial only (the save is not done here)
@@ -6856,6 +6885,44 @@ bool U6ObjListBridge::f4c_a_flags_write(Actor *a, int clear, int set)
     m->flags[r] = (uint8)((m->flags[r] & ~clear) | set);
     o->status = (uint8)((o->status & ~clear) | set);
     return true;
+}
+
+/* [U6 orig] plan 109 §410: 0x14EDF writes the worktype table straight from the far pointer ds:3544 (0x100 bytes at
+ * OBJLIST 0x11F1). After record -1 its segment word is f4e_w; its offset word is 8. Reference environment (user decision
+ * 2026-11-22; measured in dosbox-x, runtime/dumps/dbx_objlist2): load segment 0x0824, so the bytes are the program's at
+ * image offset 16 * f4e_w + 8 - 0x8240. Only the static code of the image is given here - GAME.EXE unpacked (U6ExePack),
+ * the relocations with that load segment; not the bytes the program writes into its code at start (image 0x205-0x632 in
+ * the reference dump), nor the DOS area below the PSP, the data segment or the heap. */
+bool U6ObjListBridge::f4e_worktype_bytes(uint8 *out, std::string &why)
+{
+    enum { REF_L = 0x0824, PTR_OFF = 8, CODE_BEGIN = 0x633, CODE_END = 0x2D850 };
+    char b[240];
+    const long lin = (long)(f4e_w & 0xFFFF) * 16 + PTR_OFF, io = lin - (long)REF_L * 16;
+    if(io < CODE_BEGIN || io + 0x100 > CODE_END)
+    {
+        snprintf(b, sizeof(b), "the overwritten worktype pointer %04X:0008 (linear %05lX) is outside the program's static code in the reference environment (the DOS area, the program's own writes, its data or the heap: not translated)", f4e_w & 0xFFFF, lin);
+        why = b; return false;
+    }
+    static int state = 0;                                // 0 not tried, 1 unpacked, 2 not usable
+    static std::vector<uint8_t> image; static std::vector<uint32_t> relocs;
+    if(state == 0)
+    {
+        std::vector<uint8> file;
+        state = 2;
+        if(read_game_file("game.exe", file) && file.size() == (size_t)U6ExePack::GAME_EXE_SIZE
+           && U6ExePack::adler32(file) == (uint32_t)U6ExePack::GAME_EXE_ADLER32 && U6ExePack::unpack(file, image, relocs))
+            state = 1;
+    }
+    if(state != 1)
+        { why = "GAME.EXE of the game directory is missing or not the expected file (its bytes are what the original writes)"; return false; }
+    if(!U6ExePack::loaded_bytes(image, relocs, REF_L, (size_t)io, 0x100, out))
+        { why = "the program image does not cover the pointed range"; return false; }
+    return true;
+}
+
+void U6ObjListBridge::f4e_done_stop()
+{
+    stop("free L: the save finished through the overwritten worktype table pointer (F4e, the reference environment); the play after it - every worktype read and write through that pointer - is not translated");
 }
 
 bool U6ObjListBridge::cut_no_pred(Actor *a)
