@@ -1873,12 +1873,23 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
             fprintf(stderr, "U6OBJLIST vehicle step residue %02x (%s) at %d,%d (step to %d,%d)\n", m->veh_b3, t->na_tile >= 0 ? "a candidate's tile" : "y - BBCA", qx, qy, x, y);
     }
     veh_step_x = veh_step_y = veh_q_x = veh_q_y = -1;
+    const int fe0 = m->free_end;                         // plan 109 §411
     m->update(*this, terrain_source, z, y, x);
     m->walk_window = false;
     if(m->veh_b3 >= 0 && m->walk_b3_used >= 0 && getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST vehicle write-out residue %02x\n", m->walk_b3_used);
     m->veh_b3 = -1;
     if(f4a_rebuild && shadow) f4a_park();
+    // [U6 orig] plan 109 §411: a block read that reached the free chain's end goes on with "record -1" in the original
+    // (§404: the DS cells before the tables, then from ds:BDD8's word) - the live model cut the read there, so a merge
+    // that then "never ends" is no determined hang; the live read is not translated (only the save's trial follows it)
+    if(m->free_end != fe0)
+    {
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST window read: the free chain's end reached (%d; merge_hang %d inv_hang %d, BDD8 %d)\n", m->free_end - fe0, m->merge_hang, m->inv_hang, m->bdd8);
+        stop("free L: a window read reached the free chain's end (the original goes on with record -1, F4e): not translated on the live model");
+        return;
+    }
     if(m->merge_hang)
         u6_hang("window", "0x1C098");   // [U6 orig] plan 109 free L F4-2: the block read's merge runs round the junction for ever
                                         // (before any binding: the original never returns from 0x1C098, called by 0x1C2AF)
