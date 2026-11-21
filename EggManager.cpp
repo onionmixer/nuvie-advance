@@ -505,7 +505,11 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
  for(uint8 m = 0; m < party->get_party_size() && !c.gargoyle_rule; m++)
  {
    Actor *pa = party->get_actor(m);
-   if(pa && (pa->get_obj_n() == OBJ_U6_GARGOYLE || pa->get_obj_n() == OBJ_U6_WINGED_GARGOYLE)) { c.gargoyle_rule = true; break; }
+   // [U6 orig] plan 109 §389 (F4c-1 A): 366B0.c:37-41 reads the roster records' words - a contained object's word for a
+   // member whose record a block read took
+   int pt = pa ? pa->get_obj_n() : 0;
+   { int aw, af; bool ab, ac; if(pa && bridge->f4c_a_info(pa, &aw, &af, &ab, &ac)) pt = aw; }
+   if(pa && (pt == OBJ_U6_GARGOYLE || pt == OBJ_U6_WINGED_GARGOYLE)) { c.gargoyle_rule = true; break; }
    U6LList *inv = actor_manager->get_actor(1)->get_inventory_list();
    for(U6Link *l = inv ? inv->start() : NULL; l != NULL; l = l->next)
      if(((Obj *)l->data)->obj_n == OBJ_U6_AMULET_OF_SUBMISSION) c.gargoyle_rule = true;
@@ -527,6 +531,11 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
      for(int c2 = mm.first_child(er); c2 >= 0 && !why; c2 = mm.next_child(er, c2))
      {
        Obj *e = bridge->record_obj(c2);
+       // [U6 orig] plan 109 §389 (F4c-1 A): an embryo record below 0x100 - a party member's record a block read made this
+       // item: 0x366B0 reads its word, flags and quantity as any embryo's and writes nothing to it; nuvie's object is
+       // the block's one, kept in the egg unbound
+       if(!e && c2 >= 1 && c2 < 0x100 && bridge->f4c_contained.count(c2) && bridge->f4c_a_valid(c2))
+         e = bridge->f4c_contained[c2];
        if(!e || e->get_container_obj() != egg_obj) { why = "egg: an embryo record is not one of the egg's objects"; break; }
        U6EggHatch::Embryo em = { e->obj_n, obj_manager->is_stackable(e) ? (e->qty & 0xFF) : e->qty, e->quality, (e->status & 0x40) != 0 };
        if((mm.objw[c2] & 0x3FF) != em.type || (mm.qty[c2] & 0xFF) != (em.qty & 0xFF) || ((mm.qty[c2] >> 8) & 0xFF) != em.quality
