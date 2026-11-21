@@ -4772,6 +4772,16 @@ static int nscript_u6_selftest_effects(lua_State *L)
             const bool st = e->select_target((uint16)x,(uint16)y,(uint8)z);
             if(getenv("U6_SCROLL_TRACE")) { MapCoord c2=g->get_map_window()->get_cursorCoord(); fprintf(stderr, "U6SCROLL-MARK select_target %d mode %d cursor %d,%d\n", (int)st, (int)e->get_mode(), c2.x, c2.y); } }
         lua_pushinteger(L,(int)e->get_mode()); return 1; }
+    else if(!strcmp(op,"pump-until-unpaused")) { // plan 109 §429 (test only): frames (update_once, as the fade / sleep probes) until the user pause ends - the frames / ms used, or false
+        const uint32 start=SDL_GetTicks(); int frames=0; U6ObjListBridge *pb=U6ObjListBridge::get();
+        while(g->user_paused())
+        {
+            if(SDL_GetTicks()-start>10000 || pb->effects_frame_refused()) { lua_pushboolean(L,0); lua_pushinteger(L,frames); return 2; }
+            g->update_once(false); g->update_once_display(); frames++;
+        }
+        g->get_effect_manager()->update_effects();
+        if(pb->effects_frame_refused()) { lua_pushboolean(L,0); lua_pushinteger(L,frames); return 2; } // (codex: a refusal on the last frame)
+        lua_pushinteger(L,frames); lua_pushinteger(L,(int)(SDL_GetTicks()-start)); lua_pushinteger(L,(int)g->get_event()->get_mode()); return 3; }
     else if(!strcmp(op,"look-at")) { // plan 109i-42 §212: Look with the map square x, y, z picked (B6A3/B6A5 = its top-left pixel, Event::select_target) -> the mode after
         Event *e=g->get_event(); int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), z=luaL_checkinteger(L,4);
         if(e->get_mode()!=MOVE_MODE) return luaL_error(L,"look-at needs MOVE_MODE");

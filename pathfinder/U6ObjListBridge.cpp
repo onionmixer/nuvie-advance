@@ -13337,7 +13337,7 @@ void U6ObjListBridge::vine_trail(Actor *vine,uint16 x,uint16 y,uint8 z,uint8 fra
  * (Ignore) clear; the same level as a. An actor's status / flags / movement flags are nuvie's (the model's status
  * bytes are refreshed only at save / render); an object's flags are the model's. Every visited record's binding is
  * checked; a difference stops the model (the caller falls back to its compatibility lookup). */
-int U6ObjListBridge::combat_obj_at(uint16 x,uint16 y,Actor *attacker,bool &ok)
+int U6ObjListBridge::combat_obj_at(uint16 x,uint16 y,Actor *attacker,bool &ok,bool cursor)
 {
     ok=false;
     if(!shadow || !attacker) return -1;
@@ -13351,9 +13351,18 @@ int U6ObjListBridge::combat_obj_at(uint16 x,uint16 y,Actor *attacker,bool &ok)
     // plan 109i-42 §217: in the selector alias roster[2C54] is inside record 0 - 0x2B827 reads only its party bit and the
     // level byte of its location (x / y unused), so its record serves as it is
     const bool contained=selected_in_record0(attacker);
-    if(a<0 || a>=0x100 || (a==0 && !vehicle_aboard_model()) || m->objw[a]==0
+    // [U6 orig] plan 109 §429: aboard a record 0 of any word (S4b(d)) 0x15747 passes roster[2C54] = 0 (0x157BA-0x157C7;
+    // boarding wrote 2C54 = the count, 0x27463) and 0x2B827 reads only its status bit 0x80 and its level - the cursor's
+    // query only (an attack aboard is refused before, 0x2DAAA); boarding set status[0] |= 0x80 (0x2740D)
+    const bool word0_cursor=cursor && a==0 && !vehicle_aboard_model() && word0_aboard() && Game::get_game()->get_player()->get_actor()==attacker;
+    const uint8 att_status=word0_cursor ? (uint8)(attacker->u6_status_byte()|0x80) : attacker->u6_status_byte();
+    if(a<0 || a>=0x100 || (a==0 && !vehicle_aboard_model() && !word0_cursor) || m->objw[a]==0
        || (!contained && ((m->flags[a]&0x18) || m->X(a)!=attacker->get_x() || m->Y(a)!=attacker->get_y() || m->Z(a)!=attacker->get_z())))
-        { stop("combat target query: the attacker is not where the model has its record");return -1; }
+        {
+            if(getenv("U6_OBJLIST_TRACE") && a>=0 && a<0x100) // plan 109 §429: which attacker, and how it differs
+                fprintf(stderr,"U6OBJLIST combat target query: attacker %d at %d,%d,%d obj %d; record word %04x flags %02x at %d,%d,%d; contained %d aboard %d\n",
+                        a,attacker->get_x(),attacker->get_y(),attacker->get_z(),attacker->get_obj_n(),m->objw[a],m->flags[a],m->X(a),m->Y(a),m->Z(a),(int)contained,(int)vehicle_aboard_model());
+            stop("combat target query: the attacker is not where the model has its record");return -1; }
     bool bad=false;
     auto bound=[&](int r)->bool {
         if(r<0 || r>=U6ObjList::N) return false;
@@ -13370,7 +13379,7 @@ int U6ObjListBridge::combat_obj_at(uint16 x,uint16 y,Actor *attacker,bool &ok)
         Actor *t=r<0x100 ? am->get_actor((uint8)r) : NULL;
         const int w=m->objw[r];
         int v=((t ? t->u6_obj_flags_byte() : m->flags[r])&2) ? 0 : 1;
-        if((attacker->u6_status_byte()&0x80) && v==0 && t && (t->u6_status_byte()&0x80)) v=1;
+        if((att_status&0x80) && v==0 && t && (t->u6_status_byte()&0x80)) v=1;
         if(t && (t->get_movement_flags()&0x10)) v=0;
         if(w==0x165) v=0;
         const int tile=basetile[w&0x3FF]+(w>>10);
@@ -13584,7 +13593,7 @@ int U6ObjListBridge::spell_target(int x, int y, int z, int kind, bool &ok, int *
     int r = -1;
     if(e != 0 || w >= 0x200)
     {
-        r = combat_obj_at((uint16)x, (uint16)y, game->get_player()->get_actor(), ok);
+        r = combat_obj_at((uint16)x, (uint16)y, game->get_player()->get_actor(), ok, true);
         if(!ok) return -1;
     }
     else

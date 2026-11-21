@@ -252,7 +252,7 @@ public:
     bool vine_damage(Obj *trail);
     // [U6 orig] 0x2B8E1 + 0x2B827 (plan 109i-42 §139): the record an attack by `attacker` picks on the square (leader
     // level); ok false: no shadow model or refused (stopped) - the caller keeps its compatibility lookup
-    int combat_obj_at(uint16 x,uint16 y,Actor *attacker,bool &ok);
+    int combat_obj_at(uint16 x,uint16 y,Actor *attacker,bool &ok,bool cursor=false); // plan 109 §429: cursor = 0x15747's query
     // [U6 orig] 0x2D04C (plan 109i-42 §141): a body record's owner (hydra body, two-tile half, serpent segment) on the
     // model, else the record itself; ok false: no shadow model or refused (stopped)
     int combat_resolve(int r,bool &ok,bool bind=true);   // bind false: the model only (§255, the B6B3 mirror)
