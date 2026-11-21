@@ -7049,7 +7049,7 @@ bool U6ObjListBridge::f4c_a_flags_write(Actor *a, int clear, int set)
  * the reference dump), nor the DOS area below the PSP, the data segment or the heap. */
 bool U6ObjListBridge::f4e_worktype_bytes(uint8 *out, std::string &why)
 {
-    enum { REF_L = 0x0824, PTR_OFF = 8, CODE_BEGIN = 0x633, CODE_END = 0x2D850 };
+    enum { REF_L = 0x0824, PTR_OFF = 8, CODE_BEGIN = 0, CODE_END = 0x2D850 };
     char b[240];
     const long lin = (long)(f4e_w & 0xFFFF) * 16 + PTR_OFF, io = lin - (long)REF_L * 16;
     // plan 109 §412 (stage 4a): below the PSP the reference environment has a DOS system data block (MCB 0450, owner 8,
@@ -7084,6 +7084,12 @@ bool U6ObjListBridge::f4e_worktype_bytes(uint8 *out, std::string &why)
         { why = "GAME.EXE of the game directory is missing or not the expected file (its bytes are what the original writes)"; return false; }
     if(!U6ExePack::loaded_bytes(image, relocs, REF_L, (size_t)io, 0x100, out))
         { why = "the program image does not cover the pointed range"; return false; }
+    // plan 109 §426: the seven code bytes the program writes at start - the same in three dosbox-x dumps (also later, in the
+    // idle loop): the data segment at image 0x205 and 0x631 (0x35A9 = load segment + 0x2D85), the load segment at 0x62F
+    // (0x0824) and 0xFD at 0x62D; no other code byte differs from the file with its relocations
+    static const struct { long at; uint8 v; } started[7] = { { 0x205, 0xA9 }, { 0x206, 0x35 }, { 0x62D, 0xFD }, { 0x62F, 0x24 }, { 0x630, 0x08 }, { 0x631, 0xA9 }, { 0x632, 0x35 } };
+    for(int k = 0; k < 7; k++)
+        if(started[k].at >= io && started[k].at < io + 0x100) out[started[k].at - io] = started[k].v;
     return true;
 }
 
