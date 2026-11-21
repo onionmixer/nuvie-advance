@@ -7098,11 +7098,21 @@ static const struct { long lin; int off, len; bool worktype; } f4e_heap_blk[] = 
     { 0x54A98, 0x11F1, 0x100, true }, { 0x54B98, 0x12F1, 0x100, false }, { 0x54C98, 0x10F1, 0x100, false },
     { 0x54D98, 0x18F1, 0x100, false }, { 0x54E98, 0x19F1, 0x100, false }, { 0x54F98, 0x15F1, 0x200, false },
     { 0x55198, 0x0FF1, 0x100, false }, { 0x55298, 0x1AF1, 0x100, false } };
-enum { F4E_HEAP_BEGIN = 0x54A98, F4E_HEAP_END = 0x55398 };
+// plan 109 §435: before them the first allocation ds:8C28 (3000 bytes, 53EE:0000): 0x14A6A reads SCHEDULE's rest into it -
+// 5 * the count at ds:B621 (the header's last word, 0x14AAA-0x14AC2) - and its users only read it; the allocator zeroes
+// every allocation (0x10D47-0x10D86), so the rest of it is 0
+enum { F4E_HEAP_BEGIN = 0x53EE0, F4E_HEAP_END = 0x55398, F4E_SCHED_LEN = 3000 };
 
 void U6ObjListBridge::f4e_heap_from_objlist(const unsigned char *raw, size_t n, const unsigned char *worktype)
 {
     f4e_heap.assign(F4E_HEAP_END - F4E_HEAP_BEGIN, 0); f4e_heap_ok = false;
+    {
+        std::vector<uint8> sch;
+        if(!read_game_file("schedule", sch) || sch.size() < 0x202) return;
+        const int count = (int16_t)(sch[0x200] | (sch[0x201] << 8)), len = 5 * count;
+        if(count < 0 || len > F4E_SCHED_LEN || sch.size() < (size_t)(0x202 + len)) return;   // past the allocation: not translated
+        memcpy(&f4e_heap[0], &sch[0x202], len);
+    }
     for(size_t b = 0; b < sizeof(f4e_heap_blk) / sizeof(f4e_heap_blk[0]); b++)
         for(int k = 0; k < f4e_heap_blk[b].len; k++)
         {
