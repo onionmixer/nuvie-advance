@@ -5023,6 +5023,9 @@ const char *U6ObjListBridge::f4c_a_death_class(Actor *actor, bool *defined)
             Obj *old = r >= 0x100 && r < U6ObjList::N ? rec_obj[r] : NULL;
             fprintf(stderr, " record %d kind %d old %s (now flags %02x word %04x at %d,%d,%d)", r, kind,
                     !old ? "none" : f4a_parked.count(old) ? "held" : "NOT held", t->flags[r], t->objw[r], t->X(r), t->Y(r), t->Z(r));
+            if(old && !f4a_parked.count(old))            // (plan 109 §414, measurement: what that object is; the live record before)
+                fprintf(stderr, " [old type %x loc %d at %d,%d,%d actor-part %d; live flags %02x word %04x parent %d cut %d]", old->obj_n, (int)old->get_engine_loc(), old->x, old->y, old->z,
+                        (int)old->is_actor_obj(), m->flags[r], m->objw[r], m->parent(r), (int)(!m->dropped.empty() && m->dropped[r]));
         }
         fprintf(stderr, "; front %+d back %+d dropped actors %+d objs %+d; ds:04C0 %02x 06E6 %d\n", t->f4a_front - fa, t->f4a_back - fb,
                 t->f4a_dropped_actors - m->f4a_dropped_actors, t->f4a_dropped_objs - m->f4a_dropped_objs, t->dat04c0 & 0xFF, (int)t->dat06e6);
@@ -5577,7 +5580,10 @@ int U6ObjListBridge::res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *
     int z = s.level, mask = z == 0 ? 0x3FF : 0xFF;
     x &= mask; y &= mask;                                // (how the original wraps x - r / y - r is not known)
     if(!square_loaded_in(s, x, y, z))
-        { *fail = true; return 0; }
+    {
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST resurrection search: %d,%d,%d is not loaded (actor %d at %d,%d,%d)\n", x, y, z, a, s.X(a), s.Y(a), s.Z(a));
+        *fail = true; return 0;
+    }
     ActorManager *am = Game::get_game()->get_actor_manager();
     int terrain = terrain_tile(s, z, y, x);
     std::vector<U6CanMoveTo::Item> items;
@@ -5595,7 +5601,11 @@ int U6ObjListBridge::res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *
         else
         {
             Obj *o = rec_obj[r];
-            if(!o) { *fail = true; return 0; }
+            if(!o)
+            {
+                if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST resurrection search: record %d at %d,%d,%d (flags %02x word %04x) has no object (actor %d)\n", r, x, y, z, s.flags[r], s.objw[r], a);
+                *fail = true; return 0;
+            }
             U6CanMoveTo::Item it = { r, o->obj_n, o->frame_n, anchor, 0, 0, o->quality };
             items.push_back(it);
         }
@@ -6065,6 +6075,10 @@ bool U6ObjListBridge::resurrect_party()
         { stop("resurrection: inside another command"); return false; }
     // plan 109 §400 (representation C): the corpse of a member whose record was a contained object is a record with the
     // contained bit in a map run - what 0x22B02's walk makes of it is not translated
+    // plan 109 §400 / §414 (representation C): the corpse of a member whose record was a contained object is a record with
+    // the contained bit in a map run. Measured (§414): 0x1890C's search finds it; 0x1B112's 0x1B26F of the dead member's
+    // record fails silently (its result is not looked at) and 0x22B02 then searches squares around the record's level-0xF
+    // position, which are not loaded - the existing frontier. Not translated: the stop stays here
     if(!f4c_corpse.empty())
         { stop("free L: the party's resurrection with the corpse record of a contained member record (not translated)"); return false; }
     Game *game = Game::get_game();
