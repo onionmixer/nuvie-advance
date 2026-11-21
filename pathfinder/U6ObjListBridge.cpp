@@ -6909,6 +6909,12 @@ bool U6ObjListBridge::f4e_worktype_bytes(uint8 *out, std::string &why)
     enum { REF_L = 0x0824, PTR_OFF = 8, CODE_BEGIN = 0x633, CODE_END = 0x2D850 };
     char b[240];
     const long lin = (long)(f4e_w & 0xFFFF) * 16 + PTR_OFF, io = lin - (long)REF_L * 16;
+    // plan 109 §412 (stage 4a): below the PSP the reference environment has a DOS system data block (MCB 0450, owner 8,
+    // 0451:0..06FF:F): all zero but three bytes of its first paragraph, the same in two dosbox-x runs
+    // (runtime/dumps/dbx_objlist2, runtime/work/109i42/s410/dbx) - a range inside it, past that paragraph, is 0x100 zeros
+    enum { DOS_SYS_BEGIN = 0x4520, DOS_SYS_END = 0x7000 };
+    if(lin >= DOS_SYS_BEGIN && lin + 0x100 <= DOS_SYS_END)
+        { memset(out, 0, 0x100); return true; }
     if(io < CODE_BEGIN || io + 0x100 > CODE_END)
     {
         snprintf(b, sizeof(b), "the overwritten worktype pointer %04X:0008 (linear %05lX) is outside the program's static code in the reference environment (the DOS area, the program's own writes, its data or the heap: not translated)", f4e_w & 0xFFFF, lin);

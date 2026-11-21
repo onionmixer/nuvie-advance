@@ -625,7 +625,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
        f4e_fin = eb->f4e_worktype_bytes(f4e_wt, why);
        if(getenv("U6_OBJLIST_TRACE"))
          fprintf(stderr, "U6OBJLIST save through the overwritten worktype pointer (F4e): %04X:0008 - %s\n", eb->f4e_w & 0xFFFF,
-                 f4e_fin ? "the program's bytes in the reference environment" : why.c_str());
+                 f4e_fin ? "the bytes of the reference environment" : why.c_str());
       }
    }
  if(!f4e_fin && game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->f4a_active)
