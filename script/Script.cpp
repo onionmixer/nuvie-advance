@@ -5408,13 +5408,23 @@ static int nscript_u6_selftest_effects(lua_State *L)
         FILE *f1 = fopen(luaL_checkstring(L,2), "rb"), *f2 = fopen(luaL_checkstring(L,3), "rb");
         bool rd = f1 && f2 && fread(&ds[0], 1, 0x10000, f1) == 0x10000 && fread(&seg[0], 1, 0x10000, f2) == 0x10000;
         if(f1) fclose(f1); if(f2) fclose(f2);
-        if(!rd || !b->bb_render_ds(&ds[0], buf, known)) return 0;
+        // (plan 109 §416: an optional 4th argument - the idle counter whose water tiles are drawn; none: water unknown)
+        if(!rd || !b->bb_render_ds(&ds[0], buf, known, lua_gettop(L) >= 4 ? (int)luaL_checkinteger(L,4) : -1)) return 0;
         int cmp = 0, diff = 0, unk = 0;
         for(int i = 0; i < 176 * 176; i++) {
             if(i < 0x770 || (i >= 0x6000 && i < 0x61DC)) continue;   // the save's entries and table overwrote these
             if(!known[i]) { unk++; continue; }
             cmp++; if(buf[i] != seg[i]) diff++;
         }
+        if(getenv("U6_BB_CELLS"))   // plan 109 §416 (measurement): the cells that differ, with their base tile and object chain
+            for(int row = 0; row < 11; row++) for(int col = 0; col < 11; col++) {
+                int dc = 0;
+                for(int r = 0; r < 16; r++) for(int c = 0; c < 16; c++) { int i = (row * 16 + r) * 176 + col * 16 + c; if(known[i] && buf[i] != seg[i]) dc++; }
+                if(!dc) continue;
+                int k = ds[(uint16)(0xE567 + row * 11 + col)], nk = 0; std::string ch;
+                while(k && nk++ < 8) { char e[16]; snprintf(e, sizeof(e), " %04x", ds[(uint16)(0xD5DC + 2 * k)] | ds[(uint16)(0xD5DD + 2 * k)] << 8); ch += e; k = ds[(uint16)(0xE5E0 + k)]; }
+                fprintf(stderr, "U6OBJLIST bb cell %d,%d base %04x chain%s: %d bytes differ\n", row, col, ds[(uint16)(0xD7F5 + 2 * (row * 11 + col))] | ds[(uint16)(0xD7F6 + 2 * (row * 11 + col))] << 8, ch.c_str(), dc);
+            }
         lua_pushinteger(L,cmp); lua_pushinteger(L,diff); lua_pushinteger(L,unk); return 3; }
     else if(!strcmp(op,"spell-count")) { SpellView *sv=g->get_view_manager()->get_spell_view(); int n=luaL_checkinteger(L,2); if(!sv || n<0 || n>255) return 0; lua_pushinteger(L,sv->u6_shown_count((uint8)n)); return 1; } // plan 109i-42 §263 (test only)
     else if(!strcmp(op,"fn-project")) { b->fn_project("selftest"); lua_pushboolean(L,b->active()); return 1; } // plan 109i-42 §258 (test only): a frame's projection

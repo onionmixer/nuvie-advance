@@ -1432,10 +1432,14 @@ bool U6ObjListBridge::bb_load()
     return bb_tiles.ok();
 }
 
-bool U6ObjListBridge::bb_render_ds(const uint8 *ds, std::vector<uint8> &buf, std::vector<uint8> &known)
+bool U6ObjListBridge::bb_render_ds(const uint8 *ds, std::vector<uint8> &buf, std::vector<uint8> &known, int water_counter)
 {
     if(!bb_load() || !ds) return false;
     buf.assign(U6BackBuffer::SIZE, 0); known.assign(U6BackBuffer::SIZE, 0);
+    // plan 109 §416 (test only so far): water_counter >= 0 draws the water / shore cells from that counter's tiles
+    U6BackBuffer::Tiles wt;
+    if(water_counter >= 0 && U6BackBuffer::animated(bb_tiles, (unsigned)water_counter, wt))
+        return U6BackBuffer::render(wt, ds, &buf[0], &known[0], false);
     return U6BackBuffer::render(bb_tiles, ds, &buf[0], &known[0], false);
 }
 

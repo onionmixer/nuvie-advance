@@ -216,6 +216,29 @@ inline bool tile_memory(const Tiles &t, unsigned counter, std::vector<uint8_t> &
     return true;
 }
 
+/* [U6 orig] plan 109 §416: the tiles as the frame routine 0x1297E blits them at idle counter ds:0338 - the tile memory of
+ * that counter (tile_memory) and the water tiles 8..15 re-pointed to their frame (driver 0x4B, mode 1 entries of animdata).
+ * With them the water / shore cells of the back buffer are known; the other animated tiles stay unknown. */
+inline bool animated(const Tiles &t, unsigned counter, Tiles &o)
+{
+    o = t;
+    std::vector<uint8_t> mem;
+    if(t.animdata.size() < 194 || !tile_memory(t, counter, mem)) return false;
+    o.mapt.swap(mem);
+    const uint8_t *a = &t.animdata[0];
+    const int cnt = a[0] | a[1] << 8;
+    for(int i = 0; i < cnt && i < 32; i++)
+    {
+        const int tile = a[2 + 2 * i] | a[3 + 2 * i] << 8, first = a[66 + 2 * i] | a[67 + 2 * i] << 8;
+        const int msk = a[130 + i], shf = a[162 + i] & 0x1F;
+        if(tile < 8 || tile > 15) continue;
+        const int v = first + ((msk & counter) >> shf);
+        if(v < 0x200 && (size_t)v < t.tidx.size() && (size_t)tile < o.tidx.size()) o.tidx[tile] = t.tidx[v];
+    }
+    for(int k = 8; k <= 47; k++) o.unknown_tiles.erase(k);
+    return true;
+}
+
 } // namespace U6BackBuffer
 
 #endif /* __U6BackBuffer_h__ */

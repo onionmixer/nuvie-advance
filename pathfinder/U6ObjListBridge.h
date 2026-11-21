@@ -710,7 +710,7 @@ private:
     static const bool b4d50_wired = true;    // §272 / §274: every 091A / 09A8 caller wired (the exit / endgame stops: the game quits)
 public:
     void bb_fill(U6ObjList::Mem &x);                     // the window's [0, 0x7900) from the last frame (known where ported)
-    bool bb_render_ds(const uint8 *ds, std::vector<uint8> &buf, std::vector<uint8> &known);   // §268: test entry
+    bool bb_render_ds(const uint8 *ds, std::vector<uint8> &buf, std::vector<uint8> &known, int water_counter = -1);   // §268: test entry
     bool bb_schedule(std::vector<uint8> &out);            // §278: the window's [0x7900, 0x84B8)
     bool bb_tile_memory(unsigned counter, std::vector<uint8> &mem) { return bb_load() && U6BackBuffer::tile_memory(bb_tiles, counter, mem); } // §270: test entry
     // [U6 orig] plan 109i-42 §272 (S7e 2b-3a): the shared buffer ds:4D50 (0x2800, zeroed once at start by 1190E) as the
