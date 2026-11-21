@@ -1468,11 +1468,11 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
         // [U6 orig] plan 109 §417: the water / shore cells follow the idle counter between frames (the capture at ds:0338 = 7
         // holds counter 6 / 7's water, not the first frame's): those cells of the captured frame are drawn again from
         // its own tables with today's counter; every other cell stays as captured
-        U6BackBuffer::Tiles wt;
-        if(!bb_drawn_cursor && bb_drawn_ds.size() == view_ds.size() && !bb_drawn_ds.empty() && U6BackBuffer::animated(bb_tiles, idle_counter, wt))
+        const U6BackBuffer::Tiles *wt = bb_animated();
+        if(!bb_drawn_cursor && bb_drawn_ds.size() == view_ds.size() && !bb_drawn_ds.empty() && wt)
         {
             std::vector<uint8> wb(U6BackBuffer::SIZE, 0), wk(U6BackBuffer::SIZE, 0), pk(U6BackBuffer::SIZE, 0), pb(U6BackBuffer::SIZE, 0);
-            if(U6BackBuffer::render(wt, &bb_drawn_ds[0], &wb[0], &wk[0], false) && U6BackBuffer::render(bb_tiles, &bb_drawn_ds[0], &pb[0], &pk[0], false))
+            if(U6BackBuffer::render(*wt, &bb_drawn_ds[0], &wb[0], &wk[0], false) && U6BackBuffer::render(bb_tiles, &bb_drawn_ds[0], &pb[0], &pk[0], false))
                 for(int i = 0; i < U6BackBuffer::SIZE; i++)
                     if(wk[i] && !pk[i]) { buf[i] = wb[i]; known[i] = 1; }     // (a cell only the water tiles made unknown)
         }
@@ -1492,6 +1492,18 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
 }
 
 /* plan 109 S6e-2: 0x1297E's drawing of today's view tables (the cursor / mouse rule of §268 / S6-0) */
+// plan 109 §424: the idle counter's tiles for the water / shore cells, kept until the counter changes (a whole Tiles copy)
+const U6BackBuffer::Tiles *U6ObjListBridge::bb_animated()
+{
+    if(!bb_anim || bb_anim_counter != (unsigned)idle_counter)
+    {
+        if(!bb_anim) bb_anim = new U6BackBuffer::Tiles;
+        bb_anim_counter = (unsigned)idle_counter;
+        bb_anim_ok = U6BackBuffer::animated(bb_tiles, bb_anim_counter, *bb_anim);
+    }
+    return bb_anim_ok ? bb_anim : NULL;
+}
+
 bool U6ObjListBridge::bb_render_now(std::vector<uint8> &buf, std::vector<uint8> &known)
 {
     if(view_ds.empty() || !bb_load()) return false;
@@ -1513,9 +1525,8 @@ bool U6ObjListBridge::bb_render_now(std::vector<uint8> &buf, std::vector<uint8> 
     // [U6 orig] plan 109 §417: the water / shore cells are in the buffer as the idle counter's tiles draw them (the water
     // tiles 8..15 re-pointed to their frames and drawn as those plain frames, the shore tiles 16..47 as driver 0x3F left
     // them) - a dosbox-x capture with 37 such cells is rebuilt with 0 differences at its ds:0338
-    U6BackBuffer::Tiles wt;
-    const bool rok = U6BackBuffer::animated(bb_tiles, idle_counter, wt) ? U6BackBuffer::render(wt, &view_ds[0], &buf[0], &known[0], cur)
-                                                                         : U6BackBuffer::render(bb_tiles, &view_ds[0], &buf[0], &known[0], cur);
+    const U6BackBuffer::Tiles *wt = bb_animated();
+    const bool rok = U6BackBuffer::render(wt ? *wt : bb_tiles, &view_ds[0], &buf[0], &known[0], cur);
     if(rok && getenv("U6_OBJLIST_TRACE") && getenv("U6_BB_UNKNOWN"))
     {   // plan 109 §401 (measurement): the cells this port cannot give, with their tile words (base, then the object chain)
         for(int row = 0; row < 11; row++)
@@ -1917,12 +1928,19 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         // hang; any other course after record -1 is not translated on the live model (the typed stop)
         std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
         t->f4e_model = true; t->m1_taken = 0; t->m1_parent_reads = 0;
-        const int fe = t->free_end, un = t->uninit, ru = t->reader_unknown, ro = t->reader_outside;
+        // (plan 109 §424: the copy borrows none of the live model's hooks; every counter is compared as a delta; one
+        //  record -1 only - a second take reads ds:BDD8 after the merge may have rewritten it)
+        uint8_t pmf[0x100]; memset(pmf, 0, sizeof(pmf));
+        t->move_flags = pmf; t->tile_damage = 0; t->tile_damage_ctx = 0; t->reloc_log = 0;
+        const int fe = t->free_end, un = t->uninit, ru = t->reader_unknown, ro = t->reader_outside, rc = t->reader_cycle, rb = t->reader_oob,
+                  pf = t->pred_fail, hg = t->hang, ub = t->ub_events, wu = t->writer_undecided, wh = t->writer_hang;
         t->window(*this, z, y, x);
+        t->move_flags = NULL;
         if(t->m1_taken)
         {
-            const bool det = (t->merge_hang || t->inv_hang) && !t->m1_parent_reads && t->free_end == fe && t->uninit == un
-                             && t->reader_unknown == ru && t->reader_outside == ro && !t->writer_hang && !t->writer_undecided;
+            const bool det = (t->merge_hang || t->inv_hang) && t->m1_taken == 1 && !t->m1_parent_reads && t->free_end == fe && t->uninit == un
+                             && t->reader_unknown == ru && t->reader_outside == ro && t->reader_cycle == rc && t->reader_oob == rb
+                             && t->pred_fail == pf && t->hang == hg && t->ub_events == ub && t->writer_hang == wh && t->writer_undecided == wu;
             if(getenv("U6_OBJLIST_TRACE"))
                 fprintf(stderr, "U6OBJLIST window read on a copy: record -1 taken %d times (BDD8 %d), merge_hang %d inv_hang %d, reads through a parent -1 %d, free_end %+d uninit %+d - %s\n",
                         t->m1_taken, m->bdd8, t->merge_hang, t->inv_hang, t->m1_parent_reads, t->free_end - fe, t->uninit - un, det ? "a determined hang" : "not a determined hang");
@@ -2486,6 +2504,9 @@ void U6ObjListBridge::construct_end(Actor *a, unsigned long long token)
             // 0x363E9 clears its temporary bit like any part's. The monster has no such part afterwards: 0x1A62D picks
             // records >= 0x100 only, so the record is never moved as its body. A serpent segment stays f4c_take_actor's stop
             Obj *bo2 = bodies[found];
+            // (plan 109 §424: f4c_take_actor's own stops, before the part is detached)
+            if(bo2->obj_n == OBJ_U6_SILVER_SERPENT || !Game::get_game()->get_actor_manager()->get_actor((uint8)r))
+                { stop("free L: a construction's body took an actor record for a serpent segment or without an actor (not translated)"); return; }
             l->remove(bo2);
             bo2->set_actor_obj(false);
             m->flags[r] &= 0xDF;

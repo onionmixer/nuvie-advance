@@ -710,6 +710,9 @@ private:
     static const bool b4d50_wired = true;    // §272 / §274: every 091A / 09A8 caller wired (the exit / endgame stops: the game quits)
 public:
     void bb_fill(U6ObjList::Mem &x);                     // the window's [0, 0x7900) from the last frame (known where ported)
+    U6BackBuffer::Tiles *bb_anim = NULL;               // plan 109 §424: the tiles of bb_anim_counter (water / shore)
+    unsigned bb_anim_counter = 0; bool bb_anim_ok = false;
+    const U6BackBuffer::Tiles *bb_animated();
     std::vector<uint8> bb_drawn_ds;                    // plan 109 §417: the view tables of the captured frame
     bool bb_drawn_cursor = false, bb_now_cursor = false;
     bool bb_render_ds(const uint8 *ds, std::vector<uint8> &buf, std::vector<uint8> &known, int water_counter = -1);   // §268: test entry

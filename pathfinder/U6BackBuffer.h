@@ -221,6 +221,12 @@ inline bool tile_memory(const Tiles &t, unsigned counter, std::vector<uint8_t> &
  * With them the water / shore cells of the back buffer are known; the other animated tiles stay unknown. */
 inline bool animated(const Tiles &t, unsigned counter, Tiles &o)
 {
+    // (plan 109 §424: validated against a capture at counter 6 / 7. [U6 orig] 0x12023 (12023.c:20-37) increments ds:0338,
+    //  then re-points every animated tile (driver 0x4B) and runs 0x3F only on an even counter: from the first tick on the
+    //  water tiles are re-pointed and tile_memory gives the shore bytes (the file's until the second tick). Before the
+    //  first tick (counter 0) the tiles are the file's 16-byte stubs: those cells stay unknown. The water entries are
+    //  taken as mode 1 as tile_memory does; 0x12023 reads the mode from ds:B62D)
+    if(counter < 1) return false;
     o = t;
     std::vector<uint8_t> mem;
     if(t.animdata.size() < 194 || !tile_memory(t, counter, mem)) return false;
