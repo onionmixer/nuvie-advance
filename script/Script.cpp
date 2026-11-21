@@ -4972,9 +4972,11 @@ static int nscript_u6_selftest_effects(lua_State *L)
         int r=luaL_checkinteger(L,2); U6ObjListBridge *br=U6ObjListBridge::get();
         if(!br->active() || r < 0 || r >= 0x100) return 0;
         const U6ObjList::Mem &mm = br->model();
-        char e[200]; snprintf(e,sizeof(e),"flags %02x word %04x qty %d at %d,%d,%d reachable %d cut %d taken %d consumed %d",
+        char e[240]; snprintf(e,sizeof(e),"flags %02x word %04x qty %d at %d,%d,%d reachable %d cut %d taken %d consumed %d",
             mm.flags[r]&0xFF, mm.objw[r]&0xFFFF, mm.qty[r]&0xFFFF, mm.X(r), mm.Y(r), mm.Z(r), (int)mm.reachable(r),
             (int)(!mm.dropped.empty() && mm.dropped[r]), mm.f4c_taken, (int)(br->f4c_consumed && br->obj_record(br->f4c_consumed) < 0));
+        if(br->f4c_contained.count(r) && br->f4c_contained[r])   // plan 109 §384: the block's object (representation A)
+            snprintf(e+strlen(e),sizeof(e)-strlen(e)," cobj %x:%d", br->f4c_contained[r]->obj_n, br->f4c_contained[r]->frame_n);
         lua_pushstring(L,e); return 1; }
     else if(!strcmp(op,"f4c-b3")) { // plan 109 §383 (test only): the byte 3 of a contained member record (F4c-1 A) in the
         // model - the residue a write-out left there (0x1BA62's [bp-4]); only for such a record

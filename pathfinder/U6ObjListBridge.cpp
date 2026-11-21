@@ -13546,7 +13546,16 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
     for(size_t k = 0; k < touched.size(); k++)
     {
         int r = touched[k];
-        if(r < 0x100)
+        if(r < 0x100 && f4c_contained.count(r))
+        {
+            // [U6 orig] plan 109 §384 (F4c-1 A): 0x12023 animates the record by number - a member's record a block read
+            // made a contained object: the word written is that object's (its frame, a 0x181 <-> 0x187 type too), the
+            // hidden member's actor keeps its own
+            Obj *co = f4c_contained[r];
+            co->obj_n = trial->objw[r] & 0x3FF;
+            co->frame_n = trial->objw[r] >> 10;
+        }
+        else if(r < 0x100)
         {
             U6Actor *o = static_cast<U6Actor *>(am->get_actor((uint8)r));
             if((trial->objw[r] & 0x3FF) != o->get_obj_n())
@@ -13562,7 +13571,7 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
     for(size_t k = 0; k < touched.size(); k++)
     {
         int r = touched[k];
-        int nw = r < 0x100 ? u6_objw_actor(am->get_actor((uint8)r)) : u6_objw(rec_obj[r]);
+        int nw = r >= 0x100 ? u6_objw(rec_obj[r]) : f4c_contained.count(r) ? u6_objw(f4c_contained[r]) : u6_objw_actor(am->get_actor((uint8)r));
         if(nw != trial->objw[r])
             { snprintf(b, sizeof(b), "idle: record %d word %x in the model, %x in nuvie", r, trial->objw[r], nw); stop(b); return true; }
     }
@@ -13570,7 +13579,11 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
         if(mf[i] != mf0[i] && am->get_actor((uint8)i)->get_movement_flags() != mf[i])
             { stop("idle: movement flags differ after the idle animation"); return true; }
     if(getenv("U6_OBJLIST_TRACE") && !touched.empty())
-        fprintf(stderr, "U6OBJLIST idle %d,%d: %d records changed\n", cx, cy, (int)touched.size());
+    {
+        std::string tl;                                  // (plan 109 §384: which records, their words)
+        for(size_t k = 0; k < touched.size() && k < 6; k++) { char e[32]; snprintf(e, sizeof(e), " %d=%04x", touched[k], m->objw[touched[k]]); tl += e; }
+        fprintf(stderr, "U6OBJLIST idle %d,%d: %d records changed%s\n", cx, cy, (int)touched.size(), tl.c_str());
+    }
     verify();
     if(shadow && icb.render_requested) effect_render(); // keep idle_step's handled=true even if this phase refuses
     return true;
