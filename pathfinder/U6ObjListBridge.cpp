@@ -3361,6 +3361,37 @@ void U6ObjListBridge::note_query(bool compat_ok, bool model_ok, uint16 x, uint16
 
 int U6ObjListBridge::u6_objw_actor(Actor *a) { return (a->get_obj_n() & 0x3FF) | ((a->get_frame_n() & 0x3F) << 10); }
 
+/* [U6 orig] plan 109 F4c-2d (a helper since §397): the record r of a cut object (held since the cut) was handed out to
+ * a create - its old object is gone in the original. Record r is bound to the new object o first (bind clears the old
+ * binding; o == NULL: the record is left unbound), then the old object is deleted; its children (records whose parent
+ * is r) stay cut in the original - they leave it for the holder, still bound (delete_obj would take them with it) */
+bool U6ObjListBridge::f4d_old_gone(int r, Obj *o)
+{
+    Obj *old = rec_obj[r];
+    if(old && !f4a_parked.count(old))
+        { stop("free L: the create took a cut object record whose object is not held (not translated)"); return false; }
+    if(o) bind(r, o);
+    else if(old) unbind_obj(old);
+    if(old)
+    {
+        txn_begin(U6OL_CLEANUP);
+        std::vector<Obj *> kids;
+        for(U6Link *k = old->container ? old->container->start() : NULL; k; k = k->next) kids.push_back((Obj *)k->data);
+        for(size_t q = 0; q < kids.size(); q++)
+        {
+            old->container->remove(kids[q]);
+            f4a_holder->container->add(kids[q]);
+            kids[q]->set_in_container(f4a_holder);
+            f4a_parked.insert(kids[q]);
+        }
+        Game::get_game()->get_obj_manager()->unlink_from_engine(old, false);
+        f4a_parked.erase(old); f4a_hide.erase(old); f4a_skip_seen.erase(old);
+        delete_obj(old);
+        txn_end();
+    }
+    return true;
+}
+
 void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, int f, int w)
 {
     if(!shadow) return;
@@ -3379,29 +3410,8 @@ void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, i
     {
         // [U6 orig] plan 109 F4c-2d: the record of a cut object (held since the cut) is the new object now - the old
         // object is gone in the original: bound to the new one first (bind clears the old binding), then deleted
-        Obj *old = rec_obj[r];
-        if(old && !f4a_parked.count(old))
-            { stop("free L: the create took a cut object record whose object is not held (not translated)"); return; }
-        bind(r, o);
-        if(old)
-        {
-            txn_begin(U6OL_CLEANUP);
-            // [U6 orig] plan 109 F4d: the old object's children (records whose parent is r) stay cut in the original - they
-            // leave the old object for the holder, still bound (delete_obj would take them with it)
-            std::vector<Obj *> kids;
-            for(U6Link *k = old->container ? old->container->start() : NULL; k; k = k->next) kids.push_back((Obj *)k->data);
-            for(size_t q = 0; q < kids.size(); q++)
-            {
-                old->container->remove(kids[q]);
-                f4a_holder->container->add(kids[q]);
-                kids[q]->set_in_container(f4a_holder);
-                f4a_parked.insert(kids[q]);
-            }
-            Game::get_game()->get_obj_manager()->unlink_from_engine(old, false);
-            f4a_parked.erase(old); f4a_hide.erase(old); f4a_skip_seen.erase(old);
-            delete_obj(old);
-            txn_end();
-        }
+        if(!f4d_old_gone(r, o))
+            return;
         if(getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST free L: the create took cut object record %d (word %x at %d,%d,%d); its old object deleted\n", r, w, x, y, z);
         return;

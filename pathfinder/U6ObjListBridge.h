@@ -770,7 +770,8 @@ public:
     int f4c_a_flags(Actor *a);                       // plan 109 §393: the record's flags byte, -1 when not such a record
     bool f4c_a_flags_write(Actor *a, int clear, int set);
     int f4c_a_word_write(Actor *a, int word);
-    void f4c_a_death_trial(Actor *a);                // plan 109 §395: the death branch on a copy, then the typed stop it names        // plan 109 §392: 0 not such a record, 1 written, -1 stopped
+    void f4c_a_death_trial(Actor *a);
+    bool f4d_old_gone(int r, Obj *o);                // plan 109 §397: a cut object record handed out to a create                // plan 109 §395: the death branch on a copy, then the typed stop it names        // plan 109 §392: 0 not such a record, 1 written, -1 stopped
     Obj *f4c_consumed = NULL;                         // the created object whose record that was (kept for the caller, unbound)
     void f4c_take_actor(Obj *o, int r, int z, int y, int x, int w);
     std::vector<std::vector<uint8> > s3_images;          // plan 109 S7e S3: the block files of a save whose re-read cycles
