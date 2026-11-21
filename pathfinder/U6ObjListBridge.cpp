@@ -4869,20 +4869,31 @@ void U6ObjListBridge::f4c_a_death_trial(Actor *actor)
     s.m = t; s.z = t->level; s.hp = hp; s.wt = wt; s.move_flags = mf; s.base_obj = bo; s.dcb = &cb;
     const int c0 = t->free_collide, fa = t->f4a_front, fb = t->f4a_back, ft = t->f4c_taken, fd = t->f4d_taken;
     const int w0 = t->objw[a], fl0 = t->flags[a], par0 = t->parent(a);
+    const size_t al0 = t->alloc_log.size();
     U6Death::death_look(s, a, false);
     const int w1 = t->objw[a];
     const size_t n_look = s.acts.size();
     int c = s.aborted ? -1 : U6Death::corpse(s, a);
+    // plan 109 §396: every create's record - a free one, or a cut object record whose old object nuvie holds (F4d)
+    bool creates_ok = true;
+    for(size_t q = al0; q + 2 < t->alloc_log.size(); q += 3)
+    {
+        const int r = t->alloc_log[q + 1], kind = t->alloc_log[q + 2];
+        Obj *old = r >= 0x100 && r < U6ObjList::N ? rec_obj[r] : NULL;
+        if(!(kind == 0 && !old) && !(kind == 5 && r >= 0x100 && (!old || f4a_parked.count(old)))) creates_ok = false;
+    }
     const char *cls;
     if(s.aborted) cls = "the dead look was refused";
     else if(t->hang || t->merge_hang || t->inv_hang) cls = "the original hangs";
     else if(t->uninit || t->ub_events) cls = "undefined memory is read";
-    else if(t->free_collide != c0 || t->f4a_front != fa || t->f4a_back != fb || t->f4c_taken != ft || t->f4d_taken != fd)
-        cls = "a create took L or a cut record";
+    else if(t->free_collide != c0 || t->f4a_front != fa || t->f4a_back != fb || t->f4c_taken != ft || !creates_ok)
+        cls = "a create took L, a live record or a cut record without a held object";
     else if(t->pred_fail) cls = "the record is not in its parent's run (0x1B26F finds no predecessor)";
     else if(c < 0) cls = "no corpse record";
     else if(s.complex || !s.bodies.empty() || s.self_freed >= 0) cls = "a spill / body deletion";
-    else cls = "defined: blood, a corpse with the contained bit, the record to level 0xF";
+    else if(t->first_child(a) >= 0 || m->first_child(a) >= 0) cls = "the record has children";
+    else cls = "defined: the dead look's word and blood, a corpse with the contained bit in a map run, the record to level 0xF";
+    (void)fd;
     if(getenv("U6_OBJLIST_TRACE"))
     {
         fprintf(stderr, "U6OBJLIST F4c-1 A death trial: record %d word %04x -> %04x flags %02x parent %d; look acts %d, corpse %d",
@@ -4892,6 +4903,37 @@ void U6ObjListBridge::f4c_a_death_trial(Actor *actor)
         fprintf(stderr, "; record after flags %02x at %d,%d,%d; collide %d front %d back %d taken %d/%d pred_fail %d uninit %d ub %d hang %d - %s\n",
                 t->flags[a], t->X(a), t->Y(a), t->Z(a), t->free_collide - c0, t->f4a_front, t->f4a_back, t->f4c_taken, t->f4d_taken,
                 t->pred_fail, t->uninit, t->ub_events, t->hang, cls);
+        // plan 109 §396 (stage 2-1): each create's record with the allocator's kind (0 free, 1 L, 2 / 3 a live actor /
+        // object record, 4 the chain's end, 5 a cut record) and nuvie's object on that record before the create
+        // (held = parked since the cut); the list state deltas; what can reach the corpse record afterwards
+        fprintf(stderr, "U6OBJLIST F4c-1 A death trial creates:");
+        for(size_t q = al0; q + 2 < t->alloc_log.size() + 0 && q + 2 <= t->alloc_log.size() - 1 + 0; q += 3)
+        {
+            const int r = t->alloc_log[q + 1], kind = t->alloc_log[q + 2];
+            Obj *old = r >= 0x100 && r < U6ObjList::N ? rec_obj[r] : NULL;
+            fprintf(stderr, " record %d kind %d old %s (now flags %02x word %04x at %d,%d,%d)", r, kind,
+                    !old ? "none" : f4a_parked.count(old) ? "held" : "NOT held", t->flags[r], t->objw[r], t->X(r), t->Y(r), t->Z(r));
+        }
+        fprintf(stderr, "; front %+d back %+d dropped actors %+d objs %+d; ds:04C0 %02x 06E6 %d\n", t->f4a_front - fa, t->f4a_back - fb,
+                t->f4a_dropped_actors - m->f4a_dropped_actors, t->f4a_dropped_objs - m->f4a_dropped_objs, t->dat04c0 & 0xFF, (int)t->dat06e6);
+        if(c >= 0)
+        {
+            int P = -1;
+            for(int i = 0; i < U6ObjList::N; i++) if(t->nxt[i] == c) { P = i; break; }
+            const int par = t->parent(c) & 0xFFFF;
+            bool child_walk = false; int nwalk = 0;
+            if(par < U6ObjList::N)
+                for(int k = t->first_child(par); k >= 0 && nwalk < U6ObjList::N; k = t->next_child(par, k), nwalk++)
+                    if(k == c) { child_walk = true; break; }
+            const int pf = t->pred_fail; const int pr = par < U6ObjList::N ? t->pred(c) : -2;
+            const int tl = P >= 0 ? t->tail(P) : -1;
+            fprintf(stderr, "U6OBJLIST F4c-1 A death trial corpse %d: list predecessor %d (flags %02x word %04x at %d,%d,%d; its tail %d%s), next %d (flags %02x); "
+                    "parent word %d (flags %02x word %04x): 0x19D00's walk %s, 0x1AB25 from the parent %s\n",
+                    c, P, P >= 0 ? t->flags[P] : 0, P >= 0 ? t->objw[P] : 0, P >= 0 ? t->X(P) : -1, P >= 0 ? t->Y(P) : -1, P >= 0 ? t->Z(P) : -1,
+                    tl, tl == c ? " = the corpse: it moves with that record" : "", t->nxt[c], t->nxt[c] >= 0 ? t->flags[t->nxt[c]] : 0,
+                    par, par < U6ObjList::N ? t->flags[par] : 0, par < U6ObjList::N ? t->objw[par] : 0,
+                    child_walk ? "reaches it" : "does not reach it", t->pred_fail != pf ? "fails" : pr >= 0 ? "finds it" : "?");
+        }
     }
     delete t;
     char b[200];
