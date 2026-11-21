@@ -328,7 +328,8 @@ function actor_move(actor, direction, flag)
    local did_move = Actor.move(actor, x, y, z)
    -- [U6 orig] 0x29046 does not look at the relocation result once can_move_to has passed: a refused serpent
    -- [U6 orig] step still counts as a step (direction recorded, frame turned, 1 returned).
-   local counted = did_move or (serpent and actor.relocation_refused)
+   -- [U6 orig] plan 109 §409: the same for a cut actor record without a list predecessor (0x1B26F fails, 0x290F6 untested)
+   local counted = did_move or actor.relocation_refused
    if serpent and counted then Actor.u6_serpent_turned(actor, direction, did_move) end -- plan 102d: 0x1A17E's frames
       
    if counted then
@@ -367,8 +368,11 @@ function actor_move_diagonal(actor, x_direction, y_direction)
    ----dgb("actor_move_diagonal("..actor.name..", "..direction_string(direction)..")\n");
    -- [U6 orig] 0x291E0 turns only after a step, to (d1 + d2) >> 1 / 7 (plan 102a; nuvie turned to y_direction first)
    local did_move = Actor.move(actor, x, y, z)
+   -- [U6 orig] plan 109 §409: 0x291E0 does not test 0x1B26F's return either (0x292D9) - a cut actor record without a list
+   -- [U6 orig] predecessor stays, the step counts (a serpent's refusal here is left as it was)
+   local counted_d = did_move or (actor.relocation_refused and actor.obj_n ~= 0x19d)
    
-   if did_move then
+   if counted_d then
       ----dgb("did move\n");
       if u6_orig_dir[direction] ~= nil then actor.move_dir = u6_orig_dir[direction] end -- [U6 orig] 0x291E0:38-40 records the step direction
       if u6_orig_dir[direction] ~= nil then Actor.u6_face(actor, u6_orig_dir[direction], true) end
@@ -378,7 +382,7 @@ function actor_move_diagonal(actor, x_direction, y_direction)
       --dgb("set dir = "..direction_string(direction).." y_dir ="..direction_string(y_direction).." ")
    end
    
-   return did_move and 1 or 0
+   return counted_d and 1 or 0
 end
 
 -- [U6 orig] 0x13305 -> 0x12F9B (plan 109i-14): with the shadow list the original selector (u6_standing_hazard), else Lua's

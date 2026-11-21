@@ -2671,7 +2671,13 @@ void U6ObjListBridge::actor_moved(Actor *a, bool door_step, bool player_commit)
     if(m->reloc_log == &slog) m->reloc_log = NULL;
     bind_events();
     if(ret < 0)
-        { stop("the model refused a relocation nuvie made"); return; }
+    {
+        // (plan 109 §409: which record, for the typed stops that follow from it)
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST relocation refused: actor %d (flags %02x word %04x at %d,%d,%d; cut %d, B %d, pred_fail %d) to %d,%d,%d\n", id, m->flags[id], m->objw[id],
+                    m->X(id), m->Y(id), m->Z(id), (int)(!m->dropped.empty() && m->dropped[id]), (int)f4c_actors.count(id), m->pred_fail, a->get_x(), a->get_y(), a->get_z());
+        stop("the model refused a relocation nuvie made"); return;
+    }
     if(m->pred_fail || m->ub_events || m->uninit || m->hang)
         { stop("model: broken order / undefined behaviour in a relocation"); return; }
     if(!ship && !word0)
@@ -6850,6 +6856,24 @@ bool U6ObjListBridge::f4c_a_flags_write(Actor *a, int clear, int set)
     m->flags[r] = (uint8)((m->flags[r] & ~clear) | set);
     o->status = (uint8)((o->status & ~clear) | set);
     return true;
+}
+
+bool U6ObjListBridge::cut_no_pred(Actor *a)
+{
+    if(!shadow || !m || !a)
+        return false;
+    const int id = a->get_actor_num();
+    if(id < 1 || id >= 0x100 || m->dropped.empty() || !m->dropped[id] || (m->flags[id] & 0x18) != 0 || m->objw[id] == 0)
+        return false;
+    const int pf = m->pred_fail;
+    const int p = m->pred(id);
+    m->pred_fail = pf;
+    return p < 0;
+}
+
+void U6ObjListBridge::cut_step_stop()
+{
+    stop("free L: a cut actor record without a list predecessor steps with a body, in a doorway or by more than a square (0x1B26F fails, the callers go on: not translated)");
 }
 
 void U6ObjListBridge::f4c_a_stop(const char *what)

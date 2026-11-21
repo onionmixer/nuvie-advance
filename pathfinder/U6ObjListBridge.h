@@ -775,6 +775,10 @@ public:
     int f4c_a_word_write(Actor *a, int word);
     void f4c_a_death_trial(Actor *a);
     const char *f4c_a_death_class(Actor *a, bool *defined);
+    // plan 109 §409: actor a's record is a map record cut out of the main list that 0x1AB25 cannot find a predecessor for
+    // (its 0x1B26F fails); cut_step_stop: the typed stop for the shapes of such a step that are not translated
+    bool cut_no_pred(Actor *a);
+    void cut_step_stop();
     void f4c_verify() { verify(); }                  // (the member's death tail: after the roster's change)
     bool f4c_a_dies(Actor *a);                       // plan 109 §398: the record's death on the live model (stage 2-3)
     long f4c_corpse_signature(int r) const;

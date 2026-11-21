@@ -5058,6 +5058,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(!br->active()) { lua_pushboolean(L,0); return 1; }
         g->get_egg_manager()->spawn_eggs((uint16)x,(uint16)y,(uint8)br->model().level,false);
         lua_pushboolean(L,1); return 1; }
+    else if(!strcmp(op,"cut-nopred")) { // plan 109 §409 (test only): the first actor (from the given number on) whose map
+        // record is cut out of the main list and has no list predecessor (0x1AB25 fails); nothing when there is none
+        int from=lua_gettop(L) >= 2 ? luaL_checkinteger(L,2) : 1; U6ObjListBridge *br=U6ObjListBridge::get();
+        for(int i = from < 1 ? 1 : from; br->active() && i < 0x100; i++)
+            if(br->cut_no_pred(g->get_actor_manager()->get_actor((uint8)i))) { lua_pushinteger(L, i); return 1; }
+        return 0; }
     else if(!strcmp(op,"f4c-children")) { // plan 109 §394 (test only): record r's children as 0x19D00 / 0x19D59 walk them -
         // "rec:flags:word:engine-loc(parent actor / container type)" each; "?" when no nuvie object is bound
         int r=luaL_checkinteger(L,2); U6ObjListBridge *br=U6ObjListBridge::get(); std::string s;
