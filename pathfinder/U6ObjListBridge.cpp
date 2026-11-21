@@ -13355,7 +13355,11 @@ int U6ObjListBridge::combat_obj_at(uint16 x,uint16 y,Actor *attacker,bool &ok,bo
     // boarding wrote 2C54 = the count, 0x27463) and 0x2B827 reads only its status bit 0x80 and its level - the cursor's
     // query only (an attack aboard is refused before, 0x2DAAA); boarding set status[0] |= 0x80 (0x2740D)
     const bool word0_cursor=cursor && a==0 && !vehicle_aboard_model() && word0_aboard() && Game::get_game()->get_player()->get_actor()==attacker;
-    const uint8 att_status=word0_cursor ? (uint8)(attacker->u6_status_byte()|0x80) : attacker->u6_status_byte();
+    // [U6 orig] plan 109 §432: 0x2B827 reads ds:9FAB[a]. Aboard, record 0's status is the model's - boarding wrote
+    // (leader & 0x9F) | 0xC0 (U6Vehicle.h, 0x27401-0x2740D) and nuvie's vehicle actor has no party bit: its bit 0x80
+    // (the only attacker bit 0x2B827 reads) comes from the model's record (loaded from / saved to OBJLIST 0x800)
+    const bool rec0_status=a==0 && (vehicle_aboard_model() || word0_cursor);
+    const uint8 att_status=rec0_status ? (uint8)((attacker->u6_status_byte()&~0x80)|(m->astat[0]&0x80)) : attacker->u6_status_byte();
     if(a<0 || a>=0x100 || (a==0 && !vehicle_aboard_model() && !word0_cursor) || m->objw[a]==0
        || (!contained && ((m->flags[a]&0x18) || m->X(a)!=attacker->get_x() || m->Y(a)!=attacker->get_y() || m->Z(a)!=attacker->get_z())))
         {
