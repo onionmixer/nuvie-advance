@@ -57,6 +57,7 @@
 #include "EggManager.h"
 #include <algorithm>
 #include "U6ExePack.h"
+#include "U6RefLowMem.h"
 void s7e_window_fill(U6ObjList::Mem &x, void *); // plan 109i-42 §265 (test only)
 static void bridge_window_fill(U6ObjList::Mem &x, void *ctx) { if(ctx) static_cast<U6ObjListBridge *>(ctx)->bb_fill(x); } // §268
 #include <list>
@@ -7136,11 +7137,28 @@ bool U6ObjListBridge::f4e_worktype_bytes(uint8 *out, std::string &why)
     // the load, one later in the idle loop with another save position) but for the timer vector 0x20..0x23 and the BIOS tick
     // count 0x46C..0x46E. These are its spans of 0x100 or more zero bytes (Python over the dumps); a range inside one is
     // 0x100 zeros. The non-zero parts (vectors, DOS data, COMMAND, the environment, the PSP: about 4 KiB) are not given
-    static const long zero_span[][2] = { { 0x1E0, 0x400 }, { 0x4AC, 0x70E }, { 0x8F2, 0xA32 }, { 0xA47, 0xF90 }, { 0xFD3, 0x1150 },
-                                         { 0x1155, 0x3F10 }, { 0x4515, 0x7000 }, { 0x713D, 0x7797 }, { 0x7A4A, 0x7C90 }, { 0x7D41, 0x8110 } };
-    for(size_t zi = 0; zi < sizeof(zero_span) / sizeof(zero_span[0]); zi++)
-        if(lin >= zero_span[zi][0] && lin + 0x100 <= zero_span[zi][1])
-            { memset(out, 0, 0x100); return true; }
+    // plan 109 §434: the memory below the image (PSP included) as a dosbox-x arbiter captured it at the original save's
+    // worktype write (0x150D3; tools/dosbox/u6_save_lowmem_dump.py): §425's zero spans are zero there too. A range is
+    // that capture (U6RefLowMem.h) unless it touches what a real save may have different - the int 8 vector, the BIOS
+    // data area, the SDA's DTA, the PSP's handle table and SS:SP: then a named refusal
+    if(lin >= 0 && lin + 0x100 <= (long)U6RefLowMem::SIZE)
+    {
+        for(size_t xi = 0; xi < sizeof(U6RefLowMem::excluded) / sizeof(U6RefLowMem::excluded[0]); xi++)
+            if(lin < (long)U6RefLowMem::excluded[xi].end && (long)U6RefLowMem::excluded[xi].begin < lin + 0x100)
+            {
+                snprintf(b, sizeof(b), "the overwritten worktype pointer %04X:0008 reaches %05lX..%05lX below the image, which a real save may have different (not translated)",
+                         f4e_w & 0xFFFF, (long)U6RefLowMem::excluded[xi].begin, (long)U6RefLowMem::excluded[xi].end - 1);
+                why = b; return false;
+            }
+        memset(out, 0, 0x100);
+        for(size_t ri = 0; ri < sizeof(U6RefLowMem::runs) / sizeof(U6RefLowMem::runs[0]); ri++)
+            for(uint32 k = 0; k < U6RefLowMem::runs[ri].len; k++)
+            {
+                const long a = (long)U6RefLowMem::runs[ri].off + k;
+                if(a >= lin && a < lin + 0x100) out[a - lin] = U6RefLowMem::bytes[U6RefLowMem::runs[ri].at + k];
+            }
+        return true;
+    }
     // plan 109 §433: inside the heap blocks 0x14EDF writes through its far pointers - this save's OBJLIST bytes (late)
     if(lin >= F4E_HEAP_BEGIN && lin + 0x100 <= F4E_HEAP_END)
     {
