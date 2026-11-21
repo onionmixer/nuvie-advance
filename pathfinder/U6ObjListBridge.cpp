@@ -2391,8 +2391,19 @@ void U6ObjListBridge::construct_end(Actor *a, unsigned long long token)
         // plan 109 free L: past the junction 0x1A867 hands out L, live or cut records (U6ObjList.h create_on_map: live ones
         // count in free_collide, L / cut ones in the F4a / F4c / F4d marks) - mirror_create_on_map translates those for a
         // map create; for a body, not translated: a stop before the record is bound
-        if(r >= 0 && (m->free_collide != fc0 || m->f4a_front != fr0 || m->f4a_back != bk0 || m->f4c_taken != ct0 || m->f4d_taken >= 0))
+        if(r >= 0 && (m->free_collide != fc0 || m->f4a_front != fr0 || m->f4a_back != bk0 || m->f4c_taken != ct0))
             { stop("model: a construction took L, a live or a cut record (the free chain runs through record 0 since the switch's free L: not translated)"); return; }
+        if(r >= 0 && m->f4d_taken == r)
+        {
+            // [U6 orig] plan 109 §408: the body's 0x1A867 took a cut object record - as a map create's (F4c-2d): the record's
+            // old object is gone, its children stay cut (held); the body object is the record's now
+            if(!f4d_old_gone(r, bodies[found]) || !shadow)
+                return;
+            m->flags[r] &= 0xDF;
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST construct %d: body record %d type %x took a cut object record (its old object gone)\n", a->get_actor_num(), r, bodies[found]->obj_n);
+            continue;
+        }
         if(r < 0)
         {
             // [U6 orig] plan 109i-40e-2a: 0x1A867 found the pool empty - 0x363E9 skips that body (0x36642 / 0x365D0 /
@@ -4944,7 +4955,9 @@ const char *U6ObjListBridge::f4c_a_death_class(Actor *actor, bool *defined)
     {
         const int r = t->alloc_log[q + 1], kind = t->alloc_log[q + 2];
         Obj *old = r >= 0x100 && r < U6ObjList::N ? rec_obj[r] : NULL;
-        if(!(kind == 0 && !old) && !(kind == 5 && r >= 0x100 && (!old || f4a_parked.count(old)))) creates_ok = false;
+        // (plan 109 §408: or a cut map record's object still on nuvie's map - f4d_old_gone takes those too since §407)
+        const bool old_ok = !old || f4a_parked.count(old) || (old->get_engine_loc() == OBJ_LOC_MAP && !old->is_actor_obj());
+        if(!(kind == 0 && !old) && !(kind == 5 && r >= 0x100 && old_ok)) creates_ok = false;
     }
     const char *cls;
     if(s.aborted) cls = "the dead look was refused";
