@@ -145,7 +145,7 @@ void U6ObjListBridge::reset()
     // reads (0x1C636, the reader of odd ordinals) see it; a capture of the outgoing model stays the buffer's content
     const bool bb_carry = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
-    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_freed.clear(); recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
+    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
     // live RAII scopes and deliberately retain their previous reset contract.
@@ -2798,6 +2798,11 @@ void U6ObjListBridge::verify()
     for(std::map<int, Obj *>::const_iterator fa = f4c_contained.begin(); fa != f4c_contained.end(); ++fa)   // plan 109 §388
         if(!f4c_a_valid(fa->first))
             { stop("free L: a party member's contained record left its container (a write-out, a save aboard, a leave or a switch: not translated)"); return; }
+    // plan 109 §398 (representation C): the corpse of such a member - a record with the contained bit in a map run, its
+    // object held off the map: any change of its word, flags, parent word or list predecessor is not translated
+    for(std::map<int, Obj *>::const_iterator fc = f4c_corpse.begin(); fc != f4c_corpse.end(); ++fc)
+        if(f4c_corpse_signature(fc->first) != f4c_corpse_sig[fc->first])
+            { stop("free L: the corpse record of a contained member record changed (its word, flags, parent or place in the list: not translated)"); return; }
     char b[320];
     for(int r = 0x100; r < U6ObjList::N; r++)
     {
@@ -4857,10 +4862,11 @@ struct DeathCallbacks : public U6Death::Callbacks
  * create on the record's raw square), 0x1AFFA (a corpse create with the record's flags | 1 - the contained bit among
  * them - and the record's 0x1B26F to level 0xF out of its parent's run). Run on a COPY of the model only: nuvie and
  * the live model are not changed; the result names the typed stop (the frontier of what is translated). */
-void U6ObjListBridge::f4c_a_death_trial(Actor *actor)
+const char *U6ObjListBridge::f4c_a_death_class(Actor *actor, bool *defined)
 {
+    *defined = false;
     if(f4c_a_flags(actor) < 0)
-        { if(shadow) f4c_a_stop("a lethal hit (0x2C2E5's death branch)"); return; }
+        return "the record is not a valid contained record";
     const int a = actor->get_actor_num();
     sync_payload();
     uint8 hp[0x100], wt[0x100], mf[0x100], bo[0x200];
@@ -4946,9 +4952,136 @@ void U6ObjListBridge::f4c_a_death_trial(Actor *actor)
         }
     }
     delete t;
+    *defined = !strncmp(cls, "defined:", 8);
+    return cls;
+}
+
+void U6ObjListBridge::f4c_a_death_trial(Actor *actor)
+{
+    bool defined = false;
+    const char *cls = f4c_a_death_class(actor, &defined);
+    if(!shadow)
+        return;
     char b[200];
+    if(defined && f4c_a_dies(actor))
+        { f4c_a_stop("a lethal hit (the record's death is made: blood, the corpse, the record at level 0xF; the member's death after it)"); return; }
+    if(!shadow)
+        return;
     snprintf(b, sizeof(b), "a lethal hit (0x2C2E5's death branch; on a copy: %s)", cls);
     f4c_a_stop(b);
+}
+
+/* [U6 orig] plan 109 §398 (stage 2-3): 0x2C2E5's death branch for an F4c-1 A member on the live model, for the shape the
+ * trial calls defined (no children, every create on a free record or on a cut object record whose old object is
+ * held): the dead look's word on the record, the blood on the record's raw square, the corpse - a record with the
+ * contained bit (flags[r] | 1) linked in a map run: the square query 0x19C1A skips such a record (first_at: flags &
+ * 0x18), so nuvie keeps its object unbound in the holder, off the map ("representation C", f4c_corpse) - and the
+ * record itself out of its parent's run to level 0xF (0x1B26F): the ordinary dead member's record. The block object
+ * that was the record's (f4c_contained) is gone with it. */
+bool U6ObjListBridge::f4c_a_dies(Actor *actor)
+{
+    if(f4c_a_flags(actor) < 0)
+        return false;
+    if(cmd_on || !txns.empty() || !m->events.empty())
+        { stop("free L: a contained member record's death inside another list operation"); return false; }
+    const int a = actor->get_actor_num();
+    // [U6 orig] 0x1B281 (in 0x1B26F) reads the roster when the status view shows an inventory; the original has
+    // compressed the roster before 0x1AFFA, nuvie does after
+    if(m->dat04c0 == 0x92)
+        { f4c_a_stop("a lethal hit while the status view shows an inventory (0x1B281's roster read)"); return false; }
+    sync_payload();
+    uint8 hp[0x100], wt[0x100], mf[0x100], bo[0x200];
+    memset(hp, 0, sizeof(hp)); memset(wt, 0, sizeof(wt)); memset(mf, 0, sizeof(mf)); memset(bo, 0, sizeof(bo));
+    struct LiveCallbacks : public U6Death::Callbacks
+    {
+        int frame;
+        void dismount(int) {} void spawn(int, int, int, int) {} void screen(int) {} void render() {} void sound(int) {}
+        int random(int, int) { return frame; }           // the blood frame 0x3B8F9(2, 0)
+        int other_part(int r) { return r; }
+    } cb;
+    cb.frame = NUVIE_RAND() % 3;
+    U6Death::State s;
+    uint8_t *mf0 = m->move_flags;
+    m->move_flags = mf;
+    m->astat[a] |= 0x10;                                 // 0x2C411
+    m->flags[a] &= 0xFD;                                 // 0x2C490
+    s.m = m; s.z = m->level; s.hp = hp; s.wt = wt; s.move_flags = mf; s.base_obj = bo; s.dcb = &cb;
+    const size_t al0 = m->alloc_log.size();
+    std::vector<std::pair<int, Obj *> > olds;            // each create's record with nuvie's object on it before
+    U6Death::death_look(s, a, false);
+    const int c = s.aborted ? -1 : U6Death::corpse(s, a);
+    m->move_flags = mf0;
+    if(s.aborted || c < 0 || model_broken() || s.complex || !s.bodies.empty() || s.self_freed >= 0)
+        { stop("free L: a contained member record's death differs from its trial"); return false; }
+    Obj *cobj = f4c_contained[a];
+    f4c_contained.erase(a); f4c_a_state.erase(a);        // (before any verify: the record is no contained record now)
+    ObjManager *om = Game::get_game()->get_obj_manager();
+    char tb[200]; tb[0] = 0;
+    std::string made;
+    for(size_t q = al0; q + 2 < m->alloc_log.size(); q += 3)
+    {
+        const int r = m->alloc_log[q + 1];
+        if(r < 0x100 || r >= U6ObjList::N) { snprintf(tb, sizeof(tb), "free L: the death's create took record %d", r); break; }
+        Obj *n = NULL;
+        if(r != c)
+        {
+            // a map object (the blood): the record's word, quantity and flags, on its square
+            if(m->flags[r] & 0x18) { snprintf(tb, sizeof(tb), "free L: the death's create %d is no map record", r); break; }
+            n = new_obj(m->objw[r] & 0x3FF, (m->objw[r] >> 10) & 0x3F, m->X(r), m->Y(r), m->Z(r));
+            n->qty = m->qty[r] & 0xFF; n->quality = (m->qty[r] >> 8) & 0xFF;
+            if(m->flags[r] & 0x20) n->status |= OBJ_STATUS_TEMPORARY;
+            if(m->flags[r] & 0x01) n->status |= OBJ_STATUS_OK_TO_TAKE;
+        }
+        if(!f4d_old_gone(r, n))                          // (binds r to n, or leaves the corpse's record unbound)
+            { if(n) delete_obj(n); return false; }
+        if(n)
+        {
+            cmd_on = true; cmd_destroyed.clear();
+            txn_begin(U6OL_COMMAND);
+            om->add_obj(n, true);
+            txn_end();
+            cmd_on = false;
+            bind(r, n);
+        }
+        else
+        {
+            // representation C: the corpse - unbound, in the holder (as f4c_consumed)
+            Obj *body = new_obj(m->objw[r] & 0x3FF, (m->objw[r] >> 10) & 0x3F, 0, 0, 0);
+            body->qty = m->qty[r] & 0xFF; body->quality = (m->qty[r] >> 8) & 0xFF;
+            if(m->flags[r] & 0x20) body->status |= OBJ_STATUS_TEMPORARY;
+            if(m->flags[r] & 0x01) body->status |= OBJ_STATUS_OK_TO_TAKE;
+            if(!f4a_holder) { f4a_holder = new Obj(); f4a_holder->make_container(); }
+            f4a_holder->container->add(body);
+            body->set_in_container(f4a_holder);
+            f4c_corpse[r] = body;
+            f4c_corpse_sig[r] = f4c_corpse_signature(r);
+        }
+        char e[48]; snprintf(e, sizeof(e), " %d(%04x %02x)", r, m->objw[r], m->flags[r]); made += e;
+    }
+    if(tb[0]) { stop(tb); return false; }
+    if(!f4c_corpse.count(c))
+        { stop("free L: a contained member record's death made no corpse record of its own"); return false; }
+    // the block object that was the record's: out of its container, gone (the record is the dead member's again)
+    if(cobj)
+    {
+        txn_begin(U6OL_CLEANUP);
+        om->unlink_from_engine(cobj, false);
+        delete_obj(cobj);
+        txn_end();
+    }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST F4c-1 A death: record %d word %04x flags %02x at %d,%d,%d; made%s; corpse %d held off the map (representation C)\n",
+                a, m->objw[a], m->flags[a], m->X(a), m->Y(a), m->Z(a), made.c_str(), c);
+    bind_events();
+    return shadow;
+}
+
+// plan 109 §398: what must stay as it is for a corpse record of representation C (else a typed stop in verify)
+long U6ObjListBridge::f4c_corpse_signature(int r) const
+{
+    int P = -1;
+    for(int i = 0; i < U6ObjList::N; i++) if(m->nxt[i] == r) { P = i; break; }
+    return ((long)(m->objw[r] & 0xFFFF)) | ((long)(m->flags[r] & 0xFF) << 16) | ((long)(m->parent(r) & 0xFFFF) << 24) | ((long)(P & 0xFFFF) << 40);
 }
 
 /* [U6 orig] 0x2B5A4 + 0x1AFFA (plan 100): the death look and the corpse, decided on the model and made on nuvie's
