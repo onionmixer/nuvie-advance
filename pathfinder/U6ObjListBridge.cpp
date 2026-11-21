@@ -145,7 +145,7 @@ void U6ObjListBridge::reset()
     // reads (0x1C636, the reader of odd ordinals) see it; a capture of the outgoing model stays the buffer's content
     const bool bb_carry = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
-    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
+    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_freed.clear(); recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
     // live RAII scopes and deliberately retain their previous reset contract.
@@ -920,8 +920,24 @@ void U6ObjListBridge::bind_events()
             {
                 if(!shadow) break;                       // (a stop above: nuvie's own game goes on - nothing more to bind)
                 int r = ev.recs[k];
-                if(r < 0x100 && k < objs.size() && objs[k] && std::find(m->f4c_reads.begin(), m->f4c_reads.end(), r) != m->f4c_reads.end())
+                // (plan 109 §388: or a member record a write-out freed in this update - the read hands it out as any free one)
+                const bool was_freed = r < 0x100 && f4c_freed.count(r) != 0;
+                if(r < 0x100 && k < objs.size() && objs[k] && (was_freed || std::find(m->f4c_reads.begin(), m->f4c_reads.end(), r) != m->f4c_reads.end()))
                 {
+                    if(was_freed)
+                    {
+                        f4c_freed.erase(r);
+                        if(getenv("U6_OBJLIST_TRACE"))
+                            fprintf(stderr, "U6OBJLIST free L: block %d ordinal %d takes the freed member record %d again (flags %x word %x)\n", ev.blk, (int)k, r, m->flags[r], m->objw[r]);
+                        // a contained entry again: representation A goes on (below). A map object (B): f4c_take_actor holds the
+                        // member's items as cut records, which they are not here - not translated, stopped before any change
+                        if((m->flags[r] & 0x18) == 0)
+                        {
+                            char bb[200];
+                            snprintf(bb, sizeof(bb), "free L: block %d ordinal %d takes the freed member record %d as a map object (after its contained state: not translated)", ev.blk, (int)k, r);
+                            stop(bb); continue;
+                        }
+                    }
                     // [U6 orig] plan 109 F4c-1: the block read took party member r's cut actor record as this ordinal
                     // (0x1C098 writes the entry's flags / location / word / quantity) - the member becomes the object
                     if((m->flags[r] & 0x18) != 0)
@@ -930,14 +946,15 @@ void U6ObjListBridge::bind_events()
                         // containment gate skips its turns (2AB7A:57), the renderer does not draw it, the parent's content
                         // walk lists it (19D00:9); 13305 still processes it by number (its standing hazard from the
                         // record's bytes) - the block's object stays in its container, unbound; nuvie's actor stays hidden
-                        m->f4c_reads.erase(std::find(m->f4c_reads.begin(), m->f4c_reads.end(), r));
+                        { std::vector<int>::iterator fi = std::find(m->f4c_reads.begin(), m->f4c_reads.end(), r); if(fi != m->f4c_reads.end()) m->f4c_reads.erase(fi); }
                         f4c_contained[r] = objs[k];
+                        f4c_a_state[r] = (m->parent(r) & 0xFFFF) | ((m->flags[r] & 0x18) << 16);
                         if(getenv("U6_OBJLIST_TRACE"))
                             fprintf(stderr, "U6OBJLIST free L: block %d ordinal %d took party member record %d as a contained object (flags %x parent %d word %x)\n",
                                     ev.blk, (int)k, r, m->flags[r], m->parent(r), m->objw[r]);
                         continue;
                     }
-                    m->f4c_reads.erase(std::find(m->f4c_reads.begin(), m->f4c_reads.end(), r));
+                    { std::vector<int>::iterator fi = std::find(m->f4c_reads.begin(), m->f4c_reads.end(), r); if(fi != m->f4c_reads.end()) m->f4c_reads.erase(fi); }
                     Obj *ob = objs[k];                       // (objs can be blk_objs[ev.blk] itself: taken before its slot is cleared)
                     { std::vector<Obj *> &bv = blk_objs[ev.blk]; for(size_t q = 0; q < bv.size(); q++) if(bv[q] == ob) bv[q] = NULL; }
                     f4c_take_actor(ob, r, m->Z(r), m->Y(r), m->X(r), m->objw[r]);
@@ -1042,6 +1059,16 @@ void U6ObjListBridge::bind_events()
             {
                 int r = ev.recs[k];
                 Obj *o = (r >= 0 && r < U6ObjList::N) ? rec_obj[r] : NULL;
+                // [U6 orig] plan 109 §388 (F4c-1 A): 0x1BD48 writes every contained record after the block's map record,
+                // whatever its number - a member's record that is such an item goes out as that item (0x1BA62: word 0,
+                // onto the object free chain). The block's object is the one nuvie kept in the container; the state ends
+                if(r >= 1 && r < 0x100 && f4c_contained.count(r))
+                {
+                    o = f4c_contained[r];
+                    f4c_contained.erase(r); f4c_a_state.erase(r); f4c_freed.insert(r);
+                    if(getenv("U6_OBJLIST_TRACE"))
+                        fprintf(stderr, "U6OBJLIST free L: block %d written out with the member record %d (its object back in the block's list, ordinal %d)\n", ev.blk, r, (int)k);
+                }
                 // plan 109 S7e 3e: a parked object written out waits (record -1) until its block is read again ('L')
                 for(size_t q = 0; o && q < fn_parked.size(); q++)
                     if(fn_parked[q].first == o) fn_parked[q].second = -1;
@@ -1078,6 +1105,15 @@ void U6ObjListBridge::bind_events()
                 obj_rec.erase(rec_obj[r]); rec_obj[r] = NULL;
             }
         }
+    }
+    // [U6 orig] plan 109 §388: a freed member record no read took again - its word is 0 now: the by-number loops (0x13305,
+    // 0x2AB7A, 0x12023) pass the slot while the member stays in the roster. Not translated: a typed stop
+    if(shadow && !f4c_freed.empty())
+    {
+        char fb[160];
+        snprintf(fb, sizeof(fb), "free L: the member record %d was written out with its block and stays free (word 0: not translated)", *f4c_freed.begin());
+        f4c_freed.clear();
+        stop(fb);
     }
     bool read = false;
     for(size_t e = 0; e < m->events.size(); e++)
@@ -2744,6 +2780,9 @@ void U6ObjListBridge::verify()
         fn_view_scan("verify"); // plan 109i-42 §257: the walk's view follows every chain change while orphans exist
     if(!destroyed_bound.empty())
         { stop("nuvie destroyed an object whose record the model keeps"); return; }
+    for(std::map<int, Obj *>::const_iterator fa = f4c_contained.begin(); fa != f4c_contained.end(); ++fa)   // plan 109 §388
+        if(!f4c_a_valid(fa->first))
+            { stop("free L: a party member's contained record left its container (a write-out, a save aboard, a leave or a switch: not translated)"); return; }
     char b[320];
     for(int r = 0x100; r < U6ObjList::N; r++)
     {
@@ -6381,6 +6420,13 @@ int U6ObjListBridge::standing_hazard(Actor *a)
     return hazard_apply(a, k, rec, tile) ? 1 : 0;
 }
 
+bool U6ObjListBridge::f4c_a_valid(int r) const
+{
+    std::map<int, int>::const_iterator it = f4c_a_state.find(r);
+    return it != f4c_a_state.end() && m->objw[r] != 0
+           && ((m->parent(r) & 0xFFFF) | ((m->flags[r] & 0x18) << 16)) == it->second;
+}
+
 bool U6ObjListBridge::f4c_a_info(Actor *a, int *word, int *tflags, bool *boots, bool *cursed)
 {
     if(!shadow || !m || !a)
@@ -6388,6 +6434,8 @@ bool U6ObjListBridge::f4c_a_info(Actor *a, int *word, int *tflags, bool *boots, 
     const int r = a->get_actor_num();
     if(r < 1 || r >= 0x100 || !f4c_contained.count(r))
         return false;
+    if(!f4c_a_valid(r))
+        { stop("free L: a party member's contained record left its container (a write-out, a save aboard, a leave or a switch: not translated)"); return false; }
     *word = m->objw[r] & 0x3FF;
     *tflags = U6CanMoveTo::type_flags(U6CanMoveTo::type_index((uint16_t)*word));
     *cursed = (m->flags[r] & 0x40) != 0;

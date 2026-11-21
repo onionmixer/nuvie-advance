@@ -753,6 +753,14 @@ public:
     // plan 109 F4c-1 (representation A): a member whose record a block read made a contained object - the block's object
     // stays in its container (unbound), nuvie's actor stays hidden with the party aboard
     std::map<int, Obj *> f4c_contained;
+    // plan 109 §388: the parent and location bits the record had when it became that contained object - the state ends
+    // when the model moves it (its block written out: word 0 on the free chain; a save aboard, a leave, a vehicle
+    // switch: 0x1B26F / 0x1B59D re-place it). None of those ends is translated: a typed stop as soon as it is seen
+    std::map<int, int> f4c_a_state;
+    // plan 109 §388: such a record written out with its block (0x1BA62: word 0, onto the free chain) - the block's
+    // object goes back to the block's list; the record waits for the read that hands it out again in the same update
+    std::set<int> f4c_freed;
+    bool f4c_a_valid(int r) const;
     // plan 109 §383 (F4c-1 A): what 0x12CCD / 0x2B3D7 read for a member whose record is a contained object - the
     // record's word type and its type flags (0x35F9B / 2CEA:0x242; -1 -> the word before the table), a readied 0x1C
     // among the record's children (0x12DE6's 0x19FA2 / 0x19EF7 loop) and the record's flags byte & 0x40 (0x2B3D7)
