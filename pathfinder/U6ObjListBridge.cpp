@@ -6604,6 +6604,7 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
                     f4e_area[0x800 + i] = t->astat[i];
                 }
                 f4e_w = t->m1_objw & 0xFFFF;
+                f4e_ds_image(*t, f4e_ds, f4e_ds_known);  // plan 109 §427
                 f4e_ready = true;
             }
         }
@@ -7047,6 +7048,33 @@ bool U6ObjListBridge::f4c_a_flags_write(Actor *a, int clear, int set)
  * image offset 16 * f4e_w + 8 - 0x8240. Only the static code of the image is given here - GAME.EXE unpacked (U6ExePack),
  * the relocations with that load segment; not the bytes the program writes into its code at start (image 0x205-0x632 in
  * the reference dump), nor the DOS area below the PSP, the data segment or the heap. */
+/* [U6 orig] plan 109 §427: the object list's tables in the data segment (ds = load segment + 0x2D85): flags ds:A0AB[N],
+ * positions ds:6828[3N], words ds:3548[2N], quantities ds:4EE4[2N], next ds:BDDA[2N] (N = 0xC00), the actors' status
+ * ds:9FAB[0x100]; and the cells "record -1" wrote (ds:BDD8, 6825..6827, 3546, 4EE2; ds:A0AA is status[255]). Only these
+ * are known here - the other variables of the segment are not the model's. */
+void U6ObjListBridge::f4e_ds_image(const U6ObjList::Mem &x, std::vector<uint8> &img, std::vector<uint8> &known)
+{
+    img.assign(0x10000, 0); known.assign(0x10000, 0);
+    #define F4E_SET(o, v) do { img[(o) & 0xFFFF] = (uint8)(v); known[(o) & 0xFFFF] = 1; } while(0)
+    for(int r = 0; r < U6ObjList::N; r++)
+    {
+        F4E_SET(0xA0AB + r, x.flags[r]);
+        F4E_SET(0x6828 + 3 * r, x.pos[3 * r]); F4E_SET(0x6829 + 3 * r, x.pos[3 * r + 1]); F4E_SET(0x682A + 3 * r, x.pos[3 * r + 2]);
+        F4E_SET(0x3548 + 2 * r, x.objw[r] & 0xFF); F4E_SET(0x3549 + 2 * r, (x.objw[r] >> 8) & 0xFF);
+        F4E_SET(0x4EE4 + 2 * r, x.qty[r] & 0xFF); F4E_SET(0x4EE5 + 2 * r, (x.qty[r] >> 8) & 0xFF);
+        F4E_SET(0xBDDA + 2 * r, x.nxt[r] & 0xFF); F4E_SET(0xBDDB + 2 * r, (x.nxt[r] >> 8) & 0xFF);
+    }
+    for(int a = 0; a < 0x100; a++) F4E_SET(0x9FAB + a, x.astat[a]);
+    F4E_SET(0xBDD8, x.bdd8 & 0xFF); F4E_SET(0xBDD9, (x.bdd8 >> 8) & 0xFF);
+    if(x.m1_taken)
+    {
+        F4E_SET(0x6825, x.m1_pos[0]); F4E_SET(0x6826, x.m1_pos[1]); F4E_SET(0x6827, x.m1_pos[2]);
+        F4E_SET(0x3546, x.m1_objw & 0xFF); F4E_SET(0x3547, (x.m1_objw >> 8) & 0xFF);
+        F4E_SET(0x4EE2, x.m1_qty & 0xFF); F4E_SET(0x4EE3, (x.m1_qty >> 8) & 0xFF);
+    }
+    #undef F4E_SET
+}
+
 bool U6ObjListBridge::f4e_worktype_bytes(uint8 *out, std::string &why)
 {
     enum { REF_L = 0x0824, PTR_OFF = 8, CODE_BEGIN = 0, CODE_END = 0x2D850 };
@@ -7064,6 +7092,20 @@ bool U6ObjListBridge::f4e_worktype_bytes(uint8 *out, std::string &why)
     for(size_t zi = 0; zi < sizeof(zero_span) / sizeof(zero_span[0]); zi++)
         if(lin >= zero_span[zi][0] && lin + 0x100 <= zero_span[zi][1])
             { memset(out, 0, 0x100); return true; }
+    // plan 109 §427: inside the program's data segment - the object list's own tables as the trial's model holds them after
+    // the re-read (the moment 0x14EDF writes); a range with any other variable of the segment is not given
+    {
+        const long ds0 = ((long)REF_L + 0x2D85) * 16, d = lin - ds0;
+        if(d >= 0 && d + 0x100 <= 0x10000 && f4e_ds.size() == 0x10000 && f4e_ds_known.size() == 0x10000)
+        {
+            bool all = true;
+            for(int k = 0; k < 0x100 && all; k++) all = f4e_ds_known[d + k] != 0;
+            if(all) { memcpy(out, &f4e_ds[d], 0x100); return true; }
+            char db[200];
+            snprintf(db, sizeof(db), "the overwritten worktype pointer %04X:0008 points into the data segment at %04lX, outside the object list's tables (other variables of that moment: not translated)", f4e_w & 0xFFFF, d);
+            why = db; return false;
+        }
+    }
 
     if(io < CODE_BEGIN || io + 0x100 > CODE_END)
     {

@@ -5058,6 +5058,17 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(!br->active()) { lua_pushboolean(L,0); return 1; }
         g->get_egg_manager()->spawn_eggs((uint16)x,(uint16)y,(uint8)br->model().level,false);
         lua_pushboolean(L,1); return 1; }
+    else if(!strcmp(op,"f4e-ds")) { // plan 109 §427 (test only): the 0x100 bytes a worktype pointer W:0008 would give from the live
+        // model's tables in the reference environment's data segment - hex, or false with the reason
+        int w=luaL_checkinteger(L,2); U6ObjListBridge *br=U6ObjListBridge::get();
+        if(!br->active()) { lua_pushboolean(L,0); return 1; }
+        U6ObjListBridge::f4e_ds_image(br->model(), br->f4e_ds, br->f4e_ds_known);
+        br->f4e_w = w & 0xFFFF;
+        uint8 ob[0x100]; std::string why;
+        if(!br->f4e_worktype_bytes(ob, why)) { lua_pushboolean(L,0); lua_pushstring(L, why.c_str()); return 2; }
+        std::string hx; char e[4];
+        for(int k = 0; k < 0x100; k++) { snprintf(e, sizeof(e), "%02x", ob[k]); hx += e; }
+        lua_pushstring(L, hx.c_str()); return 1; }
     else if(!strcmp(op,"cut-nopred")) { // plan 109 §409 (test only): the first actor (from the given number on) whose map
         // record is cut out of the main list and has no list predecessor (0x1AB25 fails); nothing when there is none
         int from=lua_gettop(L) >= 2 ? luaL_checkinteger(L,2) : 1; U6ObjListBridge *br=U6ObjListBridge::get();

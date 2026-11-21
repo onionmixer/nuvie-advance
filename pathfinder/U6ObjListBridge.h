@@ -734,6 +734,9 @@ public:
     int f4e_w = -1;
     std::vector<std::vector<uint8> > f4e_images;
     std::vector<uint8> f4e_area;
+    // plan 109 §427: the data segment's object-list tables as the model holds them (ds offset -> byte, with a known mask)
+    std::vector<uint8> f4e_ds, f4e_ds_known;
+    static void f4e_ds_image(const U6ObjList::Mem &x, std::vector<uint8> &img, std::vector<uint8> &known);
     bool f4e_worktype_bytes(uint8 *out, std::string &why);   // the 0x100 bytes 0x14EDF writes through that pointer
     void f4e_done_stop();
     bool save_probe_f4e = false;                               // plan 109 §406: the free chain's end beyond what the trial follows
