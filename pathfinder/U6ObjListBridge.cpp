@@ -14131,11 +14131,31 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
             {
                 int c=bodies[k];
                 if(U6Idle::s16(c)<0 || c==a) continue;
+                // [U6 orig] plan 109 §421: 0x19613 does not skip actor records - a party member's record that became a map
+                // object (representation B: a body part's or a map create's cut record) can be the part it finds; nuvie's
+                // actor for that record stands there with the record's word
+                // (both ways: the member's own record, a part's word now, runs the rule too and finds the monster's head)
+                if(c<0x100 && (f4c_actors.count(c) || f4c_actors.count(a)))
+                {
+                    Actor *bc=am->get_actor((uint8)c);
+                    if(bc && (probe->flags[c]&0x18)==0 && u6_objw_actor(bc)==probe->objw[c] && bc->get_x()==probe->X(c) && bc->get_y()==probe->Y(c) && bc->get_z()==probe->Z(c))
+                        continue;
+                }
                 Obj *o=c>=0x100 && c<U6ObjList::N ? rec_obj[c] : NULL;
                 if(!o || obj_record(o)!=c || shared_body.count(o) || body_owner.find(o)==body_owner.end()
                    || body_owner[o]!=a || !u6ol_in_list(owner->get_surrounding_obj_list(),o)
                    || u6_objw(o)!=probe->objw[c] || o->x!=probe->X(c) || o->y!=probe->Y(c) || o->z!=probe->Z(c))
-                { valid=false; break; }
+                {
+                    if(getenv("U6_OBJLIST_TRACE"))   // (plan 109 §421, measurement)
+                    {
+                        Actor *bc=c>=0 && c<0x100 ? am->get_actor((uint8)c) : NULL;
+                        fprintf(stderr, "U6OBJLIST idle preflight: actor %d (word %04x) queried body record %d (flags %02x word %04x at %d,%d,%d; B %d; nuvie actor word %04x at %d,%d,%d; object %d)\n",
+                                a, probe->objw[a], c, c>=0 && c<U6ObjList::N ? probe->flags[c] : 0, c>=0 && c<U6ObjList::N ? probe->objw[c] : 0, c>=0 && c<U6ObjList::N ? probe->X(c) : -1,
+                                c>=0 && c<U6ObjList::N ? probe->Y(c) : -1, c>=0 && c<U6ObjList::N ? probe->Z(c) : -1, (int)(c>=0 && c<0x100 && f4c_actors.count(c)),
+                                bc ? u6_objw_actor(bc) : 0, bc ? bc->get_x() : -1, bc ? bc->get_y() : -1, bc ? bc->get_z() : -1, (int)(o != NULL));
+                    }
+                    valid=false; break;
+                }
             }
         }
         if(!valid || probe->uninit || probe->pred_fail || probe->hang || ps.uninit)
@@ -14184,7 +14204,8 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
             if(r < 0x100)
             {
                 Actor *o = am->get_actor((uint8)r);
-                if(a != r || !o || o->get_obj_n() == 0)
+                // (plan 109 §421: a member record that is a map object is written as the body part another actor's rule finds)
+                if((a != r && !f4c_actors.count(r) && !f4c_actors.count(a)) || !o || o->get_obj_n() == 0)
                     { snprintf(b, sizeof(b), "idle: actor %d's word written by the rule of %d", r, a); stop(b); return true; }
             }
             else if(!owner || !rec_obj[r] || !u6ol_in_list(owner->get_surrounding_obj_list(), rec_obj[r]))
