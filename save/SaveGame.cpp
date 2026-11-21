@@ -824,6 +824,9 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     if(objlist.get_size() >= 0x1C73)
       {
        unsigned char *raw = objlist.get_raw_data();
+       unsigned char wt_real[0x100];                    // plan 109 §433: the real worktype table (nuvie's, before the overlay)
+       memcpy(wt_real, raw + 0x11F1, 0x100);
+       eb->f4e_heap_ok = false;
        memcpy(raw, &eb->f4e_area[0], 0x900);
        memcpy(raw + 0x11F1, f4e_wt, 0x100);
        Party *party = Game::get_game()->get_party();
@@ -838,6 +841,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
           // plan 109 §428: the pointer reaches data-segment variables 0x14EDF copies into OBJLIST - their bytes from this
           // OBJLIST (after the fixups above; the worktype block 0x11F1 is not one of them)
           eb->f4e_ds_from_objlist(raw, objlist.get_size());
+          eb->f4e_heap_from_objlist(raw, objlist.get_size(), wt_real);   // plan 109 §433
           std::string why3;
           if(!eb->f4e_worktype_bytes(f4e_wt, why3) || eb->f4e_wt_late)
             {

@@ -741,6 +741,10 @@ public:
     // OBJLIST); f4e_wt_late = the last f4e_worktype_bytes used such bytes
     bool f4e_wt_late = false;
     void f4e_ds_from_objlist(const unsigned char *raw, size_t n);
+    // plan 109 §433: the heap blocks 0x14EDF writes through its far pointers (reference environment 0x54A98..0x55398),
+    // filled from this save's OBJLIST (the worktype block from nuvie's bytes before the F4e overlay)
+    std::vector<uint8> f4e_heap; bool f4e_heap_ok = false;
+    void f4e_heap_from_objlist(const unsigned char *raw, size_t n, const unsigned char *worktype);
     bool f4e_worktype_bytes(uint8 *out, std::string &why);   // the 0x100 bytes 0x14EDF writes through that pointer
     void f4e_done_stop();
     bool save_probe_f4e = false;                               // plan 109 §406: the free chain's end beyond what the trial follows

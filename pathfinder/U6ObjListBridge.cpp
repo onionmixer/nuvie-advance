@@ -7091,6 +7091,27 @@ void U6ObjListBridge::f4e_ds_image(const U6ObjList::Mem &x, std::vector<uint8> &
             if(!known[f4e_objlist_ds[b].ds + k]) known[f4e_objlist_ds[b].ds + k] = 2;
 }
 
+// plan 109 §433: [U6 orig] the far-pointer blocks in the reference environment (three dumps agree): 1190E.c:187-196 allocates
+// them in this order from a cursor that advances by the size (no headers between): linear start, OBJLIST offset, length
+static const struct { long lin; int off, len; bool worktype; } f4e_heap_blk[] = {
+    { 0x54A98, 0x11F1, 0x100, true }, { 0x54B98, 0x12F1, 0x100, false }, { 0x54C98, 0x10F1, 0x100, false },
+    { 0x54D98, 0x18F1, 0x100, false }, { 0x54E98, 0x19F1, 0x100, false }, { 0x54F98, 0x15F1, 0x200, false },
+    { 0x55198, 0x0FF1, 0x100, false }, { 0x55298, 0x1AF1, 0x100, false } };
+enum { F4E_HEAP_BEGIN = 0x54A98, F4E_HEAP_END = 0x55398 };
+
+void U6ObjListBridge::f4e_heap_from_objlist(const unsigned char *raw, size_t n, const unsigned char *worktype)
+{
+    f4e_heap.assign(F4E_HEAP_END - F4E_HEAP_BEGIN, 0); f4e_heap_ok = false;
+    for(size_t b = 0; b < sizeof(f4e_heap_blk) / sizeof(f4e_heap_blk[0]); b++)
+        for(int k = 0; k < f4e_heap_blk[b].len; k++)
+        {
+            const size_t o = (size_t)f4e_heap_blk[b].off + k;
+            if(!f4e_heap_blk[b].worktype && o >= n) return;
+            f4e_heap[f4e_heap_blk[b].lin - F4E_HEAP_BEGIN + k] = f4e_heap_blk[b].worktype ? worktype[k] : raw[o];
+        }
+    f4e_heap_ok = true;
+}
+
 void U6ObjListBridge::f4e_ds_from_objlist(const unsigned char *raw, size_t n)
 {
     if(f4e_ds.size() != 0x10000 || f4e_ds_known.size() != 0x10000) return;
@@ -7120,6 +7141,13 @@ bool U6ObjListBridge::f4e_worktype_bytes(uint8 *out, std::string &why)
     for(size_t zi = 0; zi < sizeof(zero_span) / sizeof(zero_span[0]); zi++)
         if(lin >= zero_span[zi][0] && lin + 0x100 <= zero_span[zi][1])
             { memset(out, 0, 0x100); return true; }
+    // plan 109 §433: inside the heap blocks 0x14EDF writes through its far pointers - this save's OBJLIST bytes (late)
+    if(lin >= F4E_HEAP_BEGIN && lin + 0x100 <= F4E_HEAP_END)
+    {
+        if(f4e_heap_ok && f4e_heap.size() == (size_t)(F4E_HEAP_END - F4E_HEAP_BEGIN)) memcpy(out, &f4e_heap[lin - F4E_HEAP_BEGIN], 0x100);
+        else { memset(out, 0, 0x100); f4e_wt_late = true; }
+        return true;
+    }
     // plan 109 §427: inside the program's data segment - the object list's own tables as the trial's model holds them after
     // the re-read (the moment 0x14EDF writes); a range with any other variable of the segment is not given
     {

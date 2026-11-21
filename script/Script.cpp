@@ -5106,7 +5106,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(lua_gettop(L) >= 3 && lua_toboolean(L,3)) { // plan 109 §428: fill the OBJLIST-copied bytes from a pattern (1: low byte of the offset, 2: its high byte)
             const int pk = lua_tointeger(L,3);
             std::vector<unsigned char> pat(0x1C73); for(size_t i = 0; i < pat.size(); i++) pat[i] = (unsigned char)(pk == 2 ? (i >> 8) : (i & 0xFF));
-            br->f4e_ds_from_objlist(&pat[0], pat.size()); }
+            br->f4e_ds_from_objlist(&pat[0], pat.size());
+            br->f4e_heap_from_objlist(&pat[0], pat.size(), &pat[0x11F1]); } // plan 109 §433: the worktype block from the same pattern
+        else br->f4e_heap_ok = false;
         br->f4e_w = w & 0xFFFF;
         uint8 ob[0x100]; std::string why;
         if(!br->f4e_worktype_bytes(ob, why)) { lua_pushboolean(L,0); lua_pushstring(L, why.c_str()); return 2; }
