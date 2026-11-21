@@ -247,6 +247,7 @@ static int nscript_config_get_language(lua_State *L);
 static int nscript_objlist_seek(lua_State *L);
 static int nscript_u6_test_save(lua_State *L);
 static int nscript_u6_f4c_a(lua_State *L);
+static int nscript_u6_f4c_a_rec(lua_State *L);
 static int nscript_u6_f4c_a_stop(lua_State *L);
 static int nscript_u6_test_load(lua_State *L);
 static int nscript_u6_load_keeps_party(lua_State *L);
@@ -815,6 +816,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_f4c_a");
    lua_pushcfunction(L, nscript_u6_f4c_a_stop);
    lua_setglobal(L, "u6_f4c_a_stop");
+   lua_pushcfunction(L, nscript_u6_f4c_a_rec);
+   lua_setglobal(L, "u6_f4c_a_rec");
 
    lua_pushcfunction(L, nscript_u6_sched_live);
    lua_setglobal(L, "u6_sched_live");
@@ -3552,6 +3555,31 @@ static int nscript_u6_f4c_a(lua_State *L)
 	lua_pushboolean(L, (tf & 1) != 0); lua_pushboolean(L, (tf & 4) != 0); lua_pushboolean(L, (tf & 8) != 0);
 	lua_pushboolean(L, (tf & 0x10) != 0); lua_pushboolean(L, boots); lua_pushboolean(L, cursed);
 	return 7;
+}
+
+/* plan 109 §385: u6_f4c_a_rec(actor) - for such a member: whether the record's flags byte (ds:A0AB, the object's) has a
+ * bit 0x13305's timers read (0x02 / 0x04 / 0x40), and whether the record has a child the equipment walk 13305:63-138
+ * acts on (it follows the record's children) */
+static int nscript_u6_f4c_a_rec(lua_State *L)
+{
+	uint16 *n = (uint16 *)luaL_checkudata(L, 1, "nuvie.Actor");
+	Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)*n);
+	int word, tf; bool boots, cursed;
+	U6ObjListBridge *br = U6ObjListBridge::get();
+	if(!br->f4c_a_info(a, &word, &tf, &boots, &cursed))
+		return 0;
+	const U6ObjList::Mem &mm = br->model();
+	const int r = a->get_actor_num();
+	bool readied = false;
+	for(int c = mm.first_child(r); c >= 0 && (mm.flags[c] & 0x18); c = mm.nxt[c])
+	{	// the walk's items (13305:65-138): not state 0x10; a lit torch 0x5A frame 1, the rings 0x101 / 0x102, the cloak 0x51
+		const int t = mm.objw[c] & 0x3FF;
+		if(mm.parent(c) == r && (mm.flags[c] & 0x18) != 0x10
+		   && ((t == 0x5A && (mm.objw[c] >> 10) == 1) || t == 0x101 || t == 0x102 || t == 0x51)) { readied = true; break; }
+	}
+	lua_pushboolean(L, (mm.flags[r] & 0x46) != 0);
+	lua_pushboolean(L, readied);
+	return 2;
 }
 
 static int nscript_u6_f4c_a_stop(lua_State *L)

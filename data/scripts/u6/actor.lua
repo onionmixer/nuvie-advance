@@ -2317,7 +2317,20 @@ function advance_time(num_turns, turn_loop)
 			-- [U6 orig] a FOLLOW member held by a corpser rolls its escape inside the party formation (0x26F03 ->
 			-- [U6 orig] 0x26D19), now done by PartyPathFinder::u6_follow; no roll here any more.
 
-			if actor.in_party == true then
+			-- [U6 orig] plan 109 §385 (F4c-1 A): for a member whose record a block read made a contained object the walk
+			-- [U6 orig] 13305:63-138 follows the record's children, the timers 13305:141-192 read the record's flags (the
+			-- [U6 orig] object's). Where neither side has anything to act on both do nothing; otherwise not translated
+			local a_bits, a_readied = u6_f4c_a_rec(actor)
+			local a_skip_walk = false
+			if a_bits ~= nil then
+				local has = a_readied
+				for obj in actor_inventory(actor) do   -- (the items the walk acts on)
+					if obj.readied == true and ((obj.obj_n == 0x5a and obj.frame_n == 1) or obj.obj_n == 0x102 or obj.obj_n == 0x101 or obj.obj_n == 0x51) then has = true; break end
+				end
+				if has then u6_f4c_a_stop("the time step's equipment walk (13305:63-138, the record's children)"); return false end
+				a_skip_walk = true
+			end
+			if actor.in_party == true and not a_skip_walk then
 				local obj
 				for obj in actor_inventory(actor) do
 					if obj.readied == true then
@@ -2444,6 +2457,12 @@ end
 function actor_update_flags(actor)
 
 	local random = math.random
+	-- [U6 orig] plan 109 §385 (F4c-1 A): the invisibility / curse / charm timers read the record's flags byte - the
+	-- [U6 orig] object's for such a member; with none of those bits on either side nothing is rolled
+	local a_bits = u6_f4c_a_rec(actor)
+	if a_bits ~= nil and actor.alive and (a_bits or actor.visible == false or actor.cursed or actor.charmed) then
+		u6_f4c_a_stop("a status timer (13305:141-192, the record's flags byte)"); return false
+	end
 		
 	if actor.alive then
 		-- [U6 orig] status timer 0x13305:83/141: the invisibility wear-off is skipped while a party member's
@@ -2482,6 +2501,8 @@ function actor_update_flags(actor)
 		end
 		
 		if actor.asleep == true and actor.wt ~= WT_SLEEP and random(0, 15) == 0 then
+			-- (§385: 0x13705 restores the record's word from ds:8C30 - the object's word for such a member)
+			if a_bits ~= nil then u6_f4c_a_stop("a sleeper's wake (0x13705's word write)"); return false end
 			actor.asleep = false
 			actor.hit_flag = true
 			Actor.u6_restore_word(actor) -- 0x13705: restore the full raw word, not nuvie's old-frame cache
