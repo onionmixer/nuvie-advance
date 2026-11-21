@@ -4761,6 +4761,16 @@ static int nscript_u6_selftest_effects(lua_State *L)
             if(GUI::get_gui()->HandleEvent(&ev)==GUI_PASS) e->handleEvent(&ev);
         }
         lua_pushinteger(L,(int)e->get_mode()); return 1; }
+    else if(!strcmp(op,"talk-key")) { // plan 109 §430 (test only): Talk, then the digit key k as SDL delivers it (as use-key) -> the mode after, converse running
+        Event *e=g->get_event(); int k=luaL_checkinteger(L,2);
+        if(e->get_mode()!=MOVE_MODE || k<1 || k>9) return luaL_error(L,"talk-key needs MOVE_MODE and a digit 1-9");
+        e->newAction(TALK_MODE);
+        if(e->get_mode()==INPUT_MODE) {
+            SDL_Event ev; memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYDOWN; ev.key.state=SDL_PRESSED; ev.key.keysym.mod=KMOD_NONE;
+            ev.key.keysym.sym=(SDL_Keycode)(SDLK_0+k); ev.key.keysym.scancode=(SDL_Scancode)(SDL_SCANCODE_1+k-1);
+            if(GUI::get_gui()->HandleEvent(&ev)==GUI_PASS) e->handleEvent(&ev);
+        }
+        lua_pushinteger(L,(int)e->get_mode()); lua_pushboolean(L,g->get_converse()->running()); return 2; }
     else if(!strcmp(op,"use-at")) { // plan 109i-42 §213: Use with the map square x, y, z picked (the cursor on it, B6A3/B6A5, Event::select_target - a direction in U6) -> the mode after
         Event *e=g->get_event(); int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), z=luaL_checkinteger(L,4);
         if(e->get_mode()!=MOVE_MODE) return luaL_error(L,"use-at needs MOVE_MODE");
@@ -4782,6 +4792,18 @@ static int nscript_u6_selftest_effects(lua_State *L)
         g->get_effect_manager()->update_effects();
         if(pb->effects_frame_refused()) { lua_pushboolean(L,0); lua_pushinteger(L,frames); return 2; } // (codex: a refusal on the last frame)
         lua_pushinteger(L,frames); lua_pushinteger(L,(int)(SDL_GetTicks()-start)); lua_pushinteger(L,(int)g->get_event()->get_mode()); return 3; }
+    else if(!strcmp(op,"get-at") || !strcmp(op,"talk-at")) { // plan 109 §430 (test only): Get / Talk with the map square picked, as look-at
+        Event *e=g->get_event(); int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), z=luaL_checkinteger(L,4);
+        const bool talk=!strcmp(op,"talk-at");
+        if(e->get_mode()!=MOVE_MODE) return luaL_error(L,"%s needs MOVE_MODE",op);
+        if(getenv("U6_SCROLL_TRACE")) fprintf(stderr, "U6SCROLL-MARK %s begin %d,%d,%d paused %d\n", op, x, y, z, (int)g->user_paused());
+        const bool na = e->newAction(talk ? TALK_MODE : GET_MODE);
+        if(getenv("U6_SCROLL_TRACE")) fprintf(stderr, "U6SCROLL-MARK %s newAction %d mode %d\n", op, (int)na, (int)e->get_mode());
+        if(e->get_mode()==INPUT_MODE) { MapWindow *mw=g->get_map_window(); MapCoord c=mw->get_cursorCoord(); mw->moveCursorRelative((sint16)(x-c.x),(sint16)(y-c.y));
+            e->u6_note_cursor_square((uint16)x,(uint16)y,(uint8)z);
+            const bool st = e->select_target((uint16)x,(uint16)y,(uint8)z);
+            if(getenv("U6_SCROLL_TRACE")) { MapCoord c2=g->get_map_window()->get_cursorCoord(); fprintf(stderr, "U6SCROLL-MARK select_target %d mode %d cursor %d,%d\n", (int)st, (int)e->get_mode(), c2.x, c2.y); } }
+        lua_pushinteger(L,(int)e->get_mode()); return 1; }
     else if(!strcmp(op,"look-at")) { // plan 109i-42 §212: Look with the map square x, y, z picked (B6A3/B6A5 = its top-left pixel, Event::select_target) -> the mode after
         Event *e=g->get_event(); int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), z=luaL_checkinteger(L,4);
         if(e->get_mode()!=MOVE_MODE) return luaL_error(L,"look-at needs MOVE_MODE");

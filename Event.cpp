@@ -935,11 +935,14 @@ bool Event::perform_talk(Actor *actor) {
   if (u6b) u6b->song_request(0);
   struct SongAfter { U6ObjListBridge *b; bool on; ~SongAfter() { if (b && on) b->music_select(); } } song_after = { u6b, true };
 
-  if (actor->is_in_vehicle()) {
+  // [U6 orig] plan 109 §430: 0x20AD3 has no "Not in vehicle" refusal (nuvie's; not in game.exe). Its order: on screen
+  // (0x1EE03: aboard - 2C54 == 8E50 - a party record is on screen), solo, No response, then "Talking to yourself?"
+  // (0x20C39: the record against roster[2C54]) - the U6 self test moves below
+  if (game->get_game_type() != NUVIE_GAME_U6 && actor->is_in_vehicle()) {
     scroll->display_string("Not in vehicle.\n");
     return false;
   }
-  if (id == pc->get_actor_num())    // actor is controlled by player
+  if (game->get_game_type() != NUVIE_GAME_U6 && id == pc->get_actor_num())    // actor is controlled by player
   {
     // Note: being the player, this should ALWAYS use the real name
     scroll->display_string(actor->get_name());
@@ -947,7 +950,8 @@ bool Event::perform_talk(Actor *actor) {
     scroll->display_string("Talking to yourself?\n");
     return false;
   }
-  if (actor->is_in_party() && !actor->is_onscreen()) {
+  if (actor->is_in_party() && (game->get_game_type() == NUVIE_GAME_U6 ? !u6_actor_available(actor, "talk") // [U6 orig] 0x1EE03 (§430)
+                                                                      : !actor->is_onscreen())) {
     scroll->display_string(actor->get_name());
     scroll->display_string("\n");
     scroll->display_string("Not on screen.\n");
@@ -967,6 +971,10 @@ bool Event::perform_talk(Actor *actor) {
     // always display name or look-string on failure
     scroll->display_string(actor->get_name());
     scroll->display_string("\n\nNo response\n");
+  } else if (game->get_game_type() == NUVIE_GAME_U6 && id == pc->get_actor_num()) { // [U6 orig] 0x20C39 (§430)
+    scroll->display_string(actor->get_name());
+    scroll->display_string("\n");
+    scroll->display_string("Talking to yourself?\n");
   } else {
     // [U6 orig] 0x20AD3: past the "No response" test the selected party member turns to the cursor pixel before the
     // [U6 orig] script is loaded; the other actor is not turned (plan 102b; nuvie turned both towards each other)
@@ -980,7 +988,12 @@ bool Event::perform_talk(Actor *actor) {
       return (true);
     }
     // some actor that has no script: always display look-string on failure
-    scroll->display_string(actor_manager->look_actor(actor));
+    // [U6 orig] plan 109 §430: 0x1EBEC's name - a party record or one not met (ds:B2EB & 1) 0x1D15C's, else 0x1EDC6's
+    // (a party record: its roster name either way); then 0x20AD3's "\nFunny, no response.\n" (ds:0A76)
+    if (game->get_game_type() == NUVIE_GAME_U6)
+      scroll->display_string((actor->is_in_party() || !actor->is_met()) ? actor_text_name(actor) : actor->get_name());
+    else
+      scroll->display_string(actor_manager->look_actor(actor));
     scroll->display_string("\n");
     scroll->display_string("Funny, no response.\n");
   }
@@ -5495,6 +5508,10 @@ void Event::doAction() {
     if (input.type == EVENTINPUT_OBJECT)
       talk(input.obj);
     else if (input.type == EVENTINPUT_MAPCOORD && input.actor && input.actor->is_visible())
+      talk(input.actor);
+    // [U6 orig] plan 109 §430: a number key / portrait / owner icon (select_actor) sets B6B3 = roster[n] (0x16D36-0x16D3F)
+    // also aboard, where the member is hidden inside the vehicle - 0x1EBEC / 0x20AD3 talk to that record
+    else if (game_type_u6() && input.type == EVENTINPUT_MAPCOORD && input.actor && !input.u6_map_pick)
       talk(input.actor);
     else
       talk_cursor();
