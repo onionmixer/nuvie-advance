@@ -3655,6 +3655,11 @@ void U6ObjListBridge::f4c_take_actor(Obj *o, int r, int z, int y, int x, int w)
     static_cast<U6Actor *>(a)->u6_set_type_keep_frame((uint16)(w & 0x3FF));
     a->set_frame_n((uint16)(w >> 10));
     a->show();
+    // [U6 orig] plan 109 §422: 0x1A867 wrote the new object's flags into ds:A0AB[r] - the one flags byte of that record: the
+    // member's own bits (invisible 0x02, charmed 0x04, cursed 0x40 ...) are the object's now. nuvie's actor takes them, so
+    // the payload syncs (effect render, save) no longer put the member's old byte back into the model
+    for(int bit = 0; bit < 8; bit++)
+        if(bit != 3 && bit != 4) a->set_obj_flag((uint8)bit, ((m->flags[r] >> bit) & 1) != 0);
     f4c_actor = r; f4c_actors.insert(r);
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST free L: the create took party member record %d as the object (word %x at %d,%d,%d); its items held:%s\n", r, w, x, y, z, inv.c_str());
