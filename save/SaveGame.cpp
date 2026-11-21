@@ -619,9 +619,10 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     // reader that met an outside parent (other memory read) is not a hang
     U6ObjListBridge *fb = U6ObjListBridge::get();
     const int probe = fb->save_probe_run();
-    const bool ends_hung = probe == 2 || (probe == 4 && !fb->save_probe_oob && !fb->save_s3_images().empty());
+    // (plan 109 §403: not when the trial met unmodelled memory first - the free chain's end)
+    const bool ends_hung = !fb->save_probe_undef && (probe == 2 || (probe == 4 && !fb->save_probe_oob && !fb->save_s3_images().empty()));
     if(getenv("U6_OBJLIST_TRACE"))
-      fprintf(stderr, "U6OBJLIST save with records cut out (free L F4a): trial %d outside parent %d site %s - %s\n", probe, (int)fb->save_probe_oob,
+      fprintf(stderr, "U6OBJLIST save with records cut out (free L F4a): trial %d outside parent %d undefined %d site %s - %s\n", probe, (int)fb->save_probe_oob, (int)fb->save_probe_undef,
               fb->save_probe_site ? fb->save_probe_site : "?", ends_hung ? "the original's hang follows" : "refused");
     if(!ends_hung)
       {

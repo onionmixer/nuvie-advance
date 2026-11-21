@@ -722,6 +722,8 @@ public:
     int save_probe_run();                // §276: 0 decided / 1 unknown / 2 hang
     bool save_probe = false, save_probe_hang = false, save_probe_undecided = false;
     bool save_probe_fail = false, save_probe_cycle = false;   // plan 109 S7e 3c
+    bool save_probe_undef = false;                             // plan 109 §403: the trial read / wrote unmodelled memory
+    int aboard_passed = 0;                                     // plan 109 §403: cut roster records the aboard loop passed over (trial)
     bool save_probe_oob = false;                               // plan 109 §390: the trial's reader met an outside parent
     const char *save_probe_site = "0x1BB34";          // plan 109 F4-2: where the trial's re-read stops (probe 4)
     // plan 109 F4a-1b: the L create behind its place cut records out of the main list (Mem::dropped); each frame the

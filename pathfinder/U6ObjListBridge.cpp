@@ -1656,7 +1656,7 @@ void U6ObjListBridge::u6_hang(const char *where, const char *site)
 int U6ObjListBridge::save_probe_run()
 {
     std::vector<std::vector<uint8> > images; std::vector<uint8> actor_area;
-    save_probe = true; save_probe_hang = save_probe_undecided = false; save_probe_fail = save_probe_cycle = false;
+    save_probe = true; save_probe_hang = save_probe_undecided = false; save_probe_fail = save_probe_cycle = false; save_probe_undef = false; aboard_passed = 0;
     save_prepare(images, actor_area);
     save_probe = false;
     // plan 109 S7e 3c: 0 only for a fully determined trial (write and re-read); the re-read's parent cycle (the original
@@ -2036,9 +2036,20 @@ bool U6ObjListBridge::aboard_out(U6ObjList::Mem &x, const std::vector<int> &rost
     int k = x.dat06e6;
     uint8_t *mfp = x.move_flags;
     x.dat06e6 = 1; x.move_flags = mf;
+    aboard_passed = 0;
     for(size_t i = 0; i < roster.size(); i++)
+    {
+        const int pf = x.pred_fail;
         if(x.relocate(roster[i], z, y, lx) < 0)
-            { why = "save aboard: a roster record could not be relocated"; break; }
+        {
+            // [U6 orig] plan 109 §403: 0x14EDF does not test 0x1B26F's return (0x14F13-0x14F18). A roster record cut out
+            // of the main list (free L F4a) has no predecessor from its parent 0 (0x1AB25): 0x1B392-0x1B399 return with
+            // nothing written and the loop goes on - on the trial's copy only so far (the live save is not translated)
+            if(!live && x.pred_fail == pf + 1 && !x.dropped.empty() && x.dropped[roster[i]])
+                { x.pred_fail = pf; aboard_passed++; continue; }
+            why = "save aboard: a roster record could not be relocated"; break;
+        }
+    }
     x.dat06e6 = k; x.move_flags = mfp;
     if(!why.empty())
         return false;
@@ -6337,6 +6348,19 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
             // merge 0x1C098, then 0x1BFE7 on a cycle the merge left
             save_probe_site = t->reader_cycle ? "0x1BE84" : t->merge_hang ? "0x1C098" : t->inv_hang ? "0x1BFE7" : "0x1BB34";   // plan 109 S7e 3c (free L F4-2: the re-read's merge never ends: the same disk)
             save_probe_fail = !seq;
+            // plan 109 §403: the re-read reached the free chain's end (the original writes DS words not modelled) or read
+            // other unmodelled memory before any hang - such a "hang" is not a determined one
+            save_probe_undef = t->free_end != 0 || t->uninit != 0;
+            if(aboard_passed)
+            {
+                // plan 109 §403: the copy's result with the cut roster records passed over - a hang is the original's; a save
+                // the original finishes needs the live side (the roster's way back 0x1B59D, the cut map objects): not yet
+                if(getenv("U6_OBJLIST_TRACE"))
+                    fprintf(stderr, "U6OBJLIST save trial: %d cut roster records passed over (0x14EDF does not test 0x1B26F); writer hang %d undecided %d, reader cycle %d merge %d inv %d unknown %d - %s\n",
+                            aboard_passed, t->writer_hang, t->writer_undecided, t->reader_cycle, t->merge_hang, t->inv_hang, t->reader_unknown,
+                            save_probe_undef ? "undefined memory first (the free chain's end)" : !seq ? "not determined" : (t->writer_hang || t->reader_cycle || t->merge_hang || t->inv_hang) ? "the original hangs" : "the original finishes this save");
+                if(!t->writer_hang && !t->reader_cycle && !t->merge_hang && !t->inv_hang) save_probe_fail = true;
+            }
             // plan 109 S7e S3: the re-read's parent cycle alone - the original has written the new OBJBLK files by then
             // (1C88A's rename) and never returns from 0x1BE84: the trial's block files are what its disk holds
             s3_images.clear();
