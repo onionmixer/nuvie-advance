@@ -772,6 +772,7 @@ public:
     int f4c_a_word_write(Actor *a, int word);
     void f4c_a_death_trial(Actor *a);
     const char *f4c_a_death_class(Actor *a, bool *defined);
+    void f4c_verify() { verify(); }                  // (the member's death tail: after the roster's change)
     bool f4c_a_dies(Actor *a);                       // plan 109 §398: the record's death on the live model (stage 2-3)
     long f4c_corpse_signature(int r) const;
     std::map<int, Obj *> f4c_corpse;                 // representation C: a corpse record with the contained bit in a map run

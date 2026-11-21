@@ -1095,10 +1095,12 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 		else
 			-- actor hit logic here
 			if max_dmg >= defender.hp then
-				-- [U6 orig] plan 109 §383 (F4c-1 A): 0x2C2E5's death branch runs on the record - a contained object's here
-				-- [U6 orig] (its word's type, 0x2B5A4, the roster's removal, 0x1AFFA): not translated, a typed stop
-				-- [U6 orig] plan 109 §395 (stage 1): the branch runs on a copy of the model first; the stop names its result
-				if u6_f4c_a(defender) ~= nil then u6_f4c_a_death_trial(defender); return 0, false end
+				-- [U6 orig] plan 109 §399 (F4c-1 A): 0x2C2E5's death branch runs on the record - a contained object's here (its
+				-- [U6 orig] word's type, 0x2B5A4, the roster's removal, 0x1AFFA). Actor.u6_dies tries it on a copy of the model
+				-- [U6 orig] first and makes the defined shape; anything else is its typed stop. The experience (status 0x20, by
+				-- [U6 orig] the record's type) is not translated for such a member
+				local a_dying = a_word ~= nil
+				if a_dying and alignment_is_evil(defender.align) then u6_f4c_a_stop("a lethal hit on an evil member (the experience by the record's type)"); return 0, false end
 				u6_attack_forget(defender) -- [U6 orig] 0x2C39C-0x2C3A3: ds:04A7 == the dying actor -> -1, first (plan 109i-42 §194)
 
 				if defender.hp ~= 0 then
@@ -1113,7 +1115,8 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 						end
 					end
 					
-					defender.visible = true
+					-- (flags[r] &= 0xFD: the record's byte - the block object's for an F4c-1 A member, cleared in the model)
+					if not a_dying then defender.visible = true end
 					
 					if defender.obj_n == 412 and defender.actor_num == 0 then --handle ship destruction
 						Actor.unlink_surrounding_objs(defender, true) --unlink ship front/back and make objects temporary.
@@ -1130,7 +1133,15 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 						--defender.mpts = 1
 						party_move(defender.x, defender.y, defender.z)
 					else
-						local dead_ok, keep_wt = actor_dead(defender)
+						local dead_ok, keep_wt
+						if a_dying then
+							-- (actor_dead's gazer / fade / in-vehicle rules read the hidden actor's type: not the record's)
+							local done, refused, kw = Actor.u6_dies(defender)
+							if refused or not done then return 0, false end
+							dead_ok, keep_wt = true, kw
+						else
+							dead_ok, keep_wt = actor_dead(defender)
+						end
 						if dead_ok == false then return 0, false end
 
 						-- [U6 orig] plan 109i-42 §75: a selected member's death in a gathering ran 0x13B62, whose WT 1 stays

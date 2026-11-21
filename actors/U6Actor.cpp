@@ -2861,6 +2861,41 @@ bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
     U6ObjListBridge *bridge = U6ObjListBridge::get();
     bool active = bridge->active(); unsigned generation = bridge->generation();
     uint16 t = obj_n;
+    if(active && bridge->f4c_contained.count(id_n))
+    {
+        // [U6 orig] plan 109 §399 (stage 2-4): the death of a member whose record is a contained object (F4c-1 A) -
+        // 0x2C2E5's branch reads the record's word (the block object's), not the hidden actor's type: the trial on a copy
+        // decides (anything but the defined shape is its typed stop), then the record's death is made (f4c_a_dies) and
+        // the member dies as any other: dead, hidden at the original's level 0xF, out of the roster (2C2E5:159-183;
+        // slot 0 keeps its place there and is not translated here)
+        Game *game = Game::get_game();
+        Party *party = game->get_party();
+        Player *player = game->get_player();
+        if(refused) *refused = true;
+        if(!is_in_party() || party->get_member_num(this) == 0)
+            { bridge->f4c_a_stop("a lethal hit on roster slot 0 or a non-member"); return false; }
+        bool defined = false;
+        bridge->f4c_a_death_class(this, &defined);
+        if(!defined)
+            { bridge->f4c_a_death_trial(this); return false; }
+        const int w0 = bridge->model().objw[id_n];
+        if(U6Sleep::saves_word(w0 & 0x3FF, false))
+            u6_saved_word = (uint16)w0;                   // 0x2B5F9-0x2B60B on the record's word
+        set_dead_flag(true);
+        hp = 0;
+        if(!bridge->f4c_a_dies(this) || generation != bridge->generation() || !bridge->active())
+            return false;
+        x = 0; y = 0; z = 0;                              // the original's level 0xF (not through U6Actor::move)
+        hide();
+        bool sel = player->u6_death_selected(this);
+        if(sel) game->get_event()->u6_erase_any();
+        party->remove_actor(this, true);
+        if(sel)
+            party->u6_party_mode(false);                  // [U6 orig] 0x2C4DD: 0x13B62
+        bridge->f4c_verify();
+        if(refused) *refused = !bridge->active();
+        return bridge->active();
+    }
     // [U6 orig] 2C411 sets dead before 2B5A4 captures it and dismounts at 2B5CD.
     bool dismounted = false;
     if(t == OBJ_U6_HORSE_WITH_RIDER)

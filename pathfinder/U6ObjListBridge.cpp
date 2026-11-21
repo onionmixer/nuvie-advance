@@ -4877,10 +4877,12 @@ const char *U6ObjListBridge::f4c_a_death_class(Actor *actor, bool *defined)
     t->flags[a] &= 0xFD;                                 // 0x2C490
     struct TrialCallbacks : public U6Death::Callbacks
     {
-        void dismount(int) {} void spawn(int, int, int, int) {} void screen(int) {} void render() {} void sound(int) {}
+        int calls;
+        void dismount(int) { calls++; } void spawn(int, int, int, int) { calls++; } void screen(int) { calls++; } void render() {} void sound(int) {}
         int random(int, int) { return 0; }               // (the blood's frame: no part of the classification; nuvie's RNG untouched)
-        int other_part(int r) { return r; }
+        int other_part(int r) { calls++; return r; }
     } cb;
+    cb.calls = 0;
     U6Death::State s;
     s.m = t; s.z = t->level; s.hp = hp; s.wt = wt; s.move_flags = mf; s.base_obj = bo; s.dcb = &cb;
     const int c0 = t->free_collide, fa = t->f4a_front, fb = t->f4a_back, ft = t->f4c_taken, fd = t->f4d_taken;
@@ -4900,6 +4902,7 @@ const char *U6ObjListBridge::f4c_a_death_class(Actor *actor, bool *defined)
     }
     const char *cls;
     if(s.aborted) cls = "the dead look was refused";
+    else if(cb.calls) cls = "the dead look dismounts, spawns or fades (the record's type)";
     else if(t->hang || t->merge_hang || t->inv_hang) cls = "the original hangs";
     else if(t->uninit || t->ub_events) cls = "undefined memory is read";
     else if(t->free_collide != c0 || t->f4a_front != fa || t->f4a_back != fb || t->f4c_taken != ft || !creates_ok)
@@ -4963,10 +4966,6 @@ void U6ObjListBridge::f4c_a_death_trial(Actor *actor)
     if(!shadow)
         return;
     char b[200];
-    if(defined && f4c_a_dies(actor))
-        { f4c_a_stop("a lethal hit (the record's death is made: blood, the corpse, the record at level 0xF; the member's death after it)"); return; }
-    if(!shadow)
-        return;
     snprintf(b, sizeof(b), "a lethal hit (0x2C2E5's death branch; on a copy: %s)", cls);
     f4c_a_stop(b);
 }
