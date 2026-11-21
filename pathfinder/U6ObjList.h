@@ -147,6 +147,7 @@ public:
     std::vector<int> reader_log;     // plan 109 S7e 3a: (record, j, offset, T, kind 0 found / 1 unknown / 2 outside) per odd ordinal
     int reader_unknown, reader_outside;
     mutable int reader_cycle;        // plan 109 S7e 3a: 0x1BE84 followed a parent cycle (the original hangs) / an outside parent
+    mutable int reader_oob = 0;      // plan 109 §390: of those, the outside parents (other memory read: not a hang)
     bool win_keep;                   // plan 109 S7e 3a: the save's re-read keeps the writer's bytes (no second win_begin)
     std::vector<int> writer_unknown_o;            // §268: for each undecided search, the window offset of the unknown word
     int ub_events;                   // parent searches that left the ordinal table (original undefined behaviour)
@@ -263,7 +264,7 @@ public:
             if(n > N) { reader_cycle++; return i; }
             i = parent(i);
         }
-        if(i < 0 || i >= N) { reader_cycle++; return 0; }
+        if(i < 0 || i >= N) { reader_cycle++; reader_oob++; return 0; }
         return i;
     }
     int cmp(int p1, int p2) const
@@ -279,8 +280,8 @@ public:
             {
                 if((flags[i2] & 0x18) == 0 || (flags[p2] & 0x18) != 0)
                 {
-                    if(flags[i1] & 0x10) { i1 = parent(i1); if(i1 < 0 || i1 >= N) { reader_cycle++; i1 = 0; } }
-                    if(flags[i2] & 0x10) { i2 = parent(i2); if(i2 < 0 || i2 >= N) { reader_cycle++; i2 = 0; } }
+                    if(flags[i1] & 0x10) { i1 = parent(i1); if(i1 < 0 || i1 >= N) { reader_cycle++; reader_oob++; i1 = 0; } }
+                    if(flags[i2] & 0x10) { i2 = parent(i2); if(i2 < 0 || i2 >= N) { reader_cycle++; reader_oob++; i2 = 0; } }
                     int d = Y(i1) - Y(i2);
                     if(d == 0) d = X(i1) - X(i2);
                     if(d == 0) d = Z(i2) - Z(i1);

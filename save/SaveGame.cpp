@@ -612,10 +612,23 @@ bool SaveGame::save(const char *filename, std::string *save_description)
  config->value("config/GameType",game_type);
  if(game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->f4a_active)
    {
-    // plan 109 F4a-1b: the write-out (1BD48 from nxt[0x100]) leaves the cut records out - not translated yet
+    // plan 109 F4a-1b: the write-out (1BD48 from nxt[0x100]) leaves the cut records out - a save the original finishes
+    // is not translated yet. [U6 orig] plan 109 §390: one that ends in the original's hang is - the order is F3's
+    // (0x14EDF: the aboard roster's 0x1B26F, 0x1C88A's write-out and rename, its re-read, only then OBJLIST): a writer
+    // hang leaves .tmp files only, a re-read hang the new OBJBLK files with the previous OBJLIST. The trial decides; a
+    // reader that met an outside parent (other memory read) is not a hang
+    U6ObjListBridge *fb = U6ObjListBridge::get();
+    const int probe = fb->save_probe_run();
+    const bool ends_hung = probe == 2 || (probe == 4 && !fb->save_probe_oob && !fb->save_s3_images().empty());
     if(getenv("U6_OBJLIST_TRACE"))
-      fprintf(stderr, "U6OBJLIST save refused: records cut out of the main list (free L F4a)\n");
-    return false;
+      fprintf(stderr, "U6OBJLIST save with records cut out (free L F4a): trial %d outside parent %d site %s - %s\n", probe, (int)fb->save_probe_oob,
+              fb->save_probe_site ? fb->save_probe_site : "?", ends_hung ? "the original's hang follows" : "refused");
+    if(!ends_hung)
+      {
+       if(getenv("U6_OBJLIST_TRACE"))
+         fprintf(stderr, "U6OBJLIST save refused: records cut out of the main list (free L F4a)\n");
+       return false;
+      }
    }
  if(game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->free_link_live())
    {

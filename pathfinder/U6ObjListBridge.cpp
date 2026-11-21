@@ -5908,7 +5908,7 @@ bool u6ol_body_type(int w)
 bool U6ObjListBridge::save_sequence(U6ObjList::Mem &x, std::map<int, std::vector<U6ObjList::Rec8> > &raw, int lz, int ly, int lx)
 {
     x.prev_cache[0] = x.prev_cache[1] = x.prev_cache[2] = -1;
-    x.reader_cycle = 0; x.reader_log.clear();           // plan 109 S7e 3a: this save's re-read only
+    x.reader_cycle = 0; x.reader_oob = 0; x.reader_log.clear();           // plan 109 S7e 3a: this save's re-read only
     U6ObjList::save_window(x, raw, lz, ly, lx);
     return !(x.pred_fail || x.ub_events || x.uninit || x.hang || x.reader_cycle || x.merge_hang || x.inv_hang);
 }
@@ -5964,7 +5964,9 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
         if(a && a->get_obj_n() != 0 && m->objw[i] != 0 && !u6ol_dead_proxy(*m,i,a))
         {
             m->astat[i] = a->u6_status_byte();
-            m->flags[i] = (m->flags[i] & 0x18) | (a->u6_obj_flags_byte() & ~0x18);
+            // plan 109 §390 (F4c-1 A): such a record's flags byte is the block object's, not the hidden member's
+            if(!f4c_contained.count(i))
+                m->flags[i] = (m->flags[i] & 0x18) | (a->u6_obj_flags_byte() & ~0x18);
         }
     }
     // the written-out blocks: their records in the file images, the payload from the block's objects by ordinal
@@ -6045,6 +6047,7 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
             save_probe_hang = t->writer_hang != 0;            // §276
             save_probe_undecided = t->writer_undecided != 0;
             save_probe_cycle = t->reader_cycle != 0 || t->merge_hang != 0 || t->inv_hang != 0;
+            save_probe_oob = t->reader_oob != 0;         // plan 109 §390: an outside parent among the reader's counts
             // plan 109 F4-2 (codex): where the original stops - 0x1BE84's parent walk (inside the merge) first, then the
             // merge 0x1C098, then 0x1BFE7 on a cycle the merge left
             save_probe_site = t->reader_cycle ? "0x1BE84" : t->merge_hang ? "0x1C098" : t->inv_hang ? "0x1BFE7" : "0x1BB34";   // plan 109 S7e 3c (free L F4-2: the re-read's merge never ends: the same disk)
