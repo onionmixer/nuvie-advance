@@ -2433,6 +2433,16 @@ function advance_time(num_turns, turn_loop)
 		local party_actor
 		for party_actor in party_members() do 
 			local max_magic = actor_get_max_magic_points(party_actor)
+			-- [U6 orig] plan 109 §387 (F4c-1 A): 13305:261-263 picks the roster records by their word's type (0x19A, 0x17A,
+			-- [U6 orig] 0x179, 0x182) - a contained object's word for a member whose record a block read took: no points
+			-- [U6 orig] then. (An object word of one of those four types: 0x2B549's maximum by that word - a typed stop)
+			local a_w = u6_f4c_a(party_actor)
+			if a_w ~= nil then
+				if a_w == 0x19a or a_w == 0x17a or a_w == 0x179 or a_w == 0x182 then
+					u6_f4c_a_stop("the hourly magic points of a record whose object word is a caster's type"); return false
+				end
+				max_magic = 0
+			end
 			if max_magic ~= 0 then -- Avatar, Mage, Swashbuckler, Musician
 				local magic_pts = party_actor.magic + party_actor.level
 				if magic_pts > max_magic then
