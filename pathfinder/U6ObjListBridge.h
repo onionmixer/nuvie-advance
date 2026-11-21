@@ -795,6 +795,7 @@ public:
     long f4c_corpse_signature(int r) const;
     std::map<int, Obj *> f4c_corpse;                 // representation C: a corpse record with the contained bit in a map run
     std::map<int, long> f4c_corpse_sig;
+    bool f4d_old_held(Obj *old) const;
     bool f4d_old_gone(int r, Obj *o);                // plan 109 §397: a cut object record handed out to a create                // plan 109 §395: the death branch on a copy, then the typed stop it names        // plan 109 §392: 0 not such a record, 1 written, -1 stopped
     Obj *f4c_consumed = NULL;                         // the created object whose record that was (kept for the caller, unbound)
     void f4c_take_actor(Obj *o, int r, int z, int y, int x, int w);

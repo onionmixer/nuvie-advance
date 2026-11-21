@@ -3482,6 +3482,19 @@ int U6ObjListBridge::u6_objw_actor(Actor *a) { return (a->get_obj_n() & 0x3FF) |
  * a create - its old object is gone in the original. Record r is bound to the new object o first (bind clears the old
  * binding; o == NULL: the record is left unbound), then the old object is deleted; its children (records whose parent
  * is r) stay cut in the original - they leave it for the holder, still bound (delete_obj would take them with it) */
+// plan 109 §419: a cut record's object nuvie holds - parked in the holder itself, or still inside a container that is
+// (a cut contained record: its container's record was cut with it; f4d_old_gone parks the kids only when the container goes)
+bool U6ObjListBridge::f4d_old_held(Obj *old) const
+{
+    for(int n = 0; old && n < 64; n++)
+    {
+        if(f4a_parked.count(old)) return true;
+        if(!old->is_in_container()) return false;
+        old = old->get_container_obj();
+    }
+    return false;
+}
+
 bool U6ObjListBridge::f4d_old_gone(int r, Obj *o)
 {
     Obj *old = rec_obj[r];
@@ -3489,7 +3502,7 @@ bool U6ObjListBridge::f4d_old_gone(int r, Obj *o)
     // where the original's walk misses it) - taken by a create it is gone all the same
     // (not an actor's surrounding object: a cut body part is not translated)
     const bool old_on_map = old && !f4a_parked.count(old) && old->get_engine_loc() == OBJ_LOC_MAP && !old->is_actor_obj();
-    if(old && !f4a_parked.count(old) && !old_on_map)
+    if(old && !f4d_old_held(old) && !old_on_map)
         { stop("free L: the create took a cut object record whose object is not held (not translated)"); return false; }
     if(o) bind(r, o);
     else if(old) unbind_obj(old);
@@ -5024,7 +5037,7 @@ const char *U6ObjListBridge::f4c_a_death_class(Actor *actor, bool *defined)
         const int r = t->alloc_log[q + 1], kind = t->alloc_log[q + 2];
         Obj *old = r >= 0x100 && r < U6ObjList::N ? rec_obj[r] : NULL;
         // (plan 109 §408: or a cut map record's object still on nuvie's map - f4d_old_gone takes those too since §407)
-        const bool old_ok = !old || f4a_parked.count(old) || (old->get_engine_loc() == OBJ_LOC_MAP && !old->is_actor_obj());
+        const bool old_ok = !old || f4d_old_held(old) || (old->get_engine_loc() == OBJ_LOC_MAP && !old->is_actor_obj());
         if(!(kind == 0 && !old) && !(kind == 5 && r >= 0x100 && old_ok)) creates_ok = false;
     }
     const char *cls;
