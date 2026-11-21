@@ -1479,7 +1479,21 @@ bool U6ObjListBridge::bb_render_now(std::vector<uint8> &buf, std::vector<uint8> 
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST back buffer: cursor %d mouse %d,%d over the view %d\n", (int)Game::get_game()->get_map_window()->get_show_cursor(), mx, my, (int)over);
     buf.assign(U6BackBuffer::SIZE, 0); known.assign(U6BackBuffer::SIZE, 0);
-    return U6BackBuffer::render(bb_tiles, &view_ds[0], &buf[0], &known[0], cur);
+    const bool rok = U6BackBuffer::render(bb_tiles, &view_ds[0], &buf[0], &known[0], cur);
+    if(rok && getenv("U6_OBJLIST_TRACE") && getenv("U6_BB_UNKNOWN"))
+    {   // plan 109 §401 (measurement): the cells this port cannot give, with their tile words (base, then the object chain)
+        for(int row = 0; row < 11; row++)
+            for(int col = 0; col < 11; col++)
+            {
+                if(known[(row * 16 + 8) * U6BackBuffer::W + col * 16 + 8]) continue;
+                const uint8 *ds = &view_ds[0];
+                fprintf(stderr, "U6OBJLIST back buffer unknown cell %d,%d: base %04x chain", row, col, ds[(uint16)(0xD7F5 + 2 * (row * 11 + col))] | ds[(uint16)(0xD7F6 + 2 * (row * 11 + col))] << 8);
+                int k = ds[(uint16)(0xE567 + row * 11 + col)], guard = 0;
+                while(k && guard++ < 16) { fprintf(stderr, " %04x", ds[(uint16)(0xD5DC + 2 * k)] | ds[(uint16)(0xD5DD + 2 * k)] << 8); k = ds[(uint16)(0xE5E0 + k)]; }
+                fprintf(stderr, "\n");
+            }
+    }
+    return rok;
 }
 
 /* plan 109 S6e-2: 0x1297E ran (u6_effect_screen) - the drawn buffer is kept, the planner's scratch is drawn over */
