@@ -6289,7 +6289,12 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
         std::map<int, std::vector<U6ObjList::Rec8> > raw_t = raw;
         std::string w;
         if(aboard && !aboard_out(*t, roster, lz, ld.y, ld.x, false, w))
+        {
             snprintf(b, sizeof(b), "%s", w.c_str());
+            // plan 109 §402: the trial did not run - not a decided save (save_probe_run answered 0 here: with records cut
+            // out a roster record's 0x1B26F finds no predecessor, which the original passes over; not translated)
+            save_probe_fail = true;
+        }
         else
         {
             t->writer_log.clear(); t->writer_unknown_o.clear();
