@@ -4761,10 +4761,10 @@ static int nscript_u6_selftest_effects(lua_State *L)
             if(GUI::get_gui()->HandleEvent(&ev)==GUI_PASS) e->handleEvent(&ev);
         }
         lua_pushinteger(L,(int)e->get_mode()); return 1; }
-    else if(!strcmp(op,"talk-key")) { // plan 109 §430 (test only): Talk, then the digit key k as SDL delivers it (as use-key) -> the mode after, converse running
+    else if(!strcmp(op,"talk-key") || !strcmp(op,"look-key")) { // plan 109 §430 / §431 (test only): Talk / Look, then the digit key k as SDL delivers it (as use-key) -> the mode after, converse running
         Event *e=g->get_event(); int k=luaL_checkinteger(L,2);
-        if(e->get_mode()!=MOVE_MODE || k<1 || k>9) return luaL_error(L,"talk-key needs MOVE_MODE and a digit 1-9");
-        e->newAction(TALK_MODE);
+        if(e->get_mode()!=MOVE_MODE || k<1 || k>9) return luaL_error(L,"talk-key / look-key needs MOVE_MODE and a digit 1-9");
+        e->newAction(!strcmp(op,"look-key") ? LOOK_MODE : TALK_MODE);
         if(e->get_mode()==INPUT_MODE) {
             SDL_Event ev; memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYDOWN; ev.key.state=SDL_PRESSED; ev.key.keysym.mod=KMOD_NONE;
             ev.key.keysym.sym=(SDL_Keycode)(SDLK_0+k); ev.key.keysym.scancode=(SDL_Scancode)(SDL_SCANCODE_1+k-1);

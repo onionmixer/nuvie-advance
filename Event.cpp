@@ -5499,6 +5499,12 @@ void Event::doAction() {
     } else if (input.type == EVENTINPUT_MAPCOORD && input.actor && input.actor->is_visible()) {
       bool prompt = !look(input.actor);
       endAction(prompt);
+    } else if (game_type_u6() && input.type == EVENTINPUT_MAPCOORD && input.actor && !input.u6_map_pick
+               && !input.actor->is_invisible()) {
+      // [U6 orig] plan 109 §431: a number key / portrait sets B6B3 = roster[n] and B6DF = 0 (0x16D2B-0x16D3F) also aboard,
+      // where the member is hidden inside the vehicle; 0x302F7 takes the actor branch unless flags[r] & 2 (invisible)
+      bool prompt = !look(input.actor);
+      endAction(prompt);
     } else {
       lookAtCursor();
     }
