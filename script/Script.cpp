@@ -250,6 +250,7 @@ static int nscript_u6_f4c_a(lua_State *L);
 static int nscript_u6_f4c_a_rec(lua_State *L);
 static int nscript_u6_f4c_a_stop(lua_State *L);
 static int nscript_u6_f4c_a_flags(lua_State *L);
+static int nscript_u6_f4c_a_death_trial(lua_State *L);
 static int nscript_u6_f4c_a_flags_clear(lua_State *L);
 static int nscript_u6_test_load(lua_State *L);
 static int nscript_u6_load_keeps_party(lua_State *L);
@@ -823,6 +824,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_f4c_a_flags);
    lua_setglobal(L, "u6_f4c_a_flags");
+
+   lua_pushcfunction(L, nscript_u6_f4c_a_death_trial);
+   lua_setglobal(L, "u6_f4c_a_death_trial");
 
    lua_pushcfunction(L, nscript_u6_f4c_a_flags_clear);
    lua_setglobal(L, "u6_f4c_a_flags_clear");
@@ -3603,6 +3607,13 @@ static int nscript_u6_f4c_a_flags(lua_State *L)
 	lua_pushboolean(L, (f & 0x40) != 0);
 	lua_pushboolean(L, (f & 0x04) != 0);
 	return 3;
+}
+
+static int nscript_u6_f4c_a_death_trial(lua_State *L)
+{
+	uint16 *n = (uint16 *)luaL_checkudata(L, 1, "nuvie.Actor");
+	U6ObjListBridge::get()->f4c_a_death_trial(Game::get_game()->get_actor_manager()->get_actor((uint8)*n));
+	return 0;
 }
 
 static int nscript_u6_f4c_a_flags_clear(lua_State *L)

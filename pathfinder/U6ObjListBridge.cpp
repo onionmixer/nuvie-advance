@@ -4842,6 +4842,63 @@ struct DeathCallbacks : public U6Death::Callbacks
 };
 }
 
+/* [U6 orig] plan 109 §395 (stage 1): 0x2C2E5's death branch for a member whose record is a contained object (F4c-1 A)
+ * - status |= 0x10, flags[r] &= 0xFD (the block object's byte), 0x2B5A4's dead look by the record's type (a blood
+ * create on the record's raw square), 0x1AFFA (a corpse create with the record's flags | 1 - the contained bit among
+ * them - and the record's 0x1B26F to level 0xF out of its parent's run). Run on a COPY of the model only: nuvie and
+ * the live model are not changed; the result names the typed stop (the frontier of what is translated). */
+void U6ObjListBridge::f4c_a_death_trial(Actor *actor)
+{
+    if(f4c_a_flags(actor) < 0)
+        { if(shadow) f4c_a_stop("a lethal hit (0x2C2E5's death branch)"); return; }
+    const int a = actor->get_actor_num();
+    sync_payload();
+    uint8 hp[0x100], wt[0x100], mf[0x100], bo[0x200];
+    memset(hp, 0, sizeof(hp)); memset(wt, 0, sizeof(wt)); memset(mf, 0, sizeof(mf)); memset(bo, 0, sizeof(bo));
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    t->move_flags = mf; t->tile_damage = 0; t->tile_damage_ctx = 0; t->reloc_log = 0; t->win_fill = 0; t->win_fill_ctx = 0;
+    t->astat[a] |= 0x10;                                 // 0x2C411
+    t->flags[a] &= 0xFD;                                 // 0x2C490
+    struct TrialCallbacks : public U6Death::Callbacks
+    {
+        void dismount(int) {} void spawn(int, int, int, int) {} void screen(int) {} void render() {} void sound(int) {}
+        int random(int, int) { return 0; }               // (the blood's frame: no part of the classification; nuvie's RNG untouched)
+        int other_part(int r) { return r; }
+    } cb;
+    U6Death::State s;
+    s.m = t; s.z = t->level; s.hp = hp; s.wt = wt; s.move_flags = mf; s.base_obj = bo; s.dcb = &cb;
+    const int c0 = t->free_collide, fa = t->f4a_front, fb = t->f4a_back, ft = t->f4c_taken, fd = t->f4d_taken;
+    const int w0 = t->objw[a], fl0 = t->flags[a], par0 = t->parent(a);
+    U6Death::death_look(s, a, false);
+    const int w1 = t->objw[a];
+    const size_t n_look = s.acts.size();
+    int c = s.aborted ? -1 : U6Death::corpse(s, a);
+    const char *cls;
+    if(s.aborted) cls = "the dead look was refused";
+    else if(t->hang || t->merge_hang || t->inv_hang) cls = "the original hangs";
+    else if(t->uninit || t->ub_events) cls = "undefined memory is read";
+    else if(t->free_collide != c0 || t->f4a_front != fa || t->f4a_back != fb || t->f4c_taken != ft || t->f4d_taken != fd)
+        cls = "a create took L or a cut record";
+    else if(t->pred_fail) cls = "the record is not in its parent's run (0x1B26F finds no predecessor)";
+    else if(c < 0) cls = "no corpse record";
+    else if(s.complex || !s.bodies.empty() || s.self_freed >= 0) cls = "a spill / body deletion";
+    else cls = "defined: blood, a corpse with the contained bit, the record to level 0xF";
+    if(getenv("U6_OBJLIST_TRACE"))
+    {
+        fprintf(stderr, "U6OBJLIST F4c-1 A death trial: record %d word %04x -> %04x flags %02x parent %d; look acts %d, corpse %d",
+                a, w0, w1, fl0, par0, (int)n_look, c);
+        if(c >= 0)
+            fprintf(stderr, " (flags %02x word %04x qty %04x at %d,%d,%d parent word %d)", t->flags[c], t->objw[c], t->qty[c], t->X(c), t->Y(c), t->Z(c), t->parent(c) & 0xFFFF);
+        fprintf(stderr, "; record after flags %02x at %d,%d,%d; collide %d front %d back %d taken %d/%d pred_fail %d uninit %d ub %d hang %d - %s\n",
+                t->flags[a], t->X(a), t->Y(a), t->Z(a), t->free_collide - c0, t->f4a_front, t->f4a_back, t->f4c_taken, t->f4d_taken,
+                t->pred_fail, t->uninit, t->ub_events, t->hang, cls);
+    }
+    delete t;
+    char b[200];
+    snprintf(b, sizeof(b), "a lethal hit (0x2C2E5's death branch; on a copy: %s)", cls);
+    f4c_a_stop(b);
+}
+
 /* [U6 orig] 0x2B5A4 + 0x1AFFA (plan 100): the death look and the corpse, decided on the model and made on nuvie's
  * objects. The caller (u6 actor death) has set the dead flag and filters the types that are not translated. */
 bool U6ObjListBridge::actor_dies(Actor *actor, bool dismounted)

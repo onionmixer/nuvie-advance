@@ -1097,7 +1097,8 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 			if max_dmg >= defender.hp then
 				-- [U6 orig] plan 109 §383 (F4c-1 A): 0x2C2E5's death branch runs on the record - a contained object's here
 				-- [U6 orig] (its word's type, 0x2B5A4, the roster's removal, 0x1AFFA): not translated, a typed stop
-				if u6_f4c_a(defender) ~= nil then u6_f4c_a_stop("a lethal hit (0x2C2E5's death branch)"); return 0, false end
+				-- [U6 orig] plan 109 §395 (stage 1): the branch runs on a copy of the model first; the stop names its result
+				if u6_f4c_a(defender) ~= nil then u6_f4c_a_death_trial(defender); return 0, false end
 				u6_attack_forget(defender) -- [U6 orig] 0x2C39C-0x2C3A3: ds:04A7 == the dying actor -> -1, first (plan 109i-42 §194)
 
 				if defender.hp ~= 0 then
