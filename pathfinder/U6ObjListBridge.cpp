@@ -6466,6 +6466,29 @@ bool U6ObjListBridge::f4c_a_info(Actor *a, int *word, int *tflags, bool *boots, 
     return true;
 }
 
+/* [U6 orig] plan 109 §392: a write of the record's word (ds:3548[r]) by the member's number - the sleeping look
+ * (0x2B5A4), a wake (0x2C20F, 0x13705: the saved word ds:8C30[r]). For a member whose record is a contained object
+ * (F4c-1 A) that word is the block object's: the model's word and that object change, the hidden actor does not. */
+int U6ObjListBridge::f4c_a_word_write(Actor *a, int word)
+{
+    if(!shadow || !m || !a)
+        return 0;
+    const int r = a->get_actor_num();
+    if(r < 1 || r >= 0x100 || !f4c_contained.count(r))
+        return 0;
+    if(!f4c_a_valid(r))
+        { stop("free L: a party member's contained record left its container (a write-out, a save aboard, a leave or a switch: not translated)"); return -1; }
+    word &= 0xFFFF;
+    if(!word)
+        { f4c_a_stop("a word write of 0 (the record's contained state ends)"); return -1; }
+    Obj *o = f4c_contained[r];
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST F4c-1 A: record %d word %04x -> %04x (the block object's)\n", r, m->objw[r], word);
+    m->objw[r] = word;
+    o->obj_n = word & 0x3FF; o->frame_n = word >> 10;
+    return 1;
+}
+
 void U6ObjListBridge::f4c_a_stop(const char *what)
 {
     char b[200];

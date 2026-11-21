@@ -704,6 +704,8 @@ std::string U6Actor::u6_name()
 
 void U6Actor::u6_restore_base_obj()
 {
+ // [U6 orig] plan 109 §392: objw[r] = ds:8C30[r] - the block object's word for a member whose record is a contained object
+ if(U6ObjListBridge::get()->f4c_a_word_write(this, u6_saved_word) != 0) return;
  u6_set_type_keep_frame(u6_saved_word & 0x3FF);
  u6_take_frame(u6_saved_word >> 10);
  U6ObjListBridge::get()->actor_word_written(this);
@@ -773,11 +775,14 @@ bool U6Actor::u6_hit(bool show)
  if(!a) return false;
  hit_read(s,a); hit_trace(s,"after-display");
  U6Hit::finish(s);
+ // [U6 orig] plan 109 §392: the wake's word (ds:8C30) goes to the record - the block object's for an F4c-1 A member
+ int aw = s.wrote_word ? bridge->f4c_a_word_write(a, s.word) : 0;
+ if(aw < 0) return false;
  a->u6_set_status_byte(s.status);
  U6Actor *u = static_cast<U6Actor *>(a);
  u->u6_set_move_flags(s.mf);
- if(s.wrote_word) { u->u6_set_type_keep_frame(s.word & 0x3FF); u->u6_take_frame(s.word >> 10); }
- bridge->actor_hit_result(a,s.wrote_word,s.pending);
+ if(s.wrote_word && !aw) { u->u6_set_type_keep_frame(s.word & 0x3FF); u->u6_take_frame(s.word >> 10); }
+ bridge->actor_hit_result(a,s.wrote_word && !aw,s.pending);
  hit_trace(s,"done");
  return true;
 }
@@ -905,13 +910,21 @@ bool U6Actor::u6_sleep()
 {
  Game *g=Game::get_game(); U6ObjListBridge *bridge=U6ObjListBridge::get();
  bool active=bridge->active(); unsigned gen=bridge->generation(); int a=id_n;
+ // [U6 orig] plan 109 §392: 0x2B5A4 reads the record's word - the block object's for an F4c-1 A member (the hidden
+ // actor's type is not looked at): the mounted type's dismount and the dead look are not translated there
+ const bool amode = active && bridge->f4c_contained.count(a) != 0;
+ if(amode)
+ {
+    if((bridge->model().objw[a] & 0x3FF) == 0x1AF) { bridge->f4c_a_stop("a sleep on a record of the mounted type (0x34C80)"); return false; }
+    if(u6_status_byte() & 0x10) { bridge->f4c_a_stop("the dead look (0x2B5A4)"); return false; }
+ }
  // [U6 orig] 21BD9 / 12F88 are real prefixes: a later support refusal does not roll asleep back.
  u6_set_status_byte(u6_status_byte()|4);
  bridge->actor_hit_result(this,false,bridge->effect_pending());
  int dead=u6_status_byte()&0x10;
  bool dismounted=false;
  HitDisplayScope scope(bridge,g->get_map_window());
- if(obj_n==0x1AF)
+ if(obj_n==0x1AF && !amode)
  {
     if(!static_cast<U6UseCode *>(g->get_usecode())->u6_dismount(this)) return false;
     dismounted=true;
@@ -924,12 +937,14 @@ bool U6Actor::u6_sleep()
     uint16 word=active?bridge->model().objw[a]:(current->get_obj_n() | (current->get_frame_n()<<10));
     U6Sleep::Result r=U6Sleep::appearance(word,current->get_u6_saved_word(),dismounted);
     if(r.wrote_saved) current->u6_set_saved_word(r.saved);
-    if(r.wrote_word)
+    int aw = r.wrote_word ? bridge->f4c_a_word_write(current, r.word) : 0;
+    if(aw < 0) return false;
+    if(r.wrote_word && !aw)
     {
        static_cast<U6Actor *>(current)->u6_set_type_keep_frame(r.word&0x3FF);
        static_cast<U6Actor *>(current)->u6_take_frame(r.word>>10);
     }
-    bridge->actor_hit_result(current,r.wrote_word,r.pending);
+    bridge->actor_hit_result(current,r.wrote_word && !aw,r.pending);
     return true;
  }
  if(active) return bridge->actor_sleep_look(current,dismounted,dead);

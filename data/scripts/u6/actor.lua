@@ -457,8 +457,7 @@ function actor_tile_dmg(actor, map_tile)
 				end
 				if swamp_boots == false then
 					if actor.protected == false and (actor_type == nil or actor_type[19] == 0) and not (a_mode and a_poison_imm) and actor.poisoned == false then --19 immune to poison
-						-- (§383: 0x2C20F wakes a sleeper by writing the record's word - the object's here)
-						if a_mode and actor.asleep then u6_f4c_a_stop("a poisoning hazard on a sleeping member (0x2C20F's word write)"); return false end
+						-- (§392: 0x2C20F wakes a sleeper by writing the record's word - the object's here; Actor.u6_hit does)
 						print("`"..Actor.u6_name(actor).." poisoned!\n") -- [U6 orig] 0x12E53, "`%s poisoned!\n": 0x1D15C's name (plan 109i-42 §157)
 						if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 						if not Actor.u6_hit(actor) then return false end -- 0x12CB6 remains a following stage
@@ -508,7 +507,6 @@ function actor_tile_dmg(actor, map_tile)
 			elseif map_tile == 1167 then
 				--sleepfield
 				if actor.protected == false and (actor_type == nil or actor_type[21] == 0) and not (a_mode and a_sleep_imm) and actor.asleep == false then --21 immune to sleep spell
-					if a_mode then u6_f4c_a_stop("a sleep field (0x2B5A4's word write)"); return false end
 					if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 					if Actor.u6_hit(actor, true) == false then return false end
 					if actor_put_to_sleep(actor) == false then return false end
@@ -1078,8 +1076,7 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 			end
 		end
 		--actor logic here
-		-- (§386: 0x2C20F wakes a sleeper by writing the record's word - not translated for such a member)
-		if a_word ~= nil and defender.asleep then u6_f4c_a_stop("a hit on a sleeping member (0x2C20F's word write)"); return 0, false end
+		-- (§392: 0x2C20F wakes a sleeper by writing the record's word - the block object's for such a member; Actor.u6_hit does)
 		if not Actor.u6_hit(defender, no_hit_anim == nil) then return 0, false end
 		if defender_obj_n == 409 then --lord british
 			defender.hp = 0xff
@@ -2519,8 +2516,7 @@ function actor_update_flags(actor)
 		end
 		
 		if actor.asleep == true and actor.wt ~= WT_SLEEP and random(0, 15) == 0 then
-			-- (§385: 0x13705 restores the record's word from ds:8C30 - the object's word for such a member)
-			if a_bits ~= nil then u6_f4c_a_stop("a sleeper's wake (0x13705's word write)"); return false end
+			-- (§392: 0x13705 restores the record's word from ds:8C30 - the block object's word for an F4c-1 A member)
 			actor.asleep = false
 			actor.hit_flag = true
 			Actor.u6_restore_word(actor) -- 0x13705: restore the full raw word, not nuvie's old-frame cache

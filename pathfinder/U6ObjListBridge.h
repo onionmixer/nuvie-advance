@@ -767,6 +767,7 @@ public:
     // among the record's children (0x12DE6's 0x19FA2 / 0x19EF7 loop) and the record's flags byte & 0x40 (0x2B3D7)
     bool f4c_a_info(Actor *a, int *word, int *tflags, bool *boots, bool *cursed);
     void f4c_a_stop(const char *what);
+    int f4c_a_word_write(Actor *a, int word);        // plan 109 §392: 0 not such a record, 1 written, -1 stopped
     Obj *f4c_consumed = NULL;                         // the created object whose record that was (kept for the caller, unbound)
     void f4c_take_actor(Obj *o, int r, int z, int y, int x, int w);
     std::vector<std::vector<uint8> > s3_images;          // plan 109 S7e S3: the block files of a save whose re-read cycles
