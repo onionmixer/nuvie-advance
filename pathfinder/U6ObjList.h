@@ -908,14 +908,15 @@ public:
         {
             const int kind = alloc_kind(obj_free, NULL);
             alloc_log.push_back(-1); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
-            // plan 109 F4c-2a / 2d / F4d: a cut actor record (once) or a cut object record is handed out as the original does
+            // plan 109 F4c-2a / 2d / F4d: a cut actor record or a cut object record is handed out as the original does
             // (below) - a cut object's children keep its number as their parent but stay cut (the new object's walk
             // follows its new next, not them)
-            if(kind == 2 || kind == 3 || (kind == 5 && obj_free < 0x100 && f4c_taken >= 0)) free_collide++;
+            // (plan 109 §407: every cut actor record is handed out as the first was - the original knows no "once")
+            if(kind == 2 || kind == 3) free_collide++;
             if(kind == 4) { free_end++; uninit++; return -1; }
         }
         int i = obj_free, i4 = head_tent(1, y, x);
-        const bool take_actor = free_link >= 0 && i < 0x100 && !dropped.empty() && dropped[i] && f4c_taken < 0;
+        const bool take_actor = free_link >= 0 && i < 0x100 && !dropped.empty() && dropped[i];
         const bool take_cut_obj = free_link >= 0 && i >= 0x100 && !dropped.empty() && dropped[i];
         // [U6 orig] plan 109 F4a-1a: 0x1A867 splices L after i4 (1A867:34-35: nxt[L] = nxt[i4], nxt[i4] = L) while L stays
         // where it was in the main list - i4 before L or L itself closes a cycle (codex), i4 after L cuts the records between
@@ -952,15 +953,22 @@ public:
                 std::vector<int> after; chain(after);
                 std::vector<char> in(N, 0);
                 for(size_t q = 0; q < after.size(); q++) if(after[q] >= 0 && after[q] < N) in[after[q]] = 1;
+                // plan 109 §407: a later take of L - the records an earlier take cut and nothing re-linked are still outside
+                // the main list (0x1A867 changes only next[L] and next[i4]): their marks stay; the counts are recounted
+                std::vector<char> old; old.swap(dropped);
                 dropped.assign(N, 0);
+                if((int)old.size() == N)
+                    for(int r = 0; r < N; r++) if(old[r] && !in[r]) dropped[r] = 1;
+                f4a_first = -1;
                 for(size_t q = 0; q < before.size(); q++)
                     if(before[q] >= 0 && before[q] < N && !in[before[q]])
                     {
                         dropped[before[q]] = 1;
-                        if(before[q] < 0x100) f4a_dropped_actors++; else f4a_dropped_objs++;
                         if(f4a_first < 0) f4a_first = before[q];
                         f4a_last = before[q];
                     }
+                f4a_dropped_actors = f4a_dropped_objs = 0;
+                for(int r = 0; r < N; r++) if(dropped[r]) { if(r < 0x100) f4a_dropped_actors++; else f4a_dropped_objs++; }
             }
         }
         int u2 = (x - bbc8) & 0x3FF, u5 = (y - bbca) & 0x3FF;

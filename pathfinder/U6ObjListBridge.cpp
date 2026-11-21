@@ -2384,8 +2384,9 @@ void U6ObjListBridge::construct_end(Actor *a, unsigned long long token)
         if(!fresh)
             { stop("constructed monster: nuvie reused an existing object as body (0x363E9 always creates one)"); return; }
         used[found] = true;
-        const int fc0 = m->free_collide, fr0 = m->f4a_front, bk0 = m->f4a_back, ct0 = m->f4c_taken;
+        const int fc0 = m->free_collide, fr0 = m->f4a_front, bk0 = m->f4a_back, ct0 = -1;
         m->f4d_taken = -1;
+        m->f4c_taken = -1;                               // (plan 109 §407: per create)
         int r = m->create_on_map(a->get_z(), by, bx, 0, 1, u6_objw(bodies[found]));
         // plan 109 free L: past the junction 0x1A867 hands out L, live or cut records (U6ObjList.h create_on_map: live ones
         // count in free_collide, L / cut ones in the F4a / F4c / F4d marks) - mirror_create_on_map translates those for a
@@ -3405,13 +3406,24 @@ int U6ObjListBridge::u6_objw_actor(Actor *a) { return (a->get_obj_n() & 0x3FF) |
 bool U6ObjListBridge::f4d_old_gone(int r, Obj *o)
 {
     Obj *old = rec_obj[r];
-    if(old && !f4a_parked.count(old))
+    // plan 109 §407: a cut MAP record's object is still on nuvie's map until a cache rebuild parks it (f4a_frame hides it
+    // where the original's walk misses it) - taken by a create it is gone all the same
+    // (not an actor's surrounding object: a cut body part is not translated)
+    const bool old_on_map = old && !f4a_parked.count(old) && old->get_engine_loc() == OBJ_LOC_MAP && !old->is_actor_obj();
+    if(old && !f4a_parked.count(old) && !old_on_map)
         { stop("free L: the create took a cut object record whose object is not held (not translated)"); return false; }
     if(o) bind(r, o);
     else if(old) unbind_obj(old);
     if(old)
     {
         txn_begin(U6OL_CLEANUP);
+        if(old_on_map)
+        {
+            if(old->obj_n == OBJ_U6_EGG) Game::get_game()->get_egg_manager()->remove_egg(old);
+            if(old->status & OBJ_STATUS_TEMPORARY) Game::get_game()->get_obj_manager()->temp_obj_list_remove(old);
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST free L: cut map record %d's object (type %x at %d,%d,%d) is gone with the create\n", r, old->obj_n, old->x, old->y, old->z);
+        }
         std::vector<Obj *> kids;
         for(U6Link *k = old->container ? old->container->start() : NULL; k; k = k->next) kids.push_back((Obj *)k->data);
         for(size_t q = 0; q < kids.size(); q++)
@@ -3432,13 +3444,14 @@ bool U6ObjListBridge::f4d_old_gone(int r, Obj *o)
 void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, int f, int w)
 {
     if(!shadow) return;
-    const int front0 = m->f4a_front, back0 = m->f4a_back, taken0 = m->f4c_taken;
+    const int front0 = m->f4a_front, back0 = m->f4a_back;
     m->f4d_taken = -1;
+    m->f4c_taken = -1;                                   // plan 109 §407: per create (the same record can be taken again after a re-cut)
     int r = m->create_on_map(z, y, x, q, f, w);
     if(r < 0) { stop("model: no free record"); return; }
     if(m->free_collide)
         { stop("model: a creation took a live record (the free chain runs through record 0 since the switch's free L: not translated)"); return; }
-    if(m->f4c_taken != taken0)
+    if(m->f4c_taken == r)
     {
         f4c_take_actor(o, r, z, y, x, w);
         return;
@@ -4917,6 +4930,7 @@ const char *U6ObjListBridge::f4c_a_death_class(Actor *actor, bool *defined)
     cb.calls = 0;
     U6Death::State s;
     s.m = t; s.z = t->level; s.hp = hp; s.wt = wt; s.move_flags = mf; s.base_obj = bo; s.dcb = &cb;
+    t->f4c_taken = -1;                                   // (plan 109 §407: per run)
     const int c0 = t->free_collide, fa = t->f4a_front, fb = t->f4a_back, ft = t->f4c_taken, fd = t->f4d_taken;
     const int w0 = t->objw[a], fl0 = t->flags[a], par0 = t->parent(a);
     const size_t al0 = t->alloc_log.size();
