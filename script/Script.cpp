@@ -249,6 +249,8 @@ static int nscript_u6_test_save(lua_State *L);
 static int nscript_u6_f4c_a(lua_State *L);
 static int nscript_u6_f4c_a_rec(lua_State *L);
 static int nscript_u6_f4c_a_stop(lua_State *L);
+static int nscript_u6_f4c_a_flags(lua_State *L);
+static int nscript_u6_f4c_a_flags_clear(lua_State *L);
 static int nscript_u6_test_load(lua_State *L);
 static int nscript_u6_load_keeps_party(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
@@ -818,6 +820,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_f4c_a_stop");
    lua_pushcfunction(L, nscript_u6_f4c_a_rec);
    lua_setglobal(L, "u6_f4c_a_rec");
+
+   lua_pushcfunction(L, nscript_u6_f4c_a_flags);
+   lua_setglobal(L, "u6_f4c_a_flags");
+
+   lua_pushcfunction(L, nscript_u6_f4c_a_flags_clear);
+   lua_setglobal(L, "u6_f4c_a_flags_clear");
 
    lua_pushcfunction(L, nscript_u6_sched_live);
    lua_setglobal(L, "u6_sched_live");
@@ -3582,6 +3590,29 @@ static int nscript_u6_f4c_a_rec(lua_State *L)
 	return 2;
 }
 
+/* [U6 orig] plan 109 §393: the flags byte ds:A0AB[r] of a member whose record is a contained object (F4c-1 A) - its bits
+ * 0x02 (invisible), 0x40 (cursed), 0x04 (charmed) as three booleans; nothing for any other actor */
+static int nscript_u6_f4c_a_flags(lua_State *L)
+{
+	uint16 *n = (uint16 *)luaL_checkudata(L, 1, "nuvie.Actor");
+	Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)*n);
+	int f = U6ObjListBridge::get()->f4c_a_flags(a);
+	if(f < 0)
+		return 0;
+	lua_pushboolean(L, (f & 0x02) != 0);
+	lua_pushboolean(L, (f & 0x40) != 0);
+	lua_pushboolean(L, (f & 0x04) != 0);
+	return 3;
+}
+
+static int nscript_u6_f4c_a_flags_clear(lua_State *L)
+{
+	uint16 *n = (uint16 *)luaL_checkudata(L, 1, "nuvie.Actor");
+	Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)*n);
+	lua_pushboolean(L, U6ObjListBridge::get()->f4c_a_flags_write(a, luaL_checkinteger(L, 2), 0));
+	return 1;
+}
+
 static int nscript_u6_f4c_a_stop(lua_State *L)
 {
 	U6ObjListBridge::get()->f4c_a_stop(luaL_checkstring(L, 1));
@@ -5016,6 +5047,13 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(!br->active()) { lua_pushboolean(L,0); return 1; }
         g->get_egg_manager()->spawn_eggs((uint16)x,(uint16)y,(uint8)br->model().level,false);
         lua_pushboolean(L,1); return 1; }
+    else if(!strcmp(op,"f4c-flag")) { // plan 109 §393 (test only): set bits (0x02 / 0x04 / 0x40) in an F4c-1 A record's flags byte;
+        // returns the byte and the block object's status after
+        int r=luaL_checkinteger(L,2), v=luaL_checkinteger(L,3); U6ObjListBridge *br=U6ObjListBridge::get();
+        Actor *ar = r >= 1 && r < 0x100 ? g->get_actor_manager()->get_actor((uint8)r) : NULL;
+        if(!br->active() || !ar || br->f4c_a_flags(ar) < 0) { lua_pushboolean(L,0); return 1; }
+        if(v) br->f4c_a_flags_write(ar, 0, v);
+        lua_pushinteger(L, br->model().flags[r]); lua_pushinteger(L, br->f4c_contained[r]->status); return 2; }
     else if(!strcmp(op,"f4c-b3")) { // plan 109 §383 (test only): the byte 3 of a contained member record (F4c-1 A) in the
         // model - the residue a write-out left there (0x1BA62's [bp-4]); only for such a record
         int r=luaL_checkinteger(L,2), v=luaL_checkinteger(L,3); U6ObjListBridge *br=U6ObjListBridge::get();

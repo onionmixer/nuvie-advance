@@ -6489,6 +6489,34 @@ int U6ObjListBridge::f4c_a_word_write(Actor *a, int word)
     return 1;
 }
 
+/* [U6 orig] plan 109 §393: ds:A0AB[r] of a member whose record is a contained object (F4c-1 A) is the block object's
+ * flags byte - the status timers (13305:141-192), 0x2B448 / 0x2B3D7's curse test and 0x2B04E read and clear its bits
+ * 0x02 / 0x04 / 0x40; the hidden actor's own bits are not the original's */
+int U6ObjListBridge::f4c_a_flags(Actor *a)
+{
+    if(!shadow || !m || !a)
+        return -1;
+    const int r = a->get_actor_num();
+    if(r < 1 || r >= 0x100 || !f4c_contained.count(r))
+        return -1;
+    if(!f4c_a_valid(r))
+        { stop("free L: a party member's contained record left its container (a write-out, a save aboard, a leave or a switch: not translated)"); return -1; }
+    return m->flags[r];
+}
+
+bool U6ObjListBridge::f4c_a_flags_write(Actor *a, int clear, int set)
+{
+    if(f4c_a_flags(a) < 0 || ((clear | set) & ~0x46))
+        return false;
+    const int r = a->get_actor_num();
+    Obj *o = f4c_contained[r];
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST F4c-1 A: record %d flags %02x clear %02x set %02x (the block object's)\n", r, m->flags[r], clear, set);
+    m->flags[r] = (uint8)((m->flags[r] & ~clear) | set);
+    o->status = (uint8)((o->status & ~clear) | set);
+    return true;
+}
+
 void U6ObjListBridge::f4c_a_stop(const char *what)
 {
     char b[200];
@@ -13320,6 +13348,8 @@ bool U6ObjListBridge::effect_render(bool full)
         if(o && o->get_obj_n() && trial->objw[a] && !u6ol_dead_proxy(*trial,a,o))
         {
             trial->astat[a]=o->u6_status_byte();
+            // (plan 109 §393: an F4c-1 A record's flags byte is the block object's, not the hidden member's)
+            if(!f4c_contained.count(a))
             trial->flags[a]=(trial->flags[a]&0x18)|(o->u6_obj_flags_byte()&~0x18);
         }
     }

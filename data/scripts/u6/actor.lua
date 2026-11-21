@@ -2472,18 +2472,57 @@ end
 function actor_update_flags(actor)
 
 	local random = math.random
-	-- [U6 orig] plan 109 §385 (F4c-1 A): the invisibility / curse / charm timers read the record's flags byte - the
-	-- [U6 orig] object's for such a member; with none of those bits on either side nothing is rolled
-	local a_bits = u6_f4c_a_rec(actor)
-	if a_bits ~= nil and actor.alive and (a_bits or actor.visible == false or actor.cursed or actor.charmed) then
-		u6_f4c_a_stop("a status timer (13305:141-192, the record's flags byte)"); return false
+	-- [U6 orig] plan 109 §393 (F4c-1 A): the invisibility / curse / charm timers (13305:141-192), 0x2B448 / 0x2B3D7's curse
+	-- [U6 orig] test and 0x2B04E read and clear the record's flags byte ds:A0AB[r] - the block object's for a member whose
+	-- [U6 orig] record a block read made a contained object: its bits 0x02 / 0x40 / 0x04; the hidden actor's own
+	-- [U6 orig] visible / cursed / charmed are not the original's and are neither read nor written here
+	local a_inv, a_cur, a_chm = u6_f4c_a_flags(actor)
+	local a_mode = a_inv ~= nil
+	local function a_cursed() local _, c = u6_f4c_a_flags(actor); return c == true end
+	local function int_adj()
+		if not a_mode then return actor_int_adj(actor) end
+		local i = actor.int
+		if a_cursed() then i = i - 3 end
+		if i < 1 then i = 1 end
+		return i
 	end
-		
+	local function str_adj()
+		if not a_mode then return actor_str_adj(actor) end
+		local s = actor.str
+		if not a_cursed() then return s end
+		if s <= 3 then return 1 end
+		return s - 3
+	end
+
+	if a_mode and actor.alive then
+		-- (the ring flag local_a: the equipment walk has stopped before for a record with such a child, §385)
+		if a_inv and random(0, 0x3f) == 0 then
+			if int_adj() <= random(1, 0x1e) then u6_f4c_a_flags_clear(actor, 0x02) end
+		end
+		if actor.protected == true and random(0, 0x3f) == 0 then
+			if int_adj() <= random(1, 0x1e) then actor.protected = false end
+		end
+		if a_cursed() and random(0, 15) == 0 then
+			if int_adj() >= random(1, 0x1e) then u6_f4c_a_flags_clear(actor, 0x40) end
+		end
+		if a_chm and random(0, 7) == 0 then
+			if int_adj() >= random(1, 0x1e) then
+				-- [U6 orig] 0x2B04E: flags[r] &= 0xFB (the object's byte); the alignment bits and the worktype are the member's
+				u6_f4c_a_flags_clear(actor, 0x04)
+				actor.align = actor.old_align
+				actor_u6_reassert_party_state(actor)
+			end
+		end
+		if actor.paralyzed == true and random(0, 3) == 0 then
+			if str_adj() >= random(1, 0x1e) then actor.paralyzed = false end
+		end
+	end
+
 	if actor.alive then
 		-- [U6 orig] status timer 0x13305:83/141: the invisibility wear-off is skipped while a party member's
 		-- [U6 orig] readied invisibility ring (0x102) survives its own 1/1001 vanish roll (local_a); nuvie tests
 		-- [U6 orig] the two ring slots directly, which is equivalent for normally equipped rings (plan 12 G6).
-		if actor.visible == false and random(0, 0x3f) == 0
+		if not a_mode and actor.visible == false and random(0, 0x3f) == 0
 		   and Actor.inv_get_readied_obj_n(actor, 5) ~= 0x102 --invisibility rings
 		   and Actor.inv_get_readied_obj_n(actor, 6) ~= 0x102 then
 			if actor_int_adj(actor) <= random(1, 0x1e) then
@@ -2491,25 +2530,25 @@ function actor_update_flags(actor)
 			end
 		end
 		
-		if actor.protected == true and random(0, 0x3f) == 0 then
+		if not a_mode and actor.protected == true and random(0, 0x3f) == 0 then
 			if actor_int_adj(actor) <= random(1, 0x1e) then
 				actor.protected = false
 			end
 		end
 		
-		if actor.cursed == true and random(0, 15) == 0 then
+		if not a_mode and actor.cursed == true and random(0, 15) == 0 then
 			if actor_int_adj(actor) >= random(1, 0x1e) then
 				actor.cursed = false
 			end
 		end
 		
-		if actor.charmed == true and random(0, 7) == 0 then
+		if not a_mode and actor.charmed == true and random(0, 7) == 0 then
 			if actor_int_adj(actor) >= random(1, 0x1e) then
 				actor_remove_charm(actor)
 			end
 		end
 		
-		if actor.paralyzed == true and random(0, 3) == 0 then
+		if not a_mode and actor.paralyzed == true and random(0, 3) == 0 then
 			if actor_str_adj(actor) >= random(1, 0x1e) then
 				actor.paralyzed = false -- [U6 orig] 0x1369E: no hand-over (0x2A8DA; plan 109i-41a-1b-2)
 			end
