@@ -1069,6 +1069,10 @@ void U6ObjListBridge::bind_events()
                     if(getenv("U6_OBJLIST_TRACE"))
                         fprintf(stderr, "U6OBJLIST free L: block %d written out with the member record %d (its object back in the block's list, ordinal %d)\n", ev.blk, r, (int)k);
                 }
+                // [U6 orig] plan 109 §400 (representation C): 0x1BD48 writes the corpse record of a contained member record
+                // with the map record before it, 0x1BA62 looks its parent's ordinal up backwards - not translated
+                if(f4c_corpse.count(r))
+                    stop("free L: the block with the corpse record of a contained member record is written out (0x1BD48 / 0x1BA62's parent ordinal: not translated)");
                 // plan 109 S7e 3e: a parked object written out waits (record -1) until its block is read again ('L')
                 for(size_t q = 0; o && q < fn_parked.size(); q++)
                     if(fn_parked[q].first == o) fn_parked[q].second = -1;
@@ -1090,6 +1094,8 @@ void U6ObjListBridge::bind_events()
         else if(ev.kind == 'D')
         {
             int r = ev.recs[0];
+            if(f4c_corpse.count(r))                      // plan 109 §400
+                stop("free L: the corpse record of a contained member record is deleted (not translated)");
             if(r >= 0 && r < 0x100) model_del_actors.push_back(r);
             int t = ev.recs.size() > 1 ? ev.recs[1] : 0;
             bool body = r >= 0x100 && (t == 0x19B || t == 0x1A9 || t == 0x19D || t > 0x1A9);   // large-body parts
@@ -5972,6 +5978,10 @@ bool U6ObjListBridge::resurrect_party()
         return false;
     if(cmd_on)
         { stop("resurrection: inside another command"); return false; }
+    // plan 109 §400 (representation C): the corpse of a member whose record was a contained object is a record with the
+    // contained bit in a map run - what 0x22B02's walk makes of it is not translated
+    if(!f4c_corpse.empty())
+        { stop("free L: the party's resurrection with the corpse record of a contained member record (not translated)"); return false; }
     Game *game = Game::get_game();
     ActorManager *am = game->get_actor_manager();
     Party *party = game->get_party();
