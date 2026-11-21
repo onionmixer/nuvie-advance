@@ -5103,6 +5103,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         int w=luaL_checkinteger(L,2); U6ObjListBridge *br=U6ObjListBridge::get();
         if(!br->active()) { lua_pushboolean(L,0); return 1; }
         U6ObjListBridge::f4e_ds_image(br->model(), br->f4e_ds, br->f4e_ds_known);
+        U6ObjListBridge::f4e_win_image(br->model(), br->f4e_win, br->f4e_win_known); // plan 109 §436 (the live model's window as it stands)
         if(lua_gettop(L) >= 3 && lua_toboolean(L,3)) { // plan 109 §428: fill the OBJLIST-copied bytes from a pattern (1: low byte of the offset, 2: its high byte)
             const int pk = lua_tointeger(L,3);
             std::vector<unsigned char> pat(0x1C73); for(size_t i = 0; i < pat.size(); i++) pat[i] = (unsigned char)(pk == 2 ? (i >> 8) : (i & 0xFF));

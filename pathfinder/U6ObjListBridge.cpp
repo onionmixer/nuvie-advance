@@ -6606,6 +6606,7 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
                 }
                 f4e_w = t->m1_objw & 0xFFFF;
                 f4e_ds_image(*t, f4e_ds, f4e_ds_known);  // plan 109 §427
+                f4e_win_image(*t, f4e_win, f4e_win_known);  // plan 109 §436
                 f4e_ready = true;
             }
         }
@@ -7103,6 +7104,17 @@ static const struct { long lin; int off, len; bool worktype; } f4e_heap_blk[] = 
 // every allocation (0x10D47-0x10D86), so the rest of it is 0
 enum { F4E_HEAP_BEGIN = 0x53EE0, F4E_HEAP_END = 0x55398, F4E_SCHED_LEN = 3000 };
 
+// plan 109 §436: [U6 orig] the heap segment 4C5E:0000 (ds:9E39, reference environment) is the model's window: the back
+// buffer, SCHEDULE (0x7900), the per-actor arrays (0x84B8), the map cache (0x8DB8), the shared buffer (0x93B8), the
+// driver's tile memory (0xBBC0) - and the write-out / re-read's records and tables over it (0x1BA62 / 0x1C098)
+enum { F4E_WIN_BEGIN = 0x4C5E0, F4E_WIN_END = 0x5C5E0 };
+
+void U6ObjListBridge::f4e_win_image(const U6ObjList::Mem &x, std::vector<uint8> &img, std::vector<uint8> &known)
+{
+    img.assign(0x10000, 0); known.assign(0x10000, 0);
+    for(int o = 0; o < 0x10000; o++) { img[o] = x.wbyte(o); known[o] = x.win_known[o]; }
+}
+
 void U6ObjListBridge::f4e_heap_from_objlist(const unsigned char *raw, size_t n, const unsigned char *worktype)
 {
     f4e_heap.assign(F4E_HEAP_END - F4E_HEAP_BEGIN, 0); f4e_heap_ok = false;
@@ -7174,6 +7186,26 @@ bool U6ObjListBridge::f4e_worktype_bytes(uint8 *out, std::string &why)
     {
         if(f4e_heap_ok && f4e_heap.size() == (size_t)(F4E_HEAP_END - F4E_HEAP_BEGIN)) memcpy(out, &f4e_heap[lin - F4E_HEAP_BEGIN], 0x100);
         else { memset(out, 0, 0x100); f4e_wt_late = true; }
+        return true;
+    }
+    // plan 109 §436: elsewhere in the heap segment of the window - the trial's window bytes, all of them known
+    if(lin >= F4E_WIN_BEGIN && lin + 0x100 <= F4E_WIN_END)
+    {
+        if(lin < F4E_HEAP_END && F4E_HEAP_BEGIN < lin + 0x100)
+        {
+            snprintf(b, sizeof(b), "the overwritten worktype pointer %04X:0008 crosses into the heap blocks at %05X (not translated)", f4e_w & 0xFFFF, (unsigned)F4E_HEAP_BEGIN);
+            why = b; return false;
+        }
+        const long o = lin - F4E_WIN_BEGIN;
+        int unknown = 0;
+        if(f4e_win.size() != 0x10000 || f4e_win_known.size() != 0x10000) unknown = 0x100;
+        else for(int k = 0; k < 0x100; k++) if(!f4e_win_known[o + k]) unknown++;
+        if(unknown)
+        {
+            snprintf(b, sizeof(b), "the overwritten worktype pointer %04X:0008 points into the window segment at %04lX with %d bytes the model does not know (not translated)", f4e_w & 0xFFFF, o, unknown);
+            why = b; return false;
+        }
+        memcpy(out, &f4e_win[o], 0x100);
         return true;
     }
     // plan 109 §427: inside the program's data segment - the object list's own tables as the trial's model holds them after

@@ -744,6 +744,9 @@ public:
     // plan 109 §433: the heap blocks 0x14EDF writes through its far pointers (reference environment 0x54A98..0x55398),
     // filled from this save's OBJLIST (the worktype block from nuvie's bytes before the F4e overlay)
     std::vector<uint8> f4e_heap; bool f4e_heap_ok = false;
+    // plan 109 §436: the trial's window (the heap segment 4C5E:0000 of the reference environment) after its re-read
+    std::vector<uint8> f4e_win, f4e_win_known;
+    static void f4e_win_image(const U6ObjList::Mem &x, std::vector<uint8> &img, std::vector<uint8> &known);
     void f4e_heap_from_objlist(const unsigned char *raw, size_t n, const unsigned char *worktype);
     bool f4e_worktype_bytes(uint8 *out, std::string &why);   // the 0x100 bytes 0x14EDF writes through that pointer
     void f4e_done_stop();
