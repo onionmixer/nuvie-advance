@@ -7052,6 +7052,13 @@ bool U6ObjListBridge::f4c_a_flags_write(Actor *a, int clear, int set)
  * positions ds:6828[3N], words ds:3548[2N], quantities ds:4EE4[2N], next ds:BDDA[2N] (N = 0xC00), the actors' status
  * ds:9FAB[0x100]; and the cells "record -1" wrote (ds:BDD8, 6825..6827, 3546, 4EE2; ds:A0AA is status[255]). Only these
  * are known here - the other variables of the segment are not the model's. */
+// plan 109 §428: [U6 orig] 0x14EDF's ds blocks after the five object-list tables: ds offset, OBJLIST offset, length
+// (14EDF.c:30-49, offsets summed in Python; the far-pointer blocks are other segments)
+static const struct { int ds, off, len; } f4e_objlist_ds[] = {
+    { 0x8C4A, 0x0900, 0x100 }, { 0x3316, 0x0A00, 0x100 }, { 0x3433, 0x0B00, 0x100 }, { 0x9BF5, 0x0C00, 0x200 },
+    { 0x66E4, 0x0E00, 0x100 }, { 0x3236, 0x0F00, 0x0E0 }, { 0x3533, 0x0FE0, 0x010 }, { 0x8E50, 0x0FF0, 0x001 },
+    { 0x9AF5, 0x13F1, 0x100 }, { 0x8D4A, 0x14F1, 0x100 }, { 0xB2EB, 0x17F1, 0x100 }, { 0x2C4A, 0x1BF1, 0x082 } };
+
 void U6ObjListBridge::f4e_ds_image(const U6ObjList::Mem &x, std::vector<uint8> &img, std::vector<uint8> &known)
 {
     img.assign(0x10000, 0); known.assign(0x10000, 0);
@@ -7073,10 +7080,31 @@ void U6ObjListBridge::f4e_ds_image(const U6ObjList::Mem &x, std::vector<uint8> &
         F4E_SET(0x4EE2, x.m1_qty & 0xFF); F4E_SET(0x4EE3, (x.m1_qty >> 8) & 0xFF);
     }
     #undef F4E_SET
+    // plan 109 §427 / codex: the far pointer's offset word ds:3544 - set once by the start's allocation (0x11DF4, 0x10CF4),
+    // record -1 writes only 3546 (0x1C15F); 0x0008 in the reference environment (three dumps)
+    img[0x3544] = 0x08; img[0x3545] = 0x00; known[0x3544] = known[0x3545] = 1;
+    // plan 109 §428: [U6 orig] 0x14EDF (14EDF.c:30-49) writes these ds blocks straight into OBJLIST; ds does not change
+    // during the writes (the timer handlers write ds:2FCA / 305A, the driver its own segment; the error handler 2FCC /
+    // 0332 / 0334 - none of them in a block), so their bytes are this save's OBJLIST bytes - known = 2 until filled
+    for(size_t b = 0; b < sizeof(f4e_objlist_ds) / sizeof(f4e_objlist_ds[0]); b++)
+        for(int k = 0; k < f4e_objlist_ds[b].len; k++)
+            if(!known[f4e_objlist_ds[b].ds + k]) known[f4e_objlist_ds[b].ds + k] = 2;
+}
+
+void U6ObjListBridge::f4e_ds_from_objlist(const unsigned char *raw, size_t n)
+{
+    if(f4e_ds.size() != 0x10000 || f4e_ds_known.size() != 0x10000) return;
+    for(size_t b = 0; b < sizeof(f4e_objlist_ds) / sizeof(f4e_objlist_ds[0]); b++)
+        for(int k = 0; k < f4e_objlist_ds[b].len; k++)
+        {
+            const int d = f4e_objlist_ds[b].ds + k; const size_t o = (size_t)f4e_objlist_ds[b].off + k;
+            if(f4e_ds_known[d] == 2 && o < n) { f4e_ds[d] = raw[o]; f4e_ds_known[d] = 1; }
+        }
 }
 
 bool U6ObjListBridge::f4e_worktype_bytes(uint8 *out, std::string &why)
 {
+    f4e_wt_late = false;
     enum { REF_L = 0x0824, PTR_OFF = 8, CODE_BEGIN = 0, CODE_END = 0x2D850 };
     char b[240];
     const long lin = (long)(f4e_w & 0xFFFF) * 16 + PTR_OFF, io = lin - (long)REF_L * 16;
@@ -7098,9 +7126,9 @@ bool U6ObjListBridge::f4e_worktype_bytes(uint8 *out, std::string &why)
         const long ds0 = ((long)REF_L + 0x2D85) * 16, d = lin - ds0;
         if(d >= 0 && d + 0x100 <= 0x10000 && f4e_ds.size() == 0x10000 && f4e_ds_known.size() == 0x10000)
         {
-            bool all = true;
-            for(int k = 0; k < 0x100 && all; k++) all = f4e_ds_known[d + k] != 0;
-            if(all) { memcpy(out, &f4e_ds[d], 0x100); return true; }
+            bool all = true, late = false;
+            for(int k = 0; k < 0x100 && all; k++) { all = f4e_ds_known[d + k] != 0; late = late || f4e_ds_known[d + k] == 2; }
+            if(all) { memcpy(out, &f4e_ds[d], 0x100); f4e_wt_late = late; return true; }
             char db[200];
             snprintf(db, sizeof(db), "the overwritten worktype pointer %04X:0008 points into the data segment at %04lX, outside the object list's tables (other variables of that moment: not translated)", f4e_w & 0xFFFF, d);
             why = db; return false;

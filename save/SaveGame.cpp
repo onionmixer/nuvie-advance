@@ -806,8 +806,12 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     // 0x000-0x8FF from the trial's model (the re-read overwrote live ones), the worktype bytes 0x11F1-0x12F0 from the
     // overwritten pointer; the rest as any save. Then the typed stop: the play after it is not translated
     U6ObjListBridge *eb = U6ObjListBridge::get();
+    const int w_first = eb->f4e_w & 0xFFFF;
     eb->save_probe_run();                                // (the images of this moment)
-    if(!eb->f4e_ready || eb->f4e_area.size() != 0x900)
+    // (plan 109 §428 / codex: the bytes come from this second trial - the same pointer, then computed again)
+    if(eb->f4e_ready && (eb->f4e_w & 0xFFFF) == w_first)
+      { std::string why2; if(!eb->f4e_worktype_bytes(f4e_wt, why2)) eb->f4e_ready = false; }
+    if(!eb->f4e_ready || eb->f4e_area.size() != 0x900 || (eb->f4e_w & 0xFFFF) != w_first)
       {
        savefile->close(); delete savefile;
        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST save refused: the F4e trial changed between its two runs\n");
@@ -829,6 +833,20 @@ bool SaveGame::save(const char *filename, std::string *save_description)
          { sint8 k = player->u6_selected_slot(); raw[0x1BFB] = k >= 0 ? k : 0; }
        for(int i = 0; i < 4; i++)
          raw[0x1C6D + i] = eb->moon[i];
+       if(eb->f4e_wt_late)
+         {
+          // plan 109 §428: the pointer reaches data-segment variables 0x14EDF copies into OBJLIST - their bytes from this
+          // OBJLIST (after the fixups above; the worktype block 0x11F1 is not one of them)
+          eb->f4e_ds_from_objlist(raw, objlist.get_size());
+          std::string why3;
+          if(!eb->f4e_worktype_bytes(f4e_wt, why3) || eb->f4e_wt_late)
+            {
+             savefile->close(); delete savefile;
+             if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST save refused: the F4e bytes from OBJLIST were not filled (%s)\n", why3.c_str());
+             return false;
+            }
+          memcpy(raw + 0x11F1, f4e_wt, 0x100);
+         }
       }
     savefile->writeBuf(objlist.get_raw_data(), objlist.get_size());
     savefile->close();

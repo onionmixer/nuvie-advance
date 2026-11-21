@@ -4764,16 +4764,24 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"use-at")) { // plan 109i-42 §213: Use with the map square x, y, z picked (the cursor on it, B6A3/B6A5, Event::select_target - a direction in U6) -> the mode after
         Event *e=g->get_event(); int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), z=luaL_checkinteger(L,4);
         if(e->get_mode()!=MOVE_MODE) return luaL_error(L,"use-at needs MOVE_MODE");
-        e->newAction(USE_MODE);
+        if(getenv("U6_SCROLL_TRACE")) fprintf(stderr, "U6SCROLL-MARK use-at begin %d,%d,%d paused %d\n", x, y, z, (int)g->user_paused()); // plan 109 §428 (test only)
+        const bool na = e->newAction(USE_MODE);
+        if(getenv("U6_SCROLL_TRACE")) fprintf(stderr, "U6SCROLL-MARK use-at newAction %d mode %d\n", (int)na, (int)e->get_mode());
         if(e->get_mode()==INPUT_MODE) { MapWindow *mw=g->get_map_window(); MapCoord c=mw->get_cursorCoord(); mw->moveCursorRelative((sint16)(x-c.x),(sint16)(y-c.y));
-            e->u6_note_cursor_square((uint16)x,(uint16)y,(uint8)z); e->select_target((uint16)x,(uint16)y,(uint8)z); }
+            e->u6_note_cursor_square((uint16)x,(uint16)y,(uint8)z);
+            const bool st = e->select_target((uint16)x,(uint16)y,(uint8)z);
+            if(getenv("U6_SCROLL_TRACE")) { MapCoord c2=g->get_map_window()->get_cursorCoord(); fprintf(stderr, "U6SCROLL-MARK select_target %d mode %d cursor %d,%d\n", (int)st, (int)e->get_mode(), c2.x, c2.y); } }
         lua_pushinteger(L,(int)e->get_mode()); return 1; }
     else if(!strcmp(op,"look-at")) { // plan 109i-42 §212: Look with the map square x, y, z picked (B6A3/B6A5 = its top-left pixel, Event::select_target) -> the mode after
         Event *e=g->get_event(); int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), z=luaL_checkinteger(L,4);
         if(e->get_mode()!=MOVE_MODE) return luaL_error(L,"look-at needs MOVE_MODE");
-        e->newAction(LOOK_MODE);
+        if(getenv("U6_SCROLL_TRACE")) fprintf(stderr, "U6SCROLL-MARK look-at begin %d,%d,%d paused %d\n", x, y, z, (int)g->user_paused()); // plan 109 §428 (test only)
+        const bool na = e->newAction(LOOK_MODE);
+        if(getenv("U6_SCROLL_TRACE")) fprintf(stderr, "U6SCROLL-MARK look-at newAction %d mode %d\n", (int)na, (int)e->get_mode());
         if(e->get_mode()==INPUT_MODE) { MapWindow *mw=g->get_map_window(); MapCoord c=mw->get_cursorCoord(); mw->moveCursorRelative((sint16)(x-c.x),(sint16)(y-c.y)); // the cursor on the square, as the keys move it
-            e->u6_note_cursor_square((uint16)x,(uint16)y,(uint8)z); e->select_target((uint16)x,(uint16)y,(uint8)z); }
+            e->u6_note_cursor_square((uint16)x,(uint16)y,(uint8)z);
+            const bool st = e->select_target((uint16)x,(uint16)y,(uint8)z);
+            if(getenv("U6_SCROLL_TRACE")) { MapCoord c2=g->get_map_window()->get_cursorCoord(); fprintf(stderr, "U6SCROLL-MARK select_target %d mode %d cursor %d,%d\n", (int)st, (int)e->get_mode(), c2.x, c2.y); } }
         lua_pushinteger(L,(int)e->get_mode()); return 1; }
     else if(!strcmp(op,"cursor-square")) { g->get_event()->u6_note_cursor_square((uint16)luaL_checkinteger(L,2),(uint16)luaL_checkinteger(L,3),(uint8)luaL_checkinteger(L,4)); return 0; } // plan 109i-42 §211: B6A3/B6A5 as a keyboard target on that square (Event::u6_note_cursor_square)
     else if(!strcmp(op,"use-actor")) { // plan 109i-42 §211: the Use command with the actor's square picked (Event::select_actor -> use(MapCoord)) -> the mode after
@@ -5063,9 +5071,14 @@ static int nscript_u6_selftest_effects(lua_State *L)
         int w=luaL_checkinteger(L,2); U6ObjListBridge *br=U6ObjListBridge::get();
         if(!br->active()) { lua_pushboolean(L,0); return 1; }
         U6ObjListBridge::f4e_ds_image(br->model(), br->f4e_ds, br->f4e_ds_known);
+        if(lua_gettop(L) >= 3 && lua_toboolean(L,3)) { // plan 109 §428: fill the OBJLIST-copied bytes from a pattern (1: low byte of the offset, 2: its high byte)
+            const int pk = lua_tointeger(L,3);
+            std::vector<unsigned char> pat(0x1C73); for(size_t i = 0; i < pat.size(); i++) pat[i] = (unsigned char)(pk == 2 ? (i >> 8) : (i & 0xFF));
+            br->f4e_ds_from_objlist(&pat[0], pat.size()); }
         br->f4e_w = w & 0xFFFF;
         uint8 ob[0x100]; std::string why;
         if(!br->f4e_worktype_bytes(ob, why)) { lua_pushboolean(L,0); lua_pushstring(L, why.c_str()); return 2; }
+        if(br->f4e_wt_late) { lua_pushboolean(L,0); lua_pushstring(L, "late: bytes from OBJLIST not filled"); return 2; }
         std::string hx; char e[4];
         for(int k = 0; k < 0x100; k++) { snprintf(e, sizeof(e), "%02x", ob[k]); hx += e; }
         lua_pushstring(L, hx.c_str()); return 1; }

@@ -409,6 +409,8 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
 
  if(s.empty())
    return;
+ if(getenv("U6_SCROLL_TRACE"))   // plan 109 §428 (test only): the scroll's text in the native log
+   fprintf(stderr, "U6SCROLL %s\n", s.c_str());
 
  if(f == NULL)
    f = font;

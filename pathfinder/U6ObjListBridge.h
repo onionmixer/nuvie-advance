@@ -737,6 +737,10 @@ public:
     // plan 109 §427: the data segment's object-list tables as the model holds them (ds offset -> byte, with a known mask)
     std::vector<uint8> f4e_ds, f4e_ds_known;
     static void f4e_ds_image(const U6ObjList::Mem &x, std::vector<uint8> &img, std::vector<uint8> &known);
+    // plan 109 §428: the data-segment bytes 0x14EDF copies straight into OBJLIST (known = 2 until filled from this save's
+    // OBJLIST); f4e_wt_late = the last f4e_worktype_bytes used such bytes
+    bool f4e_wt_late = false;
+    void f4e_ds_from_objlist(const unsigned char *raw, size_t n);
     bool f4e_worktype_bytes(uint8 *out, std::string &why);   // the 0x100 bytes 0x14EDF writes through that pointer
     void f4e_done_stop();
     bool save_probe_f4e = false;                               // plan 109 §406: the free chain's end beyond what the trial follows
