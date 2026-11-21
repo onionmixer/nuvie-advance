@@ -5006,6 +5006,11 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(br->f4c_contained.count(r) && br->f4c_contained[r])   // plan 109 §384: the block's object (representation A)
             snprintf(e+strlen(e),sizeof(e)-strlen(e)," cobj %x:%d", br->f4c_contained[r]->obj_n, br->f4c_contained[r]->frame_n);
         lua_pushstring(L,e); return 1; }
+    else if(!strcmp(op,"body-attach")) { // plan 109 §391 (test only): an on-map object into actor k's body list
+        int k=luaL_checkinteger(L,2); Obj *o=nscript_get_obj_from_args(L,3);
+        Actor *ak = k >= 1 && k < 0x100 ? g->get_actor_manager()->get_actor((uint8)k) : NULL;
+        if(!ak || !o || !o->is_on_map()) { lua_pushboolean(L,0); return 1; }
+        ak->add_surrounding_obj(o); lua_pushboolean(L,1); return 1; }
     else if(!strcmp(op,"egg-scan")) { // plan 109 §389 (test only): the egg selection 0x36D4E at x, y on the current level
         int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3); U6ObjListBridge *br=U6ObjListBridge::get();
         if(!br->active()) { lua_pushboolean(L,0); return 1; }

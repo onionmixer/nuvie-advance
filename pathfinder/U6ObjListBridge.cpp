@@ -2619,7 +2619,10 @@ void U6ObjListBridge::actor_moved(Actor *a, bool door_step, bool player_commit)
     // [U6 orig] plan 109i-42 §223: the ship record 0's hulls are 0x1A62D's geometric picks from its old square
     const bool ship = id == 0 && (m->objw[0] & 0x3FF) == 0x19C && a->get_obj_n() == OBJ_U6_SHIP && !m->reloc_log;
     std::vector<int> slog;
-    if(ship || (word0 && !m->reloc_log)) m->reloc_log = &slog;
+    // (plan 109 §391: every mover's picks are logged - 0x1A62D takes parts by geometry, not by owner)
+    if(!m->reloc_log) m->reloc_log = &slog;
+    std::vector<int> *const mlog = m->reloc_log;         // (an outer caller's log: this move's entries from mlog0 on)
+    const size_t mlog0 = mlog->size();
     int ret = m->relocate(id, movement_level(a, a->get_z()), a->get_y(), a->get_x());
     if(m->reloc_log == &slog) m->reloc_log = NULL;
     bind_events();
@@ -2627,6 +2630,18 @@ void U6ObjListBridge::actor_moved(Actor *a, bool door_step, bool player_commit)
         { stop("the model refused a relocation nuvie made"); return; }
     if(m->pred_fail || m->ub_events || m->uninit || m->hang)
         { stop("model: broken order / undefined behaviour in a relocation"); return; }
+    if(!ship && !word0)
+    {
+        // [U6 orig] plan 109 §391: an ordinary mover whose 0x1A62D moved a record that is not one of its nuvie body
+        // objects (another actor's part, an orphan, or its own after record 0 took it away) - not translated
+        for(size_t i = mlog0; i < mlog->size(); i++)
+            if((*mlog)[i] != id && std::find(recs.begin(), recs.end(), (*mlog)[i]) == recs.end())
+            {
+                char sb[160];
+                snprintf(sb, sizeof(sb), "actor %d's 0x1A62D moved record %d, which is not its body (not translated)", id, (*mlog)[i]);
+                stop(sb); return;
+            }
+    }
     if(word0 && !ship)
     {
         // [U6 orig] plan 109 S4b(d) / 0x1A62D: record 0 of a split type picks the first matching part (>= 0x100, its type,
@@ -7207,7 +7222,14 @@ bool U6ObjListBridge::word0_adopt(Actor *a0, const std::vector<int> &picks)
     {
         std::list<Obj *> *pl = am->get_actor((uint8)k)->get_surrounding_obj_list();
         if(pl && std::find(pl->begin(), pl->end(), o) != pl->end())
-            { snprintf(b, sizeof(b), "record 0's 0x1A62D took actor %d's part (the donor's next pick not translated)", k); stop(b); return false; }
+        {
+            // [U6 orig] plan 109 §391: 0x1A62D has no owner test - another actor's part is moved all the same ("owner" is
+            // only nuvie's body list): the object leaves that actor's list. The donor's own next 0x1A62D pick is
+            // checked in actor_moved (a moved part that is not the mover's body: a typed stop)
+            pl->remove(o);
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST record 0's 0x1A62D took actor %d's part (record %d): out of that actor's body list\n", k, r);
+        }
     }
     std::list<Obj *> *l = a0->get_surrounding_obj_list();
     if(!l || std::find(l->begin(), l->end(), o) == l->end())
