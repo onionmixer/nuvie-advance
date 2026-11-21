@@ -722,6 +722,7 @@ public:
     int save_probe_run();                // §276: 0 decided / 1 unknown / 2 hang
     bool save_probe = false, save_probe_hang = false, save_probe_undecided = false;
     bool save_probe_fail = false, save_probe_cycle = false;   // plan 109 S7e 3c
+    bool save_probe_f4e = false;                               // plan 109 §406: the free chain's end beyond what the trial follows
     bool save_probe_undef = false;                             // plan 109 §403: the trial read / wrote unmodelled memory
     int aboard_passed = 0;                                     // plan 109 §403: cut roster records the aboard loop passed over (trial)
     bool save_probe_oob = false;                               // plan 109 §390: the trial's reader met an outside parent

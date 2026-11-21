@@ -1656,12 +1656,13 @@ void U6ObjListBridge::u6_hang(const char *where, const char *site)
 int U6ObjListBridge::save_probe_run()
 {
     std::vector<std::vector<uint8> > images; std::vector<uint8> actor_area;
-    save_probe = true; save_probe_hang = save_probe_undecided = false; save_probe_fail = save_probe_cycle = false; save_probe_undef = false; aboard_passed = 0;
+    save_probe = true; save_probe_hang = save_probe_undecided = false; save_probe_fail = save_probe_cycle = false; save_probe_undef = false; save_probe_f4e = false; aboard_passed = 0;
     save_prepare(images, actor_area);
     save_probe = false;
     // plan 109 S7e 3c: 0 only for a fully determined trial (write and re-read); the re-read's parent cycle (the original
     // hangs in 0x1BE84) is 4
-    return save_probe_hang ? 2 : save_probe_cycle ? 4 : (save_probe_undecided || save_probe_fail) ? 1 : 0;
+    // plan 109 §406: 1 too when the re-read met the free chain's end in a way the trial cannot follow (save_probe_f4e)
+    return save_probe_f4e ? 1 : save_probe_hang ? 2 : save_probe_cycle ? 4 : (save_probe_undecided || save_probe_fail) ? 1 : 0;
 }
 
 bool U6ObjListBridge::q_reagent(int a, int t, int &out)
@@ -6357,6 +6358,9 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
             // record -1 (0x14EDF then writes the worktype bytes through the overwritten far pointer ds:3544)
             const bool hung = t->writer_hang || t->reader_cycle || t->merge_hang || t->inv_hang;
             save_probe_undef = t->free_end != 0 || t->uninit != 0 || t->m1_parent_reads != 0 || (t->m1_taken != 0 && !hung);
+            // plan 109 §406: the free chain's end alone (not the other unmodelled reads, which the S7e gates weigh
+            // themselves) - no gate may take such a trial for a hang or for a decided save
+            save_probe_f4e = t->free_end != 0 || t->m1_parent_reads != 0 || (t->m1_taken != 0 && !hung);
             if(t->m1_taken && getenv("U6_OBJLIST_TRACE"))
                 fprintf(stderr, "U6OBJLIST save trial: record -1 taken %d times (F4e: ds:A0AA %02x, 6825 %02x %02x %02x, 3546 %04x, 4EE2 %04x; BDD8 %d), reads through a parent -1: %d, free_end %d uninit %d - %s\n",
                         t->m1_taken, t->astat[0xFF], t->m1_pos[0], t->m1_pos[1], t->m1_pos[2], t->m1_objw & 0xFFFF, t->m1_qty & 0xFFFF, t->bdd8, t->m1_parent_reads, t->free_end, t->uninit,
