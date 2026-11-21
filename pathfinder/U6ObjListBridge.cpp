@@ -7055,9 +7055,16 @@ bool U6ObjListBridge::f4e_worktype_bytes(uint8 *out, std::string &why)
     // plan 109 §412 (stage 4a): below the PSP the reference environment has a DOS system data block (MCB 0450, owner 8,
     // 0451:0..06FF:F): all zero but three bytes of its first paragraph, the same in two dosbox-x runs
     // (runtime/dumps/dbx_objlist2, runtime/work/109i42/s410/dbx) - a range inside it, past that paragraph, is 0x100 zeros
-    enum { DOS_SYS_BEGIN = 0x4520, DOS_SYS_END = 0x7000 };
-    if(lin >= DOS_SYS_BEGIN && lin + 0x100 <= DOS_SYS_END)
-        { memset(out, 0, 0x100); return true; }
+    // plan 109 §425: all of the memory below the PSP [0, 0x8140) is the same in three dosbox-x dumps (two runs right after
+    // the load, one later in the idle loop with another save position) but for the timer vector 0x20..0x23 and the BIOS tick
+    // count 0x46C..0x46E. These are its spans of 0x100 or more zero bytes (Python over the dumps); a range inside one is
+    // 0x100 zeros. The non-zero parts (vectors, DOS data, COMMAND, the environment, the PSP: about 4 KiB) are not given
+    static const long zero_span[][2] = { { 0x1E0, 0x400 }, { 0x4AC, 0x70E }, { 0x8F2, 0xA32 }, { 0xA47, 0xF90 }, { 0xFD3, 0x1150 },
+                                         { 0x1155, 0x3F10 }, { 0x4515, 0x7000 }, { 0x713D, 0x7797 }, { 0x7A4A, 0x7C90 }, { 0x7D41, 0x8110 } };
+    for(size_t zi = 0; zi < sizeof(zero_span) / sizeof(zero_span[0]); zi++)
+        if(lin >= zero_span[zi][0] && lin + 0x100 <= zero_span[zi][1])
+            { memset(out, 0, 0x100); return true; }
+
     if(io < CODE_BEGIN || io + 0x100 > CODE_END)
     {
         snprintf(b, sizeof(b), "the overwritten worktype pointer %04X:0008 (linear %05lX) is outside the program's static code in the reference environment (the DOS area, the program's own writes, its data or the heap: not translated)", f4e_w & 0xFFFF, lin);
