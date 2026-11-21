@@ -2453,8 +2453,25 @@ void U6ObjListBridge::construct_end(Actor *a, unsigned long long token)
         // plan 109 free L: past the junction 0x1A867 hands out L, live or cut records (U6ObjList.h create_on_map: live ones
         // count in free_collide, L / cut ones in the F4a / F4c / F4d marks) - mirror_create_on_map translates those for a
         // map create; for a body, not translated: a stop before the record is bound
-        if(r >= 0 && (m->free_collide != fc0 || m->f4a_front != fr0 || m->f4a_back != bk0 || m->f4c_taken != ct0))
+        if(r >= 0 && (m->free_collide != fc0 || m->f4a_front != fr0 || m->f4a_back != bk0))
             { stop("model: a construction took L, a live or a cut record (the free chain runs through record 0 since the switch's free L: not translated)"); return; }
+        (void)ct0;
+        if(r >= 0 && m->f4c_taken == r)
+        {
+            // [U6 orig] plan 109 §420: the body's 0x1A867 took a cut ACTOR record (a party member aboard) - the part's flags,
+            // square, word and quantity are written into that record (representation B, as a map create's: f4c_take_actor);
+            // 0x363E9 clears its temporary bit like any part's. The monster has no such part afterwards: 0x1A62D picks
+            // records >= 0x100 only, so the record is never moved as its body. A serpent segment stays f4c_take_actor's stop
+            Obj *bo2 = bodies[found];
+            l->remove(bo2);
+            bo2->set_actor_obj(false);
+            m->flags[r] &= 0xDF;
+            f4c_take_actor(bo2, r, a->get_z(), by, bx, m->objw[r]);
+            if(!shadow) return;
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST construct %d: the body at %d,%d took party member record %d (the member is that part's record now; no body part for the monster)\n", a->get_actor_num(), bx, by, r);
+            continue;
+        }
         if(r >= 0 && m->f4d_taken == r)
         {
             // [U6 orig] plan 109 §408: the body's 0x1A867 took a cut object record - as a map create's (F4c-2d): the record's
