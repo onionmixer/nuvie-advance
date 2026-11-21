@@ -6374,12 +6374,37 @@ int U6ObjListBridge::standing_hazard(Actor *a)
     if(!k)
         return 1;
     // [U6 orig] plan 109 F4c-1 (A): 0x12F9B searched the contained record's raw bytes as a square (search_hazard does
-    // too); what the hit then does to the hidden member is not translated
-    if(f4c_contained.count(id))
-        { stop("free L: a standing hazard on a party member whose record is a contained object (F4c-1 A: not translated)"); return 0; }
+    // too). plan 109 §383: 0x12CCD then runs on the record - Lua's actor_tile_dmg reads the record's side through
+    // f4c_a_info (u6_f4c_a) and stops where the effect is not translated (damage, sleep, a sleeper's wake)
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr,"U6OBJLIST standing hazard: actor %d tile %d record %d\n", id, tile, rec);
+        fprintf(stderr,"U6OBJLIST standing hazard: actor %d tile %d record %d%s\n", id, tile, rec, f4c_contained.count(id) ? " (a contained record, F4c-1 A)" : "");
     return hazard_apply(a, k, rec, tile) ? 1 : 0;
+}
+
+bool U6ObjListBridge::f4c_a_info(Actor *a, int *word, int *tflags, bool *boots, bool *cursed)
+{
+    if(!shadow || !m || !a)
+        return false;
+    const int r = a->get_actor_num();
+    if(r < 1 || r >= 0x100 || !f4c_contained.count(r))
+        return false;
+    *word = m->objw[r] & 0x3FF;
+    *tflags = U6CanMoveTo::type_flags(U6CanMoveTo::type_index((uint16_t)*word));
+    *cursed = (m->flags[r] & 0x40) != 0;
+    *boots = false;
+    // [U6 orig] 0x12DE6-0x12E1C: 0x19FA2(-1, 0x1C, r) and its next matches (0x19EF7) until a readied one (as
+    // egg_place_swamp's walk; ds:0656 is not looked at here)
+    for(int c = m->first_child(r); c >= 0 && (m->flags[c] & 0x18); c = m->nxt[c])
+        if((m->flags[c] & 0x18) == 0x18 && m->parent(c) == r && (m->objw[c] & 0x3FF) == 0x1C)
+            { *boots = true; break; }
+    return true;
+}
+
+void U6ObjListBridge::f4c_a_stop(const char *what)
+{
+    char b[200];
+    snprintf(b, sizeof(b), "free L: %s on a party member whose record is a contained object (F4c-1 A: not translated)", what);
+    stop(b);
 }
 
 /* [U6 orig] one pass of 0x30031's children loop (0x30215-0x30237, plan 109i-11): the first shown child of the searched

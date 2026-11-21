@@ -246,6 +246,8 @@ static int nscript_config_get_language(lua_State *L);
 
 static int nscript_objlist_seek(lua_State *L);
 static int nscript_u6_test_save(lua_State *L);
+static int nscript_u6_f4c_a(lua_State *L);
+static int nscript_u6_f4c_a_stop(lua_State *L);
 static int nscript_u6_test_load(lua_State *L);
 static int nscript_u6_load_keeps_party(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
@@ -809,6 +811,10 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_shadow_active);
    lua_setglobal(L, "u6_shadow_active");
+   lua_pushcfunction(L, nscript_u6_f4c_a);
+   lua_setglobal(L, "u6_f4c_a");
+   lua_pushcfunction(L, nscript_u6_f4c_a_stop);
+   lua_setglobal(L, "u6_f4c_a_stop");
 
    lua_pushcfunction(L, nscript_u6_sched_live);
    lua_setglobal(L, "u6_sched_live");
@@ -3532,6 +3538,28 @@ static int nscript_u6_city_alarm(lua_State *L)
 	return 1;
 }
 
+/* plan 109 §383: u6_f4c_a(actor) - nothing unless the actor's record is a contained object (F4c-1 A); else the record's
+ * word type, its type flags' sleep / poison / fire immunity and double fire damage bits (1 / 4 / 8 / 0x10), a readied
+ * 0x1C among the record's children, the record's flag 0x40 (0x2B3D7's -3). u6_f4c_a_stop(what): the typed stop. */
+static int nscript_u6_f4c_a(lua_State *L)
+{
+	uint16 *n = (uint16 *)luaL_checkudata(L, 1, "nuvie.Actor");
+	Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)*n);
+	int word, tf; bool boots, cursed;
+	if(!U6ObjListBridge::get()->f4c_a_info(a, &word, &tf, &boots, &cursed))
+		return 0;
+	lua_pushinteger(L, word);
+	lua_pushboolean(L, (tf & 1) != 0); lua_pushboolean(L, (tf & 4) != 0); lua_pushboolean(L, (tf & 8) != 0);
+	lua_pushboolean(L, (tf & 0x10) != 0); lua_pushboolean(L, boots); lua_pushboolean(L, cursed);
+	return 7;
+}
+
+static int nscript_u6_f4c_a_stop(lua_State *L)
+{
+	U6ObjListBridge::get()->f4c_a_stop(luaL_checkstring(L, 1));
+	return 0;
+}
+
 static int nscript_u6_shadow_active(lua_State *L)
 {
 	if(getenv("U6_SELFTEST") == NULL)
@@ -4948,6 +4976,14 @@ static int nscript_u6_selftest_effects(lua_State *L)
             mm.flags[r]&0xFF, mm.objw[r]&0xFFFF, mm.qty[r]&0xFFFF, mm.X(r), mm.Y(r), mm.Z(r), (int)mm.reachable(r),
             (int)(!mm.dropped.empty() && mm.dropped[r]), mm.f4c_taken, (int)(br->f4c_consumed && br->obj_record(br->f4c_consumed) < 0));
         lua_pushstring(L,e); return 1; }
+    else if(!strcmp(op,"f4c-b3")) { // plan 109 §383 (test only): the byte 3 of a contained member record (F4c-1 A) in the
+        // model - the residue a write-out left there (0x1BA62's [bp-4]); only for such a record
+        int r=luaL_checkinteger(L,2), v=luaL_checkinteger(L,3); U6ObjListBridge *br=U6ObjListBridge::get();
+        Actor *ar = r >= 1 && r < 0x100 ? g->get_actor_manager()->get_actor((uint8)r) : NULL;
+        int aw, af; bool ab, ac;
+        if(!br->active() || !ar || !br->f4c_a_info(ar, &aw, &af, &ab, &ac)) { lua_pushboolean(L,0); return 1; }
+        br->model().pos[3 * r + 2] = (uint8)v;
+        lua_pushboolean(L,1); return 1; }
     else if(!strcmp(op,"f4a-rec")) { // plan 109 F4a-1c (test only): record r's nuvie object - bound, its location kind,
         // held by the F4a holder, cut
         int r=luaL_checkinteger(L,2); U6ObjListBridge *br=U6ObjListBridge::get();
@@ -4959,13 +4995,14 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"live-create")) { // plan 109 F4a (test only): n creates of a temporary type-0x58 object at x, y on the
         // live model and nuvie as 0x1A867 (EggManager's create_map form, inside an egg transaction); returns the last record
         int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), n=luaL_optinteger(L,4,1); U6ObjListBridge *br=U6ObjListBridge::get();
+        const int tp=luaL_optinteger(L,5,0x58);              // (plan 109 §383: another type, e.g. a poison field 0x13E)
         if(!br->active()) return 0;
         int z=br->model().level, last=-1, k=0;
         br->txn_begin(U6OL_EGG);
         for(;k<n && br->active();k++) {
-            Obj *o = new Obj(); o->obj_n = 0x58; o->frame_n = 0; o->x = x; o->y = y; o->z = z; o->qty = 1; o->status = OBJ_STATUS_TEMPORARY;
+            Obj *o = new Obj(); o->obj_n = tp; o->frame_n = 0; o->x = x; o->y = y; o->z = z; o->qty = 1; o->status = OBJ_STATUS_TEMPORARY;
             g->get_obj_manager()->add_obj(o,OBJ_ADD_TOP);
-            br->mirror_create_on_map(o,z,y,x,1,0,0x58);
+            br->mirror_create_on_map(o,z,y,x,1,0,tp);
             last = br->active() ? br->obj_record(o) : -1; }
         br->txn_end();
         lua_pushinteger(L,k); lua_pushinteger(L,last); lua_pushboolean(L,br->active()); return 3; }

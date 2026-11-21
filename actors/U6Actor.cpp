@@ -757,12 +757,16 @@ bool U6Actor::u6_hit(bool show)
  Game *g = Game::get_game();
  U6ObjListBridge *bridge = U6ObjListBridge::get();
  bool active = bridge->active(); unsigned generation = bridge->generation();
- U6Hit::State s; s.actor = id_n; s.x = x; s.y = y; s.show = show ? 1 : 0;
+ // [U6 orig] plan 109 §383: 0x2C20F reads the record's X / Y (ds:6828) - for a member whose record is a contained
+ // object (F4c-1 A) the raw bytes, not the hidden actor's square
+ int hx = x, hy = y;
+ { int aw, af; bool ab, ac; if(bridge->f4c_a_info(this, &aw, &af, &ab, &ac)) bridge->actor_record_xy(this, hx, hy); }
+ U6Hit::State s; s.actor = id_n; s.x = hx; s.y = hy; s.show = show ? 1 : 0;
  uint16 cx,cy; g->get_map_window()->u6_effect_centre(cx,cy); s.cx = cx; s.cy = cy;
  s.pending = bridge->effect_pending(); hit_read(s,this);
  HitDisplayScope scope(bridge,g->get_map_window());
  hit_trace(s,"display");
- HitDisplay cb(x,y); U6Hit::display(s,cb);
+ HitDisplay cb(hx,hy); U6Hit::display(s,cb);
  if(cb.failed || bridge->effects_frame_refused() || generation != bridge->generation() || (active && !bridge->active()))
   return false; // a replaced/refused model must not be changed through this old call
  Actor *a = g->get_actor_manager()->get_actor((uint8)s.actor); // numeric slot, including reuse/zero/dead

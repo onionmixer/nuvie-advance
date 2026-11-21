@@ -753,6 +753,11 @@ public:
     // plan 109 F4c-1 (representation A): a member whose record a block read made a contained object - the block's object
     // stays in its container (unbound), nuvie's actor stays hidden with the party aboard
     std::map<int, Obj *> f4c_contained;
+    // plan 109 §383 (F4c-1 A): what 0x12CCD / 0x2B3D7 read for a member whose record is a contained object - the
+    // record's word type and its type flags (0x35F9B / 2CEA:0x242; -1 -> the word before the table), a readied 0x1C
+    // among the record's children (0x12DE6's 0x19FA2 / 0x19EF7 loop) and the record's flags byte & 0x40 (0x2B3D7)
+    bool f4c_a_info(Actor *a, int *word, int *tflags, bool *boots, bool *cursed);
+    void f4c_a_stop(const char *what);
     Obj *f4c_consumed = NULL;                         // the created object whose record that was (kept for the caller, unbound)
     void f4c_take_actor(Obj *o, int r, int z, int y, int x, int w);
     std::vector<std::vector<uint8> > s3_images;          // plan 109 S7e S3: the block files of a save whose re-read cycles

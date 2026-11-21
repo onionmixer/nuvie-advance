@@ -423,6 +423,13 @@ function actor_tile_dmg(actor, map_tile)
 		local actor_type = actor_tbl[actor.obj_n]
 		local dmg = 0
 		local random = math.random
+		-- [U6 orig] plan 109 §383 (F4c-1 A): a member whose record a block read made a contained object - 0x12CCD reads the
+		-- [U6 orig] record: its word (the object's) for the type index / flags and the 0x169 / 0x16E tests, its children for
+		-- [U6 orig] the boots, its flag 0x40 for 0x2B3D7; status and STR are the member's. Effects that write the word or
+		-- [U6 orig] go through 0x2C2E5 are not translated: a typed stop
+		local a_word, a_sleep_imm, a_poison_imm, a_fire_imm, a_fire_x2, a_boots, a_cursed = u6_f4c_a(actor)
+		local a_mode = a_word ~= nil
+		if a_mode then obj_n = a_word; actor_type = nil end
 		if map_tile ~= nil then
 			actor.hit_flag = true
 			if actor.alive == false then return end
@@ -430,6 +437,7 @@ function actor_tile_dmg(actor, map_tile)
 				--web
 				if actor.protected == false then
 					local str = actor_str_adj(actor)
+					if a_mode then str = actor.str; if a_cursed then str = (str <= 3) and 1 or (str - 3) end end
 					-- [U6 orig] 0x12D93-0x12DBD: even a giant spider consumes the STR/roll before its type exception.
 					if str < random(1, 0x1e) and obj_n ~= 0x169 then
 						actor.paralyzed = true
@@ -441,12 +449,16 @@ function actor_tile_dmg(actor, map_tile)
 				local swamp_boots = false
 				if map_tile ~= 1165 then
 					-- [U6 orig] 0x12DE6: direct readied 0x1C records, any frame/quality, before the protected check.
+					if a_mode then swamp_boots = a_boots else
 					for obj in actor_inventory(actor, false) do
 						if obj.obj_n == 0x1c and obj.readied == true then swamp_boots = true; break end
 					end
+					end
 				end
 				if swamp_boots == false then
-					if actor.protected == false and (actor_type == nil or actor_type[19] == 0) and actor.poisoned == false then --19 immune to poison
+					if actor.protected == false and (actor_type == nil or actor_type[19] == 0) and not (a_mode and a_poison_imm) and actor.poisoned == false then --19 immune to poison
+						-- (§383: 0x2C20F wakes a sleeper by writing the record's word - the object's here)
+						if a_mode and actor.asleep then u6_f4c_a_stop("a poisoning hazard on a sleeping member (0x2C20F's word write)"); return false end
 						print("`"..Actor.u6_name(actor).." poisoned!\n") -- [U6 orig] 0x12E53, "`%s poisoned!\n": 0x1D15C's name (plan 109i-42 §157)
 						if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 						if not Actor.u6_hit(actor) then return false end -- 0x12CB6 remains a following stage
@@ -456,7 +468,8 @@ function actor_tile_dmg(actor, map_tile)
 			elseif (map_tile >= 220 and map_tile <= 223) or map_tile == 890 or map_tile == 1124 or map_tile == 1125 or map_tile == 1130 or map_tile == 1131 or map_tile == 1164 or map_tile == 1193 then
 				--fire
 				-- [U6 orig] 0x12E85: protection and type flags bit 3 reject before consuming any roll.
-				if actor.protected or (actor_type ~= nil and actor_type[18] == 1) then return end
+				if actor.protected or (actor_type ~= nil and actor_type[18] == 1) or (a_mode and a_fire_imm) then return end
+				if a_mode then u6_f4c_a_stop("a burning hazard (0x2C2E5)"); return false end
 				if map_tile == 1164 then
 					dmg = random(1, 0x1e)
 				else
@@ -474,6 +487,7 @@ function actor_tile_dmg(actor, map_tile)
 				--trap, log saw
 
 				if actor.protected == false then
+					if a_mode then u6_f4c_a_stop("a trap / saw hazard (0x2C2E5)"); return false end
 					if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 					local _, hit_ok = actor_hit(actor, random(1, 0x1e), nil)
 					return hit_ok
@@ -481,6 +495,7 @@ function actor_tile_dmg(actor, map_tile)
 
 			elseif (map_tile >= 1458 and map_tile <= 1463) then
 				if actor.protected == false and obj_n ~= 0x16e then --tangle vine
+					if a_mode then u6_f4c_a_stop("a vine hazard (0x2C2E5)"); return false end
 					if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 					local _, hit_ok = actor_hit(actor, random(1, 8), nil)
 					return hit_ok
@@ -488,6 +503,7 @@ function actor_tile_dmg(actor, map_tile)
 			elseif map_tile == 562 or map_tile == 731 then
 				--force field, spikes
 				if actor.protected == false then
+					if a_mode then u6_f4c_a_stop("a force field / spikes hazard (0x2C2E5)"); return false end
 					if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 					local _, hit_ok = actor_hit(actor, random(1, 8), nil)
 					return hit_ok
@@ -495,7 +511,8 @@ function actor_tile_dmg(actor, map_tile)
 					
 			elseif map_tile == 1167 then
 				--sleepfield
-				if actor.protected == false and (actor_type == nil or actor_type[21] == 0) and actor.asleep == false then --21 immune to sleep spell
+				if actor.protected == false and (actor_type == nil or actor_type[21] == 0) and not (a_mode and a_sleep_imm) and actor.asleep == false then --21 immune to sleep spell
+					if a_mode then u6_f4c_a_stop("a sleep field (0x2B5A4's word write)"); return false end
 					if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 					if Actor.u6_hit(actor, true) == false then return false end
 					if actor_put_to_sleep(actor) == false then return false end
@@ -1077,6 +1094,9 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 		else
 			-- actor hit logic here
 			if max_dmg >= defender.hp then
+				-- [U6 orig] plan 109 §383 (F4c-1 A): 0x2C2E5's death branch runs on the record - a contained object's here
+				-- [U6 orig] (its word's type, 0x2B5A4, the roster's removal, 0x1AFFA): not translated, a typed stop
+				if u6_f4c_a(defender) ~= nil then u6_f4c_a_stop("a lethal hit (0x2C2E5's death branch)"); return 0, false end
 				u6_attack_forget(defender) -- [U6 orig] 0x2C39C-0x2C3A3: ds:04A7 == the dying actor -> -1, first (plan 109i-42 §194)
 
 				if defender.hp ~= 0 then
