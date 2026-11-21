@@ -2014,8 +2014,22 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         if(!g15->get_party()->is_in_vehicle() && !live_alias)
             { stop("aboard: the save says aboard, nuvie or record 0 does not"); return; }
         for(size_t i = 0; i < aboard_roster.size(); i++)
-            if(m->into_container(0x10, 0, aboard_roster[i]) < 0)
+        {
+            const int r = aboard_roster[i], pf = m->pred_fail;
+            const int f0 = m->flags[r], p0 = m->parent(r), w0 = m->objw[r];
+            const int ic = m->into_container(0x10, 0, r);
+            // (plan 109 §413, measurement: each roster record before its 0x1B59D and what the predecessor search did)
+            if(getenv("U6_OBJLIST_TRACE") && (ic < 0 || m->pred_fail != pf))
+                fprintf(stderr, "U6OBJLIST aboard: roster record %d (flags %02x parent word %d word %04x) into record 0: %s, predecessor %s; BDD8 %d, record 0 next %d\n",
+                        r, f0, p0, w0, ic < 0 ? "refused" : "done", m->pred_fail != pf ? "not found" : "found", m->bdd8, m->nxt[0]);
+            if(ic < 0)
                 { stop("aboard: a roster record could not go into record 0"); return; }
+            // [U6 orig] plan 109 §413: 0x14A6A does not test 0x1B59D's predecessor search (as 0x14EDF's second loop, §402):
+            // the record is spliced after record 0 without leaving its old place - everything between its run and record
+            // 0, record 0 included, is then outside the main list. That cut (no free-L state behind it) is not translated
+            if(m->pred_fail != pf)
+                { stop("aboard: a roster record's 0x1B59D found no predecessor (a contained record of a corrupted save: the original cuts record 0's part of the list - not translated)"); return; }
+        }
         if(model_broken())
             { stop("aboard: undefined behaviour putting the roster into record 0"); return; }
         if(live_alias)
