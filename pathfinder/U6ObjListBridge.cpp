@@ -1032,21 +1032,24 @@ void U6ObjListBridge::bind_events()
                                 own_kids = ci < ev.recs.size() && ci < objs.size() && objs[ci] && objs[ci]->get_engine_loc() == OBJ_LOC_CONT
                                            && objs[ci]->get_container_obj() == objs[k];
                             }
-                            // [U6 orig] plan 109 §472: a later read of this update puts an entry under r (the Help aboard a
-                            // ship: block 26's entry after the member's own, 0x1BA62's parent the castle object r) - named
-                            int later = -1;
-                            for(int c = m->first_child(r); c >= 0 && later < 0 && !own_kids; c = m->next_child(r, c))
-                                for(size_t e2 = e + 1; e2 < m->events.size() && later < 0; e2++)
-                                    if(m->events[e2].kind == 'L' && std::find(m->events[e2].recs.begin(), m->events[e2].recs.end(), c) != m->events[e2].recs.end())
-                                        later = c;
-                            if(ma && !bound_item && later >= 0)
+                            // [U6 orig] plan 109 §472 / §479: a later read of this update puts entries under r (the Help
+                            // aboard a ship: block 26's entries after the member's own - the member's old items, state
+                            // 0x10 / 0x18, an actor's ordinary inventory; codex §477) - that read places them (§477's
+                            // walk's holder)
+                            bool later = !own_kids;
+                            for(int c = m->first_child(r); c >= 0 && later; c = m->next_child(r, c))
                             {
-                                char bb[220];
-                                snprintf(bb, sizeof(bb), "free L: block %d ordinal %d takes the freed member record %d as a map object and a later read puts record %d (flags %x) under it (not translated)",
-                                         ev.blk, (int)k, r, later, m->flags[later]);
-                                stop(bb); continue;
+                                bool in_later = false;
+                                for(size_t e2 = e + 1; e2 < m->events.size() && !in_later; e2++)
+                                    if(m->events[e2].kind == 'L' && std::find(m->events[e2].recs.begin(), m->events[e2].recs.end(), c) != m->events[e2].recs.end())
+                                        in_later = true;
+                                bool ours = false;
+                                for(size_t ci = k + 1; ci < ev.recs.size() && !ours; ci++)
+                                    if(ev.recs[ci] == c && ci < objs.size() && objs[ci] && objs[ci]->get_engine_loc() == OBJ_LOC_CONT && objs[ci]->get_container_obj() == objs[k])
+                                        ours = true;
+                                later = in_later || ours;
                             }
-                            if(!ma || bound_item || (m->first_child(r) >= 0 && !own_kids))
+                            if(!ma || bound_item || (m->first_child(r) >= 0 && !own_kids && !later))
                             {
                                 char bb[200];
                                 snprintf(bb, sizeof(bb), "free L: block %d ordinal %d takes the freed member record %d as a map object while the member holds things (after its contained state: not translated; bound item %d, model child %d)", ev.blk, (int)k, r, (int)bound_item, m->first_child(r));
