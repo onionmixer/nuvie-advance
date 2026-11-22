@@ -923,9 +923,26 @@ static bool fn_list_insert(U6LList *l, Obj *o, const std::vector<Obj *> &order);
 // differing payload is a typed stop. false: stopped
 bool U6ObjListBridge::f4a_unpark_read(Obj *po, int r, int blk, int k)
 {
-    // [U6 orig] plan 109 §476: after the death aboard (§458 / §460) the return to the vehicle's block reads a member's old
-    // item (0x1BA62: under the map record before it - the member's record B, relocated there) with flags 0x10: container
-    // contents under an actor record, reached by its walk (0x19D00) - the representation §472 met too: not translated
+    // [U6 orig] plan 109 §476 / §477: after the death aboard (§458 / §460) the return to the vehicle's block reads a
+    // member's old item (0x1BA62's parent: the member's record B relocated just before it) with flags 0x10 - an actor's
+    // ordinary unreadied inventory (0x1B701:23 gives an actor parent 0x10, an object parent 8; codex). A contained entry
+    // with this object's payload: the object goes to the walk's holder and fn_project places it as the walk has it (its
+    // parent's inventory / container in walk order, unmerged - fn_unpark) or keeps it hidden (S7e step B)
+    if((m->flags[r] & 0x18) != 0 && u6_objw(po) == m->objw[r] && u6_qword(po) == m->qty[r]
+       && (rec_obj[r] == po || obj_record(po) < 0))           // (the third caller binds after this returns)
+    {
+        if(f4a_holder && po->get_container_obj() == f4a_holder) f4a_holder->container->remove(po);
+        f4a_parked.erase(po); f4a_hide.erase(po); f4a_skip_seen.erase(po);
+        if(!fn_holder) { fn_holder = new Obj(); fn_holder->make_container(); }
+        fn_holder->container->add(po);
+        po->set_in_container(fn_holder);
+        fn_parked.push_back(std::make_pair(po, r));
+        fn_orphans = true;                                   // (fn_project runs: the walk decides)
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST free L: block %d ordinal %d reads the parked object %x:%d into contained record %d (flags %02x parent %d) - to the walk's holder\n",
+                    blk, k, po->obj_n, po->frame_n, r, m->flags[r], m->parent(r));
+        return shadow;
+    }
     if((m->flags[r] & 0x18) != 0 || u6_objw(po) != m->objw[r] || u6_qword(po) != m->qty[r])
     {
         char bb[220];
