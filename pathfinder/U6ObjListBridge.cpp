@@ -7519,9 +7519,21 @@ bool U6ObjListBridge::cut_no_pred(Actor *a)
     return p < 0;
 }
 
+bool U6ObjListBridge::cut_step_doors(Actor *a)
+{
+    if(!shadow || !a)
+        return false;
+    const int id = a->get_actor_num();
+    door_flush();
+    if(!shadow || !door_apply(id, 1))                    // 0x29046 / 0x291E0: before the relocation
+        return false;
+    door_pending = id;                                   // 0x27D71(a, 0) after the facing (the record is still there)
+    return shadow;
+}
+
 void U6ObjListBridge::cut_step_stop()
 {
-    stop("free L: a cut actor record without a list predecessor steps with a body, in a doorway or by more than a square (0x1B26F fails, the callers go on: not translated)");
+    stop("free L: a cut actor record without a list predecessor steps with a body or by more than a square (0x1B26F fails, the callers go on: not translated)");
 }
 
 void U6ObjListBridge::f4c_a_stop(const char *what)

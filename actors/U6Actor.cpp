@@ -1111,20 +1111,21 @@ bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFl
  // [U6 orig] plan 109 §409: a map actor record cut out of the main list (free L F4a) that the predecessor search 0x1AB25
  // cannot reach - 0x1B26F returns -1 with nothing written (0x1B392-0x1B399). The AI step wrappers 0x29046 / 0x291E0 do not
  // test that (0x290F6 / 0x292D9: the next instruction loads ds:4D4C): the record stays, the step counts - direction
- // bits, facing 0x263D4, movement points (Lua actor_move, as for a refused serpent). After can_move_to as there. Only
- // the plain shape: one square, no body parts, no doorway (0x27D71 on the old square)
+ // bits, facing 0x263D4, movement points (Lua actor_move, as for a refused serpent). After can_move_to as there. One
+ // square, no body parts; plan 109 §454: the wrapper's 0x27D71(1) / (0) both act on the old square (the door opened is
+ // closed again; 0x116 / 0x118 run twice) - the bridge's door_apply (0x291E0's orthogonal probe stays nuvie's own)
  if(!player_relocate && !(flags & ACTOR_FORCE_MOVE) && U6ObjListBridge::get()->cut_no_pred(this)
     && check_move(new_x, new_y, new_z, flags & ACTOR_IGNORE_DANGER))
  {
    bool plain = !has_surrounding_objs() && obj_n < 0x1AA && obj_n != 0x19B && obj_n != 0x19C && obj_n != OBJ_U6_SILVER_SERPENT
                 && new_z == z && abs((sint16)new_x - (sint16)x) <= 1 && abs((sint16)new_y - (sint16)y) <= 1;
-   for(uint16 t = 0x129; plain && t <= 0x12C; t++)
-     if(obj_manager->get_obj_of_type_from_location(t, x, y, z)) plain = false;
    if(!plain)
    {
      U6ObjListBridge::get()->cut_step_stop();
      return false;
    }
+   if(!U6ObjListBridge::get()->cut_step_doors(this))
+     return false;
    if(getenv("U6_OBJLIST_TRACE"))
      fprintf(stderr, "U6OBJLIST free L: cut actor record %d has no list predecessor - its step to %d,%d fails in 0x1B26F, the record stays at %d,%d (the step counts)\n", id_n, new_x, new_y, x, y);
    relocation_refused = true;

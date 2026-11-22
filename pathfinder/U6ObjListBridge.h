@@ -324,6 +324,9 @@ public:
     // square): 0x27D71(a, 1) on the old square before the relocation, 0x27D71(a, 0) after the facing (actor_face, or
     // the next bridge call). door_stepped(): the step's door work was taken by the bridge (else the engine's helper)
     bool door_stepped() const { return door_done; }
+    // [U6 orig] plan 109 §454: a cut actor record's counted step (0x1B26F fails): 0x27D71(a, 1) on its square, 0x27D71(a, 0)
+    // after the facing (door_pending) - false: stopped
+    bool cut_step_doors(Actor *a);
     // egg hatching (U6EggHatch host) and moongates
     void mirror_create_on_map(Obj *o, int z, int y, int x, int q, int f, int w);
     void mirror_delete(int actor_id, Obj *o);
