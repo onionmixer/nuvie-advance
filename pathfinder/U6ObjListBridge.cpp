@@ -1145,6 +1145,10 @@ void U6ObjListBridge::bind_events()
                 // with the map record before it, 0x1BA62 looks its parent's ordinal up backwards - not translated
                 if(f4c_corpse.count(r))
                     stop("free L: the block with the corpse record of a contained member record is written out (0x1BD48 / 0x1BA62's parent ordinal: not translated)");
+                // [U6 orig] plan 109 §455: a dead split slime's record left linked with word 0 (§448) - 0x1BD48 writes it as a
+                // contained entry of word 0 after the map record before it (0x1BA62's parent from its position word): not translated
+                if(f4c_unlinked0.count(r))
+                    stop("free L: a block with a dead split slime's linked word-0 record is written out (an entry of word 0: not translated)");
                 // plan 109 S7e 3e: a parked object written out waits (record -1) until its block is read again ('L')
                 for(size_t q = 0; o && q < fn_parked.size(); q++)
                     if(fn_parked[q].first == o) fn_parked[q].second = -1;
