@@ -15701,6 +15701,7 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
     memcpy(mf0, mf, 0x100); memcpy(index, sched_store.index, 0x100); memcpy(path, sched_store.path, 0x100);
     uint8_t wt0[0x100], st0[0x100], mp0[0x100], p2f0[0x100]; memcpy(wt0, wt, 0x100); memcpy(st0, status, 0x100); memcpy(mp0, mpts, 0x100); memcpy(p2f0, p2f, 0x100);
     trial->move_flags = mf; trial->tile_damage = 0; trial->tile_damage_ctx = 0; trial->reloc_log = 0; trial->win_fill = 0; trial->win_fill_ctx = 0;
+    trial->reloc_cut_ok = true; trial->reloc_cut_miss.clear();   // plan 109 §481: the pass's stationary relocations of cut records
     std::vector<uint16> w0(trial->objw, trial->objw + U6ObjList::N);
     std::vector<uint8> pp0(trial->pos, trial->pos + 3 * U6ObjList::N);
     size_t ev0 = trial->events.size();
@@ -15786,7 +15787,8 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
         }
     }
     if(cb.bad || cb.fail || st.uninit || st.runaway || fs.uninit || trial->uninit || trial->pred_fail || trial->hang || trial->ub_events)
-        { snprintf(b, sizeof(b), "schedule: %s undefined (%d %d %d %d %s)", names[what], cb.bad, (int)cb.fail, st.uninit, fs.uninit, st.why ? st.why : "-"); stop(b); return false; }
+        { snprintf(b, sizeof(b), "schedule: %s undefined (%d %d %d %d %s; runaway %d, model uninit %d pred %d hang %d ub %d)", names[what], cb.bad, (int)cb.fail, st.uninit, fs.uninit,
+                   st.why ? st.why : "-", (int)st.runaway, trial->uninit, trial->pred_fail, (int)trial->hang, trial->ub_events); stop(b); return false; }
     if(cb.bad_lie) { stop("schedule: 0x2B5A4 (lie down) not a living sleeper's (S6b-2)"); return false; }
     if(trial->events.size() != ev0) { stop("schedule: the list changed"); return false; }
     if(what == 1 && memcmp(trial->pos, &pp0[0], 3 * U6ObjList::N) != 0) { stop("schedule: hourly changed a position"); return false; }
@@ -15853,6 +15855,13 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
     // plan 109 §418: the trial ran without the window fill (its own writes only); the live model keeps its hook - the
     // commit used to carry the cleared one over, so every later save's window was unfilled (its searches "undecided")
     trial->win_fill = m->win_fill; trial->win_fill_ctx = m->win_fill_ctx;
+    trial->reloc_cut_ok = false;
+    if(!trial->reloc_cut_miss.empty() && getenv("U6_OBJLIST_TRACE"))
+    {
+        std::string l; for(size_t q = 0; q < trial->reloc_cut_miss.size() && l.size() < 120; q++) { char e[12]; snprintf(e, sizeof(e), " %d", trial->reloc_cut_miss[q]); l += e; }
+        fprintf(stderr, "U6OBJLIST schedule: cut records whose relocation found no predecessor stay in place:%s\n", l.c_str());
+    }
+    trial->reloc_cut_miss.clear();
     *m = *trial;
     m->move_flags = 0;
     memcpy(sched_store.index, index, 0x100);

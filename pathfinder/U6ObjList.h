@@ -111,6 +111,11 @@ public:
     int f4c_taken;                   // plan 109 F4c-2a: a map create handed out this cut actor record (a party member aboard)
     int f4d_taken;                   // plan 109 F4c-2d: the last cut object record a map create handed out (-1: none)
     std::vector<int> f4c_reads;      // plan 109 F4c-1: the cut actor records block reads handed out (the bridge takes them)
+    // plan 109 §481 (codex): inside the schedule pass a relocation of a cut record (dropped, not reachable) whose 0x1AB25
+    // finds no predecessor is the original's stationary result (0x1B392 returns -1 before any write; the callers go on) -
+    // counted here, not as pred_fail; every other miss stays pred_fail
+    bool reloc_cut_ok = false;
+    std::vector<int> reloc_cut_miss;
     int area_hang;                   // plan 109 F4a-1a: 0x19DCD's walk went round a list cycle (more than 2N steps from 0x19E9E)
     long long a_steps;
     std::vector<int> alloc_log;      // plan 109 F4a/F4c stage 1: (ordinal or -1 for a create, record, kind) past the junction:
@@ -1060,7 +1065,12 @@ public:
         int m = (z == 0) ? 0x3FF : 0xFF; x &= m; y &= m;
         int oz = Z(r), oy = Y(r), ox = X(r);
         int i3 = pred(r);
-        if(i3 < 0) return -1;
+        if(i3 < 0)
+        {
+            if(reloc_cut_ok && r >= 0 && r < N && !dropped.empty() && dropped[r] && !reachable(r) && pred_fail > 0)
+                { pred_fail--; reloc_cut_miss.push_back(r); }
+            return -1;
+        }
         // [U6 orig] 0x1B39C: the old or the new square within 5 of the map centre makes the map redraw (signed)
         {
             int lx = s16(ctr_x - 5), hx = s16(ctr_x + 5), ly = s16(ctr_y - 5), hy = s16(ctr_y + 5);
