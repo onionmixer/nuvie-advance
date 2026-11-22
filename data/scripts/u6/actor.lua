@@ -1104,7 +1104,8 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 				-- [U6 orig] first and makes the defined shape; anything else is its typed stop. The experience (status 0x20, by
 				-- [U6 orig] the record's type) is not translated for such a member
 				local a_dying = a_word ~= nil
-				if a_dying and alignment_is_evil(defender.align) then u6_f4c_a_stop("a lethal hit on an evil member (the experience by the record's type)"); return 0, false end
+				-- [U6 orig] plan 109 §440: 0x2C2E5:148-153 - status & 0x20, then 0x35F9B finds the record's word type in the type
+				-- [U6 orig] list (-1: none, no experience) and sums its six table bytes / 4: for such a member the record's type
 				u6_attack_forget(defender) -- [U6 orig] 0x2C39C-0x2C3A3: ds:04A7 == the dying actor -> -1, first (plan 109i-42 §194)
 
 				if defender.hp ~= 0 then
@@ -1112,7 +1113,7 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 					defender.hp = 0
 --					defender.alive = false -- This doesn't work. The variable is get only
 					if alignment_is_evil(defender.align) then
-						local actor_base = actor_tbl[defender.obj_n]
+						local actor_base = actor_tbl[a_dying and a_word or defender.obj_n]
 						if actor_base ~= nil then
 							--exp = (base_str + base_dex + base_int + base_hp + base_dmg + base_exp_gain) / 4
 							exp_gained = math.floor((actor_base[1] + actor_base[2] + actor_base[3] + actor_base[4] + actor_base[5] + actor_base[26]) / 4)
