@@ -128,7 +128,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hc_old_back(NULL), hc_old_rec(-1), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hc_old_back(NULL), hc_old_rec(-1), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL), f4c_a_freed(-1)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
     tele_started = false; tele_parking = false;
@@ -147,7 +147,7 @@ void U6ObjListBridge::reset()
     // reads (0x1C636, the reader of odd ordinals) see it; a capture of the outgoing model stays the buffer's content
     const bool bb_carry = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
-    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); f4c_slime.clear(); recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
+    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); f4c_slime.clear(); f4c_a_freed = -1; recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
     // live RAII scopes and deliberately retain their previous reset contract.
@@ -5146,6 +5146,10 @@ const char *U6ObjListBridge::f4c_a_death_class(Actor *actor, bool *defined)
     else if(t->free_collide != c0 || t->f4a_front != fa || t->f4a_back != fb || t->f4c_taken != ft || !creates_ok)
         cls = "a create took L, a live record or a cut record without a held object";
     else if(t->pred_fail) cls = "the record is not in its parent's run (0x1B26F finds no predecessor)";
+    else if(c < 0 && (s.complex || !s.bodies.empty() || s.self_freed >= 0)) cls = "no corpse record, a spill / body deletion";
+    else if(c < 0 && m->first_child(a) >= 0) cls = "no corpse record, the record had children (0x1AC65 spills them into its container)";
+    else if(c < 0 && w1 == 0 && t->alloc_log.size() == al0 && t->actor_free == a && t->actor_free_n == m->actor_free_n + 1)
+        cls = "defined: no corpse - the dead look freed the record (0x1AC65: word 0, out of its run, the actor free chain's head), 0x1AFFA makes nothing";
     else if(c < 0) cls = "no corpse record";
     else if(s.complex || !s.bodies.empty() || s.self_freed >= 0) cls = "a spill / body deletion";
     else if(t->first_child(a) >= 0 || m->first_child(a) >= 0) cls = "the record has children";
@@ -5250,6 +5254,32 @@ bool U6ObjListBridge::f4c_a_dies(Actor *actor)
     U6Death::death_look(s, a, false);
     const int c = s.aborted ? -1 : U6Death::corpse(s, a);
     m->move_flags = mf0;
+    if(!s.aborted && c < 0 && m->objw[a] == 0 && m->alloc_log.size() == al0 && !model_broken() && !s.complex && s.bodies.empty()
+       && s.self_freed < 0 && m->actor_free == a)
+    {
+        // [U6 orig] plan 109 §447: the dead look (0x2B5A4) of a type with flag 0x1000 / 0x800 (a slime: no ds:1A29 pair)
+        // deletes the record (0x1AC65): word 0, out of its run in the egg (0x1B26F finds its predecessor), the actor free
+        // chain's head (ds:BDD6); then 0x2B771's 0x1A081 sets the slimes' frames; 0x1AFFA returns -1 at once (word 0): no
+        // corpse. nuvie's object of the record (the block's, in the egg) is gone; the member's actor goes to nuvie's
+        // free chain after the roster removal (f4c_a_release); the frames 0x1A081 wrote go to nuvie
+        Obj *cobj = f4c_contained[a];
+        f4c_contained.erase(a); f4c_a_state.erase(a);
+        if(cobj)
+        {
+            ObjManager *om = Game::get_game()->get_obj_manager();
+            txn_begin(U6OL_CLEANUP);
+            om->unlink_from_engine(cobj, false);
+            delete_obj(cobj);
+            txn_end();
+        }
+        f4c_a_freed = a;
+        slime_frames();
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST F4c-1 A death: record %d word %04x - freed by the dead look (actor free head %d next %d count %d), no corpse\n",
+                    a, m->objw[a], m->actor_free, m->nxt[a], m->actor_free_n);
+        bind_events();
+        return shadow;
+    }
     if(s.aborted || c < 0 || model_broken() || s.complex || !s.bodies.empty() || s.self_freed >= 0)
         { stop("free L: a contained member record's death differs from its trial"); return false; }
     Obj *cobj = f4c_contained[a];
@@ -5312,6 +5342,24 @@ bool U6ObjListBridge::f4c_a_dies(Actor *actor)
         fprintf(stderr, "U6OBJLIST F4c-1 A death: record %d word %04x flags %02x at %d,%d,%d; made%s; corpse %d held off the map (representation C)\n",
                 a, m->objw[a], m->flags[a], m->X(a), m->Y(a), m->Z(a), made.c_str(), c);
     bind_events();
+    return shadow;
+}
+
+// [U6 orig] plan 109 §447: the member whose record the dead look freed - out of the roster now: its actor to nuvie's
+// free chain's head as 0x1AC65 pushed the record (type 0, the rest of the record kept; u6_release_look_actor)
+bool U6ObjListBridge::f4c_a_release(Actor *a)
+{
+    if(!shadow || !a || f4c_a_freed != a->get_actor_num()) return shadow;
+    f4c_a_freed = -1;
+    if(m->actor_free != a->get_actor_num() || m->objw[a->get_actor_num()] != 0)
+        { stop("free L: a freed member record is no longer the actor free chain's head"); return false; }
+    txn_begin(U6OL_CLEANUP);
+    const bool ok = Game::get_game()->get_actor_manager()->u6_release_look_actor(a);
+    txn_end();
+    if(!ok)
+        { stop("free L: the freed member's nuvie actor still holds things (its inventory / body: not translated)"); return false; }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST F4c-1 A death: actor %d released to nuvie's free chain\n", a->get_actor_num());
     return shadow;
 }
 

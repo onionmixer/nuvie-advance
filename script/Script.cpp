@@ -4870,6 +4870,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         g->get_effect_manager()->update_effects();
         if(pb->effects_frame_refused()) { lua_pushboolean(L,0); lua_pushinteger(L,frames); return 2; } // (codex: a refusal on the last frame)
         lua_pushinteger(L,frames); lua_pushinteger(L,(int)(SDL_GetTicks()-start)); lua_pushinteger(L,(int)g->get_event()->get_mode()); return 3; }
+    else if(!strcmp(op,"actor-drawn")) { // plan 109 §447 (test only): Actor::is_visible (drawn; Lua's .visible is "not invisible")
+        Actor *ac=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); lua_pushboolean(L, ac && ac->is_visible()); return 1; }
     else if(!strcmp(op,"f4c-a-word")) { // plan 109 §439 (test only): a representation-A member's record word (f4c_a_word_write) -> its result
         Actor *ac=nscript_get_actor_from_args(L,2); int w=luaL_checkinteger(L,3);
         lua_pushinteger(L, ac ? U6ObjListBridge::get()->f4c_a_word_write(ac, w) : -2); return 1; }

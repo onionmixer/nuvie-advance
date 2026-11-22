@@ -2365,6 +2365,10 @@ inline void U6Actor::init_surrounding_obj(uint16 x, uint16 y, uint8 z, uint16 ac
 
 void U6Actor::die(bool create_body)
 {
+ // [U6 orig] plan 109 §447: a slime split off a contained member record carries the member's status byte (0x2C14F),
+ // its 0x80 read by nuvie as a party member (in_vehicle, the old death path): its death is not translated
+ if(U6ObjListBridge::get()->active() && U6ObjListBridge::get()->f4c_slime.count(id_n))
+   U6ObjListBridge::get()->stop("free L: the death of a slime split off a contained member record (its status 0x80 is nuvie's party bit: not translated)");
  U6ObjListBridge::get()->hook_unsupported("death");
  Game *game = Game::get_game();
  Party *party = game->get_party();
@@ -2915,6 +2919,8 @@ bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
         party->remove_actor(this, true);
         if(sel)
             party->u6_party_mode(false);                  // [U6 orig] 0x2C4DD: 0x13B62
+        if(!bridge->f4c_a_release(this) || generation != bridge->generation() || !bridge->active())   // plan 109 §447
+            { if(refused) *refused = true; return false; }
         bridge->f4c_verify();
         if(refused) *refused = !bridge->active();
         return bridge->active();

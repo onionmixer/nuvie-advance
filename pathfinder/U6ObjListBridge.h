@@ -791,6 +791,9 @@ public:
     // plan 109 F4c-1 (representation A): a member whose record a block read made a contained object - the block's object
     // stays in its container (unbound), nuvie's actor stays hidden with the party aboard
     std::map<int, Obj *> f4c_contained;
+    int f4c_a_freed;                                     // plan 109 §447: the A member whose record the dead look freed (0x1AC65), -1
+    bool f4c_a_release(Actor *a);                        // plan 109 §447: its nuvie actor to the free chain's head (after the roster removal)
+    std::set<int> f4c_slime;                             // plan 109 §445: slimes split off a representation-A record (flags 0x08 in a map run)
     // plan 109 §388: the parent and location bits the record had when it became that contained object - the state ends
     // when the model moves it (its block written out: word 0 on the free chain; a save aboard, a leave, a vehicle
     // switch: 0x1B26F / 0x1B59D re-place it). None of those ends is translated: a typed stop as soon as it is seen
@@ -903,7 +906,6 @@ private:
         int offchain;                                    // plan 109 §438: the member whose own record was the corpse
     };
     std::set<int> f4c_offchain;                          // plan 109 §438: living members whose record is off the chain
-    std::set<int> f4c_slime;                             // plan 109 §445: slimes split off a representation-A record (flags 0x08 in a map run)
     static bool f4c_corpse_same(const U6ObjList::Mem &a, const U6ObjList::Mem &b, int r);
 
     ResActors *res;
