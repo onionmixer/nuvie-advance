@@ -980,7 +980,12 @@ void U6ObjListBridge::bind_events()
                         {
                             Actor *ma = Game::get_game()->get_actor_manager()->get_actor((uint8)r);
                             U6LList *il = ma ? ma->get_inventory_list() : NULL;
-                            if(!ma || (il && il->start()) || m->first_child(r) >= 0)
+                            // (plan 109 §460: or things whose records went out with it - unbound now: f4c_take_actor holds
+                            // them as at the first read)
+                            bool bound_item = false;
+                            for(U6Link *il2 = il ? il->start() : NULL; il2 && !bound_item; il2 = il2->next)
+                                if(obj_record((Obj *)il2->data) >= 0) bound_item = true;
+                            if(!ma || bound_item || m->first_child(r) >= 0)
                             {
                                 char bb[200];
                                 snprintf(bb, sizeof(bb), "free L: block %d ordinal %d takes the freed member record %d as a map object while the member holds things (after its contained state: not translated)", ev.blk, (int)k, r);
@@ -1029,9 +1034,18 @@ void U6ObjListBridge::bind_events()
                     // object's now (a later ordinal that reuses a child's record replaces that child in its turn)
                     std::vector<Obj *> kids;
                     for(U6Link *kl = old->container ? old->container->start() : NULL; kl; kl = kl->next) kids.push_back((Obj *)kl->data);
+                    // (plan 109 §460, codex: the incoming object can be a parked one - another record's: a stop before any
+                    // change; an unbound one is made live by the read's last ordinal into r, after the overwrite below)
+                    if(objs[k] && f4a_parked.count(objs[k]) && obj_record(objs[k]) >= 0 && obj_record(objs[k]) != r)
+                    {
+                        char bb[200];
+                        snprintf(bb, sizeof(bb), "free L: block %d ordinal %d overwrites record %d with the object parked for record %d (not translated)", ev.blk, (int)k, r, obj_record(objs[k]));
+                        stop(bb); continue;
+                    }
                     if(f4c_old_elsewhere(old, ev.blk)) continue;
                     { std::vector<Obj *> &bv = blk_objs[ev.blk]; for(size_t q = 0; q < bv.size(); q++) if(bv[q] == old) bv[q] = NULL; }
                     for(size_t q = 0; q < moved.size(); q++) if(moved[q].first == old) moved[q].first = NULL;   // (deleted below)
+                    const bool in_parked = f4a_parked.count(objs[k]) != 0;
                     bind(r, objs[k]);
                     txn_begin(U6OL_CLEANUP);
                     if(!kids.empty() && !objs[k]->container) objs[k]->make_container();
@@ -1045,6 +1059,13 @@ void U6ObjListBridge::bind_events()
                     txn_end();
                     if(getenv("U6_OBJLIST_TRACE"))
                         fprintf(stderr, "U6OBJLIST free L: block %d ordinal %d overwrote bound record %d; its old object deleted\n", ev.blk, (int)k, r);
+                    if(in_parked)
+                    {
+                        bool last = true;
+                        for(size_t k2 = k + 1; k2 < ev.recs.size() && last; k2++) if(ev.recs[k2] == r) last = false;
+                        if(last && (m->dropped.empty() || !m->dropped[r]))
+                            f4a_unpark_read(objs[k], r, ev.blk, (int)k);
+                    }
                     continue;
                 }
                 if(rec_obj[r] && f4a_parked.count(rec_obj[r]) && objs[k] != rec_obj[r])
@@ -1134,6 +1155,18 @@ void U6ObjListBridge::bind_events()
                 // [U6 orig] plan 109 §388 (F4c-1 A): 0x1BD48 writes every contained record after the block's map record,
                 // whatever its number - a member's record that is such an item goes out as that item (0x1BA62: word 0,
                 // onto the object free chain). The block's object is the one nuvie kept in the container; the state ends
+                // [U6 orig] plan 109 §460: a member's actor record written out with a run (an aboard member's record after a
+                // corpse record that has record 0's bits - 0x1BD48 writes every contained record after the map record): freed
+                // onto the object free chain as any - the read that takes it again goes as §388's (f4c_freed)
+                if(r >= 1 && r < 0x100 && !f4c_contained.count(r) && ghost0
+                   && Game::get_game()->get_party()->contains_actor(Game::get_game()->get_actor_manager()->get_actor((uint8)r)))
+                {
+                    // (scoped to the raise aboard, §458 / §460: the F4c scenes write out the Avatar's record 1 - flags 10,
+                    // word 0 - and the model frees it without a stop: recorded, not changed here)
+                    f4c_freed.insert(r);
+                    if(getenv("U6_OBJLIST_TRACE"))
+                        fprintf(stderr, "U6OBJLIST free L: block %d written out with the actor record %d (ordinal %d, flags %02x parent %d word %04x)\n", ev.blk, r, (int)k, m->flags[r], m->parent(r), m->objw[r]);
+                }
                 if(r >= 1 && r < 0x100 && f4c_contained.count(r))
                 {
                     o = f4c_contained[r];
@@ -1148,7 +1181,14 @@ void U6ObjListBridge::bind_events()
                 // [U6 orig] plan 109 §455: a dead split slime's record left linked with word 0 (§448) - 0x1BD48 writes it as a
                 // contained entry of word 0 after the map record before it (0x1BA62's parent from its position word): not translated
                 if(f4c_unlinked0.count(r))
-                    stop("free L: a block with a linked word-0 record (a dead split slime's or a raised C corpse's) is written out (an entry of word 0: not translated)");
+                {
+                    // [U6 orig] plan 109 §460: 0x1BD48 writes the linked word-0 record as an entry of word 0 (0x1BA62 keeps a
+                    // parent < 0x100 as an inventory's) and frees it - nuvie has no object for it: an empty place in the
+                    // block's list (its re-read is decided there)
+                    f4c_unlinked0.erase(r);
+                    if(getenv("U6_OBJLIST_TRACE"))
+                        fprintf(stderr, "U6OBJLIST free L: block %d written out with the linked word-0 record %d (ordinal %d, flags %02x parent %d) - no object\n", ev.blk, r, (int)k, m->flags[r], m->parent(r));
+                }
                 // plan 109 S7e 3e: a parked object written out waits (record -1) until its block is read again ('L')
                 for(size_t q = 0; o && q < fn_parked.size(); q++)
                     if(fn_parked[q].first == o) fn_parked[q].second = -1;
