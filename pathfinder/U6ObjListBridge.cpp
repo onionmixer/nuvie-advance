@@ -933,11 +933,19 @@ void U6ObjListBridge::bind_events()
                             fprintf(stderr, "U6OBJLIST free L: block %d ordinal %d takes the freed member record %d again (flags %x word %x)\n", ev.blk, (int)k, r, m->flags[r], m->objw[r]);
                         // a contained entry again: representation A goes on (below). A map object (B): f4c_take_actor holds the
                         // member's items as cut records, which they are not here - not translated, stopped before any change
+                        // plan 109 §452: with nothing to hold (the member's nuvie inventory empty, no record under r in the
+                        // model - the A read left none, the write-out took the record's run) the read makes it representation
+                        // B as the first read did (below); anything else stays a typed stop
                         if((m->flags[r] & 0x18) == 0)
                         {
-                            char bb[200];
-                            snprintf(bb, sizeof(bb), "free L: block %d ordinal %d takes the freed member record %d as a map object (after its contained state: not translated)", ev.blk, (int)k, r);
-                            stop(bb); continue;
+                            Actor *ma = Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+                            U6LList *il = ma ? ma->get_inventory_list() : NULL;
+                            if(!ma || (il && il->start()) || m->first_child(r) >= 0)
+                            {
+                                char bb[200];
+                                snprintf(bb, sizeof(bb), "free L: block %d ordinal %d takes the freed member record %d as a map object while the member holds things (after its contained state: not translated)", ev.blk, (int)k, r);
+                                stop(bb); continue;
+                            }
                         }
                     }
                     // [U6 orig] plan 109 F4c-1: the block read took party member r's cut actor record as this ordinal
@@ -1021,6 +1029,15 @@ void U6ObjListBridge::bind_events()
                     if(getenv("U6_OBJLIST_TRACE"))
                         fprintf(stderr, "U6OBJLIST free L: block %d ordinal %d took cut object record %d; its old object deleted\n", ev.blk, (int)k, r);
                     continue;
+                }
+                // [U6 orig] plan 109 §452: the read makes a new object of this entry; nuvie's block list still holds a cut
+                // record's object parked in the free-L holder (nuvie did not reload the block) - one object for two records
+                // (the cut one keeps its own in the original): not translated
+                if(objs[k] && f4a_parked.count(objs[k]) && obj_record(objs[k]) >= 0 && obj_record(objs[k]) != r)
+                {
+                    char bb[200];
+                    snprintf(bb, sizeof(bb), "free L: block %d ordinal %d reads into record %d the object parked for cut record %d (not translated)", ev.blk, (int)k, r, obj_record(objs[k]));
+                    stop(bb); continue;
                 }
                 rec_obj[r] = objs[k];
                 if(objs[k]) obj_rec[objs[k]] = r;
@@ -3002,7 +3019,13 @@ void U6ObjListBridge::verify()
             {
                 // plan 109 F4a-1c: a cut map record parked at the cache rebuild - its record stays as it was (on the map)
                 if(!f4a_parked.count(o) || m->dropped.empty() || !m->dropped[r])
-                    { snprintf(b, sizeof(b), "verify: record %d (type %x) in the free-L holder but not a cut map record", r, m->objw[r] & 0x3FF); stop(b); return; }
+                    {
+                        // (plan 109 §452: seen when a later read of a block whose objects were parked binds its ordinals to nuvie's
+                        // stale block list - the model rewrote the block since; the parked object is another entry's)
+                        snprintf(b, sizeof(b), "verify: record %d (type %x) in the free-L holder but not a cut map record (object %x:%d, %s%s; a re-read's stale block list?)", r, m->objw[r] & 0x3FF,
+                                 o->obj_n, o->frame_n, f4a_parked.count(o) ? "parked" : "not parked", o == f4c_consumed ? ", the consumed object" : "");
+                        stop(b); return;
+                    }
                 break;
             }
             if(c && c == fn_holder)
