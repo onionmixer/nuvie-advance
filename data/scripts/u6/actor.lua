@@ -2949,6 +2949,8 @@ function caught_by_guard(actor)
       -- [U6 orig] shadow list nuvie gives up solo mode first so that Player::move takes everyone (plan 109i-20); with it the
       -- [U6 orig] translated 0x18668 does the 0x13B62 itself (plan 109i-42-1)
       if not u6_shadow_active() then party_u6_party_mode() end
+      -- [U6 orig] plan 109 §469: aboard, the jail's window writes the roster out with the vehicle's block (record 0 stays)
+      if u6_shadow_active() and party_u6_arrest_aboard() == false then return false end
       player_move(0xe7, 0xba, 0, true)
    
       local cur_hour = clock_get_hour()

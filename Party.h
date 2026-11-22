@@ -152,6 +152,7 @@ protected:
  void u6_party_mode_reset(); // U6: original party-mode reset 0x2B1AC
  void u6_combat_entry(); // U6: original combat entry 0x2B0B8 (the 'C' command and the combat load)
  bool u6_raise_selection(); // plan 109 §458: 0x1890C aboard - the selection leaves the vehicle (record 0 stays: the ghost)
+ bool u6_arrest_aboard();   // plan 109 §469: 0x2994E aboard - the party taken out of the vehicle (record 0 stays: the ghost)
  void u6_party_mode(bool u6_erase = true); // S14b-4: false when the caller erased first (a death) // U6: original party mode 0x13B62 (plan 109i-20)
  void u6_solo_mode(int k); // U6: the original solo key's worktype writes and selection (0x13FB4..0x14063)
  static bool u6_unfit(Actor *a); // U6: status & 0x16, corpser flag (movement flags & 0x10) or charmed (object flags & 4)

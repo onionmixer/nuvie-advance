@@ -833,6 +833,30 @@ bool Party::u6_raise_selection()
 	return bridge->active();
 }
 
+/* [U6 orig] plan 109 §469 (107d): the arrest aboard - 0x2994E calls 0x18668(0xE7, 0xBA, 0, 0) with 2C54 == 8E50 (no 0xFF,
+ * no selection first): the jail's 0x1838C writes out the vehicle's block - the roster records inside record 0 with it -
+ * and its reads take them; 0x185BE's 0x13B62 -> 0x13AE6(0) then selects roster[0] (the aboard state ends) while record 0
+ * stays on the map (the ghost). nuvie: the selection made here (the teleport's own centre is the destination); a skiff /
+ * raft without hull records only, else a typed stop */
+bool Party::u6_arrest_aboard()
+{
+	U6ObjListBridge *bridge = U6ObjListBridge::get();
+	if(!in_vehicle || !bridge->active())
+		return true;
+	Actor *v = actor_manager->get_actor(0);
+	if(num_in_party < 1 || !v || (v->get_obj_n() != OBJ_U6_SKIFF && v->get_obj_n() != OBJ_U6_RAFT)
+	   || (v->get_surrounding_obj_list() && !v->get_surrounding_obj_list()->empty()))
+		{ bridge->vehicle_untranslated("the arrest aboard a ship (hull records) or without a roster (0x2994E aboard, plan 107d)"); return false; }
+	bridge->ghost0 = true;
+	bridge->arrest_aboard = true;                         // (the teleport's 2C54: the aboard slot - codex review)
+	in_vehicle = false;                                   // (actor 0 stays as it is: the ghost)
+	game->get_player()->set_actor(member[0].actor, true); // (nuvie's own selection before its teleport)
+	if(getenv("U6_OBJLIST_TRACE"))
+		fprintf(stderr, "U6OBJLIST vehicle: the arrest aboard - roster[0] %d selected, record 0 (word %x) stays on the map at %d,%d,%d\n",
+		        member[0].actor->get_actor_num(), v->get_obj_n(), v->get_x(), v->get_y(), v->get_z());
+	return bridge->active();
+}
+
 void Party::u6_party_mode(bool u6_erase)
 {
 	Player *player = game->get_player();

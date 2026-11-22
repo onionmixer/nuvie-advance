@@ -802,6 +802,7 @@ public:
     std::set<int> f4c_unlinked0;                         // plan 109 §448: dead split slimes left linked with word 0 (no predecessor)
     bool ghost0;                                         // plan 109 §458: record 0 left on the map as a vehicle the party has left (107d)
     bool freed_defer;                                    // plan 109 §467: freed member records are taken by a later update (the castle's read)
+    bool arrest_aboard;                                  // plan 109 §469: the teleport's 2C54 is the aboard slot (0x185BE's 0x13AE6(0) still runs)
     std::set<std::pair<int, int> > blk_noobj;            // plan 109 §462: written-out entries with no nuvie object (block, ordinal)
     // plan 109 §459: member r's record is in record 0's inventory (the party aboard: flags 0x10, parent 0)
     bool aboard_member(int r) const;
