@@ -43,7 +43,8 @@ struct State : public U6Death::State
     // it (0x1AC65) and the revive's 0x1B26F then finds no predecessor (0x1AB25 stops at -1, 0x1B38A returns -1) - that
     // failure is expected, not a record outside the chain
     int actor_corpse, expected_pf; bool actor_corpse_deleted;
-    State() : mp(0), xp(0), intel(0), w9e35(0), roster(0), party_n(0), karma(0), rcb(0), actor_corpse(-1), expected_pf(0), actor_corpse_deleted(false) {}
+    int c_corpse;                      // plan 109 §457: a contained corpse whose 0x1AC65 found no predecessor (left linked, word 0)
+    State() : mp(0), xp(0), intel(0), w9e35(0), roster(0), party_n(0), karma(0), rcb(0), actor_corpse(-1), expected_pf(0), actor_corpse_deleted(false), c_corpse(-1) {}
 };
 
 // ---- 0x2B549(a): an actor's maximum magic points by its word's type (the result is stored as a byte by the callers)
@@ -97,10 +98,20 @@ inline int raise(State &s, int corpse)
         U6Combat::Act g = { ACT_GIVE, c, 0, a, 0, st }; s.acts.push_back(g);
     }
     size_t e0 = m.events.size();
+    const bool contained = (m.flags[corpse] & 0x18) != 0;
+    const int pfd = m.pred_fail;
     if(!m.del(corpse))                                                  // 0x1B1D6: 0x1AC65(corpse)
         m.hang++;
     else if(corpse == s.actor_corpse)
         s.actor_corpse_deleted = true;
+    else if(contained && m.pred_fail == pfd + 1 && m.last_pred < 0 && s.c_corpse < 0)
+    {
+        // [U6 orig] plan 109 §457: a contained corpse (representation C) - 0x1AB25 from its parent word follows the next
+        // links to a negative one and returns -1 (1AB25:16-19, no read past the list); 0x1AC65 writes word 0 and unlinks
+        // nothing: the record stays linked (defined)
+        s.expected_pf++;
+        s.c_corpse = corpse;
+    }
     for(size_t e = e0; e < m.events.size(); e++)
         if(m.events[e].kind == 'D' && !m.events[e].recs.empty())
         {

@@ -6480,11 +6480,32 @@ bool U6ObjListBridge::resurrect_party()
     else if(ps.complex)
         snprintf(b, sizeof(b), "resurrection: the list changes are not all translated (body parts / an actor record as a corpse)");
     else if(s->pred_fail || s->ub_events || s->uninit || s->hang)
+    {
         snprintf(b, sizeof(b), "resurrection: undefined behaviour in the model");
+        if(getenv("U6_OBJLIST_TRACE"))
+        {
+            std::string al;
+            for(size_t i = 0; i < ps.acts.size() && al.size() < 200; i++) { char e[24]; snprintf(e, sizeof(e), " %d:%d", ps.acts[i].kind, ps.acts[i].r); al += e; }
+            fprintf(stderr, "U6OBJLIST resurrection trial: pred_fail %d (last pred of %d) ub %d uninit %d hang %d; acts%s\n", s->pred_fail, s->last_pred, s->ub_events, s->uninit, s->hang, al.c_str());
+        }
+    }
     // plan 109 §438 (representation C): the held corpse records must come through as they were (word / flags / quantity /
     // position / next / list place) and no act may name them
     for(std::map<int, Obj *>::const_iterator ci = f4c_corpse.begin(); ci != f4c_corpse.end() && !b[0]; ++ci)
     {
+        // plan 109 §457: the raised corpse itself (ps.c_corpse) - named only by its own delete (no give out of it)
+        if(ci->first == ps.c_corpse)
+        {
+            int dels = 0, other = 0;
+            for(size_t i = 0; i < ps.acts.size(); i++)
+            {
+                if(ps.acts[i].r == ci->first) { if(ps.acts[i].kind == U6Combat::ACT_DEL) dels++; else other++; }
+                if(ps.acts[i].kind == U6Resurrect::ACT_GIVE && ps.acts[i].y == ci->first) other++;
+            }
+            if(dels != 1 || other || s->objw[ci->first] != 0)
+                snprintf(b, sizeof(b), "free L: the party's resurrection raises from the corpse record %d of a contained member record in a shape not translated", ci->first);
+            continue;
+        }
         bool named = false;
         for(size_t i = 0; i < ps.acts.size(); i++) if(ps.acts[i].r == ci->first) named = true;
         if(named || !f4c_corpse_same(*m, *s, ci->first))
@@ -6518,6 +6539,8 @@ bool U6ObjListBridge::resurrect_party()
                 snprintf(b, sizeof(b), "resurrection: act %d on actor %d without an actor", a.kind, a.r);
             continue;
         }
+        if(a.r == ps.c_corpse && a.kind == U6Combat::ACT_DEL && f4c_corpse.count(a.r))
+            continue;                                    // plan 109 §457: the held C corpse (no bound object)
         Obj *o = rec_obj[a.r];
         if(!o)
             { snprintf(b, sizeof(b), "resurrection: act %d on record %d without an object", a.kind, a.r); break; }
@@ -6559,6 +6582,25 @@ bool U6ObjListBridge::resurrect_party()
     if(offchain >= 0)
         f4c_offchain.insert(offchain);               // plan 109 §438: before attack_apply's verify (alive, its record off the chain)
     res = ra;
+    // [U6 orig] plan 109 §457: the raised C corpse - the original's delete left it linked with word 0: its held body object
+    // goes now (not through the act list: it has no binding), the record joins the linked word-0 records (§448 / §455)
+    if(ps.c_corpse >= 0 && f4c_corpse.count(ps.c_corpse))
+    {
+        Obj *body = f4c_corpse[ps.c_corpse];
+        f4c_corpse.erase(ps.c_corpse); f4c_corpse_sig.erase(ps.c_corpse);
+        f4c_unlinked0.insert(ps.c_corpse);
+        for(size_t i = 0; i < ps.acts.size(); i++)
+            if(ps.acts[i].r == ps.c_corpse && ps.acts[i].kind == U6Combat::ACT_DEL) { ps.acts.erase(ps.acts.begin() + i); break; }
+        if(body)
+        {
+            txn_begin(U6OL_CLEANUP);
+            if(body->get_container_obj() && body->get_container_obj()->container) body->get_container_obj()->container->remove(body);
+            delete_obj(body);
+            txn_end();
+        }
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST resurrection: raised from the C corpse %d - left linked with word 0 (flags %02x), its held body deleted\n", ps.c_corpse, m->flags[ps.c_corpse]);
+    }
     attack_apply(ps.acts, "resurrection", true);
     res = NULL;
     if(!shadow && offchain >= 0)
