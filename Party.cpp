@@ -789,6 +789,18 @@ bool Party::u6_rest_room(MapCoord &loc)
  * [U6 orig] plan 109i-42 ds2CC4: first the solo member (ds:2CC3, roster 0 in party mode) gets the saved worktype ds:2CC4
  * back (0x13B6B / 0x13B7F), then ds:2CC4 = roster[0]'s worktype (0x13BA7) and roster[0] WT 2. The worktypes are plain
  * byte writes as the original's (no set_worktype side effects); the selection (0x13AE6(0)) and the mode byte come after. */
+/* plan 109 §470: actor 0's body list is exactly the model's hull picks for record 0 (a rejecting comparison) */
+static bool u6_ship_body_is_picks(U6ObjListBridge *bridge, Actor *v)
+{
+	std::vector<int> picks = bridge->ship_picks_here();
+	std::set<Obj *> want, now;
+	for(size_t i = 0; i < picks.size(); i++)
+		want.insert(bridge->record_obj(picks[i]));
+	std::list<Obj *> *l = v->get_surrounding_obj_list();
+	if(l) now.insert(l->begin(), l->end());
+	return !want.count(NULL) && want == now && (l ? l->size() : 0) == picks.size();
+}
+
 /* [U6 orig] plan 109 §458 (107d stage 1): 0x1890C aboard - 2C54 = 0xFF, then 0x13B62 -> 0x13AE6(0) selects roster[0]:
  * the party is no longer aboard (2C54 != 8E50) while record 0 stays on the map with the vehicle's word, status and worktype
  * (the "ghost"); the roster records inside record 0 leave it with the teleport's 0x185BE. Only a skiff / raft (no hull
@@ -812,13 +824,7 @@ bool Party::u6_raise_selection()
 		// rebuild it); the Help with a living leader writes block 26 out at level 0xF - not translated yet
 		if(leader_inside)
 			{ bridge->vehicle_untranslated("the Help aboard a ship with a living leader (the level-0xF window writes the hull records out, plan 107d)"); return false; }
-		std::vector<int> picks = bridge->ship_picks_here();
-		std::set<Obj *> want, now;
-		for(size_t i = 0; i < picks.size(); i++)
-			want.insert(bridge->record_obj(picks[i]));
-		std::list<Obj *> *l = v->get_surrounding_obj_list();
-		if(l) now.insert(l->begin(), l->end());
-		if(want.count(NULL) || want != now || (l ? l->size() : 0) != picks.size())
+		if(!u6_ship_body_is_picks(bridge, v))
 			{ bridge->vehicle_untranslated("the raise aboard a ship whose body list is not the model's hull picks (plan 107d)"); return false; }
 	}
 	int px = 0, py = 0;
@@ -862,9 +868,14 @@ bool Party::u6_arrest_aboard()
 	if(!in_vehicle || !bridge->active())
 		return true;
 	Actor *v = actor_manager->get_actor(0);
-	if(num_in_party < 1 || !v || (v->get_obj_n() != OBJ_U6_SKIFF && v->get_obj_n() != OBJ_U6_RAFT)
-	   || (v->get_surrounding_obj_list() && !v->get_surrounding_obj_list()->empty()))
-		{ bridge->vehicle_untranslated("the arrest aboard a ship (hull records) or without a roster (0x2994E aboard, plan 107d)"); return false; }
+	const bool ship = v && v->get_obj_n() == OBJ_U6_SHIP;
+	if(num_in_party < 1 || !v || (v->get_obj_n() != OBJ_U6_SKIFF && v->get_obj_n() != OBJ_U6_RAFT && !ship)
+	   || (!ship && v->get_surrounding_obj_list() && !v->get_surrounding_obj_list()->empty()))
+		{ bridge->vehicle_untranslated("the arrest aboard a vehicle that is no skiff / raft / ship, or without a roster (0x2994E aboard, plan 107d)"); return false; }
+	// [U6 orig] plan 109 §471: aboard a ship the jail's window writes block 26 out - the hull records and record 0's contained
+	// run (the roster records; record 0 itself stays) freed; the jail's reads may take them (the bridge's ghost0 'U' branch)
+	if(ship && !u6_ship_body_is_picks(bridge, v))
+		{ bridge->vehicle_untranslated("the arrest aboard a ship whose body list is not the model's hull picks (plan 107d)"); return false; }
 	bridge->ghost0 = true;
 	bridge->arrest_aboard = true;                         // (the teleport's 2C54: the aboard slot - codex review)
 	in_vehicle = false;                                   // (actor 0 stays as it is: the ghost)

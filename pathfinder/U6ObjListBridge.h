@@ -803,7 +803,9 @@ public:
     bool ghost0;                                         // plan 109 §458: record 0 left on the map as a vehicle the party has left (107d)
     bool freed_defer;                                    // plan 109 §467: freed member records are taken by a later update (the castle's read)
     bool arrest_aboard;
-    bool ghost_hull_out;                                 // plan 109 §470: a ghost ship's hull written out in this update                                  // plan 109 §469: the teleport's 2C54 is the aboard slot (0x185BE's 0x13AE6(0) still runs)
+    bool ghost_hull_out;                                 // plan 109 §470: a ghost ship's hull written out in this update
+    bool ghost_hull_pending;                             // plan 109 §471: a ghost ship's hull block stays written out
+    bool ghost_hull_obj(Obj *o) const;                   // plan 109 §471: o is in the ghost ship's body list                                  // plan 109 §469: the teleport's 2C54 is the aboard slot (0x185BE's 0x13AE6(0) still runs)
     std::set<std::pair<int, int> > blk_noobj;            // plan 109 §462: written-out entries with no nuvie object (block, ordinal)
     // plan 109 §459: member r's record is in record 0's inventory (the party aboard: flags 0x10, parent 0)
     bool aboard_member(int r) const;

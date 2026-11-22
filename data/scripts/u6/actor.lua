@@ -1128,6 +1128,11 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 					-- (flags[r] &= 0xFD: the record's byte - the block object's for an F4c-1 A member, cleared in the model)
 					if not a_dying and not d_split then defender.visible = true end
 					
+					-- [U6 orig] plan 109 §471 (codex): 0x2C2E5's ship destruction picks the hull by 0x1A62D - on the ghost ship (the
+					-- party not aboard) not translated
+					if defender.obj_n == 412 and defender.actor_num == 0 and u6_shadow_active() and Actor.get_player_actor().actor_num ~= 0 then
+						u6_vehicle_untranslated("the ghost ship destroyed (0x2C2E5's hull pick, plan 107d)")
+					end
 					if defender.obj_n == 412 and defender.actor_num == 0 then --handle ship destruction
 						Actor.unlink_surrounding_objs(defender, true) --unlink ship front/back and make objects temporary.
 						defender.base_obj_n = 0x19f --raft
