@@ -1316,7 +1316,15 @@ function actor_dead(actor)
 	-- [U6 orig] plan 109 §458: a member's death aboard is 0x2C2E5 on a record inside record 0 (its corpse from the packed
 	-- bytes, the record to level 0xF) - nuvie's raft rule below leaves the model as it was: a typed stop with the shadow
 	if in_vehicle and u6_shadow_active() then
-		u6_vehicle_untranslated("the death of a party member aboard (0x2C2E5 on a record inside record 0)")
+		-- [U6 orig] plan 109 §459: 0x2C2E5's death branch on the record inside record 0 (Actor.u6_dies: as a contained
+		-- member record's - 0x2B5A4, the roster, 0x1AFFA's corpse from the packed bytes, the record to level 0xF)
+		local done, refused, keep_wt = Actor.u6_dies(actor)
+		if refused or not done then return false end
+		if actor.actor_num == 1 then
+			g_avatar_died = true
+			g_avatar_died_selected = u6_selected_num() == 1
+		end
+		return true, keep_wt
 	end
 
 	-- [U6 orig] 0x2C2E5's death branch for the list (plan 100): 0x2B5A4 (the death look, blood for flag 0x2000 /

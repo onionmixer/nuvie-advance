@@ -801,6 +801,9 @@ public:
     std::set<int> f4c_slime;                             // plan 109 §445: slimes split off a representation-A record (flags 0x08 in a map run)
     std::set<int> f4c_unlinked0;                         // plan 109 §448: dead split slimes left linked with word 0 (no predecessor)
     bool ghost0;                                         // plan 109 §458: record 0 left on the map as a vehicle the party has left (107d)
+    // plan 109 §459: member r's record is in record 0's inventory (the party aboard: flags 0x10, parent 0)
+    bool aboard_member(int r) const;
+    bool f4c_aboard_kids_ok(const U6ObjList::Mem &t, int a, int c, Actor *actor) const;
     // plan 109 §388: the parent and location bits the record had when it became that contained object - the state ends
     // when the model moves it (its block written out: word 0 on the free chain; a save aboard, a leave, a vehicle
     // switch: 0x1B26F / 0x1B59D re-place it). None of those ends is translated: a typed stop as soon as it is seen

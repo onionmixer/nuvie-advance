@@ -762,7 +762,7 @@ bool U6Actor::u6_hit(bool show)
  // [U6 orig] plan 109 §383: 0x2C20F reads the record's X / Y (ds:6828) - for a member whose record is a contained
  // object (F4c-1 A) the raw bytes, not the hidden actor's square
  int hx = x, hy = y;
- { int aw, af; bool ab, ac; if(bridge->f4c_a_info(this, &aw, &af, &ab, &ac)) bridge->actor_record_xy(this, hx, hy); }
+ { int aw, af; bool ab, ac; if(bridge->f4c_a_info(this, &aw, &af, &ab, &ac) || bridge->aboard_member(id_n)) bridge->actor_record_xy(this, hx, hy); }   // (plan 109 §459: aboard too)
  U6Hit::State s; s.actor = id_n; s.x = hx; s.y = hy; s.show = show ? 1 : 0;
  uint16 cx,cy; g->get_map_window()->u6_effect_centre(cx,cy); s.cx = cx; s.cy = cy;
  s.pending = bridge->effect_pending(); hit_read(s,this);
@@ -2912,7 +2912,8 @@ bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
     bool active = bridge->active(); unsigned generation = bridge->generation();
     uint16 t = obj_n;
     const bool split_slime = active && bridge->f4c_slime.count(id_n);   // plan 109 §448 (actor_dies erases it)
-    if(active && bridge->f4c_contained.count(id_n))
+    // (plan 109 §459: a member aboard - its record in record 0's inventory - dies by the same translation)
+    if(active && (bridge->f4c_contained.count(id_n) || bridge->aboard_member(id_n)))
     {
         // [U6 orig] plan 109 §399 (stage 2-4): the death of a member whose record is a contained object (F4c-1 A) -
         // 0x2C2E5's branch reads the record's word (the block object's), not the hidden actor's type: the trial on a copy

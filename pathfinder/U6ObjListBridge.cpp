@@ -1148,7 +1148,7 @@ void U6ObjListBridge::bind_events()
                 // [U6 orig] plan 109 §455: a dead split slime's record left linked with word 0 (§448) - 0x1BD48 writes it as a
                 // contained entry of word 0 after the map record before it (0x1BA62's parent from its position word): not translated
                 if(f4c_unlinked0.count(r))
-                    stop("free L: a block with a dead split slime's linked word-0 record is written out (an entry of word 0: not translated)");
+                    stop("free L: a block with a linked word-0 record (a dead split slime's or a raised C corpse's) is written out (an entry of word 0: not translated)");
                 // plan 109 S7e 3e: a parked object written out waits (record -1) until its block is read again ('L')
                 for(size_t q = 0; o && q < fn_parked.size(); q++)
                     if(fn_parked[q].first == o) fn_parked[q].second = -1;
@@ -3100,6 +3100,9 @@ void U6ObjListBridge::verify()
                 const int pr = m->parent(r);
                 std::map<int, Obj *>::const_iterator ai = f4c_contained.find(pr);
                 if(ai != f4c_contained.end() && ai->second == c) cr = pr;
+                // plan 109 §459: a child of a held representation-C corpse (an aboard member's things, 0x1AFFA)
+                std::map<int, Obj *>::const_iterator ci = f4c_corpse.find(pr);
+                if(ci != f4c_corpse.end() && ci->second == c) cr = pr;
             }
             if(!u6_contained_state(*m, r) || !c || m->parent(r) != cr)
             {
@@ -5198,7 +5201,8 @@ struct DeathCallbacks : public U6Death::Callbacks
 const char *U6ObjListBridge::f4c_a_death_class(Actor *actor, bool *defined)
 {
     *defined = false;
-    if(f4c_a_flags(actor) < 0)
+    // (plan 109 §459: or a member's record inside record 0 - the party aboard - as 0x2C2E5 runs on any record)
+    if(f4c_a_flags(actor) < 0 && !aboard_member(actor ? actor->get_actor_num() : -1))
         return "the record is not a valid contained record";
     const int a = actor->get_actor_num();
     sync_payload();
@@ -5250,8 +5254,22 @@ const char *U6ObjListBridge::f4c_a_death_class(Actor *actor, bool *defined)
         cls = "defined: no corpse - the dead look freed the record (0x1AC65: word 0, out of its run, the actor free chain's head), 0x1AFFA makes nothing";
     else if(c < 0) cls = "no corpse record";
     else if(s.complex || !s.bodies.empty() || s.self_freed >= 0) cls = "a spill / body deletion";
-    else if(t->first_child(a) >= 0 || m->first_child(a) >= 0) cls = "the record has children";
+    else if(t->first_child(a) >= 0) cls = "the record has children";
+    else if(m->first_child(a) >= 0 && !(aboard_member(a) && f4c_aboard_kids_ok(*t, a, c, actor)))
+        cls = "the record has children";
     else cls = "defined: the dead look's word and blood, a corpse with the contained bit in a map run, the record to level 0xF";
+    if(getenv("U6_OBJLIST_TRACE") && aboard_member(a))
+    {
+        std::string kl; int n = 0;
+        for(int k = m->first_child(a); k >= 0 && n < 40; k = m->next_child(a, k), n++)
+        {
+            Obj *o = rec_obj[k]; char e[96];
+            snprintf(e, sizeof(e), " %d(obj %s held %d loc %d; trial parent %d flags %02x)", k, o ? "yes" : "no", o && o->get_actor_holding_obj() ? o->get_actor_holding_obj()->get_actor_num() : -1,
+                     o ? (int)o->get_engine_loc() : -1, t->parent(k) & 0xFFFF, t->flags[k]);
+            kl += e;
+        }
+        fprintf(stderr, "U6OBJLIST aboard death trial: corpse %d, trial first child of %d = %d; children:%s\n", c, a, t->first_child(a), kl.c_str());
+    }
     (void)fd;
     if(getenv("U6_OBJLIST_TRACE"))
     {
@@ -5322,7 +5340,7 @@ void U6ObjListBridge::f4c_a_death_trial(Actor *actor)
  * that was the record's (f4c_contained) is gone with it. */
 bool U6ObjListBridge::f4c_a_dies(Actor *actor)
 {
-    if(f4c_a_flags(actor) < 0)
+    if(f4c_a_flags(actor) < 0 && !aboard_member(actor ? actor->get_actor_num() : -1))
         return false;
     if(cmd_on || !txns.empty() || !m->events.empty())
         { stop("free L: a contained member record's death inside another list operation"); return false; }
@@ -5349,6 +5367,9 @@ bool U6ObjListBridge::f4c_a_dies(Actor *actor)
     s.m = m; s.z = m->level; s.hp = hp; s.wt = wt; s.move_flags = mf; s.base_obj = bo; s.dcb = &cb;
     const size_t al0 = m->alloc_log.size();
     std::vector<std::pair<int, Obj *> > olds;            // each create's record with nuvie's object on it before
+    std::vector<int> kids;                               // plan 109 §459: an aboard member's things (into the corpse)
+    if(aboard_member(a))
+        for(int k = m->first_child(a), n = 0; k >= 0 && n < U6ObjList::N; k = m->next_child(a, k), n++) kids.push_back(k);
     U6Death::death_look(s, a, false);
     const int c = s.aborted ? -1 : U6Death::corpse(s, a);
     m->move_flags = mf0;
@@ -5360,7 +5381,7 @@ bool U6ObjListBridge::f4c_a_dies(Actor *actor)
         // chain's head (ds:BDD6); then 0x2B771's 0x1A081 sets the slimes' frames; 0x1AFFA returns -1 at once (word 0): no
         // corpse. nuvie's object of the record (the block's, in the egg) is gone; the member's actor goes to nuvie's
         // free chain after the roster removal (f4c_a_release); the frames 0x1A081 wrote go to nuvie
-        Obj *cobj = f4c_contained[a];
+        Obj *cobj = f4c_contained.count(a) ? f4c_contained[a] : NULL;   // (none aboard, plan 109 §459)
         f4c_contained.erase(a); f4c_a_state.erase(a);
         if(cobj)
         {
@@ -5380,14 +5401,20 @@ bool U6ObjListBridge::f4c_a_dies(Actor *actor)
     }
     if(s.aborted || c < 0 || model_broken() || s.complex || !s.bodies.empty() || s.self_freed >= 0)
         { stop("free L: a contained member record's death differs from its trial"); return false; }
-    Obj *cobj = f4c_contained[a];
+    Obj *cobj = f4c_contained.count(a) ? f4c_contained[a] : NULL;   // (none aboard, plan 109 §459)
     f4c_contained.erase(a); f4c_a_state.erase(a);        // (before any verify: the record is no contained record now)
     ObjManager *om = Game::get_game()->get_obj_manager();
     char tb[200]; tb[0] = 0;
     std::string made;
-    for(size_t q = al0; q + 2 < m->alloc_log.size(); q += 3)
+    // the creates' records: the allocator's log while the free chain runs through L (F4); else (plan 109 §459: an aboard
+    // member's death in plain play) the death's ACT_CREATE acts (the blood 0x2B5A4, the corpse 0x1AFFA)
+    std::vector<int> made_recs;
+    for(size_t q = al0; q + 2 < m->alloc_log.size(); q += 3) made_recs.push_back(m->alloc_log[q + 1]);
+    if(made_recs.empty())
+        for(size_t q = 0; q < s.acts.size(); q++) if(s.acts[q].kind == U6Combat::ACT_CREATE) made_recs.push_back(s.acts[q].r);
+    for(size_t q = 0; q < made_recs.size(); q++)
     {
-        const int r = m->alloc_log[q + 1];
+        const int r = made_recs[q];
         if(r < 0x100 || r >= U6ObjList::N) { snprintf(tb, sizeof(tb), "free L: the death's create took record %d", r); break; }
         Obj *n = NULL;
         if(r != c)
@@ -5428,6 +5455,26 @@ bool U6ObjListBridge::f4c_a_dies(Actor *actor)
     if(tb[0]) { stop(tb); return false; }
     if(!f4c_corpse.count(c))
         { stop("free L: a contained member record's death made no corpse record of its own"); return false; }
+    if(!kids.empty())
+    {
+        // [U6 orig] plan 109 §459: 0x1AFFA moved the member's things into the corpse (state 8, flags |= 1): nuvie's objects
+        // leave the actor's inventory (unreadied without usecode, as 0x1AC65 / 0x20DD) into the held body
+        Obj *body = f4c_corpse[c];
+        if(!body) { stop("free L: an aboard member's corpse has no held body for its things"); return false; }
+        if(!body->container) body->make_container();
+        txn_begin(U6OL_CLEANUP);
+        for(size_t q = 0; q < kids.size(); q++)
+        {
+            Obj *o = rec_obj[kids[q]];
+            if(!o || (m->parent(kids[q]) & 0xFFFF) != c) { txn_end(); stop("free L: an aboard member's thing did not go into its corpse"); return false; }
+            actor->inventory_remove_obj(o, false);       // (unreadied without usecode; a lit torch's light off - codex review)
+            body->container->addAtPos(body->container->count(), o);
+            o->set_in_container(body);
+            o->status |= OBJ_STATUS_OK_TO_TAKE;
+        }
+        txn_end();
+        f4c_corpse_sig[c] = f4c_corpse_signature(c);
+    }
     // the block object that was the record's: out of its container, gone (the record is the dead member's again)
     if(cobj)
     {
@@ -6551,6 +6598,7 @@ bool U6ObjListBridge::resurrect_party()
             // the child is in the corpse in both lists (the original moves only the corpse's direct children)
             int par = m->parent(a.r);
             Obj *corpse = record_obj(par);
+            if(!corpse && f4c_corpse.count(par)) corpse = f4c_corpse[par];   // (plan 109 §459: a held representation-C corpse)
             if(!corpse || o->get_container_obj() != corpse || ((corpse->obj_n != 0x153 && corpse->obj_n != 0x162))
                || corpse->quality != (a.y & 0xFF))
                 snprintf(b, sizeof(b), "resurrection: record %d is not in the nuvie corpse of actor %d", a.r, a.y);
@@ -6586,24 +6634,27 @@ bool U6ObjListBridge::resurrect_party()
     res = ra;
     // [U6 orig] plan 109 §457: the raised C corpse - the original's delete left it linked with word 0: its held body object
     // goes now (not through the act list: it has no binding), the record joins the linked word-0 records (§448 / §455)
+    Obj *c_body = NULL;                                  // (deleted after the gives took its things out: plan 109 §459)
     if(ps.c_corpse >= 0 && f4c_corpse.count(ps.c_corpse))
     {
-        Obj *body = f4c_corpse[ps.c_corpse];
+        c_body = f4c_corpse[ps.c_corpse];
         f4c_corpse.erase(ps.c_corpse); f4c_corpse_sig.erase(ps.c_corpse);
         f4c_unlinked0.insert(ps.c_corpse);
         for(size_t i = 0; i < ps.acts.size(); i++)
             if(ps.acts[i].r == ps.c_corpse && ps.acts[i].kind == U6Combat::ACT_DEL) { ps.acts.erase(ps.acts.begin() + i); break; }
-        if(body)
-        {
-            txn_begin(U6OL_CLEANUP);
-            if(body->get_container_obj() && body->get_container_obj()->container) body->get_container_obj()->container->remove(body);
-            delete_obj(body);
-            txn_end();
-        }
+    }
+    attack_apply(ps.acts, "resurrection", true);
+    if(c_body)
+    {
+        if(c_body->container && c_body->container->start())
+            { stop("resurrection: the held C corpse still holds things after the raise (not translated)"); return false; }
+        txn_begin(U6OL_CLEANUP);
+        if(c_body->get_container_obj() && c_body->get_container_obj()->container) c_body->get_container_obj()->container->remove(c_body);
+        delete_obj(c_body);
+        txn_end();
         if(getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST resurrection: raised from the C corpse %d - left linked with word 0 (flags %02x), its held body deleted\n", ps.c_corpse, m->flags[ps.c_corpse]);
     }
-    attack_apply(ps.acts, "resurrection", true);
     res = NULL;
     if(!shadow && offchain >= 0)
         f4c_offchain.erase(offchain);
@@ -7337,6 +7388,27 @@ int U6ObjListBridge::f4c_a_word_write(Actor *a, int word)
 /* [U6 orig] plan 109 §393: ds:A0AB[r] of a member whose record is a contained object (F4c-1 A) is the block object's
  * flags byte - the status timers (13305:141-192), 0x2B448 / 0x2B3D7's curse test and 0x2B04E read and clear its bits
  * 0x02 / 0x04 / 0x40; the hidden actor's own bits are not the original's */
+// plan 109 §459: an aboard member's children (its things, each bound to an object nuvie's actor holds) are, on the trial
+// copy t, children of the corpse c with state 8 (0x1AFFA's 0x20DD(8, corpse, child))
+bool U6ObjListBridge::f4c_aboard_kids_ok(const U6ObjList::Mem &t, int a, int c, Actor *actor) const
+{
+    if(c < 0 || !actor) return false;
+    int n = 0;
+    for(int k = m->first_child(a); k >= 0 && n < U6ObjList::N; k = m->next_child(a, k), n++)
+    {
+        Obj *o = rec_obj[k];
+        if(!o || o->get_actor_holding_obj() != actor || (o->get_engine_loc() != OBJ_LOC_INV && o->get_engine_loc() != OBJ_LOC_READIED)) return false;
+        if((t.parent(k) & 0xFFFF) != c || (t.flags[k] & 0x18) != 0x08) return false;
+    }
+    return n > 0;
+}
+
+bool U6ObjListBridge::aboard_member(int r) const
+{
+    return shadow && m && r >= 1 && r < 0x100 && !f4c_contained.count(r) && Game::get_game()->get_party()->is_in_vehicle()
+           && (m->flags[r] & 0x18) == 0x10 && (m->parent(r) & 0xFFFF) == 0;
+}
+
 int U6ObjListBridge::f4c_a_flags(Actor *a)
 {
     if(!shadow || !m || !a)
