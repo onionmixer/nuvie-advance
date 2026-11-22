@@ -10413,6 +10413,7 @@ try
 {
     CallOwner owner(this);
     tele_started = false;
+    std::vector<std::pair<int, Obj *> > a_to_b;             // plan 109 §468: A members relocated onto the map
     if(!shadow)
         return false;
     Game *game = Game::get_game();
@@ -10697,6 +10698,18 @@ try
         // record too, from level 0xF) to the destination
         for(int i = 0; i < vs.n; i++)
             if(x->relocate(vs.roster[i], dz, dy, dx) < 0) gr.g.undefined = true;
+        // plan 109 §468 (codex): a representation-A member's record now on the map is no A record any more - before the
+        // formation's callbacks (a hazard query reads f4c_a_info); nuvie's side follows after the update (a_to_b)
+        if(live)
+            for(int i = 0; i < vs.n; i++)
+            {
+                const int r = vs.roster[i];
+                if(r >= 1 && r < 0x100 && f4c_contained.count(r) && (x->flags[r] & 0x18) == 0)
+                {
+                    a_to_b.push_back(std::make_pair(r, f4c_contained[r]));
+                    f4c_contained.erase(r); f4c_a_state.erase(r);
+                }
+            }
         x->dat06e6 = 1;
         if(!gr.g.undefined)
             U6Gather::formation_after(gr.g, mode);
@@ -10730,6 +10743,20 @@ try
     if(!why.empty())
         { stop(why); return false; }
     bind_events();
+    // [U6 orig] plan 109 §468: 0x185BE's 0x1B26F took a representation-A member's record (a contained object since a read)
+    // out of its container onto the destination square - the record is a map object now: representation B (the block
+    // object consumed, its children the member's inventory, as a read's map entry - f4c_take_actor)
+    for(size_t i = 0; i < a_to_b.size() && shadow; i++)
+    {
+        const int r = a_to_b[i].first;
+        Obj *co = a_to_b[i].second;
+        if(!co) { stop("teleport: a contained member record's block object is missing (not translated)"); return false; }
+        f4c_take_actor(co, r, m->Z(r), m->Y(r), m->X(r), m->objw[r]);
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST teleport: member %d's contained record relocated onto the map (word %04x at %d,%d,%d) - representation B\n",
+                    r, m->objw[r], m->X(r), m->Y(r), m->Z(r));
+    }
+    if(!shadow) return false;
     // nuvie's actors take the model's results
     tele_parking = false;
     unpark_done = true;

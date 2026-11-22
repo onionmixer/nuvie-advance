@@ -1797,9 +1797,14 @@ void U6Actor::set_worktype(uint8 new_worktype, bool init)
 {
  if(new_worktype == worktype)
    return;
- // plan 109 F4c-2b: nuvie's worktype change can restore the old body word (1743) - not for a record a create took
+ // plan 109 F4c-2b: nuvie's worktype change can restore the old body word (1743) - not for a record a create took.
+ // [U6 orig] plan 109 §468: the original's worktype write (0x13B62, 0x2B1AC, 0x185BE) is one byte of ds:3544[r] - a member
+ // whose record is a map object (representation B) keeps its object form: the plain byte, no setter side effects
  if(U6ObjListBridge::get()->active() && U6ObjListBridge::get()->f4c_is((int)id_n))
-   U6ObjListBridge::get()->vehicle_untranslated("a worktype change for a party member whose record is a map object (free L F4c)");
+ {
+   u6_set_worktype_byte(new_worktype);
+   return;
+ }
 
  if(worktype == WORKTYPE_U6_SLEEP || worktype == WORKTYPE_U6_PLAY_LUTE)
    {
