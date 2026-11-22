@@ -250,6 +250,9 @@ static int nscript_u6_f4c_a(lua_State *L);
 static int nscript_u6_f4c_a_rec(lua_State *L);
 static int nscript_u6_f4c_a_children(lua_State *L);
 static int nscript_u6_f4c_a_child_vanish(lua_State *L);
+static int nscript_u6_f4c_a_slime_pos(lua_State *L);
+static int nscript_u6_f4c_a_slime_can(lua_State *L);
+static int nscript_u6_f4c_a_slime_copy(lua_State *L);
 static int nscript_u6_f4c_a_stop(lua_State *L);
 static int nscript_u6_f4c_a_flags(lua_State *L);
 static int nscript_u6_f4c_a_death_trial(lua_State *L);
@@ -827,6 +830,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_f4c_a_children");
    lua_pushcfunction(L, nscript_u6_f4c_a_child_vanish);
    lua_setglobal(L, "u6_f4c_a_child_vanish");
+   lua_pushcfunction(L, nscript_u6_f4c_a_slime_pos);
+   lua_setglobal(L, "u6_f4c_a_slime_pos");
+   lua_pushcfunction(L, nscript_u6_f4c_a_slime_can);
+   lua_setglobal(L, "u6_f4c_a_slime_can");
+   lua_pushcfunction(L, nscript_u6_f4c_a_slime_copy);
+   lua_setglobal(L, "u6_f4c_a_slime_copy");
 
    lua_pushcfunction(L, nscript_u6_f4c_a_flags);
    lua_setglobal(L, "u6_f4c_a_flags");
@@ -3602,6 +3611,34 @@ static int nscript_u6_f4c_a_children(lua_State *L)
 	}
 	lua_newtable(L);
 	for(size_t i = 0; i < objs.size(); i++) { lua_pushinteger(L, (lua_Integer)(i + 1)); nscript_obj_new(L, objs[i]); lua_settable(L, -3); }
+	return 1;
+}
+
+/* plan 109 §445: the slime split of a representation-A record - its raw square, the actor free chain's head and that
+ * slot's level (u6_f4c_a_slime_pos), 0x25D7F for a square (u6_f4c_a_slime_can: 1 / 0 / -1), 0x2C14F + 0x1A081 on the new
+ * slime (u6_f4c_a_slime_copy) */
+static int nscript_u6_f4c_a_slime_pos(lua_State *L)
+{
+	uint16 *n = (uint16 *)luaL_checkudata(L, 1, "nuvie.Actor");
+	Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)*n);
+	int x, y, head, lv;
+	if(!U6ObjListBridge::get()->f4c_a_slime_pos(a, x, y, head, lv)) return 0;
+	lua_pushinteger(L, x); lua_pushinteger(L, y); lua_pushinteger(L, head); lua_pushinteger(L, lv);
+	return 4;
+}
+static int nscript_u6_f4c_a_slime_can(lua_State *L)
+{
+	uint16 *n = (uint16 *)luaL_checkudata(L, 1, "nuvie.Actor");
+	Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)*n);
+	lua_pushinteger(L, U6ObjListBridge::get()->f4c_a_slime_can(a, (int)luaL_checkinteger(L, 2), (int)luaL_checkinteger(L, 3)));
+	return 1;
+}
+static int nscript_u6_f4c_a_slime_copy(lua_State *L)
+{
+	uint16 *n1 = (uint16 *)luaL_checkudata(L, 1, "nuvie.Actor");
+	uint16 *n2 = (uint16 *)luaL_checkudata(L, 2, "nuvie.Actor");
+	ActorManager *am = Game::get_game()->get_actor_manager();
+	lua_pushboolean(L, U6ObjListBridge::get()->f4c_a_slime_copy(am->get_actor((uint8)*n1), am->get_actor((uint8)*n2), (int)luaL_checkinteger(L, 3)));
 	return 1;
 }
 

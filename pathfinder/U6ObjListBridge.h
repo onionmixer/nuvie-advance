@@ -596,6 +596,11 @@ public:
     bool object_damage_delete(Obj *obj, bool *deleted);
     int torch_burn(Obj *o, int turns);
     bool f4c_a_child_vanish(Obj *o);                     // plan 109 §443: 0x194C:17A5 of a representation-A record's child   // [U6 orig] 0x13427..0x1346C (plan 109i-33): 1 lit, 0 burned out (deleted), -1 no shadow, -2 stopped
+    // plan 109 §445: the slime split of a representation-A record (0x2C2E5:103-122)
+    bool f4c_a_slime_pos(Actor *a, int &x, int &y, int &head, int &head_level);
+    int f4c_a_slime_can(Actor *a, int x, int y);
+    bool f4c_a_slime_copy(Actor *n, Actor *r, int head_level);
+    void slime_frames();
     void object_damage_end();
     int passthrough_use(Obj *obj); // [U6 orig] 0x35482: message offset, -1 inactive, -2 failed active (no fallback)
     // [U6 orig] plan 106: Use's "Not now!" (0x35A25-0x35A99) for a door 0x129-0x12C / the secret door 0x14E, from the
@@ -898,6 +903,7 @@ private:
         int offchain;                                    // plan 109 §438: the member whose own record was the corpse
     };
     std::set<int> f4c_offchain;                          // plan 109 §438: living members whose record is off the chain
+    std::set<int> f4c_slime;                             // plan 109 §445: slimes split off a representation-A record (flags 0x08 in a map run)
     static bool f4c_corpse_same(const U6ObjList::Mem &a, const U6ObjList::Mem &b, int r);
 
     ResActors *res;

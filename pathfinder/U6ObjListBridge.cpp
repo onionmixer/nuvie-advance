@@ -147,7 +147,7 @@ void U6ObjListBridge::reset()
     // reads (0x1C636, the reader of odd ordinals) see it; a capture of the outgoing model stays the buffer's content
     const bool bb_carry = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
-    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
+    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); f4c_slime.clear(); recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
     // live RAII scopes and deliberately retain their previous reset contract.
@@ -2706,6 +2706,11 @@ void U6ObjListBridge::actor_moved(Actor *a, bool door_step, bool player_commit)
     if(!shadow)
         return;
     int id = a->get_actor_num();
+    if(f4c_slime.count(id))
+    {   // [U6 orig] plan 109 §445: its 0x1B26F follows the parent path (flags 0x08: the position word as a record) - not translated
+        stop("free L: a slime split off a contained member record moves (its record has the contained bit in a map run: not translated)");
+        return;
+    }
     // [U6 orig] plan 107: aboard, the roster's records are in record 0's inventory - nuvie drags its hidden members
     // along (Party::move), the original does not move them
     if(id > 0 && id < 0x100 && (m->flags[id] & 0x18) != 0 && m->parent(id) == 0
@@ -3056,8 +3061,8 @@ void U6ObjListBridge::verify()
             continue;
         if(m->Z(i) == 0xF && !a->is_alive())
             continue;                                   // [U6 orig] 0x1AFFA: a dead actor's record waits on level 0xF (plan 100)
-        if(f4c_offchain.count(i))
-            continue;                                   // plan 109 §438: a living member whose record is off the chain (hidden in nuvie)
+        if(f4c_offchain.count(i) || f4c_slime.count(i))
+            continue;                                   // plan 109 §438 / §445: a living member off the chain / a split slime with the contained bit (hidden in nuvie)
         if(m->X(i) != a->get_x() || m->Y(i) != a->get_y() || m->Z(i) != a->get_z())
             { snprintf(b, sizeof(b), "verify: actor %d at %d,%d,%d in the model, %d,%d,%d in nuvie", i, m->X(i), m->Y(i), m->Z(i), a->get_x(), a->get_y(), a->get_z()); stop(b); return; }
     }
@@ -7777,6 +7782,84 @@ void U6ObjListBridge::object_damage_end()
  * ds:4EE4[2r], zero-extended) against the turns (a signed word, JG at 0x13436): more fuel keeps it lit, less by the
  * turns' low byte (0x1346C, the quality byte stays); else 0x1AC65(r) deletes it (the caller has printed "A torch
  * burned out."). The model's qty is not carried by sync_payload, so both counts change here. */
+// [U6 orig] plan 109 §445: the split's square comes from the A record's position bytes (X / Y of a contained record);
+// the new slime takes the actor free chain's head - its level byte (far ds:8E4C) is the slot's old one (0x1AA00 does not
+// write it; 0x363E9's 1 for a slime is put back)
+bool U6ObjListBridge::f4c_a_slime_pos(Actor *a, int &x, int &y, int &head, int &head_level)
+{
+    if(!shadow || !a || !f4c_contained.count(a->get_actor_num())) return false;
+    const int r = a->get_actor_num();
+    x = m->X(r); y = m->Y(r); head = m->actor_free;
+    Actor *h = head >= 0 && head < 0x100 ? Game::get_game()->get_actor_manager()->get_actor((uint8)head) : NULL;
+    head_level = h ? h->get_level() : -1;
+    return true;
+}
+
+// [U6 orig] 0x25D7F(y, x, r) for the split's square: the member's record moves, the leader is roster[2C54] (nuvie's
+// player actor; aboard 0) - 1 / 0, or -1 (stopped)
+int U6ObjListBridge::f4c_a_slime_can(Actor *a, int x, int y)
+{
+    if(!shadow || !a) return -1;
+    bool fail = false;
+    const int leader = Game::get_game()->get_player()->get_actor()->get_actor_num();
+    int ok = res_can_move(*m, a->get_actor_num(), x, y, &fail, leader);
+    if(fail) { stop("slime split: a tried square holds a record without an object"); return -1; }
+    return ok ? 1 : 0;
+}
+
+// [U6 orig] 0x1A081 (in 0x1AA00): every living slime of the slots E0..FF takes its frame from the slimes on its four
+// sides (0x19FFD: slots from E0, the level ds:2C5A, not dead) - N / E / S / W = 1 / 2 / 4 / 8; the contained bit is not read
+void U6ObjListBridge::slime_frames()
+{
+    static const int dx[4] = { 0, 1, 0, -1 }, dy[4] = { -1, 0, 1, 0 };   // ds:1A2 / 1AA at 0, 2, 4, 6
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int i = 0xE0; i < 0x100; i++)
+    {
+        if((m->objw[i] & 0x3FF) != 0x177 || (m->astat[i] & 0x10)) continue;
+        int bits = 0;
+        for(int k = 0; k < 4; k++)
+        {
+            const int x = m->X(i) + dx[k], y = m->Y(i) + dy[k];
+            for(int j = 0xE0; j < 0x100; j++)               // 0x19FFD from E0, again from the match + 1 until a slime
+                if(m->objw[j] != 0 && !(m->astat[j] & 0x10) && m->X(j) == x && m->Y(j) == y && m->Z(j) == m->level
+                   && (m->objw[j] & 0x3FF) == 0x177)
+                    { bits |= 1 << k; break; }
+        }
+        m->objw[i] = (m->objw[i] & 0x3FF) + (bits << 10);
+        Actor *ac = am->get_actor((uint8)i);
+        if(ac && ac->get_obj_n() == 0x177) ac->set_frame_n(bits);
+    }
+}
+
+// [U6 orig] 0x2C14F(n, r) in its order on the model and nuvie, then 0x1A081; the new slime's record carries r's flags
+// (0x08: contained) in a map run - nuvie hides it and marks it (f4c_slime)
+bool U6ObjListBridge::f4c_a_slime_copy(Actor *n, Actor *r, int head_level)
+{
+    if(!shadow || !n || !r) return false;
+    const int a = n->get_actor_num(), b = r->get_actor_num();
+    if(a < 0xE0 || a >= 0x100 || (m->objw[a] & 0x3FF) != 0x177 || m->X(a) != n->get_x() || m->Y(a) != n->get_y())
+        { stop("slime split: the new slime is not the model's actor record"); return false; }
+    sync_payload();
+    m->flags[a] = m->flags[b];
+    m->qty[a] = m->qty[b];
+    m->astat[a] = m->astat[b];
+    n->u6_set_status_byte(r->u6_status_byte());
+    n->set_strength(r->get_strength()); n->set_dexterity(r->get_dexterity()); n->set_intelligence(r->get_intelligence());
+    n->set_magic(r->get_magic()); n->set_moves_left(0); n->set_exp(r->get_exp()); n->set_hp(r->get_hp());
+    n->set_worktype(r->get_worktype()); n->u6_set_combat_mode_byte(r->get_combat_mode());
+    sched_store.index[a] = sched_store.index[b];
+    n->set_combat_target(r->get_combat_target());
+    n->set_movement_flags(r->get_movement_flags());
+    if(head_level >= 0) n->set_level((uint8)head_level);
+    slime_frames();
+    n->hide();
+    f4c_slime.insert(a);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST slime split: record %d -> new slime %d at %d,%d,%d flags %02x status %02x word %04x level %d\n",
+                b, a, m->X(a), m->Y(a), m->Z(a), m->flags[a], m->astat[a], m->objw[a], n->get_level());
+    return true;
+}
+
 // [U6 orig] plan 109 §443: a ring / cloak among a representation-A record's children vanishes (13305:127-133: 0x194C:17A5,
 // as a burned-out torch) - the record and nuvie's object in the A object go together
 bool U6ObjListBridge::f4c_a_child_vanish(Obj *o)
@@ -12512,6 +12595,8 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
     if(!shadow)
         return 0;
     int a = actor->get_actor_num();
+    if(f4c_slime.count(a))
+        { stop("free L: a slime split off a contained member record turns (not translated)"); return 0; }
     if(a == 0 && !vehicle_aboard_model() && !(player_commit && Game::get_game()->get_player()->get_actor() == actor && word0_aboard()))
         return 0;                                        // the vehicle actor when it carries no vehicle (plan 109 S4b(d): or any word aboard)
     char b[200];

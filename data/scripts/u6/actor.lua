@@ -1170,12 +1170,30 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 				end
 			else
 				-- (§386: the 0x30 split copies the record and reads its raw square - not translated for such a member)
-				if a_word ~= nil and defender_obj_n == 375 then u6_f4c_a_stop("a hit on a slime-typed record (0x2C2E5's split)"); return 0, false end
 				defender.hp = defender.hp - max_dmg
 				if defender.wt == WT_FLEE then --flee
 					defender.wt = WT_ASSAULT --assault
 				end
-				if defender_obj_n == 375 then --slime
+				if a_word ~= nil and defender_obj_n == 375 then
+					-- [U6 orig] plan 109 §445: 0x2C2E5:103-122 on a representation-A record of the slime type - 8 tries around
+					-- [U6 orig] its raw square (0x3B8F9(2,0) - 1), 0x25D7F(y, x, r), 0x1AA00 + 0x2C14F(new, r), 0x1A081
+					local sx, sy, head, head_level = u6_f4c_a_slime_pos(defender)
+					if sx == nil then u6_f4c_a_stop("a hit on a slime-typed record: no position"); return 0, false end
+					for i = 1, 8 do
+						local nx = math.random(0, 2) + sx - 1
+						local ny = math.random(0, 2) + sy - 1
+						local can = u6_f4c_a_slime_can(defender, nx, ny)
+						if can == nil or can < 0 then return 0, false end
+						if can == 1 then
+							local new = Actor.new(0x177, nx, ny, player_get_location().z)
+							if new == nil or not u6_f4c_a_slime_copy(new, defender, head_level) then
+								u6_f4c_a_stop("a hit on a slime-typed record: the split's actor was not made as the original's"); return 0, false
+							end
+							print("Slime divides!\n")
+							break
+						end
+					end
+				elseif defender_obj_n == 375 then --slime
 					slime_divide(defender)
 				end
 			end
