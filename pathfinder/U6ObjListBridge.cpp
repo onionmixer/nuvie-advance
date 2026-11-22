@@ -2349,6 +2349,8 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         {
             const int r = aboard_roster[i], pf = m->pred_fail;
             const int f0 = m->flags[r], p0 = m->parent(r), w0 = m->objw[r];
+            std::vector<int> order0;                         // (plan 109 §480b: the main list's order before the splice)
+            for(int q = m->nxt[U6ObjList::SENTINEL], g = 0; q >= 0 && q < U6ObjList::N && g <= U6ObjList::N; q = m->nxt[q], g++) order0.push_back(q);
             const int ic = m->into_container(0x10, 0, r);
             // (plan 109 §413, measurement: each roster record before its 0x1B59D and what the predecessor search did)
             if(getenv("U6_OBJLIST_TRACE") && (ic < 0 || m->pred_fail != pf))
@@ -2359,8 +2361,46 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
             // [U6 orig] plan 109 §413: 0x14A6A does not test 0x1B59D's predecessor search (as 0x14EDF's second loop, §402):
             // the record is spliced after record 0 without leaving its old place - everything between its run and record
             // 0, record 0 included, is then outside the main list. That cut (no free-L state behind it) is not translated
-            if(m->pred_fail != pf)
-                { stop("aboard: a roster record's 0x1B59D found no predecessor (a contained record of a corrupted save: the original cuts record 0's part of the list - not translated)"); return; }
+            const std::vector<char> live1 = m->live_set();
+            bool lost_any = false;
+            for(size_t q = 0; q < order0.size() && !lost_any; q++) if(!live1[order0[q]]) lost_any = true;
+            if(m->pred_fail != pf || lost_any)
+            {
+                // [U6 orig] plan 109 §480b: 0x14A6A does not test 0x1B59D's predecessor search - r is spliced after record 0
+                // (t.next = old(0.next), 0.next = r for r's subtree tail t) without leaving its old place: the run from
+                // old(t.next) through record 0 -> r -> ... -> t is outside the main list (codex plan review). The records the
+                // main list no longer reaches are cut as the create's are (dropped, F4a-1b's meaning); earlier marks stay.
+                // The frame's walk decides their drawing (f4a_frame, record 0 too); the cache rebuild parks cut map objects
+                if(m->dropped.empty()) m->dropped.assign(U6ObjList::N, 0);
+                int ncut = 0, first = -1, last = -1;
+                bool overlap = false;
+                {
+                    std::vector<int> before;                 // the main list's order before the splice, the ones it lost
+                    for(size_t q = 0; q < order0.size(); q++) if(!live1[order0[q]]) before.push_back(order0[q]);
+                    for(size_t q = 0; q < before.size(); q++)
+                    {
+                        const int c = before[q];
+                        if(m->on_free_chain(c)) overlap = true;
+                        m->dropped[c] = 1; ncut++;
+                        if(first < 0) first = c;
+                        last = c;
+                    }
+                }
+                // (codex: a later member's 0x1B59D can unlink a live record into the cut record 0 without a missed search -
+                // its subtree leaves the main list too)
+                if(ncut == 0 || !m->dropped[0] || (m->pred_fail == pf && !f4a_active))
+                    { stop("aboard: unsupported cut topology (0x1B59D's missed predecessor did not cut record 0's part of the list)"); return; }
+                if(overlap)
+                    { stop("aboard: the load's cut overlaps a free chain (not translated)"); return; }
+                m->pred_fail = pf;                           // (the original's expected miss)
+                m->f4a_dropped_actors = m->f4a_dropped_objs = 0;
+                for(int q = 0; q < U6ObjList::N; q++) if(m->dropped[q]) { if(q < 0x100) m->f4a_dropped_actors++; else m->f4a_dropped_objs++; }
+                m->f4a_first = first; m->f4a_last = last;
+                f4a_active = true;
+                if(getenv("U6_OBJLIST_TRACE"))
+                    fprintf(stderr, "U6OBJLIST aboard: roster record %d spliced after record 0 without leaving its place - %d records cut out of the main list (%d actor, %d object records)\n",
+                            r, ncut, m->f4a_dropped_actors, m->f4a_dropped_objs);
+            }
         }
         if(model_broken())
             { stop("aboard: undefined behaviour putting the roster into record 0"); return; }
@@ -2962,6 +3002,8 @@ void U6ObjListBridge::actor_moved(Actor *a, bool door_step, bool player_commit)
     int id = a->get_actor_num();
     if(id == 0 && ghost0)
         { stop("vehicle: record 0 left on the map as the vehicle the party left moves (plan 107d: not translated)"); return; }
+    if(id == 0 && f4a_active && !m->dropped.empty() && m->dropped[0] && !m->reachable(0))
+        { stop("free L: record 0 cut out of the main list (the load's 0x1B59D, §480b) moves (not translated)"); return; }
     if(f4c_slime.count(id))
     {   // [U6 orig] plan 109 §445: its 0x1B26F follows the parent path (flags 0x08: the position word as a record) - not translated
         stop("free L: a slime split off a contained member record moves (its record has the contained bit in a map run: not translated)");
@@ -4117,7 +4159,7 @@ void U6ObjListBridge::f4a_frame(int x0, int y0, int x1, int y1, int z)
     // does not reach is not drawn; a cut record its own move put back into the main list (1B26F) is drawn again
     std::vector<char> live = m->live_set();
     f4a_hide_actors.clear();
-    for(int r = 1; r < 0x100; r++)
+    for(int r = 0; r < 0x100; r++)                       // (plan 109 §480b, codex: record 0 can be cut - the load's 0x1B59D)
         if(m->dropped[r] && !live[r] && (m->flags[r] & 0x18) == 0 && !shown[r])
             { f4a_hide_actors.insert(r); if(hidden.size() < 160) { char e[24]; snprintf(e, sizeof(e), " a%d", r); hidden += e; } }
     for(int r = 0x100; r < U6ObjList::N; r++)
