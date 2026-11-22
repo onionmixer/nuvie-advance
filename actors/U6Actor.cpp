@@ -915,7 +915,7 @@ bool U6Actor::u6_sleep()
  const bool amode = active && bridge->f4c_contained.count(a) != 0;
  if(amode)
  {
-    if((bridge->model().objw[a] & 0x3FF) == 0x1AF) { bridge->f4c_a_stop("a sleep on a record of the mounted type (0x34C80)"); return false; }
+    if((bridge->model().objw[a] & 0x3FF) == 0x1AF && (u6_status_byte() & 0x10)) { bridge->f4c_a_stop("the dead look of a record of the mounted type (0x34C80)"); return false; }
     if(u6_status_byte() & 0x10) { bridge->f4c_a_stop("the dead look (0x2B5A4)"); return false; }
  }
  // [U6 orig] 21BD9 / 12F88 are real prefixes: a later support refusal does not roll asleep back.
@@ -927,6 +927,28 @@ bool U6Actor::u6_sleep()
  if(obj_n==0x1AF && !amode)
  {
     if(!static_cast<U6UseCode *>(g->get_usecode())->u6_dismount(this)) return false;
+    dismounted=true;
+ }
+ else if(amode && (bridge->model().objw[a] & 0x3FF) == 0x1AF)
+ {
+    // [U6 orig] plan 109 §450: 0x2B5A4 -> 0x34C80 on the record (a contained object's word 0x1AF): the record's word, the
+    // rear search behind its raw square, the horse made around it - the nuvie side as U6UseCode::u6_dismount's
+    uint16 hx = 0, hy = 0; bool room = false, rear_missing = false;
+    if(!bridge->f4c_a_dismount(this, &hx, &hy, &room, &rear_missing)) return false;
+    if(rear_missing) g->get_scroll()->display_string("\nRear horse???\n");
+    Actor *horse = NULL;
+    bool made = g->get_actor_manager()->create_temp_actor(OBJ_U6_HORSE, NO_OBJ_STATUS, room ? hx : 0, room ? hy : 0,
+                    (uint8)bridge->model().level, ACTOR_ALIGNMENT_DEFAULT, 8, &horse);
+    if(gen!=bridge->generation() || !bridge->active()) { bridge->horse_dismount_end(this,horse); return false; }
+    if(!made || !horse) { bridge->hook_unsupported("dismount: no actual free actor for the constructed horse"); bridge->horse_dismount_end(this,horse); return false; }
+    if(!room)
+    {
+       g->get_scroll()->display_string("\nNo room!\n");
+       if(!g->get_actor_manager()->u6_discard_dismount_horse(horse))
+         { bridge->hook_unsupported("dismount: transient horse still owns records"); bridge->horse_dismount_end(this,horse); return false; }
+    }
+    if(!bridge->horse_dismount_end(this,horse)) return false;
+    if(room && gen==bridge->generation() && bridge->active() && !bridge->dismount_hazard(horse)) return false;
     dismounted=true;
  }
  if(gen!=bridge->generation() || (active && !bridge->active())) return false;

@@ -128,7 +128,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hc_old_back(NULL), hc_old_rec(-1), hd_horse(-1), hd_body(-1), hd_no_room(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL), f4c_a_freed(-1)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hc_old_back(NULL), hc_old_rec(-1), hd_horse(-1), hd_body(-1), hd_no_room(false), hd_a(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL), f4c_a_freed(-1)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
     tele_started = false; tele_parking = false;
@@ -11187,7 +11187,7 @@ bool U6ObjListBridge::horse_dismount_ready(Actor *rider, Obj **selected_rear, ui
 
 bool U6ObjListBridge::horse_dismount(Actor *rider, Obj *rear, int word, uint16 *hx, uint16 *hy, bool *has_room, bool *rear_missing)
 {
-    hd_no_room = false;
+    hd_no_room = false; hd_a = false;
     hd_horse = -1; hd_body = -1; hm_body = -1; hm_destroyed.clear();
     *has_room = false; *rear_missing = false;
     if(!shadow)
@@ -11244,6 +11244,66 @@ bool U6ObjListBridge::horse_dismount(Actor *rider, Obj *rear, int word, uint16 *
     return true;
 }
 
+// [U6 orig] plan 109 §450: 0x2B5A4's 0x34C80 on a representation-A record (its word 0x1AF, the block object's): the
+// record's raw square (the parent word's bytes) is the rider's, its new word the member's saved word with the
+// direction's frame (ds:8C30[r], ds:4D4C[r] - the member's), the 0x1AF behind that square searched and the horse made
+// around it (0x363E9). Decided on a copy (U6Horse::dismount); a 0x1AF found behind is not translated
+bool U6ObjListBridge::f4c_a_dismount(Actor *rider, uint16 *hx, uint16 *hy, bool *has_room, bool *rear_missing)
+{
+    hd_no_room = false; hd_a = false;
+    hd_horse = -1; hd_body = -1; hm_body = -1; hm_old_body = NULL; hm_destroyed.clear();
+    *has_room = false; *rear_missing = false;
+    if(!shadow)
+        return false;
+    if(cmd_on || !txns.empty())
+        { stop("free L: an A record's dismount inside another operation"); return false; }
+    int a = rider->get_actor_num();
+    Obj *co = f4c_contained.count(a) ? f4c_contained[a] : NULL;
+    if(!co || !f4c_a_valid(a) || (m->objw[a] & 0x3FF) != 0x1AF)
+        { stop("free L: an A record's dismount on a record that is not a valid contained 0x1AF"); return false; }
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    Actor *sel = Game::get_game()->get_player()->get_actor();
+    int leader = sel ? (m->objw[sel->get_actor_num()] & 0xFF) : 0;   // [U6 orig] 0x25DD5: roster[ds:2C54]'s word byte
+    sync_payload();
+    const int base = rider->get_u6_saved_word() & 0x3FF;
+    const int word = base | (U6Horse::frame_of(base, rider->get_movement_flags() & 7) << 10);
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    U6Horse::State ts;
+    ts.m = t; ts.z = t->level;
+    HorseCan tc; tc.b = this; tc.s = t; tc.fail = false; tc.leader = leader;
+    U6Horse::dismount(ts, a, word, tc);
+    const char *why = NULL;
+    if(ts.undefined || tc.fail || t->pred_fail || t->ub_events || t->uninit || t->hang)
+        why = "free L: an A record's dismount reads undefined memory (no free actor / record, or an unloaded square)";
+    else if(ts.body >= 0)
+        why = "free L: an A record's dismount deletes a 0x1AF behind the record's raw square (not translated)";
+    Actor *next = ts.horse >= 0 && ts.horse < 0x100 ? am->get_actor((uint8)ts.horse) : NULL;
+    if(!why && (!next || am->u6_next_free_actor() != ts.horse || next->get_obj_n() != 0 || next->get_surrounding_obj_list()
+       || (next->get_inventory_list() && next->get_inventory_list()->start())))
+        why = "dismount: the actual free horse slot is not empty or not the next free actor";
+    for(int i=0; !why && i<ACTOR_MAX_READIED_OBJECTS; ++i)
+        if(next->inventory_get_readied_object(i)) why = "dismount: the actual free horse slot still has readied objects";
+    delete t;
+    if(why)
+        { stop(why); return false; }
+    U6Horse::State s;
+    s.m = m; s.z = m->level;
+    HorseCan c; c.b = this; c.s = m; c.fail = false; c.leader = leader;
+    U6Horse::dismount(s, a, word, c);
+    co->obj_n = m->objw[a] & 0x3FF; co->frame_n = (m->objw[a] >> 10) & 0x3F;   // the record's word: the block object's
+    bind_events();
+    *rear_missing = s.rear_missing;
+    hd_no_room = s.no_room;
+    hd_horse = s.horse; hd_body = s.horse_body; hd_a = true;
+    if(!s.no_room)
+        { *hx = (uint16)s.hx; *hy = (uint16)s.hy; *has_room = true; }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST F4c-1 A dismount: record %d word %04x (raw square %d,%d), rear %s, horse %d body %d %s\n", a, m->objw[a], m->X(a), m->Y(a),
+                s.rear_missing ? "missing" : "?", s.horse, s.horse_body, s.no_room ? "no room" : "placed");
+    txn_begin(U6OL_HORSE, rider);
+    return true;
+}
+
 bool U6ObjListBridge::horse_dismount_end(Actor *rider, Actor *horse)
 {
     if(!in_txn(U6OL_HORSE))
@@ -11257,13 +11317,21 @@ bool U6ObjListBridge::horse_dismount_end(Actor *rider, Actor *horse)
     bind_events();                                       // with no room: the horse's records
     if(!destroyed_bound.empty())
         { stop("dismount: nuvie destroyed a bound object the model kept"); return false; }
-    bool back_gone = false;
+    bool back_gone = hd_a;                               // (plan 109 §450: an A record's dismount deletes no back)
     for(size_t i = 0; i < hm_destroyed.size(); i++) if(hm_destroyed[i] == hm_old_body) back_gone = true;
     if(!back_gone)
         { stop("dismount: nuvie did not delete the rider's back object"); return false; }
     hm_old_body = NULL;
     int a = rider->get_actor_num();
-    if(m->objw[a] != u6_objw_actor(rider))
+    if(hd_a)
+    {
+        // plan 109 §450: a representation-A record - its word is the block object's; nuvie's hidden actor keeps its own
+        hd_a = false;
+        Obj *co = f4c_contained.count(a) ? f4c_contained[a] : NULL;
+        if(!co || m->objw[a] != ((co->obj_n & 0x3FF) | ((co->frame_n & 0x3F) << 10)) || !f4c_a_valid(a))
+            { snprintf(b, sizeof(b), "free L: an A dismount's record word %x differs from its block object", m->objw[a]); stop(b); return false; }
+    }
+    else if(m->objw[a] != u6_objw_actor(rider))
         { snprintf(b, sizeof(b), "dismount: the rider's word %x differs from nuvie's %x", m->objw[a], u6_objw_actor(rider)); stop(b); return false; }
     if(horse && (hd_no_room ? horse->get_obj_n() != 0 || m->objw[horse->get_actor_num()] != 0
                   : (m->objw[horse->get_actor_num()] & 0x3FF) != 0x1AE))
