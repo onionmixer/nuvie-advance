@@ -802,11 +802,31 @@ bool Party::u6_raise_selection()
 	   || (v->get_surrounding_obj_list() && !v->get_surrounding_obj_list()->empty()))
 		{ bridge->vehicle_untranslated("the raise aboard a ship (hull records) or without a roster (0x1890C aboard, plan 107d)"); return false; }
 	const int r0 = member[0].actor->get_actor_num();
-	if(bridge->model().flags[r0] & 0x18)
-		{ bridge->vehicle_untranslated("the raise aboard with roster[0] still inside record 0 (0x13AE6(0) centres on its packed bytes, plan 107d)"); return false; }
+	const bool leader_inside = (bridge->model().flags[r0] & 0x18) != 0;
+	int px = 0, py = 0;
+	if(leader_inside)
+	{
+		// [U6 orig] plan 109 §467: the Help aboard with a living leader - 0x13AE6(0) takes the centre from roster[0]'s
+		// record inside record 0 (packed: X the parent's bits, Y the boarding square's y & ~63, Z 0xF) and 0x1838C runs on
+		// level 0xF: the current blocks written out (the roster records after record 0 with them), nothing read (the
+		// object read refuses level 0xF, the map read is a silent short read - ds:01C6 = 1, §466)
+		const U6ObjList::Mem &mm = bridge->model();
+		if((mm.flags[r0] & 0x18) != 0x10 || (mm.parent(r0) & 0xFFFF) != 0 || mm.Z(r0) != 0xF)
+			{ bridge->vehicle_untranslated("the raise aboard with roster[0] inside record 0 but not at level 0xF (after a load / save aboard, plan 107d)"); return false; }
+		px = mm.X(r0); py = mm.Y(r0);
+	}
 	bridge->ghost0 = true;
+	if(leader_inside) bridge->freed_defer = true;         // (the roster records freed by the 0xF window: the castle read takes them)
 	in_vehicle = false;                                   // (set_in_vehicle would show / hide; actor 0 stays as it is)
 	game->get_player()->set_actor(member[0].actor, true); // 0x13AE6(0): the selection, the centre; actor 0 keeps its worktype
+	if(leader_inside)
+	{
+		game->get_map_window()->u6_centre_override(true, (uint16)px, (uint16)py);
+		game->get_obj_manager()->u6_update((uint16)px, (uint16)py, 0xF, false);   // 0x1838C on level 0xF (nuvie's cleanup and the model's)
+		if(!bridge->active()) return false;
+		if(getenv("U6_OBJLIST_TRACE"))
+			fprintf(stderr, "U6OBJLIST vehicle: the Help aboard - 0x13AE6(0) on roster[0]'s packed bytes %d,%d,15: the level-0xF window ran\n", px, py);
+	}
 	if(getenv("U6_OBJLIST_TRACE"))
 		fprintf(stderr, "U6OBJLIST vehicle: the raise aboard - roster[0] %d selected, record 0 (word %x) stays on the map at %d,%d,%d\n",
 		        r0, v->get_obj_n(), v->get_x(), v->get_y(), v->get_z());
