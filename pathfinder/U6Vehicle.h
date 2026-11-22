@@ -50,9 +50,10 @@ struct State
     bool left_free;                 // plan 109 free L: L was on the free chain when 0x2722E:65-66 linked it
     int left_kept;                  // plan 109 S4b(c): 0x2722E:44-48's L (the old skiff / raft record kept for :65-66), -1 none
     bool want_pre;                  // plan 109 S4b(a): keep the model just before 0x1AC65(r) (the reused record's cargo check)
+    bool spill_word0;               // plan 109 §478: the ghost record 0's spill moves its word-0 children too
     std::shared_ptr<U6ObjList::Mem> pre_erase;
     State() : m(0), flags1(0), basetile(0), n(0), cx(0), cy(0), z(0), hp0(0), tile_damage(0), td_ctx(0), walk(false), rider(false),
-              switching(false), undefined(false), g(0), left(-1), left_free(false), left_kept(-1), want_pre(false)
+              switching(false), undefined(false), g(0), left(-1), left_free(false), left_kept(-1), want_pre(false), spill_word0(false)
     {
         for(int i = 0; i < 16; i++) roster[i] = 0;
         for(int i = 0; i < 0x100; i++) { base_w[i] = 0; move_flags[i] = 0; }
@@ -211,7 +212,7 @@ inline int board(State &s, int r, bool aboard = false)
     uint16_t words[U6ObjList::N]; memcpy(words,m.objw,sizeof(words));
     if(s.want_pre) s.pre_erase.reset(new U6ObjList::Mem(m));
     size_t a0 = s.acts.size();
-    if(!U6ObjectDamage::erase(m,r,s.acts)) s.undefined = true;
+    if(!U6ObjectDamage::erase(m,r,s.acts,s.spill_word0)) s.undefined = true;
     for(size_t i = a0; i < s.acts.size(); ++i)
         if(s.acts[i].kind == U6Combat::ACT_RELOC)
         {

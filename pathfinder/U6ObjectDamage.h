@@ -79,7 +79,8 @@ inline int damage(Host &h, int amount)
 
 // List the actual 0x1AC65 result. Preserve the direct-child move order and the original destination flags.
 // ACT_PARENT: r moves into parent y with full original flags w (state 8/0x10/0x18); no stack or take-bit change.
-inline bool erase(U6ObjList::Mem &m, int r, std::vector<U6Combat::Act> &acts)
+// plan 109 §478 (codex): word0 - a spilled child with word 0 is moved as any (0x1AC65 -> 0x1B26F); off: not translated
+inline bool erase(U6ObjList::Mem &m, int r, std::vector<U6Combat::Act> &acts, bool word0 = false)
 {
     std::vector<int> children;
     for(int c = m.nxt[r]; c >= 0 && (m.flags[c] & 0x18) && m.is_desc(r,c); c = m.nxt[c])
@@ -97,7 +98,7 @@ inline bool erase(U6ObjList::Mem &m, int r, std::vector<U6Combat::Act> &acts)
     for(size_t i = 0; i < children.size(); ++i)
     {
         int c = children[i];
-        if(m.objw[c] == 0) return false;
+        if(m.objw[c] == 0 && !word0) return false;
         if((m.flags[c] & 0x18) == 0)
         {
             U6Combat::Act a = { U6Combat::ACT_RELOC,c,m.Z(c),m.Y(c),m.X(c),0 }; acts.push_back(a);
