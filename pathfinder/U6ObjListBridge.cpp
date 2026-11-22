@@ -3182,7 +3182,12 @@ void U6ObjListBridge::actor_moved(Actor *a, bool door_step, bool player_commit)
             int sw = -1;
             for(size_t j = 0; j < recs.size(); j++)
                 if(m->X(recs[j]) == bodies[i]->x && m->Y(recs[j]) == bodies[i]->y && m->Z(recs[j]) == bodies[i]->z) sw = recs[j];
-            if(sw < 0 && player_commit)
+            // [U6 orig] plan 109 §488: a body record cut out of the main list (free L F4a) that the model left in place
+            // while the head moved - its 0x1B26F failed (0x1B38A-0x1B399 return before any write; 0x1A7FB / 0x290F6 do
+            // not test the result - codex) or 0x1A62D never found it; nuvie dragged the body object with the actor - it
+            // goes back onto the record's square (the player branch below does the same)
+            const bool cut_body = !player_commit && r >= 0x100 && r < U6ObjList::N && !m->dropped.empty() && m->dropped[r] && !m->reachable(r);
+            if(sw < 0 && (player_commit || cut_body))
             {
                 // 1A62D can miss a rear across the map seam. Keep that same bound object at the
                 // record's actual position; do not invent a second structural relocation or rear.
@@ -13748,7 +13753,15 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
                 // [U6 orig] plan 109i-40e-2b: a two-tile creature (>= 0x1AA) whose rear was never made (an empty pool at
                 // 0x363E9): 0x19613 gives a itself and 0x26848..0x26891 moves it one square behind (0x1B26F) - the
                 // original's head steps back; any other self-move is still refused
-                if(l || (m->objw[a] & 0x3FF) < 0x1AA)
+                // [U6 orig] plan 109 §488: or every body record cut out of the main list and unreachable (free L F4a) -
+                // the same miss: the head steps back, the cut rear stays (its record and nuvie's object)
+                bool cut_rear = l && !l->empty() && !m->dropped.empty();
+                for(std::list<Obj *>::iterator it = l ? l->begin() : std::list<Obj *>::iterator(); cut_rear && it != l->end(); ++it)
+                {
+                    const int br = obj_record(*it);
+                    cut_rear = br >= 0x100 && br < U6ObjList::N && m->dropped[br] && !m->reachable(br) && memcmp(&m->pos[3 * br], &p0[3 * br], 3) == 0;
+                }
+                if((l && !l->empty() && !cut_rear) || (m->objw[a] & 0x3FF) < 0x1AA)
                     { stop("facing: the original moves the actor itself (no other half found)"); return 0; }
                 self_moved = true;
             }
