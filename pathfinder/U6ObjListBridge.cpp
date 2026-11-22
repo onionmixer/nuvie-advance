@@ -6921,8 +6921,8 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
 {
     if(!shadow)
         return false;
-    if(ghost_hull_pending)                                // plan 109 §471: the reload would see no hull picks for record 0
-        { stop("save: the ghost ship's hull block is written out (plan 107d: not translated)"); return false; }
+    // (plan 109 §473: a save with the ghost ship's hull written out keeps it in that block's file - the load's
+    // vehicle_ship_parts keeps nuvie's hull objects waiting unbound)
     // (plan 109 §462: with the ghost record 0 the original's 0x14EDF is an ordinary save - record 0's tables as they are)
     Game *game = Game::get_game();
     ActorManager *am = game->get_actor_manager();
@@ -11407,7 +11407,43 @@ bool U6ObjListBridge::vehicle_ship_parts(const char *what)
     if(!shadow)
         return false;
     Actor *v = Game::get_game()->get_actor_manager()->get_actor(0);
-    if(!v || v->get_obj_n() != OBJ_U6_SHIP || (m->objw[0] & 0x3FF) != 0x19C || (m->flags[0] & 0x18) || m->Z(0) != m->level)
+    if(!v || v->get_obj_n() != OBJ_U6_SHIP || (m->objw[0] & 0x3FF) != 0x19C || (m->flags[0] & 0x18))
+        return true;
+    if(ghost0 && m->Z(0) == 0)
+    {
+        // [U6 orig] plan 109 §473: the ghost ship's block not resident (a save made with its hull written out, §471): the
+        // hull records are in that block's file - nuvie's objects init_ship bound wait unbound in the body list until a
+        // read binds them (bind_events' pending check). Each must be a distinct, unbound ship object on the map that no
+        // other actor owns (codex: init_ship takes whatever lies fore / aft)
+        const int blk = (m->X(0) >> 7) + ((m->Y(0) >> 7) << 3);
+        bool resident = false;                           // (codex: the party on another level - no surface block resident)
+        for(int s = 0; s < 4 && m->level == 0; s++) if(m->slots[s] == blk) resident = true;
+        if(!resident)
+        {
+            std::list<Obj *> *l = v->get_surrounding_obj_list();
+            std::set<Obj *> seen;
+            ActorManager *am = Game::get_game()->get_actor_manager();
+            for(std::list<Obj *>::iterator k = l ? l->begin() : std::list<Obj *>::iterator(); l && k != l->end(); ++k)
+            {
+                Obj *o = *k;
+                bool owned = false;
+                for(int a = 1; a < 0x100 && o; a++)
+                {
+                    std::list<Obj *> *pl = am->get_actor((uint8)a) ? am->get_actor((uint8)a)->get_surrounding_obj_list() : NULL;
+                    if(pl && std::find(pl->begin(), pl->end(), o) != pl->end()) owned = true;
+                }
+                if(!o || !seen.insert(o).second || obj_record(o) >= 0 || !o->is_on_map() || o->obj_n != OBJ_U6_SHIP || owned)
+                    { stop("load: the ghost ship's hull (its block written out) is not two distinct unbound ship objects of its own (not translated)"); return false; }
+            }
+            if(!l || l->empty() || l->size() > 2)
+                { stop("load: the ghost ship's hull (its block written out) has no or more than two parts (not translated)"); return false; }
+            ghost_hull_pending = true;
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST vehicle: %s - the ghost ship's block %d is written out: %d hull part(s) wait unbound\n", what, blk, (int)l->size());
+            return true;
+        }
+    }
+    if(m->Z(0) != m->level)
         return true;
     return ship_adopt(v, ship_picks_here(), false, what);
 }
