@@ -923,11 +923,16 @@ static bool fn_list_insert(U6LList *l, Obj *o, const std::vector<Obj *> &order);
 // differing payload is a typed stop. false: stopped
 bool U6ObjListBridge::f4a_unpark_read(Obj *po, int r, int blk, int k)
 {
+    // [U6 orig] plan 109 §476: after the death aboard (§458 / §460) the return to the vehicle's block reads a member's old
+    // item (0x1BA62: under the map record before it - the member's record B, relocated there) with flags 0x10: container
+    // contents under an actor record, reached by its walk (0x19D00) - the representation §472 met too: not translated
     if((m->flags[r] & 0x18) != 0 || u6_objw(po) != m->objw[r] || u6_qword(po) != m->qty[r])
     {
         char bb[220];
-        snprintf(bb, sizeof(bb), "free L: block %d ordinal %d reads a parked object (word %04x qty %04x) into record %d (flags %02x word %04x qty %04x) that is contained or differs from it (not translated)",
-                 blk, k, u6_objw(po), u6_qword(po), r, m->flags[r], m->objw[r], m->qty[r]);
+        snprintf(bb, sizeof(bb), "free L: block %d ordinal %d reads a parked object (word %04x qty %04x) into record %d (flags %02x word %04x qty %04x) that is contained or differs from it (not translated); parent %d type %x bound %d)",
+                 blk, k, u6_objw(po), u6_qword(po), r, m->flags[r], m->objw[r], m->qty[r], (m->flags[r] & 0x18) ? m->parent(r) : -1,
+                 (m->flags[r] & 0x18) && m->parent(r) >= 0 && m->parent(r) < U6ObjList::N ? m->objw[m->parent(r)] & 0x3FF : 0,
+                 (m->flags[r] & 0x18) && m->parent(r) >= 0x100 && m->parent(r) < U6ObjList::N && rec_obj[m->parent(r)] ? 1 : 0);
         stop(bb); return false;
     }
     txn_begin(U6OL_CLEANUP);
