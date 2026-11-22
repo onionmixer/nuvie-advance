@@ -2345,11 +2345,26 @@ function advance_time(num_turns, turn_loop)
 			local a_bits, a_readied = u6_f4c_a_rec(actor)
 			local a_skip_walk = false
 			if a_bits ~= nil then
-				local has = a_readied
-				for obj in actor_inventory(actor) do   -- (the items the walk acts on)
-					if obj.readied == true and ((obj.obj_n == 0x5a and obj.frame_n == 1) or obj.obj_n == 0x102 or obj.obj_n == 0x101 or obj.obj_n == 0x51) then has = true; break end
+				-- [U6 orig] plan 109 §442: the walk follows the record's children (a contained object's contents: not readied, but
+				-- [U6 orig] not state 0x10 either - a lit torch in it burns, 13305:65-82), not the hidden member's inventory
+				local kids, why = u6_f4c_a_children(actor)
+				if kids == false then u6_f4c_a_stop("the time step's equipment walk: "..tostring(why)); return false end
+				for _, obj in ipairs(kids or {}) do
+					if obj.obj_n == 0x102 or obj.obj_n == 0x101 or obj.obj_n == 0x51 then
+						u6_f4c_a_stop("the time step's equipment walk (13305:63-138): a ring / cloak among the record's children"); return false
+					end
 				end
-				if has then u6_f4c_a_stop("the time step's equipment walk (13305:63-138, the record's children)"); return false end
+				for _, obj in ipairs(kids or {}) do
+					if obj.obj_n == 0x5a and obj.frame_n == 1 then
+						if random(0, 1) == 0 then
+							torch_lit = true
+						else
+							local lit = u6_torch_burn(obj, num_turns)
+							if lit == nil then return false end
+							if lit then torch_lit = true end
+						end
+					end
+				end
 				a_skip_walk = true
 			end
 			if actor.in_party == true and not a_skip_walk then

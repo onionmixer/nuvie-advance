@@ -3007,7 +3007,16 @@ void U6ObjListBridge::verify()
                     { snprintf(b, sizeof(b), "verify: record %d (type %x) flags %x in the walk's holder, not parked as contained", r, m->objw[r] & 0x3FF, m->flags[r]); stop(b); return; }
                 break;
             }
-            if(!u6_contained_state(*m, r) || !c || m->parent(r) != obj_record(c))
+            // plan 109 §441: a child of a representation-A record (a member's record that is a contained object) - nuvie
+            // holds it in that A object (the member's record is not an object record of obj_record's map)
+            int cr = c ? obj_record(c) : -1;
+            if(c && cr < 0)
+            {
+                const int pr = m->parent(r);
+                std::map<int, Obj *>::const_iterator ai = f4c_contained.find(pr);
+                if(ai != f4c_contained.end() && ai->second == c) cr = pr;
+            }
+            if(!u6_contained_state(*m, r) || !c || m->parent(r) != cr)
             {
                 int p = m->parent(r);
                 Obj *po = p >= 0x100 && p < U6ObjList::N ? rec_obj[p] : NULL;

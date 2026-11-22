@@ -248,6 +248,7 @@ static int nscript_objlist_seek(lua_State *L);
 static int nscript_u6_test_save(lua_State *L);
 static int nscript_u6_f4c_a(lua_State *L);
 static int nscript_u6_f4c_a_rec(lua_State *L);
+static int nscript_u6_f4c_a_children(lua_State *L);
 static int nscript_u6_f4c_a_stop(lua_State *L);
 static int nscript_u6_f4c_a_flags(lua_State *L);
 static int nscript_u6_f4c_a_death_trial(lua_State *L);
@@ -821,6 +822,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_f4c_a_stop");
    lua_pushcfunction(L, nscript_u6_f4c_a_rec);
    lua_setglobal(L, "u6_f4c_a_rec");
+   lua_pushcfunction(L, nscript_u6_f4c_a_children);
+   lua_setglobal(L, "u6_f4c_a_children");
 
    lua_pushcfunction(L, nscript_u6_f4c_a_flags);
    lua_setglobal(L, "u6_f4c_a_flags");
@@ -3572,6 +3575,33 @@ static int nscript_u6_f4c_a(lua_State *L)
 /* plan 109 §385: u6_f4c_a_rec(actor) - for such a member: whether the record's flags byte (ds:A0AB, the object's) has a
  * bit 0x13305's timers read (0x02 / 0x04 / 0x40), and whether the record has a child the equipment walk 13305:63-138
  * acts on (it follows the record's children) */
+/* [U6 orig] plan 109 §442: the time step's equipment walk 13305:63-138 on a representation-A member's record r: its direct
+ * children 0x19D00 / 0x19D59 (the model's first_child / next_child, ds:0656 kept) whose state is not 0x10, in that
+ * order, as nuvie's bound objects -> a table of objects, or false and the reason (a child without an object) */
+static int nscript_u6_f4c_a_children(lua_State *L)
+{
+	uint16 *n = (uint16 *)luaL_checkudata(L, 1, "nuvie.Actor");
+	Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)*n);
+	U6ObjListBridge *br = U6ObjListBridge::get();
+	int word, tf; bool boots, cursed;
+	if(!a || !br->f4c_a_info(a, &word, &tf, &boots, &cursed))
+		return 0;
+	const U6ObjList::Mem &mm = br->model();
+	const int r = a->get_actor_num();
+	std::vector<Obj *> objs;
+	for(int c = mm.first_child(r), g = 0; c >= 0 && g <= U6ObjList::N; c = mm.next_child(r, c), g++)
+	{
+		if((mm.flags[c] & 0x18) == 0x10)
+			continue;
+		Obj *o = br->record_obj(c);
+		if(!o) { lua_pushboolean(L, 0); lua_pushfstring(L, "record %d (a child of member record %d) has no object", c, r); return 2; }
+		objs.push_back(o);
+	}
+	lua_newtable(L);
+	for(size_t i = 0; i < objs.size(); i++) { lua_pushinteger(L, (lua_Integer)(i + 1)); nscript_obj_new(L, objs[i]); lua_settable(L, -3); }
+	return 1;
+}
+
 static int nscript_u6_f4c_a_rec(lua_State *L)
 {
 	uint16 *n = (uint16 *)luaL_checkudata(L, 1, "nuvie.Actor");
