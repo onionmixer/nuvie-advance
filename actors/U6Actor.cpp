@@ -1117,11 +1117,16 @@ bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFl
  if(!player_relocate && !(flags & ACTOR_FORCE_MOVE) && U6ObjListBridge::get()->cut_no_pred(this)
     && check_move(new_x, new_y, new_z, flags & ACTOR_IGNORE_DANGER))
  {
-   bool plain = !has_surrounding_objs() && obj_n < 0x1AA && obj_n != 0x19B && obj_n != 0x19C && obj_n != OBJ_U6_SILVER_SERPENT
-                && new_z == z && abs((sint16)new_x - (sint16)x) <= 1 && abs((sint16)new_y - (sint16)y) <= 1;
+   const bool one_square = new_z == z && abs((sint16)new_x - (sint16)x) <= 1 && abs((sint16)new_y - (sint16)y) <= 1;
+   bool plain = !has_surrounding_objs() && obj_n < 0x1AA && obj_n != 0x19B && obj_n != 0x19C && obj_n != OBJ_U6_SILVER_SERPENT && one_square;
+   // [U6 orig] plan 109 §489: a two-tile creature whose rear records are cut and unreachable too - 0x1B26F fails for the
+   // head (the record stays), the step counts; the facing 0x263D4 then runs on the model (actor_face): when 0x19613 finds
+   // no other half its self move fails before any write too (0x1B392-0x1B399, codex)
+   if(!plain && one_square && U6ObjListBridge::get()->cut_body_all_cut(this))
+     plain = true;
    if(!plain)
    {
-     U6ObjListBridge::get()->cut_step_stop();
+     U6ObjListBridge::get()->cut_step_stop(this, new_x, new_y, new_z);
      return false;
    }
    if(!U6ObjListBridge::get()->cut_step_doors(this))

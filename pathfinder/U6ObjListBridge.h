@@ -835,7 +835,8 @@ public:
     // plan 109 §409: actor a's record is a map record cut out of the main list that 0x1AB25 cannot find a predecessor for
     // (its 0x1B26F fails); cut_step_stop: the typed stop for the shapes of such a step that are not translated
     bool cut_no_pred(Actor *a);
-    void cut_step_stop();
+    void cut_step_stop(Actor *a = NULL, int nx = 0, int ny = 0, int nz = 0);
+    bool cut_body_all_cut(Actor *a) const;                 // plan 109 §489
     void f4c_verify() { verify(); }                  // (the member's death tail: after the roster's change)
     bool f4c_a_dies(Actor *a);                       // plan 109 §398: the record's death on the live model (stage 2-3)
     long f4c_corpse_signature(int r) const;

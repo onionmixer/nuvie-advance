@@ -7945,6 +7945,27 @@ bool U6ObjListBridge::cut_no_pred(Actor *a)
     return p < 0;
 }
 
+/* plan 109 §489: a two-tile creature (>= 0x1AA, not a serpent / ship) whose every body object is bound to a record cut out
+ * of the main list and unreachable from it. (codex: that does not prove 0x19613 finds no other half - the lookup can use
+ * cached cut records; the facing's model run decides, its relocation misses are accepted only on the actor's own records
+ * and a rear it does move goes through the facing's ownership checks) */
+bool U6ObjListBridge::cut_body_all_cut(Actor *a) const
+{
+    if(!shadow || !m || !a || m->dropped.empty() || a->get_obj_n() < 0x1AA || a->get_obj_n() == OBJ_U6_SILVER_SERPENT)
+        return false;
+    std::list<Obj *> *l = a->get_surrounding_obj_list();
+    if(!l || l->empty())
+        return false;
+    for(std::list<Obj *>::iterator it = l->begin(); it != l->end(); ++it)
+    {
+        std::map<Obj *, int>::const_iterator f = obj_rec.find(*it);
+        const int br = f == obj_rec.end() ? -1 : f->second;
+        if(br < 0x100 || br >= U6ObjList::N || !m->dropped[br] || m->reachable(br))
+            return false;
+    }
+    return true;
+}
+
 bool U6ObjListBridge::cut_step_doors(Actor *a)
 {
     if(!shadow || !a)
@@ -7957,9 +7978,12 @@ bool U6ObjListBridge::cut_step_doors(Actor *a)
     return shadow;
 }
 
-void U6ObjListBridge::cut_step_stop()
+void U6ObjListBridge::cut_step_stop(Actor *a, int nx, int ny, int nz)
 {
-    stop("free L: a cut actor record without a list predecessor steps with a body or by more than a square (0x1B26F fails, the callers go on: not translated)");
+    char b[260];
+    snprintf(b, sizeof(b), "free L: a cut actor record without a list predecessor steps with a body or by more than a square (actor %d type %x at %d,%d,%d to %d,%d,%d; 0x1B26F fails, the callers go on: not translated)",
+             a ? a->get_actor_num() : -1, a ? a->get_obj_n() : 0, a ? a->get_x() : 0, a ? a->get_y() : 0, a ? a->get_z() : 0, nx, ny, nz);
+    stop(b);
 }
 
 void U6ObjListBridge::f4c_a_stop(const char *what)
@@ -13726,7 +13750,25 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
         catch(const PlayerFaceAbort &) { return 0; }
         s.cb = &cb;
     }
-    else U6Facing::Facing(s).face(dir8 & 0xFFFF, a);
+    else
+    {
+        // [U6 orig] plan 109 §489: a cut head without a list predecessor - the facing's self move (0x26848..0x26891) is a
+        // relocation that fails before any write (0x1B38A-0x1B399), the original's stationary result (as §481)
+        const bool cut_head = cut_no_pred(actor);
+        m->reloc_cut_ok = cut_head; m->reloc_cut_miss.clear(); m->reloc_cut_only.clear();
+        if(cut_head)
+        {   // (codex: only the actor's own records - its head and its body records)
+            m->reloc_cut_only.push_back(a);
+            std::list<Obj *> *bl = actor->get_surrounding_obj_list();
+            for(std::list<Obj *>::iterator it = bl ? bl->begin() : std::list<Obj *>::iterator(); bl && it != bl->end(); ++it)
+                if(obj_record(*it) >= 0) m->reloc_cut_only.push_back(obj_record(*it));
+        }
+        U6Facing::Facing(s).face(dir8 & 0xFFFF, a);
+        m->reloc_cut_ok = false; m->reloc_cut_only.clear();
+        if(cut_head && !m->reloc_cut_miss.empty() && getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST face %d: the cut head's relocation found no predecessor - it stays\n", a);
+        m->reloc_cut_miss.clear();
+    }
     if(model_broken() || s.uninit)
         { stop("facing: undefined behaviour in the model"); return 0; }
     if(m->events.size() != ev0)
