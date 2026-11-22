@@ -2452,7 +2452,13 @@ function advance_time(num_turns, turn_loop)
 			local a_w = u6_f4c_a(party_actor)
 			if a_w ~= nil then
 				if a_w == 0x19a or a_w == 0x17a or a_w == 0x179 or a_w == 0x182 then
-					u6_f4c_a_stop("the hourly magic points of a record whose object word is a caster's type"); return false
+					-- [U6 orig] plan 109 §439: 13305:263-269 - the MP byte += the level byte (8 bits), then clamped to
+					-- [U6 orig] 0x2B549's maximum by the record's word type (0x19A INT * 2, 0x17A INT, 0x179 / 0x182 INT / 2),
+					-- [U6 orig] even a maximum of 0 (ds:033A's redraw flag is not modelled)
+					local amax = (a_w == 0x19a and party_actor.int * 2) or (a_w == 0x17a and party_actor.int) or math.floor(party_actor.int / 2)
+					local apts = (party_actor.magic + party_actor.level) % 256
+					if amax < apts then apts = amax end
+					party_actor.magic = apts
 				end
 				max_magic = 0
 			end
