@@ -2890,7 +2890,13 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
     // [U6 orig] plan 109 §474: the ghost record 0 itself (a Use of actor 0) - 0x34919 not aboard, then 0x2722E(0)
     if(U6ObjListBridge::get()->use_actor_target == 0 && !obj->is_on_map())
       return u6_use_ghost_vehicle(obj);
-    U6ObjListBridge::get()->vehicle_untranslated("using another vehicle while record 0 is the vehicle the party left (0x2722E, plan 107d)"); return false;
+    // [U6 orig] plan 109 §475: another vehicle - 0x2722E(r) as any boarding: 0x2C14F overwrites record 0, 0x1B26F moves it
+    // from the ghost's square to r's (the skiff the party left vanishes). A ghost ship (its hulls) or a ghost holding things:
+    // not translated
+    Actor *g0 = actor_manager->get_actor(0);
+    if(g0->get_obj_n() == OBJ_U6_SHIP || (g0->get_surrounding_obj_list() && !g0->get_surrounding_obj_list()->empty())
+       || U6ObjListBridge::get()->model().first_child(0) >= 0)
+      { U6ObjListBridge::get()->vehicle_untranslated("using another vehicle while record 0 is the ship / a vehicle holding things the party left (0x2722E, plan 107d)"); return false; }
    }
  ship_actor = actor_manager->get_actor(0); //get the vehicle actor.
 

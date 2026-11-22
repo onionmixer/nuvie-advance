@@ -9477,6 +9477,14 @@ try
     if(!vehicle_cargo_apply(s)) { txn_end(); return false; }
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST vehicle board: record %d type %x, %d acts\n", r, vehicle->obj_n, (int)s.acts.size());
+    if(ghost0)
+    {
+        // [U6 orig] plan 109 §475: 0x1B26F moved the ghost record 0 to the new vehicle - no ghost any more (codex: only on a
+        // successful board; Player::set_actor's ghost stop follows)
+        ghost0 = false;
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST vehicle: the ghost record 0 moved to the boarded vehicle (the left vehicle is gone)\n");
+    }
     return true;
 }
 catch(const CallCancelled &cancel)
