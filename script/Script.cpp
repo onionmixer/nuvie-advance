@@ -5849,7 +5849,9 @@ static int nscript_u6_test_use_actor(lua_State *L)
 	if(actor == NULL)
 		return 0;
 	Obj *obj = actor->make_obj();
+	U6ObjListBridge::get()->use_actor_target = actor->get_actor_num();   // (as Event::use(Actor *), plan 109 §474)
 	Game::get_game()->get_usecode()->use_obj(obj, Game::get_game()->get_player()->get_actor());
+	U6ObjListBridge::get()->use_actor_target = -1;
 	delete_obj(obj);
 	return 0;
 }

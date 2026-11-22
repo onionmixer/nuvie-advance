@@ -462,6 +462,9 @@ public:
     // gathering can have moved off the vehicle)
     bool vehicle_record0(int &x, int &y, int &z) const { if(!shadow || !m) return false; x = m->X(0); y = m->Y(0); z = m->Z(0); return true; }
     void vehicle_board_end();
+    bool vehicle_board_ghost();                            // plan 109 §474: 0x2722E(0) on the ghost record 0 (the model)
+    void vehicle_board_ghost_end() { if(shadow) vehicle_aboard_check(); }
+    int use_actor_target;                                  // plan 109 §474: the actor a Use of an actor is about (-1: none)
     // [U6 orig] plan 109i-42 §223: a ship's hull records are found by geometry each time record 0 moves (0x1B26F ->
     // 0x1A62D); nuvie's body list follows the model's pick (record 0 re-placed on its own square on a copy)
     bool vehicle_ship_parts(const char *what = "vehicle");

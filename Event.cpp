@@ -1483,7 +1483,9 @@ bool Event::use(Actor *actor, uint16 x, uint16 y) {
     } else if (game->get_game_type() != NUVIE_GAME_U6 && !can_get_to_actor(actor, x, y)) // [U6 orig] §219o: 0x35809-0x35AF2 has no line test for an actor
       scroll->display_string("\nBlocked.\n");
     else {
+      U6ObjListBridge::get()->use_actor_target = actor->get_actor_num();   // plan 109 §474: the Use is about this actor
       display_prompt = usecode->use_obj(obj, player->get_actor());
+      U6ObjListBridge::get()->use_actor_target = -1;
       if(cancelled()) { delete_obj(obj); return true; }
       player->subtract_movement_points(5);
     }

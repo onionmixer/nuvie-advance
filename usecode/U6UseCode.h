@@ -159,6 +159,7 @@ class U6UseCode: public UseCode, public CallBack
  inline bool use_boat_find_land(uint16 *x, uint16 *y, uint8 *z);
  bool u6_vehicle_find_land(Actor *vehicle, uint16 *x, uint16 *y, uint8 *z);
  bool u6_vehicle_out_of_range(Obj *obj);
+ bool u6_use_ghost_vehicle(Obj *obj);       // plan 109 §474: 0x34919 -> 0x2722E(0) on the ghost record 0
  bool u6_step_handler(Actor *selected); // [U6 orig] plan 109i-42-2b-2: 0x275BD after a step
  bool u6_vehicle_switch(Obj *target);
  void u6_vehicle_leave(Actor *vehicle); // leave_vehicle(1) 0x274B5: party onto the vehicle's own square

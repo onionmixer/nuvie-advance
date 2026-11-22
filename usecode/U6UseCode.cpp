@@ -2886,7 +2886,12 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  if(ev != USE_EVENT_USE)
     return(false);
  if(U6ObjListBridge::get()->active() && U6ObjListBridge::get()->ghost0)   // plan 109 §458: 0x34919 -> 0x2722E(0) on the ghost record 0
-   { U6ObjListBridge::get()->vehicle_untranslated("using a vehicle while record 0 is the vehicle the party left (0x2722E(0), plan 107d)"); return false; }
+   {
+    // [U6 orig] plan 109 §474: the ghost record 0 itself (a Use of actor 0) - 0x34919 not aboard, then 0x2722E(0)
+    if(U6ObjListBridge::get()->use_actor_target == 0 && !obj->is_on_map())
+      return u6_use_ghost_vehicle(obj);
+    U6ObjListBridge::get()->vehicle_untranslated("using another vehicle while record 0 is the vehicle the party left (0x2722E, plan 107d)"); return false;
+   }
  ship_actor = actor_manager->get_actor(0); //get the vehicle actor.
 
  // [U6 orig] use_vehicle 0x34919 (FUN_2f69_5289): while in a vehicle, using ANOTHER vehicle object on
@@ -3275,6 +3280,64 @@ bool U6UseCode::u6_vehicle_find_land(Actor *vehicle, uint16 *x, uint16 *y, uint8
 /* [U6 orig] 0x34A62..0x34A84 (plan 109i-41a-2): with the shadow list the vehicle must be next to the centre ds:2C56/2C58
  * (|dx|, |dy| <= 1, signed, no wrap), else "\n%s!\n" with "Out of range" (ds:1F24, ds:DE2); without it nuvie's own range
  * rule (and its walk to a distant vehicle) stays. */
+/* [U6 orig] plan 109 §474: 0x34919 for the ghost record 0 (the party not aboard): the solo-mode refusal (:20 / 57), the
+ * deed for a skiff / ship word with a nonzero quantity high byte ds:4EE5[2r] (:39-41; a raft has none), the centre's
+ * neighbour test (:44-49), then 0x2722E(0) (no water test here). nuvie: the model's board (vehicle_board_ghost), then
+ * actor 0 is record 0's word 0 (hidden on its square), the party aboard it - the next turn loop finds no player (the
+ * soft-lock, §218) */
+bool U6UseCode::u6_use_ghost_vehicle(Obj *obj)
+{
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ if(!player->in_party_mode())
+   {
+    scroll->display_string("\nNot in solo mode.\n");
+    return true;
+   }
+ const int t0 = bridge->model().objw[0] & 0x3FF;
+ const uint8 deed = (uint8)((bridge->model().qty[0] >> 8) & 0xFF);
+ if((t0 == 0x19C || t0 == 0x19E) && deed != 0 && !u6_deed_available(party, deed))
+   {
+    scroll->display_string("\nA deed is required.\n");
+    return true;
+   }
+ if(u6_vehicle_out_of_range(obj))
+   return true;
+ party->u6_party_mode_reset();                                         // 0x2722E:43 0x2B1AC
+ game->get_map_window()->u6_centre_override(true, obj->x, obj->y);    // 0x2737F / 0x27396: the centre on record 0
+ if(!u6_party_dismount()) return true;
+ if(!bridge->active()) return true;
+ if(!bridge->vehicle_board_ghost()) return true;
+ Actor *v = actor_manager->get_actor(0);
+ int vx, vy, vz;
+ bridge->vehicle_record0(vx, vy, vz);
+ v->u6_place((uint16)vx, (uint16)vy, (uint8)vz);
+ // [U6 orig] 0x2722E:52-59 (codex): 0x2C14F's leader copy, mpts = DEX, HP = qty[0] (the copied leader's count byte),
+ // status (& 0x9F) | 0xC0 and WT 2 on record 0 - plain byte writes (no setter side effects on a word-0 actor)
+ Actor *leader = party->get_actor(0);
+ if(leader != NULL && leader != v)
+ {
+   v->set_strength(leader->get_strength());
+   v->set_dexterity(leader->get_dexterity());
+   v->set_intelligence(leader->get_intelligence());
+   v->set_magic(leader->get_magic());
+   v->set_exp(leader->get_exp());
+   v->set_combat_mode(leader->get_combat_mode());
+ }
+ v->set_hp(bridge->model().qty[0] & 0xFF);
+ v->set_moves_left(v->get_dexterity());
+ v->u6_set_status_byte(bridge->model().astat[0]);
+ v->u6_set_worktype_byte(WORKTYPE_U6_PLAYER);
+ static_cast<U6Actor *>(v)->u6_set_type_keep_frame(0);                 // record 0's word 0 (0x1AC65(0))
+ v->set_frame_n(0);
+ v->hide();
+ party->hide();
+ player->set_actor(v, true);                                          // (codex: the members keep their worktypes)
+ party->u6_board_raw();
+ party->set_in_vehicle(true);
+ bridge->vehicle_board_ghost_end();
+ return true;
+}
+
 bool U6UseCode::u6_vehicle_out_of_range(Obj *obj)
 {
  if(!U6ObjListBridge::get()->active())

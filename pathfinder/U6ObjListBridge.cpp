@@ -128,7 +128,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hc_old_back(NULL), hc_old_rec(-1), hd_horse(-1), hd_body(-1), hd_no_room(false), hd_a(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL), f4c_a_freed(-1), ghost0(false), freed_defer(false), arrest_aboard(false), ghost_hull_out(false), ghost_hull_pending(false)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hc_old_back(NULL), hc_old_rec(-1), hd_horse(-1), hd_body(-1), hd_no_room(false), hd_a(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL), f4c_a_freed(-1), ghost0(false), freed_defer(false), arrest_aboard(false), ghost_hull_out(false), ghost_hull_pending(false), use_actor_target(-1)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
     tele_started = false; tele_parking = false;
@@ -9495,6 +9495,109 @@ void U6ObjListBridge::vehicle_sync_status()
         Actor *a = am->get_actor((uint8)i);
         if(a && game->get_party()->contains_actor(a)) m->astat[i] = a->u6_status_byte();
     }
+}
+
+/* [U6 orig] plan 109 §474 (107d): 0x2722E(r = 0) on the ghost record 0 (the party left it: a skiff / raft word on the map,
+ * §458) - the centre on record 0's square, 0x183B2(2) (the gathering walks the party there), 0x2C14F(0, roster[0]), record
+ * 0 to the centre, objw[0] = objw[0], status / worktype, objw[0] = 0x58 and 0x1AC65(0): record 0 itself deleted (word 0,
+ * unlinked, the actor free chain's head), every member into it (0x20DD(0x10, 0, member)). The party is "aboard" a word-0
+ * record: 0x2AB7A never finds a WT-2 record with a word again (the soft-lock, plan 109i-42 §218). A ship ghost (0x2722E's
+ * fore search and hulls) or record 0 with children: not translated */
+bool U6ObjListBridge::vehicle_board_ghost()
+try
+{
+    CallOwner owner(this);
+    if(!shadow)
+        return false;
+    if(cmd_on || !txns.empty())
+        { stop("vehicle: the ghost record 0's Use inside another operation"); return false; }
+    Game *game = Game::get_game();
+    const int t0 = m->objw[0] & 0x3FF;
+    if(game->get_party()->is_in_vehicle() || !ghost0)
+        { stop("vehicle: the ghost record 0's Use while aboard or without the ghost"); return false; }
+    if(t0 != 0x19E && t0 != 0x19F)
+        { vehicle_untranslated("using the ghost record 0 that is a ship (0x2722E(0)'s fore search and hulls, plan 107d)"); return false; }
+    if((m->flags[0] & 0x18) != 0 || m->first_child(0) >= 0)
+        { vehicle_untranslated("using the ghost record 0 while it is contained or holds things (0x2722E(0), plan 107d)"); return false; }
+    if(tf.size() < 0x800)
+        { stop("vehicle: no flags1 table"); return false; }
+    if(upd_z != m->Z(0))
+        { stop("vehicle: the last update (0x1838C) was not on the ghost record 0's level"); return false; }
+    {
+        // 0x2722E's 0x183B2(2) runs the whole 0x1838C at the centre (record 0's square) first - nuvie's own update here
+        const int cx = m->X(0), cy = m->Y(0), cz = m->Z(0);
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST vehicle ghost board update %d,%d,%d\n", cx, cy, cz);
+        game->get_map_window()->u6_centre_override(true, (uint16)cx, (uint16)cy);
+        game->get_actor_manager()->updateActors((uint16)cx, (uint16)cy, (uint16)cz);
+        game->get_obj_manager()->update((uint16)cx, (uint16)cy, (uint8)cz);
+        owner.require();
+        if(!shadow) return false;
+    }
+    sync_payload();
+    vehicle_sync_status();
+    std::string why;
+    std::vector<int> draws;
+    U6Vehicle::State ts;
+    std::unique_ptr<U6ObjList::Mem> owned_t(new U6ObjList::Mem(*m));
+    U6ObjList::Mem *t = owned_t.get();
+    if(!u6ol_vehicle_state(ts, t, tf, basetile, why))
+        { owned_t.reset(); stop(why); return false; }
+    GatherRun tg;
+    tg.setup(this, t, ts, tf, basetile, &draws, false);
+    tg.fresh = true; tg.pre = true;
+    t->move_flags = ts.move_flags; t->tile_damage = GatherRun::tile_damage; t->tile_damage_ctx = &tg; t->dat06e6 = 1;
+    int del = U6Vehicle::board(ts, 0);
+    if(tg.blocks)
+        why = "vehicle: not translated: the ghost Use's gathering window update (0x1838C) moves a block";
+    else if(tg.damage)
+        why = "vehicle: not translated: the ghost Use's gathering walks a party member over a damaging square (0x12F9B)";
+    else if(tg.fail)
+        why = "vehicle: not translated: the ghost Use's gathering met a rider, a non-party roster actor or an unloaded square";
+    else if(t->hang)
+        why = "vehicle: the ghost Use's deletion does not terminate";
+    else if(ts.undefined || t->pred_fail || t->ub_events || t->uninit || del != 0)
+        why = "vehicle: undefined behaviour in the model (the ghost Use)";
+    else if(!ts.cargo.empty() || !ts.cargo_words.empty())
+        why = "vehicle: the ghost record 0's deletion spills or rewrites records (not translated)";
+    owned_t.reset();
+    if(!why.empty())
+        { stop(why); return false; }
+    U6Vehicle::State s;
+    u6ol_vehicle_state(s, m, tf, basetile, why);
+    hz_home.clear();
+    GatherRun lg;
+    lg.setup(this, m, s, tf, basetile, &draws, true);
+    uint8_t *mf0 = m->move_flags; void (*td0)(void *, int) = m->tile_damage; void *tc0 = m->tile_damage_ctx; int k0 = m->dat06e6;
+    lg.fresh = true; lg.hazard_gather = true;
+    lg.mf_out = mf0; lg.td_out = td0; lg.tc_out = tc0; lg.k_out = k0;
+    GatherScope scope(this, m, true);
+    m->move_flags = s.move_flags; m->tile_damage = GatherRun::tile_damage; m->tile_damage_ctx = &lg; m->dat06e6 = 1;
+    U6Vehicle::board(s, 0);
+    scope.restore();
+    if(!lg.hz_why.empty())
+        { hz_restore(); stop("vehicle: " + lg.hz_why); return false; }
+    if(lg.fail || lg.damage || lg.blocks)
+        { hz_restore(); stop("vehicle: the ghost Use's live gathering met what its copy did not"); return false; }
+    hz_home.clear();
+    veh_gather.clear();
+    for(int i = 0; i < s.n; i++)
+    {
+        int a = s.roster[i];
+        GatherOut go = { a, m->objw[a], s.move_flags[a], m->astat[a] };
+        veh_gather.push_back(go);
+    }
+    ghost0 = false;                                      // (record 0 is the deleted vehicle now - Player::set_actor's ghost stop)
+    bind_events();
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST vehicle: the ghost record 0 used - 0x2722E(0) deleted record 0 itself (word %x, flags %x), the party inside it\n",
+                m->objw[0], m->flags[0]);
+    return shadow;
+}
+catch(const CallCancelled &cancel)
+{
+    if(cancel.owner.same()) hz_restore();
+    return false;
 }
 
 void U6ObjListBridge::vehicle_board_end()
