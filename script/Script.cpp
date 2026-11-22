@@ -4906,6 +4906,15 @@ static int nscript_u6_selftest_effects(lua_State *L)
         g->get_effect_manager()->update_effects();
         if(pb->effects_frame_refused()) { lua_pushboolean(L,0); lua_pushinteger(L,frames); return 2; } // (codex: a refusal on the last frame)
         lua_pushinteger(L,frames); lua_pushinteger(L,(int)(SDL_GetTicks()-start)); lua_pushinteger(L,(int)g->get_event()->get_mode()); return 3; }
+    else if(!strcmp(op,"chain-reach")) { // plan 109 §449 (test only): 0x1AB25 from a square's position word - does the
+        // next walk reach a map record on that square (a split slime there would find its predecessor)?
+        int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), z=luaL_checkinteger(L,4);
+        U6ObjListBridge *br=U6ObjListBridge::get(); if(!br->active()) return 0;
+        U6ObjList::Mem &mm=br->model();
+        int w=(x | ((y & 0x3F) << 10)) & 0xFFFF; if(w & 0x8000) w -= 0x10000;
+        int i=w, n=0, hit=-1;
+        while(i>=0 && i<U6ObjList::N && n<U6ObjList::N) { if(!(mm.flags[i]&0x18) && mm.X(i)==x && mm.Y(i)==y && mm.Z(i)==z) { hit=i; break; } i=mm.nxt[i]; n++; }
+        lua_pushinteger(L,w); lua_pushinteger(L,hit); lua_pushinteger(L,n); return 3; }
     else if(!strcmp(op,"actor-drawn")) { // plan 109 §447 (test only): Actor::is_visible (drawn; Lua's .visible is "not invisible")
         Actor *ac=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); lua_pushboolean(L, ac && ac->is_visible()); return 1; }
     else if(!strcmp(op,"f4c-a-word")) { // plan 109 §439 (test only): a representation-A member's record word (f4c_a_word_write) -> its result
