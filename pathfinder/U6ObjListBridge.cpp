@@ -147,7 +147,7 @@ void U6ObjListBridge::reset()
     // reads (0x1C636, the reader of odd ordinals) see it; a capture of the outgoing model stays the buffer's content
     const bool bb_carry = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
-    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
+    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
     // live RAII scopes and deliberately retain their previous reset contract.
@@ -3047,6 +3047,8 @@ void U6ObjListBridge::verify()
             continue;
         if(m->Z(i) == 0xF && !a->is_alive())
             continue;                                   // [U6 orig] 0x1AFFA: a dead actor's record waits on level 0xF (plan 100)
+        if(f4c_offchain.count(i))
+            continue;                                   // plan 109 §438: a living member whose record is off the chain (hidden in nuvie)
         if(m->X(i) != a->get_x() || m->Y(i) != a->get_y() || m->Z(i) != a->get_z())
             { snprintf(b, sizeof(b), "verify: actor %d at %d,%d,%d in the model, %d,%d,%d in nuvie", i, m->X(i), m->Y(i), m->Z(i), a->get_x(), a->get_y(), a->get_z()); stop(b); return; }
     }
@@ -4769,6 +4771,10 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
             // engine keeps the dead actor hidden at 0,0,0); a deleted actor's slot is freed after its things moved
             if(a.kind == U6Combat::ACT_DEL)
             {
+                // plan 109 §438: the member whose own record was the resurrection's corpse lives on (its base word follows):
+                // its record is off the map chain, the actor is kept
+                if(res && res->offchain == a.r)
+                    continue;
                 if(std::find(freed_actors.begin(), freed_actors.end(), a.r) == freed_actors.end())
                     freed_actors.push_back(a.r);             // (the dragon's record is deleted twice: freed once)
             }
@@ -5286,6 +5292,16 @@ bool U6ObjListBridge::f4c_a_dies(Actor *actor)
 }
 
 // plan 109 §398: what must stay as it is for a corpse record of representation C (else a typed stop in verify)
+// plan 109 §438: a C corpse record unchanged between two states - word, flags, quantity, position, next, and the record
+// that points at it (its list place)
+bool U6ObjListBridge::f4c_corpse_same(const U6ObjList::Mem &a, const U6ObjList::Mem &b, int r)
+{
+    int pa = -1, pb = -1;
+    for(int i = 0; i < U6ObjList::N; i++) { if(pa < 0 && a.nxt[i] == r) pa = i; if(pb < 0 && b.nxt[i] == r) pb = i; }
+    return pa == pb && a.objw[r] == b.objw[r] && a.flags[r] == b.flags[r] && a.qty[r] == b.qty[r] && a.nxt[r] == b.nxt[r]
+           && a.pos[3 * r] == b.pos[3 * r] && a.pos[3 * r + 1] == b.pos[3 * r + 1] && a.pos[3 * r + 2] == b.pos[3 * r + 2];
+}
+
 long U6ObjListBridge::f4c_corpse_signature(int r) const
 {
     int P = -1;
@@ -6195,8 +6211,7 @@ bool U6ObjListBridge::resurrect_party()
     // the contained bit in a map run. Measured (§414): 0x1890C's search finds it; 0x1B112's 0x1B26F of the dead member's
     // record fails silently (its result is not looked at) and 0x22B02 then searches squares around the record's level-0xF
     // position, which are not loaded - the existing frontier. Not translated: the stop stays here
-    if(!f4c_corpse.empty() && !getenv("U6_F4C_RAISE_MEASURE"))   // (plan 109 §437: the env lets a measurement go on)
-        { stop("free L: the party's resurrection with the corpse record of a contained member record (not translated)"); return false; }
+    // plan 109 §438: the resurrection runs; afterwards a C corpse record it touched or whose list place changed is a stop
     Game *game = Game::get_game();
     ActorManager *am = game->get_actor_manager();
     Party *party = game->get_party();
@@ -6253,6 +6268,34 @@ bool U6ObjListBridge::resurrect_party()
         snprintf(b, sizeof(b), "resurrection: the list changes are not all translated (body parts / an actor record as a corpse)");
     else if(s->pred_fail || s->ub_events || s->uninit || s->hang)
         snprintf(b, sizeof(b), "resurrection: undefined behaviour in the model");
+    // plan 109 §438 (representation C): the held corpse records must come through as they were (word / flags / quantity /
+    // position / next / list place) and no act may name them
+    for(std::map<int, Obj *>::const_iterator ci = f4c_corpse.begin(); ci != f4c_corpse.end() && !b[0]; ++ci)
+    {
+        bool named = false;
+        for(size_t i = 0; i < ps.acts.size(); i++) if(ps.acts[i].r == ci->first) named = true;
+        if(named || !f4c_corpse_same(*m, *s, ci->first))
+            snprintf(b, sizeof(b), "free L: the party's resurrection changes the corpse record %d of a contained member record (not translated)", ci->first);
+    }
+    // plan 109 §438: the member whose own record was the corpse - its delete is followed by its base word (else a stop)
+    ra->offchain = -1;
+    if(!b[0] && ps.actor_corpse >= 0)
+    {
+        bool del = false, word = false;
+        for(size_t i = 0; i < ps.acts.size(); i++)
+            if(ps.acts[i].r == ps.actor_corpse)
+            {
+                if(ps.acts[i].kind == U6Combat::ACT_DEL) del = true;
+                else if(ps.acts[i].kind == U6Death::ACT_WORD && del) word = true;
+            }
+        bool give = false;                                // (codex) any give to / of that record: not this shape
+        for(size_t i = 0; i < ps.acts.size(); i++)
+            if(ps.acts[i].kind == U6Resurrect::ACT_GIVE && (ps.acts[i].r == ps.actor_corpse || ps.acts[i].y == ps.actor_corpse)) give = true;
+        if(give || !del || !word || !ps.actor_corpse_deleted || ps.expected_pf != 1)
+            snprintf(b, sizeof(b), "resurrection: actor %d's own record as its corpse in a shape not translated", ps.actor_corpse);
+        else
+            ra->offchain = ps.actor_corpse;
+    }
     for(size_t i = 0; i < ps.acts.size() && !b[0]; i++)
     {
         const U6Combat::Act &a = ps.acts[i];
@@ -6278,7 +6321,7 @@ bool U6ObjListBridge::resurrect_party()
     for(int i = 0; i < 0x100 && !b[0]; i++)
     {
         Actor *ac = am->get_actor((uint8)i);
-        if(ac && ac->get_obj_n() != 0 && !ac->is_alive() && s->objw[i] != 0 && !(s->astat[i] & 0x10) && s->Z(i) == 0xF)
+        if(ac && ac->get_obj_n() != 0 && !ac->is_alive() && s->objw[i] != 0 && !(s->astat[i] & 0x10) && s->Z(i) == 0xF && i != ra->offchain)
             snprintf(b, sizeof(b), "resurrection: actor %d is alive on level 0xF (no corpse to stand on)", i);
     }
     if(b[0])
@@ -6299,9 +6342,25 @@ bool U6ObjListBridge::resurrect_party()
     if(getenv("U6_OBJLIST_TRACE"))
         for(size_t i = 0; i < tdmg.size(); i++)
             fprintf(stderr, "U6OBJLIST resurrection: tile damage 0x12F9B for actor %d (not applied)\n", tdmg[i]);
+    const int offchain = ra->offchain;
+    if(offchain >= 0)
+        f4c_offchain.insert(offchain);               // plan 109 §438: before attack_apply's verify (alive, its record off the chain)
     res = ra;
     attack_apply(ps.acts, "resurrection", true);
     res = NULL;
+    if(!shadow && offchain >= 0)
+        f4c_offchain.erase(offchain);
+    if(shadow && offchain >= 0 && getenv("U6_OBJLIST_TRACE"))
+    {
+        Actor *oa = am->get_actor((uint8)offchain);
+        bool linked = false;                         // reachable on the map chain from the head ds:BFDA
+        for(int r = m->nxt[0x100], g = 0; r >= 0 && g <= U6ObjList::N; r = m->nxt[r], g++) if(r == offchain) linked = true;
+        fprintf(stderr, "U6OBJLIST resurrection: member %d alive with its record off the map chain (its own corpse, 0x1AC65 / 0x1B38A): "
+                "nuvie alive %d visible %d in party %d hp %d at %d,%d,%d; model word %04x status %02x flags %02x at %d,%d,%d linked %d free head %d\n",
+                offchain, oa ? (int)oa->is_alive() : -1, oa ? (int)oa->is_visible() : -1, oa ? (int)party->contains_actor(oa) : -1, oa ? oa->get_hp() : -1,
+                oa ? oa->get_x() : -1, oa ? oa->get_y() : -1, oa ? oa->get_z() : -1, m->objw[offchain], m->astat[offchain], m->flags[offchain],
+                m->X(offchain), m->Y(offchain), m->Z(offchain), (int)linked, m->bdd8);
+    }
     delete ra;
     // [U6 orig] plan 109i-42 §247: 0x1890C:69 left B6B3 = the last corpse it found (actor ids 0..223); none: unchanged
     if(shadow && res_b6b3 != 0)
@@ -9860,6 +9919,12 @@ try
     ActorManager *am = game->get_actor_manager();
     if(cmd_on || !txns.empty())
         { stop("teleport: inside another operation"); return false; }
+    for(std::set<int>::const_iterator oi = f4c_offchain.begin(); oi != f4c_offchain.end(); ++oi)
+        if(party->contains_actor(am->get_actor((uint8)*oi)))
+        {   // [U6 orig] plan 109 §438: 0x185DC's 0x1B26F of that record fails (0x1B38A) and is not looked at - not translated
+            char tb[200]; snprintf(tb, sizeof(tb), "free L: a teleport of the party with member %d's record off the map chain (not translated)", *oi);
+            stop(tb); return false;
+        }
     if(party->is_in_vehicle())
         { vehicle_untranslated("a teleport while aboard (0x18668 aboard; plan 107d)"); return false; }
     if(game->get_player()->u6_alias) // plan 109 S15b-2b: 0x18668's aboard path with the roster on the map is not studied

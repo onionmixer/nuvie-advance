@@ -894,7 +894,10 @@ private:
         uint8 hp[0x100], wt[0x100], mf[0x100], mp[0x100], mv[0x100], ce[0x100];
         uint8 xp[0x200], xp0[0x200], roster[16], touched[0x100], word_written[0x100];
         int party_n0, party_n;
+        int offchain;                                    // plan 109 §438: the member whose own record was the corpse
     };
+    std::set<int> f4c_offchain;                          // plan 109 §438: living members whose record is off the chain
+    static bool f4c_corpse_same(const U6ObjList::Mem &a, const U6ObjList::Mem &b, int r);
     ResActors *res;
     std::set<Obj *> defer_del;                           // plan 105: body objects the actor's own clear() deletes
     Actor *body_drop;                                    // plan 108b: a dead actor kept as a corpse whose bodies go (a horse)

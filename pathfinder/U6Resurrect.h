@@ -39,7 +39,11 @@ struct State : public U6Death::State
     int party_n;                       // ds:8E50
     int karma;                         // ds:2C52
     Callbacks *rcb;
-    State() : mp(0), xp(0), intel(0), w9e35(0), roster(0), party_n(0), karma(0), rcb(0) {}
+    // plan 109 §438: the corpse search took an actor record (its own corpse word, representation A): the original unlinks
+    // it (0x1AC65) and the revive's 0x1B26F then finds no predecessor (0x1AB25 stops at -1, 0x1B38A returns -1) - that
+    // failure is expected, not a record outside the chain
+    int actor_corpse, expected_pf; bool actor_corpse_deleted;
+    State() : mp(0), xp(0), intel(0), w9e35(0), roster(0), party_n(0), karma(0), rcb(0), actor_corpse(-1), expected_pf(0), actor_corpse_deleted(false) {}
 };
 
 // ---- 0x2B549(a): an actor's maximum magic points by its word's type (the result is stored as a byte by the callers)
@@ -95,6 +99,8 @@ inline int raise(State &s, int corpse)
     size_t e0 = m.events.size();
     if(!m.del(corpse))                                                  // 0x1B1D6: 0x1AC65(corpse)
         m.hang++;
+    else if(corpse == s.actor_corpse)
+        s.actor_corpse_deleted = true;
     for(size_t e = e0; e < m.events.size(); e++)
         if(m.events[e].kind == 'D' && !m.events[e].recs.empty())
         {
@@ -171,8 +177,11 @@ inline void revive(State &s, int corpse)
     if(!found) { fx = m.X(a); fy = m.Y(a); }                            // 0x22CC6-0x22CF7
     int z = (U6RES_MUT == 4) ? m.Z(a) : s.z;                            // ds:2C5A, not the corpse's level
     // 0x1B26F(ds:2C5A, y, x, a) pushed a, x, y, z
+    const int pfb = m.pred_fail;
     if(m.relocate(a, z, fy & 0xFFFF, fx & 0xFFFF) >= 0)
     { U6Combat::Act rl = { U6Combat::ACT_RELOC, a, m.Z(a), m.Y(a), m.X(a), 0 }; s.acts.push_back(rl); }
+    else if(a == s.actor_corpse && s.actor_corpse_deleted && m.pred_fail == pfb + 1)
+        s.expected_pf++;                                                 // plan 109 §438: unlinked by its own 0x1AC65
     if(m.astat[a] & 0x80)                                                // 0x22CFC: its result is not looked at
         party_add(s, a);
 }
@@ -233,7 +242,11 @@ inline void resurrect_party(PartyState &s)
             }
             if(r >= 0)
             {
-                if(r < 0x100) { s.complex = true; if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST resurrection complex: actor record %d matched as a corpse\n", r); } // an actor record's word and quantity matched
+                if(r < 0x100)                                            // an actor record's word and quantity matched
+                {
+                    if(s.actor_corpse >= 0 || r != a) { s.complex = true; if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST resurrection complex: actor record %d matched as a corpse\n", r); }
+                    else s.actor_corpse = r;                             // plan 109 §438: the member's own record
+                }
                 s.b6b3 = r;
                 if(a == 1)                                               // 0x1897B-0x189D0: the Avatar
                 {
@@ -305,8 +318,10 @@ inline void resurrect_party(PartyState &s)
     s.pcb->f377c8();
     m.dat033a = 1;
     m.dat06e6 = 1;
-    if(m.pred_fail != pf0)                                               // a record outside the chain: 0x1AB25 runs
+    if(m.pred_fail != pf0 + s.expected_pf)                               // a record outside the chain: 0x1AB25 runs
         m.uninit++;                                                      // past the list (not real data)
+    else if(s.expected_pf)
+        m.pred_fail = pf0;                                               // plan 109 §438: the expected failure only
 }
 
 }   // namespace U6Resurrect
