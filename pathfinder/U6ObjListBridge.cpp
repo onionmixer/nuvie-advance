@@ -5695,11 +5695,11 @@ int U6ObjListBridge::res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *
 {
     int z = s.level, mask = z == 0 ? 0x3FF : 0xFF;
     x &= mask; y &= mask;                                // (how the original wraps x - r / y - r is not known)
-    if(!square_loaded_in(s, x, y, z))
-    {
-        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST resurrection search: %d,%d,%d is not loaded (actor %d at %d,%d,%d)\n", x, y, z, a, s.X(a), s.Y(a), s.Z(a));
-        *fail = true; return 0;
-    }
+    // [U6 orig] plan 109 §437: the search has no "not loaded" refusal - outside the object window 0x19C1A finds what the
+    // list holds there (no records of unloaded blocks; linked actor records on the level) and 0x18C09 reads the terrain
+    // through 0x18B37 / 0x17F17's reload (the model's loader, in the copy s that the resurrection commits or drops)
+    if(!square_loaded_in(s, x, y, z) && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST resurrection search: %d,%d,%d outside the loaded window (actor %d at %d,%d,%d)\n", x, y, z, a, s.X(a), s.Y(a), s.Z(a));
     ActorManager *am = Game::get_game()->get_actor_manager();
     int terrain = terrain_tile(s, z, y, x);
     std::vector<U6CanMoveTo::Item> items;
@@ -6195,7 +6195,7 @@ bool U6ObjListBridge::resurrect_party()
     // the contained bit in a map run. Measured (§414): 0x1890C's search finds it; 0x1B112's 0x1B26F of the dead member's
     // record fails silently (its result is not looked at) and 0x22B02 then searches squares around the record's level-0xF
     // position, which are not loaded - the existing frontier. Not translated: the stop stays here
-    if(!f4c_corpse.empty())
+    if(!f4c_corpse.empty() && !getenv("U6_F4C_RAISE_MEASURE"))   // (plan 109 §437: the env lets a measurement go on)
         { stop("free L: the party's resurrection with the corpse record of a contained member record (not translated)"); return false; }
     Game *game = Game::get_game();
     ActorManager *am = game->get_actor_manager();

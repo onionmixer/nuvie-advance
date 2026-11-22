@@ -59,7 +59,7 @@ inline void check_plain(State &s, int a)
 {
     int t = s.m->objw[a] & 0x3FF;
     if(t == 0x176 || t == 0x19B || t == 0x19C || t > 0x1A9 || t == 0x19D || t == 0x177 || t == 0x165)
-        s.complex = true;
+        { s.complex = true; if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST resurrection complex: actor %d's word %04x\n", a, s.m->objw[a]); }
 }
 
 // ---- 0x1B112(corpse) (pushed: corpse); returns the actor number (0xFFFF for a negative corpse)
@@ -98,7 +98,8 @@ inline int raise(State &s, int corpse)
     for(size_t e = e0; e < m.events.size(); e++)
         if(m.events[e].kind == 'D' && !m.events[e].recs.empty())
         {
-            if(m.events[e].recs[0] != corpse) s.complex = true;
+            if(m.events[e].recs[0] != corpse)
+                { s.complex = true; if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST resurrection complex: corpse %d's delete removed record %d\n", corpse, m.events[e].recs[0]); }
             U6Combat::Act d = { U6Combat::ACT_DEL, m.events[e].recs[0], 0, 0, 0, 0 }; s.acts.push_back(d);
         }
     m.dat065a = 0;
@@ -232,7 +233,7 @@ inline void resurrect_party(PartyState &s)
             }
             if(r >= 0)
             {
-                if(r < 0x100) s.complex = true;                          // an actor record's word and quantity matched
+                if(r < 0x100) { s.complex = true; if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST resurrection complex: actor record %d matched as a corpse\n", r); } // an actor record's word and quantity matched
                 s.b6b3 = r;
                 if(a == 1)                                               // 0x1897B-0x189D0: the Avatar
                 {
