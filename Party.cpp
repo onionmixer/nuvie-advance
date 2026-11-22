@@ -821,9 +821,11 @@ bool Party::u6_raise_selection()
 	{
 		// [U6 orig] plan 109 §470: 0x1890C / 0x183B2 / 0x185BE do not touch the hull records (plain map objects): the ghost
 		// ship keeps them where they are. nuvie's body list must already be the model's hull picks (codex: ship_adopt would
-		// rebuild it); the Help with a living leader writes block 26 out at level 0xF - not translated yet
+		// rebuild it). §472: the Help with a living leader - the level-0xF window writes block 26 out (the hull waits
+		// unbound, §471); the castle's read of block 26 puts the member's old entry (flags 0x10) under the castle object
+		// that took record 4 (measured) - not translated; stopped here, before any change (codex: no rollback after it)
 		if(leader_inside)
-			{ bridge->vehicle_untranslated("the Help aboard a ship with a living leader (the level-0xF window writes the hull records out, plan 107d)"); return false; }
+			{ bridge->vehicle_untranslated("the Help aboard a ship with a living leader (the castle's read puts a written-out roster entry under a member record: plan 107d, §472)"); return false; }
 		if(!u6_ship_body_is_picks(bridge, v))
 			{ bridge->vehicle_untranslated("the raise aboard a ship whose body list is not the model's hull picks (plan 107d)"); return false; }
 	}

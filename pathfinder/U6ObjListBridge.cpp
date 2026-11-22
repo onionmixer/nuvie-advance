@@ -999,10 +999,35 @@ void U6ObjListBridge::bind_events()
                             bool bound_item = false;
                             for(U6Link *il2 = il ? il->start() : NULL; il2 && !bound_item; il2 = il2->next)
                                 if(obj_record((Obj *)il2->data) >= 0) bound_item = true;
-                            if(!ma || bound_item || m->first_child(r) >= 0)
+                            // [U6 orig] plan 109 §472: the records under r this read put there itself (the block object's
+                            // contents, later ordinals of this read: f4c_take_actor makes them the member's inventory, as
+                            // a first read does) are no leftover of an earlier state
+                            bool own_kids = true;
+                            for(int c = m->first_child(r); c >= 0 && own_kids; c = m->next_child(r, c))
+                            {
+                                size_t ci = k + 1;
+                                while(ci < ev.recs.size() && ev.recs[ci] != c) ci++;
+                                own_kids = ci < ev.recs.size() && ci < objs.size() && objs[ci] && objs[ci]->get_engine_loc() == OBJ_LOC_CONT
+                                           && objs[ci]->get_container_obj() == objs[k];
+                            }
+                            // [U6 orig] plan 109 §472: a later read of this update puts an entry under r (the Help aboard a
+                            // ship: block 26's entry after the member's own, 0x1BA62's parent the castle object r) - named
+                            int later = -1;
+                            for(int c = m->first_child(r); c >= 0 && later < 0 && !own_kids; c = m->next_child(r, c))
+                                for(size_t e2 = e + 1; e2 < m->events.size() && later < 0; e2++)
+                                    if(m->events[e2].kind == 'L' && std::find(m->events[e2].recs.begin(), m->events[e2].recs.end(), c) != m->events[e2].recs.end())
+                                        later = c;
+                            if(ma && !bound_item && later >= 0)
+                            {
+                                char bb[220];
+                                snprintf(bb, sizeof(bb), "free L: block %d ordinal %d takes the freed member record %d as a map object and a later read puts record %d (flags %x) under it (not translated)",
+                                         ev.blk, (int)k, r, later, m->flags[later]);
+                                stop(bb); continue;
+                            }
+                            if(!ma || bound_item || (m->first_child(r) >= 0 && !own_kids))
                             {
                                 char bb[200];
-                                snprintf(bb, sizeof(bb), "free L: block %d ordinal %d takes the freed member record %d as a map object while the member holds things (after its contained state: not translated)", ev.blk, (int)k, r);
+                                snprintf(bb, sizeof(bb), "free L: block %d ordinal %d takes the freed member record %d as a map object while the member holds things (after its contained state: not translated; bound item %d, model child %d)", ev.blk, (int)k, r, (int)bound_item, m->first_child(r));
                                 stop(bb); continue;
                             }
                         }
