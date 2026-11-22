@@ -128,7 +128,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hc_old_back(NULL), hc_old_rec(-1), hd_horse(-1), hd_body(-1), hd_no_room(false), hd_a(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL), f4c_a_freed(-1), ghost0(false), freed_defer(false), arrest_aboard(false), ghost_hull_out(false), ghost_hull_pending(false), use_actor_target(-1)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hc_old_back(NULL), hc_old_rec(-1), hd_horse(-1), hd_body(-1), hd_no_room(false), hd_a(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL), f4c_a_freed(-1), ghost0(false), freed_defer(false), arrest_aboard(false), ghost_hull_out(false), ghost_hull_pending(false), use_actor_target(-1), f4e_pointer_overwritten(false)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
     tele_started = false; tele_parking = false;
@@ -512,6 +512,11 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
     m->terrain.map.load(terrain_source, m->level, m->ctr_y, m->ctr_x); // 14E88, fresh globals before CHUNKS.open
     m->terrain.open_chunks();                     // 14E9A: the new file position is zero
     shadow = true;
+    if(f4e_pointer_overwritten)
+    {
+        stop("load: a restore in the same game after an F4e save - 0x149D7 / 0x14A6A read the worktypes through the still overwritten pointer ds:3544 (only a fresh start has a fresh one): not translated");
+        return;
+    }
     {
         // [U6 orig] plan 109 §462: a save made with the ghost record 0 (the party not aboard - 2C54 != 8E50 - while record 0
         // keeps a skiff / raft word on the map, §458): the load keeps it as it is (0x14EAD puts no roster into it)
@@ -7827,6 +7832,9 @@ bool U6ObjListBridge::f4e_worktype_bytes(uint8 *out, std::string &why)
 
 void U6ObjListBridge::f4e_done_stop()
 {
+    // [U6 orig] plan 109 §480a (codex): 0x1190E allocates ds:3544 once at the start; an in-game restore (0x149D7 -> 0x14A6A)
+    // keeps the overwritten pointer and reads the worktypes through it - only a fresh start of the game has a fresh one
+    f4e_pointer_overwritten = true;
     stop("free L: the save finished through the overwritten worktype table pointer (F4e, the reference environment); the play after it - every worktype read and write through that pointer - is not translated");
 }
 

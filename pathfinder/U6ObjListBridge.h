@@ -465,6 +465,7 @@ public:
     bool vehicle_board_ghost();                            // plan 109 §474: 0x2722E(0) on the ghost record 0 (the model)
     void vehicle_board_ghost_end() { if(shadow) vehicle_aboard_check(); }
     int use_actor_target;                                  // plan 109 §474: the actor a Use of an actor is about (-1: none)
+    bool f4e_pointer_overwritten;                          // plan 109 §480a: an F4e save ran in this process (ds:3544 stays overwritten)
     // [U6 orig] plan 109i-42 §223: a ship's hull records are found by geometry each time record 0 moves (0x1B26F ->
     // 0x1A62D); nuvie's body list follows the model's pick (record 0 re-placed on its own square on a copy)
     bool vehicle_ship_parts(const char *what = "vehicle");
