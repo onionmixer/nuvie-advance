@@ -5210,9 +5210,8 @@ bool U6ObjListBridge::f4c_a_dies(Actor *actor)
         { stop("free L: a contained member record's death inside another list operation"); return false; }
     const int a = actor->get_actor_num();
     // [U6 orig] 0x1B281 (in 0x1B26F) reads the roster when the status view shows an inventory; the original has
-    // compressed the roster before 0x1AFFA, nuvie does after
-    if(m->dat04c0 == 0x92)
-        { f4c_a_stop("a lethal hit while the status view shows an inventory (0x1B281's roster read)"); return false; }
+    // compressed the roster before 0x1AFFA, nuvie does after. Plan 109 §444: its only write is ds:033A = 1 (0x1B29D: the
+    // status view's redraw - nuvie draws its own view), the list is not touched: no stop
     sync_payload();
     uint8 hp[0x100], wt[0x100], mf[0x100], bo[0x200];
     memset(hp, 0, sizeof(hp)); memset(wt, 0, sizeof(wt)); memset(mf, 0, sizeof(mf)); memset(bo, 0, sizeof(bo));
