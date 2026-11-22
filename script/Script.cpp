@@ -249,6 +249,7 @@ static int nscript_u6_test_save(lua_State *L);
 static int nscript_u6_f4c_a(lua_State *L);
 static int nscript_u6_f4c_a_rec(lua_State *L);
 static int nscript_u6_f4c_a_children(lua_State *L);
+static int nscript_u6_f4c_a_child_vanish(lua_State *L);
 static int nscript_u6_f4c_a_stop(lua_State *L);
 static int nscript_u6_f4c_a_flags(lua_State *L);
 static int nscript_u6_f4c_a_death_trial(lua_State *L);
@@ -824,6 +825,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_f4c_a_rec");
    lua_pushcfunction(L, nscript_u6_f4c_a_children);
    lua_setglobal(L, "u6_f4c_a_children");
+   lua_pushcfunction(L, nscript_u6_f4c_a_child_vanish);
+   lua_setglobal(L, "u6_f4c_a_child_vanish");
 
    lua_pushcfunction(L, nscript_u6_f4c_a_flags);
    lua_setglobal(L, "u6_f4c_a_flags");
@@ -3599,6 +3602,14 @@ static int nscript_u6_f4c_a_children(lua_State *L)
 	}
 	lua_newtable(L);
 	for(size_t i = 0; i < objs.size(); i++) { lua_pushinteger(L, (lua_Integer)(i + 1)); nscript_obj_new(L, objs[i]); lua_settable(L, -3); }
+	return 1;
+}
+
+/* plan 109 §443: a representation-A record's child vanishes (deleted in the model and nuvie) -> true, or false (stopped) */
+static int nscript_u6_f4c_a_child_vanish(lua_State *L)
+{
+	Obj *o = nscript_get_obj_from_args(L, 1);
+	lua_pushboolean(L, o != NULL && U6ObjListBridge::get()->f4c_a_child_vanish(o));
 	return 1;
 }
 

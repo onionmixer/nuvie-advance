@@ -2349,12 +2349,10 @@ function advance_time(num_turns, turn_loop)
 				-- [U6 orig] not state 0x10 either - a lit torch in it burns, 13305:65-82), not the hidden member's inventory
 				local kids, why = u6_f4c_a_children(actor)
 				if kids == false then u6_f4c_a_stop("the time step's equipment walk: "..tostring(why)); return false end
+				g_a_inv_ring = g_a_inv_ring or {}
+				g_a_inv_ring[actor.actor_num] = false              -- [U6 orig] local_a = 0 (13305:61)
 				for _, obj in ipairs(kids or {}) do
-					if obj.obj_n == 0x102 or obj.obj_n == 0x101 or obj.obj_n == 0x51 then
-						u6_f4c_a_stop("the time step's equipment walk (13305:63-138): a ring / cloak among the record's children"); return false
-					end
-				end
-				for _, obj in ipairs(kids or {}) do
+					local vanish = nil
 					if obj.obj_n == 0x5a and obj.frame_n == 1 then
 						if random(0, 1) == 0 then
 							torch_lit = true
@@ -2363,6 +2361,30 @@ function advance_time(num_turns, turn_loop)
 							if lit == nil then return false end
 							if lit then torch_lit = true end
 						end
+					elseif obj.obj_n == 0x102 then
+						-- [U6 orig] plan 109 §443 (13305:84-94): 429 in 1000 - flags[r] &= 0xFD (the A object's byte) and it
+						-- [U6 orig] vanishes; else local_a = 1 (the invisibility timer below leaves the bit)
+						if random(0, 1000) == 429 then
+							u6_f4c_a_flags_clear(actor, 0x02); vanish = "ring"
+						else
+							g_a_inv_ring[actor.actor_num] = true
+						end
+					elseif obj.obj_n == 0x101 then
+						-- [U6 orig] 13305:96-114: HP = min(HP + turns, 0x2B519 = level * 30 clamped to 1..255); 734 in 1000 vanishes
+						local mx = actor.level * 30
+						if mx == 0 then mx = 1 end
+						if mx > 255 then mx = 255 end
+						if actor.hp + num_turns < mx then actor.hp = actor.hp + num_turns else actor.hp = mx end
+						if random(0, 1000) == 734 then vanish = "ring" end
+					elseif obj.obj_n == 0x51 then
+						-- [U6 orig] 13305:116-127: 588 in 1000 vanishes (ds:04B9 = 0: the storm timer), else the cloak counts
+						if random(0, 1000) == 588 then vanish = "cloak"; timer_set(TIMER_STORM, 0) else cloak_readied = true end
+					end
+					if vanish ~= nil then
+						-- [U6 orig] 13305:127-133: "A %s has vanished!" (3D32:040E, ds:03D1 / 03D6), 0x194C:17A5
+						-- [U6 orig] (the sound 0x36E2:0065(0, 0xC) is not played - as the normal branch)
+						print("A "..vanish.." has vanished!\n")
+						if not u6_f4c_a_child_vanish(obj) then return false end
 					end
 				end
 				a_skip_walk = true
@@ -2534,7 +2556,7 @@ function actor_update_flags(actor)
 
 	if a_mode and actor.alive then
 		-- (the ring flag local_a: the equipment walk has stopped before for a record with such a child, §385)
-		if a_inv and random(0, 0x3f) == 0 then
+		if a_inv and not (g_a_inv_ring and g_a_inv_ring[actor.actor_num]) and random(0, 0x3f) == 0 then   -- [U6 orig] 13305:141 local_a == 0 (§443)
 			if int_adj() <= random(1, 0x1e) then u6_f4c_a_flags_clear(actor, 0x02) end
 		end
 		if actor.protected == true and random(0, 0x3f) == 0 then

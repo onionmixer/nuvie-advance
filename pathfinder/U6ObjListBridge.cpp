@@ -7778,6 +7778,24 @@ void U6ObjListBridge::object_damage_end()
  * ds:4EE4[2r], zero-extended) against the turns (a signed word, JG at 0x13436): more fuel keeps it lit, less by the
  * turns' low byte (0x1346C, the quality byte stays); else 0x1AC65(r) deletes it (the caller has printed "A torch
  * burned out."). The model's qty is not carried by sync_payload, so both counts change here. */
+// [U6 orig] plan 109 §443: a ring / cloak among a representation-A record's children vanishes (13305:127-133: 0x194C:17A5,
+// as a burned-out torch) - the record and nuvie's object in the A object go together
+bool U6ObjListBridge::f4c_a_child_vanish(Obj *o)
+{
+    if(!shadow) return false;
+    if(cmd_on || !txns.empty()) { stop("vanish: inside another operation"); return false; }
+    const int r = obj_record(o);
+    if(r < 0x100) { stop("vanish: the object has no record"); return false; }
+    const unsigned gen = model_generation;
+    bool deleted = false;
+    bool ok = object_damage_delete(o, &deleted);
+    if(ok) object_damage_end();
+    if(!ok || !deleted || !shadow || gen != model_generation)
+        { if(shadow) stop("vanish: the deletion was not made"); return false; }
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST vanish: record %d deleted\n", r);
+    return true;
+}
+
 int U6ObjListBridge::torch_burn(Obj *o, int turns)
 {
     if(!shadow)

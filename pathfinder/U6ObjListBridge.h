@@ -594,7 +594,8 @@ public:
     bool object_damage_prepare(Obj *obj, int amount, Actor *viewer);
     bool object_damage_alive(Obj *obj, int record);
     bool object_damage_delete(Obj *obj, bool *deleted);
-    int torch_burn(Obj *o, int turns);   // [U6 orig] 0x13427..0x1346C (plan 109i-33): 1 lit, 0 burned out (deleted), -1 no shadow, -2 stopped
+    int torch_burn(Obj *o, int turns);
+    bool f4c_a_child_vanish(Obj *o);                     // plan 109 §443: 0x194C:17A5 of a representation-A record's child   // [U6 orig] 0x13427..0x1346C (plan 109i-33): 1 lit, 0 burned out (deleted), -1 no shadow, -2 stopped
     void object_damage_end();
     int passthrough_use(Obj *obj); // [U6 orig] 0x35482: message offset, -1 inactive, -2 failed active (no fallback)
     // [U6 orig] plan 106: Use's "Not now!" (0x35A25-0x35A99) for a door 0x129-0x12C / the secret door 0x14E, from the
@@ -898,6 +899,7 @@ private:
     };
     std::set<int> f4c_offchain;                          // plan 109 §438: living members whose record is off the chain
     static bool f4c_corpse_same(const U6ObjList::Mem &a, const U6ObjList::Mem &b, int r);
+
     ResActors *res;
     std::set<Obj *> defer_del;                           // plan 105: body objects the actor's own clear() deletes
     Actor *body_drop;                                    // plan 108b: a dead actor kept as a corpse whose bodies go (a horse)
