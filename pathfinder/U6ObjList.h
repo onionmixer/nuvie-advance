@@ -99,6 +99,7 @@ public:
     int16_t bdd8;                    // ds:BDD8 = next[-1]
     int free_link;                   // plan 109 free L: a free record 0x1B59D linked into record 0 (the free chain runs there), -1 none
     int free_collide;                // plan 109 free L: an allocation reached that record (not translated past it)
+    bool live_take_unclear;          // plan 109 §456: the last create took a live record with an insertion point outside the main chain
     int recut;                       // plan 109 F4c-1: records a read wrote that its merge left outside the main list
     int merge_hang;                  // plan 109 free L F4-2: 0x1C098's merge (called by 0x1C2AF) never ends (a list cycle through the junction)
     int inv_hang;                    // plan 109 free L F4-2: the merge ended with a cycle - 0x1BFE7 never ends
@@ -193,7 +194,7 @@ public:
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
             memset(objw, 0, sizeof(objw)); memset(qty, 0, sizeof(qty)); for(int i = 0; i < 1600; i++) cache[i] = -1;
-            bdd8 = 0; free_link = -1; free_collide = 0; recut = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; f4a_front = f4a_back = f4a_dropped_actors = f4a_dropped_objs = 0; f4a_first = f4a_last = -1; dropped.clear(); f4c_taken = -1; f4d_taken = -1; f4c_reads.clear(); area_hang = 0; a_steps = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
+            bdd8 = 0; free_link = -1; free_collide = 0; live_take_unclear = false; recut = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; f4a_front = f4a_back = f4a_dropped_actors = f4a_dropped_objs = 0; f4a_first = f4a_last = -1; dropped.clear(); f4c_taken = -1; f4d_taken = -1; f4c_reads.clear(); area_hang = 0; a_steps = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1; walk_window = false; last_pred = -2; walk_b3_used = -1; veh_b3 = -1; na_tile = -1;
@@ -904,9 +905,12 @@ public:
     {
         int m = (z == 0) ? 0x3FF : 0xFF; x &= m; y &= m;
         if(obj_free_n < 1) return -1;
+        int kind_taken = -1;
+        live_take_unclear = false;
         if(free_link >= 0)
         {
             const int kind = alloc_kind(obj_free, NULL);
+            kind_taken = kind;
             alloc_log.push_back(-1); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
             // plan 109 F4c-2a / 2d / F4d: a cut actor record or a cut object record is handed out as the original does
             // (below) - a cut object's children keep its number as their parent but stay cut (the new object's walk
@@ -921,12 +925,17 @@ public:
         // [U6 orig] plan 109 F4a-1a: 0x1A867 splices L after i4 (1A867:34-35: nxt[L] = nxt[i4], nxt[i4] = L) while L stays
         // where it was in the main list - i4 before L or L itself closes a cycle (codex), i4 after L cuts the records between
         const bool take_l = free_link >= 0 && i == free_link;
+        // [U6 orig] plan 109 §456: a live object record (kind 3) - 0x1A867 splices it the same way (1A867:23-34: the free
+        // head advances, the payload, nxt[i] = nxt[i4], nxt[i4] = i; no unlink from its old predecessor): the same cycle /
+        // cut follows; an insertion point outside the main chain (a head inside a cut) is not decided here
+        const bool take_live = free_link >= 0 && kind_taken == 3 && i >= 0x100;
         std::vector<int> before; int i4_first = 0;
-        if(take_l)
+        if(take_l || take_live)
         {
             chain(before);
             for(size_t q = 0; q < before.size(); q++) { if(before[q] == i4) { i4_first = 1; break; } if(before[q] == i) break; }
             if(i4 == SENTINEL) i4_first = 1;
+            if(take_live && i4 != SENTINEL && std::find(before.begin(), before.end(), i4) == before.end()) live_take_unclear = true;
         }
         obj_free = nxt[obj_free]; obj_free_n--;
         flags[i] = fl | 0x20; set_map_pos(i, z, y, x); objw[i] = ow; qty[i] = q;
@@ -944,7 +953,7 @@ public:
             dropped[i] = 0; f4c_taken = i;
             if(f4a_dropped_actors > 0) f4a_dropped_actors--;
         }
-        if(take_l)
+        if(take_l || take_live)
         {
             if(i4_first) f4a_front++;
             else

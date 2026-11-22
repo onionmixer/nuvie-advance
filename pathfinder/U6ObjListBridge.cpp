@@ -3703,13 +3703,31 @@ bool U6ObjListBridge::f4d_old_gone(int r, Obj *o)
 void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, int f, int w)
 {
     if(!shadow) return;
-    const int front0 = m->f4a_front, back0 = m->f4a_back;
+    const int front0 = m->f4a_front, back0 = m->f4a_back, fc0 = m->free_collide;
     m->f4d_taken = -1;
     m->f4c_taken = -1;                                   // plan 109 §407: per create (the same record can be taken again after a re-cut)
     int r = m->create_on_map(z, y, x, q, f, w);
     if(r < 0) { stop("model: no free record"); return; }
+    bool live_taken = false;
     if(m->free_collide)
-        { stop("model: a creation took a live record (the free chain runs through record 0 since the switch's free L: not translated)"); return; }
+    {
+        // [U6 orig] plan 109 §456: a live object record handed out (0x197A3 checks only the count): 0x1A867 overwrites it and
+        // splices it after i4 - its old object (bound, on the map) is gone in the original, its children stay held; the
+        // splice's cycle / cut as for L (below). A live actor record, a second collision or an undecided insertion point:
+        // not translated
+        const size_t al = m->alloc_log.size();
+        const int kind = al >= 3 ? m->alloc_log[al - 1] : -1;
+        Obj *old = rec_obj[r];
+        if(fc0 != 0 || m->free_collide != 1 || kind != 3 || m->live_take_unclear || !old || old->get_engine_loc() != OBJ_LOC_MAP || old->is_actor_obj())
+            { stop("model: a creation took a live record (the free chain runs through record 0 since the switch's free L: not translated)"); return; }
+        m->free_collide--;                               // (the accepted take: not a broken model)
+        if(!f4a_holder) { f4a_holder = new Obj(); f4a_holder->make_container(); }
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST free L: the create took live record %d (old object type %x at %d,%d,%d) - the new word %x at %d,%d,%d\n", r, old->obj_n, old->x, old->y, old->z, w, x, y, z);
+        if(!f4d_old_gone(r, o))
+            return;
+        live_taken = true;
+    }
     if(m->f4c_taken == r)
     {
         f4c_take_actor(o, r, z, y, x, w);
@@ -3725,13 +3743,13 @@ void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, i
             fprintf(stderr, "U6OBJLIST free L: the create took cut object record %d (word %x at %d,%d,%d); its old object deleted\n", r, w, x, y, z);
         return;
     }
-    bind(r, o);
+    if(!live_taken) bind(r, o);
     if(m->f4a_front != front0)
     {
         // [U6 orig] plan 109 F4a-1a: the splice closed a cycle - 0x1A867 returns; the next redraw's area walk
         // (18F86 -> 19E9E / 19DCD, which ends only at its end head or -1) never ends (Mem::area_hang)
         if(getenv("U6_OBJLIST_TRACE"))
-            fprintf(stderr, "U6OBJLIST free L: the create took L %d and put it at or before its own place (record 0's child): a list cycle - the next redraw hangs\n", r);
+            fprintf(stderr, "U6OBJLIST free L: the create took %s %d and put it at or before its own place (record 0's child): a list cycle - the next redraw hangs\n", live_taken ? "live record" : "L", r);
     }
     else if(m->f4a_back != back0)
     {
@@ -3742,8 +3760,8 @@ void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, i
         int map_actors = 0;
         for(int i = 0; i < 0x100; i++) if(m->dropped[i] && (m->flags[i] & 0x18) == 0) map_actors++;
         char b[240];
-        snprintf(b, sizeof(b), "the create took L %d behind its own place: %d actor and %d object records cut out of the main list (%d..%d)",
-                 r, m->f4a_dropped_actors, m->f4a_dropped_objs, m->f4a_first, m->f4a_last);
+        snprintf(b, sizeof(b), "the create took %s %d behind its own place: %d actor and %d object records cut out of the main list (%d..%d)",
+                 live_taken ? "live record" : "L", r, m->f4a_dropped_actors, m->f4a_dropped_objs, m->f4a_first, m->f4a_last);
         // plan 109 F4a-1e: cut map actors keep their turns by number (2AB7A / 13305); the frame's walk decides their drawing
         f4a_active = true;
         if(getenv("U6_OBJLIST_TRACE"))
