@@ -1177,8 +1177,8 @@ void U6ObjListBridge::bind_events()
                 if(r >= 1 && r < 0x100 && !f4c_contained.count(r) && ghost0
                    && Game::get_game()->get_party()->contains_actor(Game::get_game()->get_actor_manager()->get_actor((uint8)r)))
                 {
-                    // (scoped to the raise aboard, §458 / §460: the F4c scenes write out the Avatar's record 1 - flags 10,
-                    // word 0 - and the model frees it without a stop: recorded, not changed here)
+                    // (scoped to the raise aboard, §458 / §460: in the F4c scenes the members' records written out with the
+                    // switch's run are the F4c-1 cut actor records the model tracks itself - f4c_reads, §465)
                     f4c_freed.insert(r);
                     if(getenv("U6_OBJLIST_TRACE"))
                         fprintf(stderr, "U6OBJLIST free L: block %d written out with the actor record %d (ordinal %d, flags %02x parent %d word %04x)\n", ev.blk, r, (int)k, m->flags[r], m->parent(r), m->objw[r]);
