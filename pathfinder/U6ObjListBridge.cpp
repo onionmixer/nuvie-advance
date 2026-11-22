@@ -147,7 +147,7 @@ void U6ObjListBridge::reset()
     // reads (0x1C636, the reader of odd ordinals) see it; a capture of the outgoing model stays the buffer's content
     const bool bb_carry = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
-    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); f4c_slime.clear(); f4c_unlinked0.clear(); f4c_a_freed = -1; ghost0 = false; recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
+    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); f4c_slime.clear(); f4c_unlinked0.clear(); f4c_a_freed = -1; ghost0 = false; blk_noobj.clear(); recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
     // live RAII scopes and deliberately retain their previous reset contract.
@@ -512,6 +512,18 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
     m->terrain.map.load(terrain_source, m->level, m->ctr_y, m->ctr_x); // 14E88, fresh globals before CHUNKS.open
     m->terrain.open_chunks();                     // 14E9A: the new file position is zero
     shadow = true;
+    {
+        // [U6 orig] plan 109 §462: a save made with the ghost record 0 (the party not aboard - 2C54 != 8E50 - while record 0
+        // keeps a skiff / raft word on the map, §458): the load keeps it as it is (0x14EAD puts no roster into it)
+        const uint32 sp = objlist->position();
+        objlist->seek(0xFF0); const int cnt = objlist->read1();
+        objlist->seek(0x1BFB); const int sel = objlist->read1();
+        objlist->seek(sp);
+        const int t0 = m->objw[0] & 0x3FF;
+        ghost0 = sel != cnt && (t0 == 0x19E || t0 == 0x19F) && (m->flags[0] & 0x18) == 0;
+        if(ghost0 && getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST load: record 0 is the vehicle the party left (word %04x at %d,%d,%d) - kept\n", m->objw[0], m->X(0), m->Y(0), m->Z(0));
+    }
     bind_events();
     rear_load_fixup();
     // [U6 orig] plan 109 S7e 3d: the load's reader for odd parent ordinals (0x1C17E-0x1C1B1), and their objects (left
@@ -954,6 +966,8 @@ void U6ObjListBridge::bind_events()
             fprintf(stderr, "U6OBJLIST block %d written out: %d records\n", ev.blk, (int)ev.recs.size());
         if(ev.kind == 'L')
         {
+            for(std::set<std::pair<int, int> >::iterator ni = blk_noobj.begin(); ni != blk_noobj.end(); )
+                if(ni->first == ev.blk) blk_noobj.erase(ni++); else ++ni;   // (plan 109 §462: read again)
             if(blk_objs[ev.blk].size() > ev.recs.size())
                 drop_suffix(ev.blk, ev.recs.size());     // plan 109i-40d1: a path without nuvie's own window step
             std::vector<Obj *> &objs = blk_objs[ev.blk];
@@ -1147,6 +1161,8 @@ void U6ObjListBridge::bind_events()
         }
         else if(ev.kind == 'U')
         {
+            for(std::set<std::pair<int, int> >::iterator ni = blk_noobj.begin(); ni != blk_noobj.end(); )
+                if(ni->first == ev.blk) blk_noobj.erase(ni++); else ++ni;
             std::vector<Obj *> objs;
             for(size_t k = 0; k < ev.recs.size(); k++)
             {
@@ -1180,8 +1196,10 @@ void U6ObjListBridge::bind_events()
                     stop("free L: the block with the corpse record of a contained member record is written out (0x1BD48 / 0x1BA62's parent ordinal: not translated)");
                 // [U6 orig] plan 109 §455: a dead split slime's record left linked with word 0 (§448) - 0x1BD48 writes it as a
                 // contained entry of word 0 after the map record before it (0x1BA62's parent from its position word): not translated
+                bool noobj_word0 = false;
                 if(f4c_unlinked0.count(r))
                 {
+                    noobj_word0 = true;
                     // [U6 orig] plan 109 §460: 0x1BD48 writes the linked word-0 record as an entry of word 0 (0x1BA62 keeps a
                     // parent < 0x100 as an inventory's) and frees it - nuvie has no object for it: an empty place in the
                     // block's list (its re-read is decided there)
@@ -1200,6 +1218,10 @@ void U6ObjListBridge::bind_events()
                     if(getenv("U6_OBJLIST_TRACE"))
                         fprintf(stderr, "U6OBJLIST vehicle switch: the old vehicle record %d written out with block %d (ordinal %d)\n", r, ev.blk, (int)k);
                 }
+                // plan 109 §462: an entry nuvie has no object for (a linked word-0 record, a member's actor record): the save
+                // keeps the model's written bytes for it
+                if(!o && ((r >= 1 && r < 0x100 && f4c_freed.count(r)) || noobj_word0))
+                    blk_noobj.insert(std::make_pair(ev.blk, (int)k));
                 objs.push_back(o);
                 if(o) obj_rec.erase(o);
                 if(r >= 0 && r < U6ObjList::N) rec_obj[r] = NULL;
@@ -6805,8 +6827,7 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
 {
     if(!shadow)
         return false;
-    if(ghost0)
-        { stop("vehicle: a save with record 0 left on the map as the vehicle the party left (0x1890C aboard, plan 107d: not translated)"); return false; }
+    // (plan 109 §462: with the ghost record 0 the original's 0x14EDF is an ordinary save - record 0's tables as they are)
     Game *game = Game::get_game();
     ActorManager *am = game->get_actor_manager();
     const char *why = NULL;
@@ -6875,6 +6896,8 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
         {
             Obj *o = objs[k];
             U6ObjList::Rec8 &rc = (*recs)[k];
+            if(!o && blk_noobj.count(std::make_pair(blk, (int)k)))
+                continue;                                // (plan 109 §462: the model's written bytes, as the original's file)
             if(!o)
                 { snprintf(b, sizeof(b), "save: block %d record %d has no object", blk, (int)k); break; }
             int w = u6_objw(o);

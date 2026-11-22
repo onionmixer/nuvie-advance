@@ -801,6 +801,7 @@ public:
     std::set<int> f4c_slime;                             // plan 109 §445: slimes split off a representation-A record (flags 0x08 in a map run)
     std::set<int> f4c_unlinked0;                         // plan 109 §448: dead split slimes left linked with word 0 (no predecessor)
     bool ghost0;                                         // plan 109 §458: record 0 left on the map as a vehicle the party has left (107d)
+    std::set<std::pair<int, int> > blk_noobj;            // plan 109 §462: written-out entries with no nuvie object (block, ordinal)
     // plan 109 §459: member r's record is in record 0's inventory (the party aboard: flags 0x10, parent 0)
     bool aboard_member(int r) const;
     bool f4c_aboard_kids_ok(const U6ObjList::Mem &t, int a, int c, Actor *actor) const;

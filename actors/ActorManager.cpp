@@ -407,7 +407,11 @@ bool ActorManager::load(NuvieIO *objlist)
  uint8 loaded_actor = 0; bool loaded_aboard = false;
  bool original_selection = game_type == NUVIE_GAME_U6 &&
    U6ObjListBridge::get()->original_load_actor(objlist, loaded_actor, loaded_aboard);
- if(original_selection ? !loaded_aboard : actors[ACTOR_VEHICLE_ID_N]->get_worktype() != ACTOR_WT_PLAYER)
+ // [U6 orig] plan 109 §462: record 0 with a skiff / raft word while the party is not aboard (the raise aboard, §458) is
+ // left on the map by the original's load - kept (not cleared)
+ const uint16 v0 = actors[ACTOR_VEHICLE_ID_N]->get_obj_n();
+ const bool ghost_vehicle = original_selection && !loaded_aboard && (v0 == OBJ_U6_SKIFF || v0 == OBJ_U6_RAFT);
+ if(!ghost_vehicle && (original_selection ? !loaded_aboard : actors[ACTOR_VEHICLE_ID_N]->get_worktype() != ACTOR_WT_PLAYER))
  {
 	 Actor *a = actors[ACTOR_VEHICLE_ID_N];
 	 a->set_obj_n(0);
