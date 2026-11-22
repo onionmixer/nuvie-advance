@@ -41,6 +41,7 @@
 #include "PartyPathFinder.h"
 #include "Party.h"
 #include "U6ObjListBridge.h"
+#include <set>
 #include "Script.h"
 #include "View.h"
 #include "Objlist.h"
@@ -798,11 +799,28 @@ bool Party::u6_raise_selection()
 	if(!in_vehicle || !bridge->active())
 		return true;
 	Actor *v = actor_manager->get_actor(0);
-	if(num_in_party < 1 || !v || (v->get_obj_n() != OBJ_U6_SKIFF && v->get_obj_n() != OBJ_U6_RAFT)
-	   || (v->get_surrounding_obj_list() && !v->get_surrounding_obj_list()->empty()))
-		{ bridge->vehicle_untranslated("the raise aboard a ship (hull records) or without a roster (0x1890C aboard, plan 107d)"); return false; }
+	const bool ship = v && v->get_obj_n() == OBJ_U6_SHIP;
+	if(num_in_party < 1 || !v || (v->get_obj_n() != OBJ_U6_SKIFF && v->get_obj_n() != OBJ_U6_RAFT && !ship)
+	   || (!ship && v->get_surrounding_obj_list() && !v->get_surrounding_obj_list()->empty()))
+		{ bridge->vehicle_untranslated("the raise aboard a vehicle that is no skiff / raft / ship, or without a roster (0x1890C aboard, plan 107d)"); return false; }
 	const int r0 = member[0].actor->get_actor_num();
 	const bool leader_inside = (bridge->model().flags[r0] & 0x18) != 0;
+	if(ship)
+	{
+		// [U6 orig] plan 109 §470: 0x1890C / 0x183B2 / 0x185BE do not touch the hull records (plain map objects): the ghost
+		// ship keeps them where they are. nuvie's body list must already be the model's hull picks (codex: ship_adopt would
+		// rebuild it); the Help with a living leader writes block 26 out at level 0xF - not translated yet
+		if(leader_inside)
+			{ bridge->vehicle_untranslated("the Help aboard a ship with a living leader (the level-0xF window writes the hull records out, plan 107d)"); return false; }
+		std::vector<int> picks = bridge->ship_picks_here();
+		std::set<Obj *> want, now;
+		for(size_t i = 0; i < picks.size(); i++)
+			want.insert(bridge->record_obj(picks[i]));
+		std::list<Obj *> *l = v->get_surrounding_obj_list();
+		if(l) now.insert(l->begin(), l->end());
+		if(want.count(NULL) || want != now || (l ? l->size() : 0) != picks.size())
+			{ bridge->vehicle_untranslated("the raise aboard a ship whose body list is not the model's hull picks (plan 107d)"); return false; }
+	}
 	int px = 0, py = 0;
 	if(leader_inside)
 	{

@@ -128,7 +128,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hc_old_back(NULL), hc_old_rec(-1), hd_horse(-1), hd_body(-1), hd_no_room(false), hd_a(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL), f4c_a_freed(-1), ghost0(false), freed_defer(false), arrest_aboard(false)
+U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hc_old_back(NULL), hc_old_rec(-1), hd_horse(-1), hd_body(-1), hd_no_room(false), hd_a(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL), f4c_a_freed(-1), ghost0(false), freed_defer(false), arrest_aboard(false), ghost_hull_out(false)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
     tele_started = false; tele_parking = false;
@@ -147,7 +147,7 @@ void U6ObjListBridge::reset()
     // reads (0x1C636, the reader of odd ordinals) see it; a capture of the outgoing model stays the buffer's content
     const bool bb_carry = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
-    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); f4c_slime.clear(); f4c_unlinked0.clear(); f4c_a_freed = -1; ghost0 = false; blk_noobj.clear(); freed_defer = false; arrest_aboard = false; recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
+    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); f4c_slime.clear(); f4c_unlinked0.clear(); f4c_a_freed = -1; ghost0 = false; blk_noobj.clear(); freed_defer = false; arrest_aboard = false; ghost_hull_out = false; recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
     // live RAII scopes and deliberately retain their previous reset contract.
@@ -520,7 +520,7 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
         objlist->seek(0x1BFB); const int sel = objlist->read1();
         objlist->seek(sp);
         const int t0 = m->objw[0] & 0x3FF;
-        ghost0 = sel != cnt && (t0 == 0x19E || t0 == 0x19F) && (m->flags[0] & 0x18) == 0;
+        ghost0 = sel != cnt && (t0 == 0x19E || t0 == 0x19F || t0 == 0x19C) && (m->flags[0] & 0x18) == 0;   // (§470: a ship too)
         if(ghost0 && getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST load: record 0 is the vehicle the party left (word %04x at %d,%d,%d) - kept\n", m->objw[0], m->X(0), m->Y(0), m->Z(0));
     }
@@ -1174,6 +1174,16 @@ void U6ObjListBridge::bind_events()
                 // [U6 orig] plan 109 §460: a member's actor record written out with a run (an aboard member's record after a
                 // corpse record that has record 0's bits - 0x1BD48 writes every contained record after the map record): freed
                 // onto the object free chain as any - the read that takes it again goes as §388's (f4c_freed)
+                // [U6 orig] plan 109 §470 (codex): the ghost record 0 written out - not translated; a ghost ship's hull record
+                // written out is checked after this update's reads (a save writes the window out and reads it back)
+                if(ghost0 && r == 0)
+                    stop("vehicle: the ghost record 0 written out by a window update (plan 107d: not translated)");
+                if(ghost0 && o && (m->objw[0] & 0x3FF) == 0x19C)
+                {
+                    std::list<Obj *> *hl = Game::get_game()->get_actor_manager()->get_actor(0)->get_surrounding_obj_list();
+                    if(hl && std::find(hl->begin(), hl->end(), o) != hl->end())
+                        ghost_hull_out = true;
+                }
                 if(r >= 1 && r < 0x100 && !f4c_contained.count(r) && ghost0
                    && Game::get_game()->get_party()->contains_actor(Game::get_game()->get_actor_manager()->get_actor((uint8)r)))
                 {
@@ -1264,6 +1274,22 @@ void U6ObjListBridge::bind_events()
     for(size_t e = 0; e < m->events.size(); e++)
         if(m->events[e].kind == 'L') read = true;
     m->events.clear();
+    if(ghost_hull_out && shadow)
+    {
+        // [U6 orig] plan 109 §470: a ghost ship's hull block written out - read back in the same update (the save's
+        // write-out and re-read), nuvie's body list must be the model's hull picks again; else not translated
+        ghost_hull_out = false;
+        Actor *v = Game::get_game()->get_actor_manager()->get_actor(0);
+        std::list<Obj *> *hl = v ? v->get_surrounding_obj_list() : NULL;
+        std::vector<int> picks = ship_picks_here();
+        std::set<Obj *> want, now;
+        for(size_t i = 0; i < picks.size(); i++) want.insert(record_obj(picks[i]));
+        if(hl) now.insert(hl->begin(), hl->end());
+        if(want.count(NULL) || want != now || (hl ? hl->size() : 0) != picks.size())
+            stop("vehicle: a ghost ship's hull records written out by a window update and not read back as its parts (plan 107d: not translated)");
+        else if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST vehicle: the ghost ship's hull block written out and read back - %d part(s) bound again\n", (int)picks.size());
+    }
     if(read)
         fn_view_scan("block read");
 }
