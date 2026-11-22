@@ -2885,6 +2885,8 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
 
  if(ev != USE_EVENT_USE)
     return(false);
+ if(U6ObjListBridge::get()->active() && U6ObjListBridge::get()->ghost0)   // plan 109 §458: 0x34919 -> 0x2722E(0) on the ghost record 0
+   { U6ObjListBridge::get()->vehicle_untranslated("using a vehicle while record 0 is the vehicle the party left (0x2722E(0), plan 107d)"); return false; }
  ship_actor = actor_manager->get_actor(0); //get the vehicle actor.
 
  // [U6 orig] use_vehicle 0x34919 (FUN_2f69_5289): while in a vehicle, using ANOTHER vehicle object on

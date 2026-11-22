@@ -1313,6 +1313,11 @@ function actor_dead(actor)
 	
 	local in_vehicle = actor.in_vehicle
 	if u6_f4c_slime(actor) then in_vehicle = false end -- [U6 orig] plan 109 §448: a split slime's 0x80 is no membership
+	-- [U6 orig] plan 109 §458: a member's death aboard is 0x2C2E5 on a record inside record 0 (its corpse from the packed
+	-- bytes, the record to level 0xF) - nuvie's raft rule below leaves the model as it was: a typed stop with the shadow
+	if in_vehicle and u6_shadow_active() then
+		u6_vehicle_untranslated("the death of a party member aboard (0x2C2E5 on a record inside record 0)")
+	end
 
 	-- [U6 orig] 0x2C2E5's death branch for the list (plan 100): 0x2B5A4 (the death look, blood for flag 0x2000 /
 	-- [U6 orig] 0x187 / 0x188; flag 0x800 / 0x1000 types deleted) and 0x1AFFA (the corpse with the actor's things).
@@ -4607,6 +4612,8 @@ local function avatar_death_body(nopump)
 		end
 	end
 	party_update_leader()
+	-- [U6 orig] plan 109 §458: aboard, 0x1890C's 2C54 = 0xFF and 0x13B62's 0x13AE6(0) leave the vehicle (record 0 stays)
+	if party_u6_raise_selection() == false then return refused() end
 	party_u6_party_mode() -- [U6 orig] 0x1890C's 0x13B62 (0x18AB3) before 0x2B1AC and the teleport (plan 109i-20)
 	party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (0x1890C:44, unconditional)
 	player_move(0x133, 0x160, 0, true)

@@ -788,6 +788,31 @@ bool Party::u6_rest_room(MapCoord &loc)
  * [U6 orig] plan 109i-42 ds2CC4: first the solo member (ds:2CC3, roster 0 in party mode) gets the saved worktype ds:2CC4
  * back (0x13B6B / 0x13B7F), then ds:2CC4 = roster[0]'s worktype (0x13BA7) and roster[0] WT 2. The worktypes are plain
  * byte writes as the original's (no set_worktype side effects); the selection (0x13AE6(0)) and the mode byte come after. */
+/* [U6 orig] plan 109 §458 (107d stage 1): 0x1890C aboard - 2C54 = 0xFF, then 0x13B62 -> 0x13AE6(0) selects roster[0]:
+ * the party is no longer aboard (2C54 != 8E50) while record 0 stays on the map with the vehicle's word, status and worktype
+ * (the "ghost"); the roster records inside record 0 leave it with the teleport's 0x185BE. Only a skiff / raft (no hull
+ * records) and a leader the raise 0x1B112 already took out of record 0 (else 0x13AE6 centres on packed coordinates) */
+bool Party::u6_raise_selection()
+{
+	U6ObjListBridge *bridge = U6ObjListBridge::get();
+	if(!in_vehicle || !bridge->active())
+		return true;
+	Actor *v = actor_manager->get_actor(0);
+	if(num_in_party < 1 || !v || (v->get_obj_n() != OBJ_U6_SKIFF && v->get_obj_n() != OBJ_U6_RAFT)
+	   || (v->get_surrounding_obj_list() && !v->get_surrounding_obj_list()->empty()))
+		{ bridge->vehicle_untranslated("the raise aboard a ship (hull records) or without a roster (0x1890C aboard, plan 107d)"); return false; }
+	const int r0 = member[0].actor->get_actor_num();
+	if(bridge->model().flags[r0] & 0x18)
+		{ bridge->vehicle_untranslated("the raise aboard with roster[0] still inside record 0 (0x13AE6(0) centres on its packed bytes, plan 107d)"); return false; }
+	bridge->ghost0 = true;
+	in_vehicle = false;                                   // (set_in_vehicle would show / hide; actor 0 stays as it is)
+	game->get_player()->set_actor(member[0].actor, true); // 0x13AE6(0): the selection, the centre; actor 0 keeps its worktype
+	if(getenv("U6_OBJLIST_TRACE"))
+		fprintf(stderr, "U6OBJLIST vehicle: the raise aboard - roster[0] %d selected, record 0 (word %x) stays on the map at %d,%d,%d\n",
+		        r0, v->get_obj_n(), v->get_x(), v->get_y(), v->get_z());
+	return bridge->active();
+}
+
 void Party::u6_party_mode(bool u6_erase)
 {
 	Player *player = game->get_player();

@@ -248,6 +248,11 @@ void Player::set_actor(Actor *new_actor, bool preserve_worktype)
     {
       return;
     }
+    if(game_type == NUVIE_GAME_U6 && new_actor->get_actor_num() == 0 && U6ObjListBridge::get()->active() && U6ObjListBridge::get()->ghost0)
+    {   // plan 109 §458: the turn loop (or a command) would select record 0 - the vehicle the party left, its worktype 2
+      U6ObjListBridge::get()->vehicle_untranslated("selecting record 0 left on the map as the vehicle the party left (plan 107d)");
+      return;
+    }
     u6_sel_slot = -1; // plan 109 §379: a selection by actor is the first slot holding it
     u6_alias = false; // plan 109 S15b-2a: a selection write (0x13AE6 and its kin) ends the runtime alias
     

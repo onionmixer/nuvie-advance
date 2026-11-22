@@ -339,6 +339,8 @@ static int nscript_party_set_combat_mode(lua_State *L);
 static int nscript_party_mode_reset(lua_State *L);
 static int nscript_party_set_party_mode(lua_State *L);
 static int nscript_party_u6_party_mode(lua_State *L);
+static int nscript_party_u6_raise_selection(lua_State *L);
+static int nscript_u6_vehicle_untranslated(lua_State *L);
 static int nscript_party_u6_combat_entry(lua_State *L);
 static int nscript_party_u6_control_fixup(lua_State *L);
 static int nscript_party_move(lua_State *L);
@@ -1237,6 +1239,10 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_party_u6_party_mode);
    lua_setglobal(L, "party_u6_party_mode");
+   lua_pushcfunction(L, nscript_party_u6_raise_selection);
+   lua_setglobal(L, "party_u6_raise_selection");
+   lua_pushcfunction(L, nscript_u6_vehicle_untranslated);
+   lua_setglobal(L, "u6_vehicle_untranslated");
 
    lua_pushcfunction(L, nscript_party_u6_combat_entry);
    lua_setglobal(L, "party_u6_combat_entry");
@@ -6308,6 +6314,21 @@ static int nscript_party_u6_party_mode(lua_State *L)
 {
 	Game::get_game()->get_party()->u6_party_mode();
 	return 0;
+}
+
+// plan 109 §458: a vehicle path not translated yet (a typed stop with the shadow; nothing without it)
+static int nscript_u6_vehicle_untranslated(lua_State *L)
+{
+	const char *why = luaL_checkstring(L, 1);
+	if(U6ObjListBridge::get()->active()) U6ObjListBridge::get()->vehicle_untranslated(why);
+	return 0;
+}
+
+// plan 109 §458: 0x1890C aboard - the selection 0x13AE6(0) leaves the vehicle (record 0 stays on the map)
+static int nscript_party_u6_raise_selection(lua_State *L)
+{
+	lua_pushboolean(L, Game::get_game()->get_party()->u6_raise_selection());
+	return 1;
 }
 
 /***
