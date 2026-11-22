@@ -1067,7 +1067,9 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
     if(generation != bridge->generation() || (active && !bridge->active())) return ret;
    }
    // temp. fix; this too should be done with UseCode (and don't move the mirror)
-   if(!(active && (flags & ACTOR_U6_RELOCATE)) && old_pos.y > 0 && new_y > 0)
+   // (plan 109 §490, codex: a cut record's refused relocation - 0x1B392-0x1B399 return before any write - changes no mirror)
+   if(!(active && (flags & ACTOR_U6_RELOCATE)) && old_pos.y > 0 && new_y > 0
+      && !(relocation_refused && active && bridge->cut_no_pred(this)))
    {
      Obj *old_mirror = obj_manager->get_obj_of_type_from_location(OBJ_U6_MIRROR,old_pos.x,old_pos.y-1,old_pos.z);
      Obj *mirror = obj_manager->get_obj_of_type_from_location(OBJ_U6_MIRROR,new_x,new_y-1,new_z);
@@ -1114,6 +1116,21 @@ bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFl
  // bits, facing 0x263D4, movement points (Lua actor_move, as for a refused serpent). After can_move_to as there. One
  // square, no body parts; plan 109 §454: the wrapper's 0x27D71(1) / (0) both act on the old square (the door opened is
  // closed again; 0x116 / 0x118 run twice) - the bridge's door_apply (0x291E0's orthogonal probe stays nuvie's own)
+ // [U6 orig] plan 109 §490: a forced relocation (the Move command 0x3151B's 0x1B26F at 3151B.c:105, a script's
+ // Actor.move, a gathering's force) of such a record fails the same way and is not tested by its callers - the record
+ // stays, no step side effects (a relocation, not a step). A body that is not all cut too: the typed stop
+ if(!player_relocate && (flags & ACTOR_FORCE_MOVE) && U6ObjListBridge::get()->cut_no_pred(this))
+ {
+   if(has_surrounding_objs() && !U6ObjListBridge::get()->cut_body_all_cut(this))
+   {
+     U6ObjListBridge::get()->cut_step_stop(this, new_x, new_y, new_z);
+     return false;
+   }
+   if(getenv("U6_OBJLIST_TRACE"))
+     fprintf(stderr, "U6OBJLIST free L: cut actor record %d has no list predecessor - its forced relocation to %d,%d,%d fails in 0x1B26F, it stays at %d,%d\n", id_n, new_x, new_y, new_z, x, y);
+   relocation_refused = true;
+   return false;
+ }
  if(!player_relocate && !(flags & ACTOR_FORCE_MOVE) && U6ObjListBridge::get()->cut_no_pred(this)
     && check_move(new_x, new_y, new_z, flags & ACTOR_IGNORE_DANGER))
  {
