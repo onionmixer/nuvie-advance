@@ -7829,6 +7829,53 @@ bool U6ObjListBridge::f4e_worktype_bytes(uint8 *out, std::string &why)
         memcpy(out, &f4e_win[o], 0x100);
         return true;
     }
+    // [U6 orig] plan 109 §484 (codex plan review): the game's own arena after the data segment (ds:B3F3 = 45A9:0008 in the
+    // reference environment; 0x1190E's allocations - 1190E.c:133 / :154; the driver 0x25A2 splits the rest from ds:4D48 =
+    // 581A:0000). Only ranges whose bytes are immutable file contents are given - the map tiles past the window (the
+    // tiles above 0x43: none animated in memory - the water / shore ones 8..40 are inside the window, Python over two
+    // dumps) from maptiles.vga, and the font from u6.ch (both verbatim in two dosbox-x dumps); every other allocation
+    // (the drivers' writable state, the palette, the tile tables, the object-tile cache, the masks, the tile buffers) is
+    // refused by name - equal bytes in a dump there are sampling luck
+    enum { F4E_ARENA = 0x45A90, F4E_FONT = 0x499E0, F4E_FONT_END = 0x4A1E0, F4E_MAPTILES = 0x581A0, F4E_MAPTILES_END = 0x74C40,
+           F4E_ARENA_END = 0xA0000 };
+    if(lin >= F4E_WIN_END && lin + 0x100 <= F4E_MAPTILES_END)
+    {
+        static int mt_state = 0; static std::vector<uint8> mt;
+        if(mt_state == 0)
+        {
+            mt_state = 2;
+            std::string path; config_get_path(Game::get_game()->get_config(), "maptiles.vga", path);
+            U6Lzw lzw; uint32 len = 0;
+            unsigned char *d = lzw.decompress_file(path, len);
+            if(d && len == (uint32)(F4E_MAPTILES_END - F4E_MAPTILES)) { mt.assign(d, d + len); mt_state = 1; }
+            if(d) free(d);
+        }
+        if(mt_state != 1) { why = "the overwritten worktype pointer reaches the map tiles, but maptiles.vga is not the expected one (not translated)"; return false; }
+        memcpy(out, &mt[lin - F4E_MAPTILES], 0x100);
+        return true;
+    }
+    if(lin >= F4E_FONT && lin + 0x100 <= F4E_FONT_END)
+    {
+        static int ch_state = 0; static std::vector<uint8> ch;
+        if(ch_state == 0) { ch_state = (read_game_file("u6.ch", ch) && ch.size() == (size_t)(F4E_FONT_END - F4E_FONT)) ? 1 : 2; }
+        if(ch_state != 1) { why = "the overwritten worktype pointer reaches the font, but u6.ch is not the expected one (not translated)"; return false; }
+        memcpy(out, &ch[lin - F4E_FONT], 0x100);
+        return true;
+    }
+    if(lin + 0x100 > F4E_ARENA && lin < F4E_ARENA_END)
+    {
+        static const struct { long begin, end; const char *name; } alloc[] = {
+            { 0x45A90, 0x45AA0, "the heap's own header" }, { 0x45AA0, 0x49090, "the video driver" }, { 0x49090, 0x496D5, "the music driver" },
+            { 0x496D5, 0x499E0, "the palette" }, { 0x499E0, 0x4A1E0, "the font" }, { 0x4A1E0, 0x4C5E0, "the tile tables" },
+            { 0x4C5E0, 0x5C5E0, "the S7e window" }, { 0x5C5E0, 0x74C40, "the map tiles" }, { 0x74C40, 0x9E440, "the object-tile cache" },
+            { 0x9E440, 0x9EC40, "the animation masks" }, { 0x9EC40, 0x9FC40, "the tile buffers" }, { 0x9FC40, 0xA0000, "the arena's tail" } };
+        std::string names;
+        for(size_t ai = 0; ai < sizeof(alloc) / sizeof(alloc[0]); ai++)
+            if(lin < alloc[ai].end && alloc[ai].begin < lin + 0x100) { if(!names.empty()) names += " / "; names += alloc[ai].name; }
+        snprintf(b, sizeof(b), "the overwritten worktype pointer %04X:0008 reaches the game's arena at %05lX (%s: bytes of that moment, not translated)",
+                 f4e_w & 0xFFFF, lin, names.c_str());
+        why = b; return false;
+    }
     // plan 109 §427: inside the program's data segment - the object list's own tables as the trial's model holds them after
     // the re-read (the moment 0x14EDF writes); a range with any other variable of the segment is not given
     {
