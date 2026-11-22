@@ -1930,7 +1930,9 @@ uint16 TileFadeEffect::callback(uint16 msg, CallBack *caller, void *data)
 			return 0;
 		}
 
-		if(actor)
+		// [U6 orig] plan 109 §448: a slime split off a contained member record is never drawn (its contained bit) - the
+		// fade leaves it hidden
+		if(actor && !(U6ObjListBridge::get()->active() && U6ObjListBridge::get()->f4c_slime.count(actor->get_actor_num())))
 			actor->show();
 
 		delete_self();

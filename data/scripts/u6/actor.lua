@@ -1108,8 +1108,13 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 				-- [U6 orig] list (-1: none, no experience) and sums its six table bytes / 4: for such a member the record's type
 				u6_attack_forget(defender) -- [U6 orig] 0x2C39C-0x2C3A3: ds:04A7 == the dying actor -> -1, first (plan 109i-42 §194)
 
+				-- [U6 orig] plan 109 §448: a slime split off a contained member record carries the member's status (0x80 nuvie's
+				-- [U6 orig] party bit): 0x2C2E5:141 charges karma 5 by (status & 0x60) == 0, and it is never drawn
+				local d_split, d_status = u6_f4c_slime(defender)
 				if defender.hp ~= 0 then
-					if defender.in_party == true then player_subtract_karma(5) end --allowing your party to die is bad karma.
+					if d_split then
+						if math.floor(d_status / 0x20) % 4 == 0 then player_subtract_karma(5) end
+					elseif defender.in_party == true then player_subtract_karma(5) end --allowing your party to die is bad karma.
 					defender.hp = 0
 --					defender.alive = false -- This doesn't work. The variable is get only
 					if alignment_is_evil(defender.align) then
@@ -1121,7 +1126,7 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 					end
 					
 					-- (flags[r] &= 0xFD: the record's byte - the block object's for an F4c-1 A member, cleared in the model)
-					if not a_dying then defender.visible = true end
+					if not a_dying and not d_split then defender.visible = true end
 					
 					if defender.obj_n == 412 and defender.actor_num == 0 then --handle ship destruction
 						Actor.unlink_surrounding_objs(defender, true) --unlink ship front/back and make objects temporary.
@@ -1185,6 +1190,8 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 						local can = u6_f4c_a_slime_can(defender, nx, ny)
 						if can == nil or can < 0 then return 0, false end
 						if can == 1 then
+							-- [U6 orig] plan 109 §448: 0x1AA00 returns -1 when the free count ds:E6E2 is 0 - the loop breaks, no split
+							if u6_f4c_actor_free_n() == 0 and u6_next_free_actor_none() then break end
 							local new = Actor.new(0x177, nx, ny, player_get_location().z)
 							if new == nil or not u6_f4c_a_slime_copy(new, defender, head_level) then
 								u6_f4c_a_stop("a hit on a slime-typed record: the split's actor was not made as the original's"); return 0, false
@@ -1301,6 +1308,7 @@ function actor_dead(actor)
 	end
 	
 	local in_vehicle = actor.in_vehicle
+	if u6_f4c_slime(actor) then in_vehicle = false end -- [U6 orig] plan 109 §448: a split slime's 0x80 is no membership
 
 	-- [U6 orig] 0x2C2E5's death branch for the list (plan 100): 0x2B5A4 (the death look, blood for flag 0x2000 /
 	-- [U6 orig] 0x187 / 0x188; flag 0x800 / 0x1000 types deleted) and 0x1AFFA (the corpse with the actor's things).

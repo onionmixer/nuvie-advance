@@ -147,7 +147,7 @@ void U6ObjListBridge::reset()
     // reads (0x1C636, the reader of odd ordinals) see it; a capture of the outgoing model stays the buffer's content
     const bool bb_carry = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
-    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); f4c_slime.clear(); f4c_a_freed = -1; recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
+    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); f4c_slime.clear(); f4c_unlinked0.clear(); f4c_a_freed = -1; recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
     // live RAII scopes and deliberately retain their previous reset contract.
@@ -5392,11 +5392,33 @@ try
         { stop("death: inside another command"); return false; }
     int a = actor->get_actor_num();
     char b[200];
-    if(a <= 0 || a >= 0x100 || m->objw[a] == 0 || (m->flags[a] & 0x18) != 0 || m->X(a) != actor->get_x()
+    // [U6 orig] plan 109 §448: a slime split off a contained member record (f4c_slime) keeps the contained bit 0x08 with
+    // its real square in the position bytes - 0x2C2E5 / 0x2B5A4 / 0x1AC65 run on it as on any slime
+    const bool split = f4c_slime.count(a) != 0;
+    bool split_found = true;
+    if(a <= 0 || a >= 0x100 || m->objw[a] == 0 || ((m->flags[a] & 0x18) != 0 && !split) || m->X(a) != actor->get_x()
        || m->Y(a) != actor->get_y() || m->Z(a) != actor->get_z())
         { snprintf(b, sizeof(b), "death: actor %d is not where the model has its record", a); stop(b); return false; }
     if(!attack_check_payload(a))
         return false;
+    const int sx = m->X(a), sy = m->Y(a), sz = m->Z(a);
+    if(split)
+    {
+        // [U6 orig] 0x1AC65 on a record with flags & 0x18: its children go into the container its position word names
+        // (0x20DD) - not translated; its predecessor 0x1AB25 is searched from that word (parent(r)) along the next links
+        if(m->first_child(a) >= 0)
+            { stop("free L: a split slime dies holding things (0x1AC65 spills them into the container its position word names: not translated)"); return false; }
+        int i = m->parent(a), n = 0;
+        while(i >= 0 && i < U6ObjList::N && m->nxt[i] != a && n < U6ObjList::N) { i = m->nxt[i]; n++; }
+        split_found = i >= 0 && i < U6ObjList::N && m->nxt[i] == a;
+        // (not found: the walk ended at -1; a word >= N or a cycle reads beyond the tables - not translated)
+        if(!split_found && !(i < 0 && n < U6ObjList::N && m->parent(a) < U6ObjList::N))
+            { stop("free L: a split slime's death walks beyond the tables (0x1AB25 from its position word: not translated)"); return false; }
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST death: split slime %d at %d,%d,%d (drawn %d status %02x) - 0x1AB25 from %d %s after %d links\n", a, sx, sy, sz,
+                    (int)actor->is_visible(), actor->u6_status_byte(), m->parent(a),
+                    split_found ? "finds its predecessor" : "finds none (the record stays linked, word 0, not pushed)", n);
+    }
     m->objw[a] = u6_objw_actor(actor);
     m->astat[a] |= 0x10;                                 // 0x2C411
     m->flags[a] &= 0xFD;                                 // 0x2C490
@@ -5470,6 +5492,10 @@ try
     // word 0x0486 when a record is free, and its 0x1B26F of the freed actor finds no predecessor (0x1B392..0x1B399)
     if(s.self_freed == a && m->pred_fail == pf0 + 1)
         m->pred_fail = pf0;
+    // [U6 orig] plan 109 §448: a split slime whose 0x1AB25 (from its position word) finds no predecessor - 0x1AC65 writes
+    // word 0 and leaves the record linked in its run, off the free chain (defined; checked before the death above)
+    if(split && !split_found && m->pred_fail == pf0 + 1 && m->objw[a] == 0)
+        m->pred_fail = pf0;
     if(s.complex)
         { stop("death: the list changes are not all translated (a spill)"); return false; }
     // [U6 orig] body records deleted with the actor (0x1A62D / 0x1A17E mode 1): exactly the actor's own body objects,
@@ -5511,6 +5537,25 @@ try
         sa->set_frame_n(m->objw[i] >> 10);
         if(u6_objw_actor(sa) != m->objw[i])
             { snprintf(b, sizeof(b), "death: slime %d frame not taken by nuvie", i); stop(b); return true; }
+    }
+    if(split && shadow && !split_found)
+    {
+        f4c_slime.erase(a);
+        am->u6_unfree((uint8)a);                         // nuvie's clean_temp_actor pushed it; 0x1AC65 did not
+        if(m->actor_free == a || m->objw[a] != 0 || am->get_actor((uint8)a)->get_obj_n() != 0)
+            { stop("free L: a split slime's unpushed record differs between the model and nuvie"); return true; }
+        f4c_unlinked0.insert(a);
+        return true;
+    }
+    if(split && shadow)
+    {
+        f4c_slime.erase(a);
+        // [U6 orig] 0x1AB95 changes nothing for a removed record with flags & 0x18: a square cache entry on the split
+        // slime keeps it (a freed record, its next the free chain's) - square queries there are not translated
+        const int msk = sz == 0 ? 0x3FF : 0xFF;
+        const int ux = (sx - m->bbc8) & msk, uy = (sy - m->bbca) & msk;
+        if(ux < 0x28 && uy < 0x28 && m->cache[uy * 0x28 + ux] == a)
+            { stop("free L: the square cache keeps a freed split slime (0x1AB95 skips a contained-bit record: not translated)"); return true; }
     }
     return true;
 }

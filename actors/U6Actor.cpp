@@ -2888,6 +2888,7 @@ bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
     U6ObjListBridge *bridge = U6ObjListBridge::get();
     bool active = bridge->active(); unsigned generation = bridge->generation();
     uint16 t = obj_n;
+    const bool split_slime = active && bridge->f4c_slime.count(id_n);   // plan 109 §448 (actor_dies erases it)
     if(active && bridge->f4c_contained.count(id_n))
     {
         // [U6 orig] plan 109 §399 (stage 2-4): the death of a member whose record is a contained object (F4c-1 A) -
@@ -3041,7 +3042,11 @@ bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
         }
         hide();
     }
-    if(is_in_party() && !slot0)
+    // [U6 orig] plan 109 §448: a split slime's status 0x80 (the member's, 0x2C14F) - 0x2C2E5's roster search finds no
+    // slot for it; nuvie's removal would still clear the control cheat (Party::remove_actor)
+    if(split_slime && is_in_party() && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST death: split slime %d - status 0x80, no roster removal (the original finds no slot)\n", id_n);
+    if(is_in_party() && !slot0 && !split_slime)
     {
         bool sel = player->u6_death_selected(this); // plan 109 S14b-4 / S15b: 0x13B62's erase before the compression (2C2E5:167-171)
         if(sel) game->get_event()->u6_erase_any();

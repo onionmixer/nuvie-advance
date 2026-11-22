@@ -794,6 +794,7 @@ public:
     int f4c_a_freed;                                     // plan 109 §447: the A member whose record the dead look freed (0x1AC65), -1
     bool f4c_a_release(Actor *a);                        // plan 109 §447: its nuvie actor to the free chain's head (after the roster removal)
     std::set<int> f4c_slime;                             // plan 109 §445: slimes split off a representation-A record (flags 0x08 in a map run)
+    std::set<int> f4c_unlinked0;                         // plan 109 §448: dead split slimes left linked with word 0 (no predecessor)
     // plan 109 §388: the parent and location bits the record had when it became that contained object - the state ends
     // when the model moves it (its block written out: word 0 on the free chain; a save aboard, a leave, a vehicle
     // switch: 0x1B26F / 0x1B59D re-place it). None of those ends is translated: a typed stop as soon as it is seen

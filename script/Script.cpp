@@ -253,6 +253,9 @@ static int nscript_u6_f4c_a_child_vanish(lua_State *L);
 static int nscript_u6_f4c_a_slime_pos(lua_State *L);
 static int nscript_u6_f4c_a_slime_can(lua_State *L);
 static int nscript_u6_f4c_a_slime_copy(lua_State *L);
+static int nscript_u6_f4c_slime(lua_State *L);
+static int nscript_u6_f4c_actor_free_n(lua_State *L);
+static int nscript_u6_next_free_actor_none(lua_State *L);
 static int nscript_u6_f4c_a_stop(lua_State *L);
 static int nscript_u6_f4c_a_flags(lua_State *L);
 static int nscript_u6_f4c_a_death_trial(lua_State *L);
@@ -836,6 +839,12 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_f4c_a_slime_can");
    lua_pushcfunction(L, nscript_u6_f4c_a_slime_copy);
    lua_setglobal(L, "u6_f4c_a_slime_copy");
+   lua_pushcfunction(L, nscript_u6_f4c_slime);
+   lua_setglobal(L, "u6_f4c_slime");
+   lua_pushcfunction(L, nscript_u6_f4c_actor_free_n);
+   lua_setglobal(L, "u6_f4c_actor_free_n");
+   lua_pushcfunction(L, nscript_u6_next_free_actor_none);
+   lua_setglobal(L, "u6_next_free_actor_none");
 
    lua_pushcfunction(L, nscript_u6_f4c_a_flags);
    lua_setglobal(L, "u6_f4c_a_flags");
@@ -3617,6 +3626,33 @@ static int nscript_u6_f4c_a_children(lua_State *L)
 /* plan 109 §445: the slime split of a representation-A record - its raw square, the actor free chain's head and that
  * slot's level (u6_f4c_a_slime_pos), 0x25D7F for a square (u6_f4c_a_slime_can: 1 / 0 / -1), 0x2C14F + 0x1A081 on the new
  * slime (u6_f4c_a_slime_copy) */
+// plan 109 §448: the model's actor free count ds:E6E2 (-1 without the shadow)
+static int nscript_u6_f4c_actor_free_n(lua_State *L)
+{
+	U6ObjListBridge *br = U6ObjListBridge::get();
+	lua_pushinteger(L, br->active() ? br->model().actor_free_n : -1);
+	return 1;
+}
+
+// plan 109 §448: nuvie has no free temporary actor slot (ActorManager::u6_next_free_actor)
+static int nscript_u6_next_free_actor_none(lua_State *L)
+{
+	lua_pushboolean(L, Game::get_game()->get_actor_manager()->u6_next_free_actor() < 0);
+	return 1;
+}
+
+// plan 109 §448: a slime split off a contained member record (with the shadow): true and its status byte
+static int nscript_u6_f4c_slime(lua_State *L)
+{
+	uint16 *n = (uint16 *)luaL_checkudata(L, 1, "nuvie.Actor");
+	U6ObjListBridge *br = U6ObjListBridge::get();
+	if(!br->active() || !br->f4c_slime.count(*n)) { lua_pushboolean(L, 0); return 1; }
+	Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)*n);
+	lua_pushboolean(L, 1);
+	lua_pushinteger(L, a ? a->u6_status_byte() : 0);
+	return 2;
+}
+
 static int nscript_u6_f4c_a_slime_pos(lua_State *L)
 {
 	uint16 *n = (uint16 *)luaL_checkudata(L, 1, "nuvie.Actor");
