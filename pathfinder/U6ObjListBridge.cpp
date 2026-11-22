@@ -3054,6 +3054,17 @@ void U6ObjListBridge::verify()
         }
     }
     ActorManager *am = Game::get_game()->get_actor_manager();
+    // plan 109 §446: a split slime with the contained bit is not drawn in the original (square queries skip it) - kept
+    // hidden in nuvie whatever showed it (traced)
+    for(std::set<int>::const_iterator si = f4c_slime.begin(); si != f4c_slime.end(); ++si)
+    {
+        Actor *sa = am->get_actor((uint8)*si);
+        if(sa && sa->is_visible() && (m->flags[*si] & 0x18))
+        {
+            if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST verify: split slime %d was shown in nuvie - hidden again\n", *si);
+            sa->hide();
+        }
+    }
     for(int i = 1; i < 0x100; i++)
     {
         Actor *a = am->get_actor((uint8)i);
