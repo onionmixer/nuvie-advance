@@ -981,6 +981,7 @@ private:
     bool hd_no_room;                                     // adopted constructor belongs to an already deleted transient
     bool hd_a;                                           // plan 109 §450: the dismount is a representation-A record's
     std::vector<Obj *> hm_destroyed;
+    bool f4a_unpark_read(Obj *po, int r, int blk, int k);   // plan 109 §452: a read's last ordinal makes a parked object live
     void unbind_obj(Obj *o) { std::map<Obj *, int>::iterator it = obj_rec.find(o); if(it != obj_rec.end()) { if(rec_obj[it->second] == o) rec_obj[it->second] = NULL; obj_rec.erase(it); } }
 };
 

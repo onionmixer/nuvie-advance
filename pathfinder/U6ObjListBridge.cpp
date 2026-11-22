@@ -903,6 +903,46 @@ bool U6ObjListBridge::f4c_old_elsewhere(Obj *old, int blk)
     return false;
 }
 
+static bool fn_list_insert(U6LList *l, Obj *o, const std::vector<Obj *> &order);   // (below)
+
+// [U6 orig] plan 109 §452: the read made record r (live, not cut) of this entry: nuvie's parked object po (in the free-L
+// holder since f4a_park) is that entry's - its word / quantity must be the record's; on the map at its square, in the
+// model's order there (nuvie's square list is the model's run reversed: the run's head on top); a contained record or a
+// differing payload is a typed stop. false: stopped
+bool U6ObjListBridge::f4a_unpark_read(Obj *po, int r, int blk, int k)
+{
+    if((m->flags[r] & 0x18) != 0 || u6_objw(po) != m->objw[r] || u6_qword(po) != m->qty[r])
+    {
+        char bb[220];
+        snprintf(bb, sizeof(bb), "free L: block %d ordinal %d reads a parked object (word %04x qty %04x) into record %d (flags %02x word %04x qty %04x) that is contained or differs from it (not translated)",
+                 blk, k, u6_objw(po), u6_qword(po), r, m->flags[r], m->objw[r], m->qty[r]);
+        stop(bb); return false;
+    }
+    txn_begin(U6OL_CLEANUP);
+    if(f4a_holder && po->get_container_obj() == f4a_holder) f4a_holder->container->remove(po);
+    f4a_parked.erase(po); f4a_hide.erase(po); f4a_skip_seen.erase(po);
+    const int px = m->X(r), py = m->Y(r), pz = m->Z(r);
+    po->x = (uint16)px; po->y = (uint16)py; po->z = (uint8)pz;
+    Game::get_game()->get_obj_manager()->add_obj(po, true);   // (eggs and temporaries registered there)
+    U6LList *sl = (U6LList *)po->parent;
+    if(sl && po->get_engine_loc() == OBJ_LOC_MAP)
+    {
+        std::vector<Obj *> order;
+        int q = m->nxt[U6ObjList::SENTINEL], nq = 0;
+        for(; q >= 0 && nq < U6ObjList::N; q = m->nxt[q], nq++)
+            if(!(m->flags[q] & 0x18) && m->X(q) == px && m->Y(q) == py && m->Z(q) == pz)
+                order.push_back(q == r ? po : rec_obj[q]);
+        std::reverse(order.begin(), order.end());
+        sl->remove(po);
+        fn_list_insert(sl, po, order);
+    }
+    txn_end();
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST free L: block %d ordinal %d reads the parked object %x:%d into live record %d - back on the map at %d,%d,%d\n",
+                blk, k, po->obj_n, po->frame_n, r, px, py, pz);
+    return shadow;
+}
+
 void U6ObjListBridge::bind_events()
 {
     for(size_t e = 0; e < m->events.size(); e++)
@@ -1028,6 +1068,12 @@ void U6ObjListBridge::bind_events()
                     txn_end();
                     if(getenv("U6_OBJLIST_TRACE"))
                         fprintf(stderr, "U6OBJLIST free L: block %d ordinal %d took cut object record %d; its old object deleted\n", ev.blk, (int)k, r);
+                    {   // plan 109 §452: the incoming object can be parked too - the read's last ordinal into r makes it live
+                        bool last = true;
+                        for(size_t k2 = k + 1; k2 < ev.recs.size() && last; k2++) if(ev.recs[k2] == r) last = false;
+                        if(last && f4a_parked.count(objs[k]) && (m->dropped.empty() || !m->dropped[r]))
+                            f4a_unpark_read(objs[k], r, ev.blk, (int)k);
+                    }
                     continue;
                 }
                 // [U6 orig] plan 109 §452: the read makes a new object of this entry; nuvie's block list still holds a cut
@@ -1039,6 +1085,13 @@ void U6ObjListBridge::bind_events()
                     snprintf(bb, sizeof(bb), "free L: block %d ordinal %d reads into record %d the object parked for cut record %d (not translated)", ev.blk, (int)k, r, obj_record(objs[k]));
                     stop(bb); continue;
                 }
+                // [U6 orig] plan 109 §452: a parked object that lost its record (a later read took the cut record) is this
+                // entry's nuvie object again when this is the read's last ordinal into r (the free chain can hand r out
+                // several times: an earlier one's object is overwritten - the branches above delete it then)
+                bool last_into_r = true;
+                for(size_t k2 = k + 1; k2 < ev.recs.size() && last_into_r; k2++) if(ev.recs[k2] == r) last_into_r = false;
+                if(objs[k] && last_into_r && f4a_parked.count(objs[k]) && obj_record(objs[k]) < 0 && (m->dropped.empty() || !m->dropped[r]))
+                    if(!f4a_unpark_read(objs[k], r, ev.blk, (int)k)) continue;
                 rec_obj[r] = objs[k];
                 if(objs[k]) obj_rec[objs[k]] = r;
                 // plan 109 S7e 3b: a parked object (S7e) keeps its parking under its new record number
@@ -3020,9 +3073,7 @@ void U6ObjListBridge::verify()
                 // plan 109 F4a-1c: a cut map record parked at the cache rebuild - its record stays as it was (on the map)
                 if(!f4a_parked.count(o) || m->dropped.empty() || !m->dropped[r])
                     {
-                        // (plan 109 §452: seen when a later read of a block whose objects were parked binds its ordinals to nuvie's
-                        // stale block list - the model rewrote the block since; the parked object is another entry's)
-                        snprintf(b, sizeof(b), "verify: record %d (type %x) in the free-L holder but not a cut map record (object %x:%d, %s%s; a re-read's stale block list?)", r, m->objw[r] & 0x3FF,
+                        snprintf(b, sizeof(b), "verify: record %d (type %x) in the free-L holder but not a cut map record (object %x:%d, %s%s)", r, m->objw[r] & 0x3FF,
                                  o->obj_n, o->frame_n, f4a_parked.count(o) ? "parked" : "not parked", o == f4c_consumed ? ", the consumed object" : "");
                         stop(b); return;
                     }
