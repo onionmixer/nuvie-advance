@@ -2922,12 +2922,19 @@ bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
         Party *party = game->get_party();
         Player *player = game->get_player();
         if(refused) *refused = true;
-        if(!is_in_party() || party->get_member_num(this) == 0)
-            { bridge->f4c_a_stop("a lethal hit on roster slot 0 or a non-member"); return false; }
+        if(!is_in_party() || party->get_member_num(this) < 0)
+            { bridge->f4c_a_stop("a lethal hit on a non-member"); return false; }
+        // [U6 orig] plan 109 §451: roster[0] (ds:3533 == r) - 0x2C2E5:159 removes no slot (nor its selection erase), the
+        // corpse and the move to level 0xF as any member's; the Avatar's raise follows (0x2A8DA -> 0x2A86A -> 0x1890C)
+        const bool a_slot0 = party->get_member_num(this) == 0;
         bool defined = false;
-        bridge->f4c_a_death_class(this, &defined);
+        const char *dcls = bridge->f4c_a_death_class(this, &defined);
         if(!defined)
             { bridge->f4c_a_death_trial(this); return false; }
+        // (plan 109 §451: the Avatar's record freed by its dead look - no corpse, record 1 on the free chain: the raise
+        // 0x1890C then finds no corpse and the free chain holds the Avatar - not translated)
+        if(a_slot0 && dcls && !strncmp(dcls, "defined: no corpse", 18))
+            { bridge->f4c_a_stop("a lethal hit on roster slot 0 whose dead look frees the record (no corpse)"); return false; }
         const int w0 = bridge->model().objw[id_n];
         if(U6Sleep::saves_word(w0 & 0x3FF, false))
             u6_saved_word = (uint16)w0;                   // 0x2B5F9-0x2B60B on the record's word
@@ -2935,13 +2942,16 @@ bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
         hp = 0;
         if(!bridge->f4c_a_dies(this) || generation != bridge->generation() || !bridge->active())
             return false;
-        x = 0; y = 0; z = 0;                              // the original's level 0xF (not through U6Actor::move)
+        if(!a_slot0) { x = 0; y = 0; z = 0; }             // the original's level 0xF (not through U6Actor::move; slot 0 as u6_dies' own)
         hide();
-        bool sel = player->u6_death_selected(this);
-        if(sel) game->get_event()->u6_erase_any();
-        party->remove_actor(this, true);
-        if(sel)
-            party->u6_party_mode(false);                  // [U6 orig] 0x2C4DD: 0x13B62
+        if(!a_slot0)
+        {
+            bool sel = player->u6_death_selected(this);
+            if(sel) game->get_event()->u6_erase_any();
+            party->remove_actor(this, true);
+            if(sel)
+                party->u6_party_mode(false);              // [U6 orig] 0x2C4DD: 0x13B62
+        }
         if(!bridge->f4c_a_release(this) || generation != bridge->generation() || !bridge->active())   // plan 109 §447
             { if(refused) *refused = true; return false; }
         bridge->f4c_verify();

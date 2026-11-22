@@ -1149,6 +1149,10 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 							local done, refused, kw = Actor.u6_dies(defender)
 							if refused or not done then return 0, false end
 							dead_ok, keep_wt = true, kw
+							if defender.actor_num == 1 then   -- [U6 orig] plan 109 §451: as actor_dead's (the raise 0x2A8DA -> 0x1890C)
+								g_avatar_died = true
+								g_avatar_died_selected = u6_selected_num() == 1
+							end
 						else
 							dead_ok, keep_wt = actor_dead(defender)
 						end
