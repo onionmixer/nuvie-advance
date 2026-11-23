@@ -117,6 +117,12 @@ public:
     bool reloc_cut_ok = false;
     std::vector<int> reloc_cut_miss;
     std::vector<int> reloc_cut_only;  // plan 109 §489 (codex): when not empty, only these records' misses are accepted
+    // plan 109 §493: a deletion (0x1AC65) of a cut record (dropped, not reachable) whose 0x1AB25 finds no predecessor is the
+    // original's defined result - the word 0, the record left linked (§414 / §448) - counted here, not as pred_fail
+    bool del_cut_ok = false;
+    mutable int pred_fail_rec = -1;   // (measurement: the last record whose predecessor search failed)
+    int pred_miss_kept = -1;          // (measurement: record * 4 + kind - 1 del, 2 relocate, 3 into_container - of a counted miss)
+    std::vector<int> del_cut_miss;
     int area_hang;                   // plan 109 F4a-1a: 0x19DCD's walk went round a list cycle (more than 2N steps from 0x19E9E)
     long long a_steps;
     std::vector<int> alloc_log;      // plan 109 F4a/F4c stage 1: (ordinal or -1 for a create, record, kind) past the junction:
@@ -399,7 +405,7 @@ public:
     {
         int i = ((flags[r] & 0x18) == 0) ? head_tent(1, Y(r), X(r)) : parent(r);
         while(i >= 0 && nxt[i] != r) i = nxt[i];
-        if(i < 0) pred_fail++;
+        if(i < 0) { pred_fail++; pred_fail_rec = r; }
         return i;
     }
 
@@ -815,6 +821,9 @@ public:
         }
         objw[r] = 0;
         int i1 = pred(r);
+        if(i1 < 0 && del_cut_ok && r >= 0 && r < N && !dropped.empty() && dropped[r] && !reachable(r) && pred_fail > 0)
+            { pred_fail--; del_cut_miss.push_back(r); }
+        else if(i1 < 0) pred_miss_kept = r * 4 + 1;
         last_pred = i1;                                  // §290: 0x1ADCA mov [bp-2], ax
         if(i1 >= 0)
         {
@@ -897,6 +906,7 @@ public:
         if((objw[r] & 0x3FF) == 0x4C && dat065a == 0) return -1;   // amulet only while 0x1AFFA / 0x1B112 set ds:065A
         if(r == par || is_desc(r, par)) return -1;
         int i1 = pred(r), i2 = tail(r);
+        if(i1 < 0) pred_miss_kept = r * 4 + 3;
         if(i1 < 0) bdd8 = nxt[i2]; else nxt[i1] = nxt[i2];
         nxt[i2] = nxt[par];
         nxt[par] = r;
@@ -1071,6 +1081,7 @@ public:
             if(reloc_cut_ok && r >= 0 && r < N && !dropped.empty() && dropped[r] && !reachable(r) && pred_fail > 0
                && (reloc_cut_only.empty() || std::find(reloc_cut_only.begin(), reloc_cut_only.end(), r) != reloc_cut_only.end()))
                 { pred_fail--; reloc_cut_miss.push_back(r); }
+            else pred_miss_kept = r * 4 + 2;
             return -1;
         }
         // [U6 orig] 0x1B39C: the old or the new square within 5 of the map centre makes the map redraw (signed)
@@ -1630,7 +1641,9 @@ public:
                 {
                     // [U6 orig] plan 109 F4a-1e: a map actor cut out of the main list has no predecessor from the rebuilt
                     // heads - 0x1B26F does nothing and returns -1 (1B26F:43, :99), 18146 goes on (18146:41)
-                    if(!dropped.empty() && dropped[i])
+                    // plan 109 §493: or any record the main list does not reach (record 0 the party is aboard, outside the
+                    // main list in the free-L state but not marked cut) - the same defined -1
+                    if((!dropped.empty() && dropped[i]) || !reachable(i))
                     {
                         const int pf = pred_fail;          // (pred counts its failure; this one is 1B26F's defined -1)
                         if(pred(i) < 0) { pred_fail = pf; continue; }

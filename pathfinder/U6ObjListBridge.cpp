@@ -2206,7 +2206,15 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         }
     }
     const int fe0 = m->free_end;                         // plan 109 §411
+    m->del_cut_ok = f4a_active; m->del_cut_miss.clear();   // plan 109 §493: the cleanup's deletions of cut records
     m->update(*this, terrain_source, z, y, x);
+    m->del_cut_ok = false;
+    if(!m->del_cut_miss.empty() && getenv("U6_OBJLIST_TRACE"))
+    {
+        std::string l; for(size_t q = 0; q < m->del_cut_miss.size() && l.size() < 120; q++) { char e[12]; snprintf(e, sizeof(e), " %d", m->del_cut_miss[q]); l += e; }
+        fprintf(stderr, "U6OBJLIST free L: cut records deleted without a list predecessor - word 0, left linked:%s\n", l.c_str());
+    }
+    m->del_cut_miss.clear();
     m->walk_window = false;
     if(m->veh_b3 >= 0 && m->walk_b3_used >= 0 && getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST vehicle write-out residue %02x\n", m->walk_b3_used);
@@ -2295,7 +2303,18 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
     if(m->ub_events || m->pred_fail || m->uninit || m->hang)
     {
         if(getenv("U6_OBJLIST_TRACE"))
-            fprintf(stderr, "U6OBJLIST window / cache refresh counters: ub %d pred_fail %d uninit %d hang %d\n", m->ub_events, m->pred_fail, m->uninit, m->hang);
+            fprintf(stderr, "U6OBJLIST window / cache refresh counters: ub %d pred_fail %d uninit %d hang %d (last miss record %d: flags %02x word %04x at %d,%d,%d, cut %d reachable %d)\n",
+                    m->ub_events, m->pred_fail, m->uninit, m->hang, m->pred_fail_rec,
+                    m->pred_fail_rec >= 0 ? m->flags[m->pred_fail_rec] : 0, m->pred_fail_rec >= 0 ? m->objw[m->pred_fail_rec] : 0,
+                    m->pred_fail_rec >= 0 ? m->X(m->pred_fail_rec) : 0, m->pred_fail_rec >= 0 ? m->Y(m->pred_fail_rec) : 0, m->pred_fail_rec >= 0 ? m->Z(m->pred_fail_rec) : 0,
+                    m->pred_fail_rec >= 0 && !m->dropped.empty() ? (int)m->dropped[m->pred_fail_rec] : -1, m->pred_fail_rec >= 0 ? (int)m->reachable(m->pred_fail_rec) : -1);
+        if(getenv("U6_OBJLIST_TRACE") && m->pred_miss_kept >= 0)
+        {
+            const int kr = m->pred_miss_kept / 4, kk = m->pred_miss_kept % 4;
+            fprintf(stderr, "U6OBJLIST window / cache refresh: the counted miss - %s of record %d (flags %02x word %04x at %d,%d,%d, cut %d reachable %d)\n",
+                    kk == 1 ? "a deletion" : kk == 2 ? "a relocation" : "a container insertion", kr, m->flags[kr], m->objw[kr], m->X(kr), m->Y(kr), m->Z(kr),
+                    !m->dropped.empty() ? (int)m->dropped[kr] : -1, (int)m->reachable(kr));
+        }
         stop("model: undefined behaviour / broken order in the window or cache refresh"); return;
     }
     // compare the deletions: bodies of deleted actors are not reported by nuvie (U6Actor::clear deletes them)
@@ -4165,7 +4184,9 @@ void U6ObjListBridge::f4a_frame(int x0, int y0, int x1, int y1, int z)
     std::vector<char> live = m->live_set();
     f4a_hide_actors.clear();
     for(int r = 0; r < 0x100; r++)                       // (plan 109 §480b, codex: record 0 can be cut - the load's 0x1B59D)
-        if(m->dropped[r] && !live[r] && (m->flags[r] & 0x18) == 0 && !shown[r])
+        // (plan 109 §493, codex: or an actor record the main list no longer reaches without a cut mark - record 0 aboard
+        // after a relocation into the cut chain; 1CB82's rectangle walk cannot draw it either)
+        if((m->dropped[r] || m->objw[r] != 0) && !live[r] && (m->flags[r] & 0x18) == 0 && !shown[r])
             { f4a_hide_actors.insert(r); if(hidden.size() < 160) { char e[24]; snprintf(e, sizeof(e), " a%d", r); hidden += e; } }
     for(int r = 0x100; r < U6ObjList::N; r++)
     {
@@ -7941,6 +7962,18 @@ bool U6ObjListBridge::cut_no_pred(Actor *a)
         return false;
     const int pf = m->pred_fail;
     const int p = m->pred(id);
+    m->pred_fail = pf;
+    return p < 0;
+}
+
+/* plan 109 §493: record r is on the map, the main list does not reach it and its 0x1AB25 finds no predecessor (record 0
+ * the party is aboard after the cache rebuild in the free-L state included) - 0x1B26F returns -1 before any write */
+bool U6ObjListBridge::record_no_pred(int r)
+{
+    if(!shadow || !m || r < 0 || r >= U6ObjList::N || m->objw[r] == 0 || (m->flags[r] & 0x18) != 0 || m->reachable(r))
+        return false;
+    const int pf = m->pred_fail;
+    const int p = m->pred(r);
     m->pred_fail = pf;
     return p < 0;
 }

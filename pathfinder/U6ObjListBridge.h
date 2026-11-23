@@ -837,6 +837,7 @@ public:
     bool cut_no_pred(Actor *a);
     void cut_step_stop(Actor *a = NULL, int nx = 0, int ny = 0, int nz = 0);
     bool cut_body_all_cut(Actor *a) const;                 // plan 109 §489
+    bool record_no_pred(int r);                            // plan 109 §493
     void f4c_verify() { verify(); }                  // (the member's death tail: after the roster's change)
     bool f4c_a_dies(Actor *a);                       // plan 109 §398: the record's death on the live model (stage 2-3)
     long f4c_corpse_signature(int r) const;

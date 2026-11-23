@@ -1110,6 +1110,16 @@ bool U6Actor::u6_move_inner(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFl
    relocation_refused = true;
    return false;
  }
+ // [U6 orig] plan 109 §493: the player's step 0x2787E tests its 0x1B26F (2787E.c:151-156): a record without a list
+ // predecessor (record 0 aboard after the free-L cache rebuild) returns -1 before any write - the centre goes back, the
+ // view is refreshed and "Object mismatch" (ds:1957) is printed (Player::moveRelative's refused-relocation branch)
+ if(player_relocate && U6ObjListBridge::get()->record_no_pred((int)id_n))
+ {
+   if(getenv("U6_OBJLIST_TRACE"))
+     fprintf(stderr, "U6OBJLIST player relocation of record %d refused: no list predecessor (0x1B26F -1)\n", id_n);
+   relocation_refused = true;
+   return false;
+ }
  // [U6 orig] plan 109 §409: a map actor record cut out of the main list (free L F4a) that the predecessor search 0x1AB25
  // cannot reach - 0x1B26F returns -1 with nothing written (0x1B392-0x1B399). The AI step wrappers 0x29046 / 0x291E0 do not
  // test that (0x290F6 / 0x292D9: the next instruction loads ds:4D4C): the record stays, the step counts - direction
