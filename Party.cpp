@@ -1356,10 +1356,12 @@ void Party::hide()
 bool Party::move(uint16 dx, uint16 dy, uint8 dz)
 {
     U6StepDamageOff no_step_damage; // [U6 orig] 0x185BE's roster loop runs with ds:06E6 = 0 (plan 109i-16)
+    // [U6 orig] plan 109 §495: 0x185BE:11 does not test 0x1B26F - a member that does not move does not stop the others
+    bool all = true;
     for(sint32 m = 0; m < num_in_party; m++)
         if(!member[m].actor->move(dx, dy, dz, ACTOR_FORCE_MOVE))
-            return(false);
-    return(true);
+            all = false;
+    return(all);
 }
 
 

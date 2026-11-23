@@ -52,6 +52,7 @@ struct State
     bool want_pre;                  // plan 109 S4b(a): keep the model just before 0x1AC65(r) (the reused record's cargo check)
     bool spill_word0;               // plan 109 §478: the ghost record 0's spill moves its word-0 children too
     std::shared_ptr<U6ObjList::Mem> pre_erase;
+    std::vector<int> refused;       // plan 109 §495: members whose parking 0x1B26F / 0x1B59D's 0x1AB25 found no predecessor
     State() : m(0), flags1(0), basetile(0), n(0), cx(0), cy(0), z(0), hp0(0), tile_damage(0), td_ctx(0), walk(false), rider(false),
               switching(false), undefined(false), g(0), left(-1), left_free(false), left_kept(-1), want_pre(false), spill_word0(false)
     {
@@ -75,6 +76,18 @@ inline void reloc(State &s, int r, int z, int y, int x, int d06e6)
         U6Combat::Act a = { U6Combat::ACT_RELOC, r, m.Z(r), m.Y(r), m.X(r), 0 }; s.acts.push_back(a);
     }
     m.dat06e6 = k; m.move_flags = mf; m.tile_damage = td; m.tile_damage_ctx = tdc;
+}
+
+// [U6 orig] plan 109 §495: a member's parking in 0x183B2(2) (183B2.c:40 / :79) - 0x1B26F's -1 is not tested (a record
+// without a list predecessor stays where it is); only this call's own predecessor miss is taken back
+inline void reloc_member(State &s, int r, int z, int y, int x, int d06e6)
+{
+    U6ObjList::Mem &m = *s.m;
+    const int pf = m.pred_fail;
+    const int x0 = m.X(r), y0 = m.Y(r), z0 = m.Z(r), w0 = m.objw[r];
+    reloc(s, r, z, y, x, d06e6);
+    if(m.pred_fail == pf + 1 && m.X(r) == x0 && m.Y(r) == y0 && m.Z(r) == z0 && m.objw[r] == w0)
+        { m.pred_fail = pf; s.refused.push_back(r); }
 }
 
 // 0x2722E's ship part search (0x27249-0x27326)
@@ -109,14 +122,14 @@ inline void gather(State &s)
         if(m.Z(u) == s.z && (m.astat[u] & 0x16) == 0 && (s.move_flags[u] & 0x10) == 0)
         {
             if(m.X(u) == s.cx && m.Y(u) == s.cy)
-                reloc(s, u, 0xF, s.cy, s.cx, 0);
+                reloc_member(s, u, 0xF, s.cy, s.cx, 0);
             else
                 { s.walk = true; return; }
         }
     }
     for(int i = 0; i < s.n; i++)
         if(m.Z(s.roster[i]) != 0xF)
-            reloc(s, s.roster[i], 0xF, s.cy, s.cx, 0);
+            reloc_member(s, s.roster[i], 0xF, s.cy, s.cx, 0);
 }
 
 // [U6 orig] plan 107c-2: 0x274B5(p) whole with 0x185BE's rest (needs g): a record of the vehicle's type at the
@@ -223,8 +236,15 @@ inline int board(State &s, int r, bool aboard = false)
     for(int i = 0; i < U6ObjList::N; ++i)
         if(i != r && words[i] != m.objw[i]) s.cargo_words.push_back(std::make_pair(i,m.objw[i]));
     for(int i = 0; i < s.n; i++)
+    {
+        // [U6 orig] plan 109 §495: 0x1B59D (1B59D.c) does not test 0x1AB25 (0x1665) - a member the gathering left on the map
+        // without a list predecessor: next[-1] (ds:BDD8) = next[its tail], the member linked at record 0's head, returned
+        const int pf = m.pred_fail;
         if(m.into_container(0x10, 0, s.roster[i]) < 0)
             s.undefined = true;
+        else if(m.pred_fail == pf + 1)
+            { m.pred_fail = pf; s.refused.push_back(s.roster[i]); }
+    }
     if(L >= 0)                                           // 0x27454-0x2745E
     {
         // [U6 orig] plan 109 free L: L's block written out by the resurrection's castle window and L left free -

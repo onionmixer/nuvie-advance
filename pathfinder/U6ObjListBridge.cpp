@@ -8942,11 +8942,13 @@ namespace {
 /* [U6 orig] plan 107c: one run of the gathering 0x183B2(2) on a model (the copy draws the random numbers, the live run
  * replays them). The arrays are nuvie's actor values; the movement flags are the vehicle state's. */
 // plan 109 §494 (codex follow-up): a refused 0x1B26F leaves the record where it was; one still contained (0x18) cannot be
-// projected onto nuvie's actor by the apply loops (they place and show it) - not translated, a named stop
+// projected onto nuvie's actor by the apply loops (they place and show it) - not translated, a named stop. §495: nor one
+// left on the parking levels 0xE / 0xF (an actor there is not a map actor in nuvie)
 static bool gather_refused_contained(const U6Gather::State &g, const U6ObjList::Mem *x)
 {
     for(size_t i = 0; i < g.refused.size(); i++)
-        if(g.refused[i] >= 0 && g.refused[i] < U6ObjList::N && (x->flags[g.refused[i]] & 0x18))
+        if(g.refused[i] >= 0 && g.refused[i] < U6ObjList::N
+           && ((x->flags[g.refused[i]] & 0x18) || x->Z(g.refused[i]) >= 0xE))
             return true;
     return false;
 }
@@ -11156,6 +11158,8 @@ try
     GatherOut outs[16];
     uint8_t wt_out[16], mp_out[16];
     uint8_t saved_wt_out = 0;                            // ds:2CC4 of the live run (plan 109i-42 ds2CC4)
+    bool slot0_refused = false;                          // plan 109 §495: slot 0's relocation refused in the live run
+    int fc_out[3] = { dx, dy, dz };                      // the live model's centre after 0x13B62
     for(int pass = 0; pass < 2 && why.empty(); pass++)
     {
         bool live = pass == 1;
@@ -11216,8 +11220,6 @@ try
             why = "teleport: undefined behaviour in the model (0x185BE)";
         else if(gather_refused_contained(gr.g, x))
             why = "teleport: not translated: a refused relocation (0x1B26F -1) left a party member contained";
-        else if(std::find(gr.g.refused.begin(), gr.g.refused.end(), vs.roster[0]) != gr.g.refused.end())
-            why = "teleport: not translated: slot 0's relocation was refused (0x13B62 -> 0x13AE6(0) may keep the destination centre)";
         else if(live && gr.at != draws.size())
             why = "teleport: the live formation drew other random numbers than the trial";
         if(live && why.empty())
@@ -11230,6 +11232,11 @@ try
                 outs[i] = go; wt_out[i] = gr.g.wt[r]; mp_out[i] = gr.g.mpts[r];
             }
             saved_wt_out = gr.g.d2cc4 & 0xFF;
+            // [U6 orig] plan 109 §495: slot 0's 0x1B26F refused (185BE:11 untested) - its record stays; 0x13B62's 0x13AE6(0)
+            // keeps the destination centre when slot 0 was selected (13AE6.c:6), else takes roster[0]'s (old) square: the
+            // model's centre after U6Gather::party_mode
+            slot0_refused = gr.g.n > 0 && std::find(gr.g.refused.begin(), gr.g.refused.end(), gr.g.roster[0]) != gr.g.refused.end();
+            fc_out[0] = gr.g.cx; fc_out[1] = gr.g.cy; fc_out[2] = gr.g.cz;
         }
 
     }
@@ -11289,7 +11296,17 @@ try
            || a->get_obj_n() != (w & 0x3FF) || a->get_frame_n() != (w >> 10) || (m->flags[fa] & 0x18) != 0)
             { stop("teleport: a party member whose record is a map object differs from its record after the apply (not translated)"); return false; }
     }
-    if(dz == 0xFFFF)
+    if(slot0_refused)
+    {
+        // plan 109 §495: the selected record stayed where it was - the view on the model's centre (the destination, or
+        // roster[0]'s square when 0x13AE6(0) selected again), not on the actor
+        mw->u6_centre_override(true, (uint16)fc_out[0], (uint16)fc_out[1]);
+        if(!mw->u6_center_word((uint16)fc_out[0], (uint16)fc_out[1], (uint16)fc_out[2]))
+            { stop("teleport: final word viewport was refused"); return false; }
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST teleport: slot 0's relocation refused (0x1B26F -1) - the view stays on the centre %d,%d,%d\n", fc_out[0], fc_out[1], fc_out[2]);
+    }
+    else if(dz == 0xFFFF)
     {
         // 185BE does not select again when slot 0 was already selected: retain raw global (133,160,FFFF), not (33,60,F).
         mw->u6_centre_override(true, (uint16)dx, (uint16)dy);

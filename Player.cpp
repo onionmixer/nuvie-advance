@@ -1021,6 +1021,15 @@ void Player::move(sint16 new_x, sint16 new_y, uint8 new_level, bool teleport)
     U6StepDamageOff no_step_damage; // [U6 orig] 0x185BE places the roster with ds:06E6 = 0 (plan 109i-16)
     placed = actor->move(new_x, new_y, new_level, ACTOR_FORCE_MOVE);
    }
+   // [U6 orig] plan 109 §495: 0x18668 / 0x185BE do not test the selected record's 0x1B26F (185BE:11) - the roster's
+   // relocation, the formation and the update go on; the selected record stays, and 0x13AE6(0) leaves the centre on the
+   // destination the teleport wrote when slot 0 was selected (13AE6.c:6). Solo mode stays nuvie's (only that actor moves)
+   if(!placed && game_type == NUVIE_GAME_U6 && party->get_member_num(actor) == 0)   // slot 0 (is_leader: the first able one)
+   {
+    map_window->u6_centre_override(true, new_x, new_y);
+    map_window->centerMap(new_x, new_y, new_level);
+    placed = true;
+   }
    if(placed)
    {
     //map_window->centerMapOnActor(actor);
