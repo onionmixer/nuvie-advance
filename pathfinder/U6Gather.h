@@ -52,6 +52,7 @@ struct State
     bool in_force;                  // plan 109i-42 §84: inside 0x184ED..0x1850D's relocation onto the centre (a marker only)
     bool in_walk;                   // plan 109i-42 §116: inside the round's 0x29317 / 0x18528 0x29046 (a marker only)
     bool undefined;
+    std::vector<int> refused;       // plan 109 §494: records whose 0x1B26F returned -1 here (the original does not test it)
     Callbacks *cb;
     State() : m(0), tf1(0), base(0), move_flags(0), mpts(0), dex(0), wt(0), base_obj(0), n(0), cx(0), cy(0), cz(0),
               f17ab(0), f17b2(0), f17b4(0), f17a3(0), f2cc2(0), f2c63(0), f2c66(0), d2a48(0), d2c54(0), d2cc3(0xFF), d2cc4(0),
@@ -120,6 +121,22 @@ inline int cheb(State &s, int a, int x, int y)
     return s16(d1) <= s16(d2) ? d2 : d1;
 }
 
+// [U6 orig] plan 109 §494: 0x183B2 (:40 / :53 / :79) and its walk 0x29046 / 0x291E0 (0x290F6 / 0x292D9) do not test
+// 0x1B26F's result. Its -1 comes before any list / position write (a 0x4C record, the serpent rule, a failed 0x1AB25 -
+// U6ObjList.h relocate; the 0x1B29D inventory-view flag dat033a may already be set: kept): the record stays and the
+// caller goes on. Only this call's own predecessor miss is taken back (codex: no other diagnostic is erased)
+inline void reloc_untested(State &s, int a, int z, int y, int x)
+{
+    U6ObjList::Mem &m = *s.m;
+    const int pf = m.pred_fail;
+    if(m.relocate(a, z, y, x) >= 0)
+        return;
+    if(m.pred_fail == pf || m.pred_fail == pf + 1)
+        { m.pred_fail = pf; s.refused.push_back(a); }
+    else
+        s.undefined = true;
+}
+
 inline void moved(State &s, int a, int d)
 {
     s.move_flags[a] = (s.move_flags[a] & 0xF8) | d;
@@ -142,7 +159,7 @@ inline int step(State &s, int a, int d, int avoid)
     if(!(s.cb->can_move(a, nx, ny) & 0xFFFF)) { s.f17b4 = 0; return 0; }
     s.f17b4 = 0;
     s.cb->door(a, 1);
-    if(m.relocate(a, s.cz, ny, nx) < 0) s.undefined = true;
+    reloc_untested(s, a, s.cz, ny, nx);
     moved(s, a, d);
     s.cb->door(a, 0);
     return 1;
@@ -168,7 +185,7 @@ inline int diag(State &s, int a, int d1, int d2)
     {
         s.f17b4 = 0;
         s.cb->door(a, 1);
-        if(m.relocate(a, s.cz, ny, nx) < 0) s.undefined = true;
+        reloc_untested(s, a, s.cz, ny, nx);
         moved(s, a, d);
         s.cb->door(a, 0);
         return 1;
@@ -234,7 +251,7 @@ inline void gather(State &s, int mode)
                     {
                         if(mode != 0) s.cb->render();
                         m.dat06e6 = 0;
-                        if(m.relocate(si, 0xF, s.cy, s.cx) < 0) s.undefined = true;
+                        reloc_untested(s, si, 0xF, s.cy, s.cx);
                         m.dat06e6 = 1;
                         if(mode == 1) { s.d2a48 = 1; s.cb->render(); }
                     }
@@ -248,7 +265,7 @@ inline void gather(State &s, int mode)
                         else if(s16(cheb(s, si, s.cx, s.cy)) < 2)
                         {
                             s.in_force = true;
-                            if(m.relocate(si, s.cz, s.cy, s.cx) < 0) s.undefined = true;
+                            reloc_untested(s, si, s.cz, s.cy, s.cx);
                             s.in_force = false;
                         }
                         else
@@ -270,7 +287,7 @@ inline void gather(State &s, int mode)
     m.dat06e6 = 0;
     for(int i = 0; i < s.n; i++)
         if(level(s, s.roster[i]) != 0xF)
-            if(m.relocate(s.roster[i], 0xF, s.cy, s.cx) < 0) s.undefined = true;
+            reloc_untested(s, s.roster[i], 0xF, s.cy, s.cx);
     m.dat06e6 = 1;
 }
 
@@ -316,11 +333,14 @@ struct FormEnv : public U6Formation::Env
     {
         U6ObjList::Mem &m = *s->m;
         int a = recs[member];
-        if(m.relocate(a, s->cz, ny & 0xFFFF, nx & 0xFFFF) < 0) s->undefined = true;   // 0x271DD (result not looked at)
+        // 0x271DD (result not looked at): plan 109 §494 - a refused relocation leaves the member where it was (codex)
+        const size_t nref = s->refused.size();
+        reloc_untested(*s, a, s->cz, ny & 0xFFFF, nx & 0xFFFF);
+        const bool refused = s->refused.size() != nref;
         // a wrapped square: the port's search keeps raw ones; a member the relocation's hazard killed is on level 0xF
         // (0x1AFFA - its coordinates masked), as plan 109i-42 §68
         bool dead = (m.astat[a] & 0x10) && m.Z(a) == 0xF;
-        if(!dead && (m.X(a) != (nx & 0xFFFF) || m.Y(a) != (ny & 0xFFFF))) s->undefined = true;
+        if(!dead && !refused && (m.X(a) != (nx & 0xFFFF) || m.Y(a) != (ny & 0xFFFF))) s->undefined = true;
         s->f17a3 = 1;                                    // 0x271E2
         s->cb->face(a, dir);                             // 0x271ED
         return true;

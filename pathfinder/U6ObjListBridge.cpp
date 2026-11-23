@@ -8941,6 +8941,16 @@ static bool u6ol_vehicle_state(U6Vehicle::State &s, U6ObjList::Mem *mem, const s
 namespace {
 /* [U6 orig] plan 107c: one run of the gathering 0x183B2(2) on a model (the copy draws the random numbers, the live run
  * replays them). The arrays are nuvie's actor values; the movement flags are the vehicle state's. */
+// plan 109 §494 (codex follow-up): a refused 0x1B26F leaves the record where it was; one still contained (0x18) cannot be
+// projected onto nuvie's actor by the apply loops (they place and show it) - not translated, a named stop
+static bool gather_refused_contained(const U6Gather::State &g, const U6ObjList::Mem *x)
+{
+    for(size_t i = 0; i < g.refused.size(); i++)
+        if(g.refused[i] >= 0 && g.refused[i] < U6ObjList::N && (x->flags[g.refused[i]] & 0x18))
+            return true;
+    return false;
+}
+
 struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
 {
     U6ObjListBridge::CallOwner owner;
@@ -10339,6 +10349,8 @@ try
             why = "rest: not translated: a door, a rider or an unloaded square in the gathering";
         else if(gr.g.undefined || x->pred_fail || x->ub_events || x->uninit || x->hang)
             why = "rest: undefined behaviour in the model (the gathering)";
+        else if(gather_refused_contained(gr.g, x))
+            why = "rest: not translated: a refused relocation (0x1B26F -1) left a party member contained";
         else if(live && gr.at != draws.size())
             why = "rest: the live gathering drew other random numbers than the trial";
         if(live && why.empty())
@@ -10699,6 +10711,8 @@ try
             why = "step formation: not translated: an unloaded square or a facing outside the model";
         else if(gr.g.undefined || x->pred_fail || x->ub_events || x->uninit || x->hang)
             why = "step formation: undefined behaviour in the model (0x26F03)";
+        else if(gather_refused_contained(gr.g, x))
+            why = "step formation: not translated: a refused relocation (0x1B26F -1) left a party member contained";
         if(!live && !why.empty())
             return -1;                                   // the trial decided against it: nothing was changed
         // plan 109i-42 §131/§132: with a rider, only the members' records and the moving rider's back may change. After a
@@ -10936,8 +10950,19 @@ try
         for(int i = 0; i < n; i++)
         {
             int r = party->get_actor(i)->get_actor_num();
-            if(m->Z(r) != 0xF && m->relocate(r, 0xF, ocy, ocx) < 0)
-                { m->dat06e6 = k06e6; stop("teleport: the roster's parking relocation failed in the model"); return false; }
+            if(m->Z(r) == 0xF)
+                continue;
+            // [U6 orig] plan 109 §494: 0x183B2(0)'s parking loop (183B2.c:79) does not test 0x1B26F - a -1 (before any
+            // write) leaves the record where it is and the loop goes on; only this call's predecessor miss is taken back
+            const int pf = m->pred_fail;
+            if(m->relocate(r, 0xF, ocy, ocx) < 0)
+            {
+                if(m->pred_fail != pf && m->pred_fail != pf + 1)
+                    { m->dat06e6 = k06e6; stop("teleport: the roster's parking relocation failed in the model"); return false; }
+                m->pred_fail = pf;
+                if(getenv("U6_OBJLIST_TRACE"))
+                    fprintf(stderr, "U6OBJLIST teleport: member %d's parking relocation refused (0x1B26F -1) - it stays at %d,%d,%d\n", r, m->X(r), m->Y(r), m->Z(r));
+            }
         }
         m->dat06e6 = k06e6;
     }
@@ -10979,6 +11004,8 @@ try
                 wwhy = "ladder: not translated: a rider, a non-party roster actor, a corpser or an unloaded square in the gathering";
             else if(gr.g.undefined || x->pred_fail || x->ub_events || x->uninit || x->hang)
                 wwhy = "ladder: undefined behaviour in the model (0x183B2(2))";
+            else if(gather_refused_contained(gr.g, x))
+                wwhy = "ladder: not translated: a refused relocation (0x1B26F -1) left a party member contained";
             else if(live && gr.at != wdraws.size())
                 wwhy = "ladder: the live gathering drew other random numbers than the trial";
             if(live && wwhy.empty())
@@ -11153,7 +11180,15 @@ try
         // 0x185C8..0x185E9: every roster record (ds:8E50 now - nuvie's party after a death in the walk; a dead Avatar's
         // record too, from level 0xF) to the destination
         for(int i = 0; i < vs.n; i++)
-            if(x->relocate(vs.roster[i], dz, dy, dx) < 0) gr.g.undefined = true;
+        {
+            // [U6 orig] plan 109 §494 (codex): 0x185BE:11 does not test 0x1B26F either - a refused member stays
+            const int pf = x->pred_fail;
+            if(x->relocate(vs.roster[i], dz, dy, dx) < 0)
+            {
+                if(x->pred_fail == pf || x->pred_fail == pf + 1) { x->pred_fail = pf; gr.g.refused.push_back(vs.roster[i]); }
+                else gr.g.undefined = true;
+            }
+        }
         // plan 109 §468 (codex): a representation-A member's record now on the map is no A record any more - before the
         // formation's callbacks (a hazard query reads f4c_a_info); nuvie's side follows after the update (a_to_b)
         if(live)
@@ -11179,6 +11214,10 @@ try
             why = "teleport: not translated: a corpser, a rider or an unloaded square in the formation";
         else if(gr.g.undefined || x->pred_fail || x->ub_events || x->uninit || x->hang)
             why = "teleport: undefined behaviour in the model (0x185BE)";
+        else if(gather_refused_contained(gr.g, x))
+            why = "teleport: not translated: a refused relocation (0x1B26F -1) left a party member contained";
+        else if(std::find(gr.g.refused.begin(), gr.g.refused.end(), vs.roster[0]) != gr.g.refused.end())
+            why = "teleport: not translated: slot 0's relocation was refused (0x13B62 -> 0x13AE6(0) may keep the destination centre)";
         else if(live && gr.at != draws.size())
             why = "teleport: the live formation drew other random numbers than the trial";
         if(live && why.empty())
