@@ -11209,6 +11209,15 @@ try
         x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr;
 
         x->dat06e6 = 0;
+        if(live && getenv("U6_OBJLIST_TRACE"))   // plan 109 §498 (G2 search): each roster record just before 0x185BE's loop
+            for(int i = 0; i < vs.n; i++)
+            {
+                const int r = vs.roster[i], pf = x->pred_fail;
+                const int pr = (x->flags[r] & 0x18) ? x->parent(r) : x->pred(r);
+                x->pred_fail = pf;
+                fprintf(stderr, "U6OBJLIST 185BE roster %d: record %d level %d flags %02x word %04x reachable %d pred %d\n",
+                        i, r, x->Z(r), x->flags[r], x->objw[r], (int)x->reachable(r), pr);
+            }
         // 0x185C8..0x185E9: every roster record (ds:8E50 now - nuvie's party after a death in the walk; a dead Avatar's
         // record too, from level 0xF) to the destination
         for(int i = 0; i < vs.n; i++)
