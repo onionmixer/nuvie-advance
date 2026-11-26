@@ -2206,6 +2206,9 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
             if(getenv("U6_OBJLIST_TRACE"))
                 fprintf(stderr, "U6OBJLIST window read on a copy: record -1 taken %d times (BDD8 %d), merge_hang %d inv_hang %d, reads through a parent -1 %d, free_end %+d uninit %+d - %s\n",
                         t->m1_taken, m->bdd8, t->merge_hang, t->inv_hang, t->m1_parent_reads, t->free_end - fe, t->uninit - un, det ? "a determined hang" : "not a determined hang");
+            if(getenv("U6_OBJLIST_TRACE"))   // plan 109 §501 (F4e live measurement): the DS cells the last record -1 wrote
+                fprintf(stderr, "U6OBJLIST window read on a copy: record -1 payload astat[255] %02x pos[-1] %02x %02x %02x (ds:6825..6827) objw[-1] %04x (ds:3546) qty[-1] %04x (ds:4EE2)\n",
+                        t->astat[0xFF], t->m1_pos[0], t->m1_pos[1], t->m1_pos[2], t->m1_objw & 0xFFFF, t->m1_qty & 0xFFFF);
             if(det)
                 u6_hang("window", t->merge_hang ? "0x1C098" : "0x1BFE7");
             stop("free L: a window read takes record -1 at the free chain's end and goes on (F4e): not translated on the live model");
