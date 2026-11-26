@@ -3637,6 +3637,11 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
  // [U6 orig] alone - there is no "first mobile member" (plan 109i-42 §129: nuvie's party leader was NULL, a crash,
  // [U6 orig] when every member was held, asleep or paralysed). 0x35D40 reads ds:2C5A, the selected actor's layer;
  // [U6 orig] 0x35C56/0x34919 have no layer check at all - the inflated balloon's 1..4 check below is nuvie's own
+ // [U6 orig] plan 109 §502: the ghost record 0 with the inflated balloon's word (the raise aboard it, §499) used as actor 0 -
+ // 0x35C56 -> 0x34919 not aboard -> 0x2722E(0), as the skiff's ghost (use_boat, §474); before nuvie's own layer check
+ if(obj->obj_n == OBJ_U6_INFLATED_BALLOON && U6ObjListBridge::get()->active() && U6ObjListBridge::get()->ghost0
+    && U6ObjListBridge::get()->use_actor_target == 0 && !obj->is_on_map())
+   return u6_use_ghost_vehicle(obj);
  spot = player->get_actor()->get_location();
  if ((obj->obj_n == OBJ_U6_BALLOON && spot.z != 0 && spot.z != 5)
      || (obj->obj_n != OBJ_U6_BALLOON && spot.z > 0 && spot.z < 5))

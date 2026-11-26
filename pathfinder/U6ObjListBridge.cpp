@@ -9739,8 +9739,9 @@ try
     const int t0 = m->objw[0] & 0x3FF;
     if(game->get_party()->is_in_vehicle() || !ghost0)
         { stop("vehicle: the ghost record 0's Use while aboard or without the ghost"); return false; }
-    if(t0 != 0x19E && t0 != 0x19F)
-        { vehicle_untranslated("using the ghost record 0 that is a ship (0x2722E(0)'s fore search and hulls, plan 107d)"); return false; }
+    // (plan 109 §502: the inflated balloon 0x1A7 too - one tile, no hulls; 0x2722E's only type branch is the ship's fore search)
+    if(t0 != 0x19E && t0 != 0x19F && t0 != 0x1A7)
+        { vehicle_untranslated("using the ghost record 0 that is a ship or no vehicle (0x2722E(0)'s fore search and hulls, plan 107d)"); return false; }
     // [U6 orig] plan 109 §478: record 0's children (the return after a death aboard read the members' record entries back
     // under it, §477) - 0x1AC65(0) spills them onto record 0's square; only children with no nuvie object are translated
     std::vector<int> kids0;
