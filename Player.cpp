@@ -389,6 +389,14 @@ uint8 Player::get_location_level()
  // level stays the party's (the sky ribbon 0x1F4xx and the wind 0x132A6 read 2C5A)
  if(game_type == NUVIE_GAME_U6 && u6_alias && actor->id_n == 0 && U6ObjListBridge::get()->active())
    return (uint8)U6ObjListBridge::get()->model().level;
+ // [U6 orig] plan 109 §496: a teleport parks the selected record on level 0xF (0x183B2) while ds:2C5A is already the
+ // destination's level (0x18693) - the readers (the wind 0x132A6, the sky ribbon, 0x33271) read 2C5A, nuvie's view level
+ if(game_type == NUVIE_GAME_U6 && actor->z == 0xF)
+   {
+    uint16 level;
+    map_window->get_word_level(&level);
+    return (uint8)level;
+   }
  return actor->z;
 }
 
@@ -1016,6 +1024,15 @@ void Player::move(sint16 new_x, sint16 new_y, uint8 new_level, bool teleport)
    // followed); nuvie moves the vehicle actor instead
    if(game_type == NUVIE_GAME_U6 && party->is_in_vehicle())
      U6ObjListBridge::get()->vehicle_untranslated("a teleport while aboard (0x18668 aboard; plan 107d)");
+   // plan 109 §496: without the shadow list (after a stop, until the next load) nuvie's own teleport / leave follows the
+   // original's order; with it the translated 0x18668 (teleport_wrapper) ran, or this is the shadow-on leave's projection
+   // (codex change review: an NPC selected by the control cheat too - 0x185BE moves the roster, 0x13B62 selects slot 0)
+   if(game_type == NUVIE_GAME_U6 && !U6ObjListBridge::get()->active() && !party->is_in_vehicle()
+      && party->get_party_size() > 0)
+     {
+      u6_move_unshadowed(new_x, new_y, new_level, teleport);
+      return;
+     }
    bool placed;
    {
     U6StepDamageOff no_step_damage; // [U6 orig] 0x185BE places the roster with ds:06E6 = 0 (plan 109i-16)
@@ -1054,6 +1071,72 @@ void Player::move(sint16 new_x, sint16 new_y, uint8 new_level, bool teleport)
    }
 }
 
+/* [U6 orig] plan 109 §496: the part of 0x18668 (18668.c) after its 0x183B2 - the callers parked the roster (u6_teleport's
+ * own 0x183B2(0), TimedPartyMove's walk 0x183B2(1)) - and 0x185BE (185BE.c), for nuvie's own world without the shadow
+ * list: the centre = the destination (0x18693..0x1869F), 0x1838C there and the 28A0 = 1 egg pass (0x186A3..0x186B1: the
+ * update with the party parked), 0x18F86 (nuvie draws its view itself), 0x39255 (in the views 0x91 / 0x9E its 0x132A6(1):
+ * levels 1..4 calm), 0x13305(0); then 0x185BE: every member to the destination with ds:06E6 = 0 (185BE:11 - untested,
+ * solo mode too), 0x13B62 (slot 0 selected, the worktypes; 0x13AE6(0)'s 0x1838C when the selection changes), five
+ * 0x26F03(1, roster[0]) and mpts = DEX. A leave (teleport false: 0x274B5 -> 0x185BE(2)) has no 0x18668 part. The original
+ * has no test for a dead Avatar (nuvie's old early return). */
+void Player::u6_move_unshadowed(sint16 new_x, sint16 new_y, uint8 new_level, bool teleport)
+{
+ Game *game = Game::get_game();
+ if(teleport)
+   {
+    uint16 ocx, ocy;
+    map_window->u6_effect_centre(ocx, ocy);
+    u6_park_party(ocx, ocy);                      // (a member the caller did not park: on the old centre, as 0x183B2's)
+    map_window->u6_centre_override(true, new_x, new_y);
+    map_window->centerMap(new_x, new_y, new_level);
+    actor_manager->updateActors(new_x, new_y, new_level);
+    obj_manager->update(new_x, new_y, new_level, true);
+    if(Weather::u6_party_view_shown() && new_level > 0 && new_level < 5)
+      game->get_weather()->u6_set_calm();       // 0x186BC 0x39255 -> 0x132A6(1)
+    // 0x186C4 0x13305(0) - with the party parked (no standing hazard); the original has no failure here, so a nuvie
+    // refusal does not strand the parked party: 0x185BE follows regardless
+    if(!game->get_script()->call_advance_time(0) && getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST unshadowed teleport: 0x13305(0) refused - the roster is placed anyway\n");
+   }
+ sint8 sel0 = u6_selected_slot();
+ {
+  U6StepDamageOff no_step_damage;               // 0x185BE's roster loop with ds:06E6 = 0
+  party->move(new_x, new_y, new_level);
+ }
+ for(int i = 0; i < party->get_party_size(); i++)   // on the map now - a dead member's actor stays hidden (its corpse
+   if(party->get_actor(i)->is_alive())            // is the object; codex change review)
+     party->get_actor(i)->show();
+ party->u6_party_mode();                         // 0x13B62
+ if(sel0 != 0 && party->get_party_size() > 0)
+   {
+    // 0x13AE6(0) selected slot 0 again: the centre = roster[0]'s record, 0x1838C there
+    Actor *a0 = party->get_actor(0);
+    actor_manager->updateActors(a0->get_x(), a0->get_y(), a0->get_z());
+    obj_manager->update(a0->get_x(), a0->get_y(), a0->get_z(), false);
+   }
+ if(party->get_party_size() > 0)
+   party->u6_formation_after_teleport(party->get_actor(0));
+ if(!teleport)
+   {
+    actor_manager->updateActors(new_x, new_y, new_level);   // nuvie's own after a leave (as before)
+    obj_manager->update(new_x, new_y, new_level, false);
+   }
+}
+
+/* [U6 orig] plan 109 §496: 0x183B2's last loop (183B2.c:77-82, ds:06E6 = 0): every member not already on level 0xF to
+ * (x, y, 0xF) - nuvie places the actor there hidden (no step of its own), as the shadow-on teleport parks nuvie's actors */
+void Player::u6_park_party(uint16 x, uint16 y)
+{
+ for(int i = 0; i < party->get_party_size(); i++)
+   {
+    Actor *a = party->get_actor(i);
+    if(!a || a->get_z() == 0xF || !a->is_alive())  // (a dead member: nuvie's death result stands, as the bridge's parking)
+      continue;
+    a->u6_place(x, y, 0xF);
+    a->hide();
+   }
+}
+
 /* [U6 orig] plan 109i-42-1: the teleport 0x18668 in mode 0 (arrest, Help / death, the coordinate cheat): with the shadow
  * list in the original's order (U6ObjListBridge::teleport_wrapper0, step 6 included - plan 109i-42-2a), else nuvie's own
  * teleport. */
@@ -1067,6 +1150,22 @@ void Player::u6_teleport(sint16 new_x, sint16 new_y, uint8 new_level)
    if(generation != bridge->generation() || !bridge->active()) return;
    if(done || bridge->tele_started)
      return; // done, or stopped part way (its applied prefix is not done again by nuvie's own teleport)
+ }
+ // [U6 orig] plan 109 §496: without the shadow list, 0x18668(0)'s 0x183B2(0) first - the riders get off (0x34C80), 0x1838C
+ // on the old centre, the roster parked on (old centre, 0xF); then the red gate 0x54 on the old centre deleted
+ // (0x18677..0x1868B: 0x19C67, 0x1AC65)
+ if(game_type == NUVIE_GAME_U6 && !bridge->active() && !party->is_in_vehicle() && party->get_party_size() > 0)
+ {
+   static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_party_dismount();
+   uint16 ocx, ocy, ocz;
+   map_window->u6_effect_centre(ocx, ocy);
+   map_window->get_word_level(&ocz);
+   actor_manager->updateActors(ocx, ocy, ocz);
+   obj_manager->update(ocx, ocy, ocz, false);
+   u6_park_party(ocx, ocy);
+   Obj *gate = obj_manager->get_obj_of_type_from_location(OBJ_U6_RED_GATE, ocx, ocy, ocz);
+   if(gate)
+     obj_manager->u6_delete_obj_spill(gate);
  }
  move(new_x, new_y, new_level, true);
 }

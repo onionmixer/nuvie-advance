@@ -729,15 +729,18 @@ bool Party::u6_formation_step(bool teleport)
 /* [U6 orig] party_teleport 0x185BE (FUN_17e4_077e): after every member has been moved to the
  * destination, party_formation(1, leader) runs five times, then every member's movement points
  * are set to their dexterity (ds:3316). */
-void Party::u6_formation_after_teleport()
+void Party::u6_formation_after_teleport(Actor *anchor)
 {
-    if(get_leader() < 0)
+    // [U6 orig] plan 109 §496: 0x185BE runs five 0x26F03(1, roster[2C54]) after 0x13B62 (slot 0 selected) - 0x26F03 has no
+    // combat test (its only gate is 2C54 != 8E50, aboard) - and sets every member's mpts = DEX whatever happened. With an
+    // anchor (nuvie's own teleport without the shadow list) that is followed; without one nuvie's older rule stands
+    if(!anchor && get_leader() < 0)
         return;
     defer_removing_dead_members = true;
-    if(!is_in_combat_mode())
+    if(anchor || !is_in_combat_mode())
         for(int i = 0; i < 5; i++)
         {
-            pathfinder->u6_follow(true, false);
+            pathfinder->u6_follow(true, false, true, anchor);
             if(pathfinder->u6_follow_refused)
                 break; // plan 109i-34: a refused corpser escape hit ends the formation passes
         }
@@ -1375,6 +1378,11 @@ void Party::walk(MapCoord *walkto, MapCoord *teleport, uint32 step_delay)
     // 0x18668 takes the roster out of record 0, leaving the vehicle record on the map - recorded, not followed
     if(in_vehicle)
         U6ObjListBridge::get()->vehicle_untranslated("walking to an entrance / Gate Travel while aboard (0x18668 aboard; plan 107d)");
+    // [U6 orig] plan 109 §496 (codex change review): without the shadow list the walk parks its walkers on level 0xF
+    // (TimedPartyMove::hide_actor) - 0x183B2's first loop gets the riders off first (0x34C80), or a rider's back stays behind
+    if(game->get_game_type() == NUVIE_GAME_U6 && !in_vehicle && !U6ObjListBridge::get()->active()
+       && !static_cast<U6UseCode *>(game->get_usecode())->u6_party_dismount())
+        return;
     TimedPartyMove *walk;
     if(step_delay)
         walk = new TimedPartyMove(walkto, teleport, step_delay);
@@ -1396,6 +1404,10 @@ void Party::walk(Obj *moongate, MapCoord *teleport, uint32 step_delay)
     MapCoord walkto(moongate->x, moongate->y, moongate->z);
     if(in_vehicle)
         U6ObjListBridge::get()->vehicle_untranslated("entering a moongate while aboard (the original's 0x275BD does nothing aboard; plan 107d)");
+    // [U6 orig] plan 109 §496: 0x18668(1)'s 0x183B2(1) - the riders get off before the walk (see the other walk)
+    if(game->get_game_type() == NUVIE_GAME_U6 && !in_vehicle && !U6ObjListBridge::get()->active()
+       && !static_cast<U6UseCode *>(game->get_usecode())->u6_party_dismount())
+        return;
     TimedPartyMove *walk;
     if(step_delay)
         walk = new TimedPartyMove(&walkto, teleport, moongate, step_delay);

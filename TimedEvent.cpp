@@ -452,6 +452,13 @@ void TimedPartyMove::hide_actor(Actor *person)
             delay = 1; set_time(); // effect will be longer than original delay
         }
         person->hide();
+        // [U6 orig] plan 109 §496: without the shadow list the member that reached the centre goes to (centre, 0xF) as
+        // 0x183B2's walk does (183B2.c:40); the destination is 0x185BE's, after the update there (Player::move)
+        if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !U6ObjListBridge::get()->active())
+        {
+            person->u6_place(dest->x, dest->y, 0xF);
+            return;
+        }
         U6StepDamageOff no_step_damage; // [U6 orig] 0x184A5-0x184BD: the vanishing relocation with ds:06E6 = 0 (plan 109i-16)
         person->move(target->x,target->y,target->z);
     }
