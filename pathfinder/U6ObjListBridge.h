@@ -544,7 +544,8 @@ public:
     // (no shadow, or stopped - nothing changed), 0: count lowered, 1: deleted
     enum { CONSUME_LOCKPICK, CONSUME_FOOD, CONSUME_GEM, CONSUME_DEL };
     int consume(Obj *o, int rule);
-    int slime_strip(Actor *a);   // plan 109 §509: 0x233B4's 0x19D00 / 0x1AC65 loop over a temporary slime's records - 1, -1
+    int slime_strip(Actor *a);
+    int slime_first(int x, int y, int z, int *rec, bool first);   // plan 109 §510: 0x233B4's 0x19C1A at a square - 1 (rec, -1 none), -1 stopped   // plan 109 §509: 0x233B4's 0x19D00 / 0x1AC65 loop over a temporary slime's records - 1, -1
     // [U6 orig] plan 110b: the torch Use 0x32661 (U6Torch.h): the model first, nuvie's handling inside the transaction,
     // then torch_use_end(the lit torch object, or NULL) binds the split-off record and compares
     int torch_use(Obj *o, int viewed_slot, bool shown, bool arm, bool arm2);
@@ -939,6 +940,7 @@ private:
     bool door_apply(int a, int flag);
     void door_flush();
     struct GatherOut { int a, objw, mf, st; };
+    bool veh_rec0_set = false; uint8 veh_rec0_mf = 0; int veh_rec0_leader = -1; // plan 109 §510: record 0 after 0x2722E
     std::vector<GatherOut> veh_gather;                   // plan 107c: the gathering's results for the party members
     void vehicle_aboard_check();
     void vehicle_sync_status();

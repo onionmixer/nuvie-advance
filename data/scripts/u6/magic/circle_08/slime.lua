@@ -8,7 +8,16 @@ magic_casting_fade_effect(caster)
 
 for x = loc.x - 5,loc.x + 5 do
 	for y = loc.y - 5,loc.y + 5 do
-		local actor = map_get_actor(x, y, z)
+		-- [U6 orig] plan 109 §510: 233B4.c:16-17 - the square's first record (0x19C1A), an actor only when it is below 0x100
+		-- [U6 orig] (an object first hides the actor); without the shadow list (or after a stop) nuvie's map_get_actor
+		local actor = nil
+		local ok, r = false, -1
+		if u6_shadow_active() then ok, r = u6_slime_first(x, y, z, x == loc.x - 5 and y == loc.y - 5) end
+		if ok then
+			if r >= 0 and r < 0x100 then actor = Actor.get(r) end
+		else
+			actor = map_get_actor(x, y, z)
+		end
 
 		if actor ~= nil then
 			local actor_type = actor_tbl[actor.obj_n]

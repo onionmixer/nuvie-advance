@@ -257,6 +257,7 @@ static int nscript_u6_slime_frames(lua_State *L);
 static int nscript_u6_slime_stop(lua_State *L);
 static int nscript_u6_sync_words(lua_State *L);
 static int nscript_u6_slime_strip(lua_State *L);
+static int nscript_u6_slime_first(lua_State *L);
 static int nscript_u6_f4c_slime(lua_State *L);
 static int nscript_u6_f4c_actor_free_n(lua_State *L);
 static int nscript_u6_next_free_actor_none(lua_State *L);
@@ -842,6 +843,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_sync_words");
    lua_pushcfunction(L, nscript_u6_slime_strip);
    lua_setglobal(L, "u6_slime_strip");
+   lua_pushcfunction(L, nscript_u6_slime_first);
+   lua_setglobal(L, "u6_slime_first");
    lua_pushcfunction(L, nscript_u6_f4c_a_rec);
    lua_setglobal(L, "u6_f4c_a_rec");
    lua_pushcfunction(L, nscript_u6_f4c_a_children);
@@ -3720,6 +3723,17 @@ static int nscript_u6_sync_words(lua_State *L)
 	U6ObjListBridge *br = U6ObjListBridge::get();
 	if(br->active() && !br->in_seq_update()) br->sync_payload();
 	return 0;
+}
+
+// plan 109 §510: u6_slime_first(x, y, z, first) - ok (false: stopped / inactive), the square's first record (-1 none)
+static int nscript_u6_slime_first(lua_State *L)
+{
+	int r = -1;
+	int ok = U6ObjListBridge::get()->slime_first(luaL_checkinteger(L, 1), luaL_checkinteger(L, 2), luaL_checkinteger(L, 3), &r,
+		lua_toboolean(L, 4) != 0);
+	lua_pushboolean(L, ok == 1);
+	lua_pushinteger(L, r);
+	return 2;
 }
 
 // plan 109 §509: u6_slime_strip(actor) - the Slime spell's deletion of a converted record's things (U6ObjListBridge::slime_strip)

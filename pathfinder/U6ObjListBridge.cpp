@@ -9557,6 +9557,7 @@ bool U6ObjListBridge::vehicle_board(Obj *vehicle)
 try
 {
     CallOwner owner(this);
+    veh_rec0_set = false;                                // (plan 109 §510, codex: nothing left from an earlier boarding)
     veh_obj = NULL; veh_destroyed.clear(); veh_reused = NULL;
     if(!shadow)
         return false;
@@ -9696,6 +9697,8 @@ try
         GatherOut go = { a, m->objw[a], s.move_flags[a], m->astat[a] };
         veh_gather.push_back(go);
     }
+    // plan 109 §510: record 0's movement flags after 0x2C14F(0, roster[0]) (the model keeps none - nuvie's actor carries them)
+    veh_rec0_set = true; veh_rec0_mf = s.move_flags[0]; veh_rec0_leader = s.roster[0];
     veh_obj = veh_reused ? veh_reused : vehicle;
     // the deletion is bound now: an update inside the transaction (Player::set_actor) must not find it pending
     bind_events();
@@ -9847,6 +9850,7 @@ try
         GatherOut go = { a, m->objw[a], s.move_flags[a], m->astat[a] };
         veh_gather.push_back(go);
     }
+    veh_rec0_set = false;                                // (plan 109 §510: record 0 deleted - no vehicle actor to give its bytes)
     ghost0 = false;                                      // (record 0 is the deleted vehicle now - Player::set_actor's ghost stop)
     bind_events();
     if(!shadow) return false;
@@ -9923,6 +9927,26 @@ void U6ObjListBridge::vehicle_aboard_check()
         { stop("vehicle: nuvie destroyed a bound object the model kept"); return; }
     if(m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z() || (m->flags[0] & 0x18) != 0)
         { snprintf(b, sizeof(b), "vehicle: record 0 (word %x at %d,%d,%d) is not nuvie's vehicle actor (word %x at %d,%d,%d)", m->objw[0], m->X(0), m->Y(0), m->Z(0), u6_objw_actor(v), v->get_x(), v->get_y(), v->get_z()); stop(b); return; }
+    if(veh_rec0_set)
+    {
+        // [U6 orig] plan 109 §510: 0x2722E:52-58 - 0x2C14F(0, roster[0]) copies the leader's object flags (A0AB), status (9FAB),
+        // [U6 orig] movement flags (4D4C), schedule index (9491) and target (342F) too, then A0AB &= 0xDD and status & 0x9F |
+        // [U6 orig] 0xC0: the model's record 0 (U6Vehicle.h) - nuvie's vehicle actor took the stats only. Its 0x80 stays nuvie's
+        // [U6 orig] (record 0's party bit is read through the model where it matters, e.g. the target status above)
+        veh_rec0_set = false;
+        Actor *l = veh_rec0_leader > 0 && veh_rec0_leader < 0x100 ? game->get_actor_manager()->get_actor((uint8)veh_rec0_leader) : NULL;
+        v->u6_set_obj_flags_byte((uint8)((m->flags[0] & ~0x18) | (v->u6_obj_flags_byte() & 0x18)));
+        v->u6_set_status_byte((uint8)((m->astat[0] & ~0x80) | (v->u6_status_byte() & 0x80)));
+        v->set_movement_flags(veh_rec0_mf);
+        if(l)
+        {
+            sched_store.index[0] = sched_store.index[veh_rec0_leader];
+            v->set_combat_target(l->get_combat_target());
+        }
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST vehicle record 0 from %d: flags %02x status %02x movement %02x\n", veh_rec0_leader,
+                    v->u6_obj_flags_byte(), v->u6_status_byte(), v->get_movement_flags());
+    }
     Party *party = game->get_party();
     for(int i = 0; i < party->get_party_size(); i++)
     {
@@ -10088,6 +10112,8 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
             GatherOut go = { a, x->objw[a], vs.move_flags[a], x->astat[a] };
             veh_gather.push_back(go);
         }
+        // plan 109 §510 (codex): the sequence's 0x2722E made record 0 again by 0x2C14F(0, roster[0])
+        veh_rec0_set = true; veh_rec0_mf = vs.move_flags[0]; veh_rec0_leader = vs.roster[0];
     }
     return true;
 }
@@ -10096,6 +10122,7 @@ bool U6ObjListBridge::vehicle_switch(Obj *target, bool prelude, Obj **boarded)
 try
 {
     veh_obj = NULL; veh_destroyed.clear(); veh_new = -1;
+    veh_rec0_set = false;                                // (plan 109 §510, codex)
     veh_reused = NULL; veh_left_blk = -1; veh_left_k = -1; veh_left_reused = NULL; veh_left_free = false;   // plan 109 S4b(c)
     if(!shadow)
         return false;
@@ -12366,6 +12393,37 @@ int U6ObjListBridge::consume(Obj *k, int rule)
     bind_events();                                       // the thing's 'D'
     destroyed_bound.erase(k);
     verify();
+    return 1;
+}
+
+/* [U6 orig] plan 109 §510: the Slime spell 0x233B4 (233B4.c:16-17) looks at a square's first record only - 0x19C1A
+ * map_objects_first_at(z, y, x) on the live model, once (it resets the global iterator; the spell reads nothing more of
+ * it) - and takes it when it is below 0x100: an object first hides any actor behind it. The record must be nuvie's actor
+ * at that square (not a contained record, not a dead proxy); anything else is a named stop. 1 (rec: the record, -1
+ * none), -1 inactive / stopped. */
+int U6ObjListBridge::slime_first(int x, int y, int z, int *rec, bool first)
+{
+    *rec = -1;
+    if(!shadow) return -1;
+    if(cmd_on || !txns.empty()) { stop("slime: inside another operation"); return -1; }
+    door_flush();
+    sync_payload();                                      // (every square: a converted actor's word can change a later query)
+    if(first) verify();                                  // (codex: once per cast)
+    if(!shadow) return -1;
+    if(m->level != z || !square_loaded(x, y, z) || !m->tf2tab || !m->bttab)
+        { stop("slime: layer differs / the square is not loaded"); return -1; }
+    const int u0 = m->uninit, p0 = m->pred_fail, e0 = m->ub_events, h0 = m->hang;
+    int r = m->first_at(z, y, x, m->tf2tab, m->bttab);
+    if(m->uninit != u0 || m->pred_fail != p0 || m->ub_events != e0 || m->hang != h0)
+        { stop("slime: undefined behaviour in the square query (0x19C1A)"); return -1; }
+    if(r >= 0 && r < 0x100)
+    {
+        Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+        if(!a || f4c_contained.count(r) || (m->flags[r] & 0x18) != 0 || a->get_obj_n() == 0 || u6ol_dead_proxy(*m, r, a)
+           || a->get_x() != m->X(r) || a->get_y() != m->Y(r) || a->get_z() != m->Z(r))
+            { stop("slime: the square's first record is not nuvie's actor there"); return -1; }
+    }
+    *rec = r;
     return 1;
 }
 
