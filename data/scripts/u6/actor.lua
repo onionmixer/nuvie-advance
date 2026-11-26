@@ -1114,7 +1114,10 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 				if defender.hp ~= 0 then
 					if d_split then
 						if math.floor(d_status / 0x20) % 4 == 0 then player_subtract_karma(5) end
-					elseif defender.in_party == true then player_subtract_karma(5) end --allowing your party to die is bad karma.
+					-- [U6 orig] plan 109 §507: 0x2C2E5:141-144 - any dying actor whose status alignment bits are 00 (nuvie's
+					-- [U6 orig] neutral, Actor.h:431) costs karma 5 (0x11FB8, 0 at the floor), party or not, whoever killed it; the
+					-- [U6 orig] ship (0x19C) takes its own branch before it (no karma)
+					elseif defender_obj_n ~= 412 and defender.align == ALIGNMENT_NEUTRAL then player_subtract_karma(5) end
 					defender.hp = 0
 --					defender.alive = false -- This doesn't work. The variable is get only
 					if alignment_is_evil(defender.align) then
