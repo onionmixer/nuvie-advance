@@ -253,6 +253,8 @@ static int nscript_u6_f4c_a_child_vanish(lua_State *L);
 static int nscript_u6_f4c_a_slime_pos(lua_State *L);
 static int nscript_u6_f4c_a_slime_can(lua_State *L);
 static int nscript_u6_f4c_a_slime_copy(lua_State *L);
+static int nscript_u6_slime_frames(lua_State *L);
+static int nscript_u6_slime_stop(lua_State *L);
 static int nscript_u6_f4c_slime(lua_State *L);
 static int nscript_u6_f4c_actor_free_n(lua_State *L);
 static int nscript_u6_next_free_actor_none(lua_State *L);
@@ -830,6 +832,10 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_f4c_a");
    lua_pushcfunction(L, nscript_u6_f4c_a_stop);
    lua_setglobal(L, "u6_f4c_a_stop");
+   lua_pushcfunction(L, nscript_u6_slime_frames);
+   lua_setglobal(L, "u6_slime_frames");
+   lua_pushcfunction(L, nscript_u6_slime_stop);
+   lua_setglobal(L, "u6_slime_stop");
    lua_pushcfunction(L, nscript_u6_f4c_a_rec);
    lua_setglobal(L, "u6_f4c_a_rec");
    lua_pushcfunction(L, nscript_u6_f4c_a_children);
@@ -3678,6 +3684,37 @@ static int nscript_u6_f4c_a_slime_can(lua_State *L)
 	lua_pushinteger(L, U6ObjListBridge::get()->f4c_a_slime_can(a, (int)luaL_checkinteger(L, 2), (int)luaL_checkinteger(L, 3)));
 	return 1;
 }
+/* [U6 orig] plan 109 §508: 0x1A081 - with the shadow list on the model's records (the level ds:2C5A) and projected onto
+ * nuvie's actors, else on nuvie's actors (U6Actor::u6_slime_frames) */
+static int nscript_u6_slime_frames(lua_State *L)
+{
+	U6ObjListBridge *br = U6ObjListBridge::get();
+	if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) return 0;
+	if(br->active())
+	{
+		// (codex: a slime nuvie made by a word the model did not get - the Slime spell's base_obj_n - would be left out of the
+		//  model's frames: not translated, a named stop rather than a silent difference)
+		ActorManager *am = Game::get_game()->get_actor_manager();
+		for(int i = 0xE0; i < 0x100; i++)
+		{
+			Actor *a = am->get_actor((uint8)i);
+			if(a && a->get_obj_n() == 0x177 && a->is_alive() && (br->model().objw[i] & 0x3FF) != 0x177)
+				{ br->stop("slime frames: a slime the model's record does not carry (its word changed outside the model: not translated)"); return 0; }
+		}
+		br->slime_frames();
+	}
+	else U6Actor::u6_slime_frames();
+	return 0;
+}
+
+// plan 109 §508: a slime split the bridge cannot translate - a named stop
+static int nscript_u6_slime_stop(lua_State *L)
+{
+	U6ObjListBridge *br = U6ObjListBridge::get();
+	if(br->active()) br->stop(std::string("slime split: ") + luaL_checkstring(L, 1) + " (not translated)");
+	return 0;
+}
+
 static int nscript_u6_f4c_a_slime_copy(lua_State *L)
 {
 	uint16 *n1 = (uint16 *)luaL_checkudata(L, 1, "nuvie.Actor");

@@ -8472,8 +8472,10 @@ void U6ObjListBridge::object_damage_end()
 // write it; 0x363E9's 1 for a slime is put back)
 bool U6ObjListBridge::f4c_a_slime_pos(Actor *a, int &x, int &y, int &head, int &head_level)
 {
-    if(!shadow || !a || !f4c_contained.count(a->get_actor_num())) return false;
+    // (plan 109 §508: a map record too - the map slime's split; its record's square is the actor's)
+    if(!shadow || !a) return false;
     const int r = a->get_actor_num();
+    if(!f4c_contained.count(r) && (r < 0 || r >= 0x100 || (m->flags[r] & 0x18) != 0)) return false;
     x = m->X(r); y = m->Y(r); head = m->actor_free;
     Actor *h = head >= 0 && head < 0x100 ? Game::get_game()->get_actor_manager()->get_actor((uint8)head) : NULL;
     head_level = h ? h->get_level() : -1;
@@ -8535,10 +8537,18 @@ bool U6ObjListBridge::f4c_a_slime_copy(Actor *n, Actor *r, int head_level)
     sched_store.index[a] = sched_store.index[b];
     n->set_combat_target(r->get_combat_target());
     n->set_movement_flags(r->get_movement_flags());
+    // plan 109 §508 (codex): nuvie's copy of ds:A0AB (charm / curse / invisible ...) - 0x2C14F copies record b's byte: for a
+    // representation-A source that is the contained object's (m->flags[b], its location bits aside), not the hidden member's
+    if((m->flags[b] & 0x18) != 0) n->u6_set_obj_flags_byte((uint8)(m->flags[b] & ~0x18));
+    else n->u6_set_obj_flags_byte(r->u6_obj_flags_byte());
     if(head_level >= 0) n->set_level((uint8)head_level);
     slime_frames();
-    n->hide();
-    f4c_slime.insert(a);
+    // (plan 109 §508: a map slime's split - its flags carry no contained bit - stays shown; a contained record's split is hidden)
+    if((m->flags[a] & 0x18) != 0)
+    {
+        n->hide();
+        f4c_slime.insert(a);
+    }
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST slime split: record %d -> new slime %d at %d,%d,%d flags %02x status %02x word %04x level %d\n",
                 b, a, m->X(a), m->Y(a), m->Z(a), m->flags[a], m->astat[a], m->objw[a], n->get_level());

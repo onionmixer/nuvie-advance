@@ -1196,22 +1196,13 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 					-- [U6 orig] its raw square (0x3B8F9(2,0) - 1), 0x25D7F(y, x, r), 0x1AA00 + 0x2C14F(new, r), 0x1A081
 					local sx, sy, head, head_level = u6_f4c_a_slime_pos(defender)
 					if sx == nil then u6_f4c_a_stop("a hit on a slime-typed record: no position"); return 0, false end
-					for i = 1, 8 do
-						local nx = math.random(0, 2) + sx - 1
-						local ny = math.random(0, 2) + sy - 1
-						local can = u6_f4c_a_slime_can(defender, nx, ny)
-						if can == nil or can < 0 then return 0, false end
-						if can == 1 then
-							-- [U6 orig] plan 109 §448: 0x1AA00 returns -1 when the free count ds:E6E2 is 0 - the loop breaks, no split
-							if u6_f4c_actor_free_n() == 0 and u6_next_free_actor_none() then break end
-							local new = Actor.new(0x177, nx, ny, player_get_location().z)
-							if new == nil or not u6_f4c_a_slime_copy(new, defender, head_level) then
-								u6_f4c_a_stop("a hit on a slime-typed record: the split's actor was not made as the original's"); return 0, false
-							end
-							print("Slime divides!\n")
-							break
-						end
-					end
+					if slime_split_orig(defender, sx, sy, head_level, true) == false then return 0, false end
+				elseif defender_obj_n == 375 and u6_shadow_active() then --slime
+					-- [U6 orig] plan 109 §508: the map slime's split in the original's order on the model (as the A record's)
+					-- (codex: 0x1AA00 / 0x2C14F leave the reused slot's level - the free head's - untouched)
+					local sx, sy, head, head_level = u6_f4c_a_slime_pos(defender)
+					if sx == nil then u6_slime_stop("the hit slime's record is not on the map"); return 0, false end
+					if slime_split_orig(defender, sx, sy, head_level, false) == false then return 0, false end
 				elseif defender_obj_n == 375 then --slime
 					slime_divide(defender)
 				end
@@ -1387,6 +1378,34 @@ function actor_dead(actor)
 	end
 end
 
+-- [U6 orig] plan 109 §445 / §508: 0x2C2E5:103-122 - 8 tries around the record's raw square sx, sy: x then y from
+-- [U6 orig] 0x3B8F9(2, 0) - 1 (-1..+1; nuvie's math.random has the range, not the DOS generator's sequence), 0x25D7F(y, x, r)
+-- [U6 orig] on the model; when it answers 1: 0x1AA00 (-1 at once when the actor free count ds:E6E2 is 0: no split), 0x2C14F
+-- [U6 orig] (the slime's word not copied) and 0x1A081 (u6_f4c_a_slime_copy), "Slime divides!", done. False: stopped
+function slime_split_orig(defender, sx, sy, head_level, is_a)
+	local z = player_get_location().z
+	local wrap = (z == 0) and 1024 or 256
+	for i = 1, 8 do
+		local nx = (math.random(0, 2) + sx - 1) % wrap
+		local ny = (math.random(0, 2) + sy - 1) % wrap
+		local can = u6_f4c_a_slime_can(defender, nx, ny)
+		if can == nil or can < 0 then return false end
+		if can == 1 then
+			if u6_f4c_actor_free_n() == 0 then return true end      -- (codex: count 0 -> 0x1AA00 returns -1 at once)
+			local new = nil
+			if not u6_next_free_actor_none() then new = Actor.new(0x177, nx, ny, z) end
+			if new == nil or not u6_f4c_a_slime_copy(new, defender, head_level) then
+				if is_a then u6_f4c_a_stop("a hit on a slime-typed record: the split's actor was not made as the original's")
+				else u6_slime_stop("the new slime was not made as the original's (nuvie's actor slots / the model's record)") end
+				return false
+			end
+			print("Slime divides!\n")
+			return true
+		end
+	end
+	return true
+end
+
 function slime_divide(slime)
 
 	local random = math.random
@@ -1394,8 +1413,8 @@ function slime_divide(slime)
 	local i
 	for i=1,8 do
 
-		local new_x = random(1, 2) + from_x - 1
-		local new_y = random(1, 2) + from_y - 1
+		local new_x = random(0, 2) + from_x - 1   -- [U6 orig] plan 109 §508: 0x3B8F9(2, 0) - 1 (-1..+1; without the shadow list)
+		local new_y = random(0, 2) + from_y - 1
 
 		if map_can_put(new_x, new_y, from_z) then
 			Actor.clone(slime, new_x, new_y, from_z)
@@ -1426,25 +1445,9 @@ function bitor(x, y)
 end 
 --]]
 function slime_update_frames()
-
-	local i, j
-	local pow = math.pow
-	
-	for i=1,0xff do
-		local actor = Actor.get(i)
-		if actor.obj_n == 0x177 and actor.alive then --slime
-			local new_frame_n = 0;
-			local idx = 0
-			for j = 1,8,2 do
-				local tmp_actor = map_get_actor(actor.x + movement_offset_x_tbl[j], actor.y + movement_offset_y_tbl[j], actor.z)
-				if tmp_actor ~= nil and tmp_actor.obj_n == 0x177 and tmp_actor.alive then
-					new_frame_n = new_frame_n + pow(2,idx)	
-				end
-				idx = idx + 1
-			end
-			actor.frame_n = new_frame_n
-		end
-	end
+	-- [U6 orig] plan 109 §508: 0x1A081 - the slots E0..FF only, their four neighbours among them on the level ds:2C5A (the
+	-- [U6 orig] model's with the shadow list, else nuvie's actors); nuvie's old rule (1..FF, map_get_actor) differed
+	u6_slime_frames()
 end
 
 function combat_range_check_target(actor_attacking)
