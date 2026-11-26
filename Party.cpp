@@ -1368,11 +1368,25 @@ bool Party::move(uint16 dx, uint16 dy, uint8 dz)
 }
 
 
+/* [U6 orig] plan 109 §497: 0x183B2's 0x1838C on the old centre after its dismount (183B2.c:19), without the shadow list -
+ * before nuvie's timed walk (with the shadow the bridge's gathering runs it) */
+void Party::u6_walk_old_centre()
+{
+    if(game->get_game_type() != NUVIE_GAME_U6 || in_vehicle || U6ObjListBridge::get()->active())
+        return;
+    uint16 cx, cy, cz;
+    MapWindow *mw = game->get_map_window();
+    mw->u6_effect_centre(cx, cy);
+    mw->get_word_level(&cz);
+    game->get_actor_manager()->updateActors(cx, cy, cz);
+    game->get_obj_manager()->update(cx, cy, (uint8)cz, false);
+}
+
 /* Automatically walk (timed) to a destination, and then teleport to new
  * location (optional). Used to enter/exit dungeons.
  * (step_delay 0 = default speed)
  */
-void Party::walk(MapCoord *walkto, MapCoord *teleport, uint32 step_delay)
+void Party::walk(MapCoord *walkto, MapCoord *teleport, uint32 step_delay, bool u6_level_change)
 {
     // [U6 orig] plan 107d: aboard, the original has no stepped entrance (0x275D4 returns) and Gate Travel 0x1887A ->
     // 0x18668 takes the roster out of record 0, leaving the vehicle record on the map - recorded, not followed
@@ -1383,11 +1397,13 @@ void Party::walk(MapCoord *walkto, MapCoord *teleport, uint32 step_delay)
     if(game->get_game_type() == NUVIE_GAME_U6 && !in_vehicle && !U6ObjListBridge::get()->active()
        && !static_cast<U6UseCode *>(game->get_usecode())->u6_party_dismount())
         return;
+    u6_walk_old_centre();
     TimedPartyMove *walk;
     if(step_delay)
         walk = new TimedPartyMove(walkto, teleport, step_delay);
     else
         walk = new TimedPartyMove(walkto, teleport);
+    walk->u6_level_change = u6_level_change;
 
     walk->acquire_walk_pause(); // other actors and user input remain paused until this walk releases them
     // view will snap back to player after everyone has moved
@@ -1408,6 +1424,7 @@ void Party::walk(Obj *moongate, MapCoord *teleport, uint32 step_delay)
     if(game->get_game_type() == NUVIE_GAME_U6 && !in_vehicle && !U6ObjListBridge::get()->active()
        && !static_cast<U6UseCode *>(game->get_usecode())->u6_party_dismount())
         return;
+    u6_walk_old_centre();
     TimedPartyMove *walk;
     if(step_delay)
         walk = new TimedPartyMove(&walkto, teleport, moongate, step_delay);

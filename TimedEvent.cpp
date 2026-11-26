@@ -235,6 +235,8 @@ TimedPartyMove::TimedPartyMove(uint32 step_delay)
     falling_in = false;
     u6_post_user_pause = false;
     u6_initial_walk_pause = false;
+    u6_level_change = false;
+    u6_orig_done = false;
 }
 
 TimedPartyMove::~TimedPartyMove()
@@ -286,6 +288,8 @@ void TimedPartyMove::init(MapCoord *d, MapCoord *t, Obj *use_obj)
     falling_in = false;
     u6_post_user_pause = false;
     u6_initial_walk_pause = false;
+    u6_level_change = false;
+    u6_orig_done = false;
 
     dest = new MapCoord(*d);
     if(t)
@@ -483,7 +487,37 @@ void TimedPartyMove::change_location()
             delete_obj(moongate);
         }
 
-        if(is_moongate)
+        if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !U6ObjListBridge::get()->active())
+        {
+            // [U6 orig] plan 109 §496-497 (codex): a walker the timed walk did not get to the centre (its time ran out) is
+            // parked by 0x183B2's last loop too; then 0x18668(1) (a moongate, Gate Travel) or 0x186DE (a ladder / cave:
+            // si the level step, the strip only when refresh); 0x185BE shows the living members and forms them (no fall-in)
+            for(uint32 m = 0; m < party->get_party_size(); m++)
+            {
+                Actor *a = party->get_actor(m);
+                if(a->get_z() != 0xF && a->is_alive())
+                    { a->hide(); a->u6_place(dest->x, dest->y, 0xF); }
+            }
+            Player *player = Game::get_game()->get_player();
+            if(!u6_level_change)
+            {
+                // [U6 orig] 0x18668 (18668.c:10): a red gate 0x54 on the centre is deleted (0x19C67 / 0x1AC65) - Gate Travel
+                // too (a red moongate walk deleted its own gate above)
+                ObjManager *om = Game::get_game()->get_obj_manager();
+                Obj *rg = om->get_obj_of_type_from_location(OBJ_U6_RED_GATE, dest->x, dest->y, dest->z);
+                if(rg)
+                    om->u6_delete_obj_spill(rg);
+                player->move(target->x, target->y, target->z, true);
+            }
+            else
+            {
+                const int si = (int)target->z - (int)dest->z, nz = target->z;
+                const bool refresh = nz == 0 || nz == 5 || (nz == 1 && si == 1) || (nz == 4 && si == -1);
+                player->u6_level_change_unshadowed(target->x, target->y, target->z, refresh);
+            }
+            u6_orig_done = true;
+        }
+        else if(is_moongate)
             Game::get_game()->get_player()->move(target->x, target->y, target->z, true);
         else
         {
@@ -494,7 +528,8 @@ void TimedPartyMove::change_location()
                 map_window->u6_centre_override(true, target->x, target->y);
             party->move(target->x, target->y, target->z);
         }
-        party->show(); // unhide everyone
+        if(!u6_orig_done)
+            party->show(); // unhide everyone
 
         Game::get_game()->get_view_manager()->update(); // we do this to update party view sun moon display if visible.
 
@@ -518,6 +553,8 @@ void TimedPartyMove::change_location()
  * Returns true if party needs to move more to get into formation. */
 bool TimedPartyMove::fall_in()
 {
+    if(u6_orig_done)
+        return false;   // plan 109 §496-497: 0x185BE's five formations were the original's
     bool not_in_position = false; // assume false until someone checks true
     if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
         party->u6_formation_step(true); // original algorithm in teleport mode: closes in on all targets

@@ -1033,8 +1033,9 @@ bool U6UseCode::use_ladder(Obj *obj, UseCodeEvent ev)
  if(!party->dismount_from_horses()) return true;
 
  MapCoord ladder(obj->x, obj->y, obj->z), destination(x, y, z);
- party->walk(&ladder, &destination, 100);
- if(z != 0 && z != 5)
+ party->walk(&ladder, &destination, 100, true);
+ // [U6 orig] plan 109 §497: without the shadow list 0x186DE's 0x39255 (Player::u6_level_change_unshadowed) decides the wind
+ if(z != 0 && z != 5 && U6ObjListBridge::get()->active())
      game->get_weather()->set_wind_dir(NUVIE_DIR_NONE);
  return true;
 }
@@ -4558,7 +4559,12 @@ bool U6UseCode::enter_dungeon(Obj *obj, UseCodeEvent ev)
     // [U6 orig] plan 109i-41a: the walk's 0x27849 -> 0x186DE writes the centre = the entrance's square before its
     // gathering 0x183B2 dismounts the riders
     if((ev == USE_EVENT_PASS || ev == USE_EVENT_USE) && items.actor_ref == player->get_actor() && !party->get_autowalk())
+    {
+        // [U6 orig] plan 109 §497 (codex): 0x186DE:8 resets the party mode in combat (0x2B1AC) before the centre (as the ladder)
+        if(party->is_in_combat_mode())
+            party->u6_party_mode_reset();
         game->get_map_window()->u6_centre_override(true, obj->x, obj->y);
+    }
     if(!party->dismount_from_horses()) return true;
 
     // don't activate if autowalking from linking exit
@@ -4591,8 +4597,9 @@ bool U6UseCode::enter_dungeon(Obj *obj, UseCodeEvent ev)
 //            party->walk(&entrance, &exit, 100);
 //        else
 //            party->walk(&entrance, &exit);
-        party->walk(&entrance, &exit, 100);
-        game->get_weather()->set_wind_dir(NUVIE_DIR_NONE);
+        party->walk(&entrance, &exit, 100, true);   // [U6 orig] 0x275BD -> 0x186DE (plan 109 §497)
+        if(U6ObjListBridge::get()->active())         // (without the shadow list 0x186DE's 0x39255 decides it)
+            game->get_weather()->set_wind_dir(NUVIE_DIR_NONE);
         return(true);
     }
     else if((ev == USE_EVENT_PASS || ev == USE_EVENT_USE) && party->get_autowalk()) // party can use now

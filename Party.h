@@ -221,8 +221,9 @@ protected:
  Obj *get_food(); // used while resting
 
  // Automatic-walking. These methods should be replaced with ActorActions.
- void walk(MapCoord *walkto, MapCoord *teleport, uint32 step_delay = 0);
+ void walk(MapCoord *walkto, MapCoord *teleport, uint32 step_delay = 0, bool u6_level_change = false); // plan 109 §497: 0x186DE (else 0x18668(1))
  void walk(MapCoord *walkto, uint32 step_delay = 0) { walk(walkto, NULL, step_delay); }
+ void u6_walk_old_centre();   // plan 109 §497: 0x183B2's 0x1838C on the old centre (no shadow list)
  void walk(Obj *moongate, MapCoord *teleport, uint32 step_delay = 0);
  bool enter_vehicle(Obj *ship_obj, uint32 step_delay = 0);
  void exit_vehicle(uint16 x, uint16 y, uint16 z);

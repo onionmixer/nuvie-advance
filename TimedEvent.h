@@ -115,6 +115,10 @@ protected:
     bool falling_in;
     bool u6_post_user_pause; // only the user pause reacquired after stop_walking
     bool u6_initial_walk_pause; // Party entry owns its initial world/user request
+public:
+    bool u6_level_change;       // plan 109 §497: a ladder / cave walk is 0x186DE (else a gate / Gate Travel: 0x18668(1))
+protected:
+    bool u6_orig_done;          // plan 109 §496-497: without the shadow list the original's 0x185BE placed and formed the party
 
 public:
     TimedPartyMove(MapCoord *d, MapCoord *t, uint32 step_delay = 500);

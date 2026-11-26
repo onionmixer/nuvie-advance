@@ -153,9 +153,11 @@ class Player
  void move(sint16 new_x, sint16 new_y, uint8 new_level, bool teleport);
  private:
  void u6_move_unshadowed(sint16 new_x, sint16 new_y, uint8 new_level, bool teleport); // plan 109 §496
+ void u6_roster_to(uint16 x, uint16 y, uint8 z);   // plan 109 §497: 0x185BE (the part §496 / §497 share)
  public:
  void u6_teleport(sint16 new_x, sint16 new_y, uint8 new_level); // [U6 orig] 0x18668 in mode 0 (plan 109i-42-1)
  void u6_park_party(uint16 x, uint16 y);  // [U6 orig] plan 109 §496: 0x183B2's parking - every member to (x, y, 0xF), hidden
+ void u6_level_change_unshadowed(uint16 x, uint16 y, uint8 z, bool refresh); // [U6 orig] plan 109 §497: 0x186DE after its 0x183B2(2)
  void moveLeft();
  void moveRight();
  void moveUp();

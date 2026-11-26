@@ -1098,6 +1098,19 @@ void Player::u6_move_unshadowed(sint16 new_x, sint16 new_y, uint8 new_level, boo
     if(!game->get_script()->call_advance_time(0) && getenv("U6_OBJLIST_TRACE"))
       fprintf(stderr, "U6OBJLIST unshadowed teleport: 0x13305(0) refused - the roster is placed anyway\n");
    }
+ u6_roster_to(new_x, new_y, new_level);
+ if(!teleport)
+   {
+    actor_manager->updateActors(new_x, new_y, new_level);   // nuvie's own after a leave (as before)
+    obj_manager->update(new_x, new_y, new_level, false);
+   }
+}
+
+/* [U6 orig] plan 109 §497: 0x185BE (185BE.c) for nuvie's world without the shadow list: every member to the destination
+ * with ds:06E6 = 0 (untested), 0x13B62 (slot 0, the worktypes; 0x13AE6(0)'s 0x1838C when the selection changes), five
+ * 0x26F03(1, roster[0]) and mpts = DEX */
+void Player::u6_roster_to(uint16 new_x, uint16 new_y, uint8 new_level)
+{
  sint8 sel0 = u6_selected_slot();
  {
   U6StepDamageOff no_step_damage;               // 0x185BE's roster loop with ds:06E6 = 0
@@ -1116,11 +1129,31 @@ void Player::u6_move_unshadowed(sint16 new_x, sint16 new_y, uint8 new_level, boo
    }
  if(party->get_party_size() > 0)
    party->u6_formation_after_teleport(party->get_actor(0));
- if(!teleport)
+}
+
+/* [U6 orig] plan 109 §497: the level change 0x186DE (186DE.c) after its 0x183B2(2) (the ladder / cave code and the timed
+ * walk did the combat reset, the centre on the entrance, the dismount, the old centre's 0x1838C, the walk and the
+ * parking): the converted destination is the centre, 0x1838C there (no red gate, no 28A0 egg pass), 0x18F86 (nuvie
+ * draws itself), with the strip (refresh) 0x39255 (its 0x132A6(1): levels 1..4 calm in the views 0x91 / 0x9E) and
+ * 0x13305(0), then 0x185BE(2). (0x36E2:09A8's music is nuvie's own) */
+void Player::u6_level_change_unshadowed(uint16 x, uint16 y, uint8 z, bool refresh)
+{
+ Game *game = Game::get_game();
+ uint16 ocx, ocy;
+ map_window->u6_effect_centre(ocx, ocy);
+ u6_park_party(ocx, ocy);                         // (any member the walk did not park)
+ map_window->u6_centre_override(true, x, y);
+ map_window->centerMap(x, y, z);
+ actor_manager->updateActors(x, y, z);
+ obj_manager->update(x, y, z, false);
+ if(refresh)
    {
-    actor_manager->updateActors(new_x, new_y, new_level);   // nuvie's own after a leave (as before)
-    obj_manager->update(new_x, new_y, new_level, false);
+    if(Weather::u6_party_view_shown() && z > 0 && z < 5)
+      game->get_weather()->u6_set_calm();
+    if(!game->get_script()->call_advance_time(0) && getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST unshadowed level change: 0x13305(0) refused - the roster is placed anyway\n");
    }
+ u6_roster_to(x, y, z);
 }
 
 /* [U6 orig] plan 109 §496: 0x183B2's last loop (183B2.c:77-82, ds:06E6 = 0): every member not already on level 0xF to
