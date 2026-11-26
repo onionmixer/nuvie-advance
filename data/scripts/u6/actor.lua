@@ -1417,7 +1417,7 @@ function slime_divide(slime)
 		local new_y = random(0, 2) + from_y - 1
 
 		if map_can_put(new_x, new_y, from_z) then
-			Actor.clone(slime, new_x, new_y, from_z)
+			if Actor.clone(slime, new_x, new_y, from_z) == nil then return end   -- (plan 109 §509: no slime made, no message)
 			slime_update_frames()
 			print("Slime divides!\n")
 			return

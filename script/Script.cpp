@@ -255,6 +255,8 @@ static int nscript_u6_f4c_a_slime_can(lua_State *L);
 static int nscript_u6_f4c_a_slime_copy(lua_State *L);
 static int nscript_u6_slime_frames(lua_State *L);
 static int nscript_u6_slime_stop(lua_State *L);
+static int nscript_u6_sync_words(lua_State *L);
+static int nscript_u6_slime_strip(lua_State *L);
 static int nscript_u6_f4c_slime(lua_State *L);
 static int nscript_u6_f4c_actor_free_n(lua_State *L);
 static int nscript_u6_next_free_actor_none(lua_State *L);
@@ -836,6 +838,10 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_slime_frames");
    lua_pushcfunction(L, nscript_u6_slime_stop);
    lua_setglobal(L, "u6_slime_stop");
+   lua_pushcfunction(L, nscript_u6_sync_words);
+   lua_setglobal(L, "u6_sync_words");
+   lua_pushcfunction(L, nscript_u6_slime_strip);
+   lua_setglobal(L, "u6_slime_strip");
    lua_pushcfunction(L, nscript_u6_f4c_a_rec);
    lua_setglobal(L, "u6_f4c_a_rec");
    lua_pushcfunction(L, nscript_u6_f4c_a_children);
@@ -3705,6 +3711,23 @@ static int nscript_u6_slime_frames(lua_State *L)
 	}
 	else U6Actor::u6_slime_frames();
 	return 0;
+}
+
+// plan 109 §509: nuvie's actor / object words into the model (U6ObjListBridge::sync_payload) - not inside a vehicle
+// sequence's update, where the model is ahead of nuvie (as ObjManager::u6_update)
+static int nscript_u6_sync_words(lua_State *L)
+{
+	U6ObjListBridge *br = U6ObjListBridge::get();
+	if(br->active() && !br->in_seq_update()) br->sync_payload();
+	return 0;
+}
+
+// plan 109 §509: u6_slime_strip(actor) - the Slime spell's deletion of a converted record's things (U6ObjListBridge::slime_strip)
+static int nscript_u6_slime_strip(lua_State *L)
+{
+	Actor *a = nscript_get_actor_from_args(L);
+	lua_pushinteger(L, a ? U6ObjListBridge::get()->slime_strip(a) : -1);
+	return 1;
 }
 
 // plan 109 §508: a slime split the bridge cannot translate - a named stop

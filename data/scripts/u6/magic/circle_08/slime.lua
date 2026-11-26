@@ -19,17 +19,29 @@ for x = loc.x - 5,loc.x + 5 do
 					-- [U6 orig] Slime 0x233B4: every qualifying actor in the 11x11 box (EVIL alignment bits == 0x20,
 					-- [U6 orig] resist roll 0x2AF72 failed, type not immune) is turned into a slime (0x177) in one pass
 					-- [U6 orig] and the screen is redrawn once afterwards - there is no per-actor fade.
+					-- [U6 orig] plan 109 §509: 233B4.c:22 writes the record's word 0x177 (frame 0) and nothing else - nuvie's
+					-- [U6 orig] type change re-inits the actor (moves = DEX): the movement points are put back
+					local mp = actor.mpts
 					actor.base_obj_n = 0x177 --convert actor into slime
-					if actor.temp == true then
+					actor.mpts = mp
+					-- [U6 orig] plan 109 §509: 233B4.c:22 - a record above 0xDF loses every record under it (0x19D00 / 0x1AC65)
+					-- (codex: without the shadow list nuvie's temp flag - saves of the old numbering keep temporary actors at 203..223;
+					--  a stopped translation falls back to nuvie's removal)
+					local stripped = false
+					if u6_shadow_active() and actor.actor_num > 0xDF then stripped = u6_slime_strip(actor) >= 0 end
+					if not stripped and not u6_shadow_active() and actor.temp == true then
 						--remove inventory
 						local obj
 						for obj in actor_inventory(actor) do
 							Actor.inv_remove_obj(actor, obj)
-						end  
+						end
 					end
 				end
 			end
 		end
 	end
 end
-slime_update_frames()
+-- [U6 orig] plan 109 §509: no 0x1A081 after Slime - 0x233B4 and the spell routine's tail 0x259D6 (0x18F86, 0x12C6C) do not
+-- [U6 orig] call it; the converted slimes keep frame 0 until a later 0x1A081. With the shadow list the model takes the new
+-- [U6 orig] words (the bridge's payload sync, outside a vehicle sequence's update)
+if u6_shadow_active() then u6_sync_words() end

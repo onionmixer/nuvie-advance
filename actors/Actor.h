@@ -395,7 +395,8 @@ class Actor
  void set_exp(uint16 val) { exp = clamp_max(val, 9999); }
  void set_magic(uint8 val) { magic = val; }
  void set_alignment(uint8 a) { alignment = a; }
- void set_old_alignment(uint8 a) { if(a > 0 && a < 5) { movement_flags |= (a - 1) << 5; } }
+ // [U6 orig] plan 109 §509: 0x21D63 replaces the saved bits (4D4C = 4D4C & 0x9F | 9FAB & 0x60) - nuvie only ORed them in
+ void set_old_alignment(uint8 a) { if(a > 0 && a < 5) { movement_flags = (movement_flags & ~ACTOR_MOVEMENT_FLAGS_OLD_ALIGNMENT_MASK) | ((a - 1) << 5); } }
  uint8 get_light_level();
  void add_light(uint8 val);
  void subtract_light(uint8 val);

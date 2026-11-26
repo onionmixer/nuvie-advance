@@ -12369,6 +12369,86 @@ int U6ObjListBridge::consume(Obj *k, int rule)
     return 1;
 }
 
+/* [U6 orig] plan 109 §509: the Slime spell 0x233B4 (233B4.c:22-26) on a converted record r > 0xDF: while 0x19D00(r) >= 0,
+ * 0x1AC65(that child) - each deletion spills the child's own records to r (its parent), the next turn deletes them: every
+ * record under r goes. On a copy first, then the live model; nuvie deletes the actor's inventory (contents with it) inside a
+ * command transaction. 0x1AC65's 0x1AC7D-0x1AC9A (033A for a shown inventory) and 0x1A081 (word 0x177 only) do not apply
+ * to an actor's things beyond the model's own del. 1 done (0 records too), -1 inactive / stopped. */
+int U6ObjListBridge::slime_strip(Actor *a)
+{
+    if(!shadow || !a)
+        return -1;
+    if(cmd_on || !txns.empty())
+        { stop("slime: inside another operation"); return -1; }
+    const int r = a->get_actor_num();
+    if(r <= 0xDF || r >= 0x100 || f4c_contained.count(r))
+        { stop("slime: the converted actor is not a map record above 0xDF"); return -1; }
+    door_flush();   // (codex) txn_begin must not bring a pending door's 0x27D71 in between the model's deletion and nuvie's
+    sync_payload(); verify();
+    if(!shadow) return -1;
+    std::vector<int> recs;                               // every record under r, the model's order
+    std::vector<int> st(1, r);
+    while(!st.empty())
+    {
+        int p = st.back(); st.pop_back();
+        for(int c = m->first_child(p); c >= 0; c = m->next_child(p, c))
+            { recs.push_back(c); st.push_back(c); }
+        if(recs.size() > (size_t)U6ObjList::N)
+            { stop("slime: the records under the actor do not end"); return -1; }
+    }
+    std::set<Obj *> mine;                                // nuvie: the inventory with everything inside
+    std::vector<Obj *> top;
+    U6LList *inv = a->get_inventory_list();
+    std::vector<Obj *> q;
+    for(U6Link *l = inv ? inv->start() : NULL; l; l = l->next) { top.push_back((Obj *)l->data); q.push_back((Obj *)l->data); }
+    while(!q.empty())
+    {
+        Obj *o = q.back(); q.pop_back();
+        if(!mine.insert(o).second) continue;
+        if(o->container)
+            for(U6Link *l = o->container->start(); l; l = l->next) q.push_back((Obj *)l->data);
+    }
+    std::set<Obj *> bound;
+    for(size_t i = 0; i < recs.size(); i++)
+    {
+        Obj *o = rec_obj[recs[i]];
+        if(!o || obj_record(o) != recs[i] || destroyed_bound.count(o))
+            { stop("slime: a record under the actor has no object"); return -1; }
+        bound.insert(o);
+    }
+    if(bound != mine)
+        { stop("slime: nuvie's inventory differs from the records under the actor"); return -1; }
+    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
+    const char *why = NULL;
+    size_t n = 0;
+    for(int c = t->first_child(r); c >= 0 && !why; c = t->first_child(r))
+        if(!t->del(c) || ++n > recs.size()) why = "slime: deleting the actor's records does not end in the model";
+    if(!why && (t->pred_fail || t->ub_events || t->uninit || t->hang))
+        why = "slime: undefined behaviour deleting the actor's records in the model";
+    for(size_t i = 0; i < recs.size() && !why; i++)
+        if(t->objw[recs[i]] != 0) why = "slime: a record under the actor is left in the model";
+    delete t;
+    if(why)
+        { stop(why); return -1; }
+    for(int c = m->first_child(r); c >= 0; c = m->first_child(r))
+        m->del(c);
+    ObjManager *om = Game::get_game()->get_obj_manager();
+    txn_begin(U6OL_COMMAND);
+    for(size_t i = 0; i < top.size(); i++)
+    {
+        om->unlink_from_engine(top[i], false);   // (codex: 0x1AC65 runs no unready use code - a ring's / cloak's effect stays)
+        delete_obj(top[i]);
+    }
+    txn_end();
+    bind_events();
+    for(std::set<Obj *>::iterator it = mine.begin(); it != mine.end(); it++)
+        destroyed_bound.erase(*it);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST slime: actor %d's %d records deleted\n", r, (int)recs.size());
+    verify();
+    return shadow ? 1 : -1;
+}
+
 // ---- plan 110b: the torch Use 0x32661 ----------------------------------------------------------------------------
 
 /* [U6 orig] plan 110b: 0x32661 (U6Torch.h) on a copy, then on the live model; nuvie's handling follows inside a command
