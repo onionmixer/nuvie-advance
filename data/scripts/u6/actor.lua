@@ -2302,7 +2302,16 @@ function actor_update_all()
    
    -- [U6 orig] plan 109i-42 §218: 0x2AE4E-0x2AE94 - aboard (ds:2C54 == ds:8E50) the candidate becomes 0, which is
    -- roster[n] or not in the roster at all: the selection is never changed
-   if selected_actor ~= nil and not u6_is_aboard() then --swap player to next party member with 'command' combat worktype. (S15b-2a: the alias too)
+   -- [U6 orig] plan 109 §499 (codex): 0x2AE6E..0x2AE94 select the WT-2 record only when it is in the roster (0x13AE6(i));
+   -- one that is not (the ghost record 0 the party left, an NPC) leaves the selection as it is
+   local in_roster = false   -- (codex: the roster slots - .in_party is the status bit 0x80, which the ghost record 0 keeps)
+   if selected_actor ~= nil then
+      for i = 0, party_get_size() - 1 do
+         local m = party_get_member(i)
+         if m ~= nil and m.actor_num == selected_actor.actor_num then in_roster = true; break end
+      end
+   end
+   if selected_actor ~= nil and not u6_is_aboard() and (in_roster or selected_actor == Actor.get_player_actor()) then --swap player to next party member with 'command' combat worktype. (S15b-2a: the alias too)
     local old_player = Actor.get_player_actor()
 	player_set_actor(selected_actor)
 	old_player.wt = WT_PLAYER --reset worktype to player as it gets changed to follow in Player::set_actor() :-(

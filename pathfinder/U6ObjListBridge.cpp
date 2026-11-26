@@ -525,7 +525,9 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
         objlist->seek(0x1BFB); const int sel = objlist->read1();
         objlist->seek(sp);
         const int t0 = m->objw[0] & 0x3FF;
-        ghost0 = sel != cnt && (t0 == 0x19E || t0 == 0x19F || t0 == 0x19C) && (m->flags[0] & 0x18) == 0;   // (§470: a ship too)
+        // (§470: a ship too; §499: any word but the start record at 0,0,0, the left vehicle's gold 0x58 on 0xE and word 0)
+        ghost0 = sel != cnt && t0 != 0 && t0 != 0x58 && (m->flags[0] & 0x18) == 0 && m->Z(0) <= 5
+                 && !(m->X(0) == 0 && m->Y(0) == 0 && m->Z(0) == 0);
         if(ghost0 && getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST load: record 0 is the vehicle the party left (word %04x at %d,%d,%d) - kept\n", m->objw[0], m->X(0), m->Y(0), m->Z(0));
     }
