@@ -2195,7 +2195,12 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         t->move_flags = NULL;
         if(t->m1_taken)
         {
-            const bool det = (t->merge_hang || t->inv_hang) && t->m1_taken == 1 && !t->m1_parent_reads && t->free_end == fe && t->uninit == un
+            // plan 109 §500 (codex): record -1 taken several times decides a hang in 0x1C098's merge as once does - the read
+            // loop writes no next link, so every take in one block reads the same ds:BDD8, and the blocks between write it where
+            // the model writes bdd8 (1C098.c); record -1's payload cells (A0AA, 6825..6827, 3546, 4EE2) feed no merge comparison.
+            // 0x1BFE7's hang only with one take: its owner walk would read next[-1] through a parent -1 the model leaves out
+            const bool det = ((t->merge_hang && t->m1_taken >= 1) || (t->inv_hang && t->m1_taken == 1))
+                             && !t->m1_parent_reads && t->free_end == fe && t->uninit == un
                              && t->reader_unknown == ru && t->reader_outside == ro && t->reader_cycle == rc && t->reader_oob == rb
                              && t->pred_fail == pf && t->hang == hg && t->ub_events == ub && t->writer_hang == wh && t->writer_undecided == wu;
             if(getenv("U6_OBJLIST_TRACE"))
