@@ -816,11 +816,10 @@ bool Party::u6_raise_selection()
 	Actor *v = actor_manager->get_actor(0);
 	const bool ship = v && v->get_obj_n() == OBJ_U6_SHIP;
 	// [U6 orig] plan 109 §499: 0x1890C / 0x13B62 / 0x13AE6 / 0x18668(0) read no word of record 0 (1890C.c) - a free-L chain's
-	// record 0 with a creature word (the sheep fixture) is raised as a skiff is: it stays on the map as the ghost. A record
-	// 0 with body objects (the cow, two tiles) is not translated (its body's ghost)
-	if(num_in_party < 1 || !v || v->get_obj_n() == 0
-	   || (!ship && v->get_surrounding_obj_list() && !v->get_surrounding_obj_list()->empty()))
-		{ bridge->vehicle_untranslated("the raise aboard a record 0 with body objects, or without a roster (0x1890C aboard, plan 107d)"); return false; }
+	// record 0 with a creature word (the sheep fixture) is raised as a skiff is: it stays on the map as the ghost. §503: its
+	// body too (the cow's rear is a record of its own, which nothing here touches; the ghost keeps it)
+	if(num_in_party < 1 || !v || v->get_obj_n() == 0)
+		{ bridge->vehicle_untranslated("the raise aboard a record 0 without a word, or without a roster (0x1890C aboard, plan 107d)"); return false; }
 	const int r0 = member[0].actor->get_actor_num();
 	const bool leader_inside = (bridge->model().flags[r0] & 0x18) != 0;
 	if(ship)
