@@ -6474,6 +6474,8 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         // squares come back after the hit instead
         if(m->astat[a] & 0x10)
             continue;                                    // dead (§68): nuvie's death result stands
+        if((m->flags[a] & 0x18) && f4c_contained.count(a))
+            continue;                                    // plan 109 §496 G1: a contained A record - its actor stays hidden
         if(proj)
         {
             Saved sv = { ac, ac->get_x(), ac->get_y(), ac->get_z(), ac->is_visible(), a, actor_lifetime(a) };
@@ -8943,13 +8945,21 @@ namespace {
  * replays them). The arrays are nuvie's actor values; the movement flags are the vehicle state's. */
 // plan 109 §494 (codex follow-up): a refused 0x1B26F leaves the record where it was; one still contained (0x18) cannot be
 // projected onto nuvie's actor by the apply loops (they place and show it) - not translated, a named stop. §495: nor one
-// left on the parking levels 0xE / 0xF (an actor there is not a map actor in nuvie)
-static bool gather_refused_contained(const U6Gather::State &g, const U6ObjList::Mem *x)
+// left on the parking levels 0xE / 0xF (an actor there is not a map actor in nuvie). §496 G1: a representation-A member
+// (F4c-1: its record a contained object, nuvie's actor hidden) refused while still contained - 0x1B26F's 0x4C refusal
+// (U6ObjList.h relocate) - stays A: the apply loops leave its actor hidden where it is (f4c_contained)
+static bool gather_refused_contained(const U6Gather::State &g, const U6ObjList::Mem *x, const std::map<int, Obj *> &fa)
 {
     for(size_t i = 0; i < g.refused.size(); i++)
-        if(g.refused[i] >= 0 && g.refused[i] < U6ObjList::N
-           && ((x->flags[g.refused[i]] & 0x18) || x->Z(g.refused[i]) >= 0xE))
+    {
+        const int r = g.refused[i];
+        if(r < 0 || r >= U6ObjList::N)
+            continue;
+        if((x->flags[r] & 0x18) && !fa.count(r))
             return true;
+        if(!(x->flags[r] & 0x18) && x->Z(r) >= 0xE)
+            return true;
+    }
     return false;
 }
 
@@ -10351,7 +10361,7 @@ try
             why = "rest: not translated: a door, a rider or an unloaded square in the gathering";
         else if(gr.g.undefined || x->pred_fail || x->ub_events || x->uninit || x->hang)
             why = "rest: undefined behaviour in the model (the gathering)";
-        else if(gather_refused_contained(gr.g, x))
+        else if(gather_refused_contained(gr.g, x, f4c_contained))
             why = "rest: not translated: a refused relocation (0x1B26F -1) left a party member contained";
         else if(live && gr.at != draws.size())
             why = "rest: the live gathering drew other random numbers than the trial";
@@ -10382,6 +10392,12 @@ try
         if(go.st & 0x10)
             continue;                                    // a dead Avatar (roster[0] stays): nuvie's death result stands
         Actor *a = am->get_actor((uint8)go.a);
+        if((m->flags[go.a] & 0x18) && f4c_contained.count(go.a))
+        {   // plan 109 §496 G1: a refused A member's record is still a contained object - its actor stays hidden there;
+            // the worktype / mpts tables are the roster's (0x13B62, DEX)
+            a->u6_set_status_byte(go.st); a->set_movement_flags(go.mf);
+            a->u6_set_worktype_byte(wt_out[i]); a->set_moves_left(mp_out[i]); continue;
+        }
         a->u6_place(m->X(go.a), m->Y(go.a), m->Z(go.a));
         a->u6_set_status_byte(go.st);
         U6Actor *u = static_cast<U6Actor *>(a);
@@ -10667,6 +10683,11 @@ try
         Actor *ac = am->get_actor((uint8)a);
         if(!ac->is_alive())
             continue;
+        // plan 109 §496 G1: a representation-A member whose record word is the amulet 0x4C (its 0x1B26F is refused
+        // unconditionally, U6ObjList.h relocate) takes part as the original's: 0x26F03 reads its record, the relocation is
+        // refused (U6Gather reloc_untested). Another A word could relocate there - no A -> B here (codex): not admitted
+        if((m->flags[a] & 0x18) != 0 && f4c_contained.count(a) && (m->objw[a] & 0x3FF) == 0x4C)
+            continue;
         if(m->objw[a] == 0 || (m->flags[a] & 0x18) != 0 || m->X(a) != ac->get_x() || m->Y(a) != ac->get_y() || m->Z(a) != ac->get_z())
             return -1;
     }
@@ -10713,7 +10734,7 @@ try
             why = "step formation: not translated: an unloaded square or a facing outside the model";
         else if(gr.g.undefined || x->pred_fail || x->ub_events || x->uninit || x->hang)
             why = "step formation: undefined behaviour in the model (0x26F03)";
-        else if(gather_refused_contained(gr.g, x))
+        else if(gather_refused_contained(gr.g, x, f4c_contained))
             why = "step formation: not translated: a refused relocation (0x1B26F -1) left a party member contained";
         if(!live && !why.empty())
             return -1;                                   // the trial decided against it: nothing was changed
@@ -10800,6 +10821,8 @@ try
         a->set_moves_left((sint8)(o.mp & 0xFF));
         if((o.st & 0x10) || !a->is_alive())
             continue;                                    // dead: nuvie's death result stands
+        if((m->flags[o.a] & 0x18) && f4c_contained.count(o.a))
+            { a->set_movement_flags(o.mf); a->u6_set_status_byte(o.st); continue; }   // plan 109 §496 G1: a contained A record - hidden
         a->u6_place((uint16)o.x, (uint16)o.y, (uint8)o.z);
         U6Actor *u = static_cast<U6Actor *>(a);
         u->u6_set_type_keep_frame(o.objw & 0x3FF);
@@ -11006,7 +11029,7 @@ try
                 wwhy = "ladder: not translated: a rider, a non-party roster actor, a corpser or an unloaded square in the gathering";
             else if(gr.g.undefined || x->pred_fail || x->ub_events || x->uninit || x->hang)
                 wwhy = "ladder: undefined behaviour in the model (0x183B2(2))";
-            else if(gather_refused_contained(gr.g, x))
+            else if(gather_refused_contained(gr.g, x, f4c_contained))
                 wwhy = "ladder: not translated: a refused relocation (0x1B26F -1) left a party member contained";
             else if(live && gr.at != wdraws.size())
                 wwhy = "ladder: the live gathering drew other random numbers than the trial";
@@ -11038,6 +11061,8 @@ try
         std::map<int, HzHome>::iterator h = hz_home.find(r);   // plan 109i-42 §61: where it stood before a gathering hazard
         if(h != hz_home.end() && h->second.epoch == model_generation && h->second.lifetime == actor_lifetime(r))
             { p.x = h->second.x; p.y = h->second.y; p.z = h->second.z; p.vis = h->second.vis; }
+        if((m->flags[r] & 0x18) && f4c_contained.count(r))
+            { a->hide(); continue; }                     // plan 109 §496 G1: its parking was refused - still contained, A
         parked.push_back(p);
         a->u6_place(m->X(r), m->Y(r), m->Z(r));   // the model's coordinates (0x1B26F masks them for a level != 0)
         a->hide();
@@ -11049,8 +11074,11 @@ try
         Actor *a = am->get_actor((uint8)walked[i].a);
         a->u6_set_status_byte(walked[i].st);
         U6Actor *u = static_cast<U6Actor *>(a);
-        u->u6_set_type_keep_frame(walked[i].objw & 0x3FF);
-        u->u6_take_frame((walked[i].objw >> 10) & 0x3F);
+        if(!((m->flags[walked[i].a] & 0x18) && f4c_contained.count(walked[i].a)))   // plan 109 §496 G1: an A record's word is its object's
+        {
+            u->u6_set_type_keep_frame(walked[i].objw & 0x3FF);
+            u->u6_take_frame((walked[i].objw >> 10) & 0x3F);
+        }
         a->set_movement_flags(walked[i].mf);
     }
     bind_events();
@@ -11218,7 +11246,7 @@ try
             why = "teleport: not translated: a corpser, a rider or an unloaded square in the formation";
         else if(gr.g.undefined || x->pred_fail || x->ub_events || x->uninit || x->hang)
             why = "teleport: undefined behaviour in the model (0x185BE)";
-        else if(gather_refused_contained(gr.g, x))
+        else if(gather_refused_contained(gr.g, x, f4c_contained))
             why = "teleport: not translated: a refused relocation (0x1B26F -1) left a party member contained";
         else if(live && gr.at != draws.size())
             why = "teleport: the live formation drew other random numbers than the trial";
@@ -11267,6 +11295,15 @@ try
     {
         const GatherOut &go = outs[i];
         Actor *a = am->get_actor((uint8)go.a);
+        if((m->flags[go.a] & 0x18) && f4c_contained.count(go.a))
+        {   // plan 109 §496 G1: 0x185BE's 0x1B26F refused a representation-A record (0x4C) - still a contained object: no
+            // square, no word of its own, its actor stays hidden; the roster's tables (status, movement flags, worktype, mpts)
+            a->u6_set_status_byte(go.st); a->set_movement_flags(go.mf);
+            a->u6_set_worktype_byte(wt_out[i]); a->set_moves_left(mp_out[i]);
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST teleport: member %d's contained record refused (0x1B26F -1) - it stays representation A\n", go.a);
+            continue;
+        }
         a->u6_place(m->X(go.a), m->Y(go.a), m->Z(go.a));
         if(go.st & 0x10)
             continue;                                    // a dead Avatar: on the model's square, otherwise nuvie's death result
