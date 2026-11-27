@@ -55,6 +55,7 @@
 #include "UseCode.h"
 #include "NuvieBmpFile.h"
 #include "MDSkyStripWidget.h"
+#include "DollWidget.h"
 
 ViewManager::ViewManager(Configuration *cfg)
 {
@@ -757,6 +758,10 @@ SDL_Surface *ViewManager::loadGenericDollImage(bool orig) {
  * reprint events, not per frame. */
 void ViewManager::u6_status_number(bool command)
 {
+ // [U6 orig] plan 109 §513: these reprints are the original's panel redraws (0x1E272 / 0x1DF45 / 0x13A67 -> 0x2F969), which
+ // redraw the doll 0x1DB44 - the slots the cursor left drawn as grid cells are plain again (DollWidget trace)
+ if(game_type == NUVIE_GAME_U6 && inventory_view && inventory_view->get_doll_widget())
+   inventory_view->get_doll_widget()->u6_trace_clear();
  if(game_type != NUVIE_GAME_U6 || current_view == NULL)
    return;
  if(current_view == (View *)party_view)

@@ -72,6 +72,7 @@
 #include "SpellView.h"
 
 #include "FpsCounter.h"
+#include "DollWidget.h"
 
 using std::string;
 
@@ -6383,7 +6384,21 @@ void Event::moveCursorToMapWindow(bool ToggleCursor) {
  * B6B3 = E709, B6AF / B6B1 = the centre ds:2C56 / 2C58 when E709 < 0x100, else B6AF = 0; otherwise B6B3 = -1 and
  * 0x1E55E - a doll slot (the original slot by screen position): B6B3 = E6E4[slot] (0 / 1 -> -1), B6AF = slot; else -1.
  * nuvie's inventory view with its cursor shown stands for 0492 2 / 04C0 0x92; the caller checks the moment. */
+/* [U6 orig] 0x16125(0): the cursor erased - the cell's values into the pick (B6B3 / B6AF / B6B1 / B6DF). Plan 109 §513:
+ * 16125.c:62-82 redraws a doll slot holding a record (ds:049A 0..2, 0x15747 0x9B: all eight slots, ds:054B / ds:0559) with
+ * the grid's 0x15371 - its quantity stays drawn until the doll's next full redraw 0x1DB44 (the DollWidget trace). The cell
+ * is the one u6_panel_cursor_values last computed when it is these values */
+void Event::u6_panel_cursor_commit(int rec, int px, int py) {
+  u6_pick_rec = rec; u6_pick_x = px; u6_pick_y = py; u6_pick_dark = 0;
+  if (u6_lv_ok && u6_lv_area == 2 && u6_lv_obj && rec == u6_lv_rec && px == u6_lv_px && py == u6_lv_py) {
+    InventoryView *iv = view_manager->get_inventory_view();
+    if (iv && iv->get_doll_widget()) iv->get_doll_widget()->u6_trace_mark((uint8)u6_lv_loc, u6_lv_obj);
+  }
+  u6_lv_ok = false;
+}
+
 bool Event::u6_panel_cursor_values(int &rec, int &px, int &py, bool need_shown) {
+  u6_lv_ok = false;
   if (!game_type_u6() || game->is_new_style())
     return false;
   U6ObjListBridge *b = U6ObjListBridge::get();
@@ -6432,6 +6447,9 @@ bool Event::u6_panel_cursor_values(int &rec, int &px, int &py, bool need_shown) 
     }
     px = orig_slot[x];
   } // INVAREA_COMMAND: -1 / -1 / -1
+  // plan 109 §513: the cell these values describe, for the doll trace of the commit (0x16125(0)) that takes them
+  u6_lv_area = area; u6_lv_loc = x; u6_lv_obj = area == 2 ? iv->get_objAtCursor() : NULL;
+  u6_lv_rec = rec; u6_lv_px = px; u6_lv_py = py; u6_lv_ok = true;
   return true;
 }
 

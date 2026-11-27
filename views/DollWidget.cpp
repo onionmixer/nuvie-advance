@@ -40,6 +40,7 @@
 #include "Player.h"
 #include "ViewManager.h"
 #include "NuvieBmpFile.h"
+#include "U6InventoryCell.h"
 
 #define USE_BUTTON 1 /* FIXME: put this in a common location */
 #define ACTION_BUTTON 3
@@ -100,6 +101,7 @@ DollWidget::DollWidget(Configuration *cfg, GUI_CallBack *callback): GUI_Widget(N
  actor = NULL; tile_manager = NULL;
  selected_obj = NULL; obj_manager = NULL;
  unready_obj = NULL; empty_tile = NULL; blocked_tile = NULL;
+ for(int i = 0; i < 8; i++) u6_trace[i] = NULL;
  
  bg_color = Game::get_game()->get_palette()->get_bg_color();
  need_to_free_tiles = false;
@@ -364,6 +366,20 @@ inline void DollWidget::display_readied_object(uint8 location, uint16 x, uint16 
    tile = tile_manager->get_tile(obj_manager->get_obj_tile_num(obj->obj_n)+obj->frame_n);
  else
    tile = empty_tile;
+
+ if(obj && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+   {
+    // [U6 orig] plan 109 §513: 0x1DB44 draws a readied slot as 0x15497(x, y, 0x19B, tile) - an opaque 0x19B cell under the
+    // object, no quantity; a slot 0x16125(0) left (the keyboard cursor going) is 0x15371's grid cell - its quantity / key
+    // letter too - until the next full redraw (the trace, cleared by ViewManager::u6_status_number); the cursor restore
+    // keeps the caller's text window, the play-time 0xB6D0
+    const Tile *bg = tile_manager->get_tile(0x19B);
+    screen->blit(x,y,(unsigned char *)bg->data,8,16,16,16,true);
+    screen->blit(x,y,tile->data,8,16,16,16,true);
+    if(location < 8 && u6_trace[location] == obj)
+      U6InvCell::draw_text(screen, x, y, obj, 0x48, 0xB6D0, NULL);
+    return;
+   }
 
  screen->blit(x,y,tile->data,8,16,16,16,true);
 

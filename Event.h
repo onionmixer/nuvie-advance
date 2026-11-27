@@ -471,7 +471,8 @@ friend class Magic; // FIXME
  // B6DF keep the erase's values)
  void u6_quantity_erase() { int saved = u6_pick_rec; bool f = u6_cmd_focus2; u6_focus2_erase(0); u6_pick_rec = saved; u6_cmd_focus2 = f; }
  void u6_cmd_complete() { int r, x, y; if(u6_cmd_focus2 && u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); u6_cmd_focus2 = false; }
- void u6_panel_cursor_commit(int rec, int px, int py) { u6_pick_rec = rec; u6_pick_x = px; u6_pick_y = py; u6_pick_dark = 0; }
+ void u6_panel_cursor_commit(int rec, int px, int py);   // 0x16125(0) (plan 109 §513: a doll slot left drawn as a grid cell)
+ int u6_lv_area = -1, u6_lv_loc = -1, u6_lv_rec = -1, u6_lv_px = -1, u6_lv_py = -1; Obj *u6_lv_obj = NULL; bool u6_lv_ok = false;
  void u6_panel_cursor_erase() { int r, x, y; if(u6_panel_cursor_values(r, x, y)) u6_panel_cursor_commit(r, x, y); }
  // S14b-4: 0x16125(0) from outside a prompt (the solo key 0x1408B, party mode 0x13B62): the idle focus, else a command's
  void u6_focus_clear(); // S14d: 0x14090

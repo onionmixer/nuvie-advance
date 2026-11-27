@@ -283,18 +283,23 @@ void InventoryWidget::u6_draw_cell(uint16 cx, uint16 cy, Obj *obj, const Tile *t
  const Tile *bg = tile_manager->get_tile(0x19B);
  screen->blit(cx,cy,(unsigned char *)bg->data,8,16,16,16,true);
  screen->blit(cx,cy,(unsigned char *)tile->data,8,16,16,16,true);
+ U6InvCell::draw_text(screen, cx, cy, obj, obj_font_color, 0xB6BE, selftest_qty_sink);
+}
+
+void U6InvCell::draw_text(Screen *s, uint16 cx, uint16 cy, Obj *obj, uint8 colour, uint16 window, std::vector<uint16> *sink)
+{
  if(obj->obj_n == 64)
    {
-    U6InvCell::draw_glyph(screen, cx + 7, cy + 11, U6InvCell::glyph(obj->quality + 9, 0xB6BE), obj_font_color);
+    draw_glyph(s, cx + 7, cy + 11, glyph(obj->quality + 9, window), colour);
     return;
    }
  int c = U6ObjList::Mem::stack_class((obj->obj_n & 0x3FF) | ((obj->frame_n & 0x3F) << 10));
  if(c == 0)
    return;
  uint16 q = c == 4 ? obj->qty : (obj->qty & 0xFF);
- if(selftest_qty_sink)
-   selftest_qty_sink->push_back(q);
- U6InvCell::draw_qty(screen, cx, cy, q, obj_font_color, 0xB6BE);
+ if(sink)
+   sink->push_back(q);
+ draw_qty(s, cx, cy, q, colour, window);
 }
 
 void InventoryWidget::display_qty_string(uint16 x, uint16 y, uint16 qty)
@@ -337,6 +342,8 @@ void InventoryWidget::display_arrows()
  }
  else
 	 num_objects = actor->inventory_count_objects(false);
+ if(game_type == NUVIE_GAME_U6)
+   num_objects = u6_shown_count(); // [U6 orig] plan 109 §513: 1DF45's arrows (07CE / 07CE + 0xC < E6F6) on the listed objects
 
  if(num_objects <= 12) //reset row_offset if we only have one page of objects
    row_offset = 0;
@@ -589,8 +596,14 @@ bool InventoryWidget::up_arrow()
  if(row_offset > 0)
   {
    row_offset--;
+   if(game_type == NUVIE_GAME_U6)
+     {   // [U6 orig] plan 109 §513: 0x1E48E then 0x1DF45's one-row correction (1DF45.c:24) on the listed objects E6F6
+      uint32 n = u6_shown_count();
+      if(row_offset * 4 > 3 && n <= (uint32)(row_offset * 4 + 8))
+        row_offset--;
+     }
    Redraw();
-   Game::get_game()->get_view_manager()->u6_status_number(false); // [U6 orig] 0x1E45A: the page move redraws 0x1DF45 (plan 109i-39b2)
+   Game::get_game()->get_view_manager()->u6_status_number(false); // [U6 orig] 0x1E48E (up): the page move redraws 0x1DF45 (plan 109i-39b2)
    return true;
   }
 
@@ -605,11 +618,26 @@ bool InventoryWidget::down_arrow()
  else
     num_objects = actor->inventory_count_objects(false);
 
+ if(game_type == NUVIE_GAME_U6)
+   {
+    // [U6 orig] plan 109 §513: 0x1E45A pages down while 07CE + 4 < E6F6 (the listed objects), then 0x1DF45 draws - its
+    // 1DF45.c:24 puts the page one row back once when 07CE > 3 && E6F6 <= 07CE + 8 (the grid would show fewer than 9):
+    // the page may end where it was, the redraw (the status number, the doll) happens all the same
+    num_objects = u6_shown_count(); // E6F6: the grid's listed objects (grid_skip), not readied / hidden ones
+    if((uint32)(row_offset * 4 + 4) >= num_objects)
+      return false;
+    row_offset++;
+    if(row_offset * 4 > 3 && num_objects <= (uint32)(row_offset * 4 + 8))
+      row_offset--;
+    Redraw();
+    Game::get_game()->get_view_manager()->u6_status_number(false); // [U6 orig] 0x1E45A (down) (plan 109i-39b2)
+    return true;
+   }
  if(num_objects - row_offset * 4 > 12)
    {
     row_offset++;
     Redraw();
-    Game::get_game()->get_view_manager()->u6_status_number(false); // [U6 orig] 0x1E48E (plan 109i-39b2)
+    Game::get_game()->get_view_manager()->u6_status_number(false); // [U6 orig] 0x1E45A (down) (plan 109i-39b2)
     return true;
    }
 

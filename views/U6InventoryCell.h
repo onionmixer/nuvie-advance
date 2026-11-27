@@ -6,7 +6,9 @@
  * below 10000, none from 10000 to 32767, one (a negative remainder) from 0x8000; x from ds:0517 (lowest digit first), the
  * 3 x 5 glyph word ds:04E3[2 d] (top bit first) at y + 11, set bits only, in [ds:2A56] (0x48). The tables are the
  * executable's (Python). */
+#include <vector>
 #include "nuvieDefs.h"
+class Obj;
 #include "Screen.h"
 
 namespace U6InvCell
@@ -35,6 +37,10 @@ inline void draw_glyph(Screen *s, uint16 x, uint16 y, uint16 w, uint8 colour)
             w <<= 1;
         }
 }
+
+// 0x15371's text over an occupied cell: a stack class's quantity or a key's letter (InventoryWidget.cpp); the quantity drawn
+// goes to sink (test only) when set
+void draw_text(Screen *s, uint16 cx, uint16 cy, Obj *obj, uint8 colour, uint16 window, std::vector<uint16> *sink);
 
 inline void draw_qty(Screen *s, uint16 cx, uint16 cy, uint16 q, uint8 colour, uint16 window)
 {

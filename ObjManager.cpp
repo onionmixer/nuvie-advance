@@ -46,6 +46,9 @@
 #include "Weather.h"
 #include "U6ObjListBridge.h"
 #include "U6FirstRecord.h"
+#include "ViewManager.h"
+#include "InventoryView.h"
+#include "DollWidget.h"
 
 static const int obj_egg_table[5] = {0,   // NUVIE_GAME_NONE
                                      335, // NUVIE_GAME_U6
@@ -2577,6 +2580,10 @@ void delete_obj(Obj *obj)
    Game::get_game()->get_egg_manager()->forget_object(obj);
  if(Game::get_game() && Game::get_game()->get_obj_manager())
    Game::get_game()->get_obj_manager()->u6_forget(obj);
+ // plan 109 §513: a freed object leaves the doll trace (its address may come back as another readied object)
+ if(Game::get_game() && Game::get_game()->get_view_manager() && Game::get_game()->get_view_manager()->get_inventory_view()
+    && Game::get_game()->get_view_manager()->get_inventory_view()->get_doll_widget())
+   Game::get_game()->get_view_manager()->get_inventory_view()->get_doll_widget()->u6_trace_forget(obj);
  U6ObjListBridge::get()->hook_destroy(obj);
  U6Link *link;
 

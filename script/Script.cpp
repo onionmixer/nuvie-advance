@@ -4896,6 +4896,34 @@ static int nscript_u6_selftest_effects(lua_State *L)
         else held.clear();
         lua_pushinteger(L,mm.obj_free_n); return 1;
     }
+    else if(!strcmp(op,"inv-page")) { // plan 109 §513 (test only): the grid's page key (1 down / -1 up) on the real widget; moved, row
+        InventoryWidget *w=g->get_view_manager()->get_inventory_view()->get_inventory_widget();
+        bool moved = luaL_checkinteger(L,2) > 0 ? w->down_arrow() : w->up_arrow();
+        w->Display(true);   // (the real drawing after it: display_arrows' own row reset)
+        lua_pushboolean(L,moved); lua_pushinteger(L,w->u6_row_offset()); return 2; }
+    else if(!strcmp(op,"inv-cursor-slot")) { // plan 109 §513 (test only): the inventory cursor put on doll location n (no erase)
+        g->get_view_manager()->get_inventory_view()->moveCursorToSlot((uint8)luaL_checkinteger(L,2)); return 0; }
+    else if(!strcmp(op,"doll-pixels")) // plan 109 §513 (test only): the inventory's doll drawn (DollWidget::Display) over slots filled
+    {                                  // with palette index fill, then per location its object, the trace and the 16 x 16 pixels
+        uint8 fillc=(uint8)luaL_checkinteger(L,2); DollWidget *dw=g->get_view_manager()->get_inventory_view()->get_doll_widget(); if(!dw) return 0;
+        Screen *scr=g->get_screen(); TileManager *tm=g->get_tile_manager(); ObjManager *om=g->get_obj_manager(); std::string out; char t[64];
+        Actor *a=g->get_view_manager()->get_inventory_view()->get_inventory_widget()->get_actor(); if(!a) return 0;
+        for(int k=0;k<8;k++) { uint16 x,y; dw->selftest_slot_xy((uint8)k,x,y); scr->fill(fillc,x,y,16,16); }
+        dw->Display(true);
+        std::set<int> tiles;
+        for(int k=0;k<8;k++)
+        {
+            uint16 x,y; dw->selftest_slot_xy((uint8)k,x,y); Obj *o=a->inventory_get_readied_object((uint8)k);
+            int tn=o ? (int)(om->get_obj_tile_num(o->obj_n)+o->frame_n) : -1; if(tn>=0) tiles.insert(tn);
+            snprintf(t,sizeof(t),"D %d %x %d %u %u %d %d ",k,o?o->obj_n:0xFFFF,o?o->frame_n:0,o?(unsigned)o->qty:0u,o?(unsigned)o->quality:0u,tn,(o && dw->u6_trace_at((uint8)k)==o)?1:0); out+=t;
+            for(int py=0;py<16;py++) for(int px=0;px<16;px++) { snprintf(t,sizeof(t),"%x,",(unsigned)scr->selftest_raw(x+px,y+py)); out+=t; }
+            out+="\n";
+        }
+        out+="P "; for(int i=0;i<256;i++) { snprintf(t,sizeof(t),"%x,",(unsigned)scr->selftest_colour((uint8)i)); out+=t; } out+="\n";
+        tiles.insert(410); tiles.insert(411); tiles.insert(389);
+        for(std::set<int>::iterator it=tiles.begin();it!=tiles.end();++it) { const Tile *tl=tm->get_tile(*it); snprintf(t,sizeof(t),"T %d ",*it); out+=t; for(int i=0;i<256;i++) { snprintf(t,sizeof(t),"%x,",(unsigned)tl->data[i]); out+=t; } out+="\n"; }
+        lua_pushstring(L,out.c_str()); return 1;
+    }
     else if(!strcmp(op,"cell-pixels")) // plan 109 §513 (test only): a grid drawn by the real widget over a known background (the
     {                                     // cells' area filled with palette index fill first), then per cell its object (type, frame,
         // qty, quality, tile) and the surface's 16 x 16 raw pixels; the palette's surface colours; the tiles drawn, 410 / 411.
