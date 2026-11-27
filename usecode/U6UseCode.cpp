@@ -3016,6 +3016,8 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  // [U6 orig] plan 107: board_vehicle 0x2722E on the shadow list model first (U6Vehicle.h), then nuvie's objects
  bool translated = U6ObjListBridge::get()->vehicle_board(obj);
  if(original_active && !translated) return true;
+ if(original_active && U6ObjListBridge::get()->vehicle_freed())
+   return u6_board_written_out_vehicle();
  if(!original_active && !u6_vehicle_cargo(obj,MapCoord(obj->x,obj->y,obj->z),true)) return true;
  // [U6 orig] plan 109i-42 §225: the resurrection in the walk let a castle record reuse the vehicle's number - record 0
  // takes that record's word (0x2722E: objw[0] = objw[r]) and its count byte as HP (66E4[0] = 4EE4[2r]); that record is
@@ -3342,6 +3344,46 @@ bool U6UseCode::u6_use_ghost_vehicle(Obj *obj)
  party->u6_board_raw();
  party->set_in_vehicle(true);
  bridge->vehicle_board_ghost_end();
+ return true;
+}
+
+/* [U6 orig] plan 109 §512: the selected member's death in the boarding walk ran 0x13B62 with roster[0] parked on level 0xF -
+ * its window wrote the vehicle's block out, so 0x2722E:56-59 gave record 0 that record's cleared word (0) and its count byte
+ * as HP; the vehicle object stays in the written-out block. Record 0 is a word-0 actor on the model's centre (level 0xF: the
+ * view follows the whole 2C5A word, MapWindow::u6_center_word), the party inside - no WT-2 record with a word: the turn
+ * loop's soft-lock (plan 109i-42 §218) as the original */
+bool U6UseCode::u6_board_written_out_vehicle()
+{
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ Actor *v = actor_manager->get_actor(0);
+ int vx, vy, vz;
+ bridge->vehicle_record0(vx, vy, vz);
+ v->u6_place((uint16)vx, (uint16)vy, (uint8)vz);
+ // [U6 orig] 0x2722E:52-59: 0x2C14F's leader copy, mpts = DEX, HP = r's count byte, status (& 0x9F) | 0xC0, WT 2 - byte writes
+ Actor *leader = party->get_actor(0);
+ if(leader != NULL && leader != v)
+ {
+   v->set_strength(leader->get_strength());
+   v->set_dexterity(leader->get_dexterity());
+   v->set_intelligence(leader->get_intelligence());
+   v->set_magic(leader->get_magic());
+   v->set_exp(leader->get_exp());
+   v->set_combat_mode(leader->get_combat_mode());
+ }
+ v->set_hp((uint8)bridge->vehicle_freed_hp());
+ v->set_moves_left(v->get_dexterity());
+ v->u6_set_status_byte(bridge->model().astat[0]);
+ v->u6_set_worktype_byte(WORKTYPE_U6_PLAYER);
+ static_cast<U6Actor *>(v)->u6_set_type_keep_frame(0);                 // record 0's word 0 (r's cleared word)
+ v->set_frame_n(0);
+ v->hide();
+ party->hide();
+ player->set_actor(v, true);
+ party->u6_board_raw();
+ party->set_in_vehicle(true);
+ if(vz > 5)
+   game->get_map_window()->u6_center_word((uint16)vx, (uint16)vy, (uint16)vz);
+ bridge->vehicle_board_end();
  return true;
 }
 

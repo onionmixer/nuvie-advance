@@ -4858,6 +4858,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushboolean(L,same); lua_pushboolean(L,map->u6_word_map(6)==NULL && map->u6_word_map(0xFFFE)==NULL);
         return 4;
     }
+    else if(!strcmp(op,"view-level")) { uint8 lv=0; uint16 vx=0,vy=0; g->get_map_window()->get_level(&lv); g->get_map_window()->get_pos(&vx,&vy); lua_pushinteger(L,lv); lua_pushinteger(L,vx); lua_pushinteger(L,vy); return 3; } // plan 109 §512 (test only): the map window's level and corner
     else if(!strcmp(op,"centre-model")) { int cx,cy; b->centre_model(cx,cy); lua_pushinteger(L,cx); lua_pushinteger(L,cy); return 2; } // plan 109i-41a: read only
     else if(!strcmp(op,"centre-set")) { g->get_map_window()->u6_centre_override(true,(uint16)luaL_checkinteger(L,2),(uint16)luaL_checkinteger(L,3)); return 0; } // plan 109i-41a-2: an explicit centre
     else if(!strcmp(op,"centre-clear")) { g->get_map_window()->u6_centre_override(false,0,0); return 0; } // plan 109 §457 (test only): the window's own centre again

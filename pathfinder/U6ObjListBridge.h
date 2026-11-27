@@ -473,6 +473,9 @@ public:
     // 0x1A62D); nuvie's body list follows the model's pick (record 0 re-placed on its own square on a copy)
     bool vehicle_ship_parts(const char *what = "vehicle");
     Obj *vehicle_reused() const { return veh_reused; }
+    // plan 109 §512: the boarding read the vehicle's record after 0x13B62's window wrote it out - record 0 is word 0
+    bool vehicle_freed() const { return veh_freed; }
+    int vehicle_freed_hp() const { return veh_freed_hp; }
     bool vehicle_left_stow(Actor *v0);                     // plan 109 S4b(c): Y (the old vehicle's number reused) into record 0  // plan 109i-42 §225: record 0 takes its word (0x2722E: objw[0] = objw[r])
     std::vector<int> ship_picks_here();
     bool ship_adopt(Actor *ship, const std::vector<int> &picks, bool place, const char *what);
@@ -944,6 +947,7 @@ private:
     void door_flush();
     struct GatherOut { int a, objw, mf, st; };
     bool veh_rec0_set = false; uint8 veh_rec0_mf = 0; int veh_rec0_leader = -1; // plan 109 §510: record 0 after 0x2722E
+    bool veh_freed = false; int veh_freed_hp = 0;        // plan 109 §512: see vehicle_freed()
     std::vector<GatherOut> veh_gather;                   // plan 107c: the gathering's results for the party members
     void vehicle_aboard_check();
     void vehicle_sync_status();

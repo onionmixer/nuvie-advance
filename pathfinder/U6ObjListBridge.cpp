@@ -9119,6 +9119,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     // inside the walk must leave it the same object (keep_rec < 0: no such record)
     int keep_rec, keep_w, keep_x, keep_y, keep_z;
     bool keep_failed = false;                           // plan 109i-42 §225: r left the window and was reused (0x2722E goes on)
+    bool keep_freed = false;                            // plan 109 §512: r left the window and stays free (0x2722E goes on)
     Obj *keep_obj;
     uint32_t lcg;
     std::string hz_why;
@@ -9387,13 +9388,12 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             g.d2cc3 = (g.d2cc3 - 1) & 0xFF;
         if((g.d2c54 & 0xFF) == di)
         {
-            // [U6 orig] 0x2C4DD 0x13B62 (plan 109i-42 §75). roster[0]'s record off the run's level (parked on 0xF, dead, or
-            // elsewhere) would put the centre's level there (0x13B41..0x13B4B) - not supported; an update already running
-            // (seq_upd is not nesting-safe) neither
+            // [U6 orig] 0x2C4DD 0x13B62 (plan 109i-42 §75). An update already running (seq_upd is not nesting-safe) is not
+            // translated. [U6 orig] plan 109 §512: roster[0]'s record off the run's level (parked on 0xF) puts the centre's
+            // level there (0x13B41..0x13B4B) - the model's 0x13AE6(0) / 0x1838C do it as the original (level 0xF: the
+            // terrain read past the map file is ignored, 01C6 = 1; no block is read)
             if(gr->b->in_seq_update())
                 { gr->hz_why = "the selected member died inside an update (0x13B62's 0x1838C nested: not translated)"; return; }
-            if(U6Gather::level(g, g.roster[0]) != (g.cz & 0xFFFF))
-                { gr->hz_why = "the selected member died while roster[0] is off the run's level (0x13AE6(0)'s centre on another level: not supported)"; return; }
             // [U6 orig] 0x2C4C6..: ds:2CC3 one down (above) comes before 0x13B62 - nuvie's own solo slot goes down only when
             // its Party::remove_actor runs after this callback, so it is taken down here first (plan 109i-42 ds2CC4)
             Player *pl = Game::get_game()->get_player();
@@ -9404,6 +9404,19 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             gr->sel_update = false;
             if(gr->fail || !gr->b->active())
                 { if(gr->hz_why.empty()) gr->hz_why = "0x13B62's update inside the selected member's death was refused"; return; }
+            // [U6 orig] plan 109 §512: that update wrote the vehicle's block out (0x1BD48 / 0x1BA62: word 0, the record on the
+            // free chain) - 0x2722E goes on reading and deleting r (objw[0] = 0). A record reused or deleted instead: not translated
+            if(gr->keep_rec >= 0 && !gr->kept_record_same())
+            {
+                int kr = gr->keep_rec;
+                bool isfree = false;
+                for(int c = gr->s->obj_free, n2 = 0; c >= 0 && c < U6ObjList::N && n2 < U6ObjList::N; c = gr->s->nxt[c], n2++)
+                    if(c == kr) { isfree = true; break; }
+                if(isfree && kr >= 0x100 && !gr->b->record_obj(kr) && gr->s->objw[kr] == 0)
+                    gr->keep_freed = true;
+                else
+                    { gr->hz_why = "the selected member's death in the boarding walk: the vehicle record was reused or deleted (not translated)"; gr->g.undefined = true; return; }
+            }
             gr->b->death_keep_wt = a;                    // 0x13BD1's WT 1 stays (no later write, 0x2C556..0x2C8BC)
         }
         if((g.d2c54 & 0xFF) > di)
@@ -9747,12 +9760,28 @@ try
     }
     GatherScope scope(this, m, true);
     m->move_flags = s.move_flags; m->tile_damage = GatherRun::tile_damage; m->tile_damage_ctx = &lg; m->dat06e6 = 1;
+    veh_freed = false;
+    const int pf0 = m->pred_fail, ub0 = m->ub_events, un0 = m->uninit, hg0 = m->hang;
+    const uint16 qty_r0 = m->qty[r];                     // (plan 109 §512: the write-out keeps it - 0x1BA62 clears the word only)
     U6Vehicle::board(s, r);
     scope.restore();
     if(!lg.hz_why.empty())
         { hz_restore(); stop("vehicle: " + lg.hz_why); return false; }
     if(lg.fail || lg.damage || lg.blocks)
         { hz_restore(); stop("vehicle: the gathering's live run met what its copy did not (a rider, a non-party roster actor, an unloaded square, a block)"); return false; }
+    if(lg.keep_freed)
+    {
+        // [U6 orig] plan 109 §512: 0x2722E:56-60 on the written-out r - objw[0] = objw[r] = 0, 66E4[0] = r's count byte, objw[r] =
+        // 0x58, 0x1AC65(r): 0x1AB25 finds no predecessor (r is on the free chain), nothing is unlinked - the one predecessor
+        // miss is the original's. The vehicle object stays in its written-out block (nuvie deletes nothing)
+        if(m->objw[0] != 0 || s.undefined || m->pred_fail != pf0 + 1 || m->ub_events != ub0 || m->uninit != un0 || m->hang != hg0
+           || !s.cargo.empty() || !s.cargo_words.empty())
+            { hz_restore(); stop("vehicle: the boarding on the vehicle's written-out record is not the original's single predecessor miss (not translated)"); return false; }
+        m->pred_fail = pf0;
+        veh_freed = true; veh_freed_hp = qty_r0 & 0xFF;
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST vehicle board on the written-out record %d: record 0 word 0 at %d,%d,%d hp %d\n", r, m->X(0), m->Y(0), m->Z(0), veh_freed_hp);
+    }
     if(lg.keep_failed)
     {
         // [U6 orig] plan 109i-42 §225: the resurrection's castle window wrote the vehicle's block out (0x1BD48) and a castle
@@ -9790,7 +9819,7 @@ try
     }
     // plan 109 §510: record 0's movement flags after 0x2C14F(0, roster[0]) (the model keeps none - nuvie's actor carries them)
     veh_rec0_set = true; veh_rec0_mf = s.move_flags[0]; veh_rec0_leader = s.roster[0];
-    veh_obj = veh_reused ? veh_reused : vehicle;
+    veh_obj = veh_freed ? NULL : veh_reused ? veh_reused : vehicle;
     // the deletion is bound now: an update inside the transaction (Player::set_actor) must not find it pending
     bind_events();
     txn_begin(U6OL_VEHICLE);
@@ -10001,6 +10030,14 @@ void U6ObjListBridge::vehicle_board_end()
     if(!shadow)
         return;
     char b[220];
+    if(veh_freed)
+    {
+        veh_freed = false;
+        if(!veh_destroyed.empty())
+            { snprintf(b, sizeof(b), "vehicle: nuvie destroyed %d objects boarding the written-out vehicle record (the original deletes none of them)", (int)veh_destroyed.size()); stop(b); return; }
+        vehicle_aboard_check();
+        return;
+    }
     if(veh_destroyed.size() != 1 || veh_destroyed[0] != veh_obj)
         { snprintf(b, sizeof(b), "vehicle: nuvie destroyed %d objects boarding (the original deletes the vehicle record only)", (int)veh_destroyed.size()); stop(b); return; }
     vehicle_aboard_check();
