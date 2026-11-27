@@ -790,7 +790,7 @@ bool U6UseCode::u6_object_damage(Obj *obj, int amount)
     if(obj->obj_n == 0x16E) return U6Combat::s16(amount) < 0 || U6ObjListBridge::get()->vine_damage(obj);
     U6ObjListBridge *bridge = U6ObjListBridge::get();
     InventoryView *iv = game->get_view_manager()->get_inventory_view();
-    Actor *viewer = iv && iv->get_inventory_widget() ? iv->get_inventory_widget()->get_actor() : NULL;
+    Actor *viewer = u6_trap_viewer(iv && iv->get_inventory_widget() ? iv->get_inventory_widget()->get_actor() : NULL);
     struct DamageHost : U6ObjectDamage::Host
     {
         U6UseCode *uc; Game *game; Obj *obj; Actor *viewer; U6ObjListBridge *bridge;
@@ -921,8 +921,24 @@ bool U6UseCode::u6_object_damage(Obj *obj, int amount)
     return good;
 }
 
+/* [U6 orig] plan 109 §513 2c-1 stage 3c-2b: 0x31F33 takes a held record's target from 0x2F698(ds:04B3) - roster[04B3],
+ * the panel's member slot. nuvie passes the inventory widget's actor, which is that member except with Pickpocket's
+ * target shown (E70D): then the inventory view's member. Any other viewer (a container gump's owner, NULL) is kept. */
+Actor *U6UseCode::u6_trap_viewer(Actor *viewer)
+{
+    if(!viewer || game->get_game_type() != NUVIE_GAME_U6 || game->is_new_style())
+        return viewer;
+    ViewManager *vm = game->get_view_manager();
+    InventoryView *iv = vm ? vm->get_inventory_view() : NULL;
+    if(!iv || vm->get_current_view() != (View *)iv || !iv->u6_e70d_shown() || viewer != vm->u6_e70d_actor())
+        return viewer;
+    Actor *member = party->get_actor(iv->get_party_member_num());
+    return member ? member : viewer;
+}
+
 int U6UseCode::u6_trap(Obj *obj, Actor *viewer, bool strict)
 {
+    viewer = u6_trap_viewer(viewer);
     U6ObjListBridge *bridge = U6ObjListBridge::get();
     bool active = bridge->active(); unsigned generation = bridge->generation();
     Obj *trap = NULL;

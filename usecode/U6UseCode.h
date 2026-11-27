@@ -229,6 +229,7 @@ class U6UseCode: public UseCode, public CallBack
  bool u6_use_torch(Obj *obj);
  bool process_effects(Obj *container_obj, Actor *actor);
  bool window_open_trap(Obj *container_obj, Actor *viewer);   // [U6 orig] 0x1595D's trap (plan 109)
+ Actor *u6_trap_viewer(Actor *viewer); // plan 109 §513 3c-2b: 0x31F33's held-record target roster[04B3] (E70D's actor -> the member)
  sint16 parseLatLongString(U6UseCodeLatLonEnum mode, std::string *input);
  
  inline bool use_find_water(uint16 *x, uint16 *y, uint8 *z);
