@@ -4699,7 +4699,8 @@ void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, 
         { stop("move: the source's parent changed in the model"); return; }
     // nuvie's deletions: only a merged stack E at the destination (with its record)
     // plan 109i-42 §205: gold's stack paths delete by the original's rules: checked against the model below
-    bool gold = t == 0x58 && (kind == U6OL_MOVE_ACTOR_STACK || kind == U6OL_MOVE_CONT_STACK);
+    // plan 109 §513 3b-2: to an actor every stack class walks the source parent's subtree as gold does (units_subtract_check)
+    bool gold = (t == 0x58 && (kind == U6OL_MOVE_ACTOR_STACK || kind == U6OL_MOVE_CONT_STACK)) || kind == U6OL_MOVE_ACTOR_STACK;
     Obj *E = NULL; int e_rec = -1;
     for(size_t i = 0; i < cmd_destroyed.size() && !gold; i++)
     {
@@ -4766,7 +4767,7 @@ void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, 
             { snprintf(b, sizeof(b), "move: stack merge differs (model record %d, %d new; nuvie merged into record %d)", res, allocated, e_rec); stop(b); return; }
         if(gold && kind == U6OL_MOVE_ACTOR_STACK)
         {
-            if(!gold_subtract_check("move", qw, cmd_parent, e_rec))
+            if(!units_subtract_check("move", qw, t, cmd_parent, e_rec))
                 return;
         }
         else if(kind == U6OL_MOVE_ACTOR_STACK)

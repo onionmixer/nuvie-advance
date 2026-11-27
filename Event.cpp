@@ -2338,6 +2338,7 @@ static uint16 u6_carry_total(ObjManager *om, Actor *a) {
 /* Take qty units of a stack for an inventory Move. Unlike get_obj_from_stack this also splits a readied
  * stack ([U6 orig] 0x30A4E gives a readied record the quantity 1), and the copy has no location, so moving
  * it does not unlink anything. qty >= the stack: the record itself. */
+static Obj *u6_copy_units(ObjManager *om, Obj *src, uint16 qty); // plan 109 §513 3a-1 (defined below)
 static Obj *u6_take_units(ObjManager *om, Obj *src, uint16 qty) {
   if (qty >= src->qty)
     return src;
@@ -2586,13 +2587,22 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
       }
       bool was_ring = src->is_readied() && src->obj_n == OBJ_U6_INVISIBILITY_RING;
       U6ObjListBridge::get()->cmd_move_inv_begin(src, owner);
-      Obj *part = cls == 4 ? u6_new_gold(qty) : cls != 0 ? u6_take_units(obj_manager, src, qty) : src;
+      // [U6 orig] plan 109 §513 3b-2: class 2 as gold - a new part merged into the target (0x1B701, the chosen record's
+      // quality), then 0x1B8B8 over the subtree of the source's parent (3151B.c 225), not units taken from the chosen stack
+      Actor *src_holder = src->get_actor_holding_obj();
+      U6LList *src_scope = src->is_in_container() ? src->get_container_obj()->container : NULL;
+      uint16 qword = (uint16)(((uint16)src->quality << 8) | (qty & 0xFF));
+      Obj *part = cls == 4 ? u6_new_gold(qty) : cls != 0 ? u6_copy_units(obj_manager, src, qty) : src;
       if (cls != 0)
         obj_manager->moveto_inventory(part, actor);
       else
         actor->inventory_add_object(part, NULL, false); // [U6 orig] 0x31B9D 0x1B59D: no stacking
+      if (cls == 2 && obj_manager->is_stackable(part) && (part->qty >> 8) == 0 && part->quality != 0)
+        part->qty = (uint16)((part->quality << 8) | (part->qty & 0xFF)); // (an unmerged part keeps its quality for the save)
       if (cls == 4) // [U6 orig] 0x31B8D: 0x1B8B8 over the subtree of the source's parent (section 205)
         owner->u6_subtract_gold(qty, src->is_in_container() ? src->get_container_obj()->container : NULL);
+      else if (cls != 0 && src_holder)
+        src_holder->u6_subtract_units(src->obj_n, qword, src_scope);
       U6ObjListBridge::get()->cmd_move_inv_end(cls != 0 ? U6OL_MOVE_ACTOR_STACK : U6OL_MOVE_ACTOR_OBJ, src, part, actor, NULL, qty, true);
       if (was_ring) // [U6 orig] 0x1E960: the owner loses invisibility whatever else it wears
         owner->set_invisible(false);
