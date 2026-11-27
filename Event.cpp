@@ -2425,9 +2425,22 @@ void Event::u6_move_inv_end(bool prompt) {
 bool Event::u6_move_inv_start(Obj *obj) {
   if (game->get_game_type() != NUVIE_GAME_U6 || !move_in_inventory || mode != PUSH_MODE)
     return false;
-  Actor *owner = obj->get_actor_holding_obj();
-  if (!owner || !owner->is_in_party())
+  Actor *holder = obj->get_actor_holding_obj();
+  if (!holder)
     return false;
+  Actor *owner = holder;
+  // [U6 orig] plan 109 §513 2c-1 stage 3b-3: 0x3151B's checks are roster[04B3]'s (the panel's member: 0x1ECB:0153 its
+  // availability, "yourself" against it, 0x1E937 its ring) - a record of E70D's actor shown (Pickpocket's target kept) is
+  // moved by that member; the subtraction / root tests stay the source's (its parent / holder)
+  InventoryView *u6_iv = view_manager->get_inventory_view();
+  bool u6_shown = game_type_u6() && u6_iv && view_manager->get_current_view() == (View *)u6_iv;
+  if (!holder->is_in_party() && !(u6_shown && u6_iv->u6_e70d_shown() && view_manager->u6_e70d_actor() == holder))
+    return false;
+  if (u6_shown) {
+    Actor *member = player->get_party()->get_actor(u6_iv->get_party_member_num());
+    if (member)
+      owner = member;
+  }
   push_obj = obj;
   u6_inv_move = true;
   u6_inv_owner = owner;
@@ -2593,14 +2606,16 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
       U6LList *src_scope = src->is_in_container() ? src->get_container_obj()->container : NULL;
       uint16 qword = (uint16)(((uint16)src->quality << 8) | (qty & 0xFF));
       Obj *part = cls == 4 ? u6_new_gold(qty) : cls != 0 ? u6_copy_units(obj_manager, src, qty) : src;
+      if (part == src && src_holder && src_holder != owner && !src_holder->is_in_party() && src->is_in_inventory())
+        src_holder->inventory_remove_obj(src, false); // plan 109 §513 3b-3: from an NPC only the record moves (no unready code)
       if (cls != 0)
         obj_manager->moveto_inventory(part, actor);
       else
         actor->inventory_add_object(part, NULL, false); // [U6 orig] 0x31B9D 0x1B59D: no stacking
       if (cls == 2 && obj_manager->is_stackable(part) && (part->qty >> 8) == 0 && part->quality != 0)
         part->qty = (uint16)((part->quality << 8) | (part->qty & 0xFF)); // (an unmerged part keeps its quality for the save)
-      if (cls == 4) // [U6 orig] 0x31B8D: 0x1B8B8 over the subtree of the source's parent (section 205)
-        owner->u6_subtract_gold(qty, src->is_in_container() ? src->get_container_obj()->container : NULL);
+      if (cls == 4 && src_holder) // [U6 orig] 0x31B8D: 0x1B8B8 over the subtree of the source's parent (section 205; 3b-3: the holder)
+        src_holder->u6_subtract_gold(qty, src_scope);
       else if (cls != 0 && src_holder)
         src_holder->u6_subtract_units(src->obj_n, qword, src_scope);
       U6ObjListBridge::get()->cmd_move_inv_end(cls != 0 ? U6OL_MOVE_ACTOR_STACK : U6OL_MOVE_ACTOR_OBJ, src, part, actor, NULL, qty, true);
@@ -2661,17 +2676,20 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
   U6ObjListBridge::get()->cmd_move_inv_begin(src, owner);
   bool moved = out_of || !u6_is_inside(obj, src);
   Obj *part = src;
+  Actor *src_holder = src->get_actor_holding_obj(); // plan 109 §513 3b-3: the source's holder (E70D: an NPC, not the acting member)
   if (moved) {
     if (cls == 4) { // [U6 orig] 0x31DD8-0x31DF4 / 0x31EAF-0x31ECB: the stored word (section 205); the source goes first, its children spilling
       part = u6_new_gold(qty);
       if (src->qty == qty)
-        owner->u6_delete_gold(src);
+        (src_holder ? src_holder : owner)->u6_delete_gold(src); // (the children spill to the source's parent; src is freed)
       else {
         src->qty = (uint16)(src->qty - qty);
         src->quality = (uint8)(src->qty >> 8);
       }
     } else
       part = cls != 0 ? u6_take_units(obj_manager, src, qty) : src;
+    if (part == src && src_holder && src_holder != owner && !src_holder->is_in_party() && src->is_in_inventory())
+      src_holder->inventory_remove_obj(src, false); // plan 109 §513 3b-3: from an NPC only the record moves (no unready code)
     if (dest_obj)
       obj_manager->moveto_container(part, dest_obj, cls != 0); // [U6 orig] class 0: 0x1B59D, no stacking
     else if (dest_actor) {
