@@ -105,6 +105,7 @@ class Converse
     ConvScript *script;
     View *last_view;
     Actor *npc;
+    int u6_last_member; // plan 109 §513 2c-2: 04B3 at the talk's start (0x20D16)
     uint8 npc_num;
     uint8 script_num; //this could differ from npc_num when talking to guards or wisps etc.
     char *name, *desc;

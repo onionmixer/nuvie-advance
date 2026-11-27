@@ -120,7 +120,8 @@ class ViewManager
  void u6_view_state_sync();
  void u6_panel_refresh();
  void u6_redraw_1df45(); // plan 109 §513 2b-3: a direct 0x1DF45 (the Use family, rest)
- void u6_draw_1e2b5();
+ void u6_talk_inventory(Actor *npc, int arg); // plan 109 §513 2c-2: the talk opcode 0xBE (0x20834-0x20886)
+ void u6_draw_1e2b5(int slot = -1); // plan 109 §513 2b-4b / 2c-2: 0x1E2B5 at once (Resurrect / Enchant: 2C54; talk 0xBE: a slot)
  // [U6 orig] plan 109 §513 2c-1: ds:E70D - an actor outside the party whose inventory 0x1E2B5 shows instead of the member
  // (Pickpocket's 0x2438E; cleared only by 0x2F969's end 0x2FC94 / the talk opcode 0x2083B)
  // (kept as the actor number, as ds:E70D: the original does not reset it on a load - ActorManager::load frees the actors)

@@ -5186,6 +5186,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,(int)g->get_view_manager()->get_inventory_view()->get_inventory_widget()->get_actor()->get_actor_num()); return 1; }
     else if(!strcmp(op,"inv-actor")) { Actor *a=g->get_view_manager()->get_inventory_view()->get_inventory_widget()->get_actor(); lua_pushinteger(L,a ? (int)a->get_actor_num() : -1); return 1; } // plan 109 §513 2c-1 (test only, read-only)
     else if(!strcmp(op,"portrait")) { Actor *a=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); if(a) g->get_view_manager()->set_portrait_mode(a,a->get_name()); return 0; } // plan 109 §513 2c-1 (test only): the Look / talk portrait
+    else if(!strcmp(op,"talk-inventory")) { // plan 109 §513 2c-2 (test only): the talk opcode 0xBE's handler for NPC n with the argument
+        Actor *ac=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); g->get_view_manager()->u6_talk_inventory(ac,(int)luaL_checkinteger(L,3));
+        Actor *a=g->get_view_manager()->get_inventory_view()->get_inventory_widget()->get_actor(); lua_pushinteger(L,a ? (int)a->get_actor_num() : -1); return 1; }
     else if(!strcmp(op,"u6-033a")) { // plan 109 §513 2b-4a (test only, read-only): ViewManager's pending ds:033A
         lua_pushinteger(L,g->get_view_manager()->u6_033a_pending()); return 1; }
     else if(!strcmp(op,"u6-checkpoint")) { // plan 109 §513 2b-1 (test only): Event::update's command checkpoint (0x13A67) now

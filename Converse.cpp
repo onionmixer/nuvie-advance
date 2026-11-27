@@ -51,7 +51,7 @@ Converse::Converse()
     objects = NULL;
     player = NULL;
     views = NULL;
-    last_view = NULL;
+    last_view = NULL; u6_last_member = -1;
     scroll = NULL;
 
     conv_i = NULL;
@@ -406,6 +406,7 @@ bool Converse::start(uint8 n)
     {
         active = true;
         last_view = views->get_current_view();
+        u6_last_member = last_view ? (int)last_view->get_party_member_num() : -1; // [U6 orig] plan 109 §513 2c-2: 0x20D16 04B3
         if(!(conv_i = new_interpreter()))
         {
             DEBUG(0,LEVEL_CRITICAL,"Can't talk: Unimplemented or unknown game type\n");
@@ -490,9 +491,25 @@ void Converse::stop()
     }
     if(!Game::get_game()->is_new_style())
     {
-        if(last_view->set_party_member(last_view->get_party_member_num()) == false) // set party member left party
-            last_view->prev_party_member(); // seems only needed with new converse gump but will leave here just in case
-        views->set_current_view(last_view);
+        if(gametype == NUVIE_GAME_U6 && u6_last_member >= 0)
+        {
+            // [U6 orig] plan 109 §513 2c-2: 0x20AD3 restores 04C0 / 04B3 saved at the talk's start (0x20D10-0x20D19) - the
+            // talk opcode 0xBE may have changed the member; the view first (set_current_view copies the outgoing view's
+            // member), then the saved one, its fallback once
+            views->set_current_view(last_view);
+            int back = u6_last_member;
+            int size = Game::get_game()->get_party()->get_party_size();
+            if(back >= size) // a member left during the talk: the saved slot's nearest one below (once)
+                back = size - 1;
+            if(back >= 0)
+                last_view->set_party_member((uint8)back);
+        }
+        else
+        {
+            if(last_view->set_party_member(last_view->get_party_member_num()) == false) // set party member left party
+                last_view->prev_party_member(); // seems only needed with new converse gump but will leave here just in case
+            views->set_current_view(last_view);
+        }
         if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
             views->u6_set_033a(); // [U6 orig] plan 109 §513 2b-4a: 0x20AD3 0x210BA - 033A after 04C0 / 04B3 are restored, always
     }

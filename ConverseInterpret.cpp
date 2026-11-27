@@ -37,6 +37,7 @@
 #include "MsgScroll.h"
 #include "U6ObjListBridge.h"
 #include "U6Actor.h"
+#include "ViewManager.h"
 
 //#define CONVERSE_DEBUG
 
@@ -922,8 +923,18 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
                 u6_op_worktype(cnpc, v[1]);
             break;
         case U6OP_INVENTORY: // 0xbe
-            converse->print("!inventory\n");
+        {
+            // [U6 orig] plan 109 §513 2c-2: 0x20834-0x20886 - one argument; E70D = E70B = 0; 1 -> 04B3 = 2C54 (the selected
+            // member); else the conversation's NPC: a party member -> 04B3 = its slot, otherwise E70D = the NPC (kept after
+            // the talk, as Pickpocket's); then 0x1E2B5 at once. The original leaves 04C0 (the portrait panel) as it is - nuvie
+            // shows the inventory view, restored at the talk's end (its 033A covers the panel); nuvie printed "!inventory"
+            v[0] = pop_arg(i);
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+                Game::get_game()->get_view_manager()->u6_talk_inventory(converse->npc, (int)v[0]);
+            else
+                converse->print("!inventory\n");
             break;
+        }
         case U6OP_PORTRAIT: // 0xbf
             converse->show_portrait(npc_num(pop_arg(i)));
             break;

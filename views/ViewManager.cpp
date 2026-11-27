@@ -832,14 +832,36 @@ void ViewManager::u6_show_1e2b5_root()
    inventory_view->set_party_member(inventory_view->get_party_member_num());
 }
 
-void ViewManager::u6_draw_1e2b5()
+/* [U6 orig] plan 109 §513 2c-2: the talk opcode 0xBE - E70D = E70B = 0; the argument 1: the selected member (2C54); else
+ * the conversation's NPC: a party member's slot, or E70D = the NPC; then 0x1E2B5 at once */
+void ViewManager::u6_talk_inventory(Actor *npc, int arg)
+{
+ if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style())
+   return;
+ u6_e70d = 0;
+ int slot = -1;
+ if(arg == 1)
+   slot = Game::get_game()->get_player()->u6_selected_slot();   // 04B3 = 2C54
+ else if(npc)
+   {
+    if(party->contains_actor(npc))
+      slot = party->get_member_num(npc);                        // 04B3 = its slot
+    else
+      u6_set_e70d(npc);                                         // E70D = the NPC (04B3 kept)
+   }
+ u6_draw_1e2b5(slot);
+}
+
+void ViewManager::u6_draw_1e2b5(int slot)
 {
  if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style() || !inventory_view)
    return;
- sint8 sel = Game::get_game()->get_player()->u6_selected_slot();
+ // [U6 orig] plan 109 §513 2c-2 correction: 0x1E2B5 (retf 2) never reads its argument - it draws roster[04B3] (or E70D):
+ // Resurrect / Enchant (slot -1) keep 04B3 (the panel's member; set_current_view carries it); the talk opcode sets 04B3
+ // first (slot) - as 1E2B5 itself has no solo clamp (only 0x13A67), set_actor's unclamped member switch
  set_inventory_mode();
- if(sel >= 0)
-   inventory_view->set_party_member((uint8)sel);
+ if(slot >= 0 && party && party->get_actor((uint8)slot))
+   inventory_view->set_actor(party->get_actor((uint8)slot), false);
  u6_show_1e2b5_root(); // plan 109 §513 2c-1: E70D first
  if(inventory_view->get_inventory_widget())
    inventory_view->get_inventory_widget()->set_container(NULL);
