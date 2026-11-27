@@ -260,12 +260,21 @@ void ViewManager::update()
 // We only change to portrait mode if the actor has a portrait.
 void ViewManager::set_portrait_mode(Actor *actor, const char *name)
 {
+ // [U6 orig] plan 109 §513 C2a-3c: 0x2F969's start (2F969.c 18-75), with a portrait or not: E70B = 0; a party member
+ // sets 04B3 to its roster slot (the panel's member), anyone else is E70D during the fill; the 8 slots cleared and filled
+ // from its readied records but 0x150 / 0x151 by 0x1DA30's rules (class 8: E6EE = 1, E70B or E6F9[slot] = 1; a
+ // not-readiable class writes E6E4[-1] = E6E2) - the cache stays this actor's afterwards
+ bool u6_member = false;
+ if(game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style() && actor)
+   u6_member = u6_look_fill(actor);
  // [U6 orig] plan 109 §513 2c-1: the Look / talk panel 0x2F969 ends with E70D = 0 (0x2FC94), its portrait or not
  if(game_type == NUVIE_GAME_U6)
-   u6_e70d = 0;
+   { u6_e70d = 0; u6_e70b = 0; } // (2F969.c 133: E70B = 0 too)
  if(portrait_view->set_portrait(actor, name) == true)
   {
+   portrait_view->u6_set_solo_clamp_off(u6_member); // (the written 04B3 is carried as it is)
    set_current_view((View *)portrait_view);
+   portrait_view->u6_set_solo_clamp_off(false);
   }
 }
 
@@ -890,6 +899,55 @@ void ViewManager::u6_cache_clear_record(int rec, bool two_handed, int flag_slot)
    }
 }
 
+bool ViewManager::u6_look_fill(Actor *actor)
+{
+ u6_e70b = 0;
+ int slot = -1;
+ bool wrote = false;
+ if(actor->is_in_party())
+   {
+    const uint8 *ro = party->u6_raw_roster();
+    for(int k = 0; k < 16 && slot < 0; k++) if(ro[k] == actor->get_actor_num()) slot = k;
+    if(slot >= 0 && slot < 8 && current_view)
+      {
+       // 04B3 = local_12 directly (only the next 0x13A67 puts the solo slot there: 13A67.c 9-11)
+       current_view->u6_set_solo_clamp_off(true);
+       current_view->set_party_member((uint8)slot);
+       current_view->u6_set_solo_clamp_off(false);
+       wrote = true;
+      }
+   }
+ if(!u6_slots_live())
+   return wrote;
+ for(int k = 0; k < 8; k++) u6_slot[k] = 0;
+ U6ObjListBridge *b = U6ObjListBridge::get();
+ std::vector<std::pair<int, int> > kids;
+ if(!b->slot_fill_children(actor->get_actor_num(), kids))
+   return wrote;
+ for(size_t i = 0; i < kids.size(); i++)
+   {
+    int rec = kids[i].first, word = kids[i].second, t = word & 0x3FF;
+    if(t == 0x151 || t == 0x150)
+      continue;
+    int s = U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(t) + (word >> 10));
+    if(s == 8)
+      {
+       s = 2;
+       u6_slot[5] = 1;
+       if(!actor->is_in_party()) u6_e70b = 1;
+       else u6_e6f9[(slot >= 0 && slot < 8) ? slot : 8] = 1;
+      }
+    else if(s == 2 && u6_slot[2] != 0) s = 5;
+    else if(s == 5 && u6_slot[5] != 0) s = 2;
+    else if(s == 9) s = u6_slot[3] == 0 ? 3 : 6;
+    if(s >= 0 && s < 8)
+      u6_slot[s] = rec;
+    else if(s == 0xFFFF)
+      b->e6e2_write(rec);
+   }
+ return wrote;
+}
+
 void ViewManager::u6_cache_fill_shown()
 {
  if(inventory_view && inventory_view->get_inventory_widget())
@@ -979,6 +1037,9 @@ void ViewManager::u6_show_1e2b5_root()
 {
  if(!inventory_view)
    return;
+ // [U6 orig] plan 109 §513 C2a-3c: IDA 0x1E431-0x1E435 - E6F9[04B3] = 0 before 0x1E272 (E70D or not)
+ if(game_type == NUVIE_GAME_U6)
+   { uint8 k = inventory_view->get_party_member_num(); u6_e6f9[k < 8 ? k : 8] = 0; }
  Actor *e = u6_e70d_actor();
  if(e)
    inventory_view->u6_show_e70d(e);

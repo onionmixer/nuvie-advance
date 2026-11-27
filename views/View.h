@@ -56,6 +56,7 @@ class View: public GUI_Widget
  bool new_ui_mode;
 
  public:
+ void u6_set_solo_clamp_off(bool v) { u6_solo_clamp_off = v; } // plan 109 §513 C2a-3c: 0x2F969 writes 04B3 as it is
 
  View(Configuration *cfg);
  virtual ~View();
