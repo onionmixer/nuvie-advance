@@ -986,7 +986,8 @@ void SpellView::close_look()
 {
 	Game::get_game()->get_event()->set_looking_at_spellbook(false);
 	Game::get_game()->get_scroll()->display_prompt();
-	Game::get_game()->get_view_manager()->close_spell_mode();
+	if(!Game::get_game()->get_event()->u6_spellbook_look_end()) // [U6 orig] plan 109 §513 3e: 0x302F7:172-175
+		Game::get_game()->get_view_manager()->close_spell_mode();
 	Game::get_game()->get_event()->endAction();
 }
 

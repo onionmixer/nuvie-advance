@@ -779,8 +779,9 @@ void ViewManager::u6_view_state_sync()
  * change nuvie makes without the model (the shadow stopped) */
 void ViewManager::u6_033a_if_shown(Actor *holder)
 {
+ // plan 109 §513 3e: roster[04B3] - the inventory view's member, not the widget's actor (E70D's while it is shown)
  if(game_type == NUVIE_GAME_U6 && holder && current_view != NULL && current_view == (View *)inventory_view
-    && inventory_view->get_inventory_widget() && inventory_view->get_inventory_widget()->get_actor() == holder)
+    && party && party->get_actor(inventory_view->get_party_member_num()) == holder)
    u6_033a = 1;
 }
 

@@ -1990,9 +1990,9 @@ int U6ObjListBridge::book_reader(Obj *book)
     if(!shadow || r < 0x100 || r >= U6ObjList::N)
         return -1;
     int w = m->w0(r) & 0xFFFF;
-    Party *party = Game::get_game()->get_party();
-    for(int i = 0; i < party->get_party_size() && i < 8; i++)
-        if(party->get_actor(i) && party->get_actor(i)->get_actor_num() == w)
+    const uint8 *ro = Game::get_game()->get_party()->u6_raw_roster(); // [U6 orig] 302F7.c 131: ds:3533[0..8), not the count
+    for(int i = 0; i < 8; i++)
+        if(ro[i] == w)
             return w;
     return -1;
 }

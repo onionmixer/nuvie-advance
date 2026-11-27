@@ -1662,6 +1662,15 @@ bool Event::look(Obj *obj) {
         Actor *reader = obj->get_actor_holding_obj();
         if (!reader)
           reader = player->get_actor();
+        if (game_type_u6()) {
+          // [U6 orig] plan 109 §513 3e: 302F7.c 131-132 compare the book's immediate parent with roster[0..8) - a book in a
+          // bag, or one an actor outside the roster holds (E70D), is read with the selected actor's reagents
+          Actor *direct = obj->is_in_inventory() && !obj->is_in_container() ? obj->get_actor_holding_obj() : NULL;
+          const uint8 *ro = player->get_party()->u6_raw_roster();
+          reader = player->get_actor();
+          for (int i = 0; direct && i < 8; i++)
+            if (ro[i] == direct->get_actor_num()) { reader = direct; break; }
+        }
         // [U6 orig] plan 109i-42 §263: 0x302F7:128-136 - only the book record's own first word (its parent when held)
         // equal to a roster entry selects a member for the list; otherwise the selected actor's reagents are counted
         if (game_type_u6() && U6ObjListBridge::get()->active())
@@ -1670,6 +1679,8 @@ bool Event::look(Obj *obj) {
           reader = rd >= 0 ? game->get_actor_manager()->get_actor((uint8)rd) : player->get_actor();
         }
         view_manager->close_all_gumps();
+        if (game_type_u6())
+          u6_look_prev_view = view_manager->get_current_view(); // [U6 orig] plan 109 §513 3e: uVar12 = 04C0 before 0xA1
         view_manager->set_spell_mode(reader, obj, false);
         view_manager->get_current_view()->grab_focus();
         return false;
@@ -1701,6 +1712,23 @@ void Event::u6_selected_xy(int *x, int *y) {
 // [U6 orig] 0x302F7 (0x30700..): a spellbook that is not readable opens the spell list only if 0x19D00 finds a direct
 // child and the picked square B6AF/B6B1 is within 1 of roster[2C54] (signed 16-bit abs, no wrap) or the book is contained
 // (flags & 0x18). A spellbook's tile is a single square, so B6AF/B6B1 is its own square. INTERFACE_NORMAL as look_sign.
+/* [U6 orig] plan 109 §513 2c-1 stage 3e: every close of the Look's spell list ends at 302F7.c 172-175 - 04B3 = 0 (0x13A67
+ * puts the solo slot there: set_party_member's clamp), 033A = 1, 04C0 = the view before the list (nuvie went to the
+ * inventory view and kept the member). E70D stays: 0x1E2B5 still draws its actor. */
+bool Event::u6_spellbook_look_end() {
+  View *v = u6_look_prev_view;
+  u6_look_prev_view = NULL;
+  SpellView *sv = view_manager->get_spell_view();
+  // (only while the Look's spell list is still the panel: a load / another view replacing it drops the saved view)
+  if (!game_type_u6() || !v || !sv || v == (View *)sv || view_manager->get_current_view() != (View *)sv)
+    return false;
+  sv->release_focus();
+  view_manager->set_current_view(v);
+  v->set_party_member(0);
+  view_manager->u6_set_033a();
+  return true;
+}
+
 bool Event::u6_spellbook_opens(Obj *obj) {
   if (obj->container_count_objects() == 0)
     return false;

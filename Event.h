@@ -34,6 +34,7 @@
 #include "CallBack.h"
 #include "KeysEnum.h"
 
+class View;
 class Actor;
 class CallbackTarget;
 class Configuration;
@@ -378,6 +379,8 @@ friend class Magic; // FIXME
  bool using_control_cheat() { return in_control_cheat; }
  void set_control_cheat(bool control_cheat) { in_control_cheat = control_cheat; }
  bool is_looking_at_spellbook() { return looking_at_spellbook; }
+ View *u6_look_prev_view = NULL;   // plan 109 §513 3e: 0x302F7's saved 04C0 (the view before the spell list)
+ bool u6_spellbook_look_end();     // plan 109 §513 3e: 0x302F7:172-175 (classic U6)
  void set_looking_at_spellbook(bool looking) { looking_at_spellbook = looking; }
 
  bool rest();
