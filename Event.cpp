@@ -1429,8 +1429,19 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
       && (obj->obj_n == OBJ_U6_SHIP || obj->obj_n == OBJ_U6_SKIFF || obj->obj_n == OBJ_U6_RAFT
           || obj->obj_n == OBJ_U6_INFLATED_BALLOON);
   bool u6 = game->get_game_type() == NUVIE_GAME_U6;
+  // [U6 orig] plan 109 §513 2c-1 stage 3c-1: 0x35A9C compares ds:2C54 with ds:04B3 (the panel's member slot), not the
+  // holder - with E70D's actor shown (Pickpocket's target kept) the slot is the inventory view's member
+  Actor *u6_slot_04b3 = obj->get_actor_holding_obj();
+  if (game_type_u6() && u6_slot_04b3) {
+    InventoryView *iv = view_manager->get_inventory_view();
+    if (iv && view_manager->get_current_view() == (View *)iv && iv->u6_e70d_shown() && u6_slot_04b3 == view_manager->u6_e70d_actor()) {
+      Actor *member = player->get_party()->get_actor(iv->get_party_member_num());
+      if (member)
+        u6_slot_04b3 = member;
+    }
+  }
   bool u6_not_in_hand = u6 && obj->is_readied() && obj->obj_n != OBJ_U6_TORCH
-      && (player->u6_aboard() || obj->get_actor_holding_obj() != player->get_actor());
+      && (player->u6_aboard() || u6_slot_04b3 != player->get_actor());
   if (usable && !aboard_refused && obj->is_on_map())
     u6_face_cursor(); // [U6 orig] 0x35809: a usable map record turns the selected member before the range test (plan 102b)
   if(cancelled()) return true;
@@ -1456,7 +1467,8 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
     // a readied record, not a torch 0x5A: "Must be in your hand.", no cost. A readied object is picked from its
     // holder's doll, so the holder stands for 04B3; aboard the selected slot is the party count (no member)
     scroll->display_string("\nMust be in your hand.\n");
-  } else if (!player->in_party_mode() && obj->is_in_inventory() && !obj->get_actor_holding_obj()->is_onscreen()) {
+  } else if (!game_type_u6() // [U6 orig] plan 109 §513 3c-1: 0x35809 has no on-screen test ("Not on screen." ds:0A13 is Talk's only)
+      && !player->in_party_mode() && obj->is_in_inventory() && !obj->get_actor_holding_obj()->is_onscreen()) {
     scroll->display_string("\nNot on screen.\n");
   } else if (game->get_game_type() != NUVIE_GAME_U6 // [U6 orig] §219m: the original Use has no reach / wall / line test
       && !obj->is_in_inventory() && !map_container_use && !map_crank && !map_crate && !passthrough && !map_vehicle && !game->get_script()->call_is_ranged_select(USE)

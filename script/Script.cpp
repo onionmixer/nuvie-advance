@@ -5179,6 +5179,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(ev->get_mode()!=INPUT_MODE) return luaL_error(L,"use-cell needs the Use input");
         iv->moveCursorToInventory((uint8)(k%4),(uint8)(k/4)); iv->selftest_update_cursor(); iv->select_objAtCursor();
         lua_pushinteger(L,(int)ev->get_mode()); return 1; }
+    else if(!strcmp(op,"use-slot")) { // plan 109 §513 3c-1 (test only): the Use command, then doll location n chosen by the keyboard -> the mode after
+        Event *ev=g->get_event(); InventoryView *iv=g->get_view_manager()->get_inventory_view(); int n=(int)luaL_checkinteger(L,2);
+        if(ev->get_mode()==MOVE_MODE) ev->newAction(USE_MODE);
+        if(ev->get_mode()!=INPUT_MODE) return luaL_error(L,"use-slot needs the Use input");
+        iv->moveCursorToSlot((uint8)n); iv->selftest_update_cursor(); iv->select_objAtCursor();
+        lua_pushinteger(L,(int)ev->get_mode()); return 1; }
     else if(!strcmp(op,"u6-solo")) { lua_pushinteger(L,(int)g->get_player()->u6_solo_member()); return 1; } // plan 109 §513 2b-4a (test only, read-only)
     else if(!strcmp(op,"pickpocket-show")) { // plan 109 §513 2b-4b (test only): Event::get_inventory_obj on actor n (the pickpocket's inventory)
         Actor *ac=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); if(!ac) return 0;
