@@ -65,6 +65,9 @@ ViewManager::ViewManager(Configuration *cfg)
  config->value("config/GameType",game_type);
  current_view = NULL; gui = NULL; font = NULL;
  u6_prompt_serial=0;u6_view_version=0; u6_033a=0; u6_e70d=0; u6_e6f6=0; u6_e6f4=0; u6_e6f7=0;
+ for(int k = 0; k < 8; k++) u6_slot[k] = 0;
+ for(int k = 0; k < 9; k++) u6_e6f9[k] = 0;
+ u6_e70b = 0;
  tile_manager = NULL; obj_manager = NULL; party = NULL;
  portrait = NULL; actor_view = NULL; inventory_view = NULL;
  portrait_view = NULL; party_view = NULL; spell_view = NULL;
@@ -809,6 +812,65 @@ void ViewManager::u6_cache_count(Actor *a, Obj *c)
    }
  else if(a)
    a->u6_inventory_sums(&u6_e6f4, &u6_e6f7);
+}
+
+bool ViewManager::u6_slots_live() const
+{
+ return u6_cache_classic() && U6ObjListBridge::get()->active();
+}
+
+/* [U6 orig] plan 109 §513 C2a: 1DA30.c 16-58 - the root's roster slot (8 when it is not in the roster: E6F9[8] = ds:E701);
+ * its readied direct records in chain order fill E6E4 by U6ObjList::rebuild_slots' rules: a two-handed one (class 8) takes
+ * slot 2, marks slot 5 with 1 and sets E6F9[slot] (E70D == 0) or E70B; class 2 over a taken slot 2 goes to 5, class 5
+ * over a taken slot 5 to 2, a ring (9) to 3 or 6. 0x1E272 clears the slots first for an actor root only (clear). Not yet:
+ * a not-readiable class writes E6E4[-1] = ds:E6E2, the actor free count (plan C2a-3) */
+void ViewManager::u6_cache_fill(Actor *a, Obj *c, bool clear)
+{
+ if(!u6_slots_live())
+   return;
+ U6ObjListBridge *b = U6ObjListBridge::get();
+ if(clear && a && !c)
+   for(int k = 0; k < 8; k++) u6_slot[k] = 0;
+ int roster = 8;
+ if(a && !c)
+   {
+    const uint8 *ro = party->u6_raw_roster();
+    for(int k = 0; k < 8; k++) if(ro[k] == a->get_actor_num()) { roster = k; break; }
+   }
+ // the model's chain order (nuvie's container lists hold loaded children reversed - U6ObjListBridge.h book_children)
+ int root = c ? b->obj_record(c) : (a ? (int)a->get_actor_num() : -1);
+ std::vector<std::pair<int, int> > kids;
+ if(!b->slot_fill_children(root, kids))
+   return;
+ for(size_t i = 0; i < kids.size(); i++)
+   {
+    int rec = kids[i].first, word = kids[i].second;
+    int s = U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(word & 0x3FF) + (word >> 10));
+    if(s == 8)
+      {
+       s = 2;
+       u6_slot[5] = 1;
+       if(u6_e70d == 0) u6_e6f9[roster] = 1;
+       else u6_e70b = 1;
+      }
+    else if(s == 2 && u6_slot[2] != 0) s = 5;
+    else if(s == 5 && u6_slot[5] != 0) s = 2;
+    else if(s == 9) s = u6_slot[3] == 0 ? 3 : 6;
+    if(s >= 0 && s < 8)
+      u6_slot[s] = rec;
+   }
+}
+
+void ViewManager::u6_cache_fill_shown()
+{
+ if(inventory_view && inventory_view->get_inventory_widget())
+   u6_cache_fill(inventory_view->get_inventory_widget()->get_actor(), (Obj *)inventory_view->get_inventory_widget()->get_container(), true);
+}
+
+void ViewManager::u6_cache_fill_member()
+{
+ if(party && inventory_view)
+   u6_cache_fill(party->get_actor(inventory_view->get_party_member_num()), NULL, true);
 }
 
 void ViewManager::u6_cache_count_member()

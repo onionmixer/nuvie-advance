@@ -272,6 +272,7 @@ static int nscript_u6_redraw_1df45(lua_State *L);
 static int nscript_u6_set_033a(lua_State *L);
 static int nscript_u6_cache_count_actor(lua_State *L);
 static int nscript_u6_pickpocket_carry_ok(lua_State *L);
+static int nscript_u6_cache_fill_actor(lua_State *L);
 static int nscript_u6_draw_1e2b5(lua_State *L);
 static int nscript_u6_model_active(lua_State *L);
 static int nscript_u6_cast_window(lua_State *L);
@@ -844,6 +845,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_cache_count_actor");
    lua_pushcfunction(L, nscript_u6_pickpocket_carry_ok);
    lua_setglobal(L, "u6_pickpocket_carry_ok");
+   lua_pushcfunction(L, nscript_u6_cache_fill_actor);
+   lua_setglobal(L, "u6_cache_fill_actor");
    lua_pushcfunction(L, nscript_u6_draw_1e2b5);
    lua_setglobal(L, "u6_draw_1e2b5");
    lua_pushcfunction(L, nscript_u6_f4c_a);
@@ -3874,6 +3877,15 @@ static int nscript_u6_pickpocket_carry_ok(lua_State *L)
 	return 1;
 }
 
+/* plan 109 §513 C2a: u6_cache_fill_actor(actor) - 0x1E272's slot fill (after a clear) over that actor */
+static int nscript_u6_cache_fill_actor(lua_State *L)
+{
+	Actor *a = nscript_get_actor_from_args(L, 1);
+	if(a)
+		Game::get_game()->get_view_manager()->u6_cache_fill(a, NULL, true);
+	return 0;
+}
+
 /* plan 109 §513 C1a: u6_cache_count_actor(actor) - the original's 0x1D998 / 0x1E272 count (ds:E6F6) over that actor */
 static int nscript_u6_cache_count_actor(lua_State *L)
 {
@@ -5194,6 +5206,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); iv->moveCursorToInventory((uint8)luaL_checkinteger(L,2),(uint8)luaL_checkinteger(L,3));
         iv->selftest_update_cursor(); return 0; } // (get_objAtCursor hit-tests the pixels)
     else if(!strcmp(op,"inv-mouse-down")) { InventoryWidget *w=g->get_view_manager()->get_inventory_view()->get_inventory_widget(); w->selftest_mouse_down_arrow(); lua_pushinteger(L,w->u6_row_offset()); return 1; } // plan 109 §513 C1a (test only): a click on the down arrow -> the row
+    else if(!strcmp(op,"u6-slots")) { ViewManager *vm=g->get_view_manager(); lua_pushinteger(L,vm->u6_cache_slot(2)); lua_pushinteger(L,vm->u6_cache_slot(5)); return 2; } // plan 109 §513 C2a (test only, read-only): E6E8 / E6EE
     else if(!strcmp(op,"u6-load")) { ViewManager *vm=g->get_view_manager(); lua_pushinteger(L,vm->u6_cache_e6f4()); lua_pushinteger(L,vm->u6_cache_e6f7()); return 2; } // plan 109 §513 C1b (test only, read-only)
     else if(!strcmp(op,"u6-e6f6")) { lua_pushinteger(L,g->get_view_manager()->u6_cache_e6f6()); return 1; } // plan 109 §513 C1a (test only, read-only)
     else if(!strcmp(op,"inv-mouse-top")) { g->get_view_manager()->get_inventory_view()->get_inventory_widget()->selftest_mouse_top(); return 0; } // plan 109 §513 (test only)
@@ -8895,7 +8908,7 @@ static int nscript_wizard_eye_effect(lua_State *L)
 	// [U6 orig] plan 109 §513 C1a: 24A61.c 47-48 - the eye's end: 0x1E272(roster[04B3]) when 04C0 is 0x92
 	ViewManager *vm = Game::get_game()->get_view_manager();
 	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && vm && vm->get_current_view() == (View *)vm->get_inventory_view())
-		vm->u6_cache_count_member();
+		{ vm->u6_cache_count_member(); vm->u6_cache_fill_member(); } // (C2a: 0x1E272 fills the slots)
 
 
 	return 0;

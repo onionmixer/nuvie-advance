@@ -63,6 +63,9 @@ class ViewManager
  int u6_e70d;
  uint8 u6_e6f6; // plan 109 §513 C1a: ds:E6F6, the grid count cache (0x1DA30 / 0x1D998)
  uint16 u6_e6f4, u6_e6f7; // plan 109 §513 C1b: ds:E6F4 (readied weight bytes) / E6F7 (the rest, with contents)
+ int u6_slot[8];          // plan 109 §513 C2a: ds:E6E4[0..7], record numbers (0 empty, 1 the marked other hand); only with the shadow
+ uint8 u6_e6f9[9];        // plan 109 §513 C2a: ds:E6F9[roster slot] (two-handed), [8] = ds:E701 (a root outside the roster)
+ uint8 u6_e70b;           // plan 109 §513 C2a: ds:E70B (two-handed, E70D's actor)
 
  Configuration *config;
  int game_type;
@@ -130,6 +133,12 @@ class ViewManager
  uint16 u6_cache_e6f7() const { return u6_e6f7; }
  uint16 u6_cache_load() const { return (uint16)(u6_e6f4 + u6_e6f7); } // E6F4 + E6F7 (a word)
  bool u6_cache_classic() const; // classic U6: the readers use the cache
+ void u6_cache_fill(Actor *a, Obj *c, bool clear); // plan 109 §513 C2a: 0x1DA30's slots over a root (clear: 0x1E272 with an actor root)
+ void u6_cache_fill_shown();                       // 0x1E272(E709)
+ void u6_cache_fill_member();                      // 0x1E272(roster[04B3])
+ int u6_cache_slot(int k) const { return (k >= 0 && k < 8) ? u6_slot[k] : 0; }
+ void u6_cache_set_slot(int k, int r) { if(k >= 0 && k < 8) u6_slot[k] = r; }
+ bool u6_slots_live() const; // the slots are kept (classic U6 with the shadow)
  void u6_cache_set(uint8 n, uint16 e6f4, uint16 e6f7) { if(game_type == NUVIE_GAME_U6) { u6_e6f6 = n; u6_e6f4 = e6f4; u6_e6f7 = e6f7; } } // taken earlier (the well / cow: before the spill)
  void u6_panel_refresh();
  void u6_redraw_1df45(); // plan 109 §513 2b-3: a direct 0x1DF45 (the Use family, rest)

@@ -3297,7 +3297,21 @@ bool Event::u6_get(MapCoord coord) {
     // only while the inventory view shows the leader (slots 2 and 5 = nuvie ACTOR_ARM / ACTOR_ARM_2)
     // (a two-handed object takes both: the original's ds:E6EE = 1)
     Actor *shown = view_manager->get_inventory_view()->get_inventory_widget()->get_actor();
-    if (shown == leader && leader->inventory_get_readied_object(ACTOR_ARM) != NULL
+    if (view_manager->u6_slots_live()) {
+      // [U6 orig] plan 109 §513 C2a: 30F85.c 72-82 - with 2C54 == 04B3 the cached hands decide and take the record:
+      // E6E8 empty -> it; else E6EE taken -> "No free hand" (no later recount); else E6EE
+      if (u6_same) {
+        int rec = U6ObjListBridge::get()->obj_record(r);
+        if (view_manager->u6_cache_slot(2) == 0)
+          view_manager->u6_cache_set_slot(2, rec);
+        else if (view_manager->u6_cache_slot(5) != 0) {
+          scroll->display_string("No free hand\n");
+          scroll->display_prompt();
+          return false;
+        } else
+          view_manager->u6_cache_set_slot(5, rec);
+      }
+    } else if (shown == leader && leader->inventory_get_readied_object(ACTOR_ARM) != NULL
         && (leader->inventory_get_readied_object(ACTOR_ARM_2) != NULL || leader->is_double_handed_obj_readied())) {
       scroll->display_string("No free hand\n");
       scroll->display_prompt();
@@ -3328,7 +3342,7 @@ bool Event::u6_get(MapCoord coord) {
     U6ObjListBridge::get()->cmd_get_end(r, leader, U6OL_GET_OBJ, coord.z == 0);
   }
   if (u6_same && u6_92)
-    view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x3137B 0x1E272(roster[04B3])
+    { view_manager->u6_cache_count_member(); view_manager->u6_cache_fill_member(); } // [U6 orig] plan 109 §513 C1a / C2a: 0x3137B 0x1E272(roster[04B3])
   view_manager->u6_status_number(true); // [U6 orig] 0x3137B: 0x1E272 redraws the inventory (plan 109i-39b2)
   // [U6 orig] theft 0x31380-0x3140D (surface only)
   if (stolen && coord.z == 0) {
@@ -5075,6 +5089,7 @@ bool Event::u6_ready(Obj *obj) {
   }
   if (readied) {
     view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x1E853 0x1E272(roster[04B3]) - only after a Ready
+    view_manager->u6_cache_fill_member(); // (C2a: its slots)
     view_manager->u6_status_number(true); // [U6 orig] 0x1E852: 0x1E272 (plan 109i-39b2)
   }
   scroll->display_string("\n");
@@ -5175,6 +5190,7 @@ bool Event::u6_unready(Obj *obj) {
     }
   }
   view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x1EA73 0x1E272(roster[04B3]) - also after a refusal (1E988.c 41)
+  view_manager->u6_cache_fill_member(); // (C2a: its slots)
   if (done)
     view_manager->u6_status_number(true); // [U6 orig] 0x1EA72: 0x1E272 (plan 109i-39b2)
   scroll->display_string("\n");

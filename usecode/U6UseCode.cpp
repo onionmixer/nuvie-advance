@@ -4987,6 +4987,9 @@ bool U6UseCode::u6_use_torch(Obj *obj)
     bool arm = hands && hands->inventory_get_readied_object(ACTOR_ARM) != NULL;
     // a two-handed object holds the other hand too (the original's ds:E6EE = 1, plan 109i-42 §153)
     bool arm2 = hands && (hands->inventory_get_readied_object(ACTOR_ARM_2) != NULL || hands->is_double_handed_obj_readied());
+    const bool slots = vm && vm->u6_slots_live();
+    if(slots) // [U6 orig] plan 109 §513 C2a: 0x326A6 reads the cache itself (its last fill: E709, or roster[04B3] after a Ready)
+      { arm = vm->u6_cache_slot(2) != 0; arm2 = vm->u6_cache_slot(5) != 0; }
     uint8 count = obj->qty & 0xFF;
     bridge->torch_use(obj, slot, shown, arm, arm2);
 
@@ -5037,6 +5040,11 @@ bool U6UseCode::u6_use_torch(Obj *obj)
         // [U6 orig] plan 109i-42 §198: 0x327B0-0x327CB give a single torch in a container state 0x18 with its parent
         // unchanged - it is lit where it is (not taken out, no hand, no light: 0x13305 walks an actor's direct records
         // only); the grid 0x1DF45 does not show it until 0x1BA62 writes its block out (state 8 after the re-read)
+        if(slots) // [U6 orig] plan 109 §513 C2a: 32661.c 33-38 - the record takes E6E8 when it is empty, else E6EE
+          {
+           int rec = U6ObjListBridge::get()->obj_record(obj);
+           if(vm->u6_cache_slot(2) == 0) vm->u6_cache_set_slot(2, rec); else vm->u6_cache_set_slot(5, rec);
+          }
         if(vm) vm->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x327D8 0x1D998(roster[04B3]) in this state branch only
     }
     else if(!obj->is_on_map() && !obj->is_readied())        // 0x3278D-0x327D8 (see above for the differences)
@@ -5057,6 +5065,11 @@ bool U6UseCode::u6_use_torch(Obj *obj)
         }
         if(a->has_slotless_readied())
             a->rebuild_readied_slots();                     // 0x1DA30: a later hand object can hide it
+        if(slots) // [U6 orig] plan 109 §513 C2a: 32661.c 33-38 - the record takes E6E8 when it is empty, else E6EE
+          {
+           int rec = U6ObjListBridge::get()->obj_record(obj);
+           if(vm->u6_cache_slot(2) == 0) vm->u6_cache_set_slot(2, rec); else vm->u6_cache_set_slot(5, rec);
+          }
         if(vm) vm->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x327D8 0x1D998(roster[04B3]) (32661.c 29-40)
     }
     torch->frame_n = 1;                                     // 0x327DD-0x32813

@@ -22,6 +22,7 @@ if obj ~= nil then
 	projectile(obj.tile_num, actor.x, actor.y, caster.x, caster.y, 2)
 	u6_pickpocket_take(caster, actor, obj) -- [U6 orig] 0x24509 / 0x2451C (plan 109i-42 §205)
 	if u6_cache_count_actor then u6_cache_count_actor(caster) end -- [U6 orig] plan 109 §513 C1a: 24235.c 105 0x1E272(roster[2C54])
+	if u6_cache_fill_actor then u6_cache_fill_actor(caster) end   -- (C2a: its slots)
 	player_subtract_karma(5)
 	magic_success()
 else

@@ -4992,6 +4992,17 @@ void U6ObjListBridge::cmd_ready_torch_end(Obj *src, Obj *t, bool readied)
  * 0x1B701(1, 0x5A, O) (0x1EA24-0x1EA4C). The transaction takes nuvie's remove, re-add and stack merge. */
 bool U6ObjListBridge::dat0656() const { return shadow && m && m->dat0656 != 0; }
 
+bool U6ObjListBridge::slot_fill_children(int root, std::vector<std::pair<int, int> > &out)
+{
+    out.clear();
+    if(!shadow || !m || root < 0 || root >= U6ObjList::N)
+        return false;
+    for(int r = m->first_child(root); r >= 0; r = m->next_child(root, r))
+        if((m->flags[r] & 0x18) == 0x18)
+            out.push_back(std::make_pair(r, (int)m->objw[r]));
+    return true;
+}
+
 /* plan 109 §513 3d-3: 0x1E988's torch decision on the model's chain (an irregular chain can hide a direct record that
  * nuvie's inventory list still has) - O's first direct quality-0 torch & 0x10, or flags[-1] = astat[255] & 0x10 */
 int U6ObjListBridge::unready_torch_takes(Actor *dest)

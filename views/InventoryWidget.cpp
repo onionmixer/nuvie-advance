@@ -507,7 +507,10 @@ void InventoryWidget::u6_cache_shown()
 {
  Game *g = Game::get_game();
  if(g && g->get_view_manager())
-   g->get_view_manager()->u6_cache_count(actor, container_obj);
+   {
+    g->get_view_manager()->u6_cache_count(actor, container_obj);
+    g->get_view_manager()->u6_cache_fill(actor, container_obj, true); // plan 109 §513 C2a: 0x1E272(E709) fills the slots too
+   }
 }
 
 inline uint16 InventoryWidget::get_list_position(int x, int y)
