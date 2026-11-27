@@ -4947,9 +4947,15 @@ bool U6UseCode::u6_use_torch(Obj *obj)
         viewed = party->get_actor(0);
     }
     bool shown = iv && vm->get_current_view() == (View *)iv;
-    bool arm = viewed && viewed->inventory_get_readied_object(ACTOR_ARM) != NULL;
+    // [U6 orig] plan 109 §513 3c-2a: the hand cache ds:E6E8 / E6EE is 0x1DA30's of the drawn root E709 (0x1E2B5:
+    // E70D ? E70D : roster[04B3]) - with Pickpocket's target shown, that actor's hands; the split torch still goes to
+    // roster[04B3] (0x194C:14A8). (Not modelled: a Ready / Unready since reloads the member's cache, 0x1E988 -> 0x1E272)
+    Actor *hands = viewed;
+    if(shown && iv->u6_e70d_shown() && vm->u6_e70d_actor())
+        hands = vm->u6_e70d_actor();
+    bool arm = hands && hands->inventory_get_readied_object(ACTOR_ARM) != NULL;
     // a two-handed object holds the other hand too (the original's ds:E6EE = 1, plan 109i-42 §153)
-    bool arm2 = viewed && (viewed->inventory_get_readied_object(ACTOR_ARM_2) != NULL || viewed->is_double_handed_obj_readied());
+    bool arm2 = hands && (hands->inventory_get_readied_object(ACTOR_ARM_2) != NULL || hands->is_double_handed_obj_readied());
     uint8 count = obj->qty & 0xFF;
     bridge->torch_use(obj, slot, shown, arm, arm2);
 
@@ -4987,7 +4993,10 @@ bool U6UseCode::u6_use_torch(Obj *obj)
             torch->frame_n = 0;
             torch->quality = 0;
             viewed->inventory_add_object_nostack(torch);
-            viewed->add_readied_object(torch);
+            if(!viewed->add_readied_object(torch))
+                torch->readied(); // [U6 orig] plan 109 §513 3c-2a: 0x1A968 readies it (0x18) whatever the member's hands hold
+            if(viewed->has_slotless_readied())
+                viewed->rebuild_readied_slots(); // 0x1DA30: the slots follow the record order (plan 109i-42 §153)
             torch->status |= OBJ_STATUS_TEMPORARY;
         }
         obj->qty = count - 1;
