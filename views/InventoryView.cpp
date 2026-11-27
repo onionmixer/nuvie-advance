@@ -48,6 +48,7 @@ InventoryView::InventoryView(Configuration *cfg) : View(cfg),
    doll_widget(NULL), inventory_widget(NULL), combat_button(NULL)
 {
  cursor_pos.area = INVAREA_LIST;
+ u6_e70d_view = false;
  cursor_pos.x = cursor_pos.y = 0;
  cursor_pos.px = cursor_pos.py = 0;
  cursor_tile = NULL;
@@ -72,6 +73,7 @@ bool InventoryView::set_party_member(uint8 party_member)
  }
 
  picking_pocket = false;
+ u6_e70d_view = false;
 
  if(View::set_party_member(party_member)
     && !Game::get_game()->get_event()->using_control_cheat())
@@ -105,6 +107,25 @@ bool InventoryView::set_party_member(uint8 party_member)
  return false;
 }
 
+/* [U6 orig] plan 109 §513 2c-1: 0x1E2B5 with E70D set - E709 = E70D whatever that actor is now (a party member too):
+ * its grid and doll, no name and no member arrows; 04B3 (the member slot) is not changed */
+void InventoryView::u6_show_e70d(Actor *a)
+{
+ ++u6_content_version;
+ if(lock_actor || a == NULL)
+   return;
+ picking_pocket = false;
+ is_party_member = false;
+ outside_actor = a;
+ if(doll_widget)
+   doll_widget->set_actor(a);
+ if(inventory_widget)
+   inventory_widget->set_actor(a);
+ Game::get_game()->get_event()->u6_note_inventory_root();
+ hide_buttons();
+ u6_e70d_view = true;
+}
+
 bool InventoryView::set_actor(Actor *actor, bool pickpocket)
 {
   ++u6_content_version;
@@ -123,6 +144,7 @@ bool InventoryView::set_actor(Actor *actor, bool pickpocket)
    picking_pocket = pickpocket;
    is_party_member = false;
    outside_actor = actor;
+   u6_e70d_view = false;
    if(doll_widget)
      doll_widget->set_actor(actor);
    if(inventory_widget)
@@ -211,6 +233,10 @@ void InventoryView::display_name()
  int y_off = 0;
  if(Game::get_game()->get_game_type()==NUVIE_GAME_SE)
   y_off = 1;
+ // [U6 orig] plan 109 §513 2c-1: 0x1E2B5 draws no name while E70D is set (Pickpocket's target)
+ if(!is_party_member && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style()
+    && (u6_e70d_view || Game::get_game()->get_view_manager()->u6_e70d_actor() == outside_actor))
+  return;
  if(is_party_member)
   name = party->get_actor_name(cur_party_member);
  else if(picking_pocket)
@@ -282,7 +308,7 @@ void InventoryView::display_inventory_weights()
  Actor *actor;
  if(is_party_member)
 	actor = party->get_actor(cur_party_member);
- else if(picking_pocket)
+ else if(picking_pocket || u6_e70d_view) // plan 109 §513 2c-1: E70D's actor's weights
 	actor = outside_actor;
  else
 	actor = Game::get_game()->get_player()->get_actor();

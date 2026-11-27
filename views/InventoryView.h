@@ -45,6 +45,7 @@ class InventoryView : public View {
  bool is_party_member;
  bool picking_pocket;
  Actor* outside_actor;
+ bool u6_e70d_view; // plan 109 §513 2c-1: an outside actor shown as 0x1E2B5's E70D (no name; its weights)
  bool lock_actor;
  unsigned long long u6_content_version;
 
@@ -96,6 +97,8 @@ class InventoryView : public View {
  GUI_status KeyDown(SDL_Keysym key);
  void simulate_CB_callback();
  bool is_picking_pocket() { return picking_pocket; }
+ void u6_show_e70d(Actor *a); // plan 109 §513 2c-1: 0x1E2B5's E70D - that actor, a party member or not, without name / arrows
+ bool u6_e70d_shown() const { return u6_e70d_view; }
  void lock_to_actor(bool value) { lock_actor = value; }
 
  protected:

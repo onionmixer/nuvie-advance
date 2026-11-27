@@ -60,6 +60,7 @@ class ViewManager
 {
  protected:
  int u6_033a;
+ int u6_e70d;
 
  Configuration *config;
  int game_type;
@@ -119,7 +120,13 @@ class ViewManager
  void u6_view_state_sync();
  void u6_panel_refresh();
  void u6_redraw_1df45(); // plan 109 §513 2b-3: a direct 0x1DF45 (the Use family, rest)
- void u6_draw_1e2b5();   // plan 109 §513 2b-4b: 04C0 = 0x92 and 0x1E2B5(roster[2C54]) at once (Resurrect / Enchant)
+ void u6_draw_1e2b5();
+ // [U6 orig] plan 109 §513 2c-1: ds:E70D - an actor outside the party whose inventory 0x1E2B5 shows instead of the member
+ // (Pickpocket's 0x2438E; cleared only by 0x2F969's end 0x2FC94 / the talk opcode 0x2083B)
+ // (kept as the actor number, as ds:E70D: the original does not reset it on a load - ActorManager::load frees the actors)
+ void u6_set_e70d(Actor *a);
+ Actor *u6_e70d_actor() const;
+ void u6_show_1e2b5_root(); // the 0x1E2B5 root: E70D's actor or the member   // plan 109 §513 2b-4b: 04C0 = 0x92 and 0x1E2B5(roster[2C54]) at once (Resurrect / Enchant)
  unsigned long long u6_current_view_version() const { return u6_view_version; }
  unsigned long long begin_u6_prompt() { return ++u6_prompt_serial; }
  void open_u6_prompt_views(Actor *actor, unsigned long long owner);

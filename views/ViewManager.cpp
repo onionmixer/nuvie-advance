@@ -57,13 +57,14 @@
 #include "MDSkyStripWidget.h"
 #include "DollWidget.h"
 #include "U6ObjListBridge.h"
+#include "ActorManager.h"
 
 ViewManager::ViewManager(Configuration *cfg)
 {
  config = cfg;
  config->value("config/GameType",game_type);
  current_view = NULL; gui = NULL; font = NULL;
- u6_prompt_serial=0;u6_view_version=0; u6_033a=0;
+ u6_prompt_serial=0;u6_view_version=0; u6_033a=0; u6_e70d=0;
  tile_manager = NULL; obj_manager = NULL; party = NULL;
  portrait = NULL; actor_view = NULL; inventory_view = NULL;
  portrait_view = NULL; party_view = NULL; spell_view = NULL;
@@ -254,6 +255,9 @@ void ViewManager::update()
 // We only change to portrait mode if the actor has a portrait.
 void ViewManager::set_portrait_mode(Actor *actor, const char *name)
 {
+ // [U6 orig] plan 109 §513 2c-1: the Look / talk panel 0x2F969 ends with E70D = 0 (0x2FC94), its portrait or not
+ if(game_type == NUVIE_GAME_U6)
+   u6_e70d = 0;
  if(portrait_view->set_portrait(actor, name) == true)
   {
    set_current_view((View *)portrait_view);
@@ -789,7 +793,10 @@ void ViewManager::u6_panel_refresh()
    return;
  u6_033a = 0;
  if(current_view != NULL && current_view == (View *)inventory_view && inventory_view->get_inventory_widget())
-   inventory_view->get_inventory_widget()->set_container(NULL); // the page 0, the member's own list (ds:E709)
+   {
+    u6_show_1e2b5_root(); // plan 109 §513 2c-1: E70D's actor when set
+    inventory_view->get_inventory_widget()->set_container(NULL); // the page 0, the root's own list (ds:E709)
+   }
  u6_status_number(false);
 }
 
@@ -801,6 +808,30 @@ void ViewManager::u6_panel_refresh()
 /* [U6 orig] plan 109 §513 2b-4b: Resurrect 0x22D2D-0x22D45 / Enchant 0x24827-0x24833 - 04C0 = 0x92 and 0x1E2B5 of the
  * selected member (2C54) before the pick, not at the next 0x13A67: the inventory on that member, the first page, its own
  * list, the doll drawn whole (the cursor trace gone) and the status number */
+/* [U6 orig] plan 109 §513 2c-1: 0x1E2B5's E709 = E70D when it is set (1E2B5.c: no name / arrows then), else the member -
+ * nuvie's inventory view shows that actor (InventoryView::u6_show_e70d) or goes back to its member */
+void ViewManager::u6_set_e70d(Actor *a)
+{
+ if(game_type == NUVIE_GAME_U6)
+   u6_e70d = a ? (int)a->get_actor_num() : 0;
+}
+
+Actor *ViewManager::u6_e70d_actor() const
+{
+ return u6_e70d && Game::get_game()->get_actor_manager() ? Game::get_game()->get_actor_manager()->get_actor((uint8)u6_e70d) : NULL;
+}
+
+void ViewManager::u6_show_1e2b5_root()
+{
+ if(!inventory_view)
+   return;
+ Actor *e = u6_e70d_actor();
+ if(e)
+   inventory_view->u6_show_e70d(e);
+ else if(inventory_view->u6_e70d_shown())
+   inventory_view->set_party_member(inventory_view->get_party_member_num());
+}
+
 void ViewManager::u6_draw_1e2b5()
 {
  if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style() || !inventory_view)
@@ -809,6 +840,7 @@ void ViewManager::u6_draw_1e2b5()
  set_inventory_mode();
  if(sel >= 0)
    inventory_view->set_party_member((uint8)sel);
+ u6_show_1e2b5_root(); // plan 109 §513 2c-1: E70D first
  if(inventory_view->get_inventory_widget())
    inventory_view->get_inventory_widget()->set_container(NULL);
  u6_status_number(false);

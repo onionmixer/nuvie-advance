@@ -590,6 +590,8 @@ void Converse::show_portrait(uint8 n)
         nameret = npc_name(n);
     else
         nameret = actors->look_actor(actor, false);
+    if(gametype == NUVIE_GAME_U6)
+        views->u6_set_e70d(NULL); // [U6 orig] plan 109 §513 2c-1: 0x2F969's end 0x2FC94 (also with the converse gump)
     if(game->using_new_converse_gump())
     {
         if((game->is_original_plus() && game->get_converse_gump()->W() > game->get_game_width() - game->get_background()->get_border_width())
