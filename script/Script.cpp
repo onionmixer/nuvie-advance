@@ -5192,6 +5192,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"view-state")) { // plan 109 §513 2c-1 stage 2 (test only, read-only): the current view (0 inventory, 1 party, 2 actor, 3 other) and its member
         ViewManager *vm=g->get_view_manager(); View *cv=vm->get_current_view(); int k=cv==(View *)vm->get_inventory_view()?0:cv==(View *)vm->get_party_view()?1:cv==(View *)vm->get_actor_view()?2:3;
         lua_pushinteger(L,k); lua_pushinteger(L,cv ? (int)cv->get_party_member_num() : -1); return 2; }
+    else if(!strcmp(op,"drop-instant")) { g->get_event()->u6_drop_instant = lua_toboolean(L,2) != 0; return 0; } // plan 109 §513 3a-2 (test only): land a Drop without the flight
     else if(!strcmp(op,"u6-033a")) { // plan 109 §513 2b-4a (test only, read-only): ViewManager's pending ds:033A
         lua_pushinteger(L,g->get_view_manager()->u6_033a_pending()); return 1; }
     else if(!strcmp(op,"u6-checkpoint")) { // plan 109 §513 2b-1 (test only): Event::update's command checkpoint (0x13A67) now

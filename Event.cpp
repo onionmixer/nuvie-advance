@@ -3336,15 +3336,29 @@ bool Event::u6_drop_select(Obj *obj) {
   if (game->get_game_type() != NUVIE_GAME_U6 || map_window->get_interface() != INTERFACE_NORMAL || !u6_drop_cmd
       || !obj || !obj->is_in_inventory())
     return false;
-  Actor *owner = obj->get_actor_holding_obj();
-  if (!owner || !owner->is_in_party())
+  Actor *holder = obj->get_actor_holding_obj();
+  if (!holder)
     return false;
+  Actor *owner = holder;
+  // [U6 orig] plan 109 §513 2c-1 stage 3a-2: 0x30B6A's actor is roster[04B3] (30B6A.c: uVar4), the panel's member, not the
+  // record's holder - a record of E70D's actor (Pickpocket's target shown) is dropped by that member: its moves, line of
+  // sight, ring and the 0x1B8B8 subtraction are the member's; the record leaves the NPC
+  InventoryView *u6_iv = view_manager->get_inventory_view();
+  bool u6_shown = game_type_u6() && u6_iv && view_manager->get_current_view() == (View *)u6_iv;
+  if (!holder->is_in_party() && !(u6_shown && u6_iv->u6_e70d_shown() && view_manager->u6_e70d_actor() == holder))
+    return false;
+  if (u6_shown) {
+    Actor *member = player->get_party()->get_actor(u6_iv->get_party_member_num());
+    if (member)
+      owner = member;
+  }
   drop_obj = obj;
   u6_drop_active = true;
   u6_drop_asking = false;
   u6_drop_src_hidden = u6_prompt_was_hidden; // [U6 orig] §220h: the pick's endAction just ran (select_obj -> endAction -> doAction)
   u6_drop_l.src = obj;
   u6_drop_l.owner = owner;
+  u6_drop_l.holder = holder;
   scroll->display_string(u6_name(obj)); // [U6 orig] 0x30BA5: the name alone (plan 109i-39)
   scroll->display_string("\n");
   if (drop_from_key)
@@ -3477,6 +3491,8 @@ void Event::u6_drop_land() {
     // [U6 orig] plan 109 §513 3a-1: class 2 as gold - a new part (0x30EB1's 0x1B701, the chosen record's quality), then
     // 0x1B8B8 over the owner's tree (30B6A.c 124), not units taken from the chosen stack
     Obj *part = cls == 4 ? u6_new_gold(l.qty) : cls != 0 ? u6_copy_units(obj_manager, s, l.qty) : s;
+    if (part == s && l.holder && l.holder != l.owner && !l.holder->is_in_party() && s->is_in_inventory())
+      l.holder->inventory_remove_obj(s, false); // plan 109 §513 3a-2: as above (0x1B59D moves the record)
     obj_manager->moveto_container(part, l.first, cls != 0);
     // (nuvie keeps a stackable's quality in qty's high byte for the save; a merge added the target's word, an unmerged
     // part has only its count - its quality is put back there)
@@ -3508,6 +3524,10 @@ void Event::u6_drop_land() {
     obj_manager->add_obj(n, OBJ_ADD_TOP);
     bridge->cmd_drop_end(U6OL_DROP_MAP_STACK, s, n, NULL, l.req.x, l.req.y, l.req.z);
   } else { // [U6 orig] 0x30F57: relocated
+    // [U6 orig] plan 109 §513 3a-2: from an NPC (E70D's) only the record moves (0x1B26F): no unready code on the NPC - the
+    // ring's 0x1E937 is the member's (below)
+    if (l.holder && l.holder != l.owner && !l.holder->is_in_party() && s->is_in_inventory())
+      l.holder->inventory_remove_obj(s, false);
     obj_manager->moveto_map(s, l.req);
     s->set_ok_to_take(true, true);
     bridge->cmd_drop_end(U6OL_DROP_MAP_OBJ, s, s, NULL, l.req.x, l.req.y, l.req.z);
