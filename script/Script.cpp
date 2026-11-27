@@ -5209,6 +5209,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,(int)e->get_mode()); lua_pushboolean(L,e->get_input()->select_from_inventory); lua_pushboolean(L,e->cursor_mode);
         lua_pushboolean(L,mw->selftest_show_cursor()); lua_pushinteger(L,(int)WRAPPED_COORD(c.x-mw->get_cur_x(),c.z)); lua_pushinteger(L,(int)(c.y-mw->get_cur_y()));
         lua_pushboolean(L,vm->get_current_view()==vm->get_inventory_view()); lua_pushboolean(L,g->get_gui()->get_focused_widget()==vm->get_inventory_view()); return 8; }
+    else if(!strcmp(op,"converse-stop")) { g->get_converse()->stop(); lua_pushboolean(L,g->get_converse()->running()); return 1; } // plan 109 §513 (test only): Converse::stop, the end "bye" reaches
+    else if(!strcmp(op,"party-remove-tail")) { Party *pt=g->get_party(); int n=pt->get_party_size(); Actor *ac=n>1?pt->get_actor(n-1):NULL; // plan 109 §513 (test only): the living last member leaves
+        if(ac) pt->remove_actor(ac); lua_pushinteger(L,pt->get_party_size()); return 1; }
     else if(!strcmp(op,"converse-start")) { // (test only) Converse::start without Actor.talk's update loop -> started
         Actor *ac=nscript_get_actor_from_args(L,2); lua_pushboolean(L,ac && g->get_converse()->start(ac)); return 1; }
     else if(!strcmp(op,"converse-step")) { // (test only) one Converse::continue_script -> running, the scroll's input open, a page break
