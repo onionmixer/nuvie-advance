@@ -5206,6 +5206,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); iv->moveCursorToInventory((uint8)luaL_checkinteger(L,2),(uint8)luaL_checkinteger(L,3));
         iv->selftest_update_cursor(); return 0; } // (get_objAtCursor hit-tests the pixels)
     else if(!strcmp(op,"inv-mouse-down")) { InventoryWidget *w=g->get_view_manager()->get_inventory_view()->get_inventory_widget(); w->selftest_mouse_down_arrow(); lua_pushinteger(L,w->u6_row_offset()); return 1; } // plan 109 §513 C1a (test only): a click on the down arrow -> the row
+    else if(!strcmp(op,"u6-slot0")) { lua_pushinteger(L,g->get_view_manager()->u6_cache_slot(0)); return 1; } // plan 109 §513 C2a-2 (test only, read-only): E6E4
     else if(!strcmp(op,"u6-slots")) { ViewManager *vm=g->get_view_manager(); lua_pushinteger(L,vm->u6_cache_slot(2)); lua_pushinteger(L,vm->u6_cache_slot(5)); return 2; } // plan 109 §513 C2a (test only, read-only): E6E8 / E6EE
     else if(!strcmp(op,"u6-load")) { ViewManager *vm=g->get_view_manager(); lua_pushinteger(L,vm->u6_cache_e6f4()); lua_pushinteger(L,vm->u6_cache_e6f7()); return 2; } // plan 109 §513 C1b (test only, read-only)
     else if(!strcmp(op,"u6-e6f6")) { lua_pushinteger(L,g->get_view_manager()->u6_cache_e6f6()); return 1; } // plan 109 §513 C1a (test only, read-only)
@@ -6876,7 +6877,32 @@ static int nscript_u6_selftest_ready(lua_State *L)
 	Obj *obj = nscript_get_obj_from_args(L, 1);
 	if(obj == NULL)
 		return luaL_error(L, "u6_selftest_ready: no object");
-	bool r = Game::get_game()->get_event()->ready(obj, obj->get_actor_holding_obj());
+	// plan 109 §513 C2a-2 (test only): a panel Ready picks from the shown member, so its cache (0x1E2B5's fill) is the
+	// holder's - show the holder as the inventory view does for the Ready, then put the previous member back
+	Game *g = Game::get_game();
+	Actor *holder = obj->get_actor_holding_obj();
+	InventoryView *iv = g->get_view_manager()->get_inventory_view();
+	// (a locked view - an NPC's inventory shown - is left as it is)
+	bool shown = holder && g->get_game_type() == NUVIE_GAME_U6 && !g->is_new_style() && g->get_party()->contains_actor(holder)
+	             && !iv->selftest_locked();
+	uint8 old = iv->get_party_member_num();
+	View *old_view = g->get_view_manager()->get_current_view();
+	uint8 old_view_member = old_view ? old_view->get_party_member_num() : 0;
+	if(shown)
+	{
+		g->get_view_manager()->set_inventory_mode();
+		iv->set_party_member((uint8)g->get_party()->get_member_num(holder));
+	}
+	bool r = g->get_event()->ready(obj, holder);
+	if(shown)
+	{
+		iv->set_party_member(old);
+		if(old_view && old_view != (View *)iv)
+		{
+			g->get_view_manager()->set_current_view(old_view); // (Move's acting member follows the shown view: 3b-3)
+			old_view->set_party_member(old_view_member);       // (set_current_view copies the inventory's member)
+		}
+	}
 	lua_pushboolean(L, r);
 	return 1;
 }

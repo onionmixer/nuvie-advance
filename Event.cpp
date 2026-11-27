@@ -5014,6 +5014,16 @@ bool Event::u6_e70d_shown_holder(Actor *holder) {
       && holder == view_manager->u6_e70d_actor();
 }
 
+/* [U6 orig] plan 109 §513 C2a-2: 0x1B59D(0x18, root, r) / 0x1A968's readied record when the cache allowed a slot nuvie's
+ * live slots refuse - out of any bag to the holder's inventory head, readied without a slot, the slots rebuilt (§153) */
+void Event::u6_ready_slotless(Actor *h, Obj *o) {
+  if (o->is_in_container() || !o->is_in_inventory())
+    h->inventory_add_object(o, NULL, false);
+  h->u6_inventory_to_front(o);
+  o->readied();
+  h->rebuild_readied_slots();
+}
+
 bool Event::u6_ready(Obj *obj) {
   Actor *h = obj->get_actor_holding_obj();
   // [U6 orig] plan 109 §513 3d: 0x1E69B's uVar3 = roster[04B3] - its strength, the ring's flag 2 and 0x37940's square;
@@ -5040,18 +5050,48 @@ bool Event::u6_ready(Obj *obj) {
   if (view_manager->u6_cache_classic())
     e6f4 = view_manager->u6_cache_e6f4(); // [U6 orig] plan 109 §513 C1b: 0x1E72F reads the cache (no recount before it)
   bool readied = false;
+  // [U6 orig] plan 109 §513 C2a-2: 1E69B.c 39-70 - the slot comes from the cache (E6E4..), not the holder's live slots:
+  // class 8: E6E8 empty -> E6EE empty ? 2 (E6EE = 1, E6F9[04B3] = 1) : 5, else 2; class 2 over a taken E6E8 with E6EE empty
+  // -> 5; class 5 over a taken E6EE with E6E8 empty -> 2; a ring -> E6EA empty ? 3 : 6; the Ready runs only if that slot
+  // is 0 ("No place to put!" otherwise). Then the record is readied on its root (0x1B59D / 0x1A968) and the slot written
+  const bool slots = view_manager->u6_slots_live();
+  int u6s = (int)cls;
+  bool u6_free = true;
+  // (the choice - and its class-8 marks - runs after the class / weight gates, as 1E69B.c 26-39)
+  auto u6_choose = [&]() {
+  if (slots && cls != 0xFFFF) {
+    const int c2 = view_manager->u6_cache_slot(2), c5 = view_manager->u6_cache_slot(5), c3 = view_manager->u6_cache_slot(3);
+    if (cls == 8) {
+      if (c2 != 0) u6s = 2;
+      else if (c5 != 0) u6s = 5;
+      else { u6s = 2; view_manager->u6_cache_set_slot(5, 1); view_manager->u6_cache_set_flag_member(); }
+    } else if (cls == 2 && c2 != 0 && c5 == 0) u6s = 5;
+    else if (cls == 5 && c5 != 0 && c2 == 0) u6s = 2;
+    else if (cls == 9) u6s = c3 == 0 ? 3 : 6;
+    u6_free = view_manager->u6_cache_slot(u6s) == 0;
+  }
+  };
   if (cls == 0xFFFF)
     scroll->display_string("\nCan't be readied!\n");
   else if ((sint16)(uint16)(obj_manager->get_obj_weight_unscaled(obj->obj_n) + e6f4) > (sint16)(m->get_strength() * 10))
     scroll->display_string("\nToo heavy!\n");
-  else if (obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION) { // the slot test comes first (0x1E7BB), then 0x1B59D refuses
-    if (h->inventory_get_readied_object(ACTOR_NECK) != NULL)
+  else if ((u6_choose(), false)) {
+    // (never taken: the slot choice of the cache, after the gates)
+  } else if (obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION) { // the slot test comes first (0x1E7BB), then 0x1B59D refuses
+    if (slots ? !u6_free : h->inventory_get_readied_object(ACTOR_NECK) != NULL)
       scroll->display_string("\nNo place to put!\n");
+    else if (slots) {
+      // [U6 orig] plan 109 §513 C2a-2: past the slot test 0x1B59D refuses without a word, and Ready goes on - the slot takes
+      // its return (the record), E6F6 - 1, then 0x1E272(roster[04B3])
+      view_manager->u6_cache_set_slot(u6s, U6ObjListBridge::get()->obj_record(obj));
+      view_manager->u6_cache_count_member();
+      view_manager->u6_cache_fill_member();
+    }
   } else if (torch) {
     // [U6 orig] 0x1E7EC-0x1E82B (plan 31): the stack's count - 1 (0x1AC65 at 0), and a new torch is readied:
     // 0x1A968(A, 1, 0x18, 0x5A) - frame 0, quantity 1, quality 0, flags 0x38 (temporary; nuvie keeps its ok-to-take
     // on inventory objects, see Actor::inventory_add_object)
-    if (!h->can_ready_obj(obj))
+    if (slots ? !u6_free : !h->can_ready_obj(obj))
       scroll->display_string("\nNo place to put!\n");
     else {
       U6ObjListBridge *bridge = U6ObjListBridge::get();
@@ -5061,6 +5101,9 @@ bool Event::u6_ready(Obj *obj) {
       if (t != obj)
         h->inventory_add_object_nostack(t);
       readied = h->add_readied_object(t);
+      if (!readied && slots) { u6_ready_slotless(h, t); readied = true; } // C2a-2: the cache allowed it (0x1A968 readies it)
+      if (readied && slots)
+        view_manager->u6_cache_set_slot(u6s, bridge->obj_record(t));
       if (readied && t == obj && direct)
         h->u6_inventory_to_front(t); // [U6 orig] the last one too: 0x1A968 puts the new record after the actor (§154)
       t->quality = 0;
@@ -5071,7 +5114,14 @@ bool Event::u6_ready(Obj *obj) {
     U6ObjListBridge *bridge = U6ObjListBridge::get();
     bridge->cmd_ready_begin(obj, h);
     bool direct = obj->is_in_inventory() && !obj->is_in_container() && obj->get_actor_holding_obj() == h;
-    readied = h->add_readied_object(obj);
+    if (slots && !u6_free)
+      readied = false; // [U6 orig] plan 109 §513 C2a-2: the cached slot is taken
+    else {
+      readied = h->add_readied_object(obj);
+      if (!readied && slots) { u6_ready_slotless(h, obj); readied = true; direct = false; } // C2a-2: 0x1B59D(0x18) whatever h's live slots
+      if (readied && slots)
+        view_manager->u6_cache_set_slot(u6s, bridge->obj_record(obj));
+    }
     if (readied && direct)
       h->u6_inventory_to_front(obj); // [U6 orig] 0x1E836 0x1B59D(0x18): the record right after the actor (plan 109i-42 §154)
     bridge->cmd_ready_end(obj, readied);

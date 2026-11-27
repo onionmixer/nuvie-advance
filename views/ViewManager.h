@@ -138,6 +138,7 @@ class ViewManager
  void u6_cache_fill_member();                      // 0x1E272(roster[04B3])
  int u6_cache_slot(int k) const { return (k >= 0 && k < 8) ? u6_slot[k] : 0; }
  void u6_cache_set_slot(int k, int r) { if(k >= 0 && k < 8) u6_slot[k] = r; }
+ void u6_cache_set_flag_member(); // Ready's class 8: E6F9[04B3] = 1 (1E69B.c 36)
  bool u6_slots_live() const; // the slots are kept (classic U6 with the shadow)
  void u6_cache_set(uint8 n, uint16 e6f4, uint16 e6f7) { if(game_type == NUVIE_GAME_U6) { u6_e6f6 = n; u6_e6f4 = e6f4; u6_e6f7 = e6f7; } } // taken earlier (the well / cow: before the spill)
  void u6_panel_refresh();

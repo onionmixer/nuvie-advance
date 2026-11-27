@@ -861,6 +861,15 @@ void ViewManager::u6_cache_fill(Actor *a, Obj *c, bool clear)
    }
 }
 
+void ViewManager::u6_cache_set_flag_member()
+{
+ if(inventory_view)
+   {
+    uint8 k = inventory_view->get_party_member_num();
+    u6_e6f9[k < 8 ? k : 8] = 1;
+   }
+}
+
 void ViewManager::u6_cache_fill_shown()
 {
  if(inventory_view && inventory_view->get_inventory_widget())
