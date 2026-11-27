@@ -154,7 +154,7 @@ void U6ObjListBridge::reset()
     seq_upd = false; copy_mem = NULL; copy_ov.clear(); gather_made = NULL;
     gd_fn = NULL; gd_pre = NULL; gd_ctx = NULL; death_keep_wt = -1;
     tele_started = false; tele_parking = false; tele_ladder_avatar = false; gather_avatar = 0; d17b2 = 1; rest_fire_rec = -1;
-    hz_home.clear(); hz_back.clear(); res = NULL; body_drop = NULL;
+    hz_home.clear(); hz_back.clear(); hz_owner.clear(); res = NULL; body_drop = NULL;
     explosion_state=U6ExplosionFootprint::State();
     // ds:0338/033E/2A48 are process state, not object-list generation state.
     hm_rider = NULL; hm_word0 = -1; hm_body = -1; hm_old_body = NULL; hm_destroyed.clear(); hc_old_back = NULL; hc_old_rec = -1;
@@ -6390,6 +6390,37 @@ void U6ObjListBridge::hz_restore()
         if(h->second.vis) a->show(); else a->hide();
     }
     hz_home.clear();
+    // plan 109 §511: the riders' backs owned as before a live run's geometric re-owning - all of them or none (a death after
+    // the exchange may have deleted one: then nuvie keeps the run's owners, a recorded limit)
+    if(!hz_owner.empty())
+    {
+        bool ok = true;
+        std::set<Obj *> seen;
+        for(std::map<int, HzOwner>::iterator w = hz_owner.begin(); w != hz_owner.end() && ok; ++w)
+        {
+            Actor *a = am->get_actor((uint8)w->first);
+            Obj *o = w->second.back;
+            int r = obj_record(o);
+            std::list<Obj *> *l = a ? a->get_surrounding_obj_list() : NULL;
+            if(w->second.epoch != model_generation || w->second.lifetime != actor_lifetime(w->first) || !a || !a->is_alive()
+               || !l || l->size() != 1 || r < 0x100 || r >= U6ObjList::N || rec_obj[r] != o || destroyed_bound.count(o) || !o->is_on_map()
+               || !seen.insert(o).second)
+                ok = false;
+        }
+        if(ok)
+        {
+            for(std::map<int, HzOwner>::iterator w = hz_owner.begin(); w != hz_owner.end(); ++w)
+                am->get_actor((uint8)w->first)->unlink_surrounding_objects(false);
+            for(std::map<int, HzOwner>::iterator w = hz_owner.begin(); w != hz_owner.end(); ++w)
+            {
+                am->get_actor((uint8)w->first)->add_surrounding_obj(w->second.back);
+                w->second.back->quality = (uint8)w->first;
+            }
+        }
+        else if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST hazard restore: the riders' backs stay as the run left them (a back or a rider is gone)\n");
+        hz_owner.clear();
+    }
     // plan 109i-42 §133: a rider's back and head pose as nuvie had them (the model is not rolled back: a stop follows)
     ObjManager *om = Game::get_game()->get_obj_manager();
     for(std::map<Obj *, HzBack>::iterator k = hz_back.begin(); k != hz_back.end(); ++k)
@@ -6473,6 +6504,63 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         Actor *r0 = n > 0 ? am->get_actor((uint8)roster[0]) : NULL;
         if(r0) hz_player->u6_select_raw(r0);
     }
+    if(!proj && !aboard)
+    {
+        // [U6 orig] plan 109 §511: the original keeps no owner of a back - the hit's 0x2C2E5 / 0x2B5A4 (and 0x34C80's dismount)
+        // find it by geometry on the record list as the run has left it. A formation's moves can exchange two riders' backs
+        // (§150): before the hazard's Lua (it reads nuvie's body lists: the dismount, show / hide) each living rider owns the
+        // back the model's 0x19613 picks now, when the picks are the riders' backs exchanged; anything else is a named stop
+        struct RO { Actor *ac; int a; Obj *cur; int cur_r; int pick; };
+        std::vector<RO> ro;
+        for(int i = 0; i < n; i++)
+        {
+            int a = roster[i];
+            Actor *ac = am->get_actor((uint8)a);
+            if(!ac || !ac->is_alive() || (m->astat[a] & 0x10) || ac->get_obj_n() != OBJ_U6_HORSE_WITH_RIDER || (m->flags[a] & 0x18))
+                continue;
+            std::list<Obj *> *l = ac->get_surrounding_obj_list();
+            if(!l || l->size() != 1)
+                continue;                                // (the projection below stops on it)
+            RO e = { ac, a, l->front(), obj_record(l->front()), rear_other_part_in(*m, a) };
+            ro.push_back(e);
+        }
+        bool same = true;
+        for(size_t i = 0; i < ro.size(); i++)
+            if(ro[i].pick != ro[i].cur_r) same = false;
+        if(!same)
+        {
+            std::set<int> curs, picks;
+            for(size_t i = 0; i < ro.size(); i++) curs.insert(ro[i].cur_r);
+            bool perm = true;
+            for(size_t i = 0; i < ro.size() && perm; i++)
+            {
+                int p = ro[i].pick;
+                if(!curs.count(p) || !picks.insert(p).second || p < 0x100 || p >= U6ObjList::N || !rec_obj[p] || obj_record(rec_obj[p]) != p
+                   || destroyed_bound.count(rec_obj[p]) || !rec_obj[p]->is_on_map())
+                    perm = false;
+            }
+            if(!perm)
+                { stop("gathering hazard: the riders' backs by the model's geometry are not their own backs exchanged (not translated)"); return false; }
+            for(size_t i = 0; i < ro.size(); i++)
+            {
+                if(!hz_back.count(ro[i].cur))            // the pose to restore, with its owner before the exchange
+                    hz_back[ro[i].cur] = HzBack { ro[i].cur_r, ro[i].cur->x, ro[i].cur->y, ro[i].cur->z, (uint8)ro[i].cur->frame_n,
+                                                  ro[i].ac->get_obj_n(), (uint8)ro[i].ac->get_frame_n(), ro[i].a, model_generation, actor_lifetime(ro[i].a) };
+                if(!hz_owner.count(ro[i].a))
+                    hz_owner[ro[i].a] = HzOwner { ro[i].cur, model_generation, actor_lifetime(ro[i].a) };
+            }
+            for(size_t i = 0; i < ro.size(); i++)
+                if(ro[i].pick != ro[i].cur_r) ro[i].ac->unlink_surrounding_objects(false);
+            for(size_t i = 0; i < ro.size(); i++)
+                if(ro[i].pick != ro[i].cur_r)
+                {
+                    ro[i].ac->add_surrounding_obj(rec_obj[ro[i].pick]);
+                    rec_obj[ro[i].pick]->quality = (uint8)ro[i].a;
+                    if(getenv("U6_OBJLIST_TRACE"))
+                        fprintf(stderr, "U6OBJLIST gathering hazard: rider %d's back is record %d (was %d)\n", ro[i].a, ro[i].pick, ro[i].cur_r);
+                }
+        }
+    }
     for(int i = 0; i < n; i++)
     {
         int a = roster[i];
@@ -6519,8 +6607,11 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
                 hz_home[a] = HzHome { ac->get_x(), ac->get_y(), ac->get_z(), ac->is_visible(), model_generation, actor_lifetime(a) };
             ac->u6_place(m->X(a), m->Y(a), m->Z(a));
             U6Actor *u = static_cast<U6Actor *>(ac);
-            u->u6_set_type_keep_frame(m->objw[a] & 0x3FF);
-            u->u6_take_frame((m->objw[a] >> 10) & 0x3F);
+            if(u6_objw_actor(ac) != m->objw[a])           // (plan 109 §511: a sleeper's death word kept as it is - its actor type)
+            {
+                u->u6_set_type_keep_frame(m->objw[a] & 0x3FF);
+                u->u6_take_frame((m->objw[a] >> 10) & 0x3F);
+            }
             if(bo)
             {
                 ObjManager *om = Game::get_game()->get_obj_manager();
@@ -10680,7 +10771,9 @@ try
         std::list<Obj *> *l = ac->get_surrounding_obj_list();
         if(t == 0x1AF)
         {
-            if(!l || l->size() != 1)
+            // (plan 109 §511, codex: the original's sleep dismounts a rider first - 0x2B5A4 / 0x34C80, U6Sleep.h - so an asleep
+            //  rider is nuvie's own state: not taken)
+            if(!l || l->size() != 1 || ac->is_sleeping())
                 return -1;
             Obj *bo = l->front();
             int rb = obj_record(bo);
@@ -10697,8 +10790,16 @@ try
         // [U6 orig] plan 109i-42 §253: the mouse 0x162 (Sherry joins) too - 0x26DC6's contact exception (26DC6:19, the
         // model U6Formation.h:84) and 0x263D4's one-frame-a-direction branch (263D4:188, U6Facing.h:262); nuvie's mouse
         // frame is its direction (U6Actor.cpp:547), so the model's word goes onto it unchanged
-        else if(l || !((t >= 0x178 && t <= 0x19A) || t == 0x16B || t == 0x162))
+        // [U6 orig] plan 109 §511: a sleeper lies with its type's death word (0x2B5A4, U6Sleep.h; nuvie U6Actor::set_asleep /
+        // wt_sleep) - 0x26F03 leaves it where it is (26F03:50, U6Formation.h): taken by its own type
+        else if(l)
             return -1;
+        else
+        {
+            int bt = ac->is_sleeping() ? ac->get_base_obj_n() : t;
+            if(!((bt >= 0x178 && bt <= 0x19A) || bt == 0x16B || bt == 0x162))
+                return -1;
+        }
         snap.push_back(ac->get_actor_num());
     }
     sync_payload();
@@ -10742,7 +10843,7 @@ try
     if(m->level != anchor->get_z())
         return -1;
     CallOwner owner(this);
-    hz_home.clear(); hz_back.clear();
+    hz_home.clear(); hz_back.clear(); hz_owner.clear();
     std::vector<int> draws;
     std::string why;
     struct Out { int a; int x, y, z, objw, mf, st, mp; };
@@ -10801,28 +10902,35 @@ try
             // effect-free run with no dead rider whose picks are a permutation of the riders' own backs is taken, and
             // nuvie's body lists follow the live run's picks afterwards (below). Anything else is refused as before
             bool any_dead = false, same = true, swapped_bad = false;
-            std::vector<int> picks;
+            // plan 109 §511: against the riders' backs as they own them now - a live hazard re-owns them by the model's
+            // geometry before its Lua (gather_hazard), and a dead rider's went with its dismount
+            std::vector<int> picks(backs.size(), -1), curr(backs.size(), -1);
             for(size_t i = 0; i < backs.size(); i++)
             {
-                bool dead = gr.dead_riders.count(backs[i].a) || (x->astat[backs[i].a] & 0x10);
-                int p = rear_other_part_in(*x, backs[i].a);
+                // (codex: a rider the run's sleep dismounted alive - 0x2B5A4 -> 0x34C80 - lost its back as a dead one did)
+                bool dead = gr.dead_riders.count(backs[i].a) || (x->astat[backs[i].a] & 0x10) || (x->objw[backs[i].a] & 0x3FF) != 0x1AF;
                 any_dead = any_dead || dead;
-                picks.push_back(p);
-                if(!dead && p != backs[i].rb)
+                if(dead)
+                    continue;
+                Actor *rd = am->get_actor((uint8)backs[i].a);
+                std::list<Obj *> *l = rd ? rd->get_surrounding_obj_list() : NULL;
+                curr[i] = l && l->size() == 1 ? obj_record(l->front()) : -1;
+                picks[i] = rear_other_part_in(*x, backs[i].a);
+                if(curr[i] < 0)
+                    bad = true;
+                else if(picks[i] != curr[i])
                     same = false;
             }
+            (void)any_dead;
             if(!bad && !same)
             {
-                bool perm = !effects && !any_dead;
-                std::set<int> seen;
-                for(size_t i = 0; i < picks.size() && perm; i++)
-                {
-                    bool own = false;
-                    for(size_t j = 0; j < backs.size(); j++)
-                        if(backs[j].rb == picks[i]) own = true;
-                    if(!own || !seen.insert(picks[i]).second)
+                bool perm = true;
+                std::set<int> cs, seen;
+                for(size_t i = 0; i < backs.size(); i++)
+                    if(curr[i] >= 0) cs.insert(curr[i]);
+                for(size_t i = 0; i < backs.size() && perm; i++)
+                    if(curr[i] >= 0 && (!cs.count(picks[i]) || !seen.insert(picks[i]).second))
                         perm = false;
-                }
                 if(!perm)
                     bad = swapped_bad = true;
                 else if(live)
@@ -10830,16 +10938,20 @@ try
             }
             for(size_t i = 0; i < backs.size() && effects && !bad; i++)
             {
-                if(gr.dead_riders.count(backs[i].a))
-                    continue;                            // §134: its back went with 0x2B5A4's dismount
-                int rb = backs[i].rb;
-                if(rec_obj[rb] != backs[i].o || obj_record(backs[i].o) != rb || (x->flags[rb] & 0x18) != 0)
+                if(curr[i] < 0)
+                    continue;                            // §134: a dead rider's back went with 0x2B5A4's dismount
+                int rb = curr[i];
+                Obj *bo = rec_obj[rb];
+                bool start = false;
+                for(size_t j = 0; j < backs.size(); j++)
+                    if(backs[j].rb == rb && backs[j].o == bo) start = true;
+                if(!bo || !start || obj_record(bo) != rb || destroyed_bound.count(bo) || (x->flags[rb] & 0x18) != 0)
                     bad = true;
             }
             if(bad)
             {
                 if(!live) return -1;
-                why = swapped_bad ? "step formation: the riders' backs were exchanged in a run with effects or a dead rider (not translated)"
+                why = swapped_bad ? "step formation: the riders' backs by the model's geometry are not their own backs exchanged (not translated)"
                                   : "step formation: a record outside the riders' bodies changed (not translated)";
             }
         }
@@ -10873,68 +10985,80 @@ try
             { a->set_movement_flags(o.mf); a->u6_set_status_byte(o.st); continue; }   // plan 109 §496 G1: a contained A record - hidden
         a->u6_place((uint16)o.x, (uint16)o.y, (uint8)o.z);
         U6Actor *u = static_cast<U6Actor *>(a);
-        u->u6_set_type_keep_frame(o.objw & 0x3FF);
-        u->u6_take_frame((o.objw >> 10) & 0x3F);
+        if(u6_objw_actor(a) != o.objw)                   // (plan 109 §511: a sleeper's death word - its actor type kept)
+        {
+            u->u6_set_type_keep_frame(o.objw & 0x3FF);
+            u->u6_take_frame((o.objw >> 10) & 0x3F);
+        }
         a->set_movement_flags(o.mf);
         a->u6_set_status_byte(o.st);
         if(u6_objw_actor(a) != o.objw)
             { snprintf(b, sizeof(b), "step formation: party member %d's word %x differs from the model's %x", o.a, u6_objw_actor(a), o.objw); stop(b); return 0; }
     }
-    // [U6 orig] plan 109i-42 §131: the moving rider's back as the run left it - 0x1B26F's body() and 0x263D4 (as actor_face)
+    // [U6 orig] plan 109i-42 §131: the moving rider's back as the run left it - 0x1B26F's body() and 0x263D4 (as actor_face).
+    // plan 109 §511: each living rider's back as it owns it now (a live hazard may have re-owned it by the geometry); it
+    // must be one of the riders' backs before the run
+    std::vector<Obj *> cur(backs.size(), (Obj *)NULL);
     for(size_t i = 0; i < backs.size(); i++)
     {
         const Back &k = backs[i];
-        if(dead_riders_live.count(k.a))
-            continue;                                    // §134: a dead rider's back went with its dismount
+        if(dead_riders_live.count(k.a) || (m->objw[k.a] & 0x3FF) != 0x1AF)
+            continue;                                    // §134: a dead rider's back went with its dismount (§511: a sleeper's too)
         Actor *rider = am->get_actor((uint8)k.a);
         std::list<Obj *> *l = rider->get_surrounding_obj_list();
-        if(rec_obj[k.rb] != k.o || obj_record(k.o) != k.rb || !l || l->size() != 1 || l->front() != k.o || (m->flags[k.rb] & 0x18) != 0)
+        Obj *bo = l && l->size() == 1 ? l->front() : NULL;
+        int rb = bo ? obj_record(bo) : -1;
+        bool start = false;
+        for(size_t j = 0; j < backs.size(); j++)
+            if(backs[j].rb == rb && backs[j].o == bo) start = true;
+        if(!bo || !start || rec_obj[rb] != bo || (m->flags[rb] & 0x18) != 0)
             { stop("step formation: the rider's back is not bound as before the run"); return 0; }
+        cur[i] = bo;
         ObjManager *om = game->get_obj_manager();
         txn_begin(U6OL_FACE, rider);
-        k.o->frame_n = m->objw[k.rb] >> 10;
-        if(k.o->x != m->X(k.rb) || k.o->y != m->Y(k.rb) || k.o->z != m->Z(k.rb))
+        bo->frame_n = m->objw[rb] >> 10;
+        if(bo->x != m->X(rb) || bo->y != m->Y(rb) || bo->z != m->Z(rb))
         {
-            if(!om->remove_obj_from_map(k.o))
+            if(!om->remove_obj_from_map(bo))
                 { txn_end(); stop("step formation: the rider's back to move is not on the map"); return 0; }
-            k.o->x = m->X(k.rb); k.o->y = m->Y(k.rb); k.o->z = m->Z(k.rb);
-            om->add_obj(k.o, OBJ_ADD_TOP);
+            bo->x = m->X(rb); bo->y = m->Y(rb); bo->z = m->Z(rb);
+            om->add_obj(bo, OBJ_ADD_TOP);
         }
         txn_end();
-        if(u6_objw(k.o) != m->objw[k.rb])
+        if(u6_objw(bo) != m->objw[rb])
             { stop("step formation: the rider's back word differs from the model's"); return 0; }
     }
     // [U6 orig] plan 109i-42 §150: the backs exchanged by the original's geometry - each rider takes the object bound to
     // the record its 0x19613 now picks (every list is unlinked first: an unlink clears the object's actor flag), and the
-    // back's quality names its rider as nuvie's own bodies do (U6Actor::init_surrounding_obj; the save keeps the model's)
+    // back's quality names its rider as nuvie's own bodies do (U6Actor::init_surrounding_obj; the save keeps the model's).
+    // plan 109 §511: from the backs as owned now (living riders only)
     if(!swap_live.empty())
     {
         std::vector<Obj *> to(backs.size(), (Obj *)NULL);
         for(size_t i = 0; i < backs.size(); i++)
         {
+            if(!cur[i])
+                continue;
             int p = swap_live[i];
-            Actor *rider = am->get_actor((uint8)backs[i].a);
-            std::list<Obj *> *l = rider ? rider->get_surrounding_obj_list() : NULL;
             for(size_t j = 0; j < backs.size(); j++)
-                if(backs[j].rb == p) to[i] = backs[j].o;
-            if(!to[i] || rec_obj[p] != to[i] || obj_record(to[i]) != p || !l || l->size() != 1 || l->front() != backs[i].o
-               || rear_other_part(backs[i].a) != p)
+                if(cur[j] && obj_record(cur[j]) == p) to[i] = cur[j];
+            if(!to[i] || rec_obj[p] != to[i] || rear_other_part(backs[i].a) != p)
                 { stop("step formation: the riders' exchanged backs are not bound as the run left them"); return 0; }
         }
         for(size_t i = 0; i < backs.size(); i++)
-            if(to[i] != backs[i].o)
+            if(cur[i] && to[i] != cur[i])
                 am->get_actor((uint8)backs[i].a)->unlink_surrounding_objects(false);
         for(size_t i = 0; i < backs.size(); i++)
-            if(to[i] != backs[i].o)
+            if(cur[i] && to[i] != cur[i])
             {
                 Actor *rider = am->get_actor((uint8)backs[i].a);
                 rider->add_surrounding_obj(to[i]);
                 to[i]->quality = (uint8)backs[i].a;
                 if(getenv("U6_OBJLIST_TRACE"))
-                    fprintf(stderr, "U6OBJLIST step formation: rider %d's back is record %d (was %d)\n", backs[i].a, swap_live[i], backs[i].rb);
+                    fprintf(stderr, "U6OBJLIST step formation: rider %d's back is record %d (was %d)\n", backs[i].a, swap_live[i], obj_record(cur[i]));
             }
     }
-    hz_home.clear(); hz_back.clear();
+    hz_home.clear(); hz_back.clear(); hz_owner.clear();
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST step formation on the model: anchor %d, %d members\n", a0, (int)snap.size());
     verify();
