@@ -1145,6 +1145,8 @@ void ViewManager::u6_status_number(bool command)
    {
     inventory_view->get_doll_widget()->u6_trace_clear();
     u6_doll_snapshot(inventory_view->get_doll_widget(), u6_two_hand_flag()); // plan 109 §513 C2b-1: 0x1DF45's 0x1DB44
+    if(inventory_view->get_inventory_widget())
+      inventory_view->get_inventory_widget()->u6_grid_trace_clear(); // plan 109 §513 C3: 0x1DF45 redraws the grid (0xB6BE)
    }
  if(game_type != NUVIE_GAME_U6 || current_view == NULL)
    return;

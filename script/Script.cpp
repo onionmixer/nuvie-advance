@@ -5028,7 +5028,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         {
             Actor *a=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,3)); if(!a) return 0;
             vm->set_inventory_mode(); InventoryWidget *w=vm->get_inventory_view()->get_inventory_widget();
-            w->set_actor(a); w->selftest_set_row(0);
+            if(w->get_actor()!=a || w->get_container()) w->set_actor(a); // (plan 109 §513 C3: kept otherwise - its cursor traces)
+            w->selftest_set_row(0);
             for(int k=0;k<12;k++) { uint16 x,y; w->selftest_cell_xy(k,x,y); scr->fill(fillc,x,y,16,16); }
             w->Display(true);
             for(int k=0;k<12;k++) { uint16 x,y; w->selftest_cell_xy(k,x,y); xy.push_back(std::make_pair(x,y)); objs.push_back(w->selftest_grid_obj(k)); }

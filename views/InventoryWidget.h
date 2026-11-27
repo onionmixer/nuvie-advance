@@ -60,6 +60,8 @@ protected:
  const Tile *empty_tile;
 
  public:
+ void u6_grid_trace_mark(int cell, Obj *o) { if(cell >= 0 && cell < 12) u6_grid_trace[cell] = o; }
+ void u6_grid_trace_clear() { for(int i = 0; i < 12; i++) u6_grid_trace[i] = NULL; }
  void selftest_mouse_down_arrow(); // plan 109 §513 C1a (test only): a left click on the down arrow
  void selftest_mouse_top() { int x = area.x + icon_x + 8, y = area.y + 8; MouseDown(x, y, 1); MouseUp(x, y, 1); } // plan 109 §513 (test only): a left click on the top icon
  InventoryWidget(Configuration *cfg, GUI_CallBack *callback = NULL);
@@ -101,7 +103,8 @@ protected:
  void display_inventory_container();
  void display_inventory_list();
  inline void display_qty_string(uint16 x, uint16 y, uint16 qty);
- void u6_draw_cell(uint16 cx, uint16 cy, Obj *obj, const Tile *tile);   // plan 109 §513
+ void u6_draw_cell(uint16 cx, uint16 cy, Obj *obj, const Tile *tile, int cell = -1);   // plan 109 §513
+ Obj *u6_grid_trace[12]; // plan 109 §513 C3: the cells 0x16125(0) left - redrawn by 0x15371 in the play-time window 0xB6D0
  inline void display_special_char(uint16 x, uint16 y, uint8 quality);
  void display_arrows();
 

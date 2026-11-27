@@ -6701,6 +6701,11 @@ void Event::u6_panel_cursor_commit(int rec, int px, int py) {
   if (u6_lv_ok && u6_lv_area == 2 && u6_lv_obj && rec == u6_lv_rec && px == u6_lv_px && py == u6_lv_py) {
     InventoryView *iv = view_manager->get_inventory_view();
     if (iv && iv->get_doll_widget()) iv->get_doll_widget()->u6_trace_mark((uint8)u6_lv_loc, u6_lv_obj);
+  } else if (u6_lv_ok && u6_lv_area == 0 && u6_lv_obj && rec >= 0 && rec == u6_lv_rec && px == u6_lv_px && py == u6_lv_py) {
+    // [U6 orig] plan 109 §513 C3: 16125.c 73-80 - a grid cell (049A 0..2, 0x9B, B6B3 >= 0) is redrawn by 0x15371 in the
+    // current window (0xB6D0 in play): its glyph -2 until the next 0x1DF45
+    InventoryView *iv = view_manager->get_inventory_view();
+    if (iv && iv->get_inventory_widget()) iv->get_inventory_widget()->u6_grid_trace_mark(px - 1, u6_lv_obj);
   } else if (u6_lv_ok && u6_lv_area == 2 && !u6_lv_obj && rec < 0 && rec == u6_lv_rec && px == u6_lv_px && py == u6_lv_py) {
     // [U6 orig] plan 109 §513 C2a-3c-2: 16125.c 83-93 - B6B3 < 0: (049A, 0499) == (1, 2), the original slot 5 = nuvie's
     // ACTOR_ARM_2 (location 4), with (E70D ? E70B : E6F9[04B3]) is 0x185, else 0x19A. (A record 0 / 1 in nuvie's slot:
@@ -6763,7 +6768,7 @@ bool Event::u6_panel_cursor_values(int &rec, int &px, int &py, bool need_shown) 
     px = orig_slot[x];
   } // INVAREA_COMMAND: -1 / -1 / -1
   // plan 109 §513: the cell these values describe, for the doll trace of the commit (0x16125(0)) that takes them
-  u6_lv_area = area; u6_lv_loc = x; u6_lv_obj = area == 2 ? iv->get_objAtCursor() : NULL;
+  u6_lv_area = area; u6_lv_loc = x; u6_lv_obj = (area == 2 || area == 0) ? iv->get_objAtCursor() : NULL; // (C3: the grid cell too)
   u6_lv_rec = rec; u6_lv_px = px; u6_lv_py = py; u6_lv_ok = true;
   return true;
 }

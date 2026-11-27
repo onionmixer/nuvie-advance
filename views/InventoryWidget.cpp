@@ -69,6 +69,7 @@ InventoryWidget::InventoryWidget(Configuration *cfg, GUI_CallBack *callback): GU
  selftest_qty_sink = NULL;
 
  container_obj = NULL; tile_manager = NULL; obj_manager = NULL;
+ u6_grid_trace_clear();
  selected_obj = NULL; font = NULL; actor = NULL;
  target_obj = NULL; target_cont = NULL; target_up = false; empty_tile = NULL;
  icon_right_press = 0;
@@ -131,6 +132,7 @@ void InventoryWidget::set_actor(Actor *a)
 {
  actor = a;
  container_obj = NULL;
+ u6_grid_trace_clear(); // plan 109 §513 C3: another list is a full 0x1DF45 draw
  u6_cache_shown(); // plan 109 §513 C1a: a new root - the original's next 0x1E2B5 / 0x171ED counts it before it is drawn
  Redraw();
 }
@@ -280,7 +282,7 @@ void InventoryWidget::display_inventory_list()
           if(tile == empty_tile)
             screen->blit(cx,cy,(unsigned char *)empty_tile->data,8,16,16,16,true);
           else
-            u6_draw_cell(cx, cy, obj, tile);
+            u6_draw_cell(cx, cy, obj, tile, i * 4 + j);
           continue;
          }
        if(tile == empty_tile)
@@ -303,13 +305,17 @@ void InventoryWidget::display_inventory_list()
 
 /* [U6 orig] plan 109 §513: 0x15371 for an occupied cell - 0x19B, the object's tile, then the quantity of a stack class
  * (0x1B687 on the whole word: 4 the quantity word, 2 its low byte) or a key's letter (quality + 9 at x 7); the grid's text
- * window is 0xB6BE (0x1DF45) */
-void InventoryWidget::u6_draw_cell(uint16 cx, uint16 cy, Obj *obj, const Tile *tile)
+ * window is 0xB6BE (0x1DF45). Plan 109 §513 C3: a cell the keyboard cursor left is redrawn by 0x16125(0) with 0x15371 in
+ * the current window - 0xB6D0 in play (a refused page turn, the only way to leave 0xB6BE current, cannot be keyed:
+ * 1595D.c 57-63 / 16399.c 306-326 test before 0x1E45A / 0x1E48E) - kept until the next 0x1DF45 (the glyph -2 is the
+ * window word ds:04DF, 15250.c 11) */
+void InventoryWidget::u6_draw_cell(uint16 cx, uint16 cy, Obj *obj, const Tile *tile, int cell)
 {
  const Tile *bg = tile_manager->get_tile(0x19B);
  screen->blit(cx,cy,(unsigned char *)bg->data,8,16,16,16,true);
  screen->blit(cx,cy,(unsigned char *)tile->data,8,16,16,16,true);
- U6InvCell::draw_text(screen, cx, cy, obj, obj_font_color, 0xB6BE, selftest_qty_sink);
+ uint16 window = (cell >= 0 && cell < 12 && u6_grid_trace[cell] == obj) ? 0xB6D0 : 0xB6BE;
+ U6InvCell::draw_text(screen, cx, cy, obj, obj_font_color, window, selftest_qty_sink);
 }
 
 void U6InvCell::draw_text(Screen *s, uint16 cx, uint16 cy, Obj *obj, uint8 colour, uint16 window, std::vector<uint16> *sink)
@@ -392,6 +398,7 @@ void InventoryWidget::set_container(Obj *obj)
 {
  container_obj = obj;
  row_offset = 0;
+ u6_grid_trace_clear(); // plan 109 §513 C3: another list is a full 0x1DF45 draw
  u6_cache_shown(); // plan 109 §513 C1a: as set_actor
  Redraw();
  Game::get_game()->get_event()->u6_note_inventory_root(); // [U6 orig] §220m: 0x171D9 / 0x171E1 set ds:E709 (while shown)
