@@ -899,6 +899,20 @@ void ViewManager::u6_cache_clear_record(int rec, bool two_handed, int flag_slot)
    }
 }
 
+bool ViewManager::u6_two_hand_flag() const
+{
+ if(u6_e70d != 0)
+   return u6_e70b != 0;
+ uint8 k = inventory_view ? inventory_view->get_party_member_num() : 8;
+ return u6_e6f9[k < 8 ? k : 8] != 0;
+}
+
+void ViewManager::selftest_set_two_hand_flag(uint8 v)
+{
+ uint8 k = inventory_view ? inventory_view->get_party_member_num() : 8;
+ u6_e6f9[k < 8 ? k : 8] = v;
+}
+
 bool ViewManager::u6_look_fill(Actor *actor)
 {
  u6_e70b = 0;

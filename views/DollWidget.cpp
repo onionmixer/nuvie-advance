@@ -101,7 +101,7 @@ DollWidget::DollWidget(Configuration *cfg, GUI_CallBack *callback): GUI_Widget(N
  actor = NULL; tile_manager = NULL;
  selected_obj = NULL; obj_manager = NULL;
  unready_obj = NULL; empty_tile = NULL; blocked_tile = NULL;
- for(int i = 0; i < 8; i++) u6_trace[i] = NULL;
+ for(int i = 0; i < 8; i++) { u6_trace[i] = NULL; u6_trace_tile[i] = 0; }
  
  bg_color = Game::get_game()->get_palette()->get_bg_color();
  need_to_free_tiles = false;
@@ -188,6 +188,10 @@ void DollWidget::setColorKey(SDL_Surface *image)
 
 void DollWidget::set_actor(Actor *a)
 {
+ // [U6 orig] plan 109 §513 C2a-3c-2: another actor's doll is a full redraw (0x1DB44) - an empty slot's 0x16125 tile goes
+ // (the object traces are matched by their object)
+ if(a != actor)
+   for(int i = 0; i < 8; i++) u6_trace_tile[i] = 0;
  actor = a;
  if(!Game::get_game()->is_new_style()) { // needed so it can be changed in the menus
 	 config->value(config_get_game_key(config) + "/use_new_dolls", use_new_dolls, false);
@@ -366,6 +370,15 @@ inline void DollWidget::display_readied_object(uint8 location, uint16 x, uint16 
    tile = tile_manager->get_tile(obj_manager->get_obj_tile_num(obj->obj_n)+obj->frame_n);
  else
    tile = empty_tile;
+ // [U6 orig] plan 109 §513 C2a-3c-2: an empty slot the keyboard cursor left keeps 0x16125(0)'s tile (0x185 on the other
+ // hand with the two-handed flag, else 0x19A) until the doll's next full redraw; a slot drawn occupied drops it
+ if(location < 8 && u6_trace_tile[location])
+   {
+    if(obj)
+      u6_trace_tile[location] = 0;
+    else
+      tile = tile_manager->get_tile(u6_trace_tile[location]);
+   }
 
  if(obj && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
    {

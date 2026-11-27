@@ -4977,6 +4977,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushboolean(L,moved); lua_pushinteger(L,w->u6_row_offset()); return 2; }
     else if(!strcmp(op,"inv-cursor-slot")) { // plan 109 §513 (test only): the inventory cursor put on doll location n (no erase)
         g->get_view_manager()->get_inventory_view()->moveCursorToSlot((uint8)luaL_checkinteger(L,2)); return 0; }
+    else if(!strcmp(op,"u6-two-hand")) // plan 109 §513 C2a-3c-2 (test only): [v] E6F9[04B3] = v; the flag 0x16125 reads
+    {
+        ViewManager *vm=g->get_view_manager();
+        if(lua_gettop(L) >= 2) vm->selftest_set_two_hand_flag((uint8)luaL_checkinteger(L,2));
+        lua_pushboolean(L, vm->u6_two_hand_flag()); return 1;
+    }
     else if(!strcmp(op,"doll-pixels")) // plan 109 §513 (test only): the inventory's doll drawn (DollWidget::Display) over slots filled
     {                                  // with palette index fill, then per location its object, the trace and the 16 x 16 pixels
         uint8 fillc=(uint8)luaL_checkinteger(L,2); DollWidget *dw=g->get_view_manager()->get_inventory_view()->get_doll_widget(); if(!dw) return 0;

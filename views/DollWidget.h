@@ -89,8 +89,10 @@ class DollWidget : public GUI_Widget {
  void display_readied_object(uint8 location, uint16 x, uint16 y, Actor *actor, Tile *empty_tile);
  Obj *u6_trace[8];   // plan 109 §513: the slots 0x16125(0) left drawn as a grid cell (0x15371), until a full doll redraw
 public:
- void u6_trace_mark(uint8 location, Obj *obj) { if(location < 8) u6_trace[location] = obj; }
- void u6_trace_clear() { for(int i = 0; i < 8; i++) u6_trace[i] = NULL; }
+ uint16 u6_trace_tile[8]; // plan 109 §513 C2a-3c-2: an empty slot 0x16125(0) left drawn as 0x185 / 0x19A (16125.c 83-93), until a full redraw
+ void u6_trace_mark(uint8 location, Obj *obj) { if(location < 8) { u6_trace[location] = obj; u6_trace_tile[location] = 0; } }
+ void u6_trace_tile_mark(uint8 location, uint16 tile) { if(location < 8) { u6_trace[location] = NULL; u6_trace_tile[location] = tile; } }
+ void u6_trace_clear() { for(int i = 0; i < 8; i++) { u6_trace[i] = NULL; u6_trace_tile[i] = 0; } }
  void u6_trace_forget(Obj *obj) { for(int i = 0; i < 8; i++) if(u6_trace[i] == obj) u6_trace[i] = NULL; } // delete_obj
  Obj *u6_trace_at(uint8 location) { return location < 8 ? u6_trace[location] : NULL; }
  void selftest_slot_xy(uint8 location, uint16 &x, uint16 &y)   // plan 109 §513 (test only): display_doll's slot squares

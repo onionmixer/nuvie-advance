@@ -139,7 +139,9 @@ class ViewManager
  int u6_cache_slot(int k) const { return (k >= 0 && k < 8) ? u6_slot[k] : 0; }
  void u6_cache_set_slot(int k, int r) { if(k >= 0 && k < 8) u6_slot[k] = r; }
  void u6_cache_set_flag_member(); // Ready's class 8: E6F9[04B3] = 1 (1E69B.c 36)
- bool u6_look_fill(Actor *actor);  // plan 109 §513 C2a-3c: 0x2F969's 04B3 / E70B / slot fill (true: 04B3 written)
+ bool u6_look_fill(Actor *actor);
+ bool u6_two_hand_flag() const;    // plan 109 §513 C2a-3c-2: E70D ? E70B : E6F9[04B3] (16125.c 84-86, 1DB44 case 5)
+ void selftest_set_two_hand_flag(uint8 v); // (test only) E6F9[04B3] = v  // plan 109 §513 C2a-3c: 0x2F969's 04B3 / E70B / slot fill (true: 04B3 written)
  // plan 109 §513 C2a-3b: 0x1E644 + the caller's clear - the record's slot to 0 (not found: E6E4[-1] = 0, ds:E6E2); with
  // class 8 also E6F9[slot] = 0 and E6EE = 0
  void u6_cache_clear_record(int rec, bool two_handed, int flag_slot);

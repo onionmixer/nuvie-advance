@@ -6701,6 +6701,13 @@ void Event::u6_panel_cursor_commit(int rec, int px, int py) {
   if (u6_lv_ok && u6_lv_area == 2 && u6_lv_obj && rec == u6_lv_rec && px == u6_lv_px && py == u6_lv_py) {
     InventoryView *iv = view_manager->get_inventory_view();
     if (iv && iv->get_doll_widget()) iv->get_doll_widget()->u6_trace_mark((uint8)u6_lv_loc, u6_lv_obj);
+  } else if (u6_lv_ok && u6_lv_area == 2 && !u6_lv_obj && rec < 0 && rec == u6_lv_rec && px == u6_lv_px && py == u6_lv_py) {
+    // [U6 orig] plan 109 §513 C2a-3c-2: 16125.c 83-93 - B6B3 < 0: (049A, 0499) == (1, 2), the original slot 5 = nuvie's
+    // ACTOR_ARM_2 (location 4), with (E70D ? E70B : E6F9[04B3]) is 0x185, else 0x19A. (A record 0 / 1 in nuvie's slot:
+    // not reproduced.)
+    InventoryView *iv = view_manager->get_inventory_view();
+    if (iv && iv->get_doll_widget())
+      iv->get_doll_widget()->u6_trace_tile_mark((uint8)u6_lv_loc, (u6_lv_loc == 4 && view_manager->u6_two_hand_flag()) ? 0x185 : 0x19A);
   }
   u6_lv_ok = false;
 }
