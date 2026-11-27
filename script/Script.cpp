@@ -6714,6 +6714,8 @@ static int nscript_u6_selftest_move_inv(lua_State *L)
 	{
 		if(target_actor)
 			event->select_actor(target_actor);
+		else if(target_obj && lua_toboolean(L, 6)) // plan 109 §513 3b-1 (test only): as InventoryView's pick - the object and its holder
+			event->select_view_obj(target_obj, target_obj->get_actor_holding_obj());
 		else if(target_obj)
 			event->select_obj(target_obj, NULL);
 		else

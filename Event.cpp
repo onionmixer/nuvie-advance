@@ -2540,6 +2540,10 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
     u6_move_inv_end(true);
     return;
   }
+  // [U6 orig] plan 109 §513 3b-1: the destination is the picked record B6B3 - a panel pick gives the object (and nuvie also
+  // its holder): the record branch; only an actor alone (a map square, the owner icon) is the actor branch
+  if (obj && !obj->is_on_map() && game_type_u6()) // (a map pick keeps nuvie's actor-first order: unchanged here)
+    actor = NULL;
   if (actor) {
     // [U6 orig] 0x3198C..0x3199E: only a map record (flags & 0x18 == 0) is tested here - an actor held in a
     // container (the roster aboard) goes on to the actor checks (plan 109i-30)
