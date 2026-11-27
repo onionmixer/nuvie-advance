@@ -127,7 +127,8 @@ class ViewManager
  // (kept as the actor number, as ds:E70D: the original does not reset it on a load - ActorManager::load frees the actors)
  void u6_set_e70d(Actor *a);
  Actor *u6_e70d_actor() const;
- void u6_show_1e2b5_root(); // the 0x1E2B5 root: E70D's actor or the member   // plan 109 §513 2b-4b: 04C0 = 0x92 and 0x1E2B5(roster[2C54]) at once (Resurrect / Enchant)
+ void u6_show_1e2b5_root(); // the 0x1E2B5 root: E70D's actor or the member
+ void u6_top_to_party();    // plan 109 §513 2c-1 stage 2: the top icon 0x171AF -> 0x171B7 (04C0 = 0x91, 04B3 = 0, 033A)   // plan 109 §513 2b-4b: 04C0 = 0x92 and 0x1E2B5(roster[2C54]) at once (Resurrect / Enchant)
  unsigned long long u6_current_view_version() const { return u6_view_version; }
  unsigned long long begin_u6_prompt() { return ++u6_prompt_serial; }
  void open_u6_prompt_views(Actor *actor, unsigned long long owner);

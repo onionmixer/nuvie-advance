@@ -111,6 +111,7 @@ bool InventoryView::set_party_member(uint8 party_member)
  * its grid and doll, no name and no member arrows; 04B3 (the member slot) is not changed */
 void InventoryView::u6_show_e70d(Actor *a)
 {
+ // (the status / actor button hidden too: 0x1E2B5 draws none of the member icons with E70D set)
  ++u6_content_version;
  if(lock_actor || a == NULL)
    return;
@@ -123,6 +124,7 @@ void InventoryView::u6_show_e70d(Actor *a)
    inventory_widget->set_actor(a);
  Game::get_game()->get_event()->u6_note_inventory_root();
  hide_buttons();
+ if(actor_button) actor_button->Hide();
  u6_e70d_view = true;
 }
 
@@ -454,7 +456,8 @@ GUI_status InventoryView::KeyDown(SDL_Keysym key)
             select_objAtCursor();
             break;
         case TOGGLE_CURSOR_KEY :
-        	if (is_party_member) // when in pickpocket mode we don't want to allow tabing to map window.
+        	// [U6 orig] plan 109 §513 2c-1 stage 2: 0x16399's TAB ignores E70D - allowed in its view too (not while picking a pocket)
+        	if (is_party_member || u6_e70d_view) // when in pickpocket mode we don't want to allow tabing to map window.
         	{
         		if(u6_have) u6ev->u6_panel_cursor_commit(u6_rec, u6_px, u6_py); // [U6 orig] S14a: 16399:232 TAB (0492 2 -> 1)
         		set_show_cursor(false);
@@ -779,7 +782,7 @@ void InventoryView::select_objAtCursor()
 		return;
 	}
 
-    if(is_party_member)
+    if(is_party_member || u6_e70d_view) // [U6 orig] plan 109 §513 2c-1 stage 2: 0x17099's panel keys ignore E70D
     {
     	// special areas
     	if(cursor_pos.area == INVAREA_COMMAND)
@@ -801,7 +804,7 @@ void InventoryView::select_objAtCursor()
     		if(inventory_widget->is_showing_container())
     			inventory_widget->u6_leave_container(); // [U6 orig] plan 109 §513 2b-2: 0x171D9
     		else
-    			Game::get_game()->get_view_manager()->set_party_mode();
+    			Game::get_game()->get_view_manager()->u6_top_to_party(); // [U6 orig] 0x171B7: the party list, 04B3 = 0
 
     		return;
     	}

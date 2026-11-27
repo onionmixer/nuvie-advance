@@ -821,6 +821,15 @@ Actor *ViewManager::u6_e70d_actor() const
  return u6_e70d && Game::get_game()->get_actor_manager() ? Game::get_game()->get_actor_manager()->get_actor((uint8)u6_e70d) : NULL;
 }
 
+/* [U6 orig] plan 109 §513 2c-1 stage 2: the panel's top icon with E709 < 0x100 (an actor - also E70D's) 0x171AF ->
+ * 0x171B7: 04C0 = 0x91, 04B3 = 0, 033A = 1 (nuvie kept the member: recorded in 2b-2, now as the original) */
+void ViewManager::u6_top_to_party()
+{
+ set_party_mode();
+ if(game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style() && party_view)
+   party_view->set_party_member(0);
+}
+
 void ViewManager::u6_show_1e2b5_root()
 {
  if(!inventory_view)

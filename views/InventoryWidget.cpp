@@ -591,7 +591,7 @@ GUI_status InventoryWidget::MouseUp(int x,int y,int button)
 			 if(is_showing_container())
 				 u6_leave_container(); //return to previous container or main actor inventory (U6: 0x171D9)
 			 else if(!event->using_control_cheat())
-				 Game::get_game()->get_view_manager()->set_party_mode();
+				 Game::get_game()->get_view_manager()->u6_top_to_party(); // [U6 orig] 0x171B7: the party list, 04B3 = 0
 
        Redraw();
       }
