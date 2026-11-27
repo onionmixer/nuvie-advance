@@ -56,6 +56,8 @@ using std::list;
 typedef enum { CURSOR_HEAD, CURSOR_NECK, CURSOR_CHEST, CURSOR_RIGHT_HAND, CURSOR_LEFT_HAND, CURSOR_RIGHT_RING, CURSOR_LEFT_RING, CURSOR_FEET,
                CURSOR_LEFT, CURSOR_RIGHT, CURSOR_COMBAT, CURSOR_CHECK, CURSOR_HEART, CURSOR_PARTY, CURSOR_INVENTORY } gumpCursorPos;
 
+class DollWidget;
+
 class ViewManager
 {
  protected:
@@ -140,7 +142,9 @@ class ViewManager
  void u6_cache_set_slot(int k, int r) { if(k >= 0 && k < 8) u6_slot[k] = r; }
  void u6_cache_set_flag_member(); // Ready's class 8: E6F9[04B3] = 1 (1E69B.c 36)
  bool u6_look_fill(Actor *actor);
- bool u6_two_hand_flag() const;    // plan 109 §513 C2a-3c-2: E70D ? E70B : E6F9[04B3] (16125.c 84-86, 1DB44 case 5)
+ bool u6_two_hand_flag() const;
+ void u6_doll_snapshot(DollWidget *dw, bool flag); // plan 109 §513 C2b-1: the cache 0x1DB44 draws (reset without the shadow)
+ bool u6_look_flag;        // the flag 0x2F969's own doll draw reads (E70B / E6F9[its slot]), set by u6_look_fill    // plan 109 §513 C2a-3c-2: E70D ? E70B : E6F9[04B3] (16125.c 84-86, 1DB44 case 5)
  void selftest_set_two_hand_flag(uint8 v); // (test only) E6F9[04B3] = v  // plan 109 §513 C2a-3c: 0x2F969's 04B3 / E70B / slot fill (true: 04B3 written)
  // plan 109 §513 C2a-3b: 0x1E644 + the caller's clear - the record's slot to 0 (not found: E6E4[-1] = 0, ds:E6E2); with
  // class 8 also E6F9[slot] = 0 and E6EE = 0

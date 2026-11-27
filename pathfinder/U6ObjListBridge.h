@@ -647,6 +647,7 @@ public:
     bool read_block(int blk, std::vector<U6ObjList::Rec8> &out);
 
     U6ObjList::Mem &model() { return *m; }
+    int record_word(int r) const { return (m && r >= 0 && r < U6ObjList::N) ? m->objw[r] : 0; } // plan 109 §513 C2b-1: 3548[r]
     Obj *record_obj(int r) { return (r >= 0x100 && r < U6ObjList::N) ? rec_obj[r] : NULL; }
     int obj_record(Obj *o) { std::map<Obj *, int>::iterator it = obj_rec.find(o); return it == obj_rec.end() ? -1 : it->second; }
     // plan 109i-42 §115: the model's pending events bound now (a nested teleport's written-out / deleted records), and

@@ -35,6 +35,7 @@
 #include "ActorManager.h"
 #include "GamePalette.h"
 #include "DollWidget.h"
+#include "U6ObjListBridge.h"
 #include "CommandBar.h"
 #include "MapWindow.h"
 #include "Player.h"
@@ -101,7 +102,8 @@ DollWidget::DollWidget(Configuration *cfg, GUI_CallBack *callback): GUI_Widget(N
  actor = NULL; tile_manager = NULL;
  selected_obj = NULL; obj_manager = NULL;
  unready_obj = NULL; empty_tile = NULL; blocked_tile = NULL;
- for(int i = 0; i < 8; i++) { u6_trace[i] = NULL; u6_trace_tile[i] = 0; }
+ for(int i = 0; i < 8; i++) { u6_trace[i] = NULL; u6_trace_tile[i] = 0; u6_snap_rec[i] = 0; u6_snap_word[i] = 0; }
+ u6_snap_ok = false; u6_snap_flag = false;
  
  bg_color = Game::get_game()->get_palette()->get_bg_color();
  need_to_free_tiles = false;
@@ -364,6 +366,9 @@ inline void DollWidget::display_readied_object(uint8 location, uint16 x, uint16 
  Obj *obj;
  Tile *tile;
 
+ if(u6_snap_draw(location, x, y))
+   return;
+
  obj = actor->inventory_get_readied_object(location);
 
  if(obj)
@@ -397,6 +402,42 @@ inline void DollWidget::display_readied_object(uint8 location, uint16 x, uint16 
  screen->blit(x,y,tile->data,8,16,16,16,true);
 
  return;
+}
+
+/* [U6 orig] plan 109 §513 C2b-1: 0x1DB44 (IDA 0x1DB44-0x1DF03) draws the doll from the slot cache E6E4, not the actor's
+ * objects: slot k = E6E4[k] - a record is its word's tile (basetile[type] + word >> 10) over the opaque 0x19B cell; slot 5
+ * (nuvie ACTOR_ARM_2) with the flag ((E70D 0 && E6F9[04B3]) || (E70D && E70B)) is 0x185, its record or not (a marker 1
+ * without the flag draws record 1's word - the original's bug chain); 0 is 0x19A. The 15 0x1DF45 redraws but 0x1E272 do
+ * not refill, so the doll is the cache of its last draw: the snapshot ViewManager takes at those points. The cursor
+ * traces (2a / C2a-3c-2) are drawn over it until the next one. */
+bool DollWidget::u6_snap_draw(uint8 location, uint16 x, uint16 y)
+{
+ static const int orig_slot[8] = {0, 1, 4, 2, 5, 3, 6, 7};
+ Game *g = Game::get_game();
+ if(!u6_snap_ok || location >= 8 || g->get_game_type() != NUVIE_GAME_U6 || g->is_new_style() || !g->get_view_manager()->u6_slots_live())
+   return false;
+ int k = orig_slot[location], rec = u6_snap_rec[k];
+ if(u6_trace_tile[location])
+   {
+    const Tile *t = tile_manager->get_tile(u6_trace_tile[location]);
+    screen->blit(x,y,(unsigned char *)t->data,8,16,16,16,true);
+    return true;
+   }
+ if((k == 5 && u6_snap_flag) || rec == 0)
+   {
+    const Tile *t = tile_manager->get_tile(k == 5 && u6_snap_flag ? 0x185 : 0x19A);
+    screen->blit(x,y,(unsigned char *)t->data,8,16,16,16,true);
+    return true;
+   }
+ uint16 w = u6_snap_word[k];
+ const Tile *bg = tile_manager->get_tile(0x19B);
+ const Tile *t = tile_manager->get_tile(obj_manager->get_obj_tile_num(w & 0x3FF) + (w >> 10));
+ screen->blit(x,y,(unsigned char *)bg->data,8,16,16,16,true);
+ screen->blit(x,y,(unsigned char *)t->data,8,16,16,16,true);
+ Obj *o = U6ObjListBridge::get()->record_obj(rec);
+ if(o && u6_trace[location] == o)
+   U6InvCell::draw_text(screen, x, y, o, 0x48, 0xB6D0, NULL);
+ return true;
 }
 
 // when no action is pending the Use button may be used to start dragging,

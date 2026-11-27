@@ -57,6 +57,9 @@ class PortraitView : public View {
 // uint16 cursor_x, cursor_y;
 
  DollWidget *doll_widget;
+ public:
+ DollWidget *get_doll_widget() { return doll_widget; } // plan 109 §513 C2b-1
+ private:
  bool display_doll;
 
  public:

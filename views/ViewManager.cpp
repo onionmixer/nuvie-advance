@@ -67,7 +67,7 @@ ViewManager::ViewManager(Configuration *cfg)
  u6_prompt_serial=0;u6_view_version=0; u6_033a=0; u6_e70d=0; u6_e6f6=0; u6_e6f4=0; u6_e6f7=0;
  for(int k = 0; k < 8; k++) u6_slot[k] = 0;
  for(int k = 0; k < 9; k++) u6_e6f9[k] = 0;
- u6_e70b = 0;
+ u6_e70b = 0; u6_look_flag = false;
  tile_manager = NULL; obj_manager = NULL; party = NULL;
  portrait = NULL; actor_view = NULL; inventory_view = NULL;
  portrait_view = NULL; party_view = NULL; spell_view = NULL;
@@ -204,6 +204,8 @@ bool ViewManager::set_current_view(View *view)
  gui->AddWidget((GUI_Widget *)view);
  if (view == (View *)inventory_view) // [U6 orig] plan 109i-42 §220m: the inventory panel drawn (0x1E2B5 sets ds:E709)
    Game::get_game()->get_event()->u6_note_inventory_root();
+ if (game_type == NUVIE_GAME_U6 && view == (View *)inventory_view) // plan 109 §513 C2b-1: the doll drawn below is a 0x1DB44 draw
+   u6_doll_snapshot(inventory_view->get_doll_widget(), u6_two_hand_flag());
  view->Redraw();
  gui->Display();
  u6_status_number(false); // [U6 orig] 0x171C3 sets ds:033A: 0x13A67 prints the new panel (plan 109i-39b2)
@@ -266,7 +268,11 @@ void ViewManager::set_portrait_mode(Actor *actor, const char *name)
  // not-readiable class writes E6E4[-1] = E6E2) - the cache stays this actor's afterwards
  bool u6_member = false;
  if(game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style() && actor)
-   u6_member = u6_look_fill(actor);
+   {
+    u6_member = u6_look_fill(actor);
+    // plan 109 §513 C2b-1: 0x2F969's own 0x1DB44 (0x2FB95 / 0x2FBB7) before its end clears E70D / E70B
+    u6_doll_snapshot(portrait_view->get_doll_widget(), u6_look_flag);
+   }
  // [U6 orig] plan 109 §513 2c-1: the Look / talk panel 0x2F969 ends with E70D = 0 (0x2FC94), its portrait or not
  if(game_type == NUVIE_GAME_U6)
    { u6_e70d = 0; u6_e70b = 0; } // (2F969.c 133: E70B = 0 too)
@@ -907,6 +913,18 @@ bool ViewManager::u6_two_hand_flag() const
  return u6_e6f9[k < 8 ? k : 8] != 0;
 }
 
+void ViewManager::u6_doll_snapshot(DollWidget *dw, bool flag)
+{
+ if(!dw)
+   return;
+ if(!u6_slots_live())
+   { dw->u6_snap_reset(); return; }
+ U6ObjListBridge *b = U6ObjListBridge::get();
+ int rec[8]; uint16 word[8];
+ for(int k = 0; k < 8; k++) { rec[k] = u6_slot[k]; word[k] = rec[k] ? (uint16)b->record_word(rec[k]) : 0; }
+ dw->u6_snap_set(rec, word, flag);
+}
+
 void ViewManager::selftest_set_two_hand_flag(uint8 v)
 {
  uint8 k = inventory_view ? inventory_view->get_party_member_num() : 8;
@@ -916,6 +934,7 @@ void ViewManager::selftest_set_two_hand_flag(uint8 v)
 bool ViewManager::u6_look_fill(Actor *actor)
 {
  u6_e70b = 0;
+ u6_look_flag = false;
  int slot = -1;
  bool wrote = false;
  if(actor->is_in_party())
@@ -959,6 +978,7 @@ bool ViewManager::u6_look_fill(Actor *actor)
     else if(s == 0xFFFF)
       b->e6e2_write(rec);
    }
+ u6_look_flag = actor->is_in_party() ? (u6_e6f9[(slot >= 0 && slot < 8) ? slot : 8] != 0) : (u6_e70b != 0);
  return wrote;
 }
 
@@ -1109,7 +1129,10 @@ void ViewManager::u6_status_number(bool command)
  // [U6 orig] plan 109 §513: these reprints are the original's panel redraws (0x1E272 / 0x1DF45 / 0x13A67 -> 0x2F969), which
  // redraw the doll 0x1DB44 - the slots the cursor left drawn as grid cells are plain again (DollWidget trace)
  if(game_type == NUVIE_GAME_U6 && inventory_view && inventory_view->get_doll_widget())
-   inventory_view->get_doll_widget()->u6_trace_clear();
+   {
+    inventory_view->get_doll_widget()->u6_trace_clear();
+    u6_doll_snapshot(inventory_view->get_doll_widget(), u6_two_hand_flag()); // plan 109 §513 C2b-1: 0x1DF45's 0x1DB44
+   }
  if(game_type != NUVIE_GAME_U6 || current_view == NULL)
    return;
  u6_view_state_sync(); // plan 109 §513 2b-1: these are the panel / member changes (after current_view is set)
