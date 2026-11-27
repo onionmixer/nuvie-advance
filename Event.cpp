@@ -2641,6 +2641,11 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
         u6_move_inv_end(true);
         return;
       }
+      // [U6 orig] plan 109 §513 C2a-3b: 3151B.c 211-219 - a readied source moved to another actor than roster[the source slot]
+      // clears its cached slot (0x1E644), class 8 also E6F9[that slot] / E6EE
+      if (src->is_readied() && owner != actor)
+        view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(src), U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(src->obj_n) + src->frame_n) == 8,
+                                            view_manager->get_inventory_view()->get_party_member_num());
       bool was_ring = src->is_readied() && src->obj_n == OBJ_U6_INVISIBILITY_RING;
       U6ObjListBridge::get()->cmd_move_inv_begin(src, owner);
       // [U6 orig] plan 109 §513 3b-2: class 2 as gold - a new part merged into the target (0x1B701, the chosen record's
@@ -3552,6 +3557,9 @@ void Event::u6_drop_target(const MapCoord *loc) {
   }
   u6_drop_l.src = s;
   u6_drop_l.ring = s->is_readied() && s->obj_n == OBJ_U6_INVISIBILITY_RING;
+  if (s->is_readied()) // [U6 orig] plan 109 §513 C2a-3b: 30B6A.c 64-72 - a readied record's cached slot (0x1E644), class 8 E6F9 / E6EE
+    view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(s), U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(s->obj_n) + s->frame_n) == 8,
+                                        view_manager->get_inventory_view()->get_party_member_num());
   view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x30D04 0x1D998(roster[04B3]) after 0x1E937
   game->get_script()->call_actor_subtract_movement_points(owner, 3); // [U6 orig] 0x30D0E, before the flight
   Tile *tile = game->get_tile_manager()->get_tile(obj_manager->get_obj_tile_num(s->obj_n) + s->frame_n);
@@ -5167,6 +5175,11 @@ bool Event::u6_unready(Obj *obj) {
   scroll->display_string(u6_name(obj)); // [U6 orig] 0x1E9A0: the name alone (plan 109i-39)
   scroll->display_string("\n");
   bool done = false;
+  // [U6 orig] plan 109 §513 C2a-3b: 1E988.c 20-27 - unless 0x1E8B6 refused (the amulet), 0x1E644 clears the record's cached
+  // slot (a lit torch's too, after its deletion: the number is compared), class 8 also E6F9[04B3] / E6EE
+  if (obj->obj_n != OBJ_U6_AMULET_OF_SUBMISSION)
+    view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(obj), U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(obj->obj_n) + obj->frame_n) == 8,
+                                        view_manager->get_inventory_view()->get_party_member_num());
   if (obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION)
     scroll->display_string("\nMagical energy prevents you from removing the amulet.\n");
   else if (obj->obj_n == OBJ_U6_TORCH && obj->frame_n == 1) {

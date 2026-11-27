@@ -822,8 +822,8 @@ bool ViewManager::u6_slots_live() const
 /* [U6 orig] plan 109 §513 C2a: 1DA30.c 16-58 - the root's roster slot (8 when it is not in the roster: E6F9[8] = ds:E701);
  * its readied direct records in chain order fill E6E4 by U6ObjList::rebuild_slots' rules: a two-handed one (class 8) takes
  * slot 2, marks slot 5 with 1 and sets E6F9[slot] (E70D == 0) or E70B; class 2 over a taken slot 2 goes to 5, class 5
- * over a taken slot 5 to 2, a ring (9) to 3 or 6. 0x1E272 clears the slots first for an actor root only (clear). Not yet:
- * a not-readiable class writes E6E4[-1] = ds:E6E2, the actor free count (plan C2a-3) */
+ * over a taken slot 5 to 2, a ring (9) to 3 or 6. 0x1E272 clears the slots first for an actor root only (clear). A
+ * not-readiable class (0xFFFF) writes E6E4[-1] = ds:E6E2, the actor free count (C2a-3b) */
 void ViewManager::u6_cache_fill(Actor *a, Obj *c, bool clear)
 {
  if(!u6_slots_live())
@@ -858,6 +858,8 @@ void ViewManager::u6_cache_fill(Actor *a, Obj *c, bool clear)
     else if(s == 9) s = u6_slot[3] == 0 ? 3 : 6;
     if(s >= 0 && s < 8)
       u6_slot[s] = rec;
+    else if(s == 0xFFFF)
+      b->e6e2_write(rec); // [U6 orig] plan 109 §513 C2a-3b: E6E4[0xFFFF] = E6E4[-1] = ds:E6E2 (e.g. a monster's readied charge 0x150)
    }
 }
 
@@ -867,6 +869,24 @@ void ViewManager::u6_cache_set_flag_member()
    {
     uint8 k = inventory_view->get_party_member_num();
     u6_e6f9[k < 8 ? k : 8] = 1;
+   }
+}
+
+void ViewManager::u6_cache_clear_record(int rec, bool two_handed, int flag_slot)
+{
+ if(!u6_slots_live())
+   return;
+ int k = -1;
+ for(int i = 0; i < 8 && k < 0; i++)
+   if(u6_slot[i] == rec) k = i;   // [U6 orig] 0x1E644 (1E644.c): the first equal entry, else -1
+ if(k >= 0)
+   u6_slot[k] = 0;
+ else
+   U6ObjListBridge::get()->e6e2_write(0); // E6E4[-1] = 0: the actor free count
+ if(two_handed)
+   {
+    u6_e6f9[(flag_slot >= 0 && flag_slot < 8) ? flag_slot : 8] = 0;
+    u6_slot[5] = 0; // E6EE = 0
    }
 }
 

@@ -142,6 +142,13 @@ public:
     uint16_t qty_neg;                // ds:4EE2 = qty[-1] (plan 109i-40d2d: drawbridge / shovel write its high byte 4EE3)
     int bbc8, bbca;                  // cache origin
     int actor_free, actor_free_n, obj_free, obj_free_n;
+    bool e6e2_written = false;       // plan 109 §513 C2a-3b: the slot cache wrote E6E4[-1] = ds:E6E2 (actor_free_n is then no length)
+    int actor_free_len() const       // the actor free chain's length (bounded: a corrupted chain stops at 0x100 steps)
+    {
+        int n = 0;
+        for(int a = actor_free; a >= 0 && a < 0x100 && n < 0x100; a = nxt[a]) n++;
+        return n;
+    }
     int slots[4], win_origin, win_level;
     int coord_mask;
     int prev_cache[3];
@@ -1042,7 +1049,7 @@ public:
     int create_actor(int z, int y, int x, int ow)
     {
         int m = (z == 0) ? 0x3FF : 0xFF; x &= m; y &= m;
-        if(actor_free_n == 0) return -1;
+        if(actor_free_n == 0 || actor_free < 0) return -1; // [U6 orig] 1AA00.c 21-24: E6E2 != 0 and the head BDD6 >= 0 (C2a-3b)
         int i = actor_free, i3 = head_tent(1, y, x);
         actor_free = nxt[actor_free]; actor_free_n--;
         flags[i] = 0x21; set_map_pos(i, z, y, x); objw[i] = ow; qty[i] = 1;

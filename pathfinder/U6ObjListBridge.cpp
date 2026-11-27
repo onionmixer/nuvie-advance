@@ -6049,7 +6049,8 @@ bool sleep_free_chain(const U6ObjList::Mem &m, std::set<int> &out)
 {
     for(int a=m.actor_free; a>=0; a=m.nxt[a])
         if(a>=0x100 || !out.insert(a).second) return false;
-    return out.size()==(size_t)m.actor_free_n;
+    // (plan 109 §513 C2a-3b: once the slot cache wrote E6E4[-1] = E6E2 the count is no longer the chain's length)
+    return m.e6e2_written || out.size()==(size_t)m.actor_free_n;
 }
 }
 
@@ -6247,9 +6248,10 @@ bool U6ObjListBridge::actor_sleep_look(Actor *actor, bool dismounted, int captur
         case U6Death::LookRequest::SPAWN:
         {
             int slot=am->u6_next_free_actor();
-            if(m->actor_free_n==0)
+            if(m->actor_free_n==0 || m->actor_free<0) // (C2a-3b: 1AA00 also fails on an empty chain with a written count)
             {
-                if(slot>=0) { stop("sleep: constructor free chain differs"); return false; }
+                // (plan 109 §513 C2a-3b: E6E2 written to 0 by the slot cache leaves native free actors: 363E9 still fails)
+                if(slot>=0 && !m->e6e2_written) { stop("sleep: constructor free chain differs"); return false; }
                 break; // original 363E9 returns -1; 2B5A4 continues without testing that return value
             }
             Actor *free=slot>=0?am->get_actor((uint8)slot):NULL;
@@ -13027,7 +13029,9 @@ bool U6ObjListBridge::horn_prepare(int cx, int cy, int z)
     const std::list<uint8> &free = am->u6_free_actor_ids();
     for(std::list<uint8>::const_iterator i = free.begin(); i != free.end() && ids.size() < 3; ++i)
         if(am->get_actor(*i)->get_obj_n() == 0) ids.push_back(*i);
-    int r = m->actor_free, n = std::min(3,m->actor_free_n);
+    // (plan 109 §513 C2a-3b: after an E6E2 write the count is no chain length - the native list is compared with the chain;
+    // the creations themselves follow the count, 0x1AA00's gate in find_free_temp_actor)
+    int r = m->actor_free, n = std::min(3, m->e6e2_written ? m->actor_free_len() : m->actor_free_n);
     if((int)ids.size() != n) { stop("horn: free actor counts differ"); return false; }
     for(int i = 0; i < n; ++i)
     {

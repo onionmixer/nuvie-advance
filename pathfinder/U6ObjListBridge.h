@@ -372,6 +372,8 @@ public:
     // plan 109 §513 C2a-3a: 0x1AA00 constructs only while ds:E6E2 (the actor free count) != 0 and the free head >= 0
     bool actor_alloc_allowed() const { return !shadow || !m || (m->actor_free_n != 0 && m->actor_free >= 0); }
     void selftest_set_actor_free_n(int n) { if(m) m->actor_free_n = n; } // (test only)
+    // plan 109 §513 C2a-3b: E6E4[-1] = v - ds:E6E2, the actor free count (0x1E644's miss, 0x1DA30's not-readiable class)
+    void e6e2_write(int v) { if(shadow && m) { m->actor_free_n = v & 0xFFFF; m->e6e2_written = true; if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST E6E2 (actor free count) = %d by the slot cache\n", v & 0xFFFF); } }
     int selftest_actor_free_n() const { return m ? m->actor_free_n : -1; } // (test only)
     // plan 109 §513 C2a: 0x1DA30's walk - a root's children by 0x19D00 / 0x19D59 in chain order: (record, word) of the
     // readied ones (0x18); root = an actor number or a record; false without the shadow
