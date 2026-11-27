@@ -64,7 +64,7 @@ ViewManager::ViewManager(Configuration *cfg)
  config = cfg;
  config->value("config/GameType",game_type);
  current_view = NULL; gui = NULL; font = NULL;
- u6_prompt_serial=0;u6_view_version=0; u6_033a=0; u6_e70d=0;
+ u6_prompt_serial=0;u6_view_version=0; u6_033a=0; u6_e70d=0; u6_e6f6=0;
  tile_manager = NULL; obj_manager = NULL; party = NULL;
  portrait = NULL; actor_view = NULL; inventory_view = NULL;
  portrait_view = NULL; party_view = NULL; spell_view = NULL;
@@ -172,6 +172,8 @@ void ViewManager::reload()
 
  set_party_mode();
  update();
+ if(inventory_view && inventory_view->get_inventory_widget())
+   inventory_view->get_inventory_widget()->u6_cache_shown(); // plan 109 §513 C1a: a load - the next 0x1E2B5's count
 }
 
 bool ViewManager::set_current_view(View *view)
@@ -777,6 +779,32 @@ void ViewManager::u6_view_state_sync()
 
 /* [U6 orig] the 033A writers' own test (0x1AC65 / 0x1B8B8 ...: 04C0 == 0x92 and the record in roster[04B3]'s tree) for a
  * change nuvie makes without the model (the shadow stopped) */
+/* [U6 orig] plan 109 §513 C1a: 0x1DA30 / 0x1D998's E6F6 = the root's direct records not readied (0x18), a byte */
+void ViewManager::u6_cache_count(Actor *a, Obj *c)
+{
+ if(game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+   u6_e6f6 = InventoryWidget::u6_count_listed(a, c);
+}
+
+void ViewManager::u6_cache_count_member()
+{
+ if(party && inventory_view)
+   u6_cache_count(party->get_actor(inventory_view->get_party_member_num()));
+}
+
+void ViewManager::u6_cache_count_shown()
+{
+ if(inventory_view && inventory_view->get_inventory_widget())
+   inventory_view->get_inventory_widget()->u6_cache_shown();
+}
+
+void ViewManager::u6_cache_count_selected()
+{
+ Player *p = Game::get_game()->get_player();
+ if(p && p->get_actor())
+   u6_cache_count(p->get_actor());
+}
+
 void ViewManager::u6_033a_if_shown(Actor *holder)
 {
  // plan 109 §513 3e: roster[04B3] - the inventory view's member, not the widget's actor (E70D's while it is shown)
@@ -840,6 +868,7 @@ void ViewManager::u6_show_1e2b5_root()
    inventory_view->u6_show_e70d(e);
  else if(inventory_view->u6_e70d_shown())
    inventory_view->set_party_member(inventory_view->get_party_member_num());
+ u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 0x1E43F 0x1E272(E709) - 0x1E2B5 always counts the drawn root
 }
 
 /* [U6 orig] plan 109 §513 2c-2: the talk opcode 0xBE - E70D = E70B = 0; the argument 1: the selected member (2C54); else

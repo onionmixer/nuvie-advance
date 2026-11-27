@@ -1828,6 +1828,7 @@ bool U6UseCode::use_moonstone(Obj *obj, UseCodeEvent ev)
 		bool mirrored = bridge->moonstone_bury_begin(obj, actor);
 		scroll->display_string("buried.\n");
 		weather->set_moonstone(obj->frame_n,loc);
+		game->get_view_manager()->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x32B78 0x1D998(roster[04B3]) before the moves
 
 		obj_manager->moveto_map(obj, loc);
 		if(!party->is_in_vehicle()) actor->set_movement_flags(actor->get_movement_flags() & 0xF7);
@@ -1993,7 +1994,8 @@ bool U6UseCode::use_fishing_pole(Obj *obj, UseCodeEvent ev)
    scroll->display_string("\nYou need to stand next to water.\n");
  else if(u6_fished != 0 || NUVIE_RAND() % 5 != 0)
    scroll->display_string("\nDidn't get a fish.\n");
- else if((sint16)(a->get_strength() * 20) < (sint16)(a->u6_inventory_load_int() + 5))
+ // [U6 orig] plan 109 §513 C1a: 343D6.c 24-25 - a catch first runs 0x1D998(a) (0x3445A), then the carry test
+ else if((game->get_view_manager()->u6_cache_count(a), (sint16)(a->get_strength() * 20) < (sint16)(a->u6_inventory_load_int() + 5)))
    scroll->display_string("\nGot it, but can't carry it.\n");
  else
    {
@@ -2243,6 +2245,8 @@ bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
             else
             {
                 scroll->display_string("\n\nYou got food");
+                if(a)
+                    game->get_view_manager()->u6_cache_count(a); // [U6 orig] plan 109 §513 C1a: 3452B.c 24 0x1D998(a) after the message
                 if(a == NULL || (sint16)(a->get_strength() * 20) < (sint16)(a->u6_inventory_load_int() + 2))
                     scroll->display_string(", but you can't carry it.\n");
                 else
@@ -3269,6 +3273,7 @@ void U6UseCode::u6_vehicle_leave(Actor *vehicle)
  {
    obj->obj_n = OBJ_U6_BALLOON;
    obj->frame_n = 0;
+   game->get_view_manager()->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 34919.c 35 0x1E272(E709) after 0x1A7 -> 0x1A4
  }
  bridge->vehicle_leave_end(obj);
  if(bridge->active()) bridge->music_select(); // [U6 orig] plan 109i-42 §274: 0x274B5 ends with 09A8 (0x275AD)
@@ -3729,6 +3734,8 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
     if(result >= 0)
     {
         scroll->display_string(result ? "\nDone!\n" : "\nNo room!\n");
+        if(game->get_view_manager()->get_current_view() == (View *)game->get_view_manager()->get_inventory_view())
+          game->get_view_manager()->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 34053.c 44 0x1E272(E709) when 04C0 is 0x92
         return true;
     }
     if(was_active || (obj->container && obj->container->start())) return true;
@@ -3748,6 +3755,8 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
             placed = true; break;
         }
     scroll->display_string(placed ? "\nDone!\n" : "\nNo room!\n");
+    if(game->get_view_manager()->get_current_view() == (View *)game->get_view_manager()->get_inventory_view())
+      game->get_view_manager()->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 34053.c 44 0x1E272(E709) when 04C0 is 0x92
     return true;
  }
 
@@ -3903,6 +3912,8 @@ bool U6UseCode::u6_make(int kind)
  U6ObjListBridge *bridge = U6ObjListBridge::get();
  Obj *found = NULL;
  bool was_active = bridge->active();
+ // [U6 orig] plan 109 §513 C1a: 0x32D22 / 0x32DA8 count before the bucket's deletion spills its records (make_use does both)
+ const uint8 u6_pre_count = InventoryWidget::u6_count_listed(a, NULL);
  if(bridge->make_use(kind, a, heavy, &found) < 0)
    {
     if(was_active)
@@ -3923,6 +3934,8 @@ bool U6UseCode::u6_make(int kind)
     game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x32E63 0x32EBA - 0x1DF45 with no test (the panel's own skip only)
     return true;
    }
+ if(kind == U6Make::MAKE_WELL || kind == U6Make::MAKE_COW)
+    game->get_view_manager()->u6_cache_set(u6_pre_count); // [U6 orig] plan 109 §513 C1a: 0x32D22 / 0x32DA8 0x1D998(a) once the bucket is found
  if(heavy)
    {
     scroll->display_string(kind == U6Make::MAKE_WELL ? "\nThe bucket of water is too heavy for you.\n" : "\nThe bucket of milk is too heavy for you.\n");
@@ -5022,6 +5035,7 @@ bool U6UseCode::u6_use_torch(Obj *obj)
         // [U6 orig] plan 109i-42 §198: 0x327B0-0x327CB give a single torch in a container state 0x18 with its parent
         // unchanged - it is lit where it is (not taken out, no hand, no light: 0x13305 walks an actor's direct records
         // only); the grid 0x1DF45 does not show it until 0x1BA62 writes its block out (state 8 after the re-read)
+        if(vm) vm->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x327D8 0x1D998(roster[04B3]) in this state branch only
     }
     else if(!obj->is_on_map() && !obj->is_readied())        // 0x3278D-0x327D8 (see above for the differences)
     {
@@ -5041,6 +5055,7 @@ bool U6UseCode::u6_use_torch(Obj *obj)
         }
         if(a->has_slotless_readied())
             a->rebuild_readied_slots();                     // 0x1DA30: a later hand object can hide it
+        if(vm) vm->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x327D8 0x1D998(roster[04B3]) (32661.c 29-40)
     }
     torch->frame_n = 1;                                     // 0x327DD-0x32813
     torch->status |= OBJ_STATUS_LIT;

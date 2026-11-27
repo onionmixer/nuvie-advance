@@ -61,6 +61,7 @@ class ViewManager
  protected:
  int u6_033a;
  int u6_e70d;
+ uint8 u6_e6f6; // plan 109 §513 C1a: ds:E6F6, the grid count cache (0x1DA30 / 0x1D998)
 
  Configuration *config;
  int game_type;
@@ -118,6 +119,13 @@ class ViewManager
  int u6_033a_pending() const { return u6_033a; } // (test only: plan 109 §513 2b-4a)
  void u6_033a_if_shown(Actor *holder);
  void u6_view_state_sync();
+ // [U6 orig] plan 109 §513 C1a: ds:E6F6 - set only where the original counts (0x1DA30 / 0x1D998), from that root
+ void u6_cache_count(Actor *a, Obj *c = NULL);
+ void u6_cache_count_member(); // roster[04B3]: the inventory view's member
+ void u6_cache_count_selected(); // roster[2C54]: the selected actor
+ void u6_cache_count_shown();    // E709: the inventory's shown root
+ uint8 u6_cache_e6f6() const { return u6_e6f6; }
+ void u6_cache_set(uint8 n) { if(game_type == NUVIE_GAME_U6) u6_e6f6 = n; } // a count taken earlier (the well / cow: before the spill)
  void u6_panel_refresh();
  void u6_redraw_1df45(); // plan 109 §513 2b-3: a direct 0x1DF45 (the Use family, rest)
  void u6_talk_inventory(Actor *npc, int arg); // plan 109 §513 2c-2: the talk opcode 0xBE (0x20834-0x20886)

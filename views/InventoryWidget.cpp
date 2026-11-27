@@ -50,6 +50,14 @@
 
 static SDL_Rect arrow_rects[2] = {{0,16,8,8},{0,3*16+8,8,8}};
 
+void InventoryWidget::selftest_mouse_down_arrow() // plan 109 §513 C1a (test only)
+{
+ int x = area.x + arrow_rects[1].x + arrow_rects[1].w / 2;
+ int y = area.y + arrow_rects[1].y + arrow_rects[1].h / 2;
+ MouseDown(x, y, 1);
+ MouseUp(x, y, 1);
+}
+
 // [U6 orig] plan 109i-42 section 198: the grid 0x1DF45 lists records in state 0x10 / 8 only - nuvie skips a readied
 // object and one the shadow list holds in state 0x18 inside a container (0x32661's single torch)
 static inline bool grid_skip(Obj *obj) { return obj->is_readied() || U6ObjListBridge::get()->grid_hidden(obj); }
@@ -123,6 +131,7 @@ void InventoryWidget::set_actor(Actor *a)
 {
  actor = a;
  container_obj = NULL;
+ u6_cache_shown(); // plan 109 §513 C1a: a new root - the original's next 0x1E2B5 / 0x171ED counts it before it is drawn
  Redraw();
 }
 
@@ -383,6 +392,7 @@ void InventoryWidget::set_container(Obj *obj)
 {
  container_obj = obj;
  row_offset = 0;
+ u6_cache_shown(); // plan 109 §513 C1a: as set_actor
  Redraw();
  Game::get_game()->get_event()->u6_note_inventory_root(); // [U6 orig] §220m: 0x171D9 / 0x171E1 set ds:E709 (while shown)
 }
@@ -465,9 +475,14 @@ void InventoryWidget::u6_1df45_correct()
    }
 }
 
-/* [U6 orig] plan 109 S14c: ds:E6F6, the objects the grid lists (0x1DA30: direct, not readied; nuvie's grid_skip) */
+/* [U6 orig] plan 109 S14c: ds:E6F6, the objects the grid lists (0x1DA30: direct, not readied; nuvie's grid_skip).
+ * plan 109 §513 C1a: in classic U6 it is the original's cache - counted only where the original runs 0x1DA30 / 0x1D998
+ * (ViewManager::u6_cache_count), with that call's root, which need not be the shown one */
 uint32 InventoryWidget::u6_shown_count()
 {
+ Game *g = Game::get_game();
+ if(g->get_game_type() == NUVIE_GAME_U6 && !g->is_new_style() && g->get_view_manager())
+   return g->get_view_manager()->u6_cache_e6f6();
  U6LList *inventory = container_obj ? container_obj->container : (actor ? actor->get_inventory_list() : NULL);
  uint32 n = 0;
  if(inventory)
@@ -475,6 +490,24 @@ uint32 InventoryWidget::u6_shown_count()
      if(!grid_skip((Obj *)link->data))
        n++;
  return n;
+}
+
+uint8 InventoryWidget::u6_count_listed(Actor *a, Obj *c)
+{
+ U6LList *inventory = c ? c->container : (a ? a->get_inventory_list() : NULL);
+ uint8 n = 0;
+ if(inventory)
+   for(U6Link *link = inventory->start(); link != NULL; link = link->next)
+     if(!grid_skip((Obj *)link->data))
+       n++; // (uint8: ds:E6F6 is a byte)
+ return n;
+}
+
+void InventoryWidget::u6_cache_shown()
+{
+ Game *g = Game::get_game();
+ if(g && g->get_view_manager())
+   g->get_view_manager()->u6_cache_count(actor, container_obj);
 }
 
 inline uint16 InventoryWidget::get_list_position(int x, int y)
@@ -599,7 +632,9 @@ GUI_status InventoryWidget::MouseUp(int x,int y,int button)
 	{
 		if(HitRect(x,y,arrow_rects[0])) //up arrow hit rect
 			up_arrow();
-		else if(HitRect(x,y,arrow_rects[1])) //down arrow hit rect
+		else if(HitRect(x,y,arrow_rects[1]) //down arrow hit rect
+		        // [U6 orig] plan 109 §513 C1a: 1595D.c 57-58 - the press becomes the key 0x96 only when E6F6 - 07CE > 12
+		        && (Game::get_game()->is_new_style() || (int)u6_shown_count() - (int)row_offset * 4 > 12))
 			down_arrow();
 	}
 

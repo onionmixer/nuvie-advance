@@ -2623,6 +2623,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
         u6_move_inv_end(true);
         return;
       }
+      view_manager->u6_cache_count(actor); // [U6 orig] plan 109 §513 C1a: 0x31A5E 0x1D998(B6B3) - the target's counts
       // [U6 orig] 0x31A63-0x31ACA: signed 16-bit capacity test
       uint16 w;
       if (cls != 0) {
@@ -2635,6 +2636,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
       sint16 total = (sint16)(uint16)(w + u6_carry_total(obj_manager, actor));
       if (cap < total) {
         scroll->display_string("\nCan't carry!\n");
+        view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x31AE3 0x1D998(roster[04B3])
         u6_move_inv_end(true);
         return;
       }
@@ -2661,11 +2663,14 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
       U6ObjListBridge::get()->cmd_move_inv_end(cls != 0 ? U6OL_MOVE_ACTOR_STACK : U6OL_MOVE_ACTOR_OBJ, src, part, actor, NULL, qty, true);
       if (was_ring) // [U6 orig] 0x1E960: the owner loses invisibility whatever else it wears
         owner->set_invisible(false);
+      view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x31BAD 0x1D998(roster[04B3]) after the transfer
     }
     // [U6 orig] 0x3151B (Ghidra 3151B_FUN_2f69_1e8b.c:229-234): after the transfer or "yourself." the leader turns to B6A3/B6A5 - whatever the
     // [U6 orig] target was picked with (plan 102b)
     u6_face_cursor();
     player->subtract_movement_points(5);
+    if (view_manager->get_current_view() == (View *)view_manager->get_inventory_view())
+      view_manager->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 0x31F1D 0x1E272(E709) when 04C0 is 0x92
     view_manager->u6_status_number(true); // [U6 orig] 0x31F11..0x31F1D: 0x1E272 at the common end (plan 109i-39b2)
     u6_move_inv_end(true);
     return;
@@ -2742,6 +2747,8 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
   U6ObjListBridge::get()->cmd_move_inv_end(cls != 0 ? U6OL_MOVE_CONT_STACK : U6OL_MOVE_CONT_OBJ, src, part, NULL, obj, qty, moved);
   scroll->display_string(u6_name(obj)); // [U6 orig] 0x31EFB: the container's name alone (plan 109i-39)
   scroll->display_string("\n");
+  if (view_manager->get_current_view() == (View *)view_manager->get_inventory_view())
+    view_manager->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 0x31F1D 0x1E272(E709) when 04C0 is 0x92
   view_manager->u6_status_number(true); // [U6 orig] 0x31F1D: 0x1E272 after the name (plan 109i-39b2)
   u6_move_inv_end(true);
 }
@@ -3250,16 +3257,28 @@ bool Event::u6_get(MapCoord coord) {
     scroll->display_prompt();
     return false;
   }
+  // [U6 orig] plan 109 §513 C1a: 30F85.c 53-55 / 116-118 / 141-143 - E6F6's counts around the Get: 2C54 != 04B3 or
+  // 04C0 != 0x92 counts roster[2C54] first; a Get by the shown member in the inventory recounts it (0x1E272); 2C54 != 04B3
+  // ends with roster[04B3] (after Not possible / too heavy / the Get alike)
+  Actor *u6_member = player->get_party()->get_actor(view_manager->get_inventory_view()->get_party_member_num());
+  const bool u6_same = leader == u6_member;
+  const bool u6_92 = view_manager->get_current_view() == (View *)view_manager->get_inventory_view();
+  if (!u6_same || !u6_92)
+    view_manager->u6_cache_count(leader);
   // weight (0x3111E-0x311DF), signed 16-bit as the original
   uint16 w = (uint16)(u6_weight_own(obj_manager, r) + u6_weight_desc(obj_manager, r));
   if ((w == 0 && !u6_reduced_weight(r->obj_n)) || (sint16)w >= 10000 || r->obj_n == 0x19B) {
     scroll->display_string("\nNot possible\n");
+    if (!u6_same)
+      view_manager->u6_cache_count_member();
     scroll->display_prompt();
     return false;
   }
   sint16 cap = (sint16)(leader->get_strength() * 20);
   if (cap < (sint16)(uint16)(w + u6_carry_total(obj_manager, leader))) {
     scroll->display_string("\nThe total is too heavy.\n");
+    if (!u6_same)
+      view_manager->u6_cache_count_member();
     scroll->display_prompt();
     return false;
   }
@@ -3305,6 +3324,8 @@ bool Event::u6_get(MapCoord coord) {
     obj_manager->moveto_inventory(r, leader);
     U6ObjListBridge::get()->cmd_get_end(r, leader, U6OL_GET_OBJ, coord.z == 0);
   }
+  if (u6_same && u6_92)
+    view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x3137B 0x1E272(roster[04B3])
   view_manager->u6_status_number(true); // [U6 orig] 0x3137B: 0x1E272 redraws the inventory (plan 109i-39b2)
   // [U6 orig] theft 0x31380-0x3140D (surface only)
   if (stolen && coord.z == 0) {
@@ -3324,6 +3345,8 @@ bool Event::u6_get(MapCoord coord) {
     } else
       scroll->display_string("\nStealing!!!\n");
   }
+  if (!u6_same)
+    view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x3142A 0x1D998(roster[04B3])
   scroll->display_prompt();
   map_window->updateBlacking();
   return true;
@@ -3512,6 +3535,7 @@ void Event::u6_drop_target(const MapCoord *loc) {
   }
   u6_drop_l.src = s;
   u6_drop_l.ring = s->is_readied() && s->obj_n == OBJ_U6_INVISIBILITY_RING;
+  view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x30D04 0x1D998(roster[04B3]) after 0x1E937
   game->get_script()->call_actor_subtract_movement_points(owner, 3); // [U6 orig] 0x30D0E, before the flight
   Tile *tile = game->get_tile_manager()->get_tile(obj_manager->get_obj_tile_num(s->obj_n) + s->frame_n);
   endAction(false);
@@ -3607,6 +3631,7 @@ void Event::u6_drop_land() {
   if (l.ring) // [U6 orig] 0x1E960: the owner loses invisibility whatever else it wears
     l.owner->set_invisible(false);
   view_manager->update();
+  view_manager->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 0x30F7A 0x1E272(E709) counts the shown root
   view_manager->u6_status_number(true); // [U6 orig] 0x30F7A: 0x1E272 after the landing (plan 109i-39b2)
   if (getenv("U6_SELFTEST")) // tools/compare/u6_drop_selftest.lua: the animated landing happens after the hook
     fprintf(stderr, "SELFTEST drop landed at %d,%d,%d (from %d,%d) user_paused %d\n", l.req.x, l.req.y, l.req.z,
@@ -5043,8 +5068,10 @@ bool Event::u6_ready(Obj *obj) {
       e->run();
     }
   }
-  if (readied)
+  if (readied) {
+    view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x1E853 0x1E272(roster[04B3]) - only after a Ready
     view_manager->u6_status_number(true); // [U6 orig] 0x1E852: 0x1E272 (plan 109i-39b2)
+  }
   scroll->display_string("\n");
   scroll->display_prompt();
   return readied;
@@ -5142,6 +5169,7 @@ bool Event::u6_unready(Obj *obj) {
       e->run();
     }
   }
+  view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x1EA73 0x1E272(roster[04B3]) - also after a refusal (1E988.c 41)
   if (done)
     view_manager->u6_status_number(true); // [U6 orig] 0x1EA72: 0x1E272 (plan 109i-39b2)
   scroll->display_string("\n");
@@ -7011,6 +7039,7 @@ bool Event::select_view_obj(Obj *obj, Actor *actor, const MapCoord *use_square) 
       scroll->display_string(obj_manager->look_obj(obj, false));
       scroll->display_string("\n");
       usecode->ready_obj(obj, obj->get_actor_holding_obj());
+      view_manager->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: the refusal's 0x1E272(E709) (30B6A.c 160, 3151B.c 120)
       endAction(true);
       set_mode(MOVE_MODE);
     } else

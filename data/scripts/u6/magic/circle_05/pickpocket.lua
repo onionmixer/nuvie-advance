@@ -10,6 +10,7 @@ local obj = get_obj_from_inventory(actor)
 if obj ~= nil then
 	print(obj.name.."\n")
 
+	if u6_cache_count_actor then u6_cache_count_actor(caster) end -- [U6 orig] plan 109 §513 C1a: 24235.c 84 0x1D998(roster[2C54])
 	if Actor.can_carry_obj(actor, obj) == false then
 		print("\ncan't carry!\n")
 		return
@@ -17,6 +18,7 @@ if obj ~= nil then
 
 	projectile(obj.tile_num, actor.x, actor.y, caster.x, caster.y, 2)
 	u6_pickpocket_take(caster, actor, obj) -- [U6 orig] 0x24509 / 0x2451C (plan 109i-42 §205)
+	if u6_cache_count_actor then u6_cache_count_actor(caster) end -- [U6 orig] plan 109 §513 C1a: 24235.c 105 0x1E272(roster[2C54])
 	player_subtract_karma(5)
 	magic_success()
 else

@@ -1115,6 +1115,8 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
                 ? npc_num((uint16)v[0]) : v[0]);
             if(cnpc)
             {
+               if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+                   Game::get_game()->get_view_manager()->u6_cache_count(cnpc); // [U6 orig] plan 109 §513 C1a: 0x1F569 0x1DA30(npc) - E6F6 too
                sint32 cap = (sint32)cnpc->get_strength() * 200;
                sint32 load = (sint32)cnpc->u6_inventory_load_int() * 10;
                if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)

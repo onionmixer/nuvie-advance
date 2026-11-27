@@ -60,6 +60,7 @@ protected:
  const Tile *empty_tile;
 
  public:
+ void selftest_mouse_down_arrow(); // plan 109 §513 C1a (test only): a left click on the down arrow
  void selftest_mouse_top() { int x = area.x + icon_x + 8, y = area.y + 8; MouseDown(x, y, 1); MouseUp(x, y, 1); } // plan 109 §513 (test only): a left click on the top icon
  InventoryWidget(Configuration *cfg, GUI_CallBack *callback = NULL);
  ~InventoryWidget();
@@ -117,6 +118,8 @@ protected:
  void selftest_cell_xy(int k, uint16 &x, uint16 &y) { x = area.x + objlist_offset_x + (k % 4) * 16; y = area.y + objlist_offset_y + (k / 4) * 16; } // plan 109 §513
  uint16 u6_row_offset() const { return row_offset; } // plan 109 S14c: ds:07CE = 4 * this
  uint32 u6_shown_count();
+ static uint8 u6_count_listed(Actor *a, Obj *c); // plan 109 §513 C1a: 0x1DA30 / 0x1D998's E6F6 over a root (uint8)
+ void u6_cache_shown();                          // plan 109 §513 C1a: recount E6F6 over the shown root (E709)
  void u6_1df45_correct(); // plan 109 §513 2b-1: 0x1DF45's one-row correction (1DF45.c:24)
  void u6_enter_container(Obj *obj); // plan 109 §513 2b-2: 0x171E1 -> 0x171E4 (07CE = 0, 0x1E272)
  void u6_leave_container();         // plan 109 §513 2b-2: 0x171D9 -> 0x171E4 // plan 109 S14c: ds:E6F6 - the listed objects (grid_skip's filter)
