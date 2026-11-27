@@ -40,6 +40,7 @@
 #include "MapWindow.h"
 #include "Player.h"
 #include "ViewManager.h"
+#include "InventoryView.h"
 #include "NuvieBmpFile.h"
 #include "U6InventoryCell.h"
 
@@ -410,6 +411,16 @@ inline void DollWidget::display_readied_object(uint8 location, uint16 x, uint16 
  * without the flag draws record 1's word - the original's bug chain); 0 is 0x19A. The 15 0x1DF45 redraws but 0x1E272 do
  * not refill, so the doll is the cache of its last draw: the snapshot ViewManager takes at those points. The cursor
  * traces (2a / C2a-3c-2) are drawn over it until the next one. */
+int DollWidget::selftest_press(uint8 location)
+{
+ uint16 x, y;
+ selftest_slot_xy(location, x, y);
+ MouseDown(x + 8, y + 8, USE_BUTTON);
+ int r = selected_obj ? selected_obj->obj_n : -1;
+ selected_obj = NULL;
+ return r;
+}
+
 bool DollWidget::u6_snap_draw(uint8 location, uint16 x, uint16 y)
 {
  static const int orig_slot[8] = {0, 1, 4, 2, 5, 3, 6, 7};
@@ -465,7 +476,13 @@ GUI_status DollWidget::MouseDown(int x, int y, int button)
        if(HitRect(x,y,item_hit_rects[location]))  // FIXME: duplicating code in InventoryWidget
          {
           DEBUG(0,LEVEL_DEBUGGING,"Hit %d\n",location);
-          obj = actor->inventory_get_readied_object(location);
+          // [U6 orig] plan 109 §513 C2b-2: the inventory doll's pick is 0x1E55E's E6E4[slot] (the Look panel's doll is not
+          // picked by 0x15747: 04C0 0x9E - kept as nuvie's). (is_in_portrait_view is true for both: "not a gump".)
+          {
+           ViewManager *vm = Game::get_game()->get_view_manager();
+           obj = vm->get_inventory_view() && vm->get_inventory_view()->get_doll_widget() == this
+                 ? vm->u6_doll_pick(actor, location) : actor->inventory_get_readied_object(location);
+          }
           if(button == ACTION_BUTTON && command_bar->get_selected_action() > 0
              && event->get_mode()== INPUT_MODE)
           {

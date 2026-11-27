@@ -925,6 +925,19 @@ void ViewManager::u6_doll_snapshot(DollWidget *dw, bool flag)
  dw->u6_snap_set(rec, word, flag);
 }
 
+/* [U6 orig] plan 109 §513 C2b-2: 0x15747 (04C0 0x92) -> 0x1E55E (1E55E.c 15-36): the doll slot under the pointer gives
+ * B6B3 = E6E4[slot], 0 / 1 -> -1 - the cache, not the actor's objects; the keyboard Enter / the mouse act on that record */
+Obj *ViewManager::u6_doll_pick(Actor *a, uint8 location)
+{
+ static const int orig_slot[8] = {0, 1, 4, 2, 5, 3, 6, 7};
+ if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style() || !u6_slots_live() || location >= 8)
+   return a ? a->inventory_get_readied_object(location) : NULL;
+ int rec = u6_slot[orig_slot[location]];
+ if(rec == 0 || rec == 1)
+   return NULL;
+ return U6ObjListBridge::get()->record_obj(rec);
+}
+
 void ViewManager::selftest_set_two_hand_flag(uint8 v)
 {
  uint8 k = inventory_view ? inventory_view->get_party_member_num() : 8;

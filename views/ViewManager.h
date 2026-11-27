@@ -143,7 +143,8 @@ class ViewManager
  void u6_cache_set_flag_member(); // Ready's class 8: E6F9[04B3] = 1 (1E69B.c 36)
  bool u6_look_fill(Actor *actor);
  bool u6_two_hand_flag() const;
- void u6_doll_snapshot(DollWidget *dw, bool flag); // plan 109 §513 C2b-1: the cache 0x1DB44 draws (reset without the shadow)
+ void u6_doll_snapshot(DollWidget *dw, bool flag);
+ Obj *u6_doll_pick(Actor *a, uint8 location); // plan 109 §513 C2b-2: 0x1E55E's B6B3 = E6E4[slot] (0 / 1: none) // plan 109 §513 C2b-1: the cache 0x1DB44 draws (reset without the shadow)
  bool u6_look_flag;        // the flag 0x2F969's own doll draw reads (E70B / E6F9[its slot]), set by u6_look_fill    // plan 109 §513 C2a-3c-2: E70D ? E70B : E6F9[04B3] (16125.c 84-86, 1DB44 case 5)
  void selftest_set_two_hand_flag(uint8 v); // (test only) E6F9[04B3] = v  // plan 109 §513 C2a-3c: 0x2F969's 04B3 / E70B / slot fill (true: 04B3 written)
  // plan 109 §513 C2a-3b: 0x1E644 + the caller's clear - the record's slot to 0 (not found: E6E4[-1] = 0, ds:E6E2); with

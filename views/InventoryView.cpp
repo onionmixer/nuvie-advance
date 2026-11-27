@@ -754,8 +754,8 @@ Obj *InventoryView::get_objAtCursor()
            hit_y = cursor_pos.py + 8 - inventory_widget->area.y;
     if(cursor_pos.area == INVAREA_LIST)
         return(inventory_widget->get_obj_at_location(hit_x, hit_y));
-    else if(cursor_pos.area == INVAREA_DOLL)
-        return(inventory_widget->get_actor()->inventory_get_readied_object(cursor_pos.x));
+    else if(cursor_pos.area == INVAREA_DOLL) // plan 109 §513 C2b-2: 0x1E55E - the slot cache
+        return(Game::get_game()->get_view_manager()->u6_doll_pick(inventory_widget->get_actor(), cursor_pos.x));
 
     return(NULL);
 }

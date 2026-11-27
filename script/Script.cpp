@@ -4977,6 +4977,19 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushboolean(L,moved); lua_pushinteger(L,w->u6_row_offset()); return 2; }
     else if(!strcmp(op,"inv-cursor-slot")) { // plan 109 §513 (test only): the inventory cursor put on doll location n (no erase)
         g->get_view_manager()->get_inventory_view()->moveCursorToSlot((uint8)luaL_checkinteger(L,2)); return 0; }
+    else if(!strcmp(op,"u6-slot")) { lua_pushinteger(L,g->get_view_manager()->u6_cache_slot((int)luaL_checkinteger(L,2))); return 1; } // plan 109 §513 C2b-2 (test only): E6E4[k]
+    else if(!strcmp(op,"u6-doll-loc")) // plan 109 §513 C2b-2 (test only): the doll location whose cache slot holds record r, or -1
+    {
+        static const int orig_slot[8] = {0, 1, 4, 2, 5, 3, 6, 7};
+        int r=(int)luaL_checkinteger(L,2), loc=-1; ViewManager *vm=g->get_view_manager();
+        for(int k=0;k<8 && loc<0;k++) if(vm->u6_cache_slot(orig_slot[k])==r) loc=k;
+        lua_pushinteger(L,loc); return 1;
+    }
+    else if(!strcmp(op,"doll-press")) // plan 109 §513 C2b-2 (test only): a left press on the inventory doll's slot k
+    {
+        DollWidget *dw=g->get_view_manager()->get_inventory_view()->get_doll_widget(); if(!dw) return 0;
+        lua_pushinteger(L, dw->selftest_press((uint8)luaL_checkinteger(L,2))); return 1;
+    }
     else if(!strcmp(op,"u6-two-hand")) // plan 109 §513 C2a-3c-2 (test only): [v] E6F9[04B3] = v; the flag 0x16125 reads
     {
         ViewManager *vm=g->get_view_manager();
