@@ -3314,6 +3314,15 @@ static bool u6_support_covering(Game *game, const std::vector<U6CoverRec> &recs)
 
 /* Take qty units away from an inventory stack ([U6 orig] 0x1B8B8 on the owner; nuvie takes them from the
  * chosen stack): the whole record leaves the engine and is deleted when nothing remains. */
+/* plan 109 §513 3a-1: a new object of src's kind (type, frame, quality, status) with qty units - src untouched (0x1B8B8 takes
+ * the units from the owner's tree afterwards) */
+static Obj *u6_copy_units(ObjManager *om, Obj *src, uint16 qty) {
+  Obj *n = om->copy_obj(src);
+  n->set_noloc();
+  n->qty = qty;
+  return n;
+}
+
 static void u6_remove_units(ObjManager *om, Obj *src, uint16 qty) {
   if (qty >= src->qty) {
     om->unlink_from_engine(src);
@@ -3437,7 +3446,9 @@ void Event::u6_drop_land() {
   if (!adjacent && obj_manager->is_breakable(s)) { // [U6 orig] 0x30DA1, table ds:1C12
     game->get_sound_manager()->playSfx(NUVIE_SFX_BROKEN_GLASS); // 0x30E4A before the message
     if (cls != 0) {
-      u6_remove_units(obj_manager, s, l.qty);
+      // [U6 orig] plan 109 §513 3a-1: 0x30E4A's 0x1B8B8 over the owner's tree (30B6A.c 143), not the chosen stack
+      if (cls == 4) u6_remove_units(obj_manager, s, l.qty);
+      else l.owner->u6_subtract_units(s->obj_n, (uint16)(((uint16)s->quality << 8) | (l.qty & 0xFF)));
       bridge->cmd_drop_end(U6OL_DROP_BREAK_STACK, s, NULL, NULL, l.req.x, l.req.y, l.req.z);
     } else if (s->obj_n == OBJ_U6_DRAGON_EGG || s->obj_n == OBJ_U6_MIRROR) {
       s->frame_n = (s->obj_n == OBJ_U6_DRAGON_EGG) ? 1 : 2;
@@ -3463,11 +3474,19 @@ void Event::u6_drop_land() {
     }
     scroll->display_string("\nIt broke!\n");
   } else if (l.accepts && !l.support) { // [U6 orig] 0x30E5E: into the first record at the asked square
-    Obj *part = cls == 4 ? u6_new_gold(l.qty) : cls != 0 ? u6_take_units(obj_manager, s, l.qty) : s;
+    // [U6 orig] plan 109 §513 3a-1: class 2 as gold - a new part (0x30EB1's 0x1B701, the chosen record's quality), then
+    // 0x1B8B8 over the owner's tree (30B6A.c 124), not units taken from the chosen stack
+    Obj *part = cls == 4 ? u6_new_gold(l.qty) : cls != 0 ? u6_copy_units(obj_manager, s, l.qty) : s;
     obj_manager->moveto_container(part, l.first, cls != 0);
+    // (nuvie keeps a stackable's quality in qty's high byte for the save; a merge added the target's word, an unmerged
+    // part has only its count - its quality is put back there)
+    if (cls == 2 && obj_manager->is_stackable(part) && (part->qty >> 8) == 0 && part->quality != 0)
+      part->qty = (uint16)((part->quality << 8) | (part->qty & 0xFF));
     part->set_ok_to_take(true, true);
     if (cls == 4) // [U6 orig] 0x30F50 after 0x30EB1: over the owner's subtree (section 205)
       l.owner->u6_subtract_gold(l.qty);
+    else if (cls != 0)
+      l.owner->u6_subtract_units(s->obj_n, (uint16)(((uint16)s->quality << 8) | (l.qty & 0xFF)));
     bridge->cmd_drop_end(cls != 0 ? U6OL_DROP_CONT_STACK : U6OL_DROP_CONT_OBJ, s, part, l.first, l.req.x, l.req.y, l.req.z);
   } else if (cls != 0) { // [U6 orig] 0x30F05: a new frame-0 record (0x1A867 marks it temporary)
     Obj *n = obj_manager->copy_obj(s);
@@ -3478,8 +3497,11 @@ void Event::u6_drop_land() {
     if (cls == 4) { // [U6 orig] 0x30F50: over the owner's subtree (section 205)
       n->quality = (uint8)(n->qty >> 8);
       l.owner->u6_subtract_gold(l.qty);
-    } else
-      u6_remove_units(obj_manager, s, l.qty);
+    } else { // [U6 orig] plan 109 §513 3a-1: 0x30F50's 0x1B8B8 over the owner's tree (30B6A.c 104), the floor record keeps s's quality
+      l.owner->u6_subtract_units(s->obj_n, (uint16)(((uint16)s->quality << 8) | (l.qty & 0xFF)));
+      if (obj_manager->is_stackable(n) && n->quality != 0) // (0x134C's word: quality << 8 | count - nuvie's save reads qty's high byte)
+        n->qty = (uint16)((n->quality << 8) | (n->qty & 0xFF));
+    }
     n->x = l.req.x;
     n->y = l.req.y;
     n->z = l.req.z;

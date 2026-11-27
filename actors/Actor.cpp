@@ -1211,6 +1211,66 @@ uint16 Actor::u6_subtract_gold(uint16 need, U6LList *scope)
  return need;
 }
 
+/* [U6 orig] plan 109 §513 2c-1 stage 3a-1: 0x1B8B8 (1B8B8.c) for any type - the records of the type (any frame) in chain
+ * order, for a type other than gold only those whose quality byte is the request's (qword >> 8, arithmetic: >= 0x80
+ * never matches) unless that is 0; the units by the record's word (0x1B6BD: class 4 the word, class 2 the count byte,
+ * else 1); need < units (signed): that record loses need (class 4 the word, else the count byte), else it goes (0x1AC65,
+ * its children spilled) and the walk goes on. The request: class 4 the word, else the low byte. Returns what it could
+ * not subtract. Gold keeps u6_subtract_gold (the same rule) */
+uint16 Actor::u6_subtract_units(uint16 type, uint16 qword, U6LList *scope)
+{
+ if(type == OBJ_U6_GOLD)
+   return u6_subtract_gold(qword, scope);
+ U6LList *root = scope ? scope : get_inventory_list();
+ uint16 need = qword & 0xFF;
+ uint16 q = (uint16)((sint16)qword >> 8);
+ U6ObjListBridge *fb = U6ObjListBridge::get();
+ if(fb->fn_scope_irregular(this, root))
+   {
+    std::vector<int> gone; int part = -1, part_qty = 0;
+    if(fb->fn_subtract_trial(qword, type, fb->fn_scope_record(this, root), gone, part, part_qty))
+      {
+       std::vector<Obj *> objs; Obj *po = part >= 0 ? fb->record_obj(part) : NULL;
+       bool bound = part < 0 || po != NULL;
+       for(size_t i = 0; i < gone.size() && bound; i++) { Obj *o = fb->record_obj(gone[i]); bound = o != NULL && !o->container; objs.push_back(o); }
+       if(bound)
+         {
+          uint16 left = need;
+          for(size_t i = 0; i < objs.size(); i++) { left = (uint16)(left - obj_manager->u6_units(objs[i])); u6_delete_gold(objs[i]); }
+          if(po)
+            {
+             U6ObjListBridge::get()->hook_inv_remove(this, po);
+             po->qty = (uint16)((po->qty & 0xFF00) | (part_qty & 0xFF)); // the count byte; a stack's packed quality kept
+             return 0;
+            }
+          return left;
+         }
+      }
+    fb->stop("fn view: a subtraction on an irregular chain (S7e, step C3)");
+   }
+ Obj *next = root->start() ? (Obj *)root->start()->data : NULL;
+ while(next != NULL)
+   {
+    Obj *o = next;
+    next = u6_chain_next(o, root); // [U6 orig] 0x1B950: saved before the deletion, which moves the children
+    if(o->obj_n != type || (q != 0 && o->quality != q))
+      continue;
+    uint16 units = obj_manager->u6_units(o);
+    if((sint16)need < (sint16)units)
+      {
+       if(need != 0)
+         {
+          U6ObjListBridge::get()->hook_inv_remove(this, o);
+          o->qty = (uint16)((o->qty & 0xFF00) | ((o->qty - need) & 0xFF)); // the count byte (0x1BA0D)
+         }
+       return 0;
+      }
+    need = (uint16)(need - units);
+    u6_delete_gold(o);
+   }
+ return need;
+}
+
 uint32 Actor::inventory_del_object(uint16 obj_n, uint32 qty, uint8 quality)
 {
  Obj *obj;

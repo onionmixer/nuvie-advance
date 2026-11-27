@@ -510,6 +510,7 @@ class Actor
  Obj *inventory_new_object(uint16 obj_n, uint32 qty, uint8 quality = 0);
  uint32 inventory_del_object(uint16 obj_n, uint32 qty, uint8 quality);
  uint16 u6_subtract_gold(uint16 need, U6LList *scope = NULL); // plan 109i-42 section 205: 0x1B8B8 for gold
+ uint16 u6_subtract_units(uint16 type, uint16 qword, U6LList *scope = NULL); // plan 109 §513 3a-1: 0x1B8B8 for any stack type
  void u6_delete_gold(Obj *o);
  float inventory_get_max_weight() { return((strength * 2)); }
  float get_inventory_weight();

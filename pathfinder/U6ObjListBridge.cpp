@@ -4379,7 +4379,9 @@ void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj 
     char b[220];
     int r = cmd_r, O = cmd_owner, t = cmd_type, res = -1;
     bool stack = (kind == U6OL_DROP_BREAK_STACK || kind == U6OL_DROP_CONT_STACK || kind == U6OL_DROP_MAP_STACK);
-    bool gold = stack && t == 0x58;   // plan 109i-42 §205: nuvie walks the subtree as 0x1B8B8 (gold_subtract_check); E is found below
+    // plan 109i-42 §205 / plan 109 §513 3a-1: nuvie walks the owner's subtree as 0x1B8B8 for every stack class now
+    // (units_subtract_check); E is found below
+    bool gold = stack;
     // nuvie's deletions during the landing: s (all units used / broken) and, for a merge in the container, E
     bool s_gone = false; Obj *E = NULL; int e_rec = -1;
     for(size_t i = 0; i < cmd_destroyed.size() && !gold; i++)
@@ -4438,7 +4440,7 @@ void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj 
     }
     if(gold)
     {
-        if(!gold_subtract_check("drop", cmd_qword, O, e_rec))
+        if(!units_subtract_check("drop", cmd_qword, t, O, e_rec))
             return;
     }
     else if(stack)
@@ -4513,6 +4515,44 @@ void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj 
 
 /* [U6 orig] plan 109i-42 §205: nuvie's u6_subtract_gold has run; the model's 0x1B8B8 over par (qword, gold) must delete exactly the records
  * nuvie destroyed (e_rec: nuvie's merged destination E apart) and leave every other gold record's word as its object holds it. */
+/* plan 109 §513 3a-1: gold_subtract_check for any stack type - the model's 0x1B8B8(qword, t, par) against nuvie's
+ * Actor::u6_subtract_units: the same records gone, every other record of the type with its units as its object holds them */
+bool U6ObjListBridge::units_subtract_check(const char *what, int qword, int t, int par, int e_rec)
+{
+    if(t == 0x58)
+        return gold_subtract_check(what, qword, par, e_rec);
+    char b[200];
+    std::vector<int> recs;
+    std::vector<char> lv = m->live_set();
+    for(int i = 0x100; i < U6ObjList::N; i++)
+        if(lv[i] && m->objw[i] && (m->flags[i] & 0x18) && m->is_desc(par, i))
+            recs.push_back(i);
+    size_t ev0 = m->events.size();
+    m->subtract(qword, t, par);
+    if(model_broken())
+        { stop("model: broken order / undefined behaviour in 0x1B8B8"); return false; }
+    for(size_t k = 0; k < recs.size(); k++)
+    {
+        int r = recs[k];
+        if(r == e_rec)
+            continue;
+        bool model_gone = model_deleted_since(ev0, r), nuvie_gone = false;
+        for(size_t i = 0; i < cmd_destroyed.size(); i++)
+            if(cmd_destroyed[i].second == r) nuvie_gone = true;
+        if(model_gone != nuvie_gone)
+            { snprintf(b, sizeof(b), "%s: record %d of type %x is gone on one side only (model %d, nuvie %d)", what, r, t, (int)model_gone, (int)nuvie_gone); stop(b); return false; }
+        if(model_gone || (m->objw[r] & 0x3FF) != t)
+            continue;
+        Obj *o = record_obj(r);
+        if(!o || (o->qty & 0xFF) != (m->qty[r] & 0xFF))
+            { snprintf(b, sizeof(b), "%s: record %d of type %x differs (model count %d, nuvie %d)", what, r, t, m->qty[r] & 0xFF, o ? (int)(o->qty & 0xFF) : -1); stop(b); return false; }
+    }
+    for(size_t i = 0; i < cmd_destroyed.size(); i++)
+        if(cmd_destroyed[i].second >= 0 && cmd_destroyed[i].second != e_rec && !model_deleted_since(ev0, cmd_destroyed[i].second))
+            { snprintf(b, sizeof(b), "%s: nuvie destroyed record %d the model kept", what, cmd_destroyed[i].second); stop(b); return false; }
+    return true;
+}
+
 bool U6ObjListBridge::gold_subtract_check(const char *what, int qword, int par, int e_rec)
 {
     char b[200];
