@@ -5163,6 +5163,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"inv-cursor-cell")) { // plan 109 §513 2b-2 (test only): the inventory cursor put on grid cell (x, y), no erase
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); iv->moveCursorToInventory((uint8)luaL_checkinteger(L,2),(uint8)luaL_checkinteger(L,3));
         iv->selftest_update_cursor(); return 0; } // (get_objAtCursor hit-tests the pixels)
+    else if(!strcmp(op,"inv-mouse-top")) { g->get_view_manager()->get_inventory_view()->get_inventory_widget()->selftest_mouse_top(); return 0; } // plan 109 §513 (test only)
     else if(!strcmp(op,"inv-mouse-cell")) { // plan 109 §513 2b-2 (test only): a left click on grid cell k of the real widget
         InventoryWidget *w=g->get_view_manager()->get_inventory_view()->get_inventory_widget(); int k=(int)luaL_checkinteger(L,2);
         SDL_Rect area=w->GetRect(); int x=area.x+8+16*(k%4)+8, y=area.y+16+16*(k/4)+8;

@@ -60,6 +60,7 @@ protected:
  const Tile *empty_tile;
 
  public:
+ void selftest_mouse_top() { int x = area.x + icon_x + 8, y = area.y + 8; MouseDown(x, y, 1); MouseUp(x, y, 1); } // plan 109 §513 (test only): a left click on the top icon
  InventoryWidget(Configuration *cfg, GUI_CallBack *callback = NULL);
  ~InventoryWidget();
 
