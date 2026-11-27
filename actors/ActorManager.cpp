@@ -63,6 +63,7 @@ ActorManager::ActorManager(Configuration *cfg, Map *m, TileManager *tm, ObjManag
  config = cfg;
  map = m;
  tile_manager = tm;
+ u6_alloc_ungated = false;
  obj_manager = om;
  clock = c;
 
@@ -1148,6 +1149,11 @@ inline Actor *ActorManager::find_free_temp_actor()
 
  if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
  {
+   // [U6 orig] plan 109 §513 C2a-3a: 0x1AA00 (1AA00.c 21-24) constructs nothing while ds:E6E2 - the actor free count, which
+   // the slot cache's E6E4[-1] writes can change - is 0 or the free head is -1; the model's count decides (the dismount's
+   // horse is the model's already: u6_alloc_ungated)
+   if(!u6_alloc_ungated && !U6ObjListBridge::get()->actor_alloc_allowed())
+     return NULL;
    // [U6 orig] 0x1AA00 takes the head of the free chain
    while(!u6_temp_free.empty())
    {

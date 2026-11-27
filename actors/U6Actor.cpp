@@ -937,8 +937,10 @@ bool U6Actor::u6_sleep()
     if(!bridge->f4c_a_dismount(this, &hx, &hy, &room, &rear_missing)) return false;
     if(rear_missing) g->get_scroll()->display_string("\nRear horse???\n");
     Actor *horse = NULL;
+    g->get_actor_manager()->u6_alloc_ungated = true; // plan 109 §513 C2a-3a: the model allocated this horse already
     bool made = g->get_actor_manager()->create_temp_actor(OBJ_U6_HORSE, NO_OBJ_STATUS, room ? hx : 0, room ? hy : 0,
                     (uint8)bridge->model().level, ACTOR_ALIGNMENT_DEFAULT, 8, &horse);
+    g->get_actor_manager()->u6_alloc_ungated = false;
     if(gen!=bridge->generation() || !bridge->active()) { bridge->horse_dismount_end(this,horse); return false; }
     if(!made || !horse) { bridge->hook_unsupported("dismount: no actual free actor for the constructed horse"); bridge->horse_dismount_end(this,horse); return false; }
     if(!room)

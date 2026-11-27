@@ -4164,8 +4164,10 @@ bool U6UseCode::u6_dismount(Actor *actor)
 
     // 34D79 always constructs a horse, even if every candidate failed and it is deleted below.
     Actor *horse = NULL;
+    actor_manager->u6_alloc_ungated = true; // plan 109 §513 C2a-3a: the model allocated this horse already (U6Horse::dismount)
     bool made = actor_manager->create_temp_actor(OBJ_U6_HORSE, NO_OBJ_STATUS, room ? hx : 0, room ? hy : 0, hz,
                     ACTOR_ALIGNMENT_DEFAULT, 8, &horse);
+    actor_manager->u6_alloc_ungated = false;
     if(generation != bridge->generation()) return false;
     if(active && !bridge->active()) { if(tr) bridge->horse_dismount_end(actor,horse); return false; }
     if(!made || !horse)

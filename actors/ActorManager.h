@@ -52,6 +52,7 @@ class ActorManager
  bool combat_movement; // Defines actor movement type (individual/party)
  bool should_clean_temp_actors; // If set, temp actors are cleaned when > 19 tiles from player.
  public:
+ bool u6_alloc_ungated; // plan 109 §513 C2a-3a: a construction the model already allocated (the dismount's horse)
  sint16 u6_pending_serpent_qty; // [U6 orig] embryo qty for a silver serpent being hatched (egg_spawn 0x366B0), -1 otherwise
  unsigned long long u6_native_generation = 0; // physical actor world, distinct from a bridge-only reset
  protected:

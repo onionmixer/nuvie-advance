@@ -5206,6 +5206,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); iv->moveCursorToInventory((uint8)luaL_checkinteger(L,2),(uint8)luaL_checkinteger(L,3));
         iv->selftest_update_cursor(); return 0; } // (get_objAtCursor hit-tests the pixels)
     else if(!strcmp(op,"inv-mouse-down")) { InventoryWidget *w=g->get_view_manager()->get_inventory_view()->get_inventory_widget(); w->selftest_mouse_down_arrow(); lua_pushinteger(L,w->u6_row_offset()); return 1; } // plan 109 §513 C1a (test only): a click on the down arrow -> the row
+    else if(!strcmp(op,"actor-free-n")) { if(!lua_isnoneornil(L,2)) b->selftest_set_actor_free_n((int)luaL_checkinteger(L,2)); lua_pushinteger(L,b->selftest_actor_free_n()); return 1; } // plan 109 §513 C2a-3a (test only): ds:E6E2 in the model
     else if(!strcmp(op,"u6-slot0")) { lua_pushinteger(L,g->get_view_manager()->u6_cache_slot(0)); return 1; } // plan 109 §513 C2a-2 (test only, read-only): E6E4
     else if(!strcmp(op,"u6-slots")) { ViewManager *vm=g->get_view_manager(); lua_pushinteger(L,vm->u6_cache_slot(2)); lua_pushinteger(L,vm->u6_cache_slot(5)); return 2; } // plan 109 §513 C2a (test only, read-only): E6E8 / E6EE
     else if(!strcmp(op,"u6-load")) { ViewManager *vm=g->get_view_manager(); lua_pushinteger(L,vm->u6_cache_e6f4()); lua_pushinteger(L,vm->u6_cache_e6f7()); return 2; } // plan 109 §513 C1b (test only, read-only)

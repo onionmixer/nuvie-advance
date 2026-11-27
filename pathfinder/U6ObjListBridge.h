@@ -369,6 +369,10 @@ public:
     bool cmd_unready_torch_check(Obj *src, Actor *holder, Actor *dest = NULL); // dest: 0x1E988's uVar1 (plan 109 §513 3d-3)
     bool dat0656() const;                                                      // the model's ds:0656 (0x19EF7's readied filter)
     int unready_torch_takes(Actor *dest);
+    // plan 109 §513 C2a-3a: 0x1AA00 constructs only while ds:E6E2 (the actor free count) != 0 and the free head >= 0
+    bool actor_alloc_allowed() const { return !shadow || !m || (m->actor_free_n != 0 && m->actor_free >= 0); }
+    void selftest_set_actor_free_n(int n) { if(m) m->actor_free_n = n; } // (test only)
+    int selftest_actor_free_n() const { return m ? m->actor_free_n : -1; } // (test only)
     // plan 109 §513 C2a: 0x1DA30's walk - a root's children by 0x19D00 / 0x19D59 in chain order: (record, word) of the
     // readied ones (0x18); root = an actor number or a record; false without the shadow
     bool slot_fill_children(int root, std::vector<std::pair<int, int> > &out);                                      // 0x1EA2C-0x1EA33 on the model: 1 / 0, -1 without the shadow
