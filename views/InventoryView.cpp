@@ -320,7 +320,7 @@ void InventoryView::display_inventory_weights()
 
  ViewManager *vm = Game::get_game()->get_view_manager();
  char u6_i[16];
- bool u6 = vm->u6_weight_strings(actor, string, u6_i, sizeof(string)); // [U6 orig] 0x1E1FA / 0x1E245
+ bool u6 = vm->u6_weight_strings(actor, string, u6_i, sizeof(string), true); // [U6 orig] 0x1E1FA / 0x1E245
  inv_weight = equip_weight = 0;
  if(!u6)
    {

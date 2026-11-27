@@ -271,6 +271,7 @@ static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_redraw_1df45(lua_State *L);
 static int nscript_u6_set_033a(lua_State *L);
 static int nscript_u6_cache_count_actor(lua_State *L);
+static int nscript_u6_pickpocket_carry_ok(lua_State *L);
 static int nscript_u6_draw_1e2b5(lua_State *L);
 static int nscript_u6_model_active(lua_State *L);
 static int nscript_u6_cast_window(lua_State *L);
@@ -841,6 +842,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_set_033a");
    lua_pushcfunction(L, nscript_u6_cache_count_actor);
    lua_setglobal(L, "u6_cache_count_actor");
+   lua_pushcfunction(L, nscript_u6_pickpocket_carry_ok);
+   lua_setglobal(L, "u6_pickpocket_carry_ok");
    lua_pushcfunction(L, nscript_u6_draw_1e2b5);
    lua_setglobal(L, "u6_draw_1e2b5");
    lua_pushcfunction(L, nscript_u6_f4c_a);
@@ -3856,6 +3859,21 @@ static int nscript_u6_set_033a(lua_State *L)
 	return 0;
 }
 
+/* [U6 orig] plan 109 §513 C1b: Pickpocket 24235.c 84-86 - 0x1D998(caster), then STR[caster] * 20 < 0x1D8B1(obj) (its own
+ * weight, not its contents) + E6F7 + E6F4 (signed words) refuses; u6_pickpocket_carry_ok(caster, obj) -> true when it fits */
+static int nscript_u6_pickpocket_carry_ok(lua_State *L)
+{
+	Actor *a = nscript_get_actor_from_args(L, 1);
+	Obj *o = nscript_get_obj_from_args(L, 2);
+	if(!a || !o) { lua_pushboolean(L, false); return 1; }
+	ViewManager *vm = Game::get_game()->get_view_manager();
+	vm->u6_cache_count(a);
+	uint16 own = (uint16)Game::get_game()->get_obj_manager()->u6_obj_weight_int(o, false);
+	uint16 load = vm->u6_cache_classic() ? vm->u6_cache_load() : (uint16)a->u6_inventory_load_int(); // (no cache outside classic U6)
+	lua_pushboolean(L, !((sint16)(a->get_strength() * 20) < (sint16)(uint16)(own + load)));
+	return 1;
+}
+
 /* plan 109 §513 C1a: u6_cache_count_actor(actor) - the original's 0x1D998 / 0x1E272 count (ds:E6F6) over that actor */
 static int nscript_u6_cache_count_actor(lua_State *L)
 {
@@ -5176,6 +5194,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); iv->moveCursorToInventory((uint8)luaL_checkinteger(L,2),(uint8)luaL_checkinteger(L,3));
         iv->selftest_update_cursor(); return 0; } // (get_objAtCursor hit-tests the pixels)
     else if(!strcmp(op,"inv-mouse-down")) { InventoryWidget *w=g->get_view_manager()->get_inventory_view()->get_inventory_widget(); w->selftest_mouse_down_arrow(); lua_pushinteger(L,w->u6_row_offset()); return 1; } // plan 109 §513 C1a (test only): a click on the down arrow -> the row
+    else if(!strcmp(op,"u6-load")) { ViewManager *vm=g->get_view_manager(); lua_pushinteger(L,vm->u6_cache_e6f4()); lua_pushinteger(L,vm->u6_cache_e6f7()); return 2; } // plan 109 §513 C1b (test only, read-only)
     else if(!strcmp(op,"u6-e6f6")) { lua_pushinteger(L,g->get_view_manager()->u6_cache_e6f6()); return 1; } // plan 109 §513 C1a (test only, read-only)
     else if(!strcmp(op,"inv-mouse-top")) { g->get_view_manager()->get_inventory_view()->get_inventory_widget()->selftest_mouse_top(); return 0; } // plan 109 §513 (test only)
     else if(!strcmp(op,"inv-mouse-cell")) { // plan 109 §513 2b-2 (test only): a left click on grid cell k of the real widget

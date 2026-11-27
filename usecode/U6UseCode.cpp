@@ -1995,7 +1995,7 @@ bool U6UseCode::use_fishing_pole(Obj *obj, UseCodeEvent ev)
  else if(u6_fished != 0 || NUVIE_RAND() % 5 != 0)
    scroll->display_string("\nDidn't get a fish.\n");
  // [U6 orig] plan 109 §513 C1a: 343D6.c 24-25 - a catch first runs 0x1D998(a) (0x3445A), then the carry test
- else if((game->get_view_manager()->u6_cache_count(a), (sint16)(a->get_strength() * 20) < (sint16)(a->u6_inventory_load_int() + 5)))
+ else if((game->get_view_manager()->u6_cache_count(a), (sint16)(a->get_strength() * 20) < (sint16)((game->get_view_manager()->u6_cache_classic() ? game->get_view_manager()->u6_cache_load() : a->u6_inventory_load_int()) + 5)))
    scroll->display_string("\nGot it, but can't carry it.\n");
  else
    {
@@ -2247,7 +2247,7 @@ bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
                 scroll->display_string("\n\nYou got food");
                 if(a)
                     game->get_view_manager()->u6_cache_count(a); // [U6 orig] plan 109 §513 C1a: 3452B.c 24 0x1D998(a) after the message
-                if(a == NULL || (sint16)(a->get_strength() * 20) < (sint16)(a->u6_inventory_load_int() + 2))
+                if(a == NULL || (sint16)(a->get_strength() * 20) < (sint16)((game->get_view_manager()->u6_cache_classic() ? game->get_view_manager()->u6_cache_load() : a->u6_inventory_load_int()) + 2)) // C1b: E6F7 + E6F4
                     scroll->display_string(", but you can't carry it.\n");
                 else
                 {
@@ -3914,6 +3914,8 @@ bool U6UseCode::u6_make(int kind)
  bool was_active = bridge->active();
  // [U6 orig] plan 109 §513 C1a: 0x32D22 / 0x32DA8 count before the bucket's deletion spills its records (make_use does both)
  const uint8 u6_pre_count = InventoryWidget::u6_count_listed(a, NULL);
+ uint16 u6_pre4 = 0, u6_pre7 = 0;
+ a->u6_inventory_sums(&u6_pre4, &u6_pre7); // (plan 109 §513 C1b: E6F4 / E6F7 too)
  if(bridge->make_use(kind, a, heavy, &found) < 0)
    {
     if(was_active)
@@ -3935,7 +3937,7 @@ bool U6UseCode::u6_make(int kind)
     return true;
    }
  if(kind == U6Make::MAKE_WELL || kind == U6Make::MAKE_COW)
-    game->get_view_manager()->u6_cache_set(u6_pre_count); // [U6 orig] plan 109 §513 C1a: 0x32D22 / 0x32DA8 0x1D998(a) once the bucket is found
+    game->get_view_manager()->u6_cache_set(u6_pre_count, u6_pre4, u6_pre7); // [U6 orig] plan 109 §513 C1a: 0x32D22 / 0x32DA8 0x1D998(a) once the bucket is found
  if(heavy)
    {
     scroll->display_string(kind == U6Make::MAKE_WELL ? "\nThe bucket of water is too heavy for you.\n" : "\nThe bucket of milk is too heavy for you.\n");

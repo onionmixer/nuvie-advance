@@ -10,8 +10,11 @@ local obj = get_obj_from_inventory(actor)
 if obj ~= nil then
 	print(obj.name.."\n")
 
-	if u6_cache_count_actor then u6_cache_count_actor(caster) end -- [U6 orig] plan 109 §513 C1a: 24235.c 84 0x1D998(roster[2C54])
-	if Actor.can_carry_obj(actor, obj) == false then
+	-- [U6 orig] plan 109 §513 C1a / C1b: 24235.c 84-86 - 0x1D998(the caster), then the caster's capacity with the object's
+	-- own weight (nuvie tested the victim's Actor.can_carry_obj)
+	local fits
+	if u6_pickpocket_carry_ok then fits = u6_pickpocket_carry_ok(caster, obj) else fits = Actor.can_carry_obj(actor, obj) end
+	if fits == false then
 		print("\ncan't carry!\n")
 		return
 	end

@@ -1118,7 +1118,8 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
                if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
                    Game::get_game()->get_view_manager()->u6_cache_count(cnpc); // [U6 orig] plan 109 §513 C1a: 0x1F569 0x1DA30(npc) - E6F6 too
                sint32 cap = (sint32)cnpc->get_strength() * 200;
-               sint32 load = (sint32)cnpc->u6_inventory_load_int() * 10;
+               sint32 load = (sint32)(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style()
+                   ? Game::get_game()->get_view_manager()->u6_cache_load() : cnpc->u6_inventory_load_int()) * 10; // C1b: the cache 0x1F57C reads
                if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
                {
                   cap = (sint16)(uint16)cap;

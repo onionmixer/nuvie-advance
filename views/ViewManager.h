@@ -62,6 +62,7 @@ class ViewManager
  int u6_033a;
  int u6_e70d;
  uint8 u6_e6f6; // plan 109 §513 C1a: ds:E6F6, the grid count cache (0x1DA30 / 0x1D998)
+ uint16 u6_e6f4, u6_e6f7; // plan 109 §513 C1b: ds:E6F4 (readied weight bytes) / E6F7 (the rest, with contents)
 
  Configuration *config;
  int game_type;
@@ -125,7 +126,11 @@ class ViewManager
  void u6_cache_count_selected(); // roster[2C54]: the selected actor
  void u6_cache_count_shown();    // E709: the inventory's shown root
  uint8 u6_cache_e6f6() const { return u6_e6f6; }
- void u6_cache_set(uint8 n) { if(game_type == NUVIE_GAME_U6) u6_e6f6 = n; } // a count taken earlier (the well / cow: before the spill)
+ uint16 u6_cache_e6f4() const { return u6_e6f4; }
+ uint16 u6_cache_e6f7() const { return u6_e6f7; }
+ uint16 u6_cache_load() const { return (uint16)(u6_e6f4 + u6_e6f7); } // E6F4 + E6F7 (a word)
+ bool u6_cache_classic() const; // classic U6: the readers use the cache
+ void u6_cache_set(uint8 n, uint16 e6f4, uint16 e6f7) { if(game_type == NUVIE_GAME_U6) { u6_e6f6 = n; u6_e6f4 = e6f4; u6_e6f7 = e6f7; } } // taken earlier (the well / cow: before the spill)
  void u6_panel_refresh();
  void u6_redraw_1df45(); // plan 109 §513 2b-3: a direct 0x1DF45 (the Use family, rest)
  void u6_talk_inventory(Actor *npc, int arg); // plan 109 §513 2c-2: the talk opcode 0xBE (0x20834-0x20886)
@@ -172,8 +177,8 @@ class ViewManager
  void double_click_obj(Obj *obj, const MapCoord *use_square=NULL);
  unsigned int get_display_weight(float weight);
  static int u6_weight_display(uint16 w); // [U6 orig] 0x1DF06
- bool u6_weights(Actor *actor, int *equip, int *total); // U6: the status view's two numbers (0x1E1FA / 0x1E245)
- bool u6_weight_strings(Actor *actor, char *e, char *i, size_t n); // U6: "E:%d/%ds" and "I:%d/%ds" as the inventory view draws them
+ bool u6_weights(Actor *actor, int *equip, int *total, bool panel = false); // U6: the status view's two numbers (0x1E1FA / 0x1E245); panel: the classic panel's cache
+ bool u6_weight_strings(Actor *actor, char *e, char *i, size_t n, bool panel = false); // U6: "E:%d/%ds" and "I:%d/%ds" as the inventory view draws them
 
 // custom doll functions shared between DollWidget and DollViewGump
  std::string getDollDataDirString();

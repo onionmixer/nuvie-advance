@@ -2633,7 +2633,8 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
       } else
         w = (uint16)(u6_weight_own(obj_manager, src) + u6_weight_desc(obj_manager, src));
       sint16 cap = (sint16)(actor->get_strength() * 20);
-      sint16 total = (sint16)(uint16)(w + u6_carry_total(obj_manager, actor));
+      // [U6 orig] plan 109 §513 C1b: 0x31AC4 reads the cache 0x31A5E just counted over the target
+      sint16 total = (sint16)(uint16)(w + (view_manager->u6_cache_classic() ? view_manager->u6_cache_load() : u6_carry_total(obj_manager, actor)));
       if (cap < total) {
         scroll->display_string("\nCan't carry!\n");
         view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x31AE3 0x1D998(roster[04B3])
@@ -3275,7 +3276,9 @@ bool Event::u6_get(MapCoord coord) {
     return false;
   }
   sint16 cap = (sint16)(leader->get_strength() * 20);
-  if (cap < (sint16)(uint16)(w + u6_carry_total(obj_manager, leader))) {
+  // [U6 orig] plan 109 §513 C1b: 0x311CB reads the cache - counted over roster[2C54] above unless 2C54 == 04B3 with 04C0 0x92,
+  // where it is the shown root's (a bag's contents when the panel shows a bag: the original's)
+  if (cap < (sint16)(uint16)(w + (view_manager->u6_cache_classic() ? view_manager->u6_cache_load() : u6_carry_total(obj_manager, leader)))) {
     scroll->display_string("\nThe total is too heavy.\n");
     if (!u6_same)
       view_manager->u6_cache_count_member();
@@ -5020,6 +5023,8 @@ bool Event::u6_ready(Obj *obj) {
       if (U6ObjListBridge::get()->inventory_weight_readied(c))
         e6f4 = (uint16)(e6f4 + obj_manager->get_obj_weight_unscaled(c->obj_n));
     }
+  if (view_manager->u6_cache_classic())
+    e6f4 = view_manager->u6_cache_e6f4(); // [U6 orig] plan 109 §513 C1b: 0x1E72F reads the cache (no recount before it)
   bool readied = false;
   if (cls == 0xFFFF)
     scroll->display_string("\nCan't be readied!\n");

@@ -64,7 +64,7 @@ ViewManager::ViewManager(Configuration *cfg)
  config = cfg;
  config->value("config/GameType",game_type);
  current_view = NULL; gui = NULL; font = NULL;
- u6_prompt_serial=0;u6_view_version=0; u6_033a=0; u6_e70d=0; u6_e6f6=0;
+ u6_prompt_serial=0;u6_view_version=0; u6_033a=0; u6_e70d=0; u6_e6f6=0; u6_e6f4=0; u6_e6f7=0;
  tile_manager = NULL; obj_manager = NULL; party = NULL;
  portrait = NULL; actor_view = NULL; inventory_view = NULL;
  portrait_view = NULL; party_view = NULL; spell_view = NULL;
@@ -661,22 +661,24 @@ int ViewManager::u6_weight_display(uint16 w)
 
 /* [U6 orig] 0x1E1FA / 0x1E245 (plan 109i10c weight-display): fmt(E6F4) and fmt(E6F7 + E6F4) of the actor shown, summed
  * afresh here (the original draws its cache, which 0x1E272 refreshes - see the plan for the stale paths not ported). */
-bool ViewManager::u6_weights(Actor *actor, int *equip, int *total)
+bool ViewManager::u6_weights(Actor *actor, int *equip, int *total, bool panel)
 {
 	if(Game::get_game()->get_game_type() != NUVIE_GAME_U6 || actor == NULL)
 		return false;
 	uint16 e6f4, e6f7;
 	actor->u6_inventory_sums(&e6f4, &e6f7);
+	if(panel && u6_cache_classic()) // [U6 orig] plan 109 §513 C1b: the classic panel's 1DF45 draws the cache (gumps keep their actor's)
+	  { e6f4 = u6_e6f4; e6f7 = u6_e6f7; }
 	*equip = u6_weight_display(e6f4);
 	*total = u6_weight_display((uint16)(e6f7 + e6f4));
 	return true;
 }
 
 /* [U6 orig] ds:08BE "E:" / ds:08C1 "I:" (drawn by 0x1E2B5) and ds:08B6 "%d%/%ds" with STR and STR * 2 (a word) */
-bool ViewManager::u6_weight_strings(Actor *actor, char *e, char *i, size_t n)
+bool ViewManager::u6_weight_strings(Actor *actor, char *e, char *i, size_t n, bool panel)
 {
 	int equip, total;
-	if(!u6_weights(actor, &equip, &total))
+	if(!u6_weights(actor, &equip, &total, panel))
 		return false;
 	uint8 strength = actor->get_strength();
 	snprintf(e, n, "E:%d/%ds", equip, strength);
@@ -780,10 +782,33 @@ void ViewManager::u6_view_state_sync()
 /* [U6 orig] the 033A writers' own test (0x1AC65 / 0x1B8B8 ...: 04C0 == 0x92 and the record in roster[04B3]'s tree) for a
  * change nuvie makes without the model (the shadow stopped) */
 /* [U6 orig] plan 109 §513 C1a: 0x1DA30 / 0x1D998's E6F6 = the root's direct records not readied (0x18), a byte */
+bool ViewManager::u6_cache_classic() const
+{
+ return game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style();
+}
+
+/* [U6 orig] plan 109 §513 C1b: 1D998 / 1DA30 - E6F6 = E6F7 = 0, E6F4 = 0 only for an actor root; a readied direct
+ * record adds its weight byte to E6F4, any other 0x1D8B1 + 0x1D957 to E6F7 (word sums) - a bag root keeps E6F4 */
 void ViewManager::u6_cache_count(Actor *a, Obj *c)
 {
- if(game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
-   u6_e6f6 = InventoryWidget::u6_count_listed(a, c);
+ if(!u6_cache_classic())
+   return;
+ u6_e6f6 = InventoryWidget::u6_count_listed(a, c);
+ if(c)
+   {
+    u6_e6f7 = 0;
+    if(c->container)
+      for(U6Link *link = c->container->start(); link != NULL; link = link->next)
+        {
+         Obj *o = (Obj *)link->data;
+         if(U6ObjListBridge::get()->inventory_weight_readied(o))
+           u6_e6f4 = (uint16)(u6_e6f4 + obj_manager->get_obj_weight_unscaled(o->obj_n));
+         else
+           u6_e6f7 = (uint16)(u6_e6f7 + obj_manager->u6_obj_weight_int(o, true));
+        }
+   }
+ else if(a)
+   a->u6_inventory_sums(&u6_e6f4, &u6_e6f7);
 }
 
 void ViewManager::u6_cache_count_member()
