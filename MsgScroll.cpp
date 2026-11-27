@@ -33,6 +33,7 @@
 #include "GamePalette.h"
 #include "GUI.h"
 #include "MsgScroll.h"
+#include "ViewManager.h"
 #include "Event.h"
 #include "Game.h"
 #include "Effect.h"
@@ -409,6 +410,20 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
 
  if(s.empty())
    return;
+ // [U6 orig] plan 109 §513 C3-1b: while a refused raw page turn leaves 0xB6BE the current window, 0x1753A puts the text
+ // there - on the panel, not in the message window
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style() && Game::get_game()->get_view_manager()
+    && Game::get_game()->get_view_manager()->u6_window == 0xB6BE)
+   {
+    if(getenv("U6_SCROLL_TRACE")) // (test only: one line, '\\' and LF escaped)
+      {
+       std::string e;
+       for(size_t k = 0; k < s.size(); k++) { if(s[k] == '\\') e += "\\\\"; else if(s[k] == '\n') e += "\\n"; else e += s[k]; }
+       fprintf(stderr, "U6PANELTEXT %s\n", e.c_str());
+      }
+    Game::get_game()->get_view_manager()->u6_ptext_feed(s);
+    return;
+   }
  if(getenv("U6_SCROLL_TRACE"))   // plan 109 §428 (test only): the scroll's text in the native log
    fprintf(stderr, "U6SCROLL %s\n", s.c_str());
 

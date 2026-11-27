@@ -28,6 +28,7 @@
 #include "Player.h"
 #include "GameClock.h"
 #include "PartyView.h"
+#include "ViewManager.h"
 #include "Font.h"
 #include "Weather.h"
 #include "Script.h"
@@ -420,6 +421,8 @@ void PartyView::Display(bool full_redraw)
    screen->update(area.x, area.y, area.w, area.h);
   }
 
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+   Game::get_game()->get_view_manager()->u6_ptext_draw(); // plan 109 §513 C3-1b: 0xB6BE's text over any panel
  return;
 }
 

@@ -270,6 +270,7 @@ static int nscript_u6_load_keeps_party(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_redraw_1df45(lua_State *L);
 static int nscript_u6_set_033a(lua_State *L);
+static int nscript_u6_window_reset(lua_State *L); // plan 109 §513 C3-1b
 static int nscript_u6_cache_count_actor(lua_State *L);
 static int nscript_u6_pickpocket_carry_ok(lua_State *L);
 static int nscript_u6_cache_fill_actor(lua_State *L);
@@ -841,6 +842,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_redraw_1df45");
    lua_pushcfunction(L, nscript_u6_set_033a);
    lua_setglobal(L, "u6_set_033a");
+
+   lua_pushcfunction(L, nscript_u6_window_reset);
+   lua_setglobal(L, "u6_window_reset");
    lua_pushcfunction(L, nscript_u6_cache_count_actor);
    lua_setglobal(L, "u6_cache_count_actor");
    lua_pushcfunction(L, nscript_u6_pickpocket_carry_ok);
@@ -3895,6 +3899,14 @@ static int nscript_u6_cache_count_actor(lua_State *L)
 	return 0;
 }
 
+/* [U6 orig] plan 109 §513 C3-1b: 0x13305 (advance_time) ends with 0x13A17 (0xB6B5) / 0x13A5A (0xB6D0) after the light */
+static int nscript_u6_window_reset(lua_State *L)
+{
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+		Game::get_game()->get_view_manager()->u6_window = 0xB6D0;
+	return 0;
+}
+
 static int nscript_u6_redraw_1df45(lua_State *L)
 {
 	Game::get_game()->get_view_manager()->u6_redraw_1df45();
@@ -5000,13 +5012,22 @@ static int nscript_u6_selftest_effects(lua_State *L)
         SDL_SetModState(old);
         lua_pushinteger(L,(int)g->get_event()->get_mode()); return 1;
     }
+    else if(!strcmp(op,"ptext-cells")) // plan 109 §513 C3-1b (test only): 0xB6BE's model - "row col" then 12 rows of 17 hex chars (0: none)
+    {
+        ViewManager *vm=g->get_view_manager(); std::string out; char t[16];
+        snprintf(t,sizeof(t),"%d %d\n",vm->u6_ptext.row,vm->u6_ptext.col); out+=t;
+        for(int r=0;r<12;r++) { for(int c=0;c<17;c++) { snprintf(t,sizeof(t),"%02x",vm->u6_ptext.ch[r][c]); out+=t; } out+="\n"; }
+        lua_pushstring(L,out.c_str()); return 1;
+    }
     else if(!strcmp(op,"u6-window")) { lua_pushinteger(L,g->get_view_manager()->u6_window); return 1; } // plan 109 §513 C3-1b (test only): ds:04DF
     else if(!strcmp(op,"panel-pixels")) // plan 109 §513 C3-2 (test only): the current view repainted (Display(true)), then the panel's
     {                                     // raw pixels x 176..319, y 8..95 (R), the palette (P), tiles 0x19B and the inventory icon's (T), the icon tile (I)
+        // (C3-1b: the height read first - 96 for the window 0xB6BE's 12 rows; the stats view's draw leaves a value on this stack)
+        const int ph=lua_type(L,2)==LUA_TNUMBER ? (int)lua_tointeger(L,2) : 88;
         ViewManager *vm=g->get_view_manager(); View *cv=vm->get_current_view(); if(!cv) return 0;
         cv->Display(true);
         Screen *scr=g->get_screen(); TileManager *tm=g->get_tile_manager(); std::string out; char t[48];
-        out+="R 176 8 144 88 "; for(int py=8;py<96;py++) for(int px=176;px<320;px++) { snprintf(t,sizeof(t),"%x,",(unsigned)scr->selftest_raw(px,py)); out+=t; } out+="\n";
+        snprintf(t,sizeof(t),"R 176 8 144 %d ",ph); out+=t; for(int py=8;py<8+ph;py++) for(int px=176;px<320;px++) { snprintf(t,sizeof(t),"%x,",(unsigned)scr->selftest_raw(px,py)); out+=t; } out+="\n";
         out+="P "; for(int i=0;i<256;i++) { snprintf(t,sizeof(t),"%x,",(unsigned)scr->selftest_colour((uint8)i)); out+=t; } out+="\n";
         InventoryWidget *w=vm->get_inventory_view()->get_inventory_widget(); Actor *a=w ? w->get_actor() : NULL;
         int icon=a ? (int)a->get_downward_facing_tile_num() : -1;

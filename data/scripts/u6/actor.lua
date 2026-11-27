@@ -2581,6 +2581,7 @@ function advance_time(num_turns, turn_loop)
 	end
 	-- [U6 orig] 0x13959..0x13A0E: the light level after the clock, its 0x18F86 when it changed (plan 109i-29b)
 	if u6_view_light_turn(torch_lit) == false then return false end
+	u6_window_reset() -- [U6 orig] plan 109 §513 C3-1b: 0x13A17 / 0x13A5A - the window 0xB6D0 again
 	-- [U6 orig] plan 109i-42 §221: 0x13305 raises nobody (no 0x2A8DA / 0x2A86A / 0x1890C among its calls). In the turn
 	-- [U6 orig] loop an unselected Avatar killed here (poison, 13305:218-225) stays dead until the loop's next 0x2A8DA
 	-- [U6 orig] (0x2ADFF after an NPC's worktype, or the next 0x2AB7A) - a party member's turn first returns to the

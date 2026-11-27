@@ -146,7 +146,20 @@ class ViewManager
  void u6_doll_snapshot(DollWidget *dw, bool flag);
  Obj *u6_doll_pick(Actor *a, uint8 location); // plan 109 §513 C2b-2: 0x1E55E's B6B3 = E6E4[slot] (0 / 1: none) // plan 109 §513 C2b-1: the cache 0x1DB44 draws (reset without the shadow)
  bool u6_look_flag;
- uint16 u6_window;         // plan 109 §513 C3-1b: the current text window ds:04DF (0xB6D0 in play; 0xB6BE after a refused raw page turn)        // the flag 0x2F969's own doll draw reads (E70B / E6F9[its slot]), set by u6_look_fill    // plan 109 §513 C2a-3c-2: E70D ? E70B : E6F9[04B3] (16125.c 84-86, 1DB44 case 5)
+ uint16 u6_window;         // plan 109 §513 C3-1b: the current text window ds:04DF (0xB6D0 in play; 0xB6BE after a refused raw page turn)
+ // plan 109 §513 C3-1b stages 2 / 3a: the window 0xB6BE (x 0x16, y 1, 17 x 12 cells, [8] 0x01) as 0x1753A writes it - the cells
+ // a diverted text left on the panel, the cursor ([4] col / [5] row) and the shared line buffer (ds:B651, 057A / 057B / 057C)
+ struct U6PanelText {
+   uint8 ch[12][17]; bool garg[12][17];
+   int col, row;
+   uint8 buf[40]; bool bgarg[40]; int len057a, start057b; bool word057c;
+   bool cap_next, garg_mode;
+   U6PanelText() { clear_cells(); col = row = 0; len057a = start057b = 0; word057c = false; cap_next = garg_mode = false; }
+   void clear_cells() { for(int r = 0; r < 12; r++) for(int c = 0; c < 17; c++) { ch[r][c] = 0; garg[r][c] = false; } }
+   void draw_buf(int from, int to) { for(int i = from; i < to && i < 17; i++) if(i >= 0) { ch[row][i] = buf[i]; garg[row][i] = bgarg[i]; } }
+   void put(int c);                 // 0x1753A with [8] 0x01 (a negative c: the flush)
+   void cursor(int r, int c) { put(-1); col = c; row = r; put(-1); } // 0x174CF (no clamp needed for the seeds)
+ } u6_ptext;        // the flag 0x2F969's own doll draw reads (E70B / E6F9[its slot]), set by u6_look_fill    // plan 109 §513 C2a-3c-2: E70D ? E70B : E6F9[04B3] (16125.c 84-86, 1DB44 case 5)
  void selftest_set_two_hand_flag(uint8 v); // (test only) E6F9[04B3] = v  // plan 109 §513 C2a-3c: 0x2F969's 04B3 / E70B / slot fill (true: 04B3 written)
  // plan 109 §513 C2a-3b: 0x1E644 + the caller's clear - the record's slot to 0 (not found: E6E4[-1] = 0, ds:E6E2); with
  // class 8 also E6F9[slot] = 0 and E6EE = 0
@@ -156,6 +169,10 @@ class ViewManager
  void u6_panel_refresh();
  void u6_redraw_1df45(); // plan 109 §513 2b-3: a direct 0x1DF45 (the Use family, rest)
  void u6_redraw_1df45_ungated(); // plan 109 §513 C3-2: a 0x1DF45 with no 04C0 0x92 test of its caller
+ void u6_ptext_seed_full();   // plan 109 §513 C3-1b: 0x1E2B5 (+ 0x1D40C) - every cell repainted, the cursor after the combat mode
+ void u6_ptext_seed_1df45();  // 0x1DF45 - its footprint repainted, the cursor after the I: number
+ void u6_ptext_feed(const std::string &s); // the text 0x1753A puts into 0xB6BE while it is current
+ void u6_ptext_draw();        // the cells drawn over the inventory panel (after its own paint)
  void u6_talk_inventory(Actor *npc, int arg); // plan 109 §513 2c-2: the talk opcode 0xBE (0x20834-0x20886)
  void u6_draw_1e2b5(int slot = -1); // plan 109 §513 2b-4b / 2c-2: 0x1E2B5 at once (Resurrect / Enchant: 2C54; talk 0xBE: a slot)
  // [U6 orig] plan 109 §513 2c-1: ds:E70D - an actor outside the party whose inventory 0x1E2B5 shows instead of the member

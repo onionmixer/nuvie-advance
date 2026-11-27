@@ -144,6 +144,8 @@ void ActorView::Display(bool full_redraw)
  // 0x32E63, the balloon's exit 0x34919's 0x1E272) draws its parts over the stats panel until the next 0x1D4DA
  if(u6_overdraw && Game::get_game()->get_game_type() == NUVIE_GAME_U6)
    Game::get_game()->get_view_manager()->get_inventory_view()->u6_draw_1df45_parts();
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+   Game::get_game()->get_view_manager()->u6_ptext_draw(); // plan 109 §513 C3-1b: 0xB6BE's text over any panel
 
  if(show_cursor && cursor_tile != NULL)
   {

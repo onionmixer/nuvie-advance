@@ -693,6 +693,7 @@ bool InventoryWidget::up_arrow()
      }
    Redraw();
    Game::get_game()->get_view_manager()->u6_status_number(false); // [U6 orig] 0x1E48E (up): the page move redraws 0x1DF45 (plan 109i-39b2)
+   if(game_type == NUVIE_GAME_U6) Game::get_game()->get_view_manager()->u6_ptext_seed_1df45(); // (C3-1b)
    return true;
   }
 
@@ -720,6 +721,7 @@ bool InventoryWidget::down_arrow()
       row_offset--;
     Redraw();
     Game::get_game()->get_view_manager()->u6_status_number(false); // [U6 orig] 0x1E45A (down) (plan 109i-39b2)
+    Game::get_game()->get_view_manager()->u6_ptext_seed_1df45(); // (C3-1b)
     return true;
    }
  if(num_objects - row_offset * 4 > 12)

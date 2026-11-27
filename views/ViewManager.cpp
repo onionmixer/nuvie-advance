@@ -56,6 +56,8 @@
 #include "NuvieBmpFile.h"
 #include "MDSkyStripWidget.h"
 #include "DollWidget.h"
+#include "FontManager.h"
+#include "Font.h"
 #include "U6ObjListBridge.h"
 #include "ActorManager.h"
 
@@ -167,6 +169,7 @@ bool ViewManager::init(GUI *g, Font *f, Party *p, Player *player, TileManager *t
 
 void ViewManager::reload()
 {
+ u6_window = 0xB6D0; u6_ptext.clear_cells(); // plan 109 §513 C3-1b: a load starts with the message window (recorded)
  ++u6_view_version;u6_prompt_owners.clear();
  if(!Game::get_game()->is_new_style())
    actor_view->set_party_member(0);
@@ -201,6 +204,8 @@ bool ViewManager::set_current_view(View *view)
 
  if(actor_view && game_type == NUVIE_GAME_U6)
    actor_view->u6_set_overdraw(false); // plan 109 §513 C3-2: another panel (or the stats panel drawn anew by 0x1D4DA)
+ if(game_type == NUVIE_GAME_U6 && view != current_view)
+   u6_ptext.clear_cells(); // (C3-1b: another panel drawn)
  current_view = view;
  view->Show();
  gui->AddWidget((GUI_Widget *)view);
@@ -1044,7 +1049,8 @@ void ViewManager::u6_panel_refresh()
  if(!u6_033a)
    return;
  u6_033a = 0;
- u6_window = 0xB6D0; // [U6 orig] plan 109 §513 C3-1b: 0x13A67's panel draws 0x1E2B5 / 0x1D4DA / 0x1D25C / 0x2F969 end with 0xB6D0
+ u6_window = 0xB6D0;
+ u6_ptext.clear_cells(); // (C3-1b: the panel repainted whole) // [U6 orig] plan 109 §513 C3-1b: 0x13A67's panel draws 0x1E2B5 / 0x1D4DA / 0x1D25C / 0x2F969 end with 0xB6D0
  if(actor_view && current_view == (View *)actor_view)
    actor_view->u6_set_overdraw(false); // [U6 orig] plan 109 §513 C3-2: 0x13A67 -> 0x1D4DA redraws the stats panel
  if(current_view != NULL && current_view == (View *)inventory_view && inventory_view->get_inventory_widget())
@@ -1093,6 +1099,8 @@ void ViewManager::u6_show_1e2b5_root()
  // [U6 orig] plan 109 §513 C2a-3c: IDA 0x1E431-0x1E435 - E6F9[04B3] = 0 before 0x1E272 (E70D or not)
  if(game_type == NUVIE_GAME_U6)
    { uint8 k = inventory_view->get_party_member_num(); u6_e6f9[k < 8 ? k : 8] = 0; }
+ if(game_type == NUVIE_GAME_U6)
+   u6_ptext_seed_full(); // plan 109 §513 C3-1b: the whole panel repainted, 0xB6BE's cursor after the combat mode
  Actor *e = u6_e70d_actor();
  if(e)
    inventory_view->u6_show_e70d(e);
@@ -1143,6 +1151,145 @@ void ViewManager::u6_redraw_1df45()
    u6_status_number(true);
 }
 
+/* [U6 orig] plan 109 §513 C3-1b: 0x1753A (1753A.c) for the window 0xB6BE - [8] 0x01 (word wrap) only: no centring (0x02), no
+ * "more" (0x10), no scroll (0x20) - the bottom row is written over. The line buffer's index is the column; a full line
+ * (057A == width 17) breaks at the last space at or before 057A, or after a '-' (1753A.c 49-58), the rest carried to the
+ * next row; LF (and 0) ends the line, a negative value flushes it without a new line (057A = 057B = [4]). */
+void ViewManager::U6PanelText::put(int c)
+{
+ if(c == 0) c = 10;
+ const int w = 17, h = 12;
+ if(len057a == w || c == 10 || c < 0)
+   {
+    int local8 = len057a;
+    if(len057a == w && c >= 0)
+      {
+       buf[len057a < 40 ? len057a : 39] = (uint8)(c == 10 ? 0x20 : c);
+       bgarg[len057a < 40 ? len057a : 39] = garg_mode;
+       while(buf[local8] != ' ' && !(local8 > 0 && buf[local8 - 1] == '-') && start057b < local8)
+         local8--;
+       if(local8 == 0)
+         local8 = len057a;
+      }
+    draw_buf(start057b, local8);
+    if(start057b < local8)
+      col = local8;
+    if(len057a != w || c < 0)
+      {
+       if(c >= 0)
+         {
+          start057b = 0; len057a = 0;
+          if(c != 10) { buf[0] = (uint8)c; bgarg[0] = garg_mode; len057a = 1; }
+         }
+      }
+    else
+      {
+       int u = local8;
+       if(buf[local8] == ' ') { u = local8 + 1; local8 = u; }
+       for(; u <= len057a; u++) { buf[u - local8] = buf[u]; bgarg[u - local8] = bgarg[u]; }
+       start057b = 0;
+       len057a = u - local8;
+       if(c == 0x20) word057c = false;
+      }
+    if(c < 0)
+      { len057a = col; start057b = len057a; }
+    else
+      {
+       col = 0;
+       if(row < h - 1) row++;
+      }
+    return;
+   }
+ if(!(c == 0x20 && !word057c) && len057a < 39)
+   {
+    buf[len057a] = (uint8)c; bgarg[len057a] = garg_mode;
+    len057a++;
+   }
+ if(c != 0x20)
+   word057c = true;
+}
+
+void ViewManager::u6_ptext_seed_full()
+{
+ // [U6 orig] 0x1E2B5 (1E2B5.c 18-52): the name, E: / I:, 0x1E272 -> 0x1DF45, then 0x1D40C prints the combat mode at row 0xB,
+ // column (8 - L) / 2 + 10 (1D40C.c 21-23; the names ds:07CF..: COMMAND FRONT REAR FLANK BERSERK RETREAT ASSAULT)
+ static const char *mode_name[7] = { "COMMAND", "FRONT", "REAR", "FLANK", "BERSERK", "RETREAT", "ASSAULT" };
+ u6_ptext.clear_cells();
+ Actor *a = inventory_view ? party->get_actor(inventory_view->get_party_member_num()) : NULL;
+ int L = 7;
+ if(a)
+   {
+    uint8 k = inventory_view->get_combat_mode_index(a);
+    L = (int)strlen(mode_name[k < 7 ? k : 0]);
+   }
+ u6_ptext.cursor(0xB, (8 - L) / 2 + 10);
+ const char *m = mode_name[(a && inventory_view->get_combat_mode_index(a) < 7) ? inventory_view->get_combat_mode_index(a) : 0];
+ for(const char *p = m; *p; p++) u6_ptext.put((uint8)*p);
+ u6_ptext.put(-1);         // the window restored (0x17494 flushes)
+ u6_ptext.clear_cells();   // (those cells are the panel's own drawing)
+}
+
+void ViewManager::u6_ptext_seed_1df45()
+{
+ // [U6 orig] 0x1DF45 (1DF45.c 13-95) repaints its footprint; its last print is the I: number at (9, 0xB)
+ static const int rect[13][4] = { {248,16,64,64}, {176,24,16,16}, {224,24,16,16}, {176,40,16,16}, {224,40,16,16},
+   {176,56,16,16}, {224,56,16,16}, {200,16,16,16}, {200,64,16,16}, {240,32,8,8}, {240,72,8,8}, {192,80,48,8}, {264,80,48,8} };
+ for(int k = 0; k < 13; k++)
+   for(int y = rect[k][1]; y < rect[k][1] + rect[k][3]; y += 8)
+     for(int x = rect[k][0]; x < rect[k][0] + rect[k][2]; x += 8)
+       { int r = (y - 8) / 8, c = (x - 176) / 8; if(r >= 0 && r < 12 && c >= 0 && c < 17) u6_ptext.ch[r][c] = 0; }
+ InventoryWidget *w = inventory_view ? inventory_view->get_inventory_widget() : NULL;
+ char e[16], i[16];
+ uint8 keep[12][17]; bool keepg[12][17];
+ for(int r = 0; r < 12; r++) for(int c = 0; c < 17; c++) { keep[r][c] = u6_ptext.ch[r][c]; keepg[r][c] = u6_ptext.garg[r][c]; }
+ u6_ptext.cursor(9, 0xB);
+ if(w && w->get_actor() && u6_weight_strings(w->get_actor(), e, i, sizeof(e), true))
+   for(const char *p = i + 2; *p; p++) u6_ptext.put((uint8)*p); // the I: number, as 0x17C83 prints it (a 7-digit one wraps)
+ u6_ptext.put(-1);
+ for(int r = 0; r < 12; r++) for(int c = 0; c < 17; c++) { u6_ptext.ch[r][c] = keep[r][c]; u6_ptext.garg[r][c] = keepg[r][c]; } // (its own drawing)
+}
+
+void ViewManager::u6_ptext_feed(const std::string &s)
+{
+ // nuvie's MsgScroll markers as the scroll would show them: LF, '`' (the next letter capital), '<' / '>' (the runic font);
+ // nuvie's strings carry none of the original's 0x17A13 markers (recorded)
+ for(size_t k = 0; k < s.size(); k++)
+   {
+    int c = (uint8)s[k];
+    if(c == '\t') continue;
+    if(c == '`') { u6_ptext.cap_next = true; continue; }
+    if(c == '<') { u6_ptext.garg_mode = true; continue; }
+    if(c == '>' && u6_ptext.garg_mode) { u6_ptext.garg_mode = false; continue; }
+    if(u6_ptext.cap_next && c >= 'a' && c <= 'z') { c -= 0x20; u6_ptext.cap_next = false; }
+    else if(u6_ptext.cap_next && c != ' ') u6_ptext.cap_next = false;
+    u6_ptext.put(c);
+   }
+}
+
+void ViewManager::u6_ptext_draw()
+{
+ // [U6 orig] the driver's 8 x 8 cells: background [7] 0x31, glyph [6] 0x48 (148C6.c 13), the U6.CH glyphs
+ Screen *s = Game::get_game()->get_screen();
+ FontManager *fm = Game::get_game()->get_font_manager();
+ Font *f = font, *g = fm ? fm->get_font(NUVIE_FONT_GARG) : NULL;
+ if(!s || !f || !inventory_view)
+   return;
+ const SDL_Rect a = inventory_view->GetRect();
+ bool drawn = false;
+ for(int r = 0; r < 12; r++)
+   for(int c = 0; c < 17; c++)
+     if(u6_ptext.ch[r][c])
+       {
+        uint16 x = a.x + c * 8, y = a.y + r * 8;
+        s->fill(0x31, x, y, 8, 8);
+        Font *use = (u6_ptext.garg[r][c] && g) ? g : f;
+        use->drawChar(s, u6_ptext.ch[r][c], x, y, 0x48);
+        drawn = true;
+       }
+ if(drawn)
+   s->update(a.x, a.y, 17 * 8, 12 * 8); // (after the panel's own update: the scaled surface gets these cells too)
+}
+
 /* [U6 orig] plan 109 §513 C3-2: an ungated 0x1DF45 (the beehive 0x32E63 0x32EBA, the balloon's exit 0x34919 -> 0x1E272(E709),
  * 34919.c 33-36): on the inventory it is the usual redraw; on the party list (0x91, EBB5 0) skipped; elsewhere its side
  * effects (the cursor traces gone, the doll's snapshot, the one-row correction) and its parts drawn over the stats panel
@@ -1167,6 +1314,7 @@ void ViewManager::u6_redraw_1df45_ungated()
        inventory_view->get_inventory_widget()->u6_grid_trace_clear();
        inventory_view->get_inventory_widget()->u6_1df45_correct();
       }
+    u6_ptext_seed_1df45(); // (C3-1b: its prints go to 0xB6BE too)
     actor_view->u6_set_overdraw(true);
    }
 }
@@ -1188,7 +1336,10 @@ void ViewManager::u6_status_number(bool command)
  // [U6 orig] plan 109 §513 2b-1: a command's 0x1E272 runs 0x1DF45 - its one-row correction (1DF45.c:24) once; 0x1DF45
  // skips all with 04C0 0x91 && EBB5 == 0 (the party list), nuvie's other panels are not drawn over (recorded)
  if(command && current_view == (View *)inventory_view && inventory_view->get_inventory_widget())
-   inventory_view->get_inventory_widget()->u6_1df45_correct();
+   {
+    inventory_view->get_inventory_widget()->u6_1df45_correct();
+    u6_ptext_seed_1df45(); // plan 109 §513 C3-1b: 0x1DF45's footprint and its 0xB6BE cursor
+   }
  if(current_view == (View *)party_view)
    {
     if(command)

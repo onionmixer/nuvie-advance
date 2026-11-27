@@ -212,6 +212,8 @@ void InventoryView::Display(bool full_redraw)
    }
 
  DisplayChildren(full_redraw);
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+   Game::get_game()->get_view_manager()->u6_ptext_draw(); // plan 109 §513 C3-1b: the text 0xB6BE kept on the panel
 
  if(full_redraw || update_display)
    {
