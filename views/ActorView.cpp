@@ -31,6 +31,7 @@
 #include "Party.h"
 #include "Portrait.h"
 #include "ActorView.h"
+#include "InventoryView.h"
 #include "ViewManager.h"
 #include "Font.h"
 #include "Player.h"
@@ -45,6 +46,7 @@ extern GUI_status partyViewButtonCallback(void *data);
 
 ActorView::ActorView(Configuration *cfg) : View(cfg)
 {
+ u6_overdraw = false;
  portrait = NULL;
  portrait_data = NULL;
  in_party = false;
@@ -137,6 +139,11 @@ void ActorView::Display(bool full_redraw)
    DisplayChildren(); //draw buttons
    screen->update(area.x, area.y, area.w, area.h);
   }
+
+ // [U6 orig] plan 109 §513 C3-2: 0x1DF45 skips only the party list (04C0 0x91 && EBB5 0) - an ungated call (the beehive
+ // 0x32E63, the balloon's exit 0x34919's 0x1E272) draws its parts over the stats panel until the next 0x1D4DA
+ if(u6_overdraw && Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+   Game::get_game()->get_view_manager()->get_inventory_view()->u6_draw_1df45_parts();
 
  if(show_cursor && cursor_tile != NULL)
   {

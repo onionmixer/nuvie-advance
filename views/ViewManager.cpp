@@ -199,6 +199,8 @@ bool ViewManager::set_current_view(View *view)
     view->set_party_member(cur_party_member);
    }
 
+ if(actor_view && game_type == NUVIE_GAME_U6)
+   actor_view->u6_set_overdraw(false); // plan 109 §513 C3-2: another panel (or the stats panel drawn anew by 0x1D4DA)
  current_view = view;
  view->Show();
  gui->AddWidget((GUI_Widget *)view);
@@ -1042,6 +1044,8 @@ void ViewManager::u6_panel_refresh()
  if(!u6_033a)
    return;
  u6_033a = 0;
+ if(actor_view && current_view == (View *)actor_view)
+   actor_view->u6_set_overdraw(false); // [U6 orig] plan 109 §513 C3-2: 0x13A67 -> 0x1D4DA redraws the stats panel
  if(current_view != NULL && current_view == (View *)inventory_view && inventory_view->get_inventory_widget())
    {
     u6_show_1e2b5_root(); // plan 109 §513 2c-1: E70D's actor when set
@@ -1135,6 +1139,34 @@ void ViewManager::u6_redraw_1df45()
 {
  if(game_type == NUVIE_GAME_U6 && current_view != NULL && current_view == (View *)inventory_view)
    u6_status_number(true);
+}
+
+/* [U6 orig] plan 109 §513 C3-2: an ungated 0x1DF45 (the beehive 0x32E63 0x32EBA, the balloon's exit 0x34919 -> 0x1E272(E709),
+ * 34919.c 33-36): on the inventory it is the usual redraw; on the party list (0x91, EBB5 0) skipped; elsewhere its side
+ * effects (the cursor traces gone, the doll's snapshot, the one-row correction) and its parts drawn over the stats panel
+ * until the next 0x1D4DA. (The Look panel 0x9E: not modelled, recorded.) */
+void ViewManager::u6_redraw_1df45_ungated()
+{
+ if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style() || current_view == NULL)
+   return;
+ if(current_view == (View *)inventory_view)
+   { u6_status_number(true); return; }
+ if(current_view == (View *)party_view && !inventory_view->is_picking_pocket())
+   return;
+ if(current_view == (View *)actor_view && inventory_view)
+   {
+    if(inventory_view->get_doll_widget())
+      {
+       inventory_view->get_doll_widget()->u6_trace_clear();
+       u6_doll_snapshot(inventory_view->get_doll_widget(), u6_two_hand_flag());
+      }
+    if(inventory_view->get_inventory_widget())
+      {
+       inventory_view->get_inventory_widget()->u6_grid_trace_clear();
+       inventory_view->get_inventory_widget()->u6_1df45_correct();
+      }
+    actor_view->u6_set_overdraw(true);
+   }
 }
 
 void ViewManager::u6_status_number(bool command)

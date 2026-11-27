@@ -3274,6 +3274,8 @@ void U6UseCode::u6_vehicle_leave(Actor *vehicle)
    obj->obj_n = OBJ_U6_BALLOON;
    obj->frame_n = 0;
    game->get_view_manager()->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 34919.c 35 0x1E272(E709) after 0x1A7 -> 0x1A4
+   game->get_view_manager()->u6_cache_fill_shown(); // (C2a: its slots)
+   game->get_view_manager()->u6_redraw_1df45_ungated(); // (C3-2: its 0x1DF45, no 04C0 test)
  }
  bridge->vehicle_leave_end(obj);
  if(bridge->active()) bridge->music_select(); // [U6 orig] plan 109i-42 §274: 0x274B5 ends with 09A8 (0x275AD)
@@ -3933,7 +3935,7 @@ bool U6UseCode::u6_make(int kind)
     scroll->display_string("\nDone\n");
     game->get_view_manager()->update();
     bridge->make_use_end(NULL, 0);
-    game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x32E63 0x32EBA - 0x1DF45 with no test (the panel's own skip only)
+    game->get_view_manager()->u6_redraw_1df45_ungated(); // [U6 orig] plan 109 §513 2b-3 / C3-2: 0x32E63 0x32EBA - 0x1DF45 with no test (the panel's own skip only)
     return true;
    }
  if(kind == U6Make::MAKE_WELL || kind == U6Make::MAKE_COW)

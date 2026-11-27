@@ -90,7 +90,8 @@ class InventoryView : public View {
  void u6_cursor_move(sint8 dx, sint8 dy); // plan 109 S14c: 0x16399:292-340 (U6, classic)
  sint8 u6_top_col = -1; // S14c: ds:0499 kept on the owner icon (a doll column too: NE from (2,0)); -1 = cursor_pos.x + 3
  InventoryWidget *get_inventory_widget(){return(inventory_widget);};
- DollWidget *get_doll_widget(){return(doll_widget);}; // the U6_SELFTEST right press helper (plan 46)
+ DollWidget *get_doll_widget(){return(doll_widget);};
+ void u6_draw_1df45_parts(); // plan 109 §513 C3-2: 0x1DF45's own drawing (1DF45.c 13-95), over whatever the panel shows // the U6_SELFTEST right press helper (plan 46)
 
  void Display(bool full_redraw);
  void PlaceOnScreen(Screen *s, GUI_DragManager *dm, int x, int y);

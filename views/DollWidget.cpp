@@ -339,6 +339,20 @@ inline void DollWidget::display_old_doll()
 	 }
 }
 
+void DollWidget::u6_draw_slots()
+{
+ if(!actor)
+   return;
+ display_readied_object(ACTOR_NECK, area.x, (area.y+8) + 0 * 16, actor, empty_tile);
+ display_readied_object(ACTOR_BODY, area.x+3*16, (area.y+8) + 0 * 16, actor, empty_tile);
+ display_readied_object(ACTOR_ARM, area.x, (area.y+8) + 1 * 16, actor, empty_tile);
+ display_readied_object(ACTOR_ARM_2, area.x+3*16, (area.y+8) + 1 * 16, actor, actor->is_double_handed_obj_readied() ? blocked_tile : empty_tile);
+ display_readied_object(ACTOR_HAND, area.x, (area.y+8) + 2 * 16, actor, empty_tile);
+ display_readied_object(ACTOR_HAND_2, area.x+3*16, (area.y+8) + 2 * 16, actor, empty_tile);
+ display_readied_object(ACTOR_HEAD, area.x+16+8, area.y, actor, empty_tile);
+ display_readied_object(ACTOR_FOOT, area.x+16+8, area.y+3*16, actor, empty_tile);
+}
+
 inline void DollWidget::display_doll()
 {
  if(!Game::get_game()->is_new_style() || is_in_portrait_view) {

@@ -4985,6 +4985,20 @@ static int nscript_u6_selftest_effects(lua_State *L)
         for(int k=0;k<8 && loc<0;k++) if(vm->u6_cache_slot(orig_slot[k])==r) loc=k;
         lua_pushinteger(L,loc); return 1;
     }
+    else if(!strcmp(op,"panel-pixels")) // plan 109 §513 C3-2 (test only): the current view repainted (Display(true)), then the panel's
+    {                                     // raw pixels x 176..319, y 8..95 (R), the palette (P), tiles 0x19B and the inventory icon's (T), the icon tile (I)
+        ViewManager *vm=g->get_view_manager(); View *cv=vm->get_current_view(); if(!cv) return 0;
+        cv->Display(true);
+        Screen *scr=g->get_screen(); TileManager *tm=g->get_tile_manager(); std::string out; char t[48];
+        out+="R 176 8 144 88 "; for(int py=8;py<96;py++) for(int px=176;px<320;px++) { snprintf(t,sizeof(t),"%x,",(unsigned)scr->selftest_raw(px,py)); out+=t; } out+="\n";
+        out+="P "; for(int i=0;i<256;i++) { snprintf(t,sizeof(t),"%x,",(unsigned)scr->selftest_colour((uint8)i)); out+=t; } out+="\n";
+        InventoryWidget *w=vm->get_inventory_view()->get_inventory_widget(); Actor *a=w ? w->get_actor() : NULL;
+        int icon=a ? (int)a->get_downward_facing_tile_num() : -1;
+        int tl[2]={0x19B,icon};
+        for(int k=0;k<2;k++) { if(tl[k]<0) continue; const Tile *tile=tm->get_tile(tl[k]); snprintf(t,sizeof(t),"T %d ",tl[k]); out+=t; for(int i=0;i<256;i++) { snprintf(t,sizeof(t),"%x,",(unsigned)tile->data[i]); out+=t; } out+="\n"; }
+        snprintf(t,sizeof(t),"I %d\n",icon); out+=t;
+        lua_pushstring(L,out.c_str()); return 1;
+    }
     else if(!strcmp(op,"doll-press")) // plan 109 §513 C2b-2 (test only): a left press on the inventory doll's slot k
     {
         DollWidget *dw=g->get_view_manager()->get_inventory_view()->get_doll_widget(); if(!dw) return 0;

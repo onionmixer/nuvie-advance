@@ -61,6 +61,7 @@ protected:
 
  public:
  void u6_grid_trace_mark(int cell, Obj *o) { if(cell >= 0 && cell < 12) u6_grid_trace[cell] = o; }
+ void u6_draw_1df45_parts(uint8 bg); // plan 109 §513 C3-2: the icon, the arrows (cleared), the cells
  void u6_grid_trace_clear() { for(int i = 0; i < 12; i++) u6_grid_trace[i] = NULL; }
  void selftest_mouse_down_arrow(); // plan 109 §513 C1a (test only): a left click on the down arrow
  void selftest_mouse_top() { int x = area.x + icon_x + 8, y = area.y + 8; MouseDown(x, y, 1); MouseUp(x, y, 1); } // plan 109 §513 (test only): a left click on the top icon

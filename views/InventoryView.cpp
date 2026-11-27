@@ -302,6 +302,29 @@ void InventoryView::add_command_icons(Screen *tmp_screen, void *view_manager)
 
 }
 
+/* [U6 orig] plan 109 §513 C3-2: 0x1DF45 (1DF45.c 13-95) - the fill (*0x12)(0x4F, 0x137, 0x10, 0xF8): x 0xF8..0x137, y 0x10..0x4F;
+ * the doll's eight slots 0x1DB44(0, 0) (no figure); E709's icon over 0x19B (0x15497 at 0x110, 0x10); the twelve cells; the
+ * arrows (window 0xB6BE cells (3, 8) / (8, 8): 0x18 / 0x19 or a space); the weights - six spaces (ds:08AF) then only the
+ * numbers (ds:08B6 "%d%/%ds") at cells (9, 2) / (9, 0xB); the "E:" / "I:" labels are 0x1E2B5's */
+void InventoryView::u6_draw_1df45_parts()
+{
+ if(!inventory_widget || !doll_widget)
+   return;
+ screen->fill(bg_color, area.x + (0xF8 - 0xB0), area.y + (0x10 - 0x08), 0x137 - 0xF8 + 1, 0x4F - 0x10 + 1); // (the panel's origin 0xB0, 8)
+ doll_widget->u6_draw_slots();
+ inventory_widget->u6_draw_1df45_parts(bg_color);
+ Actor *actor = inventory_widget->get_actor();
+ char e[16], i[16];
+ if(actor && Game::get_game()->get_view_manager()->u6_weight_strings(actor, e, i, sizeof(e), true))
+   {
+    screen->fill(bg_color, area.x + 2 * 8, area.y + 9 * 8, 6 * 8, 8);
+    screen->fill(bg_color, area.x + 0xB * 8, area.y + 9 * 8, 6 * 8, 8);
+    font->drawString(screen, e + 2, area.x + 2 * 8, area.y + 9 * 8);
+    font->drawString(screen, i + 2, area.x + 0xB * 8, area.y + 9 * 8);
+   }
+ screen->update(area.x, area.y, area.w, area.h);
+}
+
 void InventoryView::display_inventory_weights()
 {
  uint8 strength;

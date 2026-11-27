@@ -211,9 +211,26 @@ void InventoryWidget::display_inventory_container()
  else // display container object
    tile = tile_manager->get_tile(obj_manager->get_obj_tile_num(container_obj)+container_obj->frame_n);
 
+ if(game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+   {
+    // [U6 orig] plan 109 §513 C3-2: 0x1DF45 draws E709's icon with 0x15497(0x10, 0x110, 0x19B, tile) - over the opaque 0x19B
+    const Tile *bg = tile_manager->get_tile(0x19B);
+    screen->blit(area.x+icon_x,area.y,(unsigned char *)bg->data,8,16,16,16,true);
+   }
  screen->blit(area.x+icon_x,area.y,tile->data,8,16,16,16,true);
 
  return;
+}
+
+void InventoryWidget::u6_draw_1df45_parts(uint8 bg)
+{
+ if(!actor)
+   return;
+ display_inventory_container();
+ screen->fill(bg, area.x, area.y + 16, 8, 8);        // the arrows' cells (3, 8) / (8, 8): a space unless an arrow
+ screen->fill(bg, area.x, area.y + 3 * 16 + 8, 8, 8);
+ display_arrows();
+ display_inventory_list();
 }
 
 void InventoryWidget::display_inventory_list()

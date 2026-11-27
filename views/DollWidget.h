@@ -97,6 +97,7 @@ public:
  void u6_snap_set(const int *rec, const uint16 *word, bool flag) { for(int i = 0; i < 8; i++) { u6_snap_rec[i] = rec[i]; u6_snap_word[i] = word[i]; } u6_snap_flag = flag; u6_snap_ok = true; }
  void u6_snap_reset() { u6_snap_ok = false; }
  bool u6_snap_draw(uint8 location, uint16 x, uint16 y); // true: drawn from the snapshot
+ void u6_draw_slots(); // plan 109 §513 C3-2: 0x1DB44's eight slots without the figure
  int selftest_press(uint8 location); // plan 109 §513 C2b-2 (test only): a left press on the slot; the latched object's type or -1 (then unlatched)
  void u6_trace_clear() { for(int i = 0; i < 8; i++) { u6_trace[i] = NULL; u6_trace_tile[i] = 0; } }
  void u6_trace_forget(Obj *obj) { for(int i = 0; i < 8; i++) if(u6_trace[i] == obj) u6_trace[i] = NULL; } // delete_obj
