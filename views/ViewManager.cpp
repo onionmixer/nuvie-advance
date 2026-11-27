@@ -201,6 +201,7 @@ bool ViewManager::set_current_view(View *view)
  view->Redraw();
  gui->Display();
  u6_status_number(false); // [U6 orig] 0x171C3 sets ds:033A: 0x13A67 prints the new panel (plan 109i-39b2)
+ u6_set_033a(); // [U6 orig] plan 109 §513 2b-2: that 033A - 0x13A67 at the next command checkpoint (0x1E2B5: page 0, the member's list)
 
   if(actor_view)
   {

@@ -268,6 +268,8 @@ void ActionInventory(int const *params)
 		{
 			VIEW_MANAGER->set_inventory_mode();
 			INVENTORY_VIEW->set_party_member(params[0] -1);
+			if(GAME->get_game_type() == NUVIE_GAME_U6)
+				VIEW_MANAGER->u6_set_033a(); // [U6 orig] plan 109 §513 2b-2: 0x17154 -> 0x171C3, always (the same member too)
 		}
 		else
 		{
@@ -306,6 +308,7 @@ void ActionNextPartyMember(int const *params)
 				// [U6 orig] §255: 0x99 -> 0x17178: 04B3 < 8E50 - 1 -> 04B3 + 1, 033A = 1, B6B3 = FFFF (0x1716F); at the end nothing
 				if(u6_b6b3_panel_key())
 					EVENT->u6_pick_rec = -1;
+				VIEW_MANAGER->u6_set_033a(); // [U6 orig] plan 109 §513 2b-2: 0x17178's 033A
 				ACTOR_VIEW->set_party_member(party_num+1);
 			}
 		}
@@ -314,6 +317,8 @@ void ActionNextPartyMember(int const *params)
 			uint8 party_num = INVENTORY_VIEW->get_party_member_num();
 			if(PARTY->get_party_size() >= party_num+2 && u6_b6b3_panel_key())
 				EVENT->u6_pick_rec = -1; // [U6 orig] §255: as above (the bounds test, whatever nuvie's member change does)
+			if(PARTY->get_party_size() >= party_num+2)
+				VIEW_MANAGER->u6_set_033a(); // [U6 orig] plan 109 §513 2b-2: 0x17178's 033A
 			if(PARTY->get_party_size() >= party_num+2
 			   && INVENTORY_VIEW->set_party_member(party_num+1))
 				VIEW_MANAGER->set_inventory_mode();
@@ -335,6 +340,7 @@ void ActionPreviousPartyMember(int const *params)
 				// [U6 orig] §255: 0x9A -> 0x1715C: 04B3 > 0 -> 04B3 - 1, 033A = 1, B6B3 = FFFF (0x1716F); at 0 nothing
 				if(u6_b6b3_panel_key())
 					EVENT->u6_pick_rec = -1;
+				VIEW_MANAGER->u6_set_033a(); // [U6 orig] plan 109 §513 2b-2: 0x1715C's 033A
 				ACTOR_VIEW->set_party_member(party_num-1);
 			}
 		}
@@ -343,6 +349,8 @@ void ActionPreviousPartyMember(int const *params)
 			uint8 party_num = INVENTORY_VIEW->get_party_member_num();
 			if(party_num >= 1 && u6_b6b3_panel_key())
 				EVENT->u6_pick_rec = -1; // [U6 orig] §255: as above
+			if(party_num >= 1)
+				VIEW_MANAGER->u6_set_033a(); // [U6 orig] plan 109 §513 2b-2: 0x1715C's 033A
 			if(party_num >= 1 && INVENTORY_VIEW->set_party_member(party_num-1))
 				VIEW_MANAGER->set_inventory_mode();
 		}

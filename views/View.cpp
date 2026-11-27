@@ -112,7 +112,12 @@ bool View::set_party_member(uint8 party_member)
 bool View::next_party_member()
 {
 	if((cur_party_member + 1) < party->get_party_size())
+	{
+		// [U6 orig] plan 109 §513 2b-2: 0x17178 sets 033A within its bounds, whatever the solo clamp makes of it
+		if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+			Game::get_game()->get_view_manager()->u6_set_033a();
 		return set_party_member(cur_party_member + 1);
+	}
 
 	return false;
 }
@@ -120,7 +125,12 @@ bool View::next_party_member()
 bool View::prev_party_member()
 {
  if(cur_party_member != 0)
-   return set_party_member(cur_party_member - 1);
+   {
+    // [U6 orig] plan 109 §513 2b-2: 0x1715C sets 033A within its bounds
+    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+      Game::get_game()->get_view_manager()->u6_set_033a();
+    return set_party_member(cur_party_member - 1);
+   }
 
  return false;
 }

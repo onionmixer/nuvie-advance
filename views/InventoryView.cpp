@@ -773,7 +773,7 @@ void InventoryView::select_objAtCursor()
     	else if(cursor_pos.area == INVAREA_TOP)
     	{
     		if(inventory_widget->is_showing_container())
-    			inventory_widget->set_prev_container();
+    			inventory_widget->u6_leave_container(); // [U6 orig] plan 109 §513 2b-2: 0x171D9
     		else
     			Game::get_game()->get_view_manager()->set_party_mode();
 
@@ -818,9 +818,11 @@ bool InventoryView::select_obj(Obj *obj, const MapCoord *use_square)
             }
             if(usecode->is_container(obj) && !locked_chest)
             {
-                inventory_widget->set_container(obj);
+                // [U6 orig] plan 109 §513 2b-2: 0x1595D sets the trap off (1595D.c:36-42) before it returns 0xA0, which
+                // 0x17099 turns into the entry 0x171DE -> 0x171E4 (0x1E272)
                 if(u6 && usecode->is_chest(obj) && obj->frame_n == 1)
                     usecode->window_open_trap(obj, inventory_widget->get_actor());
+                inventory_widget->u6_enter_container(obj);
             }
             else
             {

@@ -105,6 +105,9 @@ class InventoryView : public View {
  void display_inventory_weights();
  void display_combat_mode();
  void update_cursor();
+ public:
+ void selftest_update_cursor() { update_cursor(); } // plan 109 §513 2b-2 (test only): the pixels of the cursor's cell, no erase
+ protected:
  void hide_buttons();
  void show_buttons();
  GUI_status MouseDown(int x, int y, int button);

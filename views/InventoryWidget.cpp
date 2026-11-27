@@ -134,6 +134,23 @@ Obj *InventoryWidget::get_prev_container()
 	return NULL;
 }
 
+/* [U6 orig] plan 109 §513 2b-2: the panel's container keys 0x171E1 (E709 = B6B3) / 0x171D9 (E709 = the parent) end in
+ * 0x171E4: 07CE = 0, 0x1E272(E709) -> 0x1DF45 -> 0x1DB44 - the grid's first page, the status number, the doll drawn
+ * whole (its trace gone) */
+void InventoryWidget::u6_enter_container(Obj *obj)
+{
+ set_container(obj);
+ if(game_type == NUVIE_GAME_U6)
+   Game::get_game()->get_view_manager()->u6_status_number(true);
+}
+
+void InventoryWidget::u6_leave_container()
+{
+ set_prev_container();
+ if(game_type == NUVIE_GAME_U6)
+   Game::get_game()->get_view_manager()->u6_status_number(true);
+}
+
 void InventoryWidget::set_prev_container()
 {
   if(!container_obj)
@@ -572,7 +589,7 @@ GUI_status InventoryWidget::MouseUp(int x,int y,int button)
 		}
 
 			 if(is_showing_container())
-				 set_prev_container(); //return to previous container or main actor inventory
+				 u6_leave_container(); //return to previous container or main actor inventory (U6: 0x171D9)
 			 else if(!event->using_control_cheat())
 				 Game::get_game()->get_view_manager()->set_party_mode();
 
@@ -884,9 +901,20 @@ void InventoryWidget::try_click()
 	}
 	else if(usecode->is_container(selected_obj) && !locked_chest) // open up the container.
 	{
-		container_obj = selected_obj;
-		if(usecode->is_chest(container_obj) && selected_obj->frame_n == 1)
-			usecode->window_open_trap(container_obj, actor);   // [U6 orig] 0x1595D (plan 109)
+		if(game_type == NUVIE_GAME_U6)
+		{
+			// [U6 orig] plan 109 §513 2b-2: 0x1595D's trap first (1595D.c:36-42), then 0xA0 -> 0x171DE -> 0x171E4
+			Obj *c = selected_obj;
+			if(usecode->is_chest(c) && c->frame_n == 1)
+				usecode->window_open_trap(c, actor);   // [U6 orig] 0x1595D (plan 109)
+			u6_enter_container(c);
+		}
+		else
+		{
+			container_obj = selected_obj;
+			if(usecode->is_chest(container_obj) && selected_obj->frame_n == 1)
+				usecode->window_open_trap(container_obj, actor);   // [U6 orig] 0x1595D (plan 109)
+		}
 		Redraw();
 	}
 	else // attempt to ready selected object.

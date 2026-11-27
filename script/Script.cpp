@@ -5128,6 +5128,19 @@ static int nscript_u6_selftest_effects(lua_State *L)
         g->get_event()->u6_command_checkpoint(); // plan 109 §513 2b-1: as Event::update before it dispatches an event
         if(GUI::get_gui()->HandleEvent(&ev)==GUI_PASS) g->get_event()->handleEvent(&ev);
         lua_pushinteger(L,(int)g->get_event()->get_mode()); return 1; }
+    else if(!strcmp(op,"inv-cursor-cell")) { // plan 109 §513 2b-2 (test only): the inventory cursor put on grid cell (x, y), no erase
+        InventoryView *iv=g->get_view_manager()->get_inventory_view(); iv->moveCursorToInventory((uint8)luaL_checkinteger(L,2),(uint8)luaL_checkinteger(L,3));
+        iv->selftest_update_cursor(); return 0; } // (get_objAtCursor hit-tests the pixels)
+    else if(!strcmp(op,"inv-mouse-cell")) { // plan 109 §513 2b-2 (test only): a left click on grid cell k of the real widget
+        InventoryWidget *w=g->get_view_manager()->get_inventory_view()->get_inventory_widget(); int k=(int)luaL_checkinteger(L,2);
+        SDL_Rect area=w->GetRect(); int x=area.x+8+16*(k%4)+8, y=area.y+16+16*(k/4)+8;
+        w->MouseDown(x,y,1); w->MouseUp(x,y,1); w->MouseDelayed(x,y,1); return 0; }
+    else if(!strcmp(op,"inv-state")) { // plan 109 §513 2b-2 (test only): the shown member slot, the row, the container shown (its record or -1)
+        InventoryView *iv=g->get_view_manager()->get_inventory_view(); InventoryWidget *w=iv->get_inventory_widget();
+        lua_pushinteger(L,iv->get_party_member_num()); lua_pushinteger(L,w->u6_row_offset()); lua_pushinteger(L,w->get_container() ? b->obj_record(w->get_container()) : -1);
+        lua_pushboolean(L,g->get_view_manager()->get_current_view()==(View *)iv); lua_pushinteger(L,w->get_container() ? (int)w->get_container()->obj_n : -1); return 5; }
+    else if(!strcmp(op,"inv-cursor-top")) { // plan 109 §513 2b-2 (test only): the inventory cursor put on the top icon, no erase
+        InventoryView *iv=g->get_view_manager()->get_inventory_view(); iv->moveCursorToTop(); iv->selftest_update_cursor(); return 0; }
     else if(!strcmp(op,"u6-checkpoint")) { // plan 109 §513 2b-1 (test only): Event::update's command checkpoint (0x13A67) now
         g->get_event()->u6_command_checkpoint(); return 0; }
     else if(!strcmp(op,"cursor-state")) { // plan 109i-42 §220a (test only): mode, select_from_inventory, cursor_mode, the map cursor shown, its window x / y, inventory current / focused
@@ -5540,6 +5553,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         int row=lua_isnumber(L,4) ? (int)lua_tointeger(L,4) : 0;
         std::string s; char t[16];
         if(!strcmp(which,"inv")) {
+            g->get_view_manager()->u6_panel_refresh(); // plan 109 §513 2b-2: a pending 033A first (the fixture is set after it)
             InventoryWidget *w=g->get_view_manager()->get_inventory_view()->get_inventory_widget(); w->set_container(c); w->selftest_set_row(row);
             for(int k=0;k<12;k++) { Obj *o=w->selftest_grid_obj(k); snprintf(t,sizeof(t),"%s%d",k ? "," : "",o ? b->obj_record(o) : -1); s+=t; }
         } else {
@@ -6123,6 +6137,7 @@ static int nscript_u6_test_crate_select(lua_State *L)
 	if(kind != "double" && event->get_mode() == MOVE_MODE) event->newAction(USE_MODE);
 	if(kind != "double" && event->get_mode() != INPUT_MODE) return luaL_error(L,"crate selection needs input mode");
 	game->get_view_manager()->set_inventory_mode(); // install/layout the real view before using pixel cursor positions
+	game->get_view_manager()->u6_panel_refresh(); // plan 109 §513 2b-2: the view change's 033A before the fixture
 	widget->set_actor(game->get_player()->get_actor()); widget->set_container(shown);
 	for(int i = 0; i < scroll; ++i) widget->down_arrow();
 	SDL_Rect area = widget->GetRect();
