@@ -4896,6 +4896,41 @@ static int nscript_u6_selftest_effects(lua_State *L)
         else held.clear();
         lua_pushinteger(L,mm.obj_free_n); return 1;
     }
+    else if(!strcmp(op,"cell-pixels")) // plan 109 §513 (test only): a grid drawn by the real widget over a known background (the
+    {                                     // cells' area filled with palette index fill first), then per cell its object (type, frame,
+        // qty, quality, tile) and the surface's 16 x 16 raw pixels; the palette's surface colours; the tiles drawn, 410 / 411.
+        // which "inv": the actor target's InventoryWidget (the original's grid; nuvie's container gumps have no original)
+        const char *which=luaL_checkstring(L,2); uint8 fillc=(uint8)luaL_checkinteger(L,4); ViewManager *vm=g->get_view_manager();
+        Screen *scr=g->get_screen(); TileManager *tm=g->get_tile_manager(); ObjManager *om=g->get_obj_manager(); std::string out; char t[48];
+        std::vector<Obj *> objs; std::vector<std::pair<uint16,uint16> > xy;
+        if(!strcmp(which,"inv"))
+        {
+            Actor *a=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,3)); if(!a) return 0;
+            vm->set_inventory_mode(); InventoryWidget *w=vm->get_inventory_view()->get_inventory_widget();
+            w->set_actor(a); w->selftest_set_row(0);
+            for(int k=0;k<12;k++) { uint16 x,y; w->selftest_cell_xy(k,x,y); scr->fill(fillc,x,y,16,16); }
+            w->Display(true);
+            for(int k=0;k<12;k++) { uint16 x,y; w->selftest_cell_xy(k,x,y); xy.push_back(std::make_pair(x,y)); objs.push_back(w->selftest_grid_obj(k)); }
+        }
+        else
+            return 0;
+        for(size_t k=0;k<objs.size();k++)
+        {
+            Obj *o=objs[k]; uint16 x=xy[k].first, y=xy[k].second;
+            snprintf(t,sizeof(t),"C %d %x %d %u %u %d ",(int)k,o?o->obj_n:0xFFFF,o?o->frame_n:0,o?(unsigned)o->qty:0u,o?(unsigned)o->quality:0u,o?(int)(om->get_obj_tile_num(o)+o->frame_n):-1); out+=t;
+            for(int py=0;py<16;py++) for(int px=0;px<16;px++) { snprintf(t,sizeof(t),"%x,",(unsigned)scr->selftest_raw(x+px,y+py)); out+=t; }
+            out+="\n";
+        }
+        out+="P "; for(int i=0;i<256;i++) { snprintf(t,sizeof(t),"%x,",(unsigned)scr->selftest_colour((uint8)i)); out+=t; } out+="\n";
+        std::set<int> done;
+        for(size_t k=0;k<objs.size();k++)
+        {
+            Obj *o=objs[k]; if(!o) continue; int tn=om->get_obj_tile_num(o)+o->frame_n; if(!done.insert(tn).second) continue; const Tile *tl=tm->get_tile(tn);
+            snprintf(t,sizeof(t),"T %d ",tn); out+=t; for(int i=0;i<256;i++) { snprintf(t,sizeof(t),"%x,",(unsigned)tl->data[i]); out+=t; } out+="\n";
+        }
+        for(int tn=410;tn<=411;tn++) { const Tile *tl=tm->get_tile(tn); snprintf(t,sizeof(t),"T %d ",tn); out+=t; for(int i=0;i<256;i++) { snprintf(t,sizeof(t),"%x,",(unsigned)tl->data[i]); out+=t; } out+="\n"; }
+        lua_pushstring(L,out.c_str()); return 1;
+    }
     else if(!strcmp(op,"qty-draws")) // plan 109i-42 §205: the counts the real grid passes to display_qty_string (actor grid, or a gump container)
     {
         std::vector<uint16> drawn; const char *which=luaL_checkstring(L,2); ViewManager *vm=g->get_view_manager(); std::string cells; char t[32];

@@ -814,6 +814,18 @@ bool Screen::blit32WithOpacity(uint16 dest_x, uint16 dest_y, unsigned char *src_
  return true;
 }
 
+uint32 Screen::selftest_raw(uint16 x, uint16 y)
+{
+ if(x >= surface->w || y >= surface->h) return 0;
+ if(surface->bits_per_pixel == 16) return ((uint16 *)surface->pixels)[y * surface->w + x];
+ return ((uint32 *)surface->pixels)[y * surface->w + x];
+}
+
+uint32 Screen::selftest_colour(uint8 i)
+{
+ return surface->bits_per_pixel == 16 ? (uint32)(uint16)surface->colour32[i] : surface->colour32[i];
+}
+
 void Screen::blitbitmap(uint16 dest_x, uint16 dest_y, const unsigned char *src_buf, uint16 src_w, uint16 src_h, uint8 fg_color, uint8 bg_color)
 {
  if(surface->bits_per_pixel == 16)

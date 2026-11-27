@@ -95,6 +95,9 @@ class Screen
    uint16 get_bpp();
    int get_scale_factor() { return scale_factor; }
    SDL_Surface *get_sdl_surface();
+   // plan 109 §513 (test only): a surface pixel's raw value and a palette entry's surface colour
+   uint32 selftest_raw(uint16 x, uint16 y);
+   uint32 selftest_colour(uint8 i);
    uint16 get_width() { return width; }
    uint16 get_height() { return height; }
    uint16 get_translated_x(uint16 x);

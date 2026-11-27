@@ -42,6 +42,7 @@
 #include "InventoryFont.h"
 #include "ViewManager.h"
 #include "U6ObjListBridge.h"
+#include "U6InventoryCell.h"
 
 #define USE_BUTTON 1 /* FIXME: put this in a common location */
 #define ACTION_BUTTON 3
@@ -247,6 +248,15 @@ void InventoryWidget::display_inventory_list()
           tile = empty_tile;
 
        //tile = tile_manager->get_tile(actor->indentory_tile());
+       if(game_type == NUVIE_GAME_U6)
+         {   // [U6 orig] plan 109 §513: 0x1DF45's cells - empty 0x19A, occupied 0x15371 / 0x152BD (U6InventoryCell.h)
+          uint16 cx = (area.x+objlist_offset_x)+j*16, cy = area.y+objlist_offset_y+i*16;
+          if(tile == empty_tile)
+            screen->blit(cx,cy,(unsigned char *)empty_tile->data,8,16,16,16,true);
+          else
+            u6_draw_cell(cx, cy, obj, tile);
+          continue;
+         }
        if(tile == empty_tile)
          screen->blit((area.x+objlist_offset_x)+j*16,area.y+objlist_offset_y+i*16,(unsigned char *)empty_tile->data,8,16,16,16,true);
        if(tile != empty_tile)
@@ -263,6 +273,28 @@ void InventoryWidget::display_inventory_list()
        screen->blit((area.x+objlist_offset_x)+j*16,area.y+objlist_offset_y+i*16,(unsigned char *)tile->data,8,16,16,16,true);
       }
    }
+}
+
+/* [U6 orig] plan 109 §513: 0x15371 for an occupied cell - 0x19B, the object's tile, then the quantity of a stack class
+ * (0x1B687 on the whole word: 4 the quantity word, 2 its low byte) or a key's letter (quality + 9 at x 7); the grid's text
+ * window is 0xB6BE (0x1DF45) */
+void InventoryWidget::u6_draw_cell(uint16 cx, uint16 cy, Obj *obj, const Tile *tile)
+{
+ const Tile *bg = tile_manager->get_tile(0x19B);
+ screen->blit(cx,cy,(unsigned char *)bg->data,8,16,16,16,true);
+ screen->blit(cx,cy,(unsigned char *)tile->data,8,16,16,16,true);
+ if(obj->obj_n == 64)
+   {
+    U6InvCell::draw_glyph(screen, cx + 7, cy + 11, U6InvCell::glyph(obj->quality + 9, 0xB6BE), obj_font_color);
+    return;
+   }
+ int c = U6ObjList::Mem::stack_class((obj->obj_n & 0x3FF) | ((obj->frame_n & 0x3F) << 10));
+ if(c == 0)
+   return;
+ uint16 q = c == 4 ? obj->qty : (obj->qty & 0xFF);
+ if(selftest_qty_sink)
+   selftest_qty_sink->push_back(q);
+ U6InvCell::draw_qty(screen, cx, cy, q, obj_font_color, 0xB6BE);
 }
 
 void InventoryWidget::display_qty_string(uint16 x, uint16 y, uint16 qty)
