@@ -5058,11 +5058,33 @@ bool Event::u6_unready(Obj *obj) {
     // without one 0x1B701 makes a new record, flags 0x31 (temporary, ok to take). nuvie's list_add_obj merges into
     // the first such stack, keeping obj and freeing that stack: obj takes over the stack's status bits (ok-to-take
     // stays nuvie's, set on every inventory object).
+    // [U6 orig] plan 109 §513 3d-3: O is roster[04B3] (1E988.c 28: 0x194C:0AE2(0, 0x5A, uVar1)) - with E70D shown the
+    // member: its first direct quality-0 torch (0x19FA2 / 0x19EF7) takes the NPC's (0x17A5 + 0x1B701); with none the
+    // original reads flags[-1] = ds:A0AA, actor 255's status byte 9FAB[255]: bit 0x10 takes it too, else 0x1EA53
+    // unreadies it where it is (the NPC keeps it, state 0x10)
     U6ObjListBridge *bridge = U6ObjListBridge::get();
-    bridge->cmd_unready_torch_check(obj, h);
+    // (the same search for a party holder: its own readied torch counts when its quality byte is 0 - 0x1A968 makes 0)
+    Actor *dst = m;
+    bool found = false;
+    U6LList *ml = m->get_inventory_list();
+    for (U6Link *link = ml ? ml->start() : NULL; link != NULL && !found; link = link->next) {
+      Obj *e = (Obj *)link->data;
+      found = e->obj_n == OBJ_U6_TORCH && e->quality == 0 && (!bridge->dat0656() || !e->is_readied());
+    }
+    Actor *a255 = game->get_actor_manager()->get_actor(255);
+    bool take = found || (a255 && (a255->get_status_flags() & 0x10));
+    int model_take = bridge->unready_torch_takes(dst); // with the shadow: the model's chain decides (irregular chains)
+    if (model_take >= 0)
+      take = model_take == 1;
+    bridge->cmd_unready_torch_check(obj, h, dst);
+    if (!take) {
+      h->remove_readied_object(obj, false); // 0x1EA53: & 0xE7 | 0x10 where it is
+      bridge->cmd_unready_torch_end(obj, false);
+      done = true;
+    } else {
     h->remove_readied_object(obj, false);
     uint8 bits = OBJ_STATUS_TEMPORARY | OBJ_STATUS_OK_TO_TAKE;
-    U6LList *inv = h->get_inventory_list();
+    U6LList *inv = dst->get_inventory_list();
     for (U6Link *link = inv ? inv->start() : NULL; link != NULL; link = link->next) {
       Obj *e = (Obj *)link->data;
       if (e != obj && e->obj_n == obj->obj_n && e->frame_n == obj->frame_n && e->quality == obj->quality
@@ -5072,10 +5094,11 @@ bool Event::u6_unready(Obj *obj) {
       }
     }
     h->inventory_remove_obj(obj, false);
-    h->inventory_add_object(obj, NULL, true);
+    dst->inventory_add_object(obj, NULL, true);
     obj->status = (obj->status & (OBJ_STATUS_MASK_GET | OBJ_STATUS_OK_TO_TAKE)) | bits;
     bridge->cmd_unready_torch_end(obj, false);
     done = true;
+    }
   } else {
     U6ObjListBridge *bridge = U6ObjListBridge::get();
     bridge->cmd_unready_check(obj, h); // no transaction: nothing here may add, remove or move an object
@@ -5106,10 +5129,9 @@ bool Event::unready(Obj *obj) {
     return (false);
 
   Actor *holder = obj->get_actor_holding_obj();
-  // [U6 orig] plan 109 §513 3d-2: 0x1E988 also unreadies a record of E70D's actor shown (an unlit torch waits for 3d-3:
-  // 0x194C:0AE2 on the member's records)
+  // [U6 orig] plan 109 §513 3d-2 / 3d-3: 0x1E988 also unreadies a record of E70D's actor shown
   if (game->get_game_type() == NUVIE_GAME_U6 && holder && obj->is_readied()
-      && (holder->is_in_party() || (u6_e70d_shown_holder(holder) && !(obj->obj_n == OBJ_U6_TORCH && obj->frame_n == 0))))
+      && (holder->is_in_party() || u6_e70d_shown_holder(holder)))
     return u6_unready(obj);
 
   scroll->display_fmt_string("Unready-%s\n", obj_manager->look_obj(obj, false));

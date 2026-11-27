@@ -366,7 +366,9 @@ public:
     // 0x1A968(A, 1, 0x18, 0x5A)); Unready 0x1E8B6 (a lit torch: 0x1AC65) and 0x1EA1E-0x1EA51 (0x1AC65 + 0x1B701(1, 0x5A, O))
     void cmd_ready_torch_begin(Obj *src, Actor *holder);
     void cmd_ready_torch_end(Obj *src, Obj *t, bool readied);
-    bool cmd_unready_torch_check(Obj *src, Actor *holder);
+    bool cmd_unready_torch_check(Obj *src, Actor *holder, Actor *dest = NULL); // dest: 0x1E988's uVar1 (plan 109 §513 3d-3)
+    bool dat0656() const;                                                      // the model's ds:0656 (0x19EF7's readied filter)
+    int unready_torch_takes(Actor *dest);                                      // 0x1EA2C-0x1EA33 on the model: 1 / 0, -1 without the shadow
     void cmd_unready_torch_end(Obj *src, bool lit);
     // [U6 orig] plan 99: what one attack spends (pathfinder/U6Combat.h). The model decides first (the weapon jump table
     // of 0x2BB89 / 0x1AC65 for the glass sword and the wands) and the same changes are made to nuvie's objects inside a
@@ -918,6 +920,7 @@ private:
     // command transaction (cmd_get_*)
     bool cmd_on;
     int cmd_r, cmd_qword, cmd_type, cmd_objw, cmd_owner, cmd_qty;
+    int cmd_dest = -1; // plan 109 §513 3d-3: the unlit torch's O (0x1E988's uVar1)
     int cmd_first, cmd_parent, cmd_state;                // cmd_move: 0x19C1A record / the source's parent and flags & 0x18 at begin
     bool square_loaded(int x, int y, int z);
     bool square_loaded_in(const U6ObjList::Mem &s, int x, int y, int z);

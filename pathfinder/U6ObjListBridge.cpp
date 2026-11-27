@@ -4990,9 +4990,22 @@ void U6ObjListBridge::cmd_ready_torch_end(Obj *src, Obj *t, bool readied)
  * is deleted by 0x1E8B6 (0x1AC65); an unlit one goes through 0x19FA2(0, 0x5A, O) - O's first direct child of type
  * 0x5A and quality 0 in chain order, r itself included - and, when that record has bit 0x10, 0x1AC65(r) +
  * 0x1B701(1, 0x5A, O) (0x1EA24-0x1EA4C). The transaction takes nuvie's remove, re-add and stack merge. */
-bool U6ObjListBridge::cmd_unready_torch_check(Obj *src, Actor *holder)
+bool U6ObjListBridge::dat0656() const { return shadow && m && m->dat0656 != 0; }
+
+/* plan 109 §513 3d-3: 0x1E988's torch decision on the model's chain (an irregular chain can hide a direct record that
+ * nuvie's inventory list still has) - O's first direct quality-0 torch & 0x10, or flags[-1] = astat[255] & 0x10 */
+int U6ObjListBridge::unready_torch_takes(Actor *dest)
+{
+    if(!shadow || !m || !dest)
+        return -1;
+    int f = m->find_stack(0, 0x5A, dest->get_actor_num());
+    return (f >= 0 ? (m->flags[f] & 0x10) : (m->astat[255] & 0x10)) ? 1 : 0;
+}
+
+bool U6ObjListBridge::cmd_unready_torch_check(Obj *src, Actor *holder, Actor *dest)
 {
     cmd_on = false;
+    cmd_dest = dest ? dest->get_actor_num() : holder->get_actor_num();
     if(!shadow)
         return true;
     cmd_r = obj_record(src);
@@ -5036,11 +5049,23 @@ void U6ObjListBridge::cmd_unready_torch_end(Obj *src, bool lit)
         verify();
         return;
     }
-    int f = m->find_stack(0, 0x5A, O);                                      // 0x1EA2C
-    if(f < 0)
-        { stop("unready torch: no quality-0 torch under the holder (the original reads flags[-1], ds:A0AA)"); return; }
-    if(!(m->flags[f] & 0x10))                                               // 0x1EA33
-        { stop("unready torch: the first torch under the holder is in state 8 (the original only unreadies it, 0x1EA53)"); return; }
+    // [U6 orig] plan 109 §513 3d-3: O of 0x1EA2C / 0x1EA4C is roster[04B3] (cmd_dest), the deleted record stays the holder's
+    int D = cmd_dest;
+    int f = m->find_stack(0, 0x5A, D);                                      // 0x1EA2C
+    // with no such torch 0x1EA33 reads flags[-1] = ds:A0AA, the last status byte 9FAB[255]
+    bool takes = f >= 0 ? (m->flags[f] & 0x10) != 0 : (m->astat[255] & 0x10) != 0;
+    if(!takes)
+    {
+        if(f >= 0 && D == O)
+            { stop("unready torch: the first torch under the holder is in state 8 (the original only unreadies it, 0x1EA53)"); return; }
+        m->flags[r] = (uint8_t)((m->flags[r] & 0xE7) | 0x10);               // 0x1EA53: unreadied where it is
+        if(!cmd_destroyed.empty() || obj_record(src) != r || src->is_readied() || m->parent(r) != O)
+            { snprintf(b, sizeof(b), "unready torch: in place differs (model record %d parent %d; nuvie readied %d)", r, m->parent(r), (int)src->is_readied()); stop(b); return; }
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST unready torch: record %d unreadied in place (holder %d, no torch under %d, A0AA %x)\n", r, O, D, m->astat[255]);
+        verify();
+        return;
+    }
     Obj *E = NULL; int e_rec = -1;   // the stack nuvie merged into (list_add_obj keeps src, frees E)
     for(size_t i = 0; i < cmd_destroyed.size(); i++)
     {
@@ -5053,7 +5078,7 @@ void U6ObjListBridge::cmd_unready_torch_end(Obj *src, bool lit)
     if(!m->del(r) || !model_deleted_since(ev0, r))                          // 0x1EA3E
         { stop("unready torch: the original would hang deleting the torch"); return; }
     int free_before = m->obj_free_n;
-    int res = m->add_stack(1, 0x5A, O);                                     // 0x1EA4C
+    int res = m->add_stack(1, 0x5A, D);                                     // 0x1EA4C
     int allocated = free_before - m->obj_free_n;
     if(res < 0 || model_broken())
         { stop("unready torch: 0x1B701 failed in the model"); return; }
@@ -5064,12 +5089,12 @@ void U6ObjListBridge::cmd_unready_torch_end(Obj *src, bool lit)
     if(E)
         { unbind_obj(E); destroyed_bound.erase(E); }
     bind(res, src);
-    if((m->flags[res] & 0x18) != 0x10 || m->parent(res) != O || src->is_readied() || m->units(res) != (src->qty & 0xFF)
+    if((m->flags[res] & 0x18) != 0x10 || m->parent(res) != D || src->is_readied() || m->units(res) != (src->qty & 0xFF)
        || (m->objw[res] & 0x3FF) != src->obj_n || (m->objw[res] >> 10) != src->frame_n || (m->qty[res] >> 8) != src->quality
        || (!E && (m->flags[res] & 0xE6) != (src->status & 0xE6)))   // see U6_STATUS_CMP
         { snprintf(b, sizeof(b), "unready torch: result differs (model record %d word %x qty %x flags %x parent %d; nuvie qty %d quality %d status %x)", res, m->objw[res], m->qty[res], m->flags[res], m->parent(res), src->qty, src->quality, src->status); stop(b); return; }
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST unready torch: record %d -> %d %s units %d holder %d flags %x\n", r, res, E ? "merged" : "new", m->units(res), O, m->flags[res]);
+        fprintf(stderr, "U6OBJLIST unready torch: record %d -> %d %s units %d holder %d to %d flags %x\n", r, res, E ? "merged" : "new", m->units(res), O, D, m->flags[res]);
     verify();
 }
 
