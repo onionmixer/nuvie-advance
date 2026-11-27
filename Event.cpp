@@ -4893,7 +4893,8 @@ bool Event::ready(Obj *obj, Actor *actor) {
     return (false);
 
   Actor *holder = obj->get_actor_holding_obj();
-  if (game->get_game_type() == NUVIE_GAME_U6 && holder && holder->is_in_party() && !obj->is_readied()
+  // [U6 orig] plan 109 §513 2c-1 stage 3d: 0x1E69B also readies a record of E70D's actor shown (Pickpocket's target)
+  if (game->get_game_type() == NUVIE_GAME_U6 && holder && (holder->is_in_party() || u6_e70d_shown_holder(holder)) && !obj->is_readied()
       && !(obj->obj_n == OBJ_U6_TORCH && obj->frame_n != 0)) // an unreadied lit torch: not in the original (plan 31)
     return u6_ready(obj);
 
@@ -4936,8 +4937,23 @@ bool Event::ready(Obj *obj, Actor *actor) {
  * invisibility ring sets O's flag 0x02 and the storm cloak ds:2C69 = 0x14 (0x1E863-0x1E884). No movement cost.
  * The amulet of submission (0x4C) is refused by 0x1B59D without a word (ds:065A clear). A torch readies a new record
  * taken from its stack (plan 31, 0x1E7EC). */
+/* plan 109 §513 2c-1 stage 3d: the holder is E70D's actor while the inventory view shows it (classic U6) */
+bool Event::u6_e70d_shown_holder(Actor *holder) {
+  InventoryView *iv = view_manager->get_inventory_view();
+  return game_type_u6() && holder && iv && view_manager->get_current_view() == (View *)iv && iv->u6_e70d_shown()
+      && holder == view_manager->u6_e70d_actor();
+}
+
 bool Event::u6_ready(Obj *obj) {
   Actor *h = obj->get_actor_holding_obj();
+  // [U6 orig] plan 109 §513 3d: 0x1E69B's uVar3 = roster[04B3] - its strength, the ring's flag 2 and 0x37940's square;
+  // the record readies on its root actor (h). With E70D shown that is the inventory view's member, not h
+  Actor *m = h;
+  if (u6_e70d_shown_holder(h)) {
+    Actor *member = player->get_party()->get_actor(view_manager->get_inventory_view()->get_party_member_num());
+    if (member)
+      m = member;
+  }
   bool torch = obj->obj_n == OBJ_U6_TORCH;
   scroll->display_string("Ready-");
   scroll->display_string(torch ? std::string("torch") : u6_name(obj)); // [U6 orig] ds:08CB "torch\n" for 0x5A, else 0x1E6F0 the name alone
@@ -4954,7 +4970,7 @@ bool Event::u6_ready(Obj *obj) {
   bool readied = false;
   if (cls == 0xFFFF)
     scroll->display_string("\nCan't be readied!\n");
-  else if ((sint16)(uint16)(obj_manager->get_obj_weight_unscaled(obj->obj_n) + e6f4) > (sint16)(h->get_strength() * 10))
+  else if ((sint16)(uint16)(obj_manager->get_obj_weight_unscaled(obj->obj_n) + e6f4) > (sint16)(m->get_strength() * 10))
     scroll->display_string("\nToo heavy!\n");
   else if (obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION) { // the slot test comes first (0x1E7BB), then 0x1B59D refuses
     if (h->inventory_get_readied_object(ACTOR_NECK) != NULL)
@@ -4991,11 +5007,11 @@ bool Event::u6_ready(Obj *obj) {
       scroll->display_string("\nNo place to put!\n");
     else if (obj->obj_n == OBJ_U6_INVISIBILITY_RING || obj->obj_n == OBJ_U6_STORM_CLOAK) {
       if (obj->obj_n == OBJ_U6_INVISIBILITY_RING)
-        h->set_invisible(true);
+        m->set_invisible(true);
       else
         game->get_clock()->set_timer(GAMECLOCK_TIMER_U6_STORM, 0x14);
-      // [U6 orig] 0x37940(1, O) for both (0x1E870 jumps to 0x1E889): the fade of U6UseCode::storm_cloak
-      AsyncEffect *e = new AsyncEffect(new TileBlackFadeEffect(h, 9, 20));
+      // [U6 orig] 0x37940(1, O) for both (0x1E870 jumps to 0x1E889): the fade of U6UseCode::storm_cloak (O = roster[04B3])
+      AsyncEffect *e = new AsyncEffect(new TileBlackFadeEffect(m, 9, 20));
       e->run();
     }
   }
@@ -5014,6 +5030,14 @@ bool Event::u6_ready(Obj *obj) {
  * Torches (plan 31): a lit one burns out (0x1E8B6), an unlit one joins the holder's torch stack (0x1EA1E). */
 bool Event::u6_unready(Obj *obj) {
   Actor *h = obj->get_actor_holding_obj();
+  // [U6 orig] plan 109 §513 3d-2: 0x1E988's uVar1 = roster[04B3] - 0x1E937's ring flag 2 and 0x37940's square; the slot
+  // and the state 0x10 stay the holder's. With E70D shown that is the inventory view's member
+  Actor *m = h;
+  if (u6_e70d_shown_holder(h)) {
+    Actor *member = player->get_party()->get_actor(view_manager->get_inventory_view()->get_party_member_num());
+    if (member)
+      m = member;
+  }
   scroll->display_string("Unready-");
   scroll->display_string(u6_name(obj)); // [U6 orig] 0x1E9A0: the name alone (plan 109i-39)
   scroll->display_string("\n");
@@ -5060,10 +5084,10 @@ bool Event::u6_unready(Obj *obj) {
     done = true;
     if (obj->obj_n == OBJ_U6_INVISIBILITY_RING || obj->obj_n == OBJ_U6_STORM_CLOAK) {
       if (obj->obj_n == OBJ_U6_INVISIBILITY_RING)
-        h->set_invisible(false);
+        m->set_invisible(false);
       else
         game->get_clock()->set_timer(GAMECLOCK_TIMER_U6_STORM, 0);
-      AsyncEffect *e = new AsyncEffect(new TileBlackFadeEffect(h, 9, 20)); // 0x37940, as U6UseCode::storm_cloak
+      AsyncEffect *e = new AsyncEffect(new TileBlackFadeEffect(m, 9, 20)); // 0x37940, as U6UseCode::storm_cloak
       e->run();
     }
   }
@@ -5082,7 +5106,10 @@ bool Event::unready(Obj *obj) {
     return (false);
 
   Actor *holder = obj->get_actor_holding_obj();
-  if (game->get_game_type() == NUVIE_GAME_U6 && holder && holder->is_in_party() && obj->is_readied())
+  // [U6 orig] plan 109 §513 3d-2: 0x1E988 also unreadies a record of E70D's actor shown (an unlit torch waits for 3d-3:
+  // 0x194C:0AE2 on the member's records)
+  if (game->get_game_type() == NUVIE_GAME_U6 && holder && obj->is_readied()
+      && (holder->is_in_party() || (u6_e70d_shown_holder(holder) && !(obj->obj_n == OBJ_U6_TORCH && obj->frame_n == 0))))
     return u6_unready(obj);
 
   scroll->display_fmt_string("Unready-%s\n", obj_manager->look_obj(obj, false));

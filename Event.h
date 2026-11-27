@@ -333,7 +333,8 @@ friend class Magic; // FIXME
  Obj *u6_drag_get_run(Obj *obj); // the keyboard Get on a dragged map object's square; the record it took if the leader holds it (go on), else NULL
  Obj *u6_get_select(MapCoord coord); // [U6 orig] cmd_get's square selection (0x30FA1-0x30FEC, 0x2FFA9)
  void u6_drag_move(Obj *src, Actor *target_actor, Obj *target_obj);
- bool u6_ready(Obj *obj); // [U6 orig] Ready 0x1E69B (plan 28 24)
+ bool u6_ready(Obj *obj);
+ bool u6_e70d_shown_holder(Actor *holder); // plan 109 §513 3d // [U6 orig] Ready 0x1E69B (plan 28 24)
  bool u6_unready(Obj *obj); // [U6 orig] Unready 0x1E988 (plan 28 25)
  U6DragResult u6_drag_map_check(Obj *src);
  U6DragResult u6_drag_map(Obj *src, uint16 x, uint16 y, uint8 z);
