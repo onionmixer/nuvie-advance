@@ -119,6 +119,7 @@ class ViewManager
  void u6_view_state_sync();
  void u6_panel_refresh();
  void u6_redraw_1df45(); // plan 109 §513 2b-3: a direct 0x1DF45 (the Use family, rest)
+ void u6_draw_1e2b5();   // plan 109 §513 2b-4b: 04C0 = 0x92 and 0x1E2B5(roster[2C54]) at once (Resurrect / Enchant)
  unsigned long long u6_current_view_version() const { return u6_view_version; }
  unsigned long long begin_u6_prompt() { return ++u6_prompt_serial; }
  void open_u6_prompt_views(Actor *actor, unsigned long long owner);

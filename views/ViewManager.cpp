@@ -798,6 +798,22 @@ void ViewManager::u6_panel_refresh()
  * 0x355D3, rest 0x3A1DD): the grid and the doll drawn with the status number and the one-row correction - as a
  * command's 0x1E272. 0x1DF45 skips all on the party list (0x91 && EBB5 == 0); over the stats panel (0x90) the original
  * draws the grid anyway (not modelled, recorded) */
+/* [U6 orig] plan 109 §513 2b-4b: Resurrect 0x22D2D-0x22D45 / Enchant 0x24827-0x24833 - 04C0 = 0x92 and 0x1E2B5 of the
+ * selected member (2C54) before the pick, not at the next 0x13A67: the inventory on that member, the first page, its own
+ * list, the doll drawn whole (the cursor trace gone) and the status number */
+void ViewManager::u6_draw_1e2b5()
+{
+ if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style() || !inventory_view)
+   return;
+ sint8 sel = Game::get_game()->get_player()->u6_selected_slot();
+ set_inventory_mode();
+ if(sel >= 0)
+   inventory_view->set_party_member((uint8)sel);
+ if(inventory_view->get_inventory_widget())
+   inventory_view->get_inventory_widget()->set_container(NULL);
+ u6_status_number(false);
+}
+
 void ViewManager::u6_redraw_1df45()
 {
  if(game_type == NUVIE_GAME_U6 && current_view != NULL && current_view == (View *)inventory_view)

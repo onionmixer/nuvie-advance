@@ -181,10 +181,15 @@ end
 local U6_SELECT_OBJ_KIND = {[0x01]=-1,[0x02]=-1,[0x16]=-1,[0x17]=-1,[0x18]=-1,[0x24]=-1,[0x61]=0,[0x75]=0}
 
 select_obj = function()
+	-- [U6 orig] plan 109 §513 2b-4b: Enchant 0x24810 begins with 04C0 = 0x92 and 0x1E2B5(2C54) (0x24827-0x24833), with or
+	-- [U6 orig] without a target, before its text
+	if g_magic_spell_num == 0x61 then u6_draw_1e2b5() end
 	if g_magic_target ~= nil then return u6_ebb2_accept(map_get_obj(g_magic_target)) end
-	
+
 	-- [U6 orig] Resurrect 0x22D16: "On whom: " (ds:0DEE); the others "On what: " (ds:0DEC)
 	print(g_magic_spell_num == 0x75 and "On whom: " or "On what: ");
+	-- [U6 orig] plan 109 §513 2b-4b: Resurrect 0x22D2D-0x22D45 - after its text, with no target given: 0x1E2B5 (2C54)
+	if g_magic_spell_num == 0x75 then u6_draw_1e2b5() end
 
 	local current = u6_effects_call_guard()
 	local obj = get_obj()
