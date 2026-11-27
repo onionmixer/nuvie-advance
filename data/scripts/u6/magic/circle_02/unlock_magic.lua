@@ -14,7 +14,9 @@ if obj.obj_n >= 297 and obj.obj_n <= 300 and obj.frame_n >= 12 then --magically 
 elseif obj.obj_n == 0x62 and obj.frame_n == 3 then --magically locked chest
 	obj.frame_n = 1
 	_G.g_u6_spell_result = 0xff -- [U6 orig] 0x2313B -> 0x23140 (plan 109i-42 §165)
-	return print("\nunlocked!\n");
+	print("\nunlocked!\n")
+	if not obj.on_map then u6_redraw_1df45() end -- [U6 orig] plan 109 §513 2b-3: 0x3224C's tail (0x2313B)
+	return;
 end
 
 magic_no_effect()

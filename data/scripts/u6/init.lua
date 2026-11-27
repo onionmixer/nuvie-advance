@@ -498,6 +498,7 @@ function use_keg(obj, magic)
 			g_keg_generation = gen
 			if magic then return u6_keg("redraw", gen) and current() end -- 21F2D overwrites a pending reservation.
 			print("\nPowder lit!\n")
+			if held then u6_redraw_1df45() end -- [U6 orig] plan 109 §513 2b-3: 0x331E9 - a keg not on the map: 0x1DF45
 			if not current() then return false end
 			if not held and u6_explosion_finish(gen) == false then return false end
 		end
@@ -514,6 +515,7 @@ function use_keg(obj, magic)
 		obj.frame_n = 1
 		g_keg_generation = nil -- initially inactive compatibility reservation
 		print("\nPowder lit!\n")
+		if not obj.on_map then u6_redraw_1df45() end -- [U6 orig] plan 109 §513 2b-3: 0x331E9 (not on the map: 0x1DF45)
 		g_keg_timer = 3
 	end
 end

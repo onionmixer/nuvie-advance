@@ -1817,6 +1817,7 @@ bool U6UseCode::use_moonstone(Obj *obj, UseCodeEvent ev)
 		if(!party->is_in_vehicle()) actor->set_movement_flags(actor->get_movement_flags() & 0xF7);
 		if(mirrored) bridge->moonstone_bury_end(obj, actor);
 		// [U6 orig] 0x32BA4: inventory redraw only; gates wait for the normal cache / hour update.
+		game->get_view_manager()->u6_redraw_1df45(); // plan 109 §513 2b-3: that redraw (04C0 0x92 -> 0x1DF45)
 		return true;
     }
   return false;
@@ -1989,6 +1990,7 @@ bool U6UseCode::use_fishing_pole(Obj *obj, UseCodeEvent ev)
        // [U6 orig] plan 109i-40d2b: the pool is empty - no fish, ds:2C6F still set (0x344A5)
        u6_fished = 1;
        game->get_view_manager()->update();
+       game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x343D6's tail (04C0 0x92) -> 0x1DF45
        return true;
       }
     Obj *fish = new Obj();
@@ -2000,6 +2002,7 @@ bool U6UseCode::use_fishing_pole(Obj *obj, UseCodeEvent ev)
     game->get_view_manager()->update();
     bridge->make_use_end(&fish, 1);
    }
+ game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x343D6's tail - every message (04C0 0x92) -> 0x1DF45
  return true;
 }
 
@@ -2199,6 +2202,7 @@ bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
             else // N: won't wish
             {
                 scroll->display_string("\n");
+                game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x3452B's tail (04C0 0x92) -> 0x1DF45
                 scroll->display_prompt();
             }
         }
@@ -2231,6 +2235,7 @@ bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
                     scroll->display_string(".\n");
                 }
             }
+            game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x3452B's tail
             scroll->display_prompt();
             return(true);
         }
@@ -2513,7 +2518,10 @@ bool U6UseCode::use_food(Obj *obj, UseCodeEvent ev)
         }
         // [U6 orig] plan 110a: a drink 0x344FF is always deleted, food 0x355D3 loses one of a stack (0x1B687) else goes
         bool drink = obj->obj_n == OBJ_U6_WINE || obj->obj_n == OBJ_U6_MEAD || obj->obj_n == OBJ_U6_ALE;
+        bool held = !obj->is_on_map(); // [U6 orig] 0x355D3 reads the record's flags before the deletion
         u6_consume(obj, drink ? U6ObjListBridge::CONSUME_DEL : U6ObjListBridge::CONSUME_FOOD);
+        if(drink || held) // [U6 orig] plan 109 §513 2b-3: 0x344FF (04C0 0x92) / 0x355D3 (the food not on the map): 0x1DF45
+            game->get_view_manager()->u6_redraw_1df45();
     }
     return(true);
 }
@@ -2699,7 +2707,7 @@ bool U6UseCode::use_key(Obj *obj, UseCodeEvent ev)
             		obj_manager->unlink_from_engine(obj);
             		delete_obj(obj);
             	}
-
+            	game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x3241E's 0x32592 (04C0 0x92)
             	return true;
             }
 
@@ -2719,6 +2727,8 @@ bool U6UseCode::use_key(Obj *obj, UseCodeEvent ev)
                     lock(door_obj);
                     scroll->display_string("\nlocked!\n");
                 }
+                if(is_chest(door_obj) && !door_obj->is_on_map()) // [U6 orig] plan 109 §513 2b-3: 0x3224C's tail
+                    game->get_view_manager()->u6_redraw_1df45();
             }
             else if(is_door(door_obj) && door_obj->frame_n <= 3
                     && ((obj->obj_n == OBJ_U6_KEY && door_obj->quality != 0 && door_obj->quality == obj->quality)
@@ -2794,6 +2804,7 @@ bool U6UseCode::u6_use_key(Obj *k, Obj *t)
                     delete_obj(k);
                 }
             }
+            game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x3241E 0x32592 - after the count / deletion, 04C0 0x92 -> 0x1DF45
             return true;
         }
     }
@@ -2803,6 +2814,8 @@ bool U6UseCode::u6_use_key(Obj *k, Obj *t)
         scroll->display_string("\n");                     // 0x17A13(10)
         scroll->display_string(U6Lockable::text(r.msg));
         t->frame_n = r.frame;
+        if(!door && !t->is_on_map()) // [U6 orig] plan 109 §513 2b-3: 0x3224C's tail LAB_2f69_2d22 (a chest not on the map)
+            game->get_view_manager()->u6_redraw_1df45();
         return true;
     }
     scroll->display_string("\nNo effect\n");             // ds:1F13 "\n%s\n"
@@ -3891,6 +3904,7 @@ bool U6UseCode::u6_make(int kind)
     scroll->display_string("\nDone\n");
     game->get_view_manager()->update();
     bridge->make_use_end(NULL, 0);
+    game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x32E63 0x32EBA - 0x1DF45 with no test (the panel's own skip only)
     return true;
    }
  if(heavy)
@@ -4951,6 +4965,7 @@ bool U6UseCode::u6_use_torch(Obj *obj)
     {
         scroll->display_string("\nNo free hand to hold the torch.\n");
         bridge->torch_use_end(NULL);
+        game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x32661's tail (04C0 0x92) -> 0x1DF45
         return true;
     }
     Obj *torch = obj;
@@ -4993,6 +5008,7 @@ bool U6UseCode::u6_use_torch(Obj *obj)
             {
                 scroll->display_string("\nNo free hand to hold the torch.\n");
                 bridge->torch_use_end(NULL);
+                game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x32661's tail
                 return true;
             }
             // [U6 orig] plan 109i-42 §153: 0x327B0-0x327CB readies the holder's record in place whatever its hands hold
@@ -5009,6 +5025,7 @@ bool U6UseCode::u6_use_torch(Obj *obj)
     scroll->display_string("\nTorch is lit.\n");
     game->get_map_window()->updateBlacking();
     bridge->torch_use_end(torch);
+    game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x32661's tail (04C0 0x92) -> 0x1DF45
     return true;
 }
 
@@ -5108,6 +5125,7 @@ bool U6UseCode::use_peer_gem(Obj *obj, UseCodeEvent ev)
     if(ev == USE_EVENT_MESSAGE && *items.msg_ref == MESG_EFFECT_COMPLETE)
     {
         u6_consume(obj, U6ObjListBridge::CONSUME_GEM);   // [U6 orig] 0x3282F: - 1 when more than one, else deleted (plan 110a)
+        game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x3282F then 04C0 0x92 -> 0x1DF45
         scroll->display_string("\n");
         scroll->display_prompt();
         return true;

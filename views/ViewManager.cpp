@@ -793,6 +793,17 @@ void ViewManager::u6_panel_refresh()
  u6_status_number(false);
 }
 
+/* [U6 orig] plan 109 §513 2b-3: the twelve direct 0x1DF45 calls (keys / chests 0x3224C / 0x3241E, torch 0x32661, gem
+ * 0x3282F, moonstone 0x32AB5, beehive 0x32E63, keg 0x331E9, fishing 0x343D6, drink 0x344FF, wish 0x3452B, food
+ * 0x355D3, rest 0x3A1DD): the grid and the doll drawn with the status number and the one-row correction - as a
+ * command's 0x1E272. 0x1DF45 skips all on the party list (0x91 && EBB5 == 0); over the stats panel (0x90) the original
+ * draws the grid anyway (not modelled, recorded) */
+void ViewManager::u6_redraw_1df45()
+{
+ if(game_type == NUVIE_GAME_U6 && current_view != NULL && current_view == (View *)inventory_view)
+   u6_status_number(true);
+}
+
 void ViewManager::u6_status_number(bool command)
 {
  // [U6 orig] plan 109 §513: these reprints are the original's panel redraws (0x1E272 / 0x1DF45 / 0x13A67 -> 0x2F969), which

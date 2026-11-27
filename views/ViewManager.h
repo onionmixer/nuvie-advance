@@ -117,6 +117,7 @@ class ViewManager
  void u6_033a_if_shown(Actor *holder);
  void u6_view_state_sync();
  void u6_panel_refresh();
+ void u6_redraw_1df45(); // plan 109 §513 2b-3: a direct 0x1DF45 (the Use family, rest)
  unsigned long long u6_current_view_version() const { return u6_view_version; }
  unsigned long long begin_u6_prompt() { return ++u6_prompt_serial; }
  void open_u6_prompt_views(Actor *actor, unsigned long long owner);

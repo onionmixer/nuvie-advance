@@ -268,6 +268,7 @@ static int nscript_u6_f4c_a_flags_clear(lua_State *L);
 static int nscript_u6_test_load(lua_State *L);
 static int nscript_u6_load_keeps_party(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
+static int nscript_u6_redraw_1df45(lua_State *L);
 static int nscript_u6_model_active(lua_State *L);
 static int nscript_u6_cast_window(lua_State *L);
 static int nscript_u6_selected_num(lua_State *L);
@@ -831,6 +832,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_shadow_active);
    lua_setglobal(L, "u6_shadow_active");
+   lua_pushcfunction(L, nscript_u6_redraw_1df45);
+   lua_setglobal(L, "u6_redraw_1df45");
    lua_pushcfunction(L, nscript_u6_f4c_a);
    lua_setglobal(L, "u6_f4c_a");
    lua_pushcfunction(L, nscript_u6_f4c_a_stop);
@@ -3827,6 +3830,14 @@ static int nscript_u6_f4c_a_stop(lua_State *L)
 	return 0;
 }
 
+/* [U6 orig] plan 109 §513 2b-3: a direct 0x1DF45 from a Lua-side counterpart (the keg 0x331E9, Lock / Unlock Magic's
+ * 0x3224C) - ViewManager::u6_redraw_1df45 */
+static int nscript_u6_redraw_1df45(lua_State *L)
+{
+	Game::get_game()->get_view_manager()->u6_redraw_1df45();
+	return 0;
+}
+
 static int nscript_u6_shadow_active(lua_State *L)
 {
 	if(getenv("U6_SELFTEST") == NULL)
@@ -5141,6 +5152,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushboolean(L,g->get_view_manager()->get_current_view()==(View *)iv); lua_pushinteger(L,w->get_container() ? (int)w->get_container()->obj_n : -1); return 5; }
     else if(!strcmp(op,"inv-cursor-top")) { // plan 109 §513 2b-2 (test only): the inventory cursor put on the top icon, no erase
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); iv->moveCursorToTop(); iv->selftest_update_cursor(); return 0; }
+    else if(!strcmp(op,"use-cell")) { // plan 109 §513 2b-3 (test only): the Use command, then grid cell k chosen by the keyboard -> the mode after
+        Event *ev=g->get_event(); InventoryView *iv=g->get_view_manager()->get_inventory_view(); int k=(int)luaL_checkinteger(L,2);
+        if(ev->get_mode()==MOVE_MODE) ev->newAction(USE_MODE);
+        if(ev->get_mode()!=INPUT_MODE) return luaL_error(L,"use-cell needs the Use input");
+        iv->moveCursorToInventory((uint8)(k%4),(uint8)(k/4)); iv->selftest_update_cursor(); iv->select_objAtCursor();
+        lua_pushinteger(L,(int)ev->get_mode()); return 1; }
     else if(!strcmp(op,"u6-checkpoint")) { // plan 109 §513 2b-1 (test only): Event::update's command checkpoint (0x13A67) now
         g->get_event()->u6_command_checkpoint(); return 0; }
     else if(!strcmp(op,"cursor-state")) { // plan 109i-42 §220a (test only): mode, select_from_inventory, cursor_mode, the map cursor shown, its window x / y, inventory current / focused
@@ -8731,6 +8748,8 @@ static int nscript_peer_effect(lua_State *L)
 
 	AsyncEffect *e = new AsyncEffect(new PeerEffect((x-x%8)-18,(y-y%8)-18,z));
 		e->run(EFFECT_PROCESS_GUI_INPUT);
+		// [U6 orig] plan 109 §513 2b-3: the spell's 0x3282F(0) (0x257D8) - no gem, then 04C0 0x92 -> 0x1DF45
+		Game::get_game()->get_view_manager()->u6_redraw_1df45();
 
 		return 0;
 }
