@@ -67,7 +67,7 @@ ViewManager::ViewManager(Configuration *cfg)
  u6_prompt_serial=0;u6_view_version=0; u6_033a=0; u6_e70d=0; u6_e6f6=0; u6_e6f4=0; u6_e6f7=0;
  for(int k = 0; k < 8; k++) u6_slot[k] = 0;
  for(int k = 0; k < 9; k++) u6_e6f9[k] = 0;
- u6_e70b = 0; u6_look_flag = false;
+ u6_e70b = 0; u6_look_flag = false; u6_window = 0xB6D0;
  tile_manager = NULL; obj_manager = NULL; party = NULL;
  portrait = NULL; actor_view = NULL; inventory_view = NULL;
  portrait_view = NULL; party_view = NULL; spell_view = NULL;
@@ -277,7 +277,7 @@ void ViewManager::set_portrait_mode(Actor *actor, const char *name)
    }
  // [U6 orig] plan 109 §513 2c-1: the Look / talk panel 0x2F969 ends with E70D = 0 (0x2FC94), its portrait or not
  if(game_type == NUVIE_GAME_U6)
-   { u6_e70d = 0; u6_e70b = 0; } // (2F969.c 133: E70B = 0 too)
+   { u6_e70d = 0; u6_e70b = 0; u6_window = 0xB6D0; } // (2F969.c 133: E70B = 0 too; C3-1b: 0x2FC83 selects 0xB6D0, always)
  if(portrait_view->set_portrait(actor, name) == true)
   {
    portrait_view->u6_set_solo_clamp_off(u6_member); // (the written 04B3 is carried as it is)
@@ -1044,6 +1044,7 @@ void ViewManager::u6_panel_refresh()
  if(!u6_033a)
    return;
  u6_033a = 0;
+ u6_window = 0xB6D0; // [U6 orig] plan 109 §513 C3-1b: 0x13A67's panel draws 0x1E2B5 / 0x1D4DA / 0x1D25C / 0x2F969 end with 0xB6D0
  if(actor_view && current_view == (View *)actor_view)
    actor_view->u6_set_overdraw(false); // [U6 orig] plan 109 §513 C3-2: 0x13A67 -> 0x1D4DA redraws the stats panel
  if(current_view != NULL && current_view == (View *)inventory_view && inventory_view->get_inventory_widget())
@@ -1088,6 +1089,7 @@ void ViewManager::u6_show_1e2b5_root()
 {
  if(!inventory_view)
    return;
+ u6_window = 0xB6D0; // [U6 orig] plan 109 §513 C3-1b: 0x1E2B5 0x1E44A
  // [U6 orig] plan 109 §513 C2a-3c: IDA 0x1E431-0x1E435 - E6F9[04B3] = 0 before 0x1E272 (E70D or not)
  if(game_type == NUVIE_GAME_U6)
    { uint8 k = inventory_view->get_party_member_num(); u6_e6f9[k < 8 ? k : 8] = 0; }

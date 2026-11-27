@@ -60,7 +60,8 @@ protected:
  const Tile *empty_tile;
 
  public:
- void u6_grid_trace_mark(int cell, Obj *o) { if(cell >= 0 && cell < 12) u6_grid_trace[cell] = o; }
+ void u6_grid_trace_mark(int cell, Obj *o, uint16 win = 0xB6D0) { if(cell >= 0 && cell < 12) { u6_grid_trace[cell] = o; u6_grid_trace_win[cell] = win; } }
+ void u6_set_row(uint16 r) { row_offset = r; } // plan 109 §513 C3-1b: 0x1E45A / 0x1E48E's 07CE (= 4 x row)
  void u6_draw_1df45_parts(uint8 bg); // plan 109 §513 C3-2: the icon, the arrows (cleared), the cells
  void u6_grid_trace_clear() { for(int i = 0; i < 12; i++) u6_grid_trace[i] = NULL; }
  void selftest_mouse_down_arrow(); // plan 109 §513 C1a (test only): a left click on the down arrow
@@ -105,7 +106,8 @@ protected:
  void display_inventory_list();
  inline void display_qty_string(uint16 x, uint16 y, uint16 qty);
  void u6_draw_cell(uint16 cx, uint16 cy, Obj *obj, const Tile *tile, int cell = -1);   // plan 109 §513
- Obj *u6_grid_trace[12]; // plan 109 §513 C3: the cells 0x16125(0) left - redrawn by 0x15371 in the play-time window 0xB6D0
+ Obj *u6_grid_trace[12]; // plan 109 §513 C3: the cells 0x16125(0) left - redrawn by 0x15371 in the current window
+ uint16 u6_grid_trace_win[12]; // (C3-1b: that window, ds:04DF at the restore)
  inline void display_special_char(uint16 x, uint16 y, uint8 quality);
  void display_arrows();
 

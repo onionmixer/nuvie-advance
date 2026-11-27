@@ -89,8 +89,9 @@ class DollWidget : public GUI_Widget {
  void display_readied_object(uint8 location, uint16 x, uint16 y, Actor *actor, Tile *empty_tile);
  Obj *u6_trace[8];   // plan 109 §513: the slots 0x16125(0) left drawn as a grid cell (0x15371), until a full doll redraw
 public:
+ uint16 u6_trace_win[8];  // plan 109 §513 C3-1b: the window ds:04DF at that restore (the glyph -2)
  uint16 u6_trace_tile[8]; // plan 109 §513 C2a-3c-2: an empty slot 0x16125(0) left drawn as 0x185 / 0x19A (16125.c 83-93), until a full redraw
- void u6_trace_mark(uint8 location, Obj *obj) { if(location < 8) { u6_trace[location] = obj; u6_trace_tile[location] = 0; } }
+ void u6_trace_mark(uint8 location, Obj *obj, uint16 win = 0xB6D0) { if(location < 8) { u6_trace[location] = obj; u6_trace_tile[location] = 0; u6_trace_win[location] = win; } }
  void u6_trace_tile_mark(uint8 location, uint16 tile) { if(location < 8) { u6_trace[location] = NULL; u6_trace_tile[location] = tile; } }
  bool u6_snap_ok;          // plan 109 §513 C2b-1: the cache 0x1DB44 last drew (E6E4[0..7], their words, the slot-5 flag)
  int u6_snap_rec[8]; uint16 u6_snap_word[8]; bool u6_snap_flag;

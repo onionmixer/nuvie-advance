@@ -4985,6 +4985,22 @@ static int nscript_u6_selftest_effects(lua_State *L)
         for(int k=0;k<8 && loc<0;k++) if(vm->u6_cache_slot(orig_slot[k])==r) loc=k;
         lua_pushinteger(L,loc); return 1;
     }
+    else if(!strcmp(op,"alt-digits")) // plan 109 §513 C3-1b (test only): Alt held, the keypad digits of str as SDL delivers them (the
+    {                                   // GUI, then Event::handleEvent on GUI_PASS), each after the command checkpoint as Event::update
+        const char *str=luaL_checkstring(L,2); SDL_Keymod old=SDL_GetModState(); SDL_SetModState((SDL_Keymod)(old|KMOD_LALT));
+        for(const char *c=str; *c; c++)
+        {
+            if(*c<'0' || *c>'9') continue;
+            SDL_Event ev; memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYDOWN; ev.key.state=SDL_PRESSED; ev.key.keysym.mod=KMOD_LALT;
+            ev.key.keysym.sym = *c=='0' ? SDLK_KP_0 : (SDL_Keycode)(SDLK_KP_1 + (*c - '1'));
+            ev.key.keysym.scancode = *c=='0' ? SDL_SCANCODE_KP_0 : (SDL_Scancode)(SDL_SCANCODE_KP_1 + (*c - '1'));
+            g->get_event()->u6_command_checkpoint();
+            if(GUI::get_gui()->HandleEvent(&ev)==GUI_PASS) g->get_event()->handleEvent(&ev);
+        }
+        SDL_SetModState(old);
+        lua_pushinteger(L,(int)g->get_event()->get_mode()); return 1;
+    }
+    else if(!strcmp(op,"u6-window")) { lua_pushinteger(L,g->get_view_manager()->u6_window); return 1; } // plan 109 §513 C3-1b (test only): ds:04DF
     else if(!strcmp(op,"panel-pixels")) // plan 109 §513 C3-2 (test only): the current view repainted (Display(true)), then the panel's
     {                                     // raw pixels x 176..319, y 8..95 (R), the palette (P), tiles 0x19B and the inventory icon's (T), the icon tile (I)
         ViewManager *vm=g->get_view_manager(); View *cv=vm->get_current_view(); if(!cv) return 0;

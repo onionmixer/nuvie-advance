@@ -103,7 +103,7 @@ DollWidget::DollWidget(Configuration *cfg, GUI_CallBack *callback): GUI_Widget(N
  actor = NULL; tile_manager = NULL;
  selected_obj = NULL; obj_manager = NULL;
  unready_obj = NULL; empty_tile = NULL; blocked_tile = NULL;
- for(int i = 0; i < 8; i++) { u6_trace[i] = NULL; u6_trace_tile[i] = 0; u6_snap_rec[i] = 0; u6_snap_word[i] = 0; }
+ for(int i = 0; i < 8; i++) { u6_trace[i] = NULL; u6_trace_tile[i] = 0; u6_trace_win[i] = 0xB6D0; u6_snap_rec[i] = 0; u6_snap_word[i] = 0; }
  u6_snap_ok = false; u6_snap_flag = false;
  
  bg_color = Game::get_game()->get_palette()->get_bg_color();
@@ -410,7 +410,7 @@ inline void DollWidget::display_readied_object(uint8 location, uint16 x, uint16 
     screen->blit(x,y,(unsigned char *)bg->data,8,16,16,16,true);
     screen->blit(x,y,tile->data,8,16,16,16,true);
     if(location < 8 && u6_trace[location] == obj)
-      U6InvCell::draw_text(screen, x, y, obj, 0x48, 0xB6D0, NULL);
+      U6InvCell::draw_text(screen, x, y, obj, 0x48, u6_trace_win[location], NULL);
     return;
    }
 
@@ -461,7 +461,7 @@ bool DollWidget::u6_snap_draw(uint8 location, uint16 x, uint16 y)
  screen->blit(x,y,(unsigned char *)t->data,8,16,16,16,true);
  Obj *o = U6ObjListBridge::get()->record_obj(rec);
  if(o && u6_trace[location] == o)
-   U6InvCell::draw_text(screen, x, y, o, 0x48, 0xB6D0, NULL);
+   U6InvCell::draw_text(screen, x, y, o, 0x48, u6_trace_win[location], NULL);
  return true;
 }
 

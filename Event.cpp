@@ -373,7 +373,9 @@ bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
   SDL_Keymod mods = SDL_GetModState();
   // alt-code input
   if (mods & KMOD_ALT) {
-    if (mode == MOVE_MODE)
+    // [U6 orig] plan 109 §513 C3-1b: DOS Alt + three digits is a BIOS character - 0x16399 returns it raw in any of its
+    // states (16399.c 27-29), so the digits also count with the panel cursor / a pending target (only 149 / 150 act there)
+    if (mode == MOVE_MODE || (game_type_u6() && !game->is_new_style() && (mode == EQUIP_MODE || mode == INPUT_MODE)))
       switch (event->key.keysym.sym) {
         case SDLK_KP_0:
         case SDLK_0: alt_code_str[alt_code_len++] = '0';
@@ -3788,6 +3790,27 @@ bool Event::actor_exists(Actor *a) {
 }
 
 /* Send input to active alt-code. */
+/* [U6 orig] plan 109 §513 C3-1b: 0x1E45A (down) / 0x1E48E (up) - the window 0xB6BE first; down while 07CE + 4 < E6F6,
+ * up while 07CE > 3: 07CE += / -= 4, 0x1DF45 (the inventory; over the stats panel; not on the party list), then 0xB6D0;
+ * refused, 0xB6BE stays the current window (1E45A.c / 1E48E.c) */
+void Event::u6_raw_page(bool down) {
+  InventoryView *iv = view_manager->get_inventory_view();
+  InventoryWidget *w = iv ? iv->get_inventory_widget() : NULL;
+  if (!w)
+    return;
+  view_manager->u6_window = 0xB6BE;
+  const uint32 skipped = w->u6_row_offset() * 4, shown = w->u6_shown_count();
+  bool ok = down ? skipped + 4 < shown : skipped > 3;
+  if (getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST raw page %s: 07CE %u E6F6 %u %s\n", down ? "down" : "up", skipped, shown, ok ? "paged" : "refused");
+  if (!ok)
+    return;
+  w->u6_set_row(w->u6_row_offset() + (down ? 1 : -1));
+  w->Redraw();
+  view_manager->u6_redraw_1df45_ungated();
+  view_manager->u6_window = 0xB6D0;
+}
+
 void Event::alt_code_input(const char *in) {
   ActorManager *am = game->get_actor_manager();
   Actor *a = am->get_actor((uint8) strtol(in, NULL, 10));
@@ -3949,6 +3972,14 @@ void Event::alt_code_input(const char *in) {
  */
 void Event::alt_code(const char *cs) {
   uint16 c = (uint16) strtol(cs, NULL, 10);
+  // [U6 orig] plan 109 §513 C3-1b: Alt+149 / Alt+150 are the BIOS characters 0x95 / 0x96 (39C2C.c 39-45) - 0x17099's
+  // cases 149 / 150 page the inventory with no test (IDA 0x17199 / 0x171A4)
+  if (game_type_u6() && !game->is_new_style() && (c == 149 || c == 150)) {
+    u6_raw_page(c == 150);
+    return;
+  }
+  if (mode != MOVE_MODE) // (the other codes as before: map mode only)
+    return;
   switch (c) {
     case 300: // display portrait by number
       scroll->display_string("Portrait? ");
@@ -6700,12 +6731,12 @@ void Event::u6_panel_cursor_commit(int rec, int px, int py) {
   u6_pick_rec = rec; u6_pick_x = px; u6_pick_y = py; u6_pick_dark = 0;
   if (u6_lv_ok && u6_lv_area == 2 && u6_lv_obj && rec == u6_lv_rec && px == u6_lv_px && py == u6_lv_py) {
     InventoryView *iv = view_manager->get_inventory_view();
-    if (iv && iv->get_doll_widget()) iv->get_doll_widget()->u6_trace_mark((uint8)u6_lv_loc, u6_lv_obj);
+    if (iv && iv->get_doll_widget()) iv->get_doll_widget()->u6_trace_mark((uint8)u6_lv_loc, u6_lv_obj, view_manager->u6_window);
   } else if (u6_lv_ok && u6_lv_area == 0 && u6_lv_obj && rec >= 0 && rec == u6_lv_rec && px == u6_lv_px && py == u6_lv_py) {
     // [U6 orig] plan 109 §513 C3: 16125.c 73-80 - a grid cell (049A 0..2, 0x9B, B6B3 >= 0) is redrawn by 0x15371 in the
     // current window (0xB6D0 in play): its glyph -2 until the next 0x1DF45
     InventoryView *iv = view_manager->get_inventory_view();
-    if (iv && iv->get_inventory_widget()) iv->get_inventory_widget()->u6_grid_trace_mark(px - 1, u6_lv_obj);
+    if (iv && iv->get_inventory_widget()) iv->get_inventory_widget()->u6_grid_trace_mark(px - 1, u6_lv_obj, view_manager->u6_window);
   } else if (u6_lv_ok && u6_lv_area == 2 && !u6_lv_obj && rec < 0 && rec == u6_lv_rec && px == u6_lv_px && py == u6_lv_py) {
     // [U6 orig] plan 109 §513 C2a-3c-2: 16125.c 83-93 - B6B3 < 0: (049A, 0499) == (1, 2), the original slot 5 = nuvie's
     // ACTOR_ARM_2 (location 4), with (E70D ? E70B : E6F9[04B3]) is 0x185, else 0x19A. (A record 0 / 1 in nuvie's slot:

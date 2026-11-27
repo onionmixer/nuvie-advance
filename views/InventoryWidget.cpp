@@ -331,7 +331,7 @@ void InventoryWidget::u6_draw_cell(uint16 cx, uint16 cy, Obj *obj, const Tile *t
  const Tile *bg = tile_manager->get_tile(0x19B);
  screen->blit(cx,cy,(unsigned char *)bg->data,8,16,16,16,true);
  screen->blit(cx,cy,(unsigned char *)tile->data,8,16,16,16,true);
- uint16 window = (cell >= 0 && cell < 12 && u6_grid_trace[cell] == obj) ? 0xB6D0 : 0xB6BE;
+ uint16 window = (cell >= 0 && cell < 12 && u6_grid_trace[cell] == obj) ? u6_grid_trace_win[cell] : 0xB6BE;
  U6InvCell::draw_text(screen, cx, cy, obj, obj_font_color, window, selftest_qty_sink);
 }
 
