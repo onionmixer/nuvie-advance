@@ -5125,8 +5125,11 @@ static int nscript_u6_selftest_effects(lua_State *L)
         for(; i<sizeof(keys)/sizeof(keys[0]) && strcmp(n,keys[i].n); i++) ;
         if(i==sizeof(keys)/sizeof(keys[0])) return luaL_error(L,"key-sym: unknown key");
         SDL_Event ev; memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYDOWN; ev.key.state=SDL_PRESSED; ev.key.keysym.mod=KMOD_NONE; ev.key.keysym.sym=keys[i].sym; ev.key.keysym.scancode=keys[i].sc;
+        g->get_event()->u6_command_checkpoint(); // plan 109 §513 2b-1: as Event::update before it dispatches an event
         if(GUI::get_gui()->HandleEvent(&ev)==GUI_PASS) g->get_event()->handleEvent(&ev);
         lua_pushinteger(L,(int)g->get_event()->get_mode()); return 1; }
+    else if(!strcmp(op,"u6-checkpoint")) { // plan 109 §513 2b-1 (test only): Event::update's command checkpoint (0x13A67) now
+        g->get_event()->u6_command_checkpoint(); return 0; }
     else if(!strcmp(op,"cursor-state")) { // plan 109i-42 §220a (test only): mode, select_from_inventory, cursor_mode, the map cursor shown, its window x / y, inventory current / focused
         Event *e=g->get_event(); MapWindow *mw=g->get_map_window(); MapCoord c=mw->get_cursorCoord(); ViewManager *vm=g->get_view_manager();
         lua_pushinteger(L,(int)e->get_mode()); lua_pushboolean(L,e->get_input()->select_from_inventory); lua_pushboolean(L,e->cursor_mode);
@@ -9903,6 +9906,7 @@ static int nscript_u6_torch_burn(lua_State *L)
 		else
 		{
 			Actor *h = o->get_actor_holding_obj();
+			game->get_view_manager()->u6_033a_if_shown(h); // [U6 orig] plan 109 §513 2b-1: 0x1AC65's 033A (the shown inventory)
 			if(h) h->inventory_remove_obj(o, false);
 			else game->get_obj_manager()->unlink_from_engine(o, false);
 			delete_obj(o);

@@ -59,6 +59,7 @@ typedef enum { CURSOR_HEAD, CURSOR_NECK, CURSOR_CHEST, CURSOR_RIGHT_HAND, CURSOR
 class ViewManager
 {
  protected:
+ int u6_033a;
 
  Configuration *config;
  int game_type;
@@ -111,6 +112,11 @@ class ViewManager
  View *get_current_view() { return(current_view); }
  // [U6 orig] plan 109i-39b2: the status panel's last printed number (ds:049D) - 0x13A67 / the commands' 0x1E272
  void u6_status_number(bool command);
+ // [U6 orig] plan 109 §513 2b-1: ds:033A (redraw the status panel) and its consumer 0x13A67
+ void u6_set_033a() { if(game_type == NUVIE_GAME_U6) u6_033a = 1; }
+ void u6_033a_if_shown(Actor *holder);
+ void u6_view_state_sync();
+ void u6_panel_refresh();
  unsigned long long u6_current_view_version() const { return u6_view_version; }
  unsigned long long begin_u6_prompt() { return ++u6_prompt_serial; }
  void open_u6_prompt_views(Actor *actor, unsigned long long owner);

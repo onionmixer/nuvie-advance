@@ -421,6 +421,12 @@ public:
     // ds:04B3 (the viewed member) and ds:04C0 (0x92: the inventory shown); put back by view_state_end
     void view_state_begin(int slot, bool shown, int &b3, int &c0);
     void view_state_end(int b3, int c0) { m->dat04b3 = b3; m->dat04c0 = c0; }
+    // [U6 orig] plan 109 §513 2b-1: the status view as the original's ds:3533 / 04B3 / 04C0 for every 033A writer of the
+    // model (not only around the torch / fish), kept by ViewManager; ds:033A is taken only by 0x13A67's counterpart (a
+    // trial copy of m inherits it and is discarded with it)
+    void view_state_sync(int slot, int c0);
+    int take_033a() { if(!shadow || !m) return 0; int v = m->dat033a; m->dat033a = 0; return v; }
+    bool in_operation() const { return cmd_on || !txns.empty(); }
     bool pool_empty_only(const U6ObjList::Mem &t) const { return t.obj_free_n == 0 && !t.pred_fail && !t.ub_events && !t.uninit && !t.hang; }
     bool gather_damaging(U6ObjList::Mem &s, int r);      // 0x12F9B would hurt record r on its square
     // [U6 orig] plan 104: the list part of a save 0x14EDF / 0x1C88A on the model - the payload taken from nuvie's

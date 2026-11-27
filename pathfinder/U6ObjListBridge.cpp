@@ -13850,6 +13850,18 @@ void U6ObjListBridge::view_state_begin(int slot, bool shown, int &b3, int &c0)
     m->dat04b3 = slot; m->dat04c0 = shown ? 0x92 : 0;
 }
 
+void U6ObjListBridge::view_state_sync(int slot, int c0)
+{
+    if(!shadow || !m)
+        return;
+    Party *party = Game::get_game()->get_party();
+    for(int i = 0; i < 16; i++)
+        m->roster[i] = party->u6_raw_roster()[i]; // the raw bytes (read only: u6_raw_sync rewrites them)
+    if(slot < 0 || slot >= 16)
+        { slot = 0; if(c0 == 0x92) c0 = 0; }     // U6ObjList.h's 033A tests count a slot >= 16 as uninitialised
+    m->dat04b3 = slot; m->dat04c0 = c0;
+}
+
 int U6ObjListBridge::fish_catch(Actor *a, int slot, bool shown)
 {
     make_result = -1; make_kind = 4; make_n = 0;

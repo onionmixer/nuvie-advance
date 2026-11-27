@@ -56,13 +56,14 @@
 #include "NuvieBmpFile.h"
 #include "MDSkyStripWidget.h"
 #include "DollWidget.h"
+#include "U6ObjListBridge.h"
 
 ViewManager::ViewManager(Configuration *cfg)
 {
  config = cfg;
  config->value("config/GameType",game_type);
  current_view = NULL; gui = NULL; font = NULL;
- u6_prompt_serial=0;u6_view_version=0;
+ u6_prompt_serial=0;u6_view_version=0; u6_033a=0;
  tile_manager = NULL; obj_manager = NULL; party = NULL;
  portrait = NULL; actor_view = NULL; inventory_view = NULL;
  portrait_view = NULL; party_view = NULL; spell_view = NULL;
@@ -756,6 +757,41 @@ SDL_Surface *ViewManager::loadGenericDollImage(bool orig) {
  * "%d%/%d" ends with the experience) and the inventory 0x1DF45 ("%d%/%ds" weights ending with STR x 2). The commands'
  * 0x1E272 redraws the inventory 0x1DF45, which leaves the party list alone (04C0 0x91). Called on the original's
  * reprint events, not per frame. */
+/* [U6 orig] plan 109 §513 2b-1: the status view the 033A writers test - ds:04C0 by the panel (0x92 inventory, 0x91 the
+ * party list, 0x90 a member's stats, else none of them) and ds:04B3 its member - into the model */
+void ViewManager::u6_view_state_sync()
+{
+ if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style())
+   return;
+ int c0 = 0;
+ if(current_view != NULL && current_view == (View *)inventory_view) c0 = 0x92;
+ else if(current_view != NULL && current_view == (View *)party_view) c0 = 0x91;
+ else if(current_view != NULL && current_view == (View *)actor_view) c0 = 0x90;
+ U6ObjListBridge::get()->view_state_sync(current_view ? (int)current_view->get_party_member_num() : 0, c0);
+}
+
+/* [U6 orig] the 033A writers' own test (0x1AC65 / 0x1B8B8 ...: 04C0 == 0x92 and the record in roster[04B3]'s tree) for a
+ * change nuvie makes without the model (the shadow stopped) */
+void ViewManager::u6_033a_if_shown(Actor *holder)
+{
+ if(game_type == NUVIE_GAME_U6 && holder && current_view != NULL && current_view == (View *)inventory_view
+    && inventory_view->get_inventory_widget() && inventory_view->get_inventory_widget()->get_actor() == holder)
+   u6_033a = 1;
+}
+
+/* [U6 orig] plan 109 §513 2b-1: 0x13A67 at the command loop's top (13C64.c:13-14): with ds:033A set the panel of ds:04C0
+ * is drawn again - the inventory by 0x1E2B5 (1E2B5.c: 07CE = 0, E709 = roster[04B3] as E70D is 0 outside 0x2F969, then
+ * 0x1E272 -> 0x1DF45 -> 0x1DB44: the doll trace goes), the party list 0x1D25C, the stats 0x1D4DA - and 033A = 0 */
+void ViewManager::u6_panel_refresh()
+{
+ if(!u6_033a)
+   return;
+ u6_033a = 0;
+ if(current_view != NULL && current_view == (View *)inventory_view && inventory_view->get_inventory_widget())
+   inventory_view->get_inventory_widget()->set_container(NULL); // the page 0, the member's own list (ds:E709)
+ u6_status_number(false);
+}
+
 void ViewManager::u6_status_number(bool command)
 {
  // [U6 orig] plan 109 §513: these reprints are the original's panel redraws (0x1E272 / 0x1DF45 / 0x13A67 -> 0x2F969), which
@@ -764,6 +800,11 @@ void ViewManager::u6_status_number(bool command)
    inventory_view->get_doll_widget()->u6_trace_clear();
  if(game_type != NUVIE_GAME_U6 || current_view == NULL)
    return;
+ u6_view_state_sync(); // plan 109 §513 2b-1: these are the panel / member changes (after current_view is set)
+ // [U6 orig] plan 109 §513 2b-1: a command's 0x1E272 runs 0x1DF45 - its one-row correction (1DF45.c:24) once; 0x1DF45
+ // skips all with 04C0 0x91 && EBB5 == 0 (the party list), nuvie's other panels are not drawn over (recorded)
+ if(command && current_view == (View *)inventory_view && inventory_view->get_inventory_widget())
+   inventory_view->get_inventory_widget()->u6_1df45_correct();
  if(current_view == (View *)party_view)
    {
     if(command)

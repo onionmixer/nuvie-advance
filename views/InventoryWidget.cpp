@@ -438,6 +438,16 @@ GUI_status InventoryWidget::MouseDown(int x, int y, int button)
  return GUI_PASS;
 }
 
+/* [U6 orig] plan 109 §513 2b-1: 0x1DF45 (1DF45.c:24, IDA 0x1DFC3-0x1DFDC): 07CE >= 4 && E6F6 <= 07CE + 8 -> 07CE -= 4, once */
+void InventoryWidget::u6_1df45_correct()
+{
+ if(row_offset * 4 > 3 && u6_shown_count() <= (uint32)(row_offset * 4 + 8))
+   {
+    row_offset--;
+    Redraw();
+   }
+}
+
 /* [U6 orig] plan 109 S14c: ds:E6F6, the objects the grid lists (0x1DA30: direct, not readied; nuvie's grid_skip) */
 uint32 InventoryWidget::u6_shown_count()
 {

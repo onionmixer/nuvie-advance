@@ -252,6 +252,23 @@ bool Event::u6_idle_input_poll()
   }
 }
 
+/* [U6 orig] plan 109 §513 2b-1: the command loop 0x13C64 calls 0x13A67 before every command read (13C64.c:13-14): with
+ * ds:033A set the status panel is drawn again. nuvie's counterpart: before each input event is dispatched and once a
+ * frame, while a command can be read - MOVE_MODE / EQUIP_MODE, the user not paused (a flight / conversation), no
+ * effect, rest or model operation running. The model's 033A (its writers test the synced status view) and nuvie's
+ * own (ViewManager::u6_033a_if_shown, the shadow stopped) are consumed here */
+void Event::u6_command_checkpoint() {
+  if (!game_type_u6() || (mode != MOVE_MODE && mode != EQUIP_MODE) || game->user_paused())
+    return;
+  U6ObjListBridge *b = U6ObjListBridge::get();
+  if (b->effect_busy() || b->effects_frame_refused() || b->rest_owner || b->in_operation())
+    return;
+  view_manager->u6_view_state_sync();
+  if (b->take_033a())
+    view_manager->u6_set_033a();
+  view_manager->u6_panel_refresh();
+}
+
 bool Event::update() {
   bool idle = true;
   game->get_map_window()->u6_effect_frame_begin();
@@ -264,6 +281,7 @@ bool Event::update() {
   SDL_Event event;
   while (SDL_PollEvent(&event)) {
     idle = false;
+    u6_command_checkpoint(); // [U6 orig] plan 109 §513 2b-1: 0x13A67 before the command read
     GUI_status result=gui->HandleEvent(&event);
     if(game->get_game_type()==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return false;
     switch (result) {
@@ -288,6 +306,7 @@ bool Event::update() {
   if (showingDialog) // temp. fix to show normal cursor over quit dialog
     game->set_mouse_pointer(0);
 
+  u6_command_checkpoint(); // [U6 orig] plan 109 §513 2b-1: the panel redrawn before the next read, not at the next key only
   return true;
 }
 

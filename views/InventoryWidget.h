@@ -115,7 +115,8 @@ protected:
  void selftest_set_row(int r) { row_offset = r; } // the page scrolled down by r rows
  void selftest_cell_xy(int k, uint16 &x, uint16 &y) { x = area.x + objlist_offset_x + (k % 4) * 16; y = area.y + objlist_offset_y + (k / 4) * 16; } // plan 109 §513
  uint16 u6_row_offset() const { return row_offset; } // plan 109 S14c: ds:07CE = 4 * this
- uint32 u6_shown_count(); // plan 109 S14c: ds:E6F6 - the listed objects (grid_skip's filter)
+ uint32 u6_shown_count();
+ void u6_1df45_correct(); // plan 109 §513 2b-1: 0x1DF45's one-row correction (1DF45.c:24) // plan 109 S14c: ds:E6F6 - the listed objects (grid_skip's filter)
  std::vector<uint16> *selftest_qty_sink; // plan 109i-42 section 205: test only, the counts drawn while set
 
 
