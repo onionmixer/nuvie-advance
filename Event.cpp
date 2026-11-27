@@ -4649,6 +4649,8 @@ void Event::solo_mode(uint32 party_member) {
   else if (u6 || player->set_solo_mode(actor)) {
     if (u6)
       player->get_party()->u6_solo_mode(party_member); // ds:2CC4 restore / snapshot, WT 1 -> 0, selection, WT 2
+    if (u6 && view_manager->get_current_view() != (View *)view_manager->get_party_view())
+      view_manager->u6_set_033a(); // [U6 orig] plan 109 §513 2b-4a: 0x14066-0x1406E - 033A = 1 unless the party list (0x91)
     scroll->display_string("Solo mode\n\n");
     if (u6) u6_erase_any(); // [U6 orig] plan 109 S14b-4: 0x1408B - before the panel shows the new member (033A redraw later)
     if (u6) u6_focus_clear(); // [U6 orig] plan 109 S14d: 0x14090 - 0492 0 after the solo command
@@ -6210,6 +6212,8 @@ bool Event::newAction(EventMode new_mode) {
         if (sel >= 0 && (view_manager->get_current_view() != iv || iv->get_party_member_num() != (uint8)sel)) {
           view_manager->set_inventory_mode();
           iv->set_party_member((uint8)sel);
+          view_manager->u6_set_033a();     // [U6 orig] plan 109 §513 2b-4a: 0x13DF4 033A = 1, then 0x13A67 at once (0x13DFA)
+          view_manager->u6_panel_refresh();
         }
       }
       drop_start();

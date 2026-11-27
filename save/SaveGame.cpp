@@ -858,6 +858,8 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     if(getenv("U6_OBJLIST_TRACE"))
       fprintf(stderr, "U6OBJLIST save: F4e save written (the trial's blocks, its actor records, the worktype bytes at %04X:0008)\n", eb->f4e_w & 0xFFFF);
     eb->f4e_done_stop();
+    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+      Game::get_game()->get_view_manager()->u6_set_033a(); // [U6 orig] plan 109 §513 2b-4a: the save 0x14EDF ends 033A++ (0x15207)
     return true;
    }
  std::vector<std::vector<uint8> > images;
@@ -908,6 +910,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     // [U6 orig] plan 109 S7e 3b: the save's re-read gave the children with an odd ordinal their parent word - parked
     // objects follow the model's walk again (as after a load)
     U6ObjListBridge::get()->fn_project("save");
+    Game::get_game()->get_view_manager()->u6_set_033a(); // [U6 orig] plan 109 §513 2b-4a: 0x15207
     return true;
    }
 
@@ -931,6 +934,8 @@ bool SaveGame::save(const char *filename, std::string *save_description)
 
  delete savefile;
 
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+   Game::get_game()->get_view_manager()->u6_set_033a(); // [U6 orig] plan 109 §513 2b-4a: 0x15207
  return true;
 }
 

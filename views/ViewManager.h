@@ -114,6 +114,7 @@ class ViewManager
  void u6_status_number(bool command);
  // [U6 orig] plan 109 §513 2b-1: ds:033A (redraw the status panel) and its consumer 0x13A67
  void u6_set_033a() { if(game_type == NUVIE_GAME_U6) u6_033a = 1; }
+ int u6_033a_pending() const { return u6_033a; } // (test only: plan 109 §513 2b-4a)
  void u6_033a_if_shown(Actor *holder);
  void u6_view_state_sync();
  void u6_panel_refresh();

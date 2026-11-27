@@ -35,6 +35,7 @@ if get_LB_to_throne() == false or not current_call() then return false end
 play_sfx(SFX_KAL_LOR, true) -- [U6 orig] 0x1890C:58 sfx 0x15 after the teleport, time skip and redraw
 u6_music_select() -- [U6 orig] plan 109i-42 §274: 0x1890C's 09A8 (0x18B21)
 if not current_call() then return false end
+u6_set_033a() -- [U6 orig] plan 109 §513 2b-4a: 0x1890C 0x18B26 - 033A = 1
 
 -- [U6 orig] Help uses party_teleport_wrapper mode 0 (0x1890C:43 -> 0x18668 -> 0x183B2 with mode 0): no
 -- [U6 orig] walk-in animation and no fade at all, the view simply switches to the castle after the time

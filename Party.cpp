@@ -310,6 +310,8 @@ bool Party::remove_actor(Actor *actor, bool keep_party_flag)
            member[i] = member[i+1];
         }
       num_in_party--;
+      if(game->get_game_type() == NUVIE_GAME_U6 && actor->is_alive() == false && !game->is_new_style())
+        game->get_view_manager()->u6_set_033a(); // [U6 orig] plan 109 §513 2b-4a: 0x2C2E5 0x2C525 - the dead member's removal, 033A = 1
       // [U6 orig] plan 109 §377: 0x2C4C8-0x2C52A removes this one slot and ends - another slot of the dead actor stays
       if(game->get_game_type() == NUVIE_GAME_U6 && actor->is_alive() == false && contains_actor(actor))
         u6_dead_kept.insert(actor->get_actor_num());

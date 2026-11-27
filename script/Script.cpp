@@ -269,6 +269,7 @@ static int nscript_u6_test_load(lua_State *L);
 static int nscript_u6_load_keeps_party(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_redraw_1df45(lua_State *L);
+static int nscript_u6_set_033a(lua_State *L);
 static int nscript_u6_model_active(lua_State *L);
 static int nscript_u6_cast_window(lua_State *L);
 static int nscript_u6_selected_num(lua_State *L);
@@ -834,6 +835,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_shadow_active");
    lua_pushcfunction(L, nscript_u6_redraw_1df45);
    lua_setglobal(L, "u6_redraw_1df45");
+   lua_pushcfunction(L, nscript_u6_set_033a);
+   lua_setglobal(L, "u6_set_033a");
    lua_pushcfunction(L, nscript_u6_f4c_a);
    lua_setglobal(L, "u6_f4c_a");
    lua_pushcfunction(L, nscript_u6_f4c_a_stop);
@@ -3832,6 +3835,14 @@ static int nscript_u6_f4c_a_stop(lua_State *L)
 
 /* [U6 orig] plan 109 §513 2b-3: a direct 0x1DF45 from a Lua-side counterpart (the keg 0x331E9, Lock / Unlock Magic's
  * 0x3224C) - ViewManager::u6_redraw_1df45 */
+/* [U6 orig] plan 109 §513 2b-4a: ds:033A from a Lua-side counterpart (Help / death 0x1890C, the hourly MP 0x13305, the
+ * swamp poison 0x12CCD) - ViewManager::u6_set_033a */
+static int nscript_u6_set_033a(lua_State *L)
+{
+	Game::get_game()->get_view_manager()->u6_set_033a();
+	return 0;
+}
+
 static int nscript_u6_redraw_1df45(lua_State *L)
 {
 	Game::get_game()->get_view_manager()->u6_redraw_1df45();
@@ -5158,6 +5169,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(ev->get_mode()!=INPUT_MODE) return luaL_error(L,"use-cell needs the Use input");
         iv->moveCursorToInventory((uint8)(k%4),(uint8)(k/4)); iv->selftest_update_cursor(); iv->select_objAtCursor();
         lua_pushinteger(L,(int)ev->get_mode()); return 1; }
+    else if(!strcmp(op,"u6-solo")) { lua_pushinteger(L,(int)g->get_player()->u6_solo_member()); return 1; } // plan 109 §513 2b-4a (test only, read-only)
+    else if(!strcmp(op,"u6-033a")) { // plan 109 §513 2b-4a (test only, read-only): ViewManager's pending ds:033A
+        lua_pushinteger(L,g->get_view_manager()->u6_033a_pending()); return 1; }
     else if(!strcmp(op,"u6-checkpoint")) { // plan 109 §513 2b-1 (test only): Event::update's command checkpoint (0x13A67) now
         g->get_event()->u6_command_checkpoint(); return 0; }
     else if(!strcmp(op,"cursor-state")) { // plan 109i-42 §220a (test only): mode, select_from_inventory, cursor_mode, the map cursor shown, its window x / y, inventory current / focused

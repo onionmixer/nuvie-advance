@@ -493,6 +493,8 @@ void Converse::stop()
         if(last_view->set_party_member(last_view->get_party_member_num()) == false) // set party member left party
             last_view->prev_party_member(); // seems only needed with new converse gump but will leave here just in case
         views->set_current_view(last_view);
+        if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+            views->u6_set_033a(); // [U6 orig] plan 109 §513 2b-4a: 0x20AD3 0x210BA - 033A after 04C0 / 04B3 are restored, always
     }
 
     Game::get_game()->unpause_user();

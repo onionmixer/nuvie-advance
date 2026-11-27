@@ -466,6 +466,7 @@ function actor_tile_dmg(actor, map_tile)
 						if u6_effects_flush(true) == false then return false end -- [U6 orig] 0x12CB6 (plan 109i-12)
 						if not Actor.u6_hit(actor) then return false end -- 0x12CB6 remains a following stage
 						actor.poisoned = true -- 0x12CCD: message, hit/wake, then poison
+						u6_set_033a() -- [U6 orig] plan 109 §513 2b-4a: 0x12E78-0x12E7D - flag 8, then 033A = 1
 					end
 				end
 			elseif (map_tile >= 220 and map_tile <= 223) or map_tile == 890 or map_tile == 1124 or map_tile == 1125 or map_tile == 1130 or map_tile == 1131 or map_tile == 1164 or map_tile == 1193 then
@@ -2560,6 +2561,7 @@ function advance_time(num_turns, turn_loop)
 					local apts = (party_actor.magic + party_actor.level) % 256
 					if amax < apts then apts = amax end
 					party_actor.magic = apts
+					u6_set_033a() -- [U6 orig] plan 109 §513 2b-4a: 13305 0x1384D - 033A++ for each such member
 				end
 				max_magic = 0
 			end
@@ -2570,6 +2572,9 @@ function advance_time(num_turns, turn_loop)
 				end
 				party_actor.magic = magic_pts
 			end
+			-- [U6 orig] plan 109 §513 2b-4a: 13305 0x1384D - 033A++ for every member of these types, whatever the maximum
+			local t = party_actor.obj_n
+			if a_w == nil and (t == 0x19a or t == 0x17a or t == 0x179 or t == 0x182) then u6_set_033a() end
 		end
 		
 		player_dec_alcohol(1)
@@ -4652,6 +4657,7 @@ local function avatar_death_body(nopump)
 	-- [U6 orig] longer on screen while it plays. nuvie used to play it before the teleport.
 	play_sfx(SFX_KAL_LOR, not nopump)
 	u6_music_select() -- [U6 orig] plan 109i-42 §274: 0x1890C's 09A8 (0x18B21)
+	u6_set_033a() -- [U6 orig] plan 109 §513 2b-4a: 0x1890C 0x18B26 - 033A = 1
 
 	if not done then
 		for i=0,0xff do
