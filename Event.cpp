@@ -3903,6 +3903,10 @@ bool Event::u6_raw_panel(uint16 c) {
     case 0xA0: // 0x171DE: E709 = B6B3
       u6_raw_root((sint16) u6_pick_rec);
       break;
+    case 0xA7: // 0x171F4: Ready 0x1E69B(B6B3)
+    case 0xA8: // 0x171FB: Unready 0x1E988(B6B3)
+      u6_raw_ready(c == 0xA7);
+      break;
     case 0xA6: // 0x1735E: nothing, 033A not set
       break;
     default:
@@ -3917,7 +3921,7 @@ bool Event::u6_raw_panel(uint16 c) {
  * to the holding actor (1DF45.c 80-81). nuvie: the inventory widget's actor = that actor, its container = rec's object (the
  * view's member and E70D kept). A map record or no record (a place word read as a parent, record 0xFFFF): W6-1b-3b - no
  * effect yet (traced). false: no effect. */
-bool Event::u6_raw_root(int rec) {
+bool Event::u6_raw_root(int rec, bool reset_row) {
   InventoryView *iv = view_manager->get_inventory_view();
   InventoryWidget *w = iv ? iv->get_inventory_widget() : NULL;
   if (!w)
@@ -3940,12 +3944,29 @@ bool Event::u6_raw_root(int rec) {
     return false;
   }
   w->u6_set_root(holder, cont); // (one 0x1DA30 for the new root: a container root keeps E6F4 / the slots)
-  w->u6_set_row(0);
+  if (reset_row)
+    w->u6_set_row(0);
   u6_note_inventory_root(true);
   view_manager->u6_cache_fill_shown();
   w->Redraw();
   view_manager->u6_redraw_1df45_ungated();
   return true;
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-4a: 0x171F4 / 0x171FB - Ready / Unready of B6B3 as it stands (no test that it is under
+ * roster[04B3] or E709): a record an actor holds (in its inventory / a bag in it / readied) - not readied for 0xA7, readied
+ * for 0xA8 - goes through u6_ready / u6_unready (roster[04B3]'s strength and effects, the holder's slots). Anything else (a
+ * map record, an actor record, -1, the other readied state): W6-1b-4b - no effect yet, traced. */
+bool Event::u6_raw_ready(bool ready) {
+  const sint16 rec = (sint16) u6_pick_rec;
+  Obj *o = rec >= 0x100 ? U6ObjListBridge::get()->record_obj(rec) : NULL;
+  Actor *h = o ? o->get_actor_holding_obj() : NULL;
+  if (!o || !h || (ready ? o->is_readied() : !o->is_readied())) {
+    if (getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6RAWPANEL %s B6B3 %d (W6-1b-4b)\n", ready ? "ready" : "unready", (int) rec); // (test only)
+    return false;
+  }
+  return ready ? u6_ready(o) : u6_unready(o);
 }
 
 /* [U6 orig] 0x171AF: E709 < 0x100 (an actor root) -> 0x171B7 (04C0 = 0x91, 04B3 = 0, 033A); else E709 = its place word
@@ -4056,6 +4077,10 @@ bool Event::u6_look_raw(uint16 c) {
       break;
     case 0xA0:
       u6_raw_root((sint16) u6_pick_rec);
+      break;
+    case 0xA7: // W6-1b-4a
+    case 0xA8:
+      u6_raw_ready(c == 0xA7);
       break;
     case 0x90: // W6-1b-2a': 04C0 = 0x90 / 0x92, 04B3 by B6B3 (past the roster without solo: no effect yet, W6-1b-2b)
     case 0x92:
@@ -5443,12 +5468,22 @@ void Event::u6_ready_slotless(Actor *h, Obj *o) {
   h->rebuild_readied_slots();
 }
 
+/* [U6 orig] plan 109 §513 W6-1b-4a: roster[04B3] - the member of 04C0's view (with E70D shown: the inventory view's member) */
+Actor *Event::u6_member_04b3() {
+  View *lv = view_manager->u6_logical_view();
+  return lv ? player->get_party()->get_actor(lv->get_party_member_num()) : NULL;
+}
+
 bool Event::u6_ready(Obj *obj) {
   Actor *h = obj->get_actor_holding_obj();
   // [U6 orig] plan 109 §513 3d: 0x1E69B's uVar3 = roster[04B3] - its strength, the ring's flag 2 and 0x37940's square;
   // the record readies on its root actor (h). With E70D shown that is the inventory view's member, not h
   Actor *m = h;
-  if (u6_e70d_shown_holder(h)) {
+  if (game_type_u6()) { // [U6 orig] W6-1b-4a: always roster[04B3] (a raw 0xA7's stale B6B3 may be another holder's record)
+    Actor *member = u6_member_04b3();
+    if (member)
+      m = member;
+  } else if (u6_e70d_shown_holder(h)) {
     Actor *member = player->get_party()->get_actor(view_manager->get_inventory_view()->get_party_member_num());
     if (member)
       m = member;
@@ -5503,8 +5538,12 @@ bool Event::u6_ready(Obj *obj) {
       // [U6 orig] plan 109 §513 C2a-2: past the slot test 0x1B59D refuses without a word, and Ready goes on - the slot takes
       // its return (the record), E6F6 - 1, then 0x1E272(roster[04B3])
       view_manager->u6_cache_set_slot(u6s, U6ObjListBridge::get()->obj_record(obj));
-      view_manager->u6_cache_count_member();
-      view_manager->u6_cache_fill_member();
+      if (game_type_u6() && m && m->is_in_party() && !u6_e70d_shown_holder(h))
+        u6_raw_root(m->get_actor_num(), false); // (W6-1b-4a: 0x1E272(roster[04B3]) - E709 too, the panel drawn)
+      else {
+        view_manager->u6_cache_count_member();
+        view_manager->u6_cache_fill_member();
+      }
     }
   } else if (torch) {
     // [U6 orig] 0x1E7EC-0x1E82B (plan 31): the stack's count - 1 (0x1AC65 at 0), and a new torch is readied:
@@ -5557,9 +5596,17 @@ bool Event::u6_ready(Obj *obj) {
     }
   }
   if (readied) {
-    view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x1E853 0x1E272(roster[04B3]) - only after a Ready
-    view_manager->u6_cache_fill_member(); // (C2a: its slots)
-    view_manager->u6_status_number(true); // [U6 orig] 0x1E852: 0x1E272 (plan 109i-39b2)
+    // [U6 orig] plan 109 §513 W6-1b-4a: 0x1E853 0x1E272(roster[04B3]) - only after a Ready: E709 = that member (a container
+    // root left), 0x1DA30, 0x1DF45 over whatever panel shows (07CE kept)
+    // (with E70D shown - Pickpocket's loop 0x24235 - nuvie keeps its cache-only end: what that loop redraws after the Ready
+    // is W6-1b-4b's)
+    if (game_type_u6() && m && m->is_in_party() && !u6_e70d_shown_holder(h))
+      u6_raw_root(m->get_actor_num(), false);
+    else {
+      view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x1E853 0x1E272(roster[04B3]) - only after a Ready
+      view_manager->u6_cache_fill_member(); // (C2a: its slots)
+      view_manager->u6_status_number(true); // [U6 orig] 0x1E852: 0x1E272 (plan 109i-39b2)
+    }
   }
   scroll->display_string("\n");
   scroll->display_prompt();
@@ -5577,7 +5624,11 @@ bool Event::u6_unready(Obj *obj) {
   // [U6 orig] plan 109 §513 3d-2: 0x1E988's uVar1 = roster[04B3] - 0x1E937's ring flag 2 and 0x37940's square; the slot
   // and the state 0x10 stay the holder's. With E70D shown that is the inventory view's member
   Actor *m = h;
-  if (u6_e70d_shown_holder(h)) {
+  if (game_type_u6()) { // [U6 orig] W6-1b-4a: always roster[04B3]
+    Actor *member = u6_member_04b3();
+    if (member)
+      m = member;
+  } else if (u6_e70d_shown_holder(h)) {
     Actor *member = player->get_party()->get_actor(view_manager->get_inventory_view()->get_party_member_num());
     if (member)
       m = member;
@@ -5590,7 +5641,9 @@ bool Event::u6_unready(Obj *obj) {
   // slot (a lit torch's too, after its deletion: the number is compared), class 8 also E6F9[04B3] / E6EE
   if (obj->obj_n != OBJ_U6_AMULET_OF_SUBMISSION)
     view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(obj), U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(obj->obj_n) + obj->frame_n) == 8,
-                                        view_manager->get_inventory_view()->get_party_member_num());
+                                        game_type_u6() && view_manager->u6_logical_view() // (W6-1b-4a: E6F9[04B3], 04C0's view's member)
+                                          ? view_manager->u6_logical_view()->get_party_member_num()
+                                          : view_manager->get_inventory_view()->get_party_member_num());
   if (obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION)
     scroll->display_string("\nMagical energy prevents you from removing the amulet.\n");
   else if (obj->obj_n == OBJ_U6_TORCH && obj->frame_n == 1) {
@@ -5663,10 +5716,14 @@ bool Event::u6_unready(Obj *obj) {
       e->run();
     }
   }
+  if (game_type_u6() && m && m->is_in_party() && !u6_e70d_shown_holder(h)) { // (E70D shown: as Ready, W6-1b-4b)
+    u6_raw_root(m->get_actor_num(), false); // [U6 orig] W6-1b-4a: 0x1EA73 0x1E272(roster[04B3]) - also after a refusal (1E988.c 41)
+  } else {
   view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x1EA73 0x1E272(roster[04B3]) - also after a refusal (1E988.c 41)
   view_manager->u6_cache_fill_member(); // (C2a: its slots)
   if (done)
     view_manager->u6_status_number(true); // [U6 orig] 0x1EA72: 0x1E272 (plan 109i-39b2)
+  }
   scroll->display_string("\n");
   scroll->display_prompt();
   return done;
