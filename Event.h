@@ -448,6 +448,9 @@ friend class Magic; // FIXME
  const char *u6_key_text();                                   // W6-2: the KEYDOWN's own TEXTINPUT (NULL: none queued)
  int u6_key_ascii(const SDL_Event *ev);                       // plan 109 §513 W6-1a-2b-2: the key's BIOS ASCII (-1 none)
  void u6_cast_foreign_code(uint16 c);                         // W6-1a-2b-2: a 0x17099 code after a switch in the Cast list
+ int u6_cast_focus = 0;                                       // plan 109 §513 W6-1a-2b-3a: ds:0492 in that read (1: the map cursor)
+ sint8 u6_cast_cx = 5, u6_cast_cy = 5;                        // W6-1a-2b-3a: ds:0493 / 0494 (the cursor's cell, 0..10)
+ void u6_cast_focus_close();                                  // W6-1a-2b-3a: 0492 = 0, the cursor hidden
  bool u6_text_char(const SDL_Event *ev, GUI_Widget *locked);  // W6-2: a composed character as its CP437 byte                                 // plan 109 §513 W6-1c-2: B6D9's direction key, queued first
  bool u6_look_raw(uint16 c);                                  // plan 109 §513 W6-1b-1b-i: a code inside the Look wait
  void u6_look_refresh();                                      // its 0x13A67

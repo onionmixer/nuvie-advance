@@ -4188,11 +4188,19 @@ void Event::u6_cast_foreign_code(uint16 c) {
     u6_cast_list_return(c == 0xA9 ? 0xFF : c);
 }
 
+void Event::u6_cast_focus_close() {
+  if (u6_cast_focus == 0)
+    return;
+  u6_cast_focus = 0;
+  map_window->set_show_cursor(false);
+}
+
 bool Event::u6_cast_foreign_key(const SDL_Event *event) {
   if (!game_type_u6() || !u6_cast_foreign)
     return false;
   if (mode != KEYINPUT_MODE || callback_target != (CallBack *) magic || !magic || !magic->u6_choosing_spell()) {
     u6_cast_foreign = false;
+    u6_cast_focus_close();
     return false;
   }
   const SDL_Keycode sym = event->key.keysym.sym;
@@ -4203,10 +4211,82 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
     return true;
   if (mod & KMOD_ALT)
     return true; // (Alt + digits: the GUI decoder's; another Alt key: no BIOS character here - recorded)
-  if (sym == SDLK_TAB) {
-    if (getenv("U6_SCROLL_TRACE"))
-      fprintf(stderr, "U6RAWPANEL cast list foreign TAB (W6-1a-2b-3)\n"); // (test only)
+  // [U6 orig] W6-1a-2b-3a: TAB with 0492 = 0 (16399.c 89-104): 04C0 0x90 / 0x91 -> 0492 = 1, the map cursor at cell
+  // (5, 5) (0493 / 0494; 0495 = 7: every cell of the 11 x 11 view, §220a); 04C0 0x92 -> 0492 = 2 (2b-3b, traced)
+  View *fv = view_manager->u6_logical_view();
+  if (sym == SDLK_TAB && u6_cast_focus == 0) {
+    if (fv == (View *) view_manager->get_inventory_view()) {
+      if (getenv("U6_SCROLL_TRACE"))
+        fprintf(stderr, "U6RAWPANEL cast list foreign TAB to the inventory cursor (W6-1a-2b-3b)\n"); // (test only)
+      return true;
+    }
+    u6_cast_focus = 1;
+    u6_cast_cx = u6_cast_cy = 5;
+    map_window->centerCursor(); // (the view's centre - the 11 x 11 view's cell (5, 5), any window size)
+    map_window->set_show_cursor(true);
     return true;
+  }
+  if (u6_cast_focus == 1) {
+    // [U6 orig] W6-1a-2b-3a: 0492 = 1 (16399.c 215-376): TAB -> the inventory cursor (2b-3b, traced); a direction (0x80,
+    // B6D9) moves the cell inside 0..10; Enter -> 0x8E: 0492 = 0, 0x15747 at the cell (B6AF / B6B1 = the square, B6B3 its
+    // record); '1'.. (a member) -> 0x8E: B6DF = 0, 0492 = 0, B6B3 = that actor, B6AF / B6B1 its square; space / ESC ->
+    // 0492 = 0, the read goes on; any other key goes on to the panel's keys (27A9) below with the focus kept. The keypad
+    // gives digits with NumLock on (the BIOS), its directions without.
+    static const struct { SDL_Keycode k; int d; } dirs[] = {
+      { SDLK_UP, 0 }, { SDLK_RIGHT, 2 }, { SDLK_DOWN, 4 }, { SDLK_LEFT, 6 }, { SDLK_HOME, 7 }, { SDLK_PAGEUP, 1 },
+      { SDLK_END, 5 }, { SDLK_PAGEDOWN, 3 } };
+    static const struct { SDL_Keycode k; int d; } kp[] = {
+      { SDLK_KP_8, 0 }, { SDLK_KP_9, 1 }, { SDLK_KP_6, 2 }, { SDLK_KP_3, 3 }, { SDLK_KP_2, 4 }, { SDLK_KP_1, 5 },
+      { SDLK_KP_4, 6 }, { SDLK_KP_7, 7 } };
+    const bool numlock = (mod & KMOD_NUM) != 0;
+    int dir = -1;
+    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) if (dirs[i].k == sym) dir = dirs[i].d;
+    if (!numlock) for (size_t i = 0; i < sizeof(kp) / sizeof(kp[0]); i++) if (kp[i].k == sym) dir = kp[i].d;
+    if (sym == SDLK_TAB) {
+      if (getenv("U6_SCROLL_TRACE"))
+        fprintf(stderr, "U6RAWPANEL cast list focus TAB to the inventory (W6-1a-2b-3b)\n"); // (test only)
+      return true;
+    }
+    if (dir >= 0) {
+      u6_b6d9 = dir;
+      const int nx = u6_cast_cx + u6_dir_step_x[dir], ny = u6_cast_cy + u6_dir_step_y[dir];
+      if (nx >= 0 && nx <= 10 && ny >= 0 && ny <= 10) {
+        u6_cast_cx = (sint8) nx;
+        u6_cast_cy = (sint8) ny;
+        map_window->moveCursorRelative(u6_dir_step_x[dir], u6_dir_step_y[dir]);
+      }
+      return true;
+    }
+    if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) {
+      const MapCoord c = map_window->get_cursorCoord();
+      u6_cast_focus_close();
+      u6_set_pick(c.x, c.y);
+      u6_map_pick_rec(c.x, c.y, c.z);
+      u6_cast_list_return(0x8E);
+      return true;
+    }
+    if (sym == SDLK_SPACE || sym == SDLK_ESCAPE) {
+      u6_cast_focus_close();
+      return true;
+    }
+    const int dch = u6_key_ascii(event);
+    const int size0 = game->get_party()->get_party_size();
+    if (dch > '0' && dch - '1' < size0) {
+      Actor *a = game->get_party()->get_actor((uint8) (dch - '1'));
+      u6_cast_focus_close();
+      if (a) {
+        u6_set_pick(a->get_x(), a->get_y());
+        if (player->u6_aboard()) { // (select_actor: 0x16D42 with 2C54 == 8E50 takes the centre)
+          uint16 ax, ay;
+          map_window->u6_effect_centre(ax, ay);
+          u6_set_pick(ax, ay);
+        }
+        u6_pick_rec = a->get_actor_num();
+        u6_pick_dark = 0;
+      }
+      u6_cast_list_return(0x8E);
+      return true;
+    }
   }
   // [U6 orig] W6-1a-2b-2: the panel's own keys (16399.c 384-436) - 04C0 0x92 / 0x90: '*' -> the other of the two with
   // B6B3 = FFFF (2860), '/' or F10 (0x144) -> 0x91, '+' -> 0x99, '-' -> 0x9A, F1.. (0x13B + n, n < 8E50) -> B6B3 = n and
@@ -4303,6 +4383,7 @@ void Event::u6_cast_list_raw(uint16 c) {
       }
       return;
     case 0x91:
+      u6_cast_focus_close(); // [U6 orig] W6-1a-2b-3a: 0x17134 writes 0492 = 0 (byte_3DCE2)
       u6_raw_party_view();
       u6_cast_foreign = true;
       view_manager->u6_panel_refresh();
