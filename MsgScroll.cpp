@@ -739,6 +739,8 @@ void MsgScroll::set_input_mode(bool state, const char *allowed, bool can_escape,
      {
       if(getenv("U6_SCROLL_TRACE")) fprintf(stderr, "U6PANELFLUSH\n"); // (test only)
       Game::get_game()->get_view_manager()->u6_ptext.put(-1); // [U6 orig] plan 109 §513 C3-1b: 0x1737A's flush before the echo
+      Game::get_game()->get_view_manager()->u6_ptext_input = true;  // (stage 3d: the input waits - 0x154AE)
+      Game::get_game()->get_view_manager()->u6_ptext_poll();
      }
    if(allowed && strlen(allowed))
       set_permitted_input(allowed);
@@ -747,6 +749,14 @@ void MsgScroll::set_input_mode(bool state, const char *allowed, bool can_escape,
  }
  else
  {
+   if(Game::get_game()->get_view_manager())
+     {
+      ViewManager *vm = Game::get_game()->get_view_manager();
+      // (plan 109 §513 C3-1b stage 3d: the closing key's 0x154AE space - Enter / an accepted choice; ESC wrote its own)
+      if(vm->u6_ptext_input && vm->u6_ptext_diverting() && !Game::get_game()->is_new_style() && !input_escaped)
+        vm->u6_ptext_key();
+      vm->u6_ptext_input = false; // (no input waits)
+     }
    //FIXME SDL2 SDL_EnableUNICODE(0); // reduce translation overhead when not needed
    if(callback_target)
      do_callback = true; // **DELAY until end-of-method so callback can set_input_mode() again**
@@ -883,7 +893,10 @@ GUI_status MsgScroll::KeyDown(SDL_Keysym key)
                             // [U6 orig] plan 109 §513 C3-1b: 0x1737A's ESC - 0x15592(8) once per typed char
                             if(Game::get_game()->get_view_manager() && Game::get_game()->get_view_manager()->u6_ptext_diverting()
                                && !Game::get_game()->is_new_style())
-                              for(size_t k = 0; k < input_buf.length(); k++) Game::get_game()->get_view_manager()->u6_ptext_echo(8);
+                              {
+                               Game::get_game()->get_view_manager()->u6_ptext_key(); // (stage 3d: 0x154AE's space for the ESC key)
+                               for(size_t k = 0; k < input_buf.length(); k++) Game::get_game()->get_view_manager()->u6_ptext_echo(8);
+                              }
                             // reset input buffer
                             input_escaped = true;
                             permit_input = NULL;
@@ -1152,6 +1165,12 @@ void MsgScroll::drawCursor(uint16 x, uint16 y)
 {
  uint8 cursor_color = input_mode ? get_input_font_color() : font_color;
 
+ if(Game::get_game()->get_view_manager() && Game::get_game()->get_view_manager()->u6_ptext_diverting() && !Game::get_game()->is_new_style())
+   {
+    // [U6 orig] plan 109 §513 C3-1b stage 3d: the input waits in 0xB6BE - the message window shows no cursor; the phase
+    // goes on for 0x154AE's glyph there
+    return; // (its glyph's phase is the overlay's own: ViewManager::u6_ptext_draw)
+   }
  if(input_char != 0) { // show letter selected by arrow keys
     font->drawChar(screen, get_char_from_input_char(), x, y, cursor_color);
     screen->update(x, y, 8, 8);
@@ -1195,13 +1214,23 @@ bool MsgScroll::input_buf_add_char(char c)
  if(input_max_length && (input_buf.size() >= input_max_length || (unsigned char)c < 0x20 || (unsigned char)c > 0x7E))
    return false; // 0x1737A: ignore before changing the buffer or its displayed text
  MsgText token;
+ const bool u6_div = Game::get_game()->get_view_manager() && Game::get_game()->get_view_manager()->u6_ptext_diverting() && !Game::get_game()->is_new_style();
  if(permit_input != NULL)
-	input_buf_remove_char();
+   {
+	if(u6_div) { if(input_buf.length()) input_buf.erase(input_buf.length() - 1, 1); } // (stage 3d: no echo of the replacement)
+	else input_buf_remove_char();
+   }
  input_buf.append(&c, 1);
  scroll_updated = true;
- if(Game::get_game()->get_view_manager() && Game::get_game()->get_view_manager()->u6_ptext_diverting() && !Game::get_game()->is_new_style())
+ if(u6_div)
    {
-    Game::get_game()->get_view_manager()->u6_ptext_echo((uint8)c); // [U6 orig] plan 109 §513 C3-1b: 0x15592 into 0xB6BE
+    ViewManager *vm = Game::get_game()->get_view_manager();
+    vm->u6_ptext_key();                // [U6 orig] plan 109 §513 C3-1b stage 3d: 0x154AE's space after the key
+    if(permit_input != NULL)
+      vm->u6_ptext.put((uint8)c);      // a permitted choice: 0x17099 then 0x17C83 "%c" (buffered; 20AD3.c 203)
+    else
+      vm->u6_ptext_echo((uint8)c);     // [U6 orig] plan 109 §513 C3-1b: 0x15592 into 0xB6BE
+    vm->u6_ptext_poll();               // (the next read's 0x154AE)
     return true;
    }
 
@@ -1223,7 +1252,12 @@ bool MsgScroll::input_buf_remove_char()
     input_buf.erase(input_buf.length() - 1, 1);
     scroll_updated = true;
     if(Game::get_game()->get_view_manager() && Game::get_game()->get_view_manager()->u6_ptext_diverting() && !Game::get_game()->is_new_style())
-      { Game::get_game()->get_view_manager()->u6_ptext_echo(8); return true; } // (C3-1b: 0x15592(8))
+      {
+       Game::get_game()->get_view_manager()->u6_ptext_key();   // (stage 3d: 0x154AE's space)
+       Game::get_game()->get_view_manager()->u6_ptext_echo(8); // (C3-1b: 0x15592(8))
+       Game::get_game()->get_view_manager()->u6_ptext_poll();
+       return true;
+      }
     remove_char();
 
     return true;

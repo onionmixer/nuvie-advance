@@ -177,7 +177,13 @@ class ViewManager
  void u6_ptext_seed_party();  // 0x1D25C - its last print, the last listed name "%s\n" at ((k - top) * 2 + 3, 3)
  void u6_ptext_seed_look(const char *name); // 0x2F969 - the name "%s\n" at (10, (17 - len) / 2)
  void u6_ptext_replay(int r, int c, const std::string &s);
- void u6_ptext_echo(int c);   // plan 109 §513 C3-1b stage 3c: 0x15592 - an input char drawn at the cursor (8: back one, a space)
+ void u6_ptext_echo(int c);
+ bool u6_ptext_input;          // plan 109 §513 C3-1b stage 3d: an input waits in 0xB6BE (0x154AE's cursor glyph at the cursor)
+ uint8 u6_ptext_phase, u6_ptext_wait; // the glyph 5 + phase, advanced every MSGSCROLL_CURSOR_DELAY draws (as MsgScroll's ankh)
+ void u6_ptext_poll();         // 0x154AE before a read: the cursor at / past the width -> 0x1753A(0)
+ void u6_ptext_key();          // 0x154AE after a key: a space in the cursor cell
+ void u6_ptext_combat(Actor *a); // 0x1D40C: the combat mode's cells repainted and printed (the window kept)
+ void u6_ptext_hp(Actor *a);   // 0x2C2E5: a listed member's HP "%3d\n" printed in 0xB6BE, then 0xB6D0   // plan 109 §513 C3-1b stage 3c: 0x15592 - an input char drawn at the cursor (8: back one, a space)
  bool u6_ptext_diverting() const { return game_type == NUVIE_GAME_U6 && u6_window == 0xB6BE; } // the cursor, the text, the flush - the panel's own cells kept out
  void u6_ptext_draw();        // the cells drawn over the inventory panel (after its own paint)
  void u6_talk_inventory(Actor *npc, int arg); // plan 109 §513 2c-2: the talk opcode 0xBE (0x20834-0x20886)

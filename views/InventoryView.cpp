@@ -942,7 +942,11 @@ GUI_status InventoryView::callback(uint16 msg, GUI_CallBack *caller, void *data)
             {
                 Actor *actor = party->get_actor(cur_party_member);
                 if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+                  {
                     u6_combat_button(actor, cur_party_member);   // plan 109 §380: 0x159A4-0x15A29
+                    if(!Game::get_game()->is_new_style())
+                      Game::get_game()->get_view_manager()->u6_ptext_combat(actor); // plan 109 §513 C3-1b stage 3d: its 0x1D40C
+                  }
                 else
                     set_combat_mode(actor);
                 update_display = true;

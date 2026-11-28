@@ -431,6 +431,8 @@ bool PartyView::up_arrow()
     if(row_offset > 0)
     {
         row_offset--;
+        if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+          Game::get_game()->get_view_manager()->u6_set_033a(); // [U6 orig] plan 109 §513 C3-1b stage 3d: 0x17099 147 -> 0x171C3
         return(true);
     }
     return(false);
@@ -442,6 +444,8 @@ bool PartyView::down_arrow()
     if((row_offset+ (SE? 7:5)) < party->get_party_size())
     {
         row_offset++;
+        if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+          Game::get_game()->get_view_manager()->u6_set_033a(); // [U6 orig] plan 109 §513 C3-1b stage 3d: 0x17099 148 -> 0x171C3
         return(true);
     }
     return(false);

@@ -2152,6 +2152,8 @@ void Actor::reduce_hp(uint8 amount)
     	set_hp(hp - amount);
     else
     	set_hp(0);
+    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style() && is_in_party())
+      Game::get_game()->get_view_manager()->u6_ptext_hp(this); // [U6 orig] plan 109 §513 C3-1b stage 3d: 0x2C2E5's HP print
 // FIXME... game specific?
     if(hp == 0)
         die();

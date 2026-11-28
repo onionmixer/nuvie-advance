@@ -69,7 +69,7 @@ ViewManager::ViewManager(Configuration *cfg)
  u6_prompt_serial=0;u6_view_version=0; u6_033a=0; u6_e70d=0; u6_e6f6=0; u6_e6f4=0; u6_e6f7=0;
  for(int k = 0; k < 8; k++) u6_slot[k] = 0;
  for(int k = 0; k < 9; k++) u6_e6f9[k] = 0;
- u6_e70b = 0; u6_look_flag = false; u6_window = 0xB6D0;
+ u6_e70b = 0; u6_look_flag = false; u6_window = 0xB6D0; u6_ptext_input = false; u6_ptext_phase = 0; u6_ptext_wait = 0;
  tile_manager = NULL; obj_manager = NULL; party = NULL;
  portrait = NULL; actor_view = NULL; inventory_view = NULL;
  portrait_view = NULL; party_view = NULL; spell_view = NULL;
@@ -1257,12 +1257,19 @@ void ViewManager::u6_ptext_seed_1df45()
 
 void ViewManager::u6_ptext_replay(int r, int c, const std::string &s)
 {
+ // the panel's own print: the cells it writes are its opaque cells (no overlay there any more), the others keep theirs.
+ // A pending diverted line is flushed first (0x17494 / 0x174CF flush into the current window before the panel prints)
+ u6_ptext.put(-1);
  uint8 keep[12][18]; bool keepg[12][18];
- for(int y = 0; y < 12; y++) for(int x = 0; x < 18; x++) { keep[y][x] = u6_ptext.ch[y][x]; keepg[y][x] = u6_ptext.garg[y][x]; }
+ for(int y = 0; y < 12; y++) for(int x = 0; x < 18; x++) { keep[y][x] = u6_ptext.ch[y][x]; keepg[y][x] = u6_ptext.garg[y][x]; u6_ptext.ch[y][x] = 0; }
  u6_ptext.cursor(r, c);
  for(size_t k = 0; k < s.size(); k++) u6_ptext.put((uint8)s[k]);
  u6_ptext.put(-1);
- for(int y = 0; y < 12; y++) for(int x = 0; x < 18; x++) { u6_ptext.ch[y][x] = keep[y][x]; u6_ptext.garg[y][x] = keepg[y][x]; }
+ for(int y = 0; y < 12; y++) for(int x = 0; x < 18; x++)
+   {
+    const bool written = u6_ptext.ch[y][x] != 0;
+    u6_ptext.ch[y][x] = written ? 0 : keep[y][x]; u6_ptext.garg[y][x] = written ? false : keepg[y][x];
+   }
 }
 
 /* [U6 orig] plan 109 §513 C3-1b stage 3c: the line input 0x1737A flushes once (0x1753A(-1)), then echoes each char with
@@ -1290,6 +1297,48 @@ void ViewManager::u6_ptext_echo(int c)
     t.col = 0;
     if(t.row < h - 1) t.row++;
    }
+}
+
+/* [U6 orig] plan 109 §513 C3-1b stage 3d: 0x154AE (154AE.c) - before reading a key: the cursor at or past the width is moved
+ * on by 0x1753A(0) (26-28); while no key, the glyph (B64E & 3) + 04D4 (5) at the cursor cell; after a key, a space there */
+void ViewManager::u6_ptext_poll()
+{
+ if(getenv("U6_SCROLL_TRACE")) fprintf(stderr, "U6PANELPOLL\n"); // (test only)
+ if(u6_ptext.col >= 17)
+   u6_ptext.put(0);
+}
+
+void ViewManager::u6_ptext_key()
+{
+ if(getenv("U6_SCROLL_TRACE")) fprintf(stderr, "U6PANELKEY\n"); // (test only)
+ if(u6_ptext.col < 18) { u6_ptext.ch[u6_ptext.row][u6_ptext.col] = 0x20; u6_ptext.garg[u6_ptext.row][u6_ptext.col] = false; }
+}
+
+void ViewManager::u6_ptext_combat(Actor *a)
+{
+ // [U6 orig] 0x1D40C (1D40C.c): the fill (0x67, 0x137, 0x60, 0x100) - row 11, columns 10..16 - then the mode at
+ // (0xB, (8 - L) / 2 + 10) in 0xB6BE, the caller's window restored
+ static const char *mode_name[7] = { "COMMAND", "FRONT", "REAR", "FLANK", "BERSERK", "RETREAT", "ASSAULT" };
+ for(int c = 10; c <= 16; c++) u6_ptext.ch[11][c] = 0;
+ uint8 k = (a && inventory_view) ? inventory_view->get_combat_mode_index(a) : 0;
+ const char *m = mode_name[k < 7 ? k : 0];
+ int L = (int)strlen(m);
+ u6_ptext_replay(0xB, (8 - L) / 2 + 10, m);
+}
+
+void ViewManager::u6_ptext_hp(Actor *a)
+{
+ // [U6 orig] 0x2C2E5 (2C2E5.c 195-226): with the party list shown (04C0 0x91) and the member among its five rows, 0xB6BE,
+ // "%3d\n" (ds:1BCD) at ((k - top) * 2 + 2, 0xE), then 0xB6D0
+ if(!a || !party || !party_view || current_view != (View *)party_view)
+   return;
+ int top = party_view->u6_row_offset(), n = party->get_party_size(), k = -1;
+ for(int i = 0; i < n; i++) if(party->get_actor((uint8)i) == a) k = i;
+ if(k < top || k >= top + 5)
+   return;
+ char s[16]; snprintf(s, sizeof(s), "%3d\n", (int)a->get_hp());
+ u6_ptext_replay((k - top) * 2 + 2, 0xE, s);
+ u6_window = 0xB6D0;
 }
 
 void ViewManager::u6_ptext_seed_stats()
@@ -1363,6 +1412,14 @@ void ViewManager::u6_ptext_draw()
         use->drawChar(s, u6_ptext.ch[r][c], x, y, 0x48);
         drawn = true;
        }
+ if(u6_ptext_input && u6_window == 0xB6BE && u6_ptext.col < 18) // (stage 3d: 0x154AE's waiting glyph)
+   {
+    if(u6_ptext_wait >= MSGSCROLL_CURSOR_DELAY) { u6_ptext_phase = (u6_ptext_phase + 1) & 3; u6_ptext_wait = 0; } else u6_ptext_wait++;
+    uint16 x = a.x + u6_ptext.col * 8, y = a.y + u6_ptext.row * 8;
+    s->fill(0x31, x, y, 8, 8);
+    f->drawChar(s, (uint8)(5 + (u6_ptext_phase & 3)), x, y, 0x48);
+    drawn = true;
+   }
  if(drawn)
    s->update(a.x, a.y, 18 * 8, 12 * 8); // (after the panel's own update: the scaled surface gets these cells too)
 }

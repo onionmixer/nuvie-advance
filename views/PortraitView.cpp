@@ -156,6 +156,8 @@ void PortraitView::Display(bool full_redraw)
    } 
    DisplayChildren(full_redraw);
    screen->update(area.x, area.y, area.w, area.h);
+   if(gametype == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+     Game::get_game()->get_view_manager()->u6_ptext_draw(); // plan 109 §513 C3-1b stage 3d: 0xB6BE's text over the Look panel
 }
 
 bool PortraitView::set_portrait(Actor *actor, const char *name)
