@@ -4187,7 +4187,17 @@ void Event::u6_cast_foreign_code(uint16 c) {
     u6_raw_root((sint16) u6_pick_rec); // (W6-1a-2b-4b: over that panel as outside)
   } else if (c == 0x9F) {
     u6_cast_up();
-  } else if ((c >= 0xA2 && c <= 0xA5) || c == 0xA7 || c == 0xA8) {
+  } else if (c >= 0xA2 && c <= 0xA5) {
+    // [U6 orig] W6-1a-2b-4c: the hidden list's page keys - EBB1 / EBAD..EBB0 as in the list, then 0x21833 over this panel
+    SpellView *sv = view_manager->get_spell_view();
+    if (sv) {
+      if (c == 0xA2 || c == 0xA5)
+        sv->u6_circle_key(c == 0xA5);
+      else
+        sv->u6_page_key(c == 0xA4, false);
+      view_manager->u6_spell_page_over(sv);
+    }
+  } else if (c == 0xA7 || c == 0xA8) {
     if (getenv("U6_SCROLL_TRACE"))
       fprintf(stderr, "U6RAWPANEL cast list foreign %x (W6-1a-2b-4 / 2c / 5b)\n", (unsigned) c); // (test only)
   } else

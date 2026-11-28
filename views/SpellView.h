@@ -71,6 +71,8 @@ public:
  void u6_page_key(bool next, bool move); // [U6 orig] 0xA3 / 0xA4 (0x17299 / 0x17303) -> 0x17056
  void u6_circle_key(bool next);          // [U6 orig] plan 109 §513 W6-1b-5a: 0xA2 / 0xA5 (0x1720B / 0x1724F) -> 0x21833
  uint8 u6_page_ebb1() const { return u6_ebb1; }
+ int u6_page_rows() const { return u6_ebaa; }          // plan 109 §513 W6-1a-2b-4c: EBAA
+ int u6_page_circle_n() const { return u6_page_circle; }
  uint8 u6_page_tgt(int k) const { return u6_tgt[k & 3]; }
  // plan 109i-42 §263 (test only): the count the list shows for a spell (signed, as 0x216F9's %d)
  sint16 u6_shown_count(uint8 n);

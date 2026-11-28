@@ -176,7 +176,14 @@ class ViewManager
    void draw_buf(int from, int to) { for(int i = from; i < to && i < 17; i++) if(i >= 0) { ch[row][i] = buf[i]; garg[row][i] = bgarg[i]; cc[row][i] = bcol[i]; } }
    void put(int c);                 // 0x1753A with [8] 0x01 (a negative c: the flush)
    void cursor(int r, int c) { put(-1); col = c; row = r; put(-1); } // 0x174CF (no clamp needed for the seeds)
- } u6_ptext;        // the flag 0x2F969's own doll draw reads (E70B / E6F9[its slot]), set by u6_look_fill    // plan 109 §513 C2a-3c-2: E70D ? E70B : E6F9[04B3] (16125.c 84-86, 1DB44 case 5)
+ } u6_ptext;
+ // [U6 orig] plan 109 §513 W6-1a-2b-4c: 0x21833 over a switched panel (the Cast list hidden) - its clearing (x 0xB0..0x12F,
+ // y 0x0E..0x4F), the page's text (B6BE cells) and the two arrow tiles, drawn after u6_ptext's cells; off at a panel redraw
+ U6PanelText u6_spell_text;
+ bool u6_spell_over = false;
+ bool u6_spell_under_1df45 = false; // (a 0x1DF45 came after the page: its parts go over the page again)
+ uint16 u6_spell_tiles[2] = { 0x19B, 0x19B };
+ void u6_spell_page_over(class SpellView *sv);        // the flag 0x2F969's own doll draw reads (E70B / E6F9[its slot]), set by u6_look_fill    // plan 109 §513 C2a-3c-2: E70D ? E70B : E6F9[04B3] (16125.c 84-86, 1DB44 case 5)
  void selftest_set_two_hand_flag(uint8 v); // (test only) E6F9[04B3] = v  // plan 109 §513 C2a-3c: 0x2F969's 04B3 / E70B / slot fill (true: 04B3 written)
  // plan 109 §513 C2a-3b: 0x1E644 + the caller's clear - the record's slot to 0 (not found: E6E4[-1] = 0, ds:E6E2); with
  // class 8 also E6F9[slot] = 0 and E6EE = 0

@@ -44,6 +44,7 @@
 #include "ScrollViewGump.h"
 #include "PartyView.h"
 #include "SpellView.h"
+#include "Magic.h"
 #include "SpellViewGump.h"
 #include "SunMoonRibbon.h"
 #include "MapWindow.h"
@@ -213,7 +214,7 @@ bool ViewManager::set_current_view(View *view)
  if(portrait_view && game_type == NUVIE_GAME_U6)
    portrait_view->u6_set_overdraw(false); // (W2)
  if(game_type == NUVIE_GAME_U6 && view != current_view)
-   u6_ptext.clear_cells(); // (C3-1b: another panel drawn)
+   { u6_ptext.clear_cells(); u6_spell_over = false; u6_spell_under_1df45 = false; u6_spell_text.clear_cells(); } // (C3-1b: another panel drawn; W6-1a-2b-4c)
  current_view = view;
  view->Show();
  gui->AddWidget((GUI_Widget *)view);
@@ -1110,6 +1111,7 @@ void ViewManager::u6_panel_refresh()
  u6_033a = 0;
  u6_window = 0xB6D0;
  u6_ptext.clear_cells(); // (C3-1b: the panel repainted whole)
+ u6_spell_over = false; u6_spell_under_1df45 = false; u6_spell_text.clear_cells(); // (W6-1a-2b-4c)
  if(current_view != NULL && current_view == (View *)actor_view)
    u6_ptext_seed_stats();  // (C3-1b stage 3b: 0x13A67 -> 0x1D4DA)
  else if(current_view != NULL && current_view == (View *)party_view)
@@ -1571,6 +1573,50 @@ void ViewManager::u6_ptext_feed(const std::string &s)
    }
 }
 
+/* [U6 orig] plan 109 §513 W6-1a-2b-4c: 0x21833 (21833.c 34-120) drawn while 04C0 is another panel - B6BE row k = 1..EBAA:
+ * the name "%s" (ds:149D, 0xC24) at column 1, the count (0x210C:0639) at 0xE, 0x1A at 0 for EBB3; the tiles at (0xC0 /
+ * 0xD0, 0x58): 0x19B, or 0x19C / 0x19D with EBAE / EBAF set; the circle "1ST".."8TH" (0xDC4) at (10, 0xB), "level"
+ * (ds:14A0) at (0xB, 10). The old cells wholly inside the clearing (rows 1..8, columns 0..15) are gone; row 0 is cut by
+ * the clearing as it is drawn (u6_ptext_draw); the page's own cells replace the last page's */
+void ViewManager::u6_spell_page_over(SpellView *sv)
+{
+ if(!sv || game_type != NUVIE_GAME_U6)
+   return;
+ for(int r = 1; r <= 8; r++)
+   for(int c = 0; c <= 15; c++)
+     { u6_ptext.ch[r][c] = 0; u6_ptext.garg[r][c] = false; }
+ u6_spell_text.clear_cells();
+ Magic *mg = Game::get_game()->get_magic();
+ const sint16 ebb3 = sv->get_selected_spell();
+ const int rows = sv->u6_page_rows();
+ for(int k = 0; k < rows && k < 8; k++)
+   {
+    const uint8 q = sv->u6_cell_spell(k);
+    Spell *sp = mg ? mg->get_spell(q) : NULL;
+    const char *name = sp ? sp->name : "";
+    for(int i = 0; name[i] && 1 + i < 18; i++)
+      u6_spell_text.ch[k + 1][1 + i] = (uint8)name[i];
+    char num[12];
+    snprintf(num, sizeof(num), "%d", (int)sv->u6_shown_count(q));
+    for(int i = 0; num[i] && 0xE + i < 18; i++)
+      u6_spell_text.ch[k + 1][0xE + i] = (uint8)num[i];
+    if(ebb3 == (sint16)q)
+      u6_spell_text.ch[k + 1][0] = 0x1A;
+   }
+ static const char *circles[8] = { "1ST", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH" };
+ const int pc = sv->u6_page_circle_n();
+ if(pc >= 0 && pc < 8)
+   for(int i = 0; circles[pc][i]; i++)
+     u6_spell_text.ch[10][0xB + i] = (uint8)circles[pc][i];
+ const char *lv = "level";
+ for(int i = 0; lv[i]; i++)
+   u6_spell_text.ch[0xB][10 + i] = (uint8)lv[i];
+ u6_spell_tiles[0] = sv->u6_page_tgt(1) == 0xFF ? 0x19B : 0x19C;
+ u6_spell_tiles[1] = sv->u6_page_tgt(2) == 0xFF ? 0x19B : 0x19D;
+ u6_spell_over = true;
+ u6_spell_under_1df45 = false;
+}
+
 void ViewManager::u6_ptext_draw()
 {
  // [U6 orig] the driver's 8 x 8 cells: background [7] 0x31, glyph [6] 0x48 (148C6.c 13), the U6.CH glyphs
@@ -1591,6 +1637,28 @@ void ViewManager::u6_ptext_draw()
         use->drawChar(s, u6_ptext.ch[r][c], x, y, 0x48);
         drawn = true;
        }
+ if(u6_spell_over) // (W6-1a-2b-4c: 0x21833 over this panel - after the old cells: its clearing cuts them)
+   {
+    const uint8 bg = Game::get_game()->get_palette()->get_bg_color();
+    s->fill(bg, a.x, a.y + (0x0E - 0x08), 0x12F - 0xB0 + 1, 0x4F - 0x0E + 1);
+    for(int t = 0; t < 2 && tile_manager; t++)
+      {
+       Tile *tl = tile_manager->get_tile(u6_spell_tiles[t]);
+       if(tl)
+         s->blit(a.x + (0xC0 + 0x10 * t - 0xB0), a.y + (0x58 - 0x08), tl->data, 8, 16, 16, 16, true);
+      }
+    for(int r = 0; r < 12; r++)
+      for(int c = 0; c < 18; c++)
+        if(u6_spell_text.ch[r][c])
+          {
+           uint16 x = a.x + c * 8, y = a.y + r * 8;
+           s->fill(bg, x, y, 8, 8);
+           f->drawChar(s, u6_spell_text.ch[r][c], x, y, 0x48);
+          }
+    if(u6_spell_under_1df45 && inventory_view->u6_placed())
+      inventory_view->u6_draw_1df45_parts(); // (the later 0x1DF45 over the page, as the original's order)
+    drawn = true;
+   }
  if(u6_ptext_input && u6_window == 0xB6BE && u6_ptext.col < 18) // (stage 3d: 0x154AE's waiting glyph)
    {
     if(u6_ptext_wait >= MSGSCROLL_CURSOR_DELAY) { u6_ptext_phase = (u6_ptext_phase + 1) & 3; u6_ptext_wait = 0; } else u6_ptext_wait++;
@@ -1611,6 +1679,8 @@ void ViewManager::u6_redraw_1df45_ungated()
 {
  if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style() || current_view == NULL)
    return;
+ if(u6_spell_over && current_view != (View *)party_view) // [U6 orig] W6-1a-2b-4c: 0x1DF45 draws over the page drawn before it
+   u6_spell_under_1df45 = true;
  if(spell_view && inventory_view && current_view == (View *)spell_view)
    {
     // [U6 orig] plan 109 §513 W6-1a-2b-4a: over the Cast list (04C0 0xA1) as over the stats panel
