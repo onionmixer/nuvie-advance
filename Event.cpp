@@ -4163,8 +4163,42 @@ void Event::u6_raw_repeat() {
     }
     return;
   }
+  if (a == 2) { // [U6 orig] W6-1b-6a-2a: Talk - the command loop's read (0x14251) takes the latch's 0x8E at once
+    cb->try_selected_action(); // ("Talk-", the target prompt)
+    if (mode == INPUT_MODE && last_mode == TALK_MODE)
+      u6_latch_complete();
+    return;
+  }
   if (getenv("U6_SCROLL_TRACE"))
-    fprintf(stderr, "U6RAWPANEL a9 command %d (W6-1b-6a-2)\n", (int) a); // (test only)
+    fprintf(stderr, "U6RAWPANEL a9 command %d (W6-1b-6a-2b..d)\n", (int) a); // (test only)
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-6a-2a: the latch's 0x8E (0x170A1-0x170B1) ends a command's target read with no 0x16399 /
+ * 0x15747 - its handler takes B6B3 / B6AF / B6B1 as they are. Talk 0x1EBEC(1, B6B3, 2C54): 0..0xFF is that actor (no
+ * visibility test), a record above is its object (the shrine / the statues talk, anything else "nothing!"), FFFF
+ * "nothing!". The pick words are not written here (select_target / select_actor would). */
+void Event::u6_latch_complete() {
+  const sint16 b6b3 = (sint16) u6_pick_rec;
+  if (last_mode == TALK_MODE) {
+    // (input.select_from_inventory kept: the latched read leaves 0492 as it was - with the inventory focus the command's
+    // common end commits the cursor cell, endAction's u6_cmd_focus2)
+    if (b6b3 >= 0 && b6b3 <= 0xFF) {
+      input.type = EVENTINPUT_MAPCOORD;
+      input.u6_map_pick = false;
+      input.actor = game->get_actor_manager()->get_actor((uint8) b6b3);
+      input.obj = NULL;
+      if (input.actor)
+        input.set_loc(input.actor->get_location());
+    } else {
+      input.type = EVENTINPUT_OBJECT;
+      input.obj = b6b3 >= 0x100 ? U6ObjListBridge::get()->record_obj(b6b3) : NULL;
+      input.actor = NULL;
+      if (b6b3 >= 0x100 && !input.obj && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST latch Talk: record %d has no object (recorded)\n", (int) b6b3);
+    }
+    endAction(); // (mode = prev_mode)
+    doAction();
+  }
 }
 
 /* [U6 orig] plan 109 §513 W6-1a-2b-1: after 0x90 / 0x91 / 0x92 in the Cast list 04C0 is that panel and 0492 0, so 0x16399
