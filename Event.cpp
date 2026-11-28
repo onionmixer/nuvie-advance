@@ -4198,8 +4198,7 @@ void Event::u6_cast_foreign_code(uint16 c) {
       view_manager->u6_spell_page_over(sv);
     }
   } else if (c == 0xA7 || c == 0xA8) {
-    if (getenv("U6_SCROLL_TRACE"))
-      fprintf(stderr, "U6RAWPANEL cast list foreign %x (W6-1a-2b-4 / 2c / 5b)\n", (unsigned) c); // (test only)
+    u6_raw_panel(c); // (W6-1a-2c: on that panel as outside)
   } else
     u6_cast_list_return(c == 0xA9 ? 0xFF : c);
 }
@@ -4599,10 +4598,10 @@ void Event::u6_cast_list_raw(uint16 c) {
     case 0x9F: // [U6 orig] W6-1a-2b-4b: 0x171AF - an actor root: 0x171B7 (04C0 = 0x91, 04B3 = 0, 033A; 0492 untouched)
       u6_cast_up();
       return;
-    case 0xA7: case 0xA8:
-      if (getenv("U6_SCROLL_TRACE"))
-        fprintf(stderr, "U6RAWPANEL cast list %x (W6-1a-2c)\n", (unsigned) c); // (test only)
-      return;
+    case 0xA7: // [U6 orig] W6-1a-2c: 0x171F4 / 0x171FB - Ready / Unready of B6B3 as it stands (the list's cell is an
+    case 0xA8: // actor record: W6-1b-4b, traced); the end's 0x1E272(roster[04B3]) draws over the list; then 0x16125(1)
+      u6_raw_ready(c == 0xA7);
+      break;
     case 0xA9:
       if (getenv("U6_SCROLL_TRACE"))
         fprintf(stderr, "U6RAWPANEL cast list a9 (the latch: 6a-2)\n"); // (test only)
