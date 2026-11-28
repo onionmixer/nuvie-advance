@@ -3897,6 +3897,12 @@ bool Event::u6_raw_panel(uint16 c) {
       if (!u6_raw_view(c == 0x90 ? (View *) view_manager->get_actor_view() : (View *) view_manager->get_inventory_view()))
         return true; // (W6-1b-2b: no effect, no refresh)
       break;
+    case 0x9F: // 0x171AF: up from the shown root
+      u6_raw_up();
+      break;
+    case 0xA0: // 0x171DE: E709 = B6B3
+      u6_raw_root((sint16) u6_pick_rec);
+      break;
     case 0xA6: // 0x1735E: nothing, 033A not set
       break;
     default:
@@ -3904,6 +3910,67 @@ bool Event::u6_raw_panel(uint16 c) {
   }
   view_manager->u6_panel_refresh(); // 0x1735E -> 0x13A67
   return true;
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-3a: 0x171E4 - E709 = rec, 07CE = 0 (byte_3E01E), 0x1E272(E709) (0x1DA30, 0x1DF45), 0x16125(1);
+ * 04C0 / 04B3 / E70D / 033A untouched. The list shows rec's own children; 0x1DF45's weight line follows E709's place words
+ * to the holding actor (1DF45.c 80-81). nuvie: the inventory widget's actor = that actor, its container = rec's object (the
+ * view's member and E70D kept). A map record or no record (a place word read as a parent, record 0xFFFF): W6-1b-3b - no
+ * effect yet (traced). false: no effect. */
+bool Event::u6_raw_root(int rec) {
+  InventoryView *iv = view_manager->get_inventory_view();
+  InventoryWidget *w = iv ? iv->get_inventory_widget() : NULL;
+  if (!w)
+    return false;
+  Actor *holder = NULL;
+  Obj *cont = NULL;
+  if (rec >= 0 && rec < 0x100) {
+    holder = game->get_actor_manager()->get_actor((uint8) rec);
+  } else if (rec >= 0x100) {
+    cont = U6ObjListBridge::get()->record_obj(rec);
+    Obj *top = cont;
+    while (top && top->get_engine_loc() == OBJ_LOC_CONT)
+      top = (Obj *) top->parent;
+    if (top && (top->get_engine_loc() == OBJ_LOC_INV || top->get_engine_loc() == OBJ_LOC_READIED))
+      holder = top->get_actor_holding_obj();
+  }
+  if (!holder) {
+    if (getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6RAWPANEL E709 %d not under an actor (W6-1b-3b)\n", rec); // (test only)
+    return false;
+  }
+  w->set_actor(holder);
+  if (cont)
+    w->set_container(cont);
+  w->u6_set_row(0);
+  u6_note_inventory_root(true);
+  view_manager->u6_cache_fill_shown();
+  w->Redraw();
+  view_manager->u6_redraw_1df45_ungated();
+  return true;
+}
+
+/* [U6 orig] 0x171AF: E709 < 0x100 (an actor root) -> 0x171B7 (04C0 = 0x91, 04B3 = 0, 033A); else E709 = its place word
+ * (0x171D5: in a container -> the parent record; held / readied -> the actor) -> 0x171E4 (u6_raw_root) */
+bool Event::u6_raw_up() {
+  InventoryView *iv = view_manager->get_inventory_view();
+  InventoryWidget *w = iv ? iv->get_inventory_widget() : NULL;
+  if (!w)
+    return false;
+  Obj *c = (Obj *) w->get_container();
+  if (!c) {
+    view_manager->u6_set_logical((View *) view_manager->get_party_view());
+    view_manager->get_party_view()->set_party_member(0);
+    view_manager->u6_set_033a();
+    return true;
+  }
+  if (c->get_engine_loc() == OBJ_LOC_CONT && c->parent)
+    return u6_raw_root(U6ObjListBridge::get()->obj_record((Obj *) c->parent));
+  if (c->get_engine_loc() == OBJ_LOC_INV || c->get_engine_loc() == OBJ_LOC_READIED) {
+    Actor *a = c->get_actor_holding_obj();
+    return a ? u6_raw_root(a->get_actor_num()) : false;
+  }
+  return u6_raw_root(-1); // (a map record: its x / y word as a parent - W6-1b-3b)
 }
 
 /* [U6 orig] plan 109 §513 W6-1b-2a: 0x1713C / 0x17154 - 04C0 = 0x90 / 0x92; B6B3 >= 0 (a signed word, `jge` 0x17147) ->
@@ -3985,6 +4052,12 @@ bool Event::u6_look_raw(uint16 c) {
     case 0x99:
     case 0x9A:
       u6_raw_member(c == 0x99 ? 1 : -1);
+      break;
+    case 0x9F: // W6-1b-3a: up / E709 = B6B3 (no 04C0 / 033A of their own; 0x13A67 below as 033A stands)
+      u6_raw_up();
+      break;
+    case 0xA0:
+      u6_raw_root((sint16) u6_pick_rec);
       break;
     case 0x90: // W6-1b-2a': 04C0 = 0x90 / 0x92, 04B3 by B6B3 (past the roster without solo: no effect yet, W6-1b-2b)
     case 0x92:

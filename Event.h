@@ -432,6 +432,8 @@ friend class Magic; // FIXME
  void u6_raw_party_view();                                    // 0x17134 -> 0x171B7
  void u6_raw_member(int d);                                   // 0x17178 / 0x1715C
  bool u6_raw_view(View *v);                                   // plan 109 §513 W6-1b-2a: 0x1713C / 0x17154
+ bool u6_raw_root(int rec);                                   // plan 109 §513 W6-1b-3a: E709 = rec, 0x1E272
+ bool u6_raw_up();                                            // 0x171AF
  bool u6_look_raw(uint16 c);                                  // plan 109 §513 W6-1b-1b-i: a code inside the Look wait
  void u6_look_refresh();                                      // its 0x13A67
  int u6_alt_len() const { return alt_code_len; }               // (test only)
