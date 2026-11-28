@@ -4177,10 +4177,20 @@ void Event::u6_look_refresh() {
  *   (CommandBar::try_selected_action); 0x8F Pass (0x14395, the handler of space / ESC); 0xAA "Save game? " (0x1430E);
  *   anything else "what?\n" and the focus cleared (13C64.c 45-50). */
 void Event::u6_raw_code(uint16 c) {
-  // (not yet: 0x80 walk = W6-1c; 0x90..0xA9 that 0x17099 handles itself, table cs:0x170D5 = W6-1b - 0x97 / 0x98 / 0x9B..0x9E /
+  // (0x90..0xA9 that 0x17099 handles itself, table cs:0x170D5, take the W6-1b route before this - 0x97 / 0x98 / 0x9B..0x9E /
   // 0xA1 are its default and go on)
-  if (c == 0x80 || (c >= 0x90 && c <= 0xA9 && c != 0x97 && c != 0x98 && !(c >= 0x9B && c <= 0x9E) && c != 0xA1))
+  if (c >= 0x90 && c <= 0xA9 && c != 0x97 && c != 0x98 && !(c >= 0x9B && c <= 0x9E) && c != 0xA1)
     return;
+  // [U6 orig] plan 109 §513 W6-1c-1: 0x80 with no focus reaches 0x13C64 -> 0x1411E: player_move 0x2787E(ds:B6D9) - the
+  // last direction input, as an arrow key walks (Event::move writes B6D9 back the same); with a focus / a prompt the cursor
+  // moves inside 0x16399 (W6-1c-2: no effect yet)
+  if (c == 0x80) {
+    if (mode == MOVE_MODE && !cursor_mode && u6_b6d9 >= 0 && u6_b6d9 < 8)
+      move(u6_dir_step_x[u6_b6d9], u6_dir_step_y[u6_b6d9]);
+    else if (getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6RAWPANEL walk mode %d (W6-1c-2)\n", (int) mode); // (test only)
+    return;
+  }
   if (scroll->is_input_open() || mode == KEYINPUT_MODE)
     return;
   if (mode != MOVE_MODE && mode != EQUIP_MODE) {
