@@ -1788,8 +1788,12 @@ bool Event::look(Actor *actor) {
 }
 
 bool Event::search(Obj *obj) {
+  return search(obj, NULL);
+}
+
+bool Event::search(Obj *obj, const MapCoord *at) { // (at: plan 109 §513 W6-1b-6a-2b - the latched Look's B6AF / B6B1)
   MapCoord player_loc = player->get_actor()->get_location(),
-      target_loc = map_window->get_cursorCoord();
+      target_loc = at ? *at : map_window->get_cursorCoord();
 
   if (game->user_paused())
     return (false);
@@ -4163,9 +4167,9 @@ void Event::u6_raw_repeat() {
     }
     return;
   }
-  if (a == 2) { // [U6 orig] W6-1b-6a-2a: Talk - the command loop's read (0x14251) takes the latch's 0x8E at once
-    cb->try_selected_action(); // ("Talk-", the target prompt)
-    if (mode == INPUT_MODE && last_mode == TALK_MODE)
+  if (a == 2 || a == 3) { // [U6 orig] W6-1b-6a-2a / 2b: Talk / Look - the loop's read (0x14251) takes the latch's 0x8E
+    cb->try_selected_action(); // ("Talk-" / "Look-", the target prompt)
+    if (mode == INPUT_MODE && (last_mode == TALK_MODE || last_mode == LOOK_MODE))
       u6_latch_complete();
     return;
   }
@@ -4198,6 +4202,70 @@ void Event::u6_latch_complete() {
     }
     endAction(); // (mode = prev_mode)
     doAction();
+    return;
+  }
+  if (last_mode == LOOK_MODE) {
+    // [U6 orig] W6-1b-6a-2b: 0x302F7 with the words as they are. The cursor's square from B6A3 / B6A5 (0x1464:0069 turns
+    // the selected member there when it is a map pixel); B6DF != 0: "darkness."; B6B3 FFFF or flags & 2 (an invisible
+    // actor / object): a map pixel's square - B6AF / B6B1 written from it - and its terrain's name, else "nothing"; then
+    // ".\n" and, with B6AF / B6B1 next to the selected member, the search's "nothing"; otherwise the record (0x1AE and the
+    // actors resolved, the 0x4DC / 0x4DD tiles: pick_transform 'L') is described
+    const bool in_map = u6_cursor_px < 0xA8 && u6_cursor_py < 0xA8 && u6_cursor_px >= 0 && u6_cursor_py >= 0;
+    if (in_map) {
+      map_window->centerCursor();
+      map_window->moveCursorRelative((sint16) ((u6_cursor_px >> 4) - 5), (sint16) ((u6_cursor_py >> 4) - 5));
+    }
+    endAction(); // (mode = LOOK_MODE)
+    u6_face_cursor(); // (0x146A9 turns for any pixel off the centre's box, a map pixel or not)
+    Actor *ra = (b6b3 >= 0 && b6b3 < 0x100) ? game->get_actor_manager()->get_actor((uint8) b6b3) : NULL;
+    Obj *ro = b6b3 >= 0x100 ? U6ObjListBridge::get()->record_obj(b6b3) : NULL;
+    const bool hidden = b6b3 == -1 || (ra && ra->is_invisible()) || (ro && (ro->status & OBJ_STATUS_INVISIBLE));
+    if (u6_pick_dark) {
+      scroll->display_string("Thou dost see darkness.\n");
+      endAction(true);
+      return;
+    }
+    if (hidden || (!ra && !ro)) {
+      scroll->display_string("Thou dost see ");
+      if (in_map) {
+        MapCoord c = map_window->get_cursorCoord();
+        uint16 tx = c.x, ty = c.y; // (both wrapped before the read, as Map::look; get_cursorCoord leaves y as it is)
+        WRAP_COORD(tx, c.z);
+        WRAP_COORD(ty, c.z);
+        u6_set_pick(tx, ty);
+        Map *gm = game->get_game_map();
+        // (the window's word layer on 0xF / 0xFFFF, as MapWindow::generateTmpMap)
+        const uint8 *md = (c.z == 0xF || c.z == 0xFFFF) ? gm->u6_word_map(c.z) : gm->get_map_data(c.z);
+        const uint16 w = gm->get_width(c.z);
+        scroll->display_string(md ? game->get_tile_manager()->lookAtTile(md[ty * w + tx], 0, true) : "nothing");
+      } else
+        scroll->display_string("nothing");
+      scroll->display_string(".\n");
+      int sx = 0, sy = 0;
+      u6_selected_xy(&sx, &sy); // (roster[2C54]'s record: 302F7.c 33-36)
+      if (abs((int) u6_pick_x - sx) < 2 && abs((int) u6_pick_y - sy) < 2)
+        scroll->display_string("\nSearching here, you find nothing.\n");
+      endAction(true);
+      return;
+    }
+    u6_pick_command('L'); // (the record's own transform, 302F7.c 57-85)
+    const sint16 r2 = (sint16) u6_pick_rec;
+    Actor *a2 = (r2 >= 0 && r2 < 0x100) ? game->get_actor_manager()->get_actor((uint8) r2) : NULL;
+    Obj *o2 = r2 >= 0x100 ? U6ObjListBridge::get()->record_obj(r2) : NULL;
+    if (a2) {
+      bool prompt = !look(a2);
+      endAction(prompt);
+    } else if (o2) {
+      bool prompt = look(o2);
+      if (prompt && o2->is_on_map()) {
+        const MapCoord at((uint16) u6_pick_x, (uint16) u6_pick_y, o2->z);
+        search(o2, &at); // (0x2F69:09A1 with B6AF / B6B1 as they are; the original's listing at that square: recorded)
+      }
+      endAction(prompt);
+    } else {
+      scroll->display_string("Thou dost see nothing.\n");
+      endAction(true);
+    }
   }
 }
 

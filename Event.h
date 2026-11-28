@@ -287,6 +287,7 @@ friend class Magic; // FIXME
  bool look(Obj *obj);
  bool look(Actor *actor);
  bool search(Obj *obj);
+ bool search(Obj *obj, const MapCoord *at);
 
  bool talk_start();
  bool talk_cursor();

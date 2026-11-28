@@ -5384,6 +5384,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,(int)e->get_mode()); lua_pushboolean(L,e->get_input()->select_from_inventory); lua_pushboolean(L,e->cursor_mode);
         lua_pushboolean(L,mw->selftest_show_cursor()); lua_pushinteger(L,(int)WRAPPED_COORD(c.x-mw->get_cur_x(),c.z)); lua_pushinteger(L,(int)(c.y-mw->get_cur_y()));
         lua_pushboolean(L,vm->get_current_view()==vm->get_inventory_view()); lua_pushboolean(L,g->get_gui()->get_focused_widget()==vm->get_inventory_view()); return 8; }
+    else if(!strcmp(op,"terrain-name")) { int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), z=luaL_checkinteger(L,4); Map *mp=g->get_game_map(); unsigned char *md=mp->get_map_data((uint16)z); lua_pushstring(L, md ? g->get_tile_manager()->lookAtTile(md[y*mp->get_width((uint16)z)+x],0,true) : ""); return 1; } // (W6-1b-6a-2b, test only, read-only)
+    else if(!strcmp(op,"cursor-px-set")) { Event *e=g->get_event(); e->u6_cursor_px=(sint16)luaL_checkinteger(L,2); e->u6_cursor_py=(sint16)luaL_checkinteger(L,3); return 0; } // plan 109 §513 W6-1b-6a-2b (test only): B6A3 / B6A5
     else if(!strcmp(op,"converse-running")) { lua_pushboolean(L,g->get_converse()->running()); return 1; } // plan 109 §513 W6-1b-6a-2a (test only, read-only)
     else if(!strcmp(op,"converse-stop")) { g->get_converse()->stop(); lua_pushboolean(L,g->get_converse()->running()); return 1; } // plan 109 §513 (test only): Converse::stop, the end "bye" reaches
     else if(!strcmp(op,"party-remove-tail")) { Party *pt=g->get_party(); int n=pt->get_party_size(); Actor *ac=n>1?pt->get_actor(n-1):NULL; // plan 109 §513 (test only): the living last member leaves
