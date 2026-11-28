@@ -386,6 +386,7 @@ static int nscript_u6_volcano(lua_State *L);
 static int nscript_u6_explosion_chain(lua_State *L);
 static int nscript_u6_vine_trail(lua_State *L);
 static int nscript_u6_combat_obj_at(lua_State *L);
+static int nscript_u6_latched_target(lua_State *L);
 static int nscript_u6_attack_forget(lua_State *L);
 static int nscript_u6_spell_target(lua_State *L);
 static int nscript_u6_magic_select_loc(lua_State *L);
@@ -1044,6 +1045,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_vine_trail");
    lua_pushcfunction(L, nscript_u6_combat_obj_at);
    lua_setglobal(L, "u6_combat_obj_at");
+   lua_pushcfunction(L, nscript_u6_latched_target);
+   lua_setglobal(L, "u6_latched_target");
    lua_pushcfunction(L, nscript_u6_attack_forget);
    lua_setglobal(L, "u6_attack_forget");
 
@@ -9540,6 +9543,28 @@ static int nscript_u6_attack_forget(lua_State *L)
 // (an Actor, an Obj or nil) and false; without the shadow model (or after its stop) nuvie's own lookup - the actor
 // standing there or owning a body object there (map_get_actor) - and true (compatibility)
 // With a 4th argument true (plan 109i-42 §141) the record goes through 0x2D04C first: a body record's owner.
+/* [U6 orig] plan 109 §513 W6-1b-6a-2d-2: a latched Attack whose stale B6B3 is not the hit square's record - 0x2D13D:71 takes
+ * EC9E = B6B3 as it is; the hit and the damage go to 0x2D04C(EC9E) (2D13D.c 94-188). Returns its owner (actor / object) and
+ * the raw record (as u6_combat_obj_at's first and third values), or nothing. */
+static int nscript_u6_latched_target(lua_State *L)
+{
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    const int raw=b->latched_ec9e;
+    if(raw<0 || !b->active()) return 0;
+    bool ok=false;
+    int r=b->combat_resolve(raw,ok,false);   // (the word only: the record need not be on the attacked square)
+    if(!ok || r<0) return 0;
+    Obj *o=r>=0x100 ? b->record_obj(r) : NULL;
+    if(r<0x100) { if(!nscript_new_actor_var(L,(uint16)r)) return 0; }
+    else if(o) nscript_obj_new(L,o);
+    else return 0;
+    Obj *ro=raw>=0x100 ? b->record_obj(raw) : NULL;
+    if(raw<0x100) { if(!nscript_new_actor_var(L,(uint16)raw)) lua_pushnil(L); }
+    else if(ro) nscript_obj_new(L,ro);
+    else lua_pushnil(L);
+    return 2;
+}
+
 static int nscript_u6_combat_obj_at(lua_State *L)
 {
     uint16 x=(uint16)luaL_checkinteger(L,1),y=(uint16)luaL_checkinteger(L,2);

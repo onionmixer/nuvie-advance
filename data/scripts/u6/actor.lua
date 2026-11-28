@@ -1507,6 +1507,14 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
    local weapon_obj_n = weapon.obj_n
    local weapon_quality = weapon.quality
 
+   -- [U6 orig] plan 109 §513 W6-1b-6a-2d-2: a latched Attack's stale B6B3 off the aimed square - 0x2D13D:71 EC9E = B6B3,
+   -- [U6 orig] the roll and the damage go to its owner 0x2D04C (an object too); the square stays the aim (range / facing).
+   -- [U6 orig] Before the self test: 0x2D865 compared B6B3 with the attacker, not the aimed square's actor
+   local latched_raw = nil
+   if from_player == true then
+      local lf, lraw = u6_latched_target()
+      if lf ~= nil then foe = lf; latched_raw = lraw end
+   end
 	if foe ~= nil and foe.actor_num == attacker.actor_num then
 		print("\n"..attacker.name.." is try to attack itself. Report me!\n")  -- this shouldn't happen
 		return
@@ -1681,7 +1689,9 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
       -- [U6 orig] (0x2DF2E, 0x2E7E2, 0x2EC2A, 0x2F2DE, 0x2F4E6); the player's is 0x2B8E1 of the target square (0x15747:17,
       -- [U6 orig] 0x2D865:48). nuvie's Event may pick another actor than that record's owner (it skips the player and
       -- [U6 orig] good party members): then the spend keeps its end-square guess rather than mixing two targets.
-      if from_player == true then
+      if from_player == true and latched_raw ~= nil then
+         ec9e_set, ec9e_raw = true, latched_raw   -- (W6-1b-6a-2d-2: the stale B6B3 as the first EC9E)
+      elseif from_player == true then
          local owner, first_compat, first_raw = u6_combat_obj_at(target_x, target_y, attacker, true)
          if first_compat == false and ((owner == nil and foe == nil)
             or (owner ~= nil and foe ~= nil and owner.luatype == "actor" and foe.luatype == "actor" and owner == foe)) then

@@ -1143,6 +1143,7 @@ bool Event::attack() {
   bool u6_ok = false;
   int u6_r = -1, u6_dark = 0;
   const bool latched_neg = latched && (u6_pick_x < 0 || u6_pick_y < 0);
+  bool u6_latched_off = false; // (W6-1b-6a-2d-2: the stale B6B3 is not the square's record)
   if (latched && game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active()) {
     // the stale words; equal to the record the ordinary pick of that square gives -> the ordinary square attack (2d-1),
     // otherwise (B6B3 off the hit square: 0x2D13D's EC9E = B6B3) a named stop for 2d-2, the square attack kept
@@ -1197,9 +1198,14 @@ bool Event::attack() {
       bool okn = false;
       int dn = 0;
       int rn = U6ObjListBridge::get()->spell_target(target.x, target.y, target.z, 0, okn, &dn);
-      if (okn && rn != u6_r && getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST stop: latched Attack's B6B3 %d off the hit square %d,%d (record %d there) (W6-1b-6a-2d-2, recorded)\n",
-                u6_r, (int) target.x, (int) target.y, rn);
+      if (okn && rn != u6_r) {
+        // [U6 orig] W6-1b-6a-2d-2: 0x2D13D:71 EC9E = the stale B6B3 - the hit / damage go to it, the square stays the aim
+        U6ObjListBridge::get()->latched_ec9e = u6_r;
+        u6_latched_off = true;
+        if (getenv("U6_OBJLIST_TRACE"))
+          fprintf(stderr, "U6OBJLIST latched Attack: EC9E = B6B3 %d off the hit square %d,%d (record %d there)\n",
+                  u6_r, (int) target.x, (int) target.y, rn);
+      }
     }
     // [U6 orig] plan 109i-42 §195: 0x2D865 (export 2D865_FUN_2aff_2875.c:26-45) - b6b3 < 0: b6df ? "nothing!\n" : 0x1D0DB(0x18C09 terrain tile) "%s.\n";
     // b6b3 == the controlled actor: "pass.\n" (no attack, next weapon); else 0x1D15C(b6b3) "%s.\n"
@@ -1233,7 +1239,9 @@ bool Event::attack() {
     }
     // the attack's own actor stays nuvie's choice (Lua actor_attack takes b6b3 itself, §147): another actor on a
     // party member's square; the controlled actor's own square gives b6b3 = itself (pass above)
-    if (actor && actor->is_in_party() && actor->get_alignment() == ACTOR_ALIGNMENT_GOOD) {
+    if (u6_latched_off) // [U6 orig] W6-1b-6a-2d-2: the foe is the stale record (an actor here; an object through the Lua)
+      actor = u6_r < 0x100 ? game->get_actor_manager()->get_actor((uint8) u6_r) : NULL;
+    else if (actor && actor->is_in_party() && actor->get_alignment() == ACTOR_ALIGNMENT_GOOD) {
       Actor *a = game->get_actor_manager()->get_actor(actor->get_x(), actor->get_y(), actor->get_z(), true, actor);
       if (a)
         actor = a;
@@ -1284,6 +1292,7 @@ bool Event::attack() {
   if (game->get_game_type() == NUVIE_GAME_U6)
     scroll->display_string("\n");
   player->attack(target, actor);
+  U6ObjListBridge::get()->latched_ec9e = -1; // (the first weapon's attack only)
 
   try_next_attack();
 
