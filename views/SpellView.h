@@ -67,6 +67,10 @@ protected:
  uint8 num_spells_per_page;
 
 public:
+ void u6_page_key(bool next, bool move); // [U6 orig] 0xA3 / 0xA4 (0x17299 / 0x17303) -> 0x17056
+ void u6_circle_key(bool next);          // [U6 orig] plan 109 §513 W6-1b-5a: 0xA2 / 0xA5 (0x1720B / 0x1724F) -> 0x21833
+ uint8 u6_page_ebb1() const { return u6_ebb1; }
+ uint8 u6_page_tgt(int k) const { return u6_tgt[k & 3]; }
  // plan 109i-42 §263 (test only): the count the list shows for a spell (signed, as 0x216F9's %d)
  sint16 u6_shown_count(uint8 n);
  SpellView(Configuration *cfg);
@@ -132,7 +136,6 @@ public:
  void u6_page_from_cursor(); // [U6 orig] 0x213E1's end: EBB1 from EBB3
  void u6_draw_page();        // [U6 orig] 0x21833: EBB6, EBAA, EBAD..EBB0
  uint8 u6_circle_start(uint8 circle);
- void u6_page_key(bool next, bool move); // [U6 orig] 0xA3 / 0xA4 (0x17299 / 0x17303) -> 0x17056
  void u6_dir_key(int dir);   // [U6 orig] 0x16016: 0 up, 4 down, 6 left, 2 right
  sint8 u6_find(uint8 q);
  void set_next_level();

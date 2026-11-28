@@ -269,6 +269,15 @@ void SpellView::u6_page_key(bool next, bool move)
 		set_cursor(u6_ebb6[0]);
 }
 
+/* [U6 orig] plan 109 §513 W6-1b-5a: 0xA2 0x1720B / 0xA5 0x1724F - EBB1 = the bitmap ds:EB9A's spells before circle EBAD
+ * (0xA2) / EBB0 (0xA5) (the loop's `cmp ax, si; jz` stops at that circle), then 0x21833. (A target FF: the original counts
+ * past EB9A's 8 words - W6-1b-5b; u6_circle_start stops at 8.) */
+void SpellView::u6_circle_key(bool next)
+{
+	u6_ebb1 = u6_circle_start(next ? u6_tgt[3] : u6_tgt[0]);
+	u6_draw_page();
+}
+
 // [U6 orig] 0x2178A: the cursor's place in all 8 cells of EBB6 (stale ones too), -1 none
 sint8 SpellView::u6_find(uint8 q)
 {

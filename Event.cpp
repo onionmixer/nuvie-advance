@@ -3844,6 +3844,13 @@ bool Event::u6_gui_alt_key(const SDL_Event *ev, GUI_Widget *locked) {
  * (alt_code: 149 / 150, the W6-1a raw codes, nuvie's codes). */
 void Event::u6_raw_char(uint16 c, const char *str) {
   const bool talk = game->get_converse() && game->get_converse()->running();
+  // [U6 orig] plan 109 §513 W6-1b-5a: the Cast icon's list reads 0x17099 (0x25A6A) - its page buttons act there; the other
+  // panel codes 0x17099 would handle there too are W6-1a-2's (not yet); the typed spell letters drop them all (0x16399)
+  if (mode == KEYINPUT_MODE && c >= 0xA2 && c <= 0xA5 && u6_cast_icon && callback_target == (CallBack *) magic && magic
+      && magic->u6_choosing_spell()) {
+    u6_raw_spell_page(c);
+    return;
+  }
   if (scroll->u6_line_input() || mode == KEYINPUT_MODE)
     return;
   if (u6_raw_panel(c))
@@ -3907,6 +3914,12 @@ bool Event::u6_raw_panel(uint16 c) {
     case 0xA8: // 0x171FB: Unready 0x1E988(B6B3)
       u6_raw_ready(c == 0xA7);
       break;
+    case 0xA2: // W6-1b-5a: the spell list's circle / page buttons (0x1720B / 0x17299 / 0x17303 / 0x1724F) while it shows
+    case 0xA3:
+    case 0xA4:
+    case 0xA5:
+      u6_raw_spell_page(c);
+      return true; // (0x1735E: no 033A of their own)
     case 0xA9: // 0x17109: the right-click command ds:2CC5 (W6-1b-6a-1)
       u6_raw_repeat();
       return true;
@@ -4012,6 +4025,22 @@ void Event::u6_raw_repeat() {
   }
   if (getenv("U6_SCROLL_TRACE"))
     fprintf(stderr, "U6RAWPANEL a9 command %d (W6-1b-6a-2)\n", (int) a); // (test only)
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-5a: 0xA2 / 0xA5 -> SpellView::u6_circle_key, 0xA3 / 0xA4 -> u6_page_key (no cursor move) -
+ * while the spell list shows (the Cast icon's list, Look's spell book); with no list: the stale EBxx drawn - W6-1b-5b */
+bool Event::u6_raw_spell_page(uint16 c) {
+  SpellView *sv = view_manager->get_spell_view();
+  if (!sv || view_manager->get_current_view() != (View *) sv) {
+    if (getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6RAWPANEL spell page %x with no list (W6-1b-5b)\n", (unsigned) c); // (test only)
+    return false;
+  }
+  if (c == 0xA2 || c == 0xA5)
+    sv->u6_circle_key(c == 0xA5);
+  else
+    sv->u6_page_key(c == 0xA4, false);
+  return true;
 }
 
 /* [U6 orig] 0x171AF: E709 < 0x100 (an actor root) -> 0x171B7 (04C0 = 0x91, 04B3 = 0, 033A); else E709 = its place word
