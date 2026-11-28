@@ -4238,6 +4238,33 @@ bool Event::u6_raw_ready(bool ready) {
  * read gets 2CC5 itself - W6-1b-6b: no effect yet (traced). */
 void Event::u6_raw_repeat() {
   CommandBar *cb = game->get_command_bar();
+  if (cb && mode == INPUT_MODE && !input.get_text
+      && (u6_drop_location_prompt() || (last_mode == PUSH_MODE && (push_obj || push_actor) && !u6_inv_asking_qty))) {
+    // [U6 orig] W6-1b-6b-2a: 0xA9 in a command's second read - it gets 2CC5 (0x17359): Drop's Location takes B6AF / B6B1
+    // whatever the code (30B6A.c 50), a map Move's To: not 0x80 -> "nowhere." (3151B.c 54), an inventory Move's target:
+    // not 0x8E -> "nobody." (146-150); then the latch left set unless 2CC5 is 0x82 / 0x89 / 0xAA
+    const sint8 pa = cb->get_selected_action();
+    const int c = pa < 0 ? 0xFF : 0x81 + pa;
+    if (u6_drop_location_prompt())
+      u6_drop_location_raw();
+    else if (!u6_inv_move)
+      u6_mdir_nowhere(false);
+    else {
+      const bool inv = input.select_from_inventory;
+      endAction(); // (INPUT -> PUSH_MODE)
+      if (inv)
+        u6_release_inv_focus();
+      u6_move_inv_target(NULL, NULL, NULL);
+    }
+    if (c != 0x82 && c != 0x89 && c != 0xAA)
+      u6_latch_pending = true;
+    return;
+  }
+  if (cb && mode == INPUT_MODE && u6_use_target_prompt()) { // (W6-1b-6b-2b: each Use helper's own read - not yet)
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: 0xA9 in a Use helper's read (W6-1b-6b-2b, recorded)\n");
+    return;
+  }
   if (cb && ((mode == INPUT_MODE && u6_first_prompt() && !u6_drop_location_prompt()) || mode == ATTACK_MODE)) {
     // [U6 orig] W6-1b-6b-1: 0xA9 inside a command's own target read (0x14251 for 0x83..0x88, 0x2DB5F / 0x2DB8F): the read
     // gets 2CC5 (0x17359), not 0x8E - the command's "what?" (0x142BB / 0x2DBA5); 0x17109 left ds:0578 = 1 unless 2CC5 is
@@ -8845,18 +8872,33 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
     return true;
   }
   if (u6_drop_location_prompt()) { // [U6 orig] §220h: the raw key reaches 0x30B6A: B6B1 -1 -> "\n" "\nNot possible\n"
-    endAction(); // INPUT -> DROP_MODE, as a selection does
-    // [U6 orig] plan 109 §513 W6-1b-6a-2c-2: 30B6A.c 50-58 read B6AF / B6B1 whatever the key - after the latch they are the
-    // stale words (only a Drop begun by the latch: nuvie's mouse grid / doll picks do not write them - recorded)
-    if (u6_drop_latched && u6_pick_x != -1 && u6_pick_y != -1) {
-      const MapCoord l((uint16) u6_pick_x, (uint16) u6_pick_y, player->get_actor()->get_z());
-      u6_drop_target(&l);
-    } else
-      u6_drop_target(NULL);
+    u6_drop_location_raw();
     return true;
   }
   cancelAction(); // the command's "what?\n" (§220p: the helper's own cancel: "nothing" / "nothing" / "Failed")
   return true;
+}
+
+void Event::u6_drop_location_raw() {
+  const bool inv = input.select_from_inventory;
+  endAction(); // INPUT -> DROP_MODE, as a selection does
+  if (inv)
+    u6_release_inv_focus();
+  // [U6 orig] plan 109 §513 W6-1b-6a-2c-2: 30B6A.c 50-58 read B6AF / B6B1 whatever the key - after the latch they are the
+  // stale words (only a Drop begun by the latch: nuvie's mouse grid / doll picks do not write them - recorded)
+  if (u6_drop_latched && u6_pick_x != -1 && u6_pick_y != -1) {
+    const MapCoord l((uint16) u6_pick_x, (uint16) u6_pick_y, player->get_actor()->get_z());
+    u6_drop_target(&l);
+  } else
+    u6_drop_target(NULL);
+}
+
+// (the inventory widget's GUI focus released after the read's end - endAction hides its cursor only)
+void Event::u6_release_inv_focus() {
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (iv && gui->get_focused_widget() == iv)
+    iv->release_focus();
+  input.select_from_inventory = false;
 }
 
 bool Event::u6_drop_location_prompt() {
