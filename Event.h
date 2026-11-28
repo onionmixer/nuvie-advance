@@ -438,6 +438,7 @@ friend class Magic; // FIXME
  bool u6_raw_ready(bool ready);                               // plan 109 §513 W6-1b-4a: 0x171F4 / 0x171FB
  void u6_raw_repeat();                                        // plan 109 §513 W6-1b-6a-1: 0x17109
  bool u6_raw_spell_page(uint16 c);                            // plan 109 §513 W6-1b-5a: 0xA2..0xA5
+ void u6_raw_direction_key();                                 // plan 109 §513 W6-1c-2: B6D9's direction key, queued first
  bool u6_look_raw(uint16 c);                                  // plan 109 §513 W6-1b-1b-i: a code inside the Look wait
  void u6_look_refresh();                                      // its 0x13A67
  int u6_alt_len() const { return alt_code_len; }               // (test only)

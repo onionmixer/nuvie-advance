@@ -5341,6 +5341,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,g->get_event()->u6_alt_len()); lua_pushinteger(L,before); return 2; } // -> the digits pending after, before
     else if(!strcmp(op,"u6-logical")) { ViewManager *vm=g->get_view_manager(); View *lv=vm->u6_logical_view(); // plan 109 §513 W6-1b-1b-i (test only): 04C0's view (0 inventory, 1 party, 2 stats, 3 other), 033A
         lua_pushinteger(L,lv==(View *)vm->get_inventory_view() ? 0 : lv==(View *)vm->get_party_view() ? 1 : lv==(View *)vm->get_actor_view() ? 2 : 3); lua_pushinteger(L,vm->u6_033a_pending()); lua_pushinteger(L,lv ? (int)lv->get_party_member_num() : -1); return 3; }
+    else if(!strcmp(op,"event-update")) { bool ok=g->get_event()->update(); lua_pushboolean(L,ok); return 1; } // plan 109 §513 W6-1c-2 (test only): one Event::update (the queued events)
+    else if(!strcmp(op,"inv-cursor-pos")) { int ar,x,y; g->get_view_manager()->get_inventory_view()->u6_cursor_cell(ar,x,y); lua_pushinteger(L,ar); lua_pushinteger(L,x); lua_pushinteger(L,y); return 3; } // (W6-1c-2, test only)
     else if(!strcmp(op,"spell-page")) { SpellView *sv=g->get_view_manager()->get_spell_view(); if(!sv) return 0; // plan 109 §513 W6-1b-5a (test only): EBB1, EBAD..EBB0, the list shown
         lua_pushinteger(L,sv->u6_page_ebb1()); for(int k=0;k<4;k++) lua_pushinteger(L,sv->u6_page_tgt(k)); lua_pushboolean(L,g->get_view_manager()->get_current_view()==(View *)sv); return 6; }
     else if(!strcmp(op,"inv-root")) { lua_pushinteger(L,g->get_event()->u6_inv_root); return 1; } // plan 109 §513 W6-1b-2a' (test only): ds:E709 as noted

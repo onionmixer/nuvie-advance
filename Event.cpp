@@ -375,7 +375,9 @@ bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
 
   SDL_Keymod mods = SDL_GetModState();
   // alt-code input
-  if (mods & KMOD_ALT) {
+  // [U6 orig] plan 109 §513 W6-1c-2: in classic U6 the key's own modifiers too - a direction key put in for a raw 0x80
+  // (KMOD_NONE, the keypad for the diagonals) while Alt is still held is no Alt digit
+  if ((mods & KMOD_ALT) && (!game_type_u6() || (event->key.keysym.mod & KMOD_ALT))) {
     // [U6 orig] plan 109 §513 C3-1b: DOS Alt + three digits is a BIOS character - 0x16399 returns it raw in any of its
     // states (16399.c 27-29), so the digits also count with the panel cursor / a pending target (only 149 / 150 act there)
     if (mode == MOVE_MODE || (game_type_u6() && !game->is_new_style() && (mode == EQUIP_MODE || mode == INPUT_MODE
@@ -3846,6 +3848,11 @@ void Event::u6_raw_char(uint16 c, const char *str) {
   const bool talk = game->get_converse() && game->get_converse()->running();
   // [U6 orig] plan 109 §513 W6-1b-5a: the Cast icon's list reads 0x17099 (0x25A6A) - its page buttons act there; the other
   // panel codes 0x17099 would handle there too are W6-1a-2's (not yet); the typed spell letters drop them all (0x16399)
+  // [U6 orig] W6-1c-2: 0x80 in the spell letters / the Cast list is the direction key of B6D9 there (0x16399 / 0x19D6)
+  if (mode == KEYINPUT_MODE && c == 0x80 && !scroll->u6_line_input()) {
+    u6_raw_direction_key();
+    return;
+  }
   if (mode == KEYINPUT_MODE && c >= 0xA2 && c <= 0xA5 && u6_cast_icon && callback_target == (CallBack *) magic && magic
       && magic->u6_choosing_spell()) {
     u6_raw_spell_page(c);
@@ -4025,6 +4032,41 @@ void Event::u6_raw_repeat() {
   }
   if (getenv("U6_SCROLL_TRACE"))
     fprintf(stderr, "U6RAWPANEL a9 command %d (W6-1b-6a-2)\n", (int) a); // (test only)
+}
+
+/* [U6 orig] plan 109 §513 W6-1c-2: 0x16399 turns every direction key into 0x80 with ds:B6D9 set (the table 0x164A4) - a
+ * raw 0x80 is that key for B6D9's direction. Where a focus / a prompt / the spell input takes the key itself, the key of
+ * that direction (the arrows; the keypad 9 / 3 / 1 / 7 for the diagonals, nuvie's walk bindings) is put at the front of the
+ * SDL queue (the events already queued after it stay after it, as the BIOS buffer keeps the order). The page break, the
+ * any-key waits, Y / N and the Look wait keep their raw-code handling (u6_raw_char / PortraitView). */
+void Event::u6_raw_direction_key() {
+  static const SDL_Keycode keys[8] = { SDLK_UP, SDLK_KP_9, SDLK_RIGHT, SDLK_KP_3, SDLK_DOWN, SDLK_KP_1, SDLK_LEFT, SDLK_KP_7 };
+  static const SDL_Scancode scans[8] = { SDL_SCANCODE_UP, SDL_SCANCODE_KP_9, SDL_SCANCODE_RIGHT, SDL_SCANCODE_KP_3,
+                                         SDL_SCANCODE_DOWN, SDL_SCANCODE_KP_1, SDL_SCANCODE_LEFT, SDL_SCANCODE_KP_7 };
+  if (u6_b6d9 < 0 || u6_b6d9 > 7)
+    return;
+  // the whole queue taken out (in chunks), ours first, then the held ones back in their order
+  std::vector<SDL_Event> held;
+  SDL_PumpEvents();
+  for (;;) {
+    SDL_Event chunk[64];
+    const int n = SDL_PeepEvents(chunk, 64, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT);
+    if (n <= 0)
+      break;
+    held.insert(held.end(), chunk, chunk + n);
+  }
+  SDL_Event ev;
+  memset(&ev, 0, sizeof(ev));
+  ev.type = SDL_KEYDOWN; ev.key.state = SDL_PRESSED; ev.key.keysym.mod = KMOD_NONE;
+  ev.key.keysym.sym = keys[u6_b6d9]; ev.key.keysym.scancode = scans[u6_b6d9];
+  int lost = SDL_PushEvent(&ev) == 1 ? 0 : 1;
+  ev.type = SDL_KEYUP; ev.key.state = SDL_RELEASED;
+  lost += SDL_PushEvent(&ev) == 1 ? 0 : 1;
+  for (size_t i = 0; i < held.size(); i++)
+    lost += SDL_PushEvent(&held[i]) == 1 ? 0 : 1;
+  if (lost && getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST raw direction key: %d events not queued back\n", lost);
+  // (the key is nuvie's default binding of that walk direction - a rebound key map would route it elsewhere: recorded)
 }
 
 /* [U6 orig] plan 109 §513 W6-1b-5a: 0xA2 / 0xA5 -> SpellView::u6_circle_key, 0xA3 / 0xA4 -> u6_page_key (no cursor move) -
@@ -4216,8 +4258,8 @@ void Event::u6_raw_code(uint16 c) {
   if (c == 0x80) {
     if (mode == MOVE_MODE && !cursor_mode && u6_b6d9 >= 0 && u6_b6d9 < 8)
       move(u6_dir_step_x[u6_b6d9], u6_dir_step_y[u6_b6d9]);
-    else if (getenv("U6_SCROLL_TRACE"))
-      fprintf(stderr, "U6RAWPANEL walk mode %d (W6-1c-2)\n", (int) mode); // (test only)
+    else if (mode == EQUIP_MODE || mode == INPUT_MODE || mode == ATTACK_MODE)
+      u6_raw_direction_key(); // W6-1c-2: a focus / a target prompt moves its cursor inside 0x16399, as the direction key
     return;
   }
   if (scroll->is_input_open() || mode == KEYINPUT_MODE)
