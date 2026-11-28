@@ -5019,6 +5019,11 @@ static int nscript_u6_selftest_effects(lua_State *L)
         for(int r=0;r<12;r++) { for(int c=0;c<18;c++) { snprintf(t,sizeof(t),"%02x",vm->u6_ptext.ch[r][c]); out+=t; } out+="\n"; }
         lua_pushstring(L,out.c_str()); return 1;
     }
+    else if(!strcmp(op,"u6-cache-set")) { // plan 109 §513 W1 (test only): E6F6 / E6F4 / E6F7 (the displayed weights read them)
+        g->get_view_manager()->u6_cache_set((uint8)luaL_checkinteger(L,2),(uint16)luaL_checkinteger(L,3),(uint16)luaL_checkinteger(L,4)); return 0; }
+    else if(!strcmp(op,"u6-weights")) { // plan 109 §513 W1 (test only): the E: / I: strings as the panel computes them
+        char e[16]="",i[16]=""; Actor *a=g->get_view_manager()->get_inventory_view()->get_inventory_widget()->get_actor();
+        g->get_view_manager()->u6_weight_strings(a,e,i,sizeof(e),true); lua_pushstring(L,e); lua_pushstring(L,i); return 2; }
     else if(!strcmp(op,"u6-window")) { lua_pushinteger(L,g->get_view_manager()->u6_window); return 1; } // plan 109 §513 C3-1b (test only): ds:04DF
     else if(!strcmp(op,"panel-pixels")) // plan 109 §513 C3-2 (test only): the current view repainted (Display(true)), then the panel's
     {                                     // raw pixels x 176..319, y 8..95 (R), the palette (P), tiles 0x19B and the inventory icon's (T), the icon tile (I)

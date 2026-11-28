@@ -57,6 +57,7 @@
 #include "MDSkyStripWidget.h"
 #include "DollWidget.h"
 #include "FontManager.h"
+#include "GamePalette.h"
 #include "Font.h"
 #include "U6ObjListBridge.h"
 #include "ActorManager.h"
@@ -1204,6 +1205,8 @@ void ViewManager::U6PanelText::put(int c)
        col = 0;
        if(row < h - 1) row++;
       }
+    if(c != 0x20)
+      word057c = true; // (1753A.c 144-146: after the whole chain - a flush / LF / wrap too)
     return;
    }
  if(!(c == 0x20 && !word057c) && len057a < 39)
@@ -1341,6 +1344,44 @@ void ViewManager::u6_ptext_hp(Actor *a)
  u6_window = 0xB6D0;
 }
 
+/* [U6 orig] plan 109 §513 W1: the weight line through 0xB6BE's engine - 0x1E2B5 "E:" (ds:08BE) at (9, 0), "I:" (ds:08C1) at
+ * (9, 9) (1E2B5.c 22-25); 0x1DF45 six spaces (ds:08AF) at (9, 2), the number "%d%/%ds" (ds:08B6) at (9, 2), six spaces and
+ * the second number at (9, 0xB), then the window's flush (1DF45.c 82-94). Opaque cells: a long E: number runs over "I:",
+ * an I: number of 7 or more wraps whole to row 10, column 0. */
+void ViewManager::u6_weight_cells(Actor *a, bool labels, U6PanelText &t)
+{
+ t = U6PanelText();
+ char e[16], i[16];
+ if(!a || !u6_weight_strings(a, e, i, sizeof(e), true))
+   return;
+ if(labels)
+   {
+    t.cursor(9, 0); t.put('E'); t.put(':');
+    t.cursor(9, 9); t.put('I'); t.put(':');
+   }
+ t.cursor(9, 2); for(int k = 0; k < 6; k++) t.put(' ');
+ t.cursor(9, 2); for(const char *p = e + 2; *p; p++) t.put((uint8)*p);
+ t.cursor(9, 0xB); for(int k = 0; k < 6; k++) t.put(' ');
+ t.cursor(9, 0xB); for(const char *p = i + 2; *p; p++) t.put((uint8)*p);
+ t.put(-1);
+}
+
+void ViewManager::u6_draw_cells(const U6PanelText &t, int row0, int row1, uint8 bg)
+{
+ Screen *s = Game::get_game()->get_screen();
+ if(!s || !font || !inventory_view)
+   return;
+ const SDL_Rect a = inventory_view->GetRect();
+ for(int r = row0; r <= row1 && r < 12; r++)
+   for(int c = 0; c < 18; c++)
+     if(t.ch[r][c])
+       {
+        uint16 x = a.x + c * 8, y = a.y + r * 8;
+        s->fill(bg, x, y, 8, 8);
+        font->drawChar(s, t.ch[r][c], x, y, 0x48);
+       }
+}
+
 void ViewManager::u6_ptext_seed_stats()
 {
  // [U6 orig] 0x1D4DA (1D4DA.c 51-54): "%d%/%d" of the level and the experience at (0xB, 10) - nuvie's ActorView prints the
@@ -1407,7 +1448,7 @@ void ViewManager::u6_ptext_draw()
      if(u6_ptext.ch[r][c])
        {
         uint16 x = a.x + c * 8, y = a.y + r * 8;
-        s->fill(0x31, x, y, 8, 8);
+        s->fill(Game::get_game()->get_palette()->get_bg_color(), x, y, 8, 8); // (0x31; 0x0F dithered)
         Font *use = (u6_ptext.garg[r][c] && g) ? g : f;
         use->drawChar(s, u6_ptext.ch[r][c], x, y, 0x48);
         drawn = true;
@@ -1416,7 +1457,7 @@ void ViewManager::u6_ptext_draw()
    {
     if(u6_ptext_wait >= MSGSCROLL_CURSOR_DELAY) { u6_ptext_phase = (u6_ptext_phase + 1) & 3; u6_ptext_wait = 0; } else u6_ptext_wait++;
     uint16 x = a.x + u6_ptext.col * 8, y = a.y + u6_ptext.row * 8;
-    s->fill(0x31, x, y, 8, 8);
+    s->fill(Game::get_game()->get_palette()->get_bg_color(), x, y, 8, 8);
     f->drawChar(s, (uint8)(5 + (u6_ptext_phase & 3)), x, y, 0x48);
     drawn = true;
    }

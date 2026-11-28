@@ -213,7 +213,14 @@ void InventoryView::Display(bool full_redraw)
 
  DisplayChildren(full_redraw);
  if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
-   Game::get_game()->get_view_manager()->u6_ptext_draw(); // plan 109 §513 C3-1b: the text 0xB6BE kept on the panel
+   {
+    // plan 109 §513 W1: the weight line as 0xB6BE's cells, after the command icons (0x1E2B5 draws them first, 1E2B5.c 28)
+    ViewManager *vm = Game::get_game()->get_view_manager();
+    ViewManager::U6PanelText w;
+    vm->u6_weight_cells(inventory_widget ? inventory_widget->get_actor() : NULL, true, w);
+    vm->u6_draw_cells(w, 9, 10, bg_color);
+    vm->u6_ptext_draw(); // plan 109 §513 C3-1b: the text 0xB6BE kept on the panel
+   }
 
  if(full_redraw || update_display)
    {
@@ -315,15 +322,12 @@ void InventoryView::u6_draw_1df45_parts()
  screen->fill(bg_color, area.x + (0xF8 - 0xB0), area.y + (0x10 - 0x08), 0x137 - 0xF8 + 1, 0x4F - 0x10 + 1); // (the panel's origin 0xB0, 8)
  doll_widget->u6_draw_slots();
  inventory_widget->u6_draw_1df45_parts(bg_color);
- Actor *actor = inventory_widget->get_actor();
- char e[16], i[16];
- if(actor && Game::get_game()->get_view_manager()->u6_weight_strings(actor, e, i, sizeof(e), true))
-   {
-    screen->fill(bg_color, area.x + 2 * 8, area.y + 9 * 8, 6 * 8, 8);
-    screen->fill(bg_color, area.x + 0xB * 8, area.y + 9 * 8, 6 * 8, 8);
-    font->drawString(screen, e + 2, area.x + 2 * 8, area.y + 9 * 8);
-    font->drawString(screen, i + 2, area.x + 0xB * 8, area.y + 9 * 8);
-   }
+ {
+  // plan 109 §513 W1: 0x1DF45 prints only the numbers (the six spaces first) - through 0xB6BE's cells
+  ViewManager::U6PanelText w;
+  Game::get_game()->get_view_manager()->u6_weight_cells(inventory_widget->get_actor(), false, w);
+  Game::get_game()->get_view_manager()->u6_draw_cells(w, 9, 10, bg_color);
+ }
  screen->update(area.x, area.y, area.w, area.h);
 }
 
@@ -346,6 +350,8 @@ void InventoryView::display_inventory_weights()
  ViewManager *vm = Game::get_game()->get_view_manager();
  char u6_i[16];
  bool u6 = vm->u6_weight_strings(actor, string, u6_i, sizeof(string), true); // [U6 orig] 0x1E1FA / 0x1E245
+ if(u6 && !Game::get_game()->is_new_style())
+   return; // (plan 109 §513 W1: classic U6 draws them as 0xB6BE's cells after the children - Display)
  inv_weight = equip_weight = 0;
  if(!u6)
    {
