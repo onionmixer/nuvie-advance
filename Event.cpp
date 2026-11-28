@@ -3482,10 +3482,23 @@ bool Event::u6_drop_select(Obj *obj) {
     if (member)
       owner = member;
   }
+  // [U6 orig] plan 109 §513 W6-1b-6a-2c-2: begun by the latch, the actor is always roster[04B3] (30B6A.c 37) - the inventory
+  // view's member whatever the panel shows
+  u6_drop_latched = u6_drop_latch_next;
+  u6_drop_latch_next = false;
+  if (u6_drop_latched && u6_iv) {
+    Actor *member = player->get_party()->get_actor(u6_iv->get_party_member_num());
+    if (member)
+      owner = member;
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST drop: latched, owner %d holder %d\n", owner->get_actor_num(), holder->get_actor_num());
+  }
   drop_obj = obj;
   u6_drop_active = true;
   u6_drop_asking = false;
   u6_drop_src_hidden = u6_prompt_was_hidden; // [U6 orig] §220h: the pick's endAction just ran (select_obj -> endAction -> doAction)
+  if (u6_drop_latched) // [U6 orig] W6-1b-6a-2c-2: the latched read leaves 0492 as it was - no focus: the Location read has none
+    u6_drop_src_hidden = !u6_latch_focused;
   u6_drop_l.src = obj;
   u6_drop_l.owner = owner;
   u6_drop_l.holder = holder;
@@ -4149,6 +4162,7 @@ void Event::u6_raw_repeat() {
     return;
   }
   const sint8 a = cb->get_selected_action();
+  u6_latch_focused = mode == EQUIP_MODE; // (0492 = 2 when the latch is pressed: W6-1b-6a-2c-2)
   if (a < 0) {
     u6_raw_code(0xFF); // (2CC5 = 0xFF: in no table - "what?", the focus cleared)
     return;
@@ -4173,9 +4187,9 @@ void Event::u6_raw_repeat() {
     }
     return;
   }
-  if (a == 2 || a == 3 || a == 4) { // [U6 orig] W6-1b-6a-2a / 2b / 2c-1: Talk / Look / Get - the loop's read (0x14251) takes the latch's 0x8E
-    cb->try_selected_action(); // ("Talk-" / "Look-" / "Get-", the target prompt)
-    if (mode == INPUT_MODE && (last_mode == TALK_MODE || last_mode == LOOK_MODE || last_mode == GET_MODE))
+  if (a == 2 || a == 3 || a == 4 || a == 5) { // [U6 orig] W6-1b-6a-2a / 2b / 2c-1 / 2c-2: Talk / Look / Get / Drop - the loop's read (0x14251) takes the latch's 0x8E
+    cb->try_selected_action(); // ("Talk-" / "Look-" / "Get-" / "Drop-", the target prompt)
+    if (mode == INPUT_MODE && (last_mode == TALK_MODE || last_mode == LOOK_MODE || last_mode == GET_MODE || last_mode == DROP_MODE))
       u6_latch_complete();
     return;
   }
@@ -4208,6 +4222,54 @@ void Event::u6_latch_complete() {
     }
     endAction(); // (mode = prev_mode)
     doAction();
+    return;
+  }
+  if (last_mode == DROP_MODE) {
+    // [U6 orig] W6-1b-6a-2c-2: 0x30B6A with B6B3 as it is (24-28): FFFF, A0AB & 0x18 = 0 or E709 -> "nothing", the end; a
+    // contained record goes on as a picked one (the 0x1E8B6 guard as select_view_obj, then drop_select -> u6_drop_select);
+    // B6AF / B6B1 are not written (no 0x15747 on this path) - the Location read's raw key uses them
+    const sint16 b = (sint16) u6_pick_rec;
+    U6ObjListBridge *ob = U6ObjListBridge::get();
+    const bool live = ob->active() && b >= 0 && b < U6ObjList::N;
+    Obj *o = (live && b >= 0x100) ? ob->record_obj(b) : NULL;
+    if (b < 0 || !live || (ob->model().flags[b] & 0x18) == 0 || b == u6_inv_root) {
+      scroll->display_string("nothing\n");
+      endAction(); // (INPUT -> DROP_MODE)
+      endAction(true);
+      return;
+    }
+    InventoryView *div = view_manager->get_inventory_view();
+    const bool dshown = div && view_manager->get_current_view() == (View *) div;
+    Actor *dh = o ? o->get_actor_holding_obj() : NULL;
+    if (!o || !o->is_in_inventory() || !dh
+        || (!dh->is_in_party() && !(dshown && div->u6_e70d_shown() && view_manager->u6_e70d_actor() == dh))) { // (as u6_drop_select)
+      // (a record in a map container, an actor record or one held outside the party: the original goes on - nuvie's drop
+      // takes only the party's inventory)
+      if (getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST stop: latched Drop of record %d outside the party's inventory (W6-1b-6a-2c-2, recorded)\n", (int) b);
+      scroll->display_string("nothing\n");
+      endAction();
+      endAction(true);
+      return;
+    }
+    if (usecode->cannot_unready(o)) { // (as select_view_obj: the name, the guard's text, 0x1E272(E709))
+      endAction(); // (mode = DROP_MODE)
+      scroll->display_string(obj_manager->look_obj(o, false));
+      scroll->display_string("\n");
+      usecode->ready_obj(o, o->get_actor_holding_obj());
+      view_manager->u6_cache_count_shown();
+      endAction(true);
+      set_mode(MOVE_MODE);
+      return;
+    }
+    input.type = EVENTINPUT_OBJECT;
+    input.obj = o;
+    input.actor = NULL;
+    input.use_square_valid = false;
+    u6_drop_latch_next = true;
+    endAction(); // (mode = DROP_MODE)
+    doAction();
+    u6_drop_latch_next = false;
     return;
   }
   if (last_mode == GET_MODE) {
@@ -8312,7 +8374,13 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
   u6_prompt_no_cursor = false;
   if (u6_drop_location_prompt()) { // [U6 orig] §220h: the raw key reaches 0x30B6A: B6B1 -1 -> "\n" "\nNot possible\n"
     endAction(); // INPUT -> DROP_MODE, as a selection does
-    u6_drop_target(NULL);
+    // [U6 orig] plan 109 §513 W6-1b-6a-2c-2: 30B6A.c 50-58 read B6AF / B6B1 whatever the key - after the latch they are the
+    // stale words (only a Drop begun by the latch: nuvie's mouse grid / doll picks do not write them - recorded)
+    if (u6_drop_latched && u6_pick_x != -1 && u6_pick_y != -1) {
+      const MapCoord l((uint16) u6_pick_x, (uint16) u6_pick_y, player->get_actor()->get_z());
+      u6_drop_target(&l);
+    } else
+      u6_drop_target(NULL);
     return true;
   }
   cancelAction(); // the command's "what?\n" (§220p: the helper's own cancel: "nothing" / "nothing" / "Failed")
