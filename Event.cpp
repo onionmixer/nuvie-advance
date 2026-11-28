@@ -3794,6 +3794,134 @@ bool Event::actor_exists(Actor *a) {
 /* [U6 orig] plan 109 §513 C3-1b: 0x1E45A (down) / 0x1E48E (up) - the window 0xB6BE first; down while 07CE + 4 < E6F6,
  * up while 07CE > 3: 07CE += / -= 4, 0x1DF45 (the inventory; over the stats panel; not on the party list), then 0xB6D0;
  * refused, 0xB6BE stays the current window (1E45A.c / 1E48E.c) */
+/* [U6 orig] plan 109 §513 W6-1b-1a: the BIOS keeps Alt + keypad digits as one character until Alt goes up (39C2C
+ * returns it); nuvie decodes them in GUI::HandleEvent - the KEYDOWN Alt + digit consumed, Alt's KEYUP clears and goes on.
+ * Classic U6 only; not while a nuvie modal / the Look wait (PortraitView's lock: its own decoder, W2 / W6-1a) holds the
+ * input - MsgScroll's lock while it reads is a game read. */
+bool Event::u6_gui_alt_key(const SDL_Event *ev, GUI_Widget *locked) {
+  if (!game_type_u6())
+    return false;
+  if (ev->type == SDL_KEYUP) {
+    if (ev->key.keysym.sym == SDLK_LALT || ev->key.keysym.sym == SDLK_RALT)
+      clear_alt_code();
+    return false;
+  }
+  if (ev->type != SDL_KEYDOWN)
+    return false;
+  // a page break waits on 0x17099 too (MsgScroll locks itself for it, set_page_break)
+  const bool scroll_reads = locked == (GUI_Widget *) scroll && (scroll->is_input_open() || scroll->get_page_break());
+  if (locked && !scroll_reads)
+    return false;
+  const SDL_Keycode k = ev->key.keysym.sym;
+  // [U6 orig] Alt alone is no BIOS key (39C2C): it does not end a page break
+  if ((k == SDLK_LALT || k == SDLK_RALT) && scroll_reads && scroll->get_page_break())
+    return true;
+  if (!(ev->key.keysym.mod & KMOD_ALT))
+    return false;
+  char d = 0;
+  if (k >= SDLK_0 && k <= SDLK_9) d = (char)('0' + (k - SDLK_0));
+  else if (k >= SDLK_KP_1 && k <= SDLK_KP_9) d = (char)('1' + (k - SDLK_KP_1));
+  else if (k == SDLK_KP_0) d = '0';
+  if (!d)
+    return false;
+  if (alt_code_len < 3) alt_code_str[alt_code_len++] = d;
+  alt_code_str[alt_code_len] = '\0';
+  if (alt_code_len == 3) {
+    char str[4]; memcpy(str, alt_code_str, 4);
+    clear_alt_code();
+    u6_raw_char((uint16)strtol(str, NULL, 10), str);
+  }
+  return true;
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-1a: the character by its reader. The line editor 0x1737A takes 0x20..0x7E only; the
+ * spell letters / the key redirections (KEYINPUT) take none (W6-1a-2: the Cast icon's list); a 0x17099 read handles its
+ * own codes in place and reads on (0x1736F), ends an any-key wait, and finds no high code in a list of allowed keys (Y / N,
+ * ASKC, INPUTNUM: it reads on); a talk's page break (0xCB WAIT) ends; nothing else in a talk; otherwise as before
+ * (alt_code: 149 / 150, the W6-1a raw codes, nuvie's codes). */
+void Event::u6_raw_char(uint16 c, const char *str) {
+  const bool talk = game->get_converse() && game->get_converse()->running();
+  if (scroll->u6_line_input() || mode == KEYINPUT_MODE)
+    return;
+  if (u6_raw_panel(c))
+    return;
+  if (scroll->is_input_open()) {
+    if (scroll->u6_any_key_wait())
+      scroll->set_input_mode(false);
+    return;
+  }
+  if (scroll->get_page_break()) {
+    scroll->u6_end_page_break();
+    return;
+  }
+  if (talk)
+    return;
+  alt_code(str);
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-1a: 0x17099's codes 0x90..0xA9 (table cs:0x170D5) are handled inside the read, then
+ * 0x13A67 (u6_panel_refresh) and the read goes on. Done: 149 / 150, 0x91, 0x93 / 0x94, 0x99 / 0x9A, 0xA6; the others
+ * (0x90 0x92 0x9F 0xA0 0xA2..0xA5 0xA7..0xA9: W6-1b-2..6) are taken with no effect yet. With the portrait panel shown
+ * (04C0 0x9E: a talk / a Look) a 033A writer makes 0x13A67 run 0x2F969 again - W6-1b-1b; no effect yet. */
+bool Event::u6_raw_panel(uint16 c) {
+  if (c < 0x90 || c > 0xA9 || c == 0x97 || c == 0x98 || (c >= 0x9B && c <= 0x9E) || c == 0xA1)
+    return false;
+  const bool portrait = view_manager->get_current_view() == (View *) view_manager->get_portrait_view();
+  switch (c) {
+    case 0x95:
+    case 0x96:
+      u6_raw_page(c == 0x96);
+      return true;
+    case 0x91:
+      if (portrait) return true; // (W6-1b-1b)
+      u6_raw_party_view();
+      break;
+    case 0x93:
+    case 0x94:
+      if (portrait) return true; // (W6-1b-1b)
+      view_manager->get_party_view()->u6_raw_scroll(c == 0x93 ? -1 : 1); // 0x1718D / 0x17193: byte 07CC -/+ 1
+      view_manager->u6_set_033a();
+      break;
+    case 0x99:
+    case 0x9A:
+      if (portrait) return true; // (W6-1b-1b)
+      u6_raw_member(c == 0x99 ? 1 : -1);
+      break;
+    case 0xA6: // 0x1735E: nothing, 033A not set
+      break;
+    default:
+      return true;
+  }
+  view_manager->u6_panel_refresh(); // 0x1735E -> 0x13A67
+  return true;
+}
+
+/* [U6 orig] 0x17134: 0492 = 0 (the focus cleared - an idle one ends, a pending prompt keeps its command with no cursor),
+ * then 0x171B7: 04C0 = 0x91, 04B3 = 0, 033A = 1 */
+void Event::u6_raw_party_view() {
+  if (mode == EQUIP_MODE)
+    u6_focus_clear();
+  else if (mode == INPUT_MODE || mode == ATTACK_MODE)
+    u6_prompt_hide_cursor();
+  view_manager->set_current_view((View *) view_manager->get_party_view()); // (not set_party_mode: no cursor moves)
+  view_manager->get_party_view()->set_party_member(0);
+  view_manager->u6_set_033a();
+}
+
+/* [U6 orig] 0x17178: 04B3 < 8E50 - 1 -> + 1; 0x1715C: 04B3 > 0 -> - 1; then 033A = 1, B6B3 = 0xFFFF (0x1716A-0x1716F);
+ * the panel kept (04B3 is the current view's member here); out of bounds nothing */
+void Event::u6_raw_member(int d) {
+  View *v = view_manager->get_current_view();
+  if (!v)
+    return;
+  const int m = v->get_party_member_num(), size = game->get_party()->get_party_size();
+  if (d > 0 ? m >= size - 1 : m <= 0)
+    return;
+  u6_pick_rec = -1;
+  view_manager->u6_set_033a();
+  v->set_party_member((uint8)(m + d));
+}
+
 /* [U6 orig] plan 109 §513 W6-1a: a raw code 0x80..0xFF from 0x16399 (the BIOS character).
  * - a line input (0x1737A takes 0x20..0x7E) or a Y / N loop (0x17099 until Y / N) drops it;
  * - a target prompt reads it once (Attack 0x2DB5F, Get / Drop / Move / Talk / Look / Use 0x14251): 0x8E selects at the

@@ -326,6 +326,13 @@ GUI:: HandleEvent(SDL_Event *event)
 		event->key.keysym.mod = KMOD_NONE;
 	}
 #endif
+	  // [U6 orig] plan 109 §513 W6-1b-1a: DOS Alt + keypad digits make one BIOS character (39C2C) whichever reader is
+	  // waiting - decoded here, before the widgets (the conversation loop reaches only the GUI), unless a nuvie modal or
+	  // the Look panel's wait (its own decoder) holds the input
+	  Game *u6g = Game::get_game();
+	  if(u6g && u6g->get_event() && u6g->get_event()->u6_gui_alt_key(event, locked_widget))
+		  status = GUI_YUM;
+	  else
 	  switch (event->type) {
  		/* SDL_QUIT events quit the GUI */
     // case SDL_QUIT:
@@ -376,7 +383,7 @@ GUI:: HandleEvent(SDL_Event *event)
 		 default:
 			 status = GUI_PASS;
 			 break;
-    }
+    } // (W6-1b-1a: the switch above is the else of the Alt decoder)
 	 }
 
 	HandleStatus(status);

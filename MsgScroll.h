@@ -119,6 +119,12 @@ protected:
  bool input_escaped; // the last text input was ended with ESCAPE (U6 inventory Move: 0x1737A sets ds:04AD)
  bool input_keyboard_only; // this text input ignores mouse buttons (set_input_keyboard_only, reset by set_input_mode)
  uint16 input_max_length; // opt-in ASCII editor limit; 0 preserves unrestricted input
+ // [U6 orig] plan 109 §513 W6-1b-0: the original reader of this input - the line editor 0x1737A (free text: quantity,
+ // mantra, wish, latitude / longitude, Gate Travel, 0xD6, talk ASK / INPUTSTR / INPUT) or a 0x17099 key read (a list of
+ // allowed keys: Y / N, ASKC, INPUTNUM, Rest; any-key waits) - set_input_mode: allowed == NULL; u6_set_key_wait() for the
+ // free-text waits that are key reads (the Codex's 0x35738)
+ bool u6_line_reader = false;
+ bool u6_key_wait = false;
 
  uint16 cursor_wait;
 
@@ -263,6 +269,10 @@ private:
  bool is_input_open() { return input_mode; } // (the self-test answer hook, plan 110c-4)
  void set_input_keyboard_only() { input_keyboard_only = true; }
  void set_input_max_length(uint16 n) { input_max_length = n; }
+ bool u6_line_input() const { return input_mode && u6_line_reader; }   // plan 109 §513 W6-1b-0: 0x1737A reads
+ void u6_end_page_break() { process_page_break(); }                    // plan 109 §513 W6-1b-1a: any key ends it
+ void u6_set_key_wait() { u6_line_reader = false; u6_key_wait = true; } // (after set_input_mode)
+ bool u6_any_key_wait() const { return input_mode && (u6_key_wait || (permit_input && !strcmp(permit_input, "\n"))); }
  std::string get_input();
  const char *peek_at_input();
  void request_input(CallBack *caller, void *user_data);

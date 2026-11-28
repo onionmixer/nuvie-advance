@@ -426,6 +426,12 @@ friend class Magic; // FIXME
  void u6_raw_page(bool down); // plan 109 §513 C3-1b: the raw codes 0x95 / 0x96
  int u6_alt_digit(SDL_Keycode k); // plan 109 §513 W2: an Alt digit during the Look wait - -1 none, 0 collected, else the code
  void u6_raw_code(uint16 c);       // plan 109 §513 W6-1a: a raw code 128..255 (a BIOS character)
+ bool u6_gui_alt_key(const SDL_Event *ev, GUI_Widget *locked); // plan 109 §513 W6-1b-1a: the GUI's Alt-digit decoder
+ void u6_raw_char(uint16 c, const char *str);                 // its character, by the waiting reader
+ bool u6_raw_panel(uint16 c);                                 // 0x17099's own codes (true: handled in the read)
+ void u6_raw_party_view();                                    // 0x17134 -> 0x171B7
+ void u6_raw_member(int d);                                   // 0x17178 / 0x1715C
+ int u6_alt_len() const { return alt_code_len; }               // (test only)
  void alt_code_input(const char *in);
  void clear_alt_code() { alt_code_str[0] = '\0'; alt_code_len = 0; }
  bool alt_code_teleport(const char *location_string);

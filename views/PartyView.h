@@ -43,6 +43,7 @@ class PartyView : public View {
  uint16 row_offset; // first party member displayed
  public:
  uint16 u6_row_offset() const { return row_offset; } // plan 109i-39b2
+ void u6_raw_scroll(int d) { row_offset = (uint8)(row_offset + d); Redraw(); } // plan 109 §513 W6-1b-1a: 0x1718D / 0x17193, a byte, no bounds
  protected:
  SunMoonStripWidget *sun_moon_widget;
 

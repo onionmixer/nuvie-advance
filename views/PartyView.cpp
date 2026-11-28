@@ -464,7 +464,9 @@ void PartyView::display_arrows()
     uint8 party_size = party->get_party_size();
     if(SE)
         max_party_size = 7;
-    if(party_size <= max_party_size) // reset
+    // [U6 orig] plan 109 §513 W6-1b-1a: 0x1D25C keeps 07CC (its only other writer is the talk's end 0x210A1); its rows
+    // [07CC, min(8E50, 07CC + 5)), the up arrow with 07CC != 0, the down one with 8E50 > 07CC + 5 - as below
+    if(party_size <= max_party_size && !(U6 && !Game::get_game()->is_new_style())) // reset
         row_offset = 0;
 
     if((party_size - row_offset) > max_party_size) // display bottom arrow

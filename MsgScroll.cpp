@@ -722,6 +722,8 @@ void MsgScroll::set_input_mode(bool state, const char *allowed, bool can_escape,
  input_keyboard_only = false; // first: a callback below may open new input and set it again
  input_max_length = 0;
  input_mode = state;
+ u6_line_reader = state && allowed == NULL; // [U6 orig] plan 109 §513 W6-1b-0
+ u6_key_wait = false;
  clear_permitted_input();
  permit_inputescape = can_escape;
  using_target_cursor = use_target_cursor;

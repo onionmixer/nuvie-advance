@@ -2387,6 +2387,7 @@ uint16 U6SwirlEffect::callback(uint16 msg, CallBack *caller, void *data)
             scroll->display_string("\nThe Codex has vanished!\n");
             this->unpause_user();
             scroll->set_input_mode(true, NULL, true);
+            scroll->u6_set_key_wait(); // [U6 orig] plan 109 §513 W6-1b-0: 0x35738 reads one key (0x17099)
             scroll->request_input(this, 0);
         }
     }

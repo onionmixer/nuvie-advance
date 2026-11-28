@@ -5331,6 +5331,17 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"talk-inventory")) { // plan 109 §513 2c-2 (test only): the talk opcode 0xBE's handler for NPC n with the argument
         Actor *ac=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); g->get_view_manager()->u6_talk_inventory(ac,(int)luaL_checkinteger(L,3));
         Actor *a=g->get_view_manager()->get_inventory_view()->get_inventory_widget()->get_actor(); lua_pushinteger(L,a ? (int)a->get_actor_num() : -1); return 1; }
+    else if(!strcmp(op,"alt-release")) { // plan 109 §513 W6-1b-1a (test only): Alt's KEYUP as SDL delivers it (the GUI, then Event on GUI_PASS)
+        const int before=g->get_event()->u6_alt_len();
+        SDL_Event ev; memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYUP; ev.key.state=SDL_RELEASED; ev.key.keysym.sym=SDLK_LALT; ev.key.keysym.scancode=SDL_SCANCODE_LALT;
+        if(GUI::get_gui()->HandleEvent(&ev)==GUI_PASS) g->get_event()->handleEvent(&ev);
+        lua_pushinteger(L,g->get_event()->u6_alt_len()); lua_pushinteger(L,before); return 2; } // -> the digits pending after, before
+    else if(!strcmp(op,"party-row")) { PartyView *pv=g->get_view_manager()->get_party_view(); lua_pushinteger(L,pv->u6_row_offset()); lua_pushinteger(L,g->get_party()->get_party_size()); lua_pushboolean(L,pv->needs_redraw()); return 3; } // plan 109 §513 W6-1b-1a (test only): 07CC, 8E50, a redraw due
+    else if(!strcmp(op,"page-break")) { MsgScroll *m=g->get_scroll(); if(lua_toboolean(L,2)) m->set_page_break(); lua_pushboolean(L,m->get_page_break()); return 1; } // plan 109 §513 W6-1b-1a (test only): a page break set (MsgScroll locks itself), its state
+    else if(!strcmp(op,"alt-press")) { // plan 109 §513 W6-1b-1a (test only): Alt's own KEYDOWN as SDL delivers it
+        SDL_Event ev; memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYDOWN; ev.key.state=SDL_PRESSED; ev.key.keysym.sym=SDLK_LALT; ev.key.keysym.scancode=SDL_SCANCODE_LALT; ev.key.keysym.mod=KMOD_LALT;
+        if(GUI::get_gui()->HandleEvent(&ev)==GUI_PASS) g->get_event()->handleEvent(&ev);
+        lua_pushboolean(L,g->get_scroll()->get_page_break()); return 1; }
     else if(!strcmp(op,"view-state")) { // plan 109 §513 2c-1 stage 2 (test only, read-only): the current view (0 inventory, 1 party, 2 actor, 3 other) and its member
         ViewManager *vm=g->get_view_manager(); View *cv=vm->get_current_view(); int k=cv==(View *)vm->get_inventory_view()?0:cv==(View *)vm->get_party_view()?1:cv==(View *)vm->get_actor_view()?2:3;
         lua_pushinteger(L,k); lua_pushinteger(L,cv ? (int)cv->get_party_member_num() : -1); return 2; }
