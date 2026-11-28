@@ -59,6 +59,7 @@ class ActorView : public View {
  void update() { update_display = true; }
  void set_show_cursor(bool state);
  bool get_show_cursor() const { return show_cursor; } // plan 109 S14b-4
+ int u6_cursor_button() const { return cursor_pos.x; } // plan 109 §513 W6-1a-2b-3b-2: ds:0499 on the stats panel
  bool u6_overdraw; // plan 109 §513 C3-2: an ungated 0x1DF45 drew the inventory parts over the stats panel (until 0x1D4DA)
  void u6_set_overdraw(bool v) { u6_overdraw = v; update_display = true; }
  void moveCursorToButton(sint8 button_num);

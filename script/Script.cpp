@@ -5310,6 +5310,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); InventoryWidget *w=iv->get_inventory_widget();
         lua_pushinteger(L,iv->get_party_member_num()); lua_pushinteger(L,w->u6_row_offset()); lua_pushinteger(L,w->get_container() ? b->obj_record(w->get_container()) : -1);
         lua_pushboolean(L,g->get_view_manager()->get_current_view()==(View *)iv); lua_pushinteger(L,w->get_container() ? (int)w->get_container()->obj_n : -1); return 5; }
+    else if(!strcmp(op,"actor-cursor")) { ActorView *av=g->get_view_manager()->get_actor_view(); lua_pushboolean(L,av->get_show_cursor()); lua_pushinteger(L,av->u6_cursor_button()); return 2; } // plan 109 §513 W6-1a-2b-3b-2 (test only, read-only): the stats cursor shown, its button
     else if(!strcmp(op,"inv-cursor-button")) { // plan 109 §513 W6-1a-2b-3b-1 (test only): the inventory cursor put on command icon n (0..4), no erase
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); iv->moveCursorToButton((uint8)luaL_checkinteger(L,2)); iv->selftest_update_cursor(); return 0; }
     else if(!strcmp(op,"inv-cursor-top")) { // plan 109 §513 2b-2 (test only): the inventory cursor put on the top icon, no erase

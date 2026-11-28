@@ -4188,11 +4188,24 @@ void Event::u6_cast_foreign_code(uint16 c) {
     u6_cast_list_return(c == 0xA9 ? 0xFF : c);
 }
 
+/* [U6 orig] W6-1a-2b-3b-2: 0499 / 049A are one pair - leaving the stats cursor keeps its button as (0499, 049A = 3) for the
+ * inventory cursor's next opening */
+void Event::u6_cast_stats_leave() {
+  ActorView *av = view_manager->get_actor_view();
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (av && iv && av->get_show_cursor())
+    iv->u6_cursor_set_0499(av->u6_cursor_button(), 3);
+}
+
 void Event::u6_cast_focus_close() {
   if (u6_cast_focus == 0)
     return;
+  if (u6_cast_focus == 2)
+    u6_cast_stats_leave();
   if (u6_cast_focus == 2 && view_manager->get_inventory_view())
     view_manager->get_inventory_view()->set_show_cursor(false);
+  if (u6_cast_focus == 2 && view_manager->get_actor_view())
+    view_manager->get_actor_view()->set_show_cursor(false);
   u6_cast_focus = 0;
   map_window->set_show_cursor(false);
 }
@@ -4224,12 +4237,8 @@ void Event::u6_cast_inv_enter() {
         fprintf(stderr, "U6RAWPANEL cast list inventory icon %d (W6-1a-2b-3b-3)\n", x); // (test only)
       return;
     }
-    if (codes[x] == 0x90) {
-      u6_pick_rec = -1;
-      if (getenv("U6_SCROLL_TRACE"))
-        fprintf(stderr, "U6RAWPANEL cast list stats cursor (W6-1a-2b-3b-2)\n"); // (test only)
-      u6_cast_focus_close();
-    }
+    if (codes[x] == 0x90)
+      u6_pick_rec = -1; // (0x1595D: B6B3 = FFFF; 0492 stays 2 - the stats cursor, W6-1a-2b-3b-2)
     u6_cast_foreign_code(codes[x]);
     return;
   }
@@ -4247,13 +4256,49 @@ void Event::u6_cast_inv_enter() {
   u6_cast_list_return(0x8E);
 }
 
+/* [U6 orig] plan 109 §513 W6-1a-2b-3b-2: 0492 = 2's cursor where 0499 / 049A are (shared by both panels): 04C0 0x90 -> 049A =
+ * 3, 0499 <= 3 (16125.c 27-32) on the stats buttons (nuvie's 0..3 = 0xB0..0xE0, the original's order); 0x92 -> that cell */
+void Event::u6_cast_focus2_show(int c, int r) {
+  View *lv = view_manager->u6_logical_view();
+  InventoryView *iv = view_manager->get_inventory_view();
+  ActorView *av = view_manager->get_actor_view();
+  if (av && lv == (View *) av) {
+    if (iv) iv->set_show_cursor(false);
+    av->moveCursorToButton((sint8) (c < 0 ? 0 : (c > 3 ? 3 : c)));
+    av->set_show_cursor(true);
+  } else if (iv && lv == (View *) iv) {
+    if (av) av->set_show_cursor(false);
+    iv->u6_cursor_set_0499(c, r);
+    iv->set_show_cursor(true);
+  }
+}
+
+/* [U6 orig] W6-1a-2b-3b-2: the stats cursor's Enter - 0x16125(2) (the cursor's pixels only: B6A3 = 0499 * 16 + 0xB0, B6A5 = 0x58)
+ * then 0x158F7: 0499 0 / 1 / 2 / 3 -> 0x9A / 0x91 / 0x92 with B6B3 = FFFF / 0x99, done in place by 0x17099 (0x91 writes
+ * 0492 = 0; 0x92 keeps 0492 = 2: the inventory cursor on 0499 / 049A = 3) - the pick words otherwise untouched */
+void Event::u6_cast_stats_enter() {
+  ActorView *av = view_manager->get_actor_view();
+  if (!av)
+    return;
+  static const uint16 codes[4] = { 0x9A, 0x91, 0x92, 0x99 };
+  const int b = av->u6_cursor_button();
+  if (b < 0 || b > 3)
+    return;
+  if (codes[b] == 0x92)
+    u6_pick_rec = -1;
+  u6_cast_foreign_code(codes[b]);
+}
+
 /* [U6 orig] W6-1a-2b-3b-1: TAB in 0492 = 2 (16399.c 231-234): 0x16125(0), 0492 = 1 - the map cursor where 0493 / 0494 were */
 void Event::u6_cast_inv_tab() {
   int r, x, y;
   if (u6_panel_cursor_values(r, x, y)) // [U6 orig] 0x16125(0) writes the departure cell's B6B3 / B6AF / B6B1 (S14a)
     u6_panel_cursor_commit(r, x, y);
+  u6_cast_stats_leave();
   if (view_manager->get_inventory_view())
     view_manager->get_inventory_view()->set_show_cursor(false);
+  if (view_manager->get_actor_view())
+    view_manager->get_actor_view()->set_show_cursor(false); // (W6-1a-2b-3b-2: the stats cursor's TAB too, 04C0 kept)
   u6_cast_focus = 1;
   map_window->centerCursor();
   map_window->moveCursorRelative(u6_cast_cx - 5, u6_cast_cy - 5);
@@ -4463,11 +4508,24 @@ void Event::u6_cast_list_raw(uint16 c) {
       return;
     case 0x90: // [U6 orig] W6-1a-2b-1: 0x1713C / 0x17154 / 0x17134 - 04C0 = that panel (04B3 rules as outside), 033A ->
     case 0x92: // 0x13A67 draws it over the list; 0x259E6 still reads 0x17099 (u6_cast_foreign)
+    {
+      // (W6-1a-2b-3b-2: with 0492 = 2 the shared 0499 / 049A carry over to the new panel's cursor)
+      int c0 = 0, r0 = 3;
+      if (u6_cast_focus == 2) {
+        View *lv0 = view_manager->u6_logical_view();
+        if (lv0 == (View *) view_manager->get_actor_view()) { c0 = view_manager->get_actor_view()->u6_cursor_button(); r0 = 3; }
+        else if (lv0 == (View *) view_manager->get_inventory_view()) view_manager->get_inventory_view()->u6_cursor_0499(c0, r0);
+      }
       if (u6_raw_view(c == 0x90 ? (View *) view_manager->get_actor_view() : (View *) view_manager->get_inventory_view())) {
         u6_cast_foreign = true;
         view_manager->u6_panel_refresh();
+        if (u6_cast_focus == 2) {
+          if (c == 0x90) { r0 = 3; if (c0 > 3) c0 = 3; } // (16125.c 27-32)
+          u6_cast_focus2_show(c0, r0);
+        }
       }
       return;
+    }
     case 0x91:
       u6_cast_focus_close(); // [U6 orig] W6-1a-2b-3a: 0x17134 writes 0492 = 0 (byte_3DCE2)
       u6_raw_party_view();

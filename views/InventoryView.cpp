@@ -555,15 +555,32 @@ void InventoryView::moveCursorToTop()
  * command row with 0499 clamped 0..4 (not while picking a pocket); anything else is ignored. Each erase writes B6B3
  * (S14a's 0x15747 values of the cell left), the owner icon / command row ones too when the cell stays. */
 static const int u6_doll_cell_loc[3][3] = { {1, 0, 2}, {3, -1, 4}, {5, 7, 6} }; // [049A][0499] -> nuvie location
-void InventoryView::u6_cursor_move(sint8 dx, sint8 dy)
+/* [U6 orig] the cursor's cell as the original's ds:0499 / 049A (shared with the stats cursor: plan 109 §513 W6-1a-2b-3b-2) */
+void InventoryView::u6_cursor_0499(int &c, int &r) const
 {
-    Event *ev = Game::get_game()->get_event();
-    int c, r; // the original's 0499 / 049A
     if(cursor_pos.area == INVAREA_LIST) { c = cursor_pos.x + 3; r = cursor_pos.y; }
     else if(cursor_pos.area == INVAREA_TOP) { c = u6_top_col >= 0 ? u6_top_col : cursor_pos.x + 3; r = -1; }
     else if(cursor_pos.area == INVAREA_COMMAND) { c = cursor_pos.x; r = 3; }
     else { c = 1; r = 0;
         for(int rr = 0; rr < 3; rr++) for(int cc = 0; cc < 3; cc++) if(u6_doll_cell_loc[rr][cc] == cursor_pos.x) { c = cc; r = rr; } }
+}
+
+/* W6-1a-2b-3b-2: the cursor put on the original's 0499 / 049A (no erase) */
+void InventoryView::u6_cursor_set_0499(int c, int r)
+{
+    if(r == -1) { cursor_pos.area = INVAREA_TOP; u6_top_col = c; if(c >= 3) cursor_pos.x = c - 3; }
+    else if(r == 3) { cursor_pos.area = INVAREA_COMMAND; cursor_pos.x = c < 0 ? 0 : (c > 4 ? 4 : c); }
+    else if(c >= 3) { cursor_pos.area = INVAREA_LIST; cursor_pos.x = c - 3; cursor_pos.y = r; }
+    else if(r >= 0 && r <= 2 && c >= 0 && u6_doll_cell_loc[r][c] >= 0) { cursor_pos.area = INVAREA_DOLL; cursor_pos.x = u6_doll_cell_loc[r][c]; }
+    update_display = true;
+    update_cursor();
+}
+
+void InventoryView::u6_cursor_move(sint8 dx, sint8 dy)
+{
+    Event *ev = Game::get_game()->get_event();
+    int c, r; // the original's 0499 / 049A
+    u6_cursor_0499(c, r);
     int x = c + dx, y = r + dy;
     int rec = 0, px = 0, py = 0;
     bool have = ev->u6_panel_cursor_values(rec, px, py); // the cell being left

@@ -345,6 +345,14 @@ GUI_status ActorView::KeyDown(SDL_Keysym key)
 
 	// [U6 orig] plan 109 S14b-4: 16399:343-353 - any direction in the actor panel erases first (B6B3 / B6AF / B6B1 -1),
 	// a clamped move too
+	// [U6 orig] plan 109 §513 W6-1a-2b-3b-2: the stats cursor inside the Cast list (0492 = 2): Enter / TAB are 0x16399's there
+	Event *u6ev = Game::get_game()->get_event();
+	if(u6ev->u6_cast_focus == 2 && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+	{
+		const ActionKeyType kt = keybinder->GetActionKeyType(a);
+		if(kt == DO_ACTION_KEY) { u6ev->u6_cast_stats_enter(); return GUI_YUM; }
+		if(kt == TOGGLE_CURSOR_KEY) { u6ev->u6_cast_inv_tab(); return GUI_YUM; }
+	}
 	switch(keybinder->GetActionKeyType(a))
 	{
 		case SOUTH_WEST_KEY: case NORTH_WEST_KEY: case WEST_KEY: case NORTH_EAST_KEY: case SOUTH_EAST_KEY: case EAST_KEY:
