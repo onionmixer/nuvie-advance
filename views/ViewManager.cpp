@@ -1121,6 +1121,33 @@ void ViewManager::u6_top_to_party()
    party_view->set_party_member(0);
 }
 
+/* [U6 orig] plan 109 §513 W6-1b-1b-i / 2a': 0x13A67 inside the Look wait draws 04C0's panel over the Look panel - the panel's
+ * state as u6_panel_refresh / set_current_view prepare it, the Look panel staying the shown widget (its lock / wait kept):
+ * 0x1D25C the party list's text; 0x1D4DA the stats' text, no old overdraw; 0x1E2B5 E70D first, page 0, the root (E709) and
+ * the doll's 0x1DB44 snapshot; then 033A = 0 */
+void ViewManager::u6_over_prepare(View *v)
+{
+ if(!v)
+   return;
+ if(!v->u6_placed()) // (never shown yet: placed once, as AddWidget does)
+   { gui->AddWidget((GUI_Widget *)v); gui->removeWidget((GUI_Widget *)v); }
+ u6_033a = 0;
+ u6_window = 0xB6D0;
+ u6_ptext.clear_cells();
+ if(v == (View *)party_view)
+   u6_ptext_seed_party();
+ else if(v == (View *)actor_view)
+   { actor_view->u6_set_overdraw(false); u6_ptext_seed_stats(); }
+ else if(v == (View *)inventory_view)
+   {
+    u6_show_1e2b5_root();
+    if(inventory_view->get_inventory_widget())
+      inventory_view->get_inventory_widget()->set_container(NULL);
+    Game::get_game()->get_event()->u6_note_inventory_root(true);
+    u6_doll_snapshot(inventory_view->get_doll_widget(), u6_two_hand_flag());
+   }
+}
+
 void ViewManager::u6_show_1e2b5_root()
 {
  if(!inventory_view)

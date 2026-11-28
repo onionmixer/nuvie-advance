@@ -148,6 +148,7 @@ public:
 
 	/* should this widget be redrawn */
 	inline bool needs_redraw() { return update_display; }
+	inline bool u6_placed() const { return screen != NULL; } // plan 109 §513 W6-1b-2a': placed on the screen once (AddWidget)
 	/* widget has focus or no widget is focused */
 	bool widget_has_focus(); // SB-X
 

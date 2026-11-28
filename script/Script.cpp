@@ -5034,7 +5034,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushstring(L,t); return 1; }
     else if(!strcmp(op,"portrait-state")) { // plan 109 §513 W2 (test only): the Look panel waiting, its overdraw
         PortraitView *pv=g->get_view_manager()->get_portrait_view(); lua_pushboolean(L,pv && pv->get_waiting()); lua_pushboolean(L,pv && pv->u6_overdraw);
-        lua_pushinteger(L,pv ? (int)pv->u6_depth() : 0); lua_pushboolean(L,pv && pv->u6_party_over); return 4; } // (W6-1b-1b-i: the wait depth, the party list over)
+        lua_pushinteger(L,pv ? (int)pv->u6_depth() : 0); lua_pushboolean(L,pv && pv->u6_party_over_shown());
+        ViewManager *pvm=g->get_view_manager(); View *ov=pv ? pv->u6_over_view : NULL;
+        lua_pushinteger(L,!ov ? 0 : ov==(View *)pvm->get_party_view() ? 1 : ov==(View *)pvm->get_actor_view() ? 2 : 3); return 5; } // (2a': the overlay's view) // (W6-1b-1b-i: the wait depth, the party list over)
     else if(!strcmp(op,"u6-window")) { lua_pushinteger(L,g->get_view_manager()->u6_window); return 1; } // plan 109 §513 C3-1b (test only): ds:04DF
     else if(!strcmp(op,"panel-pixels")) // plan 109 §513 C3-2 (test only): the current view repainted (Display(true)), then the panel's
     {                                     // raw pixels x 176..319, y 8..95 (R), the palette (P), tiles 0x19B and the inventory icon's (T), the icon tile (I)
@@ -5339,6 +5341,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,g->get_event()->u6_alt_len()); lua_pushinteger(L,before); return 2; } // -> the digits pending after, before
     else if(!strcmp(op,"u6-logical")) { ViewManager *vm=g->get_view_manager(); View *lv=vm->u6_logical_view(); // plan 109 §513 W6-1b-1b-i (test only): 04C0's view (0 inventory, 1 party, 2 stats, 3 other), 033A
         lua_pushinteger(L,lv==(View *)vm->get_inventory_view() ? 0 : lv==(View *)vm->get_party_view() ? 1 : lv==(View *)vm->get_actor_view() ? 2 : 3); lua_pushinteger(L,vm->u6_033a_pending()); lua_pushinteger(L,lv ? (int)lv->get_party_member_num() : -1); return 3; }
+    else if(!strcmp(op,"inv-root")) { lua_pushinteger(L,g->get_event()->u6_inv_root); return 1; } // plan 109 §513 W6-1b-2a' (test only): ds:E709 as noted
     else if(!strcmp(op,"pick-rec-set")) { g->get_event()->u6_pick_rec=(int)luaL_checkinteger(L,2); return 0; } // plan 109 §513 W6-1b-2a (test only): B6B3
     else if(!strcmp(op,"party-row")) { PartyView *pv=g->get_view_manager()->get_party_view(); lua_pushinteger(L,pv->u6_row_offset()); lua_pushinteger(L,g->get_party()->get_party_size()); lua_pushboolean(L,pv->needs_redraw()); return 3; } // plan 109 §513 W6-1b-1a (test only): 07CC, 8E50, a redraw due
     else if(!strcmp(op,"page-break")) { MsgScroll *m=g->get_scroll(); if(lua_toboolean(L,2)) m->set_page_break(); lua_pushboolean(L,m->get_page_break()); return 1; } // plan 109 §513 W6-1b-1a (test only): a page break set (MsgScroll locks itself), its state

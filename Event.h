@@ -456,7 +456,7 @@ friend class Magic; // FIXME
  bool u6_prompt_no_cursor = false; // [U6 orig] plan 109i-42 §220c: a Look / Talk / Drop prompt whose cursor space / ESC hid (ds:0492 = 0)
  bool u6_drop_location_prompt(); // §220h
  int u6_inv_root = 0; // [U6 orig] plan 109i-42 §220m: ds:E709 - the record (actor number / object record) whose inventory the panel last drew (0x1E2B5, the container moves 0x171D9 / 0x171E1); BSS 0 at start, kept by a reload
- void u6_note_inventory_root(); // §220m: call when the shown inventory changes
+ void u6_note_inventory_root(bool drawn_over = false); // §220m: call when the shown inventory changes (W6-1b-2a': or is drawn over the Look panel)
  bool u6_empty_inventory_pick(); // [U6 orig] §220n: an empty grid / doll slot picked in a command prompt (B6B3 -1); true if handled
  int u6_pick_x = 0, u6_pick_y = 0; // [U6 orig] plan 109i-42 §220o: ds:B6AF / B6B1, the last picked square (BSS 0 at start; -1 after a Cast's choice)
  bool u6_cast_icon = false;

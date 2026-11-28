@@ -3986,6 +3986,11 @@ bool Event::u6_look_raw(uint16 c) {
     case 0x9A:
       u6_raw_member(c == 0x99 ? 1 : -1);
       break;
+    case 0x90: // W6-1b-2a': 04C0 = 0x90 / 0x92, 04B3 by B6B3 (past the roster without solo: no effect yet, W6-1b-2b)
+    case 0x92:
+      if (!u6_raw_view(c == 0x90 ? (View *) view_manager->get_actor_view() : (View *) view_manager->get_inventory_view()))
+        return true;
+      break;
     default:
       break;
   }
@@ -4010,9 +4015,10 @@ void Event::u6_look_refresh() {
       display_portrait(a); // the fill, its 033A, a new frame (04C0 0x9E kept in it)
       return;
     }
-  } else if (lv == (View *) view_manager->get_party_view()) {
-    view_manager->u6_party_over_refresh(); // its text cells too
-    pv->u6_set_party_over();
+  } else if (lv == (View *) view_manager->get_party_view() || lv == (View *) view_manager->get_actor_view()
+             || lv == (View *) view_manager->get_inventory_view()) {
+    view_manager->u6_over_prepare(lv); // 0x1D25C / 0x1D4DA / 0x1E2B5's state; the Look panel stays the widget
+    pv->u6_set_over(lv);
     pv->Redraw();
   }
   view_manager->u6_clear_033a();
@@ -7195,11 +7201,11 @@ void Event::u6_icon_prompt_focus(int prev) {
  * or E70D) and by the container moves in it (0x171D9 the parent, 0x171E1 the entered container); the party list
  * (0x1D25C) and status (0x1D4DA) draws keep it. nuvie: called when the inventory view becomes current, when its
  * member / actor changes while current, and when its widget enters / leaves a container while current. */
-void Event::u6_note_inventory_root() {
+void Event::u6_note_inventory_root(bool drawn_over) {
   if (game->get_game_type() != NUVIE_GAME_U6 || game->is_new_style())
     return;
   InventoryView *iv = view_manager->get_inventory_view();
-  if (!iv || view_manager->get_current_view() != iv || !iv->get_inventory_widget())
+  if (!iv || (view_manager->get_current_view() != iv && !drawn_over) || !iv->get_inventory_widget())
     return;
   InventoryWidget *w = iv->get_inventory_widget();
   Obj *c = w->get_container();

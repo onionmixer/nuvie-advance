@@ -162,10 +162,10 @@ void PortraitView::Display(bool full_redraw)
    screen->update(area.x, area.y, area.w, area.h);
    if(gametype == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
      {
-      if(u6_overdraw) // plan 109 §513 W2: an ungated 0x1DF45's parts over the Look panel
+      if(u6_over_view) // plan 109 §513 W6-1b-1b-i / 2a': 0x13A67 -> 04C0's panel over the Look panel
+        u6_over_view->Display(true);
+      if(u6_overdraw) // plan 109 §513 W2: an ungated 0x1DF45's parts over the Look panel (and over that panel)
         Game::get_game()->get_view_manager()->get_inventory_view()->u6_draw_1df45_parts();
-      if(u6_party_over) // plan 109 §513 W6-1b-1b-i: 0x13A67 -> 0x1D25C over the Look panel
-        Game::get_game()->get_view_manager()->get_party_view()->Display(true);
       Game::get_game()->get_view_manager()->u6_ptext_draw(); // plan 109 §513 C3-1b stage 3d: 0xB6BE's text over the Look panel
      }
 }
@@ -284,6 +284,11 @@ GUI_status PortraitView::HandleEvent(const SDL_Event *event)
     return(GUI_PASS);
 }
 
+
+bool PortraitView::u6_party_over_shown() const
+{
+    return u6_over_view != NULL && u6_over_view == (View *)Game::get_game()->get_view_manager()->get_party_view();
+}
 
 /* [U6 orig] plan 109 §513 W6-1b-1b-i: a key ends one 0x2F969 wait: 0x2FC83 selects 0xB6D0, E70D = E70B = 0, 04C0 = its
  * uVar4 (2F969.c 128-134). A nested frame (0x13A67's 0x9E branch) returns into 0x13A67 - 0x16125(1), 033A = 0
