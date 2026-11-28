@@ -617,6 +617,21 @@ void Converse::show_portrait(uint8 n)
             views->close_current_view();
         ((ConverseGump *)scroll)->set_actor_portrait(actor);
     }
+    else if(gametype == NUVIE_GAME_U6 && !game->is_new_style())
+      {
+        // [U6 orig] plan 109 §513 W6-1b-1b-ii: the talk's 0x2F969 restores 04C0 at its end (2F969.c 134): in a talk 04C0 is
+        // the view before it (0x20D10) though the portrait shows
+        View *u6_prev = views->u6_logical_view();
+        views->set_portrait_mode(actor, (char *)nameret);
+        View *pv = views->u6_logical_view(); // (the fill's 04B3 is there now: it goes with 04C0)
+        if(u6_prev && pv && u6_prev != pv)
+          {
+            u6_prev->u6_set_solo_clamp_off(true);
+            u6_prev->set_party_member(pv->get_party_member_num());
+            u6_prev->u6_set_solo_clamp_off(false);
+          }
+        views->u6_set_logical(u6_prev);
+      }
     else
     	views->set_portrait_mode(actor, (char *)nameret);
 }

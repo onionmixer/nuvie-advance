@@ -191,6 +191,8 @@ bool ViewManager::set_current_view(View *view)
  //actor_view->set_party_member(cur_party_member);
  if(view == NULL ) // || game_type != NUVIE_GAME_U6) //HACK! remove this when views support MD and SE
    return false;
+ // [U6 orig] plan 109 §513 W6-1b-1b-ii: 04B3 is one word - with 04C0 apart from the shown panel it is 04C0's view's member
+ View *member_src = u6_logical ? u6_logical : current_view;
  u6_logical = NULL; // plan 109 §513 W6-1b-1b-i: the shown view is 04C0 again
 
  if(current_view == view) // nothing to do if view is already the current_view.
@@ -200,7 +202,7 @@ bool ViewManager::set_current_view(View *view)
    {
     gui->removeWidget((GUI_Widget *)current_view);//remove current widget from gui
 
-    cur_party_member = current_view->get_party_member_num();
+    cur_party_member = member_src->get_party_member_num();
     view->set_party_member(cur_party_member);
    }
 
@@ -300,6 +302,14 @@ void ViewManager::set_portrait_mode(Actor *actor, const char *name)
    portrait_view->u6_set_solo_clamp_off(u6_member); // (the written 04B3 is carried as it is)
    set_current_view((View *)portrait_view);
    portrait_view->u6_set_solo_clamp_off(false);
+   // [U6 orig] W6-1b-1b-ii: 04C0 = 0x9E now (set_current_view cleared the logical view even when the panel was already
+   // shown - a finished Look's), and 04B3 (the fill wrote it into 04C0's view) goes with it
+   if(game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style() && u6_prev && u6_prev != (View *)portrait_view)
+     {
+      portrait_view->u6_set_solo_clamp_off(true);
+      portrait_view->set_party_member(u6_prev->get_party_member_num());
+      portrait_view->u6_set_solo_clamp_off(false);
+     }
   }
 }
 
@@ -974,12 +984,13 @@ bool ViewManager::u6_look_fill(Actor *actor)
    {
     const uint8 *ro = party->u6_raw_roster();
     for(int k = 0; k < 16 && slot < 0; k++) if(ro[k] == actor->get_actor_num()) slot = k;
-    if(slot >= 0 && slot < 8 && current_view)
+    View *v = u6_logical_view(); // (W6-1b-1b-ii: 04B3 lives in 04C0's view)
+    if(slot >= 0 && slot < 8 && v)
       {
        // 04B3 = local_12 directly (only the next 0x13A67 puts the solo slot there: 13A67.c 9-11)
-       current_view->u6_set_solo_clamp_off(true);
-       current_view->set_party_member((uint8)slot);
-       current_view->u6_set_solo_clamp_off(false);
+       v->u6_set_solo_clamp_off(true);
+       v->set_party_member((uint8)slot);
+       v->u6_set_solo_clamp_off(false);
        wrote = true;
       }
    }
@@ -1145,7 +1156,17 @@ void ViewManager::u6_talk_inventory(Actor *npc, int arg)
     else
       u6_set_e70d(npc);                                         // E70D = the NPC (04B3 kept)
    }
+ // [U6 orig] plan 109 §513 W6-1b-1b-ii: 0xBE writes 04B3 (or E70D) and calls 0x1E2B5 - 04C0 kept (IDA 0x20834-0x20886):
+ // the inventory drawn, 04C0's view (in a talk the one before it) stays the logical one, with 04B3 as now
+ View *keep = u6_logical_view();
  u6_draw_1e2b5(slot);
+ if(keep && keep != (View *)inventory_view)
+   {
+    keep->u6_set_solo_clamp_off(true);
+    keep->set_party_member(inventory_view->get_party_member_num()); // (04B3: the slot, or kept for E70D)
+    keep->u6_set_solo_clamp_off(false);
+    u6_set_logical(keep);
+   }
 }
 
 void ViewManager::u6_draw_1e2b5(int slot)
