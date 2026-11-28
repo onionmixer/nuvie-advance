@@ -179,7 +179,9 @@ friend class Magic; // FIXME
  // [U6 orig] Drop command 0x30B6A (plan 28 16)
  bool u6_drop_cmd;        // this Drop was opened as a command (drop_start); MapWindow drags clear it
  bool u6_drop_active;     // the original Drop runs for drop_obj
- bool u6_drop_latch_next = false, u6_drop_latched = false, u6_latch_focused = false; // [U6 orig] plan 109 §513 W6-1b-6a-2c-2: a Drop begun by the latch's 0x8E
+ bool u6_drop_latch_next = false, u6_drop_latched = false, u6_latch_focused = false;
+ bool u6_move_latch_next = false, u6_inv_latched = false; // [U6 orig] plan 109 §513 W6-1b-6a-2c-3: an inventory Move begun by the latch
+ bool u6_move_latched_target() { return mode == INPUT_MODE && last_mode == PUSH_MODE && u6_inv_move && push_obj && u6_inv_latched && !u6_inv_asking_qty && !input.get_text; } // [U6 orig] plan 109 §513 W6-1b-6a-2c-2: a Drop begun by the latch's 0x8E
  bool u6_drop_asking;     // waiting for the "How many? " answer
  // a UI drag mapped onto the Drop command (plan 28 23): the square of the drop, given when it asks "Location: "
  bool u6_drop_preset;

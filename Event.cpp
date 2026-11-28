@@ -2489,6 +2489,16 @@ bool Event::u6_move_inv_start(Obj *obj) {
     if (member)
       owner = member;
   }
+  // [U6 orig] plan 109 §513 W6-1b-6a-2c-3: begun by the latch the actor is roster[04B3] whatever the panel shows
+  u6_inv_latched = u6_move_latch_next;
+  u6_move_latch_next = false;
+  if (u6_inv_latched && u6_iv) {
+    Actor *member = player->get_party()->get_actor(u6_iv->get_party_member_num());
+    if (member)
+      owner = member;
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST move: latched, owner %d holder %d\n", owner->get_actor_num(), holder->get_actor_num());
+  }
   push_obj = obj;
   u6_inv_move = true;
   u6_inv_owner = owner;
@@ -2576,6 +2586,11 @@ void Event::u6_move_inv_ask_target() {
   }
   u6_focus2_erase(1); // [U6 orig] plan 109 S14b-2: 0x3151B:141-144 (0495 = 7, 0x16125(0), 0492 = 1) after the amulet
   get_target("");
+  if (u6_inv_latched && !u6_latch_focused && mode == INPUT_MODE) {
+    // [U6 orig] W6-1b-6a-2c-3: the latched read left 0492 = 0 - 140-144 are skipped: no cursor; a raw key -> "nobody."
+    map_window->set_show_cursor(false);
+    u6_prompt_no_cursor = true;
+  }
   if (u6_inv_preset_actor || u6_inv_preset_obj) { // a drag (plan 28 22): the dropped-on target, as if clicked
     Actor *a = u6_inv_preset_actor;
     Obj *o = u6_inv_preset_obj;
@@ -4187,9 +4202,10 @@ void Event::u6_raw_repeat() {
     }
     return;
   }
-  if (a == 2 || a == 3 || a == 4 || a == 5) { // [U6 orig] W6-1b-6a-2a / 2b / 2c-1 / 2c-2: Talk / Look / Get / Drop - the loop's read (0x14251) takes the latch's 0x8E
-    cb->try_selected_action(); // ("Talk-" / "Look-" / "Get-" / "Drop-", the target prompt)
-    if (mode == INPUT_MODE && (last_mode == TALK_MODE || last_mode == LOOK_MODE || last_mode == GET_MODE || last_mode == DROP_MODE))
+  if (a >= 2 && a <= 6) { // [U6 orig] W6-1b-6a-2a / 2b / 2c-1..3: Talk / Look / Get / Drop / Move - the loop's read (0x14251) takes the latch's 0x8E
+    cb->try_selected_action(); // ("Talk-" / "Look-" / "Get-" / "Drop-" / "Move-", the target prompt)
+    if (mode == INPUT_MODE && (last_mode == TALK_MODE || last_mode == LOOK_MODE || last_mode == GET_MODE || last_mode == DROP_MODE
+        || last_mode == PUSH_MODE))
       u6_latch_complete();
     return;
   }
@@ -4224,6 +4240,81 @@ void Event::u6_latch_complete() {
     doAction();
     return;
   }
+  if (last_mode == PUSH_MODE) {
+    // [U6 orig] W6-1b-6a-2c-3: 0x3151B with B6B3 as it is: FFFF or E709 -> "nothing"; the name (29-32); a map record (35..):
+    // the range from B6AF / B6B1 to the centre, the turn, "To " from the record's own square (6828[B6B3]) and the direction
+    // read (the latch is spent: an ordinary read); a contained record: the inventory Move (0x1E8B6 guard, roster[04B3])
+    const sint16 b = (sint16) u6_pick_rec;
+    U6ObjListBridge *ob = U6ObjListBridge::get();
+    const bool live = ob->active() && b >= 0 && b < U6ObjList::N;
+    if (b < 0 || b == u6_inv_root || !live) {
+      scroll->display_string("nothing\n");
+      endAction(); // (INPUT -> PUSH_MODE)
+      endAction(true);
+      return;
+    }
+    if ((ob->model().flags[b] & 0x18) == 0) {
+      Actor *ra = b < 0x100 ? game->get_actor_manager()->get_actor((uint8) b) : NULL;
+      Obj *ro = b >= 0x100 ? ob->record_obj(b) : NULL;
+      endAction(); // (mode = PUSH_MODE)
+      if (!ra && !ro) {
+        if (getenv("U6_OBJLIST_TRACE"))
+          fprintf(stderr, "U6OBJLIST stop: latched Move's map record %d has no object (W6-1b-6a-2c-3, recorded)\n", (int) b);
+        scroll->display_string("nothing\n");
+        endAction(true);
+        return;
+      }
+      scroll->display_string(ra ? actor_text_name(ra) : u6_name(ro));
+      scroll->display_string("\n");
+      const MapCoord c = u6_centre_loc(); // (2C56 / 2C58: 3151B.c 36-37)
+      if (abs(u6_pick_x - (int) c.x) > 1 || abs(u6_pick_y - (int) c.y) > 1) {
+        scroll->display_string("\nOut of range!\n");
+        endAction(true);
+        return;
+      }
+      u6_face_cursor();
+      if (u6_latch_focused && getenv("U6_OBJLIST_TRACE")) // (with 0492 != 0 the original's direction read keeps the focus)
+        fprintf(stderr, "U6OBJLIST stop: latched map Move with a focus (W6-1b-6a-2c-3b, recorded)\n");
+      map_window->set_show_use_cursor(false);
+      push_obj = ro;
+      push_actor = ra;
+      const MapCoord ref = ra ? ra->get_location() : MapCoord(ro->x, ro->y, ro->z);
+      get_direction(MapCoord(ref.x, ref.y), "To ");
+      return;
+    }
+    Obj *o = b >= 0x100 ? ob->record_obj(b) : NULL;
+    InventoryView *miv = view_manager->get_inventory_view();
+    const bool mshown = miv && view_manager->get_current_view() == (View *) miv;
+    Actor *mh = o ? o->get_actor_holding_obj() : NULL;
+    if (!o || !o->is_in_inventory() || !mh
+        || (!mh->is_in_party() && !(mshown && miv->u6_e70d_shown() && view_manager->u6_e70d_actor() == mh))) { // (as u6_move_inv_start)
+      if (getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST stop: latched Move of record %d outside the party's inventory (W6-1b-6a-2c-3, recorded)\n", (int) b);
+      scroll->display_string("nothing\n");
+      endAction();
+      endAction(true);
+      return;
+    }
+    if (usecode->cannot_unready(o)) { // (as select_view_obj)
+      endAction();
+      scroll->display_string(u6_name(o)); // (0x1D15C: the name with ds:049D's plural, 30B6A.c 30 / 3151B.c 30)
+      scroll->display_string("\n");
+      usecode->ready_obj(o, o->get_actor_holding_obj());
+      view_manager->u6_cache_count_shown();
+      endAction(true);
+      set_mode(MOVE_MODE);
+      return;
+    }
+    input.type = EVENTINPUT_OBJECT;
+    input.obj = o;
+    input.actor = NULL;
+    input.use_square_valid = false;
+    u6_move_latch_next = true;
+    endAction(); // (mode = PUSH_MODE)
+    doAction(); // (move_in_inventory, pushFrom(obj) -> u6_move_inv_start)
+    u6_move_latch_next = false;
+    return;
+  }
   if (last_mode == DROP_MODE) {
     // [U6 orig] W6-1b-6a-2c-2: 0x30B6A with B6B3 as it is (24-28): FFFF, A0AB & 0x18 = 0 or E709 -> "nothing", the end; a
     // contained record goes on as a picked one (the 0x1E8B6 guard as select_view_obj, then drop_select -> u6_drop_select);
@@ -4254,7 +4345,7 @@ void Event::u6_latch_complete() {
     }
     if (usecode->cannot_unready(o)) { // (as select_view_obj: the name, the guard's text, 0x1E272(E709))
       endAction(); // (mode = DROP_MODE)
-      scroll->display_string(obj_manager->look_obj(o, false));
+      scroll->display_string(u6_name(o)); // (0x1D15C: the name with ds:049D's plural, 30B6A.c 30 / 3151B.c 30)
       scroll->display_string("\n");
       usecode->ready_obj(o, o->get_actor_holding_obj());
       view_manager->u6_cache_count_shown();
@@ -8337,7 +8428,7 @@ bool Event::u6_first_prompt() {
  * an ordinary key (Enter, space, ESC, letters, digits, directions - the letter -> Enter and digit mappings need 0492 != 0)
  * is returned to the command: "what?\n" (0x142BB). Modified keys keep their bindings. */
 bool Event::u6_prompt_key(const SDL_Event *event) {
-  if (event->type != SDL_KEYDOWN || !(u6_first_prompt() || u6_use_target_prompt())) // §220p: Use's second reads too
+  if (event->type != SDL_KEYDOWN || !(u6_first_prompt() || u6_use_target_prompt() || u6_move_latched_target())) // §220p: Use's second reads too
     return false;
   if (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
     return false;
@@ -8372,6 +8463,11 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
     return true;
   }
   u6_prompt_no_cursor = false;
+  if (u6_move_latched_target()) { // [U6 orig] W6-1b-6a-2c-3: 3151B.c 146-150 - not 0x8E -> "nobody.\n"
+    endAction(); // (INPUT -> PUSH_MODE)
+    u6_move_inv_target(NULL, NULL, NULL);
+    return true;
+  }
   if (u6_drop_location_prompt()) { // [U6 orig] §220h: the raw key reaches 0x30B6A: B6B1 -1 -> "\n" "\nNot possible\n"
     endAction(); // INPUT -> DROP_MODE, as a selection does
     // [U6 orig] plan 109 §513 W6-1b-6a-2c-2: 30B6A.c 50-58 read B6AF / B6B1 whatever the key - after the latch they are the
