@@ -3907,6 +3907,9 @@ bool Event::u6_raw_panel(uint16 c) {
     case 0xA8: // 0x171FB: Unready 0x1E988(B6B3)
       u6_raw_ready(c == 0xA7);
       break;
+    case 0xA9: // 0x17109: the right-click command ds:2CC5 (W6-1b-6a-1)
+      u6_raw_repeat();
+      return true;
     case 0xA6: // 0x1735E: nothing, 033A not set
       break;
     default:
@@ -3967,6 +3970,48 @@ bool Event::u6_raw_ready(bool ready) {
     return false;
   }
   return ready ? u6_ready(o) : u6_unready(o);
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-6a-1: 0x17109 returns ds:2CC5 to the reader (0x17099's default) - 0x82 Cast / 0x89 Rest
+ * / 0xAA as they are, any other with the latch ds:0578 = 1 (the next 0x17099 returns 0x8E at once, 0x170A1, no 0x16399).
+ * In the command loop: no command (0xFF) -> "what?"; Cast / Rest -> that command; a command that reads no target (Combat)
+ * or is refused -> the latch's 0x8E at the next read: "what?" (CommandBar::try_selected_action_a9's end). A command that
+ * reads a target takes the latched 0x8E with the stale B6B3 / B6AF / B6B1 - W6-1b-6a-2; a prompt / the Look wait / a talk's
+ * read gets 2CC5 itself - W6-1b-6b: no effect yet (traced). */
+void Event::u6_raw_repeat() {
+  CommandBar *cb = game->get_command_bar();
+  if (!cb || (mode != MOVE_MODE && mode != EQUIP_MODE)) {
+    if (getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6RAWPANEL a9 mode %d (W6-1b-6b)\n", (int) mode); // (test only)
+    return;
+  }
+  const sint8 a = cb->get_selected_action();
+  if (a < 0) {
+    u6_raw_code(0xFF); // (2CC5 = 0xFF: in no table - "what?", the focus cleared)
+    return;
+  }
+  if (a == 1 || a == 8) { // 0x82 Cast / 0x89 Rest: returned with no latch
+    u6_raw_code((uint16)(0x81 + a));
+    return;
+  }
+  if (a == 9) { // Combat reads no target: the latch's 0x8E at the next read - "what?" and 0492 = 0 (13C64.c 45-50)
+    const bool focused = mode == EQUIP_MODE;
+    cb->try_selected_action_a9();
+    if (focused) { // (newAction went to MOVE_MODE directly: the inventory focus cleared here, as u6_focus_clear does)
+      InventoryView *iv = view_manager->get_inventory_view();
+      iv->set_show_cursor(false);
+      if (gui->get_focused_widget() == iv)
+        iv->release_focus();
+      ActorView *av = view_manager->get_actor_view();
+      if (av) av->set_show_cursor(false);
+      input.select_from_inventory = false;
+      map_window->set_show_cursor(false);
+      cursor_mode = false;
+    }
+    return;
+  }
+  if (getenv("U6_SCROLL_TRACE"))
+    fprintf(stderr, "U6RAWPANEL a9 command %d (W6-1b-6a-2)\n", (int) a); // (test only)
 }
 
 /* [U6 orig] 0x171AF: E709 < 0x100 (an actor root) -> 0x171B7 (04C0 = 0x91, 04B3 = 0, 033A); else E709 = its place word
