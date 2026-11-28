@@ -49,6 +49,7 @@
 #include "PartyView.h"
 #include "InventoryWidget.h"
 #include "ActorView.h"
+#include "PortraitView.h"
 #include "ContainerWidget.h"
 #include "ContainerWidgetGump.h"
 #include "ContainerViewGump.h"
@@ -5031,6 +5032,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         snprintf(t,sizeof(t),"%s|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",pt->get_actor_name(k),sc->call_actor_str_adj(a),sc->call_actor_dex_adj(a),sc->call_actor_int_adj(a),
                  a->get_magic(),a->get_maxmagic(),a->get_hp(),a->get_maxhp(),a->get_level(),a->get_exp(),a->is_poisoned()?1:0);
         lua_pushstring(L,t); return 1; }
+    else if(!strcmp(op,"portrait-state")) { // plan 109 §513 W2 (test only): the Look panel waiting, its overdraw
+        PortraitView *pv=g->get_view_manager()->get_portrait_view(); lua_pushboolean(L,pv && pv->get_waiting()); lua_pushboolean(L,pv && pv->u6_overdraw); return 2; }
     else if(!strcmp(op,"u6-window")) { lua_pushinteger(L,g->get_view_manager()->u6_window); return 1; } // plan 109 §513 C3-1b (test only): ds:04DF
     else if(!strcmp(op,"panel-pixels")) // plan 109 §513 C3-2 (test only): the current view repainted (Display(true)), then the panel's
     {                                     // raw pixels x 176..319, y 8..95 (R), the palette (P), tiles 0x19B and the inventory icon's (T), the icon tile (I)

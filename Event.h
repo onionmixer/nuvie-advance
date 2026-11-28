@@ -424,6 +424,7 @@ friend class Magic; // FIXME
 
  void alt_code(const char *cs);
  void u6_raw_page(bool down); // plan 109 §513 C3-1b: the raw codes 0x95 / 0x96
+ bool u6_alt_digit(SDL_Keycode k); // plan 109 §513 W2: an Alt digit during the Look panel's wait (only 149 / 150 act)
  void alt_code_input(const char *in);
  void clear_alt_code() { alt_code_str[0] = '\0'; alt_code_len = 0; }
  bool alt_code_teleport(const char *location_string);

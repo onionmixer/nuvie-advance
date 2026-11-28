@@ -35,6 +35,8 @@
 #include "Portrait.h"
 #include "Font.h"
 #include "ViewManager.h"
+#include "InventoryView.h"
+#include "Event.h"
 #include "MsgScroll.h"
 #include "GUI.h"
 #include "DollWidget.h"
@@ -44,6 +46,7 @@
 
 PortraitView::PortraitView(Configuration *cfg) : View(cfg)
 {
+ u6_overdraw = false;
  portrait_data = NULL; portrait = NULL;
  bg_data = NULL;
  name_string = new string; show_cursor = false;
@@ -157,7 +160,11 @@ void PortraitView::Display(bool full_redraw)
    DisplayChildren(full_redraw);
    screen->update(area.x, area.y, area.w, area.h);
    if(gametype == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
-     Game::get_game()->get_view_manager()->u6_ptext_draw(); // plan 109 §513 C3-1b stage 3d: 0xB6BE's text over the Look panel
+     {
+      if(u6_overdraw) // plan 109 §513 W2: an ungated 0x1DF45's parts over the Look panel
+        Game::get_game()->get_view_manager()->get_inventory_view()->u6_draw_1df45_parts();
+      Game::get_game()->get_view_manager()->u6_ptext_draw(); // plan 109 §513 C3-1b stage 3d: 0xB6BE's text over the Look panel
+     }
 }
 
 bool PortraitView::set_portrait(Actor *actor, const char *name)
@@ -233,9 +240,33 @@ void PortraitView::display_name(uint16 y_offset)
  */
 GUI_status PortraitView::HandleEvent(const SDL_Event *event)
 {
+    // [U6 orig] plan 109 §513 W2: the Look panel's wait is 0x17099 -> 0x16399 -> 0x154AE (2F969.c 123): the raw codes 0x95 /
+    // 0x96 (BIOS characters: DOS Alt + 149 / 150) page the inventory inside it and the wait goes on - the Alt key, its digits
+    // and its release do not end the wait; only 149 / 150 act (Event::u6_alt_digit)
+    if(waiting && gametype == NUVIE_GAME_U6 && !Game::get_game()->is_new_style()
+       && (event->type == SDL_KEYDOWN || event->type == SDL_KEYUP))
+    {
+        SDL_Keycode k = event->key.keysym.sym;
+        const bool alt = k == SDLK_LALT || k == SDLK_RALT;
+        if(event->type == SDL_KEYUP)
+          {
+            if(alt) Game::get_game()->get_event()->clear_alt_code();
+            return(alt ? GUI_YUM : GUI_PASS);
+          }
+        if(alt)
+            return(GUI_YUM);
+        if((SDL_GetModState() & KMOD_ALT) && Game::get_game()->get_event()->u6_alt_digit(k))
+            return(GUI_YUM);
+    }
     if(waiting
        && (event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_KEYDOWN))
     {
+        if(gametype == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+          {
+            Game::get_game()->get_view_manager()->u6_window = 0xB6D0; // [U6 orig] W2: 0x2FC83 after the wait
+            u6_overdraw = false;
+            Game::get_game()->get_event()->clear_alt_code(); // (a partial Alt code does not outlive the wait)
+          }
         if(Game::get_game()->is_new_style())
             this->Hide();
         else // FIXME revert to previous status view

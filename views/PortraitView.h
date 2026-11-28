@@ -59,6 +59,8 @@ class PortraitView : public View {
  DollWidget *doll_widget;
  public:
  DollWidget *get_doll_widget() { return doll_widget; } // plan 109 §513 C2b-1
+ bool u6_overdraw; // plan 109 §513 W2: an ungated 0x1DF45 drew the inventory parts over the Look panel (04C0 0x9E)
+ void u6_set_overdraw(bool v) { u6_overdraw = v; }
  private:
  bool display_doll;
 

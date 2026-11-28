@@ -3793,6 +3793,24 @@ bool Event::actor_exists(Actor *a) {
 /* [U6 orig] plan 109 §513 C3-1b: 0x1E45A (down) / 0x1E48E (up) - the window 0xB6BE first; down while 07CE + 4 < E6F6,
  * up while 07CE > 3: 07CE += / -= 4, 0x1DF45 (the inventory; over the stats panel; not on the party list), then 0xB6D0;
  * refused, 0xB6BE stays the current window (1E45A.c / 1E48E.c) */
+bool Event::u6_alt_digit(SDL_Keycode k) {
+  char d = 0;
+  if (k >= SDLK_0 && k <= SDLK_9) d = (char)('0' + (k - SDLK_0));
+  else if (k >= SDLK_KP_1 && k <= SDLK_KP_9) d = (char)('1' + (k - SDLK_KP_1));
+  else if (k == SDLK_KP_0) d = '0';
+  if (!d)
+    return false;
+  if (alt_code_len < 3) alt_code_str[alt_code_len++] = d;
+  alt_code_str[alt_code_len] = '\0';
+  if (alt_code_len == 3) {
+    const uint16 c = (uint16)strtol(alt_code_str, NULL, 10);
+    clear_alt_code();
+    if (c == 149 || c == 150) // (the other codes: no effect during the wait)
+      u6_raw_page(c == 150);
+  }
+  return true;
+}
+
 void Event::u6_raw_page(bool down) {
   InventoryView *iv = view_manager->get_inventory_view();
   InventoryWidget *w = iv ? iv->get_inventory_widget() : NULL;
