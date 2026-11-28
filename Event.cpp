@@ -366,6 +366,8 @@ bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
     return true;
   }
 
+  if (u6_mdir_key(event))
+    return true;
   if (u6_prompt_key(event))
     return true;
 
@@ -4237,6 +4239,17 @@ void Event::u6_raw_repeat() {
   }
   const sint8 a = cb->get_selected_action();
   u6_latch_focused = mode == EQUIP_MODE; // (0492 = 2 when the latch is pressed: W6-1b-6a-2c-2)
+  u6_latch_focus_kind = mode != EQUIP_MODE ? 0 : cursor_mode ? 1 : input.select_from_inventory ? 2 : 0;
+  if (u6_latch_focus_kind == 1) { // (W6-1b-6a-2c-3b-1: 0493 / 0494 - the command start recentres the cursor)
+    const MapCoord lc = map_window->get_cursorCoord();
+    u6_latch_crx = (sint16) (lc.x - map_window->get_cur_x());
+    u6_latch_cry = (sint16) (lc.y - map_window->get_cur_y());
+    map_window->centerCursor();
+    const MapCoord cc = map_window->get_cursorCoord();
+    u6_latch_ccx = (sint16) (cc.x - map_window->get_cur_x());
+    u6_latch_ccy = (sint16) (cc.y - map_window->get_cur_y());
+    map_window->moveCursor(u6_latch_crx, u6_latch_cry);
+  }
   if (a < 0) {
     u6_raw_code(0xFF); // (2CC5 = 0xFF: in no table - "what?", the focus cleared)
     return;
@@ -4387,13 +4400,21 @@ void Event::u6_latch_complete() {
         return;
       }
       u6_face_cursor();
-      if (u6_latch_focused && getenv("U6_OBJLIST_TRACE")) // (with 0492 != 0 the original's direction read keeps the focus)
-        fprintf(stderr, "U6OBJLIST stop: latched map Move with a focus (W6-1b-6a-2c-3b, recorded)\n");
       map_window->set_show_use_cursor(false);
       push_obj = ro;
       push_actor = ra;
       const MapCoord ref = ra ? ra->get_location() : MapCoord(ro->x, ro->y, ro->z);
       get_direction(MapCoord(ref.x, ref.y), "To ");
+      if (u6_latch_focused && u6_latch_focus_kind == 1 && mode == INPUT_MODE) {
+        // [U6 orig] W6-1b-6a-2c-3b-1: the read is 0x16399 with 0492 = 1 kept (the cursor where it was, 0493 / 0494)
+        u6_mdir = 1;
+        u6_mdir_cx = 5 + (u6_latch_crx - u6_latch_ccx);
+        u6_mdir_cy = 5 + (u6_latch_cry - u6_latch_ccy);
+        map_window->set_show_use_cursor(false);
+        map_window->moveCursor(u6_latch_crx, u6_latch_cry);
+        map_window->set_show_cursor(true);
+      } else if (u6_latch_focused && getenv("U6_OBJLIST_TRACE")) // (the inventory focus kept by that read)
+        fprintf(stderr, "U6OBJLIST stop: latched map Move's direction read with the inventory focus (W6-1b-6a-2c-3b-2, recorded)\n");
       return;
     }
     Obj *o = b >= 0x100 ? ob->record_obj(b) : NULL;
@@ -7742,6 +7763,8 @@ void Event::doAction() {
     uint16 cursor_x = loc.x - map_window->get_cur_x();
     uint16 cursor_y = loc.y - map_window->get_cur_y();
     bool u6 = game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style();
+    if (u6)
+      u6_0497 = 0; // [U6 orig] W6-1b-6a-2c-3b-1: 16399.c 242-246 - the focus-1 Enter with 04BE = 0 clears 0497
 
     // [U6 orig] plan 109i-42 §220a: Enter on the idle map cursor (0x16A0F): without a right-click command (ds:2CC5 ==
     // 0xFF) the key is 0x8E, which no main-loop table takes: "what?\n" (0x3D32:00CC) - nuvie's idle Enter path
@@ -8136,6 +8159,7 @@ bool Event::newAction(EventMode new_mode) {
  * This clears visible cursors, and resets all variables used by actions.
  */
 void Event::endAction(bool prompt) {
+  u6_mdir = -1; // [U6 orig] W6-1b-6a-2c-3b-1: the focused direction read ends with its prompt (any way)
   if (last_mode == USE_MODE && u6_first_prompt()) { // [U6 orig] §220p: Use's first read ends - its cursor state for the helper
     u6_use_first_hidden = u6_prompt_no_cursor;
     u6_use_first_free = !input.get_direction;
@@ -8541,6 +8565,117 @@ bool Event::u6_first_prompt() {
  * (0x165F5 -> 0x16D89) TAB brings one back (an inventory panel: the inventory, else the map cursor at the centre) and
  * an ordinary key (Enter, space, ESC, letters, digits, directions - the letter -> Enter and digit mappings need 0492 != 0)
  * is returned to the command: "what?\n" (0x142BB). Modified keys keep their bindings. */
+/* [U6 orig] plan 109 §513 W6-1b-6a-2c-3b-1: a latched map Move's direction read (3151B.c 53-55: 0x17099 -> 0x16399, 04BE = 0)
+ * begun with the map focus (0492 = 1): a direction moves the cell (0..10), Enter / 'M' (04C2 0x87, 16399.c 108-115) -> 0x8E,
+ * or 0xA9 with 0497 and a right-click command (240-251: 0497 = 0, B6A3 / B6A5 = the cell's pixels) - not 0x80: "nowhere."
+ * and, after 0xA9, the latch's 0x8E at the loop's next read: "what?"; a member's digit (352-362: B6DF 0, B6B3, B6AF / B6B1)
+ * -> 0x8E: "nowhere."; space / ESC -> 0492 = 0, the read goes on (nuvie's direction prompt: a direction moves the record,
+ * another key "nowhere."); 0492 = 0's TAB opens the panel's focus again (89-104). The inventory focus is 3b-2 (recorded). */
+bool Event::u6_mdir_key(const SDL_Event *event) {
+  if (u6_mdir < 0)
+    return false;
+  if (!game_type_u6() || mode != INPUT_MODE || last_mode != PUSH_MODE || (!push_obj && !push_actor) || u6_inv_move) {
+    u6_mdir = -1;
+    return false;
+  }
+  if (event->type != SDL_KEYDOWN)
+    return false;
+  const SDL_Keycode sym = event->key.keysym.sym;
+  const SDL_Keymod mod = (SDL_Keymod) event->key.keysym.mod;
+  if (mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
+    return false;
+  View *fv = view_manager->u6_logical_view();
+  if (u6_mdir == 0) {
+    if (sym != SDLK_TAB)
+      return false; // (nuvie's direction prompt)
+    if (fv == (View *) view_manager->get_inventory_view()) {
+      if (getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST stop: latched map Move's direction read with the inventory focus (W6-1b-6a-2c-3b-2, recorded)\n");
+      u6_mdir = -1;
+      return false;
+    }
+    u6_mdir = 1;
+    u6_mdir_cx = u6_mdir_cy = 5;
+    map_window->centerCursor();
+    map_window->set_show_cursor(true);
+    return true;
+  }
+  static const struct { SDL_Keycode k; int d; } dirs[] = {
+    { SDLK_UP, 0 }, { SDLK_RIGHT, 2 }, { SDLK_DOWN, 4 }, { SDLK_LEFT, 6 }, { SDLK_HOME, 7 }, { SDLK_PAGEUP, 1 },
+    { SDLK_END, 5 }, { SDLK_PAGEDOWN, 3 } };
+  static const struct { SDL_Keycode k; int d; } kp[] = {
+    { SDLK_KP_8, 0 }, { SDLK_KP_9, 1 }, { SDLK_KP_6, 2 }, { SDLK_KP_3, 3 }, { SDLK_KP_2, 4 }, { SDLK_KP_1, 5 },
+    { SDLK_KP_4, 6 }, { SDLK_KP_7, 7 } };
+  const bool numlock = (mod & KMOD_NUM) != 0;
+  int dir = -1;
+  for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) if (dirs[i].k == sym) dir = dirs[i].d;
+  if (!numlock) for (size_t i = 0; i < sizeof(kp) / sizeof(kp[0]); i++) if (kp[i].k == sym) dir = kp[i].d;
+  if (dir >= 0) {
+    u6_b6d9 = dir;
+    const int nx = u6_mdir_cx + u6_dir_step_x[dir], ny = u6_mdir_cy + u6_dir_step_y[dir];
+    if (nx >= 0 && nx <= 10 && ny >= 0 && ny <= 10) {
+      u6_mdir_cx = nx;
+      u6_mdir_cy = ny;
+      map_window->moveCursorRelative(u6_dir_step_x[dir], u6_dir_step_y[dir]);
+    }
+    return true;
+  }
+  if (sym == SDLK_SPACE || sym == SDLK_ESCAPE) {
+    u6_mdir = 0; // (0492 = 0: the cursor gone, the read goes on)
+    map_window->set_show_cursor(false);
+    return true;
+  }
+  if (sym == SDLK_TAB) {
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: latched map Move's direction read with the inventory focus (W6-1b-6a-2c-3b-2, recorded)\n");
+    u6_mdir = -1;
+    map_window->set_show_cursor(false);
+    return true;
+  }
+  if (sym == SDLK_LSHIFT || sym == SDLK_RSHIFT || sym == SDLK_LCTRL || sym == SDLK_RCTRL || sym == SDLK_LALT || sym == SDLK_RALT
+      || sym == SDLK_LGUI || sym == SDLK_RGUI || sym == SDLK_CAPSLOCK || sym == SDLK_NUMLOCKCLEAR || sym == SDLK_SCROLLLOCK
+      || sym == SDLK_MODE)
+    return true; // (a modifier alone: no BIOS key)
+  int digit = -1;
+  if (sym >= SDLK_1 && sym <= SDLK_9) digit = (int) (sym - SDLK_1);
+  else if (numlock && sym >= SDLK_KP_1 && sym <= SDLK_KP_9) digit = (int) (sym - SDLK_KP_1);
+  const bool enter = sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_m;
+  Party *party = game->get_party();
+  // (any other key reaches 27A9 and is returned - not 0x80: "nowhere."; the panel codes 0x17099 takes itself are not
+  // modelled in this read - recorded)
+  if (!enter && !(digit >= 0 && digit < party->get_party_size()))
+    digit = -1;
+  bool a9 = false;
+  if (enter) {
+    a9 = u6_0497 != 0 && game->get_command_bar()->get_selected_action() >= 0;
+    u6_0497 = 0;
+    u6_cursor_px = (sint16) (u6_mdir_cx << 4);
+    u6_cursor_py = (sint16) (u6_mdir_cy << 4);
+    u6_map_pick_rec(map_window->get_cursorCoord().x, map_window->get_cursorCoord().y, map_window->get_cursorCoord().z); // (0x15747 at the cell)
+    u6_set_pick(map_window->get_cursorCoord().x, map_window->get_cursorCoord().y);
+  } else if (digit >= 0) {
+    Actor *m = party->get_actor((uint8) digit);
+    if (m) {
+      u6_pick_dark = 0;
+      u6_pick_rec = m->get_actor_num();
+      if (player->u6_aboard()) { const MapCoord c = u6_centre_loc(); u6_set_pick(c.x, c.y); }
+      else u6_set_pick(m->get_x(), m->get_y());
+    }
+  }
+  u6_mdir = -1;
+  map_window->set_show_cursor(false);
+  endAction(); // (INPUT -> PUSH_MODE)
+  scroll->display_string("nowhere.\n");
+  push_obj = NULL;
+  push_actor = NULL;
+  endAction(true);
+  if (a9) { // (the latch set again: the command loop's next read is 0x8E - "what?")
+    scroll->display_string("what?\n");
+    scroll->display_prompt();
+  }
+  return true;
+}
+
 bool Event::u6_prompt_key(const SDL_Event *event) {
   if (event->type != SDL_KEYDOWN || !(u6_first_prompt() || u6_use_target_prompt() || u6_move_latched_target())) // §220p: Use's second reads too
     return false;
@@ -8615,6 +8750,7 @@ void Event::u6_idle_map_cursor() {
   moveCursorToMapWindow(); // select_from_inventory false, the inventory cursor hidden, the map cursor shown
   map_window->centerCursor();
   cursor_mode = true;
+  u6_0497 = 1; // [U6 orig] W6-1b-6a-2c-3b-1: the sticky 0497 (0x16D89)
 }
 
 static const char eventModeStrings[][17] = {
