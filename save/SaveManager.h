@@ -77,6 +77,7 @@ class SaveManager : public GUI_CallBack
  bool load(SaveSlot *save_slot);
  bool save(SaveSlot *save_slot);
  bool quick_save(int save_num, bool load);
+ bool quiet_save(int save_num); // plan 109 §513 W6-1a: the quick save file written with no text
  bool selftest_save(int save_num); // plan 104 self-test (U6_SELFTEST): a quick save without the UI checks
  bool selftest_load(int save_num); // plan 109i-42 section 113: same production load path, without UI checks
  bool u6_load_is_startup() const { return u6_startup; }

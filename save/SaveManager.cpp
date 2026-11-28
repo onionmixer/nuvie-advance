@@ -248,6 +248,13 @@ bool SaveManager::quick_save(int save_num, bool load)
  * without quick_save's mode checks (the self-test runs inside load_game) */
 bool SaveManager::selftest_save(int save_num)
 {
+	return quiet_save(save_num);
+}
+
+/* [U6 orig] plan 109 §513 W6-1a: the save command 0xAA's Y (0x14350 -> 0x14EDF) writes the save with no text - here the
+ * quick save file nuvie<tag>qs<nnn>.sav, without quick_save's "saving quick save" line */
+bool SaveManager::quiet_save(int save_num)
+{
 	if(save_num < 0 || save_num > 999)
 		return false;
 	char end_buf[8];

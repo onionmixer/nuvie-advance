@@ -375,7 +375,8 @@ bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
   if (mods & KMOD_ALT) {
     // [U6 orig] plan 109 §513 C3-1b: DOS Alt + three digits is a BIOS character - 0x16399 returns it raw in any of its
     // states (16399.c 27-29), so the digits also count with the panel cursor / a pending target (only 149 / 150 act there)
-    if (mode == MOVE_MODE || (game_type_u6() && !game->is_new_style() && (mode == EQUIP_MODE || mode == INPUT_MODE)))
+    if (mode == MOVE_MODE || (game_type_u6() && !game->is_new_style() && (mode == EQUIP_MODE || mode == INPUT_MODE
+                                                                     || mode == ATTACK_MODE))) // (W6-1a: Attack's prompt)
       switch (event->key.keysym.sym) {
         case SDLK_KP_0:
         case SDLK_0: alt_code_str[alt_code_len++] = '0';
@@ -3793,22 +3794,69 @@ bool Event::actor_exists(Actor *a) {
 /* [U6 orig] plan 109 §513 C3-1b: 0x1E45A (down) / 0x1E48E (up) - the window 0xB6BE first; down while 07CE + 4 < E6F6,
  * up while 07CE > 3: 07CE += / -= 4, 0x1DF45 (the inventory; over the stats panel; not on the party list), then 0xB6D0;
  * refused, 0xB6BE stays the current window (1E45A.c / 1E48E.c) */
-bool Event::u6_alt_digit(SDL_Keycode k) {
+/* [U6 orig] plan 109 §513 W6-1a: a raw code 0x80..0xFF from 0x16399 (the BIOS character).
+ * - a line input (0x1737A takes 0x20..0x7E) or a Y / N loop (0x17099 until Y / N) drops it;
+ * - a target prompt reads it once (Attack 0x2DB5F, Get / Drop / Move / Talk / Look / Use 0x14251): 0x8E selects at the
+ *   cursor (Enter), anything else is an unmapped key there ("what?\n" 0x2DBA5 / 0x142BB; Drop's "Location: " ignores the
+ *   code and uses B6AF / B6B1, -1 after an inventory pick 0x15747 - as ESC) - nuvie's wrong-key path (cancelAction);
+ * - the key redirections (KEYINPUT_MODE: the spell letters take 0x41..0x5A only, 16399.c 118-171) drop it (the Cast
+ *   icon's list "other key" route is W6-1a-2);
+ * - otherwise 0x13C64 tries 0x13CBD (letters), the digits, 0x140B6: 0x81..0x8A run Attack / Cast / Talk / Look / Get /
+ *   Drop / Move / Use / Rest / Combat without the letters' setup (0x13CE9-0x13E5D) - the icons' path
+ *   (CommandBar::try_selected_action); 0x8F Pass (0x14395, the handler of space / ESC); 0xAA "Save game? " (0x1430E);
+ *   anything else "what?\n" and the focus cleared (13C64.c 45-50). */
+void Event::u6_raw_code(uint16 c) {
+  // (not yet: 0x80 walk = W6-1c; 0x90..0xA9 that 0x17099 handles itself, table cs:0x170D5 = W6-1b - 0x97 / 0x98 / 0x9B..0x9E /
+  // 0xA1 are its default and go on)
+  if (c == 0x80 || (c >= 0x90 && c <= 0xA9 && c != 0x97 && c != 0x98 && !(c >= 0x9B && c <= 0x9E) && c != 0xA1))
+    return;
+  if (scroll->is_input_open() || mode == KEYINPUT_MODE)
+    return;
+  if (mode != MOVE_MODE && mode != EQUIP_MODE) {
+    if (c == 0x8E)
+      doAction();
+    else
+      keybinder->handle_wrong_key_pressed();
+    return;
+  }
+  if (c >= 0x81 && c <= 0x8A) {
+    game->get_command_bar()->try_selected_action((sint8)(c - 0x81)); // (the idle focus kept, §220d)
+    return;
+  }
+  if (mode == EQUIP_MODE)
+    cancelAction(); // (the idle panel focus cleared: 0x16125(0) / 13C64.c 49)
+  if (c == 0x8F) {
+    cancelAction(); // MOVE_MODE: Player::pass, as space
+    return;
+  }
+  if (c == 0xAA) {
+    if (game->is_armageddon()) // [U6 orig] 0x1430E: ds:033D set - nothing
+      return;
+    scroll->display_string("Save game? ");
+    active_alt_code = 0xAA;
+    get_scroll_input("yn", false); // (0x17099 until Y / N)
+    return;
+  }
+  keybinder->handle_wrong_key_pressed();
+}
+
+int Event::u6_alt_digit(SDL_Keycode k) {
   char d = 0;
   if (k >= SDLK_0 && k <= SDLK_9) d = (char)('0' + (k - SDLK_0));
   else if (k >= SDLK_KP_1 && k <= SDLK_KP_9) d = (char)('1' + (k - SDLK_KP_1));
   else if (k == SDLK_KP_0) d = '0';
   if (!d)
-    return false;
+    return -1;
   if (alt_code_len < 3) alt_code_str[alt_code_len++] = d;
   alt_code_str[alt_code_len] = '\0';
   if (alt_code_len == 3) {
     const uint16 c = (uint16)strtol(alt_code_str, NULL, 10);
     clear_alt_code();
-    if (c == 149 || c == 150) // (the other codes: no effect during the wait)
+    if (c == 149 || c == 150)
       u6_raw_page(c == 150);
+    return c ? c : 1;
   }
-  return true;
+  return 0;
 }
 
 void Event::u6_raw_page(bool down) {
@@ -3836,6 +3884,13 @@ void Event::alt_code_input(const char *in) {
   static Obj obj;
   uint8 a_num = 0;
   switch (active_alt_code) {
+    case 0xAA: // [U6 orig] plan 109 §513 W6-1a: 0x1430E's answer
+      scroll->display_string("\n");
+      if (in && (in[0] == 'y' || in[0] == 'Y'))
+        game->get_save_manager()->quiet_save(0); // (0x14EDF prints nothing)
+      scroll->display_prompt();
+      active_alt_code = 0;
+      break;
     case 300: // show NPC portrait (FIXME: should be show portrait number)
       if (a) {
         am->print_actor(a); //print actor debug info
@@ -3994,6 +4049,14 @@ void Event::alt_code(const char *cs) {
   // cases 149 / 150 page the inventory with no test (IDA 0x17199 / 0x171A4)
   if (game_type_u6() && !game->is_new_style() && (c == 149 || c == 150)) {
     u6_raw_page(c == 150);
+    return;
+  }
+  // [U6 orig] plan 109 §513 W6-1a: any Alt + 128..255 is that BIOS character, a raw code for 0x16399 / 0x17099 / 0x13C64 (the
+  // tables 0x13CBD / 0x140B6). 213..215 are nuvie's codes for the original's 0xD5..0xD7; nuvie's 216 / 222 act only with
+  // the cheats enabled (the original has no 0xD8 / 0xDE: "what?")
+  if (game_type_u6() && !game->is_new_style() && c >= 128 && c <= 255 && c != 213 && c != 214 && c != 215
+      && !((c == 216 || c == 222) && game->are_cheats_enabled())) {
+    u6_raw_code(c);
     return;
   }
   if (mode != MOVE_MODE) // (the other codes as before: map mode only)

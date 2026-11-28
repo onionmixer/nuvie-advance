@@ -255,8 +255,13 @@ GUI_status PortraitView::HandleEvent(const SDL_Event *event)
           }
         if(alt)
             return(GUI_YUM);
-        if((SDL_GetModState() & KMOD_ALT) && Game::get_game()->get_event()->u6_alt_digit(k))
-            return(GUI_YUM);
+        if(SDL_GetModState() & KMOD_ALT)
+          {
+            const int r = Game::get_game()->get_event()->u6_alt_digit(k);
+            // [U6 orig] W6-1a: another completed code ends the wait and is dropped (0x2F969's 0x17099 returns it)
+            if(r == 0 || r == 149 || r == 150)
+              return(GUI_YUM);
+          }
     }
     if(waiting
        && (event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_KEYDOWN))

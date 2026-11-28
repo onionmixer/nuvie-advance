@@ -5360,7 +5360,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         static const struct { const char *n; SDL_Keycode sym; SDL_Scancode sc; } keys[] = {
             { "tab", SDLK_TAB, SDL_SCANCODE_TAB }, { "return", SDLK_RETURN, SDL_SCANCODE_RETURN }, { "space", SDLK_SPACE, SDL_SCANCODE_SPACE },
             { "escape", SDLK_ESCAPE, SDL_SCANCODE_ESCAPE }, { "right", SDLK_RIGHT, SDL_SCANCODE_RIGHT }, { "left", SDLK_LEFT, SDL_SCANCODE_LEFT },
-            { "d", SDLK_d, SDL_SCANCODE_D }, { "1", SDLK_1, SDL_SCANCODE_1 }, { "2", SDLK_2, SDL_SCANCODE_2 } };
+            { "d", SDLK_d, SDL_SCANCODE_D }, { "1", SDLK_1, SDL_SCANCODE_1 }, { "2", SDLK_2, SDL_SCANCODE_2 },
+            { "y", SDLK_y, SDL_SCANCODE_Y }, { "n", SDLK_n, SDL_SCANCODE_N } }; // plan 109 §513 W6-1a: y n (the release ends the input)
         const char *n=luaL_checkstring(L,2); size_t i=0;
         for(; i<sizeof(keys)/sizeof(keys[0]) && strcmp(n,keys[i].n); i++) ;
         if(i==sizeof(keys)/sizeof(keys[0])) return luaL_error(L,"real-key: unknown key");
