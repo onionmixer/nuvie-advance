@@ -4181,7 +4181,9 @@ void Event::u6_cast_foreign_code(uint16 c) {
       u6_cast_list_raw(c);
     else
       u6_raw_panel(c);
-  } else if (c == 0x95 || c == 0x96 || c == 0x9F || c == 0xA0 || (c >= 0xA2 && c <= 0xA5) || c == 0xA7 || c == 0xA8) {
+  } else if (c == 0x95 || c == 0x96) {
+    u6_raw_page(c == 0x96); // (W6-1a-2b-4a: over that panel - the existing model: skipped on the party list)
+  } else if (c == 0x9F || c == 0xA0 || (c >= 0xA2 && c <= 0xA5) || c == 0xA7 || c == 0xA8) {
     if (getenv("U6_SCROLL_TRACE"))
       fprintf(stderr, "U6RAWPANEL cast list foreign %x (W6-1a-2b-4 / 2c / 5b)\n", (unsigned) c); // (test only)
   } else
@@ -4544,9 +4546,13 @@ void Event::u6_cast_list_raw(uint16 c) {
       u6_cast_foreign = true;
       view_manager->u6_panel_refresh();
       return;
-    case 0x95: case 0x96: case 0x9F: case 0xA0: case 0xA7: case 0xA8:
+    case 0x95: // [U6 orig] W6-1a-2b-4a: 0x17199 / 0x171A4 -> 0x1E48E / 0x1E45A: 07CE -/+ 4, 0x1DF45 over the list
+    case 0x96:
+      u6_raw_page(c == 0x96);
+      return;
+    case 0x9F: case 0xA0: case 0xA7: case 0xA8:
       if (getenv("U6_SCROLL_TRACE"))
-        fprintf(stderr, "U6RAWPANEL cast list %x (W6-1a-2b-4 / 2c)\n", (unsigned) c); // (test only)
+        fprintf(stderr, "U6RAWPANEL cast list %x (W6-1a-2b-4b / 2c)\n", (unsigned) c); // (test only)
       return;
     case 0xA9:
       if (getenv("U6_SCROLL_TRACE"))

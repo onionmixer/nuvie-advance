@@ -88,6 +88,10 @@ public:
  void u6_set_row_spell(sint16 s, bool keep_pick) { u6_row_spell = s; u6_row_keep = keep_pick; }
  bool u6_take_row_keep() { bool k = u6_row_keep; u6_row_keep = false; return k; }
  uint8 u6_cell_spell(int cell) const { return u6_ebb6[cell & 7]; }
+ // [U6 orig] plan 109 §513 W6-1a-2b-4a: 0x1DF45 drawn over the list (0x95 / 0x96 in it): 1 whole, 2 the residue after a
+ // 0x21833 page (its clearing x 0xB0..0x12F, y 0x0E..0x4F leaves the strip and the weights' row), 0 none
+ uint8 u6_overdraw = 0;
+ void u6_set_overdraw(uint8 s) { u6_overdraw = s; update_display = true; }
  bool u6_take_map_cast() { bool m = u6_map_cast; u6_map_cast = false; return m; }
  void u6_set_map_cast(bool m) { u6_map_cast = m; } // §220o: the icon Cast's raw key casts the cursor spell as a map press
  bool u6_classic_view() { return u6_classic(); }

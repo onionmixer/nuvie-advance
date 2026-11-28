@@ -40,6 +40,7 @@
 #include "MsgScroll.h"
 #include "UseCode.h"
 #include "ViewManager.h"
+#include "InventoryView.h"
 #include "Script.h"
 #include "U6ObjListBridge.h"
 #include "U6objects.h"
@@ -179,6 +180,8 @@ void SpellView::u6_page_from_cursor()
  * and EBB0 (the first later circle). EBAA = the rows drawn; cells past them keep their old spells. */
 void SpellView::u6_draw_page()
 {
+	if(u6_overdraw == 1)
+		u6_overdraw = 2; // [U6 orig] W6-1a-2b-4a: 0x21833 clears x 0xB0..0x12F, y 0x0E..0x4F only (21833.c 34)
 	int di = -1, prevb = -1, firstc = -1, pagec = -1, shown = 0, count = 0;
 	u6_tgt[0] = u6_tgt[1] = u6_tgt[2] = u6_tgt[3] = 0xFF;
 	for(int c = 0; c < 8; c++)
@@ -333,6 +336,7 @@ sint16 SpellView::u6_enter(sint16 saved)
 
 void SpellView::Display(bool full_redraw)
 {
+ const bool u6_od = u6_overdraw != 0 && Game::get_game()->get_game_type() == NUVIE_GAME_U6;
  if(full_redraw || update_display)
    {
     screen->fill(bg_color, area.x, area.y + NEWMAGIC_BMP_H, area.w, area.h - NEWMAGIC_BMP_H);
@@ -346,6 +350,24 @@ void SpellView::Display(bool full_redraw)
  DisplayChildren(full_redraw);
 #if 1 // FIXME: This shouldn't need to be in the loop
  update_buttons(); // It doesn't seem to hurt speed though
+ if(u6_od)
+ { // [U6 orig] plan 109 §513 W6-1a-2b-4a: 0x1DF45's parts over the list - whole, or only outside 0x21833's clearing
+   InventoryView *iv = Game::get_game()->get_view_manager()->get_inventory_view();
+   if(iv && iv->u6_placed()) // (placed by u6_redraw_1df45_ungated)
+   {
+     const SDL_Rect ia = iv->GetRect(); // the panel's origin (0xB0, 8)
+     if(u6_overdraw == 2)
+     {
+       SDL_Rect r = { (Sint16)ia.x, (Sint16)(ia.y + (0x0E - 0x08)), 0x12F - 0xB0 + 1, 0x4F - 0x0E + 1 };
+       unsigned char *kept = screen->copy_area(&r);
+       iv->u6_draw_1df45_parts();
+       screen->restore_area(kept, &r);
+     }
+     else
+       iv->u6_draw_1df45_parts();
+     screen->update(ia.x, ia.y, ia.w, ia.h);
+   }
+ }
  screen->update(area.x, area.y, area.w, area.h);
 #else
  if(full_redraw || update_display)

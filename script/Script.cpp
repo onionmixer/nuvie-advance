@@ -5310,6 +5310,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); InventoryWidget *w=iv->get_inventory_widget();
         lua_pushinteger(L,iv->get_party_member_num()); lua_pushinteger(L,w->u6_row_offset()); lua_pushinteger(L,w->get_container() ? b->obj_record(w->get_container()) : -1);
         lua_pushboolean(L,g->get_view_manager()->get_current_view()==(View *)iv); lua_pushinteger(L,w->get_container() ? (int)w->get_container()->obj_n : -1); return 5; }
+    else if(!strcmp(op,"inv-placed")) { lua_pushboolean(L,g->get_view_manager()->get_inventory_view()->u6_placed()); return 1; } // (W6-1a-2b-4a, test only, read-only)
+    else if(!strcmp(op,"spell-overdraw")) { lua_pushinteger(L,g->get_view_manager()->get_spell_view()->u6_overdraw); return 1; } // plan 109 §513 W6-1a-2b-4a (test only, read-only): 0 / 1 whole / 2 residue
     else if(!strcmp(op,"actor-cursor")) { ActorView *av=g->get_view_manager()->get_actor_view(); lua_pushboolean(L,av->get_show_cursor()); lua_pushinteger(L,av->u6_cursor_button()); return 2; } // plan 109 §513 W6-1a-2b-3b-2 (test only, read-only): the stats cursor shown, its button
     else if(!strcmp(op,"inv-cursor-button")) { // plan 109 §513 W6-1a-2b-3b-1 (test only): the inventory cursor put on command icon n (0..4), no erase
         InventoryView *iv=g->get_view_manager()->get_inventory_view(); iv->moveCursorToButton((uint8)luaL_checkinteger(L,2)); iv->selftest_update_cursor(); return 0; }

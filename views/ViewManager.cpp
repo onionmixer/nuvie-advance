@@ -208,6 +208,8 @@ bool ViewManager::set_current_view(View *view)
 
  if(actor_view && game_type == NUVIE_GAME_U6)
    actor_view->u6_set_overdraw(false); // plan 109 §513 C3-2: another panel (or the stats panel drawn anew by 0x1D4DA)
+ if(spell_view && game_type == NUVIE_GAME_U6)
+   spell_view->u6_set_overdraw(0); // (W6-1a-2b-4a: another panel, or the list opened - 0x21671 clears the panel)
  if(portrait_view && game_type == NUVIE_GAME_U6)
    portrait_view->u6_set_overdraw(false); // (W2)
  if(game_type == NUVIE_GAME_U6 && view != current_view)
@@ -1609,6 +1611,19 @@ void ViewManager::u6_redraw_1df45_ungated()
 {
  if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style() || current_view == NULL)
    return;
+ if(spell_view && inventory_view && current_view == (View *)spell_view)
+   {
+    // [U6 orig] plan 109 §513 W6-1a-2b-4a: over the Cast list (04C0 0xA1) as over the stats panel
+    if(!inventory_view->u6_placed()) // (never shown yet: placed once, as AddWidget does - its parts need the screen)
+      { gui->AddWidget((GUI_Widget *)inventory_view); gui->removeWidget((GUI_Widget *)inventory_view); }
+    if(inventory_view->get_doll_widget())
+      { inventory_view->get_doll_widget()->u6_trace_clear(); u6_doll_snapshot(inventory_view->get_doll_widget(), u6_two_hand_flag()); }
+    if(inventory_view->get_inventory_widget())
+      { inventory_view->get_inventory_widget()->u6_grid_trace_clear(); inventory_view->get_inventory_widget()->u6_1df45_correct(); }
+    u6_ptext_seed_1df45();
+    spell_view->u6_set_overdraw(1);
+    return;
+   }
  if(current_view == (View *)inventory_view)
    { u6_status_number(true); return; }
  if(current_view == (View *)party_view && !inventory_view->is_picking_pocket())
