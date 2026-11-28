@@ -1375,7 +1375,7 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
       && (!owner.same() || (was_active && !owner.bridge->active())); };
   if (game->user_paused())
     return false;
-  if (obj && obj->is_on_map() && map_window->tile_is_black(obj->x, obj->y, obj)) {
+  if (!u6_use_latched && obj && obj->is_on_map() && map_window->tile_is_black(obj->x, obj->y, obj)) { // (W6-1b-6a-2c-4: not after the latch)
     Obj *bottom_obj = obj_manager->get_obj(obj->x, obj->y, obj->z, false);
     if (game->get_game_type() == NUVIE_GAME_U6 && bottom_obj->obj_n == OBJ_U6_SECRET_DOOR // hack for frame 2
         && !map_window->tile_is_black(obj->x, obj->y, bottom_obj))
@@ -1503,17 +1503,25 @@ bool Event::use(Actor *actor, uint16 x, uint16 y) {
   // [U6 orig] 0x35910 (plan 109i-42 §211): aboard, 0x35785 of the actor record (its own vehicle - roster[2C54] - is not
   // refused); the ten types are usable in the original whatever nuvie's usecode table says
   bool aboard_refused = game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard() && u6_aboard_use_refused(NULL, actor);
+  // [U6 orig] plan 109 §513 W6-1b-6a-2c-4: after the latch 0x35809 has no visibility test and names every record (28-36),
+  // then the usable test (39-41: "\nNot usable\n")
+  const bool latched = u6_use_latched;
+  const bool blk = !latched && map_window->tile_is_black(x, y);
 
-  if (!map_window->tile_is_black(x, y) && (aboard_refused || usecode->has_usecode(actor))) {
+  if (!blk && (latched || aboard_refused || usecode->has_usecode(actor))) {
     if (game->get_game_type() == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_HORSE_WITH_RIDER)
       scroll->display_string("horse");
+    else if (latched)
+      scroll->display_string(actor_text_name(actor)); // [U6 orig] W6-1b-6a-2c-4: 0x1D15C of the actor record (a member: its roster name)
     else
       scroll->display_string(u6_name(obj)); // [U6 orig] 0x358CF: the name alone (plan 109i-39b)
     scroll->display_string("\n");
   }
-  if (!map_window->tile_is_black(x, y) && aboard_refused) {
+  if (latched && !aboard_refused && !usecode->has_usecode(actor)) {
+    scroll->display_string("\nNot usable\n");
+  } else if (!blk && aboard_refused) {
     scroll->display_string("\nNot while aboard ship!\n");
-  } else if (!map_window->tile_is_black(x, y) && usecode->has_usecode(actor)) {
+  } else if (!blk && usecode->has_usecode(actor)) {
     MapCoord player_loc = player->get_actor()->get_location();
     MapCoord target = MapCoord(x, y, player_loc.z);
 
@@ -4202,10 +4210,10 @@ void Event::u6_raw_repeat() {
     }
     return;
   }
-  if (a >= 2 && a <= 6) { // [U6 orig] W6-1b-6a-2a / 2b / 2c-1..3: Talk / Look / Get / Drop / Move - the loop's read (0x14251) takes the latch's 0x8E
-    cb->try_selected_action(); // ("Talk-" / "Look-" / "Get-" / "Drop-" / "Move-", the target prompt)
+  if (a >= 2 && a <= 7) { // [U6 orig] W6-1b-6a-2a / 2b / 2c-1..4: Talk / Look / Get / Drop / Move / Use - the loop's read (0x14251) takes the latch's 0x8E
+    cb->try_selected_action(); // ("Talk-" / "Look-" / "Get-" / "Drop-" / "Move-" / "Use-", the target prompt)
     if (mode == INPUT_MODE && (last_mode == TALK_MODE || last_mode == LOOK_MODE || last_mode == GET_MODE || last_mode == DROP_MODE
-        || last_mode == PUSH_MODE))
+        || last_mode == PUSH_MODE || last_mode == USE_MODE))
       u6_latch_complete();
     return;
   }
@@ -4238,6 +4246,46 @@ void Event::u6_latch_complete() {
     }
     endAction(); // (mode = prev_mode)
     doAction();
+    return;
+  }
+  if (last_mode == USE_MODE) {
+    // [U6 orig] W6-1b-6a-2c-4: 0x35809 with the words as they are - 14-23 the 'U' transform (FFFF with B6AF set and not
+    // aboard: the 0x2FFA9(-1) alias square), FFFF -> "nothing"; a record / actor: the ported Use with B6AF / B6B1 as the
+    // range's square (no visibility gate, every record named)
+    endAction(); // (mode = USE_MODE)
+    u6_pick_command('U');
+    const sint16 b = (sint16) u6_pick_rec;
+    U6ObjListBridge *ob = U6ObjListBridge::get();
+    Obj *o = (ob->active() && b >= 0x100 && b < U6ObjList::N) ? ob->record_obj(b) : NULL;
+    Actor *ra = (b >= 0 && b < 0x100) ? game->get_actor_manager()->get_actor((uint8) b) : NULL;
+    if (b < 0 || (!o && !ra)) {
+      if (b >= 0 && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST stop: latched Use's record %d has no object (W6-1b-6a-2c-4, recorded)\n", (int) b);
+      scroll->display_string("nothing\n");
+      endAction(true);
+      return;
+    }
+    const MapCoord sq((uint16) u6_pick_x, (uint16) u6_pick_y, player->get_actor()->get_z());
+    U6ObjListBridge::CallOwner uowner(ob);
+    const bool uwas_active = ob->active();
+    u6_use_latched = true;
+    if (o)
+      use(o, &sq);
+    else
+      use(ra, sq.x, sq.y);
+    u6_use_latched = false;
+    if (!uowner.same() || (uwas_active && !ob->active()))
+      return;
+    // (as doAction's USE branch after the use: a handler's second read opens its prompt - an ordinary read, the latch spent)
+    ScriptThread *us = usecode ? usecode->get_running_script() : NULL;
+    if (us != NULL) {
+      switch (us->get_state()) {
+        case NUVIE_SCRIPT_GET_DIRECTION : get_direction(""); break;
+        case NUVIE_SCRIPT_GET_OBJ : get_target(""); break;
+      }
+    }
+    if (mode == USE_MODE && (us == NULL || us->is_running() == false))
+      endAction(true);
     return;
   }
   if (last_mode == PUSH_MODE) {

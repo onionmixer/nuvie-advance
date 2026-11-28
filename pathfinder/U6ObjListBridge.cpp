@@ -15451,7 +15451,10 @@ int U6ObjListBridge::pick_transform(char cmd, int r, int b6af, int b6b1, bool ab
             c = m->next_at();
         return c;
     };
-    auto resolve = [&](int q, bool &rok) { rok = true; if(q < 0) return q; return combat_resolve(q, rok); };
+    // [U6 orig] plan 109 §513 W6-1b-6a-2c-4: 0x2D04C only reads the record's word - a contained record (a latched Use's
+    // stale B6B3) is resolved without nuvie's map binding test
+    auto resolve = [&](int q, bool &rok) { rok = true; if(q < 0) return q;
+        return combat_resolve(q, rok, !(q < U6ObjList::N && (m->flags[q] & 0x18) != 0)); };
     bool rok = true;
     if(cmd == 'G')
     {
@@ -15478,6 +15481,19 @@ int U6ObjListBridge::pick_transform(char cmd, int r, int b6af, int b6b1, bool ab
     }
     else if(cmd == 'U')
     {
+        if(r == -1 && b6af != -1 && !aboard)
+        {
+            // [U6 orig] plan 109 §513 W6-1b-6a-2c-4: 35809.c 14-23 - 0x2D04C(-1) = -1, 3548[-1] = ds:3546's type 0xA9 is none of
+            // 1AE / 1AF / 1AC -> 0x2FFA9(-1): pos[-1]'s alias square (reference environment 512,711, as 'G'), then 0x2D04C again
+            int c = m->first_at(m->level, 711, 512, m->tf2tab, m->bttab);
+            while(c >= 0 && (ignore(c) || c < 0x100))
+                c = m->next_at();
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST use: 0x2FFA9(-1) alias square 512,711 level %d -> %d\n", (int)m->level, c);
+            if(c >= 0) { c = resolve(c, rok); if(!rok) return c; }
+            ok = true;
+            return c;
+        }
         if(r < 0) { if(b6af != -1) return r; ok = true; return r; }   // 0x2D04C(-1) = -1, then 3548[-1] read: not said
         if(!valid(r)) return r;
         r = resolve(r, rok); if(!rok || !valid(r)) return r;
