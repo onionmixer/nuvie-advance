@@ -285,6 +285,8 @@ void ViewManager::set_portrait_mode(Actor *actor, const char *name)
    { u6_e70d = 0; u6_e70b = 0; u6_window = 0xB6D0; } // (2F969.c 133: E70B = 0 too; C3-1b: 0x2FC83 selects 0xB6D0, always)
  if(portrait_view->set_portrait(actor, name) == true)
   {
+   if(game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+     u6_ptext_seed_look(name); // plan 109 §513 C3-1b stage 3b: 0x2F969 drew its panel and the name in 0xB6BE
    portrait_view->u6_set_solo_clamp_off(u6_member); // (the written 04B3 is carried as it is)
    set_current_view((View *)portrait_view);
    portrait_view->u6_set_solo_clamp_off(false);
@@ -1050,7 +1052,11 @@ void ViewManager::u6_panel_refresh()
    return;
  u6_033a = 0;
  u6_window = 0xB6D0;
- u6_ptext.clear_cells(); // (C3-1b: the panel repainted whole) // [U6 orig] plan 109 §513 C3-1b: 0x13A67's panel draws 0x1E2B5 / 0x1D4DA / 0x1D25C / 0x2F969 end with 0xB6D0
+ u6_ptext.clear_cells(); // (C3-1b: the panel repainted whole)
+ if(current_view != NULL && current_view == (View *)actor_view)
+   u6_ptext_seed_stats();  // (C3-1b stage 3b: 0x13A67 -> 0x1D4DA)
+ else if(current_view != NULL && current_view == (View *)party_view)
+   u6_ptext_seed_party();  // (0x13A67 -> 0x1D25C) // [U6 orig] plan 109 §513 C3-1b: 0x13A67's panel draws 0x1E2B5 / 0x1D4DA / 0x1D25C / 0x2F969 end with 0xB6D0
  if(actor_view && current_view == (View *)actor_view)
    actor_view->u6_set_overdraw(false); // [U6 orig] plan 109 §513 C3-2: 0x13A67 -> 0x1D4DA redraws the stats panel
  if(current_view != NULL && current_view == (View *)inventory_view && inventory_view->get_inventory_widget())
@@ -1247,6 +1253,50 @@ void ViewManager::u6_ptext_seed_1df45()
    for(const char *p = i + 2; *p; p++) u6_ptext.put((uint8)*p); // the I: number, as 0x17C83 prints it (a 7-digit one wraps)
  u6_ptext.put(-1);
  for(int r = 0; r < 12; r++) for(int c = 0; c < 17; c++) { u6_ptext.ch[r][c] = keep[r][c]; u6_ptext.garg[r][c] = keepg[r][c]; } // (its own drawing)
+}
+
+void ViewManager::u6_ptext_replay(int r, int c, const std::string &s)
+{
+ uint8 keep[12][17]; bool keepg[12][17];
+ for(int y = 0; y < 12; y++) for(int x = 0; x < 17; x++) { keep[y][x] = u6_ptext.ch[y][x]; keepg[y][x] = u6_ptext.garg[y][x]; }
+ u6_ptext.cursor(r, c);
+ for(size_t k = 0; k < s.size(); k++) u6_ptext.put((uint8)s[k]);
+ u6_ptext.put(-1);
+ for(int y = 0; y < 12; y++) for(int x = 0; x < 17; x++) { u6_ptext.ch[y][x] = keep[y][x]; u6_ptext.garg[y][x] = keepg[y][x]; }
+}
+
+void ViewManager::u6_ptext_seed_stats()
+{
+ // [U6 orig] 0x1D4DA (1D4DA.c 51-54): "%d%/%d" of the level and the experience at (0xB, 10) - nuvie's ActorView prints the
+ // same pair (ActorView.cpp "%d/%d"); the panel repainted whole
+ u6_ptext.clear_cells();
+ Actor *a = actor_view ? party->get_actor(actor_view->get_party_member_num()) : NULL;
+ char s[24] = "";
+ if(a) snprintf(s, sizeof(s), "%d/%d", a->get_level(), a->get_exp());
+ u6_ptext_replay(0xB, 10, s);
+}
+
+void ViewManager::u6_ptext_seed_party()
+{
+ // [U6 orig] 0x1D25C (IDA 0x1D306-0x1D3F0): per listed member k, "%3d\n" (ds:0862) at ((k - top) * 2 + 2, 0xE) and the name
+ // "%s\n" (ds:0867) at ((k - top) * 2 + 3, 3) - the last listed name's LF leaves the cursor on the next row (the bottom kept)
+ u6_ptext.clear_cells();
+ if(!party_view || !party)
+   return;
+ int top = party_view->u6_row_offset(), n = party->get_party_size();
+ int last = (top + 5 < n ? top + 5 : n) - 1;
+ if(last < top)
+   return;
+ const char *nm = party->get_actor_name((uint8)last);
+ u6_ptext_replay((last - top) * 2 + 3, 3, std::string(nm ? nm : "") + "\n");
+}
+
+void ViewManager::u6_ptext_seed_look(const char *name)
+{
+ // [U6 orig] 0x2F969 (2F969.c 110-122): 0xB6BE selected, the name "%s\n" (ds:1D6D) at (10, (0x11 - len) >> 1)
+ u6_ptext.clear_cells();
+ std::string s = name ? name : "";
+ u6_ptext_replay(10, (int)((0x11 - (unsigned)s.size()) >> 1), s + "\n");
 }
 
 void ViewManager::u6_ptext_feed(const std::string &s)

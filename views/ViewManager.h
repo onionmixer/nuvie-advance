@@ -172,6 +172,10 @@ class ViewManager
  void u6_ptext_seed_full();   // plan 109 §513 C3-1b: 0x1E2B5 (+ 0x1D40C) - every cell repainted, the cursor after the combat mode
  void u6_ptext_seed_1df45();  // 0x1DF45 - its footprint repainted, the cursor after the I: number
  void u6_ptext_feed(const std::string &s); // the text 0x1753A puts into 0xB6BE while it is current
+ void u6_ptext_seed_stats();  // plan 109 §513 C3-1b stage 3b: 0x1D4DA - its last print, "%d%/%d" (level / exp) at (0xB, 10)
+ void u6_ptext_seed_party();  // 0x1D25C - its last print, the last listed name "%s\n" at ((k - top) * 2 + 3, 3)
+ void u6_ptext_seed_look(const char *name); // 0x2F969 - the name "%s\n" at (10, (17 - len) / 2)
+ void u6_ptext_replay(int r, int c, const std::string &s); // the cursor, the text, the flush - the panel's own cells kept out
  void u6_ptext_draw();        // the cells drawn over the inventory panel (after its own paint)
  void u6_talk_inventory(Actor *npc, int arg); // plan 109 §513 2c-2: the talk opcode 0xBE (0x20834-0x20886)
  void u6_draw_1e2b5(int slot = -1); // plan 109 §513 2b-4b / 2c-2: 0x1E2B5 at once (Resurrect / Enchant: 2C54; talk 0xBE: a slot)
