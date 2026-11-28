@@ -180,6 +180,7 @@ friend class Magic; // FIXME
  bool u6_drop_cmd;        // this Drop was opened as a command (drop_start); MapWindow drags clear it
  bool u6_drop_active;     // the original Drop runs for drop_obj
  bool u6_drop_latch_next = false, u6_drop_latched = false, u6_latch_focused = false;
+ bool u6_attack_latched = false; // [U6 orig] plan 109 §513 W6-1b-6a-2d-1: an Attack whose first read was the latch's 0x8E
  bool u6_use_latched = false; // [U6 orig] plan 109 §513 W6-1b-6a-2c-4: a Use completed by the latch (no visibility gate: 35809 has none)
  bool u6_move_latch_next = false, u6_inv_latched = false; // [U6 orig] plan 109 §513 W6-1b-6a-2c-3: an inventory Move begun by the latch
  bool u6_move_latched_target() { return mode == INPUT_MODE && last_mode == PUSH_MODE && u6_inv_move && push_obj && u6_inv_latched && !u6_inv_asking_qty && !input.get_text; } // [U6 orig] plan 109 §513 W6-1b-6a-2c-2: a Drop begun by the latch's 0x8E

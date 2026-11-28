@@ -1131,13 +1131,29 @@ bool Event::attack() {
     U6AttackStep(bool u6) : on(u6) {}
     ~U6AttackStep() { if(on) U6ObjListBridge::get()->player_attack_step(); }
   } u6_attack_step(game->get_game_type() == NUVIE_GAME_U6);
-  MapCoord target = map_window->get_cursorCoord();
+  // [U6 orig] plan 109 §513 W6-1b-6a-2d-1: after the latch 0x2D865 reads B6B3 / B6DF / B6AF / B6B1 as they are - the target
+  // square is B6AF / B6B1, not the cursor's
+  const bool latched = u6_attack_latched;
+  u6_attack_latched = false; // (the first weapon only: the next weapon's read is ordinary)
+  MapCoord target = latched ? MapCoord((uint16) u6_pick_x, (uint16) u6_pick_y, player->get_actor()->get_z())
+                            : map_window->get_cursorCoord();
   // [U6 orig] plan 109i-42 §194: 0x2DB66-0x2DB69 - ds:04A7 = b6b3 after the command's first input only (0x15747's map
   // record: the last view's shown square, then 0x2B8E1 with the controlled actor; else -1), before 0x2D865's ammo / name
   // plan 109i-42 §195: the same input's b6b3 / b6df name the target in 0x2D865 (every weapon's input)
   bool u6_ok = false;
   int u6_r = -1, u6_dark = 0;
-  if (game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active()) {
+  const bool latched_neg = latched && (u6_pick_x < 0 || u6_pick_y < 0);
+  if (latched && game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active()) {
+    // the stale words; equal to the record the ordinary pick of that square gives -> the ordinary square attack (2d-1),
+    // otherwise (B6B3 off the hit square: 0x2D13D's EC9E = B6B3) a named stop for 2d-2, the square attack kept
+    u6_r = (sint16) u6_pick_rec;
+    u6_dark = u6_pick_dark;
+    u6_ok = true;
+    if (U6ObjListBridge::get()->atk_index == 0)
+      player->u6_attack_record = u6_r;
+    if (!U6ObjListBridge::get()->active())
+      u6_ok = false;
+  } else if (game->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active()) {
     u6_r = U6ObjListBridge::get()->spell_target(target.x, target.y, target.z, 0, u6_ok, &u6_dark);
     if (U6ObjListBridge::get()->atk_index == 0)
       player->u6_attack_record = u6_ok ? u6_r : -1;
@@ -1148,9 +1164,10 @@ bool Event::attack() {
     if (!U6ObjListBridge::get()->active())
       u6_ok = false;
   }
-  Actor *actor = map_window->get_actorAtCursor();
   Actor *p = player->get_actor();
-  bool tile_is_black = map_window->tile_is_black(target.x, target.y);
+  Actor *actor = latched ? (latched_neg ? NULL : game->get_actor_manager()->get_actor(target.x, target.y, target.z))
+                         : map_window->get_actorAtCursor();
+  bool tile_is_black = !latched && map_window->tile_is_black(target.x, target.y); // (the original reads B6DF only)
 
   // plan 109i-42 §154: U6 names the weapon by its place in 0x2D7B5's list, not by a slot
   Obj *cur_weapon = game->get_game_type() == NUVIE_GAME_U6 ? player->u6_current_weapon_obj() : p->get_weapon_obj(player->get_current_weapon());
@@ -1158,7 +1175,32 @@ bool Event::attack() {
     // the function prints out the message
     try_next_attack(); // SE and MD have weapons that need ammo and only take up 1 slot
     return true;
+  } else if (latched_neg && u6_ok && u6_r != p->get_actor_num()) {
+    // [U6 orig] W6-1b-6a-2d-1: B6AF / B6B1 with -1 (an inventory pick's words) - 0x2D865 reads that square (the terrain name
+    // 0x17E4:0DC9, or after "nothing!" / the name 0x1D351 / 0x2AFF:214D): not modelled - a named stop, the command ended
+    if (u6_r < 0 && u6_dark)
+      scroll->display_string("nothing!\n");
+    else if (u6_r >= 0) {
+      Actor *ra = u6_r < 0x100 ? game->get_actor_manager()->get_actor((uint8)u6_r) : NULL;
+      Obj *ro = u6_r >= 0x100 ? U6ObjListBridge::get()->record_obj(u6_r) : NULL;
+      scroll->display_string(ra ? actor_text_name(ra) : ro ? u6_name(ro) : std::string(""));
+      scroll->display_string(".\n");
+    }
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: latched Attack at the square %d,%d (W6-1b-6a-2d, recorded)\n", u6_pick_x, u6_pick_y);
+    player->subtract_movement_points(10);
+    endAction(true);
+    return true;
   } else if (u6_ok) {
+    if (latched && !latched_neg && u6_r >= 0 && u6_r != p->get_actor_num() && U6ObjListBridge::get()->idle_for_query()) {
+      // (W6-1b-6a-2d-1, after the ammo check: the stale B6B3 against the record an ordinary pick of the square gives)
+      bool okn = false;
+      int dn = 0;
+      int rn = U6ObjListBridge::get()->spell_target(target.x, target.y, target.z, 0, okn, &dn);
+      if (okn && rn != u6_r && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST stop: latched Attack's B6B3 %d off the hit square %d,%d (record %d there) (W6-1b-6a-2d-2, recorded)\n",
+                u6_r, (int) target.x, (int) target.y, rn);
+    }
     // [U6 orig] plan 109i-42 §195: 0x2D865 (export 2D865_FUN_2aff_2875.c:26-45) - b6b3 < 0: b6df ? "nothing!\n" : 0x1D0DB(0x18C09 terrain tile) "%s.\n";
     // b6b3 == the controlled actor: "pass.\n" (no attack, next weapon); else 0x1D15C(b6b3) "%s.\n"
     U6ObjListBridge *b = U6ObjListBridge::get();
@@ -4210,8 +4252,23 @@ void Event::u6_raw_repeat() {
     }
     return;
   }
+  if (a == 0) { // [U6 orig] W6-1b-6a-2d-1: Attack 0x2DA99's own first read (0x2DB5F) takes the latch's 0x8E
+    cb->try_selected_action_a9(); // ("Attack-": ATTACK_MODE, not an input mode; a refusal back in MOVE_MODE: the latch's "what?")
+    if (mode != ATTACK_MODE)
+      return;
+    const sint16 b = (sint16) u6_pick_rec;
+    U6ObjListBridge *ob = U6ObjListBridge::get();
+    if (b >= 0 && ob->active() && b < U6ObjList::N && (ob->model().flags[b] & 0x18)) {
+      cancelAction(); // (0x2DB72-0x2DBA5: a contained record -> "what?"; 04A7 = B6B3, the cost - Event::cancelAction)
+      return;
+    }
+    u6_attack_latched = true;
+    attack();
+    u6_attack_latched = false;
+    return;
+  }
   if (a >= 2 && a <= 7) { // [U6 orig] W6-1b-6a-2a / 2b / 2c-1..4: Talk / Look / Get / Drop / Move / Use - the loop's read (0x14251) takes the latch's 0x8E
-    cb->try_selected_action(); // ("Talk-" / "Look-" / "Get-" / "Drop-" / "Move-" / "Use-", the target prompt)
+    cb->try_selected_action_a9(); // ("Talk-" / "Look-" / "Get-" / "Drop-" / "Move-" / "Use-"; a refused start: the latch's "what?")
     if (mode == INPUT_MODE && (last_mode == TALK_MODE || last_mode == LOOK_MODE || last_mode == GET_MODE || last_mode == DROP_MODE
         || last_mode == PUSH_MODE || last_mode == USE_MODE))
       u6_latch_complete();
