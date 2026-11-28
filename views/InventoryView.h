@@ -101,6 +101,7 @@ class InventoryView : public View {
  void u6_show_e70d(Actor *a); // plan 109 §513 2c-1: 0x1E2B5's E70D - that actor, a party member or not, without name / arrows
  bool u6_e70d_shown() const { return u6_e70d_view; }
  void lock_to_actor(bool value) { lock_actor = value; }
+ bool u6_showing_member() const { return is_party_member; } // (plan 109 §513 W6-1b-3a: not an outside actor of nuvie's own)
  bool selftest_locked() const { return lock_actor; } // (test only: plan 109 §513 C2a-2's Ready driver)
 
  protected:

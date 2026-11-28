@@ -3939,9 +3939,7 @@ bool Event::u6_raw_root(int rec) {
       fprintf(stderr, "U6RAWPANEL E709 %d not under an actor (W6-1b-3b)\n", rec); // (test only)
     return false;
   }
-  w->set_actor(holder);
-  if (cont)
-    w->set_container(cont);
+  w->u6_set_root(holder, cont); // (one 0x1DA30 for the new root: a container root keeps E6F4 / the slots)
   w->u6_set_row(0);
   u6_note_inventory_root(true);
   view_manager->u6_cache_fill_shown();

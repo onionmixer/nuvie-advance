@@ -1163,6 +1163,15 @@ void ViewManager::u6_show_1e2b5_root()
    inventory_view->u6_show_e70d(e);
  else if(inventory_view->u6_e70d_shown())
    inventory_view->set_party_member(inventory_view->get_party_member_num());
+ else if(game_type == NUVIE_GAME_U6 && party && inventory_view->get_inventory_widget() && !inventory_view->is_picking_pocket()
+         && !inventory_view->selftest_locked() && inventory_view->u6_showing_member()
+         && !Game::get_game()->get_event()->using_control_cheat()) // (nuvie's own outside-actor displays kept)
+   {
+    // [U6 orig] plan 109 §513 W6-1b-3a: E709 = roster[04B3] - a raw root (0x171E4) gives way to the member's own
+    Actor *ma = party->get_actor(inventory_view->get_party_member_num());
+    if(ma && inventory_view->get_inventory_widget()->get_actor() != ma)
+      inventory_view->get_inventory_widget()->set_actor(ma);
+   }
  u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 0x1E43F 0x1E272(E709) - 0x1E2B5 always counts the drawn root
 }
 

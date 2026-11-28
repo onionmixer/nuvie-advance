@@ -71,6 +71,7 @@ protected:
 
  bool init(Actor *a, uint16 x, uint16 y, TileManager *tm, ObjManager *om, Font *f);
  void set_actor(Actor *a);
+ void u6_set_root(Actor *a, Obj *c); // plan 109 §513 W6-1b-3a: E709 = c (or a) at once - one 0x1DA30 for that root
  Actor *get_actor() { return(actor); }
  Obj *get_container() { return(container_obj); }
  void set_container(Obj *obj); // §220m: also notes the shown inventory root

@@ -137,6 +137,17 @@ void InventoryWidget::set_actor(Actor *a)
  Redraw();
 }
 
+/* [U6 orig] plan 109 §513 W6-1b-3a: 0x171E4 / 0x1E272(E709) - the root set in one step, so a container root keeps E6F4 and
+ * the slots of the root before it (1E272.c 11-15, 1DA30.c 12-13: cleared / zeroed for an actor root only) */
+void InventoryWidget::u6_set_root(Actor *a, Obj *c)
+{
+ actor = a;
+ container_obj = c;
+ u6_grid_trace_clear();
+ u6_cache_shown();
+ Redraw();
+}
+
 Obj *InventoryWidget::get_prev_container()
 {
 	if(container_obj && container_obj->get_engine_loc() == OBJ_LOC_CONT)
