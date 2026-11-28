@@ -3803,12 +3803,115 @@ bool Event::actor_exists(Actor *a) {
  * returns it); nuvie decodes them in GUI::HandleEvent - the KEYDOWN Alt + digit consumed, Alt's KEYUP clears and goes on.
  * Classic U6 only; not while a nuvie modal / the Look wait (PortraitView's lock: its own decoder, W2 / W6-1a) holds the
  * input - MsgScroll's lock while it reads is a game read. */
+/* [U6 orig] plan 109 §513 W6-2: DOS's keyboard driver hands the BIOS one CP437 byte per key, a dead key's composition
+ * (û 0x96, ò 0x95) or a key that types é (0x82) alike. SDL 2.0.20 gives the base key's KEYDOWN and the composed character
+ * as SDL_TEXTINPUT (X11 SDL_x11events.c 1041-1046; Windows WM_CHAR 966-990; Cocoa insertText 60-69; an IBus commit
+ * without the KEYDOWN, SDL_ibus.c 128). A text of one code point in CP437 0x80..0xFF is that byte (-1 otherwise). */
+static const uint16 u6_cp437_high[128] = {
+    0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7,
+    0x00EA, 0x00EB, 0x00E8, 0x00EF, 0x00EE, 0x00EC, 0x00C4, 0x00C5,
+    0x00C9, 0x00E6, 0x00C6, 0x00F4, 0x00F6, 0x00F2, 0x00FB, 0x00F9,
+    0x00FF, 0x00D6, 0x00DC, 0x00A2, 0x00A3, 0x00A5, 0x20A7, 0x0192,
+    0x00E1, 0x00ED, 0x00F3, 0x00FA, 0x00F1, 0x00D1, 0x00AA, 0x00BA,
+    0x00BF, 0x2310, 0x00AC, 0x00BD, 0x00BC, 0x00A1, 0x00AB, 0x00BB,
+    0x2591, 0x2592, 0x2593, 0x2502, 0x2524, 0x2561, 0x2562, 0x2556,
+    0x2555, 0x2563, 0x2551, 0x2557, 0x255D, 0x255C, 0x255B, 0x2510,
+    0x2514, 0x2534, 0x252C, 0x251C, 0x2500, 0x253C, 0x255E, 0x255F,
+    0x255A, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550, 0x256C, 0x2567,
+    0x2568, 0x2564, 0x2565, 0x2559, 0x2558, 0x2552, 0x2553, 0x256B,
+    0x256A, 0x2518, 0x250C, 0x2588, 0x2584, 0x258C, 0x2590, 0x2580,
+    0x03B1, 0x00DF, 0x0393, 0x03C0, 0x03A3, 0x03C3, 0x00B5, 0x03C4,
+    0x03A6, 0x0398, 0x03A9, 0x03B4, 0x221E, 0x03C6, 0x03B5, 0x2229,
+    0x2261, 0x00B1, 0x2265, 0x2264, 0x2320, 0x2321, 0x00F7, 0x2248,
+    0x00B0, 0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0,
+};
+
+static int u6_cp437_byte(const char *t) {
+  const unsigned char *s = (const unsigned char *) t;
+  uint32 cp; int n;
+  if (s[0] < 0x80) return -1;
+  else if ((s[0] & 0xE0) == 0xC0) { cp = s[0] & 0x1F; n = 1; }
+  else if ((s[0] & 0xF0) == 0xE0) { cp = s[0] & 0x0F; n = 2; }
+  else return -1; // (CP437's characters are all in the BMP: no 4-byte form)
+  for (int i = 1; i <= n; i++) {
+    if ((s[i] & 0xC0) != 0x80) return -1;
+    cp = (cp << 6) | (s[i] & 0x3F);
+  }
+  if (cp < (n == 1 ? 0x80u : 0x800u)) return -1; // an overlong form is no character
+  if (s[n + 1] != 0) return -1; // one character only
+  for (int b = 0; b < 128; b++)
+    if (u6_cp437_high[b] == cp) return 0x80 + b;
+  return -1;
+}
+
+/* W6-2: the key's own text decides (the first TEXTINPUT before the next key event; TEXTEDITING / other events skipped);
+ * not queued yet -> one more pump (Windows' cut-off, SDL_windowsevents.c 1506-1518) */
+bool Event::u6_key_has_high_text() {
+  for (int pass = 0; pass < 2; pass++) {
+    static SDL_Event q[256]; // (more queued non-key events before the text: the key acts, then the byte - recorded)
+    const int n = SDL_PeepEvents(q, 256, SDL_PEEKEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT);
+    for (int i = 0; i < n; i++) {
+      if (q[i].type == SDL_KEYDOWN || q[i].type == SDL_KEYUP)
+        return false;
+      if (q[i].type == SDL_TEXTINPUT)
+        return u6_cp437_byte(q[i].text.text) >= 0;
+    }
+    if (pass == 0)
+      SDL_PumpEvents();
+  }
+  return false;
+}
+
+/* W6-2: the composed byte goes where a completed Alt code goes: the GUI decoder's reader (u6_raw_char), the Look wait
+ * (PortraitView 262-268: its own codes, else the frame ends); another nuvie modal drops it (recorded) */
+bool Event::u6_text_char(const SDL_Event *ev, GUI_Widget *locked) {
+  const int c = u6_cp437_byte(ev->text.text);
+  if (c < 0)
+    return false;
+  if (u6_alt_text_owned) { // Windows' own Alt + keypad character, after this decoder had the digits
+    u6_alt_text_owned = false;
+    return true;
+  }
+  char str[4];
+  snprintf(str, sizeof(str), "%d", c);
+  clear_alt_code();
+  PortraitView *pv = view_manager->get_portrait_view();
+  if (pv && locked == (GUI_Widget *) pv && pv->get_waiting()) {
+    if (!u6_look_raw((uint16) c))
+      pv->u6_end_frame();
+    return true;
+  }
+  const bool scroll_reads = locked == (GUI_Widget *) scroll && (scroll->is_input_open() || scroll->get_page_break());
+  if (locked && !scroll_reads)
+    return true;
+  if (getenv("U6_SCROLL_TRACE"))
+    fprintf(stderr, "U6RAWTEXT %d\n", c); // (test only)
+  u6_raw_char((uint16) c, str);
+  return true;
+}
+
 bool Event::u6_gui_alt_key(const SDL_Event *ev, GUI_Widget *locked) {
   if (!game_type_u6())
     return false;
+  if (ev->type == SDL_TEXTINPUT)
+    return u6_text_char(ev, locked);
+  if (ev->type == SDL_KEYDOWN) {
+    const SDL_Keycode k0 = ev->key.keysym.sym;
+    const bool alt0 = k0 == SDLK_LALT || k0 == SDLK_RALT;
+    const bool digit0 = (k0 >= SDLK_0 && k0 <= SDLK_9) || (k0 >= SDLK_KP_1 && k0 <= SDLK_KP_0);
+    if (!alt0) {
+      u6_alt_text_owned = (ev->key.keysym.mod & KMOD_ALT) && digit0;
+      if (!u6_alt_text_owned && u6_key_has_high_text())
+        return true; // [U6 orig] W6-2: the key's byte is its composed character (the TEXTINPUT next), not the key
+    }
+  }
   if (ev->type == SDL_KEYUP) {
-    if (ev->key.keysym.sym == SDLK_LALT || ev->key.keysym.sym == SDLK_RALT)
+    if (ev->key.keysym.sym == SDLK_LALT || ev->key.keysym.sym == SDLK_RALT) {
       clear_alt_code();
+      // W6-2: Windows puts its own Alt + keypad character after the release; no such text next -> nothing is owned
+      if (u6_alt_text_owned)
+        u6_alt_text_owned = u6_key_has_high_text();
+    }
     return false;
   }
   if (ev->type != SDL_KEYDOWN)

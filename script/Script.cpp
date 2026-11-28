@@ -5378,6 +5378,16 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushboolean(L,cv->running()); lua_pushboolean(L,g->get_scroll()->is_input_open()); lua_pushboolean(L,g->get_scroll()->get_page_break());
         if(cv->get_allowed_input()) lua_pushstring(L,cv->get_allowed_input()); else lua_pushnil(L); return 4; }
     else if(!strcmp(op,"scroll-show")) { g->get_scroll()->Show(); return 0; } // plan 109i-42 §220j (test only): the after-load hook runs before Game::loadGame's scroll->Show() (Game.cpp 392); a hidden MsgScroll gets no locked input (GUI.cpp 354)
+    else if(!strcmp(op,"text-key")) { // plan 109 §513 W6-2 (test only): KEYDOWN(sym) (0: none), TEXTINPUT(s) (""), a second TEXTINPUT, KEYUP - pushed, then one Event::update
+        const SDL_Keycode sym=(SDL_Keycode)luaL_checkinteger(L,2); const char *t1=luaL_optstring(L,3,""); const char *t2=luaL_optstring(L,4,"");
+        SDL_Event ev; int pushed=0;
+        if(sym>0) { memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYDOWN; ev.key.state=SDL_PRESSED; ev.key.keysym.mod=KMOD_NONE; ev.key.keysym.sym=sym; ev.key.keysym.scancode=SDL_GetScancodeFromKey(sym); pushed+=SDL_PushEvent(&ev); }
+        if(sym<0) { memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYUP; ev.key.state=SDL_RELEASED; ev.key.keysym.mod=KMOD_NONE; ev.key.keysym.sym=-sym; ev.key.keysym.scancode=SDL_GetScancodeFromKey(-sym); pushed+=SDL_PushEvent(&ev); } // (a release alone, first: -sym)
+        const char *ts[2]={t1,t2};
+        for(int k=0;k<2;k++) if(*ts[k]) { memset(&ev,0,sizeof(ev)); ev.type=SDL_TEXTINPUT; strncpy(ev.text.text,ts[k],sizeof(ev.text.text)-1); pushed+=SDL_PushEvent(&ev); }
+        if(sym>0) { memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYUP; ev.key.state=SDL_RELEASED; ev.key.keysym.mod=KMOD_NONE; ev.key.keysym.sym=sym; ev.key.keysym.scancode=SDL_GetScancodeFromKey(sym); pushed+=SDL_PushEvent(&ev); }
+        bool ok=g->get_event()->update();
+        lua_pushinteger(L,(int)g->get_event()->get_mode()); lua_pushboolean(L,ok); lua_pushinteger(L,pushed); return 3; }
     else if(!strcmp(op,"real-key")) { // plan 109i-42 §220j (test only): KEYDOWN + KEYUP pushed to SDL, then one Event::update (the real loop: GUI, Event on GUI_PASS, its scroll-input tail) -> the mode, update's result, the events left
         static const struct { const char *n; SDL_Keycode sym; SDL_Scancode sc; } keys[] = {
             { "tab", SDLK_TAB, SDL_SCANCODE_TAB }, { "return", SDLK_RETURN, SDL_SCANCODE_RETURN }, { "space", SDLK_SPACE, SDL_SCANCODE_SPACE },

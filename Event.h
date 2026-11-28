@@ -438,7 +438,10 @@ friend class Magic; // FIXME
  bool u6_raw_ready(bool ready);                               // plan 109 §513 W6-1b-4a: 0x171F4 / 0x171FB
  void u6_raw_repeat();                                        // plan 109 §513 W6-1b-6a-1: 0x17109
  bool u6_raw_spell_page(uint16 c);                            // plan 109 §513 W6-1b-5a: 0xA2..0xA5
- void u6_raw_direction_key();                                 // plan 109 §513 W6-1c-2: B6D9's direction key, queued first
+ void u6_raw_direction_key();
+ bool u6_alt_text_owned = false;                               // plan 109 §513 W6-2: Alt digits decoded here (Windows' own char follows)
+ bool u6_key_has_high_text();                                 // W6-2: the KEYDOWN's own TEXTINPUT is a CP437 high byte
+ bool u6_text_char(const SDL_Event *ev, GUI_Widget *locked);  // W6-2: a composed character as its CP437 byte                                 // plan 109 §513 W6-1c-2: B6D9's direction key, queued first
  bool u6_look_raw(uint16 c);                                  // plan 109 §513 W6-1b-1b-i: a code inside the Look wait
  void u6_look_refresh();                                      // its 0x13A67
  int u6_alt_len() const { return alt_code_len; }               // (test only)
