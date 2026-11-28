@@ -127,6 +127,12 @@ class ViewManager
  // [U6 orig] plan 109 §513 W6-1b-1b-i: ds:04C0 apart from the drawn panel - 0x2F969's end restores 04C0 and leaves the
  // pixels until the next 033A (0x13A67 then draws 04C0's panel); NULL: the shown view is 04C0
  View *u6_logical = NULL;
+ // [U6 orig] plan 109 §513 W6-1a-2a: 0x259E6's EBAB (04C0 before the Cast list), restored after the choice (259E6.c 82-84)
+ // and after the spell (108-112); u6_cast_list: the open list is the Cast's (not an event list / the spellbook's Look)
+ View *u6_cast_ebab = NULL;
+ bool u6_cast_list = false;
+ bool u6_ebab_later = false; // "nothing" (259E6.c 114-118): 033A + 1 without its own 0x13A67 - the next read's
+ void u6_restore_ebab();
  View *u6_look_prev = NULL; // 04C0 at the latest 0x2F969's start (its wait frame keeps it)
  View *u6_logical_view() { return u6_logical ? u6_logical : current_view; }
  void u6_set_logical(View *v) { u6_logical = (v == current_view) ? NULL : v; }

@@ -257,6 +257,12 @@ bool Magic::start_new_spell()
     state=MAGIC_STATE_SELECT_SPELL;
     clear_cast_buffer();
     event->close_gumps();
+    if(u6 && !Game::get_game()->is_new_style())
+    { // [U6 orig] plan 109 §513 W6-1a-2a: 0x259E6 - EBAB = 04C0, then 04C0 = 0xA1
+      ViewManager *vm = Game::get_game()->get_view_manager();
+      vm->u6_cast_ebab = vm->u6_logical_view();
+      vm->u6_cast_list = true;
+    }
     Game::get_game()->get_view_manager()->set_spell_mode(event->player->get_actor(), spellbook_obj, false, spellbook2_obj);
     Game::get_game()->get_view_manager()->get_spell_view()->grab_focus();
     return true;
@@ -272,6 +278,9 @@ bool Magic::cast()
     return false;
   
   Game::get_game()->get_view_manager()->close_spell_mode();
+  // [U6 orig] plan 109 §513 W6-1a-2a: a Cast that runs no spell (any return below without a script) has only the first
+  // restore - EBAB is dropped then, so no later script restores it
+  struct U6EbabEnd { ScriptThread **ms; ~U6EbabEnd() { if(*ms == NULL) Game::get_game()->get_view_manager()->u6_cast_ebab = NULL; } } u6_ebab_end = { &magic_script };
 
 
   cast_buffer_str[cast_buffer_len]='\0';
@@ -360,9 +369,10 @@ bool Magic::cast()
 	  if(sv->u6_classic_view())
 	  {
 	    view_spell = sv->u6_take_row_spell();
+	    const bool u6keep = sv->u6_take_row_keep(); // W6-1a-2a: a returned key's EBB6[B6B3] writes no pick word
 	    if(view_spell < 0)
 	      view_spell = sv->u6_enter();
-	    if(view_spell >= 0) // [U6 orig] §220o: the row press (0x15C9F) / the list's Enter (0x1702C) write B6AF / B6B1 = -1
+	    if(view_spell >= 0 && !u6keep) // [U6 orig] §220o: the row press (0x15C9F) / the list's Enter (0x1702C) write B6AF / B6B1 = -1
 	      event->u6_set_pick(-1, -1);
 	    if(view_spell < 0)
 	    {
@@ -788,10 +798,21 @@ bool Magic::spellbook_has_spell(Obj *book, uint8 spell_index)
   return false;
 }
 
+/* [U6 orig] plan 109 §513 W6-1a-2a: after the spell (0x25495) 0x259E6 restores EBAB again (259E6.c 108-112) */
+void Magic::u6_cast_end()
+{
+  ViewManager *vm = Game::get_game()->get_view_manager();
+  if(vm->u6_cast_ebab == NULL)
+    return;
+  vm->u6_restore_ebab();
+  vm->u6_cast_ebab = NULL;
+}
+
 bool Magic::process_script_return(uint8 ret)
 {
   if(ret==NUVIE_SCRIPT_REFUSED)
   {
+    Game::get_game()->get_view_manager()->u6_cast_ebab = NULL; // (W6-1a-2a: nuvie's refusal stop - no restore, recorded)
     u6_staff_cur.set=false; // a refused spell's suffix does not run (plan 109i-42 §180)
     detach_u6_timer();delete magic_script;magic_script=NULL;
     state=MAGIC_STATE_READY;u6_refused=true;return false;
@@ -803,6 +824,7 @@ bool Magic::process_script_return(uint8 ret)
   {
     u6_staff_cur.set=false;
     delete magic_script; magic_script = NULL;
+    u6_cast_end();
     return false;
   }
   
@@ -811,6 +833,7 @@ bool Magic::process_script_return(uint8 ret)
   {
     case NUVIE_SCRIPT_FINISHED : delete magic_script; magic_script = NULL; state = MAGIC_STATE_READY;
       if(u6_staff_cur.set) { U6Staff s=u6_staff_cur; u6_staff_cur.set=false; u6_staff_finish(s); }
+      u6_cast_end();
       break;
     case NUVIE_SCRIPT_GET_TARGET : state = MAGIC_STATE_ACQUIRE_TARGET;  break;
     case NUVIE_SCRIPT_GET_DIRECTION : state = MAGIC_STATE_ACQUIRE_DIRECTION;  break;

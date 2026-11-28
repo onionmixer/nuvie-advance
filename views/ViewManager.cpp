@@ -363,11 +363,40 @@ void ViewManager::close_spell_mode()
   {
 	  //FIXME this should set previous view. Don't default to inventory view.
 	  spell_view->release_focus();
-	  if(!Game::get_game()->is_new_style())
+	  // [U6 orig] plan 109 §513 W6-1a-2a: the Cast's list ends with 04C0 = EBAB, 033A + 1, 0x13A67 (259E6.c 82-84)
+	  if(!Game::get_game()->is_new_style() && game_type == NUVIE_GAME_U6 && u6_cast_list)
+	  {
+		  u6_cast_list = false;
+		  u6_restore_ebab();
+	  }
+	  else if(!Game::get_game()->is_new_style())
 		  set_inventory_mode();
 	  else
 		  close_current_view();
   }
+}
+
+/* [U6 orig] plan 109 §513 W6-1a-2a: 04C0 = EBAB, 033A + 1, 0x13A67 at once (259E6.c 82-84 / 108-112): the view before the
+ * Cast, 04B3 carried by set_current_view (the logical / shown view's member at that time). A Look panel or the list itself
+ * as EBAB cannot occur (0x2F969 restores 04C0) - the inventory then (recorded). */
+void ViewManager::u6_restore_ebab()
+{
+ View *v = u6_cast_ebab;
+ if(v == NULL || v == (View *)spell_view || v == (View *)portrait_view)
+   {
+    u6_ebab_later = false;
+    set_inventory_mode();
+    return;
+   }
+ if(v == (View *)inventory_view)
+   set_inventory_mode();
+ else
+   set_current_view(v);
+ u6_set_033a();
+ if(u6_ebab_later)
+   u6_ebab_later = false;
+ else
+   u6_panel_refresh();
 }
 
 void ViewManager::open_doll_view(Actor *actor, unsigned long long owner)

@@ -88,6 +88,7 @@ class Magic : public CallBack {
     uint8 state;
     
     ScriptThread *magic_script;
+    void u6_cast_end(); // plan 109 §513 W6-1a-2a: the second EBAB restore
     TimedCallback *u6_script_timer;
     bool u6_refused;
     bool check_u6_resume();

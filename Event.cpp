@@ -332,14 +332,7 @@ bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
                        || sym == SDLK_DELETE || (sym >= 0x21 && sym <= 0x2F) || (sym >= 0x3A && sym <= 0x40)
                        || (sym >= 0x5B && sym <= 0x60) || (sym >= 0x7B && sym <= 0x7E);
       if (raw) {
-        if (u6_pick_x == -1 || u6_pick_y == -1) {
-          set_mode(CAST_MODE); // as SpellView::cancel_spell: "nothing"
-          cancelAction();
-        } else {
-          SpellView *sv = view_manager->get_spell_view();
-          if (sv) sv->u6_set_map_cast(true);
-          target_spell(); // the raw branch writes neither word (Magic::cast's map path keeps them)
-        }
+        u6_cast_list_return(0); // (W6-1a-2a: 0x259E6's test of a returned key, shared with the raw codes)
         return true;
       }
     }
@@ -3956,9 +3949,12 @@ void Event::u6_raw_char(uint16 c, const char *str) {
     u6_raw_direction_key();
     return;
   }
-  if (mode == KEYINPUT_MODE && c >= 0xA2 && c <= 0xA5 && u6_cast_icon && callback_target == (CallBack *) magic && magic
-      && magic->u6_choosing_spell()) {
-    u6_raw_spell_page(c);
+  if (mode == KEYINPUT_MODE && u6_cast_icon && callback_target == (CallBack *) magic && magic && magic->u6_choosing_spell()
+      && !scroll->u6_line_input()) {
+    if (c >= 0xA2 && c <= 0xA5)
+      u6_raw_spell_page(c);
+    else
+      u6_cast_list_raw(c); // W6-1a-2a
     return;
   }
   if (scroll->u6_line_input() || mode == KEYINPUT_MODE)
@@ -4135,6 +4131,74 @@ void Event::u6_raw_repeat() {
   }
   if (getenv("U6_SCROLL_TRACE"))
     fprintf(stderr, "U6RAWPANEL a9 command %d (W6-1b-6a-2)\n", (int) a); // (test only)
+}
+
+/* [U6 orig] plan 109 §513 W6-1a-2a: 0x259E6's test of the key its 0x17099 read returned (259E6.c 36-43): taken when it is
+ * 0x8E with B6B3 != FFFF, or B6AF != FFFF - else "nothing"; B6AF or B6B1 = FFFF -> EBB6[B6B3] (local_6 = 0: the row's
+ * spell, both books written, no pick word written); both set -> EBB3, the cursor's spell, as a map press (local_6 = 1).
+ * B6B3 outside the page's cells (or an empty cell, FF) reads past EBB6 - a bug chain: traced, the cancel (recorded). */
+void Event::u6_cast_list_return(uint16 c) {
+  SpellView *sv = view_manager->get_spell_view();
+  const bool taken = (c == 0x8E && u6_pick_rec != -1) || u6_pick_x != -1;
+  if (!taken || !sv) {
+    set_mode(CAST_MODE); // as SpellView::cancel_spell: "nothing"
+    cancelAction();
+    return;
+  }
+  if (u6_pick_x == -1 || u6_pick_y == -1) {
+    const int cell = (int) u6_pick_rec;
+    const uint8 q = (cell >= 0 && cell < 8) ? sv->u6_cell_spell(cell) : 0xFF;
+    if (q == 0xFF) {
+      if (getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST stop: Cast list's EBB6[%d] read past the page (W6-1a-2a, recorded)\n", cell);
+      set_mode(CAST_MODE);
+      cancelAction();
+      return;
+    }
+    sv->u6_set_row_spell(q, true);
+    target_spell();
+    return;
+  }
+  sv->u6_set_map_cast(true);
+  target_spell(); // the raw branch writes neither word (Magic::cast's map path keeps them)
+}
+
+/* [U6 orig] plan 109 §513 W6-1a-2a: a raw code in the Cast icon's list (04C0 = 0xA1, 0x17099's table 0x170D5): 0x93 / 0x94
+ * 07CC -/+ 1, 0x99 / 0x9A 04B3 +/- 1 (B6B3 = FFFF), then 0x13A67 - 04C0 0xA1 is no panel of its table: 0x16125(1) only, the
+ * list stays drawn; 0xA6 nothing; a code it returns (0x97 / 0x98 / 0x9B..0x9E / 0xA1, 0xA9's 2CC5 - its latch is 6a-2's -
+ * and every code outside 0x90..0xA9, 16399.c 438-470) goes back to 0x259E6. The panel switches / the overdrawn pages
+ * (0x90 / 0x91 / 0x92 / 0x9F / 0xA0 / 0x95 / 0x96: W6-1a-2b) and Ready / Unready of the spell cell (0xA7 / 0xA8:
+ * W6-1a-2c) are not done yet (traced). */
+void Event::u6_cast_list_raw(uint16 c) {
+  switch (c) {
+    case 0x93:
+    case 0x94:
+      view_manager->get_party_view()->u6_raw_scroll(c == 0x93 ? -1 : 1); // (a hidden view: drawn when shown)
+      view_manager->u6_set_033a();
+      break;
+    case 0x99:
+    case 0x9A:
+      u6_raw_member(c == 0x99 ? 1 : -1); // 04C0's view: the list (its member is 04B3)
+      break;
+    case 0xA6:
+      return;
+    case 0x90: case 0x91: case 0x92: case 0x95: case 0x96: case 0x9F: case 0xA0: case 0xA7: case 0xA8:
+      if (getenv("U6_SCROLL_TRACE"))
+        fprintf(stderr, "U6RAWPANEL cast list %x (W6-1a-2b / 2c)\n", (unsigned) c); // (test only)
+      return;
+    case 0xA9:
+      if (getenv("U6_SCROLL_TRACE"))
+        fprintf(stderr, "U6RAWPANEL cast list a9 (the latch: 6a-2)\n"); // (test only)
+      u6_cast_list_return(0xFF);
+      return;
+    default:
+      u6_cast_list_return(c);
+      return;
+  }
+  if (view_manager->u6_033a_pending()) { // 0x13A67 with 04C0 = 0xA1: its default 0x16125(1), 033A = 0
+    view_manager->u6_clear_033a();
+    view_manager->u6_status_number(false);
+  }
 }
 
 /* [U6 orig] plan 109 §513 W6-1c-2: 0x16399 turns every direction key into 0x80 with ds:B6D9 set (the table 0x164A4) - a
@@ -6976,7 +7040,10 @@ void Event::cancelAction() {
     else {
 
       scroll->display_string("nothing\n");
+      view_manager->u6_ebab_later = view_manager->u6_cast_list; // [U6 orig] W6-1a-2a: "nothing" (259E6.c 114-118)
       view_manager->close_spell_mode();
+      view_manager->u6_ebab_later = false;
+      view_manager->u6_cast_ebab = NULL; // (the only restore: no spell runs)
       // [U6 orig] plan 109i-42 §189: the original's cancel (0x1682C / 0x16F64 -> 0x8F, 0x259E6 "nothing") ends the Cast and
       // the next command runs. nuvie left Magic as the key redirect's target (SpellView::cancel_spell, Esc / Space / the
       // mouse), so the next doAction() went to Magic and ended there (a direct cast, a Get / Look target, ...)
