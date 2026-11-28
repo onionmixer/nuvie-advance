@@ -364,6 +364,8 @@ void ViewManager::close_spell_mode()
 	  //FIXME this should set previous view. Don't default to inventory view.
 	  spell_view->release_focus();
 	  // [U6 orig] plan 109 §513 W6-1a-2a: the Cast's list ends with 04C0 = EBAB, 033A + 1, 0x13A67 (259E6.c 82-84)
+	  if(game_type == NUVIE_GAME_U6)
+		  Game::get_game()->get_event()->u6_cast_foreign = false; // (W6-1a-2b-1: the list is gone)
 	  if(!Game::get_game()->is_new_style() && game_type == NUVIE_GAME_U6 && u6_cast_list)
 	  {
 		  u6_cast_list = false;

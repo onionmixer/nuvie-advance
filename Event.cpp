@@ -323,9 +323,11 @@ bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
 
     // [U6 orig] plan 109i-42 §220o: the Cast icon leaves ds:0492 at 0 (the key C sets 3), so the list (04C0 = 0xA1) takes
     // only Enter, space / ESC, the directions and the page keys (0x16F4F-0x17044); another key returns raw to 0x259E6
-    // (0x25A72-0x25AC6): B6AF == -1 -> "nothing"; else B6B1 == -1 -> EBB6[B6B3] (a stale record - an unchecked read, an
-    // original bug: here the cancel, recorded); else the cursor's spell (EBB3) cast as a map press does ([bp-4] = 1: no
+    // (0x25A72-0x25AC6): B6AF == -1 -> "nothing"; else B6B1 == -1 -> EBB6[B6B3] (W6-1a-2a: u6_cast_list_return - a cell
+    // past the page is the traced bug chain); else the cursor's spell (EBB3) cast as a map press does ([bp-4] = 1: no
     // redraw, no book writes) - the pick words not rewritten
+    if (u6_cast_foreign_key(event))
+      return true;
     if (game_type_u6() && u6_cast_icon && callback_target == (CallBack *) magic && magic->u6_choosing_spell()
         && (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) == 0) {
       const bool raw = (sym >= SDLK_a && sym <= SDLK_z) || (sym >= SDLK_0 && sym <= SDLK_9) || sym == SDLK_BACKSPACE
@@ -3951,6 +3953,22 @@ void Event::u6_raw_char(uint16 c, const char *str) {
   }
   if (mode == KEYINPUT_MODE && u6_cast_icon && callback_target == (CallBack *) magic && magic && magic->u6_choosing_spell()
       && !scroll->u6_line_input()) {
+    if (u6_cast_foreign) {
+      // [U6 orig] W6-1a-2b-1: 04C0 is that panel now - 0x17099's codes act on it; this stage's: the switches, 0x93 / 0x94,
+      // 0x99 / 0x9A, 0xA6; a returned code goes to 0x259E6's test; the others (the pages / roots over it, Ready, the
+      // hidden list's page buttons) are 2b-4 / 2c / 5b's (traced)
+      if ((c >= 0x90 && c <= 0x94) || c == 0x99 || c == 0x9A || c == 0xA6) {
+        if (c == 0x90 || c == 0x91 || c == 0x92)
+          u6_cast_list_raw(c);
+        else
+          u6_raw_panel(c);
+      } else if (c == 0x95 || c == 0x96 || c == 0x9F || c == 0xA0 || (c >= 0xA2 && c <= 0xA5) || c == 0xA7 || c == 0xA8) {
+        if (getenv("U6_SCROLL_TRACE"))
+          fprintf(stderr, "U6RAWPANEL cast list foreign %x (W6-1a-2b-4 / 2c / 5b)\n", (unsigned) c); // (test only)
+      } else
+        u6_cast_list_return(c == 0xA9 ? 0xFF : c);
+      return;
+    }
     if (c >= 0xA2 && c <= 0xA5)
       u6_raw_spell_page(c);
     else
@@ -4133,6 +4151,39 @@ void Event::u6_raw_repeat() {
     fprintf(stderr, "U6RAWPANEL a9 command %d (W6-1b-6a-2)\n", (int) a); // (test only)
 }
 
+/* [U6 orig] plan 109 §513 W6-1a-2b-1: after 0x90 / 0x91 / 0x92 in the Cast list 04C0 is that panel and 0492 0, so 0x16399
+ * (16399.c 89-107) opens a focus only on TAB and passes every other key through the panel's own keys (27A9: '*' '/' '+'
+ * '-' and the F keys -> 0x9x, 384-436) - the list's own handling (438: ESC -> 0x8F, Enter -> the spell) is 04C0 0xA1's.
+ * Enter / ESC (no B6AF / B6B1 write) / the directions (0x80) / letters / the rest return to 0x259E6's test. A modifier
+ * alone is no BIOS key. TAB's focus and the panel keys are 2b-3 / 2b-2 (dropped, traced). */
+bool Event::u6_cast_foreign_key(const SDL_Event *event) {
+  if (!game_type_u6() || !u6_cast_foreign)
+    return false;
+  if (mode != KEYINPUT_MODE || callback_target != (CallBack *) magic || !magic || !magic->u6_choosing_spell()) {
+    u6_cast_foreign = false;
+    return false;
+  }
+  const SDL_Keycode sym = event->key.keysym.sym;
+  const SDL_Keymod mod = (SDL_Keymod) event->key.keysym.mod;
+  if (sym == SDLK_LSHIFT || sym == SDLK_RSHIFT || sym == SDLK_LCTRL || sym == SDLK_RCTRL || sym == SDLK_LALT || sym == SDLK_RALT
+      || sym == SDLK_LGUI || sym == SDLK_RGUI || sym == SDLK_CAPSLOCK || sym == SDLK_NUMLOCKCLEAR || sym == SDLK_SCROLLLOCK
+      || sym == SDLK_MODE)
+    return true;
+  if (mod & KMOD_ALT)
+    return true; // (Alt + digits: the GUI decoder's; another Alt key: no BIOS character here - recorded)
+  const bool shifted = (mod & KMOD_SHIFT) != 0;
+  const bool panel_key = sym == SDLK_TAB || (sym >= SDLK_F1 && sym <= SDLK_F10) || sym == SDLK_KP_MULTIPLY || sym == SDLK_KP_DIVIDE
+                         || sym == SDLK_KP_PLUS || sym == SDLK_KP_MINUS || sym == SDLK_SLASH || sym == SDLK_MINUS
+                         || sym == SDLK_ASTERISK || sym == SDLK_PLUS || (shifted && (sym == SDLK_8 || sym == SDLK_EQUALS));
+  if (panel_key) {
+    if (getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6RAWPANEL cast list foreign key %d (W6-1a-2b-2 / 2b-3)\n", (int) sym); // (test only)
+    return true;
+  }
+  u6_cast_list_return(0); // (none of these is 0x8E)
+  return true;
+}
+
 /* [U6 orig] plan 109 §513 W6-1a-2a: 0x259E6's test of the key its 0x17099 read returned (259E6.c 36-43): taken when it is
  * 0x8E with B6B3 != FFFF, or B6AF != FFFF - else "nothing"; B6AF or B6B1 = FFFF -> EBB6[B6B3] (local_6 = 0: the row's
  * spell, both books written, no pick word written); both set -> EBB3, the cursor's spell, as a map press (local_6 = 1).
@@ -4182,9 +4233,21 @@ void Event::u6_cast_list_raw(uint16 c) {
       break;
     case 0xA6:
       return;
-    case 0x90: case 0x91: case 0x92: case 0x95: case 0x96: case 0x9F: case 0xA0: case 0xA7: case 0xA8:
+    case 0x90: // [U6 orig] W6-1a-2b-1: 0x1713C / 0x17154 / 0x17134 - 04C0 = that panel (04B3 rules as outside), 033A ->
+    case 0x92: // 0x13A67 draws it over the list; 0x259E6 still reads 0x17099 (u6_cast_foreign)
+      if (u6_raw_view(c == 0x90 ? (View *) view_manager->get_actor_view() : (View *) view_manager->get_inventory_view())) {
+        u6_cast_foreign = true;
+        view_manager->u6_panel_refresh();
+      }
+      return;
+    case 0x91:
+      u6_raw_party_view();
+      u6_cast_foreign = true;
+      view_manager->u6_panel_refresh();
+      return;
+    case 0x95: case 0x96: case 0x9F: case 0xA0: case 0xA7: case 0xA8:
       if (getenv("U6_SCROLL_TRACE"))
-        fprintf(stderr, "U6RAWPANEL cast list %x (W6-1a-2b / 2c)\n", (unsigned) c); // (test only)
+        fprintf(stderr, "U6RAWPANEL cast list %x (W6-1a-2b-4 / 2c)\n", (unsigned) c); // (test only)
       return;
     case 0xA9:
       if (getenv("U6_SCROLL_TRACE"))
