@@ -4232,11 +4232,20 @@ void Event::u6_cast_inv_enter() {
   iv->u6_cursor_cell(area, x, y);
   if (area == 3) { // INVAREA_COMMAND
     static const uint16 codes[4] = { 0x9A, 0x91, 0x90, 0x99 };
-    if (x < 0 || x > 3) {
-      if (getenv("U6_SCROLL_TRACE"))
-        fprintf(stderr, "U6RAWPANEL cast list inventory icon %d (W6-1a-2b-3b-3)\n", x); // (test only)
+    if (x == 4) {
+      // [U6 orig] W6-1a-2b-3b-3: the combat icon (B6A3 0xF0, B6A5 0x58) - 0x1595D with 04B3 != 0 steps that member's combat
+      // mode (0x159A4-0x15A29: 9E35 + 1, 9 -> 2; the worktype too in combat, ds:2CC2, for a member other than ds:2C54, not
+      // charmed - nuvie's u6_combat_button) and gives 0; 04B3 = 0 gives 0 without it. Then 0x15747 (04BE = 1): its 0x92
+      // branch writes B6AF = B6B1 = FFFF, 0x1E4B7 / 0x1E55E find no cell (B6B3 = FFFF, 0), B6DF = 0 - it returns 0, so no
+      // 0x8E (16399.c 260): the read goes on with the cursor
+      iv->simulate_CB_callback();
+      u6_pick_dark = 0;
+      u6_pick_rec = -1;
+      u6_pick_x = u6_pick_y = -1;
       return;
     }
+    if (x < 0 || x > 3)
+      return;
     if (codes[x] == 0x90)
       u6_pick_rec = -1; // (0x1595D: B6B3 = FFFF; 0492 stays 2 - the stats cursor, W6-1a-2b-3b-2)
     u6_cast_foreign_code(codes[x]);
