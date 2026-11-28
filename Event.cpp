@@ -4191,8 +4191,73 @@ void Event::u6_cast_foreign_code(uint16 c) {
 void Event::u6_cast_focus_close() {
   if (u6_cast_focus == 0)
     return;
+  if (u6_cast_focus == 2 && view_manager->get_inventory_view())
+    view_manager->get_inventory_view()->set_show_cursor(false);
   u6_cast_focus = 0;
   map_window->set_show_cursor(false);
+}
+
+/* [U6 orig] plan 109 §513 W6-1a-2b-3b-1: 0492 = 2 with 04C0 0x92 (16399.c 91-93 from 0492 0, 216-229 from 1): the inventory
+ * cursor (0x16125(1)) where 0499 / 049A were left (InventoryView's cursor cell); the map cursor not drawn */
+void Event::u6_cast_inv_open() {
+  map_window->set_show_cursor(false);
+  u6_cast_focus = 2;
+  if (view_manager->get_inventory_view())
+    view_manager->get_inventory_view()->set_show_cursor(true);
+}
+
+/* [U6 orig] W6-1a-2b-3b-1: Enter in 0492 = 2 (16399.c 255-265): 0x16125(2), then 0x1595D at the cursor - with 04BE = 1 (the
+ * Cast, 0x1421B): the icons 0xB0 / 0xC0 / 0xD0 / 0xE0 (nuvie's command icons 0..3) -> 0x9A / 0x91 / 0x90 with B6B3 = FFFF /
+ * 0x99, done in place by 0x17099 (0x91 writes 0492 = 0; the stats' 0492 = 2 is 2b-3b-2: closed, traced); the combat
+ * icon 0xF0 (4) is 2b-3b-3 (traced); the cells and the top icon give 0, then 0x15747 picks (1E4B7 / 1E55E: B6B3 the
+ * record or FFFF for an empty slot, B6AF the slot or the root's square, B6B1) and returns non-zero: 0x8E (230C) */
+void Event::u6_cast_inv_enter() {
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (!iv)
+    return;
+  int area, x, y;
+  iv->u6_cursor_cell(area, x, y);
+  if (area == 3) { // INVAREA_COMMAND
+    static const uint16 codes[4] = { 0x9A, 0x91, 0x90, 0x99 };
+    if (x < 0 || x > 3) {
+      if (getenv("U6_SCROLL_TRACE"))
+        fprintf(stderr, "U6RAWPANEL cast list inventory icon %d (W6-1a-2b-3b-3)\n", x); // (test only)
+      return;
+    }
+    if (codes[x] == 0x90) {
+      u6_pick_rec = -1;
+      if (getenv("U6_SCROLL_TRACE"))
+        fprintf(stderr, "U6RAWPANEL cast list stats cursor (W6-1a-2b-3b-2)\n"); // (test only)
+      u6_cast_focus_close();
+    }
+    u6_cast_foreign_code(codes[x]);
+    return;
+  }
+  int rec, px, py;
+  if (!u6_panel_cursor_values(rec, px, py)) {
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: Cast list's inventory pick without the model (W6-1a-2b-3b-1, recorded)\n");
+    return;
+  }
+  u6_pick_dark = 0; // [U6 orig] 0x15747 writes B6DF = 0 first (15747.c 9)
+  u6_pick_rec = rec;
+  u6_pick_x = px;
+  u6_pick_y = py;
+  u6_cast_focus_close();
+  u6_cast_list_return(0x8E);
+}
+
+/* [U6 orig] W6-1a-2b-3b-1: TAB in 0492 = 2 (16399.c 231-234): 0x16125(0), 0492 = 1 - the map cursor where 0493 / 0494 were */
+void Event::u6_cast_inv_tab() {
+  int r, x, y;
+  if (u6_panel_cursor_values(r, x, y)) // [U6 orig] 0x16125(0) writes the departure cell's B6B3 / B6AF / B6B1 (S14a)
+    u6_panel_cursor_commit(r, x, y);
+  if (view_manager->get_inventory_view())
+    view_manager->get_inventory_view()->set_show_cursor(false);
+  u6_cast_focus = 1;
+  map_window->centerCursor();
+  map_window->moveCursorRelative(u6_cast_cx - 5, u6_cast_cy - 5);
+  map_window->set_show_cursor(true);
 }
 
 bool Event::u6_cast_foreign_key(const SDL_Event *event) {
@@ -4216,14 +4281,20 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
   View *fv = view_manager->u6_logical_view();
   if (sym == SDLK_TAB && u6_cast_focus == 0) {
     if (fv == (View *) view_manager->get_inventory_view()) {
-      if (getenv("U6_SCROLL_TRACE"))
-        fprintf(stderr, "U6RAWPANEL cast list foreign TAB to the inventory cursor (W6-1a-2b-3b)\n"); // (test only)
+      u6_cast_inv_open(); // (W6-1a-2b-3b-1: 04C0 0x92 -> 0492 = 2)
       return true;
     }
     u6_cast_focus = 1;
     u6_cast_cx = u6_cast_cy = 5;
     map_window->centerCursor(); // (the view's centre - the 11 x 11 view's cell (5, 5), any window size)
     map_window->set_show_cursor(true);
+    return true;
+  }
+  if (u6_cast_focus == 2 && (sym == SDLK_SPACE || sym == SDLK_ESCAPE)) {
+    int r, x, y;
+    if (u6_panel_cursor_values(r, x, y)) // [U6 orig] W6-1a-2b-3b-1: 16399.c 377-378 - 0x16125(0) (the cell's words), 0492 = 0
+      u6_panel_cursor_commit(r, x, y);
+    u6_cast_focus_close(); // (the read goes on)
     return true;
   }
   if (u6_cast_focus == 1) {
@@ -4243,8 +4314,21 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
     for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) if (dirs[i].k == sym) dir = dirs[i].d;
     if (!numlock) for (size_t i = 0; i < sizeof(kp) / sizeof(kp[0]); i++) if (kp[i].k == sym) dir = kp[i].d;
     if (sym == SDLK_TAB) {
-      if (getenv("U6_SCROLL_TRACE"))
-        fprintf(stderr, "U6RAWPANEL cast list focus TAB to the inventory (W6-1a-2b-3b)\n"); // (test only)
+      // [U6 orig] W6-1a-2b-3b-1: 16399.c 216-229 - 0492 = 2; 04C0 != 0x92: 04B3 = 2C54 (aboard: 0), 04C0 = 0x92, 033A = 1,
+      // 0x13A67; then the inventory cursor
+      InventoryView *iv = view_manager->get_inventory_view();
+      if (iv && fv != (View *) iv) {
+        Actor *pa = player->get_actor();
+        int slot = player->u6_aboard() || !pa ? 0 : game->get_party()->get_member_num(pa);
+        if (slot < 0) slot = 0;
+        iv->u6_set_solo_clamp_off(true);
+        iv->set_party_member((uint8) slot);
+        iv->u6_set_solo_clamp_off(false);
+        view_manager->u6_set_logical((View *) iv);
+        view_manager->u6_set_033a();
+        view_manager->u6_panel_refresh();
+      }
+      u6_cast_inv_open();
       return true;
     }
     if (dir >= 0) {
@@ -4260,6 +4344,7 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
     if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) {
       const MapCoord c = map_window->get_cursorCoord();
       u6_cast_focus_close();
+      u6_pick_dark = 0; // [U6 orig] 0x15747 writes B6DF = 0 first (15747.c 9); the model's square sets it again
       u6_set_pick(c.x, c.y);
       u6_map_pick_rec(c.x, c.y, c.z);
       u6_cast_list_return(0x8E);
@@ -4343,7 +4428,8 @@ void Event::u6_cast_list_return(uint16 c) {
     const uint8 q = (cell >= 0 && cell < 8) ? sv->u6_cell_spell(cell) : 0xFF;
     if (q == 0xFF) {
       if (getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST stop: Cast list's EBB6[%d] read past the page (W6-1a-2a, recorded)\n", cell);
+        fprintf(stderr, "U6OBJLIST stop: Cast list's EBB6[%d] read past the page, B6AF %d B6B1 %d (W6-1a-2a, recorded)\n", cell,
+                (int) u6_pick_x, (int) u6_pick_y);
       set_mode(CAST_MODE);
       cancelAction();
       return;

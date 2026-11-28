@@ -451,6 +451,9 @@ friend class Magic; // FIXME
  int u6_cast_focus = 0;                                       // plan 109 §513 W6-1a-2b-3a: ds:0492 in that read (1: the map cursor)
  sint8 u6_cast_cx = 5, u6_cast_cy = 5;                        // W6-1a-2b-3a: ds:0493 / 0494 (the cursor's cell, 0..10)
  void u6_cast_focus_close();                                  // W6-1a-2b-3a: 0492 = 0, the cursor hidden
+ void u6_cast_inv_open();                                     // plan 109 §513 W6-1a-2b-3b-1: 0492 = 2, the inventory cursor
+ void u6_cast_inv_enter();                                    // W6-1a-2b-3b-1: its Enter (0x16125(2), 0x1595D, 0x15747)
+ void u6_cast_inv_tab();                                      // W6-1a-2b-3b-1: its TAB (0x16125(0), 0492 = 1)
  bool u6_text_char(const SDL_Event *ev, GUI_Widget *locked);  // W6-2: a composed character as its CP437 byte                                 // plan 109 §513 W6-1c-2: B6D9's direction key, queued first
  bool u6_look_raw(uint16 c);                                  // plan 109 §513 W6-1b-1b-i: a code inside the Look wait
  void u6_look_refresh();                                      // its 0x13A67

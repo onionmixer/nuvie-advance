@@ -427,6 +427,14 @@ GUI_status InventoryView::KeyDown(SDL_Keysym key)
     // B6B3 from the cell being left - before an accepted move; a scroll (0x95 / 0x96) erases nothing. The departure
     // cell's values are taken first and written once the cursor really moved (a diagonal is one move)
     Event *u6ev = Game::get_game()->get_event();
+    // [U6 orig] plan 109 §513 W6-1a-2b-3b-1: the inventory cursor inside the Cast list (0492 = 2): its Enter and TAB are
+    // 0x16399's there (Event); the directions move it as below
+    if(u6ev->u6_cast_focus == 2 && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+    {
+        const ActionKeyType kt = keybinder->GetActionKeyType(a);
+        if(kt == DO_ACTION_KEY) { u6ev->u6_cast_inv_enter(); return GUI_YUM; }
+        if(kt == TOGGLE_CURSOR_KEY) { u6ev->u6_cast_inv_tab(); return GUI_YUM; }
+    }
     int u6_area0, u6_x0, u6_y0, u6_rec = 0, u6_px = 0, u6_py = 0;
     u6_cursor_cell(u6_area0, u6_x0, u6_y0);
     bool u6_dir = false, u6_have = u6ev->u6_panel_cursor_values(u6_rec, u6_px, u6_py);
