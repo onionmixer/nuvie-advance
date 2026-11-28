@@ -4183,7 +4183,11 @@ void Event::u6_cast_foreign_code(uint16 c) {
       u6_raw_panel(c);
   } else if (c == 0x95 || c == 0x96) {
     u6_raw_page(c == 0x96); // (W6-1a-2b-4a: over that panel - the existing model: skipped on the party list)
-  } else if (c == 0x9F || c == 0xA0 || (c >= 0xA2 && c <= 0xA5) || c == 0xA7 || c == 0xA8) {
+  } else if (c == 0xA0) {
+    u6_raw_root((sint16) u6_pick_rec); // (W6-1a-2b-4b: over that panel as outside)
+  } else if (c == 0x9F) {
+    u6_cast_up();
+  } else if ((c >= 0xA2 && c <= 0xA5) || c == 0xA7 || c == 0xA8) {
     if (getenv("U6_SCROLL_TRACE"))
       fprintf(stderr, "U6RAWPANEL cast list foreign %x (W6-1a-2b-4 / 2c / 5b)\n", (unsigned) c); // (test only)
   } else
@@ -4197,6 +4201,31 @@ void Event::u6_cast_stats_leave() {
   InventoryView *iv = view_manager->get_inventory_view();
   if (av && iv && av->get_show_cursor())
     iv->u6_cursor_set_0499(av->u6_cursor_button(), 3);
+}
+
+/* [U6 orig] W6-1a-2b-4b: 0x9F in the Cast list (0x171AF): an actor root is 0x171B7 - the party list as a switch (04C0 =
+ * 0x91, 04B3 = 0, 033A), 0492 untouched (0x17134's write skipped): a panel cursor is hidden but its 0492 = 2 stays; a
+ * contained / held root goes up (0x171E4 - drawn over the list or that panel) */
+void Event::u6_cast_up() {
+  InventoryView *iv = view_manager->get_inventory_view();
+  InventoryWidget *w = iv ? iv->get_inventory_widget() : NULL;
+  if (!w)
+    return;
+  const bool actor_root = w->get_container() == NULL;
+  if (!actor_root) {
+    u6_raw_up();
+    return;
+  }
+  if (u6_cast_focus == 2) {
+    u6_cast_stats_leave(); // (the shared 0499 / 049A kept in the inventory cursor)
+    iv->set_show_cursor(false);
+    if (view_manager->get_actor_view()) view_manager->get_actor_view()->set_show_cursor(false);
+  }
+  u6_raw_up(); // (the logical party list, member 0, 033A)
+  u6_cast_foreign = true;
+  view_manager->u6_panel_refresh();
+  if (u6_cast_focus == 1)
+    map_window->set_show_cursor(true); // (the map cursor stays drawn over the map)
 }
 
 void Event::u6_cast_focus_close() {
@@ -4344,6 +4373,10 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
     u6_cast_cx = u6_cast_cy = 5;
     map_window->centerCursor(); // (the view's centre - the 11 x 11 view's cell (5, 5), any window size)
     map_window->set_show_cursor(true);
+    return true;
+  }
+  if (u6_cast_focus == 2 && sym == SDLK_TAB) {
+    u6_cast_inv_tab(); // [U6 orig] W6-1a-2b-4b: 0492 = 2 with 04C0 0x91 (after 0x9F): 16399.c 231-234 - 0492 = 1
     return true;
   }
   if (u6_cast_focus == 2 && (sym == SDLK_SPACE || sym == SDLK_ESCAPE)) {
@@ -4528,7 +4561,7 @@ void Event::u6_cast_list_raw(uint16 c) {
       if (u6_cast_focus == 2) {
         View *lv0 = view_manager->u6_logical_view();
         if (lv0 == (View *) view_manager->get_actor_view()) { c0 = view_manager->get_actor_view()->u6_cursor_button(); r0 = 3; }
-        else if (lv0 == (View *) view_manager->get_inventory_view()) view_manager->get_inventory_view()->u6_cursor_0499(c0, r0);
+        else view_manager->get_inventory_view()->u6_cursor_0499(c0, r0); // (the inventory's cell, or kept there: 0x9F's party list)
       }
       if (u6_raw_view(c == 0x90 ? (View *) view_manager->get_actor_view() : (View *) view_manager->get_inventory_view())) {
         u6_cast_foreign = true;
@@ -4550,9 +4583,15 @@ void Event::u6_cast_list_raw(uint16 c) {
     case 0x96:
       u6_raw_page(c == 0x96);
       return;
-    case 0x9F: case 0xA0: case 0xA7: case 0xA8:
+    case 0xA0: // [U6 orig] W6-1a-2b-4b: 0x171DE - E709 = B6B3 (the list's cell, or stale: a small value is an actor number),
+      u6_raw_root((sint16) u6_pick_rec); // 07CE = 0, 0x1E272 over the list (the spell view's overdraw)
+      return;
+    case 0x9F: // [U6 orig] W6-1a-2b-4b: 0x171AF - an actor root: 0x171B7 (04C0 = 0x91, 04B3 = 0, 033A; 0492 untouched)
+      u6_cast_up();
+      return;
+    case 0xA7: case 0xA8:
       if (getenv("U6_SCROLL_TRACE"))
-        fprintf(stderr, "U6RAWPANEL cast list %x (W6-1a-2b-4b / 2c)\n", (unsigned) c); // (test only)
+        fprintf(stderr, "U6RAWPANEL cast list %x (W6-1a-2c)\n", (unsigned) c); // (test only)
       return;
     case 0xA9:
       if (getenv("U6_SCROLL_TRACE"))
