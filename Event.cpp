@@ -271,6 +271,12 @@ void Event::u6_command_checkpoint() {
   if (b->take_033a())
     view_manager->u6_set_033a();
   view_manager->u6_panel_refresh();
+  // [U6 orig] W6-1b-6b-1: the loop's next read takes the latch's 0x8E - in no table: "what?" (13C64.c 45-51); kept while the
+  // scroll owns the input (no command read there yet)
+  if (u6_latch_pending && !scroll->is_input_open() && mode != KEYINPUT_MODE) {
+    u6_latch_pending = false;
+    u6_raw_code(0x8E);
+  }
 }
 
 bool Event::update() {
@@ -4232,6 +4238,17 @@ bool Event::u6_raw_ready(bool ready) {
  * read gets 2CC5 itself - W6-1b-6b: no effect yet (traced). */
 void Event::u6_raw_repeat() {
   CommandBar *cb = game->get_command_bar();
+  if (cb && ((mode == INPUT_MODE && u6_first_prompt() && !u6_drop_location_prompt()) || mode == ATTACK_MODE)) {
+    // [U6 orig] W6-1b-6b-1: 0xA9 inside a command's own target read (0x14251 for 0x83..0x88, 0x2DB5F / 0x2DB8F): the read
+    // gets 2CC5 (0x17359), not 0x8E - the command's "what?" (0x142BB / 0x2DBA5); 0x17109 left ds:0578 = 1 unless 2CC5 is
+    // 0x82 / 0x89 / 0xAA: the loop's next read is 0x8E (13C64.c 45-51: "what?")
+    const sint8 pa = cb->get_selected_action();
+    const int c = pa < 0 ? 0xFF : 0x81 + pa;
+    if (c != 0x82 && c != 0x89 && c != 0xAA)
+      u6_latch_pending = true;
+    cancelAction();
+    return;
+  }
   if (!cb || (mode != MOVE_MODE && mode != EQUIP_MODE)) {
     if (getenv("U6_SCROLL_TRACE"))
       fprintf(stderr, "U6RAWPANEL a9 mode %d (W6-1b-6b)\n", (int) mode); // (test only)
@@ -4252,6 +4269,7 @@ void Event::u6_raw_repeat() {
   }
   if (a < 0) {
     u6_raw_code(0xFF); // (2CC5 = 0xFF: in no table - "what?", the focus cleared)
+    u6_latch_pending = true; // [U6 orig] W6-1b-6b-1: 0x17109 compares 0x82 / 0x89 / 0xAA only - 0xFF leaves 0578 = 1 too
     return;
   }
   if (a == 1 || a == 8) { // 0x82 Cast / 0x89 Rest: returned with no latch

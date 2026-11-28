@@ -180,6 +180,7 @@ friend class Magic; // FIXME
  bool u6_drop_cmd;        // this Drop was opened as a command (drop_start); MapWindow drags clear it
  bool u6_drop_active;     // the original Drop runs for drop_obj
  bool u6_drop_latch_next = false, u6_drop_latched = false, u6_latch_focused = false;
+ bool u6_latch_pending = false; // [U6 orig] plan 109 §513 W6-1b-6b-1: ds:0578 left set - the next command read is 0x8E
  bool u6_attack_latched = false; // [U6 orig] plan 109 §513 W6-1b-6a-2d-1: an Attack whose first read was the latch's 0x8E
  // [U6 orig] plan 109 §513 W6-1b-6a-2c-3b-1: ds:0497 (set by the idle TAB 0x16D89, cleared by a focus-1 Enter with 04BE = 0) and
  // a latched map Move's direction read with the map focus (u6_mdir 1 / 0 after space / ESC, -1 none); the latch's focus
