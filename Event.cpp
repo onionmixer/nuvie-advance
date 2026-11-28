@@ -3891,12 +3891,45 @@ bool Event::u6_raw_panel(uint16 c) {
       if (portrait) return true; // (W6-1b-1b)
       u6_raw_member(c == 0x99 ? 1 : -1);
       break;
+    case 0x90: // 0x1713C: 04C0 = 0x90 (the stats)
+    case 0x92: // 0x17154: 04C0 = 0x92 (the inventory)
+      if (portrait) return true; // (inside the Look wait: W6-1b-2a')
+      if (!u6_raw_view(c == 0x90 ? (View *) view_manager->get_actor_view() : (View *) view_manager->get_inventory_view()))
+        return true; // (W6-1b-2b: no effect, no refresh)
+      break;
     case 0xA6: // 0x1735E: nothing, 033A not set
       break;
     default:
       return true;
   }
   view_manager->u6_panel_refresh(); // 0x1735E -> 0x13A67
+  return true;
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-2a: 0x1713C / 0x17154 - 04C0 = 0x90 / 0x92; B6B3 >= 0 (a signed word, `jge` 0x17147) ->
+ * 04B3 = B6B3 with no bounds test; 033A = 1 -> 0x13A67 (2CC3's solo slot over 04B3, then the panel of 04B3). 04B3 past the
+ * roster without solo: the panel reads ds:3236 + 0xE * 04B3 / ds:3533 + 04B3 (1D4DA.c 18-22) - W6-1b-2b; until then
+ * the code has no effect at all (no 04C0 / 04B3 half state left behind; recorded, U6RAWPANEL trace). false: no effect. */
+bool Event::u6_raw_view(View *v) {
+  View *lv = view_manager->u6_logical_view();
+  const int size = game->get_party()->get_party_size();
+  int m = lv ? (int) lv->get_party_member_num() : 0;
+  const sint16 b6b3 = (sint16) u6_pick_rec;
+  if (b6b3 >= 0)
+    m = b6b3;
+  const sint8 solo = player->u6_solo_member(); // 0x13A6E-0x13A79: with 033A set 04B3 = 2CC3 first
+  if (solo >= 0 && solo < size)
+    m = solo;
+  if (m >= size) {
+    if (getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6RAWPANEL 04B3 %d past the roster (W6-1b-2b)\n", m); // (test only)
+    return false;
+  }
+  v->u6_set_solo_clamp_off(true);
+  v->set_party_member((uint8) m);
+  v->u6_set_solo_clamp_off(false);
+  view_manager->u6_set_logical(v);
+  view_manager->u6_set_033a();
   return true;
 }
 

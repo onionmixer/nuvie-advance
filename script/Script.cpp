@@ -5339,6 +5339,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,g->get_event()->u6_alt_len()); lua_pushinteger(L,before); return 2; } // -> the digits pending after, before
     else if(!strcmp(op,"u6-logical")) { ViewManager *vm=g->get_view_manager(); View *lv=vm->u6_logical_view(); // plan 109 §513 W6-1b-1b-i (test only): 04C0's view (0 inventory, 1 party, 2 stats, 3 other), 033A
         lua_pushinteger(L,lv==(View *)vm->get_inventory_view() ? 0 : lv==(View *)vm->get_party_view() ? 1 : lv==(View *)vm->get_actor_view() ? 2 : 3); lua_pushinteger(L,vm->u6_033a_pending()); lua_pushinteger(L,lv ? (int)lv->get_party_member_num() : -1); return 3; }
+    else if(!strcmp(op,"pick-rec-set")) { g->get_event()->u6_pick_rec=(int)luaL_checkinteger(L,2); return 0; } // plan 109 §513 W6-1b-2a (test only): B6B3
     else if(!strcmp(op,"party-row")) { PartyView *pv=g->get_view_manager()->get_party_view(); lua_pushinteger(L,pv->u6_row_offset()); lua_pushinteger(L,g->get_party()->get_party_size()); lua_pushboolean(L,pv->needs_redraw()); return 3; } // plan 109 §513 W6-1b-1a (test only): 07CC, 8E50, a redraw due
     else if(!strcmp(op,"page-break")) { MsgScroll *m=g->get_scroll(); if(lua_toboolean(L,2)) m->set_page_break(); lua_pushboolean(L,m->get_page_break()); return 1; } // plan 109 §513 W6-1b-1a (test only): a page break set (MsgScroll locks itself), its state
     else if(!strcmp(op,"alt-press")) { // plan 109 §513 W6-1b-1a (test only): Alt's own KEYDOWN as SDL delivers it
