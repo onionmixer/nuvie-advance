@@ -134,9 +134,24 @@ void ActorView::Display(bool full_redraw)
      screen->fill(bg_color, area.x, area.y, area.w, area.h);
      screen->blit(area.x,area.y+8,portrait_data,8,portrait->get_portrait_width(),portrait->get_portrait_height(),portrait->get_portrait_width(), false);
    }
+   if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+     {
+      // plan 109 §513 W4: 0x1D4DA's text as 0xB6BE's cells - the last line after the icons (its flush at the B6D0 selection)
+      ViewManager *vm = Game::get_game()->get_view_manager();
+      Actor *a = in_party ? party->get_actor(cur_party_member) : Game::get_game()->get_player()->get_actor();
+      const char *nm = in_party ? party->get_actor_name(cur_party_member) : (a ? a->get_name(true) : "");
+      ViewManager::U6PanelText before, after;
+      vm->u6_stats_cells(a, nm, before, after);
+      vm->u6_draw_cells(before, 0, 11, bg_color);
+      DisplayChildren(); //draw buttons
+      vm->u6_draw_cells(after, 0, 11, bg_color);
+     }
+   else
+     {
    display_name();
    display_actor_stats();
    DisplayChildren(); //draw buttons
+     }
    screen->update(area.x, area.y, area.w, area.h);
   }
 

@@ -1172,7 +1172,7 @@ void ViewManager::U6PanelText::put(int c)
     if(len057a == w && c >= 0)
       {
        buf[len057a < 40 ? len057a : 39] = (uint8)(c == 10 ? 0x20 : c);
-       bgarg[len057a < 40 ? len057a : 39] = garg_mode;
+       bgarg[len057a < 40 ? len057a : 39] = garg_mode; bcol[len057a < 40 ? len057a : 39] = fg;
        while(buf[local8] != ' ' && !(local8 > 0 && buf[local8 - 1] == '-') && start057b < local8)
          local8--;
        if(local8 == 0)
@@ -1186,14 +1186,14 @@ void ViewManager::U6PanelText::put(int c)
        if(c >= 0)
          {
           start057b = 0; len057a = 0;
-          if(c != 10) { buf[0] = (uint8)c; bgarg[0] = garg_mode; len057a = 1; }
+          if(c != 10) { buf[0] = (uint8)c; bgarg[0] = garg_mode; bcol[0] = fg; len057a = 1; }
          }
       }
     else
       {
        int u = local8;
        if(buf[local8] == ' ') { u = local8 + 1; local8 = u; }
-       for(; u <= len057a; u++) { buf[u - local8] = buf[u]; bgarg[u - local8] = bgarg[u]; }
+       for(; u <= len057a; u++) { buf[u - local8] = buf[u]; bgarg[u - local8] = bgarg[u]; bcol[u - local8] = bcol[u]; }
        start057b = 0;
        len057a = u - local8;
        if(c == 0x20) word057c = false;
@@ -1211,7 +1211,7 @@ void ViewManager::U6PanelText::put(int c)
    }
  if(!(c == 0x20 && !word057c) && len057a < 39)
    {
-    buf[len057a] = (uint8)c; bgarg[len057a] = garg_mode;
+    buf[len057a] = (uint8)c; bgarg[len057a] = garg_mode; bcol[len057a] = fg;
     len057a++;
    }
  if(c != 0x20)
@@ -1378,8 +1378,44 @@ void ViewManager::u6_draw_cells(const U6PanelText &t, int row0, int row1, uint8 
        {
         uint16 x = a.x + c * 8, y = a.y + r * 8;
         s->fill(bg, x, y, 8, 8);
-        font->drawChar(s, t.ch[r][c], x, y, 0x48);
+        font->drawChar(s, t.ch[r][c], x, y, t.cc[r][c]);
        }
+}
+
+/* [U6 orig] plan 109 §513 W4: 0x1D4DA (1D4DA.c 18-67) prints the stats panel through 0xB6BE - the name "%s\n" at
+ * (0, (0x11 - len) >> 1), "STR:%d\n" / "DEX:%d\n" / "INT:%d\n" at (2..4, 10), "Magic" (6, 10), "%2d%/%d" (7, 10),
+ * "Health" (8, 10), the HP "%3d" in [6] = ds:2A4C 0x0A (poisoned) / ds:2A4A 0x0C (below 10) then "%/%d" in 0x48 at (9, 10),
+ * "Lev%/Exp" (10, 10), "%d%/%d" (11, 10) - then B6B5's icons, and the B6D0 selection flushes the last line over them.
+ * before: the cells drawn before the icons; after: the last line's (drawn after them). */
+void ViewManager::u6_stats_cells(Actor *a, const char *name, U6PanelText &before, U6PanelText &after)
+{
+ before = U6PanelText(); after = U6PanelText();
+ if(!a)
+   return;
+ U6PanelText &t = before;
+ char b[32];
+ std::string nm = name ? name : "";
+ t.cursor(0, (int)((0x11 - (unsigned)nm.size()) >> 1)); for(size_t k = 0; k < nm.size(); k++) t.put((uint8)nm[k]); t.put('\n');
+ Script *sc = Game::get_game()->get_script();
+ snprintf(b, sizeof(b), "STR:%d\n", sc ? sc->call_actor_str_adj(a) : a->get_strength()); t.cursor(2, 10); for(char *p = b; *p; p++) t.put((uint8)*p);
+ snprintf(b, sizeof(b), "DEX:%d\n", sc ? sc->call_actor_dex_adj(a) : a->get_dexterity()); t.cursor(3, 10); for(char *p = b; *p; p++) t.put((uint8)*p);
+ snprintf(b, sizeof(b), "INT:%d\n", sc ? sc->call_actor_int_adj(a) : a->get_intelligence()); t.cursor(4, 10); for(char *p = b; *p; p++) t.put((uint8)*p);
+ t.cursor(6, 10); for(const char *p = "Magic"; *p; p++) t.put((uint8)*p);
+ snprintf(b, sizeof(b), "%2d/%d", a->get_magic(), a->get_maxmagic()); t.cursor(7, 10); for(char *p = b; *p; p++) t.put((uint8)*p);
+ t.cursor(8, 10); for(const char *p = "Health"; *p; p++) t.put((uint8)*p);
+ t.cursor(9, 10);
+ t.fg = a->is_poisoned() ? 0x0A : (a->get_hp() < 10 ? 0x0C : 0x48);
+ snprintf(b, sizeof(b), "%3d", a->get_hp()); for(char *p = b; *p; p++) t.put((uint8)*p);
+ t.fg = 0x48;
+ snprintf(b, sizeof(b), "/%d", a->get_maxhp()); for(char *p = b; *p; p++) t.put((uint8)*p);
+ t.cursor(10, 10); for(const char *p = "Lev/Exp"; *p; p++) t.put((uint8)*p);
+ t.cursor(0xB, 10);                         // the last line: buffered until the B6D0 selection (after the icons)
+ after = t;
+ after.clear_cells();
+ snprintf(b, sizeof(b), "%d/%d", a->get_level(), a->get_exp()); for(char *p = b; *p; p++) after.put((uint8)*p);
+ after.put(-1);
+ // "before" keeps the cells flushed up to the last cursor set; a wrapped part of the last line was flushed by put too
+ // (it is in "after")
 }
 
 void ViewManager::u6_ptext_seed_stats()

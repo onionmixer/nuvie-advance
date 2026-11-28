@@ -172,10 +172,19 @@ bool PortraitView::set_portrait(Actor *actor, const char *name)
 
  portrait_data = portrait->get_portrait_data(actor);
 
- if(gametype == NUVIE_GAME_U6 && actor->has_readied_objects())
+ bool u6_doll = actor->has_readied_objects();
+ if(gametype == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+   {
+    // [U6 orig] plan 109 §513 W3: 0x2F969's bVar2 - a direct readied child that is not 0x150 / 0x151 (2F969.c 43-46)
+    u6_doll = false;
+    U6LList *inv = actor->get_inventory_list();
+    for(U6Link *l = inv ? inv->start() : NULL; l != NULL; l = l->next)
+      { Obj *o = (Obj *)l->data; if(o && o->is_readied() && o->obj_n != 0x150 && o->obj_n != 0x151) u6_doll = true; }
+   }
+ if(gametype == NUVIE_GAME_U6 && u6_doll)
    {
     if(portrait_data == NULL)
-      doll_x_offset = 34;
+      doll_x_offset = Game::get_game()->is_new_style() ? 34 : 32; // [U6 orig] W3: (0x28, 0xE0) / 0x1DB44(8, 0x20) - 32 (2F969.c 88-97)
       
     doll_widget->MoveRelativeToParent(doll_x_offset, 16);
 

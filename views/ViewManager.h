@@ -152,12 +152,14 @@ class ViewManager
  struct U6PanelText {
    // 17 columns of the window plus the 18th: 0x15592 draws at column 17 (screen column 0x16 + 17 = 39) before it wraps
    uint8 ch[12][18]; bool garg[12][18];
+   uint8 cc[12][18]; uint8 bcol[40]; uint8 fg; // plan 109 §513 W4: the colour per cell / per buffered char (ds:B67A) and [6]
    int col, row;
    uint8 buf[40]; bool bgarg[40]; int len057a, start057b; bool word057c;
    bool cap_next, garg_mode;
-   U6PanelText() { clear_cells(); col = row = 0; len057a = start057b = 0; word057c = false; cap_next = garg_mode = false; }
-   void clear_cells() { for(int r = 0; r < 12; r++) for(int c = 0; c < 18; c++) { ch[r][c] = 0; garg[r][c] = false; } }
-   void draw_buf(int from, int to) { for(int i = from; i < to && i < 17; i++) if(i >= 0) { ch[row][i] = buf[i]; garg[row][i] = bgarg[i]; } }
+   U6PanelText() { clear_cells(); col = row = 0; len057a = start057b = 0; word057c = false; cap_next = garg_mode = false; fg = 0x48;
+                   for(int i = 0; i < 40; i++) bcol[i] = 0x48; }
+   void clear_cells() { for(int r = 0; r < 12; r++) for(int c = 0; c < 18; c++) { ch[r][c] = 0; garg[r][c] = false; cc[r][c] = 0x48; } }
+   void draw_buf(int from, int to) { for(int i = from; i < to && i < 17; i++) if(i >= 0) { ch[row][i] = buf[i]; garg[row][i] = bgarg[i]; cc[row][i] = bcol[i]; } }
    void put(int c);                 // 0x1753A with [8] 0x01 (a negative c: the flush)
    void cursor(int r, int c) { put(-1); col = c; row = r; put(-1); } // 0x174CF (no clamp needed for the seeds)
  } u6_ptext;        // the flag 0x2F969's own doll draw reads (E70B / E6F9[its slot]), set by u6_look_fill    // plan 109 §513 C2a-3c-2: E70D ? E70B : E6F9[04B3] (16125.c 84-86, 1DB44 case 5)
@@ -178,6 +180,7 @@ class ViewManager
  void u6_ptext_seed_look(const char *name); // 0x2F969 - the name "%s\n" at (10, (17 - len) / 2)
  void u6_ptext_replay(int r, int c, const std::string &s);
  void u6_weight_cells(Actor *a, bool labels, U6PanelText &out); // plan 109 §513 W1: 0x1E2B5 / 0x1DF45's weight line in 0xB6BE
+ void u6_stats_cells(Actor *a, const char *name, U6PanelText &before, U6PanelText &after); // plan 109 §513 W4: 0x1D4DA's text
  void u6_draw_cells(const U6PanelText &t, int row0, int row1, uint8 bg); // those cells, opaque, on the panel
  void u6_ptext_echo(int c);
  bool u6_ptext_input;          // plan 109 §513 C3-1b stage 3d: an input waits in 0xB6BE (0x154AE's cursor glyph at the cursor)
