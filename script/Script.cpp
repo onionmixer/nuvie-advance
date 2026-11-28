@@ -5016,7 +5016,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     {
         ViewManager *vm=g->get_view_manager(); std::string out; char t[16];
         snprintf(t,sizeof(t),"%d %d\n",vm->u6_ptext.row,vm->u6_ptext.col); out+=t;
-        for(int r=0;r<12;r++) { for(int c=0;c<17;c++) { snprintf(t,sizeof(t),"%02x",vm->u6_ptext.ch[r][c]); out+=t; } out+="\n"; }
+        for(int r=0;r<12;r++) { for(int c=0;c<18;c++) { snprintf(t,sizeof(t),"%02x",vm->u6_ptext.ch[r][c]); out+=t; } out+="\n"; }
         lua_pushstring(L,out.c_str()); return 1;
     }
     else if(!strcmp(op,"u6-window")) { lua_pushinteger(L,g->get_view_manager()->u6_window); return 1; } // plan 109 §513 C3-1b (test only): ds:04DF
@@ -5257,7 +5257,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"key-sym")) { // plan 109i-42 §220a (test only): a key as SDL delivers it (GUI::HandleEvent, then Event::handleEvent on GUI_PASS) -> the mode
         static const struct { const char *n; SDL_Keycode sym; SDL_Scancode sc; } keys[] = {
             { "tab", SDLK_TAB, SDL_SCANCODE_TAB }, { "return", SDLK_RETURN, SDL_SCANCODE_RETURN }, { "space", SDLK_SPACE, SDL_SCANCODE_SPACE },
-            { "escape", SDLK_ESCAPE, SDL_SCANCODE_ESCAPE }, { "right", SDLK_RIGHT, SDL_SCANCODE_RIGHT }, { "left", SDLK_LEFT, SDL_SCANCODE_LEFT },
+            { "escape", SDLK_ESCAPE, SDL_SCANCODE_ESCAPE }, { "backspace", SDLK_BACKSPACE, SDL_SCANCODE_BACKSPACE }, { "right", SDLK_RIGHT, SDL_SCANCODE_RIGHT }, { "left", SDLK_LEFT, SDL_SCANCODE_LEFT },
             { "up", SDLK_UP, SDL_SCANCODE_UP }, { "down", SDLK_DOWN, SDL_SCANCODE_DOWN }, { "b", SDLK_b, SDL_SCANCODE_B },
             { "l", SDLK_l, SDL_SCANCODE_L }, { "t", SDLK_t, SDL_SCANCODE_T }, { "d", SDLK_d, SDL_SCANCODE_D }, { "c", SDLK_c, SDL_SCANCODE_C }, { "1", SDLK_1, SDL_SCANCODE_1 },
             { "g", SDLK_g, SDL_SCANCODE_G }, { "m", SDLK_m, SDL_SCANCODE_M }, { "u", SDLK_u, SDL_SCANCODE_U },

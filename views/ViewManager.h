@@ -150,12 +150,13 @@ class ViewManager
  // plan 109 §513 C3-1b stages 2 / 3a: the window 0xB6BE (x 0x16, y 1, 17 x 12 cells, [8] 0x01) as 0x1753A writes it - the cells
  // a diverted text left on the panel, the cursor ([4] col / [5] row) and the shared line buffer (ds:B651, 057A / 057B / 057C)
  struct U6PanelText {
-   uint8 ch[12][17]; bool garg[12][17];
+   // 17 columns of the window plus the 18th: 0x15592 draws at column 17 (screen column 0x16 + 17 = 39) before it wraps
+   uint8 ch[12][18]; bool garg[12][18];
    int col, row;
    uint8 buf[40]; bool bgarg[40]; int len057a, start057b; bool word057c;
    bool cap_next, garg_mode;
    U6PanelText() { clear_cells(); col = row = 0; len057a = start057b = 0; word057c = false; cap_next = garg_mode = false; }
-   void clear_cells() { for(int r = 0; r < 12; r++) for(int c = 0; c < 17; c++) { ch[r][c] = 0; garg[r][c] = false; } }
+   void clear_cells() { for(int r = 0; r < 12; r++) for(int c = 0; c < 18; c++) { ch[r][c] = 0; garg[r][c] = false; } }
    void draw_buf(int from, int to) { for(int i = from; i < to && i < 17; i++) if(i >= 0) { ch[row][i] = buf[i]; garg[row][i] = bgarg[i]; } }
    void put(int c);                 // 0x1753A with [8] 0x01 (a negative c: the flush)
    void cursor(int r, int c) { put(-1); col = c; row = r; put(-1); } // 0x174CF (no clamp needed for the seeds)
@@ -175,7 +176,9 @@ class ViewManager
  void u6_ptext_seed_stats();  // plan 109 §513 C3-1b stage 3b: 0x1D4DA - its last print, "%d%/%d" (level / exp) at (0xB, 10)
  void u6_ptext_seed_party();  // 0x1D25C - its last print, the last listed name "%s\n" at ((k - top) * 2 + 3, 3)
  void u6_ptext_seed_look(const char *name); // 0x2F969 - the name "%s\n" at (10, (17 - len) / 2)
- void u6_ptext_replay(int r, int c, const std::string &s); // the cursor, the text, the flush - the panel's own cells kept out
+ void u6_ptext_replay(int r, int c, const std::string &s);
+ void u6_ptext_echo(int c);   // plan 109 §513 C3-1b stage 3c: 0x15592 - an input char drawn at the cursor (8: back one, a space)
+ bool u6_ptext_diverting() const { return game_type == NUVIE_GAME_U6 && u6_window == 0xB6BE; } // the cursor, the text, the flush - the panel's own cells kept out
  void u6_ptext_draw();        // the cells drawn over the inventory panel (after its own paint)
  void u6_talk_inventory(Actor *npc, int arg); // plan 109 §513 2c-2: the talk opcode 0xBE (0x20834-0x20886)
  void u6_draw_1e2b5(int slot = -1); // plan 109 §513 2b-4b / 2c-2: 0x1E2B5 at once (Resurrect / Enchant: 2C54; talk 0xBE: a slot)

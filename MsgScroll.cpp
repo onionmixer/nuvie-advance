@@ -735,6 +735,11 @@ void MsgScroll::set_input_mode(bool state, const char *allowed, bool can_escape,
  if(input_mode == true)
  {
    input_escaped = false;
+   if(Game::get_game()->get_view_manager() && Game::get_game()->get_view_manager()->u6_ptext_diverting() && !Game::get_game()->is_new_style())
+     {
+      if(getenv("U6_SCROLL_TRACE")) fprintf(stderr, "U6PANELFLUSH\n"); // (test only)
+      Game::get_game()->get_view_manager()->u6_ptext.put(-1); // [U6 orig] plan 109 §513 C3-1b: 0x1737A's flush before the echo
+     }
    if(allowed && strlen(allowed))
       set_permitted_input(allowed);
    //FIXME SDL2 SDL_EnableUNICODE(1); // allow character translation
@@ -875,6 +880,10 @@ GUI_status MsgScroll::KeyDown(SDL_Keysym key)
     {
         case SDLK_ESCAPE: if(permit_inputescape)
                           {
+                            // [U6 orig] plan 109 §513 C3-1b: 0x1737A's ESC - 0x15592(8) once per typed char
+                            if(Game::get_game()->get_view_manager() && Game::get_game()->get_view_manager()->u6_ptext_diverting()
+                               && !Game::get_game()->is_new_style())
+                              for(size_t k = 0; k < input_buf.length(); k++) Game::get_game()->get_view_manager()->u6_ptext_echo(8);
                             // reset input buffer
                             input_escaped = true;
                             permit_input = NULL;
@@ -1190,6 +1199,11 @@ bool MsgScroll::input_buf_add_char(char c)
 	input_buf_remove_char();
  input_buf.append(&c, 1);
  scroll_updated = true;
+ if(Game::get_game()->get_view_manager() && Game::get_game()->get_view_manager()->u6_ptext_diverting() && !Game::get_game()->is_new_style())
+   {
+    Game::get_game()->get_view_manager()->u6_ptext_echo((uint8)c); // [U6 orig] plan 109 §513 C3-1b: 0x15592 into 0xB6BE
+    return true;
+   }
 
  // Add char to scroll buffer
 
@@ -1208,6 +1222,8 @@ bool MsgScroll::input_buf_remove_char()
    {
     input_buf.erase(input_buf.length() - 1, 1);
     scroll_updated = true;
+    if(Game::get_game()->get_view_manager() && Game::get_game()->get_view_manager()->u6_ptext_diverting() && !Game::get_game()->is_new_style())
+      { Game::get_game()->get_view_manager()->u6_ptext_echo(8); return true; } // (C3-1b: 0x15592(8))
     remove_char();
 
     return true;

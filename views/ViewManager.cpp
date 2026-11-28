@@ -1243,26 +1243,53 @@ void ViewManager::u6_ptext_seed_1df45()
  for(int k = 0; k < 13; k++)
    for(int y = rect[k][1]; y < rect[k][1] + rect[k][3]; y += 8)
      for(int x = rect[k][0]; x < rect[k][0] + rect[k][2]; x += 8)
-       { int r = (y - 8) / 8, c = (x - 176) / 8; if(r >= 0 && r < 12 && c >= 0 && c < 17) u6_ptext.ch[r][c] = 0; }
+       { int r = (y - 8) / 8, c = (x - 176) / 8; if(r >= 0 && r < 12 && c >= 0 && c < 18) u6_ptext.ch[r][c] = 0; }
  InventoryWidget *w = inventory_view ? inventory_view->get_inventory_widget() : NULL;
  char e[16], i[16];
- uint8 keep[12][17]; bool keepg[12][17];
- for(int r = 0; r < 12; r++) for(int c = 0; c < 17; c++) { keep[r][c] = u6_ptext.ch[r][c]; keepg[r][c] = u6_ptext.garg[r][c]; }
+ uint8 keep[12][18]; bool keepg[12][18];
+ for(int r = 0; r < 12; r++) for(int c = 0; c < 18; c++) { keep[r][c] = u6_ptext.ch[r][c]; keepg[r][c] = u6_ptext.garg[r][c]; }
  u6_ptext.cursor(9, 0xB);
  if(w && w->get_actor() && u6_weight_strings(w->get_actor(), e, i, sizeof(e), true))
    for(const char *p = i + 2; *p; p++) u6_ptext.put((uint8)*p); // the I: number, as 0x17C83 prints it (a 7-digit one wraps)
  u6_ptext.put(-1);
- for(int r = 0; r < 12; r++) for(int c = 0; c < 17; c++) { u6_ptext.ch[r][c] = keep[r][c]; u6_ptext.garg[r][c] = keepg[r][c]; } // (its own drawing)
+ for(int r = 0; r < 12; r++) for(int c = 0; c < 18; c++) { u6_ptext.ch[r][c] = keep[r][c]; u6_ptext.garg[r][c] = keepg[r][c]; } // (its own drawing)
 }
 
 void ViewManager::u6_ptext_replay(int r, int c, const std::string &s)
 {
- uint8 keep[12][17]; bool keepg[12][17];
- for(int y = 0; y < 12; y++) for(int x = 0; x < 17; x++) { keep[y][x] = u6_ptext.ch[y][x]; keepg[y][x] = u6_ptext.garg[y][x]; }
+ uint8 keep[12][18]; bool keepg[12][18];
+ for(int y = 0; y < 12; y++) for(int x = 0; x < 18; x++) { keep[y][x] = u6_ptext.ch[y][x]; keepg[y][x] = u6_ptext.garg[y][x]; }
  u6_ptext.cursor(r, c);
  for(size_t k = 0; k < s.size(); k++) u6_ptext.put((uint8)s[k]);
  u6_ptext.put(-1);
- for(int y = 0; y < 12; y++) for(int x = 0; x < 17; x++) { u6_ptext.ch[y][x] = keep[y][x]; u6_ptext.garg[y][x] = keepg[y][x]; }
+ for(int y = 0; y < 12; y++) for(int x = 0; x < 18; x++) { u6_ptext.ch[y][x] = keep[y][x]; u6_ptext.garg[y][x] = keepg[y][x]; }
+}
+
+/* [U6 orig] plan 109 §513 C3-1b stage 3c: the line input 0x1737A flushes once (0x1753A(-1)), then echoes each char with
+ * 0x15592 (15592.c): drawn at the window's cursor, the column advanced (at the width: column 0, the next row unless the
+ * bottom - no scroll for 0xB6BE); 8 (the backspace 0x10E, and ESC once per char) steps back (to the previous row's end at
+ * column 0) and draws a space. The line buffer (057A / 057B) is not touched: the next text starts where the input did. */
+void ViewManager::u6_ptext_echo(int c)
+{
+ if(getenv("U6_SCROLL_TRACE")) fprintf(stderr, "U6PANELECHO %d\n", c); // (test only)
+ const int w = 17, h = 12;
+ U6PanelText &t = u6_ptext;
+ if(c == 8)
+   {
+    if(t.col == 0)
+      { if(t.row != 0) { t.row--; t.col = w - 1; } }
+    else
+      t.col--;
+    t.ch[t.row][t.col] = 0x20; t.garg[t.row][t.col] = false;
+    return;
+   }
+ t.ch[t.row][t.col] = (uint8)c; t.garg[t.row][t.col] = false;
+ t.col++;
+ if(t.col >= w)
+   {
+    t.col = 0;
+    if(t.row < h - 1) t.row++;
+   }
 }
 
 void ViewManager::u6_ptext_seed_stats()
@@ -1327,7 +1354,7 @@ void ViewManager::u6_ptext_draw()
  const SDL_Rect a = inventory_view->GetRect();
  bool drawn = false;
  for(int r = 0; r < 12; r++)
-   for(int c = 0; c < 17; c++)
+   for(int c = 0; c < 18; c++)
      if(u6_ptext.ch[r][c])
        {
         uint16 x = a.x + c * 8, y = a.y + r * 8;
@@ -1337,7 +1364,7 @@ void ViewManager::u6_ptext_draw()
         drawn = true;
        }
  if(drawn)
-   s->update(a.x, a.y, 17 * 8, 12 * 8); // (after the panel's own update: the scaled surface gets these cells too)
+   s->update(a.x, a.y, 18 * 8, 12 * 8); // (after the panel's own update: the scaled surface gets these cells too)
 }
 
 /* [U6 orig] plan 109 §513 C3-2: an ungated 0x1DF45 (the beehive 0x32E63 0x32EBA, the balloon's exit 0x34919 -> 0x1E272(E709),
