@@ -4445,8 +4445,11 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
     else if (ch == '+') code = 0x99;
     else if (ch == '-') code = 0x9A;
     else if (inv && (ch == '`' || ch == '~')) {
-      if (getenv("U6_SCROLL_TRACE"))
-        fprintf(stderr, "U6RAWPANEL cast list foreign backquote (W6-1a-2b-2b)\n"); // (test only)
+      // [U6 orig] W6-1a-2b-2b: 16399.c 392-396 - B6A3 = 0xF8, B6A5 = 0x60 (the combat icon's square), 0x1595D, the key
+      // dropped (280D: the read goes on); 04B3 != 0 steps that member's combat mode (0x159A4-0x15A29), 04B3 = 0 nothing;
+      // no 0x15747 here: the pick words stay
+      if (view_manager->get_inventory_view())
+        view_manager->get_inventory_view()->simulate_CB_callback();
       return true;
     }
   } else if (party) {
