@@ -445,6 +445,9 @@ friend class Magic; // FIXME
  bool u6_cast_foreign_key(const SDL_Event *event);            // W6-1a-2b-1: a key read by 0x16399 with 0492 = 0 there
  bool u6_alt_text_owned = false;                               // plan 109 §513 W6-2: Alt digits decoded here (Windows' own char follows)
  bool u6_key_has_high_text();                                 // W6-2: the KEYDOWN's own TEXTINPUT is a CP437 high byte
+ const char *u6_key_text();                                   // W6-2: the KEYDOWN's own TEXTINPUT (NULL: none queued)
+ int u6_key_ascii(const SDL_Event *ev);                       // plan 109 §513 W6-1a-2b-2: the key's BIOS ASCII (-1 none)
+ void u6_cast_foreign_code(uint16 c);                         // W6-1a-2b-2: a 0x17099 code after a switch in the Cast list
  bool u6_text_char(const SDL_Event *ev, GUI_Widget *locked);  // W6-2: a composed character as its CP437 byte                                 // plan 109 §513 W6-1c-2: B6D9's direction key, queued first
  bool u6_look_raw(uint16 c);                                  // plan 109 §513 W6-1b-1b-i: a code inside the Look wait
  void u6_look_refresh();                                      // its 0x13A67

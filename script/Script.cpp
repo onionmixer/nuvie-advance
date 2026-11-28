@@ -5385,8 +5385,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"scroll-show")) { g->get_scroll()->Show(); return 0; } // plan 109i-42 §220j (test only): the after-load hook runs before Game::loadGame's scroll->Show() (Game.cpp 392); a hidden MsgScroll gets no locked input (GUI.cpp 354)
     else if(!strcmp(op,"text-key")) { // plan 109 §513 W6-2 (test only): KEYDOWN(sym) (0: none), TEXTINPUT(s) (""), a second TEXTINPUT, KEYUP - pushed, then one Event::update
         const SDL_Keycode sym=(SDL_Keycode)luaL_checkinteger(L,2); const char *t1=luaL_optstring(L,3,""); const char *t2=luaL_optstring(L,4,"");
+        const SDL_Keymod kmod=(SDL_Keymod)luaL_optinteger(L,5,KMOD_NONE); // (W6-1a-2b-2: the KEYDOWN's modifiers)
         SDL_Event ev; int pushed=0;
-        if(sym>0) { memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYDOWN; ev.key.state=SDL_PRESSED; ev.key.keysym.mod=KMOD_NONE; ev.key.keysym.sym=sym; ev.key.keysym.scancode=SDL_GetScancodeFromKey(sym); pushed+=SDL_PushEvent(&ev); }
+        if(sym>0) { memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYDOWN; ev.key.state=SDL_PRESSED; ev.key.keysym.mod=kmod; ev.key.keysym.sym=sym; ev.key.keysym.scancode=SDL_GetScancodeFromKey(sym); pushed+=SDL_PushEvent(&ev); }
         if(sym<0) { memset(&ev,0,sizeof(ev)); ev.type=SDL_KEYUP; ev.key.state=SDL_RELEASED; ev.key.keysym.mod=KMOD_NONE; ev.key.keysym.sym=-sym; ev.key.keysym.scancode=SDL_GetScancodeFromKey(-sym); pushed+=SDL_PushEvent(&ev); } // (a release alone, first: -sym)
         const char *ts[2]={t1,t2};
         for(int k=0;k<2;k++) if(*ts[k]) { memset(&ev,0,sizeof(ev)); ev.type=SDL_TEXTINPUT; strncpy(ev.text.text,ts[k],sizeof(ev.text.text)-1); pushed+=SDL_PushEvent(&ev); }

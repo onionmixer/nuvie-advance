@@ -3841,20 +3841,48 @@ static int u6_cp437_byte(const char *t) {
 
 /* W6-2: the key's own text decides (the first TEXTINPUT before the next key event; TEXTEDITING / other events skipped);
  * not queued yet -> one more pump (Windows' cut-off, SDL_windowsevents.c 1506-1518) */
-bool Event::u6_key_has_high_text() {
+const char *Event::u6_key_text() {
+  static char text[32];
   for (int pass = 0; pass < 2; pass++) {
     static SDL_Event q[256]; // (more queued non-key events before the text: the key acts, then the byte - recorded)
     const int n = SDL_PeepEvents(q, 256, SDL_PEEKEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT);
     for (int i = 0; i < n; i++) {
       if (q[i].type == SDL_KEYDOWN || q[i].type == SDL_KEYUP)
-        return false;
-      if (q[i].type == SDL_TEXTINPUT)
-        return u6_cp437_byte(q[i].text.text) >= 0;
+        return NULL;
+      if (q[i].type == SDL_TEXTINPUT) {
+        memcpy(text, q[i].text.text, sizeof(text));
+        text[sizeof(text) - 1] = '\0';
+        return text;
+      }
     }
     if (pass == 0)
       SDL_PumpEvents();
   }
-  return false;
+  return NULL;
+}
+
+bool Event::u6_key_has_high_text() {
+  const char *t = u6_key_text();
+  return t && u6_cp437_byte(t) >= 0;
+}
+
+/* [U6 orig] plan 109 §513 W6-1a-2b-2: the BIOS ASCII of a key - the layout's character, as the DOS keyboard driver gives it:
+ * the key's own TEXTINPUT when it is one printable ASCII character; the keypad's * / + - by their keys; else (no text:
+ * text input off, an IME) the unshifted key's own code (recorded); -1 none */
+int Event::u6_key_ascii(const SDL_Event *ev) {
+  const SDL_Keycode sym = ev->key.keysym.sym;
+  if (ev->key.keysym.mod & KMOD_CTRL)
+    return -1; // (Ctrl + a key: a control code or an extended key in the BIOS - none of the printable ones)
+  if (sym == SDLK_KP_MULTIPLY) return '*';
+  if (sym == SDLK_KP_DIVIDE) return '/';
+  if (sym == SDLK_KP_PLUS) return '+';
+  if (sym == SDLK_KP_MINUS) return '-';
+  const char *t = u6_key_text();
+  if (t && t[0] >= 0x20 && t[0] <= 0x7E && t[1] == '\0')
+    return t[0];
+  if (!t && !(ev->key.keysym.mod & KMOD_SHIFT) && sym >= 0x20 && sym <= 0x7E)
+    return (int) sym;
+  return -1;
 }
 
 /* W6-2: the composed byte goes where a completed Alt code goes: the GUI decoder's reader (u6_raw_char), the Look wait
@@ -3954,19 +3982,7 @@ void Event::u6_raw_char(uint16 c, const char *str) {
   if (mode == KEYINPUT_MODE && u6_cast_icon && callback_target == (CallBack *) magic && magic && magic->u6_choosing_spell()
       && !scroll->u6_line_input()) {
     if (u6_cast_foreign) {
-      // [U6 orig] W6-1a-2b-1: 04C0 is that panel now - 0x17099's codes act on it; this stage's: the switches, 0x93 / 0x94,
-      // 0x99 / 0x9A, 0xA6; a returned code goes to 0x259E6's test; the others (the pages / roots over it, Ready, the
-      // hidden list's page buttons) are 2b-4 / 2c / 5b's (traced)
-      if ((c >= 0x90 && c <= 0x94) || c == 0x99 || c == 0x9A || c == 0xA6) {
-        if (c == 0x90 || c == 0x91 || c == 0x92)
-          u6_cast_list_raw(c);
-        else
-          u6_raw_panel(c);
-      } else if (c == 0x95 || c == 0x96 || c == 0x9F || c == 0xA0 || (c >= 0xA2 && c <= 0xA5) || c == 0xA7 || c == 0xA8) {
-        if (getenv("U6_SCROLL_TRACE"))
-          fprintf(stderr, "U6RAWPANEL cast list foreign %x (W6-1a-2b-4 / 2c / 5b)\n", (unsigned) c); // (test only)
-      } else
-        u6_cast_list_return(c == 0xA9 ? 0xFF : c);
+      u6_cast_foreign_code(c);
       return;
     }
     if (c >= 0xA2 && c <= 0xA5)
@@ -4156,6 +4172,22 @@ void Event::u6_raw_repeat() {
  * '-' and the F keys -> 0x9x, 384-436) - the list's own handling (438: ESC -> 0x8F, Enter -> the spell) is 04C0 0xA1's.
  * Enter / ESC (no B6AF / B6B1 write) / the directions (0x80) / letters / the rest return to 0x259E6's test. A modifier
  * alone is no BIOS key. TAB's focus and the panel keys are 2b-3 / 2b-2 (dropped, traced). */
+/* [U6 orig] W6-1a-2b-1: 04C0 is that panel now - 0x17099's codes act on it; this stage's: the switches, 0x93 / 0x94,
+ * 0x99 / 0x9A, 0xA6; a returned code goes to 0x259E6's test; the others (the pages / roots over it, Ready, the hidden
+ * list's page buttons) are 2b-4 / 2c / 5b's (traced) */
+void Event::u6_cast_foreign_code(uint16 c) {
+  if ((c >= 0x90 && c <= 0x94) || c == 0x99 || c == 0x9A || c == 0xA6) {
+    if (c == 0x90 || c == 0x91 || c == 0x92)
+      u6_cast_list_raw(c);
+    else
+      u6_raw_panel(c);
+  } else if (c == 0x95 || c == 0x96 || c == 0x9F || c == 0xA0 || (c >= 0xA2 && c <= 0xA5) || c == 0xA7 || c == 0xA8) {
+    if (getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6RAWPANEL cast list foreign %x (W6-1a-2b-4 / 2c / 5b)\n", (unsigned) c); // (test only)
+  } else
+    u6_cast_list_return(c == 0xA9 ? 0xFF : c);
+}
+
 bool Event::u6_cast_foreign_key(const SDL_Event *event) {
   if (!game_type_u6() || !u6_cast_foreign)
     return false;
@@ -4171,16 +4203,46 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
     return true;
   if (mod & KMOD_ALT)
     return true; // (Alt + digits: the GUI decoder's; another Alt key: no BIOS character here - recorded)
-  const bool shifted = (mod & KMOD_SHIFT) != 0;
-  const bool panel_key = sym == SDLK_TAB || (sym >= SDLK_F1 && sym <= SDLK_F10) || sym == SDLK_KP_MULTIPLY || sym == SDLK_KP_DIVIDE
-                         || sym == SDLK_KP_PLUS || sym == SDLK_KP_MINUS || sym == SDLK_SLASH || sym == SDLK_MINUS
-                         || sym == SDLK_ASTERISK || sym == SDLK_PLUS || (shifted && (sym == SDLK_8 || sym == SDLK_EQUALS));
-  if (panel_key) {
+  if (sym == SDLK_TAB) {
     if (getenv("U6_SCROLL_TRACE"))
-      fprintf(stderr, "U6RAWPANEL cast list foreign key %d (W6-1a-2b-2 / 2b-3)\n", (int) sym); // (test only)
+      fprintf(stderr, "U6RAWPANEL cast list foreign TAB (W6-1a-2b-3)\n"); // (test only)
     return true;
   }
-  u6_cast_list_return(0); // (none of these is 0x8E)
+  // [U6 orig] W6-1a-2b-2: the panel's own keys (16399.c 384-436) - 04C0 0x92 / 0x90: '*' -> the other of the two with
+  // B6B3 = FFFF (2860), '/' or F10 (0x144) -> 0x91, '+' -> 0x99, '-' -> 0x9A, F1.. (0x13B + n, n < 8E50) -> B6B3 = n and
+  // 0x92 / 0x90 (2815); 0x92's '`' / '~' pick the inventory at 0xF8, 0x60 (0x131D) and drop the key (2b-2b: traced);
+  // 0x91: '+' with 07CC < 8E50 - 5 -> 0x94, '-' with 07CC != 0 -> 0x93, F1.. -> B6B3 = n, 0x92; any other key is returned
+  View *lv = view_manager->u6_logical_view();
+  const bool inv = lv == (View *) view_manager->get_inventory_view(), stats = lv == (View *) view_manager->get_actor_view();
+  const bool party = lv == (View *) view_manager->get_party_view();
+  const int size = game->get_party()->get_party_size();
+  // (0x13B + fkey: unmodified only - Shift / Ctrl + F give their own BIOS codes, 0x154.. / 0x15E.., no entry of the table)
+  const int fkey = (sym >= SDLK_F1 && sym <= SDLK_F10 && !(mod & (KMOD_SHIFT | KMOD_CTRL))) ? (int) (sym - SDLK_F1) : -1;
+  const int ch = (fkey >= 0 || (sym >= SDLK_F1 && sym <= SDLK_F10)) ? -1 : u6_key_ascii(event);
+  int code = -1;
+  if (inv || stats) {
+    if (ch == '*') { u6_pick_rec = -1; code = inv ? 0x90 : 0x92; }
+    else if (ch == '/' || fkey == 9) code = 0x91;
+    else if (ch == '+') code = 0x99;
+    else if (ch == '-') code = 0x9A;
+    else if (inv && (ch == '`' || ch == '~')) {
+      if (getenv("U6_SCROLL_TRACE"))
+        fprintf(stderr, "U6RAWPANEL cast list foreign backquote (W6-1a-2b-2b)\n"); // (test only)
+      return true;
+    }
+  } else if (party) {
+    const int top = (int) view_manager->get_party_view()->u6_row_offset();
+    if (ch == '+' && top < size - 5) code = 0x94;
+    else if (ch == '-' && top != 0) code = 0x93;
+  }
+  if (code < 0 && fkey >= 0 && fkey < size && (inv || stats || party)) {
+    u6_pick_rec = fkey;
+    code = stats ? 0x90 : 0x92;
+  }
+  if (code >= 0)
+    u6_cast_foreign_code((uint16) code);
+  else
+    u6_cast_list_return(0); // (none of these is 0x8E)
   return true;
 }
 
