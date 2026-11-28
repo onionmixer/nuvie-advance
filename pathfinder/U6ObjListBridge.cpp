@@ -15455,6 +15455,20 @@ int U6ObjListBridge::pick_transform(char cmd, int r, int b6af, int b6b1, bool ab
     bool rok = true;
     if(cmd == 'G')
     {
+        if(r == -1 && b6af != -1)
+        {
+            // [U6 orig] plan 109 §513 W6-1b-6a-2c-1: 0x2FFA9(-1) reads pos[-1] = ds:6825..6827 - the high byte of the offset
+            // and the segment of the basetile far pointer ds:6824 (set once by main 0x1190E: 10cb_0001(0x800, &6824)).
+            // Reference environment (user decision 2026-11-22; runtime/dumps/dbx_objlist2 DS_*.BIN): 4B1E:0000 -> bytes
+            // 00 1E 4B -> x 512, y 711 (z not read: the current level 404AA); the first record there passing under's filter
+            int c = m->first_at(m->level, 711, 512, m->tf2tab, m->bttab);
+            while(c >= 0 && (ignore(c) || c < 0x100))
+                c = m->next_at();
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST get: 0x2FFA9(-1) alias square 512,711 level %d -> %d\n", (int)m->level, c);
+            ok = true;
+            return c;
+        }
         if(r < 0x100 && b6af != -1)
             { if(!valid(r)) return r; r = under(r); }
         else if(valid(r) && ignore(r))

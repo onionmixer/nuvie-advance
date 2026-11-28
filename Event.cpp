@@ -39,6 +39,7 @@
 #include "U6Actor.h"
 #include "U6ObjList.h"
 #include "U6ObjListBridge.h"
+#include "U6Search.h"
 #include "U6Combat.h"
 #include "Weather.h"
 #include "SoundManager.h"
@@ -3233,8 +3234,13 @@ Obj *Event::u6_get_select(MapCoord coord) {
 
 bool Event::u6_get(MapCoord coord) {
   u6_pick_command('G'); // [U6 orig] §246: 0x30F85:18-23 (the B6B3 mirror; the selection below is nuvie's lookup)
+  return u6_get_rec(u6_get_select(coord), coord);
+}
+
+// [U6 orig] 0x30F85 from the record on (25..): r the record, coord its B6AF / B6B1 (plan 109 §513 W6-1b-6a-2c-1: the latched
+// Get passes the stale B6B3's object and B6AF / B6B1)
+bool Event::u6_get_rec(Obj *r, MapCoord coord) {
   Actor *leader = player->get_actor();
-  Obj *r = u6_get_select(coord);
   if (!r || !r->is_on_map()) {
     scroll->display_string("nothing\n");
     scroll->display_prompt();
@@ -4167,9 +4173,9 @@ void Event::u6_raw_repeat() {
     }
     return;
   }
-  if (a == 2 || a == 3) { // [U6 orig] W6-1b-6a-2a / 2b: Talk / Look - the loop's read (0x14251) takes the latch's 0x8E
-    cb->try_selected_action(); // ("Talk-" / "Look-", the target prompt)
-    if (mode == INPUT_MODE && (last_mode == TALK_MODE || last_mode == LOOK_MODE))
+  if (a == 2 || a == 3 || a == 4) { // [U6 orig] W6-1b-6a-2a / 2b / 2c-1: Talk / Look / Get - the loop's read (0x14251) takes the latch's 0x8E
+    cb->try_selected_action(); // ("Talk-" / "Look-" / "Get-", the target prompt)
+    if (mode == INPUT_MODE && (last_mode == TALK_MODE || last_mode == LOOK_MODE || last_mode == GET_MODE))
       u6_latch_complete();
     return;
   }
@@ -4202,6 +4208,55 @@ void Event::u6_latch_complete() {
     }
     endAction(); // (mode = prev_mode)
     doAction();
+    return;
+  }
+  if (last_mode == GET_MODE) {
+    // [U6 orig] W6-1b-6a-2c-1: 0x30F85 with the words as they are - 18-23 the 'G' transform (FFFF with B6AF != -1: the
+    // 0x2FFA9(-1) alias square), 25 FFFF or A0AB & 0x18 -> "nothing"; a record: its own get (B6AF / B6B1 for the range);
+    // an actor (left by B6AF = -1): 0x2FED1 + 0x1D15C, then Out of range / Not possible (58)
+    endAction(); // (mode = GET_MODE)
+    u6_pick_command('G');
+    const sint16 b = (sint16) u6_pick_rec;
+    U6ObjListBridge *ob = U6ObjListBridge::get();
+    const bool live = ob->active() && b >= 0 && b < U6ObjList::N;
+    const MapCoord at((uint16) u6_pick_x, (uint16) u6_pick_y, player->get_actor()->get_z());
+    if (b < 0 || (live && (ob->model().flags[b] & 0x18))) {
+      scroll->display_string("nothing\n");
+      scroll->display_prompt();
+    } else if (b >= 0x100) {
+      Obj *o = ob->record_obj(b);
+      if (!o && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST stop: latched Get's record %d has no object (W6-1b-6a-2c-1, recorded)\n", (int) b);
+      u6_get_rec(o, at);
+      view_manager->update();
+    } else {
+      Actor *ra = game->get_actor_manager()->get_actor((uint8) b);
+      u6_face_cursor();
+      std::string pre;
+      if (live) { // 0x2FED1: the count word, else the article of the record's tile
+        const U6ObjList::Mem &mm = ob->model();
+        int n = 0;
+        if (U6Search::count_word(mm.objw[b], mm.flags[b], mm.qty[b], &n)) {
+          char nb[16];
+          snprintf(nb, sizeof(nb), "%d ", n);
+          pre = nb;
+          MsgScroll::u6_number(n);
+        } else {
+          static const char *art[4] = { "", "a ", "an ", "the " };
+          pre = art[game->get_tile_manager()->u6_article(obj_manager->get_obj_tile_num(mm.objw[b] & 0x3FF) + (mm.objw[b] >> 10))];
+        }
+      }
+      scroll->display_string(pre + (ra ? actor_text_name(ra) : std::string()));
+      scroll->display_string("\n");
+      int sx = 0, sy = 0;
+      u6_selected_xy(&sx, &sy); // (6828[3533[2C54]])
+      if (abs((int) u6_pick_x - sx) >= 2 || abs((int) u6_pick_y - sy) >= 2)
+        scroll->display_string("\nOut of range!\n");
+      else
+        scroll->display_string("\nNot possible\n"); // (a damaging actor tile first, 30F85.c 45-47: not met by actor types - recorded)
+      scroll->display_prompt();
+    }
+    endAction();
     return;
   }
   if (last_mode == LOOK_MODE) {

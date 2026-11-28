@@ -346,6 +346,7 @@ friend class Magic; // FIXME
  static sint8 u6_press_dir(sint16 rx, sint16 ry); // [U6 orig] 0x146A9 relative to the reference point (plan 37)
  static void u6_dir_step(sint8 d, sint16 &dx, sint16 &dy); // the one-square step of direction d (0 N .. 7 NW; -1: 0,0)
  bool u6_get(MapCoord coord); // [U6 orig] cmd_get 0x30F85 for a map square
+ bool u6_get_rec(Obj *r, MapCoord coord); // [U6 orig] 0x30F85 from the record on (plan 109 §513 W6-1b-6a-2c-1)
  void u6_city_alarm(); // [U6 orig] 0x2CAFE ("Stop Thief!!!")
  void set_u6_drop_command(bool v) { u6_drop_cmd = v; }
  bool u6_drop_instant; // test hook only (u6_selftest_drop / u6_selftest_drag*): land without the flight animation
