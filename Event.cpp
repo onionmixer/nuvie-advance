@@ -4413,8 +4413,23 @@ void Event::u6_latch_complete() {
         map_window->set_show_use_cursor(false);
         map_window->moveCursor(u6_latch_crx, u6_latch_cry);
         map_window->set_show_cursor(true);
-      } else if (u6_latch_focused && getenv("U6_OBJLIST_TRACE")) // (the inventory focus kept by that read)
-        fprintf(stderr, "U6OBJLIST stop: latched map Move's direction read with the inventory focus (W6-1b-6a-2c-3b-2, recorded)\n");
+      } else if (u6_latch_focused && u6_latch_focus_kind == 2 && mode == INPUT_MODE
+                 && view_manager->u6_logical_view() != (View *) view_manager->get_inventory_view()) {
+        if (getenv("U6_OBJLIST_TRACE")) // (the stats panel's cursor, 04C0 0x90: not modelled in this read)
+          fprintf(stderr, "U6OBJLIST stop: latched map Move's direction read with the stats focus (W6-1b-6a-2c-3b-2, recorded)\n");
+      } else if (u6_latch_focused && u6_latch_focus_kind == 2 && mode == INPUT_MODE) {
+        // [U6 orig] W6-1b-6a-2c-3b-2: 0492 = 2 kept - the inventory cursor where it was
+        InventoryView *fiv = view_manager->get_inventory_view();
+        if (fiv) {
+          u6_mdir = 2;
+          u6_mdir_cx = u6_mdir_cy = 5; // (0493 / 0494 for a later TAB: the map cursor's cell, the centre unless moved)
+          map_window->set_show_use_cursor(false);
+          map_window->set_show_cursor(false);
+          fiv->set_show_cursor(true);
+          fiv->grab_focus();
+          input.select_from_inventory = true;
+        }
+      }
       return;
     }
     Obj *o = b >= 0x100 ? ob->record_obj(b) : NULL;
@@ -8585,14 +8600,18 @@ bool Event::u6_mdir_key(const SDL_Event *event) {
   if (mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
     return false;
   View *fv = view_manager->u6_logical_view();
+  if (u6_mdir == 2)
+    return false; // (the inventory cursor's keys: InventoryView::KeyDown -> u6_mdir_inv_*)
   if (u6_mdir == 0) {
     if (sym != SDLK_TAB)
       return false; // (nuvie's direction prompt)
-    if (fv == (View *) view_manager->get_inventory_view()) {
-      if (getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST stop: latched map Move's direction read with the inventory focus (W6-1b-6a-2c-3b-2, recorded)\n");
-      u6_mdir = -1;
-      return false;
+    if (fv == (View *) view_manager->get_inventory_view()) { // (16399.c 89-104: 04C0 0x92 -> 0492 = 2)
+      InventoryView *fiv = view_manager->get_inventory_view();
+      u6_mdir = 2;
+      fiv->set_show_cursor(true);
+      fiv->grab_focus();
+      input.select_from_inventory = true;
+      return true;
     }
     u6_mdir = 1;
     u6_mdir_cx = u6_mdir_cy = 5;
@@ -8626,10 +8645,26 @@ bool Event::u6_mdir_key(const SDL_Event *event) {
     return true;
   }
   if (sym == SDLK_TAB) {
-    if (getenv("U6_OBJLIST_TRACE"))
-      fprintf(stderr, "U6OBJLIST stop: latched map Move's direction read with the inventory focus (W6-1b-6a-2c-3b-2, recorded)\n");
-    u6_mdir = -1;
+    // [U6 orig] W6-1b-6a-2c-3b-2: 16399.c 216-229 - 0492 = 2; 04C0 != 0x92: 04B3 = 2C54 (aboard 0), 04C0 = 0x92, 033A, 0x13A67
+    InventoryView *iv = view_manager->get_inventory_view();
+    if (!iv)
+      return true;
+    if (fv != (View *) iv) {
+      Actor *pa = player->get_actor();
+      int slot = player->u6_aboard() || !pa ? 0 : game->get_party()->get_member_num(pa);
+      if (slot < 0) slot = 0;
+      iv->u6_set_solo_clamp_off(true);
+      iv->set_party_member((uint8) slot);
+      iv->u6_set_solo_clamp_off(false);
+      view_manager->u6_set_logical((View *) iv);
+      view_manager->u6_set_033a();
+      view_manager->u6_panel_refresh();
+    }
+    u6_mdir = 2;
     map_window->set_show_cursor(false);
+    iv->set_show_cursor(true);
+    iv->grab_focus();
+    input.select_from_inventory = true;
     return true;
   }
   if (sym == SDLK_LSHIFT || sym == SDLK_RSHIFT || sym == SDLK_LCTRL || sym == SDLK_RCTRL || sym == SDLK_LALT || sym == SDLK_RALT
@@ -8662,9 +8697,18 @@ bool Event::u6_mdir_key(const SDL_Event *event) {
       else u6_set_pick(m->get_x(), m->get_y());
     }
   }
+  u6_mdir_nowhere(a9);
+  return true;
+}
+
+void Event::u6_mdir_nowhere(bool a9) {
   u6_mdir = -1;
   map_window->set_show_cursor(false);
-  endAction(); // (INPUT -> PUSH_MODE)
+  const bool inv = input.select_from_inventory;
+  endAction(); // (INPUT -> PUSH_MODE; 0492 = 2 kept to the common end, which commits the cell - 0x1464:01FB)
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (iv && inv && gui->get_focused_widget() == iv)
+    iv->release_focus();
   scroll->display_string("nowhere.\n");
   push_obj = NULL;
   push_actor = NULL;
@@ -8673,6 +8717,71 @@ bool Event::u6_mdir_key(const SDL_Event *event) {
     scroll->display_string("what?\n");
     scroll->display_prompt();
   }
+}
+
+/* [U6 orig] W6-1b-6a-2c-3b-2: 0492 = 2 in the latched map Move's direction read (04BE = 0, 04C2 0x87). Enter (16399.c 255-262):
+ * 0x16125(2) then 0x1595D - for the Move it gives 0 (1595D.c 21: 04C2 0x87) and 04BE is 0: the read goes on (the cell's
+ * pixels B6A3 / B6A5 of 0x16125(2) are not modelled here, as for the Cast's cursor); the command icons' own codes are
+ * not modelled in this read (a named stop). TAB: 0x16125(0), 0492 = 1 (the map cursor at 0493 / 0494). space / ESC:
+ * 0x16125(0), 0492 = 0, the read goes on. Another key reaches 27A9 and is returned: "nowhere." */
+void Event::u6_mdir_inv_enter() {
+  InventoryView *iv = view_manager->get_inventory_view();
+  int area = 0, x = 0, y = 0;
+  if (iv)
+    iv->u6_cursor_cell(area, x, y);
+  if (area == 3 && getenv("U6_OBJLIST_TRACE")) // (INVAREA_COMMAND)
+    fprintf(stderr, "U6OBJLIST stop: latched map Move's inventory Enter on a command icon %d (W6-1b-6a-2c-3b-2, recorded)\n", x);
+  if (area == 1 && iv) { // (INVAREA_TOP: 1595D.c - B6A3 0x110..0x11F, B6A5 0x10..0x1F with 04BE 0 -> 0x9F, 0x171AF in 0x17099)
+    InventoryWidget *w = iv->get_inventory_widget();
+    if (w && w->get_container() != NULL)
+      u6_raw_up(); // (a contained / held root goes up - 0x171E4; the read goes on with the cursor)
+    else if (getenv("U6_OBJLIST_TRACE")) // (an actor root: 0x171B7's party list with 0492 = 2 kept hidden)
+      fprintf(stderr, "U6OBJLIST stop: latched map Move's inventory Enter on an actor root's top icon (W6-1b-6a-2c-3b-2, recorded)\n");
+  }
+}
+
+void Event::u6_mdir_inv_tab() {
+  int r, x, y;
+  if (u6_panel_cursor_values(r, x, y))
+    u6_panel_cursor_commit(r, x, y);
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (iv) {
+    iv->set_show_cursor(false);
+    if (gui->get_focused_widget() == iv)
+      iv->release_focus();
+  }
+  input.select_from_inventory = false;
+  u6_mdir = 1;
+  map_window->centerCursor();
+  map_window->moveCursorRelative(u6_mdir_cx - 5, u6_mdir_cy - 5);
+  map_window->set_show_cursor(true);
+}
+
+void Event::u6_mdir_inv_off() {
+  int r, x, y;
+  if (u6_panel_cursor_values(r, x, y))
+    u6_panel_cursor_commit(r, x, y);
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (iv) {
+    iv->set_show_cursor(false);
+    if (gui->get_focused_widget() == iv)
+      iv->release_focus();
+  }
+  input.select_from_inventory = false;
+  u6_mdir = 0;
+}
+
+bool Event::u6_mdir_inv_key(SDL_Keysym key) {
+  const SDL_Keycode sym = key.sym;
+  if (sym == SDLK_LSHIFT || sym == SDLK_RSHIFT || sym == SDLK_LCTRL || sym == SDLK_RCTRL || sym == SDLK_LALT || sym == SDLK_RALT
+      || sym == SDLK_LGUI || sym == SDLK_RGUI || sym == SDLK_CAPSLOCK || sym == SDLK_NUMLOCKCLEAR || sym == SDLK_SCROLLLOCK
+      || sym == SDLK_MODE || (key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
+    return false;
+  if (sym == SDLK_SPACE || sym == SDLK_ESCAPE) {
+    u6_mdir_inv_off();
+    return true;
+  }
+  u6_mdir_nowhere(false);
   return true;
 }
 

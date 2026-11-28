@@ -180,15 +180,15 @@ friend class Magic; // FIXME
  bool u6_drop_cmd;        // this Drop was opened as a command (drop_start); MapWindow drags clear it
  bool u6_drop_active;     // the original Drop runs for drop_obj
  bool u6_drop_latch_next = false, u6_drop_latched = false, u6_latch_focused = false;
- bool u6_attack_latched = false;
+ bool u6_attack_latched = false; // [U6 orig] plan 109 §513 W6-1b-6a-2d-1: an Attack whose first read was the latch's 0x8E
  // [U6 orig] plan 109 §513 W6-1b-6a-2c-3b-1: ds:0497 (set by the idle TAB 0x16D89, cleared by a focus-1 Enter with 04BE = 0) and
  // a latched map Move's direction read with the map focus (u6_mdir 1 / 0 after space / ESC, -1 none); the latch's focus
  int u6_0497 = 0;
- int u6_mdir = -1;
  int u6_mdir_cx = 5, u6_mdir_cy = 5;
  int u6_latch_focus_kind = 0; // 1 the map cursor, 2 the inventory (EQUIP_MODE when the latch was pressed)
  sint16 u6_latch_crx = 0, u6_latch_cry = 0, u6_latch_ccx = 0, u6_latch_ccy = 0; // the cursor's and the centre's window offsets
- bool u6_mdir_key(const SDL_Event *event); // [U6 orig] plan 109 §513 W6-1b-6a-2d-1: an Attack whose first read was the latch's 0x8E
+ bool u6_mdir_key(const SDL_Event *event);
+ void u6_mdir_nowhere(bool a9);  // W6-1b-6a-2c-3b: the read's end that is not 0x80 ("nowhere.", after 0xA9 the latch's "what?")
  bool u6_use_latched = false; // [U6 orig] plan 109 §513 W6-1b-6a-2c-4: a Use completed by the latch (no visibility gate: 35809 has none)
  bool u6_move_latch_next = false, u6_inv_latched = false; // [U6 orig] plan 109 §513 W6-1b-6a-2c-3: an inventory Move begun by the latch
  bool u6_move_latched_target() { return mode == INPUT_MODE && last_mode == PUSH_MODE && u6_inv_move && push_obj && u6_inv_latched && !u6_inv_asking_qty && !input.get_text; } // [U6 orig] plan 109 §513 W6-1b-6a-2c-2: a Drop begun by the latch's 0x8E
@@ -464,6 +464,11 @@ friend class Magic; // FIXME
  int u6_key_ascii(const SDL_Event *ev);                       // plan 109 §513 W6-1a-2b-2: the key's BIOS ASCII (-1 none)
  void u6_cast_foreign_code(uint16 c);                         // W6-1a-2b-2: a 0x17099 code after a switch in the Cast list
  int u6_cast_focus = 0;                                       // plan 109 §513 W6-1a-2b-3a: ds:0492 in that read (1: the map cursor)
+ int u6_mdir = -1; // [U6 orig] plan 109 §513 W6-1b-6a-2c-3b: a latched map Move's direction read focus (1 map, 2 inventory, 0 none; -1 off)
+ void u6_mdir_inv_enter();       // W6-1b-6a-2c-3b-2: 0492 = 2's Enter (0x1595D gives 0 for a Move: the read goes on)
+ void u6_mdir_inv_tab();         // 0492 = 2 -> 1
+ void u6_mdir_inv_off();         // space / ESC: 0x16125(0), 0492 = 0
+ bool u6_mdir_inv_key(SDL_Keysym key); // the inventory cursor's other keys (InventoryView::KeyDown)
  sint8 u6_cast_cx = 5, u6_cast_cy = 5;                        // W6-1a-2b-3a: ds:0493 / 0494 (the cursor's cell, 0..10)
  void u6_cast_focus_close();                                  // W6-1a-2b-3a: 0492 = 0, the cursor hidden
  void u6_cast_inv_open();                                     // plan 109 §513 W6-1a-2b-3b-1: 0492 = 2, the inventory cursor

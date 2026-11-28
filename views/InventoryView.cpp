@@ -435,6 +435,18 @@ GUI_status InventoryView::KeyDown(SDL_Keysym key)
         if(kt == DO_ACTION_KEY) { u6ev->u6_cast_inv_enter(); return GUI_YUM; }
         if(kt == TOGGLE_CURSOR_KEY) { u6ev->u6_cast_inv_tab(); return GUI_YUM; }
     }
+    // [U6 orig] plan 109 §513 W6-1b-6a-2c-3b-2: the inventory cursor in a latched map Move's direction read (0492 = 2):
+    // Enter / TAB / space / ESC are 0x16399's there (Event), the directions move it as below, another key ends the read
+    if(u6ev->u6_mdir == 2 && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+    {
+        const ActionKeyType kt = keybinder->GetActionKeyType(a);
+        if(kt == DO_ACTION_KEY || (key.sym == SDLK_m && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))) // ('M': 16399.c 108-115)
+          { u6ev->u6_mdir_inv_enter(); return GUI_YUM; }
+        if(kt == TOGGLE_CURSOR_KEY) { u6ev->u6_mdir_inv_tab(); return GUI_YUM; }
+        const bool dirk = kt == NORTH_KEY || kt == NORTH_EAST_KEY || kt == EAST_KEY || kt == SOUTH_EAST_KEY || kt == SOUTH_KEY
+                          || kt == SOUTH_WEST_KEY || kt == WEST_KEY || kt == NORTH_WEST_KEY;
+        if(!dirk) { if(u6ev->u6_mdir_inv_key(key)) return GUI_YUM; return GUI_PASS; }
+    }
     int u6_area0, u6_x0, u6_y0, u6_rec = 0, u6_px = 0, u6_py = 0;
     u6_cursor_cell(u6_area0, u6_x0, u6_y0);
     bool u6_dir = false, u6_have = u6ev->u6_panel_cursor_values(u6_rec, u6_px, u6_py);
