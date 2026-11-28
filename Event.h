@@ -431,6 +431,8 @@ friend class Magic; // FIXME
  bool u6_raw_panel(uint16 c);                                 // 0x17099's own codes (true: handled in the read)
  void u6_raw_party_view();                                    // 0x17134 -> 0x171B7
  void u6_raw_member(int d);                                   // 0x17178 / 0x1715C
+ bool u6_look_raw(uint16 c);                                  // plan 109 §513 W6-1b-1b-i: a code inside the Look wait
+ void u6_look_refresh();                                      // its 0x13A67
  int u6_alt_len() const { return alt_code_len; }               // (test only)
  void alt_code_input(const char *in);
  void clear_alt_code() { alt_code_str[0] = '\0'; alt_code_len = 0; }

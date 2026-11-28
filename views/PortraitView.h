@@ -24,6 +24,7 @@
  *
  */
 
+#include <vector>
 #include "View.h"
 
 
@@ -60,7 +61,15 @@ class PortraitView : public View {
  public:
  DollWidget *get_doll_widget() { return doll_widget; } // plan 109 §513 C2b-1
  bool u6_overdraw; // plan 109 §513 W2: an ungated 0x1DF45 drew the inventory parts over the Look panel (04C0 0x9E)
- void u6_set_overdraw(bool v) { u6_overdraw = v; }
+ void u6_set_overdraw(bool v) { u6_overdraw = v; if(v) u6_party_over = false; }
+ // [U6 orig] plan 109 §513 W6-1b-1b-i: 0x13A67 inside the Look wait with 04C0 = 0x91 drew the party list over the panel
+ bool u6_party_over = false;
+ void u6_set_party_over() { u6_party_over = true; u6_overdraw = false; }
+ void u6_clear_overlays() { u6_party_over = false; u6_overdraw = false; }
+ // the wait frames: one per 0x2F969 waiting (a nested one from 0x13A67), each with 04C0 at its start (uVar4)
+ std::vector<View *> u6_frames;
+ size_t u6_depth() const { return u6_frames.size(); }
+ GUI_status u6_end_frame();
  private:
  bool display_doll;
 

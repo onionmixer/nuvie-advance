@@ -191,6 +191,7 @@ bool ViewManager::set_current_view(View *view)
  //actor_view->set_party_member(cur_party_member);
  if(view == NULL ) // || game_type != NUVIE_GAME_U6) //HACK! remove this when views support MD and SE
    return false;
+ u6_logical = NULL; // plan 109 §513 W6-1b-1b-i: the shown view is 04C0 again
 
  if(current_view == view) // nothing to do if view is already the current_view.
    return false;
@@ -286,10 +287,16 @@ void ViewManager::set_portrait_mode(Actor *actor, const char *name)
  // [U6 orig] plan 109 §513 2c-1: the Look / talk panel 0x2F969 ends with E70D = 0 (0x2FC94), its portrait or not
  if(game_type == NUVIE_GAME_U6)
    { u6_e70d = 0; u6_e70b = 0; u6_window = 0xB6D0; } // (2F969.c 133: E70B = 0 too; C3-1b: 0x2FC83 selects 0xB6D0, always)
+ View *u6_prev = u6_logical_view(); // [U6 orig] plan 109 §513 W6-1b-1b-i: 0x2F969's uVar4 = 04C0 (2F969.c 23)
  if(portrait_view->set_portrait(actor, name) == true)
   {
    if(game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
-     u6_ptext_seed_look(name); // plan 109 §513 C3-1b stage 3b: 0x2F969 drew its panel and the name in 0xB6BE
+     {
+      u6_ptext_seed_look(name); // plan 109 §513 C3-1b stage 3b: 0x2F969 drew its panel and the name in 0xB6BE
+      u6_033a = 1;              // [U6 orig] W6-1b-1b-i: its panel drawn, 033A + 1 before the wait (2F969.c 81-107)
+      u6_look_prev = u6_prev;
+      portrait_view->u6_clear_overlays(); // (a new panel)
+     }
    portrait_view->u6_set_solo_clamp_off(u6_member); // (the written 04B3 is carried as it is)
    set_current_view((View *)portrait_view);
    portrait_view->u6_set_solo_clamp_off(false);
@@ -803,10 +810,11 @@ void ViewManager::u6_view_state_sync()
  if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style())
    return;
  int c0 = 0;
- if(current_view != NULL && current_view == (View *)inventory_view) c0 = 0x92;
- else if(current_view != NULL && current_view == (View *)party_view) c0 = 0x91;
- else if(current_view != NULL && current_view == (View *)actor_view) c0 = 0x90;
- U6ObjListBridge::get()->view_state_sync(current_view ? (int)current_view->get_party_member_num() : 0, c0);
+ View *lv = u6_logical_view(); // plan 109 §513 W6-1b-1b-i: 04C0 apart from the shown panel
+ if(lv != NULL && lv == (View *)inventory_view) c0 = 0x92;
+ else if(lv != NULL && lv == (View *)party_view) c0 = 0x91;
+ else if(lv != NULL && lv == (View *)actor_view) c0 = 0x90;
+ U6ObjListBridge::get()->view_state_sync(lv ? (int)lv->get_party_member_num() : 0, c0);
 }
 
 /* [U6 orig] the 033A writers' own test (0x1AC65 / 0x1B8B8 ...: 04C0 == 0x92 and the record in roster[04B3]'s tree) for a
@@ -1053,6 +1061,8 @@ void ViewManager::u6_panel_refresh()
 {
  if(!u6_033a)
    return;
+ if(u6_logical) // [U6 orig] plan 109 §513 W6-1b-1b-i: 0x13A67 draws 04C0's panel over the one 0x2F969 left
+   set_current_view(u6_logical);
  u6_033a = 0;
  u6_window = 0xB6D0;
  u6_ptext.clear_cells(); // (C3-1b: the panel repainted whole)

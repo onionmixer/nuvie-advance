@@ -260,6 +260,9 @@ bool Event::u6_idle_input_poll()
 void Event::u6_command_checkpoint() {
   if (!game_type_u6() || (mode != MOVE_MODE && mode != EQUIP_MODE) || game->user_paused())
     return;
+  // [U6 orig] plan 109 §513 W6-1b-1b-i: inside the Look wait 0x17099 runs 0x13A67 only after a code it handles (u6_look_raw)
+  if (view_manager->get_portrait_view() && view_manager->get_portrait_view()->get_waiting())
+    return;
   U6ObjListBridge *b = U6ObjListBridge::get();
   if (b->effect_busy() || b->effects_frame_refused() || b->rest_owner || b->in_operation())
     return;
@@ -3866,7 +3869,8 @@ void Event::u6_raw_char(uint16 c, const char *str) {
 bool Event::u6_raw_panel(uint16 c) {
   if (c < 0x90 || c > 0xA9 || c == 0x97 || c == 0x98 || (c >= 0x9B && c <= 0x9E) || c == 0xA1)
     return false;
-  const bool portrait = view_manager->get_current_view() == (View *) view_manager->get_portrait_view();
+  // (04C0's view: a finished Look leaves its panel shown with 04C0 restored - the codes act again)
+  const bool portrait = view_manager->u6_logical_view() == (View *) view_manager->get_portrait_view();
   switch (c) {
     case 0x95:
     case 0x96:
@@ -3911,7 +3915,7 @@ void Event::u6_raw_party_view() {
 /* [U6 orig] 0x17178: 04B3 < 8E50 - 1 -> + 1; 0x1715C: 04B3 > 0 -> - 1; then 033A = 1, B6B3 = 0xFFFF (0x1716A-0x1716F);
  * the panel kept (04B3 is the current view's member here); out of bounds nothing */
 void Event::u6_raw_member(int d) {
-  View *v = view_manager->get_current_view();
+  View *v = view_manager->u6_logical_view(); // (W6-1b-1b-i: 04C0's view)
   if (!v)
     return;
   const int m = v->get_party_member_num(), size = game->get_party()->get_party_size();
@@ -3920,6 +3924,65 @@ void Event::u6_raw_member(int d) {
   u6_pick_rec = -1;
   view_manager->u6_set_033a();
   v->set_party_member((uint8)(m + d));
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-1b-i: inside 0x2F969's wait (04C0 = 0x9E, 033A already raised by its panel) a code
+ * 0x17099 handles is done in place, then 0x1735E -> 0x13A67 and the wait reads on. Done: 149 / 150 (the page over the
+ * panel), 0x91 (04C0 = 0x91, member 0), 0x93 / 0x94, 0x99 / 0x9A (04C0's member), 0xA6; the others (W6-1b-2..6) taken
+ * with no effect. false: not 0x17099's - the caller ends the wait frame (W6-1a). */
+bool Event::u6_look_raw(uint16 c) {
+  if (c < 0x90 || c > 0xA9 || c == 0x97 || c == 0x98 || (c >= 0x9B && c <= 0x9E) || c == 0xA1)
+    return false;
+  PartyView *party_view = view_manager->get_party_view();
+  switch (c) {
+    case 0x95:
+    case 0x96:
+      u6_raw_page(c == 0x96);
+      break;
+    case 0x91: // 0x17134 -> 0x171B7 (0492 = 0: no focus during the wait)
+      view_manager->u6_set_logical((View *) party_view);
+      party_view->set_party_member(0);
+      view_manager->u6_set_033a();
+      break;
+    case 0x93:
+    case 0x94:
+      party_view->u6_raw_scroll(c == 0x93 ? -1 : 1);
+      view_manager->u6_set_033a();
+      break;
+    case 0x99:
+    case 0x9A:
+      u6_raw_member(c == 0x99 ? 1 : -1);
+      break;
+    default:
+      break;
+  }
+  u6_look_refresh();
+  return true;
+}
+
+/* [U6 orig] 0x13A67 inside the Look wait: 033A set -> 2CC3's solo slot (View::set_party_member's clamp), then by 04C0:
+ * 0x9E -> 0x2F969(roster[04B3]) - a nested Look with its own wait frame (the frame's end does 0x13AD7-0x13AE0); 0x91 ->
+ * 0x1D25C over the panel; then 033A = 0. (0x90 / 0x92 are not reached here before W6-1b-2.) */
+void Event::u6_look_refresh() {
+  if (!view_manager->u6_033a_pending())
+    return;
+  PortraitView *pv = view_manager->get_portrait_view();
+  View *lv = view_manager->u6_logical_view();
+  if (lv == (View *) pv) {
+    const sint8 solo = player->u6_solo_member(); // 0x13A6E-0x13A79: 04B3 = 2CC3 when set
+    if (solo >= 0 && solo < (sint8) game->get_party()->get_party_size() && solo != (sint8) pv->get_party_member_num())
+      pv->set_party_member((uint8) solo);
+    Actor *a = game->get_party()->get_actor(pv->get_party_member_num());
+    if (a) {
+      display_portrait(a); // the fill, its 033A, a new frame (04C0 0x9E kept in it)
+      return;
+    }
+  } else if (lv == (View *) view_manager->get_party_view()) {
+    view_manager->u6_party_over_refresh(); // its text cells too
+    pv->u6_set_party_over();
+    pv->Redraw();
+  }
+  view_manager->u6_clear_033a();
 }
 
 /* [U6 orig] plan 109 §513 W6-1a: a raw code 0x80..0xFF from 0x16399 (the BIOS character).
@@ -3979,9 +4042,7 @@ int Event::u6_alt_digit(SDL_Keycode k) {
   alt_code_str[alt_code_len] = '\0';
   if (alt_code_len == 3) {
     const uint16 c = (uint16)strtol(alt_code_str, NULL, 10);
-    clear_alt_code();
-    if (c == 149 || c == 150)
-      u6_raw_page(c == 150);
+    clear_alt_code(); // (W6-1b-1b-i: the code is routed by the caller - u6_look_raw pages for 149 / 150)
     return c ? c : 1;
   }
   return 0;

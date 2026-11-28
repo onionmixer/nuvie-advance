@@ -405,7 +405,8 @@ bool Converse::start(uint8 n)
     if(script)
     {
         active = true;
-        last_view = views->get_current_view();
+        // [U6 orig] plan 109 §513 W6-1b-1b-i: 0x20D10 saves 04C0 - the logical view (a finished Look's panel may still show)
+        last_view = (gametype == NUVIE_GAME_U6 && !Game::get_game()->is_new_style()) ? views->u6_logical_view() : views->get_current_view();
         u6_last_member = last_view ? (int)last_view->get_party_member_num() : -1; // [U6 orig] plan 109 §513 2c-2: 0x20D16 04B3
         if(!(conv_i = new_interpreter()))
         {

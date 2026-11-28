@@ -36,6 +36,7 @@
 #include "Font.h"
 #include "ViewManager.h"
 #include "InventoryView.h"
+#include "PartyView.h"
 #include "Event.h"
 #include "MsgScroll.h"
 #include "GUI.h"
@@ -163,6 +164,8 @@ void PortraitView::Display(bool full_redraw)
      {
       if(u6_overdraw) // plan 109 §513 W2: an ungated 0x1DF45's parts over the Look panel
         Game::get_game()->get_view_manager()->get_inventory_view()->u6_draw_1df45_parts();
+      if(u6_party_over) // plan 109 §513 W6-1b-1b-i: 0x13A67 -> 0x1D25C over the Look panel
+        Game::get_game()->get_view_manager()->get_party_view()->Display(true);
       Game::get_game()->get_view_manager()->u6_ptext_draw(); // plan 109 §513 C3-1b stage 3d: 0xB6BE's text over the Look panel
      }
 }
@@ -258,8 +261,9 @@ GUI_status PortraitView::HandleEvent(const SDL_Event *event)
         if(SDL_GetModState() & KMOD_ALT)
           {
             const int r = Game::get_game()->get_event()->u6_alt_digit(k);
-            // [U6 orig] W6-1a: another completed code ends the wait and is dropped (0x2F969's 0x17099 returns it)
-            if(r == 0 || r == 149 || r == 150)
+            // [U6 orig] W6-1b-1b-i: 0x17099's own codes are handled inside the wait (u6_look_raw); another completed
+            // code ends this wait frame and is dropped (W6-1a: 0x2F969's 0x17099 returns it)
+            if(r == 0 || (r > 0 && Game::get_game()->get_event()->u6_look_raw((uint16)r)))
               return(GUI_YUM);
           }
     }
@@ -267,11 +271,7 @@ GUI_status PortraitView::HandleEvent(const SDL_Event *event)
        && (event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_KEYDOWN))
     {
         if(gametype == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
-          {
-            Game::get_game()->get_view_manager()->u6_window = 0xB6D0; // [U6 orig] W2: 0x2FC83 after the wait
-            u6_overdraw = false;
-            Game::get_game()->get_event()->clear_alt_code(); // (a partial Alt code does not outlive the wait)
-          }
+          return u6_end_frame();
         if(Game::get_game()->is_new_style())
             this->Hide();
         else // FIXME revert to previous status view
@@ -285,6 +285,40 @@ GUI_status PortraitView::HandleEvent(const SDL_Event *event)
 }
 
 
+/* [U6 orig] plan 109 §513 W6-1b-1b-i: a key ends one 0x2F969 wait: 0x2FC83 selects 0xB6D0, E70D = E70B = 0, 04C0 = its
+ * uVar4 (2F969.c 128-134). A nested frame (0x13A67's 0x9E branch) returns into 0x13A67 - 0x16125(1), 033A = 0
+ * (0x13AD7-0x13AE0) - and the outer 0x17099 reads on. The last one ends the Look: the panel stays drawn (no redraw of
+ * its own; a 033A left set draws 04C0's panel at the next read's 0x13A67 - the checkpoint's u6_panel_refresh). */
+GUI_status PortraitView::u6_end_frame()
+{
+    ViewManager *vm = Game::get_game()->get_view_manager();
+    vm->u6_window = 0xB6D0;
+    vm->u6_set_e70d(NULL);
+    View *saved = u6_frames.empty() ? NULL : u6_frames.back();
+    if(!u6_frames.empty())
+        u6_frames.pop_back();
+    if(saved)
+      {
+        View *lv = vm->u6_logical_view(); // 04B3 is one word: the restored 04C0's view shows the member as it is now
+        if(lv && lv != saved)
+          {
+            saved->u6_set_solo_clamp_off(true);
+            saved->set_party_member(lv->get_party_member_num());
+            saved->u6_set_solo_clamp_off(false);
+          }
+        vm->u6_set_logical(saved);
+      }
+    if(!u6_frames.empty())
+      {
+        vm->u6_clear_033a();
+        return(GUI_YUM);
+      }
+    Game::get_game()->get_event()->clear_alt_code(); // (a partial Alt code does not outlive the wait)
+    Game::get_game()->get_scroll()->message("\n");
+    set_waiting(false);
+    return(GUI_YUM);
+}
+
 /* Start/stop waiting for input to continue, and (for now) steal cursor from
  * MsgScroll.
  */
@@ -296,6 +330,13 @@ void PortraitView::set_waiting(bool state)
             this->Hide();
         return;
     }
+    if(gametype == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+      {
+        if(state) // [U6 orig] W6-1b-1b-i: a frame per 0x2F969 wait, with its 04C0
+          u6_frames.push_back(Game::get_game()->get_view_manager()->u6_look_prev);
+        else
+          u6_frames.clear();
+      }
     waiting = state;
     set_show_cursor(waiting);
     Game::get_game()->get_scroll()->set_show_cursor(!waiting);

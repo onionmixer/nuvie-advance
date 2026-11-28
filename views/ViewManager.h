@@ -122,6 +122,14 @@ class ViewManager
  void u6_status_number(bool command);
  // [U6 orig] plan 109 §513 2b-1: ds:033A (redraw the status panel) and its consumer 0x13A67
  void u6_set_033a() { if(game_type == NUVIE_GAME_U6) u6_033a = 1; }
+ void u6_clear_033a() { u6_033a = 0; } // plan 109 §513 W6-1b-1b-i: 0x13AE0 after a nested 0x2F969 returns
+ void u6_party_over_refresh() { u6_033a = 0; u6_window = 0xB6D0; u6_ptext.clear_cells(); u6_ptext_seed_party(); } // (W6-1b-1b-i: 0x13A67 -> 0x1D25C, as u6_panel_refresh)
+ // [U6 orig] plan 109 §513 W6-1b-1b-i: ds:04C0 apart from the drawn panel - 0x2F969's end restores 04C0 and leaves the
+ // pixels until the next 033A (0x13A67 then draws 04C0's panel); NULL: the shown view is 04C0
+ View *u6_logical = NULL;
+ View *u6_look_prev = NULL; // 04C0 at the latest 0x2F969's start (its wait frame keeps it)
+ View *u6_logical_view() { return u6_logical ? u6_logical : current_view; }
+ void u6_set_logical(View *v) { u6_logical = (v == current_view) ? NULL : v; }
  int u6_033a_pending() const { return u6_033a; } // (test only: plan 109 §513 2b-4a)
  void u6_033a_if_shown(Actor *holder);
  void u6_view_state_sync();
