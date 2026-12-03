@@ -6909,10 +6909,10 @@ Actor *Event::u6_member_04b3() {
  * - the class-8 byte write ds:E6F9 + N (Ready: live slots, a readiable class whose weight passes, class 8 with cache slots 2 and
  *   5 empty - 1E69B.c 31-42; Unready: not the amulet, live slots, class 8 - 1E988.c 17-27): stop when that byte is not modelled
  *   (ViewManager::u6_e6f9_n_modelled);
+ * - a write to E709's bytes (N 0x10 / 0x11) that changes E709: a named stop (the panel would show another root - staged);
  * - the end 0x1E272(A) (Ready: the chosen cached slot free - the amulet too - or, without live slots, a non-amulet nuvie can
- *   ready; Unready: always, 1E988.c 41): 0x1E272 keeps E709 and draws its chain with A's caches (1E272.c, 1DA30.c, 1DF45.c),
- *   nuvie's u6_raw_root(A) sets E709 = A - equal only when E709 (after the write) is A; else a named stop (the mixed panel is
- *   the next stage) */
+ *   ready; Unready: always, 1E988.c 41) reads roster[N] again: with a torch from N 0x15 (a record word's byte) a named stop.
+ *   (2b-2b-2: the end keeps E709 - Event::u6_end_1e272 - so E709 != A needs no stop) */
 bool Event::u6_oob_gate(Obj *obj, Actor *h, Actor *a, bool ready) {
   const int n = view_manager->u6_oob;
   const int cls = U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(obj->obj_n) + obj->frame_n);
@@ -6950,16 +6950,27 @@ bool Event::u6_oob_gate(Obj *obj, Actor *h, Actor *a, bool ready) {
     // the end reads roster[04B3] again (1E69B.c 87, 1E988.c 41); from N 0x15 that byte is a record word's (ds:3548..), and a torch
     // splits / merges / deletes records here - A at the end not predicted
     snprintf(why, sizeof(why), "a torch with roster byte ds:%04X in the record words", (unsigned)(0x3533 + n));
-  else if (will_end) {
-    const int e709 = will_write ? view_manager->u6_e6f9_n_e709(n, v) : u6_inv_root;
-    if (e709 != a->get_actor_num())
-      snprintf(why, sizeof(why), "0x1E272(A) with E709 %d != A %d", e709, a->get_actor_num());
-  }
+  else if (will_write && view_manager->u6_e6f9_n_e709(n, v) != u6_inv_root)
+    snprintf(why, sizeof(why), "write ds:%04X = %d changes E709 %d -> %d", (unsigned)((0xE6F9 + n) & 0xFFFF), v, u6_inv_root,
+             view_manager->u6_e6f9_n_e709(n, v));
   if (!why[0])
     return true;
   if (getenv("U6_SCROLL_TRACE"))
     fprintf(stderr, "U6OOB %s %d: %s (named stop)\n", ready ? "ready" : "unready", n, why); // (test only)
   return false;
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-2b-2b-2: Ready's / Unready's end 0x1E272(roster[04B3]) (1E69B.c 87, 1E988.c 41): the E70F cells
+ * cleared, E6E4 cleared (A < 0x100: a roster byte), 0x1DA30(A) - E6F6 / E6F7 / E6F4, the slots, the two-hand byte at A's roster
+ * index - then 0x1DF45 over E709, which none of them writes (IDA: no E709 xref in 0x1E272 / 0x1DA30 / 0x1E69B / 0x1E988): E709's
+ * list and top icon, its holder's STR, A's counts / weights / doll. Neither a non-torch Ready (0x1B59D) nor a non-torch Unready
+ * writes 033A, so 0x171F4 / 0x171FB's 0x13A67 leaves this panel (1E69B.c 78-80, 1E988.c 30-33; a torch's 0x1AC65 / 0x1A968 may set it). nuvie: the widget's root (E709) kept, the
+ * caches from a, the 0x1DF45 redraw (over the stats / Look / Cast list too). (The E70F cells: not modelled; the row reset of
+ * InventoryWidget::display_arrows with E6F6 <= 12: a known 0x1DF45 difference, recorded) */
+void Event::u6_end_1e272(Actor *a) {
+  view_manager->u6_cache_count(a);
+  view_manager->u6_cache_fill(a, NULL, true);
+  view_manager->u6_redraw_1df45_ungated();
 }
 
 bool Event::u6_ready(Obj *obj) {
@@ -7031,7 +7042,7 @@ bool Event::u6_ready(Obj *obj) {
       // its return (the record), E6F6 - 1, then 0x1E272(roster[04B3])
       view_manager->u6_cache_set_slot(u6s, U6ObjListBridge::get()->obj_record(obj));
       if (game_type_u6() && m && (view_manager->u6_oob >= 0 || (m->is_in_party() && !u6_e70d_shown_holder(h)))) // (W6-1b-2b-1: 0x1E272(A) past the roster)
-        u6_raw_root(m->get_actor_num(), false); // (W6-1b-4a: 0x1E272(roster[04B3]); nuvie sets E709 too - the original keeps it: equal while E709 is the member, 2b-2b)
+        u6_end_1e272(m); // (W6-1b-4a / 2b-2b-2: 0x1E272(roster[04B3]), E709 kept)
       else {
         view_manager->u6_cache_count_member();
         view_manager->u6_cache_fill_member();
@@ -7088,13 +7099,12 @@ bool Event::u6_ready(Obj *obj) {
     }
   }
   if (readied) {
-    // [U6 orig] plan 109 §513 W6-1b-4a: 0x1E853 0x1E272(roster[04B3]) - only after a Ready: 0x1DA30(roster[04B3]), 0x1DF45 over
-    // E709 (07CE kept). 0x1E272 keeps E709 (1E272.c, 1DA30.c); nuvie's u6_raw_root sets E709 = the member - equal while E709 is that
-    // member (past the roster: Event::u6_oob_gate stops otherwise, 2b-2b)
+    // [U6 orig] plan 109 §513 W6-1b-4a / 2b-2b-2: 0x1E853 0x1E272(roster[04B3]) - only after a Ready: 0x1DA30(roster[04B3]), 0x1DF45
+    // over E709 (07CE kept, E709 kept - Event::u6_end_1e272)
     // (with E70D shown - Pickpocket's loop 0x24235 - nuvie keeps its cache-only end: what that loop redraws after the Ready
     // is W6-1b-4b's)
     if (game_type_u6() && m && (view_manager->u6_oob >= 0 || (m->is_in_party() && !u6_e70d_shown_holder(h)))) // (W6-1b-2b-1: 0x1E272(A) past the roster)
-      u6_raw_root(m->get_actor_num(), false);
+      u6_end_1e272(m);
     else {
       view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x1E853 0x1E272(roster[04B3]) - only after a Ready
       view_manager->u6_cache_fill_member(); // (C2a: its slots)
@@ -7216,7 +7226,7 @@ bool Event::u6_unready(Obj *obj) {
     }
   }
   if (game_type_u6() && m && (view_manager->u6_oob >= 0 || (m->is_in_party() && !u6_e70d_shown_holder(h)))) { // (E70D shown: as Ready, W6-1b-4b; W6-1b-2b-1: 0x1E272(A) past the roster)
-    u6_raw_root(m->get_actor_num(), false); // [U6 orig] W6-1b-4a: 0x1EA73 0x1E272(roster[04B3]) - also after a refusal (1E988.c 41)
+    u6_end_1e272(m); // [U6 orig] W6-1b-4a / 2b-2b-2: 0x1EA73 0x1E272(roster[04B3]) - also after a refusal (1E988.c 41), E709 kept
   } else {
   view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x1EA73 0x1E272(roster[04B3]) - also after a refusal (1E988.c 41)
   view_manager->u6_cache_fill_member(); // (C2a: its slots)
