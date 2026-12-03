@@ -184,6 +184,9 @@ class ViewManager
  bool u6_spell_under_1df45 = false; // (a 0x1DF45 came after the page: its parts go over the page again)
  uint16 u6_spell_tiles[2] = { 0x19B, 0x19B };
  void u6_spell_page_over(class SpellView *sv);        // the flag 0x2F969's own doll draw reads (E70B / E6F9[its slot]), set by u6_look_fill    // plan 109 §513 C2a-3c-2: E70D ? E70B : E6F9[04B3] (16125.c 84-86, 1DB44 case 5)
+ int selftest_e70d() const { return u6_e70d; } int selftest_e70b() const { return u6_e70b; } int selftest_e6f9(int k) const { return u6_e6f9[k]; } // (test only)
+ void selftest_set_e70d_e70b(int d, int b) { u6_e70d = d; u6_e70b = (uint8)b; } // (test only)
+ void selftest_set_e6f9(int k, uint8 v) { if(k >= 0 && k <= 8) u6_e6f9[k] = v; } // (test only)
  void selftest_set_two_hand_flag(uint8 v); // (test only) E6F9[04B3] = v  // plan 109 §513 C2a-3c: 0x2F969's 04B3 / E70B / slot fill (true: 04B3 written)
  // plan 109 §513 C2a-3b: 0x1E644 + the caller's clear - the record's slot to 0 (not found: E6E4[-1] = 0, ds:E6E2); with
  // class 8 also E6F9[slot] = 0 and E6EE = 0
@@ -220,6 +223,17 @@ class ViewManager
  void u6_set_e70d(Actor *a);
  Actor *u6_e70d_actor() const;
  void u6_show_1e2b5_root(); // the 0x1E2B5 root: E70D's actor or the member
+ // [U6 orig] plan 109 §513 W6-1b-2b-1: ds:04B3 past the roster - 0x1713C / 0x17154 store B6B3 (>= 0) with no bound. One
+ // word in the original; here apart from the views' cur_party_member (which stays a valid member for nuvie's readers).
+ // -1: none. Cleared by any set_party_member outside a carry (the calls that only copy 04B3 between views / restore it)
+ sint16 u6_oob = -1;
+ int u6_oob_carry = 0;
+ struct U6OobCarry { ViewManager *v; U6OobCarry(ViewManager *x) : v(x) { if(v) v->u6_oob_carry++; } ~U6OobCarry() { if(v) v->u6_oob_carry--; } };
+ void u6_oob_clear(const char *why);
+ bool u6_oob_step(View *v);                     // 0x1715C past the roster: 04B3 - 1, 033A (into the roster: that member)
+ bool u6_ds_byte(uint16 off, uint8 &v) const;   // the DS bytes 0x1D4DA / 0x1E2B5 read past the roster, from modelled tables
+ // A = ds:3533 + n and the name at ds:3236 + 0xE n to its NUL; false (why) on a byte nuvie does not model
+ bool u6_oob_panel(int n, Actor *&a, std::string &name, std::string &why) const;
  void u6_top_to_party();    // plan 109 §513 2c-1 stage 2: the top icon 0x171AF -> 0x171B7 (04C0 = 0x91, 04B3 = 0, 033A)   // plan 109 §513 2b-4b: 04C0 = 0x92 and 0x1E2B5(roster[2C54]) at once (Resurrect / Enchant)
  unsigned long long u6_current_view_version() const { return u6_view_version; }
  unsigned long long begin_u6_prompt() { return ++u6_prompt_serial; }

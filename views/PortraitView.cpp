@@ -308,7 +308,7 @@ GUI_status PortraitView::u6_end_frame()
         if(lv && lv != saved)
           {
             saved->u6_set_solo_clamp_off(true);
-            saved->set_party_member(lv->get_party_member_num());
+            { ViewManager::U6OobCarry carry(vm); saved->set_party_member(lv->get_party_member_num()); } // (plan 109 §513 W6-1b-2b-1: a copy of 04B3 - the out-of-roster word kept)
             saved->u6_set_solo_clamp_off(false);
           }
         vm->u6_set_logical(saved);

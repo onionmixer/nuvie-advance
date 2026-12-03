@@ -110,6 +110,7 @@ class Party {
  void u6_names_strcpy(int dst, int src); // 0x3C20E between slots (to the NUL, bounded by the block)
  public:
  const uint8 *u6_raw_roster() const { return u6_roster_raw; }
+ const char *u6_raw_names() const { return u6_names_raw; } // plan 109 §513 W6-1b-2b-1 (ds:3236, read only)
  void u6_board_raw() { if(num_in_party < 16) { u6_roster_raw[num_in_party] = 0; memcpy(u6_names_raw + num_in_party * 14, u6_names_raw, 14); } } // 0x2722E:68-72
  void u6_raw_sync(); // the first n bytes = the members (a safety net; logged when they differed)
  protected:

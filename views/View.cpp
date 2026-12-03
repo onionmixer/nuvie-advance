@@ -76,6 +76,14 @@ bool View::init(uint16 x, uint16 y, Font *f, Party *p, TileManager *tm, ObjManag
 bool View::set_party_member(uint8 party_member)
 {
  uint16 size = party->get_party_size();
+ // [U6 orig] plan 109 §513 W6-1b-2b-1: a member set here is a new 04B3 - the out-of-roster word ends (the copies between
+ // views / the restores run inside a ViewManager::U6OobCarry)
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+   {
+    ViewManager *vm = Game::get_game()->get_view_manager();
+    if(vm && vm->u6_oob >= 0 && vm->u6_oob_carry == 0)
+      vm->u6_oob_clear("set_party_member");
+   }
  // [U6 orig] plan 109i-42 §219r: the panel refresh 0x13A67 (ds:033A dirty) sets ds:04B3 to the solo slot (ds:2CC3 >= 0),
  // so in solo mode the status / inventory panel shows the solo member after any browse (the arrows, a member pick)
  if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
@@ -109,8 +117,18 @@ bool View::set_party_member(uint8 party_member)
  return false;
 }
 
+int View::u6_button_shown(int k)
+{
+ GUI_Button *b = k ? right_button : left_button;
+ return b ? (b->Status() == WIDGET_VISIBLE ? 1 : 0) : -1;
+}
+
 bool View::next_party_member()
 {
+	// [U6 orig] plan 109 §513 W6-1b-2b-1: 0x17178 (signed 04B3 < 8E50 - 1) - nothing past the roster
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->get_view_manager()
+	   && Game::get_game()->get_view_manager()->u6_oob >= 0)
+		return false;
 	if((cur_party_member + 1) < party->get_party_size())
 	{
 		// [U6 orig] plan 109 §513 2b-2: 0x17178 sets 033A within its bounds, whatever the solo clamp makes of it
@@ -124,6 +142,11 @@ bool View::next_party_member()
 
 bool View::prev_party_member()
 {
+ // [U6 orig] plan 109 §513 W6-1b-2b-1: 0x1715C - 04B3 > 0 past the roster: 04B3 - 1, 033A (0x1716A; B6B3 = -1 is the
+ // raw code's own, Event::u6_raw_member); back inside the roster it is that member
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->get_view_manager()
+    && Game::get_game()->get_view_manager()->u6_oob >= 0)
+   return Game::get_game()->get_view_manager()->u6_oob_step(this);
  if(cur_party_member != 0)
    {
     // [U6 orig] plan 109 §513 2b-2: 0x1715C sets 033A within its bounds

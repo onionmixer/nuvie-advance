@@ -46,6 +46,11 @@ class InventoryView : public View {
  bool picking_pocket;
  Actor* outside_actor;
  bool u6_e70d_view; // plan 109 §513 2c-1: an outside actor shown as 0x1E2B5's E70D (no name; its weights)
+ // plan 109 §513 W6-1b-2b-1: 0x1E2B5 with 04B3 past the roster - the root E709 (after the E6F9 + N write), the name and the
+ // member icons only with E70D 0 before that write, the combat line of A = ds:3533 + N (0x1D40C; NULL: not drawn)
+ bool u6_oob_view = false, u6_oob_icons = false;
+ std::string u6_oob_name;
+ Actor *u6_oob_combat = NULL;
  bool lock_actor;
  unsigned long long u6_content_version;
 
@@ -102,6 +107,12 @@ class InventoryView : public View {
  bool is_picking_pocket() { return picking_pocket; }
  void u6_show_e70d(Actor *a); // plan 109 §513 2c-1: 0x1E2B5's E70D - that actor, a party member or not, without name / arrows
  bool u6_e70d_shown() const { return u6_e70d_view; }
+ void u6_show_oob(Actor *root, bool icons, const std::string &name, Actor *combat); // plan 109 §513 W6-1b-2b-1
+ void u6_display_oob_text();
+ void u6_oob_restore_icon(bool need_shown = true);
+ bool u6_oob_shown() const { return u6_oob_view; }
+ Actor *u6_oob_root(); // (E709 of the out-of-roster panel: the widget's root, which 0x1E272 calls move)
+ bool u6_oob_icons_shown() const { return u6_oob_icons; } // (test only)
  void lock_to_actor(bool value) { lock_actor = value; }
  bool u6_showing_member() const { return is_party_member; } // (plan 109 §513 W6-1b-3a: not an outside actor of nuvie's own)
  bool selftest_locked() const { return lock_actor; } // (test only: plan 109 §513 C2a-2's Ready driver)

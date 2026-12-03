@@ -45,8 +45,10 @@ class PortraitU6 : public Portrait
  bool init();
  bool load(NuvieIO *objlist);
  unsigned char *get_portrait_data(Actor *actor);
+ unsigned char *u6_portrait_394a9(int a, uint16 objn, const char *&why);
 
  private:
+ uint8 u6_avatar_raw = 0; // [U6 orig] ds:2CCB as loaded (avatar_portrait_num folds 0 and 1 into 0)
 
  uint8 get_portrait_num(Actor *actor);
 

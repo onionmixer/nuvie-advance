@@ -4972,11 +4972,24 @@ void Event::u6_cast_stats_enter() {
   u6_cast_foreign_code(codes[b]);
 }
 
+/* [U6 orig] plan 109 §513 W6-1b-2b-1: 0x16125(0) erasing a command-row cursor redraws that cell's icon by 04B3 (16125.c 13-24)
+ * - past the roster the panel's own draw left 0x184 out, the erase draws it (the inventory / the stats panel) */
+void Event::u6_oob_icon_restore(bool need_shown) {
+  if (!game_type_u6() || view_manager->u6_oob < 0)
+    return;
+  View *cv = view_manager->get_current_view();
+  if (cv == (View *) view_manager->get_inventory_view())
+    view_manager->get_inventory_view()->u6_oob_restore_icon(need_shown);
+  else if (cv == (View *) view_manager->get_actor_view())
+    view_manager->get_actor_view()->u6_oob_restore_icon(need_shown);
+}
+
 /* [U6 orig] W6-1a-2b-3b-1: TAB in 0492 = 2 (16399.c 231-234): 0x16125(0), 0492 = 1 - the map cursor where 0493 / 0494 were */
 void Event::u6_cast_inv_tab() {
   int r, x, y;
   if (u6_panel_cursor_values(r, x, y)) // [U6 orig] 0x16125(0) writes the departure cell's B6B3 / B6AF / B6B1 (S14a)
     u6_panel_cursor_commit(r, x, y);
+  u6_oob_icon_restore();
   u6_cast_stats_leave();
   if (view_manager->get_inventory_view())
     view_manager->get_inventory_view()->set_show_cursor(false);
@@ -5026,6 +5039,7 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
     int r, x, y;
     if (u6_panel_cursor_values(r, x, y)) // [U6 orig] W6-1a-2b-3b-1: 16399.c 377-378 - 0x16125(0) (the cell's words), 0492 = 0
       u6_panel_cursor_commit(r, x, y);
+    u6_oob_icon_restore(); // (W6-1b-2b-1: 0x16125(0)'s command icon)
     u6_cast_focus_close(); // (the read goes on)
     return true;
   }
@@ -5332,7 +5346,7 @@ bool Event::u6_raw_up() {
 bool Event::u6_raw_view(View *v) {
   View *lv = view_manager->u6_logical_view();
   const int size = game->get_party()->get_party_size();
-  int m = lv ? (int) lv->get_party_member_num() : 0;
+  int m = view_manager->u6_oob >= 0 ? (int) view_manager->u6_oob : lv ? (int) lv->get_party_member_num() : 0; // (04B3 kept)
   const sint16 b6b3 = (sint16) u6_pick_rec;
   if (b6b3 >= 0)
     m = b6b3;
@@ -5340,9 +5354,31 @@ bool Event::u6_raw_view(View *v) {
   if (solo >= 0 && solo < size)
     m = solo;
   if (m >= size) {
+    // [U6 orig] plan 109 §513 W6-1b-2b-1: 04B3 = m past the roster - the panel 0x1D4DA / 0x1E2B5 reads ds:3533 + m and
+    // ds:3236 + 0xE m. Taken when those bytes are modelled (ViewManager::u6_oob_panel); else a named stop (no effect)
+    Actor *a; std::string name, why;
+    // (0x1E2B5 with E70D set reads no name - only ds:3533 + m for its combat line, drawn when known)
+    const bool e70d_inv = v == (View *) view_manager->get_inventory_view() && view_manager->u6_e70d_actor() != NULL;
+    bool ok = game_type_u6() && !game->is_new_style() && (e70d_inv || view_manager->u6_oob_panel(m, a, name, why));
+    if (ok && v == (View *) view_manager->get_actor_view()) { // plan v2 (3): a portrait index past its library is a stop too
+      const char *pw = NULL;
+      unsigned char *pd = view_manager->get_actor_view()->u6_oob_portrait(a, pw);
+      if (pd)
+        free(pd);
+      else if (pw && !strncmp(pw, "portrait index", 14)) {
+        ok = false;
+        why = pw;
+      }
+    }
     if (getenv("U6_SCROLL_TRACE"))
-      fprintf(stderr, "U6RAWPANEL 04B3 %d past the roster (W6-1b-2b)\n", m); // (test only)
-    return false;
+      fprintf(stderr, "U6RAWPANEL 04B3 %d past the roster: %s\n", m, ok ? "taken" : why.c_str()); // (test only)
+    if (!ok)
+      return false;
+    view_manager->u6_oob = (sint16) m;
+    view_manager->u6_set_logical(v);
+    view_manager->u6_set_033a();
+    v->Redraw(); // (an already shown panel is drawn anew at 0x13A67)
+    return true;
   }
   v->u6_set_solo_clamp_off(true);
   v->set_party_member((uint8) m);
@@ -5370,6 +5406,13 @@ void Event::u6_raw_member(int d) {
   View *v = view_manager->u6_logical_view(); // (W6-1b-1b-i: 04C0's view)
   if (!v)
     return;
+  if (view_manager->u6_oob >= 0) { // [U6 orig] plan 109 §513 W6-1b-2b-1: 04B3 past the roster (signed compares)
+    if (d > 0)
+      return;                       // 0x17178: 04B3 < 8E50 - 1 false
+    u6_pick_rec = -1;               // 0x1716F
+    view_manager->u6_oob_step(v);   // 0x1715C: 04B3 - 1, 033A
+    return;
+  }
   const int m = v->get_party_member_num(), size = game->get_party()->get_party_size();
   if (d > 0 ? m >= size - 1 : m <= 0)
     return;
@@ -6812,6 +6855,8 @@ bool Event::ready(Obj *obj, Actor *actor) {
 /* plan 109 §513 2c-1 stage 3d: the holder is E70D's actor while the inventory view shows it (classic U6) */
 bool Event::u6_e70d_shown_holder(Actor *holder) {
   InventoryView *iv = view_manager->get_inventory_view();
+  if (game_type_u6() && holder && iv && view_manager->get_current_view() == (View *)iv && iv->u6_oob_root() == holder)
+    return true; // [U6 orig] plan 109 §513 W6-1b-2b-1: 0x1E2B5's root E709 with 04B3 past the roster - not a member's either
   return game_type_u6() && holder && iv && view_manager->get_current_view() == (View *)iv && iv->u6_e70d_shown()
       && holder == view_manager->u6_e70d_actor();
 }
@@ -6828,6 +6873,15 @@ void Event::u6_ready_slotless(Actor *h, Obj *o) {
 
 /* [U6 orig] plan 109 §513 W6-1b-4a: roster[04B3] - the member of 04C0's view (with E70D shown: the inventory view's member) */
 Actor *Event::u6_member_04b3() {
+  if (view_manager->u6_oob >= 0) { // [U6 orig] plan 109 §513 W6-1b-2b-1: roster[04B3] past the roster = ds:3533 + N (A)
+    uint8 r;
+    if (!view_manager->u6_ds_byte((uint16)(0x3533 + view_manager->u6_oob), r)) {
+      if (getenv("U6_SCROLL_TRACE"))
+        fprintf(stderr, "U6OOB roster[04B3] %d not modelled (stop)\n", view_manager->u6_oob); // (test only)
+      return NULL;
+    }
+    return game->get_actor_manager()->get_actor(r);
+  }
   View *lv = view_manager->u6_logical_view();
   return lv ? player->get_party()->get_actor(lv->get_party_member_num()) : NULL;
 }
@@ -6839,6 +6893,13 @@ bool Event::u6_ready(Obj *obj) {
   Actor *m = h;
   if (game_type_u6()) { // [U6 orig] W6-1b-4a: always roster[04B3] (a raw 0xA7's stale B6B3 may be another holder's record)
     Actor *member = u6_member_04b3();
+    if (!member && view_manager->u6_oob >= 0)
+      return false; // plan 109 §513 W6-1b-2b-1: roster[04B3] past the roster not modelled - a named stop before any change
+    if (view_manager->u6_oob > 8) { // plan 109 §513 W6-1b-2b-1: E6F9[04B3] past the nine slots - a named stop before any change
+      if (getenv("U6_SCROLL_TRACE"))
+        fprintf(stderr, "U6OOB E6F9[04B3] %d past the slots (named stop)\n", view_manager->u6_oob); // (test only)
+      return false;
+    }
     if (member)
       m = member;
   } else if (u6_e70d_shown_holder(h)) {
@@ -6896,7 +6957,7 @@ bool Event::u6_ready(Obj *obj) {
       // [U6 orig] plan 109 §513 C2a-2: past the slot test 0x1B59D refuses without a word, and Ready goes on - the slot takes
       // its return (the record), E6F6 - 1, then 0x1E272(roster[04B3])
       view_manager->u6_cache_set_slot(u6s, U6ObjListBridge::get()->obj_record(obj));
-      if (game_type_u6() && m && m->is_in_party() && !u6_e70d_shown_holder(h))
+      if (game_type_u6() && m && (view_manager->u6_oob >= 0 || (m->is_in_party() && !u6_e70d_shown_holder(h)))) // (W6-1b-2b-1: 0x1E272(A) past the roster)
         u6_raw_root(m->get_actor_num(), false); // (W6-1b-4a: 0x1E272(roster[04B3]) - E709 too, the panel drawn)
       else {
         view_manager->u6_cache_count_member();
@@ -6958,7 +7019,7 @@ bool Event::u6_ready(Obj *obj) {
     // root left), 0x1DA30, 0x1DF45 over whatever panel shows (07CE kept)
     // (with E70D shown - Pickpocket's loop 0x24235 - nuvie keeps its cache-only end: what that loop redraws after the Ready
     // is W6-1b-4b's)
-    if (game_type_u6() && m && m->is_in_party() && !u6_e70d_shown_holder(h))
+    if (game_type_u6() && m && (view_manager->u6_oob >= 0 || (m->is_in_party() && !u6_e70d_shown_holder(h)))) // (W6-1b-2b-1: 0x1E272(A) past the roster)
       u6_raw_root(m->get_actor_num(), false);
     else {
       view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x1E853 0x1E272(roster[04B3]) - only after a Ready
@@ -6984,6 +7045,13 @@ bool Event::u6_unready(Obj *obj) {
   Actor *m = h;
   if (game_type_u6()) { // [U6 orig] W6-1b-4a: always roster[04B3]
     Actor *member = u6_member_04b3();
+    if (!member && view_manager->u6_oob >= 0)
+      return false; // plan 109 §513 W6-1b-2b-1: roster[04B3] past the roster not modelled - a named stop before any change
+    if (view_manager->u6_oob > 8) { // plan 109 §513 W6-1b-2b-1: E6F9[04B3] past the nine slots - a named stop before any change
+      if (getenv("U6_SCROLL_TRACE"))
+        fprintf(stderr, "U6OOB E6F9[04B3] %d past the slots (named stop)\n", view_manager->u6_oob); // (test only)
+      return false;
+    }
     if (member)
       m = member;
   } else if (u6_e70d_shown_holder(h)) {
@@ -6999,7 +7067,8 @@ bool Event::u6_unready(Obj *obj) {
   // slot (a lit torch's too, after its deletion: the number is compared), class 8 also E6F9[04B3] / E6EE
   if (obj->obj_n != OBJ_U6_AMULET_OF_SUBMISSION)
     view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(obj), U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(obj->obj_n) + obj->frame_n) == 8,
-                                        game_type_u6() && view_manager->u6_logical_view() // (W6-1b-4a: E6F9[04B3], 04C0's view's member)
+                                        game_type_u6() && view_manager->u6_oob >= 0 ? view_manager->u6_oob // (W6-1b-2b-1: 04B3 past the roster, <= 8 here)
+                                        : game_type_u6() && view_manager->u6_logical_view() // (W6-1b-4a: E6F9[04B3], 04C0's view's member)
                                           ? view_manager->u6_logical_view()->get_party_member_num()
                                           : view_manager->get_inventory_view()->get_party_member_num());
   if (obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION)
@@ -7074,7 +7143,7 @@ bool Event::u6_unready(Obj *obj) {
       e->run();
     }
   }
-  if (game_type_u6() && m && m->is_in_party() && !u6_e70d_shown_holder(h)) { // (E70D shown: as Ready, W6-1b-4b)
+  if (game_type_u6() && m && (view_manager->u6_oob >= 0 || (m->is_in_party() && !u6_e70d_shown_holder(h)))) { // (E70D shown: as Ready, W6-1b-4b; W6-1b-2b-1: 0x1E272(A) past the roster)
     u6_raw_root(m->get_actor_num(), false); // [U6 orig] W6-1b-4a: 0x1EA73 0x1E272(roster[04B3]) - also after a refusal (1E988.c 41)
   } else {
   view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x1EA73 0x1E272(roster[04B3]) - also after a refusal (1E988.c 41)
@@ -8933,6 +9002,7 @@ void Event::u6_mdir_inv_tab() {
   int r, x, y;
   if (u6_panel_cursor_values(r, x, y))
     u6_panel_cursor_commit(r, x, y);
+  u6_oob_icon_restore(); // (W6-1b-2b-1: 0x16125(0)'s command icon)
   InventoryView *iv = view_manager->get_inventory_view();
   if (iv) {
     iv->set_show_cursor(false);
@@ -8950,6 +9020,7 @@ void Event::u6_mdir_inv_off() {
   int r, x, y;
   if (u6_panel_cursor_values(r, x, y))
     u6_panel_cursor_commit(r, x, y);
+  u6_oob_icon_restore(); // (W6-1b-2b-1: 0x16125(0)'s command icon)
   InventoryView *iv = view_manager->get_inventory_view();
   if (iv) {
     iv->set_show_cursor(false);

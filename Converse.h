@@ -106,6 +106,7 @@ class Converse
     View *last_view;
     Actor *npc;
     int u6_last_member; // plan 109 §513 2c-2: 04B3 at the talk's start (0x20D16)
+    int u6_last_oob = -1; // plan 109 §513 W6-1b-2b-1: that 04B3 when past the roster (ViewManager::u6_oob)
     uint8 npc_num;
     uint8 script_num; //this could differ from npc_num when talking to guards or wisps etc.
     char *name, *desc;

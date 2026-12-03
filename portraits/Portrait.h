@@ -53,6 +53,8 @@ protected:
  virtual bool init()=0;
  virtual bool load(NuvieIO *objlist)=0;
  virtual unsigned char *get_portrait_data(Actor *actor)=0;
+ // [U6 orig] plan 109 §513 W6-1b-2b-1: 0x394A9 by the actor number (no NULL actor) - see PortraitU6
+ virtual unsigned char *u6_portrait_394a9(int a, uint16 objn, const char *&why) { why = "not U6"; return NULL; }
 
  uint8 get_portrait_width() { return width; }
  uint8 get_portrait_height() { return height; }

@@ -71,6 +71,7 @@ class View: public GUI_Widget
  void set_combat_mode(Actor *actor);
  void u6_combat_button(Actor *actor, int slot); // [U6 orig] 0x159A4-0x15A29 (plan 109 §380)
  uint8 get_combat_mode_index(Actor *actor);
+ int u6_button_shown(int k); // plan 109 §513 W6-1b-2b-1 (test only): the left (0) / right (1) arrow icon shown
 
  virtual void close_view() {}
 

@@ -408,6 +408,7 @@ bool Converse::start(uint8 n)
         // [U6 orig] plan 109 §513 W6-1b-1b-i: 0x20D10 saves 04C0 - the logical view (a finished Look's panel may still show)
         last_view = (gametype == NUVIE_GAME_U6 && !Game::get_game()->is_new_style()) ? views->u6_logical_view() : views->get_current_view();
         u6_last_member = last_view ? (int)last_view->get_party_member_num() : -1; // [U6 orig] plan 109 §513 2c-2: 0x20D16 04B3
+        u6_last_oob = (gametype == NUVIE_GAME_U6) ? views->u6_oob : -1; // (W6-1b-2b-1: the word as it is)
         if(!(conv_i = new_interpreter()))
         {
             DEBUG(0,LEVEL_CRITICAL,"Can't talk: Unimplemented or unknown game type\n");
@@ -504,6 +505,14 @@ void Converse::stop()
                 back = size - 1;
             if(back >= 0)
                 last_view->set_party_member((uint8)back);
+            // [U6 orig] plan 109 §513 W6-1b-2b-1: 0x20AD3 writes the saved word back as it is - past the roster it stays so
+            if(u6_last_oob >= 0)
+            {
+                if(u6_last_oob < size)
+                    last_view->set_party_member((uint8)u6_last_oob);
+                else
+                    views->u6_oob = (sint16)u6_last_oob;
+            }
         }
         else
         {
@@ -627,7 +636,7 @@ void Converse::show_portrait(uint8 n)
         if(u6_prev && pv && u6_prev != pv)
           {
             u6_prev->u6_set_solo_clamp_off(true);
-            u6_prev->set_party_member(pv->get_party_member_num());
+            { ViewManager::U6OobCarry carry(views); u6_prev->set_party_member(pv->get_party_member_num()); } // (plan 109 §513 W6-1b-2b-1: a copy of 04B3 - the out-of-roster word kept)
             u6_prev->u6_set_solo_clamp_off(false);
           }
         views->u6_set_logical(u6_prev);

@@ -118,10 +118,76 @@ bool ActorView::set_party_member(uint8 party_member)
 }
 
 
+/* [U6 orig] plan 109 §513 W6-1b-2b-1: 0x16125(0) with 04C0 0x90 redraws the cell's icon - cell 3 is 0x184 when 04B3 !=
+ * 8E50 - 1 (16125.c 19-24), so past the roster the right arrow appears once the cursor leaves it (until 0x1D4DA's redraw) */
+void ActorView::u6_oob_restore_icon(bool need_shown)
+{
+ if((need_shown && !show_cursor) || cursor_pos.x != 3)
+   return;
+ u6_oob_r184 = true;
+ if(right_button) right_button->Show();
+ update_display = true;
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-2b-1: 0x394A9(A) - the obj_n from ds:3548 + 2A (the record word's low ten bits) */
+unsigned char *ActorView::u6_oob_portrait(Actor *a, const char *&why)
+{
+ ViewManager *vm = Game::get_game()->get_view_manager();
+ uint8 lo = 0, hi = 0;
+ uint16 objn = (vm->u6_ds_byte((uint16)(0x3548 + 2 * a->get_actor_num()), lo) && vm->u6_ds_byte((uint16)(0x3549 + 2 * a->get_actor_num()), hi))
+               ? (uint16)(((hi << 8) | lo) & 0x3FF) : (uint16)a->get_obj_n();
+ why = "no portrait object";
+ return portrait ? portrait->u6_portrait_394a9(a->get_actor_num(), objn, why) : NULL;
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-2b-1: 0x1D4DA(04B3) with 04B3 past the roster (1D4DA.c 11-67): the portrait of A = ds:3533 + N
+ * (0x394A9 by the number), the name at ds:3236 + 0xE N, the stats of A; the arrows 0x183 (04B3 > 0: always) and 0x184
+ * (04B3 < 8E50 - 1: never), 0x180 / 0x182 fixed. false: not past the roster, or a byte not modelled (traced; the member drawn) */
+bool ActorView::u6_display_oob()
+{
+ ViewManager *vm = Game::get_game()->get_view_manager();
+ if(!vm || vm->u6_oob < 0 || Game::get_game()->get_game_type() != NUVIE_GAME_U6 || Game::get_game()->is_new_style())
+   return false;
+ Actor *a; std::string nm, why;
+ if(!vm->u6_oob_panel(vm->u6_oob, a, nm, why))
+   {
+    if(getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6OOB stats %d stop: %s\n", vm->u6_oob, why.c_str()); // (test only)
+    return false;
+   }
+ const char *pwhy = NULL;
+ unsigned char *pd = u6_oob_portrait(a, pwhy);
+ if(!pd && pwhy && !strncmp(pwhy, "portrait index", 14))
+   {
+    if(getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6OOB stats %d stop: %s\n", vm->u6_oob, pwhy); // (test only)
+    return false;
+   }
+ screen->fill(bg_color, area.x, area.y, area.w, area.h);
+ if(pd)
+   {
+    screen->blit(area.x,area.y+8,pd,8,portrait->get_portrait_width(),portrait->get_portrait_height(),portrait->get_portrait_width(), false);
+    free(pd);
+   }
+ if(getenv("U6_SCROLL_TRACE"))
+   fprintf(stderr, "U6OOB stats %d actor %d name %u portrait %s\n", vm->u6_oob, a->get_actor_num(), (unsigned)nm.size(), pd ? "drawn" : pwhy); // (test only)
+ if(left_button) left_button->Show();
+ if(right_button) { if(u6_oob_r184) right_button->Show(); else right_button->Hide(); }
+ ViewManager::U6PanelText before, after;
+ vm->u6_stats_cells(a, nm.c_str(), before, after);
+ vm->u6_draw_cells(before, 0, 11, bg_color);
+ DisplayChildren(); //draw buttons
+ vm->u6_draw_cells(after, 0, 11, bg_color);
+ screen->update(area.x, area.y, area.w, area.h);
+ return true;
+}
+
 void ActorView::Display(bool full_redraw)
 {
 
- if(portrait_data != NULL && (full_redraw || update_display || Game::get_game()->is_original_plus_full_map()))
+ if((full_redraw || update_display || Game::get_game()->is_original_plus_full_map()) && u6_display_oob())
+   update_display = false;
+ else if(portrait_data != NULL && (full_redraw || update_display || Game::get_game()->is_original_plus_full_map()))
   {
    update_display = false;
    if(MD)
@@ -357,7 +423,7 @@ GUI_status ActorView::KeyDown(SDL_Keysym key)
 	{
 		case SOUTH_WEST_KEY: case NORTH_WEST_KEY: case WEST_KEY: case NORTH_EAST_KEY: case SOUTH_EAST_KEY: case EAST_KEY:
 		case NORTH_KEY: case SOUTH_KEY:
-			if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) Game::get_game()->get_event()->u6_panel_cursor_erase();
+			if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) Game::get_game()->get_event()->u6_panel_cursor_erase(); // (with 0x16125(0)'s icon)
 			break;
 		default: break;
 	}

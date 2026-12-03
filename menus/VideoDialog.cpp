@@ -441,7 +441,7 @@ GUI_status VideoDialog::callback(uint16 msg, GUI_CallBack *caller, void *data) {
 			ViewManager *vm = game->get_view_manager();
 			InventoryView *iv = vm->get_inventory_view();
 			if(vm->get_current_view() == iv) // showing a doll so need to reset
-				iv->set_party_member(iv->get_party_member_num());
+				{ ViewManager::U6OobCarry carry(vm); iv->set_party_member(iv->get_party_member_num()); } // (plan 109 §513 W6-1b-2b-1: a copy of 04B3 - the out-of-roster word kept)
 		}
 	// tile_lighting_b
 		if(old_use_tile_lighting != tile_lighting_b->GetSelection()) {

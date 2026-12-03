@@ -72,8 +72,17 @@ bool InventoryView::set_party_member(uint8 party_member)
    return false;
  }
 
+ ViewManager *u6vm = Game::get_game()->get_view_manager();
+ if(u6_oob_view && u6vm && u6vm->u6_oob_carry > 0 && u6vm->u6_oob >= 0)
+   { // plan 109 §513 W6-1b-2b-1: a copy of 04B3 (e.g. the doll style reset) - the out-of-roster panel stays as drawn
+    View::set_party_member(party_member);
+    Actor *root = outside_actor; bool icons = u6_oob_icons; std::string nm = u6_oob_name; Actor *cb = u6_oob_combat;
+    u6_show_oob(root, icons, nm, cb);
+    return true;
+   }
  picking_pocket = false;
  u6_e70d_view = false;
+ u6_oob_view = false;
 
  if(View::set_party_member(party_member)
     && !Game::get_game()->get_event()->using_control_cheat())
@@ -126,6 +135,41 @@ void InventoryView::u6_show_e70d(Actor *a)
  hide_buttons();
  if(actor_button) actor_button->Hide();
  u6_e70d_view = true;
+ u6_oob_view = false;
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-2b-1: 0x1E2B5 with 04B3 = N past the roster (1E2B5.c 16-53): with E70D 0 (before the write) the
+ * name at ds:3236 + 0xE N and the icons 0x183 (04B3 > 0), 0x180, 0x181, 0x187 (04B3 != 0) - 0x184 (04B3 < 8E50 - 1) never;
+ * the root = E709 after the E6F9 + N write (an actor: roster bytes and E70D are actor numbers); 0x1D40C's combat line of A */
+void InventoryView::u6_show_oob(Actor *root, bool icons, const std::string &name, Actor *combat)
+{
+ ++u6_content_version;
+ if(lock_actor || root == NULL)
+   return;
+ picking_pocket = false;
+ is_party_member = false;
+ outside_actor = root;
+ if(doll_widget)
+   doll_widget->set_actor(root);
+ if(inventory_widget)
+   inventory_widget->set_actor(root);
+ Game::get_game()->get_event()->u6_note_inventory_root();
+ hide_buttons();
+ if(icons)
+   {
+    if(left_button) left_button->Show();
+    if(party_button) party_button->Show();
+    if(actor_button) actor_button->Show();
+    if(combat_button) combat_button->Show();
+   }
+ else if(actor_button)
+   actor_button->Hide();
+ u6_e70d_view = false;
+ u6_oob_view = true;
+ u6_oob_icons = icons;
+ u6_oob_name = name;
+ u6_oob_combat = combat;
+ Redraw();
 }
 
 bool InventoryView::set_actor(Actor *actor, bool pickpocket)
@@ -147,6 +191,7 @@ bool InventoryView::set_actor(Actor *actor, bool pickpocket)
    is_party_member = false;
    outside_actor = actor;
    u6_e70d_view = false;
+   u6_oob_view = false;
    if(doll_widget)
      doll_widget->set_actor(actor);
    if(inventory_widget)
@@ -207,7 +252,10 @@ void InventoryView::Display(bool full_redraw)
 
     if(is_party_member)
         display_combat_mode();
-    display_name();
+    if(u6_oob_view)
+        u6_display_oob_text();
+    else
+        display_name();
     display_inventory_weights();
    }
 
@@ -236,6 +284,55 @@ void InventoryView::Display(bool full_redraw)
    }
 
  return;
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-2b-1: 0x16125(0) erasing the cursor on the command row redraws that cell's icon by 04B3
+ * (16125.c: 0x183 / 0x187 if 04B3 != 0, 0x184 if 04B3 != 8E50 - 1, 0x180 / 0x181) - past the roster all five, so the
+ * right arrow 0x1E2B5 left out appears once the cursor has been on it */
+Actor *InventoryView::u6_oob_root()
+{
+ return u6_oob_view && inventory_widget ? inventory_widget->get_actor() : NULL;
+}
+
+void InventoryView::u6_oob_restore_icon(bool need_shown)
+{
+ if(!u6_oob_view || cursor_pos.area != INVAREA_COMMAND || (need_shown && !get_show_cursor()))
+   return;
+ GUI_Button *b[5] = { left_button, party_button, actor_button, right_button, combat_button };
+ if(cursor_pos.x < 5 && b[cursor_pos.x])
+   b[cursor_pos.x]->Show();
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-2b-1: the name "%s\n" at (0, (0x11 - len) >> 1 in 16 bits, 0x174CF's clamp to 17) through 0xB6BE
+ * (1E2B5.c 16-20, E70D 0 only) and 0x1D40C's combat mode of A at (0xB, (8 - L) / 2 + 10) (1D40C.c 18-24) - a mode outside the
+ * table's seven names reads other words in the original: not drawn (traced) */
+void InventoryView::u6_display_oob_text()
+{
+ ViewManager *vm = Game::get_game()->get_view_manager();
+ ViewManager::U6PanelText t;
+ if(u6_oob_icons)
+   {
+    int col = (int)(((0x11 - (unsigned)u6_oob_name.size()) & 0xFFFF) >> 1);
+    if(col > 17) col = 17;
+    t.cursor(0, col);
+    for(size_t k = 0; k < u6_oob_name.size(); k++) t.put((uint8)u6_oob_name[k]);
+    t.put('\n');
+   }
+ if(u6_oob_combat)
+   {
+    static const char *mode_name[7] = { "COMMAND", "FRONT", "REAR", "FLANK", "BERSERK", "RETREAT", "ASSAULT" };
+    uint8 k = get_combat_mode_index(u6_oob_combat);
+    if(k < 7)
+      {
+       t.cursor(0xB, (8 - (int)strlen(mode_name[k])) / 2 + 10);
+       for(const char *p = mode_name[k]; *p; p++) t.put((uint8)*p);
+       t.put(-1);
+      }
+    else if(getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6OOB combat mode index %d of actor %d outside the table (stop)\n", k, u6_oob_combat->get_actor_num()); // (test only)
+   }
+ t.put(-1);
+ vm->u6_draw_cells(t, 0, 11, bg_color);
 }
 
 void InventoryView::display_name()
@@ -339,7 +436,7 @@ void InventoryView::display_inventory_weights()
  Actor *actor;
  if(is_party_member)
 	actor = party->get_actor(cur_party_member);
- else if(picking_pocket || u6_e70d_view) // plan 109 §513 2c-1: E70D's actor's weights
+ else if(picking_pocket || u6_e70d_view || u6_oob_view) // plan 109 §513 2c-1: E70D's actor's weights (W6-1b-2b-1: the root's)
 	actor = outside_actor;
  else
 	actor = Game::get_game()->get_player()->get_actor();
@@ -508,9 +605,10 @@ GUI_status InventoryView::KeyDown(SDL_Keysym key)
             break;
         case TOGGLE_CURSOR_KEY :
         	// [U6 orig] plan 109 §513 2c-1 stage 2: 0x16399's TAB ignores E70D - allowed in its view too (not while picking a pocket)
-        	if (is_party_member || u6_e70d_view) // when in pickpocket mode we don't want to allow tabing to map window.
+        	if (is_party_member || u6_e70d_view || u6_oob_view) // when in pickpocket mode we don't want to allow tabing to map window.
         	{
         		if(u6_have) u6ev->u6_panel_cursor_commit(u6_rec, u6_px, u6_py); // [U6 orig] S14a: 16399:232 TAB (0492 2 -> 1)
+        		u6_oob_restore_icon(); // (W6-1b-2b-1: 0x16125(0)'s command icon)
         		set_show_cursor(false);
         		return GUI_PASS;
         	}
@@ -627,6 +725,7 @@ void InventoryView::u6_cursor_move(sint8 dx, sint8 dy)
     } else
         return; // ignored
     if(have) ev->u6_panel_cursor_commit(rec, px, py); // 0x16125(0)
+    u6_oob_restore_icon();
     if(nr == -1) { cursor_pos.area = INVAREA_TOP; u6_top_col = c; if(c >= 3) cursor_pos.x = c - 3; }
     else if(nr == 3) { cursor_pos.area = INVAREA_COMMAND; cursor_pos.x = nc; }
     else if(nc >= 3) { cursor_pos.area = INVAREA_LIST; cursor_pos.x = nc - 3; cursor_pos.y = nr; }
@@ -850,7 +949,7 @@ void InventoryView::select_objAtCursor()
 		return;
 	}
 
-    if(is_party_member || u6_e70d_view) // [U6 orig] plan 109 §513 2c-1 stage 2: 0x17099's panel keys ignore E70D
+    if(is_party_member || u6_e70d_view || u6_oob_view) // [U6 orig] plan 109 §513 2c-1 stage 2: 0x17099's panel keys ignore E70D (W6-1b-2b-1: and 04B3 past the roster)
     {
     	// special areas
     	if(cursor_pos.area == INVAREA_COMMAND)
@@ -981,6 +1080,12 @@ GUI_status InventoryView::callback(uint16 msg, GUI_CallBack *caller, void *data)
     {
         if(caller == combat_button)
         {
+            if(u6_oob_view) // plan 109 §513 W6-1b-2b-1: 0x159A4 on roster[04B3] past the roster - a named stop (no effect)
+            {
+                if(getenv("U6_SCROLL_TRACE"))
+                    fprintf(stderr, "U6OOB combat icon %d: named stop\n", (int)Game::get_game()->get_view_manager()->u6_oob); // (test only)
+                return GUI_YUM;
+            }
             if(cur_party_member != 0) // You can't change combat modes for the avatar.
             {
                 Actor *actor = party->get_actor(cur_party_member);

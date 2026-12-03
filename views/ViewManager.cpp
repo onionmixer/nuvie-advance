@@ -204,7 +204,7 @@ bool ViewManager::set_current_view(View *view)
     gui->removeWidget((GUI_Widget *)current_view);//remove current widget from gui
 
     cur_party_member = member_src->get_party_member_num();
-    view->set_party_member(cur_party_member);
+    { U6OobCarry carry(this); view->set_party_member(cur_party_member); } // (plan 109 §513 W6-1b-2b-1: a copy of 04B3 - the out-of-roster word kept)
    }
 
  if(actor_view && game_type == NUVIE_GAME_U6)
@@ -310,7 +310,7 @@ void ViewManager::set_portrait_mode(Actor *actor, const char *name)
    if(game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style() && u6_prev && u6_prev != (View *)portrait_view)
      {
       portrait_view->u6_set_solo_clamp_off(true);
-      portrait_view->set_party_member(u6_prev->get_party_member_num());
+      { U6OobCarry carry(this); portrait_view->set_party_member(u6_prev->get_party_member_num()); } // (plan 109 §513 W6-1b-2b-1: a copy of 04B3 - the out-of-roster word kept)
       portrait_view->u6_set_solo_clamp_off(false);
      }
   }
@@ -944,6 +944,8 @@ void ViewManager::u6_cache_fill(Actor *a, Obj *c, bool clear)
 
 void ViewManager::u6_cache_set_flag_member()
 {
+ if(game_type == NUVIE_GAME_U6 && u6_oob >= 0 && u6_oob <= 8)
+   { u6_e6f9[u6_oob] = 1; return; } // plan 109 §513 W6-1b-2b-1: E6F9[04B3] with 04B3 past the roster (Ready stops above 8)
  if(inventory_view)
    {
     uint8 k = inventory_view->get_party_member_num();
@@ -973,6 +975,23 @@ bool ViewManager::u6_two_hand_flag() const
 {
  if(u6_e70d != 0)
    return u6_e70b != 0;
+ if(u6_oob >= 0 && game_type == NUVIE_GAME_U6)
+   {
+    // [U6 orig] plan 109 §513 W6-1b-2b-1: E6F9[04B3] (16125.c 85, 1DB44 case 5) is the byte ds:E6F9 + N - the slots 0..8, then
+    // (0x1E2B5 zeroed it) 9..15, the E709 / E70B / E70D words; past them the cell cache (not modelled: traced, 0)
+    const int n = u6_oob;
+    if(n <= 8) return u6_e6f9[n] != 0;
+    if(n < 0x10) return false;
+    const int e709 = Game::get_game()->get_event()->u6_inv_root;
+    if(n == 0x10) return (e709 & 0xFF) != 0;
+    if(n == 0x11) return ((e709 >> 8) & 0xFF) != 0;
+    if(n == 0x12) return u6_e70b != 0;
+    if(n == 0x13) return false;
+    if(n == 0x14 || n == 0x15) return false; // (E70D 0 here)
+    if(getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6OOB flag byte ds:%04X not modelled (0 taken)\n", (unsigned)((0xE6F9 + n) & 0xFFFF)); // (test only)
+    return false;
+   }
  uint8 k = inventory_view ? inventory_view->get_party_member_num() : 8;
  return u6_e6f9[k < 8 ? k : 8] != 0;
 }
@@ -1060,6 +1079,79 @@ bool ViewManager::u6_look_fill(Actor *actor)
  return wrote;
 }
 
+/* [U6 orig] plan 109 §513 W6-1b-2b-1: 04B3 back inside the roster (or the state dropped) */
+void ViewManager::u6_oob_clear(const char *why)
+{
+ if(u6_oob < 0)
+   return;
+ if(getenv("U6_SCROLL_TRACE"))
+   fprintf(stderr, "U6OOB clear %d (%s)\n", u6_oob, why); // (test only)
+ u6_oob = -1;
+}
+
+bool ViewManager::u6_oob_step(View *v)
+{
+ if(u6_oob <= 0 || !v)
+   return false;
+ const int n = u6_oob - 1;
+ u6_set_033a();
+ if(n < (int)party->get_party_size())
+   return v->set_party_member((uint8)n); // (not carried: the out-of-roster word ends)
+ u6_oob = (sint16)n;
+ v->Redraw();
+ return true;
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-2b analysis 2 (capstone scans, objlist_layout.csv): the names ds:3236 (14 x 16), DEX ds:3316 and
+ * INT ds:3433 (one byte per actor; DEX 0 made 1 at the load, 0x2AE9A - nuvie's dex too), the roster ds:3533 (16), roster[0x10]
+ * ds:3543 (0x2D13D's attack-spell caster, never cleared - Player::u6_cast_caster), the worktype far pointer ds:3544 (offset
+ * 0x0008, segment 0x54A9 in the reference environment; overwritten by an F4e save: unknown), the record words ds:3548
+ * (0xC00 records, the bridge's model). Everything else (ds:3416..3432, the other variables) is not modelled: false */
+bool ViewManager::u6_ds_byte(uint16 off, uint8 &v) const
+{
+ ActorManager *am = Game::get_game()->get_actor_manager();
+ if(off >= 0x3236 && off < 0x3316) { v = (uint8)party->u6_raw_names()[off - 0x3236]; return true; }
+ if(off >= 0x3316 && off < 0x3416) { Actor *a = am ? am->get_actor((uint8)(off - 0x3316)) : NULL; if(!a) return false; v = a->get_dexterity(); return true; }
+ if(off >= 0x3433 && off < 0x3533) { Actor *a = am ? am->get_actor((uint8)(off - 0x3433)) : NULL; if(!a) return false; v = a->get_intelligence(); return true; }
+ if(off >= 0x3533 && off < 0x3543) { v = party->u6_raw_roster()[off - 0x3533]; return true; }
+ if(off == 0x3543) { v = (uint8)Game::get_game()->get_player()->u6_cast_caster; return true; }
+ U6ObjListBridge *b = U6ObjListBridge::get();
+ if(off >= 0x3544 && off < 0x3548)
+   {
+    if(b && b->f4e_pointer_overwritten) return false;
+    static const uint8 ptr[4] = { 0x08, 0x00, 0xA9, 0x54 };
+    v = ptr[off - 0x3544];
+    return true;
+   }
+ if(off >= 0x3548 && off < 0x4D48)
+   {
+    if(!b || !b->active()) return false;
+    int w = b->record_word((off - 0x3548) >> 1);
+    v = (uint8)(((off - 0x3548) & 1) ? (w >> 8) : w);
+    return true;
+   }
+ return false;
+}
+
+bool ViewManager::u6_oob_panel(int n, Actor *&a, std::string &name, std::string &why) const
+{
+ a = NULL; name.clear(); why.clear();
+ uint8 r;
+ if(!u6_ds_byte((uint16)(0x3533 + n), r)) { why = "roster byte ds:3533 + N not modelled"; return false; }
+ a = Game::get_game()->get_actor_manager()->get_actor(r);
+ if(!a) { why = "no actor"; return false; }
+ uint16 off = (uint16)(0x3236 + 0xE * n);
+ for(int k = 0; k < 0x10000; k++, off++)
+   {
+    uint8 c;
+    if(!u6_ds_byte(off, c)) { char b[64]; snprintf(b, sizeof(b), "name byte ds:%04X not modelled", off); why = b; return false; }
+    if(c == 0) return true;
+    name += (char)c;
+   }
+ why = "name without NUL";
+ return false;
+}
+
 void ViewManager::u6_cache_fill_shown()
 {
  if(inventory_view && inventory_view->get_inventory_widget())
@@ -1106,6 +1198,16 @@ void ViewManager::u6_panel_refresh()
 {
  if(!u6_033a)
    return;
+ if(u6_oob >= 0 && game_type == NUVIE_GAME_U6) // [U6 orig] plan 109 §513 W6-1b-2b-1: 0x13A67 (033A) 04B3 = 2CC3 >= 0 (13A67.c 9-12)
+   {
+    sint8 solo = Game::get_game()->get_player()->u6_solo_member();
+    if(solo >= 0 && solo < (sint8)party->get_party_size())
+      {
+       u6_oob_clear("solo at the refresh");
+       View *lv = u6_logical ? u6_logical : current_view;
+       if(lv) lv->set_party_member((uint8)solo);
+      }
+   }
  if(u6_logical) // [U6 orig] plan 109 §513 W6-1b-1b-i: 0x13A67 draws 04C0's panel over the one 0x2F969 left
    set_current_view(u6_logical);
  u6_033a = 0;
@@ -1118,6 +1220,8 @@ void ViewManager::u6_panel_refresh()
    u6_ptext_seed_party();  // (0x13A67 -> 0x1D25C) // [U6 orig] plan 109 §513 C3-1b: 0x13A67's panel draws 0x1E2B5 / 0x1D4DA / 0x1D25C / 0x2F969 end with 0xB6D0
  if(actor_view && current_view == (View *)actor_view)
    actor_view->u6_set_overdraw(false); // [U6 orig] plan 109 §513 C3-2: 0x13A67 -> 0x1D4DA redraws the stats panel
+ if(actor_view && current_view == (View *)actor_view)
+   actor_view->u6_oob_r184 = false; // (W6-1b-2b-1: 0x1D4DA draws no 0x184 past the roster)
  if(current_view != NULL && current_view == (View *)inventory_view && inventory_view->get_inventory_widget())
    {
     u6_show_1e2b5_root(); // plan 109 §513 2c-1: E70D's actor when set
@@ -1188,6 +1292,58 @@ void ViewManager::u6_show_1e2b5_root()
  if(!inventory_view)
    return;
  u6_window = 0xB6D0; // [U6 orig] plan 109 §513 C3-1b: 0x1E2B5 0x1E44A
+ if(game_type == NUVIE_GAME_U6 && u6_oob >= 0 && !Game::get_game()->is_new_style() && party && inventory_view->get_inventory_widget()
+    && !inventory_view->is_picking_pocket() && !inventory_view->selftest_locked() && !Game::get_game()->get_event()->using_control_cheat())
+   {
+    // [U6 orig] plan 109 §513 W6-1b-2b-1: 0x1E2B5 with 04B3 = N past the roster (1E2B5.c 16-53): E70D 0 -> the name at
+    // ds:3236 + 0xE N and E709 = ds:3533 + N, else E709 = E70D; then the byte ds:E6F9 + N = 0; then 0x1E272(E709) (the root
+    // after that write) and 0x1D40C (the combat line of ds:3533 + N, read again)
+    const int n = u6_oob;
+    const int e70d0 = u6_e70d;
+    Actor *a = NULL; std::string nm, why;
+    int e709 = e70d0;
+    bool ok = true;
+    if(e70d0 == 0)
+      {
+       ok = u6_oob_panel(n, a, nm, why);
+       if(ok) e709 = a->get_actor_num();
+      }
+    if(!ok)
+      {
+       // a named stop (plan v2 (3)): no effect - no E6F9 write, the panel left as it is
+       if(getenv("U6_SCROLL_TRACE"))
+         fprintf(stderr, "U6OOB inventory %d stop: %s\n", n, why.c_str()); // (test only)
+       return;
+      }
+    else
+      {
+       const char *w = "none";
+       if(n <= 8) { u6_e6f9[n] = 0; w = "E6F9 slot"; }
+       else if(n < 0x10) w = "E6F9 past the slots (no reader)";
+       else if(n == 0x10) { e709 &= 0xFF00; w = "E709 low"; }
+       else if(n == 0x11) { e709 &= 0x00FF; w = "E709 high"; }
+       else if(n == 0x12) { u6_e70b = 0; w = "E70B low"; }
+       else if(n == 0x13) w = "E70B high (0)";
+       else if(n == 0x14) { u6_e70d &= 0xFF00; w = "E70D low"; }
+       else if(n == 0x15) { u6_e70d &= 0x00FF; w = "E70D high"; }
+       else if(n <= 0x2D) w = "E70F cells (0x1E272 clears them)";
+       else w = NULL;
+       uint8 r;
+       Actor *combat = u6_ds_byte((uint16)(0x3533 + n), r) ? Game::get_game()->get_actor_manager()->get_actor(r) : NULL;
+       Actor *root = Game::get_game()->get_actor_manager()->get_actor((uint8)e709); // (actor numbers: e709 < 0x100)
+       if(getenv("U6_SCROLL_TRACE"))
+         {
+          if(w) fprintf(stderr, "U6OOB inventory %d e70d %d write %s root %d combat %d\n", n, e70d0, w, e709, combat ? combat->get_actor_num() : -1); // (test only)
+          else fprintf(stderr, "U6OOB inventory %d e70d %d write ds:%04X not modelled (stop) root %d combat %d\n", n, e70d0,
+                       (unsigned)((0xE6F9 + n) & 0xFFFF), e709, combat ? combat->get_actor_num() : -1); // (test only)
+         }
+       u6_ptext.clear_cells();
+       inventory_view->u6_show_oob(root, e70d0 == 0, nm, combat);
+       Game::get_game()->get_event()->u6_inv_root = e709;
+       u6_cache_count_shown();
+       return;
+      }
+   }
  // [U6 orig] plan 109 §513 C2a-3c: IDA 0x1E431-0x1E435 - E6F9[04B3] = 0 before 0x1E272 (E70D or not)
  if(game_type == NUVIE_GAME_U6)
    { uint8 k = inventory_view->get_party_member_num(); u6_e6f9[k < 8 ? k : 8] = 0; }
@@ -1197,7 +1353,7 @@ void ViewManager::u6_show_1e2b5_root()
  if(e)
    inventory_view->u6_show_e70d(e);
  else if(inventory_view->u6_e70d_shown())
-   inventory_view->set_party_member(inventory_view->get_party_member_num());
+   { U6OobCarry carry(this); inventory_view->set_party_member(inventory_view->get_party_member_num()); } // (plan 109 §513 W6-1b-2b-1: a copy of 04B3 - the out-of-roster word kept)
  else if(game_type == NUVIE_GAME_U6 && party && inventory_view->get_inventory_widget() && !inventory_view->is_picking_pocket()
          && !inventory_view->selftest_locked() && inventory_view->u6_showing_member()
          && !Game::get_game()->get_event()->using_control_cheat()) // (nuvie's own outside-actor displays kept)
@@ -1234,7 +1390,7 @@ void ViewManager::u6_talk_inventory(Actor *npc, int arg)
  if(keep && keep != (View *)inventory_view)
    {
     keep->u6_set_solo_clamp_off(true);
-    keep->set_party_member(inventory_view->get_party_member_num()); // (04B3: the slot, or kept for E70D)
+    { U6OobCarry carry(this); keep->set_party_member(inventory_view->get_party_member_num()); } // (04B3: the slot, or kept for E70D; W6-1b-2b-1 carry)
     keep->u6_set_solo_clamp_off(false);
     u6_set_logical(keep);
    }
@@ -1499,7 +1655,11 @@ void ViewManager::u6_stats_cells(Actor *a, const char *name, U6PanelText &before
  U6PanelText &t = before;
  char b[32];
  std::string nm = name ? name : "";
- t.cursor(0, (int)((0x11 - (unsigned)nm.size()) >> 1)); for(size_t k = 0; k < nm.size(); k++) t.put((uint8)nm[k]); t.put('\n');
+ // [U6 orig] plan 109 §513 W6-1b-2b-1: `0x11U - len >> 1` in 16 bits, then 0x174CF clamps the column to B6BE's width byte 17
+ // (1D4DA.c 19; 174CF.c 7-18; 0x26 - 0x16 + 1) - a name past the roster can be longer than 17
+ int ncol = (int)(((0x11 - (unsigned)nm.size()) & 0xFFFF) >> 1);
+ if(ncol > 17) ncol = 17;
+ t.cursor(0, ncol); for(size_t k = 0; k < nm.size(); k++) t.put((uint8)nm[k]); t.put('\n');
  Script *sc = Game::get_game()->get_script();
  snprintf(b, sizeof(b), "STR:%d\n", sc ? sc->call_actor_str_adj(a) : a->get_strength()); t.cursor(2, 10); for(char *p = b; *p; p++) t.put((uint8)*p);
  snprintf(b, sizeof(b), "DEX:%d\n", sc ? sc->call_actor_dex_adj(a) : a->get_dexterity()); t.cursor(3, 10); for(char *p = b; *p; p++) t.put((uint8)*p);
@@ -1528,6 +1688,8 @@ void ViewManager::u6_ptext_seed_stats()
  // same pair (ActorView.cpp "%d/%d"); the panel repainted whole
  u6_ptext.clear_cells();
  Actor *a = actor_view ? party->get_actor(actor_view->get_party_member_num()) : NULL;
+ if(u6_oob >= 0) // plan 109 §513 W6-1b-2b-1: 04B3 past the roster - A = ds:3533 + N (the panel drew it; else the member)
+   { Actor *o; std::string nm, why; if(u6_oob_panel(u6_oob, o, nm, why)) a = o; }
  char s[24] = "";
  if(a) snprintf(s, sizeof(s), "%d/%d", a->get_level(), a->get_exp());
  u6_ptext_replay(0xB, 10, s);

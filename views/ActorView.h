@@ -47,6 +47,7 @@ class ActorView : public View {
  Tile *cursor_tile;
  bool show_cursor;
 
+ bool u6_display_oob(); // plan 109 §513 W6-1b-2b-1
  public:
  ActorView(Configuration *cfg);
  ~ActorView();
@@ -75,6 +76,11 @@ class ActorView : public View {
  GUI_status MouseWheel(sint32 x, sint32 y);
  void update_cursor();
  void select_button();
+ public:
+ unsigned char *u6_oob_portrait(Actor *a, const char *&why); // plan 109 §513 W6-1b-2b-1
+ bool u6_oob_r184 = false; // (0x16125(0) drew 0x184 over cell 3 - until 0x1D4DA's next redraw)
+ GUI_status selftest_key(SDL_Keysym k) { return KeyDown(k); } // (test only)
+ void u6_oob_restore_icon(bool need_shown = true);
 };
 
 #endif /* __ActorView_h__ */

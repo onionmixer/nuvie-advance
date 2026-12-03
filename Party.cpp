@@ -242,6 +242,15 @@ bool Party::add_actor(Actor *actor)
         else { memcpy(d, nm, 13); }
     }
     reform_party();
+    // [U6 orig] plan 109 §513 W6-1b-2b-1: 04B3 past the roster stays the same word - a join that reaches it makes it a member
+    ViewManager *vm = game->get_view_manager();
+    if(vm && game->get_game_type() == NUVIE_GAME_U6 && vm->u6_oob >= 0 && vm->u6_oob < num_in_party)
+      {
+       const int n = vm->u6_oob;
+       View *lv = vm->u6_logical_view() ? vm->u6_logical_view() : vm->get_current_view();
+       vm->u6_oob_clear("a join reached it");
+       if(lv) { lv->u6_set_solo_clamp_off(true); lv->set_party_member((uint8)n); lv->u6_set_solo_clamp_off(false); }
+      }
     return true;
    }
 
@@ -327,6 +336,7 @@ bool Party::remove_actor(Actor *actor, bool keep_party_flag)
       //If the last actor dies and was being displayed in a view then we need to set the
       //view to the new last party member.
       View *cur_view = Game::get_game()->get_view_manager()->get_current_view();
+      ViewManager::U6OobCarry carry(Game::get_game()->get_view_manager()); // (plan 109 §513 W6-1b-2b-1: nuvie's own refit, 04B3 past the roster kept)
       if(cur_view && cur_view->get_party_member_num() >= num_in_party)
         cur_view->set_party_member(num_in_party - 1);
       else if(cur_view)

@@ -537,19 +537,20 @@ friend class Magic; // FIXME
  bool u6_cmd_focus2 = false;
  bool u6_rest_focus2 = false; // S14b-3: 0x3A1DD's 0492 at the Rest start was 2
  // S14b-2: a prompt inside the command - 0492 != 0 -> 0x16125(0), 0492 = new (only 2 keeps the inventory focus)
- void u6_focus2_erase(int new_0492) { int r, x, y; if(u6_cmd_focus2 && u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); u6_cmd_focus2 = new_0492 == 2; }
+ void u6_focus2_erase(int new_0492) { int r, x, y; if(u6_cmd_focus2 && u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); if(u6_cmd_focus2) u6_oob_icon_restore(false); u6_cmd_focus2 = new_0492 == 2; }
  // S14b-2: 0x30A4E's quantity read - 0x16125(0) with B6B3 and 0492 saved and put back after the read (B6AF / B6B1 /
  // B6DF keep the erase's values)
  void u6_quantity_erase() { int saved = u6_pick_rec; bool f = u6_cmd_focus2; u6_focus2_erase(0); u6_pick_rec = saved; u6_cmd_focus2 = f; }
- void u6_cmd_complete() { int r, x, y; if(u6_cmd_focus2 && u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); u6_cmd_focus2 = false; }
+ void u6_cmd_complete() { int r, x, y; if(u6_cmd_focus2 && u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); if(u6_cmd_focus2) u6_oob_icon_restore(false); u6_cmd_focus2 = false; }
  void u6_panel_cursor_commit(int rec, int px, int py);
  void u6_command_checkpoint(); // plan 109 §513 2b-1: 0x13C64's top (0x13A67 on ds:033A) before the next command is read   // 0x16125(0) (plan 109 §513: a doll slot left drawn as a grid cell)
  int u6_lv_area = -1, u6_lv_loc = -1, u6_lv_rec = -1, u6_lv_px = -1, u6_lv_py = -1; Obj *u6_lv_obj = NULL; bool u6_lv_ok = false;
- void u6_panel_cursor_erase() { int r, x, y; if(u6_panel_cursor_values(r, x, y)) u6_panel_cursor_commit(r, x, y); }
+ void u6_panel_cursor_erase() { int r, x, y; if(u6_panel_cursor_values(r, x, y)) u6_panel_cursor_commit(r, x, y); u6_oob_icon_restore(); }
+ void u6_oob_icon_restore(bool need_shown = true); // plan 109 §513 W6-1b-2b-1: 0x16125(0)'s command icon with 04B3 past the roster (false: 0492 2 kept by a command, nuvie's cursor hidden)
  // S14b-4: 0x16125(0) from outside a prompt (the solo key 0x1408B, party mode 0x13B62): the idle focus, else a command's
  void u6_focus_clear(); // S14d: 0x14090
- void u6_erase_any() { int r, x, y; if(mode == EQUIP_MODE && input.select_from_inventory && u6_panel_cursor_values(r, x, y)) u6_panel_cursor_commit(r, x, y);
-   else if(u6_cmd_focus2 && u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); }
+ void u6_erase_any() { int r, x, y; if(mode == EQUIP_MODE && input.select_from_inventory && u6_panel_cursor_values(r, x, y)) { u6_panel_cursor_commit(r, x, y); u6_oob_icon_restore(); }
+   else if(u6_cmd_focus2) { if(u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); u6_oob_icon_restore(false); } }
  bool u6_key_cmd = false; // S14a: a command key (A / C / D / G / M / U / T / L / R), not an icon or the mouse
  void u6_prompt_free_cursor(); // §220f/p
  bool u6_first_prompt(); // §220c: the first-level object prompt of Look, Talk or Drop (0x1421B -> 0x17099)

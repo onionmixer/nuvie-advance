@@ -84,6 +84,7 @@ bool PortraitU6::load(NuvieIO *objlist)
  objlist->seek(0x1c72);
 
  avatar_portrait_num = objlist->read1(); //read in the avatar portrait number from objlist.
+ u6_avatar_raw = avatar_portrait_num; // (ds:2CCB: 0x1C72 = 0x1BF1 + 0x81 -> ds:2C4A + 0x81)
  if(avatar_portrait_num > 0)
    avatar_portrait_num--;
 
@@ -125,6 +126,44 @@ uint8 PortraitU6::get_portrait_num(Actor *actor)
   }
 
   return num;
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-2b-1: 0x394A9(x, y, a) (394A9.c 17-62) by the number - a > 0xDF with the word's type 0x175 /
+ * 0x17E / 0x16B -> 0xC0 / 0xC1 / 0xC2; a == 1 -> portrait.z[ds:2CCB - 1] (2CCB 0: nothing drawn); else i = a ? a - 1 : 0 ->
+ * portrait.a[i] (i < 0x62) or portrait.b[i - 0x62]. An index past the library (a 98, b 96, z 12 items) reads its offset
+ * table's tail in the original (undefined): NULL with why. objn: ds:3548[a] & 0x3FF */
+unsigned char *PortraitU6::u6_portrait_394a9(int a, uint16 objn, const char *&why)
+{
+ why = NULL;
+ if(a > 0xDF)
+   {
+    if(objn == 0x175) a = 0xC0;
+    else if(objn == 0x17E) a = 0xC1;
+    else if(objn == 0x16B) a = 0xC2;
+   }
+ U6Lib_n *lib;
+ int i;
+ if(a == 1)
+   {
+    if(u6_avatar_raw == 0) { why = "no portrait (ds:2CCB 0)"; return NULL; }
+    lib = &portrait_z; i = u6_avatar_raw - 1;
+   }
+ else
+   {
+    i = a != 0 ? a - 1 : 0;
+    if(i < 0x62) lib = &portrait_a;
+    else { lib = &portrait_b; i -= 0x62; }
+   }
+ if(i < 0 || (uint32)i >= lib->get_num_items()) { why = "portrait index past its library (0x394A9 reads the offset table's tail)"; return NULL; }
+ unsigned char *lzw_data = lib->get_item(i);
+ if(!lzw_data) { why = "portrait item unreadable"; return NULL; }
+ U6Lzw lzw;
+ uint32 new_length;
+ unsigned char *p = lzw.decompress_buffer(lzw_data, lib->get_item_size(i), new_length);
+ free(lzw_data);
+ if(p) Game::get_game()->get_dither()->dither_bitmap(p,PORTRAIT_WIDTH,PORTRAIT_HEIGHT,true);
+ else why = "portrait item unreadable";
+ return p;
 }
 
 unsigned char *PortraitU6::get_portrait_data(Actor *actor)

@@ -5395,6 +5395,34 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"latch-pending")) { lua_pushboolean(L,g->get_event()->u6_latch_pending); lua_pushboolean(L,g->user_paused()); return 2; } // plan 109 §513 W6-1b-6b-2b-2 (test only, read-only): ds:0578 left set, the user paused
     else if(!strcmp(op,"cursor-px-set")) { Event *e=g->get_event(); e->u6_cursor_px=(sint16)luaL_checkinteger(L,2); e->u6_cursor_py=(sint16)luaL_checkinteger(L,3); return 0; } // plan 109 §513 W6-1b-6a-2b (test only): B6A3 / B6A5
     else if(!strcmp(op,"look-list-0492")) { Event *e=g->get_event(); lua_pushinteger(L,e->u6_look_list_0492); lua_pushboolean(L,e->is_looking_at_spellbook()); lua_pushboolean(L,e->u6_cmd_focus2); return 3; } // plan 109 §513 W6-1b-6b-3b (test only, read-only)
+    else if(!strcmp(op,"oob-state")) { // plan 109 §513 W6-1b-2b-1 (test only, read-only): 04B3 past the roster, its panel bytes
+        ViewManager *vm=g->get_view_manager(); InventoryView *iv=vm->get_inventory_view();
+        Actor *a=NULL; std::string nm, why; bool ok = vm->u6_oob >= 0 && vm->u6_oob_panel(vm->u6_oob, a, nm, why);
+        std::string hex; char b[8]; if(ok) for(size_t k=0;k<nm.size();k++){ snprintf(b,sizeof(b),"%02X",(uint8)nm[k]); hex+=b; }
+        char out[2048]; snprintf(out,sizeof(out),"n %d a %d name %s why %s ioob %d icons %d root %d e70d %d e70b %d e6f9 %d,%d,%d,%d,%d,%d,%d,%d,%d member %d flag %d lb %d rb %d cur %d cm %d",
+          (int)vm->u6_oob, a ? (int)a->get_actor_num() : -1, hex.empty() ? "-" : hex.c_str(), ok ? "-" : (why.empty() ? "none" : why.c_str()),
+          iv->u6_oob_shown() ? 1 : 0, iv->u6_oob_icons_shown() ? 1 : 0, g->get_event()->u6_inv_root, vm->selftest_e70d(), vm->selftest_e70b(),
+          vm->selftest_e6f9(0),vm->selftest_e6f9(1),vm->selftest_e6f9(2),vm->selftest_e6f9(3),vm->selftest_e6f9(4),vm->selftest_e6f9(5),vm->selftest_e6f9(6),vm->selftest_e6f9(7),vm->selftest_e6f9(8),
+          (int)(vm->get_current_view() ? vm->get_current_view()->get_party_member_num() : -1), vm->u6_two_hand_flag() ? 1 : 0,
+          vm->get_current_view() ? vm->get_current_view()->u6_button_shown(0) : -1, vm->get_current_view() ? vm->get_current_view()->u6_button_shown(1) : -1,
+          iv->selftest_show_cursor() ? 1 : 0, a ? (int)a->get_combat_mode() : -1);
+        lua_pushstring(L,out); return 1; }
+    else if(!strcmp(op,"actor-key")) { // plan 109 §513 W6-1b-2b-1 (test only): the stats panel's cursor shown (0492 2 with 04C0 0x90) and a direction key
+        ActorView *av=g->get_view_manager()->get_actor_view(); av->set_show_cursor(true);
+        SDL_Keysym ks; memset(&ks,0,sizeof(ks)); ks.sym = luaL_checkinteger(L,2) < 0 ? SDLK_LEFT : SDLK_RIGHT; ks.scancode = luaL_checkinteger(L,2) < 0 ? SDL_SCANCODE_LEFT : SDL_SCANCODE_RIGHT;
+        lua_pushinteger(L,(int)av->selftest_key(ks)); return 1; }
+    else if(!strcmp(op,"event-unready")) { Obj *o=nscript_get_obj_from_args(L,2); lua_pushboolean(L,o && g->get_event()->unready(o)); return 1; } // plan 109 §513 W6-1b-2b-1 (test only)
+    else if(!strcmp(op,"event-ready")) { Obj *o=nscript_get_obj_from_args(L,2); lua_pushboolean(L,o && g->get_event()->ready(o)); return 1; } // plan 109 §513 W6-1b-2b-1 (test only): Event::ready as the panel's pick calls it, nothing around it
+    else if(!strcmp(op,"e6f9-set")) { g->get_view_manager()->selftest_set_e6f9((int)luaL_checkinteger(L,2),(uint8)luaL_checkinteger(L,3)); return 0; } // plan 109 §513 W6-1b-2b-1 (test only)
+    else if(!strcmp(op,"view-arrow")) { View *cv=g->get_view_manager()->get_current_view(); // plan 109 §513 W6-1b-2b-1 (test only): the panel's arrow icon (View::callback)
+        bool r = cv ? (luaL_checkinteger(L,2) < 0 ? cv->prev_party_member() : cv->next_party_member()) : false; lua_pushboolean(L,r); return 1; }
+    else if(!strcmp(op,"oob-stats-row0")) { // plan 109 §513 W6-1b-2b-1 (test only, read-only): row 0 of 0x1D4DA's cells for A and the name past the roster
+        ViewManager *vm=g->get_view_manager(); Actor *a=NULL; std::string nm, why; std::string out="-";
+        if(vm->u6_oob >= 0 && vm->u6_oob_panel(vm->u6_oob, a, nm, why)) { ViewManager::U6PanelText be, af; vm->u6_stats_cells(a, nm.c_str(), be, af); out="";
+          char t[8]; for(int c=0;c<18;c++){ snprintf(t,sizeof(t),"%02x",be.ch[0][c]); out+=t; } }
+        lua_pushstring(L,out.c_str()); return 1; }
+    else if(!strcmp(op,"cast-caster-set")) { g->get_player()->u6_cast_caster=(int)luaL_checkinteger(L,2); return 0; } // plan 109 §513 W6-1b-2b-1 (test only): ds:3543 as a past 0x2D13D left it
+    else if(!strcmp(op,"e70d-e70b-set")) { g->get_view_manager()->selftest_set_e70d_e70b((int)luaL_checkinteger(L,2),(int)luaL_checkinteger(L,3)); return 0; } // plan 109 §513 W6-1b-2b-1 (test only)
     else if(!strcmp(op,"page-break-kind")) { MsgScroll *m=g->get_scroll(); lua_pushboolean(L,m->get_page_break()); lua_pushboolean(L,m->u6_break_is_explicit()); return 2; } // plan 109 §513 W6-1b-6b-4a (test only, read-only): a page break, a '*' one
     else if(!strcmp(op,"converse-running")) { lua_pushboolean(L,g->get_converse()->running()); return 1; } // plan 109 §513 W6-1b-6a-2a (test only, read-only)
     else if(!strcmp(op,"converse-stop")) { g->get_converse()->stop(); lua_pushboolean(L,g->get_converse()->running()); return 1; } // plan 109 §513 (test only): Converse::stop, the end "bye" reaches
@@ -7039,6 +7067,7 @@ static int nscript_u6_selftest_ready(lua_State *L)
 	bool shown = holder && g->get_game_type() == NUVIE_GAME_U6 && !g->is_new_style() && g->get_party()->contains_actor(holder)
 	             && !iv->selftest_locked();
 	uint8 old = iv->get_party_member_num();
+	const sint16 old_oob = g->get_view_manager()->u6_oob; // (plan 109 §513 W6-1b-2b-1: the test helper puts 04B3 back as it was)
 	View *old_view = g->get_view_manager()->get_current_view();
 	uint8 old_view_member = old_view ? old_view->get_party_member_num() : 0;
 	if(shown)
@@ -7055,6 +7084,7 @@ static int nscript_u6_selftest_ready(lua_State *L)
 			g->get_view_manager()->set_current_view(old_view); // (Move's acting member follows the shown view: 3b-3)
 			old_view->set_party_member(old_view_member);       // (set_current_view copies the inventory's member)
 		}
+		if(old_oob >= 0) g->get_view_manager()->u6_oob = old_oob;
 	}
 	lua_pushboolean(L, r);
 	return 1;
