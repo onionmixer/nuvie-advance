@@ -181,7 +181,8 @@ friend class Magic; // FIXME
  bool u6_drop_active;     // the original Drop runs for drop_obj
  bool u6_drop_latch_next = false, u6_drop_latched = false, u6_latch_focused = false;
  void u6_drop_location_raw(); // [U6 orig] §220h / W6-1b-6b-2a: a non-pick code at Drop's Location (30B6A.c 50: B6AF / B6B1 as they are)
- void u6_release_inv_focus(); // [U6 orig] plan 109 §513 W6-1b-6b-2a: the inventory widget's GUI focus released after a read's end
+ void u6_release_inv_focus();
+ bool u6_raw_a9_key_reader(); // W6-1b-6b-2b-4: 0xA9 in the instrument / fountain / a 0x17099 key wait // [U6 orig] plan 109 §513 W6-1b-6b-2a: the inventory widget's GUI focus released after a read's end
  bool u6_attack_latched = false; // [U6 orig] plan 109 §513 W6-1b-6a-2d-1: an Attack whose first read was the latch's 0x8E
  // [U6 orig] plan 109 §513 W6-1b-6a-2c-3b-1: ds:0497 (set by the idle TAB 0x16D89, cleared by a focus-1 Enter with 04BE = 0) and
  // a latched map Move's direction read with the map focus (u6_mdir 1 / 0 after space / ESC, -1 none); the latch's focus

@@ -4070,6 +4070,54 @@ bool Event::u6_gui_alt_key(const SDL_Event *ev, GUI_Widget *locked) {
   return true;
 }
 
+/* [U6 orig] plan 109 §513 W6-1b-6b-2b-4: 0xA9 in a Use helper's one-key 0x17099 read - it returns 2CC5 (0x17359), not a
+ * digit / 'Y' / a wait's own key: the instrument 0x329EA ends playing (ds:3117 & 2 is 0 for every command code), the
+ * fountain 0x3452B declines ("\n"), the vortex cube 0x3563C's key wait ends; then the latch left unless 2CC5 is 0x82 /
+ * 0x89 / 0xAA. nuvie drops a raw code in a key redirect / a yes-no read and sends 0xA9 past a key wait (u6_raw_panel) */
+bool Event::u6_raw_a9_key_reader() {
+  if (!game_type_u6())
+    return false;
+  CommandBar *cb = game->get_command_bar();
+  const sint8 pa = cb ? cb->get_selected_action() : -1;
+  const int c = pa < 0 ? 0xFF : 0x81 + pa;
+  const bool latch = c != 0x82 && c != 0x89 && c != 0xAA;
+  U6UseCode *uc = static_cast<U6UseCode *>(usecode);
+  if (mode == KEYINPUT_MODE && usecode && callback_target == static_cast<CallBack *>(uc) && callback_user_data) {
+    const uint16 n = ((Obj *) callback_user_data)->obj_n;
+    if (n == OBJ_U6_PANPIPES || n == OBJ_U6_HARPSICHORD || n == OBJ_U6_HARP || n == OBJ_U6_LUTE || n == OBJ_U6_XYLOPHONE) {
+      input.type = EVENTINPUT_KEY; // (a key that is not a digit: play_instrument leaves the mode; the key is not passed on)
+      input.key = SDLK_UNKNOWN;
+      input.action_key_type = OTHER_KEY;
+      if (!message(CB_DATA_READY, (char *) &input)) {
+        callback_target = 0;
+        endAction(); // (KEYINPUT -> USE_MODE)
+        if (mode == USE_MODE)
+          endAction(true); // (0x329EA returns: the Use command ends - nuvie waited for the passed-on key)
+      }
+      if (latch)
+        u6_latch_pending = true;
+      return true;
+    }
+    return false;
+  }
+  if (scroll->is_input_open() && usecode && scroll->u6_input_target() == static_cast<CallBack *>(uc) && scroll->u6_input_user_data()
+      && ((Obj *) scroll->u6_input_user_data())->obj_n == OBJ_U6_FOUNTAIN && scroll->u6_permit() && !strcmp(scroll->u6_permit(), "yn")) {
+    scroll->cancel_input_request(); // (no callback: no echo, no "\n" of nuvie's answer path)
+    scroll->set_input_mode(false);
+    uc->u6_fountain_decline();
+    if (latch)
+      u6_latch_pending = true;
+    return true;
+  }
+  if (scroll->u6_key_wait_on()) { // (a verified 0x17099 key wait: any code ends it)
+    scroll->set_input_mode(false);
+    if (latch)
+      u6_latch_pending = true;
+    return true;
+  }
+  return false;
+}
+
 /* [U6 orig] plan 109 §513 W6-1b-1a: the character by its reader. The line editor 0x1737A takes 0x20..0x7E only; the
  * spell letters / the key redirections (KEYINPUT) take none (W6-1a-2: the Cast icon's list); a 0x17099 read handles its
  * own codes in place and reads on (0x1736F), ends an any-key wait, and finds no high code in a list of allowed keys (Y / N,
@@ -4077,6 +4125,8 @@ bool Event::u6_gui_alt_key(const SDL_Event *ev, GUI_Widget *locked) {
  * (alt_code: 149 / 150, the W6-1a raw codes, nuvie's codes). */
 void Event::u6_raw_char(uint16 c, const char *str) {
   const bool talk = game->get_converse() && game->get_converse()->running();
+  if (c == 0xA9 && u6_raw_a9_key_reader())
+    return;
   // [U6 orig] plan 109 §513 W6-1b-5a: the Cast icon's list reads 0x17099 (0x25A6A) - its page buttons act there; the other
   // panel codes 0x17099 would handle there too are W6-1a-2's (not yet); the typed spell letters drop them all (0x16399)
   // [U6 orig] W6-1c-2: 0x80 in the spell letters / the Cast list is the direction key of B6D9 there (0x16399 / 0x19D6)

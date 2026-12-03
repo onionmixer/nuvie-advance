@@ -273,6 +273,11 @@ private:
  void u6_end_page_break() { process_page_break(); }                    // plan 109 §513 W6-1b-1a: any key ends it
  void u6_set_key_wait() { u6_line_reader = false; u6_key_wait = true; } // (after set_input_mode)
  bool u6_any_key_wait() const { return input_mode && (u6_key_wait || (permit_input && !strcmp(permit_input, "\n"))); }
+ // [U6 orig] plan 109 §513 W6-1b-6b-2b-4 (read-only): a 0x17099 key wait, the read's requester and its permitted keys
+ bool u6_key_wait_on() const { return input_mode && u6_key_wait; }
+ CallBack *u6_input_target() const { return callback_target; }
+ void *u6_input_user_data() const { return callback_user_data; }
+ const char *u6_permit() const { return permit_input; }
  std::string get_input();
  const char *peek_at_input();
  void request_input(CallBack *caller, void *user_data);

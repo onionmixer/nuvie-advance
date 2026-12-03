@@ -2194,6 +2194,15 @@ bool U6UseCode::use_shovel(Obj *obj, UseCodeEvent ev)
 }
 
 
+/* [U6 orig] plan 109 §513 W6-1b-6b-2b-4: 0x3452B read 0x17099 (no echo); a code other than 'Y' (0x59) - 0xA9's 2CC5 here -
+ * prints "\n" (ds:1D6F, 3452B.c 45-46), then 0x1D25:0CF5 with 04C0 0x92 (u6_redraw_1df45); the command ends */
+void U6UseCode::u6_fountain_decline()
+{
+    scroll->display_string("\n");
+    game->get_view_manager()->u6_redraw_1df45();
+    scroll->display_prompt();
+}
+
 /* USE: Magic fountain. Make a wish!
  */
 bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
