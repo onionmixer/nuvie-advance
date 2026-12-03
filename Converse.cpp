@@ -686,6 +686,19 @@ void Converse::poll_input(const char *allowed, bool nonblock)
     scroll->set_input_mode(true, allowed_input, nonblock);
     need_input = true;
     conv_i->wait();
+    // [U6 orig] plan 109 §513 W6-1b-6b-4a: ASKC (0xF8) / INPUTNUM (0xFC) read 0x17099 (20AD3.c 157 / 194): a latch left by
+    // 0xA9 returns 0x8E - INPUTNUM refuses it (2F69:0205: not a digit), ASKC compares it with the list's upper-cased bytes
+    // (3CE6:0003, 20AD3.c 194-200) and reads on - the latch used. A line read (ASK / INPUT: 0x1737A) keeps it
+    if(allowed_input && scroll->u6_talk_latch_take())
+    {
+        for(const char *p = allowed_input; *p; p++)
+        {
+            uint8 u = (uint8)*p;
+            if(u >= 'a' && u <= 'z') u -= 0x20;
+            if(u == 0x8E)
+                DEBUG(0, LEVEL_WARNING, "plan 109 W6-1b-6b-4a: a talk list read takes the latch's 0x8E (%s) - not modelled, a named stop\n", allowed_input);
+        }
+    }
 }
 
 

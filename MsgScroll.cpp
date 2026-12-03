@@ -35,6 +35,7 @@
 #include "MsgScroll.h"
 #include "ViewManager.h"
 #include "Event.h"
+#include "Converse.h"
 #include "Game.h"
 #include "Effect.h"
 #include "Keys.h"
@@ -556,8 +557,16 @@ bool MsgScroll::parse_token(MsgText *token)
     }
     if(token->s[0] == '*')
     {
-      if(just_finished_page_break == false) //we don't want to add another break if we've only just completed an autobreak
+      // [U6 orig] plan 109 §513 W6-1b-6b-4a: a talk's '*' (text: 0x17A13 case 0x2A; the opcode 0xCB: 0x201EB case 203 at
+      // 0x2058D) is 0x1753A(-1), 04D4 = 1, one 0x17099 read whatever it returns - a latch left by 0xA9 returns 0x8E there:
+      // the wait ends at once (the latch used)
+      if(u6_talk_latch_take())
+        ;
+      else if(just_finished_page_break == false) //we don't want to add another break if we've only just completed an autobreak
+      {
         set_page_break();
+        u6_break_explicit = true;
+      }
     }
     else
     {
@@ -657,7 +666,12 @@ MsgLine *MsgScroll::add_new_line()
  }
 
  if(autobreak && line_count > scroll_height - 1)
+ {
+     // [U6 orig] plan 109 §513 W6-1b-6b-4a: the automatic break's read (0x1753A, 1753A.c 46-49) takes only space / CR /
+     // ESC / 0x8F - a latch's 0x8E is read and refused there: the latch used, the break stays
+     u6_talk_latch_take();
      set_page_break();
+ }
 
  return msg_line;
 }
@@ -813,6 +827,18 @@ void MsgScroll::page_down()
    display_pos++;
  if(i > 0)
    scroll_updated = true;
+}
+
+/* [U6 orig] plan 109 §513 W6-1b-6b-4a: inside a talk, the next 0x17099 read takes the latch 0xA9 left (ds:0578 -> 0x8E,
+ * 17099.c 65-67): used here by that read's owner - false when no latch is pending or no talk runs */
+bool MsgScroll::u6_talk_latch_take()
+{
+    Game *g = Game::get_game();
+    Event *ev = g ? g->get_event() : NULL;
+    if(!ev || !ev->u6_latch_pending || !g->get_converse() || !g->get_converse()->running())
+        return false;
+    ev->u6_latch_pending = false;
+    return true;
 }
 
 void MsgScroll::process_page_break()
@@ -1201,6 +1227,7 @@ void MsgScroll::set_page_break()
 {
  line_count = 1;
  page_break = true;
+ u6_break_explicit = false; // (a '*' wait sets it after)
 
  if(!input_mode)
    {

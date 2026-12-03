@@ -125,6 +125,7 @@ protected:
  // free-text waits that are key reads (the Codex's 0x35738)
  bool u6_line_reader = false;
  bool u6_key_wait = false;
+ bool u6_break_explicit = false; // plan 109 §513 W6-1b-6b-4a: the page break is a '*' wait (not an automatic one)
 
  uint16 cursor_wait;
 
@@ -271,6 +272,8 @@ private:
  void set_input_max_length(uint16 n) { input_max_length = n; }
  bool u6_line_input() const { return input_mode && u6_line_reader; }   // plan 109 §513 W6-1b-0: 0x1737A reads
  void u6_end_page_break() { process_page_break(); }                    // plan 109 §513 W6-1b-1a: any key ends it
+ bool u6_break_is_explicit() const { return page_break && u6_break_explicit; } // plan 109 §513 W6-1b-6b-4a
+ bool u6_talk_latch_take();                                                    // (the talk's 0x17099 read takes the latch)
  void u6_set_key_wait() { u6_line_reader = false; u6_key_wait = true; } // (after set_input_mode)
  bool u6_any_key_wait() const { return input_mode && (u6_key_wait || (permit_input && !strcmp(permit_input, "\n"))); }
  // [U6 orig] plan 109 §513 W6-1b-6b-2b-4 (read-only): a 0x17099 key wait, the read's requester and its permitted keys

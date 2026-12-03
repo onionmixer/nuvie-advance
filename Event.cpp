@@ -4081,6 +4081,30 @@ bool Event::u6_raw_a9_key_reader() {
   const sint8 pa = cb ? cb->get_selected_action() : -1;
   const int c = pa < 0 ? 0xFF : 0x81 + pa;
   const bool latch = c != 0x82 && c != 0x89 && c != 0xAA;
+  // [U6 orig] W6-1b-6b-4a: in a talk the 0x17099 readers are its '*' wait (0x17A13 case 0x2A / 0x201EB case 203: ends on
+  // any code), the automatic break (0x1753A: space / CR / ESC / 0x8F only), ASKC (the list, upper-cased: 20AD3.c 194-200)
+  // and INPUTNUM (digits: 2F69:0205); the line editor 0x1737A is not one - 0xA9 is dropped there, no latch. 2CC5 ends the
+  // '*' wait (the latch left - the talk's next read or, after the talk, the loop's "what?"); the others refuse 2CC5 and
+  // then the latch's 0x8E (read on: the latch used). nuvie sent 0xA9 on to u6_raw_panel / u6_raw_repeat in a talk
+  if (game->get_converse() && game->get_converse()->running()) {
+    if (scroll->get_page_break()) {
+      if (scroll->u6_break_is_explicit()) {
+        if (latch)
+          u6_latch_pending = true; // (first: the text the break releases may reach the next '*' at once)
+        scroll->u6_end_page_break();
+      }
+      return true;
+    }
+    if (scroll->is_input_open() && !scroll->u6_line_input() && scroll->u6_permit()) {
+      for (const char *p = scroll->u6_permit(); *p; p++) {
+        uint8 u = (uint8)*p;
+        if (u >= 'a' && u <= 'z') u -= 0x20;
+        if (u == c || (latch && u == 0x8E))
+          DEBUG(0, LEVEL_WARNING, "plan 109 W6-1b-6b-4a: a talk list read takes 0x%02X (%s) - not modelled, a named stop\n", u, scroll->u6_permit());
+      }
+    }
+    return true;
+  }
   // [U6 orig] W6-1b-6b-3: the Look's spell list (302F7.c 141-175: 04C0 0xA1, 0x17099) - 2CC5 is not 0x8E: "%s" ds:1DBF + 7
   // (".\n"), 04B3 = 0, 033A = 1, 04C0 back (SpellView::close_look -> u6_spellbook_look_end); then the latch left
   if (looking_at_spellbook && view_manager->get_spell_view() && view_manager->get_current_view() == (View *) view_manager->get_spell_view()) {
