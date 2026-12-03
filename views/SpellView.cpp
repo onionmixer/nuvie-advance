@@ -738,6 +738,23 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
 
         	return GUI_PASS;
         case CANCEL_ACTION_KEY:
+            // [U6 orig] plan 109 §513 W6-1b-6b-3b: space / ESC in the Look's spell list (0x302F7's 0x17099 read, 04BE = 1 from
+            // 0x1421B): with ds:0492 != 0 0x169F7 runs 0x16125(0), 0492 = 0 and swallows the key (the list read goes on);
+            // with 0492 = 0 the key is 0x8F (16399.c 438-441) - not 0x8E: ".\n" (ds:1DBF + 7), then the list closes
+            if(Game::get_game()->get_event()->is_looking_at_spellbook() && u6_classic())
+            {
+                Event *ev = Game::get_game()->get_event();
+                if(ev->u6_look_list_0492 != 0)
+                {
+                    if(ev->u6_look_list_0492 == 2)
+                        ev->u6_focus2_erase(0);
+                    ev->u6_look_list_0492 = 0;
+                    return GUI_YUM;
+                }
+                Game::get_game()->get_scroll()->display_string(".\n");
+                close_look();
+                return GUI_YUM;
+            }
             return cancel_spell();
         case TOGGLE_CURSOR_KEY :
 

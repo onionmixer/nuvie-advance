@@ -1729,6 +1729,10 @@ bool Event::look(Obj *obj) {
       } else if (obj->obj_n == OBJ_U6_SPELLBOOK && u6_spellbook_opens(obj)) {
         // [U6 orig] plan 109i-42 §217b: a refused spellbook takes the ordinary Look below (its search finds nothing)
         looking_at_spellbook = true;
+        // [U6 orig] plan 109 §513 W6-1b-6b-3b: the list's 0x17099 read keeps the pick's ds:0492 - 0 after Enter on the map
+        // cursor (16399.c 243-249) or a cursor hidden by space / ESC, 2 for the inventory focus (S14b-1), else 1 (a mouse
+        // result leaves it, 16399.c 41-58)
+        u6_look_list_0492 = (u6_enter_pick || u6_prompt_was_hidden) ? 0 : u6_cmd_focus2 ? 2 : 1;
         game->get_script()->call_look_obj(obj);
         Actor *reader = obj->get_actor_holding_obj();
         if (!reader)
