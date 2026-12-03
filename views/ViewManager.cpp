@@ -71,6 +71,7 @@ ViewManager::ViewManager(Configuration *cfg)
  u6_prompt_serial=0;u6_view_version=0; u6_033a=0; u6_e70d=0; u6_e6f6=0; u6_e6f4=0; u6_e6f7=0;
  for(int k = 0; k < 8; k++) u6_slot[k] = 0;
  for(int k = 0; k < 9; k++) u6_e6f9[k] = 0;
+ for(int k = 0; k < 7; k++) u6_e6f9_hi[k] = 0;
  u6_e70b = 0; u6_look_flag = false; u6_window = 0xB6D0; u6_ptext_input = false; u6_ptext_phase = 0; u6_ptext_wait = 0;
  tile_manager = NULL; obj_manager = NULL; party = NULL;
  portrait = NULL; actor_view = NULL; inventory_view = NULL;
@@ -942,10 +943,42 @@ void ViewManager::u6_cache_fill(Actor *a, Obj *c, bool clear)
    }
 }
 
+/* [U6 orig] plan 109 §513 W6-1b-2b-2b: Ready / Unready's class-8 byte ds:E6F9 + 04B3 (1E69B.c 41, 1E988.c 25) for 04B3 = N past
+ * the roster: 0..8 the slots; 9..0xF ds:E702..E708 (read by 0x16343 / 0x1DC98 / 0x1DE69 through 04B3); 0x10 / 0x11 E709's low /
+ * high byte; 0x12 / 0x13 E70B's; 0x14 / 0x15 E70D's; 0x16..0x2D E70F's cells (0x1E272 clears them before any reader); past them
+ * ds:E727.. (not modelled). Modelled states keep E70B's / E70D's high byte 0 (E70B a flag, E70D an actor number): a 1 written
+ * there is not modelled */
+bool ViewManager::u6_e6f9_n_modelled(int n, uint8 v) const
+{
+ if(n < 0 || n >= 0x2E) return false;
+ if(n == 0x13 || n == 0x15) return v == 0;
+ return true;
+}
+
+int ViewManager::u6_e6f9_n_e709(int n, uint8 v) const
+{
+ const int e709 = Game::get_game()->get_event()->u6_inv_root;
+ if(n == 0x10) return (e709 & 0xFF00) | v;
+ if(n == 0x11) return (e709 & 0x00FF) | (v << 8);
+ return e709;
+}
+
+void ViewManager::u6_e6f9_n_write(int n, uint8 v)
+{
+ if(n < 0) return;
+ if(n <= 8) u6_e6f9[n] = v;
+ else if(n < 0x10) u6_e6f9_hi[n - 9] = v;
+ else if(n == 0x10 || n == 0x11) Game::get_game()->get_event()->u6_inv_root = u6_e6f9_n_e709(n, v);
+ else if(n == 0x12) u6_e70b = v;
+ else if(n == 0x14) u6_e70d = (u6_e70d & 0xFF00) | v;
+ else if(n == 0x15 && v == 0) u6_e70d &= 0xFF;
+ // (0x13 / 0x15 with 1, >= 0x2E: refused by the caller's gate; 0x16..0x2D: the cells, cleared by 0x1E272 next)
+}
+
 void ViewManager::u6_cache_set_flag_member()
 {
- if(game_type == NUVIE_GAME_U6 && u6_oob >= 0 && u6_oob <= 8)
-   { u6_e6f9[u6_oob] = 1; return; } // plan 109 §513 W6-1b-2b-1: E6F9[04B3] with 04B3 past the roster (Ready stops above 8)
+ if(game_type == NUVIE_GAME_U6 && u6_oob >= 0)
+   { u6_e6f9_n_write(u6_oob, 1); return; } // plan 109 §513 W6-1b-2b-1 / 2b-2b: the byte ds:E6F9 + 04B3 with 04B3 past the roster
  if(inventory_view)
    {
     uint8 k = inventory_view->get_party_member_num();
@@ -953,7 +986,7 @@ void ViewManager::u6_cache_set_flag_member()
    }
 }
 
-void ViewManager::u6_cache_clear_record(int rec, bool two_handed, int flag_slot)
+void ViewManager::u6_cache_clear_record(int rec, bool two_handed, int flag_slot, bool oob_byte)
 {
  if(!u6_slots_live())
    return;
@@ -966,6 +999,10 @@ void ViewManager::u6_cache_clear_record(int rec, bool two_handed, int flag_slot)
    U6ObjListBridge::get()->e6e2_write(0); // E6E4[-1] = 0: the actor free count
  if(two_handed)
    {
+    if(oob_byte && game_type == NUVIE_GAME_U6 && u6_oob >= 0)
+      u6_e6f9_n_write(u6_oob, 0); // plan 109 §513 W6-1b-2b-2b: Unready's byte ds:E6F9 + 04B3 with 04B3 past the roster (gated by
+                                  // Event::u6_oob_gate; Move / Drop keep their own slot argument)
+    else
     u6_e6f9[(flag_slot >= 0 && flag_slot < 8) ? flag_slot : 8] = 0;
     u6_slot[5] = 0; // E6EE = 0
    }
@@ -981,7 +1018,7 @@ bool ViewManager::u6_two_hand_flag() const
     // (0x1E2B5 zeroed it) 9..15, the E709 / E70B / E70D words; past them the cell cache (not modelled: traced, 0)
     const int n = u6_oob;
     if(n <= 8) return u6_e6f9[n] != 0;
-    if(n < 0x10) return false;
+    if(n < 0x10) return u6_e6f9_hi[n - 9] != 0; // plan 109 §513 W6-1b-2b-2b: ds:E702..E708
     const int e709 = Game::get_game()->get_event()->u6_inv_root;
     if(n == 0x10) return (e709 & 0xFF) != 0;
     if(n == 0x11) return ((e709 >> 8) & 0xFF) != 0;
@@ -1360,7 +1397,7 @@ void ViewManager::u6_show_1e2b5_root()
       {
        const char *w = "none";
        if(n <= 8) { u6_e6f9[n] = 0; w = "E6F9 slot"; }
-       else if(n < 0x10) w = "E6F9 past the slots (no reader)";
+       else if(n < 0x10) { u6_e6f9_hi[n - 9] = 0; w = "E702..E708 byte"; } // (2b-2b: read through 04B3 by 0x16343 / 0x1DC98 / 0x1DE69)
        else if(n == 0x10) { e709 &= 0xFF00; w = "E709 low"; }
        else if(n == 0x11) { e709 &= 0x00FF; w = "E709 high"; }
        else if(n == 0x12) { u6_e70b = 0; w = "E70B low"; }

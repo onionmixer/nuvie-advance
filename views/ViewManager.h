@@ -66,6 +66,8 @@ class ViewManager
  uint8 u6_e6f6; // plan 109 §513 C1a: ds:E6F6, the grid count cache (0x1DA30 / 0x1D998)
  uint16 u6_e6f4, u6_e6f7; // plan 109 §513 C1b: ds:E6F4 (readied weight bytes) / E6F7 (the rest, with contents)
  int u6_slot[8];          // plan 109 §513 C2a: ds:E6E4[0..7], record numbers (0 empty, 1 the marked other hand); only with the shadow
+ uint8 u6_e6f9_hi[7];     // plan 109 §513 W6-1b-2b-2b: ds:E702..E708 = the byte E6F9 + N for N 9..0xF (zeroed at start only: the
+                          // original load does not restore them, 14A6A.c 30-40)
  uint8 u6_e6f9[9];        // plan 109 §513 C2a: ds:E6F9[roster slot] (two-handed), [8] = ds:E701 (a root outside the roster)
  uint8 u6_e70b;           // plan 109 §513 C2a: ds:E70B (two-handed, E70D's actor)
 
@@ -184,13 +186,14 @@ class ViewManager
  bool u6_spell_under_1df45 = false; // (a 0x1DF45 came after the page: its parts go over the page again)
  uint16 u6_spell_tiles[2] = { 0x19B, 0x19B };
  void u6_spell_page_over(class SpellView *sv);        // the flag 0x2F969's own doll draw reads (E70B / E6F9[its slot]), set by u6_look_fill    // plan 109 §513 C2a-3c-2: E70D ? E70B : E6F9[04B3] (16125.c 84-86, 1DB44 case 5)
+ int selftest_e6f9_hi(int k) const { return (k >= 0 && k < 7) ? u6_e6f9_hi[k] : -1; } // (test only)
  int selftest_e70d() const { return u6_e70d; } int selftest_e70b() const { return u6_e70b; } int selftest_e6f9(int k) const { return u6_e6f9[k]; } // (test only)
  void selftest_set_e70d_e70b(int d, int b) { u6_e70d = d; u6_e70b = (uint8)b; } // (test only)
  void selftest_set_e6f9(int k, uint8 v) { if(k >= 0 && k <= 8) u6_e6f9[k] = v; } // (test only)
  void selftest_set_two_hand_flag(uint8 v); // (test only) E6F9[04B3] = v  // plan 109 §513 C2a-3c: 0x2F969's 04B3 / E70B / slot fill (true: 04B3 written)
  // plan 109 §513 C2a-3b: 0x1E644 + the caller's clear - the record's slot to 0 (not found: E6E4[-1] = 0, ds:E6E2); with
  // class 8 also E6F9[slot] = 0 and E6EE = 0
- void u6_cache_clear_record(int rec, bool two_handed, int flag_slot);
+ void u6_cache_clear_record(int rec, bool two_handed, int flag_slot, bool oob_byte = false); // oob_byte: Unready's ds:E6F9 + 04B3 (2b-2b)
  bool u6_slots_live() const; // the slots are kept (classic U6 with the shadow)
  void u6_cache_set(uint8 n, uint16 e6f4, uint16 e6f7) { if(game_type == NUVIE_GAME_U6) { u6_e6f6 = n; u6_e6f4 = e6f4; u6_e6f7 = e6f7; } } // taken earlier (the well / cow: before the spill)
  void u6_panel_refresh();
@@ -233,7 +236,10 @@ class ViewManager
  // Game::update_once's discarded ones too)
  uint8 u6_mouse_btn = 0; sint16 u6_mouse_x = 0, u6_mouse_y = 0; bool u6_mouse_seen = false;
  void u6_mouse_note(uint8 btn, sint32 sx, sint32 sy);
- void u6_mouse_begin(); // seen false: SDL's current state (FUN_3af3_0000's reset + first poll), once
+ void u6_mouse_begin();
+ bool u6_e6f9_n_modelled(int n, uint8 v) const; // plan 109 §513 W6-1b-2b-2b: the byte ds:E6F9 + N written with v
+ void u6_e6f9_n_write(int n, uint8 v);
+ int u6_e6f9_n_e709(int n, uint8 v) const;      // E709 after that write // seen false: SDL's current state (FUN_3af3_0000's reset + first poll), once
  struct U6OobCarry { ViewManager *v; U6OobCarry(ViewManager *x) : v(x) { if(v) v->u6_oob_carry++; } ~U6OobCarry() { if(v) v->u6_oob_carry--; } };
  void u6_oob_clear(const char *why);
  bool u6_oob_step(View *v);                     // 0x1715C past the roster: 04B3 - 1, 033A (into the roster: that member)

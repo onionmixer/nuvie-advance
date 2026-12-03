@@ -6904,6 +6904,64 @@ Actor *Event::u6_member_04b3() {
   return lv ? player->get_party()->get_actor(lv->get_party_member_num()) : NULL;
 }
 
+/* [U6 orig] plan 109 §513 W6-1b-2b-2b: Ready 0x1E69B / Unready 0x1E988 with 04B3 = N past the roster (A = roster[N]), predicted
+ * before any output from the state the code reads next (no cache / object change here):
+ * - the class-8 byte write ds:E6F9 + N (Ready: live slots, a readiable class whose weight passes, class 8 with cache slots 2 and
+ *   5 empty - 1E69B.c 31-42; Unready: not the amulet, live slots, class 8 - 1E988.c 17-27): stop when that byte is not modelled
+ *   (ViewManager::u6_e6f9_n_modelled);
+ * - the end 0x1E272(A) (Ready: the chosen cached slot free - the amulet too - or, without live slots, a non-amulet nuvie can
+ *   ready; Unready: always, 1E988.c 41): 0x1E272 keeps E709 and draws its chain with A's caches (1E272.c, 1DA30.c, 1DF45.c),
+ *   nuvie's u6_raw_root(A) sets E709 = A - equal only when E709 (after the write) is A; else a named stop (the mixed panel is
+ *   the next stage) */
+bool Event::u6_oob_gate(Obj *obj, Actor *h, Actor *a, bool ready) {
+  const int n = view_manager->u6_oob;
+  const int cls = U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(obj->obj_n) + obj->frame_n);
+  const bool slots = view_manager->u6_slots_live();
+  const bool amulet = obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION;
+  bool will_write = false, will_end = true;
+  if (ready) {
+    uint16 e6f4 = 0; // (as u6_ready: the cache in the classic mode, else the readied direct children's weight bytes)
+    if (view_manager->u6_cache_classic())
+      e6f4 = view_manager->u6_cache_e6f4();
+    else if (U6LList *inv = h->get_inventory_list())
+      for (U6Link *link = inv->start(); link != NULL; link = link->next)
+        if (U6ObjListBridge::get()->inventory_weight_readied((Obj *)link->data))
+          e6f4 = (uint16)(e6f4 + obj_manager->get_obj_weight_unscaled(((Obj *)link->data)->obj_n));
+    will_end = false;
+    if (cls != 0xFFFF && !((sint16)(uint16)(obj_manager->get_obj_weight_unscaled(obj->obj_n) + e6f4) > (sint16)(a->get_strength() * 10))) {
+      if (slots) {
+        const int c2 = view_manager->u6_cache_slot(2), c5 = view_manager->u6_cache_slot(5), c3 = view_manager->u6_cache_slot(3);
+        int s = cls;
+        if (cls == 8) { if (c2 != 0) s = 2; else if (c5 != 0) s = 5; else { s = 2; will_write = true; } }
+        else if (cls == 2 && c2 != 0 && c5 == 0) s = 5;
+        else if (cls == 5 && c5 != 0 && c2 == 0) s = 2;
+        else if (cls == 9) s = c3 == 0 ? 3 : 6;
+        will_end = will_write || view_manager->u6_cache_slot(s) == 0;
+      } else
+        will_end = !amulet && h->can_ready_obj(obj);
+    }
+  } else
+    will_write = !amulet && slots && cls == 8;
+  const uint8 v = ready ? 1 : 0;
+  char why[96]; why[0] = '\0';
+  if (will_write && !view_manager->u6_e6f9_n_modelled(n, v))
+    snprintf(why, sizeof(why), "write ds:%04X = %d not modelled", (unsigned)((0xE6F9 + n) & 0xFFFF), v);
+  else if (will_end && n >= 0x15 && obj->obj_n == OBJ_U6_TORCH)
+    // the end reads roster[04B3] again (1E69B.c 87, 1E988.c 41); from N 0x15 that byte is a record word's (ds:3548..), and a torch
+    // splits / merges / deletes records here - A at the end not predicted
+    snprintf(why, sizeof(why), "a torch with roster byte ds:%04X in the record words", (unsigned)(0x3533 + n));
+  else if (will_end) {
+    const int e709 = will_write ? view_manager->u6_e6f9_n_e709(n, v) : u6_inv_root;
+    if (e709 != a->get_actor_num())
+      snprintf(why, sizeof(why), "0x1E272(A) with E709 %d != A %d", e709, a->get_actor_num());
+  }
+  if (!why[0])
+    return true;
+  if (getenv("U6_SCROLL_TRACE"))
+    fprintf(stderr, "U6OOB %s %d: %s (named stop)\n", ready ? "ready" : "unready", n, why); // (test only)
+  return false;
+}
+
 bool Event::u6_ready(Obj *obj) {
   Actor *h = obj->get_actor_holding_obj();
   // [U6 orig] plan 109 §513 3d: 0x1E69B's uVar3 = roster[04B3] - its strength, the ring's flag 2 and 0x37940's square;
@@ -6913,11 +6971,8 @@ bool Event::u6_ready(Obj *obj) {
     Actor *member = u6_member_04b3();
     if (!member && view_manager->u6_oob >= 0)
       return false; // plan 109 §513 W6-1b-2b-1: roster[04B3] past the roster not modelled - a named stop before any change
-    if (view_manager->u6_oob > 8) { // plan 109 §513 W6-1b-2b-1: E6F9[04B3] past the nine slots - a named stop before any change
-      if (getenv("U6_SCROLL_TRACE"))
-        fprintf(stderr, "U6OOB E6F9[04B3] %d past the slots (named stop)\n", view_manager->u6_oob); // (test only)
-      return false;
-    }
+    if (member && view_manager->u6_oob >= 0 && !u6_oob_gate(obj, h, member, true))
+      return false; // plan 109 §513 W6-1b-2b-2b: a named stop before any change
     if (member)
       m = member;
   } else if (u6_e70d_shown_holder(h)) {
@@ -6976,7 +7031,7 @@ bool Event::u6_ready(Obj *obj) {
       // its return (the record), E6F6 - 1, then 0x1E272(roster[04B3])
       view_manager->u6_cache_set_slot(u6s, U6ObjListBridge::get()->obj_record(obj));
       if (game_type_u6() && m && (view_manager->u6_oob >= 0 || (m->is_in_party() && !u6_e70d_shown_holder(h)))) // (W6-1b-2b-1: 0x1E272(A) past the roster)
-        u6_raw_root(m->get_actor_num(), false); // (W6-1b-4a: 0x1E272(roster[04B3]) - E709 too, the panel drawn)
+        u6_raw_root(m->get_actor_num(), false); // (W6-1b-4a: 0x1E272(roster[04B3]); nuvie sets E709 too - the original keeps it: equal while E709 is the member, 2b-2b)
       else {
         view_manager->u6_cache_count_member();
         view_manager->u6_cache_fill_member();
@@ -7033,8 +7088,9 @@ bool Event::u6_ready(Obj *obj) {
     }
   }
   if (readied) {
-    // [U6 orig] plan 109 §513 W6-1b-4a: 0x1E853 0x1E272(roster[04B3]) - only after a Ready: E709 = that member (a container
-    // root left), 0x1DA30, 0x1DF45 over whatever panel shows (07CE kept)
+    // [U6 orig] plan 109 §513 W6-1b-4a: 0x1E853 0x1E272(roster[04B3]) - only after a Ready: 0x1DA30(roster[04B3]), 0x1DF45 over
+    // E709 (07CE kept). 0x1E272 keeps E709 (1E272.c, 1DA30.c); nuvie's u6_raw_root sets E709 = the member - equal while E709 is that
+    // member (past the roster: Event::u6_oob_gate stops otherwise, 2b-2b)
     // (with E70D shown - Pickpocket's loop 0x24235 - nuvie keeps its cache-only end: what that loop redraws after the Ready
     // is W6-1b-4b's)
     if (game_type_u6() && m && (view_manager->u6_oob >= 0 || (m->is_in_party() && !u6_e70d_shown_holder(h)))) // (W6-1b-2b-1: 0x1E272(A) past the roster)
@@ -7065,11 +7121,8 @@ bool Event::u6_unready(Obj *obj) {
     Actor *member = u6_member_04b3();
     if (!member && view_manager->u6_oob >= 0)
       return false; // plan 109 §513 W6-1b-2b-1: roster[04B3] past the roster not modelled - a named stop before any change
-    if (view_manager->u6_oob > 8) { // plan 109 §513 W6-1b-2b-1: E6F9[04B3] past the nine slots - a named stop before any change
-      if (getenv("U6_SCROLL_TRACE"))
-        fprintf(stderr, "U6OOB E6F9[04B3] %d past the slots (named stop)\n", view_manager->u6_oob); // (test only)
-      return false;
-    }
+    if (member && view_manager->u6_oob >= 0 && !u6_oob_gate(obj, h, member, false))
+      return false; // plan 109 §513 W6-1b-2b-2b: a named stop before any change
     if (member)
       m = member;
   } else if (u6_e70d_shown_holder(h)) {
@@ -7085,10 +7138,11 @@ bool Event::u6_unready(Obj *obj) {
   // slot (a lit torch's too, after its deletion: the number is compared), class 8 also E6F9[04B3] / E6EE
   if (obj->obj_n != OBJ_U6_AMULET_OF_SUBMISSION)
     view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(obj), U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(obj->obj_n) + obj->frame_n) == 8,
-                                        game_type_u6() && view_manager->u6_oob >= 0 ? view_manager->u6_oob // (W6-1b-2b-1: 04B3 past the roster, <= 8 here)
+                                        game_type_u6() && view_manager->u6_oob >= 0 ? view_manager->u6_oob // (W6-1b-2b-1: 04B3 past the roster; the byte below)
                                         : game_type_u6() && view_manager->u6_logical_view() // (W6-1b-4a: E6F9[04B3], 04C0's view's member)
                                           ? view_manager->u6_logical_view()->get_party_member_num()
-                                          : view_manager->get_inventory_view()->get_party_member_num());
+                                          : view_manager->get_inventory_view()->get_party_member_num(),
+                                        game_type_u6() && view_manager->u6_oob >= 0); // (2b-2b: the byte ds:E6F9 + 04B3)
   if (obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION)
     scroll->display_string("\nMagical energy prevents you from removing the amulet.\n");
   else if (obj->obj_n == OBJ_U6_TORCH && obj->frame_n == 1) {

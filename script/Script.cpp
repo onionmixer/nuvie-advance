@@ -5415,6 +5415,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"event-ready")) { Obj *o=nscript_get_obj_from_args(L,2); lua_pushboolean(L,o && g->get_event()->ready(o)); return 1; } // plan 109 §513 W6-1b-2b-1 (test only): Event::ready as the panel's pick calls it, nothing around it
     else if(!strcmp(op,"mouse-ds-set")) { ViewManager *vm=g->get_view_manager(); vm->u6_mouse_btn=(uint8)luaL_checkinteger(L,2); // plan 109 §513 W6-1b-2b-2a (test only): ds:3416's snapshot
         vm->u6_mouse_x=(sint16)luaL_checkinteger(L,3); vm->u6_mouse_y=(sint16)luaL_checkinteger(L,4); vm->u6_mouse_seen=true; return 0; }
+    else if(!strcmp(op,"e6f9-hi")) { ViewManager *vm=g->get_view_manager(); char b[64]; // plan 109 §513 W6-1b-2b-2b (test only, read-only): ds:E702..E708
+        snprintf(b,sizeof(b),"%d,%d,%d,%d,%d,%d,%d",vm->selftest_e6f9_hi(0),vm->selftest_e6f9_hi(1),vm->selftest_e6f9_hi(2),vm->selftest_e6f9_hi(3),vm->selftest_e6f9_hi(4),vm->selftest_e6f9_hi(5),vm->selftest_e6f9_hi(6));
+        lua_pushstring(L,b); return 1; }
     else if(!strcmp(op,"mouse-event")) { // plan 109 §513 W6-1b-2b-2a (test only): a mouse motion (state mask, window x / y) through GUI::HandleEvent
         SDL_Event e; memset(&e,0,sizeof(e)); e.type=SDL_MOUSEMOTION; e.motion.state=(Uint32)luaL_checkinteger(L,2);
         e.motion.x=(sint32)luaL_checkinteger(L,3); e.motion.y=(sint32)luaL_checkinteger(L,4);
