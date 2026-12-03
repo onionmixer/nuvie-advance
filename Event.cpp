@@ -4081,6 +4081,15 @@ bool Event::u6_raw_a9_key_reader() {
   const sint8 pa = cb ? cb->get_selected_action() : -1;
   const int c = pa < 0 ? 0xFF : 0x81 + pa;
   const bool latch = c != 0x82 && c != 0x89 && c != 0xAA;
+  // [U6 orig] W6-1b-6b-3: the Look's spell list (302F7.c 141-175: 04C0 0xA1, 0x17099) - 2CC5 is not 0x8E: "%s" ds:1DBF + 7
+  // (".\n"), 04B3 = 0, 033A = 1, 04C0 back (SpellView::close_look -> u6_spellbook_look_end); then the latch left
+  if (looking_at_spellbook && view_manager->get_spell_view() && view_manager->get_current_view() == (View *) view_manager->get_spell_view()) {
+    scroll->display_string(".\n");
+    view_manager->get_spell_view()->close_look();
+    if (latch)
+      u6_latch_pending = true;
+    return true;
+  }
   U6UseCode *uc = static_cast<U6UseCode *>(usecode);
   if (mode == KEYINPUT_MODE && usecode && callback_target == static_cast<CallBack *>(uc) && callback_user_data) {
     const uint16 n = ((Obj *) callback_user_data)->obj_n;
@@ -5378,6 +5387,21 @@ bool Event::u6_look_raw(uint16 c) {
     case 0xA8:
       u6_raw_ready(c == 0xA7);
       break;
+    case 0xA9: { // [U6 orig] W6-1b-6b-3: 0x17109 returns 2CC5 - 0x2F969's wait ends (the caller ends this frame); unless 2CC5 is
+      // 0x82 / 0x89 / 0xAA ds:0578 is left: in a nested wait the outer 0x17099 reads on and takes it (0x8E) - that frame ends
+      // too, the latch spent; otherwise the loop's next read takes it ("what?")
+      CommandBar *lcb = game->get_command_bar();
+      const sint8 pa = lcb ? lcb->get_selected_action() : -1;
+      const int lc = pa < 0 ? 0xFF : 0x81 + pa;
+      if (lc != 0x82 && lc != 0x89 && lc != 0xAA) {
+        PortraitView *lpv = view_manager->get_portrait_view();
+        if (lpv && lpv->u6_depth() >= 2)
+          lpv->u6_end_frame(); // (the inner frame here; the caller ends the outer one)
+        else
+          u6_latch_pending = true;
+      }
+      return false;
+    }
     case 0x90: // W6-1b-2a': 04C0 = 0x90 / 0x92, 04B3 by B6B3 (past the roster without solo: no effect yet, W6-1b-2b)
     case 0x92:
       if (!u6_raw_view(c == 0x90 ? (View *) view_manager->get_actor_view() : (View *) view_manager->get_inventory_view()))
