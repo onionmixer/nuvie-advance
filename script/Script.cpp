@@ -5413,6 +5413,17 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,(int)av->selftest_key(ks)); return 1; }
     else if(!strcmp(op,"event-unready")) { Obj *o=nscript_get_obj_from_args(L,2); lua_pushboolean(L,o && g->get_event()->unready(o)); return 1; } // plan 109 §513 W6-1b-2b-1 (test only)
     else if(!strcmp(op,"event-ready")) { Obj *o=nscript_get_obj_from_args(L,2); lua_pushboolean(L,o && g->get_event()->ready(o)); return 1; } // plan 109 §513 W6-1b-2b-1 (test only): Event::ready as the panel's pick calls it, nothing around it
+    else if(!strcmp(op,"mouse-ds-set")) { ViewManager *vm=g->get_view_manager(); vm->u6_mouse_btn=(uint8)luaL_checkinteger(L,2); // plan 109 §513 W6-1b-2b-2a (test only): ds:3416's snapshot
+        vm->u6_mouse_x=(sint16)luaL_checkinteger(L,3); vm->u6_mouse_y=(sint16)luaL_checkinteger(L,4); vm->u6_mouse_seen=true; return 0; }
+    else if(!strcmp(op,"mouse-event")) { // plan 109 §513 W6-1b-2b-2a (test only): a mouse motion (state mask, window x / y) through GUI::HandleEvent
+        SDL_Event e; memset(&e,0,sizeof(e)); e.type=SDL_MOUSEMOTION; e.motion.state=(Uint32)luaL_checkinteger(L,2);
+        e.motion.x=(sint32)luaL_checkinteger(L,3); e.motion.y=(sint32)luaL_checkinteger(L,4);
+        sint32 sx=e.motion.x, sy=e.motion.y;
+        g->get_screen()->u6_event_coords(&sx,&sy);
+        g->get_gui()->HandleEvent(&e); ViewManager *vm=g->get_view_manager();
+        char b[160]; snprintf(b,sizeof(b),"scaled %d %d off %d %d snap %d %d %d seen %d",(int)sx,(int)sy,(int)g->get_game_x_offset(),(int)g->get_game_y_offset(),
+          (int)vm->u6_mouse_btn,(int)vm->u6_mouse_x,(int)vm->u6_mouse_y,vm->u6_mouse_seen?1:0);
+        lua_pushstring(L,b); return 1; }
     else if(!strcmp(op,"e6f9-set")) { g->get_view_manager()->selftest_set_e6f9((int)luaL_checkinteger(L,2),(uint8)luaL_checkinteger(L,3)); return 0; } // plan 109 §513 W6-1b-2b-1 (test only)
     else if(!strcmp(op,"view-arrow")) { View *cv=g->get_view_manager()->get_current_view(); // plan 109 §513 W6-1b-2b-1 (test only): the panel's arrow icon (View::callback)
         bool r = cv ? (luaL_checkinteger(L,2) < 0 ? cv->prev_party_member() : cv->next_party_member()) : false; lua_pushboolean(L,r); return 1; }

@@ -547,6 +547,7 @@ friend class Magic; // FIXME
  int u6_lv_area = -1, u6_lv_loc = -1, u6_lv_rec = -1, u6_lv_px = -1, u6_lv_py = -1; Obj *u6_lv_obj = NULL; bool u6_lv_ok = false;
  void u6_panel_cursor_erase() { int r, x, y; if(u6_panel_cursor_values(r, x, y)) u6_panel_cursor_commit(r, x, y); u6_oob_icon_restore(); }
  void u6_oob_icon_restore(bool need_shown = true); // plan 109 §513 W6-1b-2b-1: 0x16125(0)'s command icon with 04B3 past the roster (false: 0492 2 kept by a command, nuvie's cursor hidden)
+ void u6_note_mouse_event(const SDL_Event *e, sint32 x, sint32 y); // plan 109 §513 W6-1b-2b-2a: ds:3416's snapshot from a mouse event
  // S14b-4: 0x16125(0) from outside a prompt (the solo key 0x1408B, party mode 0x13B62): the idle focus, else a command's
  void u6_focus_clear(); // S14d: 0x14090
  void u6_erase_any() { int r, x, y; if(mode == EQUIP_MODE && input.select_from_inventory && u6_panel_cursor_values(r, x, y)) { u6_panel_cursor_commit(r, x, y); u6_oob_icon_restore(); }

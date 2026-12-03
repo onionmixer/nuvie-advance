@@ -2200,6 +2200,19 @@ void Screen::draw_line (int sx, int sy, int ex, int ey, uint8 color)
 }
 
 
+/* plan 109 §513 W6-1b-2b-2a: SDL2 delivers mouse events already in the renderer's logical size (SDL_render.h: "mouse and touch
+ * events in the window will be filtered and scaled so they seem to arrive within the logical resolution"), which is
+ * width * window_scale_w by height * window_scale_h (init_sdl2_window, set_non_square_pixels); SDL1: GUI's scale_factor division */
+void Screen::u6_event_coords(sint32 *x, sint32 *y)
+{
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+    *x = (sint32)((float)*x / window_scale_w);
+    *y = (sint32)((float)*y / window_scale_h);
+#else
+    if(scale_factor != 1) { *x /= scale_factor; *y /= scale_factor; }
+#endif
+}
+
 void Screen::get_mouse_location(sint32 *x, sint32 *y)
 {
     SDL_GetMouseState(x, y);

@@ -280,12 +280,14 @@ GUI_status SaveDialog::KeyDown(SDL_Keysym key)
 		fake_event.type = fake_event.button.type = SDL_MOUSEBUTTONDOWN;
 		fake_event.button.state = SDL_RELEASED;
 		fake_event.button.button = SDL_BUTTON_LEFT;
+		GUI::get_gui()->u6_synthetic_mouse = true; // plan 109 §513 W6-1b-2b-2a: not the mouse's state (ds:3416)
 		GUI::get_gui()->HandleEvent(&fake_event);
 
 		fake_event.button.x = x; //GUI::HandleEvent divides by scale so we need to restore it
 		fake_event.button.y = y;
 		fake_event.type = fake_event.button.type = SDL_MOUSEBUTTONUP;
 		GUI::get_gui()->HandleEvent(&fake_event);
+		GUI::get_gui()->u6_synthetic_mouse = false;
 		break;
 	}
 	case CANCEL_ACTION_KEY: return close_dialog();

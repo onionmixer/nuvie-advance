@@ -254,6 +254,19 @@ GUI:: HandleEvent(SDL_Event *event)
 	RightEventSave right_save;
 
 	right_event_begin(event, right_save); // before any routing: drags, blocks and locks still count the press
+	// [U6 orig] plan 109 §513 W6-1b-2b-2a: the poll FUN_3af3_009f stores this mouse change in ds:3416 before the code is
+	// handled - the event's own coordinates (not the SDL2 rewrite below to the current state)
+	if(!u6_synthetic_mouse && (event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEBUTTONUP || event->type == SDL_MOUSEMOTION))
+	{
+		Game *game = Game::get_game();
+		if(game && game->get_game_type() == NUVIE_GAME_U6 && game->get_event())
+		{
+			sint32 mx = event->type == SDL_MOUSEMOTION ? event->motion.x : event->button.x;
+			sint32 my = event->type == SDL_MOUSEMOTION ? event->motion.y : event->button.y;
+			screen->u6_event_coords(&mx, &my);
+			game->get_event()->u6_note_mouse_event(event, mx, my);
+		}
+	}
 	// [U6 orig] a key read drops the mouse walk target ds:04C6/04C8 (0x16464-0x1646E), whichever widget takes the
 	// key; modifier keys alone are no BIOS key (plans 47, 48)
 	if(event->type == SDL_KEYDOWN && !(event->key.keysym.sym >= SDLK_LCTRL && event->key.keysym.sym <= SDLK_RGUI))

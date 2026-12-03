@@ -228,6 +228,12 @@ class ViewManager
  // -1: none. Cleared by any set_party_member outside a carry (the calls that only copy 04B3 between views / restore it)
  sint16 u6_oob = -1;
  int u6_oob_carry = 0;
+ // [U6 orig] plan 109 §513 W6-1b-2b-2a: the mouse struct ds:3416 (FUN_3af3_0000 / 009f): +0 left & 1, +1 right & 2, +2 x (CX >> 1),
+ // +4 y - as the input wait's poll last saw them: SDL's state at the first loop frame, then each mouse event in its order (GUI::HandleEvent;
+ // Game::update_once's discarded ones too)
+ uint8 u6_mouse_btn = 0; sint16 u6_mouse_x = 0, u6_mouse_y = 0; bool u6_mouse_seen = false;
+ void u6_mouse_note(uint8 btn, sint32 sx, sint32 sy);
+ void u6_mouse_begin(); // seen false: SDL's current state (FUN_3af3_0000's reset + first poll), once
  struct U6OobCarry { ViewManager *v; U6OobCarry(ViewManager *x) : v(x) { if(v) v->u6_oob_carry++; } ~U6OobCarry() { if(v) v->u6_oob_carry--; } };
  void u6_oob_clear(const char *why);
  bool u6_oob_step(View *v);                     // 0x1715C past the roster: 04B3 - 1, 033A (into the roster: that member)

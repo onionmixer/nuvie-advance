@@ -1106,10 +1106,51 @@ bool ViewManager::u6_oob_step(View *v)
  * INT ds:3433 (one byte per actor; DEX 0 made 1 at the load, 0x2AE9A - nuvie's dex too), the roster ds:3533 (16), roster[0x10]
  * ds:3543 (0x2D13D's attack-spell caster, never cleared - Player::u6_cast_caster), the worktype far pointer ds:3544 (offset
  * 0x0008, segment 0x54A9 in the reference environment; overwritten by an F4e save: unknown), the record words ds:3548
- * (0xC00 records, the bridge's model). Everything else (ds:3416..3432, the other variables) is not modelled: false */
+ * (0xC00 records, the bridge's model); W6-1b-2b-2a: the mouse struct ds:3416..341D and its found byte 342E. Everything else
+ * (ds:341E..342D, 342F.., the other variables) is not modelled: false */
+/* [U6 orig] plan 109 §513 W6-1b-2b-2a: FUN_3af3_009f's values - x = CX >> 1 (0..319 in mode 13h), y = DX (0..199); nuvie's
+ * screen coordinates less the game offset, clamped into that range */
+void ViewManager::u6_mouse_begin()
+{
+ if(u6_mouse_seen)
+   return;
+ sint32 mx = 0, my = 0; Uint32 st = SDL_GetMouseState(NULL, NULL);
+ Game::get_game()->get_screen()->get_mouse_location(&mx, &my);
+ u6_mouse_note((uint8)(((st & SDL_BUTTON_LMASK) ? 1 : 0) | ((st & SDL_BUTTON_RMASK) ? 2 : 0)), mx, my);
+}
+
+void ViewManager::u6_mouse_note(uint8 btn, sint32 sx, sint32 sy)
+{
+ Game *g = Game::get_game();
+ sint32 x = sx - (sint32)g->get_game_x_offset(), y = sy - (sint32)g->get_game_y_offset();
+ u6_mouse_x = (sint16)(x < 0 ? 0 : x > 319 ? 319 : x);
+ u6_mouse_y = (sint16)(y < 0 ? 0 : y > 199 ? 199 : y);
+ u6_mouse_btn = btn & 3;
+ u6_mouse_seen = true;
+}
+
 bool ViewManager::u6_ds_byte(uint16 off, uint8 &v) const
 {
  ActorManager *am = Game::get_game()->get_actor_manager();
+ if(off >= 0x3416 && off < 0x341E)
+   {
+    // [U6 orig] plan 109 §513 W6-1b-2b-2a: the mouse struct (3AF30.c / 3AFCF.c): 3416 left (0 / 1), 3417 right (0 / 2), 3418 x,
+    // 341A y (words), 341C / 341D written by no code (capstone sweep: 0 references) - BSS 0
+    if(!u6_mouse_seen)
+      const_cast<ViewManager *>(this)->u6_mouse_begin(); // (no loop frame ran yet)
+    switch(off - 0x3416)
+      {
+       case 0: v = u6_mouse_btn & 1; break;
+       case 1: v = u6_mouse_btn & 2; break;
+       case 2: v = (uint8)u6_mouse_x; break;
+       case 3: v = (uint8)((uint16)u6_mouse_x >> 8); break;
+       case 4: v = (uint8)u6_mouse_y; break;
+       case 5: v = (uint8)((uint16)u6_mouse_y >> 8); break;
+       default: v = 0; break;
+      }
+    return true;
+   }
+ if(off == 0x342E) { v = 1; return true; } // (+0x18: the mouse found - nuvie always has one; the original may not)
  if(off >= 0x3236 && off < 0x3316) { v = (uint8)party->u6_raw_names()[off - 0x3236]; return true; }
  if(off >= 0x3316 && off < 0x3416) { Actor *a = am ? am->get_actor((uint8)(off - 0x3316)) : NULL; if(!a) return false; v = a->get_dexterity(); return true; }
  if(off >= 0x3433 && off < 0x3533) { Actor *a = am ? am->get_actor((uint8)(off - 0x3433)) : NULL; if(!a) return false; v = a->get_intelligence(); return true; }

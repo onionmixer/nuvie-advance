@@ -88,6 +88,7 @@ protected:
   uint32 right_press_seq, right_down_id, right_dispatch_down_id, right_release_id;
 
 public:
+	bool u6_synthetic_mouse = false; // plan 109 §513 W6-1b-2b-2a: a UI-made click (SaveDialog's key) - no mouse change for ds:3416
   struct RightEventSave { uint32 dispatch_down_id, release_id; };
   static const int mouseclick_delay; /* SB-X */
 

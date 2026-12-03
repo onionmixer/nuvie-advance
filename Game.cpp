@@ -810,6 +810,7 @@ void Game::update_once(bool process_gui_input, bool run_converse)
 
     event->update_timers();
     if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return;
+    if(game_type==NUVIE_GAME_U6) view_manager->u6_mouse_begin(); // plan 109 §513 W6-1b-2b-2a: FUN_3af3_0000's first poll
     if(process_gui_input && !event->u6_idle_input_poll()) return; // refused prefix owns this frame
 
     SDL_Event event;
@@ -818,7 +819,17 @@ void Game::update_once(bool process_gui_input, bool run_converse)
       if(process_gui_input)
          gui->HandleEvent(&event);
       else
+        {
          gui->right_event_discarded(&event); // the right press is gone too (plan 46)
+         // [U6 orig] plan 109 §513 W6-1b-2b-2a: no poll while the effect runs; the input wait's next FUN_3af3_009f reads the
+         // mouse as it is then - the discarded mouse changes are applied in their order
+         if(game_type==NUVIE_GAME_U6 && (event.type==SDL_MOUSEBUTTONDOWN || event.type==SDL_MOUSEBUTTONUP || event.type==SDL_MOUSEMOTION))
+           {
+            sint32 mx = event.type==SDL_MOUSEMOTION ? event.motion.x : event.button.x, my = event.type==SDL_MOUSEMOTION ? event.motion.y : event.button.y;
+            screen->u6_event_coords(&mx, &my);
+            this->event->u6_note_mouse_event(&event, mx, my);
+           }
+        }
       if(game_type==NUVIE_GAME_U6 && guarded && (gen!=b->generation() || (active && !b->active()))) b->effects_note_refused();
       if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return;
     }

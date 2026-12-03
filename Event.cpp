@@ -279,6 +279,23 @@ void Event::u6_command_checkpoint() {
   }
 }
 
+/* [U6 orig] plan 109 §513 W6-1b-2b-2a: the mouse struct ds:3416 as the input wait's poll (16399's FUN_3af3_009f) leaves it -
+ * the event's own buttons and coordinates (x / y: the event's, scaled by GUI::HandleEvent before its SDL2 rewrite to the
+ * current state). Called by GUI::HandleEvent before any routing: every dispatch path (Event::update, Game::update_once, GUI::Run),
+ * after Event::update's checkpoint (0x13A67 draws with the struct before this event) */
+void Event::u6_note_mouse_event(const SDL_Event *e, sint32 x, sint32 y) {
+  view_manager->u6_mouse_begin(); // (normally done at the loop's start already)
+  uint8 btn = view_manager->u6_mouse_btn;
+  if (e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP) {
+    const uint8 bit = e->button.button == SDL_BUTTON_LEFT ? 1 : e->button.button == SDL_BUTTON_RIGHT ? 2 : 0;
+    btn = e->type == SDL_MOUSEBUTTONDOWN ? (btn | bit) : (btn & ~bit);
+  } else if (e->type == SDL_MOUSEMOTION)
+    btn = (uint8)(((e->motion.state & SDL_BUTTON_LMASK) ? 1 : 0) | ((e->motion.state & SDL_BUTTON_RMASK) ? 2 : 0));
+  else
+    return;
+  view_manager->u6_mouse_note(btn, x, y);
+}
+
 bool Event::update() {
   bool idle = true;
   game->get_map_window()->u6_effect_frame_begin();
@@ -286,6 +303,7 @@ bool Event::update() {
   update_timers();
   if(game->get_game_type()==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return false;
 
+  if(game->get_game_type()==NUVIE_GAME_U6) view_manager->u6_mouse_begin(); // plan 109 §513 W6-1b-2b-2a: FUN_3af3_0000's first poll
   if(!u6_idle_input_poll()) return false; // refused prefix: leave native input queued for the next frame
   // polled
   SDL_Event event;
