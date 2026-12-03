@@ -405,14 +405,19 @@ void InventoryWidget::display_arrows()
  if(game_type == NUVIE_GAME_U6)
    num_objects = u6_shown_count(); // [U6 orig] plan 109 §513: 1DF45's arrows (07CE / 07CE + 0xC < E6F6) on the listed objects
 
- if(num_objects <= 12) //reset row_offset if we only have one page of objects
+ // [U6 orig] plan 109 §513 (the row): 07CE changes only at 0x171E4 / 0x1E2B5 / 0x24235 (= 0), 0x1E45A / 0x1E48E (+-4) and 0x1DF45's one
+ // -4 (IDA xrefs to ds:07CE) - never because the list is short: a row kept past a shrunk E6F6 (2b-2b-2's mixed end) stays drawn
+ const bool u6_rows = Game::get_game()->get_view_manager() && Game::get_game()->get_view_manager()->u6_cache_classic();
+ if(num_objects <= 12 && !u6_rows) //reset row_offset if we only have one page of objects
    row_offset = 0;
 
+ selftest_arrows = 0; // (test only)
  if(row_offset > 0) //display top arrow
-    font->drawChar(screen, 24, area.x, area.y + 16);
+   { font->drawChar(screen, 24, area.x, area.y + 16); selftest_arrows |= 1; }
 
- if(num_objects - row_offset * 4 > 12) //display bottom arrow
-    font->drawChar(screen, 25, area.x, area.y + 3 * 16 + 8);
+ if(u6_rows ? (sint32)(row_offset * 4 + 12) < (sint32)num_objects // [U6 orig] 1DF45.c 63-69: 07CE + 0xC < E6F6
+            : num_objects - row_offset * 4 > 12) //display bottom arrow
+   { font->drawChar(screen, 25, area.x, area.y + 3 * 16 + 8); selftest_arrows |= 2; }
 }
 
 bool InventoryWidget::u6_in_grid(int x, int y) const

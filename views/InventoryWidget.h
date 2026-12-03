@@ -131,6 +131,7 @@ protected:
  void u6_enter_container(Obj *obj); // plan 109 §513 2b-2: 0x171E1 -> 0x171E4 (07CE = 0, 0x1E272)
  void u6_leave_container();         // plan 109 §513 2b-2: 0x171D9 -> 0x171E4 // plan 109 S14c: ds:E6F6 - the listed objects (grid_skip's filter)
  std::vector<uint16> *selftest_qty_sink; // plan 109i-42 section 205: test only, the counts drawn while set
+ int selftest_arrows = 0; // plan 109 §513 the row (test only): display_arrows' last drawing - 1 top, 2 bottom
 
 
 };

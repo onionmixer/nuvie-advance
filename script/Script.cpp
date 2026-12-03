@@ -4992,6 +4992,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         bool moved = luaL_checkinteger(L,2) > 0 ? w->down_arrow() : w->up_arrow();
         w->Display(true);   // (the real drawing after it: display_arrows' own row reset)
         lua_pushboolean(L,moved); lua_pushinteger(L,w->u6_row_offset()); return 2; }
+    else if(!strcmp(op,"inv-arrows")) { lua_pushinteger(L,g->get_view_manager()->get_inventory_view()->get_inventory_widget()->selftest_arrows); return 1; } // plan 109 §513 the row (test only): the last display_arrows' arrows (1 top, 2 bottom)
     else if(!strcmp(op,"inv-cursor-slot")) { // plan 109 §513 (test only): the inventory cursor put on doll location n (no erase)
         g->get_view_manager()->get_inventory_view()->moveCursorToSlot((uint8)luaL_checkinteger(L,2)); return 0; }
     else if(!strcmp(op,"u6-slot")) { lua_pushinteger(L,g->get_view_manager()->u6_cache_slot((int)luaL_checkinteger(L,2))); return 1; } // plan 109 §513 C2b-2 (test only): E6E4[k]
