@@ -4260,6 +4260,23 @@ void Event::u6_raw_repeat() {
       u6_latch_pending = true;
     return;
   }
+  if (cb && mode == INPUT_MODE && last_mode == USE_MODE && usecode
+      && ((usecode->is_script_running() && usecode->get_running_script()->get_state() == NUVIE_SCRIPT_GET_DIRECTION)
+          || (callback_target == static_cast<CallBack *>(static_cast<U6UseCode *>(usecode)) && callback_user_data
+              && (((Obj *) callback_user_data)->obj_n == OBJ_U6_SHOVEL || ((Obj *) callback_user_data)->obj_n == OBJ_U6_PICK)))) {
+    // [U6 orig] W6-1b-6b-2b-3: the telescope 0x35127 (the Lua script's "Direction-") / shovel / pick 0x34656 direction read gets
+    // 2CC5, not 0x80 -> "nowhere." (35127.c / 34656.c 61-62): nuvie's cancel there (the script resumed with nil / the
+    // callback's USE_EVENT_INPUT_CANCEL); then the latch left unless 2CC5 is 0x82 / 0x89 / 0xAA
+    const sint8 pa = cb->get_selected_action();
+    const int c = pa < 0 ? 0xFF : 0x81 + pa;
+    const bool inv = input.select_from_inventory;
+    cancelAction();
+    if (inv)
+      u6_release_inv_focus();
+    if (c != 0x82 && c != 0x89 && c != 0xAA)
+      u6_latch_pending = true;
+    return;
+  }
   if (cb && mode == INPUT_MODE && u6_use_target_prompt()) {
     const uint16 un = ((Obj *) callback_user_data)->obj_n;
     if (un == OBJ_U6_KEY || un == OBJ_U6_LOCK_PICK) {
