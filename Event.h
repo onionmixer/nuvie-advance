@@ -180,9 +180,8 @@ friend class Magic; // FIXME
  bool u6_drop_cmd;        // this Drop was opened as a command (drop_start); MapWindow drags clear it
  bool u6_drop_active;     // the original Drop runs for drop_obj
  bool u6_drop_latch_next = false, u6_drop_latched = false, u6_latch_focused = false;
- bool u6_latch_pending = false;
  void u6_drop_location_raw(); // [U6 orig] §220h / W6-1b-6b-2a: a non-pick code at Drop's Location (30B6A.c 50: B6AF / B6B1 as they are)
- void u6_release_inv_focus(); // [U6 orig] plan 109 §513 W6-1b-6b-1: ds:0578 left set - the next command read is 0x8E
+ void u6_release_inv_focus(); // [U6 orig] plan 109 §513 W6-1b-6b-2a: the inventory widget's GUI focus released after a read's end
  bool u6_attack_latched = false; // [U6 orig] plan 109 §513 W6-1b-6a-2d-1: an Attack whose first read was the latch's 0x8E
  // [U6 orig] plan 109 §513 W6-1b-6a-2c-3b-1: ds:0497 (set by the idle TAB 0x16D89, cleared by a focus-1 Enter with 04BE = 0) and
  // a latched map Move's direction read with the map focus (u6_mdir 1 / 0 after space / ESC, -1 none); the latch's focus
@@ -518,6 +517,8 @@ friend class Magic; // FIXME
  // [U6 orig] plan 109i-42 §244 (S14 step 1): ds:B6B3, the last picked record (BSS 0 at start: entry 0x10000 zeroes
  // DS:322E..EDF9). Mirrored at 0x15747's map picks; the other writers are later steps. Nothing reads it yet
  int u6_pick_rec = 0;
+ bool u6_latch_pending = false; // [U6 orig] plan 109 §513 W6-1b-6b-1: ds:0578 left set - the next command read is 0x8E
+ bool u6_use_stale = false; // [U6 orig] plan 109 §513 W6-1b-6b-2b-2: the potion / orb read ended by 0xA9 - the helper goes on with the words as they are
  int u6_pick_dark = 0; // [U6 orig] §246: ds:B6DF, 0x15747's black view tile (BSS 0)
  void u6_map_pick_rec(int x, int y, int z); // 0x15747's map branch on the model (kept when the model cannot say)
  void u6_pick_command(char cmd); // §246: Get 0x30F85 / Use 0x35809 / Look 0x302F7's own B6B3 changes on the model

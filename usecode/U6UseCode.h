@@ -185,6 +185,7 @@ class U6UseCode: public UseCode, public CallBack
  bool use_beehive(Obj *obj, UseCodeEvent ev);
  bool use_horse(Obj *obj, UseCodeEvent ev);
  bool use_potion(Obj *obj, UseCodeEvent ev);
+ bool u6_potion_status = false; // plan 109 §513 W6-1b-6b-2b-2: the latched potion's party test is 9FAB & 0x80
  bool use_bell(Obj *obj, UseCodeEvent ev);
  bool use_fishing_pole(Obj *obj, UseCodeEvent ev);
  bool use_shovel(Obj *obj, UseCodeEvent ev);

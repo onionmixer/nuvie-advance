@@ -1880,6 +1880,12 @@ bool U6UseCode::use_orb(Obj *obj, UseCodeEvent ev)
  // [U6 orig] ESC/Space set BOTH target words to -1; helper 0x34E19 ignores input AX.
  int x = ev == USE_EVENT_INPUT_CANCEL ? -1 : target->x;
  int y = ev == USE_EVENT_INPUT_CANCEL ? -1 : target->y;
+ // [U6 orig] plan 109 §513 W6-1b-6b-2b-2: 0xA9 reaches the helper without 0x16399 - B6AF / B6B1 as they are (signed)
+ if(ev == USE_EVENT_INPUT_CANCEL && game->get_event()->u6_use_stale)
+ {
+	x = game->get_event()->u6_pick_x;
+	y = game->get_event()->u6_pick_y;
+ }
  int result = bridge->orb_gate(obj,x,y);
  if(result < 0 && active) return true; // a refused active command must not mutate through compatibility code
  if(result < 0)
@@ -2576,7 +2582,11 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
             scroll->display_string(static_cast<U6Actor *>(items.actor2_ref)->u6_name());
             scroll->display_string("\n");
 
-            if(party_num < 0) // can't force potions on non-party members
+            // [U6 orig] plan 109 §513 W6-1b-6b-2b-2: 32EC2 tests 9FAB[B6B3] & 0x80 (the status byte - a roster member can lack it,
+            // Party.cpp §375); nuvie's roster membership is kept for the ordinary pick (recorded)
+            const bool u6_member = u6_potion_status ? (static_cast<U6Actor *>(items.actor2_ref)->u6_status_byte() & 0x80) != 0
+                                                    : party_num >= 0;
+            if(!u6_member) // can't force potions on non-party members
                 scroll->display_string("No effect\n");
             else
             {
@@ -2642,6 +2652,40 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
             }
             return true;
         }
+    }
+    else if(ev == USE_EVENT_INPUT_CANCEL && !game->is_new_style() && game->get_event()->u6_use_stale)
+    {
+    	// [U6 orig] plan 109 §513 W6-1b-6b-2b-2: 0xA9 - 32EC2.c 328-375 with the words as they are: a -1 among B6B3 / B6AF / B6B1
+    	// -> "nothing"; else 0x1D15C(B6B3) + "\n", 9FAB[B6B3] & 0x80 or "No effect", then the effect on it
+    	Event *ue = game->get_event();
+    	const int b = (sint16) ue->u6_pick_rec;
+    	if(b == -1 || ue->u6_pick_x == -1 || ue->u6_pick_y == -1)
+    	{
+    		scroll->display_string("nothing\n");
+    		return true;
+    	}
+    	if(b >= 0 && b < 0x100)
+    	{
+    		items.actor2_ref = actor_manager->get_actor((uint8)b);
+    		items.obj_ref = NULL;
+    		items.mapcoord_ref = NULL;
+    		u6_potion_status = true;
+    		bool r = use_potion(obj, USE_EVENT_USE);
+    		u6_potion_status = false;
+    		return r;
+    	}
+    	// a record: 9FAB[B6B3] is past the 0x100-byte table - A0AB[B6B3 - 0x100] (ds:9FAB + 0x100 = 0xA0AB), that record's flags
+    	U6ObjListBridge *ub = U6ObjListBridge::get();
+    	Obj *ro = ub->active() ? ub->record_obj(b) : NULL;
+    	if(ro)
+    		scroll->display_string(game->get_event()->u6_name(ro));
+    	scroll->display_string("\n");
+    	const int fr = b - 0x100;
+    	if(ub->active() && fr >= 0 && fr < U6ObjList::N && !(ub->model().flags[fr] & 0x80))
+    		scroll->display_string("No effect\n");
+    	else if(getenv("U6_OBJLIST_TRACE")) // (the effect reads the actor tables with a record's number - a bug chain)
+    		fprintf(stderr, "U6OBJLIST stop: latched potion on record %d (A0AB[%d] & 0x80) (W6-1b-6b-2b-2, recorded)\n", b, fr);
+    	return true;
     }
     else if(ev == USE_EVENT_INPUT_CANCEL)
     {

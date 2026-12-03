@@ -4276,8 +4276,18 @@ void Event::u6_raw_repeat() {
         u6_latch_pending = true;
       return;
     }
-    if (getenv("U6_OBJLIST_TRACE")) // (the potion / orb go on with the stale words - W6-1b-6b-2b-2)
-      fprintf(stderr, "U6OBJLIST stop: 0xA9 in the potion / orb read (W6-1b-6b-2b-2, recorded)\n");
+    // [U6 orig] W6-1b-6b-2b-2: the potion (0x32EC2) / orb (0x34E19) read gets 2CC5 and does not look at it - the helper goes on
+    // with B6B3 / B6AF / B6B1 as they are (no 0x16399 on this path); the cancel carries them (u6_use_stale)
+    const sint8 pa = cb->get_selected_action();
+    const int c = pa < 0 ? 0xFF : 0x81 + pa;
+    const bool inv = input.select_from_inventory;
+    u6_use_stale = true;
+    cancelAction();
+    u6_use_stale = false;
+    if (inv)
+      u6_release_inv_focus();
+    if (c != 0x82 && c != 0x89 && c != 0xAA)
+      u6_latch_pending = true;
     return;
   }
   if (cb && ((mode == INPUT_MODE && u6_first_prompt() && !u6_drop_location_prompt()) || mode == ATTACK_MODE)) {
