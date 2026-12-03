@@ -4260,9 +4260,24 @@ void Event::u6_raw_repeat() {
       u6_latch_pending = true;
     return;
   }
-  if (cb && mode == INPUT_MODE && u6_use_target_prompt()) { // (W6-1b-6b-2b: each Use helper's own read - not yet)
-    if (getenv("U6_OBJLIST_TRACE"))
-      fprintf(stderr, "U6OBJLIST stop: 0xA9 in a Use helper's read (W6-1b-6b-2b, recorded)\n");
+  if (cb && mode == INPUT_MODE && u6_use_target_prompt()) {
+    const uint16 un = ((Obj *) callback_user_data)->obj_n;
+    if (un == OBJ_U6_KEY || un == OBJ_U6_LOCK_PICK) {
+      // [U6 orig] W6-1b-6b-2b-1: the key / lockpick's "On " (0x3241E): the read gets 2CC5, not 0x8E -> 0x32648 "%s\n"
+      // "nothing" (IDA 0x3246F-0x32656), the helper's cancel as for any returned key; then the latch left unless 2CC5 is
+      // 0x82 / 0x89 / 0xAA. An inventory focus in that read: its GUI focus released after the end (endAction hides it only)
+      const sint8 pa = cb->get_selected_action();
+      const int c = pa < 0 ? 0xFF : 0x81 + pa;
+      const bool inv = input.select_from_inventory;
+      cancelAction();
+      if (inv)
+        u6_release_inv_focus();
+      if (c != 0x82 && c != 0x89 && c != 0xAA)
+        u6_latch_pending = true;
+      return;
+    }
+    if (getenv("U6_OBJLIST_TRACE")) // (the potion / orb go on with the stale words - W6-1b-6b-2b-2)
+      fprintf(stderr, "U6OBJLIST stop: 0xA9 in the potion / orb read (W6-1b-6b-2b-2, recorded)\n");
     return;
   }
   if (cb && ((mode == INPUT_MODE && u6_first_prompt() && !u6_drop_location_prompt()) || mode == ATTACK_MODE)) {
