@@ -19,6 +19,7 @@ end
 
 if u6_refused then
 	_G.g_u6_spell_result = 2 -- [U6 orig] 0x21F03
+	if u6_spell_effects(0, "douse") == false then return false end -- [U6 orig] plan 109 §513 2b EBB2 E4b-2b: 0x21FB5 0x18F86
 	return magic_no_effect()
 end
 
@@ -28,9 +29,11 @@ if obj.obj_n == 90 then --torch
 	if u6_spell_delete_obj(obj, "douse") ~= 1 then return false end
 	print("\n")
 	print("A torch burned out.\n")
+	if u6_spell_effects(0, "douse") == false then return false end -- [U6 orig] plan 109 §513 2b EBB2 E4b-2b: 0x21FB5 0x18F86
 	return magic_success()
 end
 
 -- [U6 orig] plan 109 §513 2b EBB2 E4b-1: 0x21F69 - every other accepted (lit) object: frame & 2, A0AB &= 0x7F; then Success
 u6_obj_light(obj, (math.floor(obj.frame_n / 2) % 2) * 2, false)
+if u6_spell_effects(0, "douse") == false then return false end -- [U6 orig] plan 109 §513 2b EBB2 E4b-2b: 0x21FB5 0x18F86
 return magic_success()

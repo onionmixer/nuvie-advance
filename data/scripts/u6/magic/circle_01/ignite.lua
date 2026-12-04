@@ -22,10 +22,11 @@ end
 
 if u6_refused then
 	_G.g_u6_spell_result = 2 -- [U6 orig] 0x21F03
+	if u6_spell_effects(0, "ignite") == false then return false end -- [U6 orig] plan 109 §513 2b EBB2 E4b-2b: 0x21FB5 0x18F86
 	return magic_no_effect()
 end
 
-if obj.obj_n == 0xdf and obj.frame_n == 0 then --unlit keg (plan 109 §513 E4b-3: the original's 0x21F0B, not ported yet)
+if obj.obj_n == 0xdf and obj.frame_n == 0 then --unlit keg: 0x21F0B, ported in use_keg (its keg_redraw is this path's 0x18F86; plan 109 §513 E4b-3)
 	if use_keg(obj, true) == false or not current() then return false end
 	return magic_success()
 end
@@ -33,4 +34,5 @@ end
 -- [U6 orig] plan 109 §513 2b EBB2 E4b-1: 0x21F90 - every other accepted (unlit) object, a torch too (E4b-2a: not the torch
 -- [U6 orig] Use 0x32661 - no split / readying / count 0xC8 / "Torch is lit."): frame | 1, A0AB |= 0x80; then Success
 u6_obj_light(obj, obj.frame_n + 1, true)
+if u6_spell_effects(0, "ignite") == false then return false end -- [U6 orig] plan 109 §513 2b EBB2 E4b-2b: 0x21FB5 0x18F86
 return magic_success()
