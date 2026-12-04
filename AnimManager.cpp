@@ -529,7 +529,9 @@ uint16 TextAnim::callback(uint16 msg, CallBack *caller, void *msg_data)
 /*** TossAnim ***/
 TossAnim::TossAnim(Tile *tile, const MapCoord &start, const MapCoord &stop, uint16 pixels_per_sec, uint8 stop_flags)
 {
-    U6DirtyRect::unknown(); // [U6 orig] plan 109 §513 E2c-a: its 0x37CBD / 0x38C40 counterpart draws into the dirty rect
+    // [U6 orig] plan 109 §513 E2c-a: its 0x37CBD / 0x38C40 counterpart draws into the dirty rect - unless it is the visual
+    // of the flight just modelled (F3: the cannonball, tile 0x18F, cannon -> the stop square: the token)
+    U6DirtyRect::projectile_visual(tile ? tile->tile_num : 0, start.x, start.y, 1, &stop.x, &stop.y);
     tile_center = 0;
     actor_manager = Game::get_game()->get_actor_manager();
     obj_manager = Game::get_game()->get_obj_manager();

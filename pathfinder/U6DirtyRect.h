@@ -2,6 +2,8 @@
 #define __U6DirtyRect_h__
 
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <vector>
 
 /* [U6 orig] plan 109 §513 E2c-a: the screen dirty rect ds:ECBC / ECBE / ECC0 / ECC2 as far as nuvie can know it.
@@ -209,6 +211,7 @@ inline void projectile_visual(uint16_t tile, uint16_t fx, uint16_t fy, int count
 	Token &t = token();
 	bool same = t.on && count == t.n && t.tile == tile && t.fx == fx && t.fy == fy;
 	for(int i = 0; same && i < count; ++i) same = t.sx[i] == tx[i] && t.sy[i] == ty[i];
+	if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr, "U6DIRTY visual tile 0x%x targets %d %s\n", (unsigned)tile, count, same ? "kept" : "unknown");
 	if(same) { t.on = false; return; }
 	unknown();
 }

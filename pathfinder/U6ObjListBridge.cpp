@@ -3713,6 +3713,10 @@ void U6ObjListBridge::sync_payload()
 // This is an aiming port; the native Toss collision/damage/Exp suffix remains separate.
 int U6ObjListBridge::cannon_aim(Obj *source, uint16 *x, uint16 *y, uint8 *z)
 {
+    // [U6 orig] plan 109 §513 F3: the los (37CBD flags 0, tile 0x18F) leaves the dirty rect and its pending flight (the
+    // caller runs flight_effects); anything short of the commit leaves UNKNOWN
+    U6DirtyRect::token().on=false;U6DirtyRect::flight().on=false;
+    struct RectGuard { bool done; RectGuard() : done(false) {} ~RectGuard() { if(!done) U6DirtyRect::unknown(); } } rect_guard;
     if(effects_frame_refused()) return -1;
     if(!shadow) return 0;
     auto refuse=[&](const char *why)->int { stop(why); effects_note_refused(); return -1; };
@@ -3767,7 +3771,6 @@ int U6ObjListBridge::cannon_aim(Obj *source, uint16 *x, uint16 *y, uint8 *z)
                                       4,4,4,5,6,7,7,8, 5,5,5,6,7,7,8,8, 6,6,6,7,7,8,8,8, 7,7,7,7,8,8,8,8};
     U6ExplosionFootprint::Line path;
     U6ExplosionFootprint::State shared=explosion_state;
-    U6DirtyRect::unknown();   // plan 109 §513 E2c-a: tile 0x18F draws into the dirty rect
     {
         ModelFootprintHost lh(this,trial.get(),(uint8)aim.z);
         if(!U6ExplosionFootprint::line(lh,source->x,source->y,aim.x,aim.y,5,range_tbl,path,shared) || model_broken()
@@ -3784,6 +3787,11 @@ int U6ObjListBridge::cannon_aim(Obj *source, uint16 *x, uint16 *y, uint8 *z)
     std::copy(shared.hits,shared.hits+64,explosion_state.hits);                               // EC1E: the path's actors
     explosion_state.last_x=shared.last_x; explosion_state.last_y=shared.last_y;              // ds:EBFE/EC00
     *x=stop_x;*y=stop_y;*z=(uint8)aim.z;
+    uint16 ccx=0,ccy=0;                                              // ds:2C56 / 2C58 at the call
+    g->get_map_window()->u6_effect_centre(ccx,ccy);
+    U6DirtyRect::drawn_path(source->x,source->y,source->x+(sint16)(uint16)(aim.x-source->x),source->y+(sint16)(uint16)(aim.y-source->y),
+                            stop_x,stop_y,0x18F,ccx,ccy,path.stop_step);
+    rect_guard.done=true;
     {
         int frame=(m->objw[r]>>10)&0x3F;
         cannon_plan.valid=true;cannon_plan.reached=reached;cannon_plan.last_x=pass_x;cannon_plan.last_y=pass_y;
@@ -3793,6 +3801,11 @@ int U6ObjListBridge::cannon_aim(Obj *source, uint16 *x, uint16 *y, uint8 *z)
     }
     if(getenv("U6_SELFTEST")) fprintf(stderr,"SELFTEST CANNON aim source=%u,%u,%u request=%u,%u,%u clip=%u,%u,%u steps=%u reached=%d pass=%u,%u\n",
         source->x,source->y,source->z,aim.x,aim.y,aim.z,stop_x,stop_y,*z,aim.distance,reached?1:0,pass_x,pass_y);
+    if(getenv("U6_SELFTEST")) {
+        uint16 w4[4]={0,0,0,0};const bool known=U6DirtyRect::words(w4);
+        fprintf(stderr,"SELFTEST CANNON rect state=%u words=%d,%d,%d,%d centre=%u,%u stop=%d len=%d\n",(unsigned)U6DirtyRect::state(),
+                known ? (int)w4[0] : -1,known ? (int)w4[1] : -1,known ? (int)w4[2] : -1,known ? (int)w4[3] : -1,ccx,ccy,(int)path.stop_step,(int)path.length);
+    }
     return 1;
 }
 

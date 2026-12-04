@@ -4886,6 +4886,10 @@ bool U6UseCode::use_cannon(Obj *obj, UseCodeEvent ev)
         int aim=b->cannon_aim(obj,&target.x,&target.y,&target.z);
         if(aim<0 || b->effects_frame_refused() || gen!=b->generation() || (active && !b->active()))
         { b->effects_note_refused();return false; }
+        // [U6 orig] plan 109 §513 F3: 0x3316F's los runs its flight's own effects (1297E(0), 36E85(u, 5), the palette ticks,
+        // OFF, 0x12C6C) before 0x33174 - before the explosion / hit suffix (CannonballEffect)
+        if(aim>0 && (!b->flight_effects("cannon") || gen!=b->generation() || !b->active()))
+        { b->effects_note_refused();return false; }
 // FIXME: new UseCodeEffect(obj, cannonballtile, dir) // sets WAIT mode
         new CannonballEffect(obj,-1,aim>0 ? &target : NULL); // sets WAIT mode
         // Note: waits for effect to complete and sends MESG_EFFECT_COMPLETE
