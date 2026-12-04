@@ -54,7 +54,12 @@ for i=0,5 do
 		break
 	end
 	
-	projectile(0x188, actor.x, actor.y, new_target.x, new_target.y, 2, 0)
+	-- [U6 orig] plan 109 §513 F13: 0x2215E 1D59F(0x188, 8, &y, &x, the current target) - the drawn hop path (dirty rect, the
+	-- [U6 orig] flight effects, 0x12C6C); not reached -> the spell ends here, no hit (220F8 24-28); the visual to its stop
+	local reached, hx, hy = map_los_range_check(actor.x, actor.y, new_target.x, new_target.y, caster.z, 8, 0x188)
+	u6_flight_effects("chain bolt")
+	projectile(0x188, actor.x, actor.y, hx, hy, 2, 0)
+	if reached == false then return end
 	
 	actor = new_target
 	
