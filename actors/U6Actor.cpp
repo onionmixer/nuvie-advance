@@ -682,9 +682,14 @@ void U6Actor::u6_dismount_word(uint16 word)
  * conversation and its portrait display 0x2F969). */
 std::string U6Actor::u6_name()
 {
+	return u6_name((obj_n & 0x3FF) | ((frame_n & 0x3F) << 10));
+}
+
+std::string U6Actor::u6_name(uint16 cur_word)
+{
 	Game *g = Game::get_game();
 	uint8 st = u6_status_byte();
-	uint16 w = (obj_n & 0x3FF) | ((frame_n & 0x3F) << 10);
+	uint16 w = cur_word;
 	sint16 frame = (sint16)(w >> 10);
 	if(st & 0x80)
 	{

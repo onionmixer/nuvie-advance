@@ -74,7 +74,7 @@ class Player
  Actor *u6_weapon_actor_at(int i);   // plan 109 §513 D2b-2a: a changed word naming an actor record the attack takes as its weapon
  // plan 109 §513 D2b-2b-1: a changed word naming a free object record (type / frame / qty word from the model) the melee attack
  // reads only; u6_free_phantom gives a script-owned Obj of those words (new per call: the Lua GC deletes it)
- bool u6_weapon_free_at(int i, uint16 *type, uint8 *frame, uint16 *qtyw);
+ bool u6_weapon_free_at(int i, uint16 *type, uint8 *frame, uint16 *qtyw, Actor **who = NULL);
  Obj *u6_free_phantom(int i);
  Obj *u6_current_weapon_phantom() { return current_weapon >= 0 ? u6_free_phantom(current_weapon) : NULL; }
  bool u6_current_weapon_free() { uint16 t, q; uint8 f; return current_weapon >= 0 && u6_weapon_free_at(current_weapon, &t, &f, &q); }

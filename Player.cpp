@@ -1383,8 +1383,9 @@ void Player::u6_attack_recentre(uint16 range)
  * the actor's list before it is touched (a thrown / spent one may be gone) */
 /* [U6 orig] plan 109 §513 2b D2b-2a: a changed word r' < 0x100 - 0x2D865 / 0x2D13D attack with the actor record: name 0x1D15C,
  * range 0x2BA04 and damage 0x2C0D4 by its type word (creature damage for r' < 0x100), hit 0x2C8BF (not the attacker: the type
- * list). Taken when nuvie's Actor r' carries the model's type word and that type is a creature type of the scripts (actor_tbl)
- * other than the ship 0x19C (ranged: 0x2BB89 with an actor record - not ported); else NULL (the D2a stop, D2b-2b) */
+ * list). Taken when nuvie's Actor r' carries the model's type word and that type takes no record-writing branch (range 1,
+ * not 0x30 - D2b-2b-2a; the ship 0x19C has range 5); else NULL - a non-creature model word nuvie holds differently goes to
+ * u6_weapon_free_at (a phantom of the model's word), the rest to the stop */
 Actor *Player::u6_weapon_actor_at(int i)
 {
  U6ObjListBridge *br = U6ObjListBridge::get();
@@ -1393,26 +1394,41 @@ Actor *Player::u6_weapon_actor_at(int i)
  const int r = u6_ec0e[i];
  Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)r);
  const int t = br->model().objw[r] & 0x3FF;
- if(!a || a->get_obj_n() != t || t == 0x19C || !Game::get_game()->get_script()->u6_creature_type(t))
+ // (D2b-2b-2a: any type the attack only reads - range 1 (0x2BA04; every creature but the ship 0x19C, python) and not the glass
+ // sword 0x30 - non-creature actor records too: empty slots (type 0), F4c's object words; the creature test is 35F5:004B's)
+ if(!a || a->get_obj_n() != t || t == 0x30 || Game::get_game()->get_script()->call_get_weapon_range(t) != 1)
    return NULL;
  return a;
 }
 
-/* [U6 orig] plan 109 §513 2b D2b-2b-1: a changed word r' >= 0x100 that is a free record (no nuvie Obj; on the free chain, the
+/* [U6 orig] plan 109 §513 2b D2b-2b-1 / 2a: a changed word read through the model's words - r' >= 0x100 a free record (no nuvie Obj; on the free chain, the
  * allocator's kind 0) - 0x1AC65 cleared its word (0x1ADBF), or a load left a stale one (0x1CFDD). 0x2D865 / 0x2D13D read its type
  * word and qty word only when the type takes no record-writing branch: range 0x2BA04 == 1 (every missile / thrown / wand type is
  * in the range table 1AD5, python) and not the glass sword 0x30 (0x194C:17A5). Others keep the D2a stop (D2b-2b-2) */
-bool Player::u6_weapon_free_at(int i, uint16 *type, uint8 *frame, uint16 *qtyw)
+bool Player::u6_weapon_free_at(int i, uint16 *type, uint8 *frame, uint16 *qtyw, Actor **who)
 {
  U6ObjListBridge *br = U6ObjListBridge::get();
- if(!br->active() || i < 0 || i >= 8 || i >= (int)u6_weapons.size() || u6_ec0e[i] == u6_ec0e_built[i] || u6_ec0e[i] < 0x100)
+ if(who) *who = NULL;
+ if(!br->active() || i < 0 || i >= 8 || i >= (int)u6_weapons.size() || u6_ec0e[i] == u6_ec0e_built[i])
    return false;
  const int r = u6_ec0e[i];
- if(r >= U6ObjList::N || br->record_obj(r) || !br->record_free(r))
-   return false;
  const U6ObjList::Mem &mm = br->model();
+ if(r >= U6ObjList::N)
+   return false;
  const uint16 t = mm.objw[r] & 0x3FF;
  if(t == 0x30 || Game::get_game()->get_script()->call_get_weapon_range(t) != 1)
+   return false;
+ if(r < 0x100)
+   {
+    // [U6 orig] plan 109 §513 D2b-2b-2a: an actor record nuvie holds with another word (record 0 at 0,0,0 after the load: nuvie
+    // 0, the original's 0x1A0 - ActorManager.cpp 417-426) - the model's word, when it is no creature type (a creature's damage
+    // 0x2C0D4 / hit 0x2C8BF would need the Actor: the stop); the Actor itself when the words agree (u6_weapon_actor_at)
+    Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+    if(!a || a->get_obj_n() == t || Game::get_game()->get_script()->u6_creature_type(t))
+      return false;
+    if(who) *who = a;
+   }
+ else if(br->record_obj(r) || !br->record_free(r))
    return false;
  *type = t;
  *frame = (uint8)(mm.objw[r] >> 10);
@@ -1436,15 +1452,18 @@ Obj *Player::u6_free_phantom(int i)
 std::string Player::u6_free_name(int i)
 {
  uint16 t, q; uint8 f;
- if(!u6_weapon_free_at(i, &t, &f, &q))
+ Actor *who;
+ if(!u6_weapon_free_at(i, &t, &f, &q, &who))
    return std::string();
+ if(who)                               // 0x1D15C's actor rules with the model's current word (D2b-2b-2a)
+   return static_cast<U6Actor *>(who)->u6_name(U6ObjListBridge::get()->model().objw[u6_ec0e[i]]);
  const char *s = Game::get_game()->get_tile_manager()->u6_look_text(obj_manager->get_obj_tile_num(t) + f, MsgScroll::u6_plural);
  return s ? std::string(s) : std::string();
 }
 
-/* plan 109 §513 2b D2a..D2b-2b-1: the stop that remains for a changed word the attack cannot take - an actor record whose type
- * is not a creature of the scripts or is the ship 0x19C, a live record nuvie has no Obj for, a free record of a record-writing
- * type (range > 1 or the glass sword 0x30) - and for the first-range read 0x2DB2D (no write can come before it) */
+/* plan 109 §513 2b D2a..D2b-2b-2a: the stop that remains for a changed word the attack cannot take - any record whose model type
+ * takes a record-writing branch (range > 1, the glass sword 0x30), an actor record whose nuvie type differs from the model's on a
+ * creature type, a live object record nuvie has no Obj for - and for the first-range read 0x2DB2D (no write can come before it) */
 bool Player::u6_ec0e_changed(int i)
 {
  U6ObjListBridge *br = U6ObjListBridge::get();
@@ -1463,8 +1482,9 @@ Obj *Player::u6_weapon_at(int i)
    return NULL;
  // [U6 orig] plan 109 §513 2b D2b-1: 0x2D865 reads EC0E[1A27] (0x2D88E / 0x2DA30 / 0x2DA67) as the weapon record whatever it is
  // now - a changed word naming an object record nuvie holds gives that object (held or not, readied or not: no test); an actor
- // record the attack can take is u6_weapon_actor_at's (D2b-2a), a free melee-only record u6_weapon_free_at's (D2b-2b-1) - NULL
- // here; the rest stops the model (u6_ec0e_changed, D2b-2b-2)
+ // record the attack can take is u6_weapon_actor_at's (D2b-2a), a record read through its model words (a free object record,
+ // D2b-2b-1; an actor record nuvie holds with another, non-creature word, D2b-2b-2a) u6_weapon_free_at's - NULL here; the rest
+ // stops the model (u6_ec0e_changed, D2b-2b-2)
  U6ObjListBridge *br = U6ObjListBridge::get();
  if(br->active() && i < 8 && u6_ec0e[i] != u6_ec0e_built[i])
    {
