@@ -8,6 +8,7 @@ if actor == nil then return end
 
 local ret = spell_kill_actor(caster, actor)
 if ret == false then return false end
+_G.g_u6_spell_result = (ret == -1) and 0xfe or ret -- [U6 orig] plan 109 §513 2b EBB2: 0x2277A EBB2 = 21E06's ax (0xFE killed: the helper's -1)
 
 if ret == 2 then
 	magic_no_effect()
