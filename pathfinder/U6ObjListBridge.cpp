@@ -15420,7 +15420,8 @@ bool U6ObjListBridge::triple_squares(int ax,int ay,uint16 tx,uint16 ty,uint16 *x
  * passed) are committed, as the cannon's aim does; then, when path 0's end differs from the request (blocked or cut,
  * 0x37CBD:293-301), ec9e = 0x2B8E1(end, a) on the live model and 0x2D615 its owner 0x2D04C. ex / ey: every path's end.
  * Returns that record (-1 when the request was reached or nothing is there); ok false: no shadow model or refused.
- * weapon_rec: 0x2BB89's weapon record (param_1). [U6 orig] plan 109 §513 F2: one path leaves 37CBD's dirty rect by
+ * weapon_rec: 0x2BB89's weapon record (param_1); -2: no weapon object given (a test fixture's Lua table: UNKNOWN as
+ * before F2, no flight); -1: an Obj without a record (named stop). [U6 orig] plan 109 §513 F2: one path leaves 37CBD's dirty rect by
  * 0x2BB89's tile rule (0x2BBAB-0x2BC47: 29/36 -> basetile[0x37], 2A/32 -> basetile[0x38], 4F -> 188, 50 -> 189, 19C -> 18F,
  * 21 or (range > 1 and weapon == attacker) -> 18E, weapon == attacker -> 0, else basetile[t] + (objw >> 10)) and the
  * pending U6DirtyRect::flight (the caller runs flight_effects); a refusal leaves UNKNOWN, n > 1 (F2b) UNKNOWN. */
@@ -15442,7 +15443,7 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
         { stop("attack flight: the attacker is not where the model has its record");return -1; }
     const int fx=m->X(a),fy=m->Y(a),z=m->level,limit=z==0 ? 0x400 : 0x100;
     if(range<0 || range>8 || n<1 || n>3) { stop("attack flight: the range / path count is outside the model");return -1; }
-    if(weapon_rec<0 || weapon_rec>=U6ObjList::N || m->objw[weapon_rec]==0)
+    if(weapon_rec!=-2 && (weapon_rec<0 || weapon_rec>=U6ObjList::N || m->objw[weapon_rec]==0))
         { stop("attack flight: the weapon has no model record");return -1; }
     uint16 tx[3]={x,x,x},ty[3]={y,y,y};
     if(n>1 && !triple_squares(fx,fy,x,y,tx,ty))
@@ -15494,7 +15495,7 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
     }
     ok=true;
     uint16 tile=0;
-    if(n==1) {
+    if(n==1 && weapon_rec!=-2) {
         // [U6 orig] 0x2BB89's tile (0x2BBAB-0x2BC47; plan_e2c_b3 Q1): t = objw[weapon] & 0x3FF, frame = objw >> 10
         const uint16 w=m->objw[weapon_rec];const int t=w&0x3FF;
         if(t==0x29 || t==0x36) tile=basetile[0x37];
@@ -15514,9 +15515,9 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
             U6DirtyRect::drawn_path(fx,fy,fx+(sint16)(uint16)(x-fx),fy+(sint16)(uint16)(y-fy),ex[0],ey[0],tile,cx,cy,stop0);
         }
         rect_guard.done=true;
-    }                                                               // n > 1: UNKNOWN, no flight (F2b)
+    }                                                               // n > 1 (F2b) / no weapon given: UNKNOWN, no flight
     if(getenv("U6_OBJLIST_TRACE")) {
-        fprintf(stderr,"U6OBJLIST attack flight: weapon %d tile 0x%x len %d stop %d\n",weapon_rec,(unsigned)tile,(int)len0,(int)stop0);
+        fprintf(stderr,"U6OBJLIST attack flight tile: weapon %d tile 0x%x len %d stop %d\n",weapon_rec,(unsigned)tile,(int)len0,(int)stop0);
         fprintf(stderr,"U6OBJLIST attack flight: attacker %d %d,%d -> %d,%d range %d paths %d: end %d,%d reached %d record %d",
                 a,fx,fy,(int)x,(int)y,range,n,(int)ex[0],(int)ey[0],reached ? 1 : 0,rec);
         for(int i=1;i<n;++i) fprintf(stderr," | path %d %d,%d -> %d,%d",i,(int)tx[i],(int)ty[i],(int)ex[i],(int)ey[i]);
