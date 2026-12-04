@@ -15699,8 +15699,8 @@ void U6ObjListBridge::selftest_ambient(uint16 limit, uint16 driver, uint8 clock,
 
 /* [U6 orig] plan 109 §513 E1: the ambient-sound list as the original lays it out - ECA2[4] the types, ECAA the count, ECAC[4] the
  * distances (3725B / 37345, little-endian words) - for the out-of-range byte write ds:E6F9 + N (N 0x5A9..0x5BA, off = N - 0x5A9).
- * The written list is what 37345 plays until the next render rebuilds it (3733E + 3725B); a count or distance past the port's
- * range ends in effect_sound's stops */
+ * The written list is what 37345 plays until the next render rebuilds it (3733E + 3725B); a distance >= 0x100 plays with the
+ * original's 16-bit forms (E1b), a count past 4 ends in effect_sound's stop (E2) */
 int U6ObjListBridge::ambient_list_byte(int off, int v)
 {
     if(off < 0 || off > 17) return -1;
@@ -15716,8 +15716,9 @@ bool U6ObjListBridge::effect_sound()
     if(!ambient_ready()) return false;
     if(render_state.list.count>4 || !U6Ambient::valid_tune(render_state) || basetile.size()<=0xEC)
         { stop("ambient: unsupported list/tune/table before RNG"); return false; }
-    for(int i=0; i<render_state.list.count; ++i)
-        if(render_state.list.distance[i]>6) { stop("ambient: unsupported renderer distance before RNG"); return false; }
+    // [U6 orig] plan 109 §513 E1b: no distance bound - 37345's handlers compute in 16 bits and the port's event / random
+    // arguments are uint16 the same way (a distance >= 0x100 from the out-of-range byte write included); U6AmbientPcm follows
+    // 3BA34's signed length and 3B8AA's 0 = 65536 count
     ambient_config();
     AmbientHost host(sound_events,sound_wait_mark,sound_samples,sound_complete,ambient_failure);
     U6Ambient::sound(sound_state,render_state,idle_counter,
