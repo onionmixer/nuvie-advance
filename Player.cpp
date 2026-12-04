@@ -32,6 +32,7 @@
 #include "MapWindow.h"
 #include "GameClock.h"
 #include "MsgScroll.h"
+#include "TileManager.h"
 #include "Party.h"
 #include "Objlist.h"
 #include "U6objects.h"
@@ -1397,14 +1398,60 @@ Actor *Player::u6_weapon_actor_at(int i)
  return a;
 }
 
-// (D2b-1: u6_weapon_at gives an object record's Obj itself; this stop stays for the others and the first-range read)
+/* [U6 orig] plan 109 §513 2b D2b-2b-1: a changed word r' >= 0x100 that is a free record (no nuvie Obj; on the free chain, the
+ * allocator's kind 0) - 0x1AC65 cleared its word (0x1ADBF), or a load left a stale one (0x1CFDD). 0x2D865 / 0x2D13D read its type
+ * word and qty word only when the type takes no record-writing branch: range 0x2BA04 == 1 (every missile / thrown / wand type is
+ * in the range table 1AD5, python) and not the glass sword 0x30 (0x194C:17A5). Others keep the D2a stop (D2b-2b-2) */
+bool Player::u6_weapon_free_at(int i, uint16 *type, uint8 *frame, uint16 *qtyw)
+{
+ U6ObjListBridge *br = U6ObjListBridge::get();
+ if(!br->active() || i < 0 || i >= 8 || i >= (int)u6_weapons.size() || u6_ec0e[i] == u6_ec0e_built[i] || u6_ec0e[i] < 0x100)
+   return false;
+ const int r = u6_ec0e[i];
+ if(r >= U6ObjList::N || br->record_obj(r) || !br->record_free(r))
+   return false;
+ const U6ObjList::Mem &mm = br->model();
+ const uint16 t = mm.objw[r] & 0x3FF;
+ if(t == 0x30 || Game::get_game()->get_script()->call_get_weapon_range(t) != 1)
+   return false;
+ *type = t;
+ *frame = (uint8)(mm.objw[r] >> 10);
+ *qtyw = mm.qty[r];
+ return true;
+}
+
+Obj *Player::u6_free_phantom(int i)
+{
+ uint16 t, q; uint8 f;
+ if(!u6_weapon_free_at(i, &t, &f, &q))
+   return NULL;
+ Obj *o = new Obj();                   // (engine location NONE: script-owned once pushed - nscript_obj_gc deletes it)
+ o->obj_n = t;
+ o->frame_n = f;
+ o->qty = q & 0xFF;                    // ds:4EE4 qty, 4EE5 quality
+ o->quality = q >> 8;
+ return o;
+}
+
+std::string Player::u6_free_name(int i)
+{
+ uint16 t, q; uint8 f;
+ if(!u6_weapon_free_at(i, &t, &f, &q))
+   return std::string();
+ const char *s = Game::get_game()->get_tile_manager()->u6_look_text(obj_manager->get_obj_tile_num(t) + f, MsgScroll::u6_plural);
+ return s ? std::string(s) : std::string();
+}
+
+/* plan 109 §513 2b D2a..D2b-2b-1: the stop that remains for a changed word the attack cannot take - an actor record whose type
+ * is not a creature of the scripts or is the ship 0x19C, a live record nuvie has no Obj for, a free record of a record-writing
+ * type (range > 1 or the glass sword 0x30) - and for the first-range read 0x2DB2D (no write can come before it) */
 bool Player::u6_ec0e_changed(int i)
 {
  U6ObjListBridge *br = U6ObjListBridge::get();
  if(i < 0 || i >= 8 || !br->active() || u6_ec0e[i] == u6_ec0e_built[i])
    return false;
  char m[160];
- snprintf(m, sizeof(m), "Attack: EC0E[%d] changed from record %d to record %d by an out-of-range byte write (not ported: D2b)",
+ snprintf(m, sizeof(m), "Attack: EC0E[%d] changed from record %d to record %d by an out-of-range byte write (not ported: D2b-2b-2)",
           i, (int)u6_ec0e_built[i], (int)u6_ec0e[i]);
  br->stop(m);
  return true;
@@ -1416,7 +1463,8 @@ Obj *Player::u6_weapon_at(int i)
    return NULL;
  // [U6 orig] plan 109 §513 2b D2b-1: 0x2D865 reads EC0E[1A27] (0x2D88E / 0x2DA30 / 0x2DA67) as the weapon record whatever it is
  // now - a changed word naming an object record nuvie holds gives that object (held or not, readied or not: no test); an actor
- // record the attack can take is u6_weapon_actor_at's (D2b-2a, NULL here); any other one stops the model (D2b-2b)
+ // record the attack can take is u6_weapon_actor_at's (D2b-2a), a free melee-only record u6_weapon_free_at's (D2b-2b-1) - NULL
+ // here; the rest stops the model (u6_ec0e_changed, D2b-2b-2)
  U6ObjListBridge *br = U6ObjListBridge::get();
  if(br->active() && i < 8 && u6_ec0e[i] != u6_ec0e_built[i])
    {
@@ -1425,6 +1473,9 @@ Obj *Player::u6_weapon_at(int i)
       return o;
     if(u6_weapon_actor_at(i))
       return NULL;                     // (D2b-2a: an actor record - the callers take u6_weapon_actor_at)
+    uint16 ft, fq; uint8 ff;
+    if(u6_weapon_free_at(i, &ft, &ff, &fq))
+      return NULL;                     // (D2b-2b-1: a free record - the callers take u6_weapon_free_at)
     u6_ec0e_changed(i);
    }
  U6LList *inv = actor->get_inventory_list();
@@ -1440,9 +1491,11 @@ const CombatType *Player::u6_combat_type()
    return actor->get_weapon(ACTOR_NO_READIABLE_LOCATION);   // bare hands / the ship's cannons
  Obj *o = u6_weapon_at(current_weapon);
  Actor *wa = o ? NULL : u6_weapon_actor_at(current_weapon);   // plan 109 §513 D2b-2a: by its type alone
- if(!o && !wa)
+ uint16 ft = 0, fq; uint8 ff;
+ const bool fr = !o && !wa && u6_weapon_free_at(current_weapon, &ft, &ff, &fq); // D2b-2b-1
+ if(!o && !wa && !fr)
    return NULL;
- const uint16 type = o ? o->obj_n : wa->get_obj_n();
+ const uint16 type = o ? o->obj_n : wa ? wa->get_obj_n() : ft;
  const CombatType *t = o ? actor->get_object_combat_type(type) : NULL;
  if(t)
    return t;
@@ -1554,7 +1607,9 @@ bool Player::attack_select_next_weapon(bool add_newline, bool use_attack_text)
    {
      Obj *o = u6_weapon_at(i);
      Actor *wa = o ? NULL : u6_weapon_actor_at(i);   // plan 109 §513 D2b-2a: an actor record (0x1D15C names it)
-     if(!o && !wa)
+     uint16 ft, fq; uint8 ff;
+     const bool fr = !o && !wa && u6_weapon_free_at(i, &ft, &ff, &fq); // D2b-2b-1: a free record
+     if(!o && !wa && !fr)
        return false;                           // gone in this command: the list ends here (the original keeps the record)
      current_weapon = i;
      if(use_attack_text == false)
@@ -1563,7 +1618,7 @@ bool Player::attack_select_next_weapon(bool add_newline, bool use_attack_text)
      if(add_newline)
        scroll->display_string("\n");
      scroll->display_fmt_string("Attack with %s-", o ? static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_name(o).c_str()
-                                                     : static_cast<U6Actor *>(wa)->u6_name().c_str());
+                                                     : wa ? static_cast<U6Actor *>(wa)->u6_name().c_str() : u6_free_name(i).c_str());
      return true;
    }
    return false;
@@ -1635,6 +1690,8 @@ void Player::attack(MapCoord target, Actor *target_actor)
        actor->attack_with(w, target, target_actor);   // §154: the list's object (NULL: bare hands / the ship)
      else if(wa)
        actor->attack_with(NULL, target, target_actor, wa); // plan 109 §513 D2b-2a: an actor record as the weapon
+     else if(Obj *ph = u6_free_phantom(current_weapon))
+       actor->attack_with(ph, target, target_actor);       // plan 109 §513 D2b-2b-1: a free record's words (script-owned)
    }
    else
      actor->attack(current_weapon, target, target_actor);

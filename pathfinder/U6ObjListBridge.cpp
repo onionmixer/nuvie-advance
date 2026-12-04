@@ -14102,6 +14102,17 @@ bool U6ObjListBridge::actor_on_map(Actor *a) const
     return !(Game::get_game()->get_party()->is_in_vehicle() && a->is_in_party() && n != 0);
 }
 
+bool U6ObjListBridge::record_free(int r) const
+{
+    if(!shadow || !m || r < 0x100 || r >= U6ObjList::N)
+        return false;
+    int n = 0;
+    for(int a = m->obj_free; a >= 0x100 && a < U6ObjList::N && n < U6ObjList::N; a = m->nxt[a], n++)
+        if(a == r)
+            return m->alloc_kind(r, NULL) == 0;
+    return false;
+}
+
 bool U6ObjListBridge::record_xy(int r, int &x, int &y) const
 {
     x = y = 0;

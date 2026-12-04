@@ -72,6 +72,13 @@ class Player
  bool u6_ec0e_changed(int i);
  public:
  Actor *u6_weapon_actor_at(int i);   // plan 109 §513 D2b-2a: a changed word naming an actor record the attack takes as its weapon
+ // plan 109 §513 D2b-2b-1: a changed word naming a free object record (type / frame / qty word from the model) the melee attack
+ // reads only; u6_free_phantom gives a script-owned Obj of those words (new per call: the Lua GC deletes it)
+ bool u6_weapon_free_at(int i, uint16 *type, uint8 *frame, uint16 *qtyw);
+ Obj *u6_free_phantom(int i);
+ Obj *u6_current_weapon_phantom() { return current_weapon >= 0 ? u6_free_phantom(current_weapon) : NULL; }
+ bool u6_current_weapon_free() { uint16 t, q; uint8 f; return current_weapon >= 0 && u6_weapon_free_at(current_weapon, &t, &f, &q); }
+ std::string u6_free_name(int i);    // 0x1D15C for a record >= 0x100: the tile name of type + frame (0x1D0DB)
  private:         // the entry's word differs from the built one: the model is stopped (D2b: not ported)
  CombatType u6_tool_type;             // a listed weapon without a CombatType (scythe, hoe ...): its type for the range test
 
