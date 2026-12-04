@@ -16204,6 +16204,24 @@ int U6ObjListBridge::ambient_list_byte(int off, int v)
     return (*w >> sh) & 0xFF;
 }
 
+/* [U6 orig] plan 109 §513 R1: Ready / Unready's byte E6F9 + N (the gate u6_e6f9_n_modelled) into the words 37345 reads past the
+ * list (E2: type[i] = ECA2 + 2i, distance[i] = ECAC + 2i): the dirty rect ECBC..ECC3 (N 0x5C3..0x5CA), the past distance words
+ * ECC8..ECCD (N 0x5CF..0x5D4), ECB8's high byte 1 (N 0x5C0) and EDF8's high byte (N 0x700) -> unknown; the other accepted N
+ * (ECA0, ECB4, ECB8's low byte / high byte 0, the atexit table, SEARCHPATH's buffers, EDF8's low byte) never make a type word
+ * and have no reader in play (plan_r1_runtime_noeffect.md) */
+void U6ObjListBridge::ambient_past_byte(int n, uint8 v)
+{
+    if(n >= 0x5C3 && n <= 0x5CA) U6DirtyRect::write_byte(n - 0x5C3, v);
+    else if(n >= 0x5CF && n <= 0x5D4)
+    {
+        uint16_t &w = U6Ambient::past_distance()[1 + ((n - 0x5CF) >> 1)];
+        w = ((n - 0x5CF) & 1) ? (uint16_t)((w & 0x00FF) | (v << 8)) : (uint16_t)((w & 0xFF00) | v);
+    }
+    else if(n == 0x5C0 && v) U6Ambient::past_unknown() |= 1;
+    else if(n == 0x700) U6Ambient::past_unknown() |= 2;
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST past byte N %d v %d unknown %d\n", n, v, U6Ambient::past_unknown());
+}
+
 bool U6ObjListBridge::effect_sound()
 {
     if(!ambient_ready()) return false;
@@ -16229,6 +16247,11 @@ bool U6ObjListBridge::effect_sound()
     {
         if(U6Ambient::is_type(render_state.list.count))
             { stop("ambient E2: the count word (entry 4) is a sound type before RNG"); return false; }
+        // plan 109 §513 R1: a past word written to a value nuvie does not know, among the entries the loop reaches
+        if((U6Ambient::past_unknown() & 1) && render_state.list.count>11)
+            { stop("ambient E2: ECB8's high byte written 1 (entry 11: a driver offset | 0x100) before RNG"); return false; }
+        if((U6Ambient::past_unknown() & 2) && render_state.list.count>171)
+            { stop("ambient E2: EDF8's high byte written (entry 171: strtok's pointer) before RNG"); return false; }
         if(render_state.list.count>13) {
             if(!U6DirtyRect::words(past_words))
                 { stop("ambient E2: the dirty rect (E2c) holds drawn pixels / stack residue before RNG"); return false; }

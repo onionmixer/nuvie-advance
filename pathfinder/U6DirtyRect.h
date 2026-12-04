@@ -60,6 +60,19 @@ inline bool words(uint16_t out[4])
 	}
 }
 
+/* [U6 orig] plan 109 §513 R1: Ready / Unready's class-8 byte E6F9 + N for N 0x5C3..0x5CA writes byte k of ECBC..ECC3 (k = N -
+ * 0x5C3): BSS0 / RESET / KNOWN -> KNOWN with that byte (only 37345's E2 reads the residue; 37A0F / 37CBD / 38C40 reset before
+ * their reads); UNKNOWN stays (a touch either way) */
+inline void write_byte(int k, uint8_t v)
+{
+	uint16_t w[4];
+	if(k < 0 || k > 7 || !words(w)) return;
+	uint16_t &x = w[k >> 1];
+	x = (k & 1) ? (uint16_t)((x & 0x00FF) | (v << 8)) : (uint16_t)((x & 0xFF00) | v);
+	state() = KNOWN;
+	for(int i = 0; i < 4; ++i) known_words()[i] = w[i];
+}
+
 /* a tile-0 los_range_check path of `length` pixel steps that stopped at step `stop_step` (-1: never stopped) */
 inline void undrawn_path(int32_t length, int32_t stop_step)
 {

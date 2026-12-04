@@ -57,22 +57,31 @@ inline bool ends_in_list(const State &s, const U6Render::State &r, uint16_t tick
 	return false;
 }
 
+/* [U6 orig] plan 109 §513 R1: the distance words of past entries 13..16, ECC6 / ECC8 / ECCA / ECCC (0x45AA / 5 / 0 / 0 in the
+ * reference environment, process lifetime): ECC8.. take Ready / Unready's byte E6F9 + N (N 0x5CF..0x5D4); ECC6 (N 0x5CD / 0x5CE)
+ * is the driver far pointer's segment - refused there */
+inline uint16_t *past_distance() { static uint16_t w[4] = { 0x45AA, 0x0005, 0x0000, 0x0000 }; return w; }
+/* [U6 orig] plan 109 §513 R1: past words written to a value nuvie does not know - bit 0: ECB8's high byte 1 (E2's entry 11: the
+ * last driver offset, 0x30 / 0x3F among them, | 0x100); bit 1: EDF8's high byte (entry 171: strtok's pointer, an unknown stack
+ * low byte after a talk). Never cleared (the next driver call / keyword split rewrites them - not modelled) */
+inline uint8_t &past_unknown() { static uint8_t f = 0; return f; }
+
 /* past: NULL - the loop stops at entry 4 (a count past 4 plays then only when ends_in_list holds, E2a, or effect_sound
  * found the entries past the list unread); else the dirty rect words ECBC..ECC2 that 37345 reads as entries 13..16 past
  * the list (plan 109 §513 E2c-b2): the loop runs to the count (<= 0x104, the preflight) with those four types and the
- * distance words ECC6 / ECC8 / ECCA / ECCC (0x45AA / 5 / 0 / 0, the dosbox-x reference environment, E2b); the other
+ * distance words ECC6 / ECC8 / ECCA / ECCC (past_distance(): 0x45AA / 5 / 0 / 0 in the dosbox-x reference environment, E2b,
+ * plus R1's byte writes); the other
  * entries 4..count-1 hold no type there (E2: entry 4 is the count word, refused by effect_sound if a type) and only reach
  * the limit test. */
 inline void sound(State &s, U6Render::State &r, uint16_t tick, uint8_t time_stop, uint16_t bell_tile, Host &h,
                   const uint16_t *past = 0)
 {
-	static const uint16_t past_distance[4]={0x45AA,0x0005,0x0000,0x0000};
 	int successes=0;
 	const int last=past ? (int)r.list.count : (r.list.count<4 ? (int)r.list.count : 4);
 	if(!time_stop) for(int i=0; i<last; ++i) {
 		uint16_t t=0, d=0;
 		if(i<4) { t=r.list.type[i]; d=r.list.distance[i]; }
-		else if(i>=13 && i<=16) { t=past[i-13]; d=past_distance[i-13]; }
+		else if(i>=13 && i<=16) { t=past[i-13]; d=past_distance()[i-13]; }
 		switch(t) {
 		case 0x9F:
 			if(s.clock_strikes && !(tick&3)) { h.event(SWEEP,-10,20000,2000,1,3116); ++successes; }
