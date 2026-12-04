@@ -3712,8 +3712,29 @@ void Event::u6_drop_ask_location() {
   }
 }
 
+static void u6_cmd_fade(Actor *m); // (F-fade-c1, below)
+
+/* [U6 orig] plan 109 §513 F-fade-c2a: 0x1E937(owner, rec) (1E937.c) - a readied invisibility ring 0x102: owner A0AB &= 0xFD
+ * (whatever else it wears); a readied storm cloak 0x51: ds:2C69 = 0; either: 0x37940(1, owner). The move's unready usecode
+ * skips these writes once (U6UseCode::unready_fx_obj) */
+static void u6_unready_effect(Actor *owner, Obj *s)
+{
+  if (!owner || !s->is_readied() || (s->obj_n != OBJ_U6_INVISIBILITY_RING && s->obj_n != OBJ_U6_STORM_CLOAK))
+    return;
+  if (s->obj_n == OBJ_U6_INVISIBILITY_RING)
+    owner->set_invisible(false);
+  else
+    Game::get_game()->get_clock()->set_timer(GAMECLOCK_TIMER_U6_STORM, 0);
+  if (getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST unready effect owner %u type %x storm %u\n", (unsigned)owner->get_actor_num(), (unsigned)s->obj_n,
+            (unsigned)Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM));
+  U6UseCode::unready_fx_obj = s;
+  u6_cmd_fade(owner);
+}
+
 void Event::u6_drop_target(const MapCoord *loc) {
   Obj *s = drop_obj;
+  U6UseCode::unready_fx_obj = NULL;
   Actor *owner = u6_drop_l.owner;
   scroll->display_string("\n");
   bool ok = (loc != NULL);
@@ -3745,7 +3766,7 @@ void Event::u6_drop_target(const MapCoord *loc) {
     return;
   }
   u6_drop_l.src = s;
-  u6_drop_l.ring = s->is_readied() && s->obj_n == OBJ_U6_INVISIBILITY_RING;
+  u6_drop_l.ring = false; // (F-fade-c2a: the ring's flag is 0x1E937's, below)
   if (s->is_readied()) { // [U6 orig] plan 109 §513 C2a-3b: 30B6A.c 64-72 - a readied record's cached slot (0x1E644), class 8 E6F9 / E6EE
     const bool two = U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(s->obj_n) + s->frame_n) == 8;
     // [U6 orig] plan 109 §513 2b C3a: 0x30CF8 writes ds:E6F9 + 04B3 = 0 - with 04B3 past the roster that byte (E727 / E7A1 /
@@ -3754,6 +3775,7 @@ void Event::u6_drop_target(const MapCoord *loc) {
       endAction(true);
       return;
     }
+    u6_unready_effect(owner, s); // [U6 orig] 0x30CC6 0x1E937(owner, rec) - before the slot cache (30B6A.c 64)
     view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(s), two, view_manager->get_inventory_view()->get_party_member_num(),
                                         game_type_u6() && view_manager->u6_oob >= 0);
   }
@@ -3770,7 +3792,7 @@ void Event::u6_drop_land() {
   memset(&u6_drop_l, 0, sizeof(u6_drop_l));
   Obj *s = l.src;
   if (!s)
-    return;
+    { U6UseCode::unready_fx_obj = NULL; return; }
   int cls = u6_move_stack_class(s->obj_n);
   bool adjacent = abs((int)l.req.x - (int)l.from.x) <= 1 && abs((int)l.req.y - (int)l.from.y) <= 1;
   U6ObjListBridge *bridge = U6ObjListBridge::get(); // shadow model (plan 28 18): begin / end around each change
@@ -3850,8 +3872,7 @@ void Event::u6_drop_land() {
     s->set_ok_to_take(true, true);
     bridge->cmd_drop_end(U6OL_DROP_MAP_OBJ, s, s, NULL, l.req.x, l.req.y, l.req.z);
   }
-  if (l.ring) // [U6 orig] 0x1E960: the owner loses invisibility whatever else it wears
-    l.owner->set_invisible(false);
+  U6UseCode::unready_fx_obj = NULL; // (F-fade-c2a: the ring's flag was 0x1E937's at the target, 0x30CC6)
   view_manager->update();
   view_manager->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 0x30F7A 0x1E272(E709) counts the shown root
   view_manager->u6_e70f_clear(); // (2b: 0x1E27E, unconditional - 0x30F76)

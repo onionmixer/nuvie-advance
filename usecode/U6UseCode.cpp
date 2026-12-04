@@ -5272,6 +5272,12 @@ bool U6UseCode::magic_ring(Obj *obj, UseCodeEvent ev)
        && actor->inventory_get_readied_object(ACTOR_HAND_2) != NULL
        && actor->inventory_get_readied_object(ACTOR_HAND_2) != obj)
         return true;
+    if(obj == unready_fx_obj && obj->is_readied())   // F-fade-c2a: 0x1E937 done at the command's place (A0AB &= 0xFD, the fade)
+    {
+        unready_fx_obj = NULL;
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST unready usecode skipped type %x\n", (unsigned)obj->obj_n);
+        return true;
+    }
     uint8 num_readied = actor->count_readied_objects(obj->obj_n, 0);
 //    if(obj->obj_n == OBJ_U6_REGENERATION_RING)
 //        actor_manager->get_actor_holding_obj(obj)->??? no visual effect
@@ -5282,8 +5288,16 @@ bool U6UseCode::magic_ring(Obj *obj, UseCodeEvent ev)
     return true; // do normal ready/unready
 }
 
+Obj *U6UseCode::unready_fx_obj = NULL;
+
 bool U6UseCode::storm_cloak(Obj *obj, UseCodeEvent ev)
 {
+    if(obj == unready_fx_obj && obj->is_readied())   // F-fade-c2a: 0x1E937 done at the command's place (2C69 = 0, the fade)
+    {
+        unready_fx_obj = NULL;
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST unready usecode skipped type %x\n", (unsigned)obj->obj_n);
+        return true;
+    }
     Actor *actor = obj->get_actor_holding_obj();
     // [U6 orig] plan 109i-42 §202: the unready effect 0x1E937 (ds:2C69 = 0, the fade 0x37940) runs only from the commands
     // Unready 0x1E988 / Pickpocket 0x24235 / Drop 0x30B6A / Move 0x3151B; the death 0x2C2E5 -> 0x2B5A4 -> 0x1AFFA moves the

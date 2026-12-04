@@ -68,6 +68,9 @@ typedef enum
 class U6UseCode: public UseCode, public CallBack
 {
  public:
+    // [U6 orig] plan 109 §513 F-fade-c2a: a command ran 0x1E937 (flag / 2C69 / fade) for this readied record before its move;
+    // the move's unready usecode (storm_cloak / magic_ring) then skips those writes once
+    static Obj *unready_fx_obj;
 
  U6UseCode(Game *g, Configuration *cfg);
  ~U6UseCode();
