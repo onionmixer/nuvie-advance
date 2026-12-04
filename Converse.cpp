@@ -711,6 +711,13 @@ void Converse::poll_input(const char *allowed, bool nonblock)
 }
 
 
+/* (test only: plan 109 §513 2b C3a) the loaded script's length, 0 without one */
+uint32 Converse::selftest_script_len()
+{
+    return(script ? script->get_buf_len() : 0);
+}
+
+
 /* Stop polling i/o, tell interpreter to stop waiting.
  */
 void Converse::unwait()

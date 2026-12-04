@@ -153,6 +153,8 @@ public:
     void stop();
 
     bool running()    { return(active); }
+    ConverseInterpret *selftest_interp() { return(conv_i); } // (test only: plan 109 §513 2b C3a)
+    uint32 selftest_script_len(); // (test only: plan 109 §513 2b C3a)
     bool is_waiting_for_scroll() { return scroll->get_page_break(); }
     void unwait();
     void poll_input(const char *allowed = NULL, bool nonblock = true);
@@ -231,6 +233,7 @@ public:
     bool overflow(uint32 ptadd = 0) { return(((pos() + ptadd) >= buf_len)); }
     convscript_buffer get_buffer(uint32 ptadd = 0)
      { return((!ptadd || (ptadd < buf_len)) ? buf + ptadd : NULL); }
+    uint32 get_buf_len() { return(buf_len); } // plan 109 §513 2b C3a
 };
 
 

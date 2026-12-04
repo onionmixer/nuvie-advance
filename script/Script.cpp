@@ -5451,6 +5451,34 @@ static int nscript_u6_selftest_effects(lua_State *L)
         char b[160]; snprintf(b,sizeof(b),"scaled %d %d off %d %d snap %d %d %d seen %d",(int)sx,(int)sy,(int)g->get_game_x_offset(),(int)g->get_game_y_offset(),
           (int)vm->u6_mouse_btn,(int)vm->u6_mouse_x,(int)vm->u6_mouse_y,vm->u6_mouse_seen?1:0);
         lua_pushstring(L,b); return 1; }
+    else if(!strcmp(op,"e7a1")) { lua_pushinteger(L,g->get_view_manager()->u6_e7a1_get()); return 1; } // plan 109 §513 2b C3a (test only, read-only): ds:E7A1
+    else if(!strcmp(op,"e6f9-n-write")) { // plan 109 §513 2b C3a (test only): Ready / Unready's byte write ds:E6F9 + n = v through the gate -> modelled
+        ViewManager *vm=g->get_view_manager(); const int n=(int)luaL_checkinteger(L,2); const uint8 v=(uint8)luaL_checkinteger(L,3);
+        const bool m=vm->u6_e6f9_n_modelled(n,v); if(m) vm->u6_e6f9_n_write(n,v); lua_pushboolean(L,m); return 1; }
+    else if(!strcmp(op,"c3a-byte")) { lua_pushinteger(L,g->get_view_manager()->selftest_c3a_byte((int)luaL_checkinteger(L,2))); return 1; } // plan 109 §513 2b C3a (test only, read-only): the modelled byte ds:E6F9 + n (-1 other n)
+    else if(!strcmp(op,"e7a1-set")) { g->get_view_manager()->selftest_set_e7a1((uint16)luaL_checkinteger(L,2)); return 0; } // plan 109 §513 2b C3a (test only)
+    else if(!strcmp(op,"buf4d50-word")) { // plan 109 §513 2b C3a (test only, read-only): the mirror's word at off (-1 past it / inactive)
+        U6ObjListBridge *b=U6ObjListBridge::get(); const uint32 off=(uint32)luaL_checkinteger(L,2);
+        const std::vector<uint8> &bf=b->buf4d50();
+        lua_pushinteger(L,(b->active()&&bf.size()>=2&&off<=bf.size()-2)?(bf[off]|(bf[off+1]<<8)):-1); return 1; }
+    else if(!strcmp(op,"buf4d50-hex")) { // plan 109 §513 2b C3a (test only, read-only): the mirror's bytes [off, off + n) as hex, "??" unknown
+        U6ObjListBridge *b=U6ObjListBridge::get(); const uint32 off=(uint32)luaL_checkinteger(L,2), n=(uint32)luaL_checkinteger(L,3);
+        if(!b->active()) { lua_pushnil(L); return 1; }
+        std::string out; char h[4];
+        for(uint32 k=off; k<off+n && k<b->buf4d50().size(); k++) { if(b->buf4d50_known(k)) snprintf(h,sizeof(h),"%02x",b->buf4d50()[k]); else snprintf(h,sizeof(h),"??"); out+=h; }
+        lua_pushstring(L,out.c_str()); return 1; }
+    else if(!strcmp(op,"conv-db")) { // plan 109 §513 2b C3a (test only): the running conversation's data helpers -> result, stopped
+        ConverseInterpret *ci=g->get_converse()->running()?g->get_converse()->selftest_interp():NULL;
+        if(!ci) { lua_pushnil(L); lua_pushboolean(L,0); return 2; }
+        const char *kind=luaL_checkstring(L,2); const uint32 loc=(uint32)luaL_checkinteger(L,3), idx=(uint32)luaL_checkinteger(L,4);
+        // (E7A1 0: nuvie's own helpers scan / write the script buffer unchecked past its end - a string / set probe is refused there)
+        if(g->get_view_manager()->u6_e7a1_get()==0 && strcmp(kind,"int") && loc>=g->get_converse()->selftest_script_len()) { lua_pushnil(L); lua_pushboolean(L,0); return 2; }
+        if(!strcmp(kind,"int")) lua_pushinteger(L,(lua_Integer)ci->get_db_integer(loc,idx));
+        else if(!strcmp(kind,"str")) { char *s=ci->get_db_string(loc,idx); if(s) { lua_pushstring(L,s); free(s); } else lua_pushnil(L); }
+        else if(!strcmp(kind,"set")) { ci->set_db_integer(loc,idx,(converse_value)luaL_checkinteger(L,5)); lua_pushnil(L); }
+        else if(!strcmp(kind,"find")) lua_pushinteger(L,(lua_Integer)ci->find_db_string(loc,luaL_checkstring(L,5)));
+        else lua_pushnil(L);
+        lua_pushboolean(L,ci->end()); return 2; }
     else if(!strcmp(op,"e70f-set")) { g->get_view_manager()->selftest_set_e70f((int)luaL_checkinteger(L,2),(uint16)luaL_checkinteger(L,3)); return 0; } // plan 109 §513 2b (test only): cell k = v
     else if(!strcmp(op,"e6f9-set")) { g->get_view_manager()->selftest_set_e6f9((int)luaL_checkinteger(L,2),(uint8)luaL_checkinteger(L,3)); return 0; } // plan 109 §513 W6-1b-2b-1 (test only)
     else if(!strcmp(op,"view-arrow")) { View *cv=g->get_view_manager()->get_current_view(); // plan 109 §513 W6-1b-2b-1 (test only): the panel's arrow icon (View::callback)

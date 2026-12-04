@@ -156,6 +156,8 @@ void ConverseInterpret::collect_input()
             // running (but this was supposed to be checked only in exec())
             if(!top_frame() || top_frame()->run) // "no frame" == run
                 eval(arg_num++);
+            if(u6_stop_now)
+                break; // plan 109 §513 2b C3a: the statement is not collected further (step skips it)
         }
         else
         {
@@ -184,7 +186,15 @@ void ConverseInterpret::step()
         else if(is_ctrl(cs->peek()))
         {
             in_start = cs->pos();
+            u6_stop_now = false;
             collect_input(); // get opcode + data (1 statement/instruction)
+            if(u6_stop_now)
+            {   // [U6 orig] plan 109 §513 2b C3a: a named stop in an operand (moved E7A1) - the statement is not run with the
+                // stand-in value; the conversation ends here (stop)
+                flush();
+                converse->set_output("");
+                continue;
+            }
         }
         else
         {
@@ -798,7 +808,12 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
 #ifdef CONVERSE_DEBUG
             DEBUG(1,LEVEL_DEBUGGING,"Converse: JUMP 0x%04x\n", v[0]);
 #endif
-            cs->seek(v[0]);
+            {
+                uint32 at;
+                if(!u6_loc(v[0], 0, 1, at, "jump", false)) // [U6 orig] plan 109 §513 2b C3a: 0x2052A - the target - E7A1
+                    break;
+                cs->seek(at);
+            }
             leave_all(); // always run
             break;
         case U6OP_DPRINT: // 0xb5
@@ -1464,7 +1479,11 @@ void ConverseInterpret::eval(uint32 vi)
         uint8 ds = get_val_size(v++);
         op_stk.push(a);
         if(is_valop(a.val) && !ds)
+        {
+            if(u6_stop_now)
+                break; // plan 109 §513 2b C3a: a named stop in an earlier operand - no further operator runs (EXP / LVL ... change state)
             evop(op_stk);
+        }
     }
     in.resize(vi);
     if(op_stk.empty()) // took all parameters, no return
@@ -1553,6 +1572,64 @@ void ConverseInterpret::assign_input()
 }
 
 
+/* [U6 orig] plan 109 §513 2b C3a: every script location the original resolves - JUMP 0xB0 (0x2052A), the data lookup 0x20144
+ * (0x2018F / 0x201D7: DPRINT and "DB[i] = v" through 0x20353-0x203B0), integer DATA (0x1FBA4), string INDEXOF (0x1FF7D) and
+ * integer INDEXOF 0xC3 (0x2008A, none in nuvie) - is `E7AB = location + offset - [E7A1]` in 16 bits, the final address wrapped,
+ * then read from far [4D50] + E7AB. ds:E7A1 has no dedicated writer after the BSS clear (0); the indexed byte writes
+ * ds:E6F9 + 04B3 with 04B3 = N 0xA8 / 0xA9 reach it - Ready 0x1E775 (1), Unready 0x1EA13, the inventory command 0x1E435, Drop
+ * 0x30CF8 and Move 0x31B36 (0) - and it stays for the rest of the process. With E7A1 0 nuvie's location is used as it is (the
+ * scripts are < 64 KB, nothing changes). With E7A1 != 0 the data readers use u6_view: the 0x2800-byte buffer 4D50 as nuvie
+ * models it - the script, then the mirror's bytes after it (U6ObjListBridge::buf4d50: the rest of a raw read / an older
+ * load) while known. An access (`width` bytes) past that view reads other memory: a named stop (the conversation ends). A jump
+ * (data false) must land inside the script - the interpreter runs only the script's bytes: past it, a named stop too. */
+bool ConverseInterpret::u6_moved()
+{
+    return Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->get_view_manager()->u6_e7a1_get() != 0;
+}
+
+bool ConverseInterpret::u6_loc(uint32 loc, uint32 add, uint32 width, uint32 &out, const char *what, bool data)
+{
+    out = loc + add;
+    if(!u6_moved())
+        return true;
+    const uint16 e7a1 = Game::get_game()->get_view_manager()->u6_e7a1_get();
+    out = (uint16)((loc & 0xFFFF) + add - e7a1);
+    u6_view.assign(converse->script->get_buffer(), converse->script->get_buffer() + converse->script->get_buf_len());
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    if(b->active())
+        for(uint32 k = converse->script->get_buf_len(); k < b->buf4d50().size() && b->buf4d50_known(k); k++)
+            u6_view.push_back(b->buf4d50()[k]);
+    const uint32 lim = data ? (uint32)u6_view.size() : converse->script->get_buf_len();
+    const bool in = out + (width ? width : 1) <= lim;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST converse e7a1 %04x %s 0x%x + %u -> 0x%x (script 0x%x view 0x%x)%s\n", e7a1, what, loc, add, out,
+                converse->script->get_buf_len(), (unsigned)u6_view.size(), in ? "" : " past");
+    if(!in)
+    {
+        DEBUG(0, LEVEL_WARNING, "plan 109 §513 C3a: E7A1 %04x moves the %s location 0x%x to 0x%x past the %s - a named stop\n", e7a1, what, loc, out, data ? "modelled buffer" : "script");
+        fprintf(stderr, "U6OBJLIST stop: converse e7a1 location past the %s (%s)\n", data ? "modelled buffer" : "script", what);
+        u6_stop_now = true; // (the statement being collected is not run: step)
+        stop();
+        return false;
+    }
+    return true;
+}
+
+
+/* plan 109 §513 2b C3a: with E7A1 != 0 a moved table (get_db_string / find_db_string) is scanned byte by byte in u6_view; a
+ * byte past it is other memory (not modelled): a named stop, as u6_loc. With E7A1 0 nothing is checked (as before). */
+bool ConverseInterpret::u6_scan_past(uint32 at, const char *what)
+{
+    if(!u6_moved() || at < u6_view.size())
+        return false;
+    DEBUG(0, LEVEL_WARNING, "plan 109 §513 C3a: the %s scan reaches 0x%x past the modelled buffer - a named stop\n", what, at);
+    fprintf(stderr, "U6OBJLIST stop: converse e7a1 scan past the modelled buffer (%s)\n", what);
+    u6_stop_now = true; // (the statement being collected is not run: step)
+    stop();
+    return true;
+}
+
+
 /* Collect data from section at `loc', index `i'.
  * Returns pointer to data, which can be 8bit integer or a character string.
  * FIXME: there is no checking for overflow beyond the initial location
@@ -1561,6 +1638,8 @@ void ConverseInterpret::assign_input()
 struct ConverseInterpret::converse_db_s *
 ConverseInterpret::get_db(uint32 loc, uint32 i)
 {
+    if(!u6_loc(loc, 0, 1, loc, "db")) // (legacy reader: the same base as get_db_string)
+        return(NULL);
     convscript_buffer db = converse->script->get_buffer(loc);
     struct converse_db_s *item = NULL;
     uint32 d = 0, dbuf_len = 0, p = 0, e = 0;
@@ -1602,7 +1681,9 @@ ConverseInterpret::get_db(uint32 loc, uint32 i)
  */
 char *ConverseInterpret::get_db_string(uint32 loc, uint32 i)
 {
-    convscript_buffer db = converse->script->get_buffer(loc);
+    if(!u6_loc(loc, 0, 1, loc, "string data")) // [U6 orig] plan 109 §513 2b C3a: 0x20144 - the table's base - E7A1, then the scan
+        return(NULL);
+    convscript_buffer db = u6_moved() ? &u6_view[loc] : converse->script->get_buffer(loc); // (C3a: 4D50 as modelled)
     char *item = NULL;
     uint32 d = 0, dbuf_len = 0, /* string pointer & length */
            p = 0; /* pointer into db */
@@ -1612,11 +1693,17 @@ char *ConverseInterpret::get_db_string(uint32 loc, uint32 i)
     uint32 e = 0;
     while(e++ < i)
     {
+        if(u6_scan_past(loc + p, "string data")) // (C3a: E7A1 != 0 only)
+            return(NULL);
         if(db[p] == U6OP_ENDDATA)
             return(NULL);
-        while(is_print(db[p++]));
+        while(is_print(db[p++]))
+            if(u6_scan_past(loc + p, "string data"))
+                return(NULL);
     }
 
+    if(u6_scan_past(loc + p, "string data"))
+        return(NULL);
     d = 0; dbuf_len = 0;
     do
     {
@@ -1625,6 +1712,11 @@ char *ConverseInterpret::get_db_string(uint32 loc, uint32 i)
         item = (char *)nuvie_realloc(item, dbuf_len);
         item[d++] = (char)(db[p]); // copy
         item[d] = '\0';
+        if(u6_scan_past(loc + p + 1, "string data"))
+        {
+            free(item);
+            return(NULL);
+        }
     } while(is_print(db[++p]));
     return(item);
 }
@@ -1644,8 +1736,13 @@ converse_value ConverseInterpret::get_db_integer(uint32 loc, uint32 i)
         p += 2;
 
     /* use ConvScript functions to check overflow and read data correctly */
+    uint32 at;
+    if(!u6_loc(loc, p, 2, at, "integer data")) // [U6 orig] plan 109 §513 2b C3a: 0x1FBA4 - loc + 2 * index - E7A1, 16-bit
+        return(0);
+    if(u6_moved()) // (C3a: 4D50 as modelled, the word checked inside it by u6_loc)
+        return((converse_value)(u6_view[at] | (u6_view[at + 1] << 8)));
     uint32 old_pos = converse->script->pos();
-    converse->script->seek(loc + p);
+    converse->script->seek(at);
     if(!converse->script->overflow(+1))
         item = converse->script->read2();
     converse->script->seek(old_pos);
@@ -1666,15 +1763,27 @@ void ConverseInterpret::set_db_integer(uint32 loc, uint32 i, converse_value val)
 		p += 2;
 
 	/* use ConvScript functions to check overflow and read data correctly */
-	uint32 old_pos = converse->script->pos();
-	converse->script->seek(loc + p);
-	if(!converse->script->overflow(+1))
-		converse->script->write2(val);
-	converse->script->seek(old_pos);
+	uint32 at;
+	if(!u6_loc(loc, p, 2, at, "data write")) // [U6 orig] plan 109 §513 2b C3a: 0x20353-0x203B0 - 0x20144(0)'s E7AB (- E7A1)
+		return;
+	if(u6_moved()) // (C3a: 0x203B0 writes both bytes into 4D50 - the script's bytes here, the rest only in the mirror below)
+	{
+		const uint32 len = converse->script->get_buf_len();
+		if(at < len) converse->script->get_buffer()[at] = (uint8)(val & 0xFF);
+		if(at + 1 < len) converse->script->get_buffer()[at + 1] = (uint8)((val >> 8) & 0xFF);
+	}
+	else
+	{
+		uint32 old_pos = converse->script->pos();
+		converse->script->seek(at);
+		if(!converse->script->overflow(+1))
+			converse->script->write2(val);
+		converse->script->seek(old_pos);
+	}
 	// [U6 orig] plan 109i-42 §273: 0x201EB case 0xA6 / 0xD2 writes the word into the script as ds:4D50 holds it (no bound
 	// test; 0x1F1BE's token 0xC1 rewrites a byte only when it is 0xEB, which no U6 script has after 0xC1 - scanned)
 	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active())
-		U6ObjListBridge::get()->buf4d50_patch(loc + p, (uint16)val);
+		U6ObjListBridge::get()->buf4d50_patch(at, (uint16)val); // (C3a: the address the word went to)
 
 	return;
 }
@@ -1684,7 +1793,9 @@ void ConverseInterpret::set_db_integer(uint32 loc, uint32 i, converse_value val)
  */
 converse_value ConverseInterpret::find_db_string(uint32 loc, const char *dstring)
 {
-    convscript_buffer db = converse->script->get_buffer(loc);
+    if(!u6_loc(loc, 0, 1, loc, "string index")) // [U6 orig] plan 109 §513 2b C3a: 0x1FF7D - the table's base - E7A1
+        return(0);
+    convscript_buffer db = u6_moved() ? &u6_view[loc] : converse->script->get_buffer(loc); // (C3a: 4D50 as modelled)
     char *item = NULL; /* item being checked */
     uint32 d = 0, dbuf_len = 0, /* string pointer & length */
            p = 0, /* pointer into db */
@@ -1692,7 +1803,7 @@ converse_value ConverseInterpret::find_db_string(uint32 loc, const char *dstring
 #ifdef CONVERSE_DEBUG
 DEBUG(1,LEVEL_DEBUGGING,"\nConverse: find_db_string(0x%04x, \"%s\")\n", loc, dstring);
 #endif
-    while((converse_value)(db[p]) != U6OP_ENDDATA)
+    while(!u6_scan_past(loc + p, "string index") && (converse_value)(db[p]) != U6OP_ENDDATA) // (C3a: E7A1 != 0 only)
     {
         if(is_print(db[p]))
         {
@@ -1705,6 +1816,11 @@ DEBUG(1,LEVEL_DEBUGGING,"\nConverse: find_db_string(0x%04x, \"%s\")\n", loc, dst
                 item = (char *)nuvie_realloc(item, dbuf_len);
                 item[d++] = (char)(db[p]); // copy
                 item[d] = '\0';
+                if(u6_scan_past(loc + p + 1, "string index"))
+                {
+                    free(item);
+                    return(0);
+                }
             } while(is_print(db[++p]));
             ++p; // skip this unprintable now so it's not counted as an item
             if(item)

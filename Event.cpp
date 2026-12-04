@@ -2757,9 +2757,18 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
       }
       // [U6 orig] plan 109 §513 C2a-3b: 3151B.c 211-219 - a readied source moved to another actor than roster[the source slot]
       // clears its cached slot (0x1E644), class 8 also E6F9[that slot] / E6EE
-      if (src->is_readied() && owner != actor)
-        view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(src), U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(src->obj_n) + src->frame_n) == 8,
-                                            view_manager->get_inventory_view()->get_party_member_num());
+      if (src->is_readied() && owner != actor) {
+        const bool two = U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(src->obj_n) + src->frame_n) == 8;
+        // [U6 orig] plan 109 §513 2b C3a: 0x31B36 writes ds:E6F9 + 04B3 = 0 - with 04B3 past the roster that byte, through the gate;
+        // a byte it does not model, or a write changing E709: a named stop before the move (0x31A5E's count of the target above is
+        // the original's too)
+        if (two && u6_oob_clear_stop("move")) {
+          u6_move_inv_end(true);
+          return;
+        }
+        view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(src), two, view_manager->get_inventory_view()->get_party_member_num(),
+                                            game_type_u6() && view_manager->u6_oob >= 0);
+      }
       bool was_ring = src->is_readied() && src->obj_n == OBJ_U6_INVISIBILITY_RING;
       U6ObjListBridge::get()->cmd_move_inv_begin(src, owner);
       // [U6 orig] plan 109 §513 3b-2: class 2 as gold - a new part merged into the target (0x1B701, the chosen record's
@@ -3695,9 +3704,17 @@ void Event::u6_drop_target(const MapCoord *loc) {
   }
   u6_drop_l.src = s;
   u6_drop_l.ring = s->is_readied() && s->obj_n == OBJ_U6_INVISIBILITY_RING;
-  if (s->is_readied()) // [U6 orig] plan 109 §513 C2a-3b: 30B6A.c 64-72 - a readied record's cached slot (0x1E644), class 8 E6F9 / E6EE
-    view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(s), U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(s->obj_n) + s->frame_n) == 8,
-                                        view_manager->get_inventory_view()->get_party_member_num());
+  if (s->is_readied()) { // [U6 orig] plan 109 §513 C2a-3b: 30B6A.c 64-72 - a readied record's cached slot (0x1E644), class 8 E6F9 / E6EE
+    const bool two = U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(s->obj_n) + s->frame_n) == 8;
+    // [U6 orig] plan 109 §513 2b C3a: 0x30CF8 writes ds:E6F9 + 04B3 = 0 - with 04B3 past the roster that byte (E727 / E7A1 /
+    // E7A3..E7A6 included), through the gate; a byte it does not model, or a write changing E709: a named stop before the drop
+    if (two && u6_oob_clear_stop("drop")) {
+      endAction(true);
+      return;
+    }
+    view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(s), two, view_manager->get_inventory_view()->get_party_member_num(),
+                                        game_type_u6() && view_manager->u6_oob >= 0);
+  }
   view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x30D04 0x1D998(roster[04B3]) after 0x1E937
   game->get_script()->call_actor_subtract_movement_points(owner, 3); // [U6 orig] 0x30D0E, before the flight
   Tile *tile = game->get_tile_manager()->get_tile(obj_manager->get_obj_tile_num(s->obj_n) + s->frame_n);
@@ -6971,6 +6988,26 @@ bool Event::u6_oob_gate(Obj *obj, Actor *h, Actor *a, bool ready) {
   if (getenv("U6_SCROLL_TRACE"))
     fprintf(stderr, "U6OOB %s %d: %s (named stop)\n", ready ? "ready" : "unready", n, why); // (test only)
   return false;
+}
+
+/* [U6 orig] plan 109 §513 2b C3a: Drop's 0x30CF8 / Move's 0x31B36 write ds:E6F9 + 04B3 = 0 for a readied class-8 record. With 04B3
+ * past the roster: a byte not modelled, or a write changing E709 (N 0x10 / 0x11 - the panel's root afterwards not modelled, as
+ * Ready / Unready's gate) -> a named stop (true) before any change */
+bool Event::u6_oob_clear_stop(const char *cmd) {
+  if (!game_type_u6() || view_manager->u6_oob < 0)
+    return false;
+  const int n = view_manager->u6_oob;
+  char why[96]; why[0] = '\0';
+  if (!view_manager->u6_e6f9_n_modelled(n, 0))
+    snprintf(why, sizeof(why), "write ds:%04X = 0 not modelled", (unsigned)((0xE6F9 + n) & 0xFFFF));
+  else if (view_manager->u6_e6f9_n_e709(n, 0) != u6_inv_root)
+    snprintf(why, sizeof(why), "write ds:%04X = 0 changes E709 %d -> %d", (unsigned)((0xE6F9 + n) & 0xFFFF), u6_inv_root,
+             view_manager->u6_e6f9_n_e709(n, 0));
+  if (!why[0])
+    return false;
+  if (getenv("U6_SCROLL_TRACE"))
+    fprintf(stderr, "U6OOB %s %d: %s (named stop)\n", cmd, n, why); // (test only)
+  return true;
 }
 
 /* [U6 orig] plan 109 §513 W6-1b-2b-2b-2: Ready's / Unready's end 0x1E272(roster[04B3]) (1E69B.c 87, 1E988.c 41): the E70F cells

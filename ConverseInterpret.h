@@ -231,6 +231,11 @@ public:
     bool var_input() { return(decl_t != 0x00); }
     void assign_input(); // set declared variable to Converse input
     struct converse_db_s *get_db(uint32 loc, uint32 i);
+    bool u6_loc(uint32 loc, uint32 add, uint32 width, uint32 &out, const char *what, bool data = true); // plan 109 §513 2b C3a: the ds:E7A1 base
+    bool u6_scan_past(uint32 at, const char *what); // plan 109 §513 2b C3a: a moved table's scan reaching past the view
+    bool u6_stop_now = false; // plan 109 §513 2b C3a: a named stop while the current statement was collected
+    bool u6_moved(); // plan 109 §513 2b C3a: U6 and ds:E7A1 != 0
+    std::vector<uint8> u6_view; // plan 109 §513 2b C3a: far [4D50] as modelled - the script, then the mirror's known bytes (to 0x2800)
     converse_value get_db_integer(uint32 loc, uint32 i);
     void set_db_integer(uint32 loc, uint32 i, converse_value val);
     char *get_db_string(uint32 loc, uint32 i);

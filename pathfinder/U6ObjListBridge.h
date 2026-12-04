@@ -885,6 +885,7 @@ public:
     }
     int song_loaded() const { return song28c0; }
     const std::vector<uint8> &buf4d50() const { return b4d50; }
+    bool buf4d50_known(uint32 off) const { return off < b4d50_known.size() && b4d50_known[off]; } // plan 109 §513 2b C3a
 private:
     bool bb_load();
     std::vector<uint8> view_ds, view_far;   // plan 109i-29a: the view caches' DS image and the far tables (process lifetime)
