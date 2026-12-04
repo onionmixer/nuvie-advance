@@ -9970,14 +9970,29 @@ static int nscript_u6_wind_flight(lua_State *L)
     return 3;
 }
 
-/* plan 109 §513 F-fade-a: u6_fade(mode, actor) -> 0x37940(mode, actor_num). nil: refused; false: no shadow model (the
- * caller keeps nuvie's own fade); true: done */
+/* plan 109 §513 F-fade-a: u6_fade(mode, actor | obj) -> 0x37940(mode, record). nil: refused; false: no shadow model or (F-fade-b)
+ * an object the model does not list (the caller keeps nuvie's own fade); true: done */
 static int nscript_u6_fade(lua_State *L)
 {
     uint16 mode=(uint16)luaL_checkinteger(L,1);
-    Actor *a=nscript_get_actor_from_args(L,2);
-    if(a==NULL || Game::get_game()->get_game_type()!=NUVIE_GAME_U6) { lua_pushboolean(L,false); return 1; }
-    const int r=U6ObjListBridge::get()->fade(mode,a->get_actor_num());
+    if(Game::get_game()->get_game_type()!=NUVIE_GAME_U6) { lua_pushboolean(L,false); return 1; }
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    int rec=-1;
+    if(lua_isuserdata(L,2) && luaL_testudata(L,2,"nuvie.Obj")!=NULL) {
+        Obj *o=nscript_get_obj_from_args(L,2);
+        if(o==NULL) { lua_pushboolean(L,false); return 1; }
+        if(!b->active()) { lua_pushboolean(L,false); return 1; }
+        rec=b->obj_record(o);
+        if(rec<0 || b->record_obj(rec)!=o) {   // F-fade-b: unlisted (e.g. a written-out block's object) - a named boundary
+            if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST fade: no record for obj %u\n",(unsigned)o->obj_n);
+            lua_pushboolean(L,false); return 1;
+        }
+    } else {
+        Actor *a=nscript_get_actor_from_args(L,2);
+        if(a==NULL) { lua_pushboolean(L,false); return 1; }
+        rec=a->get_actor_num();
+    }
+    const int r=b->fade(mode,rec);
     if(r<0) return 0;
     lua_pushboolean(L,r>0);
     return 1;

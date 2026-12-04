@@ -295,7 +295,9 @@ function projectile(tile_num, start_x, start_y, end_x, end_y, speed, spin)
 	projectile_anim(tile_num, start_x, start_y, end_x, end_y, speed, false, rotate_offset, spin, src_tile_y_offset)
 end
 
+-- [U6 orig] 0x37940(1, the record) on the model (plan 109 §513 F-fade-b); nuvie's own fade only without it (or unlisted)
 function fade_obj_blue(obj)
+  if u6_fade(1, obj) ~= false then return end
   fade_obj(obj, FADE_COLOR_BLUE, 20)
 end
 

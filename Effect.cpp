@@ -1945,6 +1945,7 @@ uint16 TileFadeEffect::callback(uint16 msg, CallBack *caller, void *data)
 
 TileBlackFadeEffect::TileBlackFadeEffect(Actor *a, uint8 fade_color, uint16 speed)
 {
+	if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST native fade actor %u\n", (unsigned)a->get_actor_num()); // §513 F-fade
 	init(fade_color, speed);
 	actor = a;
 	actor->hide();
@@ -1953,6 +1954,7 @@ TileBlackFadeEffect::TileBlackFadeEffect(Actor *a, uint8 fade_color, uint16 spee
 
 TileBlackFadeEffect::TileBlackFadeEffect(Obj *o, uint8 fade_color, uint16 speed)
 {
+	if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST native fade obj %u\n", (unsigned)o->obj_n); // §513 F-fade
 	init(fade_color, speed);
 	obj = o;
 	obj->set_invisible(true);
