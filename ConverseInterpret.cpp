@@ -18,6 +18,7 @@
  */
 
 #include <ctype.h>
+#include <algorithm>
 
 #include "nuvieDefs.h"
 #include "U6misc.h"
@@ -170,6 +171,50 @@ void ConverseInterpret::collect_input()
 
 /* Interpret control codes and text from the ConvScript.
  */
+/* [U6 orig] plan 109 §513 2b C3b-2: "look" (0x21039-0x2106F): "You see " (printed by the caller), E7AB = E79D, 0x208F5, E7AB =
+ * E7A7. E79D is what the last talk with EBB4 0 wrote (its first 0xF1 + 1: 5..16 in the 200 shipped scripts, which land in this
+ * script's name / description text, then a CB / Mole's IF - scanned) or an N write (0xA4 / 0xA5). Admitted: e inside the script,
+ * no DATA write of this talk in [e, the first byte >= 0xF0 from e], and e in 5..16 or a plain text run (no format character the
+ * two printers treat differently) up to a stop / control byte. Else a named stop (false). */
+bool ConverseInterpret::u6_look_begin(uint32 e)
+{
+    ConvScript *cs = converse->script;
+    const uint32 len = cs->get_buf_len();
+    const unsigned char *b = cs->get_buffer();
+    const char *why = NULL;
+    if(u6_look_run)
+        why = "nested";
+    else if(e >= len)
+        why = "past the script";
+    else
+    {
+        uint32 end = e;
+        while(end < len && b[end] < 0xF0)
+            end++;
+        for(size_t k = 0; k < u6_written.size() && !why; k++)
+            if(u6_written[k] >= e && u6_written[k] <= end)
+                why = "over bytes a DATA write changed";
+        if(!why && !(e >= 5 && e <= 16))
+        {
+            uint32 p = e;
+            while(p < len && is_print(b[p]) && !strchr("%&<>@^`{~+", b[p]))
+                p++;
+            const unsigned char c = p < len ? b[p] : 0xFF;
+            if(!(c == 0xF7 || c >= 0xF0 || c == 0x00 || c == 0xF9 || c == 0xF8 || c == U6OP_ENDANSWER || c < 0x20))
+                why = "not a plain text run";
+        }
+    }
+    if(why)
+    {
+        fprintf(stderr, "U6OBJLIST stop: converse look from E79D 0x%04X not modelled (%s)\n", (unsigned)e, why);
+        return false;
+    }
+    u6_look_ret = u6_stmt_start;
+    cs->seek(e);
+    u6_look_run = true;
+    return true;
+}
+
 void ConverseInterpret::step()
 {
     ConvScript *cs = converse->script;
@@ -178,6 +223,28 @@ void ConverseInterpret::step()
 
     while(!waiting() && !cs->overflow() && !converse->is_waiting_for_scroll())
     {
+        if(u6_look_run && (!top_frame() || top_frame()->run))
+        {   // [U6 orig] plan 109 §513 2b C3b-2: 0x208F5's item loop 0x2096E-0x209A7 - F7 / >= F0 / 0 / F9 / F8 / EE end the rerun, a
+            // control byte prints ds:9ED and ends it, EF would match keywords (0x209B1; no admitted rerun reaches one); then
+            // E7AB = E7A7 (0x2106C) - the input statement runs again. (A false IF's skip is inside the executor, 0x20485-0x204CF:
+            // no check while skipping)
+            const converse_value c = cs->peek();
+            if(c == U6OP_KEYWORDS)
+            {
+                fprintf(stderr, "U6OBJLIST stop: converse look rerun reached 0xEF at %u\n", (unsigned)cs->pos());
+                u6_look_run = false;
+                stop();
+                break;
+            }
+            if(c == 0xF7 || c >= 0xF0 || c == 0x00 || c == 0xF9 || c == 0xF8 || c == U6OP_ENDANSWER || (c < 0x20 && c != 0x0A))
+            {
+                if(c != 0x00 && c < 0x20)
+                    converse->print("\nTry to print out a control char\n"); // ds:9ED
+                u6_look_run = false;
+                cs->seek(u6_look_ret);
+                continue;
+            }
+        }
         if(is_print(cs->peek()))
         {
             add_text(); // collect
@@ -186,6 +253,7 @@ void ConverseInterpret::step()
         else if(is_ctrl(cs->peek()))
         {
             in_start = cs->pos();
+            u6_stmt_start = in_start; // (C3b-2: E7A7)
             u6_stop_now = false;
             u6_svar_rstr = -1; // (C3a-2: an SVAR source counts only inside its own statement)
             collect_input(); // get opcode + data (1 statement/instruction)
@@ -993,6 +1061,8 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
                     cs->seek(f2 + 1);
                 break;
             }
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) // [U6 orig] plan 109 §513 2b C3b-2: 0x20D48-0x20D63 - E79D = just past
+                Game::get_game()->get_view_manager()->u6_e79d_set((uint16)(in_start + 1)); // the first 0xF1 (EBB4 0 only)
             converse->desc = strdup(get_formatted_text(get_text().c_str()).c_str()); // collected
             converse->print("\nYou see ");
             converse->print(converse->desc);
@@ -1818,6 +1888,12 @@ void ConverseInterpret::set_db_integer(uint32 loc, uint32 i, converse_value val)
 	// test; 0x1F1BE's token 0xC1 rewrites a byte only when it is 0xEB, which no U6 script has after 0xC1 - scanned)
 	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active())
 		U6ObjListBridge::get()->buf4d50_patch(at, (uint16)val); // (C3a: the address the word went to)
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) // plan 109 §513 2b C3b-2: a later "look" rerun over these bytes is not admitted
+	{
+		for(uint32 w = at; w <= at + 1; w++)
+			if(std::find(u6_written.begin(), u6_written.end(), w) == u6_written.end())
+				u6_written.push_back(w);
+	}
 
 	return;
 }

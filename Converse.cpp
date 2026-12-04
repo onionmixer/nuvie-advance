@@ -771,12 +771,12 @@ bool Converse::override_input()
     bool overide_cheat = Game::get_game()->are_cheats_enabled() && party_all_the_time;
     if(in_str.empty())
         in_str = "bye";
-    else if(in_str == "look" && gametype == NUVIE_GAME_U6 && views->u6_ebb4_get())
-    {   // [U6 orig] plan 109 §513 2b C3b: 0x2105E reruns 0x208F5 from E79D, which a talk with EBB4 set did not write (the offset of
-        // an earlier talk, in this script) - not modelled yet (C3b-2): a named stop
-        DEBUG(0, LEVEL_WARNING, "plan 109 §513 C3b: \"look\" with EBB4 set (E79D stale) - a named stop\n");
-        fprintf(stderr, "U6OBJLIST stop: converse look with EBB4 set (E79D not modelled)\n");
-        return(false);
+    else if(in_str == "look" && gametype == NUVIE_GAME_U6)
+    {   // [U6 orig] plan 109 §513 2b C3b-2: 0x21039-0x2106F - "You see " (ds:A8E), then 0x208F5 from E79D (the offset the last talk
+        // with EBB4 0 wrote; with EBB4 set an earlier talk's, in this script), then the input statement again (E7A7)
+        print("You see ");
+        if(!conv_i->u6_look_begin(views->u6_e79d_get()))
+            return(false); // (a named stop: the talk ends)
     }
     else if(in_str == "look")
     {

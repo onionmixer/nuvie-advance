@@ -193,8 +193,13 @@ public:
     bool end()     { return(stopped); }
 
     void step();
+    bool u6_look_begin(uint32 e); // plan 109 §513 2b C3b-2: "look" reruns 0x208F5 from ds:E79D (false: a named stop)
 
 protected:
+    uint32 u6_stmt_start = 0;  // plan 109 §513 2b C3b-2: the last statement's start (ds:E7A7, 0x20DBC), kept past flush()
+    bool u6_look_run = false;  // plan 109 §513 2b C3b-2: the "look" rerun is running (0x2105E-0x2106F)
+    uint32 u6_look_ret = 0;    // plan 109 §513 2b C3b-2: where it returns (E7AB = E7A7, 0x2106C: the input statement again)
+    std::vector<uint32> u6_written; // plan 109 §513 2b C3b-2: script offsets a DATA write changed in this talk
     /* collecting from script */
     virtual void collect_input();
     virtual struct in_val_s read_value();

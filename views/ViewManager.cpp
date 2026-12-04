@@ -76,6 +76,7 @@ ViewManager::ViewManager(Configuration *cfg)
  u6_e7a1 = 0; u6_e727 = 0; for(int k = 0; k < 4; k++) u6_e7a3[k] = 0; // (BSS: process lifetime, not saved, not reset by Restore)
  memset(u6_svar, 0, sizeof(u6_svar)); // plan 109 §513 2b C3a-2: $0..$9 (BSS, the same lifetime)
  u6_ebb4 = 0; // plan 109 §513 2b C3b: the Seance flag (BSS)
+ u6_e79d = 0; u6_e79f = 0; // plan 109 §513 2b C3b-2: ds:E79D / E79F (BSS, not in the save)
  u6_e70f_view = NULL;
  u6_e70b = 0; u6_look_flag = false; u6_window = 0xB6D0; u6_ptext_input = false; u6_ptext_phase = 0; u6_ptext_wait = 0;
  tile_manager = NULL; obj_manager = NULL; party = NULL;
@@ -957,13 +958,14 @@ void ViewManager::u6_cache_fill(Actor *a, Obj *c, bool clear)
  * the roster: 0..8 the slots; 9..0xF ds:E702..E708 (read by 0x16343 / 0x1DC98 / 0x1DE69 through 04B3); 0x10 / 0x11 E709's low /
  * high byte; 0x12 / 0x13 E70B's; 0x14 / 0x15 E70D's; 0x16..0x2D E70F's cells (0x1E272 clears them before any reader); past them
  * ds:E727..: C3a models E727 (N 0x2E), E7A1 (0xA8 / 0xA9, the conversation's script base) and E7A3..E7A6 (0xAA..0xAD), C3a-2
- * the string variables $0..$9 ds:E7AD..EB94 (0xB4..0x49B), C3b the Seance flag ds:EBB4 (0x4BB) - the bytes whose value is known; the rest are the conversations' live
+ * the string variables $0..$9 ds:E7AD..EB94 (0xB4..0x49B), C3b the Seance flag ds:EBB4 (0x4BB), C3b-2 ds:E79D / E79F (0xA4..0xA7)
+ * - the bytes whose value is known; the rest are the conversations' live
  * values (named stops). Modelled states keep E70B's / E70D's high byte 0
  * (E70B a flag, E70D an actor number): a 1 written
  * there is not modelled */
 bool ViewManager::u6_e6f9_n_modelled(int n, uint8 v) const
 {
- if(n == 0x2E || (n >= 0xA8 && n <= 0xAD) || (n >= 0xB4 && n <= 0x49B) || n == 0x4BB) // plan 109 §513 2b C3a: E727, E7A1, E7A3..E7A6; C3a-2 $0..$9; C3b EBB4
+ if(n == 0x2E || (n >= 0xA4 && n <= 0xAD) || (n >= 0xB4 && n <= 0x49B) || n == 0x4BB) // plan 109 §513 2b C3a: E727, E7A1, E7A3..E7A6; C3a-2 $0..$9; C3b EBB4; C3b-2 E79D / E79F
    return true;                                // (other N >= 0x2E: the conversations' live values are not modelled - named stops)
  if(n < 0 || n >= 0x2E) return false;
  if(n == 0x13 || n == 0x15) return v == 0;
@@ -998,6 +1000,10 @@ void ViewManager::u6_e6f9_n_write(int n, uint8 v)
  else if(n >= 0xAA && n <= 0xAD) u6_e7a3[n - 0xAA] = v;                 // ds:E7A3..E7A6, no reference
  else if(n >= 0xB4 && n <= 0x49B) u6_svar[n - 0xB4] = v;               // plan 109 §513 2b C3a-2: a byte of $0..$9 (ds:E7AD + n - 0xB4)
  else if(n == 0x4BB) u6_ebb4 = v;                                        // plan 109 §513 2b C3b: the Seance flag (every later talk's opening)
+ else if(n == 0xA4) u6_e79d = (uint16)((u6_e79d & 0xFF00) | v);          // plan 109 §513 2b C3b-2: ds:E79D's low / high byte - the offset
+ else if(n == 0xA5) u6_e79d = (uint16)((u6_e79d & 0x00FF) | (v << 8));   // a later "look" reruns from (until a talk with EBB4 0 rewrites it)
+ else if(n == 0xA6) u6_e79f = (uint16)((u6_e79f & 0xFF00) | v);          // ds:E79F (no reader)
+ else if(n == 0xA7) u6_e79f = (uint16)((u6_e79f & 0x00FF) | (v << 8));
  // (0x13 / 0x15 with 1, other N >= 0x2E: refused by the caller's gate)
 }
 
@@ -1042,7 +1048,8 @@ bool ViewManager::u6_two_hand_flag() const
    {
     // [U6 orig] plan 109 §513 W6-1b-2b-1: E6F9[04B3] (16125.c 85, 1DB44 case 5) is the byte ds:E6F9 + N - the slots 0..8, then
     // (0x1E2B5 zeroed it) 9..15, the E709 / E70B / E70D words, 0x16..0x2D E70F's cells; past them ds:E727.. - C3a models E727
-    // (0x2E), E7A1 (0xA8 / 0xA9), E7A3..E7A6 (0xAA..0xAD), C3a-2 $0..$9 (0xB4..0x49B) and C3b EBB4 (0x4BB), the rest is not modelled (traced, 0)
+    // (0x2E), E7A1 (0xA8 / 0xA9), E7A3..E7A6 (0xAA..0xAD), C3a-2 $0..$9 (0xB4..0x49B), C3b EBB4 (0x4BB) and C3b-2 E79D / E79F
+    // (0xA4..0xA7), the rest is not modelled (traced, 0)
     const int n = u6_oob;
     if(n <= 8) return u6_e6f9[n] != 0;
     if(n < 0x10) return u6_e6f9_hi[n - 9] != 0; // plan 109 §513 W6-1b-2b-2b: ds:E702..E708
@@ -1060,6 +1067,10 @@ bool ViewManager::u6_two_hand_flag() const
     if(n >= 0xAA && n <= 0xAD) return u6_e7a3[n - 0xAA] != 0;
     if(n >= 0xB4 && n <= 0x49B) return u6_svar[n - 0xB4] != 0;          // plan 109 §513 2b C3a-2: $0..$9's bytes
     if(n == 0x4BB) return u6_ebb4 != 0;                                  // plan 109 §513 2b C3b: EBB4
+    if(n == 0xA4) return (u6_e79d & 0xFF) != 0;                          // plan 109 §513 2b C3b-2: E79D / E79F
+    if(n == 0xA5) return (u6_e79d >> 8) != 0;
+    if(n == 0xA6) return (u6_e79f & 0xFF) != 0;
+    if(n == 0xA7) return (u6_e79f >> 8) != 0;
     if(getenv("U6_SCROLL_TRACE"))
       fprintf(stderr, "U6OOB flag byte ds:%04X not modelled (0 taken)\n", (unsigned)((0xE6F9 + n) & 0xFFFF)); // (test only)
     return false;
@@ -1534,7 +1545,7 @@ void ViewManager::u6_show_1e2b5_root()
        else if(u6_e6f9_n_modelled(n, 0)) // plan 109 §513 2b C3a: E727 / E7A1 (the conversation's script base) / E7A3..E7A6 - modelled bytes
          {
           u6_e6f9_n_write(n, 0);
-          w = n == 0x2E ? "E727" : n == 0xA8 ? "E7A1 low" : n == 0xA9 ? "E7A1 high" : n <= 0xAD ? "E7A3..E7A6 byte" : n == 0x4BB ? "EBB4" : "$0..$9 byte";
+          w = n == 0x2E ? "E727" : n == 0xA4 ? "E79D low" : n == 0xA5 ? "E79D high" : n == 0xA6 ? "E79F low" : n == 0xA7 ? "E79F high" : n == 0xA8 ? "E7A1 low" : n == 0xA9 ? "E7A1 high" : n <= 0xAD ? "E7A3..E7A6 byte" : n == 0x4BB ? "EBB4" : "$0..$9 byte";
          }
        else w = NULL;
        uint8 r;
