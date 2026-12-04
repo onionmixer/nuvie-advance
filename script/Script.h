@@ -127,7 +127,7 @@ class Script
    bool call_player_pass();
    bool call_actor_update_all();
    bool call_actor_init(Actor *actor, uint8 alignment, bool from_egg = false);
-   bool call_actor_attack(Actor *actor, MapCoord location, Obj *weapon, Actor * foe);
+   bool call_actor_attack(Actor *actor, MapCoord location, Obj *weapon, Actor * foe, Actor *weapon_actor = NULL); // (plan 109 §513 D2b-2a: weapon NULL + weapon_actor: an actor record as the weapon)
    bool call_actor_map_dmg(Actor *actor, MapCoord location);
    bool call_actor_tile_dmg(Actor *actor, uint16 tile_num);
    bool call_actor_wound_msg(Actor *actor); // [U6 orig] 0x2C97F: Lua actor_wound_msg (plan 109i-42 §158)
@@ -149,6 +149,7 @@ class Script
    void u6_set_spell_result(uint8 v);
    // [U6 orig] plan 109 §513 2b D1: a byte of the word global name (Lua u6_n_word_byte): v -1 reads it, else writes v; -1 on error
    int u6_n_word_byte(const char *name, bool hi, int v, int nil_word);
+   bool u6_creature_type(int t); // plan 109 §513 D2b-2a: actor_tbl[t] exists (a creature type of the scripts)
    bool call_actor_move_towards_loc(Actor *actor, sint16 x, sint16 y); // may lie off the map edge (step direction only)
    bool call_actor_resurrect(Actor *actor);
    bool call_u6_rest_guard_turn(Actor *actor); // [U6 orig] plan 109i-43-3: the rest step's 0x29BDA(guard)
@@ -169,7 +170,7 @@ class Script
    bool call_moonstone_set_loc(uint8 phase, MapCoord location); //this is a hack until we have 'use' moonstone in script.
    bool call_advance_time(uint16 minutes);
    bool call_can_get_obj_override(Obj *obj);
-   bool call_out_of_ammo(Actor *attacker, Obj *weapon, bool print_message);
+   bool call_out_of_ammo(Actor *attacker, Obj *weapon, bool print_message, Actor *weapon_actor = NULL);
    bool call_is_avatar_dead();
    bool call_is_ranged_select(UseCodeType operation);
    bool call_set_g_show_stealing(bool stealing);

@@ -1175,8 +1175,9 @@ void Event::try_next_attack() {
     if (game->get_game_type() == NUVIE_GAME_U6) {
       // [U6 orig] plan 109i-42 §194: 0x2D865:67-72 - the next weapon's range 0x2BA04; a cursor beyond it goes to 5, 5
       Obj *w = player->u6_current_weapon_obj();
-      if (w)
-        player->u6_attack_recentre(game->get_script()->call_get_weapon_range(w->obj_n));
+      Actor *wa = w ? NULL : player->u6_current_weapon_actor(); // plan 109 §513 D2b-2a: an actor record's type
+      if (w || wa)
+        player->u6_attack_recentre(game->get_script()->call_get_weapon_range(w ? w->obj_n : wa->get_obj_n()));
     }
     map_window->set_show_cursor(true);
     mode = ATTACK_MODE; // FIXME: need to return after WAIT_MODE
@@ -1233,7 +1234,8 @@ bool Event::attack() {
 
   // plan 109i-42 §154: U6 names the weapon by its place in 0x2D7B5's list, not by a slot
   Obj *cur_weapon = game->get_game_type() == NUVIE_GAME_U6 ? player->u6_current_weapon_obj() : p->get_weapon_obj(player->get_current_weapon());
-  if (game->get_script()->call_out_of_ammo(p, cur_weapon, true)) {
+  Actor *cur_weapon_actor = (game->get_game_type() == NUVIE_GAME_U6 && !cur_weapon) ? player->u6_current_weapon_actor() : NULL; // (D2b-2a)
+  if (game->get_script()->call_out_of_ammo(p, cur_weapon, true, cur_weapon_actor)) {
     // the function prints out the message
     try_next_attack(); // SE and MD have weapons that need ammo and only take up 1 slot
     return true;

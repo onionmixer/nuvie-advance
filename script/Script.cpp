@@ -1669,7 +1669,7 @@ bool Script::call_actor_init(Actor *actor, uint8 alignment, bool from_egg)
    return call_function("actor_init", 3, 0);
 }
 
-bool Script::call_actor_attack(Actor *actor, MapCoord location, Obj *weapon, Actor * foe)
+bool Script::call_actor_attack(Actor *actor, MapCoord location, Obj *weapon, Actor * foe, Actor *weapon_actor)
 {
    lua_getglobal(L, "actor_attack");
    nscript_new_actor_var(L, actor->get_actor_num());
@@ -1679,7 +1679,7 @@ bool Script::call_actor_attack(Actor *actor, MapCoord location, Obj *weapon, Act
    lua_pushnumber(L, (lua_Number)location.y);
    lua_pushnumber(L, (lua_Number)location.z);
    if(weapon == NULL)
-      nscript_new_actor_var(L, actor->get_actor_num());
+      nscript_new_actor_var(L, (weapon_actor ? weapon_actor : actor)->get_actor_num()); // (D2b-2a: another actor record as the weapon)
    else
       nscript_obj_new(L, weapon);
    if(foe == NULL)
@@ -1901,6 +1901,20 @@ void Script::u6_set_spell_result(uint8 v)
 {
    lua_pushinteger(L, v);
    lua_setglobal(L, "g_u6_spell_result");
+}
+
+bool Script::u6_creature_type(int t)
+{
+   lua_getglobal(L, "actor_tbl");
+   bool r = false;
+   if(lua_istable(L, -1))
+     {
+      lua_rawgeti(L, -1, t);
+      r = !lua_isnil(L, -1);
+      lua_pop(L, 1);
+     }
+   lua_pop(L, 1);
+   return r;
 }
 
 int Script::u6_n_word_byte(const char *name, bool hi, int v, int nil_word)
@@ -2187,12 +2201,12 @@ bool Script::call_can_get_obj_override(Obj *obj)
    return lua_toboolean(L,-1);
 }
 
-bool Script::call_out_of_ammo(Actor *attacker, Obj *weapon, bool print_message)
+bool Script::call_out_of_ammo(Actor *attacker, Obj *weapon, bool print_message, Actor *weapon_actor)
 {
 	lua_getglobal(L, "out_of_ammo");
 	nscript_new_actor_var(L, attacker->get_actor_num());
 	if(weapon == NULL)
-		nscript_new_actor_var(L, attacker->get_actor_num());
+		nscript_new_actor_var(L, (weapon_actor ? weapon_actor : attacker)->get_actor_num()); // (plan 109 §513 D2b-2a)
 	else
 		nscript_obj_new(L, weapon);
 	lua_pushboolean(L, print_message);

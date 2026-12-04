@@ -1380,6 +1380,23 @@ void Player::u6_attack_recentre(uint16 range)
 
 /* plan 109i-42 §154: the list entry while it is still one of the actor's readied direct objects - found by pointer in
  * the actor's list before it is touched (a thrown / spent one may be gone) */
+/* [U6 orig] plan 109 §513 2b D2b-2a: a changed word r' < 0x100 - 0x2D865 / 0x2D13D attack with the actor record: name 0x1D15C,
+ * range 0x2BA04 and damage 0x2C0D4 by its type word (creature damage for r' < 0x100), hit 0x2C8BF (not the attacker: the type
+ * list). Taken when nuvie's Actor r' carries the model's type word and that type is a creature type of the scripts (actor_tbl)
+ * other than the ship 0x19C (ranged: 0x2BB89 with an actor record - not ported); else NULL (the D2a stop, D2b-2b) */
+Actor *Player::u6_weapon_actor_at(int i)
+{
+ U6ObjListBridge *br = U6ObjListBridge::get();
+ if(!br->active() || i < 0 || i >= 8 || i >= (int)u6_weapons.size() || u6_ec0e[i] == u6_ec0e_built[i] || u6_ec0e[i] >= 0x100)
+   return NULL;
+ const int r = u6_ec0e[i];
+ Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+ const int t = br->model().objw[r] & 0x3FF;
+ if(!a || a->get_obj_n() != t || t == 0x19C || !Game::get_game()->get_script()->u6_creature_type(t))
+   return NULL;
+ return a;
+}
+
 // (D2b-1: u6_weapon_at gives an object record's Obj itself; this stop stays for the others and the first-range read)
 bool Player::u6_ec0e_changed(int i)
 {
@@ -1399,13 +1416,15 @@ Obj *Player::u6_weapon_at(int i)
    return NULL;
  // [U6 orig] plan 109 §513 2b D2b-1: 0x2D865 reads EC0E[1A27] (0x2D88E / 0x2DA30 / 0x2DA67) as the weapon record whatever it is
  // now - a changed word naming an object record nuvie holds gives that object (held or not, readied or not: no test); an actor
- // record or an unbound one stops the model (D2b-2)
+ // record the attack can take is u6_weapon_actor_at's (D2b-2a, NULL here); any other one stops the model (D2b-2b)
  U6ObjListBridge *br = U6ObjListBridge::get();
  if(br->active() && i < 8 && u6_ec0e[i] != u6_ec0e_built[i])
    {
     Obj *o = u6_ec0e[i] >= 0x100 ? br->record_obj(u6_ec0e[i]) : NULL;
     if(o)
       return o;
+    if(u6_weapon_actor_at(i))
+      return NULL;                     // (D2b-2a: an actor record - the callers take u6_weapon_actor_at)
     u6_ec0e_changed(i);
    }
  U6LList *inv = actor->get_inventory_list();
@@ -1420,15 +1439,17 @@ const CombatType *Player::u6_combat_type()
  if(current_weapon < 0)
    return actor->get_weapon(ACTOR_NO_READIABLE_LOCATION);   // bare hands / the ship's cannons
  Obj *o = u6_weapon_at(current_weapon);
- if(!o)
+ Actor *wa = o ? NULL : u6_weapon_actor_at(current_weapon);   // plan 109 §513 D2b-2a: by its type alone
+ if(!o && !wa)
    return NULL;
- const CombatType *t = actor->get_object_combat_type(o->obj_n);
+ const uint16 type = o ? o->obj_n : wa->get_obj_n();
+ const CombatType *t = o ? actor->get_object_combat_type(type) : NULL;
  if(t)
    return t;
  // [U6 orig] a ds:1B0B weapon nuvie has no CombatType for (scythe 100, pitchfork 101, pick 103, shovel 104, hoe 105,
  // decorative sword 141): the range tests use the type alone (Lua get_weapon_range); damage is Lua's weapon_dmg_tbl
  memset(&u6_tool_type, 0, sizeof(u6_tool_type));
- u6_tool_type.obj_n = o->obj_n;
+ u6_tool_type.obj_n = type;
  return &u6_tool_type;
 }
 
@@ -1532,7 +1553,8 @@ bool Player::attack_select_next_weapon(bool add_newline, bool use_attack_text)
    for(i = current_weapon + 1; i < (sint8)u6_weapons.size(); i++)
    {
      Obj *o = u6_weapon_at(i);
-     if(!o)
+     Actor *wa = o ? NULL : u6_weapon_actor_at(i);   // plan 109 §513 D2b-2a: an actor record (0x1D15C names it)
+     if(!o && !wa)
        return false;                           // gone in this command: the list ends here (the original keeps the record)
      current_weapon = i;
      if(use_attack_text == false)
@@ -1540,7 +1562,8 @@ bool Player::attack_select_next_weapon(bool add_newline, bool use_attack_text)
      MsgScroll *scroll = Game::get_game()->get_scroll();
      if(add_newline)
        scroll->display_string("\n");
-     scroll->display_fmt_string("Attack with %s-", static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_name(o).c_str());
+     scroll->display_fmt_string("Attack with %s-", o ? static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_name(o).c_str()
+                                                     : static_cast<U6Actor *>(wa)->u6_name().c_str());
      return true;
    }
    return false;
@@ -1607,8 +1630,11 @@ void Player::attack(MapCoord target, Actor *target_actor)
    if(game_type == NUVIE_GAME_U6)
    {
      Obj *w = current_weapon >= 0 ? u6_weapon_at(current_weapon) : NULL;
+     Actor *wa = (current_weapon >= 0 && !w) ? u6_weapon_actor_at(current_weapon) : NULL;
      if(current_weapon < 0 || w)
        actor->attack_with(w, target, target_actor);   // §154: the list's object (NULL: bare hands / the ship)
+     else if(wa)
+       actor->attack_with(NULL, target, target_actor, wa); // plan 109 §513 D2b-2a: an actor record as the weapon
    }
    else
      actor->attack(current_weapon, target, target_actor);

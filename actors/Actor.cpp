@@ -855,9 +855,9 @@ bool Actor::weapon_can_hit_type(uint16 obj_n, uint16 target_x, uint16 target_y)
 
 // attack another actor with melee attack or a weapon (short or long range)
 // plan 109i-42 §154: as attack() with the weapon object itself (NULL: bare hands / the ship, Lua takes the actor)
-void Actor::attack_with(Obj *weapon, MapCoord target, Actor *foe)
+void Actor::attack_with(Obj *weapon, MapCoord target, Actor *foe, Actor *weapon_actor)
 {
-   if(!Game::get_game()->get_script()->call_actor_attack(this, target, weapon, foe)) return;
+   if(!Game::get_game()->get_script()->call_actor_attack(this, target, weapon, foe, weapon_actor)) return;
    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
       return;                                    // §149: the command's one 10 points (Event's try_next_attack)
    set_moves_left(moves - 10);

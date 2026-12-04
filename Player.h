@@ -69,7 +69,10 @@ class Player
  // the words as built - an out-of-range byte ds:E6F9 + 04B3 (N 0x515..0x524) may change one before 0x2D865 reads it
  uint16 u6_ec0e[8] = {};
  uint16 u6_ec0e_built[8] = {};
- bool u6_ec0e_changed(int i);         // the entry's word differs from the built one: the model is stopped (D2b: not ported)
+ bool u6_ec0e_changed(int i);
+ public:
+ Actor *u6_weapon_actor_at(int i);   // plan 109 §513 D2b-2a: a changed word naming an actor record the attack takes as its weapon
+ private:         // the entry's word differs from the built one: the model is stopped (D2b: not ported)
  CombatType u6_tool_type;             // a listed weapon without a CombatType (scythe, hoe ...): its type for the range test
 
  Obj *u6_weapon_at(int i);            // the entry while it is still one of the actor's readied direct objects, else NULL
@@ -187,6 +190,7 @@ class Player
  void attack(MapCoord target, Actor *target_actor);
  sint8 get_current_weapon() { return current_weapon; }
  Obj *u6_current_weapon_obj() { return current_weapon >= 0 ? u6_weapon_at(current_weapon) : NULL; }
+ Actor *u6_current_weapon_actor() { return current_weapon >= 0 ? u6_weapon_actor_at(current_weapon) : NULL; } // plan 109 §513 D2b-2a
  // [U6 orig] plan 109i-42 §194: ds:04A7, the record the Attack command's first input picked (0x2DB69); -1 none. A global
  // of the original (not per party member, not saved, never reset by a load)
  int u6_attack_record;
