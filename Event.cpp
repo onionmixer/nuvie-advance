@@ -3734,6 +3734,8 @@ static void u6_unready_effect(Actor *owner, Obj *s)
   u6_cmd_fade(owner);
 }
 
+void Event::u6_unready_fx(Actor *owner, Obj *s) { u6_unready_effect(owner, s); } // (F-fade-c2c: Pickpocket's 0x244DF)
+
 void Event::u6_drop_target(const MapCoord *loc) {
   Obj *s = drop_obj;
   U6UseCode::unready_fx_obj = NULL;

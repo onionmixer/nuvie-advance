@@ -8087,6 +8087,10 @@ static int nscript_u6_pickpocket_take(lua_State *L)
 	Obj *obj = nscript_get_obj_from_args(L, 3);
 	if(!caster || !target || !obj)
 		return 0;
+	// [U6 orig] plan 109 §513 F-fade-c2c: 0x244DF 0x1E937(the target, the object) after the flight, before the move (24235.c 96)
+	if(game->get_game_type() == NUVIE_GAME_U6)
+		Event::u6_unready_fx(target, obj);
+	struct FxClear { Obj *o; ~FxClear() { if(U6UseCode::unready_fx_obj == o) U6UseCode::unready_fx_obj = NULL; } } fx_clear = { obj }; // (a slotless record runs no usecode; only this call's marker)
 	if(obj->obj_n == OBJ_U6_GOLD)
 	{
 		uint16 word = obj->qty;

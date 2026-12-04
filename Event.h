@@ -217,6 +217,7 @@ friend class Magic; // FIXME
  void finish_u6_magic_prompt(bool close);
 
  public:
+ static void u6_unready_fx(Actor *owner, Obj *s); // [U6 orig] 0x1E937(owner, rec) (plan 109 §513 F-fade-c2)
  Event(Configuration *cfg);
  virtual ~Event();
 
