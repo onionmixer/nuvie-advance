@@ -1,6 +1,7 @@
 #ifndef __AnimManager_h__
 #define __AnimManager_h__
 
+#include "U6HailStorm.h"
 #include <list>
 #include <cassert>
 #include "SDL.h"
@@ -360,6 +361,9 @@ class HailstormAnim : public TileAnim
 	Hailstone hailstones[HAILSTORM_ANIM_MAX_STONES];
 	uint8 num_hailstones_left;
 	uint8 num_active;
+	bool model;                      // plan 109 §513 F8a: the shadow model's 0x38C40 step machine drives the stones
+	U6HailStorm::State storm;
+	bool update_model();
 
 public:
 	HailstormAnim(MapCoord t);

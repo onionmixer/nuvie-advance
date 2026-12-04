@@ -14659,6 +14659,28 @@ struct EffectsHost : public U6Effects::Host
     bool flight_sound(uint16 a, U6AmbientPcm::Program *pcm, uint16 mode=5)
     {
         const bool audio=b->selftest_flight_audio>=0 ? b->selftest_flight_audio!=0 : Game::get_game()->get_sound_manager()->is_audio_enabled();
+        if(mode==7) {
+            // [U6 orig] plan 109 §513 F8a: 36E85(v, 7) (0x37016): v < 0 -> the noise 0x3BA34 (its own LFSR ds:3098, no R);
+            // v >= 0 -> 40 x { v > 0x13: R(0, 7) == 0 ? ON R(0, 0x28) + v : OFF; DELAY(1, 8) }, then OFF (0x370A1)
+            if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS hail7 %u\n",a);
+            if(!audio) return alive();
+            if((sint16)a<0) {
+                if(Game::get_game()->get_sound_manager()->is_audio_enabled())
+                    Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_HAIL_HIT_ACTOR);   // output only
+                return alive();
+            }
+            for(int i=0;i<40;++i) {
+                if((sint16)a>0x13) {
+                    if(b->hail_random(7,0)==0) {                  // NativeRandom's formula, traced (hailR)
+                        const uint16 f=(uint16)(b->hail_random(0x28,0)+a);
+                        if(pcm) pcm->event(U6Ambient::ON,f,0,0,0,0);
+                    } else if(pcm) pcm->event(U6Ambient::OFF,0,0,0,0,0);
+                }
+                if(pcm && (sint16)a>0x13) pcm->event(U6Ambient::DELAY,1,8,0,0,0);
+            }
+            if(pcm) pcm->event(U6Ambient::OFF,0,0,0,0,0);
+            return alive();
+        }
         if(mode==0x10) {
             const uint16 di=(uint16)(0x3E8-(uint16)(a<<3));
             if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS flight16 %u %u 0\n",a,di);
@@ -14787,6 +14809,73 @@ bool U6ObjListBridge::flight_effects(const char *what)
         fprintf(stderr,"U6EFFECTS 12c6c counter=%u pending=%u gate=%u quake=%u\n",effect_idle_counter(),effect_pending(),effect_enabled(),effect_quake());
     if(effect_dispatch(false,true)!=EFFECTS_DONE)
         { if(shadow) stop(std::string("flight effects (")+what+"): 0x12C6C refused"); return false; }
+    return true;
+}
+
+/* [U6 orig] plan 109 §513 F8a: Hail Storm 0x38C40's model calls (U6HailStorm::State is driven by HailstormAnim).
+ * hail_random: 0x3B8F9. hail_first / hail_next: map_objects_first_at / next_at at the landing square on the current level
+ * (the model's live iterator, kept across the hits as the original's); r < 0x100 has its binding checked (-2: a named
+ * stop). hail_sound: 36E85(v, 7) inside an effects phase. hail_finish: the 0x12C6C after the loop. */
+int U6ObjListBridge::hail_random(int a,int b)
+{
+    const int lo=a<b ? a : b,hi=a<b ? b : a;
+    const int r=lo+NUVIE_RAND()%(hi-lo+1);
+    if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS hailR %d %d %d\n",a,b,r);
+    return r;
+}
+int U6ObjListBridge::hail_first(int tx,int ty)
+{
+    if(!shadow) return -2;
+    if(cmd_on || !txns.empty()) { stop("hail storm: inside another operation");return -2; }
+    sync_payload();
+    if(!shadow) return -2;
+    const int z=m->level,limit=z==0 ? 0x400 : 0x100;
+    if(tx<0 || ty<0 || tx>=limit || ty>=limit || !square_loaded(tx,ty,z)) { stop("hail storm: a landing square outside the loaded map");return -2; }
+    if(tf.size()<0x1000 || basetile.size()<0x400) { stop("hail storm: tileflag / basetile not loaded");return -2; }
+    return hail_check(m->first_at(z,ty,tx,&tf[0x800],&basetile[0]));
+}
+int U6ObjListBridge::hail_next()
+{
+    if(!shadow) return -2;
+    return hail_check(m->next_at());
+}
+int U6ObjListBridge::hail_check(int r)
+{
+    if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS hailobj %d\n",r);
+    if(r<0 || r>=0x100) return r;
+    Actor *a=Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+    if(!a || u6_objw_actor(a)!=m->objw[r] || a->get_x()!=m->X(r) || a->get_y()!=m->Y(r) || a->get_z()!=m->Z(r))
+        { stop("hail storm: the hit actor's binding differs");return -2; }
+    return r;
+}
+bool U6ObjListBridge::hail_sound(uint16 v)
+{
+    if(!shadow) return true;
+    if(cmd_on || !txns.empty()) { stop("hail storm sound: inside another operation");effects_note_refused();return false; }
+    bool ok;
+    {
+        struct Phase {
+            U6ObjListBridge *b; unsigned &depth;
+            Phase(U6ObjListBridge *bridge,unsigned &d) : b(bridge),depth(d) { b->effect_begin(); ++depth; }
+            ~Phase() { --depth; b->effect_end(); }
+        } phase(this,effects_phase_depth);
+        EffectsHost host(this,true);
+        SoundManager *sm=Game::get_game()->get_sound_manager();
+        std::unique_ptr<U6AmbientPcm::Program> pcm;
+        if(sm->is_audio_enabled() && (sint16)v>0x13) pcm.reset(new(std::nothrow) U6AmbientPcm::Program(sm->is_sfx_enabled()));
+        ok=host.flight_sound(v,pcm.get(),7);
+        if(ok && pcm) sm->playU6AmbientProgram(pcm.release());
+        ok=ok && host.alive();
+    }
+    if(!ok) { effects_note_refused();if(shadow) stop("hail storm sound: refused");return false; }
+    return true;
+}
+bool U6ObjListBridge::hail_finish()
+{
+    if(!shadow) return true;
+    if(getenv("U6_EFFECTS_TRACE"))
+        fprintf(stderr,"U6EFFECTS 12c6c counter=%u pending=%u gate=%u quake=%u\n",effect_idle_counter(),effect_pending(),effect_enabled(),effect_quake());
+    if(effect_dispatch(false,true)!=EFFECTS_DONE) { if(shadow) stop("hail storm: 0x12C6C refused");return false; }
     return true;
 }
 

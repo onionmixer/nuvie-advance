@@ -287,6 +287,12 @@ public:
     // §145: raw = the end square's 0x2B8E1 record before 0x2D04C (ds:EC9E) when not reached, else -1
     int web_flight(Actor *caster,uint16 x,uint16 y,bool &reached);
     int wind_flight(Actor *caster,uint16 x,uint16 y,uint16 tile,uint16 *ex,uint16 *ey);   // plan 109 §513 F7: 0x38A7B
+    // plan 109 §513 F8a: Hail Storm 0x38C40 (U6HailStorm.h driven by HailstormAnim)
+    int hail_random(int a,int b);
+    int hail_first(int tx,int ty);      // the first record at the landing square, -1 none, -2 stop
+    int hail_next();
+    bool hail_sound(uint16 v);
+    bool hail_finish();
     int attack_flight(Actor *attacker,uint16 x,uint16 y,int range,int n,int weapon_rec,uint16 *ex,uint16 *ey,bool &reached,bool &ok,uint16 &lx,uint16 &ly,int &raw);
     // [U6 orig] plan 109i-42 §143b: ds:1A25 / ds:1A27, the player's Attack command - the readied weapons counted (0x2D7B5)
     // and the attempts made (0x2D865); 0x2BB89 reads them for some triple crossbow offsets. Kept across NPC attacks
@@ -294,6 +300,7 @@ public:
     void player_attack_weapons(Actor *a, std::vector<Obj *> &out);   // plan 109i-42 §154: 0x2D7B5's list ds:EC0E
     void player_attack_step();
     bool triple_squares(int ax,int ay,uint16 tx,uint16 ty,uint16 *xs,uint16 *ys);
+    int hail_check(int r);
     uint16 atk_count, atk_index;
     bool explosion_footprint(unsigned generation,uint16 x,uint16 y,uint8 z,U6ExplosionFootprint::State &out,
                              const U6ExplosionFootprint::State *expected=NULL,const char *flight=NULL,uint16 tile=0);

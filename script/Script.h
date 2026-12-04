@@ -133,7 +133,7 @@ class Script
    bool call_actor_wound_msg(Actor *actor); // [U6 orig] 0x2C97F: Lua actor_wound_msg (plan 109i-42 §158)
    bool call_wing_strike_hit(Actor *actor); // [U6 orig] 0x2502C's hit: Lua u6_wing_strike_hit (plan 109i-42 §161)
    bool call_egg_hatched(uint16 x, uint16 y, uint8 z, bool evil_spawned); // [U6 orig] egg_spawn 0x366B0 Shamino warning hook
-   bool call_actor_hit(Actor *actor, uint8 dmg, bool display_hit_msg=false);
+   bool call_actor_hit(Actor *actor, uint8 dmg, bool display_hit_msg=false, bool no_hit_anim=false);
    uint8 call_actor_str_adj(Actor *actor);
    uint8 call_actor_dex_adj(Actor *actor);
    uint8 call_actor_int_adj(Actor *actor);

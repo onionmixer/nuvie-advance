@@ -1358,9 +1358,70 @@ HailstormAnim::HailstormAnim(MapCoord t)
 		hailstones[i].p_tile = NULL;
 	}
 
+	model = Game::get_game()->get_game_type()==NUVIE_GAME_U6 && U6ObjListBridge::get()->active();
+	if(model) {
+		struct R : public U6HailStorm::Host {
+			int random(int a, int b) { return U6ObjListBridge::get()->hail_random(a, b); }
+			bool hits(int, int, bool &) { return false; }
+			bool sound(uint16) { return false; }
+		} r;
+		storm.begin(r);                          // [U6 orig] 0x38C40: n = R(10, 0x1E)
+		num_hailstones_left = 0;
+	} else
 	num_hailstones_left = (NUVIE_RAND()%20) + 10;
 
 	unpause();
+}
+
+/* [U6 orig] plan 109 §513 F8a: four 0x38C40 iterations per update (one draw phase); each landing's records < 0x100 hit
+ * through MESG_ANIM_HIT (the effect's callback: no flash, a refusal cancels), `cancelled` tested after each; the
+ * stones drawn at their current pixels; after the loop the 0x12C6C. A refusal stops the storm (the rect stays UNKNOWN). */
+bool HailstormAnim::update_model()
+{
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	struct H : public U6HailStorm::Host {
+		HailstormAnim *anim; U6ObjListBridge *b; bool gone;
+		int random(int a, int c) { return b->hail_random(a, c); }
+		bool hits(int tx, int ty, bool &hit)
+		{
+			for(int r = b->hail_first(tx, ty); ; r = b->hail_next()) {
+				if(r == -2) { b->effects_note_refused(); return false; }
+				if(r < 0) return true;
+				if(r >= 0x100) continue;
+				hit = true;
+				Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+				anim->message(MESG_ANIM_HIT, a);
+				if(anim->cancelled) { gone = true; return false; }
+			}
+		}
+		bool sound(uint16 v) { return b->hail_sound(v); }
+	} h;
+	h.anim = this; h.b = b; h.gone = false;
+	pause();
+	bool ok = true;
+	for(int k = 0; k < 4 && ok && !storm.done; ++k)
+		ok = storm.step(h, target.x, target.y);
+	if(h.gone) return true;                  // cancelled inside a hit: as the old path, nothing more
+	unpause();
+	for(int i = 0; i < HAILSTORM_ANIM_MAX_STONES && i < 6; i++) {
+		if(storm.cx[i] >= 0) {
+			if(hailstones[i].p_tile == NULL)
+				hailstones[i].p_tile = add_tile(hailstone_tile, storm.cx[i] / 16, storm.cy[i] / 16, storm.cx[i] % 16, storm.cy[i] % 16);
+			else
+				move_tile(hailstones[i].p_tile, storm.cx[i], storm.cy[i]);
+		} else if(hailstones[i].p_tile != NULL) {
+			remove_tile(hailstones[i].p_tile);
+			hailstones[i].p_tile = NULL;
+		}
+	}
+	if(!ok) { b->effects_note_refused(); message(MESG_ANIM_DONE); stop(); return true; }
+	if(Game::get_game()->get_script()->call_is_avatar_dead()) { message(MESG_ANIM_DONE); stop(); return true; }
+	if(storm.done) {
+		if(!b->hail_finish()) b->effects_note_refused();
+		message(MESG_ANIM_DONE);
+		stop();
+	}
+	return true;
 }
 
 HailstormAnim::~HailstormAnim()
@@ -1375,6 +1436,8 @@ bool HailstormAnim::update()
 {
 	if(is_paused())
 		return true;
+	if(model)
+		return update_model();
 
 	if(num_active < 6 && num_hailstones_left > 0)
 	{

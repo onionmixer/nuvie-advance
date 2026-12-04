@@ -1817,13 +1817,15 @@ bool Script::call_wing_strike_hit(Actor *actor)
    return ok;
 }
 
-bool Script::call_actor_hit(Actor *actor, uint8 dmg, bool display_hit_msg)
+bool Script::call_actor_hit(Actor *actor, uint8 dmg, bool display_hit_msg, bool no_hit_anim)
 {
    lua_getglobal(L, "actor_hit");
    nscript_new_actor_var(L, actor->get_actor_num());
    lua_pushnumber(L, (lua_Number)dmg);
+   // no_hit_anim: actor_hit's 4th argument (attacker nil) - Actor.u6_hit(a, false), ds:1968 = 0 (plan 109 §513 F8a)
+   if(no_hit_anim) { lua_pushnil(L); lua_pushboolean(L, true); }
 
-   if(call_function("actor_hit", 2, 2) == false)
+   if(call_function("actor_hit", no_hit_anim ? 4 : 2, 2) == false)
 	   return false;
    bool ok = !lua_isboolean(L,-1) || lua_toboolean(L,-1) != 0;
    lua_pop(L,2);

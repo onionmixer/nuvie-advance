@@ -2765,7 +2765,8 @@ uint16 HailStormEffect::callback(uint16 msg, CallBack *caller, void *data)
 	{
 		case MESG_ANIM_HIT :
 			DEBUG(0,LEVEL_DEBUGGING,"hit target!\n");
-			if(!Game::get_game()->get_script()->call_actor_hit((Actor *)data, 1)
+			// [U6 orig] plan 109 §513 F8a: with the shadow model 0x38C40 sets ds:1968 = 0 before 0x2C2E5(a, 1): no hit flash
+			if(!Game::get_game()->get_script()->call_actor_hit((Actor *)data, 1, false, game->get_game_type()==NUVIE_GAME_U6 && U6ObjListBridge::get()->active())
                && game->get_game_type()==NUVIE_GAME_U6)
             { U6ObjListBridge::get()->effects_note_refused(); cancel_wait(); }
 			break;
