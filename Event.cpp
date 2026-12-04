@@ -3785,7 +3785,23 @@ void Event::u6_drop_target(const MapCoord *loc) {
   }
   view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x30D04 0x1D998(roster[04B3]) after 0x1E937
   game->get_script()->call_actor_subtract_movement_points(owner, 3); // [U6 orig] 0x30D0E, before the flight
-  Tile *tile = game->get_tile_manager()->get_tile(obj_manager->get_obj_tile_num(s->obj_n) + s->frame_n);
+  // [U6 orig] plan 109 §513 F10: 0x30D2D 1D59F(basetile[type] + frame, 8, &y, &x, owner) - the drawn path owner -> target
+  // (30B6A.c 75-78: the dirty rect, the in-flight effects, 0x12C6C); the landing uses its stop (30B6A.c 91), which equals
+  // the gate's (the same range / boundary rules, no map change between) - a difference is a named stop
+  const uint16 t0 = (uint16)(obj_manager->get_obj_tile_num(s->obj_n) + s->frame_n);
+  {
+    uint16 hx = u6_drop_l.req.x, hy = u6_drop_l.req.y;
+    game->get_game_map()->u6_los_range_check(u6_drop_l.from.x, u6_drop_l.from.y, u6_drop_l.req.x, u6_drop_l.req.y, u6_drop_l.from.z, 8, &hx, &hy, t0);
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST drop flight tile %u from %u,%u stop %u,%u req %u,%u\n", (unsigned)t0, (unsigned)u6_drop_l.from.x,
+              (unsigned)u6_drop_l.from.y, (unsigned)hx, (unsigned)hy, (unsigned)u6_drop_l.req.x, (unsigned)u6_drop_l.req.y);
+    U6ObjListBridge::get()->flight_effects("drop");
+    if (hx != u6_drop_l.req.x || hy != u6_drop_l.req.y)
+      U6ObjListBridge::get()->hook_unsupported("drop: the drawn flight's stop differs from the gate's");
+  }
+  Tile *tile = game->get_tile_manager()->get_original_tile(t0); // (the original tile: TossAnim's visual keeps the token)
+  if (getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST drop visual tile %d\n", tile ? (int)tile->tile_num : -1);
   endAction(false);
   set_mode(MOVE_MODE);
   new U6DropEffect(tile, u6_drop_l.from, u6_drop_instant ? u6_drop_l.from : u6_drop_l.req);
