@@ -1887,7 +1887,13 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
       
       if weapon_obj_n == 0x31 then --boomerang
          if attacker.x ~= 0 and attacker.y ~= 0 then --hack to stop return projectile if the avatar has died
-         	projectile(projectile_weapon_tbl[weapon_obj_n][1], target_x, target_y, attacker.x, attacker.y, projectile_weapon_tbl[weapon_obj_n][3], projectile_weapon_tbl[weapon_obj_n][4])
+            -- [U6 orig] plan 109 §513 F11: 2D13D 196-200 37CBD(1, basetile[0x31], 100, the attack's stop, the attacker) - drawn
+            -- [U6 orig] from the stop back to the attacker (tests from the attacker, sound local_256 - u, 0x12C6C); the
+            -- [U6 orig] visual flies to that path's stop (the token keeps the rect)
+            local tile = projectile_weapon_tbl[weapon_obj_n][1]
+            local _, hx, hy = map_los_range_check(target_x, target_y, attacker.x, attacker.y, attacker.z, 100, tile, 1)
+            u6_flight_effects("boomerang")
+            projectile(tile, target_x, target_y, hx, hy, projectile_weapon_tbl[weapon_obj_n][3], projectile_weapon_tbl[weapon_obj_n][4])
          end
       end
    end

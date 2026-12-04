@@ -165,7 +165,7 @@ class Map
   * (combat worktypes 0x2DF2E / 0x2E7E2 / 0x2EC2A, Drop's gate 0x30B6A @0x30CA7), the drawn tile (E2c-b1), or
   * U6_LOS_TILE_UNKNOWN (a drawn path, rect not modelled). */
  bool u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 to_y, uint16 z, uint8 range,
-                         uint16 *stop_x = NULL, uint16 *stop_y = NULL, uint16 tile = U6_LOS_TILE_UNKNOWN);
+                         uint16 *stop_x = NULL, uint16 *stop_y = NULL, uint16 tile = U6_LOS_TILE_UNKNOWN, uint16 flags = 0);
  bool u6_obj_missile_boundary_at(uint16 x, uint16 y, uint16 z);
  bool is_damaging(uint16 x, uint16 y, uint16 level, bool ignore_objects=false);
  bool can_put_obj(uint16 x, uint16 y, uint16 level);

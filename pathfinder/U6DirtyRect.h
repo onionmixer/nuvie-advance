@@ -41,12 +41,13 @@ inline void unknown() { state() = UNKNOWN; token().on = false; }
 // dispatch: 0x3882F's 0x12C6C (tile != 0, !(flags & 2), !(flags & 8)). Every writer goes through begin() (no stale field).
 struct Flight {
 	bool on, drawn, dispatch; uint16_t mode; std::vector<int32_t> steps, sound;
+	int32_t rev;   // F11: 37CBD flag 1 - ray 0's sound is 36E85(local_256 - u, 5) (0x3831B); 0 = forward
 	void begin(bool drawn_, uint16_t flags) {
-		on = true; drawn = drawn_; dispatch = drawn_ && !(flags & 2) && !(flags & 8); mode = (flags & 4) ? 0x10 : 5;
+		on = true; drawn = drawn_; dispatch = drawn_ && !(flags & 2) && !(flags & 8); mode = (flags & 4) ? 0x10 : 5; rev = 0;
 		steps.clear(); sound.clear();
 	}
 };
-inline Flight &flight() { static Flight f = { false, false, false, 5, std::vector<int32_t>(), std::vector<int32_t>() }; return f; }
+inline Flight &flight() { static Flight f = { false, false, false, 5, std::vector<int32_t>(), std::vector<int32_t>(), 0 }; return f; }
 
 /* ECBC / ECBE / ECC0 / ECC2 for BSS0 / RESET / KNOWN (false for UNKNOWN) */
 inline bool words(uint16_t out[4])

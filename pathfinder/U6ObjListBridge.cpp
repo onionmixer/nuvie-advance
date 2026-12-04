@@ -14778,7 +14778,8 @@ bool U6ObjListBridge::flight_effects(const char *what)
     const std::vector<int32_t> steps=f.steps,sound=f.sound;
     const bool drawn=f.drawn,dispatch=f.dispatch;
     const uint16 mode=f.mode;
-    f.on=false; f.steps.clear(); f.sound.clear();
+    const int32_t rev=f.rev;   // F11: flag 1 (the boomerang's return) - the sound value local_256 - u, the palette tick keeps u
+    f.on=false; f.steps.clear(); f.sound.clear(); f.rev=0;
     if(!shadow) return true;
     if(cmd_on || !txns.empty())
         { hook_unsupported((std::string("flight effects (")+what+"): inside an open command/transaction").c_str()); effects_note_refused(); return false; }
@@ -14797,7 +14798,7 @@ bool U6ObjListBridge::flight_effects(const char *what)
         ok=host.screen(0);
         for(size_t i=0,j=0;ok && i<steps.size();++i) {
             // F2b: 36E85(u, 5) only when ray 0 drew on u (0x38307), the palette tick when any ray did (0x3866B)
-            if(j<sound.size() && sound[j]==steps[i]) { ++j; ok=host.flight_sound((uint16)steps[i],pcm.get(),mode); }
+            if(j<sound.size() && sound[j]==steps[i]) { ++j; ok=host.flight_sound((uint16)(rev ? rev-steps[i] : steps[i]),pcm.get(),mode); }
             if(ok && (steps[i]&3)==0) { palette_tick(); if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS palette\n"); }
         }
         if(ok && pcm) { pcm->event(U6Ambient::OFF,0,0,0,0,0); sm->playU6AmbientProgram(pcm.release()); }

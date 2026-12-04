@@ -8757,10 +8757,12 @@ static int nscript_map_los_range_check(lua_State *L)
 	uint8 range = (uint8) luaL_checkinteger(L, 6);
 	// plan 109 §513 E2c: the caller's projectile tile (optional; absent = a drawn path whose rect is not modelled)
 	uint16 tile = lua_gettop(L) < 7 ? U6_LOS_TILE_UNKNOWN : (uint16) luaL_checkinteger(L, 7);
+	// plan 109 §513 F11: 37CBD's flags (optional; 1 = the boomerang's return: tests from the end, reversed sound)
+	uint16 flags = lua_gettop(L) < 8 ? 0 : (uint16) luaL_checkinteger(L, 8);
 
 	// plan 109i-42 §167: also the stop square, written back by the original 0x37CBD into the target coordinates
 	uint16 sx = x1, sy = y1;
-	lua_pushboolean(L, (int)map->u6_los_range_check(x, y, x1, y1, level, range, &sx, &sy, tile));
+	lua_pushboolean(L, (int)map->u6_los_range_check(x, y, x1, y1, level, range, &sx, &sy, tile, flags));
 	lua_pushinteger(L, sx);
 	lua_pushinteger(L, sy);
 	return 3;

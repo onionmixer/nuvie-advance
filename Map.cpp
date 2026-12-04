@@ -395,8 +395,12 @@ bool Map::u6_obj_missile_boundary_at(uint16 x, uint16 y, uint16 z)
  * iRam3f1ba >= 0 (los_range_check only), re-targets ec9e to the object at the stop tile. Map lookups wrap
  * at the map edge (the original does not wrap, but never reads outside the map in practice). */
 bool Map::u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 to_y, uint16 z, uint8 range,
-                             uint16 *stop_x, uint16 *stop_y, uint16 tile)
+                             uint16 *stop_x, uint16 *stop_y, uint16 tile, uint16 flags)
 {
+ /* plan 109 §513 F11: flags & 1 (37CBD flag 1, the boomerang's return 2D13D 196-200): the walk still runs from -> to, but the
+  * range / window tests measure from (to_x, to_y) (param_8 / param_7, 37CBD.c 197-203), ray 0's sound is local_256 - u
+  * and the result compares only x (37CBD.c 295) */
+ const sint32 ref_x = (flags & 1) ? (sint32)to_x : (sint32)from_x, ref_y = (flags & 1) ? (sint32)to_y : (sint32)from_y;
  /* plan 109 §513 E2c: the dirty rect after this 37CBD call - tile 0 undrawn (E2c-a), a known tile drawn (E2c-b1),
   * U6_LOS_TILE_UNKNOWN: a drawn path whose tile the caller does not give */
  U6DirtyRect::token().on = false;
@@ -432,7 +436,7 @@ bool Map::u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 t
    sint32 nx = px >> 4, ny = py >> 4;
    if(nx == cur_x && ny == cur_y)
      continue;
-   sint32 dxt = abs(nx - (sint32)from_x), dyt = abs(ny - (sint32)from_y);
+   sint32 dxt = abs(nx - ref_x), dyt = abs(ny - ref_y);
    if(!(dxt < 8 && dyt < 8 && u6_los_range_tbl[dxt * 8 + dyt] <= range))
      { stop_step = i; break; }            /* out of range: stay on the previous tile */
    cur_x = nx; cur_y = ny;                /* entered (before the boundary tests, as in the original) */
@@ -456,9 +460,11 @@ bool Map::u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 t
    uint16 cx = 0, cy = 0;                 /* ds:2C56 / 2C58 at the call (the bridge's model centre) */
    Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
    U6DirtyRect::drawn_path(from_x, from_y, to_x, to_y, cur_x, cur_y, tile, cx, cy, stop_step);
+   if(flags & 1) U6DirtyRect::flight().rev = dx; /* local_256: the path's pixel length (37CBD.c 98-133) */
   }
  if(stop_x) *stop_x = (uint16)cur_x;
  if(stop_y) *stop_y = (uint16)cur_y;
+ if(flags & 1) return cur_x == (sint32)to_x;
  return cur_x == (sint32)to_x && cur_y == (sint32)to_y;
 }
 
