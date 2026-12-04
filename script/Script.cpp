@@ -276,6 +276,7 @@ static int nscript_u6_window_reset(lua_State *L); // plan 109 §513 C3-1b
 static int nscript_u6_cache_count_actor(lua_State *L);
 static int nscript_u6_pickpocket_carry_ok(lua_State *L);
 static int nscript_u6_cache_fill_actor(lua_State *L);
+static int nscript_u6_e70f_1e272(lua_State *L);
 static int nscript_u6_draw_1e2b5(lua_State *L);
 static int nscript_u6_model_active(lua_State *L);
 static int nscript_u6_cast_window(lua_State *L);
@@ -854,6 +855,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_pickpocket_carry_ok");
    lua_pushcfunction(L, nscript_u6_cache_fill_actor);
    lua_setglobal(L, "u6_cache_fill_actor");
+   lua_pushcfunction(L, nscript_u6_e70f_1e272);
+   lua_setglobal(L, "u6_e70f_1e272");
    lua_pushcfunction(L, nscript_u6_draw_1e2b5);
    lua_setglobal(L, "u6_draw_1e2b5");
    lua_pushcfunction(L, nscript_u6_f4c_a);
@@ -3895,6 +3898,15 @@ static int nscript_u6_cache_fill_actor(lua_State *L)
 	return 0;
 }
 
+/* plan 109 §513 2b: u6_e70f_1e272() - a 0x1E272 whose redraw nuvie does not model (Pickpocket's 0x24532): the E70F cells
+ * cleared (0x1E27E) and written by its 0x1DF45's grid over E709 */
+static int nscript_u6_e70f_1e272(lua_State *L)
+{
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+		Game::get_game()->get_view_manager()->u6_e70f_1e272();
+	return 0;
+}
+
 /* plan 109 §513 C1a: u6_cache_count_actor(actor) - the original's 0x1D998 / 0x1E272 count (ds:E6F6) over that actor */
 static int nscript_u6_cache_count_actor(lua_State *L)
 {
@@ -5018,6 +5030,13 @@ static int nscript_u6_selftest_effects(lua_State *L)
         SDL_SetModState(old);
         lua_pushinteger(L,(int)g->get_event()->get_mode()); return 1;
     }
+    else if(!strcmp(op,"e70f-cells")) { // plan 109 §513 2b (test only, read-only): the 12 E70F cells, comma separated
+        ViewManager *vm=g->get_view_manager(); std::string out; char t[16];
+        for(int k=0;k<12;k++) { snprintf(t,sizeof(t),k?",%d":"%d",vm->selftest_e70f(k)); out+=t; }
+        lua_pushstring(L,out.c_str()); return 1; }
+    else if(!strcmp(op,"doll-snap-flag")) { // plan 109 §513 2b (test only, read-only): the inventory doll's saved 0x1DB44 flag (-1: no snapshot)
+        InventoryView *iv=g->get_view_manager()->get_inventory_view(); DollWidget *dw=iv?iv->get_doll_widget():NULL;
+        lua_pushinteger(L,(dw&&dw->u6_snap_ok)?(dw->u6_snap_flag?1:0):-1); return 1; }
     else if(!strcmp(op,"ptext-set")) { // plan 109 §513 2b combat icon (test only): one cell of 0xB6BE's model (an overlay to see a fill)
         const lua_Integer r=luaL_checkinteger(L,2), c=luaL_checkinteger(L,3);
         if(r>=0 && r<12 && c>=0 && c<18) g->get_view_manager()->u6_ptext.ch[r][c]=(uint8)luaL_checkinteger(L,4);
@@ -5432,6 +5451,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         char b[160]; snprintf(b,sizeof(b),"scaled %d %d off %d %d snap %d %d %d seen %d",(int)sx,(int)sy,(int)g->get_game_x_offset(),(int)g->get_game_y_offset(),
           (int)vm->u6_mouse_btn,(int)vm->u6_mouse_x,(int)vm->u6_mouse_y,vm->u6_mouse_seen?1:0);
         lua_pushstring(L,b); return 1; }
+    else if(!strcmp(op,"e70f-set")) { g->get_view_manager()->selftest_set_e70f((int)luaL_checkinteger(L,2),(uint16)luaL_checkinteger(L,3)); return 0; } // plan 109 §513 2b (test only): cell k = v
     else if(!strcmp(op,"e6f9-set")) { g->get_view_manager()->selftest_set_e6f9((int)luaL_checkinteger(L,2),(uint8)luaL_checkinteger(L,3)); return 0; } // plan 109 §513 W6-1b-2b-1 (test only)
     else if(!strcmp(op,"view-arrow")) { View *cv=g->get_view_manager()->get_current_view(); // plan 109 §513 W6-1b-2b-1 (test only): the panel's arrow icon (View::callback)
         bool r = cv ? (luaL_checkinteger(L,2) < 0 ? cv->prev_party_member() : cv->next_party_member()) : false; lua_pushboolean(L,r); return 1; }
@@ -5856,6 +5876,13 @@ static int nscript_u6_selftest_effects(lua_State *L)
         int r=luaL_checkinteger(L,2); if(!b->active() || r<0 || r>=U6ObjList::N) return 0;
         const U6ObjList::Mem &mm=b->model();
         lua_pushinteger(L,mm.flags[r]); lua_pushinteger(L,mm.parent(r)); lua_pushinteger(L,mm.objw[r]); lua_pushinteger(L,mm.qty[r]); return 4;
+    }
+    else if(!strcmp(op,"model-nxt")) { // plan 109 §513 2b (test only, read-only): the raw chain after record r - nxt[r], nxt[nxt[r]], ...
+        // (count values, stopping at -1), each "rec:flags:w0" - the test's own 0x19D00 / 0x19D59 walk in Python
+        int r=luaL_checkinteger(L,2), n=luaL_checkinteger(L,3); if(!b->active() || r<0 || r>=U6ObjList::N || n<1 || n>4096) return 0;
+        const U6ObjList::Mem &mm=b->model(); std::string out; char t[40];
+        for(int k=0, c=mm.nxt[r]; k<n && c>=0 && c<U6ObjList::N; k++, c=mm.nxt[c]) { snprintf(t,sizeof(t),k?",%d:%d:%d":"%d:%d:%d",c,mm.flags[c],mm.w0(c)); out+=t; }
+        lua_pushstring(L,out.c_str()); return 1;
     }
     else if(!strcmp(op,"grid")) { // plan 109i-42 §198: the records in grid cells 0..11 of the inventory widget ("inv") or the
         // gump container view ("gump", opened on the object) showing container obj, -1 for an empty cell; the page
@@ -9136,7 +9163,7 @@ static int nscript_wizard_eye_effect(lua_State *L)
 	// [U6 orig] plan 109 §513 C1a: 24A61.c 47-48 - the eye's end: 0x1E272(roster[04B3]) when 04C0 is 0x92
 	ViewManager *vm = Game::get_game()->get_view_manager();
 	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && vm && vm->get_current_view() == (View *)vm->get_inventory_view())
-		{ vm->u6_cache_count_member(); vm->u6_cache_fill_member(); } // (C2a: 0x1E272 fills the slots)
+		{ vm->u6_cache_count_member(); vm->u6_cache_fill_member(); vm->u6_e70f_1e272(); } // (C2a: 0x1E272 fills the slots; 2b: 07CE corrected, the cells - no redraw, recorded)
 
 
 	return 0;

@@ -72,6 +72,8 @@ ViewManager::ViewManager(Configuration *cfg)
  for(int k = 0; k < 8; k++) u6_slot[k] = 0;
  for(int k = 0; k < 9; k++) u6_e6f9[k] = 0;
  for(int k = 0; k < 7; k++) u6_e6f9_hi[k] = 0;
+ for(int k = 0; k < 12; k++) u6_e70f[k] = 0;
+ u6_e70f_view = NULL;
  u6_e70b = 0; u6_look_flag = false; u6_window = 0xB6D0; u6_ptext_input = false; u6_ptext_phase = 0; u6_ptext_wait = 0;
  tile_manager = NULL; obj_manager = NULL; party = NULL;
  portrait = NULL; actor_view = NULL; inventory_view = NULL;
@@ -222,10 +224,15 @@ bool ViewManager::set_current_view(View *view)
  if (view == (View *)inventory_view) // [U6 orig] plan 109i-42 §220m: the inventory panel drawn (0x1E2B5 sets ds:E709)
    Game::get_game()->get_event()->u6_note_inventory_root();
  if (game_type == NUVIE_GAME_U6 && view == (View *)inventory_view) // plan 109 §513 C2b-1: the doll drawn below is a 0x1DB44 draw
-   u6_doll_snapshot(inventory_view->get_doll_widget(), u6_two_hand_flag());
+   {
+    u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x1E2B5 -> 0x1E272 clears the cells before 0x1DF45's doll
+    u6_doll_snapshot(inventory_view->get_doll_widget(), u6_two_hand_flag());
+   }
  view->Redraw();
  gui->Display();
  u6_status_number(false); // [U6 orig] 0x171C3 sets ds:033A: 0x13A67 prints the new panel (plan 109i-39b2)
+ if (game_type == NUVIE_GAME_U6 && view == (View *)inventory_view)
+   u6_e70f_capture(); // (2b: 0x1DF45's grid - the cells)
  u6_set_033a(); // [U6 orig] plan 109 §513 2b-2: that 033A - 0x13A67 at the next command checkpoint (0x1E2B5: page 0, the member's list)
 
   if(actor_view)
@@ -972,7 +979,12 @@ void ViewManager::u6_e6f9_n_write(int n, uint8 v)
  else if(n == 0x12) u6_e70b = v;
  else if(n == 0x14) u6_e70d = (u6_e70d & 0xFF00) | v;
  else if(n == 0x15 && v == 0) u6_e70d &= 0xFF;
- // (0x13 / 0x15 with 1, >= 0x2E: refused by the caller's gate; 0x16..0x2D: the cells, cleared by 0x1E272 next)
+ else if(n >= 0x16 && n <= 0x2D) // plan 109 §513 2b: E70F's cell (n - 0x16) >> 1, its low / high byte (0x1E272 clears them next)
+   {
+    uint16 &cell = u6_e70f[(n - 0x16) >> 1];
+    cell = ((n - 0x16) & 1) ? (uint16)((cell & 0x00FF) | (v << 8)) : (uint16)((cell & 0xFF00) | v);
+   }
+ // (0x13 / 0x15 with 1, >= 0x2E: refused by the caller's gate)
 }
 
 void ViewManager::u6_cache_set_flag_member()
@@ -1015,7 +1027,7 @@ bool ViewManager::u6_two_hand_flag() const
  if(u6_oob >= 0 && game_type == NUVIE_GAME_U6)
    {
     // [U6 orig] plan 109 §513 W6-1b-2b-1: E6F9[04B3] (16125.c 85, 1DB44 case 5) is the byte ds:E6F9 + N - the slots 0..8, then
-    // (0x1E2B5 zeroed it) 9..15, the E709 / E70B / E70D words; past them the cell cache (not modelled: traced, 0)
+    // (0x1E2B5 zeroed it) 9..15, the E709 / E70B / E70D words, 0x16..0x2D E70F's cells; past them ds:E727.. (not modelled: traced, 0)
     const int n = u6_oob;
     if(n <= 8) return u6_e6f9[n] != 0;
     if(n < 0x10) return u6_e6f9_hi[n - 9] != 0; // plan 109 §513 W6-1b-2b-2b: ds:E702..E708
@@ -1025,12 +1037,99 @@ bool ViewManager::u6_two_hand_flag() const
     if(n == 0x12) return u6_e70b != 0;
     if(n == 0x13) return false;
     if(n == 0x14 || n == 0x15) return false; // (E70D 0 here)
+    if(n <= 0x2D) // plan 109 §513 2b: E70F's cells - the grid 0x1DF45 drew last (0x1E272 cleared them before its own doll)
+      return ((u6_e70f[(n - 0x16) >> 1] >> (((n - 0x16) & 1) ? 8 : 0)) & 0xFF) != 0;
     if(getenv("U6_SCROLL_TRACE"))
       fprintf(stderr, "U6OOB flag byte ds:%04X not modelled (0 taken)\n", (unsigned)((0xE6F9 + n) & 0xFFFF)); // (test only)
     return false;
    }
  uint8 k = inventory_view ? inventory_view->get_party_member_num() : 8;
  return u6_e6f9[k < 8 ? k : 8] != 0;
+}
+
+/* [U6 orig] plan 109 §513 2b: 0x1E272 (1E272.c) clears the 12 cells E70F..E726 (0x1E27E) before its 0x1DA30 / 0x1DF45 - the
+ * doll 0x1DB44 that 0x1DF45 draws first (0x1DFB3) reads E6F9 + 04B3 = a cell byte as 0 for 04B3 = N 0x16..0x2D */
+void ViewManager::u6_e70f_clear()
+{
+ for(int k = 0; k < 12; k++)
+   u6_e70f[k] = 0;
+}
+
+/* [U6 orig] plan 109 §513 2b: 0x1DF45's grid after its doll (capstone 0x1DFB6-0x1E138): di = 0x19D00(E709); the skip loop
+ * 0x1DFE3-0x1E00E counts the listed records ((A0AB[di] & 0x18) == 0x10 or 8) up to 07CE with 0x19D59 - no di < 0 test there;
+ * the grid loop 0x1E0A9-0x1E0FD writes each listed record to E70F[si++] until di < 0 or si == 12; 0x1E101-0x1E138 zero the
+ * rest. Walked on the model (first_child / next_child = 0x19D00 / 0x19D59), not nuvie's list (a loaded container's children
+ * are reversed there). 0x1DF45 skips everything on the party list (04C0 0x91 && EBB5 == 0): the cells stay */
+void ViewManager::u6_e70f_capture()
+{
+ if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style())
+   return;
+ if((u6_e70f_view ? u6_e70f_view : u6_logical_view()) == (View *)party_view && !(inventory_view && inventory_view->is_picking_pocket()))
+   return; // (the talk 0xBE: 04C0's view kept - u6_e70f_view)
+ U6ObjListBridge *b = U6ObjListBridge::get();
+ const int root = Game::get_game()->get_event()->u6_inv_root;
+ InventoryWidget *w = inventory_view ? inventory_view->get_inventory_widget() : NULL;
+ if(!b || !b->active() || root < 0 || root >= U6ObjList::N || !w)
+   {
+    if(getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6E70F capture stop: root %d shadow %d (cells kept)\n", root, b && b->active() ? 1 : 0); // (test only)
+    return;
+   }
+ U6ObjList::Mem &m = b->model();
+ const int skip = (int)w->u6_row_offset() * 4; // ds:07CE (after the correction)
+ int di = m.first_child(root), si = 0;
+ while(skip > si)
+   {
+    if(di < 0)
+      {
+       // the walk ended inside the skip: the original reads A0AA and calls 0x19D59 past the end (not modelled) - its grid
+       // loop then exits at di < 0 and zeroes the cells
+       if(getenv("U6_SCROLL_TRACE"))
+         fprintf(stderr, "U6E70F capture stop: the list ended inside 07CE %d after %d (0x19D59 past the end not modelled, cells 0)\n", skip, si); // (test only)
+       u6_e70f_clear();
+       return;
+      }
+    const int st = m.flags[di] & 0x18;
+    if(st == 0x10 || st == 8)
+      si++;
+    di = m.next_child(root, di);
+   }
+ for(si = 0; di >= 0 && si < 12; di = m.next_child(root, di))
+   {
+    const int st = m.flags[di] & 0x18;
+    if(st == 0x10 || st == 8)
+      u6_e70f[si++] = (uint16)di;
+   }
+ for(; si < 12; si++)
+   u6_e70f[si] = 0;
+ if(getenv("U6_SCROLL_TRACE"))
+   fprintf(stderr, "U6E70F capture root %d 07CE %d cells %d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n", root, skip, u6_e70f[0], u6_e70f[1], u6_e70f[2],
+           u6_e70f[3], u6_e70f[4], u6_e70f[5], u6_e70f[6], u6_e70f[7], u6_e70f[8], u6_e70f[9], u6_e70f[10], u6_e70f[11]); // (test only)
+}
+
+/* [U6 orig] plan 109 §513 2b: a 0x1E272 nuvie draws nothing for (the cache-only sites): 0x1E27E clears the cells, then its
+ * 0x1DF45 - unless it skips on the party list - corrects 07CE once (0x1DFC3, with the E6F6 its 0x1DA30 just counted) before
+ * the grid loop writes them */
+void ViewManager::u6_e70f_1e272()
+{
+ if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style())
+   return;
+ u6_e70f_clear();
+ if((u6_e70f_view ? u6_e70f_view : u6_logical_view()) == (View *)party_view && !(inventory_view && inventory_view->is_picking_pocket()))
+   return; // (the talk 0xBE: 04C0's view kept - u6_e70f_view)
+ if(inventory_view && inventory_view->get_inventory_widget())
+   inventory_view->get_inventory_widget()->u6_1df45_correct();
+ u6_e70f_capture();
+}
+
+/* [U6 orig] plan 109 §513 2b: Drop / Ready / Unready's 0x1E272 runs 0x1DF45 over whatever panel 04C0 shows (party skip
+ * aside); u6_status_number(true) corrects 07CE only on the inventory - elsewhere the correction and the cells here */
+void ViewManager::u6_e70f_after_status()
+{
+ if(current_view == (View *)inventory_view)
+   u6_e70f_capture();
+ else
+   u6_e70f_1e272();
 }
 
 void ViewManager::u6_doll_snapshot(DollWidget *dw, bool flag)
@@ -1304,6 +1403,10 @@ void ViewManager::u6_panel_refresh()
    {
     u6_show_1e2b5_root(); // plan 109 §513 2c-1: E70D's actor when set
     inventory_view->get_inventory_widget()->set_container(NULL); // the page 0, the root's own list (ds:E709)
+    u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 13A67 -> 0x1E2B5 -> 0x1E272 (the cells before 0x1DF45's doll)
+    u6_status_number(false);
+    u6_e70f_capture(); // (0x1DF45's grid)
+    return;
    }
  u6_status_number(false);
 }
@@ -1361,7 +1464,9 @@ void ViewManager::u6_over_prepare(View *v)
     if(inventory_view->get_inventory_widget())
       inventory_view->get_inventory_widget()->set_container(NULL);
     Game::get_game()->get_event()->u6_note_inventory_root(true);
+    u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x1E2B5 -> 0x1E272, then 0x1DF45's doll and grid
     u6_doll_snapshot(inventory_view->get_doll_widget(), u6_two_hand_flag());
+    u6_e70f_capture();
    }
 }
 
@@ -1404,7 +1509,7 @@ void ViewManager::u6_show_1e2b5_root()
        else if(n == 0x13) w = "E70B high (0)";
        else if(n == 0x14) { u6_e70d &= 0xFF00; w = "E70D low"; }
        else if(n == 0x15) { u6_e70d &= 0x00FF; w = "E70D high"; }
-       else if(n <= 0x2D) w = "E70F cells (0x1E272 clears them)";
+       else if(n <= 0x2D) { u6_e6f9_n_write(n, 0); w = "E70F cells (0x1E272 clears them)"; }
        else w = NULL;
        uint8 r;
        Actor *combat = u6_ds_byte((uint16)(0x3533 + n), r) ? Game::get_game()->get_actor_manager()->get_actor(r) : NULL;
@@ -1464,7 +1569,9 @@ void ViewManager::u6_talk_inventory(Actor *npc, int arg)
  // [U6 orig] plan 109 §513 W6-1b-1b-ii: 0xBE writes 04B3 (or E70D) and calls 0x1E2B5 - 04C0 kept (IDA 0x20834-0x20886):
  // the inventory drawn, 04C0's view (in a talk the one before it) stays the logical one, with 04B3 as now
  View *keep = u6_logical_view();
+ u6_e70f_view = keep; // (plan 109 §513 2b: 0x1DF45's party skip reads 04C0 = keep)
  u6_draw_1e2b5(slot);
+ u6_e70f_view = NULL;
  if(keep && keep != (View *)inventory_view)
    {
     keep->u6_set_solo_clamp_off(true);
@@ -1487,13 +1594,18 @@ void ViewManager::u6_draw_1e2b5(int slot)
  u6_show_1e2b5_root(); // plan 109 §513 2c-1: E70D first
  if(inventory_view->get_inventory_widget())
    inventory_view->get_inventory_widget()->set_container(NULL);
+ u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x1E2B5 -> 0x1E272 (the cells before 0x1DF45's doll)
  u6_status_number(false);
+ u6_e70f_capture(); // (0x1DF45's grid)
 }
 
 void ViewManager::u6_redraw_1df45()
 {
  if(game_type == NUVIE_GAME_U6 && current_view != NULL && current_view == (View *)inventory_view)
-   u6_status_number(true);
+   {
+    u6_status_number(true);
+    u6_e70f_capture(); // [U6 orig] plan 109 §513 2b: a bare 0x1DF45 - its doll read the old cells, its grid writes them
+   }
 }
 
 /* [U6 orig] plan 109 §513 C3-1b: 0x1753A (1753A.c) for the window 0xB6BE - [8] 0x01 (word wrap) only: no centring (0x02), no
@@ -1917,6 +2029,12 @@ void ViewManager::u6_ptext_draw()
  * until the next 0x1D4DA. (The Look panel 0x9E: not modelled, recorded.) */
 void ViewManager::u6_redraw_1df45_ungated()
 {
+ u6_redraw_1df45_ungated_draw();
+ u6_e70f_capture(); // [U6 orig] plan 109 §513 2b: 0x1DF45's grid writes the cells (none on the party list)
+}
+
+void ViewManager::u6_redraw_1df45_ungated_draw()
+{
  if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style() || current_view == NULL)
    return;
  if(u6_spell_over && current_view != (View *)party_view) // [U6 orig] W6-1a-2b-4c: 0x1DF45 draws over the page drawn before it
@@ -1966,11 +2084,11 @@ void ViewManager::u6_redraw_1df45_ungated()
    }
 }
 
-void ViewManager::u6_status_number(bool command)
+void ViewManager::u6_status_number(bool command, bool doll)
 {
  // [U6 orig] plan 109 §513: these reprints are the original's panel redraws (0x1E272 / 0x1DF45 / 0x13A67 -> 0x2F969), which
  // redraw the doll 0x1DB44 - the slots the cursor left drawn as grid cells are plain again (DollWidget trace)
- if(game_type == NUVIE_GAME_U6 && inventory_view && inventory_view->get_doll_widget())
+ if(game_type == NUVIE_GAME_U6 && doll && inventory_view && inventory_view->get_doll_widget())
    {
     inventory_view->get_doll_widget()->u6_trace_clear();
     u6_doll_snapshot(inventory_view->get_doll_widget(), u6_two_hand_flag()); // plan 109 §513 C2b-1: 0x1DF45's 0x1DB44

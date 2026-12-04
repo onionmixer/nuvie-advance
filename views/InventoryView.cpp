@@ -96,8 +96,13 @@ bool InventoryView::set_party_member(uint8 party_member)
 
    show_buttons();
    if(Game::get_game()->get_view_manager()->get_current_view() == this)
-     Game::get_game()->get_view_manager()->u6_status_number(false); // [U6 orig] 0x1716A: a shown member change (plan 109i-39b2)
+     {
+      Game::get_game()->get_view_manager()->u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x1716A -> 13A67 0x92 -> 0x1E2B5 -> 0x1E272
+      Game::get_game()->get_view_manager()->u6_status_number(false); // [U6 orig] 0x1716A: a shown member change (plan 109i-39b2)
+     }
    Game::get_game()->get_event()->u6_note_inventory_root(); // §220m: only while shown (ds:E709)
+   if(Game::get_game()->get_view_manager()->get_current_view() == this)
+     Game::get_game()->get_view_manager()->u6_e70f_capture(); // (its 0x1DF45's grid, E709 the new member)
 
    if(combat_button)
    {

@@ -627,7 +627,9 @@ void Event::get_inventory_obj(Actor *actor, bool getting_target) {
     if (game_type_u6() && !actor->is_in_party() && view_manager->get_inventory_view()->get_inventory_widget()) {
       view_manager->u6_set_e70d(actor); // [U6 orig] plan 109 §513 2c-1: 0x2438E E70D = the target (kept after the theft)
       view_manager->get_inventory_view()->get_inventory_widget()->set_container(NULL);
+      view_manager->u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x1E2B5 -> 0x1E272 (the cells before 0x1DF45's doll)
       view_manager->u6_status_number(false);
+      view_manager->u6_e70f_capture();
     }
   }
   if(owned) remember_u6_magic_prompt();
@@ -2788,8 +2790,10 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
     u6_face_cursor();
     player->subtract_movement_points(5);
     if (view_manager->get_current_view() == (View *)view_manager->get_inventory_view())
-      view_manager->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 0x31F1D 0x1E272(E709) when 04C0 is 0x92
+      { view_manager->u6_cache_count_shown(); view_manager->u6_e70f_clear(); } // [U6 orig] plan 109 §513 C1a / 2b: 0x31F1D 0x1E272(E709) when 04C0 is 0x92
     view_manager->u6_status_number(true); // [U6 orig] 0x31F11..0x31F1D: 0x1E272 at the common end (plan 109i-39b2)
+    if (view_manager->get_current_view() == (View *)view_manager->get_inventory_view())
+      view_manager->u6_e70f_capture(); // (2b: its 0x1DF45's grid)
     u6_move_inv_end(true);
     return;
   }
@@ -2866,8 +2870,10 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
   scroll->display_string(u6_name(obj)); // [U6 orig] 0x31EFB: the container's name alone (plan 109i-39)
   scroll->display_string("\n");
   if (view_manager->get_current_view() == (View *)view_manager->get_inventory_view())
-    view_manager->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 0x31F1D 0x1E272(E709) when 04C0 is 0x92
+    { view_manager->u6_cache_count_shown(); view_manager->u6_e70f_clear(); } // [U6 orig] plan 109 §513 C1a / 2b: 0x31F1D 0x1E272(E709) when 04C0 is 0x92
   view_manager->u6_status_number(true); // [U6 orig] 0x31F1D: 0x1E272 after the name (plan 109i-39b2)
+  if (view_manager->get_current_view() == (View *)view_manager->get_inventory_view())
+    view_manager->u6_e70f_capture(); // (2b: its 0x1DF45's grid)
   u6_move_inv_end(true);
 }
 
@@ -3464,8 +3470,10 @@ bool Event::u6_get_rec(Obj *r, MapCoord coord) {
     U6ObjListBridge::get()->cmd_get_end(r, leader, U6OL_GET_OBJ, coord.z == 0);
   }
   if (u6_same && u6_92)
-    { view_manager->u6_cache_count_member(); view_manager->u6_cache_fill_member(); } // [U6 orig] plan 109 §513 C1a / C2a: 0x3137B 0x1E272(roster[04B3])
+    { view_manager->u6_cache_count_member(); view_manager->u6_cache_fill_member(); view_manager->u6_e70f_clear(); } // [U6 orig] plan 109 §513 C1a / C2a / 2b: 0x3137B 0x1E272(roster[04B3])
   view_manager->u6_status_number(true); // [U6 orig] 0x3137B: 0x1E272 redraws the inventory (plan 109i-39b2)
+  if (u6_same && u6_92)
+    view_manager->u6_e70f_capture(); // (2b: its 0x1DF45's grid)
   // [U6 orig] theft 0x31380-0x3140D (surface only)
   if (stolen && coord.z == 0) {
     r->set_ok_to_take(true, true);
@@ -3787,7 +3795,9 @@ void Event::u6_drop_land() {
     l.owner->set_invisible(false);
   view_manager->update();
   view_manager->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 0x30F7A 0x1E272(E709) counts the shown root
+  view_manager->u6_e70f_clear(); // (2b: 0x1E27E, unconditional - 0x30F76)
   view_manager->u6_status_number(true); // [U6 orig] 0x30F7A: 0x1E272 after the landing (plan 109i-39b2)
+  view_manager->u6_e70f_after_status(); // (its 0x1DF45's grid - 07CE corrected on any panel)
   if (getenv("U6_SELFTEST")) // tools/compare/u6_drop_selftest.lua: the animated landing happens after the hook
     fprintf(stderr, "SELFTEST drop landed at %d,%d,%d (from %d,%d) user_paused %d\n", l.req.x, l.req.y, l.req.z,
             l.from.x, l.from.y, (int)game->user_paused());
@@ -4315,6 +4325,7 @@ bool Event::u6_raw_root(int rec, bool reset_row) {
   u6_note_inventory_root(true);
   view_manager->u6_cache_fill_shown();
   w->Redraw();
+  view_manager->u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x171ED 0x1E272 clears the cells (the capture: the redraw's end)
   view_manager->u6_redraw_1df45_ungated();
   return true;
 }
@@ -4643,6 +4654,7 @@ void Event::u6_latch_complete() {
       scroll->display_string("\n");
       usecode->ready_obj(o, o->get_actor_holding_obj());
       view_manager->u6_cache_count_shown();
+      view_manager->u6_e70f_1e272(); // [U6 orig] plan 109 §513 2b: that 0x1E272(E709) - the cells, 07CE corrected (no redraw: recorded)
       endAction(true);
       set_mode(MOVE_MODE);
       return;
@@ -4691,6 +4703,7 @@ void Event::u6_latch_complete() {
       scroll->display_string("\n");
       usecode->ready_obj(o, o->get_actor_holding_obj());
       view_manager->u6_cache_count_shown();
+      view_manager->u6_e70f_1e272(); // [U6 orig] plan 109 §513 2b: that 0x1E272(E709) - the cells, 07CE corrected (no redraw: recorded)
       endAction(true);
       set_mode(MOVE_MODE);
       return;
@@ -5279,7 +5292,7 @@ void Event::u6_cast_list_raw(uint16 c) {
   }
   if (view_manager->u6_033a_pending()) { // 0x13A67 with 04C0 = 0xA1: its default 0x16125(1), 033A = 0
     view_manager->u6_clear_033a();
-    view_manager->u6_status_number(false);
+    view_manager->u6_status_number(false, false); // (plan 109 §513 2b: 0x16125(1) draws no doll - the snapshot kept)
   }
 }
 
@@ -6965,11 +6978,12 @@ bool Event::u6_oob_gate(Obj *obj, Actor *h, Actor *a, bool ready) {
  * index - then 0x1DF45 over E709, which none of them writes (IDA: no E709 xref in 0x1E272 / 0x1DA30 / 0x1E69B / 0x1E988): E709's
  * list and top icon, its holder's STR, A's counts / weights / doll. Neither a non-torch Ready (0x1B59D) nor a non-torch Unready
  * writes 033A, so 0x171F4 / 0x171FB's 0x13A67 leaves this panel (1E69B.c 78-80, 1E988.c 30-33; a torch's 0x1AC65 / 0x1A968 may set it). nuvie: the widget's root (E709) kept, the
- * caches from a, the 0x1DF45 redraw (over the stats / Look / Cast list too). (The E70F cells: not modelled; the row reset of
- * InventoryWidget::display_arrows with E6F6 <= 12: a known 0x1DF45 difference, recorded) */
+ * caches from a, the 0x1DF45 redraw (over the stats / Look / Cast list too); the E70F cells cleared (0x1E27E) before it and
+ * written by its grid (plan 109 §513 2b) */
 void Event::u6_end_1e272(Actor *a) {
   view_manager->u6_cache_count(a);
   view_manager->u6_cache_fill(a, NULL, true);
+  view_manager->u6_e70f_clear();
   view_manager->u6_redraw_1df45_ungated();
 }
 
@@ -7046,6 +7060,7 @@ bool Event::u6_ready(Obj *obj) {
       else {
         view_manager->u6_cache_count_member();
         view_manager->u6_cache_fill_member();
+        view_manager->u6_e70f_1e272(); // (plan 109 §513 2b: that 0x1E272's cells, 07CE corrected; no redraw - recorded)
       }
     }
   } else if (torch) {
@@ -7108,7 +7123,9 @@ bool Event::u6_ready(Obj *obj) {
     else {
       view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x1E853 0x1E272(roster[04B3]) - only after a Ready
       view_manager->u6_cache_fill_member(); // (C2a: its slots)
+      view_manager->u6_e70f_clear(); // (2b: 0x1E27E)
       view_manager->u6_status_number(true); // [U6 orig] 0x1E852: 0x1E272 (plan 109i-39b2)
+      view_manager->u6_e70f_after_status(); // (its 0x1DF45's grid - 07CE corrected on any panel)
     }
   }
   scroll->display_string("\n");
@@ -7230,8 +7247,12 @@ bool Event::u6_unready(Obj *obj) {
   } else {
   view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x1EA73 0x1E272(roster[04B3]) - also after a refusal (1E988.c 41)
   view_manager->u6_cache_fill_member(); // (C2a: its slots)
-  if (done)
+  view_manager->u6_e70f_clear(); // (2b: 0x1EA73's 0x1E27E runs after a refusal too - the cells; the redraw stays done-only)
+  if (done) {
     view_manager->u6_status_number(true); // [U6 orig] 0x1EA72: 0x1E272 (plan 109i-39b2)
+    view_manager->u6_e70f_after_status(); // (its 0x1DF45's grid - 07CE corrected on any panel)
+  } else
+    view_manager->u6_e70f_1e272(); // (2b: the refusal's 0x1DF45 - 07CE corrected, the cells; no redraw - recorded)
   }
   scroll->display_string("\n");
   scroll->display_prompt();
@@ -9353,6 +9374,7 @@ bool Event::select_view_obj(Obj *obj, Actor *actor, const MapCoord *use_square) 
       scroll->display_string("\n");
       usecode->ready_obj(obj, obj->get_actor_holding_obj());
       view_manager->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: the refusal's 0x1E272(E709) (30B6A.c 160, 3151B.c 120)
+      view_manager->u6_e70f_1e272(); // (2b: the cells, 07CE corrected; no redraw - recorded)
       endAction(true);
       set_mode(MOVE_MODE);
     } else

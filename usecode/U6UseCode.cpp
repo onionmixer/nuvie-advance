@@ -3328,6 +3328,7 @@ void U6UseCode::u6_vehicle_leave(Actor *vehicle)
    obj->frame_n = 0;
    game->get_view_manager()->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 34919.c 35 0x1E272(E709) after 0x1A7 -> 0x1A4
    game->get_view_manager()->u6_cache_fill_shown(); // (C2a: its slots)
+   game->get_view_manager()->u6_e70f_clear(); // (2b: its 0x1E272's 0x1E27E)
    game->get_view_manager()->u6_redraw_1df45_ungated(); // (C3-2: its 0x1DF45, no 04C0 test)
  }
  bridge->vehicle_leave_end(obj);
@@ -3790,7 +3791,7 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
     {
         scroll->display_string(result ? "\nDone!\n" : "\nNo room!\n");
         if(game->get_view_manager()->get_current_view() == (View *)game->get_view_manager()->get_inventory_view())
-          game->get_view_manager()->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 34053.c 44 0x1E272(E709) when 04C0 is 0x92
+          { game->get_view_manager()->u6_cache_count_shown(); game->get_view_manager()->u6_e70f_1e272(); } // [U6 orig] plan 109 §513 C1a / 2b: 34053.c 44 0x1E272(E709) when 04C0 is 0x92 (the cells; no redraw - recorded)
         return true;
     }
     if(was_active || (obj->container && obj->container->start())) return true;
@@ -3811,7 +3812,7 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
         }
     scroll->display_string(placed ? "\nDone!\n" : "\nNo room!\n");
     if(game->get_view_manager()->get_current_view() == (View *)game->get_view_manager()->get_inventory_view())
-      game->get_view_manager()->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 34053.c 44 0x1E272(E709) when 04C0 is 0x92
+      { game->get_view_manager()->u6_cache_count_shown(); game->get_view_manager()->u6_e70f_1e272(); } // [U6 orig] plan 109 §513 C1a / 2b: 34053.c 44 0x1E272(E709) when 04C0 is 0x92 (the cells; no redraw - recorded)
     return true;
  }
 

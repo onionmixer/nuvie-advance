@@ -23,6 +23,7 @@ if obj ~= nil then
 	u6_pickpocket_take(caster, actor, obj) -- [U6 orig] 0x24509 / 0x2451C (plan 109i-42 §205)
 	if u6_cache_count_actor then u6_cache_count_actor(caster) end -- [U6 orig] plan 109 §513 C1a: 24235.c 105 0x1E272(roster[2C54])
 	if u6_cache_fill_actor then u6_cache_fill_actor(caster) end   -- (C2a: its slots)
+	if u6_e70f_1e272 then u6_e70f_1e272() end -- (2b: its 0x1E27E and 0x1DF45's grid - the cells)
 	player_subtract_karma(5)
 	magic_success()
 else

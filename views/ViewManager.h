@@ -68,6 +68,8 @@ class ViewManager
  int u6_slot[8];          // plan 109 §513 C2a: ds:E6E4[0..7], record numbers (0 empty, 1 the marked other hand); only with the shadow
  uint8 u6_e6f9_hi[7];     // plan 109 §513 W6-1b-2b-2b: ds:E702..E708 = the byte E6F9 + N for N 9..0xF (zeroed at start only: the
                           // original load does not restore them, 14A6A.c 30-40)
+ uint16 u6_e70f[12];      // plan 109 §513 2b: ds:E70F..E726, 0x1DF45's grid cells (records; 0 empty) - the byte E6F9 + N for N 0x16..0x2D
+                          // (0x1E272 0x1E27E clears them, 0x1DF45 0x1E0EA / 0x1E105 writes them; BSS 0 at start)
  uint8 u6_e6f9[9];        // plan 109 §513 C2a: ds:E6F9[roster slot] (two-handed), [8] = ds:E701 (a root outside the roster)
  uint8 u6_e70b;           // plan 109 §513 C2a: ds:E70B (two-handed, E70D's actor)
 
@@ -121,7 +123,7 @@ class ViewManager
 
  View *get_current_view() { return(current_view); }
  // [U6 orig] plan 109i-39b2: the status panel's last printed number (ds:049D) - 0x13A67 / the commands' 0x1E272
- void u6_status_number(bool command);
+ void u6_status_number(bool command, bool doll = true); // (doll false: 0x13A67's 0x16125(1) alone - no 0x1DB44, the snapshot kept)
  // [U6 orig] plan 109 §513 2b-1: ds:033A (redraw the status panel) and its consumer 0x13A67
  void u6_set_033a() { if(game_type == NUVIE_GAME_U6) u6_033a = 1; }
  void u6_clear_033a() { u6_033a = 0; } // plan 109 §513 W6-1b-1b-i: 0x13AE0 after a nested 0x2F969 returns
@@ -187,9 +189,16 @@ class ViewManager
  uint16 u6_spell_tiles[2] = { 0x19B, 0x19B };
  void u6_spell_page_over(class SpellView *sv);        // the flag 0x2F969's own doll draw reads (E70B / E6F9[its slot]), set by u6_look_fill    // plan 109 §513 C2a-3c-2: E70D ? E70B : E6F9[04B3] (16125.c 84-86, 1DB44 case 5)
  int selftest_e6f9_hi(int k) const { return (k >= 0 && k < 7) ? u6_e6f9_hi[k] : -1; } // (test only)
+ int selftest_e70f(int k) const { return (k >= 0 && k < 12) ? u6_e70f[k] : -1; } // (test only)
+ void u6_e70f_clear(); // plan 109 §513 2b: 0x1E272 0x1E27E - the 12 cells = 0 (before its 0x1DA30 / 0x1DF45)
+ void u6_e70f_capture(); // plan 109 §513 2b: 0x1DF45's grid loop 0x1DFB6-0x1E138 on the model (E709, 07CE)
+ void u6_e70f_1e272(); // plan 109 §513 2b: a 0x1E272 whose redraw is not modelled - clear, 0x1DF45's 07CE correction, capture
+ void u6_e70f_after_status(); // plan 109 §513 2b: after u6_status_number(true) - capture (inventory: corrected there), else u6_e70f_1e272
+ View *u6_e70f_view; // plan 109 §513 2b: 04C0's view for 0x1DF45's party skip while nuvie shows the inventory (the talk 0xBE), else NULL
  int selftest_e70d() const { return u6_e70d; } int selftest_e70b() const { return u6_e70b; } int selftest_e6f9(int k) const { return u6_e6f9[k]; } // (test only)
  void selftest_set_e70d_e70b(int d, int b) { u6_e70d = d; u6_e70b = (uint8)b; } // (test only)
  void selftest_set_e6f9(int k, uint8 v) { if(k >= 0 && k <= 8) u6_e6f9[k] = v; } // (test only)
+ void selftest_set_e70f(int k, uint16 v) { if(k >= 0 && k < 12) u6_e70f[k] = v; } // (test only: plan 109 §513 2b)
  void selftest_set_two_hand_flag(uint8 v); // (test only) E6F9[04B3] = v  // plan 109 §513 C2a-3c: 0x2F969's 04B3 / E70B / slot fill (true: 04B3 written)
  // plan 109 §513 C2a-3b: 0x1E644 + the caller's clear - the record's slot to 0 (not found: E6E4[-1] = 0, ds:E6E2); with
  // class 8 also E6F9[slot] = 0 and E6EE = 0
@@ -199,6 +208,7 @@ class ViewManager
  void u6_panel_refresh();
  void u6_redraw_1df45(); // plan 109 §513 2b-3: a direct 0x1DF45 (the Use family, rest)
  void u6_redraw_1df45_ungated(); // plan 109 §513 C3-2: a 0x1DF45 with no 04C0 0x92 test of its caller
+ void u6_redraw_1df45_ungated_draw(); // (its drawing part; the wrapper adds the cells' capture)
  void u6_ptext_seed_full();   // plan 109 §513 C3-1b: 0x1E2B5 (+ 0x1D40C) - every cell repainted, the cursor after the combat mode
  void u6_ptext_seed_1df45();  // 0x1DF45 - its footprint repainted, the cursor after the I: number
  void u6_ptext_feed(const std::string &s); // the text 0x1753A puts into 0xB6BE while it is current
