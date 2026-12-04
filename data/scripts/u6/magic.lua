@@ -261,6 +261,17 @@ end
 -- [U6 orig] table ds:196C <= 8, both axes < 8; Map::u6_los_range_check, plan 11) on the caster's level; the projectile
 -- [U6 orig] flies to the stop square, which the original writes back into the target coordinates - so its later
 -- [U6 orig] "|d| > 8 -> Out of range" test (0x22A82-0x22AC8) never holds and a failure is "Blocked!".
+-- [U6 orig] plan 109 §513 F9: Pickpocket's return flight 0x24235 -> 0x1D59F(basetile[type] + frame, 8, &caster y, &caster x,
+-- [U6 orig] the target) (24235.c 51-54, 90-95): the path from the target to the caster, drawn with the object's original tile
+-- [U6 orig] (dirty rect, in-flight effects, 0x12C6C); its result is ignored - the take follows whatever it reached
+function u6_pickpocket_flight(caster, actor, obj)
+	local tile = obj.tile_num_original
+	local reached, hit_x, hit_y = map_los_range_check(actor.x, actor.y, caster.x, caster.y, actor.z, 8, tile)
+	u6_flight_effects("pickpocket") -- (a refusal is the model's named stop, as u6_spell_path)
+	projectile(tile, actor.x, actor.y, hit_x, hit_y, 2)
+	return reached, hit_x, hit_y
+end
+
 function u6_spell_path(projectile_tile, caster, loc)
 	-- [U6 orig] the tile also gives 37CBD's dirty rect (plan 109 §513 E2c-b1); projectile() is that call's own flight
 	local reached, hit_x, hit_y = map_los_range_check(caster.x, caster.y, loc.x, loc.y, caster.z, 8, projectile_tile)

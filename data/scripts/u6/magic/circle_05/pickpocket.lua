@@ -19,7 +19,8 @@ if obj ~= nil then
 		return
 	end
 
-	projectile(obj.tile_num, actor.x, actor.y, caster.x, caster.y, 2)
+	if u6_pickpocket_flight then u6_pickpocket_flight(caster, actor, obj) -- [U6 orig] 0x244D1 0x1D59F (plan 109 §513 F9)
+	else projectile(obj.tile_num, actor.x, actor.y, caster.x, caster.y, 2) end
 	u6_pickpocket_take(caster, actor, obj) -- [U6 orig] 0x24509 / 0x2451C (plan 109i-42 §205)
 	if u6_cache_count_actor then u6_cache_count_actor(caster) end -- [U6 orig] plan 109 §513 C1a: 24235.c 105 0x1E272(roster[2C54])
 	if u6_cache_fill_actor then u6_cache_fill_actor(caster) end   -- (C2a: its slots)
