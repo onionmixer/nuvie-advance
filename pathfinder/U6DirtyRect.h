@@ -22,7 +22,9 @@ namespace U6DirtyRect {
 
 enum { BSS0 = 0, RESET = 1, UNKNOWN = 2, KNOWN = 3 };
 
-inline uint8_t &state() { static uint8_t s = BSS0; return s; }
+// touches: every access to the state (plan 109 §513 F8b: a storm keeps its own words only when nothing touched it meanwhile)
+inline unsigned &touches() { static unsigned t = 0; return t; }
+inline uint8_t &state() { static uint8_t s = BSS0; ++touches(); return s; }
 inline uint16_t *known_words() { static uint16_t w[4] = { 0, 0, 0, 0 }; return w; }
 
 /* the visual of a drawn los path (E2c-b1): nuvie draws the flight the original's 37CBD call itself draws as a second

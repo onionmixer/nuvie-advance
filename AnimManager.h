@@ -363,6 +363,7 @@ class HailstormAnim : public TileAnim
 	uint8 num_active;
 	bool model;                      // plan 109 §513 F8a: the shadow model's 0x38C40 step machine drives the stones
 	U6HailStorm::State storm;
+	unsigned rect_touches;           // F8b: U6DirtyRect::touches() at the storm's start
 	bool update_model();
 
 public:

@@ -1364,9 +1364,11 @@ HailstormAnim::HailstormAnim(MapCoord t)
 			int random(int a, int b) { return U6ObjListBridge::get()->hail_random(a, b); }
 			bool hits(int, int, bool &) { return false; }
 			bool sound(uint16) { return false; }
+			void view(int &vx, int &vy) { vx = vy = 0; }
 		} r;
 		storm.begin(r);                          // [U6 orig] 0x38C40: n = R(10, 0x1E)
 		num_hailstones_left = 0;
+		rect_touches = U6DirtyRect::touches(); // F8b: after the unknown() above
 	} else
 	num_hailstones_left = (NUVIE_RAND()%20) + 10;
 
@@ -1392,9 +1394,14 @@ bool HailstormAnim::update_model()
 				Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)r);
 				anim->message(MESG_ANIM_HIT, a);
 				if(anim->cancelled) { gone = true; return false; }
+				anim->storm.hit_drawn(*this);      // F8b: its draw and 0x37A0F
 			}
 		}
 		bool sound(uint16 v) { return b->hail_sound(v); }
+		void view(int &vx, int &vy)
+		{
+			uint16 x = 0, y = 0; Game::get_game()->get_map_window()->u6_effect_centre(x, y); vx = x; vy = y;
+		}
 	} h;
 	h.anim = this; h.b = b; h.gone = false;
 	pause();
@@ -1417,6 +1424,19 @@ bool HailstormAnim::update_model()
 	if(!ok) { b->effects_note_refused(); message(MESG_ANIM_DONE); stop(); return true; }
 	if(Game::get_game()->get_script()->call_is_avatar_dead()) { message(MESG_ANIM_DONE); stop(); return true; }
 	if(storm.done) {
+		/* [U6 orig] plan 109 §513 F8b: the storm's own words ECBC..ECC2 - kept only when nothing touched the rect state
+		 * since its start (a hit's call tree can reach 37CBD in the original: then UNKNOWN) */
+		if(U6DirtyRect::touches() == rect_touches) {
+			U6DirtyRect::state() = U6DirtyRect::KNOWN;
+			for(int i = 0; i < 4; ++i) U6DirtyRect::known_words()[i] = (uint16)storm.r[i];
+		} else
+			U6DirtyRect::unknown();
+		if(getenv("U6_EFFECTS_TRACE"))
+		{
+			uint16 vx = 0, vy = 0; Game::get_game()->get_map_window()->u6_effect_centre(vx, vy);
+			fprintf(stderr, "U6EFFECTS hailrect %d %d %d %d state %u centre %u,%u\n", storm.r[0], storm.r[1], storm.r[2], storm.r[3],
+			        (unsigned)U6DirtyRect::state(), vx, vy);
+		}
 		if(!b->hail_finish()) b->effects_note_refused();
 		message(MESG_ANIM_DONE);
 		stop();
