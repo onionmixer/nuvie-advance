@@ -15732,20 +15732,23 @@ bool U6ObjListBridge::effect_sound()
     // E2c: entries 4..count-1 are ECAA.. (E2): only 13..16, the dirty rect ECBC..ECC2 (U6DirtyRect.h), can hold a type in
     // the reference environment (E2b: ECC4 0x52, the heap / env words of the dosbox-x data-segment dumps); its BSS / reset
     // words 0 / A8 / 7 are none, nor are drawn words without 9F / A4 (E2c-b1), so then 37345 scans entries 4..count-1
-    // without an event and sound() (entries 0..3) is its whole effect; words not modelled / a type among the entries the
-    // loop reaches (13 + i < count; a low-byte write gives counts 5..0xFF): stop
-    if(render_state.list.count>4 && !U6Ambient::ends_in_list(sound_state,render_state,idle_counter,time_stop)
-       && render_state.list.count>13)
+    // without an event; a 9F / A4 among the entries the loop reaches (13 + i < count) plays with its distance word (E2c-b2,
+    // sound()'s `past`); words not modelled: stop. Entry 4 is the count word ECAA itself (0x3736D, i = 4): the writes
+    // store 0 / 1 and List::add stops at 4, so the counts are 0..4 / 0x100..0x104, none a type - refused otherwise
+    uint16 past_words[4];
+    const uint16 *past=NULL;
+    if(render_state.list.count>4 && !U6Ambient::ends_in_list(sound_state,render_state,idle_counter,time_stop))
     {
-        uint16 w[4];
-        if(!U6DirtyRect::words(w))
-            { stop("ambient E2: the dirty rect (E2c) holds drawn pixels / stack residue before RNG"); return false; }
-        for(int i=0;i<4 && 13+i<(int)render_state.list.count;++i)
-            if(U6Ambient::is_type(w[i]))
-                { stop("ambient E2: the dirty rect holds a sound type (E2c-b2) before RNG"); return false; }
+        if(U6Ambient::is_type(render_state.list.count))
+            { stop("ambient E2: the count word (entry 4) is a sound type before RNG"); return false; }
+        if(render_state.list.count>13) {
+            if(!U6DirtyRect::words(past_words))
+                { stop("ambient E2: the dirty rect (E2c) holds drawn pixels / stack residue before RNG"); return false; }
+            past=past_words;
+        }
     }
     AmbientHost host(sound_events,sound_wait_mark,sound_samples,sound_complete,ambient_failure);
-    U6Ambient::sound(sound_state,render_state,idle_counter,time_stop,basetile[0xEC],host);
+    U6Ambient::sound(sound_state,render_state,idle_counter,time_stop,basetile[0xEC],host,past);
     if(getenv("U6_AMBIENT_TRACE"))
         fprintf(stderr,"U6AMBIENT done tick=%u position=%u clock=%u bell=%u samples=%u complete=%u\n",
                 idle_counter,render_state.position,sound_state.clock_strikes,sound_state.bell_strikes,

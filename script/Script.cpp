@@ -6446,6 +6446,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     const U6Ambient::State &ss=b->ambient_state();
     lua_pushinteger(L,ss.clock_strikes); lua_setfield(L,-2,"clock_strikes");
     lua_pushinteger(L,ss.bell_strikes); lua_setfield(L,-2,"bell_strikes");
+    lua_pushinteger(L,ss.limit); lua_setfield(L,-2,"limit"); // (§513 E2c-b2 test: ds:28BE)
     lua_pushinteger(L,ss.previous_hour); lua_setfield(L,-2,"previous_hour");
     lua_pushinteger(L,ss.driver); lua_setfield(L,-2,"driver");
     lua_pushinteger(L,ss.port); lua_setfield(L,-2,"port");

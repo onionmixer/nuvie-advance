@@ -57,14 +57,23 @@ inline bool ends_in_list(const State &s, const U6Render::State &r, uint16_t tick
 	return false;
 }
 
-inline void sound(State &s, U6Render::State &r, uint16_t tick, uint8_t time_stop, uint16_t bell_tile, Host &h)
+/* past: NULL - the loop stops at entry 4 (a count past 4 plays then only when ends_in_list holds, E2a, or effect_sound
+ * found the entries past the list unread); else the dirty rect words ECBC..ECC2 that 37345 reads as entries 13..16 past
+ * the list (plan 109 §513 E2c-b2): the loop runs to the count (<= 0x104, the preflight) with those four types and the
+ * distance words ECC6 / ECC8 / ECCA / ECCC (0x45AA / 5 / 0 / 0, the dosbox-x reference environment, E2b); the other
+ * entries 4..count-1 hold no type there (E2: entry 4 is the count word, refused by effect_sound if a type) and only reach
+ * the limit test. */
+inline void sound(State &s, U6Render::State &r, uint16_t tick, uint8_t time_stop, uint16_t bell_tile, Host &h,
+                  const uint16_t *past = 0)
 {
+	static const uint16_t past_distance[4]={0x45AA,0x0005,0x0000,0x0000};
 	int successes=0;
-	// (i < 4: a count past 4 plays here only when ends_in_list holds (E2a) or the entries 37345 reads past the list hold
-	// no sound type (E2c), effect_sound's checks - plan 109 §513)
-	if(!time_stop) for(int i=0; i<r.list.count && i<4; ++i) {
-		uint16_t d=r.list.distance[i];
-		switch(r.list.type[i]) {
+	const int last=past ? (int)r.list.count : (r.list.count<4 ? (int)r.list.count : 4);
+	if(!time_stop) for(int i=0; i<last; ++i) {
+		uint16_t t=0, d=0;
+		if(i<4) { t=r.list.type[i]; d=r.list.distance[i]; }
+		else if(i>=13 && i<=16) { t=past[i-13]; d=past_distance[i-13]; }
+		switch(t) {
 		case 0x9F:
 			if(s.clock_strikes && !(tick&3)) { h.event(SWEEP,-10,20000,2000,1,3116); ++successes; }
 			else if(!(tick&15) || (tick&15)==8) { h.event(BEEP,3-sar2(d),(tick&15)==8 ? 2000 : 3000); ++successes; }
