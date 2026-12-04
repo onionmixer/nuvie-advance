@@ -1031,7 +1031,8 @@ bool ViewManager::u6_e6f9_n_modelled(int n, uint8 v) const
 {
  if(n == 0x2E || (n >= 0x39 && n <= 0x6A) || (n >= 0xA3 && n <= 0xAD) || (n >= 0xB4 && n <= 0x49B) || n == 0x4BB || n == 0x4B9 || (n >= 0x4F0 && n <= 0x4FF && u6_n_word_read(n) >= 0) || (n >= 0x515 && n <= 0x524) || (n >= 0x5A9 && n <= 0x5BA)
     || n == 0x5A7 || n == 0x5A8 || n == 0x5BB || n == 0x5BC || n == 0x5BF || n == 0x5C0 || (n >= 0x5C3 && n <= 0x5CA)
-    || (n >= 0x5CF && n <= 0x650) || (n >= 0x657 && n <= 0x700)) // plan 109 §513 R1 driver / runtime words (ECB6 / ECBA / ECC4 / ECC6 / ED4A.. / heap refused); E1 ambient list; 2b D2a EC0E; C3a: E727, E7A1, E7A3..E7A6; C3a-2 $0..$9; C3b EBB4; C3b-2 E79D / E79F; E5 EBB2
+    || (n >= 0x5CF && n <= 0x650) || (n >= 0x657 && n <= 0x700)
+    || ((n == 0x5CC || n == 0x653 || n == 0x654) && v == 0)) // plan 109 §513 R2a: ECC5 / ED4C already 0 (fixed after startup); R1 driver / runtime words (ECB6 / ECBA / ECC4 / ECC6 / ED4A.. / heap refused); E1 ambient list; 2b D2a EC0E; C3a: E727, E7A1, E7A3..E7A6; C3a-2 $0..$9; C3b EBB4; C3b-2 E79D / E79F; E5 EBB2
    return true;                                // (other N >= 0x2E: the conversations' live values are not modelled - named stops)
  if(n < 0 || n >= 0x2E) return false;
  if(n == 0x13 || n == 0x15) return v == 0;
