@@ -26,6 +26,8 @@
 
 #include <list>
 #include <map>
+#include <string>
+#include <cstring>
 
 class Configuration;
 class GUI;
@@ -75,6 +77,9 @@ class ViewManager
  uint8 u6_e7a3[4];        // plan 109 §513 2b C3a: ds:E7A3..E7A6 (N 0xAA..0xAD) - the same (no dedicated reference)
  uint8 u6_svar[1000];     // plan 109 §513 2b C3a-2: ds:E7AD..EB94, the string variables $0..$9 (100 bytes each; N 0xB4..0x49B)
  uint8 u6_ebb4;           // plan 109 §513 2b C3b: ds:EBB4, the Seance flag (0x24DA2 1 / 0x24DC5 0; N 0x4BB)
+ uint8 u6_e79c;           // plan 109 §513 2b C3c: ds:E79C, the keyword-block flag (1 at 0x20A5B, 0 at 0x21001; N 0xA3)
+ uint8 u6_e732[50];       // plan 109 §513 2b C3c: ds:E732..E763, the input line (F7 / F9 / FB lines, FC / FA / F8 keys; N 0x39..0x6A)
+ bool u6_b773;            // plan 109 §513 2b C3c: ds:B773 ($Z) points at E732 (0x21039 has run once)
  uint16 u6_e79d, u6_e79f; // plan 109 §513 2b C3b-2: ds:E79D (the "look" rerun offset, 0x20D63 / 0x2105E; N 0xA4 / 0xA5), ds:E79F (0x20D5F, no reader; N 0xA6 / 0xA7)
  uint8 u6_e6f9[9];        // plan 109 §513 C2a: ds:E6F9[roster slot] (two-handed), [8] = ds:E701 (a root outside the roster)
  uint8 u6_e70b;           // plan 109 §513 C2a: ds:E70B (two-handed, E70D's actor)
@@ -199,9 +204,15 @@ class ViewManager
  uint16 u6_e7a1_get() const { return u6_e7a1; } // plan 109 §513 2b C3a: ds:E7A1 (ConverseInterpret::u6_loc)
  uint8 *u6_svar_img() { return u6_svar; } // plan 109 §513 2b C3a-2: $k = the bytes from 100k (Converse::get_svar / set_svar)
  uint8 u6_ebb4_get() const { return u6_ebb4; } void u6_ebb4_set(uint8 v) { u6_ebb4 = v; } // plan 109 §513 2b C3b
+ uint8 u6_e79c_get() const { return u6_e79c; } void u6_e79c_set(uint8 v) { u6_e79c = v; } // plan 109 §513 2b C3c
+ bool u6_e732_str(std::string &out) const; // plan 109 §513 2b C3c: E732 as a C string (false: no NUL in its 50 bytes)
+ const char *u6_e732_cstr() const { return memchr(u6_e732, 0, sizeof(u6_e732)) ? (const char *)u6_e732 : NULL; }
+ void u6_e732_line(const std::string &s); void u6_e732_key(uint8 k);
+ void u6_e732_edit(const uint8 *img, const bool *set, size_t len, bool escaped); // plan 109 §513 2b C3c: 0x1737A's in-place line // plan 109 §513 2b C3c: 0x1737A's line / a key read
+ bool u6_b773_get() const { return u6_b773; } void u6_b773_set() { u6_b773 = true; }
  uint16 u6_e79d_get() const { return u6_e79d; } void u6_e79d_set(uint16 v) { u6_e79d = v; u6_e79f = (v & 0x8000) ? 0xFFFF : 0; } // plan 109 §513 2b C3b-2 (0x20D5E cdq)
  void selftest_set_e7a1(uint16 v) { u6_e7a1 = v; } // (test only: plan 109 §513 2b C3a)
- int selftest_c3a_byte(int n) const { return n == 0x2E ? u6_e727 : n == 0xA8 ? (u6_e7a1 & 0xFF) : n == 0xA9 ? (u6_e7a1 >> 8) : (n >= 0xAA && n <= 0xAD) ? u6_e7a3[n - 0xAA] : (n >= 0xB4 && n <= 0x49B) ? u6_svar[n - 0xB4] : n == 0x4BB ? u6_ebb4 : n == 0xA4 ? (u6_e79d & 0xFF) : n == 0xA5 ? (u6_e79d >> 8) : n == 0xA6 ? (u6_e79f & 0xFF) : n == 0xA7 ? (u6_e79f >> 8) : -1; } // (test only)
+ int selftest_c3a_byte(int n) const { return n == 0x2E ? u6_e727 : n == 0xA8 ? (u6_e7a1 & 0xFF) : n == 0xA9 ? (u6_e7a1 >> 8) : (n >= 0xAA && n <= 0xAD) ? u6_e7a3[n - 0xAA] : (n >= 0xB4 && n <= 0x49B) ? u6_svar[n - 0xB4] : n == 0x4BB ? u6_ebb4 : n == 0xA3 ? u6_e79c : (n >= 0x39 && n <= 0x6A) ? u6_e732[n - 0x39] : n == 0xA4 ? (u6_e79d & 0xFF) : n == 0xA5 ? (u6_e79d >> 8) : n == 0xA6 ? (u6_e79f & 0xFF) : n == 0xA7 ? (u6_e79f >> 8) : -1; } // (test only)
  void u6_e70f_clear(); // plan 109 §513 2b: 0x1E272 0x1E27E - the 12 cells = 0 (before its 0x1DA30 / 0x1DF45)
  void u6_e70f_capture(); // plan 109 §513 2b: 0x1DF45's grid loop 0x1DFB6-0x1E138 on the model (E709, 07CE)
  void u6_e70f_1e272(); // plan 109 §513 2b: a 0x1E272 whose redraw is not modelled - clear, 0x1DF45's 07CE correction, capture

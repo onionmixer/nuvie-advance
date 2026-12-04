@@ -223,6 +223,25 @@ void ConverseInterpret::step()
 
     while(!waiting() && !cs->overflow() && !converse->is_waiting_for_scroll())
     {
+        if(!u6_had_input && cs->peek() == U6OP_KEYWORDS && (!top_frame() || top_frame()->run)
+           && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->get_view_manager()->u6_e79c_get())
+        {   // [U6 orig] plan 109 §513 2b C3c: 0x2092C-0x20959 - an 0xEF with E79C != 0 is passed over raw to past the next 0xEE (no
+            // compare, no frame). Before a talk's first input E79C is an earlier talk's (or N-written) - after it nuvie's answer_mode
+            // does the same
+            const uint32 len = cs->get_buf_len();
+            const unsigned char *b = cs->get_buffer();
+            uint32 q = cs->pos() + 1;
+            while(q < len && b[q] != U6OP_ENDANSWER)
+                q++;
+            if(q >= len)
+            {
+                fprintf(stderr, "U6OBJLIST stop: converse 0xEF skip (E79C set) without an 0xEE in the script\n");
+                stop();
+                break;
+            }
+            cs->seek(q + 1);
+            continue;
+        }
         if(u6_look_run && (!top_frame() || top_frame()->run))
         {   // [U6 orig] plan 109 §513 2b C3b-2: 0x208F5's item loop 0x2096E-0x209A7 - F7 / >= F0 / 0 / F9 / F8 / EE end the rerun, a
             // control byte prints ds:9ED and ends it, EF would match keywords (0x209B1; no admitted rerun reaches one); then
@@ -364,7 +383,12 @@ void ConverseInterpret::do_frame(converse_value c)
                 enter(U6OP_KEYWORDS); // 0xef...0xef...0xee, can't be recursive
             break;
         case U6OP_ENDANSWER: // 0xee
-            leave(); // (0xef)
+            // [U6 orig] plan 109 §513 2b C3c: an EE reaches the main loop (0x21039) only when 0x208F5 stops on it - a running answer
+            // (or no keyword block); a skipped answer's EE is consumed by the raw scan (0x20A72..). A repeated EE (the "look" loop)
+            // must not close an enclosing IF frame
+            u6_ee_ran = !top_frame() || top_frame()->run;
+            if(Game::get_game()->get_game_type() != NUVIE_GAME_U6 || (top_frame() && top_frame()->start_c == U6OP_KEYWORDS))
+                leave(); // (0xef)
             break;
     }
     if(c != 0x00 && c == get_break())
@@ -851,7 +875,20 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
                        && u6_svar_rstr >= 0 && v[0] == (converse_value)u6_svar_rstr && v[0] + 1 == rstrings.size())
                         u6_svar_copy(decl_v, u6_svar_k); // plan 109 §513 2b C3a-2: $ = $ (0x2045C)
                     else if(decl_t == 0xb3)
+                    {
                         converse->set_svar(decl_v, get_rstr(v[0]));
+                        if(decl_v == U6TALK_VAR_INPUT && Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+                        {   // [U6 orig] plan 109 §513 2b C3c: $Z = B72D[35] = E732 (0x21039): `$Z = ...` strcpys into E732 (0x2045C)
+                            const std::string zs = get_rstr(v[0]);
+                            if(zs.length() + 1 > 50)
+                            {
+                                fprintf(stderr, "U6OBJLIST stop: converse $Z assignment past ds:E763 (%u bytes)\n", (unsigned)zs.length() + 1);
+                                stop();
+                                break;
+                            }
+                            Game::get_game()->get_view_manager()->u6_e732_line(zs);
+                        }
+                    }
                     else if(decl_t == 0xb2)
                         converse->set_var(decl_v, v[0]);
                 }
@@ -1030,13 +1067,52 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
             wait();
             break;
         case U6OP_ENDANSWER: // 0xee
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && u6_ee_ran)
+            {   // [U6 orig] plan 109 §513 2b C3c: the main loop's EE entry 0x21024 -> 0x21039: B773 = E732, then E732 == "look" (ds:AEA)
+                // -> "You see " (ds:A8E), 0x208F5 from E79D, E7AB = E7A7 = this EE (0x2105E-0x2106F) - while E732 stays "look" the
+                // original returns to this EE forever
+                ViewManager *vm = Game::get_game()->get_view_manager();
+                vm->u6_b773_set();
+                std::string e732s;
+                if(!vm->u6_e732_str(e732s))
+                {   // (a 50-key line: strcmp reads on into ds:E764 - not modelled)
+                    fprintf(stderr, "U6OBJLIST stop: converse EE look test with E732 lacking a NUL\n");
+                    stop();
+                    break;
+                }
+                if(e732s == "look")
+                {
+                    converse->print("You see ");
+                    if(!u6_look_begin(vm->u6_e79d_get()))
+                        stop(); // (a refused rerun: the named stop printed by u6_look_begin)
+                }
+            }
             break; // (frame only)
         case U6OP_KEYWORDS: // 0xef (text:keywords)
             if(answer_mode != ANSWER_DONE) // havn't already answered
             {
                 answer_mode = ANSWER_NO;
-                if(check_keywords(get_text(), converse->get_input()))
+                std::string u6in = converse->get_input();
+                if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+                {   // [U6 orig] plan 109 §513 2b C3c: 0x209B1 - an empty E732 becomes "bye" (0x209BE-0x209D0); the keywords are compared
+                    // with E732 - the last line / key as read (a key prompt's Enter / ESC: 0x0D / 0x1B, not override_input's "bye"), and
+                    // before the talk's first input an earlier talk's line or N-written bytes; a match sets E79C (0x20A5B)
+                    ViewManager *vm = Game::get_game()->get_view_manager();
+                    if(vm->u6_e732_cstr() && !vm->u6_e732_cstr()[0])
+                        vm->u6_e732_line("bye");
+                    if(!vm->u6_e732_str(u6in))
+                    {   // (a 50-key line: its NUL is ds:E764's - the original compares on into it; not modelled)
+                        fprintf(stderr, "U6OBJLIST stop: converse keywords with E732 lacking a NUL\n");
+                        stop();
+                        break;
+                    }
+                }
+                if(check_keywords(get_text(), u6in))
+                {
                     answer_mode = ANSWER_YES;
+                    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+                        Game::get_game()->get_view_manager()->u6_e79c_set(1);
+                }
             }
             break; // (frame only)
         case U6OP_SIDENT: // 0xff, arg 1 is id number, name follows
@@ -1094,12 +1170,16 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
         	answer_mode = ANSWER_NO; // reset answer switch
         	//fall through here
         case U6OP_INPUT: // 0xfb (integer)
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+                answer_mode = ANSWER_NO; // [U6 orig] plan 109 §513 2b C3c: 0x21001 E79C = 0 after every input (also FB / FC)
             v[0] = pop_arg(i); // var
             v[1] = pop_arg(i); // type (should be 0xb2)
             let(v[0], v[1]);
             converse->poll_input();
             break;
         case U6OP_INPUTNUM: // 0xfc
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+                answer_mode = ANSWER_NO; // (C3c, as FB)
             v[0] = pop_arg(i); // var
             v[1] = pop_arg(i); // type
             let(v[0], v[1]);

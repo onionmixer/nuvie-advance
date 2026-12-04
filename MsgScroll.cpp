@@ -751,6 +751,7 @@ void MsgScroll::set_input_mode(bool state, const char *allowed, bool can_escape,
  if(input_mode == true)
  {
    input_escaped = false;
+   memset(u6_ed_set, 0, sizeof(u6_ed_set)); // plan 109 §513 2b C3c: a new read's edit image (kept after the input closes)
    if(Game::get_game()->get_view_manager() && Game::get_game()->get_view_manager()->u6_ptext_diverting() && !Game::get_game()->is_new_style())
      {
       if(getenv("U6_SCROLL_TRACE")) fprintf(stderr, "U6PANELFLUSH\n"); // (test only)
@@ -1248,6 +1249,12 @@ bool MsgScroll::input_buf_add_char(char c)
    {
 	if(u6_div) { if(input_buf.length()) input_buf.erase(input_buf.length() - 1, 1); } // (stage 3d: no echo of the replacement)
 	else input_buf_remove_char();
+   }
+ if(input_max_length && permit_input == NULL && input_buf.length() < sizeof(u6_ed_img))
+   {   // [U6 orig] plan 109 §513 2b C3c: 0x1740B-0x17413 buf[si] = key, si++ - in place; Backspace (0x173EF) only moves si back,
+       // so an erased key's byte stays (the cap 0x32 is set only for the talk's 0x1737A reads)
+    u6_ed_img[input_buf.length()] = (uint8)c;
+    u6_ed_set[input_buf.length()] = true;
    }
  input_buf.append(&c, 1);
  scroll_updated = true;

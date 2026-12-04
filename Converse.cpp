@@ -593,6 +593,21 @@ const char *Converse::get_svar(uint8 varnum)
         }
         return((const char *)img + 100 * varnum);
     }
+    if(gametype == NUVIE_GAME_U6 && varnum == U6TALK_VAR_INPUT && conv_i)
+    {   // [U6 orig] plan 109 §513 2b C3c: $Z = B72D[35] = B773 = E732 (0x21039): the last line / key as read (an empty line stays ""
+        // until a keyword compare fills "bye"; a key prompt's Enter / ESC 0x0D / 0x1B), before this talk's first input E732 as an
+        // earlier talk / an N write left it; ds:0000 ("") while 0x21039 never ran in the process
+        if(!views->u6_b773_get())
+            return("");
+        const char *z = views->u6_e732_cstr();
+        if(!z)
+        {   // (a 50-key line: its NUL is ds:E764's - not modelled)
+            fprintf(stderr, "U6OBJLIST stop: converse $Z with E732 lacking a NUL\n");
+            conv_i->u6_stop_now = true; conv_i->stop();
+            return("");
+        }
+        return(z);
+    }
     if(varnum <= U6TALK_VAR__LAST_ && variables[varnum].sv)
         return((const char *)variables[varnum].sv);
     return("");
@@ -831,6 +846,27 @@ void Converse::continue_script()
             conv_i->step();
         else if(need_input && input())
         {
+            if(gametype == NUVIE_GAME_U6)
+            {   // [U6 orig] plan 109 §513 2b C3c: every input statement rewrites E732 - a line (F7 / F9 / FB, 0x1737A) or a key (FC / FA /
+                // F8: the key, Enter 0x0D / ESC 0x1B kept, 0x20EC5..) - then E79C = 0 (0x21001) and B773 = E732 (0x21039)
+                if(!allowed_input && !Game::get_game()->using_new_converse_gump())
+                {   // 0x1737A's in-place edit (erased keys stay, ESC zeroes only the first byte); then the line as the original reads
+                    // it (ESC: "" - override_input's "bye", no "look"); 50 keys leave no NUL: in_str kept, a later E732 read stops
+                    const uint8 *img; const bool *set;
+                    scroll->u6_edit_image(&img, &set);
+                    views->u6_e732_edit(img, set, in_str.length(), scroll->was_input_escaped());
+                    std::string e732s;
+                    if(views->u6_e732_str(e732s))
+                        in_str = e732s;
+                }
+                else if(!allowed_input)
+                    views->u6_e732_line(in_str); // (the new converse gump: its own line buffer - the plain line)
+                else
+                    views->u6_e732_key(in_str.empty() ? (scroll->was_input_escaped() ? 0x1B : 0x0D) : (uint8)in_str[0]);
+                views->u6_e79c_set(0);
+                views->u6_b773_set();
+                conv_i->u6_note_input();
+            }
             print("\n\n");
             if(!override_input())
             {

@@ -124,6 +124,7 @@ protected:
  // allowed keys: Y / N, ASKC, INPUTNUM, Rest; any-key waits) - set_input_mode: allowed == NULL; u6_set_key_wait() for the
  // free-text waits that are key reads (the Codex's 0x35738)
  bool u6_line_reader = false;
+ uint8 u6_ed_img[50] = {}; bool u6_ed_set[50] = {}; // plan 109 §513 2b C3c: 0x1737A's in-place edit of E732 - the key stored at each position
  bool u6_key_wait = false;
  bool u6_break_explicit = false; // plan 109 §513 W6-1b-6b-4a: the page break is a '*' wait (not an automatic one)
 
@@ -270,6 +271,7 @@ private:
  bool is_input_open() { return input_mode; } // (the self-test answer hook, plan 110c-4)
  void set_input_keyboard_only() { input_keyboard_only = true; }
  void set_input_max_length(uint16 n) { input_max_length = n; }
+ void u6_edit_image(const uint8 **img, const bool **set) const { *img = u6_ed_img; *set = u6_ed_set; } // plan 109 §513 2b C3c
  bool u6_line_input() const { return input_mode && u6_line_reader; }   // plan 109 §513 W6-1b-0: 0x1737A reads
  void u6_end_page_break() { process_page_break(); }                    // plan 109 §513 W6-1b-1a: any key ends it
  bool u6_break_is_explicit() const { return page_break && u6_break_explicit; } // plan 109 §513 W6-1b-6b-4a
