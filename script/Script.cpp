@@ -259,6 +259,7 @@ static int nscript_u6_slime_frames(lua_State *L);
 static int nscript_u6_slime_stop(lua_State *L);
 static int nscript_u6_sync_words(lua_State *L);
 static int nscript_u6_obj_light(lua_State *L);
+static int nscript_u6_spell_delete_obj(lua_State *L);
 static int nscript_u6_slime_strip(lua_State *L);
 static int nscript_u6_slime_first(lua_State *L);
 static int nscript_u6_f4c_slime(lua_State *L);
@@ -869,6 +870,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_slime_frames");
    lua_pushcfunction(L, nscript_u6_slime_stop);
    lua_setglobal(L, "u6_slime_stop");
+   lua_pushcfunction(L, nscript_u6_spell_delete_obj);
+   lua_setglobal(L, "u6_spell_delete_obj");
    lua_pushcfunction(L, nscript_u6_obj_light);
    lua_setglobal(L, "u6_obj_light");
    lua_pushcfunction(L, nscript_u6_sync_words);
@@ -3751,6 +3754,22 @@ static int nscript_u6_slime_frames(lua_State *L)
 	}
 	else U6Actor::u6_slime_frames();
 	return 0;
+}
+
+// [U6 orig] plan 109 §513 2b EBB2 E4b-2a: u6_spell_delete_obj(obj, what) - a spell's 0x1AC65 of its object (Douse's lit torch,
+// 0x21F47) through the shadow model (U6ObjListBridge::spell_delete_obj): 1 deleted, -1 stopped; no active model: a map object
+// goes to ObjManager::u6_delete_obj_spill (1), any other is refused before a change (0)
+static int nscript_u6_spell_delete_obj(lua_State *L)
+{
+	Obj *obj = nscript_get_obj_from_args(L, 1);
+	const char *what = luaL_optstring(L, 2, "spell");
+	if(obj == NULL) { lua_pushinteger(L, 0); return 1; }
+	U6ObjListBridge *br = U6ObjListBridge::get();
+	if(br->active()) { lua_pushinteger(L, br->spell_delete_obj(obj, what)); return 1; }
+	if(!obj->is_on_map()) { lua_pushinteger(L, 0); return 1; }
+	Game::get_game()->get_obj_manager()->u6_delete_obj_spill(obj);
+	lua_pushinteger(L, 1);
+	return 1;
 }
 
 // [U6 orig] plan 109 §513 2b EBB2 E4b-1: u6_obj_light(obj, frame, lit) - 0x21E8F's Douse / Ignite effect on an accepted object:

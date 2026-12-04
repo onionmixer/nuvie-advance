@@ -22,12 +22,13 @@ if u6_refused then
 	return magic_no_effect()
 end
 
-if obj.obj_n == 90 then --torch (plan 109 §513 E4b-2: the original's 0x94C:0x17A5 path, not ported yet)
-	if obj.frame_n == 1 or obj.frame_n == 3 then
-		Obj.use(obj) -- we want to use usecode to remove the torch
-		return magic_success()
-	end
-	return magic_no_effect()
+if obj.obj_n == 90 then --torch
+	-- [U6 orig] plan 109 §513 2b EBB2 E4b-2a: 0x21F41 - a lit torch (any odd frame): 0x1AC65 deletes it (0x21F47), "\n" (ds:14A6)
+	-- [U6 orig] and "A torch burned out.\n" (2D32:01F3); then Success. Not the torch Use 0x32661 (nuvie's Obj.use before)
+	if u6_spell_delete_obj(obj, "douse") ~= 1 then return false end
+	print("\n")
+	print("A torch burned out.\n")
+	return magic_success()
 end
 
 -- [U6 orig] plan 109 §513 2b EBB2 E4b-1: 0x21F69 - every other accepted (lit) object: frame & 2, A0AB &= 0x7F; then Success

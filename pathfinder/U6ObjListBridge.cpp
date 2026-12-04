@@ -13436,6 +13436,28 @@ int U6ObjListBridge::spell_animate(Obj *o, Actor *a, Actor *leader)
     return spell_map_delete(o, "animate");
 }
 
+/* [U6 orig] plan 109 §513 2b EBB2 E4b-2a: a spell's own 0x1AC65 of its object (Douse on a lit torch, 0x21F47) - as
+ * spell_dispel_field's tail: the bound record of the same word, object_damage_delete (the model's 0x1AC65, nuvie's spill /
+ * delete), object_damage_end. Not limited to the map (0x1AC65 is not); no 0x2C20F (Douse has no hit) */
+int U6ObjListBridge::spell_delete_obj(Obj *o, const char *what)
+{
+    if(!shadow) return -1;
+    std::string w = std::string(what) + ": ";
+    if(cmd_on || !txns.empty()) { stop(w + "inside another operation"); return -1; }
+    sync_payload(); verify();
+    if(!shadow) return -1;
+    int r = o ? obj_record(o) : -1;
+    if(r < 0x100 || r >= U6ObjList::N || rec_obj[r] != o || u6_objw(o) != m->objw[r])
+        { stop(w + "the object has no bound record of the same word"); return -1; }
+    bool deleted = false;
+    if(!object_damage_delete(o, &deleted) || !shadow)
+        return -1;
+    object_damage_end();
+    if(!shadow) return -1;
+    if(!deleted) { stop(w + "0x1AC65 kept the record"); return -1; }
+    return 1;
+}
+
 /* [U6 orig] Dispel Field's 0x229AD (plan 109i-42 §178): 0x19C1A(ds:2C5A, y, x) / 0x199FF over the records covering the
  * square (the right / below / diagonal neighbours' double tiles too) - on the live model, as the original's global
  * iterator - and the first of type 0x13D-0x140 goes to 0x1AC65 (as the object damage deletion), then 0x2C20F(it):

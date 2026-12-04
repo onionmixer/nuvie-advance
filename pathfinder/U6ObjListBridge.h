@@ -603,6 +603,7 @@ public:
     int contained_add(Obj *par, int r, int qword, int type, const char *what); // §181/§182: 0x1B701 into a container record
     int spell_map_delete(Obj *o, const char *what);              // §177/§183: 0x1AC65 of a bound map object - 1 deleted, -1 inactive / stopped
     int spell_animate(Obj *o, Actor *a, Actor *leader);          // 109i-42 §183: 0x22780 after 0x363E9 - 1 deleted, -1 inactive / stopped
+    int spell_delete_obj(Obj *o, const char *what);               // plan 109 §513 E4b-2a: 0x1AC65 of a spell's object - 1 deleted, -1 inactive / stopped
     int spell_dispel_field(int x, int y, int z);                 // 109i-42 §178: 0x229AD - 1 deleted, 0 no field, -1 inactive / stopped
     int spell_replicate(int word, int x, int y, int z, Obj **made); // 109i-42 §178: one 0x227F4 try - 1 made, 0 refused (deleted), -1 inactive
     int spell_place(int word, bool take, int x, int y, int z, Obj **made, const char *what);
