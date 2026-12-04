@@ -1592,6 +1592,10 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
    end
      
    local dmg = get_weapon_dmg(weapon_obj_n)
+   -- [U6 orig] plan 109 §513 2b D2b-1: 0x2C0D4 reads the creature damage only for a record below 0x100 (the attacker's bare
+   -- [U6 orig] hands); an object record takes the weapon table 1B0B / 1B55 (== weapon_dmg_tbl) or nothing (0x2D13D: 1). Normal
+   -- [U6 orig] play's weapon objects are table types; an Attack's changed EC0E word can name any object
+   if weapon.luatype ~= "actor" then dmg = weapon_dmg_tbl[weapon_obj_n] end
    if dmg == nil then
       dmg = 1
    end

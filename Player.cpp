@@ -1380,6 +1380,7 @@ void Player::u6_attack_recentre(uint16 range)
 
 /* plan 109i-42 §154: the list entry while it is still one of the actor's readied direct objects - found by pointer in
  * the actor's list before it is touched (a thrown / spent one may be gone) */
+// (D2b-1: u6_weapon_at gives an object record's Obj itself; this stop stays for the others and the first-range read)
 bool Player::u6_ec0e_changed(int i)
 {
  U6ObjListBridge *br = U6ObjListBridge::get();
@@ -1396,7 +1397,17 @@ Obj *Player::u6_weapon_at(int i)
 {
  if(i < 0 || i >= (int)u6_weapons.size())
    return NULL;
- u6_ec0e_changed(i); // [U6 orig] plan 109 §513 2b D2a: 0x2D865 reads EC0E[1A27] (0x2D88E / 0x2DA30 / 0x2DA67) - a changed word stops the model
+ // [U6 orig] plan 109 §513 2b D2b-1: 0x2D865 reads EC0E[1A27] (0x2D88E / 0x2DA30 / 0x2DA67) as the weapon record whatever it is
+ // now - a changed word naming an object record nuvie holds gives that object (held or not, readied or not: no test); an actor
+ // record or an unbound one stops the model (D2b-2)
+ U6ObjListBridge *br = U6ObjListBridge::get();
+ if(br->active() && i < 8 && u6_ec0e[i] != u6_ec0e_built[i])
+   {
+    Obj *o = u6_ec0e[i] >= 0x100 ? br->record_obj(u6_ec0e[i]) : NULL;
+    if(o)
+      return o;
+    u6_ec0e_changed(i);
+   }
  U6LList *inv = actor->get_inventory_list();
  for(U6Link *k = inv ? inv->start() : NULL; k != NULL; k = k->next)
    if(k->data == u6_weapons[i])
