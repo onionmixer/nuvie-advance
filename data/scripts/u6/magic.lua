@@ -264,6 +264,9 @@ end
 function u6_spell_path(projectile_tile, caster, loc)
 	-- [U6 orig] the tile also gives 37CBD's dirty rect (plan 109 §513 E2c-b1); projectile() is that call's own flight
 	local reached, hit_x, hit_y = map_los_range_check(caster.x, caster.y, loc.x, loc.y, caster.z, 8, projectile_tile)
+	-- [U6 orig] the flight's own sounds / palette ticks and its 0x12C6C (37CBD 0x3833D / 0x3867B / 0x3882F, plan 109 §513 F1),
+	-- [U6 orig] before the spell's own work; a refusal is a named stop of the shadow model (the magic guard ends the spell)
+	u6_flight_effects("spell path")
 	projectile(projectile_tile, caster.x, caster.y, hit_x, hit_y, 4)
 	return reached, hit_x, hit_y
 end

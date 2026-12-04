@@ -2,6 +2,7 @@
 #define __U6DirtyRect_h__
 
 #include <stdint.h>
+#include <vector>
 
 /* [U6 orig] plan 109 §513 E2c-a: the screen dirty rect ds:ECBC / ECBE / ECC0 / ECC2 as far as nuvie can know it.
  * Only screen_dirty_rect_extend 0x37A0F, projectile_engine 0x37CBD and the Hail Storm effect 0x38C40 write it (IDA
@@ -28,6 +29,12 @@ struct Token { bool on; uint16_t tile, fx, fy, sx, sy; };
 inline Token &token() { static Token t = { false, 0, 0, 0, 0, 0 }; return t; }
 
 inline void unknown() { state() = UNKNOWN; token().on = false; }
+
+/* [U6 orig] plan 109 §513 F1: the drawn flight whose in-flight effects are still to run (U6ObjListBridge::flight_effects):
+ * steps = the pixel steps u on which ray 0 drew (37CBD 0x3827C..0x38342: its 36E85(u, 5) sound and, u % 4 == 0, the
+ * 0x114D0 palette tick at 0x3866B) */
+struct Flight { bool on; std::vector<int32_t> steps; };
+inline Flight &flight() { static Flight f = { false, std::vector<int32_t>() }; return f; }
 
 /* ECBC / ECBE / ECC0 / ECC2 for BSS0 / RESET / KNOWN (false for UNKNOWN) */
 inline bool words(uint16_t out[4])
@@ -72,7 +79,8 @@ inline int interval(uint16_t tile)
  * L resets; an active ray steps, and on u % interval == 0 inside 7 < sx, sy < 0xA8 extends the new position, then (u != 0)
  * its draw slot, which becomes the new position; it may then stop (len = u); an inactive ray (u > its stop) extends its
  * slot when u != 0. A slot never written is stack residue. Returns 0: L = 0 (unchanged), 1: out = the words, 2: residue. */
-inline int drawn_rect(int fx, int fy, int tx, int ty, uint16_t tile, int cx, int cy, int32_t stop, uint16_t out[4])
+inline int drawn_rect(int fx, int fy, int tx, int ty, uint16_t tile, int cx, int cy, int32_t stop, uint16_t out[4],
+                      std::vector<int32_t> *steps = 0)
 {
 	int32_t dx = (tx - fx) * 16, dy = (ty - fy) * 16;
 	const int32_t sgx = dx < 0 ? -1 : 1, sgy = dy < 0 ? -1 : 1;
@@ -97,6 +105,7 @@ inline int drawn_rect(int fx, int fy, int tx, int ty, uint16_t tile, int cx, int
 				const int16_t sx = (int16_t)(px - ox), sy = (int16_t)(py - oy);
 				if(sx > 7 && sx < 0xA8 && sy > 7 && sy < 0xA8) {
 					extend(r, sy, sx);
+					if(steps) steps->push_back(u);   // F1: the ray draws on this step
 					if(u != 0) { if(have_slot) extend(r, slot_y, slot_x); else residue = true; }
 					slot_x = sx; slot_y = sy; have_slot = true;
 				}
@@ -115,7 +124,8 @@ inline void drawn_path(int fx, int fy, int tx, int ty, int stop_x, int stop_y, u
                        int32_t stop_step)
 {
 	uint16_t w[4];
-	switch(drawn_rect(fx, fy, tx, ty, tile, cx, cy, stop_step, w)) {
+	Flight &f = flight(); f.on = true; f.steps.clear();   // F1: 36E85(0, 0) and 0x12C6C run even when L = 0
+	switch(drawn_rect(fx, fy, tx, ty, tile, cx, cy, stop_step, w, &f.steps)) {
 	case 0: break;
 	case 1: state() = KNOWN; for(int i = 0; i < 4; ++i) known_words()[i] = w[i]; break;
 	default: state() = UNKNOWN; break;

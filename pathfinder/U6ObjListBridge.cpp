@@ -14637,6 +14637,26 @@ struct EffectsHost : public U6Effects::Host
         map->u6_quake_offset(pixels,image_rect,x,y);
         return alive();
     }
+    /* [U6 orig] plan 109 §513 F1: 36E85(a, 5) (0x36EFD..0x36F57) - sound off (ds:2C72; nuvie: audio disabled): nothing;
+     * else di = 0x7D0 - (a << 4) and 40 x { random(3, 0) == 0 ? { f = random(200, 0) + di - 100 (16-bit); signed f > 0x13
+     * -> ON(f) } : OFF; DELAY(1, 8) }, then mode 0 (0x370A1) OFF. pcm: the flight's program (output only) */
+    bool flight_sound(uint16 a, U6AmbientPcm::Program *pcm)
+    {
+        const uint16 base=(uint16)(0x7D0-(uint16)(a<<4));
+        if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS flight5 %u %u 0\n",a,base);
+        const bool audio=b->selftest_flight_audio>=0 ? b->selftest_flight_audio!=0 : Game::get_game()->get_sound_manager()->is_audio_enabled();
+        if(!audio) return alive();
+        const uint16 di=base;
+        for(int i=0;i<40;++i) {
+            if(random(3,0)==0) {
+                const uint16 f=(uint16)(random(200,0)+di-100);
+                if((sint16)f>0x13 && pcm) pcm->event(U6Ambient::ON,f,0,0,0,0);
+            } else if(pcm) pcm->event(U6Ambient::OFF,0,0,0,0,0);
+            if(pcm) pcm->event(U6Ambient::DELAY,1,8,0,0,0);
+        }
+        if(pcm) pcm->event(U6Ambient::OFF,0,0,0,0,0);
+        return alive();
+    }
     bool sound8()
     {
         trace("sound8");
@@ -14689,6 +14709,48 @@ bool U6ObjListBridge::search_effects()
     EffectsHost host(this,true);
     if(!host.redraw() || !U6Effects::dispatch(host) || !host.alive())
         { effects_note_refused(); return false; }
+    return true;
+}
+
+/* [U6 orig] plan 109 §513 F1: a drawn 37CBD flight's own effects (tile != 0, flags & 0xA == 0), after nuvie's path query
+ * (the flight's pixels are nuvie's ProjectileAnim, output only): 0x37CD2 1297E(0) (screen 0, its rain RNG); per drawn step
+ * u of ray 0 36E85(u, 5) (0x3833D) and, u % 4 == 0, 0x114D0 (0x3867B, the palette count); 0x38818 36E85(0, 0) (OFF); 0x3882F
+ * 0x12C6C (effect_dispatch, its actor / level check). Consumes U6DirtyRect::flight (none: true). No shadow: nothing. A refusal
+ * is a named stop (the next frame would clear a mere frame refusal; the magic guard sees the stop after its resume). */
+bool U6ObjListBridge::flight_effects(const char *what)
+{
+    U6DirtyRect::Flight &f=U6DirtyRect::flight();
+    if(!f.on) return true;
+    const std::vector<int32_t> steps=f.steps;
+    f.on=false; f.steps.clear();
+    if(!shadow) return true;
+    if(cmd_on || !txns.empty())
+        { hook_unsupported((std::string("flight effects (")+what+"): inside an open command/transaction").c_str()); effects_note_refused(); return false; }
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST flight effects %s steps %u\n",what,(unsigned)steps.size());
+    bool ok;
+    {
+        struct Phase {
+            U6ObjListBridge *b; unsigned &depth;
+            Phase(U6ObjListBridge *bridge,unsigned &d) : b(bridge),depth(d) { b->effect_begin(); ++depth; }
+            ~Phase() { --depth; b->effect_end(); }
+        } phase(this,effects_phase_depth);
+        EffectsHost host(this,true);
+        SoundManager *sm=Game::get_game()->get_sound_manager();
+        std::unique_ptr<U6AmbientPcm::Program> pcm;
+        if(sm->is_audio_enabled()) pcm.reset(new(std::nothrow) U6AmbientPcm::Program(sm->is_sfx_enabled()));
+        ok=host.screen(0);
+        for(size_t i=0;ok && i<steps.size();++i) {
+            ok=host.flight_sound((uint16)steps[i],pcm.get());
+            if(ok && (steps[i]&3)==0) { palette_tick(); if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS palette\n"); }
+        }
+        if(ok && pcm) { pcm->event(U6Ambient::OFF,0,0,0,0,0); sm->playU6AmbientProgram(pcm.release()); }
+        ok=ok && host.alive();
+    }
+    if(!ok) { effects_note_refused(); if(shadow) stop(std::string("flight effects (")+what+"): refused"); return false; }
+    if(getenv("U6_EFFECTS_TRACE"))
+        fprintf(stderr,"U6EFFECTS 12c6c counter=%u pending=%u gate=%u quake=%u\n",effect_idle_counter(),effect_pending(),effect_enabled(),effect_quake());
+    if(effect_dispatch(false,true)!=EFFECTS_DONE)
+        { if(shadow) stop(std::string("flight effects (")+what+"): 0x12C6C refused"); return false; }
     return true;
 }
 

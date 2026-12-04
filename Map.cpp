@@ -400,6 +400,7 @@ bool Map::u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 t
  /* plan 109 §513 E2c: the dirty rect after this 37CBD call - tile 0 undrawn (E2c-a), a known tile drawn (E2c-b1),
   * U6_LOS_TILE_UNKNOWN: a drawn path whose tile the caller does not give */
  U6DirtyRect::token().on = false;
+ U6DirtyRect::flight().on = false;    /* §513 F1: set again by drawn_path */
  if(tile == U6_LOS_TILE_UNKNOWN) U6DirtyRect::unknown();
  if(!get_map_data(z)) { U6DirtyRect::unknown(); return false; }
  sint32 px = (sint32)from_x * 16 + 8, py = (sint32)from_y * 16 + 8;

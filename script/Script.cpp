@@ -189,6 +189,7 @@ static int nscript_u6_spell_animate(lua_State *L);
 static int nscript_u6_spell_reappear(lua_State *L);
 static int nscript_u6_spell_dispel_field(lua_State *L);
 static int nscript_u6_spell_effects(lua_State *L);
+static int nscript_u6_flight_effects(lua_State *L);
 static int nscript_u6_spell_trap(lua_State *L);
 static int nscript_u6_spell_untrap(lua_State *L);
 static int nscript_u6_spell_enchant(lua_State *L);
@@ -1409,6 +1410,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_spell_effects);
    lua_setglobal(L, "u6_spell_effects");
+
+   lua_pushcfunction(L, nscript_u6_flight_effects);
+   lua_setglobal(L, "u6_flight_effects");
 
    lua_pushcfunction(L, nscript_u6_spell_trap);
    lua_setglobal(L, "u6_spell_trap");
@@ -3180,6 +3184,15 @@ static int nscript_u6_spell_effects(lua_State *L)
    return 1;
 }
 
+/* u6_flight_effects(what): the in-flight effects of the drawn path map_los_range_check just computed (plan 109 §513 F1,
+ * U6ObjListBridge::flight_effects): false when refused (a named stop of the shadow model) */
+static int nscript_u6_flight_effects(lua_State *L)
+{
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6) { lua_pushboolean(L, true); return 1; }
+   lua_pushboolean(L, U6ObjListBridge::get()->flight_effects(luaL_optstring(L, 1, "flight")));
+   return 1;
+}
+
 /* u6_spell_dispel_field(x, y, z): Dispel Field's search and deletion through the shadow model (plan 109i-42 §178,
  * U6ObjListBridge::spell_dispel_field): 1 (deleted), 0 (no field: No effect), or -1 (no active shadow / stopped) */
 static int nscript_u6_spell_dispel_field(lua_State *L)
@@ -4884,6 +4897,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
         { U6DirtyRect::projectile_visual((uint16_t)luaL_checkinteger(L,2),(uint16_t)luaL_checkinteger(L,3),   // single)
             (uint16_t)luaL_checkinteger(L,4),(uint16_t)luaL_checkinteger(L,5),(uint16_t)luaL_checkinteger(L,6),lua_toboolean(L,7)!=0);
           lua_pushinteger(L,U6DirtyRect::state()); return 1; }
+    else if(!strcmp(op,"flight-audio")) // plan 109 §513 F1 (test only): the flight sound's audio flag (-1 native, 0 / 1 forced),
+    {                                   // returns the palette count ds:01D2 before the set
+        U6ObjListBridge *fb=U6ObjListBridge::get(); const uint8 before=fb->pal_count;
+        if(lua_gettop(L)>=2) fb->selftest_flight_audio=(int)luaL_checkinteger(L,2);
+        lua_pushinteger(L,before); return 1;
+    }
     else if(!strcmp(op,"dirty-words"))  // plan 109 §513 E2c-b1 (test only): state, then ECBC..ECC2 when known (else -1)
     {
         uint16_t w[4]; const bool ok=U6DirtyRect::words(w);

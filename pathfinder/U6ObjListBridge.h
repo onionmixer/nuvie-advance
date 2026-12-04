@@ -119,6 +119,7 @@ public:
     void sync_payload_public() { sync_payload(); }             // S6a tests
     int actor_word(Actor *a);                                  // S6a tests: u6_objw_actor
     std::vector<uint8> sched_ds1a2_test;                   // S2c (test only): ds:01A2-02A9
+    int selftest_flight_audio = -1;                        // §513 F1 test: -1 SoundManager's audio flag, 0 / 1 forced (flight sound)
     uint8 pal_count = 0;                                   // S6-0: ds:01D2 (exe 0; a process global, loads keep it)
     void palette_tick();                                   // S6-0: 0x114D0's count
     void sched_ds1a2(uint8 out[0x108]);                    // S6-0: ds:01A2-02A9 now
@@ -598,6 +599,7 @@ public:
     int spell_web(int cx, int cy, int z, int *count);            // 109i-42 §176: 0x246AC's nine webs - 1 done (count made), -1 inactive / refused
     int spell_reappear(int word, int x, int y, int z, Obj **made); // 109i-42 §177: 0x234B2 - 1 made, 0 refused (No effect), -1 inactive
     int spell_vanish(Obj *o);                                    // 109i-42 §177: 0x225D6's 0x1AC65 with its spill - 1 deleted, -1 inactive / stopped
+    bool flight_effects(const char *what);               // §513 F1: a drawn 37CBD flight's in-flight effects (U6DirtyRect::flight)
     bool spell_effects(int mode, const char *what);      // 109i-42 §179: 0x18F86 (mode 0), + 0x12C6C (1), 2A48 = 1 first (2)
     // 109i-42 §186: 0x213E1's 0x19D00 / 0x19D59 walk of a book - the direct children's quality bytes and "is a 0x3A" in
     // chain order (nuvie's container list has the loaded children reversed); false: inactive, or the book / a child unbound
