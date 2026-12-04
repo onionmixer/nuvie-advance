@@ -73,6 +73,7 @@ class ViewManager
  uint16 u6_e7a1;          // plan 109 §513 2b C3a: ds:E7A1, the conversation's script base (BSS 0, no explicit writer; N 0xA8 / 0xA9)
  uint8 u6_e727;           // plan 109 §513 2b C3a: ds:E727 (N 0x2E) - no dedicated reference: only the indexed E6F9 + 04B3 accesses
  uint8 u6_e7a3[4];        // plan 109 §513 2b C3a: ds:E7A3..E7A6 (N 0xAA..0xAD) - the same (no dedicated reference)
+ uint8 u6_svar[1000];     // plan 109 §513 2b C3a-2: ds:E7AD..EB94, the string variables $0..$9 (100 bytes each; N 0xB4..0x49B)
  uint8 u6_e6f9[9];        // plan 109 §513 C2a: ds:E6F9[roster slot] (two-handed), [8] = ds:E701 (a root outside the roster)
  uint8 u6_e70b;           // plan 109 §513 C2a: ds:E70B (two-handed, E70D's actor)
 
@@ -194,8 +195,9 @@ class ViewManager
  int selftest_e6f9_hi(int k) const { return (k >= 0 && k < 7) ? u6_e6f9_hi[k] : -1; } // (test only)
  int selftest_e70f(int k) const { return (k >= 0 && k < 12) ? u6_e70f[k] : -1; } // (test only)
  uint16 u6_e7a1_get() const { return u6_e7a1; } // plan 109 §513 2b C3a: ds:E7A1 (ConverseInterpret::u6_loc)
+ uint8 *u6_svar_img() { return u6_svar; } // plan 109 §513 2b C3a-2: $k = the bytes from 100k (Converse::get_svar / set_svar)
  void selftest_set_e7a1(uint16 v) { u6_e7a1 = v; } // (test only: plan 109 §513 2b C3a)
- int selftest_c3a_byte(int n) const { return n == 0x2E ? u6_e727 : n == 0xA8 ? (u6_e7a1 & 0xFF) : n == 0xA9 ? (u6_e7a1 >> 8) : (n >= 0xAA && n <= 0xAD) ? u6_e7a3[n - 0xAA] : -1; } // (test only)
+ int selftest_c3a_byte(int n) const { return n == 0x2E ? u6_e727 : n == 0xA8 ? (u6_e7a1 & 0xFF) : n == 0xA9 ? (u6_e7a1 >> 8) : (n >= 0xAA && n <= 0xAD) ? u6_e7a3[n - 0xAA] : (n >= 0xB4 && n <= 0x49B) ? u6_svar[n - 0xB4] : -1; } // (test only)
  void u6_e70f_clear(); // plan 109 §513 2b: 0x1E272 0x1E27E - the 12 cells = 0 (before its 0x1DA30 / 0x1DF45)
  void u6_e70f_capture(); // plan 109 §513 2b: 0x1DF45's grid loop 0x1DFB6-0x1E138 on the model (E709, 07CE)
  void u6_e70f_1e272(); // plan 109 §513 2b: a 0x1E272 whose redraw is not modelled - clear, 0x1DF45's 07CE correction, capture

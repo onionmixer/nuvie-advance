@@ -577,6 +577,19 @@ void Converse::print_prompt()
  */
 const char *Converse::get_svar(uint8 varnum)
 {
+    if(gametype == NUVIE_GAME_U6 && varnum <= 9)
+    {   // [U6 orig] plan 109 §513 2b C3a-2: $k = ds:E7AD + 100k (0x1EA97 re-points B72D[k] at every talk, never clears it; BSS: kept
+        // across talks and Restore) - read up to its NUL, which may lie in a later buffer after an overrun
+        uint8 *img = Game::get_game()->get_view_manager()->u6_svar_img();
+        if(!memchr(img + 100 * varnum, 0, 1000 - 100 * varnum))
+        {   // the original reads on past ds:EB94 (other memory): not modelled
+            DEBUG(0, LEVEL_WARNING, "plan 109 §513 C3a-2: $%d has no NUL before ds:EB95 - a named stop\n", varnum);
+            fprintf(stderr, "U6OBJLIST stop: converse $%d without a NUL in E7AD..EB94\n", varnum);
+            if(conv_i) { conv_i->u6_stop_now = true; conv_i->stop(); }
+            return("");
+        }
+        return((const char *)img + 100 * varnum);
+    }
     if(varnum <= U6TALK_VAR__LAST_ && variables[varnum].sv)
         return((const char *)variables[varnum].sv);
     return("");
@@ -587,6 +600,21 @@ const char *Converse::get_svar(uint8 varnum)
  */
 void Converse::set_svar(uint8 varnum, const char *set)
 {
+    if(gametype == NUVIE_GAME_U6 && varnum <= 9)
+    {   // [U6 orig] plan 109 §513 2b C3a-2: strcpy into ds:E7AD + 100k (INPUTSTR 0x20E37, $ = DATA 0x2040B): a string of 100 bytes or
+        // more runs into the next buffers ($k+1..); past ds:EB94 a named stop, nothing written
+        uint8 *img = Game::get_game()->get_view_manager()->u6_svar_img();
+        const size_t n = strlen(set ? set : "") + 1;
+        if(100 * varnum + n > 1000)
+        {
+            DEBUG(0, LEVEL_WARNING, "plan 109 §513 C3a-2: $%d = %u bytes runs past ds:EB94 - a named stop\n", varnum, (unsigned)n);
+            fprintf(stderr, "U6OBJLIST stop: converse $%d write past EB94\n", varnum);
+            if(conv_i) { conv_i->u6_stop_now = true; conv_i->stop(); }
+            return;
+        }
+        memmove(img + 100 * varnum, set ? set : "", n); // (the callers pass copies; $ = $ is ConverseInterpret::u6_svar_copy)
+        return;
+    }
     if(varnum <= U6TALK_VAR__LAST_)
         variables[varnum].sv = strdup(set);
 }
@@ -693,6 +721,10 @@ void Converse::poll_input(const char *allowed, bool nonblock)
     allowed_input = (allowed && strlen(allowed)) ? strdup(allowed) : NULL;
 
     scroll->set_input_mode(true, allowed_input, nonblock);
+    if(gametype == NUVIE_GAME_U6 && !allowed_input && !Game::get_game()->is_new_style())
+        // [U6 orig] plan 109 §513 2b C3a-2: ASK 0xF7 / INPUTSTR 0xF9 / INPUT 0xFB read with the line editor 0x1737A(0x32, E732)
+        // (0x20DE2-0x20E53): up to 50 keys 0x20..0x7E (0x173FA-0x17409); set_input_mode(false) clears the cap again
+        scroll->set_input_max_length(0x32);
     need_input = true;
     conv_i->wait();
     // [U6 orig] plan 109 §513 W6-1b-6b-4a: ASKC (0xF8) / INPUTNUM (0xFC) read 0x17099 (20AD3.c 157 / 194): a latch left by

@@ -147,6 +147,7 @@ protected:
     uint32 in_start;
     string text; // input text from script
     vector<std::string> rstrings; // string value(s) returned by op
+    int u6_svar_rstr = -1; uint8 u6_svar_k = 0; // plan 109 §513 2b C3a-2: this statement's SVAR of $k (k <= 9, U6): its rstring, k
     string ystring; // modified by SETNAME, accessed with "$Y"
     uint8 decl_v; // declared/initialized variable number
     uint8 decl_t; // declared variable type: 0x00=none,0xb2=int,0xb3=string
@@ -240,6 +241,9 @@ public:
     void set_db_integer(uint32 loc, uint32 i, converse_value val);
     char *get_db_string(uint32 loc, uint32 i);
     converse_value find_db_string(uint32 loc, const char *dstring);
+    char *u6_db_string_svar(uint32 loc, uint32 i); // plan 109 §513 2b C3a-2: $ = DATA by 0x20144 / 0x2040B (NULL: a named stop)
+    void u6_svar_copy(uint8 dst, uint8 src); // plan 109 §513 2b C3a-2: $ = $ by strcpy 0x3C20E in ds:E7AD..EB94
+    void u6_build_view(); // plan 109 §513 2b C3a: u6_view = the script, then the 4D50 mirror's known bytes
 
     /* value tests */
     virtual bool is_print(converse_value check)

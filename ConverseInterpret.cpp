@@ -187,6 +187,7 @@ void ConverseInterpret::step()
         {
             in_start = cs->pos();
             u6_stop_now = false;
+            u6_svar_rstr = -1; // (C3a-2: an SVAR source counts only inside its own statement)
             collect_input(); // get opcode + data (1 statement/instruction)
             if(u6_stop_now)
             {   // [U6 orig] plan 109 §513 2b C3a: a named stop in an operand (moved E7A1) - the statement is not run with the
@@ -778,7 +779,10 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
             	else
                 if(decl_v <= U6TALK_VAR__LAST_)
                 {
-                    if(decl_t == 0xb3)
+                    if(decl_t == 0xb3 && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && decl_v <= 9
+                       && u6_svar_rstr >= 0 && v[0] == (converse_value)u6_svar_rstr && v[0] + 1 == rstrings.size())
+                        u6_svar_copy(decl_v, u6_svar_k); // plan 109 §513 2b C3a-2: $ = $ (0x2045C)
+                    else if(decl_t == 0xb3)
                         converse->set_svar(decl_v, get_rstr(v[0]));
                     else if(decl_t == 0xb2)
                         converse->set_var(decl_v, v[0]);
@@ -1202,8 +1206,18 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
             out.val = converse->get_var(pop_arg(i));
             break;
         case U6OP_SVAR: // 0xb3 (using new rstring)
-            out.val = add_rstr(converse->get_svar(pop_arg(i))); // rstr num
+        {
+            const converse_value k = pop_arg(i);
+            out.val = add_rstr(converse->get_svar(k)); // rstr num
             out.type = U6OP_SVAR;
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && k <= 9)
+            {   // plan 109 §513 2b C3a-2: remember the source buffer - $ = $ copies inside ds:E7AD..EB94 (u6_svar_copy); values lose
+                // their type in eval / do_ctrl, so only this statement's newest rstring counts (step resets it)
+                u6_svar_rstr = (int)out.val;
+                u6_svar_k = (uint8)k;
+            }
+            break;
+        }
             break;
 #if 0 /* old read style tries to detect if data is string or integer */
         case U6OP_DATA: // 0xb4
@@ -1225,7 +1239,9 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
 
             if(decl_t == 0xb3)
             {
-                char *dstring = get_db_string(v[0], v[1]);
+                // [U6 orig] plan 109 §513 2b C3a-2: the original's $ = DATA is 0x20144 + the copy 0x2040B (u6_db_string_svar)
+                const bool u6s = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && decl_v <= 9;
+                char *dstring = u6s ? u6_db_string_svar(v[0], v[1]) : get_db_string(v[0], v[1]);
                 if(dstring)
                 {
                     out.val = add_rstr(dstring);
@@ -1587,6 +1603,15 @@ bool ConverseInterpret::u6_moved()
     return Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->get_view_manager()->u6_e7a1_get() != 0;
 }
 
+void ConverseInterpret::u6_build_view()
+{
+    u6_view.assign(converse->script->get_buffer(), converse->script->get_buffer() + converse->script->get_buf_len());
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    if(b->active())
+        for(uint32 k = converse->script->get_buf_len(); k < b->buf4d50().size() && b->buf4d50_known(k); k++)
+            u6_view.push_back(b->buf4d50()[k]);
+}
+
 bool ConverseInterpret::u6_loc(uint32 loc, uint32 add, uint32 width, uint32 &out, const char *what, bool data)
 {
     out = loc + add;
@@ -1594,11 +1619,7 @@ bool ConverseInterpret::u6_loc(uint32 loc, uint32 add, uint32 width, uint32 &out
         return true;
     const uint16 e7a1 = Game::get_game()->get_view_manager()->u6_e7a1_get();
     out = (uint16)((loc & 0xFFFF) + add - e7a1);
-    u6_view.assign(converse->script->get_buffer(), converse->script->get_buffer() + converse->script->get_buf_len());
-    U6ObjListBridge *b = U6ObjListBridge::get();
-    if(b->active())
-        for(uint32 k = converse->script->get_buf_len(); k < b->buf4d50().size() && b->buf4d50_known(k); k++)
-            u6_view.push_back(b->buf4d50()[k]);
+    u6_build_view();
     const uint32 lim = data ? (uint32)u6_view.size() : converse->script->get_buf_len();
     const bool in = out + (width ? width : 1) <= lim;
     if(getenv("U6_OBJLIST_TRACE"))
@@ -1787,6 +1808,60 @@ void ConverseInterpret::set_db_integer(uint32 loc, uint32 i, converse_value val)
 
 	return;
 }
+
+/* [U6 orig] plan 109 §513 2b C3a-2: "$k = DATA(loc, i)" (0x203D3-0x20439): 0x20144(1) sets E7AB = loc - E7A1 (0x2018F, 16 bits)
+ * and skips i items by counting 0 bytes (0x2019E-0x201B4: no 0xB8 test, no printable test, i <= 0 skips none), then 0x2040B
+ * copies the bytes up to a 0 (no length bound). All in far [4D50] = u6_view (the script, then the mirror's known bytes); a byte
+ * past it is other memory: a named stop (NULL). Shipped scripts (E7A1 0): every reachable item lies in its table and is
+ * printable - the same string as get_db_string (plan_c3a2_notes.md) */
+char *ConverseInterpret::u6_db_string_svar(uint32 loc, uint32 i)
+{
+    const uint16 e7a1 = Game::get_game()->get_view_manager()->u6_e7a1_get();
+    uint32 p = (uint16)((loc & 0xFFFF) - e7a1);
+    u6_build_view();
+    for(sint16 n = (sint16)(uint16)i; n > 0; ) // (si: a signed word, jg)
+    {
+        if(p >= u6_view.size())
+            break; // (the stop below)
+        if(u6_view[p++] == 0)
+            n--;
+    }
+    std::string s;
+    while(p < u6_view.size() && u6_view[p] != 0)
+        s += (char)u6_view[p++];
+    if(p >= u6_view.size())
+    {
+        DEBUG(0, LEVEL_WARNING, "plan 109 §513 C3a-2: $ = DATA(0x%x, %u) reads past the modelled buffer - a named stop\n", loc, i);
+        fprintf(stderr, "U6OBJLIST stop: converse $ = DATA past the modelled buffer\n");
+        u6_stop_now = true;
+        stop();
+        return(NULL);
+    }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST converse svar data 0x%x [%u] e7a1 %04x -> %u bytes\n", loc, i, e7a1, (unsigned)s.size());
+    return(strdup(s.c_str()));
+}
+
+/* [U6 orig] plan 109 §513 2b C3a-2: "$a = $b" (0x2043C-0x2045C) is strcpy 0x3C20E(B72D[a], B72D[b]) in ds: the count =
+ * strlen(source) + 1 is fixed first (repne scasb), then rep movsb forward - an overlap (a > b inside the source string) repeats
+ * the source's first bytes. Done in the image ds:E7AD..EB94; a source without a NUL before EB95, or a copy past it: a named stop */
+void ConverseInterpret::u6_svar_copy(uint8 dst, uint8 src)
+{
+    uint8 *img = Game::get_game()->get_view_manager()->u6_svar_img();
+    const uint8 *z = (const uint8 *)memchr(img + 100 * src, 0, 1000 - 100 * src);
+    const uint32 n = z ? (uint32)(z - (img + 100 * src)) + 1 : 0;
+    if(!z || 100 * dst + n > 1000)
+    {
+        DEBUG(0, LEVEL_WARNING, "plan 109 §513 C3a-2: $%d = $%d leaves ds:E7AD..EB94 - a named stop\n", dst, src);
+        fprintf(stderr, "U6OBJLIST stop: converse $%d = $%d past EB94\n", dst, src);
+        u6_stop_now = true;
+        stop();
+        return;
+    }
+    for(uint32 k = 0; k < n; k++) // (forward, byte by byte: rep movsb)
+        img[100 * dst + k] = img[100 * src + k];
+}
+
 
 /* Scan data section `loc' for `dstring'. Stop at ENDDATA.
  * Returns the index of the string or the index of the ENDDATA marker.
