@@ -9910,7 +9910,8 @@ static int nscript_u6_combat_obj_at(lua_State *L)
 // [U6 orig] 0x2BB89 -> 0x37CBD (plan 109i-42 §142 / §143b / §144): u6_attack_flight(attacker, x, y, range[, n]) -> path 0's end
 // x, end y, reached, the end square's record's owner when not reached (an Actor, an Obj or nil), false, ds:EBFE, ds:EC00 (path
 // 0's last square passed), the raw end square record when not reached (§145: ds:EC9E), then the other paths' ends (n - 1 pairs; n = the triple crossbow's bolts, at most 3); without the shadow model (or after its stop) x, y, true,
-// nil and true (compatibility: the caller keeps nuvie's line check)
+// nil and true (compatibility: the caller keeps nuvie's line check). Arg 6: the weapon (an Actor = its number, an Obj = its
+// record, else -1 - plan 109 §513 F2: 0x2BB89's tile rule)
 static int nscript_u6_attack_flight(lua_State *L)
 {
     Actor *attacker=nscript_get_actor_from_args(L,1);
@@ -9919,8 +9920,11 @@ static int nscript_u6_attack_flight(lua_State *L)
     int n=(int)luaL_optinteger(L,5,1);
     if(attacker==NULL) return 0;
     U6ObjListBridge *b=U6ObjListBridge::get();
+    int weapon_rec=-1;
+    if(uint16 *wn=(uint16 *)luaL_testudata(L,6,"nuvie.Actor")) weapon_rec=*wn;
+    else if(Obj **wo=(Obj **)luaL_testudata(L,6,"nuvie.Obj")) weapon_rec=(*wo && b->active()) ? b->obj_record(*wo) : -1;
     uint16 ex[3],ey[3],lx=0,ly=0;bool reached=true,ok=false;int raw=-1;
-    int r=b->attack_flight(attacker,x,y,range,n,ex,ey,reached,ok,lx,ly,raw);
+    int r=b->attack_flight(attacker,x,y,range,n,weapon_rec,ex,ey,reached,ok,lx,ly,raw);
     if(!ok) {
         lua_pushinteger(L,x);lua_pushinteger(L,y);lua_pushboolean(L,true);lua_pushnil(L);lua_pushboolean(L,true);
         return 5;

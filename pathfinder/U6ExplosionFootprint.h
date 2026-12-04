@@ -45,7 +45,9 @@ inline bool cell(Host &h,int x,int y,uint8_t *bits,State &s,int *append,bool &bl
 // end = the last tile entered (the caller's x/y on return), last = ds:EBFE/EC00 (the last tile that passed, the start
 // at first: 37D07/37D11), reached = end is the requested tile; the shared EC1E list gets the path's actors (numeric
 // order, at most 63) and a new sentinel, its tail kept. The EC9E re-target (2B8E1) is not made.
-struct Line { bool reached; uint16_t end_x,end_y; };
+// stop_step: the zero-based pixel step of a range cut / block (-1: none; 0x38642 stores it), length: the pixel steps (major)
+// - plan 109 §513 F2: the attack flight's dirty rect (U6DirtyRect::undrawn_path / drawn_path)
+struct Line { bool reached; uint16_t end_x,end_y; int32_t stop_step,length; };
 inline bool line(Host &h,uint16_t fx,uint16_t fy,uint16_t tx,uint16_t ty,int range,const uint8_t *range_tbl,Line &out,
                  State &shared)
 {
@@ -58,17 +60,18 @@ inline bool line(Host &h,uint16_t fx,uint16_t fy,uint16_t tx,uint16_t ty,int ran
 	int major=a<0?-a:a,minor=b<0?-b:b;
 	if(major<minor) { int t=major;major=minor;minor=t;ylo=yhi;xhi=xlo;xlo=0; }
 	int error=2*minor-major,lo=2*minor,hi=2*(minor-major);
+	out.stop_step=-1;out.length=major;
 	for(int step=0;step<major;++step) {
 		bool high=error>=0;error+=high?hi:lo;px+=high?xhi:xlo;py+=high?yhi:ylo;
 		int nx=px>>4,ny=py>>4;if(nx==x && ny==y) continue;
 		int ax=nx-fx,ay=ny-fy;if(ax<0) ax=-ax;if(ay<0) ay=-ay;
-		if(!(ax<8 && ay<8 && range_tbl[ax*8+ay]<=range)) break;
+		if(!(ax<8 && ay<8 && range_tbl[ax*8+ay]<=range)) { out.stop_step=step;break; }
 		x=nx;y=ny;uint8_t flags=0;
 		if(!h.terrain((uint16_t)nx,(uint16_t)ny,flags)) return false;   // the original's tile words
 		bool blocked=true;
 		if((ax<2 && ay<2 && (flags&8)) || !(flags&0x20))
 			if(!cell(h,(uint16_t)nx,(uint16_t)ny,bits,s,NULL,blocked)) return false;
-		if(blocked) break;
+		if(blocked) { out.stop_step=step;break; }
 		s.last_x=(uint16_t)nx;s.last_y=(uint16_t)ny;
 	}
 	int n=0;for(int r=0;r<256 && n<63;++r) if(bits[r>>3]&(1u<<(r&7))) s.hits[n++]=(int16_t)r;

@@ -1721,7 +1721,11 @@ function actor_attack(attacker, target_x, target_y, target_z, weapon, foe, from_
          paths = num_bolts
       end
       local end_x, end_y, reached, end_rec, compat, last_x, last_y, end_raw, e1x, e1y, e2x, e2y =
-         u6_attack_flight(attacker, target_x, target_y, get_weapon_range(weapon_obj_n), paths)
+         u6_attack_flight(attacker, target_x, target_y, get_weapon_range(weapon_obj_n), paths, weapon)
+      -- [U6 orig] plan 109 §513 F2: the flight's own effects (37CBD 0x37CD2 / 0x3833D / 0x3867B / 0x38818 / 0x3882F) run
+      -- [U6 orig] inside 0x2BB89's los, before 0x2D609 returns: before the visual and the deferred hit roll (a refusal stops
+      -- [U6 orig] the model; the triple crossbow's paths: none yet, F2b)
+      if compat ~= true then u6_flight_effects("attack") end
       if compat ~= true and weapon_obj_n == 0x32 then
          triple_ends = {{x=end_x, y=end_y, z=target_z}, {x=e1x, y=e1y, z=target_z}, {x=e2x, y=e2y, z=target_z}}
       end
