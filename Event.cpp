@@ -7066,6 +7066,15 @@ void Event::u6_end_1e272(Actor *a) {
   view_manager->u6_redraw_1df45_ungated();
 }
 
+/* [U6 orig] plan 109 §513 F-fade-c1: a command's 0x37940(1, O) - the model's fade; nuvie's own only without the model */
+static void u6_cmd_fade(Actor *m)
+{
+  if (U6ObjListBridge::get()->fade(1, m->get_actor_num()) == 0) {
+    AsyncEffect *e = new AsyncEffect(new TileBlackFadeEffect(m, 9, 20));
+    e->run();
+  }
+}
+
 bool Event::u6_ready(Obj *obj) {
   Actor *h = obj->get_actor_holding_obj();
   // [U6 orig] plan 109 §513 3d: 0x1E69B's uVar3 = roster[04B3] - its strength, the ring's flag 2 and 0x37940's square;
@@ -7100,6 +7109,7 @@ bool Event::u6_ready(Obj *obj) {
   if (view_manager->u6_cache_classic())
     e6f4 = view_manager->u6_cache_e6f4(); // [U6 orig] plan 109 §513 C1b: 0x1E72F reads the cache (no recount before it)
   bool readied = false;
+  uint16 ring_obj = 0; // plan 109 §513 F-fade-c1
   // [U6 orig] plan 109 §513 C2a-2: 1E69B.c 39-70 - the slot comes from the cache (E6E4..), not the holder's live slots:
   // class 8: E6E8 empty -> E6EE empty ? 2 (E6EE = 1, E6F9[04B3] = 1) : 5, else 2; class 2 over a taken E6E8 with E6EE empty
   // -> 5; class 5 over a taken E6EE with E6E8 empty -> 2; a ring -> E6EA empty ? 3 : 6; the Ready runs only if that slot
@@ -7182,21 +7192,15 @@ bool Event::u6_ready(Obj *obj) {
     bridge->cmd_ready_end(obj, readied);
     if (!readied)
       scroll->display_string("\nNo place to put!\n");
-    else if (obj->obj_n == OBJ_U6_INVISIBILITY_RING || obj->obj_n == OBJ_U6_STORM_CLOAK) {
-      if (obj->obj_n == OBJ_U6_INVISIBILITY_RING)
-        m->set_invisible(true);
-      else
-        game->get_clock()->set_timer(GAMECLOCK_TIMER_U6_STORM, 0x14);
-      // [U6 orig] 0x37940(1, O) for both (0x1E870 jumps to 0x1E889): the fade of U6UseCode::storm_cloak (O = roster[04B3])
-      AsyncEffect *e = new AsyncEffect(new TileBlackFadeEffect(m, 9, 20));
-      e->run();
-    }
+    else if (obj->obj_n == OBJ_U6_INVISIBILITY_RING || obj->obj_n == OBJ_U6_STORM_CLOAK)
+      ring_obj = obj->obj_n;   // plan 109 §513 F-fade-c1: after 0x1E853's 0x1E272 below (1E69B.c 84-94)
   }
   if (readied) {
     // [U6 orig] plan 109 §513 W6-1b-4a / 2b-2b-2: 0x1E853 0x1E272(roster[04B3]) - only after a Ready: 0x1DA30(roster[04B3]), 0x1DF45
     // over E709 (07CE kept, E709 kept - Event::u6_end_1e272)
     // (with E70D shown - Pickpocket's loop 0x24235 - nuvie keeps its cache-only end: what that loop redraws after the Ready
     // is W6-1b-4b's)
+    if (getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST ready: 0x1E853 0x1E272 refresh\n"); // (F-fade-c1 order check)
     if (game_type_u6() && m && (view_manager->u6_oob >= 0 || (m->is_in_party() && !u6_e70d_shown_holder(h)))) // (W6-1b-2b-1: 0x1E272(A) past the roster)
       u6_end_1e272(m);
     else {
@@ -7206,6 +7210,14 @@ bool Event::u6_ready(Obj *obj) {
       view_manager->u6_status_number(true); // [U6 orig] 0x1E852: 0x1E272 (plan 109i-39b2)
       view_manager->u6_e70f_after_status(); // (its 0x1DF45's grid - 07CE corrected on any panel)
     }
+  }
+  if (ring_obj && m) {
+    if (ring_obj == OBJ_U6_INVISIBILITY_RING)
+      m->set_invisible(true);
+    else
+      game->get_clock()->set_timer(GAMECLOCK_TIMER_U6_STORM, 0x14);
+    // [U6 orig] 0x37940(1, O) for both (0x1E870 jumps to 0x1E889), O = roster[04B3] - after 0x1E272 (F-fade-c1)
+    u6_cmd_fade(m);
   }
   scroll->display_string("\n");
   scroll->display_prompt();
@@ -7317,8 +7329,10 @@ bool Event::u6_unready(Obj *obj) {
         m->set_invisible(false);
       else
         game->get_clock()->set_timer(GAMECLOCK_TIMER_U6_STORM, 0);
-      AsyncEffect *e = new AsyncEffect(new TileBlackFadeEffect(m, 9, 20)); // 0x37940, as U6UseCode::storm_cloak
-      e->run();
+      // [U6 orig] 0x1E937's 0x37940(1, O); the original fades before the item's & 0xE7 | 0x10 (1E988.c 20-35) - the fade runs
+      // after the bridge's command here (it refuses inside one); neither 0x37940 nor 0x1CB82 reads an inventory record
+      // (the area walk skips flags & 0x18) - plan 109 §513 F-fade-c1
+      u6_cmd_fade(m);
     }
   }
   if (game_type_u6() && m && (view_manager->u6_oob >= 0 || (m->is_in_party() && !u6_e70d_shown_holder(h)))) { // (E70D shown: as Ready, W6-1b-4b; W6-1b-2b-1: 0x1E272(A) past the roster)
