@@ -28,10 +28,33 @@ inline bool valid_tune(const U6Render::State &r)
 inline uint8_t note(const U6Render::State &r) { return (r.song ? tune1 : tune0)[r.position]; }
 inline int sar2(uint16_t v) { int n=U6ObjList::Mem::s16(v); return n>=0 ? n/4 : -((-n+3)/4); }
 
+// [U6 orig] plan 109 §513 E2: with a count past 4 (the out-of-range byte write to ECAB), 37345 goes on reading entries past the
+// list (ECAA.., the projectile dirty rect ECBC.., the driver table ECC4, the near heap EDFA..) while no limit is reached. True if
+// every RNG outcome ends inside the list: time stop (no loop), or the successes that need no RNG (0xEA / 0x11F; 0x9F / 0xEC by
+// tick and strikes; 0x188 by its note, position simulated) reach the signed limit after some entry of the first four.
+inline bool ends_in_list(const State &s, const U6Render::State &r, uint16_t tick, uint8_t time_stop)
+{
+	if(time_stop) return true;
+	U6Render::State c=r;
+	int sure=0;
+	for(int i=0; i<4 && i<r.list.count; ++i) {
+		switch(r.list.type[i]) {
+		case 0x9F: if((s.clock_strikes && !(tick&3)) || !(tick&15) || (tick&15)==8) ++sure; break;
+		case 0xEC: if(s.bell_strikes && !(tick&15)) ++sure; break;
+		case 0xEA: case 0x11F: ++sure; break;
+		case 0x188: { int n=note(c); if(n && !s.driver) ++sure; ++c.position; if(note(c)==0xFF) c.position=0; break; }
+		default: break;
+		}
+		if(sure>=U6ObjList::Mem::s16(s.limit)) return true;
+	}
+	return false;
+}
+
 inline void sound(State &s, U6Render::State &r, uint16_t tick, uint8_t time_stop, uint16_t bell_tile, Host &h)
 {
 	int successes=0;
-	if(!time_stop) for(int i=0; i<r.list.count; ++i) {
+	// (i < 4: a count past 4 is played only when ends_in_list holds, so the loop breaks inside the list - plan 109 §513 E2a)
+	if(!time_stop) for(int i=0; i<r.list.count && i<4; ++i) {
 		uint16_t d=r.list.distance[i];
 		switch(r.list.type[i]) {
 		case 0x9F:

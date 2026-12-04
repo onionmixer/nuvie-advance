@@ -15700,7 +15700,7 @@ void U6ObjListBridge::selftest_ambient(uint16 limit, uint16 driver, uint8 clock,
 /* [U6 orig] plan 109 §513 E1: the ambient-sound list as the original lays it out - ECA2[4] the types, ECAA the count, ECAC[4] the
  * distances (3725B / 37345, little-endian words) - for the out-of-range byte write ds:E6F9 + N (N 0x5A9..0x5BA, off = N - 0x5A9).
  * The written list is what 37345 plays until the next render rebuilds it (3733E + 3725B); a distance >= 0x100 plays with the
- * original's 16-bit forms (E1b), a count past 4 ends in effect_sound's stop (E2) */
+ * original's 16-bit forms (E1b), a count past 4 plays when every RNG outcome ends inside the list, else a named stop (E2a) */
 int U6ObjListBridge::ambient_list_byte(int off, int v)
 {
     if(off < 0 || off > 17) return -1;
@@ -15714,15 +15714,20 @@ int U6ObjListBridge::ambient_list_byte(int off, int v)
 bool U6ObjListBridge::effect_sound()
 {
     if(!ambient_ready()) return false;
-    if(render_state.list.count>4 || !U6Ambient::valid_tune(render_state) || basetile.size()<=0xEC)
+    if(render_state.list.count>0x104 || !U6Ambient::valid_tune(render_state) || basetile.size()<=0xEC)
         { stop("ambient: unsupported list/tune/table before RNG"); return false; }
     // [U6 orig] plan 109 §513 E1b: no distance bound - 37345's handlers compute in 16 bits and the port's event / random
     // arguments are uint16 the same way (a distance >= 0x100 from the out-of-range byte write included); U6AmbientPcm follows
     // 3BA34's signed length and 3B8AA's 0 = 65536 count
     ambient_config();
+    const uint8 time_stop=Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP);
+    // [U6 orig] plan 109 §513 E2a: a count 0x100..0x104 (ECAB written 1) - played when every RNG outcome ends inside the list
+    // (U6Ambient::ends_in_list, after the driver config it reads); else 37345 reads past it (the dirty rect E2c, the driver
+    // table / heap E2b): a named stop before RNG
+    if(render_state.list.count>4 && !U6Ambient::ends_in_list(sound_state,render_state,idle_counter,time_stop))
+        { stop("ambient E2: reads past the list (dirty rect E2c / driver, heap E2b) before RNG"); return false; }
     AmbientHost host(sound_events,sound_wait_mark,sound_samples,sound_complete,ambient_failure);
-    U6Ambient::sound(sound_state,render_state,idle_counter,
-        Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP),basetile[0xEC],host);
+    U6Ambient::sound(sound_state,render_state,idle_counter,time_stop,basetile[0xEC],host);
     if(getenv("U6_AMBIENT_TRACE"))
         fprintf(stderr,"U6AMBIENT done tick=%u position=%u clock=%u bell=%u samples=%u complete=%u\n",
                 idle_counter,render_state.position,sound_state.clock_strikes,sound_state.bell_strikes,

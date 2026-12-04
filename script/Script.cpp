@@ -4850,6 +4850,19 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"sound-state"))
         b->selftest_ambient(luaL_checkinteger(L,2),luaL_checkinteger(L,3),luaL_checkinteger(L,4),luaL_checkinteger(L,5),luaL_checkinteger(L,6));
     else if(!strcmp(op,"sound-failure")) b->selftest_ambient_failure(luaL_checkinteger(L,2));
+    else if(!strcmp(op,"ambient-ends")) // plan 109 §513 E2a (test only): U6Ambient::ends_in_list on an injected state -
+    {                                   // (count, type0..3, song, position, driver, tick, clock, bell, limit, time_stop)
+        U6Ambient::State s; U6Render::State r;
+        r.list.count=(uint16)luaL_checkinteger(L,2);
+        for(int i=0;i<4;++i) r.list.type[i]=(uint16)luaL_checkinteger(L,3+i);
+        r.song=(uint8)luaL_checkinteger(L,7); r.position=(uint8)luaL_checkinteger(L,8);
+        s.driver=(uint16)luaL_checkinteger(L,9); const uint16 tick=(uint16)luaL_checkinteger(L,10);
+        s.clock_strikes=(uint8)luaL_checkinteger(L,11); s.bell_strikes=(uint8)luaL_checkinteger(L,12);
+        s.limit=(uint16)luaL_checkinteger(L,13);
+        if(!U6Ambient::valid_tune(r)) return luaL_error(L,"bad ambient-ends tune");
+        lua_pushboolean(L,U6Ambient::ends_in_list(s,r,tick,(uint8)luaL_checkinteger(L,14)));
+        lua_pushinteger(L,r.position); return 2;
+    }
     else if(!strcmp(op,"hour-flag")) g->get_clock()->set_u6_hour_flag(luaL_checkinteger(L,2));
     else if(!strcmp(op,"render")) render_ok=b->effect_render();
     else if(!strcmp(op,"view-load")) render_ok=b->view_load();   // plan 109i-29c: the load's view hook, as after the update
