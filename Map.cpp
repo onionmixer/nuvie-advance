@@ -25,6 +25,7 @@
 
 #include "nuvieDefs.h"
 #include "NuvieIOFile.h"
+#include "U6DirtyRect.h"
 
 #include "Configuration.h"
 #include "Game.h"
@@ -394,9 +395,10 @@ bool Map::u6_obj_missile_boundary_at(uint16 x, uint16 y, uint16 z)
  * iRam3f1ba >= 0 (los_range_check only), re-targets ec9e to the object at the stop tile. Map lookups wrap
  * at the map edge (the original does not wrap, but never reads outside the map in practice). */
 bool Map::u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 to_y, uint16 z, uint8 range,
-                             uint16 *stop_x, uint16 *stop_y)
+                             uint16 *stop_x, uint16 *stop_y, bool drawn)
 {
- if(!get_map_data(z)) return false;
+ if(drawn) U6DirtyRect::unknown();      // plan 109 §513 E2c-a: a drawn path leaves pixels in the dirty rect
+ if(!get_map_data(z)) { U6DirtyRect::unknown(); return false; }
  sint32 px = (sint32)from_x * 16 + 8, py = (sint32)from_y * 16 + 8;
  sint32 cur_x = from_x, cur_y = from_y;
  sint32 dx = ((sint32)to_x - (sint32)from_x) * 16;
@@ -416,6 +418,7 @@ bool Map::u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 t
  sint32 err = 2 * dy - dx;
  const sint32 inc_lo = 2 * dy, inc_hi = 2 * (dy - dx);
 
+ sint32 stop_step = -1;                 /* E2c-a: the pixel step the path stopped at */
  for(sint32 i = 0; i < dx; i++)
   {
    bool hi = (err >= 0);
@@ -427,17 +430,19 @@ bool Map::u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 t
      continue;
    sint32 dxt = abs(nx - (sint32)from_x), dyt = abs(ny - (sint32)from_y);
    if(!(dxt < 8 && dyt < 8 && u6_los_range_tbl[dxt * 8 + dyt] <= range))
-     break;                               /* out of range: stay on the previous tile */
+     { stop_step = i; break; }            /* out of range: stay on the previous tile */
    cur_x = nx; cur_y = ny;                /* entered (before the boundary tests, as in the original) */
    Tile *mt = get_tile(WRAPPED_COORD(nx, z), WRAPPED_COORD(ny, z), z, true);
    if(!mt)
-     break;
+     { stop_step = i; break; }
    bool window_ok = (dxt < 2 && dyt < 2 && (mt->flags2 & TILEFLAG_WINDOW) != 0);
    if(!(window_ok || (mt->flags2 & TILEFLAG_MISSILE_BOUNDARY) == 0))
-     break;
+     { stop_step = i; break; }
    if(u6_obj_missile_boundary_at(WRAPPED_COORD(nx, z), WRAPPED_COORD(ny, z), z))
-     break;
+     { stop_step = i; break; }
   }
+ if(!drawn)
+   U6DirtyRect::undrawn_path(dx, stop_step); /* tile 0: unchanged / (A8,7,A8,7) / stack residue (37CBD 138-243) */
  if(stop_x) *stop_x = (uint16)cur_x;
  if(stop_y) *stop_y = (uint16)cur_y;
  return cur_x == (sint32)to_x && cur_y == (sint32)to_y;

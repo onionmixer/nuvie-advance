@@ -40,6 +40,7 @@
 #include "U6Balloon.h"
 #include "U6Orb.h"
 #include "U6Drawbridge.h"
+#include "U6DirtyRect.h"
 #include "U6SilverHorn.h"
 #include "U6ObjectDamage.h"
 #include "U6CannonAim.h"
@@ -3766,6 +3767,7 @@ int U6ObjListBridge::cannon_aim(Obj *source, uint16 *x, uint16 *y, uint8 *z)
                                       4,4,4,5,6,7,7,8, 5,5,5,6,7,7,8,8, 6,6,6,7,7,8,8,8, 7,7,7,7,8,8,8,8};
     U6ExplosionFootprint::Line path;
     U6ExplosionFootprint::State shared=explosion_state;
+    U6DirtyRect::unknown();   // plan 109 §513 E2c-a: tile 0x18F draws into the dirty rect
     {
         ModelFootprintHost lh(this,trial.get(),(uint8)aim.z);
         if(!U6ExplosionFootprint::line(lh,source->x,source->y,aim.x,aim.y,5,range_tbl,path,shared) || model_broken()
@@ -14900,6 +14902,7 @@ bool U6ObjListBridge::ModelFootprintHost::item(int r,uint16 &word,uint8 &movemen
 bool U6ObjListBridge::explosion_footprint(unsigned gen,uint16 x,uint16 y,uint8 z,U6ExplosionFootprint::State &out,
                                         const U6ExplosionFootprint::State *expected)
 {
+    U6DirtyRect::unknown();   // plan 109 §513 E2c-a: 38962's 16 rays (flags 6) draw into the dirty rect
     if(effects_frame_refused() || !shadow || gen!=model_generation) { effects_note_refused();return false; }
     auto fail=[&](const char *why)->bool { stop(why);effects_note_refused();return false; };
     uint16 level=0;Game::get_game()->get_map_window()->get_word_level(&level);
@@ -15356,6 +15359,7 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
 {
     ok=false;reached=true;lx=x;ly=y;raw=-1;
     for(int i=0;i<3;++i) { ex[i]=x;ey[i]=y; }
+    U6DirtyRect::unknown();   // plan 109 §513 E2c-a: 0x2BB89's 37CBD - a drawn tile, or tile 0 (weapon = attacker, range <= 1)
     if(!shadow || !attacker) return -1;
     if(cmd_on || !txns.empty()) { stop("attack flight: inside another operation");return -1; }
     if(tf.size()<0x1C00 || basetile.size()<0x400) { stop("attack flight: tileflag / basetile not loaded");return -1; }
@@ -15700,7 +15704,8 @@ void U6ObjListBridge::selftest_ambient(uint16 limit, uint16 driver, uint8 clock,
 /* [U6 orig] plan 109 §513 E1: the ambient-sound list as the original lays it out - ECA2[4] the types, ECAA the count, ECAC[4] the
  * distances (3725B / 37345, little-endian words) - for the out-of-range byte write ds:E6F9 + N (N 0x5A9..0x5BA, off = N - 0x5A9).
  * The written list is what 37345 plays until the next render rebuilds it (3733E + 3725B); a distance >= 0x100 plays with the
- * original's 16-bit forms (E1b), a count past 4 plays when every RNG outcome ends inside the list, else a named stop (E2a) */
+ * original's 16-bit forms (E1b), a count past 4 plays when every RNG outcome ends inside the list (E2a) or the dirty rect holds no type (E2c-a), else a
+ * named stop */
 int U6ObjListBridge::ambient_list_byte(int off, int v)
 {
     if(off < 0 || off > 17) return -1;
@@ -15724,8 +15729,13 @@ bool U6ObjListBridge::effect_sound()
     // [U6 orig] plan 109 §513 E2a: a count 0x100..0x104 (ECAB written 1) - played when every RNG outcome ends inside the list
     // (U6Ambient::ends_in_list, after the driver config it reads); else 37345 reads past it (the dirty rect E2c, the driver
     // table / heap E2b): a named stop before RNG
-    if(render_state.list.count>4 && !U6Ambient::ends_in_list(sound_state,render_state,idle_counter,time_stop))
-        { stop("ambient E2: reads past the list (dirty rect E2c / driver, heap E2b) before RNG"); return false; }
+    // E2c-a: entries 4..count-1 are ECAA.. (E2): only 13..16, the dirty rect ECBC..ECC2 (U6DirtyRect.h), can hold a type in
+    // the reference environment (E2b: ECC4 0x52, the heap / env words of the dosbox-x data-segment dumps); its BSS / reset
+    // words 0 / A8 / 7 are none, so then 37345 scans entries 4..count-1 without an event and sound() (entries 0..3) is
+    // its whole effect; drawn pixels / stack residue: stop
+    if(render_state.list.count>4 && !U6Ambient::ends_in_list(sound_state,render_state,idle_counter,time_stop)
+       && U6DirtyRect::state()==U6DirtyRect::UNKNOWN)
+        { stop("ambient E2: the dirty rect (E2c) holds drawn pixels / stack residue before RNG"); return false; }
     AmbientHost host(sound_events,sound_wait_mark,sound_samples,sound_complete,ambient_failure);
     U6Ambient::sound(sound_state,render_state,idle_counter,time_stop,basetile[0xEC],host);
     if(getenv("U6_AMBIENT_TRACE"))

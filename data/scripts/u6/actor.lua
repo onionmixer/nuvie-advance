@@ -4297,8 +4297,9 @@ end
 -- [U6 orig] missile-boundary object/actor tiles stop, a boundary target still counts as reached.
 -- [U6 orig] Previously map_can_reach_point (nuvie lineTest): tested the start tile, no window exception,
 -- [U6 orig] forced-passable objects negated map boundaries, no range table. See docs/plan/11.
+-- [U6 orig] tile 0 (plan 109 §513 E2c-a): the 7th argument 0 = an undrawn path for the dirty-rect state (U6DirtyRect.h)
 function sub_1D59F(actor, target_x, target_y, weapon_range)
-   return map_los_range_check(actor.x, actor.y, target_x, target_y, actor.z, weapon_range)
+   return map_los_range_check(actor.x, actor.y, target_x, target_y, actor.z, weapon_range, 0)
 end
 
 

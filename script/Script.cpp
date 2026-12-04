@@ -60,6 +60,7 @@
 #include "GUI.h"
 #include "SaveManager.h"
 #include "U6ObjListBridge.h"
+#include "U6DirtyRect.h"
 #include "ConverseInterpret.h"
 #include "Converse.h"
 #include "TimedEvent.h"
@@ -4863,6 +4864,13 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushboolean(L,U6Ambient::ends_in_list(s,r,tick,(uint8)luaL_checkinteger(L,14)));
         lua_pushinteger(L,r.position); return 2;
     }
+    else if(!strcmp(op,"dirty-rect"))   // plan 109 §513 E2c-a (test only): U6DirtyRect's state (0 BSS0 / 1 RESET / 2
+    {                                   // UNKNOWN) before an optional set to the 2nd argument
+        const uint8_t before=U6DirtyRect::state();
+        if(lua_gettop(L)>=2) { const lua_Integer v=luaL_checkinteger(L,2); if(v<0 || v>2) return luaL_error(L,"bad dirty-rect state");
+            U6DirtyRect::state()=(uint8_t)v; }
+        lua_pushinteger(L,before); return 1;
+    }
     else if(!strcmp(op,"hour-flag")) g->get_clock()->set_u6_hour_flag(luaL_checkinteger(L,2));
     else if(!strcmp(op,"render")) render_ok=b->effect_render();
     else if(!strcmp(op,"view-load")) render_ok=b->view_load();   // plan 109i-29c: the load's view hook, as after the update
@@ -8684,10 +8692,12 @@ static int nscript_map_los_range_check(lua_State *L)
 	uint16 y1 = (uint16) luaL_checkinteger(L, 4);
 	uint8 level = (uint8) luaL_checkinteger(L, 5);
 	uint8 range = (uint8) luaL_checkinteger(L, 6);
+	// plan 109 §513 E2c-a: the caller's tile (optional; absent = a drawn tile). Only tile 0 leaves no pixels.
+	bool drawn = lua_gettop(L) < 7 || luaL_checkinteger(L, 7) != 0;
 
 	// plan 109i-42 §167: also the stop square, written back by the original 0x37CBD into the target coordinates
 	uint16 sx = x1, sy = y1;
-	lua_pushboolean(L, (int)map->u6_los_range_check(x, y, x1, y1, level, range, &sx, &sy));
+	lua_pushboolean(L, (int)map->u6_los_range_check(x, y, x1, y1, level, range, &sx, &sy, drawn));
 	lua_pushinteger(L, sx);
 	lua_pushinteger(L, sy);
 	return 3;

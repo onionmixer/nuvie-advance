@@ -18,6 +18,7 @@
 #include "SoundManager.h"
 #include "AnimManager.h"
 #include "U6ObjListBridge.h"
+#include "U6DirtyRect.h"
 
 #define MESG_ANIM_HIT_WORLD ANIM_CB_HIT_WORLD
 #define MESG_ANIM_HIT       ANIM_CB_HIT
@@ -528,6 +529,7 @@ uint16 TextAnim::callback(uint16 msg, CallBack *caller, void *msg_data)
 /*** TossAnim ***/
 TossAnim::TossAnim(Tile *tile, const MapCoord &start, const MapCoord &stop, uint16 pixels_per_sec, uint8 stop_flags)
 {
+    U6DirtyRect::unknown(); // [U6 orig] plan 109 §513 E2c-a: its 0x37CBD / 0x38C40 counterpart draws into the dirty rect
     tile_center = 0;
     actor_manager = Game::get_game()->get_actor_manager();
     obj_manager = Game::get_game()->get_obj_manager();
@@ -537,6 +539,7 @@ TossAnim::TossAnim(Tile *tile, const MapCoord &start, const MapCoord &stop, uint
 }
 TossAnim::TossAnim(Obj *obj, uint16 degrees, const MapCoord &start, const MapCoord &stop, uint16 pixels_per_sec, uint8 stop_flags)
 {
+    U6DirtyRect::unknown(); // [U6 orig] plan 109 §513 E2c-a: its 0x37CBD / 0x38C40 counterpart draws into the dirty rect
     tile_center = 0;
     actor_manager = Game::get_game()->get_actor_manager();
     obj_manager = Game::get_game()->get_obj_manager();
@@ -828,6 +831,7 @@ void TossAnim::accumulate_moves(float moves, sint32 &x_move, sint32 &y_move, sin
 /*** ExplosiveAnim ***/
 ExplosiveAnim::ExplosiveAnim(MapCoord *start, uint32 size)
 {
+    U6DirtyRect::unknown(); // [U6 orig] plan 109 §513 E2c-a: its 0x37CBD / 0x38C40 counterpart draws into the dirty rect
     exploding_tile_num = 393; // U6 FIREBALL_EFFECT
 
     center = *start;
@@ -1070,6 +1074,7 @@ void ExplosiveAnim::get_shifted_location(uint16 &x, uint16 &y, uint16 &px, uint1
 /*** ProjectileAnim ***/
 ProjectileAnim::ProjectileAnim(uint16 tileNum, MapCoord *start, vector<MapCoord> target, uint8 animSpeed, bool leaveTrail, uint16 initialTileRotation, uint16 rotationAmount, uint8 src_y_offset)
 {
+    U6DirtyRect::unknown(); // [U6 orig] plan 109 §513 E2c-a: its 0x37CBD / 0x38C40 counterpart draws into the dirty rect
     tile_num = tileNum; //382; // U6 FIREBALL_EFFECT
     src_tile_y_offset = src_y_offset;
     src = *start;
@@ -1332,6 +1337,7 @@ bool WingAnim::update()
 
 HailstormAnim::HailstormAnim(MapCoord t)
 {
+	U6DirtyRect::unknown(); // [U6 orig] plan 109 §513 E2c-a: its 0x37CBD / 0x38C40 counterpart draws into the dirty rect
 	target = t;
 	hailstone_tile = Game::get_game()->get_tile_manager()->get_tile(0x18e); //hailstone tile.
 
