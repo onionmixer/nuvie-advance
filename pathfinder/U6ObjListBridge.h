@@ -286,6 +286,7 @@ public:
     // §144: lx / ly = the committed ds:EBFE / EC00 (path 0's last square passed)
     // §145: raw = the end square's 0x2B8E1 record before 0x2D04C (ds:EC9E) when not reached, else -1
     int web_flight(Actor *caster,uint16 x,uint16 y,bool &reached);
+    int wind_flight(Actor *caster,uint16 x,uint16 y,uint16 tile,uint16 *ex,uint16 *ey);   // plan 109 §513 F7: 0x38A7B
     int attack_flight(Actor *attacker,uint16 x,uint16 y,int range,int n,int weapon_rec,uint16 *ex,uint16 *ey,bool &reached,bool &ok,uint16 &lx,uint16 &ly,int &raw);
     // [U6 orig] plan 109i-42 §143b: ds:1A25 / ds:1A27, the player's Attack command - the readied weapons counted (0x2D7B5)
     // and the attempts made (0x2D865); 0x2BB89 reads them for some triple crossbow offsets. Kept across NPC attacks

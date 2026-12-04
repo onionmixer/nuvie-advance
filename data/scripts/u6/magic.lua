@@ -514,37 +514,29 @@ function magic_remove_actor_enchantments(actor)
 end
 
 
-function magic_wind(tile_num, caster, target_x, target_y)
-
+-- [U6 orig] plan 109 §513 F7: 0x38A7B's five squares - v = ds:19B1[(ty - cy + 5) * 11 + (tx - cx)] (the table here: [1] = its
+-- [U6 orig] high nibbles h, [2] = its low nibbles l), [t, t + d[h], t + d[l], t + 2d[h], t + 2d[l]]. nuvie read the mirrored
+-- [U6 orig] entry (caster - target) in the order [t, l, 2l, h, 2h]: 100 of the 120 offsets within 5 gave other squares.
+-- Beyond the 11 x 11 table (the original reads further ds bytes; the model path handles |d| <= 8) only the target.
+function magic_wind_targets(caster, target_x, target_y)
 	local target_z = caster.z
+	local dx, dy = target_x - caster.x, target_y - caster.y
+	local targets = {{x=target_x, y=target_y, z=target_z}}
+	if dx < -5 or dx > 5 or dy < -5 or dy > 5 then return targets end
+	local index = ((dy + 5) * 11) + (dx + 5) + 1
+	local h = g_projectile_offset_tbl[1][index] + 1
+	local l = g_projectile_offset_tbl[2][index] + 1
+	local hx, hy = movement_offset_x_tbl[h], movement_offset_y_tbl[h]
+	local lx, ly = movement_offset_x_tbl[l], movement_offset_y_tbl[l]
+	table.insert(targets, {x=target_x + hx, y=target_y + hy, z=target_z})
+	table.insert(targets, {x=target_x + lx, y=target_y + ly, z=target_z})
+	table.insert(targets, {x=target_x + hx + hx, y=target_y + hy + hy, z=target_z})
+	table.insert(targets, {x=target_x + lx + lx, y=target_y + ly + ly, z=target_z})
+	return targets
+end
 
-	local index = ((caster.y - target_y + 5) * 11) + (caster.x - target_x + 5) + 1
-
-	local offset_x_low = movement_offset_x_tbl[g_projectile_offset_tbl[1][index]+1]
-	local offset_x_high = movement_offset_x_tbl[g_projectile_offset_tbl[2][index]+1]
-
-	local offset_y_low = movement_offset_y_tbl[g_projectile_offset_tbl[1][index]+1]
-	local offset_y_high = movement_offset_y_tbl[g_projectile_offset_tbl[2][index]+1]
-
-	local targets = {
-		{x=target_x,
-		y=target_y,
-		z=target_z}, 
-		{x=target_x + offset_x_low,
-		y=target_y + offset_y_low,
-		z=target_z},
-		{x=target_x + offset_x_low + offset_x_low,
-		y=target_y + offset_y_low + offset_y_low,
-		z=target_z},
-		{x=target_x + offset_x_high,
-		y=target_y + offset_y_high,
-		z=target_z},
-		{x=target_x + offset_x_high + offset_x_high,
-		y=target_y + offset_y_high + offset_y_high,
-		z=target_z}
-	}
-
-	return projectile_anim_multi(tile_num, caster.x, caster.y, targets, 3, 1, 0)
+function magic_wind(tile_num, caster, target_x, target_y)
+	return projectile_anim_multi(tile_num, caster.x, caster.y, magic_wind_targets(caster, target_x, target_y), 3, 1, 0)
 end
 
 function magic_wind_spell(spell_num, tile_num)
@@ -563,16 +555,25 @@ function magic_wind_spell(spell_num, tile_num)
 
 	local hit_items = magic_wind(tile_num, caster, loc.x, loc.y)
 	if not current() then return false end
+	-- [U6 orig] plan 109 §513 F7: with the shadow model the joint 5-ray flight 0x38A7B itself (its steps, rect, EC1E / EBFE,
+	-- [U6 orig] in-flight effects: 36E85(u, 0x10), palette ticks, no 0x12C6C) and its list: every entry < 0x100 by the
+	-- [U6 orig] cs 0x3EC7 case (0x24F61..0x25021), no caster exclusion (the start square is never tested)
+	local handled, list = u6_wind_flight(caster, loc.x, loc.y, tile_num)
+	if handled == nil then return false end
+	if handled then
+		if u6_flight_effects("wind") == false then return false end
+		hit_items = list
+	end
 
-	local k, v
-	for k,v in pairs(hit_items) do
+	local k, v, numeric_word
+	for k,v,numeric_word in pairs(hit_items) do
 		if not current() then return false end
-		if v.luatype == "actor" and v.actor_num ~= caster.actor_num then
+		if v.luatype == "actor" and (handled or v.actor_num ~= caster.actor_num) then
 			if spell_num == 83 then --flame wind
-				if spell_take_fire_dmg(caster, v) == false then return false end
+				if spell_take_fire_dmg(caster, v, numeric_word) == false then return false end -- [U6 orig] 0x24F97 0x222F2(a)
 				
 			elseif spell_num == 87 then --poison wind
-				if spell_poison_actor(caster, v) == false then return false end -- a refused 0x2C20F stops (plan 109i-42 §163)
+				if spell_poison_actor(caster, v, numeric_word) == false then return false end -- a refused 0x2C20F stops (plan 109i-42 §163)
 				
 			elseif spell_num == 98 then --energy wind
 				local exp = actor_hit(v, math.random(1, 0x1e))
@@ -586,7 +587,7 @@ function magic_wind_spell(spell_num, tile_num)
 				actor_yell_for_help(receiver, v, 1)
 				
 			elseif spell_num == 113 then --death wind
-				if spell_kill_actor(caster, v) == false then return false end
+				if spell_kill_actor(caster, v, numeric_word) == false then return false end -- [U6 orig] 0x25009 0x21E06(a, u)
 			end
 			-- [U6 orig] plan 109i-42 §241: 0x24E78 goes on after the Avatar's death
 		end

@@ -399,6 +399,7 @@ static int nscript_u6_spell_target(lua_State *L);
 static int nscript_u6_magic_select_loc(lua_State *L);
 static int nscript_u6_attack_flight(lua_State *L);
 static int nscript_u6_web_flight(lua_State *L);
+static int nscript_u6_wind_flight(lua_State *L);
 static int nscript_u6_explosion_source(lua_State *L);
 static int nscript_u6_keg(lua_State *L);
 static int nscript_u6_explosion_finish(lua_State *L);
@@ -1075,6 +1076,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_attack_flight");
    lua_pushcfunction(L, nscript_u6_web_flight);
    lua_setglobal(L, "u6_web_flight");
+
+   lua_pushcfunction(L, nscript_u6_wind_flight);
+   lua_setglobal(L, "u6_wind_flight");
    lua_pushcfunction(L, nscript_u6_explosion_source);
    lua_setglobal(L, "u6_explosion_source");
    lua_pushcfunction(L, nscript_u6_keg);
@@ -9932,6 +9936,32 @@ static int nscript_u6_web_flight(lua_State *L)
     const int r=U6ObjListBridge::get()->web_flight(caster,x,y,reached);
     if(r<0) return 0;
     lua_pushboolean(L,r>0);lua_pushboolean(L,reached);return 2;
+}
+
+/* plan 109 §513 F7: u6_wind_flight(caster, x, y, tile) -> handled, list, ends. nil: refused (a named stop); false: no shadow
+ * model (the caller keeps nuvie's own hits); true: the committed EC1E list (the checked explosion's generation __pairs:
+ * slot, actor, numeric word) and the five rays' ends {x, y, z} */
+static int nscript_u6_wind_flight(lua_State *L)
+{
+    Actor *caster=nscript_get_actor_from_args(L,1);
+    uint16 x=(uint16)luaL_checkinteger(L,2),y=(uint16)luaL_checkinteger(L,3),tile=(uint16)luaL_checkinteger(L,4);
+    U6ObjListBridge *b=U6ObjListBridge::get();
+    const unsigned gen=b->generation();
+    uint16 ex[5],ey[5];
+    const int r=b->wind_flight(caster,x,y,tile,ex,ey);
+    if(r<0) return 0;
+    if(r==0) { lua_pushboolean(L,false);return 1; }
+    lua_pushboolean(L,true);
+    lua_newtable(L);lua_newtable(L);lua_pushinteger(L,gen);
+    lua_pushcclosure(L,nscript_u6_explosion_pairs,1);lua_setfield(L,-2,"__pairs");lua_setmetatable(L,-2);
+    lua_newtable(L);
+    for(int i=0;i<5;++i) {
+        lua_newtable(L);
+        lua_pushinteger(L,ex[i]);lua_setfield(L,-2,"x");lua_pushinteger(L,ey[i]);lua_setfield(L,-2,"y");
+        lua_pushinteger(L,caster->get_z());lua_setfield(L,-2,"z");
+        lua_rawseti(L,-2,i+1);
+    }
+    return 3;
 }
 
 static int nscript_u6_attack_flight(lua_State *L)
