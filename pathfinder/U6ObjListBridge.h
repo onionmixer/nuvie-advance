@@ -188,6 +188,7 @@ public:
     bool effect_render(bool full = false); // 0x1CB82 (full: 0x18F86, plan 109i-29a); false: an unsupported active/binding boundary
     bool full_redraw();                   // 0x39231 (plan 109i-42 §81): the Avatar's death and the arrest
     const U6Render::State &effect_render_state() const { return render_state; }
+    int ambient_list_byte(int off, int v); // plan 109 §513 E1: byte off of ds:ECA2[4] / ECAA / ECAC[4] (v < 0 reads, else writes v)
     bool effect_busy() const { return effect_depth!=0; }
     bool ambient_ready() const { return shadow && !cmd_on && txns.empty() && (!effect_depth || effects_phase_depth); }
     bool effect_sound();

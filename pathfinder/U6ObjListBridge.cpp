@@ -15697,6 +15697,20 @@ void U6ObjListBridge::selftest_ambient(uint16 limit, uint16 driver, uint8 clock,
     sound_state.bell_strikes=bell; sound_state.previous_hour=previous;
 }
 
+/* [U6 orig] plan 109 §513 E1: the ambient-sound list as the original lays it out - ECA2[4] the types, ECAA the count, ECAC[4] the
+ * distances (3725B / 37345, little-endian words) - for the out-of-range byte write ds:E6F9 + N (N 0x5A9..0x5BA, off = N - 0x5A9).
+ * The written list is what 37345 plays until the next render rebuilds it (3733E + 3725B); a count or distance past the port's
+ * range ends in effect_sound's stops */
+int U6ObjListBridge::ambient_list_byte(int off, int v)
+{
+    if(off < 0 || off > 17) return -1;
+    U6Render::List &l = render_state.list;
+    uint16_t *w = off < 8 ? &l.type[off >> 1] : off < 10 ? &l.count : &l.distance[(off - 10) >> 1];
+    const int sh = (off & 1) ? 8 : 0;
+    if(v >= 0) *w = (uint16_t)((*w & ~(0xFF << sh)) | ((v & 0xFF) << sh));
+    return (*w >> sh) & 0xFF;
+}
+
 bool U6ObjListBridge::effect_sound()
 {
     if(!ambient_ready()) return false;
