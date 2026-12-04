@@ -4239,6 +4239,15 @@ void U6ObjListBridge::mirror_objw(int actor_id, Obj *o, int w)
     if(r >= 0) m->objw[r] = w & 0xFFFF;
 }
 
+void U6ObjListBridge::mirror_lit(Obj *o, bool lit)
+{
+    if(!shadow) return;
+    int r = obj_record(o);
+    if(r < 0) return;
+    m->objw[r] = u6_objw(o);
+    if(lit) m->flags[r] |= 0x80; else m->flags[r] &= 0x7F;
+}
+
 void U6ObjListBridge::mirror_clear_temporary(Obj *o)
 {
     if(!shadow) return;

@@ -258,6 +258,7 @@ static int nscript_u6_f4c_a_slime_copy(lua_State *L);
 static int nscript_u6_slime_frames(lua_State *L);
 static int nscript_u6_slime_stop(lua_State *L);
 static int nscript_u6_sync_words(lua_State *L);
+static int nscript_u6_obj_light(lua_State *L);
 static int nscript_u6_slime_strip(lua_State *L);
 static int nscript_u6_slime_first(lua_State *L);
 static int nscript_u6_f4c_slime(lua_State *L);
@@ -868,6 +869,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_slime_frames");
    lua_pushcfunction(L, nscript_u6_slime_stop);
    lua_setglobal(L, "u6_slime_stop");
+   lua_pushcfunction(L, nscript_u6_obj_light);
+   lua_setglobal(L, "u6_obj_light");
    lua_pushcfunction(L, nscript_u6_sync_words);
    lua_setglobal(L, "u6_sync_words");
    lua_pushcfunction(L, nscript_u6_slime_strip);
@@ -3747,6 +3750,20 @@ static int nscript_u6_slime_frames(lua_State *L)
 		br->slime_frames();
 	}
 	else U6Actor::u6_slime_frames();
+	return 0;
+}
+
+// [U6 orig] plan 109 §513 2b EBB2 E4b-1: u6_obj_light(obj, frame, lit) - 0x21E8F's Douse / Ignite effect on an accepted object:
+// the word's frame (0x21F69 / 0x21F90) and A0AB bit 0x80 (OBJ_STATUS_LIT), in nuvie and in the model's record
+static int nscript_u6_obj_light(lua_State *L)
+{
+	Obj *obj = nscript_get_obj_from_args(L, 1);
+	if(obj == NULL) return 0;
+	obj->frame_n = (uint8)luaL_checkinteger(L, 2);
+	bool lit = lua_toboolean(L, 3) != 0;
+	if(lit) obj->status |= OBJ_STATUS_LIT; else obj->status &= ~OBJ_STATUS_LIT;
+	U6ObjListBridge *br = U6ObjListBridge::get();
+	if(br->active()) br->mirror_lit(obj, lit);
 	return 0;
 }
 

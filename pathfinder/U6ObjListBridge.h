@@ -336,6 +336,8 @@ public:
     void mirror_relocate_obj(Obj *o);
     void mirror_objw(int actor_id, Obj *o, int w);
     void mirror_clear_temporary(Obj *o);
+    // [U6 orig] plan 109 §513 2b EBB2 E4b-1: 0x21E8F's light change - the record's word (type | frame << 10) and A0AB bit 0x80
+    void mirror_lit(Obj *o, bool lit);
     void mirror_quality(int actor_id, Obj *o, int q);
     void mirror_alignment(int actor_id, int bits);
     void mirror_egg_hatched(Obj *egg);
