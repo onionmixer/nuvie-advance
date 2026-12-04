@@ -483,18 +483,25 @@ function magic_casting_fade_effect(caster)
 	Actor.black_fade_effect(caster, 12, 20) -- 12 = colour red. 20 = fade_speed
 end
 
+-- [U6 orig] 0x2227B (plan 109 §513 F6b; Dispel 0x2259A, Mass Dispel 0x2379A): the fade 0x37940(1, a), then status 4 (and
+-- [U6 orig] objw[a] = ds:8C30[a]), 8, 2, charm (0x2B04E). true when anything was cleared (the original returns the
+-- [U6 orig] opposite); nil when the effects call was refused during the fade
 function magic_remove_actor_enchantments(actor)
+	local current = u6_effects_call_guard()
+	if not current() then return nil end
 	local success = false
 	fade_actor_blue(actor)
+	if not current() then return nil end
 	if actor.asleep == true then
 		actor.asleep = false
+		if u6_model_active() then Actor.u6_restore_word(actor) end
 		success = true
 	end
 	if actor.poisoned == true then
 		actor.poisoned = false
 		success = true
 	end
-	if actor.paralysed == true then
+	if actor.paralyzed == true then -- was the nil field "paralysed": paralysis was never cleared
 		actor.paralyzed = false
 		success = true
 	end

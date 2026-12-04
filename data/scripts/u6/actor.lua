@@ -4369,11 +4369,12 @@ function u6_rest_guard_turn(actor)
    return perform_worktype(actor) ~= false
 end
 
-function spell_put_actor_to_sleep(attacker, foe)
+function spell_put_actor_to_sleep(attacker, foe, numeric_word)
 
    --dgb("spell_put_actor_to_sleep("..attacker.name..",foe)\n")
    
-   local actor_base = actor_tbl[foe.obj_n]
+   -- [U6 orig] 0x21B90: the type is objw[a] & 0x3FF - the footprint's numeric word when given (plan 109 §513 F6b)
+   local actor_base = actor_tbl[numeric_word and numeric_word % 1024 or foe.obj_n]
    if actor_base == nil or actor_base[21] == 0 then -- 21 is immune to sleep
       if actor_int_check(foe, attacker) == false then
          if Actor.u6_hit(foe, true) == false then return false end
