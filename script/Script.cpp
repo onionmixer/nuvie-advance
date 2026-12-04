@@ -6021,13 +6021,14 @@ static int nscript_u6_selftest_effects(lua_State *L)
         // bound), 'f' (record_free), 's' (the sentinel 0x100), else 'u'; returns the counts and the 'u' records reachable from an
         // EC0E word (0x101..0x1FF, k00 / k01) as "rec:flags:parent:word"
         if(!b->active()) return 0;
+        const bool all=lua_gettop(L)>=2 && lua_isstring(L,2) && !strcmp(lua_tostring(L,2),"all"); // (D2b-2b-2c: every 'u' record)
         const U6ObjList::Mem &mm=b->model(); int nb=0, nf=0, nu=0; std::string out; char t[48];
         for(int r=0x100; r<U6ObjList::N; r++) {
             if(r==U6ObjList::SENTINEL) continue;
             if(b->record_obj(r)) { nb++; continue; }
             if(b->record_free(r)) { nf++; continue; }
             nu++;
-            if(r<0x200 || (r&0xFF)<=1) { snprintf(t,sizeof(t),out.empty()?"%d:%d:%d:%d":",%d:%d:%d:%d",r,mm.flags[r],mm.parent(r),mm.objw[r]); out+=t; }
+            if(all || r<0x200 || (r&0xFF)<=1) { snprintf(t,sizeof(t),out.empty()?"%d:%d:%d:%d":",%d:%d:%d:%d",r,mm.flags[r],mm.parent(r),mm.objw[r]); out+=t; }
         }
         lua_pushinteger(L,nb); lua_pushinteger(L,nf); lua_pushinteger(L,nu); lua_pushstring(L,out.c_str()); return 4;
     }

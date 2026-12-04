@@ -343,6 +343,7 @@ public:
     // [U6 orig] plan 109 §513 2b D2b-2b-1: r on the model's object free chain (every link bounded) and the allocator's kind 0
     // (not the free-L record, not dropped, not reachable from the main list)
     bool record_free(int r) const;
+    bool held_corpse(int r) const { return f4c_corpse.count(r) != 0; } // plan 109 §513 D2b-2b-2c: a held representation-C corpse (live, no nuvie Obj)
     void mirror_quality(int actor_id, Obj *o, int q);
     void mirror_alignment(int actor_id, int bits);
     void mirror_egg_hatched(Obj *egg);

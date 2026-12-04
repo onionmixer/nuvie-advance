@@ -1404,7 +1404,9 @@ Actor *Player::u6_weapon_actor_at(int i)
 /* [U6 orig] plan 109 §513 2b D2b-2b-1 / 2a: a changed word read through the model's words - r' >= 0x100 a free record (no nuvie Obj; on the free chain, the
  * allocator's kind 0) - 0x1AC65 cleared its word (0x1ADBF), or a load left a stale one (0x1CFDD). 0x2D865 / 0x2D13D read its type
  * word and qty word only when the type takes no record-writing branch: range 0x2BA04 == 1 (every missile / thrown / wand type is
- * in the range table 1AD5, python) and not the glass sword 0x30 (0x194C:17A5). Others keep the D2a stop (D2b-2b-2) */
+ * in the range table 1AD5, python) and not the glass sword 0x30 (0x194C:17A5). Others keep the D2a stop (D2b-2b-2).
+ * D2b-2b-2c: a live record nuvie holds no Obj for in normal play - the representation-C corpse of a member who died aboard
+ * (f4c_a_dies, held off the map until a resurrection) - is read the same way; its held body Obj is not touched */
 bool Player::u6_weapon_free_at(int i, uint16 *type, uint8 *frame, uint16 *qtyw, Actor **who)
 {
  U6ObjListBridge *br = U6ObjListBridge::get();
@@ -1428,7 +1430,7 @@ bool Player::u6_weapon_free_at(int i, uint16 *type, uint8 *frame, uint16 *qtyw, 
       return false;
     if(who) *who = a;
    }
- else if(br->record_obj(r) || !br->record_free(r))
+ else if(br->record_obj(r) || !(br->record_free(r) || br->held_corpse(r)))   // (D2b-2b-2c: the held aboard-death corpse too)
    return false;
  *type = t;
  *frame = (uint8)(mm.objw[r] >> 10);
@@ -1468,7 +1470,7 @@ std::string Player::u6_free_name(int i)
  * the list is empty (0x2D865 then reads no EC0E word); free records keep no stale word but in S7e's writer hang; a live record
  * without an Obj comes from the S4 free-L / F4c chains, the vehicle commands (bound before they end) - and the held
  * representation-C corpse of a member who died aboard (f4c_a_dies via aboard_member, held until a resurrection): normal play,
- * still this stop (D2b-2b-2c) */
+ * read through its model words since D2b-2b-2c (u6_weapon_free_at) */
 bool Player::u6_ec0e_changed(int i)
 {
  U6ObjListBridge *br = U6ObjListBridge::get();
@@ -1488,7 +1490,8 @@ Obj *Player::u6_weapon_at(int i)
  // [U6 orig] plan 109 §513 2b D2b-1: 0x2D865 reads EC0E[1A27] (0x2D88E / 0x2DA30 / 0x2DA67) as the weapon record whatever it is
  // now - a changed word naming an object record nuvie holds gives that object (held or not, readied or not: no test); an actor
  // record the attack can take is u6_weapon_actor_at's (D2b-2a), a record read through its model words (a free object record,
- // D2b-2b-1; an actor record nuvie holds with another, non-creature word, D2b-2b-2a) u6_weapon_free_at's - NULL here; the rest
+ // D2b-2b-1; an actor record nuvie holds with another, non-creature word, D2b-2b-2a; a held aboard-death corpse, D2b-2b-2c)
+ // u6_weapon_free_at's - NULL here; the rest
  // stops the model (u6_ec0e_changed, D2b-2b-2)
  U6ObjListBridge *br = U6ObjListBridge::get();
  if(br->active() && i < 8 && u6_ec0e[i] != u6_ec0e_built[i])
