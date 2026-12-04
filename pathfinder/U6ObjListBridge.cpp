@@ -15729,13 +15729,21 @@ bool U6ObjListBridge::effect_sound()
     // [U6 orig] plan 109 §513 E2a: a count 0x100..0x104 (ECAB written 1) - played when every RNG outcome ends inside the list
     // (U6Ambient::ends_in_list, after the driver config it reads); else 37345 reads past it (the dirty rect E2c, the driver
     // table / heap E2b): a named stop before RNG
-    // E2c-a: entries 4..count-1 are ECAA.. (E2): only 13..16, the dirty rect ECBC..ECC2 (U6DirtyRect.h), can hold a type in
+    // E2c: entries 4..count-1 are ECAA.. (E2): only 13..16, the dirty rect ECBC..ECC2 (U6DirtyRect.h), can hold a type in
     // the reference environment (E2b: ECC4 0x52, the heap / env words of the dosbox-x data-segment dumps); its BSS / reset
-    // words 0 / A8 / 7 are none, so then 37345 scans entries 4..count-1 without an event and sound() (entries 0..3) is
-    // its whole effect; drawn pixels / stack residue: stop
+    // words 0 / A8 / 7 are none, nor are drawn words without 9F / A4 (E2c-b1), so then 37345 scans entries 4..count-1
+    // without an event and sound() (entries 0..3) is its whole effect; words not modelled / a type among the entries the
+    // loop reaches (13 + i < count; a low-byte write gives counts 5..0xFF): stop
     if(render_state.list.count>4 && !U6Ambient::ends_in_list(sound_state,render_state,idle_counter,time_stop)
-       && U6DirtyRect::state()==U6DirtyRect::UNKNOWN)
-        { stop("ambient E2: the dirty rect (E2c) holds drawn pixels / stack residue before RNG"); return false; }
+       && render_state.list.count>13)
+    {
+        uint16 w[4];
+        if(!U6DirtyRect::words(w))
+            { stop("ambient E2: the dirty rect (E2c) holds drawn pixels / stack residue before RNG"); return false; }
+        for(int i=0;i<4 && 13+i<(int)render_state.list.count;++i)
+            if(U6Ambient::is_type(w[i]))
+                { stop("ambient E2: the dirty rect holds a sound type (E2c-b2) before RNG"); return false; }
+    }
     AmbientHost host(sound_events,sound_wait_mark,sound_samples,sound_complete,ambient_failure);
     U6Ambient::sound(sound_state,render_state,idle_counter,time_stop,basetile[0xEC],host);
     if(getenv("U6_AMBIENT_TRACE"))

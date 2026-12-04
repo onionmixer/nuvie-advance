@@ -1074,7 +1074,10 @@ void ExplosiveAnim::get_shifted_location(uint16 &x, uint16 &y, uint16 &px, uint1
 /*** ProjectileAnim ***/
 ProjectileAnim::ProjectileAnim(uint16 tileNum, MapCoord *start, vector<MapCoord> target, uint8 animSpeed, bool leaveTrail, uint16 initialTileRotation, uint16 rotationAmount, uint8 src_y_offset)
 {
-    U6DirtyRect::unknown(); // [U6 orig] plan 109 §513 E2c-a: its 0x37CBD / 0x38C40 counterpart draws into the dirty rect
+    // [U6 orig] plan 109 §513 E2c: its 0x37CBD counterpart draws into the dirty rect - unless it is the visual of the drawn
+    // los path just modelled (E2c-b1 token: the same tile, start and single stop square)
+    U6DirtyRect::projectile_visual(tileNum, start->x, start->y, target.empty() ? 0 : target[0].x,
+                                   target.empty() ? 0 : target[0].y, target.size() == 1);
     tile_num = tileNum; //382; // U6 FIREBALL_EFFECT
     src_tile_y_offset = src_y_offset;
     src = *start;

@@ -13,19 +13,123 @@
  *  BSS0    process start: 0, 0, 0, 0 (BSS; the original process keeps the rect across save loads, nuvie start = process
  *          start)
  *  RESET   (A8, 7, A8, 7): a tile-0 (never drawn) path not stopped before its last step
- *  UNKNOWN drawn pixels or stack residue (named stop when E2 would read it) */
+ *  KNOWN   the words of a drawn single-ray flags-0 path (E2c-b1, drawn_rect)
+ *  UNKNOWN drawn pixels nuvie does not model or stack residue (named stop when E2 would read it) */
 namespace U6DirtyRect {
 
-enum { BSS0 = 0, RESET = 1, UNKNOWN = 2 };
+enum { BSS0 = 0, RESET = 1, UNKNOWN = 2, KNOWN = 3 };
 
 inline uint8_t &state() { static uint8_t s = BSS0; return s; }
-inline void unknown() { state() = UNKNOWN; }
+inline uint16_t *known_words() { static uint16_t w[4] = { 0, 0, 0, 0 }; return w; }
+
+/* the visual of a drawn los path (E2c-b1): nuvie draws the flight the original's 37CBD call itself draws as a second
+ * ProjectileAnim (init.lua projectile); a one-shot token {from, stop} lets exactly that anim keep the state */
+struct Token { bool on; uint16_t tile, fx, fy, sx, sy; };
+inline Token &token() { static Token t = { false, 0, 0, 0, 0, 0 }; return t; }
+
+inline void unknown() { state() = UNKNOWN; token().on = false; }
+
+/* ECBC / ECBE / ECC0 / ECC2 for BSS0 / RESET / KNOWN (false for UNKNOWN) */
+inline bool words(uint16_t out[4])
+{
+	switch(state()) {
+	case BSS0: out[0] = out[1] = out[2] = out[3] = 0; return true;
+	case RESET: out[0] = out[2] = 0xA8; out[1] = out[3] = 7; return true;
+	case KNOWN: for(int i = 0; i < 4; ++i) out[i] = known_words()[i]; return true;
+	default: return false;
+	}
+}
 
 /* a tile-0 los_range_check path of `length` pixel steps that stopped at step `stop_step` (-1: never stopped) */
 inline void undrawn_path(int32_t length, int32_t stop_step)
 {
 	if(length <= 0) return;                              // the step loop never runs: unchanged
 	state() = (stop_step >= 0 && stop_step < length - 1) ? UNKNOWN : RESET;
+}
+
+/* [U6 orig] 37A0F screen_dirty_rect_extend(y, x) (Ghidra 37A0F_FUN_3789_017f.c): r = ECBC, ECBE, ECC0, ECC2 */
+inline void extend(int16_t r[4], int16_t y, int16_t x)
+{
+	if(x < 0x10) r[0] = 8; else if(x - 8 < r[0]) r[0] = x - 8;
+	if(y < 0x10) r[2] = 8; else if(y - 8 < r[2]) r[2] = y - 8;
+	if(x < 0xA0) { if(r[1] < x + 8) r[1] = x + 8; } else r[1] = 0xA7;
+	if(y < 0xA0) { if(r[3] < y + 8) r[3] = y + 8; } else r[3] = 0xA7;
+}
+
+/* [U6 orig] the draw interval of 37CBD (.c 56-71, flags & 2 == 0): tile's index in ds:2B5C[0x12] (not found: 0) ->
+ * ds:2BC8 (python from the image) */
+inline int interval(uint16_t tile)
+{
+	static const uint16_t tiles[18] = { 0, 0x223, 0x224, 0x225, 0x230, 0x236, 0x237, 0x188, 0x189, 0x235, 0x18A, 0x18B,
+	                                    0x18C, 0x18D, 0x17C, 0x17D, 0x17E, 0x17F };
+	static const uint8_t steps[18] = { 6, 3, 2, 2, 4, 4, 4, 2, 2, 3, 2, 2, 2, 2, 2, 2, 2, 2 };
+	for(int i = 0; i < 18; ++i) if(tiles[i] == tile) return steps[i];
+	return steps[0];
+}
+
+/* [U6 orig] E2c-b1: the rect after a one-ray flags-0 37CBD call with tile != 0 from (fx,fy) to (tx,ty), the window
+ * centre (cx,cy) = ds:2C56 / 2C58, the ray stopped at pixel step `stop` (-1: never) (37CBD .c 98-243): every step u <
+ * L resets; an active ray steps, and on u % interval == 0 inside 7 < sx, sy < 0xA8 extends the new position, then (u != 0)
+ * its draw slot, which becomes the new position; it may then stop (len = u); an inactive ray (u > its stop) extends its
+ * slot when u != 0. A slot never written is stack residue. Returns 0: L = 0 (unchanged), 1: out = the words, 2: residue. */
+inline int drawn_rect(int fx, int fy, int tx, int ty, uint16_t tile, int cx, int cy, int32_t stop, uint16_t out[4])
+{
+	int32_t dx = (tx - fx) * 16, dy = (ty - fy) * 16;
+	const int32_t sgx = dx < 0 ? -1 : 1, sgy = dy < 0 ? -1 : 1;
+	if(dx < 0) dx = -dx;
+	if(dy < 0) dy = -dy;
+	int32_t x_lo = sgx, x_hi = sgx, y_lo = 0, y_hi = sgy;
+	if(dx < dy) { int32_t t = dx; dx = dy; dy = t; y_lo = y_hi; x_hi = x_lo; x_lo = 0; }
+	const int32_t L = dx;
+	if(L == 0) return 0;
+	int32_t err = 2 * dy - dx, px = fx * 16 + 8, py = fy * 16 + 8;
+	const int k = interval(tile), ox = (cx - 5) * 16, oy = (cy - 5) * 16;
+	bool have_slot = false, residue = false;
+	int16_t slot_x = 0, slot_y = 0, r[4] = { 0, 0, 0, 0 };
+	for(int32_t u = 0; u < L; ++u) {
+		r[0] = r[2] = 0xA8; r[1] = r[3] = 7; residue = false;
+		if(stop < 0 || u <= stop) {
+			const bool hi = err >= 0;
+			err += hi ? 2 * (dy - dx) : 2 * dy;
+			px += hi ? x_hi : x_lo;
+			py += hi ? y_hi : y_lo;
+			if(k != 0 && u % k == 0) {
+				const int16_t sx = (int16_t)(px - ox), sy = (int16_t)(py - oy);
+				if(sx > 7 && sx < 0xA8 && sy > 7 && sy < 0xA8) {
+					extend(r, sy, sx);
+					if(u != 0) { if(have_slot) extend(r, slot_y, slot_x); else residue = true; }
+					slot_x = sx; slot_y = sy; have_slot = true;
+				}
+			}
+		} else if(u != 0) {
+			if(have_slot) extend(r, slot_y, slot_x); else residue = true;
+		}
+	}
+	if(residue) return 2;
+	for(int i = 0; i < 4; ++i) out[i] = (uint16_t)r[i];
+	return 1;
+}
+
+/* a drawn (tile != 0) los path: KNOWN / UNKNOWN / unchanged, and the token for its visual */
+inline void drawn_path(int fx, int fy, int tx, int ty, int stop_x, int stop_y, uint16_t tile, int cx, int cy,
+                       int32_t stop_step)
+{
+	uint16_t w[4];
+	switch(drawn_rect(fx, fy, tx, ty, tile, cx, cy, stop_step, w)) {
+	case 0: break;
+	case 1: state() = KNOWN; for(int i = 0; i < 4; ++i) known_words()[i] = w[i]; break;
+	default: state() = UNKNOWN; break;
+	}
+	Token &t = token(); t.on = true; t.tile = tile; t.fx = (uint16_t)fx; t.fy = (uint16_t)fy; t.sx = (uint16_t)stop_x;
+	t.sy = (uint16_t)stop_y;
+}
+
+/* a ProjectileAnim of `tile` from (fx,fy) to one target (tx,ty) (single false: several targets) */
+inline void projectile_visual(uint16_t tile, uint16_t fx, uint16_t fy, uint16_t tx, uint16_t ty, bool single)
+{
+	Token &t = token();
+	if(t.on && single && t.tile == tile && t.fx == fx && t.fy == fy && t.sx == tx && t.sy == ty) { t.on = false; return; }
+	unknown();
 }
 
 }

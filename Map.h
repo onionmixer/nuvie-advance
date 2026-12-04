@@ -33,6 +33,8 @@ class Configuration;
 class U6LList;
 class Actor;
 class ActorManager;
+#define U6_LOS_TILE_UNKNOWN 0xFFFF // plan 109 §513 E2c: Map::u6_los_range_check's tile when the caller gives none
+
 class MapCoord;
 class TileManager;
 class Screen;
@@ -156,13 +158,14 @@ class Map
  bool is_boundary(uint16 x, uint16 y, uint16 level);
  bool is_boundary_tile(uint16 tile, uint16 x, uint16 y, uint16 level); // explicit terrain snapshot, same object rules
  bool is_missile_boundary(uint16 x, uint16 y, uint16 level, Obj *excluded_obj = NULL);
- /* [U6 orig] los_range_check 0x2BB2F -> projectile_engine 0x37CBD with flags=0 (no drawing): true when the
+ /* [U6 orig] los_range_check 0x2BB2F -> projectile_engine 0x37CBD with flags=0 (drawn when tile != 0): true when the
   * 16x-pixel Bresenham path from (from_x,from_y) reaches (to_x,to_y) within `range` (ds:196C table) without
   * being stopped by a missile boundary. stop_x/stop_y receive the last tile entered. See Map.cpp.
-  * drawn: the caller's tile is not 0 (plan 109 §513 E2c-a, U6DirtyRect.h): false only for the tile-0 callers (combat
-  * worktypes 0x2DF2E / 0x2E7E2 / 0x2EC2A, Drop's gate 0x30B6A @0x30CA7). */
+  * tile: the caller's projectile tile for the dirty rect (plan 109 §513 E2c, U6DirtyRect.h): 0 for the tile-0 callers
+  * (combat worktypes 0x2DF2E / 0x2E7E2 / 0x2EC2A, Drop's gate 0x30B6A @0x30CA7), the drawn tile (E2c-b1), or
+  * U6_LOS_TILE_UNKNOWN (a drawn path, rect not modelled). */
  bool u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 to_y, uint16 z, uint8 range,
-                         uint16 *stop_x = NULL, uint16 *stop_y = NULL, bool drawn = true);
+                         uint16 *stop_x = NULL, uint16 *stop_y = NULL, uint16 tile = U6_LOS_TILE_UNKNOWN);
  bool u6_obj_missile_boundary_at(uint16 x, uint16 y, uint16 z);
  bool is_damaging(uint16 x, uint16 y, uint16 level, bool ignore_objects=false);
  bool can_put_obj(uint16 x, uint16 y, uint16 level);

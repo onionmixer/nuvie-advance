@@ -3728,7 +3728,7 @@ void Event::u6_drop_target(const MapCoord *loc) {
     // [U6 orig] 0x30B6A: can_move_to with ds:17B4 = 0 (only the walks 0x29046 / 0x291E0 set it) - a damaging
     // square is not refused (plan 109i-42 §114-k)
     bool m = U6Actor::u6_can_place(NULL, s, x, y, o.z, false);
-    ok = (m || support || accepts) && game->get_game_map()->u6_los_range_check(o.x, o.y, x, y, o.z, 8, NULL, NULL, false); // [U6 orig] 0x30CA7 tile 0 (§513 E2c-a)
+    ok = (m || support || accepts) && game->get_game_map()->u6_los_range_check(o.x, o.y, x, y, o.z, 8, NULL, NULL, 0); // [U6 orig] 0x30CA7 tile 0 (§513 E2c-a)
     u6_drop_l.from = o;
     u6_drop_l.req = MapCoord(x, y, o.z);
     u6_drop_l.first = first;

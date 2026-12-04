@@ -4865,11 +4865,30 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,r.position); return 2;
     }
     else if(!strcmp(op,"dirty-rect"))   // plan 109 §513 E2c-a (test only): U6DirtyRect's state (0 BSS0 / 1 RESET / 2
-    {                                   // UNKNOWN) before an optional set to the 2nd argument
+    {                                   // UNKNOWN / 3 KNOWN) before an optional set to the 2nd argument (3: + 4 words)
         const uint8_t before=U6DirtyRect::state();
-        if(lua_gettop(L)>=2) { const lua_Integer v=luaL_checkinteger(L,2); if(v<0 || v>2) return luaL_error(L,"bad dirty-rect state");
+        if(lua_gettop(L)>=2) { const lua_Integer v=luaL_checkinteger(L,2); if(v<0 || v>3) return luaL_error(L,"bad dirty-rect state");
+            if(v==3) for(int i=0;i<4;++i) U6DirtyRect::known_words()[i]=(uint16_t)luaL_checkinteger(L,3+i);   // KNOWN: + 4 words
             U6DirtyRect::state()=(uint8_t)v; }
         lua_pushinteger(L,before); return 1;
+    }
+    else if(!strcmp(op,"dirty-path"))   // plan 109 §513 E2c-b1 (test only): U6DirtyRect::drawn_rect(fx, fy, tx, ty, tile, cx,
+    {                                   // cy, stop) -> code (0 unchanged / 1 words / 2 residue), ECBC, ECBE, ECC0, ECC2
+        uint16_t w[4]={0,0,0,0};
+        const int code=U6DirtyRect::drawn_rect((int)luaL_checkinteger(L,2),(int)luaL_checkinteger(L,3),(int)luaL_checkinteger(L,4),
+            (int)luaL_checkinteger(L,5),(uint16_t)luaL_checkinteger(L,6),(int)luaL_checkinteger(L,7),(int)luaL_checkinteger(L,8),
+            (int32_t)luaL_checkinteger(L,9),w);
+        lua_pushinteger(L,code); for(int i=0;i<4;++i) lua_pushinteger(L,w[i]); return 5;
+    }
+    else if(!strcmp(op,"dirty-visual")) // plan 109 §513 E2c-b1 (test only): U6DirtyRect::projectile_visual(tile, fx, fy, tx, ty,
+        { U6DirtyRect::projectile_visual((uint16_t)luaL_checkinteger(L,2),(uint16_t)luaL_checkinteger(L,3),   // single)
+            (uint16_t)luaL_checkinteger(L,4),(uint16_t)luaL_checkinteger(L,5),(uint16_t)luaL_checkinteger(L,6),lua_toboolean(L,7)!=0);
+          lua_pushinteger(L,U6DirtyRect::state()); return 1; }
+    else if(!strcmp(op,"dirty-words"))  // plan 109 §513 E2c-b1 (test only): state, then ECBC..ECC2 when known (else -1)
+    {
+        uint16_t w[4]; const bool ok=U6DirtyRect::words(w);
+        lua_pushinteger(L,U6DirtyRect::state()); for(int i=0;i<4;++i) lua_pushinteger(L,ok ? (lua_Integer)w[i] : -1);
+        lua_pushboolean(L,U6DirtyRect::token().on); return 6;
     }
     else if(!strcmp(op,"hour-flag")) g->get_clock()->set_u6_hour_flag(luaL_checkinteger(L,2));
     else if(!strcmp(op,"render")) render_ok=b->effect_render();
@@ -8692,12 +8711,12 @@ static int nscript_map_los_range_check(lua_State *L)
 	uint16 y1 = (uint16) luaL_checkinteger(L, 4);
 	uint8 level = (uint8) luaL_checkinteger(L, 5);
 	uint8 range = (uint8) luaL_checkinteger(L, 6);
-	// plan 109 §513 E2c-a: the caller's tile (optional; absent = a drawn tile). Only tile 0 leaves no pixels.
-	bool drawn = lua_gettop(L) < 7 || luaL_checkinteger(L, 7) != 0;
+	// plan 109 §513 E2c: the caller's projectile tile (optional; absent = a drawn path whose rect is not modelled)
+	uint16 tile = lua_gettop(L) < 7 ? U6_LOS_TILE_UNKNOWN : (uint16) luaL_checkinteger(L, 7);
 
 	// plan 109i-42 §167: also the stop square, written back by the original 0x37CBD into the target coordinates
 	uint16 sx = x1, sy = y1;
-	lua_pushboolean(L, (int)map->u6_los_range_check(x, y, x1, y1, level, range, &sx, &sy, drawn));
+	lua_pushboolean(L, (int)map->u6_los_range_check(x, y, x1, y1, level, range, &sx, &sy, tile));
 	lua_pushinteger(L, sx);
 	lua_pushinteger(L, sy);
 	return 3;

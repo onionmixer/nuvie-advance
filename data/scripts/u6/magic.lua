@@ -262,7 +262,8 @@ end
 -- [U6 orig] flies to the stop square, which the original writes back into the target coordinates - so its later
 -- [U6 orig] "|d| > 8 -> Out of range" test (0x22A82-0x22AC8) never holds and a failure is "Blocked!".
 function u6_spell_path(projectile_tile, caster, loc)
-	local reached, hit_x, hit_y = map_los_range_check(caster.x, caster.y, loc.x, loc.y, caster.z, 8)
+	-- [U6 orig] the tile also gives 37CBD's dirty rect (plan 109 §513 E2c-b1); projectile() is that call's own flight
+	local reached, hit_x, hit_y = map_los_range_check(caster.x, caster.y, loc.x, loc.y, caster.z, 8, projectile_tile)
 	projectile(projectile_tile, caster.x, caster.y, hit_x, hit_y, 4)
 	return reached, hit_x, hit_y
 end

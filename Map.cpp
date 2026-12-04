@@ -395,9 +395,12 @@ bool Map::u6_obj_missile_boundary_at(uint16 x, uint16 y, uint16 z)
  * iRam3f1ba >= 0 (los_range_check only), re-targets ec9e to the object at the stop tile. Map lookups wrap
  * at the map edge (the original does not wrap, but never reads outside the map in practice). */
 bool Map::u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 to_y, uint16 z, uint8 range,
-                             uint16 *stop_x, uint16 *stop_y, bool drawn)
+                             uint16 *stop_x, uint16 *stop_y, uint16 tile)
 {
- if(drawn) U6DirtyRect::unknown();      // plan 109 §513 E2c-a: a drawn path leaves pixels in the dirty rect
+ /* plan 109 §513 E2c: the dirty rect after this 37CBD call - tile 0 undrawn (E2c-a), a known tile drawn (E2c-b1),
+  * U6_LOS_TILE_UNKNOWN: a drawn path whose tile the caller does not give */
+ U6DirtyRect::token().on = false;
+ if(tile == U6_LOS_TILE_UNKNOWN) U6DirtyRect::unknown();
  if(!get_map_data(z)) { U6DirtyRect::unknown(); return false; }
  sint32 px = (sint32)from_x * 16 + 8, py = (sint32)from_y * 16 + 8;
  sint32 cur_x = from_x, cur_y = from_y;
@@ -441,8 +444,14 @@ bool Map::u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 t
    if(u6_obj_missile_boundary_at(WRAPPED_COORD(nx, z), WRAPPED_COORD(ny, z), z))
      { stop_step = i; break; }
   }
- if(!drawn)
+ if(tile == 0)
    U6DirtyRect::undrawn_path(dx, stop_step); /* tile 0: unchanged / (A8,7,A8,7) / stack residue (37CBD 138-243) */
+ else if(tile != U6_LOS_TILE_UNKNOWN)
+  {
+   uint16 cx = 0, cy = 0;                 /* ds:2C56 / 2C58 at the call (the bridge's model centre) */
+   Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
+   U6DirtyRect::drawn_path(from_x, from_y, to_x, to_y, cur_x, cur_y, tile, cx, cy, stop_step);
+  }
  if(stop_x) *stop_x = (uint16)cur_x;
  if(stop_y) *stop_y = (uint16)cur_y;
  return cur_x == (sint32)to_x && cur_y == (sint32)to_y;

@@ -10,7 +10,7 @@ magic_casting_fade_effect(caster)
 if loc == nil or g_vanish_obj.obj_n == 0 then magic_no_effect() return end
 
 -- [U6 orig] 0x2BB2F(0x17F, range 8): a failed path is "\nBlocked\n" (ds:DE4) + sound 0xD
-local reached, sx, sy = map_los_range_check(caster.x, caster.y, loc.x, loc.y, caster.z, 8)
+local reached, sx, sy = map_los_range_check(caster.x, caster.y, loc.x, loc.y, caster.z, 8, 0x17f) -- tile: the dirty rect (§513 E2c-b1)
 projectile(0x17f, caster.x, caster.y, sx, sy, 2)
 
 if not reached then

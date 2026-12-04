@@ -32,6 +32,13 @@ inline int sar2(uint16_t v) { int n=U6ObjList::Mem::s16(v); return n>=0 ? n/4 : 
 // list (ECAA.., the projectile dirty rect ECBC.., the driver table ECC4, the near heap EDFA..) while no limit is reached. True if
 // every RNG outcome ends inside the list: time stop (no loop), or the successes that need no RNG (0xEA / 0x11F; 0x9F / 0xEC by
 // tick and strikes; 0x188 by its note, position simulated) reach the signed limit after some entry of the first four.
+/* [U6 orig] 37345's type table (cs:0x567, 10 words): a list word that selects a case */
+inline bool is_type(uint16_t t)
+{
+	switch(t) { case 0x9F: case 0xEC: case 0xA4: case 0xC9: case 0x130: case 0x13D: case 0x13F: case 0xEA: case 0x11F:
+	case 0x188: return true; default: return false; }
+}
+
 inline bool ends_in_list(const State &s, const U6Render::State &r, uint16_t tick, uint8_t time_stop)
 {
 	if(time_stop) return true;
@@ -53,7 +60,8 @@ inline bool ends_in_list(const State &s, const U6Render::State &r, uint16_t tick
 inline void sound(State &s, U6Render::State &r, uint16_t tick, uint8_t time_stop, uint16_t bell_tile, Host &h)
 {
 	int successes=0;
-	// (i < 4: a count past 4 is played only when ends_in_list holds, so the loop breaks inside the list - plan 109 §513 E2a)
+	// (i < 4: a count past 4 plays here only when ends_in_list holds (E2a) or the entries 37345 reads past the list hold
+	// no sound type (E2c), effect_sound's checks - plan 109 §513)
 	if(!time_stop) for(int i=0; i<r.list.count && i<4; ++i) {
 		uint16_t d=r.list.distance[i];
 		switch(r.list.type[i]) {
