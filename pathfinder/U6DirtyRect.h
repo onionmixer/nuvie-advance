@@ -35,8 +35,16 @@ inline void unknown() { state() = UNKNOWN; token().on = false; }
 /* [U6 orig] plan 109 §513 F1: the drawn flight whose in-flight effects are still to run (U6ObjListBridge::flight_effects):
  * steps = the pixel steps u on which ray 0 drew (37CBD 0x3827C..0x38342: its 36E85(u, 5) sound and, u % 4 == 0, the
  * 0x114D0 palette tick at 0x3866B); drawn false: a tile-0 los (F1b: only 0x1297E(0) and 36E85(0, 0) run) */
-struct Flight { bool on, drawn; std::vector<int32_t> steps, sound; };   // sound: the steps ray 0 drew on (F2b; one ray: = steps)
-inline Flight &flight() { static Flight f = { false, false, std::vector<int32_t>(), std::vector<int32_t>() }; return f; }
+// sound: the steps ray 0 drew on (F2b; one ray: = steps). mode: 36E85's sound mode on them (5; flags & 4: 0x10 - F4).
+// dispatch: 0x3882F's 0x12C6C (tile != 0, !(flags & 2), !(flags & 8)). Every writer goes through begin() (no stale field).
+struct Flight {
+	bool on, drawn, dispatch; uint16_t mode; std::vector<int32_t> steps, sound;
+	void begin(bool drawn_, uint16_t flags) {
+		on = true; drawn = drawn_; dispatch = drawn_ && !(flags & 2) && !(flags & 8); mode = (flags & 4) ? 0x10 : 5;
+		steps.clear(); sound.clear();
+	}
+};
+inline Flight &flight() { static Flight f = { false, false, false, 5, std::vector<int32_t>(), std::vector<int32_t>() }; return f; }
 
 /* ECBC / ECBE / ECC0 / ECC2 for BSS0 / RESET / KNOWN (false for UNKNOWN) */
 inline bool words(uint16_t out[4])
@@ -126,9 +134,12 @@ inline int drawn_rect(int fx, int fy, int tx, int ty, uint16_t tile, int cx, int
  * inside 8..0xA7 extends its new position and (u != 0) its slot (never written: residue), the slot becoming the new
  * position; at its stop step len[r] = u and the ray loop BREAKS (0x38642 -> 0x3866B: later rays skip this u). An inactive
  * ray (u >= len[r]) extends its slot when u != 0. any: the steps some ray drew on (palette tick 0x3867B); ray0: the steps
- * ray 0 drew on (36E85(u, 5), 0x38300-0x3833D). tx / ty: the rays' ends as lines() steps them; stop[r]: -1 or its step. */
+ * ray 0 drew on (36E85(u, 5), 0x38300-0x3833D). tx / ty: the rays' ends as lines() steps them; stop[r]: -1 or its step.
+ * trail (F4, flags & 2): interval 6 (0x37D89), and the draw path extends only the new position and draws directly
+ * (0x38354 -> 0x383B6: the slot is never extended or written - 0x383A3 / 0x383B4 are its only writes), so an inactive ray
+ * extends stack residue. */
 inline int drawn_rays(int n, int fx, int fy, const int *tx, const int *ty, uint16_t tile, int cx, int cy, const int32_t *stop,
-                      uint16_t out[4], std::vector<int32_t> *any, std::vector<int32_t> *ray0)
+                      uint16_t out[4], std::vector<int32_t> *any, std::vector<int32_t> *ray0, bool trail = false)
 {
 	struct Ray { int32_t dx, dy, x_lo, x_hi, y_lo, y_hi, err, px, py, len; bool have_slot; int16_t slot_x, slot_y; } rays[16];
 	if(n < 1 || n > 16) return 2;
@@ -146,7 +157,7 @@ inline int drawn_rays(int n, int fx, int fy, const int *tx, const int *ty, uint1
 		if(dx > L) L = dx;
 	}
 	if(L == 0) return 0;
-	const int k = interval(tile), ox = (cx - 5) * 16, oy = (cy - 5) * 16;
+	const int k = trail ? 6 : interval(tile), ox = (cx - 5) * 16, oy = (cy - 5) * 16;
 	bool residue = false;
 	int16_t rc[4] = { 0, 0, 0, 0 };
 	for(int32_t u = 0; u < L; ++u) {
@@ -165,8 +176,10 @@ inline int drawn_rays(int n, int fx, int fy, const int *tx, const int *ty, uint1
 						if(!drew && i == 0 && ray0) ray0->push_back(u);
 						drew = true;
 						extend(rc, sy, sx);
-						if(u != 0) { if(r.have_slot) extend(rc, r.slot_y, r.slot_x); else residue = true; }
-						r.slot_x = sx; r.slot_y = sy; r.have_slot = true;
+						if(!trail) {
+							if(u != 0) { if(r.have_slot) extend(rc, r.slot_y, r.slot_x); else residue = true; }
+							r.slot_x = sx; r.slot_y = sy; r.have_slot = true;
+						}
 					}
 				}
 				if(stop[i] == u) { r.len = u; break; }
@@ -186,7 +199,7 @@ inline void drawn_path(int fx, int fy, int tx, int ty, int stop_x, int stop_y, u
                        int32_t stop_step)
 {
 	uint16_t w[4];
-	Flight &f = flight(); f.on = true; f.drawn = true; f.steps.clear();   // F1: 36E85(0, 0) and 0x12C6C run even when L = 0
+	Flight &f = flight(); f.begin(true, 0);   // F1: 36E85(0, 0) and 0x12C6C run even when L = 0
 	switch(drawn_rect(fx, fy, tx, ty, tile, cx, cy, stop_step, w, &f.steps)) {
 	case 0: break;
 	case 1: state() = KNOWN; for(int i = 0; i < 4; ++i) known_words()[i] = w[i]; break;

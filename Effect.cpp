@@ -268,7 +268,8 @@ uint16 CannonballEffect::callback(uint16 msg, CallBack *caller, void *msg_data)
         if(msg!=MESG_ANIM_DONE) return 0;                  // the explosion's display hits are not 0x38962's list
         anim=NULL;
         U6ExplosionFootprint::State cur;
-        if(!U6ObjListBridge::get()->explosion_footprint(u6_generation,u6_exp_x,u6_exp_y,u6_z,cur,&u6_exp_plan))
+        // [U6 orig] plan 109 §513 F4: 0x33199's 38962(0x189, ..): its flight's effects (nuvie's visual tile is 382)
+        if(!U6ObjListBridge::get()->explosion_footprint(u6_generation,u6_exp_x,u6_exp_y,u6_z,cur,&u6_exp_plan,"cannon explosion",0x189))
             { refuse(); return 0; }
         u6_finish(cur.last_x,cur.last_y);                  // 0x38962 left ds:EBFE/EC00 at ray 0's last passed tile
         return 0;

@@ -9032,7 +9032,7 @@ static int nscript_explosion_start(lua_State *L)
    bool good=e->run_checked(*effect);
    if(good && active) {
        U6ExplosionFootprint::State current;
-       good=b->explosion_footprint(gen,x,y,z,current,&plan);
+       good=b->explosion_footprint(gen,x,y,z,current,&plan,"explosion",tile_num);   // §513 F4: its flight's effects
    }
    if(!good) { lua_newtable(L);lua_pushboolean(L,false);effect->release();return 2; }
    if(active) {

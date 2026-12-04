@@ -294,7 +294,7 @@ public:
     bool triple_squares(int ax,int ay,uint16 tx,uint16 ty,uint16 *xs,uint16 *ys);
     uint16 atk_count, atk_index;
     bool explosion_footprint(unsigned generation,uint16 x,uint16 y,uint8 z,U6ExplosionFootprint::State &out,
-                             const U6ExplosionFootprint::State *expected=NULL);
+                             const U6ExplosionFootprint::State *expected=NULL,const char *flight=NULL,uint16 tile=0);
     bool explosion_target(unsigned generation,int slot,int &actor,uint16 *word=NULL); // current numeric slot/word
     void note_query(bool compat_ok, bool model_ok, uint16 x, uint16 y, uint16 z, int mover);
     int queries, query_diffs;   // obj words (type | frame) of live actors and bound objects from nuvie, before nuvie's cleanup

@@ -131,8 +131,10 @@ inline bool lines(Host &h,uint16_t fx,uint16_t fy,int n,const uint16_t *tx,const
 	s.hits[k]=-1;
 	shared=s;return true;
 }
-inline bool run(Host &h,uint16_t cx,uint16_t cy,State &out)
+// stop_steps (plan 109 §513 F4): each ray's blocked pixel step, -1 none (U6DirtyRect::drawn_rays' trail rect / steps)
+inline bool run(Host &h,uint16_t cx,uint16_t cy,State &out,int32_t *stop_steps=NULL)
 {
+	if(stop_steps) for(int i=0;i<16;++i) stop_steps[i]=-1;
 	struct Ray { int px,py,x,y,major,minor,xlo,xhi,ylo,yhi,error,lo,hi; } rays[16];
 	State s=out;s.last_x=cx;s.last_y=cy; // EC1E tail beyond the new sentinel survives nested calls.
 	uint8_t bits[32]={0};int steps=0;
@@ -156,7 +158,7 @@ inline bool run(Host &h,uint16_t cx,uint16_t cy,State &out)
 		bool blocked=true;
 		if((ax<2 && ay<2 && (flags&8)) || !(flags&0x20))
 			if(!cell(h,nx,ny,bits,s,NULL,blocked)) return false;
-		if(blocked) { r.major=step;break; } // 38644: break the entire inner ray loop for THIS pixel.
+		if(blocked) { r.major=step;if(stop_steps) stop_steps[i]=step;break; } // 38644: break the entire inner ray loop for THIS pixel.
 		if(i==0) { s.last_x=(uint16_t)nx;s.last_y=(uint16_t)ny; }
 	}
 	for(int i=0;i<16;++i) { s.x[i]=(uint16_t)rays[i].x;s.y[i]=(uint16_t)rays[i].y; }

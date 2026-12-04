@@ -14653,11 +14653,29 @@ struct EffectsHost : public U6Effects::Host
     /* [U6 orig] plan 109 §513 F1: 36E85(a, 5) (0x36EFD..0x36F57) - sound off (ds:2C72; nuvie: audio disabled): nothing;
      * else di = 0x7D0 - (a << 4) and 40 x { random(3, 0) == 0 ? { f = random(200, 0) + di - 100 (16-bit); signed f > 0x13
      * -> ON(f) } : OFF; DELAY(1, 8) }, then mode 0 (0x370A1) OFF. pcm: the flight's program (output only) */
-    bool flight_sound(uint16 a, U6AmbientPcm::Program *pcm)
+    /* [U6 orig] plan 109 §513 F4: 36E85(a, 0x10) (0x36F5A..0x36FB6, the flags & 4 flights): sound off: nothing; else
+     * di = 0x3E8 - (a << 3) and 40 x { R(1, 0) != 0 && (int16)di > 0x14 ? ON(R(R(di, 0x14), 0x13)) : OFF; DELAY(1, 8) },
+     * then OFF (0x370A1). R = 0x3B8F9: inclusive, order-free. */
+    bool flight_sound(uint16 a, U6AmbientPcm::Program *pcm, uint16 mode=5)
     {
+        const bool audio=b->selftest_flight_audio>=0 ? b->selftest_flight_audio!=0 : Game::get_game()->get_sound_manager()->is_audio_enabled();
+        if(mode==0x10) {
+            const uint16 di=(uint16)(0x3E8-(uint16)(a<<3));
+            if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS flight16 %u %u 0\n",a,di);
+            if(!audio) return alive();
+            for(int i=0;i<40;++i) {
+                if(random(1,0)!=0 && (sint16)di>0x14) {
+                    const int r1=random(di,0x14);
+                    const uint16 f=(uint16)random((uint16)r1,0x13);
+                    if(pcm) pcm->event(U6Ambient::ON,f,0,0,0,0);
+                } else if(pcm) pcm->event(U6Ambient::OFF,0,0,0,0,0);
+                if(pcm) pcm->event(U6Ambient::DELAY,1,8,0,0,0);
+            }
+            if(pcm) pcm->event(U6Ambient::OFF,0,0,0,0,0);
+            return alive();
+        }
         const uint16 base=(uint16)(0x7D0-(uint16)(a<<4));
         if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS flight5 %u %u 0\n",a,base);
-        const bool audio=b->selftest_flight_audio>=0 ? b->selftest_flight_audio!=0 : Game::get_game()->get_sound_manager()->is_audio_enabled();
         if(!audio) return alive();
         const uint16 di=base;
         for(int i=0;i<40;++i) {
@@ -14736,7 +14754,8 @@ bool U6ObjListBridge::flight_effects(const char *what)
     U6DirtyRect::Flight &f=U6DirtyRect::flight();
     if(!f.on) return true;
     const std::vector<int32_t> steps=f.steps,sound=f.sound;
-    const bool drawn=f.drawn;
+    const bool drawn=f.drawn,dispatch=f.dispatch;
+    const uint16 mode=f.mode;
     f.on=false; f.steps.clear(); f.sound.clear();
     if(!shadow) return true;
     if(cmd_on || !txns.empty())
@@ -14756,14 +14775,14 @@ bool U6ObjListBridge::flight_effects(const char *what)
         ok=host.screen(0);
         for(size_t i=0,j=0;ok && i<steps.size();++i) {
             // F2b: 36E85(u, 5) only when ray 0 drew on u (0x38307), the palette tick when any ray did (0x3866B)
-            if(j<sound.size() && sound[j]==steps[i]) { ++j; ok=host.flight_sound((uint16)steps[i],pcm.get()); }
+            if(j<sound.size() && sound[j]==steps[i]) { ++j; ok=host.flight_sound((uint16)steps[i],pcm.get(),mode); }
             if(ok && (steps[i]&3)==0) { palette_tick(); if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS palette\n"); }
         }
         if(ok && pcm) { pcm->event(U6Ambient::OFF,0,0,0,0,0); sm->playU6AmbientProgram(pcm.release()); }
         ok=ok && host.alive();
     }
     if(!ok) { effects_note_refused(); if(shadow) stop(std::string("flight effects (")+what+"): refused"); return false; }
-    if(!drawn) return true;                                   // 0x3881D: tile 0 -> no 0x12C6C
+    if(!dispatch) return true;                                // 0x3881D / 0x38823 / 0x38829: tile 0, flags & 2 / 8 -> no 0x12C6C
     if(getenv("U6_EFFECTS_TRACE"))
         fprintf(stderr,"U6EFFECTS 12c6c counter=%u pending=%u gate=%u quake=%u\n",effect_idle_counter(),effect_pending(),effect_enabled(),effect_quake());
     if(effect_dispatch(false,true)!=EFFECTS_DONE)
@@ -14979,7 +14998,7 @@ bool U6ObjListBridge::ModelFootprintHost::item(int r,uint16 &word,uint8 &movemen
 
 // [U6 orig] 38962/37CBD logical footprint. Visual preflight is read-only; commit repeats real queries after the wait.
 bool U6ObjListBridge::explosion_footprint(unsigned gen,uint16 x,uint16 y,uint8 z,U6ExplosionFootprint::State &out,
-                                        const U6ExplosionFootprint::State *expected)
+                                        const U6ExplosionFootprint::State *expected,const char *flight,uint16 tile)
 {
     U6DirtyRect::unknown();   // plan 109 §513 E2c-a: 38962's 16 rays (flags 6) draw into the dirty rect
     if(effects_frame_refused() || !shadow || gen!=model_generation) { effects_note_refused();return false; }
@@ -14996,11 +15015,34 @@ bool U6ObjListBridge::explosion_footprint(unsigned gen,uint16 x,uint16 y,uint8 z
     U6ObjList::Mem *state=expected?m:copy.get();
     U6ObjListBridge::ModelFootprintHost host(this,state,z);
     U6ExplosionFootprint::State result=explosion_state;
-    if(!U6ExplosionFootprint::run(host,x,y,result) || state->uninit || state->pred_fail || state->ub_events || state->hang)
+    int32_t stops[16];
+    if(!U6ExplosionFootprint::run(host,x,y,result,stops) || state->uninit || state->pred_fail || state->ub_events || state->hang)
         return fail("explosion footprint: query / binding / tile differs");
     if(expected && !result.same(*expected)) return fail("explosion footprint: world changed during visual wait");
     if(expected) explosion_state=result;
-    out=result;return true;
+    out=result;
+    if(!expected || !flight) return true;
+    /* [U6 orig] plan 109 §513 F4: the commit's 37CBD(6, tile, 3, .., 16) effects - 1297E(0), 36E85(u, 0x10) on ray 0's draw
+     * steps, the palette tick on u % 4 == 0 of any draw, OFF, no 0x12C6C (flags & 2). Its rect stays UNKNOWN: rays 3 / 5 / 7
+     * / 14 are 16 pixels of L = 32, so from u = 16 they extend never-written slots (residue) on every pixel. The effects run
+     * after the list here; the original's list (0x389BB..) has no RNG / effects. */
+    if(tile==0) return fail("explosion footprint: an undrawn (tile 0) explosion");
+    uint16 ccx=0,ccy=0;Game::get_game()->get_map_window()->u6_effect_centre(ccx,ccy);
+    int tx[16],ty[16];
+    for(int i=0;i<16;++i) { tx[i]=x+U6ExplosionFootprint::dx[i];ty[i]=y+U6ExplosionFootprint::dy[i]; }
+    uint16 w4[4];
+    U6DirtyRect::token().on=false;
+    U6DirtyRect::Flight &f=U6DirtyRect::flight();f.begin(true,6);
+    const int code=U6DirtyRect::drawn_rays(16,x,y,tx,ty,tile,ccx,ccy,stops,w4,&f.steps,&f.sound,true);
+    U6DirtyRect::unknown();
+    if(getenv("U6_OBJLIST_TRACE")) {
+        fprintf(stderr,"U6OBJLIST explosion flight: at %u,%u,%u tile 0x%x centre %u,%u code %d state %u token %d stops",x,y,z,
+                (unsigned)tile,ccx,ccy,code,(unsigned)U6DirtyRect::state(),U6DirtyRect::token().on ? 1 : 0);
+        for(int i=0;i<16;++i) fprintf(stderr,"%s%d",i ? "," : " ",(int)stops[i]);
+        fprintf(stderr,"\n");
+    }
+    if(code!=2) { f.on=false;return fail("explosion footprint: the trail rect is not residue (analysis says it always is)"); }
+    return flight_effects(flight);
 }
 
 bool U6ObjListBridge::explosion_target(unsigned gen,int slot,int &actor,uint16 *word)
@@ -15528,7 +15570,7 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
             int rx[3],ry[3];
             for(int i=0;i<n;++i) { rx[i]=fx+(sint16)(uint16)(tx[i]-fx);ry[i]=fy+(sint16)(uint16)(ty[i]-fy); }
             uint16 w4[4];
-            U6DirtyRect::Flight &f=U6DirtyRect::flight();f.on=true;f.drawn=true;f.steps.clear();f.sound.clear();
+            U6DirtyRect::Flight &f=U6DirtyRect::flight();f.begin(true,0);
             switch(U6DirtyRect::drawn_rays(n,fx,fy,rx,ry,tile,cx,cy,stops,w4,&f.steps,&f.sound)) {
             case 0: break;
             case 1: U6DirtyRect::state()=U6DirtyRect::KNOWN;for(int i=0;i<4;++i) U6DirtyRect::known_words()[i]=w4[i];break;
@@ -15537,7 +15579,7 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
             U6DirtyRect::rays_token(tile,(uint16)fx,(uint16)fy,n,ex,ey);   // F2c: projectile_anim_multi to triple_ends
         } else if(tile==0) {
             U6DirtyRect::undrawn_path(len0,stop0);
-            U6DirtyRect::Flight &f=U6DirtyRect::flight();f.on=true;f.drawn=false;f.steps.clear();f.sound.clear();   // F1b: 1297E(0) / OFF
+            U6DirtyRect::Flight &f=U6DirtyRect::flight();f.begin(false,0);   // F1b: 1297E(0) / OFF
         } else {
             uint16 cx=0,cy=0;                                        // ds:2C56 / 2C58 at the call
             Game::get_game()->get_map_window()->u6_effect_centre(cx,cy);
