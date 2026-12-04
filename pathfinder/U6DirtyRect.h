@@ -25,8 +25,8 @@ inline uint16_t *known_words() { static uint16_t w[4] = { 0, 0, 0, 0 }; return w
 
 /* the visual of a drawn los path (E2c-b1): nuvie draws the flight the original's 37CBD call itself draws as a second
  * ProjectileAnim (init.lua projectile); a one-shot token {from, stop} lets exactly that anim keep the state */
-struct Token { bool on; uint16_t tile, fx, fy, sx, sy; };
-inline Token &token() { static Token t = { false, 0, 0, 0, 0, 0 }; return t; }
+struct Token { bool on; uint16_t tile, fx, fy; uint8_t n; uint16_t sx[3], sy[3]; };   // n ends (F2c: the triple's n rays)
+inline Token &token() { static Token t = { false, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 } }; return t; }
 
 inline void unknown() { state() = UNKNOWN; token().on = false; }
 
@@ -191,15 +191,25 @@ inline void drawn_path(int fx, int fy, int tx, int ty, int stop_x, int stop_y, u
 	default: state() = UNKNOWN; break;
 	}
 	f.sound = f.steps;
-	Token &t = token(); t.on = true; t.tile = tile; t.fx = (uint16_t)fx; t.fy = (uint16_t)fy; t.sx = (uint16_t)stop_x;
-	t.sy = (uint16_t)stop_y;
+	Token &t = token(); t.on = true; t.tile = tile; t.fx = (uint16_t)fx; t.fy = (uint16_t)fy; t.n = 1;
+	t.sx[0] = (uint16_t)stop_x; t.sy[0] = (uint16_t)stop_y;
 }
 
-/* a ProjectileAnim of `tile` from (fx,fy) to one target (tx,ty) (single false: several targets) */
-inline void projectile_visual(uint16_t tile, uint16_t fx, uint16_t fy, uint16_t tx, uint16_t ty, bool single)
+/* [U6 orig] plan 109 §513 F2c: the visual of a drawn n-ray flight (the triple crossbow, U6ObjListBridge::attack_flight) */
+inline void rays_token(uint16_t tile, uint16_t fx, uint16_t fy, int n, const uint16_t *ex, const uint16_t *ey)
+{
+	Token &t = token(); t.on = n >= 1 && n <= 3; t.tile = tile; t.fx = fx; t.fy = fy; t.n = (uint8_t)n;
+	for(int i = 0; i < n && i < 3; ++i) { t.sx[i] = ex[i]; t.sy[i] = ey[i]; }
+}
+
+/* a ProjectileAnim of `tile` from (fx,fy) to `count` targets: the modelled flight's own visual (the same tile, start and
+ * ends in order) keeps the state, anything else is a drawing 37CBD-like nuvie does not model -> UNKNOWN */
+inline void projectile_visual(uint16_t tile, uint16_t fx, uint16_t fy, int count, const uint16_t *tx, const uint16_t *ty)
 {
 	Token &t = token();
-	if(t.on && single && t.tile == tile && t.fx == fx && t.fy == fy && t.sx == tx && t.sy == ty) { t.on = false; return; }
+	bool same = t.on && count == t.n && t.tile == tile && t.fx == fx && t.fy == fy;
+	for(int i = 0; same && i < count; ++i) same = t.sx[i] == tx[i] && t.sy[i] == ty[i];
+	if(same) { t.on = false; return; }
 	unknown();
 }
 

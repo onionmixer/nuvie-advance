@@ -15520,7 +15520,8 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
             case 0: break;
             case 1: U6DirtyRect::state()=U6DirtyRect::KNOWN;for(int i=0;i<4;++i) U6DirtyRect::known_words()[i]=w4[i];break;
             default: U6DirtyRect::state()=U6DirtyRect::UNKNOWN;break;
-            }                                                       // the token stays off: the multi visual is F2c
+            }
+            U6DirtyRect::rays_token(tile,(uint16)fx,(uint16)fy,n,ex,ey);   // F2c: projectile_anim_multi to triple_ends
         } else if(tile==0) {
             U6DirtyRect::undrawn_path(len0,stop0);
             U6DirtyRect::Flight &f=U6DirtyRect::flight();f.on=true;f.drawn=false;f.steps.clear();f.sound.clear();   // F1b: 1297E(0) / OFF

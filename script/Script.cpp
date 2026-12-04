@@ -4894,8 +4894,15 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,code); for(int i=0;i<4;++i) lua_pushinteger(L,w[i]); return 5;
     }
     else if(!strcmp(op,"dirty-visual")) // plan 109 §513 E2c-b1 (test only): U6DirtyRect::projectile_visual(tile, fx, fy, tx, ty,
-        { U6DirtyRect::projectile_visual((uint16_t)luaL_checkinteger(L,2),(uint16_t)luaL_checkinteger(L,3),   // single)
-            (uint16_t)luaL_checkinteger(L,4),(uint16_t)luaL_checkinteger(L,5),(uint16_t)luaL_checkinteger(L,6),lua_toboolean(L,7)!=0);
+        { uint16_t vx[2],vy[2]; vx[0]=vx[1]=(uint16_t)luaL_checkinteger(L,5); vy[0]=vy[1]=(uint16_t)luaL_checkinteger(L,6);   // single)
+          U6DirtyRect::projectile_visual((uint16_t)luaL_checkinteger(L,2),(uint16_t)luaL_checkinteger(L,3),(uint16_t)luaL_checkinteger(L,4),
+            lua_toboolean(L,7)!=0 ? 1 : 2,vx,vy);                   // single false: several targets (the target twice)
+          lua_pushinteger(L,U6DirtyRect::state()); return 1; }
+    else if(!strcmp(op,"dirty-visual-multi")) // plan 109 §513 F2c (test only): projectile_visual(tile, fx, fy, x1, y1, ...) -> the state
+        { const int cnt=(lua_gettop(L)-4)/2; uint16_t vx[3]={0,0,0},vy[3]={0,0,0};
+          for(int i=0;i<cnt && i<3;++i) { vx[i]=(uint16_t)luaL_checkinteger(L,5+2*i); vy[i]=(uint16_t)luaL_checkinteger(L,6+2*i); }
+          U6DirtyRect::projectile_visual((uint16_t)luaL_checkinteger(L,2),(uint16_t)luaL_checkinteger(L,3),(uint16_t)luaL_checkinteger(L,4),
+            cnt<=3 ? cnt : -1,vx,vy);
           lua_pushinteger(L,U6DirtyRect::state()); return 1; }
     else if(!strcmp(op,"flight-audio")) // plan 109 §513 F1 (test only): the flight sound's audio flag (-1 native, 0 / 1 forced),
     {                                   // returns the palette count ds:01D2 before the set

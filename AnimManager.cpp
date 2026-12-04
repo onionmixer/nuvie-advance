@@ -1076,8 +1076,13 @@ ProjectileAnim::ProjectileAnim(uint16 tileNum, MapCoord *start, vector<MapCoord>
 {
     // [U6 orig] plan 109 §513 E2c: its 0x37CBD counterpart draws into the dirty rect - unless it is the visual of the drawn
     // los path just modelled (E2c-b1 token: the same tile, start and single stop square)
-    U6DirtyRect::projectile_visual(tileNum, start->x, start->y, target.empty() ? 0 : target[0].x,
-                                   target.empty() ? 0 : target[0].y, target.size() == 1);
+    // (F2c: several targets = the triple crossbow's n rays, kept when they are the modelled flight's ends in order)
+    {
+        uint16 vx[3] = { 0, 0, 0 }, vy[3] = { 0, 0, 0 };
+        const int vn = target.size() <= 3 ? (int)target.size() : -1;
+        for(int i = 0; i < vn; ++i) { vx[i] = target[i].x; vy[i] = target[i].y; }
+        U6DirtyRect::projectile_visual(tileNum, start->x, start->y, vn, vx, vy);
+    }
     tile_num = tileNum; //382; // U6 FIREBALL_EFFECT
     src_tile_y_offset = src_y_offset;
     src = *start;
