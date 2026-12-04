@@ -33,8 +33,8 @@ inline void unknown() { state() = UNKNOWN; token().on = false; }
 /* [U6 orig] plan 109 §513 F1: the drawn flight whose in-flight effects are still to run (U6ObjListBridge::flight_effects):
  * steps = the pixel steps u on which ray 0 drew (37CBD 0x3827C..0x38342: its 36E85(u, 5) sound and, u % 4 == 0, the
  * 0x114D0 palette tick at 0x3866B); drawn false: a tile-0 los (F1b: only 0x1297E(0) and 36E85(0, 0) run) */
-struct Flight { bool on, drawn; std::vector<int32_t> steps; };
-inline Flight &flight() { static Flight f = { false, false, std::vector<int32_t>() }; return f; }
+struct Flight { bool on, drawn; std::vector<int32_t> steps, sound; };   // sound: the steps ray 0 drew on (F2b; one ray: = steps)
+inline Flight &flight() { static Flight f = { false, false, std::vector<int32_t>(), std::vector<int32_t>() }; return f; }
 
 /* ECBC / ECBE / ECC0 / ECC2 for BSS0 / RESET / KNOWN (false for UNKNOWN) */
 inline bool words(uint16_t out[4])
@@ -119,6 +119,66 @@ inline int drawn_rect(int fx, int fy, int tx, int ty, uint16_t tile, int cx, int
 	return 1;
 }
 
+/* [U6 orig] plan 109 §513 F2b: 37CBD's joint step loop for n rays (flags 0, tile != 0; capstone 0x38197-0x3880F): L = the
+ * longest ray; every u < L resets the rect, then the rays in order: an active one (u < len[r]) steps, on u % interval == 0
+ * inside 8..0xA7 extends its new position and (u != 0) its slot (never written: residue), the slot becoming the new
+ * position; at its stop step len[r] = u and the ray loop BREAKS (0x38642 -> 0x3866B: later rays skip this u). An inactive
+ * ray (u >= len[r]) extends its slot when u != 0. any: the steps some ray drew on (palette tick 0x3867B); ray0: the steps
+ * ray 0 drew on (36E85(u, 5), 0x38300-0x3833D). tx / ty: the rays' ends as lines() steps them; stop[r]: -1 or its step. */
+inline int drawn_rays(int n, int fx, int fy, const int *tx, const int *ty, uint16_t tile, int cx, int cy, const int32_t *stop,
+                      uint16_t out[4], std::vector<int32_t> *any, std::vector<int32_t> *ray0)
+{
+	struct Ray { int32_t dx, dy, x_lo, x_hi, y_lo, y_hi, err, px, py, len; bool have_slot; int16_t slot_x, slot_y; } rays[16];
+	if(n < 1 || n > 16) return 2;
+	int32_t L = 0;
+	for(int i = 0; i < n; ++i) {
+		Ray &r = rays[i];
+		int32_t dx = (tx[i] - fx) * 16, dy = (ty[i] - fy) * 16;
+		const int32_t sgx = dx < 0 ? -1 : 1, sgy = dy < 0 ? -1 : 1;
+		if(dx < 0) dx = -dx;
+		if(dy < 0) dy = -dy;
+		r.x_lo = sgx; r.x_hi = sgx; r.y_lo = 0; r.y_hi = sgy;
+		if(dx < dy) { int32_t t = dx; dx = dy; dy = t; r.y_lo = r.y_hi; r.x_hi = r.x_lo; r.x_lo = 0; }
+		r.dx = dx; r.dy = dy; r.err = 2 * dy - dx; r.px = fx * 16 + 8; r.py = fy * 16 + 8; r.len = dx;
+		r.have_slot = false; r.slot_x = r.slot_y = 0;
+		if(dx > L) L = dx;
+	}
+	if(L == 0) return 0;
+	const int k = interval(tile), ox = (cx - 5) * 16, oy = (cy - 5) * 16;
+	bool residue = false;
+	int16_t rc[4] = { 0, 0, 0, 0 };
+	for(int32_t u = 0; u < L; ++u) {
+		rc[0] = rc[2] = 0xA8; rc[1] = rc[3] = 7; residue = false;
+		bool drew = false;
+		for(int i = 0; i < n; ++i) {
+			Ray &r = rays[i];
+			if(u < r.len) {
+				const bool hi = r.err >= 0;
+				r.err += hi ? 2 * (r.dy - r.dx) : 2 * r.dy;
+				r.px += hi ? r.x_hi : r.x_lo;
+				r.py += hi ? r.y_hi : r.y_lo;
+				if(k != 0 && u % k == 0) {
+					const int16_t sx = (int16_t)(r.px - ox), sy = (int16_t)(r.py - oy);
+					if(sx > 7 && sx < 0xA8 && sy > 7 && sy < 0xA8) {
+						if(!drew && i == 0 && ray0) ray0->push_back(u);
+						drew = true;
+						extend(rc, sy, sx);
+						if(u != 0) { if(r.have_slot) extend(rc, r.slot_y, r.slot_x); else residue = true; }
+						r.slot_x = sx; r.slot_y = sy; r.have_slot = true;
+					}
+				}
+				if(stop[i] == u) { r.len = u; break; }
+			} else if(u != 0) {
+				if(r.have_slot) extend(rc, r.slot_y, r.slot_x); else residue = true;
+			}
+		}
+		if(drew && any) any->push_back(u);
+	}
+	if(residue) return 2;
+	for(int i = 0; i < 4; ++i) out[i] = (uint16_t)rc[i];
+	return 1;
+}
+
 /* a drawn (tile != 0) los path: KNOWN / UNKNOWN / unchanged, and the token for its visual */
 inline void drawn_path(int fx, int fy, int tx, int ty, int stop_x, int stop_y, uint16_t tile, int cx, int cy,
                        int32_t stop_step)
@@ -130,6 +190,7 @@ inline void drawn_path(int fx, int fy, int tx, int ty, int stop_x, int stop_y, u
 	case 1: state() = KNOWN; for(int i = 0; i < 4; ++i) known_words()[i] = w[i]; break;
 	default: state() = UNKNOWN; break;
 	}
+	f.sound = f.steps;
 	Token &t = token(); t.on = true; t.tile = tile; t.fx = (uint16_t)fx; t.fy = (uint16_t)fy; t.sx = (uint16_t)stop_x;
 	t.sy = (uint16_t)stop_y;
 }

@@ -14722,9 +14722,9 @@ bool U6ObjListBridge::flight_effects(const char *what)
 {
     U6DirtyRect::Flight &f=U6DirtyRect::flight();
     if(!f.on) return true;
-    const std::vector<int32_t> steps=f.steps;
+    const std::vector<int32_t> steps=f.steps,sound=f.sound;
     const bool drawn=f.drawn;
-    f.on=false; f.steps.clear();
+    f.on=false; f.steps.clear(); f.sound.clear();
     if(!shadow) return true;
     if(cmd_on || !txns.empty())
         { hook_unsupported((std::string("flight effects (")+what+"): inside an open command/transaction").c_str()); effects_note_refused(); return false; }
@@ -14741,8 +14741,9 @@ bool U6ObjListBridge::flight_effects(const char *what)
         std::unique_ptr<U6AmbientPcm::Program> pcm;
         if(sm->is_audio_enabled()) pcm.reset(new(std::nothrow) U6AmbientPcm::Program(sm->is_sfx_enabled()));
         ok=host.screen(0);
-        for(size_t i=0;ok && i<steps.size();++i) {
-            ok=host.flight_sound((uint16)steps[i],pcm.get());
+        for(size_t i=0,j=0;ok && i<steps.size();++i) {
+            // F2b: 36E85(u, 5) only when ray 0 drew on u (0x38307), the palette tick when any ray did (0x3866B)
+            if(j<sound.size() && sound[j]==steps[i]) { ++j; ok=host.flight_sound((uint16)steps[i],pcm.get()); }
             if(ok && (steps[i]&3)==0) { palette_tick(); if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS palette\n"); }
         }
         if(ok && pcm) { pcm->event(U6Ambient::OFF,0,0,0,0,0); sm->playU6AmbientProgram(pcm.release()); }
@@ -15445,6 +15446,8 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
     if(range<0 || range>8 || n<1 || n>3) { stop("attack flight: the range / path count is outside the model");return -1; }
     if(weapon_rec!=-2 && (weapon_rec<0 || weapon_rec>=U6ObjList::N || m->objw[weapon_rec]==0))
         { stop("attack flight: the weapon has no model record");return -1; }
+    if(n>1 && weapon_rec>=0 && (m->objw[weapon_rec]&0x3FF)!=0x32)   // 0x2BC4C: n paths only for the triple crossbow
+        { stop("attack flight: several paths for a weapon other than the triple crossbow");return -1; }
     uint16 tx[3]={x,x,x},ty[3]={y,y,y};
     if(n>1 && !triple_squares(fx,fy,x,y,tx,ty))
         { stop("attack flight: the triple crossbow's target is more than 8 squares away");return -1; }
@@ -15462,7 +15465,7 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
                                       4,4,4,5,6,7,7,8, 5,5,5,6,7,7,8,8, 6,6,6,7,7,8,8,8, 7,7,7,7,8,8,8,8};   // ds:196C (0x325DC)
     std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(*m));
     U6ExplosionFootprint::State shared=explosion_state;
-    int32_t stop0=-1,len0=0;
+    int32_t stop0=-1,len0=0,stops[3]={-1,-1,-1};
     {
         ModelFootprintHost lh(this,trial.get(),(uint8)z);
         bool good;
@@ -15474,7 +15477,7 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
         } else {
             U6ExplosionFootprint::Lines paths;
             good=U6ExplosionFootprint::lines(lh,(uint16)fx,(uint16)fy,n,tx,ty,range,range_tbl,paths,shared);
-            for(int i=0;i<n;++i) { ex[i]=paths.end_x[i];ey[i]=paths.end_y[i]; }
+            for(int i=0;i<n;++i) { ex[i]=paths.end_x[i];ey[i]=paths.end_y[i];stops[i]=paths.stop_step[i]; }
             reached=paths.reached[0];
         }
         if(!good || model_broken() || trial->uninit!=m->uninit || trial->pred_fail || trial->ub_events || trial->hang)
@@ -15495,7 +15498,7 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
     }
     ok=true;
     uint16 tile=0;
-    if(n==1 && weapon_rec!=-2) {
+    if(weapon_rec!=-2) {
         // [U6 orig] 0x2BB89's tile (0x2BBAB-0x2BC47; plan_e2c_b3 Q1): t = objw[weapon] & 0x3FF, frame = objw >> 10
         const uint16 w=m->objw[weapon_rec];const int t=w&0x3FF;
         if(t==0x29 || t==0x36) tile=basetile[0x37];
@@ -15506,18 +15509,32 @@ int U6ObjListBridge::attack_flight(Actor *attacker,uint16 x,uint16 y,int range,i
         else if(t==0x21 || (range>1 && weapon_rec==a)) tile=0x18E;
         else if(weapon_rec==a) tile=0;
         else tile=(uint16)(basetile[t]+(w>>10));
-        if(tile==0) {
+        if(n>1) {                                                   // F2b: the triple crossbow (tile = basetile[0x38])
+            uint16 cx=0,cy=0;
+            Game::get_game()->get_map_window()->u6_effect_centre(cx,cy);
+            int rx[3],ry[3];
+            for(int i=0;i<n;++i) { rx[i]=fx+(sint16)(uint16)(tx[i]-fx);ry[i]=fy+(sint16)(uint16)(ty[i]-fy); }
+            uint16 w4[4];
+            U6DirtyRect::Flight &f=U6DirtyRect::flight();f.on=true;f.drawn=true;f.steps.clear();f.sound.clear();
+            switch(U6DirtyRect::drawn_rays(n,fx,fy,rx,ry,tile,cx,cy,stops,w4,&f.steps,&f.sound)) {
+            case 0: break;
+            case 1: U6DirtyRect::state()=U6DirtyRect::KNOWN;for(int i=0;i<4;++i) U6DirtyRect::known_words()[i]=w4[i];break;
+            default: U6DirtyRect::state()=U6DirtyRect::UNKNOWN;break;
+            }                                                       // the token stays off: the multi visual is F2c
+        } else if(tile==0) {
             U6DirtyRect::undrawn_path(len0,stop0);
-            U6DirtyRect::Flight &f=U6DirtyRect::flight();f.on=true;f.drawn=false;f.steps.clear();   // F1b: 1297E(0) / OFF
+            U6DirtyRect::Flight &f=U6DirtyRect::flight();f.on=true;f.drawn=false;f.steps.clear();f.sound.clear();   // F1b: 1297E(0) / OFF
         } else {
             uint16 cx=0,cy=0;                                        // ds:2C56 / 2C58 at the call
             Game::get_game()->get_map_window()->u6_effect_centre(cx,cy);
             U6DirtyRect::drawn_path(fx,fy,fx+(sint16)(uint16)(x-fx),fy+(sint16)(uint16)(y-fy),ex[0],ey[0],tile,cx,cy,stop0);
         }
         rect_guard.done=true;
-    }                                                               // n > 1 (F2b) / no weapon given: UNKNOWN, no flight
+    }                                                               // no weapon given: UNKNOWN, no flight
     if(getenv("U6_OBJLIST_TRACE")) {
-        fprintf(stderr,"U6OBJLIST attack flight tile: weapon %d tile 0x%x len %d stop %d\n",weapon_rec,(unsigned)tile,(int)len0,(int)stop0);
+        fprintf(stderr,"U6OBJLIST attack flight tile: weapon %d tile 0x%x len %d stop %d",weapon_rec,(unsigned)tile,(int)len0,(int)stop0);
+        for(int i=0;n>1 && i<n;++i) fprintf(stderr," | ray %d stop %d",i,(int)stops[i]);
+        fprintf(stderr,"\n");
         fprintf(stderr,"U6OBJLIST attack flight: attacker %d %d,%d -> %d,%d range %d paths %d: end %d,%d reached %d record %d",
                 a,fx,fy,(int)x,(int)y,range,n,(int)ex[0],(int)ey[0],reached ? 1 : 0,rec);
         for(int i=1;i<n;++i) fprintf(stderr," | path %d %d,%d -> %d,%d",i,(int)tx[i],(int)ty[i],(int)ex[i],(int)ey[i]);

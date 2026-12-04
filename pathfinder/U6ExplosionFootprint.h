@@ -86,7 +86,8 @@ inline bool line(Host &h,uint16_t fx,uint16_t fy,uint16_t tx,uint16_t ty,int ran
 // pixel AND ends this pixel's inner loop (37CBD:236), so the later paths do not move on this pixel and can end a pixel
 // short. end = the last tile entered, reached = it is the request (a blocked request still counts), last = path 0's last
 // tile passed (EBFE/EC00, the start at first); EC1E as line(). No centre scan (that is 38962's), no EC9E re-target.
-struct Lines { bool reached[16]; uint16_t end_x[16],end_y[16]; };
+// stop_step / length: as Line, per path (plan 109 §513 F2b: the triple crossbow's dirty rect, U6DirtyRect::drawn_rays)
+struct Lines { bool reached[16]; uint16_t end_x[16],end_y[16]; int32_t stop_step[16],length[16]; };
 inline bool lines(Host &h,uint16_t fx,uint16_t fy,int n,const uint16_t *tx,const uint16_t *ty,int range,const uint8_t *range_tbl,
                   Lines &out,State &shared)
 {
@@ -102,6 +103,7 @@ inline bool lines(Host &h,uint16_t fx,uint16_t fy,int n,const uint16_t *tx,const
 		if(r.major<r.minor) { int t=r.major;r.major=r.minor;r.minor=t;r.ylo=r.yhi;r.xhi=r.xlo;r.xlo=0; }
 		r.error=2*r.minor-r.major;r.lo=2*r.minor;r.hi=2*(r.minor-r.major);
 		if(r.major>steps) steps=r.major;
+		out.length[i]=r.major;out.stop_step[i]=-1;
 	}
 	for(int step=0;step<steps;++step) for(int i=0;i<n;++i) {
 		Ray &r=rays[i];if(step>=r.major) continue;
@@ -118,7 +120,7 @@ inline bool lines(Host &h,uint16_t fx,uint16_t fy,int n,const uint16_t *tx,const
 				if(!cell(h,(uint16_t)nx,(uint16_t)ny,bits,s,NULL,blocked)) return false;
 			stop=blocked;
 		}
-		if(stop) { r.major=step;break; } // lines
+		if(stop) { r.major=step;out.stop_step[i]=step;break; } // lines
 		if(i==0) { s.last_x=(uint16_t)nx;s.last_y=(uint16_t)ny; } // lines
 	}
 	for(int i=0;i<n;++i) {
