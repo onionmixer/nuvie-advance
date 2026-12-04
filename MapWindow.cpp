@@ -130,6 +130,7 @@ MapWindow::MapWindow(Configuration *cfg, Map *m): GUI_Widget(NULL, 0, 0, 0, 0)
  screen = NULL;
  //surface = NULL;
  anim_manager = NULL;
+ u6_fade_on = false; u6_fade_x = u6_fade_y = u6_fade_tile = 0; u6_fade_colour = 0;   // §513 F-fade-a
 
  cur_x = 0; mousecenter_x = 0;
  cur_y = 0; mousecenter_y = 0;
@@ -1254,6 +1255,16 @@ void MapWindow::drawObjs()
 
  drawActors();
 
+ if(u6_fade_on && in_window(u6_fade_x, u6_fade_y, cur_level))   // [U6 orig] §513 F-fade-a: 0x37940's word (output only)
+ {
+   Tile rtile(*tile_manager->get_tile(u6_fade_tile));
+   for(int i = 0; i < 256; i++)
+     if(rtile.data[i] == 0x00) rtile.data[i] = u6_fade_colour;   // as drawActor's 0x1000 / 0x1800 looks
+   uint16 wx = WRAP_VIEWP(cur_x, u6_fade_x, map_width);
+   drawNewTile(&rtile, wx, u6_fade_y - cur_y, false);
+   drawNewTile(&rtile, wx, u6_fade_y - cur_y, true);
+ }
+
  drawAnims(false);
 
  drawObjSuperBlock(false,true); //draw top objects
@@ -1622,6 +1633,11 @@ void MapWindow::u6_hit_rain_screen(bool next_screen)
 
 // [U6 orig] 1297E: each explicit screen samples rain; 12C28-43 consumes the pending buffer exchange at screen(1).
 // Nuvie's display supplies its native renderer; DOS driver pixel/timing fidelity is a separate boundary.
+void MapWindow::u6_fade_overlay(bool on, uint16 x, uint16 y, uint16 tile, uint8 colour)
+{
+	u6_fade_on = on; u6_fade_x = x; u6_fade_y = y; u6_fade_tile = tile; u6_fade_colour = colour;
+}
+
 bool MapWindow::u6_effect_screen(int n)
 {
 	u6_hit_rain_screen(true);

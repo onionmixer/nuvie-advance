@@ -156,6 +156,7 @@ class MapWindow: public GUI_Widget
   U6HitRainFrame() : sampled(false) {}
  };
  std::vector<U6HitRainFrame> u6_hit_rain_frames;
+ bool u6_fade_on; uint16 u6_fade_x, u6_fade_y, u6_fade_tile; uint8 u6_fade_colour;   // §513 F-fade-a
  U6HitRainFrame u6_normal_rain;
  bool u6_normal_rain_owned=false;
  void random_rain_point(uint16 &x, uint16 &y);
@@ -171,6 +172,7 @@ class MapWindow: public GUI_Widget
 
  sint16 get_cur_x() { return cur_x; }
  sint16 get_cur_y() { return cur_y; }
+ void u6_fade_overlay(bool on, uint16 x, uint16 y, uint16 tile, uint8 colour); // §513 F-fade-a: 0x37940's one frame
  void u6_effect_centre(uint16 &x, uint16 &y); // original selected centre, or the WizardEye viewport's centre
  // [U6 orig] plan 109i-32: the telescope (0x35127) moves ds:2C56/2C58 away from the selected actor for its view steps
  // [U6 orig] plan 109i-41a: the original centre ds:2C56/2C58 - on: an explicit value (the telescope's square after

@@ -400,6 +400,7 @@ static int nscript_u6_magic_select_loc(lua_State *L);
 static int nscript_u6_attack_flight(lua_State *L);
 static int nscript_u6_web_flight(lua_State *L);
 static int nscript_u6_wind_flight(lua_State *L);
+static int nscript_u6_fade(lua_State *L);
 static int nscript_u6_explosion_source(lua_State *L);
 static int nscript_u6_keg(lua_State *L);
 static int nscript_u6_explosion_finish(lua_State *L);
@@ -1079,6 +1080,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_wind_flight);
    lua_setglobal(L, "u6_wind_flight");
+
+   lua_pushcfunction(L, nscript_u6_fade);
+   lua_setglobal(L, "u6_fade");
    lua_pushcfunction(L, nscript_u6_explosion_source);
    lua_setglobal(L, "u6_explosion_source");
    lua_pushcfunction(L, nscript_u6_keg);
@@ -9964,6 +9968,19 @@ static int nscript_u6_wind_flight(lua_State *L)
         lua_rawseti(L,-2,i+1);
     }
     return 3;
+}
+
+/* plan 109 §513 F-fade-a: u6_fade(mode, actor) -> 0x37940(mode, actor_num). nil: refused; false: no shadow model (the
+ * caller keeps nuvie's own fade); true: done */
+static int nscript_u6_fade(lua_State *L)
+{
+    uint16 mode=(uint16)luaL_checkinteger(L,1);
+    Actor *a=nscript_get_actor_from_args(L,2);
+    if(a==NULL || Game::get_game()->get_game_type()!=NUVIE_GAME_U6) { lua_pushboolean(L,false); return 1; }
+    const int r=U6ObjListBridge::get()->fade(mode,a->get_actor_num());
+    if(r<0) return 0;
+    lua_pushboolean(L,r>0);
+    return 1;
 }
 
 static int nscript_u6_attack_flight(lua_State *L)

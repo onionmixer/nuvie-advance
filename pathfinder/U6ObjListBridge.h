@@ -287,6 +287,8 @@ public:
     // §145: raw = the end square's 0x2B8E1 record before 0x2D04C (ds:EC9E) when not reached, else -1
     int web_flight(Actor *caster,uint16 x,uint16 y,bool &reached);
     int wind_flight(Actor *caster,uint16 x,uint16 y,uint16 tile,uint16 *ex,uint16 *ey);   // plan 109 §513 F7: 0x38A7B
+    int fade(uint16 mode,int rec);                         // plan 109 §513 F-fade-a: 0x37940
+    std::string fade_square(uint16 row,uint16 col);
     // plan 109 §513 F8a: Hail Storm 0x38C40 (U6HailStorm.h driven by HailstormAnim)
     int hail_random(int a,int b);
     int hail_first(int tx,int ty);      // the first record at the landing square, -1 none, -2 stop

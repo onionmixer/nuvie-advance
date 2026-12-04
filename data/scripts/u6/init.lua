@@ -299,7 +299,9 @@ function fade_obj_blue(obj)
   fade_obj(obj, FADE_COLOR_BLUE, 20)
 end
 
+-- [U6 orig] 0x37940(1, actor) on the model (plan 109 §513 F-fade-a); nuvie's own fade only without it
 function fade_actor_blue(actor)
+	if u6_fade(1, actor) ~= false then return end
 	Actor.black_fade_effect(actor, FADE_COLOR_BLUE, 20)
 end
 

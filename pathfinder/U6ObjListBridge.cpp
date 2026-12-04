@@ -14905,6 +14905,69 @@ bool U6ObjListBridge::spell_effects(int mode, const char *what)
     return ok;
 }
 
+/* [U6 orig] plan 109 §513 F-fade-a: the fade 0x37940(mode, rec) (capstone 0x37940-0x37A0C) - A0AB[rec] & 0x18 -> nothing;
+ * col = (X - 2C56 + 5) & 0x3FF, row = (Y - 2C58 + 5) & 0x3FF, either >= 0xB -> nothing; else 0x1C93C(2, row, col,
+ * basetile[objw & 0x3FF] + (objw >> 10) + (mode ? 0x1800 : 0x1000)), 2A48 = 1, 0x1297E(1), 0x1CB82, 2A48 = 1, 0x1297E(1).
+ * No RNG of its own. The first screen shows the word as a one-square overlay (output only). -1: refused (stopped),
+ * 0: no shadow model, 1: done. */
+// the square's layer on the view image (trace): " cell W list A B .." (E567 head chain through E5E0, words D5DC)
+std::string U6ObjListBridge::fade_square(uint16 row, uint16 col)
+{
+    const uint8 *v=&view_ds[0];
+    char b[32]; std::string s;
+    snprintf(b,sizeof b," cell %u list",U6Layer::rw(v,(uint16)(0xD7F5+row*0x16+col*2))); s+=b;
+    uint16 n=v[(uint16)(0xE567+row*0xB+col)];
+    for(int guard=0; n!=0 && guard<0x100; guard++)
+        { snprintf(b,sizeof b," %u",U6Layer::rw(v,(uint16)(0xD5DC+(n<<1)))); s+=b; n=v[(uint16)(0xE5E0+n)]; }
+    return s;
+}
+
+int U6ObjListBridge::fade(uint16 mode, int rec)
+{
+    if(!shadow) return 0;
+    if(rec < 0 || rec >= 0x400) { stop("fade 0x37940: record out of range"); return -1; }
+    if(cmd_on || !txns.empty())
+        { hook_unsupported("fade 0x37940: inside an open command/transaction"); effects_note_refused(); return -1; }
+    const unsigned gen=model_generation;
+    sync_payload();
+    if(!shadow || gen!=model_generation) return -1;
+    const bool trace=getenv("U6_OBJLIST_TRACE")!=NULL;
+    const uint8 flags=m->flags[rec];
+    if(flags & 0x18)
+        { if(trace) fprintf(stderr,"U6OBJLIST fade mode %u rec %d flags %u: held / contained\n",mode,rec,flags); return 1; }
+    MapWindow *map=Game::get_game()->get_map_window();
+    uint16 cx,cy; map->u6_effect_centre(cx,cy);
+    const uint16 col=(uint16)((m->X(rec)-cx+5)&0x3FF),row=(uint16)((m->Y(rec)-cy+5)&0x3FF);
+    if(col>=0xB || row>=0xB)
+        { if(trace) fprintf(stderr,"U6OBJLIST fade mode %u rec %d flags %u col %u row %u: off view\n",mode,rec,flags,col,row); return 1; }
+    const uint16 objw=(uint16)m->objw[rec];
+    int word=-1;
+    if(view_ds.size() >= 0x10000) {                    // the DS image (16-bit offsets, as full_redraw requires)
+        U6Layer::Mem lm={&view_ds[0],view_seg,this};
+        word=(uint16)(U6Layer::far_w(lm,0x6824,(uint16)((objw&0x3FF)<<1))+(objw>>10)+(mode ? 0x1800 : 0x1000));
+        const unsigned free_head=view_ds[0xE5E0];
+        std::string before=trace ? fade_square(row,col) : std::string();
+        U6Layer::insert(lm,2,row,col,(uint16)word);     // row, col <= 10: no cache alias (U6View::may_alias)
+        if(trace) fprintf(stderr,"U6OBJLIST fade layer free %u before%s after%s\n",free_head,before.c_str(),fade_square(row,col).c_str());
+    }
+    if(trace) fprintf(stderr,"U6OBJLIST fade mode %u rec %d flags %u col %u row %u objw %u word %d\n",mode,rec,flags,col,row,objw,word);
+    struct Phase {
+        U6ObjListBridge *b; unsigned &depth;
+        Phase(U6ObjListBridge *bridge,unsigned &d) : b(bridge),depth(d) { b->effect_begin(); ++depth; }
+        ~Phase() { --depth; b->effect_end(); }
+    } phase(this,effects_phase_depth);
+    effect_exchange(1);
+    Game *game=Game::get_game();
+    const uint16 tile=(uint16)(game->get_obj_manager()->get_obj_tile_num(objw&0x3FF)+(objw>>10));
+    map->u6_fade_overlay(true,(uint16)(cx-5+col),(uint16)(cy-5+row),tile,mode ? 0x09 : 0x0C);
+    bool ok=map->u6_effect_screen(1);
+    map->u6_fade_overlay(false,0,0,0,0);
+    ok=ok && shadow && gen==model_generation && effect_render(false) && shadow && gen==model_generation;
+    if(ok) { effect_exchange(1); ok=map->u6_effect_screen(1) && shadow && gen==model_generation; }
+    if(!ok) { effects_note_refused(); if(trace) fprintf(stderr,"U6OBJLIST fade rec %d refused\n",rec); return -1; }
+    return 1;
+}
+
 /* [U6 orig] plan 109i-43-1: the rest's 0x1CB82 then 0x12C6C (U6Effects::dispatch: pending redraw, idle, ambient sound) */
 bool U6ObjListBridge::rest_frame()
 {
