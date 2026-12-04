@@ -4298,8 +4298,11 @@ end
 -- [U6 orig] Previously map_can_reach_point (nuvie lineTest): tested the start tile, no window exception,
 -- [U6 orig] forced-passable objects negated map boundaries, no range table. See docs/plan/11.
 -- [U6 orig] tile 0 (plan 109 §513 E2c-a): the 7th argument 0 = an undrawn path for the dirty-rect state (U6DirtyRect.h)
+-- [U6 orig] plan 109 §513 F1b: 37CBD's 0x1297E(0) / 36E85(0, 0) run for this undrawn path too (a refusal stops the model)
 function sub_1D59F(actor, target_x, target_y, weapon_range)
-   return map_los_range_check(actor.x, actor.y, target_x, target_y, actor.z, weapon_range, 0)
+   local reached, x, y = map_los_range_check(actor.x, actor.y, target_x, target_y, actor.z, weapon_range, 0)
+   u6_flight_effects("combat los")
+   return reached, x, y
 end
 
 

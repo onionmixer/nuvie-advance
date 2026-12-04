@@ -446,7 +446,11 @@ bool Map::u6_los_range_check(uint16 from_x, uint16 from_y, uint16 to_x, uint16 t
      { stop_step = i; break; }
   }
  if(tile == 0)
+  {
    U6DirtyRect::undrawn_path(dx, stop_step); /* tile 0: unchanged / (A8,7,A8,7) / stack residue (37CBD 138-243) */
+   U6DirtyRect::Flight &f = U6DirtyRect::flight(); /* §513 F1b: its 0x1297E(0) / 36E85(0, 0) still run */
+   f.on = true; f.drawn = false; f.steps.clear();
+  }
  else if(tile != U6_LOS_TILE_UNKNOWN)
   {
    uint16 cx = 0, cy = 0;                 /* ds:2C56 / 2C58 at the call (the bridge's model centre) */

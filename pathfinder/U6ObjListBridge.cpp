@@ -14715,18 +14715,20 @@ bool U6ObjListBridge::search_effects()
 /* [U6 orig] plan 109 §513 F1: a drawn 37CBD flight's own effects (tile != 0, flags & 0xA == 0), after nuvie's path query
  * (the flight's pixels are nuvie's ProjectileAnim, output only): 0x37CD2 1297E(0) (screen 0, its rain RNG); per drawn step
  * u of ray 0 36E85(u, 5) (0x3833D) and, u % 4 == 0, 0x114D0 (0x3867B, the palette count); 0x38818 36E85(0, 0) (OFF); 0x3882F
- * 0x12C6C (effect_dispatch, its actor / level check). Consumes U6DirtyRect::flight (none: true). No shadow: nothing. A refusal
+ * 0x12C6C (effect_dispatch, its actor / level check). An undrawn (tile 0) los: 1297E(0) and the OFF only (no step draws; 0x3881D
+ * skips 12C6C - F1b). Consumes U6DirtyRect::flight (none: true). No shadow: nothing. A refusal
  * is a named stop (the next frame would clear a mere frame refusal; the magic guard sees the stop after its resume). */
 bool U6ObjListBridge::flight_effects(const char *what)
 {
     U6DirtyRect::Flight &f=U6DirtyRect::flight();
     if(!f.on) return true;
     const std::vector<int32_t> steps=f.steps;
+    const bool drawn=f.drawn;
     f.on=false; f.steps.clear();
     if(!shadow) return true;
     if(cmd_on || !txns.empty())
         { hook_unsupported((std::string("flight effects (")+what+"): inside an open command/transaction").c_str()); effects_note_refused(); return false; }
-    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST flight effects %s steps %u\n",what,(unsigned)steps.size());
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST flight effects %s steps %u drawn %d\n",what,(unsigned)steps.size(),drawn ? 1 : 0);
     bool ok;
     {
         struct Phase {
@@ -14747,6 +14749,7 @@ bool U6ObjListBridge::flight_effects(const char *what)
         ok=ok && host.alive();
     }
     if(!ok) { effects_note_refused(); if(shadow) stop(std::string("flight effects (")+what+"): refused"); return false; }
+    if(!drawn) return true;                                   // 0x3881D: tile 0 -> no 0x12C6C
     if(getenv("U6_EFFECTS_TRACE"))
         fprintf(stderr,"U6EFFECTS 12c6c counter=%u pending=%u gate=%u quake=%u\n",effect_idle_counter(),effect_pending(),effect_enabled(),effect_quake());
     if(effect_dispatch(false,true)!=EFFECTS_DONE)
