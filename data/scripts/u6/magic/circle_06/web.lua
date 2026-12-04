@@ -27,9 +27,17 @@ projectile_anim_multi(564, caster.x, caster.y, targets, 2, 0, 0) --564 = web til
 -- [U6 orig] when any of the nine stops short. Each target's stop rule is 0x2BB2F's (flags 4 / 8 only change sound and
 -- [U6 orig] drawing), and the lost step of the targets after a stopped one never changes a reached square (plan
 -- [U6 orig] 109i-42 §176), so the nine checks together are the same test. A failure is "\nBlocked\n" + sound 0xD.
-local reached = true
-for k,v in ipairs(targets) do
-	if not map_los_range_check(caster.x, caster.y, v.x, v.y, target_z, 7) then reached = false end
+-- [U6 orig] plan 109 §513 F5: with the shadow model the joint 9-ray flight itself (its steps, rect, EC1E / EBFE and its
+-- [U6 orig] in-flight effects: 36E85(u, 0x10), palette ticks, no 0x12C6C); the outcome equals the nine checks (§176)
+local handled, reached = u6_web_flight(caster, target_x, target_y)
+if handled == nil then return false end
+if handled then
+	if u6_flight_effects("web") == false then return false end
+else
+	reached = true
+	for k,v in ipairs(targets) do
+		if not map_los_range_check(caster.x, caster.y, v.x, v.y, target_z, 7) then reached = false end
+	end
 end
 
 if not reached then

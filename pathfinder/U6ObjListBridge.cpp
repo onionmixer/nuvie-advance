@@ -15468,6 +15468,86 @@ bool U6ObjListBridge::triple_squares(int ax,int ay,uint16 tx,uint16 ty,uint16 *x
     return true;
 }
 
+/* [U6 orig] plan 109 §513 F5: the web's flight 0x38BAE (from 0x246AC @0x2473E) - 37CBD(0xC, basetile[0x35], 7, .., 9) from
+ * the caster to the target's eight neighbours (ds:1A2 / 1AA order: N, NE, E, SE, S, SW, W, NW) and then the target, jointly
+ * (U6ExplosionFootprint::lines on a copy of the model, committed with EC1E / EBFE / EC00 as attack_flight; ds:196A is
+ * FFFF: no EC9E re-target). reached: 37CBD's return - every ray's last tile is its target (0x3883D..0x38879). The rect:
+ * flags 0xC draws like flags 0 (no flags 2: the tile's interval, the normal slot writes) -> drawn_rays; the pending Flight
+ * begin(true, 0xC): 36E85(u, 0x10) on ray 0's steps, no 0x12C6C (flags 8). Returns 1 done, 0 no shadow model (the
+ * caller keeps nuvie's checks), -1 refused (a named stop; the rect UNKNOWN). */
+int U6ObjListBridge::web_flight(Actor *caster,uint16 x,uint16 y,bool &reached)
+{
+    reached=false;
+    U6DirtyRect::token().on=false;U6DirtyRect::flight().on=false;
+    struct RectGuard { bool done; RectGuard() : done(false) {} ~RectGuard() { if(!done) U6DirtyRect::unknown(); } } rect_guard;
+    if(!shadow) return 0;
+    if(!caster) { stop("web flight: no caster");return -1; }
+    if(cmd_on || !txns.empty()) { stop("web flight: inside another operation");return -1; }
+    if(tf.size()<0x1C00 || basetile.size()<0x400) { stop("web flight: tileflag / basetile not loaded");return -1; }
+    sync_payload();
+    if(!shadow) return 0;
+    const int a=caster->get_actor_num();
+    if(a<0 || a>=0x100 || (a==0 && !vehicle_aboard_model()) || m->objw[a]==0 || (m->flags[a]&0x18) || m->X(a)!=caster->get_x()
+       || m->Y(a)!=caster->get_y() || m->Z(a)!=caster->get_z() || m->Z(a)!=m->level)
+        { stop("web flight: the caster is not where the model has its record");return -1; }
+    const int fx=m->X(a),fy=m->Y(a),z=m->level,limit=z==0 ? 0x400 : 0x100;
+    uint16 tx[9],ty[9];
+    for(int i=0;i<8;++i) { tx[i]=(uint16)(x+(sint8)u6_ds01a2[i]);ty[i]=(uint16)(y+(sint8)u6_ds01a2[8+i]); }
+    tx[8]=x;ty[8]=y;
+    for(int i=0;i<9;++i) {   // the tiles a ray tests lie in the box from the start to its end, cut at the range table's 8
+        const int ux=fx+(sint16)(uint16)(tx[i]-fx),uy=fy+(sint16)(uint16)(ty[i]-fy);
+        const int x0=std::max(std::min(fx,ux),fx-8),x1=std::min(std::max(fx,ux),fx+8);
+        const int y0=std::max(std::min(fy,uy),fy-8),y1=std::min(std::max(fy,uy),fy+8);
+        for(int cx=x0;cx<=x1;++cx)
+            for(int cy=y0;cy<=y1;++cy)
+                if(cx<0 || cy<0 || cx>=limit || cy>=limit || !square_loaded(cx,cy,z))
+                    { stop("web flight: the path box leaves the loaded map");return -1; }
+    }
+    static const uint8 range_tbl[64]={0,1,2,3,4,5,6,7, 1,1,2,3,4,5,6,7, 2,2,2,3,4,5,6,7, 3,3,3,4,5,6,7,7,
+                                      4,4,4,5,6,7,7,8, 5,5,5,6,7,7,8,8, 6,6,6,7,7,8,8,8, 7,7,7,7,8,8,8,8};   // ds:196C (0x325DC)
+    std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(*m));
+    U6ExplosionFootprint::State shared=explosion_state;
+    U6ExplosionFootprint::Lines paths;
+    {
+        ModelFootprintHost lh(this,trial.get(),(uint8)z);
+        const bool good=U6ExplosionFootprint::lines(lh,(uint16)fx,(uint16)fy,9,tx,ty,7,range_tbl,paths,shared);
+        if(!good || model_broken() || trial->uninit!=m->uninit || trial->pred_fail || trial->ub_events || trial->hang)
+            { stop("web flight: path query / binding / tile differs");return -1; }
+    }
+    *m=*trial;
+    std::copy(shared.hits,shared.hits+64,explosion_state.hits);                               // EC1E: the rays' actors
+    explosion_state.last_x=shared.last_x; explosion_state.last_y=shared.last_y;              // ds:EBFE/EC00
+    reached=true;
+    for(int i=0;i<9;++i) if(!paths.reached[i]) reached=false;
+    const uint16 tile=basetile[0x35];
+    uint16 ccx=0,ccy=0;Game::get_game()->get_map_window()->u6_effect_centre(ccx,ccy);   // ds:2C56 / 2C58 at the call
+    int rx[9],ry[9];
+    for(int i=0;i<9;++i) { rx[i]=fx+(sint16)(uint16)(tx[i]-fx);ry[i]=fy+(sint16)(uint16)(ty[i]-fy); }
+    uint16 w4[4];
+    U6DirtyRect::Flight &f=U6DirtyRect::flight();f.begin(tile!=0,0xC);
+    int code=0;
+    if(tile!=0) {
+        code=U6DirtyRect::drawn_rays(9,fx,fy,rx,ry,tile,ccx,ccy,paths.stop_step,w4,&f.steps,&f.sound);
+        switch(code) {
+        case 0: break;
+        case 1: U6DirtyRect::state()=U6DirtyRect::KNOWN;for(int i=0;i<4;++i) U6DirtyRect::known_words()[i]=w4[i];break;
+        default: U6DirtyRect::state()=U6DirtyRect::UNKNOWN;break;
+        }
+    } else { f.on=false;stop("web flight: basetile[0x35] is 0 (an undrawn web flight is not modelled)");return -1; }
+    rect_guard.done=true;
+    if(getenv("U6_OBJLIST_TRACE")) {
+        uint16 ww[4]={0,0,0,0};const bool known=U6DirtyRect::words(ww);
+        fprintf(stderr,"U6OBJLIST web flight: from %d,%d,%d to %u,%u tile 0x%x centre %u,%u code %d state %u words %d,%d,%d,%d reached %d stops",
+                fx,fy,z,x,y,(unsigned)tile,ccx,ccy,code,(unsigned)U6DirtyRect::state(),known ? (int)ww[0] : -1,known ? (int)ww[1] : -1,
+                known ? (int)ww[2] : -1,known ? (int)ww[3] : -1,reached ? 1 : 0);
+        for(int i=0;i<9;++i) fprintf(stderr,"%s%d",i ? "," : " ",(int)paths.stop_step[i]);
+        fprintf(stderr," ends");
+        for(int i=0;i<9;++i) fprintf(stderr," %u,%u",paths.end_x[i],paths.end_y[i]);
+        fprintf(stderr,"\n");
+    }
+    return 1;
+}
+
 /* [U6 orig] plan 109i-42 §142 / §143b: a ranged attack's flight - 0x2BB89 -> 0x37CBD flags 0, ds:196A (linear 3F1BA) = a:
  * one path (los_range_check 0x2BB2F), or for the triple crossbow n = its bolts (at most 3) paths to triple_squares. The
  * paths run on a copy of the model (U6ExplosionFootprint::line / lines: the start tile is not tested, an adjacent

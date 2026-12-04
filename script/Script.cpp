@@ -398,6 +398,7 @@ static int nscript_u6_attack_forget(lua_State *L);
 static int nscript_u6_spell_target(lua_State *L);
 static int nscript_u6_magic_select_loc(lua_State *L);
 static int nscript_u6_attack_flight(lua_State *L);
+static int nscript_u6_web_flight(lua_State *L);
 static int nscript_u6_explosion_source(lua_State *L);
 static int nscript_u6_keg(lua_State *L);
 static int nscript_u6_explosion_finish(lua_State *L);
@@ -1072,6 +1073,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_magic_select_loc");
    lua_pushcfunction(L, nscript_u6_attack_flight);
    lua_setglobal(L, "u6_attack_flight");
+   lua_pushcfunction(L, nscript_u6_web_flight);
+   lua_setglobal(L, "u6_web_flight");
    lua_pushcfunction(L, nscript_u6_explosion_source);
    lua_setglobal(L, "u6_explosion_source");
    lua_pushcfunction(L, nscript_u6_keg);
@@ -9919,6 +9922,18 @@ static int nscript_u6_combat_obj_at(lua_State *L)
 // 0's last square passed), the raw end square record when not reached (§145: ds:EC9E), then the other paths' ends (n - 1 pairs; n = the triple crossbow's bolts, at most 3); without the shadow model (or after its stop) x, y, true,
 // nil and true (compatibility: the caller keeps nuvie's line check). Arg 6: the weapon (an Actor = its number, an Obj = its
 // record or -1 unbound; anything else - a test fixture's Lua table - -2: no tile, UNKNOWN - plan 109 §513 F2: 0x2BB89's tile rule)
+/* plan 109 §513 F5: u6_web_flight(caster, x, y) -> handled, reached. handled false: no shadow model (the caller keeps its
+ * nine map_los_range_check); nil: refused (a named stop). The pending flight's effects: u6_flight_effects("web"). */
+static int nscript_u6_web_flight(lua_State *L)
+{
+    Actor *caster=nscript_get_actor_from_args(L,1);
+    uint16 x=(uint16)luaL_checkinteger(L,2),y=(uint16)luaL_checkinteger(L,3);
+    bool reached=false;
+    const int r=U6ObjListBridge::get()->web_flight(caster,x,y,reached);
+    if(r<0) return 0;
+    lua_pushboolean(L,r>0);lua_pushboolean(L,reached);return 2;
+}
+
 static int nscript_u6_attack_flight(lua_State *L)
 {
     Actor *attacker=nscript_get_actor_from_args(L,1);
