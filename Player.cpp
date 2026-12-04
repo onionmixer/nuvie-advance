@@ -1463,7 +1463,12 @@ std::string Player::u6_free_name(int i)
 
 /* plan 109 §513 2b D2a..D2b-2b-2a: the stop that remains for a changed word the attack cannot take - any record whose model type
  * takes a record-writing branch (range > 1, the glass sword 0x30), an actor record whose nuvie type differs from the model's on a
- * creature type, a live object record nuvie has no Obj for - and for the first-range read 0x2DB2D (no write can come before it) */
+ * creature type, a live object record nuvie has no Obj for - and for the first-range read 0x2DB2D (no write can come before it).
+ * D2b-2b-2b (census and model reading): a record-writing type sits in an actor record only as the ship in record 0 aboard, where
+ * the list is empty (0x2D865 then reads no EC0E word); free records keep no stale word but in S7e's writer hang; a live record
+ * without an Obj comes from the S4 free-L / F4c chains, the vehicle commands (bound before they end) - and the held
+ * representation-C corpse of a member who died aboard (f4c_a_dies via aboard_member, held until a resurrection): normal play,
+ * still this stop (D2b-2b-2c) */
 bool Player::u6_ec0e_changed(int i)
 {
  U6ObjListBridge *br = U6ObjListBridge::get();

@@ -6017,6 +6017,20 @@ static int nscript_u6_selftest_effects(lua_State *L)
         const U6ObjList::Mem &mm=b->model();
         lua_pushinteger(L,mm.flags[r]); lua_pushinteger(L,mm.parent(r)); lua_pushinteger(L,mm.objw[r]); lua_pushinteger(L,mm.qty[r]); return 4;
     }
+    else if(!strcmp(op,"rec-census")) { // plan 109 §513 D2b-2b-2b (test only, read-only probe): records 0x100..N-1 as 'b' (a nuvie Obj
+        // bound), 'f' (record_free), 's' (the sentinel 0x100), else 'u'; returns the counts and the 'u' records reachable from an
+        // EC0E word (0x101..0x1FF, k00 / k01) as "rec:flags:parent:word"
+        if(!b->active()) return 0;
+        const U6ObjList::Mem &mm=b->model(); int nb=0, nf=0, nu=0; std::string out; char t[48];
+        for(int r=0x100; r<U6ObjList::N; r++) {
+            if(r==U6ObjList::SENTINEL) continue;
+            if(b->record_obj(r)) { nb++; continue; }
+            if(b->record_free(r)) { nf++; continue; }
+            nu++;
+            if(r<0x200 || (r&0xFF)<=1) { snprintf(t,sizeof(t),out.empty()?"%d:%d:%d:%d":",%d:%d:%d:%d",r,mm.flags[r],mm.parent(r),mm.objw[r]); out+=t; }
+        }
+        lua_pushinteger(L,nb); lua_pushinteger(L,nf); lua_pushinteger(L,nu); lua_pushstring(L,out.c_str()); return 4;
+    }
     else if(!strcmp(op,"model-nxt")) { // plan 109 §513 2b (test only, read-only): the raw chain after record r - nxt[r], nxt[nxt[r]], ...
         // (count values, stopping at -1), each "rec:flags:w0" - the test's own 0x19D00 / 0x19D59 walk in Python
         int r=luaL_checkinteger(L,2), n=luaL_checkinteger(L,3); if(!b->active() || r<0 || r>=U6ObjList::N || n<1 || n>4096) return 0;
