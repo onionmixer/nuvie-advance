@@ -113,6 +113,7 @@ class InventoryView : public View {
  bool u6_oob_shown() const { return u6_oob_view; }
  Actor *u6_oob_root(); // (E709 of the out-of-roster panel: the widget's root, which 0x1E272 calls move)
  bool u6_oob_icons_shown() const { return u6_oob_icons; } // (test only)
+ void u6_oob_combat_icon(); // [U6 orig] plan 109 §513 2b: 0x159A4 with 04B3 past the roster
  void lock_to_actor(bool value) { lock_actor = value; }
  bool u6_showing_member() const { return is_party_member; } // (plan 109 §513 W6-1b-3a: not an outside actor of nuvie's own)
  bool selftest_locked() const { return lock_actor; } // (test only: plan 109 §513 C2a-2's Ready driver)

@@ -5018,6 +5018,10 @@ static int nscript_u6_selftest_effects(lua_State *L)
         SDL_SetModState(old);
         lua_pushinteger(L,(int)g->get_event()->get_mode()); return 1;
     }
+    else if(!strcmp(op,"ptext-set")) { // plan 109 §513 2b combat icon (test only): one cell of 0xB6BE's model (an overlay to see a fill)
+        const lua_Integer r=luaL_checkinteger(L,2), c=luaL_checkinteger(L,3);
+        if(r>=0 && r<12 && c>=0 && c<18) g->get_view_manager()->u6_ptext.ch[r][c]=(uint8)luaL_checkinteger(L,4);
+        return 0; }
     else if(!strcmp(op,"ptext-cells")) // plan 109 §513 C3-1b (test only): 0xB6BE's model - "row col" then 12 rows of 17 hex chars (0: none)
     {
         ViewManager *vm=g->get_view_manager(); std::string out; char t[16];

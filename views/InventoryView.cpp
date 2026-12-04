@@ -38,6 +38,7 @@
 #include "UseCode.h"
 #include "ViewManager.h"
 #include "Keys.h"
+#include "ActorManager.h"
 
 static const char combat_mode_tbl[][8] = {"COMMAND", " FRONT", "  REAR", " FLANK", "BERSERK", "RETREAT", "ASSAULT"};
 static const char combat_mode_tbl_se[][6] = {"CMND", "RANGE", "FLEE", "CLOSE"};
@@ -1080,10 +1081,9 @@ GUI_status InventoryView::callback(uint16 msg, GUI_CallBack *caller, void *data)
     {
         if(caller == combat_button)
         {
-            if(u6_oob_view) // plan 109 §513 W6-1b-2b-1: 0x159A4 on roster[04B3] past the roster - a named stop (no effect)
+            if(u6_oob_view)
             {
-                if(getenv("U6_SCROLL_TRACE"))
-                    fprintf(stderr, "U6OOB combat icon %d: named stop\n", (int)Game::get_game()->get_view_manager()->u6_oob); // (test only)
+                u6_oob_combat_icon();
                 return GUI_YUM;
             }
             if(cur_party_member != 0) // You can't change combat modes for the avatar.
@@ -1114,6 +1114,49 @@ GUI_status InventoryView::callback(uint16 msg, GUI_CallBack *caller, void *data)
             return GUI_YUM;
     }
     return GUI_PASS;
+}
+
+/* [U6 orig] plan 109 §513 2b (the combat icon): 0x159A4-0x15A31 with 04B3 = N past the roster. 0x1595D takes it with 098B 0,
+ * 04B3 != 0 and the rectangle x 0xF0..0xFF, y 0x58..0x67 (no 04C0 / E70D test; the key '`' / '~' on 0x92 too). A = the byte
+ * ds:3533 + N, read at the press (u6_ds_byte: the byte may have changed since the 0x1E2B5 entry); 9E35[A] = byte + 1, exactly
+ * 9 -> 2 (0xFF -> 0, 9 -> 10: not the member rule > 8 -> 2); combat (ds:2CC2), word 04B3 != byte 2C54 (aboard: the count) and
+ * A0AB[A] & 4 == 0 -> 3544[A] (worktype) = it, a plain byte. Then 0x1D40C: the fill (0x67, 0x137, 0x60, 0x100), the name of
+ * word ds:07CF + 2 (mode - 2) at row 0xB - a mode outside 2..8 reads another DS word as the string (a named stop after the
+ * fill). An unmodelled roster byte: a named stop (no effect). */
+void InventoryView::u6_oob_combat_icon()
+{
+ ViewManager *vm = Game::get_game()->get_view_manager();
+ const int n = vm->u6_oob;
+ uint8 r = 0;
+ Actor *a = (n >= 0 && vm->u6_ds_byte((uint16)(0x3533 + n), r)) ? Game::get_game()->get_actor_manager()->get_actor(r) : NULL;
+ if(!a)
+   {
+    if(getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6OOB combat icon %d: roster byte ds:%04X not modelled (stop)\n", n, (unsigned)((0x3533 + n) & 0xFFFF)); // (test only)
+    return;
+   }
+ uint8 m = (uint8)(a->get_combat_mode() + 1);
+ if(m == 9)
+   m = 2;
+ a->u6_set_combat_mode_byte(m);
+ Player *pl = Game::get_game()->get_player();
+ const int sel = pl->u6_aboard() ? (int)party->get_party_size() : (int)pl->u6_selected_slot();
+ const bool wt = party->is_in_combat_mode() && sel != n && !a->is_charmed();
+ if(wt)
+   a->u6_set_worktype_byte(m);
+ u6_oob_combat = a; // (the panel's combat line is A's from now on)
+ if(m >= 2 && m <= 8)
+   vm->u6_ptext_combat(a);
+ else
+   {
+    for(int c = 10; c <= 16; c++) vm->u6_ptext.ch[11][c] = 0; // (the fill; the print is the stop)
+    if(getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6OOB combat icon %d: 0x1D40C mode %d outside the table - the name pointer ds:%04X (stop)\n", n, (int)m,
+              (unsigned)((0x7CF + 2 * ((int)m - 2)) & 0xFFFF)); // (test only)
+   }
+ if(getenv("U6_SCROLL_TRACE"))
+   fprintf(stderr, "U6OOB combat icon %d: actor %d mode %d worktype %s\n", n, (int)a->get_actor_num(), (int)m, wt ? "written" : "kept"); // (test only)
+ update_display = true;
 }
 
 void InventoryView::simulate_CB_callback()
