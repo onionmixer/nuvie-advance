@@ -1013,6 +1013,8 @@ static bool u6_n_word(int n, const char **name, bool *hi, int *nil_word)
 
 int ViewManager::u6_n_word_read(int n) const
 {
+ if(n >= 0x515 && n <= 0x524) // plan 109 §513 2b D2a: ds:EC0E[(n - 0x515) / 2], low byte at an even offset from EC0E
+   return Game::get_game()->get_player()->u6_ec0e_byte((n - 0x515) / 2, ((n - 0x515) & 1) != 0, -1);
  const char *name; bool hi; int nil_word;
  if(!u6_n_word(n, &name, &hi, &nil_word)) return -1;
  return Game::get_game()->get_script()->u6_n_word_byte(name, hi, -1, nil_word);
@@ -1025,7 +1027,7 @@ int ViewManager::u6_ebb2_byte() const
 
 bool ViewManager::u6_e6f9_n_modelled(int n, uint8 v) const
 {
- if(n == 0x2E || (n >= 0x39 && n <= 0x6A) || (n >= 0xA3 && n <= 0xAD) || (n >= 0xB4 && n <= 0x49B) || n == 0x4BB || n == 0x4B9 || (n >= 0x4F0 && n <= 0x4FF && u6_n_word_read(n) >= 0)) // plan 109 §513 2b C3a: E727, E7A1, E7A3..E7A6; C3a-2 $0..$9; C3b EBB4; C3b-2 E79D / E79F; E5 EBB2
+ if(n == 0x2E || (n >= 0x39 && n <= 0x6A) || (n >= 0xA3 && n <= 0xAD) || (n >= 0xB4 && n <= 0x49B) || n == 0x4BB || n == 0x4B9 || (n >= 0x4F0 && n <= 0x4FF && u6_n_word_read(n) >= 0) || (n >= 0x515 && n <= 0x524)) // plan 109 §513 2b D2a EC0E; C3a: E727, E7A1, E7A3..E7A6; C3a-2 $0..$9; C3b EBB4; C3b-2 E79D / E79F; E5 EBB2
    return true;                                // (other N >= 0x2E: the conversations' live values are not modelled - named stops)
  if(n < 0 || n >= 0x2E) return false;
  if(n == 0x13 || n == 0x15) return v == 0;
@@ -1063,6 +1065,8 @@ void ViewManager::u6_e6f9_n_write(int n, uint8 v)
  else if(n == 0x4B9) Game::get_game()->get_script()->u6_set_spell_result(v); // plan 109 §513 2b EBB2 E5: ds:EBB2, the spell result
  else if(n >= 0x4F0 && n <= 0x4FF)                                       // plan 109 §513 2b D1: EBE9 / EBF5 / EBF7's byte
    { const char *name; bool hi; int nw; if(u6_n_word(n, &name, &hi, &nw)) Game::get_game()->get_script()->u6_n_word_byte(name, hi, v, nw); }
+ else if(n >= 0x515 && n <= 0x524)                                       // plan 109 §513 2b D2a: EC0E's byte
+   Game::get_game()->get_player()->u6_ec0e_byte((n - 0x515) / 2, ((n - 0x515) & 1) != 0, v);
  else if(n >= 0x39 && n <= 0x6A) u6_e732[n - 0x39] = v;                 // plan 109 §513 2b C3c: a byte of the input line E732..E763
  else if(n == 0xA3) u6_e79c = v;                                         // plan 109 §513 2b C3c: E79C (the next talk's pre-input 0xEF)
  else if(n == 0xA4) u6_e79d = (uint16)((u6_e79d & 0xFF00) | v);          // plan 109 §513 2b C3b-2: ds:E79D's low / high byte - the offset
@@ -1614,7 +1618,7 @@ void ViewManager::u6_show_1e2b5_root()
        else if(u6_e6f9_n_modelled(n, 0)) // plan 109 §513 2b C3a: E727 / E7A1 (the conversation's script base) / E7A3..E7A6 - modelled bytes
          {
           u6_e6f9_n_write(n, 0);
-          w = n == 0x2E ? "E727" : n <= 0x6A ? "E732..E763 byte" : n == 0xA3 ? "E79C" : n == 0xA4 ? "E79D low" : n == 0xA5 ? "E79D high" : n == 0xA6 ? "E79F low" : n == 0xA7 ? "E79F high" : n == 0xA8 ? "E7A1 low" : n == 0xA9 ? "E7A1 high" : n <= 0xAD ? "E7A3..E7A6 byte" : n == 0x4BB ? "EBB4" : n == 0x4B9 ? "EBB2" : (n >= 0x4F0 && n <= 0x4FF) ? "EBE9 / EBF5 / EBF7 byte" : "$0..$9 byte";
+          w = n == 0x2E ? "E727" : n <= 0x6A ? "E732..E763 byte" : n == 0xA3 ? "E79C" : n == 0xA4 ? "E79D low" : n == 0xA5 ? "E79D high" : n == 0xA6 ? "E79F low" : n == 0xA7 ? "E79F high" : n == 0xA8 ? "E7A1 low" : n == 0xA9 ? "E7A1 high" : n <= 0xAD ? "E7A3..E7A6 byte" : n == 0x4BB ? "EBB4" : n == 0x4B9 ? "EBB2" : (n >= 0x4F0 && n <= 0x4FF) ? "EBE9 / EBF5 / EBF7 byte" : (n >= 0x515 && n <= 0x524) ? "EC0E byte" : "$0..$9 byte";
          }
        else w = NULL;
        uint8 r;

@@ -65,12 +65,24 @@ class Player
  sint8 current_weapon;
  // plan 109i-42 §154: U6's Attack takes 0x2D7B5's list (ds:EC0E) once per command; current_weapon indexes it
  std::vector<Obj *> u6_weapons;
+ // [U6 orig] plan 109 §513 2b D2a: ds:EC0E[8], the list's record words (0x2D7F5; the tail past the count keeps older words) and
+ // the words as built - an out-of-range byte ds:E6F9 + 04B3 (N 0x515..0x524) may change one before 0x2D865 reads it
+ uint16 u6_ec0e[8] = {};
+ uint16 u6_ec0e_built[8] = {};
+ bool u6_ec0e_changed(int i);         // the entry's word differs from the built one: the model is stopped (D2b: not ported)
  CombatType u6_tool_type;             // a listed weapon without a CombatType (scythe, hoe ...): its type for the range test
 
  Obj *u6_weapon_at(int i);            // the entry while it is still one of the actor's readied direct objects, else NULL
  const CombatType *u6_combat_type();  // the current weapon's type for the range tests (bare hands: the actor's own)
 
  public:
+ // [U6 orig] plan 109 §513 2b D2a: byte hi / lo of EC0E[k] - v < 0 reads it, else writes v; the byte / the new word
+ int u6_ec0e_byte(int k, bool hi, int v) {
+   uint16 &w = u6_ec0e[k];
+   if(v < 0) return hi ? (w >> 8) : (w & 0xFF);
+   w = hi ? (uint16)((w & 0xFF) | ((v & 0xFF) << 8)) : (uint16)((w & 0xFF00) | (v & 0xFF));
+   return w;
+ }
  bool u6_keep_centre = false; // plan 109i-41a: set_actor / move for a path the original writes no centre on (break off combat, leaving a vehicle)
 
  Player(Configuration *cfg);

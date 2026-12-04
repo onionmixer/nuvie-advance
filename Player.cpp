@@ -1380,10 +1380,23 @@ void Player::u6_attack_recentre(uint16 range)
 
 /* plan 109i-42 §154: the list entry while it is still one of the actor's readied direct objects - found by pointer in
  * the actor's list before it is touched (a thrown / spent one may be gone) */
+bool Player::u6_ec0e_changed(int i)
+{
+ U6ObjListBridge *br = U6ObjListBridge::get();
+ if(i < 0 || i >= 8 || !br->active() || u6_ec0e[i] == u6_ec0e_built[i])
+   return false;
+ char m[160];
+ snprintf(m, sizeof(m), "Attack: EC0E[%d] changed from record %d to record %d by an out-of-range byte write (not ported: D2b)",
+          i, (int)u6_ec0e_built[i], (int)u6_ec0e[i]);
+ br->stop(m);
+ return true;
+}
+
 Obj *Player::u6_weapon_at(int i)
 {
  if(i < 0 || i >= (int)u6_weapons.size())
    return NULL;
+ u6_ec0e_changed(i); // [U6 orig] plan 109 §513 2b D2a: 0x2D865 reads EC0E[1A27] (0x2D88E / 0x2DA30 / 0x2DA67) - a changed word stops the model
  U6LList *inv = actor->get_inventory_list();
  for(U6Link *k = inv ? inv->start() : NULL; k != NULL; k = k->next)
    if(k->data == u6_weapons[i])
@@ -1412,7 +1425,17 @@ void Player::attack_select_init(bool use_attack_text)
 {
  current_weapon = ACTOR_NO_READIABLE_LOCATION;
  if(game_type == NUVIE_GAME_U6)
-   U6ObjListBridge::get()->player_attack_weapons(actor, u6_weapons);   // [U6 orig] 0x2D7B5, once per command
+   {
+   U6ObjListBridge *br = U6ObjListBridge::get();
+   br->player_attack_weapons(actor, u6_weapons);   // [U6 orig] 0x2D7B5, once per command
+   // [U6 orig] plan 109 §513 2b D2a: 0x2D7F5 - EC0E[0..count) = the listed weapons' record words (no record: the word left unchanged)
+   for(int i = 0; i < 8; i++)
+     {
+      const int r = i < (int)u6_weapons.size() ? br->obj_record(u6_weapons[i]) : -1;
+      if(r >= 0) u6_ec0e[i] = (uint16)r;
+      u6_ec0e_built[i] = u6_ec0e[i];
+     }
+   }
  
  if(attack_select_next_weapon(false, use_attack_text) == false)
    attack_select_weapon_at_location(ACTOR_NO_READIABLE_LOCATION, use_attack_text); // attack with hands.
@@ -1438,6 +1461,7 @@ void Player::attack_select_init(bool use_attack_text)
        u6_cursor_world(WRAPPED_COORD(cx - 5 + col, actor->get_z()), WRAPPED_COORD(cy - 5 + row, actor->get_z()));
    }
    // [U6 orig] 0x2DB0F-0x2DB5C: the first listed weapon's range (none listed: the controlled actor's record, 0x2BA04)
+   u6_ec0e_changed(0); // (0x2DB2D reads EC0E[0]: plan 109 §513 2b D2a)
    Obj *w = u6_weapons.empty() ? NULL : u6_weapons[0];
    u6_attack_recentre(Game::get_game()->get_script()->call_get_weapon_range(w ? w->obj_n : actor->get_obj_n()));
    return;
