@@ -147,6 +147,8 @@ class Script
    // [U6 orig] plan 109 §513 2b EBB2 E5: ds:EBB2 (the spell result) is the Lua global g_u6_spell_result - its byte, and a byte write
    uint8 u6_spell_result();
    void u6_set_spell_result(uint8 v);
+   // [U6 orig] plan 109 §513 2b D1: a byte of the word global name (Lua u6_n_word_byte): v -1 reads it, else writes v; -1 on error
+   int u6_n_word_byte(const char *name, bool hi, int v, int nil_word);
    bool call_actor_move_towards_loc(Actor *actor, sint16 x, sint16 y); // may lie off the map edge (step direction only)
    bool call_actor_resurrect(Actor *actor);
    bool call_u6_rest_guard_turn(Actor *actor); // [U6 orig] plan 109i-43-3: the rest step's 0x29BDA(guard)

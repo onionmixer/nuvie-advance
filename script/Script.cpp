@@ -259,6 +259,7 @@ static int nscript_u6_slime_frames(lua_State *L);
 static int nscript_u6_slime_stop(lua_State *L);
 static int nscript_u6_sync_words(lua_State *L);
 static int nscript_u6_obj_light(lua_State *L);
+static int nscript_u6_record_xy(lua_State *L);
 static int nscript_u6_spell_delete_obj(lua_State *L);
 static int nscript_u6_slime_strip(lua_State *L);
 static int nscript_u6_slime_first(lua_State *L);
@@ -872,6 +873,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_slime_stop");
    lua_pushcfunction(L, nscript_u6_spell_delete_obj);
    lua_setglobal(L, "u6_spell_delete_obj");
+   lua_pushcfunction(L, nscript_u6_record_xy);
+   lua_setglobal(L, "u6_record_xy");
    lua_pushcfunction(L, nscript_u6_obj_light);
    lua_setglobal(L, "u6_obj_light");
    lua_pushcfunction(L, nscript_u6_sync_words);
@@ -1898,6 +1901,24 @@ void Script::u6_set_spell_result(uint8 v)
 {
    lua_pushinteger(L, v);
    lua_setglobal(L, "g_u6_spell_result");
+}
+
+int Script::u6_n_word_byte(const char *name, bool hi, int v, int nil_word)
+{
+   lua_getglobal(L, "u6_n_word_byte");
+   lua_pushstring(L, name);
+   lua_pushboolean(L, hi);
+   if(v < 0) lua_pushnil(L); else lua_pushinteger(L, v);
+   lua_pushinteger(L, nil_word);
+   if(lua_pcall(L, 4, 1, 0) != 0)
+   {
+      ConsoleAddError(std::string("u6_n_word_byte: ") + lua_tostring(L, -1));
+      lua_pop(L, 1);
+      return -1;
+   }
+   int r = lua_isnumber(L, -1) ? (int)lua_tointeger(L, -1) : -1;
+   lua_pop(L, 1);
+   return r;
 }
 
 bool Script::call_actor_move_towards_loc(Actor *actor, sint16 x, sint16 y)
@@ -3786,6 +3807,21 @@ static int nscript_u6_spell_delete_obj(lua_State *L)
 	Game::get_game()->get_obj_manager()->u6_delete_obj_spill(obj);
 	lua_pushinteger(L, 1);
 	return 1;
+}
+
+// [U6 orig] plan 109 §513 2b D1: u6_record_xy(r, what) - record r's position bytes (U6ObjListBridge::record_xy); no model or r out
+// of range: the model is stopped (if active) with what, and nothing is returned
+static int nscript_u6_record_xy(lua_State *L)
+{
+	int r = (int)luaL_checkinteger(L, 1), x, y;
+	U6ObjListBridge *br = U6ObjListBridge::get();
+	if(!br->record_xy(r, x, y))
+	{
+		if(br->active()) br->stop(std::string(luaL_optstring(L, 2, "record position")) + ": no record " + std::to_string(r));
+		return 0;
+	}
+	lua_pushinteger(L, x); lua_pushinteger(L, y);
+	return 2;
 }
 
 // [U6 orig] plan 109 §513 2b EBB2 E4b-1: u6_obj_light(obj, frame, lit) - 0x21E8F's Douse / Ignite effect on an accepted object:

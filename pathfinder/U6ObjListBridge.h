@@ -338,6 +338,8 @@ public:
     void mirror_clear_temporary(Obj *o);
     // [U6 orig] plan 109 §513 2b EBB2 E4b-1: 0x21E8F's light change - the record's word (type | frame << 10) and A0AB bit 0x80
     void mirror_lit(Obj *o, bool lit);
+    // [U6 orig] plan 109 §513 2b D1: record r's position bytes ds:6828 + 3r as 0x2E4B9 decodes them (X(r), Y(r)); false: no model
+    bool record_xy(int r, int &x, int &y) const;
     void mirror_quality(int actor_id, Obj *o, int q);
     void mirror_alignment(int actor_id, int bits);
     void mirror_egg_hatched(Obj *egg);

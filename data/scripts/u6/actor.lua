@@ -1988,6 +1988,33 @@ local function u6_s16(v)
    return v
 end
 
+-- [U6 orig] plan 109 §513 2b D1: ds:EBE9 / EBF5 / EBF7 are words (actor indices; EBF7 -1 none) - here wt_rear_max_party /
+-- [U6 orig] wt_rear_min_party (nil = 0, record 0) and wt_front_target_actor (nil = -1). An out-of-range byte write ds:E6F9 + 04B3
+-- [U6 orig] (N 0x4F0..0x4FF) replaces one byte: the word as an Actor below 0x100, EBF7's 0xFFFF as nil, else the number (an
+-- [U6 orig] object record's index 0x100..0x1FF, or EBF7's 0xFF00 / 0xFF01 / 0x00FF). v nil: read the byte. Called from C++.
+function u6_n_word_byte(name, hi, v, nil_word)
+   local g = _G[name]
+   local w
+   if g == nil then w = nil_word elseif type(g) == "number" then w = g else w = g.actor_num end
+   if v == nil then
+      if hi then return math.floor(w / 256) % 256 end
+      return w % 256
+   end
+   if hi then w = (w % 256) + v * 256 else w = w - (w % 256) + v end
+   if w == 0xffff and nil_word == 0xffff then _G[name] = nil
+   elseif w < 0x100 then _G[name] = Actor.get(w)
+   else _G[name] = w end
+   return w
+end
+
+-- [U6 orig] plan 109 §513 2b D1: 0x2E4B9 reads EBE9 / EBF5 only as indices of the position bytes ds:6828 + 3w (0x2E6D9-0x2E70C,
+-- [U6 orig] 0x2E74E-0x2E781): an Actor -> its record's X / Y (§219a), a number (an object record after a byte write) -> the model's
+-- [U6 orig] X(r) / Y(r) (nil: no model - the caller stops)
+local function u6_rear_xy(v)
+   if type(v) == "number" then return u6_record_xy(v, "rear worktype: EBE9 / EBF5 as a record") end
+   return u6_actor_record_xy(v)
+end
+
 function actor_calculate_avg_coords()
    local n = 0
    local avg_x = 0
@@ -3328,10 +3355,12 @@ function actor_wt_rear(actor)
          
          var_12 = u6_s16((actor_x - avg_x) * avg_y_diff - (actor_y - avg_y) * avg_x_diff)
          
-         local s4x, s4y = u6_actor_record_xy(var_4)
+         local s4x, s4y = u6_rear_xy(var_4)
+         if s4x == nil then return false end
          if u6_s16((s4x - avg_x) * avg_y_diff - (s4y - avg_y) * avg_x_diff) >= var_12 then
             
-            local s2x, s2y = u6_actor_record_xy(var_2)
+            local s2x, s2y = u6_rear_xy(var_2)
+            if s2x == nil then return false end
             if u6_s16((s2x - avg_x) * avg_y_diff - (s2y - avg_y) * avg_x_diff) <= var_12 then
                
                var_C = 1
