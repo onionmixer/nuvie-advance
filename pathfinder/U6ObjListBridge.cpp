@@ -15214,7 +15214,9 @@ bool U6ObjListBridge::explosion_target(unsigned gen,int slot,int &actor,uint16 *
     if(!a || (!corpse && !empty && (u6_objw_actor(a)!=m->objw[r] || a->get_x()!=m->X(r)
                                   || a->get_y()!=m->Y(r) || a->get_z()!=m->Z(r))))
         { stop("explosion footprint: current shared actor binding differs");effects_note_refused();return false; }
-    actor=r;if(word) *word=m->objw[r];return true;
+    actor=r;if(word) *word=m->objw[r];
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST explosion target slot %d actor %d\n",slot,r);   // (§513 F12 order check)
+    return true;
 }
 
 // [U6 orig] 13389/333BB consume the current numeric slot, even if save/window reload changed its type.

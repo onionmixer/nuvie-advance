@@ -4532,7 +4532,8 @@ end
 -- [U6 orig] the trap 0x31F33 (plan 106), called by the chest / door Use before the trap is deleted (C++): random 0..3 -
 -- [U6 orig] Acid: damage 1..20 to the target, newline, wound message (0x2C97F); Poison: the target poisoned (no
 -- [U6 orig] immunity check), 0x2C20F; Bomb / Gas: each actor of the explosion 0x17E / 0x17C at (x, y) as Acid / Poison.
--- [U6 orig] The explosion's squares and order are nuvie's explosion() (the original's 0x38962 footprint: a gap).
+-- [U6 orig] plan 109 §513 F12: Bomb / Gas are 38962(0x17E / 0x17C, y, x) (0x32007 / 0x3206B) - the checked footprint list in
+-- [U6 orig] order (duplicates kept) with its flight effects (F4); each listed actor as Acid / Poison (capstone 0x31FF3-0x320A0).
 local function u6_trap_effect_body(actor, x, y)
 	local random = math.random
 	local effect_type = random(0, 3)
@@ -4548,22 +4549,26 @@ local function u6_trap_effect_body(actor, x, y)
 		if not u6_hit_wake(actor) then return false end
 	elseif effect_type == 2 then
 		print("Bomb!\n")
-		local hit_items = explosion(0x17e, x, y)
+		local current = u6_effects_call_guard()
+		local hit_items, good = explosion(0x17e, x, y, true) -- [U6 orig] 0x32007 38962(0x17E, y, x)
+		if good == false or not current() then return false end
 		for k,v in pairs(hit_items) do
 			if v.luatype == "actor" then
 				local _, hit_ok = actor_hit(v, random(1, 0x14))
-				if hit_ok == false then return false end
+				if hit_ok == false or not current() then return false end
 				print("\n") -- [U6 orig] 0x32038 putchar('\n'), 0x32043 the wound text (plan 109i-42 §161)
 				actor_wound_msg(v)
 			end
 		end
 	else
 		print("Gas!\n")
-		local hit_items = explosion(0x17c, x, y)
+		local current = u6_effects_call_guard()
+		local hit_items, good = explosion(0x17c, x, y, true) -- [U6 orig] 0x3206B 38962(0x17C, y, x)
+		if good == false or not current() then return false end
 		for k,v in pairs(hit_items) do
 			if v.luatype == "actor" then
 				v.poisoned = true
-				if not u6_hit_wake(v) then return false end
+				if not u6_hit_wake(v) or not current() then return false end
 			end
 		end
 	end
