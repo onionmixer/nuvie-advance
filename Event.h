@@ -512,6 +512,9 @@ friend class Magic; // FIXME
  int u6_pick_x = 0, u6_pick_y = 0; // [U6 orig] plan 109i-42 §220o: ds:B6AF / B6B1, the last picked square (BSS 0 at start; -1 after a Cast's choice)
  bool u6_cast_icon = false;
  bool u6_talk_cmd = false; // [U6 orig] plan 109i-42 §274: a Talk command's 0x142B4 09A8 still due
+ bool u6_talk_redirect = false; // plan 109 §513 2b C3b: a shrine / statue talk (the speaker is its quality actor)
+ bool u6_talk_seance = false;   // plan 109 §513 2b C3b: the Seance's talk (0x24CF0: no Talk name prints)
+ bool u6_seance_talk(Actor *actor); // plan 109 §513 2b C3b: 0x24DA2-0x24DC5
  bool u6_rest_song = false; // §274: the Rest command's 0x142F8 09A8 still due
  void u6_rest_song_end(); // §220o: the current Cast came from the command-bar icon (ds:0492 left as it was, not 3)
  void u6_set_pick(int x, int y) { if(game_type_u6()) { u6_pick_x = x; u6_pick_y = y; } }

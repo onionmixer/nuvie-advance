@@ -29,4 +29,6 @@ if item.luatype == "actor" then
 end
 
 print(u6_obj_name(item).."\n")
-Actor.talk(Actor.get(item.quality))
+-- [U6 orig] plan 109 §513 2b C3b: 0x24DA2 EBB4 = 1, the talk 0x1EA97 (the opening's moan / no dead refusal / no look text),
+-- [U6 orig] 0x24DC5 EBB4 = 0 (Event::u6_seance_talk; nuvie's Actor.talk skipped the talk's refusals)
+u6_seance_talk(Actor.get(item.quality))

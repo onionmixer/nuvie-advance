@@ -437,7 +437,10 @@ bool Converse::start(uint8 n)
         	//scroll->grab_focus();
         }
         */
-        show_portrait(npc_num);
+        // [U6 orig] plan 109 §513 2b C3b: 0x20D1C - EBB4 set: no portrait call 0x1F69:0x2D9 (= 0x2F969, show_portrait's original);
+        // nuvie's converse gump keeps its own portrait set-up
+        if(!(gametype == NUVIE_GAME_U6 && views->u6_ebb4_get() && !Game::get_game()->using_new_converse_gump()))
+            show_portrait(npc_num);
         unwait();
         DEBUG(0,LEVEL_INFORMATIONAL,"Begin conversation with \"%s\" (npc %d)\n", npc_name(n), n);
         return(true);
@@ -768,6 +771,13 @@ bool Converse::override_input()
     bool overide_cheat = Game::get_game()->are_cheats_enabled() && party_all_the_time;
     if(in_str.empty())
         in_str = "bye";
+    else if(in_str == "look" && gametype == NUVIE_GAME_U6 && views->u6_ebb4_get())
+    {   // [U6 orig] plan 109 §513 2b C3b: 0x2105E reruns 0x208F5 from E79D, which a talk with EBB4 set did not write (the offset of
+        // an earlier talk, in this script) - not modelled yet (C3b-2): a named stop
+        DEBUG(0, LEVEL_WARNING, "plan 109 §513 C3b: \"look\" with EBB4 set (E79D stale) - a named stop\n");
+        fprintf(stderr, "U6OBJLIST stop: converse look with EBB4 set (E79D not modelled)\n");
+        return(false);
+    }
     else if(in_str == "look")
     {
         print("You see ");

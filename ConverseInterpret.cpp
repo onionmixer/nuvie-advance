@@ -980,6 +980,19 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
             converse->name = strdup(get_text().c_str()); // collected
             break;
         case U6OP_SLOOK: // 0xf1, description follows
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->get_view_manager()->u6_ebb4_get())
+            {   // [U6 orig] plan 109 §513 2b C3b: EBB4 set - 0x20D1C skips the portrait, "You see", the look text and E79D; then "\n"
+                // (ds:999) and the raw scan from E7AB = 0 past the first 0xF2 (0x20D7A-0x20D8B): what lies between (a wait, 0xF3) is
+                // passed over unrun
+                ConvScript *cs = converse->script;
+                uint32 f2 = 0;
+                while(f2 < cs->get_buf_len() && cs->get_buffer()[f2] != U6OP_SCONVERSE)
+                    f2++;
+                converse->print("\n");
+                if(f2 < cs->get_buf_len())
+                    cs->seek(f2 + 1);
+                break;
+            }
             converse->desc = strdup(get_formatted_text(get_text().c_str()).c_str()); // collected
             converse->print("\nYou see ");
             converse->print(converse->desc);

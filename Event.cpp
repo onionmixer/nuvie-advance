@@ -1012,9 +1012,14 @@ bool Event::perform_talk(Actor *actor) {
     scroll->display_string("Talking to yourself?\n");
     return false;
   }
+  // [U6 orig] plan 109 §513 2b C3b: 0x20AD3 prints no name - 0x1EBEC (Talk) prints it before, the Seance 0x24CF0 its record's
+  // own; u6_talk_seance skips nuvie's name prints. u6_talk_redirect: the shrine / statue speaker (0x20B25-0x20B59: E796 = the
+  // quality actor) - 0x20B8C skips the refusals for a speaker other than the record selected
+  const bool nm = !u6_talk_seance;
+  const uint8 ebb4 = view_manager->u6_ebb4_get();
   if (actor->is_in_party() && (game->get_game_type() == NUVIE_GAME_U6 ? !u6_actor_available(actor, "talk") // [U6 orig] 0x1EE03 (§430)
                                                                       : !actor->is_onscreen())) {
-    scroll->display_string(actor->get_name());
+    if (nm) scroll->display_string(actor->get_name());
     scroll->display_string("\n");
     scroll->display_string("Not on screen.\n");
     return false;
@@ -1023,18 +1028,27 @@ bool Event::perform_talk(Actor *actor) {
   if (!player->in_party_mode() && !pc->is_avatar()) //only the avatar can talk in solo mode
   {
     // always display look-string on failure
-    scroll->display_string(actor->get_name());
+    if (nm) scroll->display_string(actor->get_name());
     scroll->display_string("\n");
     scroll->display_string("Not in solo mode.\n");
-  } else if (actor->is_sleeping() || actor->is_paralyzed() || actor->get_corpser_flag()
+  } else if ((id == 0 || id >= 0xE0) && !actor->is_alive() && ebb4) {
+    // [U6 orig] plan 109 §513 2b C3b: 0x20B5C - the speaker 0 or >= 0xE0, dead (9FAB & 0x10), EBB4 set: ds:A38
+    if (nm) scroll->display_string(actor->get_name());
+    scroll->display_string("\nYou hear a deep moan.\n");
+  } else if (!u6_talk_redirect && ((!actor->is_alive() && !ebb4) // [U6 orig] plan 109 §513 2b C3b: 0x20B99 dead, unless EBB4
+      || actor->is_sleeping() || actor->is_paralyzed() || actor->get_corpser_flag()
       || actor->get_alignment() == ACTOR_ALIGNMENT_EVIL
       || actor->get_alignment() == ACTOR_ALIGNMENT_CHAOTIC
-      || (actor->get_alignment() == ACTOR_ALIGNMENT_NEUTRAL && actor->will_not_talk())) {
+      || (actor->get_alignment() == ACTOR_ALIGNMENT_NEUTRAL && actor->will_not_talk()))) {
     // always display name or look-string on failure
-    scroll->display_string(actor->get_name());
+    if (nm) scroll->display_string(actor->get_name());
     scroll->display_string("\n\nNo response\n");
+  } else if (game->is_armageddon()) {
+    // [U6 orig] plan 109 §513 2b C3b: 0x20C23 - ds:033D (Armageddon) set: ds:A51, the speaker redirected or not
+    if (nm) scroll->display_string(actor->get_name());
+    scroll->display_string("\nNo response\n");
   } else if (game->get_game_type() == NUVIE_GAME_U6 && id == pc->get_actor_num()) { // [U6 orig] 0x20C39 (§430)
-    scroll->display_string(actor->get_name());
+    if (nm) scroll->display_string(actor->get_name());
     scroll->display_string("\n");
     scroll->display_string("Talking to yourself?\n");
   } else {
@@ -1045,16 +1059,16 @@ bool Event::perform_talk(Actor *actor) {
     if (game->get_converse()->start(actor))    // load and begin npc script
     {
       // try to use real name
-      scroll->display_string(actor->get_name());
-      scroll->display_string("\n");
+      if (nm) scroll->display_string(actor->get_name());
+      if (nm) scroll->display_string("\n");
       return (true);
     }
     // some actor that has no script: always display look-string on failure
     // [U6 orig] plan 109 §430: 0x1EBEC's name - a party record or one not met (ds:B2EB & 1) 0x1D15C's, else 0x1EDC6's
     // (a party record: its roster name either way); then 0x20AD3's "\nFunny, no response.\n" (ds:0A76)
-    if (game->get_game_type() == NUVIE_GAME_U6)
+    if (nm && game->get_game_type() == NUVIE_GAME_U6)
       scroll->display_string((actor->is_in_party() || !actor->is_met()) ? actor_text_name(actor) : actor->get_name());
-    else
+    else if (nm)
       scroll->display_string(actor_manager->look_actor(actor));
     scroll->display_string("\n");
     scroll->display_string("Funny, no response.\n");
@@ -1086,6 +1100,20 @@ bool Event::talk(Actor *actor) {
   return (talking);
 }
 
+/* [U6 orig] plan 109 §513 2b C3b: the Seance's talk 0x24DA2-0x24DC5 - EBB4 = 1, the talk 0x1EA97 (0x20AD3's opening with
+ * EBB4 set: the moan, no dead refusal, no portrait / look text; no Talk name prints - 0x24CF0 printed the record's), synchronous
+ * as in the original (the update loop until the conversation ends), then EBB4 = 0 whether or not a talk started */
+bool Event::u6_seance_talk(Actor *actor) {
+  view_manager->u6_ebb4_set(1);
+  u6_talk_seance = true;
+  const bool started = actor && perform_talk(actor);
+  u6_talk_seance = false;
+  if (started)
+    game->update_until_converse_finished();
+  view_manager->u6_ebb4_set(0);
+  return started;
+}
+
 bool Event::talk_cursor() {
   Actor *actor = map_window->get_actorAtCursor();
   if (actor && input.actor->is_visible())
@@ -1110,7 +1138,12 @@ bool Event::talk(Obj *obj) {
           || obj->obj_n == OBJ_U6_STATUE_OF_MONDAIN
           || obj->obj_n == OBJ_U6_STATUE_OF_MINAX
           || obj->obj_n == OBJ_U6_STATUE_OF_EXODUS)
-        return (talk(actor_manager->get_actor(obj->quality)));
+      {
+        u6_talk_redirect = true; // [U6 orig] plan 109 §513 2b C3b: E796 = the quality actor, not the record selected
+        const bool r = talk(actor_manager->get_actor(obj->quality));
+        u6_talk_redirect = false;
+        return r;
+      }
     } else {
       endAction();
       bool status = game->get_script()->call_talk_to_obj(obj);

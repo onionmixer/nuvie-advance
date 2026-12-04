@@ -345,6 +345,7 @@ static int nscript_u6_selftest_walk_set(lua_State *L);
 static int nscript_u6_selftest_gui_key(lua_State *L);
 static int nscript_u6_selftest_dir(lua_State *L);
 static int nscript_u6_selftest_answer(lua_State *L);
+static int nscript_u6_seance_talk(lua_State *L); // plan 109 §513 2b C3b
 static int nscript_u6_selftest_use(lua_State *L);
 static int nscript_player_set_actor(lua_State *L);
 static int nscript_player_is_in_solo_mode(lua_State *L);
@@ -1261,6 +1262,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_player_set_actor);
    lua_setglobal(L, "player_set_actor");
+
+   lua_pushcfunction(L, nscript_u6_seance_talk); // plan 109 §513 2b C3b: the Seance's talk (EBB4 around it)
+   lua_setglobal(L, "u6_seance_talk");
 
    lua_pushcfunction(L, nscript_player_is_in_solo_mode);
    lua_setglobal(L, "player_is_in_solo_mode");
@@ -5455,6 +5459,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"e6f9-n-write")) { // plan 109 §513 2b C3a (test only): Ready / Unready's byte write ds:E6F9 + n = v through the gate -> modelled
         ViewManager *vm=g->get_view_manager(); const int n=(int)luaL_checkinteger(L,2); const uint8 v=(uint8)luaL_checkinteger(L,3);
         const bool m=vm->u6_e6f9_n_modelled(n,v); if(m) vm->u6_e6f9_n_write(n,v); lua_pushboolean(L,m); return 1; }
+    else if(!strcmp(op,"status-set")) { // plan 109 §513 2b C3b (test only): the actor's status bit (index: 4 dead, 2 asleep; ds:9FAB) on / off
+        Actor *ac=nscript_get_actor_from_args(L,2); if(!ac) return 0; ac->set_status_flag((uint8)luaL_checkinteger(L,3), lua_toboolean(L,4)); return 0; }
+    else if(!strcmp(op,"perform-talk")) { // plan 109 §513 2b C3b (test only): Event::perform_talk (the U6 gate), the shrine / statue redirect flag -> started
+        Actor *ac=nscript_get_actor_from_args(L,2); Event *e=g->get_event(); if(!ac) return 0;
+        e->u6_talk_redirect = lua_toboolean(L,3); e->u6_talk_seance = lua_toboolean(L,4); const bool st = e->perform_talk(ac);
+        e->u6_talk_redirect = false; e->u6_talk_seance = false; lua_pushboolean(L,st); return 1; } // (arg 4: the Seance's no-name gate)
     else if(!strcmp(op,"c3a-byte")) { lua_pushinteger(L,g->get_view_manager()->selftest_c3a_byte((int)luaL_checkinteger(L,2))); return 1; } // plan 109 §513 2b C3a (test only, read-only): the modelled byte ds:E6F9 + n (-1 other n)
     else if(!strcmp(op,"e7a1-set")) { g->get_view_manager()->selftest_set_e7a1((uint16)luaL_checkinteger(L,2)); return 0; } // plan 109 §513 2b C3a (test only)
     else if(!strcmp(op,"buf4d50-word")) { // plan 109 §513 2b C3a (test only, read-only): the mirror's word at off (-1 past it / inactive)
@@ -7734,6 +7744,14 @@ static int nscript_u6_selftest_gui_key(lua_State *L)
 	lua_pushinteger(L, event->u6_tx);
 	lua_pushinteger(L, event->u6_ty);
 	return 2;
+}
+
+/* plan 109 §513 2b C3b: u6_seance_talk(actor) - Event::u6_seance_talk (0x24DA2-0x24DC5): EBB4 = 1, the talk, EBB4 = 0 */
+static int nscript_u6_seance_talk(lua_State *L)
+{
+	Actor *actor = nscript_get_actor_from_args(L);
+	lua_pushboolean(L, Game::get_game()->get_event()->u6_seance_talk(actor));
+	return 1;
 }
 
 /* u6_selftest_answer(text, escape=false): answer the message scroll's open input with text (plan 110c-4): the characters go into
