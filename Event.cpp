@@ -2592,6 +2592,8 @@ bool Event::u6_actor_available(Actor *a, const char *site) {
   return !map_window->tile_is_black(a->get_x(), a->get_y());
 }
 
+static void u6_unready_effect(Actor *owner, Obj *s); // (F-fade-c2a, at Drop)
+
 void Event::u6_move_inv_end(bool prompt) {
   endAction(prompt);
 }
@@ -2804,10 +2806,11 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
           u6_move_inv_end(true);
           return;
         }
+        u6_unready_effect(owner, src); // [U6 orig] 0x31AF6 0x1E937(roster[iVar11], rec) - before the slot cache (3151B.c 207)
         view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(src), two, view_manager->get_inventory_view()->get_party_member_num(),
                                             game_type_u6() && view_manager->u6_oob >= 0);
-      }
-      bool was_ring = src->is_readied() && src->obj_n == OBJ_U6_INVISIBILITY_RING;
+      } else
+        u6_unready_effect(owner, src); // [U6 orig] 0x31AF6 (F-fade-c2b)
       U6ObjListBridge::get()->cmd_move_inv_begin(src, owner);
       // [U6 orig] plan 109 §513 3b-2: class 2 as gold - a new part merged into the target (0x1B701, the chosen record's
       // quality), then 0x1B8B8 over the subtree of the source's parent (3151B.c 225), not units taken from the chosen stack
@@ -2828,8 +2831,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
       else if (cls != 0 && src_holder)
         src_holder->u6_subtract_units(src->obj_n, qword, src_scope);
       U6ObjListBridge::get()->cmd_move_inv_end(cls != 0 ? U6OL_MOVE_ACTOR_STACK : U6OL_MOVE_ACTOR_OBJ, src, part, actor, NULL, qty, true);
-      if (was_ring) // [U6 orig] 0x1E960: the owner loses invisibility whatever else it wears
-        owner->set_invisible(false);
+      U6UseCode::unready_fx_obj = NULL; // (F-fade-c2b: the ring's flag / cloak's timer / fade were 0x1E937's at 0x31AF6)
       view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x31BAD 0x1D998(roster[04B3]) after the transfer
     }
     // [U6 orig] 0x3151B (Ghidra 3151B_FUN_2f69_1e8b.c:229-234): after the transfer or "yourself." the leader turns to B6A3/B6A5 - whatever the

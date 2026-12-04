@@ -1093,6 +1093,7 @@ void ViewManager::u6_cache_set_flag_member()
 
 void ViewManager::u6_cache_clear_record(int rec, bool two_handed, int flag_slot, bool oob_byte)
 {
+ if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST cache clear record %d\n", rec); // (§513 F-fade-c2 order check)
  if(!u6_slots_live())
    return;
  int k = -1;
