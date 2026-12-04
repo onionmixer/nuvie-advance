@@ -1884,6 +1884,22 @@ void Script::u6_rearm_hear_something_warning()
    lua_setglobal(L, "g_hear_something_warned");
 }
 
+/* [U6 orig] plan 109 §513 2b EBB2 E5: ds:EBB2 as the Lua global g_u6_spell_result (actor.lua 11; the stores are 0..0xFF) - the
+ * out-of-range byte writes / reads ds:E6F9 + 04B3 reach it as N 0x4B9 (ViewManager). Stack balanced; a non-number reads 0 */
+uint8 Script::u6_spell_result()
+{
+   lua_getglobal(L, "g_u6_spell_result");
+   uint8 v = lua_isnumber(L, -1) ? (uint8)((int)lua_tointeger(L, -1) & 0xFF) : 0;
+   lua_pop(L, 1);
+   return v;
+}
+
+void Script::u6_set_spell_result(uint8 v)
+{
+   lua_pushinteger(L, v);
+   lua_setglobal(L, "g_u6_spell_result");
+}
+
 bool Script::call_actor_move_towards_loc(Actor *actor, sint16 x, sint16 y)
 {
    lua_getglobal(L, "actor_move_towards_loc");

@@ -52,6 +52,7 @@
 #include "MsgScroll.h"
 #include "Party.h"
 #include "Event.h"
+#include "Script.h"
 #include "Portrait.h"
 #include "UseCode.h"
 #include "NuvieBmpFile.h"
@@ -960,7 +961,7 @@ void ViewManager::u6_cache_fill(Actor *a, Obj *c, bool clear)
  * high byte; 0x12 / 0x13 E70B's; 0x14 / 0x15 E70D's; 0x16..0x2D E70F's cells (0x1E272 clears them before any reader); past them
  * ds:E727..: C3a models E727 (N 0x2E), E7A1 (0xA8 / 0xA9, the conversation's script base) and E7A3..E7A6 (0xAA..0xAD), C3a-2
  * the string variables $0..$9 ds:E7AD..EB94 (0xB4..0x49B), C3b the Seance flag ds:EBB4 (0x4BB), C3b-2 ds:E79D / E79F (0xA4..0xA7),
- * C3c the input line ds:E732..E763 (0x39..0x6A) and ds:E79C (0xA3)
+ * C3c the input line ds:E732..E763 (0x39..0x6A) and ds:E79C (0xA3), EBB2 E5 the spell result ds:EBB2 (0x4B9, the Lua global)
  * - the bytes whose value is known; the rest are the conversations' live
  * values (named stops). Modelled states keep E70B's / E70D's high byte 0
  * (E70B a flag, E70D an actor number): a 1 written
@@ -1000,9 +1001,14 @@ void ViewManager::u6_e732_key(uint8 k)
  u6_e732[1] = 0;
 }
 
+int ViewManager::u6_ebb2_byte() const
+{
+ return Game::get_game()->get_script()->u6_spell_result();
+}
+
 bool ViewManager::u6_e6f9_n_modelled(int n, uint8 v) const
 {
- if(n == 0x2E || (n >= 0x39 && n <= 0x6A) || (n >= 0xA3 && n <= 0xAD) || (n >= 0xB4 && n <= 0x49B) || n == 0x4BB) // plan 109 §513 2b C3a: E727, E7A1, E7A3..E7A6; C3a-2 $0..$9; C3b EBB4; C3b-2 E79D / E79F
+ if(n == 0x2E || (n >= 0x39 && n <= 0x6A) || (n >= 0xA3 && n <= 0xAD) || (n >= 0xB4 && n <= 0x49B) || n == 0x4BB || n == 0x4B9) // plan 109 §513 2b C3a: E727, E7A1, E7A3..E7A6; C3a-2 $0..$9; C3b EBB4; C3b-2 E79D / E79F; E5 EBB2
    return true;                                // (other N >= 0x2E: the conversations' live values are not modelled - named stops)
  if(n < 0 || n >= 0x2E) return false;
  if(n == 0x13 || n == 0x15) return v == 0;
@@ -1037,6 +1043,7 @@ void ViewManager::u6_e6f9_n_write(int n, uint8 v)
  else if(n >= 0xAA && n <= 0xAD) u6_e7a3[n - 0xAA] = v;                 // ds:E7A3..E7A6, no reference
  else if(n >= 0xB4 && n <= 0x49B) u6_svar[n - 0xB4] = v;               // plan 109 §513 2b C3a-2: a byte of $0..$9 (ds:E7AD + n - 0xB4)
  else if(n == 0x4BB) u6_ebb4 = v;                                        // plan 109 §513 2b C3b: the Seance flag (every later talk's opening)
+ else if(n == 0x4B9) Game::get_game()->get_script()->u6_set_spell_result(v); // plan 109 §513 2b EBB2 E5: ds:EBB2, the spell result
  else if(n >= 0x39 && n <= 0x6A) u6_e732[n - 0x39] = v;                 // plan 109 §513 2b C3c: a byte of the input line E732..E763
  else if(n == 0xA3) u6_e79c = v;                                         // plan 109 §513 2b C3c: E79C (the next talk's pre-input 0xEF)
  else if(n == 0xA4) u6_e79d = (uint16)((u6_e79d & 0xFF00) | v);          // plan 109 §513 2b C3b-2: ds:E79D's low / high byte - the offset
@@ -1088,7 +1095,7 @@ bool ViewManager::u6_two_hand_flag() const
     // [U6 orig] plan 109 §513 W6-1b-2b-1: E6F9[04B3] (16125.c 85, 1DB44 case 5) is the byte ds:E6F9 + N - the slots 0..8, then
     // (0x1E2B5 zeroed it) 9..15, the E709 / E70B / E70D words, 0x16..0x2D E70F's cells; past them ds:E727.. - C3a models E727
     // (0x2E), E7A1 (0xA8 / 0xA9), E7A3..E7A6 (0xAA..0xAD), C3a-2 $0..$9 (0xB4..0x49B), C3b EBB4 (0x4BB), C3b-2 E79D / E79F
-    // (0xA4..0xA7) and C3c E732 (0x39..0x6A) / E79C (0xA3), the rest is not modelled (traced, 0)
+    // (0xA4..0xA7), C3c E732 (0x39..0x6A) / E79C (0xA3) and E5 EBB2 (0x4B9), the rest is not modelled (traced, 0)
     const int n = u6_oob;
     if(n <= 8) return u6_e6f9[n] != 0;
     if(n < 0x10) return u6_e6f9_hi[n - 9] != 0; // plan 109 §513 W6-1b-2b-2b: ds:E702..E708
@@ -1106,6 +1113,7 @@ bool ViewManager::u6_two_hand_flag() const
     if(n >= 0xAA && n <= 0xAD) return u6_e7a3[n - 0xAA] != 0;
     if(n >= 0xB4 && n <= 0x49B) return u6_svar[n - 0xB4] != 0;          // plan 109 §513 2b C3a-2: $0..$9's bytes
     if(n == 0x4BB) return u6_ebb4 != 0;                                  // plan 109 §513 2b C3b: EBB4
+    if(n == 0x4B9) return u6_ebb2_byte() != 0;                         // plan 109 §513 2b EBB2 E5: EBB2
     if(n >= 0x39 && n <= 0x6A) return u6_e732[n - 0x39] != 0;           // plan 109 §513 2b C3c: E732 / E79C
     if(n == 0xA3) return u6_e79c != 0;
     if(n == 0xA4) return (u6_e79d & 0xFF) != 0;                          // plan 109 §513 2b C3b-2: E79D / E79F
@@ -1586,7 +1594,7 @@ void ViewManager::u6_show_1e2b5_root()
        else if(u6_e6f9_n_modelled(n, 0)) // plan 109 §513 2b C3a: E727 / E7A1 (the conversation's script base) / E7A3..E7A6 - modelled bytes
          {
           u6_e6f9_n_write(n, 0);
-          w = n == 0x2E ? "E727" : n <= 0x6A ? "E732..E763 byte" : n == 0xA3 ? "E79C" : n == 0xA4 ? "E79D low" : n == 0xA5 ? "E79D high" : n == 0xA6 ? "E79F low" : n == 0xA7 ? "E79F high" : n == 0xA8 ? "E7A1 low" : n == 0xA9 ? "E7A1 high" : n <= 0xAD ? "E7A3..E7A6 byte" : n == 0x4BB ? "EBB4" : "$0..$9 byte";
+          w = n == 0x2E ? "E727" : n <= 0x6A ? "E732..E763 byte" : n == 0xA3 ? "E79C" : n == 0xA4 ? "E79D low" : n == 0xA5 ? "E79D high" : n == 0xA6 ? "E79F low" : n == 0xA7 ? "E79F high" : n == 0xA8 ? "E7A1 low" : n == 0xA9 ? "E7A1 high" : n <= 0xAD ? "E7A3..E7A6 byte" : n == 0x4BB ? "EBB4" : n == 0x4B9 ? "EBB2" : "$0..$9 byte";
          }
        else w = NULL;
        uint8 r;
