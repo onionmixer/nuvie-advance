@@ -3898,6 +3898,9 @@ void Event::u6_drop_land() {
   view_manager->update();
   view_manager->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 0x30F7A 0x1E272(E709) counts the shown root
   view_manager->u6_e70f_clear(); // (2b: 0x1E27E, unconditional - 0x30F76)
+  if (view_manager->u6_latent_1df45_hang(true, "drop"))
+    return; // [U6 orig] plan 109 §513 R2b-2b3b-1b-3c: that 0x1E272's 0x1DF45 hangs at the window's first glyph cell (the latent state;
+            // only the inventory view is modelled - 0x1DF45 also draws over other panels but 0x91: recorded)
   view_manager->u6_status_number(true); // [U6 orig] 0x30F7A: 0x1E272 after the landing (plan 109i-39b2)
   view_manager->u6_e70f_after_status(); // (its 0x1DF45's grid - 07CE corrected on any panel)
   if (getenv("U6_SELFTEST")) // tools/compare/u6_drop_selftest.lua: the animated landing happens after the hook
