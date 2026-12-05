@@ -2840,6 +2840,8 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
     player->subtract_movement_points(5);
     if (view_manager->get_current_view() == (View *)view_manager->get_inventory_view())
       { view_manager->u6_cache_count_shown(); view_manager->u6_e70f_clear(); } // [U6 orig] plan 109 §513 C1a / 2b: 0x31F1D 0x1E272(E709) when 04C0 is 0x92
+    if (view_manager->u6_latent_1df45_hang(true, "move"))
+      return; // [U6 orig] plan 109 §513 R2b-2b3b-1b-3d: that 0x1E272's 0x1DF45 hangs at the window's first glyph cell (the latent state)
     view_manager->u6_status_number(true); // [U6 orig] 0x31F11..0x31F1D: 0x1E272 at the common end (plan 109i-39b2)
     if (view_manager->get_current_view() == (View *)view_manager->get_inventory_view())
       view_manager->u6_e70f_capture(); // (2b: its 0x1DF45's grid)
@@ -2920,6 +2922,8 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
   scroll->display_string("\n");
   if (view_manager->get_current_view() == (View *)view_manager->get_inventory_view())
     { view_manager->u6_cache_count_shown(); view_manager->u6_e70f_clear(); } // [U6 orig] plan 109 §513 C1a / 2b: 0x31F1D 0x1E272(E709) when 04C0 is 0x92
+  if (view_manager->u6_latent_1df45_hang(true, "move"))
+    return; // [U6 orig] plan 109 §513 R2b-2b3b-1b-3d: as above (a move into a held container: the later records move up)
   view_manager->u6_status_number(true); // [U6 orig] 0x31F1D: 0x1E272 after the name (plan 109i-39b2)
   if (view_manager->get_current_view() == (View *)view_manager->get_inventory_view())
     view_manager->u6_e70f_capture(); // (2b: its 0x1DF45's grid)
