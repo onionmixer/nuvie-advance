@@ -1532,7 +1532,7 @@ void ViewManager::u6_panel_refresh()
        const int k = InventoryWidget::u6_first_glyph_cell(root, &stack);
        if(k >= 0)
          {
-          u6_refresh_hang(0, root ? root->get_actor_num() : 0, k, stack, true);
+          u6_refresh_hang(0, root ? root->get_actor_num() : 0, k, stack, 1);
           return;
          }
       }
@@ -1982,7 +1982,7 @@ void ViewManager::u6_weight_cells(Actor *a, bool labels, U6PanelText &t)
  t.put(-1);
 }
 
-void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, bool latent)
+void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent)
 {
  Game *g = Game::get_game();
  Screen *s = g->get_screen();
@@ -1992,6 +1992,16 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, bool laten
  inventory_view->set_show_cursor(false);
  if(k < 0)
    inventory_view->u6_draw_hang_frame(); // (no gui->Display: the map / other widgets are left as last drawn, as in the original)
+ else if(latent == 2)
+   {
+    // R2b-2b3b-1b-3a: a grid scroll - 0x1DF45 alone on the shown page (07CE kept), a fresh doll snapshot (0x1DB44)
+    DollWidget *dw = inventory_view->get_doll_widget();
+    InventoryWidget *iw = inventory_view->get_inventory_widget();
+    if(dw) dw->u6_trace_clear();
+    if(iw) iw->u6_grid_trace_clear();
+    if(dw) u6_doll_snapshot(dw, u6_two_hand_flag());
+    inventory_view->u6_draw_scroll_hang_frame(k, stack);
+   }
  else if(latent)
    {
     // R2b-2b3b-1b-1: a refresh (E70D 0) of the shown root after the latent state - page 0, a fresh doll snapshot (0x1DF45's 0x1DB44)
@@ -2022,6 +2032,8 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, bool laten
  if(getenv("U6_SCROLL_TRACE"))
    {
     if(k < 0) fprintf(stderr, "U6OOB inventory %d e70d %d: hang 0x1491E (frame, cursors off)\n", n, e70d); // (test only)
+    else if(latent == 2) fprintf(stderr, "U6OOB latent inventory scroll root %d row %d: hang 0x15294 cell %d (frame, cursors off)\n", e70d,
+                                 (int)inventory_view->get_inventory_widget()->u6_row_offset(), k); // (test only)
     else if(latent) fprintf(stderr, "U6OOB latent inventory root %d: hang 0x15294 cell %d (frame, cursors off)\n", e70d, k); // (test only)
     else fprintf(stderr, "U6OOB inventory %d e70d %d: hang 0x15294 cell %d (frame, cursors off)\n", n, e70d, k); // (test only)
    }
@@ -2034,6 +2046,24 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, bool laten
     fprintf(stderr, "\n");
    }
  U6ObjListBridge::get()->u6_hang("inventory", k < 0 ? "0x1491E" : "0x15294");
+}
+
+/* [U6 orig] plan 109 §513 R2b-2b3b-1b-3a: 0x16399's 0x96 / 0x95 (the cursor leaving the grid below / above) -> 0x1E45A / 0x1E48E
+ * move 07CE by a row and call 0x1DF45 alone - with ds:ECC4 lo = 0 left behind (R2b-2b3b-1a) its first plot through entry 9 loops
+ * (45AA:3154) at the window's first glyph cell (a key letter / quantity digit). Called after the row change (and 0x1DF45's one-row
+ * correction), before the redraw; true: hung */
+bool ViewManager::u6_latent_scroll_hang()
+{
+ if(!u6_ecc4_latent || !inventory_view || current_view != inventory_view)
+   return false;
+ InventoryWidget *iw = inventory_view->get_inventory_widget();
+ bool stack = false;
+ const int k = iw ? iw->u6_first_glyph_cell_shown(&stack) : -1;
+ if(k < 0)
+   return false;
+ Actor *root = iw->get_actor();
+ u6_refresh_hang(0, root ? root->get_actor_num() : 0, k, stack, 2);
+ return true;
 }
 
 void ViewManager::u6_draw_cells(const U6PanelText &t, int row0, int row1, uint8 bg)

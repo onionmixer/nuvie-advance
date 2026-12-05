@@ -246,7 +246,8 @@ class ViewManager
  void u6_weight_cells(Actor *a, bool labels, U6PanelText &out); // plan 109 §513 W1: 0x1E2B5 / 0x1DF45's weight line in 0xB6BE
  void u6_stats_cells(Actor *a, const char *name, U6PanelText &before, U6PanelText &after); // plan 109 §513 W4: 0x1D4DA's text
  void u6_draw_cells(const U6PanelText &t, int row0, int row1, uint8 bg); // those cells, opaque, on the panel
- void u6_refresh_hang(int n, int e70d, int k = -1, bool stack = false, bool latent = false); // plan 109 §513 R2b-2b: 0x1E2B5's store ECBA / ECBB := 0 - the frame, then the hang (R2b-2b3a: k >= 0 - ECC4 lo := 0, the hang at cell k's plot; R2b-2b3b-1b-1: latent - a later refresh of root e70d)
+ void u6_refresh_hang(int n, int e70d, int k = -1, bool stack = false, int latent = 0); // (latent 1: a refresh, 2: a grid scroll)
+ bool u6_latent_scroll_hang(); // plan 109 §513 R2b-2b3b-1b-3a: a grid scroll (0x1E45A / 0x1E48E) in the latent state // plan 109 §513 R2b-2b: 0x1E2B5's store ECBA / ECBB := 0 - the frame, then the hang (R2b-2b3a: k >= 0 - ECC4 lo := 0, the hang at cell k's plot; R2b-2b3b-1b-1: latent - a later refresh of root e70d)
  void u6_ptext_echo(int c);
  bool u6_ptext_input;          // plan 109 §513 C3-1b stage 3d: an input waits in 0xB6BE (0x154AE's cursor glyph at the cursor)
  uint8 u6_ptext_phase, u6_ptext_wait; // the glyph 5 + phase, advanced every MSGSCROLL_CURSOR_DELAY draws (as MsgScroll's ankh)

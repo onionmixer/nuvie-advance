@@ -82,6 +82,7 @@ class InventoryView : public View {
  void u6_draw_hang_frame(); // plan 109 §513 R2b-2b: 0x1E2B5's frame drawn before its store hangs (E70D set)
  void u6_draw_ecc4_hang_frame(int k, bool stack); // plan 109 §513 R2b-2b3a: the frame up to cell k's plot (ECC4 lo = 0)
  void u6_draw_latent_hang_frame(int k, bool stack); // plan 109 §513 R2b-2b3b-1b-1: a later refresh (E70D 0) up to cell k's plot
+ void u6_draw_scroll_hang_frame(int k, bool stack); // plan 109 §513 R2b-2b3b-1b-3a: a grid scroll's 0x1DF45 up to cell k's plot
  bool selftest_show_cursor() const { return show_cursor; } // plan 109i-42 §220b (test only)
  bool get_show_cursor() const { return show_cursor; }
  void moveCursorToSlot(uint8 slot_num);

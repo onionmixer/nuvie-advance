@@ -258,13 +258,25 @@ void InventoryWidget::u6_draw_1df45_parts(uint8 bg)
  * class (0x15371 drew 0x19B onto the screen at the cell first, entry 0x2D) - a key's cell has nothing on the screen yet */
 int InventoryWidget::u6_first_glyph_cell(Actor *a, bool *stack)
 {
- U6LList *inv = a ? a->get_inventory_list() : NULL;
+ return u6_first_glyph_cell_list(a ? a->get_inventory_list() : NULL, 0, stack);
+}
+
+int InventoryWidget::u6_first_glyph_cell_shown(bool *stack) const
+{
+ U6LList *inv = container_obj ? container_obj->container : (actor ? actor->get_inventory_list() : NULL); // (as display_inventory_list)
+ return u6_first_glyph_cell_list(inv, row_offset * 4, stack);
+}
+
+int InventoryWidget::u6_first_glyph_cell_list(U6LList *inv, int skip, bool *stack)
+{
  int cell = 0;
  for(U6Link *link = inv ? inv->start() : NULL; link != NULL && cell < 12; link = link->next)
    {
     Obj *obj = (Obj *)link->data;
     if(grid_skip(obj))
       continue;
+    if(skip > 0)
+      { skip--; continue; } // (the listed objects before the window, ds:07CE)
     bool hit = false, st = false;
     if(obj->obj_n == 64)
       hit = (U6InvCell::glyph(obj->quality + 9, 0xB6BE) & 0xFFFE) != 0; // (bits 15..1: 5 x 3)
@@ -766,6 +778,8 @@ bool InventoryWidget::up_arrow()
       uint32 n = u6_shown_count();
       if(row_offset * 4 > 3 && n <= (uint32)(row_offset * 4 + 8))
         row_offset--;
+      if(Game::get_game()->get_view_manager()->u6_latent_scroll_hang())
+        return true; // [U6 orig] plan 109 §513 R2b-2b3b-1b-3a: 0x1E48E -> 0x1DF45 hangs at the window's first glyph cell
      }
    Redraw();
    Game::get_game()->get_view_manager()->u6_status_number(false); // [U6 orig] 0x1E48E (up): the page move redraws 0x1DF45 (plan 109i-39b2)
@@ -796,6 +810,8 @@ bool InventoryWidget::down_arrow()
     row_offset++;
     if(row_offset * 4 > 3 && num_objects <= (uint32)(row_offset * 4 + 8))
       row_offset--;
+    if(Game::get_game()->get_view_manager()->u6_latent_scroll_hang())
+      return true; // [U6 orig] plan 109 §513 R2b-2b3b-1b-3a: 0x1E45A -> 0x1DF45 hangs at the window's first glyph cell
     Redraw();
     Game::get_game()->get_view_manager()->u6_status_number(false); // [U6 orig] 0x1E45A (down) (plan 109i-39b2)
     Game::get_game()->get_view_manager()->u6_ptext_seed_1df45(); // (C3-1b)

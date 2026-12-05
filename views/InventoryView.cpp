@@ -219,6 +219,18 @@ void InventoryView::u6_draw_latent_hang_frame(int k, bool stack)
    inventory_widget->u6_draw_1df45_hang(k, stack);
 }
 
+/* [U6 orig] plan 109 §513 R2b-2b3b-1b-3a: 0x1E45A / 0x1E48E -> 0x1DF45 alone: the grid fill (0xF8,0x10)-(0x137,0x4F), 0x1DB44's slots,
+ * E709's icon, the window's cells 0..k-1 and cell k's 0x19B (a stack class) - the rest (name, figure, icons, "E:" / "I:" and numbers,
+ * arrows) stays as the last page drew it (1DF45.c 13-60; arrows only after the cells) */
+void InventoryView::u6_draw_scroll_hang_frame(int k, bool stack)
+{
+ screen->fill(bg_color, area.x + (0xF8 - 0xB0), area.y + (0x10 - 0x08), 0x137 - 0xF8 + 1, 0x4F - 0x10 + 1);
+ if(doll_widget)
+   doll_widget->u6_draw_slots();
+ if(inventory_widget)
+   inventory_widget->u6_draw_1df45_hang(k, stack);
+}
+
 void InventoryView::u6_show_oob(Actor *root, bool icons, const std::string &name, Actor *combat)
 {
  ++u6_content_version;
