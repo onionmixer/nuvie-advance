@@ -2032,7 +2032,7 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
  if(getenv("U6_SCROLL_TRACE"))
    {
     if(k < 0) fprintf(stderr, "U6OOB inventory %d e70d %d: hang 0x1491E (frame, cursors off)\n", n, e70d); // (test only)
-    else if(latent == 2) fprintf(stderr, "U6OOB latent inventory scroll root %d row %d: hang 0x15294 cell %d (frame, cursors off)\n", e70d,
+    else if(latent == 2) fprintf(stderr, "U6OOB latent inventory %s root %d row %d: hang 0x15294 cell %d (frame, cursors off)\n", u6_latent_what, e70d,
                                  (int)inventory_view->get_inventory_widget()->u6_row_offset(), k); // (test only)
     else if(latent) fprintf(stderr, "U6OOB latent inventory root %d: hang 0x15294 cell %d (frame, cursors off)\n", e70d, k); // (test only)
     else fprintf(stderr, "U6OOB inventory %d e70d %d: hang 0x15294 cell %d (frame, cursors off)\n", n, e70d, k); // (test only)
@@ -2052,16 +2052,27 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
  * move 07CE by a row and call 0x1DF45 alone - with ds:ECC4 lo = 0 left behind (R2b-2b3b-1a) its first plot through entry 9 loops
  * (45AA:3154) at the window's first glyph cell (a key letter / quantity digit). Called after the row change (and 0x1DF45's one-row
  * correction), before the redraw; true: hung */
-bool ViewManager::u6_latent_scroll_hang()
+bool ViewManager::u6_latent_1df45_hang(bool correct, const char *what)
 {
  if(!u6_ecc4_latent || !inventory_view || current_view != inventory_view)
    return false;
  InventoryWidget *iw = inventory_view->get_inventory_widget();
+ if(!iw)
+   return false;
+ // R2b-2b3b-1b-3b: 0x1E272(A) -> 0x1DA30(A) recounts E6F6 / the caches from A but writes no E709: 0x1DF45 draws the shown list (E709)
+ // from 07CE after its one-row correction on that E6F6 (1DF45.c:24) - computed here, written only when it hangs (the normal path
+ // corrects it itself: u6_status_number / u6_1df45_correct)
+ int row = (int)iw->u6_row_offset();
+ if(correct && row * 4 > 3 && (int)iw->u6_shown_count() <= row * 4 + 8)
+   row--;
  bool stack = false;
- const int k = iw ? iw->u6_first_glyph_cell_shown(&stack) : -1;
+ const int k = iw->u6_first_glyph_cell_shown(&stack, row);
  if(k < 0)
    return false;
+ if(row != (int)iw->u6_row_offset())
+   iw->u6_set_row(row);
  Actor *root = iw->get_actor();
+ u6_latent_what = what;
  u6_refresh_hang(0, root ? root->get_actor_num() : 0, k, stack, 2);
  return true;
 }

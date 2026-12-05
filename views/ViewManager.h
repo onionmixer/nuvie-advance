@@ -83,7 +83,8 @@ class ViewManager
  uint16 u6_e79d, u6_e79f; // plan 109 §513 2b C3b-2: ds:E79D (the "look" rerun offset, 0x20D63 / 0x2105E; N 0xA4 / 0xA5), ds:E79F (0x20D5F, no reader; N 0xA6 / 0xA7)
  uint8 u6_e6f9[9];        // plan 109 §513 C2a: ds:E6F9[roster slot] (two-handed), [8] = ds:E701 (a root outside the roster)
  uint8 u6_e70b;           // plan 109 §513 C2a: ds:E70B (two-handed, E70D's actor)
- bool u6_ecc4_latent;     // plan 109 §513 R2b-2b3b-1a: ds:ECC4 lo = 0 left by the refresh (N 0x5CB, no glyph cell) - kept for the ViewManager's life
+ bool u6_ecc4_latent;
+ const char *u6_latent_what = "scroll"; // (R2b-2b3b-1b-3b: the trace's caller name)     // plan 109 §513 R2b-2b3b-1a: ds:ECC4 lo = 0 left by the refresh (N 0x5CB, no glyph cell) - kept for the ViewManager's life
 
  Configuration *config;
  int game_type;
@@ -247,7 +248,8 @@ class ViewManager
  void u6_stats_cells(Actor *a, const char *name, U6PanelText &before, U6PanelText &after); // plan 109 §513 W4: 0x1D4DA's text
  void u6_draw_cells(const U6PanelText &t, int row0, int row1, uint8 bg); // those cells, opaque, on the panel
  void u6_refresh_hang(int n, int e70d, int k = -1, bool stack = false, int latent = 0); // (latent 1: a refresh, 2: a grid scroll)
- bool u6_latent_scroll_hang(); // plan 109 §513 R2b-2b3b-1b-3a: a grid scroll (0x1E45A / 0x1E48E) in the latent state // plan 109 §513 R2b-2b: 0x1E2B5's store ECBA / ECBB := 0 - the frame, then the hang (R2b-2b3a: k >= 0 - ECC4 lo := 0, the hang at cell k's plot; R2b-2b3b-1b-1: latent - a later refresh of root e70d)
+ bool u6_latent_scroll_hang() { return u6_latent_1df45_hang(false, "scroll"); } // plan 109 §513 R2b-2b3b-1b-3a: a grid scroll (0x1E45A / 0x1E48E) in the latent state
+ bool u6_latent_1df45_hang(bool correct, const char *what); // (R2b-2b3b-1b-3b: correct - 0x1E272's 0x1DF45: the one-row correction on the cached E6F6 first) // plan 109 §513 R2b-2b: 0x1E2B5's store ECBA / ECBB := 0 - the frame, then the hang (R2b-2b3a: k >= 0 - ECC4 lo := 0, the hang at cell k's plot; R2b-2b3b-1b-1: latent - a later refresh of root e70d)
  void u6_ptext_echo(int c);
  bool u6_ptext_input;          // plan 109 §513 C3-1b stage 3d: an input waits in 0xB6BE (0x154AE's cursor glyph at the cursor)
  uint8 u6_ptext_phase, u6_ptext_wait; // the glyph 5 + phase, advanced every MSGSCROLL_CURSOR_DELAY draws (as MsgScroll's ankh)

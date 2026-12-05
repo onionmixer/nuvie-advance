@@ -65,7 +65,7 @@ protected:
  void u6_draw_1df45_parts(uint8 bg); // plan 109 §513 C3-2: the icon, the arrows (cleared), the cells
  static int u6_first_glyph_cell(Actor *a, bool *stack); // plan 109 §513 R2b-2b3a: the first page cell reaching 0x15250's entry-9 plot (-1: none)
  static int u6_first_glyph_cell_list(U6LList *inv, int skip, bool *stack); // (R2b-2b3b-1b-3a: the shown list, skip listed objects first)
- int u6_first_glyph_cell_shown(bool *stack) const; // (R2b-2b3b-1b-3a: the grid's own list - container or actor - from row_offset * 4)
+ int u6_first_glyph_cell_shown(bool *stack, int row = -1) const; // (R2b-2b3b-1b-3a: the grid's own list - container or actor - from row (-1: row_offset) * 4)
  void u6_draw_1df45_hang(int k, bool stack); // plan 109 §513 R2b-2b3a: 0x1DF45's icon and cells 0..k-1, cell k's 0x19B (a stack class)
  int u6_cell_limit = -1; // (R2b-2b3a: display_inventory_list stops at this cell; -1 none)
  void u6_grid_trace_clear() { for(int i = 0; i < 12; i++) u6_grid_trace[i] = NULL; }

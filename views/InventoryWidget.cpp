@@ -261,10 +261,10 @@ int InventoryWidget::u6_first_glyph_cell(Actor *a, bool *stack)
  return u6_first_glyph_cell_list(a ? a->get_inventory_list() : NULL, 0, stack);
 }
 
-int InventoryWidget::u6_first_glyph_cell_shown(bool *stack) const
+int InventoryWidget::u6_first_glyph_cell_shown(bool *stack, int row) const
 {
  U6LList *inv = container_obj ? container_obj->container : (actor ? actor->get_inventory_list() : NULL); // (as display_inventory_list)
- return u6_first_glyph_cell_list(inv, row_offset * 4, stack);
+ return u6_first_glyph_cell_list(inv, (row < 0 ? row_offset : row) * 4, stack);
 }
 
 int InventoryWidget::u6_first_glyph_cell_list(U6LList *inv, int skip, bool *stack)

@@ -3520,6 +3520,8 @@ bool Event::u6_get_rec(Obj *r, MapCoord coord) {
   }
   if (u6_same && u6_92)
     { view_manager->u6_cache_count_member(); view_manager->u6_cache_fill_member(); view_manager->u6_e70f_clear(); } // [U6 orig] plan 109 §513 C1a / C2a / 2b: 0x3137B 0x1E272(roster[04B3])
+  if (u6_same && u6_92 && view_manager->u6_latent_1df45_hang(true, "get"))
+    return true; // [U6 orig] plan 109 §513 R2b-2b3b-1b-3b: that 0x1E272's 0x1DF45 hangs at the first glyph cell (the latent ECC4 state)
   view_manager->u6_status_number(true); // [U6 orig] 0x3137B: 0x1E272 redraws the inventory (plan 109i-39b2)
   if (u6_same && u6_92)
     view_manager->u6_e70f_capture(); // (2b: its 0x1DF45's grid)
