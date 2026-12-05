@@ -1615,6 +1615,15 @@ void ViewManager::u6_show_1e2b5_root()
       }
     else
       {
+       if(e70d0 != 0 && (n == 0x5C1 || n == 0x5C2))
+         {
+          // [U6 orig] plan 109 §513 R2b-2b: the store 0x1E435 writes ECBA / ECBB := 0 - the far pointer ECB8:ECBA to the driver
+          // (45AA -> 4500 / 00AA); the next call through it, 0x1DF45's 17494 flush of the buffered "I:" (0x148C6, IDA 0x1491E),
+          // faults for good (r2b2/b1: the frame at the store stays). E70D 0 does not get here for these N (the name at
+          // ds:82C4 / 82D2 not modelled: Event::u6_raw_view refuses)
+          u6_refresh_hang(n, e70d0);
+          return;
+         }
        const char *w = "none";
        if(n <= 8) { u6_e6f9[n] = 0; w = "E6F9 slot"; }
        else if(n < 0x10) { u6_e6f9_hi[n - 9] = 0; w = "E702..E708 byte"; } // (2b-2b: read through 04B3 by 0x16343 / 0x1DC98 / 0x1DE69)
@@ -1934,6 +1943,34 @@ void ViewManager::u6_weight_cells(Actor *a, bool labels, U6PanelText &t)
  t.cursor(9, 0xB); for(int k = 0; k < 6; k++) t.put(' ');
  t.cursor(9, 0xB); for(const char *p = i + 2; *p; p++) t.put((uint8)*p);
  t.put(-1);
+}
+
+void ViewManager::u6_refresh_hang(int n, int e70d)
+{
+ Game *g = Game::get_game();
+ Screen *s = g->get_screen();
+ MsgScroll *scroll = g->get_scroll();
+ if(scroll) // (the original's prompt without the ankh: the input wait never comes)
+   { scroll->set_show_cursor(false); scroll->Display(true); }
+ inventory_view->set_show_cursor(false);
+ inventory_view->u6_draw_hang_frame(); // (no gui->Display: the map / other widgets are left as last drawn, as in the original)
+ const SDL_Rect pa = inventory_view->GetRect();
+ const int ox = pa.x - 176, oy = pa.y - 8; // (the panel's offset, as u6_draw_hang_frame)
+ s->update(0xA8 + ox, 6 + oy, 0x138 - 0xA8 + 1, 0x67 - 6 + 1);
+ if(scroll)
+   { const SDL_Rect r = scroll->GetRect(); s->update(r.x, r.y, r.w, r.h); }
+ s->preformUpdate();
+ if(getenv("U6_SCROLL_TRACE"))
+   fprintf(stderr, "U6OOB inventory %d e70d %d: hang 0x1491E (frame, cursors off)\n", n, e70d); // (test only)
+ if(getenv("U6_HANG_PIXELS")) // (test only): the fill rectangle's raw pixels and the palette
+   {
+    fprintf(stderr, "U6HANGPIX 168 6 145 98 ");
+    for(int y = 6; y <= 0x67; y++) for(int x = 0xA8; x <= 0x138; x++) fprintf(stderr, "%x,", (unsigned)s->selftest_raw(x + ox, y + oy));
+    fprintf(stderr, "\nU6HANGPAL ");
+    for(int i = 0; i < 256; i++) fprintf(stderr, "%x,", (unsigned)s->selftest_colour((uint8)i));
+    fprintf(stderr, "\n");
+   }
+ U6ObjListBridge::get()->u6_hang("inventory", "0x1491E");
 }
 
 void ViewManager::u6_draw_cells(const U6PanelText &t, int row0, int row1, uint8 bg)

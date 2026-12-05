@@ -79,6 +79,7 @@ class InventoryView : public View {
  bool set_actor(Actor *actor, bool pickpocket = false);
  unsigned long long u6_actor_version() const { return u6_content_version; }
  void set_show_cursor(bool state);
+ void u6_draw_hang_frame(); // plan 109 §513 R2b-2b: 0x1E2B5's frame drawn before its store hangs (E70D set)
  bool selftest_show_cursor() const { return show_cursor; } // plan 109i-42 §220b (test only)
  bool get_show_cursor() const { return show_cursor; }
  void moveCursorToSlot(uint8 slot_num);

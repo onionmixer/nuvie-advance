@@ -147,6 +147,23 @@ void InventoryView::u6_show_e70d(Actor *a)
 /* [U6 orig] plan 109 §513 W6-1b-2b-1: 0x1E2B5 with 04B3 = N past the roster (1E2B5.c 16-53): with E70D 0 (before the write) the
  * name at ds:3236 + 0xE N and the icons 0x183 (04B3 > 0), 0x180, 0x181, 0x187 (04B3 != 0) - 0x184 (04B3 < 8E50 - 1) never;
  * the root = E709 after the E6F9 + N write (an actor: roster bytes and E70D are actor numbers); 0x1D40C's combat line of A */
+/* [U6 orig] plan 109 §513 R2b-2b: 0x1E2B5 with E70D set, up to its store 0x1E435 (IDA 0x1E2E3-0x1E301, 1E2B5.c 14-30): the fill
+ * entry 0x12 (x 0xA8..0x138, y 6..0x67, inclusive - the driver 45AA:2ADF), 0x3973F's figure 0x170..0x173 at (0xC0, 0x20), "E:" at
+ * (9, 0) and "I:" at (9, 9) through 0x1753A - "I:" still in its word buffer (no flush before the hang: measured, r2b2/b1).
+ * Drawn on the screen surface over the last frame; nothing else of the panel (no name / icons / slots / grid / weights) */
+void InventoryView::u6_draw_hang_frame()
+{
+ ViewManager *vm = Game::get_game()->get_view_manager();
+ const int ox = area.x - 176, oy = area.y - 8; // (the panel's own offset: game offsets + original-plus, ViewManager.cpp:112-118)
+ screen->fill(bg_color, 0xA8 + ox, 6 + oy, 0x138 - 0xA8 + 1, 0x67 - 6 + 1);
+ if(doll_widget)
+   doll_widget->u6_draw_figure();
+ ViewManager::U6PanelText t;
+ t.cursor(9, 0); t.put('E'); t.put(':');
+ t.cursor(9, 9); t.put('I'); t.put(':'); // (buffered: not in the cells)
+ vm->u6_draw_cells(t, 9, 9, bg_color);
+}
+
 void InventoryView::u6_show_oob(Actor *root, bool icons, const std::string &name, Actor *combat)
 {
  ++u6_content_version;
