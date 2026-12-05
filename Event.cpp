@@ -7109,10 +7109,12 @@ bool Event::u6_oob_clear_stop(const char *cmd) {
  * writes 033A, so 0x171F4 / 0x171FB's 0x13A67 leaves this panel (1E69B.c 78-80, 1E988.c 30-33; a torch's 0x1AC65 / 0x1A968 may set it). nuvie: the widget's root (E709) kept, the
  * caches from a, the 0x1DF45 redraw (over the stats / Look / Cast list too); the E70F cells cleared (0x1E27E) before it and
  * written by its grid (plan 109 §513 2b) */
-void Event::u6_end_1e272(Actor *a) {
+void Event::u6_end_1e272(Actor *a, const char *what) {
   view_manager->u6_cache_count(a);
   view_manager->u6_cache_fill(a, NULL, true);
   view_manager->u6_e70f_clear();
+  if (view_manager->u6_latent_1df45_hang(true, what))
+    return; // [U6 orig] plan 109 §513 R2b-2b3b-1b-3e: in the latent state 0x1DF45 hangs at the window's first glyph cell (the inventory view only)
   view_manager->u6_redraw_1df45_ungated();
 }
 
@@ -7195,7 +7197,7 @@ bool Event::u6_ready(Obj *obj) {
       // its return (the record), E6F6 - 1, then 0x1E272(roster[04B3])
       view_manager->u6_cache_set_slot(u6s, U6ObjListBridge::get()->obj_record(obj));
       if (game_type_u6() && m && (view_manager->u6_oob >= 0 || (m->is_in_party() && !u6_e70d_shown_holder(h)))) // (W6-1b-2b-1: 0x1E272(A) past the roster)
-        u6_end_1e272(m); // (W6-1b-4a / 2b-2b-2: 0x1E272(roster[04B3]), E709 kept)
+        u6_end_1e272(m, "ready"); // (W6-1b-4a / 2b-2b-2: 0x1E272(roster[04B3]), E709 kept)
       else {
         view_manager->u6_cache_count_member();
         view_manager->u6_cache_fill_member();
@@ -7252,7 +7254,7 @@ bool Event::u6_ready(Obj *obj) {
     // is W6-1b-4b's)
     if (getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST ready: 0x1E853 0x1E272 refresh\n"); // (F-fade-c1 order check)
     if (game_type_u6() && m && (view_manager->u6_oob >= 0 || (m->is_in_party() && !u6_e70d_shown_holder(h)))) // (W6-1b-2b-1: 0x1E272(A) past the roster)
-      u6_end_1e272(m);
+      u6_end_1e272(m, "ready");
     else {
       view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x1E853 0x1E272(roster[04B3]) - only after a Ready
       view_manager->u6_cache_fill_member(); // (C2a: its slots)
@@ -7386,7 +7388,7 @@ bool Event::u6_unready(Obj *obj) {
     }
   }
   if (game_type_u6() && m && (view_manager->u6_oob >= 0 || (m->is_in_party() && !u6_e70d_shown_holder(h)))) { // (E70D shown: as Ready, W6-1b-4b; W6-1b-2b-1: 0x1E272(A) past the roster)
-    u6_end_1e272(m); // [U6 orig] W6-1b-4a / 2b-2b-2: 0x1EA73 0x1E272(roster[04B3]) - also after a refusal (1E988.c 41), E709 kept
+    u6_end_1e272(m, "unready"); // [U6 orig] W6-1b-4a / 2b-2b-2: 0x1EA73 0x1E272(roster[04B3]) - also after a refusal (1E988.c 41), E709 kept
   } else {
   view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x1EA73 0x1E272(roster[04B3]) - also after a refusal (1E988.c 41)
   view_manager->u6_cache_fill_member(); // (C2a: its slots)
