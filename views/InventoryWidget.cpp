@@ -252,6 +252,56 @@ void InventoryWidget::u6_draw_1df45_parts(uint8 bg)
  display_inventory_list();
 }
 
+/* [U6 orig] plan 109 §513 R2b-2b3a: 0x15371 reaches the plot (entry 9) through 0x15250 for a key (the letter quality + 9) or a
+ * stack class 4 / 2 with digits (0x152BD: none for a signed quantity 10000..32767), and only for a set bit of the glyph word
+ * (15250.c 16-20: 5 rows x 3 columns test bits 15..1). The first such cell among the page's twelve (07CE = 0: 0x1E2B5's entry), in 0x1DF45's order; stack: a stack
+ * class (0x15371 drew 0x19B onto the screen at the cell first, entry 0x2D) - a key's cell has nothing on the screen yet */
+int InventoryWidget::u6_first_glyph_cell(Actor *a, bool *stack)
+{
+ U6LList *inv = a ? a->get_inventory_list() : NULL;
+ int cell = 0;
+ for(U6Link *link = inv ? inv->start() : NULL; link != NULL && cell < 12; link = link->next)
+   {
+    Obj *obj = (Obj *)link->data;
+    if(grid_skip(obj))
+      continue;
+    bool hit = false, st = false;
+    if(obj->obj_n == 64)
+      hit = (U6InvCell::glyph(obj->quality + 9, 0xB6BE) & 0xFFFE) != 0; // (bits 15..1: 5 x 3)
+    else
+      {
+       int c = U6ObjList::Mem::stack_class((obj->obj_n & 0x3FF) | ((obj->frame_n & 0x3F) << 10));
+       if(c != 0)
+         {
+          st = true;
+          sint16 v = (sint16)(c == 4 ? obj->qty : (obj->qty & 0xFF));
+          int n = v < 10 ? 1 : v < 100 ? 2 : v < 1000 ? 3 : v < 10000 ? 4 : 0;
+          for(int k = 0; k < n && !hit; k++)
+            { hit = (U6InvCell::glyph(v % 10, 0xB6BE) & 0xFFFE) != 0; v = (sint16)(v / 10); }
+         }
+      }
+    if(hit)
+      { if(stack) *stack = st; return cell; }
+    cell++;
+   }
+ return -1;
+}
+
+void InventoryWidget::u6_draw_1df45_hang(int k, bool stack)
+{
+ if(!actor)
+   return;
+ display_inventory_container();
+ u6_cell_limit = k;
+ display_inventory_list();
+ u6_cell_limit = -1;
+ if(stack && k >= 0 && k < 12)
+   {
+    const Tile *bg = tile_manager->get_tile(0x19B);
+    screen->blit((area.x+objlist_offset_x)+(k % 4)*16, area.y+objlist_offset_y+(k / 4)*16, (unsigned char *)bg->data,8,16,16,16,true);
+   }
+}
+
 void InventoryWidget::display_inventory_list()
 {
  const Tile *tile;
@@ -315,6 +365,8 @@ void InventoryWidget::display_inventory_list()
        if(game_type == NUVIE_GAME_U6)
          {   // [U6 orig] plan 109 §513: 0x1DF45's cells - empty 0x19A, occupied 0x15371 / 0x152BD (U6InventoryCell.h)
           uint16 cx = (area.x+objlist_offset_x)+j*16, cy = area.y+objlist_offset_y+i*16;
+          if(u6_cell_limit >= 0 && i * 4 + j >= u6_cell_limit)
+            return; // (R2b-2b3a: the plot at cell u6_cell_limit hangs)
           if(tile == empty_tile)
             screen->blit(cx,cy,(unsigned char *)empty_tile->data,8,16,16,16,true);
           else

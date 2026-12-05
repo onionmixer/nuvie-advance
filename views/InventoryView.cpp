@@ -164,6 +164,28 @@ void InventoryView::u6_draw_hang_frame()
  vm->u6_draw_cells(t, 9, 9, bg_color);
 }
 
+/* [U6 orig] plan 109 §513 R2b-2b3a: 0x1E2B5 with E70D set and its store ECC4 lo := 0 (the block pointer -> the jump table), then
+ * 0x1DF45 drawn as usual - its 17494 flushes "I:" (entry 0x1E reads the block at cs:0052 directly), the grid fill, 0x1DB44's slots,
+ * E709's icon, the cells - until the first plot through entry 9 (now 45AA:3154: the RLE loop 317D..318F, r2b2/b3/ecc4q) at cell k */
+void InventoryView::u6_draw_ecc4_hang_frame(int k, bool stack)
+{
+ ViewManager *vm = Game::get_game()->get_view_manager();
+ const int ox = area.x - 176, oy = area.y - 8;
+ screen->fill(bg_color, 0xA8 + ox, 6 + oy, 0x138 - 0xA8 + 1, 0x67 - 6 + 1);
+ if(doll_widget)
+   doll_widget->u6_draw_figure();
+ ViewManager::U6PanelText t;
+ t.cursor(9, 0); t.put('E'); t.put(':');
+ t.cursor(9, 9); t.put('I'); t.put(':');
+ t.put(-1); // (0x1DF45's 17494 flush)
+ vm->u6_draw_cells(t, 9, 9, bg_color);
+ screen->fill(bg_color, area.x + (0xF8 - 0xB0), area.y + (0x10 - 0x08), 0x137 - 0xF8 + 1, 0x4F - 0x10 + 1);
+ if(doll_widget)
+   doll_widget->u6_draw_slots();
+ if(inventory_widget)
+   inventory_widget->u6_draw_1df45_hang(k, stack);
+}
+
 void InventoryView::u6_show_oob(Actor *root, bool icons, const std::string &name, Actor *combat)
 {
  ++u6_content_version;

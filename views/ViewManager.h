@@ -244,7 +244,7 @@ class ViewManager
  void u6_weight_cells(Actor *a, bool labels, U6PanelText &out); // plan 109 §513 W1: 0x1E2B5 / 0x1DF45's weight line in 0xB6BE
  void u6_stats_cells(Actor *a, const char *name, U6PanelText &before, U6PanelText &after); // plan 109 §513 W4: 0x1D4DA's text
  void u6_draw_cells(const U6PanelText &t, int row0, int row1, uint8 bg); // those cells, opaque, on the panel
- void u6_refresh_hang(int n, int e70d); // plan 109 §513 R2b-2b: 0x1E2B5's store ECBA / ECBB := 0 - the frame, then the hang
+ void u6_refresh_hang(int n, int e70d, int k = -1, bool stack = false); // plan 109 §513 R2b-2b: 0x1E2B5's store ECBA / ECBB := 0 - the frame, then the hang (R2b-2b3a: k >= 0 - ECC4 lo := 0, the hang at cell k's plot)
  void u6_ptext_echo(int c);
  bool u6_ptext_input;          // plan 109 §513 C3-1b stage 3d: an input waits in 0xB6BE (0x154AE's cursor glyph at the cursor)
  uint8 u6_ptext_phase, u6_ptext_wait; // the glyph 5 + phase, advanced every MSGSCROLL_CURSOR_DELAY draws (as MsgScroll's ankh)

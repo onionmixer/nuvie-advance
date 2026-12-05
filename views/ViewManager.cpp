@@ -1615,6 +1615,20 @@ void ViewManager::u6_show_1e2b5_root()
       }
     else
       {
+       if(e70d0 != 0 && n == 0x5CB)
+         {
+          // [U6 orig] plan 109 §513 R2b-2b3a: the store 0x1E435 writes ECC4 lo := 0 - the driver's parameter block pointer
+          // 45AA:0052 -> 45AA:0000 (its jump table); 0x1DF45 then draws as usual until the first plot through entry 9 (its rel16 now
+          // the colours 48 / 31: 45AA:3154, an endless loop - r2b2/b3/ecc4q). Without such a plot on the page the refresh ends
+          // as usual (r2b2/b2: the screen as the original's up to the input wait); the state left behind is R2b-2b3b's (traced below)
+          bool stack = false;
+          const int k = InventoryWidget::u6_first_glyph_cell(Game::get_game()->get_actor_manager()->get_actor((uint8)e70d0), &stack);
+          if(k >= 0)
+            {
+             u6_refresh_hang(n, e70d0, k, stack);
+             return;
+            }
+         }
        if(e70d0 != 0 && (n == 0x5C1 || n == 0x5C2))
          {
           // [U6 orig] plan 109 §513 R2b-2b: the store 0x1E435 writes ECBA / ECBB := 0 - the far pointer ECB8:ECBA to the driver
@@ -1945,7 +1959,7 @@ void ViewManager::u6_weight_cells(Actor *a, bool labels, U6PanelText &t)
  t.put(-1);
 }
 
-void ViewManager::u6_refresh_hang(int n, int e70d)
+void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack)
 {
  Game *g = Game::get_game();
  Screen *s = g->get_screen();
@@ -1953,7 +1967,19 @@ void ViewManager::u6_refresh_hang(int n, int e70d)
  if(scroll) // (the original's prompt without the ankh: the input wait never comes)
    { scroll->set_show_cursor(false); scroll->Display(true); }
  inventory_view->set_show_cursor(false);
- inventory_view->u6_draw_hang_frame(); // (no gui->Display: the map / other widgets are left as last drawn, as in the original)
+ if(k < 0)
+   inventory_view->u6_draw_hang_frame(); // (no gui->Display: the map / other widgets are left as last drawn, as in the original)
+ else
+   {
+    // R2b-2b3a: 0x1DF45 draws E709 = E70D's actor, page 0 (07CE = 0), the doll's slots from a fresh snapshot (no cursor traces)
+    Actor *root = g->get_actor_manager()->get_actor((uint8)e70d);
+    DollWidget *dw = inventory_view->get_doll_widget();
+    InventoryWidget *iw = inventory_view->get_inventory_widget();
+    if(dw) { dw->set_actor(root); dw->u6_trace_clear(); }
+    if(iw) { iw->set_actor(root); iw->set_container(NULL); iw->u6_set_row(0); iw->u6_grid_trace_clear(); }
+    if(dw) u6_doll_snapshot(dw, u6_two_hand_flag());
+    inventory_view->u6_draw_ecc4_hang_frame(k, stack);
+   }
  const SDL_Rect pa = inventory_view->GetRect();
  const int ox = pa.x - 176, oy = pa.y - 8; // (the panel's offset, as u6_draw_hang_frame)
  s->update(0xA8 + ox, 6 + oy, 0x138 - 0xA8 + 1, 0x67 - 6 + 1);
@@ -1961,7 +1987,10 @@ void ViewManager::u6_refresh_hang(int n, int e70d)
    { const SDL_Rect r = scroll->GetRect(); s->update(r.x, r.y, r.w, r.h); }
  s->preformUpdate();
  if(getenv("U6_SCROLL_TRACE"))
-   fprintf(stderr, "U6OOB inventory %d e70d %d: hang 0x1491E (frame, cursors off)\n", n, e70d); // (test only)
+   {
+    if(k < 0) fprintf(stderr, "U6OOB inventory %d e70d %d: hang 0x1491E (frame, cursors off)\n", n, e70d); // (test only)
+    else fprintf(stderr, "U6OOB inventory %d e70d %d: hang 0x15294 cell %d (frame, cursors off)\n", n, e70d, k); // (test only)
+   }
  if(getenv("U6_HANG_PIXELS")) // (test only): the fill rectangle's raw pixels and the palette
    {
     fprintf(stderr, "U6HANGPIX 168 6 145 98 ");
@@ -1970,7 +1999,7 @@ void ViewManager::u6_refresh_hang(int n, int e70d)
     for(int i = 0; i < 256; i++) fprintf(stderr, "%x,", (unsigned)s->selftest_colour((uint8)i));
     fprintf(stderr, "\n");
    }
- U6ObjListBridge::get()->u6_hang("inventory", "0x1491E");
+ U6ObjListBridge::get()->u6_hang("inventory", k < 0 ? "0x1491E" : "0x15294");
 }
 
 void ViewManager::u6_draw_cells(const U6PanelText &t, int row0, int row1, uint8 bg)
