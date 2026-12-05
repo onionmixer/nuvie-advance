@@ -1516,8 +1516,26 @@ void ViewManager::u6_panel_refresh()
    actor_view->u6_oob_r184 = false; // (W6-1b-2b-1: 0x1D4DA draws no 0x184 past the roster)
  if(current_view != NULL && current_view == (View *)inventory_view && inventory_view->get_inventory_widget())
    {
+    const bool latent0 = u6_ecc4_latent; // (R2b-2b3b-1b-1: the state before this refresh - u6_show_1e2b5_root may set it)
     u6_show_1e2b5_root(); // plan 109 §513 2c-1: E70D's actor when set
     inventory_view->get_inventory_widget()->set_container(NULL); // the page 0, the root's own list (ds:E709)
+    if(latent0 && !(u6_e70d == 0 && u6_oob < 0 && inventory_view->u6_showing_member()) && getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6OOB latent inventory e70d %d oob %d member %d: not modelled (stop)\n", u6_e70d, u6_oob,
+              inventory_view->u6_showing_member() ? 1 : 0); // (test only: R2b-2b3b-1b-1 models the member route only)
+    if(latent0 && u6_e70d == 0 && u6_oob < 0 && inventory_view->u6_showing_member())
+      {
+       // [U6 orig] plan 109 §513 R2b-2b3b-1b-1: with ds:ECC4 lo = 0 left behind (R2b-2b3b-1a) 0x1E2B5 draws the page as usual until
+       // 0x1DF45's first plot through entry 9 (45AA:3154: the RLE loop 317D..318F) - the first key letter / quantity digit on page 0
+       // (r2b2/b8: F4 = Iolo, cell 3 gold 15; the frame = the name, the doll, the command icons, "E:" / "I:", cells 0..2)
+       bool stack = false;
+       Actor *root = inventory_view->get_inventory_widget()->get_actor();
+       const int k = InventoryWidget::u6_first_glyph_cell(root, &stack);
+       if(k >= 0)
+         {
+          u6_refresh_hang(0, root ? root->get_actor_num() : 0, k, stack, true);
+          return;
+         }
+      }
     u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 13A67 -> 0x1E2B5 -> 0x1E272 (the cells before 0x1DF45's doll)
     u6_status_number(false);
     u6_e70f_capture(); // (0x1DF45's grid)
@@ -1964,7 +1982,7 @@ void ViewManager::u6_weight_cells(Actor *a, bool labels, U6PanelText &t)
  t.put(-1);
 }
 
-void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack)
+void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, bool latent)
 {
  Game *g = Game::get_game();
  Screen *s = g->get_screen();
@@ -1974,6 +1992,16 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack)
  inventory_view->set_show_cursor(false);
  if(k < 0)
    inventory_view->u6_draw_hang_frame(); // (no gui->Display: the map / other widgets are left as last drawn, as in the original)
+ else if(latent)
+   {
+    // R2b-2b3b-1b-1: a refresh (E70D 0) of the shown root after the latent state - page 0, a fresh doll snapshot (0x1DF45's 0x1DB44)
+    DollWidget *dw = inventory_view->get_doll_widget();
+    InventoryWidget *iw = inventory_view->get_inventory_widget();
+    if(dw) dw->u6_trace_clear();
+    if(iw) { iw->set_container(NULL); iw->u6_set_row(0); iw->u6_grid_trace_clear(); }
+    if(dw) u6_doll_snapshot(dw, u6_two_hand_flag());
+    inventory_view->u6_draw_latent_hang_frame(k, stack);
+   }
  else
    {
     // R2b-2b3a: 0x1DF45 draws E709 = E70D's actor, page 0 (07CE = 0), the doll's slots from a fresh snapshot (no cursor traces)
@@ -1994,6 +2022,7 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack)
  if(getenv("U6_SCROLL_TRACE"))
    {
     if(k < 0) fprintf(stderr, "U6OOB inventory %d e70d %d: hang 0x1491E (frame, cursors off)\n", n, e70d); // (test only)
+    else if(latent) fprintf(stderr, "U6OOB latent inventory root %d: hang 0x15294 cell %d (frame, cursors off)\n", e70d, k); // (test only)
     else fprintf(stderr, "U6OOB inventory %d e70d %d: hang 0x15294 cell %d (frame, cursors off)\n", n, e70d, k); // (test only)
    }
  if(getenv("U6_HANG_PIXELS")) // (test only): the fill rectangle's raw pixels and the palette

@@ -186,6 +186,39 @@ void InventoryView::u6_draw_ecc4_hang_frame(int k, bool stack)
    inventory_widget->u6_draw_1df45_hang(k, stack);
 }
 
+/* [U6 orig] plan 109 §513 R2b-2b3b-1b-1: 0x1E2B5 (E70D 0) after the latent state - the fill, the name, the figure, "E:" / "I:" (buffered),
+ * the command icons (1E2B5.c 20-36), then 0x1E272 -> 0x1DF45: the flush, the grid fill, 0x1DB44's slots, E709's icon, cells 0..k-1 and
+ * cell k's 0x19B (a stack class) - its first plot hangs (r2b2/b8/ecc4/VGA_FAIL). No arrows / weights / combat mode (drawn after) */
+void InventoryView::u6_draw_latent_hang_frame(int k, bool stack)
+{
+ ViewManager *vm = Game::get_game()->get_view_manager();
+ const int ox = area.x - 176, oy = area.y - 8;
+ screen->fill(bg_color, 0xA8 + ox, 6 + oy, 0x138 - 0xA8 + 1, 0x67 - 6 + 1);
+ ViewManager::U6PanelText t;
+ if(is_party_member && party)
+   {
+    // 1E2B5.c 17-19: "%s\n" at (0, (0x11 - len) >> 1) through 0xB6BE (display_name centres by pixels: 4 further right for "Iolo")
+    const char *nm = party->get_actor_name(cur_party_member);
+    const size_t len = nm ? strlen(nm) : 0;
+    int ncol = (int)(((0x11 - (unsigned)len) & 0xFFFF) >> 1);
+    if(ncol > 17) ncol = 17;
+    t.cursor(0, ncol); for(size_t i = 0; i < len; i++) t.put((uint8)nm[i]); t.put('\n');
+   }
+ if(doll_widget)
+   doll_widget->Display(true); // (the figure and the slots: 0x1DB44 draws the slots over it - the same pixels)
+ GUI_Button *b[5] = { left_button, party_button, actor_button, right_button, combat_button };
+ for(int i = 0; i < 5; i++)
+   if(b[i] && b[i]->Status() == WIDGET_VISIBLE)
+     b[i]->Display(true);
+ t.cursor(9, 0); t.put('E'); t.put(':');
+ t.cursor(9, 9); t.put('I'); t.put(':');
+ t.put(-1); // (0x1DF45's 17494 flush)
+ vm->u6_draw_cells(t, 0, 9, bg_color);
+ screen->fill(bg_color, area.x + (0xF8 - 0xB0), area.y + (0x10 - 0x08), 0x137 - 0xF8 + 1, 0x4F - 0x10 + 1);
+ if(inventory_widget)
+   inventory_widget->u6_draw_1df45_hang(k, stack);
+}
+
 void InventoryView::u6_show_oob(Actor *root, bool icons, const std::string &name, Actor *combat)
 {
  ++u6_content_version;
