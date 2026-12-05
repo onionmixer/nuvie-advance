@@ -83,6 +83,7 @@ class ViewManager
  uint16 u6_e79d, u6_e79f; // plan 109 §513 2b C3b-2: ds:E79D (the "look" rerun offset, 0x20D63 / 0x2105E; N 0xA4 / 0xA5), ds:E79F (0x20D5F, no reader; N 0xA6 / 0xA7)
  uint8 u6_e6f9[9];        // plan 109 §513 C2a: ds:E6F9[roster slot] (two-handed), [8] = ds:E701 (a root outside the roster)
  uint8 u6_e70b;           // plan 109 §513 C2a: ds:E70B (two-handed, E70D's actor)
+ bool u6_ecc4_latent;     // plan 109 §513 R2b-2b3b-1a: ds:ECC4 lo = 0 left by the refresh (N 0x5CB, no glyph cell) - kept for the ViewManager's life
 
  Configuration *config;
  int game_type;
@@ -115,6 +116,7 @@ class ViewManager
  std::string DollDataDirString;
 
  public:
+ bool u6_text_pair_frozen() const { return u6_ecc4_latent; } // plan 109 §513 R2b-2b3b-1a: the char draw's colours stay 0x48 / 0x31
 
  ViewManager(Configuration *cfg);
  virtual ~ViewManager();

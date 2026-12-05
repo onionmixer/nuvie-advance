@@ -2722,6 +2722,10 @@ uint8 U6Actor::get_hp_text_color()
   hp_text_color = 0xa;
  else if(get_hp() < 10) //actor is critical, display their hp in red.
   hp_text_color = 0x0c;
+ // [U6 orig] plan 109 §513 R2b-2b3b-1a: after the refresh left ds:ECC4 lo = 0 the char draw keeps 0x48 / 0x31 (r2b2/b6)
+ ViewManager *vm = Game::get_game()->get_view_manager();
+ if(vm && vm->u6_text_pair_frozen())
+  hp_text_color = 0x48;
 
   return hp_text_color;
 }

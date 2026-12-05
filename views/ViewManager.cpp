@@ -80,7 +80,7 @@ ViewManager::ViewManager(Configuration *cfg)
  u6_e79c = 0; memset(u6_e732, 0, sizeof(u6_e732)); u6_b773 = false; // plan 109 §513 2b C3c: ds:E79C / E732 / B773 (BSS)
  u6_e79d = 0; u6_e79f = 0; // plan 109 §513 2b C3b-2: ds:E79D / E79F (BSS, not in the save)
  u6_e70f_view = NULL;
- u6_e70b = 0; u6_look_flag = false; u6_window = 0xB6D0; u6_ptext_input = false; u6_ptext_phase = 0; u6_ptext_wait = 0;
+ u6_e70b = 0; u6_ecc4_latent = false; u6_look_flag = false; u6_window = 0xB6D0; u6_ptext_input = false; u6_ptext_phase = 0; u6_ptext_wait = 0;
  tile_manager = NULL; obj_manager = NULL; party = NULL;
  portrait = NULL; actor_view = NULL; inventory_view = NULL;
  portrait_view = NULL; party_view = NULL; spell_view = NULL;
@@ -1628,6 +1628,10 @@ void ViewManager::u6_show_1e2b5_root()
              u6_refresh_hang(n, e70d0, k, stack);
              return;
             }
+          // R2b-2b3b-1a: no such plot - the refresh ends as usual; from now on 148C6 / 17494 write the window colours into 45AA:000A /
+          // 000B (entry 9's rel16) and the char draw keeps the pair left in 45AA:005C / 005D (B6BE's 0x48 / 0x31): low-HP / poisoned
+          // digits come out in 0x48 (r2b2/b6: 25 pixels 0C -> 48 in the stats and party views). ECC4 is set only at start-up (0x3789A)
+          u6_ecc4_latent = true;
          }
        if(e70d0 != 0 && (n == 0x5C1 || n == 0x5C2))
          {
@@ -1648,6 +1652,7 @@ void ViewManager::u6_show_1e2b5_root()
        else if(n == 0x14) { u6_e70d &= 0xFF00; w = "E70D low"; }
        else if(n == 0x15) { u6_e70d &= 0x00FF; w = "E70D high"; }
        else if(n <= 0x2D) { u6_e6f9_n_write(n, 0); w = "E70F cells (0x1E272 clears them)"; }
+       else if(n == 0x5CB && e70d0 != 0) w = "ECC4 low (latent: text pair 0x48 / 0x31 frozen)"; // R2b-2b3b-1a (set above)
        else if(u6_e6f9_n_modelled(n, 0)) // plan 109 §513 2b C3a: E727 / E7A1 (the conversation's script base) / E7A3..E7A6 - modelled bytes
          {
           u6_e6f9_n_write(n, 0);
@@ -2044,7 +2049,7 @@ void ViewManager::u6_stats_cells(Actor *a, const char *name, U6PanelText &before
  snprintf(b, sizeof(b), "%2d/%d", a->get_magic(), a->get_maxmagic()); t.cursor(7, 10); for(char *p = b; *p; p++) t.put((uint8)*p);
  t.cursor(8, 10); for(const char *p = "Health"; *p; p++) t.put((uint8)*p);
  t.cursor(9, 10);
- t.fg = a->is_poisoned() ? 0x0A : (a->get_hp() < 10 ? 0x0C : 0x48);
+ t.fg = u6_text_pair_frozen() ? 0x48 : (a->is_poisoned() ? 0x0A : (a->get_hp() < 10 ? 0x0C : 0x48)); // (R2b-2b3b-1a: the frozen pair)
  snprintf(b, sizeof(b), "%3d", a->get_hp()); for(char *p = b; *p; p++) t.put((uint8)*p);
  t.fg = 0x48;
  snprintf(b, sizeof(b), "/%d", a->get_maxhp()); for(char *p = b; *p; p++) t.put((uint8)*p);
