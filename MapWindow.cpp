@@ -1043,6 +1043,11 @@ void MapWindow::Display(bool full_redraw)
     uint16 cx, cy;
     if(u6_latent_clock(cx, cy))
       game->get_view_manager()->u6_latent_map_hang(cx, cy, cur_level);
+    // R2b-2b3b-1c2: then (1297E.c 43-60, IDA 12a54) ds:2C69 != 0 - nuvie's storm timer (OBJLIST 0x1C10) - sets [ECC4]+0xC / +0xF
+    // and plots 100 dots through entry 9: in the RLE blitter (45AA:3154) that never returns (r2b2/b24 R1; R0 / R2: no hang
+    // without the latent state / without the flag); nothing reaches the screen
+    else if(game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) != 0)
+      game->get_view_manager()->u6_latent_map_rain(cur_level);
    }
 
  if(lighting_update_required)

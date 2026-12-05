@@ -2010,7 +2010,7 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
  inventory_view->set_show_cursor(false);
  if(k < 0)
    inventory_view->u6_draw_hang_frame(); // (no gui->Display: the map / other widgets are left as last drawn, as in the original)
- else if(latent == 4)
+ else if(latent == 4 || latent == 5)
    {
     // R2b-2b3b-1c: the map compose hangs - the panel as the latent refresh left it (drawn now: nuvie paints views after the map),
     // the map area as last displayed
@@ -2061,6 +2061,7 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
  if(getenv("U6_SCROLL_TRACE"))
    {
     if(k < 0) fprintf(stderr, "U6OOB inventory %d e70d %d: hang 0x1491E (frame, cursors off)\n", n, e70d); // (test only)
+    else if(latent == 5) fprintf(stderr, "U6OOB latent map rain: hang 0x1297E (frame, cursors off)\n"); // (test only)
     else if(latent == 4) fprintf(stderr, "U6OOB latent map clock (%d,%d,%d): hang 0x128E1 (frame, cursors off)\n", k & 0x3FF, (k >> 10) & 0x3FF, e70d); // (test only)
     else if(latent == 3) fprintf(stderr, "U6OOB latent inventory cursor root %d: hang 0x15294 doll slot %d (frame, cursors off)\n", e70d, k); // (test only)
     else if(latent == 2) fprintf(stderr, "U6OOB latent inventory %s root %d row %d: hang 0x15294 cell %d (frame, cursors off)\n", u6_latent_what, e70d,
@@ -2076,13 +2077,18 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
     for(int i = 0; i < 256; i++) fprintf(stderr, "%x,", (unsigned)s->selftest_colour((uint8)i));
     fprintf(stderr, "\n");
    }
- U6ObjListBridge::get()->u6_hang(latent == 4 ? "map" : "inventory", latent == 4 ? "0x128E1" : k < 0 ? "0x1491E" : "0x15294");
+ U6ObjListBridge::get()->u6_hang(latent >= 4 ? "map" : "inventory", latent == 5 ? "0x1297E" : latent == 4 ? "0x128E1" : k < 0 ? "0x1491E" : "0x15294");
 }
 
 /* [U6 orig] plan 109 §513 R2b-2b3b-1b-3a: 0x16399's 0x96 / 0x95 (the cursor leaving the grid below / above) -> 0x1E45A / 0x1E48E
  * move 07CE by a row and call 0x1DF45 alone - with ds:ECC4 lo = 0 left behind (R2b-2b3b-1a) its first plot through entry 9 loops
  * (45AA:3154) at the window's first glyph cell (a key letter / quantity digit). Called after the row change (and 0x1DF45's one-row
  * correction), before the redraw; true: hung */
+void ViewManager::u6_latent_map_rain(uint8 z)
+{
+ u6_refresh_hang(0, z, 0, false, 5);
+}
+
 void ViewManager::u6_latent_map_hang(uint16 x, uint16 y, uint8 z)
 {
  u6_refresh_hang(0, z, (int)(x | ((uint32)y << 10)), false, 4);
