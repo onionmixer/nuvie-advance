@@ -5739,6 +5739,8 @@ void Event::u6_raw_page(bool down) {
   if (!ok)
     return;
   w->u6_set_row(w->u6_row_offset() + (down ? 1 : -1));
+  if (view_manager->u6_latent_1df45_hang(true, "page"))
+    return; // [U6 orig] plan 109 §513 R2b-2b3b-1b-3j: 0x1E45A / 0x1E48E's 0x1DF45 in the latent state hangs at the first glyph cell (inventory view only)
   w->Redraw();
   view_manager->u6_redraw_1df45_ungated();
   view_manager->u6_window = 0xB6D0;
