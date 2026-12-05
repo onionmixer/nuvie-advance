@@ -3,6 +3,10 @@ local actor = select_actor_with_projectile(0x18b, caster)
 
 if actor == nil then return end
 
+-- [U6 orig] plan 109 §513 R2b-2b3b-1e: 0x24235's 0x1E2B5 of the victim (E70D) comes before the text 0x1608 - in the latent state
+-- it hangs at the victim's first glyph cell (r2b2/b26 K1)
+if u6_latent_pickpocket then u6_latent_pickpocket(actor) end
+
 print("Which object:")
 
 local obj = get_obj_from_inventory(actor)

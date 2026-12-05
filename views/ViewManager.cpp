@@ -1519,9 +1519,22 @@ void ViewManager::u6_panel_refresh()
     const bool latent0 = u6_ecc4_latent; // (R2b-2b3b-1b-1: the state before this refresh - u6_show_1e2b5_root may set it)
     u6_show_1e2b5_root(); // plan 109 §513 2c-1: E70D's actor when set
     inventory_view->get_inventory_widget()->set_container(NULL); // the page 0, the root's own list (ds:E709)
-    if(latent0 && !(u6_e70d == 0 && u6_oob < 0 && inventory_view->u6_showing_member()) && getenv("U6_SCROLL_TRACE"))
+    if(latent0 && u6_e70d == 0 && !(u6_oob < 0 && inventory_view->u6_showing_member()) && getenv("U6_SCROLL_TRACE"))
       fprintf(stderr, "U6OOB latent inventory e70d %d oob %d member %d: not modelled (stop)\n", u6_e70d, u6_oob,
-              inventory_view->u6_showing_member() ? 1 : 0); // (test only: R2b-2b3b-1b-1 models the member route only)
+              inventory_view->u6_showing_member() ? 1 : 0); // (test only: roster[04B3] out of the roster - not modelled)
+    if(latent0 && u6_e70d != 0)
+      {
+       // [U6 orig] plan 109 §513 R2b-2b3b-1e-a: the E70D route (1E2B5.c 16-40: E70D's actor, no name, no icons) - 0x1DF45 hangs at its
+       // first glyph cell as Pickpocket's 0x1E2B5 (r2b2/b26 K1); none (K1's refresh at the cast: root 20): returns as usual
+       bool stack = false;
+       Actor *root = inventory_view->get_inventory_widget()->get_actor();
+       const int k = InventoryWidget::u6_first_glyph_cell(root, &stack);
+       if(k >= 0)
+         {
+          u6_refresh_hang(0, u6_e70d, k, stack, 8);
+          return;
+         }
+      }
     if(latent0 && u6_e70d == 0 && u6_oob < 0 && inventory_view->u6_showing_member())
       {
        // [U6 orig] plan 109 §513 R2b-2b3b-1b-1: with ds:ECC4 lo = 0 left behind (R2b-2b3b-1a) 0x1E2B5 draws the page as usual until
@@ -2031,7 +2044,7 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
     if(dw) u6_doll_snapshot(dw, u6_two_hand_flag());
     inventory_view->u6_draw_scroll_hang_frame(k, stack);
    }
- else if(latent)
+ else if(latent && latent != 7 && latent != 8)
    {
     // R2b-2b3b-1b-1: a refresh (E70D 0) of the shown root after the latent state - page 0, a fresh doll snapshot (0x1DF45's 0x1DB44)
     DollWidget *dw = inventory_view->get_doll_widget();
@@ -2043,7 +2056,9 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
    }
  else
    {
-    // R2b-2b3a: 0x1DF45 draws E709 = E70D's actor, page 0 (07CE = 0), the doll's slots from a fresh snapshot (no cursor traces)
+    // R2b-2b3a: 0x1DF45 draws E709 = E70D's actor, page 0 (07CE = 0), the doll's slots from a fresh snapshot (no cursor traces);
+    // R2b-2b3b-1e (latent 7): Pickpocket's 0x1E2B5 with E70D = the victim - the same frame (1E2B5.c 16-40: no name, no icons);
+    // latent 8: 0x13A67's refresh on the E70D route (1e-a)
     Actor *root = g->get_actor_manager()->get_actor((uint8)e70d);
     DollWidget *dw = inventory_view->get_doll_widget();
     InventoryWidget *iw = inventory_view->get_inventory_widget();
@@ -2075,6 +2090,8 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
     else if(latent == 3) fprintf(stderr, "U6OOB latent inventory cursor root %d: hang 0x15294 doll slot %d (frame, cursors off)\n", e70d, k); // (test only)
     else if(latent == 2) fprintf(stderr, "U6OOB latent inventory %s root %d row %d: hang 0x15294 cell %d (frame, cursors off)\n", u6_latent_what, e70d,
                                  (int)inventory_view->get_inventory_widget()->u6_row_offset(), k); // (test only)
+    else if(latent == 8) fprintf(stderr, "U6OOB latent inventory e70d root %d: hang 0x15294 cell %d (frame, cursors off)\n", e70d, k); // (test only)
+    else if(latent == 7) fprintf(stderr, "U6OOB latent pickpocket root %d: hang 0x15294 cell %d (frame, cursors off)\n", e70d, k); // (test only)
     else if(latent) fprintf(stderr, "U6OOB latent inventory root %d: hang 0x15294 cell %d (frame, cursors off)\n", e70d, k); // (test only)
     else fprintf(stderr, "U6OOB inventory %d e70d %d: hang 0x15294 cell %d (frame, cursors off)\n", n, e70d, k); // (test only)
    }
@@ -2091,13 +2108,29 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
     for(int i = 0; i < 256; i++) fprintf(stderr, "%x,", (unsigned)s->selftest_colour((uint8)i));
     fprintf(stderr, "\n");
    }
- U6ObjListBridge::get()->u6_hang(latent == 6 ? "peer" : latent >= 4 ? "map" : "inventory", latent == 6 ? "0x397A4" : latent == 5 ? "0x1297E" : latent == 4 ? "0x128E1" : k < 0 ? "0x1491E" : "0x15294");
+ U6ObjListBridge::get()->u6_hang(latent == 6 ? "peer" : (latent == 4 || latent == 5) ? "map" : "inventory", latent == 6 ? "0x397A4" : latent == 5 ? "0x1297E" : latent == 4 ? "0x128E1" : k < 0 ? "0x1491E" : "0x15294");
 }
 
 /* [U6 orig] plan 109 §513 R2b-2b3b-1b-3a: 0x16399's 0x96 / 0x95 (the cursor leaving the grid below / above) -> 0x1E45A / 0x1E48E
  * move 07CE by a row and call 0x1DF45 alone - with ds:ECC4 lo = 0 left behind (R2b-2b3b-1a) its first plot through entry 9 loops
  * (45AA:3154) at the window's first glyph cell (a key letter / quantity digit). Called after the row change (and 0x1DF45's one-row
  * correction), before the redraw; true: hung */
+/* [U6 orig] plan 109 §513 R2b-2b3b-1e: Pickpocket 0x24235 after the flight - EBB5 = 1, E70D lo := the victim (any victim, a party
+ * member too: 24235.c 48-53), 0x1E2B5: in the latent state its 0x1DF45 hangs at the victim's first glyph cell before the text 0x1608
+ * ("Which object:") - r2b2/b26 K1 (Iolo, cell 3). No glyph: returns, the normal path goes on */
+void ViewManager::u6_latent_pickpocket(Actor *victim)
+{
+ if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style() || !inventory_view || !victim || !u6_ecc4_latent)
+   return;
+ bool stack = false;
+ const int k = InventoryWidget::u6_first_glyph_cell(victim, &stack);
+ if(k < 0)
+   return;
+ set_inventory_mode();
+ u6_set_e70d(victim);
+ u6_refresh_hang(0, victim->get_actor_num(), k, stack, 7);
+}
+
 void ViewManager::u6_latent_peer_hang()
 {
  u6_refresh_hang(0, 0, 0, false, 6);

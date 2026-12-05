@@ -283,6 +283,7 @@ static int nscript_u6_pickpocket_carry_ok(lua_State *L);
 static int nscript_u6_cache_fill_actor(lua_State *L);
 static int nscript_u6_e70f_1e272(lua_State *L);
 static int nscript_u6_draw_1e2b5(lua_State *L);
+static int nscript_u6_latent_pickpocket(lua_State *L);
 static int nscript_u6_model_active(lua_State *L);
 static int nscript_u6_cast_window(lua_State *L);
 static int nscript_u6_selected_num(lua_State *L);
@@ -868,6 +869,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_e70f_1e272");
    lua_pushcfunction(L, nscript_u6_draw_1e2b5);
    lua_setglobal(L, "u6_draw_1e2b5");
+
+   lua_pushcfunction(L, nscript_u6_latent_pickpocket);
+   lua_setglobal(L, "u6_latent_pickpocket");
    lua_pushcfunction(L, nscript_u6_f4c_a);
    lua_setglobal(L, "u6_f4c_a");
    lua_pushcfunction(L, nscript_u6_f4c_a_stop);
@@ -3998,6 +4002,15 @@ static int nscript_u6_f4c_a_stop(lua_State *L)
 static int nscript_u6_draw_1e2b5(lua_State *L)
 {
 	Game::get_game()->get_view_manager()->u6_draw_1e2b5();
+	return 0;
+}
+
+/* [U6 orig] plan 109 §513 R2b-2b3b-1e: Pickpocket's 0x1E2B5 of the victim in the latent state - ViewManager::u6_latent_pickpocket */
+static int nscript_u6_latent_pickpocket(lua_State *L)
+{
+	Actor *actor = nscript_get_actor_from_args(L, 1);
+	if(actor)
+		Game::get_game()->get_view_manager()->u6_latent_pickpocket(actor);
 	return 0;
 }
 

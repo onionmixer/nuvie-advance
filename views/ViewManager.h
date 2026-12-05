@@ -252,7 +252,8 @@ class ViewManager
  bool u6_latent_doll_hang(uint8 location, Obj *obj);
  void u6_latent_map_hang(uint16 x, uint16 y, uint8 z);
  void u6_latent_map_rain(uint8 z);
- void u6_latent_peer_hang(); // plan 109 §513 R2b-2b3b-1d: the peer view's first plot (0x397A4) in the latent state - never returns // plan 109 §513 R2b-2b3b-1c2: the map compose's ds:2C69 dots in the latent state - never returns // plan 109 §513 R2b-2b3b-1c: the map compose's clock (0x128E1) in the latent state - never returns // plan 109 §513 R2b-2b3b-1b-2b: 0x16125(0) leaving a doll slot whose record plots a glyph (0x15371) in the latent state; true: hung
+ void u6_latent_peer_hang();
+ void u6_latent_pickpocket(Actor *victim); // plan 109 §513 R2b-2b3b-1e: Pickpocket's 0x1E2B5 of the victim in the latent state - hangs at its first glyph cell // plan 109 §513 R2b-2b3b-1d: the peer view's first plot (0x397A4) in the latent state - never returns // plan 109 §513 R2b-2b3b-1c2: the map compose's ds:2C69 dots in the latent state - never returns // plan 109 §513 R2b-2b3b-1c: the map compose's clock (0x128E1) in the latent state - never returns // plan 109 §513 R2b-2b3b-1b-2b: 0x16125(0) leaving a doll slot whose record plots a glyph (0x15371) in the latent state; true: hung
  bool u6_latent_1df45_hang(bool correct, const char *what); // (R2b-2b3b-1b-3b: correct - 0x1E272's 0x1DF45: the one-row correction on the cached E6F6 first) // plan 109 §513 R2b-2b: 0x1E2B5's store ECBA / ECBB := 0 - the frame, then the hang (R2b-2b3a: k >= 0 - ECC4 lo := 0, the hang at cell k's plot; R2b-2b3b-1b-1: latent - a later refresh of root e70d)
  void u6_ptext_echo(int c);
  bool u6_ptext_input;          // plan 109 §513 C3-1b stage 3d: an input waits in 0xB6BE (0x154AE's cursor glyph at the cursor)
