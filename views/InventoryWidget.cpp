@@ -165,6 +165,8 @@ void InventoryWidget::u6_enter_container(Obj *obj)
  if(game_type == NUVIE_GAME_U6)
    {
     Game::get_game()->get_view_manager()->u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x171E4's 0x1E272 (0x171ED)
+    if(Game::get_game()->get_view_manager()->u6_latent_1df45_hang(true, "open"))
+      return; // [U6 orig] plan 109 §513 R2b-2b3b-1b-3g: in the latent state that 0x1DF45 hangs at the new list's first glyph cell
     Game::get_game()->get_view_manager()->u6_status_number(true);
     Game::get_game()->get_view_manager()->u6_e70f_capture();
    }
@@ -176,6 +178,8 @@ void InventoryWidget::u6_leave_container()
  if(game_type == NUVIE_GAME_U6)
    {
     Game::get_game()->get_view_manager()->u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x171E4's 0x1E272 (0x171ED)
+    if(Game::get_game()->get_view_manager()->u6_latent_1df45_hang(true, "leave"))
+      return; // [U6 orig] plan 109 §513 R2b-2b3b-1b-3g: as u6_enter_container (0x171AF's parent root; not tested)
     Game::get_game()->get_view_manager()->u6_status_number(true);
     Game::get_game()->get_view_manager()->u6_e70f_capture();
    }
