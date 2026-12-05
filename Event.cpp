@@ -4435,6 +4435,8 @@ bool Event::u6_raw_root(int rec, bool reset_row) {
   view_manager->u6_cache_fill_shown();
   w->Redraw();
   view_manager->u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x171ED 0x1E272 clears the cells (the capture: the redraw's end)
+  if (view_manager->u6_latent_1df45_hang(true, "raw"))
+    return true; // [U6 orig] plan 109 §513 R2b-2b3b-1b-3h: in the latent state that 0x1DF45 hangs at the new list's first glyph cell (inventory view only)
   view_manager->u6_redraw_1df45_ungated();
   return true;
 }
