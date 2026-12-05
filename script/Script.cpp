@@ -6394,6 +6394,10 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,parts ? (int)parts->size() : 0); lua_pushstring(L,s.c_str()); return 2;
     }
     else if(!strcmp(op,"redraw")) { g->get_gui()->force_full_redraw(); g->get_gui()->Display(); }
+    else if(!strcmp(op,"map-display")) { // plan 109 §513 R2b-2b3b-1c (test only): the next play frame's map draw - the selftest's after-load
+        MapWindow *mw = g->get_map_window();   // runs before Game shows the map window, so GUI::Display skips it
+        if(mw) { mw->updateBlacking(); mw->Display(true); }
+    }
     else if(!strcmp(op,"seed-query"))
         b->selftest_idle_query_seed(luaL_checkinteger(L,2),luaL_checkinteger(L,3));
     else if(!strcmp(op,"step") || !strcmp(op,"depth") || !strcmp(op,"txn") || !strcmp(op,"badbody") || !strcmp(op,"sharedbody"))

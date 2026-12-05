@@ -1035,6 +1035,16 @@ void MapWindow::Display(bool full_redraw)
  Tile *tile;
  //unsigned char *ptr;
 
+ // [U6 orig] plan 109 §513 R2b-2b3b-1c: with ds:ECC4 lo = 0 left behind (R2b-2b3b-1a) 0x1297E's compose calls 0x128E1 for a cell
+ // object tile 0x2BA (the clock, 1297E.c 36-37) whose entry-9 plot never returns (r2b2/b23/Q5) - before anything of this frame
+ // is drawn: the back buffer is never blitted, the screen keeps its last frame
+ if(game_type == NUVIE_GAME_U6 && game->is_orig_style() && game->get_view_manager() && game->get_view_manager()->u6_text_pair_frozen())
+   {
+    uint16 cx, cy;
+    if(u6_latent_clock(cx, cy))
+      game->get_view_manager()->u6_latent_map_hang(cx, cy, cur_level);
+   }
+
  if(lighting_update_required)
  {
    createLightOverlay();
@@ -1636,6 +1646,79 @@ void MapWindow::u6_hit_rain_screen(bool next_screen)
 void MapWindow::u6_fade_overlay(bool on, uint16 x, uint16 y, uint16 tile, uint8 colour)
 {
 	u6_fade_on = on; u6_fade_x = x; u6_fade_y = y; u6_fade_tile = tile; u6_fade_colour = colour;
+}
+
+/* [U6 orig] plan 109 §513 R2b-2b3b-1c: does 0x1297E's compose reach 0x128E1 - a list word whose tile is basetile[0x9F] (0x2BA; in
+ * play the upper part of a frame-1 clock, 0x2BB double height). The lists as 0x1CB82 builds them: each record of the window
+ * iterator (rows / cols 0..11 around the centre) not invisible -> 0x1CAAA's parts (flags2 0x80 / 0x40: t-1 west / north, t-2 /
+ * t-3) -> 0x1C93C keeps a part of a seen cell (the cell tile not 0xFF) whose flags1 lacks 0x20 -> the wall pass (05E8 == 0: a
+ * cell tile with flags1 & 4 and an unseen east or south neighbour gives its list back) -> 0x1297E: rows, then columns. Seen =
+ * the boundary fill's visited squares (94B5 & 0x80; all without blacking; a square off the map as nuvie's view). Not modelled (named, plan_r2 1c amendment A): a seen
+ * but unlit cell (ACAB 0: tile 0x1BC, no objects), a 0x20 object replacing the cell tile, basetile[0x14F], the infravision
+ * exception, the 255-entry free chain, the special views (05E8) */
+bool MapWindow::u6_latent_clock(uint16 &cx, uint16 &cy)
+{
+ uint16 ox, oy;
+ u6_effect_centre(ox, oy);
+ const int bx = (int)ox - 5, by = (int)oy - 5;
+ const uint16 clock = obj_manager->get_obj_tile_num(OBJ_U6_CLOCK);
+ auto tmp_pos = [&](int row, int col, int &pos) -> bool {
+   const int tx = WRAP_VIEWP(cur_x, (uint16)WRAPPED_COORD(bx + col, cur_level), map_width) + TMP_MAP_BORDER;
+   const int ty = by + row - cur_y + TMP_MAP_BORDER;
+   if(tx < 0 || ty < 0 || tx >= tmp_map_width || ty >= tmp_map_height) return false;
+   pos = ty * tmp_map_width + tx; return true;
+ };
+ auto seen = [&](int row, int col) -> bool {
+   int pos; if(!tmp_pos(row, col, pos)) return false;
+   return !enable_blacking || (pos < (int)tmp_map_visited.size() && tmp_map_visited[pos]);
+ };
+ auto cell_tile = [&](int row, int col) -> uint16 {
+   int pos; return (seen(row, col) && tmp_pos(row, col, pos)) ? tmp_map_buf[pos] : 0xFF;
+ };
+ bool mark[11][11] = {{false}};
+ for(int row = 0; row <= 11; row++)
+   for(int col = 0; col <= 11; col++)
+     {
+      const int mask = cur_level ? 255 : 1023;   // 0x19E9E / 0x19DCD: the range clamped at 0, no wrap on either axis
+      if(bx + col < 0 || by + row < 0 || bx + col > mask || by + row > mask) continue;
+      U6LList *list = obj_manager->get_obj_list((uint16)(bx + col), (uint16)(by + row), cur_level);
+      for(U6Link *link = list ? list->start() : NULL; link != NULL; link = link->next)
+        {
+         Obj *obj = (Obj *)link->data;
+         if(obj->status & OBJ_STATUS_INVISIBLE)
+           continue;
+         const uint16 t = obj_manager->get_obj_tile_num(obj->obj_n) + obj->frame_n;
+         const uint8 f2 = tile_manager->get_original_tile(t)->flags2;
+         int part[4][3]; int n = 0;   // 0x1CAAA: (row, col, tile)
+         if(row < 11 && col < 11) { part[n][0] = row; part[n][1] = col; part[n][2] = t; n++; }
+         if(!(f2 & 0x80))
+           { if(col < 11 && row != 0 && (f2 & 0x40)) { part[n][0] = row - 1; part[n][1] = col; part[n][2] = t - 1; n++; } }
+         else
+           {
+            if(col != 0 && row < 11) { part[n][0] = row; part[n][1] = col - 1; part[n][2] = t - 1; n++; }
+            if(f2 & 0x40)
+              {
+               if(col < 11 && row != 0) { part[n][0] = row - 1; part[n][1] = col; part[n][2] = t - 2; n++; }
+               if(col != 0 && row != 0) { part[n][0] = row - 1; part[n][1] = col - 1; part[n][2] = t - 3; n++; }
+              }
+           }
+         for(int k = 0; k < n; k++)   // 0x1C93C: a seen cell, no 0x20 replacement
+           if((part[k][2] & 0x7FF) == clock && cell_tile(part[k][0], part[k][1]) != 0xFF
+              && !(tile_manager->get_original_tile(part[k][2])->flags1 & 0x20))
+             mark[part[k][0]][part[k][1]] = true;
+        }
+     }
+ for(int row = 0; row < 11; row++)
+   for(int col = 0; col < 11; col++)
+     {
+      if(!mark[row][col])
+        continue;
+      if((tile_manager->get_original_tile(cell_tile(row, col))->flags1 & 0x4) && (!seen(row, col + 1) || !seen(row + 1, col)))
+        continue;   // 0x1CB82's wall pass
+      cx = (uint16)(bx + col); cy = (uint16)(by + row);
+      return true;
+     }
+ return false;
 }
 
 bool MapWindow::u6_effect_screen(int n)

@@ -185,6 +185,7 @@ class MapWindow: public GUI_Widget
  void u6_hit_display_end();
  void u6_hit_rain_screen(bool next_screen = false); // fresh per original screen, native redraws reuse that sample
  bool u6_effect_screen(int n); // original 1297E screen boundary, including 2A48 consumption
+ bool u6_latent_clock(uint16 &x, uint16 &y); // plan 109 §513 R2b-2b3b-1c: a frame-0 clock (tile basetile[0x9F] = 0x2BA) in the composed view
  void u6_effect_frame_begin(); // inactive compatibility starts a new native frame
  void u6_quake_snapshot(std::vector<unsigned char> &pixels, SDL_Rect &rect);
  void u6_quake_offset(const std::vector<unsigned char> &pixels, SDL_Rect rect, uint16 x, uint16 y);
