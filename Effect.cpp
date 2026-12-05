@@ -11,6 +11,7 @@
 #include "TileManager.h"
 #include "GameClock.h"
 #include "EffectManager.h"
+#include "ViewManager.h"
 #include "UseCode.h"
 #include "MsgScroll.h"
 #include "ActorManager.h"
@@ -2474,6 +2475,11 @@ PeerEffect::PeerEffect(uint16 x, uint16 y, uint8 z, Obj *callback_obj)
 
 void PeerEffect::init_effect()
 {
+    // [U6 orig] plan 109 §513 R2b-2b3b-1d: 0x39866 (Alt-213 0x144F9, the gem / Peer spell 0x3282F) fills the map box through entry
+    // 0x12, then 0x397A4's first plot goes through entry 9 - in the latent state (ds:ECC4 lo = 0) that never returns (r2b2/b25 P1)
+    if(game->get_game_type() == NUVIE_GAME_U6 && game->is_orig_style() && game->get_view_manager()
+       && game->get_view_manager()->u6_text_pair_frozen())
+        game->get_view_manager()->u6_latent_peer_hang();
     overlay = map_window->get_sdl_surface();
     map_window->set_overlay_level(MAP_OVERLAY_DEFAULT);
     map_window->set_overlay(overlay);

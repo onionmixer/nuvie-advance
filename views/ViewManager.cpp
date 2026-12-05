@@ -2010,7 +2010,7 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
  inventory_view->set_show_cursor(false);
  if(k < 0)
    inventory_view->u6_draw_hang_frame(); // (no gui->Display: the map / other widgets are left as last drawn, as in the original)
- else if(latent == 4 || latent == 5)
+ else if(latent == 4 || latent == 5 || latent == 6)
    {
     // R2b-2b3b-1c: the map compose hangs - the panel as the latent refresh left it (drawn now: nuvie paints views after the map),
     // the map area as last displayed
@@ -2055,12 +2055,21 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
  const SDL_Rect pa = inventory_view->GetRect();
  const int ox = pa.x - 176, oy = pa.y - 8; // (the panel's offset, as u6_draw_hang_frame)
  s->update(0xA8 + ox, 6 + oy, 0x138 - 0xA8 + 1, 0x67 - 6 + 1);
+ int mox = 0, moy = 0;
+ if(latent == 6) // R2b-2b3b-1d: 0x39866's entry 0x12 (0xA7, 0xA7, 8, 8) in colour 0, straight to the screen (b25 P1: x / y 8..167)
+   {
+    const SDL_Rect mr = g->get_map_window()->GetRect();
+    mox = mr.x; moy = mr.y;
+    s->fill(0, 8 + mox, 8 + moy, 160, 160);
+    s->update(8 + mox, 8 + moy, 160, 160);
+   }
  if(scroll)
    { const SDL_Rect r = scroll->GetRect(); s->update(r.x, r.y, r.w, r.h); }
  s->preformUpdate();
  if(getenv("U6_SCROLL_TRACE"))
    {
     if(k < 0) fprintf(stderr, "U6OOB inventory %d e70d %d: hang 0x1491E (frame, cursors off)\n", n, e70d); // (test only)
+    else if(latent == 6) fprintf(stderr, "U6OOB latent peer: hang 0x397A4 (map box 8..167 colour 0, frame, cursors off)\n"); // (test only)
     else if(latent == 5) fprintf(stderr, "U6OOB latent map rain: hang 0x1297E (frame, cursors off)\n"); // (test only)
     else if(latent == 4) fprintf(stderr, "U6OOB latent map clock (%d,%d,%d): hang 0x128E1 (frame, cursors off)\n", k & 0x3FF, (k >> 10) & 0x3FF, e70d); // (test only)
     else if(latent == 3) fprintf(stderr, "U6OOB latent inventory cursor root %d: hang 0x15294 doll slot %d (frame, cursors off)\n", e70d, k); // (test only)
@@ -2073,17 +2082,27 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
    {
     fprintf(stderr, "U6HANGPIX 168 6 145 98 ");
     for(int y = 6; y <= 0x67; y++) for(int x = 0xA8; x <= 0x138; x++) fprintf(stderr, "%x,", (unsigned)s->selftest_raw(x + ox, y + oy));
+    if(latent == 6)
+      {
+       fprintf(stderr, "\nU6HANGMAP 8 8 160 160 ");
+       for(int y = 8; y < 168; y++) for(int x = 8; x < 168; x++) fprintf(stderr, "%x,", (unsigned)s->selftest_raw(x + mox, y + moy));
+      }
     fprintf(stderr, "\nU6HANGPAL ");
     for(int i = 0; i < 256; i++) fprintf(stderr, "%x,", (unsigned)s->selftest_colour((uint8)i));
     fprintf(stderr, "\n");
    }
- U6ObjListBridge::get()->u6_hang(latent >= 4 ? "map" : "inventory", latent == 5 ? "0x1297E" : latent == 4 ? "0x128E1" : k < 0 ? "0x1491E" : "0x15294");
+ U6ObjListBridge::get()->u6_hang(latent == 6 ? "peer" : latent >= 4 ? "map" : "inventory", latent == 6 ? "0x397A4" : latent == 5 ? "0x1297E" : latent == 4 ? "0x128E1" : k < 0 ? "0x1491E" : "0x15294");
 }
 
 /* [U6 orig] plan 109 §513 R2b-2b3b-1b-3a: 0x16399's 0x96 / 0x95 (the cursor leaving the grid below / above) -> 0x1E45A / 0x1E48E
  * move 07CE by a row and call 0x1DF45 alone - with ds:ECC4 lo = 0 left behind (R2b-2b3b-1a) its first plot through entry 9 loops
  * (45AA:3154) at the window's first glyph cell (a key letter / quantity digit). Called after the row change (and 0x1DF45's one-row
  * correction), before the redraw; true: hung */
+void ViewManager::u6_latent_peer_hang()
+{
+ u6_refresh_hang(0, 0, 0, false, 6);
+}
+
 void ViewManager::u6_latent_map_rain(uint8 z)
 {
  u6_refresh_hang(0, z, 0, false, 5);
