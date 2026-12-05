@@ -3792,7 +3792,9 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
     {
         scroll->display_string(result ? "\nDone!\n" : "\nNo room!\n");
         if(game->get_view_manager()->get_current_view() == (View *)game->get_view_manager()->get_inventory_view())
-          { game->get_view_manager()->u6_cache_count_shown(); game->get_view_manager()->u6_e70f_1e272(); } // [U6 orig] plan 109 §513 C1a / 2b: 34053.c 44 0x1E272(E709) when 04C0 is 0x92 (the cells; no redraw - recorded)
+          { game->get_view_manager()->u6_cache_count_shown();
+            if(game->get_view_manager()->u6_latent_1df45_hang(true, "use")) return true; // [U6 orig] plan 109 §513 R2b-2b3b-1b-3k: that 0x1E272's 0x1DF45 in the latent state
+            game->get_view_manager()->u6_e70f_1e272(); } // [U6 orig] plan 109 §513 C1a / 2b: 34053.c 44 0x1E272(E709) when 04C0 is 0x92 (the cells; no redraw - recorded)
         return true;
     }
     if(was_active || (obj->container && obj->container->start())) return true;
@@ -3813,7 +3815,9 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
         }
     scroll->display_string(placed ? "\nDone!\n" : "\nNo room!\n");
     if(game->get_view_manager()->get_current_view() == (View *)game->get_view_manager()->get_inventory_view())
-      { game->get_view_manager()->u6_cache_count_shown(); game->get_view_manager()->u6_e70f_1e272(); } // [U6 orig] plan 109 §513 C1a / 2b: 34053.c 44 0x1E272(E709) when 04C0 is 0x92 (the cells; no redraw - recorded)
+      { game->get_view_manager()->u6_cache_count_shown();
+        if(game->get_view_manager()->u6_latent_1df45_hang(true, "use")) return true; // [U6 orig] plan 109 §513 R2b-2b3b-1b-3k: as above
+        game->get_view_manager()->u6_e70f_1e272(); } // [U6 orig] plan 109 §513 C1a / 2b: 34053.c 44 0x1E272(E709) when 04C0 is 0x92 (the cells; no redraw - recorded)
     return true;
  }
 
