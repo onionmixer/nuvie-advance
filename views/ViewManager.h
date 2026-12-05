@@ -234,7 +234,7 @@ class ViewManager
  bool u6_slots_live() const; // the slots are kept (classic U6 with the shadow)
  void u6_cache_set(uint8 n, uint16 e6f4, uint16 e6f7) { if(game_type == NUVIE_GAME_U6) { u6_e6f6 = n; u6_e6f4 = e6f4; u6_e6f7 = e6f7; } } // taken earlier (the well / cow: before the spill)
  void u6_panel_refresh();
- void u6_redraw_1df45(); // plan 109 §513 2b-3: a direct 0x1DF45 (the Use family, rest)
+ void u6_redraw_1df45(const char *what = "use"); // plan 109 §513 2b-3: a direct 0x1DF45 (the Use family, rest; R2b-2b3b-1b-3i: what - the latent trace)
  void u6_redraw_1df45_ungated(); // plan 109 §513 C3-2: a 0x1DF45 with no 04C0 0x92 test of its caller
  void u6_redraw_1df45_ungated_draw(); // (its drawing part; the wrapper adds the cells' capture)
  void u6_ptext_seed_full();   // plan 109 §513 C3-1b: 0x1E2B5 (+ 0x1D40C) - every cell repainted, the cursor after the combat mode

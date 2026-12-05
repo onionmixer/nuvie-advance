@@ -1231,7 +1231,7 @@ void TimedRest::u6_meal(uint32 evtime)
     u6_si++;
     if(u6_shadow_ok() && b->rest_tune_position() != 0)
         return;
-    Game::get_game()->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x3A1DD after the meal loop (0x92)
+    Game::get_game()->get_view_manager()->u6_redraw_1df45("rest"); // [U6 orig] plan 109 §513 2b-3: 0x3A1DD after the meal loop (0x92)
     sleeping = true;
     if(u6_shadow_ok())
         u6_sleep();
@@ -1454,7 +1454,7 @@ void TimedRest::timed(uint32 evtime)
             }
             else
             {
-                Game::get_game()->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x3A1DD after the meal loop
+                Game::get_game()->get_view_manager()->u6_redraw_1df45("rest"); // [U6 orig] plan 109 §513 2b-3: 0x3A1DD after the meal loop
                 sleeping = true; // finished eating
                 sleep();
             }

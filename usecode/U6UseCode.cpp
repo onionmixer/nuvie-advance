@@ -3329,7 +3329,8 @@ void U6UseCode::u6_vehicle_leave(Actor *vehicle)
    game->get_view_manager()->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 34919.c 35 0x1E272(E709) after 0x1A7 -> 0x1A4
    game->get_view_manager()->u6_cache_fill_shown(); // (C2a: its slots)
    game->get_view_manager()->u6_e70f_clear(); // (2b: its 0x1E272's 0x1E27E)
-   game->get_view_manager()->u6_redraw_1df45_ungated(); // (C3-2: its 0x1DF45, no 04C0 test)
+   if(!game->get_view_manager()->u6_latent_1df45_hang(true, "balloon")) // [U6 orig] plan 109 §513 R2b-2b3b-1b-3i: the latent state (not tested)
+     game->get_view_manager()->u6_redraw_1df45_ungated(); // (C3-2: its 0x1DF45, no 04C0 test)
  }
  bridge->vehicle_leave_end(obj);
  if(bridge->active()) bridge->music_select(); // [U6 orig] plan 109i-42 §274: 0x274B5 ends with 09A8 (0x275AD)
@@ -3989,6 +3990,8 @@ bool U6UseCode::u6_make(int kind)
     scroll->display_string("\nDone\n");
     game->get_view_manager()->update();
     bridge->make_use_end(NULL, 0);
+    if(game->get_view_manager()->u6_latent_1df45_hang(true, "use")) // [U6 orig] plan 109 §513 R2b-2b3b-1b-3i: a bare 0x1DF45 (its own one-row correction) in the latent state (not tested)
+      return true;
     game->get_view_manager()->u6_redraw_1df45_ungated(); // [U6 orig] plan 109 §513 2b-3 / C3-2: 0x32E63 0x32EBA - 0x1DF45 with no test (the panel's own skip only)
     return true;
    }

@@ -1765,10 +1765,12 @@ void ViewManager::u6_draw_1e2b5(int slot)
  u6_e70f_capture(); // (0x1DF45's grid)
 }
 
-void ViewManager::u6_redraw_1df45()
+void ViewManager::u6_redraw_1df45(const char *what)
 {
  if(game_type == NUVIE_GAME_U6 && current_view != NULL && current_view == (View *)inventory_view)
    {
+    if(u6_latent_1df45_hang(true, what))
+      return; // [U6 orig] plan 109 §513 R2b-2b3b-1b-3i: a bare 0x1DF45 in the latent state hangs at the first glyph cell (the correction on the stale E6F6)
     u6_status_number(true);
     u6_e70f_capture(); // [U6 orig] plan 109 §513 2b: a bare 0x1DF45 - its doll read the old cells, its grid writes them
    }
