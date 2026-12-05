@@ -258,6 +258,7 @@ bool MapWindow::init(TileManager *tm, ObjManager *om, ActorManager *am)
  wizard_eye_info.eye_tile = tile_manager->get_tile(TILE_U6_WIZARD_EYE);
  wizard_eye_info.moves_left = 0;
  wizard_eye_info.caller = NULL;
+ u6_eye_shown = false; u6_eye_steps = 0; u6_eye_shown_step = -1; // (plan 109 §513 R2b-2b3b-1f, test only)
 
  if(roof_mode)
 	 loadRoofTiles();
@@ -1164,6 +1165,13 @@ void MapWindow::Display(bool full_redraw)
    game->get_sound_manager()->update_map_sfx();
   }
 
+ if(is_wizard_eye_mode()) // plan 109 §513 R2b-2b3b-1f (test only): a frame of the eye composed and shown - the feeder may send the next key
+  {
+   u6_eye_shown = true;
+   if(u6_eye_shown_step != u6_eye_steps && getenv("U6_SCROLL_TRACE"))
+     { uint16 ex, ey; u6_effect_centre(ex, ey); fprintf(stderr, "U6EYE shown step %d centre (%d,%d,%d)\n", u6_eye_steps, ex, ey, cur_level); }
+   u6_eye_shown_step = u6_eye_steps;
+  }
 }
 
 void MapWindow::drawActors()
@@ -2956,7 +2964,12 @@ GUI_status MapWindow::KeyDown(SDL_Keysym key)
 			default: keybinder->handle_always_available_keys(a); return GUI_YUM;
 		}
 		if(keybinder->GetActionKeyType(a) <= SOUTH_WEST_KEY)
+		{
+			u6_eye_steps++; // plan 109 §513 R2b-2b3b-1f (test only)
+			if(getenv("U6_SCROLL_TRACE"))
+			{ uint16 ex, ey; u6_effect_centre(ex, ey); fprintf(stderr, "U6EYE step %d centre (%d,%d,%d)\n", u6_eye_steps, ex, ey, cur_level); }
 			wizard_eye_update();
+		}
 		return GUI_YUM;
 	}
     return GUI_PASS;
@@ -3319,6 +3332,7 @@ void MapWindow::wizard_eye_start(MapCoord location, uint16 duration, CallBack *c
 {
 	wizard_eye_info.moves_left = duration;
 	wizard_eye_info.caller = caller;
+	u6_eye_shown = false; u6_eye_steps = 0; u6_eye_shown_step = -1; // plan 109 §513 R2b-2b3b-1f (test only): no frame of this eye yet
 
 	wizard_eye_info.prev_x = cur_x;
 	wizard_eye_info.prev_y = cur_y;

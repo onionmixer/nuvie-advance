@@ -5707,6 +5707,13 @@ static int nscript_u6_selftest_effects(lua_State *L)
         if(cv->running()) cv->continue_script();
         lua_pushboolean(L,cv->running()); lua_pushboolean(L,g->get_scroll()->is_input_open()); lua_pushboolean(L,g->get_scroll()->get_page_break());
         if(cv->get_allowed_input()) lua_pushstring(L,cv->get_allowed_input()); else lua_pushnil(L); return 4; }
+    else if(!strcmp(op,"map-show")) { g->get_map_window()->Show(); return 0; } // plan 109 §513 R2b-2b3b-1f (test only): as Game.cpp 391 after the hook
+    else if(!strcmp(op,"eye-keys")) { // plan 109 §513 R2b-2b3b-1f (test only): "right left up down escape" words -> MapWindow::u6_eye_feed
+        std::string s=luaL_checkstring(L,2), w; std::vector<SDL_Keycode> &q=g->get_map_window()->u6_eye_feed; q.clear(); s+=' ';
+        for(size_t i=0;i<s.size();i++) { if(s[i]!=' ') { w+=s[i]; continue; } if(w.empty()) continue;
+            SDL_Keycode k = w=="right" ? SDLK_RIGHT : w=="left" ? SDLK_LEFT : w=="up" ? SDLK_UP : w=="down" ? SDLK_DOWN : w=="escape" ? SDLK_ESCAPE : 0;
+            if(!k) return luaL_error(L,"eye-keys: unknown key"); q.push_back(k); w.clear(); }
+        lua_pushinteger(L,(int)q.size()); return 1; }
     else if(!strcmp(op,"scroll-show")) { g->get_scroll()->Show(); return 0; } // plan 109i-42 §220j (test only): the after-load hook runs before Game::loadGame's scroll->Show() (Game.cpp 392); a hidden MsgScroll gets no locked input (GUI.cpp 354)
     else if(!strcmp(op,"text-key")) { // plan 109 §513 W6-2 (test only): KEYDOWN(sym) (0: none), TEXTINPUT(s) (""), a second TEXTINPUT, KEYUP - pushed, then one Event::update
         const SDL_Keycode sym=(SDL_Keycode)luaL_checkinteger(L,2); const char *t1=luaL_optstring(L,3,""); const char *t2=luaL_optstring(L,4,"");
