@@ -1757,9 +1757,25 @@ void ViewManager::u6_draw_1e2b5(int slot)
  set_inventory_mode();
  if(slot >= 0 && party && party->get_actor((uint8)slot))
    inventory_view->set_actor(party->get_actor((uint8)slot), false);
+ const bool latent0 = u6_ecc4_latent; // (R2b-2b3b-1b-3l: the state before this draw)
  u6_show_1e2b5_root(); // plan 109 §513 2c-1: E70D first
  if(inventory_view->get_inventory_widget())
    inventory_view->get_inventory_widget()->set_container(NULL);
+ // [U6 orig] plan 109 §513 R2b-2b3b-1b-3l: in the latent state (ECC4 lo 0) this 0x1E2B5 (the talk's 0xBE, Resurrect / Enchant) draws
+ // as 0x13A67's refresh until 0x1DF45's first glyph plot (r2b2/b22/P1: Iolo's 0xBE, cell 3) - not when 0x1DF45 skips (04C0 0x91,
+ // EBB5 0: 1DF45.c 13; in a talk 04C0 is u6_e70f_view); the member route only (as R2b-2b3b-1b-1)
+ if(latent0 && u6_e70d == 0 && u6_oob < 0 && inventory_view->u6_showing_member() && inventory_view->get_inventory_widget()
+    && !((u6_e70f_view ? u6_e70f_view : u6_logical_view()) == (View *)party_view && !inventory_view->is_picking_pocket()))
+   {
+    bool stack = false;
+    Actor *root = inventory_view->get_inventory_widget()->get_actor();
+    const int k = InventoryWidget::u6_first_glyph_cell(root, &stack);
+    if(k >= 0)
+      {
+       u6_refresh_hang(0, root ? root->get_actor_num() : 0, k, stack, 1);
+       return;
+      }
+   }
  u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x1E2B5 -> 0x1E272 (the cells before 0x1DF45's doll)
  u6_status_number(false);
  u6_e70f_capture(); // (0x1DF45's grid)
