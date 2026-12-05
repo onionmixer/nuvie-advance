@@ -99,6 +99,7 @@ public:
  void u6_snap_reset() { u6_snap_ok = false; }
  bool u6_snap_draw(uint8 location, uint16 x, uint16 y); // true: drawn from the snapshot
  void u6_draw_slots(); // plan 109 §513 C3-2: 0x1DB44's eight slots without the figure
+ void u6_draw_latent_slot(uint8 location); // plan 109 §513 R2b-2b3b-1b-2b: 0x15371's 0x19B over the slot (the hang's frame)
  void u6_draw_figure() { if(actor) display_old_doll(); } // plan 109 §513 R2b-2b: 0x3973F's figure 0x170..0x173 only
  int selftest_press(uint8 location); // plan 109 §513 C2b-2 (test only): a left press on the slot; the latched object's type or -1 (then unlatched)
  void u6_trace_clear() { for(int i = 0; i < 8; i++) { u6_trace[i] = NULL; u6_trace_tile[i] = 0; } }

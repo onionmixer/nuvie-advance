@@ -1994,6 +1994,11 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
  inventory_view->set_show_cursor(false);
  if(k < 0)
    inventory_view->u6_draw_hang_frame(); // (no gui->Display: the map / other widgets are left as last drawn, as in the original)
+ else if(latent == 3)
+   {
+    // R2b-2b3b-1b-2b: the cursor leaving doll slot k (nuvie location) - only that slot is redrawn (0x19B); the rest as last drawn
+    if(inventory_view->get_doll_widget()) inventory_view->get_doll_widget()->u6_draw_latent_slot((uint8)k);
+   }
  else if(latent == 2)
    {
     // R2b-2b3b-1b-3a: a grid scroll - 0x1DF45 alone on the shown page (07CE kept), a fresh doll snapshot (0x1DB44)
@@ -2034,6 +2039,7 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
  if(getenv("U6_SCROLL_TRACE"))
    {
     if(k < 0) fprintf(stderr, "U6OOB inventory %d e70d %d: hang 0x1491E (frame, cursors off)\n", n, e70d); // (test only)
+    else if(latent == 3) fprintf(stderr, "U6OOB latent inventory cursor root %d: hang 0x15294 doll slot %d (frame, cursors off)\n", e70d, k); // (test only)
     else if(latent == 2) fprintf(stderr, "U6OOB latent inventory %s root %d row %d: hang 0x15294 cell %d (frame, cursors off)\n", u6_latent_what, e70d,
                                  (int)inventory_view->get_inventory_widget()->u6_row_offset(), k); // (test only)
     else if(latent) fprintf(stderr, "U6OOB latent inventory root %d: hang 0x15294 cell %d (frame, cursors off)\n", e70d, k); // (test only)
@@ -2054,6 +2060,17 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
  * move 07CE by a row and call 0x1DF45 alone - with ds:ECC4 lo = 0 left behind (R2b-2b3b-1a) its first plot through entry 9 loops
  * (45AA:3154) at the window's first glyph cell (a key letter / quantity digit). Called after the row change (and 0x1DF45's one-row
  * correction), before the redraw; true: hung */
+bool ViewManager::u6_latent_doll_hang(uint8 location, Obj *obj)
+{
+ if(!u6_ecc4_latent || !inventory_view || current_view != inventory_view || !obj || location >= 8)
+   return false;
+ if(!InventoryWidget::u6_obj_glyph(obj, u6_window, NULL))
+   return false;
+ Actor *root = inventory_view->get_inventory_widget() ? inventory_view->get_inventory_widget()->get_actor() : NULL;
+ u6_refresh_hang(0, root ? root->get_actor_num() : 0, location, true, 3);
+ return true;
+}
+
 bool ViewManager::u6_latent_1df45_hang(bool correct, const char *what)
 {
  if(!u6_ecc4_latent || !inventory_view || current_view != inventory_view)

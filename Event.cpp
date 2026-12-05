@@ -8852,6 +8852,8 @@ void Event::moveCursorToMapWindow(bool ToggleCursor) {
 void Event::u6_panel_cursor_commit(int rec, int px, int py) {
   u6_pick_rec = rec; u6_pick_x = px; u6_pick_y = py; u6_pick_dark = 0;
   if (u6_lv_ok && u6_lv_area == 2 && u6_lv_obj && rec == u6_lv_rec && px == u6_lv_px && py == u6_lv_py) {
+    if (view_manager->u6_latent_doll_hang((uint8)u6_lv_loc, u6_lv_obj))
+      return; // [U6 orig] plan 109 §513 R2b-2b3b-1b-2b: 16125.c 73-80's 0x15371 in the latent state - a stack's digit plot never returns
     InventoryView *iv = view_manager->get_inventory_view();
     if (iv && iv->get_doll_widget()) iv->get_doll_widget()->u6_trace_mark((uint8)u6_lv_loc, u6_lv_obj, view_manager->u6_window);
   } else if (u6_lv_ok && u6_lv_area == 0 && u6_lv_obj && rec >= 0 && rec == u6_lv_rec && px == u6_lv_px && py == u6_lv_py) {

@@ -281,26 +281,36 @@ int InventoryWidget::u6_first_glyph_cell_list(U6LList *inv, int skip, bool *stac
       continue;
     if(skip > 0)
       { skip--; continue; } // (the listed objects before the window, ds:07CE)
-    bool hit = false, st = false;
-    if(obj->obj_n == 64)
-      hit = (U6InvCell::glyph(obj->quality + 9, 0xB6BE) & 0xFFFE) != 0; // (bits 15..1: 5 x 3)
-    else
-      {
-       int c = U6ObjList::Mem::stack_class((obj->obj_n & 0x3FF) | ((obj->frame_n & 0x3F) << 10));
-       if(c != 0)
-         {
-          st = true;
-          sint16 v = (sint16)(c == 4 ? obj->qty : (obj->qty & 0xFF));
-          int n = v < 10 ? 1 : v < 100 ? 2 : v < 1000 ? 3 : v < 10000 ? 4 : 0;
-          for(int k = 0; k < n && !hit; k++)
-            { hit = (U6InvCell::glyph(v % 10, 0xB6BE) & 0xFFFE) != 0; v = (sint16)(v / 10); }
-         }
-      }
-    if(hit)
-      { if(stack) *stack = st; return cell; }
+    if(u6_obj_glyph(obj, 0xB6BE, stack))
+      return cell;
     cell++;
    }
  return -1;
+}
+
+/* [U6 orig] plan 109 §513 R2b-2b3b-1b-2b: whether 0x15371 over obj plots a glyph bit through entry 9 (a key's letter, a stack
+ * class's digit) - in the latent state that plot never returns; stack: the stack branch (0x19B on screen first). window: the
+ * text window then (the glyph -2) */
+bool InventoryWidget::u6_obj_glyph(Obj *obj, uint16 window, bool *stack)
+{
+ bool hit = false, st = false;
+ if(obj->obj_n == 64)
+   hit = (U6InvCell::glyph(obj->quality + 9, window) & 0xFFFE) != 0; // (bits 15..1: 5 x 3)
+ else
+   {
+    int c = U6ObjList::Mem::stack_class((obj->obj_n & 0x3FF) | ((obj->frame_n & 0x3F) << 10));
+    if(c != 0)
+      {
+       st = true;
+       sint16 v = (sint16)(c == 4 ? obj->qty : (obj->qty & 0xFF));
+       int n = v < 10 ? 1 : v < 100 ? 2 : v < 1000 ? 3 : v < 10000 ? 4 : 0;
+       for(int k = 0; k < n && !hit; k++)
+         { hit = (U6InvCell::glyph(v % 10, window) & 0xFFFE) != 0; v = (sint16)(v / 10); }
+      }
+   }
+ if(hit && stack)
+   *stack = st;
+ return hit;
 }
 
 void InventoryWidget::u6_draw_1df45_hang(int k, bool stack)

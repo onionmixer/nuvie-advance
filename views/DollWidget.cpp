@@ -435,6 +435,18 @@ int DollWidget::selftest_press(uint8 location)
  return r;
 }
 
+/* [U6 orig] plan 109 §513 R2b-2b3b-1b-2b: 0x16125(0) leaving a doll slot holding a stack - 0x15371's entry 0x2D tile 0x19B at the
+ * slot (over the cursor 0x16D), then 0x152BD composes off screen and its digit plot loops in the latent state: the slot stays the
+ * bare 0x19B cell (run b21/N1) */
+void DollWidget::u6_draw_latent_slot(uint8 location)
+{
+ const SDL_Rect *r = get_item_hit_rect(location); // (display_readied_object's x, y: area + the same offsets)
+ if(!r)
+   return;
+ const Tile *bg = tile_manager->get_tile(0x19B);
+ screen->blit(area.x + r->x, area.y + r->y, (unsigned char *)bg->data, 8, 16, 16, 16, true);
+}
+
 bool DollWidget::u6_snap_draw(uint8 location, uint16 x, uint16 y)
 {
  static const int orig_slot[8] = {0, 1, 4, 2, 5, 3, 6, 7};
