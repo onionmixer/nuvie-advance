@@ -1096,7 +1096,7 @@ void ViewManager::u6_cache_set_flag_member()
    }
 }
 
-void ViewManager::u6_cache_clear_record(int rec, bool two_handed, int flag_slot, bool oob_byte)
+void ViewManager::u6_cache_clear_record(int rec, bool two_handed, int flag_slot, bool oob_byte, int oob_n)
 {
  if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST cache clear record %d\n", rec); // (§513 F-fade-c2 order check)
  if(!u6_slots_live())
@@ -1110,7 +1110,9 @@ void ViewManager::u6_cache_clear_record(int rec, bool two_handed, int flag_slot,
    U6ObjListBridge::get()->e6e2_write(0); // E6E4[-1] = 0: the actor free count
  if(two_handed)
    {
-    if(oob_byte && game_type == NUVIE_GAME_U6 && u6_oob >= 0)
+    if(oob_byte && game_type == NUVIE_GAME_U6 && oob_n >= 0)
+      u6_e6f9_n_write(oob_n, 0);  // plan 109 §513 R2b-2c-2: Move's iVar11 kept before its pick (3151B.c 214), whatever 04B3 is now
+    else if(oob_byte && game_type == NUVIE_GAME_U6 && u6_oob >= 0)
       u6_e6f9_n_write(u6_oob, 0); // plan 109 §513 W6-1b-2b-2b: Unready's byte ds:E6F9 + 04B3 with 04B3 past the roster (gated by
                                   // Event::u6_oob_gate; C3a: Move / Drop too, gated at their call)
     else

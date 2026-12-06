@@ -7264,6 +7264,20 @@ static int nscript_u6_selftest_move_inv(lua_State *L)
 		event->endAction();                            // back to PUSH_MODE, as after the text input
 		event->u6_move_inv_quantity(text, escape);
 	}
+	if(event->get_mode() == INPUT_MODE && lua_isstring(L, 7)) // plan 109 §513 R2b-2c-2 (test only): Alt + keypad codes typed during "To " (as
+	{                                                       // the op alt-digits: 0x17099 takes the panel codes inside the pick, then goes on)
+		const char *str = lua_tostring(L, 7); SDL_Keymod old = SDL_GetModState(); SDL_SetModState((SDL_Keymod)(old | KMOD_LALT));
+		for(const char *c = str; *c; c++)
+		{
+			if(*c < '0' || *c > '9') continue;
+			SDL_Event ev; memset(&ev, 0, sizeof(ev)); ev.type = SDL_KEYDOWN; ev.key.state = SDL_PRESSED; ev.key.keysym.mod = KMOD_LALT;
+			ev.key.keysym.sym = *c == '0' ? SDLK_KP_0 : (SDL_Keycode)(SDLK_KP_1 + (*c - '1'));
+			ev.key.keysym.scancode = *c == '0' ? SDL_SCANCODE_KP_0 : (SDL_Scancode)(SDL_SCANCODE_KP_1 + (*c - '1'));
+			event->u6_command_checkpoint();
+			if(GUI::get_gui()->HandleEvent(&ev) == GUI_PASS) event->handleEvent(&ev);
+		}
+		SDL_SetModState(old);
+	}
 	if(event->get_mode() == INPUT_MODE)
 	{
 		if(target_actor)

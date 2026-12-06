@@ -123,6 +123,8 @@ Event::Event(Configuration *cfg) {
   u6_inv_asking_qty = false;
   u6_inv_qty = 0;
   u6_inv_owner = NULL;
+  u6_inv_src_oob = -1;
+  u6_inv_src_slot = -1;
   u6_b6d9 = 0;
   u6_tx = u6_ty = u6_ptx = u6_pty = -1;
   u6_held_override = -1;
@@ -2631,6 +2633,25 @@ bool Event::u6_move_inv_start(Obj *obj) {
     if (getenv("U6_OBJLIST_TRACE"))
       fprintf(stderr, "U6OBJLIST move: latched, owner %d holder %d\n", owner->get_actor_num(), holder->get_actor_num());
   }
+  // [U6 orig] plan 109 §513 R2b-2c-2: 0x3151B's actor is ds:3533[04B3] (3151B.c 118 / 123, 171 / 207 through iVar11) - with
+  // 04B3 past the roster the byte ds:3533 + N, whatever the panel shows; iVar11 = 04B3 is kept before the pick (135): an arrow
+  // (0x1715C / 0x17178) during "To " changes 04B3, not the actor / the class-8 index (214); the counts read 04B3 again (204 / 229)
+  u6_inv_src_oob = (game_type_u6() && view_manager->u6_oob >= 0) ? (sint16)view_manager->u6_oob : -1;
+  u6_inv_src_slot = u6_iv ? (sint16)u6_iv->get_party_member_num() : -1;
+  if (u6_inv_src_oob >= 0) {
+    const uint16 off = (uint16)(0x3533 + u6_inv_src_oob);
+    uint8 r = 0;
+    Actor *ra = view_manager->u6_ds_byte(off, r) ? game->get_actor_manager()->get_actor(r) : NULL;
+    if (!ra) {
+      if (getenv("U6_SCROLL_TRACE"))
+        fprintf(stderr, "U6OOB move %d: roster byte ds:%04X not modelled (named stop)\n", (int)u6_inv_src_oob, (unsigned)off); // (test only)
+      endAction(true);
+      return true;
+    }
+    if (getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6OOB move %d: actor ds:%04X = %d (holder %d)\n", (int)u6_inv_src_oob, (unsigned)off, (int)r, holder->get_actor_num()); // (test only)
+    owner = ra;
+  }
   push_obj = obj;
   u6_inv_move = true;
   u6_inv_owner = owner;
@@ -2707,6 +2728,26 @@ void Event::u6_move_inv_quantity(const std::string &str, bool escaped) {
     return;
   }
   u6_move_inv_ask_target();
+}
+
+/* [U6 orig] plan 109 §513 R2b-2c-2: Move's counts 0x1D998(ds:3533[04B3]) (3151B.c 204 / 229) read 04B3 when they run - an arrow
+ * during "To " may have changed it. Past the roster the byte ds:3533 + N now (looked up each time: N may reach bytes nuvie does
+ * not model, e.g. ds:3544.. after F4e); in the roster the inventory view's member, as before. */
+void Event::u6_move_count_current(const char *site) {
+  if (game_type_u6() && view_manager->u6_oob >= 0) {
+    const uint16 off = (uint16)(0x3533 + view_manager->u6_oob);
+    uint8 r = 0;
+    Actor *ra = view_manager->u6_ds_byte(off, r) ? game->get_actor_manager()->get_actor(r) : NULL;
+    if (ra) {
+      view_manager->u6_cache_count(ra);
+      if (getenv("U6_SCROLL_TRACE"))
+        fprintf(stderr, "U6OOB move count %s actor %d e6f6 %d\n", site, (int)r, (int)view_manager->u6_cache_e6f6()); // (test only)
+      return;
+    }
+    if (getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6OOB move count %s: roster byte ds:%04X not modelled (named stop: the member's count)\n", site, (unsigned)off); // (test only)
+  }
+  view_manager->u6_cache_count_member();
 }
 
 void Event::u6_move_inv_ask_target() {
@@ -2792,7 +2833,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
       sint16 total = (sint16)(uint16)(w + (view_manager->u6_cache_classic() ? view_manager->u6_cache_load() : u6_carry_total(obj_manager, actor)));
       if (cap < total) {
         scroll->display_string("\nCan't carry!\n");
-        view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x31AE3 0x1D998(roster[04B3])
+        u6_move_count_current("cant-carry"); // [U6 orig] plan 109 §513 C1a / R2b-2c-2: 0x31AE3 0x1D998(roster[04B3]) - 04B3 now
         u6_move_inv_end(true);
         return;
       }
@@ -2803,13 +2844,13 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
         // [U6 orig] plan 109 §513 2b C3a: 0x31B36 writes ds:E6F9 + 04B3 = 0 - with 04B3 past the roster that byte, through the gate;
         // a byte it does not model, or a write changing E709: a named stop before the move (0x31A5E's count of the target above is
         // the original's too)
-        if (two && u6_oob_clear_stop("move")) {
+        if (two && u6_inv_src_oob >= 0 && u6_oob_clear_stop("move", u6_inv_src_oob)) { // (R2b-2c-2: the N kept, 3151B.c 135 / 214)
           u6_move_inv_end(true);
           return;
         }
         u6_unready_effect(owner, src); // [U6 orig] 0x31AF6 0x1E937(roster[iVar11], rec) - before the slot cache (3151B.c 207)
-        view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(src), two, view_manager->get_inventory_view()->get_party_member_num(),
-                                            game_type_u6() && view_manager->u6_oob >= 0);
+        view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(src), two, u6_inv_src_slot, // (R2b-2c-2: iVar11 kept)
+                                            game_type_u6() && u6_inv_src_oob >= 0, u6_inv_src_oob);
       } else
         u6_unready_effect(owner, src); // [U6 orig] 0x31AF6 (F-fade-c2b)
       U6ObjListBridge::get()->cmd_move_inv_begin(src, owner);
@@ -2833,7 +2874,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
         src_holder->u6_subtract_units(src->obj_n, qword, src_scope);
       U6ObjListBridge::get()->cmd_move_inv_end(cls != 0 ? U6OL_MOVE_ACTOR_STACK : U6OL_MOVE_ACTOR_OBJ, src, part, actor, NULL, qty, true);
       U6UseCode::unready_fx_obj = NULL; // (F-fade-c2b: the ring's flag / cloak's timer / fade were 0x1E937's at 0x31AF6)
-      view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x31BAD 0x1D998(roster[04B3]) after the transfer
+      u6_move_count_current("after"); // [U6 orig] plan 109 §513 C1a / R2b-2c-2: 0x31BAD 0x1D998(roster[04B3]) after the transfer - 04B3 now
     }
     // [U6 orig] 0x3151B (Ghidra 3151B_FUN_2f69_1e8b.c:229-234): after the transfer or "yourself." the leader turns to B6A3/B6A5 - whatever the
     // [U6 orig] target was picked with (plan 102b)
@@ -7114,10 +7155,12 @@ bool Event::u6_oob_gate(Obj *obj, Actor *h, Actor *a, bool ready) {
 /* [U6 orig] plan 109 §513 2b C3a: Drop's 0x30CF8 / Move's 0x31B36 write ds:E6F9 + 04B3 = 0 for a readied class-8 record. With 04B3
  * past the roster: a byte not modelled, or a write changing E709 (N 0x10 / 0x11 - the panel's root afterwards not modelled, as
  * Ready / Unready's gate) -> a named stop (true) before any change */
-bool Event::u6_oob_clear_stop(const char *cmd) {
-  if (!game_type_u6() || view_manager->u6_oob < 0)
+bool Event::u6_oob_clear_stop(const char *cmd, int n_kept) {
+  const int n = n_kept == -2 ? view_manager->u6_oob : n_kept;
+  if (!game_type_u6() || n < 0)
     return false;
-  const int n = view_manager->u6_oob;
+  if (n_kept != -2 && getenv("U6_SCROLL_TRACE"))
+    fprintf(stderr, "U6OOB %s gate n %d (current %d)\n", cmd, n, view_manager->u6_oob); // (test only, R2b-2c-2: the N kept)
   // [U6 orig] plan 109 §513 R2b-2c-1b: Drop's 0x30CF8 with 04B3 0x5CB writes ECC4 lo := 0 - in the latent state already 0 (the
   // refresh store 0x1E435 that made it; ECC4 is written only at start-up 0x3789A): no change, the drop goes on (b32 N5CB: after
   // that write Drop runs to its end, whose 0x1DF45 is the latent model's). Move / Unready keep their stops (Move's actor past the

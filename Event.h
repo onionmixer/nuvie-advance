@@ -172,6 +172,8 @@ friend class Magic; // FIXME
  bool u6_inv_asking_qty;  // waiting for the "How many? " answer
  uint16 u6_inv_qty;       // the quantity chosen (0x30A4E)
  Actor *u6_inv_owner;     // party[ds:04B3]: the actor holding push_obj
+ sint16 u6_inv_src_oob;   // [U6 orig] plan 109 §513 R2b-2c-2: 0x3151B's iVar11 = 04B3 kept before the pick (3151B.c 135) - past the roster
+ sint16 u6_inv_src_slot;  // N (else -1), in it the inventory view's member: the class-8 gate / E6F9 clear use them (3151B.c 214)
  // a UI drag mapped onto the inventory Move (plan 28 22): the destination chosen by the drop, given to the
  // command when it asks "To " (u6_move_inv_ask_target)
  Actor *u6_inv_preset_actor;
@@ -553,7 +555,8 @@ friend class Magic; // FIXME
  void u6_oob_icon_restore(bool need_shown = true); // plan 109 §513 W6-1b-2b-1: 0x16125(0)'s command icon with 04B3 past the roster (false: 0492 2 kept by a command, nuvie's cursor hidden)
  void u6_end_1e272(Actor *a, const char *what); // plan 109 §513 W6-1b-2b-2b-2: Ready's / Unready's end 0x1E272(roster[04B3]), E709 kept
  bool u6_oob_gate(Obj *obj, Actor *h, Actor *a, bool ready); // plan 109 §513 W6-1b-2b-2b
- bool u6_oob_clear_stop(const char *cmd);                   // plan 109 §513 2b C3a: Drop / Move's E6F9 + 04B3 write
+ bool u6_oob_clear_stop(const char *cmd, int n = -2);        // (n: the 04B3 kept; -2 = the current u6_oob)
+ void u6_move_count_current(const char *site);            // plan 109 §513 R2b-2c-2: 0x1D998(ds:3533[04B3]) with 04B3 as it is now                   // plan 109 §513 2b C3a: Drop / Move's E6F9 + 04B3 write
  void u6_note_mouse_event(const SDL_Event *e, sint32 x, sint32 y); // plan 109 §513 W6-1b-2b-2a: ds:3416's snapshot from a mouse event
  // S14b-4: 0x16125(0) from outside a prompt (the solo key 0x1408B, party mode 0x13B62): the idle focus, else a command's
  void u6_focus_clear(); // S14d: 0x14090
