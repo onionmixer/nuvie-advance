@@ -2115,6 +2115,21 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
  * move 07CE by a row and call 0x1DF45 alone - with ds:ECC4 lo = 0 left behind (R2b-2b3b-1a) its first plot through entry 9 loops
  * (45AA:3154) at the window's first glyph cell (a key letter / quantity digit). Called after the row change (and 0x1DF45's one-row
  * correction), before the redraw; true: hung */
+/* [U6 orig] plan 109 §513 N12 (N1): the panel draws 0x1D25C (party list), 0x1D4DA (stats), 0x1E2B5 (inventory) fill (0xA8,6)-(0x138,0x67)
+ * and 0x2F969 (Look panel, when it clears) / 0x21671 (spell book) (0xA8,6)-(0x137,0x67) with word_402A4's colour (0x31) before drawing
+ * (IDA 0x1D293 / 0x1D511 / 0x1E2E9 / 0x2FB3F / 0x2169D): the margins around nuvie's 136 x 96 panel (x 168..175, rows 6..7, x 312) lose
+ * paper.bmp's frame shading and nothing in play repaints it (Background::Display keeps the residue). U6 original style only */
+void ViewManager::u6_fill_panel_margin(uint16 x1)
+{
+ Game *g = Game::get_game();
+ if(game_type != NUVIE_GAME_U6 || !g->is_orig_style())
+   return;
+ Screen *s = g->get_screen();
+ const int x = 0xA8 + g->get_game_x_offset(), y = 6 + g->get_game_y_offset(), w = x1 - 0xA8 + 1, h = 0x67 - 6 + 1;
+ s->fill(g->get_palette()->get_bg_color(), x, y, w, h);
+ s->update(x, y, w, h);
+}
+
 /* [U6 orig] plan 109 §513 R2b-2b3b-1e: Pickpocket 0x24235 after the flight - EBB5 = 1, E70D lo := the victim (any victim, a party
  * member too: 24235.c 48-53), 0x1E2B5: in the latent state its 0x1DF45 hangs at the victim's first glyph cell before the text 0x1608
  * ("Which object:") - r2b2/b26 K1 (Iolo, cell 3). No glyph: returns, the normal path goes on */

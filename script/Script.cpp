@@ -57,6 +57,7 @@
 #include "CommandBar.h"
 #include "keybinding/KeyActions.h" // plan 109i-42 §194: the keyboard Attack for the self-test
 #include "MapWindow.h"
+#include "Background.h" // plan 109 §513 N12 (test op bg-show)
 #include "GUI.h"
 #include "SaveManager.h"
 #include "U6ObjListBridge.h"
@@ -5708,6 +5709,15 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushboolean(L,cv->running()); lua_pushboolean(L,g->get_scroll()->is_input_open()); lua_pushboolean(L,g->get_scroll()->get_page_break());
         if(cv->get_allowed_input()) lua_pushstring(L,cv->get_allowed_input()); else lua_pushnil(L); return 4; }
     else if(!strcmp(op,"map-show")) { g->get_map_window()->Show(); return 0; } // plan 109 §513 R2b-2b3b-1f (test only): as Game.cpp 391 after the hook
+    else if(!strcmp(op,"bg-show")) { g->get_background()->Show(); return 0; } // plan 109 §513 N12 (test only): as Game.cpp 388 after the hook
+    else if(!strcmp(op,"console-hide")) { ConsoleHide(); return 0; } // plan 109 §513 N12 (test only): as Game.cpp 362 (the hook runs inside load_save, Game.cpp 351)
+    else if(!strcmp(op,"pix-dump")) { // plan 109 §513 N12 (test only): one GUI pass, then 0x1E2B5's fill rect (0xA8,6)-(0x138,0x67) raw and the palette
+        g->get_gui()->Display(); Screen *s=g->get_screen(); const int ox=g->get_game_x_offset(), oy=g->get_game_y_offset();
+        fprintf(stderr, "U6PIX 168 6 145 98 ");
+        for(int y=6;y<=0x67;y++) for(int x=0xA8;x<=0x138;x++) fprintf(stderr, "%x,", (unsigned)s->selftest_raw(x+ox, y+oy));
+        fprintf(stderr, "\nU6PIXPAL ");
+        for(int i=0;i<256;i++) fprintf(stderr, "%x,", (unsigned)s->selftest_colour((uint8)i));
+        fprintf(stderr, "\n"); return 0; }
     else if(!strcmp(op,"eye-keys")) { // plan 109 §513 R2b-2b3b-1f (test only): "right left up down escape" words -> MapWindow::u6_eye_feed
         std::string s=luaL_checkstring(L,2), w; std::vector<SDL_Keycode> &q=g->get_map_window()->u6_eye_feed; q.clear(); s+=' ';
         for(size_t i=0;i<s.size();i++) { if(s[i]!=' ') { w+=s[i]; continue; } if(w.empty()) continue;

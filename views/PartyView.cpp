@@ -345,6 +345,7 @@ void PartyView::Display(bool full_redraw)
       rowH = 24;
    update_display = false;
    uint8 end_offset = row_offset + 5;
+   Game::get_game()->get_view_manager()->u6_fill_panel_margin(0x138); // [U6 orig] plan 109 §513 N12: 0x1D25C's fill (IDA 0x1D293: x 312 too)
    if(MD)
       fill_md_background(bg_color, area);
    else

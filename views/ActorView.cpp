@@ -163,6 +163,7 @@ bool ActorView::u6_display_oob()
       fprintf(stderr, "U6OOB stats %d stop: %s\n", vm->u6_oob, pwhy); // (test only)
     return false;
    }
+ vm->u6_fill_panel_margin(0x138); // [U6 orig] plan 109 §513 N12: 0x1D4DA's fill (1D4DA.c 16)
  screen->fill(bg_color, area.x, area.y, area.w, area.h);
  if(pd)
    {
@@ -190,6 +191,7 @@ void ActorView::Display(bool full_redraw)
  else if(portrait_data != NULL && (full_redraw || update_display || Game::get_game()->is_original_plus_full_map()))
   {
    update_display = false;
+   Game::get_game()->get_view_manager()->u6_fill_panel_margin(0x138); // [U6 orig] plan 109 §513 N12: 0x1D4DA's fill (1D4DA.c 16)
    if(MD)
    {
      fill_md_background(bg_color, area);

@@ -335,6 +335,7 @@ void InventoryView::Display(bool full_redraw)
 	full_redraw = true;
  if(full_redraw || update_display)
    {
+    Game::get_game()->get_view_manager()->u6_fill_panel_margin(0x138); // [U6 orig] plan 109 §513 N12: 0x1E2B5's fill (1E2B5.c 14)
     if(MD)
         fill_md_background(lock_actor ? 7 : bg_color, area);
     else
@@ -444,6 +445,13 @@ void InventoryView::display_name()
  if(name == NULL)
   return;
 
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->is_orig_style())
+   { // [U6 orig] plan 109 §513 N12 (N2): 0x1E2B5's "%s\n" at column (0x11 - len) >> 1 of 0xB6BE (1E2B5.c 17-19) - 4 px left of the pixel centre for an even length
+    int ncol = (int)(((0x11 - (unsigned)strlen(name)) & 0xFFFF) >> 1);
+    if(ncol > 17) ncol = 17;
+    font->drawString(screen, name, area.x + ncol * 8, area.y + y_off);
+    return;
+   }
  font->drawString(screen, name, area.x + ((136) - strlen(name) * 8) / 2, area.y + y_off);
 
  return;

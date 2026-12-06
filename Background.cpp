@@ -33,6 +33,7 @@
 #include "Background.h"
 #include "MapWindow.h"
 #include "GUI.h"
+#include "ViewManager.h" // plan 109 §513 N12
 
 Background::Background(Configuration *cfg) : GUI_Widget(NULL)
 {
@@ -136,7 +137,13 @@ void Background::Display(bool full_redraw)
     } else {
         screen->clear(area.x,area.y,area.w,area.h,NULL);
         if(Game::get_game()->is_orig_style())
+          {
             screen->blit(x_off, y_off, background->get_data(), 8,  bg_w, bg_h, bg_w, true);
+            // [U6 orig] plan 109 §513 N12: the panel draws' fill stays (nothing in play repaints paper.bmp there; x 312 under the
+            // Look panel / spell book is an earlier 0x1D25C / 0x1D4DA / 0x1E2B5 fill's)
+            if(game_type == NUVIE_GAME_U6 && Game::get_game()->get_view_manager())
+              Game::get_game()->get_view_manager()->u6_fill_panel_margin(0x138);
+          }
     }
     update_display = false;
     screen->update(0,0,area.w,area.h);

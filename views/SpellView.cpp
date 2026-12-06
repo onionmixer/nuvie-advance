@@ -339,6 +339,7 @@ void SpellView::Display(bool full_redraw)
  const bool u6_od = u6_overdraw != 0 && Game::get_game()->get_game_type() == NUVIE_GAME_U6;
  if(full_redraw || update_display)
    {
+    Game::get_game()->get_view_manager()->u6_fill_panel_margin(0x137); // [U6 orig] plan 109 §513 N12: 0x21671's fill before the book (21671.c 12)
     screen->fill(bg_color, area.x, area.y + NEWMAGIC_BMP_H, area.w, area.h - NEWMAGIC_BMP_H);
 
     screen->blit(area.x, area.y, background->get_data(), 8,  NEWMAGIC_BMP_W, NEWMAGIC_BMP_H, NEWMAGIC_BMP_W, true);

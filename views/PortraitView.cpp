@@ -128,6 +128,7 @@ void PortraitView::Display(bool full_redraw)
    update_display = false;
    if(gametype == NUVIE_GAME_U6)
    {
+     Game::get_game()->get_view_manager()->u6_fill_panel_margin(0x137); // [U6 orig] plan 109 §513 N12: 0x2F969's fill (2F969.c 87)
      if(display_doll)
        screen->blit(area.x+72,area.y+16,portrait_data,8,portrait_width,portrait_height,portrait_width,false);
      else
