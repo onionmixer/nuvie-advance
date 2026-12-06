@@ -3661,6 +3661,25 @@ bool Event::u6_drop_select(Obj *obj) {
     if (getenv("U6_OBJLIST_TRACE"))
       fprintf(stderr, "U6OBJLIST drop: latched, owner %d holder %d\n", owner->get_actor_num(), holder->get_actor_num());
   }
+  // [U6 orig] plan 109 §513 R2b-2c-1a: 0x30B6A's actor uVar4 = ds:3533[04B3] (30B6A.c 37) - with 04B3 past the roster that byte is
+  // no member's but a modelled table's (ViewManager::u6_ds_byte: N 0x10 the caster byte 3543, 0x11..0x14 the far pointer 3544, 0x15..0x1814 the record words); every later use is that
+  // actor (30B6A.c 38-150: the location, 0x1E937, 0x1D998, the moves, the flight source, the distance, 0x1B8B8). A byte not modelled:
+  // a named stop before the drop (nothing written)
+  if (game_type_u6() && view_manager->u6_oob >= 0) {
+    const uint16 off = (uint16)(0x3533 + view_manager->u6_oob);
+    uint8 r = 0;
+    Actor *ra = view_manager->u6_ds_byte(off, r) ? game->get_actor_manager()->get_actor(r) : NULL;
+    if (!ra) {
+      if (getenv("U6_SCROLL_TRACE"))
+        fprintf(stderr, "U6OOB drop %d: roster byte ds:%04X not modelled (named stop)\n", view_manager->u6_oob, off); // (test only)
+      u6_drop_latched = false;
+      endAction(true);
+      return true;
+    }
+    if (getenv("U6_SCROLL_TRACE"))
+      fprintf(stderr, "U6OOB drop %d: actor ds:%04X = %d (holder %d)\n", view_manager->u6_oob, off, ra->get_actor_num(), holder->get_actor_num()); // (test only)
+    owner = ra;
+  }
   drop_obj = obj;
   u6_drop_active = true;
   u6_drop_asking = false;
@@ -3790,7 +3809,12 @@ void Event::u6_drop_target(const MapCoord *loc) {
     view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(s), two, view_manager->get_inventory_view()->get_party_member_num(),
                                         game_type_u6() && view_manager->u6_oob >= 0);
   }
+  if (game_type_u6() && view_manager->u6_oob >= 0)
+    view_manager->u6_cache_count(owner); // [U6 orig] plan 109 §513 R2b-2c-1a: 0x1D998(uVar4) - ds:3533[04B3] past the roster (30B6A.c 74)
+  else
   view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x30D04 0x1D998(roster[04B3]) after 0x1E937
+  if (game_type_u6() && view_manager->u6_oob >= 0 && getenv("U6_SCROLL_TRACE"))
+    fprintf(stderr, "U6OOB drop count actor %d e6f6 %d\n", owner->get_actor_num(), view_manager->u6_cache_e6f6()); // (test only, R2b-2c-1a)
   game->get_script()->call_actor_subtract_movement_points(owner, 3); // [U6 orig] 0x30D0E, before the flight
   // [U6 orig] plan 109 §513 F10: 0x30D2D 1D59F(basetile[type] + frame, 8, &y, &x, owner) - the drawn path owner -> target
   // (30B6A.c 75-78: the dirty rect, the in-flight effects, 0x12C6C); the landing uses its stop (30B6A.c 91), which equals
@@ -8647,7 +8671,8 @@ bool Event::newAction(EventMode new_mode) {
       if (game->get_game_type() == NUVIE_GAME_U6 && u6_drop_key_panel && !game->is_new_style()) {
         sint8 sel = player->u6_selected_slot();
         InventoryView *iv = view_manager->get_inventory_view();
-        if (sel >= 0 && (view_manager->get_current_view() != iv || iv->get_party_member_num() != (uint8)sel)) {
+        // (R2b-2c-1a: 04B3 past the roster is never 2C54 - 13DE0 compares the whole word)
+        if (sel >= 0 && (view_manager->get_current_view() != iv || iv->get_party_member_num() != (uint8)sel || view_manager->u6_oob >= 0)) {
           view_manager->set_inventory_mode();
           iv->set_party_member((uint8)sel);
           view_manager->u6_set_033a();     // [U6 orig] plan 109 §513 2b-4a: 0x13DF4 033A = 1, then 0x13A67 at once (0x13DFA)
