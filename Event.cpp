@@ -3687,11 +3687,12 @@ bool Event::u6_drop_select(Obj *obj) {
   bool u6_shown = game_type_u6() && u6_iv && view_manager->get_current_view() == (View *)u6_iv;
   // [U6 orig] plan 109 §513 R2b-2c-4 D2: 0x30B6A has no holder test (30B6A.c 25: only FFFF / A0AB & 0x18 == 0 / E709) - a record held
   // outside the party (ds:3533[N]'s page past the roster, E70D's page with 04B3 past the roster, a stale latched B6B3) is dropped by
-  // roster[04B3]; taken here when the owner below is that actor: 04B3 past the roster (u6_oob's byte), or the inventory view's member
-  // (the panel / latched owner, also the class-8 slot and 0x1D998's member) = roster[04B3] (04C0's view's member, u6_member_04b3).
-  // (The stats view on another member than the inventory view's: that latched owner differs - a recorded gap; nuvie's path as before)
-  const bool u6_outside_ok = game_type_u6() && (view_manager->u6_oob >= 0 || ((u6_shown || u6_drop_latch_next) && u6_iv
-                             && player->get_party()->get_actor(u6_iv->get_party_member_num()) == u6_member_04b3()));
+  // roster[04B3]; taken here when the owner below is that actor: 04B3 past the roster (u6_oob's byte), begun by the latch (R2b-2c-5
+  // G1: the owner, the class-8 slot and 0x1D998's actor are 04C0's view's member = u6_member_04b3, whatever the panel), or the shown
+  // inventory view's member (the owner on that path) = roster[04B3]. (The shown path when 04C0 is not the shown inventory view keeps
+  // the inventory view's member: an outside holder refused there - recorded)
+  const bool u6_outside_ok = game_type_u6() && (view_manager->u6_oob >= 0 || (u6_drop_latch_next && u6_member_04b3() != NULL)
+                             || (u6_shown && player->get_party()->get_actor(u6_iv->get_party_member_num()) == u6_member_04b3()));
   if (!holder->is_in_party() && !(u6_shown && u6_iv->u6_e70d_shown() && view_manager->u6_e70d_actor() == holder) && !u6_outside_ok)
     return false;
   if (u6_shown) {
@@ -3699,12 +3700,16 @@ bool Event::u6_drop_select(Obj *obj) {
     if (member)
       owner = member;
   }
-  // [U6 orig] plan 109 §513 W6-1b-6a-2c-2: begun by the latch, the actor is always roster[04B3] (30B6A.c 37) - the inventory
-  // view's member whatever the panel shows
+  // [U6 orig] plan 109 §513 W6-1b-6a-2c-2: begun by the latch, the actor is always roster[04B3] (30B6A.c 37: uVar4, taken before
+  // the reads) - R2b-2c-5 G1: 04C0's view's member (u6_member_04b3), not the inventory view's, when another panel is 04C0 (the stats
+  // view on another member); 04B3 past the roster: ds:3533[N] below
   u6_drop_latched = u6_drop_latch_next;
   u6_drop_latch_next = false;
   if (u6_drop_latched && u6_iv) {
     Actor *member = player->get_party()->get_actor(u6_iv->get_party_member_num());
+    Actor *r04 = view_manager->u6_oob >= 0 ? NULL : u6_member_04b3();
+    if (r04)
+      member = r04;
     if (member)
       owner = member;
     if (getenv("U6_OBJLIST_TRACE"))
@@ -3855,12 +3860,21 @@ void Event::u6_drop_target(const MapCoord *loc) {
       return;
     }
     u6_unready_effect(owner, s); // [U6 orig] 0x30CC6 0x1E937(owner, rec) - before the slot cache (30B6A.c 64)
-    view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(s), two, view_manager->get_inventory_view()->get_party_member_num(),
+    // [U6 orig] plan 109 §513 R2b-2c-5 G1: ds:E6F9 + 04B3 read when written (30B6A.c 70, after the Location read) - begun by the latch,
+    // 04B3 is 04C0's view's member (the stats view's on another member), else the inventory view's (as before)
+    int fslot = view_manager->get_inventory_view()->get_party_member_num();
+    if (game_type_u6() && u6_drop_latched && view_manager->u6_oob < 0 && view_manager->u6_logical_view())
+      fslot = view_manager->u6_logical_view()->get_party_member_num();
+    view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(s), two, fslot,
                                         game_type_u6() && view_manager->u6_oob >= 0);
   }
   if (game_type_u6() && view_manager->u6_oob >= 0)
     view_manager->u6_cache_count(owner); // [U6 orig] plan 109 §513 R2b-2c-1a: 0x1D998(uVar4) - ds:3533[04B3] past the roster (30B6A.c 74)
-  else
+  else if (game_type_u6() && u6_drop_latched) { // [U6 orig] plan 109 §513 R2b-2c-5 G1: 0x1D998(uVar4) - the latched owner = roster[04B3]
+    view_manager->u6_cache_count(owner);
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST drop count actor %d e6f6 %d\n", owner->get_actor_num(), view_manager->u6_cache_e6f6()); // (test only)
+  } else
   view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x30D04 0x1D998(roster[04B3]) after 0x1E937
   if (game_type_u6() && view_manager->u6_oob >= 0 && getenv("U6_SCROLL_TRACE"))
     fprintf(stderr, "U6OOB drop count actor %d e6f6 %d\n", owner->get_actor_num(), view_manager->u6_cache_e6f6()); // (test only, R2b-2c-1a)
@@ -4873,9 +4887,9 @@ void Event::u6_latch_complete() {
     Actor *dh = o ? o->get_actor_holding_obj() : NULL;
     if (!o || !o->is_in_inventory() || !dh
         || (!dh->is_in_party() && !(dshown && div->u6_e70d_shown() && view_manager->u6_e70d_actor() == dh)
-            && !(view_manager->u6_oob >= 0 || (div && player->get_party()->get_actor(div->get_party_member_num()) == u6_member_04b3())))) {
-      // (as u6_drop_select, R2b-2c-4 D2) a record in a map container, an actor record, or one held outside the party while the latched
-      // owner (the inventory view's member) is not roster[04B3]: the original goes on - nuvie's drop takes those not
+            && !(view_manager->u6_oob >= 0 || u6_member_04b3() != NULL))) {
+      // (as u6_drop_select, R2b-2c-4 D2 / R2b-2c-5 G1: the latched owner is roster[04B3]) a record in a map container, an actor
+      // record, or (roster[04B3] not resolved) one held outside the party: the original goes on - nuvie's drop takes those not
       if (getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST stop: latched Drop of record %d outside the party's inventory (W6-1b-6a-2c-2, recorded)\n", (int) b);
       scroll->display_string("nothing\n");
