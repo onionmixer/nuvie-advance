@@ -7163,11 +7163,11 @@ bool Event::u6_oob_clear_stop(const char *cmd, int n_kept) {
     fprintf(stderr, "U6OOB %s gate n %d (current %d)\n", cmd, n, view_manager->u6_oob); // (test only, R2b-2c-2: the N kept)
   // [U6 orig] plan 109 §513 R2b-2c-1b: Drop's 0x30CF8 with 04B3 0x5CB writes ECC4 lo := 0 - in the latent state already 0 (the
   // refresh store 0x1E435 that made it; ECC4 is written only at start-up 0x3789A): no change, the drop goes on (b32 N5CB: after
-  // that write Drop runs to its end, whose 0x1DF45 is the latent model's). Move / Unready keep their stops (Move's actor past the
-  // roster is not modelled yet)
-  if (!strcmp(cmd, "drop") && n == 0x5CB && view_manager->u6_text_pair_frozen()) {
+  // that write Drop runs to its end, whose 0x1DF45 is the latent model's). R2b-2c-3: Move's 0x31B36 with iVar11 0x5CB (the N kept
+  // before its pick, 3151B.c 135 / 214) the same - reached when its actor ds:3533[0x5CB] passes 0x1EE03. Unready keeps its stop
+  if ((!strcmp(cmd, "drop") || !strcmp(cmd, "move")) && n == 0x5CB && view_manager->u6_text_pair_frozen()) {
     if (getenv("U6_SCROLL_TRACE"))
-      fprintf(stderr, "U6OOB drop %d: write ds:ECC4 = 0 onto 0 (latent)\n", n); // (test only)
+      fprintf(stderr, "U6OOB %s %d: write ds:ECC4 = 0 onto 0 (latent)\n", cmd, n); // (test only)
     return false;
   }
   char why[96]; why[0] = '\0';
