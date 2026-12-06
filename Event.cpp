@@ -621,10 +621,11 @@ void Event::get_inventory_obj(Actor *actor, bool getting_target) {
       view_manager->open_doll_view(actor);
     }
   } else {
-    view_manager->get_inventory_view()->set_actor(actor, true);
+    // [U6 orig] plan 109 §513 P1: a party-member target too (24235.c 48-53: E70D lo := B6B3, any actor) - shown as E70D's
+    view_manager->get_inventory_view()->set_actor(actor, true, game_type_u6() && actor->is_in_party());
     // [U6 orig] plan 109 §513 2b-4b: Pickpocket 0x24358-0x24392 - E70D = the target, 0x1E2B5: its first page and list, the
     // doll drawn whole (the cursor trace gone), the status number
-    if (game_type_u6() && !actor->is_in_party() && view_manager->get_inventory_view()->get_inventory_widget()) {
+    if (game_type_u6() && view_manager->get_inventory_view()->get_inventory_widget()) {
       view_manager->u6_set_e70d(actor); // [U6 orig] plan 109 §513 2c-1: 0x2438E E70D = the target (kept after the theft)
       view_manager->get_inventory_view()->get_inventory_widget()->set_container(NULL);
       view_manager->u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x1E2B5 -> 0x1E272 (the cells before 0x1DF45's doll)

@@ -76,7 +76,7 @@ class InventoryView : public View {
 
  bool init(Screen *tmp_screen, void *view_manager, uint16 x, uint16 y, Font *f, Party *p, TileManager *tm, ObjManager *om);
  bool set_party_member(uint8 party_member);
- bool set_actor(Actor *actor, bool pickpocket = false);
+ bool set_actor(Actor *actor, bool pickpocket = false, bool u6_as_outsider = false); // (plan 109 §513 P1: a party-member Pickpocket target shown as E70D's)
  unsigned long long u6_actor_version() const { return u6_content_version; }
  void set_show_cursor(bool state);
  void u6_draw_hang_frame(); // plan 109 §513 R2b-2b: 0x1E2B5's frame drawn before its store hangs (E70D set)

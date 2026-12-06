@@ -262,13 +262,15 @@ void InventoryView::u6_show_oob(Actor *root, bool icons, const std::string &name
  Redraw();
 }
 
-bool InventoryView::set_actor(Actor *actor, bool pickpocket)
+bool InventoryView::set_actor(Actor *actor, bool pickpocket, bool u6_as_outsider)
 {
   ++u6_content_version;
   if(lock_actor)
     return false;
 
-   if(party->contains_actor(actor))
+   // [U6 orig] plan 109 §513 P1: 0x24235 sets E70D to any target, a party member too (24235.c 48-53) - its 0x1E2B5 draws that
+   // actor's inventory as E70D's (no name / icons, 04B3 kept), EBB5 1 during the pick: the outsider route below
+   if(party->contains_actor(actor) && !u6_as_outsider)
    {
      // [U6 orig] plan 109i-42 §219r: a target's inventory (e.g. Pickpocket 0x24235) is drawn for that actor directly,
      // not through the solo panel clamp of 0x13A67
@@ -343,6 +345,9 @@ void InventoryView::Display(bool full_redraw)
 
     if(is_party_member)
         display_combat_mode();
+    else if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style()
+            && (u6_e70d_view || (picking_pocket && Game::get_game()->get_view_manager()->u6_e70d_actor() == outside_actor)))
+        display_combat_mode(); // [U6 orig] plan 109 §513 P1: 0x1E2B5 always ends with 0x1D40C - roster[04B3]'s mode, E70D or not (1D40C.c 17-24)
     if(u6_oob_view)
         u6_display_oob_text();
     else
