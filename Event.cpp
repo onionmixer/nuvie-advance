@@ -7136,7 +7136,13 @@ bool Event::u6_oob_gate(Obj *obj, Actor *h, Actor *a, bool ready) {
     will_write = !amulet && slots && cls == 8;
   const uint8 v = ready ? 1 : 0;
   char why[96]; why[0] = '\0';
-  if (will_write && !view_manager->u6_e6f9_n_modelled(n, v))
+  // [U6 orig] plan 109 §513 R2b-2c-4: Unready's class-8 store with 04B3 0x5CB (1E988.c 24) writes ECC4 lo := 0 - in the latent state
+  // already 0 (the refresh store 0x1E435 that made it; ECC4 only at start-up 0x3789A): no change, Unready goes on to its 0x1E272. Ready's
+  // 1 would change the driver pointer: still a stop
+  const bool onto0 = !ready && will_write && n == 0x5CB && view_manager->u6_text_pair_frozen();
+  if (onto0 && getenv("U6_SCROLL_TRACE"))
+    fprintf(stderr, "U6OOB unready %d: write ds:ECC4 = 0 onto 0 (latent)\n", n); // (test only)
+  if (will_write && !onto0 && !view_manager->u6_e6f9_n_modelled(n, v))
     snprintf(why, sizeof(why), "write ds:%04X = %d not modelled", (unsigned)((0xE6F9 + n) & 0xFFFF), v);
   else if (will_end && n >= 0x15 && obj->obj_n == OBJ_U6_TORCH)
     // the end reads roster[04B3] again (1E69B.c 87, 1E988.c 41); from N 0x15 that byte is a record word's (ds:3548..), and a torch
@@ -7164,7 +7170,7 @@ bool Event::u6_oob_clear_stop(const char *cmd, int n_kept) {
   // [U6 orig] plan 109 §513 R2b-2c-1b: Drop's 0x30CF8 with 04B3 0x5CB writes ECC4 lo := 0 - in the latent state already 0 (the
   // refresh store 0x1E435 that made it; ECC4 is written only at start-up 0x3789A): no change, the drop goes on (b32 N5CB: after
   // that write Drop runs to its end, whose 0x1DF45 is the latent model's). R2b-2c-3: Move's 0x31B36 with iVar11 0x5CB (the N kept
-  // before its pick, 3151B.c 135 / 214) the same - reached when its actor ds:3533[0x5CB] passes 0x1EE03. Unready keeps its stop
+  // before its pick, 3151B.c 135 / 214) the same - reached when its actor ds:3533[0x5CB] passes 0x1EE03. (Unready's 0x1EA13: u6_oob_gate, R2b-2c-4)
   if ((!strcmp(cmd, "drop") || !strcmp(cmd, "move")) && n == 0x5CB && view_manager->u6_text_pair_frozen()) {
     if (getenv("U6_SCROLL_TRACE"))
       fprintf(stderr, "U6OOB %s %d: write ds:ECC4 = 0 onto 0 (latent)\n", cmd, n); // (test only)
