@@ -258,6 +258,7 @@ bool MapWindow::init(TileManager *tm, ObjManager *om, ActorManager *am)
  wizard_eye_info.eye_tile = tile_manager->get_tile(TILE_U6_WIZARD_EYE);
  wizard_eye_info.moves_left = 0;
  wizard_eye_info.caller = NULL;
+ u6_eye_end_pending = false;
  u6_eye_shown = false; u6_eye_steps = 0; u6_eye_shown_step = -1; // (plan 109 §513 R2b-2b3b-1f, test only)
 
  if(roof_mode)
@@ -798,7 +799,9 @@ void MapWindow::update()
             int mx, my; // bit-AND buttons with mouse state to test
             screen->get_mouse_location(&mx, &my);
 
-        	if(is_wizard_eye_mode())
+        	if(is_wizard_eye_mode() && u6_eye_end_pending)
+        		; // [U6 orig] plan 109 §513 W4: no move after the end test
+        	else if(is_wizard_eye_mode())
         	{
 //        		int wx, wy;
 //        		mouseToWorldCoords(mx, my, wx, wy);
@@ -2948,6 +2951,8 @@ GUI_status MapWindow::KeyDown(SDL_Keysym key)
 {
 	if(is_wizard_eye_mode())
 	{
+		if(u6_eye_end_pending) // [U6 orig] plan 109 §513 W4: no key read after the end test
+			return GUI_YUM;
 		KeyBinder *keybinder = Game::get_game()->get_keybinder();
 		ActionType a = keybinder->get_ActionType(key);
 		switch(keybinder->GetActionKeyType(a))
@@ -3328,9 +3333,23 @@ bool MapWindow::in_town()
     return false;
 }
 
+/* [U6 orig] plan 109 §513 W4: 0x24A61's end test (24B64-24B8A) - si = 0x18C09(z, y, x), the raw map byte of the centre (the
+ * 40x40 cache ds:8E51 holds the chunk bytes, 0x18146), si >= 0xFC ends the eye */
+bool MapWindow::u6_eye_terrain_blocked()
+{
+	uint16 x, y;
+	u6_effect_centre(x, y);
+	const unsigned char *data = map->get_map_data(cur_level);
+	return data && data[(uint32)y * map->get_width(cur_level) + x] > 0xFB;
+}
+
 void MapWindow::wizard_eye_start(MapCoord location, uint16 duration, CallBack *caller)
 {
 	wizard_eye_info.moves_left = duration;
+	// [U6 orig] plan 109 §513 W4: [bp-0xC] = 0x28 (24A69), dec after each move (24B61), end when < 0 (24B79 jl): 41 moves
+	if(game_type == NUVIE_GAME_U6)
+		wizard_eye_info.moves_left = duration + 1;
+	u6_eye_end_pending = false;
 	wizard_eye_info.caller = caller;
 	u6_eye_shown = false; u6_eye_steps = 0; u6_eye_shown_step = -1; // plan 109 §513 R2b-2b3b-1f (test only): no frame of this eye yet
 
@@ -3343,15 +3362,15 @@ void MapWindow::wizard_eye_start(MapCoord location, uint16 duration, CallBack *c
 		 map_x += ((map_center_xoff + 1)/2);
 	moveMap(map_x, location.y-(win_height/2) , cur_level); // FIXME - map should already be centered on the caster so why are we doing this?
 	grab_focus();
+	// [U6 orig] plan 109 §513 W4: the start square is tested after its frame (24B0D jmp 24B64) - a blocked one ends the eye there
+	if(game_type == NUVIE_GAME_U6 && u6_eye_terrain_blocked())
+		{ u6_eye_end_pending = true; u6_eye_shown = false; }
 }
 
 void MapWindow::wizard_eye_stop()
 {
 	if(wizard_eye_info.moves_left > 0)
-	{
-		wizard_eye_info.moves_left = 0;
-		wizard_eye_update();
-	}
+		wizard_eye_end(); // (zeroes moves_left after the trace reads the eye's centre)
 }
 
 void MapWindow::wizard_eye_update()
@@ -3359,8 +3378,27 @@ void MapWindow::wizard_eye_update()
 	if(wizard_eye_info.moves_left > 0)
 		wizard_eye_info.moves_left--;
 
-	if(wizard_eye_info.moves_left == 0)
+	// [U6 orig] plan 109 §513 W4: after a move the original composes its frame (0x1B26F, 0x1838C, 0x12C6C) and then tests:
+	// the count gone below 0 (the 41st move) or the centre's terrain >= 0xFC ends the eye without a key (24B79-24B8D) - nuvie
+	// shows that frame (MapWindow::Display, where the per-frame checks run) and ends in Game::update_once
+	if(game_type == NUVIE_GAME_U6 && (wizard_eye_info.moves_left == 0 || u6_eye_terrain_blocked()))
 	{
+		wizard_eye_info.moves_left = 1; // (still the eye's mode for that frame)
+		u6_eye_end_pending = true; u6_eye_shown = false;
+		return;
+	}
+	if(wizard_eye_info.moves_left == 0)
+		wizard_eye_end();
+}
+
+void MapWindow::wizard_eye_end()
+{
+	{
+		// (a pending end: moves_left was set to 1 for the shown frame)
+		if(getenv("U6_SCROLL_TRACE")) // plan 109 §513 W4 (test only)
+			{ uint16 ex, ey; u6_effect_centre(ex, ey); fprintf(stderr, "U6EYE end step %d centre (%d,%d,%d)\n", u6_eye_steps, ex, ey, cur_level); }
+		wizard_eye_info.moves_left = 0;
+		u6_eye_end_pending = false;
 		set_x_ray_view(X_RAY_OFF);
 		moveMap(wizard_eye_info.prev_x, wizard_eye_info.prev_y, cur_level);
 		wizard_eye_info.caller->callback(EFFECT_CB_COMPLETE, (CallBack *)this, NULL);

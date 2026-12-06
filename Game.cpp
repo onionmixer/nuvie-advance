@@ -810,6 +810,10 @@ void Game::update_once(bool process_gui_input, bool run_converse)
 
     event->update_timers();
     if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return;
+    // [U6 orig] plan 109 §513 W4: Wizard Eye's end after its last move's frame was shown (24B79-24B8D: no key read - before the
+    // input poll and its idle pass, Event::u6_idle_input_poll's 0x12C6C dispatch)
+    if(map_window->u6_eye_end_pending && map_window->u6_wizard_eye_active() && map_window->u6_eye_shown)
+      map_window->u6_wizard_eye_finish();
     if(game_type==NUVIE_GAME_U6) view_manager->u6_mouse_begin(); // plan 109 §513 W6-1b-2b-2a: FUN_3af3_0000's first poll
     if(process_gui_input && !event->u6_idle_input_poll()) return; // refused prefix owns this frame
 

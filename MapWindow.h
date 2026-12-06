@@ -209,8 +209,11 @@ class MapWindow: public GUI_Widget
  int u6_walk_update(int mx, int my, sint8 delay_override = -1);
  void u6_wizard_eye_input(sint8 d);
  bool u6_wizard_eye_active() { return is_wizard_eye_mode(); } // plan 109i-42-1
+ void u6_wizard_eye_finish() { wizard_eye_stop(); } // plan 109 §513 W4: the pending end (Game::update_once)
  std::vector<SDL_Keycode> u6_eye_feed; // plan 109 §513 R2b-2b3b-1f (test only): keys fed to the eye one per shown frame (Game::update_once)
- bool u6_eye_shown; int u6_eye_steps, u6_eye_shown_step; // (test only: a frame displayed since the last fed key; the eye's moves)
+ bool u6_eye_shown; int u6_eye_steps, u6_eye_shown_step; // (a frame displayed since the last fed key / the pending end; test only: the eye's moves)
+ bool u6_eye_end_pending; // [U6 orig] plan 109 §513 W4: the eye's end after the frame of its last move (24B64-24B8D)
+ bool u6_eye_terrain_blocked();
  void set_walk_button_mask();
  bool will_walk_with_left_button() { return walk_with_left_button; }
  void set_walk_with_left_button(bool val) { walk_with_left_button = val; set_walk_button_mask(); }
@@ -359,6 +362,7 @@ protected:
 
  void wizard_eye_stop();
  void wizard_eye_update();
+ void wizard_eye_end();
  bool is_wizard_eye_mode() { if(wizard_eye_info.moves_left != 0) return true; else return false; }
 
  void loadRoofTiles();
