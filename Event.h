@@ -171,9 +171,9 @@ friend class Magic; // FIXME
  bool u6_inv_move;        // the original inventory Move is running for push_obj
  bool u6_inv_asking_qty;  // waiting for the "How many? " answer
  uint16 u6_inv_qty;       // the quantity chosen (0x30A4E)
- Actor *u6_inv_owner;     // party[ds:04B3]: the actor holding push_obj
+ Actor *u6_inv_owner;     // roster[ds:04B3]: the moving actor (not always push_obj's holder: E70D's page, outside holders, the latch)
  sint16 u6_inv_src_oob;   // [U6 orig] plan 109 §513 R2b-2c-2: 0x3151B's iVar11 = 04B3 kept before the pick (3151B.c 135) - past the roster
- sint16 u6_inv_src_slot;  // N (else -1), in it the inventory view's member: the class-8 gate / E6F9 clear use them (3151B.c 214)
+ sint16 u6_inv_src_slot;  // N (else -1), in it the inventory view's member (latched: 04C0's, R2b-2c-5 M1): the class-8 gate / E6F9 clear use them (3151B.c 214)
  // a UI drag mapped onto the inventory Move (plan 28 22): the destination chosen by the drop, given to the
  // command when it asks "To " (u6_move_inv_ask_target)
  Actor *u6_inv_preset_actor;
@@ -454,6 +454,7 @@ friend class Magic; // FIXME
  void u6_raw_member(int d);                                   // 0x17178 / 0x1715C
  bool u6_raw_view(View *v);                                   // plan 109 §513 W6-1b-2a: 0x1713C / 0x17154
  bool u6_raw_root(int rec, bool reset_row = true);           // plan 109 §513 W6-1b-3a: E709 = rec, 0x1E272 (0x171E4 also 07CE = 0)
+ bool u6_inv_at_to() const { return u6_inv_move && !u6_inv_asking_qty; } // plan 109 §513 R2b-2c-5 M1 (test only): the inventory Move's To read
  Actor *u6_member_04b3();                                     // plan 109 §513 W6-1b-4a: roster[04B3] (04C0's view's member)
  bool u6_raw_up();                                            // 0x171AF
  bool u6_raw_ready(bool ready);                               // plan 109 §513 W6-1b-4a: 0x171F4 / 0x171FB

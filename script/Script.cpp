@@ -5481,6 +5481,10 @@ static int nscript_u6_selftest_effects(lua_State *L)
             if(getenv("U6_SCROLL_TRACE")) { MapCoord c2=g->get_map_window()->get_cursorCoord(); fprintf(stderr, "U6SCROLL-MARK select_target %d mode %d cursor %d,%d\n", (int)st, (int)e->get_mode(), c2.x, c2.y); } }
         lua_pushinteger(L,(int)e->get_mode()); return 1; }
     else if(!strcmp(op,"cursor-square")) { g->get_event()->u6_note_cursor_square((uint16)luaL_checkinteger(L,2),(uint16)luaL_checkinteger(L,3),(uint8)luaL_checkinteger(L,4)); return 0; } // plan 109i-42 §211: B6A3/B6A5 as a keyboard target on that square (Event::u6_note_cursor_square)
+    else if(!strcmp(op,"target-actor")) { // plan 109 §513 R2b-2c-5 M1 (test only): an inventory Move's "To " answered by an actor pick (the original's
+        // click: 0x8E with B6B3 = that actor) - Event::select_actor; only at the To read (not the quantity's text input)
+        Event *e=g->get_event(); Actor *ac=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2));
+        bool ok = ac && e->get_mode()==INPUT_MODE && e->u6_inv_at_to(); if(ok) e->select_actor(ac); lua_pushboolean(L,ok); return 1; }
     else if(!strcmp(op,"use-actor")) { // plan 109i-42 §211: the Use command with the actor's square picked (Event::select_actor -> use(MapCoord)) -> the mode after
         Actor *ac=nscript_get_actor_from_args(L,2); Event *e=g->get_event();
         if(!ac || e->get_mode()!=MOVE_MODE) return luaL_error(L,"use-actor needs an actor in MOVE_MODE");

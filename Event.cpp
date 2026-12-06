@@ -2602,7 +2602,7 @@ void Event::u6_move_inv_end(bool prompt) {
 }
 
 /* [U6 orig] cmd_move 0x3151B for an inventory record (0x318D9): only for U6, the keyboard command and an
- * object held by a party member; other cases keep nuvie's path. The readied amulet / lit torch guard 0x1E8B6
+ * object held by a party member, or held outside the party when the owner is roster[04B3] (R2b-2c-5 M1); other cases keep nuvie's path. The readied amulet / lit torch guard 0x1E8B6
  * runs before this, in select_view_obj (usecode cannot_unready). */
 bool Event::u6_move_inv_start(Obj *obj) {
   if (game->get_game_type() != NUVIE_GAME_U6 || !move_in_inventory || mode != PUSH_MODE)
@@ -2616,18 +2616,28 @@ bool Event::u6_move_inv_start(Obj *obj) {
   // moved by that member; the subtraction / root tests stay the source's (its parent / holder)
   InventoryView *u6_iv = view_manager->get_inventory_view();
   bool u6_shown = game_type_u6() && u6_iv && view_manager->get_current_view() == (View *)u6_iv;
-  if (!holder->is_in_party() && !(u6_shown && u6_iv->u6_e70d_shown() && view_manager->u6_e70d_actor() == holder))
+  // [U6 orig] plan 109 §513 R2b-2c-5 M1: 0x3151B has no holder test (3151B.c 25: only FFFF / E709) - a record held outside the party
+  // is moved by roster[04B3] (as Drop, R2b-2c-4 D2): taken when the owner below is that actor - 04B3 past the roster (u6_oob's
+  // byte), begun by the latch (04C0's view's member), or the shown inventory view's member = u6_member_04b3()
+  const bool u6_outside_ok = game_type_u6() && (view_manager->u6_oob >= 0 || (u6_move_latch_next && u6_member_04b3() != NULL)
+                             || (u6_shown && player->get_party()->get_actor(u6_iv->get_party_member_num()) == u6_member_04b3()));
+  if (!holder->is_in_party() && !(u6_shown && u6_iv->u6_e70d_shown() && view_manager->u6_e70d_actor() == holder) && !u6_outside_ok)
     return false;
   if (u6_shown) {
     Actor *member = player->get_party()->get_actor(u6_iv->get_party_member_num());
     if (member)
       owner = member;
   }
-  // [U6 orig] plan 109 §513 W6-1b-6a-2c-3: begun by the latch the actor is roster[04B3] whatever the panel shows
+  // [U6 orig] plan 109 §513 W6-1b-6a-2c-3: begun by the latch the actor is roster[04B3] whatever the panel shows - R2b-2c-5 M1: 04C0's
+  // view's member (u6_member_04b3, the availability 0x1ECB:0153 at 3151B.c 123); iVar11 (the transfer's owner / class-8 index) is
+  // taken again at the To read (3151B.c 135, after the quantity): u6_move_inv_ask_target
   u6_inv_latched = u6_move_latch_next;
   u6_move_latch_next = false;
   if (u6_inv_latched && u6_iv) {
     Actor *member = player->get_party()->get_actor(u6_iv->get_party_member_num());
+    Actor *r04 = view_manager->u6_oob >= 0 ? NULL : u6_member_04b3();
+    if (r04)
+      member = r04;
     if (member)
       owner = member;
     if (getenv("U6_OBJLIST_TRACE"))
@@ -2638,6 +2648,8 @@ bool Event::u6_move_inv_start(Obj *obj) {
   // (0x1715C / 0x17178) during "To " changes 04B3, not the actor / the class-8 index (214); the counts read 04B3 again (204 / 229)
   u6_inv_src_oob = (game_type_u6() && view_manager->u6_oob >= 0) ? (sint16)view_manager->u6_oob : -1;
   u6_inv_src_slot = u6_iv ? (sint16)u6_iv->get_party_member_num() : -1;
+  if (u6_inv_latched && u6_inv_src_oob < 0 && view_manager->u6_logical_view())
+    u6_inv_src_slot = (sint16)view_manager->u6_logical_view()->get_party_member_num(); // (R2b-2c-5 M1: 04B3 in 04C0's view)
   if (u6_inv_src_oob >= 0) {
     const uint16 off = (uint16)(0x3533 + u6_inv_src_oob);
     uint8 r = 0;
@@ -2732,7 +2744,8 @@ void Event::u6_move_inv_quantity(const std::string &str, bool escaped) {
 
 /* [U6 orig] plan 109 §513 R2b-2c-2: Move's counts 0x1D998(ds:3533[04B3]) (3151B.c 204 / 229) read 04B3 when they run - an arrow
  * during "To " may have changed it. Past the roster the byte ds:3533 + N now (looked up each time: N may reach bytes nuvie does
- * not model, e.g. ds:3544.. after F4e); in the roster the inventory view's member, as before. */
+ * not model, e.g. ds:3544.. after F4e); in the roster 04C0's view's member when begun by the latch (R2b-2c-5 M1), else the inventory
+ * view's member, as before. */
 void Event::u6_move_count_current(const char *site) {
   if (game_type_u6() && view_manager->u6_oob >= 0) {
     const uint16 off = (uint16)(0x3533 + view_manager->u6_oob);
@@ -2747,6 +2760,14 @@ void Event::u6_move_count_current(const char *site) {
     if (getenv("U6_SCROLL_TRACE"))
       fprintf(stderr, "U6OOB move count %s: roster byte ds:%04X not modelled (named stop: the member's count)\n", site, (unsigned)off); // (test only)
   }
+  // [U6 orig] plan 109 §513 R2b-2c-5 M1: begun by the latch, roster[04B3] now = 04C0's view's member (the stats view's on another member)
+  Actor *r04 = (game_type_u6() && u6_inv_latched && view_manager->u6_oob < 0) ? u6_member_04b3() : NULL;
+  if (r04) {
+    view_manager->u6_cache_count(r04);
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST move count %s actor %d e6f6 %d\n", site, r04->get_actor_num(), (int)view_manager->u6_cache_e6f6()); // (test only)
+    return;
+  }
   view_manager->u6_cache_count_member();
 }
 
@@ -2758,6 +2779,15 @@ void Event::u6_move_inv_ask_target() {
     return;
   }
   u6_focus2_erase(1); // [U6 orig] plan 109 S14b-2: 0x3151B:141-144 (0495 = 7, 0x16125(0), 0492 = 1) after the amulet
+  // [U6 orig] plan 109 §513 R2b-2c-5 M1: 3151B.c 134-135 - iVar11 = 04B3 after the quantity read, before To: begun by the latch (04B3
+  // in the roster) the transfer's owner ("yourself", 0x1E937) and the class-8 index are 04C0's view's member then
+  if (game_type_u6() && u6_inv_latched && u6_inv_src_oob < 0 && view_manager->u6_logical_view()) {
+    Actor *r04 = u6_member_04b3();
+    if (r04) {
+      u6_inv_owner = r04;
+      u6_inv_src_slot = (sint16)view_manager->u6_logical_view()->get_party_member_num();
+    }
+  }
   get_target("");
   if (u6_inv_latched && !u6_latch_focused && mode == INPUT_MODE) {
     // [U6 orig] W6-1b-6a-2c-3: the latched read left 0492 = 0 - 140-144 are skipped: no cursor; a raw key -> "nobody."
@@ -4839,7 +4869,8 @@ void Event::u6_latch_complete() {
     const bool mshown = miv && view_manager->get_current_view() == (View *) miv;
     Actor *mh = o ? o->get_actor_holding_obj() : NULL;
     if (!o || !o->is_in_inventory() || !mh
-        || (!mh->is_in_party() && !(mshown && miv->u6_e70d_shown() && view_manager->u6_e70d_actor() == mh))) { // (as u6_move_inv_start)
+        || (!mh->is_in_party() && !(mshown && miv->u6_e70d_shown() && view_manager->u6_e70d_actor() == mh)
+            && !(view_manager->u6_oob >= 0 || u6_member_04b3() != NULL))) { // (as u6_move_inv_start, R2b-2c-5 M1: the latched owner is roster[04B3])
       if (getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST stop: latched Move of record %d outside the party's inventory (W6-1b-6a-2c-3, recorded)\n", (int) b);
       scroll->display_string("nothing\n");
