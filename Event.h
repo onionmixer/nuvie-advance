@@ -454,6 +454,7 @@ friend class Magic; // FIXME
  void u6_raw_member(int d);                                   // 0x17178 / 0x1715C
  bool u6_raw_view(View *v);                                   // plan 109 §513 W6-1b-2a: 0x1713C / 0x17154
  bool u6_raw_root(int rec, bool reset_row = true);           // plan 109 §513 W6-1b-3a: E709 = rec, 0x1E272 (0x171E4 also 07CE = 0)
+ bool u6_drop_map_contained(Obj *o); // plan 109 §513 R2b-2c-5 B1
  bool u6_inv_at_to() const { return u6_inv_move && !u6_inv_asking_qty; } // plan 109 §513 R2b-2c-5 M1 (test only): the inventory Move's To read
  Actor *u6_member_04b3();                                     // plan 109 §513 W6-1b-4a: roster[04B3] (04C0's view's member)
  bool u6_raw_up();                                            // 0x171AF

@@ -3700,14 +3700,27 @@ static void u6_remove_units(ObjManager *om, Obj *src, uint16 qty) {
     src->qty -= qty;
 }
 
+/* plan 109 §513 R2b-2c-5 B1: a record inside a container whose outermost container lies on the map (no actor above it), stack class 0 */
+bool Event::u6_drop_map_contained(Obj *o) {
+  if (!o || !o->is_in_container() || o->get_actor_holding_obj())
+    return false;
+  Obj *root = o->get_container_obj(true);
+  return root && root->is_on_map() && u6_move_stack_class(o->obj_n) == 0;
+}
+
 /* [U6 orig] cmd_drop 0x30B6A (plan 28 16), for a Drop command on a held object (a party member's, or one held outside the party
- * whose drop the original's actor roster[04B3] makes: R2b-2c-4 D2). */
+ * whose drop the original's actor roster[04B3] makes: R2b-2c-4 D2), or - begun by the latch - a class-0 record inside a map
+ * container (R2b-2c-5 B1). */
 bool Event::u6_drop_select(Obj *obj) {
+  // [U6 orig] plan 109 §513 R2b-2c-5 B1: begun by the latch, a record inside a map container (flags 8, no actor above it) goes on
+  // (30B6A.c 25 tests only FFFF / & 0x18 == 0 / E709): dropped by roster[04B3] - class 0 here (a stack's 0x1B8B8 over uVar4's tree
+  // leaves the bag's stack: not modelled, the latched branch keeps its stop)
+  const bool u6_mapc = game_type_u6() && u6_drop_latch_next && obj && u6_drop_map_contained(obj);
   if (game->get_game_type() != NUVIE_GAME_U6 || map_window->get_interface() != INTERFACE_NORMAL || !u6_drop_cmd
-      || !obj || !obj->is_in_inventory())
+      || !obj || (!obj->is_in_inventory() && !u6_mapc))
     return false;
   Actor *holder = obj->get_actor_holding_obj();
-  if (!holder)
+  if (!holder && !u6_mapc)
     return false;
   Actor *owner = holder;
   // [U6 orig] plan 109 §513 2c-1 stage 3a-2: 0x30B6A's actor is roster[04B3] (30B6A.c: uVar4), the panel's member, not the
@@ -3723,7 +3736,7 @@ bool Event::u6_drop_select(Obj *obj) {
   // the inventory view's member: an outside holder refused there - recorded)
   const bool u6_outside_ok = game_type_u6() && (view_manager->u6_oob >= 0 || (u6_drop_latch_next && u6_member_04b3() != NULL)
                              || (u6_shown && player->get_party()->get_actor(u6_iv->get_party_member_num()) == u6_member_04b3()));
-  if (!holder->is_in_party() && !(u6_shown && u6_iv->u6_e70d_shown() && view_manager->u6_e70d_actor() == holder) && !u6_outside_ok)
+  if (holder && !holder->is_in_party() && !(u6_shown && u6_iv->u6_e70d_shown() && view_manager->u6_e70d_actor() == holder) && !u6_outside_ok)
     return false;
   if (u6_shown) {
     Actor *member = player->get_party()->get_actor(u6_iv->get_party_member_num());
@@ -3743,7 +3756,7 @@ bool Event::u6_drop_select(Obj *obj) {
     if (member)
       owner = member;
     if (getenv("U6_OBJLIST_TRACE"))
-      fprintf(stderr, "U6OBJLIST drop: latched, owner %d holder %d\n", owner->get_actor_num(), holder->get_actor_num());
+      fprintf(stderr, "U6OBJLIST drop: latched, owner %d holder %d\n", owner ? owner->get_actor_num() : -1, holder ? holder->get_actor_num() : -1);
   }
   // [U6 orig] plan 109 §513 R2b-2c-1a: 0x30B6A's actor uVar4 = ds:3533[04B3] (30B6A.c 37) - with 04B3 past the roster that byte is
   // no member's but a modelled table's (ViewManager::u6_ds_byte: N 0x10 the caster byte 3543, 0x11..0x14 the far pointer 3544, 0x15..0x1814 the record words); every later use is that
@@ -3761,8 +3774,16 @@ bool Event::u6_drop_select(Obj *obj) {
       return true;
     }
     if (getenv("U6_SCROLL_TRACE"))
-      fprintf(stderr, "U6OOB drop %d: actor ds:%04X = %d (holder %d)\n", view_manager->u6_oob, off, ra->get_actor_num(), holder->get_actor_num()); // (test only)
+      fprintf(stderr, "U6OOB drop %d: actor ds:%04X = %d (holder %d)\n", view_manager->u6_oob, off, ra->get_actor_num(), holder ? holder->get_actor_num() : -1); // (test only)
     owner = ra;
+  }
+  if (!owner) { // (B1: a map container's record with no actor resolved - a guard only: the latched branch requires roster[04B3] and
+                // the inventory view gives the owner; without an inventory view this stops instead of dereferencing NULL)
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: latched Drop of a map container's record with no owner (R2b-2c-5 B1)\n");
+    u6_drop_latched = false;
+    endAction(true);
+    return true;
   }
   drop_obj = obj;
   u6_drop_active = true;
@@ -4916,11 +4937,14 @@ void Event::u6_latch_complete() {
     InventoryView *div = view_manager->get_inventory_view();
     const bool dshown = div && view_manager->get_current_view() == (View *) div;
     Actor *dh = o ? o->get_actor_holding_obj() : NULL;
-    if (!o || !o->is_in_inventory() || !dh
+    // [U6 orig] plan 109 §513 R2b-2c-5 B1: a record inside a map container (class 0) goes on, dropped by roster[04B3]
+    const bool dmapc = o && !dh && u6_drop_map_contained(o) && (view_manager->u6_oob >= 0 || u6_member_04b3() != NULL);
+    if (!dmapc && (!o || !o->is_in_inventory() || !dh
         || (!dh->is_in_party() && !(dshown && div->u6_e70d_shown() && view_manager->u6_e70d_actor() == dh)
-            && !(view_manager->u6_oob >= 0 || u6_member_04b3() != NULL))) {
-      // (as u6_drop_select, R2b-2c-4 D2 / R2b-2c-5 G1: the latched owner is roster[04B3]) a record in a map container, an actor
-      // record, or (roster[04B3] not resolved) one held outside the party: the original goes on - nuvie's drop takes those not
+            && !(view_manager->u6_oob >= 0 || u6_member_04b3() != NULL)))) {
+      // (as u6_drop_select, R2b-2c-4 D2 / R2b-2c-5 G1: the latched owner is roster[04B3]; B1: a map container's class-0 record taken)
+      // a map container's stack, an actor record, or (roster[04B3] not resolved) one held outside the party: the original goes on -
+      // nuvie's drop takes those not
       if (getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST stop: latched Drop of record %d outside the party's inventory (W6-1b-6a-2c-2, recorded)\n", (int) b);
       scroll->display_string("nothing\n");
