@@ -1772,6 +1772,8 @@ void ViewManager::u6_draw_1e2b5(int slot)
    inventory_view->set_actor(party->get_actor((uint8)slot), false);
  const bool latent0 = u6_ecc4_latent; // (R2b-2b3b-1b-3l: the state before this draw)
  u6_show_1e2b5_root(); // plan 109 §513 2c-1: E70D first
+ if(getenv("U6_SCROLL_TRACE")) // plan 109 §513 RE1 (test only): this draw's site, before the latent check
+   fprintf(stderr, "U6OOB 1e2b5 draw latent0 %d e70d %d oob %d member %d\n", latent0 ? 1 : 0, u6_e70d, u6_oob, inventory_view->get_party_member_num());
  if(inventory_view->get_inventory_widget())
    inventory_view->get_inventory_widget()->set_container(NULL);
  // [U6 orig] plan 109 §513 R2b-2b3b-1b-3l: in the latent state (ECC4 lo 0) this 0x1E2B5 (the talk's 0xBE, Resurrect / Enchant) draws

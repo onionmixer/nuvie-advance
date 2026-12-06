@@ -5694,6 +5694,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
           char t[8]; for(int c=0;c<18;c++){ snprintf(t,sizeof(t),"%02x",be.ch[0][c]); out+=t; } }
         lua_pushstring(L,out.c_str()); return 1; }
     else if(!strcmp(op,"cast-caster-set")) { g->get_player()->u6_cast_caster=(int)luaL_checkinteger(L,2); return 0; } // plan 109 §513 W6-1b-2b-1 (test only): ds:3543 as a past 0x2D13D left it
+    else if(!strcmp(op,"oob-clear")) { g->get_view_manager()->u6_oob_clear("test"); return 0; } // plan 109 §513 RE1 (test only): 04B3 back to its slot (the original route never changed it), no redraw
     else if(!strcmp(op,"e70d-e70b-set")) { g->get_view_manager()->selftest_set_e70d_e70b((int)luaL_checkinteger(L,2),(int)luaL_checkinteger(L,3)); return 0; } // plan 109 §513 W6-1b-2b-1 (test only)
     else if(!strcmp(op,"page-break-kind")) { MsgScroll *m=g->get_scroll(); lua_pushboolean(L,m->get_page_break()); lua_pushboolean(L,m->u6_break_is_explicit()); return 2; } // plan 109 §513 W6-1b-6b-4a (test only, read-only): a page break, a '*' one
     else if(!strcmp(op,"converse-running")) { lua_pushboolean(L,g->get_converse()->running()); return 1; } // plan 109 §513 W6-1b-6a-2a (test only, read-only)
