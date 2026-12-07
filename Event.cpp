@@ -2755,8 +2755,8 @@ void Event::u6_move_inv_quantity(const std::string &str, bool escaped) {
 
 /* [U6 orig] plan 109 §513 R2b-2c-2: Move's counts 0x1D998(ds:3533[04B3]) (3151B.c 204 / 229) read 04B3 when they run - an arrow
  * during "To " may have changed it. Past the roster the byte ds:3533 + N now (looked up each time: N may reach bytes nuvie does
- * not model, e.g. ds:3544.. after F4e); in the roster 04C0's view's member when begun by the latch (R2b-2c-5 M1), else the inventory
- * view's member, as before. */
+ * not model, e.g. ds:3544.. after F4e); in the roster 04C0's view's member (R2b-2c-5 M1 begun by the latch, M3 any: 0x91 / 0x99 / 0x9A
+ * in the To read). */
 void Event::u6_move_count_current(const char *site) {
   if (game_type_u6() && view_manager->u6_oob >= 0) {
     const uint16 off = (uint16)(0x3533 + view_manager->u6_oob);
@@ -2771,8 +2771,9 @@ void Event::u6_move_count_current(const char *site) {
     if (getenv("U6_SCROLL_TRACE"))
       fprintf(stderr, "U6OOB move count %s: roster byte ds:%04X not modelled (named stop: the member's count)\n", site, (unsigned)off); // (test only)
   }
-  // [U6 orig] plan 109 §513 R2b-2c-5 M1: begun by the latch, roster[04B3] now = 04C0's view's member (the stats view's on another member)
-  Actor *r04 = (game_type_u6() && u6_inv_latched && view_manager->u6_oob < 0) ? u6_member_04b3() : NULL;
+  // [U6 orig] plan 109 §513 R2b-2c-5 M1: begun by the latch, roster[04B3] now = 04C0's view's member (the stats view's on another member);
+  // M3: not latched too - the To read 0x17099 takes 0x91 (04B3 0) / 0x99 / 0x9A and redraws: 3151B.c 204 / 229 read 04B3 then, not iVar11
+  Actor *r04 = (game_type_u6() && view_manager->u6_oob < 0) ? u6_member_04b3() : NULL;
   if (r04) {
     view_manager->u6_cache_count(r04);
     if (getenv("U6_OBJLIST_TRACE"))
