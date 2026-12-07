@@ -3926,21 +3926,23 @@ void Event::u6_drop_target(const MapCoord *loc) {
     }
     u6_unready_effect(owner, s); // [U6 orig] 0x30CC6 0x1E937(owner, rec) - before the slot cache (30B6A.c 64)
     // [U6 orig] plan 109 §513 R2b-2c-5 G1: ds:E6F9 + 04B3 read when written (30B6A.c 70, after the Location read) - begun by the latch,
-    // 04B3 is 04C0's view's member (the stats view's on another member), else the inventory view's (as before)
+    // 04B3 is 04C0's view's member (the stats view's on another member). L1: not latched too - the Location read 0x17099 takes
+    // 0x91 (04B3 0) / 0x99 / 0x9A (04B3 +- 1) and redraws (0x17364 -> 0x13A67): 04B3 is 04C0's view's member now, uVar4 the pick's
     int fslot = view_manager->get_inventory_view()->get_party_member_num();
-    if (game_type_u6() && u6_drop_latched && view_manager->u6_oob < 0 && view_manager->u6_logical_view())
+    if (game_type_u6() && view_manager->u6_oob < 0 && view_manager->u6_logical_view())
       fslot = view_manager->u6_logical_view()->get_party_member_num();
     view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(s), two, fslot,
                                         game_type_u6() && view_manager->u6_oob >= 0);
   }
   if (game_type_u6() && view_manager->u6_oob >= 0)
     view_manager->u6_cache_count(owner); // [U6 orig] plan 109 §513 R2b-2c-1a: 0x1D998(uVar4) - ds:3533[04B3] past the roster (30B6A.c 74)
-  else if (game_type_u6() && u6_drop_latched) { // [U6 orig] plan 109 §513 R2b-2c-5 G1: 0x1D998(uVar4) - the latched owner = roster[04B3]
+  else if (game_type_u6()) { // [U6 orig] plan 109 §513 C1a / R2b-2c-5 G1: 0x30D04 0x1D998(uVar4) after 0x1E937 - the owner taken at
+    // the pick (roster[04B3] then: the latched one, or the inventory view's member); L1: not the member 04B3 names after the Location read
     view_manager->u6_cache_count(owner);
     if (getenv("U6_OBJLIST_TRACE"))
       fprintf(stderr, "U6OBJLIST drop count actor %d e6f6 %d\n", owner->get_actor_num(), view_manager->u6_cache_e6f6()); // (test only)
   } else
-  view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x30D04 0x1D998(roster[04B3]) after 0x1E937
+  view_manager->u6_cache_count_member();
   if (game_type_u6() && view_manager->u6_oob >= 0 && getenv("U6_SCROLL_TRACE"))
     fprintf(stderr, "U6OOB drop count actor %d e6f6 %d\n", owner->get_actor_num(), view_manager->u6_cache_e6f6()); // (test only, R2b-2c-1a)
   game->get_script()->call_actor_subtract_movement_points(owner, 3); // [U6 orig] 0x30D0E, before the flight
