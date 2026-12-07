@@ -207,6 +207,8 @@ void Obj::add(Obj *obj, bool stack)
     if(!obj_manager->u6_gold_merge(container, obj))
       container->addAtPos(0, obj);
   }
+  else if(stack && obj_manager->is_stackable(obj) && obj_manager->u6_stack2_add(container, obj, this))
+    ; // [U6 orig] plan 109 §513 R2b-2c-5 K1a: 0x1B701 class 2 (ObjManager::u6_stack2_add)
   else if(stack && obj_manager->is_stackable(obj))
     add_and_stack(obj);
   else

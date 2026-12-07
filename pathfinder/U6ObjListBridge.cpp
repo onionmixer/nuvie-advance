@@ -4846,7 +4846,8 @@ void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, 
     // the result must be what nuvie holds
     Obj *o = part;
     int st = m->flags[res] & 0x18;
-    int units = cls == 4 ? m->qty[res] : m->units(res), nq = cls == 4 ? o->qty : cls == 2 ? (o->qty & 0xFF) : 1;   // a framed destination: the word (§205)
+    // (a framed destination: the word (§205); class 2 by the masked type: the count byte - a framed record's 0x1B6BD units are 1, K1a)
+    int units = cls == 4 ? m->qty[res] : cls == 2 ? (m->qty[res] & 0xFF) : m->units(res), nq = cls == 4 ? o->qty : cls == 2 ? (o->qty & 0xFF) : 1;
     bool where_ok;
     if(o->get_engine_loc() == OBJ_LOC_CONT)
         where_ok = st == 8 && o->get_container_obj() && m->parent(res) == obj_record(o->get_container_obj());

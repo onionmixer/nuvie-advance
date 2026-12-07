@@ -2628,6 +2628,79 @@ uint16 ObjManager::u6_units(Obj *obj)
  return cls == 4 ? obj->qty : cls == 2 ? (obj->qty & 0xff) : 1;
 }
 
+bool ObjManager::u6_stack2_add(U6LList *list, Obj *obj, Obj *cont)
+{
+ // [U6 orig] plan 109 §513 R2b-2c-5 K1a: 0x1B701 class 2 (1B701.c 44-62; Get / Drop / Move / Pickpocket / Unready pass the masked type).
+ // q = qword >> 8 signed (>= 0x80: any quality); ds:0656 = 1 and 0x19FA2 (19EF7.c): the first direct child in chain order (= the list
+ // order) of the type, frame ignored, of quality q, not readied; while units are left: low byte + n < 0x91 -> added; else that record
+ // is filled to 0x90 and the rest goes to a new record 0x1A968(par, q << 8, state | 1, t) - right after par (the list head), frame 0,
+ // flags | 0x20 (1A968.c 15-17). nuvie keeps obj (callers hold it): a merge puts obj in the target's place (as u6_gold_merge); a new
+ // record is obj at the head (the last one made: 0x1B701's result); an earlier full one (a rest > 0x90) is a copy. qty is the packed
+ // word (quality << 8 | count, loadObj) - the quality bytes never add up. cont: the container list's owner (NULL: an actor's inventory,
+ // obj already placed there by inventory_add_object). Returns false when obj is not class 2 (the caller adds it).
+ if(game_type != NUVIE_GAME_U6 || U6ObjList::Mem::stack_class(obj->obj_n) != 2)
+   return false;
+ const uint8 q = obj->quality;
+ uint16 n = obj->qty & 0xFF;
+ Obj *target = NULL;
+ for(U6Link *link = list->start(); link != NULL && target == NULL; link = link->next)
+   {
+    Obj *e = (Obj *)link->data;
+    if(e != obj && e->obj_n == obj->obj_n && !e->is_readied() && (q >= 0x80 || e->quality == q))
+      target = e;
+   }
+ if(target)
+   {
+    const uint16 lo = target->qty & 0xFF;
+    if(lo + n < 0x91)
+      {
+       obj->qty = (uint16)((target->quality << 8) | (lo + n));
+       obj->frame_n = target->frame_n;
+       obj->quality = target->quality;
+       // the record keeps its flags (location apart); ok-to-take stays nuvie's (set on every inventory object)
+       obj->status = (target->status & OBJ_STATUS_MASK_SET & ~OBJ_STATUS_OK_TO_TAKE) | (obj->status & (OBJ_STATUS_MASK_GET | OBJ_STATUS_OK_TO_TAKE));
+       if(target->container)                              // (as u6_gold_merge: the target's children stay under it)
+         {
+          if(obj->container == NULL)
+            { obj->container = target->container; target->container = NULL; }
+          else
+            {
+             for(U6Link *link = target->container->start(); link != NULL; link = link->next)
+               obj->container->add(link->data);
+             target->container->removeAll();
+            }
+          for(U6Link *link = obj->container->start(); link != NULL; link = link->next)
+            ((Obj *)link->data)->set_in_container(obj);
+         }
+       list->replace(target, obj);
+       target->set_noloc();
+       delete_obj(target);
+       return true;
+      }
+    n = (uint16)(n - (0x90 - lo));
+    target->qty = (uint16)((target->quality << 8) | 0x90); // filled in place, kept
+   }
+ const uint8 loc = obj->status & OBJ_STATUS_MASK_GET;
+ obj->frame_n = 0;                                        // 0x1A968 takes the type t (frame 0)
+ obj->quality = q;
+ obj->status = loc | OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY;
+ while(n > 0x90)                                          // the earlier new record, filled (a later one goes before it)
+   {
+    Obj *full = new Obj(obj);                              // (memcpy: obj's inventory location / parent for an actor's list)
+    full->set_in_script(false);                           // (no Lua reference of its own)
+    if(cont)
+      full->set_in_container(cont);                       // (Obj::add places obj only after this)
+    else
+      full->parent = obj->parent;
+    full->qty = (uint16)((q << 8) | 0x90);
+    list->addAtPos(0, full);
+    n = (uint16)(n - 0x90);
+   }
+ obj->qty = (uint16)((q << 8) | n);
+ list->addAtPos(0, obj);
+ return true;
+}
+
 // [U6 orig] plan 109i-42 §205: 0x1B701 class 4 (Get / Drop / Move / Pickpocket pass the masked type, NEW the word 0x58): the
 // first direct gold child, of any frame, quality or readied state, takes the quantity and keeps its frame, flags and place;
 // without one a frame-0 record, flags 0x31 / 0x29 (location bits apart). nuvie keeps obj (callers hold it) and frees the
@@ -2700,6 +2773,8 @@ bool ObjManager::list_add_obj(U6LList *llist, Obj *obj, bool stack_objects, uint
    if(u6_gold_merge(llist, obj))
      return true;
   }
+ else if(stack_objects && is_stackable(obj) && pos == 0 && u6_stack2_add(llist, obj)) // [U6 orig] K1a: 0x1B701 class 2
+  return true;
  else if(stack_objects && is_stackable(obj))
   {
    for(link=llist->start();link != NULL; )

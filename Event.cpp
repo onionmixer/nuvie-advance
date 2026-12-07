@@ -7542,19 +7542,9 @@ bool Event::u6_unready(Obj *obj) {
       done = true;
     } else {
     h->remove_readied_object(obj, false);
-    uint8 bits = OBJ_STATUS_TEMPORARY | OBJ_STATUS_OK_TO_TAKE;
-    U6LList *inv = dst->get_inventory_list();
-    for (U6Link *link = inv ? inv->start() : NULL; link != NULL; link = link->next) {
-      Obj *e = (Obj *)link->data;
-      if (e != obj && e->obj_n == obj->obj_n && e->frame_n == obj->frame_n && e->quality == obj->quality
-          && obj_manager->is_stackable(e)) {
-        bits = e->status & OBJ_STATUS_MASK_SET & ~OBJ_STATUS_OK_TO_TAKE;
-        break;
-      }
-    }
     h->inventory_remove_obj(obj, false);
+    // (plan 109 §513 R2b-2c-5 K1a: ObjManager::u6_stack2_add sets the flags - a merge keeps the stack's bits, a new record 0x31)
     dst->inventory_add_object(obj, NULL, true);
-    obj->status = (obj->status & (OBJ_STATUS_MASK_GET | OBJ_STATUS_OK_TO_TAKE)) | bits;
     bridge->cmd_unready_torch_end(obj, false);
     done = true;
     }

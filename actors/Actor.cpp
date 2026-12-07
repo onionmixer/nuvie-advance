@@ -1086,12 +1086,15 @@ Obj *Actor::inventory_new_object(uint16 obj_n, uint32 qty, uint8 quality)
  obj->frame_n = frame_n;
  obj->quality = quality;
  obj->qty = obj_manager->is_stackable(obj) ? 1 : 0; // stackable objects must have a quantity
+ // [U6 orig] plan 109 §513 R2b-2c-5 K1a: 0x1B687 classes the full word (NEW 0x20574 passes it): a framed record is class 0 - separate
+ // records, no merge (ObjManager::u6_stack2_add takes the masked type, as Get / Drop / Move / Pickpocket pass it)
+ const bool stack = !(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && frame_n != 0);
  if(qty > 1) // this will combine with others, only if object is stackable
     for(uint32 q=1;q<qty;q++)
     {
-        inventory_add_object(obj_manager->copy_obj(obj), NULL);
+        inventory_add_object(obj_manager->copy_obj(obj), NULL, stack);
     }
- inventory_add_object(obj, NULL);
+ inventory_add_object(obj, NULL, stack);
  return inventory_get_object(obj_n, quality);
 }
 
