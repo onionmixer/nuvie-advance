@@ -2602,13 +2602,17 @@ void Event::u6_move_inv_end(bool prompt) {
 }
 
 /* [U6 orig] cmd_move 0x3151B for an inventory record (0x318D9): only for U6, the keyboard command and an
- * object held by a party member, or held outside the party when the owner is roster[04B3] (R2b-2c-5 M1); other cases keep nuvie's path. The readied amulet / lit torch guard 0x1E8B6
+ * object held by a party member, or held outside the party when the owner is roster[04B3] (R2b-2c-5 M1), or - begun by the latch - a
+ * record inside a map container (M2); other cases keep nuvie's path. The readied amulet / lit torch guard 0x1E8B6
  * runs before this, in select_view_obj (usecode cannot_unready). */
 bool Event::u6_move_inv_start(Obj *obj) {
   if (game->get_game_type() != NUVIE_GAME_U6 || !move_in_inventory || mode != PUSH_MODE)
     return false;
   Actor *holder = obj->get_actor_holding_obj();
-  if (!holder)
+  // [U6 orig] plan 109 §513 R2b-2c-5 M2: begun by the latch, a record inside a map container (flags 8, no actor above it) takes 3151B.c's
+  // held branch (35: flags & 0x18 != 0) - moved by roster[04B3], the stacks' 0x1B8B8 over its parent (the bag, 226)
+  const bool u6_mapc = !holder && u6_move_latch_next && u6_drop_map_contained(obj);
+  if (!holder && !u6_mapc)
     return false;
   Actor *owner = holder;
   // [U6 orig] plan 109 §513 2c-1 stage 3b-3: 0x3151B's checks are roster[04B3]'s (the panel's member: 0x1ECB:0153 its
@@ -2621,7 +2625,7 @@ bool Event::u6_move_inv_start(Obj *obj) {
   // byte), begun by the latch (04C0's view's member), or the shown inventory view's member = u6_member_04b3()
   const bool u6_outside_ok = game_type_u6() && (view_manager->u6_oob >= 0 || (u6_move_latch_next && u6_member_04b3() != NULL)
                              || (u6_shown && player->get_party()->get_actor(u6_iv->get_party_member_num()) == u6_member_04b3()));
-  if (!holder->is_in_party() && !(u6_shown && u6_iv->u6_e70d_shown() && view_manager->u6_e70d_actor() == holder) && !u6_outside_ok)
+  if (holder && !holder->is_in_party() && !(u6_shown && u6_iv->u6_e70d_shown() && view_manager->u6_e70d_actor() == holder) && !u6_outside_ok)
     return false;
   if (u6_shown) {
     Actor *member = player->get_party()->get_actor(u6_iv->get_party_member_num());
@@ -2641,7 +2645,7 @@ bool Event::u6_move_inv_start(Obj *obj) {
     if (member)
       owner = member;
     if (getenv("U6_OBJLIST_TRACE"))
-      fprintf(stderr, "U6OBJLIST move: latched, owner %d holder %d\n", owner->get_actor_num(), holder->get_actor_num());
+      fprintf(stderr, "U6OBJLIST move: latched, owner %d holder %d\n", owner ? owner->get_actor_num() : -1, holder ? holder->get_actor_num() : -1);
   }
   // [U6 orig] plan 109 §513 R2b-2c-2: 0x3151B's actor is ds:3533[04B3] (3151B.c 118 / 123, 171 / 207 through iVar11) - with
   // 04B3 past the roster the byte ds:3533 + N, whatever the panel shows; iVar11 = 04B3 is kept before the pick (135): an arrow
@@ -2661,8 +2665,15 @@ bool Event::u6_move_inv_start(Obj *obj) {
       return true;
     }
     if (getenv("U6_SCROLL_TRACE"))
-      fprintf(stderr, "U6OOB move %d: actor ds:%04X = %d (holder %d)\n", (int)u6_inv_src_oob, (unsigned)off, (int)r, holder->get_actor_num()); // (test only)
+      fprintf(stderr, "U6OOB move %d: actor ds:%04X = %d (holder %d)\n", (int)u6_inv_src_oob, (unsigned)off, (int)r, holder ? holder->get_actor_num() : -1); // (test only)
     owner = ra;
+  }
+  if (!owner) { // (M2: a map container's record with no actor resolved - a guard: without an inventory view this stops instead of NULL)
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: latched Move of a map container's record with no owner (R2b-2c-5 M2)\n");
+    u6_inv_latched = false;
+    endAction(true);
+    return true;
   }
   push_obj = obj;
   u6_inv_move = true;
@@ -2898,10 +2909,13 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
         actor->inventory_add_object(part, NULL, false); // [U6 orig] 0x31B9D 0x1B59D: no stacking
       if (cls == 2 && obj_manager->is_stackable(part) && (part->qty >> 8) == 0 && part->quality != 0)
         part->qty = (uint16)((part->quality << 8) | (part->qty & 0xFF)); // (an unmerged part keeps its quality for the save)
-      if (cls == 4 && src_holder) // [U6 orig] 0x31B8D: 0x1B8B8 over the subtree of the source's parent (section 205; 3b-3: the holder)
-        src_holder->u6_subtract_gold(qty, src_scope);
-      else if (cls != 0 && src_holder)
-        src_holder->u6_subtract_units(src->obj_n, qword, src_scope);
+      // [U6 orig] plan 109 §513 R2b-2c-5 M2: a map container's child has no holder - 3151B.c 226's 0x1B8B8 is over its parent (the bag)
+      // all the same: the walk over src_scope through the acting member (the helpers use `this` only for a NULL / own-inventory scope)
+      Actor *sub = src_holder ? src_holder : (src_scope ? owner : NULL);
+      if (cls == 4 && sub) // [U6 orig] 0x31B8D: 0x1B8B8 over the subtree of the source's parent (section 205; 3b-3: the holder)
+        sub->u6_subtract_gold(qty, src_scope);
+      else if (cls != 0 && sub)
+        sub->u6_subtract_units(src->obj_n, qword, src_scope);
       U6ObjListBridge::get()->cmd_move_inv_end(cls != 0 ? U6OL_MOVE_ACTOR_STACK : U6OL_MOVE_ACTOR_OBJ, src, part, actor, NULL, qty, true);
       U6UseCode::unready_fx_obj = NULL; // (F-fade-c2b: the ring's flag / cloak's timer / fade were 0x1E937's at 0x31AF6)
       u6_move_count_current("after"); // [U6 orig] plan 109 §513 C1a / R2b-2c-2: 0x31BAD 0x1D998(roster[04B3]) after the transfer - 04B3 now
@@ -4893,9 +4907,11 @@ void Event::u6_latch_complete() {
     InventoryView *miv = view_manager->get_inventory_view();
     const bool mshown = miv && view_manager->get_current_view() == (View *) miv;
     Actor *mh = o ? o->get_actor_holding_obj() : NULL;
-    if (!o || !o->is_in_inventory() || !mh
+    // [U6 orig] plan 109 §513 R2b-2c-5 M2: a record inside a map container goes on (3151B.c 35: the held branch), moved by roster[04B3]
+    const bool mmapc = o && !mh && u6_drop_map_contained(o) && (view_manager->u6_oob >= 0 || u6_member_04b3() != NULL);
+    if (!mmapc && (!o || !o->is_in_inventory() || !mh
         || (!mh->is_in_party() && !(mshown && miv->u6_e70d_shown() && view_manager->u6_e70d_actor() == mh)
-            && !(view_manager->u6_oob >= 0 || u6_member_04b3() != NULL))) { // (as u6_move_inv_start, R2b-2c-5 M1: the latched owner is roster[04B3])
+            && !(view_manager->u6_oob >= 0 || u6_member_04b3() != NULL)))) { // (as u6_move_inv_start, R2b-2c-5 M1: the latched owner is roster[04B3])
       if (getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST stop: latched Move of record %d outside the party's inventory (W6-1b-6a-2c-3, recorded)\n", (int) b);
       scroll->display_string("nothing\n");
