@@ -161,7 +161,7 @@ bool Magic::u6_spell_bits(Obj *b1, Obj *b2, uint16 bits[8], bool init)
       continue;
     uint8 first = 0;
     bool spell0 = false;
-    // the chain order is the model's (nuvie's list has a loaded book's children reversed); without the model nuvie's order
+    // the chain order is the model's; without the model nuvie's order (the chain order too since plan 109 §513 R2b-2c-5 S1a)
     std::vector<std::pair<uint8, bool> > kids;
     if(!U6ObjListBridge::get()->book_children(b, kids))
     {

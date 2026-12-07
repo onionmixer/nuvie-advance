@@ -32,6 +32,7 @@
 #include "MapWindow.h"
 #include "Script.h"
 #include "Event.h"
+#include "Game.h"
 
 UseCode::UseCode(Game *g, Configuration *cfg)
 {
@@ -179,16 +180,19 @@ bool UseCode::search_container(Obj *obj, bool show_string)
 {
  Obj *temp_obj;
  U6Link *obj_link;
+ // [U6 orig] plan 109 §513 R2b-2c-5 S1a: U6 lists hold a container's children in the chain order (Obj::add_loaded) - walked from
+ // the start; the other games keep the reversed loaded list and walk it from the end (as before)
+ const bool fwd = Game::get_game()->get_game_type() == NUVIE_GAME_U6;
 
  /* Test whether this object has items inside it. */
  if((obj->container != NULL) &&
-   ((obj_link = obj->container->end()) != NULL))
+   ((obj_link = (fwd ? obj->container->start() : obj->container->end())) != NULL))
     {
      /* Add objects to obj_list. */
      for(; obj_link != NULL; )
       {
        temp_obj = (Obj*)obj_link->data;
-       obj_link = obj_link->prev;
+       obj_link = fwd ? obj_link->next : obj_link->prev;
        /*
        obj_list->add(temp_obj);
        temp_obj->status |= OBJ_STATUS_OK_TO_TAKE;
@@ -202,7 +206,7 @@ bool UseCode::search_container(Obj *obj, bool show_string)
        {
          scroll->display_string(obj_manager->look_obj(temp_obj,true));
          if(obj_link) // more objects left
-           scroll->display_string(obj_link->prev ? ", " : ", and ");
+           scroll->display_string((fwd ? obj_link->next : obj_link->prev) ? ", " : ", and ");
        }
       }
      /* Remove objects from the container. */
@@ -213,14 +217,15 @@ bool UseCode::search_container(Obj *obj, bool show_string)
 }
 
 
-/* Remove last object in container and return a pointer to it.
+/* Remove last object in container and return a pointer to it (U6: the first - the chain's head, plan 109 §513 R2b-2c-5 S1a).
  */
 Obj *UseCode::get_obj_from_container(Obj *obj)
 {
     Obj *temp_obj;
-    if(obj->container && obj->container->end())
+    const bool fwd = Game::get_game()->get_game_type() == NUVIE_GAME_U6;
+    if(obj->container && (fwd ? obj->container->start() : obj->container->end()))
     {
-        temp_obj = (Obj *)obj->container->end()->data;
+        temp_obj = (Obj *)(fwd ? obj->container->start() : obj->container->end())->data;
         U6ObjListBridge::get()->hook_unsupported("container search (direct list removal)");
         obj->container->remove(temp_obj); // a pop_back() may be more efficient
         return(temp_obj);

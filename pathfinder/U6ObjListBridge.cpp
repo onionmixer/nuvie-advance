@@ -4087,7 +4087,9 @@ void U6ObjListBridge::f4c_take_actor(Obj *o, int r, int z, int y, int x, int w)
     // inventory of actor r is the records under r (0x19D00 / 0x19D59), so they are its unreadied inventory now
     f4c_kids_out.clear();
     std::vector<Obj *> kids;
-    for(U6Link *l = o->container ? o->container->start() : NULL; l; l = l->next) kids.push_back((Obj *)l->data);
+    // (plan 109 §513 R2b-2c-5 S1a: the list is the chain order - walked from the end, each put at the inventory's head
+    // (list_add_obj pos 0), so the inventory starts with them in the chain order, as before the loaded-order fix)
+    for(U6Link *l = o->container ? o->container->end() : NULL; l; l = l->prev) kids.push_back((Obj *)l->data);
     for(size_t i = 0; i < kids.size(); i++)
     {
         o->container->remove(kids[i]);

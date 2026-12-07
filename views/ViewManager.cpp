@@ -930,7 +930,7 @@ void ViewManager::u6_cache_fill(Actor *a, Obj *c, bool clear)
     const uint8 *ro = party->u6_raw_roster();
     for(int k = 0; k < 8; k++) if(ro[k] == a->get_actor_num()) { roster = k; break; }
    }
- // the model's chain order (nuvie's container lists hold loaded children reversed - U6ObjListBridge.h book_children)
+ // the model's chain order (= nuvie's container lists since plan 109 §513 R2b-2c-5 S1a; the model also holds records nuvie lacks)
  int root = c ? b->obj_record(c) : (a ? (int)a->get_actor_num() : -1);
  std::vector<std::pair<int, int> > kids;
  if(!b->slot_fill_children(root, kids))
@@ -1175,8 +1175,8 @@ void ViewManager::u6_e70f_clear()
 /* [U6 orig] plan 109 §513 2b: 0x1DF45's grid after its doll (capstone 0x1DFB6-0x1E138): di = 0x19D00(E709); the skip loop
  * 0x1DFE3-0x1E00E counts the listed records ((A0AB[di] & 0x18) == 0x10 or 8) up to 07CE with 0x19D59 - no di < 0 test there;
  * the grid loop 0x1E0A9-0x1E0FD writes each listed record to E70F[si++] until di < 0 or si == 12; 0x1E101-0x1E138 zero the
- * rest. Walked on the model (first_child / next_child = 0x19D00 / 0x19D59), not nuvie's list (a loaded container's children
- * are reversed there). 0x1DF45 skips everything on the party list (04C0 0x91 && EBB5 == 0): the cells stay */
+ * rest. Walked on the model (first_child / next_child = 0x19D00 / 0x19D59), not nuvie's list (before plan 109 §513 R2b-2c-5 S1a
+ * a loaded container's children were reversed there; the model also holds records nuvie lacks). 0x1DF45 skips everything on the party list (04C0 0x91 && EBB5 == 0): the cells stay */
 void ViewManager::u6_e70f_capture()
 {
  if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style())

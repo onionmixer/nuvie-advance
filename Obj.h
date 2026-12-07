@@ -146,6 +146,7 @@ public:
   void set_actor_obj(bool flag);
 
   void add(Obj *obj, bool stack=false);
+  void add_loaded(Obj *obj); // [U6 orig] plan 109 §513 R2b-2c-5 S1a: a loaded child after its earlier siblings (the chain = the file order)
 
   bool remove(Obj *obj);
   

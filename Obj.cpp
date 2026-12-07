@@ -217,6 +217,18 @@ void Obj::add(Obj *obj, bool stack)
   return;
 }
 
+/* [U6 orig] plan 109 §513 R2b-2c-5 S1a: the loader 0x1C098 (1C098.c) links a block's records in file order - a container's children
+ * are its chain in that order (the model, U6ObjList.h). Obj::add puts a new child at the head (0x1A968: right after its parent), right for
+ * a child made in play, not for a loaded one (that reversed every loaded container). */
+void Obj::add_loaded(Obj *obj)
+{
+  U6ObjListBridge::get()->hook_cont_add(this, obj);
+  if(container == NULL)
+    make_container();
+  container->add(obj);
+  obj->set_in_container(this);
+}
+
 void Obj::add_and_stack(Obj *obj)
 {
   U6Link *link;

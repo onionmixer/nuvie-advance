@@ -893,7 +893,7 @@ bool U6UseCode::u6_object_damage(Obj *obj, int amount)
             Obj *parent = obj->get_container_obj(); Actor *owner = obj->get_actor_holding_obj();
             MapCoord position(obj->x,obj->y,obj->z); bool map = obj->is_on_map(), readied = obj->is_readied();
             std::vector<Obj *> children;
-            for(U6Link *p = obj->container ? obj->container->end() : NULL; p; p = p->prev) children.push_back((Obj *)p->data);
+            for(U6Link *p = obj->container ? obj->container->start() : NULL; p; p = p->next) children.push_back((Obj *)p->data); // (the chain order, S1a)
             for(size_t i = 0; i < children.size(); ++i)
             {
                 Obj *child = children[i]; uint8 flags = child->status;
@@ -1459,14 +1459,14 @@ void U6UseCode::remove_gargoyle_egg(uint16 x, uint16 y, uint8 z)
     {
         Obj *egg = (*it++)->obj;
         if(abs(int(x) - int(egg->x)) > 20 || abs(int(y) - int(egg->y)) > 20 || z != egg->z) continue;
-        U6Link *first = egg->container ? egg->container->end() : NULL;
+        U6Link *first = egg->container ? egg->container->start() : NULL; // (the chain's first child: S1a)
         if(!first) continue; // objw[-1] is not available to the compatibility path
         Obj *child = (Obj *)first->data;
         if(child->obj_n != OBJ_U6_GARGOYLE && child->obj_n != OBJ_U6_WINGED_GARGOYLE) continue;
         // First direct child qualifies; then all direct children, followed by the egg.
-        while(egg->container && egg->container->end())
+        while(egg->container && egg->container->start())
         {
-            child = (Obj *)egg->container->end()->data;
+            child = (Obj *)egg->container->start()->data;
             obj_manager->unlink_from_engine(child);
             delete_obj(child);
         }
@@ -2919,7 +2919,7 @@ bool U6UseCode::u6_vehicle_cargo(Obj *source, MapCoord where, bool apply)
  std::vector<Obj *> direct, pending(1,source);
  std::set<Obj *> seen;
  if(source->container)
-   for(U6Link *l = source->container->end(); l; l = l->prev)
+   for(U6Link *l = source->container->start(); l; l = l->next) // (the chain order, S1a)
    {
      Obj *o = (Obj *)l->data;
      if(o->obj_n == 0x4C) return false; // original relocate refuses it, so 1AC65 would never finish
@@ -5224,18 +5224,18 @@ bool U6UseCode::process_effects(Obj *container_obj, Actor *actor)
  /* Test whether this object has items inside it. */
  if(container_obj->container != NULL)
     {
-     for(obj_link = container_obj->container->end(); obj_link != NULL; )
-       {
+     for(obj_link = container_obj->container->start(); obj_link != NULL; ) // (the chain order: plan 109 §513 R2b-2c-5 S1a - it
+       {                                                                    // walked from the end of the reversed loaded list)
         temp_obj = (Obj*)obj_link->data;
 
         if(temp_obj->obj_n == OBJ_U6_EFFECT)
           {
-           temp_link = obj_link->prev;
+           temp_link = obj_link->next;
            game->get_script()->call_actor_use_effect(temp_obj, actor); //Note this call unlinks the effect object.
            obj_link = temp_link;
           }
         else
-           obj_link = obj_link->prev;
+           obj_link = obj_link->next;
       }
     }
 

@@ -471,8 +471,8 @@ int EggManager::u6_silver_horn()
 
 /* [U6 orig] egg_spawn 0x366B0 through U6EggHatch (checked against the original machine code: Unicorn replay,
  * tools/compare/u6_egghatch_check.py). nuvie's eggs keep the original bytes: an egg is stackable (0x1B687), so
- * the loader merged quality into qty - the probability is the low byte. Embryos are in the container in reverse
- * load order; the original walks them in list (= load) order. */
+ * the loader merged quality into qty - the probability is the low byte. Embryos are in the container in load order
+ * (plan 109 §513 R2b-2c-5 S1a: Obj::add_loaded); the original walks them in list (= load) order. */
 bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
 {
  Game *game = Game::get_game();
@@ -485,7 +485,7 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
  egg.x = egg_obj->x; egg.y = egg_obj->y; egg.z = egg_obj->z;
  egg.qty = egg_obj->qty & 0xFF; egg.quality = egg_obj->quality; egg.flags = egg_obj->status;
  if(egg_obj->container)
-   for(U6Link *link = egg_obj->container->end(); link != NULL; link = link->prev)
+   for(U6Link *link = egg_obj->container->start(); link != NULL; link = link->next)
    {
      Obj *e = (Obj *)link->data;
      U6EggHatch::Embryo em = { e->obj_n, obj_manager->is_stackable(e) ? (e->qty & 0xFF) : e->qty, e->quality, (e->status & 0x40) != 0 };

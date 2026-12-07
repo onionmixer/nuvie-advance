@@ -443,8 +443,12 @@ bool ObjManager::save_obj(NuvieIO *save_buf, Obj *obj, uint16 parent_objblk_n)
  
  if(obj->container)
   {
-   for(link = obj->container->end(); link != NULL; link=link->prev)
-     save_obj(save_buf, (Obj *)link->data, objblk_n);
+   if(game_type == NUVIE_GAME_U6) // [U6 orig] plan 109 §513 R2b-2c-5 S1a: the chain order (loaded in file order, add_loaded)
+     for(link = obj->container->start(); link != NULL; link=link->next)
+       save_obj(save_buf, (Obj *)link->data, objblk_n);
+   else
+     for(link = obj->container->end(); link != NULL; link=link->prev)
+       save_obj(save_buf, (Obj *)link->data, objblk_n);
   }
 
  return true;
@@ -1874,7 +1878,10 @@ bool ObjManager::addObjToContainer(U6LList *llist, Obj *obj)
 
  if(c_obj) // we've found our container.
    {
-    c_obj->add(obj);
+    if(game_type == NUVIE_GAME_U6)
+      c_obj->add_loaded(obj); // [U6 orig] plan 109 §513 R2b-2c-5 S1a: the file order is the chain (0x1C098)
+    else
+      c_obj->add(obj);
 
     //DEBUG(0,LEVEL_DEBUGGING,"Cont: %s\n", tile_manager->lookAtTile(get_obj_tile_num(c_obj->obj_n)+c_obj->frame_n,0,false));
   //DEBUG(0,LEVEL_DEBUGGING,"Add to container %s", tile_manager->lookAtTile(get_obj_tile_num(obj->obj_n)+obj->frame_n,0,false));

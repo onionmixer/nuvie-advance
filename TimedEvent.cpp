@@ -649,8 +649,11 @@ void TimedContainerSearch::timed(uint32 evtime)
     if(prev_obj)
     {
         scroll->display_string(om->look_obj(prev_obj, true));
-        if(container_obj->container->end()) // more objects left
-            scroll->display_string(container_obj->container->end()->prev
+        // (plan 109 §513 R2b-2c-5 S1a: U6 pops from the start - get_obj_from_container)
+        const bool fwd = Game::get_game()->get_game_type() == NUVIE_GAME_U6;
+        U6Link *rest = fwd ? container_obj->container->start() : container_obj->container->end();
+        if(rest) // more objects left
+            scroll->display_string((fwd ? rest->next : rest->prev)
                                    ? ", " : ", and ");
         repeat();
     }
