@@ -4331,6 +4331,20 @@ void U6ObjListBridge::cmd_get_end(Obj *o, Actor *leader, U6ObjListGet kind, bool
             { stop("get: nuvie destroyed more than the merged stack, or an unbound object"); return; }
         res = m->add_stack(cmd_qword, cmd_type, L);                         // 0x31219
         int allocated = free_before - m->obj_free_n;
+        if(res < 0 && !m->uninit && m->stack_class(cmd_type) == 2 && (cmd_qword & 0xFF) == 0 && allocated == 0 && cmd_destroyed.empty())
+        {
+            // [U6 orig] plan 109 §513 R2b-2c-5 K1e-a: a zero count with no target - 0x1B701 returned -1, 0x31229 is skipped (30F85.c
+            // 110-113): the source record stays on the map, bound to nuvie's untouched object
+            if(!o->is_on_map() || obj_record(o) != r || (m->flags[r] & 0x18) != 0 || (m->objw[r] & 0x3FF) != o->obj_n
+               || (m->objw[r] >> 10) != o->frame_n || (m->qty[r] & 0xFF) != (o->qty & 0xFF) || (m->qty[r] >> 8) != o->quality)
+                { stop("get: a zero count with no target - nuvie's source is not the record left on the map"); return; }
+            if(surface && !m->ok_all(r))                                    // 0x31385 / 0x3139E on the selected record
+                m->mark_ok(r);
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST get: record %d type %x zero count, no target - left on the map\n", r, cmd_type);
+            verify();
+            return;
+        }
         if(res < 0 || m->uninit)
             { stop("get: 0x1B701 failed in the model"); return; }
         if(E ? !(allocated == 0 && res == e_before) : allocated != 1)

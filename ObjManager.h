@@ -154,6 +154,7 @@ class ObjManager
  bool is_qty_shown(Obj *obj);
  bool u6_gold_merge(U6LList *list, Obj *obj);
  bool u6_stack2_add(U6LList *list, Obj *obj, Obj *cont = NULL); // [U6 orig] plan 109 §513 R2b-2c-5 K1a: 0x1B701 class 2 (merge / fill to 0x90 / new records)
+ Obj *u6_stack2_target(U6LList *list, uint16 obj_n, uint8 q, Obj *skip = NULL); // [U6 orig] K1e-a: 0x1B701's class-2 search (0x19FA2, ds:0656 = 1)
  uint16 u6_units(Obj *obj);
  bool is_breakable(Obj *obj);
  bool can_store_obj(Obj *target, Obj *src); // Bag, open chest, spellbook.

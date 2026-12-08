@@ -2628,6 +2628,19 @@ uint16 ObjManager::u6_units(Obj *obj)
  return cls == 4 ? obj->qty : cls == 2 ? (obj->qty & 0xff) : 1;
 }
 
+// [U6 orig] plan 109 §513 R2b-2c-5 K1e-a: 0x1B701's class-2 target - the first direct child in chain order (= the list order) of the
+// type, frame ignored, of quality q (q >= 0x80, a negative qword quality: any), not readied (ds:0656 = 1, 19EF7.c); NULL: none
+Obj *ObjManager::u6_stack2_target(U6LList *list, uint16 obj_n, uint8 q, Obj *skip)
+{
+ for(U6Link *link = list->start(); link != NULL; link = link->next)
+   {
+    Obj *e = (Obj *)link->data;
+    if(e != skip && e->obj_n == obj_n && !e->is_readied() && (q >= 0x80 || e->quality == q))
+      return e;
+   }
+ return NULL;
+}
+
 bool ObjManager::u6_stack2_add(U6LList *list, Obj *obj, Obj *cont)
 {
  // [U6 orig] plan 109 §513 R2b-2c-5 K1a: 0x1B701 class 2 (1B701.c 44-62; Get / Drop / Move / Pickpocket / Unready pass the masked type).
@@ -2642,17 +2655,12 @@ bool ObjManager::u6_stack2_add(U6LList *list, Obj *obj, Obj *cont)
    return false;
  const uint8 q = obj->quality;
  uint16 n = obj->qty & 0xFF;
- Obj *target = NULL;
- for(U6Link *link = list->start(); link != NULL && target == NULL; link = link->next)
-   {
-    Obj *e = (Obj *)link->data;
-    if(e != obj && e->obj_n == obj->obj_n && !e->is_readied() && (q >= 0x80 || e->quality == q))
-      target = e;
-   }
+ Obj *target = u6_stack2_target(list, obj->obj_n, q, obj);
  if(target)
    {
     const uint16 lo = target->qty & 0xFF;
-    if(lo + n < 0x91)
+    // (K1e-a: a zero count skips 0x1B701's loop - the target stays as it is, even one over 0x90 - nuvie's merge keeps its word)
+    if(n == 0 || lo + n < 0x91)
       {
        obj->qty = (uint16)((target->quality << 8) | (lo + n));
        obj->frame_n = target->frame_n;

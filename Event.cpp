@@ -3556,7 +3556,13 @@ bool Event::u6_get_rec(Obj *r, MapCoord coord) {
   player->subtract_movement_points(3);
   bool stolen = !u6_all_ok_to_take(r); // before nuvie's inventory insertion marks it
   int cls = u6_move_stack_class(r->obj_n);
-  if (cls != 0 && (r->obj_n != OBJ_U6_TORCH || r->frame_n == 0)) {
+  if (cls == 2 && (r->obj_n != OBJ_U6_TORCH || r->frame_n == 0) && (r->qty & 0xFF) == 0 && obj_manager->u6_stack2_target(leader->get_inventory_list(), r->obj_n, r->quality) == NULL) {
+    // [U6 orig] plan 109 §513 R2b-2c-5 K1e-a: a zero count adds nothing (1B701.c 57) and with no target 0x1B701 returns -1 - Get
+    // deletes the source only for a record (30F85.c 110-113): it stays on the map; the rest of Get runs (reachable for the reduced
+    // types 0x41-0x48: a zero weight passes the check above; a framed torch is 0x1B59D's, 30F85.c 66-67)
+    U6ObjListBridge::get()->cmd_get_begin(r);
+    U6ObjListBridge::get()->cmd_get_end(r, leader, U6OL_GET_STACK, coord.z == 0);
+  } else if (cls != 0 && (r->obj_n != OBJ_U6_TORCH || r->frame_n == 0)) {
     U6ObjListBridge::get()->cmd_get_begin(r);
     obj_manager->moveto_inventory(r, leader); // 0x1B701 + delete: merged into the leader's stack
     U6ObjListBridge::get()->cmd_get_end(r, leader, U6OL_GET_STACK, coord.z == 0);
