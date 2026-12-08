@@ -8164,6 +8164,40 @@ static int nscript_u6_pickpocket_take(lua_State *L)
 		target->u6_subtract_gold(word);
 		return 0;
 	}
+	if(game->get_game_type() == NUVIE_GAME_U6 && U6ObjList::Mem::stack_class(obj->obj_n) == 2)
+	{
+		// [U6 orig] plan 109 §513 R2b-2c-5 P2: class 2 as gold - 0x1B701(word, masked type, caster) adds a part (a new frame-0
+		// record or a merge, u6_stack2_add), then 0x1B8B8(word re-read, type, target) over the target's subtree in chain order
+		// (the first matching records, not the chosen one; quality >= 0x80 matches nothing: the chosen record stays). The re-read
+		// differs only when the caster takes its own record and 0x1B701 merges into it (the first direct, unreadied one of the type,
+		// quality equal or q >= 0x80): lo + lo, or 0x90 when full - nuvie's merge deletes obj there, so the word is taken before.
+		const uint16 type = obj->obj_n;
+		const uint8 q = obj->quality;
+		const uint8 lo = (uint8)(obj->qty & 0xFF);
+		uint16 word = (uint16)(((uint16)q << 8) | lo);
+		if(caster == target)
+		{
+			Obj *first = NULL;
+			for(U6Link *link = caster->get_inventory_list()->start(); link != NULL && first == NULL; link = link->next)
+			{
+				Obj *e = (Obj *)link->data;
+				if(e->obj_n == type && !e->is_readied() && (q >= 0x80 || e->quality == q))
+					first = e;
+			}
+			if(first == obj)
+				word = (uint16)(((uint16)q << 8) | (lo + lo < 0x91 ? lo + lo : 0x90));
+		}
+		if(lo != 0) // (1B701.c 57: a zero count adds nothing - no record; 0x1B8B8 still runs and deletes the first zero-count records)
+		{
+			Obj *part = new Obj;
+			part->obj_n = type;
+			part->quality = q;
+			part->qty = (uint16)(((uint16)q << 8) | lo);
+			caster->inventory_add_object(part, NULL, true);
+		}
+		target->u6_subtract_units(type, word);
+		return 0;
+	}
 	if(U6ObjList::Mem::stack_class(obj->obj_n) != 0)
 		caster->inventory_add_object(obj, NULL, true);
 	else
