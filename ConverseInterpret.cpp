@@ -733,6 +733,21 @@ bool ConverseInterpret::op_create_new(stack<converse_typed_value> &i)
       gold->qty = (uint16)((v[2] << 8) | v[3]);
       cnpc->inventory_add_object(gold, NULL, true);
     }
+    else if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjList::Mem::stack_class((uint16)v[1]) == 2)
+    {
+      // [U6 orig] plan 109 §513 R2b-2c-5 K1e-b: NEW 0x20574-0x20585 passes (qual << 8) | quant (a whole-word or: quant > 0xFF
+      // reaches the quality) and the full word (class 2: frame 0) to 0x1B701 - one call: a zero count byte adds nothing (1B701.c
+      // 57), else one packed part merges / fills / makes records as ObjManager::u6_stack2_add (nuvie's path without the shadow)
+      uint16 qword = (uint16)((v[2] << 8) | v[3]);
+      if((qword & 0xff) != 0)
+      {
+        Obj *part = new Obj;
+        part->obj_n = (uint16)v[1];
+        part->quality = (uint8)(qword >> 8);
+        part->qty = qword;
+        cnpc->inventory_add_object(part, NULL, true);
+      }
+    }
     else
       cnpc->inventory_new_object(v[1], v[3], v[2]);
   }
