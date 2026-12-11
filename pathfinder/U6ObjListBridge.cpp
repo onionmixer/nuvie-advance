@@ -4765,8 +4765,8 @@ void U6ObjListBridge::pickpocket_begin(Actor *caster, Actor *victim, Obj *obj)
     if(r < 0x100 || (m->flags[r] & 0x18) == 0 || !m->is_desc(V, r) || m->objw[r] != (int)(obj->obj_n | (obj->frame_n << 10)))
         { snprintf(b, sizeof(b), "pickpocket: the object is not a bound record of the victim %d (record %d)", V, r); stop(b); return; }
     int t = m->objw[r] & 0x3FF;
-    if(t == 0x4C || (t == 0x5A && (m->objw[r] >> 10) == 1 && (m->flags[r] & 0x18) == 0x18))
-        { snprintf(b, sizeof(b), "pickpocket: the 0x1E8B6 guard / 0x1B59D amulet refusal, not reproduced yet (PB-2) - record %d type %x", r, t); stop(b); return; }
+    if((t == 0x4C || (t == 0x5A && (m->objw[r] >> 10) == 1)) && (m->flags[r] & 0x18) == 0x18)   // (PB-2: u6_pickpocket_guard ends these)
+        { snprintf(b, sizeof(b), "pickpocket: a 0x1E8B6 guard case reached the take - record %d type %x", r, t); stop(b); return; }
     const int cls = m->stack_class(t);
     pp_before.clear();
     if(cls != 0)
@@ -4812,7 +4812,20 @@ void U6ObjListBridge::pickpocket_end(Actor *caster, Actor *victim, Obj *obj)
     }
     if(!cmd_destroyed.empty())
         { stop("pickpocket: nuvie destroyed an object while moving one"); return; }
-    if(m->into_container(0x10, C, r) < 0)                                  // 0x2451C
+    const int p0 = m->parent(r), f0 = m->flags[r];
+    const int moved = m->into_container(0x10, C, r);                       // 0x2451C
+    if(moved < 0 && (m->objw[r] & 0x3FF) == 0x4C && m->dat065a == 0)
+    {
+        // [U6 orig] plan 109 §513 PB-2: 0x1B59D refuses the amulet while ds:065A is clear - nothing moves, the result ignored
+        Actor *h = obj->get_actor_holding_obj();
+        if(obj_record(obj) != r || h != victim || m->parent(r) != p0 || m->flags[r] != f0 || obj->is_readied() != ((f0 & 0x18) == 0x18))
+            { snprintf(b, sizeof(b), "pickpocket: the 0x1B59D amulet refusal differs (record %d parent %d flags %x; nuvie holder %d)", r, m->parent(r), m->flags[r], h ? h->get_actor_num() : -1); stop(b); return; }
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST pickpocket: record %d class 0 type 4c refused by 0x1B59D (ds:065A clear)\n", r);
+        verify();
+        return;
+    }
+    if(moved < 0)
         { snprintf(b, sizeof(b), "pickpocket: 0x1B59D refused record %d in the model, nuvie moved it", r); stop(b); return; }
     bind_events();
     if(model_broken())
@@ -4824,6 +4837,21 @@ void U6ObjListBridge::pickpocket_end(Actor *caster, Actor *victim, Obj *obj)
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST pickpocket: record %d class 0 type %x from %d to %d\n", r, cmd_type, victim->get_actor_num(), C);
     verify();
+}
+
+/* [U6 orig] plan 109 §513 PB-2: 0x1E8B6 tests the record's flags (& 0x18 == 0x18); nuvie decides on its own readied state - with the shadow
+ * the two must agree (nuvie may hold a model-readied record unreadied, plan 41), else a named stop before any change (false). */
+bool U6ObjListBridge::pickpocket_guard_ok(Obj *obj, Actor *victim)
+{
+    if(!shadow)
+        return true;
+    char b[200];
+    const int r = obj_record(obj), V = victim->get_actor_num();
+    if(r < 0x100 || !m->is_desc(V, r) || m->objw[r] != (int)(obj->obj_n | (obj->frame_n << 10)))
+        { snprintf(b, sizeof(b), "pickpocket guard: the object is not a bound record of the victim %d (record %d)", V, r); stop(b); return false; }
+    if(((m->flags[r] & 0x18) == 0x18) != obj->is_readied())
+        { snprintf(b, sizeof(b), "pickpocket guard: record %d flags %x, nuvie readied %d", r, m->flags[r], (int)obj->is_readied()); stop(b); return false; }
+    return true;
 }
 
 void U6ObjListBridge::pp_collect(int par, int t, std::vector<int> &out)

@@ -509,6 +509,7 @@ static int nscript_u6_view_centre_state(lua_State *L);
 static int nscript_u6_text_number(lua_State *L);
 static int nscript_u6_look_count(lua_State *L);
 static int nscript_u6_pickpocket_take(lua_State *L);
+static int nscript_u6_pickpocket_guard(lua_State *L);
 static int nscript_u6_look_weight(lua_State *L);
 static int nscript_u6_obj_name(lua_State *L);
 
@@ -1522,6 +1523,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_look_count");
    lua_pushcfunction(L, nscript_u6_pickpocket_take);
    lua_setglobal(L, "u6_pickpocket_take");
+   lua_pushcfunction(L, nscript_u6_pickpocket_guard);
+   lua_setglobal(L, "u6_pickpocket_guard");
 
    lua_pushcfunction(L, nscript_u6_look_weight);
    lua_setglobal(L, "u6_look_weight");
@@ -8130,6 +8133,52 @@ static int nscript_u6_selftest_press_dir(lua_State *L)
 }
 
 
+/* [U6 orig] plan 109 §513 R2b-2c-5 PB-2: Pickpocket's 0x1E8B6(victim, r) (24235.c 81, 1E8B6.c) after the name, before the weight check -
+ * for a readied record only: the amulet of submission -> 0x90E "\n%s\n" with Unready's amulet message, 1; a lit torch -> 0x1AC65 deletes
+ * it, 0x865 "\n" + 2D32:01F3 "A torch burned out.\n", 2. On non-zero 24235 skips the weight check, the flight, the take, 0x1E272, the text
+ * and the karma (and 04B3 / 07CE / 033A). u6_pickpocket_guard(caster, victim, obj) -> 0, 1, 2, or 3 for a named stop before any change
+ * (nuvie's readied state differs from the record's, or a lit torch holding objects: 0x1AC65 would spill them). */
+static int nscript_u6_pickpocket_guard(lua_State *L)
+{
+	Game *game = Game::get_game();
+	Actor *victim = nscript_get_actor_from_args(L, 2);
+	Obj *obj = nscript_get_obj_from_args(L, 3);
+	int ret = 0;
+	if(victim && obj && game->get_game_type() == NUVIE_GAME_U6
+	   && (obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION || (obj->obj_n == OBJ_U6_TORCH && obj->frame_n == 1)))
+	{
+		U6ObjListBridge *bridge = U6ObjListBridge::get();
+		MsgScroll *scroll = game->get_scroll();
+		if(!bridge->pickpocket_guard_ok(obj, victim))
+			ret = 3;
+		else if(!obj->is_readied())
+			ret = 0;
+		else if(obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION)
+		{
+			scroll->display_string("\nMagical energy prevents you from removing the amulet.\n");
+			ret = 1;
+		}
+		else if(obj->container && obj->container->start())
+		{
+			bridge->stop("pickpocket: a lit torch holding objects (0x1AC65 spills them) - not translated");
+			ret = 3;
+		}
+		else if(!bridge->cmd_unready_torch_check(obj, victim))
+			ret = 3;
+		else
+		{
+			game->get_usecode()->destroy_obj(obj, 0, false); // unreadies it, and takes the light off
+			game->get_map_window()->updateBlacking();
+			bridge->cmd_unready_torch_end(obj, true); // obj is freed: not read
+			scroll->display_string("\n");
+			scroll->display_string("A torch burned out.\n");
+			ret = 2;
+		}
+	}
+	lua_pushinteger(L, ret);
+	return 1;
+}
+
 /* [U6 orig] plan 109i-42 §205: Pickpocket 0x24235 line 96-103: class of the masked type: 0 moves the record whole (0x1B59D keeps its other
  * flags); else 0x1B701(the selected word, type, caster) then 0x1B8B8(the selected word re-read, type, target). The second read
  * sees the addition when the caster takes its own first gold. */
@@ -8203,6 +8252,8 @@ static int nscript_u6_pickpocket_take(lua_State *L)
 	}
 	if(U6ObjList::Mem::stack_class(obj->obj_n) != 0)
 		caster->inventory_add_object(obj, NULL, true);
+	else if(game->get_game_type() == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION)
+		; // [U6 orig] plan 109 §513 PB-2: 0x1B59D refuses 0x4C while ds:065A is clear (set only inside death 0x1AFFA / resurrection 0x1B112): nothing moves
 	else
 	{
 		uint8 status = obj->status;

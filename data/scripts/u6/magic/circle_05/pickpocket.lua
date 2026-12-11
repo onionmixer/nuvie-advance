@@ -14,12 +14,16 @@ local obj = get_obj_from_inventory(actor)
 if obj ~= nil then
 	print(obj.name.."\n")
 
+	-- [U6 orig] plan 109 §513 PB-2: 24235.c 81 0x1E8B6(victim, r) before the weight check - a readied amulet of submission refused, a
+	-- readied lit torch burnt out; then nothing else of the spell runs (no text, karma or sound)
+	if u6_pickpocket_guard and u6_pickpocket_guard(caster, actor, obj) ~= 0 then return end
+
 	-- [U6 orig] plan 109 §513 C1a / C1b: 24235.c 84-86 - 0x1D998(the caster), then the caster's capacity with the object's
 	-- own weight (nuvie tested the victim's Actor.can_carry_obj)
 	local fits
 	if u6_pickpocket_carry_ok then fits = u6_pickpocket_carry_ok(caster, obj) else fits = Actor.can_carry_obj(actor, obj) end
 	if fits == false then
-		print("\ncan't carry!\n")
+		print("\nCan't carry!\n") -- [U6 orig] PB-2: 0x1617 "\nCan't carry!\n"
 		return
 	end
 
