@@ -381,6 +381,9 @@ public:
     // plan 109 §513 R2b-2c-5 PB-1a: Pickpocket's take 0x244F4-0x2451C (class 0: 0x1B59D(0x10, caster, r))
     void pickpocket_begin(Actor *caster, Actor *victim, Obj *obj);
     void pickpocket_end(Actor *caster, Actor *victim, Obj *obj);
+    void pp_collect(int par, int t, std::vector<int> &out);           // PB-1b: type-t records under par, chain preorder
+    void pickpocket_end_stack(Actor *caster, Actor *victim);         // PB-1b: gold / class 2
+    std::vector<std::pair<int, Obj *> > pp_before;                    // PB-1b: the type-t records under caster / victim at begin
     // [U6 orig] Ready 0x1E69B (plan 28 24): 0x1B59D(0x18, holder, r) when nuvie readied the object
     void cmd_ready_begin(Obj *src, Actor *holder);
     void cmd_ready_end(Obj *src, bool readied);
