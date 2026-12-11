@@ -4447,7 +4447,8 @@ void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj 
         // a merge target only when no record was allocated (a deleted source's record can be reused for the new one)
         for(size_t i = 0; gold && allocated == 0 && i < cmd_destroyed.size(); i++)
             if(cmd_destroyed[i].second == res) { E = cmd_destroyed[i].first; e_rec = res; }
-        if(E ? !(allocated == 0 && res == e_rec) : allocated != 1)
+        // (K1b: a rest over 0x90 - more than one new record, class 2 only; a merge E has none)
+        if(E ? !(allocated == 0 && res == e_rec) : !(allocated == 1 || (allocated > 1 && m->stack_class(t) == 2)))
             { snprintf(b, sizeof(b), "drop: container merge differs (model record %d, %d new; nuvie merged into record %d)", res, allocated, e_rec); stop(b); return; }
         m->mark_ok(res);                                                    // 0x30F46
     }
@@ -4542,6 +4543,8 @@ void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj 
     if(res >= 0 && result)
     {
         if(stack) bind(res, result);
+        if(kind == U6OL_DROP_CONT_STACK && allocated > 1 && !stack2_rest("drop", res, allocated, m->parent(res), result))
+            return;
         int cls = m->stack_class(t);
         int units = cls == 4 ? m->qty[res] : cls == 2 ? (m->qty[res] & 0xFF) : 1;
         int nq = cls == 4 ? result->qty : cls == 2 ? (result->qty & 0xFF) : 1;
@@ -4846,7 +4849,8 @@ void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, 
         // a merge target only when no record was allocated (a deleted source's record can be reused for the new one)
         for(size_t i = 0; gold && allocated == 0 && i < cmd_destroyed.size(); i++)
             if(cmd_destroyed[i].second == res) { E = cmd_destroyed[i].first; e_rec = res; }
-        if(E ? !(allocated == 0 && res == e_rec) : allocated != 1)
+        // (K1b: a rest over 0x90 - more than one new record, class 2 only; a merge E has none)
+        if(E ? !(allocated == 0 && res == e_rec) : !(allocated == 1 || (allocated > 1 && cls == 2)))
             { snprintf(b, sizeof(b), "move: stack merge differs (model record %d, %d new; nuvie merged into record %d)", res, allocated, e_rec); stop(b); return; }
         if(gold && kind == U6OL_MOVE_ACTOR_STACK)
         {
@@ -4882,6 +4886,8 @@ void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, 
         bind_events();
         if(E) { unbind_obj(E); destroyed_bound.erase(E); }
         bind(res, part);
+        if(allocated > 1 && !stack2_rest("move", res, allocated, dest_r, part))
+            return;
         if(!whole && !gold)
         {
             int nq = cls == 4 ? src->qty : (src->qty & 0xFF);
