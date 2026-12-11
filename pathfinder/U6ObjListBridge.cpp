@@ -4347,7 +4347,8 @@ void U6ObjListBridge::cmd_get_end(Obj *o, Actor *leader, U6ObjListGet kind, bool
         }
         if(res < 0 || m->uninit)
             { stop("get: 0x1B701 failed in the model"); return; }
-        if(E ? !(allocated == 0 && res == e_before) : allocated != 1)
+        // (K1b: a rest over 0x90 - more than one new record, class 2 only; a merge E has none)
+        if(E ? !(allocated == 0 && res == e_before) : !(allocated == 1 || (allocated > 1 && m->stack_class(cmd_type) == 2)))
             { snprintf(b, sizeof(b), "get: stack merge differs (model record %d, %d new; nuvie merged into record %d)", res, allocated, e_before); stop(b); return; }
         unbind_obj(o);                                                      // R lives on in nuvie
         if(!m->del(r))                                                      // 0x31229
@@ -4356,6 +4357,8 @@ void U6ObjListBridge::cmd_get_end(Obj *o, Actor *leader, U6ObjListGet kind, bool
         if(E)
             { unbind_obj(E); destroyed_bound.erase(E); }
         bind(res, o);
+        if(allocated > 1 && !stack2_rest("get", res, allocated, L, o))
+            return;
     }
     else
     {
@@ -4551,6 +4554,46 @@ void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj 
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST drop: kind %d record %d -> %d type %x\n", (int)kind, r, res, t);
     verify();
+}
+
+/* [U6 orig] plan 109 §513 R2b-2c-5 K1b: 0x1B701 class 2 with a rest over 0x90 (n > 0x90 without a target, or an overfull target's rest:
+ * n grows by lo - 0x90) makes more than one new record (1B701.c 51-60): each 0x1A968 links its record right after par (1A968.c 22), so
+ * the result (the last made, res) is par's first child and the earlier full ones (q << 8 | 0x90) follow it in chain order. nuvie's
+ * u6_stack2_add put the same at its list head: o, then its full copies. Binds the allocated - 1 earlier records to those copies, in
+ * step; false: stopped. */
+bool U6ObjListBridge::stack2_rest(const char *what, int res, int allocated, int par, Obj *o)
+{
+    char b[260];
+    U6LList *list = NULL;
+    if(o->is_in_container())
+        list = o->get_container_obj() ? o->get_container_obj()->container : NULL;
+    else
+    {
+        Actor *h = o->get_actor_holding_obj();
+        list = h ? h->get_inventory_list() : NULL;
+    }
+    U6Link *link = list ? list->start() : NULL;
+    if(!link || link->data != o || m->first_child(par) != res)
+        { snprintf(b, sizeof(b), "%s: more new records - nuvie's result is not its list head or record %d not the first child of %d", what, res, par); stop(b); return false; }
+    int rr = res;
+    for(int k = 1; k < allocated; k++)
+    {
+        rr = m->next_child(par, rr);
+        link = link->next;
+        Obj *f = link ? (Obj *)link->data : NULL;
+        if(rr < 0x100 || rec_obj[rr] || !f || obj_record(f) >= 0 || m->objw[rr] != (int)(f->obj_n | (f->frame_n << 10)) || m->qty[rr] != f->qty
+           || (m->qty[rr] & 0xFF) != 0x90 || (m->qty[rr] >> 8) != f->quality || (m->flags[rr] & 0x18) != (m->flags[res] & 0x18)
+           || f->is_temporary() != ((m->flags[rr] & 0x20) != 0))
+        {
+            snprintf(b, sizeof(b), "%s: new record %d (%d of %d new) differs from nuvie's list entry (type %x frame %d qty %x)", what, rr, k + 1, allocated,
+                     f ? f->obj_n : 0, f ? f->frame_n : 0, f ? f->qty : 0);
+            stop(b); return false;
+        }
+        bind(rr, f);
+        if(getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST %s: K1b new record %d (%d of %d new, qty %x) bound to nuvie's copy\n", what, rr, k + 1, allocated, m->qty[rr]);
+    }
+    return true;
 }
 
 /* [U6 orig] plan 109i-42 §205: nuvie's u6_subtract_gold has run; the model's 0x1B8B8 over par (qword, gold) must delete exactly the records

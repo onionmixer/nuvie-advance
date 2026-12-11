@@ -966,6 +966,7 @@ private:
     bool model_deleted_since(size_t ev0, int r) const;
     bool gold_subtract_check(const char *what, int qword, int par, int e_rec);
     bool units_subtract_check(const char *what, int qword, int t, int par, int e_rec); // plan 109 §513 3a-1
+    bool stack2_rest(const char *what, int res, int allocated, int par, Obj *o); // plan 109 §513 R2b-2c-5 K1b: 0x1B701's earlier new records
     std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record
     bool attack_check_payload(int a);
     void attack_apply(const std::vector<U6Combat::Act> &acts, const char *what, bool res = false, bool empty_del = false,
