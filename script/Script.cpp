@@ -8144,6 +8144,7 @@ static int nscript_u6_pickpocket_take(lua_State *L)
 	if(game->get_game_type() == NUVIE_GAME_U6)
 		Event::u6_unready_fx(target, obj);
 	struct FxClear { Obj *o; ~FxClear() { if(U6UseCode::unready_fx_obj == o) U6UseCode::unready_fx_obj = NULL; } } fx_clear = { obj }; // (a slotless record runs no usecode; only this call's marker)
+	U6ObjListBridge::get()->pickpocket_begin(caster, target, obj); // [U6 orig] plan 109 §513 PB-1a: the take as a command (class 0 translated)
 	if(obj->obj_n == OBJ_U6_GOLD)
 	{
 		uint16 word = obj->qty;
@@ -8206,6 +8207,7 @@ static int nscript_u6_pickpocket_take(lua_State *L)
 		caster->inventory_add_object(obj, NULL, false);
 		obj->status = status;
 	}
+	U6ObjListBridge::get()->pickpocket_end(caster, target, obj); // (gold / class 2 stopped in begin: PB-1b)
 	return 0;
 }
 

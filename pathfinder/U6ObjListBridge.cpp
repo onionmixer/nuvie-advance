@@ -4747,6 +4747,61 @@ void U6ObjListBridge::cmd_move_map_end(U6ObjListMove kind, Obj *src, Obj *dest, 
     verify();
 }
 
+/* [U6 orig] plan 109 §513 R2b-2c-5 PB-1a: Pickpocket's take (24235.c 79-103). After the selection (r >= 0x100, flags & 0x18 != 0), 0x1E8B6
+ * (a readied 0x4C refused, a readied lit torch burnt out), the weight, the flight and 0x1E937 (u6_unready_fx, before this): class 0 of
+ * the masked type -> 0x1B59D(0x10, caster, r) - the record and its subtree right after the caster, flags (& 0xE7) | 0x10 (it refuses 0x4C
+ * unless ds:065A, or the caster inside r; the result ignored); otherwise 0x1B701 + 0x1B8B8 (gold / class 2: PB-1b). nuvie's take runs
+ * inside a command transaction between begin and end; what is not translated yet stops here, before nuvie changes anything. */
+void U6ObjListBridge::pickpocket_begin(Actor *caster, Actor *victim, Obj *obj)
+{
+    cmd_on = false;
+    if(!shadow)
+        return;
+    char b[200];
+    if(!txns.empty())
+        { stop("pickpocket: inside another operation"); return; }
+    int r = obj_record(obj), V = victim->get_actor_num();
+    if(r < 0x100 || (m->flags[r] & 0x18) == 0 || !m->is_desc(V, r) || m->objw[r] != (int)(obj->obj_n | (obj->frame_n << 10)))
+        { snprintf(b, sizeof(b), "pickpocket: the object is not a bound record of the victim %d (record %d)", V, r); stop(b); return; }
+    int t = m->objw[r] & 0x3FF;
+    if(t == 0x4C || (t == 0x5A && (m->objw[r] >> 10) == 1 && (m->flags[r] & 0x18) == 0x18))
+        { snprintf(b, sizeof(b), "pickpocket: the 0x1E8B6 guard / 0x1B59D amulet refusal, not reproduced yet (PB-2) - record %d type %x", r, t); stop(b); return; }
+    if(m->stack_class(t) != 0)
+        { snprintf(b, sizeof(b), "pickpocket: a stack class (gold / class 2) not translated yet (PB-1b) - record %d type %x", r, t); stop(b); return; }
+    cmd_r = r;
+    cmd_objw = m->objw[r];
+    cmd_type = t;
+    cmd_destroyed.clear();
+    cmd_on = true;
+    txn_begin(U6OL_COMMAND);
+}
+
+void U6ObjListBridge::pickpocket_end(Actor *caster, Actor *victim, Obj *obj)
+{
+    if(!cmd_on)
+        return;
+    cmd_on = false;
+    txn_end();
+    if(!shadow)
+        return;
+    char b[220];
+    int r = cmd_r, C = caster->get_actor_num();
+    if(!cmd_destroyed.empty())
+        { stop("pickpocket: nuvie destroyed an object while moving one"); return; }
+    if(m->into_container(0x10, C, r) < 0)                                  // 0x2451C
+        { snprintf(b, sizeof(b), "pickpocket: 0x1B59D refused record %d in the model, nuvie moved it", r); stop(b); return; }
+    bind_events();
+    if(model_broken())
+        { stop("model: broken order / undefined behaviour in Pickpocket's 0x1B59D"); return; }
+    Actor *h = obj->get_actor_holding_obj();
+    if(h != caster || obj->is_readied() || obj->get_engine_loc() != OBJ_LOC_INV || m->parent(r) != C || (m->flags[r] & 0x18) != 0x10
+       || m->objw[r] != (int)(obj->obj_n | (obj->frame_n << 10)))
+        { snprintf(b, sizeof(b), "pickpocket: result differs (model record %d word %x flags %x parent %d; nuvie holder %d readied %d)", r, m->objw[r], m->flags[r], m->parent(r), h ? h->get_actor_num() : -1, (int)obj->is_readied()); stop(b); return; }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST pickpocket: record %d class 0 type %x from %d to %d\n", r, cmd_type, victim->get_actor_num(), C);
+    verify();
+}
+
 void U6ObjListBridge::cmd_move_inv_begin(Obj *src, Actor *owner)
 {
     cmd_on = false;

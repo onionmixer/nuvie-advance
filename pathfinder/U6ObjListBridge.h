@@ -378,6 +378,9 @@ public:
     // anything (false: the container would go into its own descendant)
     void cmd_move_inv_begin(Obj *src, Actor *owner);
     void cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, Actor *target_actor, Obj *target_obj, uint16 qty, bool moved);
+    // plan 109 §513 R2b-2c-5 PB-1a: Pickpocket's take 0x244F4-0x2451C (class 0: 0x1B59D(0x10, caster, r))
+    void pickpocket_begin(Actor *caster, Actor *victim, Obj *obj);
+    void pickpocket_end(Actor *caster, Actor *victim, Obj *obj);
     // [U6 orig] Ready 0x1E69B (plan 28 24): 0x1B59D(0x18, holder, r) when nuvie readied the object
     void cmd_ready_begin(Obj *src, Actor *holder);
     void cmd_ready_end(Obj *src, bool readied);
