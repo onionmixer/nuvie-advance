@@ -567,6 +567,13 @@ friend class Magic; // FIXME
    else if(u6_cmd_focus2) { if(u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); u6_oob_icon_restore(false); } }
  bool u6_key_cmd = false; // S14a: a command key (A / C / D / G / M / U / T / L / R), not an icon or the mouse
  void u6_prompt_free_cursor(); // §220f/p
+ // [U6 orig] plan 109 §513 PB-4a: Pickpocket's object read 0x17099 (24235.c 59-79) - its result as the original leaves it:
+ // u6_pp_8e = the read returned 0x8E, B6B3 = u6_pick_rec; u6_pp_ok false when a write of B6B3 during the read was not modelled
+ // (nuvie's object then stands); u6_pp_res = a result not yet taken by the script (u6_pickpocket_read)
+ bool u6_pp_8e = false, u6_pp_ok = true, u6_pp_res = false;
+ bool u6_pp_read() const;
+ bool u6_pickpocket_result(bool &is_8e, int &rec);
+ bool u6_pp_key(const SDL_Event *event);
  bool u6_first_prompt(); // §220c: the first-level object prompt of Look, Talk or Drop (0x1421B -> 0x17099)
  bool u6_prompt_key(const SDL_Event *event); // §220c: true if the key was taken
 

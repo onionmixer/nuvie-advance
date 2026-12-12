@@ -7,12 +7,33 @@ if actor == nil then return end
 -- it hangs at the victim's first glyph cell (r2b2/b26 K1)
 if u6_latent_pickpocket then u6_latent_pickpocket(actor) end
 
-print("Which object:")
+print("Which object: ") -- [U6 orig] plan 109 §513 PB-4a: ds:1608 (a trailing space)
 
 local obj = get_obj_from_inventory(actor)
 
+-- [U6 orig] plan 109 §513 PB-4a: 24235.c 59-79 - after the read 0x17099: 0x8E and B6B3 != -1 -> the record's name (0x1D15C), else
+-- [U6 orig] "nothing" (ds:14B6 "%s\n"); then B6B3 alone decides (-1 / an actor < 0x100 / flags & 0x18 == 0 -> "No effect"), the
+-- [U6 orig] record committed whatever ended the read (ESC after the cursor's ESC steals the cell's record: the original's bug chain).
+-- [U6 orig] Without the read's result (no binding, B6B3 not modelled) nuvie's object stands.
+local named = false
+if u6_pickpocket_read then
+	local is_8e, rec, value, held = u6_pickpocket_read()
+	if is_8e ~= nil then
+		named = true
+		if is_8e and rec ~= -1 and value ~= nil then
+			if value.luatype == "actor" then print(Actor.u6_name(value).."\n")
+			elseif u6_obj_name then print(u6_obj_name(value).."\n") else print(value.name.."\n") end
+		else
+			print("nothing\n")
+		end
+		if rec < 0x100 or held ~= true or value == nil then obj = nil else obj = value end
+	end
+end
+if not named then
+	if obj == nil then print("nothing\n") elseif u6_obj_name then print(u6_obj_name(obj).."\n") else print(obj.name.."\n") end
+end
+
 if obj ~= nil then
-	print(obj.name.."\n")
 
 	-- [U6 orig] plan 109 §513 PB-2: 24235.c 81 0x1E8B6(victim, r) before the weight check - a readied amulet of submission refused, a
 	-- readied lit torch burnt out; then nothing else of the spell runs (no text, karma or sound)

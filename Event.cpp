@@ -630,6 +630,7 @@ void Event::get_inventory_obj(Actor *actor, bool getting_target) {
     if (game_type_u6() && view_manager->get_inventory_view()->get_inventory_widget()) {
       view_manager->u6_set_e70d(actor); // [U6 orig] plan 109 §513 2c-1: 0x2438E E70D = the target (PB-3: cleared at the end 0x2455E)
       if(owned) u6_pp_prompt = true;    // (PB-3: the script's end writes 04B3 / 033A - not the prompt's finish)
+      if(owned) { u6_pp_8e = false; u6_pp_ok = true; u6_pp_res = true; } // (PB-4a: the read's result, taken by the script)
       view_manager->get_inventory_view()->get_inventory_widget()->set_container(NULL);
       view_manager->u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x1E2B5 -> 0x1E272 (the cells before 0x1DF45's doll)
       view_manager->u6_status_number(false);
@@ -731,14 +732,21 @@ bool Event::select_obj(Obj *obj, Actor *actor, const MapCoord *use_square) {
   // E70F[cell], 0x1E55E:26-30 E6E4[slot]) its record; a map object (multiuse, a drag) goes through 0x15747's map branch;
   // the owner icon / an actor alone (0x1E4B7:22 E709) its number
   if (game_type_u6()) {
-    if (obj && obj->is_on_map())
+    const bool pp = u6_pp_read();
+    if (pp) u6_pp_8e = true; // [U6 orig] plan 109 §513 PB-4a: a pick ends Pickpocket's read with 0x8E
+    if (obj && obj->is_on_map()) {
       u6_map_pick_rec(obj->x, obj->y, obj->z);
-    else if (obj) {
+      if (pp) u6_pp_ok = false; // (a map object: the mouse - PB-4b)
+    } else if (obj) {
       int r = U6ObjListBridge::get()->active() ? U6ObjListBridge::get()->obj_record(obj) : -1;
       if (r >= 0)
         u6_pick_rec = r;
+      else if (pp)
+        u6_pp_ok = false;
     } else if (actor)
       u6_pick_rec = actor->get_actor_num();
+    else if (pp)
+      u6_pp_ok = false;
   }
   input.type = EVENTINPUT_OBJECT;
   input.obj = obj;
@@ -796,6 +804,10 @@ bool Event::select_actor(Actor *actor) {
   }
   if (game_type_u6())
     u6_pick_rec = actor->get_actor_num(); // [U6 orig] §244: 0x16D3F B6B3 = the roster entry (16399:361)
+  // [U6 orig] plan 109 §513 PB-4a: Pickpocket's read - the owner icon (InventoryView::select_objAtCursor): 0x1595D gives 0 with
+  // 04BE = 1 (1595D.c 17-21), 0x15747 -> 0x1E4B7 B6B3 = E709 (the shown actor), returns 1 -> 0x8E (16399.c 255-264)
+  if (u6_pp_read())
+    u6_pp_8e = true;
 
   input.type = EVENTINPUT_MAPCOORD;
   input.u6_map_pick = false;
@@ -8368,6 +8380,7 @@ void Event::doAction() {
   } else if (mode == CAST_MODE || mode == SPELL_MODE) {
     const auto refused = [&]() -> bool {
       if(game->get_game_type()!=NUVIE_GAME_U6 || !magic->u6_action_refused()) return false;
+      u6_pp_res=false; // (PB-4a: the script does not resume - no read result left for a later one)
       finish_u6_magic_prompt(true);
       endAction(false);return true;
     };
@@ -8382,6 +8395,13 @@ void Event::doAction() {
         input.u6_map_pick = false;
         magic->resume(input.obj);
         magic->u6_select_clear();
+      } else if (u6_pp_read()) {
+        // [U6 orig] plan 109 §513 PB-4a: Pickpocket's read ended by the owner icon (select_actor: 0x8E, B6B3 = E709) or a map
+        // click (the mouse, PB-4b: not modelled - nuvie's nil) - the script resumes once and the prompt ends as an object pick's
+        if (!u6_pp_8e) u6_pp_ok = false;
+        magic->resume();
+        if(refused()) return;
+        finish_u6_magic_prompt(false);
       } else {
         magic->resume();
         if(refused()) return;
@@ -8626,7 +8646,7 @@ void Event::cancelAction() {
       }
     }
     if(game->get_game_type()==NUVIE_GAME_U6 && magic->u6_action_refused())
-    { finish_u6_magic_prompt(true);endAction(false);return; }
+    { u6_pp_res=false;finish_u6_magic_prompt(true);endAction(false);return; } // (PB-4a: no read result left behind)
   } else if (mode == USE_MODE) {
     if (usecode->is_script_running()) {
       usecode->get_running_script()->resume_with_nil();
@@ -9229,6 +9249,13 @@ bool Event::u6_empty_inventory_pick() {
     u6_drop_target(NULL);
     return true;
   }
+  if (u6_pp_read()) { // [U6 orig] plan 109 §513 PB-4a: Pickpocket's read - 1E4B7.c 24-31 / 0x1E55E: B6B3 -1, return 1 -> 0x8E
+    u6_set_pick(0, -1);
+    u6_pick_rec = -1;
+    u6_pp_8e = true;
+    cancelAction(); // (the script resumes with nil: "nothing" then "No effect" - 24235.c 59-79)
+    return true;
+  }
   if (u6_use_target_prompt()) { // [U6 orig] §220p: B6B3 -1 - key "nothing" (0x32477), potion "nothing", orb "Failed"
     u6_set_pick(0, -1);
     u6_pick_rec = -1; // [U6 orig] §248: the empty cell's B6B3 -1 (0x1E4B7:27-28 / 0x1E55E:33-34)
@@ -9258,6 +9285,20 @@ bool Event::u6_empty_inventory_pick() {
 /* [U6 orig] plan 109i-42 §220c: the first-level object prompt of Look, Talk and Drop (0x1421B: 04BE = 1, 0x17099; a
  * result other than 0x8E prints "what?\n", 0x142BB). Get / Move / Use start a direction prompt in nuvie (is_ranged_select
  * false) - not here (recorded). */
+bool Event::u6_pp_read() const {
+  return game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style() && u6_pp_prompt && u6_pp_res
+         && magic && magic->is_waiting_for_inventory_obj();
+}
+
+/* [U6 orig] plan 109 §513 PB-4a: the script takes the read's result once (24235.c 59-79): false when there is none or B6B3 was
+ * not modelled */
+bool Event::u6_pickpocket_result(bool &is_8e, int &rec) {
+  const bool had = u6_pp_res && u6_pp_ok;
+  u6_pp_res = false;
+  is_8e = u6_pp_8e; rec = u6_pick_rec;
+  return had && game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style();
+}
+
 bool Event::u6_first_prompt() {
   if (game->get_game_type() != NUVIE_GAME_U6 || game->is_new_style() || mode != INPUT_MODE || input.get_text
       || callback_target != NULL || (magic && magic->is_waiting_for_inventory_obj()) || u6_magic_prompt)
@@ -9486,6 +9527,8 @@ bool Event::u6_mdir_inv_key(SDL_Keysym key) {
 }
 
 bool Event::u6_prompt_key(const SDL_Event *event) {
+  if (event->type == SDL_KEYDOWN && u6_pp_read() && !(event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
+    return u6_pp_key(event);
   if (event->type != SDL_KEYDOWN || !(u6_first_prompt() || u6_use_target_prompt() || u6_move_latched_target())) // §220p: Use's second reads too
     return false;
   if (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
@@ -9531,6 +9574,48 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
     return true;
   }
   cancelAction(); // the command's "what?\n" (§220p: the helper's own cancel: "nothing" / "nothing" / "Failed")
+  return true;
+}
+
+/* [U6 orig] plan 109 §513 PB-4a: Pickpocket's object read (0x243A9: 0492 = 2, the inventory cursor; 0x17099 with 04BE = 1).
+ * The cursor shown: ESC / space -> 16399.c 377-379: 0x16125(0) (0x15747 at the cell: B6B3 = its record or -1), 0492 = 0, the read goes
+ * on; no cursor: TAB -> 16399.c 89-93 (04C0 0x92: 0492 = 2, the cursor again), ESC / space -> returned (not 0x8E: "nothing", then
+ * 24235.c 64-79 test B6B3 as committed - a record under the cursor is stolen, the original's bug chain). Other keys without
+ * the cursor end the read with B6B3 not modelled (PB-4b: '*' / the panel keys, letters, the directions); with the cursor
+ * they keep nuvie's handling (InventoryView: directions, Enter) */
+bool Event::u6_pp_key(const SDL_Event *event) {
+  ActionKeyType kt = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
+  const bool esc = kt == CANCEL_ACTION_KEY || event->key.keysym.sym == SDLK_ESCAPE || event->key.keysym.sym == SDLK_SPACE; // (0x1B / 0x20: 16399.c 239)
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (!u6_prompt_no_cursor) {
+    if (!esc || !iv || !iv->get_show_cursor())
+      return false;
+    int r, x, y;
+    if (u6_panel_cursor_values(r, x, y))
+      u6_panel_cursor_commit(r, x, y);
+    else
+      u6_pp_ok = false; // (the cell's record unknown to the model)
+    u6_oob_icon_restore();
+    iv->set_show_cursor(false);
+    map_window->set_show_cursor(false);
+    if (gui->get_focused_widget() == iv)
+      iv->release_focus();
+    input.select_from_inventory = false;
+    u6_prompt_no_cursor = true;
+    return true;
+  }
+  if (kt == TOGGLE_CURSOR_KEY && iv && view_manager->get_current_view() == iv) {
+    u6_prompt_no_cursor = false;
+    iv->set_show_cursor(true);
+    iv->grab_focus();
+    input.select_from_inventory = true;
+    u6_magic_focus_token = gui->input_focus_generation(); // (the prompt's finish releases the re-grabbed focus)
+    return true;
+  }
+  u6_prompt_no_cursor = false;
+  if (!esc)
+    u6_pp_ok = false;
+  cancelAction(); // the script resumes with nil
   return true;
 }
 

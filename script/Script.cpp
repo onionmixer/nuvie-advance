@@ -511,6 +511,7 @@ static int nscript_u6_look_count(lua_State *L);
 static int nscript_u6_pickpocket_take(lua_State *L);
 static int nscript_u6_pickpocket_guard(lua_State *L);
 static int nscript_u6_pickpocket_end(lua_State *L);
+static int nscript_u6_pickpocket_read(lua_State *L);
 static int nscript_u6_look_weight(lua_State *L);
 static int nscript_u6_obj_name(lua_State *L);
 
@@ -1526,6 +1527,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_pickpocket_take");
    lua_pushcfunction(L, nscript_u6_pickpocket_guard);
    lua_setglobal(L, "u6_pickpocket_guard");
+   lua_pushcfunction(L, nscript_u6_pickpocket_read);
+   lua_setglobal(L, "u6_pickpocket_read");
+
    lua_pushcfunction(L, nscript_u6_pickpocket_end);
    lua_setglobal(L, "u6_pickpocket_end");
 
@@ -8148,6 +8152,32 @@ static int nscript_u6_pickpocket_end(lua_State *L)
 {
 	Game::get_game()->get_view_manager()->u6_pickpocket_end(luaL_checkinteger(L, 1) != 0);
 	return 0;
+}
+
+/* [U6 orig] plan 109 §513 PB-4a: u6_pickpocket_read() -> 8e, B6B3, its record (Actor < 0x100 / Obj / nil), held - Pickpocket's object
+ * read as 24235.c 59-79 leave it (Event::u6_pickpocket_result, taken once); held = the record's flags & 0x18 != 0 (24235.c 64-79,
+ * the model's word - a parked map record F4a-1c stays 0). nil when there is no result or B6B3 was not modelled (the script keeps nuvie's object) */
+static int nscript_u6_pickpocket_read(lua_State *L)
+{
+	bool is_8e = false;
+	int rec = -1;
+	if(!Game::get_game()->get_event()->u6_pickpocket_result(is_8e, rec) || rec > 0xFFFF)
+		return 0;
+	lua_pushboolean(L, is_8e);
+	lua_pushinteger(L, rec);
+	bool held = false;
+	if(rec < 0)
+		lua_pushnil(L);
+	else if(rec < 0x100) {
+		if(!nscript_new_actor_var(L, (uint16)rec)) lua_pushnil(L);
+	} else {
+		U6ObjListBridge *b = U6ObjListBridge::get();
+		Obj *o = b->active() ? b->record_obj(rec) : NULL;
+		if(o) { nscript_obj_new(L, o); held = (b->model().flags[rec] & 0x18) != 0; }
+		else { lua_settop(L, 0); return 0; } // (a record the model holds no object for: not modelled)
+	}
+	lua_pushboolean(L, held);
+	return 4;
 }
 
 static int nscript_u6_pickpocket_guard(lua_State *L)
