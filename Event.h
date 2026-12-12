@@ -213,6 +213,7 @@ friend class Magic; // FIXME
  unsigned long long u6_magic_prompt, u6_magic_focus_token, u6_magic_view_version;
  unsigned long long u6_magic_content_version;
  unsigned u6_magic_prompt_generation;
+ bool u6_pp_prompt; // plan 109 §513 PB-3: the open U6 inventory prompt is Pickpocket's (its script does 0x24235's end)
  InventoryView *u6_magic_prompt_view;
  void remember_u6_magic_prompt();
  bool is_u6_magic_input() const;

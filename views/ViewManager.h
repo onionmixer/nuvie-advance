@@ -266,6 +266,7 @@ class ViewManager
  bool u6_ptext_diverting() const { return game_type == NUVIE_GAME_U6 && u6_window == 0xB6BE; } // the cursor, the text, the flush - the panel's own cells kept out
  void u6_ptext_draw();        // the cells drawn over the inventory panel (after its own paint)
  void u6_talk_inventory(Actor *npc, int arg); // plan 109 §513 2c-2: the talk opcode 0xBE (0x20834-0x20886)
+ void u6_pickpocket_end(bool zero_guard); // plan 109 §513 PB-3: Pickpocket's end 0x2454D-0x24563 (E70D / E70B; 04B3 / 07CE / 033A)
  void u6_draw_1e2b5(int slot = -1); // plan 109 §513 2b-4b / 2c-2: 0x1E2B5 at once (Resurrect / Enchant: 2C54; talk 0xBE: a slot)
  // [U6 orig] plan 109 §513 2c-1: ds:E70D - an actor outside the party whose inventory 0x1E2B5 shows instead of the member
  // (Pickpocket's 0x2438E; cleared only by 0x2F969's end 0x2FC94 / the talk opcode 0x2083B)

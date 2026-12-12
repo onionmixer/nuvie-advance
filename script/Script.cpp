@@ -510,6 +510,7 @@ static int nscript_u6_text_number(lua_State *L);
 static int nscript_u6_look_count(lua_State *L);
 static int nscript_u6_pickpocket_take(lua_State *L);
 static int nscript_u6_pickpocket_guard(lua_State *L);
+static int nscript_u6_pickpocket_end(lua_State *L);
 static int nscript_u6_look_weight(lua_State *L);
 static int nscript_u6_obj_name(lua_State *L);
 
@@ -1525,6 +1526,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_pickpocket_take");
    lua_pushcfunction(L, nscript_u6_pickpocket_guard);
    lua_setglobal(L, "u6_pickpocket_guard");
+   lua_pushcfunction(L, nscript_u6_pickpocket_end);
+   lua_setglobal(L, "u6_pickpocket_end");
 
    lua_pushcfunction(L, nscript_u6_look_weight);
    lua_setglobal(L, "u6_look_weight");
@@ -5571,6 +5574,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         Actor *ac=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); if(!ac) return 0;
         g->get_event()->get_inventory_obj(ac, false);
         lua_pushinteger(L,(int)g->get_view_manager()->get_inventory_view()->get_inventory_widget()->get_actor()->get_actor_num()); return 1; }
+    else if(!strcmp(op,"inv-row-set")) { g->get_view_manager()->get_inventory_view()->get_inventory_widget()->u6_set_row((uint16)luaL_checkinteger(L,2)); return 0; } // plan 109 §513 PB-3 (test only): ds:07CE's row, nothing drawn
     else if(!strcmp(op,"inv-actor")) { Actor *a=g->get_view_manager()->get_inventory_view()->get_inventory_widget()->get_actor(); lua_pushinteger(L,a ? (int)a->get_actor_num() : -1); return 1; } // plan 109 §513 2c-1 (test only, read-only)
     else if(!strcmp(op,"portrait")) { Actor *a=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); if(a) g->get_view_manager()->set_portrait_mode(a,a->get_name()); return 0; } // plan 109 §513 2c-1 (test only): the Look / talk portrait
     else if(!strcmp(op,"talk-inventory")) { // plan 109 §513 2c-2 (test only): the talk opcode 0xBE's handler for NPC n with the argument
@@ -8138,6 +8142,14 @@ static int nscript_u6_selftest_press_dir(lua_State *L)
  * it, 0x865 "\n" + 2D32:01F3 "A torch burned out.\n", 2. On non-zero 24235 skips the weight check, the flight, the take, 0x1E272, the text
  * and the karma (and 04B3 / 07CE / 033A). u6_pickpocket_guard(caster, victim, obj) -> 0, 1, 2, or 3 for a named stop before any change
  * (nuvie's readied state differs from the record's, or a lit torch holding objects: 0x1AC65 would spill them). */
+/* [U6 orig] plan 109 §513 PB-3: u6_pickpocket_end(k) - 0x24235's end after the target: k 1 = the zero guard (04B3 = 2C54, 07CE = 0,
+ * 033A++), k 0 = the guard / the cancel; E70D = E70B = 0 on both (ViewManager::u6_pickpocket_end) */
+static int nscript_u6_pickpocket_end(lua_State *L)
+{
+	Game::get_game()->get_view_manager()->u6_pickpocket_end(luaL_checkinteger(L, 1) != 0);
+	return 0;
+}
+
 static int nscript_u6_pickpocket_guard(lua_State *L)
 {
 	Game *game = Game::get_game();

@@ -104,7 +104,7 @@ Event::Event(Configuration *cfg) {
   view_manager = NULL;
   usecode = NULL;
   magic = NULL;
-  u6_magic_prompt=0;u6_magic_focus_token=0;u6_magic_view_version=0;
+  u6_magic_prompt=0;u6_magic_focus_token=0;u6_magic_view_version=0;u6_pp_prompt=false;
   u6_magic_content_version=0;
   u6_magic_prompt_generation=0;u6_magic_prompt_view=NULL;
   drop_obj = NULL;
@@ -628,7 +628,8 @@ void Event::get_inventory_obj(Actor *actor, bool getting_target) {
     // [U6 orig] plan 109 §513 2b-4b: Pickpocket 0x24358-0x24392 - E70D = the target, 0x1E2B5: its first page and list, the
     // doll drawn whole (the cursor trace gone), the status number
     if (game_type_u6() && view_manager->get_inventory_view()->get_inventory_widget()) {
-      view_manager->u6_set_e70d(actor); // [U6 orig] plan 109 §513 2c-1: 0x2438E E70D = the target (kept after the theft)
+      view_manager->u6_set_e70d(actor); // [U6 orig] plan 109 §513 2c-1: 0x2438E E70D = the target (PB-3: cleared at the end 0x2455E)
+      if(owned) u6_pp_prompt = true;    // (PB-3: the script's end writes 04B3 / 033A - not the prompt's finish)
       view_manager->get_inventory_view()->get_inventory_widget()->set_container(NULL);
       view_manager->u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x1E2B5 -> 0x1E272 (the cells before 0x1DF45's doll)
       view_manager->u6_status_number(false);
@@ -661,6 +662,7 @@ void Event::finish_u6_magic_prompt(bool close)
 {
   if(!u6_magic_prompt) return;
   unsigned long long owner=u6_magic_prompt;u6_magic_prompt=0; // consume once, including nested cleanup
+  const bool pp=u6_pp_prompt;u6_pp_prompt=false;
   view_manager->finish_u6_prompt_views(owner,close);
   InventoryView *view=u6_magic_prompt_view;u6_magic_prompt_view=NULL;
   if(game->is_new_style() || !view || view!=view_manager->get_inventory_view()) return;
@@ -672,11 +674,14 @@ void Event::finish_u6_magic_prompt(bool close)
      && view->u6_actor_version()==u6_magic_content_version
      && U6ObjListBridge::get()->generation()==u6_magic_prompt_generation)
   {
-    Party *party=game->get_party();int leader=party->get_leader();
-    if(leader>=0 && leader<party->get_party_size() && party->get_actor(leader)) view->set_party_member(leader);
-    // [U6 orig] plan 109 §513 2c-1: Pickpocket's end 0x2454D-0x2455A - 04B3 = 2C54, 07CE = 0, 033A++: the next 0x13A67's
-    // 0x1E2B5 shows E70D's actor again
-    if(game_type_u6()) view_manager->u6_set_033a();
+    // [U6 orig] plan 109 §513 PB-3: Pickpocket's end (04B3 = 2C54 / 033A on the zero guard only, E70D = 0 always) is its
+    // script's (ViewManager::u6_pickpocket_end) - the cancel's finish runs before the script resumes with nil
+    if(!(pp && game_type_u6()))
+      {
+       Party *party=game->get_party();int leader=party->get_leader();
+       if(leader>=0 && leader<party->get_party_size() && party->get_actor(leader)) view->set_party_member(leader);
+       if(game_type_u6()) view_manager->u6_set_033a();
+      }
   }
 }
 

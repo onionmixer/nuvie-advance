@@ -1624,8 +1624,8 @@ void ViewManager::u6_show_1e2b5_root()
    return;
  u6_window = 0xB6D0; // [U6 orig] plan 109 §513 C3-1b: 0x1E2B5 0x1E44A
  if(game_type == NUVIE_GAME_U6 && u6_oob >= 0 && !Game::get_game()->is_new_style() && party && inventory_view->get_inventory_widget()
-    && !inventory_view->is_picking_pocket() && !inventory_view->selftest_locked() && !Game::get_game()->get_event()->using_control_cheat())
-   {
+    && !(inventory_view->is_picking_pocket() && u6_e70d != 0) && !inventory_view->selftest_locked() && !Game::get_game()->get_event()->using_control_cheat())
+   { // (plan 109 §513 PB-3: a pickpocket display left after the end - E70D 0 - is redrawn as 04B3's like any)
     // [U6 orig] plan 109 §513 W6-1b-2b-1: 0x1E2B5 with 04B3 = N past the roster (1E2B5.c 16-53): E70D 0 -> the name at
     // ds:3236 + 0xE N and E709 = ds:3533 + N, else E709 = E70D; then the byte ds:E6F9 + N = 0; then 0x1E272(E709) (the root
     // after that write) and 0x1D40C (the combat line of ds:3533 + N, read again)
@@ -1716,7 +1716,8 @@ void ViewManager::u6_show_1e2b5_root()
  Actor *e = u6_e70d_actor();
  if(e)
    inventory_view->u6_show_e70d(e);
- else if(inventory_view->u6_e70d_shown())
+ else if(inventory_view->u6_e70d_shown()
+         || (game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style() && inventory_view->is_picking_pocket())) // (plan 109 §513 PB-3: Pickpocket's display left after its end - E70D 0 here)
    { U6OobCarry carry(this); inventory_view->set_party_member(inventory_view->get_party_member_num()); } // (plan 109 §513 W6-1b-2b-1: a copy of 04B3 - the out-of-roster word kept)
  else if(game_type == NUVIE_GAME_U6 && party && inventory_view->get_inventory_widget() && !inventory_view->is_picking_pocket()
          && !inventory_view->selftest_locked() && inventory_view->u6_showing_member()
@@ -1737,6 +1738,7 @@ void ViewManager::u6_talk_inventory(Actor *npc, int arg)
  if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style())
    return;
  u6_e70d = 0;
+ u6_e70b = 0; // [U6 orig] plan 109 §513 PB-3: 0x20841 E70B = 0 too (the two-hand flag / Look read it)
  int slot = -1;
  if(arg == 1)
    slot = Game::get_game()->get_player()->u6_selected_slot();   // 04B3 = 2C54
@@ -1759,6 +1761,41 @@ void ViewManager::u6_talk_inventory(Actor *npc, int arg)
     { U6OobCarry carry(this); keep->set_party_member(inventory_view->get_party_member_num()); } // (04B3: the slot, or kept for E70D; W6-1b-2b-1 carry)
     keep->u6_set_solo_clamp_off(false);
     u6_set_logical(keep);
+   }
+}
+
+/* [U6 orig] plan 109 §513 PB-3: Pickpocket's end (capstone 0x2454D-0x24568). Every exit after the target (the cancel, a bad record,
+ * the 0x1E8B6 guard, the zero guard) clears the low bytes of E70D and E70B (0x2455E / 0x24563) - nothing keeps the victim after
+ * the spell (2c-1's "kept" rested on a byte scan that missed C6 06). The zero guard only (the take and "Can't carry!"):
+ * 04B3 = 2C54, 07CE = 0, 033A++ (0x2454D-0x2455A) - set on 04C0's (the logical) view so set_current_view carries it; the
+ * next 0x1E2B5 (Cast's end 0x259E6) draws it. Otherwise 04B3 is kept and the pickpocket display left until that refresh
+ * (u6_show_1e2b5_root turns it into the member) */
+void ViewManager::u6_pickpocket_end(bool zero_guard)
+{
+ if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style() || !inventory_view)
+   return;
+ u6_e70d = 0; // (cleared first: nuvie draws the member at once, the original at 0x13A67 after these stores)
+ u6_e70b = 0;
+ if(zero_guard)
+   {
+    const sint8 slot = Game::get_game()->get_player()->u6_selected_slot();
+    View *lv = u6_logical_view();
+    if(slot < 0 || lv == NULL)
+      {
+       if(getenv("U6_SCROLL_TRACE"))
+         fprintf(stderr, "U6OOB pickpocket end: 2C54 past the roster (aboard) - 04B3 kept, not modelled\n"); // (test only)
+      }
+    else
+      {
+       if(inventory_view->get_inventory_widget())
+         inventory_view->get_inventory_widget()->u6_set_row(0); // 07CE = 0 (before the member's grid capture)
+       lv->set_party_member((uint8)slot);
+       if(lv != (View *)inventory_view && Game::get_game()->get_party()->get_actor((uint8)slot))
+         inventory_view->set_party_member((uint8)slot); // (the hidden inventory: the same word)
+      }
+    if(slot < 0 && inventory_view->get_inventory_widget())
+      inventory_view->get_inventory_widget()->u6_set_row(0); // 07CE = 0
+    u6_set_033a();
    }
 }
 
