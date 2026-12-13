@@ -574,6 +574,8 @@ friend class Magic; // FIXME
  bool u6_pp_read() const;
  bool u6_pickpocket_result(bool &is_8e, int &rec);
  bool u6_pp_key(const SDL_Event *event);
+ static bool u6_modifier_only(SDL_Keycode sym);
+ void u6_pp_unknown();
  bool u6_first_prompt(); // §220c: the first-level object prompt of Look, Talk or Drop (0x1421B -> 0x17099)
  bool u6_prompt_key(const SDL_Event *event); // §220c: true if the key was taken
 

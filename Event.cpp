@@ -9527,8 +9527,14 @@ bool Event::u6_mdir_inv_key(SDL_Keysym key) {
 }
 
 bool Event::u6_prompt_key(const SDL_Event *event) {
-  if (event->type == SDL_KEYDOWN && u6_pp_read() && !(event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
-    return u6_pp_key(event);
+  if (event->type == SDL_KEYDOWN && u6_pp_read()) {
+    // [U6 orig] plan 109 §513 PB-4b-1: a modifier / lock key alone gives no BIOS key - the read goes on (consumed: the
+    // keybinder would cancel an unbound key, Keys.cpp handle_wrong_key_pressed)
+    if (u6_modifier_only(event->key.keysym.sym))
+      return true;
+    if (!(event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
+      return u6_pp_key(event);
+  }
   if (event->type != SDL_KEYDOWN || !(u6_first_prompt() || u6_use_target_prompt() || u6_move_latched_target())) // §220p: Use's second reads too
     return false;
   if (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
@@ -9580,14 +9586,31 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
 /* [U6 orig] plan 109 §513 PB-4a: Pickpocket's object read (0x243A9: 0492 = 2, the inventory cursor; 0x17099 with 04BE = 1).
  * The cursor shown: ESC / space -> 16399.c 377-379: 0x16125(0) (0x15747 at the cell: B6B3 = its record or -1), 0492 = 0, the read goes
  * on; no cursor: TAB -> 16399.c 89-93 (04C0 0x92: 0492 = 2, the cursor again), ESC / space -> returned (not 0x8E: "nothing", then
- * 24235.c 64-79 test B6B3 as committed - a record under the cursor is stolen, the original's bug chain). Other keys without
- * the cursor end the read with B6B3 not modelled (PB-4b: '*' / the panel keys, letters, the directions); with the cursor
- * they keep nuvie's handling (InventoryView: directions, Enter) */
+ * 24235.c 64-79 test B6B3 as committed - a record under the cursor is stolen, the original's bug chain).
+ * PB-4b-1: every other key the read returns (16399.c 239-375 -> 27A9, no panel key -> 0x17099: a code outside 0x90..0xA9) - with
+ * the cursor (InventoryView passed it: not a direction / Enter / TAB) letters, digits, Backspace ...; without it Enter and
+ * the directions too - ends the read the same way, no erase (B6B3 = the last commit: a direction's departed cell, ESC's, or
+ * the victim). The panel's own keys (16399.c 384-436: '*', '/', F10, '+', '-', '`', '~', F1.. under 8E50) are PB-4b-2:
+ * with the cursor nuvie's handling, without it the read ends with B6B3 not modelled; TAB with the cursor is PB-4b-3 */
 bool Event::u6_pp_key(const SDL_Event *event) {
   ActionKeyType kt = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
-  const bool esc = kt == CANCEL_ACTION_KEY || event->key.keysym.sym == SDLK_ESCAPE || event->key.keysym.sym == SDLK_SPACE; // (0x1B / 0x20: 16399.c 239)
+  const SDL_Keycode sym = event->key.keysym.sym;
+  const bool esc = kt == CANCEL_ACTION_KEY || sym == SDLK_ESCAPE || sym == SDLK_SPACE; // (0x1B / 0x20: 16399.c 239)
   InventoryView *iv = view_manager->get_inventory_view();
+  // (the panel keys as u6_cast_list's: F1.. unmodified only, 0x13B + n; the characters by u6_key_ascii)
+  const int fkey = (sym >= SDLK_F1 && sym <= SDLK_F10 && !(event->key.keysym.mod & (KMOD_SHIFT | KMOD_CTRL))) ? (int) (sym - SDLK_F1) : -1;
+  const int ch = (sym >= SDLK_F1 && sym <= SDLK_F10) ? -1 : u6_key_ascii(event);
+  // (a shifted printable non-letter key without its text - maybe '*' / '+' / '~' - counts as one: not modelled; a shifted
+  // letter is a capital, returned; space / ESC stay 16399.c 239's)
+  const bool panel = ch == '*' || ch == '/' || ch == '+' || ch == '-' || ch == '`' || ch == '~' || fkey == 9
+                     || (fkey >= 0 && fkey < game->get_party()->get_party_size())
+                     || (!esc && ch < 0 && (event->key.keysym.mod & KMOD_SHIFT) && sym > 0x20 && sym <= 0x7E
+                         && !(sym >= SDLK_a && sym <= SDLK_z));
   if (!u6_prompt_no_cursor) {
+    if (!esc && !panel && kt != TOGGLE_CURSOR_KEY && iv && iv->get_show_cursor()) {
+      cancelAction(); // returned with the cursor drawn (PB-4b-1): the script resumes with nil, B6B3 as committed
+      return true;
+    }
     if (!esc || !iv || !iv->get_show_cursor())
       return false;
     int r, x, y;
@@ -9613,10 +9636,24 @@ bool Event::u6_pp_key(const SDL_Event *event) {
     return true;
   }
   u6_prompt_no_cursor = false;
-  if (!esc)
-    u6_pp_ok = false;
-  cancelAction(); // the script resumes with nil
+  if (panel || kt == TOGGLE_CURSOR_KEY)
+    u6_pp_ok = false; // (PB-4b-2; TAB outside the inventory view: not modelled)
+  cancelAction(); // returned: the script resumes with nil
   return true;
+}
+
+/* plan 109 §513 PB-4b-1: a cursor move / TAB that could not commit its cell (0x16125(0) unknown to the model) leaves B6B3 stale:
+ * Pickpocket's read result is not used then (the old path) */
+void Event::u6_pp_unknown() {
+  if (u6_pp_read())
+    u6_pp_ok = false;
+}
+
+/* plan 109 §513 PB-4b-1: a modifier / lock key alone (no BIOS key; the list of u6_mdir_inv_key) */
+bool Event::u6_modifier_only(SDL_Keycode sym) {
+  return sym == SDLK_LSHIFT || sym == SDLK_RSHIFT || sym == SDLK_LCTRL || sym == SDLK_RCTRL || sym == SDLK_LALT || sym == SDLK_RALT
+         || sym == SDLK_LGUI || sym == SDLK_RGUI || sym == SDLK_CAPSLOCK || sym == SDLK_NUMLOCKCLEAR || sym == SDLK_SCROLLLOCK
+         || sym == SDLK_MODE;
 }
 
 void Event::u6_drop_location_raw() {

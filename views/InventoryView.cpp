@@ -711,6 +711,7 @@ GUI_status InventoryView::KeyDown(SDL_Keysym key)
         	if (is_party_member || u6_e70d_view || u6_oob_view) // when in pickpocket mode we don't want to allow tabing to map window.
         	{
         		if(u6_have) u6ev->u6_panel_cursor_commit(u6_rec, u6_px, u6_py); // [U6 orig] S14a: 16399:232 TAB (0492 2 -> 1)
+        		else u6ev->u6_pp_unknown(); // (PB-4b-1)
         		u6_oob_restore_icon(); // (W6-1b-2b-1: 0x16125(0)'s command icon)
         		set_show_cursor(false);
         		return GUI_PASS;
@@ -828,6 +829,7 @@ void InventoryView::u6_cursor_move(sint8 dx, sint8 dy)
     } else
         return; // ignored
     if(have) ev->u6_panel_cursor_commit(rec, px, py); // 0x16125(0)
+    else ev->u6_pp_unknown(); // (plan 109 §513 PB-4b-1: B6B3 not modelled - Pickpocket's read result not used)
     u6_oob_restore_icon();
     if(nr == -1) { cursor_pos.area = INVAREA_TOP; u6_top_col = c; if(c >= 3) cursor_pos.x = c - 3; }
     else if(nr == 3) { cursor_pos.area = INVAREA_COMMAND; cursor_pos.x = nc; }
