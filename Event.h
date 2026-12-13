@@ -580,6 +580,7 @@ friend class Magic; // FIXME
  void u6_pp_star();
  void u6_pp_stats_enter();
  void u6_pp_row_enter(int x); // plan 109 §513 PB-4b-2b-2
+ void u6_pp_party(); // plan 109 §513 PB-4b-2c
  bool u6_first_prompt(); // §220c: the first-level object prompt of Look, Talk or Drop (0x1421B -> 0x17099)
  bool u6_prompt_key(const SDL_Event *event); // §220c: true if the key was taken
 

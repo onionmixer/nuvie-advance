@@ -9597,8 +9597,8 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
  * the cursor (InventoryView passed it: not a direction / Enter / TAB) letters, digits, Backspace ...; without it Enter and
  * the directions too - ends the read the same way, no erase (B6B3 = the last commit: a direction's departed cell, ESC's, or
  * the victim). The panel's own keys (16399.c 384-436): '+', '-', '`', '~', F1.. under 8E50 - PB-4b-2a, u6_pp_panel_key; '*'
- * and the stats panel's keys - PB-4b-2b-1, u6_pp_star / u6_pp_stats_enter; '/', F10 (PB-4b-2c) with the inventory cursor
- * nuvie's handling, else not modelled; TAB with the cursor is PB-4b-3 */
+ * and the stats panel's keys - PB-4b-2b-1, u6_pp_star / u6_pp_stats_enter; '/', F10 (0x91) and the party list's keys -
+ * PB-4b-2c, u6_pp_party; TAB with the cursor is PB-4b-3 */
 bool Event::u6_pp_key(const SDL_Event *event) {
   ActionKeyType kt = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
   const SDL_Keycode sym = event->key.keysym.sym;
@@ -9614,21 +9614,46 @@ bool Event::u6_pp_key(const SDL_Event *event) {
                      || (!esc && ch < 0 && (event->key.keysym.mod & KMOD_SHIFT) && sym > 0x20 && sym <= 0x7E
                          && !(sym >= SDLK_a && sym <= SDLK_z));
   // [U6 orig] PB-4b-2b-1: '*' switches the victim's inventory and 04B3's stats (u6_pp_star); on the stats panel (04C0 0x90,
-  // 16399.c 397-417) '`' / '~' are no panel keys - returned; '/' / F10 (PB-4b-2c) and TAB (PB-4b-3) not modelled; with its
+  // 16399.c 397-417) '`' / '~' are no panel keys - returned; '/' / F10 -> 0x91 (u6_pp_party); TAB (PB-4b-3) not modelled; with its
   // cursor ESC / space erase it (0x16125(0): -1), 0492 = 0, the read goes on; any other key returned
   ActorView *av = view_manager->get_actor_view();
   const bool stats = av && view_manager->u6_logical_view() == (View *) av;
+  // [U6 orig] PB-4b-2c: the party list (04C0 0x91, 0492 0 - u6_pp_party), 16399.c 420-434: '+' with 07CC < 8E50 - 5 -> 0x94,
+  // '-' with 07CC != 0 -> 0x93 (the list scrolled, the read goes on); F1.. (n < 8E50) -> B6B3 = n, 0x92 (0x17154: the victim's
+  // inventory again through E70D, no cursor); TAB -> 0492 = 1, the map cursor (16399.c 89-104: PB-4b-3, not modelled); any
+  // other key - '/', F10, '*', '`', '~', ESC, Enter, the directions, '+' / '-' out of range - returned (B6B3 as it stands)
+  PartyView *pv = view_manager->get_party_view();
+  if (pv && view_manager->u6_logical_view() == (View *) pv) {
+    const int size = game->get_party()->get_party_size(), top = (int) pv->u6_row_offset();
+    if ((ch == '+' && top < size - 5) || (ch == '-' && top != 0)) {
+      pv->u6_raw_scroll(ch == '+' ? 1 : -1); // (0x17193 / 0x1718D: 07CC +- 1, 033A)
+      view_manager->u6_set_033a();
+      view_manager->u6_panel_refresh();
+    } else if (fkey >= 0 && fkey < size)
+      u6_pp_panel_key(-1, fkey);
+    else {
+      if (kt == TOGGLE_CURSOR_KEY)
+        u6_pp_ok = false; // (PB-4b-3: not modelled)
+      u6_prompt_no_cursor = false;
+      cancelAction(); // returned
+    }
+    return true;
+  }
   if (ch == '*') {
     u6_pp_star();
+    return true;
+  }
+  if (ch == '/' || fkey == 9) { // [U6 orig] PB-4b-2c: 16399.c 389 / 404 - 0x91 from the inventory or the stats panel, either focus
+    u6_pp_party();
     return true;
   }
   if (stats && (ch == '`' || ch == '~')) {
     cancelAction(); // (returned: B6B3 as it stands)
     return true;
   }
-  if (stats && (ch == '/' || fkey == 9 || (kt == TOGGLE_CURSOR_KEY && av->get_show_cursor()))) {
+  if (stats && kt == TOGGLE_CURSOR_KEY && av->get_show_cursor()) {
     u6_prompt_no_cursor = false;
-    u6_pp_ok = false; // (PB-4b-2c / PB-4b-3: not modelled)
+    u6_pp_ok = false; // (PB-4b-3: not modelled)
     cancelAction();
     return true;
   }
@@ -9755,7 +9780,7 @@ void Event::u6_pp_star() {
 }
 
 /* [U6 orig] plan 109 §513 PB-4b-2b-1: the stats cursor's Enter in Pickpocket's read - 0x16125(2), then 0x158F7 by button:
- * 0 0x9A, 1 0x91 (PB-4b-2c: not modelled), 2 0x92 with B6B3 = FFFF ('*'), 3 0x99 - never 0, so no 0x8E (16399.c 255-262) */
+ * 0 0x9A, 1 0x91 (the party list: u6_pp_party), 2 0x92 with B6B3 = FFFF ('*'), 3 0x99 - never 0, so no 0x8E (16399.c 255-262) */
 void Event::u6_pp_stats_enter() {
   ActorView *av = view_manager->get_actor_view();
   if (!av)
@@ -9765,10 +9790,8 @@ void Event::u6_pp_stats_enter() {
     u6_pp_star();
   else if (b == 0 || b == 3)
     u6_pp_panel_key(b == 3 ? '+' : '-', -1);
-  else {
-    u6_pp_ok = false; // (0x91: the party list - PB-4b-2c)
-    cancelAction();
-  }
+  else
+    u6_pp_party(); // (0x91: the party list - PB-4b-2c)
 }
 
 /* [U6 orig] plan 109 §513 PB-4b-2b-2: Enter on the victim's command row in Pickpocket's read (0492 2, 04C0 0x92, 049A 3: first
@@ -9788,10 +9811,25 @@ void Event::u6_pp_row_enter(int x) {
   else if (x == 4) {
     iv->simulate_CB_callback(); // (cur_party_member = 04B3; 0: nothing)
     u6_pick_rec = -1; u6_pick_x = -1; u6_pick_y = -1; u6_pick_dark = 0; // (0x15747 at 0xF0, 0x58)
-  } else {
-    u6_pp_ok = false; // (0x91: the party list - PB-4b-2c)
-    cancelAction();
-  }
+  } else
+    u6_pp_party(); // (0x91: the party list - PB-4b-2c)
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-2c: 0x91 in Pickpocket's read ('/' / F10 on the inventory or the stats panel, the stats button 1,
+ * the victim's row icon 1): 0x17134 0492 = 0, 0x171B7 04C0 = 0x91, 04B3 = 0, 033A -> 0x13A67 the party list (07CC kept); no
+ * 0x16125(0) - B6B3 / B6AF / B6B1 stay, the shared 0499 / 049A stay (a drawn stats cursor wrote (button, 3): 16125.c 27-32);
+ * the read goes on with no cursor, E70D / EBB5 kept (the list's keys: u6_pp_key) */
+void Event::u6_pp_party() {
+  InventoryView *iv = view_manager->get_inventory_view();
+  ActorView *av = view_manager->get_actor_view();
+  if (!iv || !av)
+    return;
+  if (view_manager->u6_logical_view() == (View *) av && av->get_show_cursor() && !u6_prompt_no_cursor)
+    iv->u6_cursor_set_0499(av->u6_cursor_button(), 3);
+  av->set_show_cursor(false);
+  iv->set_show_cursor(false);
+  u6_raw_party_view(); // (u6_prompt_hide_cursor: no commit, the focus released, select_from_inventory false)
+  view_manager->u6_panel_refresh();
 }
 
 /* plan 109 §513 PB-4b-1: a cursor move / TAB that could not commit its cell (0x16125(0) unknown to the model) leaves B6B3 stale:
