@@ -9771,6 +9771,29 @@ void Event::u6_pp_stats_enter() {
   }
 }
 
+/* [U6 orig] plan 109 §513 PB-4b-2b-2: Enter on the victim's command row in Pickpocket's read (0492 2, 04C0 0x92, 049A 3: first
+ * placed by '*' twice or left there before the Cast; EBB5 keeps the directions off it - u6_cursor_move; E70D's 0x1E2B5 draws no
+ * icons). 16399.c 255-264: 0x16125(2) (B6A3 = 0xB0 + 0499 * 0x10, B6A5 = 0x58), 0x1595D (1595D.c 66-84): 0 0x9A, 1 0x91, 2 0x90
+ * with B6B3 = FFFF, 3 0x99 - through 27A9 unchanged to 0x17099, as the keys '-' / '/' / '*' / '+'; 4: 04B3 != 0 roster[04B3]'s
+ * combat mode stepped (1595D.c 14-15 / 86-105), 0; 04B3 0 -> 0. A 0 with 04BE 1 -> 0x15747 at (0xF0, 0x58): B6AF = B6B1 = -1,
+ * 0x1E4B7 / 0x1E55E miss (B6B3 = FFFF), B6DF = 0, 0 - no 0x8E, the read goes on with the cursor drawn */
+void Event::u6_pp_row_enter(int x) {
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (!iv)
+    return;
+  if (x == 2)
+    u6_pp_star();
+  else if (x == 0 || x == 3)
+    u6_pp_panel_key(x == 3 ? '+' : '-', -1);
+  else if (x == 4) {
+    iv->simulate_CB_callback(); // (cur_party_member = 04B3; 0: nothing)
+    u6_pick_rec = -1; u6_pick_x = -1; u6_pick_y = -1; u6_pick_dark = 0; // (0x15747 at 0xF0, 0x58)
+  } else {
+    u6_pp_ok = false; // (0x91: the party list - PB-4b-2c)
+    cancelAction();
+  }
+}
+
 /* plan 109 §513 PB-4b-1: a cursor move / TAB that could not commit its cell (0x16125(0) unknown to the model) leaves B6B3 stale:
  * Pickpocket's read result is not used then (the old path) */
 void Event::u6_pp_unknown() {

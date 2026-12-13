@@ -1041,6 +1041,13 @@ void InventoryView::select_objAtCursor()
     ViewManager *view_manager = Game::get_game()->get_view_manager();
     Obj *obj = get_objAtCursor();
 
+    // [U6 orig] plan 109 §513 PB-4b-2b-2: Pickpocket's read on the victim's command row - 0x1595D's icon codes (Event)
+    if(cursor_pos.area == INVAREA_COMMAND && event->u6_pp_read() && show_cursor && view_manager->get_current_view() == this)
+    {
+        event->u6_pp_row_enter(cursor_pos.x);
+        return;
+    }
+
 	if(cursor_pos.area == INVAREA_TOP && event->can_target_icon())
 	{
 		MapCoord square(0,0xFFFF); // [U6 orig] 0x15747: top container icon
