@@ -421,6 +421,13 @@ GUI_status ActorView::KeyDown(SDL_Keysym key)
 		if(kt == DO_ACTION_KEY) { u6ev->u6_cast_stats_enter(); return GUI_YUM; }
 		if(kt == TOGGLE_CURSOR_KEY) { u6ev->u6_cast_inv_tab(); return GUI_YUM; }
 	}
+	// [U6 orig] plan 109 §513 PB-4b-2b-1: the stats cursor in Pickpocket's read: Enter is 0x158F7's (Event), TAB goes to Event
+	if(u6ev->u6_pp_read() && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+	{
+		const ActionKeyType kt = keybinder->GetActionKeyType(a);
+		if(kt == DO_ACTION_KEY) { u6ev->u6_pp_stats_enter(); return GUI_YUM; }
+		if(kt == TOGGLE_CURSOR_KEY) return GUI_PASS;
+	}
 	switch(keybinder->GetActionKeyType(a))
 	{
 		case SOUTH_WEST_KEY: case NORTH_WEST_KEY: case WEST_KEY: case NORTH_EAST_KEY: case SOUTH_EAST_KEY: case EAST_KEY:
