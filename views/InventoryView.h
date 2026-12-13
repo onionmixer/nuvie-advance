@@ -109,6 +109,7 @@ class InventoryView : public View {
  GUI_status KeyDown(SDL_Keysym key);
  void simulate_CB_callback();
  bool is_picking_pocket() { return picking_pocket; }
+ void u6_pp_view_restore() { picking_pocket = true; u6_e70d_view = false; } // plan 109 §513 PB-4b-2a: the prompt's display flags (EBB5 1) after a 0x13A67 refresh
  void u6_show_e70d(Actor *a); // plan 109 §513 2c-1: 0x1E2B5's E70D - that actor, a party member or not, without name / arrows
  bool u6_e70d_shown() const { return u6_e70d_view; }
  void u6_show_oob(Actor *root, bool icons, const std::string &name, Actor *combat); // plan 109 §513 W6-1b-2b-1

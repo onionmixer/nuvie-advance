@@ -576,6 +576,7 @@ friend class Magic; // FIXME
  bool u6_pp_key(const SDL_Event *event);
  static bool u6_modifier_only(SDL_Keycode sym);
  void u6_pp_unknown();
+ void u6_pp_panel_key(int ch, int fkey);
  bool u6_first_prompt(); // §220c: the first-level object prompt of Look, Talk or Drop (0x1421B -> 0x17099)
  bool u6_prompt_key(const SDL_Event *event); // §220c: true if the key was taken
 

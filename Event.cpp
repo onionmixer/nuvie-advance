@@ -9590,8 +9590,9 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
  * PB-4b-1: every other key the read returns (16399.c 239-375 -> 27A9, no panel key -> 0x17099: a code outside 0x90..0xA9) - with
  * the cursor (InventoryView passed it: not a direction / Enter / TAB) letters, digits, Backspace ...; without it Enter and
  * the directions too - ends the read the same way, no erase (B6B3 = the last commit: a direction's departed cell, ESC's, or
- * the victim). The panel's own keys (16399.c 384-436: '*', '/', F10, '+', '-', '`', '~', F1.. under 8E50) are PB-4b-2:
- * with the cursor nuvie's handling, without it the read ends with B6B3 not modelled; TAB with the cursor is PB-4b-3 */
+ * the victim). The panel's own keys (16399.c 384-436): '+', '-', '`', '~', F1.. under 8E50 - PB-4b-2a, u6_pp_panel_key; '*',
+ * '/', F10 (PB-4b-2b / 2c) with the cursor nuvie's handling, without it the read ends with B6B3 not modelled; TAB with the
+ * cursor is PB-4b-3 */
 bool Event::u6_pp_key(const SDL_Event *event) {
   ActionKeyType kt = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
   const SDL_Keycode sym = event->key.keysym.sym;
@@ -9606,6 +9607,11 @@ bool Event::u6_pp_key(const SDL_Event *event) {
                      || (fkey >= 0 && fkey < game->get_party()->get_party_size())
                      || (!esc && ch < 0 && (event->key.keysym.mod & KMOD_SHIFT) && sym > 0x20 && sym <= 0x7E
                          && !(sym >= SDLK_a && sym <= SDLK_z));
+  // [U6 orig] PB-4b-2a: '+' / '-' / F1.. / '`' / '~' in either focus - the read goes on (u6_pp_panel_key)
+  if (ch == '+' || ch == '-' || ch == '`' || ch == '~' || (fkey >= 0 && fkey != 9 && fkey < game->get_party()->get_party_size())) {
+    u6_pp_panel_key(ch, fkey);
+    return true;
+  }
   if (!u6_prompt_no_cursor) {
     if (!esc && !panel && kt != TOGGLE_CURSOR_KEY && iv && iv->get_show_cursor()) {
       cancelAction(); // returned with the cursor drawn (PB-4b-1): the script resumes with nil, B6B3 as committed
@@ -9640,6 +9646,33 @@ bool Event::u6_pp_key(const SDL_Event *event) {
     u6_pp_ok = false; // (PB-4b-2; TAB outside the inventory view: not modelled)
   cancelAction(); // returned: the script resumes with nil
   return true;
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-2a: the panel keys of Pickpocket's read that keep its panel (16399.c 384-436 -> 0x17099, then
+ * 0x13A67): '+' / '-' -> 0x99 / 0x9A (0x17178 / 0x1715C: 04B3 +- 1 in bounds, 033A, B6B3 = FFFF); F1.. (n < 8E50) -> B6B3 = n,
+ * 0x92 (0x17154: 04B3 = B6B3, 033A); 0x13A67 -> 0x1E2B5 (with E70D set its E709 = E70D: the victim's grid and doll again,
+ * 1E2B5.c 44-52; 04B3 only for the combat line) and 0x16125(1) the cursor
+ * at 0499 / 049A (with 0492 2). '`' / '~' -> 0x1595D at 0xF8, 0x60 (1595D.c 14-15 / 87-104): roster[04B3]'s combat mode
+ * stepped (04B3 0: nothing), the key dropped. EBB5 stays 1 through the read: the refresh's E70D display keeps the prompt's
+ * pickpocket flags (InventoryView::u6_pp_view_restore) */
+void Event::u6_pp_panel_key(int ch, int fkey) {
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (!iv)
+    return;
+  if (ch == '`' || ch == '~') {
+    iv->simulate_CB_callback(); // (the combat button: cur_party_member = 04B3)
+    return;
+  }
+  if (ch == '+' || ch == '-')
+    u6_raw_member(ch == '+' ? 1 : -1);
+  else {
+    u6_pick_rec = fkey;
+    u6_raw_view((View *) iv);
+  }
+  if (view_manager->u6_033a_pending()) {
+    view_manager->u6_panel_refresh();
+    iv->u6_pp_view_restore();
+  }
 }
 
 /* plan 109 §513 PB-4b-1: a cursor move / TAB that could not commit its cell (0x16125(0) unknown to the model) leaves B6B3 stale:
