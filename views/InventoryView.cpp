@@ -708,7 +708,8 @@ GUI_status InventoryView::KeyDown(SDL_Keysym key)
             break;
         case TOGGLE_CURSOR_KEY :
         	// [U6 orig] plan 109 §513 2c-1 stage 2: 0x16399's TAB ignores E70D - allowed in its view too (not while picking a pocket)
-        	if (is_party_member || u6_e70d_view || u6_oob_view) // when in pickpocket mode we don't want to allow tabing to map window.
+        	// [U6 orig] plan 109 §513 PB-4b-3a: Pickpocket's read too (16399.c 231-233: 0x16125(0), 0492 = 1 - Event::u6_pp_key)
+        	if (is_party_member || u6_e70d_view || u6_oob_view || u6ev->u6_pp_read())
         	{
         		if(u6_have) u6ev->u6_panel_cursor_commit(u6_rec, u6_px, u6_py); // [U6 orig] S14a: 16399:232 TAB (0492 2 -> 1)
         		else u6ev->u6_pp_unknown(); // (PB-4b-1)
