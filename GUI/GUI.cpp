@@ -267,6 +267,16 @@ GUI:: HandleEvent(SDL_Event *event)
 			game->get_event()->u6_note_mouse_event(event, mx, my);
 		}
 	}
+	// [U6 orig] plan 109 §513 PB-4b-4a: Pickpocket's read takes a press in the map / the command icons / the rest (0x15D54 with
+	// 04BE 1) and its release before any widget - only when the press could reach the widgets (no block, drag or lock)
+	bool u6_taken = false;
+	if(!u6_synthetic_mouse && (event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEBUTTONUP))
+	{
+		Game *game = Game::get_game();
+		if(game && game->get_game_type() == NUVIE_GAME_U6 && game->get_event())
+			u6_taken = game->get_event()->u6_pp_mouse(event, !block_input && !dragging
+			                                           && !(locked_widget && locked_widget->Status() == WIDGET_VISIBLE));
+	}
 	// [U6 orig] a key read drops the mouse walk target ds:04C6/04C8 (0x16464-0x1646E), whichever widget takes the
 	// key; modifier keys alone are no BIOS key (plans 47, 48)
 	if(event->type == SDL_KEYDOWN && !(event->key.keysym.sym >= SDLK_LCTRL && event->key.keysym.sym <= SDLK_RGUI))
@@ -307,7 +317,9 @@ GUI:: HandleEvent(SDL_Event *event)
 	}
 #endif
 
-  if(dragging) //&& !block_input)
+  if(u6_taken)
+    status = GUI_YUM; // (PB-4b-4a: Event::u6_pp_mouse acted)
+  else if(dragging) //&& !block_input)
    {
     if(event->type == SDL_MOUSEBUTTONUP) //FIX for button up that doesn't hit a widget.
       {

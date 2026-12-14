@@ -841,6 +841,7 @@ void Game::update_once(bool process_gui_input, bool run_converse)
             sint32 mx = event.type==SDL_MOUSEMOTION ? event.motion.x : event.button.x, my = event.type==SDL_MOUSEMOTION ? event.motion.y : event.button.y;
             screen->u6_event_coords(&mx, &my);
             this->event->u6_note_mouse_event(&event, mx, my);
+            this->event->u6_pp_mouse_discarded(&event); // plan 109 §513 PB-4b-4a: the hook's press is released
            }
         }
       if(game_type==NUVIE_GAME_U6 && guarded && (gen!=b->generation() || (active && !b->active()))) b->effects_note_refused();

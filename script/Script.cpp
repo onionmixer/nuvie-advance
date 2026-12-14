@@ -5657,6 +5657,18 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"e6f9-hi")) { ViewManager *vm=g->get_view_manager(); char b[64]; // plan 109 §513 W6-1b-2b-2b (test only, read-only): ds:E702..E708
         snprintf(b,sizeof(b),"%d,%d,%d,%d,%d,%d,%d",vm->selftest_e6f9_hi(0),vm->selftest_e6f9_hi(1),vm->selftest_e6f9_hi(2),vm->selftest_e6f9_hi(3),vm->selftest_e6f9_hi(4),vm->selftest_e6f9_hi(5),vm->selftest_e6f9_hi(6));
         lua_pushstring(L,b); return 1; }
+    else if(!strcmp(op,"mouse-button")) { // plan 109 §513 PB-4b-4a (test only): a press / release (1 down / 0 up, SDL button) at the 320 x 200 pixel x, y
+        const bool down=luaL_checkinteger(L,2)!=0; const int bt=(int)luaL_checkinteger(L,3);   // through GUI::HandleEvent, the pointer warped there
+        const sint32 ox=(sint32)luaL_checkinteger(L,4), oy=(sint32)luaL_checkinteger(L,5);
+        sint32 wx, wy; g->get_screen()->selftest_warp_mouse(ox+(sint32)g->get_game_x_offset(), oy+(sint32)g->get_game_y_offset(), &wx, &wy);
+        SDL_Event e; memset(&e,0,sizeof(e)); e.type=down?SDL_MOUSEBUTTONDOWN:SDL_MOUSEBUTTONUP; e.button.button=(Uint8)bt;
+        e.button.state=down?SDL_PRESSED:SDL_RELEASED; e.button.clicks=1; e.button.x=wx; e.button.y=wy;
+        Event *ev=g->get_event(); ev->u6_pp_mouse_claimed=false;
+        g->get_gui()->HandleEvent(&e); ViewManager *vm=g->get_view_manager();
+        char b[160]; snprintf(b,sizeof(b),"snap %d %d %d ev %d %d claimed %d",(int)vm->u6_mouse_btn,(int)vm->u6_mouse_x,(int)vm->u6_mouse_y,
+          (int)e.button.x-(int)g->get_game_x_offset(),(int)e.button.y-(int)g->get_game_y_offset(),ev->u6_pp_mouse_claimed?1:0);
+        lua_pushinteger(L,ev->get_mode()); lua_pushstring(L,b); return 2; }
+    else if(!strcmp(op,"cmdbar-selected")) { lua_pushinteger(L,g->get_command_bar()->get_selected_action()); return 1; } // plan 109 §513 PB-4b-4a (test only, read-only): ds:2CC5's mirror
     else if(!strcmp(op,"mouse-event")) { // plan 109 §513 W6-1b-2b-2a (test only): a mouse motion (state mask, window x / y) through GUI::HandleEvent
         SDL_Event e; memset(&e,0,sizeof(e)); e.type=SDL_MOUSEMOTION; e.motion.state=(Uint32)luaL_checkinteger(L,2);
         e.motion.x=(sint32)luaL_checkinteger(L,3); e.motion.y=(sint32)luaL_checkinteger(L,4);

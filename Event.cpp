@@ -288,6 +288,7 @@ void Event::u6_command_checkpoint() {
 void Event::u6_note_mouse_event(const SDL_Event *e, sint32 x, sint32 y) {
   view_manager->u6_mouse_begin(); // (normally done at the loop's start already)
   uint8 btn = view_manager->u6_mouse_btn;
+  const uint8 old = btn & 3;
   if (e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP) {
     const uint8 bit = e->button.button == SDL_BUTTON_LEFT ? 1 : e->button.button == SDL_BUTTON_RIGHT ? 2 : 0;
     btn = e->type == SDL_MOUSEBUTTONDOWN ? (btn | bit) : (btn & ~bit);
@@ -296,6 +297,13 @@ void Event::u6_note_mouse_event(const SDL_Event *e, sint32 x, sint32 y) {
   else
     return;
   view_manager->u6_mouse_note(btn, x, y);
+  // [U6 orig] plan 109 §513 PB-4b-4a: 16399.c 38-53 - no button: 04BA = 04BC = 0; a button: 04BC = (04BA was 0), and on every such
+  // poll B6A3 / B6A5 = the mouse x / y (3418 / 341A) - modelled in Pickpocket's read only
+  u6_mouse_fresh = old == 0 && (btn & 3) != 0;
+  if ((btn & 3) != 0 && game_type_u6() && u6_pp_read()) {
+    u6_cursor_px = view_manager->u6_mouse_x;
+    u6_cursor_py = view_manager->u6_mouse_y;
+  }
 }
 
 bool Event::update() {
@@ -8409,8 +8417,9 @@ void Event::doAction() {
         magic->resume(input.obj);
         magic->u6_select_clear();
       } else if (u6_pp_read()) {
-        // [U6 orig] plan 109 §513 PB-4a: Pickpocket's read ended by the owner icon (select_actor: 0x8E, B6B3 = E709) or a map
-        // click (the mouse, PB-4b: not modelled - nuvie's nil) - the script resumes once and the prompt ends as an object pick's
+        // [U6 orig] plan 109 §513 PB-4a: Pickpocket's read ended by the owner icon (select_actor: 0x8E, B6B3 = E709), a map
+        // square / member (u6_pp_map_end: the keys PB-4b-3b, the mouse PB-4b-4a) or a map click that reached MapWindow (nuvie's
+        // nil, not modelled) - the script resumes once and the prompt ends as an object pick's
         if (!u6_pp_8e) u6_pp_ok = false;
         magic->resume();
         if(refused()) return;
@@ -9596,6 +9605,85 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
   return true;
 }
 
+/* [U6 orig] plan 109 §513 PB-4b-3b: the read ends on a square / a member as select_actor's pick does - Cast's MAPCOORD resume
+ * (cancelAction would clear B6AF / B6B1); endAction hides the cursors as for every end */
+void Event::u6_pp_map_end(const MapCoord &loc, Actor *a) {
+  map_window->set_show_cursor(false); // (0492 = 0 for the keys; the mouse leaves 0492 - endAction hides it anyway)
+  input.type = EVENTINPUT_MAPCOORD;
+  input.u6_map_pick = false;
+  input.use_square_valid = false;
+  input.obj = NULL;
+  input.actor = a;
+  input.set_loc(loc);
+  endAction();
+  doAction();
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-4a: the mouse in Pickpocket's read - 16399.c 38-62's poll calls 0x15D54 (line 55; IDA 0x15D54-
+ * 0x15F17 - Ghidra's body is broken) with 04BE = 1. Its region table ds:052B (inclusive, the first match): R0 (8, 8)-(0xA7, 0xA7) the map, R1 (8, 0xB0)-
+ * (0xA7, 0xBF) the command icons, R2 (0xA8, 8)-(0x137, 0x67) the panel, R3 (0, 0)-(0x13F, 0xC7) the rest. Every case needs the fresh
+ * press 04BC (0x15DC6.. / 0x15E3C / 0x15E75 / 0x15EFD), any DOS button (the middle one is none):
+ *  R0 -> 0x15747 (15747.c 9-30: B6AF / B6B1 = (x >> 4) + 2C56 - 5 / (y >> 4) + 2C58 - 5, B6B3 = 0x2B8E1's record or -1) -> 0x8E;
+ *  R1 -> left (B72B & 1, 0x15E46): 0x81 + ((x - 8) >> 4) returned; right only: 0x15CAD (ds:2CC5 + its underline), no key;
+ *  R2 -> by 04C0 (0x1585F / 0x158F7 / 0x1595D + 0x15747) - the widgets (PB-4b-4b);
+ *  R3 -> 0x8F, B6AF = B6B1 = -1 (0x15F04-0x15F0D), returned.
+ * No mouse code writes 0492 / 0493 / 0494. The hook runs at GUI::HandleEvent's top (after the snapshot): a press it takes in R0 /
+ * R1 / R3 never reaches a widget, nor does its release. Only the original layout (the rectangles); synthetic clicks bypass it.
+ * Limits: the seam / map edges (the model refuses: unknown), B6AF / B6B1 -1 after R1's cancel (the returned keys'), a press
+ * discarded during an effect and still held when the read starts (the original acts on its first poll) */
+bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
+  u6_pp_mouse_claimed = false;
+  if (e->type != SDL_MOUSEBUTTONDOWN && e->type != SDL_MOUSEBUTTONUP)
+    return false;
+  const uint8 own = (uint8) (e->button.button < 8 ? 1u << e->button.button : 0);
+  if (!own)
+    return false; // (a button the mask cannot hold: routed as before, its release too)
+  if (e->type == SDL_MOUSEBUTTONUP) {
+    if (!(u6_pp_mouse_own & own))
+      return false;
+    u6_pp_mouse_own &= (uint8) ~own;
+    u6_pp_mouse_claimed = routable; // (a drag / a lock in between: its release routed - the drop / the lock see it)
+    return u6_pp_mouse_claimed;
+  }
+  u6_pp_mouse_own &= (uint8) ~own;
+  if (!routable || !game_type_u6() || !game->is_orig_style() || !u6_pp_read())
+    return false;
+  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
+  const bool r0 = x >= 8 && x <= 0xA7 && y >= 8 && y <= 0xA7, r1 = !r0 && x >= 8 && x <= 0xA7 && y >= 0xB0 && y <= 0xBF;
+  const bool r2 = !r0 && !r1 && x >= 0xA8 && x <= 0x137 && y >= 8 && y <= 0x67;
+  if (r2)
+    return false;
+  u6_pp_mouse_own |= own;
+  u6_pp_mouse_claimed = true;
+  const uint8 btn = view_manager->u6_mouse_btn & 3;
+  if (!u6_mouse_fresh || (e->button.button != SDL_BUTTON_LEFT && e->button.button != SDL_BUTTON_RIGHT))
+    return true; // (04BC 0 / no DOS button: nothing - the hold's polls only move B6A3 / B6A5)
+  if (r0) {
+    uint16 ecx, ecy;
+    map_window->u6_effect_centre(ecx, ecy);
+    const uint8 z = player->get_actor()->get_z();
+    const MapCoord loc((uint16) WRAPPED_COORD((int) ecx + (x >> 4) - 5, z), (uint16) ((int) ecy + (y >> 4) - 5), z);
+    u6_pp_ok = u6_map_pick_rec(loc.x, loc.y, loc.z); // (refused - the model off / busy / the seam: unknown)
+    u6_set_pick(loc.x, loc.y);
+    u6_pp_8e = true;
+    u6_pp_map_end(loc, NULL);
+    return true;
+  }
+  if (r1 && !(btn & 1)) {
+    game->get_command_bar()->select_action((sint8) ((x - 8) >> 4)); // (0x15CAD: the right-click command; the read goes on)
+    return true;
+  }
+  u6_prompt_no_cursor = false;
+  cancelAction(); // (R1 left: 0x81 + n; R3: 0x8F - returned: "nothing", B6B3 as committed; the cancel writes B6AF / B6B1 -1)
+  return true;
+}
+
+/* plan 109 §513 PB-4b-4a: a release discarded while an effect runs (Game::update_once) ends the hook's ownership of its button */
+void Event::u6_pp_mouse_discarded(const SDL_Event *e) {
+  if (e->type == SDL_MOUSEBUTTONUP && e->button.button < 8)
+    u6_pp_mouse_own &= (uint8) ~(1u << e->button.button);
+}
+
 /* [U6 orig] plan 109 §513 PB-4a: Pickpocket's object read (0x243A9: 0492 = 2, the inventory cursor; 0x17099 with 04BE = 1).
  * The cursor shown: ESC / space -> 16399.c 377-379: 0x16125(0) (0x15747 at the cell: B6B3 = its record or -1), 0492 = 0, the read goes
  * on; no cursor: TAB -> 16399.c 89-93 (04C0 0x92: 0492 = 2, the cursor again), ESC / space -> returned (not 0x8E: "nothing", then
@@ -9650,19 +9738,8 @@ bool Event::u6_pp_key(const SDL_Event *event) {
     // 04BE 1 skips 0497 / 0xA9, 0492 = 0, B6A3 / B6A5 = 0493 / 0494 << 4, 0x15747 (15747.c: B6AF / B6B1 the square, B6B3 = 0x2B8E1's
     // record when E567 / D7F5 show one, else -1 and B6DF) -> 0x8E; a digit '1'.. (ch - '1' < 8E50; 16399.c 357-374) -> B6DF 0,
     // 0492 = 0, B6B3 = roster[n], B6AF / B6B1 its square (aboard 2C56 / 2C58) -> 0x8E. The read ends as an owner-icon pick
-    // (select_actor: Cast's MAPCOORD resume - cancelAction would clear B6AF / B6B1); 24235.c 59-79: the name, "No effect"
+    // (u6_pp_map_end: Cast's MAPCOORD resume - cancelAction would clear B6AF / B6B1); 24235.c 59-79: the name, "No effect"
     // (an actor, -1, or a map record: flags & 0x18 == 0, 199FF.c 57-58)
-    const auto map_end = [&](const MapCoord &loc, Actor *a) {
-      map_window->set_show_cursor(false); // (0492 = 0)
-      input.type = EVENTINPUT_MAPCOORD;
-      input.u6_map_pick = false;
-      input.use_square_valid = false;
-      input.obj = NULL;
-      input.actor = a;
-      input.set_loc(loc);
-      endAction();
-      doAction();
-    };
     if (kt == DO_ACTION_KEY || sym == SDLK_RETURN || sym == SDLK_KP_ENTER || ch == 'C' || ch == 'c') {
       const MapCoord c = map_window->get_cursorCoord();
       uint16 ecx, ecy; // (0493 / 0494 count from 2C56 - 5 / 2C58 - 5, the 11x11 view - spell_target's frame - not nuvie's window)
@@ -9672,7 +9749,7 @@ bool Event::u6_pp_key(const SDL_Event *event) {
       u6_pp_ok = u6_map_pick_rec(c.x, c.y, c.z); // (a new B6B3 whole; false: not modelled - the model off / busy / outside 11x11)
       u6_set_pick(c.x, c.y);
       u6_pp_8e = true;
-      map_end(c, NULL);
+      u6_pp_map_end(c, NULL);
       return true;
     }
     if (ch > '0' && ch - '1' < msize) {
@@ -9684,7 +9761,7 @@ bool Event::u6_pp_key(const SDL_Event *event) {
         u6_set_pick(l.x, l.y);
         u6_pp_8e = true;
         u6_pp_ok = true;
-        map_end(l, m);
+        u6_pp_map_end(l, m);
         return true;
       }
     }

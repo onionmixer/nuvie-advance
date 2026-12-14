@@ -583,6 +583,14 @@ friend class Magic; // FIXME
  void u6_pp_party(); // plan 109 §513 PB-4b-2c
  void u6_pp_map_on(bool centre); // plan 109 §513 PB-4b-3a
  void u6_pp_map_tab(); // plan 109 §513 PB-4b-3a
+ void u6_pp_map_end(const MapCoord &loc, Actor *a); // plan 109 §513 PB-4b-3b / 4a: the read's end on a square / member
+ // [U6 orig] plan 109 §513 PB-4b-4a: the mouse in Pickpocket's read - 0x15D54 with 04BE 1 (R0 the map, R1 the command icons, R3 the
+ // rest; R2 the panel: the widgets). u6_mouse_fresh = 04BC (the left / right buttons were all up before this event);
+ // u6_pp_mouse_own = the SDL buttons whose press the hook took (their release is taken too)
+ bool u6_mouse_fresh = false, u6_pp_mouse_claimed = false;
+ uint8 u6_pp_mouse_own = 0;
+ bool u6_pp_mouse(const SDL_Event *e, bool routable);
+ void u6_pp_mouse_discarded(const SDL_Event *e);
  bool u6_first_prompt(); // §220c: the first-level object prompt of Look, Talk or Drop (0x1421B -> 0x17099)
  bool u6_prompt_key(const SDL_Event *event); // §220c: true if the key was taken
 

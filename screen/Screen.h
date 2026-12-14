@@ -143,6 +143,7 @@ class Screen
    void get_mouse_location(sint32 *x, sint32 *y);
 
     void u6_event_coords(sint32 *x, sint32 *y); // plan 109 §513 W6-1b-2b-2a: a mouse event's coordinates -> the screen's
+    void selftest_warp_mouse(sint32 sx, sint32 sy, sint32 *wx, sint32 *wy); // plan 109 §513 PB-4b-4a (test only): screen -> window, warped
 #if SDL_VERSION_ATLEAST(2, 0, 0)
     void scale_sdl_window_coords(sint32 *x, sint32 *y);
 #endif

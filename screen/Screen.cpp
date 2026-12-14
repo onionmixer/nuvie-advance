@@ -2213,6 +2213,22 @@ void Screen::u6_event_coords(sint32 *x, sint32 *y)
 #endif
 }
 
+/* plan 109 §513 PB-4b-4a (test only): the window coordinates of a screen pixel (u6_event_coords' inverse, rounded up) and the
+ * pointer warped there - GUI::HandleEvent rewrites a button event's coordinates from SDL_GetMouseState; the warp's own motion
+ * event is flushed so it cannot reach the ds:3416 snapshot between the scripted events */
+void Screen::selftest_warp_mouse(sint32 sx, sint32 sy, sint32 *wx, sint32 *wy)
+{
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+    *wx = (sint32)ceilf((float)sx * window_scale_w);
+    *wy = (sint32)ceilf((float)sy * window_scale_h);
+    SDL_WarpMouseInWindow(sdlWindow, *wx, *wy);
+    SDL_PumpEvents();
+    SDL_FlushEvent(SDL_MOUSEMOTION);
+#else
+    *wx = sx * scale_factor; *wy = sy * scale_factor;
+#endif
+}
+
 void Screen::get_mouse_location(sint32 *x, sint32 *y)
 {
     SDL_GetMouseState(x, y);
