@@ -4398,7 +4398,9 @@ bool U6UseCode::use_staff(Obj *obj, UseCodeEvent ev)
 	 scroll->display_string("With ");
 	 magic->display_spell_incantation((uint8)spell);
 	 scroll->display_string("\n");
-	 magic->u6_staff_stage(obj->get_actor_holding_obj(), obj, rec, (uint8)spell);
+	 // [U6 orig] plan 109 §513 PB-4b-5a: 0x32BC7 -> 0x25495 runs with Use's ds:0492 - 0 when Use's read ended with no cursor (the idle
+	 // focus 0 + the icon, or its cursor hidden by ESC / space, then a mouse pick: no mouse code writes 0492); endAction kept it
+	 magic->u6_staff_stage(obj->get_actor_holding_obj(), obj, rec, (uint8)spell, game->get_event()->u6_use_first_hidden);
 	 game->get_event()->cast_spell_directly((uint8)spell);
 	 magic->u6_staff_unstage();
 	 return true;

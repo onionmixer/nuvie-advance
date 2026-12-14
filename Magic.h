@@ -96,7 +96,8 @@ class Magic : public CallBack {
     Obj *spellbook_obj;
     Obj *spellbook2_obj; // [U6 orig] plan 109i-42 §186: ds:EB98, the last other readied spellbook (EB96 = spellbook_obj)
     // [U6 orig] plan 109i-42 §180: a staff's Use (0x32BC7) deletes its charge after the spell routine returned
-    struct U6Staff { Actor *holder; Obj *staff; int rec; uint8 spell; bool set; };
+    // [U6 orig] plan 109 §513 PB-4b-5a: focus0 - ds:0492 was 0 when Use's read picked the staff (the spell routine starts with it)
+    struct U6Staff { Actor *holder; Obj *staff; int rec; uint8 spell; bool set; bool focus0; };
     U6Staff u6_staff_staged, u6_staff_cur;
     MapCoord u6_select_loc; bool u6_select_valid = false;
     void u6_staff_finish(const U6Staff &s);
@@ -115,7 +116,8 @@ class Magic : public CallBack {
     bool cast();
     bool cast_spell_directly(uint8 spell_num);
     bool u6_action_refused() const { return u6_refused; }
-    void u6_staff_stage(Actor *holder, Obj *staff, int rec, uint8 spell) { u6_staff_staged = { holder, staff, rec, spell, true }; }
+    void u6_staff_stage(Actor *holder, Obj *staff, int rec, uint8 spell, bool focus0 = false) { u6_staff_staged = { holder, staff, rec, spell, true, focus0 }; }
+    bool u6_staff_focus0() const { return u6_staff_cur.set && u6_staff_cur.focus0; } // (PB-4b-5a: the running spell came from a staff at 0492 0)
     void u6_staff_unstage() { u6_staff_staged.set = false; } // the Use always clears what the cast did not take
     void display_spell_incantation(uint8 index);
 

@@ -86,7 +86,7 @@ Magic::Magic()
   spellbook_obj = NULL;
   spellbook2_obj = NULL;
   state = 0;
-  u6_staff_staged.set = u6_staff_cur.set = false;
+  u6_staff_staged = u6_staff_cur = U6Staff(); // (value-initialised: a cast copies the staged struct whole - PB-4b-5a)
 
  for (uint16 index=0;index<256;index++) spell[index]=NULL;
  clear_cast_buffer();

@@ -648,6 +648,19 @@ void Event::get_inventory_obj(Actor *actor, bool getting_target) {
       view_manager->u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x1E2B5 -> 0x1E272 (the cells before 0x1DF45's doll)
       view_manager->u6_status_number(false);
       view_manager->u6_e70f_capture();
+      if(owned && magic && magic->u6_staff_focus0()) {
+        // [U6 orig] plan 109 §513 PB-4b-5a: 24235.c 26-31 restore 0492 after the victim read and 60-62 set 0492 = 2 / 0x16125(1) only
+        // when it is not 0 - a staff used at 0492 0 reads the object with no cursor: the state u6_pp_key's ESC leaves, without its
+        // commit (B6B3 / B6AF / B6B1 the victim's); 0499 / 049A and 0493 / 0494 kept (16399.c 89-104: TAB -> 0492 2, the cursor)
+        InventoryView *ivk = view_manager->get_inventory_view();
+        ivk->set_show_cursor(false);
+        if (gui->get_focused_widget() == ivk)
+          ivk->release_focus();
+        map_window->set_show_cursor(false);
+        map_window->set_show_use_cursor(false);
+        input.select_from_inventory = false;
+        u6_prompt_no_cursor = true;
+      }
     }
   }
   if(owned) remember_u6_magic_prompt();
