@@ -5217,6 +5217,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"inv-cursor-slot")) { // plan 109 §513 (test only): the inventory cursor put on doll location n (no erase)
         g->get_view_manager()->get_inventory_view()->moveCursorToSlot((uint8)luaL_checkinteger(L,2)); return 0; }
     else if(!strcmp(op,"u6-slot")) { lua_pushinteger(L,g->get_view_manager()->u6_cache_slot((int)luaL_checkinteger(L,2))); return 1; } // plan 109 §513 C2b-2 (test only): E6E4[k]
+    else if(!strcmp(op,"u6-slot-set")) { g->get_view_manager()->u6_cache_set_slot((int)luaL_checkinteger(L,2),(int)luaL_checkinteger(L,3)); return 0; } // plan 109 §513 PB-4b-4b-2 (test only): E6E4[k] = v (the other hand's mark 1)
+    else if(!strcmp(op,"u6-cache-unknown")) { g->get_view_manager()->selftest_cache_unknown(); return 0; } // plan 109 §513 PB-4b-4b-2 (test only): E70F / E6E4 marked unknown
     else if(!strcmp(op,"u6-doll-loc")) // plan 109 §513 C2b-2 (test only): the doll location whose cache slot holds record r, or -1
     {
         static const int orig_slot[8] = {0, 1, 4, 2, 5, 3, 6, 7};

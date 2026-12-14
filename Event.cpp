@@ -9625,11 +9625,11 @@ void Event::u6_pp_map_end(const MapCoord &loc, Actor *a) {
  * press 04BC (0x15DC6.. / 0x15E3C / 0x15E75 / 0x15EFD), any DOS button (the middle one is none):
  *  R0 -> 0x15747 (15747.c 9-30: B6AF / B6B1 = (x >> 4) + 2C56 - 5 / (y >> 4) + 2C58 - 5, B6B3 = 0x2B8E1's record or -1) -> 0x8E;
  *  R1 -> left (B72B & 1, 0x15E46): 0x81 + ((x - 8) >> 4) returned; right only: 0x15CAD (ds:2CC5 + its underline), no key;
- *  R2 -> by 04C0 (0x1585F / 0x158F7 / 0x1595D + 0x15747): 0x92 outside the object zones u6_pp_mouse_panel (PB-4b-4b-1), the rest
- *     the widgets (PB-4b-4b-2..4);
+ *  R2 -> by 04C0 (0x1585F / 0x158F7 / 0x1595D + 0x15747): 0x92 outside the object zones u6_pp_mouse_panel (PB-4b-4b-1), in them
+ *     u6_pp_obj_hit (PB-4b-4b-2); the stats / list panels the widgets (PB-4b-4b-3 / 4);
  *  R3 -> 0x8F, B6AF = B6B1 = -1 (0x15F04-0x15F0D), returned.
  * No mouse code writes 0492 / 0493 / 0494. The hook runs at GUI::HandleEvent's top (after the snapshot): a press it takes in R0 /
- * R1 / R3 never reaches a widget, nor does its release. Only the original layout (the rectangles); synthetic clicks bypass it.
+ * R1 / R2 (the inventory panel; an object zone only when u6_pp_obj_hit knows it) / R3 never reaches a widget, nor does its release. Only the original layout (the rectangles); synthetic clicks bypass it.
  * Limits: the seam / map edges (the model refuses: unknown), B6AF / B6B1 -1 after R1's cancel (the returned keys'), a press
  * discarded during an effect and still held when the read starts (the original acts on its first poll) */
 bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
@@ -9653,13 +9653,27 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
   const bool r0 = x >= 8 && x <= 0xA7 && y >= 8 && y <= 0xA7, r1 = !r0 && x >= 8 && x <= 0xA7 && y >= 0xB0 && y <= 0xBF;
   const bool r2 = !r0 && !r1 && x >= 0xA8 && x <= 0x137 && y >= 8 && y <= 0x67;
   InventoryView *iv = view_manager->get_inventory_view();
-  if (r2 && (!iv || view_manager->u6_logical_view() != (View *) iv || u6_pp_obj_zone(x, y)))
-    return false; // (PB-4b-4b: the stats / list panels and the inventory's object zones - the widgets for now)
+  if (r2 && (!iv || view_manager->u6_logical_view() != (View *) iv))
+    return false; // (PB-4b-4b: the stats / list panels - the widgets for now)
+  const bool acts = u6_mouse_fresh && (e->button.button == SDL_BUTTON_LEFT || e->button.button == SDL_BUTTON_RIGHT);
+  const bool oz = r2 && u6_pp_obj_zone(x, y);
+  int hr = -1, hx = -1, hy = -1;
+  if (oz && acts && !u6_pp_obj_hit(x, y, hr, hx, hy))
+    return false; // (PB-4b-4b-2: a cell / slot / owner the model cannot say - the widget, as before)
   u6_pp_mouse_own |= own;
   u6_pp_mouse_claimed = true;
   const uint8 btn = view_manager->u6_mouse_btn & 3;
-  if (!u6_mouse_fresh || (e->button.button != SDL_BUTTON_LEFT && e->button.button != SDL_BUTTON_RIGHT))
+  if (!acts)
     return true; // (04BC 0 / no DOS button: nothing - the hold's polls only move B6A3 / B6A5)
+  if (oz) {
+    // [U6 orig] PB-4b-4b-2: 0x15747's hit -> 0x9B / 0x9C, 0x15D54 returns 0x8E: the read ends with B6B3 (24235.c 64-79 takes it)
+    u6_pick_dark = 0;
+    u6_pick_rec = hr; u6_pick_x = hx; u6_pick_y = hy;
+    u6_pp_ok = true; // (B6B3 / B6AF / B6B1 written whole)
+    u6_pp_8e = true;
+    u6_pp_map_end(MapCoord(player->get_actor()->get_location()), NULL);
+    return true;
+  }
   if (r2) {
     u6_pp_mouse_panel(x, y);
     return true;
@@ -9691,6 +9705,54 @@ bool Event::u6_pp_obj_zone(sint16 x, sint16 y) {
   return (x >= 0xF8 && x <= 0x137 && y >= 0x20 && y <= 0x4F) || (x >= 0x110 && x <= 0x11F && y >= 0x10 && y <= 0x1F)
          || (x >= 0xC8 && x <= 0xD7 && ((y >= 0x10 && y <= 0x1F) || (y >= 0x40 && y <= 0x4F)))
          || ((x >= 0xB0 && x <= 0xBF) || (x >= 0xE0 && x <= 0xEF)) && y >= 0x18 && y <= 0x47;
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-4b-2: a fresh press in 0x15747's object rectangles with 04C0 0x92 (15747.c 9, 31-41): B6DF = 0,
+ * B6AF = B6B1 = -1; 0x1E4B7 (1E4B7.c 8-30) - the grid: B6B3 = E70F[((x - 0xF8) >> 4) + ((y - 0x20) >> 4) * 4] (0 -> -1), then B6AF = the
+ * cell + 1; the owner icon: E709 < 0x100 -> B6AF / B6B1 = ds:2C56 / 2C58 (the effect centre), else B6AF = 0; then B6B3 = E709; a miss
+ * writes B6B3 = -1 and 0x1E55E (1E55E.c 6-36) takes the doll: B6AF = the slot, B6B3 = E6E4[slot] (0 / 1 -> -1; slot 7 = E6F2). The
+ * values come from the caches the original reads (ViewManager's E70F / E6E4 as last captured / filled, Event::u6_inv_root); false
+ * when one is unknown (a capture / fill that stopped, E709 -2) or the record has no nuvie object for the script (Script.cpp
+ * u6_pickpocket_read) - the caller leaves the press to the widgets then */
+bool Event::u6_pp_obj_hit(sint16 x, sint16 y, int &rec, int &px, int &py) {
+  rec = px = py = -1;
+  if (!U6ObjListBridge::get()->active())
+    return false; // (the shadow off: none of the caches is kept)
+  if (x >= 0xF8 && x <= 0x137 && y >= 0x20 && y <= 0x4F) {
+    const int cell = ((x - 0xF8) >> 4) + ((y - 0x20) >> 4) * 4, v = view_manager->u6_cache_cell(cell);
+    if (v < 0)
+      return false;
+    rec = v ? v : -1;
+    px = cell + 1;
+  } else if (x >= 0x110 && x <= 0x11F && y >= 0x10 && y <= 0x1F) {
+    if (u6_inv_root < 0)
+      return false; // (-2: a container the model has no record for)
+    rec = u6_inv_root;
+    if (rec < 0x100) {
+      uint16 cx, cy;
+      map_window->u6_effect_centre(cx, cy);
+      px = cx; py = cy;
+    } else
+      px = 0;
+  } else {
+    int slot;
+    if (x >= 0xC8 && x <= 0xD7 && y >= 0x10 && y <= 0x1F) slot = 0;
+    else if (x >= 0xB0 && x <= 0xBF && y >= 0x18 && y <= 0x47) slot = ((y - 0x18) >> 4) + 1;
+    else if (x >= 0xE0 && x <= 0xEF && y >= 0x18 && y <= 0x47) slot = ((y - 0x18) >> 4) + 4;
+    else if (x >= 0xC8 && x <= 0xD7 && y >= 0x40 && y <= 0x4F) slot = 7;
+    else return false;
+    if (!view_manager->u6_cache_slots_known())
+      return false;
+    const int v = view_manager->u6_cache_slot(slot);
+    rec = (v == 0 || v == 1) ? -1 : v;
+    px = slot;
+  }
+  if (rec >= 0x100) {
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    if (!b->active() || !b->record_obj(rec))
+      return false;
+  }
+  return true;
 }
 
 /* [U6 orig] plan 109 §513 PB-4b-4b-1: a fresh press on the inventory panel (04C0 0x92) outside the object zones - 0x15D54 R2 ->

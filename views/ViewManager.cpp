@@ -74,6 +74,7 @@ ViewManager::ViewManager(Configuration *cfg)
  for(int k = 0; k < 9; k++) u6_e6f9[k] = 0;
  for(int k = 0; k < 7; k++) u6_e6f9_hi[k] = 0;
  for(int k = 0; k < 12; k++) u6_e70f[k] = 0;
+ u6_e70f_ok = false; u6_slot_ok = false; u6_e70f_root = -1; u6_e70f_skip = 0; // (PB-4b-4b-2: nothing captured / filled yet)
  u6_e7a1 = 0; u6_e727 = 0; for(int k = 0; k < 4; k++) u6_e7a3[k] = 0; // (BSS: process lifetime, not saved, not reset by Restore)
  memset(u6_svar, 0, sizeof(u6_svar)); // plan 109 §513 2b C3a-2: $0..$9 (BSS, the same lifetime)
  u6_ebb4 = 0; // plan 109 §513 2b C3b: the Seance flag (BSS)
@@ -919,10 +920,12 @@ bool ViewManager::u6_slots_live() const
  * not-readiable class (0xFFFF) writes E6E4[-1] = ds:E6E2, the actor free count (C2a-3b) */
 void ViewManager::u6_cache_fill(Actor *a, Obj *c, bool clear)
 {
+ const bool cleared = clear && a && !c, was = u6_slot_ok;
+ u6_slot_ok = false; // (PB-4b-4b-2: known again only when the fill below runs whole - from a clear, or over known slots)
  if(!u6_slots_live())
    return;
  U6ObjListBridge *b = U6ObjListBridge::get();
- if(clear && a && !c)
+ if(cleared)
    for(int k = 0; k < 8; k++) u6_slot[k] = 0;
  int roster = 8;
  if(a && !c)
@@ -935,6 +938,7 @@ void ViewManager::u6_cache_fill(Actor *a, Obj *c, bool clear)
  std::vector<std::pair<int, int> > kids;
  if(!b->slot_fill_children(root, kids))
    return;
+ u6_slot_ok = cleared || was; // (the loop below writes every slot it finds; without the clear the others stay as they were)
  for(size_t i = 0; i < kids.size(); i++)
    {
     int rec = kids[i].first, word = kids[i].second;
@@ -1100,7 +1104,10 @@ void ViewManager::u6_cache_clear_record(int rec, bool two_handed, int flag_slot,
 {
  if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST cache clear record %d\n", rec); // (§513 F-fade-c2 order check)
  if(!u6_slots_live())
-   return;
+   {
+    u6_slot_ok = false; // (PB-4b-4b-2: a clear the slots missed)
+    return;
+   }
  int k = -1;
  for(int i = 0; i < 8 && k < 0; i++)
    if(u6_slot[i] == rec) k = i;   // [U6 orig] 0x1E644 (1E644.c): the first equal entry, else -1
@@ -1170,6 +1177,17 @@ void ViewManager::u6_e70f_clear()
 {
  for(int k = 0; k < 12; k++)
    u6_e70f[k] = 0;
+ u6_e70f_ok = false; // (PB-4b-4b-2: nuvie's capture - the original 0x1DF45's grid loop - comes later or not at all)
+}
+
+int ViewManager::u6_cache_cell(int k) const
+{
+ if(!u6_e70f_ok || k < 0 || k >= 12 || !U6ObjListBridge::get()->active())
+   return -1;
+ InventoryWidget *w = inventory_view ? inventory_view->get_inventory_widget() : NULL;
+ if(!w || u6_e70f_root != Game::get_game()->get_event()->u6_inv_root || u6_e70f_skip != (int)w->u6_row_offset() * 4)
+   return -1; // (E709 / 07CE moved since the capture without a new one: the cells nuvie has are not the shown grid's)
+ return u6_e70f[k];
 }
 
 /* [U6 orig] plan 109 §513 2b: 0x1DF45's grid after its doll (capstone 0x1DFB6-0x1E138): di = 0x19D00(E709); the skip loop
@@ -1190,6 +1208,7 @@ void ViewManager::u6_e70f_capture()
    {
     if(getenv("U6_SCROLL_TRACE"))
       fprintf(stderr, "U6E70F capture stop: root %d shadow %d (cells kept)\n", root, b && b->active() ? 1 : 0); // (test only)
+    u6_e70f_ok = false; // (PB-4b-4b-2: the cells are not this root's)
     return;
    }
  U6ObjList::Mem &m = b->model();
@@ -1204,6 +1223,7 @@ void ViewManager::u6_e70f_capture()
        if(getenv("U6_SCROLL_TRACE"))
          fprintf(stderr, "U6E70F capture stop: the list ended inside 07CE %d after %d (0x19D59 past the end not modelled, cells 0)\n", skip, si); // (test only)
        u6_e70f_clear();
+       u6_e70f_ok = false; // (PB-4b-4b-2: the original's cells past 0x19D59 unknown)
        return;
       }
     const int st = m.flags[di] & 0x18;
@@ -1219,6 +1239,7 @@ void ViewManager::u6_e70f_capture()
    }
  for(; si < 12; si++)
    u6_e70f[si] = 0;
+ u6_e70f_ok = true; u6_e70f_root = root; u6_e70f_skip = skip;
  if(getenv("U6_SCROLL_TRACE"))
    fprintf(stderr, "U6E70F capture root %d 07CE %d cells %d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n", root, skip, u6_e70f[0], u6_e70f[1], u6_e70f[2],
            u6_e70f[3], u6_e70f[4], u6_e70f[5], u6_e70f[6], u6_e70f[7], u6_e70f[8], u6_e70f[9], u6_e70f[10], u6_e70f[11]); // (test only)
@@ -1300,6 +1321,7 @@ bool ViewManager::u6_look_fill(Actor *actor)
        wrote = true;
       }
    }
+ u6_slot_ok = false; // (PB-4b-4b-2)
  if(!u6_slots_live())
    return wrote;
  for(int k = 0; k < 8; k++) u6_slot[k] = 0;
@@ -1307,6 +1329,7 @@ bool ViewManager::u6_look_fill(Actor *actor)
  std::vector<std::pair<int, int> > kids;
  if(!b->slot_fill_children(actor->get_actor_num(), kids))
    return wrote;
+ u6_slot_ok = true;
  for(size_t i = 0; i < kids.size(); i++)
    {
     int rec = kids[i].first, word = kids[i].second, t = word & 0x3FF;

@@ -72,6 +72,9 @@ class ViewManager
                           // original load does not restore them, 14A6A.c 30-40)
  uint16 u6_e70f[12];      // plan 109 §513 2b: ds:E70F..E726, 0x1DF45's grid cells (records; 0 empty) - the byte E6F9 + N for N 0x16..0x2D
                           // (0x1E272 0x1E27E clears them, 0x1DF45 0x1E0EA / 0x1E105 writes them; BSS 0 at start)
+ bool u6_e70f_ok, u6_slot_ok; // plan 109 §513 PB-4b-4b-2: the cells as the last whole u6_e70f_capture wrote them (a clear / a stop: unknown until the
+                             // next capture); the slots known (a whole clearing fill; a fill without the clear keeps the earlier state)
+ int u6_e70f_root, u6_e70f_skip; // plan 109 §513 PB-4b-4b-2: the E709 / 07CE that capture used
  uint16 u6_e7a1;          // plan 109 §513 2b C3a: ds:E7A1, the conversation's script base (BSS 0, no explicit writer; N 0xA8 / 0xA9)
  uint8 u6_e727;           // plan 109 §513 2b C3a: ds:E727 (N 0x2E) - no dedicated reference: only the indexed E6F9 + 04B3 accesses
  uint8 u6_e7a3[4];        // plan 109 §513 2b C3a: ds:E7A3..E7A6 (N 0xAA..0xAD) - the same (no dedicated reference)
@@ -171,6 +174,9 @@ class ViewManager
  void u6_cache_fill_shown();                       // 0x1E272(E709)
  void u6_cache_fill_member();                      // 0x1E272(roster[04B3])
  int u6_cache_slot(int k) const { return (k >= 0 && k < 8) ? u6_slot[k] : 0; }
+ bool u6_cache_slots_known() const { return u6_slot_ok && u6_slots_live(); } // plan 109 §513 PB-4b-4b-2: E6E4 as the model last filled it
+ int u6_cache_cell(int k) const; // plan 109 §513 PB-4b-4b-2: E70F[k] when captured for the shown E709 / 07CE with the shadow on, else -1
+ void selftest_cache_unknown() { u6_e70f_ok = u6_slot_ok = false; } // (test only: PB-4b-4b-2 - the caches unknown)
  void u6_cache_set_slot(int k, int r) { if(k >= 0 && k < 8) u6_slot[k] = r; }
  void u6_cache_set_flag_member(); // Ready's class 8: E6F9[04B3] = 1 (1E69B.c 36)
  bool u6_look_fill(Actor *actor);
