@@ -9606,7 +9606,7 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
  * the victim). The panel's own keys (16399.c 384-436): '+', '-', '`', '~', F1.. under 8E50 - PB-4b-2a, u6_pp_panel_key; '*'
  * and the stats panel's keys - PB-4b-2b-1, u6_pp_star / u6_pp_stats_enter; '/', F10 (0x91) and the party list's keys -
  * PB-4b-2c, u6_pp_party; TAB and the map focus (0492 1) - PB-4b-3a, u6_pp_map_on / u6_pp_map_tab; its Enter / 'C' / digits -
- * PB-4b-3b */
+ * PB-4b-3b; its panel keys - PB-4b-3c */
 bool Event::u6_pp_key(const SDL_Event *event) {
   ActionKeyType kt = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
   const SDL_Keycode sym = event->key.keysym.sym;
@@ -9631,7 +9631,8 @@ bool Event::u6_pp_key(const SDL_Event *event) {
   // then 0x16125(1) (u6_pp_map_tab); ESC / space -> 16399.c 377-379 (0x16125(0) draws nothing with 0492 1), 0492 = 0, the read
   // goes on; a direction -> 16399.c 268-290 the cursor moved, no pick word (Event::move: INPUT_MODE's range 7 from the player
   // for the view's 0..10 / 0495 test - recorded); Enter, 'C' (04C2 0x82), '1'.. (16399.c 108-117 / 241-253 / 357-374: 0x8E with
-  // the square's / member's picks) - PB-4b-3b; the panel keys (27A9 with 0492 1) - PB-4b-3c: not modelled; any other key returned
+  // the square's / member's picks) - PB-4b-3b; the panel keys (27A9 with 0492 1) - PB-4b-3c: as with 0492 0, the map focus kept
+  // ('/' / F10: 0492 0); any other key returned
   if (!u6_prompt_no_cursor && map_window->get_show_cursor()) {
     if (kt == TOGGLE_CURSOR_KEY) {
       u6_pp_map_tab();
@@ -9693,8 +9694,31 @@ bool Event::u6_pp_key(const SDL_Event *event) {
     const bool on_list = mpv && view_manager->u6_logical_view() == (View *) mpv, fk = fkey >= 0 && fkey < msize;
     const bool live_panel = on_list ? (ch == '+' && (int) mpv->u6_row_offset() < msize - 5) || (ch == '-' && mpv->u6_row_offset() != 0) || fk
                                     : ch == '*' || ch == '/' || fkey == 9 || ch == '+' || ch == '-' || fk || (!stats && (ch == '`' || ch == '~'));
-    if (live_panel || shifted)
-      u6_pp_ok = false; // (PB-4b-3c)
+    // [U6 orig] PB-4b-3c: a panel key of 04C0's view (27A9 as with 0492 0) -> 0x17099's code ('`' / '~' on the inventory: 0x1595D inside
+    // 0x16399, 16399.c 392-396, the key dropped at 454-455); only 0x91 writes 0492 (0x17134: 0),
+    // 0x13A67's 0x16125(1) draws nothing with 0492 1 and the map redraw keeps the cursor at 0493 / 0494 (1297E.c 62-76): the panel
+    // changes as in the no-cursor focus (PB-4b-2a / 2b-1 / 2c) and the map focus stays; '/' / F10 -> the list, 0492 0
+    if (live_panel && !shifted) {
+      if (on_list) {
+        if (fk)
+          u6_pp_panel_key(-1, fkey); // (0x92: the victim's inventory, E70D)
+        else {
+          mpv->u6_raw_scroll(ch == '+' ? 1 : -1); // (0x94 / 0x93: 07CC +- 1, 033A)
+          view_manager->u6_set_033a();
+          view_manager->u6_panel_refresh();
+        }
+      } else if (ch == '*')
+        u6_pp_star();
+      else if (ch == '/' || fkey == 9) {
+        u6_pp_party(); // (u6_raw_party_view: the map cursor hidden, no cursor - 0492 0)
+        return true;
+      } else
+        u6_pp_panel_key(ch, fkey);
+      u6_pp_map_on(false); // (0492 1 kept: the map cursor where it stands)
+      return true;
+    }
+    if (shifted)
+      u6_pp_ok = false; // (a shifted key without its text: not modelled)
     cancelAction(); // returned with the map cursor drawn
     return true;
   }
@@ -9815,6 +9839,8 @@ void Event::u6_pp_panel_key(int ch, int fkey) {
   if (!iv)
     return;
   if (ch == '`' || ch == '~') {
+    u6_cursor_px = 0xF8; // [U6 orig] PB-4b-3c: 16399.c 392-394 - B6A3 / B6A5 = 0xF8 / 0x60 (the combat icon) before 0x1595D
+    u6_cursor_py = 0x60;
     iv->simulate_CB_callback(); // (the combat button: cur_party_member = 04B3)
     return;
   }
