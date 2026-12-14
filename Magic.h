@@ -99,6 +99,7 @@ class Magic : public CallBack {
     // [U6 orig] plan 109 §513 PB-4b-5a: focus0 - ds:0492 was 0 when Use's read picked the staff (the spell routine starts with it)
     struct U6Staff { Actor *holder; Obj *staff; int rec; uint8 spell; bool set; bool focus0; };
     U6Staff u6_staff_staged, u6_staff_cur;
+    bool u6_cast_f0_staged = false, u6_cast_f0_cur = false; // PB-4b-5b: a Cast dispatched at 0492 0 (staged in cast(), current while its spell runs)
     MapCoord u6_select_loc; bool u6_select_valid = false;
     void u6_staff_finish(const U6Staff &s);
     /* TODO
@@ -118,6 +119,7 @@ class Magic : public CallBack {
     bool u6_action_refused() const { return u6_refused; }
     void u6_staff_stage(Actor *holder, Obj *staff, int rec, uint8 spell, bool focus0 = false) { u6_staff_staged = { holder, staff, rec, spell, true, focus0 }; }
     bool u6_staff_focus0() const { return u6_staff_cur.set && u6_staff_cur.focus0; } // (PB-4b-5a: the running spell came from a staff at 0492 0)
+    bool u6_spell_focus0() const { return u6_staff_focus0() || u6_cast_f0_cur; } // (PB-4b-5b: or a Cast at 0492 0 - 24235.c 60-62)
     void u6_staff_unstage() { u6_staff_staged.set = false; } // the Use always clears what the cast did not take
     void display_spell_incantation(uint8 index);
 

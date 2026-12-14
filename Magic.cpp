@@ -290,6 +290,7 @@ bool Magic::cast()
   // easy enough to sort invocations, but would somewhat limit custom spells  
   uint16 index;
   const bool u6typed = Game::get_game()->get_game_type()==NUVIE_GAME_U6 && cast_buffer_len != 0;
+  bool u6_route_row = false; // PB-4b-5b: the spell from a row press (0x15C9F) or a returned key's EBB6[B6B3] - no 0492 write
   // [U6 orig] plan 109i-42 §190: 0x259E6 with B6AF / B6B1 set by a map press (0x15747): [bp-8] = EBB3, the cursor's spell
   // (no typed search, no EBB6 search, no "nothing"), [bp-4] = 1 - 0x25B91-0x25C13 (both books' writes) skipped
   SpellView *u6sv = Game::get_game()->get_view_manager()->get_spell_view();
@@ -305,6 +306,7 @@ bool Magic::cast()
   }
   else if(u6typed)
   {
+	  event->u6_cast_0492 = 1; // [U6 orig] PB-4b-5b: 15F18.c 37 (the typed Enter with letters; without: 16399.c 183 - the list branch below)
 	  event->u6_set_pick(-1, -1); // [U6 orig] §220o: the typed Enter writes B6AF / B6B1 = -1, found (0x16949) or not (0x1695F)
 	  /* [U6 orig] plan 109i-42 §188: the Cast prompt's Enter (0x16855-0x16896) ORs 1 << (letter - 'A') of the typed letters;
 	   * 0x15F18 takes the first spell 0..0x7F of the list's bitmap (ds:EB9A) whose letters (ds:0AF0) give the same mask -
@@ -369,9 +371,13 @@ bool Magic::cast()
 	  if(sv->u6_classic_view())
 	  {
 	    view_spell = sv->u6_take_row_spell();
+	    u6_route_row = view_spell >= 0;
 	    const bool u6keep = sv->u6_take_row_keep(); // W6-1a-2a: a returned key's EBB6[B6B3] writes no pick word
 	    if(view_spell < 0)
+	    {
+	      event->u6_cast_0492 = 1; // [U6 orig] PB-4b-5b: the list's Enter (16399.c 444-445)
 	      view_spell = sv->u6_enter();
+	    }
 	    if(view_spell >= 0 && !u6keep) // [U6 orig] §220o: the row press (0x15C9F) / the list's Enter (0x1702C) write B6AF / B6B1 = -1
 	      event->u6_set_pick(-1, -1);
 	    if(view_spell < 0)
@@ -431,6 +437,10 @@ bool Magic::cast()
   // [U6 orig] plan 109i-42 §186 / §188: 0x25BDF-0x25C13 - the chosen spell (from the list or typed: both leave B6AF /
   // B6B1 = -1 so [bp-4] = 0, 0x16943) is written into both books (EB96 / EB98) before the level / magic / reagent tests
   const bool u6cast = Game::get_game()->get_game_type()==NUVIE_GAME_U6;
+  // [U6 orig] PB-4b-5b: 0492 at 0x25495 (259E6.c 104) - 0 for an icon Cast from the idle focus 0 whose spell came by a row press,
+  // a returned key or a map press, with no 0492 write in the list (24235.c 60-62: Pickpocket's object read then starts with no
+  // cursor; the victim read in between restores 0492, 24235.c 26-31)
+  const bool u6f0 = u6cast && event->u6_cast_icon && event->u6_cast_0492 == 0 && (u6map || u6_route_row);
   if(u6cast && !u6map) // §190: a map press ([bp-4] = 1) writes neither book
   {
     u6_book_quality(spellbook_obj, (uint8)index);
@@ -439,6 +449,7 @@ bool Magic::cast()
 
   if(Game::get_game()->has_unlimited_casting())
   {
+    u6_cast_f0_staged = u6f0;
     return cast_spell_directly(index);
   }
 
@@ -615,6 +626,7 @@ bool Magic::cast()
     if(!paid) { bridge->effects_note_refused();u6_refused=true;return false; }
     if(!cost_ok()) return false;
   }
+  u6_cast_f0_staged = u6f0;
   if(!cast_spell_directly(index)) return false;
 
   if(!u6) event->player->subtract_movement_points(spell_level * 3 + 10);
@@ -685,6 +697,7 @@ bool Magic::cast_spell_directly(uint8 spell_num)
         u6_refused=false;
         // plan 109i-42 §180: the replaced script's staff charge is forgotten; this cast takes the one the Use staged
         u6_staff_cur=u6_staff_staged; u6_staff_staged.set=false;
+        u6_cast_f0_cur=u6_cast_f0_staged; u6_cast_f0_staged=false; // PB-4b-5b (a staff's Use: false)
     }
 	string lua = u6 ? "return run_magic_script(\"" : "run_magic_script(\"";
 	lua += spell[spell_num]->invocation;
@@ -698,7 +711,7 @@ bool Magic::cast_spell_directly(uint8 spell_num)
 		bool good=process_script_return(magic_script->start());
         return u6 ? good : true;
     }
-    u6_staff_cur.set=false;
+    u6_staff_cur.set=false; u6_cast_f0_cur=false;
     return false;
 }
 
@@ -813,7 +826,7 @@ bool Magic::process_script_return(uint8 ret)
   if(ret==NUVIE_SCRIPT_REFUSED)
   {
     Game::get_game()->get_view_manager()->u6_cast_ebab = NULL; // (W6-1a-2a: nuvie's refusal stop - no restore, recorded)
-    u6_staff_cur.set=false; // a refused spell's suffix does not run (plan 109i-42 §180)
+    u6_staff_cur.set=false; u6_cast_f0_cur=false; // a refused spell's suffix does not run (plan 109i-42 §180)
     detach_u6_timer();delete magic_script;magic_script=NULL;
     state=MAGIC_STATE_READY;u6_refused=true;return false;
   }
@@ -822,7 +835,7 @@ bool Magic::process_script_return(uint8 ret)
   Game::get_game()->get_view_manager()->close_all_gumps();
   if(ret == NUVIE_SCRIPT_ERROR)
   {
-    u6_staff_cur.set=false;
+    u6_staff_cur.set=false; u6_cast_f0_cur=false;
     delete magic_script; magic_script = NULL;
     u6_cast_end();
     return false;
@@ -832,6 +845,7 @@ bool Magic::process_script_return(uint8 ret)
   switch(ret)
   {
     case NUVIE_SCRIPT_FINISHED : delete magic_script; magic_script = NULL; state = MAGIC_STATE_READY;
+      u6_cast_f0_cur=false;
       if(u6_staff_cur.set) { U6Staff s=u6_staff_cur; u6_staff_cur.set=false; u6_staff_finish(s); }
       u6_cast_end();
       break;

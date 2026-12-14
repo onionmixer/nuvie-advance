@@ -383,7 +383,7 @@ void ViewManager::close_spell_mode()
 	  spell_view->release_focus();
 	  // [U6 orig] plan 109 §513 W6-1a-2a: the Cast's list ends with 04C0 = EBAB, 033A + 1, 0x13A67 (259E6.c 82-84)
 	  if(game_type == NUVIE_GAME_U6)
-		  { Game::get_game()->get_event()->u6_cast_foreign = false; Game::get_game()->get_event()->u6_cast_focus_close(); } // (W6-1a-2b-1 / 2b-3a: the list is gone)
+		  { Game::get_game()->get_event()->u6_cast_foreign = false; Game::get_game()->get_event()->u6_cast_focus_close(true); } // (W6-1a-2b-1 / 2b-3a: the list is gone; PB-4b-5b: 0492 kept for the dispatch)
 	  if(!Game::get_game()->is_new_style() && game_type == NUVIE_GAME_U6 && u6_cast_list)
 	  {
 		  u6_cast_list = false;

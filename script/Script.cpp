@@ -5622,7 +5622,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,g->get_view_manager()->u6_033a_pending()); return 1; }
     else if(!strcmp(op,"u6-checkpoint")) { // plan 109 §513 2b-1 (test only): Event::update's command checkpoint (0x13A67) now
         g->get_event()->u6_command_checkpoint(); return 0; }
-    else if(!strcmp(op,"prompt-hidden")) { Event *e=g->get_event(); lua_pushboolean(L,e->u6_prompt_no_cursor); lua_pushboolean(L,e->u6_use_first_hidden); lua_pushboolean(L,g->get_magic()->u6_staff_focus0()); return 3; } // plan 109 §513 PB-4b-5a (test only): ds:0492 0 in the prompt, Use's first read ended hidden, the staff's spell at 0492 0
+    else if(!strcmp(op,"prompt-hidden")) { Event *e=g->get_event(); lua_pushboolean(L,e->u6_prompt_no_cursor); lua_pushboolean(L,e->u6_use_first_hidden); lua_pushboolean(L,g->get_magic()->u6_spell_focus0()); lua_pushinteger(L,e->u6_cast_0492); return 4; } // plan 109 §513 PB-4b-5a (test only): ds:0492 0 in the prompt, Use's first read ended hidden, the running spell at 0492 0 (a staff / PB-4b-5b a Cast), the Cast's dispatch 0492
     else if(!strcmp(op,"cursor-state")) { // plan 109i-42 §220a (test only): mode, select_from_inventory, cursor_mode, the map cursor shown, its window x / y, inventory current / focused
         Event *e=g->get_event(); MapWindow *mw=g->get_map_window(); MapCoord c=mw->get_cursorCoord(); ViewManager *vm=g->get_view_manager();
         lua_pushinteger(L,(int)e->get_mode()); lua_pushboolean(L,e->get_input()->select_from_inventory); lua_pushboolean(L,e->cursor_mode);

@@ -648,7 +648,7 @@ void Event::get_inventory_obj(Actor *actor, bool getting_target) {
       view_manager->u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x1E2B5 -> 0x1E272 (the cells before 0x1DF45's doll)
       view_manager->u6_status_number(false);
       view_manager->u6_e70f_capture();
-      if(owned && magic && magic->u6_staff_focus0()) {
+      if(owned && magic && magic->u6_spell_focus0()) { // (PB-4b-5b: a Cast dispatched at 0492 0 too - Magic::cast's u6f0)
         // [U6 orig] plan 109 §513 PB-4b-5a: 24235.c 26-31 restore 0492 after the victim read and 60-62 set 0492 = 2 / 0x16125(1) only
         // when it is not 0 - a staff used at 0492 0 reads the object with no cursor: the state u6_pp_key's ESC leaves, without its
         // commit (B6B3 / B6AF / B6B1 the victim's); 0499 / 049A and 0493 / 0494 kept (16399.c 89-104: TAB -> 0492 2, the cursor)
@@ -5237,7 +5237,9 @@ void Event::u6_cast_up() {
     map_window->set_show_cursor(true); // (the map cursor stays drawn over the map)
 }
 
-void Event::u6_cast_focus_close() {
+void Event::u6_cast_focus_close(bool keep0492) {
+  if (!keep0492)
+    u6_cast_0492 = 0; // [U6 orig] PB-4b-5b: the dispatch value (0x91 too with the focus already 0)
   if (u6_cast_focus == 0)
     return;
   if (u6_cast_focus == 2)
@@ -5255,6 +5257,7 @@ void Event::u6_cast_focus_close() {
 void Event::u6_cast_inv_open() {
   map_window->set_show_cursor(false);
   u6_cast_focus = 2;
+  u6_cast_0492 = 2; // (PB-4b-5b)
   if (view_manager->get_inventory_view())
     view_manager->get_inventory_view()->set_show_cursor(true);
 }
@@ -5301,7 +5304,7 @@ void Event::u6_cast_inv_enter() {
   u6_pick_rec = rec;
   u6_pick_x = px;
   u6_pick_y = py;
-  u6_cast_focus_close();
+  u6_cast_focus_close(true); // [U6 orig] PB-4b-5b: 16399.c 255-265 - the 0x8E with 0492 still 2 (no write)
   u6_cast_list_return(0x8E);
 }
 
@@ -5362,6 +5365,7 @@ void Event::u6_cast_inv_tab() {
   if (view_manager->get_actor_view())
     view_manager->get_actor_view()->set_show_cursor(false); // (W6-1a-2b-3b-2: the stats cursor's TAB too, 04C0 kept)
   u6_cast_focus = 1;
+  u6_cast_0492 = 1; // (PB-4b-5b)
   map_window->centerCursor();
   map_window->moveCursorRelative(u6_cast_cx - 5, u6_cast_cy - 5);
   map_window->set_show_cursor(true);
@@ -5372,7 +5376,7 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
     return false;
   if (mode != KEYINPUT_MODE || callback_target != (CallBack *) magic || !magic || !magic->u6_choosing_spell()) {
     u6_cast_foreign = false;
-    u6_cast_focus_close();
+    u6_cast_focus_close(true); // (nuvie's stale cleanup, no 0492 write)
     return false;
   }
   const SDL_Keycode sym = event->key.keysym.sym;
@@ -5392,6 +5396,7 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
       return true;
     }
     u6_cast_focus = 1;
+    u6_cast_0492 = 1; // (PB-4b-5b)
     u6_cast_cx = u6_cast_cy = 5;
     map_window->centerCursor(); // (the view's centre - the 11 x 11 view's cell (5, 5), any window size)
     map_window->set_show_cursor(true);
@@ -8790,6 +8795,9 @@ bool Event::newAction(EventMode new_mode) {
   switch (new_mode) {
     case CAST_MODE:
       u6_cast_icon = u6_icon_command && game_type_u6(); // [U6 orig] §220o
+      // [U6 orig] PB-4b-5b: 0492 at the Cast's start - the key C 3 (0x13D85), the icon keeps the idle focus (0x141E1; the
+      // list under an entry 1 / 2 is unmodelled - PB-4b-5b-x, recorded)
+      u6_cast_0492 = u6_cast_icon ? (sint8) u6_prev_focus : 3;
       /* TODO check if spellbook ready before changing mode */
       scroll->display_string("Cast-");
       // [U6 orig] 0x141E1/0x141F7: aboard, "Cast-" + "Not while aboard ship!\n" before any spellbook test; the only way

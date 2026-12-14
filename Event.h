@@ -473,13 +473,14 @@ friend class Magic; // FIXME
  int u6_key_ascii(const SDL_Event *ev);                       // plan 109 §513 W6-1a-2b-2: the key's BIOS ASCII (-1 none)
  void u6_cast_foreign_code(uint16 c);                         // W6-1a-2b-2: a 0x17099 code after a switch in the Cast list
  int u6_cast_focus = 0;                                       // plan 109 §513 W6-1a-2b-3a: ds:0492 in that read (1: the map cursor)
+ sint8 u6_cast_0492 = 0;                                     // PB-4b-5b: the Cast's ds:0492 at its dispatch (0x25495): entry key 3 / icon the idle focus, the list's writes
  int u6_mdir = -1; // [U6 orig] plan 109 §513 W6-1b-6a-2c-3b: a latched map Move's direction read focus (1 map, 2 inventory, 0 none; -1 off)
  void u6_mdir_inv_enter();       // W6-1b-6a-2c-3b-2: 0492 = 2's Enter (0x1595D gives 0 for a Move: the read goes on)
  void u6_mdir_inv_tab();         // 0492 = 2 -> 1
  void u6_mdir_inv_off();         // space / ESC: 0x16125(0), 0492 = 0
  bool u6_mdir_inv_key(SDL_Keysym key); // the inventory cursor's other keys (InventoryView::KeyDown)
  sint8 u6_cast_cx = 5, u6_cast_cy = 5;                        // W6-1a-2b-3a: ds:0493 / 0494 (the cursor's cell, 0..10)
- void u6_cast_focus_close();                                  // W6-1a-2b-3a: 0492 = 0, the cursor hidden
+ void u6_cast_focus_close(bool keep0492 = false);             // W6-1a-2b-3a: 0492 = 0, the cursor hidden (keep0492: no 0492 write - PB-4b-5b)
  void u6_cast_inv_open();                                     // plan 109 §513 W6-1a-2b-3b-1: 0492 = 2, the inventory cursor
  void u6_cast_inv_enter();                                    // W6-1a-2b-3b-1: its Enter (0x16125(2), 0x1595D, 0x15747)
  void u6_cast_inv_tab();                                      // W6-1a-2b-3b-1: its TAB (0x16125(0), 0492 = 1)
