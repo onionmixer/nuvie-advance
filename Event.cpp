@@ -9625,7 +9625,8 @@ void Event::u6_pp_map_end(const MapCoord &loc, Actor *a) {
  * press 04BC (0x15DC6.. / 0x15E3C / 0x15E75 / 0x15EFD), any DOS button (the middle one is none):
  *  R0 -> 0x15747 (15747.c 9-30: B6AF / B6B1 = (x >> 4) + 2C56 - 5 / (y >> 4) + 2C58 - 5, B6B3 = 0x2B8E1's record or -1) -> 0x8E;
  *  R1 -> left (B72B & 1, 0x15E46): 0x81 + ((x - 8) >> 4) returned; right only: 0x15CAD (ds:2CC5 + its underline), no key;
- *  R2 -> by 04C0 (0x1585F / 0x158F7 / 0x1595D + 0x15747) - the widgets (PB-4b-4b);
+ *  R2 -> by 04C0 (0x1585F / 0x158F7 / 0x1595D + 0x15747): 0x92 outside the object zones u6_pp_mouse_panel (PB-4b-4b-1), the rest
+ *     the widgets (PB-4b-4b-2..4);
  *  R3 -> 0x8F, B6AF = B6B1 = -1 (0x15F04-0x15F0D), returned.
  * No mouse code writes 0492 / 0493 / 0494. The hook runs at GUI::HandleEvent's top (after the snapshot): a press it takes in R0 /
  * R1 / R3 never reaches a widget, nor does its release. Only the original layout (the rectangles); synthetic clicks bypass it.
@@ -9651,13 +9652,18 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
   const bool r0 = x >= 8 && x <= 0xA7 && y >= 8 && y <= 0xA7, r1 = !r0 && x >= 8 && x <= 0xA7 && y >= 0xB0 && y <= 0xBF;
   const bool r2 = !r0 && !r1 && x >= 0xA8 && x <= 0x137 && y >= 8 && y <= 0x67;
-  if (r2)
-    return false;
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (r2 && (!iv || view_manager->u6_logical_view() != (View *) iv || u6_pp_obj_zone(x, y)))
+    return false; // (PB-4b-4b: the stats / list panels and the inventory's object zones - the widgets for now)
   u6_pp_mouse_own |= own;
   u6_pp_mouse_claimed = true;
   const uint8 btn = view_manager->u6_mouse_btn & 3;
   if (!u6_mouse_fresh || (e->button.button != SDL_BUTTON_LEFT && e->button.button != SDL_BUTTON_RIGHT))
     return true; // (04BC 0 / no DOS button: nothing - the hold's polls only move B6A3 / B6A5)
+  if (r2) {
+    u6_pp_mouse_panel(x, y);
+    return true;
+  }
   if (r0) {
     uint16 ecx, ecy;
     map_window->u6_effect_centre(ecx, ecy);
@@ -9676,6 +9682,50 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
   u6_prompt_no_cursor = false;
   cancelAction(); // (R1 left: 0x81 + n; R3: 0x8F - returned: "nothing", B6B3 as committed; the cancel writes B6AF / B6B1 -1)
   return true;
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-4b-1: 0x15747's object rectangles with 04C0 0x92 (15747.c 31-41): 0x1E4B7 - the grid x 0xF8-0x137
+ * y 0x20-0x4F, the owner icon x 0x110-0x11F y 0x10-0x1F (1E4B7.c 8-11) -, 0x1E55E - the doll slots: x 0xC8-0xD7 y 0x10-0x1F (0), x 0xB0-0xBF
+ * y 0x18-0x47 (1-3), x 0xE0-0xEF y 0x18-0x47 (4-6), x 0xC8-0xD7 y 0x40-0x4F (7) (1E55E.c 6-13): a hit there, an empty cell too, is 0x8E */
+bool Event::u6_pp_obj_zone(sint16 x, sint16 y) {
+  return (x >= 0xF8 && x <= 0x137 && y >= 0x20 && y <= 0x4F) || (x >= 0x110 && x <= 0x11F && y >= 0x10 && y <= 0x1F)
+         || (x >= 0xC8 && x <= 0xD7 && ((y >= 0x10 && y <= 0x1F) || (y >= 0x40 && y <= 0x4F)))
+         || ((x >= 0xB0 && x <= 0xBF) || (x >= 0xE0 && x <= 0xEF)) && y >= 0x18 && y <= 0x47;
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-4b-1: a fresh press on the inventory panel (04C0 0x92) outside the object zones - 0x15D54 R2 ->
+ * 0x1595D (1595D.c 13-21 the guards - 098B 0 here (1 only in Talk), 04BE 1 -, 56-84 the arrows / the row, 86-105 the combat step): the combat
+ * icon x 0xF0-0xFF y 0x58-0x67 (04B3 != 0: roster[04B3]'s mode stepped) and 0;
+ * y >= 0x58: x 0xB0-0xBF 0x9A, 0xC0-0xCF 0x91, 0xD0-0xDF 0x90 (B6B3 -1), 0xE0-0xEF 0x99 - 0x17099's codes as the command row's Enter
+ * (u6_pp_row_enter, PB-4b-2b-2); x 0xF0-0xF7 y < 0x58: y 0x20-0x27 with 07CE != 0 0x95, y 0x48-0x4F with E6F6 - 07CE > 0xC 0x96
+ * (0x17199 / 0x171A4: 0x1E48E / 0x1E45A - u6_raw_page); any other 0 -> 0x15747 (15747.c 9 / 31-41): B6AF = B6B1 = -1, 0x1E4B7 /
+ * 0x1E55E miss: B6B3 -1, B6DF 0 - no code, the read goes on. The map focus (0492 1) stays: no mouse code writes 0492 (0x91 does: 0).
+ * Not modelled: 0x16125(1)'s B6A3 / B6A5 = the cursor cell's pixel after a code with 0492 2 (16125.c 37-60: every panel path - PB-4b-6) */
+void Event::u6_pp_mouse_panel(sint16 x, sint16 y) {
+  InventoryWidget *w = view_manager->get_inventory_view()->get_inventory_widget();
+  const bool mapf = !u6_prompt_no_cursor && map_window->get_show_cursor();
+  int act = -1; // (0..4 the command row's cells, 5 / 6 the arrows, -1 the miss)
+  if (x >= 0xF0 && x <= 0xFF && y >= 0x58)
+    act = 4; // (04B3 0: 1595D's y >= 0x58 miss - the same 0x15747 writes, no step: u6_pp_row_enter(4))
+  else if (y >= 0x58) {
+    if (x >= 0xB0 && x <= 0xEF)
+      act = (x - 0xB0) >> 4;
+  } else if (x >= 0xF0 && x <= 0xF7 && w) {
+    const int skipped = w->u6_row_offset() * 4, shown = (int) w->u6_shown_count();
+    if (y >= 0x20 && y <= 0x27 && skipped != 0)
+      act = 5;
+    else if (y >= 0x48 && y <= 0x4F && shown - skipped > 0xC)
+      act = 6;
+  }
+  if (act >= 0 && act <= 4)
+    u6_pp_row_enter(act);
+  else if (act >= 5)
+    u6_raw_page(act == 6); // (0x1E48E / 0x1E45A's own tests inside)
+  else {
+    u6_pick_rec = -1; u6_pick_x = -1; u6_pick_y = -1; u6_pick_dark = 0;
+  }
+  if (mapf && act != 1)
+    u6_pp_map_on(false); // (as PB-4b-3c's panel keys: the map cursor where it stands)
 }
 
 /* plan 109 §513 PB-4b-4a: a release discarded while an effect runs (Game::update_once) ends the hook's ownership of its button */
