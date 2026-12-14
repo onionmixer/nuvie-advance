@@ -772,12 +772,12 @@ bool Event::select_obj(Obj *obj, Actor *actor, const MapCoord *use_square) {
 /* [U6 orig] plan 109i-42 §244: 0x15747's map branch - B6B3 = 0x2B8E1(the square, roster[2C54]) when the last view showed
  * it, else FFFF (spell_target, §184). Without the model, inside another operation or outside its 11x11 area the mirror
  * keeps its value (nuvie cannot say what the original wrote). */
-void Event::u6_map_pick_rec(int x, int y, int z) {
+bool Event::u6_map_pick_rec(int x, int y, int z) {
   if (!game_type_u6())
-    return;
+    return false;
   U6ObjListBridge *b = U6ObjListBridge::get();
   if (!b->active() || !b->idle_for_query())
-    return;
+    return false;
   const unsigned gen = b->generation();
   bool ok = false;
   int dark = 0;
@@ -785,7 +785,9 @@ void Event::u6_map_pick_rec(int x, int y, int z) {
   if (ok && b->active() && b->generation() == gen) {
     u6_pick_rec = r;
     u6_pick_dark = dark;
+    return true;
   }
+  return false;
 }
 
 /* [U6 orig] plan 109i-42 §246 (S14 step 3): the command's own B6B3 changes after a map pick - Get 0x30F85:18-23, Use
@@ -9603,7 +9605,8 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
  * the directions too - ends the read the same way, no erase (B6B3 = the last commit: a direction's departed cell, ESC's, or
  * the victim). The panel's own keys (16399.c 384-436): '+', '-', '`', '~', F1.. under 8E50 - PB-4b-2a, u6_pp_panel_key; '*'
  * and the stats panel's keys - PB-4b-2b-1, u6_pp_star / u6_pp_stats_enter; '/', F10 (0x91) and the party list's keys -
- * PB-4b-2c, u6_pp_party; TAB and the map focus (0492 1) - PB-4b-3a, u6_pp_map_on / u6_pp_map_tab */
+ * PB-4b-2c, u6_pp_party; TAB and the map focus (0492 1) - PB-4b-3a, u6_pp_map_on / u6_pp_map_tab; its Enter / 'C' / digits -
+ * PB-4b-3b */
 bool Event::u6_pp_key(const SDL_Event *event) {
   ActionKeyType kt = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
   const SDL_Keycode sym = event->key.keysym.sym;
@@ -9627,8 +9630,8 @@ bool Event::u6_pp_key(const SDL_Event *event) {
   // TAB -> 16399.c 216-230: 0492 = 2, with 04C0 != 0x92 04B3 = 2C54 (0 aboard), 04C0 = 0x92, 033A, 0x13A67 (E70D: the victim),
   // then 0x16125(1) (u6_pp_map_tab); ESC / space -> 16399.c 377-379 (0x16125(0) draws nothing with 0492 1), 0492 = 0, the read
   // goes on; a direction -> 16399.c 268-290 the cursor moved, no pick word (Event::move: INPUT_MODE's range 7 from the player
-  // for the view's 0..10 / 0495 test - recorded); Enter, 'C' (04C2 0x82), '1'.. (16399.c 108-117 / 241-253 / 357-370: 0x8E with
-  // the square's / member's picks) - PB-4b-3b, the panel keys (27A9 with 0492 1) - PB-4b-3c: not modelled; any other key returned
+  // for the view's 0..10 / 0495 test - recorded); Enter, 'C' (04C2 0x82), '1'.. (16399.c 108-117 / 241-253 / 357-374: 0x8E with
+  // the square's / member's picks) - PB-4b-3b; the panel keys (27A9 with 0492 1) - PB-4b-3c: not modelled; any other key returned
   if (!u6_prompt_no_cursor && map_window->get_show_cursor()) {
     if (kt == TOGGLE_CURSOR_KEY) {
       u6_pp_map_tab();
@@ -9640,17 +9643,58 @@ bool Event::u6_pp_key(const SDL_Event *event) {
       return true;
     }
     if (kt >= WEST_KEY && kt <= SOUTH_WEST_KEY)
-      return false;
+      return false; // (the keypad with NumLock too: 39C2C.c 39-46 returns scans 0x47..0x51 other than '-' / '+' as 0x100 + scan, 16399.c 268: 0x80)
+    const int msize = game->get_party()->get_party_size();
+    // [U6 orig] PB-4b-3b: Enter, or 'C' (16399.c 108-117: 04C2 0x82 with 0492 1; 'c' upper-cased by 0x3CE63, 16399.c 69-70) -> 16399.c 241-253:
+    // 04BE 1 skips 0497 / 0xA9, 0492 = 0, B6A3 / B6A5 = 0493 / 0494 << 4, 0x15747 (15747.c: B6AF / B6B1 the square, B6B3 = 0x2B8E1's
+    // record when E567 / D7F5 show one, else -1 and B6DF) -> 0x8E; a digit '1'.. (ch - '1' < 8E50; 16399.c 357-374) -> B6DF 0,
+    // 0492 = 0, B6B3 = roster[n], B6AF / B6B1 its square (aboard 2C56 / 2C58) -> 0x8E. The read ends as an owner-icon pick
+    // (select_actor: Cast's MAPCOORD resume - cancelAction would clear B6AF / B6B1); 24235.c 59-79: the name, "No effect"
+    // (an actor, -1, or a map record: flags & 0x18 == 0, 199FF.c 57-58)
+    const auto map_end = [&](const MapCoord &loc, Actor *a) {
+      map_window->set_show_cursor(false); // (0492 = 0)
+      input.type = EVENTINPUT_MAPCOORD;
+      input.u6_map_pick = false;
+      input.use_square_valid = false;
+      input.obj = NULL;
+      input.actor = a;
+      input.set_loc(loc);
+      endAction();
+      doAction();
+    };
+    if (kt == DO_ACTION_KEY || sym == SDLK_RETURN || sym == SDLK_KP_ENTER || ch == 'C' || ch == 'c') {
+      const MapCoord c = map_window->get_cursorCoord();
+      uint16 ecx, ecy; // (0493 / 0494 count from 2C56 - 5 / 2C58 - 5, the 11x11 view - spell_target's frame - not nuvie's window)
+      map_window->u6_effect_centre(ecx, ecy);
+      u6_cursor_px = (sint16) (16 * WRAPPED_COORD(c.x - ((int) ecx - 5), c.z));
+      u6_cursor_py = (sint16) (16 * (c.y - ((int) ecy - 5)));
+      u6_pp_ok = u6_map_pick_rec(c.x, c.y, c.z); // (a new B6B3 whole; false: not modelled - the model off / busy / outside 11x11)
+      u6_set_pick(c.x, c.y);
+      u6_pp_8e = true;
+      map_end(c, NULL);
+      return true;
+    }
+    if (ch > '0' && ch - '1' < msize) {
+      Actor *m = game->get_party()->get_actor((uint8) (ch - '1'));
+      if (m) {
+        const MapCoord l = player->u6_aboard() ? u6_centre_loc() : m->get_location();
+        u6_pick_dark = 0;
+        u6_pick_rec = m->get_actor_num();
+        u6_set_pick(l.x, l.y);
+        u6_pp_8e = true;
+        u6_pp_ok = true;
+        map_end(l, m);
+        return true;
+      }
+    }
     // (the panel keys of 04C0's view only, 16399.c 384-434: on the stats '`' / '~', on the list '/', '*', '`', '~', F10 under
     // 10 members and '+' / '-' out of range are returned keys there too)
-    const int msize = game->get_party()->get_party_size();
     PartyView *mpv = view_manager->get_party_view();
     const bool on_list = mpv && view_manager->u6_logical_view() == (View *) mpv, fk = fkey >= 0 && fkey < msize;
     const bool live_panel = on_list ? (ch == '+' && (int) mpv->u6_row_offset() < msize - 5) || (ch == '-' && mpv->u6_row_offset() != 0) || fk
                                     : ch == '*' || ch == '/' || fkey == 9 || ch == '+' || ch == '-' || fk || (!stats && (ch == '`' || ch == '~'));
-    if (live_panel || shifted || kt == DO_ACTION_KEY || sym == SDLK_RETURN || sym == SDLK_KP_ENTER || ch == 'C' || ch == 'c'
-        || (ch >= '1' && ch - '1' < msize))
-      u6_pp_ok = false; // (PB-4b-3b / 3c)
+    if (live_panel || shifted)
+      u6_pp_ok = false; // (PB-4b-3c)
     cancelAction(); // returned with the map cursor drawn
     return true;
   }

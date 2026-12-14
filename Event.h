@@ -530,7 +530,7 @@ friend class Magic; // FIXME
  bool u6_latch_pending = false; // [U6 orig] plan 109 §513 W6-1b-6b-1: ds:0578 left set - the next command read is 0x8E
  bool u6_use_stale = false; // [U6 orig] plan 109 §513 W6-1b-6b-2b-2: the potion / orb read ended by 0xA9 - the helper goes on with the words as they are
  int u6_pick_dark = 0; // [U6 orig] §246: ds:B6DF, 0x15747's black view tile (BSS 0)
- void u6_map_pick_rec(int x, int y, int z); // 0x15747's map branch on the model (kept when the model cannot say)
+ bool u6_map_pick_rec(int x, int y, int z); // 0x15747's map branch on the model (kept when the model cannot say: false)
  void u6_pick_command(char cmd); // §246: Get 0x30F85 / Use 0x35809 / Look 0x302F7's own B6B3 changes on the model
  bool game_type_u6();
  uint8 u6_look_list_0492 = 0; // [U6 orig] plan 109 §513 W6-1b-6b-3b: ds:0492 at the Look's spell-list read (0 / 1 map / 2 inventory)
