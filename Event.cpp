@@ -9626,7 +9626,7 @@ void Event::u6_pp_map_end(const MapCoord &loc, Actor *a) {
  *  R0 -> 0x15747 (15747.c 9-30: B6AF / B6B1 = (x >> 4) + 2C56 - 5 / (y >> 4) + 2C58 - 5, B6B3 = 0x2B8E1's record or -1) -> 0x8E;
  *  R1 -> left (B72B & 1, 0x15E46): 0x81 + ((x - 8) >> 4) returned; right only: 0x15CAD (ds:2CC5 + its underline), no key;
  *  R2 -> by 04C0 (0x1585F / 0x158F7 / 0x1595D + 0x15747): 0x92 outside the object zones u6_pp_mouse_panel (PB-4b-4b-1), in them
- *     u6_pp_obj_hit (PB-4b-4b-2); the stats / list panels the widgets (PB-4b-4b-3 / 4);
+ *     u6_pp_obj_hit (PB-4b-4b-2); 0x90 u6_pp_mouse_stats (PB-4b-4b-3); the list the widgets (PB-4b-4b-4);
  *  R3 -> 0x8F, B6AF = B6B1 = -1 (0x15F04-0x15F0D), returned.
  * No mouse code writes 0492 / 0493 / 0494. The hook runs at GUI::HandleEvent's top (after the snapshot): a press it takes in R0 /
  * R1 / R2 (the inventory panel; an object zone only when u6_pp_obj_hit knows it) / R3 never reaches a widget, nor does its release. Only the original layout (the rectangles); synthetic clicks bypass it.
@@ -9653,10 +9653,12 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
   const bool r0 = x >= 8 && x <= 0xA7 && y >= 8 && y <= 0xA7, r1 = !r0 && x >= 8 && x <= 0xA7 && y >= 0xB0 && y <= 0xBF;
   const bool r2 = !r0 && !r1 && x >= 0xA8 && x <= 0x137 && y >= 8 && y <= 0x67;
   InventoryView *iv = view_manager->get_inventory_view();
-  if (r2 && (!iv || view_manager->u6_logical_view() != (View *) iv))
-    return false; // (PB-4b-4b: the stats / list panels - the widgets for now)
+  ActorView *av = view_manager->get_actor_view();
+  const bool stats = r2 && av && view_manager->u6_logical_view() == (View *) av; // (04C0 0x90: 0x158F7 - PB-4b-4b-3)
+  if (r2 && !stats && (!iv || view_manager->u6_logical_view() != (View *) iv))
+    return false; // (PB-4b-4b: the list panel - the widgets for now)
   const bool acts = u6_mouse_fresh && (e->button.button == SDL_BUTTON_LEFT || e->button.button == SDL_BUTTON_RIGHT);
-  const bool oz = r2 && u6_pp_obj_zone(x, y);
+  const bool oz = r2 && !stats && u6_pp_obj_zone(x, y);
   int hr = -1, hx = -1, hy = -1;
   if (oz && acts && !u6_pp_obj_hit(x, y, hr, hx, hy))
     return false; // (PB-4b-4b-2: a cell / slot / owner the model cannot say - the widget, as before)
@@ -9672,6 +9674,10 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
     u6_pp_ok = true; // (B6B3 / B6AF / B6B1 written whole)
     u6_pp_8e = true;
     u6_pp_map_end(MapCoord(player->get_actor()->get_location()), NULL);
+    return true;
+  }
+  if (stats) {
+    u6_pp_mouse_stats(x, y);
     return true;
   }
   if (r2) {
@@ -9788,6 +9794,20 @@ void Event::u6_pp_mouse_panel(sint16 x, sint16 y) {
   }
   if (mapf && act != 1)
     u6_pp_map_on(false); // (as PB-4b-3c's panel keys: the map cursor where it stands)
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-4b-3: a fresh press on the stats panel (04C0 0x90) - 0x15D54 R2 -> 0x158F7 (158F7.c 8-30): y > 0x57 with
+ * x 0xB0-0xBF 0x9A, 0xC0-0xCF 0x91, 0xD0-0xDF 0x92 (B6B3 = -1), 0xE0-0xEF 0x99 -> 0x17099 as the stats cursor's Enter (u6_pp_stats_button);
+ * anything else 0: no 0x15747 for 0x90, nothing written, the read goes on. The stats cursor stays on its button (no 0x16125(2) - the
+ * click's pixel is B6A3 / B6A5); the map focus stays but for 0x91 (0492 = 0), as u6_pp_mouse_panel. 0x16125(1)'s pixel write: PB-4b-6 */
+void Event::u6_pp_mouse_stats(sint16 x, sint16 y) {
+  if (y <= 0x57 || x < 0xB0 || x > 0xEF)
+    return;
+  const bool mapf = !u6_prompt_no_cursor && map_window->get_show_cursor();
+  const int b = (x - 0xB0) >> 4;
+  u6_pp_stats_button(b);
+  if (mapf && b != 1)
+    u6_pp_map_on(false);
 }
 
 /* plan 109 §513 PB-4b-4a: a release discarded while an effect runs (Game::update_once) ends the hook's ownership of its button */
@@ -10089,9 +10109,13 @@ void Event::u6_pp_star() {
  * 0 0x9A, 1 0x91 (the party list: u6_pp_party), 2 0x92 with B6B3 = FFFF ('*'), 3 0x99 - never 0, so no 0x8E (16399.c 255-262) */
 void Event::u6_pp_stats_enter() {
   ActorView *av = view_manager->get_actor_view();
-  if (!av)
-    return;
-  const int b = av->u6_cursor_button();
+  if (av)
+    u6_pp_stats_button(av->u6_cursor_button());
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-4b-3: 0x158F7's code for the stats button b (0..3 = x 0xB0 / 0xC0 / 0xD0 / 0xE0) done by 0x17099 - the
+ * cursor's Enter and the mouse (u6_pp_mouse_stats) share it */
+void Event::u6_pp_stats_button(int b) {
   if (b == 2)
     u6_pp_star();
   else if (b == 0 || b == 3)

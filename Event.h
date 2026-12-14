@@ -579,6 +579,7 @@ friend class Magic; // FIXME
  void u6_pp_panel_key(int ch, int fkey);
  void u6_pp_star();
  void u6_pp_stats_enter();
+ void u6_pp_stats_button(int b); // plan 109 §513 PB-4b-4b-3: 0x158F7's code for the stats button b, by 0x17099
  void u6_pp_row_enter(int x); // plan 109 §513 PB-4b-2b-2
  void u6_pp_party(); // plan 109 §513 PB-4b-2c
  void u6_pp_map_on(bool centre); // plan 109 §513 PB-4b-3a
@@ -594,6 +595,7 @@ friend class Magic; // FIXME
  static bool u6_pp_obj_zone(sint16 x, sint16 y); // plan 109 §513 PB-4b-4b-1: 0x15747's object rectangles (04C0 0x92)
  bool u6_pp_obj_hit(sint16 x, sint16 y, int &rec, int &px, int &py); // plan 109 §513 PB-4b-4b-2: 0x1E4B7 / 0x1E55E's B6B3 / B6AF / B6B1 (false: unknown)
  void u6_pp_mouse_panel(sint16 x, sint16 y);
+ void u6_pp_mouse_stats(sint16 x, sint16 y); // plan 109 §513 PB-4b-4b-3: 0x158F7 by the mouse
  bool u6_first_prompt(); // §220c: the first-level object prompt of Look, Talk or Drop (0x1421B -> 0x17099)
  bool u6_prompt_key(const SDL_Event *event); // §220c: true if the key was taken
 
