@@ -596,6 +596,7 @@ friend class Magic; // FIXME
  bool u6_pp_obj_hit(sint16 x, sint16 y, int &rec, int &px, int &py); // plan 109 §513 PB-4b-4b-2: 0x1E4B7 / 0x1E55E's B6B3 / B6AF / B6B1 (false: unknown)
  void u6_pp_mouse_panel(sint16 x, sint16 y);
  void u6_pp_mouse_stats(sint16 x, sint16 y); // plan 109 §513 PB-4b-4b-3: 0x158F7 by the mouse
+ void u6_pp_mouse_list(sint16 x, sint16 y); // plan 109 §513 PB-4b-4b-4: 0x1585F by the mouse
  bool u6_first_prompt(); // §220c: the first-level object prompt of Look, Talk or Drop (0x1421B -> 0x17099)
  bool u6_prompt_key(const SDL_Event *event); // §220c: true if the key was taken
 

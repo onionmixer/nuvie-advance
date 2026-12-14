@@ -9626,7 +9626,7 @@ void Event::u6_pp_map_end(const MapCoord &loc, Actor *a) {
  *  R0 -> 0x15747 (15747.c 9-30: B6AF / B6B1 = (x >> 4) + 2C56 - 5 / (y >> 4) + 2C58 - 5, B6B3 = 0x2B8E1's record or -1) -> 0x8E;
  *  R1 -> left (B72B & 1, 0x15E46): 0x81 + ((x - 8) >> 4) returned; right only: 0x15CAD (ds:2CC5 + its underline), no key;
  *  R2 -> by 04C0 (0x1585F / 0x158F7 / 0x1595D + 0x15747): 0x92 outside the object zones u6_pp_mouse_panel (PB-4b-4b-1), in them
- *     u6_pp_obj_hit (PB-4b-4b-2); 0x90 u6_pp_mouse_stats (PB-4b-4b-3); the list the widgets (PB-4b-4b-4);
+ *     u6_pp_obj_hit (PB-4b-4b-2); 0x90 u6_pp_mouse_stats (PB-4b-4b-3); 0x91 u6_pp_mouse_list (PB-4b-4b-4);
  *  R3 -> 0x8F, B6AF = B6B1 = -1 (0x15F04-0x15F0D), returned.
  * No mouse code writes 0492 / 0493 / 0494. The hook runs at GUI::HandleEvent's top (after the snapshot): a press it takes in R0 /
  * R1 / R2 (the inventory panel; an object zone only when u6_pp_obj_hit knows it) / R3 never reaches a widget, nor does its release. Only the original layout (the rectangles); synthetic clicks bypass it.
@@ -9655,10 +9655,12 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
   InventoryView *iv = view_manager->get_inventory_view();
   ActorView *av = view_manager->get_actor_view();
   const bool stats = r2 && av && view_manager->u6_logical_view() == (View *) av; // (04C0 0x90: 0x158F7 - PB-4b-4b-3)
-  if (r2 && !stats && (!iv || view_manager->u6_logical_view() != (View *) iv))
-    return false; // (PB-4b-4b: the list panel - the widgets for now)
+  PartyView *pv = view_manager->get_party_view();
+  const bool list = r2 && !stats && pv && view_manager->u6_logical_view() == (View *) pv; // (04C0 0x91: 0x1585F - PB-4b-4b-4)
+  if (r2 && !stats && !list && (!iv || view_manager->u6_logical_view() != (View *) iv))
+    return false; // (no panel of the read's: the widgets)
   const bool acts = u6_mouse_fresh && (e->button.button == SDL_BUTTON_LEFT || e->button.button == SDL_BUTTON_RIGHT);
-  const bool oz = r2 && !stats && u6_pp_obj_zone(x, y);
+  const bool oz = r2 && !stats && !list && u6_pp_obj_zone(x, y);
   int hr = -1, hx = -1, hy = -1;
   if (oz && acts && !u6_pp_obj_hit(x, y, hr, hx, hy))
     return false; // (PB-4b-4b-2: a cell / slot / owner the model cannot say - the widget, as before)
@@ -9678,6 +9680,10 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
   }
   if (stats) {
     u6_pp_mouse_stats(x, y);
+    return true;
+  }
+  if (list) {
+    u6_pp_mouse_list(x, y);
     return true;
   }
   if (r2) {
@@ -9807,6 +9813,46 @@ void Event::u6_pp_mouse_stats(sint16 x, sint16 y) {
   const int b = (x - 0xB0) >> 4;
   u6_pp_stats_button(b);
   if (mapf && b != 1)
+    u6_pp_map_on(false);
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-4b-4: a fresh press on the party list (04C0 0x91) - 0x15D54 R2 -> 0x1585F (IDA 0x1585F-0x158F6): y <= 0x18
+ * 0; x > 0xC0 -> 0x90 with B6B3 = ((y - 0x1C) sar 4) + 07CC, x > 0xB0 -> 0x92 with B6B3 = ((y - 0x18) sar 4) + 07CC - the code kept only
+ * while 8E50 > B6B3 (signed; B6B3 stays written either way; y 0x19-0x1B in the names: 07CC - 1, so -1 with 07CC 0 and 04B3 kept);
+ * x <= 0xB0: y < 0x28 with 07CC != 0 -> 0x93, y >= 0x58 with 07CC < 8E50 - 5 -> 0x94; else 0 (no 0x15747 for 0x91). 0x17099:
+ * 0x90 / 0x92 0x1713C / 0x17154 (04C0, B6B3 >= 0 -> 04B3, 033A: the 0x92 one is the list's F-key path u6_pp_panel_key(-1, n)), 0x93 /
+ * 0x94 0x1718D / 0x17193 (07CC -/+ 1, 033A, as '-' / '+'). No code writes 0492: the map focus stays */
+void Event::u6_pp_mouse_list(sint16 x, sint16 y) {
+  PartyView *pv = view_manager->get_party_view();
+  ActorView *av = view_manager->get_actor_view();
+  if (!pv || !av || y <= 0x18)
+    return;
+  const int size = game->get_party()->get_party_size(), top = (int) pv->u6_row_offset();
+  const bool mapf = !u6_prompt_no_cursor && map_window->get_show_cursor();
+  const auto sar4 = [](int v) { return v >= 0 ? v >> 4 : -((-v + 15) >> 4); }; // (the 8086 sar: rounds down)
+  int code = 0;
+  if (x > 0xB0) {
+    const sint16 b = (sint16) (sar4(y - (x > 0xC0 ? 0x1C : 0x18)) + top);
+    u6_pick_rec = b;
+    if (size > b)
+      code = x > 0xC0 ? 0x90 : 0x92;
+  } else if (y < 0x28 && top != 0)
+    code = 0x93;
+  else if (y >= 0x58 && top < size - 5)
+    code = 0x94;
+  if (!code)
+    return;
+  if (code == 0x92)
+    u6_pp_panel_key(-1, u6_pick_rec);
+  else if (code == 0x90) {
+    if (u6_raw_view((View *) av) && view_manager->u6_033a_pending())
+      view_manager->u6_panel_refresh();
+  } else {
+    pv->u6_raw_scroll(code == 0x94 ? 1 : -1); // (0x17193 / 0x1718D: 07CC +- 1, 033A)
+    view_manager->u6_set_033a();
+    view_manager->u6_panel_refresh();
+  }
+  if (mapf)
     u6_pp_map_on(false);
 }
 
