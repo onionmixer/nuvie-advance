@@ -2774,6 +2774,18 @@ GUI_status MapWindow::MouseDown (int x, int y, int button)
 	Actor *player = actor_manager->get_player();
 	Obj	*obj = get_objAtMousePos (x, y);
 
+	// [U6 orig] 0x163FE: no double click. Keep nuvie's for idle presses only.
+	if(button == USE_BUTTON && event->u6_cursor_active())
+	{
+		u6_idle_press = event->get_mode() == MOVE_MODE || event->get_mode() == EQUIP_MODE;
+		if(!u6_idle_press)
+		{
+			set_mouseup(0, button);
+			wait_for_mousedown(0);
+			wait_for_mouseclick(0);
+		}
+	}
+
 	// [U6 orig] every new map press copies the mouse pixel to ds:B6A3/B6A5 (0x16399; plan 102b)
 	if(x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h)
 		event->u6_note_cursor((sint16)(x - area.x), (sint16)(y - area.y));
@@ -2870,6 +2882,13 @@ GUI_status MapWindow::MouseDown (int x, int y, int button)
 
 GUI_status MapWindow::MouseUp(int x, int y, int button)
 {
+	if(button == USE_BUTTON && game->get_event()->u6_cursor_active())
+	{
+		if(!u6_idle_press)
+			set_mouseup(0, button); // the widget stamps even an unmatched release
+		u6_idle_press = false;
+	}
+
 	// cancel dragging and movement no matter what button is released
 	if(selected_obj)
 	{

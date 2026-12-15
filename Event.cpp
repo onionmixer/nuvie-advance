@@ -904,6 +904,8 @@ bool Event::select_target(uint16 x, uint16 y, uint8 z, sint8 sub_x, sint8 sub_y)
                              (sint16)(16 * ((sint16)y - ref_y) + sub_y - 8));
       if (d < 0)
         return select_direction(0, 0);
+      if (game->is_orig_style())
+        u6_b6d9 = d; // [U6 orig] 0x15E27: only a direction writes B6D9
       return select_direction(u6_dir_step_x[d], u6_dir_step_y[d]);
     }
     if (sub_x >= 0 && sub_y >= 0 && u6_press_dir_input) {
@@ -925,6 +927,7 @@ bool Event::select_target(uint16 x, uint16 y, uint8 z, sint8 sub_x, sint8 sub_y)
       sint8 d = u6_press_dir((sint16)(px - cx), (sint16)(py - cy));
       if (d < 0)
         return select_direction(0, 0);
+      u6_b6d9 = d; // [U6 orig] 0x15E27, skipped at the centre (0x15DF5)
       return select_direction(u6_dir_step_x[d], u6_dir_step_y[d]);
     }
     return select_direction(x - input.target_init->x,

@@ -131,6 +131,7 @@ class MapWindow: public GUI_Widget
  bool walking;
  bool u6_walk_sample_new, u6_walk_new; // plan 47: the first sample of a walking press / its first step not yet tried
  bool look_on_left_click;
+ bool u6_idle_press = false;
  bool looking; // used to stop look_on_left_click from triggering during mouseup from left button walking, failed drag, or input mode
 
  bool window_updated;
