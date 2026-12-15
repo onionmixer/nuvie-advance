@@ -511,6 +511,8 @@ friend class Magic; // FIXME
  void u6_idle_map_cursor(); // [U6 orig] plan 109i-42 §220a: the idle TAB's map cursor (0x16D89, ds:0492 0 -> 1)
  bool u6_prompt_was_hidden = false; // [U6 orig] §220h: the hidden state the last endAction cleared
  bool u6_drop_src_hidden = false; // §220h: Drop's object picked with no cursor (0492 0 kept by 0x30B6A), past the quantity
+ bool u6_spell_hidden = false; // PB-4b-5c-1: a focus-0 spell's target read started with no cursor (until TAB / its end)
+ bool u6_spell_hidden_key(const SDL_Event *event); // PB-4b-5c-1: its keys (true: taken)
  bool u6_prompt_no_cursor = false; // [U6 orig] plan 109i-42 §220c: a Look / Talk / Drop prompt whose cursor space / ESC hid (ds:0492 = 0)
  bool u6_drop_location_prompt(); // §220h
  int u6_inv_root = 0; // [U6 orig] plan 109i-42 §220m: ds:E709 - the record (actor number / object record) whose inventory the panel last drew (0x1E2B5, the container moves 0x171D9 / 0x171E1); BSS 0 at start, kept by a reload

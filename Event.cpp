@@ -8480,8 +8480,18 @@ void Event::doAction() {
       if(refused()) return;
     }
 
-    if (magic->is_waiting_for_location() || magic->is_waiting_for_obj())
+    if (magic->is_waiting_for_location() || magic->is_waiting_for_obj()) {
       get_target("");
+      // [U6 orig] PB-4b-5c-1: a spell dispatched at 0492 0 reads its target with no cursor (223BC.c 32-37: 04BE = 1, 0495 only
+      // when 0492 != 0, 0x17099; 24235.c 26-31 the same, 0492 saved / restored) - the first read only; a later read's 0492
+      // (TAB / map Enter / an inventory pick / the mouse) is unmodelled: a traced stop
+      const uint8 sr = game_type_u6() && mode == INPUT_MODE ? magic->u6_take_spell_read() : 0;
+      if (sr == 1) {
+        u6_prompt_hide_cursor();
+        u6_spell_hidden = true;
+      } else if (sr == 2 && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST stop: a focus-0 spell's later target read (PB-4b-5c-3, recorded)\n");
+    }
     else if (magic->is_waiting_for_direction())
       get_direction("");
     else if (magic->is_waiting_for_inventory_obj()) {
@@ -8940,6 +8950,7 @@ void Event::endAction(bool prompt) {
   }
   u6_prompt_was_hidden = u6_prompt_no_cursor; // §220h: read by u6_drop_select right after the object pick
   u6_prompt_no_cursor = false; // [U6 orig] §220c: the prompt is over
+  u6_spell_hidden = false; // (PB-4b-5c-1)
   u6_rest_gather_owner = NULL;
   if (prompt) {
     scroll->display_string("\n");
@@ -9569,7 +9580,72 @@ bool Event::u6_mdir_inv_key(SDL_Keysym key) {
   return true;
 }
 
+/* [U6 orig] PB-4b-5c-1: a focus-0 spell's target read with no cursor (0x17099, 04BE = 1, 0492 0): 16399.c 89-104 TAB -> 04C0 0x92:
+ * 0492 2, the inventory cursor; else 1, the map cursor at 0493 / 0494 = 5, 5 (0495 7, 0497 1); the panel keys of 04C0 in place
+ * (16399.c 384-436 - u6_pp_key's per-view sets) - not modelled here: a traced stop, the read goes on (PB-4b-5c-2); any other key
+ * returned -> 223BC.c 38-44 / 24235.c 32-47 with the stale B6B3 / B6AF / B6B1, at least one -1 on every 0492-0 route (the row
+ * press, a returned key's row branch, the staff's doll / grid pick): "nothing", "No effect" - nuvie's cancel (resume nil) */
+bool Event::u6_spell_hidden_key(const SDL_Event *event) {
+  if (!u6_spell_hidden || event->type != SDL_KEYDOWN)
+    return false;
+  if (!u6_prompt_no_cursor || mode != INPUT_MODE || !(last_mode == CAST_MODE || last_mode == SPELL_MODE) || !magic
+      || !(magic->is_waiting_for_location() || magic->is_waiting_for_obj())) {
+    u6_spell_hidden = false;
+    return false;
+  }
+  const SDL_Keycode sym = event->key.keysym.sym;
+  if (u6_modifier_only(sym))
+    return true; // (no BIOS key: the read goes on)
+  if (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
+    return false; // (nuvie's hot keys; the original's Alt codes in a read - recorded)
+  ActionKeyType kt = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (kt == TOGGLE_CURSOR_KEY) {
+    u6_spell_hidden = false;
+    u6_prompt_no_cursor = false;
+    if (iv && view_manager->u6_logical_view() == (View *) iv) { // (04C0 0x92: 0492 2 - the logical panel, as the panel keys below)
+      iv->set_show_cursor(true);
+      iv->grab_focus();
+      input.select_from_inventory = true;
+    } else { // (0492 1: the map cursor at 5, 5)
+      map_window->centerCursor();
+      map_window->set_show_cursor(true);
+      input.select_from_inventory = false;
+    }
+    return true;
+  }
+  const bool esc = kt == CANCEL_ACTION_KEY || sym == SDLK_ESCAPE || sym == SDLK_SPACE;
+  const int fkey = (sym >= SDLK_F1 && sym <= SDLK_F10 && !(event->key.keysym.mod & (KMOD_SHIFT | KMOD_CTRL))) ? (int) (sym - SDLK_F1) : -1;
+  const int ch = (sym >= SDLK_F1 && sym <= SDLK_F10) ? -1 : u6_key_ascii(event);
+  const bool shifted = !esc && ch < 0 && (event->key.keysym.mod & KMOD_SHIFT) && sym > 0x20 && sym <= 0x7E
+                       && !(sym >= SDLK_a && sym <= SDLK_z);
+  const int size = game->get_party()->get_party_size();
+  const bool fk = fkey >= 0 && fkey < size;
+  PartyView *pv = view_manager->get_party_view();
+  ActorView *av = view_manager->get_actor_view();
+  View *lv = view_manager->u6_logical_view();
+  bool panel;
+  if (pv && lv == (View *) pv) { // (04C0 0x91: 16399.c 420-434)
+    const int top = (int) pv->u6_row_offset();
+    panel = (ch == '+' && top < size - 5) || (ch == '-' && top != 0) || fk;
+  } else if (av && lv == (View *) av) // (04C0 0x90: 16399.c 397-417 - '`' / '~' returned)
+    panel = ch == '*' || ch == '/' || fkey == 9 || ch == '+' || ch == '-' || fk;
+  else // (04C0 0x92: 16399.c 384-395)
+    panel = ch == '*' || ch == '/' || fkey == 9 || ch == '+' || ch == '-' || ch == '`' || ch == '~' || fk;
+  if (panel || shifted) {
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: a focus-0 spell's hidden target read - a panel key (PB-4b-5c-2, recorded)\n");
+    return true;
+  }
+  u6_spell_hidden = false;
+  u6_prompt_no_cursor = false;
+  cancelAction(); // returned
+  return true;
+}
+
 bool Event::u6_prompt_key(const SDL_Event *event) {
+  if (u6_spell_hidden_key(event))
+    return true;
   if (event->type == SDL_KEYDOWN && u6_pp_read()) {
     // [U6 orig] plan 109 §513 PB-4b-1: a modifier / lock key alone gives no BIOS key - the read goes on (consumed: the
     // keybinder would cancel an unbound key, Keys.cpp handle_wrong_key_pressed)
