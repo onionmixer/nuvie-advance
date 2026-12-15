@@ -793,7 +793,7 @@ bool Event::select_obj(Obj *obj, Actor *actor, const MapCoord *use_square) {
 /* [U6 orig] plan 109i-42 §244: 0x15747's map branch - B6B3 = 0x2B8E1(the square, roster[2C54]) when the last view showed
  * it, else FFFF (spell_target, §184). Without the model, inside another operation or outside its 11x11 area the mirror
  * keeps its value (nuvie cannot say what the original wrote). */
-bool Event::u6_map_pick_rec(int x, int y, int z) {
+bool Event::u6_map_pick_query(int x, int y, int z, int &rec, int &dark) {
   if (!game_type_u6())
     return false;
   U6ObjListBridge *b = U6ObjListBridge::get();
@@ -801,14 +801,17 @@ bool Event::u6_map_pick_rec(int x, int y, int z) {
     return false;
   const unsigned gen = b->generation();
   bool ok = false;
-  int dark = 0;
-  int r = b->spell_target(x, y, z, 0, ok, &dark, true);
-  if (ok && b->active() && b->generation() == gen) {
-    u6_pick_rec = r;
-    u6_pick_dark = dark;
-    return true;
-  }
-  return false;
+  rec = b->spell_target(x, y, z, 0, ok, &dark, true);
+  return ok && b->active() && b->generation() == gen;
+}
+
+bool Event::u6_map_pick_rec(int x, int y, int z) {
+  int rec, dark;
+  if (!u6_map_pick_query(x, y, z, rec, dark))
+    return false;
+  u6_pick_rec = rec;
+  u6_pick_dark = dark;
+  return true;
 }
 
 /* [U6 orig] plan 109i-42 §246 (S14 step 3): the command's own B6B3 changes after a map pick - Get 0x30F85:18-23, Use
@@ -8476,7 +8479,9 @@ void Event::doAction(int u6_tk_rec) {
     if (input.type == EVENTINPUT_MAPCOORD) {
       if (magic->is_waiting_for_location()) {
         // [U6 orig] 0x16A3A hides on Enter. A press (0x15E2D) keeps the target's focus through 0x24031.
-        if (input.u6_map_pick && u6_tk_focus >= 0 && u6_cmd_focus2 == (u6_tk_focus == 2) && u6_prompt_was_hidden == (u6_tk_focus == 0))
+        if (u6_tk_rec >= 0x100)
+          u6_dir_focus = 0; // [U6 orig] 0x16A3A -> 0x24031: sticky, cursor hidden
+        else if (input.u6_map_pick && u6_tk_focus >= 0 && u6_cmd_focus2 == (u6_tk_focus == 2) && u6_prompt_was_hidden == (u6_tk_focus == 0))
           u6_dir_focus = u6_enter_pick ? 0 : u6_tk_focus;
         u6_tk_focus = -1;
         const bool resumed = magic->resume(*input.loc, u6_tk_rec);
@@ -9850,18 +9855,34 @@ int Event::u6_spell_dir_key(SDL_Keycode ds, int &ddx, int &ddy) {
 }
 
 // [U6 orig] 0x1E52D / 0x16D2B: the record and the flight destination are independent.
-bool Event::u6_tk_location_end(int rec, int x, int y) {
+bool Event::u6_tk_location_end(int rec, int x, int y, int map_dark) {
   U6ObjListBridge *b = U6ObjListBridge::get();
   uint16 level;
   map_window->get_word_level(&level);
   int sx, sy;
   if (!magic->u6_tk_current() || !b->idle_for_query() || level > 5 || level != b->model().level
       || !player->get_actor() || !b->record_xy(player->get_actor()->get_actor_num(), sx, sy)
-      || x < 0 || x == 0xFFFF || y == 0xFFFF
-      || (y != -1 && (rec < 0 || rec >= 0x100 || !game->get_actor_manager()->get_actor((uint8)rec))))
+      || x < 0 || x == 0xFFFF || y == 0xFFFF)
+    return false;
+  if (map_dark >= 0) {
+    Obj *obj = b->record_obj(rec);
+    if (y < 0 || rec < -1 || (rec >= 0x100 && (!obj || b->obj_record(obj) != rec)))
+      return false;
+  } else if (y != -1 && (rec < 0 || rec >= 0x100))
+    return false;
+  if (rec >= 0 && rec < 0x100 && !game->get_actor_manager()->get_actor((uint8)rec))
     return false;
 
-  if (u6_tk_focus == 2) {
+  if (map_dark >= 0) {
+    // [U6 orig] 0x16A06-0x16A55, 0x15748-0x15814: 04BE keeps 0497 and skips A9.
+    u6_tk_focus = 0;
+    u6_cursor_px = u6_sdir_cx << 4;
+    u6_cursor_py = u6_sdir_cy << 4;
+    u6_pick_dark = 0;
+    u6_set_pick(x, y);
+    u6_pick_rec = rec;
+    u6_pick_dark = map_dark;
+  } else if (u6_tk_focus == 2) {
     u6_cast_panel_cursor(view_manager->get_inventory_view());
     u6_pick_dark = 0;
     u6_set_pick(-1, -1);
@@ -10532,8 +10553,34 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
     const SDL_Keycode cs = event->key.keysym.sym;
     const bool tk_map = u6_tk_focus == 1 && u6_cell_known && u6_0497 == 1
         && map_window->get_show_cursor() && u6_tk_panel_ready();
-    if (tk_map && cs >= SDLK_SPACE && cs < SDLK_SCANCODE_MASK) {
-      const int ch = u6_key_ascii(event); // [U6 orig] 0x16D05: ordinary digits only
+    const ActionKeyType ck = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
+    if (tk_map) {
+      int dx, dy;
+      const int dir = u6_spell_dir_key(cs, dx, dy);
+      if (dir >= 0) {
+        // [U6 orig] 0x164EC, 0x16ACA: matching walk bindings already do both in move().
+        static const ActionKeyType walk[] = { NORTH_KEY, NORTH_EAST_KEY, EAST_KEY, SOUTH_EAST_KEY,
+                                              SOUTH_KEY, SOUTH_WEST_KEY, WEST_KEY, NORTH_WEST_KEY };
+        if (ck == walk[dir] || !magic->u6_tk_current() || !U6ObjListBridge::get()->idle_for_query())
+          return false;
+        u6_b6d9 = dir;
+        u6_move_cell(dx, dy);
+        return true;
+      }
+      const int ch = cs >= SDLK_SPACE && cs < SDLK_SCANCODE_MASK ? u6_key_ascii(event) : -1;
+      if (cs == SDLK_RETURN || cs == SDLK_KP_ENTER || (cs == SDLK_c && ch < 0) || ch == 'C' || ch == 'c') {
+        // [U6 orig] 0x16610, 0x16B5C: all three take 0x15747's record, even on a stack.
+        if (!magic->u6_tk_current() || !player->get_actor())
+          return false;
+        const MapCoord centre = u6_centre_loc();
+        const int x = centre.x + u6_sdir_cx - 5, y = centre.y + u6_sdir_cy - 5;
+        int rec, dark;
+        if (x != WRAPPED_COORD(x, centre.z) || y != WRAPPED_COORD(y, centre.z)
+            || !u6_map_pick_query(x, y, centre.z, rec, dark))
+          return false;
+        return u6_tk_location_end(rec, x, y, dark);
+      }
+      // [U6 orig] 0x16D05: ordinary digits only
       Party *party = game->get_party();
       if (ch >= '1' && ch <= '9' && ch - '1' < party->get_party_size()) {
         const int rec = party->u6_raw_roster()[ch - '1'];
@@ -10547,7 +10594,6 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
         return u6_tk_location_end(rec, x, y);
       }
     }
-    const ActionKeyType ck = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
     if (tk_map && ck == TOGGLE_CURSOR_KEY) {
       u6_spell_inv_open(true, true);
       return true;

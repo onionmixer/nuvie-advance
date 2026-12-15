@@ -660,7 +660,13 @@ uint8 ScriptThread::resume_with_location(MapCoord loc, int u6_tk_rec)
    {
       lua_pushinteger(L, u6_tk_rec);
       lua_setfield(L, -2, "u6_tk_rec");
-      lua_pushcfunction(L, nscript_u6_tk_path);
+      if(u6_tk_rec >= 0x100)
+      {
+         nscript_obj_new(L, U6ObjListBridge::get()->record_obj(u6_tk_rec));
+         lua_setfield(L, -2, "u6_tk_obj");
+      }
+      lua_pushinteger(L, Game::get_game()->get_event()->u6_pick_dark);
+      lua_pushcclosure(L, nscript_u6_tk_path, 1);
       lua_setfield(L, -2, "u6_tk_path");
    }
    return resume(1);
@@ -3893,7 +3899,8 @@ static int nscript_u6_tk_path(lua_State *L)
 	Event *e = g->get_event();
 	U6ObjListBridge *b = U6ObjListBridge::get();
 	int x, y;
-	if(!g->get_magic()->u6_tk_current(L) || e->get_mode() != CAST_MODE || e->u6_pick_dark
+	if(!g->get_magic()->u6_tk_current(L) || e->get_mode() != CAST_MODE
+	   || e->u6_pick_dark != lua_tointeger(L, lua_upvalueindex(1))
 	   || luaL_checkinteger(L, 2) != e->u6_pick_rec || luaL_checkinteger(L, 3) != e->u6_pick_x
 	   || luaL_checkinteger(L, 4) != e->u6_pick_y || luaL_checkinteger(L, 5) != b->model().level
 	   || !b->record_xy(luaL_checkinteger(L, 1), x, y))

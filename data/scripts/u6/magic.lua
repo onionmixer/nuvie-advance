@@ -363,7 +363,8 @@ function select_actor_or_obj_with_projectile(projectile_tile, caster)
 	if caster == nil then caster = magic_get_caster() end
 
 	local loc = select_location_with_prompt("On what: ")
-	-- [U6 orig] 0x23EE4 names B6B3 even when another actor occupies the square.
+	local item, reached
+	-- [U6 orig] 0x23EB7-0x23F39: name B6B3, fly even to an empty square.
 	if g_magic_spell_num == 0x15 and g_magic_target == nil and loc and loc.u6_tk_rec ~= nil then
 		local current = u6_effects_call_guard()
 		local rec = loc.u6_tk_rec
@@ -372,7 +373,9 @@ function select_actor_or_obj_with_projectile(projectile_tile, caster)
 			return loc.u6_tk_path(caster.actor_num, rec, loc.x, loc.y, loc.z, ...)
 		end
 		if not path_state() then return end
-		print(Actor.u6_name(Actor.get(rec)))
+		if rec >= 0x100 then item = loc.u6_tk_obj
+		elseif rec >= 0 then item = Actor.get(rec) end
+		print(rec >= 0x100 and u6_obj_name(item) or u6_record_name(item))
 		print("\n")
 		if not path_state() then return end
 		magic_casting_fade_effect(caster)
@@ -380,32 +383,22 @@ function select_actor_or_obj_with_projectile(projectile_tile, caster)
 		if not x then return end
 		local source = caster
 		if x ~= caster.x or y ~= caster.y or loc.z ~= caster.z then source = {x=x, y=y, z=loc.z} end
-		local reached, hx, hy = u6_spell_path(projectile_tile, source, loc)
+		local hx, hy
+		reached, hx, hy = u6_spell_path(projectile_tile, source, loc)
 		if reached then
 			if not path_state() then return end
 		elseif not path_state(hx, hy) then return end
-		magic_no_effect() -- 0x23F43: actor even on a blocked path
-		return
-	end
-	local item = map_get_actor(loc)
-	if item == nil then
-		item = map_get_obj(loc)
-	end
-	
-	if item ~= nil then
-		print(item.luatype == "actor" and Actor.u6_name(item) or item.name) -- [U6 orig] 0x23EE4 for an actor: 0x1D15C's name (plan 109i-42 §157)
 	else
-		print("nothing")
+		item = map_get_actor(loc)
+		if item == nil then item = map_get_obj(loc) end
+		print(u6_record_name(item))
+		print("\n")
+		magic_casting_fade_effect(caster)
+		if loc == nil then magic_no_effect() return end
+		reached = u6_spell_path(projectile_tile, caster, loc)
 	end
 
-	print("\n")
-
-	magic_casting_fade_effect(caster)
-
-	-- [U6 orig] Telekinesis 0x23E67 (plan 109i-42 §171): the path 0x2BB2F(0x17F, 8) when there are coordinates; then no
-	-- [U6 orig] target / an actor (record < 0x100, 0x23F43) -> "No effect" BEFORE a failed path -> "\nBlocked\n" + sound 0xD
-	if loc == nil then magic_no_effect() return end
-	local reached = u6_spell_path(projectile_tile, caster, loc)
+	-- [U6 orig] 0x23F43: no record or an actor before the blocked flight test.
 	if item == nil or item.luatype == "actor" then magic_no_effect() return end
 	if not reached then
 		if caster_is_player() then print("\nBlocked\n") play_sfx(SFX_FAILURE) end
