@@ -9709,8 +9709,8 @@ void Event::u6_sdir_inv_left(bool read_open) {
  * 04BE 0 no 0x15747 after it (the Cast list's, u6_cast_inv_enter, has one); the top icon over a container root -> 0x9F (0x171CB: up).
  * A cell: u6_sdir_inv_cell. Traced stops: the stats icon 0xD0 (B6B3 = FFFF, 0x90) and an actor root's top icon (0x171B7), both
  * with 0492 2 kept - 3b-2b-3. The 0x13A67 after each code takes the model's 033A too (u6_raw_panel): a trap / torch record deleted in the shown inventory (1AC65.c), a torch made there (1A968.c) - the member's inventory
- * drawn again from the root (0x1E2B5). Recorded: the original's Cast also leaves it set by every reagent spent (0x217AF -> 1B8B8.c,
- * after 259E6.c's last 0x13A67); nuvie's Magic::cast spends them outside the model and does not */
+ * drawn again from the root (0x1E2B5). The Cast leaves it set too, by every reagent spent from the shown inventory (0x217AF -> 1B8B8.c, after
+ * 259E6.c's 0x13A67 before the spell; U6ObjListBridge::cast_reagent) */
 void Event::u6_sdir_inv_enter() {
   InventoryView *iv = view_manager->get_inventory_view();
   if (!iv)

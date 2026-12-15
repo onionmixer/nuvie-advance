@@ -584,6 +584,21 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
  * block's saved object: clearing it would hide its loss) - a typed stop then */
 static int u6_qword(Obj *o);
 static int u6_objw(Obj *o);
+
+/* [U6 orig] plan 109 §513 PB-4b-5c-3b-2b-2r: Cast's 0x217AF (217AF.c) spends one unit of each reagent by 0x1B8B8(1, t, caster): the
+ * first record of type t under the caster (quality 0 asked: any), its count - 1, or 0x1AC65 for the last unit; 033A = 1 for either
+ * while the caster's inventory shows (04C0 0x92, roster[04B3]). The same 0x1B8B8 as converse_items' DELETE. The caster's count /
+ * quality words are nuvie's own until then (sync_payload copies the type words only; the Cast has just written its book's quality) */
+int U6ObjListBridge::cast_reagent(Actor *caster, int t)
+{
+    if(!shadow) return 0;
+    const int par = caster->get_actor_num();
+    for(int r = 0x100; r < U6ObjList::N && !cmd_on && txns.empty(); r++) // (inside another operation converse_items stops)
+        if(rec_obj[r] && !bound_destroyed(rec_obj[r]) && (m->flags[r] & 0x18) && m->is_desc(par, r))
+            m->qty[r] = u6_qword(rec_obj[r]) & 0xFFFF;
+    return converse_items(caster, false, t, 0, 1, "cast reagent");
+}
+
 /* [U6 orig] plan 109 §370: the conversation's NEW 0x20574 -> 0x1B701(qword, word, npc) and DELETE 0x2056C -> 0x1B8B8(qword,
  * word, npc), qword = (qual << 8 | quant) & 0xFFFF and the full word (0x20555-0x2058A; nothing else in the wrapper). The model
  * decides (a copy first, then live) and nuvie's objects follow its records: a new record becomes a nuvie object in npc's
@@ -594,10 +609,10 @@ static int u6_objw(Obj *o);
  * with its location bits (0x10 at the npc, 0x08 in a bag), the child's subtree with it - so Glen's cremation (converse.b 47:
  * DELETE a member's corpse 0x153) leaves the corpse's things in the member's inventory; nuvie's delete_obj took them along. A
  * deleted record inside another deleted one (nuvie's recursive delete) or a spill into a readied slot stays a typed stop. */
-int U6ObjListBridge::converse_items(Actor *a, bool add, int word, int qual, int quant)
+int U6ObjListBridge::converse_items(Actor *a, bool add, int word, int qual, int quant, const char *name)
 {
     if(!shadow) return 0;
-    const char *what = add ? "converse NEW" : "converse DELETE";
+    const char *what = name ? name : add ? "converse NEW" : "converse DELETE";
     char b[220];
     if(cmd_on || !txns.empty()) { snprintf(b, sizeof(b), "%s: inside another operation", what); stop(b); return -1; }
     sync_payload();

@@ -612,6 +612,13 @@ bool Magic::cast()
   {
     if (1<<shift&spell[index]->reagents)
     {
+      // [U6 orig] plan 109 §513 PB-4b-5c-3b-2b-2r: 0x217AF -> 0x1B8B8 on the model (nuvie's own removal of a stack's last unit
+      // stopped the shadow and lost the spell). -1: the model stopped there - nothing spent twice, cost_ok refuses
+      if(u6 && bridge->cast_reagent(caster, obj_n_reagent[shift]) != 0)
+      {
+        if(!cost_ok()) return false;
+        continue;
+      }
       // FIXME Although we just checked, maybe something is messed up, so we
       // should probably check that we're not passing NULL to delete_obj
       caster->inventory_del_object(obj_n_reagent[shift],1,0);

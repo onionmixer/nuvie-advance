@@ -850,7 +850,10 @@ public:
     bool converse_leave_drop(Actor *a);                        // plan 109 §368: 0x1F048's drop loop, before Party::remove_actor
     // plan 109 §370: the conversation's NEW (0x20574 -> 0x1B701) / DELETE (0x2056C -> 0x1B8B8) on actor a's things:
     // 1 translated (nuvie's own op skipped), 0 no shadow, -1 stopped (nuvie's own op follows in compatibility)
-    int converse_items(Actor *a, bool add, int word, int qual, int quant);
+    int converse_items(Actor *a, bool add, int word, int qual, int quant, const char *name = NULL); // (name: for the stops' text)
+    // plan 109 §513 PB-4b-5c-3b-2b-2r: Cast's 0x217AF -> 0x1B8B8(1, t, caster): one unit of reagent t - 1 done, 0 no shadow
+    // (nuvie's own removal then), -1 stopped (nothing more is spent: the Cast is refused)
+    int cast_reagent(Actor *caster, int t);
     int converse_give(Actor *from, Actor *to, int word, int qual);   // plan 109 §371: GIVE 0x20632 (1 / 0 / -1 as above)
     int recut_seen = 0;                                        // plan 109 F4c-1: Mem::recut already parked
     std::vector<std::pair<Obj *, int> > f4c_kids_out;   // (F4c-1: the consumed entry's children, now actor r's)
