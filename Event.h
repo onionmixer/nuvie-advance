@@ -513,6 +513,12 @@ friend class Magic; // FIXME
  bool u6_drop_src_hidden = false; // §220h: Drop's object picked with no cursor (0492 0 kept by 0x30B6A), past the quantity
  bool u6_spell_hidden = false; // PB-4b-5c-1: a focus-0 spell's target read started with no cursor (until TAB / its end)
  bool u6_spell_dir_hidden = false; // PB-4b-5c-3a: a spell's direction read (04BE 0) with no keyboard cursor (0497 0)
+ int u6_0497_get() const { return u6_0497; } // PB-4b-5c-3b-1 (the test op u6-0497, read-only)
+ bool u6_spell_dir_focus = false; // PB-4b-5c-3b-1: the map focus (0492 1) in a spell's direction read, its cell 0493 / 0494 below
+ int u6_sdir_cx = 5, u6_sdir_cy = 5;
+ bool u6_spell_dir_keep_pick = false; // PB-4b-5c-3b-1: the read's returned key keeps B6AF / B6B1 (cancelAction's clear skipped)
+ bool u6_sdir_panel_key(const SDL_Event *event); // PB-4b-5c-3a / 3b-1: a panel key of the logical view (a traced stop, 3c)
+ void u6_spell_dir_return(); // PB-4b-5c-3b-1: the direction read's returned key (not 0x80)
  bool u6_spell_hidden_key(const SDL_Event *event); // PB-4b-5c-1: its keys (true: taken)
  bool u6_prompt_no_cursor = false; // [U6 orig] plan 109i-42 §220c: a Look / Talk / Drop prompt whose cursor space / ESC hid (ds:0492 = 0)
  bool u6_drop_location_prompt(); // §220h

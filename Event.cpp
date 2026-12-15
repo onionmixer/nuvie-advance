@@ -8497,14 +8497,16 @@ void Event::doAction() {
       // [U6 orig] PB-4b-5c-3a: a spell's direction read is 0x17099 with 04BE = 0 (Wind Change 0x25427-0x2542D; Telekinesis
       // 23E67.c 63-69); each time the read reaches 16399.c 84-87 with 04BE 0 and 0497 0 it runs 0x16125(0) and 0492 = 0 - no
       // keyboard cursor. nuvie's get_direction shows the use cursor (0492 1's, §220e). With 0497 set (sticky: TAB from 0492 0, 101-102)
-      // 0492 stays as it stood - not modelled here: a traced stop, nuvie's cursor kept
+      // 0492 stays as it stood (PB-4b-5c-3b-1): nuvie's direct cast (SPELL_MODE, no list) is 0492 0 - no cursor as with 0497 0; a
+      // Cast's list ends with 0492 1 (16399.c 182-186 / 444-445, 15F18.c 37) or the icon's row with the idle focus, then the spell's
+      // earlier reads change it - the live 0492 is not modelled: a traced stop, nuvie's cursor kept
       if (game_type_u6() && !game->is_new_style() && mode == INPUT_MODE && (last_mode == CAST_MODE || last_mode == SPELL_MODE)) {
-        if (u6_0497 == 0) {
+        if (u6_0497 == 0 || last_mode == SPELL_MODE) {
           map_window->set_show_use_cursor(false);
           map_window->set_show_cursor(false);
           u6_spell_dir_hidden = true;
         } else if (getenv("U6_OBJLIST_TRACE"))
-          fprintf(stderr, "U6OBJLIST stop: a spell's direction read with 0497 set (PB-4b-5c-3b, recorded)\n");
+          fprintf(stderr, "U6OBJLIST stop: a Cast spell's direction read with 0497 set (PB-4b-5c-3b-2, recorded)\n");
       }
     }
     else if (magic->is_waiting_for_inventory_obj()) {
@@ -8690,7 +8692,10 @@ void Event::cancelAction() {
   if (mode == MOVE_MODE) {
     player->pass();
   } else if (mode == CAST_MODE || (game->get_game_type()==NUVIE_GAME_U6 && mode==SPELL_MODE)) {
-    u6_set_pick(-1, -1); // [U6 orig] §220o: the list's cancel (0x16F7B) / the typed cancel (0x1695F)
+    if (u6_spell_dir_keep_pick) // (PB-4b-5c-3b-1: a direction read's returned key writes no B6AF / B6B1 - 16399.c 438-442 is 04C0 0xA1's)
+      u6_spell_dir_keep_pick = false; // (consumed here, before the script resumes)
+    else
+      u6_set_pick(-1, -1); // [U6 orig] §220o: the list's cancel (0x16F7B) / the typed cancel (0x1695F)
     if (magic->is_waiting_to_resume())
       magic->resume();
     else {
@@ -8965,6 +8970,7 @@ void Event::endAction(bool prompt) {
   u6_prompt_no_cursor = false; // [U6 orig] §220c: the prompt is over
   u6_spell_hidden = false; // (PB-4b-5c-1)
   u6_spell_dir_hidden = false; // (PB-4b-5c-3a)
+  u6_spell_dir_focus = false; // (PB-4b-5c-3b-1)
   u6_rest_gather_owner = NULL;
   if (prompt) {
     scroll->display_string("\n");
@@ -9594,6 +9600,47 @@ bool Event::u6_mdir_inv_key(SDL_Keysym key) {
   return true;
 }
 
+/* [U6 orig] PB-4b-5c-3a / 3b-1: a key of a spell's direction read that reaches 27A9 as a panel key of 04C0 (16399.c 383-436) - not
+ * modelled in this read (PB-4b-5c-3c): a traced stop, the key swallowed; a shifted printable key without its text counts as one */
+bool Event::u6_sdir_panel_key(const SDL_Event *event) {
+  const SDL_Keycode ds = event->key.keysym.sym;
+  const ActionKeyType dk = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
+  const int dfk = (ds >= SDLK_F1 && ds <= SDLK_F10 && !(event->key.keysym.mod & (KMOD_SHIFT | KMOD_CTRL))) ? (int) (ds - SDLK_F1) : -1;
+  const int dch = (ds >= SDLK_F1 && ds <= SDLK_F10) ? -1 : u6_key_ascii(event);
+  const bool dshift = dk != CANCEL_ACTION_KEY && ds != SDLK_ESCAPE && ds != SDLK_SPACE && dch < 0 && (event->key.keysym.mod & KMOD_SHIFT)
+                      && ds > 0x20 && ds <= 0x7E && !(ds >= SDLK_a && ds <= SDLK_z);
+  const int dsize = game->get_party()->get_party_size();
+  const bool dfkk = dfk >= 0 && dfk < dsize;
+  PartyView *dpv = view_manager->get_party_view();
+  ActorView *dav = view_manager->get_actor_view();
+  InventoryView *div = view_manager->get_inventory_view();
+  View *dlv = view_manager->u6_logical_view();
+  bool dpanel = false;
+  if (dpv && dlv == (View *) dpv) {
+    const int top = (int) dpv->u6_row_offset();
+    dpanel = (dch == '+' && top < dsize - 5) || (dch == '-' && top != 0) || dfkk;
+  } else if (dav && dlv == (View *) dav)
+    dpanel = dch == '*' || dch == '/' || dfk == 9 || dch == '+' || dch == '-' || dfkk;
+  else if (div && dlv == (View *) div)
+    dpanel = dch == '*' || dch == '/' || dfk == 9 || dch == '+' || dch == '-' || dch == '`' || dch == '~' || dfkk;
+  if (dpanel || dshift) {
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: a spell's direction read - a panel key (PB-4b-5c-3c, recorded)\n");
+    return true;
+  }
+  return false;
+}
+
+/* [U6 orig] PB-4b-5c-3b-1: the direction read's returned key (not 0x80): Wind Change "nowhere.\n" (0x25437), Telekinesis 0x15F5 -
+ * nuvie's cancel resumes the script with nil. 16399.c writes B6AF / B6B1 for it only as its Enter / digit picks (241-253,
+ * 357-374) - the cancel's clear (Cast's list cancel, 438-442) skipped. endAction clears the read's flags */
+void Event::u6_spell_dir_return() {
+  map_window->set_show_cursor(false);
+  u6_spell_dir_keep_pick = true;
+  cancelAction();
+  u6_spell_dir_keep_pick = false;
+}
+
 /* [U6 orig] PB-4b-5c-1: a focus-0 spell's target read with no cursor (0x17099, 04BE = 1, 0492 0): 16399.c 89-104 TAB -> 04C0 0x92:
  * 0492 2, the inventory cursor; else 1, the map cursor at 0493 / 0494 = 5, 5 (0495 7, 0497 1); the panel keys of 04C0 in place
  * (16399.c 384-436 - u6_pp_key's per-view sets) - not modelled here: a traced stop, the read goes on (PB-4b-5c-2); any other key
@@ -9602,18 +9649,110 @@ bool Event::u6_mdir_inv_key(SDL_Keysym key) {
 bool Event::u6_spell_hidden_key(const SDL_Event *event) {
   if (event->type != SDL_KEYDOWN)
     return false;
+  if (u6_spell_dir_focus) {
+    // [U6 orig] PB-4b-5c-3b-1: the direction read (04BE 0) with the map focus (0492 1, after TAB): a direction (16399.c 268-290)
+    // moves 0493 / 0494 within 0..10 (0495 7 covers the 11x11 view; out of it the key is swallowed), B6D9 set, nothing returned;
+    // Enter or 'C' (04C2 0x82, 108-117) -> 241-253: 0x8E, or 0xA9 with 0497 and a right-click command (2CC5 != 0xFF, 244-246),
+    // 0497 = 0 (247), 0492 = 0 (249) - 0x17099's
+    // 0x17109 returns 2CC5 to the reader and sets the latch 0578 unless 0x82 / 0x89 / 0xAA (u6_raw_repeat) -;
+    // B6A3 / B6A5 = 0493 / 0494 << 4 (250-251), 0x15747 at the cell (FUN_1464_1107); a member's digit (357-374: B6DF 0, 0492 0, B6B3 =
+    // roster[n], B6AF / B6B1 its square, aboard 2C56 / 2C58) -> 0x8E; neither is 0x80: the returned key (u6_spell_dir_return);
+    // space / ESC (377-381) -> 0492 0, the read goes on with no cursor; TAB (216-229) -> 0492 2 - PB-4b-5c-3b-2; the panel keys of
+    // 04C0 (27A9) - PB-4b-5c-3c; any other key returned. A mouse press in this focus is nuvie's (recorded)
+    if (!game_type_u6() || mode != INPUT_MODE || !(last_mode == CAST_MODE || last_mode == SPELL_MODE) || !magic
+        || !magic->is_waiting_for_direction()) {
+      u6_spell_dir_focus = false;
+      return false;
+    }
+    if (view_manager->gumps_are_active())
+      return false; // (nuvie's gumps: cancelAction would close them and leave the read - no write here)
+    const SDL_Keycode fs = event->key.keysym.sym;
+    if (u6_modifier_only(fs))
+      return true;
+    if (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
+      return false;
+    if (game->user_paused())
+      return true;
+    static const struct { SDL_Keycode k; sint8 x, y; } fdir[] = {
+      { SDLK_UP, 0, -1 }, { SDLK_PAGEUP, 1, -1 }, { SDLK_RIGHT, 1, 0 }, { SDLK_PAGEDOWN, 1, 1 }, { SDLK_DOWN, 0, 1 },
+      { SDLK_END, -1, 1 }, { SDLK_LEFT, -1, 0 }, { SDLK_HOME, -1, -1 },
+      { SDLK_KP_8, 0, -1 }, { SDLK_KP_9, 1, -1 }, { SDLK_KP_6, 1, 0 }, { SDLK_KP_3, 1, 1 }, { SDLK_KP_2, 0, 1 },
+      { SDLK_KP_1, -1, 1 }, { SDLK_KP_4, -1, 0 }, { SDLK_KP_7, -1, -1 } };
+    for (size_t i = 0; i < sizeof(fdir) / sizeof(fdir[0]); i++)
+      if (fs == fdir[i].k) {
+        u6_b6d9 = get_original_dir_code(get_direction_code(fdir[i].x, fdir[i].y)); // (0x164F1-0x16552)
+        const int nx = u6_sdir_cx + fdir[i].x, ny = u6_sdir_cy + fdir[i].y;
+        if (nx >= 0 && nx <= 10 && ny >= 0 && ny <= 10) {
+          u6_sdir_cx = nx;
+          u6_sdir_cy = ny;
+          map_window->moveCursorRelative(fdir[i].x, fdir[i].y);
+        }
+        return true;
+      }
+    const ActionKeyType fk = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
+    if (fk == TOGGLE_CURSOR_KEY) {
+      if (getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST stop: a spell's direction read - TAB from the map focus (PB-4b-5c-3b-2, recorded)\n");
+      return true;
+    }
+    if (fk == CANCEL_ACTION_KEY || fs == SDLK_ESCAPE || fs == SDLK_SPACE) {
+      map_window->set_show_cursor(false);
+      u6_spell_dir_focus = false;
+      u6_spell_dir_hidden = true;
+      return true;
+    }
+    // (the keypad's 1..9 - KP5 too, scan 0x4C - are 0x100 + scan whatever NumLock, 39C2C.c 39-46: no digit, no text)
+    const bool fkp = fs >= SDLK_KP_1 && fs <= SDLK_KP_9;
+    const int fch = (fs >= SDLK_F1 && fs <= SDLK_F10) || fkp ? -1 : u6_key_ascii(event);
+    if (fs == SDLK_RETURN || fs == SDLK_KP_ENTER || (fs == SDLK_c && fch < 0) || fch == 'C' || fch == 'c') { // (the key's text first)
+      CommandBar *fcb = game->get_command_bar();
+      const sint8 pa = fcb ? fcb->get_selected_action() : -1;
+      if (u6_0497 != 0 && pa >= 0) { // (0xA9)
+        const int c = 0x81 + pa;
+        if (c != 0x82 && c != 0x89 && c != 0xAA)
+          u6_latch_pending = true;
+      }
+      u6_0497 = 0;
+      u6_cursor_px = (sint16) (u6_sdir_cx << 4);
+      u6_cursor_py = (sint16) (u6_sdir_cy << 4);
+      const MapCoord c = map_window->get_cursorCoord();
+      u6_map_pick_rec(c.x, c.y, c.z); // (0x15747 at the cell)
+      u6_set_pick(c.x, c.y);
+      u6_spell_dir_return();
+      return true;
+    }
+    const int fsize = game->get_party()->get_party_size();
+    if (fch > '0' && fch - '1' < fsize) {
+      Actor *m = game->get_party()->get_actor((uint8) (fch - '1'));
+      if (m) {
+        const MapCoord l = player->u6_aboard() ? u6_centre_loc() : m->get_location();
+        u6_pick_dark = 0;
+        u6_pick_rec = m->get_actor_num();
+        u6_set_pick(l.x, l.y);
+        u6_spell_dir_return();
+        return true;
+      }
+    }
+    if (u6_sdir_panel_key(event))
+      return true;
+    u6_spell_dir_return();
+    return true;
+  }
   if (u6_spell_dir_hidden) {
-    // [U6 orig] PB-4b-5c-3a: the direction read with 0492 0 (16399.c 89-107): TAB (04C0 != 0x9E, 098B 0) opens a focus (0492 1 /
-    // 2, 0495 7, 0497 1 at 101-102 - PB-4b-5c-3b), the keys then reach 27A9 where the panel keys of 04C0 act (383-436 -
-    // PB-4b-5c-3c), any other key is returned: the eight direction keys (the arrows, Home / PgUp / End / PgDn, the keypad
-    // without NumLock) are 0x80 with B6D9 (0x164F1-0x16552) - the direction, taken here whatever nuvie binds them to or
-    // direction_selects_target says; Enter / ESC / a letter are not ("nowhere.\n" for Wind Change 0x25437, 0x15F5 for
-    // Telekinesis 23E67.c 87-88) - nuvie's cancel resumes the script with nil
+    // [U6 orig] PB-4b-5c-3a: the direction read with 0492 0 (16399.c 89-107): TAB (04C0 != 0x9E / 0xA1, 098B 0 - inside a Cast spell
+    // 04C0 is EBAB, 259E6.c 82; in nuvie never 0x9E / 0xA1: u6_restore_ebab maps those to the inventory - a nuvie route constraint) opens a focus (0492 1 / 2, 0493 = 0494 = 5, 0495 7, 0497 1 at
+    // 92-102 - PB-4b-5c-3b-1), the keys then reach 27A9 where the panel keys of 04C0 act (383-436 - PB-4b-5c-3c), any other key is
+    // returned: the eight direction keys (the arrows, Home / PgUp / End / PgDn, the keypad whatever NumLock - 39C2C.c 39-46 returns
+    // scans 0x47..0x51 but 0x4A / 0x4E as 0x100 + scan) are 0x80 with B6D9 (0x164F1-0x16552) - the direction, taken here whatever
+    // nuvie binds them to or direction_selects_target says; Enter / ESC / a letter are not ("nowhere.\n" for Wind Change 0x25437,
+    // 0x15F5 for Telekinesis 23E67.c 87-88) - nuvie's cancel resumes the script with nil
     if (!game_type_u6() || mode != INPUT_MODE || !(last_mode == CAST_MODE || last_mode == SPELL_MODE) || !magic
         || !magic->is_waiting_for_direction()) {
       u6_spell_dir_hidden = false;
       return false;
     }
+    if (view_manager->gumps_are_active())
+      return false; // (nuvie's gumps: cancelAction would close them and leave the read - no write here)
     const SDL_Keycode ds = event->key.keysym.sym;
     if (u6_modifier_only(ds))
       return true;
@@ -9629,9 +9768,8 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
     bool dkey = false;
     for (size_t i = 0; i < sizeof(dirk) / sizeof(dirk[0]); i++)
       if (ds == dirk[i].k) { ddx = dirk[i].x; ddy = dirk[i].y; dkey = true; }
-    if (!(event->key.keysym.mod & KMOD_NUM))
-      for (size_t i = 0; i < sizeof(kpk) / sizeof(kpk[0]); i++)
-        if (ds == kpk[i].k) { ddx = kpk[i].x; ddy = kpk[i].y; dkey = true; }
+    for (size_t i = 0; i < sizeof(kpk) / sizeof(kpk[0]); i++)
+      if (ds == kpk[i].k) { ddx = kpk[i].x; ddy = kpk[i].y; dkey = true; }
     if (dkey) {
       if (game->user_paused())
         return true; // (as Event::move: no key read while paused)
@@ -9642,34 +9780,25 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
     }
     const ActionKeyType dk = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
     if (dk == TOGGLE_CURSOR_KEY) {
-      if (getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST stop: a spell's direction read - TAB (PB-4b-5c-3b, recorded)\n");
+      if (view_manager->u6_logical_view() == (View *) view_manager->get_inventory_view()) { // (04C0 0x92: 0492 2, 0x16125(1))
+        if (getenv("U6_OBJLIST_TRACE"))
+          fprintf(stderr, "U6OBJLIST stop: a spell's direction read - TAB to the inventory focus (PB-4b-5c-3b-2, recorded)\n");
+        return true;
+      }
+      if (game->user_paused())
+        return true;
+      // [U6 orig] PB-4b-5c-3b-1: 16399.c 96-102 - 0492 1, the map cursor at the view's centre (0493 = 0494 = 5), 0495 7, 0497 1
+      u6_spell_dir_hidden = false;
+      u6_spell_dir_focus = true;
+      u6_sdir_cx = u6_sdir_cy = 5;
+      map_window->centerCursor();
+      map_window->set_show_cursor(true);
+      u6_0497 = 1;
       return true;
     }
-    const int dfk = (ds >= SDLK_F1 && ds <= SDLK_F10 && !(event->key.keysym.mod & (KMOD_SHIFT | KMOD_CTRL))) ? (int) (ds - SDLK_F1) : -1;
-    const int dch = (ds >= SDLK_F1 && ds <= SDLK_F10) ? -1 : u6_key_ascii(event);
-    const bool dshift = dk != CANCEL_ACTION_KEY && ds != SDLK_ESCAPE && ds != SDLK_SPACE && dch < 0 && (event->key.keysym.mod & KMOD_SHIFT)
-                        && ds > 0x20 && ds <= 0x7E && !(ds >= SDLK_a && ds <= SDLK_z);
-    const int dsize = game->get_party()->get_party_size();
-    const bool dfkk = dfk >= 0 && dfk < dsize;
-    PartyView *dpv = view_manager->get_party_view();
-    ActorView *dav = view_manager->get_actor_view();
-    InventoryView *div = view_manager->get_inventory_view();
-    View *dlv = view_manager->u6_logical_view();
-    bool dpanel = false;
-    if (dpv && dlv == (View *) dpv) {
-      const int top = (int) dpv->u6_row_offset();
-      dpanel = (dch == '+' && top < dsize - 5) || (dch == '-' && top != 0) || dfkk;
-    } else if (dav && dlv == (View *) dav)
-      dpanel = dch == '*' || dch == '/' || dfk == 9 || dch == '+' || dch == '-' || dfkk;
-    else if (div && dlv == (View *) div)
-      dpanel = dch == '*' || dch == '/' || dfk == 9 || dch == '+' || dch == '-' || dch == '`' || dch == '~' || dfkk;
-    if (dpanel || dshift) {
-      if (getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST stop: a spell's direction read - a panel key (PB-4b-5c-3c, recorded)\n");
+    if (u6_sdir_panel_key(event))
       return true;
-    }
-    cancelAction(); // returned: not 0x80 (endAction clears the flag; a closed gump leaves the read and the flag)
+    u6_spell_dir_return();
     return true;
   }
   if (!u6_spell_hidden) {
@@ -9714,6 +9843,7 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
   if (kt == TOGGLE_CURSOR_KEY) {
     u6_spell_hidden = false;
     u6_prompt_no_cursor = false;
+    u6_0497 = 1; // [U6 orig] PB-4b-5c-3b-1: 16399.c 102 (the sticky 0497; 04C0 0x9E / 0xA1 are not a Cast spell's in nuvie - u6_restore_ebab)
     if (iv && view_manager->u6_logical_view() == (View *) iv) { // (04C0 0x92: 0492 2 - the logical panel, as the panel keys below)
       iv->set_show_cursor(true);
       iv->grab_focus();

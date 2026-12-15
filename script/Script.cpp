@@ -5672,6 +5672,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         char b[160]; snprintf(b,sizeof(b),"snap %d %d %d ev %d %d claimed %d",(int)vm->u6_mouse_btn,(int)vm->u6_mouse_x,(int)vm->u6_mouse_y,
           (int)e.button.x-(int)g->get_game_x_offset(),(int)e.button.y-(int)g->get_game_y_offset(),ev->u6_pp_mouse_claimed?1:0);
         lua_pushinteger(L,ev->get_mode()); lua_pushstring(L,b); return 2; }
+    else if(!strcmp(op,"u6-0497")) { lua_pushinteger(L,g->get_event()->u6_0497_get()); return 1; } // plan 109 §513 PB-4b-5c-3b-1 (test only, read-only): ds:0497
     else if(!strcmp(op,"cmdbar-selected")) { lua_pushinteger(L,g->get_command_bar()->get_selected_action()); return 1; } // plan 109 §513 PB-4b-4a (test only, read-only): ds:2CC5's mirror
     else if(!strcmp(op,"mouse-event")) { // plan 109 §513 W6-1b-2b-2a (test only): a mouse motion (state mask, window x / y) through GUI::HandleEvent
         SDL_Event e; memset(&e,0,sizeof(e)); e.type=SDL_MOUSEMOTION; e.motion.state=(Uint32)luaL_checkinteger(L,2);
