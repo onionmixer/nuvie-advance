@@ -125,7 +125,7 @@ void SpellView::set_spell_caster(Actor *actor, Obj *s_container, bool eventMode,
 	u6_row_spell = -1;
 	// [U6 orig] PB-4b-5c-3b-2c-1: 0x141E1 keeps the idle focus. A later 0492 of 0 alone cannot prove this entry.
 	Event *event = Game::get_game()->get_event();
-	u6_row_focus0 = !event_mode && event->u6_cast_icon && event->u6_cast_0492 == 0;
+	u6_list_focus = !event_mode && event->u6_cast_icon && event->u6_cast_0492 <= 1 ? event->u6_cast_0492 : -1;
 	if(u6_classic())
 	{
 		for(int i = 0; i < 8; i++)
@@ -708,6 +708,14 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
     KeyBinder *keybinder = Game::get_game()->get_keybinder();
     ActionType a = keybinder->get_ActionType(key);
 
+    // [U6 orig] 0x16A1B / 0x16AC0: focus 1 picks or moves on the map. The ordinary list
+    // handles these keys differently. Only a clean mouse row is supported from that focus.
+    if(u6_list_focus == 1 && !Event::u6_modifier_only(key.sym))
+    {
+        u6_list_focus = -1;
+        Game::get_game()->get_event()->u6_cell_known = false;
+    }
+
     switch(keybinder->GetActionKeyType(a))
     {
         case NORTH_KEY:
@@ -762,12 +770,12 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
             return cancel_spell();
         case TOGGLE_CURSOR_KEY :
             // [U6 orig] 0x16399: TAB at 0492 0 on 0xA1 can return to 0x259E6. Don't infer focus after a swallowed key.
-            u6_row_focus0 = false;
+            u6_list_focus = -1;
         	break;
 
         default:
             if(!Event::u6_modifier_only(key.sym))
-                u6_row_focus0 = false;
+                u6_list_focus = -1;
             return GUI_PASS;
     }
     return(GUI_YUM);

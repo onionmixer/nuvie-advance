@@ -116,7 +116,7 @@ class Magic : public CallBack {
     void clear_cast_buffer() { cast_buffer_str[0] = '\0'; cast_buffer_len = 0; }
     bool start_new_spell();
     Obj *book_equipped();
-    bool cast();
+    bool cast(uint16 *resolved_spell = NULL);
     bool cast_spell_directly(uint8 spell_num);
     bool u6_action_refused() const { return u6_refused; }
     void u6_staff_stage(Actor *holder, Obj *staff, int rec, uint8 spell, bool focus0 = false) { u6_staff_staged = { holder, staff, rec, spell, true, focus0 }; }

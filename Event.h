@@ -515,12 +515,17 @@ friend class Magic; // FIXME
  bool u6_spell_dir_hidden = false; // PB-4b-5c-3a: a spell's direction read (04BE 0) with no keyboard cursor (0497 0)
  int u6_0497_get() const { return u6_0497; } // PB-4b-5c-3b-1 (the test op u6-0497, read-only)
  bool u6_spell_dir_focus = false; // PB-4b-5c-3b-1: the map focus (0492 1) in a spell's direction read, its cell 0493 / 0494 below
+ // [U6 orig] 0x16DCB / 0x16B23: idle and spell directions share the screen cell, even after ESC.
+ bool u6_cell_known = false; // both coordinates and a range covering 0..10 are established
  int u6_sdir_cx = 5, u6_sdir_cy = 5;
+ void u6_seed_cell();
+ void u6_move_cell(int dx, int dy);
+ void u6_place_cell();
  bool u6_spell_dir_inv = false; // PB-4b-5c-3b-2a: the inventory focus (0492 2, 04C0 0x92) in a spell's direction read
  bool u6_spell_dir_retained = false; // PB-4b-5c-3b-2b-3: 0492 still 2 on party (0x171B7) or stats (0x1713C)
  void u6_sdir_stats_cursor(int c, bool show); // 0x16125 on stats, including the restored panel at the Cast's end
  void u6_sdir_stats_enter();             // 0x158F7 with 04BE 0
- void u6_sdir_focus2_leave(bool tab);     // 0x169C7 / 16399.c 377-381: TAB to the map, space / ESC to 0492 0
+ void u6_sdir_map_focus(bool show);      // 0x12AD9 / 0x169C7: show the retained cell or leave focus hidden
  void u6_sdir_inv_open(bool from_map);    // PB-4b-5c-3b-2a: TAB from 0492 0 (16399.c 91-93) or from the map focus (216-229)
  bool u6_sdir_inv_active();               // PB-4b-5c-3b-2a: that read still open
  void u6_sdir_inv_left(bool read_open);   // PB-4b-5c-3b-2a: its focus taken away by a nuvie route with no original key (no commit)

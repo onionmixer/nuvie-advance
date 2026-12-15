@@ -272,7 +272,7 @@ bool Magic::start_new_spell()
   return false;
 }
 
-bool Magic::cast()
+bool Magic::cast(uint16 *resolved_spell)
 {
   if(magic_script != NULL)
     return false;
@@ -447,6 +447,8 @@ bool Magic::cast()
     u6_book_quality(spellbook2_obj, (uint8)index);
   }
 
+  if(resolved_spell)
+    *resolved_spell = index; // use only if cast succeeds, including unlimited casting
   if(Game::get_game()->has_unlimited_casting())
   {
     u6_cast_f0_staged = u6f0; u6_cast_read_staged = u6f0 && !u6map;

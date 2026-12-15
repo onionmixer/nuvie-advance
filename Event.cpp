@@ -997,7 +997,11 @@ bool Event::move(sint16 rel_x, sint16 rel_y) {
       map_window->moveCursorRelative(rel_x, rel_y);
       break;
 
-    case EQUIP_MODE      : map_window->moveCursorRelative(rel_x, rel_y);
+    case EQUIP_MODE      :
+      if (game_type_u6() && cursor_mode && u6_cell_known)
+        u6_move_cell(rel_x, rel_y);
+      else
+        map_window->moveCursorRelative(rel_x, rel_y);
       break;
 
     case INPUT_MODE      : {
@@ -5574,6 +5578,10 @@ void Event::u6_cast_list_return(uint16 c) {
  * (0x90 / 0x91 / 0x92 / 0x9F / 0xA0 / 0x95 / 0x96: W6-1a-2b) and Ready / Unready of the spell cell (0xA7 / 0xA8:
  * W6-1a-2c) are not done yet (traced). */
 void Event::u6_cast_list_raw(uint16 c) {
+  // [U6 orig] 0x17134 / 0x171AF: a switched list can take TAB and directions
+  // in 0x16399. Its working cell (u6_cast_cx/cy) is separate in nuvie.
+  if (c == 0x90 || c == 0x91 || c == 0x92 || c == 0x9F)
+    u6_cell_known = false;
   switch (c) {
     case 0x93:
     case 0x94:
@@ -8422,7 +8430,7 @@ void Event::doAction() {
     } else
       rest_input(strtol(input.str->c_str(), NULL, 10));
   } else if (mode == CAST_MODE || mode == SPELL_MODE) {
-    bool u6_wind_row = false;
+    sint8 u6_wind_focus = -1;
     const auto refused = [&]() -> bool {
       if(game->get_game_type()!=NUVIE_GAME_U6 || !magic->u6_action_refused()) return false;
       u6_pp_res=false; // (PB-4a: the script does not resume - no read result left for a later one)
@@ -8473,12 +8481,14 @@ void Event::doAction() {
         magic->resume();
     } else {
       if (mode == CAST_MODE) {
-        // [U6 orig] PB-4b-5c-3b-2c-1: 0x15C80-0x15CA8 leaves 0492 alone. Check the mouse row before cast() closes
-        // the list and consumes it. 0x25861 calls Wind Change (0x2541B) directly, with no earlier target read.
+        // [U6 orig] 0x259E6: save the selection route before cast closes the list. Only Wind
+        // Change (0x25861 -> 0x2541B) is verified here, with no intervening target read.
         SpellView *sv = view_manager->get_spell_view();
-        u6_wind_row = u6_cast_icon && u6_cast_0492 == 0 && !u6_cast_foreign && view_manager->u6_cast_list
-                      && sv && sv->u6_focus0_row_spell() == 0x39;
-        magic->cast();
+        const sint8 focus = u6_cast_icon && !u6_cast_foreign && view_manager->u6_cast_list && sv
+                             ? sv->u6_list_dispatch_focus() : -1;
+        uint16 spell;
+        if (magic->cast(&spell) && spell == 0x39 && focus == u6_cast_0492)
+          u6_wind_focus = focus;
       } else
         magic->cast_spell_directly(input.spell_num);
     }
@@ -8491,6 +8501,9 @@ void Event::doAction() {
       if(refused()) return;
     }
 
+    // [U6 orig] 0x223BC / 0x24235: target reads can change 0493..0495 outside our direction handling.
+    if (is_u6_magic_input() || magic->is_waiting_for_spell())
+      u6_cell_known = false;
     if (magic->is_waiting_for_location() || magic->is_waiting_for_obj()) {
       get_target("");
       // [U6 orig] PB-4b-5c-1: a spell dispatched at 0492 0 reads its target with no cursor (223BC.c 32-37: 04BE = 1, 0495 only
@@ -8508,15 +8521,20 @@ void Event::doAction() {
       // [U6 orig] PB-4b-5c-3a: a spell's direction read is 0x17099 with 04BE = 0 (Wind Change 0x25427-0x2542D; Telekinesis
       // 23E67.c 63-69); each time the read reaches 16399.c 84-87 with 04BE 0 and 0497 0 it runs 0x16125(0) and 0492 = 0 - no
       // keyboard cursor. nuvie's get_direction shows the use cursor (0492 1's, §220e). With 0497 set (sticky: TAB from 0492 0, 101-102)
-      // 0492 stays as it stood: hidden for nuvie's direct cast and the icon's focus-0 Wind Change row above. Other sticky
-      // Cast starts (including resumed targets) still keep nuvie's cursor and the traced stop.
+      // 0492 stays as it stood. At focus 1 draw the known cell (0x12AD9), leaving the pixels and picks alone.
+      // Other sticky Cast starts (including resumed targets) keep nuvie's cursor and the traced stop.
       if (game_type_u6() && !game->is_new_style() && mode == INPUT_MODE && (last_mode == CAST_MODE || last_mode == SPELL_MODE)) {
-        if (u6_0497 == 0 || last_mode == SPELL_MODE || u6_wind_row) {
+        if (u6_0497 == 0 || last_mode == SPELL_MODE || u6_wind_focus == 0) {
           map_window->set_show_use_cursor(false);
           map_window->set_show_cursor(false);
           u6_spell_dir_hidden = true;
-        } else if (getenv("U6_OBJLIST_TRACE"))
-          fprintf(stderr, "U6OBJLIST stop: a Cast spell's direction read with 0497 set (PB-4b-5c-3b-2, recorded)\n");
+        } else if (u6_wind_focus == 1 && u6_cell_known) {
+          u6_sdir_map_focus(true);
+        } else {
+          u6_cell_known = false;
+          if (getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST stop: a Cast spell's direction read with 0497 set (PB-4b-5c-3b-2, recorded)\n");
+        }
       }
     }
     else if (magic->is_waiting_for_inventory_obj()) {
@@ -8827,8 +8845,14 @@ bool Event::newAction(EventMode new_mode) {
   }
   // [U6 orig] PB-4b-5c-3b-2c-1: after 0x16125(0) the idle key stubs clear 0497 (A 0x13CF4, C 0x13D80, D 0x13DA9,
   // G M U 0x13E18, T L R 0x13E3C), before 0x141F7. A key inside a command read never reaches those stubs.
-  if (game_type_u6() && u6_key_cmd && !u6_icon_command)
-    u6_0497 = 0;
+  if (game_type_u6()) {
+    if (u6_key_cmd && !u6_icon_command)
+      u6_0497 = 0;
+    // [U6 orig] 0x141E1 keeps the cell. Other prompts can move it (0x16B23)
+    // or restrict its range (Attack, 0x2BA04). Idle inventory entry is untracked too.
+    if (new_mode != COMBAT_MODE && new_mode != SPELL_MODE && !(new_mode == CAST_MODE && u6_icon_command && u6_prev_focus != 2))
+      u6_cell_known = false;
+  }
   move_in_inventory = false;
 
   set_mode(new_mode);
@@ -9142,14 +9166,16 @@ void Event::moveCursorToMapWindow(bool ToggleCursor) {
     map_window->set_show_use_cursor(true);
   else if (ToggleCursor && mode == EQUIP_MODE) {
     // [U6 orig] plan 109i-42 §220a: TAB with the inventory focus (0x169C7) goes to the map cursor (ds:0492 = 1) whatever
-    // the right-click command; nuvie went back to MOVE_MODE (no cursor) without one. nuvie centres the cursor (the
-    // original keeps 0493/0494 - recorded)
+    // the right-click command. 0493/0494 stay put. Keep nuvie's centre when the cell is unknown.
     if (game->get_command_bar()->get_selected_action() == -1
         && !(game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style()))
       mode = MOVE_MODE;
     else {
       cursor_mode = true;
-      map_window->centerCursor();
+      if (game_type_u6() && u6_cell_known)
+        u6_place_cell();
+      else
+        map_window->centerCursor();
       map_window->set_show_cursor(true);
     }
   } else
@@ -9877,14 +9903,14 @@ void Event::u6_sdir_stats_enter() {
 }
 
 // [U6 orig] 0x169C7 / 16399.c 377-381: after 0x16125(0), a no-op on 0x91, keep 0493 / 0494 and 0497.
-void Event::u6_sdir_focus2_leave(bool tab) {
+void Event::u6_sdir_map_focus(bool show) {
   u6_spell_dir_inv = false;
   u6_spell_dir_retained = false;
-  u6_spell_dir_hidden = !tab;
-  if (tab) {
-    u6_spell_dir_focus = true;
-    map_window->centerCursor();
-    map_window->moveCursorRelative(u6_sdir_cx - 5, u6_sdir_cy - 5);
+  u6_spell_dir_hidden = !show;
+  u6_spell_dir_focus = show;
+  if (show) {
+    map_window->set_show_use_cursor(false);
+    u6_place_cell();
     map_window->set_show_cursor(true);
   }
 }
@@ -9916,7 +9942,7 @@ bool Event::u6_sdir_inv_key(SDL_Keysym key) {
         iv->release_focus();
     }
     input.select_from_inventory = false;
-    u6_sdir_focus2_leave(tab);
+    u6_sdir_map_focus(tab);
     return true;
   }
   SDL_Event ev;
@@ -9972,12 +9998,7 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
     for (size_t i = 0; i < sizeof(fdir) / sizeof(fdir[0]); i++)
       if (fs == fdir[i].k) {
         u6_b6d9 = get_original_dir_code(get_direction_code(fdir[i].x, fdir[i].y)); // (0x164F1-0x16552)
-        const int nx = u6_sdir_cx + fdir[i].x, ny = u6_sdir_cy + fdir[i].y;
-        if (nx >= 0 && nx <= 10 && ny >= 0 && ny <= 10) {
-          u6_sdir_cx = nx;
-          u6_sdir_cy = ny;
-          map_window->moveCursorRelative(fdir[i].x, fdir[i].y);
-        }
+        u6_move_cell(fdir[i].x, fdir[i].y);
         return true;
       }
     const ActionKeyType fk = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
@@ -10090,7 +10111,7 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
         u6_panel_cursor_erase();
         av->set_show_cursor(false);
       }
-      u6_sdir_focus2_leave(dk == TOGGLE_CURSOR_KEY);
+      u6_sdir_map_focus(dk == TOGGLE_CURSOR_KEY);
       return true;
     }
     if (dk == TOGGLE_CURSOR_KEY) {
@@ -10098,17 +10119,12 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
         return true;
       if (view_manager->u6_logical_view() == (View *) view_manager->get_inventory_view()) { // (04C0 0x92: 0492 2, 0x16125(1))
         u6_sdir_inv_open(false); // [U6 orig] PB-4b-5c-3b-2a: 16399.c 91-93
-        u6_sdir_cx = u6_sdir_cy = 5; // (98-102 whatever the focus: 0493 = 0494 = 5, 0495 7, 0497 1)
-        u6_0497 = 1;
+        u6_seed_cell();
         return true;
       }
       // [U6 orig] PB-4b-5c-3b-1: 16399.c 96-102 - 0492 1, the map cursor at the view's centre (0493 = 0494 = 5), 0495 7, 0497 1
-      u6_spell_dir_hidden = false;
-      u6_spell_dir_focus = true;
-      u6_sdir_cx = u6_sdir_cy = 5;
-      map_window->centerCursor();
-      map_window->set_show_cursor(true);
-      u6_0497 = 1;
+      u6_seed_cell();
+      u6_sdir_map_focus(true);
       return true;
     }
     if (u6_sdir_panel_key(event))
@@ -11002,7 +11018,29 @@ void Event::u6_idle_map_cursor() {
   moveCursorToMapWindow(); // select_from_inventory false, the inventory cursor hidden, the map cursor shown
   map_window->centerCursor();
   cursor_mode = true;
-  u6_0497 = 1; // [U6 orig] W6-1b-6a-2c-3b-1: the sticky 0497 (0x16D89)
+  u6_seed_cell();
+}
+
+// [U6 orig] 0x16DCB-0x16DD6: TAB from focus 0, range 7 covers the whole map.
+void Event::u6_seed_cell() {
+  u6_sdir_cx = u6_sdir_cy = 5;
+  u6_cell_known = true;
+  u6_0497 = 1;
+}
+
+// [U6 orig] 0x16ACA-0x16B38: reject both coordinates together, B6D9 already set.
+void Event::u6_move_cell(int dx, int dy) {
+  const int nx = u6_sdir_cx + dx, ny = u6_sdir_cy + dy;
+  if (nx < 0 || nx > 10 || ny < 0 || ny > 10)
+    return;
+  u6_sdir_cx = nx;
+  u6_sdir_cy = ny;
+  u6_place_cell();
+}
+
+void Event::u6_place_cell() {
+  map_window->centerCursor();
+  map_window->moveCursorRelative(u6_sdir_cx - 5, u6_sdir_cy - 5);
 }
 
 static const char eventModeStrings[][17] = {
