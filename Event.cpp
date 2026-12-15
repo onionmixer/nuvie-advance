@@ -9809,7 +9809,25 @@ void Event::u6_tk_panel_erase(View *panel) {
   u6_oob_icon_restore();
 }
 
-// [U6 orig] 0x23EB2: leave a map press to 0x15E2D. Take TAB / ESC / space before the widgets.
+// [U6 orig] 0x164EC-0x16558: B6D9 before the focus tests.
+bool Event::u6_spell_dir_key(SDL_Keycode ds, int &ddx, int &ddy) {
+  static const struct { SDL_Keycode k; sint8 x, y; } dirk[] = {
+    { SDLK_UP, 0, -1 }, { SDLK_PAGEUP, 1, -1 }, { SDLK_RIGHT, 1, 0 }, { SDLK_PAGEDOWN, 1, 1 }, { SDLK_DOWN, 0, 1 },
+    { SDLK_END, -1, 1 }, { SDLK_LEFT, -1, 0 }, { SDLK_HOME, -1, -1 } };
+  static const struct { SDL_Keycode k; sint8 x, y; } kpk[] = {
+    { SDLK_KP_8, 0, -1 }, { SDLK_KP_9, 1, -1 }, { SDLK_KP_6, 1, 0 }, { SDLK_KP_3, 1, 1 }, { SDLK_KP_2, 0, 1 },
+    { SDLK_KP_1, -1, 1 }, { SDLK_KP_4, -1, 0 }, { SDLK_KP_7, -1, -1 } };
+  bool dkey = false;
+  for (size_t i = 0; i < sizeof(dirk) / sizeof(dirk[0]); i++)
+    if (ds == dirk[i].k) { ddx = dirk[i].x; ddy = dirk[i].y; dkey = true; }
+  for (size_t i = 0; i < sizeof(kpk) / sizeof(kpk[0]); i++)
+    if (ds == kpk[i].k) { ddx = kpk[i].x; ddy = kpk[i].y; dkey = true; }
+  if (dkey && !game->user_paused())
+    u6_b6d9 = get_original_dir_code(get_direction_code(ddx, ddy));
+  return dkey;
+}
+
+// [U6 orig] 0x23EB2: leave a map press to 0x15E2D. Take panel keys before the widgets.
 bool Event::u6_tk_panel_input(const SDL_Event *event) {
   if (event->type == SDL_MOUSEBUTTONDOWN) {
     const int x = event->button.x - game->get_game_x_offset(), y = event->button.y - game->get_game_y_offset();
@@ -9820,6 +9838,15 @@ bool Event::u6_tk_panel_input(const SDL_Event *event) {
     return false;
   else if (!(event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) && u6_tk_panel_ready() && u6_cell_known && u6_0497 == 1) {
     const SDL_Keysym key = event->key.keysym;
+    ActorView *av = view_manager->get_actor_view();
+    int dx, dy;
+    if (view_manager->u6_logical_view() == av && u6_spell_dir_key(key.sym, dx, dy)) {
+      const int c = av->u6_cursor_button() + dx;
+      u6_tk_panel_erase(av); // [U6 orig] 0x16CF5: even on a vertical or blocked move
+      u6_sdir_stats_cursor(c, true);
+      u6_tk_opening = false;
+      return true;
+    }
     const ActionKeyType kt = keybinder->GetActionKeyType(keybinder->get_ActionType(key));
     const bool tab = kt == TOGGLE_CURSOR_KEY;
     if (tab || kt == CANCEL_ACTION_KEY || key.sym == SDLK_ESCAPE || key.sym == SDLK_SPACE) {
@@ -10312,22 +10339,10 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
       return false;
     if (u6_spell_dir_retained && game->user_paused())
       return true;
-    static const struct { SDL_Keycode k; sint8 x, y; } dirk[] = {
-      { SDLK_UP, 0, -1 }, { SDLK_PAGEUP, 1, -1 }, { SDLK_RIGHT, 1, 0 }, { SDLK_PAGEDOWN, 1, 1 }, { SDLK_DOWN, 0, 1 },
-      { SDLK_END, -1, 1 }, { SDLK_LEFT, -1, 0 }, { SDLK_HOME, -1, -1 } };
-    static const struct { SDL_Keycode k; sint8 x, y; } kpk[] = {
-      { SDLK_KP_8, 0, -1 }, { SDLK_KP_9, 1, -1 }, { SDLK_KP_6, 1, 0 }, { SDLK_KP_3, 1, 1 }, { SDLK_KP_2, 0, 1 },
-      { SDLK_KP_1, -1, 1 }, { SDLK_KP_4, -1, 0 }, { SDLK_KP_7, -1, -1 } };
-    int ddx = 0, ddy = 0;
-    bool dkey = false;
-    for (size_t i = 0; i < sizeof(dirk) / sizeof(dirk[0]); i++)
-      if (ds == dirk[i].k) { ddx = dirk[i].x; ddy = dirk[i].y; dkey = true; }
-    for (size_t i = 0; i < sizeof(kpk) / sizeof(kpk[0]); i++)
-      if (ds == kpk[i].k) { ddx = kpk[i].x; ddy = kpk[i].y; dkey = true; }
-    if (dkey) {
+    int ddx, ddy;
+    if (u6_spell_dir_key(ds, ddx, ddy)) {
       if (game->user_paused())
         return true; // (as Event::move: no key read while paused)
-      u6_b6d9 = get_original_dir_code(get_direction_code(ddx, ddy)); // (0x164F1-0x16552, as Event::move)
       if (stats) { // [U6 orig] 0x16CAD: erase even for a vertical or blocked move, then redraw
         u6_panel_cursor_erase();
         u6_sdir_stats_cursor(av->u6_cursor_button() + ddx, true);

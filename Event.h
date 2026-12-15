@@ -548,6 +548,7 @@ friend class Magic; // FIXME
  bool u6_sdir_inv_key(SDL_Keysym key);    // PB-4b-5c-3b-2a: its keys but the directions (InventoryView::KeyDown)
  bool u6_spell_dir_keep_pick = false; // PB-4b-5c-3b-1: the read's returned key keeps B6AF / B6B1 (cancelAction's clear skipped)
  bool u6_sdir_panel_key(const SDL_Event *event); // PB-4b-5c-3a / 3b-1: a panel key of the logical view (a traced stop, 3c)
+ bool u6_spell_dir_key(SDL_Keycode ds, int &ddx, int &ddy);
  void u6_spell_dir_return(); // PB-4b-5c-3b-1: the direction read's returned key (not 0x80)
  bool u6_spell_hidden_key(const SDL_Event *event); // PB-4b-5c-1: its keys (true: taken)
  bool u6_prompt_no_cursor = false; // [U6 orig] plan 109i-42 §220c: a Look / Talk / Drop prompt whose cursor space / ESC hid (ds:0492 = 0)
