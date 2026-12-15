@@ -8422,6 +8422,7 @@ void Event::doAction() {
     } else
       rest_input(strtol(input.str->c_str(), NULL, 10));
   } else if (mode == CAST_MODE || mode == SPELL_MODE) {
+    bool u6_wind_row = false;
     const auto refused = [&]() -> bool {
       if(game->get_game_type()!=NUVIE_GAME_U6 || !magic->u6_action_refused()) return false;
       u6_pp_res=false; // (PB-4a: the script does not resume - no read result left for a later one)
@@ -8471,9 +8472,14 @@ void Event::doAction() {
       else
         magic->resume();
     } else {
-      if (mode == CAST_MODE)
+      if (mode == CAST_MODE) {
+        // [U6 orig] PB-4b-5c-3b-2c-1: 0x15C80-0x15CA8 leaves 0492 alone. Check the mouse row before cast() closes
+        // the list and consumes it. 0x25861 calls Wind Change (0x2541B) directly, with no earlier target read.
+        SpellView *sv = view_manager->get_spell_view();
+        u6_wind_row = u6_cast_icon && u6_cast_0492 == 0 && !u6_cast_foreign && view_manager->u6_cast_list
+                      && sv && sv->u6_focus0_row_spell() == 0x39;
         magic->cast();
-      else
+      } else
         magic->cast_spell_directly(input.spell_num);
     }
 
@@ -8502,11 +8508,10 @@ void Event::doAction() {
       // [U6 orig] PB-4b-5c-3a: a spell's direction read is 0x17099 with 04BE = 0 (Wind Change 0x25427-0x2542D; Telekinesis
       // 23E67.c 63-69); each time the read reaches 16399.c 84-87 with 04BE 0 and 0497 0 it runs 0x16125(0) and 0492 = 0 - no
       // keyboard cursor. nuvie's get_direction shows the use cursor (0492 1's, §220e). With 0497 set (sticky: TAB from 0492 0, 101-102)
-      // 0492 stays as it stood (PB-4b-5c-3b-1): nuvie's direct cast (SPELL_MODE, no list) is 0492 0 - no cursor as with 0497 0; a
-      // Cast's list ends with 0492 1 (16399.c 182-186 / 444-445, 15F18.c 37) or the icon's row with the idle focus, then the spell's
-      // earlier reads change it - the live 0492 is not modelled: a traced stop, nuvie's cursor kept
+      // 0492 stays as it stood: hidden for nuvie's direct cast and the icon's focus-0 Wind Change row above. Other sticky
+      // Cast starts (including resumed targets) still keep nuvie's cursor and the traced stop.
       if (game_type_u6() && !game->is_new_style() && mode == INPUT_MODE && (last_mode == CAST_MODE || last_mode == SPELL_MODE)) {
-        if (u6_0497 == 0 || last_mode == SPELL_MODE) {
+        if (u6_0497 == 0 || last_mode == SPELL_MODE || u6_wind_row) {
           map_window->set_show_use_cursor(false);
           map_window->set_show_cursor(false);
           u6_spell_dir_hidden = true;
@@ -8820,6 +8825,10 @@ bool Event::newAction(EventMode new_mode) {
     cancelAction();
     return (false);
   }
+  // [U6 orig] PB-4b-5c-3b-2c-1: after 0x16125(0) the idle key stubs clear 0497 (A 0x13CF4, C 0x13D80, D 0x13DA9,
+  // G M U 0x13E18, T L R 0x13E3C), before 0x141F7. A key inside a command read never reaches those stubs.
+  if (game_type_u6() && u6_key_cmd && !u6_icon_command)
+    u6_0497 = 0;
   move_in_inventory = false;
 
   set_mode(new_mode);

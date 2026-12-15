@@ -55,6 +55,7 @@ protected:
  uint8 u6_tgt[4];       // ds:EBAD..EBB0: <<, <, >, >> (FF: none)
  sint8 u6_page_circle;  // the drawn page's circle (-1: none)
  sint16 u6_row_spell;   // a clicked row's spell for the cast it starts (-1: none)
+ bool u6_row_focus0 = false; // PB-4b-5c-3b-2c-1: icon entry at 0492 0, still on the ordinary list
  bool u6_map_cast;      // [U6 orig] plan 109i-42 §190: a map press started the cast (0x15DC6 -> 0x15747, [bp-4] = 1)
  bool u6_row_keep = false; // W6-1a-2a: the row spell came from a returned key (no B6AF / B6B1 write)
  Actor *caster;
@@ -86,6 +87,7 @@ public:
  // spell taken once (-1: none)
  sint16 u6_enter(sint16 saved = -1); // saved: a typed match (0x168E2), else EB96's quality
  sint16 u6_take_row_spell() { sint16 s = u6_row_spell; u6_row_spell = -1; return s; }
+ sint16 u6_focus0_row_spell() const { return u6_row_focus0 && !u6_row_keep && !u6_map_cast && !u6_overdraw ? u6_row_spell : -1; }
  // [U6 orig] plan 109 §513 W6-1a-2a: 0x259E6's EBB6[B6B3] (local_6 = 0) for a key the list returned - the pick words kept
  void u6_set_row_spell(sint16 s, bool keep_pick) { u6_row_spell = s; u6_row_keep = keep_pick; }
  bool u6_take_row_keep() { bool k = u6_row_keep; u6_row_keep = false; return k; }
