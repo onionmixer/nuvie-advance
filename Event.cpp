@@ -4596,6 +4596,15 @@ bool Event::u6_raw_panel(uint16 c, int *tk_member) {
       return true;
     case 0x91:
       if (portrait) return true; // (W6-1b-1b)
+      if (tk_member) { // [U6 orig] 0x17134, 0x171B7: hide without a pick, keep the map cell.
+        u6_tk_focus = 0;
+        u6_prompt_hide_cursor();
+        u6_spell_hidden = true;
+        view_manager->u6_set_logical(view_manager->get_party_view());
+        *tk_member = 0;
+        view_manager->u6_set_033a();
+        break;
+      }
       u6_raw_party_view();
       break;
     case 0x93:
@@ -4671,7 +4680,7 @@ void Event::u6_handled_panel_refresh(View *tk_panel, bool draw_cursor, int membe
     if (u6_tk_focus != 2 || !u6_tk_panel_ready() || view_manager->get_current_view() != tk_panel || !magic->u6_tk_current())
       return;
     InventoryView *iv = view_manager->get_inventory_view();
-    if (tk_panel == iv && !input.select_from_inventory) { // 0x16F3A: party to inventory
+    if (tk_panel == iv && !input.select_from_inventory) { // 0x16E95 / 0x16F3A: stats or party to inventory
       iv->set_show_cursor(true);
       iv->grab_focus();
       input.select_from_inventory = true;
@@ -9929,10 +9938,9 @@ bool Event::u6_tk_returned_key(const SDL_Event *event, int &dir, int &code) {
   return !code;
 }
 
-// [U6 orig] 0x16E1F-0x16F4C: member keys only. No 0x16125(0) on the way out.
+// [U6 orig] 0x16DE9-0x16F4C: direct panel keys, no 0x16125(0) on the way out.
 bool Event::u6_tk_member_key(int code, SDL_Keycode sym) {
-  const bool fn = (code == 0x90 || code == 0x92) && sym >= SDLK_F1 && sym < SDLK_F10;
-  if (!fn && code != 0x99 && code != 0x9A)
+  if (!code || (sym == SDLK_F10 && code != 0x91))
     return false;
   View *panel = view_manager->u6_logical_view();
   InventoryView *iv = view_manager->get_inventory_view();
@@ -9945,17 +9953,29 @@ bool Event::u6_tk_member_key(int code, SDL_Keycode sym) {
       || iv->get_show_cursor() != input.select_from_inventory || (gui->get_focused_widget() == iv) != input.select_from_inventory
       || (av && av->get_show_cursor() != (side && panel == av)) || view_manager->u6_oob >= 0
       || member >= size || player->u6_solo_member() >= size || using_control_cheat()
-      || (panel != av && (!iv->get_inventory_widget() || iv->selftest_locked()))
+      || (code == 0x90 && !av) || (code == 0x91 && !view_manager->get_party_view())
+      || ((panel != av || code == 0x92) && (!iv->get_inventory_widget() || iv->selftest_locked()))
       || !magic->u6_tk_current() || !U6ObjListBridge::get()->idle_for_query())
     return false;
   for (int i = 0; i < size; i++)
     if (!party->get_actor(i))
       return false;
 
-  if (fn)
-    u6_pick_rec = sym - SDLK_F1; // 0x16E6F / 0x16EF4: index, even zero
+  if (code < 0 && (iv->u6_oob_shown() || (member && party->get_actor(member)->get_combat_mode() > ACTOR_WT_ASSAULT)))
+    return false;
+
   if (side)
     u6_tk_opening = false;
+  if (code < 0) { // [U6 orig] 0x16E31-0x16E52: no 0x17364 refresh.
+    u6_cursor_px = 0xF8;
+    u6_cursor_py = 0x60;
+    iv->simulate_CB_callback();
+    return true;
+  }
+  if (code == 0x90 || code == 0x92)
+    u6_pick_rec = sym >= SDLK_F1 && sym < SDLK_F10 ? sym - SDLK_F1 : -1; // 0x16E6F / 0x16EF4, '*' at 0x16EA0
+  if (code == 0x90 && input.select_from_inventory)
+    u6_release_inv_focus();
   u6_raw_panel(code, &member);
   return true;
 }
