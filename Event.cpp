@@ -9586,8 +9586,35 @@ bool Event::u6_mdir_inv_key(SDL_Keysym key) {
  * returned -> 223BC.c 38-44 / 24235.c 32-47 with the stale B6B3 / B6AF / B6B1, at least one -1 on every 0492-0 route (the row
  * press, a returned key's row branch, the staff's doll / grid pick): "nothing", "No effect" - nuvie's cancel (resume nil) */
 bool Event::u6_spell_hidden_key(const SDL_Event *event) {
-  if (!u6_spell_hidden || event->type != SDL_KEYDOWN)
+  if (event->type != SDL_KEYDOWN)
     return false;
+  if (!u6_spell_hidden) {
+    // [U6 orig] PB-4b-5c-2a: any spell's location / object read with its cursor shown (0492 1 / 2): space / ESC (16399.c 239)
+    // -> 0x16125(0), 0492 = 0, the key swallowed (377-381) - the read goes on with no cursor (then the keys below: TAB, the panel
+    // keys, returned). 0x16125(0) commits only with 0492 2 (16125.c 12, 71-72): 0x15747 - inventory 15747.c 31-34 (both words -1,
+    // then 1E4B7.c: a cell B6B3 = E70F[cell] or -1, B6AF = cell + 1 (25-30); the owner icon B6B3 = E709 and for an actor the map
+    // centre (15-22)), stats 43-47 (all three -1). With 0492 1 (the map cursor) no pick word - a panel switch ('*', 384-388) keeps
+    // 0492, so a stats / inventory cursor nuvie shows beside the map cursor is not 0492 2
+    if (!game_type_u6() || u6_prompt_no_cursor || mode != INPUT_MODE || !(last_mode == CAST_MODE || last_mode == SPELL_MODE) || !magic
+        || !(magic->is_waiting_for_location() || magic->is_waiting_for_obj()) || (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
+      return false;
+    const ActionKeyType ck = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
+    const SDL_Keycode cs = event->key.keysym.sym;
+    if (!(ck == CANCEL_ACTION_KEY || cs == SDLK_ESCAPE || cs == SDLK_SPACE))
+      return false;
+    InventoryView *civ = view_manager->get_inventory_view();
+    ActorView *cav = view_manager->get_actor_view();
+    const bool inv = civ && civ->get_show_cursor() && input.select_from_inventory;
+    const bool act = cav && cav->get_show_cursor() && view_manager->get_current_view() == (View *) cav; // (04C0 0x90: 15747.c 43-47 all three -1)
+    const bool mapc = map_window->get_show_cursor(); // (0492 1)
+    if (!inv && !act && !mapc)
+      return false;
+    if (!mapc && (inv || act))
+      u6_panel_cursor_erase(); // (the commit and the cell's redraw, before the cursors go)
+    u6_prompt_hide_cursor();
+    u6_spell_hidden = true;
+    return true;
+  }
   if (!u6_prompt_no_cursor || mode != INPUT_MODE || !(last_mode == CAST_MODE || last_mode == SPELL_MODE) || !magic
       || !(magic->is_waiting_for_location() || magic->is_waiting_for_obj())) {
     u6_spell_hidden = false;
@@ -9637,6 +9664,11 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
       fprintf(stderr, "U6OBJLIST stop: a focus-0 spell's hidden target read - a panel key (PB-4b-5c-2, recorded)\n");
     return true;
   }
+  // [U6 orig] PB-4b-5c-2a: all three stale words valid, whatever wrote them (e.g. the owner icon's commit, 1E4B7.c 15-22) - the
+  // original names that record and reads its square (223BC.c 38-90 / 24235.c 32-62); nuvie's cancel resumes nil: a traced stop
+  // (PB-4b-5c-4)
+  if (u6_pick_rec != -1 && u6_pick_x != -1 && u6_pick_y != -1 && getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST stop: a spell read's returned key with all pick words valid (PB-4b-5c-4, recorded)\n");
   u6_spell_hidden = false;
   u6_prompt_no_cursor = false;
   cancelAction(); // returned
