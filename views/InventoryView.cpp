@@ -647,6 +647,31 @@ GUI_status InventoryView::KeyDown(SDL_Keysym key)
                           || kt == SOUTH_WEST_KEY || kt == WEST_KEY || kt == NORTH_WEST_KEY;
         if(!dirk) { if(u6ev->u6_mdir_inv_key(key)) return GUI_YUM; return GUI_PASS; }
     }
+    // [U6 orig] plan 109 §513 PB-4b-5c-3b-2a: the inventory cursor in a spell's direction read (0492 = 2): the eight directions
+    // (the arrows, Home / PgUp / End / PgDn, the keypad whatever NumLock - 39C2C.c 39-46) move it (16399.c 292-342, B6D9 as
+    // 0x164F1); the other keys are 0x16399's there (Event::u6_sdir_inv_key)
+    if(u6ev->u6_spell_dir_inv && !u6ev->u6_sdir_inv_active())
+        { u6ev->u6_sdir_inv_left(false); return GUI_PASS; } // (the read gone: the cursor and the focus with it)
+    if(u6ev->u6_spell_dir_inv && Game::get_game()->get_view_manager()->gumps_are_active())
+        return GUI_PASS; // (nuvie's gumps first, as Event's branches)
+    if(u6ev->u6_spell_dir_inv)
+    {
+        static const struct { SDL_Keycode k; sint8 d; } sdk[] = {
+            {SDLK_UP, 0}, {SDLK_PAGEUP, 1}, {SDLK_RIGHT, 2}, {SDLK_PAGEDOWN, 3}, {SDLK_DOWN, 4}, {SDLK_END, 5}, {SDLK_LEFT, 6}, {SDLK_HOME, 7},
+            {SDLK_KP_8, 0}, {SDLK_KP_9, 1}, {SDLK_KP_6, 2}, {SDLK_KP_3, 3}, {SDLK_KP_2, 4}, {SDLK_KP_1, 5}, {SDLK_KP_4, 6}, {SDLK_KP_7, 7} };
+        static const sint8 sdx[8] = {0, 1, 1, 1, 0, -1, -1, -1}, sdy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+        if(!(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
+            for(size_t i = 0; i < sizeof(sdk) / sizeof(sdk[0]); i++)
+                if(key.sym == sdk[i].k)
+                {
+                    if(Game::get_game()->user_paused()) return GUI_YUM;
+                    u6ev->u6_b6d9 = sdk[i].d;
+                    u6_cursor_move(sdx[sdk[i].d], sdy[sdk[i].d]);
+                    return GUI_YUM;
+                }
+        if(u6ev->u6_sdir_inv_key(key)) return GUI_YUM;
+        return GUI_PASS;
+    }
     int u6_area0, u6_x0, u6_y0, u6_rec = 0, u6_px = 0, u6_py = 0;
     u6_cursor_cell(u6_area0, u6_x0, u6_y0);
     bool u6_dir = false, u6_have = u6ev->u6_panel_cursor_values(u6_rec, u6_px, u6_py);

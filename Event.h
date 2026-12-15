@@ -516,6 +516,11 @@ friend class Magic; // FIXME
  int u6_0497_get() const { return u6_0497; } // PB-4b-5c-3b-1 (the test op u6-0497, read-only)
  bool u6_spell_dir_focus = false; // PB-4b-5c-3b-1: the map focus (0492 1) in a spell's direction read, its cell 0493 / 0494 below
  int u6_sdir_cx = 5, u6_sdir_cy = 5;
+ bool u6_spell_dir_inv = false; // PB-4b-5c-3b-2a: the inventory focus (0492 2, 04C0 0x92) in a spell's direction read
+ void u6_sdir_inv_open(bool from_map);    // PB-4b-5c-3b-2a: TAB from 0492 0 (16399.c 91-93) or from the map focus (216-229)
+ bool u6_sdir_inv_active();               // PB-4b-5c-3b-2a: that read still open
+ void u6_sdir_inv_left(bool read_open);   // PB-4b-5c-3b-2a: its focus taken away by a nuvie route with no original key (no commit)
+ bool u6_sdir_inv_key(SDL_Keysym key);    // PB-4b-5c-3b-2a: its keys but the directions (InventoryView::KeyDown)
  bool u6_spell_dir_keep_pick = false; // PB-4b-5c-3b-1: the read's returned key keeps B6AF / B6B1 (cancelAction's clear skipped)
  bool u6_sdir_panel_key(const SDL_Event *event); // PB-4b-5c-3a / 3b-1: a panel key of the logical view (a traced stop, 3c)
  void u6_spell_dir_return(); // PB-4b-5c-3b-1: the direction read's returned key (not 0x80)

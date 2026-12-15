@@ -255,6 +255,8 @@ bool ViewManager::set_current_view(View *view)
   {
     if(view != inventory_view)
     {
+      if(game_type == NUVIE_GAME_U6 && Game::get_game()->get_event())
+        Game::get_game()->get_event()->u6_sdir_inv_left(true); // (plan 109 §513 PB-4b-5c-3b-2a: a spell's direction read goes on, no cursor)
       inventory_view->set_show_cursor(false);
       inventory_view->release_focus();
     } 

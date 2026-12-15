@@ -8961,6 +8961,7 @@ bool Event::newAction(EventMode new_mode) {
  * This clears visible cursors, and resets all variables used by actions.
  */
 void Event::endAction(bool prompt) {
+  const bool sdir_inv = u6_spell_dir_inv; // (PB-4b-5c-3b-2a: the inventory widget's GUI focus released below, however the read ends)
   u6_mdir = -1; // [U6 orig] W6-1b-6a-2c-3b-1: the focused direction read ends with its prompt (any way)
   if (last_mode == USE_MODE && u6_first_prompt()) { // [U6 orig] §220p: Use's first read ends - its cursor state for the helper
     u6_use_first_hidden = u6_prompt_no_cursor;
@@ -8971,6 +8972,7 @@ void Event::endAction(bool prompt) {
   u6_spell_hidden = false; // (PB-4b-5c-1)
   u6_spell_dir_hidden = false; // (PB-4b-5c-3a)
   u6_spell_dir_focus = false; // (PB-4b-5c-3b-1)
+  u6_spell_dir_inv = false; // (PB-4b-5c-3b-2a)
   u6_rest_gather_owner = NULL;
   if (prompt) {
     scroll->display_string("\n");
@@ -9029,6 +9031,8 @@ void Event::endAction(bool prompt) {
     map_window->set_show_cursor(false);
     if (!game->is_new_style())
       view_manager->get_inventory_view()->set_show_cursor(false);
+    if (sdir_inv) // (PB-4b-5c-3b-2a: after u6_cmd_focus2 is taken from select_from_inventory above)
+      u6_release_inv_focus();
 //    game->set_mouse_pointer(0);
     return;
   } else if (!looking_at_spellbook) {
@@ -9093,6 +9097,7 @@ void Event::moveCursorToInventory() {
 
 // Note that the cursor is not recentered here.
 void Event::moveCursorToMapWindow(bool ToggleCursor) {
+  u6_spell_dir_inv = false; // (PB-4b-5c-3b-2a: TAB passed by one of nuvie's gumps - nuvie's own direction cursor from here)
   input.select_from_inventory = false;
   if (!game->is_new_style()) {
     view_manager->get_inventory_view()->set_show_cursor(false);
@@ -9637,8 +9642,108 @@ bool Event::u6_sdir_panel_key(const SDL_Event *event) {
 void Event::u6_spell_dir_return() {
   map_window->set_show_cursor(false);
   u6_spell_dir_keep_pick = true;
-  cancelAction();
+  cancelAction(); // (endAction releases the inventory focus; early returns - paused / gumps - leave the read)
   u6_spell_dir_keep_pick = false;
+}
+
+/* [U6 orig] PB-4b-5c-3b-2a: the inventory focus (0492 2, 04C0 0x92) in a spell's direction read (04BE 0). Opened by TAB from
+ * 0492 0 with the inventory panel (16399.c 91-93: 0x16125(1); 0497 1 at 102 - the caller) or from the map focus (216-229: with
+ * 04C0 != 0x92 04B3 = 2C54 (aboard 0), 04C0 = 0x92, 033A, 0x13A67; then 0x16125(1); 0497 untouched). The cursor at 0499 / 049A
+ * (the inventory cursor's cell as it was; the pixels B6A3 / B6A5 of 0x16125(1) and of each move not modelled - recorded). Its keys (u6_sdir_inv_key; the directions in InventoryView::KeyDown - 292-342 with
+ * B6D9, u6_cursor_move): Enter (255-266: 0x16125(2), 0x1595D with 04BE 0 and 04C2 0x82) - PB-4b-5c-3b-2b, a traced stop; TAB
+ * (230-233) -> 0x16125(0), 0492 1 - the map cursor at 0493 / 0494; space / ESC (377-381) -> 0x16125(0), 0492 0, the read goes
+ * on; 'C' is Enter only with 0492 1 (108-117), a digit picks only with 0492 1 (357-358) - here returned keys; the panel keys of
+ * 0x92 (27A9) - PB-4b-5c-3c; any other key returned, 0492 2 kept to the Cast's end: 0x16125(0) there (u6_cmd_focus2 taken by
+ * endAction, u6_cmd_complete). nuvie's direct SPELL_MODE route has no such end: a traced stop (recorded) */
+void Event::u6_sdir_inv_open(bool from_map) {
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (!iv)
+    return;
+  if (from_map && view_manager->u6_logical_view() != (View *) iv) {
+    Actor *pa = player->get_actor();
+    int slot = player->u6_aboard() || !pa ? 0 : game->get_party()->get_member_num(pa);
+    if (slot < 0) slot = 0;
+    iv->u6_set_solo_clamp_off(true);
+    iv->set_party_member((uint8) slot);
+    iv->u6_set_solo_clamp_off(false);
+    view_manager->u6_set_logical((View *) iv);
+    view_manager->u6_set_033a();
+    view_manager->u6_panel_refresh();
+  }
+  map_window->set_show_cursor(false);
+  u6_spell_dir_hidden = false;
+  u6_spell_dir_focus = false;
+  u6_spell_dir_inv = true;
+  iv->set_show_cursor(true);
+  iv->grab_focus();
+  input.select_from_inventory = true;
+}
+
+bool Event::u6_sdir_inv_active() {
+  return game_type_u6() && mode == INPUT_MODE && (last_mode == CAST_MODE || last_mode == SPELL_MODE) && magic
+         && magic->is_waiting_for_direction();
+}
+
+/* PB-4b-5c-3b-2a: the inventory focus lost with no original key behind it: nuvie's own view change (Ctrl-1.. show_stats: no DOS
+ * key) or the read gone without its endAction. No commit (no 0x16125(0)); a read still open goes on with no cursor (0492 0) */
+void Event::u6_sdir_inv_left(bool read_open) {
+  if (!u6_spell_dir_inv)
+    return;
+  u6_spell_dir_inv = false;
+  u6_spell_dir_hidden = read_open;
+  view_manager->get_inventory_view()->set_show_cursor(false);
+  u6_release_inv_focus();
+}
+
+bool Event::u6_sdir_inv_key(SDL_Keysym key) {
+  if (view_manager->gumps_are_active())
+    return false; // (nuvie's gumps: no write here, the read and its focus stay)
+  if (u6_modifier_only(key.sym))
+    return true;
+  if (key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
+    return false;
+  if (game->user_paused())
+    return true;
+  const ActionKeyType kt = keybinder->GetActionKeyType(keybinder->get_ActionType(key));
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (kt == DO_ACTION_KEY || key.sym == SDLK_RETURN || key.sym == SDLK_KP_ENTER) {
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: a spell's direction read - Enter in the inventory focus (PB-4b-5c-3b-2b, recorded)\n");
+    return true;
+  }
+  const bool tab = kt == TOGGLE_CURSOR_KEY;
+  if (tab || kt == CANCEL_ACTION_KEY || key.sym == SDLK_ESCAPE || key.sym == SDLK_SPACE) {
+    int r, x, y;
+    if (u6_panel_cursor_values(r, x, y))
+      u6_panel_cursor_commit(r, x, y); // (0x16125(0) from 0492 2: the cell's B6B3 / B6AF / B6B1)
+    u6_oob_icon_restore(); // (W6-1b-2b-1: 0x16125(0)'s command icon)
+    if (iv) {
+      iv->set_show_cursor(false);
+      if (gui->get_focused_widget() == iv)
+        iv->release_focus();
+    }
+    input.select_from_inventory = false;
+    u6_spell_dir_inv = false;
+    if (tab) { // (0492 1: the map cursor at 0493 / 0494)
+      u6_spell_dir_focus = true;
+      map_window->centerCursor();
+      map_window->moveCursorRelative(u6_sdir_cx - 5, u6_sdir_cy - 5);
+      map_window->set_show_cursor(true);
+    } else
+      u6_spell_dir_hidden = true;
+    return true;
+  }
+  SDL_Event ev;
+  memset(&ev, 0, sizeof(ev));
+  ev.type = SDL_KEYDOWN;
+  ev.key.state = SDL_PRESSED;
+  ev.key.keysym = key;
+  if (u6_sdir_panel_key(&ev))
+    return true;
+  if (last_mode == SPELL_MODE && getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST stop: a direct cast's direction read - a returned key with the inventory focus (no common end commit, PB-4b-5c-3b-2a, recorded)\n");
+  u6_spell_dir_return();
+  return true;
 }
 
 /* [U6 orig] PB-4b-5c-1: a focus-0 spell's target read with no cursor (0x17099, 04BE = 1, 0492 0): 16399.c 89-104 TAB -> 04C0 0x92:
@@ -9657,7 +9762,7 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
     // 0x17109 returns 2CC5 to the reader and sets the latch 0578 unless 0x82 / 0x89 / 0xAA (u6_raw_repeat) -;
     // B6A3 / B6A5 = 0493 / 0494 << 4 (250-251), 0x15747 at the cell (FUN_1464_1107); a member's digit (357-374: B6DF 0, 0492 0, B6B3 =
     // roster[n], B6AF / B6B1 its square, aboard 2C56 / 2C58) -> 0x8E; neither is 0x80: the returned key (u6_spell_dir_return);
-    // space / ESC (377-381) -> 0492 0, the read goes on with no cursor; TAB (216-229) -> 0492 2 - PB-4b-5c-3b-2; the panel keys of
+    // space / ESC (377-381) -> 0492 0, the read goes on with no cursor; TAB (216-229) -> 0492 2 - PB-4b-5c-3b-2a; the panel keys of
     // 04C0 (27A9) - PB-4b-5c-3c; any other key returned. A mouse press in this focus is nuvie's (recorded)
     if (!game_type_u6() || mode != INPUT_MODE || !(last_mode == CAST_MODE || last_mode == SPELL_MODE) || !magic
         || !magic->is_waiting_for_direction()) {
@@ -9691,8 +9796,7 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
       }
     const ActionKeyType fk = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
     if (fk == TOGGLE_CURSOR_KEY) {
-      if (getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST stop: a spell's direction read - TAB from the map focus (PB-4b-5c-3b-2, recorded)\n");
+      u6_sdir_inv_open(true); // [U6 orig] PB-4b-5c-3b-2a: 16399.c 216-229 (0497 untouched)
       return true;
     }
     if (fk == CANCEL_ACTION_KEY || fs == SDLK_ESCAPE || fs == SDLK_SPACE) {
@@ -9780,13 +9884,14 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
     }
     const ActionKeyType dk = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
     if (dk == TOGGLE_CURSOR_KEY) {
-      if (view_manager->u6_logical_view() == (View *) view_manager->get_inventory_view()) { // (04C0 0x92: 0492 2, 0x16125(1))
-        if (getenv("U6_OBJLIST_TRACE"))
-          fprintf(stderr, "U6OBJLIST stop: a spell's direction read - TAB to the inventory focus (PB-4b-5c-3b-2, recorded)\n");
-        return true;
-      }
       if (game->user_paused())
         return true;
+      if (view_manager->u6_logical_view() == (View *) view_manager->get_inventory_view()) { // (04C0 0x92: 0492 2, 0x16125(1))
+        u6_sdir_inv_open(false); // [U6 orig] PB-4b-5c-3b-2a: 16399.c 91-93
+        u6_sdir_cx = u6_sdir_cy = 5; // (98-102 whatever the focus: 0493 = 0494 = 5, 0495 7, 0497 1)
+        u6_0497 = 1;
+        return true;
+      }
       // [U6 orig] PB-4b-5c-3b-1: 16399.c 96-102 - 0492 1, the map cursor at the view's centre (0493 = 0494 = 5), 0495 7, 0497 1
       u6_spell_dir_hidden = false;
       u6_spell_dir_focus = true;
