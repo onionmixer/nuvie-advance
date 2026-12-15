@@ -590,7 +590,7 @@ static bool u6_at_command_prompt()
 {
 	if(EVENT == NULL)
 		return false;
-	if(EVENT->get_mode() != MOVE_MODE)
+	if(EVENT->get_mode() != MOVE_MODE && !EVENT->u6_idle_party())
 	{
 		GAME->get_keybinder()->handle_wrong_key_pressed();
 		return false;

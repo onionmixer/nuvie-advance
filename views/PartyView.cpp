@@ -181,7 +181,7 @@ GUI_status PartyView::MouseUp(int x,int y,int button)
    Event *event = Game::get_game()->get_event();
    CommandBar *command_bar = Game::get_game()->get_command_bar();
 
-   if(button == ACTION_BUTTON && event->get_mode() == MOVE_MODE
+   if(button == ACTION_BUTTON && (event->get_mode() == MOVE_MODE || event->u6_idle_party())
       && command_bar->get_selected_action() > 0) // Exclude attack mode too
    {
       // [U6 orig] one run per right press (0x16404-0x16418): not for a release whose press started elsewhere,

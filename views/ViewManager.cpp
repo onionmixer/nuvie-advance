@@ -711,7 +711,7 @@ GUI_status actorViewButtonCallback(void *data)
 
  view_manager = (ViewManager *)data;
 
- view_manager->set_actor_mode();
+ view_manager->set_actor_mode(true); // [U6 orig] 0x1585F -> 0x1713C keeps the party focus
 
  return GUI_YUM;
 }
@@ -1613,7 +1613,14 @@ Actor *ViewManager::u6_e70d_actor() const
  * 0x171B7: 04C0 = 0x91, 04B3 = 0, 033A = 1 (nuvie kept the member: recorded in 2b-2, now as the original) */
 void ViewManager::u6_top_to_party()
 {
- set_party_mode();
+ Event *event = Game::get_game()->get_event();
+ // [U6 orig] 0x171AF -> 0x171B7 skips 0x17134's focus clear at an actor root.
+ if(event->game_type_u6() && event->get_mode() == EQUIP_MODE && !event->cursor_mode
+    && event->get_input()->select_from_inventory && current_view == inventory_view
+    && u6_logical_view() == inventory_view && event->u6_inv_root >= 0 && event->u6_inv_root < 0x100)
+   set_current_view(party_view);
+ else
+   set_party_mode();
  if(game_type == NUVIE_GAME_U6 && !Game::get_game()->is_new_style() && party_view)
    party_view->set_party_member(0);
 }

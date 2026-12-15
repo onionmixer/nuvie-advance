@@ -972,6 +972,13 @@ bool Event::select_spell_num(sint16 spell_num) {
   return true;
 }
 
+// [U6 orig] 0x171B7 keeps 0492 = 2 on 0x91. 0x16125 draws no cursor there.
+bool Event::u6_idle_party() {
+  return mode == EQUIP_MODE && !cursor_mode && input.select_from_inventory && game_type_u6()
+         && view_manager->get_current_view() == view_manager->get_party_view()
+         && view_manager->u6_logical_view() == view_manager->get_party_view();
+}
+
 // move the cursor or walk around; do action for direction-targeted modes
 bool Event::move(sint16 rel_x, sint16 rel_y) {
   MapCoord cursor_coord;
@@ -984,6 +991,8 @@ bool Event::move(sint16 rel_x, sint16 rel_y) {
   EventMode current_mode;
   if (last_mode == MULTIUSE_MODE && game->get_party()->is_in_combat_mode())
     current_mode = ATTACK_MODE;
+  else if (u6_idle_party())
+    current_mode = MOVE_MODE; // [U6 orig] 0x1411E walks, then 0x14127 skips 0x145D3
   else
     current_mode = mode;
 
@@ -4779,8 +4788,8 @@ void Event::u6_raw_repeat() {
     return;
   }
   const sint8 a = cb->get_selected_action();
-  u6_latch_focused = mode == EQUIP_MODE; // (0492 = 2 when the latch is pressed: W6-1b-6a-2c-2)
-  u6_latch_focus_kind = mode != EQUIP_MODE ? 0 : cursor_mode ? 1 : input.select_from_inventory ? 2 : 0;
+  u6_latch_focused = mode == EQUIP_MODE && !u6_idle_party(); // keep 0xA9's old party handling
+  u6_latch_focus_kind = !u6_latch_focused ? 0 : cursor_mode ? 1 : input.select_from_inventory ? 2 : 0;
   if (u6_latch_focus_kind == 1) { // (W6-1b-6a-2c-3b-1: 0493 / 0494 - the command start recentres the cursor)
     const MapCoord lc = map_window->get_cursorCoord();
     u6_latch_crx = (sint16) (lc.x - map_window->get_cur_x());
@@ -5917,7 +5926,7 @@ void Event::u6_raw_code(uint16 c) {
   // last direction input, as an arrow key walks (Event::move writes B6D9 back the same); with a focus / a prompt the cursor
   // moves inside 0x16399 (W6-1c-2: no effect yet)
   if (c == 0x80) {
-    if (mode == MOVE_MODE && !cursor_mode && u6_b6d9 >= 0 && u6_b6d9 < 8)
+    if ((mode == MOVE_MODE || u6_idle_party()) && !cursor_mode && u6_b6d9 >= 0 && u6_b6d9 < 8)
       move(u6_dir_step_x[u6_b6d9], u6_dir_step_y[u6_b6d9]);
     else if (mode == EQUIP_MODE || mode == INPUT_MODE || mode == ATTACK_MODE)
       u6_raw_direction_key(); // W6-1c-2: a focus / a target prompt moves its cursor inside 0x16399, as the direction key
@@ -6172,7 +6181,7 @@ void Event::alt_code(const char *cs) {
     u6_raw_code(c);
     return;
   }
-  if (mode != MOVE_MODE) // (the other codes as before: map mode only)
+  if (mode != MOVE_MODE && !u6_idle_party()) // [U6 orig] 0x140B6 also dispatches 0xD5..0xD7 on party
     return;
   switch (c) {
     case 300: // display portrait by number
@@ -8001,7 +8010,7 @@ void Event::u6_walk_target_update(sint16 px, sint16 py, bool new_press) {
 int Event::u6_walk_sample(uint32 mx, uint32 my, bool sample_new, bool &walk_new, sint8 delay_override) {
   if (game->user_paused())
     return 0;
-  if (mode != MOVE_MODE) {        // not the main loop's input: no target (ds:04C4 = 0, 0x15735)
+  if (mode != MOVE_MODE && !u6_idle_party()) { // outside the main loop: no target (ds:04C4 = 0, 0x15735)
     u6_walk_target_reset();
     return 0;
   }
@@ -8143,7 +8152,10 @@ void Event::doAction() {
   if (game->user_paused())
     return;
 
-  if (mode == MOVE_MODE) {
+  if (mode == MOVE_MODE || u6_idle_party()) {
+    // [U6 orig] Enter on 0x91 misses 0x16A62 and reaches 0x145B6 / 0x145D3.
+    if (mode == EQUIP_MODE)
+      input.select_from_inventory = false;
     scroll->display_string("what?\n", MSGSCROLL_NO_MAP_DISPLAY);
     endAction(true);
     return;
@@ -8805,6 +8817,9 @@ bool Event::newAction(EventMode new_mode) {
   // [U6 orig] plan 109i-42 §220a: a key command from the idle map cursor clears it (0x13E10 / 0x13E34 call 0x16125(0));
   // [U6 orig] plan 109i-42 §220d: the focus before an icon command - 0 no cursor (MOVE_MODE), 1 the idle map cursor,
   // 2 the inventory focus (EQUIP_MODE); keyed on the mode (a cancelled focus leaves select_from_inventory)
+  // [U6 orig] 0x141E1 keeps the party focus for Cast. Other commands keep their old routing.
+  if (u6_idle_party() && !(new_mode == CAST_MODE && u6_icon_command))
+    input.select_from_inventory = false;
   int u6_prev_focus = mode != EQUIP_MODE ? 0 : cursor_mode ? 1 : input.select_from_inventory ? 2 : 0;
   // [U6 orig] plan 109 S14a: the key stubs 0x13CEF (A) / 0x13D7B (C) / 0x13DA4 (D) / 0x13E13 (G M U) / 0x13E37 (T L R)
   // call 0x16125(0) first; an icon (0x141E1) and the mouse do not
@@ -9713,19 +9728,21 @@ bool Event::u6_sdir_panel_start(sint8 focus) {
   InventoryView *iv = view_manager->get_inventory_view();
   View *panel = view_manager->u6_cast_ebab;
   if (focus != 2 || u6_0497 != 1 || !u6_cell_known || !iv || !panel
-      || (panel != iv && panel != view_manager->get_actor_view())
+      || (panel != iv && panel != view_manager->get_actor_view() && panel != view_manager->get_party_view())
       || view_manager->u6_logical_view() != panel || view_manager->get_current_view() != panel)
     return false;
 
   int c, r;
   iv->u6_cursor_0499(c, r);
-  if (panel == view_manager->get_actor_view()) {
+  if (panel != iv) {
     map_window->set_show_use_cursor(false);
     map_window->set_show_cursor(false);
     u6_spell_dir_hidden = u6_spell_dir_focus = u6_spell_dir_inv = false;
     u6_spell_dir_retained = true;
     u6_release_inv_focus();
-    u6_sdir_stats_cursor(c, true);
+    // [U6 orig] 0x16125 skips 0x91. The row press pixels (0x16416) remain unmodelled.
+    if (panel == view_manager->get_actor_view())
+      u6_sdir_stats_cursor(c, true);
     return true;
   }
   if (r < 0) {

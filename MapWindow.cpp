@@ -828,7 +828,7 @@ void MapWindow::update()
     }
 #ifdef HAVE_JOYSTICK_SUPPORT // repeat axis or hat when walking or wizard_eye_mode
 	KeyBinder *keybinder = game->get_keybinder();
-	if(keybinder->get_joystick() && keybinder->is_joy_repeat_enabled() && (event->get_mode() == MOVE_MODE || is_wizard_eye_mode())
+	if(keybinder->get_joystick() && keybinder->is_joy_repeat_enabled() && (event->get_mode() == MOVE_MODE || event->u6_idle_party() || is_wizard_eye_mode())
 	   && keybinder->get_next_joy_repeat_time() < clock->get_ticks())
 // !game->user_paused(), !game->get_view_manager()->gumps_are_active() - I don't think these are needed but may need them later
 	{
@@ -2736,7 +2736,7 @@ GUI_status MapWindow::MouseDouble(int x, int y, int button)
     Event *event = game->get_event();
 
     // only USE if not doing anything in event
-    if(enable_doubleclick && event->get_mode() == MOVE_MODE && !is_wizard_eye_mode())
+    if(enable_doubleclick && (event->get_mode() == MOVE_MODE || event->u6_idle_party()) && !is_wizard_eye_mode())
     {
         int wx, wy;
         mouseToWorldCoords(x, y, wx, wy);
@@ -2807,7 +2807,9 @@ GUI_status MapWindow::MouseDown (int x, int y, int button)
 		else if(wx == player->x && wy == player->y // PASS if Avatar is hit
 		        && (button == WALK_BUTTON || !enable_doubleclick))
 		{
-			event->cancelAction(); // MOVE_MODE, so this should work
+			if(event->u6_idle_party())
+				event->u6_focus_clear(); // [U6 orig] centre press 0x15DFC passes and clears focus (0x143C6)
+			event->cancelAction();
 			return GUI_PASS;
 		}
 		else if(button == WALK_BUTTON
@@ -3087,7 +3089,7 @@ sint16 MapWindow::mouse_pointer_at(uint32 mx, uint32 my)
     sint16 rel_x, rel_y;
     uint8 mptr; // mouse-pointer is set here in get_movement_direction()
 
-    if(event->get_mode() != MOVE_MODE && event->get_mode() != INPUT_MODE)
+    if(event->get_mode() != MOVE_MODE && event->get_mode() != INPUT_MODE && !event->u6_idle_party())
         return -1;
 
     // MousePos->WorldCoord->Direction&MousePointer

@@ -479,6 +479,8 @@ bool KeyBinder::HandleEvent(const SDL_Event *ev)
 
 void KeyBinder::handle_wrong_key_pressed()
 {
+	if(Game::get_game()->get_event()->u6_idle_party())
+		Game::get_game()->get_event()->u6_focus_clear(); // [U6 orig] 0x145B6 -> 0x145D3
 	if(Game::get_game()->get_event()->get_mode() != MOVE_MODE)
 		Game::get_game()->get_event()->cancelAction();
 	else
