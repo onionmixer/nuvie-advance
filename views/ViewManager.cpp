@@ -357,10 +357,12 @@ void ViewManager::set_party_mode()
  return;
 }
 
-void ViewManager::set_actor_mode()
+void ViewManager::set_actor_mode(bool u6_shared_cell)
 {
  set_current_view((View *)actor_view);
  Event *event = Game::get_game()->get_event();
+ if(u6_shared_cell && event->u6_idle_stats_cursor())
+   return;
  if(event->get_mode() == EQUIP_MODE || event->get_mode() == INPUT_MODE
     || event->get_mode() == ATTACK_MODE)
  {

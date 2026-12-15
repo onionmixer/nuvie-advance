@@ -401,7 +401,7 @@ void ActionToggleView(int const *params)
 		if(VIEW_MANAGER->get_current_view() == ACTOR_VIEW)
 			VIEW_MANAGER->set_inventory_mode();
 		else if(VIEW_MANAGER->get_current_view() == INVENTORY_VIEW && !INVENTORY_VIEW->is_picking_pocket())
-			VIEW_MANAGER->set_actor_mode();
+			VIEW_MANAGER->set_actor_mode(true);
 	}
 }
 

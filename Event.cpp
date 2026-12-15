@@ -4624,6 +4624,8 @@ bool Event::u6_raw_panel(uint16 c) {
       view_manager->u6_set_033a();
   }
   view_manager->u6_panel_refresh(); // 0x1735E -> 0x13A67
+  if (c == 0x90)
+    u6_idle_stats_cursor();
   return true;
 }
 
@@ -8530,7 +8532,7 @@ void Event::doAction() {
           u6_spell_dir_hidden = true;
         } else if (u6_wind_focus == 1 && u6_cell_known) {
           u6_sdir_map_focus(true);
-        } else if (!u6_sdir_inv_start(u6_wind_focus)) {
+        } else if (!u6_sdir_panel_start(u6_wind_focus)) {
           u6_cell_known = false;
           if (getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST stop: a Cast spell's direction read with 0497 set (PB-4b-5c-3b-2, recorded)\n");
@@ -9705,16 +9707,27 @@ void Event::u6_spell_dir_return() {
   u6_spell_dir_keep_pick = false;
 }
 
-// [U6 orig] 0x25C17 -> 0x13ADB: the restored inventory's 0x16125(1) writes pixels only.
-// Sticky focus survives 0x165C1. TAB and movement pixels remain unmodelled.
-bool Event::u6_sdir_inv_start(sint8 focus) {
+// [U6 orig] 0x25C17 -> 0x13ADB: 0x16125(1) redraws the restored panel cursor without a pick.
+// Sticky focus survives 0x165C1. Inventory TAB and movement pixels remain unmodelled.
+bool Event::u6_sdir_panel_start(sint8 focus) {
   InventoryView *iv = view_manager->get_inventory_view();
-  if (focus != 2 || u6_0497 != 1 || !u6_cell_known || !iv || view_manager->u6_cast_ebab != iv
-      || view_manager->u6_logical_view() != iv || view_manager->get_current_view() != iv)
+  View *panel = view_manager->u6_cast_ebab;
+  if (focus != 2 || u6_0497 != 1 || !u6_cell_known || !iv || !panel
+      || (panel != iv && panel != view_manager->get_actor_view())
+      || view_manager->u6_logical_view() != panel || view_manager->get_current_view() != panel)
     return false;
 
   int c, r;
   iv->u6_cursor_0499(c, r);
+  if (panel == view_manager->get_actor_view()) {
+    map_window->set_show_use_cursor(false);
+    map_window->set_show_cursor(false);
+    u6_spell_dir_hidden = u6_spell_dir_focus = u6_spell_dir_inv = false;
+    u6_spell_dir_retained = true;
+    u6_release_inv_focus();
+    u6_sdir_stats_cursor(c, true);
+    return true;
+  }
   if (r < 0) {
     u6_cursor_px = 0x110;
     u6_cursor_py = 0x10;
@@ -9899,6 +9912,23 @@ const char *Event::u6_sdir_inv_cell(bool doll, int x, int y) {
   }
   u6_raw_panel(0xA0);
   return NULL;
+}
+
+// [U6 orig] 0x1713C -> 0x13ADB keeps 0499. 0x164EC / 0x16CAD redraw even a blocked move.
+bool Event::u6_idle_stats_cursor(int dir) {
+  ActorView *av = view_manager->get_actor_view();
+  if (!game_type_u6() || mode != EQUIP_MODE || cursor_mode || !input.select_from_inventory
+      || !av || view_manager->get_current_view() != av || view_manager->u6_logical_view() != av)
+    return false;
+  int c, r;
+  if (dir < 0)
+    view_manager->get_inventory_view()->u6_cursor_0499(c, r);
+  else {
+    u6_b6d9 = dir;
+    c = av->u6_cursor_button() + u6_dir_step_x[dir];
+  }
+  u6_sdir_stats_cursor(c, true);
+  return true;
 }
 
 // [U6 orig] PB-4b-5c-3b-2b-3b: 0x16125 on 0x90. Keep 0499 / 049A in the inventory cursor

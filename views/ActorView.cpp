@@ -431,13 +431,20 @@ GUI_status ActorView::KeyDown(SDL_Keysym key)
 		if(kt == DO_ACTION_KEY) { u6ev->u6_pp_stats_enter(); return GUI_YUM; }
 		if(kt == TOGGLE_CURSOR_KEY) return GUI_PASS;
 	}
+	int dir = -1;
 	switch(keybinder->GetActionKeyType(a))
 	{
-		case SOUTH_WEST_KEY: case NORTH_WEST_KEY: case WEST_KEY: case NORTH_EAST_KEY: case SOUTH_EAST_KEY: case EAST_KEY:
-		case NORTH_KEY: case SOUTH_KEY:
-			if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) Game::get_game()->get_event()->u6_panel_cursor_erase(); // (with 0x16125(0)'s icon)
-			break;
+		case NORTH_KEY: dir = 0; break; case NORTH_EAST_KEY: dir = 1; break;
+		case EAST_KEY: dir = 2; break; case SOUTH_EAST_KEY: dir = 3; break;
+		case SOUTH_KEY: dir = 4; break; case SOUTH_WEST_KEY: dir = 5; break;
+		case WEST_KEY: dir = 6; break; case NORTH_WEST_KEY: dir = 7; break;
 		default: break;
+	}
+	if(dir >= 0 && Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+	{
+		u6ev->u6_panel_cursor_erase();
+		if(u6ev->u6_idle_stats_cursor(dir))
+			return GUI_YUM;
 	}
 	switch(keybinder->GetActionKeyType(a))
 	{

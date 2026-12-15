@@ -254,7 +254,7 @@ GUI_status View::callback(uint16 msg, GUI_CallBack *caller, void *data)
  if(caller == (GUI_CallBack *)actor_button)
    {
     view_manager = (ViewManager *)data;
-    view_manager->set_actor_mode();
+    view_manager->set_actor_mode(true);
     return GUI_YUM;
    }
 

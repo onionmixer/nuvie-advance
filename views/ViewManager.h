@@ -133,7 +133,7 @@ class ViewManager
  void set_portrait_mode(Actor *actor, const char *name);
  void set_inventory_mode();
  void set_party_mode();
- void set_actor_mode();
+ void set_actor_mode(bool u6_shared_cell = false);
  void set_spell_mode(Actor *caster, Obj *spell_container, bool eventMode=false, Obj *second_container=NULL);
 
  void close_spell_mode();
