@@ -8769,6 +8769,7 @@ void Event::cancelAction() {
   if (mode == MOVE_MODE) {
     player->pass();
   } else if (mode == CAST_MODE || (game->get_game_type()==NUVIE_GAME_U6 && mode==SPELL_MODE)) {
+    const bool tk_hit = u6_spell_dir_keep_pick && u6_cmd_focus2 && magic->is_waiting_for_location();
     if (u6_spell_dir_keep_pick) // (PB-4b-5c-3b-1: a direction read's returned key writes no B6AF / B6B1 - 16399.c 438-442 is 04C0 0xA1's)
       u6_spell_dir_keep_pick = false; // (consumed here, before the script resumes)
     else
@@ -8792,6 +8793,9 @@ void Event::cancelAction() {
     }
     if(game->get_game_type()==NUVIE_GAME_U6 && magic->u6_action_refused())
     { u6_pp_res=false;finish_u6_magic_prompt(true);endAction(false);return; } // (PB-4a: no read result left behind)
+    // [U6 orig] 0x25CD8 -> 0x14306: normal pixels of the restored inventory before the common erase.
+    if (tk_hit && view_manager->get_current_view() == view_manager->get_inventory_view())
+      u6_cast_panel_cursor(view_manager->get_inventory_view());
   } else if (mode == USE_MODE) {
     if (usecode->is_script_running()) {
       usecode->get_running_script()->resume_with_nil();
@@ -9837,6 +9841,42 @@ int Event::u6_spell_dir_key(SDL_Keycode ds, int &ddx, int &ddy) {
   return -1;
 }
 
+// [U6 orig] 0x16A75-0x16AB3: 0x16125(2) then 0x15747, even on an empty cell.
+bool Event::u6_tk_panel_enter(InventoryView *iv) {
+  int area, loc, row, c, r;
+  iv->u6_cursor_cell(area, loc, row);
+  iv->u6_cursor_0499(c, r);
+  int x, y;
+  if (area == 0 && c >= 3 && c <= 6 && r >= 0 && r <= 2) {
+    x = 0xC8 + 0x10 * c;
+    y = 0x20 + 0x10 * r;
+  } else if (area == 2 && iv->get_doll_widget()) {
+    DollWidget *doll = iv->get_doll_widget();
+    const SDL_Rect *hit = doll->get_item_hit_rect(loc);
+    if (!hit)
+      return false;
+    x = doll->area.x - game->get_game_x_offset() + hit->x;
+    y = doll->area.y - game->get_game_y_offset() + hit->y;
+  } else
+    return false;
+  int rec, px, py;
+  if (!u6_panel_obj_hit(x, y, rec, px, py) || py != -1)
+    return false;
+
+  u6_tk_opening = false;
+  u6_cast_panel_cursor(iv);
+  u6_cursor_px = x;
+  u6_cursor_py = y;
+  u6_pick_dark = 0;
+  u6_set_pick(-1, -1);
+  u6_pick_rec = area == 0 ? rec : -1; // 0x1E4B7 misses before 0x1E55E
+  u6_pick_x = px;
+  if (area == 2)
+    u6_pick_rec = rec;
+  u6_spell_dir_return(); // 0x23EB7: missing B6B1, resume with nil
+  return true;
+}
+
 // [U6 orig] 0x23EB2: leave a map press to 0x15E2D. Take panel keys before the widgets.
 bool Event::u6_tk_panel_input(const SDL_Event *event) {
   if (event->type == SDL_MOUSEBUTTONDOWN) {
@@ -9851,6 +9891,8 @@ bool Event::u6_tk_panel_input(const SDL_Event *event) {
     ActorView *av = view_manager->get_actor_view();
     InventoryView *iv = view_manager->get_inventory_view();
     View *panel = view_manager->u6_logical_view();
+    if (panel == iv && (key.sym == SDLK_RETURN || key.sym == SDLK_KP_ENTER) && u6_tk_panel_enter(iv))
+      return true;
     int dx, dy;
     const int dir = u6_spell_dir_key(key.sym, dx, dy);
     if (panel == iv && dir >= 0) {
@@ -10750,6 +10792,18 @@ bool Event::u6_pp_obj_zone(sint16 x, sint16 y) {
  * when one is unknown (a capture / fill that stopped, E709 -2) or the record has no nuvie object for the script (Script.cpp
  * u6_pickpocket_read) - the caller leaves the press to the widgets then */
 bool Event::u6_pp_obj_hit(sint16 x, sint16 y, int &rec, int &px, int &py) {
+  if (!u6_panel_obj_hit(x, y, rec, px, py))
+    return false;
+  if (rec >= 0x100) {
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    if (!b->active() || !b->record_obj(rec))
+      return false;
+  }
+  return true;
+}
+
+// [U6 orig] 0x1E4B7 / 0x1E55E: only Pickpocket needs the object behind the record.
+bool Event::u6_panel_obj_hit(sint16 x, sint16 y, int &rec, int &px, int &py) {
   rec = px = py = -1;
   if (!U6ObjListBridge::get()->active())
     return false; // (the shadow off: none of the caches is kept)
@@ -10781,11 +10835,6 @@ bool Event::u6_pp_obj_hit(sint16 x, sint16 y, int &rec, int &px, int &py) {
     const int v = view_manager->u6_cache_slot(slot);
     rec = (v == 0 || v == 1) ? -1 : v;
     px = slot;
-  }
-  if (rec >= 0x100) {
-    U6ObjListBridge *b = U6ObjListBridge::get();
-    if (!b->active() || !b->record_obj(rec))
-      return false;
   }
   return true;
 }
