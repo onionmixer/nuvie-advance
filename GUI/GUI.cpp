@@ -355,9 +355,9 @@ GUI:: HandleEvent(SDL_Event *event)
 	  // waiting - decoded here, before the widgets (the conversation loop reaches only the GUI), unless a nuvie modal or
 	  // the Look panel's wait (its own decoder) holds the input
 	  Game *u6g = Game::get_game();
-	  if(u6g && u6g->get_event() && u6g->get_event()->u6_tk_focus == 2)
-		  u6g->get_event()->u6_tk_panel_input(event);
-	  if(u6g && u6g->get_event() && u6g->get_event()->u6_gui_alt_key(event, locked_widget))
+	  if(u6g && u6g->get_event() && u6g->get_event()->u6_tk_focus == 2 && u6g->get_event()->u6_tk_panel_input(event))
+		  status = GUI_YUM;
+	  else if(u6g && u6g->get_event() && u6g->get_event()->u6_gui_alt_key(event, locked_widget))
 		  status = GUI_YUM;
 	  else
 	  switch (event->type) {

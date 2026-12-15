@@ -9039,6 +9039,7 @@ bool Event::newAction(EventMode new_mode) {
  */
 void Event::endAction(bool prompt) {
   const bool tk_panel = u6_tk_focus == 2;
+  u6_tk_opening = false;
   // [U6 orig] 0x2407A/0x2409F/0x240B8 use the final B6B3. Lua still moves the picked object.
   if (u6_tk_dir_rec >= 0 && u6_tk_dir_rec != u6_pick_rec && getenv("U6_OBJLIST_TRACE"))
     fprintf(stderr, "U6OBJLIST stop: Telekinesis direction changed B6B3 from %d to %d (PB-4b-5c-3b-2c-4b-4, recorded)\n", u6_tk_dir_rec, u6_pick_rec);
@@ -9181,7 +9182,7 @@ void Event::moveCursorToInventory() {
   if (push_actor)
     return;
   if (u6_tk_focus >= 0) {
-    u6_tk_focus = -1; // [U6 orig] 0x16979: focus 2 is still untracked
+    u6_tk_focus = -1; // outside the tracked TAB routes
     u6_cell_known = false;
   }
   cursor_mode = false;
@@ -9762,26 +9763,91 @@ void Event::u6_tk_reset() {
     u6_cell_known = false;
   }
   u6_tk_focus = -1;
+  u6_tk_opening = false;
   u6_tk_dir_rec = -1;
 }
 
-// [U6 orig] 0x23EB2: only the map press (0x15E2D) so far. Let the usual widgets handle the rest.
-void Event::u6_tk_panel_input(const SDL_Event *event) {
+bool Event::u6_tk_panel_ready() {
+  View *panel = view_manager->u6_logical_view();
+  return mode == INPUT_MODE && last_mode == CAST_MODE && magic && magic->is_waiting_for_location()
+      && u6_cursor_active() && !game->user_paused() && !gui->get_locked_widget() && !view_manager->gumps_are_active()
+      && panel && panel == view_manager->get_current_view() && view_manager->get_inventory_view()
+      && (panel == view_manager->get_inventory_view() || panel == view_manager->get_actor_view() || panel == view_manager->get_party_view());
+}
+
+// [U6 orig] 0x162A4 -> 0x15747: E70F / E6E4 survive reagent use. Redraw only a matching live cell.
+void Event::u6_tk_panel_erase(View *panel) {
+  if (panel == view_manager->get_party_view())
+    return;
+  u6_cast_panel_cursor(panel);
+  int rec, px, py;
+  bool known = u6_panel_cursor_values(rec, px, py);
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (panel == iv && U6ObjListBridge::get()->active()) {
+    int area, x, y;
+    iv->u6_cursor_cell(area, x, y);
+    if (area == 0) {
+      const int cell = y * 4 + x, cached = view_manager->u6_cache_cell(cell);
+      if (cached >= 0) {
+        rec = cached ? cached : -1;
+        px = cell + 1;
+        py = -1;
+        known = true;
+      }
+    } else if (area == 2 && x >= 0 && x < 8 && view_manager->u6_cache_slots_known()) {
+      static const int slot[8] = {0, 1, 4, 2, 5, 3, 6, 7};
+      px = slot[x];
+      py = -1;
+      rec = view_manager->u6_cache_slot(px);
+      if (rec == 0 || rec == 1)
+        rec = -1;
+      known = true;
+    }
+  }
+  if (known)
+    u6_panel_cursor_commit(rec, px, py);
+  u6_oob_icon_restore();
+}
+
+// [U6 orig] 0x23EB2: leave a map press to 0x15E2D. Take TAB / ESC / space before the widgets.
+bool Event::u6_tk_panel_input(const SDL_Event *event) {
   if (event->type == SDL_MOUSEBUTTONDOWN) {
     const int x = event->button.x - game->get_game_x_offset(), y = event->button.y - game->get_game_y_offset();
     if ((event->button.button == SDL_BUTTON_LEFT || event->button.button == SDL_BUTTON_RIGHT)
         && x >= 8 && x <= 0xA7 && y >= 8 && y <= 0xA7)
-      return;
+      return false;
   } else if (event->type != SDL_KEYDOWN || u6_modifier_only(event->key.keysym.sym))
-    return;
+    return false;
+  else if (!(event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) && u6_tk_panel_ready() && u6_cell_known && u6_0497 == 1) {
+    const SDL_Keysym key = event->key.keysym;
+    const ActionKeyType kt = keybinder->GetActionKeyType(keybinder->get_ActionType(key));
+    const bool tab = kt == TOGGLE_CURSOR_KEY;
+    if (tab || kt == CANCEL_ACTION_KEY || key.sym == SDLK_ESCAPE || key.sym == SDLK_SPACE) {
+      u6_tk_panel_erase(view_manager->u6_logical_view());
+      u6_tk_opening = false;
+      u6_tk_focus = tab ? 1 : 0; // [U6 orig] 0x169C7 / 0x169EB keep 0493..0495 and 0497
+      if (tab) {
+        u6_release_inv_focus();
+        u6_place_cell();
+        map_window->set_show_cursor(true);
+      } else {
+        u6_prompt_hide_cursor();
+        u6_spell_hidden = true;
+      }
+      return true;
+    }
+  }
 
+  if (u6_tk_opening) {
+    u6_cursor_px = u6_tk_old_px;
+    u6_cursor_py = u6_tk_old_py;
+  }
   u6_tk_reset();
-  u6_cursor_px = u6_tk_old_px;
-  u6_cursor_py = u6_tk_old_py;
   map_window->centerCursor();
   map_window->set_show_cursor(true);
   if (getenv("U6_OBJLIST_TRACE"))
     fprintf(stderr, "U6OBJLIST stop: Telekinesis panel target input (PB-4b-5c-3b-2c-4b-1, recorded)\n");
+  return false;
 }
 
 // [U6 orig] 0x25C17 restores EBAB once. 0x24031 keeps the panel and the map press's pixels and pick.
@@ -9796,6 +9862,7 @@ bool Event::u6_cast_panel_start(U6PanelRead read) {
   map_window->set_show_use_cursor(false);
   map_window->set_show_cursor(false);
   if (read == U6_TK_TARGET) {
+    u6_tk_opening = true;
     u6_tk_old_px = u6_cursor_px;
     u6_tk_old_py = u6_cursor_py;
     if (panel == iv) {
@@ -9856,12 +9923,17 @@ void Event::u6_cast_panel_cursor(View *panel) {
  * 0x92 (27A9) - PB-4b-5c-3c; any other key returned, 0492 2 kept to the Cast's end: 0x16125(0) there (u6_cmd_focus2 taken by
  * endAction, u6_cmd_complete). nuvie's direct SPELL_MODE route has no such end: a traced stop (recorded) */
 void Event::u6_sdir_inv_open(bool from_map) {
+  u6_spell_inv_open(from_map, false);
+}
+
+// [U6 orig] 0x16986 / 0x16DA6: only a change of panel refreshes the inventory.
+void Event::u6_spell_inv_open(bool from_map, bool tk_target) {
   InventoryView *iv = view_manager->get_inventory_view();
   if (!iv)
     return;
   if (from_map && view_manager->u6_logical_view() != (View *) iv) {
     Actor *pa = player->get_actor();
-    int slot = player->u6_aboard() || !pa ? 0 : game->get_party()->get_member_num(pa);
+    int slot = player->u6_aboard() || !pa ? 0 : (tk_target ? player->u6_selected_slot() : game->get_party()->get_member_num(pa));
     if (slot < 0) slot = 0;
     iv->u6_set_solo_clamp_off(true);
     iv->set_party_member((uint8) slot);
@@ -9871,10 +9943,16 @@ void Event::u6_sdir_inv_open(bool from_map) {
     view_manager->u6_panel_refresh();
   }
   map_window->set_show_cursor(false);
-  u6_spell_dir_hidden = false;
-  u6_spell_dir_focus = false;
-  u6_spell_dir_retained = false;
-  u6_spell_dir_inv = true;
+  if (tk_target) {
+    u6_tk_focus = 2;
+    u6_tk_opening = false;
+    u6_cast_panel_cursor(iv);
+  } else {
+    u6_spell_dir_hidden = false;
+    u6_spell_dir_focus = false;
+    u6_spell_dir_retained = false;
+    u6_spell_dir_inv = true;
+  }
   iv->set_show_cursor(true);
   iv->grab_focus();
   input.select_from_inventory = true;
@@ -10304,6 +10382,11 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
       return false;
     const ActionKeyType ck = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
     const SDL_Keycode cs = event->key.keysym.sym;
+    if (u6_tk_focus == 1 && ck == TOGGLE_CURSOR_KEY && u6_cell_known && u6_0497 == 1
+        && map_window->get_show_cursor() && u6_tk_panel_ready()) {
+      u6_spell_inv_open(true, true);
+      return true;
+    }
     if (!(ck == CANCEL_ACTION_KEY || cs == SDLK_ESCAPE || cs == SDLK_SPACE))
       return false;
     InventoryView *civ = view_manager->get_inventory_view();
@@ -10338,6 +10421,11 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
     u6_prompt_no_cursor = false;
     u6_0497 = 1; // [U6 orig] PB-4b-5c-3b-1: 16399.c 102 (the sticky 0497; 04C0 0x9E / 0xA1 are not a Cast spell's in nuvie - u6_restore_ebab)
     if (iv && view_manager->u6_logical_view() == (View *) iv) { // (04C0 0x92: 0492 2 - the logical panel, as the panel keys below)
+      if (u6_tk_focus == 0 && u6_tk_panel_ready()) {
+        u6_spell_inv_open(false, true);
+        u6_seed_cell(); // [U6 orig] 0x16DC9 after 0x16125(1)
+        return true;
+      }
       if (u6_tk_focus == 0) {
         u6_tk_focus = -1;
         u6_cell_known = false;
