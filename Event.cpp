@@ -4584,7 +4584,7 @@ void Event::u6_raw_char(uint16 c, const char *str) {
  * 0x13A67 (u6_panel_refresh) and the read goes on. Done: 149 / 150, 0x91, 0x93 / 0x94, 0x99 / 0x9A, 0xA6; the others
  * (0x90 0x92 0x9F 0xA0 0xA2..0xA5 0xA7..0xA9: W6-1b-2..6) are taken with no effect yet. With the portrait panel shown
  * (04C0 0x9E: a talk / a Look) a 033A writer makes 0x13A67 run 0x2F969 again - W6-1b-1b; no effect yet. */
-bool Event::u6_raw_panel(uint16 c) {
+bool Event::u6_raw_panel(uint16 c, int *tk_member) {
   if (c < 0x90 || c > 0xA9 || c == 0x97 || c == 0x98 || (c >= 0x9B && c <= 0x9E) || c == 0xA1)
     return false;
   // (04C0's view: a finished Look leaves its panel shown with 04C0 restored - the codes act again)
@@ -4607,12 +4607,12 @@ bool Event::u6_raw_panel(uint16 c) {
     case 0x99:
     case 0x9A:
       if (portrait) return true; // (W6-1b-1b)
-      u6_raw_member(c == 0x99 ? 1 : -1);
+      u6_raw_member(c == 0x99 ? 1 : -1, tk_member);
       break;
     case 0x90: // 0x1713C: 04C0 = 0x90 (the stats)
     case 0x92: // 0x17154: 04C0 = 0x92 (the inventory)
       if (portrait) return true; // (inside the Look wait: W6-1b-2a')
-      if (!u6_raw_view(c == 0x90 ? (View *) view_manager->get_actor_view() : (View *) view_manager->get_inventory_view()))
+      if (!u6_raw_view(c == 0x90 ? (View *) view_manager->get_actor_view() : (View *) view_manager->get_inventory_view(), tk_member))
         return true; // (W6-1b-2b: no effect, no refresh)
       break;
     case 0x9F: // 0x171AF: up from the shown root
@@ -4639,6 +4639,10 @@ bool Event::u6_raw_panel(uint16 c) {
     default:
       return true;
   }
+  if (tk_member) {
+    u6_handled_panel_refresh(view_manager->u6_logical_view(), u6_tk_focus == 2, *tk_member);
+    return true;
+  }
   u6_handled_panel_refresh(NULL);
   if (c == 0x90)
     u6_idle_stats_cursor();
@@ -4646,20 +4650,34 @@ bool Event::u6_raw_panel(uint16 c) {
 }
 
 // [U6 orig] 0x17364 -> 0x13A67: a handled code takes the spell's pending 033A too.
-void Event::u6_handled_panel_refresh(View *tk_panel) {
+void Event::u6_handled_panel_refresh(View *tk_panel, bool draw_cursor, int member) {
+  const bool tracked = member >= 0;
   if (tk_panel || u6_sdir_inv_active()) {
-    view_manager->u6_view_state_sync();
+    if (!tracked)
+      view_manager->u6_view_state_sync();
     if (U6ObjListBridge::get()->take_033a())
       view_manager->u6_set_033a();
   }
   const bool redraw = tk_panel && view_manager->u6_033a_pending();
   if (redraw) {
     const sint8 solo = player->u6_solo_member(); // 0x13A79: 04B3 before the redraw
-    if (solo >= 0 && solo < game->get_party()->get_party_size() && solo != tk_panel->get_party_member_num())
-      tk_panel->set_party_member((uint8) solo);
+    if (solo >= 0 && solo < game->get_party()->get_party_size())
+      member = solo;
+    if (member >= 0 && member != tk_panel->get_party_member_num())
+      tk_panel->set_party_member((uint8) member);
   }
   view_manager->u6_panel_refresh();
-  if (redraw)
+  if (tracked && draw_cursor) {
+    if (u6_tk_focus != 2 || !u6_tk_panel_ready() || view_manager->get_current_view() != tk_panel || !magic->u6_tk_current())
+      return;
+    InventoryView *iv = view_manager->get_inventory_view();
+    if (tk_panel == iv && !input.select_from_inventory) { // 0x16F3A: party to inventory
+      iv->set_show_cursor(true);
+      iv->grab_focus();
+      input.select_from_inventory = true;
+    }
+  }
+  if (redraw && draw_cursor)
     u6_cast_panel_cursor(tk_panel); // 0x13ADB: 0x16125(1)
 }
 
@@ -5763,7 +5781,14 @@ bool Event::u6_raw_up() {
  * 04B3 = B6B3 with no bounds test; 033A = 1 -> 0x13A67 (2CC3's solo slot over 04B3, then the panel of 04B3). 04B3 past the
  * roster without solo: the panel reads ds:3236 + 0xE * 04B3 / ds:3533 + 04B3 (1D4DA.c 18-22) - W6-1b-2b; until then
  * the code has no effect at all (no 04C0 / 04B3 half state left behind; recorded, U6RAWPANEL trace). false: no effect. */
-bool Event::u6_raw_view(View *v) {
+bool Event::u6_raw_view(View *v, int *tk_member) {
+  if (tk_member) { // [U6 orig] 0x17142: stage 04B3 until 0x13A79, before the widget rebuilds its cache.
+    view_manager->u6_set_logical(v);
+    if ((sint16) u6_pick_rec >= 0)
+      *tk_member = u6_pick_rec;
+    view_manager->u6_set_033a();
+    return true;
+  }
   View *lv = view_manager->u6_logical_view();
   const int size = game->get_party()->get_party_size();
   int m = view_manager->u6_oob >= 0 ? (int) view_manager->u6_oob : lv ? (int) lv->get_party_member_num() : 0; // (04B3 kept)
@@ -5822,7 +5847,7 @@ void Event::u6_raw_party_view() {
 
 /* [U6 orig] 0x17178: 04B3 < 8E50 - 1 -> + 1; 0x1715C: 04B3 > 0 -> - 1; then 033A = 1, B6B3 = 0xFFFF (0x1716A-0x1716F);
  * the panel kept (04B3 is the current view's member here); out of bounds nothing */
-void Event::u6_raw_member(int d) {
+void Event::u6_raw_member(int d, int *tk_member) {
   View *v = view_manager->u6_logical_view(); // (W6-1b-1b-i: 04C0's view)
   if (!v)
     return;
@@ -5836,6 +5861,12 @@ void Event::u6_raw_member(int d) {
   const int m = v->get_party_member_num(), size = game->get_party()->get_party_size();
   if (d > 0 ? m >= size - 1 : m <= 0)
     return;
+  if (tk_member) { // [U6 orig] 0x17166 / 0x17187, 0x1716A, 0x1716F
+    *tk_member = m + d;
+    view_manager->u6_set_033a();
+    u6_pick_rec = -1;
+    return;
+  }
   u6_pick_rec = -1;
   view_manager->u6_set_033a();
   v->set_party_member((uint8)(m + d));
@@ -9746,20 +9777,28 @@ bool Event::u6_mdir_inv_key(SDL_Keysym key) {
   return true;
 }
 
-// [U6 orig] 0x16DE9-0x16F4C: actions of 04C0 before a key can return.
-bool Event::u6_spell_panel_action(int ch, int fkey) {
+// [U6 orig] 0x16DE9-0x16F4C: 0 returns, -1 calls 0x1595D, otherwise a 0x17099 code.
+int Event::u6_spell_panel_action(int ch, int fkey) {
   const int size = game->get_party()->get_party_size();
   const bool member = fkey >= 0 && fkey < size;
   View *panel = view_manager->u6_logical_view();
   if (!panel)
-    return false;
+    return 0;
   if (panel == view_manager->get_party_view()) {
     const int top = view_manager->get_party_view()->u6_row_offset();
-    return (ch == '+' && top < size - 5) || (ch == '-' && top != 0) || member;
+    if (ch == '+' && top < size - 5) return 0x94;
+    if (ch == '-' && top != 0) return 0x93;
+    return member ? 0x92 : 0;
   }
   const bool inv = panel == view_manager->get_inventory_view();
-  return (inv || panel == view_manager->get_actor_view())
-      && (member || ch == '*' || ch == '/' || fkey == 9 || ch == '+' || ch == '-' || (inv && (ch == '`' || ch == '~')));
+  if (!inv && panel != view_manager->get_actor_view())
+    return 0;
+  if (ch == '*') return inv ? 0x90 : 0x92;
+  if (ch == '/' || fkey == 9) return 0x91;
+  if (ch == '+') return 0x99;
+  if (ch == '-') return 0x9A;
+  if (inv && (ch == '`' || ch == '~')) return -1;
+  return member ? (inv ? 0x92 : 0x90) : 0;
 }
 
 /* [U6 orig] PB-4b-5c-3a / 3b-1: a key of a spell's direction read that reaches 27A9 as a panel key of 04C0 (16399.c 383-436) - not
@@ -9859,7 +9898,7 @@ int Event::u6_spell_dir_key(SDL_Keycode ds, int &ddx, int &ddy) {
 
 // [U6 orig] 0x165F5, 0x16A58, 0x16D05: only the map takes C and roster digits.
 // Party has no panel cursor to move or pick. Leave unknown BIOS keys to nuvie.
-bool Event::u6_tk_returned_key(const SDL_Event *event, int &dir) {
+bool Event::u6_tk_returned_key(const SDL_Event *event, int &dir, int &code) {
   const SDL_Keysym &key = event->key.keysym;
   const SDL_Keycode sym = key.sym;
   if (key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI) || sym == SDLK_TAB || u6_key_has_high_text())
@@ -9872,8 +9911,10 @@ bool Event::u6_tk_returned_key(const SDL_Event *event, int &dir) {
     return u6_tk_focus == 0;
   if (sym == SDLK_BACKSPACE || sym == SDLK_KP_5 || sym == SDLK_INSERT || sym == SDLK_DELETE)
     return true;
-  if (sym >= SDLK_F1 && sym <= SDLK_F10)
-    return !u6_spell_panel_action(-1, key.mod & KMOD_SHIFT ? -1 : sym - SDLK_F1);
+  if (sym >= SDLK_F1 && sym <= SDLK_F10) {
+    code = u6_spell_panel_action(-1, key.mod & KMOD_SHIFT ? -1 : sym - SDLK_F1);
+    return !code;
+  }
   if ((sym < SDLK_SPACE || sym > 0x7E) && sym != SDLK_KP_PLUS && sym != SDLK_KP_MINUS
       && sym != SDLK_KP_MULTIPLY && sym != SDLK_KP_DIVIDE && sym != SDLK_KP_0 && sym != SDLK_KP_PERIOD)
     return false;
@@ -9882,20 +9923,54 @@ bool Event::u6_tk_returned_key(const SDL_Event *event, int &dir) {
     ch = sym;
   if (u6_tk_focus == 1 && (ch == 'c' || ch == 'C' || (ch >= '1' && ch <= '9' && ch - '1' < game->get_party()->get_party_size())))
     return false;
-  return ch >= 0 && !u6_spell_panel_action(ch, -1);
+  if (ch < 0)
+    return false;
+  code = u6_spell_panel_action(ch, -1);
+  return !code;
+}
+
+// [U6 orig] 0x16E1F-0x16F4C: member keys only. No 0x16125(0) on the way out.
+bool Event::u6_tk_member_key(int code, SDL_Keycode sym) {
+  const bool fn = (code == 0x90 || code == 0x92) && sym >= SDLK_F1 && sym < SDLK_F10;
+  if (!fn && code != 0x99 && code != 0x9A)
+    return false;
+  View *panel = view_manager->u6_logical_view();
+  InventoryView *iv = view_manager->get_inventory_view();
+  ActorView *av = view_manager->get_actor_view();
+  const bool side = u6_tk_focus == 2;
+  int member = panel->get_party_member_num();
+  Party *party = game->get_party();
+  const int size = party->get_party_size();
+  if (u6_spell_hidden != (u6_tk_focus == 0) || (u6_tk_focus && (!u6_cell_known || u6_0497 != 1))
+      || iv->get_show_cursor() != input.select_from_inventory || (gui->get_focused_widget() == iv) != input.select_from_inventory
+      || (av && av->get_show_cursor() != (side && panel == av)) || view_manager->u6_oob >= 0
+      || member >= size || player->u6_solo_member() >= size || using_control_cheat()
+      || (panel != av && (!iv->get_inventory_widget() || iv->selftest_locked()))
+      || !magic->u6_tk_current() || !U6ObjListBridge::get()->idle_for_query())
+    return false;
+  for (int i = 0; i < size; i++)
+    if (!party->get_actor(i))
+      return false;
+
+  if (fn)
+    u6_pick_rec = sym - SDLK_F1; // 0x16E6F / 0x16EF4: index, even zero
+  if (side)
+    u6_tk_opening = false;
+  u6_raw_panel(code, &member);
+  return true;
 }
 
 // [U6 orig] 0x17044 -> 0x23EB7: ignore AX, retain the pick even when only X exists.
-bool Event::u6_tk_return_end(const SDL_Event *event) {
+bool Event::u6_tk_target_key(const SDL_Event *event) {
   if (!u6_tk_panel_ready() || u6_prompt_no_cursor != (u6_tk_focus == 0)
       || input.select_from_inventory != (u6_tk_focus == 2 && view_manager->get_current_view() == view_manager->get_inventory_view())
       || map_window->get_show_cursor() != (u6_tk_focus == 1))
     return false;
   if (u6_modifier_only(event->key.keysym.sym))
     return true;
-  int dir;
-  if (!u6_tk_returned_key(event, dir))
-    return false;
+  int dir, code = 0;
+  if (!u6_tk_returned_key(event, dir, code))
+    return u6_tk_member_key(code, event->key.keysym.sym);
   const int rec = u6_pick_rec, x = u6_pick_x, y = u6_pick_y;
   if (x != -1 && y != -1)
     return u6_tk_location_end(rec, x, y, u6_pick_dark, u6_tk_focus, dir);
@@ -10020,7 +10095,7 @@ bool Event::u6_tk_panel_input(const SDL_Event *event) {
       return false;
   } else if (event->type != SDL_KEYDOWN)
     return false;
-  else if (u6_tk_return_end(event))
+  else if (u6_tk_target_key(event))
     return true;
   else if (u6_modifier_only(event->key.keysym.sym))
     return false;
@@ -10600,7 +10675,7 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
   }
   if (u6_tk_focus >= 0 && (game->user_paused() || view_manager->gumps_are_active()))
     return false;
-  if ((u6_tk_focus == 1 || (u6_tk_focus == 0 && u6_spell_hidden)) && u6_tk_return_end(event))
+  if ((u6_tk_focus == 1 || (u6_tk_focus == 0 && u6_spell_hidden)) && u6_tk_target_key(event))
     return true;
   if (!u6_spell_hidden) {
     // [U6 orig] PB-4b-5c-2a: any spell's location / object read with its cursor shown (0492 1 / 2): space / ESC (16399.c 239)
@@ -10722,46 +10797,19 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
   const int ch = (sym >= SDLK_F1 && sym <= SDLK_F10) ? -1 : u6_key_ascii(event);
   const bool shifted = !esc && ch < 0 && (event->key.keysym.mod & KMOD_SHIFT) && sym > 0x20 && sym <= 0x7E
                        && !(sym >= SDLK_a && sym <= SDLK_z);
-  PartyView *pv = view_manager->get_party_view();
-  ActorView *av = view_manager->get_actor_view();
-  View *lv = view_manager->u6_logical_view();
-  if (u6_spell_panel_action(ch, fkey) && !shifted) {
-    // [U6 orig] PB-4b-5c-2b: 16399.c 383-436 (0492 0, 27A9) - the key becomes 0x17099's code by 04C0, returned at the loop top
-    // (27-29) and handled inside the read by 0x17099's table (cs:0x170D5 - u6_raw_panel), the read goes on with 0492 0:
-    // 0x92 / 0x90 '*' -> the other panel with B6B3 = FFFF (385-387, 399-401), '/' or F10 -> 0x91, '+' -> 0x99, '-' -> 0x9A, F1..
-    // (n < 8E50) -> B6B3 = n and 0x92 / 0x90 (2815, 415-417); 0x92's '`' / '~' -> B6A3 / B6A5 = 0xF8 / 0x60, 0x1595D (the combat
-    // icon), the key dropped (392-396, 280D at 454-455: local_c = 0); 0x91 '+' (07CC < 8E50 - 5) -> 0x94, '-' (07CC != 0) -> 0x93,
-    // F1.. -> B6B3 = n, 0x92 (420-434). All with 098B == 0 (nuvie has no 098B set here)
-    const bool on_inv = iv && lv == (View *) iv;
-    int code = -1;
-    if (pv && lv == (View *) pv) {
-      if (ch == '+') code = 0x94;
-      else if (ch == '-') code = 0x93;
-    } else if (ch == '*') {
-      u6_pick_rec = -1;
-      code = on_inv ? 0x90 : 0x92;
-    } else if (ch == '/' || fkey == 9)
-      code = 0x91;
-    else if (ch == '+')
-      code = 0x99;
-    else if (ch == '-')
-      code = 0x9A;
-    else if (on_inv && (ch == '`' || ch == '~')) {
-      u6_cursor_px = 0xF8; // (B6A3 / B6A5 before 0x1595D, as u6_pp_panel_key)
+  const int code = u6_spell_panel_action(ch, fkey);
+  if (code && !shifted) {
+    if (code < 0) {
+      u6_cursor_px = 0xF8; // [U6 orig] 0x16E31-0x16E52: combat button, no 0x17099 code
       u6_cursor_py = 0x60;
-      if (iv)
-        iv->simulate_CB_callback(); // (the combat button: roster[04B3]'s mode stepped, 04B3 0 nothing)
+      iv->simulate_CB_callback();
       return true;
     }
-    if (code < 0 && fkey >= 0) {
-      u6_pick_rec = fkey;
-      code = (av && lv == (View *) av) ? 0x90 : 0x92;
-    }
-    if (code >= 0) {
-      u6_raw_panel((uint16) code);
-      u6_prompt_hide_cursor(); // (0492 0: 0x13A67's 0x16125(1) draws no cursor)
-      u6_spell_hidden = true;
-    }
+    if (code == 0x90 || code == 0x92)
+      u6_pick_rec = fkey; // [U6 orig] 0x16EA0: -1 for '*'
+    u6_raw_panel((uint16) code);
+    u6_prompt_hide_cursor(); // (0492 0: 0x13A67's 0x16125(1) draws no cursor)
+    u6_spell_hidden = true;
     return true;
   }
   if (shifted) { // (a shifted printable key without its text - maybe a panel key: not modelled, as Pickpocket's)

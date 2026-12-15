@@ -218,7 +218,7 @@ friend class Magic; // FIXME
  void remember_u6_magic_prompt();
  bool is_u6_magic_input() const;
  void finish_u6_magic_prompt(bool close);
- void u6_handled_panel_refresh(View *tk_panel);
+ void u6_handled_panel_refresh(View *tk_panel, bool draw_cursor = true, int member = -1);
 
  public:
  static void u6_unready_fx(Actor *owner, Obj *s); // [U6 orig] 0x1E937(owner, rec) (plan 109 §513 F-fade-c2)
@@ -451,10 +451,10 @@ friend class Magic; // FIXME
  void u6_raw_code(uint16 c);       // plan 109 §513 W6-1a: a raw code 128..255 (a BIOS character)
  bool u6_gui_alt_key(const SDL_Event *ev, GUI_Widget *locked); // plan 109 §513 W6-1b-1a: the GUI's Alt-digit decoder
  void u6_raw_char(uint16 c, const char *str);                 // its character, by the waiting reader
- bool u6_raw_panel(uint16 c);                                 // 0x17099's own codes (true: handled in the read)
+ bool u6_raw_panel(uint16 c, int *tk_member = NULL);          // 0x17099's own codes (true: handled in the read)
  void u6_raw_party_view();                                    // 0x17134 -> 0x171B7
- void u6_raw_member(int d);                                   // 0x17178 / 0x1715C
- bool u6_raw_view(View *v);                                   // plan 109 §513 W6-1b-2a: 0x1713C / 0x17154
+ void u6_raw_member(int d, int *tk_member = NULL);             // 0x17178 / 0x1715C
+ bool u6_raw_view(View *v, int *tk_member = NULL);            // plan 109 §513 W6-1b-2a: 0x1713C / 0x17154
  bool u6_raw_root(int rec, bool reset_row = true);           // plan 109 §513 W6-1b-3a: E709 = rec, 0x1E272 (0x171E4 also 07CE = 0)
  bool u6_drop_map_contained(Obj *o); // plan 109 §513 R2b-2c-5 B1
  bool u6_inv_at_to() const { return u6_inv_move && !u6_inv_asking_qty; } // plan 109 §513 R2b-2c-5 M1 (test only): the inventory Move's To read
@@ -520,8 +520,9 @@ friend class Magic; // FIXME
  bool u6_tk_panel_input(const SDL_Event *event);
  bool u6_tk_panel_ready();
  bool u6_tk_panel_enter(InventoryView *iv);
- bool u6_tk_returned_key(const SDL_Event *event, int &dir);
- bool u6_tk_return_end(const SDL_Event *event);
+ bool u6_tk_returned_key(const SDL_Event *event, int &dir, int &code);
+ bool u6_tk_target_key(const SDL_Event *event);
+ bool u6_tk_member_key(int code, SDL_Keycode sym);
  bool u6_tk_location_end(int rec, int x, int y, int map_dark = -1, sint8 return_focus = -1, int dir = -1);
  void u6_tk_panel_erase(View *panel);
  void u6_tk_reset();
@@ -552,7 +553,7 @@ friend class Magic; // FIXME
  const char *u6_sdir_inv_cell(bool doll, int x, int y); // PB-4b-5c-3b-2b-2: that Enter on a cell (0xA7 / 0xA8 / 0xA0); a stop's text or NULL
  bool u6_sdir_inv_key(SDL_Keysym key);    // PB-4b-5c-3b-2a: its keys but the directions (InventoryView::KeyDown)
  bool u6_spell_dir_keep_pick = false; // PB-4b-5c-3b-1: the read's returned key keeps B6AF / B6B1 (cancelAction's clear skipped)
- bool u6_spell_panel_action(int ch, int fkey);
+ int u6_spell_panel_action(int ch, int fkey);
  bool u6_sdir_panel_key(const SDL_Event *event); // PB-4b-5c-3a / 3b-1: a panel key of the logical view (a traced stop, 3c)
  int u6_spell_dir_key(SDL_Keycode ds, int &ddx, int &ddy);
  void u6_spell_dir_return(); // PB-4b-5c-3b-1: the direction read's returned key (not 0x80)
