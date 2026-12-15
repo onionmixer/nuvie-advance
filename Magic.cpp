@@ -789,7 +789,12 @@ bool Magic::resume()
 	if(!check_u6_resume()) return false;
 	if(magic_script)
 	{
-		bool good=process_script_return(magic_script->resume_with_nil());
+		// [U6 orig] 0x23EB7: a missing coordinate ends only this Telekinesis.
+		ScriptThread *owner = magic_script;
+		const bool tk = u6_tk_current();
+		uint8 ret = owner->resume_with_nil();
+		if(tk && magic_script != owner) return false;
+		bool good=process_script_return(ret);
 		return Game::get_game()->get_game_type()==NUVIE_GAME_U6 ? good : true;
 	}
 

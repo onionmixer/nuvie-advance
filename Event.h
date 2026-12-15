@@ -270,7 +270,7 @@ friend class Magic; // FIXME
  bool newAction(EventMode new_mode);
 // void doAction(sint16 rel_x = 0, sint16 rel_y = 0);
 // void doAction(Obj *obj);
- void doAction(int u6_tk_rec = -2);
+ void doAction(int u6_tk_rec = -2, sint8 u6_tk_return_focus = -1);
  void cancelAction();
  void endAction(bool prompt = false);
 // Send input back to Event, performing an action for the current mode.
@@ -520,7 +520,9 @@ friend class Magic; // FIXME
  bool u6_tk_panel_input(const SDL_Event *event);
  bool u6_tk_panel_ready();
  bool u6_tk_panel_enter(InventoryView *iv);
- bool u6_tk_location_end(int rec, int x, int y, int map_dark = -1);
+ bool u6_tk_returned_key(const SDL_Event *event, int &dir);
+ bool u6_tk_return_end(const SDL_Event *event);
+ bool u6_tk_location_end(int rec, int x, int y, int map_dark = -1, sint8 return_focus = -1, int dir = -1);
  void u6_tk_panel_erase(View *panel);
  void u6_tk_reset();
  bool u6_spell_dir_hidden = false; // PB-4b-5c-3a: a spell's direction read (04BE 0) with no keyboard cursor (0497 0)
@@ -550,6 +552,7 @@ friend class Magic; // FIXME
  const char *u6_sdir_inv_cell(bool doll, int x, int y); // PB-4b-5c-3b-2b-2: that Enter on a cell (0xA7 / 0xA8 / 0xA0); a stop's text or NULL
  bool u6_sdir_inv_key(SDL_Keysym key);    // PB-4b-5c-3b-2a: its keys but the directions (InventoryView::KeyDown)
  bool u6_spell_dir_keep_pick = false; // PB-4b-5c-3b-1: the read's returned key keeps B6AF / B6B1 (cancelAction's clear skipped)
+ bool u6_spell_panel_action(int ch, int fkey);
  bool u6_sdir_panel_key(const SDL_Event *event); // PB-4b-5c-3a / 3b-1: a panel key of the logical view (a traced stop, 3c)
  int u6_spell_dir_key(SDL_Keycode ds, int &ddx, int &ddy);
  void u6_spell_dir_return(); // PB-4b-5c-3b-1: the direction read's returned key (not 0x80)
