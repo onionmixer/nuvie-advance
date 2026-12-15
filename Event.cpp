@@ -8530,7 +8530,7 @@ void Event::doAction() {
           u6_spell_dir_hidden = true;
         } else if (u6_wind_focus == 1 && u6_cell_known) {
           u6_sdir_map_focus(true);
-        } else {
+        } else if (!u6_sdir_inv_start(u6_wind_focus)) {
           u6_cell_known = false;
           if (getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST stop: a Cast spell's direction read with 0497 set (PB-4b-5c-3b-2, recorded)\n");
@@ -9703,6 +9703,34 @@ void Event::u6_spell_dir_return() {
   u6_spell_dir_keep_pick = true;
   cancelAction(); // (endAction releases the inventory focus; early returns - paused / gumps - leave the read)
   u6_spell_dir_keep_pick = false;
+}
+
+// [U6 orig] 0x25C17 -> 0x13ADB: the restored inventory's 0x16125(1) writes pixels only.
+// Sticky focus survives 0x165C1. TAB and movement pixels remain unmodelled.
+bool Event::u6_sdir_inv_start(sint8 focus) {
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (focus != 2 || u6_0497 != 1 || !u6_cell_known || !iv || view_manager->u6_cast_ebab != iv
+      || view_manager->u6_logical_view() != iv || view_manager->get_current_view() != iv)
+    return false;
+
+  int c, r;
+  iv->u6_cursor_0499(c, r);
+  if (r < 0) {
+    u6_cursor_px = 0x110;
+    u6_cursor_py = 0x10;
+  } else if (r == 3) {
+    u6_cursor_px = 0xB0 + 0x10 * c;
+    u6_cursor_py = 0x58;
+  } else if (c < 3) {
+    u6_cursor_px = 0xB0 + 0x18 * c;
+    u6_cursor_py = 0x18 + 0x14 * r;
+  } else {
+    u6_cursor_px = 0xC8 + 0x10 * c;
+    u6_cursor_py = 0x20 + 0x10 * r;
+  }
+  map_window->set_show_use_cursor(false);
+  u6_sdir_inv_open(false);
+  return true;
 }
 
 /* [U6 orig] PB-4b-5c-3b-2a: the inventory focus (0492 2, 04C0 0x92) in a spell's direction read (04BE 0). Opened by TAB from

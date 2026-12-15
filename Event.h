@@ -526,6 +526,7 @@ friend class Magic; // FIXME
  void u6_sdir_stats_cursor(int c, bool show); // 0x16125 on stats, including the restored panel at the Cast's end
  void u6_sdir_stats_enter();             // 0x158F7 with 04BE 0
  void u6_sdir_map_focus(bool show);      // 0x12AD9 / 0x169C7: show the retained cell or leave focus hidden
+ bool u6_sdir_inv_start(sint8 focus);
  void u6_sdir_inv_open(bool from_map);    // PB-4b-5c-3b-2a: TAB from 0492 0 (16399.c 91-93) or from the map focus (216-229)
  bool u6_sdir_inv_active();               // PB-4b-5c-3b-2a: that read still open
  void u6_sdir_inv_left(bool read_open);   // PB-4b-5c-3b-2a: its focus taken away by a nuvie route with no original key (no commit)
