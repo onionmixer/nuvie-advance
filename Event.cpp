@@ -8967,6 +8967,7 @@ bool Event::newAction(EventMode new_mode) {
  */
 void Event::endAction(bool prompt) {
   const bool sdir_inv = u6_spell_dir_inv; // (PB-4b-5c-3b-2a: the inventory widget's GUI focus released below, however the read ends)
+  const bool sdir_retained = u6_spell_dir_retained;
   u6_mdir = -1; // [U6 orig] W6-1b-6a-2c-3b-1: the focused direction read ends with its prompt (any way)
   if (last_mode == USE_MODE && u6_first_prompt()) { // [U6 orig] §220p: Use's first read ends - its cursor state for the helper
     u6_use_first_hidden = u6_prompt_no_cursor;
@@ -8978,6 +8979,7 @@ void Event::endAction(bool prompt) {
   u6_spell_dir_hidden = false; // (PB-4b-5c-3a)
   u6_spell_dir_focus = false; // (PB-4b-5c-3b-1)
   u6_spell_dir_inv = false; // (PB-4b-5c-3b-2a)
+  u6_spell_dir_retained = false;
   u6_rest_gather_owner = NULL;
   if (prompt) {
     scroll->display_string("\n");
@@ -9022,8 +9024,12 @@ void Event::endAction(bool prompt) {
   if (/*game->user_paused() ||*/ mode == INPUT_MODE || mode == KEYINPUT_MODE) {
     // [U6 orig] plan 109 S14b-1: an inventory pick leaves ds:0492 at 2 (16399:255) until the command's common end; a
     // cursor hidden by space / ESC (0492 0) or a map read (0492 1) does not
-    if (mode == INPUT_MODE && game_type_u6() && !input.get_text) // S14b-3: a text read (0x16D3A / 0x1737A) keeps 0492
-      u6_cmd_focus2 = input.select_from_inventory && !u6_prompt_was_hidden;
+    if (mode == INPUT_MODE && game_type_u6() && !input.get_text) { // S14b-3: a text read (0x16D3A / 0x1737A) keeps 0492
+      u6_cmd_focus2 = sdir_retained || (input.select_from_inventory && !u6_prompt_was_hidden);
+      u6_cmd_sdir_retained = sdir_retained && last_mode == CAST_MODE;
+      if (sdir_retained && last_mode == SPELL_MODE && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST stop: a direct cast's direction read - retained focus 2 (no common end commit, PB-4b-5c-3b-2b-3a, recorded)\n");
+    }
     if (mode == INPUT_MODE)
       u6_press_dir_end(); // plan 49
     mode = last_mode;
@@ -9041,6 +9047,22 @@ void Event::endAction(bool prompt) {
 //    game->set_mouse_pointer(0);
     return;
   } else if (!looking_at_spellbook) {
+    // [U6 orig] PB-4b-5c-3b-2b-3a: 0x25CD8 restores EBAB before 0x14306. On stats 0x16125 forces
+    // the shared cell onto the command row. Inventory keeps the top cell, party skips the erase.
+    if (mode == CAST_MODE && u6_cmd_sdir_retained) {
+      u6_cmd_sdir_retained = false;
+      ActorView *av = view_manager->get_actor_view();
+      InventoryView *iv = view_manager->get_inventory_view();
+      if (u6_cmd_focus2 && av && iv && view_manager->get_current_view() == av) {
+        int c, r;
+        iv->u6_cursor_0499(c, r);
+        if (c > 3) c = 3;
+        iv->u6_cursor_set_0499(c, 3);
+        av->moveCursorToButton(c);
+        u6_cursor_px = 0xB0 + 0x10 * c;
+        u6_cursor_py = 0x58;
+      }
+    }
     // [U6 orig] plan 109 S14b-1: the command's own end (Talk ends after its conversation: talk / Converse)
     if (game_type_u6() && (mode == CAST_MODE || mode == LOOK_MODE || mode == GET_MODE || mode == DROP_MODE
         || mode == PUSH_MODE || mode == USE_MODE || mode == REST_MODE))
@@ -9103,6 +9125,7 @@ void Event::moveCursorToInventory() {
 // Note that the cursor is not recentered here.
 void Event::moveCursorToMapWindow(bool ToggleCursor) {
   u6_spell_dir_inv = false; // (PB-4b-5c-3b-2a: TAB passed by one of nuvie's gumps - nuvie's own direction cursor from here)
+  u6_spell_dir_retained = false;
   input.select_from_inventory = false;
   if (!game->is_new_style()) {
     view_manager->get_inventory_view()->set_show_cursor(false);
@@ -9678,6 +9701,7 @@ void Event::u6_sdir_inv_open(bool from_map) {
   map_window->set_show_cursor(false);
   u6_spell_dir_hidden = false;
   u6_spell_dir_focus = false;
+  u6_spell_dir_retained = false;
   u6_spell_dir_inv = true;
   iv->set_show_cursor(true);
   iv->grab_focus();
@@ -9692,23 +9716,24 @@ bool Event::u6_sdir_inv_active() {
 /* PB-4b-5c-3b-2a: the inventory focus lost with no original key behind it: nuvie's own view change (Ctrl-1.. show_stats: no DOS
  * key) or the read gone without its endAction. No commit (no 0x16125(0)); a read still open goes on with no cursor (0492 0) */
 void Event::u6_sdir_inv_left(bool read_open) {
-  if (!u6_spell_dir_inv)
+  if (!u6_spell_dir_inv && !u6_spell_dir_retained)
     return;
   u6_spell_dir_inv = false;
+  u6_spell_dir_retained = false;
   u6_spell_dir_hidden = read_open;
   view_manager->get_inventory_view()->set_show_cursor(false);
   u6_release_inv_focus();
 }
 
 /* [U6 orig] PB-4b-5c-3b-2b: Enter in that focus (16399.c 255-265: 0x16125(2), no commit - its B6A3 / B6A5
- * not modelled, as the opening's: recorded; 0x1595D with 04BE 0). Its codes are
+ * modelled only for the actor root's top icon; 0x1595D with 04BE 0). Its codes are
  * done in place by 0x17099, then 0x1735E -> 0x13A67 and the read goes on - no code reaches the spell. The command icons: 0xB0 ->
  * 0x9A (0x1715C), 0xE0 -> 0x99 (0x17178): the member before / after, B6B3 = FFFF, nothing at the ends; 0xC0 -> 0x91 (0x17134):
  * 0492 = 0, the party panel; the combat icon 0xF0 (0x159A4-0x15A31): the member's mode (in combat the
  * worktype of an uncharmed member other than 2C54's too: View::u6_combat_button), 04B3 0 nothing - 0 returned, and with
  * 04BE 0 no 0x15747 after it (the Cast list's, u6_cast_inv_enter, has one); the top icon over a container root -> 0x9F (0x171CB: up).
- * A cell: u6_sdir_inv_cell. Traced stops: the stats icon 0xD0 (B6B3 = FFFF, 0x90) and an actor root's top icon (0x171B7), both
- * with 0492 2 kept - 3b-2b-3. The 0x13A67 after each code takes the model's 033A too (u6_raw_panel): a trap / torch record deleted in the shown inventory (1AC65.c), a torch made there (1A968.c) - the member's inventory
+ * A cell: u6_sdir_inv_cell. Traced stop: the stats icon 0xD0 (B6B3 = FFFF, 0x90, 0492 2 kept) - 3b-2b-3b.
+ * The 0x13A67 after each code takes the model's 033A too (u6_raw_panel): a trap / torch record deleted in the shown inventory (1AC65.c), a torch made there (1A968.c) - the member's inventory
  * drawn again from the root (0x1E2B5). The Cast leaves it set too, by every reagent spent from the shown inventory (0x217AF -> 1B8B8.c, after
  * 259E6.c's 0x13A67 before the spell; U6ObjListBridge::cast_reagent) */
 void Event::u6_sdir_inv_enter() {
@@ -9731,10 +9756,20 @@ void Event::u6_sdir_inv_enter() {
     else
       stop = "the stats icon (PB-4b-5c-3b-2b-3";
   } else if (area == 1) { // INVAREA_TOP
-    if (w && w->get_container())
+    if (w) {
+      // [U6 orig] PB-4b-5c-3b-2b-3a: 0x16125(2) at 049A -1, then 0x9F on an actor
+      // (0x171AF -> 0x171B7) skips 0x17134's focus clear. The view change releases GUI focus.
+      const bool actor_root = !w->get_container();
+      if (actor_root) {
+        u6_cursor_px = 0x110;
+        u6_cursor_py = 0x10;
+      }
       u6_raw_panel(0x9F);
-    else
-      stop = "an actor root's top icon (PB-4b-5c-3b-2b-3";
+      if (actor_root && view_manager->get_current_view() == view_manager->get_party_view()) {
+        u6_spell_dir_hidden = false;
+        u6_spell_dir_retained = true;
+      }
+    }
   } else
     stop = u6_sdir_inv_cell(area == 2, x, y);
   if (stop && getenv("U6_OBJLIST_TRACE"))
@@ -9799,6 +9834,19 @@ const char *Event::u6_sdir_inv_cell(bool doll, int x, int y) {
   return NULL;
 }
 
+// [U6 orig] 0x169C7 / 16399.c 377-381: after 0x16125(0), a no-op on 0x91, keep 0493 / 0494 and 0497.
+void Event::u6_sdir_focus2_leave(bool tab) {
+  u6_spell_dir_inv = false;
+  u6_spell_dir_retained = false;
+  u6_spell_dir_hidden = !tab;
+  if (tab) {
+    u6_spell_dir_focus = true;
+    map_window->centerCursor();
+    map_window->moveCursorRelative(u6_sdir_cx - 5, u6_sdir_cy - 5);
+    map_window->set_show_cursor(true);
+  }
+}
+
 bool Event::u6_sdir_inv_key(SDL_Keysym key) {
   if (view_manager->gumps_are_active())
     return false; // (nuvie's gumps: no write here, the read and its focus stay)
@@ -9826,14 +9874,7 @@ bool Event::u6_sdir_inv_key(SDL_Keysym key) {
         iv->release_focus();
     }
     input.select_from_inventory = false;
-    u6_spell_dir_inv = false;
-    if (tab) { // (0492 1: the map cursor at 0493 / 0494)
-      u6_spell_dir_focus = true;
-      map_window->centerCursor();
-      map_window->moveCursorRelative(u6_sdir_cx - 5, u6_sdir_cy - 5);
-      map_window->set_show_cursor(true);
-    } else
-      u6_spell_dir_hidden = true;
+    u6_sdir_focus2_leave(tab);
     return true;
   }
   SDL_Event ev;
@@ -9945,7 +9986,9 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
     u6_spell_dir_return();
     return true;
   }
-  if (u6_spell_dir_hidden) {
+  if (u6_spell_dir_hidden || u6_spell_dir_retained) {
+    // [U6 orig] PB-4b-5c-3b-2b-3a: 0492 2 on the party panel misses both the Enter and direction
+    // handlers (0x16A62, 0x16B62, 0x16CAD). As at 0492 0 these keys return, as do digits and letters.
     // [U6 orig] PB-4b-5c-3a: the direction read with 0492 0 (16399.c 89-107): TAB (04C0 != 0x9E / 0xA1, 098B 0 - inside a Cast spell
     // 04C0 is EBAB, 259E6.c 82; in nuvie never 0x9E / 0xA1: u6_restore_ebab maps those to the inventory - a nuvie route constraint) opens a focus (0492 1 / 2, 0493 = 0494 = 5, 0495 7, 0497 1 at
     // 92-102 - PB-4b-5c-3b-1), the keys then reach 27A9 where the panel keys of 04C0 act (383-436 - PB-4b-5c-3c), any other key is
@@ -9953,9 +9996,9 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
     // scans 0x47..0x51 but 0x4A / 0x4E as 0x100 + scan) are 0x80 with B6D9 (0x164F1-0x16552) - the direction, taken here whatever
     // nuvie binds them to or direction_selects_target says; Enter / ESC / a letter are not ("nowhere.\n" for Wind Change 0x25437,
     // 0x15F5 for Telekinesis 23E67.c 87-88) - nuvie's cancel resumes the script with nil
-    if (!game_type_u6() || mode != INPUT_MODE || !(last_mode == CAST_MODE || last_mode == SPELL_MODE) || !magic
-        || !magic->is_waiting_for_direction()) {
+    if (!u6_sdir_inv_active()) {
       u6_spell_dir_hidden = false;
+      u6_spell_dir_retained = false;
       return false;
     }
     if (view_manager->gumps_are_active())
@@ -9965,6 +10008,8 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
       return true;
     if (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
       return false;
+    if (u6_spell_dir_retained && game->user_paused())
+      return true;
     static const struct { SDL_Keycode k; sint8 x, y; } dirk[] = {
       { SDLK_UP, 0, -1 }, { SDLK_PAGEUP, 1, -1 }, { SDLK_RIGHT, 1, 0 }, { SDLK_PAGEDOWN, 1, 1 }, { SDLK_DOWN, 0, 1 },
       { SDLK_END, -1, 1 }, { SDLK_LEFT, -1, 0 }, { SDLK_HOME, -1, -1 } };
@@ -9986,6 +10031,10 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
       return true;
     }
     const ActionKeyType dk = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
+    if (u6_spell_dir_retained && (dk == TOGGLE_CURSOR_KEY || dk == CANCEL_ACTION_KEY || ds == SDLK_ESCAPE || ds == SDLK_SPACE)) {
+      u6_sdir_focus2_leave(dk == TOGGLE_CURSOR_KEY);
+      return true;
+    }
     if (dk == TOGGLE_CURSOR_KEY) {
       if (game->user_paused())
         return true;

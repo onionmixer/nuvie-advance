@@ -253,10 +253,12 @@ bool ViewManager::set_current_view(View *view)
 
   if(inventory_view)
   {
+    // PB-4b-5c-3b-2b-3a: nuvie's own view change also drops a focus retained on the party panel.
+    Event *event = Game::get_game()->get_event();
+    if(game_type == NUVIE_GAME_U6 && event && (view != inventory_view || event->u6_spell_dir_retained))
+      event->u6_sdir_inv_left(true);
     if(view != inventory_view)
     {
-      if(game_type == NUVIE_GAME_U6 && Game::get_game()->get_event())
-        Game::get_game()->get_event()->u6_sdir_inv_left(true); // (plan 109 §513 PB-4b-5c-3b-2a: a spell's direction read goes on, no cursor)
       inventory_view->set_show_cursor(false);
       inventory_view->release_focus();
     } 

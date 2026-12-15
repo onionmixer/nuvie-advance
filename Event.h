@@ -517,6 +517,8 @@ friend class Magic; // FIXME
  bool u6_spell_dir_focus = false; // PB-4b-5c-3b-1: the map focus (0492 1) in a spell's direction read, its cell 0493 / 0494 below
  int u6_sdir_cx = 5, u6_sdir_cy = 5;
  bool u6_spell_dir_inv = false; // PB-4b-5c-3b-2a: the inventory focus (0492 2, 04C0 0x92) in a spell's direction read
+ bool u6_spell_dir_retained = false; // PB-4b-5c-3b-2b-3a: 0492 still 2 after leaving the inventory (0x171B7)
+ void u6_sdir_focus2_leave(bool tab);     // 0x169C7 / 16399.c 377-381: TAB to the map, space / ESC to 0492 0
  void u6_sdir_inv_open(bool from_map);    // PB-4b-5c-3b-2a: TAB from 0492 0 (16399.c 91-93) or from the map focus (216-229)
  bool u6_sdir_inv_active();               // PB-4b-5c-3b-2a: that read still open
  void u6_sdir_inv_left(bool read_open);   // PB-4b-5c-3b-2a: its focus taken away by a nuvie route with no original key (no commit)
@@ -559,8 +561,9 @@ friend class Magic; // FIXME
  // B6B1 / B6DF from the inventory cursor cell. values(): false when nuvie cannot say (no model, cursor hidden, ...)
  bool u6_panel_cursor_values(int &rec, int &px, int &py, bool need_shown = true);
  // [U6 orig] plan 109 S14b-1: the command common end 0x142CA -> 0x14303 -> 0x16125(0) -> 0x145D3 (Cast, Talk, Look,
- // Get, Drop, Move, Use, Rest): u6_cmd_focus2 = the command's last read ended with the inventory focus (0492 still 2)
+ // Get, Drop, Move, Use, Rest): u6_cmd_focus2 = the command's last read ended with 0492 still 2
  bool u6_cmd_focus2 = false;
+ bool u6_cmd_sdir_retained = false; // PB-4b-5c-3b-2b-3a: apply the retained cell to EBAB at the Cast's end
  bool u6_rest_focus2 = false; // S14b-3: 0x3A1DD's 0492 at the Rest start was 2
  // S14b-2: a prompt inside the command - 0492 != 0 -> 0x16125(0), 0492 = new (only 2 keeps the inventory focus)
  void u6_focus2_erase(int new_0492) { int r, x, y; if(u6_cmd_focus2 && u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); if(u6_cmd_focus2) u6_oob_icon_restore(false); u6_cmd_focus2 = new_0492 == 2; }
