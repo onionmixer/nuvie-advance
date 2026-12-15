@@ -415,6 +415,9 @@ GUI_status ActorView::KeyDown(SDL_Keysym key)
 	// a clamped move too
 	// [U6 orig] plan 109 §513 W6-1a-2b-3b-2: the stats cursor inside the Cast list (0492 = 2): Enter / TAB are 0x16399's there
 	Event *u6ev = Game::get_game()->get_event();
+	// [U6 orig] PB-4b-5c-3b-2b-3b: Event::u6_spell_hidden_key handles 0x16399 here, including B6D9.
+	if(u6ev->u6_spell_dir_retained)
+		return GUI_PASS;
 	if(u6ev->u6_cast_focus == 2 && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
 	{
 		const ActionKeyType kt = keybinder->GetActionKeyType(a);

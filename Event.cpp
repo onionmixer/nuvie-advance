@@ -9026,7 +9026,7 @@ void Event::endAction(bool prompt) {
     // cursor hidden by space / ESC (0492 0) or a map read (0492 1) does not
     if (mode == INPUT_MODE && game_type_u6() && !input.get_text) { // S14b-3: a text read (0x16D3A / 0x1737A) keeps 0492
       u6_cmd_focus2 = sdir_retained || (input.select_from_inventory && !u6_prompt_was_hidden);
-      u6_cmd_sdir_retained = sdir_retained && last_mode == CAST_MODE;
+      u6_cmd_sdir_retained = (sdir_retained || sdir_inv) && last_mode == CAST_MODE;
       if (sdir_retained && last_mode == SPELL_MODE && getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST stop: a direct cast's direction read - retained focus 2 (no common end commit, PB-4b-5c-3b-2b-3a, recorded)\n");
     }
@@ -9047,8 +9047,8 @@ void Event::endAction(bool prompt) {
 //    game->set_mouse_pointer(0);
     return;
   } else if (!looking_at_spellbook) {
-    // [U6 orig] PB-4b-5c-3b-2b-3a: 0x25CD8 restores EBAB before 0x14306. On stats 0x16125 forces
-    // the shared cell onto the command row. Inventory keeps the top cell, party skips the erase.
+    // [U6 orig] PB-4b-5c-3b-2b-3: 0x25CD8 restores EBAB before 0x14306. Stats forces even an
+    // inventory cell onto the command row. Inventory keeps the shared cell, party skips the erase.
     if (mode == CAST_MODE && u6_cmd_sdir_retained) {
       u6_cmd_sdir_retained = false;
       ActorView *av = view_manager->get_actor_view();
@@ -9056,11 +9056,7 @@ void Event::endAction(bool prompt) {
       if (u6_cmd_focus2 && av && iv && view_manager->get_current_view() == av) {
         int c, r;
         iv->u6_cursor_0499(c, r);
-        if (c > 3) c = 3;
-        iv->u6_cursor_set_0499(c, 3);
-        av->moveCursorToButton(c);
-        u6_cursor_px = 0xB0 + 0x10 * c;
-        u6_cursor_py = 0x58;
+        u6_sdir_stats_cursor(c, false);
       }
     }
     // [U6 orig] plan 109 S14b-1: the command's own end (Talk ends after its conversation: talk / Converse)
@@ -9726,13 +9722,13 @@ void Event::u6_sdir_inv_left(bool read_open) {
 }
 
 /* [U6 orig] PB-4b-5c-3b-2b: Enter in that focus (16399.c 255-265: 0x16125(2), no commit - its B6A3 / B6A5
- * modelled only for the actor root's top icon; 0x1595D with 04BE 0). Its codes are
+ * modelled for the stats icon and the actor root's top icon; 0x1595D with 04BE 0). Its codes are
  * done in place by 0x17099, then 0x1735E -> 0x13A67 and the read goes on - no code reaches the spell. The command icons: 0xB0 ->
  * 0x9A (0x1715C), 0xE0 -> 0x99 (0x17178): the member before / after, B6B3 = FFFF, nothing at the ends; 0xC0 -> 0x91 (0x17134):
  * 0492 = 0, the party panel; the combat icon 0xF0 (0x159A4-0x15A31): the member's mode (in combat the
  * worktype of an uncharmed member other than 2C54's too: View::u6_combat_button), 04B3 0 nothing - 0 returned, and with
  * 04BE 0 no 0x15747 after it (the Cast list's, u6_cast_inv_enter, has one); the top icon over a container root -> 0x9F (0x171CB: up).
- * A cell: u6_sdir_inv_cell. Traced stop: the stats icon 0xD0 (B6B3 = FFFF, 0x90, 0492 2 kept) - 3b-2b-3b.
+ * A cell: u6_sdir_inv_cell. The stats icon 0xD0: B6B3 = FFFF, 0x90, 0492 2 kept (0x1713C).
  * The 0x13A67 after each code takes the model's 033A too (u6_raw_panel): a trap / torch record deleted in the shown inventory (1AC65.c), a torch made there (1A968.c) - the member's inventory
  * drawn again from the root (0x1E2B5). The Cast leaves it set too, by every reagent spent from the shown inventory (0x217AF -> 1B8B8.c, after
  * 259E6.c's 0x13A67 before the spell; U6ObjListBridge::cast_reagent) */
@@ -9753,8 +9749,16 @@ void Event::u6_sdir_inv_enter() {
                                    // drop a later inventory focus's common-end commit)
     } else if (x == 4)
       iv->simulate_CB_callback();
-    else
-      stop = "the stats icon (PB-4b-5c-3b-2b-3";
+    else if (x == 2) {
+      u6_pick_rec = -1;
+      u6_raw_panel(0x90);
+      if (view_manager->get_current_view() == view_manager->get_actor_view()) {
+        // ViewManager released the inventory focus. 0x13A67 draws the stats cursor at the same button.
+        u6_spell_dir_hidden = false;
+        u6_spell_dir_retained = true;
+        u6_sdir_stats_cursor(x, true);
+      }
+    }
   } else if (area == 1) { // INVAREA_TOP
     if (w) {
       // [U6 orig] PB-4b-5c-3b-2b-3a: 0x16125(2) at 049A -1, then 0x9F on an actor
@@ -9832,6 +9836,35 @@ const char *Event::u6_sdir_inv_cell(bool doll, int x, int y) {
   }
   u6_raw_panel(0xA0);
   return NULL;
+}
+
+// [U6 orig] PB-4b-5c-3b-2b-3b: 0x16125 on 0x90. Keep 0499 / 049A in the inventory cursor
+// on every draw, before either ViewManager or MapWindow hides the stats cursor.
+void Event::u6_sdir_stats_cursor(int c, bool show) {
+  ActorView *av = view_manager->get_actor_view();
+  if (c < 0) c = 0;
+  if (c > 3) c = 3;
+  view_manager->get_inventory_view()->u6_cursor_set_0499(c, 3);
+  av->moveCursorToButton(c);
+  av->set_show_cursor(show);
+  u6_cursor_px = 0xB0 + 0x10 * c;
+  u6_cursor_py = 0x58;
+}
+
+// [U6 orig] 0x16A7D -> 0x158F7. The pixels already name the button. Only 0x92 clears B6B3
+// here. 0x1715C / 0x17178 clear it on a successful member step, 0x17134 clears 0492.
+void Event::u6_sdir_stats_enter() {
+  static const uint16 codes[4] = { 0x9A, 0x91, 0x92, 0x99 };
+  const int b = view_manager->get_actor_view()->u6_cursor_button();
+  if (b < 0 || b > 3)
+    return;
+  if (codes[b] == 0x92)
+    u6_pick_rec = -1;
+  u6_raw_panel(codes[b]);
+  if (codes[b] == 0x91)
+    u6_prompt_no_cursor = false; // u6_sdir_inv_left set u6_spell_dir_hidden
+  else if (codes[b] == 0x92 && view_manager->get_current_view() == view_manager->get_inventory_view())
+    u6_sdir_inv_open(false); // keep 04B3 and the shared button, restore GUI focus
 }
 
 // [U6 orig] 0x169C7 / 16399.c 377-381: after 0x16125(0), a no-op on 0x91, keep 0493 / 0494 and 0497.
@@ -9996,7 +10029,10 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
     // scans 0x47..0x51 but 0x4A / 0x4E as 0x100 + scan) are 0x80 with B6D9 (0x164F1-0x16552) - the direction, taken here whatever
     // nuvie binds them to or direction_selects_target says; Enter / ESC / a letter are not ("nowhere.\n" for Wind Change 0x25437,
     // 0x15F5 for Telekinesis 23E67.c 87-88) - nuvie's cancel resumes the script with nil
+    ActorView *av = view_manager->get_actor_view();
+    const bool stats = u6_spell_dir_retained && av && view_manager->get_current_view() == av;
     if (!u6_sdir_inv_active()) {
+      if (stats) av->set_show_cursor(false);
       u6_spell_dir_hidden = false;
       u6_spell_dir_retained = false;
       return false;
@@ -10026,12 +10062,25 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
       if (game->user_paused())
         return true; // (as Event::move: no key read while paused)
       u6_b6d9 = get_original_dir_code(get_direction_code(ddx, ddy)); // (0x164F1-0x16552, as Event::move)
+      if (stats) { // [U6 orig] 0x16CAD: erase even for a vertical or blocked move, then redraw
+        u6_panel_cursor_erase();
+        u6_sdir_stats_cursor(av->u6_cursor_button() + ddx, true);
+        return true;
+      }
       map_window->moveCursorRelative(ddx, ddy); // (as Event::move's INPUT_MODE: select_direction reads the cursor's square)
       select_direction(ddx, ddy); // (0x80: the direction; endAction clears the flag)
       return true;
     }
     const ActionKeyType dk = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
+    if (stats && (dk == DO_ACTION_KEY || ds == SDLK_RETURN || ds == SDLK_KP_ENTER)) {
+      u6_sdir_stats_enter();
+      return true;
+    }
     if (u6_spell_dir_retained && (dk == TOGGLE_CURSOR_KEY || dk == CANCEL_ACTION_KEY || ds == SDLK_ESCAPE || ds == SDLK_SPACE)) {
+      if (stats) {
+        u6_panel_cursor_erase();
+        av->set_show_cursor(false);
+      }
       u6_sdir_focus2_leave(dk == TOGGLE_CURSOR_KEY);
       return true;
     }
