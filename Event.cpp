@@ -9650,7 +9650,7 @@ void Event::u6_spell_dir_return() {
  * 0492 0 with the inventory panel (16399.c 91-93: 0x16125(1); 0497 1 at 102 - the caller) or from the map focus (216-229: with
  * 04C0 != 0x92 04B3 = 2C54 (aboard 0), 04C0 = 0x92, 033A, 0x13A67; then 0x16125(1); 0497 untouched). The cursor at 0499 / 049A
  * (the inventory cursor's cell as it was; the pixels B6A3 / B6A5 of 0x16125(1) and of each move not modelled - recorded). Its keys (u6_sdir_inv_key; the directions in InventoryView::KeyDown - 292-342 with
- * B6D9, u6_cursor_move): Enter (255-266: 0x16125(2), 0x1595D with 04BE 0 and 04C2 0x82) - PB-4b-5c-3b-2b, a traced stop; TAB
+ * B6D9, u6_cursor_move): Enter (255-266: 0x16125(2), 0x1595D with 04BE 0 and 04C2 0x82) - u6_sdir_inv_enter; TAB
  * (230-233) -> 0x16125(0), 0492 1 - the map cursor at 0493 / 0494; space / ESC (377-381) -> 0x16125(0), 0492 0, the read goes
  * on; 'C' is Enter only with 0492 1 (108-117), a digit picks only with 0492 1 (357-358) - here returned keys; the panel keys of
  * 0x92 (27A9) - PB-4b-5c-3c; any other key returned, 0492 2 kept to the Cast's end: 0x16125(0) there (u6_cmd_focus2 taken by
@@ -9695,6 +9695,45 @@ void Event::u6_sdir_inv_left(bool read_open) {
   u6_release_inv_focus();
 }
 
+/* [U6 orig] PB-4b-5c-3b-2b: Enter in that focus (16399.c 255-265: 0x16125(2), no commit - its B6A3 / B6A5
+ * not modelled, as the opening's: recorded; 0x1595D with 04BE 0). Its codes are
+ * done in place by 0x17099, then 0x1735E -> 0x13A67 and the read goes on - no code reaches the spell. The command icons: 0xB0 ->
+ * 0x9A (0x1715C), 0xE0 -> 0x99 (0x17178): the member before / after, B6B3 = FFFF, nothing at the ends; 0xC0 -> 0x91 (0x17134):
+ * 0492 = 0, the party panel; the combat icon 0xF0 (0x159A4-0x15A31): the member's mode (in combat the
+ * worktype of an uncharmed member other than 2C54's too: View::u6_combat_button), 04B3 0 nothing - 0 returned, and with
+ * 04BE 0 no 0x15747 after it (the Cast list's, u6_cast_inv_enter, has one); the top icon over a container root -> 0x9F (0x171CB: up).
+ * Traced stops: the cells (0xA7 / 0xA0 / 0xA8) - 3b-2b-2; the stats icon 0xD0 (B6B3 = FFFF, 0x90) and an actor root's top icon (0x171B7), both
+ * with 0492 2 kept - 3b-2b-3 */
+void Event::u6_sdir_inv_enter() {
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (!iv)
+    return;
+  int area, x, y;
+  iv->u6_cursor_cell(area, x, y);
+  InventoryWidget *w = iv->get_inventory_widget();
+  const char *stop = NULL;
+  if (area == 3) { // INVAREA_COMMAND
+    if (x == 0 || x == 3)
+      u6_raw_panel(x == 0 ? 0x9A : 0x99);
+    else if (x == 1) {
+      u6_raw_panel(0x91); // (the inventory left: u6_sdir_inv_left - the read goes on with no cursor)
+      u6_prompt_no_cursor = false; // (u6_prompt_hide_cursor's: this read's 0492 0 is u6_spell_dir_hidden; left set, endAction would
+                                   // drop a later inventory focus's common-end commit)
+    } else if (x == 4)
+      iv->simulate_CB_callback();
+    else
+      stop = "the stats icon (PB-4b-5c-3b-2b-3";
+  } else if (area == 1) { // INVAREA_TOP
+    if (w && w->get_container())
+      u6_raw_panel(0x9F);
+    else
+      stop = "an actor root's top icon (PB-4b-5c-3b-2b-3";
+  } else
+    stop = "a cell (PB-4b-5c-3b-2b-2";
+  if (stop && getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST stop: a spell's direction read - the inventory focus's Enter on %s, recorded)\n", stop);
+}
+
 bool Event::u6_sdir_inv_key(SDL_Keysym key) {
   if (view_manager->gumps_are_active())
     return false; // (nuvie's gumps: no write here, the read and its focus stay)
@@ -9707,8 +9746,7 @@ bool Event::u6_sdir_inv_key(SDL_Keysym key) {
   const ActionKeyType kt = keybinder->GetActionKeyType(keybinder->get_ActionType(key));
   InventoryView *iv = view_manager->get_inventory_view();
   if (kt == DO_ACTION_KEY || key.sym == SDLK_RETURN || key.sym == SDLK_KP_ENTER) {
-    if (getenv("U6_OBJLIST_TRACE"))
-      fprintf(stderr, "U6OBJLIST stop: a spell's direction read - Enter in the inventory focus (PB-4b-5c-3b-2b, recorded)\n");
+    u6_sdir_inv_enter();
     return true;
   }
   const bool tab = kt == TOGGLE_CURSOR_KEY;
