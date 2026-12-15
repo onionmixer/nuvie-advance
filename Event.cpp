@@ -9843,11 +9843,10 @@ bool Event::u6_tk_panel_input(const SDL_Event *event) {
     if (panel == iv && dir >= 0) {
       int x, y;
       iv->u6_cursor_0499(x, y);
-      const InventoryView::U6CursorStep step = y < 0 || y > 2 ? InventoryView::U6_ICON_OR_PAGE
-                                                              : iv->u6_cursor_step(x, y, dx, dy);
-      if (step != InventoryView::U6_ICON_OR_PAGE) {
+      const InventoryView::U6CursorStep step = iv->u6_cursor_step(x, y, dx, dy);
+      if (step != InventoryView::U6_PAGE_UP && step != InventoryView::U6_PAGE_DOWN) {
         u6_b6d9 = dir; // [U6 orig] 0x16BFD: only B6D9 on an ignored key
-        if (step == InventoryView::U6_GRID_DOLL) {
+        if (step == InventoryView::U6_MOVE) {
           u6_tk_panel_erase(iv); // [U6 orig] 0x16BB9, 0x16CA2: erase once, then draw
           iv->u6_cursor_set_0499(x, y);
           u6_cast_panel_cursor(iv);

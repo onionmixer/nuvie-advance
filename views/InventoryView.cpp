@@ -816,65 +816,65 @@ void InventoryView::u6_cursor_set_0499(int c, int r)
     update_cursor();
 }
 
-// [U6 orig] 0x16BA0-0x16BFD: skip the centre, ignore an edge or try the icons/pages.
-InventoryView::U6CursorStep InventoryView::u6_cursor_step(int &x, int &y, int dx, int dy)
+// [U6 orig] 0x16BA0-0x16CA2: decide the step before any erase, even on the same cell.
+InventoryView::U6CursorStep InventoryView::u6_cursor_step(int &x, int &y, int dx, int dy) const
 {
+    const int c = x;
     x += dx;
     y += dy;
     if(x >= 0 && x <= 6 && y >= 0 && y <= 2) {
         if(x == 1 && y == 1) { x += dx; y += dy; }
-        return U6_GRID_DOLL;
+        return U6_MOVE;
     }
-    return ((x > 2 && x < 7) || y > 2) ? U6_ICON_OR_PAGE : U6_IGNORE;
+    if((x <= 2 || x >= 7) && y <= 2)
+        return U6_IGNORE;
+
+    const int skipped = inventory_widget->u6_row_offset() * 4; // ds:07CE
+    if(y > 2 && dx == 0 && dy > 0 && (int)inventory_widget->u6_shown_count() - skipped > 12)
+        return U6_PAGE_DOWN; // 0x16C00: B6D9 == 4
+    if(y < 0 && skipped)
+        return U6_PAGE_UP;
+    if(picking_pocket)
+        return U6_IGNORE;
+    if(y < 0) {
+        x = c; // 0x16C48: keep 0499, even a doll column
+        y = -1;
+    } else {
+        x = x < 0 ? 0 : x > 4 ? 4 : x;
+        y = 3;
+    }
+    return U6_MOVE;
 }
 
 void InventoryView::u6_cursor_move(sint8 dx, sint8 dy)
 {
     Event *ev = Game::get_game()->get_event();
-    int c, r; // the original's 0499 / 049A
-    u6_cursor_0499(c, r);
-    int x = c, y = r;
+    int x, r; // the original's 0499 / 049A
+    u6_cursor_0499(x, r);
+    int y = r;
     int rec = 0, px = 0, py = 0;
     bool have = ev->u6_panel_cursor_values(rec, px, py); // the cell being left
-    const bool pocket = picking_pocket;                  // ds:EBB5
-    const bool south = dx == 0 && dy > 0;                // ds:B6D9 == 4
-    const int skipped = inventory_widget->u6_row_offset() * 4;  // ds:07CE
-    const int shown = (int)inventory_widget->u6_shown_count(); // ds:E6F6
-    int nc = c, nr = r;
     const U6CursorStep step = u6_cursor_step(x, y, dx, dy);
-    if(step == U6_GRID_DOLL) {
-        nc = x; nr = y;
-    } else if(step == U6_ICON_OR_PAGE) {
-        if(y < 3 || shown - skipped < 0xD || !south) {
-            if(y >= 0 || skipped == 0) {
-                if(y < 0 && !pocket) nr = -1;            // the owner icon, 0499 kept
-                else if(y < 3 || pocket) return;         // LAB_1464_27a9
-                else { nr = 3; nc = x < 0 ? 0 : x > 4 ? 4 : x; }
-            } else { // 0x95: 0x1E48E scrolls up, 0499 = x, the cursor redrawn (0x17200 -> 0x16125(1))
-                if(inventory_widget->up_arrow()) update_display = true;
-                if(r >= 0 && r <= 2 && x >= 3) { cursor_pos.area = INVAREA_LIST; cursor_pos.x = x - 3; }
-                else if(r == -1) { u6_top_col = x; if(x >= 3) cursor_pos.x = x - 3; }
-                update_cursor();
-                return;
-            }
-        } else { // 0x96: 0x1E45A scrolls down, 0499 = x
-            if(inventory_widget->down_arrow()) update_display = true;
-            if(r == 3) cursor_pos.x = x < 0 ? 0 : x > 4 ? 4 : x;
-            else if(x >= 3) { cursor_pos.area = INVAREA_LIST; cursor_pos.x = x - 3; }
-            update_cursor();
-            return;
-        }
-    } else
-        return; // ignored
+    if(step == U6_PAGE_UP) { // 0x95: 0x1E48E
+        if(inventory_widget->up_arrow()) update_display = true;
+        if(r >= 0 && r <= 2 && x >= 3) { cursor_pos.area = INVAREA_LIST; cursor_pos.x = x - 3; }
+        else if(r == -1) { u6_top_col = x; if(x >= 3) cursor_pos.x = x - 3; }
+        update_cursor();
+        return;
+    }
+    if(step == U6_PAGE_DOWN) { // 0x96: 0x1E45A
+        if(inventory_widget->down_arrow()) update_display = true;
+        if(r == 3) cursor_pos.x = x < 0 ? 0 : x > 4 ? 4 : x;
+        else if(x >= 3) { cursor_pos.area = INVAREA_LIST; cursor_pos.x = x - 3; }
+        update_cursor();
+        return;
+    }
+    if(step == U6_IGNORE)
+        return;
     if(have) ev->u6_panel_cursor_commit(rec, px, py); // 0x16125(0)
     else ev->u6_pp_unknown(); // (plan 109 §513 PB-4b-1: B6B3 not modelled - Pickpocket's read result not used)
     u6_oob_restore_icon();
-    if(nr == -1) { cursor_pos.area = INVAREA_TOP; u6_top_col = c; if(c >= 3) cursor_pos.x = c - 3; }
-    else if(nr == 3) { cursor_pos.area = INVAREA_COMMAND; cursor_pos.x = nc; }
-    else if(nc >= 3) { cursor_pos.area = INVAREA_LIST; cursor_pos.x = nc - 3; cursor_pos.y = nr; }
-    else { cursor_pos.area = INVAREA_DOLL; cursor_pos.x = u6_doll_cell_loc[nr][nc]; }
-    update_display = true;
-    update_cursor(); // 0x16125(1)
+    u6_cursor_set_0499(x, y); // 0x16125(1)
 }
 
 /* Put cursor over the next slot or icon in relative direction new_x, new_y. */
