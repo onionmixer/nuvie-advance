@@ -9657,11 +9657,52 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
     panel = (ch == '+' && top < size - 5) || (ch == '-' && top != 0) || fk;
   } else if (av && lv == (View *) av) // (04C0 0x90: 16399.c 397-417 - '`' / '~' returned)
     panel = ch == '*' || ch == '/' || fkey == 9 || ch == '+' || ch == '-' || fk;
-  else // (04C0 0x92: 16399.c 384-395)
+  else if (iv && lv == (View *) iv) // (04C0 0x92: 16399.c 384-395)
     panel = ch == '*' || ch == '/' || fkey == 9 || ch == '+' || ch == '-' || ch == '`' || ch == '~' || fk;
-  if (panel || shifted) {
+  else // (any other 04C0 - the portrait 0x9E: 418 breaks out, the key returned)
+    panel = false;
+  if (panel && !shifted) {
+    // [U6 orig] PB-4b-5c-2b: 16399.c 383-436 (0492 0, 27A9) - the key becomes 0x17099's code by 04C0, returned at the loop top
+    // (27-29) and handled inside the read by 0x17099's table (cs:0x170D5 - u6_raw_panel), the read goes on with 0492 0:
+    // 0x92 / 0x90 '*' -> the other panel with B6B3 = FFFF (385-387, 399-401), '/' or F10 -> 0x91, '+' -> 0x99, '-' -> 0x9A, F1..
+    // (n < 8E50) -> B6B3 = n and 0x92 / 0x90 (2815, 415-417); 0x92's '`' / '~' -> B6A3 / B6A5 = 0xF8 / 0x60, 0x1595D (the combat
+    // icon), the key dropped (392-396, 280D at 454-455: local_c = 0); 0x91 '+' (07CC < 8E50 - 5) -> 0x94, '-' (07CC != 0) -> 0x93,
+    // F1.. -> B6B3 = n, 0x92 (420-434). All with 098B == 0 (nuvie has no 098B set here)
+    const bool on_inv = iv && lv == (View *) iv;
+    int code = -1;
+    if (pv && lv == (View *) pv) {
+      if (ch == '+') code = 0x94;
+      else if (ch == '-') code = 0x93;
+    } else if (ch == '*') {
+      u6_pick_rec = -1;
+      code = on_inv ? 0x90 : 0x92;
+    } else if (ch == '/' || fkey == 9)
+      code = 0x91;
+    else if (ch == '+')
+      code = 0x99;
+    else if (ch == '-')
+      code = 0x9A;
+    else if (on_inv && (ch == '`' || ch == '~')) {
+      u6_cursor_px = 0xF8; // (B6A3 / B6A5 before 0x1595D, as u6_pp_panel_key)
+      u6_cursor_py = 0x60;
+      if (iv)
+        iv->simulate_CB_callback(); // (the combat button: roster[04B3]'s mode stepped, 04B3 0 nothing)
+      return true;
+    }
+    if (code < 0 && fk) {
+      u6_pick_rec = fkey;
+      code = (av && lv == (View *) av) ? 0x90 : 0x92;
+    }
+    if (code >= 0) {
+      u6_raw_panel((uint16) code);
+      u6_prompt_hide_cursor(); // (0492 0: 0x13A67's 0x16125(1) draws no cursor)
+      u6_spell_hidden = true;
+    }
+    return true;
+  }
+  if (shifted) { // (a shifted printable key without its text - maybe a panel key: not modelled, as Pickpocket's)
     if (getenv("U6_OBJLIST_TRACE"))
-      fprintf(stderr, "U6OBJLIST stop: a focus-0 spell's hidden target read - a panel key (PB-4b-5c-2, recorded)\n");
+      fprintf(stderr, "U6OBJLIST stop: a focus-0 spell's hidden target read - a shifted key without text (PB-4b-5c-2, recorded)\n");
     return true;
   }
   // [U6 orig] PB-4b-5c-2a: all three stale words valid, whatever wrote them (e.g. the owner icon's commit, 1E4B7.c 15-22) - the
