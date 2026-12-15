@@ -512,6 +512,7 @@ friend class Magic; // FIXME
  bool u6_prompt_was_hidden = false; // [U6 orig] §220h: the hidden state the last endAction cleared
  bool u6_drop_src_hidden = false; // §220h: Drop's object picked with no cursor (0492 0 kept by 0x30B6A), past the quantity
  bool u6_spell_hidden = false; // PB-4b-5c-1: a focus-0 spell's target read started with no cursor (until TAB / its end)
+ bool u6_spell_dir_hidden = false; // PB-4b-5c-3a: a spell's direction read (04BE 0) with no keyboard cursor (0497 0)
  bool u6_spell_hidden_key(const SDL_Event *event); // PB-4b-5c-1: its keys (true: taken)
  bool u6_prompt_no_cursor = false; // [U6 orig] plan 109i-42 §220c: a Look / Talk / Drop prompt whose cursor space / ESC hid (ds:0492 = 0)
  bool u6_drop_location_prompt(); // §220h

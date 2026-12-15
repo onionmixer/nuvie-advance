@@ -5525,7 +5525,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
             { "kp*", SDLK_KP_MULTIPLY, SDL_SCANCODE_KP_MULTIPLY }, { "kp+", SDLK_KP_PLUS, SDL_SCANCODE_KP_PLUS },
             { "minus", SDLK_MINUS, SDL_SCANCODE_MINUS }, { "a", SDLK_a, SDL_SCANCODE_A },
             { "kp7", SDLK_KP_7, SDL_SCANCODE_KP_7 }, { "kp9", SDLK_KP_9, SDL_SCANCODE_KP_9 }, { "kp1", SDLK_KP_1, SDL_SCANCODE_KP_1 },
-            { "kp3", SDLK_KP_3, SDL_SCANCODE_KP_3 }, { "0", SDLK_0, SDL_SCANCODE_0 } }; // plan 109 S14a: a; S14c: the keypad diagonals; S14d: 0 // §220c: l t d c 1; §220e: g m u; §249: f2; §255: f1 f4 kp* kp+ minus
+            { "kp3", SDLK_KP_3, SDL_SCANCODE_KP_3 }, { "0", SDLK_0, SDL_SCANCODE_0 },
+            { "home", SDLK_HOME, SDL_SCANCODE_HOME }, { "pagedown", SDLK_PAGEDOWN, SDL_SCANCODE_PAGEDOWN } }; // plan 109 S14a: a; S14c: the keypad diagonals; S14d: 0 // §220c: l t d c 1; §220e: g m u; §249: f2; §255: f1 f4 kp* kp+ minus // §513 PB-4b-5c-3a: home pagedown
         const char *n=luaL_checkstring(L,2); size_t i=0;
         for(; i<sizeof(keys)/sizeof(keys[0]) && strcmp(n,keys[i].n); i++) ;
         if(i==sizeof(keys)/sizeof(keys[0])) return luaL_error(L,"key-sym: unknown key");

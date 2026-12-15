@@ -8492,8 +8492,21 @@ void Event::doAction() {
       } else if (sr == 2 && getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST stop: a focus-0 spell's later target read (PB-4b-5c-3, recorded)\n");
     }
-    else if (magic->is_waiting_for_direction())
+    else if (magic->is_waiting_for_direction()) {
       get_direction("");
+      // [U6 orig] PB-4b-5c-3a: a spell's direction read is 0x17099 with 04BE = 0 (Wind Change 0x25427-0x2542D; Telekinesis
+      // 23E67.c 63-69); each time the read reaches 16399.c 84-87 with 04BE 0 and 0497 0 it runs 0x16125(0) and 0492 = 0 - no
+      // keyboard cursor. nuvie's get_direction shows the use cursor (0492 1's, §220e). With 0497 set (sticky: TAB from 0492 0, 101-102)
+      // 0492 stays as it stood - not modelled here: a traced stop, nuvie's cursor kept
+      if (game_type_u6() && !game->is_new_style() && mode == INPUT_MODE && (last_mode == CAST_MODE || last_mode == SPELL_MODE)) {
+        if (u6_0497 == 0) {
+          map_window->set_show_use_cursor(false);
+          map_window->set_show_cursor(false);
+          u6_spell_dir_hidden = true;
+        } else if (getenv("U6_OBJLIST_TRACE"))
+          fprintf(stderr, "U6OBJLIST stop: a spell's direction read with 0497 set (PB-4b-5c-3b, recorded)\n");
+      }
+    }
     else if (magic->is_waiting_for_inventory_obj()) {
       get_inventory_obj(magic->get_actor_from_script());
     } else if (magic->is_waiting_for_spell()) {
@@ -8951,6 +8964,7 @@ void Event::endAction(bool prompt) {
   u6_prompt_was_hidden = u6_prompt_no_cursor; // §220h: read by u6_drop_select right after the object pick
   u6_prompt_no_cursor = false; // [U6 orig] §220c: the prompt is over
   u6_spell_hidden = false; // (PB-4b-5c-1)
+  u6_spell_dir_hidden = false; // (PB-4b-5c-3a)
   u6_rest_gather_owner = NULL;
   if (prompt) {
     scroll->display_string("\n");
@@ -9588,6 +9602,76 @@ bool Event::u6_mdir_inv_key(SDL_Keysym key) {
 bool Event::u6_spell_hidden_key(const SDL_Event *event) {
   if (event->type != SDL_KEYDOWN)
     return false;
+  if (u6_spell_dir_hidden) {
+    // [U6 orig] PB-4b-5c-3a: the direction read with 0492 0 (16399.c 89-107): TAB (04C0 != 0x9E, 098B 0) opens a focus (0492 1 /
+    // 2, 0495 7, 0497 1 at 101-102 - PB-4b-5c-3b), the keys then reach 27A9 where the panel keys of 04C0 act (383-436 -
+    // PB-4b-5c-3c), any other key is returned: the eight direction keys (the arrows, Home / PgUp / End / PgDn, the keypad
+    // without NumLock) are 0x80 with B6D9 (0x164F1-0x16552) - the direction, taken here whatever nuvie binds them to or
+    // direction_selects_target says; Enter / ESC / a letter are not ("nowhere.\n" for Wind Change 0x25437, 0x15F5 for
+    // Telekinesis 23E67.c 87-88) - nuvie's cancel resumes the script with nil
+    if (!game_type_u6() || mode != INPUT_MODE || !(last_mode == CAST_MODE || last_mode == SPELL_MODE) || !magic
+        || !magic->is_waiting_for_direction()) {
+      u6_spell_dir_hidden = false;
+      return false;
+    }
+    const SDL_Keycode ds = event->key.keysym.sym;
+    if (u6_modifier_only(ds))
+      return true;
+    if (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
+      return false;
+    static const struct { SDL_Keycode k; sint8 x, y; } dirk[] = {
+      { SDLK_UP, 0, -1 }, { SDLK_PAGEUP, 1, -1 }, { SDLK_RIGHT, 1, 0 }, { SDLK_PAGEDOWN, 1, 1 }, { SDLK_DOWN, 0, 1 },
+      { SDLK_END, -1, 1 }, { SDLK_LEFT, -1, 0 }, { SDLK_HOME, -1, -1 } };
+    static const struct { SDL_Keycode k; sint8 x, y; } kpk[] = {
+      { SDLK_KP_8, 0, -1 }, { SDLK_KP_9, 1, -1 }, { SDLK_KP_6, 1, 0 }, { SDLK_KP_3, 1, 1 }, { SDLK_KP_2, 0, 1 },
+      { SDLK_KP_1, -1, 1 }, { SDLK_KP_4, -1, 0 }, { SDLK_KP_7, -1, -1 } };
+    int ddx = 0, ddy = 0;
+    bool dkey = false;
+    for (size_t i = 0; i < sizeof(dirk) / sizeof(dirk[0]); i++)
+      if (ds == dirk[i].k) { ddx = dirk[i].x; ddy = dirk[i].y; dkey = true; }
+    if (!(event->key.keysym.mod & KMOD_NUM))
+      for (size_t i = 0; i < sizeof(kpk) / sizeof(kpk[0]); i++)
+        if (ds == kpk[i].k) { ddx = kpk[i].x; ddy = kpk[i].y; dkey = true; }
+    if (dkey) {
+      if (game->user_paused())
+        return true; // (as Event::move: no key read while paused)
+      u6_b6d9 = get_original_dir_code(get_direction_code(ddx, ddy)); // (0x164F1-0x16552, as Event::move)
+      map_window->moveCursorRelative(ddx, ddy); // (as Event::move's INPUT_MODE: select_direction reads the cursor's square)
+      select_direction(ddx, ddy); // (0x80: the direction; endAction clears the flag)
+      return true;
+    }
+    const ActionKeyType dk = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
+    if (dk == TOGGLE_CURSOR_KEY) {
+      if (getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST stop: a spell's direction read - TAB (PB-4b-5c-3b, recorded)\n");
+      return true;
+    }
+    const int dfk = (ds >= SDLK_F1 && ds <= SDLK_F10 && !(event->key.keysym.mod & (KMOD_SHIFT | KMOD_CTRL))) ? (int) (ds - SDLK_F1) : -1;
+    const int dch = (ds >= SDLK_F1 && ds <= SDLK_F10) ? -1 : u6_key_ascii(event);
+    const bool dshift = dk != CANCEL_ACTION_KEY && ds != SDLK_ESCAPE && ds != SDLK_SPACE && dch < 0 && (event->key.keysym.mod & KMOD_SHIFT)
+                        && ds > 0x20 && ds <= 0x7E && !(ds >= SDLK_a && ds <= SDLK_z);
+    const int dsize = game->get_party()->get_party_size();
+    const bool dfkk = dfk >= 0 && dfk < dsize;
+    PartyView *dpv = view_manager->get_party_view();
+    ActorView *dav = view_manager->get_actor_view();
+    InventoryView *div = view_manager->get_inventory_view();
+    View *dlv = view_manager->u6_logical_view();
+    bool dpanel = false;
+    if (dpv && dlv == (View *) dpv) {
+      const int top = (int) dpv->u6_row_offset();
+      dpanel = (dch == '+' && top < dsize - 5) || (dch == '-' && top != 0) || dfkk;
+    } else if (dav && dlv == (View *) dav)
+      dpanel = dch == '*' || dch == '/' || dfk == 9 || dch == '+' || dch == '-' || dfkk;
+    else if (div && dlv == (View *) div)
+      dpanel = dch == '*' || dch == '/' || dfk == 9 || dch == '+' || dch == '-' || dch == '`' || dch == '~' || dfkk;
+    if (dpanel || dshift) {
+      if (getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST stop: a spell's direction read - a panel key (PB-4b-5c-3c, recorded)\n");
+      return true;
+    }
+    cancelAction(); // returned: not 0x80 (endAction clears the flag; a closed gump leaves the read and the flag)
+    return true;
+  }
   if (!u6_spell_hidden) {
     // [U6 orig] PB-4b-5c-2a: any spell's location / object read with its cursor shown (0492 1 / 2): space / ESC (16399.c 239)
     // -> 0x16125(0), 0492 = 0, the key swallowed (377-381) - the read goes on with no cursor (then the keys below: TAB, the panel
