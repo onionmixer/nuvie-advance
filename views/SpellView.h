@@ -55,7 +55,7 @@ protected:
  uint8 u6_tgt[4];       // ds:EBAD..EBB0: <<, <, >, >> (FF: none)
  sint8 u6_page_circle;  // the drawn page's circle (-1: none)
  sint16 u6_row_spell;   // a clicked row's spell for the cast it starts (-1: none)
- sint8 u6_list_focus = -1; // [U6 orig] 0x141E1: icon entry 0492, -1 once the selection route is uncertain
+ sint8 u6_list_focus = -1; // [U6 orig] 0x141E1 / 0x13D85: entry 0492, -1 once the selection route is uncertain
  bool u6_map_cast;      // [U6 orig] plan 109i-42 §190: a map press started the cast (0x15DC6 -> 0x15747, [bp-4] = 1)
  bool u6_row_keep = false; // W6-1a-2a: the row spell came from a returned key (no B6AF / B6B1 write)
  Actor *caster;
@@ -93,7 +93,8 @@ public:
      if(u6_row_spell >= 0)
          return u6_list_focus; // [U6 orig] 0x15C80: a row keeps the focus
      // [U6 orig] 0x16F8A: on 0xA1, focus 2 skips the inventory/stats Enter (16399.c 255-266).
-     return u6_list_focus == 0 || u6_list_focus == 2 ? 1 : -1;
+     // [U6 orig] 0x16855: plain Enter from C also sets 0492 to 1.
+     return u6_list_focus == 0 || u6_list_focus == 2 || u6_list_focus == 3 ? 1 : -1;
  }
  // [U6 orig] plan 109 §513 W6-1a-2a: 0x259E6's EBB6[B6B3] (local_6 = 0) for a key the list returned - the pick words kept
  void u6_set_row_spell(sint16 s, bool keep_pick) { u6_row_spell = s; u6_row_keep = keep_pick; }

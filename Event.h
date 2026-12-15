@@ -512,6 +512,7 @@ friend class Magic; // FIXME
  bool u6_prompt_was_hidden = false; // [U6 orig] §220h: the hidden state the last endAction cleared
  bool u6_drop_src_hidden = false; // §220h: Drop's object picked with no cursor (0492 0 kept by 0x30B6A), past the quantity
  bool u6_spell_hidden = false; // PB-4b-5c-1: a focus-0 spell's target read started with no cursor (until TAB / its end)
+ sint8 u6_tk_focus = -1; // [U6 orig] 0x23EB2: interactive Telekinesis target, 0 hidden, 1 map, -1 untracked
  bool u6_spell_dir_hidden = false; // PB-4b-5c-3a: a spell's direction read (04BE 0) with no keyboard cursor (0497 0)
  int u6_0497_get() const { return u6_0497; } // PB-4b-5c-3b-1 (the test op u6-0497, read-only)
  bool u6_spell_dir_focus = false; // PB-4b-5c-3b-1: the map focus (0492 1) in a spell's direction read, its cell 0493 / 0494 below
