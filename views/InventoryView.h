@@ -97,6 +97,8 @@ class InventoryView : public View {
  // (nuvie location), 3 command icon x
  void u6_cursor_cell(int &area, int &x, int &y) const { area = cursor_pos.area; x = cursor_pos.x; y = cursor_pos.y; }
  void u6_cursor_move(sint8 dx, sint8 dy); // plan 109 S14c: 0x16399:292-340 (U6, classic)
+ enum U6CursorStep { U6_GRID_DOLL, U6_IGNORE, U6_ICON_OR_PAGE };
+ static U6CursorStep u6_cursor_step(int &x, int &y, int dx, int dy);
  sint8 u6_top_col = -1; // S14c: ds:0499 kept on the owner icon (a doll column too: NE from (2,0)); -1 = cursor_pos.x + 3
  void u6_cursor_0499(int &c, int &r) const;   // plan 109 §513 W6-1a-2b-3b-2: the cursor as 0499 / 049A
  void u6_cursor_set_0499(int c, int r);       // W6-1a-2b-3b-2: put on 0499 / 049A (no erase)

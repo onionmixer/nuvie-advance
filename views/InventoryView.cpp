@@ -816,12 +816,24 @@ void InventoryView::u6_cursor_set_0499(int c, int r)
     update_cursor();
 }
 
+// [U6 orig] 0x16BA0-0x16BFD: skip the centre, ignore an edge or try the icons/pages.
+InventoryView::U6CursorStep InventoryView::u6_cursor_step(int &x, int &y, int dx, int dy)
+{
+    x += dx;
+    y += dy;
+    if(x >= 0 && x <= 6 && y >= 0 && y <= 2) {
+        if(x == 1 && y == 1) { x += dx; y += dy; }
+        return U6_GRID_DOLL;
+    }
+    return ((x > 2 && x < 7) || y > 2) ? U6_ICON_OR_PAGE : U6_IGNORE;
+}
+
 void InventoryView::u6_cursor_move(sint8 dx, sint8 dy)
 {
     Event *ev = Game::get_game()->get_event();
     int c, r; // the original's 0499 / 049A
     u6_cursor_0499(c, r);
-    int x = c + dx, y = r + dy;
+    int x = c, y = r;
     int rec = 0, px = 0, py = 0;
     bool have = ev->u6_panel_cursor_values(rec, px, py); // the cell being left
     const bool pocket = picking_pocket;                  // ds:EBB5
@@ -829,10 +841,10 @@ void InventoryView::u6_cursor_move(sint8 dx, sint8 dy)
     const int skipped = inventory_widget->u6_row_offset() * 4;  // ds:07CE
     const int shown = (int)inventory_widget->u6_shown_count(); // ds:E6F6
     int nc = c, nr = r;
-    if(x >= 0 && x <= 6 && y >= 0 && y <= 2) {
-        if(x == 1 && y == 1) { x = 1 + dx; y = 1 + dy; }
+    const U6CursorStep step = u6_cursor_step(x, y, dx, dy);
+    if(step == U6_GRID_DOLL) {
         nc = x; nr = y;
-    } else if((x > 2 && x < 7) || y > 2) {
+    } else if(step == U6_ICON_OR_PAGE) {
         if(y < 3 || shown - skipped < 0xD || !south) {
             if(y >= 0 || skipped == 0) {
                 if(y < 0 && !pocket) nr = -1;            // the owner icon, 0499 kept
