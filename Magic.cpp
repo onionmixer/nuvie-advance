@@ -728,12 +728,20 @@ bool Magic::cast_spell_directly(uint8 spell_num)
     return false;
 }
 
-bool Magic::resume(MapCoord location)
+bool Magic::u6_tk_current(lua_State *caller)
+{
+	return is_waiting_for_location() && !u6_refused && magic_script->u6_tk_current(caller);
+}
+
+bool Magic::resume(MapCoord location, int u6_tk_rec)
 {
 	if(!check_u6_resume()) return false;
 	if(magic_script)
 	{
-		bool good=process_script_return(magic_script->resume_with_location(location));
+		ScriptThread *owner = magic_script;
+		uint8 ret = owner->resume_with_location(location, u6_tk_rec);
+		if(u6_tk_rec != -2 && magic_script != owner) return false;
+		bool good=process_script_return(ret);
 		return Game::get_game()->get_game_type()==NUVIE_GAME_U6 ? good : true;
 	}
 

@@ -81,7 +81,8 @@ public:
   void discard_u6_magic() { finish_u6_magic_guard(true); }
   uint32 get_data() { return data; }
   uint8 start() { return resume(start_nargs); }
-  uint8 resume_with_location(MapCoord loc);
+  uint8 resume_with_location(MapCoord loc, int u6_tk_rec = -2);
+  bool u6_tk_current(lua_State *caller) const;
   uint8 resume_with_direction(uint8 dir);
   uint8 resume_with_spell_num(uint8 spell_num);
   uint8 resume_with_obj(Obj *obj);

@@ -8170,7 +8170,7 @@ void Event::multiuse(uint16 wx, uint16 wy) {
 }
 
 /* Do the final action for the current mode, with a selected target. */
-void Event::doAction() {
+void Event::doAction(int u6_tk_rec) {
   if (game->user_paused())
     return;
 
@@ -8479,7 +8479,13 @@ void Event::doAction() {
         if (input.u6_map_pick && u6_tk_focus >= 0 && u6_cmd_focus2 == (u6_tk_focus == 2) && u6_prompt_was_hidden == (u6_tk_focus == 0))
           u6_dir_focus = u6_enter_pick ? 0 : u6_tk_focus;
         u6_tk_focus = -1;
-        magic->resume(MapCoord(input.loc->x, input.loc->y, input.loc->z));
+        const bool resumed = magic->resume(*input.loc, u6_tk_rec);
+        if (u6_tk_rec != -2 && u6_cmd_focus2) {
+          if (!resumed)
+            u6_cmd_focus2 = false;
+          else if (view_manager->get_current_view() == view_manager->get_inventory_view())
+            u6_cast_panel_cursor(view_manager->get_inventory_view()); // [U6 orig] 0x25CD8 -> 0x14306
+        }
       } else if (magic->is_waiting_for_obj()) {
         // [U6 orig] plan 109i-42 §185: a map pick's square goes with the Obj to select_obj (0x15747 -> 0x2B8E1 picks the
         // record from it); only for the length of this resume - the script reads it before its next wait
@@ -8774,9 +8780,11 @@ void Event::cancelAction() {
       u6_spell_dir_keep_pick = false; // (consumed here, before the script resumes)
     else
       u6_set_pick(-1, -1); // [U6 orig] §220o: the list's cancel (0x16F7B) / the typed cancel (0x1695F)
-    if (magic->is_waiting_to_resume())
-      magic->resume();
-    else {
+    if (magic->is_waiting_to_resume()) {
+      const bool tk_container = tk_hit && u6_pick_rec >= 0x100 && u6_pick_x == 0 && u6_pick_y == -1;
+      if (!magic->resume() && tk_container)
+        u6_cmd_focus2 = false; // [U6 orig] 0x14306: no panel commit on a refused resume
+    } else {
 
       scroll->display_string("nothing\n");
       view_manager->u6_ebab_later = view_manager->u6_cast_list; // [U6 orig] W6-1a-2a: "nothing" (259E6.c 114-118)
@@ -8794,7 +8802,7 @@ void Event::cancelAction() {
     if(game->get_game_type()==NUVIE_GAME_U6 && magic->u6_action_refused())
     { u6_pp_res=false;finish_u6_magic_prompt(true);endAction(false);return; } // (PB-4a: no read result left behind)
     // [U6 orig] 0x25CD8 -> 0x14306: normal pixels of the restored inventory before the common erase.
-    if (tk_hit && view_manager->get_current_view() == view_manager->get_inventory_view())
+    if (tk_hit && u6_cmd_focus2 && view_manager->get_current_view() == view_manager->get_inventory_view())
       u6_cast_panel_cursor(view_manager->get_inventory_view());
   } else if (mode == USE_MODE) {
     if (usecode->is_script_running()) {
@@ -9841,12 +9849,62 @@ int Event::u6_spell_dir_key(SDL_Keycode ds, int &ddx, int &ddy) {
   return -1;
 }
 
+// [U6 orig] 0x1E52D / 0x16D2B: the record and the flight destination are independent.
+bool Event::u6_tk_location_end(int rec, int x, int y) {
+  U6ObjListBridge *b = U6ObjListBridge::get();
+  uint16 level;
+  map_window->get_word_level(&level);
+  int sx, sy;
+  if (!magic->u6_tk_current() || !b->idle_for_query() || level > 5 || level != b->model().level
+      || !player->get_actor() || !b->record_xy(player->get_actor()->get_actor_num(), sx, sy)
+      || x < 0 || x == 0xFFFF || y == 0xFFFF
+      || (y != -1 && (rec < 0 || rec >= 0x100 || !game->get_actor_manager()->get_actor((uint8)rec))))
+    return false;
+
+  if (u6_tk_focus == 2) {
+    u6_cast_panel_cursor(view_manager->get_inventory_view());
+    u6_pick_dark = 0;
+    u6_set_pick(-1, -1);
+    u6_pick_x = x;
+    if (y != -1)
+      u6_pick_y = y;
+    u6_pick_rec = rec;
+    if (y == -1) {
+      u6_spell_dir_return(); // 0x23EB7: a container top has no Y
+      return true;
+    }
+  } else {
+    u6_pick_dark = 0;
+    u6_tk_focus = 0;
+    u6_pick_rec = rec;
+    u6_set_pick(x, y);
+  }
+  input.type = EVENTINPUT_MAPCOORD;
+  input.u6_map_pick = input.use_square_valid = false;
+  input.actor = NULL;
+  input.obj = NULL;
+  input.set_loc(MapCoord(x, y, level));
+  endAction();
+  doAction(rec);
+  return true;
+}
+
 // [U6 orig] 0x16A75-0x16AB3: 0x16125(2) then 0x15747, even on an empty cell.
 bool Event::u6_tk_panel_enter(InventoryView *iv) {
   int area, loc, row, c, r;
   iv->u6_cursor_cell(area, loc, row);
   iv->u6_cursor_0499(c, r);
-  int x, y;
+  int x, y, rec, px, py;
+  if (area == 1) {
+    InventoryWidget *w = iv->get_inventory_widget();
+    if (!w || !iv->get_show_cursor() || !input.select_from_inventory || r >= 0
+        || !u6_panel_obj_hit(0x110, 0x10, rec, px, py))
+      return false;
+    if (w->get_container() ? U6ObjListBridge::get()->obj_record(w->get_container()) != rec
+                           : !w->get_actor() || w->get_actor()->get_actor_num() != rec)
+      return false;
+    return u6_tk_location_end(rec, px, py);
+  }
   if (area == 0 && c >= 3 && c <= 6 && r >= 0 && r <= 2) {
     x = 0xC8 + 0x10 * c;
     y = 0x20 + 0x10 * r;
@@ -9859,7 +9917,6 @@ bool Event::u6_tk_panel_enter(InventoryView *iv) {
     y = doll->area.y - game->get_game_y_offset() + hit->y;
   } else
     return false;
-  int rec, px, py;
   if (!u6_panel_obj_hit(x, y, rec, px, py) || py != -1)
     return false;
 
@@ -10472,10 +10529,26 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
     if (!game_type_u6() || u6_prompt_no_cursor || mode != INPUT_MODE || !(last_mode == CAST_MODE || last_mode == SPELL_MODE) || !magic
         || !(magic->is_waiting_for_location() || magic->is_waiting_for_obj()) || (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
       return false;
-    const ActionKeyType ck = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
     const SDL_Keycode cs = event->key.keysym.sym;
-    if (u6_tk_focus == 1 && ck == TOGGLE_CURSOR_KEY && u6_cell_known && u6_0497 == 1
-        && map_window->get_show_cursor() && u6_tk_panel_ready()) {
+    const bool tk_map = u6_tk_focus == 1 && u6_cell_known && u6_0497 == 1
+        && map_window->get_show_cursor() && u6_tk_panel_ready();
+    if (tk_map && cs >= SDLK_SPACE && cs < SDLK_SCANCODE_MASK) {
+      const int ch = u6_key_ascii(event); // [U6 orig] 0x16D05: ordinary digits only
+      Party *party = game->get_party();
+      if (ch >= '1' && ch <= '9' && ch - '1' < party->get_party_size()) {
+        const int rec = party->u6_raw_roster()[ch - '1'];
+        int x, y;
+        if (player->u6_aboard()) {
+          const MapCoord centre = u6_centre_loc();
+          x = centre.x;
+          y = centre.y;
+        } else if (!U6ObjListBridge::get()->record_xy(rec, x, y))
+          return false;
+        return u6_tk_location_end(rec, x, y);
+      }
+    }
+    const ActionKeyType ck = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
+    if (tk_map && ck == TOGGLE_CURSOR_KEY) {
       u6_spell_inv_open(true, true);
       return true;
     }

@@ -270,7 +270,7 @@ friend class Magic; // FIXME
  bool newAction(EventMode new_mode);
 // void doAction(sint16 rel_x = 0, sint16 rel_y = 0);
 // void doAction(Obj *obj);
- void doAction();
+ void doAction(int u6_tk_rec = -2);
  void cancelAction();
  void endAction(bool prompt = false);
 // Send input back to Event, performing an action for the current mode.
@@ -520,6 +520,7 @@ friend class Magic; // FIXME
  bool u6_tk_panel_input(const SDL_Event *event);
  bool u6_tk_panel_ready();
  bool u6_tk_panel_enter(InventoryView *iv);
+ bool u6_tk_location_end(int rec, int x, int y);
  void u6_tk_panel_erase(View *panel);
  void u6_tk_reset();
  bool u6_spell_dir_hidden = false; // PB-4b-5c-3a: a spell's direction read (04BE 0) with no keyboard cursor (0497 0)

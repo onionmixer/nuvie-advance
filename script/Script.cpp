@@ -399,6 +399,7 @@ static int nscript_u6_latched_target(lua_State *L);
 static int nscript_u6_attack_forget(lua_State *L);
 static int nscript_u6_spell_target(lua_State *L);
 static int nscript_u6_magic_select_loc(lua_State *L);
+static int nscript_u6_tk_path(lua_State *L);
 static int nscript_u6_attack_flight(lua_State *L);
 static int nscript_u6_web_flight(lua_State *L);
 static int nscript_u6_wind_flight(lua_State *L);
@@ -627,7 +628,19 @@ static bool get_tbl_field_string(lua_State *L, const char *index, char *field, u
    return true;
 }
 
-uint8 ScriptThread::resume_with_location(MapCoord loc)
+bool ScriptThread::u6_tk_current(lua_State *caller) const
+{
+   U6ObjListBridge *b = U6ObjListBridge::get();
+   if((caller && caller != L) || state != NUVIE_SCRIPT_GET_TARGET || !u6_magic_active
+      || !b->active() || b->generation() != u6_magic_generation || b->effects_frame_refused())
+      return false;
+   lua_getglobal(L, "g_magic_spell_num");
+   bool tk = lua_tointeger(L, -1) == 0x15;
+   lua_pop(L, 1);
+   return tk;
+}
+
+uint8 ScriptThread::resume_with_location(MapCoord loc, int u6_tk_rec)
 {
    lua_newtable(L);
    lua_pushstring(L, "x");
@@ -642,6 +655,14 @@ uint8 ScriptThread::resume_with_location(MapCoord loc)
    lua_pushinteger(L, loc.z);
    lua_settable(L, -3);
 
+   // [U6 orig] 0x23EE4 names B6B3. -2 omits the field, -1 is an empty pick.
+   if(u6_tk_rec != -2)
+   {
+      lua_pushinteger(L, u6_tk_rec);
+      lua_setfield(L, -2, "u6_tk_rec");
+      lua_pushcfunction(L, nscript_u6_tk_path);
+      lua_setfield(L, -2, "u6_tk_path");
+   }
    return resume(1);
 }
 
@@ -3863,6 +3884,25 @@ static int nscript_u6_spell_delete_obj(lua_State *L)
 	Game::get_game()->get_obj_manager()->u6_delete_obj_spill(obj);
 	lua_pushinteger(L, 1);
 	return 1;
+}
+
+// [U6 orig] 0x2BB2F starts at the saved caster's record. 0x38896/0x388AF change only X,Y.
+static int nscript_u6_tk_path(lua_State *L)
+{
+	Game *g = Game::get_game();
+	Event *e = g->get_event();
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	int x, y;
+	if(!g->get_magic()->u6_tk_current(L) || e->get_mode() != CAST_MODE || e->u6_pick_dark
+	   || luaL_checkinteger(L, 2) != e->u6_pick_rec || luaL_checkinteger(L, 3) != e->u6_pick_x
+	   || luaL_checkinteger(L, 4) != e->u6_pick_y || luaL_checkinteger(L, 5) != b->model().level
+	   || !b->record_xy(luaL_checkinteger(L, 1), x, y))
+		return 0;
+	if(lua_gettop(L) == 7)
+		e->u6_set_pick(luaL_checkinteger(L, 6), luaL_checkinteger(L, 7));
+	lua_pushinteger(L, x);
+	lua_pushinteger(L, y);
+	return 2;
 }
 
 // [U6 orig] plan 109 §513 2b D1: u6_record_xy(r, what) - record r's position bytes (U6ObjListBridge::record_xy); no model or r out

@@ -363,6 +363,30 @@ function select_actor_or_obj_with_projectile(projectile_tile, caster)
 	if caster == nil then caster = magic_get_caster() end
 
 	local loc = select_location_with_prompt("On what: ")
+	-- [U6 orig] 0x23EE4 names B6B3 even when another actor occupies the square.
+	if g_magic_spell_num == 0x15 and g_magic_target == nil and loc and loc.u6_tk_rec ~= nil then
+		local current = u6_effects_call_guard()
+		local rec = loc.u6_tk_rec
+		local function path_state(...)
+			if not current() then return end
+			return loc.u6_tk_path(caster.actor_num, rec, loc.x, loc.y, loc.z, ...)
+		end
+		if not path_state() then return end
+		print(Actor.u6_name(Actor.get(rec)))
+		print("\n")
+		if not path_state() then return end
+		magic_casting_fade_effect(caster)
+		local x, y = path_state()
+		if not x then return end
+		local source = caster
+		if x ~= caster.x or y ~= caster.y or loc.z ~= caster.z then source = {x=x, y=y, z=loc.z} end
+		local reached, hx, hy = u6_spell_path(projectile_tile, source, loc)
+		if reached then
+			if not path_state() then return end
+		elseif not path_state(hx, hy) then return end
+		magic_no_effect() -- 0x23F43: actor even on a blocked path
+		return
+	end
 	local item = map_get_actor(loc)
 	if item == nil then
 		item = map_get_obj(loc)
