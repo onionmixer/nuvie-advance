@@ -702,7 +702,7 @@ bool Magic::cast_spell_directly(uint8 spell_num)
     if(u6)
     {
         detach_u6_timer();
-        event->u6_tk_focus = -1; // discard the replaced spell's target
+        event->u6_tk_reset(); // discard the replaced spell's target
         if(magic_script) { magic_script->discard_u6_magic();delete magic_script;magic_script=NULL; }
         u6_refused=false;
         // plan 109i-42 §180: the replaced script's staff charge is forgotten; this cast takes the one the Use staged
@@ -838,7 +838,7 @@ bool Magic::process_script_return(uint8 ret)
 {
   if(ret==NUVIE_SCRIPT_REFUSED)
   {
-    event->u6_tk_focus = -1;
+    event->u6_tk_reset();
     Game::get_game()->get_view_manager()->u6_cast_ebab = NULL; // (W6-1a-2a: nuvie's refusal stop - no restore, recorded)
     u6_staff_cur.set=false; u6_cast_f0_cur=false; u6_spell_read=0; // a refused spell's suffix does not run (plan 109i-42 §180)
     detach_u6_timer();delete magic_script;magic_script=NULL;

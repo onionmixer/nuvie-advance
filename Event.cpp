@@ -934,6 +934,8 @@ bool Event::select_target(uint16 x, uint16 y, uint8 z, sint8 sub_x, sint8 sub_y)
   {                       // need to handle weapon range
     assert(mode == INPUT_MODE);
 
+    if (u6_tk_focus == 2 && (sub_x < 0 || sub_y < 0 || u6_enter_pick))
+      u6_tk_reset(); // [U6 orig] 0x15E2D: only a map press carries panel focus
     input.type = EVENTINPUT_MAPCOORD;
     input.u6_map_pick = true;
     input.set_loc(MapCoord(x, y, z));
@@ -8458,7 +8460,7 @@ void Event::doAction() {
     if (input.type == EVENTINPUT_MAPCOORD) {
       if (magic->is_waiting_for_location()) {
         // [U6 orig] 0x16A3A hides on Enter. A press (0x15E2D) keeps the target's focus through 0x24031.
-        if (input.u6_map_pick && u6_tk_focus >= 0 && !u6_cmd_focus2 && u6_prompt_was_hidden == (u6_tk_focus == 0))
+        if (input.u6_map_pick && u6_tk_focus >= 0 && u6_cmd_focus2 == (u6_tk_focus == 2) && u6_prompt_was_hidden == (u6_tk_focus == 0))
           u6_dir_focus = u6_enter_pick ? 0 : u6_tk_focus;
         u6_tk_focus = -1;
         magic->resume(MapCoord(input.loc->x, input.loc->y, input.loc->z));
@@ -8511,7 +8513,7 @@ void Event::doAction() {
         if (magic->cast(&spell) && focus == u6_cast_0492) {
           if (spell == 0x39 && u6_cast_icon)
             u6_dir_focus = focus;
-          else if (spell == 0x15 && (focus == 0 || focus == 1) && magic->is_waiting_for_location())
+          else if (spell == 0x15 && (focus == 0 || focus == 1 || (focus == 2 && u6_cursor_active())) && magic->is_waiting_for_location())
             u6_tk_focus = focus; // [U6 orig] 0x23EA6: interactive only, no focus or cell reset
         }
       } else
@@ -8531,6 +8533,10 @@ void Event::doAction() {
       u6_cell_known = false;
     if (magic->is_waiting_for_location() || magic->is_waiting_for_obj()) {
       get_target("");
+      if (u6_tk_focus == 2 && !u6_cast_panel_start(U6_TK_TARGET)) {
+        u6_tk_focus = -1;
+        u6_cell_known = false;
+      }
       if (u6_tk_focus == 1 && u6_cell_known)
         u6_place_cell();
       // [U6 orig] PB-4b-5c-1: a spell dispatched at 0492 0 reads its target with no cursor (223BC.c 32-37: 04BE = 1, 0495 only
@@ -8557,7 +8563,7 @@ void Event::doAction() {
           u6_spell_dir_hidden = true;
         } else if (u6_dir_focus == 1 && u6_cell_known) {
           u6_sdir_map_focus(true);
-        } else if (!u6_sdir_panel_start(u6_dir_focus)) {
+        } else if (u6_dir_focus != 2 || !u6_cast_panel_start(input.type == EVENTINPUT_MAPCOORD ? U6_TK_DIR : U6_WIND_DIR)) {
           u6_cell_known = false;
           if (getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST stop: a Cast spell's direction read with 0497 set (PB-4b-5c-3b-2, recorded)\n");
@@ -9029,6 +9035,11 @@ bool Event::newAction(EventMode new_mode) {
  * This clears visible cursors, and resets all variables used by actions.
  */
 void Event::endAction(bool prompt) {
+  const bool tk_panel = u6_tk_focus == 2;
+  // [U6 orig] 0x2407A/0x2409F/0x240B8 use the final B6B3. Lua still moves the picked object.
+  if (u6_tk_dir_rec >= 0 && u6_tk_dir_rec != u6_pick_rec && getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST stop: Telekinesis direction changed B6B3 from %d to %d (PB-4b-5c-3b-2c-4b-4, recorded)\n", u6_tk_dir_rec, u6_pick_rec);
+  u6_tk_dir_rec = -1;
   const bool sdir_inv = u6_spell_dir_inv; // (PB-4b-5c-3b-2a: the inventory widget's GUI focus released below, however the read ends)
   const bool sdir_retained = u6_spell_dir_retained;
   u6_mdir = -1; // [U6 orig] W6-1b-6a-2c-3b-1: the focused direction read ends with its prompt (any way)
@@ -9090,8 +9101,8 @@ void Event::endAction(bool prompt) {
     // [U6 orig] plan 109 S14b-1: an inventory pick leaves ds:0492 at 2 (16399:255) until the command's common end; a
     // cursor hidden by space / ESC (0492 0) or a map read (0492 1) does not
     if (mode == INPUT_MODE && game_type_u6() && !input.get_text) { // S14b-3: a text read (0x16D3A / 0x1737A) keeps 0492
-      u6_cmd_focus2 = sdir_retained || (input.select_from_inventory && !u6_prompt_was_hidden);
-      u6_cmd_sdir_retained = (sdir_retained || sdir_inv) && last_mode == CAST_MODE;
+      u6_cmd_focus2 = tk_panel || sdir_retained || (input.select_from_inventory && !u6_prompt_was_hidden);
+      u6_cmd_sdir_retained = (tk_panel || sdir_retained || sdir_inv) && last_mode == CAST_MODE;
       if (sdir_retained && last_mode == SPELL_MODE && getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST stop: a direct cast's direction read - retained focus 2 (no common end commit, PB-4b-5c-3b-2b-3a, recorded)\n");
     }
@@ -9107,7 +9118,7 @@ void Event::endAction(bool prompt) {
     map_window->set_show_cursor(false);
     if (!game->is_new_style())
       view_manager->get_inventory_view()->set_show_cursor(false);
-    if (sdir_inv) // (PB-4b-5c-3b-2a: after u6_cmd_focus2 is taken from select_from_inventory above)
+    if (sdir_inv || tk_panel) // after taking the command's focus above
       u6_release_inv_focus();
 //    game->set_mouse_pointer(0);
     return;
@@ -9741,29 +9752,82 @@ void Event::u6_spell_dir_return() {
   u6_spell_dir_keep_pick = false;
 }
 
-// [U6 orig] 0x25C17 -> 0x13ADB: 0x16125(1) redraws the restored panel cursor without a pick.
-// Sticky focus survives 0x165C1. Inventory TAB and movement pixels remain unmodelled.
-bool Event::u6_sdir_panel_start(sint8 focus) {
+void Event::u6_tk_reset() {
+  if (u6_tk_focus == 2) {
+    map_window->set_show_cursor(false);
+    u6_release_inv_focus();
+    u6_cell_known = false;
+  }
+  u6_tk_focus = -1;
+  u6_tk_dir_rec = -1;
+}
+
+// [U6 orig] 0x23EB2: only the map press (0x15E2D) so far. Let the usual widgets handle the rest.
+void Event::u6_tk_panel_input(const SDL_Event *event) {
+  if (event->type == SDL_MOUSEBUTTONDOWN) {
+    const int x = event->button.x - game->get_game_x_offset(), y = event->button.y - game->get_game_y_offset();
+    if ((event->button.button == SDL_BUTTON_LEFT || event->button.button == SDL_BUTTON_RIGHT)
+        && x >= 8 && x <= 0xA7 && y >= 8 && y <= 0xA7)
+      return;
+  } else if (event->type != SDL_KEYDOWN || u6_modifier_only(event->key.keysym.sym))
+    return;
+
+  u6_tk_reset();
+  u6_cursor_px = u6_tk_old_px;
+  u6_cursor_py = u6_tk_old_py;
+  map_window->centerCursor();
+  map_window->set_show_cursor(true);
+  if (getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST stop: Telekinesis panel target input (PB-4b-5c-3b-2c-4b-1, recorded)\n");
+}
+
+// [U6 orig] 0x25C17 restores EBAB once. 0x24031 keeps the panel and the map press's pixels and pick.
+bool Event::u6_cast_panel_start(U6PanelRead read) {
   InventoryView *iv = view_manager->get_inventory_view();
-  View *panel = view_manager->u6_cast_ebab;
-  if (focus != 2 || u6_0497 != 1 || !u6_cell_known || !iv || !panel
+  View *panel = view_manager->u6_logical_view();
+  if (u6_0497 != 1 || !u6_cell_known || !iv || !panel || view_manager->get_current_view() != panel
       || (panel != iv && panel != view_manager->get_actor_view() && panel != view_manager->get_party_view())
-      || view_manager->u6_logical_view() != panel || view_manager->get_current_view() != panel)
+      || (read != U6_TK_DIR && view_manager->u6_cast_ebab != panel))
     return false;
 
-  int c, r;
-  iv->u6_cursor_0499(c, r);
-  if (panel != iv) {
-    map_window->set_show_use_cursor(false);
-    map_window->set_show_cursor(false);
+  map_window->set_show_use_cursor(false);
+  map_window->set_show_cursor(false);
+  if (read == U6_TK_TARGET) {
+    u6_tk_old_px = u6_cursor_px;
+    u6_tk_old_py = u6_cursor_py;
+    if (panel == iv) {
+      iv->set_show_cursor(true);
+      iv->grab_focus();
+      input.select_from_inventory = true;
+    } else if (panel == view_manager->get_party_view()) {
+      // [U6 orig] 0x16125 skips party. Keep the row press (0x16416), without held polls.
+      u6_cursor_px = view_manager->u6_mouse_x;
+      u6_cursor_py = view_manager->u6_mouse_y;
+    }
+  } else if (panel == iv)
+    u6_sdir_inv_open(false);
+  else {
     u6_spell_dir_hidden = u6_spell_dir_focus = u6_spell_dir_inv = false;
     u6_spell_dir_retained = true;
     u6_release_inv_focus();
-    // [U6 orig] 0x16125 skips 0x91. The row press pixels (0x16416) remain unmodelled.
-    if (panel == view_manager->get_actor_view())
-      u6_sdir_stats_cursor(c, true);
-    return true;
   }
+  if (read == U6_TK_DIR) {
+    u6_tk_dir_rec = u6_pick_rec;
+    if (panel == view_manager->get_actor_view())
+      view_manager->get_actor_view()->set_show_cursor(true);
+  } else
+    u6_cast_panel_cursor(panel);
+  return true;
+}
+
+// [U6 orig] 0x13ADB -> 0x16125(1): restore-time cursor pixels, no pick.
+void Event::u6_cast_panel_cursor(View *panel) {
+  int c, r;
+  view_manager->get_inventory_view()->u6_cursor_0499(c, r);
+  if (panel == view_manager->get_party_view())
+    return;
+  if (panel == view_manager->get_actor_view())
+    return u6_sdir_stats_cursor(c, true);
   if (r < 0) {
     u6_cursor_px = 0x110;
     u6_cursor_py = 0x10;
@@ -9777,9 +9841,6 @@ bool Event::u6_sdir_panel_start(sint8 focus) {
     u6_cursor_px = 0xC8 + 0x10 * c;
     u6_cursor_py = 0x20 + 0x10 * r;
   }
-  map_window->set_show_use_cursor(false);
-  u6_sdir_inv_open(false);
-  return true;
 }
 
 /* [U6 orig] PB-4b-5c-3b-2a: the inventory focus (0492 2, 04C0 0x92) in a spell's direction read (04BE 0). Opened by TAB from

@@ -512,7 +512,11 @@ friend class Magic; // FIXME
  bool u6_prompt_was_hidden = false; // [U6 orig] §220h: the hidden state the last endAction cleared
  bool u6_drop_src_hidden = false; // §220h: Drop's object picked with no cursor (0492 0 kept by 0x30B6A), past the quantity
  bool u6_spell_hidden = false; // PB-4b-5c-1: a focus-0 spell's target read started with no cursor (until TAB / its end)
- sint8 u6_tk_focus = -1; // [U6 orig] 0x23EB2: interactive Telekinesis target, 0 hidden, 1 map, -1 untracked
+ sint8 u6_tk_focus = -1; // [U6 orig] 0x23EB2: interactive Telekinesis target, 0 hidden, 1 map, 2 panel, -1 untracked
+ sint16 u6_tk_old_px, u6_tk_old_py;
+ int u6_tk_dir_rec = -1; // [U6 orig] B6B3 before 0x24031
+ void u6_tk_panel_input(const SDL_Event *event);
+ void u6_tk_reset();
  bool u6_spell_dir_hidden = false; // PB-4b-5c-3a: a spell's direction read (04BE 0) with no keyboard cursor (0497 0)
  int u6_0497_get() const { return u6_0497; } // PB-4b-5c-3b-1 (the test op u6-0497, read-only)
  bool u6_spell_dir_focus = false; // PB-4b-5c-3b-1: the map focus (0492 1) in a spell's direction read, its cell 0493 / 0494 below
@@ -529,7 +533,9 @@ friend class Magic; // FIXME
  void u6_sdir_stats_cursor(int c, bool show); // 0x16125 on stats, including the restored panel at the Cast's end
  void u6_sdir_stats_enter();             // 0x158F7 with 04BE 0
  void u6_sdir_map_focus(bool show);      // 0x12AD9 / 0x169C7: show the retained cell or leave focus hidden
- bool u6_sdir_panel_start(sint8 focus);
+ enum U6PanelRead { U6_WIND_DIR, U6_TK_TARGET, U6_TK_DIR };
+ bool u6_cast_panel_start(U6PanelRead read);
+ void u6_cast_panel_cursor(View *panel);
  void u6_sdir_inv_open(bool from_map);    // PB-4b-5c-3b-2a: TAB from 0492 0 (16399.c 91-93) or from the map focus (216-229)
  bool u6_sdir_inv_active();               // PB-4b-5c-3b-2a: that read still open
  void u6_sdir_inv_left(bool read_open);   // PB-4b-5c-3b-2a: its focus taken away by a nuvie route with no original key (no commit)
