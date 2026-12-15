@@ -26,6 +26,7 @@
 #include "MsgScroll.h"
 #include "SaveManager.h"
 #include "InventoryView.h"
+#include "PortraitView.h"
 #include "PartyView.h"
 #include "Converse.h"
 #include "U6ObjListBridge.h"
@@ -510,6 +511,13 @@ void ActionToggleCursor(int const *params)
 		{
 			EVENT->get_input()->select_from_inventory = false; // a stale flag from a cancelled inventory focus
 			EVENT->moveCursorToInventory();
+			// [U6 orig] 0x16DA6-0x16DD6: only TAB from focus 0 seeds 5,5 / range 7 / 0497 = 1,
+			// after opening the inventory focus. newAction(EQUIP_MODE) drops the old cell.
+			PortraitView *portrait = VIEW_MANAGER->get_portrait_view();
+			if(EVENT->get_mode() == EQUIP_MODE && !VIEW_MANAGER->gumps_are_active()
+			   && !(portrait && portrait->get_waiting()) && VIEW_MANAGER->u6_logical_view() == INVENTORY_VIEW
+			   && GAME->get_gui()->get_focused_widget() == INVENTORY_VIEW)
+				EVENT->u6_seed_cell();
 			return;
 		}
 		if(EVENT->get_input()->select_from_inventory == false)

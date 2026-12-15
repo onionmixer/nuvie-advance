@@ -125,7 +125,7 @@ void SpellView::set_spell_caster(Actor *actor, Obj *s_container, bool eventMode,
 	u6_row_spell = -1;
 	// [U6 orig] PB-4b-5c-3b-2c-1: 0x141E1 keeps the idle focus. A later 0492 of 0 alone cannot prove this entry.
 	Event *event = Game::get_game()->get_event();
-	u6_list_focus = !event_mode && event->u6_cast_icon && event->u6_cast_0492 <= 1 ? event->u6_cast_0492 : -1;
+	u6_list_focus = !event_mode && event->u6_cast_icon ? event->u6_cast_0492 : -1;
 	if(u6_classic())
 	{
 		for(int i = 0; i < 8; i++)
@@ -710,7 +710,9 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
 
     // [U6 orig] 0x16A1B / 0x16AC0: focus 1 picks or moves on the map. The ordinary list
     // handles these keys differently. Only a clean mouse row is supported from that focus.
-    if(u6_list_focus == 1 && !Event::u6_modifier_only(key.sym))
+    // From focus 2 only ordinary list Enter is verified here (0x16F8A).
+    if((u6_list_focus == 1 || (u6_list_focus == 2 && key.sym != SDLK_RETURN && key.sym != SDLK_KP_ENTER))
+       && !Event::u6_modifier_only(key.sym))
     {
         u6_list_focus = -1;
         Game::get_game()->get_event()->u6_cell_known = false;

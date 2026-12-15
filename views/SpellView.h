@@ -92,7 +92,8 @@ public:
          return -1;
      if(u6_row_spell >= 0)
          return u6_list_focus; // [U6 orig] 0x15C80: a row keeps the focus
-     return u6_list_focus == 0 ? 1 : -1; // 0x16F8A: ordinary Enter from focus 0
+     // [U6 orig] 0x16F8A: on 0xA1, focus 2 skips the inventory/stats Enter (16399.c 255-266).
+     return u6_list_focus == 0 || u6_list_focus == 2 ? 1 : -1;
  }
  // [U6 orig] plan 109 §513 W6-1a-2a: 0x259E6's EBB6[B6B3] (local_6 = 0) for a key the list returned - the pick words kept
  void u6_set_row_spell(sint16 s, bool keep_pick) { u6_row_spell = s; u6_row_keep = keep_pick; }

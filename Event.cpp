@@ -8848,9 +8848,9 @@ bool Event::newAction(EventMode new_mode) {
   if (game_type_u6()) {
     if (u6_key_cmd && !u6_icon_command)
       u6_0497 = 0;
-    // [U6 orig] 0x141E1 keeps the cell. Other prompts can move it (0x16B23)
-    // or restrict its range (Attack, 0x2BA04). Idle inventory entry is untracked too.
-    if (new_mode != COMBAT_MODE && new_mode != SPELL_MODE && !(new_mode == CAST_MODE && u6_icon_command && u6_prev_focus != 2))
+    // [U6 orig] 0x141E1 keeps the cell even from focus 2. Other prompts can move it
+    // (0x16B23) or restrict its range (Attack, 0x2BA04).
+    if (new_mode != COMBAT_MODE && new_mode != SPELL_MODE && !(new_mode == CAST_MODE && u6_icon_command))
       u6_cell_known = false;
   }
   move_in_inventory = false;
