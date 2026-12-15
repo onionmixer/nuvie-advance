@@ -4636,15 +4636,28 @@ bool Event::u6_raw_panel(uint16 c) {
     default:
       return true;
   }
-  if (u6_sdir_inv_active()) { // (PB-4b-5c-3b-2b-2: the model's 033A too - u6_command_checkpoint, its taker, skips INPUT_MODE)
+  u6_handled_panel_refresh(NULL);
+  if (c == 0x90)
+    u6_idle_stats_cursor();
+  return true;
+}
+
+// [U6 orig] 0x17364 -> 0x13A67: a handled code takes the spell's pending 033A too.
+void Event::u6_handled_panel_refresh(View *tk_panel) {
+  if (tk_panel || u6_sdir_inv_active()) {
     view_manager->u6_view_state_sync();
     if (U6ObjListBridge::get()->take_033a())
       view_manager->u6_set_033a();
   }
-  view_manager->u6_panel_refresh(); // 0x1735E -> 0x13A67
-  if (c == 0x90)
-    u6_idle_stats_cursor();
-  return true;
+  const bool redraw = tk_panel && view_manager->u6_033a_pending();
+  if (redraw) {
+    const sint8 solo = player->u6_solo_member(); // 0x13A79: 04B3 before the redraw
+    if (solo >= 0 && solo < game->get_party()->get_party_size() && solo != tk_panel->get_party_member_num())
+      tk_panel->set_party_member((uint8) solo);
+  }
+  view_manager->u6_panel_refresh();
+  if (redraw)
+    u6_cast_panel_cursor(tk_panel); // 0x13ADB: 0x16125(1)
 }
 
 /* [U6 orig] plan 109 §513 W6-1b-3a: 0x171E4 - E709 = rec, 07CE = 0 (byte_3E01E), 0x1E272(E709) (0x1DA30, 0x1DF45), 0x16125(1);
@@ -9843,17 +9856,21 @@ bool Event::u6_tk_panel_input(const SDL_Event *event) {
     if (panel == iv && dir >= 0) {
       int x, y;
       iv->u6_cursor_0499(x, y);
+      const int row = y;
       const InventoryView::U6CursorStep step = iv->u6_cursor_step(x, y, dx, dy);
-      if (step != InventoryView::U6_PAGE_UP && step != InventoryView::U6_PAGE_DOWN) {
-        u6_b6d9 = dir; // [U6 orig] 0x16BFD: only B6D9 on an ignored key
-        if (step == InventoryView::U6_MOVE) {
-          u6_tk_panel_erase(iv); // [U6 orig] 0x16BB9, 0x16CA2: erase once, then draw
-          iv->u6_cursor_set_0499(x, y);
-          u6_cast_panel_cursor(iv);
-        }
-        u6_tk_opening = false;
-        return true;
+      u6_b6d9 = dir; // [U6 orig] 0x16BFD: only B6D9 on an ignored key
+      if (step == InventoryView::U6_PAGE_UP || step == InventoryView::U6_PAGE_DOWN) {
+        iv->u6_cursor_set_0499(x, row); // [U6 orig] 0x16C22 / 0x16C3D: keep 049A, no erase
+        u6_raw_page(step == InventoryView::U6_PAGE_DOWN);
+        u6_cast_panel_cursor(iv); // 0x17200 before 0x17364
+        u6_handled_panel_refresh(iv);
+      } else if (step == InventoryView::U6_MOVE) {
+        u6_tk_panel_erase(iv); // [U6 orig] 0x16BB9, 0x16CA2: erase once, then draw
+        iv->u6_cursor_set_0499(x, y);
+        u6_cast_panel_cursor(iv);
       }
+      u6_tk_opening = false;
+      return true;
     }
     if (panel == av && dir >= 0) {
       u6_b6d9 = dir;

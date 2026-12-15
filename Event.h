@@ -218,6 +218,7 @@ friend class Magic; // FIXME
  void remember_u6_magic_prompt();
  bool is_u6_magic_input() const;
  void finish_u6_magic_prompt(bool close);
+ void u6_handled_panel_refresh(View *tk_panel);
 
  public:
  static void u6_unready_fx(Actor *owner, Obj *s); // [U6 orig] 0x1E937(owner, rec) (plan 109 §513 F-fade-c2)
