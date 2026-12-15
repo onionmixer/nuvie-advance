@@ -4614,6 +4614,11 @@ bool Event::u6_raw_panel(uint16 c) {
     default:
       return true;
   }
+  if (u6_sdir_inv_active()) { // (PB-4b-5c-3b-2b-2: the model's 033A too - u6_command_checkpoint, its taker, skips INPUT_MODE)
+    view_manager->u6_view_state_sync();
+    if (U6ObjListBridge::get()->take_033a())
+      view_manager->u6_set_033a();
+  }
   view_manager->u6_panel_refresh(); // 0x1735E -> 0x13A67
   return true;
 }
@@ -9702,8 +9707,10 @@ void Event::u6_sdir_inv_left(bool read_open) {
  * 0492 = 0, the party panel; the combat icon 0xF0 (0x159A4-0x15A31): the member's mode (in combat the
  * worktype of an uncharmed member other than 2C54's too: View::u6_combat_button), 04B3 0 nothing - 0 returned, and with
  * 04BE 0 no 0x15747 after it (the Cast list's, u6_cast_inv_enter, has one); the top icon over a container root -> 0x9F (0x171CB: up).
- * Traced stops: the cells (0xA7 / 0xA0 / 0xA8) - 3b-2b-2; the stats icon 0xD0 (B6B3 = FFFF, 0x90) and an actor root's top icon (0x171B7), both
- * with 0492 2 kept - 3b-2b-3 */
+ * A cell: u6_sdir_inv_cell. Traced stops: the stats icon 0xD0 (B6B3 = FFFF, 0x90) and an actor root's top icon (0x171B7), both
+ * with 0492 2 kept - 3b-2b-3. The 0x13A67 after each code takes the model's 033A too (u6_raw_panel): a trap / torch record deleted in the shown inventory (1AC65.c), a torch made there (1A968.c) - the member's inventory
+ * drawn again from the root (0x1E2B5). Recorded: the original's Cast also leaves it set by every reagent spent (0x217AF -> 1B8B8.c,
+ * after 259E6.c's last 0x13A67); nuvie's Magic::cast spends them outside the model and does not */
 void Event::u6_sdir_inv_enter() {
   InventoryView *iv = view_manager->get_inventory_view();
   if (!iv)
@@ -9729,9 +9736,67 @@ void Event::u6_sdir_inv_enter() {
     else
       stop = "an actor root's top icon (PB-4b-5c-3b-2b-3";
   } else
-    stop = "a cell (PB-4b-5c-3b-2b-2";
+    stop = u6_sdir_inv_cell(area == 2, x, y);
   if (stop && getenv("U6_OBJLIST_TRACE"))
     fprintf(stderr, "U6OBJLIST stop: a spell's direction read - the inventory focus's Enter on %s, recorded)\n", stop);
+}
+
+/* [U6 orig] PB-4b-5c-3b-2b-2: that Enter on a grid cell (x, y) or a doll location x - 0x1595D (0x15B27-0x15C23; 04BE 0, 04C2 0x82) takes
+ * 0x15747: B6DF = 0, B6AF / B6B1 = FFFF, then 0x1E4B7 (the grid: B6B3 = E70F[cell], 0 -> FFFF, B6AF = cell + 1) or 0x1E55E (the doll:
+ * B6B3 = E6E4[slot], 0 / 1 -> FFFF, B6AF = the slot) - the caches, not the live lists (they differ after a used-up reagent). B6B3 FFFF:
+ * 0, nothing more. The doll: 0xA8, Unready. The grid: a type not in ds:1C00 (0x2F712), or the spellbook 0x39: 0xA7, Ready; the chest
+ * 0x62 with frame & 2: "It's locked.\n" (ds:05A8), "\n<leader>:\n>" (ds:05B6), 0x1753A(FFFF), 0; with frame 1 and a trap (a child 0x151, quality 0x16):
+ * 0x31F33, ds:05B6, then as every container 0xA0: E709 = it (0x171DE). The trap's deletion under the shown member sets 033A, so
+ * the 0x13A67 after that 0xA0 goes back to the member's root at once. Returns the traced stop's text, else NULL */
+const char *Event::u6_sdir_inv_cell(bool doll, int x, int y) {
+  static const int orig_slot[8] = {0, 1, 4, 2, 5, 3, 6, 7}; // (nuvie location -> the original slot, as u6_panel_cursor_values)
+  U6ObjListBridge *b = U6ObjListBridge::get();
+  int rec = -1, px = -1, py = -1;
+  bool known = b->active() && (doll ? x >= 0 && x <= 7 && view_manager->u6_cache_slots_known() : view_manager->u6_cache_cell(y * 4 + x) >= 0);
+  if (known) {
+    px = doll ? orig_slot[x] : y * 4 + x + 1;
+    rec = doll ? view_manager->u6_cache_slot(px) : view_manager->u6_cache_cell(px - 1);
+    if (rec == 0 || (doll && rec == 1))
+      rec = -1;
+  } else if (!u6_panel_cursor_values(rec, px, py))  // (a cache nuvie cannot say: the live grid cell; the doll's slot
+    return "a cell without the model (PB-4b-5c-3b-2b-2";       // as last filled, as the idle Enter - ViewManager::u6_doll_pick)
+  u6_pick_dark = 0;
+  u6_pick_rec = rec;
+  u6_pick_x = px;
+  u6_pick_y = py;
+  if (rec < 0)
+    return NULL;
+  Obj *o = b->record_obj(rec);
+  if (!o) // (a freed record still in the cache: the original goes on with it - the grid's type 0: Ready, the doll's: Unready)
+    return "a cell whose record has no object (PB-4b-5c-3b-2b-2";
+  if (doll) {
+    u6_raw_panel(0xA8);
+    return NULL;
+  }
+  if (!u6_is_move_container(o->obj_n) || o->obj_n == OBJ_U6_SPELLBOOK) {
+    u6_raw_panel(0xA7);
+    return NULL;
+  }
+  if (o->obj_n == OBJ_U6_CHEST && (o->frame_n & 2)) {
+    scroll->display_string("It's locked.\n\n");
+    scroll->display_prompt();
+    return NULL;
+  }
+  if (o->obj_n == OBJ_U6_CHEST && o->frame_n == 1) {
+    const unsigned gen = b->generation();
+    const bool active = b->active();
+    const int trap = ((U6UseCode *)usecode)->u6_trap(o, u6_member_04b3()); // 0x31F33: -1 refused, 0 none, 1 done
+    // (the trap's script ran: a refused effect, a stopped or replaced model, the read gone or the chest away - nuvie's own ends)
+    if (trap < 0 || b->effects_frame_refused() || b->generation() != gen || b->active() != active || !u6_spell_dir_inv || !u6_sdir_inv_active()
+        || (active && b->record_obj(rec) != o))
+      return "a trapped chest whose trap was refused or ended the read (PB-4b-5c-3b-2b-2";
+    if (trap) {
+      scroll->display_string("\n");
+      scroll->display_prompt();
+    }
+  }
+  u6_raw_panel(0xA0);
+  return NULL;
 }
 
 bool Event::u6_sdir_inv_key(SDL_Keysym key) {

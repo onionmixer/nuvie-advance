@@ -521,6 +521,7 @@ friend class Magic; // FIXME
  bool u6_sdir_inv_active();               // PB-4b-5c-3b-2a: that read still open
  void u6_sdir_inv_left(bool read_open);   // PB-4b-5c-3b-2a: its focus taken away by a nuvie route with no original key (no commit)
  void u6_sdir_inv_enter();                // PB-4b-5c-3b-2b: its Enter (0x1595D with 04BE 0)
+ const char *u6_sdir_inv_cell(bool doll, int x, int y); // PB-4b-5c-3b-2b-2: that Enter on a cell (0xA7 / 0xA8 / 0xA0); a stop's text or NULL
  bool u6_sdir_inv_key(SDL_Keysym key);    // PB-4b-5c-3b-2a: its keys but the directions (InventoryView::KeyDown)
  bool u6_spell_dir_keep_pick = false; // PB-4b-5c-3b-1: the read's returned key keeps B6AF / B6B1 (cancelAction's clear skipped)
  bool u6_sdir_panel_key(const SDL_Event *event); // PB-4b-5c-3a / 3b-1: a panel key of the logical view (a traced stop, 3c)
