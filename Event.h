@@ -519,10 +519,10 @@ friend class Magic; // FIXME
  int u6_tk_dir_rec = -1; // [U6 orig] B6B3 before 0x24031
  bool u6_tk_panel_input(const SDL_Event *event);
  bool u6_tk_panel_ready();
- bool u6_tk_panel_enter(InventoryView *iv);
+ bool u6_tk_panel_enter(View *panel, SDL_Keycode sym);
  bool u6_tk_returned_key(const SDL_Event *event, int &dir, int &code);
  bool u6_tk_target_key(const SDL_Event *event);
- bool u6_tk_member_key(int code, SDL_Keycode sym);
+ bool u6_tk_member_key(int code, SDL_Keycode sym, int button = -1);
  bool u6_tk_location_end(int rec, int x, int y, int map_dark = -1, sint8 return_focus = -1, int dir = -1);
  void u6_tk_panel_erase(View *panel);
  void u6_tk_reset();
@@ -545,6 +545,7 @@ friend class Magic; // FIXME
  enum U6PanelRead { U6_WIND_DIR, U6_TK_TARGET, U6_TK_DIR };
  bool u6_cast_panel_start(U6PanelRead read);
  void u6_cast_panel_cursor(View *panel);
+ void u6_panel_button_pixels(int c) { u6_cursor_px = 0xB0 + 0x10 * c; u6_cursor_py = 0x58; } // [U6 orig] 0x161DB
  void u6_spell_inv_open(bool from_map, bool tk_target);
  void u6_sdir_inv_open(bool from_map);    // PB-4b-5c-3b-2a: TAB from 0492 0 (16399.c 91-93) or from the map focus (216-229)
  bool u6_sdir_inv_active();               // PB-4b-5c-3b-2a: that read still open
@@ -553,7 +554,7 @@ friend class Magic; // FIXME
  const char *u6_sdir_inv_cell(bool doll, int x, int y); // PB-4b-5c-3b-2b-2: that Enter on a cell (0xA7 / 0xA8 / 0xA0); a stop's text or NULL
  bool u6_sdir_inv_key(SDL_Keysym key);    // PB-4b-5c-3b-2a: its keys but the directions (InventoryView::KeyDown)
  bool u6_spell_dir_keep_pick = false; // PB-4b-5c-3b-1: the read's returned key keeps B6AF / B6B1 (cancelAction's clear skipped)
- int u6_spell_panel_action(int ch, int fkey);
+ int u6_spell_panel_action(int ch, int fkey, int button = -1);
  bool u6_sdir_panel_key(const SDL_Event *event); // PB-4b-5c-3a / 3b-1: a panel key of the logical view (a traced stop, 3c)
  int u6_spell_dir_key(SDL_Keycode ds, int &ddx, int &ddy);
  void u6_spell_dir_return(); // PB-4b-5c-3b-1: the direction read's returned key (not 0x80)

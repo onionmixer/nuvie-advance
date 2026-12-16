@@ -9787,7 +9787,7 @@ bool Event::u6_mdir_inv_key(SDL_Keysym key) {
 }
 
 // [U6 orig] 0x16DE9-0x16F4C: 0 returns, -1 calls 0x1595D, otherwise a 0x17099 code.
-int Event::u6_spell_panel_action(int ch, int fkey) {
+int Event::u6_spell_panel_action(int ch, int fkey, int button) {
   const int size = game->get_party()->get_party_size();
   const bool member = fkey >= 0 && fkey < size;
   View *panel = view_manager->u6_logical_view();
@@ -9802,11 +9802,12 @@ int Event::u6_spell_panel_action(int ch, int fkey) {
   const bool inv = panel == view_manager->get_inventory_view();
   if (!inv && panel != view_manager->get_actor_view())
     return 0;
-  if (ch == '*') return inv ? 0x90 : 0x92;
-  if (ch == '/' || fkey == 9) return 0x91;
-  if (ch == '+') return 0x99;
-  if (ch == '-') return 0x9A;
-  if (inv && (ch == '`' || ch == '~')) return -1;
+  // [U6 orig] 0x1595D / 0x158F7: the same actions on the button row.
+  if (ch == '*' || button == 2) return inv ? 0x90 : 0x92;
+  if (ch == '/' || fkey == 9 || button == 1) return 0x91;
+  if (ch == '+' || button == 3) return 0x99;
+  if (ch == '-' || button == 0) return 0x9A;
+  if (inv && (ch == '`' || ch == '~' || button == 4)) return -1;
   return member ? (inv ? 0x92 : 0x90) : 0;
 }
 
@@ -9939,7 +9940,7 @@ bool Event::u6_tk_returned_key(const SDL_Event *event, int &dir, int &code) {
 }
 
 // [U6 orig] 0x16DE9-0x16F4C: direct panel keys, no 0x16125(0) on the way out.
-bool Event::u6_tk_member_key(int code, SDL_Keycode sym) {
+bool Event::u6_tk_member_key(int code, SDL_Keycode sym, int button) {
   if (!code || (sym == SDLK_F10 && code != 0x91))
     return false;
   View *panel = view_manager->u6_logical_view();
@@ -9966,10 +9967,20 @@ bool Event::u6_tk_member_key(int code, SDL_Keycode sym) {
 
   if (side)
     u6_tk_opening = false;
-  if (code < 0) { // [U6 orig] 0x16E31-0x16E52: no 0x17364 refresh.
+  if (button >= 0) {
+    u6_panel_button_pixels(button); // [U6 orig] 0x161DB, then the identical hit at 0x1637C
+    u6_panel_button_pixels(button);
+  } else if (code < 0) { // 0x16E31: grave keeps the pick.
     u6_cursor_px = 0xF8;
     u6_cursor_py = 0x60;
+  }
+  if (code < 0) {
     iv->simulate_CB_callback();
+    if (button >= 0) { // [U6 orig] 0x16A9E -> 0x15747: both miss after 0x1595D, no 0x17364.
+      u6_pick_dark = 0;
+      u6_set_pick(-1, -1);
+      u6_pick_rec = -1;
+    }
     return true;
   }
   if (code == 0x90 || code == 0x92)
@@ -10061,11 +10072,19 @@ bool Event::u6_tk_location_end(int rec, int x, int y, int map_dark, sint8 return
   return true;
 }
 
-// [U6 orig] 0x16A75-0x16AB3: 0x16125(2) then 0x15747, even on an empty cell.
-bool Event::u6_tk_panel_enter(InventoryView *iv) {
+// [U6 orig] 0x16A75-0x16AB3: 0x16125(2), then 0x1595D / 0x158F7. Only zero takes 0x15747.
+bool Event::u6_tk_panel_enter(View *panel, SDL_Keycode sym) {
+  InventoryView *iv = view_manager->get_inventory_view();
   int area, loc, row, c, r;
   iv->u6_cursor_cell(area, loc, row);
   iv->u6_cursor_0499(c, r);
+  if (area == 3 || panel != iv) {
+    if (area != 3 || r != 3 || c < 0 || c > 4 || (panel != iv && (c > 3 || view_manager->get_actor_view()->u6_cursor_button() != c))
+        || u6_tk_focus != 2 || u6_prompt_no_cursor || map_window->get_show_cursor() || input.select_from_inventory != (panel == iv)
+        || u6_key_has_high_text())
+      return false;
+    return u6_tk_member_key(u6_spell_panel_action(-1, -1, c), sym, c);
+  }
   int x, y, rec, px, py;
   if (area == 1) {
     InventoryWidget *w = iv->get_inventory_widget();
@@ -10124,7 +10143,7 @@ bool Event::u6_tk_panel_input(const SDL_Event *event) {
     ActorView *av = view_manager->get_actor_view();
     InventoryView *iv = view_manager->get_inventory_view();
     View *panel = view_manager->u6_logical_view();
-    if (panel == iv && (key.sym == SDLK_RETURN || key.sym == SDLK_KP_ENTER) && u6_tk_panel_enter(iv))
+    if ((panel == iv || panel == av) && (key.sym == SDLK_RETURN || key.sym == SDLK_KP_ENTER) && u6_tk_panel_enter(panel, key.sym))
       return true;
     int dx, dy;
     const int dir = u6_spell_dir_key(key.sym, dx, dy);
@@ -10237,8 +10256,7 @@ void Event::u6_cast_panel_cursor(View *panel) {
     u6_cursor_px = 0x110;
     u6_cursor_py = 0x10;
   } else if (r == 3) {
-    u6_cursor_px = 0xB0 + 0x10 * c;
-    u6_cursor_py = 0x58;
+    u6_panel_button_pixels(c);
   } else if (c < 3) {
     u6_cursor_px = 0xB0 + 0x18 * c;
     u6_cursor_py = 0x18 + 0x14 * r;
@@ -10453,8 +10471,7 @@ void Event::u6_sdir_stats_cursor(int c, bool show) {
   view_manager->get_inventory_view()->u6_cursor_set_0499(c, 3);
   av->moveCursorToButton(c);
   av->set_show_cursor(show);
-  u6_cursor_px = 0xB0 + 0x10 * c;
-  u6_cursor_py = 0x58;
+  u6_panel_button_pixels(c);
 }
 
 // [U6 orig] 0x16A7D -> 0x158F7. The pixels already name the button. Only 0x92 clears B6B3
