@@ -523,6 +523,8 @@ friend class Magic; // FIXME
  bool u6_tk_returned_key(const SDL_Event *event, int &dir, int &code);
  bool u6_tk_target_key(const SDL_Event *event);
  bool u6_tk_member_key(int code, SDL_Keycode sym, int button = -1);
+ bool u6_tk_member_ready(int code, int member);
+ void u6_tk_member_action(int code, int member, SDL_Keycode sym, bool clear_miss);
  bool u6_tk_mouse(uint8 own);
  bool u6_tk_location_ready(int rec, int x, int y, bool square, uint16 &level);
  void u6_tk_location_resume(int rec, int x, int y, uint16 level, sint8 return_focus);

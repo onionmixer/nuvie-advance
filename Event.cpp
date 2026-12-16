@@ -4593,7 +4593,11 @@ bool Event::u6_raw_panel(uint16 c, int *tk_member) {
     case 0x95:
     case 0x96:
       u6_raw_page(c == 0x96);
-      return true;
+      if (!tk_member)
+        return true;
+      if (u6_tk_focus == 2)
+        u6_cast_panel_cursor(view_manager->get_inventory_view()); // [U6 orig] 0x17200 before 0x17364
+      break;
     case 0x91:
       if (portrait) return true; // (W6-1b-1b)
       if (tk_member) { // [U6 orig] 0x17134, 0x171B7: hide without a pick, keep the map cell.
@@ -9943,11 +9947,27 @@ bool Event::u6_tk_returned_key(const SDL_Event *event, int &dir, int &code) {
 bool Event::u6_tk_member_key(int code, SDL_Keycode sym, int button) {
   if (!code || (sym == SDLK_F10 && code != 0x91))
     return false;
+  const int member = view_manager->u6_logical_view()->get_party_member_num();
+  if (!u6_tk_member_ready(code, member))
+    return false;
+  if (u6_tk_focus == 2)
+    u6_tk_opening = false;
+  if (button >= 0) {
+    u6_panel_button_pixels(button); // [U6 orig] 0x161DB, then the identical hit at 0x1637C
+    u6_panel_button_pixels(button);
+  } else if (code < 0) { // 0x16E31: grave keeps the pick.
+    u6_cursor_px = 0xF8;
+    u6_cursor_py = 0x60;
+  }
+  u6_tk_member_action(code, member, sym, button >= 0);
+  return true;
+}
+
+bool Event::u6_tk_member_ready(int code, int member) {
   View *panel = view_manager->u6_logical_view();
   InventoryView *iv = view_manager->get_inventory_view();
   ActorView *av = view_manager->get_actor_view();
   const bool side = u6_tk_focus == 2;
-  int member = panel->get_party_member_num();
   Party *party = game->get_party();
   const int size = party->get_party_size();
   if (u6_spell_hidden != (u6_tk_focus == 0) || (u6_tk_focus && (!u6_cell_known || u6_0497 != 1))
@@ -9965,30 +9985,25 @@ bool Event::u6_tk_member_key(int code, SDL_Keycode sym, int button) {
   if (code < 0 && (iv->u6_oob_shown() || (member && party->get_actor(member)->get_combat_mode() > ACTOR_WT_ASSAULT)))
     return false;
 
-  if (side)
-    u6_tk_opening = false;
-  if (button >= 0) {
-    u6_panel_button_pixels(button); // [U6 orig] 0x161DB, then the identical hit at 0x1637C
-    u6_panel_button_pixels(button);
-  } else if (code < 0) { // 0x16E31: grave keeps the pick.
-    u6_cursor_px = 0xF8;
-    u6_cursor_py = 0x60;
-  }
-  if (code < 0) {
-    iv->simulate_CB_callback();
-    if (button >= 0) { // [U6 orig] 0x16A9E -> 0x15747: both miss after 0x1595D, no 0x17364.
+  return true;
+}
+
+void Event::u6_tk_member_action(int code, int member, SDL_Keycode sym, bool clear_miss) {
+  if (code <= 0) {
+    if (code < 0)
+      view_manager->get_inventory_view()->simulate_CB_callback();
+    if (clear_miss) { // [U6 orig] 0x16A9E / 0x15ED7: only inventory zero takes 0x15747.
       u6_pick_dark = 0;
       u6_set_pick(-1, -1);
       u6_pick_rec = -1;
     }
-    return true;
+    return;
   }
   if (code == 0x90 || code == 0x92)
     u6_pick_rec = sym >= SDLK_F1 && sym < SDLK_F10 ? sym - SDLK_F1 : -1; // 0x16E6F / 0x16EF4, '*' at 0x16EA0
   if (code == 0x90 && input.select_from_inventory)
     u6_release_inv_focus();
   u6_raw_panel(code, &member);
-  return true;
 }
 
 // [U6 orig] 0x17044 -> 0x23EB7: ignore AX, retain the pick even when only X exists.
@@ -10081,31 +10096,54 @@ void Event::u6_tk_location_resume(int rec, int x, int y, uint16 level, sint8 ret
   doAction(rec, return_focus);
 }
 
+// [U6 orig] 0x1595D / 0x158F7 (iv NULL): buttons 0..4, arrows 5/6, miss -1.
+static int u6_panel_mouse_button(sint16 x, sint16 y, InventoryView *iv) {
+  if (y >= 0x58)
+    return x >= 0xB0 && x <= (iv ? 0xFF : 0xEF) ? (x - 0xB0) >> 4 : -1;
+  InventoryWidget *w = iv ? iv->get_inventory_widget() : NULL;
+  if (x >= 0xF0 && x <= 0xF7 && w) {
+    const int skipped = w->u6_row_offset() * 4, shown = (int) w->u6_shown_count();
+    if (y >= 0x20 && y <= 0x27 && skipped != 0)
+      return 5;
+    if (y >= 0x48 && y <= 0x4F && shown - skipped > 0xC)
+      return 6;
+  }
+  return -1;
+}
+
 // [U6 orig] 0x1641C, 0x15E75-0x15EF3: held polls move pixels only. No stationary or post-spell polls here.
 bool Event::u6_tk_mouse(uint8 own) {
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
-  const bool press = own && u6_pp_obj_zone(x, y);
+  View *panel = view_manager->u6_logical_view();
+  const bool press = own && panel != view_manager->get_party_view() && x >= 0xA8 && x <= 0x137 && y >= 8 && y <= 0x67;
   if ((!press && (u6_mouse_fresh || !view_manager->u6_mouse_btn)) || u6_tk_focus > 2 || !u6_tk_panel_ready())
     return false;
   InventoryView *iv = view_manager->get_inventory_view();
-  InventoryWidget *w = iv->get_inventory_widget();
-  Party *party = game->get_party();
-  const int member = iv->get_party_member_num(), size = party->get_party_size();
-  const bool side = u6_tk_focus == 2;
-  U6ObjListBridge *b = U6ObjListBridge::get();
-  if (view_manager->get_current_view() != iv || view_manager->u6_oob >= 0 || iv->u6_oob_shown() || iv->selftest_locked()
-      || u6_prompt_no_cursor != (u6_tk_focus == 0) || u6_spell_hidden != u6_prompt_no_cursor
-      || map_window->get_show_cursor() != (u6_tk_focus == 1) || (u6_tk_focus && (!u6_cell_known || u6_0497 != 1))
-      || input.select_from_inventory != side || iv->get_show_cursor() != side || (gui->get_focused_widget() == iv) != side
-      || using_control_cheat() || member >= size || player->u6_solo_member() >= size || !party->get_actor(member)
-      || !w || !magic->u6_tk_current() || !b->idle_for_query() || u6_inv_root < 0
-      || (w->get_container() ? b->obj_record(w->get_container()) != u6_inv_root
-                             : w->get_actor() != party->get_actor(member) || w->get_actor()->get_actor_num() != u6_inv_root))
+  const bool inv = panel == iv, object = inv && u6_pp_obj_zone(x, y);
+  const int member = panel->get_party_member_num();
+  int code = 0;
+  if (u6_mouse_fresh && !object) {
+    const int button = u6_panel_mouse_button(x, y, inv ? iv : NULL);
+    if (button >= 0) {
+      code = button == 5 ? 0x95 : button == 6 ? 0x96 : u6_spell_panel_action(-1, -1, button);
+      if (!code)
+        return false;
+    }
+  }
+  if (u6_prompt_no_cursor != (u6_tk_focus == 0) || map_window->get_show_cursor() != (u6_tk_focus == 1)
+      || input.select_from_inventory != (u6_tk_focus == 2 && inv) || iv->u6_oob_shown() || !u6_tk_member_ready(code, member))
     return false;
+  if (inv) {
+    InventoryWidget *w = iv->get_inventory_widget();
+    if (u6_inv_root < 0
+        || (w->get_container() ? U6ObjListBridge::get()->obj_record(w->get_container()) != u6_inv_root
+                               : w->get_actor() != game->get_party()->get_actor(member) || w->get_actor()->get_actor_num() != u6_inv_root))
+      return false;
+  }
 
   int rec, px, py;
   uint16 level;
-  if (u6_mouse_fresh && (!u6_panel_obj_hit(x, y, rec, px, py)
+  if (u6_mouse_fresh && object && (!u6_panel_obj_hit(x, y, rec, px, py)
       || (py != -1 && !u6_tk_location_ready(rec, px, py, false, level))))
     return false;
   if (press) {
@@ -10120,6 +10158,10 @@ bool Event::u6_tk_mouse(uint8 own) {
   u6_cursor_py = y;
   if (!u6_mouse_fresh)
     return press;
+  if (!object) {
+    u6_tk_member_action(code, member, SDLK_UNKNOWN, inv);
+    return true;
+  }
 
   // [U6 orig] 0x15747 -> 0x1E4B7 then 0x1E55E. Keep 0492 and the old cell for 0x162A4.
   u6_pick_dark = 0;
@@ -11176,21 +11218,8 @@ bool Event::u6_panel_obj_hit(sint16 x, sint16 y, int &rec, int &px, int &py) {
  * 0x1E55E miss: B6B3 -1, B6DF 0 - no code, the read goes on. The map focus (0492 1) stays: no mouse code writes 0492 (0x91 does: 0).
  * Not modelled: 0x16125(1)'s B6A3 / B6A5 = the cursor cell's pixel after a code with 0492 2 (16125.c 37-60: every panel path - PB-4b-6) */
 void Event::u6_pp_mouse_panel(sint16 x, sint16 y) {
-  InventoryWidget *w = view_manager->get_inventory_view()->get_inventory_widget();
   const bool mapf = !u6_prompt_no_cursor && map_window->get_show_cursor();
-  int act = -1; // (0..4 the command row's cells, 5 / 6 the arrows, -1 the miss)
-  if (x >= 0xF0 && x <= 0xFF && y >= 0x58)
-    act = 4; // (04B3 0: 1595D's y >= 0x58 miss - the same 0x15747 writes, no step: u6_pp_row_enter(4))
-  else if (y >= 0x58) {
-    if (x >= 0xB0 && x <= 0xEF)
-      act = (x - 0xB0) >> 4;
-  } else if (x >= 0xF0 && x <= 0xF7 && w) {
-    const int skipped = w->u6_row_offset() * 4, shown = (int) w->u6_shown_count();
-    if (y >= 0x20 && y <= 0x27 && skipped != 0)
-      act = 5;
-    else if (y >= 0x48 && y <= 0x4F && shown - skipped > 0xC)
-      act = 6;
-  }
+  const int act = u6_panel_mouse_button(x, y, view_manager->get_inventory_view());
   if (act >= 0 && act <= 4)
     u6_pp_row_enter(act);
   else if (act >= 5)
@@ -11207,10 +11236,10 @@ void Event::u6_pp_mouse_panel(sint16 x, sint16 y) {
  * anything else 0: no 0x15747 for 0x90, nothing written, the read goes on. The stats cursor stays on its button (no 0x16125(2) - the
  * click's pixel is B6A3 / B6A5); the map focus stays but for 0x91 (0492 = 0), as u6_pp_mouse_panel. 0x16125(1)'s pixel write: PB-4b-6 */
 void Event::u6_pp_mouse_stats(sint16 x, sint16 y) {
-  if (y <= 0x57 || x < 0xB0 || x > 0xEF)
+  const int b = u6_panel_mouse_button(x, y, NULL);
+  if (b < 0)
     return;
   const bool mapf = !u6_prompt_no_cursor && map_window->get_show_cursor();
-  const int b = (x - 0xB0) >> 4;
   u6_pp_stats_button(b);
   if (mapf && b != 1)
     u6_pp_map_on(false);
