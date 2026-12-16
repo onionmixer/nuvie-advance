@@ -524,6 +524,8 @@ friend class Magic; // FIXME
  bool u6_tk_panel_ready();
  bool u6_tk_key_ready();
  bool u6_tk_alt_ready();
+ bool u6_tk_raw_direction();
+ void u6_tk_panel_move(View *panel, int dx, int dy, int dir);
  bool u6_tk_panel_enter(View *panel, SDL_Keycode sym);
  bool u6_tk_returned_key(const SDL_Event *event, int &dir, int &code);
  bool u6_tk_target_key(const SDL_Event *event);

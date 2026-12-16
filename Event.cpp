@@ -4575,7 +4575,9 @@ void Event::u6_raw_char(uint16 c, const char *str) {
   if (scroll->u6_line_input() || mode == KEYINPUT_MODE)
     return;
   if (u6_tk_alt_ready()) {
-    // [U6 orig] 0x170BF, 0x17359: return without a pick. Leave 0x80 and handled codes to nuvie.
+    if (c == 0x80 && u6_tk_raw_direction())
+      return;
+    // [U6 orig] 0x170BF, 0x17359: return without a pick. Leave handled codes to nuvie.
     if (((c >= 0x81 && c <= 0x8F) || c == 0x97 || c == 0x98 || (c >= 0x9B && c <= 0x9E)
          || c == 0xA1 || (c >= 0xAA && c <= 0xFF)) && u6_tk_return(-1))
       return;
@@ -10358,6 +10360,71 @@ bool Event::u6_tk_panel_enter(View *panel, SDL_Keycode sym) {
   return true;
 }
 
+// [U6 orig] 0x16AB6: typed 0x80 uses B6D9. Only the scans at 0x164EC-0x16558 write it.
+bool Event::u6_tk_raw_direction() {
+  View *panel = view_manager->u6_logical_view();
+  if (!u6_tk_focus || (u6_tk_focus == 2 && panel == view_manager->get_party_view()))
+    return u6_tk_return(-1);
+  if (!u6_cell_known || u6_0497 != 1 || u6_b6d9 < 0 || u6_b6d9 > 7)
+    return false;
+  sint16 dx, dy;
+  u6_dir_step(u6_b6d9, dx, dy);
+  if (u6_tk_focus == 1) {
+    u6_move_cell(dx, dy);
+    return true;
+  }
+
+  InventoryView *iv = view_manager->get_inventory_view();
+  const int member = panel->get_party_member_num();
+  if (!u6_tk_member_ready(0, member) || iv->u6_oob_shown())
+    return false;
+  int c, r;
+  iv->u6_cursor_0499(c, r);
+  if (panel == iv) {
+    InventoryWidget *w = iv->get_inventory_widget();
+    int area, x, y;
+    iv->u6_cursor_cell(area, x, y);
+    if (iv->is_picking_pocket() || u6_inv_root < 0 || c < 0 || c > 6 || r < -1 || r > 3 || (r == 3 && c > 4)
+        || (w->get_container() ? U6ObjListBridge::get()->obj_record(w->get_container()) != u6_inv_root
+                               : w->get_actor() != game->get_party()->get_actor(member) || w->get_actor()->get_actor_num() != u6_inv_root)
+        || (area == 0 && view_manager->u6_cache_cell(y * 4 + x) < 0)
+        || (area == 2 && (x < 0 || x > 7 || !iv->get_doll_widget() || !view_manager->u6_cache_slots_known())))
+      return false;
+  } else if (r != 3 || c < 0 || c > 3 || c != view_manager->get_actor_view()->u6_cursor_button())
+    return false;
+  u6_tk_panel_move(panel, dx, dy, -1);
+  return true;
+}
+
+void Event::u6_tk_panel_move(View *panel, int dx, int dy, int dir) {
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (panel == iv) {
+    int x, y;
+    iv->u6_cursor_0499(x, y);
+    const int row = y;
+    const InventoryView::U6CursorStep step = iv->u6_cursor_step(x, y, dx, dy);
+    if (dir >= 0)
+      u6_b6d9 = dir; // [U6 orig] 0x16BFD: even on an ignored key
+    if (step == InventoryView::U6_PAGE_UP || step == InventoryView::U6_PAGE_DOWN) {
+      iv->u6_cursor_set_0499(x, row); // [U6 orig] 0x16C22 / 0x16C3D: keep 049A, no erase
+      u6_raw_page(step == InventoryView::U6_PAGE_DOWN);
+      u6_cast_panel_cursor(iv); // 0x17200 before 0x17364
+      u6_handled_panel_refresh(iv);
+    } else if (step == InventoryView::U6_MOVE) {
+      u6_tk_panel_erase(iv); // [U6 orig] 0x16BB9, 0x16CA2: erase once, then draw
+      iv->u6_cursor_set_0499(x, y);
+      u6_cast_panel_cursor(iv);
+    }
+  } else {
+    if (dir >= 0)
+      u6_b6d9 = dir;
+    const int c = view_manager->get_actor_view()->u6_cursor_button() + dx;
+    u6_tk_panel_erase(panel); // [U6 orig] 0x16CF5: even on a vertical or blocked move
+    u6_sdir_stats_cursor(c, true);
+  }
+  u6_tk_opening = false;
+}
+
 // [U6 orig] 0x23EB2: leave a map press to 0x15E2D. Take panel keys before the widgets.
 bool Event::u6_tk_panel_input(const SDL_Event *event) {
   if (event->type == SDL_MOUSEBUTTONDOWN) {
@@ -10382,31 +10449,8 @@ bool Event::u6_tk_panel_input(const SDL_Event *event) {
       return true;
     int dx, dy;
     const int dir = u6_spell_dir_key(key.sym, dx, dy);
-    if (panel == iv && dir >= 0) {
-      int x, y;
-      iv->u6_cursor_0499(x, y);
-      const int row = y;
-      const InventoryView::U6CursorStep step = iv->u6_cursor_step(x, y, dx, dy);
-      u6_b6d9 = dir; // [U6 orig] 0x16BFD: only B6D9 on an ignored key
-      if (step == InventoryView::U6_PAGE_UP || step == InventoryView::U6_PAGE_DOWN) {
-        iv->u6_cursor_set_0499(x, row); // [U6 orig] 0x16C22 / 0x16C3D: keep 049A, no erase
-        u6_raw_page(step == InventoryView::U6_PAGE_DOWN);
-        u6_cast_panel_cursor(iv); // 0x17200 before 0x17364
-        u6_handled_panel_refresh(iv);
-      } else if (step == InventoryView::U6_MOVE) {
-        u6_tk_panel_erase(iv); // [U6 orig] 0x16BB9, 0x16CA2: erase once, then draw
-        iv->u6_cursor_set_0499(x, y);
-        u6_cast_panel_cursor(iv);
-      }
-      u6_tk_opening = false;
-      return true;
-    }
-    if (panel == av && dir >= 0) {
-      u6_b6d9 = dir;
-      const int c = av->u6_cursor_button() + dx;
-      u6_tk_panel_erase(av); // [U6 orig] 0x16CF5: even on a vertical or blocked move
-      u6_sdir_stats_cursor(c, true);
-      u6_tk_opening = false;
+    if (dir >= 0 && (panel == iv || panel == av)) {
+      u6_tk_panel_move(panel, dx, dy, dir);
       return true;
     }
     const ActionKeyType kt = keybinder->GetActionKeyType(keybinder->get_ActionType(key));
