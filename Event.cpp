@@ -10129,23 +10129,44 @@ static U6PartyHit u6_panel_mouse_list(sint16 x, sint16 y, int top, int size) {
   return {};
 }
 
-// [U6 orig] 0x1641C, 0x15E75-0x15EF3: held polls move pixels only. No stationary or post-spell polls here.
+struct U6MouseHit {
+  enum { MAP, BAR, PANEL, REST } region;
+  sint8 command;
+};
+
+// [U6 orig] 0x15D54: first match in DS:052B, command index at 0x15E46.
+static U6MouseHit u6_mouse_hit(sint16 x, sint16 y) {
+  if (x >= 8 && x <= 0xA7) {
+    if (y >= 8 && y <= 0xA7)
+      return {U6MouseHit::MAP, -1};
+    if (y >= 0xB0 && y <= 0xBF)
+      return {U6MouseHit::BAR, (sint8) ((x - 8) >> 4)};
+  }
+  if (x >= 0xA8 && x <= 0x137 && y >= 8 && y <= 0x67)
+    return {U6MouseHit::PANEL, -1};
+  return {U6MouseHit::REST, -1};
+}
+
+// [U6 orig] 0x1641C, 0x15E2D-0x15EF3: held polls move pixels only. No stationary or post-spell polls here.
 bool Event::u6_tk_mouse(uint8 own) {
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
   View *panel = view_manager->u6_logical_view();
-  const bool press = own && x >= 0xA8 && x <= 0x137 && y >= 8 && y <= 0x67;
-  if ((!press && (u6_mouse_fresh || !view_manager->u6_mouse_btn)) || u6_tk_focus > 2 || !u6_tk_panel_ready())
+  const U6MouseHit zone = u6_mouse_hit(x, y);
+  const bool bar = zone.region == U6MouseHit::BAR, side = zone.region == U6MouseHit::PANEL;
+  const bool held = !u6_mouse_fresh && view_manager->u6_mouse_btn;
+  const bool press = own && (side || bar || (held && zone.region == U6MouseHit::MAP));
+  if ((!press && !held) || u6_tk_focus > 2 || !u6_tk_panel_ready())
     return false;
   InventoryView *iv = view_manager->get_inventory_view();
-  const bool inv = panel == iv, object = inv && u6_pp_obj_zone(x, y);
+  const bool inv = panel == iv, object = side && inv && u6_pp_obj_zone(x, y);
   PartyView *pv = view_manager->get_party_view();
   int member = panel->get_party_member_num();
   U6PartyHit hit = {};
   int code = 0;
-  if (u6_mouse_fresh && panel == pv) {
+  if (u6_mouse_fresh && side && panel == pv) {
     hit = u6_panel_mouse_list(x, y, pv->u6_row_offset(), game->get_party()->get_party_size());
     code = hit.code;
-  } else if (u6_mouse_fresh && !object) {
+  } else if (u6_mouse_fresh && side && !object) {
     const int button = u6_panel_mouse_button(x, y, inv ? iv : NULL);
     if (button >= 0) {
       code = button == 5 ? 0x95 : button == 6 ? 0x96 : u6_spell_panel_action(-1, -1, button);
@@ -10169,6 +10190,11 @@ bool Event::u6_tk_mouse(uint8 own) {
   if (u6_mouse_fresh && object && (!u6_panel_obj_hit(x, y, rec, px, py)
       || (py != -1 && !u6_tk_location_ready(rec, px, py, false, level))))
     return false;
+  const bool left = view_manager->u6_mouse_btn & 1;
+  const bool square = u6_pick_x != -1 && u6_pick_y != -1;
+  if (u6_mouse_fresh && bar && ((!left && !game->get_command_bar())
+      || (left && square && !u6_tk_location_ready(u6_pick_rec, u6_pick_x, u6_pick_y, true, level))))
+    return false;
   if (press) {
     u6_pp_mouse_own |= own;
     u6_pp_mouse_claimed = true;
@@ -10181,6 +10207,16 @@ bool Event::u6_tk_mouse(uint8 own) {
   u6_cursor_py = y;
   if (!u6_mouse_fresh)
     return press;
+  if (bar) {
+    // [U6 orig] 0x15E3C-0x15E72: left returns with the old pick (0x23EB7), right only selects.
+    if (!left)
+      game->get_command_bar()->select_action(zone.command);
+    else if (square)
+      u6_tk_location_resume(u6_pick_rec, u6_pick_x, u6_pick_y, level, u6_tk_focus);
+    else
+      u6_spell_dir_return();
+    return true;
+  }
   if (panel == pv) {
     if (hit.write_row)
       u6_pick_rec = hit.row;
@@ -11115,8 +11151,8 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
   if (!routable || !game_type_u6() || !game->is_orig_style() || !u6_pp_read())
     return false;
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
-  const bool r0 = x >= 8 && x <= 0xA7 && y >= 8 && y <= 0xA7, r1 = !r0 && x >= 8 && x <= 0xA7 && y >= 0xB0 && y <= 0xBF;
-  const bool r2 = !r0 && !r1 && x >= 0xA8 && x <= 0x137 && y >= 8 && y <= 0x67;
+  const U6MouseHit zone = u6_mouse_hit(x, y);
+  const bool r0 = zone.region == U6MouseHit::MAP, r1 = zone.region == U6MouseHit::BAR, r2 = zone.region == U6MouseHit::PANEL;
   InventoryView *iv = view_manager->get_inventory_view();
   ActorView *av = view_manager->get_actor_view();
   const bool stats = r2 && av && view_manager->u6_logical_view() == (View *) av; // (04C0 0x90: 0x158F7 - PB-4b-4b-3)
@@ -11167,7 +11203,7 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
     return true;
   }
   if (r1 && !(btn & 1)) {
-    game->get_command_bar()->select_action((sint8) ((x - 8) >> 4)); // (0x15CAD: the right-click command; the read goes on)
+    game->get_command_bar()->select_action(zone.command); // (0x15CAD: the right-click command; the read goes on)
     return true;
   }
   u6_prompt_no_cursor = false;
