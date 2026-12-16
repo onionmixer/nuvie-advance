@@ -4401,6 +4401,11 @@ bool Event::u6_text_char(const SDL_Event *ev, GUI_Widget *locked) {
   return true;
 }
 
+static bool u6_alt_number_key(const SDL_Keysym &key) {
+  const SDL_Keycode k = key.sym;
+  return (key.mod & KMOD_ALT) && ((k >= SDLK_0 && k <= SDLK_9) || (k >= SDLK_KP_1 && k <= SDLK_KP_0));
+}
+
 bool Event::u6_gui_alt_key(const SDL_Event *ev, GUI_Widget *locked) {
   if (!game_type_u6())
     return false;
@@ -4409,9 +4414,8 @@ bool Event::u6_gui_alt_key(const SDL_Event *ev, GUI_Widget *locked) {
   if (ev->type == SDL_KEYDOWN) {
     const SDL_Keycode k0 = ev->key.keysym.sym;
     const bool alt0 = k0 == SDLK_LALT || k0 == SDLK_RALT;
-    const bool digit0 = (k0 >= SDLK_0 && k0 <= SDLK_9) || (k0 >= SDLK_KP_1 && k0 <= SDLK_KP_0);
     if (!alt0) {
-      u6_alt_text_owned = (ev->key.keysym.mod & KMOD_ALT) && digit0;
+      u6_alt_text_owned = u6_alt_number_key(ev->key.keysym);
       if (!u6_alt_text_owned && u6_key_has_high_text())
         return true; // [U6 orig] W6-2: the key's byte is its composed character (the TEXTINPUT next), not the key
     }
@@ -4443,6 +4447,12 @@ bool Event::u6_gui_alt_key(const SDL_Event *ev, GUI_Widget *locked) {
   else if (k == SDLK_KP_0) d = '0';
   if (!d)
     return false;
+  // [U6 orig] 0x39C2C: only the complete character reaches 0x23EB2. Keep Windows text ownership separate.
+  const bool tk = u6_tk_alt_ready();
+  if (!tk)
+    u6_tk_drop_alt();
+  else if (!alt_code_len)
+    u6_tk_alt_partial = true;
   if (alt_code_len < 3) alt_code_str[alt_code_len++] = d;
   alt_code_str[alt_code_len] = '\0';
   if (alt_code_len == 3) {
@@ -4564,6 +4574,14 @@ void Event::u6_raw_char(uint16 c, const char *str) {
   }
   if (scroll->u6_line_input() || mode == KEYINPUT_MODE)
     return;
+  if (u6_tk_alt_ready()) {
+    // [U6 orig] 0x170BF, 0x17359: return without a pick. Leave 0x80 and handled codes to nuvie.
+    if (((c >= 0x81 && c <= 0x8F) || c == 0x97 || c == 0x98 || (c >= 0x9B && c <= 0x9E)
+         || c == 0xA1 || (c >= 0xAA && c <= 0xFF)) && u6_tk_return(-1))
+      return;
+    if (u6_tk_focus == 2)
+      u6_tk_panel_fallback();
+  }
   if (u6_raw_panel(c))
     return;
   if (scroll->is_input_open()) {
@@ -6038,6 +6056,7 @@ int Event::u6_alt_digit(SDL_Keycode k) {
   else if (k == SDLK_KP_0) d = '0';
   if (!d)
     return -1;
+  u6_tk_drop_alt();
   if (alt_code_len < 3) alt_code_str[alt_code_len++] = d;
   alt_code_str[alt_code_len] = '\0';
   if (alt_code_len == 3) {
@@ -9113,6 +9132,7 @@ bool Event::newAction(EventMode new_mode) {
  * This clears visible cursors, and resets all variables used by actions.
  */
 void Event::endAction(bool prompt) {
+  u6_tk_drop_alt();
   const bool tk_panel = u6_tk_focus == 2;
   u6_tk_opening = false;
   // [U6 orig] 0x2407A/0x2409F/0x240B8 use the final B6B3. Lua still moves the picked object.
@@ -9257,6 +9277,7 @@ void Event::moveCursorToInventory() {
   if (push_actor)
     return;
   if (u6_tk_focus >= 0) {
+    u6_tk_drop_alt();
     u6_tk_focus = -1; // outside the tracked TAB routes
     u6_cell_known = false;
   }
@@ -9843,6 +9864,7 @@ void Event::u6_spell_dir_return() {
 }
 
 void Event::u6_tk_reset() {
+  u6_tk_drop_alt();
   if (u6_tk_focus == 2) {
     map_window->set_show_cursor(false);
     u6_release_inv_focus();
@@ -10006,17 +10028,43 @@ void Event::u6_tk_member_action(int code, int member, SDL_Keycode sym, bool clea
   u6_raw_panel(code, &member);
 }
 
-// [U6 orig] 0x17044 -> 0x23EB7: ignore AX, retain the pick even when only X exists.
+bool Event::u6_tk_key_ready() {
+  return u6_tk_focus >= 0 && u6_tk_focus <= 2 && u6_tk_panel_ready() && u6_prompt_no_cursor == (u6_tk_focus == 0)
+      && input.select_from_inventory == (u6_tk_focus == 2 && view_manager->get_current_view() == view_manager->get_inventory_view())
+      && map_window->get_show_cursor() == (u6_tk_focus == 1);
+}
+
+bool Event::u6_tk_alt_ready() {
+  return u6_tk_key_ready() && u6_spell_hidden == (u6_tk_focus == 0) && !scroll->is_input_open() && !scroll->get_page_break()
+      && !scroll->u6_line_input() && !(game->get_converse() && game->get_converse()->running())
+      && magic->u6_tk_current() && U6ObjListBridge::get()->idle_for_query();
+}
+
 bool Event::u6_tk_target_key(const SDL_Event *event) {
-  if (!u6_tk_panel_ready() || u6_prompt_no_cursor != (u6_tk_focus == 0)
-      || input.select_from_inventory != (u6_tk_focus == 2 && view_manager->get_current_view() == view_manager->get_inventory_view())
-      || map_window->get_show_cursor() != (u6_tk_focus == 1))
+  if (!u6_tk_key_ready())
     return false;
-  if (u6_modifier_only(event->key.keysym.sym))
+  const SDL_Keysym &key = event->key.keysym;
+  if (u6_modifier_only(key.sym))
     return true;
+  if ((key.mod & KMOD_ALT) && !(key.mod & (KMOD_CTRL | KMOD_GUI | KMOD_SHIFT))) {
+    // [U6 orig] 0x1655A-0x165BC: select via 0x15CAD and keep reading.
+    static const SDL_Keycode letters[] = { SDLK_a, SDLK_c, SDLK_t, SDLK_l, SDLK_g, SDLK_d, SDLK_m, SDLK_u, SDLK_r, SDLK_b };
+    for (size_t i = 0; i < sizeof(letters) / sizeof(letters[0]); i++)
+      if (key.sym == letters[i] && game->get_command_bar() && u6_tk_alt_ready()) {
+        u6_tk_opening = false;
+        game->get_command_bar()->select_action(i);
+        return true;
+      }
+    return false;
+  }
   int dir, code = 0;
   if (!u6_tk_returned_key(event, dir, code))
-    return u6_tk_member_key(code, event->key.keysym.sym);
+    return u6_tk_member_key(code, key.sym);
+  return u6_tk_return(dir);
+}
+
+// [U6 orig] 0x17044 -> 0x23EB7: ignore AX, retain the pick even when only X exists.
+bool Event::u6_tk_return(int dir) {
   const int rec = u6_pick_rec, x = u6_pick_x, y = u6_pick_y;
   if (x != -1 && y != -1)
     return u6_tk_location_end(rec, x, y, u6_pick_dark, u6_tk_focus, dir);
@@ -10319,6 +10367,8 @@ bool Event::u6_tk_panel_input(const SDL_Event *event) {
       return false;
   } else if (event->type != SDL_KEYDOWN)
     return false;
+  else if ((u6_alt_number_key(event->key.keysym) || u6_key_has_high_text()) && u6_tk_alt_ready())
+    return false; // 0x39C2C: let the GUI decoder finish the character
   else if (u6_tk_target_key(event))
     return true;
   else if (u6_modifier_only(event->key.keysym.sym))
@@ -10377,6 +10427,11 @@ bool Event::u6_tk_panel_input(const SDL_Event *event) {
     }
   }
 
+  u6_tk_panel_fallback();
+  return false;
+}
+
+void Event::u6_tk_panel_fallback() {
   if (u6_tk_opening) {
     u6_cursor_px = u6_tk_old_px;
     u6_cursor_py = u6_tk_old_py;
@@ -10386,7 +10441,6 @@ bool Event::u6_tk_panel_input(const SDL_Event *event) {
   map_window->set_show_cursor(true);
   if (getenv("U6_OBJLIST_TRACE"))
     fprintf(stderr, "U6OBJLIST stop: Telekinesis panel target input (PB-4b-5c-3b-2c-4b-1, recorded)\n");
-  return false;
 }
 
 // [U6 orig] 0x25C17 restores EBAB once. 0x24031 keeps the panel and the map press's pixels and pick.
@@ -10968,8 +11022,11 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
       return false;
     if (!mapc && (inv || act))
       u6_panel_cursor_erase(); // (the commit and the cell's redraw, before the cursors go)
-    if (u6_tk_focus == 1)
+    if (u6_tk_focus == 1) {
+      if (!mapc)
+        u6_tk_drop_alt();
       u6_tk_focus = mapc ? 0 : -1; // [U6 orig] 0x169EB: ESC/space hides the map cursor
+    }
     u6_prompt_hide_cursor();
     u6_spell_hidden = true;
     return true;
@@ -10997,6 +11054,7 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
         return true;
       }
       if (u6_tk_focus == 0) {
+        u6_tk_drop_alt();
         u6_tk_focus = -1;
         u6_cell_known = false;
       }

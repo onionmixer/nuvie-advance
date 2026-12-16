@@ -139,6 +139,8 @@ U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen
 
 void U6ObjListBridge::reset()
 {
+    if(Game::get_game() && Game::get_game()->get_event())
+        Game::get_game()->get_event()->u6_tk_drop_alt(); // [U6 orig] 0x23EB2: discard this target's unfinished character
     rest_owner = false;
     if(shadow && m) inactive_pending = m->dat17b0; // only the live model is authoritative
     shadow = false; capture_on = false; cur_blk = -1; updates = 0;

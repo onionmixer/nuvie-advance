@@ -147,6 +147,7 @@ friend class Magic; // FIXME
  int ts; //timestamp for TimeLeft() method.
  char alt_code_str[4]; // string representation of alt-code input
  uint8 alt_code_len; // how many characters have been input for alt-code
+ bool u6_tk_alt_partial = false;
  uint16 active_alt_code; // alt-code that needs more input
  uint8 alt_code_input_num; // alt-code can get multiple inputs
 
@@ -495,7 +496,8 @@ friend class Magic; // FIXME
  void u6_look_refresh();                                      // its 0x13A67
  int u6_alt_len() const { return alt_code_len; }               // (test only)
  void alt_code_input(const char *in);
- void clear_alt_code() { alt_code_str[0] = '\0'; alt_code_len = 0; }
+ void clear_alt_code() { alt_code_str[0] = '\0'; alt_code_len = 0; u6_tk_alt_partial = false; }
+ void u6_tk_drop_alt() { if(u6_tk_alt_partial) clear_alt_code(); }
  bool alt_code_teleport(const char *location_string);
  void alt_code_infostring();
  void alt_code_teleport_menu(uint32 selection);
@@ -518,10 +520,14 @@ friend class Magic; // FIXME
  sint16 u6_tk_old_px, u6_tk_old_py;
  int u6_tk_dir_rec = -1; // [U6 orig] B6B3 before 0x24031
  bool u6_tk_panel_input(const SDL_Event *event);
+ void u6_tk_panel_fallback();
  bool u6_tk_panel_ready();
+ bool u6_tk_key_ready();
+ bool u6_tk_alt_ready();
  bool u6_tk_panel_enter(View *panel, SDL_Keycode sym);
  bool u6_tk_returned_key(const SDL_Event *event, int &dir, int &code);
  bool u6_tk_target_key(const SDL_Event *event);
+ bool u6_tk_return(int dir);
  bool u6_tk_member_key(int code, SDL_Keycode sym, int button = -1);
  bool u6_tk_member_ready(int code, int member);
  void u6_tk_member_action(int code, int member, SDL_Keycode sym, bool clear_miss);
