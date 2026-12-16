@@ -10147,14 +10147,14 @@ static U6MouseHit u6_mouse_hit(sint16 x, sint16 y) {
   return {U6MouseHit::REST, -1};
 }
 
-// [U6 orig] 0x1641C, 0x15E2D-0x15EF3: held polls move pixels only. No stationary or post-spell polls here.
+// [U6 orig] 0x1641C, 0x15E2D-0x15EFD: held polls move pixels only. No stationary or post-spell polls here.
 bool Event::u6_tk_mouse(uint8 own) {
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
   View *panel = view_manager->u6_logical_view();
   const U6MouseHit zone = u6_mouse_hit(x, y);
   const bool bar = zone.region == U6MouseHit::BAR, side = zone.region == U6MouseHit::PANEL;
   const bool held = !u6_mouse_fresh && view_manager->u6_mouse_btn;
-  const bool press = own && (side || bar || (held && zone.region == U6MouseHit::MAP));
+  const bool press = own && (zone.region != U6MouseHit::MAP || held);
   if ((!press && !held) || u6_tk_focus > 2 || !u6_tk_panel_ready())
     return false;
   InventoryView *iv = view_manager->get_inventory_view();
@@ -10207,6 +10207,13 @@ bool Event::u6_tk_mouse(uint8 own) {
   u6_cursor_py = y;
   if (!u6_mouse_fresh)
     return press;
+  if (zone.region == U6MouseHit::REST) {
+    // [U6 orig] 0x15EFD-0x15F10: 0x8F keeps B6B3 and B6DF.
+    u6_pick_y = -1;
+    u6_pick_x = -1;
+    u6_spell_dir_return();
+    return true;
+  }
   if (bar) {
     // [U6 orig] 0x15E3C-0x15E72: left returns with the old pick (0x23EB7), right only selects.
     if (!left)
