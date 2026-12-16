@@ -254,6 +254,7 @@ GUI:: HandleEvent(SDL_Event *event)
 	RightEventSave right_save;
 
 	right_event_begin(event, right_save); // before any routing: drags, blocks and locks still count the press
+	bool u6_taken = false;
 	// [U6 orig] plan 109 §513 W6-1b-2b-2a: the poll FUN_3af3_009f stores this mouse change in ds:3416 before the code is
 	// handled - the event's own coordinates (not the SDL2 rewrite below to the current state)
 	if(!u6_synthetic_mouse && (event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEBUTTONUP || event->type == SDL_MOUSEMOTION))
@@ -265,17 +266,11 @@ GUI:: HandleEvent(SDL_Event *event)
 			sint32 my = event->type == SDL_MOUSEMOTION ? event->motion.y : event->button.y;
 			screen->u6_event_coords(&mx, &my);
 			game->get_event()->u6_note_mouse_event(event, mx, my);
+			// [U6 orig] 0x1641C, 0x15E75: held motion in Telekinesis, presses and their releases before widgets.
+			if(event->type != SDL_MOUSEMOTION || game->get_event()->u6_tk_focus >= 0)
+				u6_taken = game->get_event()->u6_pp_mouse(event, !block_input && !dragging
+				                                           && !(locked_widget && locked_widget->Status() == WIDGET_VISIBLE));
 		}
-	}
-	// [U6 orig] plan 109 §513 PB-4b-4a: Pickpocket's read takes a press in the map / the command icons / the rest (0x15D54 with
-	// 04BE 1) and its release before any widget - only when the press could reach the widgets (no block, drag or lock)
-	bool u6_taken = false;
-	if(!u6_synthetic_mouse && (event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEBUTTONUP))
-	{
-		Game *game = Game::get_game();
-		if(game && game->get_game_type() == NUVIE_GAME_U6 && game->get_event())
-			u6_taken = game->get_event()->u6_pp_mouse(event, !block_input && !dragging
-			                                           && !(locked_widget && locked_widget->Status() == WIDGET_VISIBLE));
 	}
 	// [U6 orig] a key read drops the mouse walk target ds:04C6/04C8 (0x16464-0x1646E), whichever widget takes the
 	// key; modifier keys alone are no BIOS key (plans 47, 48)

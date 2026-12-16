@@ -298,7 +298,7 @@ void Event::u6_note_mouse_event(const SDL_Event *e, sint32 x, sint32 y) {
     return;
   view_manager->u6_mouse_note(btn, x, y);
   // [U6 orig] plan 109 §513 PB-4b-4a: 16399.c 38-53 - no button: 04BA = 04BC = 0; a button: 04BC = (04BA was 0), and on every such
-  // poll B6A3 / B6A5 = the mouse x / y (3418 / 341A) - modelled in Pickpocket's read only
+  // poll B6A3 / B6A5 = the mouse x / y (3418 / 341A). Telekinesis checks routing first in u6_pp_mouse.
   u6_mouse_fresh = old == 0 && (btn & 3) != 0;
   if ((btn & 3) != 0 && game_type_u6() && u6_pp_read()) {
     u6_cursor_px = view_manager->u6_mouse_x;
@@ -10014,16 +10014,15 @@ bool Event::u6_tk_target_key(const SDL_Event *event) {
 }
 
 // [U6 orig] 0x1E52D / 0x16D2B: the record and the flight destination are independent.
-bool Event::u6_tk_location_end(int rec, int x, int y, int map_dark, sint8 return_focus, int dir) {
+bool Event::u6_tk_location_ready(int rec, int x, int y, bool square, uint16 &level) {
   U6ObjListBridge *b = U6ObjListBridge::get();
-  uint16 level;
   map_window->get_word_level(&level);
   int sx, sy;
   if (!magic->u6_tk_current() || !b->idle_for_query() || level > 5 || level != b->model().level
       || !player->get_actor() || !b->record_xy(player->get_actor()->get_actor_num(), sx, sy)
       || x < 0 || x == 0xFFFF || y == 0xFFFF)
     return false;
-  if (return_focus >= 0 || map_dark >= 0) {
+  if (square) {
     Obj *obj = b->record_obj(rec);
     if (y < 0 || rec < -1 || (rec >= 0x100 && (!obj || b->obj_record(obj) != rec)))
       return false;
@@ -10031,7 +10030,13 @@ bool Event::u6_tk_location_end(int rec, int x, int y, int map_dark, sint8 return
     return false;
   if (rec >= 0 && rec < 0x100 && !game->get_actor_manager()->get_actor((uint8)rec))
     return false;
+  return true;
+}
 
+bool Event::u6_tk_location_end(int rec, int x, int y, int map_dark, sint8 return_focus, int dir) {
+  uint16 level;
+  if (!u6_tk_location_ready(rec, x, y, return_focus >= 0 || map_dark >= 0, level))
+    return false;
   if (return_focus >= 0) {
     if (dir >= 0)
       u6_b6d9 = dir; // [U6 orig] 0x164EC: no 0x15747 on a returned key
@@ -10062,6 +10067,11 @@ bool Event::u6_tk_location_end(int rec, int x, int y, int map_dark, sint8 return
     u6_pick_rec = rec;
     u6_set_pick(x, y);
   }
+  u6_tk_location_resume(rec, x, y, level, return_focus);
+  return true;
+}
+
+void Event::u6_tk_location_resume(int rec, int x, int y, uint16 level, sint8 return_focus) {
   input.type = EVENTINPUT_MAPCOORD;
   input.u6_map_pick = input.use_square_valid = false;
   input.actor = NULL;
@@ -10069,6 +10079,66 @@ bool Event::u6_tk_location_end(int rec, int x, int y, int map_dark, sint8 return
   input.set_loc(MapCoord(x, y, level));
   endAction();
   doAction(rec, return_focus);
+}
+
+// [U6 orig] 0x1641C, 0x15E75-0x15EF3: held polls move pixels only. No stationary or post-spell polls here.
+bool Event::u6_tk_mouse(uint8 own) {
+  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
+  const bool press = own && u6_pp_obj_zone(x, y);
+  if ((!press && (u6_mouse_fresh || !view_manager->u6_mouse_btn)) || u6_tk_focus > 2 || !u6_tk_panel_ready())
+    return false;
+  InventoryView *iv = view_manager->get_inventory_view();
+  InventoryWidget *w = iv->get_inventory_widget();
+  Party *party = game->get_party();
+  const int member = iv->get_party_member_num(), size = party->get_party_size();
+  const bool side = u6_tk_focus == 2;
+  U6ObjListBridge *b = U6ObjListBridge::get();
+  if (view_manager->get_current_view() != iv || view_manager->u6_oob >= 0 || iv->u6_oob_shown() || iv->selftest_locked()
+      || u6_prompt_no_cursor != (u6_tk_focus == 0) || u6_spell_hidden != u6_prompt_no_cursor
+      || map_window->get_show_cursor() != (u6_tk_focus == 1) || (u6_tk_focus && (!u6_cell_known || u6_0497 != 1))
+      || input.select_from_inventory != side || iv->get_show_cursor() != side || (gui->get_focused_widget() == iv) != side
+      || using_control_cheat() || member >= size || player->u6_solo_member() >= size || !party->get_actor(member)
+      || !w || !magic->u6_tk_current() || !b->idle_for_query() || u6_inv_root < 0
+      || (w->get_container() ? b->obj_record(w->get_container()) != u6_inv_root
+                             : w->get_actor() != party->get_actor(member) || w->get_actor()->get_actor_num() != u6_inv_root))
+    return false;
+
+  int rec, px, py;
+  uint16 level;
+  if (u6_mouse_fresh && (!u6_panel_obj_hit(x, y, rec, px, py)
+      || (py != -1 && !u6_tk_location_ready(rec, px, py, false, level))))
+    return false;
+  if (press) {
+    u6_pp_mouse_own |= own;
+    u6_pp_mouse_claimed = true;
+  }
+  if (!view_manager->u6_mouse_btn)
+    return press;
+  if (u6_mouse_fresh)
+    u6_tk_opening = false;
+  u6_cursor_px = x;
+  u6_cursor_py = y;
+  if (!u6_mouse_fresh)
+    return press;
+
+  // [U6 orig] 0x15747 -> 0x1E4B7 then 0x1E55E. Keep 0492 and the old cell for 0x162A4.
+  u6_pick_dark = 0;
+  u6_set_pick(-1, -1);
+  if (x >= 0xF8 && y >= 0x20) {
+    u6_pick_rec = rec;
+    u6_pick_x = px;
+  } else {
+    if (x < 0xF8)
+      u6_pick_rec = -1;
+    u6_pick_x = px;
+    if (py != -1)
+      u6_pick_y = py;
+    u6_pick_rec = rec;
+  }
+  if (py == -1)
+    u6_spell_dir_return();
+  else
+    u6_tk_location_resume(rec, px, py, level, u6_tk_focus);
   return true;
 }
 
@@ -10952,6 +11022,8 @@ void Event::u6_pp_map_end(const MapCoord &loc, Actor *a) {
  * Limits: the seam / map edges (the model refuses: unknown), B6AF / B6B1 -1 after R1's cancel (the returned keys'), a press
  * discarded during an effect and still held when the read starts (the original acts on its first poll) */
 bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
+  if (routable && u6_tk_focus >= 0 && e->type != SDL_MOUSEBUTTONDOWN && !u6_mouse_fresh && view_manager->u6_mouse_btn)
+    u6_tk_mouse(0); // 0x1641C: motion or one button still down on release
   u6_pp_mouse_claimed = false;
   if (e->type != SDL_MOUSEBUTTONDOWN && e->type != SDL_MOUSEBUTTONUP)
     return false;
@@ -10966,6 +11038,8 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
     return u6_pp_mouse_claimed;
   }
   u6_pp_mouse_own &= (uint8) ~own;
+  if (routable && u6_tk_focus >= 0)
+    return u6_tk_mouse(own);
   if (!routable || !game_type_u6() || !game->is_orig_style() || !u6_pp_read())
     return false;
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
