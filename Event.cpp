@@ -10111,18 +10111,41 @@ static int u6_panel_mouse_button(sint16 x, sint16 y, InventoryView *iv) {
   return -1;
 }
 
+struct U6PartyHit { int code; bool write_row; sint16 row; };
+
+// [U6 orig] 0x1585F: 0x15889 / 0x158AB write B6B3 even when 0x158B9 drops the code.
+static U6PartyHit u6_panel_mouse_list(sint16 x, sint16 y, int top, int size) {
+  if (y <= 0x18)
+    return {};
+  if (x > 0xB0) {
+    const auto sar4 = [](int v) { return v >= 0 ? v >> 4 : -((-v + 15) >> 4); }; // (the 8086 sar: rounds down)
+    const sint16 row = (sint16) (sar4(y - (x > 0xC0 ? 0x1C : 0x18)) + top);
+    return {size > row ? (x > 0xC0 ? 0x90 : 0x92) : 0, true, row};
+  }
+  if (y < 0x28 && top != 0)
+    return {0x93, false, 0};
+  if (y >= 0x58 && top < size - 5)
+    return {0x94, false, 0};
+  return {};
+}
+
 // [U6 orig] 0x1641C, 0x15E75-0x15EF3: held polls move pixels only. No stationary or post-spell polls here.
 bool Event::u6_tk_mouse(uint8 own) {
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
   View *panel = view_manager->u6_logical_view();
-  const bool press = own && panel != view_manager->get_party_view() && x >= 0xA8 && x <= 0x137 && y >= 8 && y <= 0x67;
+  const bool press = own && x >= 0xA8 && x <= 0x137 && y >= 8 && y <= 0x67;
   if ((!press && (u6_mouse_fresh || !view_manager->u6_mouse_btn)) || u6_tk_focus > 2 || !u6_tk_panel_ready())
     return false;
   InventoryView *iv = view_manager->get_inventory_view();
   const bool inv = panel == iv, object = inv && u6_pp_obj_zone(x, y);
-  const int member = panel->get_party_member_num();
+  PartyView *pv = view_manager->get_party_view();
+  int member = panel->get_party_member_num();
+  U6PartyHit hit = {};
   int code = 0;
-  if (u6_mouse_fresh && !object) {
+  if (u6_mouse_fresh && panel == pv) {
+    hit = u6_panel_mouse_list(x, y, pv->u6_row_offset(), game->get_party()->get_party_size());
+    code = hit.code;
+  } else if (u6_mouse_fresh && !object) {
     const int button = u6_panel_mouse_button(x, y, inv ? iv : NULL);
     if (button >= 0) {
       code = button == 5 ? 0x95 : button == 6 ? 0x96 : u6_spell_panel_action(-1, -1, button);
@@ -10158,6 +10181,13 @@ bool Event::u6_tk_mouse(uint8 own) {
   u6_cursor_py = y;
   if (!u6_mouse_fresh)
     return press;
+  if (panel == pv) {
+    if (hit.write_row)
+      u6_pick_rec = hit.row;
+    if (code)
+      u6_raw_panel(code, &member); // [U6 orig] 0x17142: a negative row keeps 04B3.
+    return true;
+  }
   if (!object) {
     u6_tk_member_action(code, member, SDLK_UNKNOWN, inv);
     return true;
@@ -11254,21 +11284,13 @@ void Event::u6_pp_mouse_stats(sint16 x, sint16 y) {
 void Event::u6_pp_mouse_list(sint16 x, sint16 y) {
   PartyView *pv = view_manager->get_party_view();
   ActorView *av = view_manager->get_actor_view();
-  if (!pv || !av || y <= 0x18)
+  if (!pv || !av)
     return;
-  const int size = game->get_party()->get_party_size(), top = (int) pv->u6_row_offset();
+  const U6PartyHit hit = u6_panel_mouse_list(x, y, pv->u6_row_offset(), game->get_party()->get_party_size());
   const bool mapf = !u6_prompt_no_cursor && map_window->get_show_cursor();
-  const auto sar4 = [](int v) { return v >= 0 ? v >> 4 : -((-v + 15) >> 4); }; // (the 8086 sar: rounds down)
-  int code = 0;
-  if (x > 0xB0) {
-    const sint16 b = (sint16) (sar4(y - (x > 0xC0 ? 0x1C : 0x18)) + top);
-    u6_pick_rec = b;
-    if (size > b)
-      code = x > 0xC0 ? 0x90 : 0x92;
-  } else if (y < 0x28 && top != 0)
-    code = 0x93;
-  else if (y >= 0x58 && top < size - 5)
-    code = 0x94;
+  if (hit.write_row)
+    u6_pick_rec = hit.row;
+  const int code = hit.code;
   if (!code)
     return;
   if (code == 0x92)
