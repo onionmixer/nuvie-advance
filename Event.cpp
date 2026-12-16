@@ -4577,7 +4577,9 @@ void Event::u6_raw_char(uint16 c, const char *str) {
   if (u6_tk_alt_ready()) {
     if (c == 0x80 && u6_tk_raw_direction())
       return;
-    // [U6 orig] 0x170BF, 0x17359: return without a pick. Leave handled codes to nuvie.
+    if (((c >= 0x90 && c <= 0x96) || c == 0x99 || c == 0x9A || c == 0xA6) && u6_tk_raw_panel(c))
+      return;
+    // [U6 orig] 0x170BF, 0x17359: return without a pick.
     if (((c >= 0x81 && c <= 0x8F) || c == 0x97 || c == 0x98 || (c >= 0x9B && c <= 0x9E)
          || c == 0xA1 || (c >= 0xAA && c <= 0xFF)) && u6_tk_return(-1))
       return;
@@ -4616,7 +4618,7 @@ bool Event::u6_raw_panel(uint16 c, int *tk_member) {
       if (!tk_member)
         return true;
       if (u6_tk_focus == 2)
-        u6_cast_panel_cursor(view_manager->get_inventory_view()); // [U6 orig] 0x17200 before 0x17364
+        u6_cast_panel_cursor(view_manager->u6_logical_view()); // [U6 orig] 0x17200 before 0x17364
       break;
     case 0x91:
       if (portrait) return true; // (W6-1b-1b)
@@ -5810,6 +5812,27 @@ bool Event::u6_raw_up() {
   return u6_raw_root(-1); // (a map record: its x / y word as a parent - W6-1b-3b)
 }
 
+// [U6 orig] 0x1D4DA / 0x1E2B5 past the roster. E70D skips the inventory name.
+bool Event::u6_raw_view_known(View *v, int member, std::string &why) {
+  if (v == view_manager->get_inventory_view() && view_manager->u6_e70d_actor())
+    return true;
+  Actor *a;
+  std::string name;
+  if (!view_manager->u6_oob_panel(member, a, name, why))
+    return false;
+  if (v == view_manager->get_actor_view()) {
+    const char *pw = NULL;
+    unsigned char *pd = view_manager->get_actor_view()->u6_oob_portrait(a, pw);
+    if (pd)
+      free(pd);
+    else if (pw && !strncmp(pw, "portrait index", 14)) {
+      why = pw;
+      return false;
+    }
+  }
+  return true;
+}
+
 /* [U6 orig] plan 109 §513 W6-1b-2a: 0x1713C / 0x17154 - 04C0 = 0x90 / 0x92; B6B3 >= 0 (a signed word, `jge` 0x17147) ->
  * 04B3 = B6B3 with no bounds test; 033A = 1 -> 0x13A67 (2CC3's solo slot over 04B3, then the panel of 04B3). 04B3 past the
  * roster without solo: the panel reads ds:3236 + 0xE * 04B3 / ds:3533 + 04B3 (1D4DA.c 18-22) - W6-1b-2b; until then
@@ -5818,7 +5841,7 @@ bool Event::u6_raw_view(View *v, int *tk_member) {
   if (tk_member) { // [U6 orig] 0x17142: stage 04B3 until 0x13A79, before the widget rebuilds its cache.
     view_manager->u6_set_logical(v);
     if ((sint16) u6_pick_rec >= 0)
-      *tk_member = u6_pick_rec;
+      *tk_member = (sint16) u6_pick_rec;
     view_manager->u6_set_033a();
     return true;
   }
@@ -5834,20 +5857,8 @@ bool Event::u6_raw_view(View *v, int *tk_member) {
   if (m >= size) {
     // [U6 orig] plan 109 §513 W6-1b-2b-1: 04B3 = m past the roster - the panel 0x1D4DA / 0x1E2B5 reads ds:3533 + m and
     // ds:3236 + 0xE m. Taken when those bytes are modelled (ViewManager::u6_oob_panel); else a named stop (no effect)
-    Actor *a; std::string name, why;
-    // (0x1E2B5 with E70D set reads no name - only ds:3533 + m for its combat line, drawn when known)
-    const bool e70d_inv = v == (View *) view_manager->get_inventory_view() && view_manager->u6_e70d_actor() != NULL;
-    bool ok = game_type_u6() && !game->is_new_style() && (e70d_inv || view_manager->u6_oob_panel(m, a, name, why));
-    if (ok && v == (View *) view_manager->get_actor_view()) { // plan v2 (3): a portrait index past its library is a stop too
-      const char *pw = NULL;
-      unsigned char *pd = view_manager->get_actor_view()->u6_oob_portrait(a, pw);
-      if (pd)
-        free(pd);
-      else if (pw && !strncmp(pw, "portrait index", 14)) {
-        ok = false;
-        why = pw;
-      }
-    }
+    std::string why;
+    const bool ok = game_type_u6() && !game->is_new_style() && u6_raw_view_known(v, m, why);
     if (getenv("U6_SCROLL_TRACE"))
       fprintf(stderr, "U6RAWPANEL 04B3 %d past the roster: %s\n", m, ok ? "taken" : why.c_str()); // (test only)
     if (!ok)
@@ -9985,6 +9996,47 @@ bool Event::u6_tk_member_key(int code, SDL_Keycode sym, int button) {
   }
   u6_tk_member_action(code, member, sym, button >= 0);
   return true;
+}
+
+// [U6 orig] 0x170D5: no F-key or star write to B6B3 before a typed panel code.
+bool Event::u6_tk_raw_panel(uint16 code) {
+  View *panel = view_manager->u6_logical_view();
+  InventoryView *iv = view_manager->get_inventory_view();
+  int member = panel->get_party_member_num();
+  if (!u6_tk_member_ready(code, member) || iv->u6_oob_shown() || iv->is_picking_pocket()
+      || ((code == 0x93 || code == 0x94) && !view_manager->get_party_view()))
+    return false;
+  if (code == 0x90 || code == 0x92) {
+    // 0x17142, 0x13A79: check the word the redraw will use, after solo.
+    const sint16 rec = (sint16) u6_pick_rec;
+    const int solo = player->u6_solo_member();
+    const int m = solo >= 0 ? solo : rec >= 0 ? rec : member;
+    if (m >= game->get_party()->get_party_size()) {
+      View *v = code == 0x90 ? (View *) view_manager->get_actor_view() : (View *) iv;
+      std::string why;
+      if (u6_raw_view_known(v, m, why)) {
+        if (v != iv || view_manager->u6_e6f9_n_modelled(m, 0))
+          return false; // modelled past the roster: keep the old route
+        why = "write ds:E6F9 + N not modelled"; // 0x1E435
+      }
+      if (getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST stop: Telekinesis %02X member %d: %s\n", code, m, why.c_str());
+      return true;
+    }
+  }
+  if (code == 0x95 || code == 0x96) {
+    // 0x1E48E / 0x1E45A use the retained E709 even on stats or party.
+    InventoryWidget *w = iv->get_inventory_widget();
+    if (!w || iv->selftest_locked() || u6_inv_root < 0
+        || (w->get_container() ? U6ObjListBridge::get()->obj_record(w->get_container()) != u6_inv_root
+                               : !w->get_actor() || w->get_actor()->get_actor_num() != u6_inv_root))
+      return false;
+  }
+  if (u6_tk_focus == 2)
+    u6_tk_opening = false;
+  if (code == 0x90 && input.select_from_inventory)
+    u6_release_inv_focus();
+  return u6_raw_panel(code, &member);
 }
 
 bool Event::u6_tk_member_ready(int code, int member) {

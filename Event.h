@@ -456,6 +456,7 @@ friend class Magic; // FIXME
  void u6_raw_party_view();                                    // 0x17134 -> 0x171B7
  void u6_raw_member(int d, int *tk_member = NULL);             // 0x17178 / 0x1715C
  bool u6_raw_view(View *v, int *tk_member = NULL);            // plan 109 §513 W6-1b-2a: 0x1713C / 0x17154
+ bool u6_raw_view_known(View *v, int member, std::string &why);
  bool u6_raw_root(int rec, bool reset_row = true);           // plan 109 §513 W6-1b-3a: E709 = rec, 0x1E272 (0x171E4 also 07CE = 0)
  bool u6_drop_map_contained(Obj *o); // plan 109 §513 R2b-2c-5 B1
  bool u6_inv_at_to() const { return u6_inv_move && !u6_inv_asking_qty; } // plan 109 §513 R2b-2c-5 M1 (test only): the inventory Move's To read
@@ -525,6 +526,7 @@ friend class Magic; // FIXME
  bool u6_tk_key_ready();
  bool u6_tk_alt_ready();
  bool u6_tk_raw_direction();
+ bool u6_tk_raw_panel(uint16 code);
  void u6_tk_panel_move(View *panel, int dx, int dy, int dir);
  bool u6_tk_panel_enter(View *panel, SDL_Keycode sym);
  bool u6_tk_returned_key(const SDL_Event *event, int &dir, int &code);
