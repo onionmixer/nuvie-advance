@@ -10015,8 +10015,19 @@ bool Event::u6_tk_raw_panel(uint16 code) {
       View *v = code == 0x90 ? (View *) view_manager->get_actor_view() : (View *) iv;
       std::string why;
       if (u6_raw_view_known(v, m, why)) {
-        if (v != iv || view_manager->u6_e6f9_n_modelled(m, 0))
-          return false; // modelled past the roster: keep the old route
+        if (v != iv || view_manager->u6_e6f9_n_modelled(m, 0)) {
+          // 0x17142: 04B3 = B6B3 with no test against 8E50; 0x13A67 draws 0x1D4DA / 0x1E2B5 of it, then 0x16125(1) (a cursor at 0492 2 only).
+          // The read and 0492 stay. The view's own member: set_party_member would end u6_oob.
+          if (u6_tk_focus == 2)
+            u6_tk_opening = false;
+          if (code == 0x90 && input.select_from_inventory)
+            u6_release_inv_focus();
+          view_manager->u6_oob = (sint16) m;
+          view_manager->u6_set_logical(v);
+          view_manager->u6_set_033a();
+          u6_handled_panel_refresh(v, u6_tk_focus == 2, v->get_party_member_num());
+          return true;
+        }
         why = "write ds:E6F9 + N not modelled"; // 0x1E435
       }
       if (getenv("U6_OBJLIST_TRACE"))
