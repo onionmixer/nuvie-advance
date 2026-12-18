@@ -9983,10 +9983,11 @@ bool Event::u6_tk_returned_key(const SDL_Event *event, int &dir, int &code) {
 
 // [U6 orig] the codes whose handling with 04B3 past the roster (0x17142) is modelled: the combat icon (0x15971 tests 04B3 != 0,
 // 0x159A4 loads ds:3533 + 04B3), 0x9A (0x1715C: 04B3 - 1), 0x99 (0x17178: nothing), 0x90 / 0x92 (0x17142: u6_tk_view_code),
-// 0x91 (0x171BD: 04B3 = 0), 0x93 / 0x94 (0x1718D / 0x17193: 07CC -/+ 1 and 033A; 04B3 kept, N redrawn).
+// 0x91 (0x171BD: 04B3 = 0), 0x93 / 0x94 (0x1718D / 0x17193: 07CC -/+ 1 and 033A; 04B3 kept, N redrawn),
+// 0x95 / 0x96 (0x17199 / 0x171A4: 04B3 pushed but never read by 0x1E48E / 0x1E45A - the pages of the list last drawn).
 // The other codes with it: later steps.
 static bool u6_tk_oob_code(int code) {
-  return code <= 0 || (code >= 0x90 && code <= 0x94) || code == 0x99 || code == 0x9A;
+  return code <= 0 || (code >= 0x90 && code <= 0x96) || code == 0x99 || code == 0x9A;
 }
 
 // [U6 orig] 0x16DE9-0x16F4C: direct panel keys, no 0x16125(0) on the way out.
