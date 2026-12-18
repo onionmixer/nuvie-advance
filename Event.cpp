@@ -10050,7 +10050,7 @@ bool Event::u6_tk_raw_panel(uint16 code) {
   return u6_raw_panel(code, &member);
 }
 
-bool Event::u6_tk_member_ready(int code, int member) {
+bool Event::u6_tk_member_ready(int code, int member, bool oob_ok) {
   View *panel = view_manager->u6_logical_view();
   InventoryView *iv = view_manager->get_inventory_view();
   ActorView *av = view_manager->get_actor_view();
@@ -10059,7 +10059,7 @@ bool Event::u6_tk_member_ready(int code, int member) {
   const int size = party->get_party_size();
   if (u6_spell_hidden != (u6_tk_focus == 0) || (u6_tk_focus && (!u6_cell_known || u6_0497 != 1))
       || iv->get_show_cursor() != input.select_from_inventory || (gui->get_focused_widget() == iv) != input.select_from_inventory
-      || (av && av->get_show_cursor() != (side && panel == av)) || view_manager->u6_oob >= 0
+      || (av && av->get_show_cursor() != (side && panel == av)) || (view_manager->u6_oob >= 0 && !oob_ok)
       || member >= size || player->u6_solo_member() >= size || using_control_cheat()
       || (code == 0x90 && !av) || (code == 0x91 && !view_manager->get_party_view())
       || ((panel != av || code == 0x92) && (!iv->get_inventory_widget() || iv->selftest_locked()))
@@ -10439,7 +10439,9 @@ bool Event::u6_tk_raw_direction() {
 
   InventoryView *iv = view_manager->get_inventory_view();
   const int member = panel->get_party_member_num();
-  if (!u6_tk_member_ready(0, member) || iv->u6_oob_shown())
+  // 0x16AB6 tests no 04B3: an out-of-party panel (0x17142) moves as in party, on the caches of the root drawn.
+  const bool oob = view_manager->u6_oob >= 0;
+  if (!u6_tk_member_ready(0, member, oob) || (oob ? panel == iv && !iv->u6_oob_shown() : iv->u6_oob_shown()))
     return false;
   int c, r;
   iv->u6_cursor_0499(c, r);
@@ -10449,7 +10451,8 @@ bool Event::u6_tk_raw_direction() {
     iv->u6_cursor_cell(area, x, y);
     if (iv->is_picking_pocket() || u6_inv_root < 0 || c < 0 || c > 6 || r < -1 || r > 3 || (r == 3 && c > 4)
         || (w->get_container() ? U6ObjListBridge::get()->obj_record(w->get_container()) != u6_inv_root
-                               : w->get_actor() != game->get_party()->get_actor(member) || w->get_actor()->get_actor_num() != u6_inv_root)
+                               : !w->get_actor() || (!oob && w->get_actor() != game->get_party()->get_actor(member))
+                                 || w->get_actor()->get_actor_num() != u6_inv_root)
         || (area == 0 && view_manager->u6_cache_cell(y * 4 + x) < 0)
         || (area == 2 && (x < 0 || x > 7 || !iv->get_doll_widget() || !view_manager->u6_cache_slots_known())))
       return false;
