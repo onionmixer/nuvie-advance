@@ -4577,7 +4577,7 @@ void Event::u6_raw_char(uint16 c, const char *str) {
   if (u6_tk_alt_ready()) {
     if (c == 0x80 && u6_tk_raw_direction())
       return;
-    if (((c >= 0x90 && c <= 0x96) || c == 0x99 || c == 0x9A || c == 0xA6) && u6_tk_raw_panel(c))
+    if (((c >= 0x90 && c <= 0x96) || c == 0x99 || c == 0x9A || c == 0x9F || c == 0xA0 || c == 0xA6) && u6_tk_raw_panel(c))
       return;
     // [U6 orig] 0x170BF, 0x17359: return without a pick.
     if (((c >= 0x81 && c <= 0x8F) || c == 0x97 || c == 0x98 || (c >= 0x9B && c <= 0x9E)
@@ -4652,10 +4652,22 @@ bool Event::u6_raw_panel(uint16 c, int *tk_member) {
         return true; // (W6-1b-2b: no effect, no refresh)
       break;
     case 0x9F: // 0x171AF: up from the shown root
-      u6_raw_up();
-      break;
     case 0xA0: // 0x171DE: E709 = B6B3
-      u6_raw_root((sint16) u6_pick_rec);
+      if (tk_member) { // [U6 orig] 4b-3n1: typed in the read (0x1595D gives no 9F / A0 with 04BE 1) - 0x171E4, 0x17200, 0x17364
+        const int rec = c == 0xA0 ? (sint16) u6_pick_rec : u6_up_record();
+        if (!u6_tk_own_root(rec, *tk_member) || !u6_raw_root(rec)) {
+          if (getenv("U6_OBJLIST_TRACE")) // (another actor's root: the key / mouse guards test the member's actor - a later step)
+            fprintf(stderr, "U6OBJLIST stop: Telekinesis %02X root %d: not modelled\n", c, rec);
+          return true;
+        }
+        if (u6_tk_focus == 2)
+          u6_cast_panel_cursor(view_manager->u6_logical_view()); // 0x17200: 0x16125(1)
+        break;
+      }
+      if (c == 0x9F)
+        u6_raw_up();
+      else
+        u6_raw_root((sint16) u6_pick_rec);
       break;
     case 0xA7: // 0x171F4: Ready 0x1E69B(B6B3)
     case 0xA8: // 0x171FB: Unready 0x1E988(B6B3)
@@ -5811,6 +5823,35 @@ bool Event::u6_raw_up() {
     return a ? u6_raw_root(a->get_actor_num()) : false;
   }
   return u6_raw_root(-1); // (a map record: its x / y word as a parent - W6-1b-3b)
+}
+
+// [U6 orig] 0x171CB: E709's place word - in a container the parent record, held / readied the actor; -1 otherwise.
+int Event::u6_up_record() {
+  InventoryWidget *w = view_manager->get_inventory_view() ? view_manager->get_inventory_view()->get_inventory_widget() : NULL;
+  Obj *c = w ? (Obj *) w->get_container() : NULL;
+  if (!c)
+    return -1;
+  if (c->get_engine_loc() == OBJ_LOC_CONT && c->parent)
+    return U6ObjListBridge::get()->obj_record((Obj *) c->parent);
+  if (c->get_engine_loc() == OBJ_LOC_INV || c->get_engine_loc() == OBJ_LOC_READIED) {
+    Actor *a = c->get_actor_holding_obj();
+    return a ? a->get_actor_num() : -1;
+  }
+  return -1;
+}
+
+// plan 109 §513 4b-3n1: the tracked key / mouse guards take only the member's own roots (its actor, a container it holds).
+bool Event::u6_tk_own_root(int rec, int member) {
+  Actor *pa = game->get_party()->get_actor(member);
+  if (!pa || rec < 0)
+    return false;
+  if (rec < 0x100)
+    return rec == pa->get_actor_num();
+  Obj *top = U6ObjListBridge::get()->record_obj(rec);
+  while (top && top->get_engine_loc() == OBJ_LOC_CONT)
+    top = (Obj *) top->parent;
+  return top && (top->get_engine_loc() == OBJ_LOC_INV || top->get_engine_loc() == OBJ_LOC_READIED)
+         && top->get_actor_holding_obj() == pa;
 }
 
 // [U6 orig] 0x1D4DA / 0x1E2B5 past the roster. E70D skips the inventory name.
@@ -10061,6 +10102,13 @@ bool Event::u6_tk_raw_panel(uint16 code) {
     return false;
   if ((code == 0x90 || code == 0x92) && u6_tk_view_code(code))
     return true;
+  if ((code == 0x9F || code == 0xA0) // [U6 orig] 4b-3n1: the inventory panel on E709 (9F from a container root); others the fallback
+      && (panel != iv || !iv->get_inventory_widget() || iv->selftest_locked() || u6_inv_root < 0
+          || (code == 0x9F && !iv->get_inventory_widget()->get_container())
+          || (iv->get_inventory_widget()->get_container()
+                ? U6ObjListBridge::get()->obj_record(iv->get_inventory_widget()->get_container()) != u6_inv_root
+                : !iv->get_inventory_widget()->get_actor() || iv->get_inventory_widget()->get_actor()->get_actor_num() != u6_inv_root)))
+    return false;
   if (code == 0x95 || code == 0x96) {
     // 0x1E48E / 0x1E45A use the retained E709 even on stats or party.
     InventoryWidget *w = iv->get_inventory_widget();

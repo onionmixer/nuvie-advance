@@ -462,6 +462,8 @@ friend class Magic; // FIXME
  bool u6_inv_at_to() const { return u6_inv_move && !u6_inv_asking_qty; } // plan 109 §513 R2b-2c-5 M1 (test only): the inventory Move's To read
  Actor *u6_member_04b3();                                     // plan 109 §513 W6-1b-4a: roster[04B3] (04C0's view's member)
  bool u6_raw_up();                                            // 0x171AF
+ int u6_up_record();                                          // 0x171CB: the container root's place word as a record (-1 a map record)
+ bool u6_tk_own_root(int rec, int member);                     // plan 109 §513 4b-3n1: rec is member's actor or a container it holds
  bool u6_raw_ready(bool ready);                               // plan 109 §513 W6-1b-4a: 0x171F4 / 0x171FB
  void u6_raw_repeat();                                        // plan 109 §513 W6-1b-6a-1: 0x17109
  bool u6_raw_spell_page(uint16 c);                            // plan 109 §513 W6-1b-5a: 0xA2..0xA5
