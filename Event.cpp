@@ -302,6 +302,10 @@ void Event::u6_note_mouse_event(const SDL_Event *e, sint32 x, sint32 y) {
   // [U6 orig] plan 109 §513 PB-4b-4a: 16399.c 38-53 - no button: 04BA = 04BC = 0; a button: 04BC = (04BA was 0), and on every such
   // poll B6A3 / B6A5 = the mouse x / y (3418 / 341A). Telekinesis checks routing first in u6_pp_mouse.
   u6_mouse_fresh = old == 0 && (btn & 3) != 0;
+  if (u6_mouse_fresh) { // [U6 orig] 0x16438: the press's own code (its route takes it over)
+    u6_b64f_80 = false;
+    u6_press_80 = u6_press_code_80();
+  }
   if (e->type != SDL_MOUSEMOTION)
     u6_release_acts = e->type == SDL_MOUSEBUTTONUP;
   if (e->type == SDL_MOUSEBUTTONDOWN && e->button.button == SDL_BUTTON_RIGHT) {
@@ -348,6 +352,20 @@ void Event::u6_held_poll(bool fresh) {
     u6_held_direction();
 }
 
+/* [U6 orig] 0x15DC6-0x15E27: a fresh press's code is 0x80 - the command loop or a direction prompt (04BE 0), the map's region,
+ * a direction, not the right button with a right-click command (0xA9) */
+bool Event::u6_press_code_80() {
+  const bool prompt = mode == INPUT_MODE && input.get_direction && u6_in_dir_prompt();
+  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
+  if (!u6_cursor_active() || (!prompt && mode != MOVE_MODE && mode != EQUIP_MODE) || x < 8 || x > 0xA7 || y < 8 || y > 0xA7
+      || ((view_manager->u6_mouse_btn & 2) && game->get_command_bar()->get_selected_action() != -1))
+    return false;
+  sint16 cx = 0x58, cy = 0x58;
+  if (prompt)
+    u6_press_ref(cx, cy);
+  return u6_press_dir((sint16)(x - cx), (sint16)(y - cy)) >= 0;
+}
+
 /* [U6 orig] ds:04CA / 04CB, the pixel a direction prompt's press is taken from: 0x58 for the view centre, or the byte
  * 0x58 + 16 * (object - view centre) - Telekinesis 0x24006-0x24022, Move's "To " 0x31623-0x31640 */
 void Event::u6_press_ref(sint16 &cx, sint16 &cy) {
@@ -374,7 +392,8 @@ void Event::u6_press_ref(sint16 &cx, sint16 &cy) {
 /* [U6 orig] plan 109 §513 PB-4b-5c-5b: in a direction prompt (04BE 0) a held button's poll on the map writes B6D9 (0x15DC6-0x15E27)
  * before 0x1643D drops its 0x80 (B64F != 0x80: the last fresh press was no direction and no walk). Not at the centre, not with the right button when
  * there is a right-click command (0x15DCD: ds:2CC5). Wind Change's "nowhere." sets the wind to it (0x2545C).
- * Not yet: B64F 0x80, where the held code answers the read */
+ * PB-4b-5c-5b-2a: with B64F 0x80 (held since a walk's or a direction's press) the code is returned and answers the read, but for the
+ * direction of a blocked step (0x15E07: ds:17AE, d == B6D9). Not yet: the command loop walking on (5b-2b) */
 void Event::u6_held_direction() {
   if (mode != INPUT_MODE || !input.get_direction || !u6_in_dir_prompt())
     return;
@@ -386,8 +405,13 @@ void Event::u6_held_direction() {
   sint16 cx, cy;
   u6_press_ref(cx, cy);
   const sint8 d = u6_press_dir((sint16)(x - cx), (sint16)(y - cy));
-  if (d >= 0)
-    u6_b6d9 = d;
+  if (d < 0 || (u6_b64f_80 && player->get_u6_walk_blocked() && d == u6_b6d9))
+    return;
+  u6_b6d9 = d;
+  if (u6_b64f_80) {
+    SDL_Rect a = map_window->GetRect();
+    map_window->select_target(a.x + x, a.y + y); // (as a press there)
+  }
 }
 
 bool Event::update() {
@@ -991,12 +1015,16 @@ bool Event::select_target(uint16 x, uint16 y, uint8 z, sint8 sub_x, sint8 sub_y)
     if (sub_x >= 0 && sub_y >= 0 && game->get_game_type() == NUVIE_GAME_U6
         && map_window->get_interface() == INTERFACE_NORMAL && last_mode == PUSH_MODE && (push_obj || push_actor)) {
       sint16 ref_x = push_actor ? push_actor->get_x() : push_obj->x, ref_y = push_actor ? push_actor->get_y() : push_obj->y;
-      sint8 d = u6_press_dir((sint16)(16 * ((sint16)x - ref_x) + sub_x - 8),
-                             (sint16)(16 * ((sint16)y - ref_y) + sub_y - 8));
+      const sint16 wrap = (sint16)(WRAPPED_COORD(-1, z) + 1); // (bytes there: the same over the world's seam)
+      sint16 dx = (sint16) WRAPPED_COORD(x - ref_x, z), dy = (sint16) WRAPPED_COORD(y - ref_y, z);
+      if (dx >= wrap / 2) dx -= wrap;
+      if (dy >= wrap / 2) dy -= wrap;
+      sint8 d = u6_press_dir((sint16)(16 * dx + sub_x - 8), (sint16)(16 * dy + sub_y - 8));
       if (d < 0)
         return select_direction(0, 0);
       if (game->is_orig_style())
         u6_b6d9 = d; // [U6 orig] 0x15E27: only a direction writes B6D9
+      u6_b64f_80 = u6_press_80; // (0x16438)
       return select_direction(u6_dir_step_x[d], u6_dir_step_y[d]);
     }
     if (sub_x >= 0 && sub_y >= 0 && u6_press_dir_input) {
@@ -1012,6 +1040,7 @@ bool Event::select_target(uint16 x, uint16 y, uint8 z, sint8 sub_x, sint8 sub_y)
       if (d < 0)
         return select_direction(0, 0);
       u6_b6d9 = d; // [U6 orig] 0x15E27, skipped at the centre (0x15DF5)
+      u6_b64f_80 = u6_press_80; // (0x16438)
       return select_direction(u6_dir_step_x[d], u6_dir_step_y[d]);
     }
     return select_direction(x - input.target_init->x,

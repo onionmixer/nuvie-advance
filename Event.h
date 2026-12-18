@@ -678,6 +678,9 @@ friend class Magic; // FIXME
  // rest; R2 the panel: the widgets). u6_mouse_fresh = 04BC (the left / right buttons were all up before this event);
  // u6_pp_mouse_own = the SDL buttons whose press the hook took (their release is taken too)
  bool u6_mouse_fresh = false, u6_pp_mouse_claimed = false;
+ bool u6_b64f_80 = false; // [U6 orig] PB-4b-5c-5b-2a: ds:B64F == 0x80, the last fresh press was a walk or a direction
+ bool u6_press_80 = false; // (the rule at that press; the route that walks / answers takes it over)
+ bool u6_press_code_80();
  uint8 u6_pp_mouse_own = 0;
  bool u6_pp_mouse(const SDL_Event *e, bool routable);
  void u6_pp_mouse_discarded(const SDL_Event *e);

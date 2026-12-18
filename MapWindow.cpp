@@ -415,6 +415,12 @@ void MapWindow::set_enable_blacking(bool state)
 	updateBlacking();
 }
 
+void MapWindow::u6_walk_start()
+{
+	u6_walk_sample_new = u6_walk_new = true;
+	game->get_event()->u6_b64f_80 = game->get_event()->u6_press_80; // [U6 orig] 0x16438: B64F, 0x80 if the fresh press was one (PB-4b-5c-5b-2a)
+}
+
 /* One mouse walking sample (plan 47): Event::u6_walk_sample with this press's new-press state. */
 int MapWindow::u6_walk_update(int mx, int my, sint8 delay_override)
 {
