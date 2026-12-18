@@ -8778,11 +8778,12 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
         SpellView *sv = view_manager->get_spell_view();
         const sint8 focus = !u6_cast_foreign && view_manager->u6_cast_list && sv
                              ? sv->u6_list_dispatch_focus() : -1;
+        const bool map_cast = sv && sv->u6_is_map_press(); // (its supplied target: PB-4b-5c-5c)
         uint16 spell;
         if (magic->cast(&spell) && focus == u6_cast_0492) {
           if (spell == 0x39 && u6_cast_icon)
             u6_dir_focus = focus;
-          else if (spell == 0x15 && (focus == 0 || focus == 1 || (focus == 2 && u6_cursor_active())) && magic->is_waiting_for_location())
+          else if (spell == 0x15 && !map_cast && (focus == 0 || focus == 1 || (focus == 2 && u6_cursor_active())) && magic->is_waiting_for_location())
             u6_tk_focus = focus; // [U6 orig] 0x23EA6: interactive only, no focus or cell reset
         }
       } else

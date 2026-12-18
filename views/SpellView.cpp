@@ -865,12 +865,23 @@ GUI_status SpellView::MouseDown(int x, int y, int button)
 		{
 			// [U6 orig] §220o: 0x15747 writes B6AF / B6B1 = the pressed square before the cast (kept by it)
 			int wx, wy;
-			Game::get_game()->get_map_window()->mouseToWorldCoords(x + area.x, y + area.y, wx, wy);
+			MapWindow *mw = Game::get_game()->get_map_window();
+			mw->mouseToWorldCoords(x + area.x, y + area.y, wx, wy);
 			event->u6_set_pick(wx, wy);
+			// [U6 orig] plan 109 §513 PB-4b-5c-5a: 0x1641C the press's pixel, 0x15747 the square's record or -1 (B6B3) and B6DF too
+			SDL_Rect mr = mw->GetRect();
+			event->u6_note_cursor((sint16)(x + area.x - mr.x), (sint16)(y + area.y - mr.y));
+			uint8 map_level;
+			mw->get_level(&map_level);
+			event->u6_map_pick_rec(wx, wy, map_level);
+			u6_map_press = event->u6_cursor_active(); // (the original layout; original_plus keeps nuvie's one press)
 		}
+		const bool wait_press = u6_map_press;
 		event->target_spell();
-		u6_map_cast = false;
-		if(event->get_mode() == INPUT_MODE)
+		u6_map_cast = u6_map_press = false;
+		// [U6 orig] PB-4b-5c-5a: Wind Change (0x2541B) has no test of 0x25495's argument: its direction read waits for a new press.
+		// The held one is not fresh (0x16416), its 0x80 is not the choosing press's 0x8E (B64F, 0x1643D)
+		if(event->get_mode() == INPUT_MODE && !(wait_press && Game::get_game()->get_magic()->is_waiting_for_direction()))
 		{
 			y += area.y;
 			x += area.x;

@@ -57,6 +57,7 @@ protected:
  sint8 u6_page_circle;  // the drawn page's circle (-1: none)
  sint16 u6_row_spell;   // a clicked row's spell for the cast it starts (-1: none)
  sint8 u6_list_focus = -1; // [U6 orig] 0x141E1 / 0x13D85: entry 0492, -1 once the selection route is uncertain
+ bool u6_map_press = false; // [U6 orig] PB-4b-5c-5a: a physical press, 0492 kept (the raw key's u6_map_cast: not yet)
  bool u6_map_cast;      // [U6 orig] plan 109i-42 §190: a map press started the cast (0x15DC6 -> 0x15747, [bp-4] = 1)
  bool u6_row_keep = false; // W6-1a-2a: the row spell came from a returned key (no B6AF / B6B1 write)
  Actor *caster;
@@ -91,10 +92,10 @@ public:
  sint16 u6_enter(sint16 saved = -1); // saved: a typed match (0x168E2), else EB96's quality
  sint16 u6_take_row_spell() { sint16 s = u6_row_spell; u6_row_spell = -1; return s; }
  sint8 u6_list_dispatch_focus() const {
-     if(u6_row_keep || u6_map_cast || u6_overdraw)
+     if(u6_row_keep || (u6_map_cast && !u6_map_press) || u6_overdraw)
          return -1;
-     if(u6_row_spell >= 0)
-         return u6_list_focus; // [U6 orig] 0x15C80: a row keeps the focus
+     if(u6_row_spell >= 0 || u6_map_press)
+         return u6_list_focus; // [U6 orig] 0x15C80: a row keeps the focus, 0x15E37: a map press too (PB-4b-5c-5a)
      // [U6 orig] 0x16F8A: on 0xA1, focus 2 skips the inventory/stats Enter (16399.c 255-266).
      // [U6 orig] 0x16855: plain Enter from C also sets 0492 to 1.
      return u6_list_focus == 0 || u6_list_focus == 2 || u6_list_focus == 3 ? 1 : -1;
@@ -107,6 +108,7 @@ public:
  // 0x21833 page (its clearing x 0xB0..0x12F, y 0x0E..0x4F leaves the strip and the weights' row), 0 none
  uint8 u6_overdraw = 0;
  void u6_set_overdraw(uint8 s) { u6_overdraw = s; update_display = true; }
+ bool u6_is_map_press() const { return u6_map_press; }
  bool u6_take_map_cast() { bool m = u6_map_cast; u6_map_cast = false; return m; }
  void u6_set_map_cast(bool m) { u6_map_cast = m; } // §220o: the icon Cast's raw key casts the cursor spell as a map press
  bool u6_classic_view() { return u6_classic(); }
