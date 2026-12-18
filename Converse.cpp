@@ -420,6 +420,7 @@ bool Converse::start(uint8 n)
         init_variables();
         scroll->set_talking(true, actors->get_actor(npc_num));
         Game::get_game()->get_map_window()->set_walking(false);
+        Game::get_game()->get_event()->u6_kept_drop(); // [U6 orig] plan 109 §513 PB-4b-5c-5b-5: not left for the map after the talk (the original's first read there gets it: recorded)
         Game::get_game()->get_map_window()->set_looking(false);
         if(conversations_stop_music)
             Game::get_game()->get_sound_manager()->musicStop();

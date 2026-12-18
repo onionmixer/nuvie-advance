@@ -683,7 +683,16 @@ friend class Magic; // FIXME
  bool u6_press_code_80();
  bool u6_dir_read(); // a direction prompt's read on the original's screen (04BE 0)
  bool u6_dir_mouse(uint8 own);
+ bool u6_walk_read(); // the command loop's read is running
+ bool u6_walk_press(); // a button held on the map since a 0x80 press
  bool u6_walk_resume(); // the command loop's poll with a button held since a 0x80 press
+ // [U6 orig] PB-4b-5c-5b-5: the BIOS keyboard buffer while the mouse walk's polls give a code - the last key (0x39C2C(1) empties it)
+ bool u6_walk_polled();
+ bool u6_keep_key(const SDL_Event *e);
+ void u6_kept_give(bool drained);
+ void u6_kept_drop() { u6_kept.clear(); u6_kept_alt.clear(); u6_kept_n = u6_kept_text = 0; }
+ std::vector<SDL_Event> u6_kept, u6_kept_alt; // the key's events; Alt's digits before the third
+ uint8 u6_kept_n = 0, u6_kept_text = 0; // the keys in the buffer (15 at most); the next TEXTINPUT: 1 the kept key's, 2 a lost key's
  uint32 u6_idle_since = 0; // the ticks since when the command loop has been idle, 0 = not idle
  bool u6_dir_answered = false; // a held button answered a direction read since the last mouse event
  uint8 u6_pp_mouse_own = 0;

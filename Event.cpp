@@ -353,6 +353,9 @@ void Event::u6_held_poll(bool fresh) {
     u6_held_direction();
 }
 
+static int u6_queue_first(const std::vector<SDL_Event> &ours);
+static bool u6_alt_number_key(const SDL_Keysym &key);
+
 bool Event::u6_dir_read() {
   return u6_cursor_active() && mode == INPUT_MODE && input.get_direction && u6_in_dir_prompt();
 }
@@ -452,8 +455,7 @@ void Event::u6_held_direction() {
  * has no wait but the command's own turn (0x145FD); a command takes no time here, so one normal step's time passes first. Asked by
  * MapWindow::update while not walking */
 bool Event::u6_walk_resume() {
-  if (!u6_cursor_active() || map_window->u6_wizard_eye_active() || (mode != MOVE_MODE && !u6_idle_party()) || !u6_held_read() || u6_latch_pending
-      || game->get_gui()->get_locked_widget()) { // (a portrait or a page break: another read)
+  if (!u6_walk_read()) {
     u6_idle_since = 0;
     return false;
   }
@@ -462,11 +464,96 @@ bool Event::u6_walk_resume() {
     u6_idle_since = now ? now : 1;
     u6_walk_target_reset(); // (0x15735: the other reads' polls)
   }
+  return u6_walk_press() && (sint32)(now - u6_idle_since) >= 125; // (Player::get_walk_delay's normal step)
+}
+
+bool Event::u6_walk_read() {
+  return u6_cursor_active() && !map_window->u6_wizard_eye_active() && (mode == MOVE_MODE || u6_idle_party()) && u6_held_read() && !u6_latch_pending
+         && !game->get_gui()->get_locked_widget(); // (a portrait or a page break: another read)
+}
+
+bool Event::u6_walk_press() {
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
-  if (!u6_b64f_80 || !(view_manager->u6_mouse_btn & 3) || x < 8 || x > 0xA7 || y < 8 || y > 0xA7
-      || ((view_manager->u6_mouse_btn & 2) && game->get_command_bar()->get_selected_action() != -1))
+  return u6_b64f_80 && (view_manager->u6_mouse_btn & 3) && x >= 8 && x <= 0xA7 && y >= 8 && y <= 0xA7
+         && (!(view_manager->u6_mouse_btn & 2) || game->get_command_bar()->get_selected_action() == -1);
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-5c-5b-5: the command loop's polls give the held button's 0x80 (0x15DC6-0x15E27: a direction, not the
+ * blocked step's), so 0x1645A returns before the keyboard is read */
+bool Event::u6_walk_polled() {
+  if (!u6_walk_read() || !u6_walk_press() || (!(view_manager->u6_mouse_btn & 2) && !map_window->will_walk_with_left_button()))
     return false;
-  return (sint32)(now - u6_idle_since) >= 125; // (Player::get_walk_delay's normal step)
+  const sint8 d = u6_press_dir((sint16)(view_manager->u6_mouse_x - 0x58), (sint16)(view_manager->u6_mouse_y - 0x58));
+  return d >= 0 && (map_window->u6_walk_first() || !player->get_u6_walk_blocked() || d != u6_b6d9);
+}
+
+// a key the BIOS gives a character or an extended code for (INT 16h AH 0 / 1: no F11 / F12)
+static bool u6_bios_key(const SDL_Keycode k) {
+  return (k > 0 && k < 0x100) || (k >= SDLK_F1 && k <= SDLK_F10) || (k >= SDLK_INSERT && k <= SDLK_UP) || (k >= SDLK_KP_DIVIDE && k <= SDLK_KP_PERIOD);
+}
+
+/* [U6 orig] PB-4b-5c-5b-5: while the walk's polls give a code the keys stay in the BIOS buffer: 15, the later ones lost. The next read
+ * (0x154AE, 0x39C2C with ds:04AB 1) empties it and returns the last key: only that one is kept. nuvie's own switches act at once */
+bool Event::u6_keep_key(const SDL_Event *e) {
+  if (e->type == SDL_KEYUP) {
+    if (e->key.keysym.sym == SDLK_LALT || e->key.keysym.sym == SDLK_RALT)
+      u6_kept_alt.clear();
+    u6_kept_text = 0;
+    return false;
+  }
+  if (e->type == SDL_TEXTINPUT && u6_kept_text) { // (the first text after its key, before the next key event: u6_key_text)
+    if (u6_kept_text == 1)
+      u6_kept.push_back(*e);
+    u6_kept_text = 0;
+    return true;
+  }
+  if (e->type != SDL_KEYDOWN && e->type != SDL_TEXTINPUT)
+    return false;
+  u6_kept_text = 0;
+  const bool down = e->type == SDL_KEYDOWN;
+  if (down && !u6_bios_key(e->key.keysym.sym))
+    return false;
+  if (!u6_walk_polled())
+    return false;
+  std::vector<SDL_Event> key(1, *e);
+  if (down) {
+    switch (keybinder->GetActionKeyType(keybinder->get_ActionType(e->key.keysym))) {
+      case TOGGLE_AUDIO_KEY: case TOGGLE_MUSIC_KEY: case TOGGLE_SFX_KEY: case TOGGLE_FPS_KEY: case TOGGLE_FULLSCREEN_KEY:
+      case DECREASE_DEBUG_KEY: case INCREASE_DEBUG_KEY:
+        return false;
+      default: break;
+    }
+    u6_kept_text = 2;
+    if (u6_alt_number_key(e->key.keysym)) { // (one character: u6_gui_alt_key)
+      u6_kept_alt.push_back(*e);
+      if (u6_kept_alt.size() < 3)
+        return true;
+      key.swap(u6_kept_alt);
+      u6_kept_alt.clear();
+    }
+  }
+  if (u6_kept_n >= 15)
+    return true;
+  u6_kept_n++;
+  u6_kept.swap(key);
+  if (down)
+    u6_kept_text = 1;
+  return true;
+}
+
+/* PB-4b-5c-5b-5: the first read without the walk's code - the kept key acts as a key pressed now, before the events after the one that
+ * ended the walk. drained: SDL's queue is empty - a button SDL has up but the snapshot down was released without an event */
+void Event::u6_kept_give(bool drained) {
+  if (u6_kept.empty() && u6_kept_alt.empty())
+    return;
+  if (drained && !u6_buttons_held())
+    view_manager->u6_mouse_btn = 0;
+  if (!u6_held_read() || u6_walk_polled())
+    return;
+  std::vector<SDL_Event> key(u6_kept);
+  key.insert(key.end(), u6_kept_alt.begin(), u6_kept_alt.end()); // (Alt's first digits: the GUI's decoder goes on with them)
+  u6_kept_drop();
+  u6_queue_first(key);
 }
 
 bool Event::update() {
@@ -477,11 +564,14 @@ bool Event::update() {
   if(game->get_game_type()==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return false;
 
   if(game->get_game_type()==NUVIE_GAME_U6) view_manager->u6_mouse_begin(); // plan 109 §513 W6-1b-2b-2a: FUN_3af3_0000's first poll
+  if(game->get_game_type()==NUVIE_GAME_U6) u6_kept_give(false);
   if(!u6_idle_input_poll()) return false; // refused prefix: leave native input queued for the next frame
   // polled
   SDL_Event event;
-  while (SDL_PollEvent(&event)) {
+  while (game_type_u6() ? (u6_kept_give(false), SDL_PollEvent(&event)) : SDL_PollEvent(&event)) {
     idle = false;
+    if (game_type_u6() && u6_keep_key(&event)) // (PB-4b-5c-5b-5)
+      continue;
     u6_command_checkpoint(); // [U6 orig] plan 109 §513 2b-1: 0x13A67 before the command read
     GUI_status result=gui->HandleEvent(&event);
     if(game->get_game_type()==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return false;
@@ -507,6 +597,7 @@ bool Event::update() {
   if (showingDialog) // temp. fix to show normal cursor over quit dialog
     game->set_mouse_pointer(0);
 
+  if (game_type_u6()) u6_kept_give(true);
   u6_command_checkpoint(); // [U6 orig] plan 109 §513 2b-1: the panel redrawn before the next read, not at the next key only
   u6_held_poll(); // [U6 orig] plan 109 §513 4b-3q1: the next read's poll
   u6_release_acts = false;
@@ -5990,8 +6081,21 @@ void Event::u6_raw_direction_key() {
                                          SDL_SCANCODE_DOWN, SDL_SCANCODE_KP_1, SDL_SCANCODE_LEFT, SDL_SCANCODE_KP_7 };
   if (u6_b6d9 < 0 || u6_b6d9 > 7)
     return;
-  // the whole queue taken out (in chunks), ours first, then the held ones back in their order
-  std::vector<SDL_Event> held;
+  std::vector<SDL_Event> ours(2);
+  memset(&ours[0], 0, 2 * sizeof(SDL_Event));
+  ours[0].type = SDL_KEYDOWN; ours[0].key.state = SDL_PRESSED; ours[0].key.keysym.mod = KMOD_NONE;
+  ours[0].key.keysym.sym = keys[u6_b6d9]; ours[0].key.keysym.scancode = scans[u6_b6d9];
+  ours[1] = ours[0];
+  ours[1].type = SDL_KEYUP; ours[1].key.state = SDL_RELEASED;
+  const int lost = u6_queue_first(ours);
+  if (lost && getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST raw direction key: %d events not queued back\n", lost);
+  // (the key is nuvie's default binding of that walk direction - a rebound key map would route it elsewhere: recorded)
+}
+
+// the whole queue taken out (in chunks), ours first, then the held ones back in their order -> the events not queued
+static int u6_queue_first(const std::vector<SDL_Event> &ours) {
+  std::vector<SDL_Event> held(ours);
   SDL_PumpEvents();
   for (;;) {
     SDL_Event chunk[64];
@@ -6000,18 +6104,10 @@ void Event::u6_raw_direction_key() {
       break;
     held.insert(held.end(), chunk, chunk + n);
   }
-  SDL_Event ev;
-  memset(&ev, 0, sizeof(ev));
-  ev.type = SDL_KEYDOWN; ev.key.state = SDL_PRESSED; ev.key.keysym.mod = KMOD_NONE;
-  ev.key.keysym.sym = keys[u6_b6d9]; ev.key.keysym.scancode = scans[u6_b6d9];
-  int lost = SDL_PushEvent(&ev) == 1 ? 0 : 1;
-  ev.type = SDL_KEYUP; ev.key.state = SDL_RELEASED;
-  lost += SDL_PushEvent(&ev) == 1 ? 0 : 1;
+  int lost = 0;
   for (size_t i = 0; i < held.size(); i++)
     lost += SDL_PushEvent(&held[i]) == 1 ? 0 : 1;
-  if (lost && getenv("U6_OBJLIST_TRACE"))
-    fprintf(stderr, "U6OBJLIST raw direction key: %d events not queued back\n", lost);
-  // (the key is nuvie's default binding of that walk direction - a rebound key map would route it elsewhere: recorded)
+  return lost;
 }
 
 /* [U6 orig] plan 109 §513 W6-1b-5a: 0xA2 / 0xA5 -> SpellView::u6_circle_key, 0xA3 / 0xA4 -> u6_page_key (no cursor move) -

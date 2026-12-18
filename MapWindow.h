@@ -210,6 +210,7 @@ class MapWindow: public GUI_Widget
  void set_walking(bool state);
  bool u6_left_gesture(bool held_idle) { if(!held_idle) u6_gesture = false; return u6_gesture && !walking; }
  void u6_walk_start(); // a new walking press (plan 47)
+ bool u6_walk_first() const { return walking && u6_walk_new; } // the press's first step not tried yet
  bool u6_walking() const { return walking; }
  int u6_walk_update(int mx, int my, sint8 delay_override = -1);
  void u6_wizard_eye_input(sint8 d);
