@@ -9981,9 +9981,10 @@ bool Event::u6_tk_returned_key(const SDL_Event *event, int &dir, int &code) {
 }
 
 // [U6 orig] the codes whose handling with 04B3 past the roster (0x17142) is modelled: the combat icon (0x15971 tests 04B3 != 0,
-// 0x159A4 loads ds:3533 + 04B3), 0x9A (0x1715C: 04B3 - 1) and 0x99 (0x17178: nothing). The other codes with it: later steps (m2c2..).
+// 0x159A4 loads ds:3533 + 04B3), 0x9A (0x1715C: 04B3 - 1), 0x99 (0x17178: nothing), 0x90 / 0x92 (0x17142: u6_tk_view_code).
+// The other codes with it: later steps.
 static bool u6_tk_oob_code(int code) {
-  return code <= 0 || code == 0x99 || code == 0x9A;
+  return code <= 0 || code == 0x90 || code == 0x92 || code == 0x99 || code == 0x9A;
 }
 
 // [U6 orig] 0x16DE9-0x16F4C: direct panel keys, no 0x16125(0) on the way out.
@@ -10007,45 +10008,56 @@ bool Event::u6_tk_member_key(int code, SDL_Keycode sym, int button) {
   return true;
 }
 
+// [U6 orig] 0x1713C / 0x17154 -> 0x17142: 04B3 = B6B3 when B6B3 >= 0 (no test against 8E50), else 04B3 kept; 0x13A79: solo first.
+// true: handled here (past the roster, or a named stop); false: u6_raw_panel goes on as in party.
+bool Event::u6_tk_view_code(int code) {
+  InventoryView *iv = view_manager->get_inventory_view();
+  View *v = code == 0x90 ? (View *) view_manager->get_actor_view() : (View *) iv;
+  const sint16 rec = (sint16) u6_pick_rec;
+  const int solo = player->u6_solo_member();
+  const int m = solo >= 0 ? solo : rec >= 0 ? rec : view_manager->u6_oob >= 0 ? view_manager->u6_oob
+                                                  : view_manager->u6_logical_view()->get_party_member_num();
+  if (m >= game->get_party()->get_party_size()) {
+    std::string why;
+    if (u6_raw_view_known(v, m, why)) {
+      if (v != iv || view_manager->u6_e6f9_n_modelled(m, 0)) {
+        // 0x17142: 04B3 = B6B3 with no test against 8E50; 0x13A67 draws 0x1D4DA / 0x1E2B5 of it, then 0x16125(1) (a cursor at 0492 2 only).
+        // The read and 0492 stay. The view's own member: set_party_member would end u6_oob.
+        if (u6_tk_focus == 2)
+          u6_tk_opening = false;
+        if (code == 0x90 && input.select_from_inventory)
+          u6_release_inv_focus();
+        view_manager->u6_oob = (sint16) m;
+        view_manager->u6_set_logical(v);
+        view_manager->u6_set_033a();
+        u6_handled_panel_refresh(v, u6_tk_focus == 2, v->get_party_member_num());
+        return true;
+      }
+      why = "write ds:E6F9 + N not modelled"; // 0x1E435
+    }
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: Telekinesis %02X member %d: %s\n", code, m, why.c_str());
+    return true;
+  }
+  // 04B3 back inside the roster: the target drawn for m. The inventory's past-roster display ends in its set_party_member here
+  // (also when the stats took the roster member first: the inventory is not rebound then - its E6F6 counts at its own draw).
+  if (view_manager->u6_oob >= 0 || (v == iv && iv->u6_oob_shown()))
+    v->set_party_member((uint8) m);
+  return false;
+}
+
 // [U6 orig] 0x170D5: no F-key or star write to B6B3 before a typed panel code.
 bool Event::u6_tk_raw_panel(uint16 code) {
   View *panel = view_manager->u6_logical_view();
   InventoryView *iv = view_manager->get_inventory_view();
   int member = panel->get_party_member_num();
   const bool oob = view_manager->u6_oob >= 0 && u6_tk_oob_code(code);
-  if (!u6_tk_member_ready(code, member, oob) || (oob ? panel == iv && !iv->u6_oob_shown() : iv->u6_oob_shown())
+  if (!u6_tk_member_ready(code, member, oob) || (panel == iv && iv->u6_oob_shown() != oob)
       || iv->is_picking_pocket()
       || ((code == 0x93 || code == 0x94) && !view_manager->get_party_view()))
     return false;
-  if (code == 0x90 || code == 0x92) {
-    // 0x17142, 0x13A79: check the word the redraw will use, after solo.
-    const sint16 rec = (sint16) u6_pick_rec;
-    const int solo = player->u6_solo_member();
-    const int m = solo >= 0 ? solo : rec >= 0 ? rec : member;
-    if (m >= game->get_party()->get_party_size()) {
-      View *v = code == 0x90 ? (View *) view_manager->get_actor_view() : (View *) iv;
-      std::string why;
-      if (u6_raw_view_known(v, m, why)) {
-        if (v != iv || view_manager->u6_e6f9_n_modelled(m, 0)) {
-          // 0x17142: 04B3 = B6B3 with no test against 8E50; 0x13A67 draws 0x1D4DA / 0x1E2B5 of it, then 0x16125(1) (a cursor at 0492 2 only).
-          // The read and 0492 stay. The view's own member: set_party_member would end u6_oob.
-          if (u6_tk_focus == 2)
-            u6_tk_opening = false;
-          if (code == 0x90 && input.select_from_inventory)
-            u6_release_inv_focus();
-          view_manager->u6_oob = (sint16) m;
-          view_manager->u6_set_logical(v);
-          view_manager->u6_set_033a();
-          u6_handled_panel_refresh(v, u6_tk_focus == 2, v->get_party_member_num());
-          return true;
-        }
-        why = "write ds:E6F9 + N not modelled"; // 0x1E435
-      }
-      if (getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST stop: Telekinesis %02X member %d: %s\n", code, m, why.c_str());
-      return true;
-    }
-  }
+  if ((code == 0x90 || code == 0x92) && u6_tk_view_code(code))
+    return true;
   if (code == 0x95 || code == 0x96) {
     // 0x1E48E / 0x1E45A use the retained E709 even on stats or party.
     InventoryWidget *w = iv->get_inventory_widget();
@@ -10082,7 +10094,7 @@ bool Event::u6_tk_member_ready(int code, int member, bool oob_ok) {
 
   // 0x159A4 with 04B3 past the roster: the icon must hit the out-of-party inventory (u6_oob_combat_icon).
   if (code < 0 && (oob_ok ? panel != iv || !iv->u6_oob_shown()
-                          : iv->u6_oob_shown() || (member && party->get_actor(member)->get_combat_mode() > ACTOR_WT_ASSAULT)))
+                          : (panel == iv && iv->u6_oob_shown()) || (member && party->get_actor(member)->get_combat_mode() > ACTOR_WT_ASSAULT)))
     return false;
 
   return true;
@@ -10103,6 +10115,8 @@ void Event::u6_tk_member_action(int code, int member, SDL_Keycode sym, bool clea
     u6_pick_rec = sym >= SDLK_F1 && sym < SDLK_F10 ? sym - SDLK_F1 : -1; // 0x16E6F / 0x16EF4, '*' at 0x16EA0
   if (code == 0x90 && input.select_from_inventory)
     u6_release_inv_focus();
+  if ((code == 0x90 || code == 0x92) && u6_tk_view_code(code)) // (keys / buttons: B6B3 -1 or a roster index)
+    return;
   u6_raw_panel(code, &member);
 }
 
@@ -10305,7 +10319,7 @@ bool Event::u6_tk_mouse(uint8 own) {
   // u6_oob_combat_icon). Fresh bar / outside presses: not yet.
   const bool oob = view_manager->u6_oob >= 0 && panel != pv && (side || !u6_mouse_fresh);
   if (u6_prompt_no_cursor != (u6_tk_focus == 0) || map_window->get_show_cursor() != (u6_tk_focus == 1)
-      || input.select_from_inventory != (u6_tk_focus == 2 && inv) || (oob ? inv && !iv->u6_oob_shown() : iv->u6_oob_shown())
+      || input.select_from_inventory != (u6_tk_focus == 2 && inv) || (inv && iv->u6_oob_shown() != oob)
       || !u6_tk_member_ready(code, member, oob && u6_tk_oob_code(code)))
     return false;
   if (inv) {
@@ -10460,7 +10474,7 @@ bool Event::u6_tk_raw_direction() {
   const int member = panel->get_party_member_num();
   // 0x16AB6 tests no 04B3: an out-of-party panel (0x17142) moves as in party, on the caches of the root drawn.
   const bool oob = view_manager->u6_oob >= 0;
-  if (!u6_tk_member_ready(0, member, oob) || (oob ? panel == iv && !iv->u6_oob_shown() : iv->u6_oob_shown()))
+  if (!u6_tk_member_ready(0, member, oob) || (panel == iv && iv->u6_oob_shown() != oob))
     return false;
   int c, r;
   iv->u6_cursor_0499(c, r);
