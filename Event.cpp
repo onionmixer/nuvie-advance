@@ -10113,10 +10113,10 @@ void Event::u6_tk_member_action(int code, int member, SDL_Keycode sym, bool clea
   }
   if (code == 0x90 || code == 0x92)
     u6_pick_rec = sym >= SDLK_F1 && sym < SDLK_F10 ? sym - SDLK_F1 : -1; // 0x16E6F / 0x16EF4, '*' at 0x16EA0
+  if ((code == 0x90 || code == 0x92) && u6_tk_view_code(code)) // (keys / buttons: B6B3 -1 or a roster index)
+    return; // (past the roster it releases the inventory focus after its check; a named stop keeps it, as typed codes)
   if (code == 0x90 && input.select_from_inventory)
     u6_release_inv_focus();
-  if ((code == 0x90 || code == 0x92) && u6_tk_view_code(code)) // (keys / buttons: B6B3 -1 or a roster index)
-    return;
   u6_raw_panel(code, &member);
 }
 
