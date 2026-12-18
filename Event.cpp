@@ -421,19 +421,23 @@ void Event::u6_press_ref(sint16 &cx, sint16 &cy) {
  * before 0x1643D drops its 0x80 (B64F != 0x80: the last fresh press was no direction and no walk). Not at the centre, not with the right button when
  * there is a right-click command (0x15DCD: ds:2CC5). Wind Change's "nowhere." sets the wind to it (0x2545C).
  * PB-4b-5c-5b-2a: with B64F 0x80 (held since a walk's or a direction's press) the code is returned and answers the read, but for the
- * direction of a blocked step (0x15E07: ds:17AE, d == B6D9). The command loop: u6_walk_resume */
+ * direction of a blocked step (0x15E07: ds:17AE, d == B6D9). The command loop: u6_walk_resume
+ * PB-4b-5c-5b-3: the command loop's polls (0x13C9D, 04BE 0) write B6D9 too, from the view centre; with B64F 0x80 the walk does
+ * (and nuvie's walk since a press on the map's border, B64F 0x8F: recorded) */
 void Event::u6_held_direction() {
-  if (!u6_dir_read())
+  const bool prompt = u6_dir_read();
+  if (!prompt && (u6_b64f_80 || map_window->u6_walking() || (mode != MOVE_MODE && mode != EQUIP_MODE) || game->get_gui()->get_locked_widget()))
     return;
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
   if (x < 8 || x > 0xA7 || y < 8 || y > 0xA7) // ds:052B's region 0
     return;
   if ((view_manager->u6_mouse_btn & 2) && game->get_command_bar()->get_selected_action() != -1)
     return;
-  sint16 cx, cy;
-  u6_press_ref(cx, cy);
+  sint16 cx = 0x58, cy = 0x58;
+  if (prompt)
+    u6_press_ref(cx, cy);
   const sint8 d = u6_press_dir((sint16)(x - cx), (sint16)(y - cy));
-  if (d < 0 || (u6_b64f_80 && player->get_u6_walk_blocked() && d == u6_b6d9))
+  if (d < 0 || (player->get_u6_walk_blocked() && d == u6_b6d9)) // (0x15E1E: no code, no write)
     return;
   u6_b6d9 = d;
   if (u6_b64f_80) {
