@@ -185,6 +185,10 @@ bool ActorView::u6_display_oob()
 
 void ActorView::Display(bool full_redraw)
 {
+ ViewManager *u6_vm = Game::get_game()->get_view_manager();
+ const bool low = show_cursor && cursor_tile != NULL && u6_vm->u6_page_cursor_low(); // (4b-3o2: the spell page was drawn after the cursor)
+ if(u6_vm->u6_spell_over)
+   full_redraw = true; // (4b-3o2: u6_ptext_draw copies the cells from the panel under the page)
 
  if((full_redraw || update_display || Game::get_game()->is_original_plus_full_map()) && u6_display_oob())
    update_display = false;
@@ -228,9 +232,9 @@ void ActorView::Display(bool full_redraw)
  if(u6_overdraw && Game::get_game()->get_game_type() == NUVIE_GAME_U6)
    Game::get_game()->get_view_manager()->get_inventory_view()->u6_draw_1df45_parts();
  if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
-   Game::get_game()->get_view_manager()->u6_ptext_draw(); // plan 109 §513 C3-1b: 0xB6BE's text over any panel
+   u6_vm->u6_ptext_draw(low ? cursor_tile->data : NULL, cursor_pos.px, cursor_pos.py); // plan 109 §513 C3-1b: 0xB6BE's text over any panel
 
- if(show_cursor && cursor_tile != NULL)
+ if(show_cursor && cursor_tile != NULL && !low)
   {
    screen->blit(cursor_pos.px, cursor_pos.py, (unsigned char *)cursor_tile->data,
                 8, 16, 16, 16, true, NULL);

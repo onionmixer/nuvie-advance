@@ -4712,6 +4712,7 @@ bool Event::u6_raw_panel(uint16 c, int *tk_member) {
         else
           sv->u6_page_key(c == 0xA4, false);
         view_manager->u6_spell_page_over(sv, game->get_party()->get_actor((uint8) *tk_member));
+        view_manager->u6_spell_cursor_low = u6_tk_focus == 2; // [U6 orig] 4b-3o2: no 0x16125 here - the page covers the cursor
         view_manager->u6_window = 0xB6D0;
         break;
       }
@@ -9975,6 +9976,7 @@ void Event::u6_tk_reset() {
   u6_tk_focus = -1;
   u6_tk_opening = false;
   u6_tk_dir_rec = -1;
+  view_manager->u6_spell_cursor_low = false;
 }
 
 bool Event::u6_tk_panel_ready() {
@@ -9989,7 +9991,10 @@ bool Event::u6_tk_panel_ready() {
 void Event::u6_tk_panel_erase(View *panel) {
   if (panel == view_manager->get_party_view())
     return;
-  u6_cast_panel_cursor(panel);
+  u6_cast_panel_cursor(panel, false);
+  int c, r;
+  view_manager->get_inventory_view()->u6_cursor_0499(c, r);
+  view_manager->u6_page_cell(c, r); // (4b-3o2: redrawn over the spell page)
   int rec, px, py;
   bool known = u6_panel_cursor_values(rec, px, py);
   InventoryView *iv = view_manager->get_inventory_view();
@@ -10310,7 +10315,7 @@ bool Event::u6_tk_location_end(int rec, int x, int y, int map_dark, sint8 return
     u6_pick_rec = rec;
     u6_pick_dark = map_dark;
   } else if (u6_tk_focus == 2) {
-    u6_cast_panel_cursor(view_manager->get_inventory_view());
+    u6_cast_panel_cursor(view_manager->get_inventory_view(), false); // 0x16125(2)
     u6_pick_dark = 0;
     u6_set_pick(-1, -1);
     u6_pick_x = x;
@@ -10548,7 +10553,7 @@ bool Event::u6_tk_panel_enter(View *panel, SDL_Keycode sym) {
     return false;
 
   u6_tk_opening = false;
-  u6_cast_panel_cursor(iv);
+  u6_cast_panel_cursor(iv, false); // 0x16125(2)
   u6_cursor_px = x;
   u6_cursor_py = y;
   u6_pick_dark = 0;
@@ -10625,6 +10630,7 @@ void Event::u6_tk_panel_move(View *panel, int dx, int dy, int dir) {
     const int c = view_manager->get_actor_view()->u6_cursor_button() + dx;
     u6_tk_panel_erase(panel); // [U6 orig] 0x16CF5: even on a vertical or blocked move
     u6_sdir_stats_cursor(c, true);
+    view_manager->u6_spell_cursor_low = false; // 0x16125(1)
   }
   u6_tk_opening = false;
 }
@@ -10732,8 +10738,10 @@ bool Event::u6_cast_panel_start(U6PanelRead read) {
 }
 
 // [U6 orig] 0x13ADB -> 0x16125(1): restore-time cursor pixels, no pick.
-void Event::u6_cast_panel_cursor(View *panel) {
+void Event::u6_cast_panel_cursor(View *panel, bool draw) {
   int c, r;
+  if (draw)
+    view_manager->u6_spell_cursor_low = false; // [U6 orig] 4b-3o2: 0x16D over whatever the panel shows, the spell page too
   view_manager->get_inventory_view()->u6_cursor_0499(c, r);
   if (panel == view_manager->get_party_view())
     return;

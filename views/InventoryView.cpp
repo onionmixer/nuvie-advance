@@ -355,6 +355,7 @@ void InventoryView::Display(bool full_redraw)
     display_inventory_weights();
    }
 
+ bool low = false;
  DisplayChildren(full_redraw);
  if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
    {
@@ -363,7 +364,8 @@ void InventoryView::Display(bool full_redraw)
     ViewManager::U6PanelText w;
     vm->u6_weight_cells(inventory_widget ? inventory_widget->get_actor() : NULL, true, w);
     vm->u6_draw_cells(w, 9, 10, bg_color);
-    vm->u6_ptext_draw(); // plan 109 §513 C3-1b: the text 0xB6BE kept on the panel
+    low = show_cursor && cursor_tile != NULL && vm->u6_page_cursor_low(); // (4b-3o2: the spell page was drawn after the cursor)
+    vm->u6_ptext_draw(low ? cursor_tile->data : NULL, cursor_pos.px, cursor_pos.py); // plan 109 §513 C3-1b: the text 0xB6BE kept on the panel
    }
 
  if(full_redraw || update_display)
@@ -372,7 +374,7 @@ void InventoryView::Display(bool full_redraw)
     screen->update(area.x, area.y, area.w, area.h);
    }
 
- if(show_cursor && cursor_tile != NULL)
+ if(show_cursor && cursor_tile != NULL && !low)
    {
     screen->blit(cursor_pos.px, cursor_pos.py, (unsigned char *)cursor_tile->data,
                  8, 16, 16, 16, true, NULL);

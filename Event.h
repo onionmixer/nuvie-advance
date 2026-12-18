@@ -563,7 +563,7 @@ friend class Magic; // FIXME
  void u6_sdir_map_focus(bool show);      // 0x12AD9 / 0x169C7: show the retained cell or leave focus hidden
  enum U6PanelRead { U6_WIND_DIR, U6_TK_TARGET, U6_TK_DIR };
  bool u6_cast_panel_start(U6PanelRead read);
- void u6_cast_panel_cursor(View *panel);
+ void u6_cast_panel_cursor(View *panel, bool draw = true); // draw: 0x16125(1), else the pixels only
  void u6_panel_button_pixels(int c) { u6_cursor_px = 0xB0 + 0x10 * c; u6_cursor_py = 0x58; } // [U6 orig] 0x161DB
  void u6_spell_inv_open(bool from_map, bool tk_target);
  void u6_sdir_inv_open(bool from_map);    // PB-4b-5c-3b-2a: TAB from 0492 0 (16399.c 91-93) or from the map focus (216-229)

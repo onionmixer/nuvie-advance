@@ -207,6 +207,13 @@ class ViewManager
  bool u6_spell_over = false;
  bool u6_spell_under_1df45 = false; // (a 0x1DF45 came after the page: its parts go over the page again)
  uint16 u6_spell_tiles[2] = { 0x19B, 0x19B };
+ // [U6 orig] plan 109 §513 4b-3o2: the screen keeps the call order - 0x21833 calls no 0x16125, so the cursor drawn before it lies under the
+ // page until the next 0x16125(1); a cell 0x16125(0) redrew lies over it (bits: 049A * 7 + 0499, 21 + 0499 the command row, 26 the icon)
+ bool u6_spell_cursor_low = false;
+ uint32 u6_spell_cells = 0;
+ void u6_spell_over_off() { u6_spell_over = false; u6_spell_under_1df45 = false; u6_spell_cursor_low = false; u6_spell_cells = 0; u6_spell_text.clear_cells(); }
+ void u6_page_cell(int c, int r) { if(u6_spell_over) u6_spell_cells |= 1u << (r < 0 ? 26 : r == 3 ? 21 + c : r * 7 + c); } // (0x16125(0) at 0499 c / 049A r)
+ bool u6_page_cursor_low() const { return u6_spell_over && u6_spell_cursor_low; }
  void u6_spell_page_over(class SpellView *sv, Actor *who = NULL);        // the flag 0x2F969's own doll draw reads (E70B / E6F9[its slot]), set by u6_look_fill    // plan 109 §513 C2a-3c-2: E70D ? E70B : E6F9[04B3] (16125.c 84-86, 1DB44 case 5)
  int selftest_e6f9_hi(int k) const { return (k >= 0 && k < 7) ? u6_e6f9_hi[k] : -1; } // (test only)
  int selftest_e70f(int k) const { return (k >= 0 && k < 12) ? u6_e70f[k] : -1; } // (test only)
@@ -270,7 +277,7 @@ class ViewManager
  void u6_ptext_combat(Actor *a); // 0x1D40C: the combat mode's cells repainted and printed (the window kept)
  void u6_ptext_hp(Actor *a);   // 0x2C2E5: a listed member's HP "%3d\n" printed in 0xB6BE, then 0xB6D0   // plan 109 §513 C3-1b stage 3c: 0x15592 - an input char drawn at the cursor (8: back one, a space)
  bool u6_ptext_diverting() const { return game_type == NUVIE_GAME_U6 && u6_window == 0xB6BE; } // the cursor, the text, the flush - the panel's own cells kept out
- void u6_ptext_draw();        // the cells drawn over the inventory panel (after its own paint)
+ void u6_ptext_draw(const uint8 *low_cursor = NULL, uint16 px = 0, uint16 py = 0); // the cells drawn over the inventory panel (after its own paint); low_cursor: the cursor tile's pixels, under the page
  void u6_talk_inventory(Actor *npc, int arg); // plan 109 §513 2c-2: the talk opcode 0xBE (0x20834-0x20886)
  void u6_pickpocket_end(bool zero_guard); // plan 109 §513 PB-3: Pickpocket's end 0x2454D-0x24563 (E70D / E70B; 04B3 / 07CE / 033A)
  void u6_draw_1e2b5(int slot = -1); // plan 109 §513 2b-4b / 2c-2: 0x1E2B5 at once (Resurrect / Enchant: 2C54; talk 0xBE: a slot)

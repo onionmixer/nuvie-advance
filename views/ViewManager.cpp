@@ -224,7 +224,7 @@ bool ViewManager::set_current_view(View *view)
  if(portrait_view && game_type == NUVIE_GAME_U6)
    portrait_view->u6_set_overdraw(false); // (W2)
  if(game_type == NUVIE_GAME_U6 && view != current_view)
-   { u6_ptext.clear_cells(); u6_spell_over = false; u6_spell_under_1df45 = false; u6_spell_text.clear_cells(); } // (C3-1b: another panel drawn; W6-1a-2b-4c)
+   { u6_ptext.clear_cells(); u6_spell_over_off(); } // (C3-1b: another panel drawn; W6-1a-2b-4c)
  current_view = view;
  view->Show();
  gui->AddWidget((GUI_Widget *)view);
@@ -1536,7 +1536,7 @@ void ViewManager::u6_panel_refresh()
  u6_033a = 0;
  u6_window = 0xB6D0;
  u6_ptext.clear_cells(); // (C3-1b: the panel repainted whole)
- u6_spell_over = false; u6_spell_under_1df45 = false; u6_spell_text.clear_cells(); // (W6-1a-2b-4c)
+ u6_spell_over_off(); // (W6-1a-2b-4c)
  if(current_view != NULL && current_view == (View *)actor_view)
    u6_ptext_seed_stats();  // (C3-1b stage 3b: 0x13A67 -> 0x1D4DA)
  else if(current_view != NULL && current_view == (View *)party_view)
@@ -2425,9 +2425,11 @@ void ViewManager::u6_spell_page_over(SpellView *sv, Actor *who)
  u6_spell_tiles[1] = sv->u6_page_tgt(2) == 0xFF ? 0x19B : 0x19D;
  u6_spell_over = true;
  u6_spell_under_1df45 = false;
+ u6_spell_cursor_low = false; // (the tracked read sets it: Event::u6_raw_panel)
+ u6_spell_cells = 0;
 }
 
-void ViewManager::u6_ptext_draw()
+void ViewManager::u6_ptext_draw(const uint8 *low_cursor, uint16 px, uint16 py)
 {
  // [U6 orig] the driver's 8 x 8 cells: background [7] 0x31, glyph [6] 0x48 (148C6.c 13), the U6.CH glyphs
  Screen *s = Game::get_game()->get_screen();
@@ -2437,6 +2439,20 @@ void ViewManager::u6_ptext_draw()
    return;
  const SDL_Rect a = inventory_view->GetRect();
  bool drawn = false;
+ // [U6 orig] plan 109 §513 4b-3o2: the cells 0x16125(0) redrew after the page (ds:054B / 0559, 0x110 / 0x10, 0xB0 + 16 * 0499 / 0x58) - as the
+ // panel just drawn under the page shows them, put back over it
+ std::vector<std::pair<SDL_Rect, std::vector<unsigned char> > > over;
+ for(int i = 0; u6_spell_over && i <= 26; i++)
+   {
+    static const uint8 cx[7] = { 0xB0, 0xC8, 0xE0, 0xF8, 0x08, 0x18, 0x28 }; // (+ 0x100 from column 4)
+    static const uint8 cy[21] = { 0x18, 0x10, 0x18, 0x20, 0x20, 0x20, 0x20, 0x28, 0x28, 0x28, 0x30, 0x30, 0x30, 0x30, 0x38, 0x40, 0x38, 0x40, 0x40, 0x40, 0x40 };
+    if(!(u6_spell_cells & (1u << i)))
+      continue;
+    const int x = i == 26 ? 0x110 : i >= 21 ? 0xB0 + 16 * (i - 21) : cx[i % 7] + (i % 7 > 3 ? 0x100 : 0), y = i == 26 ? 0x10 : i >= 21 ? 0x58 : cy[i];
+    SDL_Rect rc = { (Sint16)(a.x + x - 0xB0), (Sint16)(a.y + y - 0x08), 16, 16 };
+    over.push_back(std::make_pair(rc, std::vector<unsigned char>(16 * 16 * 4)));
+    s->copy_area(&over.back().first, &over.back().second[0]);
+   }
  for(int r = 0; r < 12; r++)
    for(int c = 0; c < 18; c++)
      if(u6_ptext.ch[r][c])
@@ -2450,6 +2466,8 @@ void ViewManager::u6_ptext_draw()
  if(u6_spell_over) // (W6-1a-2b-4c: 0x21833 over this panel - after the old cells: its clearing cuts them)
    {
     const uint8 bg = Game::get_game()->get_palette()->get_bg_color();
+    if(low_cursor)
+      s->blit(px, py, (unsigned char *)low_cursor, 8, 16, 16, 16, true);
     s->fill(bg, a.x, a.y + (0x0E - 0x08), 0x12F - 0xB0 + 1, 0x4F - 0x0E + 1);
     for(int t = 0; t < 2 && tile_manager; t++)
       {
@@ -2467,6 +2485,8 @@ void ViewManager::u6_ptext_draw()
           }
     if(u6_spell_under_1df45 && inventory_view->u6_placed())
       inventory_view->u6_draw_1df45_parts(); // (the later 0x1DF45 over the page, as the original's order)
+    for(size_t i = 0; i < over.size(); i++) // (also after 0x1DF45's parts: the copied cells are the panel's after it)
+      s->restore_area(&over[i].second[0], &over[i].first, NULL, NULL, false);
     drawn = true;
    }
  if(u6_ptext_input && u6_window == 0xB6BE && u6_ptext.col < 18) // (stage 3d: 0x154AE's waiting glyph)

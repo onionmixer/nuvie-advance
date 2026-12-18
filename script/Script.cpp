@@ -2072,7 +2072,9 @@ uint8 Script::call_actor_str_adj(Actor *actor)
 
   if(call_function("actor_str_adj", 1, 1) == false)
     return 0;
-  return (uint8)lua_tointeger(L,-1);
+  uint8 value = (uint8)lua_tointeger(L,-1);
+  lua_pop(L,1);
+  return value;
 }
 
 uint8 Script::call_actor_dex_adj(Actor *actor)
@@ -2082,7 +2084,9 @@ uint8 Script::call_actor_dex_adj(Actor *actor)
 
   if(call_function("actor_dex_adj", 1, 1) == false)
     return 0;
-  return (uint8)lua_tointeger(L,-1);
+  uint8 value = (uint8)lua_tointeger(L,-1);
+  lua_pop(L,1);
+  return value;
 }
 
 uint8 Script::call_actor_int_adj(Actor *actor)
@@ -2092,7 +2096,9 @@ uint8 Script::call_actor_int_adj(Actor *actor)
 
   if(call_function("actor_int_adj", 1, 1) == false)
     return 0;
-  return (uint8)lua_tointeger(L,-1);
+  uint8 value = (uint8)lua_tointeger(L,-1);
+  lua_pop(L,1);
+  return value;
 }
 
 bool Script::call_use_keg(Obj *obj)
@@ -5328,7 +5334,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         // (C3-1b: the height read first - 96 for the window 0xB6BE's 12 rows; the stats view's draw leaves a value on this stack)
         const int ph=lua_type(L,2)==LUA_TNUMBER ? (int)lua_tointeger(L,2) : 88;
         ViewManager *vm=g->get_view_manager(); View *cv=vm->get_current_view(); if(!cv) return 0;
-        cv->Display(true);
+        cv->Display(!lua_toboolean(L,3)); // (4b-3o2: [3] true - as a normal frame draws it)
         Screen *scr=g->get_screen(); TileManager *tm=g->get_tile_manager(); std::string out; char t[48];
         snprintf(t,sizeof(t),"R 176 8 144 %d ",ph); out+=t; for(int py=8;py<8+ph;py++) for(int px=176;px<320;px++) { snprintf(t,sizeof(t),"%x,",(unsigned)scr->selftest_raw(px,py)); out+=t; } out+="\n";
         out+="P "; for(int i=0;i<256;i++) { snprintf(t,sizeof(t),"%x,",(unsigned)scr->selftest_colour((uint8)i)); out+=t; } out+="\n";
