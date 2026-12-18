@@ -5900,6 +5900,8 @@ void Event::u6_raw_member(int d, int *tk_member) {
       return;                       // 0x17178: 04B3 < 8E50 - 1 false
     u6_pick_rec = -1;               // 0x1716F
     view_manager->u6_oob_step(v);   // 0x1715C: 04B3 - 1, 033A
+    if (tk_member)
+      *tk_member = v->get_party_member_num(); // (the read's refresh: the member the step set, inside the roster)
     return;
   }
   const int m = v->get_party_member_num(), size = game->get_party()->get_party_size();
@@ -9978,13 +9980,19 @@ bool Event::u6_tk_returned_key(const SDL_Event *event, int &dir, int &code) {
   return !code;
 }
 
+// [U6 orig] the codes whose handling with 04B3 past the roster (0x17142) is modelled: the combat icon (0x15971 tests 04B3 != 0,
+// 0x159A4 loads ds:3533 + 04B3), 0x9A (0x1715C: 04B3 - 1) and 0x99 (0x17178: nothing). The other codes with it: later steps (m2c2..).
+static bool u6_tk_oob_code(int code) {
+  return code <= 0 || code == 0x99 || code == 0x9A;
+}
+
 // [U6 orig] 0x16DE9-0x16F4C: direct panel keys, no 0x16125(0) on the way out.
 bool Event::u6_tk_member_key(int code, SDL_Keycode sym, int button) {
   if (!code || (sym == SDLK_F10 && code != 0x91))
     return false;
   const int member = view_manager->u6_logical_view()->get_party_member_num();
-  // [U6 orig] 0x15971: the combat icon reads ds:3533 + 04B3, also past the roster (0x17142); codes > 0 with it: m2c.
-  if (!u6_tk_member_ready(code, member, code < 0 && view_manager->u6_oob >= 0))
+  // [U6 orig] 0x15971: the combat icon reads ds:3533 + 04B3, also past the roster (0x17142); other codes: u6_tk_oob_code.
+  if (!u6_tk_member_ready(code, member, view_manager->u6_oob >= 0 && u6_tk_oob_code(code)))
     return false;
   if (u6_tk_focus == 2)
     u6_tk_opening = false;
@@ -10004,7 +10012,9 @@ bool Event::u6_tk_raw_panel(uint16 code) {
   View *panel = view_manager->u6_logical_view();
   InventoryView *iv = view_manager->get_inventory_view();
   int member = panel->get_party_member_num();
-  if (!u6_tk_member_ready(code, member) || iv->u6_oob_shown() || iv->is_picking_pocket()
+  const bool oob = view_manager->u6_oob >= 0 && u6_tk_oob_code(code);
+  if (!u6_tk_member_ready(code, member, oob) || (oob ? panel == iv && !iv->u6_oob_shown() : iv->u6_oob_shown())
+      || iv->is_picking_pocket()
       || ((code == 0x93 || code == 0x94) && !view_manager->get_party_view()))
     return false;
   if (code == 0x90 || code == 0x92) {
@@ -10296,7 +10306,7 @@ bool Event::u6_tk_mouse(uint8 own) {
   const bool oob = view_manager->u6_oob >= 0 && panel != pv && (side || !u6_mouse_fresh);
   if (u6_prompt_no_cursor != (u6_tk_focus == 0) || map_window->get_show_cursor() != (u6_tk_focus == 1)
       || input.select_from_inventory != (u6_tk_focus == 2 && inv) || (oob ? inv && !iv->u6_oob_shown() : iv->u6_oob_shown())
-      || !u6_tk_member_ready(code, member, oob && code <= 0))
+      || !u6_tk_member_ready(code, member, oob && u6_tk_oob_code(code)))
     return false;
   if (inv) {
     InventoryWidget *w = iv->get_inventory_widget();
