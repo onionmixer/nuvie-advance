@@ -10974,6 +10974,7 @@ void Event::u6_sdir_inv_enter() {
   iv->u6_cursor_cell(area, x, y);
   InventoryWidget *w = iv->get_inventory_widget();
   const char *stop = NULL;
+  u6_panel_pixel(true); // [U6 orig] 0x16A7A: 0x16125(2), whatever 04BE is (4b-3q4a)
   if (area == 3) { // INVAREA_COMMAND
     if (x == 0 || x == 3)
       u6_raw_panel(x == 0 ? 0x9A : 0x99);
@@ -10998,10 +10999,6 @@ void Event::u6_sdir_inv_enter() {
       // [U6 orig] PB-4b-5c-3b-2b-3a: 0x16125(2) at 049A -1, then 0x9F on an actor
       // (0x171AF -> 0x171B7) skips 0x17134's focus clear. The view change releases GUI focus.
       const bool actor_root = !w->get_container();
-      if (actor_root) {
-        u6_cursor_px = 0x110;
-        u6_cursor_py = 0x10;
-      }
       u6_raw_panel(0x9F);
       if (actor_root && view_manager->get_current_view() == view_manager->get_party_view()) {
         u6_spell_dir_hidden = false;
@@ -11039,6 +11036,8 @@ const char *Event::u6_sdir_inv_cell(bool doll, int x, int y) {
   u6_pick_y = py;
   if (rec < 0)
     return NULL;
+  if (doll)
+    u6_panel_pixel(); // (0xA8, then 0x17200: 0x16125(1); a grid cell's two pixels are the same)
   Obj *o = b->record_obj(rec);
   if (!o) // (a freed record still in the cache: the original goes on with it - the grid's type 0: Ready, the doll's: Unready)
     return "a cell whose record has no object (PB-4b-5c-3b-2b-2";
@@ -11098,7 +11097,8 @@ void Event::u6_sdir_stats_cursor(int c, bool show) {
   view_manager->get_inventory_view()->u6_cursor_set_0499(c, 3);
   av->moveCursorToButton(c);
   av->set_show_cursor(show);
-  u6_panel_button_pixels(c);
+  if (!u6_release_acts) // (4b-3q4a: as u6_panel_pixel - an idle click's press pixel stays)
+    u6_panel_button_pixels(c);
 }
 
 // [U6 orig] 0x16A7D -> 0x158F7. The pixels already name the button. Only 0x92 clears B6B3
