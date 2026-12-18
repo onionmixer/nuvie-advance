@@ -794,10 +794,18 @@ void MapWindow::update()
         }
     }
 
+    const bool u6_button = event->u6_held_override >= 0 ? event->u6_held_override != 0 // (test only)
+                                                        : (SDL_GetMouseState(NULL, NULL) & walk_button_mask) != 0;
+    if(!walking && event->u6_walk_resume() && u6_button) // [U6 orig] plan 109 §513 PB-4b-5c-5b-2b
+    {
+        set_walking(true);
+        u6_walk_sample_new = u6_walk_new = false; // (04BC 0)
+    }
+
     if(walking)
     {
 
-        if(SDL_GetMouseState(NULL, NULL) & walk_button_mask)
+        if(u6_button)
         {
         	if(game->user_paused())
         		return;

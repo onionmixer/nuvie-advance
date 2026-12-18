@@ -5656,6 +5656,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         int q=-1; Actor *av=g->get_actor_manager()->get_actor(1); // (the Avatar)
         if(av) { U6LList *inv=av->get_inventory_list(); if(inv) for(U6Link *l=inv->start(); l; l=l->next) { Obj *o=(Obj *)l->data; if(o->obj_n==0x39 && o->is_readied()) { q=o->quality; break; } } }
         lua_pushinteger(L,k); lua_pushboolean(L,vm->u6_cast_list); lua_pushinteger(L,q); return 3; }
+    else if(!strcmp(op,"held-override")) { g->get_event()->u6_held_override=(sint8)luaL_checkinteger(L,2); if(lua_gettop(L)>=4) { sint32 wx, wy; g->get_screen()->selftest_warp_mouse((sint32)luaL_checkinteger(L,3)+(sint32)g->get_game_x_offset(), (sint32)luaL_checkinteger(L,4)+(sint32)g->get_game_y_offset(), &wx, &wy); } return 0; } // plan 109 §513 PB-4b-5c-5b-2b (test only)
     else if(!strcmp(op,"event-update")) { bool ok=g->get_event()->update(); lua_pushboolean(L,ok); return 1; } // plan 109 §513 W6-1c-2 (test only): one Event::update (the queued events)
     else if(!strcmp(op,"inv-cursor-pos")) { int ar,x,y; g->get_view_manager()->get_inventory_view()->u6_cursor_cell(ar,x,y); lua_pushinteger(L,ar); lua_pushinteger(L,x); lua_pushinteger(L,y); return 3; } // (W6-1c-2, test only)
     else if(!strcmp(op,"spell-page")) { SpellView *sv=g->get_view_manager()->get_spell_view(); if(!sv) return 0; // plan 109 §513 W6-1b-5a (test only): EBB1, EBAD..EBB0, the list shown

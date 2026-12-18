@@ -683,6 +683,8 @@ friend class Magic; // FIXME
  bool u6_press_code_80();
  bool u6_dir_read(); // a direction prompt's read on the original's screen (04BE 0)
  bool u6_dir_mouse(uint8 own);
+ bool u6_walk_resume(); // the command loop's poll with a button held since a 0x80 press
+ uint32 u6_idle_since = 0; // the ticks since when the command loop has been idle, 0 = not idle
  bool u6_dir_answered = false; // a held button answered a direction read since the last mouse event
  uint8 u6_pp_mouse_own = 0;
  bool u6_pp_mouse(const SDL_Event *e, bool routable);

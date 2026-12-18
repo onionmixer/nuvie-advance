@@ -421,7 +421,7 @@ void Event::u6_press_ref(sint16 &cx, sint16 &cy) {
  * before 0x1643D drops its 0x80 (B64F != 0x80: the last fresh press was no direction and no walk). Not at the centre, not with the right button when
  * there is a right-click command (0x15DCD: ds:2CC5). Wind Change's "nowhere." sets the wind to it (0x2545C).
  * PB-4b-5c-5b-2a: with B64F 0x80 (held since a walk's or a direction's press) the code is returned and answers the read, but for the
- * direction of a blocked step (0x15E07: ds:17AE, d == B6D9). Not yet: the command loop walking on (5b-2b) */
+ * direction of a blocked step (0x15E07: ds:17AE, d == B6D9). The command loop: u6_walk_resume */
 void Event::u6_held_direction() {
   if (!u6_dir_read())
     return;
@@ -441,6 +441,28 @@ void Event::u6_held_direction() {
     SDL_Rect a = map_window->GetRect();
     map_window->select_target(a.x + x, a.y + y); // (as a press there)
   }
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-5c-5b-2b: the command loop's poll (0x13C9D) returns 0x80 for a button held since a walk's or a
+ * direction's press (0x1643D-0x1645A), so the party walks on after a direction answer or a command given during a walk. The original
+ * has no wait but the command's own turn (0x145FD); a command takes no time here, so one normal step's time passes first. Asked by
+ * MapWindow::update while not walking */
+bool Event::u6_walk_resume() {
+  if (!u6_cursor_active() || map_window->u6_wizard_eye_active() || (mode != MOVE_MODE && !u6_idle_party()) || !u6_held_read() || u6_latch_pending
+      || game->get_gui()->get_locked_widget()) { // (a portrait or a page break: another read)
+    u6_idle_since = 0;
+    return false;
+  }
+  const uint32 now = clock->get_ticks();
+  if (u6_idle_since == 0) {
+    u6_idle_since = now ? now : 1;
+    u6_walk_target_reset(); // (0x15735: the other reads' polls)
+  }
+  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
+  if (!u6_b64f_80 || !(view_manager->u6_mouse_btn & 3) || x < 8 || x > 0xA7 || y < 8 || y > 0xA7
+      || ((view_manager->u6_mouse_btn & 2) && game->get_command_bar()->get_selected_action() != -1))
+    return false;
+  return (sint32)(now - u6_idle_since) >= 125; // (Player::get_walk_delay's normal step)
 }
 
 bool Event::update() {
@@ -9208,6 +9230,7 @@ bool Event::newAction(EventMode new_mode) {
   u6_use_first_hidden = u6_use_first_free = false; // §220p: not left to a later command
   map_window->set_looking(false);
   map_window->set_walking(false);
+  u6_idle_since = 0; // (PB-4b-5c-5b-2b)
 
   if (game->user_paused())
     return (false);
