@@ -4628,6 +4628,7 @@ bool Event::u6_raw_panel(uint16 c, int *tk_member) {
         u6_spell_hidden = true;
         view_manager->u6_set_logical(view_manager->get_party_view());
         *tk_member = 0;
+        view_manager->u6_oob_clear("0x171BD"); // 04B3 = 0 (the refresh's setter runs only for another member)
         view_manager->u6_set_033a();
         break;
       }
@@ -9981,10 +9982,11 @@ bool Event::u6_tk_returned_key(const SDL_Event *event, int &dir, int &code) {
 }
 
 // [U6 orig] the codes whose handling with 04B3 past the roster (0x17142) is modelled: the combat icon (0x15971 tests 04B3 != 0,
-// 0x159A4 loads ds:3533 + 04B3), 0x9A (0x1715C: 04B3 - 1), 0x99 (0x17178: nothing), 0x90 / 0x92 (0x17142: u6_tk_view_code).
+// 0x159A4 loads ds:3533 + 04B3), 0x9A (0x1715C: 04B3 - 1), 0x99 (0x17178: nothing), 0x90 / 0x92 (0x17142: u6_tk_view_code),
+// 0x91 (0x171BD: 04B3 = 0), 0x93 / 0x94 (0x1718D / 0x17193: 07CC -/+ 1 and 033A; 04B3 kept, N redrawn).
 // The other codes with it: later steps.
 static bool u6_tk_oob_code(int code) {
-  return code <= 0 || code == 0x90 || code == 0x92 || code == 0x99 || code == 0x9A;
+  return code <= 0 || (code >= 0x90 && code <= 0x94) || code == 0x99 || code == 0x9A;
 }
 
 // [U6 orig] 0x16DE9-0x16F4C: direct panel keys, no 0x16125(0) on the way out.
