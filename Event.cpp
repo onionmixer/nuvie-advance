@@ -4653,6 +4653,16 @@ bool Event::u6_raw_panel(uint16 c, int *tk_member) {
       break;
     case 0x9F: // 0x171AF: up from the shown root
     case 0xA0: // 0x171DE: E709 = B6B3
+      if (tk_member && c == 0x9F && !view_manager->get_inventory_view()->get_inventory_widget()->get_container()) {
+        // [U6 orig] 4b-3n2: E709 < 0x100 -> 0x171B7 (04C0 = 0x91, 04B3 = 0, 033A), 0x17364 - not 0x17134's 0492 = 0, not 0x17200
+        if (u6_tk_focus == 2 && input.select_from_inventory)
+          u6_release_inv_focus(); // (0492 2 kept on the party list: no inventory selection there)
+        view_manager->u6_set_logical(view_manager->get_party_view());
+        *tk_member = 0;
+        view_manager->u6_oob_clear("0x171BD");
+        view_manager->u6_set_033a();
+        break;
+      }
       if (tk_member) { // [U6 orig] 4b-3n1: typed in the read (0x1595D gives no 9F / A0 with 04BE 1) - 0x171E4, 0x17200, 0x17364
         const int rec = c == 0xA0 ? (sint16) u6_pick_rec : u6_up_record();
         if (!u6_tk_own_root(rec, *tk_member) || !u6_raw_root(rec)) {
@@ -10102,9 +10112,8 @@ bool Event::u6_tk_raw_panel(uint16 code) {
     return false;
   if ((code == 0x90 || code == 0x92) && u6_tk_view_code(code))
     return true;
-  if ((code == 0x9F || code == 0xA0) // [U6 orig] 4b-3n1: the inventory panel on E709 (9F from a container root); others the fallback
+  if ((code == 0x9F || code == 0xA0) // [U6 orig] 4b-3n1 / 3n2: the inventory panel on E709; others the fallback
       && (panel != iv || !iv->get_inventory_widget() || iv->selftest_locked() || u6_inv_root < 0
-          || (code == 0x9F && !iv->get_inventory_widget()->get_container())
           || (iv->get_inventory_widget()->get_container()
                 ? U6ObjListBridge::get()->obj_record(iv->get_inventory_widget()->get_container()) != u6_inv_root
                 : !iv->get_inventory_widget()->get_actor() || iv->get_inventory_widget()->get_actor()->get_actor_num() != u6_inv_root)))
