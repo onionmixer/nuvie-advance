@@ -57,7 +57,7 @@ SpellView::SpellView(Configuration *cfg) : DraggableView(cfg)
 {
 	spell_container = NULL; spell_container2 = NULL; background = NULL;
 	for(int i = 0; i < 8; i++) { u6_bits[i] = 0; u6_pbits[i] = 0; u6_ebb6[i] = 0; }
-	u6_ebb1 = 0xFF; u6_ebaa = 0; u6_tgt[0] = u6_tgt[1] = u6_tgt[2] = u6_tgt[3] = 0xFF; u6_page_circle = -1; u6_row_spell = -1; u6_map_cast = false;
+	u6_ebb1 = 0xFF; u6_ebaa = 0; u6_ebb3 = 0; u6_tgt[0] = u6_tgt[1] = u6_tgt[2] = u6_tgt[3] = 0xFF; u6_page_circle = -1; u6_row_spell = -1; u6_map_cast = false;
 	level = 1; all_spells_mode = false;
 	spell_num = 0; event_mode = false;
 	num_spells_per_page = 8; caster = NULL;
@@ -149,6 +149,7 @@ bool SpellView::u6_classic()
 void SpellView::u6_page_from_cursor()
 {
 	uint8 q = spell_container->quality;
+	u6_ebb3 = q;
 	int circ = q / 16, count = 0;
 	u6_ebb1 = 0xFF;
 	if(circ >= 8)
@@ -283,6 +284,15 @@ void SpellView::u6_circle_key(bool next)
 {
 	u6_ebb1 = u6_circle_start(next ? u6_tgt[3] : u6_tgt[0]);
 	u6_draw_page();
+}
+
+// [U6 orig] plan 109 §513 4b-3o1: 0xA2 reads EBAD, 0xA5 EBB0; 0xA3 EBAD unless EBAE = 2, 0xA4 EBB0 unless EBAF = 2. With FF the
+// count runs over the 255 words from ds:EB9A (EBB1 itself among them) - not modelled
+bool SpellView::u6_page_no_target(uint16 c) const
+{
+	if((c == 0xA3 && u6_tgt[1] == 2) || (c == 0xA4 && u6_tgt[2] == 2))
+		return false;
+	return u6_tgt[c == 0xA2 || c == 0xA3 ? 0 : 3] >= 8;
 }
 
 // [U6 orig] 0x2178A: the cursor's place in all 8 cells of EBB6 (stale ones too), -1 none
@@ -422,6 +432,7 @@ void SpellView::set_cursor(sint16 spell)
 		spell_container->quality = spell;
 		return;
 	}
+	u6_ebb3 = (uint8)spell;
 	Magic::u6_book_quality(spell_container, (uint8)spell);
 	Magic::u6_book_quality(spell_container2, (uint8)spell);
 }
@@ -624,10 +635,17 @@ void SpellView::display_spell_text(Spell *spell, uint16 line_num, uint8 selected
  return;
 }
 
-sint16 SpellView::u6_shown_count(uint8 n)
+sint16 SpellView::u6_shown_count(uint8 n, Actor *who)
 {
 	Spell *sp = Game::get_game()->get_magic()->get_spell(n);
-	return sp ? (sint16)get_available_spell_count(sp) : -32768;
+	if(!sp)
+		return -32768;
+	Actor *const own = caster;
+	if(who)
+		caster = who;
+	const sint16 count = (sint16)get_available_spell_count(sp);
+	caster = own;
+	return count;
 }
 
 uint16 SpellView::get_available_spell_count(Spell *s)

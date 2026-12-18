@@ -207,7 +207,7 @@ class ViewManager
  bool u6_spell_over = false;
  bool u6_spell_under_1df45 = false; // (a 0x1DF45 came after the page: its parts go over the page again)
  uint16 u6_spell_tiles[2] = { 0x19B, 0x19B };
- void u6_spell_page_over(class SpellView *sv);        // the flag 0x2F969's own doll draw reads (E70B / E6F9[its slot]), set by u6_look_fill    // plan 109 §513 C2a-3c-2: E70D ? E70B : E6F9[04B3] (16125.c 84-86, 1DB44 case 5)
+ void u6_spell_page_over(class SpellView *sv, Actor *who = NULL);        // the flag 0x2F969's own doll draw reads (E70B / E6F9[its slot]), set by u6_look_fill    // plan 109 §513 C2a-3c-2: E70D ? E70B : E6F9[04B3] (16125.c 84-86, 1DB44 case 5)
  int selftest_e6f9_hi(int k) const { return (k >= 0 && k < 7) ? u6_e6f9_hi[k] : -1; } // (test only)
  int selftest_e70f(int k) const { return (k >= 0 && k < 12) ? u6_e70f[k] : -1; } // (test only)
  uint16 u6_e7a1_get() const { return u6_e7a1; } // plan 109 §513 2b C3a: ds:E7A1 (ConverseInterpret::u6_loc)

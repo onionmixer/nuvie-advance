@@ -52,6 +52,7 @@ protected:
  uint8 u6_ebb1;         // ds:EBB1, the page's first ordinal in the flattened list (FF: none)
  uint8 u6_ebb6[8];      // ds:EBB6, the page's spells
  uint8 u6_ebaa;         // ds:EBAA, rows drawn
+ uint8 u6_ebb3;         // ds:EBB3, the list's cursor (0x213E1 / 0x15FD1); a row press writes the books' quality only (259E6.c 78-83)
  uint8 u6_tgt[4];       // ds:EBAD..EBB0: <<, <, >, >> (FF: none)
  sint8 u6_page_circle;  // the drawn page's circle (-1: none)
  sint16 u6_row_spell;   // a clicked row's spell for the cast it starts (-1: none)
@@ -75,8 +76,10 @@ public:
  int u6_page_rows() const { return u6_ebaa; }          // plan 109 §513 W6-1a-2b-4c: EBAA
  int u6_page_circle_n() const { return u6_page_circle; }
  uint8 u6_page_tgt(int k) const { return u6_tgt[k & 3]; }
+ uint8 u6_page_ebb3() const { return u6_ebb3; }
+ bool u6_page_no_target(uint16 c) const; // plan 109 §513 4b-3o1: 0xA2..0xA5 would read a target FF
  // plan 109i-42 §263 (test only): the count the list shows for a spell (signed, as 0x216F9's %d)
- sint16 u6_shown_count(uint8 n);
+ sint16 u6_shown_count(uint8 n, Actor *who = NULL); // who: whose reagents (0x21833: roster[04B3]); NULL: the caster's
  SpellView(Configuration *cfg);
  ~SpellView();
 

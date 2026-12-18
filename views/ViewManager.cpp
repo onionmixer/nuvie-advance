@@ -2388,7 +2388,7 @@ void ViewManager::u6_ptext_feed(const std::string &s)
  * 0xD0, 0x58): 0x19B, or 0x19C / 0x19D with EBAE / EBAF set; the circle "1ST".."8TH" (0xDC4) at (10, 0xB), "level"
  * (ds:14A0) at (0xB, 10). The old cells wholly inside the clearing (rows 1..8, columns 0..15) are gone; row 0 is cut by
  * the clearing as it is drawn (u6_ptext_draw); the page's own cells replace the last page's */
-void ViewManager::u6_spell_page_over(SpellView *sv)
+void ViewManager::u6_spell_page_over(SpellView *sv, Actor *who)
 {
  if(!sv || game_type != NUVIE_GAME_U6)
    return;
@@ -2397,7 +2397,7 @@ void ViewManager::u6_spell_page_over(SpellView *sv)
      { u6_ptext.ch[r][c] = 0; u6_ptext.garg[r][c] = false; }
  u6_spell_text.clear_cells();
  Magic *mg = Game::get_game()->get_magic();
- const sint16 ebb3 = sv->get_selected_spell();
+ const uint8 ebb3 = sv->u6_page_ebb3();
  const int rows = sv->u6_page_rows();
  for(int k = 0; k < rows && k < 8; k++)
    {
@@ -2407,10 +2407,10 @@ void ViewManager::u6_spell_page_over(SpellView *sv)
     for(int i = 0; name[i] && 1 + i < 18; i++)
       u6_spell_text.ch[k + 1][1 + i] = (uint8)name[i];
     char num[12];
-    snprintf(num, sizeof(num), "%d", (int)sv->u6_shown_count(q));
+    snprintf(num, sizeof(num), "%d", (int)sv->u6_shown_count(q, who));
     for(int i = 0; num[i] && 0xE + i < 18; i++)
       u6_spell_text.ch[k + 1][0xE + i] = (uint8)num[i];
-    if(ebb3 == (sint16)q)
+    if(ebb3 == q)
       u6_spell_text.ch[k + 1][0] = 0x1A;
    }
  static const char *circles[8] = { "1ST", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH" };

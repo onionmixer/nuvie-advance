@@ -4577,7 +4577,7 @@ void Event::u6_raw_char(uint16 c, const char *str) {
   if (u6_tk_alt_ready()) {
     if (c == 0x80 && u6_tk_raw_direction())
       return;
-    if (((c >= 0x90 && c <= 0x96) || c == 0x99 || c == 0x9A || c == 0x9F || c == 0xA0 || (c >= 0xA6 && c <= 0xA8)) && u6_tk_raw_panel(c))
+    if (((c >= 0x90 && c <= 0x96) || c == 0x99 || c == 0x9A || c == 0x9F || c == 0xA0 || (c >= 0xA2 && c <= 0xA8)) && u6_tk_raw_panel(c))
       return;
     // [U6 orig] 0x170BF, 0x17359: return without a pick.
     if (((c >= 0x81 && c <= 0x8F) || c == 0x97 || c == 0x98 || (c >= 0x9B && c <= 0x9E)
@@ -4702,6 +4702,19 @@ bool Event::u6_raw_panel(uint16 c, int *tk_member) {
     case 0xA3:
     case 0xA4:
     case 0xA5:
+      if (tk_member) {
+        // [U6 orig] 4b-3o1: typed in the read - EBB1 / EBAD..EBB0, then 0x21833 over 04C0's panel whatever it is (counts: roster[04B3]'s
+        // reagents), 0xB6D0 the current window at its end; 0492, 04C0, 04B3, the pick and 033A stay, no 0x17200. 0x17056's cursor move
+        // needs 0496 (0x1603C, the list's arrow keys): 0 here. Then 0x17364: a pending 033A redraws the panel over the page
+        SpellView *sv = view_manager->get_spell_view(); // (u6_tk_raw_panel: classic, a target)
+        if (c == 0xA2 || c == 0xA5)
+          sv->u6_circle_key(c == 0xA5);
+        else
+          sv->u6_page_key(c == 0xA4, false);
+        view_manager->u6_spell_page_over(sv, game->get_party()->get_actor((uint8) *tk_member));
+        view_manager->u6_window = 0xB6D0;
+        break;
+      }
       u6_raw_spell_page(c);
       return true; // (0x1735E: no 033A of their own)
     case 0xA9: // 0x17109: the right-click command ds:2CC5 (W6-1b-6a-1)
@@ -10147,6 +10160,16 @@ bool Event::u6_tk_raw_panel(uint16 code) {
         || (w->get_container() ? U6ObjListBridge::get()->obj_record(w->get_container()) != u6_inv_root
                                : !w->get_actor() || w->get_actor()->get_actor_num() != u6_inv_root))
       return false;
+  }
+  if (code >= 0xA2 && code <= 0xA5) { // [U6 orig] 4b-3o1: the spell page
+    SpellView *sv = view_manager->get_spell_view();
+    if (!sv || !sv->u6_classic_view())
+      return false;
+    if (sv->u6_page_no_target(code)) { // (nothing changed, the read goes on)
+      if (getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST stop: Telekinesis %02X spell page target FF: not modelled\n", code);
+      return true;
+    }
   }
   if (u6_tk_focus == 2)
     u6_tk_opening = false;
