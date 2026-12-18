@@ -531,6 +531,7 @@ friend class Magic; // FIXME
  bool u6_tk_key_ready();
  bool u6_tk_alt_ready();
  bool u6_tk_raw_direction();
+ bool u6_tk_raw_repeat(); // 4b-3p: 0x17109 in Telekinesis's target read
  bool u6_tk_raw_panel(uint16 code);
  void u6_tk_panel_move(View *panel, int dx, int dy, int dir);
  bool u6_tk_panel_enter(View *panel, SDL_Keycode sym);

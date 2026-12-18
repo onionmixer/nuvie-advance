@@ -4578,6 +4578,8 @@ void Event::u6_raw_char(uint16 c, const char *str) {
   if (u6_tk_alt_ready()) {
     if (c == 0x80 && u6_tk_raw_direction())
       return;
+    if (c == 0xA9 && u6_tk_raw_repeat())
+      return;
     if (((c >= 0x90 && c <= 0x96) || c == 0x99 || c == 0x9A || c == 0x9F || c == 0xA0 || (c >= 0xA2 && c <= 0xA8)) && u6_tk_raw_panel(c))
       return;
     // [U6 orig] 0x170BF, 0x17359: return without a pick.
@@ -8666,7 +8668,14 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
         else if (input.u6_map_pick && u6_tk_focus >= 0 && u6_cmd_focus2 == (u6_tk_focus == 2) && u6_prompt_was_hidden == (u6_tk_focus == 0))
           u6_dir_focus = u6_enter_pick ? 0 : u6_tk_focus;
         u6_tk_focus = -1;
-        const bool resumed = magic->resume(*input.loc, u6_tk_rec);
+        bool resumed = magic->resume(*input.loc, u6_tk_rec);
+        if (resumed && u6_latch_pending && magic->is_waiting_for_direction()) {
+          // [U6 orig] 4b-3p: 0x170A1 - the latch: the direction read is 0x8E at once (no 0x16399), not 0x80: "nowhere" (23E67.c 87-91)
+          u6_latch_pending = false;
+          u6_press_dir_pending = false;
+          u6_press_dir_end(); // (04CA / 04CB)
+          resumed = magic->resume();
+        }
         if (u6_tk_rec != -2 && u6_cmd_focus2) {
           if (!resumed)
             u6_cmd_focus2 = false;
@@ -10580,6 +10589,19 @@ bool Event::u6_tk_panel_enter(View *panel, SDL_Keycode sym) {
     u6_pick_rec = rec;
   u6_spell_dir_return(); // 0x23EB7: missing B6B1, resume with nil
   return true;
+}
+
+// [U6 orig] 4b-3p: 0x17109 returns 2CC5 without a pick. The latch 0578, left unless 2CC5 is 0x82 / 0x89 / 0xAA, is the 0x8E of the
+// next 0x17099: the direction read when the spell gets there (doAction: never opened), else the command loop's "what?" (u6_command_checkpoint).
+bool Event::u6_tk_raw_repeat() {
+  CommandBar *cb = game->get_command_bar();
+  const sint8 pa = cb ? cb->get_selected_action() : -1;
+  const int c = pa < 0 ? 0xFF : 0x81 + pa;
+  u6_latch_pending = c != 0x82 && c != 0x89 && c != 0xAA; // (first: the script can reach its direction read in this resume)
+  if (u6_tk_return(-1))
+    return true;
+  u6_latch_pending = false;
+  return false;
 }
 
 // [U6 orig] 0x16AB6: typed 0x80 uses B6D9. Only the scans at 0x164EC-0x16558 write it.
