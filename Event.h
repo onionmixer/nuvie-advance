@@ -447,6 +447,8 @@ friend class Magic; // FIXME
  void multiuse(uint16 wx, uint16 wy);
 
  void alt_code(const char *cs);
+ bool u6_cast_reading() const; // plan 109 §513 4b-3o3: a Cast spell's target / direction read waits in 0x17099
+ void u6_cast_read_poll();     // its 0x16399 flush and 0x154AE's cell, when 0xB6BE is the window
  void u6_raw_page(bool down); // plan 109 §513 C3-1b: the raw codes 0x95 / 0x96
  int u6_alt_digit(SDL_Keycode k); // plan 109 §513 W2: an Alt digit during the Look wait - -1 none, 0 collected, else the code
  void u6_raw_code(uint16 c);       // plan 109 §513 W6-1a: a raw code 128..255 (a BIOS character)

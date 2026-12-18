@@ -380,6 +380,8 @@ void InventoryView::Display(bool full_redraw)
                  8, 16, 16, 16, true, NULL);
     screen->update(cursor_pos.px, cursor_pos.py, 16, 16);
    }
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+   Game::get_game()->get_view_manager()->u6_ptext_glyph(); // (4b-3o3: 0x154AE's glyph over the cursor)
 
  return;
 }
@@ -1300,7 +1302,7 @@ void InventoryView::u6_oob_combat_icon()
    vm->u6_ptext_combat(a);
  else
    {
-    for(int c = 10; c <= 16; c++) vm->u6_ptext.ch[11][c] = 0; // (the fill; the print is the stop)
+    vm->u6_ptext_mode_fill(); // (the fill; the print is the stop)
     if(getenv("U6_SCROLL_TRACE"))
       fprintf(stderr, "U6OOB combat icon %d: 0x1D40C mode %d outside the table - the name pointer ds:%04X (stop)\n", n, (int)m,
               (unsigned)((0x7CF + 2 * ((int)m - 2)) & 0xFFFF)); // (test only)

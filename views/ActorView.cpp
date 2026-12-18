@@ -240,6 +240,8 @@ void ActorView::Display(bool full_redraw)
                 8, 16, 16, 16, true, NULL);
    screen->update(cursor_pos.px, cursor_pos.py, 16, 16);
   }
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+   Game::get_game()->get_view_manager()->u6_ptext_glyph(); // (4b-3o3: 0x154AE's glyph over the cursor)
 
 }
 

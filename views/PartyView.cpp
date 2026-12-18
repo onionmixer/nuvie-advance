@@ -423,7 +423,10 @@ void PartyView::Display(bool full_redraw)
   }
 
  if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+   {
    Game::get_game()->get_view_manager()->u6_ptext_draw(); // plan 109 §513 C3-1b: 0xB6BE's text over any panel
+   Game::get_game()->get_view_manager()->u6_ptext_glyph();
+   }
  return;
 }
 

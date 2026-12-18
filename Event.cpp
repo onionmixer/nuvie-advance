@@ -543,6 +543,7 @@ void Event::get_direction(const char *prompt) {
     u6_press_dir_pending = false;
     u6_press_dir_begin();
   }
+  u6_cast_read_poll(); // [U6 orig] 4b-3o3: the read's entry flushes the line (16399.c 19-21) before its first key
 }
 
 /* [U6 orig] the direction prompts read with ds:04BE = 0 (plan 49): map presses become 0x146A9 directions against
@@ -4713,7 +4714,6 @@ bool Event::u6_raw_panel(uint16 c, int *tk_member) {
           sv->u6_page_key(c == 0xA4, false);
         view_manager->u6_spell_page_over(sv, game->get_party()->get_actor((uint8) *tk_member));
         view_manager->u6_spell_cursor_low = u6_tk_focus == 2; // [U6 orig] 4b-3o2: no 0x16125 here - the page covers the cursor
-        view_manager->u6_window = 0xB6D0;
         break;
       }
       u6_raw_spell_page(c);
@@ -6170,6 +6170,18 @@ int Event::u6_alt_digit(SDL_Keycode k) {
   return 0;
 }
 
+// [U6 orig] plan 109 §513 4b-3o3: 0x17099 of a Cast spell's target (04BE 1) or direction read. (nuvie's gumps take the input: not waiting.)
+bool Event::u6_cast_reading() const {
+  return mode == INPUT_MODE && last_mode == CAST_MODE && magic
+      && (magic->is_waiting_for_location() || magic->is_waiting_for_obj() || magic->is_waiting_for_direction())
+      && !game->user_paused() && !view_manager->gumps_are_active();
+}
+
+void Event::u6_cast_read_poll() {
+  if (u6_cast_reading())
+    view_manager->u6_ptext_wait_cell();
+}
+
 void Event::u6_raw_page(bool down) {
   InventoryView *iv = view_manager->get_inventory_view();
   InventoryWidget *w = iv ? iv->get_inventory_widget() : NULL;
@@ -6180,8 +6192,10 @@ void Event::u6_raw_page(bool down) {
   bool ok = down ? skipped + 4 < shown : skipped > 3;
   if (getenv("U6_OBJLIST_TRACE"))
     fprintf(stderr, "U6OBJLIST raw page %s: 07CE %u E6F6 %u %s\n", down ? "down" : "up", skipped, shown, ok ? "paged" : "refused");
-  if (!ok)
+  if (!ok) {
+    u6_cast_read_poll(); // (0xB6BE stays: the read's next 0x154AE is there)
     return;
+  }
   w->u6_set_row(w->u6_row_offset() + (down ? 1 : -1));
   if (view_manager->u6_latent_1df45_hang(true, "page"))
     return; // [U6 orig] plan 109 §513 R2b-2b3b-1b-3j: 0x1E45A / 0x1E48E's 0x1DF45 in the latent state hangs at the first glyph cell (inventory view only)
@@ -10180,7 +10194,9 @@ bool Event::u6_tk_raw_panel(uint16 code) {
     u6_tk_opening = false;
   if (code == 0x90 && input.select_from_inventory)
     u6_release_inv_focus();
-  return u6_raw_panel(code, &member);
+  const bool handled = u6_raw_panel(code, &member);
+  u6_cast_read_poll(); // (A7 / A8 print)
+  return handled;
 }
 
 bool Event::u6_tk_member_ready(int code, int member, bool oob_ok) {

@@ -1970,7 +1970,7 @@ void ViewManager::u6_ptext_seed_1df45()
  for(int k = 0; k < 13; k++)
    for(int y = rect[k][1]; y < rect[k][1] + rect[k][3]; y += 8)
      for(int x = rect[k][0]; x < rect[k][0] + rect[k][2]; x += 8)
-       { int r = (y - 8) / 8, c = (x - 176) / 8; if(r >= 0 && r < 12 && c >= 0 && c < 18) u6_ptext.ch[r][c] = 0; }
+       { int r = (y - 8) / 8, c = (x - 176) / 8; if(r >= 0 && r < 12 && c >= 0 && c < 18) u6_ptext.ch[r][c] = u6_ptext_under.ch[r][c] = 0; }
  InventoryWidget *w = inventory_view ? inventory_view->get_inventory_widget() : NULL;
  char e[16], i[16];
  uint8 keep[12][18]; bool keepg[12][18];
@@ -1995,6 +1995,7 @@ void ViewManager::u6_ptext_replay(int r, int c, const std::string &s)
  for(int y = 0; y < 12; y++) for(int x = 0; x < 18; x++)
    {
     const bool written = u6_ptext.ch[y][x] != 0;
+    if(written) u6_ptext_under.ch[y][x] = 0;
     u6_ptext.ch[y][x] = written ? 0 : keep[y][x]; u6_ptext.garg[y][x] = written ? false : keepg[y][x];
    }
 }
@@ -2041,16 +2042,36 @@ void ViewManager::u6_ptext_key()
  if(u6_ptext.col < 18) { u6_ptext.ch[u6_ptext.row][u6_ptext.col] = 0x20; u6_ptext.garg[u6_ptext.row][u6_ptext.col] = false; }
 }
 
+/* [U6 orig] plan 109 §513 4b-3o3: 0x17099 -> 0x16399 flushes the line (16399.c 19-21), then each 0x154AE (154AE.c 26-59): the
+ * cursor at / past the width -> 0x1753A(0); a space in the cursor cell, whatever the key - it stays when the read ends */
+void ViewManager::u6_ptext_wait_cell()
+{
+ if(!u6_ptext_diverting())
+   return;
+ u6_ptext.put(-1);
+ if(u6_ptext.col >= 17)
+   u6_ptext.put(0);
+ u6_ptext.ch[u6_ptext.row][u6_ptext.col] = 0x20; u6_ptext.garg[u6_ptext.row][u6_ptext.col] = false;
+}
+
+void ViewManager::u6_ptext_mode_fill()
+{
+ for(int c = 10; c <= 16; c++)
+   u6_ptext.ch[11][c] = u6_ptext_under.ch[11][c] = u6_spell_text.ch[11][c] = 0; // (over the spell page too: the panel's own line shows)
+}
+
 void ViewManager::u6_ptext_combat(Actor *a)
 {
  // [U6 orig] 0x1D40C (1D40C.c): the fill (0x67, 0x137, 0x60, 0x100) - row 11, columns 10..16 - then the mode at
  // (0xB, (8 - L) / 2 + 10) in 0xB6BE, the caller's window restored
  static const char *mode_name[7] = { "COMMAND", "FRONT", "REAR", "FLANK", "BERSERK", "RETREAT", "ASSAULT" };
- for(int c = 10; c <= 16; c++) u6_ptext.ch[11][c] = 0;
+ u6_ptext_mode_fill();
  uint8 k = (a && inventory_view) ? inventory_view->get_combat_mode_index(a) : 0;
  const char *m = mode_name[k < 7 ? k : 0];
  int L = (int)strlen(m);
  u6_ptext_replay(0xB, (8 - L) / 2 + 10, m);
+ if(Game::get_game()->get_event())
+   Game::get_game()->get_event()->u6_cast_read_poll(); // (4b-3o3: in a read, its next 0x154AE)
 }
 
 void ViewManager::u6_ptext_hp(Actor *a)
@@ -2392,9 +2413,19 @@ void ViewManager::u6_spell_page_over(SpellView *sv, Actor *who)
 {
  if(!sv || game_type != NUVIE_GAME_U6)
    return;
+ // [U6 orig] 4b-3o3: the read flushed the line before this key (16399.c 19-21); what 0xB6BE shows now lies under the page, with what an
+ // earlier page left there. The page's last print is "level" at (0xB, 10): the cursor stays at (0xB, 0xF), then 0x17494(0xB6D0) always
+ u6_ptext.put(-1);
+ for(int r = 0; r < 12; r++)
+   for(int c = 0; c < 18; c++)
+     if(u6_ptext.ch[r][c])
+       { u6_ptext_under.ch[r][c] = u6_ptext.ch[r][c]; u6_ptext_under.garg[r][c] = u6_ptext.garg[r][c]; }
+ u6_ptext.clear_cells();
+ u6_ptext.cursor(0xB, 0xF);
+ u6_window = 0xB6D0;
  for(int r = 1; r <= 8; r++)
    for(int c = 0; c <= 15; c++)
-     { u6_ptext.ch[r][c] = 0; u6_ptext.garg[r][c] = false; }
+     { u6_ptext_under.ch[r][c] = 0; u6_ptext_under.garg[r][c] = false; }
  u6_spell_text.clear_cells();
  Magic *mg = Game::get_game()->get_magic();
  const uint8 ebb3 = sv->u6_page_ebb3();
@@ -2429,6 +2460,33 @@ void ViewManager::u6_spell_page_over(SpellView *sv, Actor *who)
  u6_spell_cells = 0;
 }
 
+// [U6 orig] ds:054B / 0559, 0x110 / 0x10, 0xB0 + 16 * 0499 / 0x58: the square of 0x16125's cell i (049A * 7 + 0499; 21 + 0499; 26 the icon)
+static void u6_cursor_square(int i, int &x, int &y)
+{
+ static const uint8 cx[7] = { 0xB0, 0xC8, 0xE0, 0xF8, 0x08, 0x18, 0x28 }; // (+ 0x100 from column 4)
+ static const uint8 cy[21] = { 0x18, 0x10, 0x18, 0x20, 0x20, 0x20, 0x20, 0x28, 0x28, 0x28, 0x30, 0x30, 0x30, 0x30, 0x38, 0x40, 0x38, 0x40, 0x40, 0x40, 0x40 };
+ x = i == 26 ? 0x110 : i >= 21 ? 0xB0 + 16 * (i - 21) : cx[i % 7] + (i % 7 > 3 ? 0x100 : 0);
+ y = i == 26 ? 0x10 : i >= 21 ? 0x58 : cy[i];
+}
+
+// 0x16125(0) at 0499 c / 049A r: the square redrawn opaque - 0xB6BE's cells in it are gone, and it lies over the spell page
+void ViewManager::u6_page_cell(int c, int r)
+{
+ const int i = r < 0 ? 26 : r == 3 ? 21 + c : r * 7 + c;
+ int x, y;
+ if(i < 0 || i > 26)
+   return;
+ u6_cursor_square(i, x, y);
+ for(int k = 0; k < 4; k++)
+   {
+    const int tr = (y - 8) / 8 + k / 2, tc = (x - 0xB0) / 8 + k % 2;
+    if(tr >= 0 && tr < 12 && tc >= 0 && tc < 18)
+      u6_ptext.ch[tr][tc] = u6_ptext_under.ch[tr][tc] = 0;
+   }
+ if(u6_spell_over)
+   u6_spell_cells |= 1u << i;
+}
+
 void ViewManager::u6_ptext_draw(const uint8 *low_cursor, uint16 px, uint16 py)
 {
  // [U6 orig] the driver's 8 x 8 cells: background [7] 0x31, glyph [6] 0x48 (148C6.c 13), the U6.CH glyphs
@@ -2437,6 +2495,8 @@ void ViewManager::u6_ptext_draw(const uint8 *low_cursor, uint16 px, uint16 py)
  Font *f = font, *g = fm ? fm->get_font(NUVIE_FONT_GARG) : NULL;
  if(!s || !f || !inventory_view)
    return;
+ if(u6_ptext_diverting() && Game::get_game()->get_event() && Game::get_game()->get_event()->u6_cast_reading())
+   u6_ptext_wait_cell(); // (4b-3o3: before the cells - the flush prints a pending "Direction-")
  const SDL_Rect a = inventory_view->GetRect();
  bool drawn = false;
  // [U6 orig] plan 109 §513 4b-3o2: the cells 0x16125(0) redrew after the page (ds:054B / 0559, 0x110 / 0x10, 0xB0 + 16 * 0499 / 0x58) - as the
@@ -2444,25 +2504,29 @@ void ViewManager::u6_ptext_draw(const uint8 *low_cursor, uint16 px, uint16 py)
  std::vector<std::pair<SDL_Rect, std::vector<unsigned char> > > over;
  for(int i = 0; u6_spell_over && i <= 26; i++)
    {
-    static const uint8 cx[7] = { 0xB0, 0xC8, 0xE0, 0xF8, 0x08, 0x18, 0x28 }; // (+ 0x100 from column 4)
-    static const uint8 cy[21] = { 0x18, 0x10, 0x18, 0x20, 0x20, 0x20, 0x20, 0x28, 0x28, 0x28, 0x30, 0x30, 0x30, 0x30, 0x38, 0x40, 0x38, 0x40, 0x40, 0x40, 0x40 };
     if(!(u6_spell_cells & (1u << i)))
       continue;
-    const int x = i == 26 ? 0x110 : i >= 21 ? 0xB0 + 16 * (i - 21) : cx[i % 7] + (i % 7 > 3 ? 0x100 : 0), y = i == 26 ? 0x10 : i >= 21 ? 0x58 : cy[i];
+    int x, y;
+    u6_cursor_square(i, x, y);
     SDL_Rect rc = { (Sint16)(a.x + x - 0xB0), (Sint16)(a.y + y - 0x08), 16, 16 };
     over.push_back(std::make_pair(rc, std::vector<unsigned char>(16 * 16 * 4)));
     s->copy_area(&over.back().first, &over.back().second[0]);
    }
- for(int r = 0; r < 12; r++)
-   for(int c = 0; c < 18; c++)
-     if(u6_ptext.ch[r][c])
-       {
-        uint16 x = a.x + c * 8, y = a.y + r * 8;
-        s->fill(Game::get_game()->get_palette()->get_bg_color(), x, y, 8, 8); // (0x31; 0x0F dithered)
-        Font *use = (u6_ptext.garg[r][c] && g) ? g : f;
-        use->drawChar(s, u6_ptext.ch[r][c], x, y, 0x48);
-        drawn = true;
-       }
+ auto cells = [&](const U6PanelText &t)
+   {
+    for(int r = 0; r < 12; r++)
+      for(int c = 0; c < 18; c++)
+        if(t.ch[r][c])
+          {
+           uint16 x = a.x + c * 8, y = a.y + r * 8;
+           s->fill(Game::get_game()->get_palette()->get_bg_color(), x, y, 8, 8); // (0x31; 0x0F dithered)
+           Font *use = (t.garg[r][c] && g) ? g : f;
+           use->drawChar(s, t.ch[r][c], x, y, 0x48);
+           drawn = true;
+          }
+   };
+ if(u6_spell_over)
+   cells(u6_ptext_under); // (4b-3o3: printed before the page)
  if(u6_spell_over) // (W6-1a-2b-4c: 0x21833 over this panel - after the old cells: its clearing cuts them)
    {
     const uint8 bg = Game::get_game()->get_palette()->get_bg_color();
@@ -2489,16 +2553,28 @@ void ViewManager::u6_ptext_draw(const uint8 *low_cursor, uint16 px, uint16 py)
       s->restore_area(&over[i].second[0], &over[i].first, NULL, NULL, false);
     drawn = true;
    }
- if(u6_ptext_input && u6_window == 0xB6BE && u6_ptext.col < 18) // (stage 3d: 0x154AE's waiting glyph)
+ cells(u6_ptext); // (4b-3o3: printed after the page)
+ if(drawn)
+   s->update(a.x, a.y, 18 * 8, 12 * 8); // (after the panel's own update: the scaled surface gets these cells too)
+}
+
+// [U6 orig] 0x154AE's waiting glyph: each iteration draws it again, so it lies over the cursor tile 0x16D as well
+void ViewManager::u6_ptext_glyph()
+{
+ Screen *s = Game::get_game()->get_screen();
+ Font *f = font;
+ Event *ev = Game::get_game()->get_event();
+ if(!s || !f || !inventory_view || !u6_ptext_diverting())
+   return;
+ if(((ev && ev->u6_cast_reading()) || u6_ptext_input) && u6_ptext.col < 18)
    {
+    const SDL_Rect a = inventory_view->GetRect();
     if(u6_ptext_wait >= MSGSCROLL_CURSOR_DELAY) { u6_ptext_phase = (u6_ptext_phase + 1) & 3; u6_ptext_wait = 0; } else u6_ptext_wait++;
     uint16 x = a.x + u6_ptext.col * 8, y = a.y + u6_ptext.row * 8;
     s->fill(Game::get_game()->get_palette()->get_bg_color(), x, y, 8, 8);
     f->drawChar(s, (uint8)(5 + (u6_ptext_phase & 3)), x, y, 0x48);
-    drawn = true;
+    s->update(x, y, 8, 8);
    }
- if(drawn)
-   s->update(a.x, a.y, 18 * 8, 12 * 8); // (after the panel's own update: the scaled surface gets these cells too)
 }
 
 /* [U6 orig] plan 109 §513 C3-2: an ungated 0x1DF45 (the beehive 0x32E63 0x32EBA, the balloon's exit 0x34919 -> 0x1E272(E709),

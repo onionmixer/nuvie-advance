@@ -168,6 +168,7 @@ void PortraitView::Display(bool full_redraw)
       if(u6_overdraw) // plan 109 §513 W2: an ungated 0x1DF45's parts over the Look panel (and over that panel)
         Game::get_game()->get_view_manager()->get_inventory_view()->u6_draw_1df45_parts();
       Game::get_game()->get_view_manager()->u6_ptext_draw(); // plan 109 §513 C3-1b stage 3d: 0xB6BE's text over the Look panel
+      Game::get_game()->get_view_manager()->u6_ptext_glyph();
      }
 }
 

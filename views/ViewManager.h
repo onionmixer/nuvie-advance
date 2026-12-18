@@ -211,8 +211,9 @@ class ViewManager
  // page until the next 0x16125(1); a cell 0x16125(0) redrew lies over it (bits: 049A * 7 + 0499, 21 + 0499 the command row, 26 the icon)
  bool u6_spell_cursor_low = false;
  uint32 u6_spell_cells = 0;
- void u6_spell_over_off() { u6_spell_over = false; u6_spell_under_1df45 = false; u6_spell_cursor_low = false; u6_spell_cells = 0; u6_spell_text.clear_cells(); }
- void u6_page_cell(int c, int r) { if(u6_spell_over) u6_spell_cells |= 1u << (r < 0 ? 26 : r == 3 ? 21 + c : r * 7 + c); } // (0x16125(0) at 0499 c / 049A r)
+ U6PanelText u6_ptext_under; // 4b-3o3: 0xB6BE's cells drawn before the page (u6_ptext keeps those after it)
+ void u6_spell_over_off() { u6_spell_over = false; u6_spell_under_1df45 = false; u6_spell_cursor_low = false; u6_spell_cells = 0; u6_spell_text.clear_cells(); u6_ptext_under.clear_cells(); }
+ void u6_page_cell(int c, int r); // (0x16125(0) at 0499 c / 049A r)
  bool u6_page_cursor_low() const { return u6_spell_over && u6_spell_cursor_low; }
  void u6_spell_page_over(class SpellView *sv, Actor *who = NULL);        // the flag 0x2F969's own doll draw reads (E70B / E6F9[its slot]), set by u6_look_fill    // plan 109 §513 C2a-3c-2: E70D ? E70B : E6F9[04B3] (16125.c 84-86, 1DB44 case 5)
  int selftest_e6f9_hi(int k) const { return (k >= 0 && k < 7) ? u6_e6f9_hi[k] : -1; } // (test only)
@@ -274,6 +275,9 @@ class ViewManager
  uint8 u6_ptext_phase, u6_ptext_wait; // the glyph 5 + phase, advanced every MSGSCROLL_CURSOR_DELAY draws (as MsgScroll's ankh)
  void u6_ptext_poll();         // 0x154AE before a read: the cursor at / past the width -> 0x1753A(0)
  void u6_ptext_key();          // 0x154AE after a key: a space in the cursor cell
+ void u6_ptext_wait_cell();    // plan 109 §513 4b-3o3: one 0x154AE iteration of a key read while 0xB6BE is the window (no glyph)
+ void u6_ptext_glyph();        // 0x154AE's glyph, after everything else on the panel
+ void u6_ptext_mode_fill();    // 0x1D40C's fill (0x67, 0x137, 0x60, 0x100): row 11, columns 10..16
  void u6_ptext_combat(Actor *a); // 0x1D40C: the combat mode's cells repainted and printed (the window kept)
  void u6_ptext_hp(Actor *a);   // 0x2C2E5: a listed member's HP "%3d\n" printed in 0xB6BE, then 0xB6D0   // plan 109 §513 C3-1b stage 3c: 0x15592 - an input char drawn at the cursor (8: back one, a space)
  bool u6_ptext_diverting() const { return game_type == NUVIE_GAME_U6 && u6_window == 0xB6BE; } // the cursor, the text, the flush - the panel's own cells kept out
