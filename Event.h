@@ -681,6 +681,9 @@ friend class Magic; // FIXME
  bool u6_b64f_80 = false; // [U6 orig] PB-4b-5c-5b-2a: ds:B64F == 0x80, the last fresh press was a walk or a direction
  bool u6_press_80 = false; // (the rule at that press; the route that walks / answers takes it over)
  bool u6_press_code_80();
+ bool u6_dir_read(); // a direction prompt's read on the original's screen (04BE 0)
+ bool u6_dir_mouse(uint8 own);
+ bool u6_dir_answered = false; // a held button answered a direction read since the last mouse event
  uint8 u6_pp_mouse_own = 0;
  bool u6_pp_mouse(const SDL_Event *e, bool routable);
  void u6_pp_mouse_discarded(const SDL_Event *e);

@@ -302,6 +302,7 @@ void Event::u6_note_mouse_event(const SDL_Event *e, sint32 x, sint32 y) {
   // [U6 orig] plan 109 §513 PB-4b-4a: 16399.c 38-53 - no button: 04BA = 04BC = 0; a button: 04BC = (04BA was 0), and on every such
   // poll B6A3 / B6A5 = the mouse x / y (3418 / 341A). Telekinesis checks routing first in u6_pp_mouse.
   u6_mouse_fresh = old == 0 && (btn & 3) != 0;
+  u6_dir_answered = false;
   if (u6_mouse_fresh) { // [U6 orig] 0x16438: the press's own code (its route takes it over)
     u6_b64f_80 = false;
     u6_press_80 = u6_press_code_80();
@@ -352,10 +353,37 @@ void Event::u6_held_poll(bool fresh) {
     u6_held_direction();
 }
 
+bool Event::u6_dir_read() {
+  return u6_cursor_active() && mode == INPUT_MODE && input.get_direction && u6_in_dir_prompt();
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-5c-5b-4: the presses of a direction read that are no direction. A second button (04BC 0, 0x16416) is
+ * no press, wherever it is (the held poll goes on: u6_held_direction); a fresh right press on the map with a right-click command is 0xA9 with 0x15747's pick (0x15DCD-0x15E98).
+ * The others: the widgets */
+bool Event::u6_dir_mouse(uint8 own) {
+  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
+  if (!(own & ((1 << SDL_BUTTON_LEFT) | (1 << SDL_BUTTON_RIGHT))))
+    return false;
+  const bool a9 = u6_mouse_fresh && (own & (1 << SDL_BUTTON_RIGHT)) && game->get_command_bar()->get_selected_action() != -1
+                  && x >= 8 && x <= 0xA7 && y >= 8 && y <= 0xA7;
+  if (u6_mouse_fresh && !a9)
+    return false;
+  u6_pp_mouse_own |= own;
+  u6_pp_mouse_claimed = true;
+  if (a9) {
+    const uint8 z = player->get_actor()->get_z();
+    const uint16 wx = WRAPPED_COORD(map_window->get_cur_x() + (x >> 4), z), wy = WRAPPED_COORD(map_window->get_cur_y() + (y >> 4), z);
+    u6_set_pick(wx, wy);
+    u6_map_pick_rec(wx, wy, z);
+    u6_raw_repeat();
+  }
+  return true;
+}
+
 /* [U6 orig] 0x15DC6-0x15E27: a fresh press's code is 0x80 - the command loop or a direction prompt (04BE 0), the map's region,
  * a direction, not the right button with a right-click command (0xA9) */
 bool Event::u6_press_code_80() {
-  const bool prompt = mode == INPUT_MODE && input.get_direction && u6_in_dir_prompt();
+  const bool prompt = u6_dir_read();
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
   if (!u6_cursor_active() || (!prompt && mode != MOVE_MODE && mode != EQUIP_MODE) || x < 8 || x > 0xA7 || y < 8 || y > 0xA7
       || ((view_manager->u6_mouse_btn & 2) && game->get_command_bar()->get_selected_action() != -1))
@@ -395,7 +423,7 @@ void Event::u6_press_ref(sint16 &cx, sint16 &cy) {
  * PB-4b-5c-5b-2a: with B64F 0x80 (held since a walk's or a direction's press) the code is returned and answers the read, but for the
  * direction of a blocked step (0x15E07: ds:17AE, d == B6D9). Not yet: the command loop walking on (5b-2b) */
 void Event::u6_held_direction() {
-  if (mode != INPUT_MODE || !input.get_direction || !u6_in_dir_prompt())
+  if (!u6_dir_read())
     return;
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
   if (x < 8 || x > 0xA7 || y < 8 || y > 0xA7) // ds:052B's region 0
@@ -409,6 +437,7 @@ void Event::u6_held_direction() {
     return;
   u6_b6d9 = d;
   if (u6_b64f_80) {
+    u6_dir_answered = true;
     SDL_Rect a = map_window->GetRect();
     map_window->select_target(a.x + x, a.y + y); // (as a press there)
   }
@@ -4988,6 +5017,15 @@ void Event::u6_raw_repeat() {
     cancelAction();
     if (inv)
       u6_release_inv_focus();
+    if (c != 0x82 && c != 0x89 && c != 0xAA)
+      u6_latch_pending = true;
+    return;
+  }
+  if (cb && mode == INPUT_MODE && (last_mode == CAST_MODE || last_mode == SPELL_MODE) && magic && magic->is_waiting_for_direction()) {
+    // [U6 orig] PB-4b-5c-5b-4: a spell's direction read (0x24031 / 0x2542D) gets 2CC5, not 0x80 -> "nowhere"; the latch as above
+    const sint8 pa = cb->get_selected_action();
+    const int c = pa < 0 ? 0xFF : 0x81 + pa;
+    u6_spell_dir_return();
     if (c != 0x82 && c != 0x89 && c != 0xAA)
       u6_latch_pending = true;
     return;
@@ -11670,6 +11708,8 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
   u6_pp_mouse_own &= (uint8) ~own;
   if (routable && u6_tk_focus >= 0)
     return u6_tk_mouse(own);
+  if (routable && (u6_dir_read() || (u6_dir_answered && !u6_mouse_fresh))) // (this event's poll may have answered the read: 04BC 0 still)
+    return u6_dir_mouse(own);
   if (!routable || !game_type_u6() || !game->is_orig_style() || !u6_pp_read())
     return false;
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
