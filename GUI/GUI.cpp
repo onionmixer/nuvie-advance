@@ -266,7 +266,7 @@ GUI:: HandleEvent(SDL_Event *event)
 			sint32 my = event->type == SDL_MOUSEMOTION ? event->motion.y : event->button.y;
 			screen->u6_event_coords(&mx, &my);
 			game->get_event()->u6_note_mouse_event(event, mx, my);
-			game->get_event()->u6_held_poll(); // (4b-3q2: 0x1641C before 0x1642B handles the press)
+			game->get_event()->u6_held_poll(event->type == SDL_MOUSEBUTTONDOWN && game->get_event()->u6_mouse_fresh); // (4b-3q2: 0x1641C before 0x1642B handles the press)
 			// [U6 orig] 0x1641C, 0x15E75: held motion in Telekinesis, presses and their releases before widgets.
 			if(event->type != SDL_MOUSEMOTION || game->get_event()->u6_tk_focus >= 0)
 				u6_taken = game->get_event()->u6_pp_mouse(event, !block_input && !dragging

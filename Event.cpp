@@ -338,12 +338,56 @@ bool Event::u6_held_read() const {
 /* [U6 orig] plan 109 §513 4b-3q1: 0x163FE-0x16423 - with a button down every poll copies the mouse to B6A3 / B6A5, before the
  * keyboard (0x1645E), whatever the region and whether the press is new. nuvie's own left gesture on the map (a click's Look, a
  * double click's Use, a drag) keeps its press pixel */
-void Event::u6_held_poll() {
+void Event::u6_held_poll(bool fresh) {
   if (!game_type_u6() || !(view_manager->u6_mouse_btn & 3) || !u6_cursor_active() || !u6_held_read()
       || map_window->u6_left_gesture((view_manager->u6_mouse_btn & 1) != 0 && (mode == MOVE_MODE || mode == EQUIP_MODE)))
     return;
   u6_cursor_px = view_manager->u6_mouse_x;
   u6_cursor_py = view_manager->u6_mouse_y;
+  if (!fresh) // (the press itself: the press routes)
+    u6_held_direction();
+}
+
+/* [U6 orig] ds:04CA / 04CB, the pixel a direction prompt's press is taken from: 0x58 for the view centre, or the byte
+ * 0x58 + 16 * (object - view centre) - Telekinesis 0x24006-0x24022, Move's "To " 0x31623-0x31640 */
+void Event::u6_press_ref(sint16 &cx, sint16 &cy) {
+  cx = cy = 0x58;
+  uint16 rx, ry;
+  if (u6_dir_ref_set) {
+    rx = (uint16) u6_dir_ref_x;
+    ry = (uint16) u6_dir_ref_y;
+  } else if (last_mode == PUSH_MODE && (push_obj || push_actor)) {
+    rx = push_actor ? push_actor->get_x() : push_obj->x;
+    ry = push_actor ? push_actor->get_y() : push_obj->y;
+  } else
+    return;
+  uint8 z;
+  map_window->get_level(&z);
+  const sint16 wrap = (sint16)(WRAPPED_COORD(-1, z) + 1);
+  sint16 dx = (sint16) WRAPPED_COORD(rx - (map_window->get_cur_x() + 5), z), dy = (sint16) WRAPPED_COORD(ry - (map_window->get_cur_y() + 5), z);
+  if (dx >= wrap / 2) dx -= wrap;
+  if (dy >= wrap / 2) dy -= wrap;
+  cx = (sint16)((0x58 + 16 * dx) & 0xFF);
+  cy = (sint16)((0x58 + 16 * dy) & 0xFF);
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-5c-5b: in a direction prompt (04BE 0) a held button's poll on the map writes B6D9 (0x15DC6-0x15E27)
+ * before 0x1643D drops its 0x80 (B64F != 0x80: the last fresh press was no direction and no walk). Not at the centre, not with the right button when
+ * there is a right-click command (0x15DCD: ds:2CC5). Wind Change's "nowhere." sets the wind to it (0x2545C).
+ * Not yet: B64F 0x80, where the held code answers the read */
+void Event::u6_held_direction() {
+  if (mode != INPUT_MODE || !input.get_direction || !u6_in_dir_prompt())
+    return;
+  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
+  if (x < 8 || x > 0xA7 || y < 8 || y > 0xA7) // ds:052B's region 0
+    return;
+  if ((view_manager->u6_mouse_btn & 2) && game->get_command_bar()->get_selected_action() != -1)
+    return;
+  sint16 cx, cy;
+  u6_press_ref(cx, cy);
+  const sint8 d = u6_press_dir((sint16)(x - cx), (sint16)(y - cy));
+  if (d >= 0)
+    u6_b6d9 = d;
 }
 
 bool Event::update() {
@@ -960,17 +1004,10 @@ bool Event::select_target(uint16 x, uint16 y, uint8 z, sint8 sub_x, sint8 sub_y)
       // the reference pixel ds:04CA/04CB - 0x58 for the view centre, or (0x58 + 16 * (object - view centre)) as a
       // byte for Telekinesis (0x24006-0x24022)
       sint16 vx = map_window->get_cur_x(), vy = map_window->get_cur_y();
-      sint16 wrap = (sint16)(WRAPPED_COORD(-1, z) + 1);
       // the press pixel: view square i covers pixels [16i, 16i + 16) (0x15694: px >> 4), the centre square 5 has 0x58
       sint16 px = (sint16)(16 * WRAPPED_COORD(x - vx, z) + sub_x), py = (sint16)(16 * WRAPPED_COORD(y - vy, z) + sub_y);
-      sint16 cx = 0x58, cy = 0x58;
-      if (u6_dir_ref_set) {
-        sint16 dx = (sint16)WRAPPED_COORD(u6_dir_ref_x - (vx + 5), z), dy = (sint16)WRAPPED_COORD(u6_dir_ref_y - (vy + 5), z);
-        if (dx >= wrap / 2) dx -= wrap;
-        if (dy >= wrap / 2) dy -= wrap;
-        cx = (sint16)((0x58 + 16 * dx) & 0xFF);
-        cy = (sint16)((0x58 + 16 * dy) & 0xFF);
-      }
+      sint16 cx, cy;
+      u6_press_ref(cx, cy);
       sint8 d = u6_press_dir((sint16)(px - cx), (sint16)(py - cy));
       if (d < 0)
         return select_direction(0, 0);
