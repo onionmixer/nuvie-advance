@@ -733,8 +733,15 @@ GUI_status InventoryView::KeyDown(SDL_Keysym key)
             moveCursorRelative(1, 0);
             break;
         case DO_ACTION_KEY:
+        {
+            // [U6 orig] plan 109 §513 4b-3q3: 0x16A7A 0x16125(2); an idle Enter on a readied object (0xA8) ends in 0x17200's
+            // 0x16125(1) - a grid cell's two pixels are the same
+            const bool unready = u6ev->get_mode() == EQUIP_MODE && cursor_pos.area == INVAREA_DOLL && get_objAtCursor();
+            u6ev->u6_panel_pixel(true);
             select_objAtCursor();
+            if(unready) u6ev->u6_panel_pixel();
             break;
+        }
         case TOGGLE_CURSOR_KEY :
         	// [U6 orig] plan 109 §513 2c-1 stage 2: 0x16399's TAB ignores E70D - allowed in its view too (not while picking a pocket)
         	// [U6 orig] plan 109 §513 PB-4b-3a: Pickpocket's read too (16399.c 231-233: 0x16125(0), 0492 = 1 - Event::u6_pp_key)
@@ -864,6 +871,7 @@ void InventoryView::u6_cursor_move(sint8 dx, sint8 dy)
         if(r >= 0 && r <= 2 && x >= 3) { cursor_pos.area = INVAREA_LIST; cursor_pos.x = x - 3; }
         else if(r == -1) { u6_top_col = x; if(x >= 3) cursor_pos.x = x - 3; }
         update_cursor();
+        ev->u6_panel_pixel(); // 0x17200: 0x16125(1)
         return;
     }
     if(step == U6_PAGE_DOWN) { // 0x96: 0x1E45A
@@ -871,6 +879,7 @@ void InventoryView::u6_cursor_move(sint8 dx, sint8 dy)
         if(r == 3) cursor_pos.x = x < 0 ? 0 : x > 4 ? 4 : x;
         else if(x >= 3) { cursor_pos.area = INVAREA_LIST; cursor_pos.x = x - 3; }
         update_cursor();
+        ev->u6_panel_pixel();
         return;
     }
     if(step == U6_IGNORE)
@@ -879,6 +888,7 @@ void InventoryView::u6_cursor_move(sint8 dx, sint8 dy)
     else ev->u6_pp_unknown(); // (plan 109 §513 PB-4b-1: B6B3 not modelled - Pickpocket's read result not used)
     u6_oob_restore_icon();
     u6_cursor_set_0499(x, y); // 0x16125(1)
+    ev->u6_panel_pixel();
 }
 
 /* Put cursor over the next slot or icon in relative direction new_x, new_y. */

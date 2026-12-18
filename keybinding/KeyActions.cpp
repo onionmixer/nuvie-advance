@@ -511,6 +511,7 @@ void ActionToggleCursor(int const *params)
 		{
 			EVENT->get_input()->select_from_inventory = false; // a stale flag from a cancelled inventory focus
 			EVENT->moveCursorToInventory();
+			if(EVENT->u6_focus2()) EVENT->u6_panel_pixel(); // 0x16DB0: 0x16125(1)
 			// [U6 orig] 0x16DA6-0x16DD6: only TAB from focus 0 seeds 5,5 / range 7 / 0497 = 1,
 			// after opening the inventory focus. newAction(EQUIP_MODE) drops the old cell.
 			PortraitView *portrait = VIEW_MANAGER->get_portrait_view();
@@ -536,6 +537,7 @@ void ActionToggleCursor(int const *params)
 				if(slot >= 0)
 					INVENTORY_VIEW->set_party_member((uint8)slot);
 			}
+			if(EVENT->u6_focus2()) EVENT->u6_panel_pixel(); // [U6 orig] 0x169C1: 0x16125(1)
 		}
 		else // cursor is on inventory
 			EVENT->moveCursorToMapWindow(true);

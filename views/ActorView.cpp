@@ -465,6 +465,7 @@ GUI_status ActorView::KeyDown(SDL_Keysym key)
 			moveCursorToButton(cursor_pos.x + 1);
 			break;
 		case DO_ACTION_KEY:
+			u6ev->u6_panel_pixel(true); // [U6 orig] 0x16A7A (4b-3q3)
 			select_button();
 			break;
 		case NORTH_KEY: // would otherwise move invisible mapwindow cursor

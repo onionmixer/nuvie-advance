@@ -1521,6 +1521,8 @@ void ViewManager::u6_panel_refresh()
 {
  if(!u6_033a)
    return;
+ // [U6 orig] 0x13ADB: 0x16125(1) after the panel's draw - the cursor's pixel with 0492 2 (4b-3q3)
+ struct U6Pixel { ~U6Pixel() { Event *e = Game::get_game()->get_event(); if(e->u6_focus2()) e->u6_panel_pixel(); } } u6_pixel;
  if(u6_oob >= 0 && game_type == NUVIE_GAME_U6) // [U6 orig] plan 109 §513 W6-1b-2b-1: 0x13A67 (033A) 04B3 = 2CC3 >= 0 (13A67.c 9-12)
    {
     sint8 solo = Game::get_game()->get_player()->u6_solo_member();

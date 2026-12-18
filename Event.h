@@ -439,6 +439,11 @@ friend class Magic; // FIXME
  sint16 u6_right_px = 0x58, u6_right_py = 0x58; // the last right press (a command run on the release took its 0xA9 there)
  bool u6_held_read() const;
  void u6_held_poll();
+ // [U6 orig] 0x16125 (plan 109 §513 4b-3q3): with 0492 2 on 0x92 / 0x90 every call writes B6A3 / B6A5 = the cursor's cell
+ bool u6_focus2();                        // 0492 is 2, whatever nuvie shows
+ void u6_panel_pixel(bool enter = false); // 0x16125(0) / (1); enter: 0x16125(2), the table's pixel
+ void u6_panel_cell_pixel(int c, int r, bool enter = false);
+ bool u6_release_acts = false;            // a button's release is handled: nuvie's action of a press (the original polls the held button after it)
  struct U6PressPixel { // a command run after its press: its own pixel while it runs, then the last held one again
   Event *e; sint16 x, y; bool on;
   U6PressPixel(Event *ev) : e(ev), x(0), y(0), on(false) {}
@@ -533,7 +538,6 @@ friend class Magic; // FIXME
  bool u6_spell_hidden = false; // PB-4b-5c-1: a focus-0 spell's target read started with no cursor (until TAB / its end)
  sint8 u6_tk_focus = -1; // [U6 orig] 0x23EB2: interactive Telekinesis target, 0 hidden, 1 map, 2 panel, -1 untracked
  bool u6_tk_opening = false;
- sint16 u6_tk_old_px, u6_tk_old_py;
  int u6_tk_dir_rec = -1; // [U6 orig] B6B3 before 0x24031
  bool u6_tk_panel_input(const SDL_Event *event);
  void u6_tk_panel_fallback();
