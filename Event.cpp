@@ -9983,7 +9983,8 @@ bool Event::u6_tk_member_key(int code, SDL_Keycode sym, int button) {
   if (!code || (sym == SDLK_F10 && code != 0x91))
     return false;
   const int member = view_manager->u6_logical_view()->get_party_member_num();
-  if (!u6_tk_member_ready(code, member))
+  // [U6 orig] 0x15971: the combat icon reads ds:3533 + 04B3, also past the roster (0x17142); codes > 0 with it: m2c.
+  if (!u6_tk_member_ready(code, member, code < 0 && view_manager->u6_oob >= 0))
     return false;
   if (u6_tk_focus == 2)
     u6_tk_opening = false;
@@ -10069,7 +10070,9 @@ bool Event::u6_tk_member_ready(int code, int member, bool oob_ok) {
     if (!party->get_actor(i))
       return false;
 
-  if (code < 0 && (iv->u6_oob_shown() || (member && party->get_actor(member)->get_combat_mode() > ACTOR_WT_ASSAULT)))
+  // 0x159A4 with 04B3 past the roster: the icon must hit the out-of-party inventory (u6_oob_combat_icon).
+  if (code < 0 && (oob_ok ? panel != iv || !iv->u6_oob_shown()
+                          : iv->u6_oob_shown() || (member && party->get_actor(member)->get_combat_mode() > ACTOR_WT_ASSAULT)))
     return false;
 
   return true;
