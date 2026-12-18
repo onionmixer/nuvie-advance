@@ -10290,14 +10290,20 @@ bool Event::u6_tk_mouse(uint8 own) {
         return false;
     }
   }
+  // [U6 orig] 0x15E75 -> 0x1595D / 0x158F7 / 0x15747 and the held poll 0x1641C have no 04B3 guard (0x15971 tests only 04B3 != 0, no
+  // roster bound): an out-of-party panel (0x17142) takes presses as in party, on the caches of the root drawn (the icon:
+  // u6_oob_combat_icon). Fresh bar / outside presses: not yet.
+  const bool oob = view_manager->u6_oob >= 0 && panel != pv && (side || !u6_mouse_fresh);
   if (u6_prompt_no_cursor != (u6_tk_focus == 0) || map_window->get_show_cursor() != (u6_tk_focus == 1)
-      || input.select_from_inventory != (u6_tk_focus == 2 && inv) || iv->u6_oob_shown() || !u6_tk_member_ready(code, member))
+      || input.select_from_inventory != (u6_tk_focus == 2 && inv) || (oob ? inv && !iv->u6_oob_shown() : iv->u6_oob_shown())
+      || !u6_tk_member_ready(code, member, oob && code <= 0))
     return false;
   if (inv) {
     InventoryWidget *w = iv->get_inventory_widget();
     if (u6_inv_root < 0
         || (w->get_container() ? U6ObjListBridge::get()->obj_record(w->get_container()) != u6_inv_root
-                               : w->get_actor() != game->get_party()->get_actor(member) || w->get_actor()->get_actor_num() != u6_inv_root))
+                               : !w->get_actor() || (!oob && w->get_actor() != game->get_party()->get_actor(member))
+                                 || w->get_actor()->get_actor_num() != u6_inv_root))
       return false;
   }
 
