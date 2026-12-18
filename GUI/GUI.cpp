@@ -266,6 +266,7 @@ GUI:: HandleEvent(SDL_Event *event)
 			sint32 my = event->type == SDL_MOUSEMOTION ? event->motion.y : event->button.y;
 			screen->u6_event_coords(&mx, &my);
 			game->get_event()->u6_note_mouse_event(event, mx, my);
+			game->get_event()->u6_held_poll(); // (4b-3q2: 0x1641C before 0x1642B handles the press)
 			// [U6 orig] 0x1641C, 0x15E75: held motion in Telekinesis, presses and their releases before widgets.
 			if(event->type != SDL_MOUSEMOTION || game->get_event()->u6_tk_focus >= 0)
 				u6_taken = game->get_event()->u6_pp_mouse(event, !block_input && !dragging
@@ -273,7 +274,7 @@ GUI:: HandleEvent(SDL_Event *event)
 		}
 	}
 	// [U6 orig] plan 109 §513 4b-3q1: the poll 0x163CF-0x16423 comes before the keyboard 0x1645E
-	if(Game::get_game() && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->get_event())
+	else if(Game::get_game() && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->get_event())
 		Game::get_game()->get_event()->u6_held_poll();
 	// [U6 orig] a key read drops the mouse walk target ds:04C6/04C8 (0x16464-0x1646E), whichever widget takes the
 	// key; modifier keys alone are no BIOS key (plans 47, 48)

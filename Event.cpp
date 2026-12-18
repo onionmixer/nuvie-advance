@@ -313,7 +313,7 @@ void Event::u6_note_mouse_event(const SDL_Event *e, sint32 x, sint32 y) {
 }
 
 /* [U6 orig] plan 109 §513 4b-3q1: a key read of 0x16399 is running - the command loop, a command's target, the Look wait, the
- * scroll's page break or line. Not here: the Cast list and other key redirects, the spells' target reads (4b-3q2) */
+ * scroll's page break or line, the Cast list, a spell's target */
 bool Event::u6_held_read() const {
   GUI *g = game->get_gui();
   if (game->user_paused() || g->get_block_input() || view_manager->gumps_are_active())
@@ -328,8 +328,9 @@ bool Event::u6_held_read() const {
       return scroll->is_input_open() || scroll->get_page_break();
     return pv && locked == (GUI_Widget *) pv && pv->get_waiting();
   }
-  return mode == MOVE_MODE || mode == EQUIP_MODE || mode == ATTACK_MODE
-         || (mode == INPUT_MODE && last_mode != CAST_MODE && last_mode != SPELL_MODE);
+  // (4b-3q2: the Cast list and the other key redirects, the spells' target reads, the spellbook opened by Look)
+  return mode == MOVE_MODE || mode == EQUIP_MODE || mode == ATTACK_MODE || mode == INPUT_MODE || mode == KEYINPUT_MODE
+         || (mode == LOOK_MODE && looking_at_spellbook);
 }
 
 /* [U6 orig] plan 109 §513 4b-3q1: 0x163FE-0x16423 - with a button down every poll copies the mouse to B6A3 / B6A5, before the
@@ -10763,8 +10764,9 @@ bool Event::u6_tk_panel_input(const SDL_Event *event) {
 
 void Event::u6_tk_panel_fallback() {
   if (u6_tk_opening) {
-    u6_cursor_px = u6_tk_old_px;
-    u6_cursor_py = u6_tk_old_py;
+    const bool held = view_manager->u6_mouse_btn & 3; // (4b-3q2: the poll of a held button is newer than the opening's cursor)
+    u6_cursor_px = held ? view_manager->u6_mouse_x : u6_tk_old_px;
+    u6_cursor_py = held ? view_manager->u6_mouse_y : u6_tk_old_py;
   }
   u6_tk_reset();
   map_window->centerCursor();
