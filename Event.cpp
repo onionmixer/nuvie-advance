@@ -4577,7 +4577,7 @@ void Event::u6_raw_char(uint16 c, const char *str) {
   if (u6_tk_alt_ready()) {
     if (c == 0x80 && u6_tk_raw_direction())
       return;
-    if (((c >= 0x90 && c <= 0x96) || c == 0x99 || c == 0x9A || c == 0x9F || c == 0xA0 || c == 0xA6) && u6_tk_raw_panel(c))
+    if (((c >= 0x90 && c <= 0x96) || c == 0x99 || c == 0x9A || c == 0x9F || c == 0xA0 || (c >= 0xA6 && c <= 0xA8)) && u6_tk_raw_panel(c))
       return;
     // [U6 orig] 0x170BF, 0x17359: return without a pick.
     if (((c >= 0x81 && c <= 0x8F) || c == 0x97 || c == 0x98 || (c >= 0x9B && c <= 0x9E)
@@ -4681,6 +4681,21 @@ bool Event::u6_raw_panel(uint16 c, int *tk_member) {
       break;
     case 0xA7: // 0x171F4: Ready 0x1E69B(B6B3)
     case 0xA8: // 0x171FB: Unready 0x1E988(B6B3)
+      if (tk_member) { // [U6 orig] 4b-3n3: typed in the read - 0x17200 and 0x17364 after it, refused ("Can't be readied!") or not
+        Obj *o = u6_raw_ready_obj(c == 0xA7);
+        if (!o) { // (W6-1b-4b: the record's own odd route in 0x1E69B / 0x1E988 - nothing changed)
+          if (getenv("U6_OBJLIST_TRACE"))
+            fprintf(stderr, "U6OBJLIST stop: Telekinesis %02X B6B3 %d: not modelled\n", c, (int) (sint16) u6_pick_rec);
+          return true;
+        }
+        if (c == 0xA7)
+          u6_ready(o);
+        else
+          u6_unready(o);
+        if (u6_tk_focus == 2)
+          u6_cast_panel_cursor(view_manager->u6_logical_view());
+        break;
+      }
       u6_raw_ready(c == 0xA7);
       break;
     case 0xA2: // W6-1b-5a: the spell list's circle / page buttons (0x1720B / 0x17299 / 0x17303 / 0x1724F) while it shows
@@ -4783,15 +4798,22 @@ bool Event::u6_raw_root(int rec, bool reset_row) {
  * roster[04B3] or E709): a record an actor holds (in its inventory / a bag in it / readied) - not readied for 0xA7, readied
  * for 0xA8 - goes through u6_ready / u6_unready (roster[04B3]'s strength and effects, the holder's slots). Anything else (a
  * map record, an actor record, -1, the other readied state): W6-1b-4b - no effect yet, traced. */
-bool Event::u6_raw_ready(bool ready) {
+Obj *Event::u6_raw_ready_obj(bool ready) {
   const sint16 rec = (sint16) u6_pick_rec;
   Obj *o = rec >= 0x100 ? U6ObjListBridge::get()->record_obj(rec) : NULL;
   Actor *h = o ? o->get_actor_holding_obj() : NULL;
   if (!o || !h || (ready ? o->is_readied() : !o->is_readied())) {
     if (getenv("U6_SCROLL_TRACE"))
       fprintf(stderr, "U6RAWPANEL %s B6B3 %d (W6-1b-4b)\n", ready ? "ready" : "unready", (int) rec); // (test only)
-    return false;
+    return NULL;
   }
+  return o;
+}
+
+bool Event::u6_raw_ready(bool ready) {
+  Obj *o = u6_raw_ready_obj(ready);
+  if (!o)
+    return false;
   return ready ? u6_ready(o) : u6_unready(o);
 }
 
@@ -10112,7 +10134,7 @@ bool Event::u6_tk_raw_panel(uint16 code) {
     return false;
   if ((code == 0x90 || code == 0x92) && u6_tk_view_code(code))
     return true;
-  if ((code == 0x9F || code == 0xA0) // [U6 orig] 4b-3n1 / 3n2: the inventory panel on E709; others the fallback
+  if ((code == 0x9F || code == 0xA0 || code == 0xA7 || code == 0xA8) // [U6 orig] 4b-3n1 / 3n2 / 3n3: the inventory panel on E709; others the fallback
       && (panel != iv || !iv->get_inventory_widget() || iv->selftest_locked() || u6_inv_root < 0
           || (iv->get_inventory_widget()->get_container()
                 ? U6ObjListBridge::get()->obj_record(iv->get_inventory_widget()->get_container()) != u6_inv_root
