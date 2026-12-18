@@ -11737,15 +11737,17 @@ bool Event::u6_panel_obj_hit(sint16 x, sint16 y, int &rec, int &px, int &py) {
  * (u6_pp_row_enter, PB-4b-2b-2); x 0xF0-0xF7 y < 0x58: y 0x20-0x27 with 07CE != 0 0x95, y 0x48-0x4F with E6F6 - 07CE > 0xC 0x96
  * (0x17199 / 0x171A4: 0x1E48E / 0x1E45A - u6_raw_page); any other 0 -> 0x15747 (15747.c 9 / 31-41): B6AF = B6B1 = -1, 0x1E4B7 /
  * 0x1E55E miss: B6B3 -1, B6DF 0 - no code, the read goes on. The map focus (0492 1) stays: no mouse code writes 0492 (0x91 does: 0).
- * Not modelled: 0x16125(1)'s B6A3 / B6A5 = the cursor cell's pixel after a code with 0492 2 (16125.c 37-60: every panel path - PB-4b-6) */
+ * 0x16125(1) after a code with 0492 2 (B6A3 / B6A5 = the cursor cell's pixel, 16125.c 37-60): the page here, the others by 0x13A67 (u6_panel_refresh) */
 void Event::u6_pp_mouse_panel(sint16 x, sint16 y) {
   const bool mapf = !u6_prompt_no_cursor && map_window->get_show_cursor();
   const int act = u6_panel_mouse_button(x, y, view_manager->get_inventory_view());
   if (act >= 0 && act <= 4)
     u6_pp_row_enter(act);
-  else if (act >= 5)
+  else if (act >= 5) {
     u6_raw_page(act == 6); // (0x1E48E / 0x1E45A's own tests inside)
-  else {
+    if (u6_focus2())
+      u6_panel_pixel(); // [U6 orig] 0x17200: 0x16125(1) (4b-3q4b2)
+  } else {
     u6_pick_rec = -1; u6_pick_x = -1; u6_pick_y = -1; u6_pick_dark = 0;
   }
   if (mapf && act != 1)
@@ -11755,7 +11757,7 @@ void Event::u6_pp_mouse_panel(sint16 x, sint16 y) {
 /* [U6 orig] plan 109 §513 PB-4b-4b-3: a fresh press on the stats panel (04C0 0x90) - 0x15D54 R2 -> 0x158F7 (158F7.c 8-30): y > 0x57 with
  * x 0xB0-0xBF 0x9A, 0xC0-0xCF 0x91, 0xD0-0xDF 0x92 (B6B3 = -1), 0xE0-0xEF 0x99 -> 0x17099 as the stats cursor's Enter (u6_pp_stats_button);
  * anything else 0: no 0x15747 for 0x90, nothing written, the read goes on. The stats cursor stays on its button (no 0x16125(2) - the
- * click's pixel is B6A3 / B6A5); the map focus stays but for 0x91 (0492 = 0), as u6_pp_mouse_panel. 0x16125(1)'s pixel write: PB-4b-6 */
+ * click's pixel is B6A3 / B6A5); the map focus stays but for 0x91 (0492 = 0), as u6_pp_mouse_panel. 0x16125(1)'s pixel: u6_panel_refresh */
 void Event::u6_pp_mouse_stats(sint16 x, sint16 y) {
   const int b = u6_panel_mouse_button(x, y, NULL);
   if (b < 0)
