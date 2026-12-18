@@ -132,6 +132,8 @@ class MapWindow: public GUI_Widget
  bool u6_walk_sample_new, u6_walk_new; // plan 47: the first sample of a walking press / its first step not yet tried
  bool look_on_left_click;
  bool u6_idle_press = false;
+ bool u6_gesture = false; // plan 109 §513 4b-3q1: an idle left press on the map (nuvie's click / double click / drag) and its pixel
+ sint16 u6_gesture_px = 0x58, u6_gesture_py = 0x58;
  bool looking; // used to stop look_on_left_click from triggering during mouseup from left button walking, failed drag, or input mode
 
  bool window_updated;
@@ -206,6 +208,7 @@ class MapWindow: public GUI_Widget
  void set_roof_mode(bool roofs);
  void set_roof_display_mode(enum RoofDisplayType mode) { roof_display = mode; }
  void set_walking(bool state);
+ bool u6_left_gesture(bool held_idle) { if(!held_idle) u6_gesture = false; return u6_gesture && !walking; }
  void u6_walk_start() { u6_walk_sample_new = u6_walk_new = true; } // a new walking press (plan 47)
  int u6_walk_update(int mx, int my, sint8 delay_override = -1);
  void u6_wizard_eye_input(sint8 d);

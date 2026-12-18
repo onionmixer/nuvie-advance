@@ -2710,7 +2710,11 @@ GUI_status MapWindow::MouseDelayed(int x, int y, int button)
     }
     game->get_scroll()->display_string("Look-");
     event->set_mode(LOOK_MODE);
-    event->u6_face_cursor(); // [U6 orig] 0x302F7's turn, by the press pixel (plan 102b)
+    {
+        Event::U6PressPixel press(event); // (4b-3q1: another press may have come since; its pixel stays)
+        press.take(u6_gesture_px, u6_gesture_py);
+        event->u6_face_cursor(); // [U6 orig] 0x302F7's turn, by the press pixel (plan 102b)
+    }
     event->lookAtCursor(true, original_obj_loc.x, original_obj_loc.y, original_obj_loc.z, look_obj, look_actor);
     look_obj = NULL; look_actor = NULL;
 
@@ -2740,6 +2744,7 @@ GUI_status MapWindow::MouseDouble(int x, int y, int button)
     {
         int wx, wy;
         mouseToWorldCoords(x, y, wx, wy);
+        event->u6_note_cursor(u6_gesture_px, u6_gesture_py); // (4b-3q1: the press, as MouseDelayed)
         event->multiuse((uint16)wx, (uint16)wy);
     }
     looking = false;
@@ -2778,6 +2783,8 @@ GUI_status MapWindow::MouseDown (int x, int y, int button)
 	if(button == USE_BUTTON && event->u6_cursor_active())
 	{
 		u6_idle_press = event->get_mode() == MOVE_MODE || event->get_mode() == EQUIP_MODE;
+		u6_gesture = u6_idle_press;
+		u6_gesture_px = (sint16)(x - area.x); u6_gesture_py = (sint16)(y - area.y);
 		if(!u6_idle_press)
 		{
 			set_mouseup(0, button);

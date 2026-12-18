@@ -297,13 +297,50 @@ void Event::u6_note_mouse_event(const SDL_Event *e, sint32 x, sint32 y) {
   else
     return;
   view_manager->u6_mouse_note(btn, x, y);
+  if (!(btn & 1) || (e->type == SDL_MOUSEBUTTONDOWN && e->button.button == SDL_BUTTON_LEFT))
+    map_window->u6_left_gesture(false); // (4b-3q1: the left gesture is over; MapWindow::MouseDown sets the new one)
   // [U6 orig] plan 109 §513 PB-4b-4a: 16399.c 38-53 - no button: 04BA = 04BC = 0; a button: 04BC = (04BA was 0), and on every such
   // poll B6A3 / B6A5 = the mouse x / y (3418 / 341A). Telekinesis checks routing first in u6_pp_mouse.
   u6_mouse_fresh = old == 0 && (btn & 3) != 0;
+  if (e->type == SDL_MOUSEBUTTONDOWN && e->button.button == SDL_BUTTON_RIGHT) {
+    u6_right_px = view_manager->u6_mouse_x;
+    u6_right_py = view_manager->u6_mouse_y;
+  }
   if ((btn & 3) != 0 && game_type_u6() && u6_pp_read()) {
     u6_cursor_px = view_manager->u6_mouse_x;
     u6_cursor_py = view_manager->u6_mouse_y;
   }
+}
+
+/* [U6 orig] plan 109 §513 4b-3q1: a key read of 0x16399 is running - the command loop, a command's target, the Look wait, the
+ * scroll's page break or line. Not here: the Cast list and other key redirects, the spells' target reads (4b-3q2) */
+bool Event::u6_held_read() const {
+  GUI *g = game->get_gui();
+  if (game->user_paused() || g->get_block_input() || view_manager->gumps_are_active())
+    return false;
+  U6ObjListBridge *b = U6ObjListBridge::get();
+  if (b->effect_busy() || b->effects_frame_refused() || b->rest_owner || b->in_operation())
+    return false;
+  GUI_Widget *locked = g->get_locked_widget();
+  if (locked) {
+    PortraitView *pv = view_manager->get_portrait_view();
+    if (locked == (GUI_Widget *) scroll)
+      return scroll->is_input_open() || scroll->get_page_break();
+    return pv && locked == (GUI_Widget *) pv && pv->get_waiting();
+  }
+  return mode == MOVE_MODE || mode == EQUIP_MODE || mode == ATTACK_MODE
+         || (mode == INPUT_MODE && last_mode != CAST_MODE && last_mode != SPELL_MODE);
+}
+
+/* [U6 orig] plan 109 §513 4b-3q1: 0x163FE-0x16423 - with a button down every poll copies the mouse to B6A3 / B6A5, before the
+ * keyboard (0x1645E), whatever the region and whether the press is new. nuvie's own left gesture on the map (a click's Look, a
+ * double click's Use, a drag) keeps its press pixel */
+void Event::u6_held_poll() {
+  if (!game_type_u6() || !(view_manager->u6_mouse_btn & 3) || !u6_cursor_active() || !u6_held_read()
+      || map_window->u6_left_gesture((view_manager->u6_mouse_btn & 1) != 0 && (mode == MOVE_MODE || mode == EQUIP_MODE)))
+    return;
+  u6_cursor_px = view_manager->u6_mouse_x;
+  u6_cursor_py = view_manager->u6_mouse_y;
 }
 
 bool Event::update() {
@@ -345,6 +382,7 @@ bool Event::update() {
     game->set_mouse_pointer(0);
 
   u6_command_checkpoint(); // [U6 orig] plan 109 §513 2b-1: the panel redrawn before the next read, not at the next key only
+  u6_held_poll(); // [U6 orig] plan 109 §513 4b-3q1: the next read's poll
   return true;
 }
 

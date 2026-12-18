@@ -272,6 +272,9 @@ GUI:: HandleEvent(SDL_Event *event)
 				                                           && !(locked_widget && locked_widget->Status() == WIDGET_VISIBLE));
 		}
 	}
+	// [U6 orig] plan 109 §513 4b-3q1: the poll 0x163CF-0x16423 comes before the keyboard 0x1645E
+	if(Game::get_game() && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->get_event())
+		Game::get_game()->get_event()->u6_held_poll();
 	// [U6 orig] a key read drops the mouse walk target ds:04C6/04C8 (0x16464-0x1646E), whichever widget takes the
 	// key; modifier keys alone are no BIOS key (plans 47, 48)
 	if(event->type == SDL_KEYDOWN && !(event->key.keysym.sym >= SDLK_LCTRL && event->key.keysym.sym <= SDLK_RGUI))

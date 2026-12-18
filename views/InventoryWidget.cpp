@@ -726,6 +726,7 @@ GUI_status InventoryWidget::MouseUp(int x,int y,int button)
        y >= 0 && y <= 15)
       {
 		Event *event = Game::get_game()->get_event();
+		Event::U6PressPixel press(event);
 
 		if(button == ACTION_BUTTON && event->get_mode() == MOVE_MODE)
 		{
@@ -734,6 +735,7 @@ GUI_status InventoryWidget::MouseUp(int x,int y,int button)
 			if(game_type == NUVIE_GAME_U6 && (icon_right_press == 0
 			   || icon_right_press != GUI::get_gui()->get_right_release_id()))
 				return GUI_PASS;
+			if(game_type == NUVIE_GAME_U6) press.take(event->u6_right_px, event->u6_right_py); // [U6 orig] plan 109 §513 4b-3q1: the 0xA9's own poll, not a held move since
 			if(command_bar->try_selected_action_a9() == false) // start new action
 				return GUI_PASS; // false if new event doesn't need target
 		}

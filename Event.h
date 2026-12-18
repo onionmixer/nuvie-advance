@@ -435,6 +435,16 @@ friend class Magic; // FIXME
  // Talk, Look, Get, Move and Use turn the selected party member towards it (0x146A9 -> 0x263D4). Original screen only.
  sint16 u6_cursor_px, u6_cursor_py;
  bool u6_cursor_active();
+ // [U6 orig] 0x1641C-0x16423 (plan 109 §513 4b-3q1): every poll of a key read with a button down copies the mouse there
+ sint16 u6_right_px = 0x58, u6_right_py = 0x58; // the last right press (a command run on the release took its 0xA9 there)
+ bool u6_held_read() const;
+ void u6_held_poll();
+ struct U6PressPixel { // a command run after its press: its own pixel while it runs, then the last held one again
+  Event *e; sint16 x, y; bool on;
+  U6PressPixel(Event *ev) : e(ev), x(0), y(0), on(false) {}
+  void take(sint16 px, sint16 py) { on = true; x = e->u6_cursor_px; y = e->u6_cursor_py; e->u6_note_cursor(px, py); }
+  ~U6PressPixel() { if(on) e->u6_note_cursor(x, y); }
+ };
  void u6_note_cursor(sint16 px, sint16 py) { if(u6_cursor_active()) { u6_cursor_px = px; u6_cursor_py = py; } }
  void u6_note_cursor_square(uint16 x, uint16 y, uint8 z);
  bool u6_in_dir_prompt(); // a direction prompt the original reads with ds:04BE = 0 (no target): B6A3 is not written

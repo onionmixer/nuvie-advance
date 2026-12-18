@@ -847,6 +847,7 @@ void Game::update_once(bool process_gui_input, bool run_converse)
       if(game_type==NUVIE_GAME_U6 && guarded && (gen!=b->generation() || (active && !b->active()))) b->effects_note_refused();
       if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return;
     }
+    if(game_type==NUVIE_GAME_U6 && process_gui_input) this->event->u6_held_poll(); // plan 109 §513 4b-3q1: a poll without an event
 
     if(clock->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0)
     {

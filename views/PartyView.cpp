@@ -180,6 +180,7 @@ GUI_status PartyView::MouseUp(int x,int y,int button)
   {
    Event *event = Game::get_game()->get_event();
    CommandBar *command_bar = Game::get_game()->get_command_bar();
+   Event::U6PressPixel press(event);
 
    if(button == ACTION_BUTTON && (event->get_mode() == MOVE_MODE || event->u6_idle_party())
       && command_bar->get_selected_action() > 0) // Exclude attack mode too
@@ -188,6 +189,7 @@ GUI_status PartyView::MouseUp(int x,int y,int button)
       // e.g. on the map or the inventory, where it already ran (plan 46)
       if(U6 && (right_press_record == 0 || right_press_record != GUI::get_gui()->get_right_release_id()))
          return GUI_PASS;
+      press.take(event->u6_right_px, event->u6_right_py); // [U6 orig] plan 109 §513 4b-3q1: the 0xA9's own poll, not a held move since
       if(command_bar->try_selected_action_a9() == false) // start new action
          return GUI_PASS; // false if new event doesn't need target
    }
