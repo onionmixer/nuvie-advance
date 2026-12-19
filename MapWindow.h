@@ -218,7 +218,9 @@ class MapWindow: public GUI_Widget
  bool u6_wizard_eye_active() { return is_wizard_eye_mode(); } // plan 109i-42-1
  void u6_wizard_eye_finish() { wizard_eye_stop(); } // plan 109 §513 W4: the pending end (Game::update_once)
  void u6_eye_moved();
+ void u6_eye_go(sint8 d); // one move in direction d (0 N .. 7 NW)
  void u6_eye_feed_next(); // (test only)
+ void u6_eye_feed_word(const std::string &w);
  std::vector<std::string> u6_eye_feed; // plan 109 §513 R2b-2b3b-1f (test only): keys fed to the eye one per shown frame (Game::update_once)
  bool u6_eye_shown; int u6_eye_steps, u6_eye_shown_step; // (a frame displayed since the last fed key / the pending end; test only: the eye's moves)
  bool u6_eye_end_pending; // [U6 orig] plan 109 §513 W4: the eye's end after the frame of its last move (24B64-24B8D)

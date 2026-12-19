@@ -812,6 +812,9 @@ void Game::update_once(bool process_gui_input, bool run_converse)
     if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return;
     // [U6 orig] plan 109 §513 W4: Wizard Eye's end after its last move's frame was shown (24B79-24B8D: no key read - before the
     // input poll and its idle pass, Event::u6_idle_input_poll's 0x12C6C dispatch)
+    // plan 109 §513 PB-4b-5c-5b-17: Wizard Eye's reads - the keys kept while a held button moves it, its events no further than its end (asked before
+    // the end below: what is queued then is the command loop's, not the spell's script's still running under this call)
+    const bool eye = process_gui_input && map_window->u6_wizard_eye_active() && event->u6_cursor_active();
     if(map_window->u6_eye_end_pending && map_window->u6_wizard_eye_active() && map_window->u6_eye_shown)
       map_window->u6_wizard_eye_finish();
     if(game_type==NUVIE_GAME_U6) view_manager->u6_mouse_begin(); // plan 109 §513 W6-1b-2b-2a: FUN_3af3_0000's first poll
@@ -822,8 +825,10 @@ void Game::update_once(bool process_gui_input, bool run_converse)
     if(!map_window->u6_eye_feed.empty() && map_window->u6_wizard_eye_active() && map_window->u6_eye_shown)
       map_window->u6_eye_feed_next();
     SDL_Event event;
-    while(SDL_PollEvent(&event))
+    while((!eye || this->event->u6_eye_reads()) && SDL_PollEvent(&event))
     {
+      if(eye && this->event->u6_keep_key(&event))
+         continue;
       if(process_gui_input)
          gui->HandleEvent(&event);
       else
@@ -842,6 +847,7 @@ void Game::update_once(bool process_gui_input, bool run_converse)
       if(game_type==NUVIE_GAME_U6 && guarded && (gen!=b->generation() || (active && !b->active()))) b->effects_note_refused();
       if(game_type==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return;
     }
+    if(eye && this->event->u6_eye_reads()) this->event->u6_kept_give(true);
     if(game_type==NUVIE_GAME_U6 && process_gui_input) this->event->u6_held_poll(); // plan 109 §513 4b-3q1: a poll without an event
 
     if(clock->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0)

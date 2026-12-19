@@ -801,13 +801,7 @@ void MapWindow::update()
         walking = false;
         const sint8 d = (u6_eye_end_pending || game->user_paused()) ? -1 : event->u6_eye_poll();
         if(d >= 0)
-        {
-            sint16 rx, ry;
-            Event::u6_dir_step(d, rx, ry);
-            u6_wizard_eye_input(d);
-            moveMapRelative(rx, ry);
-            u6_eye_moved();
-        }
+            u6_eye_go(d);
     }
     if(!walking && event->u6_walk_resume() && u6_button) // [U6 orig] plan 109 §513 PB-4b-5c-5b-2b
     {
@@ -3022,6 +3016,11 @@ GUI_status MapWindow::KeyDown(SDL_Keysym key)
 {
 	if(is_wizard_eye_mode())
 	{
+		if(game->get_event()->u6_cursor_active())
+		{
+			game->get_event()->u6_eye_key(key);
+			return GUI_YUM;
+		}
 		if(u6_eye_end_pending) // [U6 orig] plan 109 §513 W4: no key read after the end test
 			return GUI_YUM;
 		KeyBinder *keybinder = Game::get_game()->get_keybinder();
@@ -3436,6 +3435,8 @@ void MapWindow::wizard_eye_start(MapCoord location, uint16 duration, CallBack *c
 	{
 		// [U6 orig] plan 109 §513 PB-4b-5c-5b-16: 17AE 1 (24A95), 0 before each read (24B15) - none when the start square ends the eye
 		game->get_player()->set_u6_walk_blocked(u6_eye_end_pending);
+		if(game->get_event()->u6_0497_get() && getenv("U6_OBJLIST_TRACE"))
+			fprintf(stderr, "U6OBJLIST stop: Wizard Eye begun with 0497 set (0492 1 / 2 kept, recorded)\n");
 		// a press from before the eye: no walk, no late click or hold of it here (B64F stays: u6_eye_poll)
 		walking = looking = false;
 		u6_idle_press = u6_gesture = u6_held_pass = false; // (its release: no first click of a double click)
@@ -3448,7 +3449,8 @@ void MapWindow::wizard_eye_start(MapCoord location, uint16 duration, CallBack *c
 }
 
 /* plan 109 §513 (test only): the op eye-keys' next word, one per shown frame: a key, "w" (nothing), or d / u / m + the button, x, y
- * (a press, a release, a motion with that button held) at the 320 x 200 pixel; the state before it is traced */
+ * (a press, a release, a motion with that button held) at the 320 x 200 pixel; k + a key code, its modifiers; a + a raw code (as Alt + digits);
+ * the state before it is traced; + before a word: in the same frame as the last */
 void MapWindow::u6_eye_feed_next()
 {
 	const std::string w = u6_eye_feed.front();
@@ -3457,9 +3459,20 @@ void MapWindow::u6_eye_feed_next()
 	Event *event = game->get_event();
 	uint16 ex, ey;
 	u6_effect_centre(ex, ey);
+	ViewManager *vm = game->get_view_manager();
+	View *v = vm->u6_logical_view();
 	if(getenv("U6_SCROLL_TRACE"))
-		fprintf(stderr, "U6EYE feed %s: step %d left %d centre (%d,%d,%d) b6d9 %d pix %d,%d icon %d\n", w.c_str(), u6_eye_steps, (int)wizard_eye_info.moves_left, ex, ey,
-		        cur_level, (int)event->u6_b6d9, (int)event->u6_cursor_px, (int)event->u6_cursor_py, (int)game->get_command_bar()->get_selected_action());
+		fprintf(stderr, "U6EYE feed %s: step %d left %d centre (%d,%d,%d) b6d9 %d pix %d,%d icon %d view %d member %d\n", w.c_str(), u6_eye_steps, (int)wizard_eye_info.moves_left, ex, ey,
+		        cur_level, (int)event->u6_b6d9, (int)event->u6_cursor_px, (int)event->u6_cursor_py, (int)game->get_command_bar()->get_selected_action(),
+		        v == (View *)vm->get_inventory_view() ? 0 : v == (View *)vm->get_party_view() ? 1 : v == (View *)vm->get_actor_view() ? 2 : 3, v ? (int)v->get_party_member_num() : -1);
+	u6_eye_feed_word(w);
+	for(; !u6_eye_feed.empty() && u6_eye_feed.front()[0] == '+'; u6_eye_feed.erase(u6_eye_feed.begin()))
+		u6_eye_feed_word(u6_eye_feed.front().substr(1));
+}
+
+void MapWindow::u6_eye_feed_word(const std::string &w)
+{
+	Event *event = game->get_event();
 	SDL_Event k;
 	memset(&k, 0, sizeof(k));
 	int b, x, y;
@@ -3481,13 +3494,30 @@ void MapWindow::u6_eye_feed_next()
 		SDL_PushEvent(&k);
 		return;
 	}
-	const SDL_Keycode s = w == "right" ? SDLK_RIGHT : w == "left" ? SDLK_LEFT : w == "up" ? SDLK_UP : w == "down" ? SDLK_DOWN : w == "escape" ? SDLK_ESCAPE : 0;
+	if(w[0] == 'a' && w.size() > 1)
+	{
+		event->u6_raw_char((uint16)atoi(w.c_str() + 1), w.c_str() + 1);
+		return;
+	}
+	int sym = 0, mod = 0;
+	if(sscanf(w.c_str(), "k%d,%d", &sym, &mod) >= 1)
+		k.key.keysym.mod = (Uint16)mod;
+	const SDL_Keycode s = sym ? sym : w == "right" ? SDLK_RIGHT : w == "left" ? SDLK_LEFT : w == "up" ? SDLK_UP : w == "down" ? SDLK_DOWN : w == "escape" ? SDLK_ESCAPE : 0;
 	if(!s)
 		return;
 	k.type = SDL_KEYDOWN; k.key.state = SDL_PRESSED; k.key.keysym.sym = s; k.key.keysym.scancode = SDL_GetScancodeFromKey(s);
 	SDL_PushEvent(&k);
 	k.type = SDL_KEYUP; k.key.state = SDL_RELEASED;
 	SDL_PushEvent(&k);
+}
+
+void MapWindow::u6_eye_go(sint8 d)
+{
+	sint16 rx, ry;
+	Event::u6_dir_step(d, rx, ry);
+	u6_wizard_eye_input(d);
+	moveMapRelative(rx, ry);
+	u6_eye_moved();
 }
 
 void MapWindow::u6_eye_moved() // (a move made: its trace, the count and the end test)

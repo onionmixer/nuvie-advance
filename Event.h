@@ -688,7 +688,12 @@ friend class Magic; // FIXME
  bool u6_press_80 = false; // (the rule at that press; the route that walks / answers takes it over)
  bool u6_press_code_80();
  bool u6_eye_mouse(uint8 own); // plan 109 §513 PB-4b-5c-5b-16: Wizard Eye's reads
+ sint8 u6_eye_dir();
  sint8 u6_eye_poll();
+ bool u6_eye_reads(); // PB-4b-5c-5b-17
+ void u6_eye_key(const SDL_Keysym &key);
+ bool u6_eye_char(int ch, int fkey);
+ void u6_eye_raw(uint16 c);
  bool u6_loop_mouse(uint8 own); // plan 109 §513 PB-4b-5c-5b-7: the command loop's presses off the map, the icons and the panel
  void u6_press_pass();
  bool u6_dir_read(); // a direction prompt's read on the original's screen (04BE 0)
