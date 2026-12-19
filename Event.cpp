@@ -10762,8 +10762,8 @@ bool Event::u6_loop_mouse(uint8 own) {
 /* [U6 orig] plan 109 §513 PB-4b-5c-5b-9: a direction read's fresh press off the map (04BE 0). Region 3: 0x8F with B6AF = B6B1 = -1 (0x15EFD);
  * an icon by the left button 0x81 + n (0x15E46) - returned, the command not run; by the right button only ds:2CC5 (0x15E60), the read goes on. The
  * panel with the right button and a right-click command: 0xA9 (0x15E7F-0x15E98, 0x15747's picks). The map border's right strip is the panel's: else no code (the
- * party list's arrows: the widget).
- * The panel else: the widgets (recorded, 5b-10) */
+ * party list's arrows apart).
+ * The panel else, the strip too: u6_dir_mouse_panel; what it leaves of the panel goes to the widgets */
 bool Event::u6_dir_mouse_off(uint8 own) {
   if (!u6_held_read() || game->get_gui()->get_locked_widget())
     return false;
@@ -10773,10 +10773,12 @@ bool Event::u6_dir_mouse_off(uint8 own) {
     return false;
   const bool right = (own & (1 << SDL_BUTTON_RIGHT)) != 0, panel = zone.region == U6MouseHit::PANEL;
   const bool a9 = panel && right && game->get_command_bar()->get_selected_action() != -1;
-  if (panel && !a9 && (x >= 0xB0 || view_manager->get_current_view() == (View *) view_manager->get_party_view()))
+  if (panel && !a9 && !u6_dir_mouse_panel(x, y) && x >= 0xB0) // (the strip under it is MapWindow's: never passed on)
     return false;
   u6_pp_mouse_own |= own;
   u6_pp_mouse_claimed = true;
+  if (panel && !a9)
+    return true;
   if (zone.region == U6MouseHit::BAR) {
     if (right)
       game->get_command_bar()->select_action(zone.command);
@@ -10789,17 +10791,83 @@ bool Event::u6_dir_mouse_off(uint8 own) {
     u6_dir_return();
     return true;
   }
-  const bool inv = view_manager->u6_logical_view() == (View *) view_manager->get_inventory_view();
-  if (a9 || (inv && y < 0x58 && last_mode != PUSH_MODE)) { // (0x15B31: ds:04C2 0x87, no 0x15747)
-    int rec = -1, px = -1, py = -1;
-    if (inv && u6_pp_obj_zone(x, y) && !u6_panel_obj_hit(x, y, rec, px, py) && getenv("U6_OBJLIST_TRACE"))
-      fprintf(stderr, "U6OBJLIST a panel press in a direction read: the cell unknown (recorded)\n");
-    u6_pick_dark = 0;
-    u6_pick_rec = rec;
-    u6_set_pick(px, py);
+  int rec = -1, px = -1, py = -1;
+  if (view_manager->u6_logical_view() == (View *) view_manager->get_inventory_view() && u6_pp_obj_zone(x, y)
+      && !u6_panel_obj_hit(x, y, rec, px, py) && getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST a panel press in a direction read: the cell unknown (recorded)\n");
+  u6_pick_dark = 0;
+  u6_pick_rec = rec;
+  u6_set_pick(px, py);
+  u6_raw_repeat();
+  return true;
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-5c-5b-10: a direction read's fresh press on the panel (04BE 0, no 0xA9): 0x15E9F by 04C0 - the list 0x1585F, the
+ * stats 0x158F7, the inventory 0x1595D. 0x17099 does these codes (0x90-0x96, 0x99, 0x9A) itself, then 0x13A67 (0x17364); the read goes on. 0492 stays but for 0x91
+ * (0x17134: 0). The combat icon steps the mode in the decoder, code 0. No code in the inventory above its buttons: 0x15747's miss (0x15B3C: not for
+ * Move, not for x F0-F7). false, the widgets: the inventory's objects and the owner icon (5b-11), another panel, the inventory cursor outside
+ * a spell's read (recorded). Move reads B6B3 again after its direction (0x3168F-0x318AF): the B6B3 written here is moved there - not modelled, push_obj is */
+bool Event::u6_dir_mouse_panel(sint16 x, sint16 y) {
+  View *v = view_manager->u6_logical_view();
+  InventoryView *iv = view_manager->get_inventory_view();
+  ActorView *av = view_manager->get_actor_view();
+  PartyView *pv = view_manager->get_party_view();
+  const bool inv = v == (View *) iv, list = v == (View *) pv;
+  if (!iv || !av || !pv || (!inv && !list && v != (View *) av) || (inv && u6_pp_obj_zone(x, y)) || game->user_paused() || view_manager->gumps_are_active())
+    return false;
+  const bool spell = u6_sdir_inv_active(), spell2 = spell && (u6_spell_dir_inv || u6_spell_dir_retained);
+  if (!spell2 && input.select_from_inventory)
+    return false;
+  const int rec0 = u6_pick_rec;
+  int code = 0;
+  if (list) {
+    const U6PartyHit hit = u6_panel_mouse_list(x, y, pv->u6_row_offset(), game->get_party()->get_party_size());
+    if (hit.write_row)
+      u6_pick_rec = hit.row;
+    code = hit.code;
+  } else {
+    const int b = u6_panel_mouse_button(x, y, inv ? iv : NULL);
+    if (b == 4)
+      iv->simulate_CB_callback(); // (04B3 0: nothing)
+    else if (b >= 0)
+      code = b == 5 ? 0x95 : b == 6 ? 0x96 : u6_spell_panel_action(-1, -1, b);
+    else if (inv && y < 0x58 && (x < 0xF0 || x > 0xF7) && last_mode != PUSH_MODE) {
+      u6_pick_dark = 0;
+      u6_pick_rec = -1;
+      u6_set_pick(-1, -1);
+    }
+    if (code == 0x90 || code == 0x92)
+      u6_pick_rec = -1;
   }
-  if (a9)
-    u6_raw_repeat();
+  const bool mapf = map_window->get_show_cursor(), no_cursor = u6_prompt_no_cursor;
+  int c, r;
+  iv->u6_cursor_0499(c, r);
+  if (code)
+    u6_raw_panel((uint16) code);
+  if (last_mode == PUSH_MODE && u6_pick_rec != rec0 && getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST stop: Move's direction read changed B6B3 from %d to %d (recorded)\n", rec0, (int) u6_pick_rec);
+  if (!code)
+    return true;
+  u6_prompt_no_cursor = no_cursor; // (u6_raw_party_view's: 0492 0 is the read's own state here)
+  if (code == 0x95 || code == 0x96) {
+    if (u6_focus2())
+      u6_panel_pixel(); // (0x17200: 0x16125(1))
+    u6_handled_panel_refresh(NULL);
+  }
+  if (spell2) {
+    if (code == 0x90 && view_manager->get_current_view() == (View *) av) {
+      u6_spell_dir_hidden = false;
+      u6_spell_dir_retained = true;
+      u6_sdir_stats_cursor(c, true);
+    } else if (code == 0x92 && view_manager->get_current_view() == (View *) iv)
+      u6_sdir_inv_open(false);
+  } else if (code != 0x91) {
+    if (mapf)
+      map_window->set_show_cursor(true);
+  } else if (spell)
+    u6_sdir_map_focus(false);
+  else if (u6_mdir > 0)
+    u6_mdir = 0;
   return true;
 }
 
