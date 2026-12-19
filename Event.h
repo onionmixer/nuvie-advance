@@ -590,6 +590,7 @@ friend class Magic; // FIXME
  void u6_sdir_inv_left(bool read_open);   // PB-4b-5c-3b-2a: its focus taken away by a nuvie route with no original key (no commit)
  void u6_sdir_inv_enter();                // PB-4b-5c-3b-2b: its Enter (0x1595D with 04BE 0)
  const char *u6_sdir_inv_cell(bool doll, int x, int y); // PB-4b-5c-3b-2b-2: that Enter on a cell (0xA7 / 0xA8 / 0xA0); a stop's text or NULL
+ const char *u6_dir_cell_do(bool doll, int rec); // PB-4b-5c-5b-11: 0x15B43-0x15C23 on the record picked (Enter, a press)
  bool u6_sdir_inv_key(SDL_Keysym key);    // PB-4b-5c-3b-2a: its keys but the directions (InventoryView::KeyDown)
  bool u6_spell_dir_keep_pick = false; // PB-4b-5c-3b-1: the read's returned key keeps B6AF / B6B1 (cancelAction's clear skipped)
  int u6_spell_panel_action(int ch, int fkey, int button = -1);
@@ -686,7 +687,7 @@ friend class Magic; // FIXME
  bool u6_dir_read(); // a direction prompt's read on the original's screen (04BE 0)
  bool u6_dir_mouse(uint8 own);
  bool u6_dir_mouse_off(uint8 own); // PB-4b-5c-5b-9: its fresh presses off the map
- bool u6_dir_mouse_panel(sint16 x, sint16 y); // PB-4b-5c-5b-10: the panel's buttons, arrows, the list
+ bool u6_dir_mouse_panel(sint16 x, sint16 y); // PB-4b-5c-5b-10 / 5b-11: the panel's buttons, arrows, the list, the inventory's cells
  void u6_dir_return(); // a direction read ends by a code that is not 0x80
  bool u6_walk_read(); // the command loop's read is running
  bool u6_walk_press(); // a button held on the map since a 0x80 press

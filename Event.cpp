@@ -5000,7 +5000,7 @@ bool Event::u6_raw_panel(uint16 c, int *tk_member) {
 // [U6 orig] 0x17364 -> 0x13A67: a handled code takes the spell's pending 033A too.
 void Event::u6_handled_panel_refresh(View *tk_panel, bool draw_cursor, int member) {
   const bool tracked = member >= 0;
-  if (tk_panel || u6_sdir_inv_active()) {
+  if (tk_panel || u6_sdir_inv_active() || u6_dir_read()) { // (PB-4b-5c-5b-11: Move's and the Use reads too)
     if (!tracked)
       view_manager->u6_view_state_sync();
     if (U6ObjListBridge::get()->take_033a())
@@ -10805,22 +10805,51 @@ bool Event::u6_dir_mouse_off(uint8 own) {
 /* [U6 orig] plan 109 §513 PB-4b-5c-5b-10: a direction read's fresh press on the panel (04BE 0, no 0xA9): 0x15E9F by 04C0 - the list 0x1585F, the
  * stats 0x158F7, the inventory 0x1595D. 0x17099 does these codes (0x90-0x96, 0x99, 0x9A) itself, then 0x13A67 (0x17364); the read goes on. 0492 stays but for 0x91
  * (0x17134: 0). The combat icon steps the mode in the decoder, code 0. No code in the inventory above its buttons: 0x15747's miss (0x15B3C: not for
- * Move, not for x F0-F7). false, the widgets: the inventory's objects and the owner icon (5b-11), another panel, the inventory cursor outside
- * a spell's read (recorded). Move reads B6B3 again after its direction (0x3168F-0x318AF): the B6B3 written here is moved there - not modelled, push_obj is */
+ * Move, not for x F0-F7). PB-4b-5c-5b-11: the owner icon 0x9F (0x15AFC: Move too); a cell or a doll slot, not for Move: 0x15747's pick, then as Enter
+ * there (u6_dir_cell_do). false, the widgets: a cell nuvie cannot say, another panel, the inventory cursor outside a spell's read (recorded). Move reads B6B3 again after its direction (0x3168F-0x318AF): the B6B3 written here is moved there - not modelled, push_obj is */
 bool Event::u6_dir_mouse_panel(sint16 x, sint16 y) {
   View *v = view_manager->u6_logical_view();
   InventoryView *iv = view_manager->get_inventory_view();
   ActorView *av = view_manager->get_actor_view();
   PartyView *pv = view_manager->get_party_view();
   const bool inv = v == (View *) iv, list = v == (View *) pv;
-  if (!iv || !av || !pv || (!inv && !list && v != (View *) av) || (inv && u6_pp_obj_zone(x, y)) || game->user_paused() || view_manager->gumps_are_active())
+  if (!iv || !av || !pv || (!inv && !list && v != (View *) av) || game->user_paused() || view_manager->gumps_are_active())
     return false;
   const bool spell = u6_sdir_inv_active(), spell2 = spell && (u6_spell_dir_inv || u6_spell_dir_retained);
   if (!spell2 && input.select_from_inventory)
     return false;
+  const bool mapf = map_window->get_show_cursor(), no_cursor = u6_prompt_no_cursor;
+  const bool zone = inv && u6_pp_obj_zone(x, y), icon = zone && x >= 0xF8 && y < 0x20;
+  if (zone && !icon) {
+    if (last_mode == PUSH_MODE) // (0x15B31: 04C2 0x87)
+      return true;
+    int rec, px, py;
+    if (!u6_panel_obj_hit(x, y, rec, px, py)) {
+      if (getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST a panel press in a direction read: the cell unknown (recorded)\n");
+      return false;
+    }
+    u6_pick_dark = 0;
+    u6_pick_rec = rec;
+    u6_set_pick(px, py);
+    if (rec < 0)
+      return true;
+    const char *stop = u6_dir_cell_do(x < 0xF8, rec);
+    if (stop && getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: a direction read - a press on %s, recorded)\n", stop);
+    if (u6_dir_read()) {
+      u6_prompt_no_cursor = no_cursor;
+      if (mapf)
+        map_window->set_show_cursor(true);
+    }
+    return true;
+  }
   const int rec0 = u6_pick_rec;
+  const bool up = icon && iv->get_inventory_widget()->get_container();
   int code = 0;
-  if (list) {
+  if (icon)
+    code = 0x9F;
+  else if (list) {
     const U6PartyHit hit = u6_panel_mouse_list(x, y, pv->u6_row_offset(), game->get_party()->get_party_size());
     if (hit.write_row)
       u6_pick_rec = hit.row;
@@ -10839,7 +10868,6 @@ bool Event::u6_dir_mouse_panel(sint16 x, sint16 y) {
     if (code == 0x90 || code == 0x92)
       u6_pick_rec = -1;
   }
-  const bool mapf = map_window->get_show_cursor(), no_cursor = u6_prompt_no_cursor;
   int c, r;
   iv->u6_cursor_0499(c, r);
   if (code)
@@ -10861,6 +10889,12 @@ bool Event::u6_dir_mouse_panel(sint16 x, sint16 y) {
       u6_sdir_stats_cursor(c, true);
     } else if (code == 0x92 && view_manager->get_current_view() == (View *) iv)
       u6_sdir_inv_open(false);
+    else if (icon && up)
+      u6_panel_pixel(); // (0x17200)
+    else if (icon && view_manager->get_current_view() == (View *) pv) { // (0x171B7: 0492 2 kept, as u6_sdir_inv_enter)
+      u6_spell_dir_hidden = false;
+      u6_spell_dir_retained = true;
+    }
   } else if (code != 0x91) {
     if (mapf)
       map_window->set_show_cursor(true);
@@ -11446,19 +11480,25 @@ const char *Event::u6_sdir_inv_cell(bool doll, int x, int y) {
   u6_pick_rec = rec;
   u6_pick_x = px;
   u6_pick_y = py;
-  if (rec < 0)
-    return NULL;
-  if (doll)
-    u6_panel_pixel(); // (0xA8, then 0x17200: 0x16125(1); a grid cell's two pixels are the same)
+  return rec < 0 ? NULL : u6_dir_cell_do(doll, rec);
+}
+
+/* [U6 orig] PB-4b-5c-3b-2b-2, 5b-11: 0x15B43-0x15C23 with B6B3 = rec and the code's 0x17099, for Enter and for a press. With 0492 2 0x17200's 0x16125(1)
+ * gives the pixel of the cursor's cell (here after u6_raw_panel's 0x13A67, which does not move that cell; a grid cell's two pixels are the same for Enter) */
+const char *Event::u6_dir_cell_do(bool doll, int rec) {
+  U6ObjListBridge *b = U6ObjListBridge::get();
+  const bool spell = u6_sdir_inv_active(), focus = u6_spell_dir_inv;
   Obj *o = b->record_obj(rec);
-  if (!o) // (a freed record still in the cache: the original goes on with it - the grid's type 0: Ready, the doll's: Unready)
+  if (!o) { // (a freed record still in the cache: the original goes on with it - the grid's type 0: Ready, the doll's: Unready)
+    if (u6_focus2())
+      u6_panel_pixel();
+    u6_handled_panel_refresh(NULL); // (0x17364)
     return "a cell whose record has no object (PB-4b-5c-3b-2b-2";
-  if (doll) {
-    u6_raw_panel(0xA8);
-    return NULL;
   }
-  if (!u6_is_move_container(o->obj_n) || o->obj_n == OBJ_U6_SPELLBOOK) {
-    u6_raw_panel(0xA7);
+  if (doll || !u6_is_move_container(o->obj_n) || o->obj_n == OBJ_U6_SPELLBOOK) {
+    u6_raw_panel(doll ? 0xA8 : 0xA7);
+    if (u6_focus2())
+      u6_panel_pixel();
     return NULL;
   }
   if (o->obj_n == OBJ_U6_CHEST && (o->frame_n & 2)) {
@@ -11471,8 +11511,8 @@ const char *Event::u6_sdir_inv_cell(bool doll, int x, int y) {
     const bool active = b->active();
     const int trap = ((U6UseCode *)usecode)->u6_trap(o, u6_member_04b3()); // 0x31F33: -1 refused, 0 none, 1 done
     // (the trap's script ran: a refused effect, a stopped or replaced model, the read gone or the chest away - nuvie's own ends)
-    if (trap < 0 || b->effects_frame_refused() || b->generation() != gen || b->active() != active || !u6_spell_dir_inv || !u6_sdir_inv_active()
-        || (active && b->record_obj(rec) != o))
+    const bool open = spell ? u6_sdir_inv_active() && (!focus || u6_spell_dir_inv) : u6_dir_read();
+    if (trap < 0 || b->effects_frame_refused() || b->generation() != gen || b->active() != active || !open || (active && b->record_obj(rec) != o))
       return "a trapped chest whose trap was refused or ended the read (PB-4b-5c-3b-2b-2";
     if (trap) {
       scroll->display_string("\n");
@@ -11480,6 +11520,8 @@ const char *Event::u6_sdir_inv_cell(bool doll, int x, int y) {
     }
   }
   u6_raw_panel(0xA0);
+  if (u6_focus2())
+    u6_panel_pixel();
   return NULL;
 }
 
