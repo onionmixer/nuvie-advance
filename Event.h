@@ -191,6 +191,8 @@ friend class Magic; // FIXME
  // a latched map Move's direction read with the map focus (u6_mdir 1 / 0 after space / ESC, -1 none); the latch's focus
  int u6_0497 = 0;
  int u6_mdir_cx = 5, u6_mdir_cy = 5;
+ bool u6_latch_keep_stats = false; // PB-4b-5c-5b-12: a latched map Move from the stats focus keeps the stats panel
+ int u6_latch_cx = 5, u6_latch_cy = 5; // ds:0493 / 0494 when the latch was pressed
  int u6_latch_focus_kind = 0; // 1 the map cursor, 2 the inventory (EQUIP_MODE when the latch was pressed)
  sint16 u6_latch_crx = 0, u6_latch_cry = 0, u6_latch_ccx = 0, u6_latch_ccy = 0; // the cursor's and the centre's window offsets
  bool u6_mdir_key(const SDL_Event *event);
@@ -501,6 +503,8 @@ friend class Magic; // FIXME
  sint8 u6_cast_0492 = 0;                                     // PB-4b-5b: the Cast's ds:0492 at its dispatch (0x25495): entry key 3 / icon the idle focus, the list's writes
  int u6_mdir = -1; // [U6 orig] plan 109 §513 W6-1b-6a-2c-3b: a latched map Move's direction read focus (1 map, 2 inventory, 0 none; -1 off)
  void u6_mdir_inv_enter();       // W6-1b-6a-2c-3b-2: 0492 = 2's Enter (0x1595D gives 0 for a Move: the read goes on)
+ void u6_mdir_panel_code(int code); // PB-4b-5c-5b-12: a panel code with 0492 2 (a press, Enter)
+ bool u6_mdir_panel_key(SDL_Keycode sym); // PB-4b-5c-5b-12: the keys with 0492 2 on the stats / the party list
  void u6_mdir_inv_tab();         // 0492 = 2 -> 1
  void u6_mdir_inv_off();         // space / ESC: 0x16125(0), 0492 = 0
  bool u6_mdir_inv_key(SDL_Keysym key); // the inventory cursor's other keys (InventoryView::KeyDown)

@@ -4845,6 +4845,14 @@ void Event::u6_raw_char(uint16 c, const char *str) {
     if (u6_tk_focus == 2)
       u6_tk_panel_fallback();
   }
+  if (u6_mdir > 0 && mode == INPUT_MODE && last_mode == PUSH_MODE) { // (PB-4b-5c-5b-12: Move's direction read)
+    if (u6_mdir == 2 && ((c >= 0x90 && c <= 0x96) || c == 0x99 || c == 0x9A || c == 0x9F)) {
+      u6_mdir_panel_code(c);
+      return;
+    }
+    if (c == 0x91) // (0x17134)
+      u6_mdir = 0;
+  }
   if (u6_raw_panel(c)) {
     if ((c == 0x95 || c == 0x96 || c == 0x9F || c == 0xA0 || c == 0xA7 || c == 0xA8) && u6_focus2())
       u6_panel_pixel(); // [U6 orig] 0x17200: 0x16125(1)
@@ -5197,6 +5205,8 @@ void Event::u6_raw_repeat() {
   const sint8 a = cb->get_selected_action();
   u6_latch_focused = mode == EQUIP_MODE && !u6_idle_party(); // keep 0xA9's old party handling
   u6_latch_focus_kind = !u6_latch_focused ? 0 : cursor_mode ? 1 : input.select_from_inventory ? 2 : 0;
+  u6_latch_cx = u6_cell_known ? u6_sdir_cx : 5; // (the command's start forgets the cell)
+  u6_latch_cy = u6_cell_known ? u6_sdir_cy : 5;
   if (u6_latch_focus_kind == 1) { // (W6-1b-6a-2c-3b-1: 0493 / 0494 - the command start recentres the cursor)
     const MapCoord lc = map_window->get_cursorCoord();
     u6_latch_crx = (sint16) (lc.x - map_window->get_cur_x());
@@ -5248,7 +5258,13 @@ void Event::u6_raw_repeat() {
     return;
   }
   if (a >= 2 && a <= 7) { // [U6 orig] W6-1b-6a-2a / 2b / 2c-1..4: Talk / Look / Get / Drop / Move / Use - the loop's read (0x14251) takes the latch's 0x8E
+    // [U6 orig] PB-4b-5c-5b-12: Move keeps 04C0 0x90 under the stats focus (a map record; a contained one and the other commands: the inventory shown, recorded)
+    U6ObjListBridge *ob = U6ObjListBridge::get();
+    const sint16 b = (sint16) u6_pick_rec;
+    u6_latch_keep_stats = a == 6 && u6_latch_focus_kind == 2 && view_manager->get_current_view() == (View *) view_manager->get_actor_view()
+                          && b >= 0 && b != u6_inv_root && ob->active() && b < U6ObjList::N && !(ob->model().flags[b] & 0x18);
     cb->try_selected_action_a9(); // ("Talk-" / "Look-" / "Get-" / "Drop-" / "Move-" / "Use-"; a refused start: the latch's "what?")
+    u6_latch_keep_stats = false;
     if (mode == INPUT_MODE && (last_mode == TALK_MODE || last_mode == LOOK_MODE || last_mode == GET_MODE || last_mode == DROP_MODE
         || last_mode == PUSH_MODE || last_mode == USE_MODE))
       u6_latch_complete();
@@ -5372,15 +5388,31 @@ void Event::u6_latch_complete() {
         map_window->moveCursor(u6_latch_crx, u6_latch_cry);
         map_window->set_show_cursor(true);
       } else if (u6_latch_focused && u6_latch_focus_kind == 2 && mode == INPUT_MODE
+                 && view_manager->u6_logical_view() == (View *) view_manager->get_actor_view()) {
+        // [U6 orig] PB-4b-5c-5b-12: 04C0 0x90 - the stats cursor at 0499; the read's start writes no pixel
+        const sint16 px = u6_cursor_px, py = u6_cursor_py;
+        int c, r;
+        view_manager->get_inventory_view()->u6_cursor_0499(c, r);
+        u6_mdir = 2;
+        u6_mdir_cx = u6_latch_cx;
+        u6_mdir_cy = u6_latch_cy;
+        map_window->set_show_use_cursor(false);
+        map_window->set_show_cursor(false);
+        u6_release_inv_focus();
+        u6_sdir_stats_cursor(c, true);
+        u6_cursor_px = px;
+        u6_cursor_py = py;
+      } else if (u6_latch_focused && u6_latch_focus_kind == 2 && mode == INPUT_MODE
                  && view_manager->u6_logical_view() != (View *) view_manager->get_inventory_view()) {
-        if (getenv("U6_OBJLIST_TRACE")) // (the stats panel's cursor, 04C0 0x90: not modelled in this read)
-          fprintf(stderr, "U6OBJLIST stop: latched map Move's direction read with the stats focus (W6-1b-6a-2c-3b-2, recorded)\n");
+        if (getenv("U6_OBJLIST_TRACE"))
+          fprintf(stderr, "U6OBJLIST stop: latched map Move's direction read with the focus on another panel (recorded)\n");
       } else if (u6_latch_focused && u6_latch_focus_kind == 2 && mode == INPUT_MODE) {
         // [U6 orig] W6-1b-6a-2c-3b-2: 0492 = 2 kept - the inventory cursor where it was
         InventoryView *fiv = view_manager->get_inventory_view();
         if (fiv) {
           u6_mdir = 2;
-          u6_mdir_cx = u6_mdir_cy = 5; // (0493 / 0494 for a later TAB: the map cursor's cell, the centre unless moved)
+          u6_mdir_cx = u6_latch_cx; // (0493 / 0494 for a later TAB: the idle map cursor's cell)
+          u6_mdir_cy = u6_latch_cy;
           map_window->set_show_use_cursor(false);
           map_window->set_show_cursor(false);
           fiv->set_show_cursor(true);
@@ -9555,6 +9587,7 @@ void Event::endAction(bool prompt) {
   u6_tk_dir_rec = -1;
   const bool sdir_inv = u6_spell_dir_inv; // (PB-4b-5c-3b-2a: the inventory widget's GUI focus released below, however the read ends)
   const bool sdir_retained = u6_spell_dir_retained;
+  const bool mdir2 = u6_mdir == 2; // (PB-4b-5c-5b-12: 0492 2 on any panel, kept to the common end)
   u6_mdir = -1; // [U6 orig] W6-1b-6a-2c-3b-1: the focused direction read ends with its prompt (any way)
   if (last_mode == USE_MODE && u6_first_prompt()) { // [U6 orig] §220p: Use's first read ends - its cursor state for the helper
     u6_use_first_hidden = u6_prompt_no_cursor;
@@ -9614,7 +9647,7 @@ void Event::endAction(bool prompt) {
     // [U6 orig] plan 109 S14b-1: an inventory pick leaves ds:0492 at 2 (16399:255) until the command's common end; a
     // cursor hidden by space / ESC (0492 0) or a map read (0492 1) does not
     if (mode == INPUT_MODE && game_type_u6() && !input.get_text) { // S14b-3: a text read (0x16D3A / 0x1737A) keeps 0492
-      u6_cmd_focus2 = tk_panel || sdir_retained || (input.select_from_inventory && !u6_prompt_was_hidden);
+      u6_cmd_focus2 = tk_panel || sdir_retained || mdir2 || (input.select_from_inventory && !u6_prompt_was_hidden);
       u6_cmd_sdir_retained = (tk_panel || sdir_retained || sdir_inv) && last_mode == CAST_MODE;
       if (sdir_retained && last_mode == SPELL_MODE && getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST stop: a direct cast's direction read - retained focus 2 (no common end commit, PB-4b-5c-3b-2b-3a, recorded)\n");
@@ -9631,7 +9664,7 @@ void Event::endAction(bool prompt) {
     map_window->set_show_cursor(false);
     if (!game->is_new_style())
       view_manager->get_inventory_view()->set_show_cursor(false);
-    if (sdir_inv || tk_panel) // after taking the command's focus above
+    if (sdir_inv || tk_panel || mdir2) // after taking the command's focus above
       u6_release_inv_focus();
 //    game->set_mouse_pointer(0);
     return;
@@ -9914,6 +9947,10 @@ void Event::u6_icon_prompt_focus(int prev) {
   } else if (prev == 2) {
     input.get_direction = false; // §220f: the inventory focus kept (Get / Move / Use pick from it)
     map_window->set_show_use_cursor(false); // before: it hides the inventory cursor too
+    if (u6_latch_keep_stats) { // (the latch answers this read at once)
+      input.select_from_inventory = true;
+      return;
+    }
     moveCursorToInventory(); // INPUT_MODE: the inventory cursor on the current inventory view
   }
 }
@@ -10043,10 +10080,12 @@ bool Event::u6_mdir_key(const SDL_Event *event) {
     return false;
   View *fv = view_manager->u6_logical_view();
   if (u6_mdir == 2)
-    return false; // (the inventory cursor's keys: InventoryView::KeyDown -> u6_mdir_inv_*)
+    return fv != (View *) view_manager->get_inventory_view() && u6_mdir_panel_key(sym); // (the inventory cursor's keys: InventoryView::KeyDown -> u6_mdir_inv_*)
   if (u6_mdir == 0) {
     if (sym != SDLK_TAB)
       return false; // (nuvie's direction prompt)
+    u6_mdir_cx = u6_mdir_cy = 5; // (0x16DC9-0x16DD6, with either focus)
+    u6_0497 = 1;
     if (fv == (View *) view_manager->get_inventory_view()) { // (16399.c 89-104: 04C0 0x92 -> 0492 = 2)
       InventoryView *fiv = view_manager->get_inventory_view();
       u6_mdir = 2;
@@ -10057,7 +10096,6 @@ bool Event::u6_mdir_key(const SDL_Event *event) {
       return true;
     }
     u6_mdir = 1;
-    u6_mdir_cx = u6_mdir_cy = 5;
     map_window->centerCursor();
     map_window->set_show_cursor(true);
     return true;
@@ -10146,13 +10184,10 @@ bool Event::u6_mdir_key(const SDL_Event *event) {
 }
 
 void Event::u6_mdir_nowhere(bool a9) {
-  u6_mdir = -1;
   map_window->set_show_cursor(false);
-  const bool inv = input.select_from_inventory;
   endAction(); // (INPUT -> PUSH_MODE; 0492 = 2 kept to the common end, which commits the cell - 0x1464:01FB)
-  InventoryView *iv = view_manager->get_inventory_view();
-  if (iv && inv && gui->get_focused_widget() == iv)
-    iv->release_focus();
+  if (input.select_from_inventory) // (nuvie's own TAB in an ordinary Move: u6_mdir -1)
+    u6_release_inv_focus();
   scroll->display_string("nowhere.\n");
   push_obj = NULL;
   push_actor = NULL;
@@ -10164,9 +10199,8 @@ void Event::u6_mdir_nowhere(bool a9) {
 }
 
 /* [U6 orig] W6-1b-6a-2c-3b-2: 0492 = 2 in the latched map Move's direction read (04BE = 0, 04C2 0x87). Enter (16399.c 255-262):
- * 0x16125(2) then 0x1595D - for the Move it gives 0 (1595D.c 21: 04C2 0x87) and 04BE is 0: the read goes on (the cell's
- * pixels B6A3 / B6A5 of 0x16125(2): u6_panel_pixel); the command icons' own codes are
- * not modelled in this read (a named stop). TAB: 0x16125(0), 0492 = 1 (the map cursor at 0493 / 0494). space / ESC:
+ * 0x16125(2) then 0x1595D - for the Move a cell gives 0 (1595D.c 21: 04C2 0x87) and 04BE is 0: the read goes on (the cell's
+ * pixels B6A3 / B6A5 of 0x16125(2): u6_panel_pixel); the command icons and the top icon give their codes (u6_mdir_panel_code). TAB: 0x16125(0), 0492 = 1 (the map cursor at 0493 / 0494). space / ESC:
  * 0x16125(0), 0492 = 0, the read goes on. Another key reaches 27A9 and is returned: "nowhere." */
 void Event::u6_mdir_inv_enter() {
   InventoryView *iv = view_manager->get_inventory_view();
@@ -10174,15 +10208,84 @@ void Event::u6_mdir_inv_enter() {
   if (iv)
     iv->u6_cursor_cell(area, x, y);
   u6_panel_pixel(true);
-  if (area == 3 && getenv("U6_OBJLIST_TRACE")) // (INVAREA_COMMAND)
-    fprintf(stderr, "U6OBJLIST stop: latched map Move's inventory Enter on a command icon %d (W6-1b-6a-2c-3b-2, recorded)\n", x);
-  if (area == 1 && iv) { // (INVAREA_TOP: 1595D.c - B6A3 0x110..0x11F, B6A5 0x10..0x1F with 04BE 0 -> 0x9F, 0x171AF in 0x17099)
-    InventoryWidget *w = iv->get_inventory_widget();
-    if (w && w->get_container() != NULL)
-      u6_raw_up(); // (a contained / held root goes up - 0x171E4; the read goes on with the cursor)
-    else if (getenv("U6_OBJLIST_TRACE")) // (an actor root: 0x171B7's party list with 0492 = 2 kept hidden)
-      fprintf(stderr, "U6OBJLIST stop: latched map Move's inventory Enter on an actor root's top icon (W6-1b-6a-2c-3b-2, recorded)\n");
+  if (area == 3 && x == 4) // (INVAREA_COMMAND: the combat icon, code 0)
+    iv->simulate_CB_callback();
+  else if (area == 3 && x >= 0 && x < 4) {
+    static const uint8 codes[4] = { 0x9A, 0x91, 0x90, 0x99 };
+    if (x == 2)
+      u6_pick_rec = -1;
+    u6_mdir_panel_code(codes[x]);
+  } else if (area == 1) // (INVAREA_TOP: 1595D.c - B6A3 0x110..0x11F, B6A5 0x10..0x1F with 04BE 0 -> 0x9F, 0x171AF in 0x17099)
+    u6_mdir_panel_code(0x9F);
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-5c-5b-12: a panel code with 0492 2 in Move's direction read, by a press or by Enter: 0x17099 does it, 0x13A67 follows (0x17364).
+ * 0492 2 stays with the stats (0x90: the cursor at the same 0499, 049A 3) and the party list (an actor root's 0x9F, 0x171B7: no cursor), 0x91 (0x17134) gives 0.
+ * u6_mdir 2 on the stats / the list: no select_from_inventory, no GUI focus (u6_mdir_panel_key) */
+void Event::u6_mdir_panel_code(int code) {
+  InventoryView *iv = view_manager->get_inventory_view();
+  ActorView *av = view_manager->get_actor_view();
+  const bool no_cursor = u6_prompt_no_cursor, up = code == 0x9F && iv->get_inventory_widget()->get_container();
+  int c, r;
+  iv->u6_cursor_0499(c, r);
+  u6_raw_panel((uint16) code);
+  u6_prompt_no_cursor = no_cursor; // (u6_raw_party_view's: 0492 0 is u6_mdir 0 here)
+  if (code == 0x95 || code == 0x96) {
+    u6_panel_pixel(); // (0x17200: 0x16125(1))
+    u6_handled_panel_refresh(NULL);
   }
+  View *v = view_manager->get_current_view();
+  if (code == 0x91)
+    u6_mdir = 0;
+  else if (v != (View *) iv) {
+    u6_release_inv_focus();
+    if (code == 0x90 && v == (View *) av)
+      u6_sdir_stats_cursor(c, true);
+  } else {
+    if (!input.select_from_inventory || !iv->get_show_cursor() || gui->get_focused_widget() != iv) {
+      iv->set_show_cursor(true);
+      iv->grab_focus();
+      input.select_from_inventory = true;
+    }
+    if (code == 0x92 || up)
+      u6_panel_pixel(); // (0x13ADB; 0x17200)
+  }
+}
+
+/* [U6 orig] PB-4b-5c-5b-12: the keys of Move's direction read with 0492 2 on the stats / the party list. The eight directions: 0x16CAD moves the stats cursor (erased and
+ * drawn anew when blocked too); on the list none takes them: 0x80. Enter / 'M' on the stats: 0x16A7A, 0x158F7's code; the list: returned (0x16A72). TAB 0x169C7 -> 0492 1;
+ * space / ESC 0x169EB -> 0492 0. Any other key is returned: "nowhere." (27A9's panel keys: recorded, as with the other focuses) */
+bool Event::u6_mdir_panel_key(SDL_Keycode sym) {
+  ActorView *av = view_manager->get_actor_view();
+  const bool stats = view_manager->get_current_view() == (View *) av;
+  if (game->user_paused() || u6_modifier_only(sym))
+    return true;
+  int dx, dy;
+  const int dir = u6_spell_dir_key(sym, dx, dy);
+  if (dir >= 0) {
+    u6_b6d9 = dir;
+    if (stats) {
+      u6_panel_cursor_erase();
+      u6_sdir_stats_cursor(av->u6_cursor_button() + dx, true);
+    } else {
+      map_window->moveCursorRelative(dx, dy); // (as Event::move: select_direction reads the cursor's square)
+      select_direction(dx, dy);
+    }
+  } else if (stats && (sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_m)) {
+    static const uint8 codes[4] = { 0x9A, 0x91, 0x92, 0x99 };
+    const int b = av->u6_cursor_button();
+    u6_panel_pixel(true);
+    if (b == 2)
+      u6_pick_rec = -1;
+    if (b >= 0 && b < 4)
+      u6_mdir_panel_code(codes[b]);
+  } else if (sym == SDLK_TAB)
+    u6_mdir_inv_tab();
+  else if (sym == SDLK_SPACE || sym == SDLK_ESCAPE)
+    u6_mdir_inv_off();
+  else
+    u6_mdir_nowhere(false);
+  return true;
 }
 
 void Event::u6_mdir_inv_tab() {
@@ -10215,6 +10318,7 @@ void Event::u6_mdir_inv_off() {
       iv->release_focus();
   }
   input.select_from_inventory = false;
+  map_window->set_show_cursor(false); // (the stats cursor too)
   u6_mdir = 0;
 }
 
@@ -10806,7 +10910,7 @@ bool Event::u6_dir_mouse_off(uint8 own) {
  * stats 0x158F7, the inventory 0x1595D. 0x17099 does these codes (0x90-0x96, 0x99, 0x9A) itself, then 0x13A67 (0x17364); the read goes on. 0492 stays but for 0x91
  * (0x17134: 0). The combat icon steps the mode in the decoder, code 0. No code in the inventory above its buttons: 0x15747's miss (0x15B3C: not for
  * Move, not for x F0-F7). PB-4b-5c-5b-11: the owner icon 0x9F (0x15AFC: Move too); a cell or a doll slot, not for Move: 0x15747's pick, then as Enter
- * there (u6_dir_cell_do). false, the widgets: a cell nuvie cannot say, another panel, the inventory cursor outside a spell's read (recorded). Move reads B6B3 again after its direction (0x3168F-0x318AF): the B6B3 written here is moved there - not modelled, push_obj is */
+ * there (u6_dir_cell_do). 5b-12: Move with 0492 2: u6_mdir_panel_code. false, the widgets: a cell nuvie cannot say, another panel, the inventory cursor in a Use read (recorded). Move reads B6B3 again after its direction (0x3168F-0x318AF): the B6B3 written here is moved there - not modelled, push_obj is */
 bool Event::u6_dir_mouse_panel(sint16 x, sint16 y) {
   View *v = view_manager->u6_logical_view();
   InventoryView *iv = view_manager->get_inventory_view();
@@ -10816,7 +10920,8 @@ bool Event::u6_dir_mouse_panel(sint16 x, sint16 y) {
   if (!iv || !av || !pv || (!inv && !list && v != (View *) av) || game->user_paused() || view_manager->gumps_are_active())
     return false;
   const bool spell = u6_sdir_inv_active(), spell2 = spell && (u6_spell_dir_inv || u6_spell_dir_retained);
-  if (!spell2 && input.select_from_inventory)
+  const bool mdir2 = last_mode == PUSH_MODE && u6_mdir == 2;
+  if (!spell2 && !mdir2 && input.select_from_inventory)
     return false;
   const bool mapf = map_window->get_show_cursor(), no_cursor = u6_prompt_no_cursor;
   const bool zone = inv && u6_pp_obj_zone(x, y), icon = zone && x >= 0xF8 && y < 0x20;
@@ -10870,11 +10975,13 @@ bool Event::u6_dir_mouse_panel(sint16 x, sint16 y) {
   }
   int c, r;
   iv->u6_cursor_0499(c, r);
-  if (code)
+  if (code && mdir2)
+    u6_mdir_panel_code(code);
+  else if (code)
     u6_raw_panel((uint16) code);
   if (last_mode == PUSH_MODE && u6_pick_rec != rec0 && getenv("U6_OBJLIST_TRACE"))
     fprintf(stderr, "U6OBJLIST stop: Move's direction read changed B6B3 from %d to %d (recorded)\n", rec0, (int) u6_pick_rec);
-  if (!code)
+  if (!code || mdir2)
     return true;
   u6_prompt_no_cursor = no_cursor; // (u6_raw_party_view's: 0492 0 is the read's own state here)
   if (code == 0x95 || code == 0x96) {
@@ -11334,6 +11441,8 @@ bool Event::u6_focus2() {
     return u6_tk_focus == 2;
   if (mode == KEYINPUT_MODE || mode == CAST_MODE) // (the Cast's list and its EBAB refresh, 259E6.c 82-84)
     return u6_cast_0492 == 2;
+  if (mode == INPUT_MODE && (u6_mdir == 2 || u6_spell_dir_retained)) // (PB-4b-5c-5b-12: the stats / the list in a direction read)
+    return true;
   return (mode == EQUIP_MODE || mode == INPUT_MODE || mode == ATTACK_MODE) && !cursor_mode && input.select_from_inventory;
 }
 
