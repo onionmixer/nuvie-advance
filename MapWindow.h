@@ -208,6 +208,7 @@ class MapWindow: public GUI_Widget
  void set_roof_mode(bool roofs);
  void set_roof_display_mode(enum RoofDisplayType mode) { roof_display = mode; }
  void set_walking(bool state);
+ bool u6_held_pass = false; // PB-4b-5c-5b-7: the left press waiting for MouseHeld was a fresh 0x8F (the centre)
  bool u6_left_gesture(bool held_idle) { if(!held_idle) u6_gesture = false; return u6_gesture && !walking; }
  void u6_walk_start(); // a new walking press (plan 47)
  bool u6_walk_first() const { return walking && u6_walk_new; } // the press's first step not tried yet

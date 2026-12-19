@@ -2739,7 +2739,15 @@ GUI_status MapWindow::MouseDelayed(int x, int y, int button)
 GUI_status MapWindow::MouseHeld(int x, int y, int button)
 {
     looking = false;
-    if(walk_with_left_button)
+    Event *event = game->get_event();
+    if(walk_with_left_button && event->u6_cursor_active() && !event->u6_press_80)
+    {
+        // [U6 orig] plan 109 §513 PB-4b-5c-5b-7: the centre's press was 0x8F (0x15DFC) - Pass, and no walk when moved off it
+        u6_gesture = u6_idle_press = false;
+        if(u6_held_pass && (event->get_mode() == MOVE_MODE || event->get_mode() == EQUIP_MODE))
+            event->u6_press_pass();
+    }
+    else if(walk_with_left_button)
     {
         set_walking(true);
         if(walking)
@@ -2793,10 +2801,14 @@ GUI_status MapWindow::MouseDown (int x, int y, int button)
 	Actor *player = actor_manager->get_player();
 	Obj	*obj = get_objAtMousePos (x, y);
 
+	// [U6 orig] plan 109 §513 PB-4b-5c-5b-7: the window's 8-pixel border is not the map's region (ds:052B)
+	const bool u6_border = event->u6_cursor_active() && (x < area.x + 8 || x >= area.x + 0xA8 || y < area.y + 8 || y >= area.y + 0xA8);
+
 	// [U6 orig] 0x163FE: no double click. Keep nuvie's for idle presses only.
 	if(button == USE_BUTTON && event->u6_cursor_active())
 	{
-		u6_idle_press = event->get_mode() == MOVE_MODE || event->get_mode() == EQUIP_MODE;
+		u6_idle_press = (event->get_mode() == MOVE_MODE || event->get_mode() == EQUIP_MODE) && !u6_border;
+		u6_held_pass = u6_idle_press && event->u6_mouse_fresh && !event->u6_press_80;
 		u6_gesture = u6_idle_press;
 		u6_gesture_px = (sint16)(x - area.x); u6_gesture_py = (sint16)(y - area.y);
 		if(!u6_idle_press)
@@ -2827,6 +2839,8 @@ GUI_status MapWindow::MouseDown (int x, int y, int button)
 		looking = false;
 		return GUI_PASS;
 	}
+	if(u6_border && (event->get_mode() == MOVE_MODE || event->get_mode() == EQUIP_MODE))
+		return GUI_PASS; // (Event::u6_loop_mouse takes the command loop's; here during an effect, a second button)
 	if(event->get_mode() == MOVE_MODE || event->get_mode() == EQUIP_MODE)
 	{
 		int wx, wy;
@@ -2840,9 +2854,10 @@ GUI_status MapWindow::MouseDown (int x, int y, int button)
 		else if(wx == player->x && wy == player->y // PASS if Avatar is hit
 		        && (button == WALK_BUTTON || !enable_doubleclick))
 		{
-			if(event->u6_idle_party())
-				event->u6_focus_clear(); // [U6 orig] centre press 0x15DFC passes and clears focus (0x143C6)
-			event->cancelAction();
+			if(event->u6_cursor_active() || event->u6_idle_party())
+				event->u6_press_pass(); // [U6 orig] centre press 0x15DFC passes and clears focus (0x143C6)
+			else
+				event->cancelAction();
 			return GUI_PASS;
 		}
 		else if(button == WALK_BUTTON

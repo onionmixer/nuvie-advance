@@ -681,6 +681,8 @@ friend class Magic; // FIXME
  bool u6_b64f_80 = false; // [U6 orig] PB-4b-5c-5b-2a: ds:B64F == 0x80, the last fresh press was a walk or a direction
  bool u6_press_80 = false; // (the rule at that press; the route that walks / answers takes it over)
  bool u6_press_code_80();
+ bool u6_loop_mouse(uint8 own); // plan 109 §513 PB-4b-5c-5b-7: the command loop's presses off the map, the icons and the panel
+ void u6_press_pass();
  bool u6_dir_read(); // a direction prompt's read on the original's screen (04BE 0)
  bool u6_dir_mouse(uint8 own);
  bool u6_walk_read(); // the command loop's read is running
