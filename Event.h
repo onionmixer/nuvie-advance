@@ -193,7 +193,7 @@ friend class Magic; // FIXME
  int u6_mdir_cx = 5, u6_mdir_cy = 5;
  bool u6_latch_keep_stats = false; // PB-4b-5c-5b-12: a latched map Move from the stats focus keeps the stats panel
  int u6_latch_cx = 5, u6_latch_cy = 5; // ds:0493 / 0494 when the latch was pressed
- int u6_latch_focus_kind = 0; // 1 the map cursor, 2 the inventory (EQUIP_MODE when the latch was pressed)
+ int u6_latch_focus_kind = 0; // 1 the map cursor, 2 the inventory, 3 the idle party list (EQUIP_MODE when the latch was pressed)
  sint16 u6_latch_crx = 0, u6_latch_cry = 0, u6_latch_ccx = 0, u6_latch_ccy = 0; // the cursor's and the centre's window offsets
  bool u6_mdir_key(const SDL_Event *event);
  void u6_mdir_nowhere(bool a9);  // W6-1b-6a-2c-3b: the read's end that is not 0x80 ("nowhere.", after 0xA9 the latch's "what?")

@@ -4505,7 +4505,13 @@ bool Event::pushFrom(MapCoord target) {
     // [U6 orig] the "To " reference is the selected record's own square (0x31623-0x31640 from ds:6828[B6B3]), not the
     // pressed one (a large object's other square): mousecenter for the pointer, as select_target for the click (plan 40)
     MapCoord ref = push_actor ? push_actor->get_location() : MapCoord(push_obj->x, push_obj->y, push_obj->z);
+    const int focus = u6_prompt_was_hidden || u6_enter_pick ? 0 : u6_cmd_focus2 ? 2 : 1; // ds:0492 after the pick
     get_direction(MapCoord(ref.x, ref.y), "To ");
+    // [U6 orig] PB-4b-5c-5b-13: 04BE 0 and 0497 0: 0492 0 at the next draw (0x12ABE-0x12AD4) or key (0x165C1-0x165D6); else it stays
+    if (u6_0497 == 0 || focus == 0)
+      u6_mdir = 0;
+    if (focus != 0 && (focus == 2 || u6_0497 != 0) && getenv("U6_OBJLIST_TRACE")) // (2 with 0497 0: 0x16125(0) writes B6B3, read again by the Move)
+      fprintf(stderr, "U6OBJLIST stop: an ordinary Move's direction read with 0492 %d, 0497 %d (PB-4b-5c-5b-13, recorded)\n", focus, u6_0497);
     return true;
   }
 
@@ -5203,8 +5209,9 @@ void Event::u6_raw_repeat() {
     return;
   }
   const sint8 a = cb->get_selected_action();
-  u6_latch_focused = mode == EQUIP_MODE && !u6_idle_party(); // keep 0xA9's old party handling
-  u6_latch_focus_kind = !u6_latch_focused ? 0 : cursor_mode ? 1 : input.select_from_inventory ? 2 : 0;
+  const bool idle_party = u6_idle_party();
+  u6_latch_focused = mode == EQUIP_MODE && !idle_party; // keep 0xA9's old party handling
+  u6_latch_focus_kind = idle_party ? 3 : !u6_latch_focused ? 0 : cursor_mode ? 1 : input.select_from_inventory ? 2 : 0;
   u6_latch_cx = u6_cell_known ? u6_sdir_cx : 5; // (the command's start forgets the cell)
   u6_latch_cy = u6_cell_known ? u6_sdir_cy : 5;
   if (u6_latch_focus_kind == 1) { // (W6-1b-6a-2c-3b-1: 0493 / 0494 - the command start recentres the cursor)
@@ -5419,7 +5426,8 @@ void Event::u6_latch_complete() {
           fiv->grab_focus();
           input.select_from_inventory = true;
         }
-      }
+      } else if (u6_latch_focus_kind == 0 && mode == INPUT_MODE)
+        u6_mdir = 0; // (PB-4b-5c-5b-13: 0492 0)
       return;
     }
     Obj *o = b >= 0x100 ? ob->record_obj(b) : NULL;
@@ -10064,7 +10072,8 @@ bool Event::u6_first_prompt() {
  * or 0xA9 with 0497 and a right-click command (240-251: 0497 = 0, B6A3 / B6A5 = the cell's pixels) - not 0x80: "nowhere."
  * and, after 0xA9, the latch's 0x8E at the loop's next read: "what?"; a member's digit (352-362: B6DF 0, B6B3, B6AF / B6B1)
  * -> 0x8E: "nowhere."; space / ESC -> 0492 = 0, the read goes on (nuvie's direction prompt: a direction moves the record,
- * another key "nowhere."); 0492 = 0's TAB opens the panel's focus again (89-104). The inventory focus is 3b-2 (recorded). */
+ * another key "nowhere."); 0492 = 0's TAB opens the panel's focus again (89-104). The inventory focus is 3b-2 (recorded).
+ * PB-4b-5c-5b-13: an ordinary Move's read begins here with u6_mdir 0 (pushFrom) */
 bool Event::u6_mdir_key(const SDL_Event *event) {
   if (u6_mdir < 0)
     return false;
@@ -10082,8 +10091,17 @@ bool Event::u6_mdir_key(const SDL_Event *event) {
   if (u6_mdir == 2)
     return fv != (View *) view_manager->get_inventory_view() && u6_mdir_panel_key(sym); // (the inventory cursor's keys: InventoryView::KeyDown -> u6_mdir_inv_*)
   if (u6_mdir == 0) {
-    if (sym != SDLK_TAB)
+    if (direction_selects_target && (sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_m)) { // (PB-4b-5c-5b-13: 0x165F5 -> 0x16D89: returned;
+                                                                                                    // without nuvie's option they confirm its cursor)
+      u6_mdir_nowhere(false);
+      return true;
+    }
+    if (sym != SDLK_TAB || (mod & KMOD_SHIFT)) // (Shift + TAB is no 9)
       return false; // (nuvie's direction prompt)
+    if (fv != (View *) view_manager->get_inventory_view() && fv != (View *) view_manager->get_actor_view() && fv != (View *) view_manager->get_party_view()) {
+      u6_mdir_nowhere(false); // (0x16D8F, 0x16DB5: 04C0 0x9E / 0xA1 - returned)
+      return true;
+    }
     u6_mdir_cx = u6_mdir_cy = 5; // (0x16DC9-0x16DD6, with either focus)
     u6_0497 = 1;
     if (fv == (View *) view_manager->get_inventory_view()) { // (16399.c 89-104: 04C0 0x92 -> 0492 = 2)
@@ -12093,6 +12111,8 @@ bool Event::u6_prompt_key(const SDL_Event *event) {
   }
   if (kt == TOGGLE_CURSOR_KEY) {
     u6_prompt_no_cursor = false;
+    if (last_mode == PUSH_MODE) // (PB-4b-5c-5b-13: 0x16DD6; the other commands: recorded)
+      u6_0497 = 1;
     input.get_direction = false; // [U6 orig] §220e: 0x16DD1 0495 = 7 - Get / Move / Use get a free cursor (any square)
     if (view_manager->get_current_view() == iv) { // 0x16DA6: the inventory focus (0492 = 2), the panel kept
       iv->set_show_cursor(true);
