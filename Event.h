@@ -191,10 +191,14 @@ friend class Magic; // FIXME
  // a latched map Move's direction read with the map focus (u6_mdir 1 / 0 after space / ESC, -1 none); the latch's focus
  int u6_0497 = 0;
  int u6_mdir_cx = 5, u6_mdir_cy = 5;
+ int u6_prompt_cx = 5, u6_prompt_cy = 5; // PB-4b-5c-5b-18: 0493 / 0494 of Move's first read when a press picked; u6_prompt_cell: known
+ bool u6_prompt_cell = false, u6_digit_pick = false;
+ int u6_icon_cx = 5, u6_icon_cy = 5; // the idle cell when a command began
+ void u6_mdir_begin(int focus, int cx, int cy);
+ void u6_icon_place_cell();
  bool u6_latch_keep_stats = false; // PB-4b-5c-5b-12: a latched map Move from the stats focus keeps the stats panel
  int u6_latch_cx = 5, u6_latch_cy = 5; // ds:0493 / 0494 when the latch was pressed
  int u6_latch_focus_kind = 0; // 1 the map cursor, 2 the inventory, 3 the idle party list (EQUIP_MODE when the latch was pressed)
- sint16 u6_latch_crx = 0, u6_latch_cry = 0, u6_latch_ccx = 0, u6_latch_ccy = 0; // the cursor's and the centre's window offsets
  bool u6_mdir_key(const SDL_Event *event);
  void u6_mdir_nowhere(bool a9);  // W6-1b-6a-2c-3b: the read's end that is not 0x80 ("nowhere.", after 0xA9 the latch's "what?")
  bool u6_use_latched = false; // [U6 orig] plan 109 §513 W6-1b-6a-2c-4: a Use completed by the latch (no visibility gate: 35809 has none)
@@ -688,6 +692,7 @@ friend class Magic; // FIXME
  bool u6_press_80 = false; // (the rule at that press; the route that walks / answers takes it over)
  bool u6_press_code_80();
  bool u6_eye_mouse(uint8 own); // plan 109 §513 PB-4b-5c-5b-16: Wizard Eye's reads
+ void u6_note_prompt_cell(); // PB-4b-5c-5b-18
  sint8 u6_eye_dir();
  sint8 u6_eye_poll();
  bool u6_eye_reads(); // PB-4b-5c-5b-17

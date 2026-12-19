@@ -560,6 +560,12 @@ void MapWindow::centerCursor()
  return;
 }
 
+void MapWindow::u6_cursor_cell(int &cx, int &cy)
+{
+ cx = 5 + (int)cursor_x - (win_width - 1 - map_center_xoff) / 2;
+ cy = 5 + (int)cursor_y - (win_height - 1) / 2;
+}
+
 void MapWindow::moveCursor(sint16 new_x, sint16 new_y)
 {
  if(new_x < 0 || new_x >= win_width)
@@ -3082,6 +3088,7 @@ void MapWindow::select_target(int x, int y)
 	mouseToWorldCoords(x, y, wx, wy);
 	// the press pixel inside its square, taken as mouseToWorldCoords takes the square (plan 38: the Move's "To ")
 	sint8 sub_x = (sint8)(((x - area.x) % 16 + 16) % 16), sub_y = (sint8)(((y - area.y) % 16 + 16) % 16);
+	game->get_event()->u6_note_prompt_cell(); // (PB-4b-5c-5b-18: before the cursor goes to the press)
 	if(!show_cursor || !game->get_event()->u6_dir_read()) // [U6 orig] 0x15DC6: a direction press writes no 0493 / 0494 (PB-4b-5c-5b-6)
 		moveCursor(WRAP_VIEWP(cur_x,wx,map_width), wy - cur_y);
 	game->get_event()->u6_note_cursor((sint16)(x - area.x), (sint16)(y - area.y)); // [U6 orig] ds:B6A3/B6A5 (plan 102b)

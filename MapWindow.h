@@ -244,6 +244,7 @@ class MapWindow: public GUI_Widget
  void centerMapOnActor(Actor *actor);
  void centerMap(uint16 x, uint16 y, uint16 z);
  void centerCursor();
+ void u6_cursor_cell(int &cx, int &cy); // the map cursor's cell as ds:0493 / 0494 (the view's centre 5, 5)
 
  void moveCursor(sint16 new_x, sint16 new_y);
  void moveCursorRelative(sint16 rel_x, sint16 rel_y);
