@@ -306,6 +306,7 @@ void Event::u6_note_mouse_event(const SDL_Event *e, sint32 x, sint32 y) {
   if (u6_mouse_fresh) { // [U6 orig] 0x16438: the press's own code (its route takes it over)
     u6_b64f_80 = false;
     u6_press_80 = u6_press_code_80();
+    map_window->set_walking(false); // (PB-4b-5c-5b-8: a walk since an older press - its press route starts the new one)
   }
   if (e->type != SDL_MOUSEMOTION)
     u6_release_acts = e->type == SDL_MOUSEBUTTONUP;
@@ -8501,6 +8502,8 @@ int Event::u6_walk_sample(uint32 mx, uint32 my, bool sample_new, bool &walk_new,
   sint16 px = (sint16)((int)mx - a.x), py = (sint16)((int)my - a.y); // the original screen pixel (plan 40)
   if (px < 8 || px >= 0xA8 || py < 8 || py >= 0xA8) // outside the map area: a held press gives no key
     return 0;
+  if ((view_manager->u6_mouse_btn & 2) && game->get_command_bar()->get_selected_action() != -1) // 0x15DCD-0x15DE3 (PB-4b-5c-5b-8)
+    return 0;
   u6_walk_target_update(px, py, sample_new);
   sint16 rx, ry;
   uint8 mptr = 1;
@@ -10717,12 +10720,20 @@ static U6MouseHit u6_mouse_hit(sint16 x, sint16 y) {
 /* [U6 orig] plan 109 §513 PB-4b-5c-5b-7: a fresh press in the command loop - ds:052B's region 3 (the map window's border left, top and
  * bottom, the message scroll, the rest) is 0x8F, B6AF = B6B1 = -1 (0x15EFD-0x15F0D), whatever the right-click command. The border's right strip
  * (x A8-AF, y 8-67) is the panel's: 0xA9 for the right button with a right-click command, else no code (0x1595D's 0x15747 above y 0x58, 0x158F7; the party
- * list's arrows). Neither walks: B64F is no 0x80 */
+ * list's arrows). Neither walks: B64F is no 0x80.
+ * PB-4b-5c-5b-8: a second button while the other is held is no press (04BC 0, 0x16404-0x16416), wherever it is: only the held poll goes on */
 bool Event::u6_loop_mouse(uint8 own) {
-  if (!(own & ((1 << SDL_BUTTON_LEFT) | (1 << SDL_BUTTON_RIGHT))) || !u6_mouse_fresh || !u6_cursor_active()
+  if (!(own & ((1 << SDL_BUTTON_LEFT) | (1 << SDL_BUTTON_RIGHT))) || !u6_cursor_active()
       || (mode != MOVE_MODE && mode != EQUIP_MODE) || !u6_held_read() || u6_latch_pending || map_window->u6_wizard_eye_active()
       || game->get_gui()->get_locked_widget())
     return false;
+  if (!u6_mouse_fresh) {
+    if (!(view_manager->u6_mouse_btn & ((own & (1 << SDL_BUTTON_LEFT)) ? 2 : 1)))
+      return false; // (the same button again, its release lost: the widgets)
+    u6_pp_mouse_own |= own;
+    u6_pp_mouse_claimed = true;
+    return true;
+  }
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
   const U6MouseHit zone = u6_mouse_hit(x, y);
   const bool strip = zone.region == U6MouseHit::PANEL && x < 0xB0;
