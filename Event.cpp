@@ -10089,15 +10089,26 @@ bool Event::u6_mdir_key(const SDL_Event *event) {
     return false;
   View *fv = view_manager->u6_logical_view();
   if (u6_mdir == 2)
-    return fv != (View *) view_manager->get_inventory_view() && u6_mdir_panel_key(sym); // (the inventory cursor's keys: InventoryView::KeyDown -> u6_mdir_inv_*)
+    return fv != (View *) view_manager->get_inventory_view() && u6_mdir_panel_key(event); // (the inventory cursor's keys: InventoryView::KeyDown -> u6_mdir_inv_*)
   if (u6_mdir == 0) {
     if (direction_selects_target && (sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_m)) { // (PB-4b-5c-5b-13: 0x165F5 -> 0x16D89: returned;
                                                                                                     // without nuvie's option they confirm its cursor)
       u6_mdir_nowhere(false);
       return true;
     }
-    if (sym != SDLK_TAB || (mod & KMOD_SHIFT)) // (Shift + TAB is no 9)
-      return false; // (nuvie's direction prompt)
+    const ActionKeyType kt = keybinder->GetActionKeyType(keybinder->get_ActionType(event->key.keysym));
+    if (kt != TOGGLE_CURSOR_KEY && (sym != SDLK_TAB || (mod & KMOD_SHIFT))) { // (Shift + TAB is no 9)
+      // [U6 orig] PB-4b-5c-5b-14: 0x16D89 -> 27A9 (0x16DE9): the panel's keys, the read goes on; a direction is 0x80 (0x164A4's table); any other key is returned
+      if (game->user_paused() || view_manager->gumps_are_active() || (kt <= SOUTH_WEST_KEY && sym != SDLK_PERIOD) // ('.': a binding without a type, 0)
+          || (!direction_selects_target && (kt == DO_ACTION_KEY || sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_m)))
+        return false; // (nuvie's direction prompt)
+      int dx, dy;
+      if (u6_spell_dir_key(sym, dx, dy) >= 0) // (Home, End, PgUp, PgDn: bound to the text scroll / home_key)
+        return move(dx, dy);
+      if (!u6_modifier_only(sym) && !u6_mdir_code_key(event))
+        u6_mdir_nowhere(false);
+      return true;
+    }
     if (fv != (View *) view_manager->get_inventory_view() && fv != (View *) view_manager->get_actor_view() && fv != (View *) view_manager->get_party_view()) {
       u6_mdir_nowhere(false); // (0x16D8F, 0x16DB5: 04C0 0x9E / 0xA1 - returned)
       return true;
@@ -10176,8 +10187,9 @@ bool Event::u6_mdir_key(const SDL_Event *event) {
   else if (numlock && sym >= SDLK_KP_1 && sym <= SDLK_KP_9) digit = (int) (sym - SDLK_KP_1);
   const bool enter = sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_m;
   Party *party = game->get_party();
-  // (any other key reaches 27A9 and is returned - not 0x80: "nowhere."; the panel codes 0x17099 takes itself are not
-  // modelled in this read - recorded)
+  // (any other key reaches 27A9: the panel's keys, u6_mdir_code_key, else returned - not 0x80: "nowhere.")
+  if (!enter && !(digit >= 0 && digit < party->get_party_size()) && u6_mdir_code_key(event))
+    return true;
   if (!enter && !(digit >= 0 && digit < party->get_party_size()))
     digit = -1;
   bool a9 = false;
@@ -10272,8 +10284,9 @@ void Event::u6_mdir_panel_code(int code) {
 
 /* [U6 orig] PB-4b-5c-5b-12: the keys of Move's direction read with 0492 2 on the stats / the party list. The eight directions: 0x16CAD moves the stats cursor (erased and
  * drawn anew when blocked too); on the list none takes them: 0x80. Enter / 'M' on the stats: 0x16A7A, 0x158F7's code; the list: returned (0x16A72). TAB 0x169C7 -> 0492 1;
- * space / ESC 0x169EB -> 0492 0. Any other key is returned: "nowhere." (27A9's panel keys: recorded, as with the other focuses) */
-bool Event::u6_mdir_panel_key(SDL_Keycode sym) {
+ * space / ESC 0x169EB -> 0492 0. 27A9's panel keys: u6_mdir_code_key; any other key is returned: "nowhere." */
+bool Event::u6_mdir_panel_key(const SDL_Event *event) {
+  const SDL_Keycode sym = event->key.keysym.sym;
   ActorView *av = view_manager->get_actor_view();
   const bool stats = view_manager->get_current_view() == (View *) av;
   if (game->user_paused() || u6_modifier_only(sym))
@@ -10301,8 +10314,50 @@ bool Event::u6_mdir_panel_key(SDL_Keycode sym) {
     u6_mdir_inv_tab();
   else if (sym == SDLK_SPACE || sym == SDLK_ESCAPE)
     u6_mdir_inv_off();
-  else
+  else if (!u6_mdir_code_key(event))
     u6_mdir_nowhere(false);
+  return true;
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-5c-5b-14: 27A9 (0x16DE9-0x16F4C) in Move's direction read, whatever 0492 is: the panel's keys by 04C0 - 0x17099 does the code, 0x13A67 follows
+ * (0x17364), the read goes on. F1..: B6B3 = the row, '*': FFFF (0x16EA0); '`' / '~': B6A3 F8, B6A5 60, 0x1595D, code 0. 0492 stays but for 0x91 (0x17134: 0).
+ * true too for a key without a BIOS code; false: the key is returned */
+bool Event::u6_mdir_code_key(const SDL_Event *event) {
+  const SDL_Keycode sym = event->key.keysym.sym;
+  const SDL_Keymod mod = (SDL_Keymod) event->key.keysym.mod;
+  const bool fn = sym >= SDLK_F1 && sym <= SDLK_F10;
+  if ((sym & SDLK_SCANCODE_MASK) && !fn && !(sym >= SDLK_KP_DIVIDE && sym <= SDLK_KP_PERIOD) && sym != SDLK_INSERT)
+    return true; // (F11, Print Screen, a media key: no BIOS key; the directions were taken before)
+  const int fkey = fn && !(mod & KMOD_SHIFT) ? (int) (sym - SDLK_F1) : -1, ch = fn ? -1 : u6_key_ascii(event);
+  if (ch < 0 && (mod & KMOD_SHIFT) && sym > 0x20 && sym <= 0x7E && !(sym >= SDLK_a && sym <= SDLK_z)) {
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: Move's direction read - a shifted key without text (PB-4b-5c-5b-14, recorded)\n");
+    return true;
+  }
+  const int code = u6_spell_panel_action(ch, fkey), rec0 = u6_pick_rec;
+  if (!code)
+    return false;
+  if (code < 0) {
+    u6_cursor_px = 0xF8;
+    u6_cursor_py = 0x60;
+    view_manager->get_inventory_view()->simulate_CB_callback(); // (04B3 0: nothing)
+    return true;
+  }
+  if (code == 0x90 || code == 0x92)
+    u6_pick_rec = fkey;
+  if (u6_mdir == 2)
+    u6_mdir_panel_code(code);
+  else {
+    const bool mapf = map_window->get_show_cursor(), no_cursor = u6_prompt_no_cursor;
+    u6_raw_panel((uint16) code);
+    u6_prompt_no_cursor = no_cursor; // (as u6_dir_mouse_panel)
+    if (code == 0x91)
+      u6_mdir = 0;
+    else if (mapf)
+      map_window->set_show_cursor(true);
+  }
+  if (u6_pick_rec != rec0 && getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST stop: Move's direction read changed B6B3 from %d to %d (recorded)\n", rec0, (int) u6_pick_rec);
   return true;
 }
 
@@ -10350,7 +10405,13 @@ bool Event::u6_mdir_inv_key(SDL_Keysym key) {
     u6_mdir_inv_off();
     return true;
   }
-  u6_mdir_nowhere(false);
+  SDL_Event ev;
+  memset(&ev, 0, sizeof(ev));
+  ev.type = SDL_KEYDOWN;
+  ev.key.state = SDL_PRESSED;
+  ev.key.keysym = key;
+  if (!u6_mdir_code_key(&ev)) // (PB-4b-5c-5b-14)
+    u6_mdir_nowhere(false);
   return true;
 }
 

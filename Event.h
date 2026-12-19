@@ -504,7 +504,8 @@ friend class Magic; // FIXME
  int u6_mdir = -1; // [U6 orig] plan 109 §513 W6-1b-6a-2c-3b: a latched map Move's direction read focus (1 map, 2 inventory, 0 none; -1 off)
  void u6_mdir_inv_enter();       // W6-1b-6a-2c-3b-2: 0492 = 2's Enter (0x1595D gives 0 for a Move: the read goes on)
  void u6_mdir_panel_code(int code); // PB-4b-5c-5b-12: a panel code with 0492 2 (a press, Enter)
- bool u6_mdir_panel_key(SDL_Keycode sym); // PB-4b-5c-5b-12: the keys with 0492 2 on the stats / the party list
+ bool u6_mdir_code_key(const SDL_Event *event); // PB-4b-5c-5b-14: 27A9's panel keys in Move's direction read (false: returned)
+ bool u6_mdir_panel_key(const SDL_Event *event); // PB-4b-5c-5b-12: the keys with 0492 2 on the stats / the party list
  void u6_mdir_inv_tab();         // 0492 = 2 -> 1
  void u6_mdir_inv_off();         // space / ESC: 0x16125(0), 0492 = 0
  bool u6_mdir_inv_key(SDL_Keysym key); // the inventory cursor's other keys (InventoryView::KeyDown)
