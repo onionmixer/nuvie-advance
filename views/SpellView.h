@@ -100,6 +100,7 @@ public:
      // [U6 orig] 0x16855: plain Enter from C also sets 0492 to 1.
      return u6_list_focus == 0 || u6_list_focus == 2 || u6_list_focus == 3 ? 1 : -1;
  }
+ bool u6_list_enter() const { return !u6_row_keep && !u6_map_cast && !u6_map_press && u6_row_spell < 0; } // (the list's Enter starts the cast)
  // [U6 orig] plan 109 §513 W6-1a-2a: 0x259E6's EBB6[B6B3] (local_6 = 0) for a key the list returned - the pick words kept
  void u6_set_row_spell(sint16 s, bool keep_pick) { u6_row_spell = s; u6_row_keep = keep_pick; }
  bool u6_take_row_keep() { bool k = u6_row_keep; u6_row_keep = false; return k; }

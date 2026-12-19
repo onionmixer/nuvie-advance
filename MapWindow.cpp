@@ -1169,6 +1169,8 @@ void MapWindow::Display(bool full_redraw)
 	 if(game->is_original_plus_full_map())
 		 we_x -= ((map_center_xoff + 1)/2)*16;
 	screen->blit(we_x,mousecenter_y*16+area.y,(unsigned char *)wizard_eye_info.eye_tile->data,8,16,16,16,true,&clip_rect);
+	if(show_cursor && game->get_event()->u6_cursor_active()) // [U6 orig] plan 109 §513 PB-4b-5c-5b-19: 0x12AD9 after the objects, the eye's too
+		screen->blit(area.x+cursor_x*16,area.y+cursor_y*16,(unsigned char *)cursor_tile->data,8,16,16,16,true,&clip_rect);
  }
 
  if(game->is_orig_style())
@@ -3442,8 +3444,7 @@ void MapWindow::wizard_eye_start(MapCoord location, uint16 duration, CallBack *c
 	{
 		// [U6 orig] plan 109 §513 PB-4b-5c-5b-16: 17AE 1 (24A95), 0 before each read (24B15) - none when the start square ends the eye
 		game->get_player()->set_u6_walk_blocked(u6_eye_end_pending);
-		if(game->get_event()->u6_0497_get() && getenv("U6_OBJLIST_TRACE"))
-			fprintf(stderr, "U6OBJLIST stop: Wizard Eye begun with 0497 set (0492 1 / 2 kept, recorded)\n");
+		game->get_event()->u6_eye_begin(!u6_eye_end_pending); // (PB-4b-5c-5b-19)
 		// a press from before the eye: no walk, no late click or hold of it here (B64F stays: u6_eye_poll)
 		walking = looking = false;
 		u6_idle_press = u6_gesture = u6_held_pass = false; // (its release: no first click of a double click)
@@ -3472,6 +3473,15 @@ void MapWindow::u6_eye_feed_next()
 		fprintf(stderr, "U6EYE feed %s: step %d left %d centre (%d,%d,%d) b6d9 %d pix %d,%d icon %d view %d member %d\n", w.c_str(), u6_eye_steps, (int)wizard_eye_info.moves_left, ex, ey,
 		        cur_level, (int)event->u6_b6d9, (int)event->u6_cursor_px, (int)event->u6_cursor_py, (int)game->get_command_bar()->get_selected_action(),
 		        v == (View *)vm->get_inventory_view() ? 0 : v == (View *)vm->get_party_view() ? 1 : v == (View *)vm->get_actor_view() ? 2 : 3, v ? (int)v->get_party_member_num() : -1);
+	if(getenv("U6_SCROLL_TRACE")) // (PB-4b-5c-5b-19)
+	{
+		int cx, cy, c, r;
+		u6_cursor_cell(cx, cy);
+		vm->get_inventory_view()->u6_cursor_0499(c, r);
+		fprintf(stderr, "U6EYE cur %s: focus %d map %d cell %d,%d 0497 %d panel %d at %d,%d pick %d,%d,%d\n", w.c_str(), (int)event->u6_eye_focus, show_cursor ? 1 : 0, cx, cy,
+		        event->u6_0497_get() ? 1 : 0, vm->get_inventory_view()->get_show_cursor() ? 1 : vm->get_actor_view()->get_show_cursor() ? 2 : 0, c, r,
+		        (int)(sint16)event->u6_pick_rec, (int)(sint16)event->u6_pick_x, (int)(sint16)event->u6_pick_y);
+	}
 	u6_eye_feed_word(w);
 	for(; !u6_eye_feed.empty() && u6_eye_feed.front()[0] == '+'; u6_eye_feed.erase(u6_eye_feed.begin()))
 		u6_eye_feed_word(u6_eye_feed.front().substr(1));
@@ -3569,6 +3579,8 @@ void MapWindow::wizard_eye_end()
 		u6_eye_end_pending = false;
 		set_x_ray_view(X_RAY_OFF);
 		moveMap(wizard_eye_info.prev_x, wizard_eye_info.prev_y, cur_level);
+		if(game->get_event()->u6_cursor_active())
+			game->get_event()->u6_eye_end(); // (PB-4b-5c-5b-19)
 		wizard_eye_info.caller->callback(EFFECT_CB_COMPLETE, (CallBack *)this, NULL);
 		release_focus();
 	}

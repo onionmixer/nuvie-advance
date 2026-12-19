@@ -9017,7 +9017,12 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
                              ? sv->u6_list_dispatch_focus() : -1;
         const bool map_cast = sv && sv->u6_is_map_press(); // (its supplied target: PB-4b-5c-5c)
         uint16 spell;
-        if (magic->cast(&spell) && focus == u6_cast_0492) {
+        if (focus == 1 && sv->u6_list_enter())
+          u6_cast_0492 = 1; // [U6 orig] PB-4b-5c-5b-19: 0x16F8A before 0x259E6's EBAB refresh (0x16125(1): 0492 2 only)
+        u6_eye_0492 = focus;
+        const bool done = magic->cast(&spell); // (Wizard Eye runs in it)
+        u6_eye_0492 = -1;
+        if (done && focus == u6_cast_0492) {
           if (spell == 0x39 && u6_cast_icon)
             u6_dir_focus = focus;
           else if (spell == 0x15 && !map_cast && (focus == 0 || focus == 1 || (focus == 2 && u6_cursor_active())) && magic->is_waiting_for_location())
@@ -10960,8 +10965,11 @@ bool Event::u6_eye_mouse(uint8 own) {
     u6_pick_dark = 0;
     u6_pick_rec = rec;
     u6_set_pick(px, py);
-  } else if (!u6_dir_mouse_panel(x, y) && getenv("U6_OBJLIST_TRACE"))
-    fprintf(stderr, "U6OBJLIST stop: a panel press in Wizard Eye's read (recorded)\n");
+  } else {
+    if (!u6_dir_mouse_panel(x, y) && getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: a panel press in Wizard Eye's read (recorded)\n");
+    u6_eye_show(); // (a changed panel hides nuvie's cursor; 0492 stays)
+  }
   return true;
 }
 
@@ -10976,7 +10984,180 @@ bool Event::u6_eye_reads() {
   return true;
 }
 
-/* [U6 orig] PB-4b-5c-5b-17: a key of the eye's read (04BE 0, 0492 0). The eight directions (0x164A4, the keypad's whatever NumLock says) 0x80; ESC 0x1B the end
+/* [U6 orig] plan 109 §513 PB-4b-5c-5b-19: 0492 when the eye begins. 0497 0: its first read's 0x16125(0) and 0492 = 0 (0x165C1-0x165D6). 0497 1 (TAB before an
+ * icon Cast: 0x141E1 writes neither): the Cast's 0492 and the cell stay. The crystal ball clears 0492 before its questions (0x34FC5). reads: not ended
+ * by its start square (then 0492 is left alone) */
+void Event::u6_eye_begin(bool reads) {
+  u6_eye_focus = 0;
+  u6_eye_read = reads;
+  if (mode == CAST_MODE && u6_0497 != 0) {
+    if (u6_eye_0492 >= 0 && u6_eye_0492 <= 2 && u6_eye_0492 == u6_cast_0492 && (u6_eye_0492 != 1 || u6_cell_known)) {
+      u6_eye_focus = u6_eye_0492;
+      u6_eye_read = true;
+    } else if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: Wizard Eye begun with 0497 set and an unknown 0492 or cell (PB-4b-5c-5b-19, recorded)\n");
+  } else if (mode == CAST_MODE && reads) {
+    u6_cmd_complete(); // (0x16125(0) for an 0492 2 the Cast kept)
+    u6_cast_0492 = 0;
+  }
+  u6_eye_show();
+}
+
+/* [U6 orig] PB-4b-5c-5b-19: the eye's end keeps 0492 (none of 0x24B79-0x24BD6 writes it). A Cast: 0x25CD8 restores EBAB (0x13A67: 0x16125(1)), then 0x14306's
+ * 0x16125(0) on that panel (endAction). The ball's Use has its 0x14306 at once; nuvie's command is already over: the 0x16125(0) here */
+void Event::u6_eye_end() {
+  if (mode == CAST_MODE && u6_eye_read) {
+    u6_cast_0492 = u6_eye_focus;
+    u6_cmd_focus2 = u6_cmd_sdir_retained = u6_eye_focus == 2;
+  } else if (mode != CAST_MODE && u6_eye_focus == 2)
+    u6_tk_panel_erase(view_manager->u6_logical_view());
+  u6_eye_focus = 0;
+  map_window->set_show_cursor(false); // (the panels' too)
+  input.select_from_inventory = false;
+}
+
+// PB-4b-5c-5b-19: nuvie's cursors as 0492 and the panel (04C0) say; no pixel written (a press's stays)
+void Event::u6_eye_show() {
+  InventoryView *iv = view_manager->get_inventory_view();
+  ActorView *av = view_manager->get_actor_view();
+  View *v = view_manager->get_current_view();
+  if (u6_eye_focus == 1)
+    u6_place_cell();
+  map_window->set_show_cursor(u6_eye_focus == 1);
+  if (u6_eye_focus != 2)
+    return;
+  if (v == (View *) iv)
+    iv->set_show_cursor(true);
+  else if (v == (View *) av) { // (0x16198: 049A = 3, 0499 <= 3)
+    int c, r;
+    iv->u6_cursor_0499(c, r);
+    c = c < 0 ? 0 : c > 3 ? 3 : c;
+    iv->u6_cursor_set_0499(c, 3);
+    av->moveCursorToButton(c);
+    av->set_show_cursor(true);
+  }
+}
+
+/* [U6 orig] PB-4b-5c-5b-19: a direction key (0x80) by 0492: 1 the cell (0x16ACA-0x16B38), 2 the cell of the inventory or the stats (0x16B77, 0x16CC2); else, 2
+ * on the party list too, returned: the eye moves */
+void Event::u6_eye_move(sint8 d) {
+  sint16 dx, dy;
+  u6_dir_step(d, dx, dy);
+  View *v = view_manager->u6_logical_view();
+  if (u6_eye_focus == 1) {
+    u6_b6d9 = d;
+    u6_move_cell(dx, dy);
+  } else if (u6_eye_focus == 2 && v == view_manager->get_current_view()
+             && (v == (View *) view_manager->get_inventory_view() || v == (View *) view_manager->get_actor_view())) {
+    u6_tk_panel_move(v, dx, dy, d);
+    u6_eye_show();
+  } else
+    map_window->u6_eye_go(d);
+}
+
+/* [U6 orig] PB-4b-5c-5b-19: the keys 0492 takes in the eye's read; false: the others, returned or 27A9's. TAB from 0 (0x16D89-0x16DD6): the inventory 2, else 1;
+ * cell 5,5, 0497 1. From 1 (0x16979): 2, the inventory of the selected member unless it shows. From 2 (0x169DD): 0x16125(0), 1. Space / ESC 0x16125(0), 0: the eye goes on. 1: Enter
+ * ('C' with 04C2 0x82, 'U' 0x88) 0492 0, 0497 0, the cell's pixel and 0x15747's pick - 0x8E / 0xA9, returned: nothing; a digit the member's pick, 0492 0 (0x16D14-0x16D5A). 2: Enter ('U'
+ * with 0x88) 0x16125(2), 0x1595D / 0x158F7 (u6_eye_enter) */
+bool Event::u6_eye_focus_key(int ch) {
+  InventoryView *iv = view_manager->get_inventory_view();
+  View *v = view_manager->u6_logical_view();
+  const bool cast = mode == CAST_MODE;
+  if (ch >= 'a' && ch <= 'z')
+    ch -= 'a' - 'A';
+  if (ch == 9) {
+    if (u6_eye_focus == 0) {
+      u6_eye_focus = v == (View *) iv ? 2 : 1;
+      u6_seed_cell();
+      u6_place_cell();
+    } else if (u6_eye_focus == 1) {
+      u6_eye_focus = 2;
+      if (v != (View *) iv)
+        u6_open_inv_panel(iv, player->u6_aboard() ? 0 : player->u6_selected_slot());
+    } else {
+      u6_tk_panel_erase(v);
+      u6_eye_focus = 1;
+    }
+    if (u6_eye_focus == 2)
+      u6_cast_panel_cursor(view_manager->u6_logical_view()); // 0x16125(1)
+  } else if (u6_eye_focus == 0 || (u6_eye_focus == 2 && ch == 13 && v == (View *) view_manager->get_party_view()))
+    return false;
+  else if (ch == 0x20 || ch == 0x1B) {
+    if (u6_eye_focus == 2)
+      u6_tk_panel_erase(v);
+    u6_eye_focus = 0;
+  } else if (ch == 13 || (!cast && ch == 'U') || (cast && ch == 'C' && u6_eye_focus == 1)) {
+    if (u6_eye_focus == 2)
+      u6_eye_enter();
+    else {
+      const uint8 z = player->get_actor()->get_z();
+      const uint16 wx = WRAPPED_COORD(map_window->get_cur_x() + u6_sdir_cx, z), wy = WRAPPED_COORD(map_window->get_cur_y() + u6_sdir_cy, z);
+      u6_eye_focus = 0;
+      u6_0497 = 0;
+      u6_cursor_px = (sint16) (u6_sdir_cx << 4);
+      u6_cursor_py = (sint16) (u6_sdir_cy << 4);
+      u6_set_pick(wx, wy);
+      u6_map_pick_rec(wx, wy, z);
+    }
+  } else if (u6_eye_focus == 1 && ch >= '1' && ch < '1' + (int) game->get_party()->get_party_size()) {
+    Actor *a = game->get_party()->get_actor((uint8) (ch - '1'));
+    uint16 x = a->get_x(), y = a->get_y();
+    if (player->u6_aboard()) // (0x16D42: 2C56 / 2C58, the eye's)
+      map_window->u6_effect_centre(x, y);
+    u6_eye_focus = 0;
+    u6_pick_dark = 0;
+    u6_pick_rec = a->get_actor_num();
+    u6_set_pick(x, y);
+  } else
+    return false;
+  u6_eye_show();
+  return true;
+}
+
+// [U6 orig] PB-4b-5c-5b-19: 0x16A61 in the eye's read - 0x1595D on the inventory, 0x158F7 on the stats; returned on the party list (the codes: u6_spell_panel_action's)
+void Event::u6_eye_enter() {
+  InventoryView *iv = view_manager->get_inventory_view();
+  View *v = view_manager->u6_logical_view();
+  const bool inv = v == (View *) iv;
+  if (v != view_manager->get_current_view() || (!inv && v != (View *) view_manager->get_actor_view()))
+    return;
+  int area = 3, x = 0, y = 0;
+  if (inv)
+    iv->u6_cursor_cell(area, x, y);
+  else
+    x = view_manager->get_actor_view()->u6_cursor_button();
+  u6_panel_pixel(true); // 0x16125(2)
+  if (area == 3) { // INVAREA_COMMAND
+    const int code = u6_spell_panel_action(-1, -1, x);
+    if (code < 0)
+      iv->simulate_CB_callback();
+    if (code == 0x90 || code == 0x92)
+      u6_pick_rec = -1;
+    if (code > 0)
+      u6_eye_panel((uint16) code);
+  } else if (area == 1) // INVAREA_TOP
+    u6_eye_panel(0x9F);
+  else {
+    const char *stop = u6_sdir_inv_cell(area == 2, x, y);
+    if (stop && getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: Wizard Eye's read - the inventory focus's Enter on %s, recorded)\n", stop);
+  }
+}
+
+// [U6 orig] PB-4b-5c-5b-19: a panel code 0x17099 does in the eye's read: 0x91 0492 = 0 (0x17134); 0x17200's codes 0x16125(1)
+void Event::u6_eye_panel(uint16 code) {
+  if (code == 0x91)
+    u6_eye_focus = 0;
+  if (!u6_raw_panel(code))
+    return;
+  if (u6_eye_focus == 2 && (code == 0x95 || code == 0x96 || code == 0x9F || code == 0xA0 || code == 0xA7 || code == 0xA8))
+    u6_panel_pixel();
+  if (code == 0x95 || code == 0x96)
+    u6_handled_panel_refresh(NULL); // (0x17364)
+  u6_eye_show();
+}
+
+/* [U6 orig] PB-4b-5c-5b-17: a key of the eye's read (04BE 0; 0492 1 / 2: u6_eye_focus_key, u6_eye_move). The eight directions (0x164A4, the keypad's whatever NumLock says) 0x80; ESC 0x1B the end
  * (0x24B7F; Space, nuvie's other cancel key, is only returned); 27A9's panel keys are done inside the read; the others are returned: the next read */
 void Event::u6_eye_key(const SDL_Keysym &key) {
   if (map_window->u6_eye_end_pending || u6_modifier_only(key.sym))
@@ -10990,11 +11171,12 @@ void Event::u6_eye_key(const SDL_Keysym &key) {
   const bool ctl = (key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) != 0;
   for (sint8 d = 0; d < 16; d++) // (nuvie's bindings first; '.': a binding without a type, 0)
     if (d < 8 ? t == dirs[d].t && sym != SDLK_PERIOD : !ctl && (sym == dirs[d - 8].k || sym == dirs[d - 8].kp)) {
-      map_window->u6_eye_go(d & 7);
+      u6_eye_move(d & 7);
       return;
     }
   if (sym == SDLK_ESCAPE ? !(key.mod & KMOD_ALT) : t == CANCEL_ACTION_KEY && !(sym >= 0x20 && sym <= 0x7E)) { // (the BIOS: Ctrl + ESC 011B too, Alt + ESC not)
-    map_window->u6_wizard_eye_finish();
+    if (!u6_eye_focus_key(0x1B))
+      map_window->u6_wizard_eye_finish();
     return;
   }
   if (!ctl) {
@@ -11004,7 +11186,7 @@ void Event::u6_eye_key(const SDL_Keysym &key) {
     ev.type = SDL_KEYDOWN;
     ev.key.state = SDL_PRESSED;
     ev.key.keysym = key;
-    const int ch = sym == SDLK_TAB || t == TOGGLE_CURSOR_KEY ? 9 : fn ? -1 : u6_key_ascii(&ev);
+    const int ch = sym == SDLK_TAB || t == TOGGLE_CURSOR_KEY ? 9 : sym == SDLK_RETURN || sym == SDLK_KP_ENTER ? 13 : fn || sym == SDLK_KP_5 ? -1 : u6_key_ascii(&ev);
     if (ch < 0 && (key.mod & KMOD_SHIFT) && sym > 0x20 && sym <= 0x7E && !(sym >= SDLK_a && sym <= SDLK_z) && getenv("U6_OBJLIST_TRACE"))
       fprintf(stderr, "U6OBJLIST stop: Wizard Eye's read - a shifted key without text (recorded)\n");
     if (u6_eye_char(ch, fn && !(key.mod & KMOD_SHIFT) ? (int) (sym - SDLK_F1) : -1))
@@ -11013,13 +11195,10 @@ void Event::u6_eye_key(const SDL_Keysym &key) {
   keybinder->handle_always_available_keys(a);
 }
 
-/* [U6 orig] PB-4b-5c-5b-17: 0x16D89-0x16F4C in the eye's read: TAB (0492 1 / 2: a named stop), the panel's keys by 04C0; F1..: B6B3 = the row, '*' FFFF */
+/* [U6 orig] PB-4b-5c-5b-17: 0x16D89-0x16F4C in the eye's read: the focus's keys, the panel's keys by 04C0; F1..: B6B3 = the row, '*' FFFF */
 bool Event::u6_eye_char(int ch, int fkey) {
-  if (ch == 9) {
-    if (getenv("U6_OBJLIST_TRACE"))
-      fprintf(stderr, "U6OBJLIST stop: TAB in Wizard Eye's read (0492 1 / 2, recorded)\n");
+  if (u6_eye_focus_key(ch))
     return true;
-  }
   const int code = u6_spell_panel_action(ch, fkey);
   if (!code)
     return false;
@@ -11031,7 +11210,7 @@ bool Event::u6_eye_char(int ch, int fkey) {
   }
   if (code == 0x90 || code == 0x92)
     u6_pick_rec = fkey;
-  u6_raw_panel((uint16) code);
+  u6_eye_panel((uint16) code);
   return true;
 }
 
@@ -11042,16 +11221,17 @@ void Event::u6_eye_raw(uint16 c) {
     return;
   if (c == 0x80) {
     if (u6_b6d9 >= 0 && u6_b6d9 < 8)
-      map_window->u6_eye_go(u6_b6d9);
-  } else if (c == 0x1B)
-    map_window->u6_wizard_eye_finish();
-  else if (c < 0x80)
+      u6_eye_move(u6_b6d9);
+  } else if (c == 0x1B) {
+    if (!u6_eye_focus_key(0x1B))
+      map_window->u6_wizard_eye_finish();
+  } else if (c < 0x80)
     u6_eye_char(c, -1);
   else if (c >= 0xA2 && c <= 0xA5) {
     if (getenv("U6_OBJLIST_TRACE"))
       fprintf(stderr, "U6OBJLIST stop: the spell page %02X over the panel in Wizard Eye's read (0x21833, recorded)\n", c);
-  } else if (c != 0xA9 && u6_raw_panel(c) && (c == 0x95 || c == 0x96))
-    u6_handled_panel_refresh(NULL); // (0x17364)
+  } else if (c != 0xA9)
+    u6_eye_panel(c);
 }
 
 // (u6_eye_poll's test, nothing written: the held button's direction, -1 the centre, -2 no map code)
@@ -11237,7 +11417,10 @@ bool Event::u6_dir_mouse_panel(sint16 x, sint16 y) {
   iv->u6_cursor_0499(c, r);
   if (code && mdir2)
     u6_mdir_panel_code(code);
-  else if (code)
+  else if (code && eye) {
+    u6_eye_panel((uint16) code);
+    return true;
+  } else if (code)
     u6_raw_panel((uint16) code);
   if (move && u6_pick_rec != rec0 && getenv("U6_OBJLIST_TRACE"))
     fprintf(stderr, "U6OBJLIST stop: Move's direction read changed B6B3 from %d to %d (recorded)\n", rec0, (int) u6_pick_rec);
@@ -11695,8 +11878,10 @@ void Event::u6_panel_pixel(bool enter) {
 }
 
 bool Event::u6_focus2() {
-  if (!game_type_u6() || map_window->u6_wizard_eye_active()) // (the eye's read: 0492 0)
+  if (!game_type_u6())
     return false;
+  if (map_window->u6_wizard_eye_active())
+    return u6_eye_focus == 2;
   if (u6_tk_focus >= 0)
     return u6_tk_focus == 2;
   if (mode == KEYINPUT_MODE || mode == CAST_MODE) // (the Cast's list and its EBAB refresh, 259E6.c 82-84)
@@ -11719,6 +11904,16 @@ void Event::u6_sdir_inv_open(bool from_map) {
   u6_spell_inv_open(from_map, false);
 }
 
+// [U6 orig] 0x16986: 04B3 = slot, 04C0 = 0x92, 033A, 0x13A67
+void Event::u6_open_inv_panel(InventoryView *iv, int slot) {
+  iv->u6_set_solo_clamp_off(true);
+  iv->set_party_member((uint8) (slot < 0 ? 0 : slot));
+  iv->u6_set_solo_clamp_off(false);
+  view_manager->u6_set_logical((View *) iv);
+  view_manager->u6_set_033a();
+  view_manager->u6_panel_refresh();
+}
+
 // [U6 orig] 0x16986 / 0x16DA6: only a change of panel refreshes the inventory.
 void Event::u6_spell_inv_open(bool from_map, bool tk_target) {
   InventoryView *iv = view_manager->get_inventory_view();
@@ -11726,14 +11921,7 @@ void Event::u6_spell_inv_open(bool from_map, bool tk_target) {
     return;
   if (from_map && view_manager->u6_logical_view() != (View *) iv) {
     Actor *pa = player->get_actor();
-    int slot = player->u6_aboard() || !pa ? 0 : (tk_target ? player->u6_selected_slot() : game->get_party()->get_member_num(pa));
-    if (slot < 0) slot = 0;
-    iv->u6_set_solo_clamp_off(true);
-    iv->set_party_member((uint8) slot);
-    iv->u6_set_solo_clamp_off(false);
-    view_manager->u6_set_logical((View *) iv);
-    view_manager->u6_set_033a();
-    view_manager->u6_panel_refresh();
+    u6_open_inv_panel(iv, player->u6_aboard() || !pa ? 0 : (tk_target ? player->u6_selected_slot() : game->get_party()->get_member_num(pa)));
   }
   map_window->set_show_cursor(false);
   if (tk_target) {

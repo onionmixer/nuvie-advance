@@ -699,6 +699,18 @@ friend class Magic; // FIXME
  void u6_eye_key(const SDL_Keysym &key);
  bool u6_eye_char(int ch, int fkey);
  void u6_eye_raw(uint16 c);
+ // [U6 orig] plan 109 §513 PB-4b-5c-5b-19: ds:0492 in Wizard Eye's reads (0, 1, 2), its cell u6_sdir_cx / cy; u6_eye_0492: the Cast's 0492 as its list
+ // left it (-1 unknown); u6_eye_read: the eye's reads say the Cast's 0492 at its end
+ sint8 u6_eye_focus = 0, u6_eye_0492 = -1;
+ bool u6_eye_read = false;
+ void u6_eye_begin(bool reads);
+ void u6_eye_end();
+ void u6_eye_show();
+ void u6_eye_move(sint8 d);
+ bool u6_eye_focus_key(int ch);
+ void u6_eye_enter();
+ void u6_eye_panel(uint16 code);
+ void u6_open_inv_panel(InventoryView *iv, int slot);
  bool u6_loop_mouse(uint8 own); // plan 109 §513 PB-4b-5c-5b-7: the command loop's presses off the map, the icons and the panel
  void u6_press_pass();
  bool u6_dir_read(); // a direction prompt's read on the original's screen (04BE 0)
