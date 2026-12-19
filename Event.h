@@ -685,6 +685,8 @@ friend class Magic; // FIXME
  void u6_press_pass();
  bool u6_dir_read(); // a direction prompt's read on the original's screen (04BE 0)
  bool u6_dir_mouse(uint8 own);
+ bool u6_dir_mouse_off(uint8 own); // PB-4b-5c-5b-9: its fresh presses off the map
+ void u6_dir_return(); // a direction read ends by a code that is not 0x80
  bool u6_walk_read(); // the command loop's read is running
  bool u6_walk_press(); // a button held on the map since a 0x80 press
  bool u6_walk_resume(); // the command loop's poll with a button held since a 0x80 press

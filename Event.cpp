@@ -363,7 +363,7 @@ bool Event::u6_dir_read() {
 
 /* [U6 orig] plan 109 §513 PB-4b-5c-5b-4: the presses of a direction read that are no direction. A second button (04BC 0, 0x16416) is
  * no press, wherever it is (the held poll goes on: u6_held_direction); a fresh right press on the map with a right-click command is 0xA9 with 0x15747's pick (0x15DCD-0x15E98).
- * The others: the widgets */
+ * The others: u6_dir_mouse_off (off the map), the widgets */
 bool Event::u6_dir_mouse(uint8 own) {
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
   if (!(own & ((1 << SDL_BUTTON_LEFT) | (1 << SDL_BUTTON_RIGHT))))
@@ -371,7 +371,7 @@ bool Event::u6_dir_mouse(uint8 own) {
   const bool a9 = u6_mouse_fresh && (own & (1 << SDL_BUTTON_RIGHT)) && game->get_command_bar()->get_selected_action() != -1
                   && x >= 8 && x <= 0xA7 && y >= 8 && y <= 0xA7;
   if (u6_mouse_fresh && !a9)
-    return false;
+    return u6_dir_mouse_off(own);
   u6_pp_mouse_own |= own;
   u6_pp_mouse_claimed = true;
   if (a9) {
@@ -10757,6 +10757,67 @@ bool Event::u6_loop_mouse(uint8 own) {
   if (a9)
     u6_raw_repeat();
   return true;
+}
+
+/* [U6 orig] plan 109 §513 PB-4b-5c-5b-9: a direction read's fresh press off the map (04BE 0). Region 3: 0x8F with B6AF = B6B1 = -1 (0x15EFD);
+ * an icon by the left button 0x81 + n (0x15E46) - returned, the command not run; by the right button only ds:2CC5 (0x15E60), the read goes on. The
+ * panel with the right button and a right-click command: 0xA9 (0x15E7F-0x15E98, 0x15747's picks). The map border's right strip is the panel's: else no code (the
+ * party list's arrows: the widget).
+ * The panel else: the widgets (recorded, 5b-10) */
+bool Event::u6_dir_mouse_off(uint8 own) {
+  if (!u6_held_read() || game->get_gui()->get_locked_widget())
+    return false;
+  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
+  const U6MouseHit zone = u6_mouse_hit(x, y);
+  if (zone.region == U6MouseHit::MAP)
+    return false;
+  const bool right = (own & (1 << SDL_BUTTON_RIGHT)) != 0, panel = zone.region == U6MouseHit::PANEL;
+  const bool a9 = panel && right && game->get_command_bar()->get_selected_action() != -1;
+  if (panel && !a9 && (x >= 0xB0 || view_manager->get_current_view() == (View *) view_manager->get_party_view()))
+    return false;
+  u6_pp_mouse_own |= own;
+  u6_pp_mouse_claimed = true;
+  if (zone.region == U6MouseHit::BAR) {
+    if (right)
+      game->get_command_bar()->select_action(zone.command);
+    else
+      u6_dir_return();
+    return true;
+  }
+  if (!panel) {
+    u6_set_pick(-1, -1);
+    u6_dir_return();
+    return true;
+  }
+  const bool inv = view_manager->u6_logical_view() == (View *) view_manager->get_inventory_view();
+  if (a9 || (inv && y < 0x58 && last_mode != PUSH_MODE)) { // (0x15B31: ds:04C2 0x87, no 0x15747)
+    int rec = -1, px = -1, py = -1;
+    if (inv && u6_pp_obj_zone(x, y) && !u6_panel_obj_hit(x, y, rec, px, py) && getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST a panel press in a direction read: the cell unknown (recorded)\n");
+    u6_pick_dark = 0;
+    u6_pick_rec = rec;
+    u6_set_pick(px, py);
+  }
+  if (a9)
+    u6_raw_repeat();
+  return true;
+}
+
+/* [U6 orig] a direction read that gets another code than 0x80: "nowhere." - Move's To (0x31659), Wind Change (0x25437), Telekinesis (0x2403B, no period), the pick / shovel
+ * and the telescope (0x34656, 0x35127). As u6_raw_repeat, without the latch */
+void Event::u6_dir_return() {
+  if (last_mode == PUSH_MODE && (push_obj || push_actor)) {
+    u6_mdir_nowhere(false);
+    return;
+  }
+  if ((last_mode == CAST_MODE || last_mode == SPELL_MODE) && magic && magic->is_waiting_for_direction()) {
+    u6_spell_dir_return();
+    return;
+  }
+  const bool inv = input.select_from_inventory;
+  cancelAction();
+  if (inv)
+    u6_release_inv_focus();
 }
 
 // [U6 orig] a press's 0x8F in the command loop: 0x14395-0x143C6, Pass and ds:0492 = 0
