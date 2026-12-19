@@ -389,7 +389,7 @@ bool Event::u6_dir_mouse(uint8 own) {
 bool Event::u6_press_code_80() {
   const bool prompt = u6_dir_read();
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
-  if (!u6_cursor_active() || (!prompt && mode != MOVE_MODE && mode != EQUIP_MODE) || x < 8 || x > 0xA7 || y < 8 || y > 0xA7
+  if (!u6_cursor_active() || (!prompt && mode != MOVE_MODE && mode != EQUIP_MODE && !map_window->u6_wizard_eye_active()) || x < 8 || x > 0xA7 || y < 8 || y > 0xA7
       || ((view_manager->u6_mouse_btn & 2) && game->get_command_bar()->get_selected_action() != -1))
     return false;
   sint16 cx = 0x58, cy = 0x58;
@@ -427,8 +427,10 @@ void Event::u6_press_ref(sint16 &cx, sint16 &cy) {
  * PB-4b-5c-5b-2a: with B64F 0x80 (held since a walk's or a direction's press) the code is returned and answers the read, but for the
  * direction of a blocked step (0x15E07: ds:17AE, d == B6D9). The command loop: u6_walk_resume
  * PB-4b-5c-5b-3: the command loop's polls (0x13C9D, 04BE 0) write B6D9 too, from the view centre; with B64F 0x80 the walk does
- * (Wizard Eye's presses walk with B64F not 0x80: recorded) */
+ * (Wizard Eye's: u6_eye_poll) */
 void Event::u6_held_direction() {
+  if (map_window->u6_wizard_eye_active())
+    return;
   const bool prompt = u6_dir_read();
   if (!prompt && (u6_b64f_80 || map_window->u6_walking() || (mode != MOVE_MODE && mode != EQUIP_MODE) || game->get_gui()->get_locked_widget()))
     return;
@@ -10898,6 +10900,57 @@ static U6MouseHit u6_mouse_hit(sint16 x, sint16 y) {
   return {U6MouseHit::REST, -1};
 }
 
+/* [U6 orig] plan 109 §513 PB-4b-5c-5b-16: a press while Wizard Eye reads (0x24B1B: 04BE 0). Only 0x80 moves the eye and counts (0x24B22); every
+ * other code is the next read. Fresh: the map's direction 0x80 (u6_eye_poll moves), its centre 0x8F; 0xA9 (the right button, 2CC5 set) 0x15747's pick, 2CC5's
+ * code and at most the latch's 0x8E (0x17107-0x17131): nothing is run; an icon left 0x81 + n, right 2CC5 (0x15CAD); region 3 0x8F, B6AF = B6B1 = -1. A
+ * second button: nothing. The panel's codes 0x17099 does itself: a named stop */
+bool Event::u6_eye_mouse(uint8 own) {
+  if (!map_window->u6_wizard_eye_active() || !u6_cursor_active())
+    return false;
+  u6_pp_mouse_own |= own;
+  u6_pp_mouse_claimed = true;
+  if (!u6_mouse_fresh || map_window->u6_eye_end_pending)
+    return true;
+  u6_b64f_80 = u6_press_80; // (0x16438)
+  const bool right = (own & (1 << SDL_BUTTON_RIGHT)) != 0, a9 = right && game->get_command_bar()->get_selected_action() != -1;
+  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
+  const U6MouseHit zone = u6_mouse_hit(x, y);
+  if (zone.region == U6MouseHit::BAR) {
+    if (right)
+      game->get_command_bar()->select_action(zone.command);
+  } else if (zone.region == U6MouseHit::REST)
+    u6_set_pick(-1, -1);
+  else if (zone.region == U6MouseHit::MAP) {
+    if (a9) {
+      const uint8 z = player->get_actor()->get_z();
+      const uint16 wx = WRAPPED_COORD(map_window->get_cur_x() + (x >> 4), z), wy = WRAPPED_COORD(map_window->get_cur_y() + (y >> 4), z);
+      u6_set_pick(wx, wy);
+      u6_map_pick_rec(wx, wy, z);
+    }
+  } else if (getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST stop: a panel press in Wizard Eye's read (0x17099's codes, recorded)\n");
+  return true;
+}
+
+/* [U6 orig] PB-4b-5c-5b-16: one read of the eye with a button held - the direction it moves by, -1 none. 0x15DC6-0x15E27: not the right button with a right-click
+ * command, not the centre; 04C4 is 0 here (no walk target: 0x15735), 17AE 0; B6D9 is written before 0x1643D drops the code (B64F != 0x80) */
+sint8 Event::u6_eye_poll() {
+  const uint8 btn = view_manager->u6_mouse_btn & 3;
+  if (!(u6_held_override >= 0 ? u6_held_override != 0 : btn != 0))
+    return -1;
+  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
+  u6_cursor_px = x;
+  u6_cursor_py = y;
+  if (x < 8 || x > 0xA7 || y < 8 || y > 0xA7 || ((btn & 2) && game->get_command_bar()->get_selected_action() != -1))
+    return -1;
+  u6_walk_target_reset();
+  const sint8 d = u6_press_dir((sint16)(x - 0x58), (sint16)(y - 0x58));
+  if (d < 0)
+    return -1;
+  u6_b6d9 = d;
+  return u6_b64f_80 ? d : -1;
+}
+
 /* [U6 orig] plan 109 §513 PB-4b-5c-5b-7: a fresh press in the command loop - ds:052B's region 3 (the map window's border left, top and
  * bottom, the message scroll, the rest) is 0x8F, B6AF = B6B1 = -1 (0x15EFD-0x15F0D), whatever the right-click command. The border's right strip
  * (x A8-AF, y 8-67) is the panel's: 0xA9 for the right button with a right-click command, else no code (0x1595D's 0x15747 above y 0x58, 0x158F7; the party
@@ -12243,6 +12296,8 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
     return u6_pp_mouse_claimed;
   }
   u6_pp_mouse_own &= (uint8) ~own;
+  if (routable && u6_eye_mouse(own))
+    return true;
   if (routable && u6_tk_focus >= 0)
     return u6_tk_mouse(own);
   if (routable && (u6_dir_read() || (u6_dir_answered && !u6_mouse_fresh))) // (this event's poll may have answered the read: 04BC 0 still)

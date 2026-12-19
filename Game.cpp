@@ -820,12 +820,7 @@ void Game::update_once(bool process_gui_input, bool run_converse)
     // plan 109 §513 R2b-2b3b-1f (test only): the op eye-keys' queue - one key per frame the eye has shown (MapWindow::Display), so
     // each move's compose runs before the next key; empty in play
     if(!map_window->u6_eye_feed.empty() && map_window->u6_wizard_eye_active() && map_window->u6_eye_shown)
-      {
-       SDL_Event k; memset(&k, 0, sizeof(k)); k.type = SDL_KEYDOWN; k.key.state = SDL_PRESSED; k.key.keysym.sym = map_window->u6_eye_feed.front();
-       k.key.keysym.scancode = SDL_GetScancodeFromKey(k.key.keysym.sym); SDL_PushEvent(&k);
-       k.type = SDL_KEYUP; k.key.state = SDL_RELEASED; SDL_PushEvent(&k);
-       map_window->u6_eye_feed.erase(map_window->u6_eye_feed.begin()); map_window->u6_eye_shown = false;
-      }
+      map_window->u6_eye_feed_next();
     SDL_Event event;
     while(SDL_PollEvent(&event))
     {

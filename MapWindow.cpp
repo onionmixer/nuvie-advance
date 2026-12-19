@@ -796,6 +796,19 @@ void MapWindow::update()
 
     const bool u6_button = event->u6_held_override >= 0 ? event->u6_held_override != 0 // (test only)
                                                         : (SDL_GetMouseState(NULL, NULL) & walk_button_mask) != 0;
+    if(is_wizard_eye_mode() && event->u6_cursor_active()) // [U6 orig] plan 109 §513 PB-4b-5c-5b-16
+    {
+        walking = false;
+        const sint8 d = (u6_eye_end_pending || game->user_paused()) ? -1 : event->u6_eye_poll();
+        if(d >= 0)
+        {
+            sint16 rx, ry;
+            Event::u6_dir_step(d, rx, ry);
+            u6_wizard_eye_input(d);
+            moveMapRelative(rx, ry);
+            u6_eye_moved();
+        }
+    }
     if(!walking && event->u6_walk_resume() && u6_button) // [U6 orig] plan 109 §513 PB-4b-5c-5b-2b
     {
         set_walking(true);
@@ -2825,7 +2838,8 @@ GUI_status MapWindow::MouseDown (int x, int y, int button)
 
 	if(is_wizard_eye_mode())
 	{
-		set_walking(true);
+		if(!event->u6_cursor_active()) // (Event::u6_eye_mouse has the presses else)
+			set_walking(true);
 		return GUI_YUM;
 	}
 	if(event->is_looking_at_spellbook())
@@ -3026,12 +3040,7 @@ GUI_status MapWindow::KeyDown(SDL_Keysym key)
 			default: keybinder->handle_always_available_keys(a); return GUI_YUM;
 		}
 		if(keybinder->GetActionKeyType(a) <= SOUTH_WEST_KEY)
-		{
-			u6_eye_steps++; // plan 109 §513 R2b-2b3b-1f (test only)
-			if(getenv("U6_SCROLL_TRACE"))
-			{ uint16 ex, ey; u6_effect_centre(ex, ey); fprintf(stderr, "U6EYE step %d centre (%d,%d,%d)\n", u6_eye_steps, ex, ey, cur_level); }
-			wizard_eye_update();
-		}
+			u6_eye_moved();
 		return GUI_YUM;
 	}
     return GUI_PASS;
@@ -3423,6 +3432,70 @@ void MapWindow::wizard_eye_start(MapCoord location, uint16 duration, CallBack *c
 	// [U6 orig] plan 109 §513 W4: the start square is tested after its frame (24B0D jmp 24B64) - a blocked one ends the eye there
 	if(game_type == NUVIE_GAME_U6 && u6_eye_terrain_blocked())
 		{ u6_eye_end_pending = true; u6_eye_shown = false; }
+	if(game->get_event()->u6_cursor_active())
+	{
+		// [U6 orig] plan 109 §513 PB-4b-5c-5b-16: 17AE 1 (24A95), 0 before each read (24B15) - none when the start square ends the eye
+		game->get_player()->set_u6_walk_blocked(u6_eye_end_pending);
+		// a press from before the eye: no walk, no late click or hold of it here (B64F stays: u6_eye_poll)
+		walking = looking = false;
+		u6_idle_press = u6_gesture = u6_held_pass = false; // (its release: no first click of a double click)
+		if(!dragging)
+			selected_obj = NULL;
+		set_mouseup(0, USE_BUTTON);
+		wait_for_mousedown(0);
+		wait_for_mouseclick(0);
+	}
+}
+
+/* plan 109 §513 (test only): the op eye-keys' next word, one per shown frame: a key, "w" (nothing), or d / u / m + the button, x, y
+ * (a press, a release, a motion with that button held) at the 320 x 200 pixel; the state before it is traced */
+void MapWindow::u6_eye_feed_next()
+{
+	const std::string w = u6_eye_feed.front();
+	u6_eye_feed.erase(u6_eye_feed.begin());
+	u6_eye_shown = false;
+	Event *event = game->get_event();
+	uint16 ex, ey;
+	u6_effect_centre(ex, ey);
+	if(getenv("U6_SCROLL_TRACE"))
+		fprintf(stderr, "U6EYE feed %s: step %d left %d centre (%d,%d,%d) b6d9 %d pix %d,%d icon %d\n", w.c_str(), u6_eye_steps, (int)wizard_eye_info.moves_left, ex, ey,
+		        cur_level, (int)event->u6_b6d9, (int)event->u6_cursor_px, (int)event->u6_cursor_py, (int)game->get_command_bar()->get_selected_action());
+	SDL_Event k;
+	memset(&k, 0, sizeof(k));
+	int b, x, y;
+	char c;
+	if(sscanf(w.c_str(), "%c%d,%d,%d", &c, &b, &x, &y) == 4)
+	{
+		sint32 wx, wy;
+		screen->selftest_warp_mouse(x + (sint32)game->get_game_x_offset(), y + (sint32)game->get_game_y_offset(), &wx, &wy);
+		event->u6_held_override = c != 'u' && b != 0;
+		if(c == 'm')
+		{
+			k.type = SDL_MOUSEMOTION; k.motion.state = b ? SDL_BUTTON(b) : 0; k.motion.x = wx; k.motion.y = wy;
+		}
+		else
+		{
+			k.type = c == 'd' ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP; k.button.button = (Uint8)b; k.button.clicks = 1;
+			k.button.state = c == 'd' ? SDL_PRESSED : SDL_RELEASED; k.button.x = wx; k.button.y = wy;
+		}
+		SDL_PushEvent(&k);
+		return;
+	}
+	const SDL_Keycode s = w == "right" ? SDLK_RIGHT : w == "left" ? SDLK_LEFT : w == "up" ? SDLK_UP : w == "down" ? SDLK_DOWN : w == "escape" ? SDLK_ESCAPE : 0;
+	if(!s)
+		return;
+	k.type = SDL_KEYDOWN; k.key.state = SDL_PRESSED; k.key.keysym.sym = s; k.key.keysym.scancode = SDL_GetScancodeFromKey(s);
+	SDL_PushEvent(&k);
+	k.type = SDL_KEYUP; k.key.state = SDL_RELEASED;
+	SDL_PushEvent(&k);
+}
+
+void MapWindow::u6_eye_moved() // (a move made: its trace, the count and the end test)
+{
+	u6_eye_steps++; // plan 109 §513 R2b-2b3b-1f (test only)
+	if(getenv("U6_SCROLL_TRACE"))
+	{ uint16 ex, ey; u6_effect_centre(ex, ey); fprintf(stderr, "U6EYE step %d centre (%d,%d,%d)\n", u6_eye_steps, ex, ey, cur_level); }
+	wizard_eye_update();
 }
 
 void MapWindow::wizard_eye_stop()

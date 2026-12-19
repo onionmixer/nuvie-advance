@@ -33,6 +33,7 @@
 #include "GamePalette.h"
 #include "GUI.h"
 #include "MsgScroll.h"
+#include "MapWindow.h"
 #include "ViewManager.h"
 #include "Event.h"
 #include "Converse.h"
@@ -1029,6 +1030,10 @@ GUI_status MsgScroll::MouseUp(int x, int y, int button)
         process_page_break();
         return(GUI_YUM);
     }
+
+    // plan 109 §513 PB-4b-5c-5b-16: Wizard Eye's spell script is running - cancelAction below would delete it (a press from before the eye)
+    if(Game::get_game()->get_map_window()->u6_wizard_eye_active())
+        return(GUI_YUM);
 
     // [U6 orig] the U6 "How many? " input 0x1737A reads keys only (0x154AE -> BIOS int 16h at 0x39C2C); the mouse
     // poll 0x3AFCF in that loop only sets the pointer shape (callback 0x1483B), so a click neither ends the input
