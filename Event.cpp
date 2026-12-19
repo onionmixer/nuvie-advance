@@ -5889,18 +5889,17 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
     // [U6 orig] W6-1a-2b-3a: 0492 = 1 (16399.c 215-376): TAB -> the inventory cursor (2b-3b, traced); a direction (0x80,
     // B6D9) moves the cell inside 0..10; Enter -> 0x8E: 0492 = 0, 0x15747 at the cell (B6AF / B6B1 = the square, B6B3 its
     // record); '1'.. (a member) -> 0x8E: B6DF = 0, 0492 = 0, B6B3 = that actor, B6AF / B6B1 its square; space / ESC ->
-    // 0492 = 0, the read goes on; any other key goes on to the panel's keys (27A9) below with the focus kept. The keypad
-    // gives digits with NumLock on (the BIOS), its directions without.
+    // 0492 = 0, the read goes on; any other key goes on to the panel's keys (27A9) below with the focus kept. The keypad's
+    // 1-9 are scan codes with NumLock on too (0x39C64-0x39C83, PB-4b-5c-5b-15): its directions, 5 another key.
     static const struct { SDL_Keycode k; int d; } dirs[] = {
       { SDLK_UP, 0 }, { SDLK_RIGHT, 2 }, { SDLK_DOWN, 4 }, { SDLK_LEFT, 6 }, { SDLK_HOME, 7 }, { SDLK_PAGEUP, 1 },
       { SDLK_END, 5 }, { SDLK_PAGEDOWN, 3 } };
     static const struct { SDL_Keycode k; int d; } kp[] = {
       { SDLK_KP_8, 0 }, { SDLK_KP_9, 1 }, { SDLK_KP_6, 2 }, { SDLK_KP_3, 3 }, { SDLK_KP_2, 4 }, { SDLK_KP_1, 5 },
       { SDLK_KP_4, 6 }, { SDLK_KP_7, 7 } };
-    const bool numlock = (mod & KMOD_NUM) != 0;
     int dir = -1;
     for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) if (dirs[i].k == sym) dir = dirs[i].d;
-    if (!numlock) for (size_t i = 0; i < sizeof(kp) / sizeof(kp[0]); i++) if (kp[i].k == sym) dir = kp[i].d;
+    for (size_t i = 0; i < sizeof(kp) / sizeof(kp[0]); i++) if (kp[i].k == sym) dir = kp[i].d;
     if (sym == SDLK_TAB) {
       // [U6 orig] W6-1a-2b-3b-1: 16399.c 216-229 - 0492 = 2; 04C0 != 0x92: 04B3 = 2C54 (aboard: 0), 04C0 = 0x92, 033A = 1,
       // 0x13A67; then the inventory cursor
@@ -5942,7 +5941,7 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
       u6_cast_focus_close();
       return true;
     }
-    const int dch = u6_key_ascii(event);
+    const int dch = sym == SDLK_KP_5 ? -1 : u6_key_ascii(event);
     const int size0 = game->get_party()->get_party_size();
     if (dch > '0' && dch - '1' < size0) {
       Actor *a = game->get_party()->get_actor((uint8) (dch - '1'));
@@ -10135,10 +10134,10 @@ bool Event::u6_mdir_key(const SDL_Event *event) {
   static const struct { SDL_Keycode k; int d; } kp[] = {
     { SDLK_KP_8, 0 }, { SDLK_KP_9, 1 }, { SDLK_KP_6, 2 }, { SDLK_KP_3, 3 }, { SDLK_KP_2, 4 }, { SDLK_KP_1, 5 },
     { SDLK_KP_4, 6 }, { SDLK_KP_7, 7 } };
-  const bool numlock = (mod & KMOD_NUM) != 0;
+  // [U6 orig] PB-4b-5c-5b-15: 0x39C64-0x39C83: the keypad's 1-9 are 0x147-0x151 whatever NumLock says - never a roster digit
   int dir = -1;
   for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) if (dirs[i].k == sym) dir = dirs[i].d;
-  if (!numlock) for (size_t i = 0; i < sizeof(kp) / sizeof(kp[0]); i++) if (kp[i].k == sym) dir = kp[i].d;
+  for (size_t i = 0; i < sizeof(kp) / sizeof(kp[0]); i++) if (kp[i].k == sym) dir = kp[i].d;
   if (dir >= 0) {
     u6_b6d9 = dir;
     const int nx = u6_mdir_cx + u6_dir_step_x[dir], ny = u6_mdir_cy + u6_dir_step_y[dir];
@@ -10184,7 +10183,6 @@ bool Event::u6_mdir_key(const SDL_Event *event) {
     return true; // (a modifier alone: no BIOS key)
   int digit = -1;
   if (sym >= SDLK_1 && sym <= SDLK_9) digit = (int) (sym - SDLK_1);
-  else if (numlock && sym >= SDLK_KP_1 && sym <= SDLK_KP_9) digit = (int) (sym - SDLK_KP_1);
   const bool enter = sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_m;
   Party *party = game->get_party();
   // (any other key reaches 27A9: the panel's keys, u6_mdir_code_key, else returned - not 0x80: "nowhere.")

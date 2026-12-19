@@ -452,6 +452,16 @@ void ActionSaveDialog(int const *params)
 
 void ActionLoadLatestSave(int const *params)
 {
+	// [U6 orig] plan 109 §513 PB-4b-5c-5b-15: Ctrl-R is a command of the command loop only (0x140B6, 0x14358); a command's read returns
+	// it and the command ends. (A load there would leave the command its deleted objects.)
+	if(GAME->get_game_type() == NUVIE_GAME_U6)
+	{
+		const EventMode mode = EVENT->get_mode(); // (EQUIP_MODE: an idle focus, ended first, as saveDialog)
+		if(mode != MOVE_MODE)
+			EVENT->cancelAction();
+		if((mode != MOVE_MODE && mode != EQUIP_MODE) || EVENT->get_mode() != MOVE_MODE)
+			return;
+	}
 	EVENT->close_gumps();
 	SaveManager *save_manager = GAME->get_save_manager();
 	GAME->get_scroll()->display_string("Load game!\n");

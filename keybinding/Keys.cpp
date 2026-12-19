@@ -466,6 +466,10 @@ bool KeyBinder::HandleEvent(const SDL_Event *ev)
 		return false;
 
 	sdlkey_index = get_sdlkey_index(key);
+	// plan 109 §513 PB-4b-5c-5b-15: a held Ctrl-R / Ctrl-L: the first press may have ended a command, its repeats load nothing
+	if (sdlkey_index != bindings.end() && ev->key.repeat && (*sdlkey_index).second.action->func == ActionLoadLatestSave
+	    && Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+		return true;
 	if (sdlkey_index != bindings.end())
 		return DoAction((*sdlkey_index).second);
 
