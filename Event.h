@@ -495,6 +495,10 @@ friend class Magic; // FIXME
  bool u6_raw_spell_page(uint16 c);                            // plan 109 §513 W6-1b-5a: 0xA2..0xA5
  void u6_raw_direction_key();
  void u6_cast_list_return(uint16 c);                          // plan 109 §513 W6-1a-2a: 0x259E6's test of a returned key
+ void u6_cast_map_open();                                        // PB-4b-5c-5c: the icon's list opened with 0492 1
+ void u6_cast_given(int member);                                 // PB-4b-5c-5c: 0x8E with the square set by the map cursor (member: a digit's, else -1)
+ bool u6_tk_supplied();                                          // PB-4b-5c-5c: Telekinesis with 0x25495's argument 1
+ bool u6_list_given = false;                                     // PB-4b-5c-5c: during u6_cast_given's target_spell: 0492 0
  void u6_cast_list_raw(uint16 c);                             // W6-1a-2a: a raw code in the Cast icon's list
  bool u6_cast_foreign = false;                                // plan 109 §513 W6-1a-2b-1: 04C0 switched away from 0xA1 in the Cast list
  bool u6_cast_foreign_key(const SDL_Event *event);            // W6-1a-2b-1: a key read by 0x16399 with 0492 = 0 there

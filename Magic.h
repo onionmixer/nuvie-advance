@@ -103,6 +103,7 @@ class Magic : public CallBack {
     bool u6_cast_read_staged = false; // PB-4b-5c-1: that Cast reads its target (not a map route: 259E6.c 41-44 param_1 1, no read)
     uint8 u6_spell_read = 0; // PB-4b-5c-1: the running focus-0 spell's first target read - 0 none, 1 pending, 2 taken
     MapCoord u6_select_loc; bool u6_select_valid = false;
+    sint16 u6_select_rec = -1; // [U6 orig] PB-4b-5c-5c: B6B3 of a roster digit given to an object spell (0x16D3F: no square lookup)
     void u6_staff_finish(const U6Staff &s);
     /* TODO
      * add a register array, or a pointer to a list of variables?
@@ -140,6 +141,8 @@ class Magic : public CallBack {
     bool is_waiting_for_obj() { if(magic_script && state == MAGIC_STATE_ACQUIRE_OBJ) return true; else return false; }
     // [U6 orig] plan 109i-42 §185: the map square of the Obj being resumed (a select_target pick), read once by select_obj
     void u6_select_set(const MapCoord &c) { u6_select_loc = c; u6_select_valid = true; }
+    void u6_set_select_rec(sint16 r) { u6_select_rec = r; }
+    sint16 u6_get_select_rec() const { return u6_select_rec; }
     void u6_select_clear() { u6_select_valid = false; }
     bool u6_select_take(MapCoord &c) { if(!u6_select_valid) return false; c = u6_select_loc; u6_select_valid = false; return true; }
     bool is_waiting_to_talk() { if(state == MAGIC_STATE_TALK_TO_ACTOR) return true; else return false; }

@@ -727,8 +727,12 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
     KeyBinder *keybinder = Game::get_game()->get_keybinder();
     ActionType a = keybinder->get_ActionType(key);
 
+    // [U6 orig] PB-4b-5c-5c: 0492 1 in the Cast's list - 0x16399 gives the key to the map cursor (Event::u6_cast_foreign_key)
+    if(Game::get_game()->get_event()->u6_cast_focus == 1 && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
+        return GUI_PASS;
+
     // [U6 orig] 0x16A1B / 0x16AC0: focus 1 picks or moves on the map. The ordinary list
-    // handles these keys differently. Only a clean mouse row is supported from that focus.
+    // handles these keys differently: without the map cursor (its cell unknown) only a clean mouse row is supported.
     // From focus 2 or 3 only ordinary list Enter is verified here (0x16F8A / 0x16855).
     if((u6_list_focus == 1 || (u6_list_focus >= 2 && key.sym != SDLK_RETURN && key.sym != SDLK_KP_ENTER))
        && !Event::u6_modifier_only(key.sym))
@@ -879,6 +883,8 @@ GUI_status SpellView::MouseDown(int x, int y, int button)
 		const bool wait_press = u6_map_press;
 		event->target_spell();
 		u6_map_cast = u6_map_press = false;
+		if(wait_press && event->u6_tk_supplied()) // [U6 orig] PB-4b-5c-5c: 0x23EA6
+			return GUI_YUM;
 		// [U6 orig] PB-4b-5c-5a: Wind Change (0x2541B) has no test of 0x25495's argument: its direction read waits for a new press.
 		// The held one is not fresh (0x16416), its 0x80 is not the choosing press's 0x8E (B64F, 0x1643D)
 		if(event->get_mode() == INPUT_MODE && !(wait_press && Game::get_game()->get_magic()->is_waiting_for_direction()))

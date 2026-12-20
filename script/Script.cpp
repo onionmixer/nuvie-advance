@@ -10105,7 +10105,10 @@ static int nscript_u6_spell_target(lua_State *L)
     int x=(int)luaL_checkinteger(L,1),y=(int)luaL_checkinteger(L,2),z=(int)luaL_checkinteger(L,3),kind=(int)luaL_checkinteger(L,4);
     U6ObjListBridge *b=U6ObjListBridge::get();
     bool ok=false;
-    int r=b->spell_target(x,y,z,kind,ok);
+    Magic *magic=Game::get_game()->get_magic();
+    const int given=magic ? magic->u6_get_select_rec() : -1; // (PB-4b-5c-5c: the member's record as it is)
+    int r=given>=0 ? given : b->spell_target(x,y,z,kind,ok);
+    if(given>=0) ok=true;
     if(!ok) { lua_pushnil(L);lua_pushboolean(L,false);return 2; }
     Obj *o=r>=0x100 ? b->record_obj(r) : NULL;
     if(r<0) lua_pushnil(L);
