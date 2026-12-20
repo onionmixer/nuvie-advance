@@ -613,6 +613,15 @@ bool Event::update() {
 bool Event::game_type_u6() { return game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style(); }
 
 bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
+  // [U6 orig] PB-4b-5c-5d-4c-2: Enchant's list read (CAST_MODE here) with the inventory over the list - 0x16399's keys over the switched
+  // panel as in the Cast's (u6_cast_foreign_key); the inventory takes Enter / TAB / the directions first (InventoryView, u6_cast_focus 2)
+  if (u6_ench_switched() && event->key.keysym.sym == SDLK_TAB && (event->key.keysym.mod & KMOD_SHIFT)
+      && !(event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))) {
+    u6_ench_return(0); // (Shift+TAB: BIOS 0x10F, no table entry - returned raw at any 0492: "none")
+    return true;
+  }
+  if (u6_ench_switched() && u6_cast_foreign_key(event))
+    return true;
   // when casting the magic class will handle keyboard events
   if (mode == KEYINPUT_MODE) {
     SDL_Keycode sym = event->key.keysym.sym;
@@ -989,6 +998,7 @@ void Event::finish_u6_magic_prompt(bool close)
 void Event::get_spell_num(Actor *caster, Obj *spell_container, Obj *second_container) {
   //get_target("");
   u6_ench_keys_traced = false; // (PB-4b-5c-5d-4a)
+  u6_ench_inv = false; // (PB-4b-5c-5d-4c-2)
   // [U6 orig] PB-4b-5c-5d-4b: the target read before this list ended with 0492 0 - Enter on the map cursor (16399.c 241-249) or the
   // cursor hidden (a press keeps 0492: 41-58); the script reached here inside that pick. A read begun at the key C's 3 (a row press in
   // its list) is not modelled: nuvie's cursor there is no 0492 1; nor a staff's Use (u6_cast_0492 is the last Cast's there)
@@ -1257,6 +1267,7 @@ bool Event::select_spell_num(sint16 spell_num) {
   input.spell_num = spell_num;
   //endAction(); // mode = prev_mode
   game->get_view_manager()->close_spell_mode();
+  u6_ench_inv = false; // (PB-4b-5c-5d-4c-2: the switched read ends with the list)
   if (u6_ench_cursor) { // [U6 orig] PB-4b-5c-5d-4c-1: the original keeps 0492 (1 after a returned key) into the idle - the focus a Cast
     u6_ench_cursor = false; // leaves is not modelled (nuvie's idle has no cursor mode here): the cursor goes with the list
     map_window->set_show_cursor(false);
@@ -5849,6 +5860,10 @@ void Event::u6_cast_map_open() {
  * spell skips its first target read (0x25495's argument) and takes the pick words; Wind Change (0x2541B) still reads its
  * direction. 0492 0; 0497 stays set (04BE 1) */
 void Event::u6_cast_given(int member) {
+  if (u6_ench_switched()) { // [U6 orig] PB-4b-5c-5d-4c-2: the same 0x8E goes to Enchant's 0x249AA, not 0x259E6
+    u6_ench_return(0x8E);
+    return;
+  }
   SpellView *sv = view_manager->get_spell_view();
   if (!sv)
     return u6_cast_list_return(0x8E);
@@ -5898,7 +5913,7 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
   const bool own = !u6_cast_foreign && u6_cast_focus == 1 && view_manager->u6_cast_list; // (PB-4b-5c-5c: 04C0 still 0xA1)
   if (!game_type_u6() || !(u6_cast_foreign || own))
     return false;
-  if (mode != KEYINPUT_MODE || callback_target != (CallBack *) magic || !magic || !magic->u6_choosing_spell()) {
+  if ((mode != KEYINPUT_MODE || callback_target != (CallBack *) magic || !magic || !magic->u6_choosing_spell()) && !u6_ench_switched()) {
     u6_cast_foreign = false;
     u6_cast_focus_close(true); // (nuvie's stale cleanup, no 0492 write)
     return false;
@@ -6003,7 +6018,11 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
       u6_cursor_py = u6_cast_cy << 4;
       u6_pick_dark = 0; // [U6 orig] 0x15747 writes B6DF = 0 first (15747.c 9); the model's square sets it again
       u6_set_pick(c.x, c.y);
-      u6_map_pick_rec(c.x, c.y, c.z);
+      if (!u6_map_pick_rec(c.x, c.y, c.z) && u6_ench_switched()) { // (PB-4b-5c-5d-4c-2: B6B3 would be the stale commit)
+        if (getenv("U6_OBJLIST_TRACE"))
+          fprintf(stderr, "U6OBJLIST stop: Enchant's switched list Enter at 0492 1 - the cell's record not known (PB-4b-5c-5d-4c-2, recorded)\n");
+        return true;
+      }
       u6_cast_given(-1);
       return true;
     }
@@ -6078,6 +6097,10 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
  * spell, both books written, no pick word written); both set -> EBB3, the cursor's spell, as a map press (local_6 = 1).
  * B6B3 outside the page's cells (or an empty cell, FF) reads past EBB6 - a bug chain: traced, the cancel (recorded). */
 void Event::u6_cast_list_return(uint16 c) {
+  if (u6_ench_switched()) { // [U6 orig] PB-4b-5c-5d-4c-2: a code out of 0x17099 in Enchant's switched read -> 0x249AA
+    u6_ench_return(c);
+    return;
+  }
   SpellView *sv = view_manager->get_spell_view();
   const bool taken = (c == 0x8E && u6_pick_rec != -1) || u6_pick_x != -1;
   if (!taken || !sv) {
@@ -9477,6 +9500,11 @@ void Event::cancelAction() {
     player->pass();
   } else if (mode == CAST_MODE || (game->get_game_type()==NUVIE_GAME_U6 && mode==SPELL_MODE)) {
     const bool tk_hit = u6_spell_dir_keep_pick && u6_cmd_focus2 && magic->is_waiting_for_location();
+    if (u6_ench_inv) { // (PB-4b-5c-5d-4c-2: a cancel of Enchant's switched read - no close_spell_mode on this path)
+      u6_ench_inv = false;
+      u6_cast_foreign = false;
+      u6_cast_focus_close(true);
+    }
     if (u6_spell_dir_keep_pick) // (PB-4b-5c-3b-1: a direction read's returned key writes no B6AF / B6B1 - 16399.c 438-442 is 04C0 0xA1's)
       u6_spell_dir_keep_pick = false; // (consumed here, before the script resumes)
     else
@@ -11613,8 +11641,28 @@ int Event::u6_ench_spell(int rec) {
  * 04C0 0x92 (not modelled: false, nuvie's key); any other key returned raw -> 0x249AA "none". The Cast list's own keys: u6_cast_foreign_key */
 bool Event::u6_ench_focus1_key(const SDL_Event *event) {
   const SDL_Keycode sym = event->key.keysym.sym;
-  if (sym == SDLK_TAB && !(event->key.keysym.mod & KMOD_SHIFT))
-    return false; // (Shift+TAB is BIOS 0x10F, no entry of the table 0x164A4: returned raw below)
+  if (sym == SDLK_TAB && !(event->key.keysym.mod & KMOD_SHIFT)) {
+    // [U6 orig] PB-4b-5c-5d-4c-2: 16399.c 216-229 - 0492 2; 04C0 != 0x92: 04B3 = 2C54's slot (aboard 0), 04C0 = 0x92, 033A = 1, 0x13A67
+    // (the inventory over the list); 0x16125(1); the read goes on over that panel (u6_cast_foreign's keys, Enchant's 0x249AA)
+    InventoryView *iv = view_manager->get_inventory_view();
+    if (!iv)
+      return false;
+    if (view_manager->u6_logical_view() != (View *) iv) {
+      Actor *pa = player->get_actor();
+      int slot = player->u6_aboard() || !pa ? 0 : game->get_party()->get_member_num(pa);
+      if (slot < 0) slot = 0;
+      iv->u6_set_solo_clamp_off(true);
+      iv->set_party_member((uint8) slot);
+      iv->u6_set_solo_clamp_off(false);
+      view_manager->u6_set_logical((View *) iv);
+      view_manager->u6_set_033a();
+      view_manager->u6_panel_refresh();
+    }
+    u6_cast_foreign = true;
+    u6_ench_inv = true;
+    u6_cast_inv_open();
+    return true;
+  }
   static const struct { SDL_Keycode k; int d; } dirs[] = {
     { SDLK_UP, 0 }, { SDLK_RIGHT, 2 }, { SDLK_DOWN, 4 }, { SDLK_LEFT, 6 }, { SDLK_HOME, 7 }, { SDLK_PAGEUP, 1 },
     { SDLK_END, 5 }, { SDLK_PAGEDOWN, 3 }, { SDLK_KP_8, 0 }, { SDLK_KP_9, 1 }, { SDLK_KP_6, 2 }, { SDLK_KP_3, 3 },
@@ -11680,6 +11728,10 @@ bool Event::u6_ench_focus1_key(const SDL_Event *event) {
     return false;
   u6_ench_return(0);
   return true;
+}
+
+bool Event::u6_ench_switched() const {
+  return u6_ench_inv && mode == CAST_MODE && game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style() && magic && magic->is_waiting_for_spell();
 }
 
 /* [U6 orig] 0x249AA: not 0x8E, or B6B3 FFFF -> "none"; else EBB6[B6B3] (a stop: the list stays) */

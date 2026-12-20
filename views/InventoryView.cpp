@@ -633,7 +633,8 @@ GUI_status InventoryView::KeyDown(SDL_Keysym key)
     Event *u6ev = Game::get_game()->get_event();
     // [U6 orig] plan 109 §513 W6-1a-2b-3b-1: the inventory cursor inside the Cast list (0492 = 2): its Enter and TAB are
     // 0x16399's there (Event); the directions move it as below
-    if(u6ev->u6_cast_focus == 2 && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+    if(u6ev->u6_cast_focus == 2 && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style()
+       && !(u6ev->u6_ench_switched() && key.sym == SDLK_TAB && (key.mod & KMOD_SHIFT)))   // (PB-4b-5c-5d-4c-2: Shift+TAB is Event's)
     {
         const ActionKeyType kt = keybinder->GetActionKeyType(a);
         if(kt == DO_ACTION_KEY) { u6ev->u6_cast_inv_enter(); return GUI_YUM; }

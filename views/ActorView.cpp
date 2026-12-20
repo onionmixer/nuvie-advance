@@ -424,7 +424,8 @@ GUI_status ActorView::KeyDown(SDL_Keysym key)
 	// [U6 orig] PB-4b-5c-3b-2b-3b: Event::u6_spell_hidden_key handles 0x16399 here, including B6D9.
 	if(u6ev->u6_spell_dir_retained || u6ev->u6_mdir == 2) // (PB-4b-5c-5b-12: Event::u6_mdir_panel_key)
 		return GUI_PASS;
-	if(u6ev->u6_cast_focus == 2 && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+	if(u6ev->u6_cast_focus == 2 && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style()
+       && !(u6ev->u6_ench_switched() && key.sym == SDLK_TAB && (key.mod & KMOD_SHIFT)))   // (PB-4b-5c-5d-4c-2: Shift+TAB is Event's)
 	{
 		const ActionKeyType kt = keybinder->GetActionKeyType(a);
 		if(kt == DO_ACTION_KEY) { u6ev->u6_cast_stats_enter(); return GUI_YUM; }
