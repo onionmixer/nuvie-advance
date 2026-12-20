@@ -103,7 +103,7 @@ class Magic : public CallBack {
     bool u6_cast_read_staged = false; // PB-4b-5c-1: that Cast reads its target (not a map route: 259E6.c 41-44 param_1 1, no read)
     uint8 u6_spell_read = 0; // PB-4b-5c-1: the running focus-0 spell's first target read - 0 none, 1 pending, 2 taken
     MapCoord u6_select_loc; bool u6_select_valid = false;
-    sint16 u6_select_rec = -1; // [U6 orig] PB-4b-5c-5c: B6B3 of a roster digit given to an object spell (0x16D3F: no square lookup)
+    sint16 u6_select_rec = -2; // [U6 orig] PB-4b-5c-5c: B6B3 given to a spell (a roster digit 0x16D3F, a returned key: no square lookup); -1 FFFF, -2 not given
     void u6_staff_finish(const U6Staff &s);
     /* TODO
      * add a register array, or a pointer to a list of variables?

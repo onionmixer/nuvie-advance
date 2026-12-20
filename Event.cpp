@@ -626,10 +626,7 @@ bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
       return true;
     if (game_type_u6() && u6_cast_icon && callback_target == (CallBack *) magic && magic->u6_choosing_spell()
         && (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) == 0) {
-      const bool raw = (sym >= SDLK_a && sym <= SDLK_z) || (sym >= SDLK_0 && sym <= SDLK_9) || sym == SDLK_BACKSPACE
-                       || sym == SDLK_DELETE || (sym >= 0x21 && sym <= 0x2F) || (sym >= 0x3A && sym <= 0x40)
-                       || (sym >= 0x5B && sym <= 0x60) || (sym >= 0x7B && sym <= 0x7E);
-      if (raw) {
+      if (u6_list_raw_key(sym)) {
         u6_cast_list_return(0); // (W6-1a-2a: 0x259E6's test of a returned key, shared with the raw codes)
         return true;
       }
@@ -5834,16 +5831,17 @@ void Event::u6_cast_given(int member) {
   u6_cell_known = true;
   u6_0497 = 1; // (0492 1 in this list comes from a TAB only: 0x169BC / 0x16DD6)
   sv->u6_set_map_cast(true);
-  u6_list_given = true;
+  u6_list_given = 0;
+  u6_cmd_focus2 = false;
   target_spell();
-  u6_list_given = false;
+  u6_list_given = -1;
   if (mode != INPUT_MODE || !magic || !(magic->is_waiting_for_location() || magic->is_waiting_for_obj()) || u6_tk_supplied())
     return;
   if (member >= 0) {
     if (magic->is_waiting_for_obj())
       magic->u6_set_select_rec((sint16) u6_pick_rec); // (B6B3 the member, wherever it stands)
     select_party_member((uint8) member);
-    magic->u6_set_select_rec(-1);
+    magic->u6_set_select_rec(-2);
     return;
   }
   uint8 level; // (as the ordinary read's Enter)
@@ -5892,13 +5890,18 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
   // (5, 5) (0493 / 0494; 0495 = 7: every cell of the 11 x 11 view, §220a); 04C0 0x92 -> 0492 = 2 (2b-3b, traced)
   View *fv = view_manager->u6_logical_view();
   if (sym == SDLK_TAB && u6_cast_focus == 0) {
+    u6_cast_cx = u6_cast_cy = 5;
+    if (u6_cursor_active()) { // [U6 orig] PB-4b-5c-5c-2b: 0x16DCB-0x16DD6 - for 0492 2 (0x92) too
+      u6_sdir_cx = u6_sdir_cy = 5;
+      u6_cell_known = true;
+      u6_0497 = 1;
+    }
     if (fv == (View *) view_manager->get_inventory_view()) {
       u6_cast_inv_open(); // (W6-1a-2b-3b-1: 04C0 0x92 -> 0492 = 2)
       return true;
     }
     u6_cast_focus = 1;
     u6_cast_0492 = 1; // (PB-4b-5b)
-    u6_cast_cx = u6_cast_cy = 5;
     map_window->centerCursor(); // (the view's centre - the 11 x 11 view's cell (5, 5), any window size)
     map_window->set_show_cursor(true);
     return true;
@@ -5947,7 +5950,6 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
       }
       if (own) { // [U6 orig] PB-4b-5c-5c: 0x169AC - 04C0 0x92 over the list, as its 0x92
         u6_cast_foreign = true;
-        u6_cell_known = false; // (u6_cast_cx / cy from here)
       }
       u6_cast_inv_open();
       return true;
@@ -5959,7 +5961,7 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
         u6_cast_cx = (sint8) nx;
         u6_cast_cy = (sint8) ny;
         map_window->moveCursorRelative(u6_dir_step_x[dir], u6_dir_step_y[dir]);
-        if (own) {
+        if (own || u6_cell_known) {
           u6_sdir_cx = nx;
           u6_sdir_cy = ny;
         }
@@ -6071,8 +6073,61 @@ void Event::u6_cast_list_return(uint16 c) {
     target_spell();
     return;
   }
+  u6_cast_supply(); // the raw branch writes neither word (Magic::cast's map path keeps them)
+}
+
+/* [U6 orig] PB-4b-5c-5c-2b: 0x25AB5 - both words set: [bp-4] = 1, the spell's first target read is skipped (0x25495's argument): it takes
+ * B6B3 / B6AF / B6B1 as they stand, B6B3 FFFF ("nothing") and a record that is not on that square too. 0492 as the list left it.
+ * Not for original_plus and a square off the level's map: the spell asks */
+void Event::u6_cast_supply() {
+  SpellView *sv = view_manager->get_spell_view();
+  if (!sv)
+    return;
   sv->u6_set_map_cast(true);
-  target_spell(); // the raw branch writes neither word (Magic::cast's map path keeps them)
+  if (!u6_cursor_active()) {
+    target_spell();
+    return;
+  }
+  const int rec = (sint16) u6_pick_rec, x = u6_pick_x, y = u6_pick_y;
+  if (u6_cast_focus == 1) { // (0492 1 in this read comes from a TAB only: 0x169BC / 0x16DD6)
+    u6_sdir_cx = u6_cast_cx;
+    u6_sdir_cy = u6_cast_cy;
+    u6_cell_known = true;
+    u6_0497 = 1;
+  }
+  const sint8 focus = u6_cast_0492;
+  u6_cmd_focus2 = focus == 2; // (0x14306: the panel cell at the Cast's end)
+  u6_list_given = focus;
+  target_spell();
+  u6_list_given = -1;
+  if (mode != INPUT_MODE || !magic || !(magic->is_waiting_for_location() || magic->is_waiting_for_obj()))
+    return;
+  uint8 level;
+  map_window->get_level(&level);
+  const int last = WRAPPED_COORD(-1, level);
+  if (x < 0 || y < 0 || x > last || y > last) {
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: a Cast's given target %d,%d off the map (PB-4b-5c-5c-2b, recorded)\n", x, y);
+    return;
+  }
+  if (u6_tk_supplied())
+    return;
+  input.type = EVENTINPUT_MAPCOORD;
+  input.u6_map_pick = input.use_square_valid = false;
+  input.actor = NULL;
+  input.obj = NULL;
+  input.set_loc(MapCoord((uint16) x, (uint16) y, level));
+  magic->u6_set_select_rec((sint16) rec);
+  endAction();
+  u6_cmd_focus2 = focus == 2; // (endAction took the read's)
+  doAction();
+  magic->u6_set_select_rec(-2);
+}
+
+/* [U6 orig] 0x16F4F-0x17044: with 04C0 0xA1 only space / ESC, Enter, the directions (and TAB with 0492) are the list's own */
+bool Event::u6_list_raw_key(SDL_Keycode sym) {
+  return (sym >= SDLK_a && sym <= SDLK_z) || (sym >= SDLK_0 && sym <= SDLK_9) || sym == SDLK_BACKSPACE || sym == SDLK_DELETE
+         || (sym >= 0x21 && sym <= 0x2F) || (sym >= 0x3A && sym <= 0x40) || (sym >= 0x5B && sym <= 0x60) || (sym >= 0x7B && sym <= 0x7E);
 }
 
 /* [U6 orig] plan 109 §513 W6-1a-2a: a raw code in the Cast icon's list (04C0 = 0xA1, 0x17099's table 0x170D5): 0x93 / 0x94
@@ -6084,8 +6139,11 @@ void Event::u6_cast_list_return(uint16 c) {
 void Event::u6_cast_list_raw(uint16 c) {
   // [U6 orig] 0x17134 / 0x171AF: a switched list can take TAB and directions
   // in 0x16399. Its working cell (u6_cast_cx/cy) is separate in nuvie.
-  if (c == 0x90 || c == 0x91 || c == 0x92 || c == 0x9F)
-    u6_cell_known = false;
+  // PB-4b-5c-5c-2b: kept in step with 0493 / 0494 while they are known.
+  if ((c == 0x90 || c == 0x91 || c == 0x92 || c == 0x9F) && u6_cell_known) {
+    u6_cast_cx = (sint8) u6_sdir_cx;
+    u6_cast_cy = (sint8) u6_sdir_cy;
+  }
   switch (c) {
     case 0x93:
     case 0x94:
@@ -9047,7 +9105,7 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
       } else if (magic->is_waiting_for_obj()) {
         // [U6 orig] plan 109i-42 §185: a map pick's square goes with the Obj to select_obj (0x15747 -> 0x2B8E1 picks the
         // record from it); only for the length of this resume - the script reads it before its next wait
-        if (game->get_game_type() == NUVIE_GAME_U6 && (input.u6_map_pick || magic->u6_get_select_rec() >= 0) && input.loc)
+        if (game->get_game_type() == NUVIE_GAME_U6 && (input.u6_map_pick || magic->u6_get_select_rec() != -2) && input.loc)
           magic->u6_select_set(*input.loc);
         input.u6_map_pick = false;
         magic->resume(input.obj);
@@ -9087,7 +9145,7 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
       if (mode == CAST_MODE) {
         // [U6 orig] 0x259E6: save the selection route before cast closes the list.
         SpellView *sv = view_manager->get_spell_view();
-        const sint8 focus = u6_list_given ? 0 : !u6_cast_foreign && view_manager->u6_cast_list && sv
+        const sint8 focus = u6_list_given >= 0 ? u6_list_given : !u6_cast_foreign && view_manager->u6_cast_list && sv
                              ? sv->u6_list_dispatch_focus() : -1; // (PB-4b-5c-5c: 0x16A3A / 0x16D31 wrote 0492 0)
         const bool map_cast = sv && sv->u6_is_map_press();
         uint16 spell;
@@ -11381,6 +11439,28 @@ bool Event::u6_loop_mouse(uint8 own) {
   return true;
 }
 
+/* [U6 orig] PB-4b-5c-5c-2b: 0x15DC6 -> 0x15E37 (04BE 1): a fresh press on the map is 0x8E whatever 04C0 and 0492 - over a switched Cast
+ * list too, 0x15747's picks; 0492 and its cell kept. The right button with a right-click command (0xA9) and the other regions: not here */
+bool Event::u6_cast_mouse(uint8 own) {
+  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
+  if (!u6_cast_foreign || !u6_cast_icon || !u6_mouse_fresh || !u6_cursor_active() || mode != KEYINPUT_MODE || callback_target != (CallBack *) magic || !magic
+      || !magic->u6_choosing_spell() || !u6_held_read() || game->get_gui()->get_locked_widget()
+      || !(own & ((1 << SDL_BUTTON_LEFT) | (1 << SDL_BUTTON_RIGHT))) || u6_mouse_hit(x, y).region != U6MouseHit::MAP
+      || ((own & (1 << SDL_BUTTON_RIGHT)) && game->get_command_bar()->get_selected_action() != -1))
+    return false;
+  const uint8 z = player->get_actor()->get_z();
+  const uint16 wx = WRAPPED_COORD(map_window->get_cur_x() + (x >> 4), z), wy = WRAPPED_COORD(map_window->get_cur_y() + (y >> 4), z);
+  if (!u6_map_pick_rec(wx, wy, z))
+    return false; // (the model cannot say: nothing, as before)
+  u6_pp_mouse_own |= own;
+  u6_pp_mouse_claimed = true;
+  u6_cursor_px = x;
+  u6_cursor_py = y;
+  u6_set_pick(wx, wy);
+  u6_cast_supply();
+  return true;
+}
+
 /* [U6 orig] plan 109 §513 PB-4b-5c-5b-9: a direction read's fresh press off the map (04BE 0). Region 3: 0x8F with B6AF = B6B1 = -1 (0x15EFD);
  * an icon by the left button 0x81 + n (0x15E46) - returned, the command not run; by the right button only ds:2CC5 (0x15E60), the read goes on. The
  * panel with the right button and a right-click command: 0xA9 (0x15E7F-0x15E98, 0x15747's picks). The map border's right strip is the panel's: else no code (the
@@ -12703,7 +12783,7 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
     return u6_tk_mouse(own);
   if (routable && (u6_dir_read() || (u6_dir_answered && !u6_mouse_fresh))) // (this event's poll may have answered the read: 04BC 0 still)
     return u6_dir_mouse(own);
-  if (routable && u6_loop_mouse(own))
+  if (routable && (u6_loop_mouse(own) || u6_cast_mouse(own)))
     return true;
   if (!routable || !game_type_u6() || !game->is_orig_style() || !u6_pp_read())
     return false;

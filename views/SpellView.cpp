@@ -778,6 +778,14 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
        && !ev->u6_cast_foreign && (u6_list_focus == 0 || u6_list_focus == 2) && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
        && u6_own_list_key(keybinder->GetActionKeyType(a), key.sym))
         return GUI_YUM;
+    // [U6 orig] PB-4b-5c-5c-2b: 0x17044 - the other keys go back to 0x259E6 ('+' / '-' too), 0492 and its cell as they stand
+    if(!event_mode && u6_classic() && ev->u6_cast_icon && ev->u6_cursor_active() && Game::get_game()->get_view_manager()->u6_cast_list
+       && !ev->u6_cast_foreign && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
+       && (Event::u6_list_raw_key(key.sym) || key.sym == SDLK_KP_PLUS || key.sym == SDLK_KP_MINUS || key.sym == SDLK_KP_MULTIPLY || key.sym == SDLK_KP_DIVIDE))
+    {
+        ev->u6_cast_list_return(0);
+        return GUI_YUM;
+    }
 
     // [U6 orig] 0x16A1B / 0x16AC0: focus 1 picks or moves on the map. The ordinary list
     // handles these keys differently: without the map cursor (its cell unknown) only a clean mouse row is supported.
