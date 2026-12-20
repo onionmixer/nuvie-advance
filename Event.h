@@ -508,6 +508,9 @@ friend class Magic; // FIXME
  bool u6_ench_cursor = false;                                   // PB-4b-5c-5d-4c-1: the map cursor shown for Enchant's list at 0492 1 (hidden when it closes)
  bool u6_ench_focus1_key(const SDL_Event *event);              // PB-4b-5c-5d-4c-1: Enchant's list keys with 0492 1 (true: taken)
  int u6_ench_0492() const;                                      // PB-4b-5c-5d-4a: 0492 in that read when known (the target given in the Cast's list), else -1
+ int u6_obj_press_cx = 5, u6_obj_press_cy = 5;                 // PB-4b-5c-5d-4d: a spell's object read ended by a map press with the map cursor shown (0492 1):
+ bool u6_obj_press_map = false;                                // its cell (0493 / 0494) before nuvie moved the cursor
+ void u6_ench_set0492(sint8 v);                                 // (Enchant's list: the 0492 its keys write)
  sint8 u6_ench_read0492 = -1;                                    // PB-4b-5c-5d-4b: 0492 left by Enchant's own target read, -1 not known
  bool u6_ench_keys_traced = false;                              // (its key stop traced once per list)
  bool u6_ench_read() const;                                      // PB-4b-5c-5d-3c: Enchant's spell list waits (0x2498C)

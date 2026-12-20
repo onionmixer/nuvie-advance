@@ -1003,11 +1003,21 @@ void Event::get_spell_num(Actor *caster, Obj *spell_container, Obj *second_conta
   // cursor hidden (a press keeps 0492: 41-58); the script reached here inside that pick. A read begun at the key C's 3 (a row press in
   // its list) is not modelled: nuvie's cursor there is no 0492 1; nor a staff's Use (u6_cast_0492 is the last Cast's there)
   u6_ench_read0492 = (magic && !magic->u6_staff_running() && u6_cast_0492 != 3 && (u6_enter_pick || u6_prompt_was_hidden)) ? 0 : -1;
+  // [U6 orig] PB-4b-5c-5d-4d: a press with the map cursor shown (0492 1) returns 0x8E with 0492 / 0493 / 0494 untouched (0x15D54, 0x15747):
+  // the list read starts at 0492 1 with the cursor where the read had it (u6_note_prompt_cell, before nuvie moved it to the press)
+  if (u6_ench_read0492 < 0 && magic && !magic->u6_target_given() && !magic->u6_staff_running() && u6_cast_0492 != 3 && !u6_enter_pick
+      && !u6_prompt_was_hidden && u6_obj_press_map) {
+    u6_ench_read0492 = 1;
+    u6_cast_cx = (sint8) u6_obj_press_cx;
+    u6_cast_cy = (sint8) u6_obj_press_cy;
+  }
+  u6_obj_press_map = false;
   view_manager->set_spell_mode(caster, spell_container, true, second_container);
   view_manager->get_current_view()->grab_focus();
   // [U6 orig] PB-4b-5c-5d-4c-1: a target given in the Cast's list at 0492 1 - the list read keeps 0492 1, and the map view draws its cursor
   // at 0493 / 0494 (0x11FB:09CE) - nuvie left its cursor hidden on the pressed square
-  if (game_type_u6() && !game->is_new_style() && u6_cursor_active() && magic && magic->u6_target_given() && u6_cast_0492 == 1) {
+  if (game_type_u6() && !game->is_new_style() && u6_cursor_active() && magic
+      && ((magic->u6_target_given() && u6_cast_0492 == 1) || (!magic->u6_target_given() && u6_ench_read0492 == 1))) {
     map_window->centerCursor();
     map_window->moveCursorRelative(u6_cast_cx - 5, u6_cast_cy - 5);
     map_window->set_show_cursor(true);
@@ -9253,6 +9263,7 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
     if (u6_tk_focus < 0 && (is_u6_magic_input() || magic->is_waiting_for_spell()))
       u6_cell_known = false;
     if (magic->is_waiting_for_location() || magic->is_waiting_for_obj()) {
+      u6_obj_press_map = false; // (PB-4b-5c-5d-4d: a new read)
       get_target("");
       if (u6_cell)
         u6_place_cell();
@@ -9504,6 +9515,10 @@ void Event::cancelAction() {
       u6_ench_inv = false;
       u6_cast_foreign = false;
       u6_cast_focus_close(true);
+    }
+    if (u6_ench_cursor) { // (PB-4b-5c-5d-4d: the list's map cursor, when the cancel bypasses select_spell_num)
+      u6_ench_cursor = false;
+      map_window->set_show_cursor(false);
     }
     if (u6_spell_dir_keep_pick) // (PB-4b-5c-3b-1: a direction read's returned key writes no B6AF / B6B1 - 16399.c 438-442 is 04C0 0xA1's)
       u6_spell_dir_keep_pick = false; // (consumed here, before the script resumes)
@@ -10496,6 +10511,12 @@ void Event::u6_mdir_begin(int focus, int cx, int cy) {
  * PB-4b-5c-5c-2c: a spell's square read too (Pickpocket's get_inventory_obj) */
 void Event::u6_note_prompt_cell() {
   u6_prompt_cell = false;
+  u6_obj_press_map = false; // (PB-4b-5c-5d-4d: a spell's object read - the map cursor shown, not the inventory's: 0492 1)
+  if (game_type_u6() && mode == INPUT_MODE && is_u6_magic_input() && magic->is_waiting_for_obj() && map_window->get_show_cursor()
+      && !input.select_from_inventory && !u6_prompt_no_cursor) {
+    map_window->u6_cursor_cell(u6_obj_press_cx, u6_obj_press_cy);
+    u6_obj_press_map = u6_obj_press_cx >= 0 && u6_obj_press_cx <= 10 && u6_obj_press_cy >= 0 && u6_obj_press_cy <= 10;
+  }
   const bool spell = is_u6_magic_input() && magic->is_waiting_for_location();
   if (!game_type_u6() || mode != INPUT_MODE || (!spell && (last_mode != PUSH_MODE || push_obj || push_actor)))
     return;
@@ -11682,13 +11703,13 @@ bool Event::u6_ench_focus1_key(const SDL_Event *event) {
   const int dch = sym == SDLK_KP_5 ? -1 : u6_key_ascii(event);
   const int size = game->get_party()->get_party_size();
   if (sym == SDLK_SPACE || sym == SDLK_ESCAPE) {
-    u6_cast_0492 = 0;
+    u6_ench_set0492(0);
     map_window->set_show_cursor(false);
     return true;
   }
   if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER || dch == 'c' || dch == 'C') {
     const MapCoord c = map_window->get_cursorCoord();
-    u6_cast_0492 = 0;
+    u6_ench_set0492(0);
     map_window->set_show_cursor(false);
     u6_cursor_px = u6_cast_cx << 4; // [U6 orig] 0x16A3F-0x16A52
     u6_cursor_py = u6_cast_cy << 4;
@@ -11709,7 +11730,7 @@ bool Event::u6_ench_focus1_key(const SDL_Event *event) {
         fprintf(stderr, "U6OBJLIST stop: Enchant's list digit at 0492 1 - no actor (PB-4b-5c-5d-4c-1, recorded)\n");
       return true;
     }
-    u6_cast_0492 = 0;
+    u6_ench_set0492(0);
     map_window->set_show_cursor(false);
     u6_set_pick(a->get_x(), a->get_y());
     if (player->u6_aboard()) { // (0x16D42 with 2C54 == 8E50: the centre)
@@ -11728,6 +11749,12 @@ bool Event::u6_ench_focus1_key(const SDL_Event *event) {
     return false;
   u6_ench_return(0);
   return true;
+}
+
+void Event::u6_ench_set0492(sint8 v) {
+  u6_cast_0492 = v;
+  if (magic && !magic->u6_target_given())
+    u6_ench_read0492 = v; // (PB-4b-5c-5d-4d: after its own target read u6_ench_0492 reads this one)
 }
 
 bool Event::u6_ench_switched() const {
