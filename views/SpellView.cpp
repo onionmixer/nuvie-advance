@@ -720,6 +720,47 @@ void SpellView::event_mode_select_spell()
 	release_focus();
 }
 
+/* [U6 orig] PB-4b-5c-5c-2a: 0x16399 with 04C0 0xA1 and 0492 0 / 2 (0x16125 draws nothing there) - a direction: B6D9 (0x164F1), then
+ * 0x16016 whatever 0492 (a diagonal: nothing); TAB: 0492 2 -> 1, the map cursor at 0493 / 0494 (0x169E3); 0492 0 -> returned raw
+ * (0x16DC2, 0x17044) to 0x259E6's test; space / ESC with 0492 2: 0492 0, the key dropped (0x169FE). true: taken here */
+bool SpellView::u6_own_list_key(ActionKeyType k, SDL_Keycode sym)
+{
+	Event *event = Game::get_game()->get_event();
+	static const ActionKeyType dirs[8] = { NORTH_KEY, NORTH_EAST_KEY, EAST_KEY, SOUTH_EAST_KEY, SOUTH_KEY, SOUTH_WEST_KEY, WEST_KEY, NORTH_WEST_KEY };
+	static const SDL_Keycode diag[8] = { 0, SDLK_PAGEUP, 0, SDLK_PAGEDOWN, 0, SDLK_END, 0, SDLK_HOME }; // (0x164EC: scan codes, nuvie's scroll keys)
+	for(int d = 0; d < 8; d++)
+		if(k == dirs[d] || (diag[d] && sym == diag[d]))
+		{
+			event->u6_b6d9 = d;
+			if((d & 1) == 0)
+				u6_dir_key(d);
+			return true;
+		}
+	if(k == TOGGLE_CURSOR_KEY)
+	{
+		if(u6_list_focus == 0)
+			event->u6_cast_list_return(9);
+		else if(event->u6_cell_known)
+		{
+			u6_list_focus = 1;
+			event->u6_cast_0492 = 1;
+			event->u6_cmd_focus2 = false; // (0x14306: no panel cell left to commit)
+			event->u6_cast_map_open();
+		}
+		else
+			return false;
+		return true;
+	}
+	if(k == CANCEL_ACTION_KEY && u6_list_focus == 2)
+	{
+		u6_list_focus = 0;
+		event->u6_cast_0492 = 0;
+		event->u6_cmd_focus2 = false;
+		return true;
+	}
+	return false;
+}
+
 /* Move the cursor around
  */
 GUI_status SpellView::KeyDown(SDL_Keysym key)
@@ -730,6 +771,13 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
     // [U6 orig] PB-4b-5c-5c: 0492 1 in the Cast's list - 0x16399 gives the key to the map cursor (Event::u6_cast_foreign_key)
     if(Game::get_game()->get_event()->u6_cast_focus == 1 && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
         return GUI_PASS;
+
+    // [U6 orig] PB-4b-5c-5c-2a: the Cast icon's own list (04C0 0xA1) with 0492 0 / 2, the original layout
+    Event *ev = Game::get_game()->get_event();
+    if(!event_mode && u6_classic() && ev->u6_cast_icon && ev->u6_cursor_active() && Game::get_game()->get_view_manager()->u6_cast_list
+       && !ev->u6_cast_foreign && (u6_list_focus == 0 || u6_list_focus == 2) && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
+       && u6_own_list_key(keybinder->GetActionKeyType(a), key.sym))
+        return GUI_YUM;
 
     // [U6 orig] 0x16A1B / 0x16AC0: focus 1 picks or moves on the map. The ordinary list
     // handles these keys differently: without the map cursor (its cell unknown) only a clean mouse row is supported.
