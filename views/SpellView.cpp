@@ -888,6 +888,43 @@ GUI_status SpellView::MouseWheel(sint32 x, sint32 y)
 	return GUI_YUM;
 }
 
+void SpellView::u6_row_press(int row)
+{
+	Event *event = Game::get_game()->get_event();
+	if(row >= 0 && row < 8)
+		event->u6_pick_rec = row;
+	if(row >= 0 && row < u6_ebaa)
+	{
+		u6_row_spell = u6_ebb6[row];
+		update_display = true;
+		if(event->is_looking_at_spellbook())
+			show_spell_description();
+		else if(event_mode)
+			event_mode_select_spell();
+		else
+			event->target_spell();
+	}
+}
+
+/* [U6 orig] PB-4b-5c-5d-1: 0x15C2B - a press on the Cast list's panel (04C0 0xA1), either button: y 0x58-0x67, x 0xB0-0xEF the circle / page
+ * buttons 0xA2 + n (EBAD[n] FF: no code), x > 0xB8, y 0x10-0x4F the row (past EBAA: no code); B6AF = B6B1 = -1 in both. Else nothing */
+void SpellView::u6_press_panel(sint16 x, sint16 y)
+{
+	Event *event = Game::get_game()->get_event();
+	if(y >= 0x58 && y < 0x68 && x >= 0xB0 && x < 0xF0)
+	{
+		const int n = (x - 0xB0) >> 4;
+		event->u6_set_pick(-1, -1);
+		if(u6_tgt[n] != 0xFF)
+			event->u6_raw_spell_page((uint16)(0xA2 + n));
+	}
+	else if(x > 0xB8 && y >= 0x10 && y < 0x50)
+	{
+		event->u6_set_pick(-1, -1);
+		u6_row_press((y - 0x10) >> 3);
+	}
+}
+
 GUI_status SpellView::MouseDown(int x, int y, int button)
 {
 	y -= area.y;
@@ -972,19 +1009,7 @@ GUI_status SpellView::MouseDown(int x, int y, int button)
 		// new page; a cast writes both books in 0x25BDF), a row past it nothing
 		// [U6 orig] plan 109i-42 §255: 0x15C8F writes B6B3 = the row (0-7) before the EBAA test (the pixel edges of the
 		// original's x > 0xB8 / 16 <= y < 0x50 against doing_nothing above are recorded, not matched)
-		if(y >= 0 && y < 8)
-			event->u6_pick_rec = y;
-		if(y >= 0 && y < u6_ebaa)
-		{
-			u6_row_spell = u6_ebb6[y];
-			update_display = true;
-			if(event->is_looking_at_spellbook())
-				show_spell_description();
-			else if(event_mode)
-				event_mode_select_spell();
-			else
-				Game::get_game()->get_event()->target_spell();
-		}
+		u6_row_press(y);
 		return GUI_YUM;
 	}
 	if(cur_spells[index+y] != -1)

@@ -11452,15 +11452,48 @@ bool Event::u6_loop_mouse(uint8 own) {
   return true;
 }
 
-/* [U6 orig] PB-4b-5c-5c-2b: 0x15DC6 -> 0x15E37 (04BE 1): a fresh press on the map is 0x8E whatever 04C0 and 0492 - over a switched Cast
- * list too, 0x15747's picks; 0492 and its cell kept. The right button with a right-click command (0xA9) and the other regions: not here */
+/* [U6 orig] PB-4b-5c-5c-2b / 5d-1: 0x15D54 with 04BE 1 in the Cast's list read (the key C's too) and over a list switched to a panel. Fresh presses:
+ * the map 0x8E with 0x15747's picks, either button (0x15E2D); an icon left 0x81 + n, returned (0x15E46), right ds:2CC5 only (0x15CAD); the list's
+ * panel 0x15C2B, either button; the rest 0x8F with B6AF = B6B1 = -1 (0x15EFD). A second button: no press (0x16416). 0492 and its cell kept.
+ * Not here: the right button on the map with a right-click command (0xA9), the panel over a switched list; a left press on the map in the own
+ * list is SpellView::MouseDown's */
 bool Event::u6_cast_mouse(uint8 own) {
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
-  if (!u6_cast_foreign || !u6_cast_icon || !u6_mouse_fresh || !u6_cursor_active() || mode != KEYINPUT_MODE || callback_target != (CallBack *) magic || !magic
+  SpellView *sv = view_manager->get_spell_view();
+  const bool list = !u6_cast_foreign && view_manager->u6_cast_list && sv && view_manager->get_current_view() == (View *) sv && sv->u6_classic_view();
+  if (!(list || (u6_cast_foreign && u6_cast_icon)) || !u6_cursor_active() || mode != KEYINPUT_MODE || callback_target != (CallBack *) magic || !magic
       || !magic->u6_choosing_spell() || !u6_held_read() || game->get_gui()->get_locked_widget()
-      || !(own & ((1 << SDL_BUTTON_LEFT) | (1 << SDL_BUTTON_RIGHT))) || u6_mouse_hit(x, y).region != U6MouseHit::MAP
-      || ((own & (1 << SDL_BUTTON_RIGHT)) && game->get_command_bar()->get_selected_action() != -1))
+      || !(own & ((1 << SDL_BUTTON_LEFT) | (1 << SDL_BUTTON_RIGHT))))
     return false;
+  if (!u6_mouse_fresh) {
+    if (!(view_manager->u6_mouse_btn & ((own & (1 << SDL_BUTTON_LEFT)) ? 2 : 1)))
+      return false; // (the same button again, its release lost: the widgets)
+    u6_pp_mouse_own |= own;
+    u6_pp_mouse_claimed = true;
+    return true;
+  }
+  const U6MouseHit zone = u6_mouse_hit(x, y);
+  const bool right = (own & (1 << SDL_BUTTON_RIGHT)) != 0, on_map = zone.region == U6MouseHit::MAP;
+  if (on_map ? (right ? game->get_command_bar()->get_selected_action() != -1 : list) : zone.region == U6MouseHit::PANEL && !list)
+    return false;
+  if (list || !on_map) {
+    u6_pp_mouse_own |= own;
+    u6_pp_mouse_claimed = true;
+    u6_cursor_px = x;
+    u6_cursor_py = y;
+    if (on_map) // (GUI coordinates)
+      sv->MouseDown(x + game->get_game_x_offset(), y + game->get_game_y_offset(), SDL_BUTTON_LEFT);
+    else if (zone.region == U6MouseHit::PANEL)
+      sv->u6_press_panel(x, y);
+    else if (zone.region == U6MouseHit::REST) {
+      u6_set_pick(-1, -1);
+      u6_cast_list_return(0x8F);
+    } else if (right)
+      game->get_command_bar()->select_action(zone.command);
+    else
+      u6_cast_list_return((uint16) (0x81 + zone.command));
+    return true;
+  }
   const uint8 z = player->get_actor()->get_z();
   const uint16 wx = WRAPPED_COORD(map_window->get_cur_x() + (x >> 4), z), wy = WRAPPED_COORD(map_window->get_cur_y() + (y >> 4), z);
   if (!u6_map_pick_rec(wx, wy, z))

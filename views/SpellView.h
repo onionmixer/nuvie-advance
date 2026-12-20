@@ -144,6 +144,7 @@ public:
  void u6_selftest_click(int row);
  void u6_selftest_button(int right);
  GUI_status u6_selftest_cancel() { return cancel_spell(); }           // §189: the production cancellation
+ void u6_press_panel(sint16 x, sint16 y); // PB-4b-5c-5d-1: 0x15C2B at the 320 x 200 pixel
  void u6_selftest_mouse(int x, int y, int button) { MouseDown(area.x + x, area.y + y, button); }
 
  protected:
@@ -168,6 +169,7 @@ public:
  uint8 u6_circle_start(uint8 circle);
  void u6_dir_key(int dir);   // [U6 orig] 0x16016: 0 up, 4 down, 6 left, 2 right
  sint8 u6_find(uint8 q);
+ void u6_row_press(int row); // [U6 orig] 0x15C80
  void set_next_level();
 
  virtual uint8 fill_cur_spell_list();
