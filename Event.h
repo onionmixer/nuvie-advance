@@ -191,7 +191,7 @@ friend class Magic; // FIXME
  // a latched map Move's direction read with the map focus (u6_mdir 1 / 0 after space / ESC, -1 none); the latch's focus
  int u6_0497 = 0;
  int u6_mdir_cx = 5, u6_mdir_cy = 5;
- int u6_prompt_cx = 5, u6_prompt_cy = 5; // PB-4b-5c-5b-18: 0493 / 0494 of Move's first read when a press picked; u6_prompt_cell: known
+ int u6_prompt_cx = 5, u6_prompt_cy = 5; // PB-4b-5c-5b-18: 0493 / 0494 of Move's first read (5c-2c: a spell's square read) when a press picked; u6_prompt_cell: known
  bool u6_prompt_cell = false, u6_digit_pick = false;
  int u6_icon_cx = 5, u6_icon_cy = 5; // the idle cell when a command began
  void u6_mdir_begin(int focus, int cx, int cy);

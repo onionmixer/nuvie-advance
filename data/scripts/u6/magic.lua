@@ -189,7 +189,7 @@ select_obj = function()
 	-- [U6 orig] Resurrect 0x22D16: "On whom: " (ds:0DEE); the others "On what: " (ds:0DEC)
 	print(g_magic_spell_num == 0x75 and "On whom: " or "On what: ");
 	-- [U6 orig] plan 109 §513 2b-4b: Resurrect 0x22D2D-0x22D45 - after its text, with no target given: 0x1E2B5 (2C54)
-	if g_magic_spell_num == 0x75 then u6_draw_1e2b5() end
+	if g_magic_spell_num == 0x75 and not (u6_target_given and u6_target_given()) then u6_draw_1e2b5() end -- (0x22D27, PB-4b-5c-5c-2c)
 
 	local current = u6_effects_call_guard()
 	local obj = get_obj()

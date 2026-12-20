@@ -101,6 +101,7 @@ class Magic : public CallBack {
     U6Staff u6_staff_staged, u6_staff_cur;
     bool u6_cast_f0_staged = false, u6_cast_f0_cur = false; // PB-4b-5b: a Cast dispatched at 0492 0 (staged in cast(), current while its spell runs)
     bool u6_cast_read_staged = false; // PB-4b-5c-1: that Cast reads its target (not a map route: 259E6.c 41-44 param_1 1, no read)
+    bool u6_given_staged = false, u6_given_cur = false; // PB-4b-5c-5c-2c: 0x25495's argument 1 (a map route: the target given), staged as u6_cast_f0
     uint8 u6_spell_read = 0; // PB-4b-5c-1: the running focus-0 spell's first target read - 0 none, 1 pending, 2 taken
     MapCoord u6_select_loc; bool u6_select_valid = false;
     sint16 u6_select_rec = -2; // [U6 orig] PB-4b-5c-5c: B6B3 given to a spell (a roster digit 0x16D3F, a returned key: no square lookup); -1 FFFF, -2 not given
@@ -123,6 +124,7 @@ class Magic : public CallBack {
     void u6_staff_stage(Actor *holder, Obj *staff, int rec, uint8 spell, bool focus0 = false) { u6_staff_staged = { holder, staff, rec, spell, true, focus0 }; }
     bool u6_staff_focus0() const { return u6_staff_cur.set && u6_staff_cur.focus0; } // (PB-4b-5a: the running spell came from a staff at 0492 0)
     bool u6_spell_focus0() const { return u6_staff_focus0() || u6_cast_f0_cur; } // (PB-4b-5b: or a Cast at 0492 0 - 24235.c 60-62)
+    bool u6_target_given() const { return u6_given_cur; } // (PB-4b-5c-5c-2c: Resurrect's 0x22D27)
     uint8 u6_take_spell_read() { uint8 r = u6_spell_read; if(r == 1) u6_spell_read = 2; return r; } // (PB-4b-5c-1: 1 = this read starts hidden)
     void u6_staff_unstage() { u6_staff_staged.set = false; } // the Use always clears what the cast did not take
     void display_spell_incantation(uint8 index);

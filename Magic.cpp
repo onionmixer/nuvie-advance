@@ -451,7 +451,7 @@ bool Magic::cast(uint16 *resolved_spell)
     *resolved_spell = index; // use only if cast succeeds, including unlimited casting
   if(Game::get_game()->has_unlimited_casting())
   {
-    u6_cast_f0_staged = u6f0; u6_cast_read_staged = u6f0 && !u6map;
+    u6_cast_f0_staged = u6f0; u6_cast_read_staged = u6f0 && !u6map; u6_given_staged = u6map;
     return cast_spell_directly(index);
   }
 
@@ -635,7 +635,7 @@ bool Magic::cast(uint16 *resolved_spell)
     if(!paid) { bridge->effects_note_refused();u6_refused=true;return false; }
     if(!cost_ok()) return false;
   }
-  u6_cast_f0_staged = u6f0; u6_cast_read_staged = u6f0 && !u6map;
+  u6_cast_f0_staged = u6f0; u6_cast_read_staged = u6f0 && !u6map; u6_given_staged = u6map;
   if(!cast_spell_directly(index)) return false;
 
   if(!u6) event->player->subtract_movement_points(spell_level * 3 + 10);
@@ -707,7 +707,7 @@ bool Magic::cast_spell_directly(uint8 spell_num)
         u6_refused=false;
         // plan 109i-42 §180: the replaced script's staff charge is forgotten; this cast takes the one the Use staged
         u6_staff_cur=u6_staff_staged; u6_staff_staged.set=false;
-        u6_cast_f0_cur=u6_cast_f0_staged; u6_cast_f0_staged=false; // PB-4b-5b (a staff's Use: false)
+        u6_cast_f0_cur=u6_cast_f0_staged; u6_cast_f0_staged=false; u6_given_cur=u6_given_staged; u6_given_staged=false; // PB-4b-5b (a staff's Use: false)
         // [U6 orig] PB-4b-5c-1: 223BC.c 32-37 / 24235.c 26-31 read the target through 0x17099 with no 0492 write - at 0492 0 no cursor
         // (a staff: 32BC7.c 27-31 0x25495(0, spell); a Cast's map route passes param_1 1 and reads nothing)
         u6_spell_read=(u6_cast_read_staged || (u6_staff_cur.set && u6_staff_cur.focus0)) ? 1 : 0; u6_cast_read_staged=false;
@@ -724,7 +724,7 @@ bool Magic::cast_spell_directly(uint8 spell_num)
 		bool good=process_script_return(magic_script->start());
         return u6 ? good : true;
     }
-    u6_staff_cur.set=false; u6_cast_f0_cur=false; u6_spell_read=0;
+    u6_staff_cur.set=false; u6_cast_f0_cur=false; u6_given_cur=false; u6_spell_read=0;
     return false;
 }
 
@@ -853,7 +853,7 @@ bool Magic::process_script_return(uint8 ret)
   {
     event->u6_tk_reset();
     Game::get_game()->get_view_manager()->u6_cast_ebab = NULL; // (W6-1a-2a: nuvie's refusal stop - no restore, recorded)
-    u6_staff_cur.set=false; u6_cast_f0_cur=false; u6_spell_read=0; // a refused spell's suffix does not run (plan 109i-42 §180)
+    u6_staff_cur.set=false; u6_cast_f0_cur=false; u6_given_cur=false; u6_spell_read=0; // a refused spell's suffix does not run (plan 109i-42 §180)
     detach_u6_timer();delete magic_script;magic_script=NULL;
     state=MAGIC_STATE_READY;u6_refused=true;return false;
   }
@@ -862,7 +862,7 @@ bool Magic::process_script_return(uint8 ret)
   Game::get_game()->get_view_manager()->close_all_gumps();
   if(ret == NUVIE_SCRIPT_ERROR)
   {
-    u6_staff_cur.set=false; u6_cast_f0_cur=false; u6_spell_read=0;
+    u6_staff_cur.set=false; u6_cast_f0_cur=false; u6_given_cur=false; u6_spell_read=0;
     delete magic_script; magic_script = NULL;
     u6_cast_end();
     return false;
@@ -872,7 +872,7 @@ bool Magic::process_script_return(uint8 ret)
   switch(ret)
   {
     case NUVIE_SCRIPT_FINISHED : delete magic_script; magic_script = NULL; state = MAGIC_STATE_READY;
-      u6_cast_f0_cur=false; u6_spell_read=0;
+      u6_cast_f0_cur=false; u6_given_cur=false; u6_spell_read=0;
       if(u6_staff_cur.set) { U6Staff s=u6_staff_cur; u6_staff_cur.set=false; u6_staff_finish(s); }
       u6_cast_end();
       break;

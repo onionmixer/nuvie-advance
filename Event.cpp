@@ -876,6 +876,8 @@ void Event::get_scroll_input(const char *allowed,
 
 void Event::get_inventory_obj(Actor *actor, bool getting_target) {
   bool owned=is_u6_magic_input();
+  const bool u6_pp_cell = u6_prompt_cell; // (PB-4b-5c-5c-2c: the victim chosen by a press - the cell before it)
+  u6_prompt_cell = false;
   const MapCoord u6_pp_mc = map_window->get_cursorCoord(); // (PB-4b-3a: the target read's cell in the view, 0493 / 0494)
   const sint16 u6_pp_cx = (sint16) WRAPPED_COORD(u6_pp_mc.x - map_window->get_cur_x(), u6_pp_mc.z), u6_pp_cy = (sint16) (u6_pp_mc.y - map_window->get_cur_y());
   if(owned && !u6_magic_prompt) u6_magic_prompt=view_manager->begin_u6_prompt();
@@ -901,7 +903,12 @@ void Event::get_inventory_obj(Actor *actor, bool getting_target) {
       if(owned) u6_pp_prompt = true;    // (PB-3: the script's end writes 04B3 / 033A - not the prompt's finish)
       // [U6 orig] plan 109 §513 PB-4b-3a: 24235.c 26-31 / 56-62 leave 0493 / 0494 where the target read put them (a panel TAB
       // shows the map cursor there, 16399.c 231-233); get_target centred nuvie's
-      if(owned && getting_target) map_window->moveCursor(u6_pp_cx, u6_pp_cy); // (window cells; outside the window: kept centred)
+      if(owned && getting_target) {
+        if(u6_pp_cell) // [U6 orig] PB-4b-5c-5c-2c: 0x15DC6 - a press writes no 0493 / 0494
+          map_window->moveCursorRelative(u6_prompt_cx - 5, u6_prompt_cy - 5); // (from get_target's centre)
+        else
+          map_window->moveCursor(u6_pp_cx, u6_pp_cy); // (window cells; outside the window: kept centred)
+      }
       if(owned) { u6_pp_8e = false; u6_pp_ok = true; u6_pp_res = true; } // (PB-4a: the read's result, taken by the script)
       view_manager->get_inventory_view()->get_inventory_widget()->set_container(NULL);
       view_manager->u6_e70f_clear(); // [U6 orig] plan 109 §513 2b: 0x1E2B5 -> 0x1E272 (the cells before 0x1DF45's doll)
@@ -9174,11 +9181,15 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
       if(refused()) return;
     }
 
+    // [U6 orig] PB-4b-5c-5c-2c: 0x22419-0x2242C / 0x24283-0x24290 - 0493 / 0494 as the Cast left them, a given target's too
+    const bool u6_cell = u6_tk_focus < 0 && u6_cell_known && is_u6_magic_input();
     // [U6 orig] 0x223BC / 0x24235: target reads can change 0493..0495 outside our direction handling.
     if (u6_tk_focus < 0 && (is_u6_magic_input() || magic->is_waiting_for_spell()))
       u6_cell_known = false;
     if (magic->is_waiting_for_location() || magic->is_waiting_for_obj()) {
       get_target("");
+      if (u6_cell)
+        u6_place_cell();
       if (u6_tk_focus == 2 && !u6_cast_panel_start(U6_TK_TARGET)) {
         u6_tk_focus = -1;
         u6_cell_known = false;
@@ -10387,10 +10398,12 @@ void Event::u6_mdir_begin(int focus, int cx, int cy) {
   input.select_from_inventory = true;
 }
 
-/* PB-4b-5c-5b-18: the cell of Move's first read (0493 / 0494), taken before nuvie moves its cursor to a press; pushFrom uses it once */
+/* PB-4b-5c-5b-18: the cell of Move's first read (0493 / 0494), taken before nuvie moves its cursor to a press; pushFrom uses it once.
+ * PB-4b-5c-5c-2c: a spell's square read too (Pickpocket's get_inventory_obj) */
 void Event::u6_note_prompt_cell() {
   u6_prompt_cell = false;
-  if (!game_type_u6() || mode != INPUT_MODE || last_mode != PUSH_MODE || push_obj || push_actor)
+  const bool spell = is_u6_magic_input() && magic->is_waiting_for_location();
+  if (!game_type_u6() || mode != INPUT_MODE || (!spell && (last_mode != PUSH_MODE || push_obj || push_actor)))
     return;
   map_window->u6_cursor_cell(u6_prompt_cx, u6_prompt_cy);
   u6_prompt_cell = u6_prompt_cx >= 0 && u6_prompt_cx <= 10 && u6_prompt_cy >= 0 && u6_prompt_cy <= 10;
@@ -12620,6 +12633,7 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
         u6_tk_focus = -1;
         u6_cell_known = false;
       }
+      map_window->centerCursor(); // [U6 orig] PB-4b-5c-5c-2c: 0x16DC9 (the map cursor not shown)
       iv->set_show_cursor(true);
       iv->grab_focus();
       input.select_from_inventory = true;
