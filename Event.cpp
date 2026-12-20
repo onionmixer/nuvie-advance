@@ -5639,8 +5639,10 @@ void Event::u6_cast_foreign_code(uint16 c) {
     }
   } else if (c == 0xA7 || c == 0xA8) {
     u6_raw_panel(c); // (W6-1a-2c: on that panel as outside)
-  } else
-    u6_cast_list_return(c == 0xA9 ? 0xFF : c);
+  } else if (c == 0xA9)
+    u6_cast_repeat();
+  else
+    u6_cast_list_return(c);
 }
 
 /* [U6 orig] W6-1a-2b-3b-2: 0499 / 049A are one pair - leaving the stats cursor keeps its button as (0499, 049A = 3) for the
@@ -6083,6 +6085,23 @@ void Event::u6_cast_list_return(uint16 c) {
   u6_cast_supply(); // the raw branch writes neither word (Magic::cast's map path keeps them)
 }
 
+/* [U6 orig] PB-4b-5c-5d-2: 0x17109 in the Cast list's read (its own or a switched one; a typed 0xA9 only - a press on the map is 0x8E there, 0x15DC6): 2CC5 goes
+ * back to 0x25A72 (never 0x8E: B6AF decides); the latch 0578 unless it is 0x82 / 0x89 / 0xAA - the next 0x17099 is 0x8E at once (0x170A1): the
+ * spell's read after a given target (doAction, u6_eye_begin, a talk) or the command loop's ("what?"). With B6AF set and no B6B1 the
+ * spell's first target read would take it: traced, no latch (recorded). None for original_plus and a square off the map: nuvie's spell asks */
+void Event::u6_cast_repeat() {
+  CommandBar *cb = game->get_command_bar();
+  const sint8 pa = cb ? cb->get_selected_action() : -1;
+  const int c = pa < 0 ? 0xFF : 0x81 + pa;
+  u6_latch_pending = u6_cursor_active() && c != 0x82 && c != 0x89 && c != 0xAA; // (first: the spell can reach its next read inside)
+  if (u6_latch_pending && u6_pick_x != -1 && u6_pick_y == -1) {
+    u6_latch_pending = false;
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: 0xA9 in the Cast list with B6AF %d and no B6B1 - the latch (PB-4b-5c-5d-2, recorded)\n", (int) u6_pick_x);
+  }
+  u6_cast_list_return(0xFF);
+}
+
 /* [U6 orig] PB-4b-5c-5c-2b: 0x25AB5 - both words set: [bp-4] = 1, the spell's first target read is skipped (0x25495's argument): it takes
  * B6B3 / B6AF / B6B1 as they stand, B6B3 FFFF ("nothing") and a record that is not on that square too. 0492 as the list left it.
  * Not for original_plus and a square off the level's map: the spell asks */
@@ -6113,6 +6132,7 @@ void Event::u6_cast_supply() {
   map_window->get_level(&level);
   const int last = WRAPPED_COORD(-1, level);
   if (x < 0 || y < 0 || x > last || y > last) {
+    u6_latch_pending = false;
     if (getenv("U6_OBJLIST_TRACE"))
       fprintf(stderr, "U6OBJLIST stop: a Cast's given target %d,%d off the map (PB-4b-5c-5c-2b, recorded)\n", x, y);
     return;
@@ -6204,9 +6224,7 @@ void Event::u6_cast_list_raw(uint16 c) {
       u6_raw_ready(c == 0xA7);
       break;
     case 0xA9:
-      if (getenv("U6_SCROLL_TRACE"))
-        fprintf(stderr, "U6RAWPANEL cast list a9 (the latch: 6a-2)\n"); // (test only)
-      u6_cast_list_return(0xFF);
+      u6_cast_repeat();
       return;
     default:
       u6_cast_list_return(c);
@@ -9173,6 +9191,13 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
         magic->cast_spell_directly(input.spell_num);
     }
 
+    if (u6_latch_pending && magic->is_waiting_for_direction()) {
+      // [U6 orig] PB-4b-5c-5d-2: 0x2542D takes the latch's 0x8E (0x170A1, no 0x16399) - Wind Change "nowhere.", the wind B6D9
+      u6_latch_pending = false;
+      u6_press_dir_pending = false;
+      u6_press_dir_end();
+      magic->resume();
+    }
     if(refused()) return;
     finish_u6_magic_prompt(false);
     for (; magic->is_waiting_to_talk();) {
@@ -9228,8 +9253,25 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
       }
     }
     else if (magic->is_waiting_for_inventory_obj()) {
-      get_inventory_obj(magic->get_actor_from_script());
+      Actor *victim = magic->get_actor_from_script();
+      get_inventory_obj(victim);
+      if (u6_latch_pending && victim && u6_pp_read()) {
+        // [U6 orig] PB-4b-5c-5d-2: 0x243BE takes the latch's 0x8E - B6B3 is the victim still: its name, "No effect"
+        u6_latch_pending = false;
+        u6_pp_8e = true;
+        map_window->set_show_cursor(false);
+        endAction();
+        magic->resume(); // (not by doAction: the user still paused by the spell's path)
+        if(refused()) return;
+        finish_u6_magic_prompt(false);
+        endAction(true);
+      }
     } else if (magic->is_waiting_for_spell()) {
+      if (u6_latch_pending) { // [U6 orig] 0x2498C takes it: EBB6[B6B3], the staff's record, past the page
+        u6_latch_pending = false;
+        if (getenv("U6_OBJLIST_TRACE"))
+          fprintf(stderr, "U6OBJLIST stop: Enchant's list with the latch - EBB6[%d] (PB-4b-5c-5d-2, recorded)\n", (int) u6_pick_rec);
+      }
       if (game->get_game_type() == NUVIE_GAME_U6) {
         // [U6 orig] plan 109i-42 §186: Enchant 0x2490F-0x2496B looks for the controlled actor's readied books again
         // (nuvie used the last Cast's book); none: the original's 0x213E1 walks record 0 (EB96 = 0, unguarded) -
@@ -11140,6 +11182,8 @@ bool Event::u6_eye_reads() {
 void Event::u6_eye_begin(bool reads) {
   u6_eye_focus = 0;
   u6_eye_read = reads;
+  if (reads)
+    u6_latch_pending = false; // [U6 orig] PB-4b-5c-5d-2: 0x24B1B's first read takes the latch's 0x8E - only 0x80 moves the eye
   if (mode == CAST_MODE && u6_0497 != 0) {
     if (u6_eye_0492 >= 0 && u6_eye_0492 <= 2 && u6_eye_0492 == u6_cast_0492 && (u6_eye_0492 != 1 || u6_cell_known)) {
       u6_eye_focus = u6_eye_0492;
@@ -11455,8 +11499,8 @@ bool Event::u6_loop_mouse(uint8 own) {
 /* [U6 orig] PB-4b-5c-5c-2b / 5d-1: 0x15D54 with 04BE 1 in the Cast's list read (the key C's too) and over a list switched to a panel. Fresh presses:
  * the map 0x8E with 0x15747's picks, either button (0x15E2D); an icon left 0x81 + n, returned (0x15E46), right ds:2CC5 only (0x15CAD); the list's
  * panel 0x15C2B, either button; the rest 0x8F with B6AF = B6B1 = -1 (0x15EFD). A second button: no press (0x16416). 0492 and its cell kept.
- * Not here: the right button on the map with a right-click command (0xA9), the panel over a switched list; a left press on the map in the own
- * list is SpellView::MouseDown's */
+ * (04BE is tested before 2CC5, 0x15DC6: no 0xA9 here.) Not here: the panel over a switched list; a left press on the map in the own list is
+ * SpellView::MouseDown's */
 bool Event::u6_cast_mouse(uint8 own) {
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
   SpellView *sv = view_manager->get_spell_view();
@@ -11474,7 +11518,7 @@ bool Event::u6_cast_mouse(uint8 own) {
   }
   const U6MouseHit zone = u6_mouse_hit(x, y);
   const bool right = (own & (1 << SDL_BUTTON_RIGHT)) != 0, on_map = zone.region == U6MouseHit::MAP;
-  if (on_map ? (right ? game->get_command_bar()->get_selected_action() != -1 : list) : zone.region == U6MouseHit::PANEL && !list)
+  if (on_map ? !right && list : zone.region == U6MouseHit::PANEL && !list)
     return false;
   if (list || !on_map) {
     u6_pp_mouse_own |= own;
