@@ -663,6 +663,47 @@ const char *Magic::u6_odd_words(uint8 n)
 	return n < 0x80 ? " Wis Ort" : NULL;
 }
 
+/* [U6 orig] PB-4b-5c-5d-3b-2: Detect Magic 0x232B1 names a charge by the string near ds:[C24 + 2n], n unbounded: "" for every number
+ * below 0x80 without a spell; past the spells' names the reagents' table and what follows as pointers. 0x8A: ds:0041, the C library's
+ * message tail up to the int 0 vector it saved at ds:0074 (60 CA 00 F0 in the reference environment: 0x17A13 uses the '`' up on the
+ * next character, CA = the rune glyph 'J'). 0x91: ds:6082, the quantity words from record 2255 on, live. As nuvie's scroll shows it
+ * ('<' / '>': the runic font); false: not known */
+bool Magic::u6_odd_name(uint8 n, std::string &name)
+{
+	name.clear();
+	switch(n)
+	{
+		case 0x80 : name = "mandrake root"; return true;   // (nuvie has a spell of this number)
+		case 0x8A : name = "nment\r\nDivide error\r\nAbnormal program termination\r\n<J>"; return true;
+		case 0xAA :
+		case 0xFA :
+		case 0xFE : name = "est"; return true;
+		case 0xED : name = "ast"; return true;
+		case 0xEE : return true;
+		case 0x91 :
+		{
+			U6ObjListBridge *bridge = U6ObjListBridge::get();
+			const int first = 2255;
+			for(int k = 0; bridge->active() && k < 2 * (U6ObjList::N - first); k++)
+			{
+				const int c = (bridge->model().qty[first + k / 2] >> (k & 1 ? 8 : 0)) & 0xFF, g = c & 0x7F;
+				if(c == 0)
+					return true;
+				// the markers of 0x17A13 (c) or of nuvie's scroll (either), and what the runic font's own tokens cannot hold
+				if(strchr("#$%&*/<>@\\^`\t", g) || (c != g && (g == '\n' || g == ' ')))
+					break;                               // (strchr finds g == 0, the byte 0x80, too)
+				if(c == g) name += (char)c;
+				else { name += '<'; name += (char)g; name += '>'; }
+			}
+			name.clear();
+			if(getenv("U6_OBJLIST_TRACE"))
+				fprintf(stderr, "U6OBJLIST stop: Detect Magic's name at ds:6082 not known (PB-4b-5c-5d-3b-2, recorded)\n");
+			return false;
+		}
+	}
+	return n < 0x80 && Game::get_game()->get_magic()->get_spell(n) == NULL;
+}
+
 void Magic::display_spell_incantation(uint8 index)
 {
 	if(spell[index] == NULL)

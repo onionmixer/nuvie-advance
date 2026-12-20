@@ -195,6 +195,7 @@ static int nscript_u6_spell_trap(lua_State *L);
 static int nscript_u6_spell_untrap(lua_State *L);
 static int nscript_u6_spell_enchant(lua_State *L);
 static int nscript_u6_odd_spell_words(lua_State *L);
+static int nscript_u6_odd_spell_name(lua_State *L);
 static int nscript_u6_spell_replicate(lua_State *L);
 static int nscript_u6_create_food(lua_State *L);
 static int nscript_obj_movetoinv(lua_State *L);
@@ -1475,6 +1476,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_odd_spell_words);
    lua_setglobal(L, "u6_odd_spell_words");
+
+   lua_pushcfunction(L, nscript_u6_odd_spell_name);
+   lua_setglobal(L, "u6_odd_spell_name");
 
    lua_pushcfunction(L, nscript_u6_spell_replicate);
    lua_setglobal(L, "u6_spell_replicate");
@@ -3217,6 +3221,16 @@ static int nscript_u6_spell_trap(lua_State *L)
    Obj *obj = nscript_get_obj_from_args(L, 1);
    if(obj == NULL) return 0;
    lua_pushinteger(L, U6ObjListBridge::get()->spell_trap(obj));
+   return 1;
+}
+
+/* u6_odd_spell_name(number): Detect Magic's name of a number without a spell (Magic::u6_odd_name), nil when it has one / not known */
+static int nscript_u6_odd_spell_name(lua_State *L)
+{
+   const int n = (int)luaL_checkinteger(L, 1);
+   std::string name;
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6 || n < 0 || n > 0xFF || !Magic::u6_odd_name((uint8)n, name)) return 0;
+   lua_pushstring(L, name.c_str());
    return 1;
 }
 
@@ -6277,6 +6291,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         }
         lua_pushstring(L,s.c_str()); return 1;
     }
+    else if(!strcmp(op,"model-qty-set")) { int r=luaL_checkinteger(L,2); bool ok=b->active() && r>=0x100 && r<U6ObjList::N; // plan 109 §513 PB-4b-5c-5d-3b-2 (test only)
+        if(ok) b->model().qty[r]=(uint16)luaL_checkinteger(L,3); lua_pushboolean(L,ok); return 1; }
     else if(!strcmp(op,"model-qty")) { int r=luaL_checkinteger(L,2); lua_pushinteger(L,(b->active() && r>=0 && r<U6ObjList::N)?b->model().qty[r]:-1); return 1; } // plan 109i-42 §186: read-only, the model's quantity word (count / quality byte)
     else if(!strcmp(op,"readied-slots")) { // plan 109i-42 §153: read-only, "loc:record:double_handed" per occupied nuvie slot
         int id=luaL_checkinteger(L,2); if(id<0 || id>255) return luaL_error(L,"bad readied-slots actor");

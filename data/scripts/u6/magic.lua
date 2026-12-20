@@ -93,6 +93,9 @@ function magic_cast_spell(spell_num, caster, target)
 end
 
 function magic_spell_name(spell_num)
+	-- [U6 orig] 0x232B1 (plan 109 §513 PB-4b-5c-5d-3b-2): Detect Magic's only use, a charge whose number names no spell
+	local odd = u6_odd_spell_name and u6_odd_spell_name(spell_num)
+	if odd then return odd end
 	if magic[spell_num+1] ~= nil then
 		return magic[spell_num+1].name
 	end
