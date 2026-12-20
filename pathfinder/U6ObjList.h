@@ -1326,7 +1326,7 @@ public:
             dat0656 = 0;
             while(n != 0)
             {
-                if(r < 0) r = create_1a968(par, (q << 8) & 0xFFFF, state | 1, t);
+                if(r < 0) r = create_1a968(par, (q & 0xFF) << 8, state | 1, t);
                 if(r < 0) return r;
                 int lo = qty[r] & 0xFF;
                 if(lo + n < 0x91) { qty[r] = (qty[r] & 0xFF00) | ((lo + n) & 0xFF); n = 0; }
@@ -1337,7 +1337,7 @@ public:
         {
             for(int k = 0; k < n; k++)
             {
-                r = create_1a968(par, (q << 8) & 0xFFFF, state | 1, t);
+                r = create_1a968(par, (q & 0xFF) << 8, state | 1, t);
                 if(r < 0) break;
             }
         }

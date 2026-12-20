@@ -643,8 +643,34 @@ bool Magic::cast(uint16 *resolved_spell)
   return true;
 }
 
+/* [U6 orig] plan 109 §513 PB-4b-5c-5d-3b: a number n naming no spell (Enchant's EBB6[B6B3], gaps/109i42): 0x249D0 / 0x32C12 print
+ * the words ds:[BF0 + 2 * (c - 0x41)] of the bytes c at ds:AF0[n]. Below 0x80 the entry is the empty string: c = 0 is "", and
+ * the loop from its second byte reads the next string, "WO". Past the table (129 entries): the syllables' own pointers and what
+ * follows them as letters, the seven values the modelled list memory can give. All from the exe's constant data.
+ * NULL: not known */
+const char *Magic::u6_odd_words(uint8 n)
+{
+	switch(n)
+	{
+		case 0x8A : return "Kal Heal Magic Arrow";
+		case 0x91 : return "Rel  Magic Arrow";
+		case 0xAA : return "In Reappear  Unlock Magic Heal   Untrap  Sleep Reappear";
+		case 0xED : return "Flam Magic Arrow Heal Poison   Wis  Reappear Light";
+		case 0xEE : return "Hur Heal  Magic Arrow  Sanct Vanish Sleep Unlock Magic Poison";
+		case 0xFA : return "Corp  Heal  Reappear  Bet Sleep Magic Arrow Vanish";
+		case 0xFE : return "Grav Heal Vanish   Tym Unlock Magic Heal   Magic Arrow";
+	}
+	return n < 0x80 ? " Wis Ort" : NULL;
+}
+
 void Magic::display_spell_incantation(uint8 index)
 {
+	if(spell[index] == NULL)
+	{
+		const char *odd = u6_odd_words(index);
+		if(odd) event->scroll->display_string(odd);
+		return;
+	}
 	string incantation_str;
 	for(uint8 i=0; spell[index]->invocation[i] != '\0'; i++)
 		incantation_str += syllable[spell[index]->invocation[i] - SDLK_a];
@@ -713,8 +739,16 @@ bool Magic::cast_spell_directly(uint8 spell_num)
         u6_spell_read=(u6_cast_read_staged || (u6_staff_cur.set && u6_staff_cur.focus0)) ? 1 : 0; u6_cast_read_staged=false;
     }
 	string lua = u6 ? "return run_magic_script(\"" : "run_magic_script(\"";
-	lua += spell[spell_num]->invocation;
-	lua += "\")";
+	if(spell[spell_num] != NULL)
+	{
+		lua += spell[spell_num]->invocation;
+		lua += "\")";
+	}
+	else // [U6 orig] PB-4b-5c-5d-3b: 0x25495 sends a number without a spell straight to its common end 0x259D6 (magic_cast_spell's tail)
+	{
+		if(!u6) return false;
+		lua = "return magic_cast_spell(" + std::to_string((int)spell_num) + ", nil, nil)";
+	}
 
 	magic_script = Game::get_game()->get_script()->new_thread_from_string(lua.c_str());
 
@@ -812,6 +846,7 @@ void Magic::u6_staff_finish(const U6Staff &s)
     if(bridge->active()) bridge->staff_charge_use(s.staff,s.rec,s.spell);
     return;
   }
+  if(s.spell >= 0x80) return; // [U6 orig] 0x1B8D6 sar: the number is negative there, no stored quality equals it - the charge stays
   if(!s.holder) return;
   U6LList *inv=s.holder->get_inventory_list();
   bool held=false;

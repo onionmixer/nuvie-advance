@@ -4393,8 +4393,10 @@ bool U6UseCode::use_staff(Obj *obj, UseCodeEvent ev)
 	 }
 
 	 Magic *magic = game->get_magic();
-	 if(magic->get_spell((uint8)spell) == NULL)
-		 return true;                                // a quality naming no spell nuvie has (not ported, plan 109i-42 §180)
+	 // [U6 orig] plan 109 §513 PB-4b-5c-5d-3b: a number without a spell (Enchant's list gives them) is used as any - its odd words, the
+	 // spell routine's common end only, then 0x1B8B8 (from 0x80 on the charge stays)
+	 if(magic->get_spell((uint8)spell) == NULL && Magic::u6_odd_words((uint8)spell) == NULL)
+		 return true;                                // (no route gives these numbers: their words are not known)
 	 scroll->display_string("With ");
 	 magic->display_spell_incantation((uint8)spell);
 	 scroll->display_string("\n");

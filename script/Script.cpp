@@ -194,6 +194,7 @@ static int nscript_u6_flight_effects(lua_State *L);
 static int nscript_u6_spell_trap(lua_State *L);
 static int nscript_u6_spell_untrap(lua_State *L);
 static int nscript_u6_spell_enchant(lua_State *L);
+static int nscript_u6_odd_spell_words(lua_State *L);
 static int nscript_u6_spell_replicate(lua_State *L);
 static int nscript_u6_create_food(lua_State *L);
 static int nscript_obj_movetoinv(lua_State *L);
@@ -1471,6 +1472,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_spell_enchant);
    lua_setglobal(L, "u6_spell_enchant");
+
+   lua_pushcfunction(L, nscript_u6_odd_spell_words);
+   lua_setglobal(L, "u6_odd_spell_words");
 
    lua_pushcfunction(L, nscript_u6_spell_replicate);
    lua_setglobal(L, "u6_spell_replicate");
@@ -3213,6 +3217,16 @@ static int nscript_u6_spell_trap(lua_State *L)
    Obj *obj = nscript_get_obj_from_args(L, 1);
    if(obj == NULL) return 0;
    lua_pushinteger(L, U6ObjListBridge::get()->spell_trap(obj));
+   return 1;
+}
+
+/* u6_odd_spell_words(number): the text of a number without a spell (Magic::u6_odd_words), nil when not known */
+static int nscript_u6_odd_spell_words(lua_State *L)
+{
+   const int n = (int)luaL_checkinteger(L, 1);
+   const char *words = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && n >= 0 && n < 0x100 ? Magic::u6_odd_words((uint8)n) : NULL;
+   if(words == NULL) return 0;
+   lua_pushstring(L, words);
    return 1;
 }
 

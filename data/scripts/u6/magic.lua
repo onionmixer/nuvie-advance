@@ -8,6 +8,9 @@ magic_invocations = {}
 
 function magic_print_invocation_string(spell_num)
 	local i
+	-- [U6 orig] 0x249D0 (plan 109 §513 PB-4b-5c-5d-3b): a number without a spell prints the words its byte reaches
+	local odd = magic[spell_num+1] == nil and u6_odd_spell_words and u6_odd_spell_words(spell_num)
+	if odd then print(odd) return end
 	local invocation = magic_spell_invocation(spell_num)
 	
 	for i = 1,#invocation do

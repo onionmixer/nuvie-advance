@@ -11573,10 +11573,11 @@ int Event::u6_ench_spell(int rec) {
     b = sv->u6_cell_spell(rec);
   else if (rec >= 0x100 && rec < 0xC00)
     b = U6PastDS::read((uint16) (0xEBB6 + rec), view_manager->u6_text_pair_frozen());
-  if (b >= 0 && b < 0x80 && magic->get_spell((uint8) b) != NULL)
+  // (PB-4b-5c-5d-3b: a number without a spell is taken too, with its odd words)
+  if (b >= 0 && ((b < 0x80 && magic->get_spell((uint8) b) != NULL) || Magic::u6_odd_words((uint8) b) != NULL))
     return b;
   if (getenv("U6_OBJLIST_TRACE"))
-    fprintf(stderr, "U6OBJLIST stop: Enchant's list - EBB6[%d] is %d, no spell (PB-4b-5c-5d-3a, recorded)\n", rec, b);
+    fprintf(stderr, "U6OBJLIST stop: Enchant's list - EBB6[%d] is %d, no known number (PB-4b-5c-5d-3b, recorded)\n", rec, b);
   return -1;
 }
 
