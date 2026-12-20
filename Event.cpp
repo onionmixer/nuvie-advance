@@ -988,6 +988,7 @@ void Event::finish_u6_magic_prompt(bool close)
 
 void Event::get_spell_num(Actor *caster, Obj *spell_container, Obj *second_container) {
   //get_target("");
+  u6_ench_keys_traced = false; // (PB-4b-5c-5d-4a)
   view_manager->set_spell_mode(caster, spell_container, true, second_container);
   view_manager->get_current_view()->grab_focus();
 }
@@ -11561,6 +11562,12 @@ bool Event::u6_cast_mouse(uint8 own) {
 bool Event::u6_ench_read() const {
   SpellView *sv = view_manager->get_spell_view();
   return game->get_game_type() == NUVIE_GAME_U6 && magic && magic->is_waiting_for_spell() && sv && sv->u6_event_read() && view_manager->get_current_view() == (View *) sv;
+}
+
+/* [U6 orig] PB-4b-5c-5d-4a: a target given by a press in the Cast's list (0x25AB5) skips Enchant's target read (0x24849): its list
+ * read (0x2498C) has the Cast list's 0492. The other routes are not modelled: -1 */
+int Event::u6_ench_0492() const {
+  return u6_ench_read() && magic->u6_target_given() ? u6_cast_0492 : -1;
 }
 
 /* [U6 orig] PB-4b-5c-5d-3a / 5d-3c: 0x249C6-0x249CA - the spell EBB6[B6B3] with no bound test: 0..7 the page's cells (a row, or the actor of

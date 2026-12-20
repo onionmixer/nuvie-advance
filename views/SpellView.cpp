@@ -771,6 +771,49 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
     KeyBinder *keybinder = Game::get_game()->get_keybinder();
     ActionType a = keybinder->get_ActionType(key);
 
+    // [U6 orig] PB-4b-5c-5d-4a: Enchant's list (0x2498C, 04C0 0xA1) with 0492 0 - 16399.c 438-470: space / ESC 0x8F with B6AF = B6B1 = FFFF
+    // ("none"); Enter 0492 = 1, the first book's quality as the cursor, B6B3 its cell, B6AF = B6B1 = FFFF, 0x8E; a direction the list's
+    // cursor (0x19D6); every other BIOS key (the table 0x164A4 holds only Alt letters and the directions) returned raw: "none" (0x249AA)
+    if(event_mode && u6_classic() && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) && !Event::u6_modifier_only(key.sym))
+    {
+        Event *ev = Game::get_game()->get_event();
+        const int f = ev->u6_ench_0492();
+        if(f != 0 && ev->u6_ench_read() && ev->u6_cursor_active() && !ev->u6_ench_keys_traced)
+        {
+            ev->u6_ench_keys_traced = true;
+            if(getenv("U6_OBJLIST_TRACE"))   // (nuvie's keys as before - a record, not a refusal)
+                fprintf(stderr, "U6OBJLIST enchant list keys: 0492 %d not modelled (PB-4b-5c-5d-4a, recorded)\n", f);
+        }
+        if(f == 0 && ev->u6_cursor_active())   // (original_plus: nuvie's keys)
+        {
+            const ActionKeyType k = keybinder->GetActionKeyType(a);
+            if(key.sym == SDLK_SPACE || key.sym == SDLK_ESCAPE)
+            {
+                ev->u6_set_pick(-1, -1);
+                return cancel_spell();
+            }
+            if(key.sym == SDLK_RETURN || key.sym == SDLK_KP_ENTER)
+            {
+                ev->u6_cast_0492 = 1;
+                sint16 spell = u6_enter();               // (B6B3 the cell)
+                ev->u6_set_pick(-1, -1);
+                ev->select_spell_num(spell);
+                release_focus();
+                return GUI_YUM;
+            }
+            if(k != TOGGLE_CURSOR_KEY && u6_own_list_key(k, key.sym))   // (TAB: returned raw below)
+                return GUI_YUM;
+            const bool bios = (key.sym >= 0x08 && key.sym <= 0x7E) || (key.sym >= SDLK_F1 && key.sym <= SDLK_F10)
+                              || (key.sym >= SDLK_KP_DIVIDE && key.sym <= SDLK_KP_PERIOD) || key.sym == SDLK_INSERT || key.sym == SDLK_DELETE;
+            if(bios)
+            {
+                ev->u6_ench_return(0);
+                return GUI_YUM;
+            }
+            return GUI_PASS;
+        }
+    }
+
     // [U6 orig] PB-4b-5c-5c: 0492 1 in the Cast's list - 0x16399 gives the key to the map cursor (Event::u6_cast_foreign_key)
     if(Game::get_game()->get_event()->u6_cast_focus == 1 && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
         return GUI_PASS;
