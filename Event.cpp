@@ -995,6 +995,14 @@ void Event::get_spell_num(Actor *caster, Obj *spell_container, Obj *second_conta
   u6_ench_read0492 = (magic && !magic->u6_staff_running() && u6_cast_0492 != 3 && (u6_enter_pick || u6_prompt_was_hidden)) ? 0 : -1;
   view_manager->set_spell_mode(caster, spell_container, true, second_container);
   view_manager->get_current_view()->grab_focus();
+  // [U6 orig] PB-4b-5c-5d-4c-1: a target given in the Cast's list at 0492 1 - the list read keeps 0492 1, and the map view draws its cursor
+  // at 0493 / 0494 (0x11FB:09CE) - nuvie left its cursor hidden on the pressed square
+  if (game_type_u6() && !game->is_new_style() && u6_cursor_active() && magic && magic->u6_target_given() && u6_cast_0492 == 1) {
+    map_window->centerCursor();
+    map_window->moveCursorRelative(u6_cast_cx - 5, u6_cast_cy - 5);
+    map_window->set_show_cursor(true);
+    u6_ench_cursor = true;
+  }
 }
 
 /* Send all keyboard input to caller, with user_data.
@@ -1249,6 +1257,10 @@ bool Event::select_spell_num(sint16 spell_num) {
   input.spell_num = spell_num;
   //endAction(); // mode = prev_mode
   game->get_view_manager()->close_spell_mode();
+  if (u6_ench_cursor) { // [U6 orig] PB-4b-5c-5d-4c-1: the original keeps 0492 (1 after a returned key) into the idle - the focus a Cast
+    u6_ench_cursor = false; // leaves is not modelled (nuvie's idle has no cursor mode here): the cursor goes with the list
+    map_window->set_show_cursor(false);
+  }
   doAction();
   return true;
 }
@@ -11592,6 +11604,82 @@ int Event::u6_ench_spell(int rec) {
   if (getenv("U6_OBJLIST_TRACE"))
     fprintf(stderr, "U6OBJLIST stop: Enchant's list - EBB6[%d] is %d, no known number (PB-4b-5c-5d-3b, recorded)\n", rec, b);
   return -1;
+}
+
+/* [U6 orig] PB-4b-5c-5d-4c-1: Enchant's list read (04C0 0xA1, 04BE 1) with 0492 1 - 16399.c 215-376, then 27A9 breaks to the 0xA1 block
+ * (438-470) and the loop returns any nonzero code: a direction (0x80) moves 0493 / 0494 inside 0..10, B6D9, the read goes on (not the list
+ * cursor); Enter or 'C' (04C2 0x82, 97-109) -> 0492 0, B6A3 / B6A5 = cell << 4, 0x15747 at the cell, 0x8E; '1'.. below 8E50 -> B6DF 0,
+ * 0492 0, B6B3 the member's actor, B6AF / B6B1 its square, 0x8E; space / ESC -> 0x16125(0), 0492 0, the read goes on; TAB -> 0492 2 with
+ * 04C0 0x92 (not modelled: false, nuvie's key); any other key returned raw -> 0x249AA "none". The Cast list's own keys: u6_cast_foreign_key */
+bool Event::u6_ench_focus1_key(const SDL_Event *event) {
+  const SDL_Keycode sym = event->key.keysym.sym;
+  if (sym == SDLK_TAB && !(event->key.keysym.mod & KMOD_SHIFT))
+    return false; // (Shift+TAB is BIOS 0x10F, no entry of the table 0x164A4: returned raw below)
+  static const struct { SDL_Keycode k; int d; } dirs[] = {
+    { SDLK_UP, 0 }, { SDLK_RIGHT, 2 }, { SDLK_DOWN, 4 }, { SDLK_LEFT, 6 }, { SDLK_HOME, 7 }, { SDLK_PAGEUP, 1 },
+    { SDLK_END, 5 }, { SDLK_PAGEDOWN, 3 }, { SDLK_KP_8, 0 }, { SDLK_KP_9, 1 }, { SDLK_KP_6, 2 }, { SDLK_KP_3, 3 },
+    { SDLK_KP_2, 4 }, { SDLK_KP_1, 5 }, { SDLK_KP_4, 6 }, { SDLK_KP_7, 7 } };
+  int dir = -1;
+  for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) if (dirs[i].k == sym) dir = dirs[i].d;
+  if (dir >= 0) {
+    u6_b6d9 = dir;
+    const int nx = u6_cast_cx + u6_dir_step_x[dir], ny = u6_cast_cy + u6_dir_step_y[dir];
+    if (nx >= 0 && nx <= 10 && ny >= 0 && ny <= 10) {
+      u6_cast_cx = (sint8) nx;
+      u6_cast_cy = (sint8) ny;
+      map_window->moveCursorRelative(u6_dir_step_x[dir], u6_dir_step_y[dir]);
+    }
+    return true;
+  }
+  const int dch = sym == SDLK_KP_5 ? -1 : u6_key_ascii(event);
+  const int size = game->get_party()->get_party_size();
+  if (sym == SDLK_SPACE || sym == SDLK_ESCAPE) {
+    u6_cast_0492 = 0;
+    map_window->set_show_cursor(false);
+    return true;
+  }
+  if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER || dch == 'c' || dch == 'C') {
+    const MapCoord c = map_window->get_cursorCoord();
+    u6_cast_0492 = 0;
+    map_window->set_show_cursor(false);
+    u6_cursor_px = u6_cast_cx << 4; // [U6 orig] 0x16A3F-0x16A52
+    u6_cursor_py = u6_cast_cy << 4;
+    u6_pick_dark = 0; // (15747.c 9: B6DF = 0 first)
+    u6_set_pick(c.x, c.y);
+    if (!u6_map_pick_rec(c.x, c.y, c.z)) { // (the model cannot say what 0x15747 names: the list stays)
+      if (getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST stop: Enchant's list Enter at 0492 1 - the cell's record not known (PB-4b-5c-5d-4c-1, recorded)\n");
+      return true;
+    }
+    u6_ench_return(0x8E);
+    return true;
+  }
+  if (dch > '0' && dch - '1' < size) {
+    Actor *a = game->get_party()->get_actor((uint8) (dch - '1'));
+    if (!a) { // (no actor for a roster slot below the size: not reached in nuvie)
+      if (getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST stop: Enchant's list digit at 0492 1 - no actor (PB-4b-5c-5d-4c-1, recorded)\n");
+      return true;
+    }
+    u6_cast_0492 = 0;
+    map_window->set_show_cursor(false);
+    u6_set_pick(a->get_x(), a->get_y());
+    if (player->u6_aboard()) { // (0x16D42 with 2C54 == 8E50: the centre)
+      uint16 ax, ay;
+      map_window->u6_effect_centre(ax, ay);
+      u6_set_pick(ax, ay);
+    }
+    u6_pick_rec = a->get_actor_num();
+    u6_pick_dark = 0;
+    u6_ench_return(0x8E);
+    return true;
+  }
+  const bool bios = (sym >= 0x08 && sym <= 0x7E) || (sym >= SDLK_F1 && sym <= SDLK_F10)
+                    || (sym >= SDLK_KP_DIVIDE && sym <= SDLK_KP_PERIOD) || sym == SDLK_INSERT || sym == SDLK_DELETE;
+  if (!bios)
+    return false;
+  u6_ench_return(0);
+  return true;
 }
 
 /* [U6 orig] 0x249AA: not 0x8E, or B6B3 FFFF -> "none"; else EBB6[B6B3] (a stop: the list stays) */

@@ -778,6 +778,14 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
     {
         Event *ev = Game::get_game()->get_event();
         const int f = ev->u6_ench_0492();
+        if(f == 1 && ev->u6_cursor_active())   // (PB-4b-5c-5d-4c-1: the map cursor's keys)
+        {
+            SDL_Event e;
+            e.type = SDL_KEYDOWN;
+            e.key.keysym = key;
+            if(ev->u6_ench_focus1_key(&e))
+                return GUI_YUM;
+        }
         if(f != 0 && ev->u6_ench_read() && ev->u6_cursor_active() && !ev->u6_ench_keys_traced)
         {
             ev->u6_ench_keys_traced = true;
