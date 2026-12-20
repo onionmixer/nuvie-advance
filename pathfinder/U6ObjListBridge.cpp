@@ -41,6 +41,7 @@
 #include "U6Orb.h"
 #include "U6Drawbridge.h"
 #include "U6DirtyRect.h"
+#include "U6PastDS.h"
 #include "U6SilverHorn.h"
 #include "U6ObjectDamage.h"
 #include "U6CannonAim.h"
@@ -16500,6 +16501,7 @@ void U6ObjListBridge::ambient_past_byte(int n, uint8 v)
         uint16_t &w = U6Ambient::past_distance()[1 + ((n - 0x5CF) >> 1)];
         w = ((n - 0x5CF) & 1) ? (uint16_t)((w & 0x00FF) | (v << 8)) : (uint16_t)((w & 0xFF00) | v);
     }
+    else if(n >= 0x5D5 && n <= 0x6FE) U6PastDS::write((uint16)(0xE6F9 + n), v); // (PB-4b-5c-5d-3a: read by Enchant's EBB6[record])
     else if(n == 0x5C0 && v) U6Ambient::past_unknown() |= 1;
     else if(n == 0x700) U6Ambient::past_unknown() |= 2;
     if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST past byte N %d v %d unknown %d\n", n, v, U6Ambient::past_unknown());

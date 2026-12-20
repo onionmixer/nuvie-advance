@@ -39,6 +39,7 @@
 #include "U6Actor.h"
 #include "U6ObjList.h"
 #include "U6ObjListBridge.h"
+#include "U6PastDS.h"
 #include "U6Search.h"
 #include "U6Combat.h"
 #include "Weather.h"
@@ -9267,10 +9268,15 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
         endAction(true);
       }
     } else if (magic->is_waiting_for_spell()) {
-      if (u6_latch_pending) { // [U6 orig] 0x2498C takes it: EBB6[B6B3], the staff's record, past the page
+      int latched = -1;
+      if (u6_latch_pending) { // [U6 orig] PB-4b-5c-5d-3a: 0x2498C takes it - the spell is EBB6[B6B3] (0x249CA), B6B3 the staff's record
+        const int rec = (sint16) u6_pick_rec;
         u6_latch_pending = false;
-        if (getenv("U6_OBJLIST_TRACE"))
-          fprintf(stderr, "U6OBJLIST stop: Enchant's list with the latch - EBB6[%d] (PB-4b-5c-5d-2, recorded)\n", (int) u6_pick_rec);
+        const int b = rec >= 0x100 && rec < 0xC00 ? U6PastDS::read((uint16) (0xEBB6 + rec), view_manager->u6_text_pair_frozen()) : -1;
+        if (b >= 0 && b < 0x80 && magic->get_spell((uint8) b) != NULL)
+          latched = b;
+        else if (getenv("U6_OBJLIST_TRACE"))
+          fprintf(stderr, "U6OBJLIST stop: Enchant's list with the latch - EBB6[%d] is %d, no spell (PB-4b-5c-5d-3a, recorded)\n", rec, b);
       }
       if (game->get_game_type() == NUVIE_GAME_U6) {
         // [U6 orig] plan 109i-42 §186: Enchant 0x2490F-0x2496B looks for the controlled actor's readied books again
@@ -9282,8 +9288,16 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
           if (getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST spell list: no readied spellbook (the original walks record 0) - unsupported, none\n");
           select_spell_num(-1);
-        } else
+        } else {
           get_spell_num(player->get_actor(), b1, b2);
+          if (latched >= 0) {
+            view_manager->close_spell_mode();
+            magic->resume_with_spell_num((uint8) latched); // (not by doAction: the user still paused by the spell's path)
+            if(refused()) return;
+            finish_u6_magic_prompt(false);
+            endAction(true);
+          }
+        }
       } else
         get_spell_num(player->get_actor(), magic->get_spellbook_obj());
     } else {
