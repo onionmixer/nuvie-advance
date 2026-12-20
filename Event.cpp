@@ -989,6 +989,10 @@ void Event::finish_u6_magic_prompt(bool close)
 void Event::get_spell_num(Actor *caster, Obj *spell_container, Obj *second_container) {
   //get_target("");
   u6_ench_keys_traced = false; // (PB-4b-5c-5d-4a)
+  // [U6 orig] PB-4b-5c-5d-4b: the target read before this list ended with 0492 0 - Enter on the map cursor (16399.c 241-249) or the
+  // cursor hidden (a press keeps 0492: 41-58); the script reached here inside that pick. A read begun at the key C's 3 (a row press in
+  // its list) is not modelled: nuvie's cursor there is no 0492 1; nor a staff's Use (u6_cast_0492 is the last Cast's there)
+  u6_ench_read0492 = (magic && !magic->u6_staff_running() && u6_cast_0492 != 3 && (u6_enter_pick || u6_prompt_was_hidden)) ? 0 : -1;
   view_manager->set_spell_mode(caster, spell_container, true, second_container);
   view_manager->get_current_view()->grab_focus();
 }
@@ -11565,9 +11569,11 @@ bool Event::u6_ench_read() const {
 }
 
 /* [U6 orig] PB-4b-5c-5d-4a: a target given by a press in the Cast's list (0x25AB5) skips Enchant's target read (0x24849): its list
- * read (0x2498C) has the Cast list's 0492. The other routes are not modelled: -1 */
+ * read (0x2498C) has the Cast list's 0492; else the 0492 its own target read left (u6_ench_read0492). -1: not modelled */
 int Event::u6_ench_0492() const {
-  return u6_ench_read() && magic->u6_target_given() ? u6_cast_0492 : -1;
+  if (!u6_ench_read())
+    return -1;
+  return magic->u6_target_given() ? u6_cast_0492 : u6_ench_read0492; // (PB-4b-5c-5d-4b: after its own target read)
 }
 
 /* [U6 orig] PB-4b-5c-5d-3a / 5d-3c: 0x249C6-0x249CA - the spell EBB6[B6B3] with no bound test: 0..7 the page's cells (a row, or the actor of

@@ -504,6 +504,7 @@ friend class Magic; // FIXME
  static bool u6_list_raw_key(SDL_Keycode sym);                   // PB-4b-5c-5c-2b: a key the Cast list returns raw
  bool u6_cast_mouse(uint8 own);                                  // PB-4b-5c-5c-2b / 5d-1: a press in the Cast list's read
  int u6_ench_0492() const;                                      // PB-4b-5c-5d-4a: 0492 in that read when known (the target given in the Cast's list), else -1
+ sint8 u6_ench_read0492 = -1;                                    // PB-4b-5c-5d-4b: 0492 left by Enchant's own target read, -1 not known
  bool u6_ench_keys_traced = false;                              // (its key stop traced once per list)
  bool u6_ench_read() const;                                      // PB-4b-5c-5d-3c: Enchant's spell list waits (0x2498C)
  int u6_ench_spell(int rec);                                     // 0x249CA: EBB6[rec], -1 not a spell nuvie knows (traced)
