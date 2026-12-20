@@ -100,6 +100,7 @@ void SpellView::set_spell_caster(Actor *actor, Obj *s_container, bool eventMode,
 	spell_container = s_container;
 	spell_container2 = second_container;
 	event_mode = eventMode;
+	u6_kept = false;
 	// [U6 orig] plan 109i-42 §186: 0x213E1 when the list opens (Cast 0x259E6, Enchant 0x2496E, Look 0x30795 - one book):
 	// the two books' union, the wildcard 0xFF of either, 10 spells a circle, the quality-0 books given their first spell
 	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
@@ -765,6 +766,8 @@ bool SpellView::u6_own_list_key(ActionKeyType k, SDL_Keycode sym)
  */
 GUI_status SpellView::KeyDown(SDL_Keysym key)
 {
+    if(u6_kept)
+        return GUI_PASS;
     KeyBinder *keybinder = Game::get_game()->get_keybinder();
     ActionType a = keybinder->get_ActionType(key);
 
@@ -880,6 +883,8 @@ GUI_status SpellView::cancel_spell()
 
 GUI_status SpellView::MouseWheel(sint32 x, sint32 y)
 {
+	if(u6_kept)
+		return GUI_YUM;
 	if(y>0)
 		return move_up();
 	if(y<0)
@@ -927,6 +932,8 @@ void SpellView::u6_press_panel(sint16 x, sint16 y)
 
 GUI_status SpellView::MouseDown(int x, int y, int button)
 {
+	if(u6_kept)
+		return GUI_YUM;
 	y -= area.y;
 	x -= area.x;
 	Event *event = Game::get_game()->get_event();
@@ -1197,7 +1204,8 @@ void SpellView::show_spell_description()
 
 GUI_status SpellView::callback(uint16 msg, GUI_CallBack *caller, void *data)
 {
-
+	if(u6_kept)
+		return GUI_YUM;
 	if(u6_classic() && (caller == left_button || caller == right_button))
 	{
 		// [U6 orig] plan 109i-42 §187: the drawn < / > (mouse 0x15C2B -> keys 0xA3 / 0xA4): the page only, the cursor stays

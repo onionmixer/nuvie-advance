@@ -503,6 +503,10 @@ friend class Magic; // FIXME
  void u6_cast_supply();                                          // PB-4b-5c-5c-2b: 0x259E6's [bp-4] = 1 with the pick words as they stand
  static bool u6_list_raw_key(SDL_Keycode sym);                   // PB-4b-5c-5c-2b: a key the Cast list returns raw
  bool u6_cast_mouse(uint8 own);                                  // PB-4b-5c-5c-2b / 5d-1: a press in the Cast list's read
+ bool u6_ench_read() const;                                      // PB-4b-5c-5d-3c: Enchant's spell list waits (0x2498C)
+ int u6_ench_spell(int rec);                                     // 0x249CA: EBB6[rec], -1 not a spell nuvie knows (traced)
+ void u6_ench_return(uint16 c);                                  // 0x249AA's test of the code the read returned
+ bool u6_ench_mouse(uint8 own);                                  // a press in it
  void u6_cast_list_raw(uint16 c);                             // W6-1a-2a: a raw code in the Cast icon's list
  bool u6_cast_foreign = false;                                // plan 109 §513 W6-1a-2b-1: 04C0 switched away from 0xA1 in the Cast list
  bool u6_cast_foreign_key(const SDL_Event *event);            // W6-1a-2b-1: a key read by 0x16399 with 0492 = 0 there

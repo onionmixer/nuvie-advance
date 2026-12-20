@@ -339,7 +339,7 @@ bool Event::u6_held_read() const {
   }
   // (4b-3q2: the Cast list and the other key redirects, the spells' target reads, the spellbook opened by Look)
   return mode == MOVE_MODE || mode == EQUIP_MODE || mode == ATTACK_MODE || mode == INPUT_MODE || mode == KEYINPUT_MODE
-         || (mode == LOOK_MODE && looking_at_spellbook);
+         || (mode == LOOK_MODE && looking_at_spellbook) || u6_ench_read();
 }
 
 /* [U6 orig] plan 109 §513 4b-3q1: 0x163FE-0x16423 - with a button down every poll copies the mouse to B6A3 / B6A5, before the
@@ -6281,7 +6281,7 @@ static int u6_queue_first(const std::vector<SDL_Event> &ours) {
  * while the spell list shows (the Cast icon's list, Look's spell book); with no list: the stale EBxx drawn - W6-1b-5b */
 bool Event::u6_raw_spell_page(uint16 c) {
   SpellView *sv = view_manager->get_spell_view();
-  if (!sv || view_manager->get_current_view() != (View *) sv) {
+  if (!sv || view_manager->get_current_view() != (View *) sv || sv->u6_is_kept()) {
     if (getenv("U6_SCROLL_TRACE"))
       fprintf(stderr, "U6RAWPANEL spell page %x with no list (W6-1b-5b)\n", (unsigned) c); // (test only)
     return false;
@@ -9268,16 +9268,8 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
         endAction(true);
       }
     } else if (magic->is_waiting_for_spell()) {
-      int latched = -1;
-      if (u6_latch_pending) { // [U6 orig] PB-4b-5c-5d-3a: 0x2498C takes it - the spell is EBB6[B6B3] (0x249CA), B6B3 the staff's record
-        const int rec = (sint16) u6_pick_rec;
-        u6_latch_pending = false;
-        const int b = rec >= 0x100 && rec < 0xC00 ? U6PastDS::read((uint16) (0xEBB6 + rec), view_manager->u6_text_pair_frozen()) : -1;
-        if (b >= 0 && b < 0x80 && magic->get_spell((uint8) b) != NULL)
-          latched = b;
-        else if (getenv("U6_OBJLIST_TRACE"))
-          fprintf(stderr, "U6OBJLIST stop: Enchant's list with the latch - EBB6[%d] is %d, no spell (PB-4b-5c-5d-3a, recorded)\n", rec, b);
-      }
+      const bool latch = u6_latch_pending; // [U6 orig] PB-4b-5c-5d-3a: 0x2498C takes it - B6B3 the staff's record still
+      u6_latch_pending = false;
       if (game->get_game_type() == NUVIE_GAME_U6) {
         // [U6 orig] plan 109i-42 §186: Enchant 0x2490F-0x2496B looks for the controlled actor's readied books again
         // (nuvie used the last Cast's book); none: the original's 0x213E1 walks record 0 (EB96 = 0, unguarded) -
@@ -9290,6 +9282,7 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
           select_spell_num(-1);
         } else {
           get_spell_num(player->get_actor(), b1, b2);
+          const int latched = latch ? u6_ench_spell((sint16) u6_pick_rec) : -1;
           if (latched >= 0) {
             view_manager->close_spell_mode();
             magic->resume_with_spell_num((uint8) latched); // (not by doAction: the user still paused by the spell's path)
@@ -11565,6 +11558,75 @@ bool Event::u6_cast_mouse(uint8 own) {
   return true;
 }
 
+bool Event::u6_ench_read() const {
+  SpellView *sv = view_manager->get_spell_view();
+  return game->get_game_type() == NUVIE_GAME_U6 && magic && magic->is_waiting_for_spell() && sv && sv->u6_event_read() && view_manager->get_current_view() == (View *) sv;
+}
+
+/* [U6 orig] PB-4b-5c-5d-3a / 5d-3c: 0x249C6-0x249CA - the spell EBB6[B6B3] with no bound test: 0..7 the page's cells (a row, or the actor of
+ * that number), 0x100..0xBFF ds:ECB6..F7B5 (U6PastDS.h). 8..0xFF (EBBE.., live variables), a byte nuvie does not know and a number
+ * without a spell: -1, a traced stop */
+int Event::u6_ench_spell(int rec) {
+  SpellView *sv = view_manager->get_spell_view();
+  int b = -1;
+  if (rec >= 0 && rec < 8 && sv)
+    b = sv->u6_cell_spell(rec);
+  else if (rec >= 0x100 && rec < 0xC00)
+    b = U6PastDS::read((uint16) (0xEBB6 + rec), view_manager->u6_text_pair_frozen());
+  if (b >= 0 && b < 0x80 && magic->get_spell((uint8) b) != NULL)
+    return b;
+  if (getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST stop: Enchant's list - EBB6[%d] is %d, no spell (PB-4b-5c-5d-3a, recorded)\n", rec, b);
+  return -1;
+}
+
+/* [U6 orig] 0x249AA: not 0x8E, or B6B3 FFFF -> "none"; else EBB6[B6B3] (a stop: the list stays) */
+void Event::u6_ench_return(uint16 c) {
+  if (c != 0x8E || u6_pick_rec == -1) {
+    select_spell_num(-1);
+    return;
+  }
+  const int b = u6_ench_spell((sint16) u6_pick_rec);
+  if (b >= 0)
+    select_spell_num((sint16) b);
+}
+
+/* [U6 orig] PB-4b-5c-5d-3c: a fresh press in Enchant's list (04BE 1, 04C0 0xA1: 0x15D54 as in the Cast's): the map by either button 0x8E with 0x15747's
+ * pick; the panel 0x15C2B; the bar's left 0x81 + n, its right 2CC5 only; the rest 0x8F with B6AF = B6B1 = -1 */
+bool Event::u6_ench_mouse(uint8 own) {
+  if (!u6_ench_read() || !u6_cursor_active() || !u6_held_read() || game->get_gui()->get_locked_widget()
+      || !(own & ((1 << SDL_BUTTON_LEFT) | (1 << SDL_BUTTON_RIGHT))))
+    return false;
+  if (!u6_mouse_fresh && !(view_manager->u6_mouse_btn & ((own & (1 << SDL_BUTTON_LEFT)) ? 2 : 1)))
+    return false; // (the same button again, its release lost: the widgets)
+  u6_pp_mouse_own |= own;
+  u6_pp_mouse_claimed = true;
+  if (!u6_mouse_fresh)
+    return true;
+  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
+  const U6MouseHit zone = u6_mouse_hit(x, y);
+  u6_cursor_px = x;
+  u6_cursor_py = y;
+  if (zone.region == U6MouseHit::MAP) {
+    const uint8 z = player->get_actor()->get_z();
+    const uint16 wx = WRAPPED_COORD(map_window->get_cur_x() + (x >> 4), z), wy = WRAPPED_COORD(map_window->get_cur_y() + (y >> 4), z);
+    u6_set_pick(wx, wy);
+    if (u6_map_pick_rec(wx, wy, z))
+      u6_ench_return(0x8E);
+    else if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: a map press in Enchant's list, %d,%d unknown to the model (PB-4b-5c-5d-3c, recorded)\n", wx, wy);
+  } else if (zone.region == U6MouseHit::PANEL)
+    view_manager->get_spell_view()->u6_press_panel(x, y);
+  else if (zone.region == U6MouseHit::REST) {
+    u6_set_pick(-1, -1);
+    u6_ench_return(0x8F);
+  } else if (own & (1 << SDL_BUTTON_RIGHT))
+    game->get_command_bar()->select_action(zone.command);
+  else
+    u6_ench_return((uint16) (0x81 + zone.command));
+  return true;
+}
+
 /* [U6 orig] plan 109 §513 PB-4b-5c-5b-9: a direction read's fresh press off the map (04BE 0). Region 3: 0x8F with B6AF = B6B1 = -1 (0x15EFD);
  * an icon by the left button 0x81 + n (0x15E46) - returned, the command not run; by the right button only ds:2CC5 (0x15E60), the read goes on. The
  * panel with the right button and a right-click command: 0xA9 (0x15E7F-0x15E98, 0x15747's picks). The map border's right strip is the panel's: else no code (the
@@ -12888,7 +12950,7 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
     return u6_tk_mouse(own);
   if (routable && (u6_dir_read() || (u6_dir_answered && !u6_mouse_fresh))) // (this event's poll may have answered the read: 04BC 0 still)
     return u6_dir_mouse(own);
-  if (routable && (u6_loop_mouse(own) || u6_cast_mouse(own)))
+  if (routable && (u6_loop_mouse(own) || u6_cast_mouse(own) || u6_ench_mouse(own)))
     return true;
   if (!routable || !game_type_u6() || !game->is_orig_style() || !u6_pp_read())
     return false;

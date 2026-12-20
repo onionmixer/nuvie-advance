@@ -395,6 +395,10 @@ void ViewManager::close_spell_mode()
 		  u6_cast_list = false;
 		  u6_restore_ebab();
 	  }
+	  // [U6 orig] plan 109 §513 PB-4b-5c-5d-3d: Enchant's list (0x2497A) is restored by the Cast's end only (0x25CDB: Magic::u6_cast_end)
+	  else if(game_type == NUVIE_GAME_U6 && u6_cast_ebab && current_view == (View *)spell_view && spell_view->u6_event_read()
+	          && Game::get_game()->get_event()->u6_cursor_active())
+		  spell_view->u6_set_kept(true);
 	  else if(!Game::get_game()->is_new_style())
 		  set_inventory_mode();
 	  else

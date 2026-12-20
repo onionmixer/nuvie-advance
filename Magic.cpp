@@ -852,7 +852,12 @@ bool Magic::process_script_return(uint8 ret)
   if(ret==NUVIE_SCRIPT_REFUSED)
   {
     event->u6_tk_reset();
-    Game::get_game()->get_view_manager()->u6_cast_ebab = NULL; // (W6-1a-2a: nuvie's refusal stop - no restore, recorded)
+    { // (PB-4b-5c-5d-3d: Enchant's list left on screen - away with it, as before)
+      ViewManager *vm = Game::get_game()->get_view_manager();
+      if(vm->get_spell_view() && vm->get_spell_view()->u6_is_kept() && vm->get_current_view() == (View *)vm->get_spell_view())
+        vm->set_inventory_mode();
+      vm->u6_cast_ebab = NULL; // (W6-1a-2a: nuvie's refusal stop - no restore, recorded)
+    }
     u6_staff_cur.set=false; u6_cast_f0_cur=false; u6_given_cur=false; u6_spell_read=0; // a refused spell's suffix does not run (plan 109i-42 §180)
     detach_u6_timer();delete magic_script;magic_script=NULL;
     state=MAGIC_STATE_READY;u6_refused=true;return false;

@@ -61,6 +61,7 @@ protected:
  bool u6_map_press = false; // [U6 orig] PB-4b-5c-5a: a physical press, 0492 kept (the raw key's u6_map_cast: not yet)
  bool u6_map_cast;      // [U6 orig] plan 109i-42 §190: a map press started the cast (0x15DC6 -> 0x15747, [bp-4] = 1)
  bool u6_row_keep = false; // W6-1a-2a: the row spell came from a returned key (no B6AF / B6B1 write)
+ bool u6_kept = false;   // PB-4b-5c-5d-3d: the list left on screen, its read over
  Actor *caster;
  uint16 caster_reagents[8];
 
@@ -116,6 +117,10 @@ public:
  bool u6_take_map_cast() { bool m = u6_map_cast; u6_map_cast = false; return m; }
  void u6_set_map_cast(bool m) { u6_map_cast = m; } // §220o: the icon Cast's raw key casts the cursor spell as a map press
  bool u6_classic_view() { return u6_classic(); }
+ // [U6 orig] PB-4b-5c-5d-3d: 04C0 stays 0xA1 after Enchant's read (0x2498C) until the Cast's end: drawn, no input
+ void u6_set_kept(bool k) { u6_kept = k; }
+ bool u6_is_kept() const { return u6_kept; }
+ bool u6_event_read() const { return event_mode && !u6_kept; }
  sint16 get_selected_spell() { if(spell_container) { return spell_container->quality; } else return -1; }
  void Display(bool full_redraw);
  void PlaceOnScreen(Screen *s, GUI_DragManager *dm, int x, int y);
