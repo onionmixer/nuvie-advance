@@ -58,9 +58,10 @@ class MsgText
  Font *font;
  std::string s;
  uint8 color;
+ bool zero_width_at;
 
  MsgText();
- MsgText(std::string new_string, Font *f);
+ MsgText(std::string new_string, Font *f, bool zero_width_at = false);
  ~MsgText();
 
  void append(std::string new_string);
@@ -84,7 +85,7 @@ class MsgLine
  void append(MsgText *new_text);
  void remove_char();
  uint32 length();
- MsgText *get_text_at_pos(uint16 pos);
+ MsgText *get_text_at_pos(uint16 pos, bool half_open = false);
  uint16 get_display_width();
 };
 
@@ -223,7 +224,8 @@ private:
  int printf(const std::string format,...);
 
  virtual void display_string(std::string s, Font *f, bool include_on_map_window);
- void display_string(std::string s, Font *f, uint8 color, bool include_on_map_window);
+ void display_string(std::string s, Font *f, uint8 color, bool include_on_map_window, bool zero_width_at = false);
+ void display_u6_converse_text(std::string s);
  void display_string(std::string s, uint16 length, uint8 lang_num);
  void display_string(std::string s, bool include_on_map_window=true);
  void display_string(std::string s, uint8 color, bool include_on_map_window);

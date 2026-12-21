@@ -568,15 +568,15 @@ bool Converse::input()
 
 /* Output string `s' or the current set output to the scroll view.
  */
-void Converse::print(const char *s)
+void Converse::print(const char *s, bool formatted)
 {
 #ifdef CONVERSE_DEBUG
     DEBUG(0,LEVEL_DEBUGGING,"Converse: PRINT \"%s\"\n\n",s ? s : get_output().c_str());
 #endif
-    if(s)
-        scroll->display_string(s, MSGSCROLL_NO_MAP_DISPLAY);
+    if(formatted && uses_u6_original_scroll())
+        scroll->display_u6_converse_text(s ? s : get_output());
     else
-        scroll->display_string(get_output(), MSGSCROLL_NO_MAP_DISPLAY);
+        scroll->display_string(s ? s : get_output(), MSGSCROLL_NO_MAP_DISPLAY);
 }
 
 void Converse::print_prompt()

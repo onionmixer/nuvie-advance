@@ -461,7 +461,7 @@ void ConverseInterpret::exec()
 void ConverseInterpret::do_text()
 {
   string output = get_formatted_text(converse->get_output().c_str());
-  converse->print(output.c_str());
+  converse->print(output.c_str(), true);
 }
 
 /* Print script text, resolving special symbols as they are encountered.
@@ -1199,7 +1199,7 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
             converse->desc = strdup(get_formatted_text(get_text().c_str()).c_str()); // collected
             // [U6 orig] 0x20D3C-0x20D47: ds:0A8C starts with two line breaks.
             converse->print(converse->uses_u6_original_scroll() ? "\n\nYou see " : "\nYou see ");
-            converse->print(converse->desc);
+            converse->print(converse->desc, true);
 			if(converse->uses_u6_original_scroll())
 				u6_opening_pending = true;
 			else

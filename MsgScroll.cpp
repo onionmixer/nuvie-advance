@@ -20,6 +20,7 @@
  * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  *
  */
+#include <algorithm>
 #include <stdarg.h>
 #include <string>
 #include <ctype.h>
@@ -46,9 +47,11 @@ MsgText::MsgText()
 {
  font = NULL;
  color = 0;
+ zero_width_at = false;
 }
 
-MsgText::MsgText(std::string new_string, Font *f)
+MsgText::MsgText(std::string new_string, Font *f, bool zero_width_at)
+ : zero_width_at(zero_width_at)
 {
  s.assign(new_string);
  font = f;
@@ -73,16 +76,26 @@ void MsgText::copy(MsgText *msg_text)
  s.assign(msg_text->s);
  font = msg_text->font;
  color = msg_text->color;
+ zero_width_at = msg_text->zero_width_at;
 }
 
 uint32 MsgText::length()
 {
- return (uint32)s.length();
+	// [U6 orig] 0x17A84 stores the marker in ds:057D without taking a column.
+	// 0x17901 advances ds:057A for each glyph; 0x175C1 tests the wrap.
+	return s.length() - (zero_width_at ? std::count(s.begin(), s.end(), '@') : 0);
 }
 
 uint16 MsgText::getDisplayWidth()
 {
-  return font->getStringWidth(s.c_str());
+	if(!zero_width_at)
+		return font->getStringWidth(s.c_str());
+
+	uint16 width = 0;
+	for(std::string::const_iterator i = s.begin(); i != s.end(); ++i)
+		if(*i != '@')
+			width += font->getCharWidth(*i);
+	return width;
 }
 
 MsgLine::~MsgLine()
@@ -102,7 +115,9 @@ void MsgLine::append(MsgText *new_text)
  if(text.size() > 0)
     msg_text = text.back();
 
- if(msg_text && msg_text->font == new_text->font && msg_text->color == new_text->color && new_text->s.length() == 1 && new_text->s[0] != ' ')
+ if(msg_text && msg_text->font == new_text->font && msg_text->color == new_text->color
+    && msg_text->zero_width_at == new_text->zero_width_at
+    && new_text->s.length() == 1 && new_text->s[0] != ' ')
    msg_text->s.append(new_text->s);
  else
   {
@@ -111,7 +126,7 @@ void MsgLine::append(MsgText *new_text)
    text.push_back(msg_text);
   }
 
- total_length += new_text->s.length();
+ total_length += new_text->length();
 
  return;
 }
@@ -121,10 +136,15 @@ void MsgLine::remove_char()
 {
  MsgText *msg_text;
 
- if(total_length == 0)
+ if(text.empty())
    return;
 
  msg_text = text.back();
+ if(msg_text->s.empty())
+   return;
+
+ if(!msg_text->zero_width_at || msg_text->s[msg_text->s.length() - 1] != '@')
+   total_length--;
  msg_text->s.erase(msg_text->s.length() - 1, 1);
 
  if(msg_text->s.length() == 0)
@@ -132,8 +152,6 @@ void MsgLine::remove_char()
     text.pop_back();
     delete msg_text;
    }
-
- total_length--;
 
  return;
 }
@@ -144,9 +162,9 @@ uint32 MsgLine::length()
 }
 
 // gets the MsgText object that contains the text at line position pos
-MsgText *MsgLine::get_text_at_pos(uint16 pos)
+MsgText *MsgLine::get_text_at_pos(uint16 pos, bool half_open)
 {
- uint16 i;
+ uint32 i;
  std::list<MsgText *>::iterator iter;
 
  if(pos > total_length)
@@ -154,10 +172,9 @@ MsgText *MsgLine::get_text_at_pos(uint16 pos)
 
  for(i=0,iter=text.begin(); iter != text.end(); iter++)
   {
-   if(i + (*iter)->s.length() >= pos)
+   i += (*iter)->length();
+   if(half_open ? pos < i : pos <= i)
      return (*iter);
-
-   i += (*iter)->s.length();
   }
 
  return NULL;
@@ -171,7 +188,7 @@ uint16 MsgLine::get_display_width()
   {
     MsgText *token = *iter;
 
-    total_length += token->font->getStringWidth(token->s.c_str());
+    total_length += token->getDisplayWidth();
   }
   return total_length;
 }
@@ -406,7 +423,12 @@ void MsgScroll::display_string(std::string s, Font *f, bool include_on_map_windo
   display_string(s,f,font_color,include_on_map_window);
 }
 
-void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include_on_map_window)
+void MsgScroll::display_u6_converse_text(std::string s)
+{
+	display_string(s, font, font_color, MSGSCROLL_NO_MAP_DISPLAY, true);
+}
+
+void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include_on_map_window, bool zero_width_at)
 {
   MsgText *msg_text;
 
@@ -432,7 +454,7 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
  if(f == NULL)
    f = font;
 
- msg_text = new MsgText(s, f);
+ msg_text = new MsgText(s, f, zero_width_at);
  msg_text->color = color;
  fprintf(stdout,"%s",msg_text->s.c_str());
  fflush(stdout);
@@ -491,7 +513,7 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
 
   if(i > 0)
    {
-    token = new MsgText(input->s.substr(0,i), font); // FIX maybe a format flag. // input->font);
+    token = new MsgText(input->s.substr(0,i), font, input->zero_width_at);
     token->color = input->color;
 	input->s.erase(0,i);
 	if(input->s.length() == 0)
@@ -612,7 +634,7 @@ bool MsgScroll::remove_char()
  msg_line = msg_buf.back(); // retrieve the last line from the scroll buffer.
  msg_line->remove_char();
 
- if(msg_line->total_length == 0) // remove empty line from scroll buffer
+ if(msg_line->text.empty()) // remove empty line from scroll buffer
    {
     msg_buf.pop_back();
     delete msg_line;
@@ -1047,6 +1069,8 @@ GUI_status MsgScroll::MouseUp(int x, int y, int button)
        {
         token_str = get_token_string_at_pos(x,y);
         if(permit_input != NULL) {
+            if(token_str.empty())
+                return(GUI_YUM);
             if(strchr(permit_input, token_str[0])
                || strchr(permit_input, tolower(token_str[0])))
             {
@@ -1089,8 +1113,20 @@ std::string MsgScroll::get_token_string_at_pos(uint16 x, uint16 y)
  MsgText *token = NULL;
  std::list<MsgLine *>::iterator iter;
 
- buf_x = (x - area.x) / 8;
- buf_y = (y - area.y) / 8;
+ Game *game = Game::get_game();
+ Converse *converse = game->get_converse();
+ const bool classic = this == game->get_scroll() && converse && converse->running()
+                      && converse->uses_u6_original_scroll();
+ buf_x = x - area.x;
+ buf_y = y - area.y;
+ if(classic)
+   {
+    buf_x -= left_margin;
+    if(buf_x < 0 || buf_y < 0)
+      return "";
+   }
+ buf_x /= 8;
+ buf_y /= 8;
 
  if(buf_x < 0 || buf_x >= scroll_width || // click not in MsgScroll area.
     buf_y < 0 || buf_y >= scroll_height)
@@ -1114,7 +1150,7 @@ std::string MsgScroll::get_token_string_at_pos(uint16 x, uint16 y)
 
  if(iter != msg_buf.end())
    {
-    token = (*iter)->get_text_at_pos(buf_x);
+    token = (*iter)->get_text_at_pos(buf_x, classic);
     if(token)
     {
        DEBUG(0,LEVEL_DEBUGGING,"Token at (%d,%d) = %s\n",buf_x, buf_y, token->s.c_str());
@@ -1186,7 +1222,7 @@ inline void MsgScroll::drawLine(Screen *screen, MsgLine *msg_line, uint16 line_y
    {
     token = *iter;
 	token->font->drawString(screen, token->s.c_str(), area.x + left_margin + total_length * 8, area.y+line_y*8, token->color, font_highlight_color); //FIX for hardcoded font height
-	total_length += token->s.length();
+	total_length += token->length();
    }
 }
 

@@ -163,7 +163,7 @@ public:
     void collect_input();
 
     bool input();
-    void print(const char *s = NULL);
+    void print(const char *s = NULL, bool formatted = false);
     const std::string &get_input()  { return in_str; }
     const std::string &get_output() { return out_str; }
     void set_input(std::string s) { in_str = s; }
