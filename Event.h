@@ -510,6 +510,7 @@ friend class Magic; // FIXME
  static bool u6_list_raw_key(SDL_Keycode sym);                   // PB-4b-5c-5c-2b: a key the Cast list returns raw
  bool u6_cast_extended_key(const SDL_Keysym &key);
  bool u6_cast_mouse(uint8 own);                                  // PB-4b-5c-5c-2b / 5d-1: a press in the Cast list's read
+ bool u6_look_list_mouse(uint8 own);
  bool u6_ench_inv = false;                                      // PB-4b-5c-5d-4c-2: Enchant's list read with the inventory over the list (04C0 0x92)
  bool u6_ench_switched() const;                                 // (that state while Enchant's read waits)
  bool u6_ench_cursor = false;                                   // PB-4b-5c-5d-4c-1: the map cursor shown for Enchant's list at 0492 1 (hidden when it closes)

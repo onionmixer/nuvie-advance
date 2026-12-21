@@ -149,7 +149,8 @@ public:
  void u6_selftest_click(int row);
  void u6_selftest_button(int right);
  GUI_status u6_selftest_cancel() { return cancel_spell(); }           // §189: the production cancellation
- void u6_press_panel(sint16 x, sint16 y); // PB-4b-5c-5d-1: 0x15C2B at the 320 x 200 pixel
+ uint8 u6_press_panel(sint16 x, sint16 y, bool look = false); // 0x15C2B at the 320 x 200 pixel
+ void u6_look_result(uint8 code, int rec);
  void u6_selftest_mouse(int x, int y, int button) { MouseDown(area.x + x, area.y + y, button); }
 
  protected:
@@ -173,7 +174,6 @@ public:
  void u6_draw_page();        // [U6 orig] 0x21833: EBB6, EBAA, EBAD..EBB0
  uint8 u6_circle_start(uint8 circle);
  bool u6_look_key(const SDL_Keysym &key);
- void u6_look_result(uint8 code, int rec);
  void u6_dir_key(int dir);   // [U6 orig] 0x16016: 0 up, 4 down, 6 left, 2 right
  sint8 u6_find(uint8 q);
  void u6_row_press(int row); // [U6 orig] 0x15C80

@@ -1085,9 +1085,9 @@ void SpellView::u6_row_press(int row)
 	}
 }
 
-/* [U6 orig] PB-4b-5c-5d-1: 0x15C2B - a press on the Cast list's panel (04C0 0xA1), either button: y 0x58-0x67, x 0xB0-0xEF the circle / page
+/* [U6 orig] PB-4b-5c-5d-1: 0x15C2B - a press on the spell list's panel (04C0 0xA1), either button: y 0x58-0x67, x 0xB0-0xEF the circle / page
  * buttons 0xA2 + n (EBAD[n] FF: no code), x > 0xB8, y 0x10-0x4F the row (past EBAA: no code); B6AF = B6B1 = -1 in both. Else nothing */
-void SpellView::u6_press_panel(sint16 x, sint16 y)
+uint8 SpellView::u6_press_panel(sint16 x, sint16 y, bool look)
 {
 	Event *event = Game::get_game()->get_event();
 	if(y >= 0x58 && y < 0x68 && x >= 0xB0 && x < 0xF0)
@@ -1095,13 +1095,24 @@ void SpellView::u6_press_panel(sint16 x, sint16 y)
 		const int n = (x - 0xB0) >> 4;
 		event->u6_set_pick(-1, -1);
 		if(u6_tgt[n] != 0xFF)
+		{
+			if(look)
+				return (uint8)(0xA2 + n);
 			event->u6_raw_spell_page((uint16)(0xA2 + n));
+		}
 	}
 	else if(x > 0xB8 && y >= 0x10 && y < 0x50)
 	{
 		event->u6_set_pick(-1, -1);
-		u6_row_press((y - 0x10) >> 3);
+		const int row = (y - 0x10) >> 3;
+		if(look)
+		{
+			event->u6_pick_rec = row;
+			return row < u6_ebaa ? 0x8E : 0;
+		}
+		u6_row_press(row);
 	}
+	return 0;
 }
 
 GUI_status SpellView::MouseDown(int x, int y, int button)

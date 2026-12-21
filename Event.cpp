@@ -12377,6 +12377,70 @@ bool Event::u6_cast_mouse(uint8 own) {
   return true;
 }
 
+// [U6 orig] 0x15D54: fresh mouse presses during Look's object read with A1 visible.
+bool Event::u6_look_list_mouse(uint8 own) {
+  SpellView *sv = view_manager->get_spell_view();
+  if (!u6_cursor_active() || mode != LOOK_MODE || !looking_at_spellbook || !u6_held_read() || gui->get_locked_widget()
+      || !sv || view_manager->get_current_view() != (View *) sv || !sv->u6_classic_view() || sv->u6_is_kept()
+      || !(own & ((1 << SDL_BUTTON_LEFT) | (1 << SDL_BUTTON_RIGHT))))
+    return false;
+  if (!u6_mouse_fresh) {
+    if (!(view_manager->u6_mouse_btn & ((own & (1 << SDL_BUTTON_LEFT)) ? 2 : 1)))
+      return false;
+    u6_pp_mouse_own |= own;
+    u6_pp_mouse_claimed = true;
+    return true;
+  }
+
+  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
+  if (x < 0 || x > 0x13F || y < 0 || y > 0xC7)
+    return false;
+  u6_pp_mouse_own |= own;
+  u6_pp_mouse_claimed = true;
+  u6_note_cursor(x, y);
+
+  const U6MouseHit zone = u6_mouse_hit(x, y);
+  uint8 code = 0;
+  switch (zone.region) {
+    case U6MouseHit::PANEL:
+      code = sv->u6_press_panel(x, y, true);
+      break;
+    case U6MouseHit::MAP: {
+      const uint8 z = player->get_actor()->get_z();
+      const uint16 wx = WRAPPED_COORD(map_window->get_cur_x() + (x >> 4), z);
+      const uint16 wy = WRAPPED_COORD(map_window->get_cur_y() + (y >> 4), z);
+      u6_set_pick(wx, wy);
+      if (!u6_map_pick_rec(wx, wy, z)) {
+        if (getenv("U6_OBJLIST_TRACE"))
+          fprintf(stderr, "U6OBJLIST stop: Look spell list mouse map pick query failed at %u,%u (HEAD fallback)\n",
+                  (unsigned) wx, (unsigned) wy);
+        sv->close_look();
+        return true;
+      }
+      code = 0x8E;
+      break;
+    }
+    case U6MouseHit::BAR:
+      if (own & (1 << SDL_BUTTON_RIGHT))
+        game->get_command_bar()->select_action(zone.command);
+      else
+        code = 0x81 + zone.command;
+      break;
+    case U6MouseHit::REST:
+      u6_set_pick(-1, -1);
+      code = 0x8F;
+      break;
+  }
+  if (getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST Look mouse code %02X record %d pick %d,%d focus %u\n",
+            (unsigned) code, u6_pick_rec, u6_pick_x, u6_pick_y, (unsigned) u6_look_list_0492);
+  if (code >= 0xA2 && code <= 0xA5)
+    u6_raw_spell_page(code);
+  else if (code)
+    sv->u6_look_result(code, code == 0x8E ? u6_pick_rec : -1);
+  return true;
+}
+
 bool Event::u6_ench_read() const {
   SpellView *sv = view_manager->get_spell_view();
   return game->get_game_type() == NUVIE_GAME_U6 && magic && magic->is_waiting_for_spell() && sv && sv->u6_event_read() && view_manager->get_current_view() == (View *) sv;
@@ -13936,6 +14000,8 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
   if (routable && (u6_dir_read() || (u6_dir_answered && !u6_mouse_fresh))) // (this event's poll may have answered the read: 04BC 0 still)
     return u6_dir_mouse(own);
   if (routable && (u6_loop_mouse(own) || u6_cast_mouse(own) || u6_ench_mouse(own)))
+    return true;
+  if (routable && u6_look_list_mouse(own))
     return true;
   if (!routable || !game_type_u6() || !game->is_orig_style() || !u6_pp_read())
     return false;
