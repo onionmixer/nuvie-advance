@@ -632,6 +632,9 @@ friend class Magic; // FIXME
  bool u6_sdir_inv_key(SDL_Keysym key);    // PB-4b-5c-3b-2a: its keys but the directions (InventoryView::KeyDown)
  bool u6_spell_dir_keep_pick = false; // PB-4b-5c-3b-1: the read's returned key keeps B6AF / B6B1 (cancelAction's clear skipped)
  bool u6_instrument_read();
+ void u6_instrument_return(SDL_Keycode key);
+ void u6_use_read_combat(InventoryView *iv);
+ bool u6_scroll_read_return(bool well, uint16 code);
  bool u6_use_read_panel_key(const SDL_Event *event);
  int u6_spell_panel_action(int ch, int fkey, int button = -1);
  bool u6_sdir_panel_key(const SDL_Event *event); // PB-4b-5c-3a / 3b-1: a panel key of the logical view (a traced stop, 3c)
@@ -763,7 +766,9 @@ friend class Magic; // FIXME
  bool u6_dir_answered = false; // a held button answered a direction read since the last mouse event
  uint8 u6_pp_mouse_own = 0;
  bool u6_scroll_read_key(const SDL_Keysym &key, char ascii);
- bool u6_fountain_left_release = false;
+ uint8 u6_use_read_mouse_own = 0;
+ bool u6_use_read_mouse(const SDL_Event *e, bool routable, GUI_Widget *locked);
+ uint16 u6_use_read_mouse_panel(sint16 x, sint16 y);
  bool u6_pp_mouse(const SDL_Event *e, bool routable);
  void u6_pp_mouse_discarded(const SDL_Event *e);
  static bool u6_pp_obj_zone(sint16 x, sint16 y); // plan 109 §513 PB-4b-4b-1: 0x15747's object rectangles (04C0 0x92)

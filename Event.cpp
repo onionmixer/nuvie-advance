@@ -690,14 +690,7 @@ bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
         else if ((sym < SDLK_KP_DIVIDE || sym > SDLK_KP_PERIOD) && ascii >= '0' && ascii <= '9')
           digit = ascii;
       }
-      // [U6 orig] 0x32A08-0x32A1A: a digit plays and reads again. The returned exit key is spent.
-      input.key = digit >= 0 ? digit : SDLK_UNKNOWN;
-      if (!message(CB_DATA_READY, (char *) &input)) {
-        callback_target = 0;
-        endAction(); // KEYINPUT -> USE_MODE
-        if (mode == USE_MODE)
-          endAction(true);
-      }
+      u6_instrument_return(digit >= 0 ? digit : SDLK_UNKNOWN);
       return true;
     }
     // callback should return a true value if it handled the event
@@ -4779,6 +4772,23 @@ bool Event::u6_instrument_read() {
   return n == OBJ_U6_PANPIPES || n == OBJ_U6_HARPSICHORD || n == OBJ_U6_HARP || n == OBJ_U6_LUTE || n == OBJ_U6_XYLOPHONE;
 }
 
+// [U6 orig] 0x32A08-0x32A1A: a digit plays and reads again; a returned exit is spent.
+void Event::u6_instrument_return(SDL_Keycode key) {
+  input.key = key;
+  if (!message(CB_DATA_READY, (char *) &input)) {
+    callback_target = 0;
+    endAction(); // KEYINPUT -> USE_MODE
+    if (mode == USE_MODE)
+      endAction(true);
+  }
+}
+
+void Event::u6_use_read_combat(InventoryView *iv) {
+  const int member = iv->get_party_member_num();
+  if (member > 0 && member < game->get_party()->get_party_size())
+    iv->simulate_CB_callback();
+}
+
 // [U6 orig] 0x16DE9-0x16F4C: ordinary panel keys (DS:098B = 0). Tab keeps its existing path.
 bool Event::u6_use_read_panel_key(const SDL_Event *event) {
   const SDL_Keysym &key = event->key.keysym;
@@ -4805,10 +4815,7 @@ bool Event::u6_use_read_panel_key(const SDL_Event *event) {
   if (!code)
     return false;
   if (code < 0) { // [U6 orig] 0x16E31-0x16E52: inventory combat hit always keeps reading.
-    // The negative action is inventory-only. Its viewed member is DS:04B3.
-    const int member = panel->get_party_member_num();
-    if (member > 0 && member < game->get_party()->get_party_size())
-      view_manager->get_inventory_view()->simulate_CB_callback();
+    u6_use_read_combat(view_manager->get_inventory_view());
     return true;
   }
   if (code == 0x90 || code == 0x92)
@@ -4829,8 +4836,12 @@ bool Event::u6_scroll_read_key(const SDL_Keysym &key, char ascii) {
   ev.key.keysym = key;
   if (u6_use_read_panel_key(&ev))
     return true;
+  return u6_scroll_read_return(well, (key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_MODE)) ? 0 : (uint8) ascii);
+}
+
+bool Event::u6_scroll_read_return(bool well, uint16 code) {
   if (well)
-    return scroll->u6_fountain_answer((key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_MODE)) ? 0 : (uint8) ascii);
+    return scroll->u6_fountain_answer(code);
 
   // [U6 orig] 0x35738-0x3573D: the Codex discards the returned word and resumes the ending.
   scroll->set_input_mode(false);
@@ -11374,6 +11385,103 @@ static U6MouseHit u6_mouse_hit(sint16 x, sint16 y) {
   return {U6MouseHit::REST, -1};
 }
 
+// [U6 orig] 0x15E9F with 04BE=1: decode controls first, then 0x15EE1's object-zone fallback.
+uint16 Event::u6_use_read_mouse_panel(sint16 x, sint16 y) {
+  View *panel = view_manager->u6_logical_view();
+  if (!panel || panel->Status() != WIDGET_VISIBLE)
+    return 0;
+  if (panel == view_manager->get_party_view()) {
+    const U6PartyHit hit = u6_panel_mouse_list(x, y, view_manager->get_party_view()->u6_row_offset(),
+                                             game->get_party()->get_party_size());
+    if (hit.write_row)
+      u6_pick_rec = hit.row;
+    return hit.code;
+  }
+
+  InventoryView *iv = view_manager->get_inventory_view();
+  const bool inv = panel == iv;
+  if (!inv && panel != view_manager->get_actor_view())
+    return 0;
+  const int button = u6_panel_mouse_button(x, y, inv ? iv : NULL);
+  if (button == 4) {
+    u6_use_read_combat(iv);
+    return 0;
+  }
+  if (button >= 0) {
+    const int code = button == 5 ? 0x95 : button == 6 ? 0x96 : u6_spell_panel_action(-1, -1, button);
+    if (code == 0x90 || code == 0x92)
+      u6_pick_rec = -1;
+    return code;
+  }
+  if (inv && u6_pp_obj_zone(x, y)) {
+    int rec, px, py;
+    if (u6_panel_obj_hit(x, y, rec, px, py)) {
+      u6_pick_rec = rec;
+      u6_pick_dark = 0;
+      u6_set_pick(px, py);
+    }
+    return 0x8E;
+  }
+  return 0;
+}
+
+// A press claimed by the reader owns its release even after the view changes or Use completes.
+bool Event::u6_use_read_mouse(const SDL_Event *e, bool routable, GUI_Widget *locked) {
+  if ((e->type != SDL_MOUSEBUTTONDOWN && e->type != SDL_MOUSEBUTTONUP)
+      || (e->button.button != SDL_BUTTON_LEFT && e->button.button != SDL_BUTTON_RIGHT))
+    return false;
+  const uint8 own = (uint8) (1u << e->button.button);
+  const bool owned = (u6_use_read_mouse_own & own) != 0;
+  u6_use_read_mouse_own &= (uint8) ~own;
+  if (e->type == SDL_MOUSEBUTTONUP)
+    return owned;
+  if (!routable || game->user_paused() || view_manager->gumps_are_active() || !game->is_orig_style())
+    return false;
+
+  const bool well = scroll->u6_fountain_question(), wait = scroll->u6_key_wait_on();
+  const bool instrument = u6_instrument_read();
+  if (locked && !(locked == scroll && (well || wait)))
+    return false;
+  if (!well && !wait && !instrument)
+    return false;
+
+  u6_use_read_mouse_own |= own;
+  if (!u6_mouse_fresh)
+    return true;
+
+  // 0x1642B: use the scaled event snapshot before SDL rewrites widget coordinates.
+  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
+  const U6MouseHit zone = u6_mouse_hit(x, y);
+  uint16 code = 0;
+  switch (zone.region) {
+    case U6MouseHit::PANEL:
+      code = u6_use_read_mouse_panel(x, y);
+      break;
+    case U6MouseHit::MAP:
+      code = 0x8E;
+      break;
+    case U6MouseHit::BAR:
+      if (e->button.button == SDL_BUTTON_RIGHT)
+        game->get_command_bar()->select_action(zone.command); // 0x15CAD
+      else
+        code = 0x81 + zone.command;
+      break;
+    case U6MouseHit::REST:
+      u6_set_pick(-1, -1);
+      code = 0x8F;
+      break;
+  }
+  if (code && !u6_raw_panel(code, NULL, true)) {
+    if (instrument) {
+      input.type = EVENTINPUT_KEY;
+      input.action_key_type = OTHER_KEY;
+      u6_instrument_return(SDLK_UNKNOWN);
+    } else
+      u6_scroll_read_return(well, code);
+  }
+  return true;
+}
+
 /* [U6 orig] plan 109 §513 PB-4b-5c-5b-16: a press while Wizard Eye reads (0x24B1B: 04BE 0). Only 0x80 moves the eye and counts (0x24B22); every
  * other code is the next read. Fresh: the map's direction 0x80 (u6_eye_poll moves), its centre 0x8F; 0xA9 (the right button, 2CC5 set) 0x15747's pick, 2CC5's
  * code and at most the latch's 0x8E (0x17107-0x17131): nothing is run; an icon left 0x81 + n, right 2CC5 (0x15CAD); region 3 0x8F, B6AF = B6B1 = -1. A
@@ -13313,24 +13421,9 @@ void Event::u6_pp_map_end(const MapCoord &loc, Actor *a) {
 bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
   GUI_Widget *locked = gui->get_locked_widget();
   const bool visible_lock = locked && locked->Status() == WIDGET_VISIBLE;
-  if ((e->type == SDL_MOUSEBUTTONUP || e->type == SDL_MOUSEBUTTONDOWN)
-      && e->button.button == SDL_BUTTON_LEFT) {
-    if (e->type == SDL_MOUSEBUTTONUP && u6_fountain_left_release) {
-      u6_fountain_left_release = false;
-      u6_pp_mouse_claimed = true;
-      return true;
-    }
-    if (e->type == SDL_MOUSEBUTTONDOWN) {
-      u6_fountain_left_release = false;
-      // 0x1642B: use the event snapshot, before SDL2 rewrites widget coordinates.
-      if (routable && visible_lock && locked == scroll && u6_mouse_fresh
-          && u6_mouse_hit(view_manager->u6_mouse_x, view_manager->u6_mouse_y).region == U6MouseHit::MAP
-          && scroll->u6_fountain_answer(0x8E)) {
-        u6_fountain_left_release = true;
-        u6_pp_mouse_claimed = true;
-        return true;
-      }
-    }
+  if (u6_use_read_mouse(e, routable, visible_lock ? locked : NULL)) {
+    u6_pp_mouse_claimed = true;
+    return true;
   }
   routable = routable && !visible_lock;
   if (routable && u6_tk_focus >= 0 && e->type != SDL_MOUSEBUTTONDOWN && !u6_mouse_fresh && view_manager->u6_mouse_btn)
@@ -13557,8 +13650,8 @@ void Event::u6_pp_mouse_list(sint16 x, sint16 y) {
 /* plan 109 §513 PB-4b-4a: a release discarded while an effect runs (Game::update_once) ends the hook's ownership of its button */
 void Event::u6_pp_mouse_discarded(const SDL_Event *e) {
   if ((e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP)
-      && e->button.button == SDL_BUTTON_LEFT)
-    u6_fountain_left_release = false;
+      && e->button.button < 8)
+    u6_use_read_mouse_own &= (uint8) ~(1u << e->button.button);
   if (e->type == SDL_MOUSEBUTTONUP && e->button.button < 8)
     u6_pp_mouse_own &= (uint8) ~(1u << e->button.button);
 }

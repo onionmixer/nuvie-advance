@@ -5884,6 +5884,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"prompt-state")) { Event *e=g->get_event(); lua_pushinteger(L,(int)e->get_last_mode()); lua_pushboolean(L,e->get_input()->get_direction); lua_pushboolean(L,e->get_input()->get_text); lua_pushboolean(L,g->get_map_window()->get_show_use_cursor()); return 4; } // §220e: + the use cursor // plan 109i-42 §220c (test only): last_mode, get_direction, get_text
     else if(!strcmp(op,"inv-cursor")) { lua_pushboolean(L,g->get_view_manager()->get_inventory_view()->selftest_show_cursor()); return 1; } // plan 109i-42 §220b (test only): the inventory cursor shown
     else if(!strcmp(op,"cmd-select")) { g->get_command_bar()->select_action((sint8)luaL_checkinteger(L,2)); lua_pushinteger(L,g->get_command_bar()->get_selected_action()); return 1; } // plan 109i-42 §220a (test only): the right-click command (CommandBar::select_action)
+    else if(!strcmp(op,"cmdbar-show")) { g->get_command_bar()->Show(); return 0; } // (test only): Game shows the bar after the load hook
     else if(!strcmp(op,"drop-key")) { // plan 109i-42 §219z (test only): the D key's ActionDrop from MOVE_MODE, no cleanup -> the mode, select_from_inventory
         Event *e=g->get_event(); if(e->get_mode()!=MOVE_MODE) return luaL_error(L,"drop-key needs MOVE_MODE");
         ActionDrop(NULL); lua_pushinteger(L,(int)e->get_mode()); lua_pushboolean(L,e->get_input()->select_from_inventory); return 2; }
