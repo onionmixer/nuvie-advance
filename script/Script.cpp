@@ -633,14 +633,19 @@ static bool get_tbl_field_string(lua_State *L, const char *index, char *field, u
 
 bool ScriptThread::u6_tk_current(lua_State *caller) const
 {
+   return u6_location_spell(0x15, caller);
+}
+
+bool ScriptThread::u6_location_spell(uint8 spell_num, lua_State *caller) const
+{
    U6ObjListBridge *b = U6ObjListBridge::get();
    if((caller && caller != L) || state != NUVIE_SCRIPT_GET_TARGET || !u6_magic_active
       || !b->active() || b->generation() != u6_magic_generation || b->effects_frame_refused())
       return false;
    lua_getglobal(L, "g_magic_spell_num");
-   bool tk = lua_tointeger(L, -1) == 0x15;
+   const bool matches = lua_tointeger(L, -1) == spell_num;
    lua_pop(L, 1);
-   return tk;
+   return matches;
 }
 
 uint8 ScriptThread::resume_with_location(MapCoord loc, int u6_tk_rec)
@@ -5765,6 +5770,13 @@ static int nscript_u6_selftest_effects(lua_State *L)
         char b[160]; snprintf(b,sizeof(b),"snap %d %d %d ev %d %d claimed %d",(int)vm->u6_mouse_btn,(int)vm->u6_mouse_x,(int)vm->u6_mouse_y,
           (int)e.button.x-(int)g->get_game_x_offset(),(int)e.button.y-(int)g->get_game_y_offset(),ev->u6_pp_mouse_claimed?1:0);
         lua_pushinteger(L,ev->get_mode()); lua_pushstring(L,b); return 2; }
+    else if(!strcmp(op,"u6-shared-cell")) { // test only, read-only
+        int x, y;
+        lua_pushboolean(L, g->get_event()->u6_shared_cell(x, y));
+        lua_pushinteger(L, x);
+        lua_pushinteger(L, y);
+        return 3;
+    }
     else if(!strcmp(op,"u6-0497")) { lua_pushinteger(L,g->get_event()->u6_0497_get()); return 1; } // plan 109 §513 PB-4b-5c-3b-1 (test only, read-only): ds:0497
     else if(!strcmp(op,"cmdbar-selected")) { lua_pushinteger(L,g->get_command_bar()->get_selected_action()); return 1; } // plan 109 §513 PB-4b-4a (test only, read-only): ds:2CC5's mirror
     else if(!strcmp(op,"mouse-event")) { // plan 109 §513 W6-1b-2b-2a (test only): a mouse motion (state mask, window x / y) through GUI::HandleEvent

@@ -135,6 +135,7 @@ class Magic : public CallBack {
     uint16 callback(uint16 msg, CallBack *caller, void *data = NULL);
     bool process_script_return(uint8 ret);
     bool resume(MapCoord location, int u6_tk_rec = -2);
+    bool u6_location_spell(uint8 spell_num);
     bool u6_tk_current(struct lua_State *caller = NULL);
     bool resume(uint8 dir);
     bool resume_with_spell_num(uint8 spell_num);

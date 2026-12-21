@@ -599,17 +599,21 @@ friend class Magic; // FIXME
  bool u6_tk_view_code(int code);
  void u6_tk_member_action(int code, int member, SDL_Keycode sym, bool clear_miss);
  bool u6_tk_mouse(uint8 own);
- bool u6_tk_location_ready(int rec, int x, int y, bool square, uint16 &level);
- void u6_tk_location_resume(int rec, int x, int y, uint16 level, sint8 return_focus);
- bool u6_tk_location_end(int rec, int x, int y, int map_dark = -1, sint8 return_focus = -1, int dir = -1);
+ bool u6_spell_location_ready(int rec, int x, int y, bool square, uint16 &level, uint8 spell = 0x15);
+ void u6_spell_location_resume(int rec, int x, int y, uint16 level, sint8 return_focus);
+ bool u6_spell_pick_cell(int cx, int cy, uint8 spell = 0x15);
+ bool u6_spell_location_end(int rec, int x, int y, int map_dark = -1, sint8 return_focus = -1, int dir = -1, int cx = -1, int cy = -1, uint8 spell = 0x15);
  void u6_tk_panel_erase(View *panel);
  void u6_tk_reset();
  bool u6_spell_dir_hidden = false; // PB-4b-5c-3a: a spell's direction read (04BE 0) with no keyboard cursor (0497 0)
+ bool u6_shared_cell(int &cx, int &cy) const { cx = u6_sdir_cx; cy = u6_sdir_cy; return u6_cell_known; }
  int u6_0497_get() const { return u6_0497; } // PB-4b-5c-3b-1 (the test op u6-0497, read-only)
  bool u6_spell_dir_focus = false; // PB-4b-5c-3b-1: the map focus (0492 1) in a spell's direction read, its cell 0493 / 0494 below
  // [U6 orig] 0x16DCB / 0x16B23: idle and spell directions share the screen cell, even after ESC.
- bool u6_cell_known = false; // both coordinates and a range covering 0..10 are established
+ bool u6_cell_known = false; // logical coordinates are valid
+ void u6_store_cell(int cx, int cy);
  int u6_sdir_cx = 5, u6_sdir_cy = 5;
+ sint8 u6_sdir_range = 7; // ds:0495
  void u6_seed_cell();
  void u6_move_cell(int dx, int dy);
  void u6_place_cell();
@@ -787,6 +791,8 @@ friend class Magic; // FIXME
  void u6_pp_mouse_panel(sint16 x, sint16 y);
  void u6_pp_mouse_stats(sint16 x, sint16 y); // plan 109 §513 PB-4b-4b-3: 0x158F7 by the mouse
  void u6_pp_mouse_list(sint16 x, sint16 y); // plan 109 §513 PB-4b-4b-4: 0x1585F by the mouse
+ static bool u6_ordinary_ground_command(EventMode command);
+ bool u6_ordinary_ground_read();
  bool u6_first_prompt(); // §220c: the first-level object prompt of Look, Talk or Drop (0x1421B -> 0x17099)
  bool u6_prompt_key(const SDL_Event *event); // §220c: true if the key was taken
 

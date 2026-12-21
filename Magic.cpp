@@ -803,6 +803,11 @@ bool Magic::cast_spell_directly(uint8 spell_num)
     return false;
 }
 
+bool Magic::u6_location_spell(uint8 spell_num)
+{
+	return is_waiting_for_location() && !u6_refused && magic_script->u6_location_spell(spell_num);
+}
+
 bool Magic::u6_tk_current(lua_State *caller)
 {
 	return is_waiting_for_location() && !u6_refused && magic_script->u6_tk_current(caller);
