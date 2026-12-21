@@ -616,6 +616,7 @@ friend class Magic; // FIXME
  bool u6_spell_dir_inv = false; // PB-4b-5c-3b-2a: the inventory focus (0492 2, 04C0 0x92) in a spell's direction read
  bool u6_spell_dir_retained = false; // PB-4b-5c-3b-2b-3: 0492 still 2 on party (0x171B7) or stats (0x1713C)
  bool u6_idle_stats_cursor(int dir = -1);
+ bool u6_idle_stats();
  bool u6_idle_party();
  void u6_sdir_stats_cursor(int c, bool show); // 0x16125 on stats, including the restored panel at the Cast's end
  void u6_sdir_stats_enter();             // 0x158F7 with 04BE 0

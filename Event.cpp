@@ -13112,6 +13112,15 @@ const char *Event::u6_dir_cell_do(bool doll, int rec) {
   return NULL;
 }
 
+bool Event::u6_idle_stats() {
+  ActorView *av = view_manager->get_actor_view();
+  return game_type_u6() && !game->is_new_style() && map_window->get_interface() == INTERFACE_NORMAL
+      && (mode == MOVE_MODE || mode == EQUIP_MODE) && u6_held_read() && !game->get_converse()->running()
+      && !game->get_gui()->get_locked_widget() && !scroll->is_input_open() && !scroll->get_page_break()
+      && !u6_latch_pending && !u6_rest_guard_read && u6_tk_focus < 0 && !map_window->u6_wizard_eye_active()
+      && av && view_manager->get_current_view() == av && view_manager->u6_logical_view() == av;
+}
+
 // [U6 orig] 0x1713C -> 0x13ADB keeps 0499. 0x164EC / 0x16CAD redraw even a blocked move.
 bool Event::u6_idle_stats_cursor(int dir) {
   ActorView *av = view_manager->get_actor_view();

@@ -505,6 +505,27 @@ void ActorView::set_show_cursor(bool state)
 	update_display = true;
 }
 
+void ActorView::open_inventory()
+{
+	Game *game = Game::get_game();
+	Event *event = game->get_event();
+	ViewManager *view_manager = game->get_view_manager();
+	const bool keep_focus = event->u6_idle_stats() && event->u6_focus2();
+	view_manager->set_inventory_mode();
+	if(keep_focus)
+		view_manager->get_inventory_view()->grab_focus();
+}
+
+GUI_status ActorView::callback(uint16 msg, GUI_CallBack *caller, void *data)
+{
+	if(caller == inventory_button)
+	{
+		open_inventory();
+		return GUI_YUM;
+	}
+	return View::callback(msg, caller, data);
+}
+
 void ActorView::select_button()
 {
 	ViewManager *view_manager = Game::get_game()->get_view_manager();
@@ -513,7 +534,7 @@ void ActorView::select_button()
 	if(cursor_pos.x == 1) // party
 		View::callback(BUTTON_CB, party_button, view_manager);
 	if(cursor_pos.x == 2) // inventory
-		View::callback(BUTTON_CB, inventory_button, view_manager);
+		open_inventory();
 	if(cursor_pos.x == 3) // right
 		View::callback(BUTTON_CB, right_button, view_manager);
 }

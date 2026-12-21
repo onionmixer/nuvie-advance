@@ -265,6 +265,12 @@ void ActionInventory(int const *params)
 			           || cur == (View *)VIEW_MANAGER->get_actor_view()))
 				EVENT->u6_pick_rec = params[0] - 1;
 		}
+		// [U6 orig] 0x16EDA: a member key on idle stats returns 0x90 at any focus.
+		if(params[0] > 0 && EVENT->u6_idle_stats())
+		{
+			EVENT->u6_raw_panel(0x90);
+			return;
+		}
 		if(!GAME->is_new_style())
 		{
 			VIEW_MANAGER->set_inventory_mode();
@@ -399,7 +405,7 @@ void ActionToggleView(int const *params)
 		if(u6_b6b3_panel_key())
 			EVENT->u6_pick_rec = -1;
 		if(VIEW_MANAGER->get_current_view() == ACTOR_VIEW)
-			VIEW_MANAGER->set_inventory_mode();
+			ACTOR_VIEW->open_inventory();
 		else if(VIEW_MANAGER->get_current_view() == INVENTORY_VIEW && !INVENTORY_VIEW->is_picking_pocket())
 			VIEW_MANAGER->set_actor_mode(true);
 	}

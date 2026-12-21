@@ -64,6 +64,7 @@ class ActorView : public View {
  bool u6_overdraw; // plan 109 §513 C3-2: an ungated 0x1DF45 drew the inventory parts over the stats panel (until 0x1D4DA)
  void u6_set_overdraw(bool v) { u6_overdraw = v; update_display = true; }
  void moveCursorToButton(sint8 button_num);
+ void open_inventory();
 
  protected:
 
@@ -74,6 +75,7 @@ class ActorView : public View {
  GUI_status MouseDown(int x, int y, int button);
  GUI_status KeyDown(SDL_Keysym key);
  GUI_status MouseWheel(sint32 x, sint32 y);
+ GUI_status callback(uint16 msg, GUI_CallBack *caller, void *data) override;
  void update_cursor();
  void select_button();
  public:
