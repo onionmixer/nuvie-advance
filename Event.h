@@ -48,6 +48,7 @@ class GameClock;
 class Player;
 class ViewManager;
 class InventoryView;
+class SpellView;
 class UseCode;
 class GUI;
 class GUI_Dialog;
@@ -414,6 +415,8 @@ friend class Magic; // FIXME
  bool using_control_cheat() { return in_control_cheat; }
  void set_control_cheat(bool control_cheat) { in_control_cheat = control_cheat; }
  bool is_looking_at_spellbook() { return looking_at_spellbook; }
+ unsigned long long u6_look_inventory_version = 0;
+ void u6_prepare_inventory_member(Actor *reader);
  View *u6_look_prev_view = NULL;   // plan 109 §513 3e: 0x302F7's saved 04C0 (the view before the spell list)
  bool u6_spellbook_look_end();     // plan 109 §513 3e: 0x302F7:172-175 (classic U6)
  void set_looking_at_spellbook(bool looking) { looking_at_spellbook = looking; }
@@ -681,6 +684,10 @@ friend class Magic; // FIXME
  void u6_pick_command(char cmd); // §246: Get 0x30F85 / Use 0x35809 / Look 0x302F7's own B6B3 changes on the model
  bool game_type_u6();
  void u6_place_look_cursor();
+ bool u6_look_inventory_key(const SDL_Event *event, GUI_Widget *locked);
+ bool u6_look_inventory_shown();
+ bool u6_look_list_tab(Actor *reader);
+ void u6_look_inventory_enter(SpellView *sv);
  void u6_look_list_focus(uint8 focus);
  bool u6_look_list_map_pick();
  bool u6_look_list_party_pick(uint8 slot);

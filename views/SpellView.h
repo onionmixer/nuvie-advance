@@ -116,6 +116,7 @@ public:
  bool u6_is_map_press() const { return u6_map_press; }
  bool u6_take_map_cast() { bool m = u6_map_cast; u6_map_cast = false; return m; }
  void u6_set_map_cast(bool m) { u6_map_cast = m; } // §220o: the icon Cast's raw key casts the cursor spell as a map press
+ bool u6_look_key(const SDL_Keysym &key);
  bool u6_classic_view() { return u6_classic(); }
  // [U6 orig] PB-4b-5c-5d-3d: 04C0 stays 0xA1 after Enchant's read (0x2498C) until the Cast's end: drawn, no input
  void u6_set_kept(bool k) { u6_kept = k; }
@@ -173,7 +174,6 @@ public:
  void u6_page_from_cursor(); // [U6 orig] 0x213E1's end: EBB1 from EBB3
  void u6_draw_page();        // [U6 orig] 0x21833: EBB6, EBAA, EBAD..EBB0
  uint8 u6_circle_start(uint8 circle);
- bool u6_look_key(const SDL_Keysym &key);
  void u6_dir_key(int dir);   // [U6 orig] 0x16016: 0 up, 4 down, 6 left, 2 right
  sint8 u6_find(uint8 q);
  void u6_row_press(int row); // [U6 orig] 0x15C80

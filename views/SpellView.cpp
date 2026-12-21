@@ -783,6 +783,7 @@ bool SpellView::u6_look_key(const SDL_Keysym &key)
 	Event *ev = Game::get_game()->get_event();
 	const SDL_Keycode sym = key.sym;
 	const uint8 focus = ev->u6_look_list_0492;
+	const bool inventory = ev->u6_look_inventory_shown();
 	const bool enter = sym == SDLK_RETURN || sym == SDLK_KP_ENTER;
 	if(Event::u6_modifier_only(sym))
 		return true;
@@ -795,19 +796,23 @@ bool SpellView::u6_look_key(const SDL_Keysym &key)
 			ev->u6_look_list_focus(0);
 		else
 		{
-			ev->u6_set_pick(-1, -1);
-			u6_look_result(0x8F, -1);
+			if(!inventory)
+				ev->u6_set_pick(-1, -1);
+			u6_look_result(inventory ? 0 : 0x8F, -1);
 		}
 		return true;
 	}
-	if(sym == SDLK_TAB && !(key.mod & KMOD_SHIFT) && focus)
-	{
-		if(focus == 2)
-			ev->u6_look_list_focus(1);
-		else if(getenv("U6_OBJLIST_TRACE"))
-			fprintf(stderr, "U6OBJLIST stop: Look spell list TAB at focus 1 keeps A1 (inventory overdraw deferred)\n");
+	if(sym == SDLK_TAB && !(key.mod & KMOD_SHIFT) && ev->u6_look_list_tab(caster))
 		return true;
-	}
+	// The switched panel's shortcuts retain their normal bindings in 6a.
+	const bool shift = (key.mod & KMOD_SHIFT) != 0;
+	if(inventory && ((!shift && ((sym >= SDLK_F1 && sym <= SDLK_F10) ||
+	                            sym == SDLK_MINUS || sym == SDLK_SLASH)) ||
+	                 (shift && (sym == SDLK_EQUALS || sym == SDLK_8)) ||
+	                 sym == SDLK_PLUS || sym == SDLK_ASTERISK ||
+	                 sym == SDLK_KP_PLUS || sym == SDLK_KP_MINUS ||
+	                 sym == SDLK_KP_MULTIPLY || sym == SDLK_KP_DIVIDE))
+		return false;
 	int dx, dy;
 	const int dir = ev->u6_spell_dir_key(sym, dx, dy);
 	if(dir >= 0)
@@ -819,8 +824,22 @@ bool SpellView::u6_look_key(const SDL_Keysym &key)
 				fprintf(stderr, "U6OBJLIST stop: Look spell list range FF adjacent pick (recorded)\n");
 			ev->u6_spell_step_cell(dx, dy);
 		}
-		else if(!(dir & 1))
+		else if(inventory && focus == 2)
+			Game::get_game()->get_view_manager()->get_inventory_view()->u6_cursor_move(dx, dy);
+		else if(!inventory && !(dir & 1))
 			u6_dir_key(dir);
+		else if(inventory)
+			u6_look_result(0, -1);
+		return true;
+	}
+	if(inventory && focus == 2 && (enter || sym == SDLK_l))
+	{
+		ev->u6_look_inventory_enter(this);
+		return true;
+	}
+	if(inventory && enter && !focus)
+	{
+		u6_look_result(0, -1);
 		return true;
 	}
 	if(enter || (focus && sym == SDLK_l))

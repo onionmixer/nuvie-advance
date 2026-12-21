@@ -181,6 +181,10 @@ bool ViewManager::init(GUI *g, Font *f, Party *p, Player *player, TileManager *t
 
 void ViewManager::reload()
 {
+ Event *event = Game::get_game()->get_event();
+ const bool look = event->is_looking_at_spellbook() && event->u6_cursor_active();
+ if(look)
+   event->u6_look_list_focus(0);
  u6_window = 0xB6D0; u6_ptext.clear_cells(); // plan 109 §513 C3-1b: a load starts with the message window (recorded)
  ++u6_view_version;u6_prompt_owners.clear();
  if(!Game::get_game()->is_new_style())
@@ -189,9 +193,13 @@ void ViewManager::reload()
  inventory_view->set_party_member(0);
 
  set_party_mode();
- Event *event = Game::get_game()->get_event();
- if(event->is_looking_at_spellbook() && event->u6_cursor_active())
-   event->u6_spellbook_look_end(); // Clear Look focus after selecting the loaded game's panel.
+ if(look)
+   {
+    event->u6_spellbook_look_end(); // Discard the saved panel after selecting the loaded game's panel.
+    event->set_looking_at_spellbook(false);
+    if(event->get_mode() == LOOK_MODE)
+      event->endAction(false);
+   }
  update();
  if(inventory_view && inventory_view->get_inventory_widget())
    inventory_view->get_inventory_widget()->u6_cache_shown(); // plan 109 §513 C1a: a load - the next 0x1E2B5's count
@@ -199,7 +207,7 @@ void ViewManager::reload()
 
 bool ViewManager::set_current_view(View *view)
 {
- ++u6_view_version;
+ const unsigned long long previous_version = u6_view_version++;
  uint8 cur_party_member;
 
  //actor_view->set_party_member(cur_party_member);
@@ -210,7 +218,15 @@ bool ViewManager::set_current_view(View *view)
  u6_logical = NULL; // plan 109 §513 W6-1b-1b-i: the shown view is 04C0 again
 
  if(current_view == view) // nothing to do if view is already the current_view.
-   return false;
+   {
+    if(view == inventory_view && member_src == inventory_view)
+      {
+       Event *event = Game::get_game()->get_event();
+       if(event->u6_look_inventory_version && event->u6_look_inventory_version == previous_version)
+         event->u6_look_inventory_version = u6_view_version;
+      }
+    return false;
+   }
 
  if(current_view != NULL)
    {

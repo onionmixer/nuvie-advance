@@ -2318,6 +2318,7 @@ bool Event::look(Obj *obj) {
       } else if (obj->obj_n == OBJ_U6_SPELLBOOK && u6_spellbook_opens(obj)) {
         // [U6 orig] plan 109i-42 §217b: a refused spellbook takes the ordinary Look below (its search finds nothing)
         looking_at_spellbook = true;
+        u6_look_inventory_version = 0;
         // [U6 orig] plan 109 §513 W6-1b-6b-3b: the list's 0x17099 read keeps the pick's ds:0492 - 0 after Enter on the map
         // cursor (16399.c 243-249) or a cursor hidden by space / ESC, 2 for the inventory focus (S14b-1), else 1 (a mouse
         // result leaves it, 16399.c 41-58)
@@ -2383,11 +2384,87 @@ void Event::u6_place_look_cursor() {
   map_window->set_show_cursor(true);
 }
 
+bool Event::u6_look_inventory_shown() {
+  return u6_look_inventory_version && u6_look_inventory_version == view_manager->u6_current_view_version()
+      && view_manager->get_current_view() == view_manager->get_inventory_view()
+      && view_manager->u6_logical_view() == view_manager->get_inventory_view();
+}
+
+bool Event::u6_look_inventory_key(const SDL_Event *event, GUI_Widget *locked) {
+  return event->type == SDL_KEYDOWN && !locked && mode == LOOK_MODE && looking_at_spellbook
+      && u6_cursor_active() && u6_look_inventory_shown()
+      && view_manager->get_spell_view()->u6_look_key(event->key.keysym);
+}
+
+// [U6 orig] 0x16979 / 0x16D89: inventory over A1, or focus 2 on the inventory already shown.
+bool Event::u6_look_list_tab(Actor *reader) {
+  const bool switched = u6_look_inventory_shown();
+  if (!u6_look_list_0492 && !switched)
+    return false;
+  if (u6_look_list_0492 == 2) {
+    u6_look_list_focus(1);
+    return true;
+  }
+  if (!u6_look_list_0492)
+    u6_seed_cell();
+  u6_look_list_focus(2);
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (!switched) {
+    view_manager->get_spell_view()->release_focus();
+    view_manager->set_current_view(iv);
+    u6_look_inventory_version = view_manager->u6_current_view_version();
+    u6_prepare_inventory_member(reader);
+    view_manager->u6_set_033a();
+    view_manager->u6_panel_refresh();
+  }
+  iv->set_show_cursor(true);
+  u6_panel_pixel();
+  return true;
+}
+
+// [U6 orig] 0x16A58: decode the command row before taking an object-read result.
+void Event::u6_look_inventory_enter(SpellView *sv) {
+  InventoryView *iv = view_manager->get_inventory_view();
+  int area, x, y;
+  iv->u6_cursor_cell(area, x, y);
+  u6_panel_pixel(true);
+  if (area == 3) { // INVAREA_COMMAND
+    const int code = u6_spell_panel_action(-1, -1, x);
+    if (code == 0x99 || code == 0x9A)
+      u6_raw_panel(code);
+    else if (code == -1) {
+      u6_use_read_combat(iv);
+      u6_pick_dark = 0;
+      u6_pick_rec = -1;
+      u6_set_pick(-1, -1);
+    } else if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: Look inventory command %02X deferred to B56-6b\n", (unsigned) code);
+    return;
+  }
+  int rec, px, py;
+  if (!u6_panel_cursor_values(rec, px, py)) {
+    if (getenv("U6_OBJLIST_TRACE"))
+      fprintf(stderr, "U6OBJLIST stop: Look inventory pick outside the model\n");
+    return;
+  }
+  u6_pick_dark = 0;
+  u6_pick_rec = rec;
+  u6_set_pick(px, py);
+  if (getenv("U6_OBJLIST_TRACE"))
+    fprintf(stderr, "U6OBJLIST Look inventory code 8E record %d pick %d,%d focus %u\n",
+            rec, px, py, (unsigned) u6_look_list_0492);
+  sv->u6_look_result(0x8E, rec);
+}
+
 void Event::u6_look_list_focus(uint8 focus) {
   if (u6_look_list_0492 == 1)
     map_window->set_show_cursor(false);
+  if (u6_look_list_0492 == 2 && u6_look_inventory_shown()) {
+    u6_panel_cursor_erase();
+    view_manager->get_inventory_view()->set_show_cursor(false);
+  }
   u6_look_list_0492 = focus;
-  u6_cmd_focus2 = false; // A1 has no panel cursor to commit (0x16125).
+  u6_cmd_focus2 = false; // The Look read owns its panel focus.
   if (focus == 1 && u6_cell_known)
     u6_place_look_cursor();
 }
@@ -2422,17 +2499,20 @@ bool Event::u6_look_list_party_pick(uint8 slot) {
 bool Event::u6_spellbook_look_end() {
   View *v = u6_look_prev_view;
   u6_look_prev_view = NULL;
-  if (u6_cursor_active()) {
-    if (u6_look_list_0492 == 1)
-      map_window->set_show_cursor(false);
-    u6_look_list_0492 = 0;
-    u6_cmd_focus2 = false;
-  }
+  const bool had_inventory = u6_look_inventory_version != 0;
+  const bool inventory = u6_look_inventory_shown();
+  if (u6_cursor_active())
+    u6_look_list_focus(0);
+  u6_look_inventory_version = 0;
   SpellView *sv = view_manager->get_spell_view();
-  // (only while the Look's spell list is still the panel: a load / another view replacing it drops the saved view)
-  if (!game_type_u6() || !v || !sv || v == (View *)sv || view_manager->get_current_view() != (View *)sv)
+  // A replacement or load invalidates the overdraw restore, even if it shows inventory again.
+  if (had_inventory && !inventory)
+    return true;
+  if (!game_type_u6() || !v || !sv || v == (View *)sv
+      || (!inventory && view_manager->get_current_view() != (View *)sv))
     return false;
-  sv->release_focus();
+  if (!inventory)
+    sv->release_focus();
   view_manager->set_current_view(v);
   v->set_party_member(0);
   view_manager->u6_set_033a();
@@ -6208,6 +6288,15 @@ bool Event::u6_tk_supplied() {
   return true;
 }
 
+// 0x169AC: inventory 92 uses the reader's roster slot (slot 0 aboard).
+void Event::u6_prepare_inventory_member(Actor *reader) {
+  InventoryView *iv = view_manager->get_inventory_view();
+  const int slot = player->u6_aboard() || !reader ? 0 : game->get_party()->get_member_num(reader);
+  iv->u6_set_solo_clamp_off(true);
+  iv->set_party_member((uint8) (slot < 0 ? 0 : slot));
+  iv->u6_set_solo_clamp_off(false);
+}
+
 bool Event::u6_cast_foreign_key(const SDL_Event *event) {
   const bool own = !u6_cast_foreign && u6_cast_focus == 1 && view_manager->u6_cast_list; // (PB-4b-5c-5c: 04C0 still 0xA1)
   if (!game_type_u6() || !(u6_cast_foreign || own))
@@ -6276,12 +6365,7 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
       // 0x13A67; then the inventory cursor
       InventoryView *iv = view_manager->get_inventory_view();
       if (iv && fv != (View *) iv) {
-        Actor *pa = player->get_actor();
-        int slot = player->u6_aboard() || !pa ? 0 : game->get_party()->get_member_num(pa);
-        if (slot < 0) slot = 0;
-        iv->u6_set_solo_clamp_off(true);
-        iv->set_party_member((uint8) slot);
-        iv->u6_set_solo_clamp_off(false);
+        u6_prepare_inventory_member(player->get_actor());
         view_manager->u6_set_logical((View *) iv);
         view_manager->u6_set_033a();
         view_manager->u6_panel_refresh();
@@ -13244,6 +13328,8 @@ bool Event::u6_focus2() {
     return u6_eye_focus == 2;
   if (u6_tk_focus >= 0)
     return u6_tk_focus == 2;
+  if (mode == LOOK_MODE && looking_at_spellbook && u6_look_inventory_shown())
+    return u6_look_list_0492 == 2;
   if (mode == KEYINPUT_MODE || mode == CAST_MODE) // (the Cast's list and its EBAB refresh, 259E6.c 82-84)
     return u6_cast_0492 == 2;
   if (mode == INPUT_MODE && (u6_mdir == 2 || u6_spell_dir_retained)) // (PB-4b-5c-5b-12: the stats / the list in a direction read)
