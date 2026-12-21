@@ -894,8 +894,10 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
         Event *ev = Game::get_game()->get_event();
         const int f = ev->u6_ench_0492();
         int f2 = f;
-        if(f == 2 && ev->u6_cursor_active() && ev->u6_ench_own_read())   // [U6 orig] PB-4b-5c-5d-4e: 0492 2 under 04C0 0xA1 - TAB 0492 1, space / ESC 0492 0 (swallowed),
-        {                                      // the rest as 0492 0 (16399's 0492-2 branches need 04C0 0x92 / 0x90)
+        // [U6 orig] A1 at 0492 2: TAB restores the retained map cell, cancel sets 0492 to 0,
+        // and Enter falls through to the list's own Enter.
+        if(f == 2 && ev->u6_cursor_active() && (ev->u6_ench_own_read() || ev->u6_cell_known))
+        {
             if(key.sym == SDLK_TAB && !(key.mod & KMOD_SHIFT))
             {
                 ev->u6_ench_focus2_tab();
@@ -907,7 +909,7 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
                 return GUI_YUM;
             }
             f2 = 0;
-        }                                      // (a Cast list's given target at 0492 2: not here - its 0493 / 0494, recorded)
+        }
         if(f == 1 && ev->u6_cursor_active())   // (PB-4b-5c-5d-4c-1: the map cursor's keys)
         {
             SDL_Event e;

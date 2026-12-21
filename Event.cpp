@@ -12742,6 +12742,10 @@ bool Event::u6_ench_own_read() const {
 }
 
 void Event::u6_ench_focus2_tab() {
+  if (!u6_ench_own_read()) { // The supplied staff leaves 0493 / 0494 in the shared cell.
+    u6_cast_cx = (sint8) u6_sdir_cx;
+    u6_cast_cy = (sint8) u6_sdir_cy;
+  }
   u6_ench_set0492(1);
   map_window->centerCursor();
   map_window->moveCursorRelative(u6_cast_cx - 5, u6_cast_cy - 5);
