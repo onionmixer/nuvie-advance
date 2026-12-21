@@ -122,6 +122,12 @@ void ConverseInterpret::collect_input()
 {
     ConvScript *cs = converse->script;
     converse_value cval = cs->peek();
+	// [U6 orig] 0x208F5 dispatches these opening statements without operands.
+	if(u6_opening_pending && (cval == U6OP_WAIT || cval == U6OP_ENDIF || cval == U6OP_ELSE || cval == U6OP_BYE))
+	{
+		add_val(cs->read());
+		return;
+	}
     // special cases
     if(cval == U6OP_JUMP) // 0xb0 (location)
     {
@@ -157,7 +163,9 @@ void ConverseInterpret::collect_input()
             // running (but this was supposed to be checked only in exec())
             if(!top_frame() || top_frame()->run) // "no frame" == run
                 eval(arg_num++);
-            if(u6_stop_now)
+			// [U6 orig] 0x2046E calls the evaluator at 0x1F1BE, which exits on A7 or A8.
+			// A completed opening IF leaves the next byte for the statement fetch.
+            if(u6_stop_now || (u6_opening_pending && cval == U6OP_IF))
                 break; // plan 109 §513 2b C3a: the statement is not collected further (step skips it)
         }
         else
@@ -223,6 +231,33 @@ void ConverseInterpret::step()
 
     while(!waiting() && !cs->overflow() && !converse->is_waiting_for_scroll())
     {
+		if(u6_opening_pending && get_run())
+		{
+			// [U6 orig] 0x208F5, 0x2096E-0x209A7: check only at the next statement fetch.
+			const converse_value c = cs->peek();
+			const bool low_control = c != 0 && c < 0x20 && c != '\n';
+			if(c >= 0xF0 || c == 0 || c == U6OP_ENDANSWER || low_control)
+			{
+				if(low_control)
+					converse->print("\nTry to print out a control char\n"); // ds:09ED
+				converse->print("\n"); // [U6 orig] 0x20D6E, ds:0999
+				// [U6 orig] 0x20D7A-0x20D8B: scan from the stop byte through the first F2.
+				uint32 f2 = cs->pos();
+				while(f2 < cs->get_buf_len() && cs->get_buffer()[f2] != U6OP_SCONVERSE)
+					f2++;
+				u6_opening_pending = false;
+				if(f2 == cs->get_buf_len())
+				{
+					fprintf(stderr, "U6OBJLIST stop: converse opening without an 0xF2 in the script\n");
+					stop();
+					break;
+				}
+				cs->seek(f2 + 1);
+				if(converse->is_waiting_for_scroll())
+					return;
+				continue;
+			}
+		}
         if(!u6_had_input && cs->peek() == U6OP_KEYWORDS && (!top_frame() || top_frame()->run)
            && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->get_view_manager()->u6_e79c_get())
         {   // [U6 orig] plan 109 §513 2b C3c: 0x2092C-0x20959 - an 0xEF with E79C != 0 is passed over raw to past the next 0xEE (no
@@ -289,7 +324,8 @@ void ConverseInterpret::step()
 #ifdef CONVERSE_DEBUG
             DEBUG(1,LEVEL_DEBUGGING, "Converse: skipped 0x%02x at %04x\n", cs->peek(), cs->pos());
 #endif
-            converse->print("[Tried to print a control char.]\n");
+			if(!u6_opening_pending || get_run())
+                converse->print("[Tried to print a control char.]\n");
             cs->skip();
         }
         exec(); // run it
@@ -297,7 +333,10 @@ void ConverseInterpret::step()
 
     if(cs->overflow() && !stopped)
     {
-        converse->print("\n[EOF]\n");
+		if(u6_opening_pending)
+			fprintf(stderr, "U6OBJLIST stop: converse opening without an 0xF2 in the script\n");
+		else
+            converse->print("\n[EOF]\n");
         stop();
     }
 }
@@ -955,6 +994,9 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
             break;
         }
         case U6OP_BYE: // 0xb6
+			// [U6 orig] 0x20967-0x2096C: BYE sets the end flag before the opening runner returns.
+			if(u6_opening_pending)
+				fprintf(stderr, "U6OBJLIST stop: converse BYE in the opening description\n");
             stop();
             break;
         case U6OP_NEW: // 0xb9 (npc, obj, qual, quant)
@@ -1158,7 +1200,10 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
             // [U6 orig] 0x20D3C-0x20D47: ds:0A8C starts with two line breaks.
             converse->print(converse->uses_u6_original_scroll() ? "\n\nYou see " : "\nYou see ");
             converse->print(converse->desc);
-            converse->print("\n");
+			if(converse->uses_u6_original_scroll())
+				u6_opening_pending = true;
+			else
+                converse->print("\n");
             break;
         case U6OP_SCONVERSE: // 0xf2
             break;

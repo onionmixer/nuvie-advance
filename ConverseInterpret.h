@@ -202,6 +202,7 @@ protected:
     uint32 u6_stmt_start = 0;  // plan 109 §513 2b C3b-2: the last statement's start (ds:E7A7, 0x20DBC), kept past flush()
     bool u6_ee_ran = false; // plan 109 §513 2b C3c: the frame an 0xEE closed was running (or none) - the original's main loop got it
     bool u6_had_input = false; // plan 109 §513 2b C3c: before it, E79C / E732 are an earlier talk's (or N-written)
+	bool u6_opening_pending = false; // [U6 orig] 0x20D66-0x20D8B: opening 0x208F5 call and its tail
     bool u6_look_run = false;  // plan 109 §513 2b C3b-2: the "look" rerun is running (0x2105E-0x2106F)
     uint32 u6_look_ret = 0;    // plan 109 §513 2b C3b-2: where it returns (E7AB = E7A7, 0x2106C: the input statement again)
     std::vector<uint32> u6_written; // plan 109 §513 2b C3b-2: script offsets a DATA write changed in this talk
