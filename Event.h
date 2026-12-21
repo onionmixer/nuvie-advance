@@ -510,6 +510,8 @@ friend class Magic; // FIXME
  int u6_ench_0492() const;                                      // PB-4b-5c-5d-4a: 0492 in that read when known (the target given in the Cast's list), else -1
  int u6_obj_press_cx = 5, u6_obj_press_cy = 5;                 // PB-4b-5c-5d-4d: a spell's object read ended by a map press with the map cursor shown (0492 1):
  bool u6_obj_press_map = false, u6_obj_press_inv = false;      // (PB-4b-5c-5d-4e: _inv - the inventory cursor shown: 0492 2)
+ bool u6_ench_inv_read = false;                                // (5d-5: that read took the inventory's GUI focus - released at its end)
+ sint8 u6_ench_start2 = -1;                                     // PB-4b-5c-5d-5: Enchant dispatched at 0492 2 (1: on the inventory, 0: another panel)
  void u6_ench_focus_commit();                                   // (5d-4e: the Cast end's commit flag from the list's 0492)
  bool u6_ench_own_read() const;
  void u6_ench_focus2_tab();                                     // PB-4b-5c-5d-4e: TAB in Enchant's list at 0492 2 under 04C0 0xA1

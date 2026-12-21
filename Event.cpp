@@ -9242,6 +9242,7 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
         if (focus == 1 && sv->u6_list_enter()) // (a given target: focus 0)
           u6_cast_0492 = 1; // [U6 orig] PB-4b-5c-5b-19: 0x16F8A before 0x259E6's EBAB refresh (0x16125(1): 0492 2 only)
         u6_eye_0492 = focus;
+        const bool ench_iv = view_manager->u6_cast_ebab == (View *) view_manager->get_inventory_view(); // (EBAB, the panel before the Cast's list)
         const bool done = magic->cast(&spell); // (Wizard Eye runs in it)
         u6_eye_0492 = -1;
         if (done && focus == u6_cast_0492) {
@@ -9251,6 +9252,8 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
             u6_tk_focus = focus; // [U6 orig] 0x23EA6: no focus or cell reset. A given target: the read is opened for u6_tk_supplied only
           else if (spell == 0x15 && focus == 3 && map_cast && magic->is_waiting_for_location())
             u6_tk_focus = 0; // [U6 orig] PB-4b-5c-5c: the key C (0497 0): the direction read's 0x165D6 writes 0492 0
+          else if (spell == 0x61 && focus == 2 && u6_cursor_active() && magic->is_waiting_for_obj() && !magic->u6_target_given())
+            u6_ench_start2 = ench_iv ? 1 : 0; // [U6 orig] PB-4b-5c-5d-5: a row press keeps 0492 2 (0x15C80); Enchant 0x24810 no 0492 write
         }
       } else
         magic->cast_spell_directly(input.spell_num);
@@ -9281,6 +9284,21 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
       get_target("");
       if (u6_cell)
         u6_place_cell();
+      if (u6_ench_start2 >= 0) {
+        // [U6 orig] PB-4b-5c-5d-5: Enchant's read at 0492 2 under 04C0 0x92 (0x24810, 0x17099 -> 0x16399, no cursor write): the inventory
+        // cursor at 0499 / 049A, 0493 / 0494 kept for a TAB - as the hidden read's TAB to the inventory, without its 5, 5
+        InventoryView *eiv = view_manager->get_inventory_view();
+        if (u6_ench_start2 == 1 && eiv && view_manager->get_current_view() == (View *) eiv) {
+          map_window->set_show_cursor(false);
+          eiv->set_show_cursor(true);
+          eiv->grab_focus();
+          u6_ench_inv_read = true;
+          input.select_from_inventory = true;
+          u6_panel_pixel();
+        } else if (getenv("U6_OBJLIST_TRACE"))
+          fprintf(stderr, "U6OBJLIST stop: Enchant's read at 0492 2 from a non-inventory panel (04C0 forced 0x92, PB-4b-5c-5d-5, recorded)\n");
+        u6_ench_start2 = -1;
+      }
       if (u6_tk_focus == 2 && !u6_cast_panel_start(U6_TK_TARGET)) {
         u6_tk_focus = -1;
         u6_cell_known = false;
@@ -9923,8 +9941,9 @@ void Event::endAction(bool prompt) {
     map_window->set_show_cursor(false);
     if (!game->is_new_style())
       view_manager->get_inventory_view()->set_show_cursor(false);
-    if (sdir_inv || tk_panel || mdir2) // after taking the command's focus above
+    if (sdir_inv || tk_panel || mdir2 || u6_ench_inv_read) // after taking the command's focus above (5d-5: Enchant's read begun at 0492 2)
       u6_release_inv_focus();
+    u6_ench_inv_read = false;
 //    game->set_mouse_pointer(0);
     return;
   } else if (!looking_at_spellbook) {
