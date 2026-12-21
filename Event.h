@@ -783,6 +783,7 @@ friend class Magic; // FIXME
  void u6_eye_panel(uint16 code);
  void u6_open_inv_panel(InventoryView *iv, int slot);
  bool u6_loop_mouse(uint8 own); // plan 109 §513 PB-4b-5c-5b-7: the command loop's presses off the map, the icons and the panel
+ bool u6_party_arrow_mouse(uint8 own);
  void u6_press_pass();
  bool u6_dir_read(); // a direction prompt's read on the original's screen (04BE 0)
  bool u6_dir_mouse(uint8 own);

@@ -11896,6 +11896,11 @@ static U6PartyHit u6_panel_mouse_list(sint16 x, sint16 y, int top, int size) {
   return {};
 }
 
+static bool u6_party_arrow_band(sint16 x, sint16 y) {
+  return x >= 0xA8 && x <= 0xB0
+      && ((y >= 0x19 && y <= 0x27) || (y >= 0x58 && y <= 0x67));
+}
+
 struct U6MouseHit {
   enum { MAP, BAR, PANEL, REST } region;
   sint8 command;
@@ -12412,7 +12417,11 @@ bool Event::u6_loop_mouse(uint8 own) {
   const bool roster = u6_idle_party();
   const bool selected_right = (own & (1 << SDL_BUTTON_RIGHT)) && game->get_command_bar()->get_selected_action() != -1;
   // [U6 orig] 0x15E75–0x15E9C: the roster's repeat takes priority over rows and arrows.
-  const bool a9 = selected_right && (strip || (roster && panel));
+  const bool party_arrow = u6_party_arrow_band(x, y)
+      && view_manager->get_current_view() == view_manager->get_party_view()
+      && view_manager->u6_logical_view() == view_manager->get_party_view()
+      && view_manager->get_party_view()->Status() == WIDGET_VISIBLE;
+  const bool a9 = selected_right && (strip || (roster && panel) || party_arrow);
   const bool map_a9 = selected_right && roster && zone.region == U6MouseHit::MAP;
   if (map_a9) {
     const uint8 z = player->get_actor()->get_z();
@@ -12425,7 +12434,7 @@ bool Event::u6_loop_mouse(uint8 own) {
     return false;
   }
   if (strip && !a9 && view_manager->get_current_view() == (View *) view_manager->get_party_view())
-    return false; // (its arrows reach x A8: the widget)
+    return false; // the roster arrow route follows the command loop
   u6_pp_mouse_own |= own;
   u6_pp_mouse_claimed = true;
   if (map_a9) {
@@ -14099,6 +14108,36 @@ void Event::u6_pp_map_end(const MapCoord &loc, Actor *a) {
   doAction();
 }
 
+bool Event::u6_party_arrow_mouse(uint8 own) {
+  if (!(own & ((1 << SDL_BUTTON_LEFT) | (1 << SDL_BUTTON_RIGHT))) || !u6_cursor_active()
+      || !u6_held_read() || u6_latch_pending || map_window->u6_wizard_eye_active()
+      || scroll->get_page_break() || scroll->is_input_open() || game->get_converse()->running())
+    return false;
+  PartyView *pv = view_manager->get_party_view();
+  if (!pv || view_manager->get_current_view() != pv || view_manager->u6_logical_view() != pv
+      || pv->Status() != WIDGET_VISIBLE)
+    return false;
+  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
+  // The widget also accepts y=24 at x=168..175. DOS rejects it.
+  if (!u6_party_arrow_band(x, y) && !(y == 0x18 && x >= 0xA8 && x < 0xB0))
+    return false;
+  const bool idle = mode == MOVE_MODE || u6_idle_party();
+  const bool target = u6_first_prompt() || u6_use_target_prompt() || mode == ATTACK_MODE
+      || (u6_cast_reading() && (magic->is_waiting_for_location() || magic->is_waiting_for_obj()));
+  if (!idle && !target)
+    return false;
+
+  // [U6 orig] 0x1585F -> 0x1718D/0x17193: scroll on fresh down and keep reading.
+  u6_pp_mouse_own |= own;
+  u6_pp_mouse_claimed = true;
+  if (u6_mouse_fresh) {
+    const U6PartyHit hit = u6_panel_mouse_list(x, y, pv->u6_row_offset(), game->get_party()->get_party_size());
+    if (hit.code)
+      u6_raw_panel(hit.code);
+  }
+  return true;
+}
+
 /* [U6 orig] plan 109 §513 PB-4b-4a: the mouse in Pickpocket's read - 16399.c 38-62's poll calls 0x15D54 (line 55; IDA 0x15D54-
  * 0x15F17 - Ghidra's body is broken) with 04BE = 1. Its region table ds:052B (inclusive, the first match): R0 (8, 8)-(0xA7, 0xA7) the map, R1 (8, 0xB0)-
  * (0xA7, 0xBF) the command icons, R2 (0xA8, 8)-(0x137, 0x67) the panel, R3 (0, 0)-(0x13F, 0xC7) the rest. Every case needs the fresh
@@ -14146,8 +14185,10 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
     return true;
   if (routable && u6_look_list_mouse(own))
     return true;
-  if (!routable || !game_type_u6() || !game->is_orig_style() || !u6_pp_read())
+  if (!routable || !game_type_u6() || !game->is_orig_style())
     return false;
+  if (!u6_pp_read())
+    return u6_party_arrow_mouse(own);
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
   const U6MouseHit zone = u6_mouse_hit(x, y);
   const bool r0 = zone.region == U6MouseHit::MAP, r1 = zone.region == U6MouseHit::BAR, r2 = zone.region == U6MouseHit::PANEL;
