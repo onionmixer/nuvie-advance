@@ -498,6 +498,20 @@ static bool u6_bios_key(const SDL_Keycode k) {
   return (k > 0 && k < 0x100) || (k >= SDLK_F1 && k <= SDLK_F10) || (k >= SDLK_INSERT && k <= SDLK_UP) || (k >= SDLK_KP_DIVIDE && k <= SDLK_KP_PERIOD);
 }
 
+static bool u6_read_panel_key(ViewManager *views, const SDL_Keysym &key, int ascii) {
+  View *panel = views->get_current_view();
+  if (!panel || panel->Status() != WIDGET_VISIBLE || (key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
+      || (panel != views->get_inventory_view() && panel != views->get_actor_view() && panel != views->get_party_view()))
+    return false;
+  if (ascii < 0 && (key.mod & KMOD_SHIFT)) {
+    if (key.sym == SDLK_8)
+      ascii = '*';
+    else if (key.sym == SDLK_EQUALS)
+      ascii = '+';
+  }
+  return (key.sym >= SDLK_F1 && key.sym <= SDLK_F10) || ascii == '*' || ascii == '+' || ascii == '-' || ascii == '/';
+}
+
 /* [U6 orig] PB-4b-5c-5b-5: while the walk's polls give a code the keys stay in the BIOS buffer: 15, the later ones lost. The next read
  * (0x154AE, 0x39C2C with ds:04AB 1) empties it and returns the last key: only that one is kept. nuvie's own switches act at once */
 bool Event::u6_keep_key(const SDL_Event *e) {
@@ -659,6 +673,37 @@ bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
     input.type = EVENTINPUT_KEY;
     input.key = sym;
     input.action_key_type = action_key_type;
+    const bool modifier_only = u6_modifier_only(sym);
+    if (game_type_u6() && game->is_orig_style() && last_mode == USE_MODE && usecode
+        && callback_target == static_cast<CallBack *>(static_cast<U6UseCode *>(usecode)) && callback_user_data
+        && (modifier_only || u6_bios_key(sym))) {
+      const uint16 n = reinterpret_cast<Obj *>(callback_user_data)->obj_n;
+      if (n == OBJ_U6_PANPIPES || n == OBJ_U6_HARPSICHORD || n == OBJ_U6_HARP || n == OBJ_U6_LUTE || n == OBJ_U6_XYLOPHONE) {
+        if (modifier_only)
+          return true; // A modifier or lock press alone produces no BIOS key.
+        const SDL_Keysym &key = event->key.keysym;
+        const int ascii = u6_key_ascii(event);
+        if (!u6_read_panel_key(view_manager, key, ascii)) {
+          // [U6 orig] 0x39C64: keypad 1-9 are extended; KP0 can return ASCII '0'.
+          int digit = -1;
+          if (!(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))) {
+            if (sym == SDLK_KP_0 && (key.mod & KMOD_NUM))
+              digit = SDLK_0;
+            else if ((sym < SDLK_KP_DIVIDE || sym > SDLK_KP_PERIOD) && ascii >= '0' && ascii <= '9')
+              digit = ascii;
+          }
+          // [U6 orig] 0x32A08-0x32A1A: a digit plays and reads again. The returned exit key is spent.
+          input.key = digit >= 0 ? digit : SDLK_UNKNOWN;
+          if (!message(CB_DATA_READY, (char *) &input)) {
+            callback_target = 0;
+            endAction(); // KEYINPUT -> USE_MODE
+            if (mode == USE_MODE)
+              endAction(true);
+          }
+          return true;
+        }
+      }
+    }
     // callback should return a true value if it handled the event
     if (action_key_type != CANCEL_ACTION_KEY && message(CB_DATA_READY, (char *) &input))
       return true;
