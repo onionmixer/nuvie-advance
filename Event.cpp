@@ -11781,7 +11781,7 @@ static U6MouseHit u6_mouse_hit(sint16 x, sint16 y) {
 }
 
 // [U6 orig] 0x15E9F with 04BE=1: decode controls first, then 0x15EE1's object-zone fallback.
-uint16 Event::u6_use_read_mouse_panel(sint16 x, sint16 y, bool guard) {
+uint16 Event::u6_use_read_mouse_panel(sint16 x, sint16 y, bool guard, bool cast) {
   View *panel = view_manager->u6_logical_view();
   if (!panel || panel->Status() != WIDGET_VISIBLE)
     return 0;
@@ -11800,13 +11800,19 @@ uint16 Event::u6_use_read_mouse_panel(sint16 x, sint16 y, bool guard) {
   const int button = u6_panel_mouse_button(x, y, inv ? iv : NULL);
   if (button == 4) {
     u6_use_read_combat(iv);
-    return 0;
-  }
-  if (button >= 0) {
+    if (!cast)
+      return 0;
+  } else if (button >= 0) {
     const int code = button == 5 ? 0x95 : button == 6 ? 0x96 : u6_spell_panel_action(-1, -1, button);
     if (code == 0x90 || code == 0x92)
       u6_pick_rec = -1;
     return code;
+  }
+  if (cast && inv) {
+    // 0x15747 clears the pick before testing the inventory rectangles.
+    u6_pick_dark = 0;
+    u6_pick_rec = -1;
+    u6_set_pick(-1, -1);
   }
   if (inv && u6_pp_obj_zone(x, y)) {
     int rec, px, py;
@@ -11825,7 +11831,7 @@ uint16 Event::u6_use_read_mouse_panel(sint16 x, sint16 y, bool guard) {
       u6_pick_dark = 0;
       u6_set_pick(px, py);
     }
-    return 0x8E;
+    return 0x8E; // 0x15747 reports a rectangle hit even for an empty slot.
   }
   return 0;
 }
@@ -12310,8 +12316,7 @@ bool Event::u6_loop_mouse(uint8 own) {
 /* [U6 orig] PB-4b-5c-5c-2b / 5d-1: 0x15D54 with 04BE 1 in the Cast's list read (the key C's too) and over a list switched to a panel. Fresh presses:
  * the map 0x8E with 0x15747's picks, either button (0x15E2D); an icon left 0x81 + n, returned (0x15E46), right ds:2CC5 only (0x15CAD); the list's
  * panel 0x15C2B, either button; the rest 0x8F with B6AF = B6B1 = -1 (0x15EFD). A second button: no press (0x16416). 0492 and its cell kept.
- * (04BE is tested before 2CC5, 0x15DC6: no 0xA9 here.) Not here: the panel over a switched list; a left press on the map in the own list is
- * SpellView::MouseDown's */
+ * (04BE skips A9.) A left press on the map in the own list is SpellView::MouseDown's. */
 bool Event::u6_cast_mouse(uint8 own) {
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
   SpellView *sv = view_manager->get_spell_view();
@@ -12329,7 +12334,7 @@ bool Event::u6_cast_mouse(uint8 own) {
   }
   const U6MouseHit zone = u6_mouse_hit(x, y);
   const bool right = (own & (1 << SDL_BUTTON_RIGHT)) != 0, on_map = zone.region == U6MouseHit::MAP;
-  if (on_map ? !right && list : zone.region == U6MouseHit::PANEL && !list)
+  if (on_map && !right && list)
     return false;
   if (list || !on_map) {
     u6_pp_mouse_own |= own;
@@ -12338,9 +12343,19 @@ bool Event::u6_cast_mouse(uint8 own) {
     u6_cursor_py = y;
     if (on_map) // (GUI coordinates)
       sv->MouseDown(x + game->get_game_x_offset(), y + game->get_game_y_offset(), SDL_BUTTON_LEFT);
-    else if (zone.region == U6MouseHit::PANEL)
-      sv->u6_press_panel(x, y);
-    else if (zone.region == U6MouseHit::REST) {
+    else if (zone.region == U6MouseHit::PANEL) {
+      if (list)
+        sv->u6_press_panel(x, y);
+      else {
+        const uint16 code = u6_use_read_mouse_panel(x, y, false, true);
+        if (getenv("U6_OBJLIST_TRACE"))
+          fprintf(stderr, "U6OBJLIST Cast panel code %02X\n", (unsigned) code);
+        if (code == 0x8E)
+          u6_cast_list_return(0x8E);
+        else if (code)
+          u6_cast_foreign_code(code);
+      }
+    } else if (zone.region == U6MouseHit::REST) {
       u6_set_pick(-1, -1);
       u6_cast_list_return(0x8F);
     } else if (right)
