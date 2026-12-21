@@ -1396,7 +1396,7 @@ bool Event::move(sint16 rel_x, sint16 rel_y) {
 /* Begin a conversation with an actor if him/her/it is willing to talk.
  * Returns true if conversation starts.
  */
-bool Event::perform_talk(Actor *actor) {
+bool Event::perform_talk(Actor *actor, const char *label) {
   ActorManager *actor_manager = game->get_actor_manager();
   Actor *pc = player->get_actor();
   uint8 id = actor->get_actor_num();
@@ -1404,6 +1404,8 @@ bool Event::perform_talk(Actor *actor) {
   if (game->get_game_type() != NUVIE_GAME_U6) {
     return game->get_script()->call_talk_to_actor(actor);
   }
+  if (label)
+    scroll->display_string(label);
   // [U6 orig] plan 109i-42 §274: 0x1EA97 stops the song (0x1EBC1) before 20AD3's refusals and runs 09A8 (0x1EBD5) after
   // them; Converse::start does both itself when it is reached
   U6ObjListBridge *u6b = U6ObjListBridge::get()->active() ? U6ObjListBridge::get() : NULL;
@@ -1428,7 +1430,7 @@ bool Event::perform_talk(Actor *actor) {
   // [U6 orig] plan 109 §513 2b C3b: 0x20AD3 prints no name - 0x1EBEC (Talk) prints it before, the Seance 0x24CF0 its record's
   // own; u6_talk_seance skips nuvie's name prints. u6_talk_redirect: the shrine / statue speaker (0x20B25-0x20B59: E796 = the
   // quality actor) - 0x20B8C skips the refusals for a speaker other than the record selected
-  const bool nm = !u6_talk_seance;
+  const bool nm = !u6_talk_seance && !label;
   const uint8 ebb4 = view_manager->u6_ebb4_get();
   if (actor->is_in_party() && (game->get_game_type() == NUVIE_GAME_U6 ? !u6_actor_available(actor, "talk") // [U6 orig] 0x1EE03 (§430)
                                                                       : !actor->is_onscreen())) {
@@ -1472,17 +1474,17 @@ bool Event::perform_talk(Actor *actor) {
     Converse *converse = game->get_converse();
     if (converse->start(actor))    // load and begin npc script
     {
+      const bool original_opening = converse->uses_u6_original_scroll() && !ebb4;
       if (nm)
       {
         // [U6 orig] 0x1EC73-0x1EC98: select the record or met name; 0x20D3C supplies the opening line breaks.
-        const bool original_opening = converse->uses_u6_original_scroll() && !ebb4;
         if (original_opening && !u6_talk_redirect && (!actor->is_met() || actor->is_in_party()))
           scroll->display_string(actor_text_name(actor));
         else
           scroll->display_string(actor->get_name());
-        if (!original_opening)
-          scroll->display_string("\n");
       }
+      if ((nm || label) && !original_opening)
+        scroll->display_string("\n");
       return (true);
     }
     // some actor that has no script: always display look-string on failure
@@ -1501,7 +1503,7 @@ bool Event::perform_talk(Actor *actor) {
 /* Talk to `actor'. Return to the prompt if no conversation starts.
  * Returns the result of the talk function.
  */
-bool Event::talk(Actor *actor) {
+bool Event::talk(Actor *actor, const char *label) {
   bool talking = true;
   if (game->user_paused())
     return (false);
@@ -1511,7 +1513,7 @@ bool Event::talk(Actor *actor) {
   if (!actor) {
     scroll->display_string("nothing!\n");
     talking = false;
-  } else if (!perform_talk(actor))
+  } else if (!perform_talk(actor, label))
     talking = false;
 
   if (!talking) {
@@ -1562,7 +1564,9 @@ bool Event::talk(Obj *obj) {
           || obj->obj_n == OBJ_U6_STATUE_OF_EXODUS)
       {
         u6_talk_redirect = true; // [U6 orig] plan 109 §513 2b C3b: E796 = the quality actor, not the record selected
-        const bool r = talk(actor_manager->get_actor(obj->quality));
+        // [U6 orig] 0x1EBEC / 0x1EC39-0x1EC71: the picked type selects ds:0970 "shrine" or ds:0977 "statue".
+        const char *label = obj->obj_n == OBJ_U6_SHRINE ? "shrine" : "statue";
+        const bool r = talk(actor_manager->get_actor(obj->quality), label);
         u6_talk_redirect = false;
         return r;
       }

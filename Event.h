@@ -320,9 +320,9 @@ friend class Magic; // FIXME
 
  bool talk_start();
  bool talk_cursor();
- bool talk(Actor *actor);
+ bool talk(Actor *actor, const char *label = NULL);
  bool talk(Obj *obj);
- bool perform_talk(Actor *actor);
+ bool perform_talk(Actor *actor, const char *label = NULL);
 
  bool attack();
 
