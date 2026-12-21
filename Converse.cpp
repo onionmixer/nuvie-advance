@@ -29,6 +29,7 @@
 #include "Party.h"
 #include "ViewManager.h"
 #include "ActorManager.h"
+#include "U6Actor.h"
 #include "SoundManager.h"
 #include "Event.h"
 #include "MapWindow.h"
@@ -645,31 +646,43 @@ void Converse::set_svar(uint8 varnum, const char *set)
 }
 
 
-/* Show portrait for npc `n'. The name will be shown for actors in the player
- * party, or those the player/avatar has met. The look-string will be shown for
- * anyone else.
- */
+std::string Converse::u6_portrait_caption(Actor *actor)
+{
+	// [U6 orig] 0x2F969, 0x2FC12-0x2FC40: actor 0 aliases 130 for the caption only.
+	if(actor->get_actor_num() == 0)
+		actor = actors->get_actor(130);
+	if(!actor)
+		return "";
+
+	const uint8 number = actor->get_actor_num();
+	// Keep the legacy shrine/statue captions. Item 39 handles the DOS redirect
+	// marker: the selected record's quality byte for types 0x189, 0x18D,
+	// 0x18E and 0x18F forces 0x1D15C when nonzero.
+	if(number >= 189 && (number <= 191 || (number <= 200 && actor->get_obj_n() == 0)))
+		return actors->look_actor(actor, false);
+
+	U6Actor *u6_actor = static_cast<U6Actor *>(actor);
+	// Both DOS caption branches use the roster name for party records, including the dead.
+	if(actor->is_in_party())
+		return u6_actor->u6_name();
+
+	// [U6 orig] 0x2FC19-0x2FC40: test the whole talk byte before 0x1EDC6.
+	// The record description fallback is 0x1D15C.
+	if(actor->get_talk_flags())
+	{
+		const char *name = npc_name(number);
+		return name ? name : "";
+	}
+	return u6_actor->u6_name();
+}
+
+/* Show portrait for npc `n'. */
 void Converse::show_portrait(uint8 n)
 {
-    Game * game = Game::get_game();
+    Game *game = Game::get_game();
     Actor *actor = (n == npc_num) ? npc : actors->get_actor(n);
-    const char *nameret = 0;
     if(!actor)
         return;
-    bool statue = (gametype == NUVIE_GAME_U6 && n >= 189 && n <= 191);
-    if(gametype == NUVIE_GAME_U6 && n == 0) // Pushme Pullyu
-    {
-        Actor *real_actor = game->get_actor_manager()->get_actor(130);
-        if(real_actor->is_met() || player->get_party()->contains_actor(real_actor))
-            nameret = npc_name(130);
-        else
-            nameret = actors->look_actor(real_actor, false);
-    }
-    else if((actor->is_met() || player->get_party()->contains_actor(actor))
-            && !statue) // they need to display statue of names
-        nameret = npc_name(n);
-    else
-        nameret = actors->look_actor(actor, false);
     if(gametype == NUVIE_GAME_U6)
         views->u6_set_e70d(NULL); // [U6 orig] plan 109 §513 2c-1: 0x2F969's end 0x2FC94 (also with the converse gump)
     if(game->using_new_converse_gump())
@@ -679,12 +692,13 @@ void Converse::show_portrait(uint8 n)
             views->close_current_view();
         ((ConverseGump *)scroll)->set_actor_portrait(actor);
     }
-    else if(gametype == NUVIE_GAME_U6 && !game->is_new_style())
+    else if(gametype == NUVIE_GAME_U6)
       {
+        const std::string caption = u6_portrait_caption(actor);
         // [U6 orig] plan 109 §513 W6-1b-1b-ii: the talk's 0x2F969 restores 04C0 at its end (2F969.c 134): in a talk 04C0 is
         // the view before it (0x20D10) though the portrait shows
         View *u6_prev = views->u6_logical_view();
-        views->set_portrait_mode(actor, (char *)nameret);
+        views->set_portrait_mode(actor, caption.c_str());
         View *pv = views->u6_logical_view(); // (the fill's 04B3 is there now: it goes with 04C0)
         if(u6_prev && pv && u6_prev != pv)
           {
@@ -695,7 +709,11 @@ void Converse::show_portrait(uint8 n)
         views->u6_set_logical(u6_prev);
       }
     else
-    	views->set_portrait_mode(actor, (char *)nameret);
+      {
+        const char *name = (actor->is_met() || player->get_party()->contains_actor(actor))
+                         ? npc_name(n) : actors->look_actor(actor, false);
+        views->set_portrait_mode(actor, name);
+      }
 }
 
 

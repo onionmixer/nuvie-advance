@@ -273,6 +273,7 @@ friend class Magic; // FIXME
  void get_target(const MapCoord &init, const char *prompt);
 // void get_obj_from_inventory(Actor *actor, const char *prompt);
  void display_portrait(Actor *actor, const char *name = NULL);
+ void display_look_portrait(Actor *actor);
 // Start a new action, setting a new mode and prompting for input.
  bool newAction(EventMode new_mode);
 // void doAction(sint16 rel_x = 0, sint16 rel_y = 0);

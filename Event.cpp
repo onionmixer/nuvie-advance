@@ -1057,6 +1057,20 @@ void Event::display_portrait(Actor *actor, const char *name) {
   view_manager->get_portrait_view()->set_waiting(true);
 }
 
+void Event::display_look_portrait(Actor *actor)
+{
+	const uint8 number = actor->get_actor_num();
+	const bool legacy_caption = number >= 189 &&
+	                            (number <= 191 || (number <= 200 && actor->get_obj_n() == 0));
+	if(game->get_game_type() == NUVIE_GAME_U6 && !legacy_caption)
+	{
+		const std::string caption = game->get_converse()->u6_portrait_caption(actor);
+		display_portrait(actor, caption.c_str());
+	}
+	else
+		display_portrait(actor);
+}
+
 /* Set callback & callback_user_data so that a message will be sent to the
  * caller when input has been gathered. */
 void Event::request_input(CallBack *caller, void *user_data) {
@@ -2293,7 +2307,7 @@ bool Event::look(Actor *actor) {
   // 8E50); the statues' actors (no word, nuvie's statue redirect) keep nuvie's portrait (recorded)
   bool u6_aboard_look = game->get_game_type() == NUVIE_GAME_U6 && player->u6_aboard() && actor->get_obj_n() != 0;
   if (actor->get_actor_num() != 0 && !u6_aboard_look) {
-    display_portrait(actor);
+    display_look_portrait(actor);
     had_portrait = view_manager->get_portrait_view()->get_waiting();
   }
 
@@ -6602,7 +6616,7 @@ void Event::u6_look_refresh() {
       pv->set_party_member((uint8) solo);
     Actor *a = game->get_party()->get_actor(pv->get_party_member_num());
     if (a) {
-      display_portrait(a); // the fill, its 033A, a new frame (04C0 0x9E kept in it)
+      display_look_portrait(a); // the fill, its 033A, a new frame (04C0 0x9E kept in it)
       return;
     }
   } else if (lv == (View *) view_manager->get_party_view() || lv == (View *) view_manager->get_actor_view()

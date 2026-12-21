@@ -171,6 +171,7 @@ public:
 
     void set_party_all_the_time(bool val) { party_all_the_time = val; }
     const char *npc_name(uint8 num);
+    std::string u6_portrait_caption(Actor *actor);
     void show_portrait(uint8 n);
     converse_value get_var(uint8 varnum)
      { return(varnum <= U6TALK_VAR__LAST_ ? variables[varnum].cv : 0x00); }
