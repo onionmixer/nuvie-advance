@@ -679,6 +679,10 @@ friend class Magic; // FIXME
  bool u6_map_pick_rec(int x, int y, int z); // 0x15747's map branch on the model (kept when the model cannot say: false)
  void u6_pick_command(char cmd); // §246: Get 0x30F85 / Use 0x35809 / Look 0x302F7's own B6B3 changes on the model
  bool game_type_u6();
+ void u6_place_look_cursor();
+ void u6_look_list_focus(uint8 focus);
+ bool u6_look_list_map_pick();
+ bool u6_look_list_party_pick(uint8 slot);
  uint8 u6_look_list_0492 = 0; // [U6 orig] plan 109 §513 W6-1b-6b-3b: ds:0492 at the Look's spell-list read (0 / 1 map / 2 inventory)
  bool u6_use_first_hidden = false, u6_use_first_free = false, u6_enter_pick = false; // [U6 orig] §220p: Use's first read ended hidden / free; a map-cursor Enter pick
  bool u6_use_target_prompt(); // §220p: Use's key / lockpick / potion / orb target read

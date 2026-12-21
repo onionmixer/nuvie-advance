@@ -172,6 +172,8 @@ public:
  void u6_page_from_cursor(); // [U6 orig] 0x213E1's end: EBB1 from EBB3
  void u6_draw_page();        // [U6 orig] 0x21833: EBB6, EBAA, EBAD..EBB0
  uint8 u6_circle_start(uint8 circle);
+ bool u6_look_key(const SDL_Keysym &key);
+ void u6_look_result(uint8 code, int rec);
  void u6_dir_key(int dir);   // [U6 orig] 0x16016: 0 up, 4 down, 6 left, 2 right
  sint8 u6_find(uint8 q);
  void u6_row_press(int row); // [U6 orig] 0x15C80

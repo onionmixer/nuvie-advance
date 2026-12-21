@@ -762,6 +762,102 @@ bool SpellView::u6_own_list_key(ActionKeyType k, SDL_Keycode sym)
 	return false;
 }
 
+// [U6 orig] 0x307B8–0x307CF: Look consumes the read's result and the displayed page.
+void SpellView::u6_look_result(uint8 code, int rec)
+{
+	Game *game = Game::get_game();
+	if(code == 0x8E && rec >= 0 && rec < u6_ebaa && game->get_magic()->get_spell(u6_ebb6[rec]))
+		game->get_magic()->show_spell_description(u6_ebb6[rec]);
+	else
+	{
+		if(code == 0x8E && rec >= u6_ebaa && getenv("U6_OBJLIST_TRACE"))
+			fprintf(stderr, "U6OBJLIST stop: Look spell list index %d outside %d displayed rows\n", rec, u6_ebaa);
+		game->get_scroll()->display_string(".\n");
+	}
+	close_look();
+}
+
+// [U6 orig] A1 uses the live 0492 before the list's own keys or raw return.
+bool SpellView::u6_look_key(const SDL_Keysym &key)
+{
+	Event *ev = Game::get_game()->get_event();
+	const SDL_Keycode sym = key.sym;
+	const uint8 focus = ev->u6_look_list_0492;
+	const bool enter = sym == SDLK_RETURN || sym == SDLK_KP_ENTER;
+	if(Event::u6_modifier_only(sym))
+		return true;
+	if(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_MODE))
+		return false;
+
+	if(sym == SDLK_ESCAPE || sym == SDLK_SPACE)
+	{
+		if(focus)
+			ev->u6_look_list_focus(0);
+		else
+		{
+			ev->u6_set_pick(-1, -1);
+			u6_look_result(0x8F, -1);
+		}
+		return true;
+	}
+	if(sym == SDLK_TAB && !(key.mod & KMOD_SHIFT) && focus)
+	{
+		if(focus == 2)
+			ev->u6_look_list_focus(1);
+		else if(getenv("U6_OBJLIST_TRACE"))
+			fprintf(stderr, "U6OBJLIST stop: Look spell list TAB at focus 1 keeps A1 (inventory overdraw deferred)\n");
+		return true;
+	}
+	int dx, dy;
+	const int dir = ev->u6_spell_dir_key(sym, dx, dy);
+	if(dir >= 0)
+	{
+		ev->u6_b6d9 = dir;
+		if(focus == 1)
+		{
+			if(ev->u6_shared_range() == -1 && getenv("U6_OBJLIST_TRACE"))
+				fprintf(stderr, "U6OBJLIST stop: Look spell list range FF adjacent pick (recorded)\n");
+			ev->u6_spell_step_cell(dx, dy);
+		}
+		else if(!(dir & 1))
+			u6_dir_key(dir);
+		return true;
+	}
+	if(enter || (focus && sym == SDLK_l))
+	{
+		if(focus != 1)
+		{
+			u6_enter();
+			ev->u6_set_pick(-1, -1);
+		}
+		else if(!ev->u6_look_list_map_pick())
+		{
+			if(getenv("U6_OBJLIST_TRACE"))
+				fprintf(stderr, "U6OBJLIST stop: Look spell list map pick query failed (HEAD fallback)\n");
+			if(enter)
+				show_spell_description();
+			else
+				close_look();
+			return true;
+		}
+		u6_look_result(0x8E, ev->u6_pick_rec);
+		return true;
+	}
+	if(focus == 1 && !(key.mod & KMOD_SHIFT) && sym >= SDLK_1 && sym <= SDLK_9
+	   && ev->u6_look_list_party_pick(sym - SDLK_1))
+	{
+		u6_look_result(0x8E, ev->u6_pick_rec);
+		return true;
+	}
+	if(Event::u6_list_raw_key(sym) || sym == SDLK_TAB || sym == SDLK_INSERT
+	   || (sym >= SDLK_F1 && sym <= SDLK_F10) || (sym >= SDLK_KP_DIVIDE && sym <= SDLK_KP_PERIOD))
+	{
+		u6_look_result(0, -1);
+		return true;
+	}
+	return false;
+}
+
 /* Move the cursor around
  */
 GUI_status SpellView::KeyDown(SDL_Keysym key)
@@ -772,6 +868,11 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
         return GUI_YUM;
     KeyBinder *keybinder = Game::get_game()->get_keybinder();
     ActionType a = keybinder->get_ActionType(key);
+    Event *ev = Game::get_game()->get_event();
+    if(u6_classic() && ev->u6_cursor_active() && ev->is_looking_at_spellbook()
+       && Game::get_game()->get_view_manager()->get_current_view() == this
+       && u6_look_key(key))
+        return GUI_YUM;
 
     // [U6 orig] PB-4b-5c-5d-4a: Enchant's list (0x2498C, 04C0 0xA1) with 0492 0 - 16399.c 438-470: space / ESC 0x8F with B6AF = B6B1 = FFFF
     // ("none"); Enter 0492 = 1, the first book's quality as the cursor, B6B3 its cell, B6AF = B6B1 = FFFF, 0x8E; a direction the list's
@@ -844,7 +945,6 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
         return GUI_PASS;
 
     // [U6 orig] PB-4b-5c-5c-2a: the Cast icon's own list (04C0 0xA1) with 0492 0 / 2, the original layout
-    Event *ev = Game::get_game()->get_event();
     if(!event_mode && u6_classic() && ev->u6_cast_icon && ev->u6_cursor_active() && Game::get_game()->get_view_manager()->u6_cast_list
        && !ev->u6_cast_foreign && (u6_list_focus == 0 || u6_list_focus == 2) && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
        && u6_own_list_key(keybinder->GetActionKeyType(a), key.sym))

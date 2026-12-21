@@ -2347,6 +2347,8 @@ bool Event::look(Obj *obj) {
           u6_look_prev_view = view_manager->get_current_view(); // [U6 orig] plan 109 §513 3e: uVar12 = 04C0 before 0xA1
         view_manager->set_spell_mode(reader, obj, false);
         view_manager->get_current_view()->grab_focus();
+        if (u6_cursor_active() && u6_look_list_0492 == 1 && u6_cell_known)
+          u6_place_look_cursor();
         return false;
       }
     }
@@ -2376,12 +2378,56 @@ void Event::u6_selected_xy(int *x, int *y) {
 // [U6 orig] 0x302F7 (0x30700..): a spellbook that is not readable opens the spell list only if 0x19D00 finds a direct
 // child and the picked square B6AF/B6B1 is within 1 of roster[2C54] (signed 16-bit abs, no wrap) or the book is contained
 // (flags & 0x18). A spellbook's tile is a single square, so B6AF/B6B1 is its own square. INTERFACE_NORMAL as look_sign.
+void Event::u6_place_look_cursor() {
+  u6_place_cell();
+  map_window->set_show_cursor(true);
+}
+
+void Event::u6_look_list_focus(uint8 focus) {
+  if (u6_look_list_0492 == 1)
+    map_window->set_show_cursor(false);
+  u6_look_list_0492 = focus;
+  u6_cmd_focus2 = false; // A1 has no panel cursor to commit (0x16125).
+  if (focus == 1 && u6_cell_known)
+    u6_place_look_cursor();
+}
+
+// [U6 orig] 0x16A3A–0x16A52: use the retained cell and the ordinary map pick.
+bool Event::u6_look_list_map_pick() {
+  const MapCoord c = map_window->get_cursorCoord();
+  u6_note_cursor_square(c.x, c.y, c.z);
+  u6_set_pick(c.x, c.y);
+  u6_pick_dark = 0;
+  return u6_map_pick_rec(c.x, c.y, c.z);
+}
+
+// [U6 orig] 0x16D2B–0x16D86: only eligible top-row party slots give a pick.
+bool Event::u6_look_list_party_pick(uint8 slot) {
+  Party *party = player->get_party();
+  if (slot >= party->get_party_size())
+    return false;
+  Actor *member = party->get_actor(slot);
+  if (!member)
+    return false;
+  const MapCoord c = player->u6_aboard() ? u6_centre_loc() : member->get_location();
+  u6_set_pick(c.x, c.y);
+  u6_pick_rec = member->get_actor_num();
+  u6_pick_dark = 0;
+  return true;
+}
+
 /* [U6 orig] plan 109 §513 2c-1 stage 3e: every close of the Look's spell list ends at 302F7.c 172-175 - 04B3 = 0 (0x13A67
  * puts the solo slot there: set_party_member's clamp), 033A = 1, 04C0 = the view before the list (nuvie went to the
  * inventory view and kept the member). E70D stays: 0x1E2B5 still draws its actor. */
 bool Event::u6_spellbook_look_end() {
   View *v = u6_look_prev_view;
   u6_look_prev_view = NULL;
+  if (u6_cursor_active()) {
+    if (u6_look_list_0492 == 1)
+      map_window->set_show_cursor(false);
+    u6_look_list_0492 = 0;
+    u6_cmd_focus2 = false;
+  }
   SpellView *sv = view_manager->get_spell_view();
   // (only while the Look's spell list is still the panel: a load / another view replacing it drops the saved view)
   if (!game_type_u6() || !v || !sv || v == (View *)sv || view_manager->get_current_view() != (View *)sv)

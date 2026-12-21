@@ -5735,6 +5735,26 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"latch-pending")) { lua_pushboolean(L,g->get_event()->u6_latch_pending); lua_pushboolean(L,g->user_paused()); return 2; } // plan 109 §513 W6-1b-6b-2b-2 (test only, read-only): ds:0578 left set, the user paused
     else if(!strcmp(op,"cursor-px")) { Event *e=g->get_event(); lua_pushinteger(L,e->u6_cursor_px); lua_pushinteger(L,e->u6_cursor_py); return 2; } // plan 109 §513 PB-4b-3b (test only): B6A3 / B6A5 read
     else if(!strcmp(op,"cursor-px-set")) { Event *e=g->get_event(); e->u6_cursor_px=(sint16)luaL_checkinteger(L,2); e->u6_cursor_py=(sint16)luaL_checkinteger(L,3); return 0; } // plan 109 §513 W6-1b-6a-2b (test only): B6A3 / B6A5
+    else if(!strcmp(op,"map-cursor-pixels")) { // Test the drawn cursor mask at a specified 16x16 map cell.
+        MapWindow *mw = g->get_map_window();
+        const int x = mw->X() + 16 * luaL_checkinteger(L, 2), y = mw->Y() + 16 * luaL_checkinteger(L, 3);
+        g->get_gui()->Display();
+        Screen *screen = g->get_screen();
+        const Tile *tile = g->get_tile_manager()->get_cursor_tile();
+        int count = 0, matching = 0;
+        for(int dy = 0; dy < 16; dy++)
+            for(int dx = 0; dx < 16; dx++) {
+                const uint8 color = tile->data[dy * 16 + dx];
+                if(color == 0xff)
+                    continue;
+                count++;
+                if(screen->selftest_raw(x + dx, y + dy) == screen->selftest_colour(color))
+                    matching++;
+            }
+        lua_pushinteger(L, matching);
+        lua_pushinteger(L, count);
+        return 2;
+    }
     else if(!strcmp(op,"look-list-0492")) { Event *e=g->get_event(); lua_pushinteger(L,e->u6_look_list_0492); lua_pushboolean(L,e->is_looking_at_spellbook()); lua_pushboolean(L,e->u6_cmd_focus2); return 3; } // plan 109 §513 W6-1b-6b-3b (test only, read-only)
     else if(!strcmp(op,"oob-state")) { // plan 109 §513 W6-1b-2b-1 (test only, read-only): 04B3 past the roster, its panel bytes
         ViewManager *vm=g->get_view_manager(); InventoryView *iv=vm->get_inventory_view();

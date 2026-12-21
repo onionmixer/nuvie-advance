@@ -189,6 +189,9 @@ void ViewManager::reload()
  inventory_view->set_party_member(0);
 
  set_party_mode();
+ Event *event = Game::get_game()->get_event();
+ if(event->is_looking_at_spellbook() && event->u6_cursor_active())
+   event->u6_spellbook_look_end(); // Clear Look focus after selecting the loaded game's panel.
  update();
  if(inventory_view && inventory_view->get_inventory_widget())
    inventory_view->get_inventory_widget()->u6_cache_shown(); // plan 109 §513 C1a: a load - the next 0x1E2B5's count
