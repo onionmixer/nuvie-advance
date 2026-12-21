@@ -12351,11 +12351,25 @@ bool Event::u6_ench_focus1_key(const SDL_Event *event) {
   if (dir >= 0) {
     u6_b6d9 = dir;
     const int nx = u6_cast_cx + u6_dir_step_x[dir], ny = u6_cast_cy + u6_dir_step_y[dir];
-    if (nx >= 0 && nx <= 10 && ny >= 0 && ny <= 10) {
-      u6_cast_cx = (sint8) nx;
-      u6_cast_cy = (sint8) ny;
-      map_window->moveCursorRelative(u6_dir_step_x[dir], u6_dir_step_y[dir]);
+    if (u6_sdir_range == -1) { // [U6 orig] 0x16B38: adjacent pick with focus and cell retained
+      const MapCoord centre = u6_centre_loc();
+      const int x = centre.x + nx - 5, y = centre.y + ny - 5;
+      u6_cursor_px = nx * 16;
+      u6_cursor_py = ny * 16;
+      u6_pick_dark = 0;
+      u6_set_pick(x, y);
+      if (u6_map_pick_rec(x, y, centre.z))
+        u6_ench_return(0x8E);
+      return true;
     }
+    // [U6 orig] 0x16ACA-0x16B29: same bounds and signed range as u6_spell_step_cell.
+    if (nx < 0 || nx > 10 || ny < 0 || ny > 10
+        || game->get_script()->call_get_combat_range(abs(nx - 5), abs(ny - 5)) > u6_sdir_range)
+      return true;
+    u6_cast_cx = (sint8) nx;
+    u6_cast_cy = (sint8) ny;
+    map_window->moveCursorRelative(u6_dir_step_x[dir], u6_dir_step_y[dir]);
+    u6_store_cell(nx, ny);
     return true;
   }
   const int dch = sym == SDLK_KP_5 ? -1 : u6_key_ascii(event);
