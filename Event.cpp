@@ -2318,7 +2318,7 @@ bool Event::look(Obj *obj) {
       } else if (obj->obj_n == OBJ_U6_SPELLBOOK && u6_spellbook_opens(obj)) {
         // [U6 orig] plan 109i-42 §217b: a refused spellbook takes the ordinary Look below (its search finds nothing)
         looking_at_spellbook = true;
-        u6_look_inventory_version = 0;
+        u6_look_panel_version = 0;
         // [U6 orig] plan 109 §513 W6-1b-6b-3b: the list's 0x17099 read keeps the pick's ds:0492 - 0 after Enter on the map
         // cursor (16399.c 243-249) or a cursor hidden by space / ESC, 2 for the inventory focus (S14b-1), else 1 (a mouse
         // result leaves it, 16399.c 41-58)
@@ -2384,36 +2384,38 @@ void Event::u6_place_look_cursor() {
   map_window->set_show_cursor(true);
 }
 
-bool Event::u6_look_inventory_shown() {
-  return u6_look_inventory_version && u6_look_inventory_version == view_manager->u6_current_view_version()
-      && view_manager->get_current_view() == view_manager->get_inventory_view()
-      && view_manager->u6_logical_view() == view_manager->get_inventory_view();
+bool Event::u6_look_panel_shown() {
+  return u6_look_panel_version && u6_look_panel_version == view_manager->u6_current_view_version()
+      && view_manager->get_current_view() == view_manager->u6_logical_view();
 }
 
-bool Event::u6_look_inventory_key(const SDL_Event *event, GUI_Widget *locked) {
+bool Event::u6_look_panel_key(const SDL_Event *event, GUI_Widget *locked) {
   return event->type == SDL_KEYDOWN && !locked && mode == LOOK_MODE && looking_at_spellbook
-      && u6_cursor_active() && u6_look_inventory_shown()
+      && u6_cursor_active() && u6_look_panel_shown()
       && view_manager->get_spell_view()->u6_look_key(event->key.keysym);
 }
 
-// [U6 orig] 0x16979 / 0x16D89: inventory over A1, or focus 2 on the inventory already shown.
+// [U6 orig] 0x16979 / 0x16D89: TAB moves between the map and the panel cursor.
 bool Event::u6_look_list_tab(Actor *reader) {
-  const bool switched = u6_look_inventory_shown();
-  if (!u6_look_list_0492 && !switched)
-    return false;
-  if (u6_look_list_0492 == 2) {
+  const bool switched = u6_look_panel_shown();
+  const uint8 focus = u6_look_list_0492;
+  InventoryView *iv = view_manager->get_inventory_view();
+  if (!focus) {
+    if (!switched)
+      return false;
+    u6_seed_cell();
+  }
+  if (focus == 2 || (!focus && view_manager->get_current_view() != iv)) {
     u6_look_list_focus(1);
     return true;
   }
-  if (!u6_look_list_0492)
-    u6_seed_cell();
   u6_look_list_focus(2);
-  InventoryView *iv = view_manager->get_inventory_view();
-  if (!switched) {
-    view_manager->get_spell_view()->release_focus();
+  if (view_manager->get_current_view() != iv) {
+    if (!switched)
+      view_manager->get_spell_view()->release_focus();
     view_manager->set_current_view(iv);
-    u6_look_inventory_version = view_manager->u6_current_view_version();
-    u6_prepare_inventory_member(reader);
+    u6_look_panel_version = view_manager->u6_current_view_version();
+    u6_prepare_inventory_member(switched ? player->get_actor() : reader);
     view_manager->u6_set_033a();
     view_manager->u6_panel_refresh();
   }
@@ -2422,23 +2424,80 @@ bool Event::u6_look_list_tab(Actor *reader) {
   return true;
 }
 
-// [U6 orig] 0x16A58: decode the command row before taking an object-read result.
-void Event::u6_look_inventory_enter(SpellView *sv) {
+// [U6 orig] 0x17099: handled panel codes redraw and continue the Look read.
+void Event::u6_look_panel_code(uint16 code) {
+  View *panel = view_manager->get_current_view();
+  ActorView *av = view_manager->get_actor_view();
   InventoryView *iv = view_manager->get_inventory_view();
-  int area, x, y;
-  iv->u6_cursor_cell(area, x, y);
+  const bool panel_focus = u6_look_list_0492 == 2;
+  int col = 0, row = 3;
+  if (panel_focus) {
+    if (panel == av)
+      col = av->u6_cursor_button();
+    else
+      iv->u6_cursor_0499(col, row);
+  }
+  if (code == 0x91) { // [U6 orig] 0x17134 -> 0x171B7: clear focus without committing a pick.
+    if (u6_look_list_0492 == 1)
+      map_window->set_show_cursor(false);
+    iv->set_show_cursor(false);
+    u6_look_list_0492 = 0;
+    u6_cmd_focus2 = false;
+  }
+  u6_raw_panel(code);
+  u6_look_panel_version = view_manager->u6_current_view_version();
+  if (panel_focus && code != 0x91) {
+    if (code == 0x90)
+      row = 3;
+    u6_read_panel_cursor_show(col, row);
+  }
+}
+
+bool Event::u6_look_panel_shortcut(const SDL_Keysym &key) {
+  if (key.sym == SDLK_F9 || (key.sym == SDLK_F10 && view_manager->get_current_view() == view_manager->get_party_view()))
+    return false;
+  const int code = u6_read_panel_key_code(key, true);
+  if (code == -1) { // [U6 orig] 0x16E31-0x16E52: combat button coordinates before decoding.
+    u6_cursor_px = 0xF8;
+    u6_cursor_py = 0x60;
+    u6_use_read_combat(view_manager->get_inventory_view());
+  } else if (code)
+    u6_look_panel_code(code);
+  return code != 0;
+}
+
+void Event::u6_look_panel_move(int dir) {
+  if (view_manager->get_current_view() == view_manager->get_actor_view()) {
+    u6_panel_cursor_erase();
+    u6_sdir_stats_cursor(view_manager->get_actor_view()->u6_cursor_button() + u6_dir_step_x[dir], true);
+  } else
+    view_manager->get_inventory_view()->u6_cursor_move(u6_dir_step_x[dir], u6_dir_step_y[dir]);
+}
+
+// [U6 orig] 0x16A58: decode the command row before taking an object-read result.
+void Event::u6_look_panel_enter(SpellView *sv) {
   u6_panel_pixel(true);
+  if (view_manager->get_current_view() == view_manager->get_actor_view()) {
+    const int code = u6_spell_panel_action(-1, -1, view_manager->get_actor_view()->u6_cursor_button());
+    if (code == 0x92)
+      u6_pick_rec = -1;
+    u6_look_panel_code(code);
+    return;
+  }
+  int area, x, y;
+  view_manager->get_inventory_view()->u6_cursor_cell(area, x, y);
   if (area == 3) { // INVAREA_COMMAND
     const int code = u6_spell_panel_action(-1, -1, x);
-    if (code == 0x99 || code == 0x9A)
-      u6_raw_panel(code);
-    else if (code == -1) {
-      u6_use_read_combat(iv);
+    if (code == -1) {
+      u6_use_read_combat(view_manager->get_inventory_view());
       u6_pick_dark = 0;
       u6_pick_rec = -1;
       u6_set_pick(-1, -1);
-    } else if (getenv("U6_OBJLIST_TRACE"))
-      fprintf(stderr, "U6OBJLIST stop: Look inventory command %02X deferred to B56-6b\n", (unsigned) code);
+    } else {
+      if (code == 0x90)
+        u6_pick_rec = -1;
+      u6_look_panel_code(code);
+    }
     return;
   }
   int rec, px, py;
@@ -2459,8 +2518,10 @@ void Event::u6_look_inventory_enter(SpellView *sv) {
 void Event::u6_look_list_focus(uint8 focus) {
   if (u6_look_list_0492 == 1)
     map_window->set_show_cursor(false);
-  if (u6_look_list_0492 == 2 && u6_look_inventory_shown()) {
+  if (u6_look_list_0492 == 2 && u6_look_panel_shown()) {
     u6_panel_cursor_erase();
+    u6_read_stats_cursor_save();
+    view_manager->get_actor_view()->set_show_cursor(false);
     view_manager->get_inventory_view()->set_show_cursor(false);
   }
   u6_look_list_0492 = focus;
@@ -2499,19 +2560,19 @@ bool Event::u6_look_list_party_pick(uint8 slot) {
 bool Event::u6_spellbook_look_end() {
   View *v = u6_look_prev_view;
   u6_look_prev_view = NULL;
-  const bool had_inventory = u6_look_inventory_version != 0;
-  const bool inventory = u6_look_inventory_shown();
+  const bool had_panel = u6_look_panel_version != 0;
+  const bool switched = u6_look_panel_shown();
   if (u6_cursor_active())
     u6_look_list_focus(0);
-  u6_look_inventory_version = 0;
+  u6_look_panel_version = 0;
   SpellView *sv = view_manager->get_spell_view();
-  // A replacement or load invalidates the overdraw restore, even if it shows inventory again.
-  if (had_inventory && !inventory)
+  // A replacement or load invalidates the overdraw restore, even if it shows the same panel again.
+  if (had_panel && !switched)
     return true;
   if (!game_type_u6() || !v || !sv || v == (View *)sv
-      || (!inventory && view_manager->get_current_view() != (View *)sv))
+      || (!switched && view_manager->get_current_view() != (View *)sv))
     return false;
-  if (!inventory)
+  if (!switched)
     sv->release_focus();
   view_manager->set_current_view(v);
   v->set_party_member(0);
@@ -4945,7 +5006,7 @@ bool Event::u6_key_has_high_text() {
 /* [U6 orig] plan 109 §513 W6-1a-2b-2: the BIOS ASCII of a key - the layout's character, as the DOS keyboard driver gives it:
  * the key's own TEXTINPUT when it is one printable ASCII character; the keypad's * / + - by their keys; else (no text:
  * text input off, an IME) the unshifted key's own code (recorded); -1 none */
-int Event::u6_key_ascii(const SDL_Event *ev) {
+int Event::u6_key_ascii(const SDL_Event *ev, bool shifted_fallback) {
   const SDL_Keycode sym = ev->key.keysym.sym;
   if (ev->key.keysym.mod & KMOD_CTRL)
     return -1; // (Ctrl + a key: a control code or an extended key in the BIOS - none of the printable ones)
@@ -4954,9 +5015,15 @@ int Event::u6_key_ascii(const SDL_Event *ev) {
   if (sym == SDLK_KP_PLUS) return '+';
   if (sym == SDLK_KP_MINUS) return '-';
   const char *t = u6_key_text();
-  if (t && t[0] >= 0x20 && t[0] <= 0x7E && t[1] == '\0')
-    return t[0];
-  if (!t && !(ev->key.keysym.mod & KMOD_SHIFT) && sym >= 0x20 && sym <= 0x7E)
+  if (t)
+    return t[0] >= 0x20 && t[0] <= 0x7E && t[1] == '\0' ? t[0] : -1;
+  if (ev->key.keysym.mod & KMOD_SHIFT) {
+    if (shifted_fallback) {
+      if (sym == SDLK_8) return '*';
+      if (sym == SDLK_EQUALS) return '+';
+      if (sym == SDLK_BACKQUOTE) return '~';
+    }
+  } else if (sym >= 0x20 && sym <= 0x7E)
     return (int) sym;
   return -1;
 }
@@ -6054,7 +6121,7 @@ void Event::u6_cast_foreign_code(uint16 c) {
 
 /* [U6 orig] W6-1a-2b-3b-2: 0499 / 049A are one pair - leaving the stats cursor keeps its button as (0499, 049A = 3) for the
  * inventory cursor's next opening */
-void Event::u6_cast_stats_leave() {
+void Event::u6_read_stats_cursor_save() {
   ActorView *av = view_manager->get_actor_view();
   InventoryView *iv = view_manager->get_inventory_view();
   if (av && iv && av->get_show_cursor())
@@ -6075,7 +6142,7 @@ void Event::u6_cast_up() {
     return;
   }
   if (u6_cast_focus == 2) {
-    u6_cast_stats_leave(); // (the shared 0499 / 049A kept in the inventory cursor)
+    u6_read_stats_cursor_save(); // (the shared 0499 / 049A kept in the inventory cursor)
     iv->set_show_cursor(false);
     if (view_manager->get_actor_view()) view_manager->get_actor_view()->set_show_cursor(false);
   }
@@ -6092,7 +6159,7 @@ void Event::u6_cast_focus_close(bool keep0492) {
   if (u6_cast_focus == 0)
     return;
   if (u6_cast_focus == 2)
-    u6_cast_stats_leave();
+    u6_read_stats_cursor_save();
   if (u6_cast_focus == 2 && view_manager->get_inventory_view())
     view_manager->get_inventory_view()->set_show_cursor(false);
   if (u6_cast_focus == 2 && view_manager->get_actor_view())
@@ -6161,7 +6228,7 @@ void Event::u6_cast_inv_enter() {
 
 /* [U6 orig] plan 109 §513 W6-1a-2b-3b-2: 0492 = 2's cursor where 0499 / 049A are (shared by both panels): 04C0 0x90 -> 049A =
  * 3, 0499 <= 3 (16125.c 27-32) on the stats buttons (nuvie's 0..3 = 0xB0..0xE0, the original's order); 0x92 -> that cell */
-void Event::u6_cast_focus2_show(int c, int r) {
+void Event::u6_read_panel_cursor_show(int c, int r) {
   View *lv = view_manager->u6_logical_view();
   InventoryView *iv = view_manager->get_inventory_view();
   ActorView *av = view_manager->get_actor_view();
@@ -6212,7 +6279,7 @@ void Event::u6_cast_inv_tab() {
   if (u6_panel_cursor_values(r, x, y)) // [U6 orig] 0x16125(0) writes the departure cell's B6B3 / B6AF / B6B1 (S14a)
     u6_panel_cursor_commit(r, x, y);
   u6_oob_icon_restore();
-  u6_cast_stats_leave();
+  u6_read_stats_cursor_save();
   if (view_manager->get_inventory_view())
     view_manager->get_inventory_view()->set_show_cursor(false);
   if (view_manager->get_actor_view())
@@ -6431,45 +6498,28 @@ bool Event::u6_cast_foreign_key(const SDL_Event *event) {
       return true;
     }
   }
-  // [U6 orig] W6-1a-2b-2: the panel's own keys (16399.c 384-436) - 04C0 0x92 / 0x90: '*' -> the other of the two with
-  // B6B3 = FFFF (2860), '/' or F10 (0x144) -> 0x91, '+' -> 0x99, '-' -> 0x9A, F1.. (0x13B + n, n < 8E50) -> B6B3 = n and
-  // 0x92 / 0x90 (2815); 0x92's '`' / '~' pick the inventory at 0xF8, 0x60 (0x131D) and drop the key (2b-2b: traced);
-  // 0x91: '+' with 07CC < 8E50 - 5 -> 0x94, '-' with 07CC != 0 -> 0x93, F1.. -> B6B3 = n, 0x92; any other key is returned
-  View *lv = view_manager->u6_logical_view();
-  const bool inv = lv == (View *) view_manager->get_inventory_view(), stats = lv == (View *) view_manager->get_actor_view();
-  const bool party = lv == (View *) view_manager->get_party_view();
-  const int size = game->get_party()->get_party_size();
-  // (0x13B + fkey: unmodified only - Shift / Ctrl + F give their own BIOS codes, 0x154.. / 0x15E.., no entry of the table)
-  const int fkey = (sym >= SDLK_F1 && sym <= SDLK_F10 && !(mod & (KMOD_SHIFT | KMOD_CTRL))) ? (int) (sym - SDLK_F1) : -1;
-  const int ch = (fkey >= 0 || (sym >= SDLK_F1 && sym <= SDLK_F10)) ? -1 : u6_key_ascii(event);
-  int code = -1;
-  if (inv || stats) {
-    if (ch == '*') { u6_pick_rec = -1; code = inv ? 0x90 : 0x92; }
-    else if (ch == '/' || fkey == 9) code = 0x91;
-    else if (ch == '+') code = 0x99;
-    else if (ch == '-') code = 0x9A;
-    else if (inv && (ch == '`' || ch == '~')) {
-      // [U6 orig] W6-1a-2b-2b: 16399.c 392-396 - B6A3 = 0xF8, B6A5 = 0x60 (the combat icon's square), 0x1595D, the key
-      // dropped (280D: the read goes on); 04B3 != 0 steps that member's combat mode (0x159A4-0x15A29), 04B3 = 0 nothing;
-      // no 0x15747 here: the pick words stay
-      if (view_manager->get_inventory_view())
-        view_manager->get_inventory_view()->simulate_CB_callback();
-      return true;
-    }
-  } else if (party) {
-    const int top = (int) view_manager->get_party_view()->u6_row_offset();
-    if (ch == '+' && top < size - 5) code = 0x94;
-    else if (ch == '-' && top != 0) code = 0x93;
-  }
-  if (code < 0 && fkey >= 0 && fkey < size && (inv || stats || party)) {
-    u6_pick_rec = fkey;
-    code = stats ? 0x90 : 0x92;
-  }
-  if (code >= 0)
+  const int code = u6_read_panel_key_code(event->key.keysym);
+  if (code == -1)
+    view_manager->get_inventory_view()->simulate_CB_callback();
+  else if (code)
     u6_cast_foreign_code((uint16) code);
   else
     u6_cast_list_return(0); // (none of these is 0x8E)
   return true;
+}
+
+// [U6 orig] 0x16DE9–0x16F4C: decode the panel's keys before returning a raw key.
+int Event::u6_read_panel_key_code(const SDL_Keysym &key, bool shifted_fallback) {
+  const SDL_Keycode sym = key.sym;
+  const bool fn = sym >= SDLK_F1 && sym <= SDLK_F10;
+  const int fkey = fn && !(key.mod & (KMOD_SHIFT | KMOD_CTRL)) ? (int) (sym - SDLK_F1) : -1;
+  SDL_Event event = {};
+  event.key.keysym = key;
+  const int ch = fn ? -1 : u6_key_ascii(&event, shifted_fallback);
+  const int code = u6_spell_panel_action(ch, fkey);
+  if (code == 0x90 || code == 0x92)
+    u6_pick_rec = fkey;
+  return code;
 }
 
 /* [U6 orig] plan 109 §513 W6-1a-2a: 0x259E6's test of the key its 0x17099 read returned (259E6.c 36-43): taken when it is
@@ -6637,7 +6687,7 @@ void Event::u6_cast_list_raw(uint16 c) {
         view_manager->u6_panel_refresh();
         if (u6_cast_focus == 2) {
           if (c == 0x90) { r0 = 3; if (c0 > 3) c0 = 3; } // (16125.c 27-32)
-          u6_cast_focus2_show(c0, r0);
+          u6_read_panel_cursor_show(c0, r0);
         }
       }
       return;
@@ -12464,8 +12514,9 @@ bool Event::u6_cast_mouse(uint8 own) {
 // [U6 orig] 0x15D54: fresh mouse presses during Look's object read with A1 visible.
 bool Event::u6_look_list_mouse(uint8 own) {
   SpellView *sv = view_manager->get_spell_view();
+  const bool switched = u6_look_panel_shown();
   if (!u6_cursor_active() || mode != LOOK_MODE || !looking_at_spellbook || !u6_held_read() || gui->get_locked_widget()
-      || !sv || view_manager->get_current_view() != (View *) sv || !sv->u6_classic_view() || sv->u6_is_kept()
+      || !sv || (!switched && view_manager->get_current_view() != (View *) sv) || !sv->u6_classic_view() || sv->u6_is_kept()
       || !(own & ((1 << SDL_BUTTON_LEFT) | (1 << SDL_BUTTON_RIGHT))))
     return false;
   if (!u6_mouse_fresh) {
@@ -12487,7 +12538,7 @@ bool Event::u6_look_list_mouse(uint8 own) {
   uint8 code = 0;
   switch (zone.region) {
     case U6MouseHit::PANEL:
-      code = sv->u6_press_panel(x, y, true);
+      code = switched ? u6_use_read_mouse_panel(x, y, false, true) : sv->u6_press_panel(x, y, true);
       break;
     case U6MouseHit::MAP: {
       const uint8 z = player->get_actor()->get_z();
@@ -12518,7 +12569,9 @@ bool Event::u6_look_list_mouse(uint8 own) {
   if (getenv("U6_OBJLIST_TRACE"))
     fprintf(stderr, "U6OBJLIST Look mouse code %02X record %d pick %d,%d focus %u\n",
             (unsigned) code, u6_pick_rec, u6_pick_x, u6_pick_y, (unsigned) u6_look_list_0492);
-  if (code >= 0xA2 && code <= 0xA5)
+  if (switched && zone.region == U6MouseHit::PANEL && code && code != 0x8E)
+    u6_look_panel_code(code);
+  else if (code >= 0xA2 && code <= 0xA5)
     u6_raw_spell_page(code);
   else if (code)
     sv->u6_look_result(code, code == 0x8E ? u6_pick_rec : -1);
@@ -13328,7 +13381,7 @@ bool Event::u6_focus2() {
     return u6_eye_focus == 2;
   if (u6_tk_focus >= 0)
     return u6_tk_focus == 2;
-  if (mode == LOOK_MODE && looking_at_spellbook && u6_look_inventory_shown())
+  if (mode == LOOK_MODE && looking_at_spellbook && u6_look_panel_shown())
     return u6_look_list_0492 == 2;
   if (mode == KEYINPUT_MODE || mode == CAST_MODE) // (the Cast's list and its EBAB refresh, 259E6.c 82-84)
     return u6_cast_0492 == 2;
@@ -14547,7 +14600,7 @@ void Event::u6_pp_panel_key(int ch, int fkey) {
     const int b = shown ? av->u6_cursor_button() : 0;
     view_manager->u6_panel_refresh();
     if (stats) {
-      if (shown) u6_cast_focus2_show(b, 3); // (0x16125(1): the stats cursor at its button again)
+      if (shown) u6_read_panel_cursor_show(b, 3); // (0x16125(1): the stats cursor at its button again)
     } else
       iv->u6_pp_view_restore();
   }
@@ -14574,7 +14627,7 @@ void Event::u6_pp_star() {
   if (stats)
     iv->u6_pp_view_restore();
   if (shown) {
-    u6_cast_focus2_show(c > 3 && !stats ? 3 : c, 3);
+    u6_read_panel_cursor_show(c > 3 && !stats ? 3 : c, 3);
     if (stats) { // (the view switch released the inventory's focus - ViewManager::set_current_view: the prompt's again)
       iv->grab_focus();
       input.select_from_inventory = true;

@@ -219,11 +219,11 @@ bool ViewManager::set_current_view(View *view)
 
  if(current_view == view) // nothing to do if view is already the current_view.
    {
-    if(view == inventory_view && member_src == inventory_view)
+    if(view == member_src && (view == inventory_view || view == actor_view || view == party_view))
       {
        Event *event = Game::get_game()->get_event();
-       if(event->u6_look_inventory_version && event->u6_look_inventory_version == previous_version)
-         event->u6_look_inventory_version = u6_view_version;
+       if(event->u6_look_panel_version && event->u6_look_panel_version == previous_version)
+         event->u6_look_panel_version = u6_view_version;
       }
     return false;
    }

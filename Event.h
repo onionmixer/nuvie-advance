@@ -415,7 +415,7 @@ friend class Magic; // FIXME
  bool using_control_cheat() { return in_control_cheat; }
  void set_control_cheat(bool control_cheat) { in_control_cheat = control_cheat; }
  bool is_looking_at_spellbook() { return looking_at_spellbook; }
- unsigned long long u6_look_inventory_version = 0;
+ unsigned long long u6_look_panel_version = 0;
  void u6_prepare_inventory_member(Actor *reader);
  View *u6_look_prev_view = NULL;   // plan 109 §513 3e: 0x302F7's saved 04C0 (the view before the spell list)
  bool u6_spellbook_look_end();     // plan 109 §513 3e: 0x302F7:172-175 (classic U6)
@@ -540,7 +540,7 @@ friend class Magic; // FIXME
  bool u6_alt_text_owned = false;                               // plan 109 §513 W6-2: Alt digits decoded here (Windows' own char follows)
  bool u6_key_has_high_text();                                 // W6-2: the KEYDOWN's own TEXTINPUT is a CP437 high byte
  const char *u6_key_text();                                   // W6-2: the KEYDOWN's own TEXTINPUT (NULL: none queued)
- int u6_key_ascii(const SDL_Event *ev);                       // plan 109 §513 W6-1a-2b-2: the key's BIOS ASCII (-1 none)
+ int u6_key_ascii(const SDL_Event *ev, bool shifted_fallback = false); // plan 109 §513 W6-1a-2b-2: the key's BIOS ASCII (-1 none)
  void u6_cast_foreign_code(uint16 c);                         // W6-1a-2b-2: a 0x17099 code after a switch in the Cast list
  int u6_cast_focus = 0;                                       // plan 109 §513 W6-1a-2b-3a: ds:0492 in that read (1: the map cursor)
  sint8 u6_cast_0492 = 0;                                     // PB-4b-5b: the Cast's ds:0492 at its dispatch (0x25495): entry key 3 / icon the idle focus, the list's writes
@@ -558,10 +558,10 @@ friend class Magic; // FIXME
  void u6_cast_inv_enter();                                    // W6-1a-2b-3b-1: its Enter (0x16125(2), 0x1595D, 0x15747)
  void u6_cast_inv_tab();                                      // W6-1a-2b-3b-1: its TAB (0x16125(0), 0492 = 1)
  void u6_cast_stats_enter();                                  // plan 109 §513 W6-1a-2b-3b-2: the stats cursor's Enter (0x158F7)
- void u6_cast_stats_leave();                                  // W6-1a-2b-3b-2: the stats button kept as the shared 0499 / 049A
+ void u6_read_stats_cursor_save();                                  // W6-1a-2b-3b-2: the stats button kept as the shared 0499 / 049A
  void u6_cast_up();                                           // plan 109 §513 W6-1a-2b-4b: 0x9F in the Cast list
  void u6_latch_complete();                                    // plan 109 §513 W6-1b-6a-2: the latch's 0x8E ends the target read
- void u6_cast_focus2_show(int c, int r);                      // W6-1a-2b-3b-2: 0492 = 2's cursor on the shown panel at 0499 / 049A
+ void u6_read_panel_cursor_show(int c, int r);                      // W6-1a-2b-3b-2: 0492 = 2's cursor on the shown panel at 0499 / 049A
  bool u6_text_char(const SDL_Event *ev, GUI_Widget *locked);  // W6-2: a composed character as its CP437 byte                                 // plan 109 §513 W6-1c-2: B6D9's direction key, queued first
  bool u6_look_raw(uint16 c);                                  // plan 109 §513 W6-1b-1b-i: a code inside the Look wait
  void u6_look_refresh();                                      // its 0x13A67
@@ -684,10 +684,14 @@ friend class Magic; // FIXME
  void u6_pick_command(char cmd); // §246: Get 0x30F85 / Use 0x35809 / Look 0x302F7's own B6B3 changes on the model
  bool game_type_u6();
  void u6_place_look_cursor();
- bool u6_look_inventory_key(const SDL_Event *event, GUI_Widget *locked);
- bool u6_look_inventory_shown();
+ bool u6_look_panel_key(const SDL_Event *event, GUI_Widget *locked);
+ bool u6_look_panel_shown();
  bool u6_look_list_tab(Actor *reader);
- void u6_look_inventory_enter(SpellView *sv);
+ void u6_look_panel_enter(SpellView *sv);
+ void u6_look_panel_move(int dir);
+ bool u6_look_panel_shortcut(const SDL_Keysym &key);
+ void u6_look_panel_code(uint16 code);
+ int u6_read_panel_key_code(const SDL_Keysym &key, bool shifted_fallback = false);
  void u6_look_list_focus(uint8 focus);
  bool u6_look_list_map_pick();
  bool u6_look_list_party_pick(uint8 slot);
