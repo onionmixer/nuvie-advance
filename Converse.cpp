@@ -27,6 +27,7 @@
 #include "U6Lzw.h"
 #include "Player.h"
 #include "Party.h"
+#include "PartyView.h"
 #include "ViewManager.h"
 #include "ActorManager.h"
 #include "U6Actor.h"
@@ -504,7 +505,28 @@ void Converse::stop()
     }
     if(!Game::get_game()->is_new_style())
     {
-        if(gametype == NUVIE_GAME_U6 && u6_last_member >= 0)
+        if(uses_u6_original_scroll() && u6_last_member >= 0)
+        {
+            // [U6 orig] 0x21090 compares live 04B3 with the current roster count.
+            int live = views->u6_oob >= 0 ? views->u6_oob : views->u6_logical_view()->get_party_member_num();
+            int size = Game::get_game()->get_party()->get_party_size();
+            View *panel = last_view;
+            int member = u6_last_oob >= 0 ? u6_last_oob : u6_last_member;
+            if(live == size)
+            {
+                PartyView *party_view = views->get_party_view();
+                party_view->u6_raw_scroll(-party_view->u6_row_offset());
+                panel = party_view;
+                member = 0;
+            }
+            // [U6 orig] 0x210AE restores the saved word verbatim. Stage 04C0 for the command checkpoint draw.
+            if(member < size)
+                panel->set_party_member((uint8)member);
+            else
+                views->u6_oob = member;
+            views->u6_set_logical(panel);
+        }
+        else if(gametype == NUVIE_GAME_U6 && u6_last_member >= 0)
         {
             // [U6 orig] plan 109 §513 2c-2: 0x20AD3 restores 04C0 / 04B3 saved at the talk's start (0x20D10-0x20D19) - the
             // talk opcode 0xBE may have changed the member; the view first (set_current_view copies the outgoing view's
