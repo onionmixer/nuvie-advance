@@ -509,7 +509,11 @@ friend class Magic; // FIXME
  bool u6_ench_focus1_key(const SDL_Event *event);              // PB-4b-5c-5d-4c-1: Enchant's list keys with 0492 1 (true: taken)
  int u6_ench_0492() const;                                      // PB-4b-5c-5d-4a: 0492 in that read when known (the target given in the Cast's list), else -1
  int u6_obj_press_cx = 5, u6_obj_press_cy = 5;                 // PB-4b-5c-5d-4d: a spell's object read ended by a map press with the map cursor shown (0492 1):
- bool u6_obj_press_map = false;                                // its cell (0493 / 0494) before nuvie moved the cursor
+ bool u6_obj_press_map = false, u6_obj_press_inv = false;      // (PB-4b-5c-5d-4e: _inv - the inventory cursor shown: 0492 2)
+ void u6_ench_focus_commit();                                   // (5d-4e: the Cast end's commit flag from the list's 0492)
+ bool u6_ench_own_read() const;
+ void u6_ench_focus2_tab();                                     // PB-4b-5c-5d-4e: TAB in Enchant's list at 0492 2 under 04C0 0xA1
+                                // its cell (0493 / 0494) before nuvie moved the cursor
  void u6_ench_set0492(sint8 v);                                 // (Enchant's list: the 0492 its keys write)
  sint8 u6_ench_read0492 = -1;                                    // PB-4b-5c-5d-4b: 0492 left by Enchant's own target read, -1 not known
  bool u6_ench_keys_traced = false;                              // (its key stop traced once per list)

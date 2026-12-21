@@ -778,6 +778,21 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
     {
         Event *ev = Game::get_game()->get_event();
         const int f = ev->u6_ench_0492();
+        int f2 = f;
+        if(f == 2 && ev->u6_cursor_active() && ev->u6_ench_own_read())   // [U6 orig] PB-4b-5c-5d-4e: 0492 2 under 04C0 0xA1 - TAB 0492 1, space / ESC 0492 0 (swallowed),
+        {                                      // the rest as 0492 0 (16399's 0492-2 branches need 04C0 0x92 / 0x90)
+            if(key.sym == SDLK_TAB && !(key.mod & KMOD_SHIFT))
+            {
+                ev->u6_ench_focus2_tab();
+                return GUI_YUM;
+            }
+            if(key.sym == SDLK_SPACE || key.sym == SDLK_ESCAPE)
+            {
+                ev->u6_ench_set0492(0);
+                return GUI_YUM;
+            }
+            f2 = 0;
+        }                                      // (a Cast list's given target at 0492 2: not here - its 0493 / 0494, recorded)
         if(f == 1 && ev->u6_cursor_active())   // (PB-4b-5c-5d-4c-1: the map cursor's keys)
         {
             SDL_Event e;
@@ -786,13 +801,13 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
             if(ev->u6_ench_focus1_key(&e))
                 return GUI_YUM;
         }
-        if(f != 0 && ev->u6_ench_read() && ev->u6_cursor_active() && !ev->u6_ench_keys_traced)
+        if(f2 != 0 && ev->u6_ench_read() && ev->u6_cursor_active() && !ev->u6_ench_keys_traced)
         {
             ev->u6_ench_keys_traced = true;
             if(getenv("U6_OBJLIST_TRACE"))   // (nuvie's keys as before - a record, not a refusal)
                 fprintf(stderr, "U6OBJLIST enchant list keys: 0492 %d not modelled (PB-4b-5c-5d-4a, recorded)\n", f);
         }
-        if(f == 0 && ev->u6_cursor_active())   // (original_plus: nuvie's keys)
+        if(f2 == 0 && ev->u6_cursor_active())   // (original_plus: nuvie's keys)
         {
             const ActionKeyType k = keybinder->GetActionKeyType(a);
             if(key.sym == SDLK_SPACE || key.sym == SDLK_ESCAPE)
@@ -802,7 +817,7 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
             }
             if(key.sym == SDLK_RETURN || key.sym == SDLK_KP_ENTER)
             {
-                ev->u6_cast_0492 = 1;
+                ev->u6_ench_set0492(1);
                 sint16 spell = u6_enter();               // (B6B3 the cell)
                 ev->u6_set_pick(-1, -1);
                 ev->select_spell_num(spell);

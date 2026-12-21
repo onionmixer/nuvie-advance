@@ -1011,7 +1011,20 @@ void Event::get_spell_num(Actor *caster, Obj *spell_container, Obj *second_conta
     u6_cast_cx = (sint8) u6_obj_press_cx;
     u6_cast_cy = (sint8) u6_obj_press_cy;
   }
-  u6_obj_press_map = false;
+  // [U6 orig] PB-4b-5c-5d-4e: a read ended at 0492 2 (an inventory Enter, 16399.c 255-265, or a press with the inventory cursor) keeps 0492 2
+  // into the list read under 04C0 0xA1; 0493 / 0494 as the read left them (the press's noted cell; an inventory Enter does not move the map cursor)
+  if (u6_ench_read0492 < 0 && magic && !magic->u6_target_given() && !magic->u6_staff_running() && u6_cast_0492 != 3 && !u6_enter_pick
+      && !u6_prompt_was_hidden && u6_cmd_focus2) {
+    int cx = u6_obj_press_cx, cy = u6_obj_press_cy;
+    if (!u6_obj_press_inv)
+      map_window->u6_cursor_cell(cx, cy);
+    if (cx >= 0 && cx <= 10 && cy >= 0 && cy <= 10) {
+      u6_ench_read0492 = 2;
+      u6_cast_cx = (sint8) cx;
+      u6_cast_cy = (sint8) cy;
+    }
+  }
+  u6_obj_press_map = u6_obj_press_inv = false;
   view_manager->set_spell_mode(caster, spell_container, true, second_container);
   view_manager->get_current_view()->grab_focus();
   // [U6 orig] PB-4b-5c-5d-4c-1: a target given in the Cast's list at 0492 1 - the list read keeps 0492 1, and the map view draws its cursor
@@ -1276,6 +1289,7 @@ bool Event::select_spell_num(sint16 spell_num) {
   input.type = EVENTINPUT_SPELL_NUM;
   input.spell_num = spell_num;
   //endAction(); // mode = prev_mode
+  u6_ench_focus_commit();
   game->get_view_manager()->close_spell_mode();
   u6_ench_inv = false; // (PB-4b-5c-5d-4c-2: the switched read ends with the list)
   if (u6_ench_cursor) { // [U6 orig] PB-4b-5c-5d-4c-1: the original keeps 0492 (1 after a returned key) into the idle - the focus a Cast
@@ -9263,7 +9277,7 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
     if (u6_tk_focus < 0 && (is_u6_magic_input() || magic->is_waiting_for_spell()))
       u6_cell_known = false;
     if (magic->is_waiting_for_location() || magic->is_waiting_for_obj()) {
-      u6_obj_press_map = false; // (PB-4b-5c-5d-4d: a new read)
+      u6_obj_press_map = u6_obj_press_inv = false; // (PB-4b-5c-5d-4d / 4e: a new read)
       get_target("");
       if (u6_cell)
         u6_place_cell();
@@ -9330,6 +9344,7 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
         if (b1 == NULL) {
           if (getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST spell list: no readied spellbook (the original walks record 0) - unsupported, none\n");
+          u6_ench_read0492 = -1; // (PB-4b-5c-5d-4e: no list read - the commit flag kept)
           select_spell_num(-1);
         } else {
           get_spell_num(player->get_actor(), b1, b2);
@@ -9511,6 +9526,7 @@ void Event::cancelAction() {
     player->pass();
   } else if (mode == CAST_MODE || (game->get_game_type()==NUVIE_GAME_U6 && mode==SPELL_MODE)) {
     const bool tk_hit = u6_spell_dir_keep_pick && u6_cmd_focus2 && magic->is_waiting_for_location();
+    u6_ench_focus_commit(); // (PB-4b-5c-5d-4e: a cancel of Enchant's list)
     if (u6_ench_inv) { // (PB-4b-5c-5d-4c-2: a cancel of Enchant's switched read - no close_spell_mode on this path)
       u6_ench_inv = false;
       u6_cast_foreign = false;
@@ -10511,11 +10527,13 @@ void Event::u6_mdir_begin(int focus, int cx, int cy) {
  * PB-4b-5c-5c-2c: a spell's square read too (Pickpocket's get_inventory_obj) */
 void Event::u6_note_prompt_cell() {
   u6_prompt_cell = false;
-  u6_obj_press_map = false; // (PB-4b-5c-5d-4d: a spell's object read - the map cursor shown, not the inventory's: 0492 1)
-  if (game_type_u6() && mode == INPUT_MODE && is_u6_magic_input() && magic->is_waiting_for_obj() && map_window->get_show_cursor()
-      && !input.select_from_inventory && !u6_prompt_no_cursor) {
+  u6_obj_press_map = u6_obj_press_inv = false; // (PB-4b-5c-5d-4d: a spell's object read - the map cursor shown, not the inventory's: 0492 1;
+  if (game_type_u6() && mode == INPUT_MODE && is_u6_magic_input() && magic->is_waiting_for_obj() && !u6_prompt_no_cursor // 4e: the inventory's: 2)
+      && (input.select_from_inventory || map_window->get_show_cursor())) {
     map_window->u6_cursor_cell(u6_obj_press_cx, u6_obj_press_cy);
-    u6_obj_press_map = u6_obj_press_cx >= 0 && u6_obj_press_cx <= 10 && u6_obj_press_cy >= 0 && u6_obj_press_cy <= 10;
+    const bool in = u6_obj_press_cx >= 0 && u6_obj_press_cx <= 10 && u6_obj_press_cy >= 0 && u6_obj_press_cy <= 10;
+    u6_obj_press_map = in && !input.select_from_inventory;
+    u6_obj_press_inv = in && input.select_from_inventory;
   }
   const bool spell = is_u6_magic_input() && magic->is_waiting_for_location();
   if (!game_type_u6() || mode != INPUT_MODE || (!spell && (last_mode != PUSH_MODE || push_obj || push_actor)))
@@ -11755,6 +11773,30 @@ void Event::u6_ench_set0492(sint8 v) {
   u6_cast_0492 = v;
   if (magic && !magic->u6_target_given())
     u6_ench_read0492 = v; // (PB-4b-5c-5d-4d: after its own target read u6_ench_0492 reads this one)
+}
+
+/* [U6 orig] PB-4b-5c-5d-4e: TAB at 0492 2 under 04C0 0xA1 (16399.c 215-235): 0x16125(0) does nothing there (16125.c 12), 0492 1, the map
+ * cursor drawn at 0493 / 0494 (0x11FB:09CE); the read goes on (then u6_ench_focus1_key) */
+/* [U6 orig] PB-4b-5c-5d-4e: the Cast's end commits the panel cell (0x14306 -> 0x16125(0)) only with 0492 still 2 - when Enchant's list
+ * ends (a pick or a cancel) the flag follows the list's 0492 */
+void Event::u6_ench_focus_commit() {
+  if (!game_type_u6() || !magic || !magic->is_waiting_for_spell())
+    return;
+  const int f = (u6_ench_inv || magic->u6_target_given()) ? u6_cast_0492 : u6_ench_read0492;
+  if (f >= 0)
+    u6_cmd_focus2 = f == 2;
+}
+
+bool Event::u6_ench_own_read() const {
+  return magic && !magic->u6_target_given();
+}
+
+void Event::u6_ench_focus2_tab() {
+  u6_ench_set0492(1);
+  map_window->centerCursor();
+  map_window->moveCursorRelative(u6_cast_cx - 5, u6_cast_cy - 5);
+  map_window->set_show_cursor(true);
+  u6_ench_cursor = true;
 }
 
 bool Event::u6_ench_switched() const {
