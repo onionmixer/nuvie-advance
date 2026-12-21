@@ -4730,6 +4730,33 @@ int Event::u6_key_ascii(const SDL_Event *ev) {
   return -1;
 }
 
+// [U6 orig] 0x17099 returns BIOS keys except the panel operations it handles in the read.
+bool Event::u6_fountain_key(const SDL_Keysym &key, char ascii) {
+  if (keybinder->handle_always_available_keys(keybinder->get_ActionType(key)))
+    return true;
+  if (!u6_bios_key(key.sym))
+    return false;
+
+  View *panel = view_manager->get_current_view();
+  const bool panel_shown = panel && panel->Status() == WIDGET_VISIBLE
+                           && (panel == view_manager->get_inventory_view() || panel == view_manager->get_actor_view()
+                               || panel == view_manager->get_party_view());
+  if (panel_shown && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))) {
+    SDL_Event ev = {};
+    ev.key.keysym = key;
+    int ch = u6_key_ascii(&ev);
+    if (ch < 0 && (key.mod & KMOD_SHIFT)) {
+      if (key.sym == SDLK_8)
+        ch = '*';
+      else if (key.sym == SDLK_EQUALS)
+        ch = '+';
+    }
+    if ((key.sym >= SDLK_F1 && key.sym <= SDLK_F10) || ch == '*' || ch == '+' || ch == '-' || ch == '/')
+      return false; // Step 3 will route these panel operations.
+  }
+  return scroll->u6_fountain_answer((key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) ? 0 : (uint8) ascii);
+}
+
 /* W6-2: the composed byte goes where a completed Alt code goes: the GUI decoder's reader (u6_raw_char), the Look wait
  * (PortraitView 262-268: its own codes, else the frame ends); another nuvie modal drops it (recorded) */
 bool Event::u6_text_char(const SDL_Event *ev, GUI_Widget *locked) {
@@ -4963,7 +4990,7 @@ void Event::u6_raw_char(uint16 c, const char *str) {
     return;
   }
   if (scroll->is_input_open()) {
-    if (scroll->u6_any_key_wait())
+    if (!scroll->u6_fountain_answer(c) && scroll->u6_any_key_wait())
       scroll->set_input_mode(false);
     return;
   }
@@ -13197,6 +13224,28 @@ void Event::u6_pp_map_end(const MapCoord &loc, Actor *a) {
  * Limits: the seam / map edges (the model refuses: unknown), B6AF / B6B1 -1 after R1's cancel (the returned keys'), a press
  * discarded during an effect and still held when the read starts (the original acts on its first poll) */
 bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
+  GUI_Widget *locked = gui->get_locked_widget();
+  const bool visible_lock = locked && locked->Status() == WIDGET_VISIBLE;
+  if ((e->type == SDL_MOUSEBUTTONUP || e->type == SDL_MOUSEBUTTONDOWN)
+      && e->button.button == SDL_BUTTON_LEFT) {
+    if (e->type == SDL_MOUSEBUTTONUP && u6_fountain_left_release) {
+      u6_fountain_left_release = false;
+      u6_pp_mouse_claimed = true;
+      return true;
+    }
+    if (e->type == SDL_MOUSEBUTTONDOWN) {
+      u6_fountain_left_release = false;
+      // 0x1642B: use the event snapshot, before SDL2 rewrites widget coordinates.
+      if (routable && visible_lock && locked == scroll && u6_mouse_fresh
+          && u6_mouse_hit(view_manager->u6_mouse_x, view_manager->u6_mouse_y).region == U6MouseHit::MAP
+          && scroll->u6_fountain_answer(0x8E)) {
+        u6_fountain_left_release = true;
+        u6_pp_mouse_claimed = true;
+        return true;
+      }
+    }
+  }
+  routable = routable && !visible_lock;
   if (routable && u6_tk_focus >= 0 && e->type != SDL_MOUSEBUTTONDOWN && !u6_mouse_fresh && view_manager->u6_mouse_btn)
     u6_tk_mouse(0); // 0x1641C: motion or one button still down on release
   u6_pp_mouse_claimed = false;
@@ -13420,6 +13469,9 @@ void Event::u6_pp_mouse_list(sint16 x, sint16 y) {
 
 /* plan 109 §513 PB-4b-4a: a release discarded while an effect runs (Game::update_once) ends the hook's ownership of its button */
 void Event::u6_pp_mouse_discarded(const SDL_Event *e) {
+  if ((e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP)
+      && e->button.button == SDL_BUTTON_LEFT)
+    u6_fountain_left_release = false;
   if (e->type == SDL_MOUSEBUTTONUP && e->button.button < 8)
     u6_pp_mouse_own &= (uint8) ~(1u << e->button.button);
 }

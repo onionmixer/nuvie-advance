@@ -2213,7 +2213,7 @@ bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
     if(ev == USE_EVENT_USE)
     {
         scroll->display_string("Make a wish?");
-        // get Y/N single char, no ENTER (FIXME: no printing)
+        // [U6 orig] 0x34549-0x34558: MsgScroll recognises this first read in classic U6.
         scroll->set_input_mode(true, "yn", false);
         scroll->request_input(this, obj);
         return(false);
@@ -2232,7 +2232,7 @@ bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
                 scroll->request_input(this, obj);
                 get_wish = true;
             }
-            else // N: won't wish
+            else // [U6 orig] 0x34637 and the Use tail at 0x35F2C: finish the decline with a second LF and the prompt.
             {
                 scroll->display_string("\n");
                 game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x3452B's tail (04C0 0x92) -> 0x1DF45

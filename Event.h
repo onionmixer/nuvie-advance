@@ -760,6 +760,8 @@ friend class Magic; // FIXME
  uint32 u6_idle_since = 0; // the ticks since when the command loop has been idle, 0 = not idle
  bool u6_dir_answered = false; // a held button answered a direction read since the last mouse event
  uint8 u6_pp_mouse_own = 0;
+ bool u6_fountain_key(const SDL_Keysym &key, char ascii);
+ bool u6_fountain_left_release = false;
  bool u6_pp_mouse(const SDL_Event *e, bool routable);
  void u6_pp_mouse_discarded(const SDL_Event *e);
  static bool u6_pp_obj_zone(sint16 x, sint16 y); // plan 109 §513 PB-4b-4b-1: 0x15747's object rectangles (04C0 0x92)

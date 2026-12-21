@@ -41,6 +41,8 @@
 #include "Game.h"
 #include "Effect.h"
 #include "Keys.h"
+#include "U6UseCode.h"
+#include "U6objects.h"
 
 // MsgText Class
 MsgText::MsgText()
@@ -875,12 +877,38 @@ void MsgScroll::process_page_break()
     just_displayed_prompt = true;
 }
 
+bool MsgScroll::u6_fountain_question() const
+{
+    Game *game = Game::get_game();
+    return game_type == NUVIE_GAME_U6 && game->is_orig_style()
+        && input_mode && !page_break && callback_target == static_cast<U6UseCode *>(game->get_usecode())
+        && callback_user_data && reinterpret_cast<const Obj *>(callback_user_data)->obj_n == OBJ_U6_FOUNTAIN
+        && permit_input && !strcmp(permit_input, "yn");
+}
+
+// [U6 orig] 0x34550 calls 0x17099 without echo. 0x16482 folds lowercase and 0x34558 accepts only 0x59.
+bool MsgScroll::u6_fountain_answer(uint16 code)
+{
+    if(!u6_fountain_question())
+        return false;
+
+    if(code == 'y' || code == 'Y')
+        input_buf.assign(1, 'Y');
+    else
+        input_buf.clear();
+    set_input_mode(false);
+    return true;
+}
+
 /* Take input from the main event handler and do something with it
  * if necessary.
  */
 GUI_status MsgScroll::KeyDown(SDL_Keysym key)
 {
     char ascii = get_ascii_char_from_keysym(key);
+
+    if(u6_fountain_question() && Game::get_game()->get_event()->u6_fountain_key(key, ascii))
+        return GUI_YUM;
 
     if(page_break == false && input_mode == false)
         return(GUI_PASS);
@@ -1062,6 +1090,9 @@ GUI_status MsgScroll::MouseUp(int x, int y, int button)
     // (a right click here answered "all") nor types a word (plan 42)
     if(input_mode && input_keyboard_only)
         return(GUI_YUM);
+
+    if(button == SDL_BUTTON_LEFT && u6_fountain_question())
+        return GUI_YUM;
 
     if(button == 1) // left click == select word
     {

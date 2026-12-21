@@ -285,6 +285,8 @@ private:
  CallBack *u6_input_target() const { return callback_target; }
  void *u6_input_user_data() const { return callback_user_data; }
  const char *u6_permit() const { return permit_input; }
+ bool u6_fountain_question() const;
+ bool u6_fountain_answer(uint16 code);
  std::string get_input();
  const char *peek_at_input();
  void request_input(CallBack *caller, void *user_data);
