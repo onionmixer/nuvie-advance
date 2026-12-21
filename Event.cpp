@@ -12204,15 +12204,32 @@ bool Event::u6_loop_mouse(uint8 own) {
   }
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
   const U6MouseHit zone = u6_mouse_hit(x, y);
-  const bool strip = zone.region == U6MouseHit::PANEL && x < 0xB0;
-  const bool a9 = strip && (own & (1 << SDL_BUTTON_RIGHT)) && game->get_command_bar()->get_selected_action() != -1;
-  if (zone.region != U6MouseHit::REST && !strip)
+  const bool panel = zone.region == U6MouseHit::PANEL;
+  const bool strip = panel && x < 0xB0;
+  const bool roster = u6_idle_party();
+  const bool selected_right = (own & (1 << SDL_BUTTON_RIGHT)) && game->get_command_bar()->get_selected_action() != -1;
+  // [U6 orig] 0x15E75–0x15E9C: the roster's repeat takes priority over rows and arrows.
+  const bool a9 = selected_right && (strip || (roster && panel));
+  const bool map_a9 = selected_right && roster && zone.region == U6MouseHit::MAP;
+  if (map_a9) {
+    const uint8 z = player->get_actor()->get_z();
+    const uint16 wx = WRAPPED_COORD(map_window->get_cur_x() + (x >> 4), z);
+    const uint16 wy = WRAPPED_COORD(map_window->get_cur_y() + (y >> 4), z);
+    if (!u6_map_pick_rec(wx, wy, z))
+      return false;
+    u6_set_pick(wx, wy);
+  } else if (zone.region != U6MouseHit::REST && !strip && !a9) {
     return false;
+  }
   if (strip && !a9 && view_manager->get_current_view() == (View *) view_manager->get_party_view())
     return false; // (its arrows reach x A8: the widget)
   u6_pp_mouse_own |= own;
   u6_pp_mouse_claimed = true;
-  if (!strip) {
+  if (map_a9) {
+    u6_raw_repeat();
+    return true;
+  }
+  if (!panel) {
     u6_set_pick(-1, -1);
     u6_press_pass();
     return true;
