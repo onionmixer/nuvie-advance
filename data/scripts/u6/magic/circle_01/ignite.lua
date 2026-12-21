@@ -12,13 +12,7 @@ local u6_refused = obj ~= nil and (not (obj.obj_n == 0x5a or obj.obj_n == 0xa4 o
 	or obj.obj_n == 0xce or obj.obj_n == 0x91 or obj.obj_n == 0xdf) or (obj.obj_n == 0xce and obj.frame_n > 1)
 	or obj.frame_n % 2 == 1)
 
-if obj.obj_n == 122 or --candle
-	obj.obj_n == 145 or --candelabra
-	obj.obj_n == 164 or --fireplace
-	obj.obj_n == 90 or --torch
-	(obj.obj_n == 206 and obj.frame_n == 0) then --flaming brazier
-		fade_obj_blue(obj)
-end
+-- [U6 orig] DOS 0x223BC flashes only the caster (0x22488: 0x37940(0, caster)); 0x21E8F has no target overlay.
 
 if u6_refused then
 	_G.g_u6_spell_result = 2 -- [U6 orig] 0x21F03
