@@ -1182,7 +1182,14 @@ bool InventoryView::select_obj(Obj *obj, const MapCoord *use_square)
                 // [U6 orig] plan 109 §513 2b-2: 0x1595D sets the trap off (1595D.c:36-42) before it returns 0xA0, which
                 // 0x17099 turns into the entry 0x171DE -> 0x171E4 (0x1E272)
                 if(u6 && usecode->is_chest(obj) && obj->frame_n == 1)
-                    usecode->window_open_trap(obj, inventory_widget->get_actor());
+                {
+                    if(usecode->window_open_trap(obj, inventory_widget->get_actor()) && !Game::get_game()->is_new_style())
+                    {
+                        // [U6 orig] 0x15BF4 -> 0x31F33, then ds:05B6 "\n%s:\n%>" at 0x15C08-0x15C0C.
+                        Game::get_game()->get_scroll()->display_string("\n");
+                        Game::get_game()->get_scroll()->display_prompt();
+                    }
+                }
                 inventory_widget->u6_enter_container(obj);
             }
             else

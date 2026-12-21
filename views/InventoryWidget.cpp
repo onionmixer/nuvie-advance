@@ -1079,8 +1079,15 @@ void InventoryWidget::try_click()
 		{
 			// [U6 orig] plan 109 §513 2b-2: 0x1595D's trap first (1595D.c:36-42), then 0xA0 -> 0x171DE -> 0x171E4
 			Obj *c = selected_obj;
-			if(usecode->is_chest(c) && c->frame_n == 1)
-				usecode->window_open_trap(c, actor);   // [U6 orig] 0x1595D (plan 109)
+			if(usecode->is_chest(c) && c->frame_n == 1
+			   && usecode->window_open_trap(c, actor) && !Game::get_game()->is_new_style()
+			   && (event->get_mode() == MOVE_MODE || event->get_mode() == EQUIP_MODE))
+			{
+				// A command may have started while the click was waiting for MouseDelayed.
+				// [U6 orig] 0x15BF4 -> 0x31F33, then ds:05B6 "\n%s:\n%>" at 0x15C08-0x15C0C.
+				Game::get_game()->get_scroll()->display_string("\n");
+				Game::get_game()->get_scroll()->display_prompt();
+			}
 			u6_enter_container(c);
 		}
 		else
