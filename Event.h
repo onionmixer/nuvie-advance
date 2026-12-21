@@ -621,6 +621,7 @@ friend class Magic; // FIXME
  sint8 u6_sdir_range = 7; // ds:0495
  void u6_seed_cell();
  void u6_move_cell(int dx, int dy);
+ void u6_spell_step_cell(int dx, int dy);
  void u6_place_cell();
  bool u6_spell_dir_inv = false; // PB-4b-5c-3b-2a: the inventory focus (0492 2, 04C0 0x92) in a spell's direction read
  bool u6_spell_dir_retained = false; // PB-4b-5c-3b-2b-3: 0492 still 2 on party (0x171B7) or stats (0x1713C)

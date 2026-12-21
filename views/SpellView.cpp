@@ -862,8 +862,14 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
     if((u6_list_focus == 1 || (u6_list_focus >= 2 && key.sym != SDLK_RETURN && key.sym != SDLK_KP_ENTER))
        && !Event::u6_modifier_only(key.sym))
     {
+        // [U6 orig] 0x1682C: typing and cancelling a keyboard Cast keep its seeded cell.
+        const bool keyboard_cast = u6_list_focus == 3 && !event_mode && !ev->u6_cast_icon
+            && !ev->is_looking_at_spellbook() && ev->u6_cursor_active()
+            && ((key.sym >= SDLK_a && key.sym <= SDLK_z) || key.sym == SDLK_ESCAPE || key.sym == SDLK_SPACE
+                || keybinder->GetActionKeyType(a) == CANCEL_ACTION_KEY);
         u6_list_focus = -1;
-        Game::get_game()->get_event()->u6_cell_known = false;
+        if(!keyboard_cast)
+            ev->u6_cell_known = false;
     }
 
     switch(keybinder->GetActionKeyType(a))

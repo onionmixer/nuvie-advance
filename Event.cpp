@@ -1406,19 +1406,32 @@ bool Event::move(sint16 rel_x, sint16 rel_y) {
 
     case INPUT_MODE      : {
       if (u6_tk_focus == 1 && u6_cell_known) {
-        if (u6_sdir_range == 7)
-          u6_move_cell(rel_x, rel_y);
-        else if (u6_sdir_range == -1)
+        if (u6_sdir_range == -1)
           select_direction(rel_x, rel_y);
+        else
+          u6_spell_step_cell(rel_x, rel_y);
         break;
       }
       if (u6_cell_known && u6_sdir_range == -1 && map_window->get_show_cursor()
           && magic && magic->u6_location_spell(0x46)) {
-        // 0x24283 inherits 0495. 0x16ACA picks from the stored cell without writing it.
+        // 0x24283 inherits 0495. 0x16B38 picks from the stored cell without writing it.
         u6_spell_pick_cell(u6_sdir_cx + rel_x, u6_sdir_cy + rel_y, 0x46);
         break;
       }
       bool needs_dir = input_really_needs_directon();
+      if (last_mode == CAST_MODE && u6_cursor_active() && map_window->get_show_cursor()
+          && !input.get_direction && !needs_dir && !input.select_from_inventory
+          && (magic->is_waiting_for_obj() || magic->is_waiting_for_location())) {
+        if (u6_sdir_range != -1)
+          u6_spell_step_cell(rel_x, rel_y);
+        else if (u6_cell_known) {
+          if (magic->is_waiting_for_obj())
+            u6_spell_pick_cell(u6_sdir_cx + rel_x, u6_sdir_cy + rel_y);
+          else if (magic->u6_location_spell(0x15))
+            u6_spell_pick_cell(5 + rel_x, 5 + rel_y);
+        }
+        break;
+      }
       if (!direction_selects_target && needs_dir) {
         cursor_coord = map_window->get_cursorCoord();
         cursor_coord.x = WRAPPED_COORD(cursor_coord.x + rel_x, cursor_coord.z);
@@ -9530,6 +9543,7 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
       rest_input(strtol(input.str->c_str(), NULL, 10));
   } else if (mode == CAST_MODE || mode == SPELL_MODE) {
     sint8 u6_dir_focus = -1;
+    sint8 u6_read_range = -1;
     const bool pickpocket_adjacent = u6_tk_rec != -2 && magic->u6_location_spell(0x46);
     const auto refused = [&]() -> bool {
       if(game->get_game_type()!=NUVIE_GAME_U6 || !magic->u6_action_refused()) return false;
@@ -9614,6 +9628,19 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
         const bool ench_iv = view_manager->u6_cast_ebab == (View *) view_manager->get_inventory_view(); // (EBAB, the panel before the Cast's list)
         const bool done = magic->cast(&spell); // (Wizard Eye runs in it)
         u6_eye_0492 = -1;
+        if (done && u6_cursor_active() && u6_cast_0492 != 0 && u6_list_given < 0 && !magic->u6_target_given()) {
+          // [U6 orig] 0x22429 / 0x22F29: these two readers take range 8 from their callers.
+          // Pickpocket and Telekinesis inherit 0495. Supplied picks skip the DOS read.
+          switch (spell) {
+            case 0x03: case 0x04: case 0x05: case 0x06: case 0x08: case 0x11: case 0x12:
+            case 0x14: case 0x19: case 0x20: case 0x21: case 0x22: case 0x28: case 0x30:
+            case 0x34: case 0x43: case 0x44: case 0x45: case 0x50: case 0x51: case 0x58:
+            case 0x60: case 0x65:
+            case 0x01: case 0x02: case 0x16: case 0x17: case 0x18: case 0x24: case 0x32:
+              u6_read_range = 8;
+              break;
+          }
+        }
         if (done && focus == u6_cast_0492) {
           if (spell == 0x39 && u6_cast_icon)
             u6_dir_focus = focus;
@@ -9645,12 +9672,13 @@ void Event::doAction(int u6_tk_rec, sint8 u6_tk_return_focus) {
 
     // [U6 orig] PB-4b-5c-5c-2c: 0x22419-0x2242C / 0x24283-0x24290 - 0493 / 0494 as the Cast left them, a given target's too
     const bool u6_cell = u6_tk_focus < 0 && u6_cell_known && is_u6_magic_input();
-    // [U6 orig] 0x223BC / 0x24235: target reads can change 0493..0495 outside our direction handling.
-    // 0x24294 restores focus after the adjacent pick. The victim inventory read keeps the cell.
-    if (u6_tk_focus < 0 && !pickpocket_adjacent && !magic->u6_location_spell(0x46)
+    // [U6 orig] 0x22419 / 0x24283: keep the cell through the target read and Pickpocket's victim read.
+    if (!u6_cursor_active() && u6_tk_focus < 0 && !pickpocket_adjacent && !magic->u6_location_spell(0x46)
         && (is_u6_magic_input() || magic->is_waiting_for_spell()))
       u6_cell_known = false;
     if (magic->is_waiting_for_location() || magic->is_waiting_for_obj()) {
+      if (u6_read_range >= 0)
+        u6_sdir_range = u6_read_range;
       u6_obj_press_map = u6_obj_press_inv = false; // (PB-4b-5c-5d-4d / 4e: a new read)
       get_target("");
       if (u6_cell)
@@ -9939,6 +9967,8 @@ void Event::cancelAction() {
       view_manager->close_spell_mode();
       view_manager->u6_ebab_later = false;
       view_manager->u6_cast_ebab = NULL; // (the only restore: no spell runs)
+      if (mode == CAST_MODE && u6_cursor_active())
+        u6_cast_0492 = 0; // [U6 orig] 0x14306 -> 0x145D3: clear focus after the chooser closes.
       // [U6 orig] plan 109i-42 §189: the original's cancel (0x1682C / 0x16F64 -> 0x8F, 0x259E6 "nothing") ends the Cast and
       // the next command runs. nuvie left Magic as the key redirect's target (SpellView::cancel_spell, Esc / Space / the
       // mouse), so the next doAction() went to Magic and ended there (a direct cast, a Get / Look target, ...)
@@ -10072,7 +10102,10 @@ bool Event::newAction(EventMode new_mode) {
     u6_icon_cy = u6_cell_known ? u6_sdir_cy : 5;
     const bool rest = u6_cursor_active() && new_mode == REST_MODE;
     const bool ordinary = u6_cursor_active() && u6_ordinary_ground_command(new_mode);
-    if ((ordinary || rest) && u6_key_cmd && !u6_icon_command) {
+    if (u6_cursor_active() && new_mode == CAST_MODE && u6_key_cmd && !u6_icon_command) {
+      u6_store_cell(5, 5); // [U6 orig] 0x13D8A -> 0x13E46: keep focus 3 and sticky 0.
+      u6_sdir_range = 7;
+    } else if ((ordinary || rest) && u6_key_cmd && !u6_icon_command) {
       u6_store_cell(5, 5); // 0x13E10 / 0x13E34
       u6_sdir_range = new_mode == GET_MODE || new_mode == USE_MODE || new_mode == PUSH_MODE ? -1 : 7;
     } else if (!u6_attack_command && !((ordinary || rest) && u6_icon_command) && new_mode != COMBAT_MODE && new_mode != SPELL_MODE
@@ -11526,7 +11559,8 @@ bool Event::u6_tk_target_key(const SDL_Event *event) {
 
 // [U6 orig] 0x16B5C / 0x16610: an adjacent direction or Enter takes 0x15747's square.
 bool Event::u6_spell_pick_cell(int cx, int cy, uint8 spell) {
-  if (!magic->u6_location_spell(spell) || !player->get_actor())
+  const bool object_read = magic->is_waiting_for_obj();
+  if ((!object_read && !magic->u6_location_spell(spell)) || !player->get_actor())
     return false;
   const MapCoord centre = u6_centre_loc();
   const int x = centre.x + cx - 5, y = centre.y + cy - 5;
@@ -11534,6 +11568,20 @@ bool Event::u6_spell_pick_cell(int cx, int cy, uint8 spell) {
   if (x != WRAPPED_COORD(x, centre.z) || y != WRAPPED_COORD(y, centre.z)
       || !u6_map_pick_query(x, y, centre.z, rec, dark))
     return false;
+  if (object_read) {
+    u6_cursor_px = cx * 16;
+    u6_cursor_py = cy * 16;
+    u6_set_pick(x, y);
+    u6_pick_rec = rec;
+    u6_pick_dark = dark;
+    input.type = EVENTINPUT_MAPCOORD;
+    input.u6_map_pick = true;
+    input.set_loc(MapCoord(x, y, centre.z));
+    input.obj = U6ObjListBridge::get()->record_obj(rec);
+    endAction();
+    doAction();
+    return true;
+  }
   return u6_spell_location_end(rec, x, y, dark, -1, -1, cx, cy, spell);
 }
 
@@ -12814,8 +12862,7 @@ bool Event::u6_tk_raw_direction() {
   sint16 dx, dy;
   u6_dir_step(u6_b6d9, dx, dy);
   if (u6_tk_focus == 1) {
-    u6_move_cell(dx, dy);
-    return true;
+    return move(dx, dy);
   }
 
   InventoryView *iv = view_manager->get_inventory_view();
@@ -13599,7 +13646,8 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
         u6_tk_drop_alt();
         u6_tk_focus = -1;
         u6_cell_known = false;
-      }
+      } else if (u6_cursor_active())
+        u6_seed_cell(); // [U6 orig] 0x16DC9: TAB from hidden.
       map_window->centerCursor(); // [U6 orig] PB-4b-5c-5c-2c: 0x16DC9 (the map cursor not shown)
       iv->set_show_cursor(true);
       iv->grab_focus();
@@ -13609,7 +13657,8 @@ bool Event::u6_spell_hidden_key(const SDL_Event *event) {
       if (u6_tk_focus == 0) {
         u6_seed_cell(); // [U6 orig] 0x16DC9: TAB from hidden
         u6_tk_focus = 1;
-      }
+      } else if (u6_cursor_active())
+        u6_seed_cell(); // [U6 orig] 0x16DC9: TAB from hidden.
       map_window->centerCursor();
       map_window->set_show_cursor(true);
       input.select_from_inventory = false;
@@ -14472,6 +14521,21 @@ void Event::u6_move_cell(int dx, int dy) {
   u6_sdir_cx = nx;
   u6_sdir_cy = ny;
   u6_place_cell();
+}
+
+// [U6 orig] 0x16ACA-0x16B29: bounds first, then the signed range from the view centre.
+void Event::u6_spell_step_cell(int dx, int dy) {
+  int cx, cy;
+  map_window->u6_cursor_cell(cx, cy);
+  const int nx = (u6_cell_known ? u6_sdir_cx : cx) + dx;
+  const int ny = (u6_cell_known ? u6_sdir_cy : cy) + dy;
+  if (nx < 0 || nx > 10 || ny < 0 || ny > 10
+      || game->get_script()->call_get_combat_range(abs(nx - 5), abs(ny - 5)) > u6_sdir_range)
+    return;
+  map_window->moveCursorRelative(nx - cx, ny - cy);
+  map_window->u6_cursor_cell(cx, cy);
+  if (cx == nx && cy == ny)
+    u6_store_cell(cx, cy);
 }
 
 void Event::u6_place_cell() {
