@@ -224,7 +224,10 @@ bool Party::add_actor(Actor *actor)
     actor->set_in_party(true);
     member[num_in_party].actor = actor;
     //member[num_in_party].inactive = false;
-    strncpy(member[num_in_party].name, converse->npc_name(actor->id_n), PARTY_NAME_MAX_LENGTH + 1);
+    const char *name = converse->npc_name(actor->id_n);
+    if(!name)
+        name = "";
+    strncpy(member[num_in_party].name, name, PARTY_NAME_MAX_LENGTH + 1);
     member[num_in_party].name[PARTY_NAME_MAX_LENGTH] = '\0'; // make sure name is terminated
     member[num_in_party].combat_position = 0;
 //    member[num_in_party].leader_x = member[0].actor->get_location().x;
@@ -233,13 +236,12 @@ bool Party::add_actor(Actor *actor)
     num_in_party++;
     u6_roster_raw[num_in_party - 1] = actor->get_actor_num(); // [U6 orig] plan 109 S15a: 0x1EF66 ds:3532[8E50] (the old [n])
     {   // [U6 orig] plan 109 S15a-2: 0x1EF66:18-24 - the name: strcpy if shorter than 14, else strncpy 13 (byte 13 kept)
-        // (nuvie's Converse::npc_name stands for 0x1ED50: up to 15 bytes, '_' -> '.'; 0x1ED50 stops at a high-bit byte
-        // and fixes only NPC 110's third byte - recorded)
-        const char *nm = converse->npc_name(actor->id_n);
+        // The U6 name lookup follows 0x1ED50: scan from script byte 2 to NUL or a high-bit byte,
+        // cap at 15 bytes, and set only NPC 110's third name byte to '.'. A script miss copies an empty name.
         char *d = u6_names_raw + (num_in_party - 1) * 14;
-        size_t len = nm ? strlen(nm) : 0;
-        if(len < 14) memcpy(d, nm ? nm : "", len + 1);
-        else { memcpy(d, nm, 13); }
+        size_t len = strlen(name);
+        if(len < 14) memcpy(d, name, len + 1);
+        else { memcpy(d, name, 13); }
     }
     reform_party();
     // [U6 orig] plan 109 §513 W6-1b-2b-1: 04B3 past the roster stays the same word - a join that reaches it makes it a member

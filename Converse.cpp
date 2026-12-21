@@ -699,11 +699,42 @@ void Converse::show_portrait(uint8 n)
 }
 
 
+static const char *u6_display_name(char *out, const unsigned char *buf, uint32 len, uint8 actor)
+{
+	if(!buf)
+		return NULL;
+
+	// [U6 orig] 0x1ED50: display names end at NUL or the first high-bit byte.
+	uint32 i = 0;
+	while(i < 15 && i + 2 < len && buf[i + 2] && !(buf[i + 2] & 0x80))
+	{
+		out[i] = buf[i + 2];
+		++i;
+	}
+	// [U6 orig] 0x1ED89-0x1EDB9: only Dr. Cat gets a period.
+	if(actor == 0x6e && i > 2)
+		out[2] = '.';
+	out[i] = '\0';
+	return out;
+}
+
+
 /* Copy the NPC num's name from their conversation script. This is very U6
  * specific.
  * Returns the name as a non-modifiable string of 16 characters maximum. */
 const char *Converse::npc_name(uint8 num)
 {
+	if(gametype == NUVIE_GAME_U6)
+	{
+		// [U6 orig] 0x20CDA-0x20D07: SIDENT keeps a separate raw name for $N.
+		if(num == npc_num && script)
+			return u6_display_name(aname, script->get_buffer(), script->get_buf_len(), num);
+
+		uint32 item = load_conv(get_script_num(num));
+		ConvScript temp(src, item);
+		return u6_display_name(aname, temp.get_buffer(), temp.get_buf_len(), num);
+	}
+
     ConvScript *temp_script;
     convscript_buffer s_pt;
     aname[15] = '\0';
