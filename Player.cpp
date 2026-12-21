@@ -1534,7 +1534,15 @@ const CombatType *Player::u6_combat_type()
  return &u6_tool_type;
 }
 
-void Player::attack_select_init(bool use_attack_text)
+uint16 Player::u6_first_attack_range()
+{
+ // [U6 orig] 0x2DB0F-0x2DB5C: the first listed weapon, or the controlled actor for an empty list.
+ u6_ec0e_changed(0); // 0x2DB2D reads EC0E[0].
+ Obj *w = u6_weapons.empty() ? NULL : u6_weapons[0];
+ return Game::get_game()->get_script()->call_get_weapon_range(w ? w->obj_n : actor->get_obj_n());
+}
+
+void Player::attack_select_init(bool use_attack_text, bool u6_shared_cursor)
 {
  current_weapon = ACTOR_NO_READIABLE_LOCATION;
  if(game_type == NUVIE_GAME_U6)
@@ -1573,12 +1581,12 @@ void Player::attack_select_init(bool use_attack_text)
      if(col >= 0 && col <= 10 && row >= 0 && row <= 10)
        u6_cursor_world(WRAPPED_COORD(cx - 5 + col, actor->get_z()), WRAPPED_COORD(cy - 5 + row, actor->get_z()));
    }
-   // [U6 orig] 0x2DB0F-0x2DB5C: the first listed weapon's range (none listed: the controlled actor's record, 0x2BA04)
-   u6_ec0e_changed(0); // (0x2DB2D reads EC0E[0]: plan 109 §513 2b D2a)
-   Obj *w = u6_weapons.empty() ? NULL : u6_weapons[0];
-   u6_attack_recentre(Game::get_game()->get_script()->call_get_weapon_range(w ? w->obj_n : actor->get_obj_n()));
+   if(!u6_shared_cursor)
+     u6_attack_recentre(u6_first_attack_range());
    return;
  }
+ if(u6_shared_cursor)
+   return; // [U6 orig] 0x1416A: Event places and clamps the retained cell for the icon.
 
  CombatTarget target = party->get_combat_target(actor->id_n == 0 ? 0 : party->get_member_num(actor));
  Actor *target_actor = NULL;

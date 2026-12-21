@@ -512,6 +512,8 @@ void ActionToggleFullscreen(int const *params)
 
 void ActionToggleCursor(int const *params)
 {
+	if(EVENT->u6_hidden_attack_key(true))
+		return;
 	if(!GAME->is_new_style())
 	{
 		// [U6 orig] plan 109i-42 §220a: with no command and no cursor (MOVE_MODE; ds:0492 == 0, 0x16D89) TAB goes to the
@@ -665,7 +667,8 @@ void ActionToggleOriginalStyleCommandBar(int const *params)
 
 void ActionDoAction(int const *params)
 {
-	EVENT->doAction();
+	if(!EVENT->u6_hidden_attack_key(false))
+		EVENT->doAction();
 }
 
 void ActionCancelAction(int const *params)

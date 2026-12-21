@@ -187,6 +187,9 @@ friend class Magic; // FIXME
  void u6_release_inv_focus();
  bool u6_raw_a9_key_reader(); // W6-1b-6b-2b-4: 0xA9 in the instrument / fountain / a 0x17099 key wait // [U6 orig] plan 109 §513 W6-1b-6b-2a: the inventory widget's GUI focus released after a read's end
  bool u6_attack_latched = false; // [U6 orig] plan 109 §513 W6-1b-6a-2d-1: an Attack whose first read was the latch's 0x8E
+ bool u6_attack_cell = false;
+ bool u6_attack_hidden_first = false;
+ void u6_clamp_attack_cell(uint16 range);
  // [U6 orig] plan 109 §513 W6-1b-6a-2c-3b-1: ds:0497 (set by the idle TAB 0x16D89, cleared by a focus-1 Enter with 04BE = 0) and
  // a latched map Move's direction read with the map focus (u6_mdir 1 / 0 after space / ESC, -1 none); the latch's focus
  int u6_0497 = 0;
@@ -575,6 +578,7 @@ friend class Magic; // FIXME
  void moveCursorToMapWindow(bool ToggleCursor = false);
  void moveCursorToInventory();
  void u6_idle_map_cursor(); // [U6 orig] plan 109i-42 §220a: the idle TAB's map cursor (0x16D89, ds:0492 0 -> 1)
+ bool u6_hidden_attack_key(bool tab);
  bool u6_prompt_was_hidden = false; // [U6 orig] §220h: the hidden state the last endAction cleared
  bool u6_drop_src_hidden = false; // §220h: Drop's object picked with no cursor (0492 0 kept by 0x30B6A), past the quantity
  bool u6_spell_hidden = false; // PB-4b-5c-1: a focus-0 spell's target read started with no cursor (until TAB / its end)
@@ -607,6 +611,7 @@ friend class Magic; // FIXME
  void u6_tk_reset();
  bool u6_spell_dir_hidden = false; // PB-4b-5c-3a: a spell's direction read (04BE 0) with no keyboard cursor (0497 0)
  bool u6_shared_cell(int &cx, int &cy) const { cx = u6_sdir_cx; cy = u6_sdir_cy; return u6_cell_known; }
+ int u6_shared_range() const { return u6_sdir_range; }
  int u6_0497_get() const { return u6_0497; } // PB-4b-5c-3b-1 (the test op u6-0497, read-only)
  bool u6_spell_dir_focus = false; // PB-4b-5c-3b-1: the map focus (0492 1) in a spell's direction read, its cell 0493 / 0494 below
  // [U6 orig] 0x16DCB / 0x16B23: idle and spell directions share the screen cell, even after ESC.

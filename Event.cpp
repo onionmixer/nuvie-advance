@@ -1375,7 +1375,20 @@ bool Event::move(sint16 rel_x, sint16 rel_y) {
     current_mode = mode;
 
   switch (current_mode) {
-    case ATTACK_MODE     : cursor_coord = map_window->get_cursorCoord();
+    case ATTACK_MODE     :
+      if (mode == ATTACK_MODE && u6_attack_cell) {
+        if (u6_attack_hidden_first && (rel_x || rel_y)) {
+          cancelAction(); // [U6 orig] 0x165FC / 0x2DB6C: 0x80 rejects the read after B6D9 is set.
+          break;
+        }
+        // [U6 orig] 0x16B23: only an accepted map step writes 0493/0494.
+        const int nx = u6_sdir_cx + rel_x, ny = u6_sdir_cy + rel_y;
+        if (nx >= 0 && nx <= 10 && ny >= 0 && ny <= 10 && map_window->get_show_cursor()
+            && game->get_script()->call_get_combat_range(abs(nx - 5), abs(ny - 5)) <= u6_sdir_range)
+          u6_move_cell(rel_x, rel_y);
+        break;
+      }
+      cursor_coord = map_window->get_cursorCoord();
       cursor_coord.x = WRAPPED_COORD(cursor_coord.x + rel_x, cursor_coord.z);
       cursor_coord.y = WRAPPED_COORD(cursor_coord.y + rel_y, cursor_coord.z);
       if (!player->weapon_can_hit(cursor_coord.x, cursor_coord.y))
@@ -1650,6 +1663,15 @@ bool Event::talk(Obj *obj) {
   return (false);
 }
 
+void Event::u6_clamp_attack_cell(uint16 range) {
+  // [U6 orig] 0x2DB27-0x2DB5F / 0x2D865: replace 0495 and publish the resulting cell.
+  u6_sdir_range = range;
+  player->u6_attack_recentre(range);
+  int cx, cy;
+  map_window->u6_cursor_cell(cx, cy);
+  u6_store_cell(cx, cy);
+}
+
 void Event::try_next_attack() {
   if (Game::get_game()->get_actor_manager()->get_avatar()->get_hp() == 0) // need to end turn if Avatar died
   {
@@ -1665,10 +1687,16 @@ void Event::try_next_attack() {
       // [U6 orig] plan 109i-42 §194: 0x2D865:67-72 - the next weapon's range 0x2BA04; a cursor beyond it goes to 5, 5
       Obj *w = player->u6_current_weapon_obj();
       Actor *wa = w ? NULL : player->u6_current_weapon_actor(); // plan 109 §513 D2b-2a: an actor record's type
-      if (w || wa)
-        player->u6_attack_recentre(game->get_script()->call_get_weapon_range(w ? w->obj_n : wa->get_obj_n()));
-      else if (player->u6_current_weapon_free())
-        player->u6_attack_recentre(1); // plan 109 §513 D2b-2b-1: a free record is taken only with range 1 (0x2BA04)
+      if (w || wa || player->u6_current_weapon_free()) {
+        // A free record is taken only with range 1 (0x2BA04).
+        const uint16 range = w || wa ? game->get_script()->call_get_weapon_range(w ? w->obj_n : wa->get_obj_n()) : 1;
+        if (u6_attack_cell) {
+          // [U6 orig] 0x2DA27-0x2DA5E: a mouse pick leaves the stored cell for the next read.
+          u6_place_cell();
+          u6_clamp_attack_cell(range);
+        } else
+          player->u6_attack_recentre(range);
+      }
     }
     map_window->set_show_cursor(true);
     mode = ATTACK_MODE; // FIXME: need to return after WAIT_MODE
@@ -1678,6 +1706,7 @@ void Event::try_next_attack() {
 }
 
 bool Event::attack() {
+  u6_attack_hidden_first = false; // A mouse pick can finish the hidden first read.
   // [U6 orig] 0x2D865 ends every attempt with ds:1A27 + 1 (plan 109i-42 §143b) - after the attack, on every way out
   struct U6AttackStep {
     bool on;
@@ -10031,6 +10060,8 @@ bool Event::newAction(EventMode new_mode) {
   }
   // [U6 orig] PB-4b-5c-3b-2c-1: after 0x16125(0) the idle key stubs clear 0497 (A 0x13CF4, C 0x13D80, D 0x13DA9,
   // G M U 0x13E18, T L R 0x13E3C), before 0x141F7. A key inside a command read never reaches those stubs.
+  const bool u6_attack_command = new_mode == ATTACK_MODE && u6_cursor_active()
+      && (u6_icon_command || player->u6_attack_key);
   if (game_type_u6()) {
     if (u6_key_cmd && !u6_icon_command)
       u6_0497 = 0;
@@ -10044,7 +10075,7 @@ bool Event::newAction(EventMode new_mode) {
     if ((ordinary || rest) && u6_key_cmd && !u6_icon_command) {
       u6_store_cell(5, 5); // 0x13E10 / 0x13E34
       u6_sdir_range = new_mode == GET_MODE || new_mode == USE_MODE || new_mode == PUSH_MODE ? -1 : 7;
-    } else if (!((ordinary || rest) && u6_icon_command) && new_mode != COMBAT_MODE && new_mode != SPELL_MODE
+    } else if (!u6_attack_command && !((ordinary || rest) && u6_icon_command) && new_mode != COMBAT_MODE && new_mode != SPELL_MODE
              && !(new_mode == CAST_MODE && u6_icon_command))
       u6_cell_known = false;
   }
@@ -10128,8 +10159,19 @@ bool Event::newAction(EventMode new_mode) {
       }
       // [U6 orig] 0x2DB0C: 0x2D7B5 counts the readied weapons into ds:1A25 and sets ds:1A27 = 0 (plan 109i-42 §143b)
       U6ObjListBridge::get()->player_attack_begin(player->get_actor());
-      player->attack_select_init();
-      map_window->set_show_cursor(true);
+      u6_attack_cell = u6_attack_command;
+      player->attack_select_init(true, u6_attack_cell);
+      if (u6_attack_cell) {
+        // [U6 orig] 0x1416A keeps the map cell and focus. Keyboard A sets its own start cell.
+        if (u6_icon_command)
+          u6_icon_place_cell();
+        u6_clamp_attack_cell(player->u6_first_attack_range());
+      }
+      u6_attack_hidden_first = u6_attack_cell && u6_icon_command && u6_prev_focus == 0;
+      if (u6_attack_cell && u6_icon_command && u6_prev_focus == 2)
+        moveCursorToMapWindow(); // Keep the pre-existing map Attack from panel focus.
+      else
+        map_window->set_show_cursor(!u6_attack_hidden_first);
       break;
     case PUSH_MODE:
       // [U6 orig] 0x141E1/0x141F7: Cast, Get, Drop and Move (table cs:2106) print "%s-" and then
@@ -10205,6 +10247,8 @@ bool Event::newAction(EventMode new_mode) {
  * This clears visible cursors, and resets all variables used by actions.
  */
 void Event::endAction(bool prompt) {
+  u6_attack_hidden_first = false;
+  u6_attack_cell = false; // [U6 orig] 0x2DBCB-0x2DBD6: Attack teardown keeps the cell.
   u6_rest_guard_close();
   u6_tk_drop_alt();
   const bool tk_panel = u6_tk_focus == 2;
@@ -14389,6 +14433,22 @@ void Event::u6_idle_map_cursor() {
   map_window->centerCursor();
   cursor_mode = true;
   u6_seed_cell();
+}
+
+bool Event::u6_hidden_attack_key(bool tab) {
+  if (mode != ATTACK_MODE || !u6_attack_hidden_first)
+    return false;
+  if (game->user_paused())
+    return true;
+  if (tab) {
+    // [U6 orig] 0x16DC9: open the map read at the centre with range 7 and sticky focus.
+    u6_seed_cell();
+    u6_place_cell();
+    moveCursorToMapWindow();
+    u6_attack_hidden_first = false;
+  } else
+    cancelAction(); // [U6 orig] 0x2DB6C: raw Enter uses the same rejection as 0x80.
+  return true;
 }
 
 // [U6 orig] 0x16DCB-0x16DD6: TAB from focus 0, range 7 covers the whole map.

@@ -5777,6 +5777,19 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L, y);
         return 3;
     }
+    else if(!strcmp(op,"u6-shared-range")) {
+        lua_pushinteger(L, g->get_event()->u6_shared_range());
+        return 1;
+    }
+    else if(!strcmp(op,"party-attack-location")) {
+        Party *party = g->get_party();
+        CombatTarget target = party->get_combat_target(party->get_member_num(g->get_player()->get_actor()));
+        if (target.type != TARGET_LOCATION)
+            return 0;
+        lua_pushinteger(L, target.loc.x);
+        lua_pushinteger(L, target.loc.y);
+        return 2;
+    }
     else if(!strcmp(op,"u6-0497")) { lua_pushinteger(L,g->get_event()->u6_0497_get()); return 1; } // plan 109 §513 PB-4b-5c-3b-1 (test only, read-only): ds:0497
     else if(!strcmp(op,"cmdbar-selected")) { lua_pushinteger(L,g->get_command_bar()->get_selected_action()); return 1; } // plan 109 §513 PB-4b-4a (test only, read-only): ds:2CC5's mirror
     else if(!strcmp(op,"mouse-event")) { // plan 109 §513 W6-1b-2b-2a (test only): a mouse motion (state mask, window x / y) through GUI::HandleEvent

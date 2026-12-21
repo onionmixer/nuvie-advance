@@ -191,7 +191,7 @@ class Player
  bool check_walk_delay();
 
  bool weapon_can_hit(uint16 x, uint16 y);
- void attack_select_init(bool use_attack_text = true);
+ void attack_select_init(bool use_attack_text = true, bool u6_shared_cursor = false);
  bool attack_select_next_weapon(bool add_newline = false, bool use_attack_text = true);
 
  void attack(MapCoord target, Actor *target_actor);
@@ -204,6 +204,7 @@ class Player
  bool u6_attack_key;                  // §194: the command came from the keyboard's A (0x13CE9), not the icon (0x81)
  bool u6_cursor_world(uint16 wx, uint16 wy);   // the cursor on a world square of the map window (false: not shown)
  void u6_attack_recentre(uint16 range);        // 0x2DBDE(5, 5, cursor) > range: the cursor to the centre (5, 5)
+ uint16 u6_first_attack_range();
 
  protected:
  
