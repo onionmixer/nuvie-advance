@@ -868,7 +868,14 @@ void Converse::continue_script()
                 views->u6_b773_set();
                 conv_i->u6_note_input();
             }
-            print("\n\n");
+			Game *game = Game::get_game();
+			const uint8 input_opcode = conv_i->get_input_opcode();
+			// [U6 orig] F7/F8 use one LF at 0x20FF5. F9/FB use two at 0x20EA7, and FC at 0x20F26-0x20F34.
+			if(gametype == NUVIE_GAME_U6 && game->is_orig_style() && scroll == game->get_scroll()
+			   && (input_opcode == U6OP_ASK || input_opcode == U6OP_ASKC))
+				print("\n");
+			else
+				print("\n\n");
             if(!override_input())
             {
             	need_input = false;

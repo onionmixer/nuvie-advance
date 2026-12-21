@@ -191,12 +191,14 @@ public:
     void unwait()  { is_waiting = false; }
     void stop()    { stopped = true; wait(); }
     bool end()     { return(stopped); }
+	uint8 get_input_opcode() const { return input_opcode; }
 
     void step();
     bool u6_look_begin(uint32 e); // plan 109 §513 2b C3b-2: "look" reruns 0x208F5 from ds:E79D (false: a named stop)
     void u6_note_input() { u6_had_input = true; } // plan 109 §513 2b C3c: an input statement was taken in this talk
 
 protected:
+	uint8 input_opcode = 0;
     uint32 u6_stmt_start = 0;  // plan 109 §513 2b C3b-2: the last statement's start (ds:E7A7, 0x20DBC), kept past flush()
     bool u6_ee_ran = false; // plan 109 §513 2b C3c: the frame an 0xEE closed was running (or none) - the original's main loop got it
     bool u6_had_input = false; // plan 109 §513 2b C3c: before it, E79C / E732 are an earlier talk's (or N-written)

@@ -1174,10 +1174,12 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
                 set_run(false);
             break;
         case U6OP_ASK: // 0xf7
+			input_opcode = in;
             answer_mode = ANSWER_NO; // reset answer switch
             converse->collect_input();
             break;
         case U6OP_ASKC: // 0xf8 (blocking, single character input)
+			input_opcode = in;
             answer_mode = ANSWER_NO; // reset answer switch
             converse->poll_input(get_text().c_str(), false); // collected=allowed input
             break;
@@ -1185,6 +1187,7 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
         	answer_mode = ANSWER_NO; // reset answer switch
         	//fall through here
         case U6OP_INPUT: // 0xfb (integer)
+			input_opcode = in;
             if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
                 answer_mode = ANSWER_NO; // [U6 orig] plan 109 §513 2b C3c: 0x21001 E79C = 0 after every input (also FB / FC)
             v[0] = pop_arg(i); // var
@@ -1193,6 +1196,7 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
             converse->poll_input();
             break;
         case U6OP_INPUTNUM: // 0xfc
+			input_opcode = in;
             if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
                 answer_mode = ANSWER_NO; // (C3c, as FB)
             v[0] = pop_arg(i); // var
