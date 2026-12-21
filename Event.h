@@ -476,6 +476,8 @@ friend class Magic; // FIXME
  void u6_raw_page(bool down); // plan 109 §513 C3-1b: the raw codes 0x95 / 0x96
  int u6_alt_digit(SDL_Keycode k); // plan 109 §513 W2: an Alt digit during the Look wait - -1 none, 0 collected, else the code
  void u6_raw_code(uint16 c);       // plan 109 §513 W6-1a: a raw code 128..255 (a BIOS character)
+ void u6_rest_guard_cancel();
+ bool u6_rest_guard_key(const SDL_Event *event, GUI_Widget *locked);
  bool u6_gui_alt_key(const SDL_Event *ev, GUI_Widget *locked); // plan 109 §513 W6-1b-1a: the GUI's Alt-digit decoder
  void u6_raw_char(uint16 c, const char *str);                 // its character, by the waiting reader
  bool u6_raw_panel(uint16 c, int *tk_member = NULL, bool use_key_read = false);          // 0x17099's own codes (true: handled in the read)
@@ -677,6 +679,13 @@ friend class Magic; // FIXME
  // Get, Drop, Move, Use, Rest): u6_cmd_focus2 = the command's last read ended with 0492 still 2
  bool u6_cmd_focus2 = false;
  bool u6_cmd_sdir_retained = false; // PB-4b-5c-3b-2b-3: direction read ended at 0492 2, apply the shared cell to EBAB
+ // [U6 orig] 0x3A205 / 0x3A386: the saved entry focus and the guard read.
+ uint8 u6_rest_entry_focus = 0;
+ bool u6_rest_guard_read = false;
+ bool u6_rest_guard_live();
+ void u6_rest_guard_close();
+ void u6_rest_guard_return(uint16 code);
+ void u6_rest_guard_map_pick(const MapCoord &loc);
  bool u6_rest_focus2 = false; // S14b-3: 0x3A1DD's 0492 at the Rest start was 2
  // S14b-2: a prompt inside the command - 0492 != 0 -> 0x16125(0), 0492 = new (only 2 keeps the inventory focus)
  void u6_focus2_erase(int new_0492) { int r, x, y; if(u6_cmd_focus2 && u6_panel_cursor_values(r, x, y, false)) u6_panel_cursor_commit(r, x, y); if(u6_cmd_focus2) u6_oob_icon_restore(false); u6_cmd_focus2 = new_0492 == 2; }
@@ -768,7 +777,7 @@ friend class Magic; // FIXME
  bool u6_scroll_read_key(const SDL_Keysym &key, char ascii);
  uint8 u6_use_read_mouse_own = 0;
  bool u6_use_read_mouse(const SDL_Event *e, bool routable, GUI_Widget *locked);
- uint16 u6_use_read_mouse_panel(sint16 x, sint16 y);
+ uint16 u6_use_read_mouse_panel(sint16 x, sint16 y, bool guard);
  bool u6_pp_mouse(const SDL_Event *e, bool routable);
  void u6_pp_mouse_discarded(const SDL_Event *e);
  static bool u6_pp_obj_zone(sint16 x, sint16 y); // plan 109 §513 PB-4b-4b-1: 0x15747's object rectangles (04C0 0x92)

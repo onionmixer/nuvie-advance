@@ -361,6 +361,8 @@ GUI:: HandleEvent(SDL_Event *event)
 		  status = GUI_YUM;
 	  else if(u6g && u6g->get_event() && u6g->get_event()->u6_gui_alt_key(event, locked_widget))
 		  status = GUI_YUM;
+	  else if(u6g && u6g->get_event() && u6g->get_event()->u6_rest_guard_key(event, locked_widget))
+		  status = GUI_YUM;
 	  else
 	  switch (event->type) {
  		/* SDL_QUIT events quit the GUI */

@@ -297,6 +297,7 @@ bool SaveGame::load_objlist()
  if(game->get_game_type() == NUVIE_GAME_U6)
    bridge->sched_load(&objlist); // [U6 orig] plan 109 schedule S1: 9491 / 8C42 / 2CAA.. before any callback or nested load
 
+ game->get_event()->u6_rest_guard_cancel();
  portrait->load(&objlist); //load avatar portrait number.
 
  clock->load(&objlist);

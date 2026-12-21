@@ -5029,6 +5029,11 @@ bool Event::u6_raw_a9_key_reader() {
  * (alt_code: 149 / 150, the W6-1a raw codes, nuvie's codes). */
 void Event::u6_raw_char(uint16 c, const char *str) {
   const bool talk = game->get_converse() && game->get_converse()->running();
+  if (!talk && u6_rest_guard_live() && !game->user_paused() && !view_manager->gumps_are_active()) {
+    if (!u6_raw_panel(c, NULL, true))
+      u6_rest_guard_return(c);
+    return;
+  }
   if (map_window->u6_wizard_eye_active() && u6_cursor_active()) { // (PB-4b-5c-5b-17)
     u6_eye_raw(c);
     return;
@@ -8771,6 +8776,143 @@ bool Event::rest() {
   return true;
 }
 
+// [U6 orig] 0x15747: a map answer takes a new square and record.
+void Event::u6_rest_guard_map_pick(const MapCoord &loc) {
+  u6_pick_rec = -1;
+  u6_pick_dark = 0;
+  u6_set_pick(loc.x, loc.y);
+  if (!u6_map_pick_rec(loc.x, loc.y, loc.z) && !U6ObjListBridge::get()->active()
+      && !map_window->tile_is_black(loc.x, loc.y)) {
+    Actor *actor = game->get_actor_manager()->get_actor(loc.x, loc.y, loc.z);
+    if (actor && actor->is_visible())
+      u6_pick_rec = actor->get_actor_num();
+  }
+}
+
+bool Event::u6_rest_guard_live() {
+  return u6_rest_guard_read && mode == REST_MODE && u6_cursor_active()
+      && player->get_party()->get_party_size() > 1 && !player->get_party()->is_in_combat_mode()
+      && !(game->get_converse() && game->get_converse()->running());
+}
+
+void Event::u6_rest_guard_cancel() {
+  if (u6_rest_guard_read) {
+    if (mode == REST_MODE)
+      endAction(false);
+    else
+      u6_rest_guard_close();
+  }
+}
+
+// [U6 orig] 0x3A3C8: clear 0492 when the guard read returns.
+void Event::u6_rest_guard_close() {
+  if (!u6_rest_guard_read)
+    return;
+  u6_rest_guard_read = false;
+  if (map_window->get_show_cursor() || input.select_from_inventory)
+    u6_prompt_hide_cursor();
+  u6_prompt_no_cursor = false;
+}
+
+// [U6 orig] 0x3A38E-0x3A429: the hidden raw digit writes only B6B3 and B6AF.
+void Event::u6_rest_guard_return(uint16 code) {
+  Party *party = player->get_party();
+  const bool map = map_window->get_show_cursor();
+  if (code >= '1' && code < '0' + party->get_party_size() + (map ? 1 : 0)
+      && (map || u6_rest_entry_focus == 0)) {
+    Actor *actor = party->get_actor(code - '1');
+    u6_pick_rec = actor->get_actor_num();
+    if (map) { // [U6 orig] 0x16D05-0x16D86: the common reader supplies the full pick.
+      const MapCoord loc = player->u6_aboard() ? u6_centre_loc() : actor->get_location();
+      u6_pick_dark = 0;
+      u6_set_pick(loc.x, loc.y);
+    } else
+      u6_pick_x = actor->get_x();
+    code = 0x8E;
+  }
+  u6_rest_guard_close();
+  rest_guard = 0;
+  Actor *guard = NULL;
+  if (code == 0x8E && u6_pick_rec >= 0 && u6_pick_rec < 0x100 && u6_pick_x != -1) {
+    Actor *actor = game->get_actor_manager()->get_actor(u6_pick_rec);
+    if (actor && actor->is_in_party()) { // DS:9FAB[record] & 0x80
+      guard = actor;
+      const int member = party->get_member_num(actor);
+      if (member >= 0)
+        rest_guard = member + 1;
+      else if (getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST Rest: guard record %d has no gather slot\n", (int) u6_pick_rec);
+    }
+  }
+  if (guard) {
+    scroll->display_string(actor_text_name(guard));
+    scroll->display_string("\n");
+  } else
+    scroll->display_string("none\n");
+  party->rest_gather();
+}
+
+// [U6 orig] 0x16399 / 0x16D05: focus consumes navigation and map picks before the raw return.
+bool Event::u6_rest_guard_key(const SDL_Event *event, GUI_Widget *locked) {
+  if (!u6_rest_guard_live() || locked || event->type != SDL_KEYDOWN || game->user_paused()
+      || view_manager->gumps_are_active())
+    return false;
+  const SDL_Keysym &key = event->key.keysym;
+  const int ch = u6_key_ascii(event);
+  if (!u6_use_read_printable(key, ch) && keybinder->handle_always_available_keys(keybinder->get_ActionType(key)))
+    return true;
+  if (!u6_use_read_bios_key(key) || u6_use_read_panel_key(event))
+    return true;
+
+  const bool map = map_window->get_show_cursor();
+  const bool inv = input.select_from_inventory;
+  if (!(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_MODE | KMOD_SHIFT))) {
+    if (key.sym == SDLK_TAB) {
+      if (!map && !inv)
+        u6_seed_cell();
+      if (map || (!inv && view_manager->u6_logical_view() == view_manager->get_inventory_view()))
+        u6_pp_map_tab();
+      else {
+        if (inv)
+          u6_panel_cursor_erase();
+        u6_place_cell();
+        u6_pp_map_on(false);
+      }
+      return true;
+    }
+    if ((map || inv) && (key.sym == SDLK_ESCAPE || key.sym == SDLK_SPACE)) {
+      if (inv)
+        u6_panel_cursor_erase();
+      u6_prompt_hide_cursor();
+      return true;
+    }
+    int dx, dy;
+    const int dir = u6_spell_dir_key(key.sym, dx, dy);
+    if (dir >= 0 && (map || inv)) {
+      u6_b6d9 = dir;
+      if (map)
+        u6_move_cell(dx, dy);
+      else
+        u6_tk_panel_move(view_manager->u6_logical_view(), dx, dy, dir);
+      return true;
+    }
+    if ((map || inv) && (key.sym == SDLK_RETURN || key.sym == SDLK_KP_ENTER)) {
+      if (map) {
+        u6_rest_guard_map_pick(map_window->get_cursorCoord());
+        u6_rest_guard_return(0x8E);
+      } else {
+        u6_panel_pixel(true);
+        const uint16 code = u6_use_read_mouse_panel(u6_cursor_px, u6_cursor_py, true);
+        if (code && !u6_raw_panel(code, NULL, true))
+          u6_rest_guard_return(code);
+      }
+      return true;
+    }
+  }
+  u6_rest_guard_return((key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_MODE)) || ch < 0 ? 0 : ch);
+  return true;
+}
+
 /* Get hours to Rest, or number of party member who will guard. These must be
    entered in order. */
 bool Event::rest_input(uint16 input) {
@@ -8785,6 +8927,24 @@ bool Event::rest_input(uint16 input) {
     }
     if (party->get_party_size() > 1) {
       scroll->display_string("Who will guard? ");
+      if (u6_cursor_active()) {
+        // [U6 orig] 0x3A35C-0x3A386: set 04BE and draw the map cursor only for nonzero entry focus.
+        u6_rest_guard_read = true;
+        if (u6_rest_entry_focus != 0) {
+          if (u6_rest_entry_focus == 2) {
+            u6_cmd_focus2 = true;
+            u6_focus2_erase(1);
+          }
+          u6_seed_cell();
+          if (u6_rest_entry_focus == 1) {
+            u6_sdir_cx = u6_icon_cx;
+            u6_sdir_cy = u6_icon_cy;
+          }
+          u6_place_cell();
+          u6_pp_map_on(false);
+        }
+        return true;
+      }
       // [U6 orig] plan 109 S14b-3: 0x3A1DD:67-73 - with the Rest's start focus 0x16125(0), 0492 = 1
       if (u6_rest_focus2) { u6_cmd_focus2 = true; u6_focus2_erase(1); }
       u6_rest_focus2 = false;
@@ -9811,6 +9971,8 @@ bool Event::newAction(EventMode new_mode) {
     bool key = u6_key_cmd && !u6_icon_command;
     u6_cmd_focus2 = new_mode != ATTACK_MODE && (key ? new_mode == DROP_MODE : u6_prev_focus == 2);
     u6_rest_focus2 = new_mode == REST_MODE && u6_cmd_focus2; // 0x3A1DD:31 cVar3
+    if (new_mode == REST_MODE && u6_cursor_active())
+      u6_rest_entry_focus = key ? 1 : u6_prev_focus; // [U6 orig] 0x3A205
   }
   // Combat and a refused Cast set MOVE_MODE directly, so hide the cursor here
   if (cursor_mode && game->get_game_type() == NUVIE_GAME_U6 && !game->is_new_style())
@@ -9850,6 +10012,8 @@ bool Event::newAction(EventMode new_mode) {
     u6_prompt_cell = false;
     u6_icon_cx = u6_cell_known ? u6_sdir_cx : 5; // (PB-4b-5c-5b-18: 0493 / 0494 for u6_icon_place_cell)
     u6_icon_cy = u6_cell_known ? u6_sdir_cy : 5;
+    if (new_mode == REST_MODE && u6_cursor_active() && u6_key_cmd && !u6_icon_command)
+      u6_icon_cx = u6_icon_cy = 5;
     if (new_mode != COMBAT_MODE && new_mode != SPELL_MODE && !(new_mode == CAST_MODE && u6_icon_command))
       u6_cell_known = false;
   }
@@ -10010,6 +10174,7 @@ bool Event::newAction(EventMode new_mode) {
  * This clears visible cursors, and resets all variables used by actions.
  */
 void Event::endAction(bool prompt) {
+  u6_rest_guard_close();
   u6_tk_drop_alt();
   const bool tk_panel = u6_tk_focus == 2;
   u6_tk_opening = false;
@@ -10125,6 +10290,8 @@ void Event::endAction(bool prompt) {
 }
 // save current mode if switching to WAIT_MODE or INPUT_MODE
 void Event::set_mode(EventMode new_mode) {
+  if (new_mode != REST_MODE)
+    u6_rest_guard_close();
   DEBUG(0,
         LEVEL_DEBUGGING,
         "new mode = %s,  mode = %s, last mode = %s\n",
@@ -11389,7 +11556,7 @@ static U6MouseHit u6_mouse_hit(sint16 x, sint16 y) {
 }
 
 // [U6 orig] 0x15E9F with 04BE=1: decode controls first, then 0x15EE1's object-zone fallback.
-uint16 Event::u6_use_read_mouse_panel(sint16 x, sint16 y) {
+uint16 Event::u6_use_read_mouse_panel(sint16 x, sint16 y, bool guard) {
   View *panel = view_manager->u6_logical_view();
   if (!panel || panel->Status() != WIDGET_VISIBLE)
     return 0;
@@ -11418,7 +11585,17 @@ uint16 Event::u6_use_read_mouse_panel(sint16 x, sint16 y) {
   }
   if (inv && u6_pp_obj_zone(x, y)) {
     int rec, px, py;
-    if (u6_panel_obj_hit(x, y, rec, px, py)) {
+    const bool picked = u6_panel_obj_hit(x, y, rec, px, py);
+    if (guard && !U6ObjListBridge::get()->active() && u6_inv_root >= 0 && u6_inv_root < 0x100
+        && x >= 0x110 && x <= 0x11F && y >= 0x10 && y <= 0x1F) {
+      uint16 cx, cy;
+      map_window->u6_effect_centre(cx, cy);
+      rec = u6_inv_root;
+      px = cx;
+      py = cy;
+    }
+    if (picked || guard) {
+      // [U6 orig] 0x15EE1: a guard read takes even a missed hit as a fresh pick.
       u6_pick_rec = rec;
       u6_pick_dark = 0;
       u6_set_pick(px, py);
@@ -11443,9 +11620,10 @@ bool Event::u6_use_read_mouse(const SDL_Event *e, bool routable, GUI_Widget *loc
 
   const bool well = scroll->u6_fountain_question(), wait = scroll->u6_key_wait_on();
   const bool instrument = u6_instrument_read();
+  const bool guard = u6_rest_guard_live();
   if (locked && !(locked == scroll && (well || wait)))
     return false;
-  if (!well && !wait && !instrument)
+  if (!well && !wait && !instrument && !guard)
     return false;
 
   u6_use_read_mouse_own |= own;
@@ -11458,9 +11636,14 @@ bool Event::u6_use_read_mouse(const SDL_Event *e, bool routable, GUI_Widget *loc
   uint16 code = 0;
   switch (zone.region) {
     case U6MouseHit::PANEL:
-      code = u6_use_read_mouse_panel(x, y);
+      code = u6_use_read_mouse_panel(x, y, guard);
       break;
     case U6MouseHit::MAP:
+      if (guard) {
+        const uint8 z = player->get_actor()->get_z();
+        u6_rest_guard_map_pick(MapCoord(WRAPPED_COORD(map_window->get_cur_x() + (x >> 4), z),
+                                      WRAPPED_COORD(map_window->get_cur_y() + (y >> 4), z), z));
+      }
       code = 0x8E;
       break;
     case U6MouseHit::BAR:
@@ -11475,7 +11658,9 @@ bool Event::u6_use_read_mouse(const SDL_Event *e, bool routable, GUI_Widget *loc
       break;
   }
   if (code && !u6_raw_panel(code, NULL, true)) {
-    if (instrument) {
+    if (guard)
+      u6_rest_guard_return(code);
+    else if (instrument) {
       input.type = EVENTINPUT_KEY;
       input.action_key_type = OTHER_KEY;
       u6_instrument_return(SDLK_UNKNOWN);
