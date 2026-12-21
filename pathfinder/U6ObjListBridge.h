@@ -539,6 +539,8 @@ public:
     bool teleport_wrapper(int mode, int x, int y, int z, int lx, int ly, bool refresh, int si = 0, int q = 0);
     int step_scan(int x, int y, int z, int skip, int *rec);   // plan 109i-42-2b-2: 0x275BD's choice on the centre square
     int record_quality(int r) const { return (r >= 0 && r < U6ObjList::N && m) ? (m->qty[r] >> 8) & 0xFF : 0; }
+    // Actor numbers are OBJLIST slots. Native loads omit their quantity words.
+    uint8 actor_record_quality(uint8 slot) const { return active() ? record_quality(slot) : 0; }
     int record_x(int r) const { return m ? m->X(r) : 0; }
     int record_y(int r) const { return m ? m->Y(r) : 0; }
     bool tele_started;                             // plan 109i-42-2a: the last teleport_wrapper0 got past its checks

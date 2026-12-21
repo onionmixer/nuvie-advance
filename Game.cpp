@@ -47,6 +47,7 @@
 #include "ConverseGumpWOU.h"
 #include "FontManager.h"
 #include "ViewManager.h"
+#include "PortraitView.h"
 #include "EffectManager.h"
 
 #include "Magic.h"
@@ -789,10 +790,37 @@ void Game::play()
 
 void Game::update_until_converse_finished()
 {
+  // The headless checker must feed the first input while this call owns the loop.
+  const char *answer = getenv("U6_SELFTEST") ? getenv("U6_SELFTEST_CONVERSE_ANSWER") : nullptr;
+  const uint32 start = answer ? SDL_GetTicks() : 0;
+  bool answered = false;
   while(converse->running())
   {
     update_once(true, true);
     update_once_display();
+    if(answer && scroll->get_page_break())
+      scroll->u6_end_page_break();
+    else if(answer && !answered && scroll->is_input_open())
+    {
+      fprintf(stderr, "SELFTEST CONVERSE INPUT ebb4=%u portrait=%d answer=%s\n",
+              (unsigned)view_manager->u6_ebb4_get(),
+              view_manager->get_current_view() == view_manager->get_portrait_view(), answer);
+      for(const char *p = answer; *p; ++p)
+        scroll->input_buf_add_char(*p);
+      scroll->set_input_mode(false);
+      answered = true;
+    }
+    if(answer && SDL_GetTicks() - start > 10000 && converse->running())
+    {
+      fprintf(stderr, "SELFTEST CONVERSE TIMEOUT\n");
+      converse->stop();
+    }
+  }
+  if(answer && answered)
+  {
+    std::string input;
+    if(view_manager->u6_e732_str(input))
+      fprintf(stderr, "SELFTEST CONVERSE READ %s\n", input.c_str());
   }
 }
 

@@ -150,6 +150,7 @@ static int nscript_actor_u6_dismount(lua_State *L);
 static int nscript_actor_u6_restore_word(lua_State *L);
 static int nscript_actor_u6_hit(lua_State *L);
 static int nscript_actor_u6_name(lua_State *L);
+static int nscript_actor_u6_record_quality(lua_State *L);
 static int nscript_actor_u6_sleep(lua_State *L);
 static int nscript_actor_u6_set_worktype(lua_State *L);
 static int nscript_actor_u6_resurrect_party(lua_State *L);
@@ -205,6 +206,7 @@ static const struct luaL_Reg nscript_actorlib_f[] =
    { "u6_restore_word", nscript_actor_u6_restore_word },
    { "u6_hit", nscript_actor_u6_hit },
    { "u6_name", nscript_actor_u6_name },
+   { "u6_record_quality", nscript_actor_u6_record_quality },
    { "u6_sleep", nscript_actor_u6_sleep },
    { "u6_set_worktype", nscript_actor_u6_set_worktype },
    { "u6_resurrect_party", nscript_actor_u6_resurrect_party },
@@ -1876,6 +1878,15 @@ static int nscript_actor_u6_name(lua_State *L)
    if(actor == NULL || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
       return 0;
    lua_pushstring(L, static_cast<U6Actor *>(actor)->u6_name().c_str());
+   return 1;
+}
+
+static int nscript_actor_u6_record_quality(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   if(!actor || Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+      return 0;
+   lua_pushinteger(L, U6ObjListBridge::get()->actor_record_quality(actor->get_actor_num()));
    return 1;
 }
 

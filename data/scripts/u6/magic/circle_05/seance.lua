@@ -22,13 +22,18 @@ if obj_n ~= 0x153 and obj_n ~= 0x162 and obj_n ~= 0x155 and obj_n ~= 0x154 then
 	return
 end
 
+local name, quality
 if item.luatype == "actor" then
-	-- [U6 orig] an actor record's "quality" byte (ds:4EE5) is its quantity's high byte, not modelled by nuvie: name only
-	print(Actor.u6_name(item).."\n")
-	return
+	name = Actor.u6_name(item)
+	quality = Actor.u6_record_quality(item)
+else
+	name = u6_obj_name(item)
+	quality = item.quality
 end
+if name == nil then return end
+print(name.."\n")
+if quality == nil then return end
 
-print(u6_obj_name(item).."\n")
 -- [U6 orig] plan 109 §513 2b C3b: 0x24DA2 EBB4 = 1, the talk 0x1EA97 (the opening's moan / no dead refusal / no look text),
 -- [U6 orig] 0x24DC5 EBB4 = 0 (Event::u6_seance_talk; nuvie's Actor.talk skipped the talk's refusals)
-u6_seance_talk(Actor.get(item.quality))
+u6_seance_talk(Actor.get(quality))
