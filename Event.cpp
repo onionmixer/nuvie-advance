@@ -14138,6 +14138,33 @@ bool Event::u6_party_arrow_mouse(uint8 own) {
   return true;
 }
 
+bool Event::u6_first_target_mouse(uint8 own) {
+  if (!u6_mouse_fresh || !(own & ((1 << SDL_BUTTON_LEFT) | (1 << SDL_BUTTON_RIGHT)))
+      || !u6_cursor_active() || !u6_held_read() || u6_latch_pending || map_window->u6_wizard_eye_active()
+      || scroll->get_page_break() || scroll->is_input_open() || game->get_converse()->running())
+    return false;
+  const bool first = u6_first_prompt() && !u6_use_target_prompt()
+      && (u6_ordinary_ground_command(last_mode) || (last_mode == DROP_MODE && !drop_obj));
+  if (!first && mode != ATTACK_MODE)
+    return false;
+
+  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
+  const U6MouseHit zone = u6_mouse_hit(x, y);
+  // The right frame overlaps the DOS panel gutter. Its roster arrows ran above.
+  const bool gutter = zone.region == U6MouseHit::PANEL && x < 0xB0;
+  if (zone.region != U6MouseHit::REST && !gutter)
+    return false;
+
+  u6_pp_mouse_own |= own;
+  u6_pp_mouse_claimed = true;
+  if (!gutter) {
+    // 0x15EFD: return 8F with only B6B1/B6AF cleared. The command handles 8F directly.
+    u6_set_pick(-1, -1);
+    cancelAction();
+  }
+  return true;
+}
+
 /* [U6 orig] plan 109 §513 PB-4b-4a: the mouse in Pickpocket's read - 16399.c 38-62's poll calls 0x15D54 (line 55; IDA 0x15D54-
  * 0x15F17 - Ghidra's body is broken) with 04BE = 1. Its region table ds:052B (inclusive, the first match): R0 (8, 8)-(0xA7, 0xA7) the map, R1 (8, 0xB0)-
  * (0xA7, 0xBF) the command icons, R2 (0xA8, 8)-(0x137, 0x67) the panel, R3 (0, 0)-(0x13F, 0xC7) the rest. Every case needs the fresh
@@ -14188,7 +14215,7 @@ bool Event::u6_pp_mouse(const SDL_Event *e, bool routable) {
   if (!routable || !game_type_u6() || !game->is_orig_style())
     return false;
   if (!u6_pp_read())
-    return u6_party_arrow_mouse(own);
+    return u6_party_arrow_mouse(own) || u6_first_target_mouse(own);
   const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
   const U6MouseHit zone = u6_mouse_hit(x, y);
   const bool r0 = zone.region == U6MouseHit::MAP, r1 = zone.region == U6MouseHit::BAR, r2 = zone.region == U6MouseHit::PANEL;
