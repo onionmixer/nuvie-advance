@@ -11618,21 +11618,43 @@ bool Event::u6_use_read_mouse(const SDL_Event *e, bool routable, GUI_Widget *loc
   if (!routable || game->user_paused() || view_manager->gumps_are_active() || !game->is_orig_style())
     return false;
 
+  const bool move_source = last_mode == PUSH_MODE && map_window->get_interface() == INTERFACE_NORMAL
+      && u6_first_prompt();
+  // A row press can switch panels while the DOS button latch is still held.
+  if (move_source && !u6_mouse_fresh && u6_use_read_mouse_own) {
+    u6_use_read_mouse_own |= own;
+    return true;
+  }
+
   const bool well = scroll->u6_fountain_question(), wait = scroll->u6_key_wait_on();
   const bool instrument = u6_instrument_read();
   const bool guard = u6_rest_guard_live();
   if (locked && !(locked == scroll && (well || wait)))
     return false;
-  if (!well && !wait && !instrument && !guard)
+  View *panel = view_manager->u6_logical_view();
+  const bool move_party = move_source
+      && panel && panel == view_manager->get_party_view() && panel == view_manager->get_current_view()
+      && panel->Status() == WIDGET_VISIBLE;
+  if (!well && !wait && !instrument && !guard && !move_party)
     return false;
 
+  // [U6 orig] 248a: 0x14251 -> 0x17099 handles party codes inside Move's source read.
+  // Leave the other mouse regions on Move's existing source paths.
+  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
+  const U6MouseHit zone = u6_mouse_hit(x, y);
+  if (move_party && zone.region != U6MouseHit::PANEL)
+    return false;
   u6_use_read_mouse_own |= own;
   if (!u6_mouse_fresh)
     return true;
+  if (move_party) {
+    const uint16 code = u6_use_read_mouse_panel(x, y, false);
+    if (code)
+      u6_raw_panel(code, NULL, true);
+    return true;
+  }
 
   // 0x1642B: use the scaled event snapshot before SDL rewrites widget coordinates.
-  const sint16 x = view_manager->u6_mouse_x, y = view_manager->u6_mouse_y;
-  const U6MouseHit zone = u6_mouse_hit(x, y);
   uint16 code = 0;
   switch (zone.region) {
     case U6MouseHit::PANEL:
