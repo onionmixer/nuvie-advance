@@ -1155,7 +1155,8 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
             if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) // [U6 orig] plan 109 §513 2b C3b-2: 0x20D48-0x20D63 - E79D = just past
                 Game::get_game()->get_view_manager()->u6_e79d_set((uint16)(in_start + 1)); // the first 0xF1 (EBB4 0 only)
             converse->desc = strdup(get_formatted_text(get_text().c_str()).c_str()); // collected
-            converse->print("\nYou see ");
+            // [U6 orig] 0x20D3C-0x20D47: ds:0A8C starts with two line breaks.
+            converse->print(converse->uses_u6_original_scroll() ? "\n\nYou see " : "\nYou see ");
             converse->print(converse->desc);
             converse->print("\n");
             break;

@@ -1455,11 +1455,20 @@ bool Event::perform_talk(Actor *actor) {
     // [U6 orig] script is loaded; the other actor is not turned (plan 102b; nuvie turned both towards each other)
     u6_face_cursor();
     song_after.on = false;                     // Converse::start does its own stop and 09A8 (§272)
-    if (game->get_converse()->start(actor))    // load and begin npc script
+    Converse *converse = game->get_converse();
+    if (converse->start(actor))    // load and begin npc script
     {
-      // try to use real name
-      if (nm) scroll->display_string(actor->get_name());
-      if (nm) scroll->display_string("\n");
+      if (nm)
+      {
+        // [U6 orig] 0x1EC73-0x1EC98: select the record or met name; 0x20D3C supplies the opening line breaks.
+        const bool original_opening = converse->uses_u6_original_scroll() && !ebb4;
+        if (original_opening && !u6_talk_redirect && (!actor->is_met() || actor->is_in_party()))
+          scroll->display_string(actor_text_name(actor));
+        else
+          scroll->display_string(actor->get_name());
+        if (!original_opening)
+          scroll->display_string("\n");
+      }
       return (true);
     }
     // some actor that has no script: always display look-string on failure

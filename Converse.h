@@ -149,6 +149,7 @@ public:
 
     bool start(Actor *a) { return(start(a->get_actor_num())); }
     bool start(uint8 n);
+    bool uses_u6_original_scroll() const;
     void continue_script();
     void stop();
 

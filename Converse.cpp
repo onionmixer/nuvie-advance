@@ -361,6 +361,12 @@ ConverseInterpret *Converse::new_interpreter()
 }
 
 
+bool Converse::uses_u6_original_scroll() const
+{
+	Game *game = Game::get_game();
+	return gametype == NUVIE_GAME_U6 && game->is_orig_style() && scroll == game->get_scroll();
+}
+
 /* Returns false if a conversation cannot be started with the NPC. This
  * represents an internal error, and doesn't have anything to do with the NPC
  * not wanting/being able to talk to the Avatar.
