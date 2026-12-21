@@ -1484,11 +1484,14 @@ bool Event::perform_talk(Actor *actor, const char *label) {
     // [U6 orig] plan 109 §513 2b C3b: 0x20B5C - the speaker 0 or >= 0xE0, dead (9FAB & 0x10), EBB4 set: ds:A38
     if (nm) scroll->display_string(actor->get_name());
     scroll->display_string("\nYou hear a deep moan.\n");
-  } else if (!u6_talk_redirect && ((!actor->is_alive() && !ebb4) // [U6 orig] plan 109 §513 2b C3b: 0x20B99 dead, unless EBB4
-      || actor->is_sleeping() || actor->is_paralyzed() || actor->get_corpser_flag()
+  // [U6 orig] 0x20B97-0x20C12: A50 tests status, current worktype, then alignment.
+  // Use the worktypes directly here. U6Actor::will_not_talk() also tests Armageddon (A51 below).
+  } else if (!u6_talk_redirect && ((!actor->is_alive() && !ebb4)
+      || actor->is_sleeping() || actor->is_paralyzed()
+      || actor->get_worktype() == 0x9B || actor->get_worktype() == 0x13
+      || actor->get_worktype() == 0x07 || actor->get_worktype() == 0x12
       || actor->get_alignment() == ACTOR_ALIGNMENT_EVIL
-      || actor->get_alignment() == ACTOR_ALIGNMENT_CHAOTIC
-      || (actor->get_alignment() == ACTOR_ALIGNMENT_NEUTRAL && actor->will_not_talk()))) {
+      || actor->get_alignment() == ACTOR_ALIGNMENT_CHAOTIC)) {
     // always display name or look-string on failure
     if (nm) scroll->display_string(actor->get_name());
     scroll->display_string("\n\nNo response\n");
