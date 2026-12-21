@@ -648,7 +648,7 @@ bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
     // (0x25A72-0x25AC6): B6AF == -1 -> "nothing"; else B6B1 == -1 -> EBB6[B6B3] (W6-1a-2a: u6_cast_list_return - a cell
     // past the page is the traced bug chain); else the cursor's spell (EBB3) cast as a map press does ([bp-4] = 1: no
     // redraw, no book writes) - the pick words not rewritten
-    if (u6_cast_foreign_key(event))
+    if (u6_cast_extended_key(key) || u6_cast_foreign_key(event))
       return true;
     if (game_type_u6() && u6_cast_icon && callback_target == (CallBack *) magic && magic->u6_choosing_spell()
         && (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) == 0) {
@@ -6447,6 +6447,23 @@ void Event::u6_cast_supply() {
 bool Event::u6_list_raw_key(SDL_Keycode sym) {
   return (sym >= SDLK_a && sym <= SDLK_z) || (sym >= SDLK_0 && sym <= SDLK_9) || sym == SDLK_BACKSPACE || sym == SDLK_DELETE
          || (sym >= 0x21 && sym <= 0x2F) || (sym >= 0x3A && sym <= 0x40) || (sym >= 0x5B && sym <= 0x60) || (sym >= 0x7B && sym <= 0x7E);
+}
+
+bool Event::u6_cast_extended_key(const SDL_Keysym &key) {
+  if (key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
+    return false;
+  const bool shift_tab = key.sym == SDLK_TAB && (key.mod & KMOD_SHIFT);
+  const bool plain_fkey = key.sym >= SDLK_F1 && key.sym <= SDLK_F10 && !(key.mod & KMOD_SHIFT);
+  if (!(shift_tab || (plain_fkey && !u6_cast_foreign)) || !u6_cursor_active() || mode != KEYINPUT_MODE
+      || !magic || callback_target != (CallBack *) magic || !magic->u6_choosing_spell() || !view_manager->u6_cast_list)
+    return false;
+
+  // [U6 orig] 0x16965 swallows these at focus 3. A1 bypasses the F-key mappings and 0x1704D returns the key.
+  if (u6_cast_icon)
+    u6_cast_list_return(0); // the Cast caller only distinguishes 0x8E from these raw keys
+  else if (u6_cast_0492 != 3)
+    return false;
+  return true;
 }
 
 /* [U6 orig] plan 109 §513 W6-1a-2a: a raw code in the Cast icon's list (04C0 = 0xA1, 0x17099's table 0x170D5): 0x93 / 0x94

@@ -768,6 +768,8 @@ GUI_status SpellView::KeyDown(SDL_Keysym key)
 {
     if(u6_kept)
         return GUI_PASS;
+    if(!event_mode && Game::get_game()->get_event()->u6_cast_extended_key(key))
+        return GUI_YUM;
     KeyBinder *keybinder = Game::get_game()->get_keybinder();
     ActionType a = keybinder->get_ActionType(key);
 
