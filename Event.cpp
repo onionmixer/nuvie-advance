@@ -58,6 +58,7 @@
 #include "CommandBar.h"
 #include "Event.h"
 #include "Script.h"
+#include "script/U6DosKey.h"
 #include "U6objects.h"
 #include "Effect.h"
 #include "EffectManager.h"
@@ -498,18 +499,18 @@ static bool u6_bios_key(const SDL_Keycode k) {
   return (k > 0 && k < 0x100) || (k >= SDLK_F1 && k <= SDLK_F10) || (k >= SDLK_INSERT && k <= SDLK_UP) || (k >= SDLK_KP_DIVIDE && k <= SDLK_KP_PERIOD);
 }
 
-static bool u6_read_panel_key(ViewManager *views, const SDL_Keysym &key, int ascii) {
-  View *panel = views->get_current_view();
-  if (!panel || panel->Status() != WIDGET_VISIBLE || (key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))
-      || (panel != views->get_inventory_view() && panel != views->get_actor_view() && panel != views->get_party_view()))
+static bool u6_use_read_bios_key(const SDL_Keysym &key) {
+  // The gameplay reader uses the legacy BIOS interface (no F11 / F12).
+  if (key.sym == SDLK_F11 || key.sym == SDLK_F12)
     return false;
-  if (ascii < 0 && (key.mod & KMOD_SHIFT)) {
-    if (key.sym == SDLK_8)
-      ascii = '*';
-    else if (key.sym == SDLK_EQUALS)
-      ascii = '+';
-  }
-  return (key.sym >= SDLK_F1 && key.sym <= SDLK_F10) || ascii == '*' || ascii == '+' || ascii == '-' || ascii == '/';
+  const SDL_Scancode scan = key.scancode == SDL_SCANCODE_UNKNOWN ? SDL_GetScancodeFromKey(key.sym) : key.scancode;
+  Uint16 word;
+  return U6DosKey::bios_key(scan, key.mod, &word);
+}
+
+static bool u6_use_read_printable(const SDL_Keysym &key, char ascii) {
+  // The scroll's ASCII helper leaves Ctrl/Alt chords as their base characters.
+  return !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_MODE)) && isprint((unsigned char) ascii);
 }
 
 /* [U6 orig] PB-4b-5c-5b-5: while the walk's polls give a code the keys stay in the BIOS buffer: 15, the later ones lost. The next read
@@ -638,7 +639,8 @@ bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
     return true;
   // when casting the magic class will handle keyboard events
   if (mode == KEYINPUT_MODE) {
-    SDL_Keycode sym = event->key.keysym.sym;
+    const SDL_Keysym &key = event->key.keysym;
+    SDL_Keycode sym = key.sym;
     ActionKeyType action_key_type = OTHER_KEY;
 
     // [U6 orig] plan 109i-42 §220o: the Cast icon leaves ds:0492 at 0 (the key C sets 3), so the list (04C0 = 0xA1) takes
@@ -661,9 +663,12 @@ bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
     // go to Magic while it holds the key redirect in SELECT_SPELL; Ctrl / Alt combinations keep their bindings.
     const bool u6_typing = game->get_game_type() == NUVIE_GAME_U6 && callback_target == (CallBack *) magic
                            && magic->u6_choosing_spell() && (event->key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) == 0;
-    if (!(((magic->is_selecting_spell() || u6_typing) && ((sym >= SDLK_a && sym <= SDLK_z) || sym == SDLK_BACKSPACE)) ||
-        ((magic->is_waiting_for_location() || last_mode == USE_MODE) && sym >= SDLK_1 && sym <= SDLK_9))) {
-      ActionType a = keybinder->get_ActionType(event->key.keysym);
+    const bool instrument = u6_instrument_read();
+    const bool instrument_text = instrument && u6_use_read_printable(key, get_ascii_char_from_keysym(key));
+    if (!instrument_text
+        && !((magic->is_selecting_spell() || u6_typing) && ((sym >= SDLK_a && sym <= SDLK_z) || sym == SDLK_BACKSPACE))
+        && !(!instrument && (magic->is_waiting_for_location() || last_mode == USE_MODE) && sym >= SDLK_1 && sym <= SDLK_9)) {
+      ActionType a = keybinder->get_ActionType(key);
       action_key_type = keybinder->GetActionKeyType(a);
       switch (action_key_type) {
         default: if (keybinder->handle_always_available_keys(a)) return true;
@@ -673,36 +678,27 @@ bool Event::handleSDL_KEYDOWN(const SDL_Event *event) {
     input.type = EVENTINPUT_KEY;
     input.key = sym;
     input.action_key_type = action_key_type;
-    const bool modifier_only = u6_modifier_only(sym);
-    if (game_type_u6() && game->is_orig_style() && last_mode == USE_MODE && usecode
-        && callback_target == static_cast<CallBack *>(static_cast<U6UseCode *>(usecode)) && callback_user_data
-        && (modifier_only || u6_bios_key(sym))) {
-      const uint16 n = reinterpret_cast<Obj *>(callback_user_data)->obj_n;
-      if (n == OBJ_U6_PANPIPES || n == OBJ_U6_HARPSICHORD || n == OBJ_U6_HARP || n == OBJ_U6_LUTE || n == OBJ_U6_XYLOPHONE) {
-        if (modifier_only)
-          return true; // A modifier or lock press alone produces no BIOS key.
-        const SDL_Keysym &key = event->key.keysym;
-        const int ascii = u6_key_ascii(event);
-        if (!u6_read_panel_key(view_manager, key, ascii)) {
-          // [U6 orig] 0x39C64: keypad 1-9 are extended; KP0 can return ASCII '0'.
-          int digit = -1;
-          if (!(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))) {
-            if (sym == SDLK_KP_0 && (key.mod & KMOD_NUM))
-              digit = SDLK_0;
-            else if ((sym < SDLK_KP_DIVIDE || sym > SDLK_KP_PERIOD) && ascii >= '0' && ascii <= '9')
-              digit = ascii;
-          }
-          // [U6 orig] 0x32A08-0x32A1A: a digit plays and reads again. The returned exit key is spent.
-          input.key = digit >= 0 ? digit : SDLK_UNKNOWN;
-          if (!message(CB_DATA_READY, (char *) &input)) {
-            callback_target = 0;
-            endAction(); // KEYINPUT -> USE_MODE
-            if (mode == USE_MODE)
-              endAction(true);
-          }
-          return true;
-        }
+    if (instrument) {
+      if (!u6_use_read_bios_key(key) || u6_use_read_panel_key(event))
+        return true;
+      const int ascii = u6_key_ascii(event);
+      // [U6 orig] 0x39C64: keypad 1-9 are extended; KP0 can return ASCII '0'.
+      int digit = -1;
+      if (!(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))) {
+        if (sym == SDLK_KP_0 && (key.mod & KMOD_NUM))
+          digit = SDLK_0;
+        else if ((sym < SDLK_KP_DIVIDE || sym > SDLK_KP_PERIOD) && ascii >= '0' && ascii <= '9')
+          digit = ascii;
       }
+      // [U6 orig] 0x32A08-0x32A1A: a digit plays and reads again. The returned exit key is spent.
+      input.key = digit >= 0 ? digit : SDLK_UNKNOWN;
+      if (!message(CB_DATA_READY, (char *) &input)) {
+        callback_target = 0;
+        endAction(); // KEYINPUT -> USE_MODE
+        if (mode == USE_MODE)
+          endAction(true);
+      }
+      return true;
     }
     // callback should return a true value if it handled the event
     if (action_key_type != CANCEL_ACTION_KEY && message(CB_DATA_READY, (char *) &input))
@@ -4775,31 +4771,70 @@ int Event::u6_key_ascii(const SDL_Event *ev) {
   return -1;
 }
 
-// [U6 orig] 0x17099 returns BIOS keys except the panel operations it handles in the read.
-bool Event::u6_fountain_key(const SDL_Keysym &key, char ascii) {
-  if (keybinder->handle_always_available_keys(keybinder->get_ActionType(key)))
-    return true;
-  if (!u6_bios_key(key.sym))
+bool Event::u6_instrument_read() {
+  if (!game_type_u6() || !game->is_orig_style() || mode != KEYINPUT_MODE || last_mode != USE_MODE || !usecode
+      || callback_target != static_cast<CallBack *>(static_cast<U6UseCode *>(usecode)) || !callback_user_data)
+    return false;
+  const uint16 n = reinterpret_cast<const Obj *>(callback_user_data)->obj_n;
+  return n == OBJ_U6_PANPIPES || n == OBJ_U6_HARPSICHORD || n == OBJ_U6_HARP || n == OBJ_U6_LUTE || n == OBJ_U6_XYLOPHONE;
+}
+
+// [U6 orig] 0x16DE9-0x16F4C: ordinary panel keys (DS:098B = 0). Tab keeps its existing path.
+bool Event::u6_use_read_panel_key(const SDL_Event *event) {
+  const SDL_Keysym &key = event->key.keysym;
+  const SDL_Keycode sym = key.sym;
+  View *panel = view_manager->u6_logical_view();
+  if (sym == SDLK_TAB || !panel || panel->Status() != WIDGET_VISIBLE
+      || (key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_MODE)))
     return false;
 
-  View *panel = view_manager->get_current_view();
-  const bool panel_shown = panel && panel->Status() == WIDGET_VISIBLE
-                           && (panel == view_manager->get_inventory_view() || panel == view_manager->get_actor_view()
-                               || panel == view_manager->get_party_view());
-  if (panel_shown && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))) {
-    SDL_Event ev = {};
-    ev.key.keysym = key;
-    int ch = u6_key_ascii(&ev);
-    if (ch < 0 && (key.mod & KMOD_SHIFT)) {
-      if (key.sym == SDLK_8)
-        ch = '*';
-      else if (key.sym == SDLK_EQUALS)
-        ch = '+';
-    }
-    if ((key.sym >= SDLK_F1 && key.sym <= SDLK_F10) || ch == '*' || ch == '+' || ch == '-' || ch == '/')
-      return false; // Step 3 will route these panel operations.
+  const bool fn = sym >= SDLK_F1 && sym <= SDLK_F10;
+  if (fn && ((key.mod & KMOD_SHIFT) || (sym == SDLK_F10 && panel == view_manager->get_party_view())))
+    return false;
+  const int fkey = fn ? sym - SDLK_F1 : -1;
+  int ch = fn ? -1 : u6_key_ascii(event);
+  if (ch < 0 && (key.mod & KMOD_SHIFT)) {
+    if (sym == SDLK_8)
+      ch = '*';
+    else if (sym == SDLK_EQUALS)
+      ch = '+';
+    else if (sym == SDLK_BACKQUOTE)
+      ch = '~';
   }
-  return scroll->u6_fountain_answer((key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) ? 0 : (uint8) ascii);
+  const int code = u6_spell_panel_action(ch, fkey);
+  if (!code)
+    return false;
+  if (code < 0) { // [U6 orig] 0x16E31-0x16E52: inventory combat hit always keeps reading.
+    // The negative action is inventory-only. Its viewed member is DS:04B3.
+    const int member = panel->get_party_member_num();
+    if (member > 0 && member < game->get_party()->get_party_size())
+      view_manager->get_inventory_view()->simulate_CB_callback();
+    return true;
+  }
+  if (code == 0x90 || code == 0x92)
+    u6_pick_rec = fkey;
+  return u6_raw_panel((uint16) code, NULL, true);
+}
+
+bool Event::u6_scroll_read_key(const SDL_Keysym &key, char ascii) {
+  if (!u6_use_read_printable(key, ascii) && keybinder->handle_always_available_keys(keybinder->get_ActionType(key)))
+    return true;
+  const bool well = scroll->u6_fountain_question();
+  if (!well && key.sym == SDLK_TAB && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_MODE)))
+    return false;
+  if (!u6_use_read_bios_key(key))
+    return true;
+
+  SDL_Event ev = {};
+  ev.key.keysym = key;
+  if (u6_use_read_panel_key(&ev))
+    return true;
+  if (well)
+    return scroll->u6_fountain_answer((key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI | KMOD_MODE)) ? 0 : (uint8) ascii);
+
+  // [U6 orig] 0x35738-0x3573D: the Codex discards the returned word and resumes the ending.
+  scroll->set_input_mode(false);
+  return true;
 }
 
 /* W6-2: the composed byte goes where a completed Alt code goes: the GUI decoder's reader (u6_raw_char), the Look wait
@@ -5052,7 +5087,7 @@ void Event::u6_raw_char(uint16 c, const char *str) {
  * 0x13A67 (u6_panel_refresh) and the read goes on. Done: 149 / 150, 0x91, 0x93 / 0x94, 0x99 / 0x9A, 0xA6; the others
  * (0x90 0x92 0x9F 0xA0 0xA2..0xA5 0xA7..0xA9: W6-1b-2..6) are taken with no effect yet. With the portrait panel shown
  * (04C0 0x9E: a talk / a Look) a 033A writer makes 0x13A67 run 0x2F969 again - W6-1b-1b; no effect yet. */
-bool Event::u6_raw_panel(uint16 c, int *tk_member) {
+bool Event::u6_raw_panel(uint16 c, int *tk_member, bool use_key_read) {
   if (c < 0x90 || c > 0xA9 || c == 0x97 || c == 0x98 || (c >= 0x9B && c <= 0x9E) || c == 0xA1)
     return false;
   // (04C0's view: a finished Look leaves its panel shown with 04C0 restored - the codes act again)
@@ -5061,9 +5096,9 @@ bool Event::u6_raw_panel(uint16 c, int *tk_member) {
     case 0x95:
     case 0x96:
       u6_raw_page(c == 0x96);
-      if (!tk_member)
+      if (!tk_member && !use_key_read)
         return true;
-      if (u6_tk_focus == 2)
+      if (tk_member && u6_tk_focus == 2)
         u6_cast_panel_cursor(view_manager->u6_logical_view()); // [U6 orig] 0x17200 before 0x17364
       break;
     case 0x91:
@@ -5077,6 +5112,11 @@ bool Event::u6_raw_panel(uint16 c, int *tk_member) {
         view_manager->u6_oob_clear("0x171BD"); // 04B3 = 0 (the refresh's setter runs only for another member)
         view_manager->u6_set_033a();
         break;
+      }
+      if (use_key_read) { // [U6 orig] 0x17134: clear selection while the same reader owns input.
+        const bool prompt_hidden = u6_prompt_no_cursor;
+        u6_prompt_hide_cursor();
+        u6_prompt_no_cursor = prompt_hidden;
       }
       u6_raw_party_view();
       break;
@@ -5175,16 +5215,18 @@ bool Event::u6_raw_panel(uint16 c, int *tk_member) {
     u6_handled_panel_refresh(view_manager->u6_logical_view(), u6_tk_focus == 2, *tk_member);
     return true;
   }
-  u6_handled_panel_refresh(NULL);
-  if (c == 0x90)
+  u6_handled_panel_refresh(NULL, true, -1, use_key_read);
+  if (c == 0x90 && !use_key_read)
     u6_idle_stats_cursor();
   return true;
 }
 
-// [U6 orig] 0x17364 -> 0x13A67: a handled code takes the spell's pending 033A too.
-void Event::u6_handled_panel_refresh(View *tk_panel, bool draw_cursor, int member) {
+// [U6 orig] 0x17364 -> 0x13A67: take pending DS:033A for handled codes, including clamped
+// member steps and paging in the well question, instrument redirects and Codex wait.
+// Their refresh emits zero scroll bytes and leaves the reader's lock, callback and redirect active.
+void Event::u6_handled_panel_refresh(View *tk_panel, bool draw_cursor, int member, bool use_key_read) {
   const bool tracked = member >= 0;
-  if (tk_panel || u6_sdir_inv_active() || u6_dir_read() || map_window->u6_wizard_eye_active()) { // (PB-4b-5c-5b-11: Move's and the Use reads too; 5b-17)
+  if (use_key_read || tk_panel || u6_sdir_inv_active() || u6_dir_read() || map_window->u6_wizard_eye_active()) { // (PB-4b-5c-5b-11: Move's and the Use reads too; 5b-17)
     if (!tracked)
       view_manager->u6_view_state_sync();
     if (U6ObjListBridge::get()->take_033a())

@@ -907,7 +907,9 @@ GUI_status MsgScroll::KeyDown(SDL_Keysym key)
 {
     char ascii = get_ascii_char_from_keysym(key);
 
-    if(u6_fountain_question() && Game::get_game()->get_event()->u6_fountain_key(key, ascii))
+    Game *game = Game::get_game();
+    if((u6_fountain_question() || (game_type == NUVIE_GAME_U6 && game->is_orig_style() && u6_key_wait_on()))
+       && game->get_event()->u6_scroll_read_key(key, ascii))
         return GUI_YUM;
 
     if(page_break == false && input_mode == false)

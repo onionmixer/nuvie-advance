@@ -225,7 +225,7 @@ friend class Magic; // FIXME
  void remember_u6_magic_prompt();
  bool is_u6_magic_input() const;
  void finish_u6_magic_prompt(bool close);
- void u6_handled_panel_refresh(View *tk_panel, bool draw_cursor = true, int member = -1);
+ void u6_handled_panel_refresh(View *tk_panel, bool draw_cursor = true, int member = -1, bool use_key_read = false);
 
  public:
  static void u6_unready_fx(Actor *owner, Obj *s); // [U6 orig] 0x1E937(owner, rec) (plan 109 §513 F-fade-c2)
@@ -478,7 +478,7 @@ friend class Magic; // FIXME
  void u6_raw_code(uint16 c);       // plan 109 §513 W6-1a: a raw code 128..255 (a BIOS character)
  bool u6_gui_alt_key(const SDL_Event *ev, GUI_Widget *locked); // plan 109 §513 W6-1b-1a: the GUI's Alt-digit decoder
  void u6_raw_char(uint16 c, const char *str);                 // its character, by the waiting reader
- bool u6_raw_panel(uint16 c, int *tk_member = NULL);          // 0x17099's own codes (true: handled in the read)
+ bool u6_raw_panel(uint16 c, int *tk_member = NULL, bool use_key_read = false);          // 0x17099's own codes (true: handled in the read)
  void u6_raw_party_view();                                    // 0x17134 -> 0x171B7
  void u6_raw_member(int d, int *tk_member = NULL);             // 0x17178 / 0x1715C
  bool u6_raw_view(View *v, int *tk_member = NULL);            // plan 109 §513 W6-1b-2a: 0x1713C / 0x17154
@@ -631,6 +631,8 @@ friend class Magic; // FIXME
  const char *u6_dir_cell_do(bool doll, int rec); // PB-4b-5c-5b-11: 0x15B43-0x15C23 on the record picked (Enter, a press)
  bool u6_sdir_inv_key(SDL_Keysym key);    // PB-4b-5c-3b-2a: its keys but the directions (InventoryView::KeyDown)
  bool u6_spell_dir_keep_pick = false; // PB-4b-5c-3b-1: the read's returned key keeps B6AF / B6B1 (cancelAction's clear skipped)
+ bool u6_instrument_read();
+ bool u6_use_read_panel_key(const SDL_Event *event);
  int u6_spell_panel_action(int ch, int fkey, int button = -1);
  bool u6_sdir_panel_key(const SDL_Event *event); // PB-4b-5c-3a / 3b-1: a panel key of the logical view (a traced stop, 3c)
  int u6_spell_dir_key(SDL_Keycode ds, int &ddx, int &ddy);
@@ -760,7 +762,7 @@ friend class Magic; // FIXME
  uint32 u6_idle_since = 0; // the ticks since when the command loop has been idle, 0 = not idle
  bool u6_dir_answered = false; // a held button answered a direction read since the last mouse event
  uint8 u6_pp_mouse_own = 0;
- bool u6_fountain_key(const SDL_Keysym &key, char ascii);
+ bool u6_scroll_read_key(const SDL_Keysym &key, char ascii);
  bool u6_fountain_left_release = false;
  bool u6_pp_mouse(const SDL_Event *e, bool routable);
  void u6_pp_mouse_discarded(const SDL_Event *e);
