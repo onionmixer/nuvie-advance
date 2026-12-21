@@ -290,11 +290,13 @@ bool Magic::cast(uint16 *resolved_spell)
   // easy enough to sort invocations, but would somewhat limit custom spells  
   uint16 index;
   const bool u6typed = Game::get_game()->get_game_type()==NUVIE_GAME_U6 && cast_buffer_len != 0;
-  bool u6_route_row = false; // PB-4b-5b: the spell from a row press (0x15C9F) or a returned key's EBB6[B6B3] - no 0492 write
   // [U6 orig] plan 109i-42 §190: 0x259E6 with B6AF / B6B1 set by a map press (0x15747): [bp-8] = EBB3, the cursor's spell
   // (no typed search, no EBB6 search, no "nothing"), [bp-4] = 1 - 0x25B91-0x25C13 (both books' writes) skipped
   SpellView *u6sv = Game::get_game()->get_view_manager()->get_spell_view();
-  const bool u6map = Game::get_game()->get_game_type()==NUVIE_GAME_U6 && u6sv && u6sv->u6_classic_view() && u6sv->u6_take_map_cast();
+  const bool u6classic = Game::get_game()->get_game_type()==NUVIE_GAME_U6 && u6sv && u6sv->u6_classic_view();
+  const bool u6map = u6classic && u6sv->u6_take_map_cast();
+  const sint16 row_spell = u6classic && !u6map ? u6sv->u6_take_row_spell() : -1;
+  const bool u6_route_row = row_spell >= 0;
 
   if(u6map)
   {
@@ -303,6 +305,13 @@ bool Magic::cast(uint16 *resolved_spell)
 		  index = 256; // an undefined cursor spell (the original would index its tables) - nuvie's refusal, a boundary
 	  if(getenv("U6_OBJLIST_TRACE"))
 		  fprintf(stderr, "U6OBJLIST map cast: the cursor's spell %d (typed %d)\n", (int)index, (int)cast_buffer_len);
+  }
+  else if(u6_route_row)
+  {
+    // [U6 orig] 0x15C9F / 0x25ABC: a row press selects EBB6[B6B3] even with letters pending and keeps 0492.
+    if(!u6sv->u6_take_row_keep()) // A returned key's EBB6[B6B3] keeps the pick words.
+      event->u6_set_pick(-1, -1);
+    index = row_spell < 256 ? (uint16)row_spell : 256;
   }
   else if(u6typed)
   {
@@ -366,19 +375,13 @@ bool Magic::cast(uint16 *resolved_spell)
   {
 	  SpellView *sv = Game::get_game()->get_view_manager()->get_spell_view();
 	  sint16 view_spell = sv->get_selected_spell();
-	  // [U6 orig] plan 109i-42 §187: a clicked row's EBB6 spell (0x25ABC), else the keyboard Enter's search (0x16F8A); not
-	  // found -> 0x25A7F "nothing\n" (ds:16A0) before any name, and the Cast ends
+	  // [U6 orig] plan 109i-42 §187: keyboard Enter's search (0x16F8A); a miss ends Cast at 0x25A7F.
 	  if(sv->u6_classic_view())
 	  {
-	    view_spell = sv->u6_take_row_spell();
-	    u6_route_row = view_spell >= 0;
 	    const bool u6keep = sv->u6_take_row_keep(); // W6-1a-2a: a returned key's EBB6[B6B3] writes no pick word
-	    if(view_spell < 0)
-	    {
-	      event->u6_cast_0492 = 1; // [U6 orig] PB-4b-5b: the list's Enter (16399.c 444-445)
-	      view_spell = sv->u6_enter();
-	    }
-	    if(view_spell >= 0 && !u6keep) // [U6 orig] §220o: the row press (0x15C9F) / the list's Enter (0x1702C) write B6AF / B6B1 = -1
+	    event->u6_cast_0492 = 1; // [U6 orig] PB-4b-5b: the list's Enter (16399.c 444-445)
+	    view_spell = sv->u6_enter();
+	    if(view_spell >= 0 && !u6keep) // [U6 orig] §220o: the list's Enter (0x1702C) writes B6AF / B6B1 = -1
 	      event->u6_set_pick(-1, -1);
 	    if(view_spell < 0)
 	    {
@@ -398,27 +401,14 @@ bool Magic::cast(uint16 *resolved_spell)
     return false;
   }
 //20110701 Pieter Luteijn: add an assert(spell[index]) to be sure it's not NULL?
-  if(u6map && cast_buffer_len != 0)
+  if(u6typed)
   {
-    // [U6 orig] 0x25AC9: typed letters left (ds:04B5) -> "(%s)" (no 0x15F18 "\n" before it: the map press skipped it)
+    // [U6 orig] 0x25AC9-0x25AED: pending letters print "(%s)"; only typed Enter added the 0x15F18 newline.
     event->scroll->display_string("(");
     event->scroll->display_string(spell[index]->name);
     event->scroll->display_string(")\n");
-  }
-  else if(u6map)
-  {
-    event->scroll->display_string(spell[index]->name);
-    event->scroll->display_string("\n\"");
-    display_spell_incantation(index);
-    event->scroll->display_string("\"\n");
-  }
-  else if(u6typed)
-  {
-    // [U6 orig] 0x25AC9-0x25AF2: "(%s)" (the "\n" before it came from 0x15F18); nuvie's ")\n" stands for 0x25495's "\n" /
-    // the first of a failure's "\n\n" as on the list path
-    event->scroll->display_string("(");
-    event->scroll->display_string(spell[index]->name);
-    event->scroll->display_string(")\n");
+    if(u6_route_row)
+      clear_cast_buffer();
   }
   else if(cast_buffer_len != 0)
   {
