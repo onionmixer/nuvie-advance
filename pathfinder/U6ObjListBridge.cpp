@@ -125,7 +125,7 @@ static bool u6ol_dead_proxy(const U6ObjList::Mem &state, int r, Actor *actor)
 {
     // (plan 112e: a dead record on the actor free chain keeps its square - its death word is the model's as well; E4: a living
     // one raised on level 0xF)
-    const bool ghost = state.ghost_ok && state.objw[r] != 0 && state.actor_on_free(r);
+    const bool ghost = state.objw[r] != 0 && state.off_chain(r);
     return state.Z(r) == 0xF ? (!actor->is_alive() || ghost) : (!actor->is_alive() && ghost);
 }
 
@@ -13411,6 +13411,37 @@ void U6ObjListBridge::rear_adopt(Actor *rider, int sel)
     }
 }
 
+/* [U6 orig] plan 112m: a rider's back objects are nobody's (its word is no 0x1AF any more, or no 0x1AF lies behind it) */
+void U6ObjListBridge::rear_release(Actor *rider)
+{
+    std::list<Obj *> *l = rider->get_surrounding_obj_list();
+    if(!l || l->empty()) return;
+    const std::vector<Obj *> own(l->begin(), l->end());
+    rider->unlink_surrounding_objects(false);
+    for(size_t i = 0; i < own.size(); i++)
+    {
+        const int r = obj_record(own[i]);
+        if(r < 0x100) continue;                          // (in a block written out: an ordinary object of its file)
+        orphan_backs.insert(r);
+        if((m->flags[r] & 0x20) && !own[i]->is_temporary())
+            { own[i]->set_temporary(); Game::get_game()->get_obj_manager()->temp_obj_list_add(own[i]); }
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST rider's back: record %d of actor %d is nobody's (at %d,%d,%d)\n", r, rider->get_actor_num(), m->X(r), m->Y(r), m->Z(r));
+    }
+}
+
+/* [U6 orig] plan 112m: after the model moved a rider or rewrote its word - the back is the 0x1AF 0x1A62D finds behind it now */
+bool U6ObjListBridge::rear_follow(Actor *rider)
+{
+    const int a = rider->get_actor_num();
+    const int c = (m->objw[a] & 0x3FF) == 0x1AF ? rear_body_pick(a, m->Z(a)) : -1;
+    std::list<Obj *> *l = rider->get_surrounding_obj_list();
+    if(c < 0) { rear_release(rider); return shadow; }
+    if(l && l->size() == 1 && l->front() == rec_obj[c]) return shadow;
+    if(!orphan_backs.count(c)) { stop("schedule: the back behind a rider is another actor's (not translated)"); return false; }
+    rear_adopt(rider, c);
+    return shadow;
+}
+
 // Exercise ownership validation without creating/deleting Obj instances or pumping the game.
 bool U6ObjListBridge::selftest_rear_owner_guard(int a, int kind)
 {
@@ -14038,35 +14069,38 @@ bool U6ObjListBridge::horse_dismount_ready(Actor *rider, Obj **selected_rear, ui
     int edge = z == 0 ? 0x3FF : 0xFF;
     if(x < 0 || y < 0 || x > edge || y > edge)
         { stop("dismount: the actual rear's square is outside this level"); return false; }
-    if(shadow && rider->is_alive() && !orphan_backs.empty())
+    bool none = false;
+    if(shadow && rider->is_alive())
     {
         // plan 109i-42 §70: 0x34D31..0x34D5A deletes the first 0x1AF behind the old facing (no opposite-bit test)
         int c = m->first_at(z, y, x, m->tf2tab, m->bttab);
         while(c >= 0 && (m->objw[c] & 0x3FF) != 0x1AF)
             c = m->next_at();
-        rear_adopt(rider, c);
+        if(c < 0) { none = true; rear_release(rider); }  // [U6 orig] plan 112m: 0x34D65 "Rear horse???", then the horse all the same
+        else rear_adopt(rider, c);
         if(!shadow)
             return false;
     }
     std::list<Obj *> *l = rider->get_surrounding_obj_list();
     Obj *rear = NULL;
-    if(l && l->size() == 1)
+    if(none) {}
+    else if(l && l->size() == 1)
         rear = l->front();
     else if(!l && !rider->is_alive())
     {
         // A dead rider loaded from disk has no surrounding_objects (U6Actor::init). 34C80 still searches behind it.
         rear = Game::get_game()->get_obj_manager()->get_obj_of_type_from_location(OBJ_U6_HORSE_WITH_RIDER,x,y,z);
     }
-    if(!rear || !rear->is_on_map() || rear->obj_n != OBJ_U6_HORSE_WITH_RIDER || rear->x != x || rear->y != y || rear->z != z)
+    if(!none && (!rear || !rear->is_on_map() || rear->obj_n != OBJ_U6_HORSE_WITH_RIDER || rear->x != x || rear->y != y || rear->z != z))
         { stop("dismount: the actual rear is not a single on-map rider body"); return false; }
-    if(rear->container && rear->container->start())
+    if(rear && rear->container && rear->container->start())
         { stop("dismount: the actual rear holds children"); return false; }
     ActorManager *am = Game::get_game()->get_actor_manager();
     for(int i=0; i<0x100; ++i)
     {
         Actor *other = am->get_actor((uint8)i);
         std::list<Obj *> *parts = other && other != rider ? other->get_surrounding_obj_list() : NULL;
-        if(parts && std::find(parts->begin(),parts->end(),rear) != parts->end())
+        if(rear && parts && std::find(parts->begin(),parts->end(),rear) != parts->end())
             { stop("dismount: another actor also owns the rear"); return false; }
     }
     int slot = am->u6_next_free_actor();
@@ -14096,7 +14130,7 @@ bool U6ObjListBridge::horse_dismount(Actor *rider, Obj *rear, int word, uint16 *
     if(a < 0 || a >= 0x100 || m->objw[a] == 0 || (m->flags[a] & 0x18) || m->X(a) != rider->get_x() || m->Y(a) != rider->get_y()
        || m->Z(a) != rider->get_z())
         { stop("dismount: the rider is not where the model has its record"); return false; }
-    if(!rear || obj_record(rear) < 0)
+    if(rear && obj_record(rear) < 0)
         { stop("dismount: the rider's back is not a single bound object"); return false; }
     ActorManager *am = Game::get_game()->get_actor_manager();
     Actor *sel = Game::get_game()->get_player()->get_actor();
@@ -14111,8 +14145,8 @@ bool U6ObjListBridge::horse_dismount(Actor *rider, Obj *rear, int word, uint16 *
     const char *why = NULL;
     if(ts.undefined || tc.fail || t->pred_fail || t->ub_events || t->uninit || t->hang)
         why = "dismount: undefined behaviour in the model (no free actor / record, or an unloaded square)";
-    else if(ts.rear_missing || ts.body != obj_record(rear))
-        { snprintf(b, sizeof(b), "dismount: the 0x1AF behind (%d) is not the selected actual rear (record %d)", ts.body, obj_record(rear)); why = b; }
+    else if(rear ? ts.rear_missing || ts.body != obj_record(rear) : !ts.rear_missing)
+        { snprintf(b, sizeof(b), "dismount: the 0x1AF behind (%d) is not the selected actual rear (record %d)", ts.body, rear ? obj_record(rear) : -1); why = b; }
     Actor *next = ts.horse >= 0 && ts.horse < 0x100 ? am->get_actor((uint8)ts.horse) : NULL;
     if(!why && (!next || am->u6_next_free_actor() != ts.horse || (next->get_obj_n() != 0 && !arma_ghost(ts.horse)) || next->get_surrounding_obj_list()
        || slot_holds(next)))
@@ -14128,7 +14162,7 @@ bool U6ObjListBridge::horse_dismount(Actor *rider, Obj *rear, int word, uint16 *
     U6Horse::dismount(s, a, word, c);
     hm_body = s.body;
     // the back record's deletion is bound now: the horse's new body record can be that same number
-    hm_old_body = rec_obj[s.body];
+    hm_old_body = rear ? rec_obj[s.body] : NULL; hd_rearless = !rear;
     bind_events();
     *rear_missing = s.rear_missing;
     hd_no_room = s.no_room;
@@ -14147,7 +14181,7 @@ bool U6ObjListBridge::horse_dismount(Actor *rider, Obj *rear, int word, uint16 *
 // around it (0x363E9). Decided on a copy (U6Horse::dismount); a 0x1AF found behind is not translated
 bool U6ObjListBridge::f4c_a_dismount(Actor *rider, uint16 *hx, uint16 *hy, bool *has_room, bool *rear_missing)
 {
-    hd_no_room = false; hd_a = false;
+    hd_no_room = false; hd_a = false; hd_rearless = false;
     hd_horse = -1; hd_body = -1; hm_body = -1; hm_old_body = NULL; hm_destroyed.clear();
     *has_room = false; *rear_missing = false;
     if(!shadow)
@@ -14214,7 +14248,8 @@ bool U6ObjListBridge::horse_dismount_end(Actor *rider, Actor *horse)
     bind_events();                                       // with no room: the horse's records
     if(!destroyed_bound.empty())
         { stop("dismount: nuvie destroyed a bound object the model kept"); return false; }
-    bool back_gone = hd_a;                               // (plan 109 §450: an A record's dismount deletes no back)
+    bool back_gone = hd_a || hd_rearless;                // (plan 109 §450: an A record's dismount deletes no back; 112m: none was there)
+    hd_rearless = false;
     for(size_t i = 0; i < hm_destroyed.size(); i++) if(hm_destroyed[i] == hm_old_body) back_gone = true;
     if(!back_gone)
         { stop("dismount: nuvie did not delete the rider's back object"); return false; }
@@ -18766,8 +18801,21 @@ struct SchedLiveCb : public U6Schedule::Callbacks
     }
     // S6b-2: 0x2B5A4 for a living, non-rider sleeper (adoption's wt 0x91 without a bed) on the copy - Look to DONE with at
     // most the actor's own ACT_WORD; any request or other act is refused
-    void lie_down(int a) { lies++; if(!br || !t || !st || !br->sched_lie_trial(*t, *st, a)) bad_lie++; }
-    int bad_lie = 0;
+    void lie_down(int a)
+    {
+        lies++;
+        if(t && st && a > 0 && a < 0x100 && (t->objw[a] & 0x3FF) == 0x1AF && !(st->status[a] & 0x10) && lie_rider < 0)
+        {
+            // [U6 orig] plan 112m: 0x2B5A4 gets a rider off first (0x34C80: a horse is made, the scroll written) - done on the
+            // committed model when this run has ended or paused: 0x27FE6's callers only charge 0x26CC4 (by the word) after it
+            lie_rider = a; lie_word = t->objw[a];
+            t->objw[a] = st->base_obj[2 * a] | st->base_obj[2 * a + 1] << 8;
+            return;
+        }
+        if(!br || !t || !st || !br->sched_lie_trial(*t, *st, a)) bad_lie++;
+    }
+    int bad_lie = 0, lie_rider = -1, lie_word = 0;
+    bool pause() { return lie_rider >= 0; }
     void face(int a, int dir) { faced.push_back(a); if(face_) face_->face(dir, a); else bad++; }
 };
 
@@ -18815,7 +18863,7 @@ bool U6ObjListBridge::sched_lie_trial(U6ObjList::Mem &t, U6Schedule::State &st, 
 }
 
 bool U6ObjListBridge::sched_hourly_live() { return sched_live_run(1); }
-bool U6ObjListBridge::sched_pass_live() { return sched_live_run(0); }
+bool U6ObjListBridge::sched_pass_live() { sched_pass_loop = sched_pass_a = 0; sched_pass_noplan = true; return sched_live_run(0); }
 bool U6ObjListBridge::sched_outside_live(int a) { return sched_live_run(2, a); }
 bool U6ObjListBridge::sched_adopt_live(int a) { return sched_live_run(3, a); }
 bool U6ObjListBridge::sched_dispatch_live(int a) { return sched_live_run(4, a); }
@@ -18862,14 +18910,16 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
     std::vector<uint8_t> sched(0x10000, 0), ws(0x10000, (uint8_t)fill);   // S6e-1/2: a fill the planner (which reads only what it
     std::copy(sb.begin(), sb.end(), sched.begin());              // wrote, codex) leaves where it did not write
     uint8_t ds1a2[0x108]; sched_ds1a2(ds1a2);
-    uint16_t f17a3 = 0; uint8_t f033c = 0;
+    uint8_t f033c = 0;
+    std::vector<int> rlog; trial->reloc_log = &rlog;
     FaceCallbacks fcb(*trial);
     U6Facing::State fs;
     fs.ol = trial.get(); fs.tf1 = &tf[0]; fs.tf2 = &tf[0x800]; fs.base = &basetile[0]; fs.move_flags = mf; fs.status = status;
-    fs.f17a3 = &f17a3; fs.f033c = &f033c; fs.cz = trial->level; fs.cb = &fcb; fs.uninit = 0;
+    U6Schedule::State st; memset(&st, 0, sizeof(st));
+    fs.f17a3 = &st.f17a3;                                // [U6 orig] ds:17A3: 0x29046 sets it, 0x263D4 turns a rider's back by it (plan 112m)
+    fs.f033c = &f033c; fs.cz = trial->level; fs.cb = &fcb; fs.uninit = 0;
     U6Facing::Facing face(fs);
     SchedLiveCb cb; cb.face_ = &face;
-    U6Schedule::State st; memset(&st, 0, sizeof(st));
     st.ol = trial.get(); st.tf1 = &tf[0]; st.tf2 = &tf[0x800]; st.base = &basetile[0]; st.window = trial->terrain.tiles;
     st.wt = wt; st.p2f = p2f; st.path = path; memcpy(st.slots, sched_store.slots, 24);
     st.cx = trial->ctr_x; st.cy = trial->ctr_y; st.cz = trial->level; st.no_damage = trial->dat06e6;
@@ -18881,15 +18931,17 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
     // [U6 orig] plan 112e: the pass goes on with a pending record Armageddon deleted (0x2A3BA looks at the worktype only): its
     // relocation fails (Mem::ghost_ok), 0x27FE6 writes its word back and it lives on as a record on the actor free chain -
     // not drawn, not found by its square, found by every loop over the numbers
-    auto freed = [&](int a) { return trial->ghost_ok && trial->actor_on_free(a); };
+    // plan 112m: and with a fixed number whose word is 0 (189 of the start save), on or off the chain
+    auto freed = [&](int a) { return trial->off_chain(a) || (a < 0xE0 && trial->unlinked[a]) || (w0[a] == 0 && a < 0xE0); };
     cb.t = trial.get(); cb.st = &st; cb.pass = what != 1; cb.br = this;
     { Actor *p = Game::get_game()->get_player()->get_actor(); cb.leader = p ? p->get_actor_num() : 1; }
     st.f17a1 = sched_f17a1 & 0xFFFF; st.avoid = 0;        // S6d-2: ds:17A1 = 1 only in the +60 key / resurrection pass
     static const char *const names[] = { "pass", "hourly", "outside", "adopt", "dispatch" };
     U6Schedule::Walker w(st);
+    U6Schedule::Walker::PassAt pass_at; pass_at.loop = sched_pass_loop; pass_at.a = sched_pass_a; pass_at.noplan = sched_pass_noplan;
     if((what >= 2) && (act < 2 || act >= 0xE0)) { snprintf(b, sizeof(b), "schedule: %s for actor %d", names[what], act); stop(b); return false; }
     if(what == 1) w.hourly_select();
-    else if(what == 0) w.schedule_pass();
+    else if(what == 0) w.schedule_pass(&pass_at);
     else if(what == 2)
     {
         // [U6 orig] 0x2AB7A's out-of-window branch (0x2ACE4..0x2AD26): 0x2868C for wt 0x83..0x86, then (the wt read
@@ -18952,6 +19004,7 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
     if(what == 1 && memcmp(trial->pos, &pp0[0], 3 * U6ObjList::N) != 0) { stop("schedule: hourly changed a position"); return false; }
     if(what == 1 && (memcmp(st0, status, 0x100) || memcmp(mp0, mpts, 0x100) || memcmp(p2f0, p2f, 0x100) || memcmp(path, sched_store.path, 0x100) || memcmp(st.slots, sched_store.slots, 24)))
         { stop("schedule: hourly wrote status / mpts / target / path / slots"); return false; }
+    if(cb.lie_rider >= 0) trial->objw[cb.lie_rider] = cb.lie_word;   // (still mounted: the dismount below changes it)
     // S6b: only actors 2..0xDF move, and none with a body of more than one square (its body records are not relocated)
     std::vector<int> moved_actors;
     for(int r = 0; r < U6ObjList::N; r++)
@@ -18960,9 +19013,11 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
         Actor *o = r < 0x100 ? am->get_actor((uint8)r) : NULL;
         if(r >= 0x100 && std::find(cb.door_changed.begin(), cb.door_changed.end(), r) != cb.door_changed.end() && rec_obj[r]) continue; // S6c: a passthrough 0x35482 moved
         // an empty actor slot (word 0, e.g. 189 on diag2 with wt 0x81) moves in the original as well: its record's square
+        // [U6 orig] plan 112m: 0x1A62D / 0x263D4 take a rider's back along (a member that left mounted, 0x1F048)
+        if(r >= 0x100 && (trial->objw[r] & 0x3FF) == 0x1AF && (trial->flags[r] & 0x18) == 0 && rec_obj[r] && rec_obj[r]->is_on_map() && !destroyed_bound.count(rec_obj[r])) continue;
         if(r < 2 || r >= 0xE0 || !o) { snprintf(b, sizeof(b), "schedule: record %d moved", r); stop(b); return false; }
         std::list<Obj *> *sl = o->get_surrounding_obj_list();
-        if(sl && !sl->empty()) { snprintf(b, sizeof(b), "schedule: actor %d with a multi-square body moved (S6b-1)", r); stop(b); return false; }
+        if(sl && !sl->empty() && (w0[r] & 0x3FF) != 0x1AF) { snprintf(b, sizeof(b), "schedule: actor %d with a multi-square body moved (S6b-1)", r); stop(b); return false; }
         moved_actors.push_back(r);
     }
     for(int a = 0; a < 0x100; a++)
@@ -19020,8 +19075,10 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
         fprintf(stderr, "U6OBJLIST schedule: cut records whose relocation found no predecessor stay in place:%s\n", l.c_str());
     }
     trial->reloc_cut_miss.clear();
+    trial->reloc_log = 0;
     *m = *trial;
     m->move_flags = 0;
+    if(what == 0) { sched_pass_loop = pass_at.loop; sched_pass_a = pass_at.a; sched_pass_noplan = pass_at.noplan; }
     memcpy(sched_store.index, index, 0x100);
     memcpy(sched_store.path, path, 0x100); memcpy(sched_store.slots, st.slots, 24);
     memcpy(sched_proc.g, st.g, sizeof(sched_proc.g)); sched_proc.tele_budget = st.tele_budget; sched_proc.search_count = st.search_count;
@@ -19029,6 +19086,25 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
     {
         int r = moved_actors[k];
         am->get_actor((uint8)r)->u6_place((uint16)m->X(r), (uint16)m->Y(r), (uint8)m->Z(r));   // 0x1B26F's result
+    }
+    // [U6 orig] plan 112m: the riders' backs (and a passthrough on the way) in the order 0x1B26F put them on top of their squares
+    std::vector<int> objs_moved;
+    for(size_t i = 0; i < rlog.size(); i++)
+        if(rlog[i] >= 0x100 && std::find(rlog.begin() + i + 1, rlog.end(), rlog[i]) == rlog.end()) objs_moved.push_back(rlog[i]);
+    if(!objs_moved.empty())
+    {
+        ObjManager *om = Game::get_game()->get_obj_manager();
+        txn_begin(U6OL_COMMAND);
+        for(size_t i = 0; i < objs_moved.size() && shadow; i++)
+        {
+            int r = objs_moved[i]; Obj *o = rec_obj[r];
+            if(!o || !om->remove_obj_from_map(o)) { stop("schedule: a moved record has no object on the map"); break; }
+            o->x = m->X(r); o->y = m->Y(r); o->z = m->Z(r); o->frame_n = m->objw[r] >> 10;
+            om->add_obj(o, OBJ_ADD_TOP);
+        }
+        txn_end();
+        bind_events();
+        if(!shadow) return false;
     }
     if(!cb.door_changed.empty())
     {
@@ -19064,6 +19140,7 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
         if(r < 0x100)
         {
             U6Actor *o = static_cast<U6Actor *>(am->get_actor((uint8)r));
+            if(o->get_obj_n() == 0x1AF && (m->objw[r] & 0x3FF) != 0x1AF) o->u6_dismount_word(o->get_u6_saved_word());   // plan 112m: 0x27FE6's word from 8C30
             if((m->objw[r] & 0x3FF) != o->get_obj_n()) o->u6_set_type_keep_frame(m->objw[r] & 0x3FF);
             o->u6_take_frame(m->objw[r] >> 10);
         }
@@ -19072,6 +19149,15 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
     }
     for(int i = 0; i < 0x100; i++)
         if(mf[i] != mf0[i]) static_cast<U6Actor *>(am->get_actor((uint8)i))->u6_set_move_flags(mf[i]);
+    for(int k = 0; k < 2; k++)                           // (every back let go before one is taken: another rider's, left in this run)
+        for(int a = 2; a < 0xE0; a++)
+        {
+            if((w0[a] & 0x3FF) != 0x1AF || (m->objw[a] == w0[a] && memcmp(m->pos + 3 * a, &pp0[3 * a], 3) == 0)) continue;
+            if(k == 1) { if(!rear_follow(am->get_actor((uint8)a))) return false; continue; }
+            std::list<Obj *> *l = am->get_actor((uint8)a)->get_surrounding_obj_list();
+            const int c = (m->objw[a] & 0x3FF) == 0x1AF ? rear_body_pick(a, m->Z(a)) : -1;
+            if(c < 0 || !l || l->empty() || l->front() != rec_obj[c]) rear_release(am->get_actor((uint8)a));
+        }
     for(size_t k = 0; k < touched.size(); k++)
     {
         int r = touched[k];
@@ -19082,6 +19168,14 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
         fprintf(stderr, "U6OBJLIST schedule %s %d %d day %d: %d words, faced %d, moved %d, budget %d searches %d lies %d\n", names[what], act, st.hour, st.day,
                 (int)touched.size(), (int)cb.faced.size(), (int)moved_actors.size(), st.tele_budget, st.search_count, cb.lies);
     verify();
+    if(cb.lie_rider >= 0 && shadow)
+    {
+        const unsigned gen = model_generation;
+        if(!static_cast<U6Actor *>(am->get_actor((uint8)cb.lie_rider))->u6_rider_lies_down())
+            { if(shadow) stop("schedule: a rider lying down could not get off"); return false; }
+        if(!shadow || gen != model_generation) return false;
+        if(what == 0 && sched_pass_loop) return sched_live_run(0);   // 0x2A3BA goes on with the next actor
+    }
     return true;
 }
 

@@ -35,6 +35,7 @@ struct Callbacks
     virtual void face(int a, int dir) { (void)a; (void)dir; }
     virtual void door(int a, int flag) { (void)a; (void)flag; }
     virtual void lie_down(int a) { (void)a; }
+    virtual bool pause() { return false; }               // the pass stops before the next actor (plan 112m: a rider's 0x34C80)
     virtual int map_tile(int x, int y, int z) { (void)x; (void)y; (void)z; return 0; }
 };
 
@@ -835,15 +836,23 @@ public:
     }
 
     // ---- 0x2A3BA: the per-command pass (teleports and path searches, at most 3 of each)
-    void schedule_pass()
+    // plan 112m: at.loop != 0 - go on in that loop with actor at.a (the globals are the caller's); a pause leaves at so
+    struct PassAt { int loop, a; bool noplan; PassAt() : loop(0), a(0), noplan(true) {} };
+    void schedule_pass(PassAt *at = 0)
     {
-        gbset(0xEBC9, free_slot());
-        if(gb(0xEBC9) == 8) return;
-        bool noplan = true;
-        s.search_count = 0;
-        s.tele_budget = 0;
-        for(int a = 2; a < 0xE0; a++)
+        const PassAt from = at ? *at : PassAt();
+        if(at) *at = PassAt();
+        bool noplan = from.noplan;
+        if(from.loop == 0)
         {
+            gbset(0xEBC9, free_slot());
+            if(gb(0xEBC9) == 8) return;
+            s.search_count = 0;
+            s.tele_budget = 0;
+        }
+        for(int a = from.loop == 1 ? from.a : 2; a < 0xE0 && from.loop != 2; a++)
+        {
+            if(at && s.cb->pause()) { at->loop = 1; at->a = a; at->noplan = noplan; return; }
             if(wt(a) != 0x81) continue;
             if(s16(s.tele_budget) < 3) teleport(a);
             if(wt(a) != 0x81) continue;
@@ -863,12 +872,15 @@ public:
             if(gb(0xEBC9) == 8) break;
         }
         if(noplan)
-            for(int a = 2; a < 0xE0; a++)
+            for(int a = from.loop == 2 ? from.a : 2; a < 0xE0; a++)
+            {
+                if(at && s.cb->pause()) { at->loop = 2; at->a = a; at->noplan = noplan; return; }
                 if(wt(a) == 0x86)
                 {
                     set_wt(a, 0x81);
                     if(s16(s.tele_budget) < 3) teleport(a);
                 }
+            }
     }
 };
 

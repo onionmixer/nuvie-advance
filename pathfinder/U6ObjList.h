@@ -467,6 +467,7 @@ public:
         int local_4 = SENTINEL;
         for(int i = 0; i < 0x100; i++)
         {
+            unlinked[i] = objw[i] == 0 && i > 0 && i < 0xE0;
             if(objw[i] == 0) { if(i > 0xDF) local_4 = i; continue; }
             if(i > 0xDF)
             {
@@ -860,7 +861,7 @@ public:
         if(i1 < 0 && del_cut_ok && r >= 0 && r < N && !dropped.empty() && dropped[r] && !reachable(r) && pred_fail > 0)
             { pred_fail--; del_cut_miss.push_back(r); }
         else if(i1 < 0 && r == del_off && pred_fail > 0) pred_fail--;   // plan 112i
-        else if(i1 < 0 && ghost_ok && t != 0 && pred_fail > 0 && actor_on_free(r) && !reachable(r)) pred_fail--;   // plan 112e
+        else if(i1 < 0 && t != 0 && pred_fail > 0 && off_chain(r) && !reachable(r)) pred_fail--;   // plan 112e
         else if(i1 < 0) pred_miss_kept = r * 4 + 1;
         last_pred = i1;                                  // §290: 0x1ADCA mov [bp-2], ax
         if(i1 >= 0)
@@ -1095,6 +1096,10 @@ public:
     // (0x27FE6 after a failed 0x1B26F). 0x1AB25 finds no predecessor for it on the map chain and returns -1 (defined): its
     // relocation writes nothing, its deletion (0x1AC65) clears the word and leaves the links. Set by the bridge
     bool ghost_ok = false;
+    // [U6 orig] plan 112m: 0x1D03D links no record whose word is 0. The start save's record 189 has a schedule all the same: 0x27FE6
+    // gives it the sleeper's word 0x92 on its bed - a record with a word off the map chain, as those above
+    bool unlinked[0x100] = {};
+    bool off_chain(int r) const { return r >= 0 && r < 0x100 && ((ghost_ok && actor_on_free(r)) || (unlinked[r] && !reachable(r))); }
     bool actor_on_free(int r) const
     {
         if(r < 0 || r >= 0x100) return false;
@@ -1132,7 +1137,7 @@ public:
             if(reloc_cut_ok && r >= 0 && r < N && !dropped.empty() && dropped[r] && !reachable(r) && pred_fail > 0
                && (reloc_cut_only.empty() || std::find(reloc_cut_only.begin(), reloc_cut_only.end(), r) != reloc_cut_only.end()))
                 { pred_fail--; reloc_cut_miss.push_back(r); }
-            else if(ghost_ok && pred_fail > 0 && actor_on_free(r) && !reachable(r)) pred_fail--;   // plan 112e
+            else if(pred_fail > 0 && off_chain(r) && !reachable(r)) pred_fail--;   // plan 112e
             else pred_miss_kept = r * 4 + 2;
             return -1;
         }

@@ -687,7 +687,8 @@ Actor *ActorManager::get_actor(uint16 x, uint16 y, uint16 z, bool inc_surroundin
  for(i=0;i<ACTORMANAGER_MAX_ACTORS;i++)
   {
    if(actors[i]->x == x && actors[i]->y == y && actors[i]->z == z && actors[i] != excluded_actor
-      && !(skip_deleted && (actors[i]->obj_n == 0 || U6ObjListBridge::get()->arma_ghost(i)))) // (plan 112e: nor with their word back)
+      && !(skip_deleted && (actors[i]->obj_n == 0 || U6ObjListBridge::get()->arma_ghost(i))) // (plan 112e: nor with their word back)
+      && !U6ObjListBridge::get()->never_linked(i)) // [U6 orig] plan 112m: 0x1D03D linked no record whose word was 0
      return actors[i];
   }
 

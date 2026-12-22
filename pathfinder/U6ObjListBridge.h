@@ -99,6 +99,7 @@ public:
     static bool sched_live_on() { const char *e = getenv("U6_SCHED_LIVE"); return !e || strcmp(e, "0") != 0; }
     bool sched_live_now() { return sched_live_on() && (active() || loading_original()); }   // S6f: the machine owns the NPCs now
     bool sched_hourly_live();                                  // S6a: 0x2AED5 at each hour (GameClock::inc_hour)
+    int sched_pass_loop = 0, sched_pass_a = 0; bool sched_pass_noplan = true, hd_rearless = false;   // plan 112m: where 0x2A3BA goes on after a rider's 0x34C80; a dismount without a back
     bool sched_pass_live();                                    // S6b: 0x2A3BA
     bool sched_live_run(int what, int act = -1, int fill = 0xA5, std::vector<uint8_t> *probe_ws = 0);
     bool sched_entry(int a, int &x, int &y, int &z, int &w);   // S6c-2: the current entry (9491 + B421) as the original reads it
@@ -130,6 +131,7 @@ public:
     Obj *horse_converse_old_back() const { return hc_old_back; }   // plan 109i-42 §60: the buyer's back that 0x34AC1 leaves behind
     bool horse_converse_old_back_temp() const { return hc_old_back && hc_old_rec >= 0 && (m->flags[hc_old_rec] & 0x20); } // plan 109i-42 §62
     std::set<int> orphan_backs;           // plan 109i-42 §62: records of backs nobody rides (deleted as objects)
+    void rear_release(Actor *rider); bool rear_follow(Actor *rider);   // plan 112m
     void rear_adopt(Actor *rider, int sel); int rear_body_pick(int a, int z); int rear_other_part(int a);   // plan 109i-42 §70
     int rear_other_part_in(U6ObjList::Mem &mm, int a);  // plan 109i-42 §135: 0x19613 on any model (a run's copy)
     bool selftest_rear_owner_guard(int a, int kind); // U6_SELFTEST only; restores all injected ownership
@@ -970,7 +972,8 @@ public:
     bool void_level(int a) const { return shadow && m && a >= 0 && a < 0x100 && m->Z(a) == 0xF; }
     bool free_head_object() const { return shadow && m && m->actor_free >= 0x100; }
     bool ghosts() const { return shadow && m && m->ghost_ok; }
-    bool arma_ghost(int r) const { return shadow && m && m->ghost_ok && r >= 0 && r < 0x100 && m->objw[r] != 0 && m->actor_on_free(r); } // plan 112e
+    bool never_linked(int r) const { return shadow && m && r > 0 && r < 0xE0 && m->unlinked[r] && !m->reachable(r); } // plan 112m: a fixed number loaded with word 0 (no square search finds it)
+    bool arma_ghost(int r) const { return shadow && m && r >= 0 && r < 0x100 && m->objw[r] != 0 && m->off_chain(r); } // plan 112e
     void cut_step_stop(Actor *a = NULL, int nx = 0, int ny = 0, int nz = 0);
     bool cut_body_all_cut(Actor *a) const;                 // plan 109 §489
     bool record_no_pred(int r);                            // plan 109 §493

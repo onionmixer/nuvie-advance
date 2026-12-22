@@ -4213,7 +4213,8 @@ bool U6UseCode::u6_dismount(Actor *actor)
 
     U6Actor *rider = static_cast<U6Actor *>(actor);
     rider->u6_dismount_word(base | (frame << 10)); // 34D08: no clear/init, scalar/visibility/inventory are unchanged
-    if(rider->get_surrounding_obj_list())
+    if(!rear) {}                                         // [U6 orig] 0x34D65 (plan 112m): no back behind it
+    else if(rider->get_surrounding_obj_list())
         rider->u6_drop_bodies();
     else // a dead rider loaded without a native body owner; preflight/trial selected the same original rear
     {

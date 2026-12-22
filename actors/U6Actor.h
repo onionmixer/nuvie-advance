@@ -132,6 +132,7 @@ class U6Actor: public Actor
  std::string u6_name(); // [U6 orig] 0x1D15C: an actor record's name in combat / command text (plan 109i-42 §157)
  std::string u6_name(uint16 cur_word); // (plan 109 §513 D2b-2b-2a: with the record's current word ds:3548 given - the model's)
  bool u6_hit(bool show = true); // [U6 orig] 0x2C20F: display first, then latest slot's MF/wake/full word
+ bool u6_rider_lies_down(); // plan 112m: 0x2B5A4 for a living rider of the schedule
  bool u6_sleep(); // status4 + 2B5A4 only; hit/immune/int checks belong to the caller
  bool u6_rest_look(); // [U6 orig] plan 109i-43-3: the rest's 0x2B5A4 alone (no asleep status, no hit result)
  void pathfind_to(MapCoord &d);

@@ -6545,6 +6545,29 @@ static int nscript_u6_selftest_effects(lua_State *L)
             ok = wh == 2 ? b->sched_outside_live(a) : wh == 3 ? b->sched_adopt_live(a) : b->sched_dispatch_live(a);
         }
         lua_pushinteger(L, n); lua_pushboolean(L, ok); return 2; }
+    else if(!strcmp(op,"horse-recs")) { // plan 112m (test only, read-only): the 0x1AE / 0x1AF records on the map (record:word:xyz:flags:next), nuvie's
+        // objects of them (record:word:xyz:owner:temporary), the free chains' heads and counts
+        if(!b->active()) return 0;
+        const U6ObjList::Mem &mm = b->model(); std::string dm, dn; char q[80]; ActorManager *am = g->get_actor_manager();
+        for(int r = 0; r < U6ObjList::N; r++)
+        {
+            const int ty = mm.objw[r] & 0x3FF;
+            if((ty != 0x1AE && ty != 0x1AF) || (mm.flags[r] & 0x18)) continue;
+            snprintf(q, sizeof(q), "%03x:%04x:%06x:%02x:%d,", r, mm.objw[r], mm.X(r) | mm.Y(r) << 10 | mm.Z(r) << 20, mm.flags[r], mm.nxt[r]); dm += q;
+            if(r < 0x100) continue;
+            Obj *ob = b->record_obj(r); int own = -1, here = 0;
+            if(ob) if(U6LList *sq = g->get_obj_manager()->get_obj_list(ob->x, ob->y, ob->z)) for(U6Link *k = sq->start(); k; k = k->next) here += k->data == ob;
+            for(int k = 0; ob && k < 0x100; k++)
+            {
+                Actor *ac = am->get_actor((uint8)k); std::list<Obj *> *l = ac ? ac->get_surrounding_obj_list() : NULL;
+                if(l && std::find(l->begin(), l->end(), ob) != l->end()) own = own < 0 ? k : 999;
+            }
+            if(ob) snprintf(q, sizeof(q), "%03x:%04x:%06x:%d:%d:%d,", r, ob->obj_n | ob->frame_n << 10, ob->x | ob->y << 10 | ob->z << 20, own, (int)ob->is_temporary(), here); else snprintf(q, sizeof(q), "%03x:none,", r);
+            dn += q;
+        }
+        std::string mf; for(int k = 2; k < 0xE0; k++) { Actor *ac = am->get_actor((uint8)k); snprintf(q, sizeof(q), "%02x", ac ? ac->get_movement_flags() : 0); mf += q; }
+        snprintf(q, sizeof(q), "%d %d %d %d", mm.actor_free, mm.actor_free_n, mm.obj_free, mm.obj_free_n);
+        lua_pushstring(L, ((dm.empty() ? std::string("-") : dm) + " " + (dn.empty() ? std::string("-") : dn) + " " + mf + " " + q).c_str()); return 1; }
     else if(!strcmp(op,"sched-entry-live")) { // plan 109 S6c (test only): (what 2 outside / 3 adopt / 4 dispatch, actor) -> ok
         int wh = luaL_checkinteger(L,2), a = luaL_checkinteger(L,3);
         lua_pushboolean(L, wh == 2 ? b->sched_outside_live(a) : wh == 3 ? b->sched_adopt_live(a) : b->sched_dispatch_live(a)); return 1; }

@@ -913,6 +913,37 @@ bool sleep_native_look(Actor *a, bool dismounted, int dead)
 }
 }
 
+// [U6 orig] 0x2B5A4's look for a living actor
+static bool u6_living_look(U6ObjListBridge *bridge, Actor *current, bool active, bool dismounted)
+{
+ if(active) bridge->sync_payload(); // script/native frame writes need not have mirrored the actor word yet
+ uint16 word=active?bridge->model().objw[current->get_actor_num()]:(current->get_obj_n() | (current->get_frame_n()<<10));
+ U6Sleep::Result r=U6Sleep::appearance(word,current->get_u6_saved_word(),dismounted);
+ if(r.wrote_saved) current->u6_set_saved_word(r.saved);
+ int aw = r.wrote_word ? bridge->f4c_a_word_write(current, r.word) : 0;
+ if(aw < 0) return false;
+ if(r.wrote_word && !aw)
+ {
+    static_cast<U6Actor *>(current)->u6_set_type_keep_frame(r.word&0x3FF);
+    static_cast<U6Actor *>(current)->u6_take_frame(r.word>>10);
+ }
+ bridge->actor_hit_result(current,r.wrote_word && !aw,r.pending);
+ return true;
+}
+
+/* [U6 orig] plan 112m: 0x27FE6's 0x2B5A4 (wt 0x91 without a bed; the sleep bit is set already) for a member that left the
+ * party mounted: 0x34C80, then the sleeping look */
+bool U6Actor::u6_rider_lies_down()
+{
+ Game *g=Game::get_game(); U6ObjListBridge *bridge=U6ObjListBridge::get();
+ unsigned gen=bridge->generation(); int a=id_n;
+ if(!bridge->active() || obj_n!=0x1AF || (u6_status_byte()&0x10)) return false;
+ HitDisplayScope scope(bridge,g->get_map_window());
+ if(!static_cast<U6UseCode *>(g->get_usecode())->u6_dismount(this)) return false;
+ if(gen!=bridge->generation() || !bridge->active()) return false;
+ return u6_living_look(bridge,g->get_actor_manager()->get_actor((uint8)a),true,true);
+}
+
 bool U6Actor::u6_sleep()
 {
  Game *g=Game::get_game(); U6ObjListBridge *bridge=U6ObjListBridge::get();
@@ -962,22 +993,7 @@ bool U6Actor::u6_sleep()
  }
  if(gen!=bridge->generation() || (active && !bridge->active())) return false;
  Actor *current=g->get_actor_manager()->get_actor((uint8)a);
- if(!dead)
- {
-    if(active) bridge->sync_payload(); // script/native frame writes need not have mirrored the actor word yet
-    uint16 word=active?bridge->model().objw[a]:(current->get_obj_n() | (current->get_frame_n()<<10));
-    U6Sleep::Result r=U6Sleep::appearance(word,current->get_u6_saved_word(),dismounted);
-    if(r.wrote_saved) current->u6_set_saved_word(r.saved);
-    int aw = r.wrote_word ? bridge->f4c_a_word_write(current, r.word) : 0;
-    if(aw < 0) return false;
-    if(r.wrote_word && !aw)
-    {
-       static_cast<U6Actor *>(current)->u6_set_type_keep_frame(r.word&0x3FF);
-       static_cast<U6Actor *>(current)->u6_take_frame(r.word>>10);
-    }
-    bridge->actor_hit_result(current,r.wrote_word && !aw,r.pending);
-    return true;
- }
+ if(!dead) return u6_living_look(bridge,current,active,dismounted);
  if(active) return bridge->actor_sleep_look(current,dismounted,dead);
  return sleep_native_look(current,dismounted,dead);
 }
