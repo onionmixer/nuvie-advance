@@ -32,6 +32,7 @@
 #include "MapWindow.h"
 #include "ViewManager.h"
 #include "InventoryView.h"
+#include "InventoryWidget.h"
 #include "U6Resurrect.h"
 #include "U6Door.h"
 #include "U6Torch.h"
@@ -162,7 +163,7 @@ void U6ObjListBridge::reset()
         Obj *h = void_holder; void_holder = NULL;
         if(Game::get_game() && Game::get_game()->get_obj_manager()) delete_obj(h);
     }
-    f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); f4c_slime.clear(); f4c_unlinked0.clear(); f4c_a_freed = -1; ghost0 = false; blk_noobj.clear(); freed_defer = false; arrest_aboard = false; ghost_hull_out = false; ghost_hull_pending = false; recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
+    f4a_active = f4a_ring = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4a_front_kids.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); f4c_slime.clear(); f4c_unlinked0.clear(); f4c_a_freed = -1; ghost0 = false; blk_noobj.clear(); freed_defer = false; arrest_aboard = false; ghost_hull_out = false; ghost_hull_pending = false; recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
     // live RAII scopes and deliberately retain their previous reset contract.
@@ -1985,11 +1986,16 @@ void U6ObjListBridge::u6_hang(const char *where, const char *site)
     }
 }
 
-/* plan 112g: the free record L was deleted since (0x1AE6A): off the main list, unbound, nothing cut */
-bool U6ObjListBridge::free_link_gone() const
+/* [U6 orig] plan 112g / 112h: after the save's trial (save_probe_run 0) - 1C88A writes and renames the block files before it
+ * reads them again, 14EDF the actor records after: a re-read that ends leaves whole files, whatever object records it took.
+ * Not with a word-0 L in the main list (nuvie's file would lose it), nor with actor records cut out or taken (F4c) */
+bool U6ObjListBridge::save_files_fixed() const
 {
-    if(!free_link_live() || f4a_active || m->objw[m->free_link] != 0 || rec_obj[m->free_link] || m->reachable(m->free_link)) return false;
-    return m->dropped.empty() || std::find(m->dropped.begin(), m->dropped.end(), 1) == m->dropped.end();
+    if(!free_link_live() || !save_probe_plain) return false;
+    if(m->reachable(m->free_link) && (m->objw[m->free_link] & 0x3FF) == 0) return false;
+    if(!f4c_actors.empty() || !f4c_contained.empty() || !f4c_corpse.empty() || !f4c_freed.empty()) return false;
+    for(int r = 0; r < 0x100 && !m->dropped.empty(); r++) if(m->dropped[r]) return false;
+    return true;
 }
 
 /* §276: the save's trial only - 0 the writer decided every search (an ordinal save, not enabled before stage 3),
@@ -2256,6 +2262,7 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         }
     }
     const int fe0 = m->free_end;                         // plan 109 §411
+    const bool heads_rebuilt = m->needs_cache_refresh(z, y, x);   // plan 112h: 18146 rebuilds the cache heads in this update
     m->del_cut_ok = f4a_active; m->del_cut_miss.clear();   // plan 109 §493: the cleanup's deletions of cut records
     m->update(*this, terrain_source, z, y, x);
     m->del_cut_ok = false;
@@ -2299,6 +2306,16 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         // [U6 orig] plan 109 F4c-1: the reads left records outside the main list (Mem::remark_cut); 18146's rebuild after
         // the window change (1838C) leaves them unreachable as F4a-1c's cut records - their new objects leave the map too
         recut_seen = m->recut;
+        // [U6 orig] plan 112h: a read through the free chain's ring (free L deleted, 0x1AE6A) - the save's (0x14EDF set the
+        // cache origin 05DA..05DE to -1 before 1838C) or a window's: the heads come from nxt[0x100] (1C38C), so the records
+        // the merge left out are reached by nothing. The F4a cut state begins here; things hidden inside a reached parent
+        // (19D00 / 19D59) are fn_project's
+        if(!f4a_active && heads_rebuilt)
+        {
+            f4a_active = f4a_rebuild = f4a_ring = true;
+            if(getenv("U6_OBJLIST_TRACE"))
+                fprintf(stderr, "U6OBJLIST free L: a read through the free chain's ring left %d records outside the main list - the cut state begins\n", m->f4a_dropped_objs);
+        }
         if(!f4a_active || !f4a_rebuild)
             { stop("free L: a window read left records outside the main list without the F4a cut state (not translated)"); return; }
         f4a_park();
@@ -2398,6 +2415,7 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
             { fn_park_reader_children("window"); if(!shadow) return; }
         fn_project("window");
         if(!shadow) return;
+        if(f4a_ring) { f4a_release_cut(); if(!shadow) return; }
         verify();   // plan 109i-40b: inside a vehicle sequence the model is ahead of nuvie (the 0x274B5 prefix)
     }
     if(getenv("U6_OBJLIST_TRACE") && (ea.size() || eo.size()))
@@ -2930,6 +2948,8 @@ void U6ObjListBridge::construct_end(Actor *a, unsigned long long token)
         m->f4d_taken = -1;
         int r = m->create_in(par, u6_qword(it.obj), it.status & 0xDF, u6_objw(it.obj));
         if(r < 0) { stop("model: no free record for equipment"); return; }
+        if(cut >= 0 && r == cut && m->f4d_taken == r && old == NULL && m->free_collide == fc0)
+            { bind(r, it.obj); continue; }              // plan 112h D: a released cut record
         if(cut >= 0 && r == cut && m->f4d_taken == r && m->free_collide == fc0 + 1)
         {
             // [U6 orig] plan 109 F4c-1: 0x1A968 wrote the equipment into the cut record - its old object is gone, the old
@@ -3374,7 +3394,8 @@ void U6ObjListBridge::verify()
             if(c && f4a_holder && c == f4a_holder)
             {
                 // plan 109 F4a-1c: a cut map record parked at the cache rebuild - its record stays as it was (on the map)
-                if(!f4a_parked.count(o) || m->dropped.empty() || !m->dropped[r])
+                // (plan 112h: or a thing of the overwritten L outside the cycle its creation closed)
+                if(!f4a_parked.count(o) || ((m->dropped.empty() || !m->dropped[r]) && !f4a_front_kids.count(r)))
                     {
                         snprintf(b, sizeof(b), "verify: record %d (type %x) in the free-L holder but not a cut map record (object %x:%d, %s%s)", r, m->objw[r] & 0x3FF,
                                  o->obj_n, o->frame_n, f4a_parked.count(o) ? "parked" : "not parked", o == f4c_consumed ? ", the consumed object" : "");
@@ -4030,6 +4051,7 @@ void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, i
     m->f4d_taken = -1;
     m->f4c_taken = -1;                                   // plan 109 §407: per create (the same record can be taken again after a re-cut)
     int r = m->create_on_map(z, y, x, q, f, w);
+    if(m->head_hang) u6_hang("create", "0x197BA");    // [U6 orig] plan 112h E: 1A867's search for the place never ends
     if(r < 0) { stop("model: no free record"); return; }
     bool live_taken = false;
     if(m->free_collide)
@@ -4068,11 +4090,14 @@ void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, i
     }
     if(!live_taken && r == m->free_link && rec_obj[r] && rec_obj[r] != o)
     {   // [U6 orig] plan 112f R5: L on the map as a thing of type 0 (Armageddon) - 0x1A867 overwrites it; plan 112g: or as what
-        // an earlier creation / read made of it, met again through the chain's older link. Its contents keep L as their parent
-        // word at their old place in the list: not translated without the F4a cut state (their parking)
-        if(!f4a_active && rec_obj[r]->container && rec_obj[r]->container->start())
-            { stop("free L: the create took L while its object holds things (not translated)"); return; }
+        // an earlier creation / read made of it, met again through the chain's older link. Plan 112h: its contents keep L as
+        // their parent word at their old place in the list, where 0x19D00 from L's new next does not reach them - held
+        // (behind L: cut with the records between; before L: outside the cycle, no cut mark - told to verify by record)
+        std::vector<int> kids;
+        for(U6Link *k = rec_obj[r]->container ? rec_obj[r]->container->start() : NULL; k; k = k->next) kids.push_back(obj_record((Obj *)k->data));
+        if(!kids.empty() && !f4a_holder) { f4a_holder = new Obj(); f4a_holder->make_container(); }
         if(!f4d_old_gone(r, o)) return;
+        if(m->f4a_front != front0) f4a_front_kids.insert(kids.begin(), kids.end());
         live_taken = true;
     }
     if(!live_taken) bind(r, o);
@@ -4246,6 +4271,64 @@ void U6ObjListBridge::f4a_park()
         fprintf(stderr, "U6OBJLIST free L: the cache rebuild left the cut map records unreachable - parked:%s\n", list.c_str());
 }
 
+/* [U6 orig] plan 112h D: the records a ring read left outside the main list are reached by no head, no predecessor and no
+ * content walk - only their bytes stay, until a creation or a read writes over them (0x197A3 hands them out as any). Their
+ * held nuvie objects go; the model keeps the bytes and the mark (2: no object), so each taker finds a plain free record */
+void U6ObjListBridge::f4a_release_cut()
+{
+    if(m->dropped.empty()) return;
+    std::vector<int> recs;
+    std::set<Obj *> objs;
+    for(int r = 0x100; r < U6ObjList::N; r++)
+    {
+        Obj *o = m->dropped[r] ? rec_obj[r] : NULL;
+        if(!o) { if(m->dropped[r]) m->dropped[r] = 2; continue; }
+        bool held = f4d_old_held(o);                     // (or inside a thing the walk's holder has: a cut bag's cut food)
+        for(Obj *c = o; c && !held; c = c->is_in_container() ? c->get_container_obj() : NULL) held = fn_is_parked(c);
+        if(!held) continue;                              // (still on nuvie's map until the next rebuild, or an actor's)
+        if((m->objw[r] & 0x3FF) == OBJ_U6_POWDER_KEG && (m->objw[r] >> 10) != 0)
+            { stop("free L: an armed keg among the records cut out (331E9 / 333BB by record number: not translated)"); return; }
+        if(o->is_actor_obj() || ghost_hull_obj(o))
+            { stop("free L: an actor's body part among the records a read cut out (not translated)"); return; }
+        recs.push_back(r); objs.insert(o);
+    }
+    if(recs.empty()) return;
+    for(std::set<Obj *>::const_iterator i = objs.begin(); i != objs.end(); ++i)
+        for(U6Link *k = (*i)->container ? (*i)->container->start() : NULL; k; k = k->next)
+            if(!objs.count((Obj *)k->data) && obj_record((Obj *)k->data) >= 0)
+                { stop("free L: a cut record's object holds the object of a record in the main list (not translated)"); return; }
+    // what still names them: the doll's cached slots (0x1E55E / 0x2D865 read the word by number), an open container's view,
+    // a written-out block's list
+    ViewManager *vm = Game::get_game()->get_view_manager();
+    for(size_t i = 0; vm && i < recs.size(); i++)
+        if(vm->u6_slot_names(recs[i]))
+            { stop("free L: the shown equipment names a record a read cut out (not translated)"); return; }
+    InventoryView *iv = vm ? vm->get_inventory_view() : NULL;
+    if(iv && iv->get_inventory_widget() && objs.count(iv->get_inventory_widget()->get_container()))
+        { stop("free L: the open container is among the records a read cut out (not translated)"); return; }
+    for(std::map<int, std::vector<Obj *> >::const_iterator bi = blk_objs.begin(); bi != blk_objs.end(); ++bi)
+        for(size_t k = 0; k < bi->second.size(); k++)
+            if(bi->second[k] && objs.count(bi->second[k]))
+                { stop("free L: a written-out block holds the object of a record a read cut out (not translated)"); return; }
+    if(vm && vm->gumps_are_active()) vm->close_all_gumps();   // (nuvie's own windows: they may show one of them)
+    std::vector<Obj *> roots;                            // (a thing inside another released one goes with it)
+    for(std::set<Obj *>::const_iterator i = objs.begin(); i != objs.end(); ++i)
+        if(!(*i)->is_in_container() || !objs.count((*i)->get_container_obj())) roots.push_back(*i);
+    for(size_t i = 0; i < recs.size(); i++) { unbind_obj(rec_obj[recs[i]]); m->dropped[recs[i]] = 2; }
+    for(size_t q = 0; q < fn_parked.size(); )
+        if(objs.count(fn_parked[q].first)) fn_parked.erase(fn_parked.begin() + q); else q++;
+    for(std::set<Obj *>::const_iterator i = objs.begin(); i != objs.end(); ++i) { f4a_parked.erase(*i); f4a_hide.erase(*i); f4a_skip_seen.erase(*i); }
+    txn_begin(U6OL_CLEANUP);
+    for(size_t i = 0; i < roots.size(); i++)
+    {
+        Game::get_game()->get_obj_manager()->unlink_from_engine(roots[i], false);
+        delete_obj(roots[i]);
+    }
+    txn_end();
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST free L: %u cut records' objects released (%u roots)\n", (unsigned)recs.size(), (unsigned)roots.size());
+}
+
 /* plan 109 F4a-1b: the cut map records the original's frame does not draw - on a copy (area_first sets ds:BDD8), the
  * drawn rectangle's walk from its cache head (19E9E / 19DCD); a cut light source stops (native lighting reads cells) */
 void U6ObjListBridge::f4a_frame(int x0, int y0, int x1, int y1, int z)
@@ -4259,7 +4342,7 @@ void U6ObjListBridge::f4a_frame(int x0, int y0, int x1, int y1, int z)
     const int h0 = t->head_tent(0, y0 < 0 ? 0 : y0, x0 < 0 ? 0 : x0), h1 = t->head_tent(0, y1, x1 + 1);
     for(int r = t->area_first(y1, x1, y0, x0); r >= 0; r = t->area_next())
         shown[r] = 1;
-    if(t->area_hang) { stop("free L: the frame's rectangle walk went round a cycle with records cut out (not translated)"); return; }
+    if(t->area_hang || t->head_hang) { stop("free L: the frame's rectangle walk went round a cycle with records cut out (not translated)"); return; }
     TileManager *tm = Game::get_game()->get_tile_manager();
     std::string hidden;
     // [U6 orig] plan 109 F4a-1e: 1CB82 draws actor records through the same walk (1CB82:45-103) - a cut map actor the walk
@@ -7869,7 +7952,6 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
         else
         {
             t->writer_log.clear(); t->writer_unknown_o.clear(); t->alloc_log.clear();
-            const int fc0 = t->free_collide;
             const bool seq = save_sequence(*t, raw_t, lz, ld.y, ld.x);
             // plan 109i-42 §265: the writer's parent searches that went past ordinal 0 (traced) - HANG: 0x1BB34 never ends
             for(size_t i = 0; i < t->writer_log.size() && getenv("U6_OBJLIST_TRACE"); i++)
@@ -7909,10 +7991,16 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
             // merge 0x1C098, then 0x1BFE7 on a cycle the merge left
             save_probe_site = t->reader_cycle ? "0x1BE84" : t->merge_hang ? "0x1C098" : t->inv_hang ? "0x1BFE7" : "0x1BB34";   // plan 109 S7e 3c (free L F4-2: the re-read's merge never ends: the same disk)
             save_probe_fail = !seq;
-            // plan 112g: (seq: no unmodelled read, no hang) free object records and L only, however often the ring gives them
-            save_probe_plain = seq && !t->free_end && !t->m1_taken && !t->reader_unknown && !t->reader_outside && t->free_collide == fc0;
+            // plan 112g / 112h: (seq: no unmodelled read, no hang) object records only, however often the ring gives them; a live
+            // one overwritten (kind 3) leaves the files whole, its binding is not translated
+            save_live_take = false;
+            save_probe_plain = seq && !t->free_end && !t->m1_taken && !t->reader_unknown && !t->reader_outside;
             for(size_t i = 0; i + 2 < t->alloc_log.size(); i += 3)
-                if(t->alloc_log[i + 1] < 0x100 || t->alloc_log[i + 2] < 0 || t->alloc_log[i + 2] > 1) save_probe_plain = false;
+            {
+                const int kd = t->alloc_log[i + 2];
+                if(t->alloc_log[i + 1] < 0x100 || (kd != 0 && kd != 1 && kd != 3 && kd != 5)) save_probe_plain = false;
+                if(kd == 3) save_live_take = true;
+            }
             // plan 109 §403: the re-read reached the free chain's end (the original writes DS words not modelled) or read
             // other unmodelled memory before any hang - such a "hang" is not a determined one
             // plan 109 §404: record -1 is modelled on this copy (m1_taken); what stays unmodelled: any other end of the free
@@ -8005,6 +8093,8 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
     // written by then: made before the bindings, and kept if these end in a stop
     const bool early = live_seq && m->free_link >= 0;
     if(early) save_images(images, actor_area);
+    if(early && save_live_take)
+        { stop("free L: the save's re-read overwrote live records (the files are written; not translated)"); return true; }
     bind_events();                                         // 'U' (ordinals of the written-out blocks) then 'L'
     if(!shadow)
         return early;                                     // (a binding failed: the shadow stopped)
@@ -17518,6 +17608,8 @@ bool U6ObjListBridge::effect_render(bool full)
         RenderHost none;
         out=full ? U6View::frame(*trial,next,mf,none,lm,false) : U6View::render(*trial,next,mf,none,lm,false);
     }
+    if(trial->head_hang)
+        u6_hang("redraw", "0x197BA");   // [U6 orig] plan 112h E: 19E9E's head search (197BA) went round the cycle before 19DCD
     if(trial->area_hang)
         u6_hang("redraw", "0x19DCD");   // [U6 orig] plan 109 F4a-1a: the frame's area walk (18F86 -> 19E9E / 19DCD) round the cycle
     if(trial->uninit || trial->pred_fail || trial->hang || trial->ub_events)

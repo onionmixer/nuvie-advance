@@ -246,6 +246,7 @@ class ViewManager
  // class 8 also E6F9[slot] = 0 and E6EE = 0
  void u6_cache_clear_record(int rec, bool two_handed, int flag_slot, bool oob_byte = false, int oob_n = -1); // oob_byte: Unready's ds:E6F9 + 04B3 (2b-2b); oob_n: the N kept (Move, R2b-2c-2)
  bool u6_slots_live() const; // the slots are kept (classic U6 with the shadow)
+ bool u6_slot_names(int rec) const { for(int k = 0; u6_slots_live() && k < 8; k++) if(u6_slot[k] == rec) return true; return false; } // plan 112h D
  void u6_cache_set(uint8 n, uint16 e6f4, uint16 e6f7) { if(game_type == NUVIE_GAME_U6) { u6_e6f6 = n; u6_e6f4 = e6f4; u6_e6f7 = e6f7; } } // taken earlier (the well / cow: before the spill)
  void u6_panel_refresh();
  void u6_redraw_1df45(const char *what = "use"); // plan 109 §513 2b-3: a direct 0x1DF45 (the Use family, rest; R2b-2b3b-1b-3i: what - the latent trace)

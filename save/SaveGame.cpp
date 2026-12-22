@@ -643,8 +643,8 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     const bool ends_hung = !fb->save_probe_undef && (probe == 2 || (probe == 4 && !fb->save_probe_oob && !fb->save_s3_images().empty()));
     if(getenv("U6_OBJLIST_TRACE"))
       fprintf(stderr, "U6OBJLIST save with records cut out (free L F4a): trial %d outside parent %d undefined %d site %s - %s\n", probe, (int)fb->save_probe_oob, (int)fb->save_probe_undef,
-              fb->save_probe_site ? fb->save_probe_site : "?", ends_hung ? "the original's hang follows" : "refused");
-    if(!ends_hung)
+              fb->save_probe_site ? fb->save_probe_site : "?", ends_hung ? "the original's hang follows" : probe == 0 && fb->save_files_fixed() ? "the original finishes it" : "refused");
+    if(!ends_hung && !(probe == 0 && fb->save_files_fixed()))   // plan 112h: 1BD48 leaves the cut things out of the files for good
       {
        if(getenv("U6_OBJLIST_TRACE"))
          fprintf(stderr, "U6OBJLIST save refused: records cut out of the main list (free L F4a)\n");
@@ -658,8 +658,8 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     // (1C88A:8-41); the re-read past the junction stops the game (0x1C098's merge / 0x1BFE7 on its cycle / 0x1BE84) before
     // 14EDF writes OBJLIST - the slot gets the trial's block images with its previous objlist, then the hang (as S7e S3)
     const int probe = U6ObjListBridge::get()->save_probe_run();
-    // [U6 orig] plan 112g: L deleted since (0x1AE6A), the re-read finishes on free records (a ring) - the files are whole
-    fl_plain = probe == 0 && U6ObjListBridge::get()->save_probe_plain && U6ObjListBridge::get()->free_link_gone();
+    // [U6 orig] plan 112g / 112h: L deleted since (0x1AE6A) or a thing's record again, the re-read finishes - the files are whole
+    fl_plain = probe == 0 && U6ObjListBridge::get()->save_files_fixed();
     if(probe == 2)
       U6ObjListBridge::get()->u6_hang("save");
     if(probe == 4 && !U6ObjListBridge::get()->save_s3_images().empty())

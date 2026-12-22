@@ -6274,6 +6274,21 @@ static int nscript_u6_selftest_effects(lua_State *L)
             last = br->active() ? br->obj_record(o) : -1; }
         br->txn_end();
         lua_pushinteger(L,k); lua_pushinteger(L,last); lua_pushboolean(L,br->active()); return 3; }
+    else if(!strcmp(op,"live-create-in")) { // plan 112h (test only): a thing of type tp created inside record p's object as 0x1A968
+        int p=luaL_checkinteger(L,2), tp=luaL_checkinteger(L,3); U6ObjListBridge *br=U6ObjListBridge::get();
+        Obj *po = br->active() ? br->record_obj(p) : NULL; if(!po) return 0;
+        Obj *o = new Obj(); o->obj_n = tp; o->qty = 1; o->status = OBJ_STATUS_TEMPORARY;
+        br->txn_begin(U6OL_EGG);
+        po->make_container(); po->container->addAtPos(0,o); o->set_in_container(po);
+        br->mirror_create_in(o,po,1,8,tp);
+        br->txn_end();
+        lua_pushinteger(L,br->active()?br->obj_record(o):-1); return 1; }
+    else if(!strcmp(op,"model-chain")) { // plan 112h (test only, read-only): the main list from nxt[0x100], a line each on stderr
+        const char *tag=luaL_checkstring(L,2); if(!b->active()) return 0;
+        const U6ObjList::Mem &mm=b->model(); int n=0;
+        for(int r=mm.nxt[U6ObjList::SENTINEL]; r>=0 && r<U6ObjList::N && n<=U6ObjList::N; r=mm.nxt[r], n++)
+            fprintf(stderr,"SELFTEST CHAIN %s %d %02x %02x%02x%02x %04x %04x\n",tag,r,mm.flags[r]&0xFF,mm.pos[3*r]&0xFF,mm.pos[3*r+1]&0xFF,mm.pos[3*r+2]&0xFF,mm.objw[r]&0xFFFF,mm.qty[r]&0xFFFF);
+        lua_pushinteger(L,n); lua_pushinteger(L,mm.level); return 2; }
     else if(!strcmp(op,"freel-create")) { // plan 109 F4a (test only, a copy): create_on_map at x, y past the junction -
         // the record it takes, front (cycle) or back, and the records dropped from the main list (actors / objects)
         int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3); U6ObjListBridge *br=U6ObjListBridge::get();

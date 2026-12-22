@@ -840,8 +840,9 @@ public:
     bool f4e_worktype_bytes(uint8 *out, std::string &why);   // the 0x100 bytes 0x14EDF writes through that pointer
     void f4e_done_stop();
     bool save_probe_f4e = false;                               // plan 109 §406: the free chain's end beyond what the trial follows
-    bool save_probe_plain = false;                             // plan 112g: the trial's re-read took free object records and L only
-    bool free_link_gone() const;                               // plan 112g: L deleted, off the main list and unbound
+    bool save_probe_plain = false;                             // plan 112g: the trial's re-read ended and took object records only
+    bool save_live_take = false;                               // plan 112h: live ones among them
+    bool save_files_fixed() const;                             // plan 112h: the files are the original's (after a trial of 0)
     bool save_probe_undef = false;                             // plan 109 §403: the trial read / wrote unmodelled memory
     int aboard_passed = 0;                                     // plan 109 §403: cut roster records the aboard loop passed over (trial)
     bool save_probe_oob = false;                               // plan 109 §390: the trial's reader met an outside parent
@@ -858,9 +859,12 @@ public:
     void f4a_skipped_actor(int n) { if(f4a_skip_actor_seen.insert(n).second && getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST free L: drawActors skipped actor %d\n", n); }
     void f4a_skipped(Obj *o) { if(f4a_skip_seen.insert(o).second && getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST free L: drawObj skipped record %d\n", obj_record(o)); }
     std::set<Obj *> f4a_skip_seen;
+    std::set<int> f4a_front_kids;                     // plan 112h: things of an overwritten L, outside the cycle its creation closed
     std::set<Obj *> f4a_parked;                       // plan 109 F4a-1c: parked at the cache rebuild
     Obj *f4a_holder = NULL;
     void f4a_park();
+    bool f4a_ring = false;                            // plan 112h D: the cut state began with a read through the ring
+    void f4a_release_cut();
     bool f4a_window_prepare(int z, int y, int x);   // plan 109 F4a-1d
     int f4c_actor = -1;                               // plan 109 F4c-2a: the party member whose record became a map object (the last)
     std::set<int> f4c_actors;                         // plan 109 F4c-1: every party member whose record became a map object

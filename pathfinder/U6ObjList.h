@@ -124,6 +124,7 @@ public:
     mutable int pred_fail_rec = -1;   // (measurement: the last record whose predecessor search failed)
     int pred_miss_kept = -1;          // (measurement: record * 4 + kind - 1 del, 2 relocate, 3 into_container - of a counted miss)
     std::vector<int> del_cut_miss;
+    mutable int head_hang = 0;       // plan 112h E: 0x197BA's walk from the last cached head went round a list cycle
     int area_hang;                   // plan 109 F4a-1a: 0x19DCD's walk went round a list cycle (more than 2N steps from 0x19E9E)
     long long a_steps;
     std::vector<int> alloc_log;      // plan 109 F4a/F4c stage 1: (ordinal or -1 for a create, record, kind) past the junction:
@@ -214,7 +215,7 @@ public:
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
             memset(objw, 0, sizeof(objw)); memset(qty, 0, sizeof(qty)); for(int i = 0; i < 1600; i++) cache[i] = -1;
-            bdd8 = 0; free_link = -1; free_collide = 0; live_take_unclear = false; recut = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; f4a_front = f4a_back = f4a_dropped_actors = f4a_dropped_objs = 0; f4a_first = f4a_last = -1; dropped.clear(); f4c_taken = -1; f4d_taken = -1; f4c_reads.clear(); area_hang = 0; a_steps = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
+            head_hang = 0; bdd8 = 0; free_link = -1; free_collide = 0; live_take_unclear = false; recut = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; f4a_front = f4a_back = f4a_dropped_actors = f4a_dropped_objs = 0; f4a_first = f4a_last = -1; dropped.clear(); f4c_taken = -1; f4d_taken = -1; f4c_reads.clear(); area_hang = 0; a_steps = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1; walk_window = false; last_pred = -2; walk_b3_used = -1; veh_b3 = -1; na_tile = -1;
@@ -374,8 +375,11 @@ public:
             if(i4 >= 0) cur = cache[i4];
         }
         int e = nxt[cur];
+        int steps = 0;
         while(e >= 0)
         {
+            // [U6 orig] plan 112h E: 197BA's loop ends only at a later square or -1 - round a cycle below it, never
+            if(++steps > 2 * N) { head_hang++; break; }
             if((flags[e] & 0x18) == 0)
             {
                 int bb2 = pos[3 * e + 2] & 0xF;
@@ -879,7 +883,7 @@ public:
     int alloc_kind(int r, const std::vector<char> *live) const
     {
         if(r < 0 || r >= N) return 4;
-        if(r == free_link) return objw[r] != 0 || reachable(r) ? 1 : 0;   // (plan 112f R5: 0: deleted since, an ordinary free one)
+        if(r == free_link && (dropped.empty() || !dropped[r])) return objw[r] != 0 || reachable(r) ? 1 : 0;   // (plan 112f R5: 0: deleted since, an ordinary free one)
         if(!dropped.empty() && dropped[r]) return 5;    // plan 109 F4a-1a: cut out of the main list by the L create (back)
         bool lv = live ? (*live)[r] != 0 : reachable(r);
         if(lv) return r < 0x100 ? 2 : 3;
@@ -992,7 +996,7 @@ public:
                 std::vector<char> old; old.swap(dropped);
                 dropped.assign(N, 0);
                 if((int)old.size() == N)
-                    for(int r = 0; r < N; r++) if(old[r] && !in[r]) dropped[r] = 1;
+                    for(int r = 0; r < N; r++) if(old[r] && !in[r]) dropped[r] = old[r];
                 f4a_first = -1;
                 for(size_t q = 0; q < before.size(); q++)
                     if(before[q] >= 0 && before[q] < N && !in[before[q]])
@@ -1017,7 +1021,7 @@ public:
         {
             const int kind = alloc_kind(obj_free, NULL);
             alloc_log.push_back(-1); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
-            if(kind == 1 || kind == 2 || kind == 3 || kind == 5) free_collide++;   // plan 109 free L F4-0 (5: F4a-1a)
+            if(kind == 1 || kind == 2 || kind == 3 || (kind == 5 && dropped[obj_free] != 2)) free_collide++;   // plan 109 free L F4-0 (5: F4a-1a)
             if(kind == 4) { free_end++; uninit++; return -1; }
             take_cut = kind == 5 && obj_free >= 0x100;
         }
