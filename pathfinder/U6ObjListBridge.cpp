@@ -2198,10 +2198,7 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         // (1BD48 from nxt[0x100] leaves them out) and reads (the free chain hands out the cut records): not translated
         if(!f4a_window_prepare(z, y, x))
             return;
-        // 331E9 keeps an armed keg's record number (04F6) and 333BB reads it or its on-map ancestor directly
-        for(int r = 0x100; r < U6ObjList::N; r++)
-            if(m->dropped[r] && (m->objw[r] & 0x3FF) == OBJ_U6_POWDER_KEG && (m->objw[r] >> 10) != 0)
-                { stop("free L: an armed keg among the records cut out (331E9 / 333BB by record number: not translated)"); return; }
+        // (an armed keg among them: 333BB works by its number, explosion_off - plan 112i)
         f4a_rebuild = true;
     }
     sync_centre();
@@ -4234,9 +4231,6 @@ bool U6ObjListBridge::f4a_window_prepare(int z, int y, int x)
             stop(b); return false;
         }
     }
-    for(int r = 0x100; r < U6ObjList::N; r++)
-        if(m->dropped[r] && (m->objw[r] & 0x3FF) == OBJ_U6_POWDER_KEG && (m->objw[r] >> 10) != 0)
-            { stop("free L: an armed keg among the records cut out (331E9 / 333BB by record number: not translated)"); return false; }
     f4a_park();
     return shadow;
 }
@@ -4278,7 +4272,6 @@ void U6ObjListBridge::f4a_release_cut()
 {
     if(m->dropped.empty()) return;
     std::vector<int> recs;
-    std::set<Obj *> objs;
     for(int r = 0x100; r < U6ObjList::N; r++)
     {
         Obj *o = m->dropped[r] ? rec_obj[r] : NULL;
@@ -4286,47 +4279,93 @@ void U6ObjListBridge::f4a_release_cut()
         bool held = f4d_old_held(o);                     // (or inside a thing the walk's holder has: a cut bag's cut food)
         for(Obj *c = o; c && !held; c = c->is_in_container() ? c->get_container_obj() : NULL) held = fn_is_parked(c);
         if(!held) continue;                              // (still on nuvie's map until the next rebuild, or an actor's)
-        if((m->objw[r] & 0x3FF) == OBJ_U6_POWDER_KEG && (m->objw[r] >> 10) != 0)
-            { stop("free L: an armed keg among the records cut out (331E9 / 333BB by record number: not translated)"); return; }
-        if(o->is_actor_obj() || ghost_hull_obj(o))
-            { stop("free L: an actor's body part among the records a read cut out (not translated)"); return; }
-        recs.push_back(r); objs.insert(o);
+        recs.push_back(r);
     }
-    if(recs.empty()) return;
+    if(recs.empty() || !f4a_drop_objects(recs)) return;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST free L: %u cut records' objects released\n", (unsigned)recs.size());
+}
+
+/* plan 112i: the nuvie objects of records outside the main list go (the model keeps the bytes; mark 2: no object).
+ * [U6 orig] a large body's part among them: 0x1A62D / 0x1A5B1 / 0x19613 / 0x12023 look for parts with cell queries and pass
+ * a missing one, so it leaves its actor's list (the facing's miss: actor_face); a serpent's segment is walked by number:
+ * not translated. The doll's cache E6E4 keeps numbers, its icons read the word by number (u6_doll_pick names a pick) */
+bool U6ObjListBridge::f4a_drop_objects(const std::vector<int> &recs)
+{
+    std::set<Obj *> objs;
+    for(size_t i = 0; i < recs.size(); i++) if(rec_obj[recs[i]]) objs.insert(rec_obj[recs[i]]);
+    if(objs.empty()) return true;
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    std::vector<std::pair<int, Obj *> > parts;
+    for(int a = 0; a < 0x100; a++)
+    {
+        Actor *ac = am->get_actor((uint8)a);
+        std::list<Obj *> *l = ac ? ac->get_surrounding_obj_list() : NULL;
+        for(std::list<Obj *>::iterator it = l ? l->begin() : std::list<Obj *>::iterator(); l && it != l->end(); ++it)
+        {
+            if(!objs.count(*it)) continue;
+            if(ac->get_obj_n() == OBJ_U6_SILVER_SERPENT || ghost_hull_obj(*it))
+                { stop("free L: a serpent's or the ghost ship's part among the records a read cut out (not translated)"); return false; }
+            parts.push_back(std::make_pair(a, *it));
+        }
+    }
     for(std::set<Obj *>::const_iterator i = objs.begin(); i != objs.end(); ++i)
         for(U6Link *k = (*i)->container ? (*i)->container->start() : NULL; k; k = k->next)
             if(!objs.count((Obj *)k->data) && obj_record((Obj *)k->data) >= 0)
-                { stop("free L: a cut record's object holds the object of a record in the main list (not translated)"); return; }
-    // what still names them: the doll's cached slots (0x1E55E / 0x2D865 read the word by number), an open container's view,
-    // a written-out block's list
-    ViewManager *vm = Game::get_game()->get_view_manager();
-    for(size_t i = 0; vm && i < recs.size(); i++)
-        if(vm->u6_slot_names(recs[i]))
-            { stop("free L: the shown equipment names a record a read cut out (not translated)"); return; }
-    InventoryView *iv = vm ? vm->get_inventory_view() : NULL;
-    if(iv && iv->get_inventory_widget() && objs.count(iv->get_inventory_widget()->get_container()))
-        { stop("free L: the open container is among the records a read cut out (not translated)"); return; }
+                { stop("free L: a cut record's object holds the object of a record in the main list (not translated)"); return false; }
+    // (bind_events: 'U' unbinds what it lists, 'L' clears the list it has bound - a bound object is in no list)
     for(std::map<int, std::vector<Obj *> >::const_iterator bi = blk_objs.begin(); bi != blk_objs.end(); ++bi)
         for(size_t k = 0; k < bi->second.size(); k++)
             if(bi->second[k] && objs.count(bi->second[k]))
-                { stop("free L: a written-out block holds the object of a record a read cut out (not translated)"); return; }
+                { stop("free L: a written-out block holds the object of a record a read cut out (internal)"); return false; }
+    ViewManager *vm = Game::get_game()->get_view_manager();
+    InventoryView *iv = vm ? vm->get_inventory_view() : NULL;
+    // [U6 orig] E70D is 0 after every command (2F969:132): no container is shown when a window or a save reads
+    if(iv && iv->get_inventory_widget() && objs.count(iv->get_inventory_widget()->get_container()))
+        iv->get_inventory_widget()->set_container(NULL);
     if(vm && vm->gumps_are_active()) vm->close_all_gumps();   // (nuvie's own windows: they may show one of them)
-    std::vector<Obj *> roots;                            // (a thing inside another released one goes with it)
-    for(std::set<Obj *>::const_iterator i = objs.begin(); i != objs.end(); ++i)
-        if(!(*i)->is_in_container() || !objs.count((*i)->get_container_obj())) roots.push_back(*i);
-    for(size_t i = 0; i < recs.size(); i++) { unbind_obj(rec_obj[recs[i]]); m->dropped[recs[i]] = 2; }
+    for(size_t i = 0; i < parts.size(); i++)
+    {
+        const int pr = obj_record(parts[i].second);
+        if(std::list<Obj *> *l = am->get_actor((uint8)parts[i].first)->get_surrounding_obj_list()) l->remove(parts[i].second);
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST free L: actor %d's part %d is cut out - it leaves the body\n", parts[i].first, pr);
+    }
+    for(size_t i = 0; i < recs.size(); i++)
+    {
+        if(rec_obj[recs[i]]) unbind_obj(rec_obj[recs[i]]);
+        orphan_backs.erase(recs[i]);
+        if(!m->dropped.empty() && m->dropped[recs[i]]) m->dropped[recs[i]] = 2;
+    }
     for(size_t q = 0; q < fn_parked.size(); )
         if(objs.count(fn_parked[q].first)) fn_parked.erase(fn_parked.begin() + q); else q++;
     for(std::set<Obj *>::const_iterator i = objs.begin(); i != objs.end(); ++i) { f4a_parked.erase(*i); f4a_hide.erase(*i); f4a_skip_seen.erase(*i); }
     txn_begin(U6OL_CLEANUP);
-    for(size_t i = 0; i < roots.size(); i++)
-    {
-        Game::get_game()->get_obj_manager()->unlink_from_engine(roots[i], false);
-        delete_obj(roots[i]);
-    }
+    // (each one out of its container first: a thing Lua still holds outlives it and must not point into it)
+    for(std::set<Obj *>::const_iterator i = objs.begin(); i != objs.end(); ++i) Game::get_game()->get_obj_manager()->unlink_from_engine(*i, false);
+    for(std::set<Obj *>::const_iterator i = objs.begin(); i != objs.end(); ++i) delete_obj(*i);
     txn_end();
-    if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST free L: %u cut records' objects released (%u roots)\n", (unsigned)recs.size(), (unsigned)roots.size());
+    return shadow;
+}
+
+/* plan 112i (test only): record r with its contents taken out of the main list as a ring read leaves them (their own links
+ * and bytes stay), then their objects go; the number of records */
+int U6ObjListBridge::selftest_cut(int r)
+{
+    if(!shadow || cmd_on || !txns.empty() || r < 0x100 || r >= U6ObjList::N || !m->reachable(r)) return -1;
+    sync_payload();
+    const int e = m->tail(r);
+    std::vector<int> run(1, r);
+    for(int c = r; c != e; ) { c = m->nxt[c]; run.push_back(c); }
+    int i = U6ObjList::SENTINEL;
+    while(m->nxt[i] != r) i = m->nxt[i];
+    m->nxt[i] = m->nxt[e];
+    if(m->dropped.empty()) m->dropped.assign(U6ObjList::N, 0);
+    for(size_t k = 0; k < run.size(); k++) m->dropped[run[k]] = 1;
+    m->cache_rebuild();
+    f4a_active = true;
+    if(!f4a_drop_objects(run)) return -1;
+    verify();
+    return shadow ? (int)run.size() : -1;
 }
 
 /* plan 109 F4a-1b: the cut map records the original's frame does not draw - on a copy (area_first sets ds:BDD8), the
@@ -16323,13 +16362,19 @@ bool U6ObjListBridge::explosion_target(unsigned gen,int slot,int &actor,uint16 *
 }
 
 // [U6 orig] 13389/333BB consume the current numeric slot, even if save/window reload changed its type.
-bool U6ObjListBridge::keg_object(unsigned gen,int r,Obj *&source)
+bool U6ObjListBridge::keg_object(unsigned gen,int r,Obj *&source,bool explode)
 {
-    source=NULL;
+    source=NULL;keg_off=NULL;
     if(!shadow || gen!=model_generation || effects_frame_refused()) { effects_note_refused();return false; }
     auto fail=[&](const char *why)->bool { stop(why);effects_note_refused();return false; };
     if(cmd_on || !txns.empty() || r<0x100 || r>=U6ObjList::N || model_broken())
         return fail("keg reservation: unsupported context / numeric record");
+    if(explode && !m->reachable(r)) {
+        // [U6 orig] plan 112i: 333BB asks neither the type nor the list - a record outside the main list has no nuvie
+        // object to hand over: a stand-in (Lua's own, in no list) that explosion_source knows
+        keg_off=new Obj();keg_off->obj_n=m->objw[r]&0x3FF;keg_off->frame_n=(m->objw[r]>>10)&0x3F;keg_off_rec=r;keg_off_gen=gen;
+        source=keg_off;return true;
+    }
     sync_payload();Obj *o=record_obj(r);
     if(!o || obj_record(o)!=r || destroyed_bound.count(o) || m->objw[r]==0 || u6_objw(o)!=m->objw[r])
         return fail("keg reservation: current source binding / type differs");
@@ -16359,12 +16404,102 @@ bool U6ObjListBridge::keg_redraw(unsigned gen)
     return true;
 }
 
+/* [U6 orig] plan 112i: 333BB on a record outside the main list (cut out, or free). XY from its bytes, or from the first map
+ * record its parent words lead to; 1AC65: the contained records behind it whose parent word is r move to that square / into
+ * its parent (1B26F / 1B59D: their predecessor search starts at r) - back into the main list, off the chain r is on; word 0;
+ * 1AB25 finds nothing: no free-chain push */
+bool U6ObjListBridge::explosion_off(unsigned gen,int r,uint16 &x,uint16 &y,uint8 &z)
+{
+    auto fail=[&](const char *why)->bool { stop(why);effects_note_refused();return false; };
+    sync_payload();
+    if(r<0x100 || r>=U6ObjList::N || m->reachable(r)) return fail("keg off the list: its record changed");
+    int top=r;std::set<int> seen;
+    while(m->flags[top]&0x18) {
+        if(!seen.insert(top).second) u6_hang("keg","0x333BB");
+        top=m->parent(top);
+        if(top<0 || top>=U6ObjList::N) return fail("keg off the list: a parent word outside the records (not translated)");
+    }
+    x=m->X(top);y=m->Y(top);z=m->level;
+    uint16 level=0;Game::get_game()->get_map_window()->get_word_level(&level);int limit=z==0?0x400:0x100;
+    if(level!=z || x<2 || y<2 || x+2>=limit || y+2>=limit) return fail("keg off the list: level / bounds unsupported");
+    for(int a=-2;a<=2;++a) for(int b=-2;b<=2;++b)
+        if(!square_loaded(x+a,y+b,z)) return fail("keg off the list: footprint outside loaded map");
+    const bool kept=(m->objw[r]&0x3FF)==0x19C;           // 1AC65 returns before deleting a ship's record
+    std::vector<int> sub;                                // r's contained run, in its order
+    for(int c=kept?-1:m->nxt[r];c>=0 && c<U6ObjList::N && (m->flags[c]&0x18) && m->is_desc(r,c);c=m->nxt[c]) {
+        if(c<0x100) return fail("keg off the list: an actor's record below it (not translated)");
+        if(sub.size()>(size_t)U6ObjList::N) u6_hang("keg","0x1B220");
+        sub.push_back(c);
+    }
+    if(!kept) {
+        const std::vector<char> was=m->live_set();
+        std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
+        t->pred_bound=true;t->pred_cycle=0;t->del_off=r;
+        const bool ok=t->del(r);
+        if(t->pred_cycle) u6_hang("keg","0x1AB25");
+        if(!ok || t->hang) u6_hang("keg","0x1AC65");
+        if(t->pred_fail || t->ub_events || t->uninit) return fail("keg off the list: undefined deletion (not translated)");
+        int n=0;for(int i=t->nxt[U6ObjList::SENTINEL];i>=0 && i<U6ObjList::N && n<=U6ObjList::N;i=t->nxt[i]) n++;
+        if(n>U6ObjList::N) return fail("keg off the list: its contents close a cycle (not translated)");
+        const std::vector<char> now=t->live_set();
+        std::set<int> below(sub.begin(),sub.end());
+        for(int i=0;i<U6ObjList::N;i++) {
+            if(was[i] && (!now[i] || below.count(i))) return fail("keg off the list: records of the main list below it (not translated)");
+            if(!was[i] && now[i] && !below.count(i)) return fail("keg off the list: other records come back (not translated)");
+            if(i!=r && t->objw[i]!=m->objw[i]) return fail("keg off the list: its deletion changes another word (not translated)");
+        }
+        std::vector<int> all(sub);all.push_back(r);
+        for(size_t i=0;i<sub.size();i++) {               // every returning content's owner can take an object, before any change
+            const int c=sub[i],p=(t->flags[c]&0x18)?t->parent(c):-1;
+            if(!now[c] || !(t->flags[c]&0x18)) continue;
+            Actor *a=p>=0 && p<0x100?Game::get_game()->get_actor_manager()->get_actor((uint8)p):NULL;
+            if(p<0 || p>=U6ObjList::N || t->objw[c]==0 || (p<0x100 ? !a || !a->get_inventory_list() : !below.count(p) && !rec_obj[p]))
+                return fail("keg off the list: a content's new owner has no object (not translated)");
+        }
+        if(!f4a_drop_objects(all) || gen!=model_generation) { effects_note_refused();return false; }
+        m->del_off=r;m->del(r);m->del_off=-1;
+        bind_events();
+        if(!shadow || gen!=model_generation) { effects_note_refused();return false; }
+        std::string list;
+        std::vector<Actor *> touched;ObjManager *om=Game::get_game()->get_obj_manager();
+        txn_begin(U6OL_CLEANUP);
+        for(size_t i=0;i<sub.size();i++) {
+            const int c=sub[i];
+            if(!now[c]) continue;                        // (r's parent is outside the list too)
+            if(!m->dropped.empty()) m->dropped[c]=0;
+            Obj *o=new Obj();
+            o->obj_n=m->objw[c]&0x3FF;o->frame_n=(m->objw[c]>>10)&0x3F;o->status=m->flags[c];
+            o->quality=(m->qty[c]>>8)&0xFF;
+            o->qty=om->is_stackable(o) || o->obj_n==OBJ_U6_GOLD ? (m->qty[c]&0xFFFF) : (m->qty[c]&0xFF);   // (as loadObj)
+            bind(c,o);
+            if(!(m->flags[c]&0x18)) { o->x=m->X(c);o->y=m->Y(c);o->z=m->Z(c);om->add_obj(o,OBJ_ADD_TOP); }
+            else {
+                const int p=m->parent(c);
+                if(p>=0x100 && p<U6ObjList::N && rec_obj[p] && !rec_obj[p]->container) rec_obj[p]->make_container();
+                if(!fn_holder) { fn_holder=new Obj();fn_holder->make_container(); }
+                fn_holder->container->add(o);o->set_in_container(fn_holder);
+                if(!fn_unpark(o,c,touched)) { txn_end();return fail("keg off the list: a content's new owner has no object"); }
+            }
+            char e[16];snprintf(e,sizeof(e)," %d",c);if(list.size()<160) list+=e;
+        }
+        txn_end();
+        for(size_t i=0;i<touched.size();i++) touched[i]->rebuild_readied_slots();
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST keg record %d off the list: explodes at %d,%d (top %d), back in the list:%s\n",r,x,y,top,list.empty()?" -":list.c_str());
+        verify();
+    }
+    // [U6 orig] 1AC7D-1AC9A: a record below the shown member asks for the panel's redraw (033A), a ship's too
+    if(shadow && gen==model_generation && top<0x100) Game::get_game()->get_view_manager()->u6_033a_if_shown(Game::get_game()->get_actor_manager()->get_actor((uint8)top));
+    if(!shadow || gen!=model_generation) { effects_note_refused();return false; }
+    return true;
+}
+
 // [U6 orig] 333BB retains top-owner XY, deletes the original source, then starts the footprint.
 bool U6ObjListBridge::explosion_source(unsigned gen,Obj *source,uint16 &x,uint16 &y,uint8 &z)
 {
     if(!shadow || gen!=model_generation || effects_frame_refused()) { effects_note_refused();return false; }
     auto fail=[&](const char *why)->bool { stop(why);effects_note_refused();return false; };
     if(!source || cmd_on || !txns.empty() || model_broken()) return fail("explosion source: unsupported context");
+    if(source==keg_off && keg_off_gen==gen && obj_record(source)<0) { keg_off=NULL;return explosion_off(gen,keg_off_rec,x,y,z); }
     sync_payload();int r=obj_record(source);
     if(r<0x100 || r>=U6ObjList::N || record_obj(r)!=source || destroyed_bound.count(source)
        || m->objw[r]==0) return fail("explosion source: unsupported source binding");

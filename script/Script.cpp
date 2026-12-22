@@ -5335,7 +5335,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"pass")) { g->get_player()->pass(); lua_pushboolean(L,1); return 1; } // plan 109i-42 ds2CC4: the pass command (Player::pass -> u6_follow_idle)
     else if(!strcmp(op,"solo")) { g->get_event()->solo_mode((uint32)luaL_checkinteger(L,2)); lua_pushboolean(L,!g->get_player()->in_party_mode()); return 1; } // plan 109i-42 §49: the keyboard's solo mode (Event::solo_mode)
     else if(!strcmp(op,"check-move")) { Actor *a=g->get_player()->get_actor(); uint16 x=(uint16)luaL_checkinteger(L,2), y=(uint16)luaL_checkinteger(L,3); bool ok=a->check_move(x,y,a->get_z(),(ActorMoveFlags)(ACTOR_IGNORE_DANGER|ACTOR_IGNORE_PARTY_MEMBERS)); lua_pushboolean(L,ok); lua_pushinteger(L,g->get_game_type()==NUVIE_GAME_U6?static_cast<U6Actor *>(a)->u6_move_reason:-1); return 2; } // plan 109i-42 §42: the step's passability test (0x25D7F) and its reason
-    else if(!strcmp(op,"pool-free")) { lua_pushinteger(L,b->active()?b->model().obj_free_n:-1); return 1; } // plan 109i-40d2a
+    else if(!strcmp(op,"pool-free")) { lua_pushinteger(L,b->active()?b->model().obj_free_n:-1); lua_pushinteger(L,b->active()?b->model().obj_free:-1); return 2; } // plan 109i-40d2a; plan 112i: the head
     else if(!strcmp(op,"pool-reserve") || !strcmp(op,"pool-release")) // plan 109i-40d2 scene tests: an exhausted pool
     {
         // test only: free records taken off the model's free list (as if in use elsewhere) until K are left, and put
@@ -6283,6 +6283,13 @@ static int nscript_u6_selftest_effects(lua_State *L)
         br->mirror_create_in(o,po,1,8,tp);
         br->txn_end();
         lua_pushinteger(L,br->active()?br->obj_record(o):-1); return 1; }
+    else if(!strcmp(op,"cut-record")) { lua_pushinteger(L,U6ObjListBridge::get()->selftest_cut(luaL_checkinteger(L,2))); return 1; } // plan 112i (test only)
+    else if(!strcmp(op,"inv-cont-set")) { // plan 112i (test only): the inventory widget's open container = record r's object
+        g->get_view_manager()->get_inventory_view()->get_inventory_widget()->set_container(b->record_obj(luaL_checkinteger(L,2))); return 0; }
+    else if(!strcmp(op,"body-parts")) { // plan 112i (test only, read-only): the records of actor a's body list, in its order
+        std::list<Obj *> *l=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2))->get_surrounding_obj_list(); int n=0;
+        lua_newtable(L); for(std::list<Obj *>::iterator i=l?l->begin():std::list<Obj *>::iterator(); l && i!=l->end(); ++i) { lua_pushinteger(L,b->obj_record(*i)); lua_rawseti(L,-2,++n); }
+        return 1; }
     else if(!strcmp(op,"model-chain")) { // plan 112h (test only, read-only): the main list from nxt[0x100], a line each on stderr
         const char *tag=luaL_checkstring(L,2); if(!b->active()) return 0;
         const U6ObjList::Mem &mm=b->model(); int n=0;
@@ -10537,7 +10544,7 @@ static int nscript_u6_keg(lua_State *L)
         lua_pushboolean(L,good);lua_pushinteger(L,r);lua_pushboolean(L,held);return 3;
     }
     if(!strcmp(op,"object")) {
-        Obj *source=NULL;bool good=b->keg_object(gen,luaL_checkinteger(L,3),source);
+        Obj *source=NULL;bool good=b->keg_object(gen,luaL_checkinteger(L,3),source,true);
         lua_pushboolean(L,good);if(good) nscript_new_obj_var(L,source);else lua_pushnil(L);return 2;
     }
     if(!strcmp(op,"redraw")) { lua_pushboolean(L,b->keg_redraw(gen));return 1; }

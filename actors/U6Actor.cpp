@@ -2262,39 +2262,21 @@ inline void U6Actor::set_direction_of_surrounding_dragon_objs(uint8 new_directio
  uint8 frame_offset =  (new_direction * actor_type->tiles_per_direction + actor_type->tiles_per_frame - 1);
  Obj *head, *tail, *wing1, *wing2;
 
- //NOTE! this is dependent on the order the in which the objects are loaded in U6Actor::init_dragon()
-
- obj = surrounding_objects.begin();
- if(obj == surrounding_objects.end())
-  return;
- head = *obj;
- head->frame_n =  8 + frame_offset;
- head->x = x;
- head->y = y;
-
- obj++;
- if(obj == surrounding_objects.end())
-  return;
- tail = *obj;
- tail->frame_n =  16 + frame_offset;
- tail->x = x;
- tail->y = y;
-
- obj++;
- if(obj == surrounding_objects.end())
-  return;
- wing1 = *obj;
- wing1->frame_n =  24 + frame_offset;
- wing1->x = x;
- wing1->y = y;
-
- obj++;
- if(obj == surrounding_objects.end())
-  return;
- wing2 = *obj;
- wing2->frame_n =  32 + frame_offset;
- wing2->x = x;
- wing2->y = y;
+ // [U6 orig] plan 112i: 0x1A5B1 finds each part by its frame group; a part cut out of the list is passed over
+ Obj none, *part[4] = {&none, &none, &none, &none};
+ for(obj = surrounding_objects.begin(); obj != surrounding_objects.end(); obj++)
+   {
+    uint8 k = (*obj)->frame_n / 8;
+    if(k >= 1 && k <= 4)
+      part[k - 1] = *obj;
+   }
+ for(uint8 k = 0; k < 4; k++)
+   {
+    part[k]->frame_n = 8 * (k + 1) + frame_offset;
+    part[k]->x = x;
+    part[k]->y = y;
+   }
+ head = part[0]; tail = part[1]; wing1 = part[2]; wing2 = part[3];
 
  switch(new_direction)
   {
@@ -2342,13 +2324,12 @@ inline void U6Actor::twitch_surrounding_dragon_objs()
 
 inline void U6Actor::twitch_surrounding_hydra_objs()
 {
- uint8 i;
  std::list<Obj *>::iterator obj;
 
- //Note! list order is important here. As it corresponds to the frame order in the tile set. This is defined in init_hydra()
-
- for(i = 0, obj = surrounding_objects.begin(); obj != surrounding_objects.end(); obj++, i += 4)
+ // [U6 orig] plan 112i: 0x12023 draws a random number for each segment it finds; the group is the segment's own frame's
+ for(obj = surrounding_objects.begin(); obj != surrounding_objects.end(); obj++)
    {
+    const uint8 i = (*obj)->frame_n & ~3;
     if(NUVIE_RAND() % 4 == 0)
 	   (*obj)->frame_n = i + (((*obj)->frame_n - i + 1) % 4);
    }

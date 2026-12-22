@@ -249,7 +249,10 @@ public:
     bool volcano_update(unsigned generation); // 1312A: selected record; eruption = 1A867 + 333BB (plan 109i-42 §130)
     bool explosion_source(unsigned generation,Obj *source,uint16 &x,uint16 &y,uint8 &z); // 333BB top owner, then 1AC65
     bool keg_record(unsigned generation,Obj *source,int &record,bool &held); // 331E9/21E8F current numeric reservation
-    bool keg_object(unsigned generation,int record,Obj *&source); // 13389 current binding; never scan
+    bool keg_object(unsigned generation,int record,Obj *&source,bool explode=false); // 13389 current binding; never scan
+    bool explosion_off(unsigned generation,int r,uint16 &x,uint16 &y,uint8 &z); // plan 112i: 333BB on a record outside the main list
+    Obj *keg_off = NULL; int keg_off_rec = -1; unsigned keg_off_gen = 0;           // its stand-in for Lua (Lua frees it)
+    bool record_cut(int r) const { return shadow && r >= 0x100 && r < U6ObjList::N && !m->dropped.empty() && m->dropped[r]; }
     bool keg_redraw(unsigned generation); // 21FB5, redraw only
     bool explosion_finish(unsigned generation); // 3349F: redraw then dispatch
     bool explosion_chain(unsigned generation,uint16 x,uint16 y,uint8 z); // 33271, including bound map keg recursion
@@ -865,6 +868,8 @@ public:
     void f4a_park();
     bool f4a_ring = false;                            // plan 112h D: the cut state began with a read through the ring
     void f4a_release_cut();
+    bool f4a_drop_objects(const std::vector<int> &recs); // plan 112i
+    int selftest_cut(int r);                          // plan 112i (test only)
     bool f4a_window_prepare(int z, int y, int x);   // plan 109 F4a-1d
     int f4c_actor = -1;                               // plan 109 F4c-2a: the party member whose record became a map object (the last)
     std::set<int> f4c_actors;                         // plan 109 F4c-1: every party member whose record became a map object

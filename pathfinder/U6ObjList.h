@@ -124,6 +124,11 @@ public:
     mutable int pred_fail_rec = -1;   // (measurement: the last record whose predecessor search failed)
     int pred_miss_kept = -1;          // (measurement: record * 4 + kind - 1 del, 2 relocate, 3 into_container - of a counted miss)
     std::vector<int> del_cut_miss;
+    // plan 112i: 0x333BB deletes by number - this record's missing predecessor is its defined result; pred_bound: a trial's
+    // predecessor walk round a cycle is counted (the original never ends)
+    int del_off = -1;
+    bool pred_bound = false;
+    mutable int pred_cycle = 0;
     mutable int head_hang = 0;       // plan 112h E: 0x197BA's walk from the last cached head went round a list cycle
     int area_hang;                   // plan 109 F4a-1a: 0x19DCD's walk went round a list cycle (more than 2N steps from 0x19E9E)
     long long a_steps;
@@ -416,7 +421,12 @@ public:
     int pred(int r) const
     {
         int i = ((flags[r] & 0x18) == 0) ? head_tent(1, Y(r), X(r)) : parent(r);
-        while(i >= 0 && nxt[i] != r) i = nxt[i];
+        int n = 0;
+        while(i >= 0 && nxt[i] != r)
+        {
+            if(pred_bound && ++n > N) { pred_cycle++; return -1; }
+            i = nxt[i];
+        }
         if(i < 0) { pred_fail++; pred_fail_rec = r; }
         return i;
     }
@@ -835,6 +845,7 @@ public:
         int i1 = pred(r);
         if(i1 < 0 && del_cut_ok && r >= 0 && r < N && !dropped.empty() && dropped[r] && !reachable(r) && pred_fail > 0)
             { pred_fail--; del_cut_miss.push_back(r); }
+        else if(i1 < 0 && r == del_off && pred_fail > 0) pred_fail--;   // plan 112i
         else if(i1 < 0 && ghost_ok && t != 0 && pred_fail > 0 && actor_on_free(r) && !reachable(r)) pred_fail--;   // plan 112e
         else if(i1 < 0) pred_miss_kept = r * 4 + 1;
         last_pred = i1;                                  // §290: 0x1ADCA mov [bp-2], ax

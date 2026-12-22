@@ -1321,7 +1321,10 @@ Obj *ViewManager::u6_doll_pick(Actor *a, uint8 location)
  int rec = u6_slot[orig_slot[location]];
  if(rec == 0 || rec == 1)
    return NULL;
- return U6ObjListBridge::get()->record_obj(rec);
+ Obj *o = U6ObjListBridge::get()->record_obj(rec);
+ if(!o && U6ObjListBridge::get()->record_cut(rec)) // plan 112i: the original goes on with the number
+   U6ObjListBridge::get()->hook_unsupported("the doll's pick is a record cut out of the main list");
+ return o;
 }
 
 void ViewManager::selftest_set_two_hand_flag(uint8 v)
