@@ -1632,6 +1632,8 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
             {
                 out.val = cnpc->get_exp() + v[1];
                 cnpc->set_exp(out.val);
+                if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+                    out.val = cnpc->get_exp(); // [U6 orig] 0x1F798: the stored word, after the 9999 limit
             }
             break;
         case U6OP_LVL: // 0xe1

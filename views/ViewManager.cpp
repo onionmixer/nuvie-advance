@@ -2354,10 +2354,10 @@ void ViewManager::u6_stats_cells(Actor *a, const char *name, U6PanelText &before
  int ncol = (int)(((0x11 - (unsigned)nm.size()) & 0xFFFF) >> 1);
  if(ncol > 17) ncol = 17;
  t.cursor(0, ncol); for(size_t k = 0; k < nm.size(); k++) t.put((uint8)nm[k]); t.put('\n');
- Script *sc = Game::get_game()->get_script();
- snprintf(b, sizeof(b), "STR:%d\n", sc ? sc->call_actor_str_adj(a) : a->get_strength()); t.cursor(2, 10); for(char *p = b; *p; p++) t.put((uint8)*p);
- snprintf(b, sizeof(b), "DEX:%d\n", sc ? sc->call_actor_dex_adj(a) : a->get_dexterity()); t.cursor(3, 10); for(char *p = b; *p; p++) t.put((uint8)*p);
- snprintf(b, sizeof(b), "INT:%d\n", sc ? sc->call_actor_int_adj(a) : a->get_intelligence()); t.cursor(4, 10); for(char *p = b; *p; p++) t.put((uint8)*p);
+ // [U6 orig] 0x1D590 / 0x1D5B1 / 0x1D5D2: the raw bytes ds:8C4A / 3316 / 3433, not 0x2B3D7 / 0x2B401 / 0x2B448 (curse, sleep)
+ snprintf(b, sizeof(b), "STR:%d\n", a->get_strength()); t.cursor(2, 10); for(char *p = b; *p; p++) t.put((uint8)*p);
+ snprintf(b, sizeof(b), "DEX:%d\n", a->get_dexterity()); t.cursor(3, 10); for(char *p = b; *p; p++) t.put((uint8)*p);
+ snprintf(b, sizeof(b), "INT:%d\n", a->get_intelligence()); t.cursor(4, 10); for(char *p = b; *p; p++) t.put((uint8)*p);
  t.cursor(6, 10); for(const char *p = "Magic"; *p; p++) t.put((uint8)*p);
  snprintf(b, sizeof(b), "%2d/%d", a->get_magic(), a->get_maxmagic()); t.cursor(7, 10); for(char *p = b; *p; p++) t.put((uint8)*p);
  t.cursor(8, 10); for(const char *p = "Health"; *p; p++) t.put((uint8)*p);

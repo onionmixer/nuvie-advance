@@ -335,15 +335,17 @@ void ActorView::display_actor_stats()
 
  hp_text_color = actor->get_hp_text_color();
 
- sprintf(buf,"%d", Game::get_game()->get_script()->call_actor_str_adj(actor));//actor->get_strength());
+ // [U6 orig] 0x1D590 / 0x1D5B1 / 0x1D5D2: the panel prints the raw bytes, not the curse / sleep values
+ const bool u6_raw_stats = Game::get_game()->get_game_type()==NUVIE_GAME_U6;
+ sprintf(buf,"%d", u6_raw_stats ? actor->get_strength() : Game::get_game()->get_script()->call_actor_str_adj(actor));
  uint8 str_len = font->drawString(screen, "STR:", area.x + 5 * 16 + x_off, area.y + y_off + 16);
  font->drawString(screen, buf, area.x + 5 * 16 + x_off + str_len, area.y + y_off + 16, actor->get_str_text_color(), 0);
 
- sprintf(buf,"%d",Game::get_game()->get_script()->call_actor_dex_adj(actor));
+ sprintf(buf,"%d",u6_raw_stats ? actor->get_dexterity() : Game::get_game()->get_script()->call_actor_dex_adj(actor));
  str_len = font->drawString(screen, "DEX:", area.x + 5 * 16 + x_off, area.y + y_off + 16 + 8);
  font->drawString(screen, buf, area.x + 5 * 16 + x_off + str_len, area.y + y_off + 16 + 8, actor->get_dex_text_color(), 0);
 
- sprintf(buf,"INT:%d",Game::get_game()->get_script()->call_actor_int_adj(actor));
+ sprintf(buf,"INT:%d",u6_raw_stats ? actor->get_intelligence() : Game::get_game()->get_script()->call_actor_int_adj(actor));
  font->drawString(screen, buf, area.x + 5 * 16 + x_off, area.y + y_off + 16 + 2 * 8);
 
  if (MD || Game::get_game()->get_game_type()==NUVIE_GAME_SE)

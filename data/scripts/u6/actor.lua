@@ -577,9 +577,8 @@ function actor_int_adj(actor)
 
    if actor.cursed == true then
      int = int - 3
+     if int < 1 then int = 1 end -- [U6 orig] 0x2B448: the minimum under the curse only
    end
-   
-   if int < 1 then int = 1 end
    
    return int
 end
@@ -2662,8 +2661,10 @@ function actor_update_flags(actor)
 	local function int_adj()
 		if not a_mode then return actor_int_adj(actor) end
 		local i = actor.int
-		if a_cursed() then i = i - 3 end
-		if i < 1 then i = 1 end
+		if a_cursed() then
+			i = i - 3
+			if i < 1 then i = 1 end
+		end
 		return i
 	end
 	local function str_adj()

@@ -5363,8 +5363,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         g->get_view_manager()->u6_weight_strings(a,e,i,sizeof(e),true); lua_pushstring(L,e); lua_pushstring(L,i); return 2; }
     else if(!strcmp(op,"stats-vals")) { // plan 109 §513 W4 (test only): the stats panel's member and the values it prints
         ActorView *av=g->get_view_manager()->get_actor_view(); Party *pt=g->get_party(); uint8 k=av->get_party_member_num(); Actor *a=pt->get_actor(k);
-        Script *sc=g->get_script(); char t[200];
-        snprintf(t,sizeof(t),"%s|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",pt->get_actor_name(k),sc->call_actor_str_adj(a),sc->call_actor_dex_adj(a),sc->call_actor_int_adj(a),
+        char t[200];
+        snprintf(t,sizeof(t),"%s|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",pt->get_actor_name(k),a->get_strength(),a->get_dexterity(),a->get_intelligence(),
                  a->get_magic(),a->get_maxmagic(),a->get_hp(),a->get_maxhp(),a->get_level(),a->get_exp(),a->is_poisoned()?1:0);
         lua_pushstring(L,t); return 1; }
     else if(!strcmp(op,"portrait-state")) { // plan 109 §513 W2 (test only): the Look panel waiting, its overdraw
