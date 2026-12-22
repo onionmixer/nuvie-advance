@@ -241,7 +241,7 @@ public:
     virtual uint8 npc_num(uint32 n);//uint8 npc_num(uint32 n){return((n!=0xeb)?n:converse->npc_num);}
     bool check_keywords(std::string keystr, std::string instr);
     bool var_input() { return(decl_t != 0x00); }
-    void assign_input(); // set declared variable to Converse input
+    void assign_input(const std::string &line); // set declared variable to Converse input
     struct converse_db_s *get_db(uint32 loc, uint32 i);
     bool u6_loc(uint32 loc, uint32 add, uint32 width, uint32 &out, const char *what, bool data = true); // plan 109 §513 2b C3a: the ds:E7A1 base
     bool u6_scan_past(uint32 at, const char *what); // plan 109 §513 2b C3a: a moved table's scan reaching past the view

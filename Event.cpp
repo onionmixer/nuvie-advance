@@ -2668,6 +2668,28 @@ bool Event::search(Obj *obj, const MapCoord *at) { // (at: plan 109 §513 W6-1b-
   return (false);
 }
 
+/* [U6 orig] 0x303B3-0x30464: Look with no record or an invisible one - a map pixel: B6AF / B6B1 = its square, the terrain's article and
+ * name; else "nothing" and the words as they are; ".\n"; next to the selected member (each axis, no wrap) the search's "nothing" */
+void Event::u6_look_ground(bool in_map, uint16 x, uint16 y, uint16 z) {
+  scroll->display_string("Thou dost see ");
+  if (in_map) {
+    WRAP_COORD(x, z); // (both wrapped before the read, as Map::look; get_cursorCoord leaves y as it is)
+    WRAP_COORD(y, z);
+    u6_set_pick(x, y);
+    Map *gm = game->get_game_map();
+    // (the window's word layer on 0xF / 0xFFFF, as MapWindow::generateTmpMap)
+    const uint8 *md = (z == 0xF || z == 0xFFFF) ? gm->u6_word_map(z) : gm->get_map_data(z);
+    const uint16 w = gm->get_width(z);
+    scroll->display_string(md ? game->get_tile_manager()->lookAtTile(md[y * w + x], 0, true) : "nothing");
+  } else
+    scroll->display_string("nothing");
+  scroll->display_string(".\n");
+  int sx = 0, sy = 0;
+  u6_selected_xy(&sx, &sy); // (roster[2C54]'s record: 302F7.c 33-36)
+  if (abs((int) u6_pick_x - sx) < 2 && abs((int) u6_pick_y - sy) < 2)
+    scroll->display_string("\nSearching here, you find nothing.\n");
+}
+
 // looks at the whatever is at MapWindow cursor location
 bool Event::lookAtCursor(bool delayed, uint16 x, uint16 y, uint8 z, Obj *obj, Actor *actor) {
   bool display_prompt = true;
@@ -2700,7 +2722,9 @@ bool Event::lookAtCursor(bool delayed, uint16 x, uint16 y, uint8 z, Obj *obj, Ac
       search(obj);
     else
       display_prompt = false;
-  } else // ground
+  } else if (game_type_u6())
+    u6_look_ground(true, x, y, z);
+  else // ground
   {
     scroll->display_string("Thou dost see ");
 /*   if(game->is_new_style())
@@ -6038,25 +6062,8 @@ void Event::u6_latch_complete() {
       return;
     }
     if (hidden || (!ra && !ro)) {
-      scroll->display_string("Thou dost see ");
-      if (in_map) {
-        MapCoord c = map_window->get_cursorCoord();
-        uint16 tx = c.x, ty = c.y; // (both wrapped before the read, as Map::look; get_cursorCoord leaves y as it is)
-        WRAP_COORD(tx, c.z);
-        WRAP_COORD(ty, c.z);
-        u6_set_pick(tx, ty);
-        Map *gm = game->get_game_map();
-        // (the window's word layer on 0xF / 0xFFFF, as MapWindow::generateTmpMap)
-        const uint8 *md = (c.z == 0xF || c.z == 0xFFFF) ? gm->u6_word_map(c.z) : gm->get_map_data(c.z);
-        const uint16 w = gm->get_width(c.z);
-        scroll->display_string(md ? game->get_tile_manager()->lookAtTile(md[ty * w + tx], 0, true) : "nothing");
-      } else
-        scroll->display_string("nothing");
-      scroll->display_string(".\n");
-      int sx = 0, sy = 0;
-      u6_selected_xy(&sx, &sy); // (roster[2C54]'s record: 302F7.c 33-36)
-      if (abs((int) u6_pick_x - sx) < 2 && abs((int) u6_pick_y - sy) < 2)
-        scroll->display_string("\nSearching here, you find nothing.\n");
+      MapCoord c = map_window->get_cursorCoord();
+      u6_look_ground(in_map, c.x, c.y, c.z);
       endAction(true);
       return;
     }

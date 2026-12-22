@@ -1137,7 +1137,7 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
                     stop();
                     break;
                 }
-                if(e732s == "look")
+                if(strcasecmp(e732s.c_str(), "look") == 0) // (0x3CD38: either case)
                 {
                     converse->print("You see ");
                     if(!u6_look_begin(vm->u6_e79d_get()))
@@ -1807,14 +1807,14 @@ bool ConverseInterpret::check_keywords(string keystr, string instr)
 
 /* Assign input from Converse to the declared variable.
  */
-void ConverseInterpret::assign_input()
+void ConverseInterpret::assign_input(const std::string &line)
 {
     // FIXME: Nuvie treats 0xF9-INPUTSTR & 0xFB-INPUT as identical, but in U6
     //        0xFB-INPUT could not input strings.
     if(decl_t == 0xb2)
-        converse->set_var(decl_v, strtol(converse->get_input().c_str(), NULL, 10));
+        converse->set_var(decl_v, strtol(line.c_str(), NULL, 10));
     if(decl_t == 0xb3)
-        converse->set_svar(decl_v, converse->get_input().c_str());
+        converse->set_svar(decl_v, line.c_str());
 }
 
 

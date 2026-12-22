@@ -864,7 +864,7 @@ bool Converse::override_input()
     bool overide_cheat = Game::get_game()->are_cheats_enabled() && party_all_the_time;
     if(in_str.empty())
         in_str = "bye";
-    else if(in_str == "look" && gametype == NUVIE_GAME_U6)
+    else if(gametype == NUVIE_GAME_U6 && strcasecmp(in_str.c_str(), "look") == 0) // [U6 orig] 0x3CD38: either case
     {   // [U6 orig] plan 109 §513 2b C3b-2: 0x21039-0x2106F - "You see " (ds:A8E), then 0x208F5 from E79D (the offset the last talk
         // with EBB4 0 wrote; with EBB4 set an earlier talk's, in this script), then the input statement again (E7A7)
         print("You see ");
@@ -953,6 +953,7 @@ void Converse::continue_script()
 				print("\n");
 			else
 				print("\n\n");
+            const std::string line = in_str; // (before "" becomes "bye")
             if(!override_input())
             {
             	need_input = false;
@@ -962,7 +963,8 @@ void Converse::continue_script()
             }
             // assign value to declared input variable
             if(conv_i->var_input())
-                conv_i->assign_input();
+                // [U6 orig] 0x20E2F: F9 copies the line as read, an empty one too
+                conv_i->assign_input(gametype == NUVIE_GAME_U6 && input_opcode == U6OP_INPUTSTR ? line : in_str);
             set_svar(U6TALK_VAR_INPUT, get_input().c_str()); // set $Z
             unwait();
         }

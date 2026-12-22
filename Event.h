@@ -316,6 +316,7 @@ friend class Magic; // FIXME
  bool perform_get(Obj *obj, Obj *container_obj = NULL, Actor *actor = NULL);
 
  bool look_start();
+ void u6_look_ground(bool in_map, uint16 x, uint16 y, uint16 z);
  bool lookAtCursor(bool delayed = false, uint16 x = 0, uint16 y  = 0,  uint8 z = 0, Obj *obj = NULL, Actor *actor = NULL);
  bool look(Obj *obj);
  bool look(Actor *actor);
