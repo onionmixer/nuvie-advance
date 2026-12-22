@@ -441,7 +441,8 @@ public:
     // nuvie's actor values; checked first, then the copy becomes the model and the changes are made on nuvie's objects
     // and actors (the castle teleport, the time skip and the party mode are left to the Lua caller). false: nothing
     // changed (no shadow, or a check stopped it: the caller keeps its old path); true also when the apply stopped
-    bool resurrect_party(int corpse = -1);   // plan 112c: corpse >= 0: 0x22B02(corpse) alone (0x2075B, 0x22E40)
+    bool res_first(int corpse);              // plan 112e E5
+    bool resurrect_party(int corpse = -1, bool first_done = false);   // plan 112c: corpse >= 0: 0x22B02(corpse) alone (0x2075B, 0x22E40)
     bool resurrect_corpse(Obj *body);        // plan 112c: the Resurrect spell's 0x22E3B
     bool armageddon();                       // plan 112d: 0x25463's 0x1AC65 for the records 0..254 but 1 and 5
     int converse_resurrect(Actor *owner);    // plan 112c: the talk's RESURRECT 0x2071C (1 / 0 no shadow / -1 stopped)
@@ -910,6 +911,8 @@ public:
     // plan 109 §409: actor a's record is a map record cut out of the main list that 0x1AB25 cannot find a predecessor for
     // (its 0x1B26F fails); cut_step_stop: the typed stop for the shapes of such a step that are not translated
     bool cut_no_pred(Actor *a);
+    void ghost_taken(int r);
+    bool ghosts() const { return shadow && m && m->ghost_ok; }
     bool arma_ghost(int r) const { return shadow && m && m->ghost_ok && r >= 0 && r < 0x100 && m->objw[r] != 0 && m->actor_on_free(r); } // plan 112e
     void cut_step_stop(Actor *a = NULL, int nx = 0, int ny = 0, int nz = 0);
     bool cut_body_all_cut(Actor *a) const;                 // plan 109 §489

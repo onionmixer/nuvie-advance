@@ -679,7 +679,7 @@ Actor *ActorManager::get_actor(uint16 x, uint16 y, uint16 z, bool inc_surroundin
  uint16 i;
 
  // [U6 orig] plan 112d: Armageddon's deleted records keep their position but are off the map chain (nothing finds them)
- const bool skip_deleted = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->is_armageddon();
+ const bool skip_deleted = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && (Game::get_game()->is_armageddon() || U6ObjListBridge::get()->ghosts());
  for(i=0;i<ACTORMANAGER_MAX_ACTORS;i++)
   {
    if(actors[i]->x == x && actors[i]->y == y && actors[i]->z == z && actors[i] != excluded_actor
@@ -1198,8 +1198,10 @@ inline Actor *ActorManager::find_free_temp_actor()
    while(!u6_temp_free.empty())
    {
      uint8 id = u6_temp_free.front();
+     const bool ghost = U6ObjListBridge::get()->arma_ghost(id); // plan 112e: 0x1AA00 reads no word
+     U6ObjListBridge::get()->ghost_taken(id); // plan 112e E4 (may stop the shadow list)
      u6_temp_free.pop_front();
-     if(actors[id]->obj_n == 0 || U6ObjListBridge::get()->arma_ghost(id)) // plan 112e: 0x1AA00 reads no word
+     if(actors[id]->obj_n == 0 || ghost)
        return actors[id];
    }
    return NULL;
@@ -1233,6 +1235,7 @@ void ActorManager::u6_delete_temp_actor(Actor *a)
     c->status &= OBJ_STATUS_MASK_SET;
     obj_manager->add_obj(c, OBJ_ADD_TOP);
    }
+ if(U6ObjListBridge::get()->ghosts() && u6_ghost_cleared(a)) return; // plan 112e E4: on the free chain already
  clear_actor(a);
 }
 

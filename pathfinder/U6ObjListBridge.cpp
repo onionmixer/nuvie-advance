@@ -122,8 +122,10 @@ struct U6ObjListBridge::GatherScope {
 namespace { bool u6ol_body_type(int w); }
 static bool u6ol_dead_proxy(const U6ObjList::Mem &state, int r, Actor *actor)
 {
-    // (plan 112e: a dead record on the actor free chain keeps its square - its death word is the model's as well)
-    return !actor->is_alive() && (state.Z(r) == 0xF || (state.ghost_ok && state.objw[r] != 0 && state.actor_on_free(r)));
+    // (plan 112e: a dead record on the actor free chain keeps its square - its death word is the model's as well; E4: a living
+    // one raised on level 0xF)
+    const bool ghost = state.ghost_ok && state.objw[r] != 0 && state.actor_on_free(r);
+    return state.Z(r) == 0xF ? (!actor->is_alive() || ghost) : (!actor->is_alive() && ghost);
 }
 
 U6ObjListBridge *U6ObjListBridge::get()
@@ -3434,6 +3436,8 @@ void U6ObjListBridge::verify()
             continue;
         if(m->Z(i) == 0xF && !a->is_alive())
             continue;                                   // [U6 orig] 0x1AFFA: a dead actor's record waits on level 0xF (plan 100)
+        if(m->Z(i) == 0xF && arma_ghost(i))
+            continue;                                   // plan 112e E4: raised off the chain on level 0xF, hidden at 0,0,0 in nuvie
         if(f4c_offchain.count(i) || f4c_slime.count(i))
             continue;                                   // plan 109 §438 / §445: a living member off the chain / a split slime with the contained bit (hidden in nuvie)
         if(m->X(i) != a->get_x() || m->Y(i) != a->get_y() || m->Z(i) != a->get_z())
@@ -6641,11 +6645,13 @@ struct ResHazard
     U6ObjListBridge *b; U6ObjList::Mem *s;
     int shown;                         // the first pass's record (-1 none)
     int hit, kind, rec, tile;          // the second pass's actor and pick
-    bool early;                        // a pick for an actor alive in 0x1B112 (a corpse of a living actor: not translated)
+    bool early;                        // a pick for an actor alive in 0x1B112 (a corpse of a living actor: res_first)
     int passes;
+    bool first_done;                   // plan 112e E5: 0x1B112's 0x12F9B was applied before (res_first)
     static void run(void *ctx, int r)
     {
         ResHazard *h = (ResHazard *)ctx;
+        if(h->first_done) { h->first_done = false; h->passes++; return; }
         int rec, tile;
         const int k = h->b->hazard_on(h->s, r, &rec, &tile);
         const bool dead = (h->s->astat[r] & 0x10) != 0;
@@ -6660,7 +6666,9 @@ struct ResHazard
 struct ResCanMove : public U6Resurrect::Callbacks
 {
     U6ObjListBridge *b; U6ObjList::Mem *s; bool fail; int leader; bool swap;
-    int can_move(int a, int x, int y) { return b->res_can_move(*s, a, x, y, &fail, leader, swap); }
+    bool nowhere;                      // plan 112e E4: the record is off the chain - its relocation fails whatever square is found
+    ResCanMove() : nowhere(false) {}
+    int can_move(int a, int x, int y) { return nowhere ? 0 : b->res_can_move(*s, a, x, y, &fail, leader, swap); }
 };
 // the castle teleport, the party mode / reset, the sounds and the time skip are done by the Lua caller afterwards; the
 // clock is only counted here (15 minutes a call from the game clock's minute) so that the loop ends as nuvie's will
@@ -7280,7 +7288,43 @@ bool U6ObjListBridge::gather_damaging(U6ObjList::Mem &s, int r)
 /* [U6 orig] plan 112c: corpse >= 0 is 0x22B02(corpse) alone, called by the talk's RESURRECT (0x2075B) and the Resurrect spell
  * (0x22E40): 2C54 is the live selector (0x1EF66 refuses aboard), 0x25D7F's leader roster[2C54] and ds:17B2 1 (0x29317 and
  * 0x2E0FE set it back), ds:06E6 1 (0x1B26F's 0x12F9B: ResHazard, res_land) */
-bool U6ObjListBridge::resurrect_party(int corpse)
+/* [U6 orig] plan 112e E5: 0x1B112's 0x1B26F of an actor that is alive (its number was handed out again) onto a damaging square:
+ * 0x12F9B acts at once - the hit, even the death - before the corpse's things move and 0x22B02 goes on. The second
+ * relocation onto the same square in resurrect_party changes nothing */
+bool U6ObjListBridge::res_first(int corpse)
+{
+    const int a = (m->qty[corpse] >> 8) & 0xFF;
+    int top = corpse;
+    for(int g = 0; (m->flags[top] & 0x18) && g < U6ObjList::N; g++) top = m->w0(top);   // (resurrect_party's trial walked it)
+    U6Actor *ac = static_cast<U6Actor *>(Game::get_game()->get_actor_manager()->get_actor((uint8)a));
+    std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
+    uint8 mf[0x100]; memset(mf, 0, sizeof(mf));
+    t->move_flags = mf; t->tile_damage = NULL; t->tile_damage_ctx = NULL; t->dat06e6 = 1;
+    if(t->relocate(a, m->Z(top), m->Y(top), m->X(top)) < 0 || t->pred_fail != m->pred_fail || t->uninit != m->uninit || t->ub_events != m->ub_events)
+        { stop("resurrection: 0x1B112's relocation of the living actor is not defined"); return false; }
+    int rec, tile;
+    const int k = hazard_on(t.get(), a, &rec, &tile);
+    t->move_flags = m->move_flags; t->tile_damage = m->tile_damage; t->tile_damage_ctx = m->tile_damage_ctx; t->dat06e6 = m->dat06e6;
+    *m = *t;
+    ac->u6_place(m->X(a), m->Y(a), m->Z(a));
+    ac->show();
+    ac->set_hit_flag(false);                             // 0x1B589
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST resurrection: living actor %d taken to its corpse's damaging square, hp %d, tile %d record %d\n", a, ac->get_hp(), tile, rec);
+    const unsigned gen = model_generation;
+    Obj *body = rec_obj[corpse];
+    if(k) hazard_apply(ac, k, rec, tile);
+    if(!shadow || gen != model_generation) return false; // (nothing raised yet: the caller's own way goes on from here)
+    if(rec_obj[corpse] != body || m->objw[corpse] == 0)
+        { stop("resurrection: the corpse went away in 0x1B112's hit"); return false; }
+    if(!ac->is_alive())
+        for(int c = m->nxt[corpse], g = 0; c >= 0 && g < U6ObjList::N && (m->flags[c] & 0x18) && m->is_desc(corpse, c); c = m->nxt[c], g++)
+            if(m->parent(c) == corpse && (m->objw[c] & 0x3FF) == 0x4C)
+                u6_hang("resurrection", "0x1B112");      // (0x1AFFA left ds:065A 0: 0x1B59D refuses the amulet for ever)
+    return true;
+}
+
+bool U6ObjListBridge::resurrect_party(int corpse, bool first_done)
 {
     if(!shadow)
         return false;
@@ -7339,7 +7383,7 @@ bool U6ObjListBridge::resurrect_party(int corpse)
     pc.ps = &ps; pc.minute = game->get_clock()->get_minute();
     std::vector<int> tdmg;
     s->dat06e6 = 1; s->move_flags = ra->mf; s->tile_damage = res_tile_damage; s->tile_damage_ctx = &tdmg;
-    ResHazard rh = { this, s, -1, -1, 0, -1, -1, false, 0 };
+    ResHazard rh = { this, s, -1, -1, 0, -1, -1, false, 0, first_done };
     if(corpse >= 0)
     {
         Player *pl = game->get_player();
@@ -7348,6 +7392,25 @@ bool U6ObjListBridge::resurrect_party(int corpse)
         rc.leader = pl->u6_selected_num(); rc.swap = true;
         s->tile_damage = ResHazard::run; s->tile_damage_ctx = &rh;
         ps.hold_join = true;
+        // [U6 orig] plan 112e E4: the corpse of a temporary actor the cleanup freed since (0x1AC65: word 0, on the free chain, its
+        // last position kept). Both 0x1B26F fail, 0x22B02 writes status, HP 1 and the word: a living record off the map chain,
+        // the corpse's things linked behind it, until 0x1AA00 hands it out or the next 0x1AE6A deletes it (the things on its
+        // square, the temporary ones gone in the same cleanup). On level 0xF (the actor died last) the others would stay there
+        const int fa = (s->qty[corpse] >> 8) & 0xFF;
+        if(s->objw[fa] == 0 && s->actor_on_free(fa))
+        {
+            bool stay = false;
+            for(int c = s->nxt[corpse], g = 0; c >= 0 && g < U6ObjList::N && (s->flags[c] & 0x18) && s->is_desc(corpse, c); c = s->nxt[c], g++)
+                if(!(s->flags[c] & 0x20)) stay = true;
+            if(stay && s->Z(fa) == 0xF)
+            {
+                delete s; delete ra;
+                snprintf(b, sizeof(b), "resurrection: the corpse of the freed actor %d holds a lasting thing (it would lie on level 0xF: not translated)", fa);
+                stop(b);
+                return false;
+            }
+            s->ghost_ok = true; rc.nowhere = true;
+        }
         U6Resurrect::revive(ps, corpse);
         if(ps.held >= 0 && rh.hit < 0) { U6Resurrect::party_add(ps, ps.held); ps.held = -1; }  // (nothing between them)
     }
@@ -7355,6 +7418,11 @@ bool U6ObjListBridge::resurrect_party(int corpse)
         U6Resurrect::resurrect_party(ps);
     s->dat06e6 = 0; s->move_flags = NULL; s->tile_damage = NULL; s->tile_damage_ctx = NULL;
     res_b6b3 = ps.b6b3;                                  // plan 109i-42 §247: 1890C:69's last corpse (0: none found)
+    if(rh.early && !first_done && !ps.complex)
+    {
+        delete s; delete ra;
+        return res_first(corpse) && resurrect_party(corpse, true);
+    }
     ra->party_n = ps.party_n;
     b[0] = 0;
     if(rh.early)
@@ -7571,7 +7639,7 @@ void U6ObjListBridge::res_apply_actors()
             if(m->X(i) != ac->get_x() || m->Y(i) != ac->get_y() || m->Z(i) != ac->get_z() || !ac->is_visible())
             {
                 ac->u6_place(m->X(i), m->Y(i), m->Z(i));      // the original's 0x1B26F, no step of nuvie's
-                ac->show();
+                if(arma_ghost(i)) ac->hide(); else ac->show(); // (plan 112e E4: off the map chain, not drawn)
             }
         }
         if((ra->word_written[i] || (ra->touched[i] && m->Z(i) != 0xF && (m->flags[i] & 0x18) == 0))
@@ -8173,6 +8241,14 @@ void U6ObjListBridge::sync_qty(int t)
     for(int r = 0x100; r < U6ObjList::N; r++)
         if(rec_obj[r] && rec_obj[r]->obj_n == t && destroyed_bound.find(rec_obj[r]) == destroyed_bound.end())
             m->qty[r] = u6_qword(rec_obj[r]) & 0xFFFF;
+}
+
+/* [U6 orig] plan 112e E4: 0x1AA00 taking such a record while it holds things: they are linked behind it in the free chain, the
+ * next head is an object record */
+void U6ObjListBridge::ghost_taken(int r)
+{
+    if(arma_ghost(r) && m->first_child(r) >= 0)
+        stop("a raised record off the map chain is handed out holding things (the free chain's next head is an object: not translated)");
 }
 
 bool U6ObjListBridge::resurrect_corpse(Obj *body)
