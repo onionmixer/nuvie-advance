@@ -3314,7 +3314,14 @@ static int nscript_u6_armageddon(lua_State *L)
 
 static int nscript_u6_party_one(lua_State *L)
 {
-   if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) Game::get_game()->get_party()->u6_roster_one();
+   Game *g = Game::get_game();
+   if(g->get_game_type() != NUVIE_GAME_U6) return 0;
+   // [U6 orig] plan 112e E2: 0x25463 leaves 2C54 = k: k == 1 equals the new count (the runtime alias, as LEAVE's), above it the
+   // deleted member stays selected until 0x2AB7A meets a WT-2 member of the roster
+   Player *pl = g->get_player();
+   const int k = pl->u6_selected_slot();
+   g->get_party()->u6_roster_one();
+   if(k > 0 && U6ObjListBridge::get()->active()) pl->u6_restore_selector(k, "armageddon");
    return 0;
 }
 

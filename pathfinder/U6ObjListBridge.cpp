@@ -119,6 +119,7 @@ struct U6ObjListBridge::GatherScope {
 // The original keeps a dead actor's record at F while native death uses a hidden
 // proxy at 0,0,0. Living F actors (including parked living roster members) still
 // own their ordinary native payload; F alone is not a death/synchronization flag.
+namespace { bool u6ol_body_type(int w); }
 static bool u6ol_dead_proxy(const U6ObjList::Mem &state, int r, Actor *actor)
 {
     // (plan 112e: a dead record on the actor free chain keeps its square - its death word is the model's as well)
@@ -6486,7 +6487,8 @@ bool U6ObjListBridge::sleep_prepare(const U6ObjList::Mem &trial, const U6Death::
             int c=subtree.back(); subtree.pop_back();
             Obj *child=rec_obj[c];
             if(!child || destroyed_bound.count(child) || obj_record(child)!=c || u6_objw(child)!=m->objw[c]
-               || u6_qword(child)!=m->qty[c] || ((child->status^m->flags[c])&0x21))
+               || (!(dead_ok && c==r && deleted.count(r) && u6ol_body_type(m->objw[r]))   // plan 112e E6: a body made in play has nuvie's own quality (the owner)
+                   && (u6_qword(child)!=m->qty[c] || ((child->status^m->flags[c])&0x21))))
                 {
                     char e[200];
                     snprintf(e, sizeof(e), "sleep: child subtree payload differs (record %d of %d: word %x / %x, quantity %x / %x, flags %x / status %x)", c, r,
@@ -6511,12 +6513,16 @@ bool U6ObjListBridge::sleep_prepare(const U6ObjList::Mem &trial, const U6Death::
             if(!o || !seen.insert(o).second) { stop("sleep: duplicate/null body ownership"); return false; }
             if(r>=0 && deleted.count(r))
             {
-                if(n!=actor || detach.count(o)) { stop("sleep: another actor owns a selected body"); return false; }
+                // [U6 orig] plan 112e E6: 0x1A62D takes the first record of the type and direction on the square - with two such
+                // actors on one square it is the other's; Armageddon (dead_ok) detaches it from its actual owner
+                if((n!=actor && !dead_ok) || detach.count(o)) { stop("sleep: another actor owns a selected body"); return false; }
+                if(n!=actor && getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST armageddon: the deletion of actor %d takes actor %d's body record %d\n", actor, n, r);
                 detach.insert(o);
             }
             // plan 112d: a far actor's body in a block file not read - 0x1A62D finds no record on the map: the file keeps
             // it as an ordinary map object
             else if(deleted.count(n) && dead_ok && n==actor && block_filed(o)) detach.insert(o);
+            else if(deleted.count(n) && dead_ok && n==actor) detach.insert(o);   // (E6: its own one stays, a map record)
             else if(deleted.count(n)) { stop("sleep: actor release would abandon a body"); return false; }
         }
     }
@@ -8211,9 +8217,9 @@ bool U6ObjListBridge::armageddon()
     ActorManager *am = game->get_actor_manager();
     char b[200];
     if(cmd_on || !txns.empty() || !m->events.empty()) { stop("armageddon: inside another operation"); return false; }
-    // (2C54 keeps its slot while 8E50 becomes 1: aboard and a member selected are bridge limits, not the original's)
-    if(game->get_player()->u6_aboard() || game->get_party()->is_in_vehicle() || game->get_player()->u6_selected_slot() != 0)
-        { stop("armageddon: aboard or another member selected (not translated)"); return false; }
+    // (aboard - only the staff casts there, 0x141E1 - is a bridge limit; another member selected: u6_party_one, plan 112e E2)
+    if(game->get_player()->u6_aboard() || game->get_party()->is_in_vehicle())
+        { stop("armageddon: aboard (not translated)"); return false; }
     if(!f4c_actors.empty() || !f4c_contained.empty() || !f4c_corpse.empty() || !f4c_slime.empty() || !f4c_unlinked0.empty() || !f4c_offchain.empty() || !m->dropped.empty())
         { stop("armageddon: free L records (not translated)"); return false; }
     sync_payload();
@@ -8237,7 +8243,7 @@ bool U6ObjListBridge::armageddon()
     // pass 0 on one copy: any refusal comes before the first change; pass 1 record by record on nuvie too
     std::unique_ptr<U6ObjList::Mem> dry(new U6ObjList::Mem(*m));
     const unsigned gen = model_generation;
-    int gone = 0;
+    int gone = 0, amulet = 0xFF, before = 0;
     for(int pass = 0; pass < 2; pass++)
         for(int r = 0; r < 0xFF; r++)
         {
@@ -8245,14 +8251,23 @@ bool U6ObjListBridge::armageddon()
             U6ObjList::Mem &base = pass ? *m : *dry;
             const int w = base.objw[r], t = w & 0x3FF;
             if(w != 0 && t == 0x19C) continue;           // 0x1ACAB
-            if(w != 0)
-                for(int c = base.first_child(r); c >= 0; c = base.next_child(r, c))
-                    if((base.objw[c] & 0x3FF) == 0x4C)
-                    {
-                        // [U6 orig] 0x1B26F refuses the amulet of submission: 0x1AC65's loop takes the same child for ever
-                        snprintf(b, sizeof(b), "armageddon: actor %d holds an amulet of submission (the original never returns)", r);
-                        stop(b); return false;
-                    }
+            // [U6 orig] plan 112e E3: 0x1B26F refuses the amulet of submission (0x4C) - 0x1AC65's loop takes the same child for
+            // ever, the records before r deleted (and r's things before the amulet on the square: nothing reads them any more)
+            if(!pass && w != 0)
+                for(int c = base.nxt[r], g = 0; c >= 0 && g < U6ObjList::N && amulet == 0xFF && (base.flags[c] & 0x18) && base.is_desc(r, c); c = base.nxt[c], g++)
+                {   // (0x1ADAF's children, the readied ones too; one inside a bag goes with the bag)
+                    if(base.parent(c) != r) continue;
+                    if((base.objw[c] & 0x3FF) == 0x4C) amulet = r;
+                    else before++;
+                }
+            if(!pass && amulet != 0xFF) break;
+            if(!pass) before = 0;
+            if(r == amulet)
+            {
+                fprintf(stderr, "U6OBJLIST armageddon: actor %d holds an amulet of submission behind %d things, %d records deleted before it, party %d\n",
+                        r, before, gone, (int)game->get_party()->get_party_size());
+                u6_hang("armageddon", "0x1AC65");
+            }
             std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(base));
             trial->move_flags = mf; trial->tile_damage = NULL; trial->tile_damage_ctx = NULL;
             trial->dat04b3 = slot; trial->dat04c0 = shown ? 0x92 : 0; trial->dat033a = 0;
@@ -8283,10 +8298,10 @@ bool U6ObjListBridge::armageddon()
             trial->move_flags = m->move_flags; trial->tile_damage = m->tile_damage; trial->tile_damage_ctx = m->tile_damage_ctx;
             *m = *trial;
             if(w == 0) continue;
-            std::list<Obj *> *parts = am->get_actor((uint8)r)->get_surrounding_obj_list();
             for(std::set<Obj *>::iterator i = detach.begin(); i != detach.end(); ++i)
             {
-                if(parts) parts->remove(*i);
+                for(int n = 0; n < 0x100; n++)               // (E6: the owner may be another actor)
+                    if(std::list<Obj *> *parts = am->get_actor((uint8)n)->get_surrounding_obj_list()) parts->remove(*i);
                 (*i)->set_actor_obj(false);
             }
             attack_apply(s.acts, "armageddon", false, true, &push);
