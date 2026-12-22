@@ -218,6 +218,7 @@ void MsgScroll::init(Configuration *cfg, Font *f)
 	talking = false;
 	autobreak = false;
 	just_finished_page_break = false;
+	u6_line_filled = 0;
 	using_target_cursor = false;
 
 	callback_target = NULL;
@@ -502,6 +503,7 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
   if(input->font == NULL)
     {
      line_count = 0;
+     u6_line_filled = 0;
      holding_buffer.pop_front();
      delete input;
      return NULL;
@@ -542,6 +544,7 @@ bool MsgScroll::can_fit_token_on_msgline(MsgLine *msg_line, MsgText *token)
 bool MsgScroll::parse_token(MsgText *token)
 {
  MsgLine *msg_line = NULL;
+ uint8 filled = 0;
 
  if (!msg_buf.empty())
    msg_line = msg_buf.back(); // retrieve the last line from the scroll buffer.
@@ -578,19 +581,27 @@ bool MsgScroll::parse_token(MsgText *token)
       //                    add_new_line();
 
       if(msg_line->total_length == 0 && token->s[0] == ' ' && discard_whitespace) // discard whitespace at the start of a line.
+      {
+        u6_line_filled = 0; // ([U6 orig] the space took the full line's advance)
         return true;
+      }
     }
     if(token->s[0] == '*')
     {
       // [U6 orig] plan 109 §513 W6-1b-6b-4a: a talk's '*' (text: 0x17A13 case 0x2A; the opcode 0xCB: 0x201EB case 203 at
       // 0x2058D) is 0x1753A(-1), 04D4 = 1, one 0x17099 read whatever it returns - a latch left by 0xA9 returns 0x8E there:
       // the wait ends at once (the latch used)
+      const bool u6_orig = game_type == NUVIE_GAME_U6 && Game::get_game()->is_orig_style();
       if(u6_talk_latch_take())
         ;
-      else if(just_finished_page_break == false) //we don't want to add another break if we've only just completed an autobreak
+      // [U6 orig] plan 109 C55: 0x17A8D reads a key whatever came before, an automatic wait (0x1753A) too - but that one is not
+      // made for a line only just full (0x17608: -1), where nuvie has already added the next line and waited: that wait is the '*'
+      else if(just_finished_page_break == false || (u6_orig && u6_line_filled != 2)) //we don't want to add another break if we've only just completed an autobreak
       {
         set_page_break();
         u6_break_explicit = true;
+        if(u6_orig)
+          line_count = u6_line_filled ? 1 : 0; // (0x163BF: the read sets B729 = 10, the automatic wait leaves 9)
       }
     }
     else
@@ -611,7 +622,9 @@ bool MsgScroll::parse_token(MsgText *token)
           && (talking || Game::get_game()->get_event()->get_mode() == INPUT_MODE
               || Game::get_game()->get_event()->get_mode() == KEYINPUT_MODE))
       {
+        const bool waiting = page_break; // (the token's own wrap waited)
         msg_line = add_new_line();
+        filled = (page_break && !waiting) ? 2 : 1;
       }
     }
     break;
@@ -620,6 +633,7 @@ bool MsgScroll::parse_token(MsgText *token)
 if(msg_buf.size() > scroll_height)
    display_pos = msg_buf.size() - scroll_height;
  just_finished_page_break = false;
+ u6_line_filled = filled;
  just_displayed_prompt = false;
  return true;
 }
@@ -667,6 +681,7 @@ void MsgScroll::clear_scroll()
 
 	msg_buf.clear();
 	line_count = 0;
+	u6_line_filled = 0;
   display_pos=0;
   scroll_updated = true;
 	add_new_line();
@@ -770,6 +785,7 @@ void MsgScroll::set_input_mode(bool state, const char *allowed, bool can_escape,
    numbers_only = true;
 
  line_count = 0;
+ u6_line_filled = 0;
 
  clear_page_break();
 

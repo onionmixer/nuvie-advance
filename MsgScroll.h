@@ -111,6 +111,7 @@ protected:
 
  bool page_break;
  bool just_finished_page_break;
+ uint8 u6_line_filled; // the last token filled its line exactly: the new line is already added ([U6 orig] it comes with the next character); 2: with the automatic wait
  bool just_displayed_prompt;
  virtual void process_page_break();
  std::list<MsgLine *> msg_buf;
@@ -189,7 +190,7 @@ private:
  {
   config = NULL; game_type = 0; font = NULL; scroll_height = 0; scroll_width = 0;
   callback_target = NULL; callback_user_data = NULL; input_mode = false;
-  permit_input = NULL; page_break = false; just_finished_page_break = false;
+  permit_input = NULL; page_break = false; just_finished_page_break = false; u6_line_filled = 0;
   permit_inputescape = false; input_keyboard_only = false; input_max_length = 0; cursor_wait = 0; screen_x = 0; screen_y = 0;
   bg_color = 0; keyword_highlight = true; talking = false; show_cursor = false;
   autobreak = false; scroll_updated = false; cursor_char = 0; cursor_x = 0;
