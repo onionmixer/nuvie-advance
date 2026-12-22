@@ -505,6 +505,8 @@ static int nscript_u6_wind_turn(lua_State *L);
 static int nscript_u6_construct_budget(lua_State *L);
 static int nscript_u6_alias_a0aa_or(lua_State *L);
 static int nscript_u6_view_centre(lua_State *L);
+static int nscript_u6_area_first(lua_State *L);
+static int nscript_u6_status_sync(lua_State *L);
 static int nscript_u6_actor_on_map(lua_State *L);
 static int nscript_u6_actor_record_xy(lua_State *L);
 static int nscript_u6_actor_at_record(lua_State *L);
@@ -1556,6 +1558,10 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_pushcfunction(L, nscript_u6_alias_a0aa_or);
    lua_setglobal(L, "u6_alias_a0aa_or");
 
+   lua_pushcfunction(L, nscript_u6_area_first);
+   lua_setglobal(L, "u6_area_first");
+   lua_pushcfunction(L, nscript_u6_status_sync);
+   lua_setglobal(L, "u6_status_sync");
    lua_pushcfunction(L, nscript_u6_view_centre);
    lua_setglobal(L, "u6_view_centre");
    lua_pushcfunction(L, nscript_u6_view_centre_state);
@@ -10205,6 +10211,36 @@ static int nscript_u6_spell_target(lua_State *L)
     else lua_pushnil(L);
     lua_pushboolean(L,true);
     return 2;
+}
+
+/***
+[U6 orig] plan 112a: the first record of a square for the area spells 0x23AD5; with reveal also Reveal's work on it
+@function u6_area_first
+@int x
+@int y
+@bool[opt] reveal
+@treturn Actor|Obj|nil the record
+@treturn bool false: not modelled (no shadow list, or it stopped)
+ */
+static int nscript_u6_area_first(lua_State *L)
+{
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	int r = b->area_first((int)luaL_checkinteger(L, 1), (int)luaL_checkinteger(L, 2));
+	if(r >= 0 && lua_toboolean(L, 3))
+		r = b->area_reveal(r);
+	Obj *o = r >= 0x100 ? b->record_obj(r) : NULL;
+	if(r >= 0 && r < 0x100) { if(!nscript_new_actor_var(L, (uint16)r)) lua_pushnil(L); }
+	else if(o) nscript_obj_new(L, o);
+	else lua_pushnil(L);
+	lua_pushboolean(L, r != -2);
+	return 2;
+}
+
+// plan 112a: u6_status_sync(actor) - the model's status byte after a Lua write of the alignment
+static int nscript_u6_status_sync(lua_State *L)
+{
+	U6ObjListBridge::get()->status_sync(nscript_get_actor_from_args(L, 1));
+	return 0;
 }
 
 // [U6 orig] plan 109i-42 §194: u6_attack_forget(actor) - 0x2C39C-0x2C3A3, the lethal branch of the hit 0x2C2E5: ds:04A7 ==

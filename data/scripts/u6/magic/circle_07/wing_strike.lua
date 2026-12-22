@@ -1,10 +1,7 @@
+local current = u6_effects_call_guard()
+if not current() then return false end
 magic_casting_fade_effect()
-
-local player_loc = player_get_location()
-
-local player_x = player_loc.x
-local player_y = player_loc.y
-local player_z = player_loc.z
+if not current() then return false end
 
 local foes_present = false
 
@@ -17,7 +14,9 @@ for i=1,0xff do
 		local target_x = actor.x
 		local target_y = actor.y
 	
-		if actor.z == player_z and target_x > player_x - 5 and target_x < player_x + 5 and target_y > player_y - 5 and target_y < player_y + 5 then
+		-- [U6 orig] 0x250BF-0x250F4 (plan 112a): within 5 of the centre, 5 included; the level is not compared
+		local cx, cy = u6_view_centre()
+		if math.abs(target_x - cx) <= 5 and math.abs(target_y - cy) <= 5 then
 			if wing_strike_effect(actor) == false then return false end
 			foes_present = true
 		end

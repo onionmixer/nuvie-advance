@@ -15133,6 +15133,51 @@ int U6ObjListBridge::hail_check(int r)
         { stop("hail storm: the hit actor's binding differs");return -2; }
     return r;
 }
+/* [U6 orig] plan 112a: the area spells 0x23AD5 (Repel Undead, Reveal, Confuse, Fear) - map_objects_first_at (0x19C1A) at one
+ * square of the current level: the record, -1 none, -2 a named stop (or no shadow list). */
+int U6ObjListBridge::area_first(int x,int y)
+{
+    if(!shadow) return -2;
+    if(cmd_on || !txns.empty()) { stop("area spell: inside another operation");return -2; }
+    sync_payload();
+    if(!shadow) return -2;
+    const int z=m->level;
+    if(z!=0) { x&=0xFF;y&=0xFF; }
+    else if(x<0 || y<0 || x>=0x400 || y>=0x400) return -1;
+    if(!square_loaded(x,y,z)) { stop("area spell: a square outside the loaded map");return -2; }
+    if(tf.size()<0x1000 || basetile.size()<0x400) { stop("area spell: tileflag / basetile not loaded");return -2; }
+    const int r=m->first_at(z,y,x,&tf[0x800],&basetile[0]);
+    if(model_broken()) { stop("area spell: model query");return -2; }
+    if(r<0) return -1;
+    Actor *a=r<0x100 ? Game::get_game()->get_actor_manager()->get_actor((uint8)r) : NULL;
+    if(r<0x100 ? (!a || u6_objw_actor(a)!=m->objw[r] || a->get_x()!=m->X(r) || a->get_y()!=m->Y(r) || a->get_z()!=m->Z(r)) : (!rec_obj[r] || obj_record(rec_obj[r])!=r))
+        { stop("area spell: the square's record has no matching binding");return -2; }
+    return r;
+}
+
+/* [U6 orig] 0x23B9B-0x23BD8 (Reveal) on the square's first record: flags & 0xFD (an object's too), then 0x19FA2(0, 0x102, r) -
+ * its first direct quality-0 invisibility ring; a readied one becomes state 0x10 where it is (no 0x1E937 / 0x1E272).
+ * -2: a named stop. */
+int U6ObjListBridge::area_reveal(int r)
+{
+    if(!shadow || r<0) return -2;
+    Actor *a=r<0x100 ? Game::get_game()->get_actor_manager()->get_actor((uint8)r) : NULL;
+    if(m->flags[r]&2 || (a && a->is_invisible()) || (!a && rec_obj[r] && rec_obj[r]->is_invisible()))
+    {
+        if(a) a->set_invisible(false);
+        else if(rec_obj[r]) rec_obj[r]->set_invisible(false);
+        m->flags[r]&=0xFD;
+    }
+    const int q=m->find_stack(0,OBJ_U6_INVISIBILITY_RING,r);
+    if(!a || q<0 || (m->flags[q]&0x18)!=0x18) return r;
+    Obj *ring=rec_obj[q];
+    if(!ring) { stop("reveal: the readied ring has no object");return -2; }
+    if(!cmd_unready_check(ring,a)) return -2;
+    a->remove_readied_object(ring,false);
+    cmd_unready_end(ring);
+    return shadow ? r : -2;
+}
+
 bool U6ObjListBridge::hail_sound(uint16 v)
 {
     if(!shadow) return true;

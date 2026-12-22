@@ -304,6 +304,8 @@ public:
     void player_attack_step();
     bool triple_squares(int ax,int ay,uint16 tx,uint16 ty,uint16 *xs,uint16 *ys);
     int hail_check(int r);
+    int area_first(int x,int y);
+    int area_reveal(int r);
     uint16 atk_count, atk_index;
     bool explosion_footprint(unsigned generation,uint16 x,uint16 y,uint8 z,U6ExplosionFootprint::State &out,
                              const U6ExplosionFootprint::State *expected=NULL,const char *flight=NULL,uint16 tile=0);

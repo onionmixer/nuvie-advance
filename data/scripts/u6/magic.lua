@@ -38,6 +38,32 @@ g_magic_target = nil
 g_magic_caster = nil
 g_magic_spell_num = nil
 
+-- [U6 orig] 0x23AD5 (plan 112a: Repel Undead 0x29, Reveal 0x47, Confuse 0x52, Fear 0x63): the fade, then x and y from the centre
+-- [U6 orig] (ds:2C56 / 2C58) - 7 to + 7, x outside; each square's first record only (0x19C1A); then "Success" and its sound.
+-- effect(actor, caster) gets the squares' actors; reveal: Reveal's work on the record is native. false: the call was refused
+function u6_area_spell(effect, reveal)
+	local current = u6_effects_call_guard()
+	if not current() then return false end
+	local caster = magic_get_caster()
+	magic_casting_fade_effect(caster)
+	if not current() then return false end
+	local cx, cy, level = u6_view_centre()
+	for x = cx - 7, cx + 7 do
+		for y = cy - 7, cy + 7 do
+			local rec, modelled = u6_area_first(x, y, reveal)
+			if not current() then return false end
+			if not modelled then -- nuvie's own lookup without the shadow list
+				rec = map_get_actor(x, y, level)
+				if reveal and rec ~= nil then rec.visible = true end
+			end
+			if effect ~= nil and rec ~= nil and rec.luatype == "actor" then effect(rec, caster) end
+		end
+	end
+	-- [U6 orig] 0x23C35-0x23C4D: for every caster; an NPC's text is held back by ds:04A5 = 0 (0x2D501, print() here), the sound is not
+	print("\nSuccess\n")
+	play_sfx(SFX_SUCCESS)
+end
+
 -- [U6 orig] ds:EBB2 (plan 109i-42 §165, §192): the 0x223BC spells (0x2251B) and the 0x22EB4 spells (0x23065) set it to 0
 -- [U6 orig] once the target passed the common tests (a record, the path, the kind; 0x22EB4 the range too) - a missing /
 -- [U6 orig] blocked / wrong-kind / out-of-range target keeps the old value. u6_ebb2_accept() at the selectors' accepting
