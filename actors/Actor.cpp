@@ -1863,6 +1863,9 @@ bool Actor::updateSchedule(uint8 hour, bool teleport)
  uint8 day_of_week;
  uint16 new_pos;
 
+ if(obj_n == 0 && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->is_armageddon())
+   return false; // [U6 orig] plan 112d: 0x2AED5 skips a record without a word
+
  if(is_alive() == false  //don't update schedule for dead actors.
     ||(Game::get_game()->get_player()->get_actor() == this
     && Game::get_game()->get_event()->using_control_cheat()))

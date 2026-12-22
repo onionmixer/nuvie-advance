@@ -42,6 +42,7 @@ enum U6ObjListMove { U6OL_MOVE_MAP_INSERT, U6OL_MOVE_MAP_RELOCATE, U6OL_MOVE_MAP
 class U6ObjListBridge : public U6ObjList::BlockSource
 {
 public:
+    bool block_filed(Obj *o);         // plan 112d: o waits in a block file (no record now)
     static U6ObjListBridge *get();
 
     void reset();                                   // any load starts: no model
@@ -305,7 +306,8 @@ public:
     bool triple_squares(int ax,int ay,uint16 tx,uint16 ty,uint16 *xs,uint16 *ys);
     int hail_check(int r);
     void sync_qty(int t);                                       // plan 112c: the quantity words of the objects of type t
-    bool hazard_on(U6ObjList::Mem *s, int r);                   // plan 112c (the resurrection's trial copy)
+    int hazard_on(U6ObjList::Mem *s, int r, int *rec, int *tile); // plan 112c (the resurrection's trial copy)
+    void res_land(int passes, int shown, int hit, int kind, int rec, int tile, int held); // plan 112d
     int spell_can_place(Actor *mover,int x,int y);              // plan 112b: 0x25D7F for the summoning spells - 1 / 0, -1 inactive / stopped
     bool spell_unmake(Actor *a);                                // plan 112b: 0x1AC65 of a creature no square was found for
     int area_first(int x,int y);
@@ -441,6 +443,7 @@ public:
     // changed (no shadow, or a check stopped it: the caller keeps its old path); true also when the apply stopped
     bool resurrect_party(int corpse = -1);   // plan 112c: corpse >= 0: 0x22B02(corpse) alone (0x2075B, 0x22E40)
     bool resurrect_corpse(Obj *body);        // plan 112c: the Resurrect spell's 0x22E3B
+    bool armageddon();                       // plan 112d: 0x25463's 0x1AC65 for the records 0..254 but 1 and 5
     int converse_resurrect(Actor *owner);    // plan 112c: the talk's RESURRECT 0x2071C (1 / 0 no shadow / -1 stopped)
     int converse_holder(Actor *member, int t, int q);   // plan 112c: 0x21B03 for OBJINPARTY (1 / 0 / -1 no shadow)
     int res_b6b3 = 0;                 // plan 109i-42 §247: the model resurrection's ds:B6B3 (its last corpse; 0 none)
@@ -704,7 +707,7 @@ private:
     U6ExplosionFootprint::State explosion_state;
     U6ObjListBridge();
     bool sleep_prepare(const U6ObjList::Mem &trial, const U6Death::State &s, int actor,
-                       std::set<int> &push, std::set<Obj *> &detach);
+                       std::set<int> &push, std::set<Obj *> &detach, bool dead_ok = false);
     void bind_events();
     // [U6 orig] plan 109i-42 §257 (S7e step A): records that their parent's 0x19D00 -> 0x19D59 walk (the inventory /
     // container views 0x1DF45 / 0x1DA30 and most consumers) does not reach - the merge 0x1C098 leaves a container's run

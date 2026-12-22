@@ -43,8 +43,9 @@ struct State : public U6Death::State
     // it (0x1AC65) and the revive's 0x1B26F then finds no predecessor (0x1AB25 stops at -1, 0x1B38A returns -1) - that
     // failure is expected, not a record outside the chain
     int actor_corpse, expected_pf; bool actor_corpse_deleted;
+    bool hold_join; int held;          // plan 112d: revive's 0x1EF66 left to the caller (held = the actor, -1 none)
     int c_corpse;                      // plan 109 §457: a contained corpse whose 0x1AC65 found no predecessor (left linked, word 0)
-    State() : mp(0), xp(0), intel(0), w9e35(0), roster(0), party_n(0), karma(0), rcb(0), actor_corpse(-1), expected_pf(0), actor_corpse_deleted(false), c_corpse(-1) {}
+    State() : mp(0), xp(0), intel(0), w9e35(0), roster(0), party_n(0), karma(0), rcb(0), actor_corpse(-1), expected_pf(0), actor_corpse_deleted(false), hold_join(false), held(-1), c_corpse(-1) {}
 };
 
 // ---- 0x2B549(a): an actor's maximum magic points by its word's type (the result is stored as a byte by the callers)
@@ -194,7 +195,10 @@ inline void revive(State &s, int corpse)
     else if(a == s.actor_corpse && s.actor_corpse_deleted && m.pred_fail == pfb + 1)
         s.expected_pf++;                                                 // plan 109 §438: unlinked by its own 0x1AC65
     if(m.astat[a] & 0x80)                                                // 0x22CFC: its result is not looked at
-        party_add(s, a);
+    {
+        if(s.hold_join) s.held = a;                                      // plan 112d: after the landing square's 0x12F9B
+        else party_add(s, a);
+    }
 }
 
 // ---- 0x1890C (plan 103b): the resurrection routine after the Avatar's death (0x2A86A) and of the Help spell (0x25653)

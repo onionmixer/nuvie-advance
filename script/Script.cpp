@@ -190,6 +190,8 @@ static int nscript_u6_spell_animate(lua_State *L);
 static int nscript_u6_spell_reappear(lua_State *L);
 static int nscript_u6_spell_dispel_field(lua_State *L);
 static int nscript_u6_spell_effects(lua_State *L);
+static int nscript_u6_armageddon(lua_State *L);
+static int nscript_u6_party_one(lua_State *L);
 static int nscript_u6_flight_effects(lua_State *L);
 static int nscript_u6_spell_trap(lua_State *L);
 static int nscript_u6_spell_untrap(lua_State *L);
@@ -1470,6 +1472,10 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_pushcfunction(L, nscript_u6_spell_dispel_field);
    lua_setglobal(L, "u6_spell_dispel_field");
 
+   lua_pushcfunction(L, nscript_u6_armageddon);
+   lua_setglobal(L, "u6_armageddon");
+   lua_pushcfunction(L, nscript_u6_party_one);
+   lua_setglobal(L, "u6_party_one");
    lua_pushcfunction(L, nscript_u6_spell_effects);
    lua_setglobal(L, "u6_spell_effects");
 
@@ -3297,6 +3303,19 @@ static int nscript_u6_spell_effects(lua_State *L)
    if(mode < 0 || mode > 2) return luaL_error(L, "u6_spell_effects: mode 0..2");
    lua_pushboolean(L, U6ObjListBridge::get()->spell_effects(mode, what));
    return 1;
+}
+
+/* u6_armageddon(): the records' deletion of 0x25463 (plan 112d, U6ObjListBridge::armageddon); u6_party_one(): 8E50 = 1 */
+static int nscript_u6_armageddon(lua_State *L)
+{
+   lua_pushboolean(L, Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->armageddon());
+   return 1;
+}
+
+static int nscript_u6_party_one(lua_State *L)
+{
+   if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) Game::get_game()->get_party()->u6_roster_one();
+   return 0;
 }
 
 /* u6_flight_effects(what): the in-flight effects of the drawn path map_los_range_check just computed (plan 109 §513 F1,

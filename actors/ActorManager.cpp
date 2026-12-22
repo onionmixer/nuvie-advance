@@ -678,9 +678,11 @@ Actor *ActorManager::get_actor(uint16 x, uint16 y, uint16 z, bool inc_surroundin
  if(z > 0xFF) return NULL; // no packed actor layer can equal this world word (§98)
  uint16 i;
 
+ // [U6 orig] plan 112d: Armageddon's deleted records keep their position but are off the map chain (nothing finds them)
+ const bool skip_deleted = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->is_armageddon();
  for(i=0;i<ACTORMANAGER_MAX_ACTORS;i++)
   {
-   if(actors[i]->x == x && actors[i]->y == y && actors[i]->z == z && actors[i] != excluded_actor)
+   if(actors[i]->x == x && actors[i]->y == y && actors[i]->z == z && actors[i] != excluded_actor && !(skip_deleted && actors[i]->obj_n == 0))
      return actors[i];
   }
 
@@ -822,6 +824,8 @@ void ActorManager::u6_schedule_takeover()
     for(int i=0;i<ACTORMANAGER_MAX_ACTORS;i++)
     {
         Actor *a = actors[i];
+        if(a && a->obj_n == 0 && Game::get_game()->is_armageddon())
+            continue; // plan 112d: a deleted record (0x2AED5 skips word 0)
         if(!a || a->is_in_party() || !a->is_alive() || is_temp_actor(a) || (i >= 188 && i <= 200) || (cheat && a == player_actor))
             continue;
         a->u6_schedule_takeover(h);
@@ -995,9 +999,17 @@ bool ActorManager::is_temp_actor(Actor *actor)
  return false;
 }
 
+bool ActorManager::u6_reused_fixed(uint8 id_n)
+{
+ return Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->is_armageddon() && actors[id_n] && actors[id_n]->temp_actor;
+}
+
 bool ActorManager::is_temp_actor(uint8 id_n)
 {
  if(id_n >= temp_actor_offset)
+  return true;
+ // [U6 orig] plan 112d: after Armageddon 0x1AA00 hands out the fixed records too (A0AB 0x20 as any new actor's)
+ if(id_n < 0xE0 && u6_reused_fixed(id_n))
   return true;
  if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && id_n >= 203 && actors[id_n] && actors[id_n]->temp_actor) // old-numbering saves
   return true;
@@ -1033,6 +1045,21 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
        { if(bridge->active()) bridge->stop("temporary actor slot reused during construction"); return false; }
      return true;
    };
+   // plan 112d: a fixed record Armageddon freed: what its number still holds in a block file not read stays (0x1BFE7 links it
+   // to whoever has the number then)
+   if(u6 && id < 0xE0 && Game::get_game()->is_armageddon())
+   {
+     U6LList *held = actor->get_inventory_list();
+     for(U6Link *k = held ? held->start() : NULL; k; )
+     {
+       Obj *o = (Obj *)k->data;
+       k = k->next;
+       if(bridge->block_filed(o)) continue;
+       actor->inventory_remove_obj(o, false);
+       delete_obj(o);
+     }
+   }
+   else
    actor->inventory_del_all_objs(!u6); //We need to do this because the original game doesn't unset inventory flag when temp actors die.
    // [U6 orig] the constructor 0x363E9 / 0x1AA00 rewrites the free record's flags / position / word and never runs an
    // unready handler or the 0x37940 fade on what the reused record still had - so no unready usecode here (plan 109i-42
@@ -1128,13 +1155,14 @@ bool ActorManager::u6_discard_dismount_horse(Actor *a)
 
 // [U6 orig] 1AC65: unlike clear_actor, freeing a record does not reset its WT/HP/MPTS/status/XYZ/raw payload.
 // The caller has verified the original free-chain transition and detached/deleted exactly the selected bodies.
-bool ActorManager::u6_release_look_actor(Actor *a)
+// filed (plan 112d): what it still holds is in a block file the original has not read - it stays held by the number.
+bool ActorManager::u6_release_look_actor(Actor *a, bool filed)
 {
  if(!a || Game::get_game()->get_game_type() != NUVIE_GAME_U6 || a->get_surrounding_obj_list()
-    || (a->get_inventory_list() && a->get_inventory_list()->start())
+    || (!filed && a->get_inventory_list() && a->get_inventory_list()->start())
     || std::find(u6_temp_free.begin(), u6_temp_free.end(), a->id_n) != u6_temp_free.end()) return false;
  for(int i=0; i<ACTOR_MAX_READIED_OBJECTS; ++i)
-   if(a->inventory_get_readied_object(i)) return false;
+   if(!filed && a->inventory_get_readied_object(i)) return false;
  U6ObjListBridge::get()->hook_actor_free();
  U6ObjListBridge::get()->note_actor_lifetime(a->id_n);
  u6_temp_free.push_front(a->id_n); // original deletion can free a fixed actor or record 0 too
@@ -1180,9 +1208,13 @@ void ActorManager::u6_delete_temp_actor(Actor *a)
 {
  U6ObjListBridge::get()->note_engine_delete_actor(a->get_actor_num());
  U6LList *inv = a->get_inventory_list();
- while(inv && inv->start())
+ const bool arma = Game::get_game()->is_armageddon();
+ for(U6Link *k = inv ? inv->start() : NULL; k; )
    {
-    Obj *c = (Obj *)inv->start()->data;
+    Obj *c = (Obj *)k->data;
+    k = k->next;
+    if(arma && U6ObjListBridge::get()->block_filed(c))
+      continue;                                          // plan 112d: in a block file not read, 0x1AC65 does not see it
     if(!a->inventory_remove_obj(c, false))
       break;
     c->x = a->get_x(); c->y = a->get_y(); c->z = a->get_z();
@@ -1197,8 +1229,22 @@ void ActorManager::u6_delete_temp_actor(Actor *a)
  * The original has no party test; nuvie keeps one as a guard (a temporary actor is never in the party there). */
 void ActorManager::u6_cleanup(uint16 z, uint16 cx, uint16 cy)
 {
- for(uint16 i = 203; i < ACTORMANAGER_MAX_ACTORS; i++)
+ // (plan 112d: after Armageddon a reused fixed record is found by the chain walk 0x1AF1B, after 0xE0..0xFF)
+ // - in the chain's order (y, then x)
+ const bool all = Game::get_game()->is_armageddon();
+ std::vector<uint16> order;
+ for(uint16 k = all ? 0xE0 : 203; k < ACTORMANAGER_MAX_ACTORS; k++)
+   order.push_back(k);
+ if(all)
    {
+    for(uint16 k = 0; k < 0xE0; k++)
+      order.push_back(k);
+    std::stable_sort(order.begin() + 0x20, order.end(), [this](uint16 p, uint16 q)
+      { return actors[p]->y != actors[q]->y ? actors[p]->y < actors[q]->y : actors[p]->x < actors[q]->x; });
+   }
+ for(size_t k = 0; k < order.size(); k++)
+   {
+    const uint16 i = order[k];
     Actor *a = actors[i];
     if(a->obj_n == 0 || !is_temp_actor(a) || !(a->obj_flags & 0x20) || a->is_in_party())
       continue;
@@ -1286,7 +1332,7 @@ inline void ActorManager::clean_temp_actor(Actor *actor)
 {
  U6ObjListBridge::get()->hook_actor_free();
  // [U6 orig] 0x1AC65: a freed actor record goes to the head of the free chain
- if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && actor->id_n >= 0xE0 && actor->obj_n != 0)
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && (actor->id_n >= 0xE0 || u6_reused_fixed(actor->id_n)) && actor->obj_n != 0)
    {
     u6_temp_free.remove(actor->id_n);
     u6_temp_free.push_front(actor->id_n);

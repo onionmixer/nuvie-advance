@@ -352,6 +352,27 @@ bool Party::remove_actor(Actor *actor, bool keep_party_flag)
  return false;
 }
 
+/* [U6 orig] plan 112d: 0x2548E - ds:8E50 = 1 after Armageddon: no slot is moved, no status bit cleared, the roster and
+ * name bytes stay */
+void Party::u6_roster_one()
+{
+  if(num_in_party <= 1)
+    return;
+  num_in_party = 1;
+  game->get_event()->u6_rest_guard_cancel();
+  reform_party();
+  update_light_sources();
+  if(game->is_new_style())
+    {
+     game->get_event()->close_gumps();
+     return;
+    }
+  View *cur_view = game->get_view_manager()->get_current_view();
+  ViewManager::U6OobCarry carry(game->get_view_manager());   // (nuvie's own refit, 04B3 kept: as remove_actor)
+  if(cur_view && cur_view->get_party_member_num() >= num_in_party)
+    cur_view->set_party_member(num_in_party - 1);
+}
+
 bool Party::u6_dead_keeps(Actor *a)
 {
   return game->get_game_type() == NUVIE_GAME_U6 && u6_dead_kept.count(a->get_actor_num()) != 0;

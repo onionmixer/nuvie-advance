@@ -129,6 +129,8 @@ class Party {
  std::set<uint8> u6_dead_kept;
 public:
  void u6_dead_kept_erase(uint8 n) { u6_dead_kept.erase(n); }
+ void u6_dead_kept_insert(uint8 n) { u6_dead_kept.insert(n); }
+ void u6_roster_one(); // [U6 orig] plan 112d: Armageddon's 8E50 = 1
  bool u6_dead_keeps(Actor *a);
 protected:
 

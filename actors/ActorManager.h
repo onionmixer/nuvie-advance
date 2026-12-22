@@ -117,12 +117,13 @@ class ActorManager
 
  bool is_temp_actor(Actor *actor);
  bool is_temp_actor(uint8 id_n);
+ bool u6_reused_fixed(uint8 id_n); // plan 112d
  bool create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, uint16 y, uint8 z, uint8 alignment, uint8 worktype, Actor **new_actor = NULL, bool from_egg = false, bool *cancelled = NULL);
  void u6_delete_temp_actor(Actor *actor); // [U6 orig] 0x1AC65 for a temporary actor: spill its inventory on its square, then clear
  int u6_next_free_actor() const; // same candidate as find_free_temp_actor, without removing it
  void u6_unfree(uint8 id) { u6_temp_free.remove(id); } // plan 109 §448: a deleted record 0x1AC65 did not push (no predecessor)
  bool u6_discard_dismount_horse(Actor *actor); // No room: keep constructor payload when freeing its word
- bool u6_release_look_actor(Actor *actor); // 1AC65 only: empty slot, preserve all scalar fields/raw saved word
+ bool u6_release_look_actor(Actor *actor, bool filed = false); // 1AC65 only: empty slot, preserve all scalar fields/raw saved word
  void u6_cleanup(uint16 z, uint16 cx, uint16 cy); // [U6 orig] 0x1AE6A phase 1 (temporary actors outside cx-20..cx+19 / cy-20..cy+19 or another level)
  bool clone_actor(Actor *actor, Actor **new_actor, MapCoord new_location);
  bool toss_actor(Actor *actor, uint16 xrange, uint16 yrange);

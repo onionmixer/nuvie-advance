@@ -3039,7 +3039,7 @@ bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
     U6LList *inv = get_inventory_list();
     if(deleted)
     {
-        if(id_n < 0xE0)
+        if(id_n < 0xE0 && !Game::get_game()->get_actor_manager()->u6_reused_fixed(id_n))
         {
             if(refused) *refused = dismounted;
             return false;

@@ -30,6 +30,8 @@
 #include "GameClock.h"
 #include "TileManager.h"
 #include "MapWindow.h"
+#include "ViewManager.h"
+#include "InventoryView.h"
 #include "U6Resurrect.h"
 #include "U6Door.h"
 #include "U6Torch.h"
@@ -5523,7 +5525,12 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
                 {
                     if(sleep_push->count(a.r) && sleep_freed.insert(a.r).second)
                     {
-                        if(!Game::get_game()->get_actor_manager()->u6_release_look_actor(actor))
+                        // plan 112d: only things without a record left (sleep_prepare let them pass: Armageddon, far actors)
+                        U6LList *il = actor->get_inventory_list();
+                        bool filed = il && il->start();
+                        for(U6Link *k = il ? il->start() : NULL; k && filed; k = k->next)
+                            if(obj_record((Obj *)k->data) >= 0) filed = false;
+                        if(!Game::get_game()->get_actor_manager()->u6_release_look_actor(actor, filed))
                             snprintf(b,sizeof(b),"%s: actor %d release ownership changed",what,a.r);
                     }
                     else
@@ -6362,10 +6369,19 @@ bool sleep_free_chain(const U6ObjList::Mem &m, std::set<int> &out)
 }
 }
 
+// plan 112d: o waits in a block file the model has not read (or has written out) - no record now
+bool U6ObjListBridge::block_filed(Obj *o)
+{
+    if(!shadow || !o || obj_record(o)>=0) return false;
+    for(std::map<int, std::vector<Obj *> >::iterator b=blk_objs.begin();b!=blk_objs.end();++b)
+        if(std::find(b->second.begin(),b->second.end(),o)!=b->second.end()) return true;
+    return false;
+}
+
 // [U6 orig] Each 2B5A4 prefix is checked before actual mutations. Do not infer complete spill/word metadata merely
 // from a successful model run: compare it to the actual object/ownership graph and the before/after record tables.
 bool U6ObjListBridge::sleep_prepare(const U6ObjList::Mem &trial, const U6Death::State &s, int actor,
-                                  std::set<int> &push, std::set<Obj *> &detach)
+                                  std::set<int> &push, std::set<Obj *> &detach, bool dead_ok)
 {
     std::set<int> before_free, after_free, deleted, created, relocated, assigned;
     if(!sleep_free_chain(*m,before_free) || !sleep_free_chain(trial,after_free))
@@ -6399,11 +6415,12 @@ bool U6ObjListBridge::sleep_prepare(const U6ObjList::Mem &trial, const U6Death::
         {
             Actor *a=Game::get_game()->get_actor_manager()->get_actor((uint8)r);
             if(!a || relocated.count(r)) { stop("sleep: unsupported actor relocation"); return false; }
-            if(deleted.count(r) && (m->X(r)!=a->get_x() || m->Y(r)!=a->get_y() || m->Z(r)!=a->get_z()))
+            // (plan 112d: a dead actor's record waits on level 0xF, nuvie keeps the actor at 0,0,0)
+            if(deleted.count(r) && !(dead_ok && r==actor && m->Z(r)==0xF && !a->is_alive()) && (m->X(r)!=a->get_x() || m->Y(r)!=a->get_y() || m->Z(r)!=a->get_z()))
                 { stop("sleep: deleted actor differs from numeric model slot"); return false; }
             if(deleted.count(r))
             {
-                std::set<Obj *> model_children, actual_children;
+                std::set<Obj *> model_children, actual_children, in_file;
                 for(int c=m->nxt[r];c>=0 && (m->flags[c]&0x18) && m->is_desc(r,c);c=m->nxt[c])
                     if(m->parent(c)==r)
                     {
@@ -6411,10 +6428,24 @@ bool U6ObjListBridge::sleep_prepare(const U6ObjList::Mem &trial, const U6Death::
                         model_children.insert(rec_obj[c]);
                     }
                 U6LList *inv=a->get_inventory_list();
-                for(U6Link *k=inv?inv->start():NULL;k;k=k->next) actual_children.insert((Obj *)k->data);
-                if(model_children!=actual_children) { stop("sleep: actor inventory ownership differs"); return false; }
+                for(U6Link *k=inv?inv->start():NULL;k;k=k->next)
+                {
+                    Obj *held=(Obj *)k->data;
+                    // plan 112d: Armageddon deletes far actors too - what such an actor holds waits in its block's file
+                    // (no record now, nuvie has every block's objects): 0x1AC65 does not see it, it stays held
+                    if(dead_ok && block_filed(held)) in_file.insert(held); else actual_children.insert(held);
+                }
+                if(model_children!=actual_children)
+                {
+                    std::string e = "sleep: actor inventory ownership differs"; char q[60];
+                    snprintf(q, sizeof(q), " (actor %d: model %d, nuvie %d;", r, (int)model_children.size(), (int)actual_children.size()); e += q;
+                    for(std::set<Obj *>::iterator k=actual_children.begin();k!=actual_children.end() && e.size()<200;++k)
+                        if(!model_children.count(*k)) { snprintf(q, sizeof(q), " type %x record %d", (*k)->obj_n, obj_record(*k)); e += q; }
+                    stop(e + ")"); return false;
+                }
                 for(int k=0;k<ACTOR_MAX_READIED_OBJECTS;++k)
-                    if(a->inventory_get_readied_object(k) && !actual_children.count(a->inventory_get_readied_object(k)))
+                    if(a->inventory_get_readied_object(k) && !actual_children.count(a->inventory_get_readied_object(k))
+                       && !in_file.count(a->inventory_get_readied_object(k)))
                         { stop("sleep: readied object outside inventory"); return false; }
             }
             continue;
@@ -6453,7 +6484,12 @@ bool U6ObjListBridge::sleep_prepare(const U6ObjList::Mem &trial, const U6Death::
             Obj *child=rec_obj[c];
             if(!child || destroyed_bound.count(child) || obj_record(child)!=c || u6_objw(child)!=m->objw[c]
                || u6_qword(child)!=m->qty[c] || ((child->status^m->flags[c])&0x21))
-                { stop("sleep: child subtree payload differs"); return false; }
+                {
+                    char e[200];
+                    snprintf(e, sizeof(e), "sleep: child subtree payload differs (record %d of %d: word %x / %x, quantity %x / %x, flags %x / status %x)", c, r,
+                             m->objw[c], child ? u6_objw(child) : -1, m->qty[c], child ? u6_qword(child) : -1, m->flags[c], child ? child->status : 0);
+                    stop(e); return false;
+                }
             if(c!=r && child->get_container_obj()!=rec_obj[m->parent(c)])
                 { stop("sleep: child subtree parent pointer differs"); return false; }
             for(U6Link *k=child->container?child->container->start():NULL;k;k=k->next)
@@ -6475,6 +6511,9 @@ bool U6ObjListBridge::sleep_prepare(const U6ObjList::Mem &trial, const U6Death::
                 if(n!=actor || detach.count(o)) { stop("sleep: another actor owns a selected body"); return false; }
                 detach.insert(o);
             }
+            // plan 112d: a far actor's body in a block file not read - 0x1A62D finds no record on the map: the file keeps
+            // it as an ordinary map object
+            else if(deleted.count(n) && dead_ok && n==actor && block_filed(o)) detach.insert(o);
             else if(deleted.count(n)) { stop("sleep: actor release would abandon a body"); return false; }
         }
     }
@@ -6585,10 +6624,29 @@ bool U6ObjListBridge::actor_sleep_look(Actor *actor, bool dismounted, int captur
 // ---- plan 103c: the resurrection routine 0x1890C -----------------------------------------------------------------
 
 namespace {
-struct ResHazard        // plan 112c: 0x1B26F's 0x12F9B on the trial copy: the first actor put on a damaging square
+// plan 112c / 112d: 0x1B26F's 0x12F9B on the trial copy. The first relocation (0x1B112, the corpse's top square) finds the
+// actor still dead: 0x12CCD only sets its movement flag 8, which the second one (the free square) clears; the picked record
+// is shown (0x13108). The second one's pick is applied by the caller after the commit
+struct ResHazard
 {
-    U6ObjListBridge *b; U6ObjList::Mem *s; int hit;
-    static void run(void *ctx, int r) { ResHazard *h = (ResHazard *)ctx; if(h->hit < 0 && h->b->hazard_on(h->s, r)) h->hit = r; }
+    U6ObjListBridge *b; U6ObjList::Mem *s;
+    int shown;                         // the first pass's record (-1 none)
+    int hit, kind, rec, tile;          // the second pass's actor and pick
+    bool early;                        // a pick for an actor alive in 0x1B112 (a corpse of a living actor: not translated)
+    int passes;
+    static void run(void *ctx, int r)
+    {
+        ResHazard *h = (ResHazard *)ctx;
+        int rec, tile;
+        const int k = h->b->hazard_on(h->s, r, &rec, &tile);
+        const bool dead = (h->s->astat[r] & 0x10) != 0;
+        h->passes++;
+        if(!k) return;
+        if(k == 2) h->s->flags[rec] &= 0xFD;
+        if(dead) { if(k == 2) h->shown = rec; return; }
+        if(h->passes == 1 || h->hit >= 0) h->early = true;
+        h->hit = r; h->kind = k; h->rec = rec; h->tile = tile;
+    }
 };
 struct ResCanMove : public U6Resurrect::Callbacks
 {
@@ -7212,7 +7270,7 @@ bool U6ObjListBridge::gather_damaging(U6ObjList::Mem &s, int r)
  * (the original usually enters with 06E6 = 1) and switched off again (the core leaves 06E6 = 1). */
 /* [U6 orig] plan 112c: corpse >= 0 is 0x22B02(corpse) alone, called by the talk's RESURRECT (0x2075B) and the Resurrect spell
  * (0x22E40): 2C54 is the live selector (0x1EF66 refuses aboard), 0x25D7F's leader roster[2C54] and ds:17B2 1 (0x29317 and
- * 0x2E0FE set it back), ds:06E6 1 (0x1B26F's 0x12F9B: a damaging square is a named stop) */
+ * 0x2E0FE set it back), ds:06E6 1 (0x1B26F's 0x12F9B: ResHazard, res_land) */
 bool U6ObjListBridge::resurrect_party(int corpse)
 {
     if(!shadow)
@@ -7272,17 +7330,17 @@ bool U6ObjListBridge::resurrect_party(int corpse)
     pc.ps = &ps; pc.minute = game->get_clock()->get_minute();
     std::vector<int> tdmg;
     s->dat06e6 = 1; s->move_flags = ra->mf; s->tile_damage = res_tile_damage; s->tile_damage_ctx = &tdmg;
-    int hazard = -1;
+    ResHazard rh = { this, s, -1, -1, 0, -1, -1, false, 0 };
     if(corpse >= 0)
     {
         Player *pl = game->get_player();
         const int slot = pl->u6_selected_slot();
         ps.d2c54 = pl->u6_aboard() ? ra->party_n0 : slot >= 0 ? slot : 0xFF;
         rc.leader = pl->u6_selected_num(); rc.swap = true;
-        ResHazard rh = { this, s, -1 };
         s->tile_damage = ResHazard::run; s->tile_damage_ctx = &rh;
+        ps.hold_join = true;
         U6Resurrect::revive(ps, corpse);
-        hazard = rh.hit;
+        if(ps.held >= 0 && rh.hit < 0) { U6Resurrect::party_add(ps, ps.held); ps.held = -1; }  // (nothing between them)
     }
     else
         U6Resurrect::resurrect_party(ps);
@@ -7290,8 +7348,10 @@ bool U6ObjListBridge::resurrect_party(int corpse)
     res_b6b3 = ps.b6b3;                                  // plan 109i-42 §247: 1890C:69's last corpse (0: none found)
     ra->party_n = ps.party_n;
     b[0] = 0;
-    if(hazard >= 0)
-        snprintf(b, sizeof(b), "resurrection: actor %d raised on a damaging square (0x12F9B inside 0x22B02: not translated)", hazard);
+    if(rh.early)
+        snprintf(b, sizeof(b), "resurrection: actor %d, alive, moved onto a damaging square by 0x1B112 (not translated)", rh.hit);
+    else if(rh.shown >= 0 && !(rh.shown < 0x100 ? am->get_actor((uint8)rh.shown) != NULL : rec_obj[rh.shown] != NULL))
+        snprintf(b, sizeof(b), "resurrection: the damaging record %d has no object", rh.shown);
     else if(rc.fail)
         snprintf(b, sizeof(b), "resurrection: a searched square is not loaded or holds a record without an object");
     else if(ps.complex)
@@ -7441,7 +7501,44 @@ bool U6ObjListBridge::resurrect_party(int corpse)
     // [U6 orig] plan 109i-42 §247: 0x1890C:69 left B6B3 = the last corpse it found (actor ids 0..223); none: unchanged
     if(shadow && res_b6b3 != 0)
         Game::get_game()->get_event()->u6_pick_rec = res_b6b3;
+    if(corpse >= 0 && shadow)
+        res_land(rh.passes, rh.shown, rh.hit, rh.kind, rh.rec, rh.tile, ps.held);
     return true;
+}
+
+/* [U6 orig] plan 112d: what 0x22B02 does on the square the raised actor was put on, after the commit: the record 0x1B112's
+ * 0x12F9B picked is shown (0x13108), the landing's 0x12F9B -> 0x12CCD (0x1B578; HP is 1, so any damage kills again: a new
+ * corpse, the roster has no slot for it), then 0x22CFC: 0x1EF66 looks at the status bit 0x80 alone and takes a member who
+ * died again as well */
+void U6ObjListBridge::res_land(int passes, int shown, int hit, int kind, int rec, int tile, int held)
+{
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    if(shown >= 0)
+    {
+        if(shown < 0x100) am->get_actor((uint8)shown)->u6_and_obj_flags(0xFD);
+        else rec_obj[shown]->set_invisible(false);
+    }
+    if(hit < 0)
+        return;
+    const unsigned gen = model_generation;
+    Actor *a = am->get_actor((uint8)hit);
+    if(passes > 0) a->set_hit_flag(false);               // 0x1B589
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST resurrection: actor %d raised on a damaging square, tile %d record %d\n", hit, tile, rec);
+    hazard_apply(a, kind, rec, tile);
+    if(gen != model_generation)
+        return;
+    if(!a->is_alive()) a->set_hit_flag(false);           // 0x1AFFA's relocation to level 0xF clears it again
+    // (a hit that stopped the shadow: the join follows all the same, on nuvie's side)
+    Party *party = Game::get_game()->get_party();
+    if(held < 0 || !(a->u6_status_byte() & 0x80) || Game::get_game()->get_player()->u6_aboard() || party->get_party_size() >= 8)
+        return;
+    party->u6_dead_kept_erase((uint8)held);
+    if(!party->add_actor(a))
+        return;
+    a->u6_set_worktype_byte(1); a->u6_set_combat_mode_byte(3);
+    if(!a->is_alive()) party->u6_dead_kept_insert((uint8)held);
+    if(shadow) { m->astat[held] = a->u6_status_byte(); verify(); }
 }
 
 /* the actor values of 0x1890C on nuvie's actors (before verify): position and visibility of a raised actor, its word,
@@ -8049,16 +8146,17 @@ bool U6ObjListBridge::step_hazard(Actor *a, bool player_step)
 }
 
 /* plan 112c: 0x12F9B's selection for actor r on the trial copy s (its own flag 8 is clear by then: 0x1B589) */
-bool U6ObjListBridge::hazard_on(U6ObjList::Mem *s, int r)
+int U6ObjListBridge::hazard_on(U6ObjList::Mem *s, int r, int *rec, int *tile)
 {
     Actor *ac = Game::get_game()->get_actor_manager()->get_actor((uint8)r);
-    if(ac) ac->set_hit_flag(false);
-    int rec, tile;
+    const bool was = ac && ac->is_hit();
+    if(was) ac->set_hit_flag(false);
     U6ObjList::Mem *live = m;
     m = s;
-    const int k = search_hazard(r, &rec, &tile);
+    const int k = search_hazard(r, rec, tile);
     m = live;
-    return k != 0;
+    if(was) ac->set_hit_flag(true);
+    return k;
 }
 
 void U6ObjListBridge::sync_qty(int t)
@@ -8094,6 +8192,108 @@ int U6ObjListBridge::converse_resurrect(Actor *owner)
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST converse RESURRECT: owner %d corpse %d quality %d\n", owner->get_actor_num(), r, (m->qty[r] >> 8) & 0xFF);
     return resurrect_party(r) ? 1 : -1;                  // (1 also when the apply stopped: the corpse is used)
+}
+
+/* [U6 orig] plan 112d: 0x25463-0x2547D - 0x1AC65 for every record 0..254 but 1 and 5: no death, the record goes (its body
+ * records with it, its things onto its square, word 0, the head of the actor free chain; status, HP, worktype and position
+ * bytes stay), a dead actor's on level 0xF as well; a ship 0x19C is refused by 0x1AC65 itself. A free record (word 0)
+ * finds no predecessor (0x1AB25 -1) and changes nothing. False: refused before anything changed, or stopped on the way (a
+ * named stop; the caller goes on the old way with those left). */
+bool U6ObjListBridge::armageddon()
+{
+    if(!shadow) return false;
+    door_flush();
+    if(!shadow) return false;
+    Game *game = Game::get_game();
+    ActorManager *am = game->get_actor_manager();
+    char b[200];
+    if(cmd_on || !txns.empty() || !m->events.empty()) { stop("armageddon: inside another operation"); return false; }
+    // (2C54 keeps its slot while 8E50 becomes 1: aboard and a member selected are bridge limits, not the original's)
+    if(game->get_player()->u6_aboard() || game->get_party()->is_in_vehicle() || game->get_player()->u6_selected_slot() != 0)
+        { stop("armageddon: aboard or another member selected (not translated)"); return false; }
+    if(!f4c_actors.empty() || !f4c_contained.empty() || !f4c_corpse.empty() || !f4c_slime.empty() || !f4c_unlinked0.empty() || !f4c_offchain.empty() || !m->dropped.empty())
+        { stop("armageddon: free L records (not translated)"); return false; }
+    sync_payload();
+    if(!shadow) return false;
+    for(int r = 0x100; r < U6ObjList::N; r++)
+        if(rec_obj[r] && !u6ol_body_type(m->objw[r])) m->qty[r] = u6_qword(rec_obj[r]) & 0xFFFF;
+    uint8 hp[0x100], wt[0x100], mf[0x100], bo[0x200];
+    for(int i = 0; i < 0x100; i++)
+    {
+        Actor *ac = am->get_actor((uint8)i);
+        hp[i] = ac->get_hp(); wt[i] = ac->get_worktype(); mf[i] = ac->get_movement_flags();
+        const uint16 w = ac->get_u6_saved_word(); bo[2 * i] = w & 0xFF; bo[2 * i + 1] = w >> 8;
+        m->astat[i] = ac->u6_status_byte();
+    }
+    uint16 cx, cy; game->get_map_window()->u6_effect_centre(cx, cy);
+    m->ctr_x = cx; m->ctr_y = cy;
+    InventoryView *iv = game->get_view_manager()->get_inventory_view();
+    const bool shown = iv && game->get_view_manager()->get_current_view() == (View *)iv;
+    const int slot = shown ? iv->get_party_member_num() : 0;
+    bool redraw = false;
+    // pass 0 on one copy: any refusal comes before the first change; pass 1 record by record on nuvie too
+    std::unique_ptr<U6ObjList::Mem> dry(new U6ObjList::Mem(*m));
+    const unsigned gen = model_generation;
+    int gone = 0;
+    for(int pass = 0; pass < 2; pass++)
+        for(int r = 0; r < 0xFF; r++)
+        {
+            if(r == 1 || r == 5) continue;
+            U6ObjList::Mem &base = pass ? *m : *dry;
+            const int w = base.objw[r], t = w & 0x3FF;
+            if(w != 0 && t == 0x19C) continue;           // 0x1ACAB
+            if(w != 0)
+                for(int c = base.first_child(r); c >= 0; c = base.next_child(r, c))
+                    if((base.objw[c] & 0x3FF) == 0x4C)
+                    {
+                        // [U6 orig] 0x1B26F refuses the amulet of submission: 0x1AC65's loop takes the same child for ever
+                        snprintf(b, sizeof(b), "armageddon: actor %d holds an amulet of submission (the original never returns)", r);
+                        stop(b); return false;
+                    }
+            std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(base));
+            trial->move_flags = mf; trial->tile_damage = NULL; trial->tile_damage_ctx = NULL;
+            trial->dat04b3 = slot; trial->dat04c0 = shown ? 0x92 : 0; trial->dat033a = 0;
+            const int pf = trial->pred_fail, kept = trial->pred_miss_kept, fn = trial->actor_free_n;
+            U6Death::State s; s.m = trial.get(); s.base_obj = bo; s.hp = hp; s.wt = wt; s.move_flags = mf;
+            s.z = trial->level; s.cx = cx; s.cy = cy; s.d2a48 = screen_exchange;
+            U6Death::del_actor_listed(s, r);
+            if(w == 0)
+            {
+                bool plain = trial->pred_fail == pf + 1 && trial->actor_free_n == fn && s.bodies.empty() && !s.complex;
+                for(size_t i = 0; i < s.acts.size(); i++) if(s.acts[i].r != r) plain = false;
+                if(!plain) { snprintf(b, sizeof(b), "armageddon: the empty record %d is not a plain free one (not translated)", r); stop(b); return false; }
+                trial->pred_fail = pf; trial->pred_miss_kept = kept; trial->events = base.events;
+            }
+            if(trial->pred_fail != base.pred_fail || trial->uninit != base.uninit || trial->hang != base.hang || trial->ub_events != base.ub_events || s.complex)
+                { snprintf(b, sizeof(b), "armageddon: the deletion of record %d is not defined / not listed (pred %d complex %d)", r, trial->pred_fail, (int)s.complex); stop(b); return false; }
+            if(trial->dat033a) redraw = true;
+            trial->dat04b3 = m->dat04b3; trial->dat04c0 = m->dat04c0; trial->dat033a = m->dat033a;
+            if(!pass) { trial->events = m->events; *dry = *trial; continue; }
+            // the things keep their record's take / temporary bits on the ground (0x1B26F: flags & 0xE7); nuvie's inventory sets
+            // its own on what is held
+            if(w != 0)
+                for(int c = m->nxt[r], g = 0; c >= 0 && g < U6ObjList::N && (m->flags[c] & 0x18) && m->is_desc(r, c); c = m->nxt[c], g++)
+                    if(rec_obj[c]) rec_obj[c]->status = (rec_obj[c]->status & ~(OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY)) | (m->flags[c] & 0x21);
+            std::set<int> push; std::set<Obj *> detach;
+            if(w != 0 && !sleep_prepare(*trial, s, r, push, detach, true)) return false;
+            // (the last reader of the copy: its hooks are not the live model's)
+            trial->move_flags = m->move_flags; trial->tile_damage = m->tile_damage; trial->tile_damage_ctx = m->tile_damage_ctx;
+            *m = *trial;
+            if(w == 0) continue;
+            std::list<Obj *> *parts = am->get_actor((uint8)r)->get_surrounding_obj_list();
+            for(std::set<Obj *>::iterator i = detach.begin(); i != detach.end(); ++i)
+            {
+                if(parts) parts->remove(*i);
+                (*i)->set_actor_obj(false);
+            }
+            attack_apply(s.acts, "armageddon", false, true, &push);
+            if(!shadow || gen != model_generation) return false;
+            gone++;
+        }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST armageddon: %d records deleted, free chain %d head %d, redraw %d\n", gone, m->actor_free_n, m->actor_free, (int)redraw);
+    if(redraw) game->get_view_manager()->u6_set_033a();  // 0x1AC7D-0x1AC9A
+    return true;
 }
 
 int U6ObjListBridge::converse_holder(Actor *member, int t, int q)
@@ -17463,6 +17663,12 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
     st.hour = clock->get_hour(); st.day = clock->get_day(); st.cb = &cb;
     st.f2c63 = clock->get_timer(7); st.f2c66 = clock->get_timer(10); st.f2cc2 = Game::get_game()->get_party()->is_in_combat_mode() ? 1 : 0;
     memcpy(st.g, sched_proc.g, sizeof(st.g)); st.tele_budget = sched_proc.tele_budget; st.search_count = sched_proc.search_count;
+    // plan 112d: the records Armageddon deleted. The original's pass goes on with a pending one (worktype 0x81..0x86): its
+    // relocation fails, 0x27FE6 writes its word back and it lives on as a record on the free chain that nothing on the
+    // map reaches (not drawn, not found). Not translated: such a record is left out of the run (its word stays 0)
+    if(Game::get_game()->is_armageddon())
+        for(int a = 0; a < 0x100; a++)
+            if(trial->objw[a] == 0) { if(what >= 2 && a == act) return true; wt[a] = wt0[a] = 0; }
     cb.t = trial.get(); cb.st = &st; cb.pass = what != 1; cb.br = this;
     { Actor *p = Game::get_game()->get_player()->get_actor(); cb.leader = p ? p->get_actor_num() : 1; }
     st.f17a1 = sched_f17a1 & 0xFFFF; st.avoid = 0;        // S6d-2: ds:17A1 = 1 only in the +60 key / resurrection pass
