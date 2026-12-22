@@ -506,6 +506,7 @@ void U6Actor::set_direction(uint8 d)
                          ? actor_type->frames_per_direction : 4;
  if(d >= 4)
    return;
+ U6ObjListBridge::get()->body_sync(this); // plan 112k
 
  if(walk_frame == 0)
    walk_frame_inc = 1; // loop forward
@@ -1035,6 +1036,7 @@ bool U6Actor::move(uint16 new_x, uint16 new_y, uint8 new_z, ActorMoveFlags flags
  bool active = bridge->active();
  MapCoord old_pos = get_location();
  Player *player = Game::get_game()->get_player();
+ bridge->body_sync(this); // plan 112k: a part in a written-out block stays where it is
  u6_serpent_framed = false; // set again by the bridge when it puts 0x1A17E's frames on this step (plan 102d)
  u6_door_step = false;
  bridge->txn_begin(U6OL_MOVE, this);
@@ -1717,6 +1719,7 @@ void U6Actor::do_twitch()
    else
      walk_frame = NUVIE_RAND()%actor_type->frames_per_direction;
 
+   U6ObjListBridge::get()->body_sync(this); // plan 112k: 0x12023 finds the parts in the list only
    if(has_surrounding_objs())
     {
 	 switch(obj_n)
@@ -2401,6 +2404,14 @@ inline void U6Actor::init_surrounding_obj(uint16 x, uint16 y, uint8 z, uint16 ac
  if(obj == NULL)
 	 obj = obj_manager->get_obj_of_type_from_location(actor_obj_n, 0, -1, x, y, z);
 
+ // [U6 orig] plan 112k: a load (0x14A6A) makes no part; 0x1A62D knows one by its square and type (its frame too: the
+ // bridge puts the list right once the records are bound, body_sync)
+ if(obj == NULL && Game::get_game()->get_actor_manager()->u6_pending_serpent_qty == -3)
+  {
+   obj = obj_manager->get_obj_of_type_from_location(actor_obj_n, x, y, z);
+   if(obj == NULL || obj->is_actor_obj())
+     return;
+  }
  if(obj == NULL)
   {
    obj = new Obj();

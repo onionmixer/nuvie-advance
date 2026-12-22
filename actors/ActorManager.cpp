@@ -703,6 +703,7 @@ Actor *ActorManager::get_actor(uint16 x, uint16 y, uint16 z, bool inc_surroundin
   }
   // [U6 orig] plan 112j: 0x19613 - a segment (>= 0x100) no serpent moves any more is still the head in its 4EE4 byte
   if(obj && obj->obj_n == OBJ_U6_SILVER_SERPENT && Game::get_game()->get_game_type() == NUVIE_GAME_U6
+     && obj_manager->u6_resident(obj) // (plan 112k: not one in a written-out block)
      && actors[obj->qty & 0xFF]->obj_n == OBJ_U6_SILVER_SERPENT)
 	 return actors[obj->qty & 0xFF];
 
@@ -1233,6 +1234,7 @@ inline Actor *ActorManager::find_free_temp_actor()
  * actor's square, keeping their flags except the location bits (0x1B26F) - then the record is freed. */
 void ActorManager::u6_delete_temp_actor(Actor *a)
 {
+ U6ObjListBridge::get()->body_sync(a); // plan 112k
  U6ObjListBridge::get()->note_engine_delete_actor(a->get_actor_num());
  U6LList *inv = a->get_inventory_list();
  const bool arma = Game::get_game()->is_armageddon();

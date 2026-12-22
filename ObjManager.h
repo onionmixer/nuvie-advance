@@ -195,7 +195,7 @@ class ObjManager
  void u6_update(uint16 x, uint16 y, uint16 z, bool teleport); // [U6 orig] 0x1838C list part: window, cache refresh, eggs, moongates
  void u6_cache_origin(sint16 &x, sint16 &y, sint16 &z) const { x = u6_cache_x; y = u6_cache_y; z = u6_cache_z; } // ds:BBC8/BBCA (-1: none yet)
  void u6_selftest_last_update(uint16 &x, uint16 &y, uint8 &z) const { x=last_obj_blk_x; y=last_obj_blk_y; z=last_obj_blk_z; }
- void u6_cleanup(uint16 z, uint16 cy, uint16 cx); // [U6 orig] 0x1AE6A (both phases)
+ void u6_cleanup(uint16 z, uint16 cy, uint16 cx, bool refresh = false, uint16 ly = 0, uint16 lx = 0); // [U6 orig] 0x1AE6A (both phases)
  void u6_delete_obj_spill(Obj *obj); // [U6 orig] 0x1AC65 for a map object: contents to its square, then delete
  bool temp_obj_list_add(Obj *obj);
  bool temp_obj_list_remove(Obj *obj); // public: U6EggHatch clears the temporary bit of serpent segments

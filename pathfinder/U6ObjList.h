@@ -804,7 +804,8 @@ public:
                     // [U6 orig] plan 112j: nx was read before the deletion - behind a serpent's / large body's head it can be
                     // its own part, by now on the free chain: the walk goes on along that chain, and 0x1AC65 on a record of
                     // word 0 there finds no predecessor (0x1AB25 -1) and links nothing: defined, not a broken order
-                    const bool gone = r >= 0x100 && objw[r] == 0 && first_child(r) < 0 && on_free(r);
+                    // (plan 112k: a written-out container there spills its things - 0x1B26F of a child starts at the container and finds it)
+                    const bool gone = r >= 0x100 && objw[r] == 0 && on_free(r);
                     const int pf = pred_fail, pk = pred_miss_kept;
                     last_spilled = -1;
                     del(r);
@@ -841,8 +842,10 @@ public:
         if(t == 0x19C) return true;
         if(r < 0x100)
         {
+            const size_t e0 = events.size();
             if(t == 0x176 || t == 0x19C || t > 0x1A9 || t == 0x19B) body(1, Y(r), X(r), r);
             else if(t == 0x19D) serpent(1, Y(r), X(r), r);
+            for(size_t e = e0; e < events.size(); e++) if(events[e].kind == 'D') events[e].blk = r;   // plan 112k: a part of r
         }
         for(;;)
         {

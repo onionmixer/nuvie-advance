@@ -871,12 +871,20 @@ public:
     bool f4a_drop_objects(const std::vector<int> &recs); // plan 112i
     int selftest_cut(int r);                          // plan 112i (test only)
     void body_leave(Obj *o);                           // plan 112j
+    void body_sync_loaded();                           // plan 112k: after a load, the bodies whose parts are all bound
+    void body_sync(Actor *a, bool loaded = false);                          // plan 112k: its list := the parts 0x1A62D / 0x1A17E find
+    bool ghost_hull_loaded();
+    bool arma_cleanup(bool refresh, int z, int y, int x);   // plan 112k: 0x1AE6A after Armageddon as the copy does it
+    // plan 112k: arma_cleanup deletes as after the copy's window move, which the model makes only later - objects of the
+    // blocks it reads (still in blk_objs) and of the blocks it writes out (still bound)
+    std::set<Obj *> arma_in, arma_gone; bool arma_on = false;
+    std::set<int> rec_noobj;                           // plan 112k: object records read from blk_noobj's entries
     void serpent_trim(Actor *a);                       // plan 112j: its list := the segments 0x1A17E finds
     void serpents_trim();
     bool cut_unready(int r, int torch, Actor *dest);   // plan 112j: 0x1E988 by number (torch 1 lit, 2 unlit)
     struct KegOff { int top; bool kept; std::vector<int> sub; std::vector<char> now; const char *hang; };
     const char *keg_off_plan(int r, KegOff &p);        // plan 112j: what 1AC65 does for a keg outside the main list; NULL: translated
-    void selftest_keep(int r) { if(shadow && m && r >= 0x100 && r < U6ObjList::N) m->flags[r] &= ~0x20; }   // plan 112j (test only)
+    void selftest_keep(int r) { if(shadow && m && r >= 0 && r < U6ObjList::N) m->flags[r] &= ~0x20; }   // plan 112j (test only)
     std::string selftest_keg_sweep();
     int record_flags(int r) const { return (m && r >= 0 && r < U6ObjList::N) ? m->flags[r] : 0; }
     int record_qty(int r) const { return (m && r >= 0 && r < U6ObjList::N) ? m->qty[r] : 0; }
@@ -1009,7 +1017,8 @@ private:
         if(old && old != o) obj_rec.erase(old);
         std::map<Obj *, int>::iterator it = obj_rec.find(o);
         if(it != obj_rec.end() && it->second != r && rec_obj[it->second] == o) rec_obj[it->second] = NULL;
-        rec_obj[r] = o; obj_rec[o] = r;
+        rec_obj[r] = o;
+        if(o) { obj_rec[o] = r; rec_noobj.erase(r); }
     }
     std::vector<int> engine_del_actors, model_del_actors;
     std::vector<Obj *> engine_del_objs, model_del_objs, model_del_bodies;

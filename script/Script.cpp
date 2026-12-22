@@ -6277,6 +6277,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,k); lua_pushinteger(L,last); lua_pushboolean(L,br->active()); return 3; }
     else if(!strcmp(op,"live-keep")) { // plan 112j (test only): record r and its object are no longer temporary (as a map's egg)
         int r=luaL_checkinteger(L,2); U6ObjListBridge *br=U6ObjListBridge::get(); Obj *o = br->active() ? br->record_obj(r) : NULL;
+        if(br->active() && r>=0 && r<0x100) { g->get_actor_manager()->get_actor((uint8)r)->set_obj_flag(5,false); br->selftest_keep(r); return 0; }   // (plan 112k: an actor)
         if(!o) return 0;
         if(o->status & OBJ_STATUS_TEMPORARY) { g->get_obj_manager()->temp_obj_list_remove(o); o->status &= ~OBJ_STATUS_TEMPORARY; }
         br->selftest_keep(r); lua_pushboolean(L,br->active()); return 1; }

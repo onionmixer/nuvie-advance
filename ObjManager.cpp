@@ -2168,8 +2168,11 @@ void ObjManager::u6_delete_obj_spill(Obj *obj)
  * map records in list order - a temporary one outside the box is deleted (its contents spilled; temporary
  * contents are then met later in the same pass), a permanent egg outside loses its active bit. nuvie's order
  * for phase 2 is the order objects became temporary (temp_obj_list), eggs after them. */
-void ObjManager::u6_cleanup(uint16 z, uint16 cy, uint16 cx)
+void ObjManager::u6_cleanup(uint16 z, uint16 cy, uint16 cx, bool refresh, uint16 ly, uint16 lx)
 {
+ if(Game::get_game()->is_armageddon() && U6ObjListBridge::get()->active()
+    && U6ObjListBridge::get()->arma_cleanup(refresh, z, refresh ? ly : cy, refresh ? lx : cx))
+   return; // plan 112k
  cx &= u6_coord_mask; cy &= u6_coord_mask;
  Game::get_game()->get_actor_manager()->u6_cleanup(z, cx, cy);
  // spilled temporary contents are appended to temp_obj_list; the original goes on from the last spilled record
@@ -2225,7 +2228,7 @@ void ObjManager::u6_update(uint16 x, uint16 y, uint16 z, bool teleport)
     if(getenv("U6_OBJLIST_TRACE"))
       fprintf(stderr, "U6OBJLIST cache refresh %d,%d,%d origin %d,%d\n", x, y, z, ox, oy);
     u6_coord_mask = (z == 0) ? 0x3FF : 0xFF;
-    u6_cleanup(z, oy + 0x14, ox + 0x14);
+    u6_cleanup(z, oy + 0x14, ox + 0x14, true, y, x);
     if(!current()) { if(bridge->generation() == generation) bridge->txn_end(); return; }
     u6_cache_x = ox; u6_cache_y = oy; u6_cache_z = z;
    }
