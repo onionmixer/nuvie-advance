@@ -3650,6 +3650,9 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
                                             game_type_u6() && u6_inv_src_oob >= 0, u6_inv_src_oob);
       } else
         u6_unready_effect(owner, src); // [U6 orig] 0x31AF6 (F-fade-c2b)
+      if (cls == 0 && U6ObjListBridge::get()->cut_rec(src) >= 0) // [U6 orig] plan 112k R7: 0x1B59D brings a cut record back
+        U6ObjListBridge::get()->cut_into(src, 0x10, actor, NULL, false);
+      else {
       U6ObjListBridge::get()->cmd_move_inv_begin(src, owner);
       // [U6 orig] plan 109 §513 3b-2: class 2 as gold - a new part merged into the target (0x1B701, the chosen record's
       // quality), then 0x1B8B8 over the subtree of the source's parent (3151B.c 225), not units taken from the chosen stack
@@ -3673,6 +3676,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
       else if (cls != 0 && sub)
         sub->u6_subtract_units(src->obj_n, qword, src_scope);
       U6ObjListBridge::get()->cmd_move_inv_end(cls != 0 ? U6OL_MOVE_ACTOR_STACK : U6OL_MOVE_ACTOR_OBJ, src, part, actor, NULL, qty, true);
+      }
       U6UseCode::unready_fx_obj = NULL; // (F-fade-c2b: the ring's flag / cloak's timer / fade were 0x1E937's at 0x31AF6)
       u6_move_count_current("after"); // [U6 orig] plan 109 §513 C1a / R2b-2c-2: 0x31BAD 0x1D998(roster[04B3]) after the transfer - 04B3 now
     }
@@ -3733,6 +3737,13 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
   // into: 0x1B59D refuses a container moved into its own descendant, the command goes on regardless
   Obj *dest_obj = out_of ? obj->get_container_obj() : obj;
   Actor *dest_actor = (out_of && !dest_obj) ? obj->get_actor_holding_obj() : NULL;
+  if (U6ObjListBridge::get()->cut_rec(obj) >= 0) { // [U6 orig] plan 112k R7: into a spellbook outside the main list
+    if (cls != 0)
+      U6ObjListBridge::get()->hook_unsupported("move of a stack into a cut container");
+    else
+      U6ObjListBridge::get()->cut_put_in(src, obj);
+    push_obj = NULL; // (its object is gone)
+  } else {
   U6ObjListBridge::get()->cmd_move_inv_begin(src, owner);
   bool moved = out_of || !u6_is_inside(obj, src);
   Obj *part = src;
@@ -3760,6 +3771,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
     }
   }
   U6ObjListBridge::get()->cmd_move_inv_end(cls != 0 ? U6OL_MOVE_CONT_STACK : U6OL_MOVE_CONT_OBJ, src, part, NULL, obj, qty, moved);
+  }
   scroll->display_string(u6_name(obj)); // [U6 orig] 0x31EFB: the container's name alone (plan 109i-39)
   scroll->display_string("\n");
   if (view_manager->get_current_view() == (View *)view_manager->get_inventory_view())
@@ -4739,7 +4751,10 @@ void Event::u6_drop_land() {
   int cls = u6_move_stack_class(s->obj_n);
   bool adjacent = abs((int)l.req.x - (int)l.from.x) <= 1 && abs((int)l.req.y - (int)l.from.y) <= 1;
   U6ObjListBridge *bridge = U6ObjListBridge::get(); // shadow model (plan 28 18): begin / end around each change
-  bridge->cmd_drop_begin(s, l.owner, l.qty);
+  // [U6 orig] plan 112k R7: a record outside the main list - 0x1AC65 clears its word, 0x1B59D brings it back, 0x1B26F does nothing
+  // (0x2F82E marks it); a stack kind goes as any (a new record, 0x1B8B8 over the owner's tree)
+  const bool cut = cls == 0 && bridge->cut_rec(s) >= 0;
+  if (!cut) bridge->cmd_drop_begin(s, l.owner, l.qty);
   if (!adjacent && obj_manager->is_breakable(s)) { // [U6 orig] 0x30DA1, table ds:1C12
     game->get_sound_manager()->playSfx(NUVIE_SFX_BROKEN_GLASS); // 0x30E4A before the message
     if (cls != 0) {
@@ -4747,6 +4762,8 @@ void Event::u6_drop_land() {
       if (cls == 4) u6_remove_units(obj_manager, s, l.qty);
       else l.owner->u6_subtract_units(s->obj_n, (uint16)(((uint16)s->quality << 8) | (l.qty & 0xFF)));
       bridge->cmd_drop_end(U6OL_DROP_BREAK_STACK, s, NULL, NULL, l.req.x, l.req.y, l.req.z);
+    } else if (cut) {
+      bridge->cut_delete(s);
     } else if (s->obj_n == OBJ_U6_DRAGON_EGG || s->obj_n == OBJ_U6_MIRROR) {
       s->frame_n = (s->obj_n == OBJ_U6_DRAGON_EGG) ? 1 : 2;
       obj_manager->moveto_map(s, l.req);
@@ -4770,6 +4787,11 @@ void Event::u6_drop_land() {
       bridge->cmd_drop_end(U6OL_DROP_BREAK_DELETE, s, NULL, NULL, l.req.x, l.req.y, l.req.z);
     }
     scroll->display_string("\nIt broke!\n");
+  } else if (cut) {
+    if (l.accepts && !l.support)
+      bridge->cut_into(s, 8, NULL, l.first, true);
+    else
+      bridge->cut_mark_ok(s);
   } else if (l.accepts && !l.support) { // [U6 orig] 0x30E5E: into the first record at the asked square
     // [U6 orig] plan 109 §513 3a-1: class 2 as gold - a new part (0x30EB1's 0x1B701, the chosen record's quality), then
     // 0x1B8B8 over the owner's tree (30B6A.c 124), not units taken from the chosen stack
@@ -5824,7 +5846,7 @@ void Event::u6_latch_complete() {
         input.set_loc(input.actor->get_location());
     } else {
       input.type = EVENTINPUT_OBJECT;
-      input.obj = b6b3 >= 0x100 ? U6ObjListBridge::get()->record_obj(b6b3) : NULL;
+      input.obj = b6b3 >= 0x100 ? U6ObjListBridge::get()->command_obj(b6b3) : NULL;
       input.actor = NULL;
       if (b6b3 >= 0x100 && !input.obj && getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST latch Talk: record %d has no object (recorded)\n", (int) b6b3);
@@ -5841,7 +5863,7 @@ void Event::u6_latch_complete() {
     u6_pick_command('U');
     const sint16 b = (sint16) u6_pick_rec;
     U6ObjListBridge *ob = U6ObjListBridge::get();
-    Obj *o = (ob->active() && b >= 0x100 && b < U6ObjList::N) ? ob->record_obj(b) : NULL;
+    Obj *o = (ob->active() && b >= 0x100 && b < U6ObjList::N) ? ob->command_obj(b) : NULL;
     Actor *ra = (b >= 0 && b < 0x100) ? game->get_actor_manager()->get_actor((uint8) b) : NULL;
     if (b < 0 || (!o && !ra)) {
       if (b >= 0 && getenv("U6_OBJLIST_TRACE"))
@@ -5888,7 +5910,7 @@ void Event::u6_latch_complete() {
     }
     if ((ob->model().flags[b] & 0x18) == 0) {
       Actor *ra = b < 0x100 ? game->get_actor_manager()->get_actor((uint8) b) : NULL;
-      Obj *ro = b >= 0x100 ? ob->record_obj(b) : NULL;
+      Obj *ro = b >= 0x100 ? ob->command_obj(b) : NULL;
       endAction(); // (mode = PUSH_MODE)
       if (!ra && !ro) {
         if (getenv("U6_OBJLIST_TRACE"))
@@ -5917,7 +5939,7 @@ void Event::u6_latch_complete() {
         u6_mdir = 0; // (PB-4b-5c-5b-13: 0492 0)
       return;
     }
-    Obj *o = b >= 0x100 ? ob->record_obj(b) : NULL;
+    Obj *o = b >= 0x100 ? ob->command_obj(b) : NULL;
     InventoryView *miv = view_manager->get_inventory_view();
     const bool mshown = miv && view_manager->get_current_view() == (View *) miv;
     Actor *mh = o ? o->get_actor_holding_obj() : NULL;
@@ -5937,7 +5959,7 @@ void Event::u6_latch_complete() {
       endAction();
       scroll->display_string(u6_name(o)); // (0x1D15C: the name with ds:049D's plural, 30B6A.c 30 / 3151B.c 30)
       scroll->display_string("\n");
-      usecode->ready_obj(o, o->get_actor_holding_obj());
+      u6_guard_1e8b6(o);
       view_manager->u6_cache_count_shown();
       view_manager->u6_e70f_1e272(); // [U6 orig] plan 109 §513 2b: that 0x1E272(E709) - the cells, 07CE corrected (no redraw: recorded)
       endAction(true);
@@ -5961,7 +5983,7 @@ void Event::u6_latch_complete() {
     const sint16 b = (sint16) u6_pick_rec;
     U6ObjListBridge *ob = U6ObjListBridge::get();
     const bool live = ob->active() && b >= 0 && b < U6ObjList::N;
-    Obj *o = (live && b >= 0x100) ? ob->record_obj(b) : NULL;
+    Obj *o = (live && b >= 0x100) ? ob->command_obj(b) : NULL;
     if (b < 0 || !live || (ob->model().flags[b] & 0x18) == 0 || b == u6_inv_root) {
       scroll->display_string("nothing\n");
       endAction(); // (INPUT -> DROP_MODE)
@@ -5990,7 +6012,7 @@ void Event::u6_latch_complete() {
       endAction(); // (mode = DROP_MODE)
       scroll->display_string(u6_name(o)); // (0x1D15C: the name with ds:049D's plural, 30B6A.c 30 / 3151B.c 30)
       scroll->display_string("\n");
-      usecode->ready_obj(o, o->get_actor_holding_obj());
+      u6_guard_1e8b6(o);
       view_manager->u6_cache_count_shown();
       view_manager->u6_e70f_1e272(); // [U6 orig] plan 109 §513 2b: that 0x1E272(E709) - the cells, 07CE corrected (no redraw: recorded)
       endAction(true);
@@ -6021,7 +6043,7 @@ void Event::u6_latch_complete() {
       scroll->display_string("nothing\n");
       scroll->display_prompt();
     } else if (b >= 0x100) {
-      Obj *o = ob->record_obj(b);
+      Obj *o = ob->command_obj(b);
       if (!o && getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST stop: latched Get's record %d has no object (W6-1b-6a-2c-1, recorded)\n", (int) b);
       u6_get_rec(o, at);
@@ -6070,7 +6092,7 @@ void Event::u6_latch_complete() {
     endAction(); // (mode = LOOK_MODE)
     u6_face_cursor(); // (0x146A9 turns for any pixel off the centre's box, a map pixel or not)
     Actor *ra = (b6b3 >= 0 && b6b3 < 0x100) ? game->get_actor_manager()->get_actor((uint8) b6b3) : NULL;
-    Obj *ro = b6b3 >= 0x100 ? U6ObjListBridge::get()->record_obj(b6b3) : NULL;
+    Obj *ro = b6b3 >= 0x100 ? U6ObjListBridge::get()->command_obj(b6b3) : NULL;
     const bool hidden = b6b3 == -1 || (ra && ra->is_invisible()) || (ro && (ro->status & OBJ_STATUS_INVISIBLE));
     if (u6_pick_dark) {
       scroll->display_string("Thou dost see darkness.\n");
@@ -6086,7 +6108,7 @@ void Event::u6_latch_complete() {
     u6_pick_command('L'); // (the record's own transform, 302F7.c 57-85)
     const sint16 r2 = (sint16) u6_pick_rec;
     Actor *a2 = (r2 >= 0 && r2 < 0x100) ? game->get_actor_manager()->get_actor((uint8) r2) : NULL;
-    Obj *o2 = r2 >= 0x100 ? U6ObjListBridge::get()->record_obj(r2) : NULL;
+    Obj *o2 = r2 >= 0x100 ? U6ObjListBridge::get()->command_obj(r2) : NULL;
     if (a2) {
       bool prompt = !look(a2);
       endAction(prompt);
@@ -8756,13 +8778,7 @@ bool Event::u6_unready(Obj *obj) {
   if (obj->obj_n == OBJ_U6_AMULET_OF_SUBMISSION)
     scroll->display_string("\nMagical energy prevents you from removing the amulet.\n");
   else if (obj->obj_n == OBJ_U6_TORCH && obj->frame_n == 1) {
-    // [U6 orig] 0x1E8B6 (plan 31): a lit torch is deleted, "\n" + "A torch burned out.\n" (2D32:01F3), no 0x1E937
-    U6ObjListBridge *bridge = U6ObjListBridge::get();
-    scroll->display_string("\nA torch burned out.\n");
-    bridge->cmd_unready_torch_check(obj, h);
-    usecode->destroy_obj(obj, 0, false); // unreadies it, and takes the light off when lit
-    map_window->updateBlacking();
-    bridge->cmd_unready_torch_end(obj, true); // obj is freed: not read
+    u6_burn_out_torch(obj, h); // [U6 orig] 0x1E8B6 (plan 31), no 0x1E937
     done = true;
   } else if (obj->obj_n == OBJ_U6_TORCH) {
     // [U6 orig] 0x1EA1E-0x1EA51 (plan 31): an unlit torch joins O's torch stack, 0x1AC65(r) + 0x1B701(1, 0x5A, O);
@@ -8883,6 +8899,13 @@ void Event::u6_doll_cut_pick(int r) {
     return;
   if (mode == MOVE_MODE || mode == EQUIP_MODE) {
     u6_unready_cut(r);
+    return;
+  }
+  // [U6 orig] plan 112k R7: the prompt takes the number as any - the commands read its bytes; what changes the list is the bridge's
+  // (cut_*). Pickpocket fills the cache from the main list right before its read: no cut number there
+  if (mode == INPUT_MODE && !u6_pp_read()) {
+    if (Obj *o = U6ObjListBridge::get()->cut_obj(r))
+      select_view_obj(o, view_manager->get_inventory_view()->get_inventory_widget()->get_actor());
     return;
   }
   const char *c = last_mode == USE_MODE ? "Use" : last_mode == LOOK_MODE ? "Look" : last_mode == GET_MODE ? "Get"
@@ -15151,6 +15174,27 @@ bool Event::can_get_to_actor(Actor *actor, uint16 x, uint16 y) // need the exact
   return true;
 }
 
+/* [U6 orig] 0x1E8B6 (plan 31): a readied lit torch is deleted, "\n" + "A torch burned out.\n" (2D32:01F3); obj is freed */
+void Event::u6_burn_out_torch(Obj *obj, Actor *holder) {
+  U6ObjListBridge *bridge = U6ObjListBridge::get();
+  bridge->cmd_unready_torch_check(obj, holder);
+  usecode->destroy_obj(obj, 0, false); // unreadies it, and takes the light off when lit
+  map_window->updateBlacking();
+  bridge->cmd_unready_torch_end(obj, true); // obj is freed: not read
+  scroll->display_string("\nA torch burned out.\n"); // (after 0x1AC65)
+}
+
+/* [U6 orig] plan 112k R8: Drop 0x30B6A / Move 0x3151B run 0x1E8B6 on the picked readied record - the lit torch goes whoever holds it
+ * (no party test there), in a transaction of the model as Unready's; the amulet's text and a cut record's stand-in: the usecode */
+void Event::u6_guard_1e8b6(Obj *obj) {
+  Actor *holder = obj->get_actor_holding_obj();
+  if (game_type_u6() && holder && obj->is_readied() && obj->obj_n == OBJ_U6_TORCH && obj->frame_n == 1
+      && U6ObjListBridge::get()->cut_rec(obj) < 0)
+    u6_burn_out_torch(obj, holder);
+  else
+    usecode->ready_obj(obj, holder);
+}
+
 bool Event::select_view_obj(Obj *obj, Actor *actor, const MapCoord *use_square) {
   // [U6 orig] §220o: an inventory / doll pick (0x15821: both -1, then 0x1E50A the cell, 0x1E57C.. the doll slot; B6B1 -1)
   u6_set_pick(use_square && use_square->y == 0xFFFF ? (int)use_square->x : 0, -1);
@@ -15162,9 +15206,11 @@ bool Event::select_view_obj(Obj *obj, Actor *actor, const MapCoord *use_square) 
       return false;
     if (usecode->cannot_unready(obj) && ((last_mode == DROP_MODE && drop_obj == NULL)
         || (last_mode == PUSH_MODE && push_obj == NULL))) {
+      if (game_type_u6() && U6ObjListBridge::get()->active() && U6ObjListBridge::get()->obj_record(obj) >= 0)
+        u6_pick_rec = U6ObjListBridge::get()->obj_record(obj); // [U6 orig] plan 112k R8: the read's B6B3, as select_obj
       scroll->display_string(obj_manager->look_obj(obj, false));
       scroll->display_string("\n");
-      usecode->ready_obj(obj, obj->get_actor_holding_obj());
+      u6_guard_1e8b6(obj);
       view_manager->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: the refusal's 0x1E272(E709) (30B6A.c 160, 3151B.c 120)
       view_manager->u6_e70f_1e272(); // (2b: the cells, 07CE corrected; no redraw - recorded)
       endAction(true);

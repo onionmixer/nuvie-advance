@@ -495,6 +495,8 @@ friend class Magic; // FIXME
  bool u6_raw_view(View *v, int *tk_member = NULL);            // plan 109 §513 W6-1b-2a: 0x1713C / 0x17154
  bool u6_raw_view_known(View *v, int member, std::string &why);
  bool u6_raw_root(int rec, bool reset_row = true);           // plan 109 §513 W6-1b-3a: E709 = rec, 0x1E272 (0x171E4 also 07CE = 0)
+ void u6_burn_out_torch(Obj *obj, Actor *holder); // plan 112k R8: 0x1E8B6's lit torch
+ void u6_guard_1e8b6(Obj *obj);
  bool u6_drop_map_contained(Obj *o); // plan 109 §513 R2b-2c-5 B1
  bool u6_inv_at_to() const { return u6_inv_move && !u6_inv_asking_qty; } // plan 109 §513 R2b-2c-5 M1 (test only): the inventory Move's To read
  Actor *u6_member_04b3();                                     // plan 109 §513 W6-1b-4a: roster[04B3] (04C0's view's member)

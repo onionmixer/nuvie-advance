@@ -4280,7 +4280,8 @@ static int nscript_u6_set_pick_rec(lua_State *L)
 			if(lua_toboolean(L, 2) && r >= 0x100 && U6ObjListBridge::get()->idle_for_query())
 			{
 				bool rok = false;
-				int q = U6ObjListBridge::get()->combat_resolve(r, rok);
+				// (plan 112k R9: a contained record - 0x2D04C only reads its word, no map binding to compare; as pick_transform)
+				int q = U6ObjListBridge::get()->combat_resolve(r, rok, !(U6ObjListBridge::get()->model().flags[r] & 0x18));
 				if(!rok)
 					return 0;
 				r = q;
@@ -6292,6 +6293,11 @@ static int nscript_u6_selftest_effects(lua_State *L)
         br->txn_end();
         lua_pushinteger(L,br->active()?br->obj_record(o):-1); return 1; }
     else if(!strcmp(op,"cut-record")) { lua_pushinteger(L,U6ObjListBridge::get()->selftest_cut(luaL_checkinteger(L,2))); return 1; } // plan 112i (test only)
+    else if(!strcmp(op,"cut-none")) { lua_pushboolean(L,b->selftest_cut_none()); return 1; } // plan 112k R7 (test only): cut-record's mark off when nothing is cut any more
+    else if(!strcmp(op,"rec-state")) { // plan 112k R7 (test only, read-only): record r in the main list, cut, bound, on the free chain; the free head, its count, the stand-ins
+        const int r=luaL_checkinteger(L,2); if(!b->active()) return 0; const U6ObjList::Mem &mm=b->model();
+        lua_pushboolean(L,mm.reachable(r)); lua_pushboolean(L,b->record_cut(r)); lua_pushboolean(L,b->record_obj(r)!=NULL); lua_pushboolean(L,mm.on_free_chain(r));
+        lua_pushinteger(L,mm.obj_free); lua_pushinteger(L,mm.obj_free_n); lua_pushinteger(L,b->selftest_stand_ins()); return 7; }
     else if(!strcmp(op,"keg-sweep")) { lua_pushstring(L,b->selftest_keg_sweep().c_str()); return 1; } // plan 112j (test only, read-only)
     else if(!strcmp(op,"doll-cut")) { // plan 112j (test only): the doll pick of location l when its record is cut; the number or -1
         const int r=g->get_view_manager()->u6_doll_cut((uint8)luaL_checkinteger(L,2)); if(r>=0) g->get_event()->u6_doll_cut_pick(r);

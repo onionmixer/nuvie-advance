@@ -4120,7 +4120,8 @@ bool U6UseCode::use_horse(Obj *obj, UseCodeEvent ev)
  * else the same rule on nuvie's object (a deletion takes its contents with it, the original spills them) */
 void U6UseCode::u6_consume(Obj *obj, int rule)
 {
-    if(U6ObjListBridge::get()->consume(obj, rule) >= 0)
+    const bool cut = U6ObjListBridge::get()->cut_rec(obj) >= 0; // (plan 112k R7: the stand-in stays, nothing of nuvie's goes)
+    if(U6ObjListBridge::get()->consume(obj, rule) >= 0 || cut)
         return;
     int cnt = obj->qty & 0xFF;
     bool dec = rule == U6ObjListBridge::CONSUME_LOCKPICK ? cnt != 1
@@ -5067,11 +5068,12 @@ bool U6UseCode::u6_use_torch(Obj *obj)
     if(slots) // [U6 orig] plan 109 §513 C2a: 0x326A6 reads the cache itself (its last fill: E709, or roster[04B3] after a Ready)
       { arm = vm->u6_cache_slot(2) != 0; arm2 = vm->u6_cache_slot(5) != 0; }
     uint8 count = obj->qty & 0xFF;
+    const bool cut = bridge->cut_rec(obj) >= 0;              // plan 112k R7: a torch outside the main list
     bridge->torch_use(obj, slot, shown, arm, arm2);
 
     if(obj->is_lit())                                       // 0x3267E-0x326A3
     {
-        destroy_obj(obj, 0, false);
+        if(!cut) destroy_obj(obj, 0, false);
         scroll->display_string("\nA torch burned out.\n");
         game->get_map_window()->updateBlacking();
         bridge->torch_use_end(NULL);
@@ -5151,7 +5153,7 @@ bool U6UseCode::u6_use_torch(Obj *obj)
     torch->frame_n = 1;                                     // 0x327DD-0x32813
     torch->status |= OBJ_STATUS_LIT;
     torch->qty = 0xc8; //torch duration. updated in lua advance_time()
-    if(torch->is_readied())
+    if(torch->is_readied() && !(cut && torch == obj))       // (0x13305 walks the member's records: it does not find a cut one)
         actor_manager->get_actor_holding_obj(torch)->add_light(TORCH_LIGHT_LEVEL);
     scroll->display_string("\nTorch is lit.\n");
     game->get_map_window()->updateBlacking();
@@ -5164,6 +5166,13 @@ bool U6UseCode::u6_use_torch(Obj *obj)
 void U6UseCode::extinguish_torch(Obj *obj)
 {
     assert(obj->frame_n == 1);
+    if(U6ObjListBridge::get()->cut_rec(obj) >= 0) // [U6 orig] plan 112k R7: 0x1E8B6 on a record outside the main list
+    {
+        scroll->display_string("\nA torch burned out.\n");
+        U6ObjListBridge::get()->cut_delete(obj);
+        game->get_map_window()->updateBlacking();
+        return;
+    }
 
 //  handled by Actor::inventory_remove_obj()
 //    if(obj->is_in_inventory_old())

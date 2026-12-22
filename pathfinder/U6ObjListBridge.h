@@ -700,7 +700,18 @@ public:
     U6ObjList::Mem &model() { return *m; }
     int record_word(int r) const { return (m && r >= 0 && r < U6ObjList::N) ? m->objw[r] : 0; } // plan 109 §513 C2b-1: 3548[r]
     Obj *record_obj(int r) { return (r >= 0x100 && r < U6ObjList::N) ? rec_obj[r] : NULL; }
-    int obj_record(Obj *o) { std::map<Obj *, int>::iterator it = obj_rec.find(o); return it == obj_rec.end() ? -1 : it->second; }
+    int obj_record(Obj *o) { std::map<Obj *, int>::iterator it = obj_rec.find(o); return it == obj_rec.end() ? cut_rec(o) : it->second; }
+    // plan 112k R7: a stand-in for a readied record outside the main list, picked on the doll by its number: made of the record's
+    // bytes, in no list and not bound (rec_obj NULL); one per number, filled again at every pick
+    int cut_rec(Obj *o) const { std::map<Obj *, int>::const_iterator it = cut_recs.find(o); return it != cut_recs.end() && record_cut(it->second) && !rec_obj[it->second] && m->objw[it->second] ? it->second : -1; }   // (a deleted one: none)
+    bool selftest_cut_none();
+    int selftest_stand_ins() const { return (int)cut_objs.size(); }
+    Obj *cut_obj(int r);              // the stand-in; NULL: a named stop
+    Obj *command_obj(int r);          // record_obj, or the stand-in of a cut readied record
+    bool cut_delete(Obj *o);          // 0x1AC65(r)
+    bool cut_into(Obj *o, int state, Actor *a, Obj *cont, bool ok_mark); // 0x1B59D(state, a / cont, r): back in the main list
+    bool cut_put_in(Obj *o, Obj *cut); // 0x1B59D(8, the cut record, o's record): o leaves the main list
+    void cut_mark_ok(Obj *o) { const int r = cut_rec(o); if(r >= 0) m->mark_ok(r); }   // 0x2F82E(r)
     // plan 109i-42 §115: the model's pending events bound now (a nested teleport's written-out / deleted records), and
     // whether nuvie destroyed a bound object (its binding stays until the model's own delete)
     void bind_pending() { bind_events(); }
@@ -1122,6 +1133,9 @@ private:
     bool word0_adopt(Actor *a0, const std::vector<int> &picks);
     // plan 108: the horse transaction
     Actor *hm_rider;                                     // mount: the rider whose step to the horse is already modelled
+    std::map<int, Obj *> cut_objs; std::map<Obj *, int> cut_recs;   // plan 112k R7
+    void cut_forget();
+    bool cut_fill(int r, void *parent, bool in_cont, std::set<int> &seen);
     int hm_word0;                                        // mount: the rider's word before 0x34AEC (its 0x12F9B type)
     int hm_body;                                         // mount: the back record; dismount: the deleted back record
     Obj *hm_old_body;                                    // mount: the horse's body object nuvie deletes

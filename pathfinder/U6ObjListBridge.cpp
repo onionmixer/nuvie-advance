@@ -158,6 +158,7 @@ void U6ObjListBridge::reset()
     // reads (0x1C636, the reader of odd ordinals) see it; a capture of the outgoing model stays the buffer's content
     const bool bb_carry = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
+    cut_forget();
     if(void_holder)                                      // plan 112f: nothing else owns them (the shadow is off: no hook acts)
     {
         Obj *h = void_holder; void_holder = NULL;
@@ -2723,6 +2724,13 @@ void U6ObjListBridge::hook_cont_remove(Obj *container, Obj *o)
 
 void U6ObjListBridge::hook_destroy(Obj *o)
 {
+    std::map<Obj *, int>::iterator co = cut_recs.find(o);
+    if(co != cut_recs.end())                             // plan 112k R7: no command may take a cut record's stand-in
+    {
+        cut_objs.erase(co->second); cut_recs.erase(co);
+        if(shadow) stop("the stand-in of a cut record was destroyed");
+        return;
+    }
     if(shadow && cmd_on)
         cmd_destroyed.push_back(std::make_pair(o, obj_record(o)));
     if(shadow && in_txn(U6OL_VEHICLE))
@@ -4497,6 +4505,167 @@ bool U6ObjListBridge::cut_unready(int r, int torch, Actor *dest)
     if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST unready torch: cut record %d deleted, stack %d\n", r, to);
     verify();
     return shadow;
+}
+
+/* plan 112k R7: another model - the stand-ins of the old one go (the shadow is off: no hook acts) */
+void U6ObjListBridge::cut_forget()
+{
+    std::map<int, Obj *> old; old.swap(cut_objs); cut_recs.clear();
+    for(std::map<int, Obj *>::iterator i = old.begin(); i != old.end(); ++i) if(i->second->container) i->second->container->removeAll();
+    for(std::map<int, Obj *>::iterator i = old.begin(); i != old.end(); ++i)
+        { i->second->set_noloc(); if(Game::get_game() && Game::get_game()->get_obj_manager()) delete_obj(i->second); }
+}
+
+bool U6ObjListBridge::selftest_cut_none()
+{
+    if(!shadow || free_link_live()) return false;
+    for(size_t r = 0; r < m->dropped.size(); r++) if(m->dropped[r]) return false;
+    f4a_active = false;
+    return true;
+}
+
+/* plan 112k R7: the stand-in's fields from record r's bytes (as nuvie's loader keeps them), its contents by r's own next links */
+bool U6ObjListBridge::cut_fill(int r, void *parent, bool in_cont, std::set<int> &seen)
+{
+    if(!record_cut(r) || rec_obj[r] || m->reachable(r) || !seen.insert(r).second)
+        { stop("a cut record picked on the doll holds a record of the main list (not translated)"); return false; }
+    Obj *&o = cut_objs[r];
+    if(!o) { o = new Obj(); cut_recs[o] = r; }
+    o->obj_n = m->objw[r] & 0x3FF; o->frame_n = (m->objw[r] >> 10) & 0x3F;
+    o->status = m->flags[r];
+    o->quality = (m->qty[r] >> 8) & 0xFF;
+    o->x = m->parent(r) & 0x3FF; o->y = 0; o->z = 0;
+    if(in_cont) o->set_in_container((Obj *)parent);
+    else { o->readied(); o->parent = parent; }
+    ObjManager *om = Game::get_game()->get_obj_manager();
+    o->qty = om->is_stackable(o) || o->obj_n == OBJ_U6_GOLD ? (m->qty[r] & 0xFFFF) : (m->qty[r] & 0xFF);
+    if(o->container) o->container->removeAll();
+    int n = 0;
+    for(int c = m->first_child(r); c >= 0 && c < U6ObjList::N && (m->flags[c] & 0x18) != 0; c = m->nxt[c])   // 0x19D00 (the next record or none) / 0x19D59
+    {
+        if(++n > U6ObjList::N) { stop("a cut record picked on the doll: its content walk does not end"); return false; }
+        if(m->parent(c) != r) { if(c == r) { stop("a cut record picked on the doll: its content walk does not end"); return false; } continue; }
+        if(!cut_fill(c, o, true, seen)) return false;
+        if(!o->container) o->make_container();
+        o->container->add(cut_objs[c]);
+    }
+    return true;
+}
+
+Obj *U6ObjListBridge::cut_obj(int r)
+{
+    if(!record_cut(r)) return NULL;
+    Actor *a = m->parent(r) >= 0 && m->parent(r) < 0x100 ? Game::get_game()->get_actor_manager()->get_actor((uint8)m->parent(r)) : NULL;
+    if((m->flags[r] & 0x18) != 0x18 || !a || m->objw[r] == 0)
+        { stop("a cut record picked on the doll is no readied thing of an actor any more (not translated)"); return NULL; }
+    std::set<int> seen;
+    if(!cut_fill(r, a, false, seen)) return NULL;
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST stand-in for the cut record %d type %x (%d records)\n", r, m->objw[r], (int)seen.size());
+    return cut_objs[r];
+}
+
+Obj *U6ObjListBridge::command_obj(int r)
+{
+    Obj *o = record_obj(r);
+    if(o || !record_cut(r) || (m->flags[r] & 0x18) != 0x18 || m->parent(r) < 0 || m->parent(r) >= 0x100 || m->objw[r] == 0) return o;
+    return cut_obj(r);
+}
+
+/* [U6 orig] plan 112k R7: 0x1AC65(r) without a predecessor - the word 0, the record in no list (as cut_unready's torch) */
+bool U6ObjListBridge::cut_delete(Obj *o)
+{
+    const int r = cut_rec(o);
+    if(r < 0 || cmd_on || !txns.empty()) { if(shadow) stop("deletion of a cut record: unsupported context"); return false; }
+    sync_payload();
+    if(m->first_child(r) >= 0) { stop("deletion of a cut record that holds things (not translated)"); return false; }
+    m->del_off = r;
+    const bool ok = m->del(r);
+    m->del_off = -1;
+    if(!ok || model_broken()) { stop("deletion of a cut record: undefined behaviour in the model"); return false; }
+    bind_events();
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST cut record %d deleted\n", r);
+    verify();
+    return shadow;
+}
+
+/* [U6 orig] plan 112k R7: 0x1B59D(state, target, r) has no test of 0x1AB25's result (1B5E1-1B617): without a predecessor
+ * next[-1] (ds:BDD8) takes the link behind r's run and the run goes right after the target - it is in the main list again.
+ * (A record that is on the free chain too - a free L's cut - is a live one there from now on: alloc_kind 3) */
+bool U6ObjListBridge::cut_into(Obj *o, int state, Actor *a, Obj *cont, bool ok_mark)
+{
+    const int r = cut_rec(o), dest = a ? a->get_actor_num() : obj_record(cont);
+    if(r < 0 || cmd_on || !txns.empty()) { if(shadow) stop("a cut record's move: unsupported context"); return false; }
+    sync_payload();
+    if(dest < 0 || !m->reachable(dest) || (!a && rec_obj[dest] != cont))
+        { stop("a cut record's move: its target is not in the main list"); return false; }
+    if(cut_obj(r) != o) return false;
+    std::set<int> seen;                                          // what the stand-in really holds
+    if(!cut_fill(r, o->parent, false, seen)) return false;
+    std::vector<int> run(1, r);
+    for(int c = r, e = m->tail(r); c != e; ) { c = m->nxt[c]; run.push_back(c); }
+    std::set<int> in(run.begin(), run.end());
+    bool ok = in.size() == run.size() && in == seen;
+    for(size_t i = 0; i < run.size() && ok; i++)
+        ok = record_cut(run[i]) && !rec_obj[run[i]] && cut_objs.count(run[i]) && (m->free_link >= 0 || !m->on_free_chain(run[i]));
+    if(ok)
+    {
+        std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
+        const std::vector<char> l0 = m->live_set();
+        ok = t->into_container(state, dest, r) == r && t->pred_fail == m->pred_fail + 1 && t->ub_events == m->ub_events && t->uninit == m->uninit && t->hang == m->hang;
+        const std::vector<char> l1 = t->live_set();
+        for(int i = 0; i < U6ObjList::N && ok; i++) ok = l1[i] == ((l0[i] || in.count(i)) ? 1 : 0);
+    }
+    if(!ok) { stop("a cut record's move: 0x1B59D brings back more or less than the record and its contents (not translated)"); return false; }
+    const int pf = m->pred_fail, kept = m->pred_miss_kept;
+    m->into_container(state, dest, r);
+    m->pred_fail = pf; m->pred_miss_kept = kept;                 // (the original's expected miss)
+    if(ok_mark) m->mark_ok(r);
+    for(size_t i = 0; i < run.size(); i++)
+    {
+        Obj *p = cut_objs[run[i]];
+        cut_objs.erase(run[i]); cut_recs.erase(p);               // (nuvie's own objects from now on)
+        m->dropped[run[i]] = 0;
+        if(m->f4a_dropped_objs > 0) m->f4a_dropped_objs--;
+        bind(run[i], p);
+    }
+    o->set_noloc();
+    txn_begin(U6OL_COMMAND);
+    if(a) a->inventory_add_object(o, NULL, false);
+    else Game::get_game()->get_obj_manager()->moveto_container(o, cont, false);
+    txn_end();
+    for(size_t i = 0; i < run.size(); i++) rec_obj[run[i]]->status = m->flags[run[i]];   // (0x1B59D keeps the other bits)
+    bind_events();
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST cut record %d (%d records) into %d: in the main list again\n", r, (int)run.size(), dest);
+    verify();
+    return shadow;
+}
+
+/* [U6 orig] plan 112k R7: 3151B.c 307 - a loose spell into a cut spellbook: 0x1B59D(8, the book, it) links it behind the book, so
+ * it leaves the main list too: no nuvie object, only the book's stand-in shows it */
+bool U6ObjListBridge::cut_put_in(Obj *o, Obj *cut)
+{
+    const int br = cut_rec(cut), r = obj_record(o);
+    if(br < 0 || r < 0x100 || rec_obj[r] != o || cmd_on || !txns.empty()) { if(shadow) stop("a move into a cut container: unsupported context"); return false; }
+    sync_payload();
+    std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
+    const std::vector<char> l0 = m->live_set();
+    bool ok = t->into_container(8, br, r) == r && t->pred_fail == m->pred_fail && t->ub_events == m->ub_events && t->uninit == m->uninit && t->hang == m->hang;
+    const std::vector<char> l1 = t->live_set();
+    std::vector<int> run;
+    for(int i = 0; i < U6ObjList::N && ok; i++)
+    {
+        if(l0[i] == l1[i]) continue;
+        run.push_back(i);
+        ok = l0[i] && i >= 0x100 && (i == r || m->is_desc(r, i));
+    }
+    if(!ok || run.empty()) { stop("a move into a cut container: 0x1B59D takes other records with it (not translated)"); return false; }
+    m->into_container(8, br, r);
+    for(size_t i = 0; i < run.size(); i++) { m->dropped[run[i]] = 1; m->f4a_dropped_objs++; }
+    if(!f4a_drop_objects(run)) return false;
+    bind_events();
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST record %d (%d records) into the cut record %d: out of the main list\n", r, (int)run.size(), br);
+    verify();
+    return shadow;                                       // (the book's stand-in is filled again at its next pick)
 }
 
 /* plan 112i (test only): record r with its contents taken out of the main list as a ring read leaves them (their own links
@@ -10165,6 +10334,8 @@ int U6ObjListBridge::spell_trap(Obj *lockable)
 int U6ObjListBridge::contained_add(Obj *par, int r, int qword, int type, const char *what)
 {
     char b[160];
+    // (plan 112k R7: Enchant fills the doll again before its pick, 0x1E2B5, and a trap needs a lockable thing - no cut number comes here)
+    if(cut_rec(par) >= 0) { snprintf(b, sizeof(b), "%s: into a cut record (not translated)", what); stop(b); return -1; }
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     int n = t->add_stack(qword, type, r);
     bool empty = n < 0 && pool_empty_only(*t);
@@ -12006,7 +12177,7 @@ int U6ObjListBridge::staff_first_child(Obj *staff, int *quality)
         fprintf(stderr, "U6OBJLIST staff first child of %d: %d quality %d\n", r, c, c >= 0 ? (m->qty[c] >> 8) & 0xFF : -1);
     if(c < 0) return 0;
     Obj *o = record_obj(c);
-    if(!o || bound_destroyed(o) || ((m->qty[c] >> 8) & 0xFF) != o->quality)
+    if(cut_rec(staff) == r ? !record_cut(c) || o : !o || bound_destroyed(o) || ((m->qty[c] >> 8) & 0xFF) != o->quality)
         { stop("staff: the first child has no live object of the same quality"); return -1; }
     *quality = (m->qty[c] >> 8) & 0xFF;
     return 1;
@@ -12020,7 +12191,8 @@ int U6ObjListBridge::staff_charge_use(Obj *staff, int rec, int spell)
 {
     if(!shadow) return -1;
     if(cmd_on || !txns.empty()) { stop("staff charge: inside another operation"); return -1; }
-    if(rec < 0x100 || rec >= U6ObjList::N || rec_obj[rec] != staff || !m->objw[rec])
+    const bool cut = rec >= 0 && cut_rec(staff) == rec;  // plan 112k R7: the staff and its charges are outside the main list
+    if(rec < 0x100 || rec >= U6ObjList::N || (!cut && rec_obj[rec] != staff) || !m->objw[rec])
         { stop("staff charge: the staff's record changed during the spell"); return -1; }
     sync_payload();
     if(!shadow) return -1;
@@ -12028,7 +12200,7 @@ int U6ObjListBridge::staff_charge_use(Obj *staff, int rec, int spell)
     for(int r = m->first_child(rec); r >= 0 && (m->flags[r] & 0x18) && m->is_desc(rec, r); r = m->nxt[r])
     {
         Obj *o = record_obj(r);
-        if(!o || bound_destroyed(o)) { stop("staff charge: an unbound record under the staff"); return -1; }
+        if(cut ? !record_cut(r) || o : !o || bound_destroyed(o)) { stop("staff charge: an unbound record under the staff"); return -1; }
         recs.push_back(r); old_q.push_back(m->qty[r]); objs.push_back(o);
     }
     const int qword = ((spell & 0xFF) << 8) | 1;
@@ -12042,12 +12214,17 @@ int U6ObjListBridge::staff_charge_use(Obj *staff, int rec, int spell)
         if(trial.objw[recs[i]] == 0) { if(gone >= 0) { stop("staff charge: 0x1B8B8 deleted more than one record"); return -1; } gone = (int)i; }
         else if(trial.qty[recs[i]] != old_q[i]) less = (int)i;
     }
-    if(gone >= 0 && objs[gone]->container && objs[gone]->container->start())
+    if(gone >= 0 && (cut ? m->first_child(recs[gone]) >= 0 : objs[gone]->container && objs[gone]->container->start()))
         { stop("staff charge: the used record holds objects"); return -1; }
     m->subtract(qword, 0x150, rec);
-    if(less >= 0)
+    if(less >= 0 && !cut)
         objs[less]->qty = m->qty[recs[less]] & 0xFF;
-    if(gone >= 0)
+    if(gone >= 0 && cut)
+    {   // [U6 orig] 0x1AB25 finds it from the staff: it goes on the free chain, an ordinary free record
+        m->dropped[recs[gone]] = 0;
+        if(m->f4a_dropped_objs > 0) m->f4a_dropped_objs--;
+    }
+    else if(gone >= 0)
     {
         txn_begin(U6OL_CLEANUP);
         Game::get_game()->get_usecode()->destroy_obj(objs[gone], 0, false);
@@ -12055,6 +12232,7 @@ int U6ObjListBridge::staff_charge_use(Obj *staff, int rec, int spell)
     }
     bind_events();
     verify();
+    if(cut && shadow) cut_obj(rec);
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST staff charge: staff %d spell %d record %d %s\n", rec, spell, gone >= 0 ? recs[gone] : -1,
                 gone >= 0 ? "deleted" : (less >= 0 ? "reduced" : "no match"));
@@ -13997,6 +14175,7 @@ int U6ObjListBridge::consume(Obj *k, int rule)
         k->qty = (k->qty & 0xFF00) | ((k->qty - 1) & 0xFF);
         return 0;
     }
+    if(cut_rec(k) >= 0) return cut_delete(k) ? 1 : -1;   // plan 112k R7
     // 0x1AC65(k) - its direct records first go to k's parent with k's state (into_container), on a copy first
     std::vector<int> kids;
     for(int c = m->first_child(r); c >= 0; c = m->next_child(r, c))
@@ -14205,14 +14384,16 @@ int U6ObjListBridge::torch_use(Obj *o, int viewed_slot, bool shown, bool arm, bo
     int b3 = m->dat04b3, c0 = m->dat04c0;
     m->dat04b3 = viewed_slot; m->dat04c0 = shown ? 0x92 : 0;
     uint16_t h1 = arm ? 1 : 0, h2 = arm2 ? 1 : 0;
+    if(cut_rec(o) == r) m->del_off = r;                  // plan 112k R7: a cut lit torch's deletion has no predecessor
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     U6Torch::Result tr = U6Torch::use(*t, r, h1, h2, viewed, m->level);
     bool bad = tr.kind < 0 || t->pred_fail || t->ub_events || t->uninit || t->hang;
     delete t;
     if(bad)
-        { m->dat04b3 = b3; m->dat04c0 = c0; stop("torch: undefined behaviour in the model (no free record / broken order)"); return -1; }
+        { m->dat04b3 = b3; m->dat04c0 = c0; m->del_off = -1; stop("torch: undefined behaviour in the model (no free record / broken order)"); return -1; }
     h1 = arm ? 1 : 0; h2 = arm2 ? 1 : 0;
     U6Torch::Result res = U6Torch::use(*m, r, h1, h2, viewed, m->level);
+    m->del_off = -1;
     m->dat04b3 = b3; m->dat04c0 = c0;
     bind_events();                                       // the burnt-out torch's 'D'
     torch_kind = res.kind; torch_made = res.made; torch_lit = res.lit; torch_src = o;
