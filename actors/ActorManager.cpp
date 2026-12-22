@@ -1194,12 +1194,17 @@ inline Actor *ActorManager::find_free_temp_actor()
    // horse is the model's already: u6_alloc_ungated)
    if(!u6_alloc_ungated && !U6ObjListBridge::get()->actor_alloc_allowed())
      return NULL;
+   if(!u6_alloc_ungated && U6ObjListBridge::get()->free_head_object())
+     { // plan 112f R3b: (no native number is used up either)
+     U6ObjListBridge::get()->stop("the actor free chain's head is an object record (0x1AA00 would use it as an actor: not translated)");
+     return NULL;
+     }
    // [U6 orig] 0x1AA00 takes the head of the free chain
    while(!u6_temp_free.empty())
    {
      uint8 id = u6_temp_free.front();
      const bool ghost = U6ObjListBridge::get()->arma_ghost(id); // plan 112e: 0x1AA00 reads no word
-     U6ObjListBridge::get()->ghost_taken(id); // plan 112e E4 (may stop the shadow list)
+     U6ObjListBridge::get()->ghost_taken(id); // plan 112f R3a: what it holds stays behind in the chain
      u6_temp_free.pop_front();
      if(actors[id]->obj_n == 0 || ghost)
        return actors[id];
@@ -1231,6 +1236,8 @@ void ActorManager::u6_delete_temp_actor(Actor *a)
       continue;                                          // plan 112d: in a block file not read, 0x1AC65 does not see it
     if(!a->inventory_remove_obj(c, false))
       break;
+    if(U6ObjListBridge::get()->void_level(a->get_actor_num()))
+      { U6ObjListBridge::get()->void_spill(c); continue; } // plan 112f R2: spilled on level 0xF
     c->x = a->get_x(); c->y = a->get_y(); c->z = a->get_z();
     c->status &= OBJ_STATUS_MASK_SET;
     obj_manager->add_obj(c, OBJ_ADD_TOP);
@@ -1266,7 +1273,8 @@ void ActorManager::u6_cleanup(uint16 z, uint16 cx, uint16 cy)
     if(i < 0xE0 && U6ObjListBridge::get()->arma_ghost(i))
       continue; // plan 112e: not on the chain 0x1AF1B walks
     int ax = a->get_x(), ay = a->get_y();
-    if(ax < cx - 0x14 || cx + 0x14 <= ax || ay < cy - 0x14 || cy + 0x14 <= ay || a->get_z() != z)
+    if(ax < cx - 0x14 || cx + 0x14 <= ax || ay < cy - 0x14 || cy + 0x14 <= ay || a->get_z() != z
+       || U6ObjListBridge::get()->void_level(i)) // (plan 112f: at 0,0,0 in nuvie)
       u6_delete_temp_actor(a);
    }
 }
@@ -1356,7 +1364,17 @@ inline void ActorManager::clean_temp_actor(Actor *actor)
    }
  DEBUG(0,LEVEL_INFORMATIONAL,"Removing Temp Actor #%d: %s (%x,%x,%x).\n", actor->id_n,tile_manager->lookAtTile(obj_manager->get_obj_tile_num(actor->obj_n)+actor->frame_n,0,false),actor->x,actor->y,actor->z);
  actor->obj_n = 0;
- actor->clear();
+ // [U6 orig] plan 112f R1: 0x1AC65 clears the word only; after Armageddon a fixed number's worktype and square are read again:
+ // 0x2AED5 / 0x2A3BA bring a record waiting for its schedule (0x81) back with its saved word, where it was deleted
+ const bool keep = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && actor->id_n < 0xE0 && u6_reused_fixed(actor->id_n);
+ const uint16 kx = actor->x, ky = actor->y;
+ const uint8 kz = actor->z, kwt = actor->worktype;
+ actor->clear();                                         // (its body objects go)
+ if(keep)
+   {
+    actor->x = kx; actor->y = ky; actor->z = kz;
+    actor->u6_set_worktype_byte(kwt);
+   }
 
  return;
 }

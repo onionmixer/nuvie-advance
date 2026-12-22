@@ -1051,6 +1051,7 @@ public:
     {
         int m = (z == 0) ? 0x3FF : 0xFF; x &= m; y &= m;
         if(actor_free_n == 0 || actor_free < 0) return -1; // [U6 orig] 1AA00.c 21-24: E6E2 != 0 and the head BDD6 >= 0 (C2a-3b)
+        if(actor_free >= 0x100) { uninit++; return -1; }   // plan 112f R3b: an object record as an actor (a named stop of the callers)
         int i = actor_free, i3 = head_tent(1, y, x);
         actor_free = nxt[actor_free]; actor_free_n--;
         flags[i] = 0x21; set_map_pos(i, z, y, x); objw[i] = ow; qty[i] = 1;

@@ -912,6 +912,17 @@ public:
     // (its 0x1B26F fails); cut_step_stop: the typed stop for the shapes of such a step that are not translated
     bool cut_no_pred(Actor *a);
     void ghost_taken(int r);
+    // plan 112f R2 / R3a: things of the original's memory nothing in nuvie can show - on the map chain at level 0xF (a raised
+    // record's lasting things after the cleanup), or linked in the actor free chain behind a number that was handed out
+    Obj *void_holder = NULL;
+    void void_park(Obj *o);
+    bool slot_holds(Actor *a);                             // a free number's inventory that is not simply left in the chain
+    void void_spill(Obj *o);
+    bool void_ok(int r) const;
+    int void_follows(int r) const;                         // the actor number r's run follows in the chain again, -1
+    void void_reattach();
+    bool void_level(int a) const { return shadow && m && a >= 0 && a < 0x100 && m->Z(a) == 0xF; }
+    bool free_head_object() const { return shadow && m && m->actor_free >= 0x100; }
     bool ghosts() const { return shadow && m && m->ghost_ok; }
     bool arma_ghost(int r) const { return shadow && m && m->ghost_ok && r >= 0 && r < 0x100 && m->objw[r] != 0 && m->actor_on_free(r); } // plan 112e
     void cut_step_stop(Actor *a = NULL, int nx = 0, int ny = 0, int nz = 0);

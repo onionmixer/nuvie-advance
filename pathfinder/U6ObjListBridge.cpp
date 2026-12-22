@@ -157,6 +157,11 @@ void U6ObjListBridge::reset()
     // reads (0x1C636, the reader of odd ordinals) see it; a capture of the outgoing model stays the buffer's content
     const bool bb_carry = bb_drawn_gen == model_generation && bb_drawn.size() == (size_t)U6BackBuffer::SIZE;
     ++model_generation; // do not reset effect_depth: a display's RAII scope can still be alive
+    if(void_holder)                                      // plan 112f: nothing else owns them (the shadow is off: no hook acts)
+    {
+        Obj *h = void_holder; void_holder = NULL;
+        if(Game::get_game() && Game::get_game()->get_obj_manager()) delete_obj(h);
+    }
     f4a_active = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); f4c_slime.clear(); f4c_unlinked0.clear(); f4c_a_freed = -1; ghost0 = false; blk_noobj.clear(); freed_defer = false; arrest_aboard = false; ghost_hull_out = false; ghost_hull_pending = false; recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
@@ -3331,6 +3336,7 @@ void U6ObjListBridge::verify()
         fn_view_scan("verify"); // plan 109i-42 §257: the walk's view follows every chain change while orphans exist
     if(!destroyed_bound.empty())
         { stop("nuvie destroyed an object whose record the model keeps"); return; }
+    void_reattach();                                     // plan 112f R3a
     for(std::map<int, Obj *>::const_iterator fa = f4c_contained.begin(); fa != f4c_contained.end(); ++fa)   // plan 109 §388
         if(!f4c_a_valid(fa->first))
             { stop("free L: a party member's contained record left its container (a write-out, a save aboard, a leave or a switch: not translated)"); return; }
@@ -3364,6 +3370,11 @@ void U6ObjListBridge::verify()
                                  o->obj_n, o->frame_n, f4a_parked.count(o) ? "parked" : "not parked", o == f4c_consumed ? ", the consumed object" : "");
                         stop(b); return;
                     }
+                break;
+            }
+            if(c && c == void_holder)                    // plan 112f R2 / R3a
+            {
+                if(!void_ok(r)) { snprintf(b, sizeof(b), "verify: record %d (type %x) flags %x parent %d level %x is kept off the map and is not out of reach", r, m->objw[r] & 0x3FF, m->flags[r], m->parent(r), m->Z(r)); stop(b); return; }
                 break;
             }
             if(c && c == fn_holder)
@@ -6615,8 +6626,8 @@ bool U6ObjListBridge::actor_sleep_look(Actor *actor, bool dismounted, int captur
                 break; // original 363E9 returns -1; 2B5A4 continues without testing that return value
             }
             Actor *free=slot>=0?am->get_actor((uint8)slot):NULL;
-            bool ready=free && slot==m->actor_free && free->get_obj_n()==0 && !free->get_surrounding_obj_list()
-                       && (!free->get_inventory_list() || !free->get_inventory_list()->start());
+            bool ready=free && slot==m->actor_free && (free->get_obj_n()==0 || arma_ghost(slot)) && !free->get_surrounding_obj_list()
+                       && !slot_holds(free);
             for(int i=0;free && i<ACTOR_MAX_READIED_OBJECTS;++i) if(free->inventory_get_readied_object(i)) ready=false;
             if(!ready) { stop("sleep: constructor slot ownership differs"); return false; }
             Actor *made=NULL;
@@ -7395,20 +7406,10 @@ bool U6ObjListBridge::resurrect_party(int corpse, bool first_done)
         // [U6 orig] plan 112e E4: the corpse of a temporary actor the cleanup freed since (0x1AC65: word 0, on the free chain, its
         // last position kept). Both 0x1B26F fail, 0x22B02 writes status, HP 1 and the word: a living record off the map chain,
         // the corpse's things linked behind it, until 0x1AA00 hands it out or the next 0x1AE6A deletes it (the things on its
-        // square, the temporary ones gone in the same cleanup). On level 0xF (the actor died last) the others would stay there
+        // square, the temporary ones gone in the same cleanup). On level 0xF (the actor died last) the others stay there (void_spill)
         const int fa = (s->qty[corpse] >> 8) & 0xFF;
         if(s->objw[fa] == 0 && s->actor_on_free(fa))
         {
-            bool stay = false;
-            for(int c = s->nxt[corpse], g = 0; c >= 0 && g < U6ObjList::N && (s->flags[c] & 0x18) && s->is_desc(corpse, c); c = s->nxt[c], g++)
-                if(!(s->flags[c] & 0x20)) stay = true;
-            if(stay && s->Z(fa) == 0xF)
-            {
-                delete s; delete ra;
-                snprintf(b, sizeof(b), "resurrection: the corpse of the freed actor %d holds a lasting thing (it would lie on level 0xF: not translated)", fa);
-                stop(b);
-                return false;
-            }
             s->ghost_ok = true; rc.nowhere = true;
         }
         U6Resurrect::revive(ps, corpse);
@@ -8247,8 +8248,100 @@ void U6ObjListBridge::sync_qty(int t)
  * next head is an object record */
 void U6ObjListBridge::ghost_taken(int r)
 {
-    if(arma_ghost(r) && m->first_child(r) >= 0)
-        stop("a raised record off the map chain is handed out holding things (the free chain's next head is an object: not translated)");
+    // [U6 orig] plan 112f R3a: 0x1AA00 takes r alone: ds:BDD6 = next[r], its first thing, if it holds any. The things keep their
+    // parent word but no longer follow r - 0x19D00 does not find them, the new creature starts with none
+    if(!shadow || !m) return;
+    Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+    U6LList *inv = a ? a->get_inventory_list() : NULL;
+    std::vector<Obj *> held;
+    for(U6Link *k = inv ? inv->start() : NULL; k; k = k->next)
+        if(obj_record((Obj *)k->data) >= 0) held.push_back((Obj *)k->data);
+    if(held.empty()) return;
+    txn_begin(U6OL_CLEANUP);
+    for(size_t i = 0; i < held.size(); i++)
+        if(a->inventory_remove_obj(held[i], false)) void_park(held[i]);
+    txn_end();
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST free chain: actor %d is handed out, its %d things stay in the chain\n", r, (int)held.size());
+}
+
+bool U6ObjListBridge::slot_holds(Actor *a)
+{
+    U6LList *inv = a->get_inventory_list();
+    if(!inv || !inv->start()) return false;
+    if(!shadow || !m) return true;
+    for(U6Link *k = inv->start(); k; k = k->next)
+        if(obj_record((Obj *)k->data) < 0) return true;
+    return false;                                        // (ghost_taken parks them)
+}
+
+void U6ObjListBridge::void_park(Obj *o)
+{
+    if(!void_holder) { void_holder = new Obj(); void_holder->make_container(); }
+    void_holder->container->add(o);
+    o->set_in_container(void_holder);
+}
+
+/* [U6 orig] plan 112f R2: 0x1AC65 on a record at level 0xF puts its thing on the map chain at (x & 0xFF, y & 0xFF, 0xF): the same
+ * cleanup 0x1AE6A deletes a temporary one (its contents spilled there in turn), a lasting one stays - no square query (they
+ * compare the level), no block file (0x1BD48: level 0, 0x1C473: 1..5) has it, a load is without it */
+void U6ObjListBridge::void_spill(Obj *o)
+{
+    if(!(o->status & OBJ_STATUS_TEMPORARY)) { void_park(o); return; }
+    note_engine_delete_obj(o);
+    while(o->container && o->container->start())
+    {
+        Obj *c = (Obj *)o->container->start()->data;
+        if(!o->remove(c)) break;
+        void_spill(c);
+    }
+    delete_obj(o);
+}
+
+bool U6ObjListBridge::void_ok(int r) const
+{
+    if((m->flags[r] & 0x18) == 0) return m->Z(r) == 0xF && m->reachable(r);
+    if(m->parent(r) >= 0x100) return false;
+    int a = m->actor_free;
+    for(int n = 0; a >= 0 && a < U6ObjList::N && n <= U6ObjList::N; a = m->nxt[a], n++) if(a == r) return void_follows(r) < 0;
+    return false;
+}
+
+int U6ObjListBridge::void_follows(int r) const
+{
+    const int p = m->parent(r);
+    if((m->flags[r] & 0x18) == 0 || p < 0 || p >= 0x100) return -1;
+    for(int c = m->nxt[p], n = 0; c >= 0 && c < U6ObjList::N && (m->flags[c] & 0x18) && m->is_desc(p, c) && n < U6ObjList::N; c = m->nxt[c], n++)
+        if(c == r) return p;
+    return -1;
+}
+
+/* [U6 orig] plan 112f R3a: the number is freed again while its old things are still the head of the free chain: next[a] is the
+ * first of them once more, 0x19D00 finds them under a - nuvie's actor holds them again (in the chain's order, bits kept) */
+void U6ObjListBridge::void_reattach()
+{
+    if(!shadow || !m || !void_holder) return;
+    std::vector<std::pair<int, Obj *> > back;
+    for(U6Link *k = void_holder->container->start(); k; k = k->next)
+    {
+        const int r = obj_record((Obj *)k->data), p = r >= 0 ? void_follows(r) : -1;
+        if(p < 0) continue;
+        int pos = 0;
+        for(int c = m->nxt[p]; c != r; c = m->nxt[c]) pos++;
+        back.push_back(std::make_pair(p * U6ObjList::N + pos, (Obj *)k->data));
+    }
+    if(back.empty()) return;
+    std::sort(back.begin(), back.end());
+    txn_begin(U6OL_CLEANUP);
+    for(size_t i = back.size(); i-- > 0; )               // (each is put at the list's head)
+    {
+        Obj *o = back[i].second;
+        const uint8 bits = o->status & (OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY);
+        void_holder->container->remove(o);
+        Game::get_game()->get_actor_manager()->get_actor((uint8)(back[i].first / U6ObjList::N))->inventory_add_object(o, NULL, false);
+        o->status = (o->status & ~(OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY)) | bits;
+    }
+    txn_end();
 }
 
 bool U6ObjListBridge::resurrect_corpse(Obj *body)
@@ -13082,7 +13175,7 @@ bool U6ObjListBridge::horse_dismount_ready(Actor *rider, Obj **selected_rear, ui
     int slot = am->u6_next_free_actor();
     Actor *next = slot >= 0 ? am->get_actor((uint8)slot) : NULL;
     if(!next || (next->get_obj_n() != 0 && !arma_ghost(slot)) || next->get_surrounding_obj_list()
-       || (next->get_inventory_list() && next->get_inventory_list()->start()))
+       || slot_holds(next))
         { stop("dismount: the actual free horse slot is not empty"); return false; }
     for(int i=0; i<ACTOR_MAX_READIED_OBJECTS; ++i)
         if(next->inventory_get_readied_object(i))
@@ -13125,7 +13218,7 @@ bool U6ObjListBridge::horse_dismount(Actor *rider, Obj *rear, int word, uint16 *
         { snprintf(b, sizeof(b), "dismount: the 0x1AF behind (%d) is not the selected actual rear (record %d)", ts.body, obj_record(rear)); why = b; }
     Actor *next = ts.horse >= 0 && ts.horse < 0x100 ? am->get_actor((uint8)ts.horse) : NULL;
     if(!why && (!next || am->u6_next_free_actor() != ts.horse || (next->get_obj_n() != 0 && !arma_ghost(ts.horse)) || next->get_surrounding_obj_list()
-       || (next->get_inventory_list() && next->get_inventory_list()->start())))
+       || slot_holds(next)))
         why = "dismount: the actual free horse slot is not empty or not the next free actor";
     for(int i=0; !why && i<ACTOR_MAX_READIED_OBJECTS; ++i)
         if(next->inventory_get_readied_object(i)) why = "dismount: the actual free horse slot still has readied objects";
@@ -13186,7 +13279,7 @@ bool U6ObjListBridge::f4c_a_dismount(Actor *rider, uint16 *hx, uint16 *hy, bool 
         why = "free L: an A record's dismount deletes a 0x1AF behind the record's raw square (not translated)";
     Actor *next = ts.horse >= 0 && ts.horse < 0x100 ? am->get_actor((uint8)ts.horse) : NULL;
     if(!why && (!next || am->u6_next_free_actor() != ts.horse || (next->get_obj_n() != 0 && !arma_ghost(ts.horse)) || next->get_surrounding_obj_list()
-       || (next->get_inventory_list() && next->get_inventory_list()->start())))
+       || slot_holds(next)))
         why = "dismount: the actual free horse slot is not empty or not the next free actor";
     for(int i=0; !why && i<ACTOR_MAX_READIED_OBJECTS; ++i)
         if(next->inventory_get_readied_object(i)) why = "dismount: the actual free horse slot still has readied objects";

@@ -6342,7 +6342,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"model-rec")) { // plan 109i-42 §198: read-only, record r's flags, parent, word and quantity word in the model
         int r=luaL_checkinteger(L,2); if(!b->active() || r<0 || r>=U6ObjList::N) return 0;
         const U6ObjList::Mem &mm=b->model();
-        lua_pushinteger(L,mm.flags[r]); lua_pushinteger(L,mm.parent(r)); lua_pushinteger(L,mm.objw[r]); lua_pushinteger(L,mm.qty[r]); return 4;
+        lua_pushinteger(L,mm.flags[r]); lua_pushinteger(L,mm.parent(r)); lua_pushinteger(L,mm.objw[r]); lua_pushinteger(L,mm.qty[r]);
+        lua_pushinteger(L,mm.X(r)); lua_pushinteger(L,mm.Y(r)); lua_pushinteger(L,mm.Z(r)); lua_pushinteger(L,mm.nxt[r]); return 8; // plan 112f
     }
     else if(!strcmp(op,"rec-census")) { // plan 109 §513 D2b-2b-2b (test only, read-only probe): records 0x100..N-1 as 'b' (a nuvie Obj
         // bound), 'f' (record_free), 's' (the sentinel 0x100), else 'u'; returns the counts and the 'u' records reachable from an
