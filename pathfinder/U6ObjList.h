@@ -879,7 +879,7 @@ public:
     int alloc_kind(int r, const std::vector<char> *live) const
     {
         if(r < 0 || r >= N) return 4;
-        if(r == free_link) return 1;
+        if(r == free_link) return objw[r] != 0 || reachable(r) ? 1 : 0;   // (plan 112f R5: 0: deleted since, an ordinary free one)
         if(!dropped.empty() && dropped[r]) return 5;    // plan 109 F4a-1a: cut out of the main list by the L create (back)
         bool lv = live ? (*live)[r] != 0 : reachable(r);
         if(lv) return r < 0x100 ? 2 : 3;
@@ -949,7 +949,7 @@ public:
         const bool take_cut_obj = free_link >= 0 && i >= 0x100 && !dropped.empty() && dropped[i];
         // [U6 orig] plan 109 F4a-1a: 0x1A867 splices L after i4 (1A867:34-35: nxt[L] = nxt[i4], nxt[i4] = L) while L stays
         // where it was in the main list - i4 before L or L itself closes a cycle (codex), i4 after L cuts the records between
-        const bool take_l = free_link >= 0 && i == free_link;
+        const bool take_l = free_link >= 0 && i == free_link && kind_taken == 1;
         // [U6 orig] plan 109 §456: a live object record (kind 3) - 0x1A867 splices it the same way (1A867:23-34: the free
         // head advances, the payload, nxt[i] = nxt[i4], nxt[i4] = i; no unlink from its old predecessor): the same cycle /
         // cut follows; an insertion point outside the main chain (a head inside a cut) is not decided here

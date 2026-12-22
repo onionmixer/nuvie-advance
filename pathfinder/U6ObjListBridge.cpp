@@ -4057,6 +4057,11 @@ void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, i
             fprintf(stderr, "U6OBJLIST free L: the create took cut object record %d (word %x at %d,%d,%d); its old object deleted\n", r, w, x, y, z);
         return;
     }
+    if(!live_taken && r == m->free_link && rec_obj[r] && rec_obj[r]->obj_n == 0)
+    {   // [U6 orig] plan 112f R5: L on the map as a thing of type 0 (Armageddon) - 0x1A867 overwrites it
+        if(!f4d_old_gone(r, o)) return;
+        live_taken = true;
+    }
     if(!live_taken) bind(r, o);
     if(m->f4a_front != front0)
     {
@@ -8407,7 +8412,8 @@ bool U6ObjListBridge::armageddon()
     if(party->is_in_vehicle())
     {
         Actor *v = am->get_actor(0);
-        if(!vehicle_aboard_model() || m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z())
+        // (plan 112f R5: the number can hold any actor since a switch's resurrection - 0x1AC65 looks at 0x19C only)
+        if((m->flags[0] & 0x18) != 0 || m->objw[0] == 0 || m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z())
             { stop("armageddon: aboard, record 0 is not nuvie's vehicle (not translated)"); return false; }
         sinks = (m->objw[0] & 0x3FF) != 0x19C;
         if(game->get_player()->u6_past_count())
@@ -8472,6 +8478,35 @@ bool U6ObjListBridge::armageddon()
                 fprintf(stderr, "U6OBJLIST armageddon: actor %d holds an amulet of submission behind %d things, %d records deleted before it, party %d\n",
                         r, before, gone, (int)game->get_party()->get_party_size());
                 u6_hang("armageddon", "0x1AC65");
+            }
+            // [U6 orig] plan 112f R5: the free record L that 0x1B59D linked into record 0 (free_link) is its first child: 0x1B26F puts
+            // it on the square as any thing (word 0; the free chain goes on through it into the map's list). nuvie gets a thing of
+            // type 0 there, bound to it - the form a creation that takes L leaves. (The cow's body records go before it in 0x1AC65:
+            // other squares, the same links after both)
+            if(r == 0 && sinks && base.free_link >= 0x100 && base.first_child(0) == base.free_link && base.objw[base.free_link] == 0)
+            {
+                const int L = base.free_link;
+                std::unique_ptr<U6ObjList::Mem> one(new U6ObjList::Mem(base));
+                one->move_flags = mf; one->tile_damage = NULL; one->tile_damage_ctx = NULL;
+                if(rec_obj[L] || one->relocate(L, one->Z(0), one->Y(0), one->X(0)) < 0 || one->pred_fail != base.pred_fail || one->uninit != base.uninit
+                   || one->hang != base.hang || one->ub_events != base.ub_events)
+                    { stop("armageddon: the free record inside record 0 does not go onto the map (not translated)"); return false; }
+                one->move_flags = base.move_flags; one->tile_damage = base.tile_damage; one->tile_damage_ctx = base.tile_damage_ctx;
+                base = *one;
+                if(pass)
+                {
+                    Obj *lo = new_obj(0, 0, m->X(L), m->Y(L), m->Z(L));
+                    lo->qty = m->qty[L] & 0xFF; lo->quality = (m->qty[L] >> 8) & 0xFF;
+                    lo->status |= OBJ_STATUS_TEMPORARY;  // (0x1AE6A deletes a record of word 0 outside its box whatever its flags)
+                    if(m->flags[L] & 0x01) lo->status |= OBJ_STATUS_OK_TO_TAKE;
+                    txn_begin(U6OL_COMMAND);
+                    game->get_obj_manager()->add_obj(lo, true);
+                    txn_end();
+                    bind(L, lo);
+                    if(getenv("U6_OBJLIST_TRACE"))
+                        fprintf(stderr, "U6OBJLIST armageddon: the free record %d onto %d,%d,%d, next %d\n", L, m->X(L), m->Y(L), m->Z(L), m->nxt[L]);
+                    if(!shadow || gen != model_generation) return false;
+                }
             }
             // [U6 orig] plan 112f R4c: a companion inside the ship (flags 0x10, parent 0) - 0x1ADAF puts its things into record 0
             // (0x1B59D(0x10, 0, c)), one by one at the head; then the record goes without any
