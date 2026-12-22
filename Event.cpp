@@ -3623,8 +3623,10 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
         w = (uint16)(obj_manager->get_obj_weight_unscaled(src->obj_n) * qty);
         if (u6_reduced_weight(src->obj_n))
           w = (uint16)((sint16)w / 10);
-      } else
+      } else {
+        U6ObjListBridge::get()->cut_ring_walk(src, "move", "0x1D957"); // [U6 orig] plan 112l O1: 3151B.c 0x1D957 over the moved record
         w = (uint16)(u6_weight_own(obj_manager, src) + u6_weight_desc(obj_manager, src));
+      }
       sint16 cap = (sint16)(actor->get_strength() * 20);
       // [U6 orig] plan 109 §513 C1b: 0x31AC4 reads the cache 0x31A5E just counted over the target
       sint16 total = (sint16)(uint16)(w + (view_manager->u6_cache_classic() ? view_manager->u6_cache_load() : u6_carry_total(obj_manager, actor)));
@@ -8855,11 +8857,21 @@ bool Event::u6_unready(Obj *obj) {
 bool Event::u6_unready_cut(int r) {
   U6ObjListBridge *bridge = U6ObjListBridge::get();
   Actor *m = u6_member_04b3();
-  if (!m || view_manager->u6_oob >= 0) {
-    bridge->hook_unsupported("unready of a record cut out of the main list with 04B3 past the roster");
+  const bool oob = view_manager->u6_oob >= 0;
+  const int w = bridge->record_word(r), t = w & 0x3FF, f = w >> 10;
+  if (!m && !oob) {
+    bridge->hook_unsupported("unready of a record cut out of the main list without a member");
     return false;
   }
-  const int w = bridge->record_word(r), t = w & 0x3FF, f = w >> 10;
+  if (oob) { // [U6 orig] plan 112l O3: 1E988 does not ask for the list - u6_unready's own stops, before any change
+    if (!m)
+      return false;
+    Obj probe; // (the gate reads the type and frame only)
+    probe.obj_n = (uint16)t;
+    probe.frame_n = (uint8)f;
+    if (!u6_oob_gate(&probe, m, m, false))
+      return false;
+  }
   const int tile = obj_manager->get_obj_tile_num(t) + f;
   scroll->display_string("Unready-");
   scroll->display_string(game->get_tile_manager()->u6_look_text(tile, MsgScroll::u6_plural));
@@ -8867,19 +8879,19 @@ bool Event::u6_unready_cut(int r) {
   bool done = false;
   if (t != OBJ_U6_AMULET_OF_SUBMISSION)
     view_manager->u6_cache_clear_record(r, U6ObjList::slot_of_tile(tile) == 8,
-        view_manager->u6_logical_view() ? view_manager->u6_logical_view()->get_party_member_num()
-                                        : view_manager->get_inventory_view()->get_party_member_num(), false);
+        oob ? view_manager->u6_oob : view_manager->u6_logical_view() ? view_manager->u6_logical_view()->get_party_member_num()
+                                        : view_manager->get_inventory_view()->get_party_member_num(), oob);
   if (t == OBJ_U6_AMULET_OF_SUBMISSION)
     scroll->display_string("\nMagical energy prevents you from removing the amulet.\n");
   else {
     const bool lit = t == OBJ_U6_TORCH && f == 1;
-    if (lit)
-      scroll->display_string("\nA torch burned out.\n");
     if (!bridge->cut_unready(r, lit ? 1 : t == OBJ_U6_TORCH ? 2 : 0, m))
       return false; // a named stop
     done = true;
-    if (lit)
+    if (lit) {
       map_window->updateBlacking();
+      scroll->display_string("\nA torch burned out.\n"); // (1E8B6: after 0x1AC65)
+    }
     if (t == OBJ_U6_INVISIBILITY_RING || t == OBJ_U6_STORM_CLOAK) {
       if (t == OBJ_U6_INVISIBILITY_RING)
         m->set_invisible(false);

@@ -6298,6 +6298,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         const int r=luaL_checkinteger(L,2); if(!b->active()) return 0; const U6ObjList::Mem &mm=b->model();
         lua_pushboolean(L,mm.reachable(r)); lua_pushboolean(L,b->record_cut(r)); lua_pushboolean(L,b->record_obj(r)!=NULL); lua_pushboolean(L,mm.on_free_chain(r));
         lua_pushinteger(L,mm.obj_free); lua_pushinteger(L,mm.obj_free_n); lua_pushinteger(L,b->selftest_stand_ins()); return 7; }
+    else if(!strcmp(op,"cut-sweep")) { lua_pushstring(L,b->selftest_cut_sweep().c_str()); return 1; } // plan 112l (test only, read-only)
     else if(!strcmp(op,"keg-sweep")) { lua_pushstring(L,b->selftest_keg_sweep().c_str()); return 1; } // plan 112j (test only, read-only)
     else if(!strcmp(op,"doll-cut")) { // plan 112j (test only): the doll pick of location l when its record is cut; the number or -1
         const int r=g->get_view_manager()->u6_doll_cut((uint8)luaL_checkinteger(L,2)); if(r>=0) g->get_event()->u6_doll_cut_pick(r);
@@ -11284,6 +11285,7 @@ static int nscript_u6_look_weight(lua_State *L)
 {
 	Obj *o = nscript_get_obj_from_args(L, 1);
 	if(o == NULL) return 0;
+	U6ObjListBridge::get()->cut_ring_walk(o, "look", "0x1D957");
 	lua_pushinteger(L, (sint16)(uint16)Game::get_game()->get_obj_manager()->u6_obj_weight_int(o, true));
 	return 1;
 }

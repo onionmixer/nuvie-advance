@@ -705,13 +705,15 @@ public:
     // bytes, in no list and not bound (rec_obj NULL); one per number, filled again at every pick
     int cut_rec(Obj *o) const { std::map<Obj *, int>::const_iterator it = cut_recs.find(o); return it != cut_recs.end() && record_cut(it->second) && !rec_obj[it->second] && m->objw[it->second] ? it->second : -1; }   // (a deleted one: none)
     bool selftest_cut_none();
+    void cut_ring_walk(Obj *o, const char *where, const char *site); // plan 112l O1: 0x1D957 / 0x2F82E over the picked record's contents
+    std::string selftest_cut_sweep();                 // plan 112l (test only)
     int selftest_stand_ins() const { return (int)cut_objs.size(); }
     Obj *cut_obj(int r);              // the stand-in; NULL: a named stop
     Obj *command_obj(int r);          // record_obj, or the stand-in of a cut readied record
     bool cut_delete(Obj *o);          // 0x1AC65(r)
     bool cut_into(Obj *o, int state, Actor *a, Obj *cont, bool ok_mark); // 0x1B59D(state, a / cont, r): back in the main list
     bool cut_put_in(Obj *o, Obj *cut); // 0x1B59D(8, the cut record, o's record): o leaves the main list
-    void cut_mark_ok(Obj *o) { const int r = cut_rec(o); if(r >= 0) m->mark_ok(r); }   // 0x2F82E(r)
+    void cut_mark_ok(Obj *o) { const int r = cut_rec(o); cut_ring_walk(o, "drop", "0x2F82E"); if(r >= 0) m->mark_ok(r); }   // 0x2F82E(r) (plan 112l O1: it follows the contents - round a ring for ever)
     // plan 109i-42 §115: the model's pending events bound now (a nested teleport's written-out / deleted records), and
     // whether nuvie destroyed a bound object (its binding stays until the model's own delete)
     void bind_pending() { bind_events(); }
@@ -883,6 +885,7 @@ public:
     int selftest_cut(int r);                          // plan 112i (test only)
     void body_leave(Obj *o);                           // plan 112j
     void body_sync_loaded();                           // plan 112k: after a load, the bodies whose parts are all bound
+    bool body_twin(int a, int b); bool twin_part(int a, Obj *o); // plan 112l O4
     void body_sync(Actor *a, bool loaded = false);                          // plan 112k: its list := the parts 0x1A62D / 0x1A17E find
     bool ghost_hull_loaded();
     bool arma_cleanup(bool refresh, int z, int y, int x);   // plan 112k: 0x1AE6A after Armageddon as the copy does it

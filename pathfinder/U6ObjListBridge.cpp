@@ -4540,11 +4540,13 @@ bool U6ObjListBridge::cut_fill(int r, void *parent, bool in_cont, std::set<int> 
     ObjManager *om = Game::get_game()->get_obj_manager();
     o->qty = om->is_stackable(o) || o->obj_n == OBJ_U6_GOLD ? (m->qty[r] & 0xFFFF) : (m->qty[r] & 0xFF);
     if(o->container) o->container->removeAll();
+    std::set<int> mine;
     int n = 0;
     for(int c = m->first_child(r); c >= 0 && c < U6ObjList::N && (m->flags[c] & 0x18) != 0; c = m->nxt[c])   // 0x19D00 (the next record or none) / 0x19D59
     {
         if(++n > U6ObjList::N) { stop("a cut record picked on the doll: its content walk does not end"); return false; }
         if(m->parent(c) != r) { if(c == r) { stop("a cut record picked on the doll: its content walk does not end"); return false; } continue; }
+        if(!mine.insert(c).second) break;   // [U6 orig] plan 112l O1: the last content's old link names a record put in since (0x1B59D): a ring
         if(!cut_fill(c, o, true, seen)) return false;
         if(!o->container) o->make_container();
         o->container->add(cut_objs[c]);
@@ -4562,6 +4564,41 @@ Obj *U6ObjListBridge::cut_obj(int r)
     if(!cut_fill(r, a, false, seen)) return NULL;
     if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST stand-in for the cut record %d type %x (%d records)\n", r, m->objw[r], (int)seen.size());
     return cut_objs[r];
+}
+
+/* [U6 orig] plan 112l O1: 0x1D957 (Look 0x302F7 after the name; Move 0x3151B's capacity test) and 0x2F82E (Drop 0x30B6A) follow the
+ * next links while the records are contained and below r: round a ring they never end */
+void U6ObjListBridge::cut_ring_walk(Obj *o, const char *where, const char *site)
+{
+    const int r = shadow && o ? cut_rec(o) : -1;
+    if(r < 0) return;
+    int n = 0;
+    for(int c = m->nxt[r]; c >= 0 && (m->flags[c] & 0x18) != 0 && m->is_desc(r, c); c = m->nxt[c])
+        if(++n > U6ObjList::N) u6_hang(where, site);
+}
+
+/* plan 112l (test only; the list is not changed): the cut readied records of actors by what their next links reach */
+std::string U6ObjListBridge::selftest_cut_sweep()
+{
+    if(!shadow || cmd_on || !txns.empty()) return "refused";
+    sync_payload();
+    int none = 0, cut = 0, live = 0, ring = 0, first = -1;
+    for(int r = 0x100; r < U6ObjList::N; r++)
+    {
+        if(!record_cut(r) || m->reachable(r) || m->objw[r] == 0 || (m->flags[r] & 0x18) != 0x18 || m->parent(r) < 0 || m->parent(r) >= 0x100) continue;
+        std::set<int> got; bool l = false, g = false;
+        for(int c = m->first_child(r), n = 0; c >= 0 && c < U6ObjList::N && (m->flags[c] & 0x18) != 0; c = m->nxt[c])
+        {
+            if(++n > U6ObjList::N) { g = true; break; }
+            if(m->parent(c) != r) continue;
+            if(!got.insert(c).second) { g = true; break; }
+            if(m->reachable(c)) l = true;
+        }
+        if(l || g) { if(first < 0) first = r; }
+        if(g) ring++; else if(l) live++; else if(got.empty()) none++; else cut++;
+    }
+    char b[96]; snprintf(b, sizeof(b), "none %d cut %d live %d ring %d first %d", none, cut, live, ring, first);
+    return b;
 }
 
 Obj *U6ObjListBridge::command_obj(int r)
@@ -4601,6 +4638,11 @@ bool U6ObjListBridge::cut_into(Obj *o, int state, Actor *a, Obj *cont, bool ok_m
     if(cut_obj(r) != o) return false;
     std::set<int> seen;                                          // what the stand-in really holds
     if(!cut_fill(r, o->parent, false, seen)) return false;
+    {   // [U6 orig] plan 112l O1: 0x1B59D's 0x1B220 looks for the end of r's run first - every contained record, below r or not
+        int n = 0;
+        for(int c = m->nxt[r]; c >= 0 && (m->flags[c] & 0x18) != 0; c = m->nxt[c])
+            if(++n > U6ObjList::N) u6_hang("container", "0x1B220");
+    }
     std::vector<int> run(1, r);
     for(int c = r, e = m->tail(r); c != e; ) { c = m->nxt[c]; run.push_back(c); }
     std::set<int> in(run.begin(), run.end());
@@ -13566,6 +13608,31 @@ bool U6ObjListBridge::ghost_hull_loaded()
     return true;
 }
 
+/* [U6 orig] plan 112l O4: b (-1: any) is another large body of a's type on a's square (0x366B0 puts an egg's first monster on the
+ * egg's square whoever stands there): 0x1A62D / 0x19613 then give both of them the same first part */
+bool U6ObjListBridge::body_twin(int a, int b)
+{
+    const int t = m->objw[a] & 0x3FF;
+    if(t != 0x176 && t != 0x19B && !(t >= 0x1AA && t <= 0x1AE)) return false;   // (riders, 0x1AF: rear_adopt)
+    for(int i = b < 0 ? 0 : b; i < (b < 0 ? 0x100 : b + 1); i++)
+        if(i != a && (m->objw[i] & 0x3FF) == t && ((m->flags[i] | m->flags[a]) & 0x18) == 0 && m->X(i) == m->X(a) && m->Y(i) == m->Y(a) && m->Z(i) == m->Z(a))
+            return true;
+    return false;
+}
+
+/* o is a part of an actor body_twin names for a */
+bool U6ObjListBridge::twin_part(int a, Obj *o)
+{
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int k = 0; k < 0x100; k++)
+    {
+        Actor *c = body_twin(a, k) ? am->get_actor((uint8)k) : NULL;
+        std::list<Obj *> *l = c ? c->get_surrounding_obj_list() : NULL;
+        if(l && std::find(l->begin(), l->end(), o) != l->end()) return true;
+    }
+    return false;
+}
+
 /* [U6 orig] plan 112k: 0x1A62D / 0x1A17E find a large body's parts by square in the record list - a part whose block is
  * written out (0x1BD48) is not there: the body moves, turns and dies without it and it stays where it was; read again it
  * is found when it lies where the body looks (by type, frame and square; a serpent's by its number too). nuvie's list :=
@@ -13584,7 +13651,7 @@ void U6ObjListBridge::body_sync(Actor *a, bool loaded)
     // a body short of a part (left behind, cut, or none in the loaded file) looks for it again at every step, as 0x1A62D does
     const bool lacks = t == 0x176 ? n < 8 : t == 0x19B ? n < 4 : t >= 0x1AA && t <= 0x1AF ? n < 1
                        : t == 0x19D ? (n == 0 || l->back()->frame_n >= 8) : false;
-    if(loaded ? !n || (out && t == 0x19D) : !out && !lacks) return;
+    if(loaded ? !n || (out && t == 0x19D) : !out && !lacks && !body_twin(id, -1)) return;
     if((m->flags[id] & 0x18) || a->get_x() != m->X(id) || a->get_y() != m->Y(id) || a->get_z() != m->Z(id)) return;
     std::vector<int> picks;
     {
@@ -13598,10 +13665,25 @@ void U6ObjListBridge::body_sync(Actor *a, bool loaded)
             if(c->events[e].kind == 'D') picks.push_back(c->events[e].recs[0]);
     }
     std::vector<Obj *> want;
+    std::vector<std::pair<Actor *, Obj *> > lent;            // plan 112l O4: a twin's part picked - it takes a's own one of that square
     for(size_t i = 0; i < picks.size(); i++)
     {
         Obj *o = picks[i] >= 0x100 ? rec_obj[picks[i]] : NULL;
         if(!o || !o->is_on_map() || destroyed_bound.count(o)) { stop("a body part read again has no object on the map"); return; }
+        if(!loaded && l && o->is_actor_obj() && std::find(l->begin(), l->end(), o) == l->end())
+        {
+            Actor *w = NULL; Obj *own = NULL;
+            for(int k = 0; k < 0x100 && !w; k++)
+                if(body_twin(id, k))
+                {
+                    Actor *c = Game::get_game()->get_actor_manager()->get_actor((uint8)k);
+                    std::list<Obj *> *cl = c ? c->get_surrounding_obj_list() : NULL;
+                    if(cl && std::find(cl->begin(), cl->end(), o) != cl->end()) w = c;
+                }
+            for(std::list<Obj *>::iterator k = l->begin(); w && k != l->end() && !own; ++k)
+                if((*k)->x == o->x && (*k)->y == o->y && (*k)->z == o->z && obj_record(*k) >= 0x100 && std::find(picks.begin(), picks.end(), obj_record(*k)) == picks.end()) own = *k;
+            if(own) { lent.push_back(std::make_pair(w, own)); want.push_back(o); continue; }
+        }
         if(o->is_actor_obj() && (!l || std::find(l->begin(), l->end(), o) == l->end()))
             { if(loaded) return; stop("a body whose part's block was written out finds another actor's part (not translated)"); return; }
         want.push_back(o);
@@ -13620,6 +13702,14 @@ void U6ObjListBridge::body_sync(Actor *a, bool loaded)
         {
             a->add_surrounding_obj(want[i]); orphan_backs.erase(picks[i]);
             if(t != 0x19D) want[i]->quality = (uint8)id;     // (as init_surrounding_obj: nuvie's square lookup names the actor by it)
+        }
+        for(size_t i = 0; i < lent.size(); i++)              // (lent[i] stands for the i-th foreign pick: the same square)
+        {
+            std::list<Obj *> *wl = lent[i].first->get_surrounding_obj_list();
+            for(std::list<Obj *>::iterator k = wl->begin(); k != wl->end(); ++k)
+                if(std::find(want.begin(), want.end(), *k) != want.end() && (*k)->x == lent[i].second->x && (*k)->y == lent[i].second->y) { *k = lent[i].second; break; }
+            lent[i].second->set_actor_obj(true); lent[i].second->quality = lent[i].first->get_actor_num();
+            if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST body %d: a part of %d on the same square picked, %d takes record %d\n", id, lent[i].first->get_actor_num(), lent[i].first->get_actor_num(), obj_record(lent[i].second));
         }
         if(getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST body %d (type %x) at %d,%d,%d: %d parts, the walk finds %d\n", id, t, m->X(id), m->Y(id), m->Z(id), (int)now.size(), (int)want.size());
@@ -18512,7 +18602,7 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
                 }
                 Obj *o=c>=0x100 && c<U6ObjList::N ? rec_obj[c] : NULL;
                 if(!o || obj_record(o)!=c || shared_body.count(o) || body_owner.find(o)==body_owner.end()
-                   || body_owner[o]!=a || !u6ol_in_list(owner->get_surrounding_obj_list(),o)
+                   || (body_owner[o]!=a ? !body_twin(a,body_owner[o]) : !u6ol_in_list(owner->get_surrounding_obj_list(),o)) // (112l O4: both animate the first part)
                    || u6_objw(o)!=probe->objw[c] || o->x!=probe->X(c) || o->y!=probe->Y(c) || o->z!=probe->Z(c))
                 {
                     if(getenv("U6_OBJLIST_TRACE"))   // (plan 109 §421, measurement)
@@ -18577,7 +18667,7 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
                 if((a != r && !f4c_actors.count(r) && !f4c_actors.count(a)) || !o || o->get_obj_n() == 0)
                     { snprintf(b, sizeof(b), "idle: actor %d's word written by the rule of %d", r, a); stop(b); return true; }
             }
-            else if(!owner || !rec_obj[r] || !u6ol_in_list(owner->get_surrounding_obj_list(), rec_obj[r]))
+            else if(!owner || !rec_obj[r] || (!u6ol_in_list(owner->get_surrounding_obj_list(), rec_obj[r]) && !twin_part(a, rec_obj[r])))
                 { snprintf(b, sizeof(b), "idle: record %d (type %x) written by the rule of actor %d is not its body object", r, trial->objw[r] & 0x3FF, a); stop(b); return true; }
         }
     }
