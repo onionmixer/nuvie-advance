@@ -682,7 +682,8 @@ Actor *ActorManager::get_actor(uint16 x, uint16 y, uint16 z, bool inc_surroundin
  const bool skip_deleted = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->is_armageddon();
  for(i=0;i<ACTORMANAGER_MAX_ACTORS;i++)
   {
-   if(actors[i]->x == x && actors[i]->y == y && actors[i]->z == z && actors[i] != excluded_actor && !(skip_deleted && actors[i]->obj_n == 0))
+   if(actors[i]->x == x && actors[i]->y == y && actors[i]->z == z && actors[i] != excluded_actor
+      && !(skip_deleted && (actors[i]->obj_n == 0 || U6ObjListBridge::get()->arma_ghost(i)))) // (plan 112e: nor with their word back)
      return actors[i];
   }
 
@@ -1130,10 +1131,21 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
  return false;
 }
 
+/* [U6 orig] plan 112e: 0x1AC65 on a record that is on the actor free chain already (its word came back after Armageddon):
+ * no predecessor, so the word goes and the chain, the position, the worktype stay */
+bool ActorManager::u6_ghost_cleared(Actor *a)
+{
+ if(std::find(u6_temp_free.begin(), u6_temp_free.end(), a->id_n) == u6_temp_free.end()) return false;
+ U6ObjListBridge::get()->note_actor_lifetime(a->id_n);
+ a->obj_n = 0; a->frame_n = 0;
+ a->hide();
+ return true;
+}
+
 int ActorManager::u6_next_free_actor() const
 {
  for(std::list<uint8>::const_iterator i = u6_temp_free.begin(); i != u6_temp_free.end(); ++i)
-   if(actors[*i]->obj_n == 0) return *i;
+   if(actors[*i]->obj_n == 0 || U6ObjListBridge::get()->arma_ghost(*i)) return *i;
  return -1;
 }
 
@@ -1187,7 +1199,7 @@ inline Actor *ActorManager::find_free_temp_actor()
    {
      uint8 id = u6_temp_free.front();
      u6_temp_free.pop_front();
-     if(actors[id]->obj_n == 0)
+     if(actors[id]->obj_n == 0 || U6ObjListBridge::get()->arma_ghost(id)) // plan 112e: 0x1AA00 reads no word
        return actors[id];
    }
    return NULL;
@@ -1248,6 +1260,8 @@ void ActorManager::u6_cleanup(uint16 z, uint16 cx, uint16 cy)
     Actor *a = actors[i];
     if(a->obj_n == 0 || !is_temp_actor(a) || !(a->obj_flags & 0x20) || a->is_in_party())
       continue;
+    if(i < 0xE0 && U6ObjListBridge::get()->arma_ghost(i))
+      continue; // plan 112e: not on the chain 0x1AF1B walks
     int ax = a->get_x(), ay = a->get_y();
     if(ax < cx - 0x14 || cx + 0x14 <= ax || ay < cy - 0x14 || cy + 0x14 <= ay || a->get_z() != z)
       u6_delete_temp_actor(a);

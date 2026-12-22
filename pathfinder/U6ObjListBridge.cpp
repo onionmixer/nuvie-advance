@@ -121,7 +121,8 @@ struct U6ObjListBridge::GatherScope {
 // own their ordinary native payload; F alone is not a death/synchronization flag.
 static bool u6ol_dead_proxy(const U6ObjList::Mem &state, int r, Actor *actor)
 {
-    return state.Z(r) == 0xF && !actor->is_alive();
+    // (plan 112e: a dead record on the actor free chain keeps its square - its death word is the model's as well)
+    return !actor->is_alive() && (state.Z(r) == 0xF || (state.ghost_ok && state.objw[r] != 0 && state.actor_on_free(r)));
 }
 
 U6ObjListBridge *U6ObjListBridge::get()
@@ -5699,7 +5700,8 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
         for(size_t i = 0; i < freed_actors.size(); i++)
         {
             Actor *fa = Game::get_game()->get_actor_manager()->get_actor((uint8)freed_actors[i]);
-            if(fa) Game::get_game()->get_actor_manager()->clear_actor(fa);   // 0x1AC65's free chain push (ActorManager::clean_temp_actor)
+            if(fa && !(m->ghost_ok && Game::get_game()->get_actor_manager()->u6_ghost_cleared(fa)))
+                Game::get_game()->get_actor_manager()->clear_actor(fa);   // 0x1AC65's free chain push (ActorManager::clean_temp_actor)
         }
     txn_end();
     cmd_on = false;
@@ -6313,7 +6315,8 @@ try
         }
     if(model_broken())
         { stop("death: undefined behaviour in the model"); return false; }
-    if(m->objw[a] != 0 && m->Z(a) != 0xF && s.self_freed != a)
+    // (plan 112e: a record Armageddon freed whose word came back - 0x1AFFA makes the corpse, its last 0x1B26F fails: it stays)
+    if(m->objw[a] != 0 && m->Z(a) != 0xF && s.self_freed != a && !arma_ghost(a))
         { stop("death: no free record for the corpse (the original leaves the actor where it is)"); return false; }
     defer_del = model_bodies;                            // deleted by U6Actor::clear when the actor is freed
     // [U6 orig] plan 108b: a horse stays as its corpse - its rear goes inside the apply (not by U6Actor::clear)
@@ -8293,6 +8296,7 @@ bool U6ObjListBridge::armageddon()
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST armageddon: %d records deleted, free chain %d head %d, redraw %d\n", gone, m->actor_free_n, m->actor_free, (int)redraw);
     if(redraw) game->get_view_manager()->u6_set_033a();  // 0x1AC7D-0x1AC9A
+    m->ghost_ok = true;                                  // plan 112e: the schedule goes on with the deleted records
     return true;
 }
 
@@ -8729,6 +8733,7 @@ bool U6ObjListBridge::cut_no_pred(Actor *a)
     if(!shadow || !m || !a)
         return false;
     const int id = a->get_actor_num();
+    if(arma_ghost(id) && (m->flags[id] & 0x18) == 0) return true;   // plan 112e: a record with a word on the actor free chain
     if(id < 1 || id >= 0x100 || m->dropped.empty() || !m->dropped[id] || (m->flags[id] & 0x18) != 0 || m->objw[id] == 0)
         return false;
     const int pf = m->pred_fail;
@@ -8755,6 +8760,7 @@ bool U6ObjListBridge::record_no_pred(int r)
  * and a rear it does move goes through the facing's ownership checks) */
 bool U6ObjListBridge::cut_body_all_cut(Actor *a) const
 {
+    if(a && arma_ghost(a->get_actor_num())) return !a->get_surrounding_obj_list() || a->get_surrounding_obj_list()->empty();   // plan 112e: Armageddon deleted its body
     if(!shadow || !m || !a || m->dropped.empty() || a->get_obj_n() < 0x1AA || a->get_obj_n() == OBJ_U6_SILVER_SERPENT)
         return false;
     std::list<Obj *> *l = a->get_surrounding_obj_list();
@@ -12984,7 +12990,7 @@ bool U6ObjListBridge::horse_dismount_ready(Actor *rider, Obj **selected_rear, ui
     }
     int slot = am->u6_next_free_actor();
     Actor *next = slot >= 0 ? am->get_actor((uint8)slot) : NULL;
-    if(!next || next->get_obj_n() != 0 || next->get_surrounding_obj_list()
+    if(!next || (next->get_obj_n() != 0 && !arma_ghost(slot)) || next->get_surrounding_obj_list()
        || (next->get_inventory_list() && next->get_inventory_list()->start()))
         { stop("dismount: the actual free horse slot is not empty"); return false; }
     for(int i=0; i<ACTOR_MAX_READIED_OBJECTS; ++i)
@@ -13027,7 +13033,7 @@ bool U6ObjListBridge::horse_dismount(Actor *rider, Obj *rear, int word, uint16 *
     else if(ts.rear_missing || ts.body != obj_record(rear))
         { snprintf(b, sizeof(b), "dismount: the 0x1AF behind (%d) is not the selected actual rear (record %d)", ts.body, obj_record(rear)); why = b; }
     Actor *next = ts.horse >= 0 && ts.horse < 0x100 ? am->get_actor((uint8)ts.horse) : NULL;
-    if(!why && (!next || am->u6_next_free_actor() != ts.horse || next->get_obj_n() != 0 || next->get_surrounding_obj_list()
+    if(!why && (!next || am->u6_next_free_actor() != ts.horse || (next->get_obj_n() != 0 && !arma_ghost(ts.horse)) || next->get_surrounding_obj_list()
        || (next->get_inventory_list() && next->get_inventory_list()->start())))
         why = "dismount: the actual free horse slot is not empty or not the next free actor";
     for(int i=0; !why && i<ACTOR_MAX_READIED_OBJECTS; ++i)
@@ -13088,7 +13094,7 @@ bool U6ObjListBridge::f4c_a_dismount(Actor *rider, uint16 *hx, uint16 *hy, bool 
     else if(ts.body >= 0)
         why = "free L: an A record's dismount deletes a 0x1AF behind the record's raw square (not translated)";
     Actor *next = ts.horse >= 0 && ts.horse < 0x100 ? am->get_actor((uint8)ts.horse) : NULL;
-    if(!why && (!next || am->u6_next_free_actor() != ts.horse || next->get_obj_n() != 0 || next->get_surrounding_obj_list()
+    if(!why && (!next || am->u6_next_free_actor() != ts.horse || (next->get_obj_n() != 0 && !arma_ghost(ts.horse)) || next->get_surrounding_obj_list()
        || (next->get_inventory_list() && next->get_inventory_list()->start())))
         why = "dismount: the actual free horse slot is not empty or not the next free actor";
     for(int i=0; !why && i<ACTOR_MAX_READIED_OBJECTS; ++i)
@@ -13617,7 +13623,7 @@ bool U6ObjListBridge::horn_prepare(int cx, int cy, int z)
     std::vector<int> ids;
     const std::list<uint8> &free = am->u6_free_actor_ids();
     for(std::list<uint8>::const_iterator i = free.begin(); i != free.end() && ids.size() < 3; ++i)
-        if(am->get_actor(*i)->get_obj_n() == 0) ids.push_back(*i);
+        if(am->get_actor(*i)->get_obj_n() == 0 || arma_ghost(*i)) ids.push_back(*i);   // (plan 112e: 0x1AA00 reads no word)
     // (plan 109 §513 C2a-3b: after an E6E2 write the count is no chain length - the native list is compared with the chain;
     // the creations themselves follow the count, 0x1AA00's gate in find_free_temp_actor)
     int r = m->actor_free, n = std::min(3, m->e6e2_written ? m->actor_free_len() : m->actor_free_n);
@@ -17663,12 +17669,10 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
     st.hour = clock->get_hour(); st.day = clock->get_day(); st.cb = &cb;
     st.f2c63 = clock->get_timer(7); st.f2c66 = clock->get_timer(10); st.f2cc2 = Game::get_game()->get_party()->is_in_combat_mode() ? 1 : 0;
     memcpy(st.g, sched_proc.g, sizeof(st.g)); st.tele_budget = sched_proc.tele_budget; st.search_count = sched_proc.search_count;
-    // plan 112d: the records Armageddon deleted. The original's pass goes on with a pending one (worktype 0x81..0x86): its
-    // relocation fails, 0x27FE6 writes its word back and it lives on as a record on the free chain that nothing on the
-    // map reaches (not drawn, not found). Not translated: such a record is left out of the run (its word stays 0)
-    if(Game::get_game()->is_armageddon())
-        for(int a = 0; a < 0x100; a++)
-            if(trial->objw[a] == 0) { if(what >= 2 && a == act) return true; wt[a] = wt0[a] = 0; }
+    // [U6 orig] plan 112e: the pass goes on with a pending record Armageddon deleted (0x2A3BA looks at the worktype only): its
+    // relocation fails (Mem::ghost_ok), 0x27FE6 writes its word back and it lives on as a record on the actor free chain -
+    // not drawn, not found by its square, found by every loop over the numbers
+    auto freed = [&](int a) { return trial->ghost_ok && trial->actor_on_free(a); };
     cb.t = trial.get(); cb.st = &st; cb.pass = what != 1; cb.br = this;
     { Actor *p = Game::get_game()->get_player()->get_actor(); cb.leader = p ? p->get_actor_num() : 1; }
     st.f17a1 = sched_f17a1 & 0xFFFF; st.avoid = 0;        // S6d-2: ds:17A1 = 1 only in the +60 key / resurrection pass
@@ -17763,7 +17767,7 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
         if(r < 0x100)
         {
             Actor *o = am->get_actor((uint8)r);
-            if(r < 2 || r >= 0xE0 || !o || o->get_obj_n() == 0) { snprintf(b, sizeof(b), "schedule: actor %d's word changed", r); stop(b); return false; }
+            if(r < 2 || r >= 0xE0 || !o || (o->get_obj_n() == 0 && !freed(r))) { snprintf(b, sizeof(b), "schedule: actor %d's word changed", r); stop(b); return false; }
         }
         else
         {
@@ -17781,7 +17785,7 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
         touched.push_back(r);
     }
     for(int i = 0; i < 0x100; i++)
-        if(mf[i] != mf0[i] && (!am->get_actor((uint8)i) || am->get_actor((uint8)i)->get_obj_n() == 0))
+        if(mf[i] != mf0[i] && (!am->get_actor((uint8)i) || (am->get_actor((uint8)i)->get_obj_n() == 0 && !freed(i))))
             { stop("schedule: movement flags of an empty actor slot"); return false; }
     // commit (codex: the port and the facing write the separate status array - into the model's astat first)
     // S6e-2: the planner's writes - the same run again with another fill (nothing committed): written bytes agree (codex:

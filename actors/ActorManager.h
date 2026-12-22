@@ -120,6 +120,7 @@ class ActorManager
  bool u6_reused_fixed(uint8 id_n); // plan 112d
  bool create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, uint16 y, uint8 z, uint8 alignment, uint8 worktype, Actor **new_actor = NULL, bool from_egg = false, bool *cancelled = NULL);
  void u6_delete_temp_actor(Actor *actor); // [U6 orig] 0x1AC65 for a temporary actor: spill its inventory on its square, then clear
+ bool u6_ghost_cleared(Actor *a); // plan 112e
  int u6_next_free_actor() const; // same candidate as find_free_temp_actor, without removing it
  void u6_unfree(uint8 id) { u6_temp_free.remove(id); } // plan 109 §448: a deleted record 0x1AC65 did not push (no predecessor)
  bool u6_discard_dismount_horse(Actor *actor); // No room: keep constructor payload when freeing its word

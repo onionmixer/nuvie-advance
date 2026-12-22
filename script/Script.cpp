@@ -5975,6 +5975,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         e->select_party_member((uint8)luaL_checkinteger(L,2)); lua_pushinteger(L,(int)e->get_mode()); return 1; }
     else if(!strcmp(op,"use-blocked")) { lua_pushinteger(L,b->use_blocked(nscript_get_obj_from_args(L,2))); return 1; } // plan 109i-42 §219m: 0x35A3A's barrier for the object (1 = "Not now!"; test only)
     else if(!strcmp(op,"alt-code")) { g->get_event()->alt_code(luaL_checkstring(L,2)); lua_pushinteger(L,(int)g->get_event()->get_mode()); return 1; } // plan 109i-42 §210: Event::alt_code as the ALT digits give it -> the mode after
+    else if(!strcmp(op,"free-head")) { lua_pushinteger(L,b->active()?b->model().actor_free:-1); return 1; } // plan 112e (test only): ds:BDD6
+    else if(!strcmp(op,"arma-ghost")) { int a=(int)luaL_checkinteger(L,2); lua_pushboolean(L,b->arma_ghost(a)); lua_pushboolean(L,g->get_actor_manager()->get_actor((uint8)a)->is_visible()); return 2; } // plan 112e (test only): a record with a word on the actor free chain; drawn
     else if(!strcmp(op,"model-actor")) { int a=(int)luaL_checkinteger(L,2); Actor *ac=(a>=0 && a<256)?g->get_actor_manager()->get_actor((uint8)a):NULL; lua_pushinteger(L,(b->active() && ac)?b->model().astat[a]:-1); lua_pushinteger(L,(b->active() && ac)?b->model().flags[a]:-1); lua_pushinteger(L,ac?ac->u6_obj_flags_byte():-1); return 3; } // plan 109i-42 §138: the model's status / flags bytes and nuvie's object flags (read only)
     else if(!strcmp(op,"triple-squares")) { // plan 109i-42 §143b: triple_squares(ax, ay, tx, ty) with the counters given (read only, restored)
         uint16 c0=b->atk_count,i0=b->atk_index; b->atk_count=(uint16)luaL_checkinteger(L,6); b->atk_index=(uint16)luaL_checkinteger(L,7);

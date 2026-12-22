@@ -1032,7 +1032,7 @@ void MapWindow::updateLighting()
               if(tmp_map_buf[(actor->y - cur_y + TMP_MAP_BORDER) * tmp_map_width + (actor->x - cur_x + TMP_MAP_BORDER)] != 0)
                 {
                  uint8 light = actor->get_light_level();
-                 if(light > 0)
+                 if(light > 0 && !U6ObjListBridge::get()->arma_ghost(i)) // [U6 orig] plan 112e: no light from a record off the map chain
                  {
                    screen->drawalphamap8globe(actor->x - cur_x, actor->y - cur_y, light);
                  }
@@ -1237,7 +1237,7 @@ void MapWindow::drawActors()
 //FIX need a function for multi-tile actors.
 inline void MapWindow::drawActor(Actor *actor)
 {
-    if(actor->is_visible()/* && actor->obj_n != 0*/
+    if(actor->is_visible()/* && actor->obj_n != 0*/ && !U6ObjListBridge::get()->arma_ghost(actor->get_actor_num()) // (plan 112e: off the map chain 1CB82 walks)
        && (!(actor->obj_flags&OBJ_STATUS_INVISIBLE) || actor->is_in_party() || actor == actor_manager->get_player())
        && actor->get_corpser_flag() == false)
     {

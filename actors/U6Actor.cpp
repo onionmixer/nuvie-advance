@@ -3039,7 +3039,7 @@ bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
     U6LList *inv = get_inventory_list();
     if(deleted)
     {
-        if(id_n < 0xE0 && !Game::get_game()->get_actor_manager()->u6_reused_fixed(id_n))
+        if(id_n < 0xE0 && !Game::get_game()->get_actor_manager()->u6_reused_fixed(id_n) && !bridge->arma_ghost(id_n))
         {
             if(refused) *refused = dismounted;
             return false;
@@ -3118,7 +3118,7 @@ bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
     }
     if(!deleted)
     {
-        if(!slot0)
+        if(!slot0 && !bridge->arma_ghost(id_n))           // (plan 112e: 0x1AFFA's last 0x1B26F fails off the map chain - it stays)
         {
             x = 0; y = 0; z = 0;                          // the original's level 0xF (not through U6Actor::move)
         }

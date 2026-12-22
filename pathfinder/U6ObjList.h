@@ -831,6 +831,7 @@ public:
         int i1 = pred(r);
         if(i1 < 0 && del_cut_ok && r >= 0 && r < N && !dropped.empty() && dropped[r] && !reachable(r) && pred_fail > 0)
             { pred_fail--; del_cut_miss.push_back(r); }
+        else if(i1 < 0 && ghost_ok && t != 0 && pred_fail > 0 && actor_on_free(r) && !reachable(r)) pred_fail--;   // plan 112e
         else if(i1 < 0) pred_miss_kept = r * 4 + 1;
         last_pred = i1;                                  // §290: 0x1ADCA mov [bp-2], ax
         if(i1 >= 0)
@@ -1060,6 +1061,18 @@ public:
         return i;
     }
 
+    // [U6 orig] plan 112e: after Armageddon the schedule pass writes the word of a record that stays on the actor free chain
+    // (0x27FE6 after a failed 0x1B26F). 0x1AB25 finds no predecessor for it on the map chain and returns -1 (defined): its
+    // relocation writes nothing, its deletion (0x1AC65) clears the word and leaves the links. Set by the bridge
+    bool ghost_ok = false;
+    bool actor_on_free(int r) const
+    {
+        if(r < 0 || r >= 0x100) return false;
+        int a = actor_free;
+        for(int n = 0; a >= 0 && a < N && n <= N; a = nxt[a], n++) if(a == r) return true;
+        return false;
+    }
+
     // ---- 0x1B26F
     int relocate(int r, int z, int y, int x)
     {
@@ -1089,6 +1102,7 @@ public:
             if(reloc_cut_ok && r >= 0 && r < N && !dropped.empty() && dropped[r] && !reachable(r) && pred_fail > 0
                && (reloc_cut_only.empty() || std::find(reloc_cut_only.begin(), reloc_cut_only.end(), r) != reloc_cut_only.end()))
                 { pred_fail--; reloc_cut_miss.push_back(r); }
+            else if(ghost_ok && pred_fail > 0 && actor_on_free(r) && !reachable(r)) pred_fail--;   // plan 112e
             else pred_miss_kept = r * 4 + 2;
             return -1;
         }

@@ -910,6 +910,7 @@ public:
     // plan 109 §409: actor a's record is a map record cut out of the main list that 0x1AB25 cannot find a predecessor for
     // (its 0x1B26F fails); cut_step_stop: the typed stop for the shapes of such a step that are not translated
     bool cut_no_pred(Actor *a);
+    bool arma_ghost(int r) const { return shadow && m && m->ghost_ok && r >= 0 && r < 0x100 && m->objw[r] != 0 && m->actor_on_free(r); } // plan 112e
     void cut_step_stop(Actor *a = NULL, int nx = 0, int ny = 0, int nz = 0);
     bool cut_body_all_cut(Actor *a) const;                 // plan 109 §489
     bool record_no_pred(int r);                            // plan 109 §493
