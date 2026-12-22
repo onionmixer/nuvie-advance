@@ -1773,6 +1773,22 @@ bool Event::attack() {
     // the function prints out the message
     try_next_attack(); // SE and MD have weapons that need ammo and only take up 1 slot
     return true;
+  } else if (latched_neg && u6_ok && u6_r < 0 && !u6_dark
+             && (abs(u6_pick_x - (int) p->get_x()) >= 8 || abs(u6_pick_y - (int) p->get_y()) >= 8)
+             && (cur_weapon || cur_weapon_actor || cur_weapon_phantom
+                 ? game->get_script()->call_get_weapon_range(cur_weapon ? cur_weapon->obj_n : cur_weapon_actor ? cur_weapon_actor->get_obj_n()
+                                                                                                    : cur_weapon_phantom->obj_n) : 1) < 9) {
+    // [U6 orig] 0x2D865 with a panel press's words (B6B3 -1, B6B1 -1): the terrain name of that square (0x18C09 masks it), "\n", then
+    // 0x2D13D: 0x2DBDE gives 9 for 8 squares and more, above the weapon's range -> 2: "Out of range!", 04A7 = -1, the sound
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    const int t = b->terrain_tile(b->model(), b->model().level, u6_pick_y, u6_pick_x);
+    scroll->display_string(t >= 0 && t < 2048 ? game->get_tile_manager()->u6_look_text((uint16) t, MsgScroll::u6_plural) : "");
+    scroll->display_string(".\n\nOut of range!\n");
+    map_window->set_show_cursor(false);
+    player->u6_attack_record = -1;
+    game->get_sound_manager()->playSfx(NUVIE_SFX_FAILURE);
+    try_next_attack();
+    return true;
   } else if (latched_neg && u6_ok && u6_r != p->get_actor_num()) {
     // [U6 orig] W6-1b-6a-2d-1: B6AF / B6B1 with -1 (an inventory pick's words) - 0x2D865 reads that square (the terrain name
     // 0x17E4:0DC9, or after "nothing!" / the name 0x1D351 / 0x2AFF:214D): not modelled - a named stop, the command ended
@@ -12425,12 +12441,13 @@ bool Event::u6_loop_mouse(uint8 own) {
   const bool strip = panel && x < 0xB0;
   const bool roster = u6_idle_party();
   const bool selected_right = (own & (1 << SDL_BUTTON_RIGHT)) && game->get_command_bar()->get_selected_action() != -1;
-  // [U6 orig] 0x15E75–0x15E9C: the roster's repeat takes priority over rows and arrows.
-  const bool party_arrow = u6_party_arrow_band(x, y)
-      && view_manager->get_current_view() == view_manager->get_party_view()
-      && view_manager->u6_logical_view() == view_manager->get_party_view()
-      && view_manager->get_party_view()->Status() == WIDGET_VISIBLE;
-  const bool a9 = selected_right && (strip || (roster && panel) || party_arrow);
+  // [U6 orig] 0x15E75-0x15E9C: the repeat takes the whole panel before its rows, arrows and buttons, whatever 04C0; 0x15747 picks
+  // only in 0x92's object rectangles (an empty cell too)
+  const bool a9 = selected_right && panel;
+  int hit_rec = -1, hit_x = -1, hit_y = -1;
+  if (a9 && view_manager->u6_logical_view() == (View *) view_manager->get_inventory_view() && u6_pp_obj_zone(x, y)
+      && !u6_panel_obj_hit(x, y, hit_rec, hit_x, hit_y))
+    return false; // (unknown words: the widgets)
   const bool map_a9 = selected_right && roster && zone.region == U6MouseHit::MAP;
   if (map_a9) {
     const uint8 z = player->get_actor()->get_z();
@@ -12457,8 +12474,8 @@ bool Event::u6_loop_mouse(uint8 own) {
   }
   if (a9 || (y < 0x58 && view_manager->u6_logical_view() == (View *) view_manager->get_inventory_view())) { // 0x15747 off the cells and the doll
     u6_pick_dark = 0;
-    u6_pick_rec = -1;
-    u6_set_pick(-1, -1);
+    u6_pick_rec = hit_rec;
+    u6_set_pick(hit_x, hit_y);
   }
   if (a9)
     u6_raw_repeat();

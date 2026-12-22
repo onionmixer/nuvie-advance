@@ -544,14 +544,29 @@ bool MsgScroll::can_fit_token_on_msgline(MsgLine *msg_line, MsgText *token)
 bool MsgScroll::parse_token(MsgText *token)
 {
  MsgLine *msg_line = NULL;
+ const bool u6_orig = game_type == NUVIE_GAME_U6 && Game::get_game()->is_orig_style();
  uint8 filled = 0;
+
+ // [U6 orig] 0x17AB6 / 0x17AC1..: a font / case mark prints nothing - the full line and the wait before it stay as they were
+ if(u6_orig && (token->s[0] == '\t' || token->s[0] == '`' || token->s[0] == '<' || (token->s[0] == '>' && is_garg_font())))
+ {
+   if(token->s[0] == '\t')
+     set_autobreak(false);
+   else if(token->s[0] == '`')
+     capitalise_next_letter = true;
+   else
+     set_font(token->s[0] == '<' ? NUVIE_FONT_GARG : NUVIE_FONT_NORMAL);
+   return true;
+ }
 
  if (!msg_buf.empty())
    msg_line = msg_buf.back(); // retrieve the last line from the scroll buffer.
 
  switch(token->s[0])
    {
-    case '\n' :  add_new_line();
+    // [U6 orig] 0x1753A: a newline after a line just filled (a '*' between or not) is that line's one advance - already made here
+    case '\n' :  if(!(u6_orig && u6_line_filled && msg_line && msg_line->total_length == 0))
+                   add_new_line();
                  break;
 
     case '\t' :  set_autobreak(false);
@@ -575,6 +590,8 @@ bool MsgScroll::parse_token(MsgText *token)
       if(can_fit_token_on_msgline(msg_line, token) == false) // the token is to big for the current line
       {
         msg_line = add_new_line();
+        if(u6_orig && token->s[0] == '*')
+          u6_line_filled = 1; // (outside a talk the full line's advance is made here)
       }
       // This adds extra newlines. (SB-X)
       //                 if(msg_line->total_length + token->length() == scroll_width) //we add a new line but write to the old line.
@@ -591,7 +608,7 @@ bool MsgScroll::parse_token(MsgText *token)
       // [U6 orig] plan 109 §513 W6-1b-6b-4a: a talk's '*' (text: 0x17A13 case 0x2A; the opcode 0xCB: 0x201EB case 203 at
       // 0x2058D) is 0x1753A(-1), 04D4 = 1, one 0x17099 read whatever it returns - a latch left by 0xA9 returns 0x8E there:
       // the wait ends at once (the latch used)
-      const bool u6_orig = game_type == NUVIE_GAME_U6 && Game::get_game()->is_orig_style();
+      filled = u6_line_filled ? 1 : 0; // (-1 leaves the line full)
       if(u6_talk_latch_take())
         ;
       // [U6 orig] plan 109 C55: 0x17A8D reads a key whatever came before, an automatic wait (0x1753A) too - but that one is not
@@ -647,6 +664,7 @@ bool MsgScroll::remove_char()
 {
  MsgLine *msg_line;
 
+ u6_line_filled = 0;
  msg_line = msg_buf.back(); // retrieve the last line from the scroll buffer.
  msg_line->remove_char();
 
