@@ -340,7 +340,7 @@ bool Event::u6_held_read() const {
   }
   // (4b-3q2: the Cast list and the other key redirects, the spells' target reads, the spellbook opened by Look)
   return mode == MOVE_MODE || mode == EQUIP_MODE || mode == ATTACK_MODE || mode == INPUT_MODE || mode == KEYINPUT_MODE
-         || (mode == LOOK_MODE && looking_at_spellbook) || u6_ench_read();
+         || (mode == LOOK_MODE && looking_at_spellbook) || u6_ench_read() || u6_ench_switched();
 }
 
 /* [U6 orig] plan 109 §513 4b-3q1: 0x163FE-0x16423 - with a button down every poll copies the mouse to B6A3 / B6A5, before the
@@ -6117,6 +6117,8 @@ void Event::u6_cast_foreign_code(uint16 c) {
     u6_cast_repeat();
   else
     u6_cast_list_return(c);
+  if ((c == 0x95 || c == 0x96 || c == 0x9F || c == 0xA0 || c == 0xA7 || c == 0xA8) && u6_focus2())
+    u6_panel_pixel(); // [U6 orig] 0x17200: 0x16125(1)
 }
 
 /* [U6 orig] W6-1a-2b-3b-2: 0499 / 049A are one pair - leaving the stats cursor keeps its button as (0499, 049A = 3) for the
@@ -12778,9 +12780,12 @@ void Event::u6_ench_return(uint16 c) {
 }
 
 /* [U6 orig] PB-4b-5c-5d-3c: a fresh press in Enchant's list (04BE 1, 04C0 0xA1: 0x15D54 as in the Cast's): the map by either button 0x8E with 0x15747's
- * pick; the panel 0x15C2B; the bar's left 0x81 + n, its right 2CC5 only; the rest 0x8F with B6AF = B6B1 = -1 */
+ * pick; the panel 0x15C2B; the bar's left 0x81 + n, its right 2CC5 only; the rest 0x8F with B6AF = B6B1 = -1.
+ * With another panel over the list (u6_ench_switched) the same read decodes that panel by 04C0 (0x15E9F-0x15EFB): a control code acts inside
+ * 0x17099 and the read goes on, an inventory cell or root hit (0x1595D 0, then 0x15747) is 0x8E */
 bool Event::u6_ench_mouse(uint8 own) {
-  if (!u6_ench_read() || !u6_cursor_active() || !u6_held_read() || game->get_gui()->get_locked_widget()
+  const bool list = u6_ench_read();
+  if (!(list || u6_ench_switched()) || !u6_cursor_active() || !u6_held_read() || game->get_gui()->get_locked_widget()
       || !(own & ((1 << SDL_BUTTON_LEFT) | (1 << SDL_BUTTON_RIGHT))))
     return false;
   if (!u6_mouse_fresh && !(view_manager->u6_mouse_btn & ((own & (1 << SDL_BUTTON_LEFT)) ? 2 : 1)))
@@ -12801,9 +12806,19 @@ bool Event::u6_ench_mouse(uint8 own) {
       u6_ench_return(0x8E);
     else if (getenv("U6_OBJLIST_TRACE"))
       fprintf(stderr, "U6OBJLIST stop: a map press in Enchant's list, %d,%d unknown to the model (PB-4b-5c-5d-3c, recorded)\n", wx, wy);
-  } else if (zone.region == U6MouseHit::PANEL)
-    view_manager->get_spell_view()->u6_press_panel(x, y);
-  else if (zone.region == U6MouseHit::REST) {
+  } else if (zone.region == U6MouseHit::PANEL) {
+    if (list)
+      view_manager->get_spell_view()->u6_press_panel(x, y);
+    else {
+      const uint16 code = u6_use_read_mouse_panel(x, y, false, true);
+      if (getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST Enchant panel code %02X rec %d\n", (unsigned) code, (int) (sint16) u6_pick_rec);
+      if (code == 0x8E)
+        u6_ench_return(0x8E);
+      else if (code)
+        u6_cast_foreign_code(code);
+    }
+  } else if (zone.region == U6MouseHit::REST) {
     u6_set_pick(-1, -1);
     u6_ench_return(0x8F);
   } else if (own & (1 << SDL_BUTTON_RIGHT))
