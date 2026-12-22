@@ -1313,18 +1313,26 @@ void ViewManager::u6_doll_snapshot(DollWidget *dw, bool flag)
 
 /* [U6 orig] plan 109 §513 C2b-2: 0x15747 (04C0 0x92) -> 0x1E55E (1E55E.c 15-36): the doll slot under the pointer gives
  * B6B3 = E6E4[slot], 0 / 1 -> -1 - the cache, not the actor's objects; the keyboard Enter / the mouse act on that record */
+static const int orig_slot[8] = {0, 1, 4, 2, 5, 3, 6, 7}; // nuvie's location -> 0x1E55E's slot
+
+int ViewManager::u6_doll_cut(uint8 location)
+{
+ if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style() || !u6_slots_live() || location >= 8)
+   return -1;
+ int rec = u6_slot[orig_slot[location]];
+ return U6ObjListBridge::get()->record_cut(rec) ? rec : -1;
+}
+
 Obj *ViewManager::u6_doll_pick(Actor *a, uint8 location)
 {
- static const int orig_slot[8] = {0, 1, 4, 2, 5, 3, 6, 7};
  if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style() || !u6_slots_live() || location >= 8)
    return a ? a->inventory_get_readied_object(location) : NULL;
  int rec = u6_slot[orig_slot[location]];
  if(rec == 0 || rec == 1)
    return NULL;
- Obj *o = U6ObjListBridge::get()->record_obj(rec);
- if(!o && U6ObjListBridge::get()->record_cut(rec)) // plan 112i: the original goes on with the number
-   U6ObjListBridge::get()->hook_unsupported("the doll's pick is a record cut out of the main list");
- return o;
+ if(U6ObjListBridge::get()->record_cut(rec)) // plan 112j: a number without an object - Event::u6_doll_cut_pick
+   return NULL;
+ return U6ObjListBridge::get()->record_obj(rec);
 }
 
 void ViewManager::selftest_set_two_hand_flag(uint8 v)

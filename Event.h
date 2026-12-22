@@ -373,6 +373,8 @@ friend class Magic; // FIXME
  bool u6_e70d_shown_holder(Actor *holder); // plan 109 §513 3d
  void u6_ready_slotless(Actor *h, Obj *o); // plan 109 §513 C2a-2 // [U6 orig] Ready 0x1E69B (plan 28 24)
  bool u6_unready(Obj *obj); // [U6 orig] Unready 0x1E988 (plan 28 25)
+ bool u6_unready_cut(int r); // plan 112j: the same on a number whose record is outside the main list
+ void u6_doll_cut_pick(int r); // plan 112j: the inventory doll's pick of such a number
  U6DragResult u6_drag_map_check(Obj *src);
  U6DragResult u6_drag_map(Obj *src, uint16 x, uint16 y, uint8 z);
  U6DragResult u6_drag_map_obj_check(Obj *obj); // plan 33: a map object dropped on a map square = Move

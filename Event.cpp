@@ -8834,6 +8834,63 @@ bool Event::u6_unready(Obj *obj) {
   return done;
 }
 
+/* [U6 orig] plan 112j: 0x1E988 asks for no list - on a record outside the main list (nuvie has no object for it) it
+ * writes the same texts, cache, flag / timer and state; u6_unready's order */
+bool Event::u6_unready_cut(int r) {
+  U6ObjListBridge *bridge = U6ObjListBridge::get();
+  Actor *m = u6_member_04b3();
+  if (!m || view_manager->u6_oob >= 0) {
+    bridge->hook_unsupported("unready of a record cut out of the main list with 04B3 past the roster");
+    return false;
+  }
+  const int w = bridge->record_word(r), t = w & 0x3FF, f = w >> 10;
+  const int tile = obj_manager->get_obj_tile_num(t) + f;
+  scroll->display_string("Unready-");
+  scroll->display_string(game->get_tile_manager()->u6_look_text(tile, MsgScroll::u6_plural));
+  scroll->display_string("\n");
+  bool done = false;
+  if (t != OBJ_U6_AMULET_OF_SUBMISSION)
+    view_manager->u6_cache_clear_record(r, U6ObjList::slot_of_tile(tile) == 8,
+        view_manager->u6_logical_view() ? view_manager->u6_logical_view()->get_party_member_num()
+                                        : view_manager->get_inventory_view()->get_party_member_num(), false);
+  if (t == OBJ_U6_AMULET_OF_SUBMISSION)
+    scroll->display_string("\nMagical energy prevents you from removing the amulet.\n");
+  else {
+    const bool lit = t == OBJ_U6_TORCH && f == 1;
+    if (lit)
+      scroll->display_string("\nA torch burned out.\n");
+    if (!bridge->cut_unready(r, lit ? 1 : t == OBJ_U6_TORCH ? 2 : 0, m))
+      return false; // a named stop
+    done = true;
+    if (lit)
+      map_window->updateBlacking();
+    if (t == OBJ_U6_INVISIBILITY_RING || t == OBJ_U6_STORM_CLOAK) {
+      if (t == OBJ_U6_INVISIBILITY_RING)
+        m->set_invisible(false);
+      else
+        game->get_clock()->set_timer(GAMECLOCK_TIMER_U6_STORM, 0);
+      u6_cmd_fade(m);
+    }
+  }
+  u6_end_1e272(m, "unready");
+  scroll->display_string("\n");
+  scroll->display_prompt();
+  return done;
+}
+
+void Event::u6_doll_cut_pick(int r) {
+  if (game->user_paused())
+    return;
+  if (mode == MOVE_MODE || mode == EQUIP_MODE) {
+    u6_unready_cut(r);
+    return;
+  }
+  const char *c = last_mode == USE_MODE ? "Use" : last_mode == LOOK_MODE ? "Look" : last_mode == GET_MODE ? "Get"
+                : last_mode == DROP_MODE ? "Drop" : last_mode == PUSH_MODE ? "Move"
+                : last_mode == CAST_MODE || last_mode == SPELL_MODE ? "Cast" : "another command";
+  U6ObjListBridge::get()->hook_unsupported((std::string(c) + " on a record cut out of the main list, picked on the doll").c_str());
+}
+
 /* Make actor hold an object they are wearing. */
 bool Event::unready(Obj *obj) {
   Actor *actor = game->get_actor_manager()->get_actor(obj->x);
@@ -10794,7 +10851,8 @@ bool Event::u6_panel_cursor_values(int &rec, int &px, int &py, bool need_shown) 
         return false;
       if (rec == 0 || rec == 1)
         rec = -1;
-    }
+    } else
+      rec = view_manager->u6_doll_cut(x); // plan 112j: B6B3 = the number, its record outside the main list too
     px = orig_slot[x];
   } // INVAREA_COMMAND: -1 / -1 / -1
   // plan 109 §513: the cell these values describe, for the doll trace of the commit (0x16125(0)) that takes them

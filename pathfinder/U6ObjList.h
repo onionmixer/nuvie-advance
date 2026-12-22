@@ -774,6 +774,11 @@ public:
         events.push_back(ev);
     }
 
+    bool on_free(int r) const
+    {
+        for(int i = obj_free, n = 0; i >= 0 && i < N && n < obj_free_n; i = nxt[i], n++) if(i == r) return true;
+        return false;
+    }
     // ---- 0x1AE6A
     bool outside(int r, int z, int y, int x) const
     {
@@ -796,8 +801,14 @@ public:
                 }
                 else
                 {
+                    // [U6 orig] plan 112j: nx was read before the deletion - behind a serpent's / large body's head it can be
+                    // its own part, by now on the free chain: the walk goes on along that chain, and 0x1AC65 on a record of
+                    // word 0 there finds no predecessor (0x1AB25 -1) and links nothing: defined, not a broken order
+                    const bool gone = r >= 0x100 && objw[r] == 0 && first_child(r) < 0 && on_free(r);
+                    const int pf = pred_fail, pk = pred_miss_kept;
                     last_spilled = -1;
                     del(r);
+                    if(gone && last_pred < 0 && pred_fail == pf + 1) { pred_fail = pf; pred_miss_kept = pk; }
                     if(last_spilled >= 0) nx = last_spilled;
                 }
             }

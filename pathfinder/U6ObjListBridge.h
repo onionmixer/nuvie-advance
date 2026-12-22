@@ -237,8 +237,8 @@ public:
     CannonPlan cannon_plan = { false, false, 0, 0, 0, 0, 0 };
     int cannon_target(unsigned gen, uint16 x, uint16 y, uint8 z); // 0x19C1A + 0x1B687 == 0: the record, -1 none, -2 refused
     struct ModelFootprintHost : U6ExplosionFootprint::Host {
-        U6ObjListBridge *b; U6ObjList::Mem *m; uint8 z; int count;
-        ModelFootprintHost(U6ObjListBridge *bridge, U6ObjList::Mem *mem, uint8 level) : b(bridge), m(mem), z(level), count(0) {}
+        U6ObjListBridge *b; U6ObjList::Mem *m; uint8 z; int count; bool anywhere;   // (anywhere: plan 112j, no loaded block asked)
+        ModelFootprintHost(U6ObjListBridge *bridge, U6ObjList::Mem *mem, uint8 level) : b(bridge), m(mem), z(level), count(0), anywhere(false) {}
         bool terrain(int x, int y, uint8 &flags) override;
         bool first(int x, int y, int &r) override;
         bool next(int &r) override;
@@ -870,6 +870,16 @@ public:
     void f4a_release_cut();
     bool f4a_drop_objects(const std::vector<int> &recs); // plan 112i
     int selftest_cut(int r);                          // plan 112i (test only)
+    void body_leave(Obj *o);                           // plan 112j
+    void serpent_trim(Actor *a);                       // plan 112j: its list := the segments 0x1A17E finds
+    void serpents_trim();
+    bool cut_unready(int r, int torch, Actor *dest);   // plan 112j: 0x1E988 by number (torch 1 lit, 2 unlit)
+    struct KegOff { int top; bool kept; std::vector<int> sub; std::vector<char> now; const char *hang; };
+    const char *keg_off_plan(int r, KegOff &p);        // plan 112j: what 1AC65 does for a keg outside the main list; NULL: translated
+    void selftest_keep(int r) { if(shadow && m && r >= 0x100 && r < U6ObjList::N) m->flags[r] &= ~0x20; }   // plan 112j (test only)
+    std::string selftest_keg_sweep();
+    int record_flags(int r) const { return (m && r >= 0 && r < U6ObjList::N) ? m->flags[r] : 0; }
+    int record_qty(int r) const { return (m && r >= 0 && r < U6ObjList::N) ? m->qty[r] : 0; }
     bool f4a_window_prepare(int z, int y, int x);   // plan 109 F4a-1d
     int f4c_actor = -1;                               // plan 109 F4c-2a: the party member whose record became a map object (the last)
     std::set<int> f4c_actors;                         // plan 109 F4c-1: every party member whose record became a map object

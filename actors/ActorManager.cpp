@@ -373,12 +373,16 @@ bool ActorManager::load(NuvieIO *objlist)
 
  loadActorSchedules();
 
+ const sint16 serpent_qty = u6_pending_serpent_qty;
+ if(game_type == NUVIE_GAME_U6)
+   u6_pending_serpent_qty = -3; // [U6 orig] plan 112j: the load makes no segments
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
    {
     actors[i]->inventory_parse_readied_objects();
 
     actors[i]->init(); //let the actor object do some init
    }
+ u6_pending_serpent_qty = serpent_qty;
 
  // Moves
 
@@ -697,6 +701,10 @@ Actor *ActorManager::get_actor(uint16 x, uint16 y, uint16 z, bool inc_surroundin
 
 	 return actors[obj->quality];
   }
+  // [U6 orig] plan 112j: 0x19613 - a segment (>= 0x100) no serpent moves any more is still the head in its 4EE4 byte
+  if(obj && obj->obj_n == OBJ_U6_SILVER_SERPENT && Game::get_game()->get_game_type() == NUVIE_GAME_U6
+     && actors[obj->qty & 0xFF]->obj_n == OBJ_U6_SILVER_SERPENT)
+	 return actors[obj->qty & 0xFF];
 
   return get_multi_tile_actor(x, y, z);
  }

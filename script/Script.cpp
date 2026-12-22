@@ -6264,26 +6264,37 @@ static int nscript_u6_selftest_effects(lua_State *L)
         // live model and nuvie as 0x1A867 (EggManager's create_map form, inside an egg transaction); returns the last record
         int x=luaL_checkinteger(L,2), y=luaL_checkinteger(L,3), n=luaL_optinteger(L,4,1); U6ObjListBridge *br=U6ObjListBridge::get();
         const int tp=luaL_optinteger(L,5,0x58);              // (plan 109 §383: another type, e.g. a poison field 0x13E)
+        const int qw=luaL_optinteger(L,6,1);                  // (plan 112j: the quantity word)
         if(!br->active()) return 0;
         int z=br->model().level, last=-1, k=0;
         br->txn_begin(U6OL_EGG);
         for(;k<n && br->active();k++) {
-            Obj *o = new Obj(); o->obj_n = tp; o->frame_n = 0; o->x = x; o->y = y; o->z = z; o->qty = 1; o->status = OBJ_STATUS_TEMPORARY;
+            Obj *o = new Obj(); o->obj_n = tp; o->frame_n = 0; o->x = x; o->y = y; o->z = z; o->qty = qw & 0xFF; o->quality = qw >> 8; o->status = OBJ_STATUS_TEMPORARY;
             g->get_obj_manager()->add_obj(o,OBJ_ADD_TOP);
-            br->mirror_create_on_map(o,z,y,x,1,0,tp);
+            br->mirror_create_on_map(o,z,y,x,qw,0,tp);
             last = br->active() ? br->obj_record(o) : -1; }
         br->txn_end();
         lua_pushinteger(L,k); lua_pushinteger(L,last); lua_pushboolean(L,br->active()); return 3; }
+    else if(!strcmp(op,"live-keep")) { // plan 112j (test only): record r and its object are no longer temporary (as a map's egg)
+        int r=luaL_checkinteger(L,2); U6ObjListBridge *br=U6ObjListBridge::get(); Obj *o = br->active() ? br->record_obj(r) : NULL;
+        if(!o) return 0;
+        if(o->status & OBJ_STATUS_TEMPORARY) { g->get_obj_manager()->temp_obj_list_remove(o); o->status &= ~OBJ_STATUS_TEMPORARY; }
+        br->selftest_keep(r); lua_pushboolean(L,br->active()); return 1; }
     else if(!strcmp(op,"live-create-in")) { // plan 112h (test only): a thing of type tp created inside record p's object as 0x1A968
         int p=luaL_checkinteger(L,2), tp=luaL_checkinteger(L,3); U6ObjListBridge *br=U6ObjListBridge::get();
         Obj *po = br->active() ? br->record_obj(p) : NULL; if(!po) return 0;
-        Obj *o = new Obj(); o->obj_n = tp; o->qty = 1; o->status = OBJ_STATUS_TEMPORARY;
+        const int qw=luaL_optinteger(L,4,1);                  // (plan 112j: the quantity word)
+        Obj *o = new Obj(); o->obj_n = tp; o->qty = qw & 0xFF; o->quality = qw >> 8; o->status = OBJ_STATUS_TEMPORARY;
         br->txn_begin(U6OL_EGG);
         po->make_container(); po->container->addAtPos(0,o); o->set_in_container(po);
-        br->mirror_create_in(o,po,1,8,tp);
+        br->mirror_create_in(o,po,qw,8,tp);
         br->txn_end();
         lua_pushinteger(L,br->active()?br->obj_record(o):-1); return 1; }
     else if(!strcmp(op,"cut-record")) { lua_pushinteger(L,U6ObjListBridge::get()->selftest_cut(luaL_checkinteger(L,2))); return 1; } // plan 112i (test only)
+    else if(!strcmp(op,"keg-sweep")) { lua_pushstring(L,b->selftest_keg_sweep().c_str()); return 1; } // plan 112j (test only, read-only)
+    else if(!strcmp(op,"doll-cut")) { // plan 112j (test only): the doll pick of location l when its record is cut; the number or -1
+        const int r=g->get_view_manager()->u6_doll_cut((uint8)luaL_checkinteger(L,2)); if(r>=0) g->get_event()->u6_doll_cut_pick(r);
+        lua_pushinteger(L,r); return 1; }
     else if(!strcmp(op,"inv-cont-set")) { // plan 112i (test only): the inventory widget's open container = record r's object
         g->get_view_manager()->get_inventory_view()->get_inventory_widget()->set_container(b->record_obj(luaL_checkinteger(L,2))); return 0; }
     else if(!strcmp(op,"body-parts")) { // plan 112i (test only, read-only): the records of actor a's body list, in its order
@@ -9462,7 +9473,13 @@ static int nscript_explosion_start(lua_State *L)
    uint8 z=0;Game::get_game()->get_map_window()->get_level(&z);
    if(checked && active) {
        if(!b->explosion_footprint(gen,x,y,z,plan)) { lua_newtable(L);lua_pushboolean(L,false);return 2; }
-       for(int i=0;i<16;++i) ends.push_back(MapCoord(plan.x[i],plan.y[i],z));
+       // (plan 112j: 0x38962's words can lie past the map's edge, 0xFFFF for -1 - the drawn rays end on it, or on the start's
+       // own column / row when that is past a dungeon's edge)
+       const int last=z==0?0x3FF:0xFF,mx=x>last?x:last,my=y>last?y:last;
+       for(int i=0;i<16;++i) {
+           const int ex=(sint16)plan.x[i],ey=(sint16)plan.y[i];
+           ends.push_back(MapCoord(ex<0?0:ex>mx?mx:ex,ey<0?0:ey>my?my:ey,z));
+       }
    }
    MapCoord start=checked && active?MapCoord(x,y,z):MapCoord(x,y);
    ExpEffect *effect = new ExpEffect(tile_num, start,checked,ends.empty()?NULL:&ends);

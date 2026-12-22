@@ -163,17 +163,16 @@ bool U6Actor::init_ship()
                       break;
   }
 
- obj = obj_manager->get_obj(obj1_x,obj1_y,z);
- if(obj == NULL)
-   return false;
- add_surrounding_obj(obj);
+ // [U6 orig] plan 112j: 0x1A62D looks at each side on its own and by type - one part can be missing (cut before the save)
+ obj = obj_manager->get_obj_of_type_from_location(OBJ_U6_SHIP,obj1_x,obj1_y,z);
+ if(obj != NULL)
+   add_surrounding_obj(obj);
 
- obj = obj_manager->get_obj(obj2_x,obj2_y,z);
- if(obj == NULL)
-   return false;
- add_surrounding_obj(obj);
+ obj = obj_manager->get_obj_of_type_from_location(OBJ_U6_SHIP,obj2_x,obj2_y,z);
+ if(obj != NULL)
+   add_surrounding_obj(obj);
 
- return true;
+ return has_surrounding_objs();
 }
 
 bool U6Actor::init_splitactor(uint8 obj_status)
@@ -318,6 +317,8 @@ void U6Actor::init_new_silver_serpent(sint16 embryo_qty)
  uint16 nx, ny;
  Obj *obj;
 
+ if(embryo_qty == -3) // [U6 orig] plan 112j: a load (0x14A6A) makes no segments - a head whose number 1 is not on the map goes alone
+   return;
  if(embryo_qty == -2) // [U6 orig] hatching (U6EggHatch, 0x366B0): the head only; the egg code adds the segments after placement
   {
    frame_n = 0;

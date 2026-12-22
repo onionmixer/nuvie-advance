@@ -182,6 +182,7 @@ class ViewManager
  bool u6_look_fill(Actor *actor);
  bool u6_two_hand_flag() const;
  void u6_doll_snapshot(DollWidget *dw, bool flag);
+ int u6_doll_cut(uint8 location); // plan 112j: the slot's number when its record is outside the main list, else -1
  Obj *u6_doll_pick(Actor *a, uint8 location); // plan 109 §513 C2b-2: 0x1E55E's B6B3 = E6E4[slot] (0 / 1: none) // plan 109 §513 C2b-1: the cache 0x1DB44 draws (reset without the shadow)
  bool u6_look_flag;
  uint16 u6_window;         // plan 109 §513 C3-1b: the current text window ds:04DF (0xB6D0 in play; 0xB6BE after a refused raw page turn)

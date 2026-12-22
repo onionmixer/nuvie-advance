@@ -739,7 +739,8 @@ GUI_status InventoryView::KeyDown(SDL_Keysym key)
         {
             // [U6 orig] plan 109 §513 4b-3q3: 0x16A7A 0x16125(2); an idle Enter on a readied object (0xA8) ends in 0x17200's
             // 0x16125(1) - a grid cell's two pixels are the same
-            const bool unready = u6ev->get_mode() == EQUIP_MODE && cursor_pos.area == INVAREA_DOLL && get_objAtCursor();
+            const bool unready = u6ev->get_mode() == EQUIP_MODE && cursor_pos.area == INVAREA_DOLL
+                                 && (get_objAtCursor() || Game::get_game()->get_view_manager()->u6_doll_cut(cursor_pos.x) >= 0);
             u6ev->u6_panel_pixel(true);
             select_objAtCursor();
             if(unready) u6ev->u6_panel_pixel();
@@ -1144,6 +1145,17 @@ void InventoryView::select_objAtCursor()
     	}
     }
 
+    if(cursor_pos.area == INVAREA_DOLL && view_manager->u6_doll_cut(cursor_pos.x) >= 0)
+    {
+        if(event->get_mode() == ATTACK_MODE)             // (as select_obj)
+        {
+            set_show_cursor(false);
+            event->cancelAction();
+        }
+        else
+            event->u6_doll_cut_pick(view_manager->u6_doll_cut(cursor_pos.x));
+        return;
+    }
     if(cursor_pos.area == INVAREA_DOLL || cursor_pos.area == INVAREA_LIST)
     {
         // [U6 orig] 0x15747/0x1E4B7: visible slot, not the scroll-adjusted object index.

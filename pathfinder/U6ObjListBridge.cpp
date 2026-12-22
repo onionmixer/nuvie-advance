@@ -1148,8 +1148,7 @@ void U6ObjListBridge::bind_events()
                         stop(bb); continue;
                     }
                     if(f4c_old_elsewhere(old, ev.blk)) continue;
-                    if(ghost_hull_obj(old))                  // plan 109 §471 (codex): actor 0's body list would dangle
-                        { stop("vehicle: a read overwrites the ghost ship's hull record (its object would be deleted: not translated)"); continue; }
+                    body_leave(old);                         // plan 112j: a body part (a hull too) leaves its actor's list - it is deleted below
                     { std::vector<Obj *> &bv = blk_objs[ev.blk]; for(size_t q = 0; q < bv.size(); q++) if(bv[q] == old) bv[q] = NULL; }
                     for(size_t q = 0; q < moved.size(); q++) if(moved[q].first == old) moved[q].first = NULL;   // (deleted below)
                     for(size_t q = 0; q < fn_parked.size(); )            // plan 112g (codex): nor a parking of it left
@@ -1184,8 +1183,7 @@ void U6ObjListBridge::bind_events()
                     // stay held: they keep its number as their parent, cut)
                     Obj *old = rec_obj[r];
                     if(f4c_old_elsewhere(old, ev.blk)) continue;
-                    if(ghost_hull_obj(old))                  // plan 109 §471 (codex): actor 0's body list would dangle
-                        { stop("vehicle: a read overwrites the ghost ship's hull record (its object would be deleted: not translated)"); continue; }
+                    body_leave(old);                         // plan 112j: a body part (a hull too) leaves its actor's list - it is deleted below
                     { std::vector<Obj *> &bv = blk_objs[ev.blk]; for(size_t q = 0; q < bv.size(); q++) if(bv[q] == old) bv[q] = NULL; }
                     for(size_t q = 0; q < moved.size(); q++) if(moved[q].first == old) moved[q].first = NULL;   // (deleted below)
                     bind(r, objs[k]);
@@ -1344,6 +1342,10 @@ void U6ObjListBridge::bind_events()
             if(r >= 0 && r < 0x100) model_del_actors.push_back(r);
             int t = ev.recs.size() > 1 ? ev.recs[1] : 0;
             bool body = r >= 0x100 && (t == 0x19B || t == 0x1A9 || t == 0x19D || t > 0x1A9);   // large-body parts
+            // plan 112j: a serpent's segment no list holds is an object of its own - nuvie's cleanup reported it (pointers only:
+            // it is freed by now)
+            if(body && t == 0x19D && rec_obj[r] && std::find(engine_del_objs.begin(), engine_del_objs.end(), rec_obj[r]) != engine_del_objs.end())
+                body = false;
             if(body && orphan_backs.erase(r))
                 body = false;                            // plan 109i-42 §62: a back nobody rides (an object of its own)
             if(getenv("U6_OBJLIST_TRACE"))
@@ -1377,16 +1379,27 @@ void U6ObjListBridge::bind_events()
         // (blk_objs) in actor 0's body list while the block is out (§471: the arrest's jail window); once every one is
         // bound again (the save's re-read, a later read) the body list must be the model's hull picks; some: not translated
         ghost_hull_out = false;
+        const bool was_pending = ghost_hull_pending;
         Actor *v = Game::get_game()->get_actor_manager()->get_actor(0);
         std::list<Obj *> *hl = v ? v->get_surrounding_obj_list() : NULL;
         int bound = 0, n = 0;
+        // [U6 orig] plan 112j: 0x1A62D finds a hull part by its square - one the read cut out of the main list is none
+        for(std::list<Obj *>::iterator k = hl ? hl->begin() : std::list<Obj *>::iterator(); hl && k != hl->end(); )
+        {
+            const int r = obj_record(*k);
+            if(r >= 0x100 && !m->dropped.empty() && m->dropped[r] && !m->reachable(r)) { (*k)->set_actor_obj(false); k = hl->erase(k); }
+            else ++k;
+        }
+        bool resident = false;                           // (the ghost's own block: the party on another level - none)
+        if(m->Z(0) == 0 && m->level == 0)
+            for(int s = 0; s < 4; s++) if(m->slots[s] == (m->X(0) >> 7) + ((m->Y(0) >> 7) << 3)) resident = true;
         for(std::list<Obj *>::iterator k = hl ? hl->begin() : std::list<Obj *>::iterator(); hl && k != hl->end(); ++k, n++)
             if(obj_record(*k) >= 0x100) bound++;
         for(std::list<Obj *>::iterator k = hl ? hl->begin() : std::list<Obj *>::iterator(); hl && k != hl->end() && shadow; ++k)
             if(obj_record(*k) < 0 && !(*k)->is_on_map())     // (codex: consumed or moved, not waiting on its square)
                 stop("vehicle: the ghost ship's written-out hull object left the map (not translated)");
         if(!shadow) {}
-        else if(n > 0 && bound == 0)
+        else if((n > 0 && bound == 0) || (n == 0 && was_pending && !resident))
         {
             if(!ghost_hull_pending && getenv("U6_OBJLIST_TRACE"))
                 fprintf(stderr, "U6OBJLIST vehicle: the ghost ship's hull block written out - %d part(s) wait unbound\n", n);
@@ -1396,6 +1409,8 @@ void U6ObjListBridge::bind_events()
         {
             ghost_hull_pending = false;
             std::vector<int> picks = ship_picks_here();
+            if(n == 0 && v && !picks.empty() && !ship_adopt(v, picks, false, "the ghost ship's block read")) return;   // plan 112j: a file nuvie saw no hull in
+            hl = v ? v->get_surrounding_obj_list() : NULL;
             std::set<Obj *> want, now;
             for(size_t i = 0; i < picks.size(); i++) want.insert(record_obj(picks[i]));
             if(hl) now.insert(hl->begin(), hl->end());
@@ -4281,15 +4296,16 @@ void U6ObjListBridge::f4a_release_cut()
         if(!held) continue;                              // (still on nuvie's map until the next rebuild, or an actor's)
         recs.push_back(r);
     }
-    if(recs.empty() || !f4a_drop_objects(recs)) return;
+    if(recs.empty()) { serpents_trim(); return; }         // (an earlier pass of the read can have written over a segment)
+    if(!f4a_drop_objects(recs)) return;
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST free L: %u cut records' objects released\n", (unsigned)recs.size());
 }
 
 /* plan 112i: the nuvie objects of records outside the main list go (the model keeps the bytes; mark 2: no object).
  * [U6 orig] a large body's part among them: 0x1A62D / 0x1A5B1 / 0x19613 / 0x12023 look for parts with cell queries and pass
- * a missing one, so it leaves its actor's list (the facing's miss: actor_face); a serpent's segment is walked by number:
- * not translated. The doll's cache E6E4 keeps numbers, its icons read the word by number (u6_doll_pick names a pick) */
+ * a missing one, so it leaves its actor's list (the facing's miss: actor_face); a serpent's list then ends before the gap
+ * (serpent_trim). The doll's cache E6E4 keeps numbers, its icons read the word by number (Event::u6_doll_cut_pick) */
 bool U6ObjListBridge::f4a_drop_objects(const std::vector<int> &recs)
 {
     std::set<Obj *> objs;
@@ -4304,8 +4320,6 @@ bool U6ObjListBridge::f4a_drop_objects(const std::vector<int> &recs)
         for(std::list<Obj *>::iterator it = l ? l->begin() : std::list<Obj *>::iterator(); l && it != l->end(); ++it)
         {
             if(!objs.count(*it)) continue;
-            if(ac->get_obj_n() == OBJ_U6_SILVER_SERPENT || ghost_hull_obj(*it))
-                { stop("free L: a serpent's or the ghost ship's part among the records a read cut out (not translated)"); return false; }
             parts.push_back(std::make_pair(a, *it));
         }
     }
@@ -4344,6 +4358,93 @@ bool U6ObjListBridge::f4a_drop_objects(const std::vector<int> &recs)
     for(std::set<Obj *>::const_iterator i = objs.begin(); i != objs.end(); ++i) Game::get_game()->get_obj_manager()->unlink_from_engine(*i, false);
     for(std::set<Obj *>::const_iterator i = objs.begin(); i != objs.end(); ++i) delete_obj(*i);
     txn_end();
+    serpents_trim();
+    return shadow;
+}
+
+/* plan 112j: o leaves the body list of the actor that has it (its record is gone or cut) */
+void U6ObjListBridge::body_leave(Obj *o)
+{
+    if(!o || !o->is_actor_obj()) return;
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int a = 0; a < 0x100; a++)
+    {
+        std::list<Obj *> *l = am->get_actor((uint8)a) ? am->get_actor((uint8)a)->get_surrounding_obj_list() : NULL;
+        if(!l || std::find(l->begin(), l->end(), o) == l->end()) continue;
+        l->remove(o);
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST free L: actor %d's part (type %x) leaves the body\n", a, o->obj_n);
+    }
+    o->set_actor_obj(false);
+}
+
+/* [U6 orig] plan 112j: 0x1A17E walks a serpent's segments by square, number and the head's record number and ends at the
+ * first it does not find - the segments behind a gap stay where they are and keep their numbers, 1AC65(head) leaves them
+ * too. nuvie's list := the segments that walk finds, in its order (0x1A17E(1, ..) on a copy deletes exactly these) */
+void U6ObjListBridge::serpent_trim(Actor *a)
+{
+    if(!shadow || !m || !a || a->get_obj_n() != OBJ_U6_SILVER_SERPENT || m->dropped.empty()) return;
+    const int id = a->get_actor_num();
+    std::list<Obj *> *l = a->get_surrounding_obj_list();
+    if(!l || l->empty() || (m->objw[id] & 0x3FF) != 0x19D || (m->flags[id] & 0x18)) return;
+    std::set<int> have;
+    for(std::list<Obj *>::iterator i = l->begin(); i != l->end(); ++i)
+    {
+        const int r = obj_record(*i);
+        if(r < 0x100 || rec_obj[r] != *i) return;         // (a segment in a written-out block: actor_moved names it)
+        have.insert(r);
+    }
+    std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
+    t->events.clear();
+    t->serpent(1, t->Y(id), t->X(id), id);
+    std::vector<int> found;
+    for(size_t e = 0; e < t->events.size(); e++)
+        if(t->events[e].kind == 'D') { if(!have.count(t->events[e].recs[0])) return; found.push_back(t->events[e].recs[0]); }
+    if(found.size() == have.size() || t->hang || t->pred_fail) return;
+    a->unlink_surrounding_objects(false);
+    for(size_t i = 0; i < found.size(); i++) a->add_surrounding_obj(rec_obj[found[i]]);
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST free L: serpent %d keeps %d of %d segments, the others stay on the map\n", id, (int)found.size(), (int)have.size());
+}
+
+void U6ObjListBridge::serpents_trim()
+{
+    if(!shadow || !m || m->dropped.empty()) return;
+    for(int a = 0; a < 0x100; a++)
+        if((m->objw[a] & 0x3FF) == 0x19D) serpent_trim(Game::get_game()->get_actor_manager()->get_actor((uint8)a));
+}
+
+/* [U6 orig] plan 112j: 0x1E988 on a number whose record is outside the main list - 0x1E8B6's lit torch (0x1AC65); an
+ * unlit one 0x1EA1E joins the member's torch stack (0x1AC65, 0x1B701); else the state 0x10. No walk reaches it any way */
+bool U6ObjListBridge::cut_unready(int r, int torch, Actor *dest)
+{
+    if(!shadow || cmd_on || !txns.empty() || !record_cut(r) || m->reachable(r))
+        { stop("unready of a cut record: unsupported context"); return false; }
+    sync_payload();
+    const int D = dest->get_actor_num(), f = torch == 2 ? m->find_stack(0, 0x5A, D) : -1;
+    const bool takes = torch == 2 && ((f >= 0 ? m->flags[f] : m->astat[255]) & 0x10) != 0;
+    int to = -1;                                         // (0x1B701 passes readied torches over, 0x19FA2 does not: on a copy first)
+    if(takes)
+    {
+        std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
+        t->del_off = r;
+        if(t->del(r)) { const int n = t->obj_free_n; to = t->add_stack(1, 0x5A, D); if(t->obj_free_n != n) to = -1; }   // (-1: a new record)
+    }
+    if(torch != 1 && !takes) { m->flags[r] = (m->flags[r] & 0xE7) | 0x10; verify(); return shadow; }
+    if(takes && (to < 0x100 || !m->reachable(to) || !rec_obj[to] || (m->qty[to] & 0xFF) >= 0x90))
+        { stop("unready of a cut torch: 0x1B701 makes a new record (not translated)"); return false; }
+    if(rec_obj[r] && !f4a_drop_objects(std::vector<int>(1, r))) return false;
+    m->del_off = r;
+    const bool ok = m->del(r);
+    m->del_off = -1;
+    bind_events();
+    if(!ok || !shadow) { if(shadow) stop("unready of a cut torch: its deletion does not end"); return false; }
+    if(takes)
+    {
+        if(m->add_stack(1, 0x5A, D) != to) { stop("unready of a cut torch: 0x1B701 took another record"); return false; }
+        rec_obj[to]->qty = m->qty[to] & 0xFF;
+    }
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST unready torch: cut record %d deleted, stack %d\n", r, to);
+    verify();
     return shadow;
 }
 
@@ -7338,18 +7439,18 @@ void U6ObjListBridge::drop_suffix(int blk, size_t keep)
     if(it == blk_objs.end() || it->second.size() <= keep)
         return;
     std::vector<Obj *> cut(it->second.begin() + keep, it->second.end());
-    {   // plan 109 §471 (codex): a ghost ship's unbound hull object among them - actor 0's body list would dangle
-        std::list<Obj *> *hl = ghost0 ? Game::get_game()->get_actor_manager()->get_actor(0)->get_surrounding_obj_list() : NULL;
-        for(size_t i = 0; hl && i < cut.size(); i++)
-            if(cut[i] && std::find(hl->begin(), hl->end(), cut[i]) != hl->end())
-                { stop("vehicle: a short read drops the ghost ship's written-out hull object (plan 107d: not translated)"); return; }
+    for(size_t i = 0; i < cut.size(); i++)
+    {
+        body_leave(cut[i]);                              // plan 112j: a body part the read did not reach (its record is in no list)
+        for(size_t q = 0; cut[i] && q < fn_parked.size(); )
+            if(fn_parked[q].first == cut[i]) fn_parked.erase(fn_parked.begin() + q); else q++;
     }
     it->second.resize(keep);                             // (hook_destroy must not find them in a written-out block)
     std::set<Obj *> s;
     for(size_t i = 0; i < cut.size(); i++) if(cut[i]) s.insert(cut[i]);
     Game *g = Game::get_game();
     ObjManager *om = g->get_obj_manager();
-    std::vector<Obj *> roots;
+    int roots = 0;
     for(size_t i = 0; i < cut.size(); i++)
     {
         Obj *o = cut[i];
@@ -7361,17 +7462,15 @@ void U6ObjListBridge::drop_suffix(int blk, size_t keep)
             if(o->status & OBJ_STATUS_TEMPORARY) om->temp_obj_list_remove(o);
         }
         else
-            roots.push_back(o);
+            roots++;
     }
     txn_begin(U6OL_CLEANUP);
-    for(size_t i = 0; i < roots.size(); i++)
-    {
-        om->unlink_from_engine(roots[i], false);
-        delete_obj(roots[i]);
-    }
+    // (plan 112j: each one out of its container first - a thing Lua still holds outlives it and must not point into it)
+    for(std::set<Obj *>::const_iterator i = s.begin(); i != s.end(); ++i) om->unlink_from_engine(*i, false);
+    for(std::set<Obj *>::const_iterator i = s.begin(); i != s.end(); ++i) delete_obj(*i);
     txn_end();
     if(getenv("U6_OBJLIST_TRACE"))
-        fprintf(stderr, "U6OBJLIST block %d: %d objects past record %d dropped (%d roots)\n", blk, (int)s.size(), (int)keep, (int)roots.size());
+        fprintf(stderr, "U6OBJLIST block %d: %d objects past record %d dropped (%d roots)\n", blk, (int)s.size(), (int)keep, roots);
 }
 
 int U6ObjListBridge::unbound_resident()
@@ -8133,7 +8232,7 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
     const bool early = live_seq && m->free_link >= 0;
     if(early) save_images(images, actor_area);
     if(early && save_live_take)
-        { stop("free L: the save's re-read overwrote live records (the files are written; not translated)"); return true; }
+        { stop("free L: the save's re-read overwrote live records and ended (the files are written; not translated)"); return true; }   // (plan 112j: no such merge ended in the samples - those that go round hang above)
     bind_events();                                         // 'U' (ordinals of the written-out blocks) then 'L'
     if(!shadow)
         return early;                                     // (a binding failed: the shadow stopped)
@@ -13260,11 +13359,11 @@ bool U6ObjListBridge::vehicle_ship_parts(const char *what)
                 if(!o || !seen.insert(o).second || obj_record(o) >= 0 || !o->is_on_map() || o->obj_n != OBJ_U6_SHIP || owned)
                     { stop("load: the ghost ship's hull (its block written out) is not two distinct unbound ship objects of its own (not translated)"); return false; }
             }
-            if(!l || l->empty() || l->size() > 2)
-                { stop("load: the ghost ship's hull (its block written out) has no or more than two parts (not translated)"); return false; }
+            if(l && l->size() > 2)                       // (plan 112j: one or none - the others were cut before the save)
+                { stop("load: the ghost ship's hull (its block written out) has more than two parts (not translated)"); return false; }
             ghost_hull_pending = true;
             if(getenv("U6_OBJLIST_TRACE"))
-                fprintf(stderr, "U6OBJLIST vehicle: %s - the ghost ship's block %d is written out: %d hull part(s) wait unbound\n", what, blk, (int)l->size());
+                fprintf(stderr, "U6OBJLIST vehicle: %s - the ghost ship's block %d is written out: %d hull part(s) wait unbound\n", what, blk, l ? (int)l->size() : 0);
             return true;
         }
     }
@@ -16265,12 +16364,12 @@ bool U6ObjListBridge::volcano_update(unsigned gen)
 // [U6 orig] 37CBD's terrain / record queries on the shadow model (first_at / next_at), the bindings checked
 bool U6ObjListBridge::ModelFootprintHost::terrain(int x,int y,uint8 &flags)
 {
-    if(!b->square_loaded_in(*m,x,y,z)) return false;
+    if(!anywhere && !b->square_loaded_in(*m,x,y,z)) return false;
     flags=b->tf[0x800+b->terrain_tile(*m,z,y,x)];return true;
 }
 bool U6ObjListBridge::ModelFootprintHost::first(int x,int y,int &r)
 {
-    count=0;r=m->first_at(z,y,x,&b->tf[0x800],&b->basetile[0]);return true;
+    count=0;r=m->first_at(z,y&0xFFFF,x&0xFFFF,&b->tf[0x800],&b->basetile[0]);return true;
 }
 bool U6ObjListBridge::ModelFootprintHost::next(int &r) { r=m->next_at();return true; }
 bool U6ObjListBridge::ModelFootprintHost::item(int r,uint16 &word,uint8 &movement,uint8 &flags)
@@ -16299,16 +16398,14 @@ bool U6ObjListBridge::explosion_footprint(unsigned gen,uint16 x,uint16 y,uint8 z
     if(effects_frame_refused() || !shadow || gen!=model_generation) { effects_note_refused();return false; }
     auto fail=[&](const char *why)->bool { stop(why);effects_note_refused();return false; };
     uint16 level=0;Game::get_game()->get_map_window()->get_word_level(&level);
-    int limit=z==0?0x400:0x100;
-    if(cmd_on || !txns.empty() || level!=z || m->level!=z || tf.size()<0x1000 || basetile.size()<0x400
-       || x<2 || y<2 || x+2>=limit || y+2>=limit || model_broken())
-        return fail("explosion footprint: unsupported context / bounds / level");
-    for(int a=-2;a<=2;++a) for(int b=-2;b<=2;++b)
-        if(!square_loaded(x+a,y+b,z)) return fail("explosion footprint: rectangle outside loaded map");
+    // [U6 orig] plan 112j: 37CBD / 38962 ask for no loaded block and no map edge - the terrain by 18C09 (17F17 moves its
+    // window), the records by 19C1A on 16-bit words
+    if(cmd_on || !txns.empty() || level!=z || m->level!=z || tf.size()<0x1000 || basetile.size()<0x400 || model_broken())
+        return fail("explosion footprint: unsupported context / level");
     sync_payload();
     std::unique_ptr<U6ObjList::Mem> copy(expected?NULL:new U6ObjList::Mem(*m));
     U6ObjList::Mem *state=expected?m:copy.get();
-    U6ObjListBridge::ModelFootprintHost host(this,state,z);
+    U6ObjListBridge::ModelFootprintHost host(this,state,z);host.anywhere=true;
     U6ExplosionFootprint::State result=explosion_state;
     int32_t stops[16];
     if(!U6ExplosionFootprint::run(host,x,y,result,stops) || state->uninit || state->pred_fail || state->ub_events || state->hang)
@@ -16408,54 +16505,84 @@ bool U6ObjListBridge::keg_redraw(unsigned gen)
  * record its parent words lead to; 1AC65: the contained records behind it whose parent word is r move to that square / into
  * its parent (1B26F / 1B59D: their predecessor search starts at r) - back into the main list, off the chain r is on; word 0;
  * 1AB25 finds nothing: no free-chain push */
+const char *U6ObjListBridge::keg_off_plan(int r,KegOff &p)
+{
+    p.top=r;p.kept=false;p.sub.clear();p.now.clear();p.hang=NULL;
+    std::set<int> seen;
+    while(m->flags[p.top]&0x18) {
+        if(!seen.insert(p.top).second) { p.hang="0x333BB";return "a parent cycle"; }
+        p.top=m->parent(p.top);
+        if(p.top<0 || p.top>=U6ObjList::N) return "keg off the list: a parent word outside the records (not translated)";
+    }
+    p.kept=(m->objw[r]&0x3FF)==0x19C;                    // 1AC65 returns before deleting a ship's record
+    if(p.kept) return NULL;
+    for(int c=m->nxt[r];c>=0 && c<U6ObjList::N && (m->flags[c]&0x18) && m->is_desc(r,c);c=m->nxt[c]) {   // r's contained run
+        if(c<0x100) return "keg off the list: an actor's record below it (not translated)";
+        if(p.sub.size()>(size_t)U6ObjList::N) { p.hang="0x1B220";return "a run without an end"; }
+        p.sub.push_back(c);
+    }
+    const std::vector<char> was=m->live_set();
+    std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
+    t->pred_bound=true;t->pred_cycle=0;t->del_off=r;
+    const bool ok=t->del(r);
+    if(t->pred_cycle) { p.hang="0x1AB25";return "a predecessor search without an end"; }
+    if(!ok || t->hang) { p.hang="0x1AC65";return "a content it cannot move"; }
+    if(t->pred_fail || t->ub_events || t->uninit) return "keg off the list: undefined deletion (not translated)";
+    int n=0;for(int i=t->nxt[U6ObjList::SENTINEL];i>=0 && i<U6ObjList::N && n<=U6ObjList::N;i=t->nxt[i]) n++;
+    if(n>U6ObjList::N) return "keg off the list: its contents close a cycle (not translated)";
+    p.now=t->live_set();
+    std::set<int> below(p.sub.begin(),p.sub.end());
+    for(int i=0;i<U6ObjList::N;i++) {
+        // (plan 112j: a record of the main list below it is linked twice - 1B26F leaves its real predecessor's link: the
+        // main list ends in a cycle or loses the records before the new place, never whole)
+        if(was[i] && (!p.now[i] || below.count(i))) return "keg off the list: records of the main list below it (not translated)";
+        if(!was[i] && p.now[i] && !below.count(i)) return "keg off the list: other records come back (not translated)";
+        if(i!=r && t->objw[i]!=m->objw[i]) return "keg off the list: its deletion changes another word (not translated)";
+    }
+    for(size_t i=0;i<p.sub.size();i++) {                 // every returning content's owner can take an object, before any change
+        const int c=p.sub[i],q=(t->flags[c]&0x18)?t->parent(c):-1;
+        if(!p.now[c] || !(t->flags[c]&0x18)) continue;
+        Actor *a=q>=0 && q<0x100?Game::get_game()->get_actor_manager()->get_actor((uint8)q):NULL;
+        if(q<0 || q>=U6ObjList::N || t->objw[c]==0 || (q<0x100 ? !a || !a->get_inventory_list() : !below.count(q) && !rec_obj[q]))
+            return "keg off the list: a content's new owner has no object (not translated)";
+    }
+    return NULL;
+}
+
+/* plan 112j (test only): keg_off_plan for every object record outside the main list - each result and its count */
+std::string U6ObjListBridge::selftest_keg_sweep()
+{
+    if(!shadow || cmd_on || !txns.empty()) return "refused";
+    sync_payload();
+    const std::vector<char> lv=m->live_set();
+    std::map<std::string,int> cnt;std::map<std::string,int> first;
+    KegOff p;
+    for(int r=0x100;r<U6ObjList::N;r++) {
+        if(lv[r] || m->dropped.empty() || !m->dropped[r]) continue;   // (not the free ones)
+        const char *why=keg_off_plan(r,p);
+        std::string k=p.hang?std::string("hang ")+p.hang:why?why:p.kept?"ship":p.sub.empty()?"alone":"contents back";
+        if(!cnt[k]++) first[k]=r;
+    }
+    std::string s;
+    for(std::map<std::string,int>::iterator i=cnt.begin();i!=cnt.end();++i) { char b[40];snprintf(b,sizeof(b),"=%d(%d); ",i->second,first[i->first]);s+=i->first+b; }
+    return s;
+}
+
 bool U6ObjListBridge::explosion_off(unsigned gen,int r,uint16 &x,uint16 &y,uint8 &z)
 {
     auto fail=[&](const char *why)->bool { stop(why);effects_note_refused();return false; };
     sync_payload();
     if(r<0x100 || r>=U6ObjList::N || m->reachable(r)) return fail("keg off the list: its record changed");
-    int top=r;std::set<int> seen;
-    while(m->flags[top]&0x18) {
-        if(!seen.insert(top).second) u6_hang("keg","0x333BB");
-        top=m->parent(top);
-        if(top<0 || top>=U6ObjList::N) return fail("keg off the list: a parent word outside the records (not translated)");
-    }
+    KegOff p;
+    const char *why=keg_off_plan(r,p);
+    if(p.hang) u6_hang("keg",p.hang);
+    const int top=p.top;const bool kept=p.kept;const std::vector<int> &sub=p.sub;const std::vector<char> &now=p.now;
+    if(why) return fail(why);
     x=m->X(top);y=m->Y(top);z=m->level;
-    uint16 level=0;Game::get_game()->get_map_window()->get_word_level(&level);int limit=z==0?0x400:0x100;
-    if(level!=z || x<2 || y<2 || x+2>=limit || y+2>=limit) return fail("keg off the list: level / bounds unsupported");
-    for(int a=-2;a<=2;++a) for(int b=-2;b<=2;++b)
-        if(!square_loaded(x+a,y+b,z)) return fail("keg off the list: footprint outside loaded map");
-    const bool kept=(m->objw[r]&0x3FF)==0x19C;           // 1AC65 returns before deleting a ship's record
-    std::vector<int> sub;                                // r's contained run, in its order
-    for(int c=kept?-1:m->nxt[r];c>=0 && c<U6ObjList::N && (m->flags[c]&0x18) && m->is_desc(r,c);c=m->nxt[c]) {
-        if(c<0x100) return fail("keg off the list: an actor's record below it (not translated)");
-        if(sub.size()>(size_t)U6ObjList::N) u6_hang("keg","0x1B220");
-        sub.push_back(c);
-    }
+    uint16 level=0;Game::get_game()->get_map_window()->get_word_level(&level);
+    if(level!=z) return fail("keg off the list: level unsupported");
     if(!kept) {
-        const std::vector<char> was=m->live_set();
-        std::unique_ptr<U6ObjList::Mem> t(new U6ObjList::Mem(*m));
-        t->pred_bound=true;t->pred_cycle=0;t->del_off=r;
-        const bool ok=t->del(r);
-        if(t->pred_cycle) u6_hang("keg","0x1AB25");
-        if(!ok || t->hang) u6_hang("keg","0x1AC65");
-        if(t->pred_fail || t->ub_events || t->uninit) return fail("keg off the list: undefined deletion (not translated)");
-        int n=0;for(int i=t->nxt[U6ObjList::SENTINEL];i>=0 && i<U6ObjList::N && n<=U6ObjList::N;i=t->nxt[i]) n++;
-        if(n>U6ObjList::N) return fail("keg off the list: its contents close a cycle (not translated)");
-        const std::vector<char> now=t->live_set();
-        std::set<int> below(sub.begin(),sub.end());
-        for(int i=0;i<U6ObjList::N;i++) {
-            if(was[i] && (!now[i] || below.count(i))) return fail("keg off the list: records of the main list below it (not translated)");
-            if(!was[i] && now[i] && !below.count(i)) return fail("keg off the list: other records come back (not translated)");
-            if(i!=r && t->objw[i]!=m->objw[i]) return fail("keg off the list: its deletion changes another word (not translated)");
-        }
         std::vector<int> all(sub);all.push_back(r);
-        for(size_t i=0;i<sub.size();i++) {               // every returning content's owner can take an object, before any change
-            const int c=sub[i],p=(t->flags[c]&0x18)?t->parent(c):-1;
-            if(!now[c] || !(t->flags[c]&0x18)) continue;
-            Actor *a=p>=0 && p<0x100?Game::get_game()->get_actor_manager()->get_actor((uint8)p):NULL;
-            if(p<0 || p>=U6ObjList::N || t->objw[c]==0 || (p<0x100 ? !a || !a->get_inventory_list() : !below.count(p) && !rec_obj[p]))
-                return fail("keg off the list: a content's new owner has no object (not translated)");
-        }
         if(!f4a_drop_objects(all) || gen!=model_generation) { effects_note_refused();return false; }
         m->del_off=r;m->del(r);m->del_off=-1;
         bind_events();
@@ -16533,11 +16660,8 @@ bool U6ObjListBridge::explosion_source(unsigned gen,Obj *source,uint16 &x,uint16
         top=parent;
     }
     x=m->X(top);y=m->Y(top);z=m->level;
-    uint16 level=0;Game::get_game()->get_map_window()->get_word_level(&level);int limit=z==0?0x400:0x100;
-    if(m->Z(top)!=z || level!=z || x<2 || y<2 || x+2>=limit || y+2>=limit)
-        return fail("explosion source: owner level / bounds unsupported");
-    for(int a=-2;a<=2;++a) for(int b=-2;b<=2;++b)
-        if(!square_loaded(x+a,y+b,z)) return fail("explosion source: footprint outside loaded map");
+    uint16 level=0;Game::get_game()->get_map_window()->get_word_level(&level);
+    if(level!=z) return fail("explosion source: level unsupported");   // (333BB: the owner's XY on 04AA, whatever its own level)
     const int source_word=m->objw[r];
     const bool kept_ship=(source_word&0x3FF)==0x19C;
     bool deleted=false;
@@ -16570,12 +16694,8 @@ bool U6ObjListBridge::explosion_chain(unsigned gen,uint16 x,uint16 y,uint8 z)
         { effects_note_refused();return false; }
     auto refuse=[&](const char *why)->bool { stop(why);effects_note_refused();return false; };
     uint16 view_z=0;Game::get_game()->get_map_window()->get_word_level(&view_z);
-    int limit=z==0 ? 0x400 : 0x100;
-    if(cmd_on || !txns.empty() || z!=m->level || view_z!=m->level || tf.size()<0x1000 || basetile.size()<0x400
-       || x<2 || y<2 || x+2>=limit || y+1>=limit)
-        return refuse("explosion chain: unsupported operation / level / map bounds");
-    for(int dx=-2;dx<=2;++dx) for(int dy=-2;dy<2;++dy)
-        if(!square_loaded(x+dx,y+dy,z)) return refuse("explosion chain: rectangle outside loaded map");
+    if(cmd_on || !txns.empty() || z!=m->level || view_z!=m->level || tf.size()<0x1000 || basetile.size()<0x400)
+        return refuse("explosion chain: unsupported operation / level");
     struct Phase {
         U6ObjListBridge *b;unsigned &depth;
         Phase(U6ObjListBridge *p,unsigned &d):b(p),depth(d) { b->effect_begin();++depth; }
@@ -16604,7 +16724,7 @@ bool U6ObjListBridge::explosion_chain(unsigned gen,uint16 x,uint16 y,uint8 z)
         }
         bool find(uint16 type,uint16 level,uint16 y,uint16 x,int &r) override {
             if(!valid()) return false;
-            if(level!=z || !b->square_loaded(x,y,z)) return fail("explosion chain: query level / load changed");
+            if(level!=z) return fail("explosion chain: query level changed");
             b->sync_payload();
             // 334B1 is NOT 19C67/find_type: it includes covered tiles and numeric actors.
             r=b->m->first_at(level,y,x,&b->tf[0x800],&b->basetile[0]);

@@ -508,6 +508,14 @@ GUI_status DollWidget::MouseDown(int x, int y, int button)
            ViewManager *vm = Game::get_game()->get_view_manager();
            obj = vm->get_inventory_view() && vm->get_inventory_view()->get_doll_widget() == this
                  ? vm->u6_doll_pick(actor, location) : actor->inventory_get_readied_object(location);
+           // [U6 orig] plan 112j: a record outside the main list is picked by its number
+           const int cut = vm->get_inventory_view() && vm->get_inventory_view()->get_doll_widget() == this ? vm->u6_doll_cut(location) : -1;
+           if(cut >= 0)
+             {
+              if(event->get_mode() == INPUT_MODE || button == DRAG_BUTTON)
+                { event->u6_doll_cut_pick(cut); Redraw(); }
+              return GUI_YUM;
+             }
           }
           if(button == ACTION_BUTTON && command_bar->get_selected_action() > 0
              && event->get_mode()== INPUT_MODE)
