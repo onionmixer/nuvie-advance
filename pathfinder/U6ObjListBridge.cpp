@@ -6614,7 +6614,7 @@ struct ResParty : public U6Resurrect::PartyCallbacks
 void res_tile_damage(void *ctx, int r) { ((std::vector<int> *)ctx)->push_back(r); }
 }
 
-int U6ObjListBridge::res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *fail, int leader)
+int U6ObjListBridge::res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *fail, int leader, bool swap)
 {
     int z = s.level, mask = z == 0 ? 0x3FF : 0xFF;
     x &= mask; y &= mask;                                // (how the original wraps x - r / y - r is not known)
@@ -6655,7 +6655,7 @@ int U6ObjListBridge::res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *
     // [U6 orig] ds:17B4 (avoid danger) is 0 for the resurrection's 0x22B02 and the dismount's 0x34C80: only the walks
     // 0x29046 / 0x291E0 set it and both clear it before they return (plan 109i-42 §114-k). ds:17B2 (party swap) depends
     // on the last mover; it stays 0 here - a raised party member (status 0x80) can differ from the original (limit).
-    return U6Actor::u6_can_move_items(mv, leader >= 0 ? leader : (s.objw[0x75] & 0xFF), (uint16)x, (uint16)y, (uint16)z, items, false, false, NULL, terrain) ? 1 : 0;
+    return U6Actor::u6_can_move_items(mv, leader >= 0 ? leader : (s.objw[0x75] & 0xFF), (uint16)x, (uint16)y, (uint16)z, items, false, swap, NULL, terrain) ? 1 : 0;
 }
 
 /* [U6 orig] plan 107c: can_move_to 0x25D7F for the gathering's walking - res_can_move with the gathering's movement
@@ -15133,6 +15133,50 @@ int U6ObjListBridge::hail_check(int r)
         { stop("hail storm: the hit actor's binding differs");return -2; }
     return r;
 }
+/* [U6 orig] plan 112b: the summoning spells' 0x25D7F(y, x, mover) - Conjure / Summon 0x23D95, Insect Swarm 0x24613 (the new
+ * creature moves), Clone 0x22939 (the target moves). ds:17B4 = 0; ds:17B2 = 1: only 0x29317 and 0x2E0FE clear it and both
+ * set it again before they return (0x291E0 leaves 0, but only 0x29317 calls it). 1 / 0, -1 no shadow list / stopped. */
+int U6ObjListBridge::spell_can_place(Actor *mover,int x,int y)
+{
+    if(!shadow || !mover) return -1;
+    if(cmd_on || !txns.empty()) { stop("summoning spell: inside another operation");return -1; }
+    sync_payload();
+    if(!shadow) return -1;
+    bool fail=false;
+    const int ok=res_can_move(*m,mover->get_actor_num(),x,y,&fail,Game::get_game()->get_player()->u6_selected_num(),true);
+    if(fail || model_broken()) { stop("summoning spell: a tried square holds a record without an object / model query");return -1; }
+    return ok ? 1 : 0;
+}
+
+/* [U6 orig] plan 112b: 0x1AC65 of the new creature after eight blocked tries (0x23E4E, 0x24676): its things go to the front
+ * of its square's list one by one, the record to the head of the free chain (EggManager's destroy in the hatch) */
+bool U6ObjListBridge::spell_unmake(Actor *a)
+{
+    ActorManager *am=Game::get_game()->get_actor_manager();
+    if(!shadow) { am->u6_delete_temp_actor(a);return false; }
+    if(cmd_on || !txns.empty()) { stop("summoning spell: inside another operation");return false; }
+    sync_payload();
+    if(!shadow) return false;
+    txn_begin(U6OL_COMMAND);
+    mirror_delete(a->get_actor_num(),NULL);
+    if(shadow)
+    {
+        U6LList *inv=a->get_inventory_list();
+        while(inv && inv->start())
+        {
+            Obj *c=(Obj *)inv->start()->data;
+            if(!a->inventory_remove_obj(c,false)) { stop("summoning spell: a creature's thing could not be taken out");break; }
+            c->x=a->get_x();c->y=a->get_y();c->z=a->get_z();
+            c->status&=OBJ_STATUS_MASK_SET;
+            Game::get_game()->get_obj_manager()->add_obj(c,OBJ_ADD_TOP);
+        }
+        am->clear_actor(a);
+    }
+    txn_end();
+    if(shadow) verify();
+    return shadow;
+}
+
 /* [U6 orig] plan 112a: the area spells 0x23AD5 (Repel Undead, Reveal, Confuse, Fear) - map_objects_first_at (0x19C1A) at one
  * square of the current level: the record, -1 none, -2 a named stop (or no shadow list). */
 int U6ObjListBridge::area_first(int x,int y)

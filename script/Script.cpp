@@ -506,6 +506,10 @@ static int nscript_u6_construct_budget(lua_State *L);
 static int nscript_u6_alias_a0aa_or(lua_State *L);
 static int nscript_u6_view_centre(lua_State *L);
 static int nscript_u6_area_first(lua_State *L);
+static int nscript_u6_spell_can_place(lua_State *L);
+static int nscript_u6_spell_move(lua_State *L);
+static int nscript_u6_spell_unmake(lua_State *L);
+static int nscript_u6_spell_stop(lua_State *L);
 static int nscript_u6_status_sync(lua_State *L);
 static int nscript_u6_actor_on_map(lua_State *L);
 static int nscript_u6_actor_record_xy(lua_State *L);
@@ -1558,6 +1562,14 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_pushcfunction(L, nscript_u6_alias_a0aa_or);
    lua_setglobal(L, "u6_alias_a0aa_or");
 
+   lua_pushcfunction(L, nscript_u6_spell_can_place);
+   lua_setglobal(L, "u6_spell_can_place");
+   lua_pushcfunction(L, nscript_u6_spell_move);
+   lua_setglobal(L, "u6_spell_move");
+   lua_pushcfunction(L, nscript_u6_spell_unmake);
+   lua_setglobal(L, "u6_spell_unmake");
+   lua_pushcfunction(L, nscript_u6_spell_stop);
+   lua_setglobal(L, "u6_spell_stop");
    lua_pushcfunction(L, nscript_u6_area_first);
    lua_setglobal(L, "u6_area_first");
    lua_pushcfunction(L, nscript_u6_status_sync);
@@ -10234,6 +10246,41 @@ static int nscript_u6_area_first(lua_State *L)
 	else lua_pushnil(L);
 	lua_pushboolean(L, r != -2);
 	return 2;
+}
+
+/* plan 112b: u6_spell_can_place(mover, x, y) - 0x25D7F with the actor as mover (without the shadow list nuvie's check_move,
+ * danger not avoided): true / false; u6_spell_move(actor, x, y) - 0x1B26F to that square of the actor's level;
+ * u6_spell_unmake(actor) - 0x1AC65, its things on its square. The caller watches u6_effects_call_guard for a stop. */
+static int nscript_u6_spell_can_place(lua_State *L)
+{
+	Actor *a = nscript_get_actor_from_args(L, 1);
+	uint16 x = (uint16)luaL_checkinteger(L, 2), y = (uint16)luaL_checkinteger(L, 3);
+	if(!a) return 0;
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	lua_pushboolean(L, b->active() ? b->spell_can_place(a, x, y) == 1 : a->check_move(x, y, a->get_z(), ACTOR_IGNORE_DANGER | ACTOR_IGNORE_PARTY_MEMBERS));
+	return 1;
+}
+
+static int nscript_u6_spell_move(lua_State *L)
+{
+	Actor *a = nscript_get_actor_from_args(L, 1);
+	if(!a) return 0;
+	lua_pushboolean(L, a->move((uint16)luaL_checkinteger(L, 2), (uint16)luaL_checkinteger(L, 3), a->get_z(), ACTOR_FORCE_MOVE));
+	return 1;
+}
+
+static int nscript_u6_spell_unmake(lua_State *L)
+{
+	Actor *a = nscript_get_actor_from_args(L, 1);
+	if(a) U6ObjListBridge::get()->spell_unmake(a);
+	return 0;
+}
+
+// plan 112b: u6_spell_stop(what) - a named stop of the shadow list
+static int nscript_u6_spell_stop(lua_State *L)
+{
+	U6ObjListBridge::get()->hook_unsupported(luaL_checkstring(L, 1));
+	return 0;
 }
 
 // plan 112a: u6_status_sync(actor) - the model's status byte after a Lua write of the alignment

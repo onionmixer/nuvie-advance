@@ -1,36 +1,33 @@
+local current = u6_effects_call_guard()
+if not current() then return false end
 local caster = magic_get_caster()
 local actor = select_actor_with_projectile(0x17f, caster)
+if not current() then return false end
 
 if actor == nil then return end
 
-local from_x = caster.x
-local from_y = caster.y
-local from_z = caster.z
-
-local random = math.random
-local u6_free_found = false -- [U6 orig] plan 109 §513 2b EBB2 E3: a try found a free square (0x2293E)
-
-for i=1,8 do
-	local new_x = random(0, 10) + from_x - 5
-	local new_y = random(0, 10) + from_y - 5
-	if map_can_put(new_x, new_y, from_z) then
-		u6_free_found = true
-		local clone_actor = Actor.new(actor.obj_n, new_x, new_y, from_z)
-		if clone_actor ~= nil then
-			clone_actor.frame_n = actor.frame_n
-			clone_actor.align = actor.align
-			if actor.wt > WT_PLAYER then
-				clone_actor.wt = actor.wt
-			else
-				clone_actor.wt = WT_ASSAULT
-			end
-			fade_actor_in(clone_actor)
-			magic_success()
+-- [U6 orig] 0x228FE (plan 112b): the square first - 0x25D7F with the target as the mover -, then 0x363E9 makes the clone there
+-- [U6 orig] (no relocation, so no damage by the square); its frame is the constructor's
+for i = 1, 8 do
+	local x, y, z = u6_spell_square()
+	local ok = u6_spell_can_place(actor, x, y)
+	if not current() then return false end
+	if ok then
+		local clone_actor = Actor.new(actor.obj_n, x, y, z)
+		if not current() then return false end
+		if clone_actor == nil then
+			-- [U6 orig] 0x363E9's -1 is not tested: status[-1] / worktype[-1] are written
+			if u6_shadow_active() then u6_spell_stop("clone: no free actor (record -1: not translated)") return false end
+			magic_no_effect()
 			return
 		end
-		break
+		u6_spell_own(clone_actor, actor.align, actor.wt) -- [U6 orig] 0x22979-0x229A7: the target's bits and worktype byte
+		if u6_spell_effects(2, "clone") == false then return false end -- [U6 orig] 0x22623-0x2262E
+		u6_spell_success()
+		return
 	end
 end
 
-if not u6_free_found then _G.g_u6_spell_result = 2 end -- [U6 orig] 0x22951: all 8 tries blocked -> EBB2 2 (the break above keeps it)
-magic_no_effect()
+_G.g_u6_spell_result = 2 -- [U6 orig] 0x22951: all 8 tries blocked -> EBB2 2
+print("\nNo effect\n")
+play_sfx(SFX_FAILURE)

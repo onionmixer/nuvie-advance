@@ -1,26 +1,16 @@
-magic_casting_effect()
-
-local random = math.random
-local loc = caster_get_location()
+-- [U6 orig] 0x2458F (plan 112b): eight insects, each made on the centre square and moved, or deleted after 8 blocked tries
+local current = u6_effects_call_guard()
+if not current() then return false end
 local caster = magic_get_caster()
-local from_z = loc.z
-local i, j
 
+magic_casting_effect()
 magic_casting_fade_effect(caster)
+if not current() then return false end
 
-for i=1,8 do
-   for j=1,8 do
-      local new_x = random(0, 10) + loc.x - 5
-      local new_y = random(0, 10) + loc.y - 5
-      if map_can_put(new_x, new_y, from_z) then
-         actor = Actor.new(0x157, new_x, new_y, from_z) --insect
-         if actor ~= nil then
-         	actor.align = caster.align
-         	actor.wt = WT_ASSAULT
-         end
-         break
-      end
-   end
+for i = 1, 8 do
+	local actor = u6_spell_summon(0x157) --insect
+	if actor == false then return false end
+	if actor ~= nil then u6_spell_own(actor, caster.align, WT_ASSAULT) end
 end
 
-magic_success()
+u6_spell_success() -- [U6 orig] 0x24687: also when none was placed

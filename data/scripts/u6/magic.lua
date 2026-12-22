@@ -64,6 +64,57 @@ function u6_area_spell(effect, reveal)
 	play_sfx(SFX_SUCCESS)
 end
 
+-- [U6 orig] plan 112b: one draw of a square for the summoning spells: x, then y = the centre ds:2C56 / 2C58 + rand(0, 10) - 5
+function u6_spell_square()
+	local cx, cy, z = u6_view_centre()
+	local wrap = (z == 0) and 1024 or 256
+	local x = math.random(0, 10) + cx - 5
+	local y = math.random(0, 10) + cy - 5
+	return x % wrap, y % wrap, z
+end
+
+-- [U6 orig] plan 112b: 0x23D22-0x23E4E / 0x245C4-0x24676: 0x363E9 makes the creature on the centre square (its stats and things
+-- [U6 orig] drawn first), up to 8 draws of a square tested by 0x25D7F with it as the mover; the first good one gets it (0x1B26F,
+-- [U6 orig] the square's damage included), else 0x1AC65. Returns the actor, nil when every try was blocked, false after a stop
+function u6_spell_summon(obj_n)
+	local current = u6_effects_call_guard()
+	local cx, cy, cz = u6_view_centre()
+	local actor = Actor.new(obj_n, cx, cy, cz)
+	if not current() then return false end
+	if actor == nil then
+		-- [U6 orig] 0x363E9's -1 is not tested: 0x25D7F reads the mover's kind from objw[-1] = ds:3546, a far pointer's segment
+		if u6_shadow_active() then u6_spell_stop("summoning spell: no free actor (record -1, ds:3546: not translated)") return false end
+		return nil
+	end
+	for i = 1, 8 do
+		local x, y = u6_spell_square()
+		local ok = u6_spell_can_place(actor, x, y)
+		if not current() then return false end
+		if ok then
+			u6_spell_move(actor, x, y)
+			if not current() then return false end
+			return actor
+		end
+	end
+	u6_spell_unmake(actor)
+	if not current() then return false end
+	return nil
+end
+
+-- [U6 orig] plan 112b: status[r] & 0x9F | the alignment bits, worktype[r] (a creature its square's damage killed is gone in nuvie)
+function u6_spell_own(actor, align, worktype)
+	if actor.obj_n == 0 or actor.alive == false then return end
+	actor.align = align
+	u6_status_sync(actor)
+	Actor.u6_set_worktype(actor, worktype)
+end
+
+-- [U6 orig] plan 112b: "\n%s\n" and the sound 0xE for every caster (an NPC's text is held back by print())
+function u6_spell_success()
+	print("\nSuccess\n")
+	play_sfx(SFX_SUCCESS)
+end
+
 -- [U6 orig] ds:EBB2 (plan 109i-42 §165, §192): the 0x223BC spells (0x2251B) and the 0x22EB4 spells (0x23065) set it to 0
 -- [U6 orig] once the target passed the common tests (a record, the path, the kind; 0x22EB4 the range too) - a missing /
 -- [U6 orig] blocked / wrong-kind / out-of-range target keeps the old value. u6_ebb2_accept() at the selectors' accepting

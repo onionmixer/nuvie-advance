@@ -304,6 +304,8 @@ public:
     void player_attack_step();
     bool triple_squares(int ax,int ay,uint16 tx,uint16 ty,uint16 *xs,uint16 *ys);
     int hail_check(int r);
+    int spell_can_place(Actor *mover,int x,int y);              // plan 112b: 0x25D7F for the summoning spells - 1 / 0, -1 inactive / stopped
+    bool spell_unmake(Actor *a);                                // plan 112b: 0x1AC65 of a creature no square was found for
     int area_first(int x,int y);
     int area_reveal(int r);
     uint16 atk_count, atk_index;
@@ -439,7 +441,7 @@ public:
     int res_b6b3 = 0;                 // plan 109i-42 §247: the model resurrection's ds:B6B3 (its last corpse; 0 none)
     // the square search's can_move_to 0x25D7F on the model copy s (ds:2C5A's level); *fail when a record has no
     // engine counterpart or the square is not loaded
-    int res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *fail, int leader = -1);   // leader: its word's low byte (-1: objw[0x75], 0x1890C)
+    int res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *fail, int leader = -1, bool swap = false);   // leader: its word's low byte (-1: objw[0x75], 0x1890C)
     // [U6 orig] plan 107c: the gathering's can_move_to 0x25D7F on a model: movement flags mf (the gathering's), ds:17B2 /
     // ds:17B4 as the walking functions left them, the leader roster[ds:2C54]; and its 0x1838C (no block may move)
     int gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int f17b2, int f17b4, int leader, const uint8_t *mf, bool *fail,
