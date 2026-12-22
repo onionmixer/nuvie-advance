@@ -304,6 +304,8 @@ public:
     void player_attack_step();
     bool triple_squares(int ax,int ay,uint16 tx,uint16 ty,uint16 *xs,uint16 *ys);
     int hail_check(int r);
+    void sync_qty(int t);                                       // plan 112c: the quantity words of the objects of type t
+    bool hazard_on(U6ObjList::Mem *s, int r);                   // plan 112c (the resurrection's trial copy)
     int spell_can_place(Actor *mover,int x,int y);              // plan 112b: 0x25D7F for the summoning spells - 1 / 0, -1 inactive / stopped
     bool spell_unmake(Actor *a);                                // plan 112b: 0x1AC65 of a creature no square was found for
     int area_first(int x,int y);
@@ -437,7 +439,10 @@ public:
     // nuvie's actor values; checked first, then the copy becomes the model and the changes are made on nuvie's objects
     // and actors (the castle teleport, the time skip and the party mode are left to the Lua caller). false: nothing
     // changed (no shadow, or a check stopped it: the caller keeps its old path); true also when the apply stopped
-    bool resurrect_party();
+    bool resurrect_party(int corpse = -1);   // plan 112c: corpse >= 0: 0x22B02(corpse) alone (0x2075B, 0x22E40)
+    bool resurrect_corpse(Obj *body);        // plan 112c: the Resurrect spell's 0x22E3B
+    int converse_resurrect(Actor *owner);    // plan 112c: the talk's RESURRECT 0x2071C (1 / 0 no shadow / -1 stopped)
+    int converse_holder(Actor *member, int t, int q);   // plan 112c: 0x21B03 for OBJINPARTY (1 / 0 / -1 no shadow)
     int res_b6b3 = 0;                 // plan 109i-42 §247: the model resurrection's ds:B6B3 (its last corpse; 0 none)
     // the square search's can_move_to 0x25D7F on the model copy s (ds:2C5A's level); *fail when a record has no
     // engine counterpart or the square is not loaded
@@ -996,6 +1001,7 @@ private:
         uint8 hp[0x100], wt[0x100], mf[0x100], mp[0x100], mv[0x100], ce[0x100];
         uint8 xp[0x200], xp0[0x200], roster[16], touched[0x100], word_written[0x100];
         int party_n0, party_n;
+        bool single;                                     // plan 112c: 0x22B02 alone (not 0x1890C's party pass)
         int offchain;                                    // plan 109 §438: the member whose own record was the corpse
     };
     std::set<int> f4c_offchain;                          // plan 109 §438: living members whose record is off the chain

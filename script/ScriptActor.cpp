@@ -154,6 +154,7 @@ static int nscript_actor_u6_record_quality(lua_State *L);
 static int nscript_actor_u6_sleep(lua_State *L);
 static int nscript_actor_u6_set_worktype(lua_State *L);
 static int nscript_actor_u6_resurrect_party(lua_State *L);
+static int nscript_actor_u6_resurrect_corpse(lua_State *L);
 static int nscript_actor_u6_face(lua_State *L);
 static int nscript_actor_u6_set_dir_state(lua_State *L);
 static int nscript_actor_u6_serpent_turned(lua_State *L);
@@ -210,6 +211,7 @@ static const struct luaL_Reg nscript_actorlib_f[] =
    { "u6_sleep", nscript_actor_u6_sleep },
    { "u6_set_worktype", nscript_actor_u6_set_worktype },
    { "u6_resurrect_party", nscript_actor_u6_resurrect_party },
+   { "u6_resurrect_corpse", nscript_actor_u6_resurrect_corpse },
    { "u6_face", nscript_actor_u6_face },
    { "u6_set_dir_state", nscript_actor_u6_set_dir_state },
    { "u6_serpent_turned", nscript_actor_u6_serpent_turned },
@@ -1932,6 +1934,21 @@ static int nscript_actor_u6_resurrect_party(lua_State *L)
    if(Game::get_game()->get_game_type() != NUVIE_GAME_U6)
       return 0;
    lua_pushboolean(L, U6ObjListBridge::get()->resurrect_party());
+   return 1;
+}
+
+/***
+[U6 orig] plan 112c: 0x22B02(corpse) through the shadow list; false: nothing done (the caller keeps nuvie's own way)
+@function Actor.u6_resurrect_corpse
+@tparam Obj obj
+@treturn bool
+@within Actor
+ */
+static int nscript_actor_u6_resurrect_corpse(lua_State *L)
+{
+   if(Game::get_game()->get_game_type() != NUVIE_GAME_U6)
+      return 0;
+   lua_pushboolean(L, U6ObjListBridge::get()->resurrect_corpse(nscript_get_obj_from_args(L, 1)));
    return 1;
 }
 

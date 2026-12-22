@@ -1059,23 +1059,26 @@ bool ConverseInterpret::op(stack<converse_typed_value> &i)
             v[0] = npc_num(pop_arg(i));
             uint16 body = OBJ_U6_DEAD_BODY;
 
+            // [U6 orig] plan 112c: 0x2071C - the first corpse 0x153 after the NPC's record, raised by 0x22B02 around the one
+            // who carries it; no mouse 0x162 (nuvie's addition). Without the shadow list the old path
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+            {
+                cnpc = converse->actors->get_actor(v[0]);
+                if(!cnpc || U6ObjListBridge::get()->converse_resurrect(cnpc) == 1)
+                    break;
+            }
+
             if(Game::get_game()->get_game_type() == NUVIE_GAME_SE)
               body = OBJ_SE_DEAD_BODY;
             else if(Game::get_game()->get_game_type() == NUVIE_GAME_MD)
               body = OBJ_MD_DEAD_BODY;
 
-            if(v[0] == 0) // Party
+            if(v[0] == 0 && Game::get_game()->get_game_type() != NUVIE_GAME_U6) // Party
               cnpc = converse->player->get_party()->who_has_obj(body ,0,false);
             else
               cnpc = converse->actors->get_actor(v[0]);
           
             cnpc_obj = cnpc->inventory_get_object(body, 0, false);
-            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !cnpc_obj)
-            {
-              if(v[0] == 0)
-                cnpc = converse->player->get_party()->who_has_obj(OBJ_U6_MOUSE,0,false);
-              cnpc_obj = cnpc->inventory_get_object(OBJ_U6_MOUSE, 0, false);
-            }
             if(cnpc_obj != NULL)
               {
                if(converse->actors->resurrect_actor(cnpc_obj, converse->player->get_actor()->get_location()))
@@ -1523,14 +1526,29 @@ bool ConverseInterpret::evop(stack<converse_typed_value> &i)
         {
             v[1] = pop_arg(i); // qual
             v[0] = pop_arg(i); // obj
-            bool has_mouse = false; // resurrect others first
-            if(!player->get_party()->has_obj(v[0], v[1], false) && (v[0] != OBJ_U6_DEAD_BODY
-               || Game::get_game()->get_game_type() != NUVIE_GAME_U6
-               || !(has_mouse = player->get_party()->has_obj(OBJ_U6_MOUSE, v[1], false))))
+            if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+            {
+                // [U6 orig] plan 112c: 0x1FA26 / 0x1F176 - the first roster slot near the centre (0x1EE03) whose member has
+                // the type below it (0x21B03; quality 0: any); a mouse 0x162 is no corpse 0x153 (nuvie's addition)
+                Party *party = player->get_party();
+                out.val = 0x8001;
+                for(int k = 0; k < party->get_party_size(); k++)
+                {
+                    cnpc = party->get_actor(k);
+                    if(!cnpc || !Game::get_game()->get_event()->u6_actor_available(cnpc, "objinparty"))
+                        continue;
+                    int has = U6ObjListBridge::get()->converse_holder(cnpc, (int)v[0], (int)v[1]);
+                    if(has < 0)
+                        has = cnpc->inventory_get_object(v[0], v[1], v[1] != 0) != NULL;
+                    if(has)
+                        { out.val = cnpc->get_actor_num(); break; }
+                }
+            }
+            else if(!player->get_party()->has_obj(v[0], v[1], false))
                 out.val = 0x8001; // something OR'ed or u6val version of "no npc"?
             else
             {
-                cnpc = player->get_party()->who_has_obj(has_mouse ? OBJ_U6_MOUSE : v[0], v[1], false);
+                cnpc = player->get_party()->who_has_obj(v[0], v[1], false);
                 assert(cnpc);
                 out.val = cnpc->get_actor_num(); // first NPC that has object (sometimes 0xFFFF?)
             }

@@ -293,7 +293,7 @@ select_obj = function()
 			return rec
 		end
 		obj = rec
-		local u6_no_range = {[0x01]=true,[0x02]=true,[0x16]=true,[0x17]=true,[0x18]=true,[0x24]=true,[0x61]=true}
+		local u6_no_range = {[0x01]=true,[0x02]=true,[0x16]=true,[0x17]=true,[0x18]=true,[0x24]=true,[0x61]=true,[0x75]=true}
 		if obj.on_map and not u6_no_range[g_magic_spell_num] and out_of_spell_range(obj.x, obj.y) then return end
 		return u6_ebb2_accept(obj)
 	end
@@ -303,8 +303,8 @@ select_obj = function()
 	else
 		print(obj.name .. "\n");
 		-- [U6 orig] 0x22FF9-0x23015 (plan 109i-42 §169): the 0x22EB4 object spells (Detect Magic / Trap, Trap, Untrap, Lock,
-		-- [U6 orig] Unlock Magic) have no range test; nor has Enchant's 0x24810 (plan 109i-42 §182); Resurrect keeps nuvie's
-		local u6_no_range = {[0x01]=true,[0x02]=true,[0x16]=true,[0x17]=true,[0x18]=true,[0x24]=true,[0x61]=true}
+		-- [U6 orig] Unlock Magic) have no range test; nor has Enchant's 0x24810 (plan 109i-42 §182) or Resurrect's 0x22D11 (112c)
+		local u6_no_range = {[0x01]=true,[0x02]=true,[0x16]=true,[0x17]=true,[0x18]=true,[0x24]=true,[0x61]=true,[0x75]=true}
 		if obj.on_map and not u6_no_range[g_magic_spell_num] and out_of_spell_range(obj.x, obj.y) then return end
 	end
 

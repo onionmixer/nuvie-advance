@@ -6585,10 +6585,15 @@ bool U6ObjListBridge::actor_sleep_look(Actor *actor, bool dismounted, int captur
 // ---- plan 103c: the resurrection routine 0x1890C -----------------------------------------------------------------
 
 namespace {
+struct ResHazard        // plan 112c: 0x1B26F's 0x12F9B on the trial copy: the first actor put on a damaging square
+{
+    U6ObjListBridge *b; U6ObjList::Mem *s; int hit;
+    static void run(void *ctx, int r) { ResHazard *h = (ResHazard *)ctx; if(h->hit < 0 && h->b->hazard_on(h->s, r)) h->hit = r; }
+};
 struct ResCanMove : public U6Resurrect::Callbacks
 {
-    U6ObjListBridge *b; U6ObjList::Mem *s; bool fail;
-    int can_move(int a, int x, int y) { return b->res_can_move(*s, a, x, y, &fail); }
+    U6ObjListBridge *b; U6ObjList::Mem *s; bool fail; int leader; bool swap;
+    int can_move(int a, int x, int y) { return b->res_can_move(*s, a, x, y, &fail, leader, swap); }
 };
 // the castle teleport, the party mode / reset, the sounds and the time skip are done by the Lua caller afterwards; the
 // clock is only counted here (15 minutes a call from the game clock's minute) so that the loop ends as nuvie's will
@@ -7205,11 +7210,14 @@ bool U6ObjListBridge::gather_damaging(U6ObjList::Mem &s, int r)
 /* [U6 orig] 0x1890C (plan 103c). The copy keeps the model untouched until every check has passed; the engine's
  * bridge model never runs the step side effects (06E6 = 0, no movement flag table), so they are set around the core
  * (the original usually enters with 06E6 = 1) and switched off again (the core leaves 06E6 = 1). */
-bool U6ObjListBridge::resurrect_party()
+/* [U6 orig] plan 112c: corpse >= 0 is 0x22B02(corpse) alone, called by the talk's RESURRECT (0x2075B) and the Resurrect spell
+ * (0x22E40): 2C54 is the live selector (0x1EF66 refuses aboard), 0x25D7F's leader roster[2C54] and ds:17B2 1 (0x29317 and
+ * 0x2E0FE set it back), ds:06E6 1 (0x1B26F's 0x12F9B: a damaging square is a named stop) */
+bool U6ObjListBridge::resurrect_party(int corpse)
 {
     if(!shadow)
         return false;
-    if(cmd_on)
+    if(cmd_on || (corpse >= 0 && !txns.empty()))
         { stop("resurrection: inside another command"); return false; }
     // plan 109 §400 (representation C): the corpse of a member whose record was a contained object is a record with the
     // contained bit in a map run - what 0x22B02's walk makes of it is not translated
@@ -7247,10 +7255,11 @@ bool U6ObjListBridge::resurrect_party()
     memcpy(ra->mp, ra->mp0, 0x100); memcpy(ra->mv, ra->mv0, 0x100); memcpy(ra->ce, ra->ce0, 0x100);
     memcpy(ra->xp, ra->xp0, 0x200);
     ra->party_n0 = party->get_party_size();
+    ra->single = corpse >= 0;
     party->u6_raw_sync();
     for(int k = 0; k < 16; k++)
         ra->roster[k] = party->u6_raw_roster()[k]; // plan 109 S15a: the raw bytes, the tail included
-    ResCanMove rc; rc.b = this; rc.s = s; rc.fail = false;
+    ResCanMove rc; rc.b = this; rc.s = s; rc.fail = false; rc.leader = -1; rc.swap = false;
     ResParty pc;
     DeathCallbacks dcb;
     U6Resurrect::PartyState ps;
@@ -7263,12 +7272,27 @@ bool U6ObjListBridge::resurrect_party()
     pc.ps = &ps; pc.minute = game->get_clock()->get_minute();
     std::vector<int> tdmg;
     s->dat06e6 = 1; s->move_flags = ra->mf; s->tile_damage = res_tile_damage; s->tile_damage_ctx = &tdmg;
-    U6Resurrect::resurrect_party(ps);
+    int hazard = -1;
+    if(corpse >= 0)
+    {
+        Player *pl = game->get_player();
+        const int slot = pl->u6_selected_slot();
+        ps.d2c54 = pl->u6_aboard() ? ra->party_n0 : slot >= 0 ? slot : 0xFF;
+        rc.leader = pl->u6_selected_num(); rc.swap = true;
+        ResHazard rh = { this, s, -1 };
+        s->tile_damage = ResHazard::run; s->tile_damage_ctx = &rh;
+        U6Resurrect::revive(ps, corpse);
+        hazard = rh.hit;
+    }
+    else
+        U6Resurrect::resurrect_party(ps);
     s->dat06e6 = 0; s->move_flags = NULL; s->tile_damage = NULL; s->tile_damage_ctx = NULL;
     res_b6b3 = ps.b6b3;                                  // plan 109i-42 §247: 1890C:69's last corpse (0: none found)
     ra->party_n = ps.party_n;
     b[0] = 0;
-    if(rc.fail)
+    if(hazard >= 0)
+        snprintf(b, sizeof(b), "resurrection: actor %d raised on a damaging square (0x12F9B inside 0x22B02: not translated)", hazard);
+    else if(rc.fail)
         snprintf(b, sizeof(b), "resurrection: a searched square is not loaded or holds a record without an object");
     else if(ps.complex)
         snprintf(b, sizeof(b), "resurrection: the list changes are not all translated (body parts / an actor record as a corpse)");
@@ -7343,7 +7367,7 @@ bool U6ObjListBridge::resurrect_party()
             int par = m->parent(a.r);
             Obj *corpse = record_obj(par);
             if(!corpse && f4c_corpse.count(par)) corpse = f4c_corpse[par];   // (plan 109 §459: a held representation-C corpse)
-            if(!corpse || o->get_container_obj() != corpse || ((corpse->obj_n != 0x153 && corpse->obj_n != 0x162))
+            if(!corpse || o->get_container_obj() != corpse || (corpse->obj_n != 0x153 && corpse->obj_n != 0x162 && corpse->obj_n != 0x154 && corpse->obj_n != 0x155)
                || corpse->quality != (a.y & 0xFF))
                 snprintf(b, sizeof(b), "resurrection: record %d is not in the nuvie corpse of actor %d", a.r, a.y);
         }
@@ -7459,7 +7483,7 @@ void U6ObjListBridge::res_apply_actors()
         if(ra->ce[i] != ra->ce0[i]) ac->u6_set_combat_mode_byte(ra->ce[i]);
         if(ra->mf[i] != ra->mf0[i]) static_cast<U6Actor *>(ac)->u6_set_move_flags(ra->mf[i]);
     }
-    for(int k = 0; k < ra->party_n && k < 16; k++)            // 0x18A0F: the roster's object flags A0AB &= 0xB9
+    for(int k = 0; k < ra->party_n && k < 16 && !ra->single; k++) // 0x18A0F: the roster's object flags A0AB &= 0xB9
     {
         Actor *ac = am->get_actor(ra->roster[k]);
         if(ac) ac->u6_and_obj_flags(0xB9);                     // invisible 0x02, charmed 0x04, cursed 0x40
@@ -7476,7 +7500,7 @@ void U6ObjListBridge::res_apply_actors()
         ac->u6_set_combat_mode_byte(ra->ce[i]);               // plan 109 S8c: the model's 0x1EF66 combat mode (set_in_party's 3)
         ac->u6_set_status_byte(m->astat[i]);
     }
-    for(int k = 0; k < 16; k++)                                // ds:2C5C
+    for(int k = 0; k < 16 && !ra->single; k++)                 // ds:2C5C
         game->get_clock()->set_timer(k, 0);
     party->update_light_sources();
     game->get_map_window()->updateAmbience();
@@ -8022,6 +8046,63 @@ bool U6ObjListBridge::step_hazard(Actor *a, bool player_step)
     if(avatar_raise_taken(may_raise) && getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr,"U6OBJLIST step hazard: the Avatar raised inside the hit, now at %d,%d,%d\n", a->get_x(), a->get_y(), a->get_z());
     return ok;
+}
+
+/* plan 112c: 0x12F9B's selection for actor r on the trial copy s (its own flag 8 is clear by then: 0x1B589) */
+bool U6ObjListBridge::hazard_on(U6ObjList::Mem *s, int r)
+{
+    Actor *ac = Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+    if(ac) ac->set_hit_flag(false);
+    int rec, tile;
+    U6ObjList::Mem *live = m;
+    m = s;
+    const int k = search_hazard(r, &rec, &tile);
+    m = live;
+    return k != 0;
+}
+
+void U6ObjListBridge::sync_qty(int t)
+{
+    for(int r = 0x100; r < U6ObjList::N; r++)
+        if(rec_obj[r] && rec_obj[r]->obj_n == t && destroyed_bound.find(rec_obj[r]) == destroyed_bound.end())
+            m->qty[r] = u6_qword(rec_obj[r]) & 0xFFFF;
+}
+
+bool U6ObjListBridge::resurrect_corpse(Obj *body)
+{
+    if(!shadow || !body) return false;
+    if(!cmd_on && txns.empty()) sync_payload();
+    const int r = shadow ? obj_record(body) : -1;
+    if(!shadow) return false;
+    if(r < 0) { stop("resurrection: the corpse has no record"); return false; }
+    sync_qty(body->obj_n);
+    return resurrect_party(r);
+}
+
+/* [U6 orig] plan 112c: 0x2071C - the first 0x153 after the owner's record in the whole chain (no held-flag test), 0x22B02 */
+int U6ObjListBridge::converse_resurrect(Actor *owner)
+{
+    if(!shadow) return 0;
+    if(cmd_on || !txns.empty()) { stop("converse RESURRECT: inside another operation"); return -1; }
+    sync_payload();
+    if(!shadow) return -1;
+    sync_qty(0x153);
+    int r = m->nxt[owner->get_actor_num()];
+    for(int guard = 0; r >= 0 && (m->objw[r] & 0x3FF) != 0x153; r = m->nxt[r])
+        if(++guard > U6ObjList::N) { stop("converse RESURRECT: the chain does not end"); return -1; }
+    if(r < 0) { stop("converse RESURRECT: no corpse after the owner (record -1: not translated)"); return -1; }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST converse RESURRECT: owner %d corpse %d quality %d\n", owner->get_actor_num(), r, (m->qty[r] >> 8) & 0xFF);
+    return resurrect_party(r) ? 1 : -1;                  // (1 also when the apply stopped: the corpse is used)
+}
+
+int U6ObjListBridge::converse_holder(Actor *member, int t, int q)
+{
+    if(!shadow) return -1;
+    if(!cmd_on && txns.empty()) sync_payload();
+    if(!shadow) return -1;
+    if(q != 0) sync_qty(t);
+    return m->find_desc(member->get_actor_num(), t, q) >= 0;
 }
 
 bool U6ObjListBridge::arm_avatar_raise(Actor *a)
@@ -15299,7 +15380,7 @@ std::string U6ObjListBridge::fade_square(uint16 row, uint16 col)
 int U6ObjListBridge::fade(uint16 mode, int rec)
 {
     if(!shadow) return 0;
-    if(rec < 0 || rec >= 0x400) { stop("fade 0x37940: record out of range"); return -1; }
+    if(rec < 0 || rec >= U6ObjList::N) { stop("fade 0x37940: record out of range"); return -1; }
     if(cmd_on || !txns.empty())
         { hook_unsupported("fade 0x37940: inside an open command/transaction"); effects_note_refused(); return -1; }
     const unsigned gen=model_generation;
