@@ -92,6 +92,7 @@ bool Player::init(ObjManager *om, ActorManager *am, MapWindow *mw, GameClock *c,
 void Player::init()
 {
  u6_alias = false; // plan 109 S15b-2a
+ u6_past = 0; // plan 112f R4c
  actor = NULL;
 
  party_mode = true;
@@ -254,6 +255,9 @@ void Player::set_actor(Actor *new_actor, bool preserve_worktype)
       U6ObjListBridge::get()->vehicle_untranslated("selecting record 0 left on the map as the vehicle the party left (plan 107d)");
       return;
     }
+    if(new_actor == actor && u6_past_count())
+        return;                                          // [U6 orig] plan 112f R4c: 0x2AE55 - roster[2C54] is that record already
+    u6_past = 0;
     u6_sel_slot = -1; // plan 109 §379: a selection by actor is the first slot holding it
     u6_alias = false; // plan 109 S15b-2a: a selection write (0x13AE6 and its kin) ends the runtime alias
     
@@ -371,7 +375,20 @@ bool Player::u6_death_selected(Actor *victim)
 
 bool Player::u6_aboard()
 {
-    return party->is_in_vehicle() || u6_alias; // plan 109 S15b-2a: the on-map runtime alias too
+    return (party->is_in_vehicle() && !u6_past_count()) || u6_alias; // plan 109 S15b-2a: the on-map runtime alias too
+}
+
+bool Player::u6_past_count()
+{
+    return u6_past > 0 && game_type == NUVIE_GAME_U6 && party->is_in_vehicle() && U6ObjListBridge::get()->active();
+}
+
+void Player::u6_past_stop(const char *what)
+{
+    if(!u6_past_count())
+        return;
+    U6ObjListBridge::get()->vehicle_untranslated((std::string(what) + " with 2C54 past the count on the ship (plan 112f R4c)").c_str());
+    u6_past = 0;                                         // (nuvie's own way: aboard)
 }
 
 Actor *Player::get_actor()
@@ -571,7 +588,7 @@ bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx,
 	// or a balloon (0x0F54(5) only, 2787E:138) and a ship in a wind (ds:2C53 >= 0: 0x0F54 with its table) - a becalmed ship runs
 	// 0x28F67 on its own square instead (2787E:125-143), the on-foot step's cost: §290's residue (0xFF / the cleanup's)
 	bool calm_ship = false;
-	if(bridge->active() && u6_aboard() && actor->id_n == 0 && level == 0 && u6_lq_x >= 0)
+	if(bridge->active() && (u6_aboard() || u6_past_count()) && actor->id_n == 0 && level == 0 && u6_lq_x >= 0) // (the record's type decides)
 	{
 		const int vt = bridge->model().objw[0] & 0x3FF;
 		const bool wind = Game::get_game()->get_weather()->get_wind_dir() != NUVIE_DIR_NONE;

@@ -156,6 +156,11 @@ class Player
  // [U6 orig] plan 109 S15b-2a: the runtime selector alias - ds:2C54 == ds:8E50 with the party on the map (the attack
  // spell window closed so); the player actor is roster[n] = T. u6_aboard() reads it; any other selection clears it
  bool u6_alias = false;
+ // [U6 orig] plan 112f R4c: ds:2C54 (this value) past ds:8E50 on roster[2C54] = record 0 - Armageddon deleted the companions
+ // inside the ship: not "aboard" for the 2C54 == 8E50 tests, though the Avatar is inside record 0 (Party::is_in_vehicle)
+ int u6_past = 0;
+ bool u6_past_count();
+ void u6_past_stop(const char *what); // a command whose 2C54 / 8E50 tests are not translated for that state
  void u6_set_alias(Actor *t) { actor = t; u6_alias = true; } // plan 109i-42 §224: ds:2C54 only (an aboard switch walk's hit: 0x274B5(1) selected roster[0]); no worktype / centre side effects
  void get_location(uint16 *ret_x, uint16 *ret_y, uint8 *ret_level);
  uint8 get_location_level();

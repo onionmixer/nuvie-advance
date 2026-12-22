@@ -611,6 +611,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
  Actor *avatar = Game::get_game()->get_actor_manager()->get_actor(1); // get the avatar actor.
 
  config->value("config/GameType",game_type);
+ player->u6_past_stop("a save");
  // [U6 orig] plan 109 §410 (user decision 2026-11-22): a free-L save whose re-read takes "record -1" and finishes -
  // 0x14EDF writes the worktype bytes through the far pointer whose segment that record's word overwrote. In the reference
  // environment (dosbox-x, load segment 0x0824) those are program bytes: with them the save is the original's

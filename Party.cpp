@@ -1551,7 +1551,7 @@ Obj *Party::u6_leave_vehicle_raw()
 void Party::set_in_vehicle(bool value)
 {
  in_vehicle = value;
- if(game && game->get_player()) game->get_player()->u6_alias = false; // plan 109 S15b-2a: boarding / leaving rewrites 2C54
+ if(game && game->get_player()) { game->get_player()->u6_alias = false; game->get_player()->u6_past = 0; } // plan 109 S15b-2a: boarding / leaving rewrites 2C54
  if(vehicles_change_music)
    update_music();
  if(value)

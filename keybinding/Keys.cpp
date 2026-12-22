@@ -432,6 +432,14 @@ bool KeyBinder::DoAction(ActionType const& a) const
 		new TextEffect("Cheats are disabled");
 		return true;
 	}
+	if(Game::get_game()->get_player() && Game::get_game()->get_player()->u6_past_count())
+	{
+		// plan 112f R4c: only steps, pass and what never reads the selection
+		static const ActionKeyType other[] = { OTHER_KEY, NEW_COMMAND_BAR_KEY, PREVIOUS_PARTY_MEMBER_KEY, NEXT_PARTY_MEMBER_KEY, HOME_KEY, END_KEY, TOGGLE_CURSOR_KEY };
+		const bool plain = a.action->func == ActionDoNothing || a.action->func == ActionU6SoundToggle || a.action->func == ActionU6Version || a.action->func == ActionShowKeys;
+		for(size_t i = 0; i < sizeof(other) / sizeof(other[0]) && !plain; i++)
+			if(a.action->action_key_type == other[i]) { Game::get_game()->get_player()->u6_past_stop(a.action->s); break; }
+	}
 	a.action->func(a.params);
 
 	return true;

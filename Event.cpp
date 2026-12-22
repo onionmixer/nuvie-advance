@@ -7346,6 +7346,7 @@ void Event::alt_code(const char *cs) {
   }
   if (mode != MOVE_MODE && !u6_idle_party()) // [U6 orig] 0x140B6 also dispatches 0xD5..0xD7 on party
     return;
+  player->u6_past_stop("an Alt code");
   switch (c) {
     case 300: // display portrait by number
       scroll->display_string("Portrait? ");
@@ -8201,6 +8202,7 @@ void Event::solo_mode(uint32 party_member) {
 
   if (game->user_paused())
     return;
+  player->u6_past_stop("solo mode");
 
   if (!actor)
     return;
@@ -8245,6 +8247,7 @@ void Event::solo_mode(uint32 party_member) {
 bool Event::party_mode() {
   bool was_in_control_cheat; // go in party mode no matter what (we know are we not in combat or vehicle)
   MapCoord leader_loc;
+  player->u6_past_stop("party mode");
   if (in_control_cheat) {
     in_control_cheat = false;
     was_in_control_cheat = true;
@@ -9363,6 +9366,7 @@ void Event::multiuse(uint16 wx, uint16 wy) {
   ActorManager *actor_manager = game->get_actor_manager();
   Obj *obj = NULL;
   Actor *actor = NULL, *player_actor = player->get_actor();
+  player->u6_past_stop("multi-use");
   bool using_actor = false; //, talking = false;
   MapCoord player_location(player_actor->get_location());
   MapCoord target(player_actor->get_location()); // changes to target location
@@ -10261,6 +10265,8 @@ bool Event::newAction(EventMode new_mode) {
 
   if (game->user_paused())
     return (false);
+  if (new_mode != MOVE_MODE)
+    player->u6_past_stop("a command");
   u6_rest_gather_owner = NULL; // a new command cannot be ended by a retired rest timer
   // [U6 orig] plan 109i-42 §220a: a key command from the idle map cursor clears it (0x13E10 / 0x13E34 call 0x16125(0));
   // [U6 orig] plan 109i-42 §220d: the focus before an icon command - 0 no cursor (MOVE_MODE), 1 the idle map cursor,

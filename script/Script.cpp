@@ -3323,7 +3323,13 @@ static int nscript_u6_party_one(lua_State *L)
    const int k = U6ObjListBridge::get()->arma_sel >= 0 ? U6ObjListBridge::get()->arma_sel : pl->u6_selected_slot();
    U6ObjListBridge::get()->arma_sel = -1;
    g->get_party()->u6_roster_one();
-   if(k > 0 && U6ObjListBridge::get()->active()) pl->u6_restore_selector(k, "armageddon");
+   if(k > g->get_party()->get_party_size() && g->get_party()->is_in_vehicle() && pl->get_actor()->get_actor_num() == 0
+      && g->get_party()->u6_raw_roster()[k] == 0 && U6ObjListBridge::get()->active())
+   {
+     pl->u6_past = k; // plan 112f R4c: the ship goes on under roster[k] = 0
+     if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST armageddon: 2C54 %d past count %d on the ship, the party inside\n", k, g->get_party()->get_party_size());
+   }
+   else if(k > 0 && U6ObjListBridge::get()->active()) pl->u6_restore_selector(k, "armageddon");
    return 0;
 }
 
@@ -5984,6 +5990,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         e->select_party_member((uint8)luaL_checkinteger(L,2)); lua_pushinteger(L,(int)e->get_mode()); return 1; }
     else if(!strcmp(op,"use-blocked")) { lua_pushinteger(L,b->use_blocked(nscript_get_obj_from_args(L,2))); return 1; } // plan 109i-42 §219m: 0x35A3A's barrier for the object (1 = "Not now!"; test only)
     else if(!strcmp(op,"alt-code")) { g->get_event()->alt_code(luaL_checkstring(L,2)); lua_pushinteger(L,(int)g->get_event()->get_mode()); return 1; } // plan 109i-42 §210: Event::alt_code as the ALT digits give it -> the mode after
+    else if(!strcmp(op,"sel-past")) { lua_pushinteger(L,g->get_player()->u6_past); lua_pushboolean(L,g->get_party()->is_in_vehicle()); lua_pushboolean(L,g->get_party()->has_light_source()); return 3; } // plan 112f R4c (test only)
     else if(!strcmp(op,"actor-shown")) { lua_pushboolean(L,g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2))->is_visible()); return 1; } // plan 112f (test only)
     else if(!strcmp(op,"free-head")) { lua_pushinteger(L,b->active()?b->model().actor_free:-1); return 1; } // plan 112e (test only): ds:BDD6
     else if(!strcmp(op,"arma-ghost")) { int a=(int)luaL_checkinteger(L,2); lua_pushboolean(L,b->arma_ghost(a)); lua_pushboolean(L,g->get_actor_manager()->get_actor((uint8)a)->is_visible()); return 2; } // plan 112e (test only): a record with a word on the actor free chain; drawn

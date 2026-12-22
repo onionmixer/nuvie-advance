@@ -393,6 +393,7 @@ bool U6ObjListBridge::selftest_player_snapshot(std::vector<uint8> &out) const
         Actor *a=party->get_actor(i);
         if(a==selected && !game->get_player()->u6_aboard()) p[0x2C54]=i;   // aboard: the count (plan 109i-42 §216)
     }
+    if(game->get_player()->u6_past_count()) p[0x2C54]=game->get_player()->u6_past;   // plan 112f R4c
     p[0x2CC2]=party->is_in_combat_mode();
     p[0x2C4A]=game->get_player()->get_quest_flag();
     p[0x2C70]=game->get_player()->get_alcohol();
@@ -5685,7 +5686,10 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
             else if((state == 0x10 || state == 0x18) && a.y >= 0 && a.y < 0x100)
             {
                 Actor *holder=Game::get_game()->get_actor_manager()->get_actor((uint8)a.y);
+                if(sleep_push) om->unlink_from_engine(o,false);          // plan 112f R4c: 0x1B59D runs no Unready (a lit torch stays)
+                if(!shadow || (sleep_push && sleep_generation != model_generation)) break;
                 holder->inventory_add_object(o,NULL,false);
+                if(sleep_push && state==0x10 && o->is_lit()) holder->subtract_light(TORCH_LIGHT_LEVEL); // 0x13305: state 0x10 gives no light
                 if(state==0x18) readied_spills.push_back(std::make_pair(holder,o));
             }
             else { snprintf(b,sizeof(b),"%s: unsupported spill state %x",what,state); break; }
@@ -6442,7 +6446,8 @@ bool U6ObjListBridge::sleep_prepare(const U6ObjList::Mem &trial, const U6Death::
             if(a && relocated.count(r) && !deleted.count(r) && arma_party.count(r)) continue;   // plan 112f R4a: a member out of record 0
             if(!a || relocated.count(r)) { stop("sleep: unsupported actor relocation"); return false; }
             // (plan 112d: a dead actor's record waits on level 0xF, nuvie keeps the actor at 0,0,0)
-            if(deleted.count(r) && !(dead_ok && r==actor && m->Z(r)==0xF && !a->is_alive()) && (m->X(r)!=a->get_x() || m->Y(r)!=a->get_y() || m->Z(r)!=a->get_z()))
+            if(deleted.count(r) && !(dead_ok && r==actor && arma_party.count(r) && (m->flags[r]&0x18)==0x10 && m->parent(r)==0)   // plan 112f R4c: inside the ship
+               && !(dead_ok && r==actor && m->Z(r)==0xF && !a->is_alive()) && (m->X(r)!=a->get_x() || m->Y(r)!=a->get_y() || m->Z(r)!=a->get_z()))
                 { stop("sleep: deleted actor differs from numeric model slot"); return false; }
             if(deleted.count(r))
             {
@@ -8405,9 +8410,11 @@ bool U6ObjListBridge::armageddon()
         if(!vehicle_aboard_model() || m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z())
             { stop("armageddon: aboard, record 0 is not nuvie's vehicle (not translated)"); return false; }
         sinks = (m->objw[0] & 0x3FF) != 0x19C;
-        if(!sinks && party->get_party_size() > 1)
-            { stop("armageddon: aboard a ship with companions (2C54 past the count on record 0: not translated)"); return false; }
-        for(int i = 0; i < party->get_party_size() && sinks; i++)
+        if(game->get_player()->u6_past_count())
+            { stop("armageddon: 2C54 past the count on the ship already (not translated)"); return false; }
+        if(!sinks && party->get_party_size() > 15)           // (ds:3533+0x10 is no roster byte)
+            { stop("armageddon: aboard a ship with 16 members (2C54 past the roster: not translated)"); return false; }
+        for(int i = 0; i < party->get_party_size(); i++)
         {
             const int a = party->get_actor(i)->get_actor_num();
             if((m->flags[a] & 0x18) != 0x10 || m->parent(a) != 0 || !arma_party.insert(a).second)
@@ -8417,6 +8424,7 @@ bool U6ObjListBridge::armageddon()
     else if(game->get_player()->u6_aboard())
         { stop("armageddon: the runtime selector alias (not translated)"); return false; }
     struct PartySpill { std::set<int> &s; ~PartySpill() { s.clear(); } } party_spill = { arma_party };
+    if(party->is_in_vehicle() && !sinks && party->get_party_size() > 1) arma_sel = party->get_party_size();   // plan 112f R4c: 2C54
     if(!f4c_actors.empty() || !f4c_contained.empty() || !f4c_corpse.empty() || !f4c_slime.empty() || !f4c_unlinked0.empty() || !f4c_offchain.empty() || !m->dropped.empty())
         { stop("armageddon: free L records (not translated)"); return false; }
     sync_payload();
@@ -8465,6 +8473,22 @@ bool U6ObjListBridge::armageddon()
                         r, before, gone, (int)game->get_party()->get_party_size());
                 u6_hang("armageddon", "0x1AC65");
             }
+            // [U6 orig] plan 112f R4c: a companion inside the ship (flags 0x10, parent 0) - 0x1ADAF puts its things into record 0
+            // (0x1B59D(0x10, 0, c)), one by one at the head; then the record goes without any
+            if(w != 0 && arma_party.count(r) && (base.flags[r] & 0x18) == 0x10 && base.parent(r) == 0)
+                for(int c; (c = base.first_child(r)) >= 0; )
+                {
+                    std::unique_ptr<U6ObjList::Mem> one(new U6ObjList::Mem(base));
+                    if(c < 0x100 || !rec_obj[c] || one->into_container(0x10, 0, c) < 0 || one->pred_fail != base.pred_fail || one->uninit != base.uninit
+                       || one->hang != base.hang || one->ub_events != base.ub_events)
+                        { snprintf(b, sizeof(b), "armageddon: the thing %d of actor %d does not go into the ship's record (not translated)", c, r); stop(b); return false; }
+                    base = *one;
+                    if(!pass) continue;
+                    const std::set<int> none;
+                    U6Combat::Act in = { U6ObjectDamage::ACT_PARENT, c, 0, 0, 0, m->flags[c] };
+                    attack_apply(std::vector<U6Combat::Act>(1, in), "armageddon", false, true, &none);
+                    if(!shadow || gen != model_generation) return false;
+                }
             std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(base));
             trial->move_flags = mf; trial->tile_damage = NULL; trial->tile_damage_ctx = NULL;
             trial->dat04b3 = slot; trial->dat04c0 = shown ? 0x92 : 0; trial->dat033a = 0;
