@@ -1845,6 +1845,13 @@ void U6Actor::set_worktype(uint8 new_worktype, bool init)
    return;
  }
 
+ // [U6 orig] plan 112f R4a: the deleted vehicle's record 0 (word 0): one byte - no base word comes back
+ if(id_n == 0 && obj_n == 0 && U6ObjListBridge::get()->active())
+ {
+   u6_set_worktype_byte(new_worktype);
+   return;
+ }
+
  if(worktype == WORKTYPE_U6_SLEEP || worktype == WORKTYPE_U6_PLAY_LUTE)
    {
     frame_n = old_frame_n;

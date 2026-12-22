@@ -921,6 +921,8 @@ public:
     bool void_ok(int r) const;
     int void_follows(int r) const;                         // the actor number r's run follows in the chain again, -1
     void void_reattach();
+    std::set<int> arma_party;                              // plan 112f R4a: the roster 0x1AC65(0) spills out of a vehicle's record 0
+    int arma_sel;                                          // the selector armageddon() found aboard (2C54 = 8E50), -1
     bool void_level(int a) const { return shadow && m && a >= 0 && a < 0x100 && m->Z(a) == 0xF; }
     bool free_head_object() const { return shadow && m && m->actor_free >= 0x100; }
     bool ghosts() const { return shadow && m && m->ghost_ok; }

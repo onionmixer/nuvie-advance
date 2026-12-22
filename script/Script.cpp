@@ -3319,7 +3319,9 @@ static int nscript_u6_party_one(lua_State *L)
    // [U6 orig] plan 112e E2: 0x25463 leaves 2C54 = k: k == 1 equals the new count (the runtime alias, as LEAVE's), above it the
    // deleted member stays selected until 0x2AB7A meets a WT-2 member of the roster
    Player *pl = g->get_player();
-   const int k = pl->u6_selected_slot();
+   // plan 112f R4a: aboard 2C54 = 8E50 = n; armageddon() kept it before the vehicle's deletion
+   const int k = U6ObjListBridge::get()->arma_sel >= 0 ? U6ObjListBridge::get()->arma_sel : pl->u6_selected_slot();
+   U6ObjListBridge::get()->arma_sel = -1;
    g->get_party()->u6_roster_one();
    if(k > 0 && U6ObjListBridge::get()->active()) pl->u6_restore_selector(k, "armageddon");
    return 0;
@@ -5982,6 +5984,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         e->select_party_member((uint8)luaL_checkinteger(L,2)); lua_pushinteger(L,(int)e->get_mode()); return 1; }
     else if(!strcmp(op,"use-blocked")) { lua_pushinteger(L,b->use_blocked(nscript_get_obj_from_args(L,2))); return 1; } // plan 109i-42 §219m: 0x35A3A's barrier for the object (1 = "Not now!"; test only)
     else if(!strcmp(op,"alt-code")) { g->get_event()->alt_code(luaL_checkstring(L,2)); lua_pushinteger(L,(int)g->get_event()->get_mode()); return 1; } // plan 109i-42 §210: Event::alt_code as the ALT digits give it -> the mode after
+    else if(!strcmp(op,"actor-shown")) { lua_pushboolean(L,g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2))->is_visible()); return 1; } // plan 112f (test only)
     else if(!strcmp(op,"free-head")) { lua_pushinteger(L,b->active()?b->model().actor_free:-1); return 1; } // plan 112e (test only): ds:BDD6
     else if(!strcmp(op,"arma-ghost")) { int a=(int)luaL_checkinteger(L,2); lua_pushboolean(L,b->arma_ghost(a)); lua_pushboolean(L,g->get_actor_manager()->get_actor((uint8)a)->is_visible()); return 2; } // plan 112e (test only): a record with a word on the actor free chain; drawn
     else if(!strcmp(op,"model-actor")) { int a=(int)luaL_checkinteger(L,2); Actor *ac=(a>=0 && a<256)?g->get_actor_manager()->get_actor((uint8)a):NULL; lua_pushinteger(L,(b->active() && ac)?b->model().astat[a]:-1); lua_pushinteger(L,(b->active() && ac)?b->model().flags[a]:-1); lua_pushinteger(L,ac?ac->u6_obj_flags_byte():-1); return 3; } // plan 109i-42 §138: the model's status / flags bytes and nuvie's object flags (read only)

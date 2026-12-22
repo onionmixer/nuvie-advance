@@ -3163,6 +3163,7 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
 
  party->hide(); // set in-vehicle
  player->set_actor(ship_actor);
+ if(U6ObjListBridge::get()->active()) party->get_actor(0)->u6_set_worktype_byte(WORKTYPE_U6_PLAYER); // [U6 orig] plan 112f: 0x2B1AC's 2 stays, 0x2722E writes no member's
  party->u6_board_raw(); // [U6 orig] plan 109 S15a: 0x2722E:68-69 roster[count] = 0
  party->set_in_vehicle(true);
  U6ObjListBridge::get()->vehicle_board_end();
@@ -3636,6 +3637,7 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
    // the boarding's end as use_boat's: the party in the vehicle, actor 0 selected (plan 109 #12b b1 / b2: the alias too)
    party->hide();
    player->set_actor(vehicle);
+   if(U6ObjListBridge::get()->active()) party->get_actor(0)->u6_set_worktype_byte(WORKTYPE_U6_PLAYER); // [U6 orig] plan 112f: 0x2B1AC's 2 stays, 0x2722E writes no member's
    party->u6_board_raw(); // [U6 orig] plan 109 S15a: 0x2722E:68-69 roster[count] = 0
    party->set_in_vehicle(true);
  }
@@ -3894,6 +3896,7 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
 
  party->hide(); // set in-vehicle
  player->set_actor(balloon_actor);
+ if(U6ObjListBridge::get()->active()) party->get_actor(0)->u6_set_worktype_byte(WORKTYPE_U6_PLAYER); // [U6 orig] plan 112f: 0x2B1AC's 2 stays, 0x2722E writes no member's
  party->u6_board_raw(); // [U6 orig] plan 109 S15a: 0x2722E:68-69 roster[count] = 0
  party->set_in_vehicle(true);
  U6ObjListBridge::get()->vehicle_board_end();

@@ -136,7 +136,7 @@ U6ObjListBridge *U6ObjListBridge::get()
     return b;
 }
 
-U6ObjListBridge::U6ObjListBridge() : queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hc_old_back(NULL), hc_old_rec(-1), hd_horse(-1), hd_body(-1), hd_no_room(false), hd_a(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL), f4c_a_freed(-1), ghost0(false), freed_defer(false), arrest_aboard(false), ghost_hull_out(false), ghost_hull_pending(false), use_actor_target(-1), f4e_pointer_overwritten(false)
+U6ObjListBridge::U6ObjListBridge() : arma_sel(-1), queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hc_old_back(NULL), hc_old_rec(-1), hd_horse(-1), hd_body(-1), hd_no_room(false), hd_a(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL), f4c_a_freed(-1), ghost0(false), freed_defer(false), arrest_aboard(false), ghost_hull_out(false), ghost_hull_pending(false), use_actor_target(-1), f4e_pointer_overwritten(false)
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
     tele_started = false; tele_parking = false;
@@ -3046,7 +3046,7 @@ void U6ObjListBridge::alias_record0_visibility(Actor *a0)
 {
     if(!shadow || !a0)
         return;
-    bool vis = (m->flags[0] & 0x18) == 0 && m->Z(0) == m->level && (!(m->flags[0] & 2) || (m->astat[0] & 0x80))
+    bool vis = m->objw[0] != 0 && (m->flags[0] & 0x18) == 0 && m->Z(0) == m->level && (!(m->flags[0] & 2) || (m->astat[0] & 0x80))
                && !(a0->get_movement_flags() & 0x10);
     if(vis) a0->show(); else a0->hide();
 }
@@ -5538,6 +5538,12 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
                     static_cast<U6Actor *>(actor)->u6_set_type_keep_frame(a.w & 0x3FF);
                     static_cast<U6Actor *>(actor)->u6_take_frame(a.w >> 10);
                 }
+                else if(a.kind == U6Combat::ACT_RELOC && arma_party.count(a.r))
+                {   // plan 112f R4a: 0x1AC65(0)'s 0x1B26F puts the member on the vehicle's square
+                    static_cast<U6Actor *>(actor)->u6_place(a.x, a.y, a.z);
+                    actor->set_hit_flag(false);              // (0x1B589)
+                    actor->show();
+                }
                 else if(a.kind == U6Combat::ACT_DEL)
                 {
                     if(sleep_push->count(a.r) && sleep_freed.insert(a.r).second)
@@ -6433,6 +6439,7 @@ bool U6ObjListBridge::sleep_prepare(const U6ObjList::Mem &trial, const U6Death::
         if(r<0x100)
         {
             Actor *a=Game::get_game()->get_actor_manager()->get_actor((uint8)r);
+            if(a && relocated.count(r) && !deleted.count(r) && arma_party.count(r)) continue;   // plan 112f R4a: a member out of record 0
             if(!a || relocated.count(r)) { stop("sleep: unsupported actor relocation"); return false; }
             // (plan 112d: a dead actor's record waits on level 0xF, nuvie keeps the actor at 0,0,0)
             if(deleted.count(r) && !(dead_ok && r==actor && m->Z(r)==0xF && !a->is_alive()) && (m->X(r)!=a->get_x() || m->Y(r)!=a->get_y() || m->Z(r)!=a->get_z()))
@@ -6441,7 +6448,7 @@ bool U6ObjListBridge::sleep_prepare(const U6ObjList::Mem &trial, const U6Death::
             {
                 std::set<Obj *> model_children, actual_children, in_file;
                 for(int c=m->nxt[r];c>=0 && (m->flags[c]&0x18) && m->is_desc(r,c);c=m->nxt[c])
-                    if(m->parent(c)==r)
+                    if(m->parent(c)==r && !(r==0 && arma_party.count(c)))
                     {
                         if(!rec_obj[c] || !relocated.count(c)) { stop("sleep: unlisted actor child"); return false; }
                         model_children.insert(rec_obj[c]);
@@ -8379,6 +8386,7 @@ int U6ObjListBridge::converse_resurrect(Actor *owner)
  * named stop; the caller goes on the old way with those left). */
 bool U6ObjListBridge::armageddon()
 {
+    arma_sel = -1;
     if(!shadow) return false;
     door_flush();
     if(!shadow) return false;
@@ -8386,9 +8394,29 @@ bool U6ObjListBridge::armageddon()
     ActorManager *am = game->get_actor_manager();
     char b[200];
     if(cmd_on || !txns.empty() || !m->events.empty()) { stop("armageddon: inside another operation"); return false; }
-    // (aboard - only the staff casts there, 0x141E1 - is a bridge limit; another member selected: u6_party_one, plan 112e E2)
-    if(game->get_player()->u6_aboard() || game->get_party()->is_in_vehicle())
-        { stop("armageddon: aboard (not translated)"); return false; }
+    // [U6 orig] plan 112f R4: aboard (only the staff casts there, 0x141E1). A ship's record 0 stays (0x1ACAB) with the Avatar in
+    // it; any other vehicle's is deleted, the party on its square first. (Another member selected: u6_party_one, plan 112e E2)
+    arma_party.clear();
+    Party *party = game->get_party();
+    bool sinks = false;
+    if(party->is_in_vehicle())
+    {
+        Actor *v = am->get_actor(0);
+        if(!vehicle_aboard_model() || m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z())
+            { stop("armageddon: aboard, record 0 is not nuvie's vehicle (not translated)"); return false; }
+        sinks = (m->objw[0] & 0x3FF) != 0x19C;
+        if(!sinks && party->get_party_size() > 1)
+            { stop("armageddon: aboard a ship with companions (2C54 past the count on record 0: not translated)"); return false; }
+        for(int i = 0; i < party->get_party_size() && sinks; i++)
+        {
+            const int a = party->get_actor(i)->get_actor_num();
+            if((m->flags[a] & 0x18) != 0x10 || m->parent(a) != 0 || !arma_party.insert(a).second)
+                { stop("armageddon: aboard, a member is not once inside record 0 (not translated)"); return false; }
+        }
+    }
+    else if(game->get_player()->u6_aboard())
+        { stop("armageddon: the runtime selector alias (not translated)"); return false; }
+    struct PartySpill { std::set<int> &s; ~PartySpill() { s.clear(); } } party_spill = { arma_party };
     if(!f4c_actors.empty() || !f4c_contained.empty() || !f4c_corpse.empty() || !f4c_slime.empty() || !f4c_unlinked0.empty() || !f4c_offchain.empty() || !m->dropped.empty())
         { stop("armageddon: free L records (not translated)"); return false; }
     sync_payload();
@@ -8425,7 +8453,7 @@ bool U6ObjListBridge::armageddon()
             if(!pass && w != 0)
                 for(int c = base.nxt[r], g = 0; c >= 0 && g < U6ObjList::N && amulet == 0xFF && (base.flags[c] & 0x18) && base.is_desc(r, c); c = base.nxt[c], g++)
                 {   // (0x1ADAF's children, the readied ones too; one inside a bag goes with the bag)
-                    if(base.parent(c) != r) continue;
+                    if(base.parent(c) != r || c < 0x100) continue;
                     if((base.objw[c] & 0x3FF) == 0x4C) amulet = r;
                     else before++;
                 }
@@ -8453,6 +8481,23 @@ bool U6ObjListBridge::armageddon()
             }
             if(trial->pred_fail != base.pred_fail || trial->uninit != base.uninit || trial->hang != base.hang || trial->ub_events != base.ub_events || s.complex)
                 { snprintf(b, sizeof(b), "armageddon: the deletion of record %d is not defined / not listed (pred %d complex %d)", r, trial->pred_fail, (int)s.complex); stop(b); return false; }
+            // [U6 orig] plan 112f R4a: 0x1B26F's end 0x12F9B on every member, in the child order. Swamp only poisons; the others can
+            // kill in the middle of 0x1AC65(0)
+            if(r == 0 && sinks && !pass)
+            {
+                std::unique_ptr<U6ObjList::Mem> seq(new U6ObjList::Mem(base));
+                seq->move_flags = mf; seq->tile_damage = NULL; seq->tile_damage_ctx = NULL;
+                for(size_t i = 0; i < s.acts.size(); i++)
+                {
+                    int hr = -1, ht = -1;
+                    if(s.acts[i].kind != U6Combat::ACT_RELOC) continue;
+                    seq->relocate(s.acts[i].r, s.acts[i].z, s.acts[i].y, s.acts[i].x);
+                    if(!arma_party.count(s.acts[i].r)) continue;
+                    const int k = hazard_on(seq.get(), s.acts[i].r, &hr, &ht);
+                    if(k && (k != 1 || ht < 2 || ht > 5))
+                        { snprintf(b, sizeof(b), "armageddon: the vehicle's party lands on a damaging tile %d (not translated)", ht); stop(b); return false; }
+                }
+            }
             if(trial->dat033a) redraw = true;
             trial->dat04b3 = m->dat04b3; trial->dat04c0 = m->dat04c0; trial->dat033a = m->dat033a;
             if(!pass) { trial->events = m->events; *dry = *trial; continue; }
@@ -8463,6 +8508,43 @@ bool U6ObjListBridge::armageddon()
                     if(rec_obj[c]) rec_obj[c]->status = (rec_obj[c]->status & ~(OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY)) | (m->flags[c] & 0x21);
             std::set<int> push; std::set<Obj *> detach;
             if(w != 0 && !sleep_prepare(*trial, s, r, push, detach, true)) return false;
+            if(r == 0 && sinks)
+            {
+                // [U6 orig] plan 112f R4a: 0x1ADAF's loop - each child on the square and hit by its tile while record 0 and the
+                // children after it are still there; then record 0 goes as any other record (this r again)
+                std::vector<U6Combat::Act> out;
+                for(size_t i = 0; i < s.acts.size(); i++) if(s.acts[i].kind == U6Combat::ACT_RELOC) out.push_back(s.acts[i]);
+                const std::set<int> none;
+                for(size_t i = 0; i < out.size(); i++)
+                {
+                    std::unique_ptr<U6ObjList::Mem> one(new U6ObjList::Mem(*m));
+                    one->move_flags = mf; one->tile_damage = NULL; one->tile_damage_ctx = NULL;
+                    if(one->relocate(out[i].r, out[i].z, out[i].y, out[i].x) < 0 || one->pred_fail != m->pred_fail || one->uninit != m->uninit
+                       || one->hang != m->hang || one->ub_events != m->ub_events)
+                        { stop("armageddon: a child does not leave the vehicle's record as in the trial"); return false; }
+                    one->move_flags = m->move_flags; one->tile_damage = m->tile_damage; one->tile_damage_ctx = m->tile_damage_ctx;
+                    std::vector<U6Combat::Act> step(1, out[i]);
+                    for(int q = 0; q < U6ObjList::N; q++)    // (0x1B26F's own word changes, as del_actor_listed lists them)
+                        if(one->objw[q] && one->objw[q] != m->objw[q])
+                        {
+                            U6Combat::Act wa = { q < 0x100 ? U6Death::ACT_WORD : (int)U6Switch::ACT_OBJW, q, 0, 0, 0, one->objw[q] };
+                            step.push_back(wa);
+                        }
+                    *m = *one;
+                    attack_apply(step, "armageddon", false, true, &none);
+                    if(!shadow || gen != model_generation) return false;
+                    if(!arma_party.count(out[i].r)) continue;
+                    int hr = -1, ht = -1;
+                    Actor *ma = am->get_actor((uint8)out[i].r);
+                    const int k = hazard_on(m, out[i].r, &hr, &ht);
+                    if(k && !hazard_apply(ma, k, hr, ht))
+                        { if(shadow) stop("armageddon: a tile's hit on the vehicle's party was refused"); return false; }
+                }
+                arma_sel = party->get_party_size();          // 2C54 as the boarding left it
+                party->u6_set_in_vehicle_raw(false);         // (no 09A8, no worktype write)
+                sinks = false; r = -1;
+                continue;
+            }
             // (the last reader of the copy: its hooks are not the live model's)
             trial->move_flags = m->move_flags; trial->tile_damage = m->tile_damage; trial->tile_damage_ctx = m->tile_damage_ctx;
             *m = *trial;
