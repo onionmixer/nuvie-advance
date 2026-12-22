@@ -488,6 +488,7 @@ public:
     // on a copy first; false: nothing changed (no shadow, or a case the original format cannot carry here - the caller
     // writes nuvie's own format). The caller then resets the engine's window and runs the update 0x1838C.
     bool save_prepare(std::vector<std::vector<uint8> > &images, std::vector<uint8> &actor_area);
+    void save_images(std::vector<std::vector<uint8> > &images, std::vector<uint8> &actor_area);
     // [U6 orig] plan 105: the lever 0x33B09 (lever = true) / switch 0x33D02 decided on a copy of the model, then made on
     // the model and nuvie's objects (the used object's frame, the barriers made or deleted). -1: not handled (no shadow,
     // or a check stopped it - nothing changed), else U6Switch::NOTHING / NOISE / CANT_CLOSE for the message
@@ -839,6 +840,8 @@ public:
     bool f4e_worktype_bytes(uint8 *out, std::string &why);   // the 0x100 bytes 0x14EDF writes through that pointer
     void f4e_done_stop();
     bool save_probe_f4e = false;                               // plan 109 §406: the free chain's end beyond what the trial follows
+    bool save_probe_plain = false;                             // plan 112g: the trial's re-read took free object records and L only
+    bool free_link_gone() const;                               // plan 112g: L deleted, off the main list and unbound
     bool save_probe_undef = false;                             // plan 109 §403: the trial read / wrote unmodelled memory
     int aboard_passed = 0;                                     // plan 109 §403: cut roster records the aboard loop passed over (trial)
     bool save_probe_oob = false;                               // plan 109 §390: the trial's reader met an outside parent

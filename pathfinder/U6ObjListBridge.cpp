@@ -1151,6 +1151,8 @@ void U6ObjListBridge::bind_events()
                         { stop("vehicle: a read overwrites the ghost ship's hull record (its object would be deleted: not translated)"); continue; }
                     { std::vector<Obj *> &bv = blk_objs[ev.blk]; for(size_t q = 0; q < bv.size(); q++) if(bv[q] == old) bv[q] = NULL; }
                     for(size_t q = 0; q < moved.size(); q++) if(moved[q].first == old) moved[q].first = NULL;   // (deleted below)
+                    for(size_t q = 0; q < fn_parked.size(); )            // plan 112g (codex): nor a parking of it left
+                        if(fn_parked[q].first == old) fn_parked.erase(fn_parked.begin() + q); else q++;
                     const bool in_parked = f4a_parked.count(objs[k]) != 0;
                     bind(r, objs[k]);
                     txn_begin(U6OL_CLEANUP);
@@ -1983,12 +1985,19 @@ void U6ObjListBridge::u6_hang(const char *where, const char *site)
     }
 }
 
+/* plan 112g: the free record L was deleted since (0x1AE6A): off the main list, unbound, nothing cut */
+bool U6ObjListBridge::free_link_gone() const
+{
+    if(!free_link_live() || f4a_active || m->objw[m->free_link] != 0 || rec_obj[m->free_link] || m->reachable(m->free_link)) return false;
+    return m->dropped.empty() || std::find(m->dropped.begin(), m->dropped.end(), 1) == m->dropped.end();
+}
+
 /* §276: the save's trial only - 0 the writer decided every search (an ordinal save, not enabled before stage 3),
  * 1 unknown memory met (refused), 2 a hang */
 int U6ObjListBridge::save_probe_run()
 {
     std::vector<std::vector<uint8> > images; std::vector<uint8> actor_area;
-    save_probe = true; save_probe_hang = save_probe_undecided = false; save_probe_fail = save_probe_cycle = false; save_probe_undef = false; save_probe_f4e = false; aboard_passed = 0; f4e_ready = false;
+    save_probe = true; save_probe_plain = false; save_probe_hang = save_probe_undecided = false; save_probe_fail = save_probe_cycle = false; save_probe_undef = false; save_probe_f4e = false; aboard_passed = 0; f4e_ready = false;
     save_prepare(images, actor_area);
     save_probe = false;
     // plan 109 S7e 3c: 0 only for a fully determined trial (write and re-read); the re-read's parent cycle (the original
@@ -4057,8 +4066,12 @@ void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, i
             fprintf(stderr, "U6OBJLIST free L: the create took cut object record %d (word %x at %d,%d,%d); its old object deleted\n", r, w, x, y, z);
         return;
     }
-    if(!live_taken && r == m->free_link && rec_obj[r] && rec_obj[r]->obj_n == 0)
-    {   // [U6 orig] plan 112f R5: L on the map as a thing of type 0 (Armageddon) - 0x1A867 overwrites it
+    if(!live_taken && r == m->free_link && rec_obj[r] && rec_obj[r] != o)
+    {   // [U6 orig] plan 112f R5: L on the map as a thing of type 0 (Armageddon) - 0x1A867 overwrites it; plan 112g: or as what
+        // an earlier creation / read made of it, met again through the chain's older link. Its contents keep L as their parent
+        // word at their old place in the list: not translated without the F4a cut state (their parking)
+        if(!f4a_active && rec_obj[r]->container && rec_obj[r]->container->start())
+            { stop("free L: the create took L while its object holds things (not translated)"); return; }
         if(!f4d_old_gone(r, o)) return;
         live_taken = true;
     }
@@ -7721,6 +7734,29 @@ bool U6ObjListBridge::save_sequence(U6ObjList::Mem &x, std::map<int, std::vector
     return !(x.pred_fail || x.ub_events || x.uninit || x.hang || x.reader_cycle || x.merge_hang || x.inv_hang);
 }
 
+/* what 0x14EDF puts on the disk: the written-out blocks and the actor records */
+void U6ObjListBridge::save_images(std::vector<std::vector<uint8> > &images, std::vector<uint8> &actor_area)
+{
+    images.assign(0x45, std::vector<uint8>());
+    for(int blk = 0; blk < 0x45; blk++)
+    {
+        std::vector<U6ObjList::Rec8> &recs = raw_blocks[blk];
+        std::vector<uint8> &im = images[blk];
+        im.push_back(recs.size() & 0xFF); im.push_back((recs.size() >> 8) & 0xFF);
+        for(size_t k = 0; k < recs.size(); k++)
+            im.insert(im.end(), recs[k].b, recs[k].b + 8);
+    }
+    actor_area.assign(0x900, 0);
+    for(int i = 0; i < 0x100; i++)
+    {
+        actor_area[i] = m->flags[i];
+        actor_area[0x100 + 3 * i] = m->pos[3 * i]; actor_area[0x101 + 3 * i] = m->pos[3 * i + 1]; actor_area[0x102 + 3 * i] = m->pos[3 * i + 2];
+        actor_area[0x400 + 2 * i] = m->objw[i] & 0xFF; actor_area[0x401 + 2 * i] = m->objw[i] >> 8;
+        actor_area[0x600 + 2 * i] = m->qty[i] & 0xFF; actor_area[0x601 + 2 * i] = m->qty[i] >> 8;
+        actor_area[0x800 + i] = m->astat[i];
+    }
+}
+
 bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std::vector<uint8> &actor_area)
 {
     if(!shadow)
@@ -7832,7 +7868,8 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
         }
         else
         {
-            t->writer_log.clear(); t->writer_unknown_o.clear();
+            t->writer_log.clear(); t->writer_unknown_o.clear(); t->alloc_log.clear();
+            const int fc0 = t->free_collide;
             const bool seq = save_sequence(*t, raw_t, lz, ld.y, ld.x);
             // plan 109i-42 §265: the writer's parent searches that went past ordinal 0 (traced) - HANG: 0x1BB34 never ends
             for(size_t i = 0; i < t->writer_log.size() && getenv("U6_OBJLIST_TRACE"); i++)
@@ -7872,6 +7909,10 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
             // merge 0x1C098, then 0x1BFE7 on a cycle the merge left
             save_probe_site = t->reader_cycle ? "0x1BE84" : t->merge_hang ? "0x1C098" : t->inv_hang ? "0x1BFE7" : "0x1BB34";   // plan 109 S7e 3c (free L F4-2: the re-read's merge never ends: the same disk)
             save_probe_fail = !seq;
+            // plan 112g: (seq: no unmodelled read, no hang) free object records and L only, however often the ring gives them
+            save_probe_plain = seq && !t->free_end && !t->m1_taken && !t->reader_unknown && !t->reader_outside && t->free_collide == fc0;
+            for(size_t i = 0; i + 2 < t->alloc_log.size(); i += 3)
+                if(t->alloc_log[i + 1] < 0x100 || t->alloc_log[i + 2] < 0 || t->alloc_log[i + 2] > 1) save_probe_plain = false;
             // plan 109 §403: the re-read reached the free chain's end (the original writes DS words not modelled) or read
             // other unmodelled memory before any hang - such a "hang" is not a determined one
             // plan 109 §404: record -1 is modelled on this copy (m1_taken); what stays unmodelled: any other end of the free
@@ -7959,10 +8000,14 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
         aboard_roster = roster;
         aboard_pending = true;                             // back into record 0 after the save's update 0x1838C
     }
-    save_sequence(*m, raw_blocks, lz, ld.y, ld.x);
+    const bool live_seq = save_sequence(*m, raw_blocks, lz, ld.y, ld.x);
+    // [U6 orig] plan 112g: a re-read through the free chain's ring (free L) damages the live list only - the files are
+    // written by then: made before the bindings, and kept if these end in a stop
+    const bool early = live_seq && m->free_link >= 0;
+    if(early) save_images(images, actor_area);
     bind_events();                                         // 'U' (ordinals of the written-out blocks) then 'L'
     if(!shadow)
-        return false;                                     // (a binding failed: the shadow stopped)
+        return early;                                     // (a binding failed: the shadow stopped)
     std::vector<char> live_now(U6ObjList::N, 0);          // plan 109 S7e restore: free records keep stale payload (0x1CFDD)
     { std::vector<int> ch; m->chain(ch); for(size_t q = 0; q < ch.size(); q++) if(ch[q] >= 0 && ch[q] < U6ObjList::N) live_now[ch[q]] = 1; }
     for(int r = 0x100; r < U6ObjList::N; r++)
@@ -7971,30 +8016,13 @@ bool U6ObjListBridge::save_prepare(std::vector<std::vector<uint8> > &images, std
             // (a resident record of the reloaded window without its object)
             snprintf(b, sizeof(b), "save: record %d (type %x) at %d,%d,%d has no object after the reload", r, m->objw[r] & 0x3FF, m->X(r), m->Y(r), m->Z(r));
             stop(b);
-            return false;
+            return early;
         }
-    images.assign(0x45, std::vector<uint8>());
-    for(int blk = 0; blk < 0x45; blk++)
-    {
-        std::vector<U6ObjList::Rec8> &recs = raw_blocks[blk];
-        std::vector<uint8> &im = images[blk];
-        im.push_back(recs.size() & 0xFF); im.push_back((recs.size() >> 8) & 0xFF);
-        for(size_t k = 0; k < recs.size(); k++)
-            im.insert(im.end(), recs[k].b, recs[k].b + 8);
-    }
-    actor_area.assign(0x900, 0);
-    for(int i = 0; i < 0x100; i++)
-    {
-        actor_area[i] = m->flags[i];
-        actor_area[0x100 + 3 * i] = m->pos[3 * i]; actor_area[0x101 + 3 * i] = m->pos[3 * i + 1]; actor_area[0x102 + 3 * i] = m->pos[3 * i + 2];
-        actor_area[0x400 + 2 * i] = m->objw[i] & 0xFF; actor_area[0x401 + 2 * i] = m->objw[i] >> 8;
-        actor_area[0x600 + 2 * i] = m->qty[i] & 0xFF; actor_area[0x601 + 2 * i] = m->qty[i] >> 8;
-        actor_area[0x800 + i] = m->astat[i];
-    }
+    if(!early) save_images(images, actor_area);
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST save: original images written (leader %d,%d,%d, slots %d %d %d %d)\n", ld.x, ld.y, lz, m->slots[0], m->slots[1], m->slots[2], m->slots[3]);
     verify();
-    return shadow;
+    return shadow || early;
 }
 
 // ---- plan 105: the lever 0x33B09 and the switch 0x33D02 --------------------------------------------------------

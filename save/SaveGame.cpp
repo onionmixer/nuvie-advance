@@ -651,12 +651,15 @@ bool SaveGame::save(const char *filename, std::string *save_description)
        return false;
       }
    }
+ bool fl_plain = false;
  if(!f4e_fin && game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->free_link_live())
    {
     // [U6 orig] plan 109 free L F3: 1C88A writes the window out, renames every .tmp to OBJBLK and only then re-reads
     // (1C88A:8-41); the re-read past the junction stops the game (0x1C098's merge / 0x1BFE7 on its cycle / 0x1BE84) before
     // 14EDF writes OBJLIST - the slot gets the trial's block images with its previous objlist, then the hang (as S7e S3)
     const int probe = U6ObjListBridge::get()->save_probe_run();
+    // [U6 orig] plan 112g: L deleted since (0x1AE6A), the re-read finishes on free records (a ring) - the files are whole
+    fl_plain = probe == 0 && U6ObjListBridge::get()->save_probe_plain && U6ObjListBridge::get()->free_link_gone();
     if(probe == 2)
       U6ObjListBridge::get()->u6_hang("save");
     if(probe == 4 && !U6ObjListBridge::get()->save_s3_images().empty())
@@ -671,7 +674,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
         }
      }
    }
- if(!f4e_fin && game_type == NUVIE_GAME_U6 && !s3_mixed && U6ObjListBridge::get()->free_link_live())
+ if(!f4e_fin && game_type == NUVIE_GAME_U6 && !s3_mixed && !fl_plain && U6ObjListBridge::get()->free_link_live())
    {
     // [U6 orig] plan 109 free L: a re-read the original finishes (or one not determined) is not translated yet -
     // nothing is written (nuvie's own format would lose L as record 0's type-0 item)
