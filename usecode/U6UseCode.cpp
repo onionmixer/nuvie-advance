@@ -4230,6 +4230,14 @@ bool U6UseCode::u6_dismount(Actor *actor)
     if(active && !bridge->active()) { if(tr) bridge->horse_dismount_end(actor,NULL); return false; }
     if(rear_missing) scroll->display_string("\nRear horse???\n");
 
+    if(tr && bridge->dismount_no_slot())
+    {
+        // [U6 orig] plan 112n: every temporary actor record is in use - 0x363E9 gives -1: no horse, and no word about it when a
+        // square was free for "it"
+        if(!room) scroll->display_string("\nNo room!\n");
+        return bridge->horse_dismount_end(actor,NULL) && generation == bridge->generation() && bridge->active();
+    }
+
     // 34D79 always constructs a horse, even if every candidate failed and it is deleted below.
     Actor *horse = NULL;
     actor_manager->u6_alloc_ungated = true; // plan 109 §513 C2a-3a: the model allocated this horse already (U6Horse::dismount)

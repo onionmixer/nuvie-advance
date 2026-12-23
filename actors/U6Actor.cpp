@@ -73,6 +73,11 @@ U6Actor::~U6Actor()
 {
 }
 
+// a person's frame with & 3 == 3: seated (only made on a chair / throne); neither the original's idle pass 0x12023 nor nuvie's
+// twitching changes it
+static bool u6_person_type(uint16 t) { return (t >= 0x178 && t <= 0x183) || t == 0x199 || t == 0x19A; }
+static bool u6_seated_frame(uint16 t, int f) { return u6_person_type(t) && (f & 3) == 3; }
+
 bool U6Actor::init(uint8 obj_status)
 {
  Actor::init();
@@ -126,7 +131,13 @@ bool U6Actor::init(uint8 obj_status)
   }
  }
 
- if(actor_type->can_sit) // For some reason U6 starts with actors standing on their chairs.
+ // [U6 orig] plan 112n: the load 0x149D7 changes no frame - the people on chairs stand there until the first command's 0x2A3BA
+ // seats them (a save made later has the seated frames); the schedule machine does that, not this load
+ if(U6ObjListBridge::get()->loading_original() && U6ObjListBridge::get()->sched_live_now())
+   {
+    if(u6_seated_frame(obj_n, frame_n)) can_move = false;
+   }
+ else if(actor_type->can_sit) // For some reason U6 starts with actors standing on their chairs.
    {                     // We need to sit them down.
     Obj *obj = obj_manager->get_obj(x,y,z);
     sit_on_chair(obj); // attempt to sit on obj.
@@ -602,7 +613,7 @@ void U6Actor::u6_face(sint8 dir8, bool stepped, bool player_commit)
  int d = u6_take_frame(f);
  if(d >= 0 && d < 4)
  {
-   if(((obj_n >= 0x178 && obj_n <= 0x183) || obj_n == 0x199 || obj_n == 0x19A) && (f & 3) == 3)
+   if(u6_seated_frame(obj_n, f))
      can_move = false;
  }
  else if(d < 0)
@@ -626,6 +637,7 @@ int U6Actor::u6_take_frame(int f)
    direction = d;
    u6_walk_frame_from_frame();
  }
+ if(u6_person_type(obj_n)) can_move = !u6_seated_frame(obj_n, f);   // plan 112n: seated by the schedule pass, or up again
  if(obj_n == OBJ_U6_WISP)
    Game::get_game()->get_map_window()->updateAmbience();
  return d;
@@ -974,6 +986,12 @@ bool U6Actor::u6_sleep()
     uint16 hx = 0, hy = 0; bool room = false, rear_missing = false;
     if(!bridge->f4c_a_dismount(this, &hx, &hy, &room, &rear_missing)) return false;
     if(rear_missing) g->get_scroll()->display_string("\nRear horse???\n");
+    if(bridge->dismount_no_slot())                       // plan 112n: as U6UseCode::u6_dismount
+    {
+       if(!room) g->get_scroll()->display_string("\nNo room!\n");
+       if(!bridge->horse_dismount_end(this,NULL)) return false;
+    }
+    else {
     Actor *horse = NULL;
     g->get_actor_manager()->u6_alloc_ungated = true; // plan 109 §513 C2a-3a: the model allocated this horse already
     bool made = g->get_actor_manager()->create_temp_actor(OBJ_U6_HORSE, NO_OBJ_STATUS, room ? hx : 0, room ? hy : 0,
@@ -989,6 +1007,7 @@ bool U6Actor::u6_sleep()
     }
     if(!bridge->horse_dismount_end(this,horse)) return false;
     if(room && gen==bridge->generation() && bridge->active() && !bridge->dismount_hazard(horse)) return false;
+    }
     dismounted=true;
  }
  if(gen!=bridge->generation() || (active && !bridge->active())) return false;

@@ -1000,6 +1000,7 @@ public:
             // [U6 orig] 0x1A867 overwrites the cut object record i (its old object is gone in the original)
             dropped[i] = 0; f4d_taken = i;
             if(f4a_dropped_objs > 0) f4a_dropped_objs--;
+            if(!reachable(i)) { dropped[i] = 1; f4a_dropped_objs++; }    // plan 112n: behind a cut record the square cache still has
         }
         if(take_actor)
         {
@@ -1014,40 +1015,56 @@ public:
             else
             {
                 f4a_back++;
-                std::vector<int> after; chain(after);
-                std::vector<char> in(N, 0);
-                for(size_t q = 0; q < after.size(); q++) if(after[q] >= 0 && after[q] < N) in[after[q]] = 1;
-                // plan 109 §407: a later take of L - the records an earlier take cut and nothing re-linked are still outside
-                // the main list (0x1A867 changes only next[L] and next[i4]): their marks stay; the counts are recounted
-                std::vector<char> old; old.swap(dropped);
-                dropped.assign(N, 0);
-                if((int)old.size() == N)
-                    for(int r = 0; r < N; r++) if(old[r] && !in[r]) dropped[r] = old[r];
-                f4a_first = -1;
-                for(size_t q = 0; q < before.size(); q++)
-                    if(before[q] >= 0 && before[q] < N && !in[before[q]])
-                    {
-                        dropped[before[q]] = 1;
-                        if(f4a_first < 0) f4a_first = before[q];
-                        f4a_last = before[q];
-                    }
-                f4a_dropped_actors = f4a_dropped_objs = 0;
-                for(int r = 0; r < N; r++) if(dropped[r]) { if(r < 0x100) f4a_dropped_actors++; else f4a_dropped_objs++; }
+                mark_cut(before);
             }
         }
         int u2 = (x - bbc8) & 0x3FF, u5 = (y - bbca) & 0x3FF;
         if(u2 < 0x28 && u5 < 0x28) cache[u5 * 0x28 + u2] = i;
         return i;
     }
+    // the main list was `before` (chain()) and has been spliced again without a cycle: what it lost is marked
+    void mark_cut(const std::vector<int> &before)
+    {
+        std::vector<int> after; chain(after);
+        std::vector<char> in(N, 0);
+        for(size_t q = 0; q < after.size(); q++) if(after[q] >= 0 && after[q] < N) in[after[q]] = 1;
+        // plan 109 §407: a later take of L - the records an earlier take cut and nothing re-linked are still outside
+        // the main list (0x1A867 changes only next[L] and next[i4]): their marks stay; the counts are recounted
+        std::vector<char> old; old.swap(dropped);
+        dropped.assign(N, 0);
+        if((int)old.size() == N)
+            for(int r = 0; r < N; r++) if(old[r] && !in[r]) dropped[r] = old[r];
+        f4a_first = -1;
+        for(size_t q = 0; q < before.size(); q++)
+            if(before[q] >= 0 && before[q] < N && !in[before[q]])
+            {
+                dropped[before[q]] = 1;
+                if(f4a_first < 0) f4a_first = before[q];
+                f4a_last = before[q];
+            }
+        f4a_dropped_actors = f4a_dropped_objs = 0;
+        for(int r = 0; r < N; r++) if(dropped[r]) { if(r < 0x100) f4a_dropped_actors++; else f4a_dropped_objs++; }
+    }
+    bool main_cycle() const                              // the main list never ends
+    {
+        int i = nxt[SENTINEL], n = 0;
+        while(i >= 0 && i < N && n <= N) { i = nxt[i]; n++; }
+        return n > N;
+    }
+    // [U6 orig] plan 112n: the caller of create_in handles a record 0x1A968 takes over: L (in the main list) or a cut object record
+    bool in_l_ok = false;
     int create_in(int par, int q, int fl, int ow)
     {
         if(obj_free_n < 1) return -1;
         bool take_cut = false;
+        const bool take_l = in_l_ok && free_link >= 0 && obj_free >= 0x100 && alloc_kind(obj_free, NULL) == 1;
+        std::vector<int> before;
+        if(take_l) chain(before);
         if(free_link >= 0)
         {
             const int kind = alloc_kind(obj_free, NULL);
             alloc_log.push_back(-1); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
-            if(kind == 1 || kind == 2 || kind == 3 || (kind == 5 && dropped[obj_free] != 2)) free_collide++;   // plan 109 free L F4-0 (5: F4a-1a)
+            if((kind == 1 && !take_l) || kind == 2 || kind == 3 || (kind == 5 && dropped[obj_free] != 2 && !(in_l_ok && obj_free >= 0x100))) free_collide++;   // plan 109 free L F4-0 (5: F4a-1a)
             if(kind == 4) { free_end++; uninit++; return -1; }
             take_cut = kind == 5 && obj_free >= 0x100;
         }
@@ -1063,6 +1080,15 @@ public:
         flags[i] = (ow == 0x18C) ? fl : (fl | 0x20);
         set_w0(i, par); objw[i] = ow; qty[i] = q;
         nxt[i] = nxt[par]; nxt[par] = i;
+        if(take_cut && !reachable(i)) { dropped[i] = 1; f4a_dropped_objs++; }   // plan 112n: into a container that is cut out itself
+        if(take_l)
+        {
+            // [U6 orig] plan 112n: 0x1A968 does not unlink L from its old place either (as 0x1A867, F4a-1a): its old predecessor
+            // still leads to L, L to the parent's old next. A parent at or before L: a cycle; behind L: the records from L's
+            // old next to the parent are cut out, L stays in the main list under a parent that is not
+            if(main_cycle()) f4a_front++;
+            else { f4a_back++; mark_cut(before); }
+        }
         return i;
     }
     // [U6 orig] 0x1A968 (plan 110c-4): 0x1A970-0x1A986 set ds:033A when the status view (ds:04C0 == 0x92) shows the

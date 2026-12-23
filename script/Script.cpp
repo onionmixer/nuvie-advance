@@ -6292,6 +6292,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
         br->mirror_create_in(o,po,qw,8,tp);
         br->txn_end();
         lua_pushinteger(L,br->active()?br->obj_record(o):-1); return 1; }
+    else if(!strcmp(op,"noslot-move")) { lua_pushinteger(L,U6ObjListBridge::get()->no_slot_can_move(luaL_checkinteger(L,2),luaL_checkinteger(L,3))); return 1; } // plan 112n (test only): 0x25D7F for record -1
+    else if(!strcmp(op,"noobj-next")) { U6ObjListBridge::get()->test_noobj = true; return 0; } // plan 112n (test only)
     else if(!strcmp(op,"cut-record")) { lua_pushinteger(L,U6ObjListBridge::get()->selftest_cut(luaL_checkinteger(L,2))); return 1; } // plan 112i (test only)
     else if(!strcmp(op,"cut-none")) { lua_pushboolean(L,b->selftest_cut_none()); return 1; } // plan 112k R7 (test only): cut-record's mark off when nothing is cut any more
     else if(!strcmp(op,"rec-state")) { // plan 112k R7 (test only, read-only): record r in the main list, cut, bound, on the free chain; the free head, its count, the stand-ins

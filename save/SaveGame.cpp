@@ -651,6 +651,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
          fprintf(stderr, "U6OBJLIST save refused: records cut out of the main list (free L F4a)\n");
        return false;
       }
+    if(probe == 2) fb->u6_hang("save");                 // plan 112n: 0x1BB34, before any rename
    }
  bool fl_plain = false;
  if(!f4e_fin && game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->free_link_live())

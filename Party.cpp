@@ -1806,6 +1806,24 @@ bool Party::u6_rest_ambush()
    bool cancelled = false;
    bool made = actor_manager->create_temp_actor(type, 0, 0, 0, loc.z, ACTOR_ALIGNMENT_EVIL, 8, &a, false, &cancelled);
    if(cancelled || !owner.same() || (was_active && !bridge->active())) return false;
+   if((!made || a == NULL) && bridge->no_slot() && actor_manager->u6_next_free_actor() < 0)
+     {
+      // [U6 orig] plan 112n: no free actor record - 0x39FF5's constructor gives -1 and 0x39F89 goes on with it: the same tries
+      // with the same random numbers; on a free square 0x1B26F(-1) returns at once, ds:9FAA and the byte before the worktype
+      // table are written (read by no named code) and the ambush counts as made, though nobody is there
+      for(uint8 attempt = 0; attempt < 8; attempt++)
+       {
+        const uint8 d = NUVIE_RAND() % 4;
+        const sint16 r = NUVIE_RAND() % 11;
+        const sint16 sx = d == 0 ? loc.x - 6 : d == 2 ? loc.x + 7 : loc.x + r - 6;
+        const sint16 sy = d == 1 ? loc.y - 7 : d == 3 ? loc.y + 6 : loc.y + r - 6;
+        const int ok = bridge->no_slot_can_move(WRAPPED_COORD(sx, loc.z), WRAPPED_COORD(sy, loc.z));
+        if(getenv("U6_SELFTEST")) fprintf(stderr, "SELFTEST NOSLOT %d %d %d,%d,%d %d\n", c, attempt, WRAPPED_COORD(sx, loc.z), WRAPPED_COORD(sy, loc.z), loc.z, ok);
+        if(ok < 0) return false;
+        if(ok) { hit = true; break; }
+       }
+      continue;
+     }
    if(!made || a == NULL)
      {
       // [U6 orig] plan 109i-40e1: 0x39FF5's constructor gives -1 when no actor record is free and the ambush goes on with

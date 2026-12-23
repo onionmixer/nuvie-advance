@@ -606,6 +606,11 @@ public:
     bool horse_dismount(Actor *rider, Obj *rear, int word, uint16 *hx, uint16 *hy, bool *has_room, bool *rear_missing);
     bool horse_dismount_end(Actor *rider, Actor *horse);
     // [U6 orig] plan 109 §450: 0x34C80 on a representation-A record (a contained object of the mounted type 0x1AF)
+    bool hd_no_slot = false;                             // plan 112n: the last dismount had no free actor record
+    bool dismount_no_slot() const { return hd_no_slot; }
+    static const int REF_3546 = 0x54A9;                  // [U6 orig] plan 112n: objw[-1] = the segment of the worktype table's far pointer ds:3544 (the dosbox-x reference environment, F4e)
+    bool no_slot() const { return shadow && m->actor_free_n == 0; }
+    int no_slot_can_move(int x, int y);                  // 0x25D7F for record -1: 1 / 0, -1 stopped
     bool f4c_a_dismount(Actor *rider, uint16 *hx, uint16 *hy, bool *has_room, bool *rear_missing);
     // [U6 orig] plan 109: a lockpick breaking in 0x3241E - its count byte 1: 0x1AC65 (its records go to its parent),
     // else the count byte - 1 (0 wraps to 255, the quality byte kept); made on the model and nuvie. -1: not handled
@@ -898,7 +903,12 @@ public:
     void serpent_trim(Actor *a);                       // plan 112j: its list := the segments 0x1A17E finds
     void serpents_trim();
     bool cut_unready(int r, int torch, Actor *dest);   // plan 112j: 0x1E988 by number (torch 1 lit, 2 unlit)
-    struct KegOff { int top; bool kept; std::vector<int> sub; std::vector<char> now; const char *hang; };
+    bool test_noobj = false;                           // plan 112n (test only): the next read entry over a record that holds things comes without an object
+    void hold_kid(Obj *kid);                           // plan 112n: a thing whose container's object goes, by its own record
+    bool l_old_gone(int r, Obj *o, bool front);        // plan 112h: L's old object goes with the create
+    bool in_bind(int r, Obj *o, Obj *src, int front0, int back0);   // plan 112n: bind() for a record 0x1A968 took over
+    struct InTake { U6ObjList::Mem *m; explicit InTake(U6ObjList::Mem *mm) : m(mm) { m->in_l_ok = m->del_cut_ok = true; m->del_cut_miss.clear(); m->f4d_taken = -1; } ~InTake() { m->in_l_ok = m->del_cut_ok = false; } };
+    struct KegOff { int top; bool kept; std::set<int> main; std::vector<int> sub; std::vector<char> now; const char *hang; };
     const char *keg_off_plan(int r, KegOff &p);        // plan 112j: what 1AC65 does for a keg outside the main list; NULL: translated
     void selftest_keep(int r) { if(shadow && m && r >= 0 && r < U6ObjList::N) m->flags[r] &= ~0x20; }   // plan 112j (test only)
     std::string selftest_keg_sweep();

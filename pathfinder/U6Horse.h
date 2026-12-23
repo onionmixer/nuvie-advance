@@ -51,6 +51,7 @@ struct State
     bool undefined;                 // the original would read outside its tables
     bool rear_missing;              // dismount: "Rear horse???"
     bool no_room;                   // dismount: "No room!"
+    bool no_slot = false;           // dismount: no free actor record - 0x363E9 gives -1 and 0x34C80 goes on with it (plan 112n)
     int body;                       // mount: the record that became the rider's back; dismount: the deleted back
     int horse, horse_body;          // dismount: the new horse and its body record (-1 none)
     int hx, hy;                     // dismount: the horse's square
@@ -122,7 +123,19 @@ inline void dismount(State &s, int a, int w, Callbacks &cb)
     if(b >= 0) { s.body = b; del_listed(s, b); }
     else { s.rear_missing = true; cb.say(0x26FB); }
     int h = m.create_actor(s.z, 0, 0, 0x1AE | (6 << 10));   // 0x363E9: 0x1AA00, then frame 6 (0x36538-0x36546)
-    if(h < 0) { s.undefined = true; return; }            // 0x34C80 goes on with 0x25D7F(-1, ...)
+    if(h < 0)
+    {
+        // [U6 orig] plan 112n: 0x1AA00 has no free record - 0x363E9 returns its -1 (0x3641A), no body record either. 0x34C80 does
+        // not test it: 0x25D7F reads the mover's word at ds:3546 (Callbacks::can_move with -1); on the first square that is
+        // free 0x1B26F(-1) returns at once, with none "No room!" is said and 0x1AC65(-1) returns at once
+        if(m.actor_free_n != 0 || m.uninit) { s.undefined = true; return; }
+        s.no_slot = true;
+        for(int k = 0; k < 9; k++)
+            if(k != 4 && cb.can_move(-1, x + k / 3 - 1, y + k % 3 - 1)) return;
+        s.no_room = true;
+        cb.say(0x24D5);
+        return;
+    }
     s.horse = h;
     int hb = m.create_on_map(s.z, 0, 1, 0, 1, 0x1AE | (14 << 10));   // 0x36573-0x3658C
     if(hb < 0) { s.undefined = true; return; }           // (nuvie always makes the body object)
