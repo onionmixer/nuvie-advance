@@ -3888,6 +3888,10 @@ static int nscript_u6_f4c_a_children(lua_State *L)
 	const U6ObjList::Mem &mm = br->model();
 	const int r = a->get_actor_num();
 	std::vector<Obj *> objs;
+	if((a->u6_status_byte() & 0x80) == 0)	// [U6 orig] 13305: not in the party - no walk (plan 112p)
+		{ lua_newtable(L); return 1; }
+	if(mm.first_child(r) == r && mm.nxt[r] == r)	// [U6 orig] plan 112p: made inside itself - 19D00 / 19D59 give it for ever
+		br->u6_hang("time step", "0x13305");
 	for(int c = mm.first_child(r), g = 0; c >= 0 && g <= U6ObjList::N; c = mm.next_child(r, c), g++)
 	{
 		if((mm.flags[c] & 0x18) == 0x10)
@@ -4099,7 +4103,9 @@ static int nscript_u6_f4c_a_rec(lua_State *L)
 	const U6ObjList::Mem &mm = br->model();
 	const int r = a->get_actor_num();
 	bool readied = false;
-	for(int c = mm.first_child(r); c >= 0 && (mm.flags[c] & 0x18); c = mm.nxt[c])
+	int steps = 0;
+	if(a->u6_status_byte() & 0x80)	// [U6 orig] 13305: the walk is for the party's records only (plan 112p: any actor's record can be such)
+	for(int c = mm.first_child(r); c >= 0 && (mm.flags[c] & 0x18) && steps++ <= U6ObjList::N; c = mm.nxt[c])
 	{	// the walk's items (13305:65-138): not state 0x10; a lit torch 0x5A frame 1, the rings 0x101 / 0x102, the cloak 0x51
 		const int t = mm.objw[c] & 0x3FF;
 		if(mm.parent(c) == r && (mm.flags[c] & 0x18) != 0x10
@@ -6302,6 +6308,18 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,mm.obj_free); lua_pushinteger(L,mm.obj_free_n); lua_pushinteger(L,b->selftest_stand_ins()); return 7; }
     else if(!strcmp(op,"cut-sweep")) { lua_pushstring(L,b->selftest_cut_sweep().c_str()); return 1; } // plan 112l (test only, read-only)
     else if(!strcmp(op,"keg-sweep")) { lua_pushstring(L,b->selftest_keg_sweep().c_str()); return 1; } // plan 112j (test only, read-only)
+    else if(!strcmp(op,"set-free-head")) { lua_pushboolean(L,b->selftest_free_head(luaL_checkinteger(L,2))); return 1; } // plan 112p (test only): the free chain comes to record r
+    else if(!strcmp(op,"slime-in")) { lua_pushinteger(L,b->selftest_slime_in(luaL_checkinteger(L,2),luaL_checkinteger(L,3))); return 1; } // plan 112p (test only)
+    else if(!strcmp(op,"actor-kind")) { // plan 112p (test only, read-only): actor a's record - 'A' a contained thing, 'B' a map thing, 'S' a slime with the bit, '-'; its thing's type and location
+        const int a=luaL_checkinteger(L,2); Obj *o=b->thing_of(a);
+        lua_pushstring(L,b->f4c_slime.count(a)?"S":o?"A":b->f4c_actors.count(a)?"B":"-"); lua_pushinteger(L,o?o->obj_n:-1); lua_pushinteger(L,o?(int)o->get_engine_loc():-1); return 3; }
+    else if(!strcmp(op,"raw-dump")) { // plan 112p (test only, read-only): the record arrays, the square cache and the free heads as the original's data segment has them
+        if(!b->active()) return 0; const U6ObjList::Mem &mm=b->model(); std::string s; char e[8];
+        auto wd=[&](int v) { snprintf(e,sizeof(e),"%02x%02x",v&0xFF,(v>>8)&0xFF);s+=e; }; auto by=[&](int v) { snprintf(e,sizeof(e),"%02x",v&0xFF);s+=e; };
+        const int N=U6ObjList::N; for(int i=0;i<N;i++) wd(mm.nxt[i]); for(int i=0;i<N;i++) by(mm.flags[i]); for(int i=0;i<3*N;i++) by(mm.pos[i]);
+        for(int i=0;i<N;i++) wd(mm.objw[i]); for(int i=0;i<N;i++) wd(mm.qty[i]); for(int i=0;i<1600;i++) wd(mm.cache[i]);
+        wd(mm.bdd8);wd(mm.bbc8);wd(mm.bbca);wd(mm.actor_free);wd(mm.actor_free_n);wd(mm.obj_free);wd(mm.obj_free_n);wd(mm.level);
+        fprintf(stderr,"SELFTEST RAW %s %s\n",luaL_checkstring(L,2),s.c_str()); return 0; }
     else if(!strcmp(op,"actor-in")) { lua_pushinteger(L,b->selftest_actor_in(luaL_checkinteger(L,2),luaL_checkinteger(L,3))); return 1; } // plan 112o (test only)
     else if(!strcmp(op,"doll-cut")) { // plan 112j (test only): the doll pick of location l when its record is cut; the number or -1
         const int r=g->get_view_manager()->u6_doll_cut((uint8)luaL_checkinteger(L,2)); if(r>=0) g->get_event()->u6_doll_cut_pick(r);

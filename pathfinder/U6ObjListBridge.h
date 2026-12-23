@@ -906,12 +906,20 @@ public:
     bool cut_unready(int r, int torch, Actor *dest);   // plan 112j: 0x1E988 by number (torch 1 lit, 2 unlit)
     bool test_noobj = false;                           // plan 112n (test only): the next read entry over a record that holds things comes without an object
     void hold_kid(Obj *kid);                           // plan 112n: a thing whose container's object goes, by its own record
-    bool l_old_gone(int r, Obj *o, bool front);        // plan 112h: L's old object goes with the create
     bool in_bind(int r, Obj *o, Obj *src, int front0, int back0);   // plan 112n: bind() for a record 0x1A968 took over
     struct InTake { U6ObjList::Mem *m; explicit InTake(U6ObjList::Mem *mm) : m(mm) { m->in_l_ok = m->del_cut_ok = true; m->del_cut_miss.clear(); m->f4d_taken = -1; } ~InTake() { m->in_l_ok = m->del_cut_ok = false; } };
     struct InL { U6ObjList::Mem *m; explicit InL(U6ObjList::Mem *mm) : m(mm) { m->in_l_ok = true; m->f4d_taken = -1; } ~InL() { m->in_l_ok = false; } };   // plan 112o
-    bool in_made(const char *what, int r, Obj *o, Obj *src, int front0, int back0, size_t al0);
-    void map_made(int r, Obj *o);
+    bool in_made(const char *what, int r, Obj *o, Obj *src, int front0, int back0);
+    void thing_gone(Obj *old, Obj *o, bool keep);      // plan 112p
+    Obj *thing_of(int r) { return r >= 0x100 && r < U6ObjList::N ? rec_obj[r] : r >= 0 && f4c_contained.count(r) ? f4c_contained[r] : NULL; }
+    int own_rec = -1;                                  // the stack a command splits when the new part took the stack's own record
+    void walks_trim(int p);
+    void f4a_returned();
+    bool record_taken(int r, Obj *o, bool front, Obj *src);
+    std::string f4c_items_off(Actor *a);
+    bool f4c_take_in(Obj *o, int r);
+    void map_made(int r, Obj *o, Obj *src = NULL);
+    bool taken_refused();                              // plan 112p
     void ring_walk(int root);
     void ring_top(Obj *o);
     bool death_stays(int a) const { return a >= 0 && death_stay == a; }
@@ -920,6 +928,8 @@ public:
     const char *keg_off_plan(int r, KegOff &p);        // plan 112j: what 1AC65 does for a keg outside the main list; NULL: translated
     void selftest_keep(int r) { if(shadow && m && r >= 0 && r < U6ObjList::N) m->flags[r] &= ~0x20; }   // plan 112j (test only)
     std::string selftest_keg_sweep();
+    bool selftest_free_head(int r) { if(!shadow || m->free_link < 0 || r < 0 || r >= U6ObjList::N) return false; m->obj_free = r; return true; }   // plan 112p
+    int selftest_slime_in(int a, int p);
     int selftest_actor_in(int a, int p);                 // plan 112o (test only)
     int record_flags(int r) const { return (m && r >= 0 && r < U6ObjList::N) ? m->flags[r] : 0; }
     int record_qty(int r) const { return (m && r >= 0 && r < U6ObjList::N) ? m->qty[r] : 0; }
@@ -1002,7 +1012,7 @@ public:
     std::map<int, Obj *> f4c_corpse;                 // representation C: a corpse record with the contained bit in a map run
     std::map<int, long> f4c_corpse_sig;
     bool f4d_old_held(Obj *old) const;
-    bool f4d_old_gone(int r, Obj *o);                // plan 109 §397: a cut object record handed out to a create                // plan 109 §395: the death branch on a copy, then the typed stop it names        // plan 109 §392: 0 not such a record, 1 written, -1 stopped
+    bool f4d_old_gone(int r, Obj *o, bool keep = false);                // plan 109 §397: a cut object record handed out to a create                // plan 109 §395: the death branch on a copy, then the typed stop it names        // plan 109 §392: 0 not such a record, 1 written, -1 stopped
     Obj *f4c_consumed = NULL;                         // the created object whose record that was (kept for the caller, unbound)
     void f4c_take_actor(Obj *o, int r, int z, int y, int x, int w);
     std::vector<std::vector<uint8> > s3_images;          // plan 109 S7e S3: the block files of a save whose re-read cycles
@@ -1074,7 +1084,7 @@ private:
     bool model_deleted_since(size_t ev0, int r) const;
     bool gold_subtract_check(const char *what, int qword, int par, int e_rec);
     bool units_subtract_check(const char *what, int qword, int t, int par, int e_rec); // plan 109 §513 3a-1
-    bool stack2_rest(const char *what, int res, int allocated, int par, Obj *o); // plan 109 §513 R2b-2c-5 K1b: 0x1B701's earlier new records
+    bool stack2_rest(const char *what, int res, int allocated, int par, Obj *o, int fr0, int bk0); // plan 109 §513 R2b-2c-5 K1b: 0x1B701's earlier new records
     std::vector<std::pair<Obj *, int> > cmd_destroyed;   // hook_destroy during the command: object, its record
     bool attack_check_payload(int a);
     void attack_apply(const std::vector<U6Combat::Act> &acts, const char *what, bool res = false, bool empty_del = false,
@@ -1142,7 +1152,7 @@ private:
     unsigned step_damage_off;
     std::vector<int> make_kids;                          // plan 109i10c: the deleted ingredient's direct records (0x1AC65 spills them)
     int dig_res, dig_made;                               // plan 110c-3
-    int made_fr = 0, made_bk = 0; size_t made_al = 0;    // plan 112o: in_made's marks from before a Make / food creation
+    int made_fr = 0, made_bk = 0;    // plan 112o: in_made's marks from before a Make / food creation
     int meat_rec; bool meat_new;                         // plan 110c-4
     int upd_x, upd_y, upd_z;                             // the square of the last update (0x1838C)
     // plan 107b: aboard, the roster goes back into record 0's inventory at the end of the next update (the load's and

@@ -100,7 +100,6 @@ public:
     int16_t bdd8;                    // ds:BDD8 = next[-1]
     int free_link;                   // plan 109 free L: a free record 0x1B59D linked into record 0 (the free chain runs there), -1 none
     int free_collide;                // plan 109 free L: an allocation reached that record (not translated past it)
-    bool live_take_unclear;          // plan 109 §456: the last create took a live record with an insertion point outside the main chain
     int recut;                       // plan 109 F4c-1: records a read wrote that its merge left outside the main list
     int merge_hang;                  // plan 109 free L F4-2: 0x1C098's merge (called by 0x1C2AF) never ends (a list cycle through the junction)
     int inv_hang;                    // plan 109 free L F4-2: the merge ended with a cycle - 0x1BFE7 never ends
@@ -220,7 +219,7 @@ public:
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
             memset(objw, 0, sizeof(objw)); memset(qty, 0, sizeof(qty)); for(int i = 0; i < 1600; i++) cache[i] = -1;
-            head_hang = 0; bdd8 = 0; free_link = -1; free_collide = 0; live_take_unclear = false; recut = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; f4a_front = f4a_back = f4a_dropped_actors = f4a_dropped_objs = 0; f4a_first = f4a_last = -1; dropped.clear(); f4c_taken = -1; f4d_taken = -1; f4c_reads.clear(); area_hang = 0; a_steps = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
+            head_hang = 0; bdd8 = 0; free_link = -1; free_collide = 0; recut = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; f4a_front = f4a_back = f4a_dropped_actors = f4a_dropped_objs = 0; f4a_first = f4a_last = -1; dropped.clear(); f4c_taken = -1; f4d_taken = -1; f4c_reads.clear(); taken.clear(); area_hang = 0; a_steps = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1; walk_window = false; last_pred = -2; walk_b3_used = -1; veh_b3 = -1; na_tile = -1;
@@ -282,6 +281,38 @@ public:
     // ---- 0x1B1EE
     // plan 112o: a ring of parent words (a thing made of L in a bag inside L) without p on it - the original never ends: counted
     mutable int desc_ring = 0;
+    mutable const char *ring_site = NULL;                // plan 112p: the original's walk that never ends (NULL: 0x1B1EE)
+    void ring(const char *site) const { desc_ring++; if(!ring_site) ring_site = site; }
+    // [U6 orig] plan 112p: a creation past the junction overwrites whatever record is at the free chain's head - what it was
+    // (alloc_kind: 1 L, 2 / 3 a live actor / object record, 5 a cut one) and the parent word it had (-1: on the map), for the binder
+    struct Taken { int kind, parent; };
+    std::map<int, Taken> taken;
+    int taken_kind(int r) const { std::map<int, Taken>::const_iterator i = taken.find(r); return i == taken.end() ? 0 : i->second.kind; }
+    void take(int i, int kind)
+    {
+        if(kind < 1 || kind == 4) { taken.erase(i); return; }
+        Taken t = { kind, (flags[i] & 0x18) ? parent(i) : -1 };
+        taken[i] = t;
+        if(kind == 5)
+        {
+            dropped[i] = 0;
+            if(i < 0x100) { if(f4a_dropped_actors > 0) f4a_dropped_actors--; }
+            else if(f4a_dropped_objs > 0) f4a_dropped_objs--;
+        }
+        if(i < 0x100) f4c_taken = i;
+        else if(kind == 5) f4d_taken = i;
+    }
+    // after the splice (nxt[i] = nxt[place], nxt[place] = i; the old predecessor still leads to i): a record of the main list closes a
+    // cycle or cuts out what was between; a cut one behind a cut place stays outside (it is in the square cache / its parent's walk)
+    void took(int i, int kind, const std::vector<int> &before)
+    {
+        if(kind == 1 || kind == 2 || kind == 3)
+        {
+            if(main_cycle()) f4a_front++;
+            else { f4a_back++; mark_cut(before); }
+        }
+        else if(kind == 5 && !reachable(i)) { dropped[i] = 1; if(i < 0x100) f4a_dropped_actors++; else f4a_dropped_objs++; }
+    }
     int is_desc(int p, int r) const
     {
         for(int n = 0;; n++)
@@ -910,8 +941,12 @@ public:
     {
         if(r < 0) return;
         flags[r] |= 1;
+        int n = 0;
         for(int s = nxt[r]; s >= 0 && (flags[s] & 0x18) && is_desc(r, s); s = nxt[s])
+        {
             flags[s] |= 1;
+            if(++n > N) { ring("0x2F82E"); return; }     // plan 112p: a thing made inside itself
+        }
     }
 
     // plan 109 F4a/F4c stage 1: the kind of the record the allocator hands out past the junction (before it is overwritten)
@@ -970,7 +1005,6 @@ public:
         int m = (z == 0) ? 0x3FF : 0xFF; x &= m; y &= m;
         if(obj_free_n < 1) return -1;
         int kind_taken = -1;
-        live_take_unclear = false;
         if(free_link >= 0)
         {
             const int kind = alloc_kind(obj_free, NULL);
@@ -980,53 +1014,23 @@ public:
             // (below) - a cut object's children keep its number as their parent but stay cut (the new object's walk
             // follows its new next, not them)
             // (plan 109 §407: every cut actor record is handed out as the first was - the original knows no "once")
-            if(kind == 2 || kind == 3) free_collide++;
             if(kind == 4) { free_end++; uninit++; return -1; }
         }
         int i = obj_free, i4 = head_tent(1, y, x);
-        const bool take_actor = free_link >= 0 && i < 0x100 && !dropped.empty() && dropped[i];
-        const bool take_cut_obj = free_link >= 0 && i >= 0x100 && !dropped.empty() && dropped[i];
         // [U6 orig] plan 109 F4a-1a: 0x1A867 splices L after i4 (1A867:34-35: nxt[L] = nxt[i4], nxt[i4] = L) while L stays
         // where it was in the main list - i4 before L or L itself closes a cycle (codex), i4 after L cuts the records between
-        const bool take_l = free_link >= 0 && i == free_link && kind_taken == 1;
-        // [U6 orig] plan 109 §456: a live object record (kind 3) - 0x1A867 splices it the same way (1A867:23-34: the free
-        // head advances, the payload, nxt[i] = nxt[i4], nxt[i4] = i; no unlink from its old predecessor): the same cycle /
-        // cut follows; an insertion point outside the main chain (a head inside a cut) is not decided here
-        const bool take_live = free_link >= 0 && kind_taken == 3 && i >= 0x100;
-        std::vector<int> before; int i4_first = 0;
-        if(take_l || take_live)
-        {
-            chain(before);
-            for(size_t q = 0; q < before.size(); q++) { if(before[q] == i4) { i4_first = 1; break; } if(before[q] == i) break; }
-            if(i4 == SENTINEL) i4_first = 1;
-            if(take_live && i4 != SENTINEL && std::find(before.begin(), before.end(), i4) == before.end()) live_take_unclear = true;
-        }
+        // [U6 orig] plan 109 §456 / 112p: a live record (kind 3, 2: an actor's) - 0x1A867 splices it the same way (1A867:23-34: the
+        // free head advances, the payload, nxt[i] = nxt[i4], nxt[i4] = i; no unlink from its old predecessor): the same cycle /
+        // cut follows, also with an insertion point outside the main list (a head inside a cut: what follows it comes back)
+        std::vector<int> before;
+        if(kind_taken >= 1 && kind_taken <= 3) chain(before);
+        take(i, kind_taken);
         obj_free = nxt[obj_free]; obj_free_n--;
         flags[i] = fl | 0x20; set_map_pos(i, z, y, x); objw[i] = ow; qty[i] = q;
         nxt[i] = nxt[i4]; nxt[i4] = i;
-        if(take_cut_obj)
-        {
-            // [U6 orig] 0x1A867 overwrites the cut object record i (its old object is gone in the original)
-            dropped[i] = 0; f4d_taken = i;
-            if(f4a_dropped_objs > 0) f4a_dropped_objs--;
-            if(!reachable(i)) { dropped[i] = 1; f4a_dropped_objs++; }    // plan 112n: behind a cut record the square cache still has
-        }
-        if(take_actor)
-        {
-            // [U6 orig] 0x1A867 writes the object's flags / position / word / quantity into actor record i (its actor
-            // arrays stay) and splices it in as a map record: its old children (nxt[i] before) stay cut
-            dropped[i] = 0; f4c_taken = i;
-            if(f4a_dropped_actors > 0) f4a_dropped_actors--;
-        }
-        if(take_l || take_live)
-        {
-            if(i4_first) f4a_front++;
-            else
-            {
-                f4a_back++;
-                mark_cut(before);
-            }
-        }
+        // [U6 orig] 0x1A867 writes the object's flags / position / word / quantity into record i, an actor's too (its actor arrays
+        // stay), and splices it in as a map record: its old children (nxt[i] before) stay where they were
+        took(i, kind_taken, before);
         int u2 = (x - bbc8) & 0x3FF, u5 = (y - bbca) & 0x3FF;
         if(u2 < 0x28 && u5 < 0x28) cache[u5 * 0x28 + u2] = i;
         return i;
@@ -1079,39 +1083,28 @@ public:
     int create_in(int par, int q, int fl, int ow)
     {
         if(obj_free_n < 1) return -1;
-        bool take_cut = false;
-        const bool take_l = in_l_ok && free_link >= 0 && obj_free >= 0x100 && alloc_kind(obj_free, NULL) == 1;
-        std::vector<int> before;
-        if(take_l) chain(before);
+        int kind = 0;
         if(free_link >= 0)
         {
-            const int kind = alloc_kind(obj_free, NULL);
+            kind = alloc_kind(obj_free, NULL);
             alloc_log.push_back(-1); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
-            if((kind == 1 && !take_l) || kind == 2 || kind == 3 || (kind == 5 && dropped[obj_free] != 2 && !(in_l_ok && obj_free >= 0x100))) free_collide++;   // plan 109 free L F4-0 (5: F4a-1a)
+            if(!in_l_ok && (kind == 1 || kind == 2 || kind == 3 || (kind == 5 && dropped[obj_free] != 2))) free_collide++;   // plan 109 free L F4-0 (5: F4a-1a)
             if(kind == 4) { free_end++; uninit++; return -1; }
-            take_cut = kind == 5 && obj_free >= 0x100;
         }
         int i = obj_free;
-        if(take_cut)
-        {
-            // [U6 orig] plan 109 F4c-1: 0x1A968 overwrites the cut object record i (its old object is gone in the original);
-            // nxt[i] = nxt[par] below leaves its old children's chain cut (bookkeeping: f4d_taken for the caller)
-            dropped[i] = 0; f4d_taken = i;
-            if(f4a_dropped_objs > 0) f4a_dropped_objs--;
-        }
+        // [U6 orig] plan 109 F4c-1 / 112p: 0x1A968 overwrites the record i, whatever it is (a cut or live one, an actor's, the
+        // parent's own); nxt[i] = nxt[par] below leaves its old children where they were in the chain
+        std::vector<int> before;
+        if(kind >= 1 && kind <= 3) chain(before);
+        take(i, kind);
         obj_free = nxt[obj_free]; obj_free_n--;
         flags[i] = (ow == 0x18C) ? fl : (fl | 0x20);
         set_w0(i, par); objw[i] = ow; qty[i] = q;
         nxt[i] = nxt[par]; nxt[par] = i;
-        if(take_cut && !reachable(i)) { dropped[i] = 1; f4a_dropped_objs++; }   // plan 112n: into a container that is cut out itself
-        if(take_l)
-        {
-            // [U6 orig] plan 112n: 0x1A968 does not unlink L from its old place either (as 0x1A867, F4a-1a): its old predecessor
-            // still leads to L, L to the parent's old next. A parent at or before L: a cycle; behind L: the records from L's
-            // old next to the parent are cut out, L stays in the main list under a parent that is not
-            if(main_cycle()) f4a_front++;
-            else { f4a_back++; mark_cut(before); }
-        }
+        // [U6 orig] plan 112n: 0x1A968 does not unlink a record of the main list from its old place either (as 0x1A867, F4a-1a): its
+        // old predecessor still leads to it, it to the parent's old next. A parent at or before it: a cycle; behind it: the records
+        // from its old next to the parent are cut out, it stays in the main list under a parent that is not
+        took(i, kind, before);
         return i;
     }
     // [U6 orig] 0x1A968 (plan 110c-4): 0x1A970-0x1A986 set ds:033A when the status view (ds:04C0 == 0x92) shows the
@@ -1351,9 +1344,10 @@ public:
         if(par < 0) return -1;
         int c = nxt[par];
         if(!(c >= 0 && (flags[c] & 0x18) != 0 && w0(c) == (par & 0xFFFF))) return -1;
-        int res = -1, cur = c;
+        int res = -1, cur = c, n = 0;
         for(;;)
         {
+            if(++n > N) { ring("0x19EF7"); return -1; }  // plan 112p: an actor's record inside itself
             if(cur < 0 || res >= 0 || (flags[cur] & 0x18) == 0) return res;
             if(w0(cur) == (par & 0xFFFF) && (objw[cur] & 0x3FF) == t && (quality < 0 || (qty[cur] >> 8) == quality)
                && (dat0656 == 0 || (flags[cur] & 0x18) == 0x10 || (flags[cur] & 0x18) == 8))
@@ -1449,10 +1443,12 @@ public:
         int need = cls == 4 ? qword : (qword & 0xFF);
         int r = first_child(par);
         bool changed = false;
+        int steps = 0;
         for(;;)
         {
             for(;;)
             {
+                if(++steps > N) { ring("0x1B8B8"); return -1; }   // plan 112p: an actor's record inside itself
                 if(r < 0 || (flags[r] & 0x18) == 0 || !is_desc(par, r)) { subtract_033a(changed, par); return r; }
                 if((objw[r] & 0x3FF) == t && (cls == 4 || q == 0 || (qty[r] >> 8) == q)) break;
                 r = nxt[r];

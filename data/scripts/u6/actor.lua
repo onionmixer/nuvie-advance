@@ -1463,7 +1463,10 @@ function combat_range_check_target(actor_attacking)
          local target = Actor.get(target_num)
          if target ~= nil and target.obj_n ~= 0 and target.alive == true and target.asleep == false
             and target.paralyzed == false and target.corpser_flag == false then
-            if abs(actor_attacking.x - target.x) < 2 and abs(actor_attacking.y - target.y) < 2
+            -- [U6 orig] plan 112p: the record's own bytes - of one that is a contained thing its parent word, not a square
+            local tx, ty = target.x, target.y
+            if u6_f4c_a(target) ~= nil then tx, ty = u6_record_xy(target_num) end
+            if tx ~= nil and abs(actor_attacking.x - tx) < 2 and abs(actor_attacking.y - ty) < 2
                and (is_time_stopped() == false or target.in_party == true) then
                return false
             end
