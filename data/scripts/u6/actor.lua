@@ -602,7 +602,7 @@ function actor_combat_hit_check(attacker, foe, weapon_obj)
 	local obj_n = weapon_obj.obj_n
 
 	if weapon_obj == attacker then
-		if actor_tbl[obj_n][16] == 1 then --actor uses strength
+		if actor_tbl[obj_n] ~= nil and actor_tbl[obj_n][16] == 1 then --actor uses strength ([U6 orig] plan 112q: 2C8BF.c 17 - no such type: 2CEA:0240 = 0x6000, dexterity)
 			use_str = true
 		end
 	else

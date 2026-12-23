@@ -96,7 +96,7 @@ class U6Actor: public Actor
  // [U6 orig] 0x25D7F with a mover and the records given by the shadow model (the resurrection's square search, plan 103c)
  static bool u6_can_move_items(const U6CanMoveTo::Mover &mover, int leader, uint16 x, uint16 y, uint16 z,
                                const std::vector<U6CanMoveTo::Item> &items, bool avoid_danger = true, bool swap_ok = false,
-                               bool *danger = NULL, int terrain = -1);
+                               bool *danger = NULL, int terrain = -1, bool *walked = NULL);
  void twitch();
  void do_twitch();
  void die(bool create_body=true);

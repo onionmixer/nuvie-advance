@@ -364,6 +364,7 @@ public:
     void mirror_relocate_obj(Obj *o);
     void mirror_objw(int actor_id, Obj *o, int w);
     void mirror_clear_temporary(Obj *o);
+    void mirror_clear_temporary_actor(Actor *a);       // plan 112q: a serpent's segment made of an actor's record
     // [U6 orig] plan 109 §513 2b EBB2 E4b-1: 0x21E8F's light change - the record's word (type | frame << 10) and A0AB bit 0x80
     void mirror_lit(Obj *o, bool lit);
     // [U6 orig] plan 109 §513 2b D1: record r's position bytes ds:6828 + 3r as 0x2E4B9 decodes them (X(r), Y(r)); false: no model
@@ -912,6 +913,26 @@ public:
     bool in_made(const char *what, int r, Obj *o, Obj *src, int front0, int back0);
     void thing_gone(Obj *old, Obj *o, bool keep);      // plan 112p
     Obj *thing_of(int r) { return r >= 0x100 && r < U6ObjList::N ? rec_obj[r] : r >= 0 && f4c_contained.count(r) ? f4c_contained[r] : NULL; }
+    // plan 112q: a thing that is an actor's record (representation A) in the commands: its number too
+    int thing_rec(Obj *o)
+    {
+        const int r = obj_record(o);
+        if(r >= 0 || !o) return r;
+        for(std::map<int, Obj *>::const_iterator i = f4c_contained.begin(); i != f4c_contained.end(); ++i) if(i->second == o) return i->first;
+        return -1;
+    }
+    void thing_unbind(Obj *o) { const int r = thing_rec(o); if(r >= 0 && r < 0x100) { f4c_contained.erase(r); f4c_a_state.erase(r); } else unbind_obj(o); }
+    std::set<int> a_dead;                              // plan 112q: actor records whose thing nuvie deleted in the running operation
+    std::set<int> f4c_gone;                            // plan 112q: roster members whose record 0x1AC65 freed (word 0, on the actor free chain)
+    bool a_settle(int r);
+    bool actor_rec_gone(int r);
+    bool own_ring(int r) const;
+    bool a_cleaned(int r);
+    bool free_actor_rec(int r);
+    bool can_move_ring = false;
+    void a_cleanup(int z, int y, int x);
+    int actor_head() const { return shadow && m && m->free_link >= 0 && m->actor_free_n != 0 && m->actor_free >= 0 && m->actor_free < 0x100 ? m->actor_free : -1; }
+    bool actor_head_taken(int r);
     int own_rec = -1;                                  // the stack a command splits when the new part took the stack's own record
     void walks_trim(int p);
     void f4a_returned();
@@ -928,7 +949,7 @@ public:
     const char *keg_off_plan(int r, KegOff &p);        // plan 112j: what 1AC65 does for a keg outside the main list; NULL: translated
     void selftest_keep(int r) { if(shadow && m && r >= 0 && r < U6ObjList::N) m->flags[r] &= ~0x20; }   // plan 112j (test only)
     std::string selftest_keg_sweep();
-    bool selftest_free_head(int r) { if(!shadow || m->free_link < 0 || r < 0 || r >= U6ObjList::N) return false; m->obj_free = r; return true; }   // plan 112p
+    bool selftest_free_head(int r, int next = -2) { if(!shadow || m->free_link < 0 || r < 0 || r >= U6ObjList::N) return false; if(next >= 0) m->nxt[r] = next; m->obj_free = r; return true; }   // plan 112p
     int selftest_slime_in(int a, int p);
     int selftest_actor_in(int a, int p);                 // plan 112o (test only)
     int record_flags(int r) const { return (m && r >= 0 && r < U6ObjList::N) ? m->flags[r] : 0; }
@@ -947,7 +968,7 @@ public:
     int converse_give(Actor *from, Actor *to, int word, int qual);   // plan 109 §371: GIVE 0x20632 (1 / 0 / -1 as above)
     int recut_seen = 0;                                        // plan 109 F4c-1: Mem::recut already parked
     std::vector<std::pair<Obj *, int> > f4c_kids_out;   // (F4c-1: the consumed entry's children, now actor r's)
-    bool f4c_is(int n) const { return f4c_actors.count(n) != 0 || f4c_contained.count(n) != 0; }
+    bool f4c_is(int n) const { return f4c_actors.count(n) != 0 || f4c_contained.count(n) != 0 || f4c_gone.count(n) != 0; }
     // plan 109 F4c-1 (representation A): a member whose record a block read made a contained object - the block's object
     // stays in its container (unbound), nuvie's actor stays hidden with the party aboard
     std::map<int, Obj *> f4c_contained;

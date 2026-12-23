@@ -1152,8 +1152,21 @@ bool ActorManager::u6_ghost_cleared(Actor *a)
  return true;
 }
 
+/* [U6 orig] plan 112q: 0x1AC65 on a record that was a thing (freed: it is the free chain's head now), or 0x1AA00 about to use one that
+ * is in use: no type, not drawn; everything else as it was */
+void ActorManager::u6_record_gone(Actor *a, bool freed)
+{
+ U6ObjListBridge::get()->hook_actor_free();
+ U6ObjListBridge::get()->note_actor_lifetime(a->id_n);
+ if(freed) { u6_temp_free.remove(a->id_n); u6_temp_free.push_front(a->id_n); }
+ a->obj_n = 0; a->frame_n = 0;
+ a->hide();
+}
+
 int ActorManager::u6_next_free_actor() const
 {
+ const int head = U6ObjListBridge::get()->actor_head(); // plan 112q: past the junction the model's chain decides
+ if(head >= 0) return head;
  for(std::list<uint8>::const_iterator i = u6_temp_free.begin(); i != u6_temp_free.end(); ++i)
    if(actors[*i]->obj_n == 0 || U6ObjListBridge::get()->arma_ghost(*i)) return *i;
  return -1;
@@ -1209,7 +1222,14 @@ inline Actor *ActorManager::find_free_temp_actor()
      U6ObjListBridge::get()->stop("the actor free chain's head is an object record (0x1AA00 would use it as an actor: not translated)");
      return NULL;
      }
-   // [U6 orig] 0x1AA00 takes the head of the free chain
+   // [U6 orig] 0x1AA00 takes the head of the free chain (plan 112q: past the junction whatever record that is)
+   const int head = u6_alloc_ungated ? -1 : U6ObjListBridge::get()->actor_head();
+   if(head >= 0)
+   {
+     if(!U6ObjListBridge::get()->actor_head_taken(head)) return NULL;
+     u6_temp_free.remove((uint8)head);
+     return actors[head];
+   }
    while(!u6_temp_free.empty())
    {
      uint8 id = u6_temp_free.front();
@@ -1275,10 +1295,13 @@ void ActorManager::u6_cleanup(uint16 z, uint16 cx, uint16 cy)
     std::stable_sort(order.begin() + 0x20, order.end(), [this](uint16 p, uint16 q)
       { return actors[p]->y != actors[q]->y ? actors[p]->y < actors[q]->y : actors[p]->x < actors[q]->x; });
    }
+ U6ObjListBridge::get()->a_cleanup(z, cy, cx); // plan 112q
  for(size_t k = 0; k < order.size(); k++)
    {
     const uint16 i = order[k];
     Actor *a = actors[i];
+    if(U6ObjListBridge::get()->active() && U6ObjListBridge::get()->f4c_contained.count(i))
+      continue; // (plan 112q: a_cleanup's)
     if(a->obj_n == 0 || !is_temp_actor(a) || !(a->obj_flags & 0x20) || a->is_in_party())
       continue;
     if(i < 0xE0 && U6ObjListBridge::get()->arma_ghost(i))

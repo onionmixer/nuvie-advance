@@ -1427,7 +1427,7 @@ bool U6Actor::u6_can_place(Actor *a, Obj *o, uint16 x, uint16 y, uint8 z, bool a
  * tile of ds:2C5A's level, avoid / swap as u6_can_place (the original leaves the globals of the last mover) unless
  * the caller gives ds:17B4 / ds:17B2 (plan 107c). */
 bool U6Actor::u6_can_move_items(const U6CanMoveTo::Mover &mover, int leader, uint16 x, uint16 y, uint16 z,
-                                const std::vector<U6CanMoveTo::Item> &items, bool avoid_danger, bool swap_ok, bool *danger, int terrain)
+                                const std::vector<U6CanMoveTo::Item> &items, bool avoid_danger, bool swap_ok, bool *danger, int terrain, bool *walked)
 {
  NuvieU6Tiles tiles;
  U6CanMoveTo::Query q;
@@ -1449,6 +1449,8 @@ bool U6Actor::u6_can_move_items(const U6CanMoveTo::Mover &mover, int leader, uin
  U6CanMoveTo::Result res = U6CanMoveTo::can_move_to(tiles, q);
  if(danger)
    *danger = res.danger;                              // ds:17A9 (plan 107c-2: the formation's danger test)
+ if(walked)
+    *walked = res.reason == U6CanMoveTo::R_END;         // (plan 112q: no record on the way ended it)
  return res.result != 0;
 }
 

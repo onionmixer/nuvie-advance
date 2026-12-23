@@ -8,7 +8,7 @@
   if made == 1 then
   	-- [U6 orig] 0x23A09-0x23A14: ds:2A48 = 1, 0x18F86, 0x12C6C before "Success" (plan 109i-42 §179)
   	if u6_spell_effects(2, "field") == false then return false end
-  	fade_obj_in(field)
+  	if field ~= nil then fade_obj_in(field) end -- (nil, plan 112q: the new thing is an actor's record, drawn already)
   	if caster_is_player() then print("\nSuccess\n") end
   elseif made == 0 then
   	magic_not_possible()

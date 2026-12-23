@@ -205,6 +205,7 @@ struct NuvieEggHost : public U6EggHatch::Host
     ActorManager *am; ObjManager *om; bool no_actors;
     U6ObjListBridge *bridge; U6ObjListBridge::CallOwner owner; bool active;
     std::vector<Obj *> objs;
+    bool seg_taken = false;
     NuvieEggHost(ActorManager *a, ObjManager *o, bool na) : am(a), om(o), no_actors(na),
         bridge(U6ObjListBridge::get()), owner(bridge), active(bridge->active()), iterator_lost_id(-1) {}
     void require_current() { if(!owner.same() || (active && !bridge->active())) throw U6ObjListBridge::CallCancelled(owner); }
@@ -224,6 +225,10 @@ struct NuvieEggHost : public U6EggHatch::Host
             A(q & 0xFF)->add_surrounding_obj(o);
         objs.push_back(o);
         U6ObjListBridge::get()->mirror_create_on_map(o, z, y, x, q, f, w);
+        // [U6 orig] plan 112q: a segment made of an actor's record: 0x366B0 goes on with that number (366B0:118-137); 0x1A17E looks at
+        // records above 0xFF only, so the serpent ends before it
+        if(o->obj_n == OBJ_U6_SILVER_SERPENT && active && bridge->active() && bridge->f4c_consumed == o && bridge->obj_record(o) < 0)
+            { seg_taken = true; return bridge->f4c_actor; }
         return 0x100 + (int)objs.size() - 1;
     }
     int create_monster(int z, int y, int x, int tf)
@@ -323,6 +328,7 @@ struct NuvieEggHost : public U6EggHatch::Host
     }
     void clear_temporary(int id)
     {
+        if(A(id)) { U6ObjListBridge::get()->mirror_clear_temporary_actor(A(id)); return; }   // plan 112q
         Obj *o = O(id);
         if(o && o->is_temporary()) { o->set_temporary(false); om->temp_obj_list_remove(o); }
         if(o) U6ObjListBridge::get()->mirror_clear_temporary(o);
@@ -556,6 +562,7 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
  try { ran = U6EggHatch::hatch(host, c, egg, evil); }
  catch(const U6ObjListBridge::CallCancelled &)
    { if(owner.same()) bridge->txn_end(); return false; } // never unwind through a Lua C leaf
+ if(host.seg_taken && owner.same() && bridge->active()) bridge->serpents_trim(); // plan 112q
  if(owner.same()) bridge->txn_end();
  if(!owner.same() || (was_active && !bridge->active()) || !watch.alive()) return ran;
  if(ran && egg_token(egg_obj) && egg_obj->obj_n == OBJ_U6_EGG)

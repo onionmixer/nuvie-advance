@@ -23,7 +23,7 @@ if tile_get_flag(obj.tile_num, 3, 3) == true then
 		if made == 1 then
 			-- [U6 orig] 0x228C9-0x228D4: ds:2A48 = 1, 0x18F86, 0x12C6C (plan 109i-42 §179)
 			if u6_spell_effects(2, "replicate") == false then return false end
-			fade_obj_in(replicated_obj)
+			if replicated_obj ~= nil then fade_obj_in(replicated_obj) end -- (nil, plan 112q: the new thing is an actor's record, drawn already)
 			return magic_success()
 		elseif made ~= 0 then
 			-- no active shadow: nuvie's own placement from this try on

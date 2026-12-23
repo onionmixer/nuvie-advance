@@ -26,7 +26,7 @@ local made, obj = u6_spell_reappear(g_vanish_obj.obj_n, g_vanish_obj.frame_n, lo
 if made == 1 then
 	-- [U6 orig] 0x235C7-0x235D2: ds:2A48 = 1, 0x18F86, 0x12C6C before "Success" (plan 109i-42 §179)
 	if u6_spell_effects(2, "reappear") == false then return false end
-	fade_obj_in(obj)
+	if obj ~= nil then fade_obj_in(obj) end -- (nil, plan 112q: the new thing is an actor's record, drawn already)
 	magic_success()
 	g_vanish_obj.obj_n = 0
 	g_vanish_obj.frame_n = 0

@@ -3648,7 +3648,7 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
           return;
         }
         u6_unready_effect(owner, src); // [U6 orig] 0x31AF6 0x1E937(roster[iVar11], rec) - before the slot cache (3151B.c 207)
-        view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(src), two, u6_inv_src_slot, // (R2b-2c-2: iVar11 kept)
+        view_manager->u6_cache_clear_record(U6ObjListBridge::get()->thing_rec(src), two, u6_inv_src_slot, // (R2b-2c-2: iVar11 kept)
                                             game_type_u6() && u6_inv_src_oob >= 0, u6_inv_src_oob);
       } else
         u6_unready_effect(owner, src); // [U6 orig] 0x31AF6 (F-fade-c2b)
@@ -3718,6 +3718,8 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
     msg = "\n\nnot a container\n";
   else if (obj->get_actor_holding_obj() != src->get_actor_holding_obj())
     msg = "\n\nCan't move to another person's bag.\n";
+  else if (U6ObjListBridge::get()->active() && U6ObjListBridge::get()->thing_rec(src) >= 0 && U6ObjListBridge::get()->thing_rec(src) < 0x100)
+    msg = "\n\nIt's too big to fit inside a container.\n"; // [U6 orig] plan 112q: 3151B.c 247 (ds:2029): a thing that is an actor's record
   else if (src->is_readied())
     msg = "\n\nYou have to unready it first.\n";
   else if (obj == src)
@@ -4711,7 +4713,7 @@ void Event::u6_drop_target(const MapCoord *loc) {
     int fslot = view_manager->get_inventory_view()->get_party_member_num();
     if (game_type_u6() && view_manager->u6_oob < 0 && view_manager->u6_logical_view())
       fslot = view_manager->u6_logical_view()->get_party_member_num();
-    view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(s), two, fslot,
+    view_manager->u6_cache_clear_record(U6ObjListBridge::get()->thing_rec(s), two, fslot,
                                         game_type_u6() && view_manager->u6_oob >= 0);
   }
   if (game_type_u6() && view_manager->u6_oob >= 0)
@@ -8663,7 +8665,7 @@ bool Event::u6_ready(Obj *obj) {
     else if (slots) {
       // [U6 orig] plan 109 §513 C2a-2: past the slot test 0x1B59D refuses without a word, and Ready goes on - the slot takes
       // its return (the record), E6F6 - 1, then 0x1E272(roster[04B3])
-      view_manager->u6_cache_set_slot(u6s, U6ObjListBridge::get()->obj_record(obj));
+      view_manager->u6_cache_set_slot(u6s, U6ObjListBridge::get()->thing_rec(obj));
       if (game_type_u6() && m && (view_manager->u6_oob >= 0 || (m->is_in_party() && !u6_e70d_shown_holder(h)))) // (W6-1b-2b-1: 0x1E272(A) past the roster)
         u6_end_1e272(m, "ready"); // (W6-1b-4a / 2b-2b-2: 0x1E272(roster[04B3]), E709 kept)
       else {
@@ -8705,7 +8707,7 @@ bool Event::u6_ready(Obj *obj) {
       readied = h->add_readied_object(obj);
       if (!readied && slots) { u6_ready_slotless(h, obj); readied = true; direct = false; } // C2a-2: 0x1B59D(0x18) whatever h's live slots
       if (readied && slots)
-        view_manager->u6_cache_set_slot(u6s, bridge->obj_record(obj));
+        view_manager->u6_cache_set_slot(u6s, bridge->thing_rec(obj));
     }
     if (readied && direct)
       h->u6_inventory_to_front(obj); // [U6 orig] 0x1E836 0x1B59D(0x18): the record right after the actor (plan 109i-42 §154)
@@ -8751,6 +8753,8 @@ bool Event::u6_ready(Obj *obj) {
  * becomes 0x10 where it is (0x1EA53, no relink). Then the screen and the prompt; no movement cost.
  * Torches (plan 31): a lit one burns out (0x1E8B6), an unlit one joins the holder's torch stack (0x1EA1E). */
 bool Event::u6_unready(Obj *obj) {
+  if (game_type_u6() && U6ObjListBridge::get()->active() && U6ObjListBridge::get()->thing_rec(obj) == 1)
+    return false; // [U6 orig] plan 112q: 1E988.c 14 does nothing at all for record 1 (a thing made of the Avatar's record)
   Actor *h = obj->get_actor_holding_obj();
   // [U6 orig] plan 109 §513 3d-2: 0x1E988's uVar1 = roster[04B3] - 0x1E937's ring flag 2 and 0x37940's square; the slot
   // and the state 0x10 stay the holder's. With E70D shown that is the inventory view's member
@@ -8775,7 +8779,7 @@ bool Event::u6_unready(Obj *obj) {
   // [U6 orig] plan 109 §513 C2a-3b: 1E988.c 20-27 - unless 0x1E8B6 refused (the amulet), 0x1E644 clears the record's cached
   // slot (a lit torch's too, after its deletion: the number is compared), class 8 also E6F9[04B3] / E6EE
   if (obj->obj_n != OBJ_U6_AMULET_OF_SUBMISSION)
-    view_manager->u6_cache_clear_record(U6ObjListBridge::get()->obj_record(obj), U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(obj->obj_n) + obj->frame_n) == 8,
+    view_manager->u6_cache_clear_record(U6ObjListBridge::get()->thing_rec(obj), U6ObjList::slot_of_tile(obj_manager->get_obj_tile_num(obj->obj_n) + obj->frame_n) == 8,
                                         game_type_u6() && view_manager->u6_oob >= 0 ? view_manager->u6_oob // (W6-1b-2b-1: 04B3 past the roster; the byte below)
                                         : game_type_u6() && view_manager->u6_logical_view() // (W6-1b-4a: E6F9[04B3], 04C0's view's member)
                                           ? view_manager->u6_logical_view()->get_party_member_num()

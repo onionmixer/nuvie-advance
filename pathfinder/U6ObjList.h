@@ -189,6 +189,8 @@ public:
     int last_spilled;
     // iterator state (0x19C1A / 0x199FF)
     int it_cur, it_second, dat0658;
+    int it_bound = 0;                                    // plan 112q: > 0: next_at's skips left before it counts as a ring (it_ring; set by a caller that asks)
+    bool it_ring = false;
     uint32_t it_key;
     const uint8_t *it_flags2;        // tileflag flags2 (2048 entries)
     const uint16_t *it_base;         // basetile per obj_n (1024 entries)
@@ -287,12 +289,14 @@ public:
     // (alloc_kind: 1 L, 2 / 3 a live actor / object record, 5 a cut one) and the parent word it had (-1: on the map), for the binder
     struct Taken { int kind, parent; };
     std::map<int, Taken> taken;
+    std::vector<char> taken_live;                        // plan 112q: the main list before the last such creation
     int taken_kind(int r) const { std::map<int, Taken>::const_iterator i = taken.find(r); return i == taken.end() ? 0 : i->second.kind; }
     void take(int i, int kind)
     {
         if(kind < 1 || kind == 4) { taken.erase(i); return; }
         Taken t = { kind, (flags[i] & 0x18) ? parent(i) : -1 };
         taken[i] = t;
+        taken_live = live_set();
         if(kind == 5)
         {
             dropped[i] = 0;
@@ -1125,10 +1129,17 @@ public:
         if(actor_free_n == 0 || actor_free < 0) return -1; // [U6 orig] 1AA00.c 21-24: E6E2 != 0 and the head BDD6 >= 0 (C2a-3b)
         if(actor_free >= 0x100) { uninit++; return -1; }   // plan 112f R3b: an object record as an actor (a named stop of the callers)
         int i = actor_free, i3 = head_tent(1, y, x);
+        // [U6 orig] plan 112q: past the junction the head can be a record in use or a cut one - 0x1AA00 looks at the count and the
+        // head's sign only (1AA00:20-39), the splice is 0x1A867's; the next head is next[i] before it
+        const int kind = free_link >= 0 ? alloc_kind(i, NULL) : 0;
+        std::vector<int> before;
+        if(kind >= 1 && kind <= 3) chain(before);
+        take(i, kind);
         actor_free = nxt[actor_free]; actor_free_n--;
         flags[i] = 0x21; set_map_pos(i, z, y, x); objw[i] = ow; qty[i] = 1;
         astat[i] = 0;                                    // [U6 orig] 0x1AA5B: the status byte ds:9FAB (plan 106)
         nxt[i] = nxt[i3]; nxt[i3] = i;
+        took(i, kind, before);
         int u2 = (x - bbc8) & 0x3FF, u4 = (y - bbca) & 0x3FF;
         if(u2 < 0x28 && u4 < 0x28) cache[u4 * 0x28 + u2] = i;
         return i;
@@ -1613,6 +1624,7 @@ public:
                 if(res >= 0) return res;
                 int c = it_cur;
                 if((flags[c] & 0x18) == 0 && Z(c) == z) break;
+                if(it_bound > 0 && --it_bound == 0) { it_ring = true; it_cur = -1; return -1; }   // (0x199FF goes round for ever)
                 it_cur = nxt[c];
             }
             int c = it_cur, i3;
