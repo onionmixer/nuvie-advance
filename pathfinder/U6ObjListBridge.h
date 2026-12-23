@@ -254,6 +254,7 @@ public:
     bool keg_object(unsigned generation,int record,Obj *&source,bool explode=false); // 13389 current binding; never scan
     bool explosion_off(unsigned generation,int r,uint16 &x,uint16 &y,uint8 &z); // plan 112i: 333BB on a record outside the main list
     Obj *keg_off = NULL; int keg_off_rec = -1; unsigned keg_off_gen = 0;           // its stand-in for Lua (Lua frees it)
+    bool obj_cut(Obj *o) { return shadow && !m->dropped.empty() && record_cut(obj_record(o)); }   // plan 112o
     bool record_cut(int r) const { return shadow && r >= 0x100 && r < U6ObjList::N && !m->dropped.empty() && m->dropped[r]; }
     bool keg_redraw(unsigned generation); // 21FB5, redraw only
     bool explosion_finish(unsigned generation); // 3349F: redraw then dispatch
@@ -908,10 +909,18 @@ public:
     bool l_old_gone(int r, Obj *o, bool front);        // plan 112h: L's old object goes with the create
     bool in_bind(int r, Obj *o, Obj *src, int front0, int back0);   // plan 112n: bind() for a record 0x1A968 took over
     struct InTake { U6ObjList::Mem *m; explicit InTake(U6ObjList::Mem *mm) : m(mm) { m->in_l_ok = m->del_cut_ok = true; m->del_cut_miss.clear(); m->f4d_taken = -1; } ~InTake() { m->in_l_ok = m->del_cut_ok = false; } };
+    struct InL { U6ObjList::Mem *m; explicit InL(U6ObjList::Mem *mm) : m(mm) { m->in_l_ok = true; m->f4d_taken = -1; } ~InL() { m->in_l_ok = false; } };   // plan 112o
+    bool in_made(const char *what, int r, Obj *o, Obj *src, int front0, int back0, size_t al0);
+    void map_made(int r, Obj *o);
+    void ring_walk(int root);
+    void ring_top(Obj *o);
+    bool death_stays(int a) const { return a >= 0 && death_stay == a; }
+    int ring_rec = -1, death_stay = -1;                // a record made inside a bag of its own; the last cut actor whose death left it where it was
     struct KegOff { int top; bool kept; std::set<int> main; std::vector<int> sub; std::vector<char> now; const char *hang; };
     const char *keg_off_plan(int r, KegOff &p);        // plan 112j: what 1AC65 does for a keg outside the main list; NULL: translated
     void selftest_keep(int r) { if(shadow && m && r >= 0 && r < U6ObjList::N) m->flags[r] &= ~0x20; }   // plan 112j (test only)
     std::string selftest_keg_sweep();
+    int selftest_actor_in(int a, int p);                 // plan 112o (test only)
     int record_flags(int r) const { return (m && r >= 0 && r < U6ObjList::N) ? m->flags[r] : 0; }
     int record_qty(int r) const { return (m && r >= 0 && r < U6ObjList::N) ? m->qty[r] : 0; }
     bool f4a_window_prepare(int z, int y, int x);   // plan 109 F4a-1d
@@ -1133,6 +1142,7 @@ private:
     unsigned step_damage_off;
     std::vector<int> make_kids;                          // plan 109i10c: the deleted ingredient's direct records (0x1AC65 spills them)
     int dig_res, dig_made;                               // plan 110c-3
+    int made_fr = 0, made_bk = 0; size_t made_al = 0;    // plan 112o: in_made's marks from before a Make / food creation
     int meat_rec; bool meat_new;                         // plan 110c-4
     int upd_x, upd_y, upd_z;                             // the square of the last update (0x1838C)
     // plan 107b: aboard, the roster goes back into record 0's inventory at the end of the next update (the load's and

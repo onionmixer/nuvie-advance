@@ -3153,7 +3153,7 @@ bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
     }
     if(!deleted)
     {
-        if(!slot0 && !bridge->arma_ghost(id_n))           // (plan 112e: 0x1AFFA's last 0x1B26F fails off the map chain - it stays)
+        if(!slot0 && !bridge->arma_ghost(id_n) && !bridge->death_stays(id_n))           // (plan 112e: 0x1AFFA's last 0x1B26F fails off the map chain - it stays)
         {
             x = 0; y = 0; z = 0;                          // the original's level 0xF (not through U6Actor::move)
         }

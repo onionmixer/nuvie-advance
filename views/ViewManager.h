@@ -343,6 +343,7 @@ class ViewManager
  void open_scroll_gump(const char *text, uint16 length);
  void close_gump(DraggableView *gump);
  void close_all_gumps();
+ void u6_close_container_of(Obj *obj); // plan 112o
  bool gumps_are_active() { return !gumps.empty(); }
 
  bool set_current_view(View *view);

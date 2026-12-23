@@ -4680,15 +4680,19 @@ local function avatar_death_body(nopump)
 	-- [U6 orig] 0x1890C (plan 103c): with the shadow list active its model raises every dead party member from its
 	-- [U6 orig] corpse in actor order (the Avatar by 0x1B112, the others by 0x22B02 around the corpse and back into the
 	-- [U6 orig] party), sets the party's status / HP = level * 30 / movement points = DEX, turns worktype 0x9B into 0x81,
-	-- [U6 orig] deletes the temporary guards 0x17E and clears the timers. Otherwise (or under Armageddon) the old path.
+	-- [U6 orig] deletes the temporary guards 0x17E and clears the timers. Otherwise the old path.
 	local done = false
 	if g_armageddon == false then
 		done = Actor.u6_resurrect_party()
 		if not done then
 			party_resurrect_dead_members()
 		end
-	elseif corpse_death then
-		Actor.resurrect(avatar, avatar.x, avatar.y, avatar.z) -- the Avatar is raised even under Armageddon
+	else
+		-- [U6 orig] plan 112o: 0x2A86A / 0x1890C never look at ds:033D (Armageddon)
+		if u6_shadow_active() then done = Actor.u6_resurrect_party() end
+		if not done and corpse_death then
+			Actor.resurrect(avatar, avatar.x, avatar.y, avatar.z) -- the Avatar is raised even under Armageddon
+		end
 	end
 
 	if not done then

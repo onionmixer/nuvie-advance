@@ -280,15 +280,24 @@ public:
     }
 
     // ---- 0x1B1EE
+    // plan 112o: a ring of parent words (a thing made of L in a bag inside L) without p on it - the original never ends: counted
+    mutable int desc_ring = 0;
     int is_desc(int p, int r) const
     {
-        for(;;)
+        for(int n = 0;; n++)
         {
             if(r < 0 || r >= N) { m1_parent_reads++; return 0; }   // plan 109 §404: a parent word outside the records
             if((flags[r] & 0x18) == 0) return 0;
             r = parent(r);
             if(r == p) return 1;
+            if(n > N) { desc_ring++; return 0; }
         }
+    }
+    // plan 112o: the same question asked by the bridge itself, not one of the original's walks: nothing is counted
+    bool below(int p, int r) const
+    {
+        for(int n = 0; n <= N && r >= 0 && r < N && (flags[r] & 0x18); n++) { r = parent(r); if(r == p) return true; }
+        return false;
     }
 
     // ---- 0x1BE84
@@ -1044,6 +1053,20 @@ public:
             }
         f4a_dropped_actors = f4a_dropped_objs = 0;
         for(int r = 0; r < N; r++) if(dropped[r]) { if(r < 0x100) f4a_dropped_actors++; else f4a_dropped_objs++; }
+    }
+    // plan 112o: the marks after steps that spliced records of the main list without unlinking them (a cut actor's death): what the
+    // main list reaches is in it again, what it lost (live0) and record extra are out of it; an old mark stays (2: no object)
+    void remark(const std::vector<char> &live0, int extra)
+    {
+        if(dropped.empty()) dropped.assign(N, 0);
+        const std::vector<char> l = live_set();
+        f4a_dropped_actors = f4a_dropped_objs = 0;
+        for(int r = 0; r < N; r++)
+        {
+            if(l[r]) dropped[r] = 0;
+            else if(!dropped[r] && objw[r] != 0 && (live0[r] || r == extra)) dropped[r] = 1;
+            if(dropped[r]) { if(r < 0x100) f4a_dropped_actors++; else f4a_dropped_objs++; }
+        }
     }
     bool main_cycle() const                              // the main list never ends
     {

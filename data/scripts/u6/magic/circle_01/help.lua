@@ -16,6 +16,9 @@ if g_armageddon == false then
 		party_resurrect_dead_members()
 		if not current_call() then return false end
 	end
+elseif u6_shadow_active() then
+	done = Actor.u6_resurrect_party() -- [U6 orig] plan 112o: 0x25653 -> 0x1890C, no look at ds:033D (Armageddon)
+	if not current_call() then return false end
 end
 if not done then
 	party_heal()

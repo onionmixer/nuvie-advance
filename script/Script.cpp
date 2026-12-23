@@ -6302,6 +6302,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushinteger(L,mm.obj_free); lua_pushinteger(L,mm.obj_free_n); lua_pushinteger(L,b->selftest_stand_ins()); return 7; }
     else if(!strcmp(op,"cut-sweep")) { lua_pushstring(L,b->selftest_cut_sweep().c_str()); return 1; } // plan 112l (test only, read-only)
     else if(!strcmp(op,"keg-sweep")) { lua_pushstring(L,b->selftest_keg_sweep().c_str()); return 1; } // plan 112j (test only, read-only)
+    else if(!strcmp(op,"actor-in")) { lua_pushinteger(L,b->selftest_actor_in(luaL_checkinteger(L,2),luaL_checkinteger(L,3))); return 1; } // plan 112o (test only)
     else if(!strcmp(op,"doll-cut")) { // plan 112j (test only): the doll pick of location l when its record is cut; the number or -1
         const int r=g->get_view_manager()->u6_doll_cut((uint8)luaL_checkinteger(L,2)); if(r>=0) g->get_event()->u6_doll_cut_pick(r);
         lua_pushinteger(L,r); return 1; }

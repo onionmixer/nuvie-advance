@@ -126,7 +126,9 @@ static bool u6ol_dead_proxy(const U6ObjList::Mem &state, int r, Actor *actor)
     // (plan 112e: a dead record on the actor free chain keeps its square - its death word is the model's as well; E4: a living
     // one raised on level 0xF)
     const bool ghost = state.objw[r] != 0 && state.off_chain(r);
-    return state.Z(r) == 0xF ? (!actor->is_alive() || ghost) : (!actor->is_alive() && ghost);
+    // (plan 112o: a dead one whose 0x1B26F to level 0xF was refused, cut out of the main list)
+    const bool stayed = !state.dropped.empty() && state.dropped[r];
+    return state.Z(r) == 0xF ? (!actor->is_alive() || ghost) : (!actor->is_alive() && (ghost || stayed));
 }
 
 U6ObjListBridge *U6ObjListBridge::get()
@@ -164,6 +166,7 @@ void U6ObjListBridge::reset()
         Obj *h = void_holder; void_holder = NULL;
         if(Game::get_game() && Game::get_game()->get_obj_manager()) delete_obj(h);
     }
+    ring_rec = death_stay = -1;
     f4a_active = f4a_ring = false; f4a_hide.clear(); f4a_skip_seen.clear(); f4a_parked.clear(); f4a_front_kids.clear(); rec_noobj.clear(); f4c_actor = -1; f4c_actors.clear(); f4c_contained.clear(); f4c_a_state.clear(); f4c_corpse.clear(); f4c_corpse_sig.clear(); f4c_freed.clear(); f4c_offchain.clear(); f4c_slime.clear(); f4c_unlinked0.clear(); f4c_a_freed = -1; ghost0 = false; blk_noobj.clear(); freed_defer = false; arrest_aboard = false; ghost_hull_out = false; ghost_hull_pending = false; recut_seen = 0; f4c_consumed = NULL; f4a_hide_actors.clear(); f4a_skip_actor_seen.clear();   // (the holder's objects go with the old world)
     if(bb_carry) bb_drawn_gen = model_generation;
     // These borrow old stack frames/tables. Depth counters belong to their still
@@ -225,6 +228,7 @@ void U6ObjListBridge::stop(const std::string &why)
     door_pending = -1;
     if(!shadow)
         return;
+    if(m && m->desc_ring) u6_hang("list", "0x1B1EE");    // [U6 orig] plan 112o: a walk up a ring of parent words
     inactive_pending = m->dat17b0;
     shadow = false;
     reason = why;
@@ -611,7 +615,7 @@ int U6ObjListBridge::cast_reagent(Actor *caster, int t)
     if(!shadow) return 0;
     const int par = caster->get_actor_num();
     for(int r = 0x100; r < U6ObjList::N && !cmd_on && txns.empty(); r++) // (inside another operation converse_items stops)
-        if(rec_obj[r] && !bound_destroyed(rec_obj[r]) && (m->flags[r] & 0x18) && m->is_desc(par, r))
+        if(rec_obj[r] && !bound_destroyed(rec_obj[r]) && (m->flags[r] & 0x18) && m->below(par, r))
             m->qty[r] = u6_qword(rec_obj[r]) & 0xFFFF;
     return converse_items(caster, false, t, 0, 1, "cast reagent");
 }
@@ -637,17 +641,26 @@ int U6ObjListBridge::converse_items(Actor *a, bool add, int word, int qual, int 
     const int qword = ((qual << 8) | (quant & 0xFFFF)) & 0xFFFF, t = word & 0xFFFF;
     struct Rec { int r, w, q, f; };
     auto snap = [&](const U6ObjList::Mem &mm) {
-        std::vector<Rec> v; std::vector<char> lv = mm.live_set();
+        std::vector<Rec> v;
+        if(mm.free_link >= 0)
+        {   // plan 112o: records are cut out - the original's walks start at the npc's own next, in the main list or not
+            for(int i = mm.nxt[par], g = 0; i >= 0 && i < U6ObjList::N && g <= U6ObjList::N && (mm.flags[i] & 0x18); i = mm.nxt[i], g++)
+                if(i >= 0x100 && mm.objw[i] && mm.below(par, i)) { Rec e = { i, mm.objw[i], mm.qty[i], mm.flags[i] }; v.push_back(e); }
+            return v;
+        }
+        std::vector<char> lv = mm.live_set();
         for(int i = 0x100; i < U6ObjList::N; i++)
-            if(lv[i] && mm.objw[i] && (mm.flags[i] & 0x18) && mm.is_desc(par, i)) { Rec e = { i, mm.objw[i], mm.qty[i], mm.flags[i] }; v.push_back(e); }
+            if(lv[i] && mm.objw[i] && (mm.flags[i] & 0x18) && mm.below(par, i)) { Rec e = { i, mm.objw[i], mm.qty[i], mm.flags[i] }; v.push_back(e); }
         return v;
     };
     const std::vector<Rec> before = snap(*m);
+    const int fr0 = m->f4a_front, bk0 = m->f4a_back; const size_t al0 = m->alloc_log.size(); InL inl(m);   // plan 112o
     bool nothing = false;   // 0x1B701 making no record (a count of 0): its return value is undefined, NEW ignores it (0x20585)
     {
         std::unique_ptr<U6ObjList::Mem> tc(new U6ObjList::Mem(*m));
         const int u0 = tc->uninit;
         const int rr = add ? tc->add_stack(qword, t, par) : tc->subtract(qword, t, par);
+        if(tc->f4a_front != fr0) u6_hang(what, "0x19DCD");
         if(add && rr < 0 && tc->uninit == u0 + 1)
         {
             const std::vector<Rec> aft = snap(*tc);
@@ -668,7 +681,7 @@ int U6ObjListBridge::converse_items(Actor *a, bool add, int word, int qual, int 
                 if(!left.count(s))
                 {
                     for(size_t q = 0; q < before.size(); q++)
-                        if(q != k && !left.count(before[q].r) && m->is_desc(s, before[q].r))
+                        if(q != k && !left.count(before[q].r) && m->below(s, before[q].r))
                             { snprintf(b, sizeof(b), "%s: a deleted record %d inside the deleted record %d (not translated)", what, before[q].r, s); stop(b); return -1; }
                     continue;
                 }
@@ -735,10 +748,14 @@ int U6ObjListBridge::converse_items(Actor *a, bool add, int word, int qual, int 
             o->qty = om->is_stackable(o) ? (n.q & 0xFFFF) : (n.q & 0xFF);
         }
     }
-    for(size_t k = 0; k < after.size() && shadow; k++)
+    std::vector<size_t> fresh;                           // plan 112o: several new ones (a full stack's rest): each at the list's head, the first made first
+    for(int i = m->nxt[par], g = 0; i >= 0 && i < U6ObjList::N && g <= U6ObjList::N && (m->flags[i] & 0x18); i = m->nxt[i], g++)
+        for(size_t k = 0; k < after.size(); k++) if(after[k].r == i && !was.count(i)) fresh.insert(fresh.begin(), k);
+    for(size_t k = 0; k < after.size(); k++) if(!was.count(after[k].r) && std::find(fresh.begin(), fresh.end(), k) == fresh.end()) fresh.push_back(k);
+    for(size_t fk = 0; fk < fresh.size() && shadow; fk++)
     {
+        const size_t k = fresh[fk];
         const int r = after[k].r;
-        if(was.count(r)) continue;
         if(!add) { txn_end(); snprintf(b, sizeof(b), "%s: the deletion made record %d", what, r); stop(b); return -1; }
         if(m->parent(r) != par) { txn_end(); snprintf(b, sizeof(b), "%s: a new record %d not directly under the npc (not translated)", what, r); stop(b); return -1; }
         made.push_back(r);
@@ -749,7 +766,7 @@ int U6ObjListBridge::converse_items(Actor *a, bool add, int word, int qual, int 
         a->inventory_add_object(o, NULL, false);
         if(after[k].f & 1) o->status |= OBJ_STATUS_OK_TO_TAKE; else o->status &= ~OBJ_STATUS_OK_TO_TAKE;
         if(after[k].f & 0x20) o->set_temporary(true);
-        bind(r, o);
+        if(!in_made(what, r, o, NULL, fr0, bk0, al0)) { txn_end(); return -1; }
         if((after[k].f & 0x18) == 0x18 && !a->add_readied_object(o)) { txn_end(); snprintf(b, sizeof(b), "%s: nuvie could not ready record %d", what, r); stop(b); return -1; }
     }
     txn_end();
@@ -1541,10 +1558,18 @@ bool U6ObjListBridge::fn_unpark(Obj *o, int r, std::vector<Actor *> &touched)
     {
         const int saved = m->dat0656; m->dat0656 = 0; int n = 0;
         for(int c = m->first_child(p); c >= 0 && n <= U6ObjList::N; c = m->next_child(p, c), n++)
-            order.push_back(c >= 0x100 ? rec_obj[c] : NULL);
+            order.push_back(c >= 0x100 ? rec_obj[c] : f4c_contained.count(c) ? f4c_contained[c] : NULL);
         m->dat0656 = saved;
     }
-    if(p >= 0 && p < 0x100)
+    if(p >= 0 && p < 0x100 && (m->flags[r] & 0x18) == 8 && f4c_contained.count(p))
+    {   // plan 112o: under a member's record that is a contained object itself (plan 109 §441): in that object
+        Obj *co = f4c_contained[p];
+        if(!co->container) co->make_container();
+        fn_holder->container->remove(o);
+        fn_list_insert(co->container, o, order);
+        o->set_in_container(co);
+    }
+    else if(p >= 0 && p < 0x100)
     {
         Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)p);
         if(!a || !a->get_inventory_list()) return false;
@@ -1657,7 +1682,7 @@ bool U6ObjListBridge::fn_desc_run(int p, bool from_first, std::vector<Obj *> &ru
     if(!shadow || p < 0 || p >= U6ObjList::N || !fn_is_irregular(p))
         return false;
     int c = from_first ? m->first_child(p) : m->nxt[p];
-    for(int g = 0; c >= 0 && (m->flags[c] & 0x18) != 0 && m->is_desc(p, c) && g <= U6ObjList::N; c = m->nxt[c], g++)
+    for(int g = 0; c >= 0 && (m->flags[c] & 0x18) != 0 && m->below(p, c) && g <= U6ObjList::N; c = m->nxt[c], g++)
     {
         Obj *o = c >= 0x100 ? rec_obj[c] : NULL;
         if(!o || fn_is_parked(o))
@@ -2032,14 +2057,13 @@ void U6ObjListBridge::u6_hang(const char *where, const char *site)
 
 /* [U6 orig] plan 112g / 112h: after the save's trial (save_probe_run 0) - 1C88A writes and renames the block files before it
  * reads them again, 14EDF the actor records after: a re-read that ends leaves whole files, whatever object records it took.
- * Not with a word-0 L in the main list (nuvie's file would lose it), nor with actor records cut out or taken (F4c) */
+ * Not with a word-0 L in the main list (nuvie's file would lose it), nor with actor records taken (F4c) */
 bool U6ObjListBridge::save_files_fixed() const
 {
     if(!free_link_live() || !save_probe_plain) return false;
     if(m->reachable(m->free_link) && (m->objw[m->free_link] & 0x3FF) == 0) return false;
     if(!f4c_actors.empty() || !f4c_contained.empty() || !f4c_corpse.empty() || !f4c_freed.empty()) return false;
-    for(int r = 0; r < 0x100 && !m->dropped.empty(); r++) if(m->dropped[r]) return false;
-    return true;
+    return true;                                         // (plan 112o: a cut actor's bytes are written by its number)
 }
 
 /* §276: the save's trial only - 0 the writer decided every search (an ordinal save, not enabled before stage 3),
@@ -2182,7 +2206,7 @@ void U6ObjListBridge::fn_view_scan(const char *where)
             }
             std::vector<int> run;
             guard = 0;
-            for(int c = m->nxt[p]; c >= 0 && (m->flags[c] & 0x18) != 0 && m->is_desc(p, c) && guard++ <= U6ObjList::N; c = m->nxt[c])
+            for(int c = m->nxt[p]; c >= 0 && (m->flags[c] & 0x18) != 0 && m->below(p, c) && guard++ <= U6ObjList::N; c = m->nxt[c])
                 run.push_back(c);
             if(fl != run) irr.push_back(p);
         }
@@ -2923,6 +2947,18 @@ void U6ObjListBridge::construct_end(Actor *a, unsigned long long token)
         if(!fresh)
             { stop("constructed monster: nuvie reused an existing object as body (0x363E9 always creates one)"); return; }
         used[found] = true;
+        if(m->free_link >= 0 && m->obj_free_n > 0 && m->obj_free >= 0x100)
+        {
+            const int kind = m->alloc_kind(m->obj_free, NULL);
+            if(kind == 1 || kind == 3)
+            {   // [U6 orig] plan 112o: 0x363E9's 0x1A867 takes L or a live record as any map creation does
+                const int r = m->obj_free;
+                mirror_create_on_map(bodies[found], a->get_z(), by, bx, 0, 1, u6_objw(bodies[found]));
+                if(!shadow) return;
+                m->flags[r] &= 0xDF;
+                continue;
+            }
+        }
         const int fc0 = m->free_collide, fr0 = m->f4a_front, bk0 = m->f4a_back, ct0 = -1;
         m->f4d_taken = -1;
         m->f4c_taken = -1;                               // (plan 109 §407: per create)
@@ -2990,43 +3026,16 @@ void U6ObjListBridge::construct_end(Actor *a, unsigned long long token)
         int par = it.parent ? obj_record(it.parent) : a->get_actor_num();
         if(par < 0) { stop("constructed monster: equipment container without a record"); return; }
         const int fc0 = m->free_collide;
-        // plan 109 F4c-1: a cut object record next on the free chain (the classification create_in makes) - its old object
-        // must be the held one (parked), checked before anything changes
-        int cut = -1; Obj *old = NULL;
-        if(m->obj_free_n >= 1 && m->free_link >= 0 && m->obj_free >= 0x100 && m->alloc_kind(m->obj_free, NULL) == 5)
-        {
-            cut = m->obj_free; old = rec_obj[cut];
-            if(old && !f4a_parked.count(old))
-                { stop("free L: a construction took a cut record whose object is not held (not translated)"); return; }
-        }
         m->f4d_taken = -1;
+        // [U6 orig] plan 112o: 0x1A968 takes L; plan 109 F4c-1 / 112h D: or a cut object record (its old children stay cut) or a released one
+        const int kind = m->free_link >= 0 && m->obj_free_n > 0 && m->obj_free >= 0x100 ? m->alloc_kind(m->obj_free, NULL) : 0;
+        const bool take_l = kind == 1 || kind == 5;
+        const int fr0 = m->f4a_front, bk0 = m->f4a_back; const size_t al0 = m->alloc_log.size();
+        m->in_l_ok = take_l;
         int r = m->create_in(par, u6_qword(it.obj), it.status & 0xDF, u6_objw(it.obj));
+        m->in_l_ok = false;
         if(r < 0) { stop("model: no free record for equipment"); return; }
-        if(cut >= 0 && r == cut && m->f4d_taken == r && old == NULL && m->free_collide == fc0)
-            { bind(r, it.obj); continue; }              // plan 112h D: a released cut record
-        if(cut >= 0 && r == cut && m->f4d_taken == r && m->free_collide == fc0 + 1)
-        {
-            // [U6 orig] plan 109 F4c-1: 0x1A968 wrote the equipment into the cut record - its old object is gone, the old
-            // children keep r as their parent word but stay cut (create_in's nxt[i] = nxt[par]): held, still bound (F4d)
-            m->free_collide--;                          // (the accepted take: not a broken model)
-            bind(r, it.obj);
-            if(old)
-            {
-                txn_begin(U6OL_CLEANUP);
-                std::vector<Obj *> kids;
-                for(U6Link *k = old->container ? old->container->start() : NULL; k; k = k->next) kids.push_back((Obj *)k->data);
-                for(size_t q = 0; q < kids.size(); q++) hold_kid(kids[q]);
-                Game::get_game()->get_obj_manager()->unlink_from_engine(old, false);
-                f4a_parked.erase(old); f4a_hide.erase(old); f4a_skip_seen.erase(old);
-                delete_obj(old);
-                txn_end();
-                if(!shadow) return;
-            }
-            if(getenv("U6_OBJLIST_TRACE"))
-                fprintf(stderr, "U6OBJLIST construct %d: item record %d type %x parent %d took a cut record (old object %s)\n",
-                        a->get_actor_num(), r, it.obj->obj_n, par, old ? "deleted, its children held" : "none");
-            continue;
-        }
+        if(take_l) { if(!in_made("equipment", r, it.obj, NULL, fr0, bk0, al0)) return; continue; }
         // plan 109 free L: 0x1A968 past the junction (create_in counts L, live and cut records) - not translated
         if(m->free_collide != fc0)
             { stop("model: a construction took L, a live or a cut record (the free chain runs through record 0 since the switch's free L: not translated)"); return; }
@@ -3410,6 +3419,7 @@ void U6ObjListBridge::verify()
 {
     if(!shadow)
         return;
+    if(m->desc_ring) u6_hang("list", "0x1B1EE");         // [U6 orig] plan 112o: one of the original's walks went up a ring of parent words
     if(fn_orphans)
         fn_view_scan("verify"); // plan 109i-42 §257: the walk's view follows every chain change while orphans exist
     if(!destroyed_bound.empty())
@@ -3528,6 +3538,8 @@ void U6ObjListBridge::verify()
             continue;                                   // [U6 orig] 0x1AFFA: a dead actor's record waits on level 0xF (plan 100)
         if(m->Z(i) == 0xF && arma_ghost(i))
             continue;                                   // plan 112e E4: raised off the chain on level 0xF, hidden at 0,0,0 in nuvie
+        if(m->Z(i) == 0xF && Game::get_game()->get_party()->contains_actor(a))
+            continue;                                   // plan 112o: a member 0x1890C's roster loop raised without a corpse, until 0x185BE
         if(f4c_offchain.count(i) || f4c_slime.count(i))
             continue;                                   // plan 109 §438 / §445: a living member off the chain / a split slime with the contained bit (hidden in nuvie)
         if(m->X(i) != a->get_x() || m->Y(i) != a->get_y() || m->Z(i) != a->get_z())
@@ -4077,7 +4089,9 @@ bool U6ObjListBridge::f4d_old_gone(int r, Obj *o)
     // where the original's walk misses it) - taken by a create it is gone all the same
     // (not an actor's surrounding object: a cut body part is not translated)
     const bool old_on_map = old && !f4a_parked.count(old) && old->get_engine_loc() == OBJ_LOC_MAP && !old->is_actor_obj();
-    if(old && !f4d_old_held(old) && !old_on_map)
+    // plan 112o: or still among the things of a cut actor / in a cut container (out of the inventory below, a readied one too)
+    const bool old_in = old && !old->is_actor_obj() && (old->is_in_inventory() || old->is_in_container());
+    if(old && !f4d_old_held(old) && !old_on_map && !old_in)
         { stop("free L: the create took a cut object record whose object is not held (not translated)"); return false; }
     if(o) bind(r, o);
     else if(old) unbind_obj(old);
@@ -4094,8 +4108,13 @@ bool U6ObjListBridge::f4d_old_gone(int r, Obj *o)
         std::vector<Obj *> kids;
         for(U6Link *k = old->container ? old->container->start() : NULL; k; k = k->next) kids.push_back((Obj *)k->data);
         for(size_t q = 0; q < kids.size(); q++) hold_kid(kids[q]);
+        ViewManager *vm = Game::get_game()->get_view_manager();
+        InventoryView *iv = vm ? vm->get_inventory_view() : NULL;
+        if(iv && iv->get_inventory_widget()) iv->get_inventory_widget()->u6_forget_container(old, o);   // (ds:E709 stays the record: the new thing)
+        if(old->container && vm) vm->u6_close_container_of(old);   // (nuvie's own window on it)
         Game::get_game()->get_obj_manager()->unlink_from_engine(old, false);
         f4a_parked.erase(old); f4a_hide.erase(old); f4a_skip_seen.erase(old);
+        for(size_t q = 0; q < fn_parked.size(); ) if(fn_parked[q].first == old) fn_parked.erase(fn_parked.begin() + q); else q++;   // (plan 112o)
         delete_obj(old);
         txn_end();
     }
@@ -4118,9 +4137,15 @@ bool U6ObjListBridge::l_old_gone(int r, Obj *o, bool front)
  * src: the object the command still works on */
 bool U6ObjListBridge::in_bind(int r, Obj *o, Obj *src, int front0, int back0)
 {
+    // [U6 orig] plan 112o: made in a bag that is inside L itself - L's parent words lead back to it. No list cycle: L stays in the main
+    // list, its walks end or not as ring_walk / Mem::is_desc find out
     int p = m->parent(r), n = 0;
     while(p >= 0x100 && p != r && (m->flags[p] & 0x18) && n++ <= U6ObjList::N) p = m->parent(p);
-    if(p == r || n > U6ObjList::N) { stop("free L: a thing made inside L took L itself (a parent cycle: not translated)"); return false; }
+    if(p == r || n > U6ObjList::N)
+    {
+        ring_rec = r;
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST free L: record %d made in %d, which is inside it: a ring of parents\n", r, m->parent(r));
+    }
     Obj *old = rec_obj[r];
     const bool taken = m->f4d_taken == r, l = r == m->free_link && (m->f4a_front != front0 || m->f4a_back != back0);
     if(old && old != o && old == src && (taken || l)) { stop("free L: a stack's part took the stack's own record (not translated)"); return false; }
@@ -4132,6 +4157,59 @@ bool U6ObjListBridge::in_bind(int r, Obj *o, Obj *src, int front0, int back0)
         fprintf(stderr, "U6OBJLIST free L: the contained create took %s %d (parent %d)%s; %d actor and %d object records cut out (%d..%d)\n", l ? "L" : "cut record", r, m->parent(r),
                 m->f4a_front != front0 ? " at or before its own place: a list cycle" : "", m->f4a_dropped_actors, m->f4a_dropped_objs, m->f4a_first, m->f4a_last);
     return shadow;
+}
+
+/* plan 112o: in_bind after a creation made with Mem::in_l_ok (InL): a cycle first; al0 = the allocation log's size before it (several
+ * records can be made at once: each one's own kind) */
+bool U6ObjListBridge::in_made(const char *what, int r, Obj *o, Obj *src, int front0, int back0, size_t al0)
+{
+    if(m->f4a_front != front0) u6_hang(what, "0x19DCD");
+    m->f4d_taken = -1;
+    for(size_t k = al0; k + 2 < m->alloc_log.size(); k += 3)
+        if(m->alloc_log[k + 1] == r) m->f4d_taken = m->alloc_log[k + 2] == 5 ? r : -1;
+    return in_bind(r, o, src, front0, back0);
+}
+
+/* [U6 orig] plan 112o: 0x1D998 / 0x1DA30(root) weigh each direct child that is not readied with 0x1D957 - 0x1B1EE for the records
+ * behind it until one is not below it: a record of a ring of parents there is walked up for ever */
+void U6ObjListBridge::ring_walk(int root)
+{
+    if(!shadow || ring_rec < 0 || root < 0 || root >= U6ObjList::N) return;
+    for(int c = m->first_child(root), g = 0; c >= 0 && g <= U6ObjList::N; c = m->next_child(root, c), g++)
+    {
+        if((m->flags[c] & 0x18) == 0x18) continue;
+        for(int i = m->nxt[c], n = 0; i >= 0 && n <= U6ObjList::N && (m->flags[i] & 0x18) != 0 && m->is_desc(c, i); i = m->nxt[i], n++) ;
+        if(m->desc_ring) u6_hang("weights", "0x1B1EE");
+    }
+}
+
+/* [U6 orig] plan 112o: 0x314F9(r) - Move's topmost holder of a thing */
+void U6ObjListBridge::ring_top(Obj *o)
+{
+    int r = shadow && ring_rec >= 0 && o ? obj_record(o) : -1;
+    for(int n = 0; r >= 0 && r < U6ObjList::N && (m->flags[r] & 0x18) != 0; r = m->parent(r))
+        if(++n > U6ObjList::N) u6_hang("move", "0x314F9");
+}
+
+/* plan 112o: bind() for a record 0x1A867 made in a list of acts (a corpse, blood): L or a cut record - what it was goes */
+void U6ObjListBridge::map_made(int r, Obj *o)
+{
+    if(r < 0x100)
+    {   // [U6 orig] plan 109 F4c-2a: a cut actor's record - that actor is the thing now, what was put into it is his
+        f4c_take_actor(o, r, o->z, o->y, o->x, m->objw[r]);
+        if(shadow)                                       // (0x1B59D keeps the things' bit 0x20)
+            for(size_t k = 0; k < f4c_kids_out.size(); k++)
+            {
+                const int kr = obj_record(f4c_kids_out[k].first);
+                if(kr >= 0) f4c_kids_out[k].first->set_temporary((m->flags[kr] & 0x20) != 0);
+            }
+        return;
+    }
+    Obj *old = rec_obj[r];
+    if(!old || old == o || m->free_link < 0) { bind(r, o); return; }
+    if(!f4a_holder) { f4a_holder = new Obj(); f4a_holder->make_container(); }
+    if(!(r == m->free_link ? l_old_gone(r, o, m->main_cycle()) : f4d_old_gone(r, o))) return;
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST free L: record %d (word %x) made over %s\n", r, m->objw[r], r == m->free_link ? "L" : "a cut record");
 }
 
 void U6ObjListBridge::mirror_create_on_map(Obj *o, int z, int y, int x, int q, int f, int w)
@@ -4516,6 +4594,7 @@ bool U6ObjListBridge::cut_unready(int r, int torch, Actor *dest)
     sync_payload();
     const int D = dest->get_actor_num(), f = torch == 2 ? m->find_stack(0, 0x5A, D) : -1;
     const bool takes = torch == 2 && ((f >= 0 ? m->flags[f] : m->astat[255]) & 0x10) != 0;
+    const int fr0 = m->f4a_front, bk0 = m->f4a_back; const size_t al0 = m->alloc_log.size(); InL inl(m);   // plan 112o
     int to = -1; bool fresh = false;                     // (0x1B701 passes readied torches over, 0x19FA2 does not: on a copy first)
     if(takes)
     {
@@ -4526,7 +4605,8 @@ bool U6ObjListBridge::cut_unready(int r, int torch, Actor *dest)
             // plan 112k: a new record - an ordinary free one only (not L, a live or a cut one)
             const int n = t->obj_free_n, kind = t->alloc_kind(t->obj_free, NULL);
             to = t->add_stack(1, 0x5A, D); fresh = to >= 0x100 && t->obj_free_n == n - 1;
-            if(t->obj_free_n != n && !(fresh && kind == 0 && !rec_obj[to])) to = -1;
+            if(t->f4a_front != fr0) u6_hang("unready", "0x19DCD");
+            if(t->obj_free_n != n && !(fresh && ((kind == 0 && !rec_obj[to]) || kind == 1 || (kind == 5 && to != r)))) to = -1;
         }
     }
     if(torch != 1 && !takes) { m->flags[r] = (m->flags[r] & 0xE7) | 0x10; verify(); return shadow; }
@@ -4549,7 +4629,7 @@ bool U6ObjListBridge::cut_unready(int r, int torch, Actor *dest)
             dest->inventory_add_object(n, NULL, false);
             txn_end();
             n->set_temporary((m->flags[to] & 0x20) != 0);   // (0x1A968)
-            bind(to, n);
+            if(!in_made("unready", to, n, NULL, fr0, bk0, al0)) return false;
         }
         rec_obj[to]->qty = m->qty[to] & 0xFF;
     }
@@ -4626,6 +4706,7 @@ void U6ObjListBridge::cut_ring_walk(Obj *o, const char *where, const char *site)
     int n = 0;
     for(int c = m->nxt[r]; c >= 0 && (m->flags[c] & 0x18) != 0 && m->is_desc(r, c); c = m->nxt[c])
         if(++n > U6ObjList::N) u6_hang(where, site);
+    if(m->desc_ring) u6_hang(where, "0x1B1EE");
 }
 
 /* plan 112l (test only; the list is not changed): the cut readied records of actors by what their next links reach */
@@ -4749,7 +4830,7 @@ bool U6ObjListBridge::cut_put_in(Obj *o, Obj *cut)
     {
         if(l0[i] == l1[i]) continue;
         run.push_back(i);
-        ok = l0[i] && i >= 0x100 && (i == r || m->is_desc(r, i));
+        ok = l0[i] && i >= 0x100 && (i == r || m->below(r, i));
     }
     if(!ok || run.empty()) { stop("a move into a cut container: 0x1B59D takes other records with it (not translated)"); return false; }
     m->into_container(8, br, r);
@@ -5030,13 +5111,16 @@ void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj 
     }
     if(E && (kind != U6OL_DROP_CONT_STACK || e_rec < 0))
         { stop("drop: nuvie destroyed an unexpected object"); return; }
-    int allocated = 0;
+    int allocated = 0, dfr = m->f4a_front, dbk = m->f4a_back; size_t dal = m->alloc_log.size();
     if(kind == U6OL_DROP_CONT_STACK)
     {
         int fr = obj_record(first);
         if(fr < 0) { stop("drop: the container has no record"); return; }
         int before = m->obj_free_n;
+        dfr = m->f4a_front; dbk = m->f4a_back; dal = m->alloc_log.size();
+        InL inl(m);                                                         // plan 112o
         res = m->add_stack(cmd_qword, t, fr);                               // 0x30EB1
+        if(m->f4a_front != dfr) u6_hang("drop", "0x19DCD");
         allocated = before - m->obj_free_n;
         if(res < 0 || m->uninit) { stop("drop: 0x1B701 failed in the model"); return; }
         // a merge target only when no record was allocated (a deleted source's record can be reused for the new one)
@@ -5089,7 +5173,7 @@ void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj 
         std::vector<int> recs; std::vector<int> old_w, old_q;
         std::vector<char> lv = m->live_set();               // (stale free payload, 0x1CFDD)
         for(int i = 0x100; i < U6ObjList::N; i++)
-            if(lv[i] && m->objw[i] && (m->flags[i] & 0x18) && m->is_desc(O, i))
+            if(lv[i] && m->objw[i] && (m->flags[i] & 0x18) && m->below(O, i))
                 { recs.push_back(i); old_w.push_back(m->objw[i]); old_q.push_back(m->qty[i]); }
         int old_units = m->units(r);
         if(result == s)
@@ -5137,7 +5221,8 @@ void U6ObjListBridge::cmd_drop_end(U6ObjListDrop kind, Obj *s, Obj *result, Obj 
     if(E) { unbind_obj(E); destroyed_bound.erase(E); }
     if(res >= 0 && result)
     {
-        if(stack) bind(res, result);
+        if(kind == U6OL_DROP_CONT_STACK && allocated > 0) { if(!in_made("drop", res, result, s_gone ? NULL : s, dfr, dbk, dal)) return; }
+        else if(stack) bind(res, result);
         if(kind == U6OL_DROP_CONT_STACK && allocated > 1 && !stack2_rest("drop", res, allocated, m->parent(res), result))
             return;
         int cls = m->stack_class(t);
@@ -5206,7 +5291,7 @@ bool U6ObjListBridge::units_subtract_check(const char *what, int qword, int t, i
     std::vector<int> recs;
     std::vector<char> lv = m->live_set();
     for(int i = 0x100; i < U6ObjList::N; i++)
-        if(lv[i] && m->objw[i] && (m->flags[i] & 0x18) && m->is_desc(par, i))
+        if(lv[i] && m->objw[i] && (m->flags[i] & 0x18) && m->below(par, i))
             recs.push_back(i);
     size_t ev0 = m->events.size();
     m->subtract(qword, t, par);
@@ -5240,7 +5325,7 @@ bool U6ObjListBridge::gold_subtract_check(const char *what, int qword, int par, 
     std::vector<int> recs;
     std::vector<char> lv = m->live_set();                   // (stale free payload, 0x1CFDD)
     for(int i = 0x100; i < U6ObjList::N; i++)
-        if(lv[i] && m->objw[i] && (m->flags[i] & 0x18) && m->is_desc(par, i))
+        if(lv[i] && m->objw[i] && (m->flags[i] & 0x18) && m->below(par, i))
             recs.push_back(i);
     size_t ev0 = m->events.size();
     m->subtract(qword, 0x58, par);
@@ -5357,7 +5442,7 @@ void U6ObjListBridge::pickpocket_begin(Actor *caster, Actor *victim, Obj *obj)
     if(!txns.empty())
         { stop("pickpocket: inside another operation"); return; }
     int r = obj_record(obj), V = victim->get_actor_num();
-    if(r < 0x100 || (m->flags[r] & 0x18) == 0 || !m->is_desc(V, r) || m->objw[r] != (int)(obj->obj_n | (obj->frame_n << 10)))
+    if(r < 0x100 || (m->flags[r] & 0x18) == 0 || !m->below(V, r) || m->objw[r] != (int)(obj->obj_n | (obj->frame_n << 10)))
         { snprintf(b, sizeof(b), "pickpocket: the object is not a bound record of the victim %d (record %d)", V, r); stop(b); return; }
     int t = m->objw[r] & 0x3FF;
     if((t == 0x4C || (t == 0x5A && (m->objw[r] >> 10) == 1)) && (m->flags[r] & 0x18) == 0x18)   // (PB-2: u6_pickpocket_guard ends these)
@@ -5442,7 +5527,7 @@ bool U6ObjListBridge::pickpocket_guard_ok(Obj *obj, Actor *victim)
         return true;
     char b[200];
     const int r = obj_record(obj), V = victim->get_actor_num();
-    if(r < 0x100 || !m->is_desc(V, r) || m->objw[r] != (int)(obj->obj_n | (obj->frame_n << 10)))
+    if(r < 0x100 || !m->below(V, r) || m->objw[r] != (int)(obj->obj_n | (obj->frame_n << 10)))
         { snprintf(b, sizeof(b), "pickpocket guard: the object is not a bound record of the victim %d (record %d)", V, r); stop(b); return false; }
     if(((m->flags[r] & 0x18) == 0x18) != obj->is_readied())
         { snprintf(b, sizeof(b), "pickpocket guard: record %d flags %x, nuvie readied %d", r, m->flags[r], (int)obj->is_readied()); stop(b); return false; }
@@ -5480,7 +5565,9 @@ void U6ObjListBridge::pickpocket_end_stack(Actor *caster, Actor *victim)
     const int r = cmd_r, C = caster->get_actor_num(), V = victim->get_actor_num(), t = cmd_type, cls = m->stack_class(t);
     const size_t ev0 = m->events.size();
     const int u0 = m->uninit, free_before = m->obj_free_n;
+    const int fr0 = m->f4a_front, bk0 = m->f4a_back; const size_t al0 = m->alloc_log.size(); InL inl(m);   // plan 112o
     const int res = m->add_stack(cmd_qword, t, C);                          // 0x24509
+    if(m->f4a_front != fr0) u6_hang("pickpocket", "0x19DCD");
     const int allocated = free_before - m->obj_free_n;
     if(m->uninit != u0 || m->pred_fail || model_broken())
         { stop("pickpocket: undefined behaviour in the model's 0x1B701"); return; }
@@ -5525,6 +5612,11 @@ void U6ObjListBridge::pickpocket_end_stack(Actor *caster, Actor *victim)
             for(size_t i = 0; i < pp_before.size(); i++) if(pp_before[i].first == rr) before = true;
             if(cur == o)
                 ;
+            else if(obj_record(o) < 0 && cur && rr == res && allocated > 0 && !destroyed_bound.count(cur) && m->free_link >= 0)   // plan 112o: L or a cut record
+            {
+                if(!in_made("pickpocket", rr, o, NULL, fr0, bk0, al0)) return;
+                bound++;
+            }
             else if(obj_record(o) < 0 && (cur == NULL ? !before : (rr == res && allocated == 0 && destroyed_bound.count(cur))))
             {
                 if(cur) { destroyed_bound.erase(cur); unbind_obj(cur); }
@@ -5662,7 +5754,7 @@ void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, 
             std::vector<int> recs, old_w, old_q;
             std::vector<char> lv = m->live_set();           // (stale free payload, 0x1CFDD)
             for(int i = 0x100; i < U6ObjList::N; i++)
-                if(lv[i] && m->objw[i] && (m->flags[i] & 0x18) && m->is_desc(cmd_parent, i))
+                if(lv[i] && m->objw[i] && (m->flags[i] & 0x18) && m->below(cmd_parent, i))
                     { recs.push_back(i); old_w.push_back(m->objw[i]); old_q.push_back(m->qty[i]); }
             int old_units = m->units(r);
             if(whole)
@@ -6054,7 +6146,7 @@ struct SpendCallbacks : public U6Combat::Callbacks
 bool U6ObjListBridge::attack_check_payload(int a)
 {
     char b[200];
-    for(int c = m->first_child(a); c >= 0 && (m->flags[c] & 0x18) != 0 && m->is_desc(a, c); c = m->nxt[c])
+    for(int c = m->first_child(a); c >= 0 && (m->flags[c] & 0x18) != 0 && m->below(a, c); c = m->nxt[c])
     {
         Obj *o = rec_obj[c];
         if(!o)
@@ -6304,7 +6396,11 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
         { snprintf(b, sizeof(b), "%s: nuvie destroyed %d objects, the model deleted %d", what, (int)got.size(), (int)deleted.size()); stop(b); return; }
     bind_events();                                                       // deleted records first (one may be reused below)
     for(size_t i = 0; i < created.size(); i++)
-        bind(created[i].first, created[i].second);
+    {
+        map_made(created[i].first, created[i].second);   // (plan 112o)
+        if(!shadow) return;
+    }
+    if(m->free_link >= 0 && !m->dropped.empty()) f4a_active = true;
     for(size_t i = 0; i < acts.size(); i++)
     {
         const U6Combat::Act &a = acts[i];
@@ -6772,6 +6868,7 @@ long U6ObjListBridge::f4c_corpse_signature(int r) const
 bool U6ObjListBridge::actor_dies(Actor *actor, bool dismounted)
 try
 {
+    death_stay = -1;
     if(!shadow)
         return false;
     if(cmd_on)
@@ -6846,7 +6943,13 @@ try
     fs.f17a3 = &f17a3; fs.f033c = &f033c; fs.cz = m->level; fs.cb = &fcb; fs.uninit = 0;
     U6Facing::Facing face(fs);
     cb.face = &face;
+    const bool cut0 = !split && !arma_ghost(a) && cut_no_pred(actor);
+    const std::vector<char> live0 = m->dropped.empty() ? std::vector<char>() : m->live_set();
+    // [U6 orig] plan 112o: a cut actor whose own things the free chain gave out in a row: spilled, they lead back into themselves - 0x1AB25
+    // (0x1AC65 / 0x1AFFA) never ends (measured on the original's code)
+    m->pred_bound = true; m->pred_cycle = 0;
     U6Death::death_look(s, a, dismounted);
+    if(m->pred_cycle) u6_hang("death", "0x1AB25");
     // [U6 orig] plan 109i-42 §75: the selected member's death inside a gathering runs 0x13B62 with its 0x1838C at
     // 0x2C4DD, before 0x1AFFA - the death look (the actor's word, the blood with its frame) goes onto nuvie's objects
     // first, so the update finds every list event bound; any other prefix (a deletion, a spill, a body) is not translated
@@ -6871,7 +6974,21 @@ try
         gd_fn(gd_ctx, a);
     if(!shadow)
         return false;
-    U6Death::corpse(s, a);
+    const int corpse_rec = U6Death::corpse(s, a);
+    if(m->pred_cycle) u6_hang("death", "0x1AB25");
+    m->pred_bound = false;
+    // [U6 orig] plan 112o: a cut actor whose 0x1AB25 finds no predecessor (the square cache was made again since) - 0x1AFFA makes the
+    // corpse and moves the things, its last 0x1B26F returns -1 unlooked at: the dead record stays on its square, outside the list.
+    // A type that 0x1AC65 deletes: the word 0, the record in no list (as a split slime's below)
+    const bool cut_del = cut0 && m->objw[a] == 0;
+    if(cut0 && m->pred_fail_rec == a && m->pred_fail == pf0 + (cut_del && t0 == 0x19B ? 2 : 1) && (corpse_rec >= 0 || cut_del))
+    {
+        m->pred_fail = pf0;
+        if(!cut_del) death_stay = a;
+    }
+    // the things' real predecessors are not the ones 0x1AB25 finds from the parent: linked behind the corpse they can lead the list
+    // past it - what the list reaches now decides
+    if(!m->dropped.empty()) m->remark(live0, corpse_rec);
     // [U6 orig] the dragon (flags 0x1108) is deleted twice (0x2B6F2 and 0x2B77D): the second 0x1AC65 finds no
     // predecessor for the freed record - the original's own behaviour, accepted once here (plan 105)
     if(t0 == 0x19B && m->pred_fail == pf0 + 1)
@@ -6907,7 +7024,7 @@ try
     if(model_broken())
         { stop("death: undefined behaviour in the model"); return false; }
     // (plan 112e: a record Armageddon freed whose word came back - 0x1AFFA makes the corpse, its last 0x1B26F fails: it stays)
-    if(m->objw[a] != 0 && m->Z(a) != 0xF && s.self_freed != a && !arma_ghost(a))
+    if(m->objw[a] != 0 && m->Z(a) != 0xF && s.self_freed != a && !arma_ghost(a) && !death_stays(a))
         { stop("death: no free record for the corpse (the original leaves the actor where it is)"); return false; }
     defer_del = model_bodies;                            // deleted by U6Actor::clear when the actor is freed
     // [U6 orig] plan 108b: a horse stays as its corpse - its rear goes inside the apply (not by U6Actor::clear)
@@ -6927,7 +7044,7 @@ try
         if(u6_objw_actor(sa) != m->objw[i])
             { snprintf(b, sizeof(b), "death: slime %d frame not taken by nuvie", i); stop(b); return true; }
     }
-    if(split && shadow && !split_found)
+    if(shadow && ((split && !split_found) || cut_del))
     {
         f4c_slime.erase(a);
         am->u6_unfree((uint8)a);                         // nuvie's clean_temp_actor pushed it; 0x1AC65 did not
@@ -7018,7 +7135,7 @@ bool U6ObjListBridge::sleep_prepare(const U6ObjList::Mem &trial, const U6Death::
             if(deleted.count(r))
             {
                 std::set<Obj *> model_children, actual_children, in_file;
-                for(int c=m->nxt[r];c>=0 && (m->flags[c]&0x18) && m->is_desc(r,c);c=m->nxt[c])
+                for(int c=m->nxt[r];c>=0 && (m->flags[c]&0x18) && m->below(r,c);c=m->nxt[c])
                     if(m->parent(c)==r && !(r==0 && arma_party.count(c)))
                     {
                         if(!rec_obj[c] || !relocated.count(c)) { stop("sleep: unlisted actor child"); return false; }
@@ -7919,7 +8036,7 @@ bool U6ObjListBridge::res_first(int corpse)
     if(rec_obj[corpse] != body || m->objw[corpse] == 0)
         { stop("resurrection: the corpse went away in 0x1B112's hit"); return false; }
     if(!ac->is_alive())
-        for(int c = m->nxt[corpse], g = 0; c >= 0 && g < U6ObjList::N && (m->flags[c] & 0x18) && m->is_desc(corpse, c); c = m->nxt[c], g++)
+        for(int c = m->nxt[corpse], g = 0; c >= 0 && g < U6ObjList::N && (m->flags[c] & 0x18) && m->below(corpse, c); c = m->nxt[c], g++)
             if(m->parent(c) == corpse && (m->objw[c] & 0x3FF) == 0x4C)
                 u6_hang("resurrection", "0x1B112");      // (0x1AFFA left ds:065A 0: 0x1B59D refuses the amulet for ever)
     return true;
@@ -8103,7 +8220,8 @@ bool U6ObjListBridge::resurrect_party(int corpse, bool first_done)
     for(int i = 0; i < 0x100 && !b[0]; i++)
     {
         Actor *ac = am->get_actor((uint8)i);
-        if(ac && ac->get_obj_n() != 0 && !ac->is_alive() && s->objw[i] != 0 && !(s->astat[i] & 0x10) && s->Z(i) == 0xF && i != ra->offchain)
+        if(ac && ac->get_obj_n() != 0 && !ac->is_alive() && s->objw[i] != 0 && !(s->astat[i] & 0x10) && s->Z(i) == 0xF && i != ra->offchain
+           && std::find(ra->roster, ra->roster + (ra->party_n0 < 16 ? ra->party_n0 : 16), i) == ra->roster + (ra->party_n0 < 16 ? ra->party_n0 : 16))   // (plan 112o: 0x18A0F's loop alone - the teleport takes him from there)
             snprintf(b, sizeof(b), "resurrection: actor %d is alive on level 0xF (no corpse to stand on)", i);
     }
     if(b[0])
@@ -8233,7 +8351,9 @@ void U6ObjListBridge::res_apply_actors()
                 if(arma_ghost(i)) ac->hide(); else ac->show(); // (plan 112e E4: off the map chain, not drawn)
             }
         }
-        if((ra->word_written[i] || (ra->touched[i] && m->Z(i) != 0xF && (m->flags[i] & 0x18) == 0))
+        // [U6 orig] plan 112o: a member whose corpse is not found (outside the main list) keeps the word 0x2B5A4 gave him: the corpse's look
+        const bool no_corpse = !ra->touched[i] && !m->dropped.empty() && (m->objw[i] & 0x3FF) == 0x153 && std::find(ra->roster, ra->roster + (ra->party_n < 16 ? ra->party_n : 16), i) != ra->roster + (ra->party_n < 16 ? ra->party_n : 16);
+        if((ra->word_written[i] || no_corpse || (ra->touched[i] && m->Z(i) != 0xF && (m->flags[i] & 0x18) == 0))
            && m->objw[i] != u6_objw_actor(ac))
         {
             U6Actor *u = static_cast<U6Actor *>(ac);
@@ -8925,7 +9045,7 @@ int U6ObjListBridge::void_follows(int r) const
 {
     const int p = m->parent(r);
     if((m->flags[r] & 0x18) == 0 || p < 0 || p >= 0x100) return -1;
-    for(int c = m->nxt[p], n = 0; c >= 0 && c < U6ObjList::N && (m->flags[c] & 0x18) && m->is_desc(p, c) && n < U6ObjList::N; c = m->nxt[c], n++)
+    for(int c = m->nxt[p], n = 0; c >= 0 && c < U6ObjList::N && (m->flags[c] & 0x18) && m->below(p, c) && n < U6ObjList::N; c = m->nxt[c], n++)
         if(c == r) return p;
     return -1;
 }
@@ -9062,7 +9182,7 @@ bool U6ObjListBridge::armageddon()
             // [U6 orig] plan 112e E3: 0x1B26F refuses the amulet of submission (0x4C) - 0x1AC65's loop takes the same child for
             // ever, the records before r deleted (and r's things before the amulet on the square: nothing reads them any more)
             if(!pass && w != 0)
-                for(int c = base.nxt[r], g = 0; c >= 0 && g < U6ObjList::N && amulet == 0xFF && (base.flags[c] & 0x18) && base.is_desc(r, c); c = base.nxt[c], g++)
+                for(int c = base.nxt[r], g = 0; c >= 0 && g < U6ObjList::N && amulet == 0xFF && (base.flags[c] & 0x18) && base.below(r, c); c = base.nxt[c], g++)
                 {   // (0x1ADAF's children, the readied ones too; one inside a bag goes with the bag)
                     if(base.parent(c) != r || c < 0x100) continue;
                     if((base.objw[c] & 0x3FF) == 0x4C) amulet = r;
@@ -9160,7 +9280,7 @@ bool U6ObjListBridge::armageddon()
             // the things keep their record's take / temporary bits on the ground (0x1B26F: flags & 0xE7); nuvie's inventory sets
             // its own on what is held
             if(w != 0)
-                for(int c = m->nxt[r], g = 0; c >= 0 && g < U6ObjList::N && (m->flags[c] & 0x18) && m->is_desc(r, c); c = m->nxt[c], g++)
+                for(int c = m->nxt[r], g = 0; c >= 0 && g < U6ObjList::N && (m->flags[c] & 0x18) && m->below(r, c); c = m->nxt[c], g++)
                     if(rec_obj[c]) rec_obj[c]->status = (rec_obj[c]->status & ~(OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY)) | (m->flags[c] & 0x21);
             std::set<int> push; std::set<Obj *> detach;
             if(w != 0 && !sleep_prepare(*trial, s, r, push, detach, true)) return false;
@@ -9823,7 +9943,7 @@ int U6ObjListBridge::search_step(Obj **got, bool *more)
         for(std::list<Obj *>::iterator i = body ? body->begin() : std::list<Obj *>::iterator(); body && i != body->end(); ++i)
         {
             int b = obj_record(*i);
-            if(b == p || (b >= 0 && m->is_desc(p,b)))
+            if(b == p || (b >= 0 && m->below(p,b)))
                 why = "search: contents are linked to an actor body";
         }
     }
@@ -10025,7 +10145,7 @@ bool U6ObjListBridge::object_damage_plan(U6ObjList::Mem &state, int r, std::vect
         for(std::list<Obj *>::iterator i = parts->begin(); i != parts->end(); ++i)
         {
             int body = obj_record(*i);
-            if(body == r || (body >= 0 && state.is_desc(r,body))) return false;
+            if(body == r || (body >= 0 && state.below(r,body))) return false;
         }
     }
     std::vector<int> before(state.objw,state.objw+U6ObjList::N);
@@ -10313,7 +10433,7 @@ int U6ObjListBridge::passthrough_use(Obj *obj)
         for(std::list<Obj *>::iterator i = parts->begin(); i != parts->end(); ++i)
         {
             int body = obj_record(*i);
-            if(body == r || (body >= 0 && m->is_desc(r,body)))
+            if(body == r || (body >= 0 && m->below(r,body)))
                 { stop("passthrough: source subtree is linked to an actor body"); return -2; }
         }
     }
@@ -10454,10 +10574,12 @@ int U6ObjListBridge::contained_add(Obj *par, int r, int qword, int type, const c
     char b[160];
     // (plan 112k R7: Enchant fills the doll again before its pick, 0x1E2B5, and a trap needs a lockable thing - no cut number comes here)
     if(cut_rec(par) >= 0) { snprintf(b, sizeof(b), "%s: into a cut record (not translated)", what); stop(b); return -1; }
+    const int fr0 = m->f4a_front, bk0 = m->f4a_back; const size_t al0 = m->alloc_log.size(); InL inl(m);   // plan 112o
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     int n = t->add_stack(qword, type, r);
+    if(t->f4a_front != fr0) u6_hang(what, "0x19DCD");
     bool empty = n < 0 && pool_empty_only(*t);
-    bool bad = (n < 0 && !empty) || t->pred_fail || t->ub_events || t->uninit || t->hang;
+    bool bad = (n < 0 && !empty) || t->free_collide || t->pred_fail || t->ub_events || t->uninit || t->hang;
     int tn = n;
     delete t;
     if(bad) { snprintf(b, sizeof(b), "%s: undefined behaviour in the model (0x1B701)", what); stop(b); return -1; }
@@ -10468,7 +10590,7 @@ int U6ObjListBridge::contained_add(Obj *par, int r, int qword, int type, const c
         bind_events();
         return shadow ? 0 : -1;
     }
-    if(n != tn || n < 0x100 || rec_obj[n] || (m->objw[n] & 0x3FF) != type)
+    if(n != tn || n < 0x100 || (rec_obj[n] && m->free_link < 0) || (m->objw[n] & 0x3FF) != type)
         { snprintf(b, sizeof(b), "%s: the live model differs from its copy", what); stop(b); return -1; }
     ObjManager *om = Game::get_game()->get_obj_manager();
     Obj *o = new Obj();
@@ -10482,7 +10604,7 @@ int U6ObjListBridge::contained_add(Obj *par, int r, int qword, int type, const c
     if(!shadow) return -1;
     if(!put || o->get_container_obj() != par)
         { snprintf(b, sizeof(b), "%s: nuvie did not put the object into the container", what); stop(b); return -1; }
-    bind(n, o);
+    if(!in_made(what, n, o, par, fr0, bk0, al0)) return -1;
     bind_events();
     if(u6_objw(o) != m->objw[n] || (o->qty & 0xFF) != (m->qty[n] & 0xFF) || o->quality != ((m->qty[n] >> 8) & 0xFF)
        || (o->status & 0xE6) != (m->flags[n] & 0xE6))
@@ -11132,7 +11254,7 @@ bool U6ObjListBridge::vehicle_cargo_check(U6ObjList::Mem &before, int source, co
     if(source < 0x100 || !record_obj(source) || !object_damage_children(before,source))
         { why = "vehicle: actual cargo differs from the contiguous original subtree"; return false; }
     std::set<int> wanted, moved;
-    for(int c = before.nxt[source]; c >= 0 && (before.flags[c] & 0x18) && before.is_desc(source,c); c = before.nxt[c])
+    for(int c = before.nxt[source]; c >= 0 && (before.flags[c] & 0x18) && before.below(source,c); c = before.nxt[c])
         if(before.parent(c) == source) wanted.insert(c);
     for(size_t i = 0; i < out.cargo.size(); ++i)
     {
@@ -11149,7 +11271,7 @@ bool U6ObjListBridge::vehicle_cargo_check(U6ObjList::Mem &before, int source, co
         for(std::list<Obj *>::iterator i = body ? body->begin() : std::list<Obj *>::iterator(); body && i != body->end(); ++i)
         {
             int r = obj_record(*i);
-            if(r == source || (r >= 0 && before.is_desc(source,r)))
+            if(r == source || (r >= 0 && before.below(source,r)))
                 { why = "vehicle: cargo subtree is linked to an actor body"; return false; }
         }
     }
@@ -11476,7 +11598,7 @@ try
     // [U6 orig] plan 109 §478: record 0's children (the return after a death aboard read the members' record entries back
     // under it, §477) - 0x1AC65(0) spills them onto record 0's square; only children with no nuvie object are translated
     std::vector<int> kids0;
-    for(int c = m->nxt[0]; c >= 0 && (m->flags[c] & 0x18) && m->is_desc(0, c); c = m->nxt[c])
+    for(int c = m->nxt[0]; c >= 0 && (m->flags[c] & 0x18) && m->below(0, c); c = m->nxt[c])
         if(m->parent(c) == 0) kids0.push_back(c);
     bool kids_unbound = true;
     for(size_t i = 0; i < kids0.size(); i++)
@@ -12215,7 +12337,7 @@ int U6ObjListBridge::rest_eat(int k)
         Actor *who = party->get_actor(pass < 0 ? k : pass);
         if(!who) { stop("rest: a party slot without an actor"); return -1; }
         int a = who->get_actor_num();
-        for(int r = m->nxt[a]; r >= 0 && (m->flags[r] & 0x18) && m->is_desc(a, r); r = m->nxt[r])
+        for(int r = m->nxt[a]; r >= 0 && (m->flags[r] & 0x18) && m->below(a, r); r = m->nxt[r])
         {
             int w = m->objw[r] & 0x3FF;
             for(int i = 0; i < 14 && t < 0; i++)
@@ -12226,7 +12348,7 @@ int U6ObjListBridge::rest_eat(int k)
     if(owner < 0)
         return 0;
     std::vector<int> recs; std::vector<int> old_q; std::vector<Obj *> objs;
-    for(int r = m->first_child(owner); r >= 0 && (m->flags[r] & 0x18) && m->is_desc(owner, r); r = m->nxt[r])
+    for(int r = m->first_child(owner); r >= 0 && (m->flags[r] & 0x18) && m->below(owner, r); r = m->nxt[r])
     {
         Obj *o = record_obj(r);
         if(!o) { stop("rest: an unbound record in the eater's things"); return -1; }
@@ -12315,7 +12437,7 @@ int U6ObjListBridge::staff_charge_use(Obj *staff, int rec, int spell)
     sync_payload();
     if(!shadow) return -1;
     std::vector<int> recs; std::vector<int> old_q; std::vector<Obj *> objs;
-    for(int r = m->first_child(rec); r >= 0 && (m->flags[r] & 0x18) && m->is_desc(rec, r); r = m->nxt[r])
+    for(int r = m->first_child(rec); r >= 0 && (m->flags[r] & 0x18) && m->below(rec, r); r = m->nxt[r])
     {
         Obj *o = record_obj(r);
         if(cut ? !record_cut(r) || o : !o || bound_destroyed(o)) { stop("staff charge: an unbound record under the staff"); return -1; }
@@ -14903,6 +15025,7 @@ void U6ObjListBridge::mirror_create_in(Obj *o, Obj *parent, int q, int flags, in
     if(r < 0) { stop("contained creation: no free record"); return; }
     if(m->free_collide)
         { stop("model: a creation took a live record (the free chain runs through record 0 since the switch's free L: not translated)"); return; }
+    if(m->f4a_front != fr0) u6_hang("contained creation", "0x19DCD");   // plan 112o
     in_bind(r,o,parent,fr0,bk0);
 }
 
@@ -15529,9 +15652,11 @@ int U6ObjListBridge::make_use(int kind, Actor *a, bool heavy, Obj **found)
     sync_payload();
     // [U6 orig] 32D27..32D3F / 32DAD..32DC5 use word sums and signed CMP/JGE, with no quantity / high-load guard.
     // Actor::u6_inventory_load_int already supplies the original low-byte stack weights and word wrapping.
+    const int fr0 = m->f4a_front, bk0 = m->f4a_back; const size_t al0 = m->alloc_log.size(); InL inl(m);   // plan 112o
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     U6Make::Out to = U6Make::use(*t, kind, A, heavy);
-    bool bad = to.result < 0 || t->pred_fail || t->ub_events || t->uninit || t->hang;
+    if(t->f4a_front != fr0) u6_hang("make", "0x19DCD");
+    bool bad = to.result < 0 || t->free_collide || t->pred_fail || t->ub_events || t->uninit || t->hang;
     const char *why = NULL;
     std::vector<int> kids;
     if(!bad && to.found >= 0)
@@ -15580,6 +15705,7 @@ int U6ObjListBridge::make_use(int kind, Actor *a, bool heavy, Obj **found)
     for(int i = 0; i < o.nmade; i++) make_made[i] = o.made[i];
     make_found = o.found;
     make_kids = kids;
+    made_fr = fr0; made_bk = bk0; made_al = al0;
     txn_begin(U6OL_COMMAND);
     for(size_t i = 0; i < kobj.size(); i++)              // in the model's order; each lands at the head of nuvie's list
     {                                                    // (list_add_obj pos 0), as 0x1B59D puts each right after the
@@ -15683,9 +15809,11 @@ int U6ObjListBridge::meat_add(Actor *a, Obj **into, int slot, bool shown, int co
         { stop("meat: a partly filled stack would spill (two records, not translated)"); return -1; }
     int b3, c0;
     view_state_begin(slot, shown, b3, c0);
+    const int fr0 = m->f4a_front, bk0 = m->f4a_back; const size_t al0 = m->alloc_log.size(); InL inl(m);   // plan 112o
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     int n = t->add_stack(count, 0x81, A);
-    bool bad = n < 0 || t->pred_fail || t->ub_events || t->uninit || t->hang;
+    if(t->f4a_front != fr0) u6_hang("meat", "0x19DCD");
+    bool bad = n < 0 || t->free_collide || t->pred_fail || t->ub_events || t->uninit || t->hang;
     bool empty = n < 0 && pool_empty_only(*t);
     delete t;
     if(empty)
@@ -15709,6 +15837,7 @@ int U6ObjListBridge::meat_add(Actor *a, Obj **into, int slot, bool shown, int co
     n = m->add_stack(count, 0x81, A);
     view_state_end(b3, c0);
     meat_rec = n; meat_new = n != r0;
+    made_fr = fr0; made_bk = bk0; made_al = al0;
     if(!meat_new)
         *into = rec_obj[n];
     txn_begin(U6OL_COMMAND);
@@ -15731,7 +15860,7 @@ void U6ObjListBridge::meat_add_end(Obj *into, Obj *made)
     {
         if(!made || into || obj_record(made) >= 0)
             { stop("meat: nuvie did not make the new meat portion"); return; }
-        bind(r, made);
+        if(!in_made("meat", r, made, NULL, made_fr, made_bk, made_al)) return;
     }
     else if(made || !into || into != rec_obj[r])
         { stop("meat: nuvie did not merge into the model's record"); return; }
@@ -15776,9 +15905,11 @@ int U6ObjListBridge::fish_catch(Actor *a, int slot, bool shown)
     sync_payload();
     int b3, c0;
     view_state_begin(slot, shown, b3, c0);
+    const int fr0 = m->f4a_front, bk0 = m->f4a_back; const size_t al0 = m->alloc_log.size(); InL inl(m);   // plan 112o
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     int n = U6Make::fish(*t, A);
-    bool bad = n < 0 || t->pred_fail || t->ub_events || t->uninit || t->hang;
+    if(t->f4a_front != fr0) u6_hang("fish", "0x19DCD");
+    bool bad = n < 0 || t->free_collide || t->pred_fail || t->ub_events || t->uninit || t->hang;
     bool empty = n < 0 && pool_empty_only(*t);
     delete t;
     if(empty)
@@ -15800,6 +15931,7 @@ int U6ObjListBridge::fish_catch(Actor *a, int slot, bool shown)
     n = U6Make::fish(*m, A);
     bind_events();
     make_result = U6Make::MAKE_DONE; make_n = 1; make_made[0] = n; make_found = -1;
+    made_fr = fr0; made_bk = bk0; made_al = al0;
     txn_begin(U6OL_COMMAND);
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST fish: actor %d record %d\n", A, n);
@@ -15829,7 +15961,7 @@ void U6ObjListBridge::make_use_end(Obj *const *made, int n)
         Obj *o = made[i];
         if(!o || obj_record(o) >= 0)
             { stop("make: a made object is missing or already bound"); return; }
-        bind(r, o);
+        if(!in_made("make", r, o, NULL, made_fr, made_bk, made_al)) return;
         Actor *h = o->get_actor_holding_obj();
         if(u6_objw(o) != m->objw[r] || o->qty != (m->qty[r] & 0xFF) || o->quality != (m->qty[r] >> 8) || (m->flags[r] & 0x18) != 0x10
            || o->get_engine_loc() != OBJ_LOC_INV || !h || h->get_actor_num() != m->parent(r) || (o->status & 0xE6) != (m->flags[r] & 0xE6))
@@ -17144,8 +17276,9 @@ const char *U6ObjListBridge::keg_off_plan(int r,KegOff &p)
     }
     p.kept=(m->objw[r]&0x3FF)==0x19C;                    // 1AC65 returns before deleting a ship's record
     if(p.kept) return NULL;
-    for(int c=m->nxt[r];c>=0 && c<U6ObjList::N && (m->flags[c]&0x18) && m->is_desc(r,c);c=m->nxt[c]) {   // r's contained run
-        if(c<0x100) return "keg off the list: an actor's record below it (not translated)";
+    for(int c=m->nxt[r];c>=0 && c<U6ObjList::N && (m->flags[c]&0x18) && m->below(r,c);c=m->nxt[c]) {   // r's contained run
+        // plan 112o: a member's record a block read made a contained thing (F4c-1 A) goes where 1AC65 puts any content
+        if(c<0x100 && (!f4c_contained.count(c) || !f4c_a_valid(c))) return "keg off the list: an actor's record below it that is no contained thing (not translated)";
         if(p.sub.size()>(size_t)U6ObjList::N) { p.hang="0x1B220";return "a run without an end"; }
         p.sub.push_back(c);
     }
@@ -17182,6 +17315,24 @@ const char *U6ObjListBridge::keg_off_plan(int r,KegOff &p)
     return NULL;
 }
 
+/* plan 112o (test only): member a's record as a contained thing of record p, as a block's read leaves it (F4c-1 A); its location kind */
+int U6ObjListBridge::selftest_actor_in(int a, int p)
+{
+    Actor *ac = shadow && a >= 1 && a < 0x100 ? Game::get_game()->get_actor_manager()->get_actor((uint8)a) : NULL;
+    Obj *po = shadow && p >= 0x100 && p < U6ObjList::N ? rec_obj[p] : NULL;
+    if(!ac || !po || cmd_on || !txns.empty() || m->into_container(8, p, a) < 0) return -1;
+    Obj *o = new Obj();
+    o->obj_n = m->objw[a] & 0x3FF; o->frame_n = m->objw[a] >> 10; o->qty = m->qty[a] & 0xFF; o->quality = m->qty[a] >> 8; o->status = m->flags[a];
+    txn_begin(U6OL_CLEANUP);
+    if(!po->container) po->make_container();
+    po->container->addAtPos(0, o); o->set_in_container(po);
+    txn_end();
+    f4c_contained[a] = o; f4c_a_state[a] = (m->parent(a) & 0xFFFF) | ((m->flags[a] & 0x18) << 16);
+    ac->hide();
+    verify();
+    return shadow ? m->flags[a] : -1;
+}
+
 /* plan 112j (test only): keg_off_plan for every object record outside the main list - each result and its count */
 std::string U6ObjListBridge::selftest_keg_sweep()
 {
@@ -17216,9 +17367,12 @@ bool U6ObjListBridge::explosion_off(unsigned gen,int r,uint16 &x,uint16 &y,uint8
     if(level!=z) return fail("keg off the list: level unsupported");
     if(!kept) {
         std::vector<int> all,moved;                      // (plan 112n: the main list's own records keep their objects)
-        for(size_t i=0;i<sub.size();i++) { if(!p.main.count(sub[i])) all.push_back(sub[i]); }
+        for(size_t i=0;i<sub.size();i++) { if(!p.main.count(sub[i]) && sub[i]>=0x100) all.push_back(sub[i]); }
         all.push_back(r);
-        for(size_t i=0;i<sub.size();i++) if(p.main.count(sub[i]) && std::find(all.begin(),all.end(),m->parent(sub[i]))!=all.end()) moved.push_back(sub[i]);
+        std::vector<int> members;                        // plan 112o: the members' records whose holder goes
+        for(size_t i=0;i<sub.size();i++) if(sub[i]<0x100 && std::find(all.begin(),all.end(),m->parent(sub[i]))!=all.end()) members.push_back(sub[i]);
+        if(!members.empty()) { txn_begin(U6OL_CLEANUP);for(size_t i=0;i<members.size();i++) hold_kid(f4c_contained[members[i]]);txn_end(); }
+        for(size_t i=0;i<sub.size();i++) if(sub[i]>=0x100 && p.main.count(sub[i]) && std::find(all.begin(),all.end(),m->parent(sub[i]))!=all.end()) moved.push_back(sub[i]);
         std::vector<int> before;m->chain(before);
         if(!f4a_drop_objects(all) || gen!=model_generation) { effects_note_refused();return false; }
         m->del_off=r;m->del(r);m->del_off=-1;
@@ -17226,10 +17380,21 @@ bool U6ObjListBridge::explosion_off(unsigned gen,int r,uint16 &x,uint16 &y,uint8
         if(!shadow || gen!=model_generation) { effects_note_refused();return false; }
         std::string list;
         std::vector<Actor *> touched;ObjManager *om=Game::get_game()->get_obj_manager();
+        for(size_t i=0;i<members.size();i++) {           // plan 112o
+            const int c=members[i];Obj *co=f4c_contained[c];
+            if(!p.main.count(c) && !m->dropped.empty()) m->dropped[c]=now[c]?0:1;
+            if(!(m->flags[c]&0x18)) {                    // onto the map: the member is there now (as the teleport's, representation B)
+                f4c_contained.erase(c);f4c_a_state.erase(c);f4a_parked.erase(co);
+                f4c_take_actor(co,c,m->Z(c),m->Y(c),m->X(c),m->objw[c]);
+                if(!shadow || gen!=model_generation) { effects_note_refused();return false; }
+            }
+            else f4c_a_state[c]=(m->parent(c)&0xFFFF)|((m->flags[c]&0x18)<<16);
+            char e[16];snprintf(e,sizeof(e)," %d",c);list+=e;
+        }
         txn_begin(U6OL_CLEANUP);
         for(size_t i=0;i<sub.size();i++) {
             const int c=sub[i];
-            if(p.main.count(c)) continue;
+            if(p.main.count(c) || c<0x100) continue;
             if(!now[c]) {
                 // [U6 orig] plan 112n: outside the list still (behind a cut record) - on the square its cell of the cache shows it
                 // until the next rebuild, in an owner that is there the owner's walk; under one without an object nothing does
@@ -17262,6 +17427,20 @@ bool U6ObjListBridge::explosion_off(unsigned gen,int r,uint16 &x,uint16 &y,uint8
             else { fn_holder->container->remove(o);o->set_noloc();o->x=m->X(c);o->y=m->Y(c);o->z=m->Z(c);om->add_obj(o,OBJ_ADD_TOP); }
             for(size_t q=0;q<fn_parked.size();) if(fn_parked[q].first==o) fn_parked.erase(fn_parked.begin()+q); else q++;
             char e[16];snprintf(e,sizeof(e)," %d",c);if(list.size()<160) list+=e;
+        }
+        for(size_t i=0;i<members.size();i++) {           // plan 112o: into the holder's holder
+            const int c=members[i],q=f4c_contained.count(c)?m->parent(c):-1;
+            if(q<0 || q>=U6ObjList::N) continue;
+            Obj *co=f4c_contained[c],*qo=q>=0x100?rec_obj[q]:NULL;Actor *qa=q<0x100?Game::get_game()->get_actor_manager()->get_actor((uint8)q):NULL;
+            U6LList *ql=qa?qa->get_inventory_list():NULL;
+            if(qo) { if(!qo->container) qo->make_container();ql=qo->container; }
+            if(!ql) continue;                            // (cut out too, without an object: it stays held)
+            std::vector<Obj *> order;
+            for(int k=m->first_child(q),g=0;k>=0 && g<=U6ObjList::N;k=m->next_child(q,k),g++) order.push_back(k==c?co:k>=0x100?rec_obj[k]:f4c_contained.count(k)?f4c_contained[k]:NULL);
+            if(f4a_holder && co->get_container_obj()==f4a_holder) f4a_holder->container->remove(co);
+            f4a_parked.erase(co);
+            fn_list_insert(ql,co,order);
+            if(qo) co->set_in_container(qo); else { co->set_in_inventory();co->parent=(void *)qa; }
         }
         txn_end();
         if(!p.main.empty()) { m->mark_cut(before);f4a_active=true;if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST free L: the keg's contents spliced again: %d actor and %d object records cut out\n",m->f4a_dropped_actors,m->f4a_dropped_objs); }

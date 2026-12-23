@@ -3710,6 +3710,10 @@ void Event::u6_move_inv_target(Obj *obj, Actor *actor, const MapCoord *loc) {
     return;
   }
   const char *msg = NULL;
+  if (u6_is_move_container(obj->obj_n)) { // [U6 orig] plan 112o: 0x314F9, the topmost holder of both
+    U6ObjListBridge::get()->ring_top(obj);
+    U6ObjListBridge::get()->ring_top(src);
+  }
   if (!u6_is_move_container(obj->obj_n))
     msg = "\n\nnot a container\n";
   else if (obj->get_actor_holding_obj() != src->get_actor_holding_obj())

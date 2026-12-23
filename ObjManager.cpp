@@ -49,6 +49,7 @@
 #include "ViewManager.h"
 #include "InventoryView.h"
 #include "DollWidget.h"
+#include "InventoryWidget.h"
 
 static const int obj_egg_table[5] = {0,   // NUVIE_GAME_NONE
                                      335, // NUVIE_GAME_U6
@@ -2184,7 +2185,7 @@ void ObjManager::u6_cleanup(uint16 z, uint16 cy, uint16 cx, bool refresh, uint16
       {
        Obj *o = *it;
        it++;
-       if(!o->is_on_map() || !u6_resident(o))
+       if(!o->is_on_map() || !u6_resident(o) || U6ObjListBridge::get()->obj_cut(o)) // [U6 orig] plan 112o: the main list's records only
          continue;
        if((int)o->x < cx - 0x14 || cx + 0x14 <= (int)o->x || (int)o->y < cy - 0x14 || cy + 0x14 <= (int)o->y || o->z != z)
          {
@@ -2198,7 +2199,7 @@ void ObjManager::u6_cleanup(uint16 z, uint16 cy, uint16 cx, bool refresh, uint16
  for(std::list<Egg *>::iterator e = eggs->begin(); e != eggs->end(); e++)
    {
     Obj *o = (*e)->obj;
-    if(o->is_on_map() && u6_resident(o) && !(o->status & OBJ_STATUS_TEMPORARY)
+    if(o->is_on_map() && u6_resident(o) && !(o->status & OBJ_STATUS_TEMPORARY) && !U6ObjListBridge::get()->obj_cut(o)
        && ((int)o->x < cx - 0x14 || cx + 0x14 <= (int)o->x || (int)o->y < cy - 0x14 || cy + 0x14 <= (int)o->y || o->z != z))
       o->status &= ~OBJ_STATUS_EGG_ACTIVE;
    }
@@ -2594,6 +2595,10 @@ void delete_obj(Obj *obj)
  if(Game::get_game() && Game::get_game()->get_view_manager() && Game::get_game()->get_view_manager()->get_inventory_view()
     && Game::get_game()->get_view_manager()->get_inventory_view()->get_doll_widget())
    Game::get_game()->get_view_manager()->get_inventory_view()->get_doll_widget()->u6_trace_forget(obj);
+ // plan 112o: nor does the inventory list keep a freed object as its container
+ if(Game::get_game() && Game::get_game()->get_view_manager() && Game::get_game()->get_view_manager()->get_inventory_view()
+    && Game::get_game()->get_view_manager()->get_inventory_view()->get_inventory_widget())
+   Game::get_game()->get_view_manager()->get_inventory_view()->get_inventory_widget()->u6_forget_container(obj);
  U6ObjListBridge::get()->hook_destroy(obj);
  U6Link *link;
 

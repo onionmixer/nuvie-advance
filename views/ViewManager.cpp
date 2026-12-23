@@ -584,6 +584,15 @@ void ViewManager::close_container_view(Actor *actor)
 	}
 }
 
+/* plan 112o: the window on a container whose object goes (its record was handed out again) */
+void ViewManager::u6_close_container_of(Obj *obj)
+{
+	ContainerViewGump *view = obj ? get_container_view(NULL, obj) : NULL;
+
+	if(view)
+		close_gump(view);
+}
+
 void ViewManager::open_mapeditor_view()
 {
 	if(Game::get_game()->is_new_style() && Game::get_game()->is_roof_mode())
@@ -919,6 +928,7 @@ void ViewManager::u6_cache_count(Actor *a, Obj *c)
 {
  if(!u6_cache_classic())
    return;
+ { U6ObjListBridge *b = U6ObjListBridge::get(); b->ring_walk(c ? b->obj_record(c) : a ? (int)a->get_actor_num() : -1); } // [U6 orig] plan 112o
  u6_e6f6 = InventoryWidget::u6_count_listed(a, c);
  if(c)
    {

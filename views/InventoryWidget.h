@@ -81,6 +81,7 @@ protected:
  Actor *get_actor() { return(actor); }
  Obj *get_container() { return(container_obj); }
  void set_container(Obj *obj); // §220m: also notes the shown inventory root
+ void u6_forget_container(Obj *obj, Obj *made = NULL) { if(obj && container_obj == obj) { container_obj = made; row_offset = 0; Redraw(); } } // plan 112o: its object goes (made: what its record is now); no recount (set_container's 0x1DA30)
  bool u6_in_grid(int x, int y) const; // §220n: inside the 4 x 3 slots (widget-local)
  Obj *get_prev_container();
  void set_prev_container();
