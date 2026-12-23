@@ -51,11 +51,13 @@ struct State
     bool undefined;                 // the original would read outside its tables
     bool rear_missing;              // dismount: "Rear horse???"
     bool no_room;                   // dismount: "No room!"
+    bool ring = false;              // plan 112r: the search behind the rider never ends (a ring of records)
     bool no_slot = false;           // dismount: no free actor record - 0x363E9 gives -1 and 0x34C80 goes on with it (plan 112n)
     int body;                       // mount: the record that became the rider's back; dismount: the deleted back
     int horse, horse_body;          // dismount: the new horse and its body record (-1 none)
     int hx, hy;                     // dismount: the horse's square
     std::vector<U6Combat::Act> acts;
+    bool omon = false;
     State() : m(0), z(0), undefined(false), rear_missing(false), no_room(false), body(-1), horse(-1), horse_body(-1),
               hx(-1), hy(-1) {}
 };
@@ -111,17 +113,29 @@ inline void mount_converse(State &s, int a, int f, int y, int x)
     s.body = b;
 }
 
+// 0x34D31-0x34D5A: the first 0x1AF on the square behind; *ring: the walk goes round for ever
+inline int rear_at(U6ObjList::Mem &m, int z, int y, int x, bool *ring)
+{
+    m.it_bound = 2 * U6ObjList::N + 1; m.it_ring = false;
+    int b = m.first_at(z, y, x, m.tf2tab, m.bttab), n = 0;
+    while(b >= 0 && (m.objw[b] & 0x3FF) != 0x1AF && ++n <= 2 * U6ObjList::N)
+        b = m.next_at();
+    *ring = m.it_ring || n > 2 * U6ObjList::N;
+    m.it_bound = 0; m.it_ring = false;
+    return *ring ? -1 : b;
+}
+
 // 0x34C80(a); w: a's new word (0x19533 of its base type and direction)
 inline void dismount(State &s, int a, int w, Callbacks &cb)
 {
     U6ObjList::Mem &m = *s.m;
     int x = m.X(a), y = m.Y(a), d = (m.objw[a] >> 10) & 6;
     m.objw[a] = w & 0xFFFF;
-    int b = m.first_at(s.z, y - m.dsc(0x1AA + d), x - m.dsc(0x1A2 + d), m.tf2tab, m.bttab);
-    while(b >= 0 && (m.objw[b] & 0x3FF) != 0x1AF)
-        b = m.next_at();
+    int b = rear_at(m, s.z, y - m.dsc(0x1AA + d), x - m.dsc(0x1A2 + d), &s.ring);
+    if(s.ring) { s.undefined = true; return; }
     if(b >= 0) { s.body = b; del_listed(s, b); }
     else { s.rear_missing = true; cb.say(0x26FB); }
+    if(m.actor_free_n != 0 && m.actor_free >= 0x100) { s.omon = true; return; }   // plan 112r: the horse is made of an object record (U6ObjListBridge::omon_dismount)
     int h = m.create_actor(s.z, 0, 0, 0x1AE | (6 << 10));   // 0x363E9: 0x1AA00, then frame 6 (0x36538-0x36546)
     if(h < 0)
     {

@@ -419,11 +419,13 @@ bool TileManager::u6_update_at_counter(uint16 counter)
    if(animdata.loop_count[i] != 0 && animdata.shift_values[i] < 16)
      f=(c & animdata.and_masks[i]) >> animdata.shift_values[i];
    unsigned from=animdata.first_anim_frame[i]+f;
-   if(animdata.tile_to_animate[i] >= 2048 || from >= 2048) return false;
-   source[i]=from;
+   // plan 112r: past the 2048 tiles the display driver's routine (its entry 0x4B, 0x2CC2) writes over its own code: not translated;
+   // it leaves an entry alone whose source is not below 0x200
+   if(animdata.tile_to_animate[i] >= 2048) return false;
+   source[i]=(from & 0xFFFF) >= 0x200 ? 0xFFFF : from;
  }
  for(uint16 i=0; i<animdata.number_of_tiles_to_animate; ++i)
-   tileindex[animdata.tile_to_animate[i]]=source[i];
+   if(source[i] != 0xFFFF) tileindex[animdata.tile_to_animate[i]]=source[i];
  // If the bridge later stops, the native fallback starts at the next phase, rather than its stale load counter.
  game_counter=(uint16)(counter+1);
  rgame_counter=(uint16)~game_counter;
@@ -443,6 +445,7 @@ void TileManager::update()
 
  for(i = 0; i < animdata.number_of_tiles_to_animate; i++)
     {
+     if(animdata.tile_to_animate[i] >= 2048 || animdata.first_anim_frame[i] >= 2048 - 0xFF) continue; // plan 112r (u6_poke_anim)
      if(animdata.loop_count[i] != 0)
        {
         if(animdata.loop[i] == 0) // get next frame

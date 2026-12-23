@@ -1806,6 +1806,23 @@ bool Party::u6_rest_ambush()
    bool cancelled = false;
    bool made = actor_manager->create_temp_actor(type, 0, 0, 0, loc.z, ACTOR_ALIGNMENT_EVIL, 8, &a, false, &cancelled);
    if(cancelled || !owner.same() || (was_active && !bridge->active())) return false;
+   if(bridge->omon_last >= 0)
+     { // [U6 orig] plan 112r: made of an object record - 0x39F89 goes on with it as with any
+      const int r = bridge->omon_last;
+      bool there = false;
+      for(uint8 attempt = 0; attempt < 8 && !there; attempt++)
+       {
+        const uint8 d = NUVIE_RAND() % 4;
+        const sint16 k = NUVIE_RAND() % 11;
+        const sint16 sx = d == 0 ? loc.x - 6 : d == 2 ? loc.x + 7 : loc.x + k - 6;
+        const sint16 sy = d == 1 ? loc.y - 7 : d == 3 ? loc.y + 6 : loc.y + k - 6;
+        const int ok = bridge->omon_can(r, sx, sy);
+        if(ok < 0) return false;
+        if(ok) { if(!bridge->omon_move(r, sx, sy) || !bridge->omon_own(r, (ACTOR_ALIGNMENT_EVIL - 1) << 5, 8)) return false; there = hit = true; }
+       }
+      if(!there && !bridge->omon_unmake(r)) return false;
+      continue;
+     }
    if((!made || a == NULL) && bridge->no_slot() && actor_manager->u6_next_free_actor() < 0)
      {
       // [U6 orig] plan 112n: no free actor record - 0x39FF5's constructor gives -1 and 0x39F89 goes on with it: the same tries

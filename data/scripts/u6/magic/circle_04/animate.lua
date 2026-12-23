@@ -21,9 +21,12 @@ end
 -- [U6 orig] 0x363E9(ds:2C5A, y, x, type): the type alone (frame 0), result unchecked; then the status alignment bits
 -- [U6 orig] from the controlled actor, worktype 8 (nuvie: ALIGNMENT_GOOD), then 0x1AC65(the object) - its children
 -- [U6 orig] onto the square - through the shadow model (map_remove_obj stopped it and lost them); then "\nSuccess\n" + 0xE
+local target = active and u6_omon("rec", obj) -- plan 112r: 0x1AC65 below goes by the record's number
 local actor = Actor.new(obj.obj_n, obj.x, obj.y, obj.z, leader.align, WT_ASSAULT)
 if not current() then return false end
-if active then
+if active and actor == nil and u6_omon("last") ~= nil then
+	if not u6_omon("animate", target, u6_omon("last"), leader.align) then return false end
+elseif active then
 	if u6_spell_animate(obj, actor, leader) ~= 1 then return false end
 else
 	map_remove_obj(obj)

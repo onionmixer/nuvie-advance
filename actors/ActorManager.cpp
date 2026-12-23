@@ -1043,6 +1043,13 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
    ~Construction() { bridge->construct_abort(owner,token); }
  } construction(bridge);
  Actor *actor;
+ bridge->omon_last = -1;
+ if(u6 && was_active && !u6_alloc_ungated && bridge->actor_alloc_allowed() && bridge->free_head_object())
+   { // plan 112r S3: the record is an object's - no actor is made (the caller goes on with bridge->omon_last)
+    bridge->omon_make(obj_n, (obj_status & OBJ_STATUS_MUTANT) != 0, x, y, z);
+    if(!current()) return cancel();
+    return false;
+   }
  actor = find_free_temp_actor();
    
 
@@ -1174,7 +1181,7 @@ int ActorManager::u6_next_free_actor() const
 
 bool ActorManager::u6_discard_dismount_horse(Actor *a)
 {
- if(!a || a->id_n < 0xE0 || a->obj_n != OBJ_U6_HORSE || a->get_surrounding_obj_list()
+ if(!a || (a->id_n < 0xE0 && U6ObjListBridge::get()->dismount_slot() != a->id_n) || a->obj_n != OBJ_U6_HORSE || a->get_surrounding_obj_list()
     || (a->get_inventory_list() && a->get_inventory_list()->start())) return false;
  for(int i=0; i<ACTOR_MAX_READIED_OBJECTS; ++i)
    if(a->inventory_get_readied_object(i)) return false;
@@ -1223,10 +1230,11 @@ inline Actor *ActorManager::find_free_temp_actor()
      return NULL;
      }
    // [U6 orig] 0x1AA00 takes the head of the free chain (plan 112q: past the junction whatever record that is)
-   const int head = u6_alloc_ungated ? -1 : U6ObjListBridge::get()->actor_head();
+   const int slot = u6_alloc_ungated ? U6ObjListBridge::get()->dismount_slot() : -1; // plan 112r: the dismount's horse, in the model already
+   const int head = u6_alloc_ungated ? slot : U6ObjListBridge::get()->actor_head();
    if(head >= 0)
    {
-     if(!U6ObjListBridge::get()->actor_head_taken(head)) return NULL;
+     if(slot >= 0 ? !U6ObjListBridge::get()->head_release(head) : !U6ObjListBridge::get()->actor_head_taken(head)) return NULL;
      u6_temp_free.remove((uint8)head);
      return actors[head];
    }
@@ -1295,13 +1303,12 @@ void ActorManager::u6_cleanup(uint16 z, uint16 cx, uint16 cy)
     std::stable_sort(order.begin() + 0x20, order.end(), [this](uint16 p, uint16 q)
       { return actors[p]->y != actors[q]->y ? actors[p]->y < actors[q]->y : actors[p]->x < actors[q]->x; });
    }
- U6ObjListBridge::get()->a_cleanup(z, cy, cx); // plan 112q
  for(size_t k = 0; k < order.size(); k++)
    {
     const uint16 i = order[k];
     Actor *a = actors[i];
     if(U6ObjListBridge::get()->active() && U6ObjListBridge::get()->f4c_contained.count(i))
-      continue; // (plan 112q: a_cleanup's)
+      { U6ObjListBridge::get()->a_cleanup(i, z, cy, cx); continue; } // plan 112q
     if(a->obj_n == 0 || !is_temp_actor(a) || !(a->obj_flags & 0x20) || a->is_in_party())
       continue;
     if(i < 0xE0 && U6ObjListBridge::get()->arma_ghost(i))

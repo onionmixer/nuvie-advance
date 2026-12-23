@@ -128,6 +128,8 @@ class Script
    bool call_player_post_move_action(bool didMove);
    bool call_player_pass();
    bool call_actor_update_all();
+   bool call_u6_omon_stats(int type, int *s);
+   bool call_u6_omon_things(int r, int type, int budget);
    bool call_actor_init(Actor *actor, uint8 alignment, bool from_egg = false);
    bool call_actor_attack(Actor *actor, MapCoord location, Obj *weapon, Actor * foe, Actor *weapon_actor = NULL); // (plan 109 §513 D2b-2a: weapon NULL + weapon_actor: an actor record as the weapon)
    bool call_actor_map_dmg(Actor *actor, MapCoord location);

@@ -35,6 +35,11 @@ struct Host
     // [U6 orig] the placement's 0x1B26F -> 0x12F9B -> 0x12CCD on swamp (tiles 2-5) looks for readied swamp boots with
     // 0x19FA2(-1, 0x1C, actor): an actor with children rewrites the embryo iterator ds:06FB/06FD (plan 109i-42 §114-j)
     virtual bool placement_iterator_lost(int id) = 0;
+    // plan 112r: 0x366B0 reads the egg and its embryos from the records each time: a monster made of an object record can have
+    // written over them. embryo: the next one (0x19D00 / 0x19D59), false = none; now: the egg and the embryo as they are now
+    virtual bool embryo(size_t e, const Egg &egg, Embryo &em) { if(e >= egg.embryos.size()) return false; em = egg.embryos[e]; return true; }
+    virtual void now(Egg &, Embryo &) {}
+    virtual int record(int id) { return id; }                            // plan 112r: the original's record number
 };
 
 struct Context
@@ -106,9 +111,11 @@ inline bool hatch(Host &h, const Context &c, Egg &egg, bool &evil_spawned)
              * placed-and-failed monster with equipment) leaves the iterator on map records: the current embryo
              * is finished, the remaining embryos are never hatched (original behaviour, seen in Unicorn). */
             bool iterator_lost = false;
-            for(size_t e = 0; e < egg.embryos.size() && !iterator_lost; e++)
+            for(size_t e = 0; !iterator_lost; e++)
             {
-                const Embryo &em = egg.embryos[e];
+                Embryo em;
+                if(!h.embryo(e, egg, em)) break;
+                h.now(egg, em);
                 int t = em.type;
                 int tflag = em.flag40 ? (t | 0x8000) : t;
                 int n = em.qty;
@@ -118,6 +125,7 @@ inline bool hatch(Host &h, const Context &c, Egg &egg, bool &evil_spawned)
                 for(int i = 0; i < n; i++)
                 {
                     int id;
+                    h.now(egg, em);
                     if(t < 0x156 && t != 0x62)
                         id = h.create_object(egg.z, egg.y, egg.x, stackable(t) ? 1 : 0, 1, t);
                     else
@@ -125,6 +133,7 @@ inline bool hatch(Host &h, const Context &c, Egg &egg, bool &evil_spawned)
                         id = h.create_monster(egg.z, egg.y, egg.x, tflag);
                         if(id >= 0)
                         {
+                            h.now(egg, em);
                             if(egg.quality % 10 != 0) h.set_alignment_bits(id, align & 0xFF);
                             if((h.alignment_bits(id) & 0x20) && (egg.flags & 0x20) == 0) evil_spawned = true;
                         }
@@ -145,10 +154,11 @@ inline bool hatch(Host &h, const Context &c, Egg &egg, bool &evil_spawned)
                         h.set_quality(id, ctr); ctr++;
                         int hx, hy, hz; h.position(id, hx, hy, hz);
                         int prev = -1;
+                        h.now(egg, em);
                         for(int k = 0; k <= em.qty; k++)
                         {
                             int seq = ctr; ctr++;
-                            int s = h.create_object(egg.z, SERPENT_DY[k & 3] + hy, SERPENT_DX[k & 3] + hx, (seq << 8) | id, 1,
+                            int s = h.create_object(egg.z, SERPENT_DY[k & 3] + hy, SERPENT_DX[k & 3] + hx, (seq << 8) | h.record(id), 1,
                                                     (SERPENT_FRAME[k & 3] * 0x400 + 0x19D) & 0xFFFF);
                             if(s < 0)
                             {
@@ -157,6 +167,7 @@ inline bool hatch(Host &h, const Context &c, Egg &egg, bool &evil_spawned)
                                 break;
                             }
                             h.clear_temporary(s);
+                            h.now(egg, em);
                             if(em.qty == k) h.set_objw(s, (h.objw(s) & 0x3FF) + SERPENT_TAIL[k & 3] * 0x400);
                             prev = s;
                         }
@@ -179,6 +190,7 @@ inline bool hatch(Host &h, const Context &c, Egg &egg, bool &evil_spawned)
                     }
                     if(id < 0x100)
                     {
+                        h.now(egg, em);
                         if(wt == 0) wt = em.quality;
                         h.set_worktype(id, wt);
                         if(wt == 0x0F) h.set_direction_bits(id, 2);

@@ -15,6 +15,7 @@ for i = 1, 8 do
 	if ok then
 		local clone_actor = Actor.new(actor.obj_n, x, y, z)
 		if not current() then return false end
+		if clone_actor == nil and u6_omon("last") ~= nil then clone_actor = { omon = u6_omon("last") } end -- plan 112r: of an object record
 		if clone_actor == nil then
 			-- [U6 orig] 0x363E9's -1 is not tested: status[-1] / worktype[-1] are written
 			if u6_shadow_active() then u6_spell_stop("clone: no free actor (record -1: not translated)") return false end

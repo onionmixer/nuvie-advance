@@ -4230,6 +4230,12 @@ bool U6UseCode::u6_dismount(Actor *actor)
     if(active && !bridge->active()) { if(tr) bridge->horse_dismount_end(actor,NULL); return false; }
     if(rear_missing) scroll->display_string("\nRear horse???\n");
 
+    if(tr && bridge->dismount_omon())                    // plan 112r: the horse is made of an object record
+    {
+        if(!bridge->omon_dismount(actor, &room)) return false;
+        if(!room) { scroll->display_string("\nNo room!\n"); if(!bridge->omon_unmake(bridge->omon_last)) return false; }
+        return bridge->horse_dismount_end(actor,NULL) && generation == bridge->generation() && bridge->active();
+    }
     if(tr && bridge->dismount_no_slot())
     {
         // [U6 orig] plan 112n: every temporary actor record is in use - 0x363E9 gives -1: no horse, and no word about it when a

@@ -187,6 +187,12 @@ class TileManager
    void set_anim_first_frame(uint16 anim_index, uint16 new_start_tile_num);
    void anim_play_repeated(uint8 anim_index);
    void anim_stop_playing(uint8 anim_index);
+   void u6_poke_anim(int table, int byte, uint8 v) // plan 112r: ds:67E4 (0), ds:9DF5 (1): words; ds:9495 (2)
+   {
+     if(table == 2) { animdata.and_masks[byte & 0x1F] = v; return; }
+     uint16 *w = &(table ? animdata.first_anim_frame : animdata.tile_to_animate)[(byte >> 1) & 0x1F];
+     *w = (byte & 1) ? (*w & 0xFF) | (v << 8) : (*w & 0xFF00) | v;
+   }
 
 
    Tile *get_rotated_tile(Tile *tile, float rotate, uint8 src_y_offset=0);

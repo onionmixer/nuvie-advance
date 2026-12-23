@@ -511,6 +511,7 @@ static int nscript_u6_area_first(lua_State *L);
 static int nscript_u6_spell_can_place(lua_State *L);
 static int nscript_u6_spell_move(lua_State *L);
 static int nscript_u6_spell_unmake(lua_State *L);
+static int nscript_u6_omon(lua_State *L);
 static int nscript_u6_spell_stop(lua_State *L);
 static int nscript_u6_status_sync(lua_State *L);
 static int nscript_u6_actor_on_map(lua_State *L);
@@ -1574,6 +1575,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_spell_move");
    lua_pushcfunction(L, nscript_u6_spell_unmake);
    lua_setglobal(L, "u6_spell_unmake");
+   lua_pushcfunction(L, nscript_u6_omon);
+   lua_setglobal(L, "u6_omon");
    lua_pushcfunction(L, nscript_u6_spell_stop);
    lua_setglobal(L, "u6_spell_stop");
    lua_pushcfunction(L, nscript_u6_area_first);
@@ -1755,6 +1758,24 @@ bool Script::call_actor_update_all()
    bool ok=!(lua_isboolean(L,-1) && !lua_toboolean(L,-1));
    lua_pop(L,1);
    return ok;
+}
+
+// plan 112r: 0x363E9's stats of a type (STR, DEX, INT, HP, status byte) and 0x3600E for a monster made of an object record
+bool Script::call_u6_omon_stats(int type, int *s)
+{
+   lua_getglobal(L, "u6_omon_stats");
+   lua_pushinteger(L, type);
+   if(!call_function("u6_omon_stats", 1, 5)) return false;
+   for(int i = 0; i < 5; i++) s[i] = (int)lua_tointeger(L, i - 5);
+   lua_pop(L, 5);
+   return true;
+}
+
+bool Script::call_u6_omon_things(int r, int type, int budget)
+{
+   lua_getglobal(L, "u6_omon_things");
+   lua_pushinteger(L, r); lua_pushinteger(L, type); lua_pushinteger(L, budget);
+   return call_function("u6_omon_things", 3, 0);
 }
 
 bool Script::call_actor_init(Actor *actor, uint8 alignment, bool from_egg)
@@ -6299,7 +6320,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
         br->txn_end();
         lua_pushinteger(L,br->active()?br->obj_record(o):-1); return 1; }
     else if(!strcmp(op,"noslot-move")) { lua_pushinteger(L,U6ObjListBridge::get()->no_slot_can_move(luaL_checkinteger(L,2),luaL_checkinteger(L,3))); return 1; } // plan 112n (test only): 0x25D7F for record -1
-    else if(!strcmp(op,"noobj-next")) { U6ObjListBridge::get()->test_noobj = true; return 0; } // plan 112n (test only)
+    else if(!strcmp(op,"noobj-next")) { const int k=luaL_optinteger(L,2,0); if(k) U6ObjListBridge::get()->test_noobj_actor = k; else U6ObjListBridge::get()->test_noobj = true; return 0; } // plan 112n (test only)
     else if(!strcmp(op,"cut-record")) { lua_pushinteger(L,U6ObjListBridge::get()->selftest_cut(luaL_checkinteger(L,2))); return 1; } // plan 112i (test only)
     else if(!strcmp(op,"cut-none")) { lua_pushboolean(L,b->selftest_cut_none()); return 1; } // plan 112k R7 (test only): cut-record's mark off when nothing is cut any more
     else if(!strcmp(op,"rec-state")) { // plan 112k R7 (test only, read-only): record r in the main list, cut, bound, on the free chain; the free head, its count, the stand-ins
@@ -6309,10 +6330,18 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"cut-sweep")) { lua_pushstring(L,b->selftest_cut_sweep().c_str()); return 1; } // plan 112l (test only, read-only)
     else if(!strcmp(op,"keg-sweep")) { lua_pushstring(L,b->selftest_keg_sweep().c_str()); return 1; } // plan 112j (test only, read-only)
     else if(!strcmp(op,"set-free-head")) { lua_pushboolean(L,b->selftest_free_head(luaL_checkinteger(L,2),luaL_optinteger(L,3,-2))); return 1; } // plan 112p (test only): the free chain comes to record r
+    else if(!strcmp(op,"shared-search")) { b->selftest_shared(luaL_checkinteger(L,2),luaL_checkinteger(L,3),luaL_checkinteger(L,4),luaL_checkinteger(L,5),luaL_checkinteger(L,6)); return 0; } // plan 112r (test only, on copies)
+    else if(!strcmp(op,"actor-tail")) { lua_pushboolean(L,b->selftest_actor_tail(luaL_checkinteger(L,2))); return 1; } // plan 112r (test only): actor record r as the actor free chain's last one
+    else if(!strcmp(op,"free-link")) { lua_pushboolean(L,b->selftest_free_link(luaL_checkinteger(L,2),luaL_checkinteger(L,3))); return 1; } // plan 112r (test only)
     else if(!strcmp(op,"slime-in")) { lua_pushinteger(L,b->selftest_slime_in(luaL_checkinteger(L,2),luaL_checkinteger(L,3))); return 1; } // plan 112p (test only)
     else if(!strcmp(op,"actor-kind")) { // plan 112p (test only, read-only): actor a's record - 'A' a contained thing, 'B' a map thing, 'S' a slime with the bit, '-'; its thing's type and location
         const int a=luaL_checkinteger(L,2); Obj *o=b->thing_of(a);
         lua_pushstring(L,b->f4c_slime.count(a)?"S":o?"A":b->f4c_actors.count(a)?"B":"-"); lua_pushinteger(L,o?o->obj_n:-1); lua_pushinteger(L,o?(int)o->get_engine_loc():-1); return 3; }
+    else if(!strcmp(op,"actor-head")) { lua_pushboolean(L,b->selftest_actor_head(luaL_checkinteger(L,2))); return 1; } // plan 112r (test only): the actor free chain comes to record r
+    else if(!strcmp(op,"dig-hole")) { // plan 112r (test only): the hole U6UseCode::use_shovel digs at (0x2C3, 0x343), wherever the digger is
+        const int res=b->shovel_dig(0x2C3,0x343,0,0,0,0); Obj *h=NULL; if(b->active() && !b->dig_no_record()) { h=new Obj(); h->obj_n=OBJ_U6_HOLE; h->x=0x2C3; h->y=0x343; h->z=0; h->quality=0x13; h->qty=0; h->status=OBJ_STATUS_TEMPORARY; g->get_obj_manager()->add_obj(h,OBJ_ADD_TOP); }
+        b->dig_end(h); lua_pushinteger(L,res); lua_pushinteger(L,h?b->obj_record(h):-1); return 2; }
+    else if(!strcmp(op,"omon-tables")) { fprintf(stderr,"SELFTEST TAB %s %s\n",luaL_checkstring(L,2),b->selftest_omon_tables().c_str()); return 0; } // plan 112r (test only, read-only): the per-actor tables, the window, the blocks after ds:3544
     else if(!strcmp(op,"raw-dump")) { // plan 112p (test only, read-only): the record arrays, the square cache and the free heads as the original's data segment has them
         if(!b->active()) return 0; const U6ObjList::Mem &mm=b->model(); std::string s; char e[8];
         auto wd=[&](int v) { snprintf(e,sizeof(e),"%02x%02x",v&0xFF,(v>>8)&0xFF);s+=e; }; auto by=[&](int v) { snprintf(e,sizeof(e),"%02x",v&0xFF);s+=e; };
@@ -6864,7 +6893,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     lua_setfield(L,-2,"query");
     lua_newtable(L); TileManager *tm=g->get_tile_manager();
     for(int i=0;i<tm->get_number_of_animations();++i)
-    { lua_pushinteger(L,tm->get_tile_index(tm->get_anim_tile(i))); lua_rawseti(L,-2,i+1); }
+    { lua_pushinteger(L,tm->get_anim_tile(i) < 2048 ? tm->get_tile_index(tm->get_anim_tile(i)) : -1); lua_rawseti(L,-2,i+1); }
     lua_setfield(L,-2,"tiles");
     return 1;
 }
@@ -10404,6 +10433,34 @@ static int nscript_u6_spell_unmake(lua_State *L)
 	Actor *a = nscript_get_actor_from_args(L, 1);
 	if(a) U6ObjListBridge::get()->spell_unmake(a);
 	return 0;
+}
+
+/* plan 112r: a monster made of an object record (U6ObjListBridge::omon_*): u6_omon(op, record, ...): last -> its record or nothing; next ->
+ * is the next one such; can / move (record, x, y), unmake (record), own (record, alignment, worktype), int (record) -> 0x2B458's value,
+ * thing (parent, type, frame, qty word, flags) -> record, -1; rec (obj) -> its record; animate (target record, record, alignment); slime (actor, x, y) */
+static int nscript_u6_omon(lua_State *L)
+{
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	const char *op = luaL_checkstring(L, 1);
+	if(!strcmp(op, "last")) { if(!b->active() || b->omon_last < 0) return 0; lua_pushinteger(L, b->omon_last); return 1; }
+	if(!strcmp(op, "next")) { lua_pushboolean(L, b->active() && b->actor_alloc_allowed() && b->free_head_object()); return 1; }
+	if(!strcmp(op, "rec")) { Obj **p = (Obj **)luaL_checkudata(L, 2, "nuvie.Obj"); lua_pushinteger(L, b->active() ? b->obj_record(*p) : -1); return 1; }
+	if(!strcmp(op, "slime")) { Actor *a = nscript_get_actor_from_args(L, 2); lua_pushboolean(L, b->omon_slime(a, luaL_checkinteger(L, 3), luaL_checkinteger(L, 4))); return 1; }
+	const int r = luaL_checkinteger(L, 2);
+	if(!strcmp(op, "can")) lua_pushboolean(L, b->omon_can(r, luaL_checkinteger(L, 3), luaL_checkinteger(L, 4)) == 1);
+	else if(!strcmp(op, "move")) lua_pushboolean(L, b->omon_move(r, luaL_checkinteger(L, 3), luaL_checkinteger(L, 4)));
+	else if(!strcmp(op, "unmake")) lua_pushboolean(L, b->omon_unmake(r));
+	else if(!strcmp(op, "own")) lua_pushboolean(L, b->omon_own(r, (luaL_checkinteger(L, 3) - 1) << 5, luaL_checkinteger(L, 4)));
+	else if(!strcmp(op, "animate")) lua_pushboolean(L, b->omon_animate(r, luaL_checkinteger(L, 3), (luaL_checkinteger(L, 4) - 1) << 5) == 1);
+	else if(!strcmp(op, "thing")) lua_pushinteger(L, b->omon_thing(r, luaL_checkinteger(L, 3), luaL_checkinteger(L, 4), luaL_checkinteger(L, 5), luaL_checkinteger(L, 6)));
+	else if(!strcmp(op, "int"))
+	{
+		int v = b->ds_get(0x3433 + r);
+		if(b->active() && (b->model().flags[r] & 0x40)) { v -= 3; if(v < 1) v = 1; }
+		lua_pushinteger(L, v);
+	}
+	else return 0;
+	return 1;
 }
 
 // plan 112b: u6_spell_stop(what) - a named stop of the shadow list

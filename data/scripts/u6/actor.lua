@@ -150,8 +150,8 @@ actor_tbl = {
 [352] = {1, 10, 9, 20, 12, ALIGNMENT_EVIL, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1, {128,99}, {}, {}, {}, 0},
 --Gremlin
 [353] = {2, 26, 7, 5, 1, ALIGNMENT_CHAOTIC, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {}, {}, {}, {}, 0},
---Guard
-[382] = {9, 30, 9, 100, 8, ALIGNMENT_EVIL, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, {}, {42,47}, {22,10,3}, {88}, 0},
+--Guard ([U6 orig] STR 30: 0x3CEA:0x82 + 53, plan 112r)
+[382] = {30, 30, 9, 100, 8, ALIGNMENT_EVIL, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, {}, {42,47}, {22,10,3}, {88}, 0},
 --Headless
 [370] = {19, 13, 8, 20, 12, ALIGNMENT_EVIL, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, {}, {34,36}, {17,9}, {88}, 2},
 --Horse
@@ -637,6 +637,31 @@ end
 -- actor_init(actor)
 --
 
+-- [U6 orig] plan 112r: 0x363E9 for an object record: the type's stats in actor_init's random order, then its equipment (0x3600E)
+function u6_omon_stats(obj_n)
+	local b = actor_tbl[obj_n]
+	if b == nil then return 10, 10, 10, 30, 0x20 end
+	local str = actor_randomise_stat(b[1])
+	local dex = actor_randomise_stat(b[2])
+	local int = actor_randomise_stat(b[3])
+	local hp = actor_randomise_stat(b[4])
+	return str, dex, int, hp, ((b[6] - 1) % 4) * 32
+end
+
+function u6_omon_things(rec, obj_n, budget)
+	local b = actor_tbl[obj_n]
+	if b == nil then return end
+	local monster_idx = -1
+	if obj_n == 364 then monster_idx = 0 elseif obj_n == 362 then monster_idx = 0x13 end
+	local items, a0aa_or = u6_monster_equipment(monster_idx, b[22], b[23], b[24], b[25], math.random, budget)
+	if a0aa_or ~= 0 then u6_alias_a0aa_or(a0aa_or) end
+	local made = {}
+	for k, it in ipairs(items) do
+		made[k] = u6_omon("thing", it.parent ~= 0 and made[it.parent] or rec, it.obj_n, it.frame_n, it.qword, it.flags)
+		if made[k] == nil or made[k] < 0 then return end
+	end
+end
+
 function actor_init(actor, alignment, from_egg)
 
  local actor_base = actor_tbl[actor.obj_n]
@@ -647,7 +672,7 @@ function actor_init(actor, alignment, from_egg)
    actor.int = actor_randomise_stat(actor_base[3])
    local hp = actor_randomise_stat(actor_base[4])
    actor.hp = hp
-   actor.level = math.floor((hp + 29) / 30)
+   actor.level = math.floor((hp % 256 + 29) / 30) -- [U6 orig] 0x363E9 reads the byte it has stored (plan 112r)
    actor.align = actor_base[6]
  else
    actor.str = 10
@@ -1392,6 +1417,11 @@ function slime_split_orig(defender, sx, sy, head_level, is_a)
 		if can == nil or can < 0 then return false end
 		if can == 1 then
 			if u6_f4c_actor_free_n() == 0 then return true end      -- (codex: count 0 -> 0x1AA00 returns -1 at once)
+			if u6_omon("next") then -- plan 112r: the split's slime is an object record
+				if not u6_omon("slime", defender, nx, ny) then return false end
+				print("Slime divides!\n")
+				return true
+			end
 			local new = nil
 			if not u6_next_free_actor_none() then new = Actor.new(0x177, nx, ny, z) end
 			if new == nil or not u6_f4c_a_slime_copy(new, defender, head_level) then

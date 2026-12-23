@@ -110,6 +110,9 @@ public:
     std::vector<char> dropped;
     int f4c_taken;                   // plan 109 F4c-2a: a map create handed out this cut actor record (a party member aboard)
     int f4d_taken;                   // plan 109 F4c-2d: the last cut object record a map create handed out (-1: none)
+    // [U6 orig] plan 112r: block reads that took records of the main list and ended (0x1BFE7 cuts the cycle the merge left where an entry's
+    // owner is off the list): the main list before the first, the actor records among them, how many
+    std::vector<char> shared_live; std::vector<int> live_reads; int shared_reads = 0;
     std::vector<int> f4c_reads;      // plan 109 F4c-1: the cut actor records block reads handed out (the bridge takes them)
     // plan 109 §481 (codex): inside the schedule pass a relocation of a cut record (dropped, not reachable) whose 0x1AB25
     // finds no predecessor is the original's stationary result (0x1B392 returns -1 before any write; the callers go on) -
@@ -221,7 +224,7 @@ public:
 
     Mem() { memset(nxt, 0, sizeof(nxt)); memset(flags, 0, sizeof(flags)); memset(pos, 0, sizeof(pos));
             memset(objw, 0, sizeof(objw)); memset(qty, 0, sizeof(qty)); for(int i = 0; i < 1600; i++) cache[i] = -1;
-            head_hang = 0; bdd8 = 0; free_link = -1; free_collide = 0; recut = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; f4a_front = f4a_back = f4a_dropped_actors = f4a_dropped_objs = 0; f4a_first = f4a_last = -1; dropped.clear(); f4c_taken = -1; f4d_taken = -1; f4c_reads.clear(); taken.clear(); area_hang = 0; a_steps = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
+            head_hang = 0; bdd8 = 0; free_link = -1; free_collide = 0; recut = 0; shared_live.clear(); live_reads.clear(); shared_reads = 0; merge_hang = 0; inv_hang = 0; tail_cycle = 0; free_end = 0; f4a_front = f4a_back = f4a_dropped_actors = f4a_dropped_objs = 0; f4a_first = f4a_last = -1; dropped.clear(); f4c_taken = -1; f4d_taken = -1; f4c_reads.clear(); taken.clear(); area_hang = 0; a_steps = 0; reader_unknown = reader_outside = 0; reader_cycle = 0; win_keep = false; qty_neg = 0; bbc8 = bbca = 0; coord_mask = 0x3FF; prev_cache[0] = prev_cache[1] = prev_cache[2] = -1;
             terrain_attached = false;
             memset(tmp_flag, 0, sizeof(tmp_flag)); memset(scratch, 0, sizeof(scratch)); ub_events = 0; last_spilled = -1;
             memset(win_hi, 0, sizeof(win_hi)); memset(win_known, 0, sizeof(win_known)); win_fill = 0; win_fill_ctx = 0; writer_hang = writer_undecided = 0; b3_residue = -1; walk_window = false; last_pred = -2; walk_b3_used = -1; veh_b3 = -1; na_tile = -1;
@@ -398,6 +401,7 @@ public:
             for(;;) { i4--; if(i4 < 0 || cache[i4] != -1) break; }
             while(i5 < 0x63F && cache[i5] == -1) i5++;
             i4 = (i4 < 0) ? SENTINEL : cache[i4];
+            int round = 0;
             for(;;)
             {
                 int i3;
@@ -412,6 +416,7 @@ public:
                 int u = Y(i4);
                 if(y < u) return i3;
                 if(u == y && X(i4) >= x) return i3;
+                if(++round > 2 * N) { head_hang++; return i3; }   // plan 112r: a list cycle here too - it never ends
             }
         }
         int b12 = ux & 0xFF, b11 = ((ux >> 8) | (uy << 2)) & 0xFF, b10 = ((uy << 2) >> 8) & 0xFF;
@@ -497,12 +502,16 @@ public:
     void cache_rebuild()
     {
         for(int i = 0; i < 1600; i++) cache[i] = -1;
+        int n = 0;
         for(int r = nxt[SENTINEL]; r >= 0; r = nxt[r])
+        {
+            if(++n > N) { inv_hang++; return; }          // plan 112r: a cycle - this walk never ends
             if((flags[r] & 0x18) == 0)
             {
                 int u3 = (X(r) - bbc8) & 0x3FF, u1 = (Y(r) - bbca) & 0x3FF;
                 if(u3 < 0x28 && u1 < 0x28 && cache[u1 * 0x28 + u3] == -1) cache[u1 * 0x28 + u3] = r;
             }
+        }
     }
 
     // ---- 0x1D03D
@@ -559,7 +568,11 @@ public:
                 // plan 109 F4a-1d / F4c-1: a cut object record (kind 5, >= 0x100) is read into as the original does; a cut
                 // actor record (a party member aboard) once - the member becomes this ordinal's object (the bridge's B)
                 // (L itself, kind 1, is overwritten too - the chain can pass it several times: every such ordinal aliases L)
-                if(kind == 2 || kind == 3) free_collide++;
+                if(kind == 2 || kind == 3)
+                {
+                    shared_reads++; if(shared_live.empty()) shared_live = live;
+                    if(kind == 2) live_reads.push_back(obj_free);
+                }
                 if(kind == 5 && obj_free >= 0x100) dropped[obj_free] = 0;
                 if(kind == 5 && obj_free < 0x100) { dropped[obj_free] = 0; f4c_reads.push_back(obj_free); }
             }
@@ -630,6 +643,7 @@ public:
         }
         if(count == 0) return std::vector<int>();
         std::vector<int> loaded(table.begin(), table.begin() + count);
+        for(size_t q = 0; !shared_live.empty() && q < loaded.size(); q++) if(loaded[q] >= 0) shared_live[loaded[q]] = 1;   // (plan 112r: 0x1BFE7 can cut these too)
         int i4 = table[0];
         long long steps = 0;                             // plan 109 free L F4-2: a cycle makes 0x1C2AF run for ever
         for(;;)
@@ -700,6 +714,7 @@ public:
             if(flags[i1] & 0x10)
             {
                 int owner = parent(i1);
+                if(owner < 0 || owner >= N) { uninit++; return; }   // plan 112r: next[owner] is another word of the data segment (0x1C01F, 0x1C066 writes it)
                 int i2 = nxt[owner];
                 while(i2 >= 0 && (flags[i2] & 0x18) != 0 && i2 != i1)
                 {
@@ -1123,11 +1138,12 @@ public:
         }
         return create_in(par, q, fl, ow);
     }
+    bool omon = false;                                   // plan 112r: the head may be an object record
     int create_actor(int z, int y, int x, int ow)
     {
         int m = (z == 0) ? 0x3FF : 0xFF; x &= m; y &= m;
         if(actor_free_n == 0 || actor_free < 0) return -1; // [U6 orig] 1AA00.c 21-24: E6E2 != 0 and the head BDD6 >= 0 (C2a-3b)
-        if(actor_free >= 0x100) { uninit++; return -1; }   // plan 112f R3b: an object record as an actor (a named stop of the callers)
+        if(actor_free >= 0x100 && !omon) { uninit++; return -1; }   // plan 112f R3b / 112r: an object record as an actor (U6ObjListBridge::omon_make)
         int i = actor_free, i3 = head_tent(1, y, x);
         // [U6 orig] plan 112q: past the junction the head can be a record in use or a cut one - 0x1AA00 looks at the count and the
         // head's sign only (1AA00:20-39), the splice is 0x1A867's; the next head is next[i] before it
@@ -1137,7 +1153,7 @@ public:
         take(i, kind);
         actor_free = nxt[actor_free]; actor_free_n--;
         flags[i] = 0x21; set_map_pos(i, z, y, x); objw[i] = ow; qty[i] = 1;
-        astat[i] = 0;                                    // [U6 orig] 0x1AA5B: the status byte ds:9FAB (plan 106)
+        if(i < 0x100) astat[i] = 0;                      // [U6 orig] 0x1AA5B: the status byte ds:9FAB (plan 106; past the table: omon_record)
         nxt[i] = nxt[i3]; nxt[i3] = i;
         took(i, kind, before);
         int u2 = (x - bbc8) & 0x3FF, u4 = (y - bbca) & 0x3FF;
@@ -1152,7 +1168,7 @@ public:
     // [U6 orig] plan 112m: 0x1D03D links no record whose word is 0. The start save's record 189 has a schedule all the same: 0x27FE6
     // gives it the sleeper's word 0x92 on its bed - a record with a word off the map chain, as those above
     bool unlinked[0x100] = {};
-    bool off_chain(int r) const { return r >= 0 && r < 0x100 && ((ghost_ok && actor_on_free(r)) || (unlinked[r] && !reachable(r))); }
+    bool off_chain(int r) const { return r >= 0 && r < 0x100 && ((ghost_ok && actor_on_free(r)) || unlinked[r]) && !reachable(r); }   // (plan 112r: past the junction the actor free chain can run through the main list)
     bool actor_on_free(int r) const
     {
         if(r < 0 || r >= 0x100) return false;
@@ -1390,9 +1406,10 @@ public:
         }
         return -1;
     }
-    int next_child(int par, int r) const                // 0x19D59 after first_child
+    int next_child(int par, int r) const { return child_from(par, nxt[r]); }   // 0x19D59 after first_child
+    int child_from(int par, int c) const                 // 0x19D59 with ds:06FB = c
     {
-        for(int c = nxt[r]; c >= 0; c = nxt[c])
+        for(; c >= 0; c = nxt[c])
         {
             if((flags[c] & 0x18) == 0) return -1;
             // [U6 orig] 0x19D86-0x19DAB (plan 99): with ds:0656 set only unreadied records (0x10 / 0x08) count
@@ -1721,6 +1738,13 @@ public:
         if(merge_hang) return;
         win_level = z;
         if(local_c) fix_inventory();
+        if(!shared_live.empty())
+        {
+            const int n0 = f4a_dropped_actors + f4a_dropped_objs;
+            if(!inv_hang) remark(shared_live, -1);
+            if(f4a_dropped_actors + f4a_dropped_objs > n0) recut += f4a_dropped_actors + f4a_dropped_objs - n0;
+            shared_live.clear();
+        }
     }
 
     bool needs_cache_refresh(int z, int y, int x, bool with_terrain = false) const

@@ -205,11 +205,40 @@ struct NuvieEggHost : public U6EggHatch::Host
     ActorManager *am; ObjManager *om; bool no_actors;
     U6ObjListBridge *bridge; U6ObjListBridge::CallOwner owner; bool active;
     std::vector<Obj *> objs;
-    bool seg_taken = false;
+    std::map<int, int> omon;                            // plan 112r: id -> the object record a monster was made of
+    bool seg_taken = false, seg_actor = true;
+    int egg_rec = -1; std::vector<int> embryos;          // the egg's record and its embryos' (0x19D00 / 0x19D59)
+    struct Pos { int x, y, z; }; std::map<int, Pos> gone; // [U6 orig] 0x1AC65 leaves the square of what it deletes: 0x366B0 goes on with it
+    int walk = -1, cur = -1;                              // ds:06FB: the record after the embryo given out last; that embryo's record
+    /* [U6 orig] plan 112r: with a free chain that hands out records in use the egg and its embryos can be written over while it
+     * hatches: 0x366B0 reads them from the records each time, and 0x19D00 / 0x19D59 keep the next record when they give one out */
+    bool live() const { return egg_rec >= 0 && !embryos.empty() && bridge->active() && bridge->model().free_link >= 0; }
+    bool embryo(size_t e, const U6EggHatch::Egg &egg, U6EggHatch::Embryo &em)
+    {
+        if(!live()) return U6EggHatch::Host::embryo(e, egg, em);
+        U6ObjList::Mem &mm = bridge->model();
+        if(e > (size_t)U6ObjList::N) { bridge->u6_hang("egg", "0x19D59"); return false; }   // the embryos have become a list cycle
+        cur = e == 0 ? embryos[0] : mm.child_from(egg_rec, walk);
+        if(cur < 0) return false;
+        walk = mm.nxt[cur];
+        em.type = mm.objw[cur] & 0x3FF; em.flag40 = (mm.flags[cur] & 0x40) != 0;
+        em.qty = mm.qty[cur] & 0xFF; em.quality = (mm.qty[cur] >> 8) & 0xFF;
+        return true;
+    }
+    void now(U6EggHatch::Egg &egg, U6EggHatch::Embryo &em)
+    {
+        if(!live() || cur < 0) return;
+        U6ObjList::Mem &mm = bridge->model();
+        em.qty = mm.qty[cur] & 0xFF; em.quality = (mm.qty[cur] >> 8) & 0xFF;
+        egg.x = mm.X(egg_rec); egg.y = mm.Y(egg_rec); egg.flags = mm.flags[egg_rec];
+        egg.qty = mm.qty[egg_rec] & 0xFF; egg.quality = (mm.qty[egg_rec] >> 8) & 0xFF;
+    }
+    int om_rec(int id) const { std::map<int, int>::const_iterator i = omon.find(id); return i == omon.end() ? -1 : i->second; }
+    int record(int id) { return om_rec(id) >= 0 ? om_rec(id) : id; }
     NuvieEggHost(ActorManager *a, ObjManager *o, bool na) : am(a), om(o), no_actors(na),
         bridge(U6ObjListBridge::get()), owner(bridge), active(bridge->active()), iterator_lost_id(-1) {}
     void require_current() { if(!owner.same() || (active && !bridge->active())) throw U6ObjListBridge::CallCancelled(owner); }
-    Obj *O(int id) { return (id >= 0x100 && (size_t)(id - 0x100) < objs.size()) ? objs[id - 0x100] : NULL; }
+    Obj *O(int id) { if(om_rec(id) >= 0) return bridge->record_obj(om_rec(id)); return (id >= 0x100 && (size_t)(id - 0x100) < objs.size()) ? objs[id - 0x100] : NULL; }
     Actor *A(int id) { return (id >= 0 && id < 0x100) ? am->get_actor((uint8)id) : NULL; }
     int rnd(int a, int b) { int lo = std::min(a, b), hi = std::max(a, b); return lo + (int)(NUVIE_RAND() % (hi - lo + 1)); }
     int create_object(int z, int y, int x, int q, int f, int w)
@@ -221,7 +250,7 @@ struct NuvieEggHost : public U6EggHatch::Host
         o->qty = q & 0xFF; o->quality = (q >> 8) & 0xFF;     // the original quantity word
         o->status = (f | 0x20) & 0xFF;                         // 0x1A867 adds 0x20 (temporary)
         om->add_obj(o, OBJ_ADD_TOP);                           // inserted before the square's other records
-        if(o->obj_n == OBJ_U6_SILVER_SERPENT && A(q & 0xFF)) // a body segment: qty = actor, quality = segment number
+        if(o->obj_n == OBJ_U6_SILVER_SERPENT && seg_actor && A(q & 0xFF) && !gone.count(q & 0xFF)) // a body segment: qty = actor, quality = segment number
             A(q & 0xFF)->add_surrounding_obj(o);
         objs.push_back(o);
         U6ObjListBridge::get()->mirror_create_on_map(o, z, y, x, q, f, w);
@@ -247,6 +276,15 @@ struct NuvieEggHost : public U6EggHatch::Host
                                         ACTOR_ALIGNMENT_DEFAULT, 8, &a, true, &cancelled);
         require_current(); // Lua has returned; cancel the borrowed pure core before reading its old Actor.
         if(cancelled) throw U6ObjListBridge::CallCancelled(owner);
+        seg_actor = true;
+        if(!ok && bridge->omon_last >= 0)                      // plan 112r: made of an object record
+        {
+            objs.push_back(NULL); seg_actor = false;
+            const int id = 0x100 + (int)objs.size() - 1;
+            omon[id] = bridge->omon_last;
+            return id;
+        }
+        if(ok && a) gone.erase(a->get_actor_num());            // (the number of one this hatch deleted, given out again)
         return (ok && a) ? a->get_actor_num() : -1;
     }
     bool has_children(int id)
@@ -256,6 +294,8 @@ struct NuvieEggHost : public U6EggHatch::Host
     }
     void destroy(int id)
     {
+        Pos p; position(id, p.x, p.y, p.z); gone[id] = p;
+        if(om_rec(id) >= 0) { bridge->omon_unmake(om_rec(id)); require_current(); return; }
         U6ObjListBridge::get()->mirror_delete(A(id) ? id : -1, A(id) ? NULL : O(id));
         Actor *a = A(id);
         if(a)
@@ -277,12 +317,15 @@ struct NuvieEggHost : public U6EggHatch::Host
     }
     void position(int id, int &x, int &y, int &z)
     {
+        const std::map<int, Pos>::const_iterator g = gone.find(id);
+        if(g != gone.end()) { x = g->second.x; y = g->second.y; z = g->second.z; return; }
         if(A(id)) { x = A(id)->get_x(); y = A(id)->get_y(); z = A(id)->get_z(); return; }
         Obj *o = O(id); x = o ? o->x : 0; y = o ? o->y : 0; z = o ? o->z : 0;
     }
     bool can_move_to(int y, int x, int id)
     {
         int px, py, pz; position(id, px, py, pz);
+        if(om_rec(id) >= 0) { const int ok = bridge->omon_can(om_rec(id), x, y); require_current(); return ok == 1; }
         if(!A(id) && !O(id)) return false;
         // [U6 orig] ds:17B4 (avoid danger) is 0 here: only the walks 0x29046 / 0x291E0 set it, and both clear it before
         // they return (plan 109i-42 §114-j; also 0 in the original memory image) - the placement does not avoid danger
@@ -293,6 +336,7 @@ struct NuvieEggHost : public U6EggHatch::Host
     {
         int m = (z == 0) ? 0x3FF : 0xFF;
         iterator_lost_id = -1;
+        if(om_rec(id) >= 0) { bridge->omon_move(om_rec(id), x, y); require_current(); return; }
         Actor *a = A(id);
         if(a)
         {
@@ -317,13 +361,15 @@ struct NuvieEggHost : public U6EggHatch::Host
     }
     int objw(int id)
     {
+        if(gone.count(id)) return 0;                           // (0x1AC65 cleared it)
         if(A(id)) return (A(id)->get_obj_n() & 0x3FF) | (A(id)->get_frame_n() << 10);
         Obj *o = O(id); return o ? ((o->obj_n & 0x3FF) | (o->frame_n << 10)) : 0;
     }
     void set_objw(int id, int w)
     {
+        if(om_rec(id) >= 0) { bridge->omon_word(om_rec(id), w); return; }
         U6ObjListBridge::get()->mirror_objw(A(id) ? id : -1, A(id) ? NULL : O(id), w);
-        if(A(id)) { A(id)->set_frame_n((uint16)((w >> 10) & 0x3F)); return; }
+        if(A(id)) { if(!gone.count(id)) A(id)->set_frame_n((uint16)((w >> 10) & 0x3F)); return; }
         Obj *o = O(id); if(o) o->frame_n = (w >> 10) & 0x3F;
     }
     void clear_temporary(int id)
@@ -333,22 +379,28 @@ struct NuvieEggHost : public U6EggHatch::Host
         if(o && o->is_temporary()) { o->set_temporary(false); om->temp_obj_list_remove(o); }
         if(o) U6ObjListBridge::get()->mirror_clear_temporary(o);
     }
-    void set_quality(int id, int q) { U6ObjListBridge::get()->mirror_quality(A(id) ? id : -1, A(id) ? NULL : O(id), q); Obj *o = O(id); if(o) o->quality = q & 0xFF; }
+    void set_quality(int id, int q)
+    {
+        if(om_rec(id) >= 0) { uint16_t &w = bridge->model().qty[om_rec(id)]; w = (w & 0xFF) | ((q & 0xFF) << 8); if(O(id)) O(id)->quality = q & 0xFF; return; }
+        U6ObjListBridge::get()->mirror_quality(A(id) ? id : -1, A(id) ? NULL : O(id), q); Obj *o = O(id); if(o) o->quality = q & 0xFF;
+    }
     int alignment_bits(int id)
     {
+        if(om_rec(id) >= 0) return bridge->ds_get(0x9FAB + om_rec(id)) & 0x60;
         Actor *a = A(id);
         if(!a || a->get_alignment() == ACTOR_ALIGNMENT_DEFAULT) return 0;
         return ((a->get_alignment() - 1) & 3) << 5;
     }
-    void set_alignment_bits(int id, int bits) { U6ObjListBridge::get()->mirror_alignment(id, bits); if(A(id)) A(id)->set_alignment((uint8)(((bits & 0x60) >> 5) + 1)); }
+    void set_alignment_bits(int id, int bits) { if(om_rec(id) >= 0) { bridge->omon_own(om_rec(id), bits, -1); require_current(); return; } U6ObjListBridge::get()->mirror_alignment(id, bits); if(A(id)) A(id)->set_alignment((uint8)(((bits & 0x60) >> 5) + 1)); }
     // [U6 orig] 0x366B0 (0x36BB5 / 0x36BFC): the worktype ds:3544 and the combat mode ds:9E35 get the same byte, raw -
     // also for a monster the hatch has just deleted (place() failed; the save writes the freed slot's bytes). Plan 109
     // S8a: nuvie's U6Actor::set_worktype restored the freed slot's obj_n (plan 101) and wrote no combat mode.
-    void set_worktype(int id, int wt) { Actor *a = A(id); if(a) { a->u6_set_worktype_byte((uint8)wt); a->u6_set_combat_mode_byte((uint8)wt); } }
+    void set_worktype(int id, int wt) { if(om_rec(id) >= 0) { bridge->omon_vine(om_rec(id), -1, wt); require_current(); return; } Actor *a = A(id); if(a) { a->u6_set_worktype_byte((uint8)wt); a->u6_set_combat_mode_byte((uint8)wt); } }
     // [U6 orig] 0x36C10-0x36C2F: only the movement flags' low 3 bits (plan 102a; nuvie's set_direction also turned the
     // frame and the body) - nuvie's direction follows for the Lua that keeps its walking state there
     void set_direction_bits(int id, int d)
     {
+        if(om_rec(id) >= 0) { bridge->omon_vine(om_rec(id), d & 7, -1); require_current(); return; }   // (a vine: 0x366B0 asks for a number below 0x100 at the hatched ones only)
         Actor *a = A(id);
         if(!a) return;
         a->set_u6_move_dir((sint8)(d & 7));
@@ -375,7 +427,7 @@ int EggManager::u6_silver_horn()
     EggManager *eggs; ActorManager *am; ObjManager *om; U6ObjListBridge *bridge;
     U6ObjListBridge::CallOwner owner;
     bool active, transaction, probe_done;
-    struct Owned { Obj *obj; uint64_t token; };
+    struct Owned { Obj *obj; uint64_t token; int rec; bool taken; };   // rec: plan 112r: made of this actor's record; taken: of a record in use
     std::vector<Owned> objs;
     HornHost(EggManager *e, ActorManager *a, ObjManager *o, U6ObjListBridge *b)
         : eggs(e), am(a), om(o), bridge(b), owner(b), active(b->active()), transaction(false), probe_done(false) {}
@@ -385,7 +437,7 @@ int EggManager::u6_silver_horn()
         for(size_t i=0;i<objs.size();++i) eggs->unwatch_object(objs[i].obj,objs[i].token);
     }
     void finish() { if(transaction) { transaction = false; if(owner.same()) bridge->horn_end(); } }
-    bool ok() { return owner.same() && (!active || bridge->active()) && (probe_done || objs.empty() || object(0x100)); }
+    bool ok() { return owner.same() && (!active || bridge->active()) && (probe_done || objs.empty() || objs[0].rec >= 0 || object(0x100)); }
     bool prepare()
     {
         if(active)
@@ -401,7 +453,13 @@ int EggManager::u6_silver_horn()
         const Owned &o=objs[id-0x100];
         return eggs->object_alive(o.obj,o.token) ? o.obj : NULL;
     }
-    int keep(Obj *o) { Owned entry={o,eggs->watch_object(o)}; objs.push_back(entry); return 0x100+(int)objs.size()-1; }
+    int keep(Obj *o, bool taken = false)
+    {
+        // [U6 orig] plan 112r: a map creation can take an actor's record: the command goes on with that number (nuvie's object is consumed)
+        const int rec = active && bridge->active() && bridge->obj_record(o) < 0 && bridge->f4c_consumed == o ? bridge->f4c_actor : -1;
+        Owned entry={o,eggs->watch_object(o),rec,taken}; objs.push_back(entry); return 0x100+(int)objs.size()-1;
+    }
+    int rec(int id) const { return id >= 0x100 && (size_t)(id-0x100) < objs.size() ? objs[id-0x100].rec : -1; }
     int actor_word(int a)
     {
         if(active) return bridge->model().objw[a]; // includes dead original words which nuvie hides
@@ -418,28 +476,32 @@ int EggManager::u6_silver_horn()
         o->qty = q&0xFF; o->quality = (q>>8)&0xFF; o->status = OBJ_STATUS_TEMPORARY;
         om->add_obj(o,OBJ_ADD_TOP);
         if(type == OBJ_U6_EGG) eggs->add_egg(o);
+        const bool taken = active && bridge->active() && bridge->model().free_link >= 0 && bridge->model().alloc_kind(bridge->model().obj_free,NULL) != 0;
         bridge->mirror_create_on_map(o,z,y,x,q,0,type);
-        return keep(o); // never attach the probe to actor1's surrounding objects
+        return keep(o,taken); // never attach the probe to actor1's surrounding objects
     }
     int create_in(int parent, int q, int flags, int type)
     {
-        Obj *container = object(parent);
-        if(!container) return -1;
+        const int pr = rec(parent);
+        Obj *container = pr >= 0 ? NULL : object(parent);
+        if(!container && pr < 0) return -1;
         Obj *o = new Obj(); o->obj_n = type; o->frame_n = 0;
         o->qty = q&0xFF; o->quality = (q>>8)&0xFF; o->status = flags|OBJ_STATUS_TEMPORARY;
-        om->moveto_container(o,container,false);
-        bridge->mirror_create_in(o,container,q,flags,type);
+        if(pr >= 0) { am->get_actor((uint8)pr)->inventory_add_object_nostack(o); o->set_ok_to_take(false); o->set_temporary(true); }
+        else om->moveto_container(o,container,false);
+        bridge->mirror_create_in(o,container,q,flags,type,pr);
         return keep(o);
     }
     bool can_move(int y, int x, int id)
     {
         Obj *o = object(id);
-        if(active) return bridge->horn_can_move(o,x,y);
+        if(active) return bridge->horn_can_move(o,x,y,rec(id));
         // [U6 orig] 0x3525F: can_move_to with ds:17B4 = 0 (only the walks 0x29046 / 0x291E0 set it; plan 109i-42 §114-k)
         return o && U6Actor::u6_can_place(NULL,o,(uint16)x,(uint16)y,o->z,false);
     }
     void hatch(int id)
     {
+        if(rec(id) >= 0) { if(ok()) eggs->u6_hatch(NULL,false,rec(id)); return; }   // plan 112r
         Obj *egg = object(id);
         if(ok() && egg)
         {
@@ -454,6 +516,7 @@ int EggManager::u6_silver_horn()
     void destroy(int id)
     {
         if(id==0x100) probe_done=true;
+        if(rec(id) >= 0) { if(owner.same()) bridge->made_gone(rec(id)); return; }   // plan 112r
         Obj *o = object(id);
         // reset can retire the model without disposing of the native world.
         // Only this scope's still-live probe can be reclaimed there; a reader's
@@ -461,7 +524,7 @@ int EggManager::u6_silver_horn()
         if(!o && id==0x100 && !bridge->active() && !objs.empty()
            && eggs->object_alive(objs[0].obj,objs[0].token)) o=objs[0].obj;
         if(!o) return;
-        if(owner.same()) bridge->mirror_delete(-1,o);
+        if(owner.same()) { if(objs[id-0x100].taken) bridge->made_gone(bridge->obj_record(o)); else bridge->mirror_delete(-1,o); }
         om->unlink_from_engine(o,false); delete_obj(o); objs[id-0x100].obj = NULL;
     }
     void message(int) {} // the Use handler prints the original message after this connection has verified
@@ -479,18 +542,34 @@ int EggManager::u6_silver_horn()
  * tools/compare/u6_egghatch_check.py). nuvie's eggs keep the original bytes: an egg is stackable (0x1B687), so
  * the loader merged quality into qty - the probability is the low byte. Embryos are in the container in load order
  * (plan 109 §513 R2b-2c-5 S1a: Obj::add_loaded); the original walks them in list (= load) order. */
-bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
+// rec (plan 112r): the egg is actor record rec (0x366B0 asks for no kind of number); egg_obj NULL then
+bool EggManager::u6_hatch(Obj *egg_obj, bool teleport, int rec)
 {
  Game *game = Game::get_game();
- if(!egg_token(egg_obj)) return false; // test registration before dereferencing a borrowed pointer
+ if(rec < 0 && !egg_token(egg_obj)) return false; // test registration before dereferencing a borrowed pointer
  EggObjectWatch watch(this,egg_obj);
  U6ObjListBridge *bridge = U6ObjListBridge::get();
  U6ObjListBridge::CallOwner owner(bridge);
  const bool was_active = bridge->active();
  U6EggHatch::Egg egg;
+ std::vector<int> embryo_recs;
+ if(rec >= 0)
+ {
+   if(!was_active) return false;
+   U6ObjList::Mem &mm = bridge->model();
+   egg.x = mm.X(rec); egg.y = mm.Y(rec); egg.z = mm.Z(rec); egg.qty = mm.qty[rec] & 0xFF; egg.quality = (mm.qty[rec] >> 8) & 0xFF; egg.flags = mm.flags[rec];
+   for(int c2 = mm.first_child(rec); c2 >= 0; c2 = mm.next_child(rec, c2))
+   {
+     U6EggHatch::Embryo em = { mm.objw[c2] & 0x3FF, mm.qty[c2] & 0xFF, (mm.qty[c2] >> 8) & 0xFF, (mm.flags[c2] & 0x40) != 0 };
+     egg.embryos.push_back(em); embryo_recs.push_back(c2);
+   }
+ }
+ else
+ {
  egg.x = egg_obj->x; egg.y = egg_obj->y; egg.z = egg_obj->z;
  egg.qty = egg_obj->qty & 0xFF; egg.quality = egg_obj->quality; egg.flags = egg_obj->status;
- if(egg_obj->container)
+ }
+ if(rec < 0 && egg_obj->container)
    for(U6Link *link = egg_obj->container->start(); link != NULL; link = link->next)
    {
      Obj *e = (Obj *)link->data;
@@ -522,7 +601,7 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
  }
  NuvieEggHost host(actor_manager, obj_manager, not_spawning_actors && game->are_cheats_enabled());
  bool evil = false;
- if(bridge->active())
+ if(rec < 0 && bridge->active())
  {
    // [U6 orig] 0x366B0 walks the egg's direct children in list order (0x19D00 / 0x19D59): with the shadow list the
    // embryos are taken in the model's order, each record bound to one of the egg's objects with the same type,
@@ -547,7 +626,7 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
        if((mm.objw[c2] & 0x3FF) != em.type || (mm.qty[c2] & 0xFF) != (em.qty & 0xFF) || ((mm.qty[c2] >> 8) & 0xFF) != em.quality
           || ((mm.flags[c2] & 0x40) != 0) != em.flag40)
          { why = "egg: an embryo differs from its record"; break; }
-       ordered.push_back(em);
+       ordered.push_back(em); embryo_recs.push_back(c2);
      }
      if(!why && ordered.size() != egg.embryos.size())
        why = "egg: the egg holds other objects than its records";
@@ -555,8 +634,9 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
      else egg.embryos = ordered;
    }
  }
+ host.egg_rec = rec >= 0 ? rec : bridge->active() ? bridge->obj_record(egg_obj) : -1; host.embryos = embryo_recs;
  bridge->txn_begin(U6OL_EGG);
- if(!owner.same() || (was_active && !bridge->active()) || !watch.alive())
+ if(!owner.same() || (was_active && !bridge->active()) || (rec < 0 && !watch.alive()))
    { if(owner.same()) bridge->txn_end(); return false; }
  bool ran;
  try { ran = U6EggHatch::hatch(host, c, egg, evil); }
@@ -564,7 +644,16 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport)
    { if(owner.same()) bridge->txn_end(); return false; } // never unwind through a Lua C leaf
  if(host.seg_taken && owner.same() && bridge->active()) bridge->serpents_trim(); // plan 112q
  if(owner.same()) bridge->txn_end();
- if(!owner.same() || (was_active && !bridge->active()) || !watch.alive()) return ran;
+ if(!owner.same() || (was_active && !bridge->active()) || (rec < 0 && !watch.alive())) return ran;
+ if(rec >= 0)
+ {
+   if(ran)
+   {
+     bridge->mirror_egg_hatched(rec);
+     game->get_script()->call_egg_hatched(egg.x, egg.y, egg.z, evil);
+   }
+   return ran;
+ }
  if(ran && egg_token(egg_obj) && egg_obj->obj_n == OBJ_U6_EGG)
  {
    bridge->mirror_egg_hatched(egg_obj);
@@ -594,6 +683,7 @@ void EggManager::u6_spawn_eggs(uint16 x, uint16 y, uint16 z, bool teleport)
    {
      if((m.objw[r]&0x3FF) != OBJ_U6_EGG || m.Z(r) != m.level) continue;
      if(!teleport && abs(m.X(r)-m.ctr_x) <= 8 && abs(m.Y(r)-m.ctr_y) <= 8 && !(m.flags[r]&0x20)) continue;
+     if(r < 0x100 && bridge->f4c_actors.count(r)) { u6_hatch(NULL,teleport,r); if(!current()) return; continue; }   // plan 112r
      Obj *o = bridge->record_obj(r);
      if(!o || !egg_token(o) || bridge->obj_record(o) != r)
        { bridge->stop("egg selection: record has no live native egg binding"); return; }

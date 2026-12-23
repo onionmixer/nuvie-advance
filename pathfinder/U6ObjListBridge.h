@@ -376,6 +376,7 @@ public:
     void mirror_quality(int actor_id, Obj *o, int q);
     void mirror_alignment(int actor_id, int bits);
     void mirror_egg_hatched(Obj *egg);
+    void mirror_egg_hatched(int r);                    // plan 112r: an egg that is an actor's record
     // [U6 orig] cmd_get 0x30F85 (plan 28 17): begin just before nuvie moves the object into the leader's inventory,
     // end right after it; the model replays 0x1B701 + 0x1AC65 / 0x1B59D, the payload changes and the theft marks
     void cmd_get_begin(Obj *o);
@@ -610,6 +611,33 @@ public:
     // [U6 orig] plan 109 §450: 0x34C80 on a representation-A record (a contained object of the mounted type 0x1AF)
     bool hd_no_slot = false;                             // plan 112n: the last dismount had no free actor record
     bool dismount_no_slot() const { return hd_no_slot; }
+    // plan 112r S3: a monster made of an object record (the actor free chain's head >= 0x100)
+    bool hd_omon = false;
+    bool dismount_omon() const { return hd_omon; }
+    bool omon_dismount(Actor *rider, bool *room);
+    int omon_last = -1;                                  // the record the last ActorManager::create_temp_actor / omon_slime made, -1 none
+    std::set<int> omon_dirty;
+    bool ds_put(int a, int v);
+    int ds_get(int a);
+    void heap_put(int a, int v);
+    int heap_get(int a);
+    bool omon_vine(int r, int d, int wt);
+    void omon_lift(Obj *o, int q);
+    bool off_maps(int r) const { return m->Z(r) > 5 || (m->Z(r) != 0 && (m->X(r) > 0xFF || m->Y(r) > 0xFF)); }
+    bool omon_sync();
+    int omon_record(int t, int x, int y, int z);
+    int omon_make(int t, bool mutant, int x, int y, int z);
+    void omon_body(int z, int y, int x, int w);
+    int omon_thing(int par, int t, int f, int q, int fl);
+    int omon_can(int r, int x, int y);
+    bool omon_move(int r, int x, int y);
+    bool omon_unmake(int r);
+    bool omon_own(int r, int bits, int wt);
+    bool omon_slime(Actor *b, int x, int y);
+    int omon_animate(int n, int r, int bits);
+    bool selftest_actor_head(int r) { if(!shadow || r < 0 || r >= U6ObjList::N) return false; m->actor_free = r; if(m->actor_free_n == 0) m->actor_free_n = 1; return true; }
+    std::string selftest_omon_tables();
+    void omon_word(int r, int w);
     static const int REF_3546 = 0x54A9;                  // [U6 orig] plan 112n: objw[-1] = the segment of the worktype table's far pointer ds:3544 (the dosbox-x reference environment, F4e)
     bool no_slot() const { return shadow && m->actor_free_n == 0; }
     int no_slot_can_move(int x, int y);                  // 0x25D7F for record -1: 1 / 0, -1 stopped
@@ -666,9 +694,10 @@ public:
     int crank_find(Obj *crank, Obj **bridge); // 110d-7: first quality match; 0 absent, 1 found, -1 refused
     int drawbridge_toggle(Obj *bridge); // original result0..4, -1 refused before object-list mutation
     bool horn_prepare(int cx, int cy, int z); // 110d-8: explicit command centre, then support checks / outer operation
-    bool horn_can_move(Obj *probe, int x, int y);
+    bool horn_can_move(Obj *probe, int x, int y, int rec = -1);
     void horn_end();
-    void mirror_create_in(Obj *o, Obj *parent, int q, int flags, int word); // 0x1A968, no intermediate map object
+    void made_gone(int r);                             // plan 112r
+    void mirror_create_in(Obj *o, Obj *parent, int q, int flags, int word, int prec = -1); // 0x1A968, no intermediate map object
     bool object_can_move(U6ObjList::Mem &s, int r, int x, int y, int leader,
                           const uint8 *status, const uint8 *move_flags, bool *fail);
     int fish_catch(Actor *a, int slot = 0, bool shown = false);   // plan 110c-2: then make_use_end(&fish, 1); -2: the pool is empty (109i-40d2b)
@@ -866,7 +895,6 @@ public:
     void f4e_done_stop();
     bool save_probe_f4e = false;                               // plan 109 §406: the free chain's end beyond what the trial follows
     bool save_probe_plain = false;                             // plan 112g: the trial's re-read ended and took object records only
-    bool save_live_take = false;                               // plan 112h: live ones among them
     bool save_files_fixed() const;                             // plan 112h: the files are the original's (after a trial of 0)
     bool save_probe_undef = false;                             // plan 109 §403: the trial read / wrote unmodelled memory
     int aboard_passed = 0;                                     // plan 109 §403: cut roster records the aboard loop passed over (trial)
@@ -905,6 +933,8 @@ public:
     void serpent_trim(Actor *a);                       // plan 112j: its list := the segments 0x1A17E finds
     void serpents_trim();
     bool cut_unready(int r, int torch, Actor *dest);   // plan 112j: 0x1E988 by number (torch 1 lit, 2 unlit)
+    bool noobj_actor(int blk, int k, int r);           // plan 112r
+    int test_noobj_actor = 0;                          // plan 112r (test only)
     bool test_noobj = false;                           // plan 112n (test only): the next read entry over a record that holds things comes without an object
     void hold_kid(Obj *kid);                           // plan 112n: a thing whose container's object goes, by its own record
     bool in_bind(int r, Obj *o, Obj *src, int front0, int back0);   // plan 112n: bind() for a record 0x1A968 took over
@@ -930,7 +960,13 @@ public:
     bool a_cleaned(int r);
     bool free_actor_rec(int r);
     bool can_move_ring = false;
-    void a_cleanup(int z, int y, int x);
+    void a_cleanup(int r, int z, int y, int x);
+    bool a_spill(int r, Obj *o);
+    bool head_used(int r);                             // plan 112r
+    bool head_release(int r);
+    bool head_spliced(int r, int bk0);
+    int hd_slot = -1, hd_bk0 = 0;                      // plan 112r: the dismount's horse is made of this record, which was in use
+    int dismount_slot() const { return hd_slot; }
     int actor_head() const { return shadow && m && m->free_link >= 0 && m->actor_free_n != 0 && m->actor_free >= 0 && m->actor_free < 0x100 ? m->actor_free : -1; }
     bool actor_head_taken(int r);
     int own_rec = -1;                                  // the stack a command splits when the new part took the stack's own record
@@ -951,6 +987,16 @@ public:
     std::string selftest_keg_sweep();
     bool selftest_free_head(int r, int next = -2) { if(!shadow || m->free_link < 0 || r < 0 || r >= U6ObjList::N) return false; if(next >= 0) m->nxt[r] = next; m->obj_free = r; return true; }   // plan 112p
     int selftest_slime_in(int a, int p);
+    bool selftest_actor_tail(int r) { if(!shadow || m->free_link < 0 || r < 1 || r >= 0x100 || m->reachable(r)) return false; m->nxt[r] = -1; return true; }   // plan 112r (test only)
+    bool selftest_free_link(int n, int q)   // plan 112r (test only): the free chain's n-th record is followed by record q
+    {
+        if(!shadow || m->free_link < 0 || q < 0 || q >= U6ObjList::N) return false;
+        if(n == 0) { m->obj_free = q; return true; }
+        int f = m->obj_free; for(int k = 1; k < n && f >= 0; k++) f = m->nxt[f];
+        if(f < 0) return false;
+        m->nxt[f] = q; return true;
+    }
+    void selftest_shared(int x, int y, int z, int from, int step);   // plan 112r (test only)
     int selftest_actor_in(int a, int p);                 // plan 112o (test only)
     int record_flags(int r) const { return (m && r >= 0 && r < U6ObjList::N) ? m->flags[r] : 0; }
     int record_qty(int r) const { return (m && r >= 0 && r < U6ObjList::N) ? m->qty[r] : 0; }

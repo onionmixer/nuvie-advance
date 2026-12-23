@@ -302,6 +302,9 @@ bool U6Actor::init_silver_serpent()
                       break;
  }
 
+ // [U6 orig] plan 112r: a hatched head looks for no segments (0x366B0 makes its own; an old serpent's of the same number can lie there)
+ if(Game::get_game()->get_actor_manager()->u6_pending_serpent_qty == -2) obj = NULL;
+ else
  obj = obj_manager->get_obj_of_type_from_location(OBJ_U6_SILVER_SERPENT, 1, id_n, sx, sy, sz);
 
  if(obj != NULL) //old snake
@@ -986,7 +989,13 @@ bool U6Actor::u6_sleep()
     uint16 hx = 0, hy = 0; bool room = false, rear_missing = false;
     if(!bridge->f4c_a_dismount(this, &hx, &hy, &room, &rear_missing)) return false;
     if(rear_missing) g->get_scroll()->display_string("\nRear horse???\n");
-    if(bridge->dismount_no_slot())                       // plan 112n: as U6UseCode::u6_dismount
+    if(bridge->dismount_omon())                          // plan 112r: as U6UseCode::u6_dismount
+    {
+       if(!bridge->omon_dismount(this,&room)) return false;
+       if(!room) { g->get_scroll()->display_string("\nNo room!\n"); if(!bridge->omon_unmake(bridge->omon_last)) return false; }
+       if(!bridge->horse_dismount_end(this,NULL)) return false;
+    }
+    else if(bridge->dismount_no_slot())                  // plan 112n: as U6UseCode::u6_dismount
     {
        if(!room) g->get_scroll()->display_string("\nNo room!\n");
        if(!bridge->horse_dismount_end(this,NULL)) return false;

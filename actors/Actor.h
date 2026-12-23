@@ -435,6 +435,8 @@ class Actor
  void u6_set_obj_flags_byte(uint8 f) { obj_flags = f; }   // plan 109 §508: 0x2C14F's ds:A0AB copy (a raw byte)
  void u6_place(uint16 nx, uint16 ny, uint8 nz) { x = nx; y = ny; z = nz; }   // 0x1B26F's result, not a nuvie step
  void u6_set_combat_mode_byte(uint8 c) { combat_mode = c; }
+ void u6_poke_hp(uint8 v) { hp = v; }                                        // plan 112r: raw bytes a write past another table left
+ void u6_poke_exp(uint16 v) { exp = v; }
  virtual void revert_worktype() { }
 
  uint8 get_direction() { return(direction); }

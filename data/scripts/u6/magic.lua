@@ -81,6 +81,22 @@ function u6_spell_summon(obj_n)
 	local cx, cy, cz = u6_view_centre()
 	local actor = Actor.new(obj_n, cx, cy, cz)
 	if not current() then return false end
+	local rec = u6_omon("last") -- plan 112r: made of an object record: { omon = record } stands for it
+	if actor == nil and rec ~= nil then
+		for i = 1, 8 do
+			local x, y = u6_spell_square()
+			local ok = u6_omon("can", rec, x, y)
+			if not current() then return false end
+			if ok then
+				u6_omon("move", rec, x, y)
+				if not current() then return false end
+				return { omon = rec, int = u6_omon("int", rec) }
+			end
+		end
+		u6_omon("unmake", rec)
+		if not current() then return false end
+		return nil
+	end
 	if actor == nil then
 		-- [U6 orig] 0x363E9's -1 is not tested: 0x25D7F reads the mover's kind from objw[-1] = ds:3546, a far pointer's segment
 		if u6_shadow_active() then u6_spell_stop("summoning spell: no free actor (record -1, ds:3546: not translated)") return false end
@@ -103,6 +119,7 @@ end
 
 -- [U6 orig] plan 112b: status[r] & 0x9F | the alignment bits, worktype[r] (a creature its square's damage killed is gone in nuvie)
 function u6_spell_own(actor, align, worktype)
+	if type(actor) == "table" then u6_omon("own", actor.omon, align, worktype) return end -- plan 112r
 	if actor.obj_n == 0 or actor.alive == false then return end
 	actor.align = align
 	u6_status_sync(actor)
