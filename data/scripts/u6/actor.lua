@@ -2477,6 +2477,7 @@ function advance_time(num_turns, turn_loop)
 	if volcano_active and u6_volcano("turn", volcano_generation) == false then return false end
 	local random = math.random
 	local cloak_readied = false
+	local ring_kept = false -- [U6 orig] plan 112u: 0x13305's local_a - false at each party record, true by a ring 0x102 that stays; a record outside the party keeps the last one
 	local torch_lit = false -- [U6 orig] 0x13305's [bp-0xC]: a lit torch kept this turn (plan 109i-29b)
 	local i
 	for i=0,0xff do
@@ -2498,8 +2499,7 @@ function advance_time(num_turns, turn_loop)
 				-- [U6 orig] not state 0x10 either - a lit torch in it burns, 13305:65-82), not the hidden member's inventory
 				local kids, why = u6_f4c_a_children(actor)
 				if kids == false then u6_f4c_a_stop("the time step's equipment walk: "..tostring(why)); return false end
-				g_a_inv_ring = g_a_inv_ring or {}
-				g_a_inv_ring[actor.actor_num] = false              -- [U6 orig] local_a = 0 (13305:61)
+				if kids ~= nil then ring_kept = false end          -- [U6 orig] local_a = 0 (13305:61); nil: not in the party
 				for _, obj in ipairs(kids or {}) do
 					local vanish = nil
 					if obj.obj_n == 0x5a and obj.frame_n == 1 then
@@ -2515,8 +2515,9 @@ function advance_time(num_turns, turn_loop)
 						-- [U6 orig] vanishes; else local_a = 1 (the invisibility timer below leaves the bit)
 						if random(0, 1000) == 429 then
 							u6_f4c_a_flags_clear(actor, 0x02); vanish = "ring"
+							if u6_ring_screen() == false then return false end
 						else
-							g_a_inv_ring[actor.actor_num] = true
+							ring_kept = true
 						end
 					elseif obj.obj_n == 0x101 then
 						-- [U6 orig] 13305:96-114: HP = min(HP + turns, 0x2B519 = level * 30 clamped to 1..255); 734 in 1000 vanishes
@@ -2539,58 +2540,70 @@ function advance_time(num_turns, turn_loop)
 				a_skip_walk = true
 			end
 			if actor.in_party == true and not a_skip_walk then
-				local obj
-				for obj in actor_inventory(actor) do
-					if obj.readied == true then
-						local obj_n = obj.obj_n
-						local obj_name = nil
-						if obj_n == 0x5a and obj.frame_n == 1 then --lit torch
-							-- [U6 orig] 0x13417..0x13477 (plan 109i-29b): a 0 keeps the fuel; otherwise more fuel than the
-							-- [U6 orig] turns burns them, else the torch burns out; a torch still lit is kept for the light level
-							-- [U6 orig] plan 109i-33: the fuel byte against the turns (signed word); a burned-out torch is
-							-- [U6 orig] deleted (0x1AC65) after "A torch burned out.", not unreadied
-							if random(0, 1) == 0 then
-								torch_lit = true
-							else
-								local lit = u6_torch_burn(obj, num_turns)
-								if lit == nil then return false end
-								if lit then torch_lit = true end
-							end
-						elseif obj_n == 0x102 then --invisibility ring
-							if random(0, 1000) == 429 then
-								local two_rings = (Actor.inv_get_readied_obj_n(actor, 5) == 0x102
-								                   and Actor.inv_get_readied_obj_n(actor, 6) == 0x102)
-								if two_rings == false then
-									actor.visible = true
-								end
-								obj_name = "ring"
-							end
-						elseif obj_n == 0x101 then -- regeneration ring
-							-- [U6 orig] 0x13305:96-102: the original increments DAT_033A here (when the status view shows this
-							-- [U6 orig] actor and hp < max); 0x13A67 treats that byte as a "redraw status view" flag. nuvie's
-							-- [U6 orig] hp setter refreshes the party view itself, so nothing to port.
-							local hp = actor.hp + num_turns
-							local max_hp = actor.max_hp
-							if hp > max_hp then
-								hp = max_hp
-							end
-							actor.hp = hp
-							
-							if random(0, 1000) == 734 then
-								obj_name = "ring"
-							end
-						elseif obj_n == 0x51 then --storm cloak
-							if random(0, 1000) == 588 then
-								obj_name = "cloak"
-								timer_set(TIMER_STORM, 0)
-							else
-								cloak_readied = true
-							end
+				-- [U6 orig] plan 112u: every direct child whose state is not 0x10 - also a thing just taken out of a bag (state 8)
+				ring_kept = false
+				local worn = u6_worn_children(actor)
+				local by_model = worn ~= nil
+				if not by_model then
+					worn = {}
+					for obj in actor_inventory(actor) do
+						if obj.readied == true then worn[#worn + 1] = obj end
+					end
+				end
+				for _, obj in ipairs(worn) do
+					local obj_n = obj.obj_n
+					local obj_name = nil
+					if obj_n == 0x5a and obj.frame_n == 1 then --lit torch
+						-- [U6 orig] 0x13417..0x13477 (plan 109i-29b): a 0 keeps the fuel; otherwise more fuel than the
+						-- [U6 orig] turns burns them, else the torch burns out; a torch still lit is kept for the light level
+						-- [U6 orig] plan 109i-33: the fuel byte against the turns (signed word); a burned-out torch is
+						-- [U6 orig] deleted (0x1AC65) after "A torch burned out.", not unreadied
+						if random(0, 1) == 0 then
+							torch_lit = true
+						else
+							local lit = u6_torch_burn(obj, num_turns)
+							if lit == nil then return false end
+							if lit then torch_lit = true end
 						end
+					elseif obj_n == 0x102 then --invisibility ring
+						if random(0, 1000) == 429 then
+							actor.visible = true -- [U6 orig] 13305:88: flags &= 0xFD, another ring or not
+							if u6_ring_screen() == false then return false end -- [U6 orig] 13305:89-90, before the message
+							obj_name = "ring"
+						else
+							ring_kept = true
+						end
+					elseif obj_n == 0x101 then -- regeneration ring
+						-- [U6 orig] 0x13305:96-102: the original increments DAT_033A here (when the status view shows this
+						-- [U6 orig] actor and hp < max); 0x13A67 treats that byte as a "redraw status view" flag. nuvie's
+						-- [U6 orig] hp setter refreshes the party view itself, so nothing to port.
+						local hp = actor.hp + num_turns
+						local max_hp = actor.max_hp
+						if hp > max_hp then
+							hp = max_hp
+						end
+						actor.hp = hp
 						
-						if obj_name ~= nil then
+						if random(0, 1000) == 734 then
+							obj_name = "ring"
+						end
+					elseif obj_n == 0x51 then --storm cloak
+						if random(0, 1000) == 588 then
+							obj_name = "cloak"
+							timer_set(TIMER_STORM, 0)
+						else
+							cloak_readied = true
+						end
+					end
+					
+					if obj_name ~= nil then
+						print("A "..obj_name.." has vanished!\n")
+						if by_model then
+							-- [U6 orig] 13305:131: 0x1AC65, no unready before it
+							if not u6_f4c_a_child_vanish(obj) then return false end
+						else
 							Actor.inv_remove_obj(actor, obj)
-							print("A "..obj_name.." has vanished!\n")
+							if obj_n == 0x102 then actor.visible = true end -- (nuvie's unready of one of two rings hides the wearer again)
 						end
 					end
 				end
@@ -2602,7 +2615,7 @@ function advance_time(num_turns, turn_loop)
 			local step_ok, step_r = pcall(function()
 				local j
 				for j=1,num_turns do
-					if actor_update_flags(actor) == false then return false end
+					if actor_update_flags(actor, ring_kept) == false then return false end
 				end
 				if actor_standing_dmg(actor) == false then return false end
 				return true
@@ -2683,7 +2696,7 @@ function advance_time(num_turns, turn_loop)
 	end
 end
 
-function actor_update_flags(actor)
+function actor_update_flags(actor, ring_kept)
 
 	local random = math.random
 	-- [U6 orig] plan 109 §393 (F4c-1 A): the invisibility / curse / charm timers (13305:141-192), 0x2B448 / 0x2B3D7's curse
@@ -2712,7 +2725,7 @@ function actor_update_flags(actor)
 
 	if a_mode and actor.alive then
 		-- (the ring flag local_a: the equipment walk has stopped before for a record with such a child, §385)
-		if a_inv and not (g_a_inv_ring and g_a_inv_ring[actor.actor_num]) and random(0, 0x3f) == 0 then   -- [U6 orig] 13305:141 local_a == 0 (§443)
+		if a_inv and not ring_kept and random(0, 0x3f) == 0 then   -- [U6 orig] 13305:141 local_a == 0 (§443)
 			if int_adj() <= random(1, 0x1e) then u6_f4c_a_flags_clear(actor, 0x02) end
 		end
 		if actor.protected == true and random(0, 0x3f) == 0 then
@@ -2736,11 +2749,8 @@ function actor_update_flags(actor)
 
 	if actor.alive then
 		-- [U6 orig] status timer 0x13305:83/141: the invisibility wear-off is skipped while a party member's
-		-- [U6 orig] readied invisibility ring (0x102) survives its own 1/1001 vanish roll (local_a); nuvie tests
-		-- [U6 orig] the two ring slots directly, which is equivalent for normally equipped rings (plan 12 G6).
-		if not a_mode and actor.visible == false and random(0, 0x3f) == 0
-		   and Actor.inv_get_readied_obj_n(actor, 5) ~= 0x102 --invisibility rings
-		   and Actor.inv_get_readied_obj_n(actor, 6) ~= 0x102 then
+		-- [U6 orig] invisibility ring (0x102) survives its own 1/1001 vanish roll (local_a, tested before the draw; plan 112u).
+		if not a_mode and actor.visible == false and not ring_kept and random(0, 0x3f) == 0 then
 			if actor_int_adj(actor) <= random(1, 0x1e) then
 				actor.visible = true
 			end

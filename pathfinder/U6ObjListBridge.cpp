@@ -6323,7 +6323,8 @@ void U6ObjListBridge::cmd_move_inv_end(U6ObjListMove kind, Obj *src, Obj *part, 
         // a refused move (0x1B5D4: into its own descendant) leaves the source's state as it was
         Actor *h = o->get_actor_holding_obj();
         int want = o->is_readied() ? 0x18 : !moved ? cmd_state : (kind == U6OL_MOVE_CONT_OBJ && dest_r < 0x100) ? 8 : 0x10;
-        where_ok = h && m->parent(res) == h->get_actor_num() && st == want;
+        // (plan 112u: 0x1B701 adds to the first stack it finds and leaves its state: 8 too)
+        where_ok = h && m->parent(res) == h->get_actor_num() && (st == want || (E && want == 0x10 && st == 8));
     }
     if((m->objw[res] & 0x3FF) != o->obj_n || (m->objw[res] >> 10) != o->frame_n || units != nq || !where_ok
        || (cls == 2 && (m->qty[res] >> 8) != o->quality))
@@ -6566,8 +6567,7 @@ void U6ObjListBridge::cmd_unready_torch_end(Obj *src, bool lit)
     bool takes = f >= 0 ? (m->flags[f] & 0x10) != 0 : (m->astat[255] & 0x10) != 0;
     if(!takes)
     {
-        if(f >= 0 && D == O)
-            { stop("unready torch: the first torch under the holder is in state 8 (the original only unreadies it, 0x1EA53)"); return; }
+        // (plan 112u: the first torch under the holder in state 8 - spilled out of a state 8 box - does not take it either)
         m->flags[r] = (uint8_t)((m->flags[r] & 0xE7) | 0x10);               // 0x1EA53: unreadied where it is
         if(!a_settle(r)) return;                                            // plan 112q
         if(!cmd_destroyed.empty() || thing_rec(src) != r || src->is_readied() || m->parent(r) != O)
@@ -6602,7 +6602,8 @@ void U6ObjListBridge::cmd_unready_torch_end(Obj *src, bool lit)
     if(res < 0x100) { if(!f4c_take_in(src, res)) return; }                  // plan 112q
     else bind(res, src);
     if(res != r && !a_settle(r)) return;                                    // plan 112q
-    if((m->flags[res] & 0x18) != 0x10 || m->parent(res) != D || src->is_readied() || m->units(res) != (src->qty & 0xFF)
+    // (plan 112u: the torch's own record can be the first found (0x18): deleted, it goes into the next stack, state 8 or 0x10)
+    if(((m->flags[res] & 0x18) != 0x10 && !(E && (m->flags[res] & 0x18) == 8)) || m->parent(res) != D || src->is_readied() || m->units(res) != (src->qty & 0xFF)
        || (m->objw[res] & 0x3FF) != src->obj_n || (m->objw[res] >> 10) != src->frame_n || (m->qty[res] >> 8) != src->quality
        || (!E && (m->flags[res] & 0xE6) != (src->status & 0xE6)))   // see U6_STATUS_CMP
         { snprintf(b, sizeof(b), "unready torch: result differs (model record %d word %x qty %x flags %x parent %d; nuvie qty %d quality %d status %x)", res, m->objw[res], m->qty[res], m->flags[res], m->parent(res), src->qty, src->quality, src->status); stop(b); return; }
@@ -10961,18 +10962,37 @@ bool U6ObjListBridge::f4c_a_slime_copy(Actor *n, Actor *r, int head_level)
 
 // [U6 orig] plan 109 §443: a ring / cloak among a representation-A record's children vanishes (13305:127-133: 0x194C:17A5,
 // as a burned-out torch) - the record and nuvie's object in the A object go together
+bool U6ObjListBridge::worn_delete(Obj *o, int r, const char *what)
+{
+    const unsigned gen = model_generation;
+    bool ok, deleted = false;
+    if(r < 0x100)
+    {   // plan 112u: a torch / ring that is an actor's record (the object chain was empty when it was made): 0x1AC65 all the same
+        U6Combat::State s;
+        s.m = m;
+        U6Combat::del_listed(s, r);
+        if(s.complex || model_broken())
+            { stop(std::string(what) + ": the thing holds others or its deletion is undefined"); return false; }
+        attack_apply(s.acts, what, false, true, NULL, false);   // (no unready usecode, as object_damage_delete)
+        ok = shadow; deleted = m->objw[r] == 0;
+    }
+    else
+    {
+        ok = object_damage_delete(o, &deleted);
+        if(ok) object_damage_end();
+    }
+    if(!ok || !deleted || !shadow || gen != model_generation)
+        { if(shadow) stop(std::string(what) + ": the deletion was not made"); return false; }
+    return true;
+}
+
 bool U6ObjListBridge::f4c_a_child_vanish(Obj *o)
 {
     if(!shadow) return false;
     if(cmd_on || !txns.empty()) { stop("vanish: inside another operation"); return false; }
-    const int r = obj_record(o);
-    if(r < 0x100) { stop("vanish: the object has no record"); return false; }
-    const unsigned gen = model_generation;
-    bool deleted = false;
-    bool ok = object_damage_delete(o, &deleted);
-    if(ok) object_damage_end();
-    if(!ok || !deleted || !shadow || gen != model_generation)
-        { if(shadow) stop("vanish: the deletion was not made"); return false; }
+    const int r = thing_rec(o);
+    if(r < 0) { stop("vanish: the object has no record"); return false; }
+    if(!worn_delete(o, r, "vanish")) return false;
     if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST vanish: record %d deleted\n", r);
     return true;
 }
@@ -10983,8 +11003,8 @@ int U6ObjListBridge::torch_burn(Obj *o, int turns)
         return -1;
     if(cmd_on || !txns.empty())
         { stop("torch burn: inside another operation"); return -2; }
-    int r = obj_record(o);
-    if(r < 0x100)
+    int r = thing_rec(o);
+    if(r < 0)
         { stop("torch burn: the torch has no record"); return -2; }
     sync_payload();
     int fuel = m->qty[r] & 0xFF;
@@ -10998,12 +11018,7 @@ int U6ObjListBridge::torch_burn(Obj *o, int turns)
             fprintf(stderr, "U6OBJLIST torch burn: record %d fuel %d -> model %d nuvie %d\n", r, fuel, m->qty[r] & 0xFF, o->qty & 0xFF);
         return 1;
     }
-    const unsigned gen = model_generation;
-    bool deleted = false;
-    bool ok = object_damage_delete(o, &deleted);
-    if(ok) object_damage_end();
-    if(!ok || !deleted || !shadow || gen != model_generation)
-        { if(shadow) stop("torch burn: the deletion was not made"); return -2; }
+    if(!worn_delete(o, r, "torch burn")) return -2;
     if(getenv("U6_OBJLIST_TRACE"))
         fprintf(stderr, "U6OBJLIST torch burn: record %d fuel %d burned out, deleted\n", r, fuel);
     return 0;
@@ -16334,7 +16349,7 @@ int U6ObjListBridge::torch_use(Obj *o, int viewed_slot, bool shown, bool arm, bo
         return -1;
     if(cmd_on || !txns.empty())
         { stop("torch: inside another operation"); return -1; }
-    int r = obj_record(o);
+    int r = thing_rec(o);                                // (plan 112u: also a torch that is an actor's record)
     if(r < 0)
         { stop("torch: the torch has no record"); return -1; }
     sync_payload();
@@ -16424,20 +16439,21 @@ void U6ObjListBridge::torch_use_end(Obj *lit_obj)
                                   && Game::get_game()->get_actor_manager()->get_actor_holding_obj(lit_obj)->get_actor_num() == m->parent(n)
                    // plan 109i-42 §198: 0x32661's single torch in a container keeps its parent (nuvie: still contained)
                    : st == 0x18 ? lit_obj == torch_src && lit_obj->is_in_container() && lit_obj->get_container_obj()
-                                  && obj_record(lit_obj->get_container_obj()) == m->parent(n)
+                                  && thing_rec(lit_obj->get_container_obj()) == m->parent(n)
                    : false;
         if(!where || lit_obj->frame_n != 1 || (m->objw[n] >> 10) != 1 || lit_obj->qty != 0xC8 || (m->qty[n] & 0xFF) != 0xC8
            || lit_obj->quality != (m->qty[n] >> 8) || (lit_obj->status & 0xE6) != (m->flags[n] & 0xE6))   // see U6_STATUS_CMP
             { snprintf(b, sizeof(b), "torch: the lit torch differs (model record %d flags %x parent %d qty %x; nuvie status %x frame %d qty %d quality %d)", n, m->flags[n], m->parent(n), m->qty[n], lit_obj->status, lit_obj->frame_n, lit_obj->qty, lit_obj->quality); stop(b); return; }
         if(torch_made >= 0 && !torch_own)
         {
-            int r = obj_record(torch_src);
+            int r = thing_rec(torch_src);
             if(r < 0 || (m->qty[r] & 0xFF) != (torch_src->qty & 0xFF))
                 { stop("torch: the stack's count differs after the split"); return; }
         }
     }
     else if(!destroyed_bound.empty())
         { stop("torch: nuvie destroyed a bound object"); return; }
+    if(!a_settle(kind == U6Torch::TORCH_LIT ? thing_rec(torch_src) : -1)) return;   // plan 112u: an actor's record as the torch
     verify();
 }
 

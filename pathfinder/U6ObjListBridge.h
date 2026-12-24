@@ -769,6 +769,7 @@ public:
     bool object_damage_alive(Obj *obj, int record);
     bool object_damage_delete(Obj *obj, bool *deleted);
     int torch_burn(Obj *o, int turns);
+    bool worn_delete(Obj *o, int r, const char *what);   // plan 112u
     bool f4c_a_child_vanish(Obj *o);                     // plan 109 §443: 0x194C:17A5 of a representation-A record's child   // [U6 orig] 0x13427..0x1346C (plan 109i-33): 1 lit, 0 burned out (deleted), -1 no shadow, -2 stopped
     // plan 109 §445: the slime split of a representation-A record (0x2C2E5:103-122)
     bool f4c_a_slime_pos(Actor *a, int &x, int &y, int &head, int &head_level);

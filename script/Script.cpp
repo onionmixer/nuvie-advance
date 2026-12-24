@@ -259,6 +259,8 @@ static int nscript_u6_f4c_a(lua_State *L);
 static int nscript_u6_f4c_a_rec(lua_State *L);
 static int nscript_u6_f4c_a_children(lua_State *L);
 static int nscript_u6_f4c_a_child_vanish(lua_State *L);
+static int nscript_u6_worn_children(lua_State *L);
+static int nscript_u6_ring_screen(lua_State *L);
 static int nscript_u6_f4c_a_slime_pos(lua_State *L);
 static int nscript_u6_f4c_a_slime_can(lua_State *L);
 static int nscript_u6_f4c_a_slime_copy(lua_State *L);
@@ -948,6 +950,10 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_f4c_a_children");
    lua_pushcfunction(L, nscript_u6_f4c_a_child_vanish);
    lua_setglobal(L, "u6_f4c_a_child_vanish");
+   lua_pushcfunction(L, nscript_u6_worn_children);
+   lua_setglobal(L, "u6_worn_children");
+   lua_pushcfunction(L, nscript_u6_ring_screen);
+   lua_setglobal(L, "u6_ring_screen");
    lua_pushcfunction(L, nscript_u6_f4c_a_slime_pos);
    lua_setglobal(L, "u6_f4c_a_slime_pos");
    lua_pushcfunction(L, nscript_u6_f4c_a_slime_can);
@@ -3911,7 +3917,7 @@ static int nscript_u6_f4c_a_children(lua_State *L)
 	const int r = a->get_actor_num();
 	std::vector<Obj *> objs;
 	if((a->u6_status_byte() & 0x80) == 0)	// [U6 orig] 13305: not in the party - no walk (plan 112p)
-		{ lua_newtable(L); return 1; }
+		return 0;
 	if(br->own_ring(r))	// [U6 orig] plan 112p: made inside itself - 19D00 / 19D59 give it for ever
 		br->u6_hang("time step", "0x13305");
 	for(int c = mm.first_child(r), g = 0; c >= 0 && g <= U6ObjList::N; c = mm.next_child(r, c), g++)
@@ -4111,6 +4117,46 @@ static int nscript_u6_f4c_a_child_vanish(lua_State *L)
 {
 	Obj *o = nscript_get_obj_from_args(L, 1);
 	lua_pushboolean(L, o != NULL && U6ObjListBridge::get()->f4c_a_child_vanish(o));
+	return 1;
+}
+
+/* [U6 orig] plan 112u: the time step's equipment walk 0x13305:63-138 of a party record - its direct children in chain
+ * order whose state is not 0x10: the readied ones (0x18) and what came out of a bag (state 8: 0x31E2B) until its block is
+ * written out (0x1BA62). Only the types the walk acts on (a lit torch, the rings 0x101 / 0x102, the cloak 0x51), as a
+ * table of objects; nothing without the model */
+static int nscript_u6_worn_children(lua_State *L)
+{
+	uint16 *n = (uint16 *)luaL_checkudata(L, 1, "nuvie.Actor");
+	U6ObjListBridge *br = U6ObjListBridge::get();
+	if(!br->active())
+		return 0;
+	const U6ObjList::Mem &mm = br->model();
+	const int r = (uint8)*n;
+	if(br->own_ring(r))
+		br->u6_hang("time step", "0x13305");
+	std::vector<Obj *> objs;
+	for(int c = mm.first_child(r), g = 0; c >= 0 && g <= U6ObjList::N; c = mm.next_child(r, c), g++)
+	{
+		const int t = mm.objw[c] & 0x3FF;
+		if((mm.flags[c] & 0x18) == 0x10 || !((t == 0x5A && (mm.objw[c] >> 10) == 1) || t == 0x101 || t == 0x102 || t == 0x51))
+			continue;
+		Obj *o = br->thing_of(c);	// (an actor's record can be such a thing: plan 112q)
+		if(!o || o->obj_n != t)
+			{ br->stop("time step: a worn thing's record has no object"); return 0; }
+		objs.push_back(o);
+	}
+	lua_newtable(L);
+	for(size_t i = 0; i < objs.size(); i++) { lua_pushinteger(L, (lua_Integer)(i + 1)); nscript_obj_new(L, objs[i]); lua_settable(L, -3); }
+	return 1;
+}
+
+// [U6 orig] plan 112u: 0x13305:89-90 - ds:2A48 = 1, 0x1297E(1): the redraw when an invisibility ring vanishes (its rain draws)
+static int nscript_u6_ring_screen(lua_State *L)
+{
+	U6ObjListBridge *br = U6ObjListBridge::get();
+	const bool active = br->active();
+	if(active) br->effect_exchange(1);
+	lua_pushboolean(L, Game::get_game()->get_map_window()->u6_effect_screen(1) && br->active() == active);
 	return 1;
 }
 
