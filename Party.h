@@ -115,6 +115,10 @@ class Party {
  void u6_poke_roster(int k, uint8 a); // plan 112s: ds:3533 + k / ds:8E50 written as plain bytes
  void u6_poke_count(uint8 n);
  void u6_poke_name(int k, uint8 v); // plan 112t: ds:3236 + k
+ bool u6_pull_past(int i);          // plan 113l: slot i of a party of more than 16 pulled out of the bytes, the members made of them again
+ bool u6_death_pull(Actor *actor);  // plan 113l: the dead member's (0x2C4C8..0x2C525, before 0x1AFFA); its remove_actor then only refits nuvie's views
+ int u6_pulled = -1; bool u6_pulling = false;
+ bool u6_removed();
  void u6_past_refresh();            // plan 112t: the members past the 16th are the bytes behind the roster, as they are now
  uint8 u6_count() const { return num_in_party; }
  void u6_poked();

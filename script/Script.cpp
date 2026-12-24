@@ -6000,8 +6000,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"page-break-kind")) { MsgScroll *m=g->get_scroll(); lua_pushboolean(L,m->get_page_break()); lua_pushboolean(L,m->u6_break_is_explicit()); return 2; } // plan 109 §513 W6-1b-6b-4a (test only, read-only): a page break, a '*' one
     else if(!strcmp(op,"converse-running")) { lua_pushboolean(L,g->get_converse()->running()); return 1; } // plan 109 §513 W6-1b-6a-2a (test only, read-only)
     else if(!strcmp(op,"converse-stop")) { g->get_converse()->stop(); lua_pushboolean(L,g->get_converse()->running()); return 1; } // plan 109 §513 (test only): Converse::stop, the end "bye" reaches
-    else if(!strcmp(op,"party-remove-tail")) { Party *pt=g->get_party(); int n=pt->get_party_size(); Actor *ac=n>1?pt->get_actor(n-1):NULL; // plan 109 §513 (test only): the living last member leaves
-        if(ac) pt->remove_actor(ac); lua_pushinteger(L,pt->get_party_size()); return 1; }
+    else if(!strcmp(op,"party-remove-tail")) { Party *pt=g->get_party(); int n=pt->get_party_size(); Actor *ac=lua_isnumber(L,2)?g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)):n>1?pt->get_actor(n-1):NULL; // plan 109 §513 (test only): the living last member (plan 113l: or the given actor) leaves
+        if(ac&&lua_isnumber(L,2)) b->converse_leave_drop(ac); if(ac) pt->remove_actor(ac); lua_pushinteger(L,pt->get_party_size()); return 1; }
     else if(!strcmp(op,"converse-start")) { // (test only) Converse::start without Actor.talk's update loop -> started
         Actor *ac=nscript_get_actor_from_args(L,2); lua_pushboolean(L,ac && g->get_converse()->start(ac)); return 1; }
     else if(!strcmp(op,"converse-step")) { // (test only) one Converse::continue_script -> running, the scroll's input open, a page break
@@ -6394,6 +6394,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"omon-tables")) { fprintf(stderr,"SELFTEST TAB %s %s\n",luaL_checkstring(L,2),b->selftest_omon_tables().c_str()); return 0; } // plan 112r (test only, read-only): the per-actor tables, the window, the blocks after ds:3544
     else if(!strcmp(op,"roster-bytes")) { // plan 113k (test only, read-only): ds:3533..3542
         std::string s; char e[4]; for(int i=0;i<16;i++) { snprintf(e,sizeof(e),"%02x",g->get_party()->u6_raw_roster()[i]); s+=e; } snprintf(e,sizeof(e),"%02x",b->ds_get(0x3543)&0xFF); s+=e; lua_pushstring(L,s.c_str()); return 1; }
+    else if(!strcmp(op,"ds-bytes")) { // plan 113l (test only, read-only): n bytes from ds:a ("--": not known)
+        std::string s; char e[4]; const int a=luaL_checkinteger(L,2),n=luaL_checkinteger(L,3); for(int i=0;i<n;i++) { const int v=b->ds_get(a+i); if(v<0) s+="--"; else { snprintf(e,sizeof(e),"%02x",v&0xFF); s+=e; } }
+        lua_pushstring(L,s.c_str()); return 1; }
     else if(!strcmp(op,"party-count")) { g->get_party()->u6_poke_count((uint8)luaL_checkinteger(L,2)); return 0; } // plan 113k (test only): ds:8E50
     else if(!strcmp(op,"teleport")) { // plan 113k (test only): 0x18668(mode, 0, y, x)
         lua_pushboolean(L,b->teleport_wrapper((int)luaL_checkinteger(L,2),(int)luaL_checkinteger(L,3),(int)luaL_checkinteger(L,4),0,-1,-1,true)); return 1; }

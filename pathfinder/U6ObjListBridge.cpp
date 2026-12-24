@@ -7575,7 +7575,14 @@ try
     // [U6 orig] plan 109i-42 §75: the selected member's death inside a gathering runs 0x13B62 with its 0x1838C at
     // 0x2C4DD, before 0x1AFFA - the death look (the actor's word, the blood with its frame) goes onto nuvie's objects
     // first, so the update finds every list event bound; any other prefix (a deletion, a spill, a body) is not translated
-    if(gd_pre && gd_pre(gd_ctx, a))
+    // [U6 orig] plan 113l: with more than 16 in the party the pull 0x2C4F1 changes the worktype pointer and the records' words before
+    // 0x1AFFA makes the corpse of them
+    Party *party = Game::get_game()->get_party();
+    const bool pull = !gd_fn && !split && party->u6_count() > 16 && actor->is_in_party() && party->get_member_num(actor) != 0
+                      && (party->get_member_num(actor) > 0 || ds_get(0x3533 + party->u6_count()) == a);
+    if(pull && Game::get_game()->get_player()->u6_death_selected(actor))
+        { stop("the selected member's death with more than 16 in the party (0x13B62 before the pull: not translated)"); return false; }
+    if((gd_pre && gd_pre(gd_ctx, a)) || pull)
     {
         bool plain = !s.complex && s.bodies.empty() && s.self_freed < 0 && !s.aborted;
         for(size_t i = 0; i < s.acts.size() && plain; i++)
@@ -7584,7 +7591,8 @@ try
             plain = (k.kind == U6Death::ACT_WORD && k.r == a) || k.kind == U6Combat::ACT_CREATE || k.kind == U6Switch::ACT_OBJW;
         }
         if(!plain || model_broken())
-            { stop("death: the selected member's death look in a gathering is not a word and blood (not translated)"); return false; }
+            { stop(pull ? "death: the look of a member's death with more than 16 in the party is not a word and blood (not translated)"
+                        : "death: the selected member's death look in a gathering is not a word and blood (not translated)"); return false; }
         attack_apply(s.acts, "death look");
         if(!shadow)
             return false;
@@ -7594,9 +7602,22 @@ try
     // between 0x2B5A4 and 0x1AFFA (0x2C4A2..0x2C525)
     if(gd_fn)
         gd_fn(gd_ctx, a);
+    if(pull)
+    {
+        actor->u6_set_worktype_byte(0);                  // 0x2C49F, through the pointer as it is before the pull
+        death_keep_wt = a;                               // (Lua's own write would go through the new one)
+        if(!party->u6_death_pull(actor))
+            { stop("death: the member is not in the roster to be pulled"); return false; }
+        if(m->objw[a] == 0)
+            { stop("death: the pull made the dead member's word 0 (0x1AFFA makes no corpse: not translated)"); return false; }
+        s.objw_m1 = tp[0].seg;                           // ds:3546
+    }
     if(!shadow)
         return false;
     const int corpse_rec = U6Death::corpse(s, a);
+    // [U6 orig] plan 113l: 0x1AFFA's last 0x1B26F (0x1B578) - inside a gathering gather_hazard does it
+    if(!gd_fn && corpse_rec >= 0 && m->Z(a) == 0xF && !step_damage_suppressed())
+        actor->set_movement_flags(actor->get_movement_flags() & 0xF7);
     if(m->pred_cycle) u6_hang("death", "0x1AB25");
     m->pred_bound = false;
     // [U6 orig] plan 112o: a cut actor whose 0x1AB25 finds no predecessor (the square cache was made again since) - 0x1AFFA makes the
@@ -15355,13 +15376,14 @@ bool U6ObjListBridge::ds_put(int a, int v)
     if(a >= 0x67E4 && a < 0x6824) { tm->u6_poke_anim(0, a - 0x67E4, (uint8)v); return true; }
     if(a >= 0x9DF5 && a < 0x9E35) { tm->u6_poke_anim(1, a - 0x9DF5, (uint8)v); return true; }
     if(a >= 0x9495 && a < 0x94B5) { tm->u6_poke_anim(2, a - 0x9495, (uint8)v); return true; }
-    // made again by every redraw (94B5 view, ACAB light) or the mouse driver's (3416); 8E4A is written at the start only; 9E4F..9FAA
+    // made again by every redraw (94B5 view, ACAB light) or the mouse driver's; 8E4A is written at the start only; 9E4F..9FAA
     // is read by no code but the flag byte ds:9F01, which 0x31F33 / 0x3525F / 0x36E85 set before they read it
-    if((a >= 0x94B5 && a < 0x9AF5) || (a >= 0xACAB && a < 0xB2EB) || (a >= 0x3416 && a < 0x341E) || a == 0x8E4A || a == 0x8E4B || (a >= 0x9E4F && a < 0x9FAB))
+    if(a >= 0x3416 && a < 0x342F) { ds3416[a - 0x3416] = (uint8)v; return true; }   // (plan 113l: the names of a party past 16 are copied through it)
+    if((a >= 0x94B5 && a < 0x9AF5) || (a >= 0xACAB && a < 0xB2EB) || a == 0x8E4A || a == 0x8E4B || (a >= 0x9E4F && a < 0x9FAB))
         return true;
-    // plan 112s: the mouse driver's structures (341E.., 9E3D..: read only with a mouse, ds:01D0; the reference environment has none), ds:3543
+    // plan 112s: the mouse driver's structures (9E3D..: read only with a mouse, ds:01D0; the reference environment has none), ds:3543
     // (written only, but for a party of more than 16), the arena's start ds:B3F3 (the start only)
-    if((a >= 0x341E && a < 0x342F) || (a >= 0x9E3D && a < 0x9E4F) || (a >= 0xB3F3 && a < 0xB3F7)) return true;
+    if((a >= 0x9E3D && a < 0x9E4F) || (a >= 0xB3F3 && a < 0xB3F7)) return true;
     if(a == 0x3543) { ds3543 = v; return true; }
     Party *party = Game::get_game()->get_party();
     if(a >= 0x3533 && a < 0x3543) { party->u6_poke_roster(a - 0x3533, (uint8)v); return true; }
@@ -15404,6 +15426,7 @@ int U6ObjListBridge::ds_get(int a)
     if(a >= 0x3236 && a < 0x3316) return (uint8)party->u6_raw_names()[a - 0x3236];
     if(a == 0x8E50) return party->u6_count();
     if(a == 0x3543) return ds3543;
+    if(a >= 0x3416 && a < 0x342F) return ds3416[a - 0x3416];
     ref_init();
     for(int p = 0; p < TP_N; p++)
         if(a >= tp_at[p] && a < tp_at[p] + 4) return ((uint32)(tp[p].seg << 16 | tp[p].off) >> (8 * (a - tp_at[p]))) & 0xFF;
@@ -15685,6 +15708,29 @@ bool U6ObjListBridge::code_turn(int op)
 }
 
 bool U6ObjListBridge::ds_poke(int a, int v) { return ref_poke(REF_DS + (a & 0xFFFF), v); }
+
+// [U6 orig] plan 113l: 0x2C4F1..0x2C51F / 0x1F048's loop, byte by byte; nuvie's actors get their words after the last one
+bool U6ObjListBridge::roster_pull(int u, int n)
+{
+    if(!shadow) return false;
+    {
+        struct Busy { bool &b; bool w; Busy(bool &x) : b(x), w(x) { b = true; } ~Busy() { b = w; } } busy(omon_busy);
+        for(; u < n && shadow; u++)
+        {
+            int v = ds_get(0x3534 + u);
+            if(v < 0) { stop("a party member's number is read from a variable whose bytes are not known (not translated)"); return false; }
+            if(!ds_poke(0x3533 + u, v)) return false;
+            for(int c = 0; ; c++)                         // 0x3C20E: to the NUL
+            {
+                v = c < 0x1000 ? ds_get(0x3244 + 14 * u + c) : -1;
+                if(v < 0) { stop("a party name is copied from a variable whose bytes are not known (not translated)"); return false; }
+                if(!ds_poke(0x3236 + 14 * u + c, v)) return false;
+                if(!v) break;
+            }
+        }
+    }
+    return shadow && omon_sync();
+}
 
 // The display driver's own memory (45AA:0, U6MCGA.DRV): 0x88 each tile's picture (a paragraph; 0: not in the cache), 0x1088 its
 // kind (0 plain, 1 with holes, 2 / 3 coded; bits 2..3 the file's), 0x1888 the page of the object tiles 0x200.., 0x1E88 the pages'

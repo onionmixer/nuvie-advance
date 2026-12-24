@@ -3130,6 +3130,7 @@ bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
     if(keep_wt) *keep_wt = kept;
     if(generation != bridge->generation() || (active && (!translated || !bridge->active())))
     {
+        party->u6_pulled = -1;                            // plan 113l: refused after the pull - no removal follows
         if(refused) *refused = true;
         return false;
     }
@@ -3188,7 +3189,7 @@ bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
         fprintf(stderr, "U6OBJLIST death: split slime %d - status 0x80, no roster removal (the original finds no slot)\n", id_n);
     if(is_in_party() && !slot0 && !split_slime)
     {
-        bool sel = player->u6_death_selected(this); // plan 109 S14b-4 / S15b: 0x13B62's erase before the compression (2C2E5:167-171)
+        bool sel = party->u6_pulled != id_n && player->u6_death_selected(this); // plan 109 S14b-4 / S15b: 0x13B62's erase before the compression (2C2E5:167-171)
         if(sel) game->get_event()->u6_erase_any();
         party->remove_actor(this, true);
         if(sel)

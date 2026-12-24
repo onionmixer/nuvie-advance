@@ -638,6 +638,8 @@ public:
     bool code_turn(int op);                              // 0: 0x2AB7A begins, 1: 0x29BDA
     bool files_moved();                                  // the buffer all file reads go through is elsewhere, or DOS's own data changed
     bool ds_poke(int a, int v);
+    bool roster_pull(int u, int n);                       // plan 113l
+    uint8 ds3416[25] = { 0 };                             // plan 113l: ds:3416..342E, the mouse driver's block (no mouse: zeros)
     std::vector<uint8> ref_win, ref_win_known, ref_load_home; bool ref_win_on = false;
     std::vector<uint8> tile_mem, tfx[3], tfx_known[3]; std::vector<bool> bt_unknown; bool tile_alt = false; int tile_top = 0;
     void ref_init();

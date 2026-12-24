@@ -117,7 +117,7 @@ bool Party::load(NuvieIO *objlist)
 
  objlist->seek(OBJLIST_OFFSET_NUM_IN_PARTY);
  num_in_party = objlist->read1();
- u6_dead_kept.clear();
+ u6_dead_kept.clear(); u6_pulled = -1;
 
 
  objlist->seek(OBJLIST_OFFSET_PARTY_NAMES);
@@ -299,6 +299,7 @@ void Party::u6_names_strcpy(int dst, int src)
  * stays, no status bit or worktype changes on either actor; a slot past the count is storage only */
 void Party::u6_poke_roster(int k, uint8 a)
 {
+ if(u6_pulling) { u6_roster_raw[k] = a; return; }   // plan 113l: the members are made of the bytes after the pull
  u6_raw_sync();
  const bool sel = k < num_in_party && game->get_player()->u6_selected_slot() == k;
  uint16 cx = 0, cy = 0;
@@ -322,7 +323,7 @@ void Party::u6_poke_name(int k, uint8 v)
 {
  u6_names_raw[k] = (char)v;
  const int n = k / 14;
- if(n < num_in_party)
+ if(n < num_in_party && !u6_pulling)
    {
     memcpy(member[n].name, u6_names_raw + n * 14, PARTY_NAME_MAX_LENGTH + 1);
     member[n].name[PARTY_NAME_MAX_LENGTH] = '\0';
@@ -396,9 +397,80 @@ void Party::u6_raw_sync()
 }
 
 
+/* [U6 orig] plan 113l: 0x2C4F1..0x2C522 (0x1F048's the same) with ds:8E50 past 16: roster[u] = roster[u + 1] and the name's strcpy, u up to
+ * n - 1, run over ds:3543, the worktype table's pointer, the records' words and from the names over the DEX table, the mouse block, the
+ * combat targets' pointer, INT and (n >= 56) the roster itself. The members are what the bytes say afterwards */
+bool Party::u6_pull_past(int i)
+{
+ Player *player = game->get_player();
+ u6_raw_sync();
+ const int n = num_in_party;
+ uint16 cx = 0, cy = 0;
+ game->get_map_window()->u6_effect_centre(cx, cy);
+ u6_pulling = true;
+ const bool ok = U6ObjListBridge::get()->roster_pull(i, n);
+ u6_pulling = false;
+ for(int k = i; k + 1 < n; k++)
+   member[k] = member[k + 1];
+ num_in_party--;
+ if(!ok)                                                 // (stopped inside the pull: the members shifted, as nuvie's own)
+  {
+   for(int k = 0; k < num_in_party && k < 16; k++)
+     u6_roster_raw[k] = member[k].actor->get_actor_num();
+   return false;
+  }
+ for(int k = 0; k < num_in_party && k < 16; k++)
+  {
+   member[k].actor = actor_manager->get_actor(u6_roster_raw[k]);
+   memcpy(member[k].name, u6_names_raw + k * 14, PARTY_NAME_MAX_LENGTH + 1);
+   member[k].name[PARTY_NAME_MAX_LENGTH] = '\0';
+  }
+ u6_past_refresh();
+ if(num_in_party >= 16)                                  // roster[n] (2C54 == 8E50 reads it): the refresh stops before it
+  {
+   const int a = U6ObjListBridge::get()->ds_get(0x3533 + num_in_party);
+   if(a >= 0) { u6_roster_raw[num_in_party] = (uint8)a; member[num_in_party].actor = actor_manager->get_actor((uint8)a); }
+  }
+ const sint8 sel = player->u6_selected_slot();
+ if(sel >= 0 && sel < num_in_party && !player->u6_aboard() && member[sel].actor != player->get_actor())
+  {   // (as u6_poke_roster: the selected slot's byte is another actor now)
+   player->u6_select_raw(member[sel].actor);
+   player->u6_sel_slot = sel;
+   game->get_map_window()->u6_centre_override(true, cx, cy);
+  }
+ return U6ObjListBridge::get()->active();
+}
+
+bool Party::u6_death_pull(Actor *actor)
+{
+ u6_raw_sync();
+ for(int i = 1; i <= num_in_party; i++)                  // (0x2C4B8: slot n too)
+   if((i < num_in_party ? (int)member[i].actor->id_n : U6ObjListBridge::get()->ds_get(0x3533 + i)) == actor->id_n)
+    {
+     Player *player = game->get_player();
+     player->u6_remove_party_slot(i);
+     if(player->u6_cast_win && player->u6_cast_sel > i)
+       player->u6_cast_sel--;
+     if(!u6_pull_past(i))
+       return false;
+     game->get_view_manager()->u6_set_033a();             // 0x2C525
+     if(contains_actor(actor))
+       u6_dead_kept.insert(actor->get_actor_num());       // (plan 109 §377: one slot only)
+     u6_pulled = actor->id_n;
+     return true;
+    }
+ return false;
+}
+
 // remove actor from member array shuffle remaining actors down if required.
 bool Party::remove_actor(Actor *actor, bool keep_party_flag)
 {
+ if(u6_pulled >= 0 && u6_pulled == actor->id_n)            // plan 113l: its bytes went before the corpse was made
+  {
+   u6_pulled = -1;
+   Game::get_game()->get_event()->set_control_cheat(false);
+   return u6_removed();
+  }
  if(defer_removing_dead_members) //we don't want to remove member while inside the Party::follow() method.
 	 return true;
  Game::get_game()->get_event()->set_control_cheat(false);
@@ -409,7 +481,8 @@ bool Party::remove_actor(Actor *actor, bool keep_party_flag)
    if(member[i].actor->id_n == actor->id_n)
      {
       if(game->get_game_type() == NUVIE_GAME_U6) game->get_player()->u6_remove_party_slot(i);
-      if(keep_party_flag == false)
+      const bool past = num_in_party > 16 && U6ObjListBridge::get()->active(); // plan 113l
+      if(keep_party_flag == false && !past)
       {
         for(int j = 0; j < member[i].actor->get_num_light_sources(); j++)
           subtract_light_source();
@@ -419,7 +492,19 @@ bool Party::remove_actor(Actor *actor, bool keep_party_flag)
       if(game->get_game_type() == NUVIE_GAME_U6 && game->get_player()->u6_cast_win && game->get_player()->u6_cast_sel > i)
         game->get_player()->u6_cast_sel--;
       // [U6 orig] plan 109 S15a: 0x1F048:23 / 0x2C2E5:174 pull i < n down - the old tail [n] becomes the new [n]
-      u6_past_refresh();
+      if(past)
+        {
+         if(actor->is_alive() == false && game->get_game_type() == NUVIE_GAME_U6)
+           { U6ObjListBridge::get()->stop("a member's death with more than 16 in the party: the roster is pulled after the corpse was made (0x2C4F1 is before 0x1AFFA: not translated here)"); return true; }
+         u6_pull_past(i);
+         if(keep_party_flag == false)                       // [U6 orig] 0x1F048 writes the status and the worktype after the pull, through the pointer as it is then
+          {
+           for(int j = 0; j < actor->get_num_light_sources(); j++)
+             subtract_light_source();
+           actor->set_in_party(false);
+          }
+         return u6_removed();
+        }
       for(int j = i; j < num_in_party && (j + 1 < 16 || U6ObjListBridge::get()->active()); j++)
         {
          if(j + 1 >= 16) // plan 112t
@@ -448,6 +533,16 @@ bool Party::remove_actor(Actor *actor, bool keep_party_flag)
       if(game->get_game_type() == NUVIE_GAME_U6 && actor->is_alive() == false && contains_actor(actor))
         u6_dead_kept.insert(actor->get_actor_num());
 
+      return u6_removed();
+     }
+  }
+
+ return false;
+}
+
+// nuvie's side of a removal: the formation offsets and the shown view
+bool Party::u6_removed()
+{
       reform_party();
       if(game->is_new_style())
       {
@@ -465,10 +560,6 @@ bool Party::remove_actor(Actor *actor, bool keep_party_flag)
       else if(cur_view)
         cur_view->set_party_member(cur_view->get_party_member_num()); // needed if a middle party member dies
       return true;
-     }
-  }
-
- return false;
 }
 
 /* [U6 orig] plan 112d: 0x2548E - ds:8E50 = 1 after Armageddon: no slot is moved, no status bit cleared, the roster and
