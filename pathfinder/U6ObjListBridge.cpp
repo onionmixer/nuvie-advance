@@ -5361,8 +5361,18 @@ void U6ObjListBridge::f4a_frame(int x0, int y0, int x1, int y1, int z)
     for(int r = 0; r < 0x100; r++)                       // (plan 109 §480b, codex: record 0 can be cut - the load's 0x1B59D)
         // (plan 109 §493, codex: or an actor record the main list no longer reaches without a cut mark - record 0 aboard
         // after a relocation into the cut chain; 1CB82's rectangle walk cannot draw it either)
-        if((m->dropped[r] || m->objw[r] != 0) && !live[r] && (m->flags[r] & 0x18) == 0 && !shown[r])
+        // plan 113h: or one the main list reaches past the walk's stale cache start (not at the map's seam: nuvie's rectangle wraps, 19E9E's is clamped)
+        if((m->dropped[r] || m->objw[r] != 0) && (!live[r] || (m->ghost_ok && m->objw[r] != 0 && x1 <= (z ? 0xFF : 0x3FF))) && (m->flags[r] & 0x18) == 0 && !shown[r])
             { f4a_hide_actors.insert(r); if(hidden.size() < 160) { char e[24]; snprintf(e, sizeof(e), " a%d", r); hidden += e; } }
+    // [U6 orig] plan 113h: a deleted record 0x27FE6 gave its word back is drawn once the main list runs into the actor free chain
+    // and the walk comes to it (0x1CB82 asks for no more than the record)
+    for(int r = 1; m->ghost_ok && r < 0x100; r++)
+    {
+        Actor *a = shown[r] && live[r] && m->objw[r] != 0 && m->Z(r) != 0xF ? Game::get_game()->get_actor_manager()->get_actor((uint8)r) : NULL;
+        if(!a || a->is_visible() || a->get_obj_n() != (m->objw[r] & 0x3FF) || a->get_x() != m->X(r) || a->get_y() != m->Y(r) || a->get_z() != m->Z(r)) continue;
+        a->show();
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST free L frame: record %d (type %x at %d,%d,%d) back on the main list is drawn\n", r, m->objw[r] & 0x3FF, m->X(r), m->Y(r), m->Z(r));
+    }
     for(int r = 0x100; r < U6ObjList::N; r++)
     {
         if(!m->dropped[r] || live[r] || (m->flags[r] & 0x18) != 0 || shown[r] || !rec_obj[r] || f4a_parked.count(rec_obj[r]))
@@ -9832,8 +9842,8 @@ bool U6ObjListBridge::armageddon()
             U6Death::del_actor_listed(s, r);
             if(w == 0)
             {
-                bool plain = trial->pred_fail == pf + 1 && trial->actor_free_n == fn && s.bodies.empty() && !s.complex;
-                for(size_t i = 0; i < s.acts.size(); i++) if(s.acts[i].r != r) plain = false;
+                bool plain = (trial->pred_fail == pf + 1 || (trial->ghost_ok && trial->pred_fail == pf)) && trial->actor_free_n == fn && s.bodies.empty() && !s.complex;
+                for(size_t i = 0; i < s.acts.size(); i++) if(s.acts[i].r != r) plain = false;   // (plan 113h: a second Armageddon - Mem::del takes the miss itself)
                 if(!plain) { snprintf(b, sizeof(b), "armageddon: the empty record %d is not a plain free one (not translated)", r); stop(b); return false; }
                 trial->pred_fail = pf; trial->pred_miss_kept = kept; trial->events = base.events;
             }

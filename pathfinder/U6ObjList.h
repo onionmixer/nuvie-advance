@@ -923,7 +923,7 @@ public:
         if(i1 < 0 && del_cut_ok && r >= 0 && r < N && !dropped.empty() && dropped[r] && !reachable(r) && pred_fail > 0)
             { pred_fail--; del_cut_miss.push_back(r); }
         else if(i1 < 0 && r == del_off && pred_fail > 0) pred_fail--;   // plan 112i
-        else if(i1 < 0 && t != 0 && pred_fail > 0 && off_chain(r) && !reachable(r)) pred_fail--;   // plan 112e
+        else if(i1 < 0 && pred_fail > 0 && ((t != 0 && off_chain(r)) || free_miss(r))) pred_fail--;   // plan 112e / 113h (word 0: 0x1AE6A's walk comes to the free records on the main list)
         else if(i1 < 0) pred_miss_kept = r * 4 + 1;
         last_pred = i1;                                  // §290: 0x1ADCA mov [bp-2], ax
         if(i1 >= 0)
@@ -1172,6 +1172,10 @@ public:
     // gives it the sleeper's word 0x92 on its bed - a record with a word off the map chain, as those above
     bool unlinked[0x100] = {};
     bool off_chain(int r) const { return r >= 0 && r < 0x100 && ((ghost_ok && actor_on_free(r)) || unlinked[r]) && !reachable(r); }   // (plan 112r: past the junction the actor free chain can run through the main list)
+    // [U6 orig] plan 113h: a deleted actor's record that was a thing leaves the main list running into the actor free chain, and what
+    // followed it is on no list - but still in the square cache. 0x197BA starts below the window at the cache's last record: from
+    // there 0x1AB25 meets no record of the main list any more and returns -1, for a record the main list does reach as well
+    bool free_miss(int r) const { return ghost_ok && actor_on_free(r); }
     bool actor_on_free(int r) const
     {
         if(r < 0 || r >= 0x100) return false;
@@ -1209,7 +1213,7 @@ public:
             if(reloc_cut_ok && r >= 0 && r < N && !dropped.empty() && dropped[r] && !reachable(r) && pred_fail > 0
                && (reloc_cut_only.empty() || std::find(reloc_cut_only.begin(), reloc_cut_only.end(), r) != reloc_cut_only.end()))
                 { pred_fail--; reloc_cut_miss.push_back(r); }
-            else if(pred_fail > 0 && off_chain(r) && !reachable(r)) pred_fail--;   // plan 112e
+            else if(pred_fail > 0 && (off_chain(r) || free_miss(r))) pred_fail--;   // plan 112e / 113h
             else pred_miss_kept = r * 4 + 2;
             return -1;
         }
