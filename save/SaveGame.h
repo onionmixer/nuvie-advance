@@ -90,12 +90,15 @@ class SaveGame
  bool save(const char *filename, std::string *save_description);
 
 
+ static int u6_slot_portrait(const char *filename);   // plan 112w: a U6 save's OBJLIST 0x1C72, -1 when it is not loaded
+
  uint16 get_num_saves() { return header.num_saves; };
 
  protected:
 
  bool load_objlist();
  bool save_objlist();
+ void start_flags_clear();
  bool save_thumbnail(NuvieIOFileWrite *savefile);
  bool load_images(NuvieIOFileRead *loadfile);
 

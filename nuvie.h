@@ -37,6 +37,8 @@ class Nuvie
  Screen *screen;
  Script *script;
  Game *game;
+ bool intro_played;
+ bool intro_again;
 
  public:
 
@@ -46,6 +48,7 @@ class Nuvie
 
    bool init(int argc, char **argv);
    bool play();
+   bool u6_intro_again() const { return intro_again; } // plan 112w: init() ended to start the program again
 
    protected:
 

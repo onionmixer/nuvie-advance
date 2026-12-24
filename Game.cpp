@@ -217,7 +217,47 @@ Game::~Game()
     if(keybinder) delete keybinder;
 }
 
-bool Game::loadGame(Script *s)
+/* [U6 orig] plan 112w, main 0x11F06-0x11F5A: a savegame with no character (ds:2CCB 0). The screen has its frame and the
+ * command icons only (0x11E93-0x11ED1); the message, a key or a button (0x17099), then ultima6.exe runs again. Returns
+ * true for that, false when the window is closed */
+bool Game::u6_no_character()
+{
+	SDL_Event e;
+
+	ConsoleHide();
+	background->Show();
+	command_bar->u6_set_icons_only(true);
+	command_bar->Show();
+	scroll->Show();
+	scroll->display_string("You must first create or transfer a character. ");
+	for(;;)
+	{
+		gui->Display();
+		if(cursor)
+			cursor->display();
+		screen->preformUpdate();
+		sound_manager->update();
+		while(SDL_PollEvent(&e))
+		{
+			if(e.type == SDL_QUIT)
+				return false;
+			if(e.type == SDL_MOUSEBUTTONDOWN && (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT))
+				return true;
+			if(e.type == SDL_KEYDOWN)
+				switch(e.key.keysym.sym)
+				{
+					case SDLK_LSHIFT: case SDLK_RSHIFT: case SDLK_LCTRL: case SDLK_RCTRL: case SDLK_LALT: case SDLK_RALT:
+					case SDLK_CAPSLOCK:
+						break;                      // no key for the BIOS
+					default:
+						return true;
+				}
+		}
+		SDL_Delay(20);
+	}
+}
+
+bool Game::loadGame(Script *s, bool u6_after_intro)
 {
    dither = new Dither(config);
 
@@ -352,6 +392,13 @@ bool Game::loadGame(Script *s)
      magic->init(event);
    }
    
+   if(game_type == NUVIE_GAME_U6 && u6_after_intro && save_manager->u6_current_portrait() == 0)
+   {
+    u6_again = u6_no_character();
+    u6_quit = !u6_again;
+    return false;
+   }
+
    if(save_manager->load_save() == false)
    {
     return false;

@@ -578,7 +578,7 @@ bool SaveGame::load_images(NuvieIOFileRead *loadfile)
 
 /* plan 109 S7e S3: the objlist part of the slot's previous .sav (an original image, marker 1: after the 0x45 block
  * images) - the original's OBJLIST is still the previous save's when its save stops in the re-read */
-static bool u6_slot_objlist(const char *filename, std::vector<unsigned char> &out)
+static bool u6_slot_objlist(const char *filename, std::vector<unsigned char> &out, bool any = false)   // any: without images too
 {
  NuvieIOFileRead old;
  if(!old.open(filename)) return false;
@@ -588,9 +588,10 @@ static bool u6_slot_objlist(const char *filename, std::vector<unsigned char> &ou
  old.readToBuf(&d[0], size);
  old.close();
  size_t pos = 2 + 11 + 2 + 2 + MAX_SAVE_DESC_LENGTH + 14 + 1 + 4 + 2 + MAPWINDOW_THUMBNAIL_SIZE * MAPWINDOW_THUMBNAIL_SIZE * 3;
- if(pos >= size || d[pos] != 1) return false;
+ if(pos >= size || (d[pos] != 1 && !any)) return false;
+ const int blocks = d[pos] == 1 ? 0x45 : 0x47;   // without images: the inventories and the eggs come first
  pos++;
- for(int blk = 0; blk < 0x45; blk++)
+ for(int blk = 0; blk < blocks; blk++)
    {
     if(pos + 2 > size) return false;
     size_t n = d[pos] | (d[pos + 1] << 8);
@@ -599,6 +600,33 @@ static bool u6_slot_objlist(const char *filename, std::vector<unsigned char> &ou
    }
  out.assign(d.begin() + pos, d.end());
  return !out.empty();
+}
+
+/* [U6 orig] plan 112w: the portrait byte ds:2CCB (OBJLIST 0x1C72: 0 = no character) of a nuvie save, -1 when load()
+ * refuses the file (no save, another version) */
+int SaveGame::u6_slot_portrait(const char *filename)
+{
+ NuvieIOFileRead f;
+ if(!f.open(filename)) return -1;
+ uint16 version = f.get_size() >= 2 ? f.read2() : 0;
+ f.close();
+ if(version != NUVIE_SAVE_VERSION && !(version == NUVIE_SAVE_VERSION_V4 && getenv("U6_SELFTEST"))) return -1;
+ std::vector<unsigned char> o;
+ if(!u6_slot_objlist(filename, o, true) || o.size() < 0x1C73) return -1;
+ return o[0x1C72];
+}
+
+/* the first save of a new character, or of a game started on the install program's savegame (plan 112w): from now on the
+ * saves are what a start loads. Called once the file is written - a save that fails leaves the start as it was */
+void SaveGame::start_flags_clear()
+{
+ bool newgame, fresh;
+ std::string key = config_get_game_key(config) + "/new_savegame";
+ config->value("config/newgame", newgame, false);
+ config->value(key, fresh, false);
+ if(newgame) config->set("config/newgame", false);
+ if(fresh) config->set(key, false);
+ if(newgame || fresh) config->write();
 }
 
 bool SaveGame::save(const char *filename, std::string *save_description)
@@ -721,13 +749,6 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     if(getenv("U6_OBJLIST_TRACE") && probe == 0)
       fprintf(stderr, "U6OBJLIST save: S7e ordinal save, the re-read determined (stage 3c)\n");
    }
- bool newgame;
- config->value("config/newgame", newgame, false);
- if(newgame) {
-    config->set("config/newgame", false);
-    config->write();
- }
-
  // plan 109 schedule S6f: a refused older nuvie save in the target slot is kept aside, not overwritten (codex)
  {
    NuvieIOFileRead old;
@@ -803,6 +824,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     savefile->writeBuf(&s3_prev_objlist[0], s3_prev_objlist.size());
     savefile->close();
     delete savefile;
+    start_flags_clear();
     if(getenv("U6_OBJLIST_TRACE"))
       fprintf(stderr, "U6OBJLIST save: S7e mixed save written (new blocks, the previous objlist %u bytes); %s %s\n", (unsigned)s3_prev_objlist.size(),
               strcmp(U6ObjListBridge::get()->save_probe_site, "0x1BE84") ? "the re-read stops at" : "the re-read's parent cycle at", U6ObjListBridge::get()->save_probe_site);
@@ -864,6 +886,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     savefile->writeBuf(objlist.get_raw_data(), objlist.get_size());
     savefile->close();
     delete savefile;
+    start_flags_clear();
     if(getenv("U6_OBJLIST_TRACE"))
       fprintf(stderr, "U6OBJLIST save: F4e save written (the trial's blocks, its actor records, the worktype bytes at %04X:0008)\n", eb->f4e_w & 0xFFFF);
     { std::vector<std::vector<uint8> > im2; std::vector<uint8> ar2; eb->save_prepare(im2, ar2); }   // (the live model's write-out and re-read)
@@ -913,6 +936,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     savefile->writeBuf(objlist.get_raw_data(), objlist.get_size());
     savefile->close();
     delete savefile;
+    start_flags_clear();
     obj_manager->u6_save_window_reset();
     MapCoord l = player->get_actor()->get_location();
     Game::get_game()->get_map_window()->u6_effect_centre(l.x, l.y); // [U6 orig] 0x151D8 -> 0x1838C on the centre (plan 109i-41a-2)
@@ -947,6 +971,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
  savefile->close();
 
  delete savefile;
+ start_flags_clear();
 
  if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
    Game::get_game()->get_view_manager()->u6_set_033a(); // [U6 orig] plan 109 §513 2b-4a: 0x15207

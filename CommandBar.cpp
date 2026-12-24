@@ -459,7 +459,8 @@ void CommandBar::Display(bool full_redraw)
         else if(game->is_original_plus_cutoff_map() && area.x != game->get_game_x_offset()) // over null background so clear area where text is displayed
             screen->clear(area.x + 2, area.y, area.w -2, area.h -16, NULL);
 
-        display_information();
+        if(!u6_icons_only)
+            display_information();
         for(uint32 i = 0; i < 10; i++)
             screen->blit(area.x+i*16, area.y+8, icon[i]->data, 8, 16, 16, 16);
 

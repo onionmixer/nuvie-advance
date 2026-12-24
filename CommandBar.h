@@ -53,6 +53,7 @@ protected:
     U6Shape *background; // used to display the WoU command bar backgrounds
 
     sint8 selected_action; // underlined icon (-1 = none)
+    bool u6_icons_only = false; // plan 112w: no date and wind line yet
     bool combat_mode; // state of combat icon
     std::string wind; // wind direction
     void fill_square(uint8 pal_index);
@@ -80,6 +81,7 @@ public:
                                             update_display = true; }
     bool try_selected_action(sint8 command_num = -1);
     bool try_selected_action_a9();
+    void u6_set_icons_only(bool only) { u6_icons_only = only; update_display = true; }
     sint8 get_selected_action() { return selected_action;}
 
     uint16 callback(uint16 msg, CallBack *caller, void * data);

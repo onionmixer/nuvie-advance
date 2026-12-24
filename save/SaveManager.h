@@ -70,6 +70,8 @@ class SaveManager : public GUI_CallBack
  bool load_save();
  bool load_save_startup();
  bool load_latest_save();
+ int u6_current_portrait();                    // plan 112w: ds:2CCB of the savegame a start would load
+ static bool u6_game_in_progress(Configuration *cfg); // plan 112w: u.exe 0x14066's check, before there is a game
 
  void create_dialog();
  SaveDialog *get_dialog() { return dialog; }

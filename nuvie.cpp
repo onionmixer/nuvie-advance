@@ -59,6 +59,8 @@ Nuvie::Nuvie()
  screen = NULL;
  script = NULL;
  game = NULL;
+ intro_played = false;
+ intro_again = false;
 }
 
 Nuvie::~Nuvie()
@@ -84,6 +86,7 @@ bool Nuvie::init(int argc, char **argv)
  bool play_ending = false;
  bool show_virtue_msg = false;
  bool reset_video = false;
+ bool new_savegame = false;
 
  if(argc > 1)
  {
@@ -91,6 +94,11 @@ bool Nuvie::init(int argc, char **argv)
     {
       reset_video = true;
       game_type = NUVIE_GAME_NONE;
+    }
+    else if(strcmp(argv[1],"--new-savegame")==0)
+    {
+      new_savegame = true;
+      game_type = NUVIE_GAME_U6;
     }
     else
       game_type = get_game_type(argv[1]);
@@ -113,6 +121,8 @@ bool Nuvie::init(int argc, char **argv)
    }
    else if(strcmp(argv[2],"--reset-video")==0)
      reset_video = true;
+   else if(strcmp(argv[2],"--new-savegame")==0 && game_type == NUVIE_GAME_U6)
+     new_savegame = true;
  }
  //find and load config file
  if(initConfig() == false)
@@ -123,6 +133,14 @@ bool Nuvie::init(int argc, char **argv)
  else if(reset_video)
  {
     set_safe_video_settings();
+    config->write();
+ }
+ // [U6 orig] plan 112w: install.exe's "1. Start a new character" (0x11EE9: a savegame made of the install files, with no
+ // character). The original writes over the old savegame; the saves here stay, only the start does not load them
+ if(new_savegame)
+ {
+    config->set("config/ultima6/new_savegame", true);
+    config->set("config/newgame", false);
     config->write();
  }
  //load SDL screen and scaler if selected.
@@ -199,9 +217,16 @@ bool Nuvie::init(int argc, char **argv)
 	return false;
  }
 
- if(game->loadGame(script) == false)
+ if(game->loadGame(script, intro_played) == false)
    {
+    intro_again = game->u6_intro_again();
+    if(intro_again || game->u6_closed())
+      {
+       ConsoleDelete();                         // (nothing to read there; the destructor ends the game as after play)
+       return false;
+      }
     delete game;
+    game = NULL;
     return false;
    }
 
@@ -690,6 +715,7 @@ bool Nuvie::playIntro()
 	if(skip_intro)
 		return true;
 
+	intro_played = true;
 	if(script->play_cutscene("/intro.lua"))
 	{
 		bool should_quit = false;

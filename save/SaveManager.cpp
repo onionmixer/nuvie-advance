@@ -92,7 +92,7 @@ bool SaveManager::init()
     savedir.assign("");
 #elif defined(__linux__)
     DEBUG(0,LEVEL_WARNING,"savedir config variable not found. Using ~/.nuvie for saves.\n");
-    savedir = getenv("HOME");
+    savedir = getenv("HOME") ? getenv("HOME") : ".";
     savedir += "/.nuvie";
     if(directory_exists(savedir.c_str()) == false && !savedir.empty()) {
       // try to create the save dir if it doesn't exist
@@ -151,7 +151,64 @@ bool SaveManager::load_save_startup()
 		return savegame->load_new();
 	}
 
+	// [U6 orig] plan 112w: the install program has made a new savegame (--new-savegame) and there is no character yet
+	config->value(config_get_game_key(config) + "/new_savegame", newsave, false);
+	if(newsave)
+		return savegame->load_new();
+
 	return load_latest_save();
+}
+
+/* [U6 orig] plan 112w: the portrait byte ds:2CCB (OBJLIST 0x1C72, the portrait + 1; 0 = no character yet) of "the
+ * savegame" - the original has one, here it is what load_save_startup loads: a new character not saved yet, the install
+ * program's new savegame (config/ultima6/new_savegame), the latest save, savegame/OBJLIST, else the install files' */
+int SaveManager::u6_current_portrait()
+{
+	bool flag;
+	config->value("config/newgame", flag, false);
+	if(flag)
+	{
+		int gender, portrait;
+		config->value("config/newgamedata/gender", gender, 0);
+		config->value("config/newgamedata/portrait", portrait, 0);
+		return (uint8)(gender * 6 + portrait + 1);
+	}
+	config->value(config_get_game_key(config) + "/new_savegame", flag, false);
+	if(flag)
+		return 0;
+
+	NuvieFileList filelist;
+	if(filelist.open(savedir.c_str(), search_prefix.c_str(), NUVIE_SORT_TIME_DESC))
+	{
+		std::string *filename = filelist.get_latest(), fullpath;
+		filelist.close();
+		if(filename)
+		{
+			build_path(savedir, *filename, fullpath);
+			int p = SaveGame::u6_slot_portrait(fullpath.c_str());
+			if(p >= 0)
+				return p;
+		}
+	}
+
+	std::string path;
+	NuvieIOFileRead objlist;
+	int p = 0;
+	config_get_path(config, "savegame/objlist", path);
+	if(objlist.open(path) && objlist.get_size() > 0x1C72)
+	{
+		objlist.seek(0x1C72);
+		p = objlist.read1();
+	}
+	objlist.close();
+	return p;
+}
+
+bool SaveManager::u6_game_in_progress(Configuration *cfg)
+{
+	SaveManager m(cfg);
+	m.init();
+	return m.u6_current_portrait() != 0;
 }
 
 bool SaveManager::load_latest_save()

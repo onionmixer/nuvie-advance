@@ -39,6 +39,7 @@
 #include "Keys.h"
 
 #include "ScriptCutscene.h"
+#include "SaveManager.h"
 #include "U6DosKey.h"
 
 #define DELUXE_PAINT_MAGIC 0x4d524f46 // "FORM"
@@ -143,6 +144,7 @@ static int nscript_config_set(lua_State *L);
 static int nscript_config_write(lua_State *L);
 static int nscript_u6_transfer_read(lua_State *L);
 static int nscript_u6_bell(lua_State *L);
+static int nscript_u6_game_in_progress(lua_State *L);
 
 void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundManager *sm)
 {
@@ -324,6 +326,9 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
 
    lua_pushcfunction(L, nscript_u6_bell);
    lua_setglobal(L, "u6_bell");
+
+   lua_pushcfunction(L, nscript_u6_game_in_progress);
+   lua_setglobal(L, "u6_game_in_progress");
 }
 
 bool nscript_new_image_var(lua_State *L, CSImage *image)
@@ -1660,6 +1665,14 @@ static int nscript_config_write(lua_State *L)
 {
 	cutScene->get_config()->write();
 	return 0;
+}
+
+/* u6_game_in_progress(): true when the savegame has a character already ([U6 orig] u.exe 0x14066: savegame\objlist 0x1C72
+ * is not 0) - Create and Transfer a Character are refused then. Plan 112w. */
+static int nscript_u6_game_in_progress(lua_State *L)
+{
+	lua_pushboolean(L, SaveManager::u6_game_in_progress(cutScene->get_config()));
+	return 1;
 }
 
 /* [U6 orig] u.exe 0x245A6 on one of its four paths: the whole file, which must have 1 to 0xFFFF bytes. DOS names have no

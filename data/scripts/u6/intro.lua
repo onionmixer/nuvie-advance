@@ -5,6 +5,9 @@ SDLK_LEFT         = 80 + 1073741824
 
 g_img_tbl = {}
 
+-- [U6 orig] karma [692]: 75 in u.exe's data, never set back - after a refused creation (plan 112w) the next goes on from it
+g_karma = 75
+
 local function poll_for_esc()
 	local input = input_poll()
 	if input ~= nil and input == 27 then
@@ -2155,9 +2158,26 @@ local function portrait_screen(img, p, c, keys)
 	end
 end
 
--- [U6 orig] 0x14066: the new character c into savegame\\objlist (nuvie: config/newgamedata, for SaveGame's new game)
+-- [U6 orig] 19A0B's text 0x3E6 (0x1BA94, plan 112w) on the cleared screen: blocks 1 at (1, 72), then 0x171E1; cleared
+local function game_in_progress()
+	canvas_hide_all_sprites()
+	local img = image_load("blocks.shp", 1)
+	image_print_u6(img, "A game is already in progress.  Please run the install program to create a new character disk.", 7, 8, 303, 15, 2, 0x3e)
+	local box = sprite_new(img, 1, 0x48, true)
+	input_flush_keys()
+	key_wait()
+	box.visible = false
+	canvas_update()
+end
+
+-- [U6 orig] 0x14066: the new character c into savegame\\objlist (nuvie: config/newgamedata, for SaveGame's new game).
+-- false, and nothing written, when the savegame has a character already (its portrait byte 0x1C72; plan 112w)
 local function new_character_write(c)
+	if u6_game_in_progress() then
+		return false
+	end
 	config_set("config/newgame", true)
+	config_set("config/ultima6/new_savegame", false)
 
 	config_set("config/newgamedata/name", c.name)
 	config_set("config/newgamedata/gender", c.gender)
@@ -2173,6 +2193,7 @@ local function new_character_write(c)
 
 	-- [U6 orig] 0x1414D-0x14170: the character goes to disk at once (savegame\\objlist), not only at the first save (plan 82)
 	config_write()
+	return true
 end
 
 local function create_character()
@@ -2396,9 +2417,7 @@ local function create_character()
 	g_str = 0xf
 	g_dex = 0xf
 	g_int = 0xf
-	-- [U6 orig] karma [692] is 75 in u.exe's data and never set back; a second creation in the same run is refused by
-	-- 0x14066 (A8), which nuvie does not have, so it starts at 75 each time (plan 81)
-	g_karma = 75
+	g_question_tbl = {0, 1, 2, 3, 4, 5, 6, 7} -- [U6 orig] 0x15D9D-0x15DB8: at each creation (plan 112w)
 	
 
 	
@@ -2533,13 +2552,17 @@ local function create_character()
 	-- [U6 orig] 0x16620-0x1662C: experience, hp and level of a new character
 	c.str, c.dex, c.int, c.karma = g_str, g_dex, g_int, g_karma
 	c.exp, c.hp, c.level = 0x172, 0x5a, 3
-	new_character_write(c)
+	local written = new_character_write(c)
 	
 	g_gypsy_img_tbl = nil
 	g_gypsy_tbl = nil
 	
+	if not written then -- 0x16670-0x16736 (plan 112w)
+		palette0_restore() -- 0x165FE
+		game_in_progress()
+	end
 	music_stop() -- [U6 orig] 0x16753-0x1675B: music 0 (stop) after the character is written
-	return true
+	return written, not written
 end
 
 -- [U6 orig] u.exe's 16-bit signed words and idiv (plan 112v)
@@ -2621,7 +2644,7 @@ end
 
 -- [U6 orig] 0x12863 / 0x12904: the Ultima VI character made of it
 local function transfer_new(kind, o, portrait)
-	local c = { name = o.name, portrait = portrait, karma = 75 }
+	local c = { name = o.name, portrait = portrait }
 	if o.male then
 		c.gender = 1
 	else
@@ -2765,7 +2788,8 @@ local function transfer_drive(bg, drives, first)
 end
 
 -- [U6 orig] 0x13A06 (plan 112v), between the menu window's fade-out and its coming back (selected_transfer_character):
--- the drive screen, the two characters, the portrait screen; Abort goes one screen back. true when a character was made.
+-- the drive screen, the two characters, the portrait screen; Abort goes one screen back. true when a character was made; false, true when
+-- it was refused (plan 112w).
 local function transfer_character()
 	local bg = sprite_new(image_load("vellum1.shp", 0), 0x12, 0x50, false)
 	bg.clip_x = ACK_X0
@@ -2812,8 +2836,12 @@ local function transfer_character()
 	made.exp = r % 0x100 + (q % 0x100) * 0x100
 	made.hp = math.min(made.level * 30, 255)
 	made.str, made.dex, made.int = made.str % 0x100, made.dex % 0x100, made.int % 0x100
-	new_character_write(made)
-	return true
+	made.karma = g_karma -- [692]
+	if new_character_write(made) then
+		return true
+	end
+	game_in_progress() -- 0x13E05-0x13F4F: the screen cleared at once
+	return false, true
 end
 
 local function ack_header(scroll_img)
@@ -3801,6 +3829,14 @@ local function selected_intro()
 	mouse_cursor_visible(true)
 end
 
+-- [U6 orig] ds:575A = 0 after a refused character (plan 112w): the menu from its beginning, music 1 first (0x11500)
+local function main_menu_again()
+	menu_music("ultima.m")
+	g_menu_idx = 0
+	main_menu_draw()
+	main_menu_set_pal(g_menu_idx)
+end
+
 -- [U6 orig] 0x1557E-0x155CD around the character creation (plan 79): the menu under the vellum window fades out to
 -- colour 0, the window is cleared and palette 0 written back (0x11309); after a cancel (0x15646-0x15734) the creation
 -- fades out the same way and the kept menu fades back in, then music 0 (ultima.m)
@@ -3811,8 +3847,13 @@ local function selected_create_character()
 	g_menu["menu"].visible = false
 	palette0_restore()
 	canvas_set_update_interval(25)
-	if create_character() == true then
+	local made, refused = create_character()
+	if made then
 		return true
+	end
+	if refused then
+		main_menu_again()
+		return false
 	end
 	canvas_set_update_interval(14)
 	g_menu["menu"].opacity = 0xff
@@ -3848,7 +3889,12 @@ local function selected_transfer_character()
 	g_menu["menu"].visible = false
 	palette0_restore()
 	canvas_set_update_interval(25)
-	local accepted = transfer_character()
+	local accepted, refused = transfer_character()
+	if refused then
+		music_stop() -- 0x14055
+		main_menu_again()
+		return false
+	end
 	canvas_set_update_interval(14)
 	palette0_restore()
 	g_menu["menu"].opacity = 0xff

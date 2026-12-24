@@ -100,6 +100,9 @@ class Game
  EffectManager *effect_manager;
  SoundManager *sound_manager;
  SaveManager *save_manager;
+ bool u6_again = false;                        // plan 112w: no character - the program starts again with its intro
+ bool u6_quit = false;                         // (or its window was closed there)
+ bool u6_no_character();
  EggManager *egg_manager;
 
  GameClock *clock;
@@ -153,7 +156,9 @@ class Game
  Game(Configuration *cfg, Screen *scr, GUI *g, nuvie_game_t type, SoundManager *sm);
  ~Game();
 
- bool loadGame(Script *s);
+ bool loadGame(Script *s, bool u6_after_intro = false);
+ bool u6_intro_again() const { return u6_again; }
+ bool u6_closed() const { return u6_quit; }
  void init_cursor();
  void init_game_style();
  void play();
