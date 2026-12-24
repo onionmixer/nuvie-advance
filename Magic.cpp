@@ -274,6 +274,7 @@ bool Magic::start_new_spell()
 
 bool Magic::cast(uint16 *resolved_spell)
 {
+ U6ObjListBridge::get()->code_run(U6RefCode::H_CAST); // plan 112t
   if(magic_script != NULL)
     return false;
   

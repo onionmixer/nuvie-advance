@@ -2525,6 +2525,7 @@ uint8 PeerEffect::u6_peer_class(uint8 flags1)
  *  0x39866:104), unconditionally - this also covers actor 0 (a boarded vehicle) without its in-party bit. */
 void PeerEffect::u6_peer()
 {
+    U6ObjListBridge::get()->code_run(U6RefCode::H_PEER); // plan 112t
     Map *map = game->get_game_map();
     ObjManager *obj_manager = game->get_obj_manager();
     TileManager *tile_manager = map_window->get_tile_manager();

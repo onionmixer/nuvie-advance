@@ -58,7 +58,7 @@ sint8 form_y; // relative position in front or in back of leader
 CombatTarget target;
 };
 
-#define PARTY_MAX_MEMBERS 16
+#define PARTY_MAX_MEMBERS 256 // (plan 112t: ds:8E50 is a byte; the roster has 16)
 #define PARTY_NAME_MAX_LENGTH 13
 
 #define PARTY_KEEP_PARTY_FLAG true
@@ -104,7 +104,7 @@ class Party {
  // [U6 orig] plan 109 S15a: ds:3533..3542 (OBJLIST 0xFE0..0xFEF) - the 16 roster bytes as the original keeps them, the
  // tail past the count included (the join 0x1EF66 writes [n], LEAVE 0x1F048 / the death 0x2C2E5 pull i < n down,
  // boarding 0x2722E writes [n] = 0, the load / save move all 16)
- uint8 u6_roster_raw[16];
+ uint8 u6_roster_raw[PARTY_MAX_MEMBERS]; // (plan 112t: past 16 a copy of what lies behind it, u6_past_refresh)
  // [U6 orig] plan 109 S15a-2: ds:3236 (OBJLIST 0xF00..0xFDF) - 16 names x 14 bytes as the original keeps them
  char u6_names_raw[16 * 14];
  void u6_names_strcpy(int dst, int src); // 0x3C20E between slots (to the NUL, bounded by the block)
@@ -114,6 +114,9 @@ class Party {
  void u6_board_raw() { if(num_in_party < 16) { u6_roster_raw[num_in_party] = 0; memcpy(u6_names_raw + num_in_party * 14, u6_names_raw, 14); } } // 0x2722E:68-72
  void u6_poke_roster(int k, uint8 a); // plan 112s: ds:3533 + k / ds:8E50 written as plain bytes
  void u6_poke_count(uint8 n);
+ void u6_poke_name(int k, uint8 v); // plan 112t: ds:3236 + k
+ void u6_past_refresh();            // plan 112t: the members past the 16th are the bytes behind the roster, as they are now
+ uint8 u6_count() const { return num_in_party; }
  void u6_poked();
  void u6_raw_sync(); // the first n bytes = the members (a safety net; logged when they differed)
  protected:

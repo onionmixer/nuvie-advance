@@ -66,6 +66,7 @@
 #include <algorithm>
 #include "U6ExePack.h"
 #include "U6RefLowMem.h"
+#include "U6RefCode.h"
 void s7e_window_fill(U6ObjList::Mem &x, void *); // plan 109i-42 §265 (test only)
 static void bridge_window_fill(U6ObjList::Mem &x, void *ctx) { if(ctx) static_cast<U6ObjListBridge *>(ctx)->bb_fill(x); } // §268
 #include <list>
@@ -2503,12 +2504,15 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         }
     }
     const int fe0 = m->free_end;                         // plan 109 §411
+    if(!code_run(U6RefCode::H_WINDOW)) return;
+    const int win0[5] = { m->slots[0], m->slots[1], m->slots[2], m->slots[3], m->win_level };
     const bool heads_rebuilt = m->needs_cache_refresh(z, y, x);   // plan 112h: 18146 rebuilds the cache heads in this update
     m->del_cut_ok = f4a_active; m->del_cut_miss.clear();   // plan 109 §493: the cleanup's deletions of cut records
     m->m1_taken = 0; m->m1_parent_reads = 0;
     m->update(*this, terrain_source, z, y, x);
     m->f4e_model = false;
     m->del_cut_ok = false;
+    if((m->slots[0] != win0[0] || m->slots[1] != win0[1] || m->slots[2] != win0[2] || m->slots[3] != win0[3] || m->win_level != win0[4]) && !code_run(U6RefCode::H_FILES)) return;
     if(!m->del_cut_miss.empty() && getenv("U6_OBJLIST_TRACE"))
     {
         std::string l; for(size_t q = 0; q < m->del_cut_miss.size() && l.size() < 120; q++) { char e[12]; snprintf(e, sizeof(e), " %d", m->del_cut_miss[q]); l += e; }
@@ -8636,7 +8640,7 @@ bool U6ObjListBridge::resurrect_party(int corpse, bool first_done)
     ra->party_n0 = party->get_party_size();
     ra->single = corpse >= 0;
     party->u6_raw_sync();
-    for(int k = 0; k < 16; k++)
+    for(int k = 0; k < 256; k++)
         ra->roster[k] = party->u6_raw_roster()[k]; // plan 109 S15a: the raw bytes, the tail included
     ResCanMove rc; rc.b = this; rc.s = s; rc.fail = false; rc.leader = -1; rc.swap = false;
     ResParty pc;
@@ -8683,6 +8687,7 @@ bool U6ObjListBridge::resurrect_party(int corpse, bool first_done)
     }
     ra->party_n = ps.party_n;
     b[0] = 0;
+    if(ps.no_end && !rc.fail && !ps.complex && !rh.early && !s->pred_fail && !s->ub_events && !s->uninit && !s->hang) u6_hang("resurrection", "0x1890C");   // plan 112t
     if(rh.early)
         snprintf(b, sizeof(b), "resurrection: actor %d, alive, moved onto a damaging square by 0x1B112 (not translated)", rh.hit);
     else if(rh.shown >= 0 && !(rh.shown < 0x100 ? am->get_actor((uint8)rh.shown) != NULL : rec_obj[rh.shown] != NULL))
@@ -8691,7 +8696,7 @@ bool U6ObjListBridge::resurrect_party(int corpse, bool first_done)
         snprintf(b, sizeof(b), "resurrection: a searched square is not loaded or holds a record without an object");
     else if(ps.complex)
         snprintf(b, sizeof(b), "resurrection: the list changes are not all translated (body parts / an actor record as a corpse)");
-    else if(s->pred_fail || s->ub_events || s->uninit || s->hang)
+    else if(s->pred_fail || s->ub_events || s->uninit || s->hang || ps.no_end)
     {
         snprintf(b, sizeof(b), "resurrection: undefined behaviour in the model");
         if(getenv("U6_OBJLIST_TRACE"))
@@ -8771,7 +8776,7 @@ bool U6ObjListBridge::resurrect_party(int corpse, bool first_done)
     {
         Actor *ac = am->get_actor((uint8)i);
         if(ac && ac->get_obj_n() != 0 && !ac->is_alive() && s->objw[i] != 0 && !(s->astat[i] & 0x10) && s->Z(i) == 0xF && i != ra->offchain
-           && std::find(ra->roster, ra->roster + (ra->party_n0 < 16 ? ra->party_n0 : 16), i) == ra->roster + (ra->party_n0 < 16 ? ra->party_n0 : 16))   // (plan 112o: 0x18A0F's loop alone - the teleport takes him from there)
+           && std::find(ra->roster, ra->roster + ra->party_n0, i) == ra->roster + ra->party_n0)   // (plan 112o: 0x18A0F's loop alone - the teleport takes him from there)
             snprintf(b, sizeof(b), "resurrection: actor %d is alive on level 0xF (no corpse to stand on)", i);
     }
     if(b[0])
@@ -8902,7 +8907,7 @@ void U6ObjListBridge::res_apply_actors()
             }
         }
         // [U6 orig] plan 112o: a member whose corpse is not found (outside the main list) keeps the word 0x2B5A4 gave him: the corpse's look
-        const bool no_corpse = !ra->touched[i] && !m->dropped.empty() && (m->objw[i] & 0x3FF) == 0x153 && std::find(ra->roster, ra->roster + (ra->party_n < 16 ? ra->party_n : 16), i) != ra->roster + (ra->party_n < 16 ? ra->party_n : 16);
+        const bool no_corpse = !ra->touched[i] && !m->dropped.empty() && (m->objw[i] & 0x3FF) == 0x153 && std::find(ra->roster, ra->roster + ra->party_n, i) != ra->roster + ra->party_n;
         if((ra->word_written[i] || no_corpse || (ra->touched[i] && m->Z(i) != 0xF && (m->flags[i] & 0x18) == 0))
            && m->objw[i] != u6_objw_actor(ac))
         {
@@ -8918,12 +8923,12 @@ void U6ObjListBridge::res_apply_actors()
         if(ra->ce[i] != ra->ce0[i]) ac->u6_set_combat_mode_byte(ra->ce[i]);
         if(ra->mf[i] != ra->mf0[i]) static_cast<U6Actor *>(ac)->u6_set_move_flags(ra->mf[i]);
     }
-    for(int k = 0; k < ra->party_n && k < 16 && !ra->single; k++) // 0x18A0F: the roster's object flags A0AB &= 0xB9
+    for(int k = 0; k < ra->party_n && !ra->single; k++) // 0x18A0F: the roster's object flags A0AB &= 0xB9
     {
         Actor *ac = am->get_actor(ra->roster[k]);
         if(ac) ac->u6_and_obj_flags(0xB9);                     // invisible 0x02, charmed 0x04, cursed 0x40
     }
-    for(int k = ra->party_n0; k < ra->party_n && k < 16; k++) // 0x1EF66 appended in actor order
+    for(int k = ra->party_n0; k < ra->party_n; k++) // 0x1EF66 appended in actor order
     {
         int i = ra->roster[k];
         Actor *ac = am->get_actor((uint8)i);
@@ -11345,7 +11350,7 @@ static bool u6ol_vehicle_state(U6Vehicle::State &s, U6ObjList::Mem *mem, const U
     ActorManager *am = game->get_actor_manager();
     s.m = mem; s.flags1 = tf.f1; s.basetile = &basetile[0]; s.z = mem->level;
     s.n = party->get_party_size();
-    if(s.n < 1 || s.n > 16) { why = "vehicle: party size"; return false; }
+    if(s.n < 1) { why = "vehicle: party size"; return false; }
     for(int i = 0; i < s.n; i++)
     {
         Actor *a = party->get_actor(i);
@@ -11457,7 +11462,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         }
         g.m = mem; g.tf1 = tf.f1; g.base = &bt[0]; g.move_flags = vs.move_flags; g.mpts = mpts; g.dex = dex; g.wt = wt;
         g.base_obj = bo; g.n = vs.n;
-        for(int i = 0; i < 16; i++) g.roster[i] = vs.roster[i];
+        for(int i = 0; i < 256; i++) g.roster[i] = vs.roster[i];
         g.f17ab = 0;                                     // [U6 orig] ds:17AB: initialised 0, never written (only 0x29322 reads it)
         g.f17b2 = br->d17b2 & 0xFFFF; g.f17b4 = 0; g.f17a3 = 0;   // ds:17B2 inherited inside a hazard (plan 109i-42 §116)
         if(g.f17b2 != 1 && getenv("U6_OBJLIST_TRACE"))
@@ -11638,7 +11643,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         // (the model's ds:3533 copy is not kept by the bridge - every run builds its roster from nuvie's party, as setup)
         if(vsp)
         {
-            for(int i = 0; i < 16; i++) vsp->roster[i] = g.roster[i];
+            for(int i = 0; i < 256; i++) vsp->roster[i] = g.roster[i];
             vsp->n = n;
         }
         for(int i = 0; i < 0x100; i++)
@@ -11735,12 +11740,12 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             g.d2c54 = (g.d2c54 - 1) & 0xFF;
         int n = g.n;
         for(int k = di; k < n; k++)
-            g.roster[k] = k + 1 < 16 ? g.roster[k + 1] : 0;
+            g.roster[k] = k + 1 < 256 ? g.roster[k + 1] : 0;
         g.n = n - 1;
         if(gr->vsp && gr->vsp->n == n)
         {
             for(int k = di; k < n; k++)
-                gr->vsp->roster[k] = k + 1 < 16 ? gr->vsp->roster[k + 1] : 0;
+                gr->vsp->roster[k] = k + 1 < 256 ? gr->vsp->roster[k + 1] : 0;
             gr->vsp->n = n - 1;
         }
         for(int k = di; k < n && k < 16; k++)
@@ -13464,7 +13469,7 @@ try
     int n = party->get_party_size();
     // [U6 orig] plan 109i-42 §49: another member selected (ds:2C54 != 0 - solo mode, or 0x2A8DA's substitute) is
     // translated: 0x185BE's 0x13B62 runs 0x13AE6(0) (U6Gather::party_mode)
-    if(n < 1 || n > 16 || party->get_member_num(player->get_actor()) < 0)
+    if(n < 1 || party->get_member_num(player->get_actor()) < 0)
         { stop("teleport: the selected actor is not a party member"); return false; }
     for(int i = 0; i < n; i++)
     {
@@ -15163,14 +15168,14 @@ bool U6ObjListBridge::ds_put(int a, int v)
     // plan 112s: the mouse driver's structures (341E.., 9E3D..: read only with a mouse, ds:01D0; the reference environment has none), ds:3543
     // (written only, but for a party of more than 16), the arena's start ds:B3F3 (the start only)
     if((a >= 0x341E && a < 0x342F) || (a >= 0x9E3D && a < 0x9E4F) || (a >= 0xB3F3 && a < 0xB3F7)) return true;
-    if(a == 0x3543) return true;
+    if(a == 0x3543) { ds3543 = v; return true; }
     Party *party = Game::get_game()->get_party();
     if(a >= 0x3533 && a < 0x3543) { party->u6_poke_roster(a - 0x3533, (uint8)v); return true; }
     if(a == 0x8E50)
     {
-        if(v > 16) { stop("a monster made of an object record writes the party's size with more than 16: the original reads its members past the roster (not translated)"); return false; }
         party->u6_poke_count((uint8)v); return true;
     }
+    if(a >= 0x3236 && a < 0x3316) { party->u6_poke_name(a - 0x3236, (uint8)v); return true; }   // plan 112t
     for(int p = 0; p < TP_N; p++)
         if(a >= tp_at[p] && a < tp_at[p] + 4) return ptr_put(p, a - tp_at[p], v);
     char b[160];
@@ -15203,7 +15208,8 @@ int U6ObjListBridge::ds_get(int a)
     Party *party = Game::get_game()->get_party();
     if(a >= 0x3533 && a < 0x3543) return party->u6_raw_roster()[a - 0x3533];
     if(a >= 0x3236 && a < 0x3316) return (uint8)party->u6_raw_names()[a - 0x3236];
-    if(a == 0x8E50) return party->get_party_size();
+    if(a == 0x8E50) return party->u6_count();
+    if(a == 0x3543) return ds3543;
     ref_init();
     for(int p = 0; p < TP_N; p++)
         if(a >= tp_at[p] && a < tp_at[p] + 4) return ((uint32)(tp[p].seg << 16 | tp[p].off) >> (8 * (a - tp_at[p]))) & 0xFF;
@@ -15363,13 +15369,20 @@ bool U6ObjListBridge::ref_poke(long lin, int v)
     if(lin >= 0x400 && lin < REF_CODE)
     {   // the DOS area: a byte nobody of the game reads
         ref_low_load();
-        if(ref_low[lin] >= 0) { ref_over[lin] = (uint8)v; return true; }
+        // plan 112t: the BIOS's variables are used all the time; DOS's swappable area (current PSP, transfer address) and the program's
+        // file handles by the next file
+        if(lin >= 0x500 && ref_low[lin] >= 0)
+        {
+            if(ref_peek(lin) != v && ((lin >= 0xA30 && lin < 0xA50) || (lin >= 0x8158 && lin < 0x816C) || (lin >= 0x8172 && lin < 0x8178))) dos_alt = true;
+            ref_over[lin] = (uint8)v; return true;
+        }
     }
     if(lin >= 0 && lin < REF_DS && ref_peek(lin) == v) return true;   // (the byte that is there)
     if(lin >= REF_CODE && lin < REF_DS && ref_code_dead(lin)) { ref_over[lin] = (uint8)v; return true; }
+    if(((lin >= REF_CODE && lin < REF_DS) || (lin >= REF_DRV && lin < REF_TILES)) && code_write(lin, v)) return true;
     char b[200];
     snprintf(b, sizeof(b), "a write through an altered table pointer to %05lX (%s: the original runs on with it changed, not translated)", lin,
-             lin < 0x400 ? "an interrupt vector" : lin < REF_CODE ? "DOS's own data" : lin < REF_DS ? "the program's code" : lin < REF_TILES ? "the code of the display or the music driver" : "the tile caches");
+             lin < 0x400 ? "an interrupt vector" : lin < 0x500 ? "the BIOS's variables" : lin < REF_CODE ? "DOS's own data" : lin < REF_DS ? "the program's code" : lin < REF_TILES ? "the code of the display or the music driver" : "the tile caches");
     stop(b);
     return false;
 }
@@ -15415,15 +15428,67 @@ bool U6ObjListBridge::ptr_put(int p, int k, int v)
         fprintf(stderr, "U6OBJLIST table pointer ds:%04X is now %04X:%04X (%05lX)\n", tp_at[p], tp[p].seg, tp[p].off, ref_lin(p, 0));
     ptrs_live();
     if(p == TP_BT || p == TP_F1 || p == TP_F3) { tile_tables_make(); return shadow; }
-    if(p == TP_VW && (ref_lin(p, 0) < REF_WIN || ref_lin(p, 0) + 0x7800 > REF_SCHED))
-    {   // (a block read takes 0x7800 bytes from its start, 1C2AF: inside the 0x7900 allocated ones nothing else is touched)
-        char b[160];
-        snprintf(b, sizeof(b), "the read buffer's pointer is now %05lX: the next block read writes over other memory (not translated)", ref_lin(p, 0));
+    return true;                                         // (TP_VW: files_moved)
+}
+
+// ---- plan 112t: a byte written into the program's code changes nothing until its function runs ----------------------
+// U6RefCode's ranges name the functions every way to a code byte goes through (the static call graph from the main loop and from the
+// functions called through pointers). A byte with none runs all the time: the write's own named stop.
+enum { CODE_COMMANDS = U6RefCode::H_USE | U6RefCode::H_MOVE | U6RefCode::H_LOOK | U6RefCode::H_DROP | U6RefCode::H_GET | U6RefCode::H_ATTACK | U6RefCode::H_CAST
+                     | U6RefCode::H_TALK | U6RefCode::H_REST | U6RefCode::H_LOAD | U6RefCode::H_SAVE | U6RefCode::H_PEER };
+
+bool U6ObjListBridge::code_write(long lin, int v)
+{
+    const unsigned g = U6RefCode::guards(lin);
+    const int old = ref_peek(lin);
+    if(!g || old < 0 || (g & code_active)) return false;
+    std::map<long, CodeByte>::iterator c = code_alt.find(lin);
+    if(c == code_alt.end()) { const CodeByte n = { (uint8)old, g }; c = code_alt.insert(std::make_pair(lin, n)).first; }
+    if(lin >= REF_DRV) drv[lin - REF_DRV] = (uint8)v; else ref_over[lin] = (uint8)v;
+    if(c->second.was == v) code_alt.erase(c);
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST the code byte %05lX is now %02X (functions %04X, %d altered)\n", lin, v, g, (int)code_alt.size());
+    return true;
+}
+
+// Every read of a block, a name, a portrait, a conversation goes through ds:9E39; the drawing keeps the segment of the program's start
+// (0x1190E). Outside its own 0x7900 bytes the buffer covers other data, the program or DOS (its current PSP is at 00A40)
+bool U6ObjListBridge::files_moved()
+{
+    if(tp.empty()) return false;
+    return dos_alt || ref_lin(TP_VW, 0) < REF_WIN || ref_lin(TP_VW, 0) + 0x7800 > REF_SCHED;
+}
+
+bool U6ObjListBridge::code_run(unsigned h)
+{
+    if(!shadow) return true;
+    code_active |= h;
+    char b[200];
+    for(std::map<long, CodeByte>::const_iterator c = code_alt.begin(); c != code_alt.end(); ++c)
+        if(c->second.guards & h)
+        {
+            snprintf(b, sizeof(b), "a function with an altered code byte (%05lX: %02X, was %02X) runs (not translated)", c->first, ref_peek(c->first), c->second.was);
+            stop(b);
+            return false;
+        }
+    if((h & (U6RefCode::H_LOAD | U6RefCode::H_SAVE | U6RefCode::H_TALK | U6RefCode::H_CAST | U6RefCode::H_FILES)) && files_moved())
+    {
+        if(dos_alt) snprintf(b, sizeof(b), "the program reads a file after a write over DOS's own data (not translated)");
+        else snprintf(b, sizeof(b), "the read buffer, whose pointer is now %05lX, is used (not translated)", ref_lin(TP_VW, 0));
         stop(b);
         return false;
     }
     return true;
 }
+
+void U6ObjListBridge::code_command(unsigned h) { code_active &= ~(unsigned)CODE_COMMANDS; if(h) code_run(h); }
+
+bool U6ObjListBridge::code_turn(int op)
+{
+    if(op == 0) { code_active &= CODE_COMMANDS; return true; }
+    return code_run(U6RefCode::H_FIGHT);
+}
+
+bool U6ObjListBridge::ds_poke(int a, int v) { return ref_poke(REF_DS + (a & 0xFFFF), v); }
 
 // The display driver's own memory (45AA:0, U6MCGA.DRV): 0x88 each tile's picture (a paragraph; 0: not in the cache), 0x1088 its
 // kind (0 plain, 1 with holes, 2 / 3 coded; bits 2..3 the file's), 0x1888 the page of the object tiles 0x200.., 0x1E88 the pages'
@@ -15668,6 +15733,9 @@ void U6ObjListBridge::ref_load_begin()
 
 void U6ObjListBridge::ref_load_end()
 {
+    code_active &= ~(unsigned)CODE_COMMANDS;
+    if(!code_run(U6RefCode::H_LOAD | U6RefCode::H_WINDOW)) return;   // (14A6A ran before the model was there)
+    Game::get_game()->get_party()->u6_past_refresh();
     if(ref_load_home.empty()) return;
     std::vector<uint8> home; home.swap(ref_load_home);
     static const int order[5] = { 4, 2, 0, 1, 3 };       // 8E4C, 9491, 3544, 9E35, 342F
@@ -17186,7 +17254,7 @@ int U6ObjListBridge::balloon_plans()
     Party *party = game->get_party();
     Actor *actor = game->get_player()->get_actor();
     int A = actor->get_actor_num(), n = party->get_party_size();
-    if(n < 1 || n > 16 || A == 0 || party->is_in_vehicle() || (m->flags[A] & 0x18))
+    if(n < 1 || A == 0 || party->is_in_vehicle() || (m->flags[A] & 0x18))
         { stop("balloon plans: invalid party / contained actor / aboard"); return -1; }
     sync_payload(); verify();
     if(!shadow) return -1;
@@ -17201,7 +17269,7 @@ int U6ObjListBridge::balloon_plans()
         PartsCallbacks() { memset(present, 0, sizeof(present)); }
         bool available(int a) { return present[a] != 0; }
     } cb;
-    uint8 roster[16] = {0};
+    uint8 roster[256] = {0};
     for(int i = 0; i < n; ++i)
     {
         Actor *a = party->get_actor(i);
@@ -21022,6 +21090,7 @@ bool U6ObjListBridge::sched_live_run(int what, int act, int fill, std::vector<ui
             if(mpts[act] == c0) w.sub_mpts(10, act);
         }
     }
+    if(st.plans && !code_run(U6RefCode::H_SCHEDULE | U6RefCode::H_FILES)) return false;   // plan 112t
     if(cb.bad || cb.fail || st.uninit || st.runaway || fs.uninit || trial->uninit || trial->pred_fail || trial->hang || trial->ub_events)
         { snprintf(b, sizeof(b), "schedule: %s undefined (%d %d %d %d %s; runaway %d, model uninit %d pred %d (record %d) hang %d ub %d)", names[what], cb.bad, (int)cb.fail, st.uninit, fs.uninit,
                    st.why ? st.why : "-", (int)st.runaway, trial->uninit, trial->pred_fail, trial->pred_fail ? trial->pred_fail_rec : -1, (int)trial->hang, trial->ub_events); stop(b); return false; }

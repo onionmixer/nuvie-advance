@@ -33,6 +33,7 @@
 #include "ActorManager.h"
 #include "Actor.h"
 #include "PortraitU6.h"
+#include "U6ObjListBridge.h"
 #include "U6Lzw.h"
 #include "U6misc.h"
 
@@ -168,6 +169,7 @@ unsigned char *PortraitU6::u6_portrait_394a9(int a, uint16 objn, const char *&wh
 
 unsigned char *PortraitU6::get_portrait_data(Actor *actor)
 {
+ U6ObjListBridge::get()->code_run(U6RefCode::H_FILES); // plan 112t: 0x394A9
  U6Lzw lzw;
  U6Lib_n *portrait;
  unsigned char *lzw_data;

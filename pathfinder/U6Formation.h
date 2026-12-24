@@ -17,8 +17,14 @@ namespace U6Formation {
 
 static const int8_t DIR_DX[8] = {0, 1, 1, 1, 0, -1, -1, -1};          // ds:1A2
 static const int8_t DIR_DY[8] = {-1, -1, 0, 1, 1, 1, 0, -1};          // ds:1AA
-static const int8_t FORM_SIDE[11] = {0, -1, 1, 0, -2, 2, -1, 1, -3, 3, 0}; // ds:17B8 (+ = right when facing N)
-static const int8_t FORM_BACK[11] = {0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 1};     // ds:17C3 (+ = behind)
+// ds:17B8 (sideways, + = right when facing N) and, 11 bytes on, ds:17C3 (+ = behind): plan 112t: a slot past the tenth (a party made larger)
+// reads on in the data segment (0x26F03 tests nothing)
+static const int8_t FORM_DS[11 + 64] = {
+	0, -1, 1, 0, -2, 2, -1, 1, -3, 3, 0, 0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 1, 8, 32, 16,
+	24, 26, 10, 34, 18, 20, 28, 12, 36, 38, 22, 30, 14, 32, 16, -128, 64, 114, 24, 121, 24, -127, 24, -119, 24,
+	-113, 24, -104, 24, -98, 24, -89, 24, -85, 24, -77, 24, -69, 24, -59, 24, -45, 24, -35, 24, -24, 24, -12, 24, 1 };
+static inline int form_side(int i) { return FORM_DS[i & 63]; }
+static inline int form_back(int i) { return FORM_DS[11 + (i & 63)]; }
 static const uint16_t OBJ_MOUSE = 0x162;
 static const uint16_t OBJ_HORSE_WITH_RIDER = 0x1AF;
 
@@ -73,10 +79,9 @@ struct Env
 /* Formation target of participant idx (0x26F03:44-47). */
 inline void target(const Member &leader, uint8_t dir4, int idx, int16_t &tx, int16_t &ty)
 {
-    if(idx > 10) idx = 10;
     int16_t dx = DIR_DX[dir4 & 7], dy = DIR_DY[dir4 & 7];
-    tx = (int16_t)(leader.x - dx * FORM_BACK[idx] - dy * FORM_SIDE[idx]);
-    ty = (int16_t)(leader.y + dx * FORM_SIDE[idx] - dy * FORM_BACK[idx]);
+    tx = (int16_t)(leader.x - dx * form_back(idx) - dy * form_side(idx));
+    ty = (int16_t)(leader.y + dx * form_side(idx) - dy * form_back(idx));
 }
 
 /* 0x26DC6: lst[0..idx-1] are the earlier participants (leader first), lst[idx] the member tested.

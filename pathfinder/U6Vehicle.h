@@ -33,7 +33,7 @@ struct State
     const uint8_t *flags1;          // tileflag flags1 (ds:B3EB)
     const uint16_t *basetile;
     int n;                          // the party count ds:8E50
-    int roster[16];                 // ds:3533
+    int roster[256];                // ds:3533
     int base_w[0x100];              // ds:8C30: a sleeper's word comes back from here
     uint8_t move_flags[0x100];      // ds:4D4C
     int cx, cy, z;                  // ds:2C56 / 2C58 / 2C5A
@@ -56,7 +56,7 @@ struct State
     State() : m(0), flags1(0), basetile(0), n(0), cx(0), cy(0), z(0), hp0(0), tile_damage(0), td_ctx(0), walk(false), rider(false),
               switching(false), undefined(false), g(0), left(-1), left_free(false), left_kept(-1), want_pre(false), spill_word0(false)
     {
-        for(int i = 0; i < 16; i++) roster[i] = 0;
+        for(int i = 0; i < 256; i++) roster[i] = 0;
         for(int i = 0; i < 0x100; i++) { base_w[i] = 0; move_flags[i] = 0; }
     }
 };

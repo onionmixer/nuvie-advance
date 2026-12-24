@@ -122,7 +122,7 @@ bool Party::load(NuvieIO *objlist)
 
  objlist->seek(OBJLIST_OFFSET_PARTY_NAMES);
  objlist->readToBuf((unsigned char *)u6_names_raw, 16 * 14); // [U6 orig] plan 109 S15a-2: 0x14A6A reads the 224 bytes
- for(i=0;i<num_in_party;i++)
+ for(i=0;i<num_in_party && i<16;i++)
   {
    memcpy(member[i].name, u6_names_raw + i * 14, PARTY_NAME_MAX_LENGTH + 1); // read in Player name.
    member[i].name[PARTY_NAME_MAX_LENGTH] = '\0';
@@ -130,7 +130,9 @@ bool Party::load(NuvieIO *objlist)
  objlist->seek(OBJLIST_OFFSET_PARTY_ROSTER);
  for(i=0;i<16;i++)
    u6_roster_raw[i] = objlist->read1(); // [U6 orig] plan 109 S15a: 0x14A6A reads the whole block
- for(i=0;i<num_in_party;i++)
+ for(i=0;i<num_in_party && i>=16;i++) // plan 112t: until the model is there (u6_past_refresh)
+   member[i].actor = actor_manager->get_actor(u6_roster_raw[i]);
+ for(i=0;i<num_in_party && i<16;i++)
   {
    actor_num = u6_roster_raw[i];
    member[i].actor = actor_manager->get_actor(actor_num);
@@ -217,9 +219,10 @@ bool Party::save(NuvieIO *objlist)
 
 bool Party::add_actor(Actor *actor)
 {
+ U6ObjListBridge::get()->code_run(U6RefCode::H_FILES); // plan 112t: 0x1EF66 > 0x1ED50
  Converse *converse = game->get_converse();
 
- if(num_in_party < PARTY_MAX_MEMBERS)
+ if(num_in_party < PARTY_MAX_MEMBERS - 1)
    {
     actor->set_in_party(true);
     member[num_in_party].actor = actor;
@@ -234,13 +237,20 @@ bool Party::add_actor(Actor *actor)
 //    member[num_in_party].leader_y = member[0].actor->get_location().y;
 
     num_in_party++;
+    if(num_in_party > 16 && U6ObjListBridge::get()->active()) U6ObjListBridge::get()->ds_poke(0x3533 + num_in_party - 1, actor->get_actor_num()); // plan 112t
     u6_roster_raw[num_in_party - 1] = actor->get_actor_num(); // [U6 orig] plan 109 S15a: 0x1EF66 ds:3532[8E50] (the old [n])
     {   // [U6 orig] plan 109 S15a-2: 0x1EF66:18-24 - the name: strcpy if shorter than 14, else strncpy 13 (byte 13 kept)
         // The U6 name lookup follows 0x1ED50: scan from script byte 2 to NUL or a high-bit byte,
         // cap at 15 bytes, and set only NPC 110's third name byte to '.'. A script miss copies an empty name.
-        char *d = u6_names_raw + (num_in_party - 1) * 14;
+        const int at = (num_in_party - 1) * 14;
+        char *d = u6_names_raw + at;
         size_t len = strlen(name);
-        if(len < 14) memcpy(d, name, len + 1);
+        if(num_in_party > 16)
+          {
+           for(size_t c = 0; c < (len < 14 ? len + 1 : 13) && U6ObjListBridge::get()->active(); c++)
+             U6ObjListBridge::get()->ds_poke(0x3236 + at + (int)c, (uint8)name[c]);
+          }
+        else if(len < 14) memcpy(d, name, len + 1);
         else { memcpy(d, name, 13); }
     }
     reform_party();
@@ -264,6 +274,18 @@ bool Party::add_actor(Actor *actor)
 void Party::u6_names_strcpy(int dst, int src)
 {
  int d = dst * 14, s = src * 14;
+ U6ObjListBridge *b = U6ObjListBridge::get();
+ if(src >= 16 && b->active()) // plan 112t: behind the block are the DEX table and the rest of the data segment
+   {
+    for(int c = 0; c < 0x1000 && b->active(); c++)
+      {
+       const int v = b->ds_get(0x3236 + s + c);
+       if(v < 0) { b->stop("a party name is copied from a variable whose bytes are not known (not translated)"); return; }
+       b->ds_poke(0x3236 + d + c, v);
+       if(v == 0) return;
+      }
+    return;
+   }
  for(; s < 16 * 14 && d < 16 * 14; s++, d++)
    {
     u6_names_raw[d] = u6_names_raw[s];
@@ -295,11 +317,42 @@ void Party::u6_poke_roster(int k, uint8 a)
  u6_poked();
 }
 
-/* ... ds:8E50 = n (1..16): the slots past the old count are what the roster and the name block hold */
+/* [U6 orig] plan 112t: ds:3236 + k as a plain byte */
+void Party::u6_poke_name(int k, uint8 v)
+{
+ u6_names_raw[k] = (char)v;
+ const int n = k / 14;
+ if(n < num_in_party)
+   {
+    memcpy(member[n].name, u6_names_raw + n * 14, PARTY_NAME_MAX_LENGTH + 1);
+    member[n].name[PARTY_NAME_MAX_LENGTH] = '\0';
+   }
+}
+
+/* [U6 orig] plan 112t: with ds:8E50 past 16 every loop over the members reads on behind the roster: ds:3543, the worktype table's
+ * pointer, then the records' words (3548..); the names behind the block: the DEX table (3316..) */
+void Party::u6_past_refresh()
+{
+ U6ObjListBridge *b = U6ObjListBridge::get();
+ if(num_in_party <= 16 || !b->active())
+   return;
+ for(int k = 16; k < num_in_party; k++)
+   {
+    const int a = b->ds_get(0x3533 + k);
+    if(a < 0) { b->stop("a party member's number is read from a variable whose bytes are not known (not translated)"); return; }
+    u6_roster_raw[k] = (uint8)a;
+    member[k].actor = actor_manager->get_actor((uint8)a);
+    for(int c = 0; c < PARTY_NAME_MAX_LENGTH + 1; c++)
+      { const int v = b->ds_get(0x3236 + 14 * k + c); member[k].name[c] = v < 0 ? 0 : (char)v; }
+    member[k].name[PARTY_NAME_MAX_LENGTH] = '\0';
+   }
+}
+
+/* ... ds:8E50 = n (1..16; plan 112t: more, u6_past_refresh): the slots past the old count are what the roster and the name block hold */
 void Party::u6_poke_count(uint8 n)
 {
  u6_raw_sync();
- for(int k = num_in_party; k < n && k < PARTY_MAX_MEMBERS; k++)
+ for(int k = num_in_party; k < n && k < 16; k++)
   {
    member[k].actor = actor_manager->get_actor(u6_roster_raw[k]);
    memcpy(member[k].name, u6_names_raw + k * 14, PARTY_NAME_MAX_LENGTH + 1);
@@ -307,7 +360,10 @@ void Party::u6_poke_count(uint8 n)
    member[k].combat_position = 0;
    clear_combat_target(k);
   }
+ for(int k = num_in_party < 16 ? 16 : num_in_party; k < n; k++)
+   { member[k].combat_position = 0; clear_combat_target(k); }
  num_in_party = n;
+ u6_past_refresh();
  u6_poked();
 }
 
@@ -329,6 +385,7 @@ void Party::u6_poked()
  * original's raw move is logged here (none expected) */
 void Party::u6_raw_sync()
 {
+ u6_past_refresh();
  for(int k = 0; k < num_in_party && k < 16; k++)
    if(member[k].actor && u6_roster_raw[k] != member[k].actor->get_actor_num())
      {
@@ -362,8 +419,18 @@ bool Party::remove_actor(Actor *actor, bool keep_party_flag)
       if(game->get_game_type() == NUVIE_GAME_U6 && game->get_player()->u6_cast_win && game->get_player()->u6_cast_sel > i)
         game->get_player()->u6_cast_sel--;
       // [U6 orig] plan 109 S15a: 0x1F048:23 / 0x2C2E5:174 pull i < n down - the old tail [n] becomes the new [n]
-      for(int j = i; j < num_in_party && j + 1 < 16; j++)
+      u6_past_refresh();
+      for(int j = i; j < num_in_party && (j + 1 < 16 || U6ObjListBridge::get()->active()); j++)
         {
+         if(j + 1 >= 16) // plan 112t
+           {
+            U6ObjListBridge *b = U6ObjListBridge::get();
+            const int v = b->ds_get(0x3533 + j + 1);
+            if(v < 0) { b->stop("a party member's number is read from a variable whose bytes are not known (not translated)"); break; }
+            if(j < 16) u6_roster_raw[j] = (uint8)v;
+            else if(!b->ds_poke(0x3533 + j, v)) break;
+           }
+         else
          u6_roster_raw[j] = u6_roster_raw[j + 1];
          u6_names_strcpy(j, j + 1); // [U6 orig] plan 109 S15a-2: 0x1F048:25 / the death's 0x3C20E
         }
@@ -471,6 +538,7 @@ void Party::gather_gold()
 
 uint8 Party::get_party_size()
 {
+ if(num_in_party > 16) u6_past_refresh();
  return num_in_party;
 }
 

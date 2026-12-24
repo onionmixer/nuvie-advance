@@ -955,6 +955,8 @@ bool SaveGame::save(const char *filename, std::string *save_description)
 
 bool SaveGame::save_objlist()
 {
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+   U6ObjListBridge::get()->code_run(U6RefCode::H_SAVE | U6RefCode::H_WINDOW); // plan 112t: 0x14EDF, 0x1C88A > 0x1C636
  Game *game;
  GameClock *clock;
  ActorManager *actor_manager;

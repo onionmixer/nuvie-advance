@@ -85,8 +85,10 @@ inline int raise(State &s, int corpse)
     }
     check_plain(s, a);
     // 0x1B159-0x1B196: 0x1B26F(Z, Y, X, a) pushed a, X, Y, Z = relocate(r a, z, y, x); its result is not looked at
+    const int pfr = m.pred_fail;
     if(m.relocate(a, m.Z(top), m.Y(top), m.X(top)) >= 0)
     { U6Combat::Act rl = { U6Combat::ACT_RELOC, a, m.Z(a), m.Y(a), m.X(a), 0 }; s.acts.push_back(rl); }
+    else if(m.pred_fail == pfr + 1) m.pred_fail = pfr;                   // plan 112t: no record leads to it (cut out of the list): it stays, nothing written
     for(int guard = 0;; guard++)                                        // 0x1B1C9 / 0x1B19D: 0x19D00, then 0x1B59D
     {
         int c = m.first_child(corpse);
@@ -226,7 +228,8 @@ struct PartyState : public State
     uint8_t *hit_actors;               // ds:EC1E (64 words)
     int b6b3, d17a1, d2a48, hour;      // ds:B6B3 (the last corpse found), ds:17A1, ds:2A48, ds:2C4D
     PartyCallbacks *pcb;
-    PartyState() : dex(0), mpts(0), level(0), timers(0), hit_actors(0), b6b3(0), d17a1(0), d2a48(0), hour(0), pcb(0) {}
+    bool no_end;                       // plan 112t: 0x1890C's search never ends
+    PartyState() : no_end(false), dex(0), mpts(0), level(0), timers(0), hit_actors(0), b6b3(0), d17a1(0), d2a48(0), hour(0), pcb(0) {}
 };
 
 // ---- 0x2B519(a): maximum hit points = level * 30, at least 1, at most 0xFF
@@ -250,7 +253,8 @@ inline void resurrect_party(PartyState &s)
             int r = m.nxt[0x100], guard = 0;                             // ds:BFDA: the head of the whole chain
             for(; r >= 0; r = m.nxt[r])                                  // every record, contained ones too
             {
-                if(r >= U6ObjList::N || ++guard > U6ObjList::N) { m.uninit++; r = -1; break; }
+                if(++guard > U6ObjList::N) { s.no_end = true; return; }  // plan 112t: a ring without the corpse
+                if(r >= U6ObjList::N) { m.uninit++; r = -1; break; }
                 int t = m.objw[r] & 0x3FF;
                 if((t == 0x153 || (t == 0x162 && U6RES_MUT != 6)) && ((m.qty[r] >> 8) & 0xFF) == a)
                     break;

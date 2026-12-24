@@ -397,6 +397,7 @@ void TileManager::u6_set_anim_flag(uint8 flag, uint16 tile_num)
 
 const char *TileManager::lookAtTile(uint16 tile_num, uint16 qty, bool show_prefix)
 {
+ U6ObjListBridge::get()->code_run(U6RefCode::H_FILES); // plan 112t: 0x1D0DB
  const char *desc;
  bool plural;
  Tile *tile;

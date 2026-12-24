@@ -41,7 +41,7 @@ struct State
     const uint8_t *dex;             // ds:3316
     uint8_t *wt;                    // far ds:3544 (0x13B62 writes it)
     const uint8_t *base_obj;        // far ds:8C30 (words)
-    int roster[16], n;              // ds:3533, ds:8E50
+    int roster[256], n;             // ds:3533, ds:8E50
     int cx, cy, cz;                 // ds:2C56 / 2C58 / 2C5A
     int f17ab, f17b2, f17b4, f17a3; // ds:17AB / 17B2 / 17B4 / 17A3
     int f2cc2, f2c63, f2c66;        // combat mode, the time-stretch flags 0x26CC4 reads
@@ -58,7 +58,7 @@ struct State
               f17ab(0), f17b2(0), f17b4(0), f17a3(0), f2cc2(0), f2c63(0), f2c66(0), d2a48(0), d2c54(0), d2cc3(0xFF), d2cc4(0),
               formed(false), in_force(false), in_walk(false), undefined(false), cb(0)
     {
-        for(int i = 0; i < 16; i++) roster[i] = 0;
+        for(int i = 0; i < 256; i++) roster[i] = 0;
         for(int i = 0; i < 18; i++) ebd5[i] = 0;
     }
 };
@@ -298,7 +298,7 @@ struct FormEnv : public U6Formation::Env
     std::vector<int> recs;          // the formation members' records (members[0] is the leader)
     int saved;                      // the member's movement points saved after the eligibility tests
     int last_danger;
-    bool elig[2][16];               // the eligibility answers per pass and member
+    bool elig[2][256];              // the eligibility answers per pass and member
     // plan 109i-42 §68: the original's roster cursor [bp-0x26] and each visited member's roster slot (its 5-point
     // deduction re-reads roster[slot], 0x271F7)
     int leader_rec, cur;
@@ -359,7 +359,7 @@ struct FormEnv : public U6Formation::Env
         // 0x271F7..0x27206: roster[slot] read again - after a death's compaction the next member (or the copied tail,
         // 0x2C4F1) takes the deduction (plan 109i-42 §68)
         int k = at[member];
-        sub_mpts(*s, 5, (k >= 0 && k < 16) ? s->roster[k] : 0);
+        sub_mpts(*s, 5, (k >= 0 && k < 256) ? s->roster[k] : 0);
     }
     bool aborted() { return s->cb->formation_aborted(); }
     bool eligible(int member, int pass, const U6Formation::Member &)
@@ -384,7 +384,7 @@ struct FormEnv : public U6Formation::Env
         }
         if(ok)
             saved = s->mpts[a];
-        if(member < 16) elig[pass & 1][member] = ok;
+        if(member < 256) elig[pass & 1][member] = ok;
         return ok;
     }
 };
@@ -411,7 +411,7 @@ inline void formation(State &s, int leader, int teleport)
         U6Formation::Member fm = { (int16_t)m.X(a), (int16_t)m.Y(a), (uint16_t)(m.objw[a] & 0x3FF), (uint8_t)(m.objw[a] >> 10), true };
         members.push_back(fm); env.recs.push_back(a);
     }
-    for(int p = 0; p < 2; p++) for(int i = 0; i < 16; i++) env.elig[p][i] = false;
+    for(int p = 0; p < 2; p++) for(int i = 0; i < 256; i++) env.elig[p][i] = false;
     env.at.assign(members.size(), -1);
     U6Formation::run(members, dir4, teleport != 0, env);
     s.formed = true;

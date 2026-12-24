@@ -1593,6 +1593,7 @@ bool Event::perform_talk(Actor *actor, const char *label) {
  * Returns the result of the talk function.
  */
 bool Event::talk(Actor *actor, const char *label) {
+  U6ObjListBridge::get()->code_run(U6RefCode::H_TALK); // plan 112t
   bool talking = true;
   if (game->user_paused())
     return (false);
@@ -1644,6 +1645,7 @@ bool Event::talk_start() {
 
 /* You can talk to some objects using their quality as actor number. */
 bool Event::talk(Obj *obj) {
+  U6ObjListBridge::get()->code_run(U6RefCode::H_TALK); // plan 112t
   ActorManager *actor_manager = game->get_actor_manager();
   if (obj) {
     if (game->get_game_type() == NUVIE_GAME_U6) {
@@ -1719,6 +1721,7 @@ void Event::try_next_attack() {
 }
 
 bool Event::attack() {
+  U6ObjListBridge::get()->code_run(U6RefCode::H_ATTACK); // plan 112t
   u6_attack_hidden_first = false; // A mouse pick can finish the hidden first read.
   // [U6 orig] 0x2D865 ends every attempt with ds:1A27 + 1 (plan 109i-42 §143b) - after the attack, on every way out
   struct U6AttackStep {
@@ -2002,6 +2005,7 @@ bool Event::get(sint16 rel_x, sint16 rel_y) {
 }
 
 bool Event::get(MapCoord coord) {
+  U6ObjListBridge::get()->code_run(U6RefCode::H_GET); // plan 112t
   if (game->get_game_type() == NUVIE_GAME_U6 && map_window->get_interface() == INTERFACE_NORMAL) {
     bool got = u6_get(coord);
     view_manager->update();
@@ -2033,6 +2037,7 @@ bool Event::use_start() {
 }
 
 bool Event::use(Obj *obj, const MapCoord *use_square) {
+  U6ObjListBridge::get()->code_run(U6RefCode::H_USE); // plan 112t
   U6ObjListBridge::CallOwner owner(U6ObjListBridge::get());
   const bool was_active = owner.bridge->active();
   const auto cancelled = [&]() { return game->get_game_type() == NUVIE_GAME_U6
@@ -2156,6 +2161,7 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
 }
 
 bool Event::use(Actor *actor, uint16 x, uint16 y) {
+  U6ObjListBridge::get()->code_run(U6RefCode::H_USE); // plan 112t
   U6ObjListBridge::CallOwner owner(U6ObjListBridge::get());
   const bool was_active = owner.bridge->active();
   const auto cancelled = [&]() { return game->get_game_type() == NUVIE_GAME_U6
@@ -2229,6 +2235,7 @@ bool Event::use(sint16 rel_x, sint16 rel_y) {
 static Obj *u6_get_under(ObjManager *om, TileManager *tm, uint16 x, uint16 y, uint8 z, Obj *except);
 
 bool Event::use(MapCoord coord) {
+  U6ObjListBridge::get()->code_run(U6RefCode::H_USE); // plan 112t
   if (game->user_paused())
     return false;
   u6_pick_command('U'); // [U6 orig] §246: 0x35809:14-28 (the B6B3 mirror)
@@ -2320,6 +2327,7 @@ bool Event::look_start() {
 /* Returns true if object can be searched. (false if prompt shouldn't be shown)
  */
 bool Event::look(Obj *obj) {
+  U6ObjListBridge::get()->code_run(U6RefCode::H_LOOK); // plan 112t
   if (game->user_paused())
     return (false);
 
@@ -2608,6 +2616,7 @@ bool Event::u6_spellbook_opens(Obj *obj) {
 
 /* Returns true if there was a portrait for actor. */
 bool Event::look(Actor *actor) {
+  U6ObjListBridge::get()->code_run(U6RefCode::H_LOOK); // plan 112t
   ActorManager *actor_manager = game->get_actor_manager();
   sint16 p_id = -1; // party member number of actor
   bool had_portrait = false;
@@ -9050,6 +9059,7 @@ bool Event::perform_drop() {
 
 /* Make actor holding object drop it at x,y. */
 bool Event::drop(Obj *obj, uint16 qty, uint16 x, uint16 y) {
+  U6ObjListBridge::get()->code_run(U6RefCode::H_DROP); // plan 112t
   if (game->user_paused())
     return false;
 
@@ -9135,6 +9145,7 @@ void Event::u6_rest_song_end() {
 }
 
 bool Event::rest() {
+  U6ObjListBridge::get()->code_run(U6RefCode::H_REST); // plan 112t
   if (rest_time != 0) // already got time & started the campfire; time to Rest
   {
     assert(last_mode == REST_MODE); // we'll need to clear Rest mode after
@@ -10367,6 +10378,10 @@ bool Event::newAction(EventMode new_mode) {
     return (false);
   if (new_mode != MOVE_MODE)
     player->u6_past_stop("a command");
+  if (game->get_game_type() == NUVIE_GAME_U6) // plan 112t: the functions 0x13C64 calls for the keys
+    U6ObjListBridge::get()->code_command(new_mode == USE_MODE ? U6RefCode::H_USE : new_mode == LOOK_MODE ? U6RefCode::H_LOOK : new_mode == GET_MODE ? U6RefCode::H_GET
+        : new_mode == DROP_MODE ? U6RefCode::H_DROP : new_mode == TALK_MODE ? U6RefCode::H_TALK : new_mode == ATTACK_MODE ? U6RefCode::H_ATTACK
+        : new_mode == PUSH_MODE ? U6RefCode::H_MOVE : new_mode == REST_MODE ? U6RefCode::H_REST : new_mode == CAST_MODE || new_mode == SPELL_MODE ? U6RefCode::H_CAST : 0);
   u6_rest_gather_owner = NULL; // a new command cannot be ended by a retired rest timer
   // [U6 orig] plan 109i-42 §220a: a key command from the idle map cursor clears it (0x13E10 / 0x13E34 call 0x16125(0));
   // [U6 orig] plan 109i-42 §220d: the focus before an icon command - 0 no cursor (MOVE_MODE), 1 the idle map cursor,

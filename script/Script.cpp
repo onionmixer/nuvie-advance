@@ -3800,8 +3800,9 @@ static int nscript_u6_sched_live(lua_State *L)
    U6ObjListBridge *b = U6ObjListBridge::get();
    bool on = U6ObjListBridge::sched_live_on() && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && b->active();
    if(lua_gettop(L) < 1) { lua_pushboolean(L, on); return 1; }
-   if(!on) { lua_pushboolean(L, false); return 1; }
    const char *op = luaL_checkstring(L, 1);
+   if(!strcmp(op, "turn") || !strcmp(op, "actor")) { lua_pushboolean(L, b->code_turn(op[0] == 'a')); return 1; }   // plan 112t: 0x2AB7A, 0x29BDA
+   if(!on) { lua_pushboolean(L, false); return 1; }
    int a = lua_gettop(L) >= 2 ? luaL_checkinteger(L, 2) : -1;
    if(!strcmp(op, "pass17a1"))
    {   // [U6 orig] S6d-2: a pass with ds:17A1 = 1 (0x18ACD..0x18AFF, the resurrection's 15-minute steps)

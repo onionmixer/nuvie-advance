@@ -23,6 +23,7 @@
 #include "U6Render.h"
 #include "U6View.h"
 #include "U6Ambient.h"
+#include "U6RefCode.h"
 #include "U6Effects.h"
 #include "U6ExplosionFootprint.h"
 
@@ -624,6 +625,15 @@ public:
     struct FarPtr { uint16 off, seg; };
     std::vector<FarPtr> tp;
     std::vector<sint16> ref_low; std::map<long, uint8> ref_over;
+    // plan 112t: the program's code bytes written over: address -> the byte the program has there, the functions it runs in (U6RefCode)
+    struct CodeByte { uint8 was; unsigned guards; };
+    std::map<long, CodeByte> code_alt; unsigned code_active = 0; bool dos_alt = false; int ds3543 = 0;
+    bool code_write(long lin, int v);
+    bool code_run(unsigned h);                           // one of these functions is entered; false: stopped
+    void code_command(unsigned h);                       // ... by the player's next command
+    bool code_turn(int op);                              // 0: 0x2AB7A begins, 1: 0x29BDA
+    bool files_moved();                                  // the buffer all file reads go through is elsewhere, or DOS's own data changed
+    bool ds_poke(int a, int v);
     std::vector<uint8> ref_win, ref_win_known, ref_load_home; bool ref_win_on = false;
     std::vector<uint8> tile_mem, tfx[3], tfx_known[3]; std::vector<bool> bt_unknown; bool tile_alt = false; int tile_top = 0;
     void ref_init();
@@ -1205,7 +1215,7 @@ private:
     {
         uint8 hp0[0x100], wt0[0x100], mf0[0x100], mp0[0x100], mv0[0x100], ce0[0x100], st0[0x100];
         uint8 hp[0x100], wt[0x100], mf[0x100], mp[0x100], mv[0x100], ce[0x100];
-        uint8 xp[0x200], xp0[0x200], roster[16], touched[0x100], word_written[0x100];
+        uint8 xp[0x200], xp0[0x200], roster[256], touched[0x100], word_written[0x100];
         int party_n0, party_n;
         bool single;                                     // plan 112c: 0x22B02 alone (not 0x1890C's party pass)
         int offchain;                                    // plan 109 §438: the member whose own record was the corpse

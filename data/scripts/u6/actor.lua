@@ -2222,6 +2222,7 @@ end
 -- actor_update_all()
 --
 function actor_update_all()
+   u6_sched_live("turn") -- plan 112t
    u6_sched_takeover() -- plan 109 S6f-3: nuvie's own schedules take over after the original list model stopped (nuvie only)
    local volcano_generation, volcano_active, volcano_failed = u6_effects_call_state()
    if volcano_failed then return false end
@@ -2367,6 +2368,7 @@ function actor_update_all()
       if selected_actor.corpser_flag == false then
          if selected_actor.wt ~= WT_PLAYER and selected_actor.wt ~= WT_FOLLOW then
             --dgb("perform_worktype("..selected_actor.name.."("..selected_actor.actor_num..") dex = "..selected_actor.dex.." mpts = "..selected_actor.mpts..").\n")
+            if u6_sched_live("actor") == false then return false end -- plan 112t: 0x29BDA
             if perform_worktype(selected_actor) == false then return false end
             -- [U6 orig] sub_1C34A = ours 0x2A8DA (Ghidra legacy_1C34A / FUN_25d7_4b6a): 0x2ADFF, after the worktype
             -- [U6 orig] plan 109i-42 §221: its 9FAC & 0x10 test raises a dead Avatar here (0x2A912 -> 0x2A86A -> 0x1890C),
@@ -4398,6 +4400,7 @@ end
 -- [U6 orig] charmed is put back first (0x29BE5..0x29BF4, 0x2B04E), then a time stop or another level than the centre's
 -- [U6 orig] leaves it with no movement points (0x29C01..0x29C26), else the worktype runs (perform_worktype)
 function u6_rest_guard_turn(actor)
+   if u6_sched_live("actor") == false then return false end -- plan 112t
    if actor.in_party == true and actor.charmed == false then
       actor_u6_reassert_party_state(actor)
    end

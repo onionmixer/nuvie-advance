@@ -71,6 +71,7 @@ struct State
     uint16_t f17a1, f17a3, avoid;    // ds:17A1, ds:17A3, ds:17B4
     Callbacks *cb;
     int uninit, runaway;
+    int plans;                       // plan 112t: calls of 0x28AA7
     const char *why;                 // the first place that counted uninit (diagnostics)
 };
 
@@ -268,6 +269,7 @@ public:
     {
         int di = y & 0xFFFF, si = x & 0xFFFF;
         a &= 0xFFFF;
+        s.plans++;
         if(!rec_ok(a)) return;
         int swapped = 0;
         gwset(0xEBCC, 0);
