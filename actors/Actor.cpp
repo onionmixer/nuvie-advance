@@ -257,9 +257,11 @@ Tile *Actor::get_tile()
   return Game::get_game()->get_tile_manager()->get_tile(get_tile_num()+frame_n);
 }
 
+uint8 Actor::u6_tab_alt = 0;
+
 uint8 Actor::get_worktype()
 {
- return worktype;
+ return u6_tab_moved(U6_TAB_WT) ? u6_tab_get(U6_TAB_WT, id_n) : worktype;
 }
 
 uint8 Actor::get_sched_worktype()
@@ -2011,16 +2013,16 @@ inline uint16 Actor::getSchedulePos(uint8 hour)
 
 void Actor::set_combat_mode(uint8 new_mode)
 {
-	combat_mode = new_mode;
+	u6_set_combat_mode_byte(new_mode);
 	if(Game::get_game()->get_party()->is_in_combat_mode())
 	{
-		set_worktype(combat_mode);
+		set_worktype(new_mode);
 	}
 }
 
 void Actor::set_worktype(uint8 new_worktype, bool init)
 {
- worktype = new_worktype;
+ u6_set_worktype_byte(new_worktype);
  work_location.x = x;
  work_location.y = y;
  work_location.z = z;
@@ -2470,12 +2472,12 @@ void Actor::print()
 
     DEBUG(1,LEVEL_INFORMATIONAL,"moves: %d\n", actor->moves);
 
-    const char *wt_string = get_worktype_string(actor->worktype);
+    const char *wt_string = get_worktype_string(actor->get_worktype());
     if(!wt_string) wt_string = "???";
-    DEBUG(1,LEVEL_INFORMATIONAL,"worktype: 0x%02x/%03d %s\n", actor->worktype, actor->worktype, wt_string);
+    DEBUG(1,LEVEL_INFORMATIONAL,"worktype: 0x%02x/%03d %s\n", actor->get_worktype(), actor->get_worktype(), wt_string);
 
     DEBUG(1,LEVEL_INFORMATIONAL,"NPC stats:\n");
-    DEBUG(1,LEVEL_INFORMATIONAL," level: %d    exp: %d    hp: %d / %d\n", actor->level, actor->exp,
+    DEBUG(1,LEVEL_INFORMATIONAL," level: %d    exp: %d    hp: %d / %d\n", actor->get_level(), actor->exp,
            actor->hp, actor->get_maxhp());
     DEBUG(1,LEVEL_INFORMATIONAL," strength: %d    dex: %d    int: %d\n", actor->strength, actor->dex,
            actor->intelligence);
@@ -2483,8 +2485,8 @@ void Actor::print()
 
     DEBUG(1,LEVEL_INFORMATIONAL,"alignment: %s (%d)\n", get_actor_alignment_str(actor->get_alignment()), actor->get_alignment());
 
-    uint8 combat_mode = actor->combat_mode;
-    wt_string = get_worktype_string(actor->combat_mode);
+    uint8 combat_mode = actor->get_combat_mode();
+    wt_string = get_worktype_string(combat_mode);
     if(!wt_string) wt_string = "???";
     DEBUG(1,LEVEL_INFORMATIONAL,"combat_mode: %d %s\n", combat_mode, wt_string);
 

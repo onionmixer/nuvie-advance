@@ -39,7 +39,7 @@ inline int tile_of(State &s, int r)
 {
     U6ObjList::Mem &m = *s.m;
     int t = s.basetile[m.objw[r] & 0x3FF] + (m.objw[r] >> 10);
-    if(t < 0 || t >= 2048) { s.undefined = true; return 0; }
+    if(t < 0 || t >= U6ObjList::tile_limit()) { s.undefined = true; return 0; }
     return t;
 }
 

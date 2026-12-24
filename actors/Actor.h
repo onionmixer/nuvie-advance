@@ -352,8 +352,17 @@ class Actor
  void set_movement_flags(uint8 f) { movement_flags = f; } // (plan 107b: 0x1B26F with ds:06E6 clears bit 3)
  bool relocation_refused; // U6: the last move passed the passability test but the relocation itself refused it (serpent)
  uint8 get_talk_flags() { return(talk_flags); }
- uint8 get_combat_target() { return(combat_target); }
- void set_combat_target(uint8 target_num) { combat_target = target_num; }
+ // [U6 orig] plan 112s: the worktype (ds:3544), combat mode (9E35), combat target (342F) and level (8E4C) tables are reached through far
+ // pointers a monster made of an object record can overwrite: with one altered (its bit in u6_tab_alt) every access goes where it leads
+ enum { U6_TAB_WT, U6_TAB_CM, U6_TAB_SI, U6_TAB_CT, U6_TAB_LV };
+ static uint8 u6_tab_alt;
+ static uint8 u6_tab_get(int t, int i);
+ static void u6_tab_put(int t, int i, uint8 v);
+ bool u6_tab_moved(int t) const { return (u6_tab_alt & (1 << t)) != 0; }
+ uint8 u6_raw_tab(int t) const { return t == U6_TAB_WT ? worktype : t == U6_TAB_CM ? combat_mode : t == U6_TAB_CT ? combat_target : level; }
+ void u6_raw_tab_set(int t, uint8 v) { if(t == U6_TAB_WT) worktype = v; else if(t == U6_TAB_CM) combat_mode = v; else if(t == U6_TAB_CT) combat_target = v; else level = v; }
+ uint8 get_combat_target() { return u6_tab_moved(U6_TAB_CT) ? u6_tab_get(U6_TAB_CT, id_n) : combat_target; }
+ void set_combat_target(uint8 target_num) { if(u6_tab_moved(U6_TAB_CT)) u6_tab_put(U6_TAB_CT, id_n, target_num); else combat_target = target_num; }
  virtual ActorTileType get_tile_type() { return(ACTOR_ST); }
 
  uint16 get_frame_n() { return(frame_n); }
@@ -372,7 +381,7 @@ class Actor
  virtual uint8 get_str_text_color() { return 0; }
  virtual uint8 get_dex_text_color() { return 0; }
 
- uint8 get_level() { return(level); }
+ uint8 get_level() { return u6_tab_moved(U6_TAB_LV) ? u6_tab_get(U6_TAB_LV, id_n) : level; }
  uint16 get_exp() { return(exp); }
  uint8 get_magic() { return(magic); }
  uint8 get_alignment() { return(alignment); }
@@ -391,7 +400,7 @@ class Actor
  void set_dexterity(uint8 val) { dex = val; }
  void set_intelligence(uint8 val) { intelligence = val; }
  void set_hp(uint8 val);
- void set_level(uint8 val) { level = val; }
+ void set_level(uint8 val) { if(u6_tab_moved(U6_TAB_LV)) u6_tab_put(U6_TAB_LV, id_n, val); else level = val; }
  void set_exp(uint16 val) { exp = clamp_max(val, 9999); }
  void set_magic(uint8 val) { magic = val; }
  void set_alignment(uint8 a) { alignment = a; }
@@ -421,10 +430,10 @@ class Actor
  void set_custom_tile_num(uint16 obj_num, uint16 tile_num);
 
  uint8 get_worktype();
- void u6_set_worktype_byte(uint8 wt) { worktype = wt; } // [U6 orig] a plain worktype byte write (0x2CAFE): no setter side effects
+ void u6_set_worktype_byte(uint8 wt) { if(u6_tab_moved(U6_TAB_WT)) u6_tab_put(U6_TAB_WT, id_n, wt); else worktype = wt; } // [U6 orig] a plain worktype byte write (0x2CAFE): no setter side effects
  uint8 get_sched_worktype();
  virtual void set_worktype(uint8 new_worktype, bool init = false);
- uint8 get_combat_mode() { return combat_mode; }
+ uint8 get_combat_mode() { return u6_tab_moved(U6_TAB_CM) ? u6_tab_get(U6_TAB_CM, id_n) : combat_mode; }
  void set_combat_mode(uint8 new_mode);
  // [U6 orig] plain byte writes of the resurrection 0x1890C / 0x22B02 / 0x1EF66 (plan 103c): status ds:9FAB (nuvie keeps
  // the alignment bits in a field of its own), object flags ds:A0AB, combat mode far ds:9E35 - no setter side effects
@@ -434,7 +443,7 @@ class Actor
  uint8 u6_obj_flags_byte() { return obj_flags; }
  void u6_set_obj_flags_byte(uint8 f) { obj_flags = f; }   // plan 109 §508: 0x2C14F's ds:A0AB copy (a raw byte)
  void u6_place(uint16 nx, uint16 ny, uint8 nz) { x = nx; y = ny; z = nz; }   // 0x1B26F's result, not a nuvie step
- void u6_set_combat_mode_byte(uint8 c) { combat_mode = c; }
+ void u6_set_combat_mode_byte(uint8 c) { if(u6_tab_moved(U6_TAB_CM)) u6_tab_put(U6_TAB_CM, id_n, c); else combat_mode = c; }
  void u6_poke_hp(uint8 v) { hp = v; }                                        // plan 112r: raw bytes a write past another table left
  void u6_poke_exp(uint16 v) { exp = v; }
  virtual void revert_worktype() { }

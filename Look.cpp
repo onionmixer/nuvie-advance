@@ -40,6 +40,7 @@ Look::Look(Configuration *cfg)
 
  look_tbl[2047] = NULL;
  max_len = 0;
+ u6_2048 = NULL;
 }
 
 Look::~Look()
@@ -86,7 +87,17 @@ bool Look::init()
     i = ptr[0] + (ptr[1] << 8);
 
     if(i >= 2048)
+      {
+       // [U6 orig] 0x1D0DB takes the first entry whose number is not below the tile's: 2039..2048 are the entry 2048, "horse" (plan 112s)
+       if(game_type == NUVIE_GAME_U6 && i == 2048)
+         {
+          u6_2048 = reinterpret_cast<char*>(&ptr[2]);
+          len = strlen(u6_2048);
+          if(max_len < len)
+            max_len = len;
+         }
        break;
+      }
 
     // store pointer to look_data buffer
     look_tbl[i] = s = reinterpret_cast<char*>(&ptr[2]);
@@ -106,7 +117,7 @@ bool Look::init()
  // fill remaining strings with "Nothing"
  for(i=j;i < 2048;i++)
    {
-    look_tbl[i] = look_tbl[0]; // nothing
+    look_tbl[i] = u6_2048 ? u6_2048 : look_tbl[0]; // nothing
    }
 
  // allocate space for description buffer
@@ -125,10 +136,10 @@ const char *Look::get_description(uint16 tile_num, bool *plural)
  uint16 len;
  bool has_plural = false;
 
- if(tile_num >= 2048)
+ if(tile_num >= 2048 && !(tile_num == 2048 && u6_2048))
    return NULL;
 
- desc = look_tbl[tile_num];
+ desc = tile_num == 2048 ? u6_2048 : look_tbl[tile_num];
 
  len = strlen(desc);
 

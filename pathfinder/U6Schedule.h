@@ -123,8 +123,8 @@ public:
     void slot_set(int tab, int e, int v) { if(e < 0 || tab + e > 23) { bad("slot table"); return; } s.slots[tab + e] = v & 0xFF; }
     int slot_get(int tab, int e) { if(e < 0 || tab + e > 23) { bad("slot table"); return 0; } return s.slots[tab + e]; }
     int rec_ok(int r) { if(r < 0 || r >= U6ObjList::N) { bad("record"); return 0; } return 1; }
-    int f1(int t) { t &= 0xFFFF; if(t >= 0x800) { bad("flags1 index"); return 0; } return s.tf1[t]; }
-    int f2(int t) { t &= 0xFFFF; if(t >= 0x800) { bad("flags2 index"); return 0; } return s.tf2[t]; }
+    int f1(int t) { t &= 0xFFFF; if(t >= U6ObjList::tile_limit()) { bad("flags1 index"); return 0; } return s.tf1[t]; }
+    int f2(int t) { t &= 0xFFFF; if(t >= U6ObjList::tile_limit()) { bad("flags2 index"); return 0; } return s.tf2[t]; }
     int tile_of(int o)               // basetile[number] + frame (16 bits)
     {
         int w = s.ol->objw[o];

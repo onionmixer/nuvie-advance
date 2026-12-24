@@ -1579,7 +1579,8 @@ float ObjManager::get_obj_weight(Obj *obj, bool include_container_items, bool sc
    if(include_qty)
    {
      // [U6 orig] plan 109i-42 §205: gold's quantity word can be 0 (NEW of a framed gold, 0x1B701) and stays 0
-     if(obj->qty == 0 && !(game_type == NUVIE_GAME_U6 && obj->obj_n == OBJ_U6_GOLD))
+     // (a chest's effect 0x151 has count 0 in the original's files and creations: plan 112s)
+     if(obj->qty == 0 && !(game_type == NUVIE_GAME_U6 && (obj->obj_n == OBJ_U6_GOLD || obj->obj_n == OBJ_U6_EFFECT)))
        obj->qty = 1;
      weight *= obj->qty; 
    }

@@ -484,7 +484,7 @@ bool U6Actor::updateSchedule(uint8 hour, bool teleport)
  if((ret = Actor::updateSchedule(hour, teleport)) == true) //walk to next schedule location if required.
    {
     if(sched[sched_pos] != NULL && (sched[sched_pos]->x != x || sched[sched_pos]->y != y || sched[sched_pos]->z != z
-                                    || worktype == WORKTYPE_U6_SLEEP)) // needed to go underneath bed if teleporting
+                                    || get_worktype() == WORKTYPE_U6_SLEEP)) // needed to go underneath bed if teleporting
     {
        set_worktype(WORKTYPE_U6_WALK_TO_LOCATION);
        MapCoord loc(sched[sched_pos]->x, sched[sched_pos]->y, sched[sched_pos]->z);
@@ -1859,7 +1859,7 @@ void U6Actor::set_asleep(bool val)
 		status_flags &= (0xff ^ ACTOR_STATUS_ASLEEP);
 		if(obj_n == base_actor_type->dead_obj_n || obj_n ==  OBJ_U6_PERSON_SLEEPING)
 		{
-			if(worktype == WORKTYPE_U6_SLEEP)
+			if(get_worktype() == WORKTYPE_U6_SLEEP)
 				can_move = true;
 			actor_type = base_actor_type;
 			obj_n = base_actor_type->base_obj_n;
@@ -1884,6 +1884,12 @@ void U6Actor::u6_load_worktype(uint8 new_worktype)
 
 void U6Actor::set_worktype(uint8 new_worktype, bool init)
 {
+ // [U6 orig] plan 112s: through an altered pointer only the byte is written
+ if(u6_tab_moved(U6_TAB_WT))
+ {
+   u6_set_worktype_byte(new_worktype);
+   return;
+ }
  if(new_worktype == worktype)
    return;
  // plan 109 F4c-2b: nuvie's worktype change can restore the old body word (1743) - not for a record a create took.
@@ -2546,8 +2552,9 @@ void U6Actor::die(bool create_body)
 // frozen by worktype or status
 bool U6Actor::is_immobile()
 {
-    return(((worktype == WORKTYPE_U6_MOTIONLESS
-           || worktype == WORKTYPE_U6_IMMOBILE) && !is_in_party())
+    const uint8 wt = get_worktype();
+    return(((wt == WORKTYPE_U6_MOTIONLESS
+           || wt == WORKTYPE_U6_IMMOBILE) && !is_in_party())
            || get_corpser_flag() == true
            || is_sleeping() == true
            || is_paralyzed() == true
@@ -2716,9 +2723,10 @@ uint8 U6Actor::get_maxmagic()
 
 bool U6Actor::will_not_talk()
 {
-	if(worktype == WORKTYPE_U6_COMBAT_RETREAT || worktype == 0x12 // guard arrest player
+	const uint8 wt = get_worktype();
+	if(wt == WORKTYPE_U6_COMBAT_RETREAT || wt == 0x12 // guard arrest player
 	   || Game::get_game()->is_armageddon()
-	   || worktype == WORKTYPE_U6_ATTACK_PARTY || worktype == 0x13) // repel undead and retreat
+	   || wt == WORKTYPE_U6_ATTACK_PARTY || wt == 0x13) // repel undead and retreat
 		return true;
 	return false;
 }

@@ -737,7 +737,7 @@ function actor_init(actor, alignment, from_egg)
          obj.qty = it.qword % 256
          obj.quality = math.floor(it.qword / 256)
       end
-      if obj.qty == 0 and obj.stackable then
+      if obj.qty == 0 and obj.stackable and it.obj_n ~= 0x151 then -- (the chest's effect keeps its 0: plan 112s)
          obj.qty = 1
       end
       obj.status = it.flags

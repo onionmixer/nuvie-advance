@@ -89,6 +89,7 @@ public:
     // [U6 orig] plan 109 schedule S1: the original schedule machine's saved state, owned here independently of the
     // shadow model - far 9491 (entry index, OBJLIST 0x10F1), far 8C42 (path commands, 0x1AF1), ds:2CAA..2CC1 (the
     // 8 path slots' actor / command / step, 0x1C51); 14A6A / 14EDF move 0x100 / 0x100 and (in 2C4A..2CCB) 24 bytes
+    struct TileFlags { const uint8 *f1, *f2, *f3; };      // plan 112s: the three flag tables as the program reads them now
     struct SchedStore { uint8 index[0x100], path[0x100], slots[24]; uint8 wt_file[0x100]; bool loaded; }; // wt_file: OBJLIST 0x11F1 as loaded (S2 tests)
     SchedStore sched_store = SchedStore();
     void sched_load(NuvieIO *objlist);
@@ -537,7 +538,6 @@ public:
     void vehicle_board_ghost_end() { if(shadow) vehicle_aboard_check(); }
     int use_actor_target;                                  // plan 109 §474: the actor a Use of an actor is about (-1: none)
     int latched_ec9e = -1;                                 // plan 109 §513 W6-1b-6a-2d-2: a latched Attack's B6B3 off the hit square (0x2D13D:71 EC9E; -1: none)
-    bool f4e_pointer_overwritten;                          // plan 109 §480a: an F4e save ran in this process (ds:3544 stays overwritten)
     // [U6 orig] plan 109i-42 §223: a ship's hull records are found by geometry each time record 0 moves (0x1B26F ->
     // 0x1A62D); nuvie's body list follows the model's pick (record 0 re-placed on its own square on a copy)
     bool vehicle_ship_parts(const char *what = "vehicle");
@@ -617,6 +617,47 @@ public:
     bool omon_dismount(Actor *rider, bool *room);
     int omon_last = -1;                                  // the record the last ActorManager::create_temp_actor / omon_slime made, -1 none
     std::set<int> omon_dirty;
+    bool omon_busy = false;
+    // plan 112s: the table pointers and the reference environment's memory
+    enum { TP_WT, TP_CM, TP_SI, TP_CT, TP_LV, TP_BT, TP_F1, TP_F3, TP_VW, TP_N };
+    static const int tp_at[TP_N];
+    struct FarPtr { uint16 off, seg; };
+    std::vector<FarPtr> tp;
+    std::vector<sint16> ref_low; std::map<long, uint8> ref_over;
+    std::vector<uint8> ref_win, ref_win_known, ref_load_home; bool ref_win_on = false;
+    std::vector<uint8> tile_mem, tfx[3], tfx_known[3]; std::vector<bool> bt_unknown; bool tile_alt = false; int tile_top = 0;
+    void ref_init();
+    long ref_lin(int p, int i) const;
+    static bool f4e_exe(std::vector<uint8_t> &im, std::vector<uint32_t> &rl);
+    int tile_seen_idle = -1, tile_seen_upd = -1;
+    void ref_low_load();
+    int ref_peek(long lin);
+    std::vector<uint8> drv, ref_mapt; unsigned ref_mapt_at = 0; bool drv_seen = false;   // plan 112s: the display driver's memory, the map tiles'
+    bool drv_load();
+    bool tileindex_own(int t) const;
+    int drv_peek(int off);
+    int drv_poke(int off, int v);
+    void drv_picture(int t);
+    bool drv_animate(uint16 to, uint16 from);
+    bool ref_poke(long lin, int v);
+    bool ptr_put(int p, int k, int v);
+    void ptrs_live();
+    void tile_tables_make();
+    void tile_flags_make();
+    void ref_win_load();
+    bool tile_dyn = false;
+    void tile_flags_refresh();
+    void tile_restore();
+    void ref_load_begin();
+    void ref_load_end();
+    int tab_get(int t, int i);
+    void tab_put(int t, int i, int v);
+    std::string mode_text(uint8 index); int ds_image(int a);
+    uint8 tile_flag(int k, uint16 t) const { return tile_alt ? tfx[k][t] : 0; }   // (a tile past the 2048)
+    const uint8 *tf1p() const { return tile_alt ? &tfx[0][0] : &tf[0]; }
+    const uint8 *tf2p() const { return tile_alt ? &tfx[1][0] : &tf[0x800]; }
+    const uint8 *tf3p() const { return tile_alt ? &tfx[2][0] : &tf[0x1400]; }
+    TileFlags tfs() const { TileFlags t = { tf1p(), tf2p(), tf3p() }; return t; }
     bool ds_put(int a, int v);
     int ds_get(int a);
     void heap_put(int a, int v);
@@ -635,7 +676,7 @@ public:
     bool omon_own(int r, int bits, int wt);
     bool omon_slime(Actor *b, int x, int y);
     int omon_animate(int n, int r, int bits);
-    bool selftest_actor_head(int r) { if(!shadow || r < 0 || r >= U6ObjList::N) return false; m->actor_free = r; if(m->actor_free_n == 0) m->actor_free_n = 1; return true; }
+    bool selftest_actor_head(int r) { if(!shadow || r < 0 || r >= U6ObjList::N) return false; for(int i = 1; i < 0x100; i++) if(i != r && (m->objw[i] || i < 0xE0) && m->actor_on_free(i) && !m->reachable(i)) m->unlinked[i] = true; /* (their record is on no chain then) */ m->actor_free = r; if(m->actor_free_n == 0) m->actor_free_n = 1; return true; }
     std::string selftest_omon_tables();
     void omon_word(int r, int w);
     static const int REF_3546 = 0x54A9;                  // [U6 orig] plan 112n: objw[-1] = the segment of the worktype table's far pointer ds:3544 (the dosbox-x reference environment, F4e)
@@ -892,7 +933,8 @@ public:
     static void f4e_win_image(const U6ObjList::Mem &x, std::vector<uint8> &img, std::vector<uint8> &known);
     void f4e_heap_from_objlist(const unsigned char *raw, size_t n, const unsigned char *worktype);
     bool f4e_worktype_bytes(uint8 *out, std::string &why);   // the 0x100 bytes 0x14EDF writes through that pointer
-    void f4e_done_stop();
+    bool f4e_worktype_raw(uint8 *out, std::string &why);
+    void f4e_taken();                                        // plan 112s
     bool save_probe_f4e = false;                               // plan 109 §406: the free chain's end beyond what the trial follows
     bool save_probe_plain = false;                             // plan 112g: the trial's re-read ended and took object records only
     bool save_files_fixed() const;                             // plan 112h: the files are the original's (after a trial of 0)

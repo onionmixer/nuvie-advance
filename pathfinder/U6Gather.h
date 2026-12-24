@@ -89,7 +89,7 @@ inline int tile_of(State &s, int o)
 inline int f1(State &s, int t)
 {
     t &= 0xFFFF;
-    if(t >= 0x800) { s.undefined = true; return 0; }
+    if(t >= U6ObjList::tile_limit()) { s.undefined = true; return 0; }
     return s.tf1[t];
 }
 

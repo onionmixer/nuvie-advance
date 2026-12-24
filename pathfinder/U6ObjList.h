@@ -24,6 +24,9 @@
 
 namespace U6ObjList {
 
+// plan 112s: the tile numbers the flag tables answer: 2048, or the segment's 65536 while ds:6824 / B3EB / B3EF lead elsewhere
+inline int &tile_limit() { static int n = 0x800; return n; }
+
 static const int N = 0xC00;
 static const int SENTINEL = 0x100;
 
@@ -251,8 +254,8 @@ public:
     int tf1(int r) const
     {
         if(!tf1tab || !bttab) return 0;
-        int t = bttab[objw[r] & 0x3FF] + (objw[r] >> 10);
-        return (t >= 0 && t < 2048) ? tf1tab[t] : 0;
+        int t = (bttab[objw[r] & 0x3FF] + (objw[r] >> 10)) & 0xFFFF;
+        return (t >= 0 && t < tile_limit()) ? tf1tab[t] : 0;
     }
 
     static int s16(int v) { v &= 0xFFFF; return (v & 0x8000) ? v - 0x10000 : v; }
@@ -1608,7 +1611,8 @@ public:
     int it_f2(int tile)
     {
         if(!it_base) return 0;
-        if(tile >= 0 && tile < 2048) return it_flags2[tile];
+        tile &= 0xFFFF;
+        if(tile >= 0 && tile < tile_limit()) return it_flags2[tile];
         uninit++;
         return 0;
     }

@@ -38,6 +38,7 @@
 #include "Look.h"
 #include "GameClock.h"
 #include "SaveManager.h"
+#include "U6ObjListBridge.h"
 #include "TileManager.h"
 #include "GUI.h"
 
@@ -289,8 +290,45 @@ bool TileManager::loadTiles()
  return true;
 }
 
+/* plan 112s: a tile whose picture's place or kind changed in the original's display driver (U6ObjListBridge::drv_picture) */
+void TileManager::u6_picture(int t, const uint8 *data, bool transparent)
+{
+ tile[t].transparent = transparent;
+ memcpy(tile[t].data, data, 256);
+ Game::get_game()->get_dither()->dither_bitmap(tile[t].data,16,16,transparent);
+ tileindex[t] = t;
+}
+
+static void u6_flags_of(Tile &d, uint8 f1, uint8 f2, uint8 f3)
+{
+ d.flags1 = f1; d.flags2 = f2; d.flags3 = f3;
+ d.passable = (f1 & 2) == 0; d.water = (f1 & 1) != 0; d.damages = (f1 & 8) != 0;
+ d.toptile = (f2 & 0x10) != 0; d.boundary = (f2 & 0xC) != 0; d.dbl_height = (f2 & 0x40) != 0; d.dbl_width = (f2 & 0x80) != 0;
+ d.article_n = (f3 & 0xC0) >> 6;
+}
+
+void TileManager::u6_set_flags(int t, uint8 f1, uint8 f2, uint8 f3)
+{
+ u6_flags_of(tile[t], f1, f2, f3);
+}
+
+/* [U6 orig] plan 112s: a tile number past the 2048: the drawing takes its low 11 bits (1C93C), the flag tests read on behind their tables */
+Tile *TileManager::u6_past_tile(uint16 t)
+{
+ Tile &p = u6_past[t];
+ const U6ObjListBridge *b = U6ObjListBridge::get();
+ const uint8 f1 = b->tile_flag(0, t), f2 = b->tile_flag(1, t), f3 = b->tile_flag(2, t);
+ p = tile[tileindex[t & 0x7FF]];
+ p.tile_num = t;
+ u6_flags_of(p, f1, f2, f3);
+ return &p;
+}
+
 Tile *TileManager::get_tile(uint16 tile_num)
 {
+ if(u6_wrap_tiles && tile_num >= numTiles)
+   return u6_past_tile(tile_num);
+
  if(tile_num < NUM_ORIGINAL_TILES)
  {
    return &tile[tileindex[tile_num]];
@@ -306,6 +344,9 @@ Tile *TileManager::get_anim_base_tile(uint16 tile_num)
 
 Tile *TileManager::get_original_tile(uint16 tile_num)
 {
+  if(u6_wrap_tiles && tile_num >= numTiles)
+    return u6_past_tile(tile_num);
+
   if(tile_num < NUM_ORIGINAL_TILES)
   {
     return &tile[tile_num];
@@ -317,7 +358,7 @@ Tile *TileManager::get_original_tile(uint16 tile_num)
 
 Tile *TileManager::get_extended_tile(uint16 tile_num)
 {
-  if(tile_num<=numTiles)
+  if(tile_num<numTiles) // (2048 without extended tiles is none: plan 112s)
   {
     return &extendedTiles[tile_num-2048];
   }
@@ -368,6 +409,8 @@ const char *TileManager::lookAtTile(uint16 tile_num, uint16 qty, bool show_prefi
   plural = false;
 
  desc = look->get_description(tile->tile_num,&plural);
+ if(desc == NULL)
+   desc = "nothing";                                    // (a tile number past the table)
  if(show_prefix == false)
    return desc;
 
@@ -419,13 +462,15 @@ bool TileManager::u6_update_at_counter(uint16 counter)
    if(animdata.loop_count[i] != 0 && animdata.shift_values[i] < 16)
      f=(c & animdata.and_masks[i]) >> animdata.shift_values[i];
    unsigned from=animdata.first_anim_frame[i]+f;
-   // plan 112r: past the 2048 tiles the display driver's routine (its entry 0x4B, 0x2CC2) writes over its own code: not translated;
-   // it leaves an entry alone whose source is not below 0x200
-   if(animdata.tile_to_animate[i] >= 2048) return false;
+   // plan 112r: the display driver's routine (its entry 0x4B, 0x2CC2) leaves an entry alone whose source is not below 0x200
    source[i]=(from & 0xFFFF) >= 0x200 ? 0xFFFF : from;
  }
  for(uint16 i=0; i<animdata.number_of_tiles_to_animate; ++i)
-   if(source[i] != 0xFFFF) tileindex[animdata.tile_to_animate[i]]=source[i];
+   if(source[i] != 0xFFFF)
+   {
+     if(animdata.tile_to_animate[i] < 2048) tileindex[animdata.tile_to_animate[i]]=source[i];
+     else if(!U6ObjListBridge::get()->drv_animate(animdata.tile_to_animate[i], source[i])) return false; // plan 112s: past the 2048
+   }
  // If the bridge later stops, the native fallback starts at the next phase, rather than its stale load counter.
  game_counter=(uint16)(counter+1);
  rgame_counter=(uint16)~game_counter;

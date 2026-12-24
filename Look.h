@@ -32,6 +32,7 @@ class Look
  uint16 max_len;
  unsigned char *look_data;
  char *desc_buf;
+ const char *u6_2048;                                   // U6: the entry past the tiles (plan 112s)
 
  public:
 

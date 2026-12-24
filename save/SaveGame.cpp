@@ -295,6 +295,8 @@ bool SaveGame::load_objlist()
    }
  
  if(game->get_game_type() == NUVIE_GAME_U6)
+   bridge->ref_load_begin(); // plan 112s
+ if(game->get_game_type() == NUVIE_GAME_U6)
    bridge->sched_load(&objlist); // [U6 orig] plan 109 schedule S1: 9491 / 8C42 / 2CAA.. before any callback or nested load
 
  game->get_event()->u6_rest_guard_cancel();
@@ -811,7 +813,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
    {
     // plan 109 §410: the trial's block images; OBJLIST as 0x14EDF writes it after that re-read - the actor records
     // 0x000-0x8FF from the trial's model (the re-read overwrote live ones), the worktype bytes 0x11F1-0x12F0 from the
-    // overwritten pointer; the rest as any save. Then the typed stop: the play after it is not translated
+    // overwritten pointer; the rest as any save. Then the re-read on the live model, as after any save (plan 112s)
     U6ObjListBridge *eb = U6ObjListBridge::get();
     const int w_first = eb->f4e_w & 0xFFFF;
     eb->save_probe_run();                                // (the images of this moment)
@@ -864,7 +866,12 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     delete savefile;
     if(getenv("U6_OBJLIST_TRACE"))
       fprintf(stderr, "U6OBJLIST save: F4e save written (the trial's blocks, its actor records, the worktype bytes at %04X:0008)\n", eb->f4e_w & 0xFFFF);
-    eb->f4e_done_stop();
+    { std::vector<std::vector<uint8> > im2; std::vector<uint8> ar2; eb->save_prepare(im2, ar2); }   // (the live model's write-out and re-read)
+    obj_manager->u6_save_window_reset();
+    MapCoord fl = player->get_actor()->get_location();
+    Game::get_game()->get_map_window()->u6_effect_centre(fl.x, fl.y); // [U6 orig] 0x151D8 (as below)
+    if(eb->active()) obj_manager->u6_update(fl.x, fl.y, (uint16)eb->model().level, false);
+    eb->fn_project("save");
     if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
       Game::get_game()->get_view_manager()->u6_set_033a(); // [U6 orig] plan 109 §513 2b-4a: the save 0x14EDF ends 033A++ (0x15207)
     return true;

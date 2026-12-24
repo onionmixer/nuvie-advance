@@ -97,7 +97,7 @@ inline int center(State &s, int r)
     if(r < 0 || (m.objw[r] & 0x3FF) != 0x19C)
         return r;
     int t = s.basetile[m.objw[r] & 0x3FF] + (m.objw[r] >> 10);
-    if(t < 0 || t >= 0x800) { s.undefined = true; return -1; }
+    if(t < 0 || t >= U6ObjList::tile_limit()) { s.undefined = true; return -1; }
     int b = s.flags1[t] & 0xF0, d = b == 0x80 ? 0 : b == 0x40 ? 2 : b == 0x20 ? 4 : b == 0x10 ? 6 : -1;
     if(d < 0)
         return r;

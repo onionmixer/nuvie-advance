@@ -1485,9 +1485,8 @@ bool ViewManager::u6_ds_byte(uint16 off, uint8 &v) const
  U6ObjListBridge *b = U6ObjListBridge::get();
  if(off >= 0x3544 && off < 0x3548)
    {
-    if(b && b->f4e_pointer_overwritten) return false;
     static const uint8 ptr[4] = { 0x08, 0x00, 0xA9, 0x54 };
-    v = ptr[off - 0x3544];
+    v = b && b->active() ? (uint8)b->ds_get(off) : ptr[off - 0x3544];   // (plan 112s: overwritten by a monster's strength or record -1)
     return true;
    }
  if(off >= 0x3548 && off < 0x4D48)

@@ -1957,7 +1957,7 @@ void MapWindow::generateTmpMap()
  if(game_type == NUVIE_GAME_U6 && obj_manager->is_boundary(x,y,cur_level))
   {
    tile = obj_manager->get_obj_tile(x, y, cur_level, false);
-   if((tile->flags1 & TILEFLAG_WALL_MASK) == (TILEFLAG_WALL_NORTH | TILEFLAG_WALL_SOUTH))
+   if(tile && (tile->flags1 & TILEFLAG_WALL_MASK) == (TILEFLAG_WALL_NORTH | TILEFLAG_WALL_SOUTH))
      x = WRAPPED_COORD(x + 1, cur_level);
    else
      y = WRAPPED_COORD(y + 1, cur_level);

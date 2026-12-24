@@ -54,7 +54,7 @@ public:
     int num(int r) { return s.ol->objw[r] & 0x3FF; }
     int frame(int r) { return s.ol->objw[r] >> 10; }
     void set_frame(int r, int f) { s.ol->objw[r] = (num(r) + ((f << 10) & 0xFFFF)) & 0xFFFF; }
-    int f1(int t) { t &= 0xFFFF; if(t >= 0x800) { s.uninit++; return 0; } return s.tf1[t]; }
+    int f1(int t) { t &= 0xFFFF; if(t >= U6ObjList::tile_limit()) { s.uninit++; return 0; } return s.tf1[t]; }
     int tile(int r) { return (s.base[num(r)] + frame(r)) & 0xFFFF; }
     int mf(int a) { if(a < 0 || a > 0xFF) { s.uninit++; return 0; } return s.move_flags[a]; }
     void set_mf(int a, int v) { if(a < 0 || a > 0xFF) { s.uninit++; return; } s.move_flags[a] = v & 0xFF; }

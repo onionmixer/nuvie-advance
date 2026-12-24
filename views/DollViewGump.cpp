@@ -256,7 +256,7 @@ void DollViewGump::displayCombatMode()
 	uint8 index = get_combat_mode_index(actor);
 	const char *text;
 	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
-		text = combat_mode_tbl[index];
+		text = index < 7 ? combat_mode_tbl[index] : ""; // (plan 112s: a mode read through an altered pointer)
 	else if(Game::get_game()->get_game_type() == NUVIE_GAME_MD)
 		text = combat_mode_tbl_md[index];
 	else // SE

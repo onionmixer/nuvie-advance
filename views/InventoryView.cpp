@@ -29,6 +29,7 @@
 #include "DollWidget.h"
 #include "InventoryWidget.h"
 #include "InventoryView.h"
+#include "U6ObjListBridge.h"
 #include "Party.h"
 #include "Font.h"
 #include "Actor.h"
@@ -615,7 +616,20 @@ void InventoryView::display_combat_mode()
 		font->drawString(screen, combat_mode_tbl_se[index], area.x+5*16, area.y+98);
  }
  else
-	font->drawString(screen, combat_mode_tbl[index], area.x+5*16, area.y+88);
+   {
+	if(index < 7)
+		font->drawString(screen, combat_mode_tbl[index], area.x+5*16, area.y+88);
+	else
+	  {                                                     // plan 112s: a mode read through an altered pointer
+		ViewManager::U6PanelText t;
+		const std::string s = U6ObjListBridge::get()->mode_text(index);
+		const int col = (8 - (int)s.size()) / 2 + 10;
+		t.cursor(0xB, col < 0 ? 0 : col);
+		for(size_t k = 0; k < s.size(); k++) t.put((uint8)s[k]);
+		t.put(-1);
+		Game::get_game()->get_view_manager()->u6_draw_cells(t, 0, 11, bg_color);
+	  }
+   }
 }
 
 /* Move the cursor around, ready or unready objects, select objects, switch

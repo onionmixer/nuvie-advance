@@ -273,6 +273,58 @@ void Party::u6_names_strcpy(int dst, int src)
  DEBUG(0, LEVEL_WARNING, "Party: a party name without its NUL inside the block (slot %d)\n", src);
 }
 
+/* [U6 orig] plan 112s: a monster made of an object record writes over ds:3533 + k: slot k is that actor from now on - its name (ds:3236)
+ * stays, no status bit or worktype changes on either actor; a slot past the count is storage only */
+void Party::u6_poke_roster(int k, uint8 a)
+{
+ u6_raw_sync();
+ const bool sel = k < num_in_party && game->get_player()->u6_selected_slot() == k;
+ uint16 cx = 0, cy = 0;
+ if(sel) game->get_map_window()->u6_effect_centre(cx, cy);
+ u6_roster_raw[k] = a;
+ if(k >= num_in_party)
+   return;
+ member[k].actor = actor_manager->get_actor(a);
+ if(sel)
+  {
+   const sint8 slot = (sint8)k;
+   game->get_player()->u6_select_raw(member[k].actor);
+   game->get_player()->u6_sel_slot = slot;
+   game->get_map_window()->u6_centre_override(true, cx, cy);   // ds:2C56 / 2C58 keep the old member's square until a selection or a step
+  }
+ u6_poked();
+}
+
+/* ... ds:8E50 = n (1..16): the slots past the old count are what the roster and the name block hold */
+void Party::u6_poke_count(uint8 n)
+{
+ u6_raw_sync();
+ for(int k = num_in_party; k < n && k < PARTY_MAX_MEMBERS; k++)
+  {
+   member[k].actor = actor_manager->get_actor(u6_roster_raw[k]);
+   memcpy(member[k].name, u6_names_raw + k * 14, PARTY_NAME_MAX_LENGTH + 1);
+   member[k].name[PARTY_NAME_MAX_LENGTH] = '\0';
+   member[k].combat_position = 0;
+   clear_combat_target(k);
+  }
+ num_in_party = n;
+ u6_poked();
+}
+
+void Party::u6_poked()
+{
+ if(num_in_party <= 1)
+   game->get_event()->u6_rest_guard_cancel();
+ reform_party();
+ update_light_sources();
+ if(game->is_new_style())
+   return;
+ View *cur_view = game->get_view_manager()->get_current_view();
+ ViewManager::U6OobCarry carry(game->get_view_manager());   // (nuvie's own refit, 04B3 kept: as remove_actor)
+ if(cur_view)
+   cur_view->set_party_member(cur_view->get_party_member_num() >= num_in_party ? num_in_party - 1 : cur_view->get_party_member_num());
+}
+
 /* plan 109 S15a: the members are the authority for the first n roster bytes; a path that changed them without the
  * original's raw move is logged here (none expected) */
 void Party::u6_raw_sync()

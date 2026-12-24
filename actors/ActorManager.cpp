@@ -555,7 +555,7 @@ bool ActorManager::save(NuvieIO *objlist)
 
  for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
    {
-    objlist->write1(actors[i]->level);
+    objlist->write1(actors[i]->get_level()); // (14EDF writes 0x100 bytes at the pointer: plan 112s)
    }
 
 
@@ -568,7 +568,7 @@ bool ActorManager::save(NuvieIO *objlist)
    {
      switch(game_type)
      {
-      case NUVIE_GAME_U6 : objlist->write1(actors[i]->combat_mode); break;
+      case NUVIE_GAME_U6 : objlist->write1(actors[i]->get_combat_mode()); break;
 
       case NUVIE_GAME_MD : // FIXME not sure what this is supposed to be
       case NUVIE_GAME_SE : objlist->write1(actors[i]->magic); break;
@@ -634,7 +634,7 @@ bool ActorManager::save(NuvieIO *objlist)
    {
     objlist->seek(OBJLIST_OFFSET_U6_COMBAT_TARGET); // [U6 orig] u6_save_savegame writes the same 256 bytes back
     for(i=0;i < ACTORMANAGER_MAX_ACTORS; i++)
-      objlist->write1(actors[i]->combat_target);
+      objlist->write1(actors[i]->get_combat_target());
    }
 
  objlist->seek(0x19f1);
@@ -1108,7 +1108,7 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
    {
      actor->talk_flags = 0;
      actor->movement_flags = 0;
-     actor->combat_target = actor->id_n; // no combat target (self)
+     actor->set_combat_target(actor->id_n); // no combat target (self)
    } // U6 1AA00/363E9 keeps these three bytes of the reused actor slot.
    actor->alignment = ACTOR_ALIGNMENT_NEUTRAL;
 
@@ -1409,7 +1409,7 @@ inline void ActorManager::clean_temp_actor(Actor *actor)
  // 0x2AED5 / 0x2A3BA bring a record waiting for its schedule (0x81) back with its saved word, where it was deleted
  const bool keep = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && actor->id_n < 0xE0 && u6_reused_fixed(actor->id_n);
  const uint16 kx = actor->x, ky = actor->y;
- const uint8 kz = actor->z, kwt = actor->worktype;
+ const uint8 kz = actor->z, kwt = actor->get_worktype();
  actor->clear();                                         // (its body objects go)
  if(keep)
    {
@@ -1425,7 +1425,7 @@ bool ActorManager::clone_actor(Actor *actor, Actor **new_actor, MapCoord new_loc
 	if(actor == NULL)
 		return false;
 
-	if(create_temp_actor(actor->obj_n, NO_OBJ_STATUS, new_location.x, new_location.y, new_location.z, actor->alignment, actor->worktype, new_actor) == false)
+	if(create_temp_actor(actor->obj_n, NO_OBJ_STATUS, new_location.x, new_location.y, new_location.z, actor->alignment, actor->get_worktype(), new_actor) == false)
 		return false;
 
 	(*new_actor)->strength = actor->strength;
@@ -1435,7 +1435,7 @@ bool ActorManager::clone_actor(Actor *actor, Actor **new_actor, MapCoord new_loc
 	(*new_actor)->magic = actor->magic;
 	(*new_actor)->exp = actor->exp;
 	(*new_actor)->hp = actor->hp;
-	(*new_actor)->combat_target = actor->combat_target; // [U6 orig] actor_copy_record 0x2C14F copies the byte literally
+	(*new_actor)->set_combat_target(actor->get_combat_target()); // [U6 orig] actor_copy_record 0x2C14F copies the byte literally
 
 	return true;
 }
@@ -1553,7 +1553,7 @@ inline ActorList *ActorManager::filter_active_actors(ActorList *list, uint16 x, 
         if(!actor->is_in_party())
         {
             if((loc.distance(actor_loc) > dist || loc.z != actor_loc.z)
-               && actor->worktype != WORKTYPE_U6_WALK_TO_LOCATION)
+               && actor->get_worktype() != WORKTYPE_U6_WALK_TO_LOCATION)
                 actor->set_moves_left(0);
             if(actor->is_sleeping() || actor->is_immobile() || !actor->is_alive())
                 actor->set_moves_left(0);

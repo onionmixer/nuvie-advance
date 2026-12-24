@@ -26,6 +26,7 @@
 
 #include "nuvieDefs.h"
 #include <string>
+#include <map>
 
 class Configuration;
 class Look;
@@ -187,6 +188,12 @@ class TileManager
    void set_anim_first_frame(uint16 anim_index, uint16 new_start_tile_num);
    void anim_play_repeated(uint8 anim_index);
    void anim_stop_playing(uint8 anim_index);
+   bool u6_wrap_tiles = false;                     // plan 112s: the basetile table lies elsewhere
+   std::map<uint16, Tile> u6_past;                 // plan 112s: the tiles past the 2048 that were asked for
+   Tile *u6_past_tile(uint16 t);
+   uint16 u6_index(int t) { return tileindex[t]; }
+   void u6_picture(int t, const uint8 *data, bool transparent);
+   void u6_set_flags(int t, uint8 f1, uint8 f2, uint8 f3);
    void u6_poke_anim(int table, int byte, uint8 v) // plan 112r: ds:67E4 (0), ds:9DF5 (1): words; ds:9495 (2)
    {
      if(table == 2) { animdata.and_masks[byte & 0x1F] = v; return; }
