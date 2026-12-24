@@ -3681,13 +3681,11 @@ void U6ObjListBridge::verify()
             // chest 0x361B8) is that actor's inventory for weight, iteration and the inventory view (0x1DF45); only
             // 0x13305 / 0x2BB89 / 0x1BE84 / 0x1BFE7 / 0x1EA33 tell it from 0x10, and 0x1BA62 writes it out as 0x10
             // (plan 28 20). nuvie has no such state: accept it for an unreadied inventory object only.
-            // A nuvie-readied object must be readied in the model (0x18): no translated command readies an object without
-            // its record (plan 41). The reverse is accepted: nuvie cannot ready every record the original holds readied
-            // (more weapons than slots, spell charges 0x150, a save's third readied sword) and the Avatar's death
-            // unreadies through Lua (2c) - not told apart yet.
+            // Readied in nuvie <=> 0x18 in the model (plan 41, both ways since plan 112x: nuvie keeps what has no slot -
+            // more weapons than hands, 0x150 - readied too, Actor::keep_slotless_readied).
             Actor *h = o->get_actor_holding_obj();
             bool readied = o->get_engine_loc() == OBJ_LOC_READIED;
-            bool st_ok = readied ? st == 0x18 : (st == 0x10 || st == 0x18 || st == 8);
+            bool st_ok = readied ? st == 0x18 : (st == 0x10 || st == 8);
             if(!st_ok || !h || m->parent(r) != h->get_actor_num())
                 { snprintf(b, sizeof(b), "verify: record %d (type %x) flags %x parent %d, nuvie object held by actor %d%s", r, m->objw[r] & 0x3FF, m->flags[r], m->parent(r), h ? h->get_actor_num() : -1, readied ? " readied" : ""); stop(b); return; }
             break;
@@ -9635,7 +9633,11 @@ void U6ObjListBridge::void_reattach()
         void_holder->container->remove(o);
         Game::get_game()->get_actor_manager()->get_actor((uint8)(back[i].first / U6ObjList::N))->inventory_add_object(o, NULL, false);
         o->status = (o->status & ~(OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY)) | bits;
+        if((m->flags[obj_record(o)] & 0x18) == 0x18) o->readied();       // (plan 112x: worn as before)
     }
+    for(size_t i = 0; i < back.size(); i++)
+        if(i == 0 || back[i].first / U6ObjList::N != back[i - 1].first / U6ObjList::N)
+            Game::get_game()->get_actor_manager()->get_actor((uint8)(back[i].first / U6ObjList::N))->rebuild_readied_slots();
     txn_end();
 }
 
