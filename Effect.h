@@ -637,28 +637,6 @@ public:
     void end();
 };
 
-class U6WhitePotionEffect : public TimedEffect
-{
-    MapWindow *map_window;
-    uint8 state; // 0=start, 1=eff1, 2=eff2, 3=x-ray, 4=complete
-    uint32 start_length, eff1_length, eff2_length;
-    U6XRay xray;
-    SDL_Surface *capture; // this is what gets blitted
-    Obj *potion; // allows effect to call usecode and delete object
-
-    void xor_capture(uint8 mod);
-    void init_effect();
-
-public:
-    /* eff_ms=length of visual effect */
-    U6WhitePotionEffect(uint32 eff_ms, Obj *callback_obj=NULL);
-    ~U6WhitePotionEffect() { }
-
-    /* Called by the timer between each effect stage. */
-    uint16 callback(uint16 msg, CallBack *caller, void *data);
-};
-
-
 class XRayEffect : public TimedEffect
 {
     uint32 xray_length;

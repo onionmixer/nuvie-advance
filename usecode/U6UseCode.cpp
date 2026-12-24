@@ -2562,6 +2562,33 @@ bool U6UseCode::use_food(Obj *obj, UseCodeEvent ev)
 }
 
 
+/* [U6 orig] 0x241CC(0x49), the white potion's X-ray (plan 113g): the casting effect 0x21145(5) - the noise, then the screen xored
+ * while the two tones sound -, the fade 0x37940(0, the selected member), 100 times 0x12C6C seeing through, "Done".
+ * false: a step was refused or the potion is gone (nothing more is printed or used up). */
+bool U6UseCode::u6_xray_spell(Obj *potion)
+{
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    if(b->effects_frame_refused()) return false;
+    const unsigned gen = b->generation(); const bool active = b->active();
+    const int rec = active ? b->obj_record(potion) : -1;
+    const uint8 circle = 0x49 / 0x10 + 1;
+    SoundManager *sm = game->get_sound_manager();
+
+    if(!sm->playSfxChecked(NUVIE_SFX_CASTING_MAGIC_P1 + circle - 1)) return false;
+    sm->playSfx(NUVIE_SFX_CASTING_MAGIC_P2 + circle - 1, SFX_PLAY_SYNC);
+    XorEffect *xor_effect = new XorEffect(2 * (circle * 4000 + 10000) * 1000 / 22050, true);
+    if(!(new AsyncEffect(xor_effect))->run_checked(*xor_effect)) return false;
+    const int faded = b->fade(0, player->get_actor()->get_actor_num());
+    if(faded < 0) return false;
+    if(faded == 0) // (no shadow list: nuvie's own, as magic.lua's magic_casting_fade_effect)
+        (new AsyncEffect(new TileBlackFadeEffect(player->get_actor(), 12, 20)))->run();
+    (new AsyncEffect(new XRayEffect(6000)))->run();
+    if(b->effects_frame_refused() || gen != b->generation() || active != b->active()) return false;
+    if(rec >= 0 && b->record_obj(rec) != potion) return false;
+    scroll->display_string("\nDone\n");
+    return true;
+}
+
 /* USE: Use potion. If actor2 is passed, give them the potion, else select
  * actor2. */
 bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
@@ -2632,8 +2659,10 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
                         if(target->is_protected()) scroll->display_string("\nNo effect\n");
                         else target->set_protected(true);
                         u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
-                    case USE_U6_POTION_WHITE: new U6WhitePotionEffect(2500, obj);
-                        break; // wait for message to delete potion
+                    case USE_U6_POTION_WHITE:
+                        if(u6_xray_spell(obj)) // [U6 orig] 0x3309B, then the potion's deletion 0x330A7
+                            u6_consume(obj, U6ObjListBridge::CONSUME_DEL);
+                        break;
                     case USE_U6_POTION_BLACK:
                         if(target->is_invisible()) scroll->display_string("\nNo effect\n");
                         else target->set_invisible(true);
@@ -2701,13 +2730,6 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
     	// [U6 orig] §220p: a raw key / an empty slot (B6B3 / B6B1 -1, 32EC2:328) -> "nothing\n"
     	scroll->display_string(game->is_new_style() ? "No effect\n" : "nothing\n");
     	return true;
-    }
-    else if(ev == USE_EVENT_MESSAGE) // assume message is from potion effect
-    {
-        if(*items.msg_ref == MESG_EFFECT_COMPLETE && obj->frame_n == USE_U6_POTION_WHITE) // white
-        {
-            u6_consume(obj, U6ObjListBridge::CONSUME_DEL);
-        }
     }
     return false;
 }

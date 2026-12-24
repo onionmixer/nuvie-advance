@@ -188,6 +188,7 @@ class U6UseCode: public UseCode, public CallBack
  bool use_beehive(Obj *obj, UseCodeEvent ev);
  bool use_horse(Obj *obj, UseCodeEvent ev);
  bool use_potion(Obj *obj, UseCodeEvent ev);
+    bool u6_xray_spell(Obj *potion); // plan 113g
  bool u6_potion_status = false;
  void u6_fountain_decline(); // plan 109 §513 W6-1b-6b-2b-4: 0x3452B's non-Y end without the key's echo ("\n", 0x1D25:0CF5) // plan 109 §513 W6-1b-6b-2b-2: the latched potion's party test is 9FAB & 0x80
  bool use_bell(Obj *obj, UseCodeEvent ev);
