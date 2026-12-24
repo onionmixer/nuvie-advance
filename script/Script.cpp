@@ -6410,7 +6410,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushstring(L,s.c_str()); return 1; }
     else if(!strcmp(op,"party-count")) { g->get_party()->u6_poke_count((uint8)luaL_checkinteger(L,2)); return 0; } // plan 113k (test only): ds:8E50
     else if(!strcmp(op,"teleport")) { // plan 113k (test only): 0x18668(mode, 0, y, x)
-        lua_pushboolean(L,b->teleport_wrapper((int)luaL_checkinteger(L,2),(int)luaL_checkinteger(L,3),(int)luaL_checkinteger(L,4),(int)luaL_optinteger(L,5,0),-1,-1,true)); return 1; }
+        const int cx=(int)luaL_optinteger(L,6,-1),cy=(int)luaL_optinteger(L,7,-1); if(cx>=0) g->get_map_window()->u6_centre_override(true,(uint16)cx,(uint16)cy); // (plan 113l: another centre 2C56 / 2C58)
+        b->tele_ladder_avatar=cx>=0; const bool ok=b->teleport_wrapper((int)luaL_checkinteger(L,2),(int)luaL_checkinteger(L,3),(int)luaL_checkinteger(L,4),(int)luaL_optinteger(L,5,0),cx,cy,true); b->tele_ladder_avatar=false;
+        lua_pushboolean(L,ok); return 1; }
     else if(!strcmp(op,"raw-dump")) { // plan 112p (test only, read-only): the record arrays, the square cache and the free heads as the original's data segment has them
         if(!b->active()) return 0; const U6ObjList::Mem &mm=b->model(); std::string s; char e[8];
         auto wd=[&](int v) { snprintf(e,sizeof(e),"%02x%02x",v&0xFF,(v>>8)&0xFF);s+=e; }; auto by=[&](int v) { snprintf(e,sizeof(e),"%02x",v&0xFF);s+=e; };

@@ -4953,6 +4953,7 @@ void U6ObjListBridge::f4a_park()
     Game *g = Game::get_game();
     ObjManager *om = g->get_obj_manager();
     std::string list;
+    if(m->dropped.empty()) { f4a_hide.clear(); return; }   // plan 113l L5c: omon_sync's state (records under the names' bytes) cuts nothing
     txn_begin(U6OL_CLEANUP);
     for(int r = 0x100; r < U6ObjList::N; r++)
     {
@@ -11901,15 +11902,18 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         Game *game = Game::get_game();
         ActorManager *am = game->get_actor_manager();
         Party *party = game->get_party();
-        int n = party->get_party_size();
-        if(n < 1 || n > 16)
-            { hz_why = "after the resurrection inside the walk: a party size outside 1..16"; return; }
+        party->get_party_size();                         // (the members past the 16th as the bytes are now)
+        const int n = party->u6_count();
+        if(n < 1)
+            { hz_why = "after the resurrection inside the walk: nobody in the party"; return; }
         for(int i = 0; i < n; i++)
             g.roster[i] = party->get_actor(i)->get_actor_num();
-        for(int i = n; i < 16; i++)
-            g.roster[i] = party->u6_raw_roster()[i];     // (plan 113l: the bytes behind the count)
-        g.roster[16] = b->ds_get(0x3543);
+        for(int i = n; i < 256; i++)                     // (plan 113l: the bytes behind the count)
+            { const int v = b->ds_get(0x3533 + i); if(v >= 0) g.roster[i] = v; }
         g.n = n;
+        if(n > 16) g.past16 = true;                      // (the raised were appended)
+        for(std::set<int>::iterator i = died.begin(); i != died.end(); )   // (who died earlier in this walk lives again)
+            { Actor *a = am->get_actor((uint8)*i); if(a && a->is_alive()) died.erase(i++); else ++i; }
         // (the model's ds:3533 copy is not kept by the bridge - every run builds its roster from nuvie's party, as setup)
         if(vsp)
         {
@@ -11969,8 +11973,6 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         ActorManager *am = game->get_actor_manager();
         Party *party = game->get_party();
         Actor *ac = am->get_actor((uint8)a);
-        if(g.roster[0] == a)
-            { hz_why = "the Avatar's death in the gathering / formation with more than 16 in the party (not translated)"; return; }
         if(party->u6_count() != g.n)
             { hz_why = "a member's death with more than 16 in the party: the run's count is not the party's"; return; }
         int di = -1;
@@ -12034,12 +12036,18 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         U6Gather::State &g = gr->g;
         if(!(gr->s->astat[a] & 0x80) || g.n < 1)
             return;
-        if(g.n > 16)
+        if(g.n > 16 && g.roster[0] != a)
             { gr->death_past(a); return; }
-        if(g.roster[0] == a)
+        if(g.roster[0] == a)                             // 0x2C4AE: never pulled
         {
             if((g.d2c54 & 0xFF) != 0)
+            {
+                if(g.n > 16 && U6Gather::rost(g, g.d2c54 & 0xFF) == a)   // (0x2C559 compares the numbers)
+                    gr->hz_why = "the Avatar's death in the walk with another slot of his number selected (not translated)";
                 return;
+            }
+            if(a != 1)                                   // 0x2A8DA raises only when actor 1 is dead (ds:9FAC)
+                { gr->hz_why = "the first member, not the Avatar, died selected in the walk (0x2A8DA's other selection: not translated)"; return; }
             // [U6 orig] plan 109i-42 §84: 0x2C559 0x2A8DA -> 0x2A90C -> 0x2A86A -> 0x1890C run inside this hit (Lua actor_hit,
             // after the corpse); translated for a down ladder's, a 0x18668(1)'s and a boarding's walk (§87 / §88 / §115) - the
             // relocation onto the centre (0x184ED..0x1850D) and the round's steps (0x29317's 0x29046 / 0x291E0, 0x18528's
@@ -12154,7 +12162,11 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         });
         gr->b->gd_fn = GatherRun::death; gr->b->gd_pre = GatherRun::death_pre; gr->b->gd_ctx = gr;
         if(hv && !through) hv->u6_set_worktype_byte(wt_run);
-        bool ok = gr->b->gather_hazard(r, gr->g.move_flags, gr->mf_out, gr->td_out, gr->tc_out, gr->k_out, gr->g.roster, gr->g.n, gr->aboard);
+        // plan 113l L5c: also those the roster named earlier in this run (the words behind it change): the run has moved them
+        std::vector<int> who(gr->g.roster, gr->g.roster + gr->g.n);
+        for(int i = 0; i < 0x100 && gr->g.past16; i++)
+            if(gr->g.seen[i] && gr->s->objw[i] != 0 && std::find(who.begin(), who.end(), i) == who.end()) who.push_back(i);
+        bool ok = gr->b->gather_hazard(r, gr->g.move_flags, gr->mf_out, gr->td_out, gr->tc_out, gr->k_out, &who[0], (int)who.size(), gr->aboard);
         gr->owner.require(); // Lua has returned: unwind before touching any old run/table
         const bool raised = gr->avatar_path;
         restore.restore();
@@ -13885,7 +13897,7 @@ try
     if(!seq_update(m, m->move_flags, m->tile_damage, m->tile_damage_ctx, m->dat06e6, ocx, ocy, oz, false) || !shadow)
         return false;
     // the roster to (old centre, level 0xF); nuvie parks the same members there, hidden
-    struct Parked { Actor *a; uint16 x, y; uint8 z; bool vis; int id; unsigned lifetime; };
+    struct Parked { Actor *a; uint16 x, y; uint8 z; bool vis; int id; unsigned lifetime; bool dead; };
     std::vector<Parked> parked;
     std::vector<GatherOut> walked;
     std::vector<uint8_t> walked_mp;                      // plan 113k: 0x183B2:69 (an actor the roster names in the walk only)
@@ -13896,6 +13908,12 @@ try
         out.clear();
         for(int a = 0; g.past16 && a < 0x100; a++)
             if(g.seen[a] || std::find(g.roster, g.roster + g.n, a) != g.roster + g.n) out.push_back(a);              // (a number that is no actor's too: its worktype and flags are written)
+    };
+    // plan 113l L5c: a dead member another slot still names - 0x26F03 / 0x185BE go by number: its record moves as any member's (0x1CB82
+    // draws it with the word it has); not roster[0], whose death is nuvie's own result
+    auto kept_dead = [&](int r) {
+        Actor *k = am->get_actor((uint8)r);
+        return k && !k->is_alive() && r != party->get_actor(0)->get_actor_num() && party->contains_actor(k);
     };
     int fcx = ocx, fcy = ocy, fcz = oz;                  // plan 109i-42 §75 / §87: the centre after the walk (0x13B62 / 0x1890C)
     if(mode == 0)
@@ -13998,11 +14016,11 @@ try
     {
         Actor *a = past.empty() ? party->get_actor(i) : am->get_actor((uint8)past[i]);
         int r = a->get_actor_num();
-        if(!a->is_alive() && (past.empty() || dead_run.count(r)))
+        if(!a->is_alive() && !kept_dead(r) && (past.empty() || dead_run.count(r)))
             continue;
         if(!past.empty() && m->Z(r) != 0xF && !((m->flags[r] & 0x18) && f4c_contained.count(r)))
             { a->u6_place(m->X(r), m->Y(r), m->Z(r)); continue; }   // (it walked, and the roster no longer named it at the parking)
-        Parked p = { a, a->get_x(), a->get_y(), a->get_z(), a->is_visible(), r, actor_lifetime(r) };
+        Parked p = { a, a->get_x(), a->get_y(), a->get_z(), a->is_visible(), r, actor_lifetime(r), !a->is_alive() };
         std::map<int, HzHome>::iterator h = hz_home.find(r);   // plan 109i-42 §61: where it stood before a gathering hazard
         if(h != hz_home.end() && h->second.epoch == model_generation && h->second.lifetime == actor_lifetime(r))
             { p.x = h->second.x; p.y = h->second.y; p.z = h->second.z; p.vis = h->second.vis; }
@@ -14017,7 +14035,7 @@ try
         Actor *a = am->get_actor((uint8)walked[i].a);
         if(!past.empty()) a->u6_set_mpts(walked_mp[i]);
         if(dead_run.count(walked[i].a)) a->set_movement_flags(walked[i].mf);
-        if(walked[i].st & 0x10)
+        if((walked[i].st & 0x10) && !kept_dead(walked[i].a))
             continue;
         a->u6_set_status_byte(walked[i].st);
         U6Actor *u = static_cast<U6Actor *>(a);
@@ -14045,7 +14063,7 @@ try
         for(size_t i = 0; i < parked.size(); i++)
         {
             const Parked &p = parked[i];
-            if(p.lifetime != actor_lifetime(p.id) || am->get_actor((uint8)p.id) != p.a || !p.a->is_alive()) continue;
+            if(p.lifetime != actor_lifetime(p.id) || am->get_actor((uint8)p.id) != p.a || (!p.a->is_alive() && !p.dead)) continue;
             p.a->u6_place(p.x, p.y, p.z);
             if(p.vis) p.a->show(); else p.a->hide();
         }
@@ -14269,7 +14287,7 @@ try
     {
         const GatherOut &go = outs[i];
         Actor *a = am->get_actor((uint8)go.a);
-        if(dead_run.count(go.a))
+        if(dead_run.count(go.a) && !kept_dead(go.a))
             { a->set_movement_flags(go.mf); a->u6_set_mpts(mp_out[i]); continue; }   // plan 113l: nuvie's death result stands
         if(!past.empty() && (a->get_x() != m->X(go.a) || a->get_y() != m->Y(go.a) || a->get_z() != m->Z(go.a))
            && a->get_surrounding_obj_list() && !a->get_surrounding_obj_list()->empty())
@@ -14285,7 +14303,7 @@ try
             continue;
         }
         a->u6_place(m->X(go.a), m->Y(go.a), m->Z(go.a));
-        if((go.st & 0x10) && past.empty())
+        if((go.st & 0x10) && past.empty() && !kept_dead(go.a))
             continue;                                    // a dead Avatar: on the model's square, otherwise nuvie's death result
         a->u6_set_status_byte(go.st);
         U6Actor *u = static_cast<U6Actor *>(a);
@@ -14294,7 +14312,7 @@ try
         a->set_movement_flags(go.mf);
         if(!wt_moved()) a->u6_set_worktype_byte(wt_out[i]);
         a->u6_set_mpts(mp_out[i]);
-        if(!past.empty() && (m->Z(go.a) >= 0xE || (go.st & 0x10) || go.objw == 0)) a->hide(); else a->show();
+        if(!past.empty() && (m->Z(go.a) >= 0xE || ((go.st & 0x10) && !kept_dead(go.a)) || go.objw == 0)) a->hide(); else a->show();
         if(u6_objw_actor(a) != go.objw)
             { snprintf(b, sizeof(b), "teleport: party member %d's word %x differs from the model's %x", go.a, u6_objw_actor(a), go.objw); stop(b); return false; }
     }
