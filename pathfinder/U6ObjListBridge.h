@@ -650,6 +650,7 @@ public:
     std::vector<uint8> tile_mem, tfx[3], tfx_known[3]; std::vector<bool> bt_unknown; bool tile_alt = false; int tile_top = 0;
     void ref_init();
     long ref_lin(int p, int i) const;
+    bool wt_moved() const;                                // plan 113l: ds:3544 no longer points to the worktype table
     static bool f4e_exe(std::vector<uint8_t> &im, std::vector<uint32_t> &rl);
     int tile_seen_idle = -1, tile_seen_upd = -1;
     void ref_low_load();

@@ -2082,6 +2082,10 @@ void Actor::clear()
  y = 0;
  z = 0;
  hide();
+ // [U6 orig] plan 113l: 0x1AC65 / 0x1BD48 clear the word only - the worktype byte stays (behind an altered ds:3544 another record reads it)
+ if(U6ObjListBridge::get()->active())
+   { work_location.x = x; work_location.y = y; work_location.z = z; }
+ else
  Actor::set_worktype(0);
  light = 0;
  light_source.clear();

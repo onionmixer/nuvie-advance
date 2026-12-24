@@ -52,12 +52,13 @@ struct State
     bool in_force;                  // plan 109i-42 §84: inside 0x184ED..0x1850D's relocation onto the centre (a marker only)
     bool in_walk;                   // plan 109i-42 §116: inside the round's 0x29317 / 0x18528 0x29046 (a marker only)
     bool undefined;
+    bool past16;                    // plan 113l: the run began with more than 16 in the party (a death can take it to 16)
     bool seen[256];                 // plan 113k: every number the roster gave out in this run (n > 16)
     std::vector<int> refused;       // plan 109 §494: records whose 0x1B26F returned -1 here (the original does not test it)
     Callbacks *cb;
     State() : m(0), tf1(0), base(0), move_flags(0), mpts(0), dex(0), wt(0), base_obj(0), n(0), cx(0), cy(0), cz(0),
               f17ab(0), f17b2(0), f17b4(0), f17a3(0), f2cc2(0), f2c63(0), f2c66(0), d2a48(0), d2c54(0), d2cc3(0xFF), d2cc4(0),
-              formed(false), in_force(false), in_walk(false), undefined(false), cb(0)
+              formed(false), in_force(false), in_walk(false), undefined(false), past16(false), cb(0)
     {
         for(int i = 0; i < 256; i++) { roster[i] = 0; seen[i] = false; }
         for(int i = 0; i < 18; i++) ebd5[i] = 0;

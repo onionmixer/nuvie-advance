@@ -107,7 +107,7 @@ class Party {
  uint8 u6_roster_raw[PARTY_MAX_MEMBERS]; // (plan 112t: past 16 a copy of what lies behind it, u6_past_refresh)
  // [U6 orig] plan 109 S15a-2: ds:3236 (OBJLIST 0xF00..0xFDF) - 16 names x 14 bytes as the original keeps them
  char u6_names_raw[16 * 14];
- void u6_names_strcpy(int dst, int src); // 0x3C20E between slots (to the NUL, bounded by the block)
+ bool u6_names_strcpy(int dst, int src); // 0x3C20E between slots (to the NUL, bounded by the block)
  public:
  const uint8 *u6_raw_roster() const { return u6_roster_raw; }
  const char *u6_raw_names() const { return u6_names_raw; } // plan 109 §513 W6-1b-2b-1 (ds:3236, read only)

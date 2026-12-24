@@ -6992,7 +6992,12 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
             if(f4c_actors.count(freed_actors[i]) && fa && !Game::get_game()->get_party()->contains_actor(fa) && m->objw[freed_actors[i]] == 0)
                 { f4c_actors.erase(freed_actors[i]); f4c_slime.erase(freed_actors[i]); f4c_offchain.erase(freed_actors[i]); }   // plan 112q: the map thing is gone
             if(fa && !(m->ghost_ok && Game::get_game()->get_actor_manager()->u6_ghost_cleared(fa)))
+            {
+                const uint16 fx = fa->get_x(), fy = fa->get_y(); const uint8 fz = fa->get_z();
                 Game::get_game()->get_actor_manager()->clear_actor(fa);   // 0x1AC65's free chain push (ActorManager::clean_temp_actor)
+                if(freed_actors[i] < 0xE0 && m->objw[freed_actors[i]] != 0 && m->Z(freed_actors[i]) != 0xF)
+                    fa->u6_place(fx, fy, fz);            // plan 113l: 0x1AC65 leaves the square, and 0x2B676 has written the word again
+            }
         }
     txn_end();
     cmd_on = false;
@@ -7603,6 +7608,12 @@ try
     // between 0x2B5A4 and 0x1AFFA (0x2C4A2..0x2C525)
     if(gd_fn)
         gd_fn(gd_ctx, a);
+    if(gd_fn && shadow && party->u6_pulled == a)         // plan 113l: that was GatherRun::death_past
+    {
+        if(m->objw[a] == 0)
+            { stop("death: the pull made the dead member's word 0 (0x1AFFA makes no corpse: not translated)"); return false; }
+        s.objw_m1 = tp[0].seg;                           // ds:3546
+    }
     if(pull)
     {
         actor->u6_set_worktype_byte(0);                  // 0x2C49F, through the pointer as it is before the pull
@@ -7641,6 +7652,8 @@ try
     // word 0x0486 when a record is free, and its 0x1B26F of the freed actor finds no predecessor (0x1B392..0x1B399)
     if(s.self_freed == a && m->pred_fail == pf0 + 1)
         m->pred_fail = pf0;
+    if(s.self_freed == a && a < 0xE0 && m->objw[a] != 0 && m->Z(a) != 0xF)
+        { death_stay = a; m->ghost_ok = true; }          // plan 113l: a fixed number's (a member's past the 16th) - free, its word 0x0486, where it stood
     // [U6 orig] plan 109 §448: a split slime whose 0x1AB25 (from its position word) finds no predecessor - 0x1AC65 writes
     // word 0 and leaves the record linked in its run, off the free chain (defined; checked before the death above)
     if(split && !split_found && m->pred_fail == pf0 + 1 && m->objw[a] == 0)
@@ -8305,7 +8318,7 @@ void U6ObjListBridge::hz_restore()
 bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*td_out)(void *, int), void *tc_out, int k_out,
                                     const int *roster, int n, bool aboard, bool corpser)
 {
-    if(!shadow || r <= 0 || r >= 0x100)
+    if(!shadow || r < 0 || (r == 0 && aboard) || r >= 0x100)   // (plan 113l: record 0 on foot - ds:3543 as the 17th member's number)
         return false;
     // [U6 orig] plan 109 #12b: in the on-foot alias's vehicle Use the roster is on the map already (Party::in_vehicle off):
     // the same projection onto the model's squares (0x274B5(1) -> 0x185BE's relocation and formation) and the selection of
@@ -8513,7 +8526,7 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
             status_sync(victim);
         mf[r] = victim->get_movement_flags();
         if(!victim->is_alive())
-            { mf[r] &= 0xF7; victim->set_movement_flags(mf[r]); }   // 0x1AFFA's relocation: 0x1B578 with 06E6 = 1
+            { if(!death_stays(r)) mf[r] &= 0xF7; victim->set_movement_flags(mf[r]); }   // 0x1AFFA's relocation: 0x1B578 with 06E6 = 1 (refused: not reached)
     }
     return ok && shadow;
 }
@@ -11487,6 +11500,10 @@ static bool u6ol_vehicle_state(U6Vehicle::State &s, U6ObjList::Mem *mem, const U
         if(!a) { why = "vehicle: a party slot without an actor"; return false; }
         s.roster[i] = a->get_actor_num();
     }
+    for(int i = s.n; i < 16; i++)
+        s.roster[i] = party->u6_raw_roster()[i];         // [U6 orig] plan 113l: the bytes behind the count - a death's 0x2C4F1 pulls roster[n] in
+    if(s.n <= 16 && U6ObjListBridge::get()->active())
+        s.roster[16] = U6ObjListBridge::get()->ds_get(0x3543);
     for(int i = 0; i < 0x100; i++)
     {
         Actor *a = am->get_actor((uint8)i);
@@ -11513,7 +11530,7 @@ static bool gather_refused_contained(const U6Gather::State &g, const U6ObjList::
         const int r = g.refused[i];
         if(r < 0 || r >= U6ObjList::N)
             continue;
-        if(g.n > 16 && x->objw[r] == 0)
+        if(g.past16 && x->objw[r] == 0)
             continue;                                    // plan 113k: a number past the 16th that is no actor: it stays where it is
         if((x->flags[r] & 0x18) && !fa.count(r))
             return true;
@@ -11552,6 +11569,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     bool rider_party;                                   // §131: a horse rider takes part (gather_hazard moves no back)
     bool pre_hazard;                                    // §131: the trial met a hazard / corpser escape it cannot take
     bool corpser_ran;                                   // §132: a live corpser escape ran Lua (an effect, as a hazard)
+    std::set<int> died;                                 // plan 113l: who left the run's roster dead
     std::set<int> dead_riders;                          // §134: riders the live run's hazards killed (dismounted by 0x2B5A4)
     // §132/§133: the riders' head records - a hazard / corpser escape is taken while the victim is not a rider
     // (gather_hazard puts every rider's head and back on the run's squares first, §133)
@@ -11593,7 +11611,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             bo[2 * i] = vs.base_w[i] & 0xFF; bo[2 * i + 1] = (vs.base_w[i] >> 8) & 0xFF;
         }
         g.m = mem; g.tf1 = tf.f1; g.base = &bt[0]; g.move_flags = vs.move_flags; g.mpts = mpts; g.dex = dex; g.wt = wt;
-        g.base_obj = bo; g.n = vs.n;
+        g.base_obj = bo; g.n = vs.n; g.past16 = vs.n > 16;
         for(int i = 0; i < 256; i++) g.roster[i] = vs.roster[i];
         g.f17ab = 0;                                     // [U6 orig] ds:17AB: initialised 0, never written (only 0x29322 reads it)
         g.f17b2 = br->d17b2 & 0xFFFF; g.f17b4 = 0; g.f17a3 = 0;   // ds:17B2 inherited inside a hazard (plan 109i-42 §116)
@@ -11678,6 +11696,12 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     }
     int map_tile(int x, int y, int z) { return b->terrain_tile(*s, z, y, x); }
     bool formation_aborted() { return aborted_run; }
+    // plan 113l: 0x18668(1)'s screens inside the run are not drawn here - worktypes that are pixels of the screen would change with them
+    void render()
+    {
+        if(!pre && hz_why.empty() && b->wt_moved() && b->ref_lin(0, 0) >= 0xA0000)
+            { hz_why = "the worktypes are pixels of the screen, which 0x18668(1) draws again inside the formation (not translated)"; fail = true; }
+    }
     /* [U6 orig] plan 109i-42 §126: 0x26D19 for a corpser-held member of the step's 0x26F03. The trial (structural, no Lua)
      * takes the escape; the live run puts nuvie's party on the run's squares and runs Lua actor_corpser_regurgitation
      * there (gather_hazard's corpser mode, the death hooks as tile_damage: a lethal hit compacts the run's roster at once,
@@ -11786,7 +11810,8 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         for(int i = 0; i < n; i++)
             g.roster[i] = party->get_actor(i)->get_actor_num();
         for(int i = n; i < 16; i++)
-            g.roster[i] = 0;
+            g.roster[i] = party->u6_raw_roster()[i];     // (plan 113l: the bytes behind the count)
+        g.roster[16] = b->ds_get(0x3543);
         g.n = n;
         // (the model's ds:3533 copy is not kept by the bridge - every run builds its roster from nuvie's party, as setup)
         if(vsp)
@@ -11810,6 +11835,82 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         fs.cz = s->level;
         b->hz_home.clear();
     }
+    // plan 113l: the run's worktypes <-> the bytes ds:3544 points to
+    void wt_flush()
+    {
+        ActorManager *am = Game::get_game()->get_actor_manager();
+        for(int i = 0; i < 0x100; i++)
+        {
+            Actor *a = am->get_actor((uint8)i);
+            if(a && a->get_worktype() != wt[i]) a->u6_set_worktype_byte(wt[i]);
+        }
+    }
+    void wt_reload()
+    {
+        ActorManager *am = Game::get_game()->get_actor_manager();
+        for(int i = 0; i < 0x100; i++)
+            { Actor *a = am->get_actor((uint8)i); if(a) wt[i] = a->get_worktype(); }
+    }
+    // after a death in the run of 16 or fewer: his movement flags and the movement points (the 5 points can go to a number behind the count)
+    void commit_dead()
+    {
+        ActorManager *am = Game::get_game()->get_actor_manager();
+        for(int i = 0; i < 0x100 && !died.empty(); i++)
+        {
+            Actor *a = am->get_actor((uint8)i);
+            if(!a) continue;
+            if((uint8)a->get_moves_left() != mpts[i]) a->u6_set_mpts(mpts[i]);
+            if(died.count(i)) a->set_movement_flags(g.move_flags[i]);
+        }
+    }
+    /* [U6 orig] plan 113l: death's with ds:8E50 past 16 - the pull 0x2C4F1..0x2C522 runs over the bytes behind the roster and the names
+     * (Party::u6_death_pull): the run writes its worktypes out through the pointer as it is, then reads the roster, the count, DEX and
+     * the worktypes again (0x26F03 / 0x185BE read them each time) */
+    void death_past(int a)
+    {
+        Game *game = Game::get_game();
+        ActorManager *am = game->get_actor_manager();
+        Party *party = game->get_party();
+        Actor *ac = am->get_actor((uint8)a);
+        if(g.roster[0] == a)
+            { hz_why = "the Avatar's death in the gathering / formation with more than 16 in the party (not translated)"; return; }
+        if(party->u6_count() != g.n)
+            { hz_why = "a member's death with more than 16 in the party: the run's count is not the party's"; return; }
+        int di = -1;
+        for(int i = 1; i <= g.n && di < 0; i++)          // 0x2C4B8: slot n too
+            if(b->ds_get(0x3533 + i) == a) di = i;
+        if(di < 0)
+            return;
+        if((int)(int8_t)(g.d2cc3 & 0xFF) >= di)
+            g.d2cc3 = (g.d2cc3 - 1) & 0xFF;
+        const int sel = g.d2c54 & 0xFF;
+        if(sel == di)
+            { hz_why = "the selected member's death with more than 16 in the party (0x13B62 before the pull: not translated)"; return; }
+        Player *pl = game->get_player();
+        if(sel < g.n && pl->u6_selected_slot() != sel)   // (0x13B62 selected slot 0 in the run; nuvie's own selection follows at its end)
+            pl->u6_select_raw(am->get_actor((uint8)U6Gather::rost(g, sel)));
+        wt_flush();
+        ac->u6_set_worktype_byte(0);                     // 0x2C49F, through the pointer before the pull
+        b->death_keep_wt = a;                            // (Lua's own write would go through the new one)
+        if(!party->u6_death_pull(ac) || !b->active())
+            { hz_why = "a member's death with more than 16 in the party: the pull 0x2C4F1 was refused"; return; }
+        if(sel > di)
+            g.d2c54 = (sel - 1) & 0xFF;
+        g.n = party->u6_count();
+        for(int k = 0; k < 256; k++)
+            { const int v = b->ds_get(0x3533 + k); if(v >= 0) g.roster[k] = v; }
+        if(vsp)
+        {
+            for(int k = 0; k < 256; k++) vsp->roster[k] = g.roster[k];
+            vsp->n = g.n;
+        }
+        for(int k = 0; k < 16; k++) s->roster[k] = g.roster[k];
+        s->dat033a = 1;
+        for(int i = 0; i < 0x100; i++)
+            { Actor *o = am->get_actor((uint8)i); if(o) dex[i] = o->get_dexterity(); }
+        wt_reload();
+        died.insert(a);
+    }
     /* [U6 orig] plan 109i-42 §68: 0x2C4A2..0x2C525 for a party member a hazard kills inside this run (actor_dies calls
      * this between 0x2B5A4 and 0x1AFFA): roster[0] stays; otherwise its slot di - 2CC3 (signed) one down when >= di,
      * 2C54 == di runs 0x13B62 there (plan 109i-42 §75: its 0x13AE6(0) - the centre = roster[0], 0x1838C - before the
@@ -11825,7 +11926,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         if(!(gr->s->astat[a] & 0x80) || g.n < 1)
             return;
         if(g.n > 16)
-            { gr->hz_why = "a member's death with more than 16 in the party (0x2C4F1 moves the bytes behind the roster: not translated)"; return; }
+            { gr->death_past(a); return; }
         if(g.roster[0] == a)
         {
             if((g.d2c54 & 0xFF) != 0)
@@ -11892,6 +11993,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         for(int k = di; k < n; k++)
             g.roster[k] = k + 1 < 256 ? g.roster[k + 1] : 0;
         g.n = n - 1;
+        gr->died.insert(a);
         if(gr->vsp && gr->vsp->n == n)
         {
             for(int k = di; k < n; k++)
@@ -11910,6 +12012,8 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         U6Gather::State &g = gr->g;
         if(!(gr->s->astat[a] & 0x80) || g.n < 1 || g.roster[0] == a)
             return false;
+        if(g.n > 16)
+            return true;                                 // plan 113l: the pull changes words before the corpse is made of one
         for(int i = 1; i < g.n; i++)
             if(g.roster[i] == a)
                 return (g.d2c54 & 0xFF) == i;
@@ -11940,16 +12044,19 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         // [U6 orig] plan 113k: the hit finds the worktype the run has given (0x13B62 made it 1) - nuvie's actor gets it at the end
         // only: lent for the hit, taken back unless the hit wrote it, killed him, or raised the Avatar (whose own teleport did)
         U6Actor *hv = static_cast<U6Actor *>(Game::get_game()->get_actor_manager()->get_actor((uint8)r));
+        // plan 113l: with the pointer altered (before the run or by a death in it) the bytes behind it are the worktypes - no lending
+        const bool through = gr->b->wt_moved();
+        if(through) gr->wt_flush();
         const uint8 wt_actor = hv ? hv->get_worktype() : 0, wt_run = gr->wt[r];
         uint8 wt_hit = wt_run; uint8 *wt_out = &wt_hit;
         CallCleanup restore(gr->owner, [=]() {
             if(hv) *wt_out = hv->get_worktype();
-            if(hv && *wt_out == wt_run && hv->is_alive() && !gr->avatar_path) hv->u6_set_worktype_byte(wt_actor);
+            if(hv && *wt_out == wt_run && hv->is_alive() && !gr->avatar_path && !gr->b->wt_moved()) hv->u6_set_worktype_byte(wt_actor);
             gr->b->gd_fn = fn0; gr->b->gd_pre = pre0; gr->b->gd_ctx = ctx0; gr->b->d17b2 = k17b2;
             if(gr->avatar_path) { gr->b->gather_avatar = avatar0; gr->b->tele_started = ts0; }
         });
         gr->b->gd_fn = GatherRun::death; gr->b->gd_pre = GatherRun::death_pre; gr->b->gd_ctx = gr;
-        if(hv) hv->u6_set_worktype_byte(wt_run);
+        if(hv && !through) hv->u6_set_worktype_byte(wt_run);
         bool ok = gr->b->gather_hazard(r, gr->g.move_flags, gr->mf_out, gr->td_out, gr->tc_out, gr->k_out, gr->g.roster, gr->g.n, gr->aboard);
         gr->owner.require(); // Lua has returned: unwind before touching any old run/table
         const bool raised = gr->avatar_path;
@@ -12001,6 +12108,10 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             uint16 w = ac->get_u6_saved_word(); gr->bo[2 * r] = w & 0xFF; gr->bo[2 * r + 1] = (w >> 8) & 0xFF;
             gr->wt[r] = raised ? ac->get_worktype() : wt_hit;   // a hit turns a fleeing member to assault (WT 9 -> 8)
         }
+        if(gr->b->wt_moved()) gr->wt_reload();           // plan 113l: (the hit's display can have drawn over them)
+        if(ac && !ac->is_alive())                        // plan 113l: a name without its NUL pulled down runs over DEX (0x3C20E)
+            for(int i = 0; i < 0x100; i++)
+                { Actor *o = Game::get_game()->get_actor_manager()->get_actor((uint8)i); if(o) gr->dex[i] = o->get_dexterity(); }
         (void)st0;
     }
 };
@@ -12291,6 +12402,7 @@ try
     // nuvie places the vehicle actor there (U6UseCode::use_boat). [U6 orig] plan 109i-42 §223: a ship too - 0x2722E leaves
     // its two hull records where they were; the ship's parts are then the model's picks there (vehicle_ship_parts)
     hz_home.clear();
+    lg.commit_dead();                                    // plan 113l
     veh_gather.clear();
     for(int i = 0; i < s.n; i++)
     {
@@ -12444,6 +12556,7 @@ try
     if(lg.fail || lg.damage || lg.blocks)
         { hz_restore(); stop("vehicle: the ghost Use's live gathering met what its copy did not"); return false; }
     hz_home.clear();
+    lg.commit_dead();                                    // plan 113l
     veh_gather.clear();
     for(int i = 0; i < s.n; i++)
     {
@@ -12713,6 +12826,7 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
     }
     if(live)
     {
+        gr.commit_dead();                                // plan 113l
         veh_cargo.cargo = vs.cargo; veh_cargo.cargo_words = vs.cargo_words;
         veh_gather.clear();
         for(int i = 0; i < vs.n; i++)
@@ -13027,6 +13141,7 @@ try
             // [U6 orig] plan 109i-42 §75: the passes read 2C56 / 2C58 each turn - a selected member's death ran 0x13B62
             // (the centre = roster[0]'s square, its level cz: GatherRun::death refuses another) for the later passes too
             cx = gr.g.cx; cy = gr.g.cy; cz = gr.g.cz;
+            gr.commit_dead();                            // plan 113l
             nout = gr.g.n;                               // the live roster (a death took a member out, §68)
             for(int i = 0; i < nout; i++)
             {
@@ -13483,7 +13598,7 @@ try
         if(riders && !live && gr.pre_hazard)
             return -1;                                   // a hazard / corpser escape with a rider: nuvie's formation
         if(live && why.empty())
-            dead_riders_live = gr.dead_riders;
+            { dead_riders_live = gr.dead_riders; gr.commit_dead(); }   // (plan 113l: the 5 points can go to a number behind the count)
         if(live && why.empty())
             for(size_t i = 0; i < snap.size(); i++)
             {
@@ -13679,10 +13794,11 @@ try
     std::vector<uint8_t> walked_mp;                      // plan 113k: 0x183B2:69 (an actor the roster names in the walk only)
     // plan 113k: more than 16 in the party - the actors whose numbers the run read from the roster (it can change under way)
     std::vector<int> past;
+    std::set<int> dead_run;                              // plan 113l: who died in the walk or the formation: only the tables' bytes follow
     auto past_seen = [&](const U6Gather::State &g, std::vector<int> &out) {
         out.clear();
-        for(int a = 0; g.n > 16 && a < 0x100; a++)
-            if(g.seen[a]) out.push_back(a);              // (a number that is no actor's too: its worktype and flags are written)
+        for(int a = 0; g.past16 && a < 0x100; a++)
+            if(g.seen[a] || std::find(g.roster, g.roster + g.n, a) != g.roster + g.n) out.push_back(a);              // (a number that is no actor's too: its worktype and flags are written)
     };
     int fcx = ocx, fcy = ocy, fcz = oz;                  // plan 109i-42 §75 / §87: the centre after the walk (0x13B62 / 0x1890C)
     if(mode == 0)
@@ -13761,6 +13877,8 @@ try
             if(live && wwhy.empty())
             {
                 past_seen(gr.g, past);
+                dead_run = gr.died;
+                if(past.empty()) gr.commit_dead();
                 if(!doors_project(gr.door_log)) return false;
             }
             if(live && wwhy.empty())
@@ -13783,7 +13901,7 @@ try
     {
         Actor *a = past.empty() ? party->get_actor(i) : am->get_actor((uint8)past[i]);
         int r = a->get_actor_num();
-        if(!a->is_alive() && past.empty())
+        if(!a->is_alive() && (past.empty() || dead_run.count(r)))
             continue;
         if(!past.empty() && m->Z(r) != 0xF && !((m->flags[r] & 0x18) && f4c_contained.count(r)))
             { a->u6_place(m->X(r), m->Y(r), m->Z(r)); continue; }   // (it walked, and the roster no longer named it at the parking)
@@ -13800,7 +13918,8 @@ try
     for(size_t i = 0; i < walked.size(); i++)
     {
         Actor *a = am->get_actor((uint8)walked[i].a);
-        if(!past.empty()) a->set_moves_left(walked_mp[i]);
+        if(!past.empty()) a->u6_set_mpts(walked_mp[i]);
+        if(dead_run.count(walked[i].a)) a->set_movement_flags(walked[i].mf);
         if(walked[i].st & 0x10)
             continue;
         a->u6_set_status_byte(walked[i].st);
@@ -14005,7 +14124,7 @@ try
             nout = gr.g.n;                               // the live roster (a death in the formation took one out, §68)
             std::vector<int> now;                        // plan 113k: with those the walk moved
             past_seen(gr.g, now);
-            for(size_t i = 0; i < past.size() && gr.g.n > 16; i++)
+            for(size_t i = 0; i < past.size() && gr.g.past16; i++)
                 if(std::find(now.begin(), now.end(), past[i]) == now.end()) now.push_back(past[i]);
             if(!now.empty()) nout = (int)now.size();
             for(int i = 0; i < nout; i++)
@@ -14015,6 +14134,9 @@ try
                 outs[i] = go; wt_out[i] = gr.g.wt[r]; mp_out[i] = gr.g.mpts[r];
             }
             saved_wt_out = gr.g.d2cc4 & 0xFF;
+            dead_run.insert(gr.died.begin(), gr.died.end());
+            if(!gr.g.past16) gr.commit_dead();
+            if(wt_moved()) gr.wt_flush();                // plan 113l: (nothing below writes a worktype the original does not)
             // [U6 orig] plan 109 §495: slot 0's 0x1B26F refused (185BE:11 untested) - its record stays; 0x13B62's 0x13AE6(0)
             // keeps the destination centre when slot 0 was selected (13AE6.c:6), else takes roster[0]'s (old) square: the
             // model's centre after U6Gather::party_mode
@@ -14050,6 +14172,8 @@ try
     {
         const GatherOut &go = outs[i];
         Actor *a = am->get_actor((uint8)go.a);
+        if(dead_run.count(go.a))
+            { a->set_movement_flags(go.mf); a->u6_set_mpts(mp_out[i]); continue; }   // plan 113l: nuvie's death result stands
         if(!past.empty() && (a->get_x() != m->X(go.a) || a->get_y() != m->Y(go.a) || a->get_z() != m->Z(go.a))
            && a->get_surrounding_obj_list() && !a->get_surrounding_obj_list()->empty())
             { stop("teleport: a party member with body objects (not translated)"); return false; }
@@ -14057,7 +14181,8 @@ try
         {   // plan 109 §496 G1: 0x185BE's 0x1B26F refused a representation-A record (0x4C) - still a contained object: no
             // square, no word of its own, its actor stays hidden; the roster's tables (status, movement flags, worktype, mpts)
             a->u6_set_status_byte(go.st); a->set_movement_flags(go.mf);
-            a->u6_set_worktype_byte(wt_out[i]); a->set_moves_left(mp_out[i]);
+            if(!wt_moved()) a->u6_set_worktype_byte(wt_out[i]);
+            a->u6_set_mpts(mp_out[i]);
             if(getenv("U6_OBJLIST_TRACE"))
                 fprintf(stderr, "U6OBJLIST teleport: member %d's contained record refused (0x1B26F -1) - it stays representation A\n", go.a);
             continue;
@@ -14070,17 +14195,17 @@ try
         u->u6_set_type_keep_frame(go.objw & 0x3FF);
         u->u6_take_frame((go.objw >> 10) & 0x3F);
         a->set_movement_flags(go.mf);
-        a->u6_set_worktype_byte(wt_out[i]);
-        a->set_moves_left(mp_out[i]);
+        if(!wt_moved()) a->u6_set_worktype_byte(wt_out[i]);
+        a->u6_set_mpts(mp_out[i]);
         if(!past.empty() && (m->Z(go.a) >= 0xE || (go.st & 0x10) || go.objw == 0)) a->hide(); else a->show();
         if(u6_objw_actor(a) != go.objw)
             { snprintf(b, sizeof(b), "teleport: party member %d's word %x differs from the model's %x", go.a, u6_objw_actor(a), go.objw); stop(b); return false; }
     }
     slime_frames();
     hz_home.clear();
-    player->set_party_mode(party->get_actor(0));
+    player->set_party_mode(party->get_actor(0), wt_moved());
     // plan 109i-42 §49: set_actor wrote the old selected actor's worktype (1) and slot 0's (2) - the model's 0x13B62 stands
-    for(int i = 0; i < nout; i++)
+    for(int i = 0; i < nout && !wt_moved(); i++)
         am->get_actor((uint8)outs[i].a)->u6_set_worktype_byte(wt_out[i]);
     party->u6_set_saved_worktype(saved_wt_out);           // [U6 orig] 0x185BE's 0x13B62 wrote ds:2CC4 (plan 109i-42 ds2CC4)
     for(std::set<int>::const_iterator it = f4c_actors.begin(); it != f4c_actors.end(); it++)
@@ -15480,6 +15605,8 @@ std::string U6ObjListBridge::mode_text(uint8 index)
     for(int k = 0; k < 200 && at(p + k); k++) s += (char)at(p + k);
     return s;
 }
+
+bool U6ObjListBridge::wt_moved() const { return !tp.empty() && (tp[0].off != tp_home[0][0] || tp[0].seg != tp_home[0][1]); }
 
 long U6ObjListBridge::ref_lin(int p, int i) const { return ((long)tp[p].seg * 16 + ((tp[p].off + i) & 0xFFFF)) & 0xFFFFF; }
 

@@ -271,28 +271,30 @@ bool Party::add_actor(Actor *actor)
 
 /* [U6 orig] plan 109 S15a-2: 0x3C20E strcpy(slot dst, slot src) - to the NUL included; the original reads on past the
  * block when there is none (nuvie stops at the block's end, logged) */
-void Party::u6_names_strcpy(int dst, int src)
+bool Party::u6_names_strcpy(int dst, int src)
 {
  int d = dst * 14, s = src * 14;
  U6ObjListBridge *b = U6ObjListBridge::get();
- if(src >= 16 && b->active()) // plan 112t: behind the block are the DEX table and the rest of the data segment
+ // plan 112t: behind the block are the DEX table and the rest of the data segment; plan 113l: a slot below 16 without a NUL runs into them too
+ if(b->active() && (src >= 16 || memchr(u6_names_raw + s, 0, 16 * 14 - s) == NULL))
    {
     for(int c = 0; c < 0x1000 && b->active(); c++)
       {
        const int v = b->ds_get(0x3236 + s + c);
-       if(v < 0) { b->stop("a party name is copied from a variable whose bytes are not known (not translated)"); return; }
+       if(v < 0) { b->stop("a party name is copied from a variable whose bytes are not known (not translated)"); return true; }
        b->ds_poke(0x3236 + d + c, v);
-       if(v == 0) return;
+       if(v == 0) return true;
       }
-    return;
+    return true;
    }
  for(; s < 16 * 14 && d < 16 * 14; s++, d++)
    {
     u6_names_raw[d] = u6_names_raw[s];
     if(u6_names_raw[s] == '\0')
-      return;
+      return false;
    }
  DEBUG(0, LEVEL_WARNING, "Party: a party name without its NUL inside the block (slot %d)\n", src);
+ return false;
 }
 
 /* [U6 orig] plan 112s: a monster made of an object record writes over ds:3533 + k: slot k is that actor from now on - its name (ds:3236)
@@ -417,6 +419,7 @@ bool Party::u6_pull_past(int i)
   {
    for(int k = 0; k < num_in_party && k < 16; k++)
      u6_roster_raw[k] = member[k].actor->get_actor_num();
+   u6_removed();                                         // (nuvie goes on without the model: its views and formation)
    return false;
   }
  for(int k = 0; k < num_in_party && k < 16; k++)
@@ -505,6 +508,8 @@ bool Party::remove_actor(Actor *actor, bool keep_party_flag)
           }
          return u6_removed();
         }
+      bool names_past = false;
+      u6_pulling = true;                                 // plan 113l: bytes only - the members move below
       for(int j = i; j < num_in_party && (j + 1 < 16 || U6ObjListBridge::get()->active()); j++)
         {
          if(j + 1 >= 16) // plan 112t
@@ -517,14 +522,20 @@ bool Party::remove_actor(Actor *actor, bool keep_party_flag)
            }
          else
          u6_roster_raw[j] = u6_roster_raw[j + 1];
-         u6_names_strcpy(j, j + 1); // [U6 orig] plan 109 S15a-2: 0x1F048:25 / the death's 0x3C20E
+         names_past |= u6_names_strcpy(j, j + 1); // [U6 orig] plan 109 S15a-2: 0x1F048:25 / the death's 0x3C20E
         }
+      u6_pulling = false;
       if(i != (num_in_party - 1))
         {
          for(;i+1<num_in_party;i++)
            member[i] = member[i+1];
         }
       num_in_party--;
+      for(int k = 0; k < num_in_party && k < 16 && names_past; k++)   // plan 113l: the names are what the bytes say afterwards
+        {
+         memcpy(member[k].name, u6_names_raw + k * 14, PARTY_NAME_MAX_LENGTH + 1);
+         member[k].name[PARTY_NAME_MAX_LENGTH] = '\0';
+        }
       if(num_in_party <= 1)
         game->get_event()->u6_rest_guard_cancel();
       if(game->get_game_type() == NUVIE_GAME_U6 && actor->is_alive() == false && !game->is_new_style())
