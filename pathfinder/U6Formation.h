@@ -23,8 +23,11 @@ static const int8_t FORM_DS[11 + 64] = {
 	0, -1, 1, 0, -2, 2, -1, 1, -3, 3, 0, 0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 1, 8, 32, 16,
 	24, 26, 10, 34, 18, 20, 28, 12, 36, 38, 22, 30, 14, 32, 16, -128, 64, 114, 24, 121, 24, -127, 24, -119, 24,
 	-113, 24, -104, 24, -98, 24, -89, 24, -85, 24, -77, 24, -69, 24, -59, 24, -45, 24, -35, 24, -24, 24, -12, 24, 1 };
-static inline int form_side(int i) { return FORM_DS[i & 63]; }
-static inline int form_back(int i) { return FORM_DS[11 + (i & 63)]; }
+// plan 113k: further on (64 participants and more) the bytes of GAME.EXE, which the bridge hands over
+inline int (*&form_past())(int) { static int (*f)(int) = NULL; return f; }
+static inline int form_byte(int i) { return i < (int)sizeof(FORM_DS) ? FORM_DS[i] : form_past() ? (int8_t)form_past()(i) : 0; }
+static inline int form_side(int i) { return form_byte(i); }
+static inline int form_back(int i) { return form_byte(11 + i); }
 static const uint16_t OBJ_MOUSE = 0x162;
 static const uint16_t OBJ_HORSE_WITH_RIDER = 0x1AF;
 

@@ -3264,11 +3264,19 @@ bool U6ObjListBridge::door_apply(int a, int flag)
     }
     if(ds.changed.empty())
         return true;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST door %d flag %d\n", a, flag);
+    return doors_project(ds.changed);
+}
+
+bool U6ObjListBridge::doors_project(const std::vector<int> &recs)
+{
+    if(recs.empty()) return shadow;
     ObjManager *om = Game::get_game()->get_obj_manager();
     txn_begin(U6OL_COMMAND);
-    for(size_t i = 0; i < ds.changed.size() && shadow; i++)
+    for(size_t i = 0; i < recs.size() && shadow; i++)
     {
-        int r = ds.changed[i];
+        int r = recs[i];
         Obj *o = rec_obj[r];
         if(!o)
             { stop("door: a changed record has no object"); break; }
@@ -3276,7 +3284,7 @@ bool U6ObjListBridge::door_apply(int a, int flag)
             om->move(o, m->X(r), m->Y(r), m->Z(r));
         o->frame_n = m->objw[r] >> 10;
         if(getenv("U6_OBJLIST_TRACE"))
-            fprintf(stderr, "U6OBJLIST door %d flag %d: record %d type %x frame %d at %d,%d\n", a, flag, r, o->obj_n, o->frame_n, o->x, o->y);
+            fprintf(stderr, "U6OBJLIST door: record %d type %x frame %d at %d,%d\n", r, o->obj_n, o->frame_n, o->x, o->y);
     }
     txn_end();
     bind_events();
@@ -8094,12 +8102,16 @@ int U6ObjListBridge::gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int
     if(danger) *danger = false;
     int z = s.level, mask = z == 0 ? 0x3FF : 0xFF;
     x &= mask; y &= mask;
-    if(!square_loaded_in(s, x, y, z))
-        { *fail = true; return 0; }
+    // [U6 orig] plan 113k: no "not loaded" refusal here either (as res_can_move): the terrain comes through 0x18C09's reload, the
+    // list holds what it holds there
     int terrain = terrain_tile(s, z, y, x);
     std::vector<U6CanMoveTo::Item> items;
+    int guard = 0;
+    s.it_bound = 2 * U6ObjList::N + 1; s.it_ring = false;
+    struct Unbound { U6ObjList::Mem &s; explicit Unbound(U6ObjList::Mem &mm) : s(mm) {} ~Unbound() { s.it_bound = 0; s.it_ring = false; } } unbound(s);
     for(int r = s.first_at(z, y, x, tf2p(), &basetile[0]); r >= 0; r = s.next_at())
     {
+        if(++guard > 2 * U6ObjList::N) { *fail = true; return 0; }
         int ax = (s.X(r) - x) & mask, ay = (s.Y(r) - y) & mask;
         uint8 anchor = (ax == 0 && ay == 0) ? 0 : (ax == 1 && ay == 0) ? 1 : (ax == 0 && ay == 1) ? 2 : 3;
         if(r < 0x100)
@@ -8118,10 +8130,12 @@ int U6ObjListBridge::gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int
                 continue;
             }
             if(!o) { *fail = true; return 0; }
-            U6CanMoveTo::Item it = { r, o->obj_n, o->frame_n, anchor, 0, 0, o->quality };
+            const uint16 w = gather_doors && gather_doors->count(r) ? s.objw[r] : u6_objw(o);
+            U6CanMoveTo::Item it = { r, (uint16_t)(w & 0x3FF), (uint8_t)(w >> 10), anchor, 0, 0, o->quality };
             items.push_back(it);
         }
     }
+    if(s.it_ring) { *fail = true; return 0; }
     U6CanMoveTo::Mover mv = { a, (uint16_t)(s.objw[a] & 0x3FF), (uint8_t)(s.objw[a] >> 10), (int16_t)s.X(a), (int16_t)s.Y(a), s.astat[a], 0 };
     return U6Actor::u6_can_move_items(mv, leader, (uint16)x, (uint16)y, (uint16)z, items, f17b4 != 0, f17b2 != 0, danger, terrain) ? 1 : 0;
 }
@@ -11441,6 +11455,7 @@ static bool u6ol_vehicle_state(U6Vehicle::State &s, U6ObjList::Mem *mem, const U
     Game *game = Game::get_game();
     Party *party = game->get_party();
     ActorManager *am = game->get_actor_manager();
+    party->u6_past_refresh();                            // plan 113k: the members past the 16th, as the memory has them now
     s.m = mem; s.flags1 = tf.f1; s.basetile = &basetile[0]; s.z = mem->level;
     s.n = party->get_party_size();
     if(s.n < 1) { why = "vehicle: party size"; return false; }
@@ -11476,6 +11491,8 @@ static bool gather_refused_contained(const U6Gather::State &g, const U6ObjList::
         const int r = g.refused[i];
         if(r < 0 || r >= U6ObjList::N)
             continue;
+        if(g.n > 16 && x->objw[r] == 0)
+            continue;                                    // plan 113k: a number past the 16th that is no actor: it stays where it is
         if((x->flags[r] & 0x18) && !fa.count(r))
             return true;
         if(!(x->flags[r] & 0x18) && x->Z(r) >= 0xE)
@@ -11588,6 +11605,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     int can_move(int a, int x, int y)
     {
         int sel = (g.d2c54 >= 0 && g.d2c54 < g.n) ? g.roster[g.d2c54] : leader;
+        struct Doors { U6ObjListBridge *b; Doors(U6ObjListBridge *bb, const std::set<int> *d) : b(bb) { b->gather_doors = d; } ~Doors() { b->gather_doors = NULL; } } dg(b, &door_recs);
         return b->gather_can_move(*s, a, x, y, g.f17b2, g.f17b4, sel, g.move_flags, &fail, &last_danger);
     }
     int danger() { return last_danger ? 1 : 0; }
@@ -11601,7 +11619,20 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         }
         f17a3 = g.f17a3; face_->face(dir, a); g.f17a3 = f17a3; if(fs.uninit) fail = true;
     }
-    void door(int a, int) { if(!(s->astat[a] & 0x80)) fail = true; }   // 0x27D71 acts for a non-party roster actor only
+    // 0x27D71 acts for a non-party roster actor only; plan 113k: on the run's list where the caller projects it (doors_ok)
+    bool doors_ok = false;
+    std::vector<int> door_log;
+    std::set<int> door_recs;
+    void door(int a, int flag)
+    {
+        if(s->astat[a] & 0x80) return;
+        if(!doors_ok) { fail = true; return; }
+        U6Door::State ds; ds.m = s; ds.cz = g.cz;
+        U6Door::npc_door(ds, a, flag);
+        if(ds.undefined) fail = true;
+        door_log.insert(door_log.end(), ds.changed.begin(), ds.changed.end());
+        door_recs.insert(ds.changed.begin(), ds.changed.end());
+    }
     int random(int a, int c)
     {
         if(fresh)
@@ -11609,7 +11640,9 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             int lo = a < c ? a : c, hi = a < c ? c : a;
             if(pre)
                 { lcg = lcg * 1103515245u + 12345u; return lo + (int)((lcg >> 16) % (uint32_t)(hi - lo + 1)); }
-            return lo + NUVIE_RAND() % (hi - lo + 1);
+            const int r = lo + NUVIE_RAND() % (hi - lo + 1);
+            if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST walk draw %d %d %d\n", lo, hi, r);
+            return r;
         }
         if(replay)
         {
@@ -11769,6 +11802,8 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         U6Gather::State &g = gr->g;
         if(!(gr->s->astat[a] & 0x80) || g.n < 1)
             return;
+        if(g.n > 16)
+            { gr->hz_why = "a member's death with more than 16 in the party (0x2C4F1 moves the bytes behind the roster: not translated)"; return; }
         if(g.roster[0] == a)
         {
             if((g.d2c54 & 0xFF) != 0)
@@ -11863,7 +11898,9 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     {
         GatherRun *gr = (GatherRun *)ctx;
         gr->owner.require();
-        if(r >= 0x100 || !gr->b->gather_damaging(*gr->s, r))
+        // [U6 orig] plan 113k: 0x12F9B's own tests (the types it leaves alone, the window, not the record itself)
+        int hrec, htile;
+        if(r >= 0x100 || !gr->b->hazard_on(gr->s, r, &hrec, &htile))
             return;
         if(!gr->fresh)
             { gr->damage = true; return; }
@@ -11878,13 +11915,22 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         auto fn0 = gr->b->gd_fn; auto pre0 = gr->b->gd_pre; void *ctx0 = gr->b->gd_ctx;
         int k17b2 = gr->b->d17b2;
         gr->b->d17b2 = gr->g.f17b2;                      // plan 109i-42 §116: what a run set up inside the hazard reads
+        // [U6 orig] plan 113k: the hit finds the worktype the run has given (0x13B62 made it 1) - nuvie's actor gets it at the end
+        // only: lent for the hit, taken back unless the hit wrote it, killed him, or raised the Avatar (whose own teleport did)
+        U6Actor *hv = static_cast<U6Actor *>(Game::get_game()->get_actor_manager()->get_actor((uint8)r));
+        const uint8 wt_actor = hv ? hv->get_worktype() : 0, wt_run = gr->wt[r];
+        uint8 wt_hit = wt_run; uint8 *wt_out = &wt_hit;
         CallCleanup restore(gr->owner, [=]() {
+            if(hv) *wt_out = hv->get_worktype();
+            if(hv && *wt_out == wt_run && hv->is_alive() && !gr->avatar_path) hv->u6_set_worktype_byte(wt_actor);
             gr->b->gd_fn = fn0; gr->b->gd_pre = pre0; gr->b->gd_ctx = ctx0; gr->b->d17b2 = k17b2;
             if(gr->avatar_path) { gr->b->gather_avatar = avatar0; gr->b->tele_started = ts0; }
         });
         gr->b->gd_fn = GatherRun::death; gr->b->gd_pre = GatherRun::death_pre; gr->b->gd_ctx = gr;
+        if(hv) hv->u6_set_worktype_byte(wt_run);
         bool ok = gr->b->gather_hazard(r, gr->g.move_flags, gr->mf_out, gr->td_out, gr->tc_out, gr->k_out, gr->g.roster, gr->g.n, gr->aboard);
         gr->owner.require(); // Lua has returned: unwind before touching any old run/table
+        const bool raised = gr->avatar_path;
         restore.restore();
         if(gr->avatar_path)
         {
@@ -11931,7 +11977,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         if(ac)
         {
             uint16 w = ac->get_u6_saved_word(); gr->bo[2 * r] = w & 0xFF; gr->bo[2 * r + 1] = (w >> 8) & 0xFF;
-            gr->wt[r] = ac->get_worktype();               // a hit turns a fleeing member to assault (WT 9 -> 8)
+            gr->wt[r] = raised ? ac->get_worktype() : wt_hit;   // a hit turns a fleeing member to assault (WT 9 -> 8)
         }
         (void)st0;
     }
@@ -13537,6 +13583,7 @@ try
 {
     CallOwner owner(this);
     tele_started = false;
+    U6Formation::form_past() = [](int i) { return U6ObjListBridge::get()->ds_image(0x17B8 + i); };   // plan 113k: past the 64th place
     std::vector<std::pair<int, Obj *> > a_to_b;             // plan 109 §468: A members relocated onto the map
     if(!shadow)
         return false;
@@ -13564,6 +13611,17 @@ try
     // translated: 0x185BE's 0x13B62 runs 0x13AE6(0) (U6Gather::party_mode)
     if(n < 1 || party->get_member_num(player->get_actor()) < 0)
         { stop("teleport: the selected actor is not a party member"); return false; }
+    // [U6 orig] plan 113k: a large body the roster names past the 16th - a part whose block is written out stays there (0x1A62D
+    // does not find it), the head goes alone
+    if(n > 16)
+        for(int i = 0; i < 0x100; i++)
+        {
+            Actor *a = am->get_actor((uint8)i);
+            std::list<Obj *> *l = a ? a->get_surrounding_obj_list() : NULL;
+            if(!l || l->empty()) continue;
+            body_sync(a);
+            if(!shadow) return false;
+        }
     for(int i = 0; i < n; i++)
     {
         Actor *a = party->get_actor(i);
@@ -13596,6 +13654,14 @@ try
     struct Parked { Actor *a; uint16 x, y; uint8 z; bool vis; int id; unsigned lifetime; };
     std::vector<Parked> parked;
     std::vector<GatherOut> walked;
+    std::vector<uint8_t> walked_mp;                      // plan 113k: 0x183B2:69 (an actor the roster names in the walk only)
+    // plan 113k: more than 16 in the party - the actors whose numbers the run read from the roster (it can change under way)
+    std::vector<int> past;
+    auto past_seen = [&](const U6Gather::State &g, std::vector<int> &out) {
+        out.clear();
+        for(int a = 0; g.n > 16 && a < 0x100; a++)
+            if(g.seen[a]) out.push_back(a);              // (a number that is no actor's too: its worktype and flags are written)
+    };
     int fcx = ocx, fcy = ocy, fcz = oz;                  // plan 109i-42 §75 / §87: the centre after the walk (0x13B62 / 0x1890C)
     if(mode == 0)
     {
@@ -13604,6 +13670,11 @@ try
         for(int i = 0; i < n; i++)
         {
             int r = party->get_actor(i)->get_actor_num();
+            if(n > 16)
+            {
+                if(i >= 21) r = (m->objw[(i - 21) >> 1] >> (((i - 21) & 1) * 8)) & 0xFF;   // plan 113k: ds:3533[i] as it is now
+                if(std::find(past.begin(), past.end(), r) == past.end()) past.push_back(r);
+            }
             if(m->Z(r) == 0xF)
                 continue;
             // [U6 orig] plan 109 §494: 0x183B2(0)'s parking loop (183B2.c:79) does not test 0x1B26F - a -1 (before any
@@ -13642,6 +13713,7 @@ try
             // plan 109i-42 §84 / §88: use_ladder's down ladder, and every 0x18668(1) - the same walk; the Gate Travel after the
             // telescope's "nowhere." starts it with the selected Avatar off the centre
             gr.allow_avatar = mode == 1 || (mode == 2 && tele_ladder_avatar);
+            gr.doors_ok = true;
             uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
             gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
             GatherScope scope(this, x, live);
@@ -13665,11 +13737,16 @@ try
             if(live && wwhy.empty())
                 { fcx = gr.g.cx; fcy = gr.g.cy; fcz = gr.g.cz; }   // the run's centre (a parked record's level is 0xF)
             if(live && wwhy.empty())
-                for(int i = 0; i < gr.g.n; i++)          // the live roster (a death in the walk took one out, §68)
+            {
+                past_seen(gr.g, past);
+                if(!doors_project(gr.door_log)) return false;
+            }
+            if(live && wwhy.empty())
+                for(int i = 0; i < (past.empty() ? gr.g.n : (int)past.size()); i++)   // the live roster (a death in the walk took one out, §68)
                 {
-                    int r = gr.g.roster[i];
+                    int r = past.empty() ? gr.g.roster[i] : past[i];
                     GatherOut go = { r, x->objw[r], vs.move_flags[r], x->astat[r] };
-                    walked.push_back(go);
+                    walked.push_back(go); walked_mp.push_back(gr.g.mpts[r]);
                 }
 
         }
@@ -13680,12 +13757,14 @@ try
     // (plan 109i-42 §68: nuvie's party count now - a member that died in the walk has left it; a dead Avatar stays as
     // nuvie's death left it)
     n = party->get_party_size();
-    for(int i = 0; i < n; i++)
+    for(int i = 0; i < (past.empty() ? n : (int)past.size()); i++)
     {
-        Actor *a = party->get_actor(i);
+        Actor *a = past.empty() ? party->get_actor(i) : am->get_actor((uint8)past[i]);
         int r = a->get_actor_num();
-        if(!a->is_alive())
+        if(!a->is_alive() && past.empty())
             continue;
+        if(!past.empty() && m->Z(r) != 0xF && !((m->flags[r] & 0x18) && f4c_contained.count(r)))
+            { a->u6_place(m->X(r), m->Y(r), m->Z(r)); continue; }   // (it walked, and the roster no longer named it at the parking)
         Parked p = { a, a->get_x(), a->get_y(), a->get_z(), a->is_visible(), r, actor_lifetime(r) };
         std::map<int, HzHome>::iterator h = hz_home.find(r);   // plan 109i-42 §61: where it stood before a gathering hazard
         if(h != hz_home.end() && h->second.epoch == model_generation && h->second.lifetime == actor_lifetime(r))
@@ -13698,9 +13777,10 @@ try
     }
     for(size_t i = 0; i < walked.size(); i++)
     {
+        Actor *a = am->get_actor((uint8)walked[i].a);
+        if(!past.empty()) a->set_moves_left(walked_mp[i]);
         if(walked[i].st & 0x10)
             continue;
-        Actor *a = am->get_actor((uint8)walked[i].a);
         a->u6_set_status_byte(walked[i].st);
         U6Actor *u = static_cast<U6Actor *>(a);
         if(!((m->flags[walked[i].a] & 0x18) && f4c_contained.count(walked[i].a)))   // plan 109 §496 G1: an A record's word is its object's
@@ -13710,6 +13790,15 @@ try
         }
         a->set_movement_flags(walked[i].mf);
     }
+    // plan 113k: a slime moved gives the slimes beside it (0xE0..0xFF) other frames (0x1A081), named by the roster or not
+    auto slime_frames = [&]() {
+        for(int r = 0xE0; !past.empty() && r < 0x100; r++)
+        {
+            U6Actor *u = static_cast<U6Actor *>(am->get_actor((uint8)r));
+            if((m->objw[r] & 0x3FF) == 0x177 && u->get_obj_n() == 0x177 && u6_objw_actor(u) != m->objw[r]) u->u6_take_frame((m->objw[r] >> 10) & 0x3F);
+        }
+    };
+    slime_frames();
     bind_events();
     bool unpark_done = false;
     CallCleanup unpark(owner, [&]() {
@@ -13812,8 +13901,8 @@ try
     int nout = 0;
     std::vector<int> draws;
     std::string why;
-    GatherOut outs[16];
-    uint8_t wt_out[16], mp_out[16];
+    std::vector<GatherOut> outs(256);                    // (plan 113k: the roster's count is a byte)
+    uint8_t wt_out[256], mp_out[256];
     uint8_t saved_wt_out = 0;                            // ds:2CC4 of the live run (plan 109i-42 ds2CC4)
     bool slot0_refused = false;                          // plan 109 §495: slot 0's relocation refused in the live run
     int fc_out[3] = { dx, dy, dz };                      // the live model's centre after 0x13B62
@@ -13852,10 +13941,11 @@ try
         for(int i = 0; i < vs.n; i++)
         {
             // [U6 orig] plan 109 §494 (codex): 0x185BE:11 does not test 0x1B26F either - a refused member stays
+            const int rr = U6Gather::rost(gr.g, i);      // plan 113k: read now (a type 0x165 loses its frame bits when it is moved)
             const int pf = x->pred_fail;
-            if(x->relocate(vs.roster[i], dz, dy, dx) < 0)
+            if(x->relocate(rr, dz, dy, dx) < 0)
             {
-                if(x->pred_fail == pf || x->pred_fail == pf + 1) { x->pred_fail = pf; gr.g.refused.push_back(vs.roster[i]); }
+                if(x->pred_fail == pf || x->pred_fail == pf + 1) { x->pred_fail = pf; gr.g.refused.push_back(rr); }
                 else gr.g.undefined = true;
             }
         }
@@ -13864,7 +13954,7 @@ try
         if(live)
             for(int i = 0; i < vs.n; i++)
             {
-                const int r = vs.roster[i];
+                const int r = gr.g.roster[i];
                 if(r >= 1 && r < 0x100 && f4c_contained.count(r) && (x->flags[r] & 0x18) == 0)
                 {
                     a_to_b.push_back(std::make_pair(r, f4c_contained[r]));
@@ -13891,9 +13981,14 @@ try
         if(live && why.empty())
         {
             nout = gr.g.n;                               // the live roster (a death in the formation took one out, §68)
+            std::vector<int> now;                        // plan 113k: with those the walk moved
+            past_seen(gr.g, now);
+            for(size_t i = 0; i < past.size() && gr.g.n > 16; i++)
+                if(std::find(now.begin(), now.end(), past[i]) == now.end()) now.push_back(past[i]);
+            if(!now.empty()) nout = (int)now.size();
             for(int i = 0; i < nout; i++)
             {
-                int r = gr.g.roster[i];
+                int r = now.empty() ? gr.g.roster[i] : now[i];
                 GatherOut go = { r, x->objw[r], vs.move_flags[r], x->astat[r] };
                 outs[i] = go; wt_out[i] = gr.g.wt[r]; mp_out[i] = gr.g.mpts[r];
             }
@@ -13933,6 +14028,9 @@ try
     {
         const GatherOut &go = outs[i];
         Actor *a = am->get_actor((uint8)go.a);
+        if(!past.empty() && (a->get_x() != m->X(go.a) || a->get_y() != m->Y(go.a) || a->get_z() != m->Z(go.a))
+           && a->get_surrounding_obj_list() && !a->get_surrounding_obj_list()->empty())
+            { stop("teleport: a party member with body objects (not translated)"); return false; }
         if((m->flags[go.a] & 0x18) && f4c_contained.count(go.a))
         {   // plan 109 §496 G1: 0x185BE's 0x1B26F refused a representation-A record (0x4C) - still a contained object: no
             // square, no word of its own, its actor stays hidden; the roster's tables (status, movement flags, worktype, mpts)
@@ -13943,7 +14041,7 @@ try
             continue;
         }
         a->u6_place(m->X(go.a), m->Y(go.a), m->Z(go.a));
-        if(go.st & 0x10)
+        if((go.st & 0x10) && past.empty())
             continue;                                    // a dead Avatar: on the model's square, otherwise nuvie's death result
         a->u6_set_status_byte(go.st);
         U6Actor *u = static_cast<U6Actor *>(a);
@@ -13952,10 +14050,11 @@ try
         a->set_movement_flags(go.mf);
         a->u6_set_worktype_byte(wt_out[i]);
         a->set_moves_left(mp_out[i]);
-        a->show();
+        if(!past.empty() && (m->Z(go.a) >= 0xE || (go.st & 0x10) || go.objw == 0)) a->hide(); else a->show();
         if(u6_objw_actor(a) != go.objw)
             { snprintf(b, sizeof(b), "teleport: party member %d's word %x differs from the model's %x", go.a, u6_objw_actor(a), go.objw); stop(b); return false; }
     }
+    slime_frames();
     hz_home.clear();
     player->set_party_mode(party->get_actor(0));
     // plan 109i-42 §49: set_actor wrote the old selected actor's worktype (1) and slot 0's (2) - the model's 0x13B62 stands
@@ -15342,7 +15441,9 @@ int U6ObjListBridge::ds_image(int a)
     {
         std::vector<uint8_t> image; std::vector<uint32_t> relocs;
         img.assign(0x10000, 0);
-        if(!f4e_exe(image, relocs) || !U6ExePack::loaded_bytes(image, relocs, 0x0824, REF_DS - REF_CODE, img.size(), &img[0])) std::fill(img.begin(), img.end(), 0);
+        // (plan 113k: the file holds the segment's first part only - the rest is the program's zeroed memory)
+        if(f4e_exe(image, relocs) && image.size() > (size_t)(REF_DS - REF_CODE))
+            U6ExePack::loaded_bytes(image, relocs, 0x0824, REF_DS - REF_CODE, std::min(img.size(), image.size() - (size_t)(REF_DS - REF_CODE)), &img[0]);
     }
     return img[a & 0xFFFF];
 }

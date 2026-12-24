@@ -52,13 +52,14 @@ struct State
     bool in_force;                  // plan 109i-42 §84: inside 0x184ED..0x1850D's relocation onto the centre (a marker only)
     bool in_walk;                   // plan 109i-42 §116: inside the round's 0x29317 / 0x18528 0x29046 (a marker only)
     bool undefined;
+    bool seen[256];                 // plan 113k: every number the roster gave out in this run (n > 16)
     std::vector<int> refused;       // plan 109 §494: records whose 0x1B26F returned -1 here (the original does not test it)
     Callbacks *cb;
     State() : m(0), tf1(0), base(0), move_flags(0), mpts(0), dex(0), wt(0), base_obj(0), n(0), cx(0), cy(0), cz(0),
               f17ab(0), f17b2(0), f17b4(0), f17a3(0), f2cc2(0), f2c63(0), f2c66(0), d2a48(0), d2c54(0), d2cc3(0xFF), d2cc4(0),
               formed(false), in_force(false), in_walk(false), undefined(false), cb(0)
     {
-        for(int i = 0; i < 256; i++) roster[i] = 0;
+        for(int i = 0; i < 256; i++) { roster[i] = 0; seen[i] = false; }
         for(int i = 0; i < 18; i++) ebd5[i] = 0;
     }
 };
@@ -78,6 +79,17 @@ inline void sub_mpts(State &s, int n, int a)
     else if(s.f2c63 && (st & 0x20)) n = s16(n * 2);
     if(n < 1) n = 1;
     s.mpts[a] = (s.mpts[a] - n) & 0xFF;
+}
+
+// [U6 orig] plan 113k: ds:3533[i] as it is now. Past the 21st the roster runs over the records' words (ds:3548..), which a
+// turned or dismounted member changes
+inline int rost(State &s, int i)
+{
+    int a = s.roster[i & 0xFF];
+    if(i >= 21 && s.n > 16)
+        a = s.roster[i & 0xFF] = (s.m->objw[(i - 21) >> 1] >> (((i - 21) & 1) * 8)) & 0xFF;
+    s.seen[a & 0xFF] = true;
+    return a;
 }
 
 inline int tile_of(State &s, int o)
@@ -231,8 +243,8 @@ inline void gather(State &s, int mode)
 {
     U6ObjList::Mem &m = *s.m;
     for(int i = 0; i < s.n; i++)
-        if((m.objw[s.roster[i]] & 0x3FF) == 0x1AF)
-            s.cb->dismount(s.roster[i]);
+        if((m.objw[rost(s, i)] & 0x3FF) == 0x1AF)
+            s.cb->dismount(rost(s, i));
     s.cb->update();
     if(mode != 0)
     {
@@ -241,7 +253,7 @@ inline void gather(State &s, int mode)
             bool all = true;
             for(int i = 0; i < s.n; i++)
             {
-                int si = s.roster[i];
+                int si = rost(s, i);
                 if(m.astat[si] & 4)
                     m.objw[si] = (s.base_obj[2 * si] | (s.base_obj[2 * si + 1] << 8)) & 0xFFFF;
                 m.astat[si] &= 0xF9;
@@ -286,8 +298,8 @@ inline void gather(State &s, int mode)
     }
     m.dat06e6 = 0;
     for(int i = 0; i < s.n; i++)
-        if(level(s, s.roster[i]) != 0xF)
-            reloc_untested(s, s.roster[i], 0xF, s.cy, s.cx);
+        if(level(s, rost(s, i)) != 0xF)
+            reloc_untested(s, rost(s, i), 0xF, s.cy, s.cx);
     m.dat06e6 = 1;
 }
 
@@ -389,6 +401,101 @@ struct FormEnv : public U6Formation::Env
     }
 };
 
+// 0x26DC6(x, y, slot): the member lst[slot] on (x, y) against the participants before it, on the records as they are
+inline int contact_past(State &s, const uint8_t *lst, int slot, int16_t x, int16_t y)
+{
+    U6ObjList::Mem &m = *s.m;
+    const bool self_not_mouse = (m.objw[lst[slot]] & 0x3FF) != U6Formation::OBJ_MOUSE;
+    int res = 0;
+    for(int q = 0; q < slot; q++)
+    {
+        const int w = m.objw[lst[q]], t = w & 0x3FF;
+        const bool m_not_mouse = t != U6Formation::OBJ_MOUSE;
+        const int16_t ddx = (int16_t)(m.X(lst[q]) - x), ddy = (int16_t)(m.Y(lst[q]) - y);
+        if(ddx == 0 && ddy == 0 && m_not_mouse && self_not_mouse)
+            return 0;
+        if(ddx > -2 && ddx < 2 && ddy > -2 && ddy < 2)
+            res = 1;
+        if(t == U6Formation::OBJ_HORSE_WITH_RIDER)
+        {
+            const int hx = U6Formation::DIR_DX[(w >> 10) & 6], hy = U6Formation::DIR_DY[(w >> 10) & 6];
+            if(ddx == hx && ddy == hy && m_not_mouse && self_not_mouse)
+                return 0;
+            if(ddx - hx > -2 && ddx - hx < 2 && ddy - hy > -2 && ddy - hy < 2)
+                res = 1;
+        }
+    }
+    return res;
+}
+
+// [U6 orig] plan 113k: 0x26F03 with more than 16 in the party - the roster, the squares, the words and the participant list are
+// read afresh everywhere, as the original does (the snapshot below holds for a roster that no record's word lies in)
+inline void formation_past(State &s, int leader, int teleport, int dir4)
+{
+    U6ObjList::Mem &m = *s.m;
+    uint8_t lst[260];                                    // ds:EBD5.. (what lies behind its 16 cells is made again every turn)
+    const int16_t lx = (int16_t)m.X(leader), ly = (int16_t)m.Y(leader);
+    const int ddx = U6Formation::DIR_DX[dir4 & 6], ddy = U6Formation::DIR_DY[dir4 & 6];
+    lst[0] = leader & 0xFF;
+    for(int pass = 0; pass < 2; pass++)
+    {
+        int slot = 1;
+        for(int i = 0; i < s.n; i++)
+        {
+            const int a = rost(s, i);
+            lst[slot] = a & 0xFF;
+            if(slot < 18) s.ebd5[slot] = lst[slot];
+            const int16_t tx = (int16_t)(lx - ddx * U6Formation::form_back(slot) - ddy * U6Formation::form_side(slot));
+            const int16_t ty = (int16_t)(ly + ddx * U6Formation::form_side(slot) - ddy * U6Formation::form_back(slot));
+            if(a == leader || level(s, a) != (s.cz & 0xFFFF) || s.wt[a] != 1)
+                continue;
+            if(s.move_flags[a] & 0x10)
+            {
+                const int r = s.cb->corpser(a);
+                if(r < 0) { s.undefined = true; return; }
+                if(s.cb->formation_aborted()) return;
+                if(r != 0) continue;
+            }
+            if((m.astat[a] & 0x16) || (s.move_flags[a] & 0x10))
+                continue;
+            const int saved = s.mpts[a];
+            const int16_t x = (int16_t)m.X(a), y = (int16_t)m.Y(a);
+            const int at = contact_past(s, lst, slot, x, y);
+            const int32_t dot = (int32_t)(tx - x) * ddx + (int32_t)(ty - y) * ddy;
+            if(at == 0 || (pass == 1 && ((teleport && (tx != x || ty != y)) || (!teleport && dot > 0))))
+            {
+                int best = -1, best_score = 0;
+                for(int d = 0; d < 8; d++)
+                {
+                    const int16_t nx = (int16_t)(x + U6Formation::DIR_DX[d]), ny = (int16_t)(y + U6Formation::DIR_DY[d]);
+                    if(!(s.cb->can_move(a, nx & 0xFFFF, ny & 0xFFFF) & 0xFFFF))
+                        continue;
+                    int score = 0x100;
+                    if(s.cb->danger())
+                    {
+                        if(at != 0) continue;
+                        score = 0x80;
+                    }
+                    if(contact_past(s, lst, slot, nx, ny) != 0) score += 0x100;
+                    else if(at != 0) score = 0;
+                    score -= abs(nx - tx) + abs(ny - ty);
+                    if(score > best_score) { best = d; best_score = score; }
+                }
+                if(best >= 0)
+                {
+                    reloc_untested(s, a, s.cz, (y + U6Formation::DIR_DY[best]) & 0xFFFF, (x + U6Formation::DIR_DX[best]) & 0xFFFF);
+                    s.f17a3 = 1;
+                    s.cb->face(a, best);
+                    if(s.cb->formation_aborted()) return;
+                }
+            }
+            s.mpts[a] = saved & 0xFF;
+            sub_mpts(s, 5, rost(s, i));
+            slot++;
+        }
+    }
+}
+
 // 0x26F03(leader, teleport)
 inline void formation(State &s, int leader, int teleport)
 {
@@ -400,6 +507,7 @@ inline void formation(State &s, int leader, int teleport)
     FormEnv env;
     env.s = &s; env.saved = 0; env.last_danger = 0; env.leader_rec = leader; env.cur = 0;
     s.ebd5[0] = leader & 0xFF;                           // 0x26F1A
+    if(s.n > 16) { formation_past(s, leader, teleport, dir4); s.formed = true; return; }
     std::vector<U6Formation::Member> members;
     U6Formation::Member lm = { (int16_t)m.X(leader), (int16_t)m.Y(leader), (uint16_t)t, (uint8_t)(m.objw[leader] >> 10), true };
     members.push_back(lm); env.recs.push_back(leader);
@@ -427,8 +535,8 @@ inline void party_mode(State &s)
     s.d2cc4 = s.wt[s.roster[0]];
     s.wt[s.roster[0]] = 2;
     for(int i = 1; i < s.n; i++)
-        if(!(m.flags[s.roster[i]] & 4))
-            s.wt[s.roster[i]] = 1;
+        if(!(m.flags[rost(s, i)] & 4))
+            s.wt[rost(s, i)] = 1;                        // (past the 16th the selected member's own number may come again)
     if((s.d2c54 & 0xFF) != 0)
     {
         // [U6 orig] plan 109i-42 §49: 0x13AE6(0) (0x13AEE..0x13B4E) - slot 0 selected, the centre = roster[0]'s record
@@ -449,11 +557,11 @@ inline void formation_after(State &s, int mode)
     if(mode == 1) { s.d2a48 = 1; s.cb->render(); }
     for(int k = 0; k < 5; k++)
     {
-        formation(s, s.roster[s.d2c54 & 0xF], 1);
+        formation(s, rost(s, s.d2c54 & 0xFF), 1);
         if(mode != 0) s.cb->render();
     }
     for(int i = 0; i < s.n; i++)
-        s.mpts[s.roster[i]] = s.dex[s.roster[i]];
+        s.mpts[rost(s, i)] = s.dex[rost(s, i)];
 }
 
 }   // namespace U6Gather

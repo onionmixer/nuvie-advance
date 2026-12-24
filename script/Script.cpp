@@ -6392,6 +6392,11 @@ static int nscript_u6_selftest_effects(lua_State *L)
         const int res=b->shovel_dig(0x2C3,0x343,0,0,0,0); Obj *h=NULL; if(b->active() && !b->dig_no_record()) { h=new Obj(); h->obj_n=OBJ_U6_HOLE; h->x=0x2C3; h->y=0x343; h->z=0; h->quality=0x13; h->qty=0; h->status=OBJ_STATUS_TEMPORARY; g->get_obj_manager()->add_obj(h,OBJ_ADD_TOP); }
         b->dig_end(h); lua_pushinteger(L,res); lua_pushinteger(L,h?b->obj_record(h):-1); return 2; }
     else if(!strcmp(op,"omon-tables")) { fprintf(stderr,"SELFTEST TAB %s %s\n",luaL_checkstring(L,2),b->selftest_omon_tables().c_str()); return 0; } // plan 112r (test only, read-only): the per-actor tables, the window, the blocks after ds:3544
+    else if(!strcmp(op,"roster-bytes")) { // plan 113k (test only, read-only): ds:3533..3542
+        std::string s; char e[4]; for(int i=0;i<16;i++) { snprintf(e,sizeof(e),"%02x",g->get_party()->u6_raw_roster()[i]); s+=e; } snprintf(e,sizeof(e),"%02x",b->ds_get(0x3543)&0xFF); s+=e; lua_pushstring(L,s.c_str()); return 1; }
+    else if(!strcmp(op,"party-count")) { g->get_party()->u6_poke_count((uint8)luaL_checkinteger(L,2)); return 0; } // plan 113k (test only): ds:8E50
+    else if(!strcmp(op,"teleport")) { // plan 113k (test only): 0x18668(mode, 0, y, x)
+        lua_pushboolean(L,b->teleport_wrapper((int)luaL_checkinteger(L,2),(int)luaL_checkinteger(L,3),(int)luaL_checkinteger(L,4),0,-1,-1,true)); return 1; }
     else if(!strcmp(op,"raw-dump")) { // plan 112p (test only, read-only): the record arrays, the square cache and the free heads as the original's data segment has them
         if(!b->active()) return 0; const U6ObjList::Mem &mm=b->model(); std::string s; char e[8];
         auto wd=[&](int v) { snprintf(e,sizeof(e),"%02x%02x",v&0xFF,(v>>8)&0xFF);s+=e; }; auto by=[&](int v) { snprintf(e,sizeof(e),"%02x",v&0xFF);s+=e; };

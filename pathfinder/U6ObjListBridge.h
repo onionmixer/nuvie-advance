@@ -466,6 +466,8 @@ public:
     // ds:17B4 as the walking functions left them, the leader roster[ds:2C54]; and its 0x1838C (no block may move)
     int gather_can_move(U6ObjList::Mem &s, int a, int x, int y, int f17b2, int f17b4, int leader, const uint8_t *mf, bool *fail,
                         bool *danger = NULL);
+    const std::set<int> *gather_doors = NULL;            // plan 113k: records a door helper changed in this run: their words are the model's
+    bool doors_project(const std::vector<int> &recs);    // their frames and squares onto nuvie's objects
     bool gather_update(U6ObjList::Mem &s, int z, int y, int x);
     int selftest_terrain_query(int z, int y, int x, bool trial); // U6_SELFTEST only: production 18C09 host
     bool selftest_terrain_trial(int z, int y, int x); // U6_SELFTEST only: production copy_update on a discarded Mem
