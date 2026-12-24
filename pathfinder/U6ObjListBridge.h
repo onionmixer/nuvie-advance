@@ -1017,6 +1017,7 @@ public:
     bool can_move_ring = false;
     void a_cleanup(int r, int z, int y, int x);
     bool a_spill(int r, Obj *o);
+    bool free_spill(const U6ObjList::Event &f, Obj *o);                    // plan 113i
     bool head_used(int r);                             // plan 112r
     bool head_release(int r);
     bool head_spliced(int r, int bk0);

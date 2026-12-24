@@ -305,6 +305,7 @@ public:
         taken_live = live_set();
         if(kind == 5)
         {
+            if(dropped.empty()) dropped.assign(N, 0);    // (plan 113i: cut_actor)
             dropped[i] = 0;
             if(i < 0x100) { if(f4a_dropped_actors > 0) f4a_dropped_actors--; }
             else if(f4a_dropped_objs > 0) f4a_dropped_objs--;
@@ -566,7 +567,11 @@ public:
             if(free_link >= 0)
             {
                 // plan 109 F4a/F4c stage 1: what this ordinal receives; F4e: the chain's end with records counted
-                const int kind = alloc_kind(obj_free, &live);
+                int kind = alloc_kind(obj_free, &live);
+                const bool walked = kind == 5 && (dropped.empty() || !dropped[obj_free]);
+                // (an ordinary free record this read has just written is none; one it passes again after such a take is handed out again)
+                if(walked && std::find(table.begin(), table.begin() + k, obj_free) != table.begin() + k && std::find(live_reads.begin(), live_reads.end(), obj_free) == live_reads.end()
+                   && std::find(f4c_reads.begin(), f4c_reads.end(), obj_free) == f4c_reads.end()) kind = 0;
                 alloc_log.push_back(k); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
                 // plan 109 F4a-1d / F4c-1: a cut object record (kind 5, >= 0x100) is read into as the original does; a cut
                 // actor record (a party member aboard) once - the member becomes this ordinal's object (the bridge's B)
@@ -576,8 +581,9 @@ public:
                     shared_reads++; if(shared_live.empty()) shared_live = live;
                     if(kind == 2) live_reads.push_back(obj_free);
                 }
-                if(kind == 5 && obj_free >= 0x100) dropped[obj_free] = 0;
-                if(kind == 5 && obj_free < 0x100) { dropped[obj_free] = 0; f4c_reads.push_back(obj_free); }
+                if(kind == 5 && walked) live_reads.push_back(obj_free);   // plan 113i: that actor is the entry now, as a live one's
+                else if(kind == 5 && obj_free >= 0x100) dropped[obj_free] = 0;
+                else if(kind == 5) { dropped[obj_free] = 0; f4c_reads.push_back(obj_free); }
             }
             if(obj_free == -1 && f4e_model)
             {
@@ -910,6 +916,7 @@ public:
             else if(t == 0x19D) serpent(1, Y(r), X(r), r);
             for(size_t e = e0; e < events.size(); e++) if(events[e].kind == 'D') events[e].blk = r;   // plan 112k: a part of r
         }
+        if((flags[r] & 0x18) != 0) cut_note(r);
         for(;;)
         {
             int c = first_child(r);
@@ -917,6 +924,10 @@ public:
             last_spilled = c;
             int moved = (flags[r] & 0x18) == 0 ? relocate(c, Z(r), Y(r), X(r)) : into_container(flags[r] & 0x18, parent(r), c);
             if(moved < 0) { hang++; return false; }   // the original loops for ever here (a child it cannot move, e.g. 0x4C)
+            if(free_link >= 0 && r < 0x100 && t == 0 && (flags[r] & 0x18) == 0)
+            {   // [U6 orig] plan 113i: 0x1AE6A's walk runs on through the actor free chain: a deleted actor's record a block read gave things
+                Event f; f.kind = 'F'; f.blk = r; f.recs.push_back(c); f.recs.push_back(X(r)); f.recs.push_back(Y(r)); f.recs.push_back(Z(r)); events.push_back(f);
+            }
         }
         objw[r] = 0;
         int i1 = pred(r);
@@ -979,8 +990,12 @@ public:
         if(!dropped.empty() && dropped[r]) return 5;    // plan 109 F4a-1a: cut out of the main list by the L create (back)
         bool lv = live ? (*live)[r] != 0 : reachable(r);
         if(lv) return r < 0x100 ? 2 : 3;
+        if(cut_actor(r)) return 5;
         return 0;
     }
+    // [U6 orig] plan 113i: an actor's record with a word that no list holds, without a mark: 0x1B26F puts a walking actor behind the
+    // square cache's record - a cut one: the actor (and its things) leaves the main list too
+    bool cut_actor(int r) const { return free_link >= 0 && r >= 1 && r < 0x100 && objw[r] != 0 && !reachable(r) && !actor_on_free(r); }
     // plan 109 free L F4-0: r is reachable from the main list's head (a live record, actors included) - the allocator
     // 0x197A3 checks only the free count, so after the junction it hands out live records
     // plan 109 S7e restore: the records in the main list (free records may keep stale payload after a load, 0x1CFDD)
@@ -1010,6 +1025,7 @@ public:
         if(r < 0 || par < 0) return -1;
         if((objw[r] & 0x3FF) == 0x4C && dat065a == 0) return -1;   // amulet only while 0x1AFFA / 0x1B112 set ds:065A
         if(r == par || is_desc(r, par)) return -1;
+        cut_note(r);
         int i1 = pred(r), i2 = tail(r);
         if(i1 < 0) pred_miss_kept = r * 4 + 3;
         if(i1 < 0) bdd8 = nxt[i2]; else nxt[i1] = nxt[i2];
@@ -1094,6 +1110,11 @@ public:
             if(dropped[r]) { if(r < 0x100) f4a_dropped_actors++; else f4a_dropped_objs++; }
         }
     }
+    // [U6 orig] plan 113i: a thing in an actor's record (never an actor) is about to be unlinked from its holder's run. Made while the
+    // record was in use, it has a second predecessor, which leads to it still: what followed it there leaves the main list. The list
+    // before that, for the marks (U6ObjListBridge::a_settle, remark)
+    std::vector<char> cut_live0;
+    void cut_note(int r) { if(free_link >= 0 && r >= 0 && r < 0x100 && cut_live0.empty()) cut_live0 = live_set(); }
     bool main_cycle() const                              // the main list never ends
     {
         int i = nxt[SENTINEL], n = 0;
@@ -1110,7 +1131,7 @@ public:
         {
             kind = alloc_kind(obj_free, NULL);
             alloc_log.push_back(-1); alloc_log.push_back(obj_free); alloc_log.push_back(kind);
-            if(!in_l_ok && (kind == 1 || kind == 2 || kind == 3 || (kind == 5 && dropped[obj_free] != 2))) free_collide++;   // plan 109 free L F4-0 (5: F4a-1a)
+            if(!in_l_ok && (kind == 1 || kind == 2 || kind == 3 || (kind == 5 && (dropped.empty() || dropped[obj_free] != 2)))) free_collide++;   // plan 109 free L F4-0 (5: F4a-1a)
             if(kind == 4) { free_end++; uninit++; return -1; }
         }
         int i = obj_free;
@@ -1223,6 +1244,7 @@ public:
             if((lx <= ox && ox <= hx && ly <= oy && oy <= hy) || (lx <= x && x <= hx && ly <= y && y <= hy))
                 dat17b0 = 1;
         }
+        if((flags[r] & 0x18) != 0) cut_note(r);
         int i7 = tail(r);
         nxt[i3] = nxt[i7];
         cache_update(nxt[i3], r, oz, oy, ox);
@@ -1753,6 +1775,7 @@ public:
             if(f4a_dropped_actors + f4a_dropped_objs > n0) recut += f4a_dropped_actors + f4a_dropped_objs - n0;
             shared_live.clear();
         }
+        cut_live0.clear();                               // (plan 113i: an operation's own, not a write-out's)
     }
 
     bool needs_cache_refresh(int z, int y, int x, bool with_terrain = false) const

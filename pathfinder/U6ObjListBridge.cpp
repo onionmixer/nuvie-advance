@@ -1526,6 +1526,11 @@ void U6ObjListBridge::bind_events()
             }
             blk_objs[ev.blk] = objs;
         }
+        else if(ev.kind == 'F')
+        {
+            const int c = ev.recs[0];                    // plan 113i (arma_cleanup has done it already, or here)
+            if(c >= 0x100 && rec_obj[c]) free_spill(ev, rec_obj[c]);
+        }
         else if(ev.kind == 'D')
         {
             int r = ev.recs[0];
@@ -2480,8 +2485,8 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
             // plan 109 §500 (codex): record -1 taken several times decides a hang in 0x1C098's merge as once does - the read
             // loop writes no next link, so every take in one block reads the same ds:BDD8, and the blocks between write it where
             // the model writes bdd8 (1C098.c); record -1's payload cells (A0AA, 6825..6827, 3546, 4EE2) feed no merge comparison.
-            // 0x1BFE7's hang only with one take: its owner walk would read next[-1] through a parent -1 the model leaves out
-            const bool det = ((t->merge_hang && t->m1_taken >= 1) || (t->inv_hang && t->m1_taken == 1))
+            // plan 113i: 0x1BFE7's hang too: an owner -1 ends fix_inventory with uninit, a parent walk to -1 is counted (m1_parent_reads)
+            const bool det = (t->merge_hang || t->inv_hang)
                              && !t->m1_parent_reads && t->free_end == fe && t->uninit == un
                              && t->reader_unknown == ru && t->reader_outside == ro && t->reader_cycle == rc && t->reader_oob == rb
                              && t->pred_fail == pf && t->hang == hg && t->ub_events == ub && t->writer_hang == wh && t->writer_undecided == wu;
@@ -4611,6 +4616,29 @@ bool U6ObjListBridge::a_settle(int r)
     std::set<int> rs; rs.swap(a_dead);
     if(r >= 0 && r < 0x100) rs.insert(r);
     for(std::map<int, Obj *>::const_iterator i = f4c_contained.begin(); i != f4c_contained.end(); ++i) if(m->objw[i->first] == 0 && !f4c_unlinked0.count(i->first)) rs.insert(i->first);   // (a dead slime's linked word-0 record stays: plan 109 §455)
+    if(!m->cut_live0.empty())
+    {   // [U6 orig] plan 113i: what followed such a record behind its second predecessor is out of the main list (as taken_refused, made_gone);
+        // the records the operation dealt with keep their own marks
+        std::vector<char> live0; live0.swap(m->cut_live0);
+        const std::vector<char> lv = m->live_set();
+        int lost = 0;
+        for(int q = 0; q < U6ObjList::N; q++)
+            if(live0[q] && !lv[q] && m->objw[q] != 0 && !rs.count(q) && (m->dropped.empty() || !m->dropped[q])) lost++;
+        if(lost && !m->main_cycle())
+        {
+            std::vector<std::pair<int, char> > own;
+            for(std::set<int>::const_iterator i = rs.begin(); i != rs.end(); ++i)
+                own.push_back(std::make_pair(*i, (char)(m->objw[*i] == 0 || m->dropped.empty() ? 0 : m->dropped[*i])));
+            m->remark(live0, -1);
+            for(size_t i = 0; i < own.size(); i++)
+                if(m->dropped[own[i].first] != own[i].second)
+                    { m->f4a_dropped_actors += (own[i].second != 0) - (m->dropped[own[i].first] != 0); m->dropped[own[i].first] = own[i].second; }
+            f4a_active = true;
+            if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST free L: %d records behind an actor record that was a thing are out of the main list\n", lost);
+            f4a_returned();
+            if(!shadow) return false;
+        }
+    }
     for(std::set<int>::const_iterator i = rs.begin(); i != rs.end() && shadow; ++i)
     {
         const int q = *i;
@@ -4709,6 +4737,25 @@ bool U6ObjListBridge::a_spill(int r, Obj *o)
     }
     txn_end();
     return shadow;
+}
+
+/* [U6 orig] plan 113i: the thing o of actor r, whose record was free (word 0) when a block read put o's entry under it (0x1BFE7): the
+ * cleanup's walk 0x1AE6A came to r on the actor free chain and 0x1AC65 put o on r's square (0x1B26F), in front */
+bool U6ObjListBridge::free_spill(const U6ObjList::Event &f, Obj *o)
+{
+    const int r = f.blk;                                 // (recs: the thing's record, x, y, z)
+    Actor *a = r >= 0 && r < 0x100 ? Game::get_game()->get_actor_manager()->get_actor((uint8)r) : NULL;
+    if(!a || !o || o->get_actor_holding_obj() != a || o->is_in_container()) return false;
+    const uint8 keep = o->status & (OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY);
+    txn_begin(U6OL_CLEANUP);
+    a->inventory_remove_obj(o, false);
+    o->x = f.recs[1]; o->y = f.recs[2]; o->z = f.recs[3];
+    o->status &= OBJ_STATUS_MASK_SET;
+    Game::get_game()->get_obj_manager()->add_obj(o, OBJ_ADD_TOP);
+    o->status = (o->status & ~(OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY)) | keep;
+    txn_end();
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST free L: the cleanup deletes the free actor record %d: its thing (type %x) falls on %d,%d,%d\n", r, o->obj_n, o->x, o->y, o->z);
+    return true;
 }
 
 /* (plan 112r: asked in the cleanup's own order, 0xE0..0xFF: an earlier deletion can have put the thing on the map) */
@@ -14639,6 +14686,7 @@ bool U6ObjListBridge::arma_cleanup(bool refresh, int z, int y, int x)
         for(size_t e = 0; e < e0; e++)
         {
             const U6ObjList::Event &ev = t->events[e];
+            if(ev.kind == 'F') continue;                 // (plan 113i: it stays that record's)
             std::map<int, std::vector<Obj *> >::const_iterator b = blk_objs.find(ev.blk);
             for(size_t k = 0; k < (ev.kind == 'D' ? (size_t)1 : ev.recs.size()); k++)
                 if(ev.recs[k] >= 0x100 && ev.recs[k] < U6ObjList::N)
@@ -14664,6 +14712,7 @@ bool U6ObjListBridge::arma_cleanup(bool refresh, int z, int y, int x)
     arma_on = true;
     for(size_t e = e0; e < t->events.size(); e++)
     {
+        if(t->events[e].kind == 'F' && t->events[e].recs[0] >= 0x100 && obj[t->events[e].recs[0]]) free_spill(t->events[e], obj[t->events[e].recs[0]]);   // plan 113i
         if(t->events[e].kind != 'D') continue;
         const int r = t->events[e].recs[0];
         if(r >= 0x100 && t->events[e].blk >= 0)
