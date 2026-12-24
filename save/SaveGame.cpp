@@ -1096,14 +1096,26 @@ void SaveGame::update_objlist_for_new_game_u6()
 	objlist.seek(0xb01);
 	objlist.write1(stat);
 
+	// [U6 orig] 0x140FA-0x1413B: the experience word's two bytes, hp and level; the creation has 0x172, 0x5A and 3
+	// (0x16620-0x1662C), a transferred character its own (intro.lua). Without the keys as before. Plan 112v.
+	int value;
+	config->value("config/newgamedata/exp", value, 0x172);
 	objlist.seek(0xc02);
-	objlist.write2(0x172); //experience
+	objlist.write2((uint16)value); //experience
+
+	config->value("config/newgamedata/hp", value, -1);
+	if(value >= 0)
+	{
+		objlist.seek(0xe01);
+		objlist.write1((uint8)value);
+	}
 
 	objlist.seek(0x13f2);
 	objlist.write1(stat*2); //magic
 
+	config->value("config/newgamedata/level", value, 3);
 	objlist.seek(0xff2);
-	objlist.write1(3); //level
+	objlist.write1((uint8)value); //level
 
 	// [U6 orig] 0x140D3-0x140D9: karma [692], 75 plus 3 for each pour of bottle 7 (intro.lua). Without the key the
 	// start objlist's 75 stays. Plan 81.

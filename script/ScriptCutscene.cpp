@@ -32,6 +32,7 @@
 #include "GamePalette.h"
 
 #include "SoundManager.h"
+#include "U6AmbientPcm.h"
 #include "Font.h"
 #include "WOUFont.h"
 #include "Cursor.h"
@@ -140,6 +141,8 @@ static int nscript_input_pump(lua_State *L);
 
 static int nscript_config_set(lua_State *L);
 static int nscript_config_write(lua_State *L);
+static int nscript_u6_transfer_read(lua_State *L);
+static int nscript_u6_bell(lua_State *L);
 
 void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundManager *sm)
 {
@@ -315,6 +318,12 @@ void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundMana
 
    lua_pushcfunction(L, nscript_config_write);
    lua_setglobal(L, "config_write");
+
+   lua_pushcfunction(L, nscript_u6_transfer_read);
+   lua_setglobal(L, "u6_transfer_read");
+
+   lua_pushcfunction(L, nscript_u6_bell);
+   lua_setglobal(L, "u6_bell");
 }
 
 bool nscript_new_image_var(lua_State *L, CSImage *image)
@@ -1651,6 +1660,79 @@ static int nscript_config_write(lua_State *L)
 {
 	cutScene->get_config()->write();
 	return 0;
+}
+
+/* [U6 orig] u.exe 0x245A6 on one of its four paths: the whole file, which must have 1 to 0xFFFF bytes. DOS names have no
+ * case: small and capital letters are tried. */
+static bool u6_transfer_file(const std::string &dir, const char *sub, const char *name, std::string &data)
+{
+	std::string subs[2], names[2];
+	subs[0] = sub; names[0] = name;
+	subs[1] = subs[0]; names[1] = names[0];
+	for(size_t i = 0; i < subs[1].length(); i++) subs[1][i] = toupper((unsigned char)subs[1][i]);
+	for(size_t i = 0; i < names[1].length(); i++) names[1][i] = toupper((unsigned char)names[1][i]);
+
+	for(int i = 0; i < 4; i++)
+	{
+		if(subs[0].empty() && i >= 2)
+			break;
+		std::string path = dir + "/" + (subs[i / 2].empty() ? "" : subs[i / 2] + "/") + names[i % 2];
+		FILE *f = fopen(path.c_str(), "rb");
+		if(f == NULL)
+			continue;
+		std::vector<char> buf(0x10000);
+		size_t n = fread(&buf[0], 1, buf.size(), f);
+		bool failed = ferror(f) != 0;
+		fclose(f);
+		if(failed || n == 0 || n == buf.size())
+			continue;
+		data.assign(&buf[0], n);
+		return true;
+	}
+	return false;
+}
+
+/* u6_transfer_read(letter): Transfer a Character's look at drive "A".."K" ([U6 orig] 0x138E0-0x1393C, plan 112v):
+ * \party.sav, \ultima\party.sav (Ultima IV), \saved.gam, \ultima\saved.gam (Ultima V), the first that can be read.
+ * Returns 4 or 5 and its bytes, or nil. A drive's root is the host directory config/ultima6/drive_a .. drive_k; without
+ * the key C is the Ultima VI directory and the others are drives that are not there. */
+static int nscript_u6_transfer_read(lua_State *L)
+{
+	const char *letter = luaL_checkstring(L, 1);
+	char drive = (char)tolower((unsigned char)letter[0]);
+	std::string dir, data;
+
+	cutScene->get_config()->value(std::string("config/ultima6/drive_") + drive, dir, "");
+	if(dir.empty() && drive == 'c')
+		cutScene->get_config()->value("config/ultima6/gamedir", dir, "");
+	if(dir.empty())
+		return 0;
+
+	int kind = 0;
+	if(u6_transfer_file(dir, "", "party.sav", data) || u6_transfer_file(dir, "ultima", "party.sav", data))
+		kind = 4;
+	else if(u6_transfer_file(dir, "", "saved.gam", data) || u6_transfer_file(dir, "ultima", "saved.gam", data))
+		kind = 5;
+	if(kind == 0)
+		return 0;
+	lua_pushinteger(L, kind);
+	lua_pushlstring(L, data.data(), data.length());
+	return 2;
+}
+
+/* u6_bell(): the console's BEL ([U6 orig] u.exe 0x13952 writes character 7 to stdout) as dosbox-x's INT 10h sounds it:
+ * PIT 2 with 0x528 (904 Hz) for 1/3 s, nothing else going on (432 units of 17 samples at 22050 Hz). Returns false at once
+ * when no sound can be made. Plan 112v. */
+static int nscript_u6_bell(lua_State *L)
+{
+	SoundManager *sm = cutScene->get_sound_manager();
+	U6AmbientPcm::Program *p = new U6AmbientPcm::Program(sm && sm->is_audio_enabled() && sm->is_sfx_enabled());
+	p->event(U6Ambient::BEEP, 432, 904, 0, 0, 0);
+	if(sm)
+		lua_pushboolean(L, sm->playU6AmbientProgram(p));
+	else
+		{ delete p; lua_pushboolean(L, false); }
+	return 1;
 }
 
 ScriptCutscene::ScriptCutscene(GUI *g, Configuration *cfg, SoundManager *sm) : GUI_Widget(NULL)

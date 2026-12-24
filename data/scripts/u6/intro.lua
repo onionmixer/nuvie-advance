@@ -1989,13 +1989,14 @@ g_keycode_tbl =
 -- BS / left erase the last letter; letters, digits, space - ' . , are added below maxlen (other punctuation and right
 -- end the key read but are dropped). With echo false (the gender) the first letter is not drawn and ends the input.
 -- The line (rx .. rx + rxmax, ry .. ry + 8) is drawn again in 0x3D on 0x31.
-local function u6_line_input(img, rx, ry, rxmax, maxlen, echo)
+local function u6_line_input(img, rx, ry, rxmax, maxlen, echo, fg)
+	fg = fg or 0x3d -- (plan 112v: the transferred character's new name is typed in colour 0)
 	local text = ""
-	local cx = image_print_u6(img, "", rx, ry, rxmax, 8, 0, 0x3d)
+	local cx = image_print_u6(img, "", rx, ry, rxmax, 8, 0, fg)
 	canvas_set_update_interval(14)
 	while true do
 		local frames = 0
-		local colour = 0x3d
+		local colour = fg
 		local key = nil
 		while key == nil do
 			canvas_update()
@@ -2003,10 +2004,10 @@ local function u6_line_input(img, rx, ry, rxmax, maxlen, echo)
 			if frames == 20 then
 				frames = 0
 				image_print_u6(img, "_", rx + cx, ry, 8, 8, 0, colour)
-				if colour == 0x3d then
+				if colour == fg then
 					colour = 0x31
 				else
-					colour = 0x3d
+					colour = fg
 				end
 			end
 			-- [U6 orig] 0x10FE4-0x11052 (plan 84): one getch byte; CR, BS, ESC, space and ctype digits / letters /
@@ -2035,7 +2036,7 @@ local function u6_line_input(img, rx, ry, rxmax, maxlen, echo)
 		elseif key == 8 then
 			if text ~= "" then
 				text = string.sub(text, 1, -2)
-				cx = image_print_u6(img, text, rx, ry, rxmax, 8, 0, 0x3d)
+				cx = image_print_u6(img, text, rx, ry, rxmax, 8, 0, fg)
 			end
 		elseif g_keycode_tbl[key] ~= nil and string.len(text) < maxlen then
 			text = text .. g_keycode_tbl[key]
@@ -2043,7 +2044,7 @@ local function u6_line_input(img, rx, ry, rxmax, maxlen, echo)
 				canvas_set_update_interval(25)
 				return text
 			end
-			cx = image_print_u6(img, text, rx, ry, rxmax, 8, 0, 0x3d)
+			cx = image_print_u6(img, text, rx, ry, rxmax, 8, 0, fg)
 		end
 	end
 end
@@ -2093,6 +2094,87 @@ local PORTRAIT_MENU_RECTS = {{0x5e, 0x97, 0x70, 0x7f}, {0x3e, 0x97, 0x81, 0x90},
 	{0x50, 0x97, 0xa3, 0xb2}, {0x50, 0x97, 0xa3, 0xb2}}
 local PORTRAIT_MENU_KEYS = {0x53, 0x50, 0x43, 0x41, 0x1b} -- ds:0463 "SPTA\27" with [465] = 'C'
 
+local PORTRAIT_TRANSFER_KEYS = {0x53, 0x50, 0x54, 0x41, 0x1b} -- [465] = 'T'
+
+-- the vellum pictures' interior x 28-292, y 87-189 filled with 0x31
+local function vellum_clear(img)
+	image_print_u6(img, "", 10, 7, 264, 102, 2, 0x3d)
+end
+
+-- the portrait screen's sprites (over the vellum picture, not shown yet); go is the picture of Continue / Transfer
+local function portrait_sprites(go)
+	-- [U6 orig] 0x13261-0x132F1 (plan 80): vellum1 pictures 3, 0x12, 0x10 (12FB7(1): 1) and 4
+	load_images("vellum1.shp")
+	local p = {}
+	p.new_sex = sprite_new(g_img_tbl[3], 0x5e, 0x70, false)
+	p.new_portrait = sprite_new(g_img_tbl[0x12], 0x3e, 0x81, false)
+	p.go = sprite_new(g_img_tbl[go], 0x56, 0x92, false)
+	p.esc_abort = sprite_new(g_img_tbl[4], 0x50, 0xa3, false)
+	-- [U6 orig] 0x133A4-0x133D5: the montage picture (56 x 64) drawn in the box x 0xC3-0x102, y 0x76-0xAD (64 x 56)
+	-- filled with 0x31, so its last 8 rows are cut
+	p.montage = image_load_all("montage.shp")
+	p.avatar = sprite_new(p.montage[0], 0xc3, 0x76, false)
+	p.avatar.clip_x = 0xc3
+	p.avatar.clip_y = 0x76
+	p.avatar.clip_w = 64
+	p.avatar.clip_h = 56
+	return p
+end
+
+local function portrait_show(p, visible)
+	p.new_sex.visible = visible
+	p.new_portrait.visible = visible
+	p.go.visible = visible
+	p.esc_abort.visible = visible
+	p.avatar.visible = visible
+end
+
+-- [U6 orig] 0x12FB7 (plans 80, 112v): the portrait screen for the character c (name, gender 1 = male, portrait) on the
+-- vellum picture img; true for Continue / Transfer (the pictures stay), false for Abort (they go)
+local function portrait_screen(img, p, c, keys)
+	-- the window filled with 0x31 again (the texts go), a line of 0x3D at y 98 from x 30 to 291 (0x13158-0x1322D), the
+	-- name centred in x 30-291 at y 89 (0x13237-0x1325E) and the four pictures
+	vellum_clear(img)
+	image_draw_line(img, 12, 18, 275, 18, 0x3d) -- the horizontal line stops before ex - 1: x 12-273
+	image_print_u6(img, c.name, 12, 9, 261, 7, 2, 0x3d)
+	portrait_show(p, true)
+	while true do
+		-- [U6 orig] 0x133A4: [5A6A] = ([5A46] == 'F' and 0 or 6) + [5A2E]; gender 0 is female
+		p.avatar.image = p.montage[c.gender*6+c.portrait]
+		local k = u6_menu_select(PORTRAIT_MENU_RECTS, keys)
+		if k == 0 then
+			c.gender = 1 - c.gender -- [U6 orig] 0x12B8F: "Male" <-> "Female"
+		elseif k == 1 then
+			c.portrait = (c.portrait + 1) % 6
+		elseif k == 2 then
+			return true
+		else
+			portrait_show(p, false)
+			return false
+		end
+	end
+end
+
+-- [U6 orig] 0x14066: the new character c into savegame\\objlist (nuvie: config/newgamedata, for SaveGame's new game)
+local function new_character_write(c)
+	config_set("config/newgame", true)
+
+	config_set("config/newgamedata/name", c.name)
+	config_set("config/newgamedata/gender", c.gender)
+	config_set("config/newgamedata/portrait", c.portrait)
+	config_set("config/newgamedata/str", c.str)
+	config_set("config/newgamedata/dex", c.dex)
+	config_set("config/newgamedata/int", c.int)
+	config_set("config/newgamedata/karma", c.karma) -- [U6 orig] 0x140D3-0x140D9: [692] into objlist 0x1BF9
+	-- [U6 orig] 0x140FA-0x1413B (plan 112v): 0xC02 / 0xC03, 0xE01 and 0xFF2
+	config_set("config/newgamedata/exp", c.exp)
+	config_set("config/newgamedata/hp", c.hp)
+	config_set("config/newgamedata/level", c.level)
+
+	-- [U6 orig] 0x1414D-0x14170: the character goes to disk at once (savegame\\objlist), not only at the first save (plan 82)
+	config_write()
+end
+
 local function create_character()
 	music_play("create.m")
 	
@@ -2108,21 +2190,9 @@ local function create_character()
 	local input = nil
 	local gender = 0
 
-	-- [U6 orig] 0x13261-0x132F1 (plan 80): vellum1 pictures 3, 0x12, 0x10 and 4 for the portrait screen
-	load_images("vellum1.shp")
-	local new_sex = sprite_new(g_img_tbl[3], 0x5e, 0x70, false)
-	local new_portrait = sprite_new(g_img_tbl[0x12], 0x3e, 0x81, false)
-	local continue = sprite_new(g_img_tbl[0x10], 0x56, 0x92, false)
-	local esc_abort = sprite_new(g_img_tbl[4], 0x50, 0xa3, false)
-	-- [U6 orig] 0x133A4-0x133D5: the montage picture (56 x 64) drawn in the box x 0xC3-0x102, y 0x76-0xAD (64 x 56)
-	-- filled with 0x31, so its last 8 rows are cut
-	local montage_img_tbl = image_load_all("montage.shp")
-	local portrait_num = 0 -- [U6 orig] [5A2E] = 0 at 0x155FB, kept when Abort goes back to the name
-	local avatar = sprite_new(montage_img_tbl[0], 0xc3, 0x76, false)
-	avatar.clip_x = 0xc3
-	avatar.clip_y = 0x76
-	avatar.clip_w = 64
-	avatar.clip_h = 56
+	-- [U6 orig] [5A2E] = 0 at 0x155FB, kept when Abort goes back to the name
+	local c = { name = "", gender = 0, portrait = 0 }
+	local pictures = portrait_sprites(0x10)
 	local first = true
 
 	while true do
@@ -2185,45 +2255,13 @@ local function create_character()
 		end
 
 		mouse_cursor_visible(true) -- 0x15629
-		-- [U6 orig] 0x12FB7(0) (plan 80): the window filled with 0x31 again (the texts go), a line of 0x3D at y 98 from
-		-- x 30 to 291 (0x13158-0x1322D), the name centred in x 30-291 at y 89 (0x13237-0x1325E) and the four pictures
-		image_print_u6(bg.image, "", 10, 7, 264, 102, 2, 0x3d)
-		image_draw_line(bg.image, 12, 18, 275, 18, 0x3d) -- the horizontal line stops before ex - 1: x 12-273
-		image_print_u6(bg.image, name.text, 12, 9, 261, 7, 2, 0x3d)
-		new_sex.visible = true
-		new_portrait.visible = true
-		continue.visible = true
-		esc_abort.visible = true
-		avatar.visible = true
-		local chosen = nil
-		while chosen == nil do
-			-- [U6 orig] 0x133A4: [5A6A] = ([5A46] == 'F' and 0 or 6) + [5A2E]; gender 0 is female
-			avatar.image = montage_img_tbl[gender*6+portrait_num]
-			local k = u6_menu_select(PORTRAIT_MENU_RECTS, PORTRAIT_MENU_KEYS)
-			if k == 0 then
-				-- [U6 orig] 0x12B8F: "Male" <-> "Female"
-				if gender == 0 then
-					gender = 1
-				else
-					gender = 0
-				end
-			elseif k == 1 then
-				portrait_num = (portrait_num + 1) % 6
-			elseif k == 2 then
-				chosen = true
-			else
-				chosen = false
-			end
-		end
-		if chosen then
+		-- [U6 orig] 0x12FB7(0); 0x13465 returns 0 for A / ESC and 0x15638 goes back to 0x15614: the name again, without a
+		-- fade
+		c.name = name.text
+		c.gender = gender
+		if portrait_screen(bg.image, pictures, c, PORTRAIT_MENU_KEYS) then
 			break
 		end
-		-- [U6 orig] 0x13465 returns 0 for A / ESC and 0x15638 goes back to 0x15614: the name again, without a fade
-		new_sex.visible = false
-		new_portrait.visible = false
-		continue.visible = false
-		esc_abort.visible = false
-		avatar.visible = false
 	end
 	-- [U6 orig] 0x15737-0x158BD (plan 73): the screen fades out to colour 0 and is cleared, palette 4 (16 retraces), the
 	-- woods drawn behind and faded in
@@ -2492,23 +2530,289 @@ local function create_character()
 	canvas_update()
 	canvas_set_update_interval(25)
 	
-	config_set("config/newgame", true)
-	
-	config_set("config/newgamedata/name", name.text)
-	config_set("config/newgamedata/gender", gender)
-	config_set("config/newgamedata/portrait", portrait_num)
-	config_set("config/newgamedata/str", g_str)
-	config_set("config/newgamedata/dex", g_dex)
-	config_set("config/newgamedata/int", g_int)
-	config_set("config/newgamedata/karma", g_karma) -- [U6 orig] 0x140D3-0x140D9: [692] into objlist 0x1BF9
-	
-	-- [U6 orig] 0x1414D-0x14170: the character goes to disk at once (savegame\objlist), not only at the first save (plan 82)
-	config_write()
+	-- [U6 orig] 0x16620-0x1662C: experience, hp and level of a new character
+	c.str, c.dex, c.int, c.karma = g_str, g_dex, g_int, g_karma
+	c.exp, c.hp, c.level = 0x172, 0x5a, 3
+	new_character_write(c)
 	
 	g_gypsy_img_tbl = nil
 	g_gypsy_tbl = nil
 	
 	music_stop() -- [U6 orig] 0x16753-0x1675B: music 0 (stop) after the character is written
+	return true
+end
+
+-- [U6 orig] u.exe's 16-bit signed words and idiv (plan 112v)
+local function u6_s16(v)
+	v = v % 0x10000
+	if v >= 0x8000 then
+		v = v - 0x10000
+	end
+	return v
+end
+local function u6_idiv(a, b)
+	local q = a / b
+	if q < 0 then
+		q = math.ceil(q) + 0 -- (+ 0: no "-0")
+	else
+		q = math.floor(q)
+	end
+	return q, a - q * b
+end
+
+-- [U6 orig] ds:040C, nine bytes each: Ultima IV's classes, and the one an Avatar gets
+local U4_CLASSES = {[0]="Mage", "Bard", "Fighter", "Druid", "Tinker", "Paladin", "Ranger", "Shepherd", "Avatar"}
+
+-- [U6 orig] 0x1282D: an Ultima IV strength, dexterity or intelligence for Ultima VI
+local function u4_stat(n)
+	if n < 10 then
+		return n
+	elseif n < 30 then
+		return u6_idiv(n - 9, 2) + 10
+	end
+	return u6_idiv(n - 30, 4) + 20
+end
+
+-- [U6 orig] 0x12630 / 0x1276D: the first character of an Ultima IV party.sav (its record is at 8) or an Ultima V
+-- saved.gam (at 2); bytes past a short file's end are 0 here (whatever the heap held in the original)
+local function transfer_old(kind, data)
+	local function byte(o)
+		return string.byte(data, o + 1) or 0
+	end
+	local function word(o)
+		return byte(o) + byte(o + 1) * 256
+	end
+	local function name(o)
+		local t = string.sub(data, o + 1, o + 8)
+		local e = string.find(t, "%z")
+		if e ~= nil then
+			t = string.sub(t, 1, e - 1)
+		end
+		return t
+	end
+	local o = {}
+	if kind == 4 then
+		o.name = name(8 + 0x14)
+		o.str, o.dex, o.int = u6_s16(word(8 + 6)), u6_s16(word(8 + 8)), u6_s16(word(8 + 0xa))
+		o.male = byte(8 + 0x24) == 0x0b
+		-- the eight virtues' karma, 0x148 + 6 .. 0x148 + 0x14: all 0 is an Avatar
+		local class = 8
+		local i
+		for i = 0, 7 do
+			if word(0x148 + 6 + 2 * i) ~= 0 then
+				class = byte(8 + 0x25)
+			end
+		end
+		o.class = U4_CLASSES[class] or ""
+		o.exp = u6_s16(word(8 + 4))
+		o.level = u6_idiv(word(8 + 2), 100) -- the most hp, div (unsigned)
+		o.magic = u6_s16(word(8 + 0xc))
+	else
+		o.name = name(2)
+		o.str, o.dex, o.int = byte(2 + 0xc), byte(2 + 0xd), byte(2 + 0xe)
+		o.male = byte(2 + 9) == 0x0b
+		o.class = "Avatar"
+		o.exp = u6_s16(word(2 + 0x14))
+		o.level = byte(2 + 0x16)
+		o.magic = byte(2 + 0xf)
+	end
+	return o
+end
+
+-- [U6 orig] 0x12863 / 0x12904: the Ultima VI character made of it
+local function transfer_new(kind, o, portrait)
+	local c = { name = o.name, portrait = portrait, karma = 75 }
+	if o.male then
+		c.gender = 1
+	else
+		c.gender = 0
+	end
+	if kind == 4 then
+		c.str, c.dex, c.int = u4_stat(o.str), u4_stat(o.dex), u4_stat(o.int)
+	else
+		c.str, c.dex, c.int = o.str, o.dex, o.int
+	end
+	c.new_exp = u6_idiv(o.exp, 10)
+	c.level = 1
+	local si = u6_idiv(o.exp, 1000)
+	while si > 0 do
+		c.level = c.level + 1
+		si = math.floor(si / 2)
+	end
+	return c
+end
+
+-- [U6 orig] 0x12990: the old character's column (x 83, colour 2) and the new one's (x 164, colour 9) in x 83-291,
+-- y 99-174
+local function transfer_columns(img, o, c)
+	local function column(name, male, class, ...)
+		local sex = "Female"
+		if male then
+			sex = "Male"
+		end
+		return table.concat({name, sex, class, ...}, "\n")
+	end
+	image_print_u6(img, "", 65, 19, 208, 75, 0, 2)
+	image_print_u6(img, column(o.name, o.male, o.class, o.str, o.dex, o.int, o.magic, o.exp, o.level), 65, 21, 208, 73, 0, 2)
+	image_print_u6(img, column(c.name, c.gender == 1, "Avatar", c.str, c.dex, c.int, c.int, c.new_exp, c.level), 146, 21, 127, 73, 0, 9)
+end
+
+-- [U6 orig] 0x12C06-0x12C61: N, S, C, A and ESC (Abort's rectangle copied) in 0x58FE..0x5936
+local COMPARE_MENU_RECTS = {{0x1c, 0x5d, 0xae, 0xbd}, {0x5f, 0x98, 0xae, 0xbd}, {0x9a, 0xdb, 0xae, 0xbd},
+	{0xdd, 0x124, 0xae, 0xbd}, {0xdd, 0x124, 0xae, 0xbd}}
+local COMPARE_MENU_KEYS = {0x4e, 0x53, 0x43, 0x41, 0x1b} -- ds:045D "NSCA\27"
+
+-- [U6 orig] 0x12BC2: the old and the new character side by side; true for Continue, false for Abort
+local function transfer_compare(img, buttons, kind, o, c)
+	mouse_cursor_visible(false)
+	vellum_clear(img)
+	local title = "Ultima V"
+	if kind == 4 then
+		title = "Ultima IV"
+	end
+	image_print_u6(img, title, 65, 9, 80, 7, 0, 0x3d)
+	image_print_u6(img, "Ultima VI", 146, 9, 127, 7, 0, 0x3d)
+	image_draw_line(img, 12, 18, 275, 18, 0x3d)
+	image_print_u6(img, "Name\nSex\nClass\nStr\nDex\nInt\nMagic\nExp\nLevel", 12, 21, 47, 73, 1, 0x3d)
+	transfer_columns(img, o, c)
+	local i
+	for i = 1, #buttons do
+		buttons[i].visible = true
+	end
+	mouse_cursor_visible(true)
+	local go = nil
+	while go == nil do
+		local k = u6_menu_select(COMPARE_MENU_RECTS, COMPARE_MENU_KEYS)
+		if k == 0 then
+			-- [U6 orig] 0x12F08-0x12F3E: the new name's line cleared from x 164 (0x20E1A), a name typed there; ESC or CR
+			-- alone keeps the old one
+			mouse_cursor_visible(false)
+			local text = u6_line_input(img, 146, 21, 127, 13, true, 0)
+			if text ~= nil then
+				c.name = text
+			end
+			transfer_columns(img, o, c)
+			mouse_cursor_visible(true)
+		elseif k == 1 then
+			c.gender = 1 - c.gender
+			transfer_columns(img, o, c)
+		else
+			go = (k == 2)
+		end
+	end
+	mouse_cursor_visible(false)
+	for i = 1, #buttons do
+		buttons[i].visible = false
+	end
+	return go
+end
+
+-- [U6 orig] 0x13470: the drive screen. The buttons are DOS's drives (int 21h 0Eh), at most eleven; dosbox-x has 26.
+-- Returns 4 (Ultima IV) or 5 (Ultima V) and the file, or nil: ESC, or no character found.
+local TRANSFER_DRIVES = 11
+local function transfer_drive(bg, drives, first)
+	local img = bg.image
+	local rects = {}
+	local keys = {}
+	local i
+	for i = 1, TRANSFER_DRIVES do
+		rects[i] = {31 + 17 * (i - 1), 46 + 17 * (i - 1), 0xae, 0xbd}
+		keys[i] = 0x40 + i
+	end
+	rects[TRANSFER_DRIVES + 1] = {0xdd, 0x124, 0xae, 0xbd}
+	keys[TRANSFER_DRIVES + 1] = 0x1b
+	vellum_clear(img)
+	image_print_u6(img, "TRANSFER A CHARACTER", 12, 9, 262, 8, 2, 0x3d)
+	image_print_u6(img, "Enter the letter of the\nfloppy/hard drive containing your\nUltima V Britannia\nor Ultima IV Player disk....", 12, 41, 262, 53, 2, 0x3d)
+	image_draw_line(img, 12, 18, 275, 18, 0x3d)
+	for i = 1, #drives do
+		drives[i].visible = true
+	end
+	bg.visible = true
+	if first then -- [U6 orig] 0x13856: [59B8] = 0, only the first time
+		canvas_set_update_interval(14)
+		u6_palette_fade_in(canvas_used_colours(ACK_X0, ACK_Y0, ACK_X1, ACK_Y1), 0)
+		canvas_set_update_interval(25)
+	end
+	mouse_cursor_visible(true)
+	local k = u6_menu_select(rects, keys)
+	local kind, data
+	if k < TRANSFER_DRIVES then
+		kind, data = u6_transfer_read(string.char(keys[k + 1]))
+		if kind == nil then
+			-- [U6 orig] 0x13952-0x139EC: BEL, then y 100-189 cleared and the text; a key or button goes on
+			if not u6_bell() then
+				canvas_set_update_interval(14)
+				for i = 1, 24 do
+					canvas_update()
+				end
+				canvas_set_update_interval(25)
+			end
+			mouse_cursor_visible(false)
+			for i = 1, #drives do
+				drives[i].visible = false
+			end
+			image_print_u6(img, "", 12, 20, 262, 89, 2, 0x3d)
+			image_print_u6(img, "No character found!  If you wish to transfer a character from a hard disk it must be saved in a subdirectory called \"\\ULTIMA\".", 12, 41, 262, 68, 2, 0x3d)
+			key_wait()
+		end
+	end
+	mouse_cursor_visible(false)
+	for i = 1, #drives do
+		drives[i].visible = false
+	end
+	return kind, data
+end
+
+-- [U6 orig] 0x13A06 (plan 112v), between the menu window's fade-out and its coming back (selected_transfer_character):
+-- the drive screen, the two characters, the portrait screen; Abort goes one screen back. true when a character was made.
+local function transfer_character()
+	local bg = sprite_new(image_load("vellum1.shp", 0), 0x12, 0x50, false)
+	bg.clip_x = ACK_X0
+	bg.clip_y = ACK_Y0
+	bg.clip_w = ACK_X1 - ACK_X0 + 1
+	bg.clip_h = ACK_Y1 - ACK_Y0 + 1
+	local pictures = portrait_sprites(1)
+	local drives = {}
+	local i
+	for i = 1, TRANSFER_DRIVES do
+		drives[i] = sprite_new(g_img_tbl[i + 4], 31 + 17 * (i - 1), 0xae, false)
+	end
+	drives[#drives + 1] = sprite_new(g_img_tbl[4], 0xdd, 0xae, false)
+	local buttons = {sprite_new(g_img_tbl[2], 0x1c, 0xae, false), sprite_new(g_img_tbl[3], 0x5f, 0xae, false),
+		sprite_new(g_img_tbl[0x10], 0x9a, 0xae, false), sprite_new(g_img_tbl[4], 0xdd, 0xae, false)}
+
+	local portrait = 0 -- [5A2E], kept when Abort goes back to the drives
+	local first = true
+	local made = nil
+	while made == nil do
+		local kind, data = transfer_drive(bg, drives, first)
+		first = false
+		if kind == nil then
+			break
+		end
+		local o = transfer_old(kind, data)
+		local c = transfer_new(kind, o, portrait)
+		while made == nil and transfer_compare(bg.image, buttons, kind, o, c) do
+			mouse_cursor_visible(true)
+			if portrait_screen(bg.image, pictures, c, PORTRAIT_TRANSFER_KEYS) then
+				made = c
+			end
+			mouse_cursor_visible(false)
+			portrait = c.portrait
+		end
+	end
+	portrait_show(pictures, false)
+	bg.visible = false
+	if made == nil then
+		return false
+	end
+	-- [U6 orig] 0x14066: the experience's two bytes by idiv 0x100, the hp level x 30 and at most 255
+	local q, r = u6_idiv(made.new_exp, 0x100)
+	made.exp = r % 0x100 + (q % 0x100) * 0x100
+	made.hp = math.min(made.level * 30, 255)
+	made.str, made.dex, made.int = made.str % 0x100, made.dex % 0x100, made.int % 0x100
+	new_character_write(made)
 	return true
 end
 
@@ -3521,6 +3825,50 @@ local function selected_create_character()
 	return false
 end
 
+-- [U6 orig] the whole screen fades to colour 0 and is cleared: the Introduction's start (0x1C6D4) and Journey Onward
+-- (0x16E53)
+local function u6_screen_fade_out()
+	mouse_cursor_visible(false)
+	canvas_set_update_interval(14)
+	u6_palette_fade_out(canvas_used_colours(), 0)
+	canvas_hide_all_sprites()
+	canvas_set_update_interval(25)
+end
+
+-- [U6 orig] 0x122C0's Transfer a Character (0x1232C, plan 112v): both ways out clear the window at once (0x13F9A, no
+-- fade), write palette 0 back and fade the kept menu in; an accepted character then sees the Introduction first unless
+-- it was seen (0x1234E; it starts with the whole screen fading out, 0x1C6D4), and Journey Onward fades the screen out too
+-- (0x16E53)
+local function selected_transfer_character()
+	music_play("create.m") -- 0x13A0D: music 4, before the fade
+	main_menu_set_pal(2)
+	mouse_cursor_visible(false)
+	canvas_set_update_interval(14)
+	u6_palette_fade_out(canvas_used_colours(ACK_X0, ACK_Y0, ACK_X1, ACK_Y1), 0)
+	g_menu["menu"].visible = false
+	palette0_restore()
+	canvas_set_update_interval(25)
+	local accepted = transfer_character()
+	canvas_set_update_interval(14)
+	palette0_restore()
+	g_menu["menu"].opacity = 0xff
+	g_menu["menu"].visible = true
+	u6_palette_fade_in(canvas_used_colours(ACK_X0, ACK_Y0, ACK_X1, ACK_Y1), 0)
+	canvas_set_update_interval(25)
+	g_menu_idx = 0
+	main_menu_set_pal(g_menu_idx)
+	music_stop() -- [U6 orig] 0x14055: music 0
+	g_menu_song = nil
+	if not accepted then
+		return false
+	end
+	u6_screen_fade_out()
+	if g_intro_seen == false then
+		intro()
+	end
+	return true
+end
+
 -- [U6 orig] 0x16766-0x16DF8 around the credits (plan 60): the menu under the vellum window fades out to colour 0
 -- (0x1690E), the window is cleared and palette 0 restored (0x1692A); after the credits the window fades out and is
 -- cleared again, palette 0 is restored (0x16DB7) and the kept menu fades back in (0x16DCB). ds:575A stays 1: the menu
@@ -3660,7 +4008,7 @@ local function main_menu()
 			choice = g_menu_idx
 		end
 
-		if choice ~= nil and choice ~= 2 and choice ~= 3 then
+		if choice ~= nil and choice ~= 3 then
 			music_stop()
 			g_menu_song = nil
 		end
@@ -3677,13 +4025,16 @@ local function main_menu()
 			end
 			menu_enter()
 		elseif choice == 2 then
-			--transfer a character (A7, not decided)
+			if selected_transfer_character() == true then
+				return "J"
+			end
+			menu_enter()
 		elseif choice == 3 then
 			selected_acknowledgments()
 			menu_enter()
 		elseif choice == 4 then
 			main_menu_set_pal(4)
-			fade_out()
+			u6_screen_fade_out() -- (plan 112v: the palette fade)
 			return "J" -- journey onward
 		end
 	end
