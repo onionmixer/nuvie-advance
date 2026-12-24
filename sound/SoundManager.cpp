@@ -50,7 +50,7 @@
 #include "TownsSfxManager.h"
 #include "CustomSfxManager.h"
 #include "U6ObjListBridge.h"
-#include "U6AmbientPcm.h"
+#include "U6SpeakerStream.h"
 
 typedef struct // obj sfx lookup
 {
@@ -90,6 +90,7 @@ SoundManager::SoundManager ()
   m_Config = NULL;
   m_SfxManager = NULL;
   mixer = NULL;
+  u6_speaker = NULL;
 
   opl = NULL;
 }
@@ -117,6 +118,12 @@ SoundManager::~SoundManager ()
     {
       delete *(m_Samples.begin ());
       m_Samples.erase (m_Samples.begin ());
+    }
+
+  if(u6_speaker)
+    {
+      mixer->getMixer()->stopHandle(u6_speaker_handle); // (the callback has left the stream)
+      delete u6_speaker;
     }
 
   delete opl;
@@ -780,16 +787,24 @@ bool SoundManager::playU6AmbientProgram(U6AmbientPcm::Program *program)
   std::unique_ptr<U6AmbientPcm::Program> owned(program);
   if(!program || !program->ready() || !audio_enabled || !sfx_enabled || !mixer || !mixer->getMixer()->isReady()) return false;
   if(!program->samples()) return true;
+  // [U6 orig] plan 113f: the game waits for the sound's own length (0x3B8AA), not for the device's buffers. The stream is
+  // ours, never the channel's (a full mixer deletes the channel at once).
   Audio::Mixer *m=mixer->getMixer();
-  // Keep ownership until our handle has finished, including rejected/full mixer channels.
-  Audio::SoundHandle handle;
-  uint32 deadline=program->getLengthInMsec()+1000, begin=SDL_GetTicks();
-  try { m->playStream(Audio::Mixer::kPlainSoundType,&handle,program,-1,sfx_volume,0,DisposeAfterUse::NO); }
+  const uint32 begin=SDL_GetTicks(), length=(uint32)((uint64_t)program->samples()*1000/SPKR_OUTPUT_RATE);
+  try {
+    if(!u6_speaker) u6_speaker=new U6SpeakerStream();
+    if(!m->isSoundHandleActive(u6_speaker_handle))
+      m->playStream(Audio::Mixer::kPlainSoundType,&u6_speaker_handle,u6_speaker,-1,sfx_volume,0,DisposeAfterUse::NO);
+    if(!m->isSoundHandleActive(u6_speaker_handle)) return false;
+    m->setChannelVolume(u6_speaker_handle,sfx_volume);
+    u6_speaker->submit(owned.release(),begin);
+  }
   catch(const std::bad_alloc &) { return false; }
-  if(!m->isSoundHandleActive(handle)) return program->endOfData();
-  while(m->isSoundHandleActive(handle) && SDL_GetTicks()-begin<deadline) SDL_Delay(1);
-  m->stopHandle(handle); // synchronises the callback before owned storage is released
-  return program->endOfData();
+  uint32 passed=SDL_GetTicks()-begin;
+  if(passed<length) SDL_Delay(length-passed);
+  // long sounds one after the other on a device slower than the clock
+  while(u6_speaker->pending_ms()>U6SpeakerStream::late_ms && SDL_GetTicks()-begin<length+1000) SDL_Delay(1);
+  return true;
 }
 
 

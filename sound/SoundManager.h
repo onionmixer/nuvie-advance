@@ -47,6 +47,7 @@
 class SfxManager;
 class CEmuopl;
 namespace U6AmbientPcm { class Program; }
+class U6SpeakerStream;
 
 typedef struct {
 	SfxIdType sfx_id;
@@ -72,7 +73,8 @@ public:
     void musicStop(); // SB-X
     Audio::SoundHandle playTownsSound(std::string filename, uint16 sample_num);
     bool isSoundPLaying(Audio::SoundHandle handle);
-    // Takes ownership, waits only on SDL/mixer; never pumps game callbacks or RNG.
+    // Takes ownership, waits for the program's length only; never pumps game callbacks or RNG. The device may still be
+    // playing its end (a buffer or two) on return.
     bool playU6AmbientProgram(U6AmbientPcm::Program *program);
 
     bool playSfx(uint16 sfx_id, bool async = false);
@@ -135,6 +137,8 @@ private:
     uint8 sfx_volume;
 
     SdlMixerManager *mixer;
+    U6SpeakerStream *u6_speaker; // plan 113f: made with the first speaker program
+    Audio::SoundHandle u6_speaker_handle;
     SfxManager *m_SfxManager;
 
     CEmuopl *opl;
