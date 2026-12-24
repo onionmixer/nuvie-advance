@@ -189,6 +189,7 @@ class Game
  bool world_paused() { return(pause_flags & PAUSE_WORLD); }
 
  void quit() { game_play = false; }
+ bool playing() const { return game_play; }
 
  bool set_mouse_pointer(uint8 ptr_num);
  void dont_wait_for_interval();

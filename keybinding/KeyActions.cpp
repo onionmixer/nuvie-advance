@@ -610,7 +610,8 @@ static bool u6_at_command_prompt()
 {
 	if(EVENT == NULL)
 		return false;
-	if(EVENT->get_mode() != MOVE_MODE && !EVENT->u6_idle_party())
+	if(EVENT->get_mode() != MOVE_MODE && !EVENT->u6_idle_party()
+	   && !(EVENT->get_mode() == EQUIP_MODE && !GAME->is_new_style())) // (plan 113a: an idle focus returns them: 0x16399 -> 0x13C64)
 	{
 		GAME->get_keybinder()->handle_wrong_key_pressed();
 		return false;
@@ -645,6 +646,54 @@ void ActionU6Version(int const *params)
 	MsgScroll *scroll = GAME->get_scroll();
 	scroll->display_string("Version 4.5\n\n");
 	scroll->display_prompt();
+}
+
+/* [U6 orig] plan 113a: Ctrl-E / Ctrl-Q / Alt-X 0x1412A, Ctrl-S 0x1430E, Ctrl-R 0x14358 - Y / N in the message window. */
+void ActionU6Exit(int const *params)
+{
+	if(u6_at_command_prompt())
+		EVENT->u6_key_question(0x05);
+}
+
+void ActionU6Save(int const *params)
+{
+	if(!u6_at_command_prompt())
+		return;
+	if(EVENT->using_control_cheat()) // (nuvie's cheat: as its quick save)
+	{
+		GAME->get_scroll()->message(" Can't save while using control cheat\n\n");
+		return;
+	}
+	EVENT->u6_raw_code(0xAA); // 0x13CBD: 0x13 -> 0xAA
+}
+
+void ActionU6Restore(int const *params)
+{
+	if(u6_at_command_prompt())
+		EVENT->u6_key_question(0x12);
+}
+
+/* [U6 orig] Ctrl-H 0x14479-0x144B1: ds:04A1 (1 at the start, not saved) turned; "Help on!" / "Help off!". Its one reader is
+ * 0x17C42: the colour of a word after '@' as it is printed. */
+void ActionU6Help(int const *params)
+{
+	if(!u6_at_command_prompt())
+		return;
+	MsgScroll *scroll = GAME->get_scroll();
+	const bool on = !scroll->get_keyword_highlight();
+	scroll->set_keyword_highlight(on);
+	scroll->display_string(on ? "Help on!\n\n" : "Help off!\n\n");
+	scroll->display_prompt();
+}
+
+/* [U6 orig] Alt-P 0x144B4 -> 0x11426: the VGA palette written again, no text; the loop's prompt. */
+void ActionU6Palette(int const *params)
+{
+	if(!u6_at_command_prompt())
+		return;
+	GAME->get_gui()->force_full_redraw();
+	GAME->get_scroll()->display_string("\n");
+	GAME->get_scroll()->display_prompt();
 }
 
 void ActionToggleOriginalStyleCommandBar(int const *params)

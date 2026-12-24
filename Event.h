@@ -484,6 +484,9 @@ friend class Magic; // FIXME
  void u6_cast_read_poll();     // its 0x16399 flush and 0x154AE's cell, when 0xB6BE is the window
  void u6_raw_page(bool down); // plan 109 §513 C3-1b: the raw codes 0x95 / 0x96
  int u6_alt_digit(SDL_Keycode k); // plan 109 §513 W2: an Alt digit during the Look wait - -1 none, 0 collected, else the code
+ void u6_key_question(uint8 c);  // plan 113a: Ctrl-E 0x05 / Ctrl-R 0x12 / Ctrl-S 0xAA
+ uint8 u6_question_focus = 0; // (0492 when it was asked: 1 the map cursor, 2 the inventory's, 3 another; 0 none)
+ void u6_question_end(bool yes);
  void u6_raw_code(uint16 c);       // plan 109 §513 W6-1a: a raw code 128..255 (a BIOS character)
  void u6_rest_guard_cancel();
  bool u6_rest_guard_key(const SDL_Event *event, GUI_Widget *locked);

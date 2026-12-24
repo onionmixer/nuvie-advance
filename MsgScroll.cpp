@@ -205,6 +205,11 @@ void MsgScroll::init(Configuration *cfg, Font *f)
 	config->value("config/GameType",game_type);
 
 	input_char = 0;
+	input_mode = false; // (plan 113a: never set before - a stale byte took the first keys)
+	permit_input = NULL;
+	permit_inputescape = false;
+	just_displayed_prompt = false;
+	screen_x = screen_y = 0;
 	yes_no_only = false;
 	aye_nay_only = false;
 	numbers_only = false;
@@ -220,6 +225,7 @@ void MsgScroll::init(Configuration *cfg, Font *f)
 	just_finished_page_break = false;
 	u6_line_filled = 0;
 	using_target_cursor = false;
+	keyword_highlight = true; // [U6 orig] ds:04A1 starts 1 (plan 113a)
 
 	callback_target = NULL;
 	callback_user_data = NULL;
@@ -450,6 +456,13 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
       }
     Game::get_game()->get_view_manager()->u6_ptext_feed(s);
     return;
+   }
+ // [U6 orig] plan 113a: 0x17C42 - the colour is chosen as a word is printed, only while ds:04A1 (Ctrl-H, "Help on!") is set
+ if(!keyword_highlight && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+   {
+    s.erase(std::remove(s.begin(), s.end(), '@'), s.end());
+    if(s.empty())
+      return;
    }
  if(getenv("U6_SCROLL_TRACE"))   // plan 109 §428 (test only): the scroll's text in the native log
    fprintf(stderr, "U6SCROLL %s\n", s.c_str());
@@ -957,6 +970,30 @@ GUI_status MsgScroll::KeyDown(SDL_Keysym key)
     KeyBinder *keybinder = Game::get_game()->get_keybinder();
     ActionType a = keybinder->get_ActionType(key);
     ActionKeyType action_key_type = keybinder->GetActionKeyType(a);
+
+    if(game_type == NUVIE_GAME_U6 && !game->is_new_style())
+    {
+        // [U6 orig] plan 113a: a Y / N loop (0x17099 until Y / N) - Ctrl-Y / Alt-Y are other codes
+        if(input_mode && yes_no_only && (key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
+            is_printable = false;
+        // [U6 orig] plan 113a: a full window waits for space / Enter / ESC (0x1763A-0x17653); a '*' for any key (0x17A9B)
+        if(page_break && !input_mode)
+        {
+            if(action_key_type != QUIT_KEY && keybinder->handle_always_available_keys(a))
+                return GUI_YUM;
+            if(action_key_type == MSGSCROLL_UP_KEY) { page_up(); return GUI_YUM; }     // (nuvie's reading back: the wait goes on)
+            if(action_key_type == MSGSCROLL_DOWN_KEY) { page_down(); return GUI_YUM; }
+#ifdef HAVE_JOYSTICK_SUPPORT
+            if(key.sym >= FIRST_JOY && key.sym < SDLK_CAPSLOCK && (action_key_type == DO_ACTION_KEY || action_key_type == CANCEL_ACTION_KEY))
+                key.sym = SDLK_RETURN;
+#endif
+            if(Event::u6_modifier_only(key.sym) || (!u6_break_explicit && key.sym != SDLK_SPACE && key.sym != SDLK_RETURN
+                                             && key.sym != SDLK_KP_ENTER && key.sym != SDLK_ESCAPE))
+                return GUI_YUM;
+            process_page_break();
+            return GUI_YUM;
+        }
+    }
 
     if(using_target_cursor && !is_printable && action_key_type <= DO_ACTION_KEY) // directional keys, toggle_cursor, and do_action
         return GUI_PASS;

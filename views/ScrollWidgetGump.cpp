@@ -170,7 +170,7 @@ GUI_status ScrollWidgetGump::KeyDown(SDL_Keysym key)
 	KeyBinder *keybinder = Game::get_game()->get_keybinder();
 	ActionType a = keybinder->get_ActionType(key);
 
-	switch(keybinder->GetActionKeyType(a))
+	switch(keybinder->u6_widget_key_type(key))
 	{
 	case MSGSCROLL_DOWN_KEY: event = SCROLL_PAGE_DOWN; break;
 	case SOUTH_KEY: event = SCROLL_DOWN; break;

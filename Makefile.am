@@ -24,6 +24,7 @@ dist_nuviedata_DATA = \
 	data/ScrollBarUp_2.bmp \
 	data/defaultkeys.txt \
 	data/u6keys.txt \
+	data/u6classickeys.txt \
 	data/sekeys.txt \
 	data/mdkeys.txt
 

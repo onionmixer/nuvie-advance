@@ -72,6 +72,11 @@ void ActionToggleMusic(int const *params);
 void ActionToggleSFX(int const *params);
 void ActionU6SoundToggle(int const *params);
 void ActionU6Version(int const *params);
+void ActionU6Exit(int const *params);
+void ActionU6Save(int const *params);
+void ActionU6Restore(int const *params);
+void ActionU6Help(int const *params);
+void ActionU6Palette(int const *params);
 void ActionToggleOriginalStyleCommandBar(int const *params);
 
 void ActionDoAction(int const *params);

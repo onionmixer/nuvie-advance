@@ -374,11 +374,13 @@ bool SaveGame::load_objlist()
  if(game->get_game_type() == NUVIE_GAME_U6)
    U6ObjListBridge::get()->view_load(); // [U6 orig] 0x14ED7 0x18F86, 0x13305(0)'s light level (plan 109i-29c)
 
- scroll->display_string("\nGame Loaded\n\n");
+ if(!u6_quiet)
+   scroll->display_string("\nGame Loaded\n\n");
 
  scroll->init((char *)player->get_name());
 
- scroll->display_prompt();
+ if(!u6_quiet)
+   scroll->display_prompt();
 
  if(game->get_game_type()==NUVIE_GAME_U6)
    return game->get_script()->call_selftest_after_load();
@@ -1025,8 +1027,11 @@ bool SaveGame::save_objlist()
    }
  }
 
- scroll->display_string("\nGame Saved\n\n");
- scroll->display_prompt();
+ if(!u6_quiet)
+ {
+   scroll->display_string("\nGame Saved\n\n");
+   scroll->display_prompt();
+ }
 
  return true;
 }

@@ -248,7 +248,7 @@ GUI_status PortraitViewGump::KeyDown(SDL_Keysym key)
 	KeyBinder *keybinder = Game::get_game()->get_keybinder();
 	ActionType a = keybinder->get_ActionType(key);
 
-	switch(keybinder->GetActionKeyType(a)) {
+	switch(keybinder->u6_widget_key_type(key)) {
 		case SOUTH_WEST_KEY:
 		case SOUTH_KEY:
 			return set_cursor_pos(CURSOR_CHECK);

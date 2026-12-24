@@ -119,6 +119,11 @@ const struct Action {
 	{ "TOGGLE_SFX", ActionToggleSFX, "Toggle sfx", Action::normal_keys, true, TOGGLE_SFX_KEY },
 	{ "U6_SOUND_TOGGLE", ActionU6SoundToggle, "Sound off / on (U6 Ctrl-Z)", Action::normal_keys, true, OTHER_KEY },
 	{ "U6_VERSION", ActionU6Version, "Version (U6 Ctrl-V)", Action::normal_keys, true, OTHER_KEY },
+	{ "U6_EXIT", ActionU6Exit, "Exit to DOS? (U6 Ctrl-E)", Action::normal_keys, true, OTHER_KEY },
+	{ "U6_SAVE", ActionU6Save, "Save game? (U6 Ctrl-S)", Action::normal_keys, true, OTHER_KEY },
+	{ "U6_RESTORE", ActionU6Restore, "Restore game? (U6 Ctrl-R)", Action::normal_keys, true, OTHER_KEY },
+	{ "U6_HELP", ActionU6Help, "Keyword colour on / off (U6 Ctrl-H)", Action::normal_keys, true, OTHER_KEY },
+	{ "U6_PALETTE", ActionU6Palette, "Redraw (U6 Alt-P)", Action::normal_keys, true, OTHER_KEY },
 	{ "TOGGLE_ORIGINAL_STYLE_COMMAND_BAR", ActionToggleOriginalStyleCommandBar, "Show/hide original style command bar", Action::normal_keys, true,  },
 	{ "DO_ACTION", ActionDoAction, "Do action", Action::normal_keys, true, DO_ACTION_KEY },
 	{ "CANCEL_ACTION", ActionCancelAction, "Cancel action", Action::normal_keys, true, CANCEL_ACTION_KEY },
@@ -417,6 +422,22 @@ ActionKeyType KeyBinder::GetActionKeyType(ActionType a)
 	return a.action->action_key_type;
 }
 
+/* plan 113a: the original's walking keys Home / PageUp / End / PageDown are still the paging keys of nuvie's own windows */
+ActionKeyType KeyBinder::u6_widget_key_type(SDL_Keysym key)
+{
+	const ActionKeyType t = GetActionKeyType(get_ActionType(key));
+	if(t > SOUTH_WEST_KEY || (key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
+		return t;
+	switch(key.sym)
+	{
+		case SDLK_HOME: return HOME_KEY;
+		case SDLK_END: return END_KEY;
+		case SDLK_PAGEUP: return MSGSCROLL_UP_KEY;
+		case SDLK_PAGEDOWN: return MSGSCROLL_DOWN_KEY;
+		default: return t;
+	}
+}
+
 bool KeyBinder::DoAction(ActionType const& a) const
 {
 	// [U6 orig] not for U6: 0x13C64 is one entry for keys and icons; Get / Move / Drop refuse in Event::newAction ("%s-",
@@ -436,7 +457,8 @@ bool KeyBinder::DoAction(ActionType const& a) const
 	{
 		// plan 112f R4c: only steps, pass and what never reads the selection
 		static const ActionKeyType other[] = { OTHER_KEY, NEW_COMMAND_BAR_KEY, PREVIOUS_PARTY_MEMBER_KEY, NEXT_PARTY_MEMBER_KEY, HOME_KEY, END_KEY, TOGGLE_CURSOR_KEY };
-		const bool plain = a.action->func == ActionDoNothing || a.action->func == ActionU6SoundToggle || a.action->func == ActionU6Version || a.action->func == ActionShowKeys;
+		const bool plain = a.action->func == ActionDoNothing || a.action->func == ActionU6SoundToggle || a.action->func == ActionU6Version || a.action->func == ActionShowKeys
+			|| a.action->func == ActionU6Exit || a.action->func == ActionU6Save || a.action->func == ActionU6Restore || a.action->func == ActionU6Help || a.action->func == ActionU6Palette;
 		for(size_t i = 0; i < sizeof(other) / sizeof(other[0]) && !plain; i++)
 			if(a.action->action_key_type == other[i]) { Game::get_game()->get_player()->u6_past_stop(a.action->s); break; }
 	}
@@ -473,6 +495,18 @@ bool KeyBinder::HandleEvent(const SDL_Event *ev)
 	if (ev->type != SDL_KEYDOWN)
 		return false;
 
+	// [U6 orig] plan 113a: Shift, a lock key .. alone gives the BIOS no key
+	if (Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style() && Event::u6_modifier_only(key.sym)
+	    && get_sdlkey_index(key) == bindings.end())
+		return false;
+
+	// [U6 orig] plan 113a: 0x39C2C - the keypad's 0 (scan 0x52) is '0' with NumLock (Shift turns it), else 0x152 ("what?")
+	if(key.sym == SDLK_KP_0 && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style()
+	   && !(key.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) && ((key.mod & KMOD_NUM) != 0) != ((key.mod & KMOD_SHIFT) != 0))
+	{
+		key.sym = SDLK_0;
+		key.mod = KMOD_NONE;
+	}
 	sdlkey_index = get_sdlkey_index(key);
 	// plan 109 §513 PB-4b-5c-5b-15: a held Ctrl-R / Ctrl-L: the first press may have ended a command, its repeats load nothing
 	if (sdlkey_index != bindings.end() && ev->key.repeat && (*sdlkey_index).second.action->func == ActionLoadLatestSave
@@ -493,9 +527,14 @@ void KeyBinder::handle_wrong_key_pressed()
 {
 	if(Game::get_game()->get_event()->u6_idle_party())
 		Game::get_game()->get_event()->u6_focus_clear(); // [U6 orig] 0x145B6 -> 0x145D3
+	const bool was_move = Game::get_game()->get_event()->get_mode() == MOVE_MODE;
+	// [U6 orig] plan 113a: a key an idle inventory / map focus does not take is returned to the command loop too (0x145B6:
+	// "what?", then 0x145C5-0x145D3 clears the focus)
+	const bool idle_focus = Game::get_game()->get_event()->get_mode() == EQUIP_MODE && Game::get_game()->get_game_type() == NUVIE_GAME_U6
+	                        && !Game::get_game()->is_new_style() && !Game::get_game()->user_paused();
 	if(Game::get_game()->get_event()->get_mode() != MOVE_MODE)
 		Game::get_game()->get_event()->cancelAction();
-	else
+	if(idle_focus ? Game::get_game()->get_event()->get_mode() == MOVE_MODE : was_move)
 	{
 		Game::get_game()->get_scroll()->display_string("what?\n\n");
 		Game::get_game()->get_scroll()->display_prompt();
@@ -754,12 +793,23 @@ void KeyBinder::LoadGameSpecificKeys()
 		key_path = default_key_path.c_str();
 	else
 		key_path = key_path_str.c_str();
+	// [U6 orig] plan 113a: the original's own keys (not with nuvie's new interface); a player's own file comes after them
+	string style, classic;
+	config->value("config/video/game_style", style, "original");
+	config->value("config/datadir", classic, "./data");
+	classic += "/u6classickeys.txt";
+	const bool use_classic = game_type == NUVIE_GAME_U6 && style != "new" && fileExists(classic.c_str());
+	const bool own_file = default_key_path != key_path;
+	if (use_classic && own_file)
+		LoadFromFileInternal(classic.c_str());
 	if (fileExists(key_path)) {
 		ConsoleAddInfo("Loading %s\n", key_path);
 		LoadFromFileInternal(key_path);
 	}
 	else // These aren't critical so failing to load doesn't matter much
 		ConsoleAddInfo("Couldn't find $s\n", key_path);
+	if (use_classic && !own_file)
+		LoadFromFileInternal(classic.c_str());
 }
 
 void KeyBinder::LoadFromPatch() // FIXME default should probably be system specific

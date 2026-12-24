@@ -179,6 +179,7 @@ set(SOURCE_FILES
     data/ScrollBarUp_2.bmp
     data/sekeys.txt
     data/U6_WOU_Scroll_bg.bmp
+    data/u6classickeys.txt
     data/u6keys.txt
     files/NuvieBmpFile.cpp
     files/NuvieBmpFile.h

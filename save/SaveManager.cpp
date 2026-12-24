@@ -322,7 +322,19 @@ bool SaveManager::quiet_save(int save_num)
 	save_name.append(end_buf);
 	std::string fullpath;
 	build_path(savedir, save_name.c_str(), fullpath);
-	return savegame->save(fullpath.c_str(), &save_name);
+	savegame->u6_quiet = true;
+	const bool ok = savegame->save(fullpath.c_str(), &save_name);
+	savegame->u6_quiet = false;
+	return ok;
+}
+
+/* [U6 orig] plan 113a: 0x14358's Y -> 0x149D7 -> u6_load_savegame, which prints nothing */
+bool SaveManager::u6_restore()
+{
+	savegame->u6_quiet = true;
+	const bool ok = load_latest_save();
+	savegame->u6_quiet = false;
+	return ok;
 }
 
 bool SaveManager::selftest_load(int save_num)

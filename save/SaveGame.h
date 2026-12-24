@@ -83,6 +83,7 @@ class SaveGame
  bool load_new();
  bool load_original();
  SaveHeader *load_info(NuvieIOFileRead *loadfile);
+ bool u6_quiet = false;                         // plan 113a: Ctrl-S / Ctrl-R's Y (0x14EDF, 0x149D7) - no "Game Saved" / "Game Loaded"
  bool load(const char *filename);
 
  bool check_version(NuvieIOFileRead *loadfile);

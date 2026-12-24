@@ -217,7 +217,7 @@ GUI_status SaveDialog::KeyDown(SDL_Keysym key)
  KeyBinder *keybinder = Game::get_game()->get_keybinder();
  ActionType a = keybinder->get_ActionType(key);
 
- switch(keybinder->GetActionKeyType(a))
+ switch(keybinder->u6_widget_key_type(key))
  {
 	case EAST_KEY:
 		if(cursor_loc == CURSOR_AT_TOP) {

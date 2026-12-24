@@ -238,6 +238,7 @@ private:
  virtual void display_converse_prompt();
 
  void set_keyword_highlight(bool state);
+ bool get_keyword_highlight() const { return keyword_highlight; }
 
  void set_input_mode(bool state, const char *allowed = NULL,
                      bool can_escape = true, bool use_target_cursor = false,

@@ -1,0 +1,52 @@
+# [U6 orig] plan 113a: the keys of the original game.exe (0x13CBD, 0x140B6, 0x164A4), read after u6keys.txt when the game
+# style is not "new". The nuvie features that had these keys are on keys the original answers with "what?" or never gets.
+Esc	cancel_action	# "Pass!" (0x14395), as space
+Ctrl-e	u6_exit		# "Exit to DOS?" (0x1412A)
+Ctrl-q	u6_exit
+Alt-x	u6_exit
+Ctrl-s	u6_save		# "Save game? " (0x1430E)
+Ctrl-r	u6_restore	# "Restore game? " (0x14358)
+Ctrl-h	u6_help		# "Help on!" / "Help off!": the keywords' colour (0x14479)
+Alt-p	u6_palette	# the palette written again (0x144B4)
+
+# 0x164EC..: the scan codes, Shift or not
+home	walk_north_west
+pageup	walk_north_east
+end	walk_south_west
+pagedown	walk_south_east
+shift-home	walk_north_west
+shift-pageup	walk_north_east
+shift-end	walk_south_west
+shift-pagedown	walk_south_east
+shift-up	walk_north
+shift-down	walk_south
+shift-left	walk_west
+shift-right	walk_east
+shift-KP7	walk_north_west
+shift-KP8	walk_north
+shift-KP9	walk_north_east
+shift-KP4	walk_west
+shift-KP6	walk_east
+shift-KP1	walk_south_west
+shift-KP2	walk_south
+shift-KP3	walk_south_east
+
+# 0x3CE63: the letters are read as capitals
+shift-a	attack
+shift-c	cast
+shift-t	talk
+shift-l	look
+shift-g	get
+shift-d	drop
+shift-m	move
+shift-u	use
+shift-r	rest
+shift-b	toggle_combat
+
+# nuvie's own, moved
+F11	game_menu_dialog
+F12	toggle_sfx
+Ctrl-pageup	msg_scroll_up
+Ctrl-pagedown	msg_scroll_down
+Ctrl-home	home_key
+Ctrl-end	end_key

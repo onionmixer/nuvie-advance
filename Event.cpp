@@ -603,6 +603,7 @@ bool Event::update() {
           return false;
         }
         if(game->get_game_type()==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return false;
+        if(!game->playing()) return false; // (plan 113a: the keys after a confirmed exit are not commands)
         break;
 
       case GUI_QUIT : game->quit();
@@ -795,6 +796,14 @@ void Event::close_spellbook() {
 bool Event::handleEvent(const SDL_Event *event) {
   if (game->user_paused())
     return true;
+  // plan 113a: an answer already given to Exit / Save / Restore comes before the next key
+  if (event->type == SDL_KEYDOWN && input.get_text && scroll->has_input()
+      && (active_alt_code == 0x1005 || active_alt_code == 0x1012 || active_alt_code == 0xAA)) {
+    endAction();
+    alt_code_input(scroll->get_input().c_str());
+    if (!game->playing())
+      return true;
+  }
 
   switch (event->type) {
     case SDL_MOUSEMOTION: break;
@@ -6969,6 +6978,7 @@ void Event::u6_raw_party_view() {
     u6_focus_clear();
   else if (mode == INPUT_MODE || mode == ATTACK_MODE)
     u6_prompt_hide_cursor();
+  u6_question_focus = 0;
   view_manager->set_current_view((View *) view_manager->get_party_view()); // (not set_party_mode: no cursor moves)
   view_manager->get_party_view()->set_party_member(0);
   view_manager->u6_set_033a();
@@ -7132,21 +7142,48 @@ void Event::u6_raw_code(uint16 c) {
     game->get_command_bar()->try_selected_action((sint8)(c - 0x81)); // (the idle focus kept, §220d)
     return;
   }
-  if (mode == EQUIP_MODE)
+  if (mode == EQUIP_MODE && c != 0xAA) // (0xAA: 0x1430E's N keeps it, plan 113a)
     cancelAction(); // (the idle panel focus cleared: 0x16125(0) / 13C64.c 49)
   if (c == 0x8F) {
     cancelAction(); // MOVE_MODE: Player::pass, as space
     return;
   }
   if (c == 0xAA) {
-    if (game->is_armageddon()) // [U6 orig] 0x1430E: ds:033D set - nothing
+    if (game->is_armageddon()) { // [U6 orig] 0x1430E: ds:033D set - no text, 0x145DD (the prompt, plan 113a)
+      scroll->display_string("\n");
+      scroll->display_prompt();
       return;
-    scroll->display_string("Save game? ");
-    active_alt_code = 0xAA;
-    get_scroll_input("yn", false); // (0x17099 until Y / N)
+    }
+    u6_key_question(0xAA);
     return;
   }
   keybinder->handle_wrong_key_pressed();
+}
+
+/* [U6 orig] plan 113a: 0x1412A "Exit to DOS?" (Ctrl-E, Ctrl-Q, Alt-X) and 0x14358 "Restore game? " (Ctrl-R): 0x17099 until
+ * Y / N, "%c\n"; N: 0x145DD, the prompt. (At the command prompt only: u6_at_command_prompt.) */
+void Event::u6_key_question(uint8 c) {
+  if (mode != MOVE_MODE && mode != EQUIP_MODE)
+    return;
+  u6_question_focus = mode != EQUIP_MODE ? 0 : cursor_mode ? 1 : view_manager->get_inventory_view()->get_show_cursor() ? 2 : 3;
+  scroll->display_string(c == 0xAA ? "Save game? " : c == 0x12 ? "Restore game? " : "Exit to DOS?");
+  active_alt_code = c == 0xAA ? c : 0x1000 | c;
+  get_scroll_input("yn", false); // (0x17099 until Y / N)
+}
+
+/* The answer's "%c\n". N goes to 0x145DD: an idle focus (0492) stays; Y of Save / Restore clears it (0x145C5, 0x149D7). */
+void Event::u6_question_end(bool yes) {
+  active_alt_code = 0;
+  if (mode == EQUIP_MODE && u6_question_focus == 1) { // (the input mode took nuvie's cursors)
+    cursor_mode = true;
+    map_window->set_show_cursor(true);
+  } else if (mode == EQUIP_MODE && u6_question_focus == 2) {
+    view_manager->get_inventory_view()->set_show_cursor(true);
+    view_manager->get_inventory_view()->grab_focus();
+  }
+  if ((yes || !u6_question_focus) && mode == EQUIP_MODE) // (0: 0x17134 cleared it during the question)
+    cancelAction();
+  scroll->display_string("\n");
 }
 
 int Event::u6_alt_digit(SDL_Keycode k) {
@@ -7208,13 +7245,31 @@ void Event::alt_code_input(const char *in) {
   static Obj obj;
   uint8 a_num = 0;
   switch (active_alt_code) {
-    case 0xAA: // [U6 orig] plan 109 §513 W6-1a: 0x1430E's answer
+    case 0x1005:   // [U6 orig] plan 113a: 0x1415A - Y ends the game
+    case 0x1012: { // [U6 orig] plan 113a: 0x14385 - Y: 0x149D7
+      const bool yes = in && (in[0] == 'y' || in[0] == 'Y'), leave = active_alt_code == 0x1005;
+      u6_question_end(yes);
+      if (yes && leave) {
+        game->quit();
+        break;
+      }
+      if (yes) {
+        close_gumps();
+        game->get_save_manager()->u6_restore();
+      }
       scroll->display_string("\n");
-      if (in && (in[0] == 'y' || in[0] == 'Y'))
-        game->get_save_manager()->quiet_save(0); // (0x14EDF prints nothing)
       scroll->display_prompt();
-      active_alt_code = 0;
       break;
+    }
+    case 0xAA: { // [U6 orig] plan 109 §513 W6-1a: 0x1430E's answer
+      const bool yes = in && (in[0] == 'y' || in[0] == 'Y');
+      u6_question_end(yes);
+      if (yes)
+        game->get_save_manager()->quiet_save(0); // (0x14EDF prints nothing)
+      scroll->display_string("\n"); // (plan 113a: 0x14627's "\n%s:\n%>")
+      scroll->display_prompt();
+      break;
+    }
     case 300: // show NPC portrait (FIXME: should be show portrait number)
       if (a) {
         am->print_actor(a); //print actor debug info

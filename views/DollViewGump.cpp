@@ -519,7 +519,7 @@ GUI_status DollViewGump::KeyDown(SDL_Keysym key)
 	KeyBinder *keybinder = Game::get_game()->get_keybinder();
 	ActionType a = keybinder->get_ActionType(key);
 
-	switch(keybinder->GetActionKeyType(a)) {
+	switch(keybinder->u6_widget_key_type(key)) {
 		case SOUTH_WEST_KEY:
 			return moveCursorRelative( NUVIE_DIR_SW);
 		case SOUTH_EAST_KEY:

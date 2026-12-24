@@ -104,6 +104,7 @@ public:
 	}
 	ActionType get_ActionType(SDL_Keysym key);
 	ActionKeyType GetActionKeyType(ActionType a);
+	ActionKeyType u6_widget_key_type(SDL_Keysym key); // plan 113a
 	bool DoAction(ActionType const& a) const;
 	KeyMap::iterator get_sdlkey_index(SDL_Keysym key);
 	bool HandleEvent(const SDL_Event *event);

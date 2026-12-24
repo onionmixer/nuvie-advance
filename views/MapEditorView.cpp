@@ -121,7 +121,7 @@ GUI_status MapEditorView::KeyDown(SDL_Keysym key)
 	uint16 *roof_data;
 	KeyBinder *keybinder = Game::get_game()->get_keybinder();
 	ActionType a = keybinder->get_ActionType(key);
-	ActionKeyType action_type = keybinder->GetActionKeyType(a);
+	ActionKeyType action_type = keybinder->u6_widget_key_type(key);
 
 	// alt input
 	if(key.mod & KMOD_ALT)
