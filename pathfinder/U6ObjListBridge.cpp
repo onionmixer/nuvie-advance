@@ -8151,8 +8151,8 @@ int U6ObjListBridge::res_can_move(U6ObjList::Mem &s, int a, int x, int y, bool *
     // [U6 orig] 0x25DD5: the leader is ds:3533[ds:2C54] and 0x1890C has set 2C54 = 0xFF: the byte ds:3632, the low byte
     // of the actor word objw[0x75]
     // [U6 orig] ds:17B4 (avoid danger) is 0 for the resurrection's 0x22B02 and the dismount's 0x34C80: only the walks
-    // 0x29046 / 0x291E0 set it and both clear it before they return (plan 109i-42 §114-k). ds:17B2 (party swap) depends
-    // on the last mover; it stays 0 here - a raised party member (status 0x80) can differ from the original (limit).
+    // 0x29046 / 0x291E0 set it and both clear it before they return (plan 109i-42 §114-k). ds:17B2 (party swap) is 1 but
+    // inside a walk (d17b2): a raised member's square may be another living member's (plan 113l L5).
     if(s.it_ring) loop = true;
     const bool res = U6Actor::u6_can_move_items(mv, leader >= 0 ? leader : (s.objw[0x75] & 0xFF), (uint16)x, (uint16)y, (uint16)z, items, false, swap, NULL, terrain, &walked);
     if(loop && walked) { can_move_ring = true; *fail = true; return 0; }   // [U6 orig] 0x25D7F goes round for ever
@@ -8761,12 +8761,24 @@ bool U6ObjListBridge::res_first(int corpse)
     return true;
 }
 
-bool U6ObjListBridge::resurrect_party(int corpse, bool first_done)
+/* part (plan 113l L5, resurrect_past): 1 one raise of 0x1890C's own from the corpse (2C54 = 0xFF; the join is the caller's), 2 what
+ * follows its roster loop */
+bool U6ObjListBridge::resurrect_party(int corpse, bool first_done, int part)
 {
     if(!shadow)
         return false;
-    if(cmd_on || (corpse >= 0 && !txns.empty()))
+    if(cmd_on || (corpse >= 0 && !part && !txns.empty()))
         { stop("resurrection: inside another command"); return false; }
+    if(corpse < 0 && !part)
+    {
+        int n = Game::get_game()->get_party()->get_party_size();
+        for(int a = 0; a < 0xE0; a++)                    // (each can be appended: 0x1EF66)
+        {
+            Actor *ac = Game::get_game()->get_actor_manager()->get_actor((uint8)a);
+            if(ac && a != 1 && (ac->u6_status_byte() & 0x90) == 0x90) n++;
+        }
+        if(n > 16) return resurrect_past();
+    }
     // plan 109 §400 (representation C): the corpse of a member whose record was a contained object is a record with the
     // contained bit in a map run - what 0x22B02's walk makes of it is not translated
     // plan 109 §400 / §414 (representation C): the corpse of a member whose record was a contained object is a record with
@@ -8803,11 +8815,11 @@ bool U6ObjListBridge::resurrect_party(int corpse, bool first_done)
     memcpy(ra->mp, ra->mp0, 0x100); memcpy(ra->mv, ra->mv0, 0x100); memcpy(ra->ce, ra->ce0, 0x100);
     memcpy(ra->xp, ra->xp0, 0x200);
     ra->party_n0 = party->get_party_size();
-    ra->single = corpse >= 0;
+    ra->single = corpse >= 0; ra->tail = part == 2;
     party->u6_raw_sync();
     for(int k = 0; k < 256; k++)
         ra->roster[k] = party->u6_raw_roster()[k]; // plan 109 S15a: the raw bytes, the tail included
-    ResCanMove rc; rc.b = this; rc.s = s; rc.fail = false; rc.leader = -1; rc.swap = false;
+    ResCanMove rc; rc.b = this; rc.s = s; rc.fail = false; rc.leader = -1; rc.swap = d17b2 != 0;   // plan 113l L5: ds:17B2 is 1 outside a walk
     ResParty pc;
     DeathCallbacks dcb;
     U6Resurrect::PartyState ps;
@@ -8821,7 +8833,23 @@ bool U6ObjListBridge::resurrect_party(int corpse, bool first_done)
     std::vector<int> tdmg;
     s->dat06e6 = 1; s->move_flags = ra->mf; s->tile_damage = res_tile_damage; s->tile_damage_ctx = &tdmg;
     ResHazard rh = { this, s, -1, -1, 0, -1, -1, false, 0, first_done };
-    if(corpse >= 0)
+    if(part == 1)
+    {
+        const int a = (s->qty[corpse] >> 8) & 0xFF, pf0 = s->pred_fail;
+        ps.d2c54 = 0xFF; ps.hold_join = true; ps.b6b3 = corpse;
+        if(corpse < 0x100)
+        {
+            if(corpse != a) ps.complex = true;
+            else ps.actor_corpse = corpse;
+        }
+        if(a != 1) res_quiet = true;                     // 0x189D2
+        s->dat06e6 = res_quiet ? 0 : 1;
+        if(a == 1) U6Resurrect::raise_avatar(ps, corpse);
+        else U6Resurrect::revive(ps, corpse);
+        if(s->pred_fail != pf0 + ps.expected_pf) s->uninit++;
+        else s->pred_fail = pf0;
+    }
+    else if(corpse >= 0)
     {
         Player *pl = game->get_player();
         const int slot = pl->u6_selected_slot();
@@ -8842,7 +8870,10 @@ bool U6ObjListBridge::resurrect_party(int corpse, bool first_done)
         if(ps.held >= 0 && rh.hit < 0) { U6Resurrect::party_add(ps, ps.held); ps.held = -1; }  // (nothing between them)
     }
     else
+    {
+        ps.tail = part == 2;
         U6Resurrect::resurrect_party(ps);
+    }
     s->dat06e6 = 0; s->move_flags = NULL; s->tile_damage = NULL; s->tile_damage_ctx = NULL;
     res_b6b3 = ps.b6b3;                                  // plan 109i-42 §247: 1890C:69's last corpse (0: none found)
     if(rh.early && !first_done && !ps.complex)
@@ -9007,7 +9038,7 @@ bool U6ObjListBridge::resurrect_party(int corpse, bool first_done)
     // [U6 orig] plan 109i-42 §247: 0x1890C:69 left B6B3 = the last corpse it found (actor ids 0..223); none: unchanged
     if(shadow && res_b6b3 != 0)
         Game::get_game()->get_event()->u6_pick_rec = res_b6b3;
-    if(corpse >= 0 && shadow)
+    if(corpse >= 0 && !part && shadow)
         res_land(rh.passes, rh.shown, rh.hit, rh.kind, rh.rec, rh.tile, ps.held);
     return true;
 }
@@ -9037,7 +9068,7 @@ void U6ObjListBridge::res_land(int passes, int shown, int hit, int kind, int rec
     if(!a->is_alive()) a->set_hit_flag(false);           // 0x1AFFA's relocation to level 0xF clears it again
     // (a hit that stopped the shadow: the join follows all the same, on nuvie's side)
     Party *party = Game::get_game()->get_party();
-    if(held < 0 || !(a->u6_status_byte() & 0x80) || Game::get_game()->get_player()->u6_aboard() || party->get_party_size() >= 8)
+    if(held < 0 || !(a->u6_status_byte() & 0x80) || Game::get_game()->get_player()->u6_aboard() || party->get_party_size() == 8)
         return;
     party->u6_dead_kept_erase((uint8)held);
     if(!party->add_actor(a))
@@ -9059,8 +9090,17 @@ void U6ObjListBridge::res_apply_actors()
     for(int i = 0; i < 0x100; i++)
     {
         Actor *ac = am->get_actor((uint8)i);
-        if(!ac || ((ac->get_obj_n() == 0 || m->objw[i] == 0) && !ra->word_written[i]))
+        if(!ac)
             continue;
+        if((ac->get_obj_n() == 0 || m->objw[i] == 0) && !ra->word_written[i])
+        {   // [U6 orig] plan 113l L5: 0x1890C's bytes of a record without a word (number 0 stands in a roster of 8 or more: the zeros behind it)
+            if(m->astat[i] != ra->st0[i]) ac->u6_set_status_byte(m->astat[i]);
+            if(ra->hp[i] != ra->hp0[i]) ac->u6_poke_hp(ra->hp[i]);
+            if(ra->mv[i] != ra->mv0[i]) ac->u6_set_mpts(ra->mv[i]);
+            if(ra->wt[i] != ra->wt0[i]) ac->u6_set_worktype_byte(ra->wt[i]);
+            if(ra->ce[i] != ra->ce0[i]) ac->u6_set_combat_mode_byte(ra->ce[i]);
+            continue;
+        }
         if(m->astat[i] != ra->st0[i])
             ac->u6_set_status_byte(m->astat[i]);
         if(ra->touched[i] && m->Z(i) != 0xF && (m->flags[i] & 0x18) == 0)
@@ -9088,7 +9128,7 @@ void U6ObjListBridge::res_apply_actors()
         if(ra->ce[i] != ra->ce0[i]) ac->u6_set_combat_mode_byte(ra->ce[i]);
         if(ra->mf[i] != ra->mf0[i]) static_cast<U6Actor *>(ac)->u6_set_move_flags(ra->mf[i]);
     }
-    for(int k = 0; k < ra->party_n && !ra->single; k++) // 0x18A0F: the roster's object flags A0AB &= 0xB9
+    for(int k = 0; k < ra->party_n && !ra->single && !ra->tail; k++) // 0x18A0F: the roster's object flags A0AB &= 0xB9
     {
         Actor *ac = am->get_actor(ra->roster[k]);
         if(ac) ac->u6_and_obj_flags(0xB9);                     // invisible 0x02, charmed 0x04, cursed 0x40
@@ -15992,6 +16032,88 @@ bool U6ObjListBridge::roster_pull(int u, int n)
         }
     }
     return shadow && omon_sync();
+}
+
+// [U6 orig] plan 113l L5: 0x1EF66 after its count: the roster byte, the name (over DEX .. INT and the roster itself), the status, the
+// worktype and the combat mode through the pointers as they are then, the musician's type
+bool U6ObjListBridge::roster_append(int slot, int a, const char *name)
+{
+    if(!shadow) return false;
+    {
+        struct Busy { bool &b; bool w; Busy(bool &x) : b(x), w(x) { b = true; } ~Busy() { b = w; } } busy(omon_busy);
+        if(!ds_poke(0x3533 + slot, a)) return false;
+        const size_t len = strlen(name);
+        for(size_t c = 0; c < (len < 14 ? len + 1 : 13); c++)
+            if(!ds_poke(0x3236 + 14 * slot + (int)c, (uint8)name[c])) return false;
+        Actor *ac = Game::get_game()->get_actor_manager()->get_actor((uint8)a);
+        int st = ds_get(0x9FAB + a) | 0x80;
+        if(!(st & 0x60)) st |= 0x40;
+        if(!ds_poke(0x9FAB + a, st)) return false;
+        ac->u6_set_worktype_byte(1);
+        if(shadow) ac->u6_set_combat_mode_byte(3);
+        if(!shadow) return false;
+        const int w = m->objw[a];
+        if((w & 0x3FF) == 0x188 && (!ds_poke(0x3548 + 2 * a, 0x82) || !ds_poke(0x3549 + 2 * a, (w >> 8 & 0xFC) + 1))) return false;
+    }
+    return shadow && omon_sync();
+}
+
+// [U6 orig] plan 113l L5: 0x1890C when the party is or becomes larger than 16: an append (0x1EF66) writes over the worktypes' pointer, DEX
+// and the records' words, which the next raises, the 0x9B test and the roster loop read - so each step is made before the next one.
+// false: stopped on the way (nuvie's own resurrection takes the rest)
+bool U6ObjListBridge::resurrect_past()
+{
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    Party *party = Game::get_game()->get_party();
+    sync_payload();
+    res_quiet = false;
+    for(int a = 0; a < 0xE0 && shadow; a++)              // 0x18919-0x18A0C
+    {
+        Actor *ac = am->get_actor((uint8)a);
+        if((ds_get(0x9FAB + a) & 0x90) == 0x90)
+        {
+            int r = m->nxt[0x100];
+            for(int g = 0; r >= 0 && !(((m->objw[r] & 0x3FF) == 0x153 || (m->objw[r] & 0x3FF) == 0x162) && ((m->qty[r] >> 8) & 0xFF) == a); r = m->nxt[r])
+                if(++g > U6ObjList::N) u6_hang("resurrection", "0x1890C");
+            if(r >= 0)
+            {
+                if(!resurrect_party(r, false, 1) || !shadow) return false;
+                if(a != 1 && (ac->u6_status_byte() & 0x80) && party->get_party_size() != 8 && party->get_party_size() != 0xFF)   // 0x22CFC: 0x1EF66
+                {
+                    party->u6_dead_kept_erase((uint8)a);
+                    party->add_actor(ac);
+                    if(!shadow) return false;
+                    ac->u6_set_worktype_byte(1); ac->u6_set_combat_mode_byte(3);
+                    m->astat[a] = ac->u6_status_byte();
+                }
+            }
+        }
+        if(ac->get_worktype() == 0x9B) ac->u6_set_worktype_byte(0x81);
+    }
+    if(!shadow) return false;
+    {
+        struct Busy { bool &b; bool w; Busy(bool &x) : b(x), w(x) { b = true; } ~Busy() { b = w; } } busy(omon_busy);
+        for(int k = 0; k < party->u6_count(); k++)       // 0x18A0F-0x18A6C, over the bytes as they are
+        {
+            const int d = ds_get(0x3533 + k);
+            if(d < 0) { stop("a party member's number is read from a variable whose bytes are not known (not translated)"); return false; }
+            Actor *ac = am->get_actor((uint8)d);
+            int st = ds_get(0x9FAB + d);
+            if(st & 4)
+            {
+                const int w = ac->get_u6_saved_word();
+                if(!ds_poke(0x3548 + 2 * d, w & 0xFF) || !ds_poke(0x3549 + 2 * d, w >> 8)) return false;
+            }
+            st = ((st & 0xFB & 0x9F) | 0x40) & 0xE1;
+            const int hp = ac->get_level() * 30;         // 0x2B519
+            if(!ds_poke(0x9FAB + d, st) || !ds_poke(0xA0AB + d, ds_get(0xA0AB + d) & 0xB9) || !ds_poke(0x66E4 + d, hp < 1 ? 1 : hp > 0xFF ? 0xFF : hp)
+               || !ds_poke(0x8D4A + d, ds_get(0x3316 + d))) return false;
+            ac->u6_and_obj_flags(0xB9);
+        }
+    }
+    if(!omon_sync()) return false;
+    party->get_party_size();                             // (its members past the 16th: the words written just now)
+    return resurrect_party(-1, false, 2) && shadow;
 }
 
 // The display driver's own memory (45AA:0, U6MCGA.DRV): 0x88 each tile's picture (a paragraph; 0: not in the cache), 0x1088 its

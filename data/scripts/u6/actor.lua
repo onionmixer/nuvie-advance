@@ -4796,7 +4796,8 @@ local function avatar_death_body(nopump)
 			actor_resurrect(avatar)
 		end
 	end
-	party_set_party_mode() -- combat was already broken off by party_mode_reset()
+	-- [U6 orig] plan 113l L5: 0x1890C writes no worktype after its teleport (a number twice in the roster leaves the Avatar 1)
+	if not (done and u6_shadow_active()) then party_set_party_mode() end -- combat was already broken off by party_mode_reset()
 	if not nopump then fade_in() end
 	return true
 end

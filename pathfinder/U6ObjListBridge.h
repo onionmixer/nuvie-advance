@@ -454,7 +454,7 @@ public:
     // and actors (the castle teleport, the time skip and the party mode are left to the Lua caller). false: nothing
     // changed (no shadow, or a check stopped it: the caller keeps its old path); true also when the apply stopped
     bool res_first(int corpse);              // plan 112e E5
-    bool resurrect_party(int corpse = -1, bool first_done = false);   // plan 112c: corpse >= 0: 0x22B02(corpse) alone (0x2075B, 0x22E40)
+    bool resurrect_party(int corpse = -1, bool first_done = false, int part = 0);   // plan 112c: corpse >= 0: 0x22B02(corpse) alone (0x2075B, 0x22E40)
     bool resurrect_corpse(Obj *body);        // plan 112c: the Resurrect spell's 0x22E3B
     bool armageddon();                       // plan 112d: 0x25463's 0x1AC65 for the records 0..254 but 1 and 5
     int converse_resurrect(Actor *owner);    // plan 112c: the talk's RESURRECT 0x2071C (1 / 0 no shadow / -1 stopped)
@@ -647,6 +647,9 @@ public:
     bool files_moved();                                  // the buffer all file reads go through is elsewhere, or DOS's own data changed
     bool ds_poke(int a, int v);
     bool roster_pull(int u, int n);                       // plan 113l
+    bool roster_append(int slot, int a, const char *name);   // plan 113l L5: 0x1EF66's writes
+    bool resurrect_past();                               // plan 113l L5: 0x1890C with more than 16 in the party
+    bool res_quiet = false;                              // ... ds:06E6 = 0 since its first 0x22B02
     bool death_reselect(Actor *actor);                    // plan 113l
     uint8 ds3416[25] = { 0 };                             // plan 113l: ds:3416..342E, the mouse driver's block (no mouse: zeros)
     std::vector<uint8> ref_win, ref_win_known, ref_load_home; bool ref_win_on = false;
@@ -1236,6 +1239,7 @@ private:
         uint8 xp[0x200], xp0[0x200], roster[256], touched[0x100], word_written[0x100];
         int party_n0, party_n;
         bool single;                                     // plan 112c: 0x22B02 alone (not 0x1890C's party pass)
+        bool tail;                                       // plan 113l: 0x1890C after its roster loop
         int offchain;                                    // plan 109 §438: the member whose own record was the corpse
     };
     std::set<int> f4c_offchain;                          // plan 109 §438: living members whose record is off the chain

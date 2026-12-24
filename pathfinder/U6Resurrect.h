@@ -229,7 +229,8 @@ struct PartyState : public State
     int b6b3, d17a1, d2a48, hour;      // ds:B6B3 (the last corpse found), ds:17A1, ds:2A48, ds:2C4D
     PartyCallbacks *pcb;
     bool no_end;                       // plan 112t: 0x1890C's search never ends
-    PartyState() : no_end(false), dex(0), mpts(0), level(0), timers(0), hit_actors(0), b6b3(0), d17a1(0), d2a48(0), hour(0), pcb(0) {}
+    bool tail;                         // plan 113l: the raises and the roster loop are done (U6ObjListBridge::resurrect_past)
+    PartyState() : no_end(false), tail(false), dex(0), mpts(0), level(0), timers(0), hit_actors(0), b6b3(0), d17a1(0), d2a48(0), hour(0), pcb(0) {}
 };
 
 // ---- 0x2B519(a): maximum hit points = level * 30, at least 1, at most 0xFF
@@ -241,12 +242,31 @@ inline int max_hp(PartyState &s, int a)
     return v;
 }
 
+// ---- 0x1897B-0x189D0: the Avatar from the corpse r
+inline void raise_avatar(State &s, int r)
+{
+    U6ObjList::Mem &m = *s.m;
+    raise(s, r);
+    m.astat[1] &= 0xEF;
+    m.objw[1] = U6Death::base_word(s, 1);
+    { U6Combat::Act w = { U6Death::ACT_WORD, 1, 0, 0, 0, m.objw[1] }; s.acts.push_back(w); }
+    s.mp[1] = s.intel[1];                                // ds:9AF6 = ds:3434
+    m.astat[1] &= 0xE0;
+    if(s.karma < 0x62)
+    {
+        long xp = s.xp[2] | (s.xp[3] << 8);
+        long v = xp * s.karma / 100;
+        s.xp[2] = v & 0xFF;
+        s.xp[3] = (v >> 8) & 0xFF;
+    }
+}
+
 inline void resurrect_party(PartyState &s)
 {
     U6ObjList::Mem &m = *s.m;
     int pf0 = m.pred_fail;
     s.d2c54 = 0xFF;                                                      // 0x18914: 0x1EF66 must not refuse
-    for(int a = 0; a < 0xE0; a++)                                         // 0x18919-0x18A0C
+    for(int a = 0; a < 0xE0 && !s.tail; a++)                              // 0x18919-0x18A0C
     {
         if((m.astat[a] & 0x80) && (m.astat[a] & 0x10))
         {
@@ -268,21 +288,7 @@ inline void resurrect_party(PartyState &s)
                 }
                 s.b6b3 = r;
                 if(a == 1)                                               // 0x1897B-0x189D0: the Avatar
-                {
-                    raise(s, r);
-                    m.astat[1] &= 0xEF;
-                    m.objw[1] = U6Death::base_word(s, 1);
-                    { U6Combat::Act w = { U6Death::ACT_WORD, 1, 0, 0, 0, m.objw[1] }; s.acts.push_back(w); }
-                    s.mp[1] = s.intel[1];                                // ds:9AF6 = ds:3434
-                    m.astat[1] &= 0xE0;
-                    if(s.karma < 0x62)
-                    {
-                        long xp = s.xp[2] | (s.xp[3] << 8);
-                        long v = xp * s.karma / 100;
-                        s.xp[2] = v & 0xFF;
-                        s.xp[3] = (v >> 8) & 0xFF;
-                    }
-                }
+                    raise_avatar(s, r);
                 else
                 {
                     m.dat06e6 = 0;                                       // 0x189D2
@@ -295,7 +301,7 @@ inline void resurrect_party(PartyState &s)
         if(s.wt[a] == 0x9B)                                              // 0x189F7: every fixed actor
             s.wt[a] = 0x81;
     }
-    for(int k = 0; k < s.party_n; k++)                                   // 0x18A0F-0x18A6C: party_n may have grown
+    for(int k = 0; k < s.party_n && !s.tail; k++)                        // 0x18A0F-0x18A6C: party_n may have grown
     {
         int d = s.roster[k];
         if(m.astat[d] & 4)

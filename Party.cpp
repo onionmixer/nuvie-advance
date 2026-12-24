@@ -224,7 +224,9 @@ bool Party::add_actor(Actor *actor)
 
  if(num_in_party < PARTY_MAX_MEMBERS - 1)
    {
-    actor->set_in_party(true);
+    // [U6 orig] plan 113l L5: past the 16th 0x1EF66's bytes one after another (roster_append): the worktype and the combat mode there
+    const bool past = num_in_party >= 16 && U6ObjListBridge::get()->active();
+    actor->set_in_party(true, past);
     member[num_in_party].actor = actor;
     //member[num_in_party].inactive = false;
     const char *name = converse->npc_name(actor->id_n);
@@ -237,7 +239,14 @@ bool Party::add_actor(Actor *actor)
 //    member[num_in_party].leader_y = member[0].actor->get_location().y;
 
     num_in_party++;
-    if(num_in_party > 16 && U6ObjListBridge::get()->active()) U6ObjListBridge::get()->ds_poke(0x3533 + num_in_party - 1, actor->get_actor_num()); // plan 112t
+    if(past)
+      {
+       u6_pulling = true;
+       const bool ok = U6ObjListBridge::get()->roster_append(num_in_party - 1, actor->get_actor_num(), name);
+       u6_pulling = false;
+       if(ok) u6_members_read();
+      }
+    else
     u6_roster_raw[num_in_party - 1] = actor->get_actor_num(); // [U6 orig] plan 109 S15a: 0x1EF66 ds:3532[8E50] (the old [n])
     {   // [U6 orig] plan 109 S15a-2: 0x1EF66:18-24 - the name: strcpy if shorter than 14, else strncpy 13 (byte 13 kept)
         // The U6 name lookup follows 0x1ED50: scan from script byte 2 to NUL or a high-bit byte,
@@ -246,10 +255,7 @@ bool Party::add_actor(Actor *actor)
         char *d = u6_names_raw + at;
         size_t len = strlen(name);
         if(num_in_party > 16)
-          {
-           for(size_t c = 0; c < (len < 14 ? len + 1 : 13) && U6ObjListBridge::get()->active(); c++)
-             U6ObjListBridge::get()->ds_poke(0x3236 + at + (int)c, (uint8)name[c]);
-          }
+          ;                                              // (roster_append)
         else if(len < 14) memcpy(d, name, len + 1);
         else { memcpy(d, name, 13); }
     }
@@ -399,6 +405,17 @@ void Party::u6_raw_sync()
 }
 
 
+void Party::u6_members_read()
+{
+ for(int k = 0; k < num_in_party && k < 16; k++)
+  {
+   member[k].actor = actor_manager->get_actor(u6_roster_raw[k]);
+   memcpy(member[k].name, u6_names_raw + k * 14, PARTY_NAME_MAX_LENGTH + 1);
+   member[k].name[PARTY_NAME_MAX_LENGTH] = '\0';
+  }
+ u6_past_refresh();
+}
+
 /* [U6 orig] plan 113l: 0x2C4F1..0x2C522 (0x1F048's the same) with ds:8E50 past 16: roster[u] = roster[u + 1] and the name's strcpy, u up to
  * n - 1, run over ds:3543, the worktype table's pointer, the records' words and from the names over the DEX table, the mouse block, the
  * combat targets' pointer, INT and (n >= 56) the roster itself. The members are what the bytes say afterwards */
@@ -422,13 +439,7 @@ bool Party::u6_pull_past(int i)
    u6_removed();                                         // (nuvie goes on without the model: its views and formation)
    return false;
   }
- for(int k = 0; k < num_in_party && k < 16; k++)
-  {
-   member[k].actor = actor_manager->get_actor(u6_roster_raw[k]);
-   memcpy(member[k].name, u6_names_raw + k * 14, PARTY_NAME_MAX_LENGTH + 1);
-   member[k].name[PARTY_NAME_MAX_LENGTH] = '\0';
-  }
- u6_past_refresh();
+ u6_members_read();
  if(num_in_party >= 16)                                  // roster[n] (2C54 == 8E50 reads it): the refresh stops before it
   {
    const int a = U6ObjListBridge::get()->ds_get(0x3533 + num_in_party);
@@ -1153,6 +1164,7 @@ bool Party::u6_arrest_aboard()
 
 void Party::u6_party_mode(bool u6_erase)
 {
+	if(num_in_party > 16) u6_past_refresh();              // plan 113l L5: the bytes as they are now
 	Player *player = game->get_player();
 	// aboard, nuvie's controlled actor is the vehicle: the teleport that follows stops as untranslated (plan 107d)
 	if(in_vehicle || num_in_party < 1 || !contains_actor(member[0].actor))
@@ -1267,6 +1279,7 @@ void Party::u6_control_fixup()
 
 void Party::u6_party_mode_reset()
 {
+	if(num_in_party > 16) u6_past_refresh();              // plan 113l L5: the bytes as they are now
 	Script::get_script()->u6_rearm_hear_something_warning();
 
 	Player *player = game->get_player();
