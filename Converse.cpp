@@ -151,7 +151,7 @@ void Converse::reset()
     }
 
     player->set_quest_flag((uint8)get_var(U6TALK_VAR_QUESTF));
-    player->set_gargish_flag((uint8)get_var(U6TALK_VAR_GARGF));
+    player->set_gargish_flag((uint16)get_var(U6TALK_VAR_GARGF));
 
     delete_variables();
 }

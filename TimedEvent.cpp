@@ -843,6 +843,7 @@ TimedRestGather::TimedRestGather(uint16 x, uint16 y, bool follow_before)
     {
         Game::get_game()->u6_effect_user_pause(this,true);
         Game::get_game()->get_event()->u6_claim_rest_gather(this);
+        delay = 1; // [U6 orig] plan 113d: a pass lasts its 0x12C6C's one tick (rest_frame), nothing else
     }
     u6_rounds = 20;
     u6_z = Game::get_game()->get_player()->get_actor()->get_z();
@@ -1181,9 +1182,7 @@ TimedRest::~TimedRest()
 void TimedRest::u6_meal(uint32 evtime)
 {
     U6ObjListBridge *b = U6ObjListBridge::get();
-    if(evtime - prev_evtime < (uint32)(print_message == 0 ? 500 : 120))
-        return;
-    prev_evtime = evtime;
+    prev_evtime = evtime; // [U6 orig] plan 113d: each round lasts its 0x12C6C's one tick (rest_tick), "Mealtime!" comes at once
     if(!u6_shadow_ok())
     {
         u6_shadow = false;
@@ -1290,9 +1289,7 @@ void TimedRest::u6_sleep()
 void TimedRest::u6_step(uint32 evtime)
 {
     U6ObjListBridge *b = U6ObjListBridge::get();
-    if(evtime - prev_evtime < 100)
-        return;
-    prev_evtime = evtime;
+    prev_evtime = evtime; // [U6 orig] plan 113d: a step lasts its 0x12C6C's one tick (rest_tick)
     Script *script = Game::get_game()->get_script();
     // plan 109i-42 §114-e: after each Lua call - another world retires this rest; the same world with the shadow
     // list stopped goes on with nuvie's own rest from the next tick (timed); a false result otherwise ends the rest

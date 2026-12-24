@@ -2197,11 +2197,60 @@ void XorEffect::xor_capture(uint8 mod)
 }
 
 
-U6WhitePotionEffect::U6WhitePotionEffect(uint32 eff_ms, uint32 delay_ms, Obj *callback_obj)
+/*** U6XRay ***/
+U6XRay::~U6XRay()
+{
+    if(on)
+        U6ObjListBridge::get()->xray_owner = false;
+}
+
+void U6XRay::begin()
+{
+    // [U6 orig] 0x241F5 / 0x241FB: ds:05E8 = 1, then 0x18F86 (plan 109i-31)
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    MapWindow *map_window = Game::get_game()->get_map_window();
+    b->view_special_set(1);
+    if(!b->effect_render(true) && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST x-ray: the 0x18F86 with 05E8 = 1 was not run\n");
+    map_window->set_x_ray_view(X_RAY_ON);
+    map_window->updateBlacking();
+    on = b->xray_owner = true;
+    calls = 0;
+    last = SDL_GetTicks();
+}
+
+bool U6XRay::step()
+{
+    // [U6 orig] 0x24200-0x2420D: 0x12C6C, 100 times (without the shadow list: by the clock)
+    // (xray_owner cleared: the model was reset meanwhile, a new one is not this X-ray's)
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    if((!b->xray_owner || b->effect_dispatch(false, true) != U6ObjListBridge::EFFECTS_DONE) && SDL_GetTicks() - last < 55)
+        return false;
+    last = SDL_GetTicks();
+    return ++calls >= 100;
+}
+
+void U6XRay::end()
+{
+    // [U6 orig] 0x2420F..0x2421A: ds:05E8 = 0, 0x18F86, 0x12C6C, then "Done" and (0x330A7) the potion's deletion
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    MapWindow *map_window = Game::get_game()->get_map_window();
+    on = b->xray_owner = false;
+    b->view_special_set(0);
+    map_window->set_x_ray_view(X_RAY_OFF); // (before the last 0x12C6C draws)
+    map_window->updateBlacking();
+    if(b->effect_render(true))
+        b->effect_dispatch(false, true);
+    else if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST x-ray: the 0x18F86 with 05E8 = 0 was not run\n");
+}
+
+
+U6WhitePotionEffect::U6WhitePotionEffect(uint32 eff_ms, Obj *callback_obj)
                                        : map_window(game->get_map_window()),
                                          state(0), start_length(1000),
                                          eff1_length(eff_ms), eff2_length(800),
-                                         xray_length(delay_ms), capture(0),
+                                         capture(0),
                                          potion(callback_obj)
 {
     this->pause_user();
@@ -2228,6 +2277,8 @@ uint16 U6WhitePotionEffect::callback(uint16 msg, CallBack *caller, void *data)
 {
     if(msg == MESG_TIMED)
     {
+        if(state == 3 && !xray.step())
+            return 0;
         stop_timer();
 
         if(state == 0) // start/sound effect
@@ -2245,27 +2296,13 @@ uint16 U6WhitePotionEffect::callback(uint16 msg, CallBack *caller, void *data)
         else if(state == 2) // character outline
         {
             this->unpause_anims();
-            // [U6 orig] 0x241F5 / 0x241FB: ds:05E8 = 1, then 0x18F86 (plan 109i-31; the 100 0x12C6C calls that follow
-            // are nuvie's ordinary pump for xray_length)
-            U6ObjListBridge::get()->view_special_set(1);
-            if(!U6ObjListBridge::get()->effect_render(true) && getenv("U6_OBJLIST_TRACE"))
-                fprintf(stderr, "U6OBJLIST x-ray: the 0x18F86 with 05E8 = 1 was not run\n");
-            map_window->set_x_ray_view(X_RAY_ON);
-            map_window->updateBlacking();
-            start_timer(xray_length);
+            xray.begin();
+            start_timer(1);
             state = 3;
         }
         else if(state == 3) // x-ray
         {
-            // [U6 orig] 0x2420F..0x2421A: ds:05E8 = 0, 0x18F86, 0x12C6C, then "Done" and (0x330A7) the potion's deletion
-            U6ObjListBridge *b = U6ObjListBridge::get();
-            b->view_special_set(0);
-            if(b->effect_render(true))
-                b->effect_dispatch(false, true);
-            else if(getenv("U6_OBJLIST_TRACE"))
-                fprintf(stderr, "U6OBJLIST x-ray: the 0x18F86 with 05E8 = 0 was not run\n");
-            map_window->set_x_ray_view(X_RAY_OFF);
-            map_window->updateBlacking();
+            xray.end();
             this->unpause_user();
             if(potion)
                 game->get_usecode()->message_obj(potion, MESG_EFFECT_COMPLETE, this);
@@ -2293,6 +2330,13 @@ XRayEffect::XRayEffect(uint32 eff_ms)
 
 void XRayEffect::init_effect()
 {
+	u6 = Game::get_game()->get_game_type() == NUVIE_GAME_U6;
+	if(u6)
+	{
+		xray.begin();
+		start_timer(1);
+		return;
+	}
 	Game::get_game()->get_map_window()->set_x_ray_view(X_RAY_ON);
 	start_timer(xray_length);
 }
@@ -2301,8 +2345,13 @@ uint16 XRayEffect::callback(uint16 msg, CallBack *caller, void *data)
 {
     if(msg == MESG_TIMED)
     {
+        if(u6 && !xray.step())
+            return 0;
         stop_timer();
-        Game::get_game()->get_map_window()->set_x_ray_view(X_RAY_OFF);
+        if(u6)
+            xray.end();
+        else
+            Game::get_game()->get_map_window()->set_x_ray_view(X_RAY_OFF);
         delete_self();
     }
 

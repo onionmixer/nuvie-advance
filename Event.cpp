@@ -246,7 +246,7 @@ bool Event::u6_idle_input_poll()
     if((size_t)n<keys.size())
     {
       // [U6 orig] plan 109i-43: the rest owns the game (its own 0x1CB82 / 0x12C6C), the input loop is not running
-      if(U6ObjListBridge::get()->rest_owner) return true;
+      if(U6ObjListBridge::get()->rest_owner || U6ObjListBridge::get()->xray_owner) return true;
       U6ObjListBridge::get()->effect_input_idle();
       if(!game->anims_paused() && U6ObjListBridge::get()->effect_dispatch()==U6ObjListBridge::EFFECTS_REFUSED) return false;
       if(!game->anims_paused()) U6ObjListBridge::get()->palette_tick(); // [U6 orig] plan 109 S6-0: 0x15553 0x114D0 after 0x12C6C

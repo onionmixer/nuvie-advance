@@ -1392,9 +1392,33 @@ static int nscript_canvas_set_opacity(lua_State *L)
 	return 0;
 }
 
+/* The window's close request (SDL_QUIT) while a cutscene draws or reads the input ends the scene's script with this Lua error; the
+ * callers then end the program (Nuvie::playIntro false, Game::quit after the ending). Script::call_function prints
+ * nothing for it. The original has no window to close. Plan 113e. */
+bool nscript_window_closed = false;
+
+// Only where the program ends with the scene: before the game (no Event yet) and U6's end sequence - Martian Dreams also
+// draws with the canvas in the middle of the game (an obelisk, the hatch).
+static bool cutscene_can_close()
+{
+	return Game::get_game()->get_event() == NULL || Game::get_game()->get_game_type() == NUVIE_GAME_U6;
+}
+
+static int cutscene_window_closed(lua_State *L)
+{
+	nscript_window_closed = true;
+	return luaL_error(L, "window closed");
+}
+
 static int nscript_canvas_update(lua_State *L)
 {
 	cutScene->update();
+	if(!cutscene_can_close())
+		return 0;
+	SDL_Event event;
+	SDL_PumpEvents();
+	if(SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_QUIT, SDL_QUIT) > 0)
+		return cutscene_window_closed(L);
 	return 0;
 }
 
@@ -1484,6 +1508,8 @@ static int nscript_input_poll(lua_State *L)
 	{
 		if(GUI::get_gui())
 			GUI::get_gui()->right_event_discarded(&event); // not dispatched to the widgets (plan 46)
+		if(event.type == SDL_QUIT && cutscene_can_close())
+			return cutscene_window_closed(L);
 		//FIXME do something here.
 		KeyBinder *keybinder = Game::get_game()->get_keybinder();
 #ifdef HAVE_JOYSTICK_SUPPORT
@@ -1566,6 +1592,8 @@ static int nscript_input_getch(lua_State *L)
 	{
 		if(GUI::get_gui())
 			GUI::get_gui()->right_event_discarded(&event); // as input_poll (plan 46)
+		if(event.type == SDL_QUIT && cutscene_can_close())
+			return cutscene_window_closed(L);
 		KeyBinder *keybinder = Game::get_game()->get_keybinder();
 #ifdef HAVE_JOYSTICK_SUPPORT
 		if(event.type >= SDL_JOYAXISMOTION && event.type <= SDL_JOYBUTTONUP)

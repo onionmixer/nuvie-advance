@@ -123,7 +123,7 @@ bool Player::load(NuvieIO *objlist)
     alcohol = objlist->read1();
 
     objlist->seek(OBJLIST_OFFSET_U6_GARGISH_LANG); // U6 Gargish Flag
-    gargishf = objlist->read1();
+    gargishf = objlist->read2();
 
     objlist->seek(OBJLIST_OFFSET_U6_SOLO_MODE); //Party Mode = 0xff other wise it is solo mode party member number starting from 0.
     solo_member_num = objlist->read1();
@@ -178,7 +178,7 @@ bool Player::save(NuvieIO *objlist)
     objlist->write1(alcohol);
 
     objlist->seek(OBJLIST_OFFSET_U6_GARGISH_LANG); // U6 Gargish Flag
-    objlist->write1(gargishf);
+    objlist->write2(gargishf);
 
     objlist->seek(OBJLIST_OFFSET_U6_SOLO_MODE); // solo member num.
     if(U6ObjListBridge::get()->active())

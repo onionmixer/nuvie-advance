@@ -55,7 +55,7 @@ class Player
 
  uint8 questf;
  uint8 karma;
- uint8 gargishf; // learned Gargish
+ uint16 gargishf; // learned Gargish ([U6 orig] the word ds:2CA8, tested as != 0; plan 113e)
  uint8 alcohol; // number of alcoholic drinks consumed
  bool u6_walk_blocked; // [U6 orig] ds:17AE: the last step failed the passability test (0x25D7F) (plan 47)
  sint32 u6_lq_x = -1, u6_lq_y = -1; // plan 109 F4c-1 A: the square of the step's last 0x25D7F (its first_at's residue)
@@ -140,8 +140,8 @@ class Player
 
  void set_quest_flag(uint8 val) { questf = val; }
  uint8 get_quest_flag()         { return(questf); }
- void set_gargish_flag(uint8 val) { gargishf = val; }
- uint8 get_gargish_flag()          { return(gargishf); }
+ void set_gargish_flag(uint16 val) { gargishf = val; }
+ uint16 get_gargish_flag()         { return(gargishf); }
 
  void set_actor(Actor *new_actor, bool preserve_worktype = false);
  Actor *get_actor();

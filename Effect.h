@@ -622,11 +622,27 @@ public:
 /* Briefly modify the mapwindow colors, disable map-blacking and player
  * movement for a few seconds, then enable both.
  */
+/* [U6 orig] plan 113c: the X-ray of 0x241CC (the spell and the white potion) - ds:05E8 = 1, 0x18F86, 100 calls of 0x12C6C (each
+ * waits for one INT 1Ch tick, 0x3B832(1)), 05E8 = 0, 0x18F86, 0x12C6C. step() makes one call; true after the 100th. */
+class U6XRay
+{
+    bool on;
+    uint8 calls;
+    uint32 last;
+public:
+    U6XRay() : on(false), calls(0), last(0) { }
+    ~U6XRay();
+    void begin();
+    bool step();
+    void end();
+};
+
 class U6WhitePotionEffect : public TimedEffect
 {
     MapWindow *map_window;
     uint8 state; // 0=start, 1=eff1, 2=eff2, 3=x-ray, 4=complete
-    uint32 start_length, eff1_length, eff2_length, xray_length;
+    uint32 start_length, eff1_length, eff2_length;
+    U6XRay xray;
     SDL_Surface *capture; // this is what gets blitted
     Obj *potion; // allows effect to call usecode and delete object
 
@@ -634,8 +650,8 @@ class U6WhitePotionEffect : public TimedEffect
     void init_effect();
 
 public:
-    /* eff_ms=length of visual effect; delay_ms=length of x-ray effect */
-    U6WhitePotionEffect(uint32 eff_ms, uint32 delay_ms, Obj *callback_obj=NULL);
+    /* eff_ms=length of visual effect */
+    U6WhitePotionEffect(uint32 eff_ms, Obj *callback_obj=NULL);
     ~U6WhitePotionEffect() { }
 
     /* Called by the timer between each effect stage. */
@@ -646,10 +662,12 @@ public:
 class XRayEffect : public TimedEffect
 {
     uint32 xray_length;
+    bool u6;
+    U6XRay xray;
     void init_effect();
 
 public:
-    /* eff_ms=length of x-ray effect */
+    /* eff_ms=length of x-ray effect (not U6: there it is the original's 100 ticks) */
     XRayEffect(uint32 eff_ms);
     ~XRayEffect() { }
 

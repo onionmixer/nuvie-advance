@@ -2385,7 +2385,9 @@ bool Script::call_function(const char *func_name, int num_args, int num_return, 
 	int result = lua_pcall(L, num_args, num_return, error_index);
 	if(result != 0)
 	{
-		DEBUG(0, LEVEL_ERROR, "Script Error: %s(), %s\n", func_name, luaL_checkstring(L, -1));
+		if(!nscript_window_closed) // (plan 113e: the window closed during a cutscene is no error)
+			DEBUG(0, LEVEL_ERROR, "Script Error: %s(), %s\n", func_name, luaL_checkstring(L, -1));
+		nscript_window_closed = false;
 		lua_pop(L,1);
 	}
 
@@ -5404,6 +5406,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"rest-start")) { lua_pushboolean(L,g->get_event()->newAction(REST_MODE)); lua_pushinteger(L,g->get_event()->get_mode()); return 2; } // plan 109i-43: the R command (answers through u6_selftest_answer)
     else if(!strcmp(op,"rest-check")) { std::string e; bool ok=g->get_party()->can_rest(e); lua_pushboolean(L,ok); lua_pushstring(L,e.c_str()); return 2; } // plan 109i-43
     else if(!strcmp(op,"input-poll")) { Event *e=g->get_event(); bool r=false; if(e->get_input()->get_text && g->get_scroll()->has_input()) { e->doAction(); r=true; } lua_pushboolean(L,r); return 1; } // plan 109i-43: Event::handleEvent's input tail without an SDL event
+    else if(!strcmp(op,"gargish-word")) { lua_pushinteger(L,g->get_player()->get_gargish_flag()); return 1; } // plan 113e (read only)
     else if(!strcmp(op,"rest-counter")) { if(lua_gettop(L)>=2) g->get_clock()->set_rest_counter((uint8)luaL_checkinteger(L,2)); lua_pushinteger(L,g->get_clock()->get_rest_counter()); return 1; } // plan 109i-43: ds:2C4B
     else if(!strcmp(op,"rest-state")) { lua_pushinteger(L,g->get_event()->get_mode()); lua_pushboolean(L,g->user_paused()); return 2; } // plan 109i-43
     else if(!strcmp(op,"party-add")) { Actor *a=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); Party *p=g->get_party(); bool ok=a && !p->contains_actor(a) && p->get_party_size()<PARTY_MAX_MEMBERS && p->add_actor(a); if(ok) U6ObjListBridge::get()->status_sync(a); lua_pushboolean(L,ok); return 1; } // plan 109i-42 §42/§45: a member joins (test only), as the conversation's JOIN

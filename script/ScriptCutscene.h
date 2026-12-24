@@ -110,6 +110,7 @@ struct CSMidGameData {
 };
 
 void nscript_init_cutscene(lua_State *L, Configuration *cfg, GUI *gui, SoundManager *sm);
+extern bool nscript_window_closed; // the window's close request ended the cutscene (plan 113e)
 
 class ScriptCutscene : public GUI_Widget
 {

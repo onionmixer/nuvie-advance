@@ -2632,7 +2632,7 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
                         if(target->is_protected()) scroll->display_string("\nNo effect\n");
                         else target->set_protected(true);
                         u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
-                    case USE_U6_POTION_WHITE: new U6WhitePotionEffect(2500, 6000, obj);
+                    case USE_U6_POTION_WHITE: new U6WhitePotionEffect(2500, obj);
                         break; // wait for message to delete potion
                     case USE_U6_POTION_BLACK:
                         if(target->is_invisible()) scroll->display_string("\nNo effect\n");
