@@ -192,6 +192,7 @@ public:
     bool view_light_byte(uint8 &l) const { if(view_ds.empty()) return false; l = view_light; return true; } // OBJLIST 0x1BFC
     bool party_lit_torch();           // view_load's torch input (plan 109i-42 §153: readied lit torch with fuel)
     bool view_light_turn(bool torch); // [U6 orig] 0x13959..0x13A0E (plan 109i-29b); false: the full frame was refused
+    void view_pass(); void view_tile(int mode, int row, int col, int tile); void flash_screen() { if(shadow) scr_capture(); screen_exchange = 0; }   // plan 113l: 0x2C20F's calls
     bool effect_render(bool full = false); // 0x1CB82 (full: 0x18F86, plan 109i-29a); false: an unsupported active/binding boundary
     bool full_redraw();                   // 0x39231 (plan 109i-42 §81): the Avatar's death and the arrest
     const U6Render::State &effect_render_state() const { return render_state; }
@@ -637,6 +638,7 @@ public:
     std::map<long, ScrByte> scr_over;                     // written bytes that nothing has drawn over yet
     std::vector<uint8> scr_ds, scr_buf, scr_known; std::vector<std::pair<int,int> > scr_rain;
     unsigned scr_gen = ~0u, scr_counter = 0; int scr_cursor = 0, scr_cx = 0, scr_cy = 0; bool scr_rain_ok = true;
+    void view_payload(U6ObjList::Mem &trial, uint8 *mf); void view_inputs(U6ObjList::Mem &trial, uint8 *v, uint16 cx, uint16 cy);
     void scr_capture(); void scr_snapshot(); bool scr_make(); int scr_peek(long lin); bool scr_poke(long lin, int v);
     bool code_write(long lin, int v);
     bool code_run(unsigned h);                           // one of these functions is entered; false: stopped
@@ -645,6 +647,7 @@ public:
     bool files_moved();                                  // the buffer all file reads go through is elsewhere, or DOS's own data changed
     bool ds_poke(int a, int v);
     bool roster_pull(int u, int n);                       // plan 113l
+    bool death_reselect(Actor *actor);                    // plan 113l
     uint8 ds3416[25] = { 0 };                             // plan 113l: ds:3416..342E, the mouse driver's block (no mouse: zeros)
     std::vector<uint8> ref_win, ref_win_known, ref_load_home; bool ref_win_on = false;
     std::vector<uint8> tile_mem, tfx[3], tfx_known[3]; std::vector<bool> bt_unknown; bool tile_alt = false; int tile_top = 0;

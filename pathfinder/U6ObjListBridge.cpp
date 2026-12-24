@@ -7490,6 +7490,28 @@ long U6ObjListBridge::f4c_corpse_signature(int r) const
 
 /* [U6 orig] 0x2B5A4 + 0x1AFFA (plan 100): the death look and the corpse, decided on the model and made on nuvie's
  * objects. The caller (u6 actor death) has set the dead flag and filters the types that are not translated. */
+/* [U6 orig] plan 113l: 0x2C4C6..0x2C4DD - the dying member is the selected one: 2CC3 one down, 0x13B62 (the worktypes, the old roster
+ * and pointer, he gets 1; 0x13AE6(0): roster[0] selected, the centre on its square, 0x1838C) before the pull and the corpse */
+bool U6ObjListBridge::death_reselect(Actor *actor)
+{
+    Game *game = Game::get_game();
+    Party *party = game->get_party();
+    const int a = actor->get_actor_num();
+    if(seq_upd)
+        { stop("the selected member died inside an update (0x13B62's 0x1838C nested: not translated)"); return false; }
+    const unsigned gen = model_generation;
+    game->get_player()->u6_remove_party_slot((uint8)party->get_member_num(actor));
+    party->u6_party_mode();
+    const int r0 = party->get_actor(0)->get_actor_num(), w = m->objw[a];
+    const bool ok = seq_update(m, m->move_flags, m->tile_damage, m->tile_damage_ctx, m->dat06e6, m->X(r0), m->Y(r0), m->Z(r0), false);
+    if(gen != model_generation) return false;
+    if(!ok || !shadow)
+        { if(shadow) stop("the selected member's death: 0x13B62's update was refused"); return false; }
+    m->objw[a] = w;                                      // (the look's word is the model's alone: the update's sync takes the actor's)
+    game->get_map_window()->u6_centre_override(false);   // (the selected actor stands on it)
+    return true;
+}
+
 bool U6ObjListBridge::actor_dies(Actor *actor, bool dismounted)
 try
 {
@@ -7586,9 +7608,21 @@ try
     Party *party = Game::get_game()->get_party();
     const bool pull = !gd_fn && !split && party->u6_count() > 16 && actor->is_in_party() && party->get_member_num(actor) != 0
                       && (party->get_member_num(actor) > 0 || ds_get(0x3533 + party->u6_count()) == a);
-    if(pull && Game::get_game()->get_player()->u6_death_selected(actor))
-        { stop("the selected member's death with more than 16 in the party (0x13B62 before the pull: not translated)"); return false; }
-    if((gd_pre && gd_pre(gd_ctx, a)) || pull)
+    const bool resel = pull && Game::get_game()->get_player()->u6_death_selected(actor);
+    if(resel && Game::get_game()->get_player()->u6_cast_win)
+        { stop("the selected member's death with more than 16 in the party inside the attack spell's window (not translated)"); return false; }
+    // plan 113l: the same with 16 or fewer (the roster goes down after the corpse, Party::remove_actor); inside an update or the attack
+    // spell's window, or with another look: nuvie's own order (U6Actor::u6_dies)
+    bool early = !pull && !gd_fn && !split && !seq_upd && actor->is_in_party() && party->get_member_num(actor) > 0 && party->u6_count() <= 16
+                 && !Game::get_game()->get_player()->u6_cast_win && !party->is_in_vehicle() && !f4c_contained.count(a)
+                 && Game::get_game()->get_player()->u6_death_selected(actor);
+    if(early)
+    {
+        early = !s.complex && s.bodies.empty() && s.self_freed < 0 && !s.aborted && !model_broken();
+        for(size_t i = 0; i < s.acts.size() && early; i++)
+            early = (s.acts[i].kind == U6Death::ACT_WORD && s.acts[i].r == a) || s.acts[i].kind == U6Combat::ACT_CREATE || s.acts[i].kind == U6Switch::ACT_OBJW;
+    }
+    if((gd_pre && gd_pre(gd_ctx, a)) || pull || early)
     {
         bool plain = !s.complex && s.bodies.empty() && s.self_freed < 0 && !s.aborted;
         for(size_t i = 0; i < s.acts.size() && plain; i++)
@@ -7614,11 +7648,18 @@ try
             { stop("death: the pull made the dead member's word 0 (0x1AFFA makes no corpse: not translated)"); return false; }
         s.objw_m1 = tp[0].seg;                           // ds:3546
     }
+    if(early)
+    {
+        actor->u6_set_worktype_byte(0);                  // 0x2C49F; 0x13BD1's 1 stays
+        death_keep_wt = a;
+        if(!death_reselect(actor)) return false;
+    }
     if(pull)
     {
         actor->u6_set_worktype_byte(0);                  // 0x2C49F, through the pointer as it is before the pull
         death_keep_wt = a;                               // (Lua's own write would go through the new one)
-        if(!party->u6_death_pull(actor))
+        if(resel && !death_reselect(actor)) return false;
+        if(!party->u6_death_pull(actor, resel))
             { stop("death: the member is not in the roster to be pulled"); return false; }
         if(m->objw[a] == 0)
             { stop("death: the pull made the dead member's word 0 (0x1AFFA makes no corpse: not translated)"); return false; }
@@ -11799,6 +11840,22 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         return (s->flags[keep_rec] & 0x18) == 0 && s->objw[keep_rec] == keep_w && s->X(keep_rec) == keep_x
                && s->Y(keep_rec) == keep_y && s->Z(keep_rec) == keep_z;
     }
+    // [U6 orig] plan 109 §512: that update wrote the vehicle's block out (0x1BD48 / 0x1BA62: word 0, the record on the
+    // free chain) - 0x2722E goes on reading and deleting r (objw[0] = 0). A record reused or deleted instead: not translated
+    bool kept_or_freed()
+    {
+        if(keep_rec < 0 || kept_record_same())
+            return true;
+        const int kr = keep_rec;
+        bool isfree = false;
+        for(int c = s->obj_free, n2 = 0; c >= 0 && c < U6ObjList::N && n2 < U6ObjList::N; c = s->nxt[c], n2++)
+            if(c == kr) { isfree = true; break; }
+        if(isfree && kr >= 0x100 && !b->record_obj(kr) && s->objw[kr] == 0)
+            { keep_freed = true; return true; }
+        hz_why = "the selected member's death in the boarding walk: the vehicle record was reused or deleted (not translated)";
+        g.undefined = true;
+        return false;
+    }
     void resync_after_resurrection()
     {
         Game *game = Game::get_game();
@@ -11884,15 +11941,27 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         if((int)(int8_t)(g.d2cc3 & 0xFF) >= di)
             g.d2cc3 = (g.d2cc3 - 1) & 0xFF;
         const int sel = g.d2c54 & 0xFF;
-        if(sel == di)
-            { hz_why = "the selected member's death with more than 16 in the party (0x13B62 before the pull: not translated)"; return; }
         Player *pl = game->get_player();
-        if(sel < g.n && pl->u6_selected_slot() != sel)   // (0x13B62 selected slot 0 in the run; nuvie's own selection follows at its end)
+        if(sel == di)
+        {   // 0x13B62 with the old roster and pointer (as death's), then the pull
+            if(b->in_seq_update())
+                { hz_why = "the selected member died inside an update (0x13B62's 0x1838C nested: not translated)"; return; }
+            pl->u6_remove_party_slot((uint8)di);
+            wt[a] = 0;
+            wt_flush();
+            sel_update = true;
+            U6Gather::party_mode(g);
+            sel_update = false;
+            if(fail || !b->active())
+                { if(hz_why.empty()) hz_why = "0x13B62's update inside the selected member's death was refused"; return; }
+            if(!kept_or_freed()) return;
+        }
+        else if(sel < g.n && pl->u6_selected_slot() != sel)   // (0x13B62 selected slot 0 in the run; nuvie's own selection follows at its end)
             pl->u6_select_raw(am->get_actor((uint8)U6Gather::rost(g, sel)));
-        wt_flush();
-        ac->u6_set_worktype_byte(0);                     // 0x2C49F, through the pointer before the pull
+        if(sel == di) wt_reload(); else wt_flush();      // (after 0x13B62 nuvie has them all, also an egg's new actor's from its 0x1838C)
+        if(sel != di) ac->u6_set_worktype_byte(0);       // 0x2C49F, through the pointer before the pull
         b->death_keep_wt = a;                            // (Lua's own write would go through the new one)
-        if(!party->u6_death_pull(ac) || !b->active())
+        if(!party->u6_death_pull(ac, sel == di) || !b->active())
             { hz_why = "a member's death with more than 16 in the party: the pull 0x2C4F1 was refused"; return; }
         if(sel > di)
             g.d2c54 = (sel - 1) & 0xFF;
@@ -11972,19 +12041,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             gr->sel_update = false;
             if(gr->fail || !gr->b->active())
                 { if(gr->hz_why.empty()) gr->hz_why = "0x13B62's update inside the selected member's death was refused"; return; }
-            // [U6 orig] plan 109 §512: that update wrote the vehicle's block out (0x1BD48 / 0x1BA62: word 0, the record on the
-            // free chain) - 0x2722E goes on reading and deleting r (objw[0] = 0). A record reused or deleted instead: not translated
-            if(gr->keep_rec >= 0 && !gr->kept_record_same())
-            {
-                int kr = gr->keep_rec;
-                bool isfree = false;
-                for(int c = gr->s->obj_free, n2 = 0; c >= 0 && c < U6ObjList::N && n2 < U6ObjList::N; c = gr->s->nxt[c], n2++)
-                    if(c == kr) { isfree = true; break; }
-                if(isfree && kr >= 0x100 && !gr->b->record_obj(kr) && gr->s->objw[kr] == 0)
-                    gr->keep_freed = true;
-                else
-                    { gr->hz_why = "the selected member's death in the boarding walk: the vehicle record was reused or deleted (not translated)"; gr->g.undefined = true; return; }
-            }
+            if(!gr->kept_or_freed()) return;
             gr->b->death_keep_wt = a;                    // 0x13BD1's WT 1 stays (no later write, 0x2C556..0x2C8BC)
         }
         if((g.d2c54 & 0xFF) > di)
@@ -20891,6 +20948,68 @@ uint8_t *U6ObjListBridge::view_seg(void *ctx, uint16_t para)
     return empty;
 }
 
+// the live actors' status, object flags and movement flags for a pass on a copy of the model
+void U6ObjListBridge::view_payload(U6ObjList::Mem &trial, uint8 *mf)
+{
+    ActorManager *am=Game::get_game()->get_actor_manager();
+    for(int a=0; a<0x100; ++a)
+    {
+        Actor *o=am->get_actor((uint8)a);
+        mf[a]=o ? o->get_movement_flags() : 0;
+        // Original object flags of map records remain authoritative; refresh live actor payload only.
+        if(o && o->get_obj_n() && trial.objw[a] && !u6ol_dead_proxy(trial,a,o))
+        {
+            trial.astat[a]=o->u6_status_byte();
+            // (plan 109 §393: an F4c-1 A record's flags byte is the block object's, not the hidden member's)
+            if(!f4c_contained.count(a))
+            trial.flags[a]=(trial.flags[a]&0x18)|(o->u6_obj_flags_byte()&~0x18);
+        }
+    }
+}
+
+// the view image's inputs of 0x18F86 / 0x1CB82
+void U6ObjListBridge::view_inputs(U6ObjList::Mem &trial, uint8 *v, uint16 cx, uint16 cy)
+{
+    U6Layer::ww(v,0x2C56,cx); U6Layer::ww(v,0x2C58,cy); U6Layer::ww(v,0x5E8,view_special);
+    v[0x2C55]=view_light;
+    v[0x2C5D]=(uint8)Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_INFRAVISION);
+    memcpy(v+0x8E51,trial.terrain.tiles,sizeof(trial.terrain.tiles));
+    U6Layer::ww(v,0x5E4,trial.terrain.offset_x); U6Layer::ww(v,0x5E6,trial.terrain.offset_y);
+}
+
+/* [U6 orig] plan 113l: 0x1CB82 inside the hit flash 0x2C20F (before and after its screen): the view tables only - a tile it writes on a
+ * square stays for the next pass. nuvie draws its own HitEffect; the model and render_state wait for the redraw the flash asks for */
+void U6ObjListBridge::view_pass()
+{
+    if(!shadow || view_ds.empty()) return;
+    std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(*m));
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    for(int i = 1; i < 0x100; i++)                       // (sync_payload's words)
+    {
+        Actor *a = am->get_actor((uint8)i);
+        if(!f4c_contained.count(i) && a && a->get_obj_n() != 0 && trial->objw[i] != 0 && !u6ol_dead_proxy(*trial, i, a)) trial->objw[i] = u6_objw_actor(a);
+    }
+    for(int r = 0x100; r < U6ObjList::N; r++)
+        if(rec_obj[r] && destroyed_bound.find(rec_obj[r]) == destroyed_bound.end()) trial->objw[r] = u6_objw(rec_obj[r]);
+    uint8 mf[0x100];
+    view_payload(*trial, mf);
+    uint16 cx, cy;
+    Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
+    view_inputs(*trial, &view_ds[0], cx, cy);
+    U6Layer::Mem lm = { &view_ds[0], view_seg, this };
+    U6Render::State next = render_state;
+    RenderHost none;
+    U6View::render(*trial, next, mf, none, lm, false);
+}
+
+// 0x1C93C
+void U6ObjListBridge::view_tile(int mode, int row, int col, int tile)
+{
+    if(!shadow || view_ds.empty()) return;
+    U6Layer::Mem lm = { &view_ds[0], view_seg, this };
+    U6Layer::insert(lm, (uint16)mode, (uint16)row, (uint16)col, (uint16)tile);
+}
+
 bool U6ObjListBridge::effect_render(bool full)
 {
     if(!shadow || cmd_on || !txns.empty()) return false;
@@ -20900,19 +21019,7 @@ bool U6ObjListBridge::effect_render(bool full)
     ActorManager *am=Game::get_game()->get_actor_manager();
     std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(*m));
     uint8 mf[0x100];
-    for(int a=0; a<0x100; ++a)
-    {
-        Actor *o=am->get_actor((uint8)a);
-        mf[a]=o ? o->get_movement_flags() : 0;
-        // Original object flags of map records remain authoritative; refresh live actor payload only.
-        if(o && o->get_obj_n() && trial->objw[a] && !u6ol_dead_proxy(*trial,a,o))
-        {
-            trial->astat[a]=o->u6_status_byte();
-            // (plan 109 §393: an F4c-1 A record's flags byte is the block object's, not the hidden member's)
-            if(!f4c_contained.count(a))
-            trial->flags[a]=(trial->flags[a]&0x18)|(o->u6_obj_flags_byte()&~0x18);
-        }
-    }
+    view_payload(*trial,mf);
     uint16 cx,cy;
     Game::get_game()->get_map_window()->u6_effect_centre(cx,cy);
     U6Render::State next=render_state;
@@ -20927,11 +21034,7 @@ bool U6ObjListBridge::effect_render(bool full)
         // the terrain of the model's window
         vtrial=view_ds;
         uint8 *v=&vtrial[0];
-        U6Layer::ww(v,0x2C56,cx); U6Layer::ww(v,0x2C58,cy); U6Layer::ww(v,0x5E8,view_special);
-        v[0x2C55]=view_light;
-        v[0x2C5D]=(uint8)Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_INFRAVISION);
-        memcpy(v+0x8E51,trial->terrain.tiles,sizeof(trial->terrain.tiles));
-        U6Layer::ww(v,0x5E4,trial->terrain.offset_x); U6Layer::ww(v,0x5E6,trial->terrain.offset_y);
+        view_inputs(*trial,v,cx,cy);
         U6Layer::Mem lm={v,view_seg,this};
         if(full && view_dumps < view_dump_max(6)) view_dump("pre",vtrial,*trial,mf,"U6_VIEW_DUMP",view_dumps);
         if(!full && view_special && view_rdumps < view_dump_max(4)) view_dump("pre",vtrial,*trial,mf,"U6_VIEW_DUMP_RENDER",view_rdumps);

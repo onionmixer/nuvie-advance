@@ -444,14 +444,15 @@ bool Party::u6_pull_past(int i)
  return U6ObjListBridge::get()->active();
 }
 
-bool Party::u6_death_pull(Actor *actor)
+// reselected: he was the selected one - 0x13B62 ran, 2CC3 / 2C54 are done
+bool Party::u6_death_pull(Actor *actor, bool reselected)
 {
  u6_raw_sync();
  for(int i = 1; i <= num_in_party; i++)                  // (0x2C4B8: slot n too)
    if((i < num_in_party ? (int)member[i].actor->id_n : U6ObjListBridge::get()->ds_get(0x3533 + i)) == actor->id_n)
     {
      Player *player = game->get_player();
-     player->u6_remove_party_slot(i);
+     if(!reselected) player->u6_remove_party_slot(i);
      if(player->u6_cast_win && player->u6_cast_sel > i)
        player->u6_cast_sel--;
      if(!u6_pull_past(i))
