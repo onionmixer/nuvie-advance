@@ -148,6 +148,7 @@ static int nscript_actor_u6_has_ammo(lua_State *L);
 static int nscript_actor_u6_dies(lua_State *L);
 static int nscript_actor_u6_dismount(lua_State *L);
 static int nscript_actor_u6_restore_word(lua_State *L);
+static int nscript_actor_u6_dead_rolled(lua_State *L);
 static int nscript_actor_u6_hit(lua_State *L);
 static int nscript_actor_u6_name(lua_State *L);
 static int nscript_actor_u6_record_quality(lua_State *L);
@@ -205,6 +206,7 @@ static const struct luaL_Reg nscript_actorlib_f[] =
    { "u6_dies", nscript_actor_u6_dies },
    { "u6_dismount", nscript_actor_u6_dismount },
    { "u6_restore_word", nscript_actor_u6_restore_word },
+   { "u6_dead_rolled", nscript_actor_u6_dead_rolled },
    { "u6_hit", nscript_actor_u6_hit },
    { "u6_name", nscript_actor_u6_name },
    { "u6_record_quality", nscript_actor_u6_record_quality },
@@ -1855,6 +1857,15 @@ static int nscript_actor_get_u6_saved_word(Actor *actor, lua_State *L)
 }
 
 // [U6 orig] an explicit raw word restoration (0x13705 / 0x2CBE5), with no status / worktype setter effects.
+// plan 113b
+static int nscript_actor_u6_dead_rolled(lua_State *L)
+{
+   Actor *actor = nscript_get_actor_from_args(L);
+   if(actor != NULL)
+      U6ObjListBridge::get()->dead_rolled(actor, (uint8)luaL_checkinteger(L, 2));
+   return 0;
+}
+
 static int nscript_actor_u6_restore_word(lua_State *L)
 {
    Actor *actor = nscript_get_actor_from_args(L);

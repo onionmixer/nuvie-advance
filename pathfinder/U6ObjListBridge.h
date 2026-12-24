@@ -129,6 +129,7 @@ public:
     void sched_ds1a2(uint8 out[0x108]);                    // S6-0: ds:01A2-02A9 now
     void actor_word_written(Actor *a); // explicit original word write, including record 0 / a restored zero word
     void actor_hit_result(Actor *a, bool wrote_word, int pending);
+    void dead_rolled(Actor *a, uint8 cleared);       // plan 113b: the time step's status rolls on a dead actor, into its record
     void status_sync(Actor *a);       // plan 109i-42 §45: nuvie's status byte into the model (a conversation JOIN / LEAVE)
     Obj *horse_converse_old_back() const { return hc_old_back; }   // plan 109i-42 §60: the buyer's back that 0x34AC1 leaves behind
     bool horse_converse_old_back_temp() const { return hc_old_back && hc_old_rec >= 0 && (m->flags[hc_old_rec] & 0x20); } // plan 109i-42 §62

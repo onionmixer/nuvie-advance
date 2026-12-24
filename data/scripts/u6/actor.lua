@@ -2697,6 +2697,8 @@ function advance_time(num_turns, turn_loop)
 end
 
 function actor_update_flags(actor, ring_kept)
+	-- (plan 113b)
+	local was_dead, had_inv, had_cur, had_chm = not actor.alive, actor.visible == false, actor.cursed == true, actor.charmed == true
 
 	local random = math.random
 	-- [U6 orig] plan 109 §393 (F4c-1 A): the invisibility / curse / charm timers (13305:141-192), 0x2B448 / 0x2B3D7's curse
@@ -2723,7 +2725,8 @@ function actor_update_flags(actor, ring_kept)
 		return s - 3
 	end
 
-	if a_mode and actor.alive then
+	-- [U6 orig] plan 113b: 0x13305:57-231 tests the word only - a dead actor rolls too, and a poisoned one is "hit" at 0 HP
+	if a_mode then
 		-- (the ring flag local_a: the equipment walk has stopped before for a record with such a child, §385)
 		if a_inv and not ring_kept and random(0, 0x3f) == 0 then   -- [U6 orig] 13305:141 local_a == 0 (§443)
 			if int_adj() <= random(1, 0x1e) then u6_f4c_a_flags_clear(actor, 0x02) end
@@ -2747,7 +2750,7 @@ function actor_update_flags(actor, ring_kept)
 		end
 	end
 
-	if actor.alive then
+	do
 		-- [U6 orig] status timer 0x13305:83/141: the invisibility wear-off is skipped while a party member's
 		-- [U6 orig] invisibility ring (0x102) survives its own 1/1001 vanish roll (local_a, tested before the draw; plan 112u).
 		if not a_mode and actor.visible == false and not ring_kept and random(0, 0x3f) == 0 then
@@ -2792,6 +2795,10 @@ function actor_update_flags(actor, ring_kept)
 			local _, hit_ok = actor_hit(actor, 1) -- 0x1968 stays 1; the original hit rectangle itself limits display
 			if hit_ok == false then return false end
 		end
+	end
+	if was_dead and not actor.alive then
+		-- (the parked record's bytes, which a save writes: its status and the flags just rolled away)
+		Actor.u6_dead_rolled(actor, (had_inv and actor.visible and 0x02 or 0) + (had_chm and not actor.charmed and 0x04 or 0) + (had_cur and not actor.cursed and 0x40 or 0))
 	end
 
 end

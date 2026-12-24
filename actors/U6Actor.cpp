@@ -785,8 +785,12 @@ bool U6Actor::u6_hit(bool show)
  // object (F4c-1 A) the raw bytes, not the hidden actor's square
  int hx = x, hy = y;
  { int aw, af; bool ab, ac; if(bridge->f4c_a_info(this, &aw, &af, &ab, &ac) || bridge->aboard_member(id_n)) bridge->actor_record_xy(this, hx, hy); }   // (plan 109 §459: aboard too)
+ // [U6 orig] plan 113b: a dead actor's record is on level 0xF, its X / Y masked there - 0x2C20F tests only X / Y
+ const bool dead = !is_alive();
+ if(dead && active) { hx = bridge->model().X(id_n); hy = bridge->model().Y(id_n); }
  U6Hit::State s; s.actor = id_n; s.x = hx; s.y = hy; s.show = show ? 1 : 0;
  uint16 cx,cy; g->get_map_window()->u6_effect_centre(cx,cy); s.cx = cx; s.cy = cy;
+ if(dead && !active) s.x = cx + 0x40; // (no record: the place is not known, nothing is drawn)
  s.pending = bridge->effect_pending(); hit_read(s,this);
  HitDisplayScope scope(bridge,g->get_map_window());
  hit_trace(s,"display");

@@ -3739,6 +3739,22 @@ void U6ObjListBridge::status_sync(Actor *a)
         m->astat[a->get_actor_num()] = a->u6_status_byte();
 }
 
+// [U6 orig] plan 113b: 0x13305's rolls on a dead actor write its parked record's status and flags (nuvie's copies are not
+// read back from a dead proxy elsewhere)
+void U6ObjListBridge::dead_rolled(Actor *a, uint8 cleared)
+{
+    if(!a || a->is_alive())
+        return;
+    if(a->get_x() == 0 && a->get_y() == 0 && a->get_z() == 0)
+        a->hide(); // (nuvie's cleared invisibility would draw the parked one; a vine dead in place stays shown)
+    const int i = a->get_actor_num();
+    if(!shadow || !m || m->objw[i] == 0)
+        return;
+    m->astat[i] = a->u6_status_byte();
+    if(!f4c_contained.count(i))
+        m->flags[i] &= ~cleared; // (invisible 2, charmed 4, cursed 0x40)
+}
+
 // [U6 orig] plan 109i-42 §45: the gatherings write the model's status bytes back (teleport 0x183B2, the rest's passes), so
 // they start from nuvie's: the party members (any level, as vehicle_sync_status) and the living actors on the map (the
 // rule of effect_render / save_prepare - level 0xF keeps the model's)
@@ -7444,6 +7460,9 @@ try
     }
     m->objw[a] = u6_objw_actor(actor);
     m->astat[a] |= 0x10;                                 // 0x2C411
+    // [U6 orig] plan 113b: ds:A0AB is the record's own - a curse / charm set since the last payload sync is in it (and in the corpse)
+    if(!f4c_contained.count(a) && !split)
+        m->flags[a] = (m->flags[a] & ~0x44) | (actor->u6_obj_flags_byte() & 0x44);
     m->flags[a] &= 0xFD;                                 // 0x2C490
     int t0 = m->objw[a] & 0x3FF, pf0 = m->pred_fail;
     // [U6 orig] the slimes 0x1A081 reads (plan 106): words and the dead bit from nuvie, which owns them
