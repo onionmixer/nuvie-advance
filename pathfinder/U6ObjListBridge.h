@@ -112,7 +112,7 @@ public:
     int sched_f17a1 = 0;                                       // S6d-2: ds:17A1 for the next live schedule run
     uint8 planner_ws[0x1280]; uint8 planner_known[0x1280] = {0};   // S6e-2: the live planner's writes since the last 0x1297E
     std::vector<uint8> bb_drawn, bb_drawn_known; unsigned bb_drawn_gen = ~0u;   // S6e-2: what 0x1297E last drew
-    void bb_capture();                                         // S6e-2: MapWindow::u6_effect_screen
+    void bb_capture(bool shown);                                         // S6e-2: MapWindow::u6_effect_screen
     bool bb_render_now(std::vector<uint8> &buf, std::vector<uint8> &known);
     void bb_fill_rest(U6ObjList::Mem &x);
     bool sched_outside_live(int a);                            // S6c: 0x2AB7A's out-of-window branch
@@ -632,6 +632,12 @@ public:
     // plan 112t: the program's code bytes written over: address -> the byte the program has there, the functions it runs in (U6RefCode)
     struct CodeByte { uint8 was; unsigned guards; };
     std::map<long, CodeByte> code_alt; unsigned code_active = 0; bool dos_alt = false; int ds3543 = 0;
+    // plan 113l: the visible screen (A000:0, MCGA) where an altered table pointer leads: the last 1297E(1)'s map window, the text window
+    struct ScrByte { uint8 v; unsigned lines; int ch; };
+    std::map<long, ScrByte> scr_over;                     // written bytes that nothing has drawn over yet
+    std::vector<uint8> scr_ds, scr_buf, scr_known; std::vector<std::pair<int,int> > scr_rain;
+    unsigned scr_gen = ~0u, scr_counter = 0; int scr_cursor = 0, scr_cx = 0, scr_cy = 0; bool scr_rain_ok = true;
+    void scr_capture(); void scr_snapshot(); bool scr_make(); int scr_peek(long lin); bool scr_poke(long lin, int v);
     bool code_write(long lin, int v);
     bool code_run(unsigned h);                           // one of these functions is entered; false: stopped
     void code_command(unsigned h);                       // ... by the player's next command

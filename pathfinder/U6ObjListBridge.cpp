@@ -2061,9 +2061,10 @@ bool U6ObjListBridge::bb_render_now(std::vector<uint8> &buf, std::vector<uint8> 
 }
 
 /* plan 109 S6e-2: 0x1297E ran (u6_effect_screen) - the drawn buffer is kept, the planner's scratch is drawn over */
-void U6ObjListBridge::bb_capture()
+void U6ObjListBridge::bb_capture(bool shown)
 {
     if(!shadow) return;
+    if(shown) scr_capture();                              // plan 113l: 1297E(0) draws the buffer only, 1297E(1) copies it to the screen
     std::vector<uint8> buf, known;
     if(!bb_render_now(buf, known)) { bb_drawn.clear(); return; }
     bb_drawn.swap(buf); bb_drawn_known.swap(known); bb_drawn_gen = model_generation;
@@ -15537,13 +15538,90 @@ int U6ObjListBridge::ref_peek(long lin)
         return (size_t)(lin - REF_MAPTILES) < ref_mapt.size() ? ref_mapt[lin - REF_MAPTILES] : -1;
     }
     if(lin >= 0 && lin < REF_DS) { ref_low_load(); return ref_low[lin]; }
+    if(lin >= 0xA0000 && lin < 0xA0000 + 64000) return scr_peek(lin);
     return -1;
+}
+
+// ---- plan 113l: the visible screen ----------------------------------------------------------------------------------
+// [U6 orig] a party of more than 20 pulled together (0x2C4F1) makes the worktype pointer A054:A900: every actor's worktype is a pixel of
+// rows 139 / 140 - the map window (8..167, both axes: 1297E(1) copies the back buffer to the same place), the text window (176..311 x
+// 112..191: characters 0x48 on 0x31) and black frame. A written byte stays until something is drawn over it. (Not followed: a drawn
+// flight's clipped copies and a quake's shifted ones - 12C6C's 1297E(1) comes right after both.)
+void U6ObjListBridge::scr_capture()
+{
+    for(std::map<long, ScrByte>::iterator i = scr_over.begin(); i != scr_over.end(); )
+    {
+        const int x = (int)((i->first - 0xA0000) % 320), y = (int)((i->first - 0xA0000) / 320);
+        if(x >= 8 && x <= 167 && y >= 8 && y <= 167) scr_over.erase(i++); else ++i;
+    }
+    scr_snapshot();
+}
+
+void U6ObjListBridge::scr_snapshot()
+{
+    MapWindow *mw = Game::get_game()->get_map_window();
+    scr_ds = view_ds; scr_gen = model_generation; scr_counter = idle_counter;
+    scr_cursor = mw->u6_cursor_drawn(scr_cx, scr_cy);
+    scr_rain.clear();
+    scr_rain_ok = Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) == 0 || mw->u6_rain_points(scr_rain);
+    scr_buf.clear();                                      // (drawn when a byte is asked for)
+}
+
+bool U6ObjListBridge::scr_make()
+{
+    if(scr_gen != model_generation || scr_ds.empty()) scr_snapshot();   // (no frame of this model yet: the load's own; what was written stays)
+    if(!scr_buf.empty()) return true;
+    if(scr_ds.empty() || !bb_load() || !scr_rain_ok) return false;
+    U6BackBuffer::Tiles wt;
+    const bool water = U6BackBuffer::animated(bb_tiles, scr_counter, wt);
+    scr_buf.assign(U6BackBuffer::SIZE, 0); scr_known.assign(U6BackBuffer::SIZE, 0);
+    if(!U6BackBuffer::render(water ? wt : bb_tiles, &scr_ds[0], &scr_buf[0], &scr_known[0], false)) { scr_buf.clear(); return false; }
+    for(size_t i = 0; i < scr_rain.size(); i++)           // 1297E:46-57: colour 8, XOR; then the cursor, then the border (again: render's own lies below)
+    {
+        const int x = scr_rain[i].first, y = scr_rain[i].second;
+        if(x >= 0 && x < U6BackBuffer::W && y >= 0 && y < U6BackBuffer::W) scr_buf[y * U6BackBuffer::W + x] ^= 8;
+    }
+    if(scr_cursor && scr_cx >= 0 && scr_cx < 11 && scr_cy >= 0 && scr_cy < 11)
+        U6BackBuffer::blit(bb_tiles, &scr_buf[0], scr_cy * 16, scr_cx * 16, (uint16)scr_cursor);
+    U6BackBuffer::border(bb_tiles, &scr_buf[0]);
+    return true;
+}
+
+int U6ObjListBridge::scr_peek(long lin)
+{
+    const int x = (int)((lin - 0xA0000) % 320), y = (int)((lin - 0xA0000) / 320);
+    MsgScroll *ms = Game::get_game()->get_scroll();
+    const bool text = x >= 176 && x < 312 && y >= 112 && y < 192;
+    const int ch = text ? ms->u6_cell_char((uint16)((x - 176) >> 3), (uint16)((y - 112) >> 3)) : 0;
+    std::map<long, ScrByte>::iterator o = scr_over.find(lin);
+    if(o != scr_over.end())
+    {
+        if(!text || (o->second.lines == ms->u6_lines && o->second.ch == ch)) return o->second.v;
+        scr_over.erase(o);
+    }
+    if(x >= 8 && x <= 167 && y >= 8 && y <= 167)
+        return scr_make() && scr_known[y * U6BackBuffer::W + x] ? scr_buf[y * U6BackBuffer::W + x] : -1;
+    if(text) return drv_load() ? (ch && (drv_peek(0x3F40 + 8 * (ch & 0x7F) + ((y - 112) & 7)) >> (7 - (x & 7)) & 1) ? 0x48 : 0x31) : -1;
+    if(y >= 112 && y < 168 && (x < 8 || (x >= 168 && x < 176) || x >= 312)) return 0;
+    return -1;
+}
+
+bool U6ObjListBridge::scr_poke(long lin, int v)
+{
+    const int x = (int)((lin - 0xA0000) % 320), y = (int)((lin - 0xA0000) / 320);
+    if(scr_peek(lin) < 0) return false;
+    MsgScroll *ms = Game::get_game()->get_scroll();
+    ScrByte b; b.v = (uint8)v; b.lines = ms->u6_lines;
+    b.ch = x >= 176 && x < 312 && y >= 112 && y < 192 ? ms->u6_cell_char((uint16)((x - 176) >> 3), (uint16)((y - 112) >> 3)) : 0;
+    scr_over[lin] = b;
+    return true;
 }
 
 bool U6ObjListBridge::ref_poke(long lin, int v)
 {
     ref_init();
     v &= 0xFF;
+    if(lin >= 0xA0000 && lin < 0xA0000 + 64000 && scr_poke(lin, v)) return true;
     if(lin >= REF_DS && lin < REF_DS + 0x10000)
     {
         const bool ok = ds_put((int)(lin - REF_DS), v);
@@ -15601,7 +15679,7 @@ bool U6ObjListBridge::ref_poke(long lin, int v)
     if(((lin >= REF_CODE && lin < REF_DS) || (lin >= REF_DRV && lin < REF_TILES)) && code_write(lin, v)) return true;
     char b[200];
     snprintf(b, sizeof(b), "a write through an altered table pointer to %05lX (%s: the original runs on with it changed, not translated)", lin,
-             lin < 0x400 ? "an interrupt vector" : lin < 0x500 ? "the BIOS's variables" : lin < REF_CODE ? "DOS's own data" : lin < REF_DS ? "the program's code" : lin < REF_TILES ? "the code of the display or the music driver" : "the tile caches");
+             lin < 0x400 ? "an interrupt vector" : lin < 0x500 ? "the BIOS's variables" : lin < REF_CODE ? "DOS's own data" : lin < REF_DS ? "the program's code" : lin < REF_TILES ? "the code of the display or the music driver" : lin < 0xA0000 ? "the tile caches" : "the screen");
     stop(b);
     return false;
 }

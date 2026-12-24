@@ -6394,6 +6394,11 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"omon-tables")) { fprintf(stderr,"SELFTEST TAB %s %s\n",luaL_checkstring(L,2),b->selftest_omon_tables().c_str()); return 0; } // plan 112r (test only, read-only): the per-actor tables, the window, the blocks after ds:3544
     else if(!strcmp(op,"roster-bytes")) { // plan 113k (test only, read-only): ds:3533..3542
         std::string s; char e[4]; for(int i=0;i<16;i++) { snprintf(e,sizeof(e),"%02x",g->get_party()->u6_raw_roster()[i]); s+=e; } snprintf(e,sizeof(e),"%02x",b->ds_get(0x3543)&0xFF); s+=e; lua_pushstring(L,s.c_str()); return 1; }
+    else if(!strcmp(op,"tab-put")) { b->tab_put(0,luaL_checkinteger(L,2),luaL_checkinteger(L,3)); return 0; } // plan 113l (test only): a worktype byte
+    else if(!strcmp(op,"tab-bytes")) { // plan 113l (test only, read-only): the 256 worktypes through the pointer as it is, the idle counter of the shown frame
+        std::string s; char e[8]; for(int i=0;i<256;i++) { snprintf(e,sizeof(e),"%02x",b->tab_get(0,i)&0xFF); s+=e; } snprintf(e,sizeof(e)," %u",b->effect_idle_counter()); s+=e;
+        lua_pushstring(L,s.c_str()); return 1; }
+    else if(!strcmp(op,"screen-n")) { lua_pushboolean(L,g->get_map_window()->u6_effect_screen(luaL_checkinteger(L,2))); return 1; } // plan 113l (test only): 0x1297E(n)
     else if(!strcmp(op,"ds-bytes")) { // plan 113l (test only, read-only): n bytes from ds:a ("--": not known)
         std::string s; char e[4]; const int a=luaL_checkinteger(L,2),n=luaL_checkinteger(L,3); for(int i=0;i<n;i++) { const int v=b->ds_get(a+i); if(v<0) s+="--"; else { snprintf(e,sizeof(e),"%02x",v&0xFF); s+=e; } }
         lua_pushstring(L,s.c_str()); return 1; }

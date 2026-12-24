@@ -1776,7 +1776,7 @@ bool MapWindow::u6_effect_screen(int n)
 	game->get_gui()->force_full_redraw();
 	game->get_gui()->Display();
 	if(generation != bridge->generation() || (active && !bridge->active())) return false;
-	bridge->bb_capture();   // [U6 orig] plan 109 S6e-2: what 0x1297E drew into the back buffer (9E39 [0, 0x7900))
+	bridge->bb_capture(n != 0);   // [U6 orig] plan 109 S6e-2: what 0x1297E drew into the back buffer (9E39 [0, 0x7900))
 	game->get_screen()->update();
 	if(exchange) bridge->effect_exchange(0);
 	if(getenv("U6_OBJLIST_TRACE"))
@@ -1828,6 +1828,15 @@ void MapWindow::random_rain_point(uint16 &x, uint16 &y)
 			x = game->get_game_x_offset() + NUVIE_RAND()%(game->get_game_width() - 2);
 		y = game->get_game_y_offset() + NUVIE_RAND()%(game->get_game_height() - 2);
 	}
+}
+
+bool MapWindow::u6_rain_points(std::vector<std::pair<int,int> > &out) const
+{
+	const U6HitRainFrame *frame = !u6_hit_rain_frames.empty() ? &u6_hit_rain_frames.back() : &u6_normal_rain;
+	if(!frame->sampled) return false;
+	for(size_t i = 0; i < frame->points.size(); i++)
+		out.push_back(std::make_pair((int)frame->points[i].x - game->get_game_x_offset(), (int)frame->points[i].y - game->get_game_y_offset()));
+	return true;
 }
 
 void MapWindow::drawRain()

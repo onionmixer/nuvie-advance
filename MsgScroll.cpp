@@ -725,8 +725,23 @@ void MsgScroll::delete_front_line()
 	delete msg_line_front;
 }
 
+int MsgScroll::u6_cell_char(uint16 col, uint16 row)
+{
+ std::list<MsgLine *>::iterator l = msg_buf.begin();
+ for(uint32 i = 0; i < (uint32)display_pos + row && l != msg_buf.end(); i++) l++;
+ if(l == msg_buf.end()) return 0;
+ uint32 at = 0;
+ for(std::list<MsgText *>::iterator t = (*l)->text.begin(); t != (*l)->text.end(); t++)
+   {
+    if(col < at + (*t)->s.length()) return (uint8)(*t)->s[col - at];
+    at += (*t)->s.length();
+   }
+ return 0;
+}
+
 MsgLine *MsgScroll::add_new_line()
 {
+ u6_lines++;
  MsgLine *msg_line = new MsgLine();
  msg_buf.push_back(msg_line);
  line_count++;

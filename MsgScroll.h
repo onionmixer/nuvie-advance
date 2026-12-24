@@ -210,6 +210,8 @@ private:
  void set_using_target_cursor(bool val) { using_target_cursor = val; }
 
  void process_holding_buffer();
+ unsigned u6_lines = 0;               // plan 113l: lines begun so far
+ int u6_cell_char(uint16 col, uint16 row); // plan 113l: the character shown in a cell of the text window (0: none)
 
  MsgText *holding_buffer_get_token();
  bool is_holding_buffer_empty() { return holding_buffer.empty(); }
