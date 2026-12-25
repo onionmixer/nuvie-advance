@@ -3836,6 +3836,7 @@ static int nscript_u6_sched_live(lua_State *L)
    {
       const char *f = luaL_checkstring(L, 2);
       if(!strcmp(f, "case")) { lua_pushboolean(L, b->code_case(luaL_checkinteger(L, 3))); return 1; } // S3c-3a: 0x29BDA's case
+      if(!strcmp(f, "avg")) { lua_pushboolean(L, b->code_changed(0x22A99, 0x02)); return 1; } // S3c-2c: 0x2A857
       const U6RefCode::Guards h = !strcmp(f, "tile") ? U6RefCode::H_TILE : !strcmp(f, "raise") ? U6RefCode::H_RAISE : !strcmp(f, "equip") ? U6RefCode::H_EQUIP : 0;
       if(!strcmp(f, "wait") || !strcmp(f, "hour")) { b->code_use(f[0] == 'w' ? U6ObjListBridge::CodeFate::WAIT : U6ObjListBridge::CodeFate::HOUR); lua_pushboolean(L, b->active()); return 1; } // S3c-2
       if(!strcmp(f, "select")) { U6ObjListBridge::CodeScope code(b, U6RefCode::H_SELECT); lua_pushboolean(L, code.ok); return 1; } // S3c-1: 0x13AF3
@@ -6488,6 +6489,8 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"ref-bytes")) { // plan 113s (test only, read-only): n bytes of the reference environment's memory from a linear address ("--": not known)
         std::string s; char e[4]; const long a=(long)luaL_checkinteger(L,2); const int n=luaL_checkinteger(L,3); for(int i=0;i<n;i++) { const int v=b->ref_peek(a+i); if(v<0) s+="--"; else { snprintf(e,sizeof(e),"%02x",v&0xFF); s+=e; } }
         lua_pushstring(L,s.c_str()); return 1; }
+    else if(!strcmp(op,"ref-poke")) { lua_pushboolean(L,b->selftest_ref_poke((long)luaL_checkinteger(L,2),luaL_checkinteger(L,3))); return 1; } // plan 113s S3c-2c (test only)
+    else if(!strcmp(op,"tile-data")) { const Tile *t=g->get_tile_manager()->get_tile(luaL_checkinteger(L,2)); std::string h; char e[4]; for(int i=0;i<256;i++) { snprintf(e,sizeof(e),"%02x",t->data[i]); h+=e; } lua_pushstring(L,h.c_str()); return 1; } // (test only)
     else if(!strcmp(op,"code-poke")) { const long a=(long)luaL_checkinteger(L,2); const int v=b->ref_peek(a); lua_pushboolean(L,lua_isnoneornil(L,3)?b->selftest_code_poke(a,(v<0?0:v)^0xFF):b->ref_poke(a,(int)luaL_checkinteger(L,3))); { char act[24]; snprintf(act,sizeof(act),"%llX",b->selftest_code_active()); lua_pushstring(L,act); } lua_pushboolean(L,b->active()); return 3; } // plan 113s S3 (test only): an altered code byte, as code_write takes it (S3c-1: with this value, as a write through an altered pointer)
     else if(!strcmp(op,"written-blocks")) { const U6ObjList::Mem &mm=b->model(); std::string t; char c[8]; // plan 113p (test only, read-only): the blocks written out since the load - block:records
         for(std::map<int,std::vector<U6ObjList::Rec8> >::const_iterator i=mm.tmp_files.begin(); i!=mm.tmp_files.end(); ++i) if(mm.tmp_flag[i->first]) {

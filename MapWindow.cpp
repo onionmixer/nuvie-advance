@@ -1065,7 +1065,7 @@ void MapWindow::Display(bool full_redraw)
 // uint16 map_width;
  Tile *tile;
  if(game_type == NUVIE_GAME_U6)
-   U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::PICTURE); // plan 113s S3c-1: 0x1297E - a transparent tile is always there
+   U6ObjListBridge::get()->code_picture(u6_screen_n); // plan 113s S3c-2c: 0x1297E's tiles
  //unsigned char *ptr;
 
  // [U6 orig] plan 109 §513 R2b-2b3b-1c: with ds:ECC4 lo = 0 left behind (R2b-2b3b-1a) 0x1297E's compose calls 0x128E1 for a cell
@@ -1676,7 +1676,7 @@ void MapWindow::u6_hit_display_end()
 
 void MapWindow::u6_hit_rain_screen(bool next_screen, int n)
 {
-	if(game_type == NUVIE_GAME_U6) U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::PICTURE); // plan 113s S3c-1: 0x1297E's tiles before its rain
+	if(game_type == NUVIE_GAME_U6) U6ObjListBridge::get()->code_picture(n); // plan 113s S3c-1: 0x1297E's tiles before its rain
 	if(n != 0 && game_type == NUVIE_GAME_U6 && game->get_event() && game->get_event()->u6_focus2_frame())
 		{ U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_FOCUS); } // plan 113s S3c-3a: 0x12ACF
 	U6HitRainFrame &frame = u6_hit_rain_frames.empty() ? u6_normal_rain : u6_hit_rain_frames.back();
@@ -1777,13 +1777,16 @@ bool MapWindow::u6_latent_clock(uint16 &cx, uint16 &cy)
 
 bool MapWindow::u6_effect_screen(int n)
 {
-	u6_hit_rain_screen(true, n);
 	U6ObjListBridge *bridge = U6ObjListBridge::get();
 	unsigned generation = bridge->generation();
 	bool active = bridge->active();
+	u6_hit_rain_screen(true, n);
+	if(n != 0 && bridge->effect_exchange() != 0) bridge->code_use(U6ObjListBridge::CodeFate::EXCHANGE); // plan 113s S3c-2c: 0x12C2F
 	bool exchange = n != 0 && bridge->effect_exchange() != 0;
 	game->get_gui()->force_full_redraw();
+	u6_screen_n = n;
 	game->get_gui()->Display();
+	u6_screen_n = 1;
 	if(generation != bridge->generation() || (active && !bridge->active())) return false;
 	bridge->bb_capture(n != 0);   // [U6 orig] plan 109 S6e-2: what 0x1297E drew into the back buffer (9E39 [0, 0x7900))
 	game->get_screen()->update();

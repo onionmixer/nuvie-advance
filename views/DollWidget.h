@@ -53,6 +53,7 @@ class DollWidget : public GUI_Widget {
  SDL_Surface *actor_doll, *doll_bg;
 
  public:
+ void u6_raw_slots(Actor *a) const; // plan 113s S3c-2c: 0x1DB44's eight slots
  DollWidget(Configuration *cfg, GUI_CallBack *callback = NULL);
  ~DollWidget();
 

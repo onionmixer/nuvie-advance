@@ -189,6 +189,7 @@ class MapWindow: public GUI_Widget
  void u6_hit_rain_screen(bool next_screen = false, int n = 1); // fresh per original screen, native redraws reuse that sample
  bool u6_rain_points(std::vector<std::pair<int,int> > &out) const; // plan 113l: the drawn frame's rain (320x200 pixels); false: not sampled yet
  int u6_cursor_drawn(int &cell_x, int &cell_y) const { cell_x = cursor_x; cell_y = cursor_y; return show_use_cursor ? 0x16C : show_cursor ? 0x16D : 0; } // plan 113l
+ int u6_screen_n = 1; // plan 113s S3c-2c: 0x1297E's argument in the frame being drawn
  bool u6_effect_screen(int n); // original 1297E screen boundary, including 2A48 consumption
  bool u6_latent_clock(uint16 &x, uint16 &y); // plan 109 §513 R2b-2b3b-1c: a frame-0 clock (tile basetile[0x9F] = 0x2BA) in the composed view
  void u6_effect_frame_begin(); // inactive compatibility starts a new native frame

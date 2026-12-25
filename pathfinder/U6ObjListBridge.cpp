@@ -310,6 +310,7 @@ struct ModelTerrainSource : U6TerrainCache::Source
     size_t read_chunks(uint32 offset, bool seek, uint32 &cursor, uint8 *out, size_t count)
     { assert(&cursor == &model.terrain.chunks_cursor); return read_data(chunk_bytes, offset, seek, cursor, out, count); }
     void end() {}
+    void lookup(uint16 z) { if(z < 2) U6ObjListBridge::get()->code_looked = true; }   // (the other levels: 0 or 1, no difference)
     void short_read() {} // original 01C6=1: ignore short reads, retaining the unread suffix
 };
 }
@@ -16660,6 +16661,7 @@ bool U6ObjListBridge::idle_tick()
 // 0x3F over what was written into the map tiles: a written shore pixel under a mask is the water's again (or what was written there)
 void U6ObjListBridge::shore_tick()
 {
+    if(!shore_next.empty()) shore_masks_take();
     std::map<long, uint8>::iterator f = ref_over.lower_bound(REF_MAPTILES);
     if((f != ref_over.end() && f->first < REF_MAPTILES_END) && bb_load())
         U6BackBuffer::shore_copies(bb_tiles, idle_counter, bb_tiles.mapt.size(), [&](size_t si, size_t di) {
@@ -17125,11 +17127,13 @@ static const U6RefCode::Guards CODE_CASES = U6RefCode::H_FIGHT | U6RefCode::H_RE
     | U6RefCode::H_TIMID | U6RefCode::H_LIKE | U6RefCode::H_UNFRIEND | U6RefCode::H_ARREST | U6RefCode::H_BRAWL | U6RefCode::H_BEG;
 
 /* [U6 orig] plan 113s S3c-1: altered bytes whose instruction ends the original - measured by running it with them (the plan's table):
- * GUARD behind a guard, GLYPH in 0x148C6 (every character of the text windows, the key wait's cursor), PICTURE in the display
- * driver's transparent tile. Only with this value, and with no other altered byte behind the same guard.
+ * GUARD behind a guard, GLYPH in 0x148C6 (every character of the text windows, the key wait's cursor), RAW in the display
+ * driver's loop for a raw tile with transparent pixels (0x257B: kind 1, a tile recoloured by word bits 0x1800). Only with this value, and with no other altered byte behind the same guard.
  * S3c-2: WAIT 0x3B832 after a tick of the timer (its counter ds:305A is not counted any more: the key wait 0x154AE, 0x2A86A), HOUR
  * 0x13305's party loop as the hour changes (without its end), IDLE 0x12023's 0x1AC (a stop by name); PORT: what it changes is made
- * where it is asked for (code_changed); NEVER: the altered instruction does the same */
+ * where it is asked for (code_changed); NEVER: the altered instruction does the same
+ * S3c-2c: EXCHANGE the driver's 0x48 (ds:2A48 set), RUNE 0x17A13's '>', CHUNK 0x18B56 (the map's blocks: the cache filled again, a square
+ * outside it) */
 const U6ObjListBridge::CodeFate *U6ObjListBridge::code_fate(long lin, int v)
 {
     static const CodeFate fate[] = {
@@ -17137,7 +17141,16 @@ const U6ObjListBridge::CodeFate *U6ObjListBridge::code_fate(long lin, int v)
         { 0x0BD99, 0x01, CodeFate::GUARD, "0x13B59", "an altered instruction: the stack is off, an illegal instruction" },
         { 0x33CC9, 0x08, CodeFate::GUARD, "0x3BA88", "an altered instruction: the noise never ends" },
         { 0x0CB39, 0x81, CodeFate::GLYPH, "0x148F9", "an altered instruction: an illegal instruction" },
-        { 0x48031, 0x08, CodeFate::PICTURE, "U6MCGA.DRV 0x2590", "an altered jump: an illegal instruction" },
+        { 0x48031, 0x08, CodeFate::RAW, "U6MCGA.DRV 0x2590", "an altered jump: an illegal instruction" },
+        { 0x48032, 0x04, CodeFate::RAW, "U6MCGA.DRV 0x2592", NULL },
+        { 0x48432, 0x00, CodeFate::EXCHANGE, "U6MCGA.DRV 0x2991", NULL },
+        // the direct branch of the driver's 0x09: every caller (128E1, 12A7B, 15250, 397A4) sets cs:[0x61] first
+        { 0x4853A, 0xA4, CodeFate::NEVER, "U6MCGA.DRV 0x2A9A", NULL },
+        { 0x0AA9A, 0x80, CodeFate::IDLE, "0x1285A", NULL },
+        { 0x0FCA2, 0x00, CodeFate::RUNE, "0x17A62", NULL },
+        { 0x10D99, 0x01, CodeFate::CHUNK, "0x18B56", NULL },
+        { 0x22A99, 0x02, CodeFate::PORT, "0x2A857", NULL },   // actor.lua's actor_calculate_avg_coords
+        { 0x33AF7, 0x81, CodeFate::NEVER, "0x3B8B6", NULL },  // another count for the noise's empty loop
         { 0x33A99, 0x02, CodeFate::WAIT, "0x3B832", "the altered timer interrupt counts elsewhere: the wait never ends" },
         { 0x0BA99, 0x02, CodeFate::HOUR, "0x13859", "an altered jump: the party loop never ends" },
         { 0x0AA99, 0x02, CodeFate::IDLE, "0x12858", NULL },
@@ -17174,6 +17187,54 @@ void U6ObjListBridge::code_use(int when)
         }
 }
 
+bool U6ObjListBridge::code_raw(int word)
+{
+    if(!shadow || code_late.empty()) return false;
+    const bool end = code_changed(0x48031, 0x08), row = code_changed(0x48032, 0x04);
+    if(!end && !row) return false;
+    uint8 pic[256];
+    const int kind = drv_bytes(word & 0x7FF, pic);
+    if(!(word & 0x1800) && kind != 1) return false;
+    // (an object tile's place in the driver's cache, whose bytes are not known here: the file's picture)
+    const int t = word & 0x7FF;
+    if(ref_peek(16L * (drv_peek(0x88 + 2 * t) | drv_peek(0x89 + 2 * t) << 8)) < 0 && (!bb_load() || !U6BackBuffer::tile_data(bb_tiles, t, pic)))
+        { code_stop(row ? 0x48032 : 0x48031); return true; }
+    if(row)                                              // (its first transparent pixel comes before its end)
+        for(int k = 0; k < 256; k++)
+            if(word & 0x1800 ? pic[k] != 0 : pic[k] == 0xFF) { code_stop(0x48032); return true; }
+    // 0x2590 ends the last row only behind a pixel that is not transparent: the other way (0x2595) runs into 0x259B
+    if(!end || (word & 0x1800 ? pic[255] != 0 : pic[255] == 0xFF)) return false;
+    code_end(code_fate(0x48031, 0x08));
+    return true;
+}
+
+// the window's tiles in 0x1297E's order (U6BackBuffer::render), the border last
+void U6ObjListBridge::code_picture(int n)
+{
+    code_chunk();
+    if(!shadow || code_late.empty() || (!code_changed(0x48031, 0x08) && !code_changed(0x48032, 0x04))) return;
+    if(view_ds.size() < 0x10000) { code_stop(code_changed(0x48032, 0x04) ? 0x48032 : 0x48031); return; }
+    const uint8 *ds = &view_ds[0];
+    for(int i = 0; i < 121; i++)
+    {
+        if(code_raw(U6BackBuffer::rw(ds, (uint16)(0xD7F5 + 2 * i)))) return;
+        int k = ds[0xE567 + i];
+        for(int guard = 0; k && guard < 256; guard++)
+        {
+            if(code_raw(U6BackBuffer::rw(ds, (uint16)(0xD5DC + 2 * k)))) return;
+            k = ds[0xE5E0 + k];
+        }
+    }
+    for(int t = 0x1B0; n && t <= 0x1B7; t++) if(code_raw(t)) return;
+}
+
+void U6ObjListBridge::code_chunk()
+{
+    const bool was = code_looked;
+    code_looked = false;
+    if(was) code_use(CodeFate::CHUNK);
+}
+
 void U6ObjListBridge::code_stop(long lin)
 {
     char b[200];
@@ -17198,6 +17259,7 @@ bool U6ObjListBridge::code_write(long lin, int v)
         std::map<long, CodeByte>::iterator c = code_late.find(lin);
         const CodeFate *f = code_fate(lin, v);
         if(c == code_late.end() ? !f || f->when == CodeFate::GUARD : !f && c->second.was != v) return false;
+        if(f && f->when == CodeFate::CHUNK) code_looked = false;   // (what was looked up before does not count)
         if(c == code_late.end()) { const CodeByte n = { (uint8)old, (CodeGuards)f->when }; code_late.insert(std::make_pair(lin, n)); }
         else if(c->second.was == v) code_late.erase(c);
         if(lin >= REF_DRV) drv[lin - REF_DRV] = (uint8)v; else ref_over[lin] = (uint8)v;
@@ -17256,6 +17318,7 @@ bool U6ObjListBridge::code_turn(int op)
 {
     // plan 113s S3c-2: 0x2AB7A begins (0) or has returned (2) - its only call is 0x13C64's own, after the command: no function behind a
     // guard is left running (nuvie: a command that still waits for its input keeps its own)
+    if(shadow) { code_chunk(); if(!shadow) return op != 1; }
     if(op != 1)
     {
         const EventMode em = Game::get_game()->get_event()->get_mode();   // (EQUIP_MODE: the idle cursor / the panel's focus, 0x13C64's own)
@@ -17469,11 +17532,12 @@ int U6ObjListBridge::drv_peek(int off)
 }
 
 // tile t's picture as the driver draws it now (0x24D9): its bytes where its place says, by its kind
-void U6ObjListBridge::drv_picture(int t)
+int U6ObjListBridge::drv_bytes(int t, uint8 *pic, bool now)
 {
-    const int seg = drv[0x88 + 2 * t] | drv[0x89 + 2 * t] << 8, kind = drv[0x1088 + t] & 3;
-    uint8 pic[256];
-    memset(pic, 0xFF, sizeof(pic));
+    if(!drv_load()) return 0;
+    const int seg = now ? drv_peek(0x88 + 2 * t) | drv_peek(0x89 + 2 * t) << 8 : drv[0x88 + 2 * t] | drv[0x89 + 2 * t] << 8;
+    const int kind = (now ? drv_peek(0x1088 + t) : drv[0x1088 + t]) & 3;
+    memset(pic, 0xFF, 256);
     const size_t file = t >= 0x200 && !seg ? 16 * (size_t)(bb_tiles.tidx[t] - bb_tiles.tidx[0x200]) : 0;
     struct { U6ObjListBridge *b; bool f; size_t at; long lin;
              int operator()(uint16 k) const { if(f) return at + k < b->bb_tiles.objt.size() ? b->bb_tiles.objt[at + k] : 0;
@@ -17490,14 +17554,61 @@ void U6ObjListBridge::drv_picture(int t)
             for(; c > 0; c--, di++, si++) if(di / 0xB0 < 16 && di % 0xB0 < 16) pic[(di / 0xB0) * 16 + di % 0xB0] = (uint8)rd(si);
         }
     }
+    return kind;
+}
+
+void U6ObjListBridge::drv_picture(int t)
+{
+    uint8 pic[256];
+    const int kind = drv_bytes(t, pic, false);
     Game::get_game()->get_tile_manager()->u6_picture(t, pic, kind != 0);
     if(t >= 16 && t < 48) shore_pics.insert(t);           // plan 113m: (its water goes on with ds:0338)
+}
+
+// plan 113s S3c-2c: which mask list the driver's 0x3F (2D2F) copies water by into the shore tile 16 + i, from its next copy on
+bool U6ObjListBridge::shore_mask(int i, int at)
+{
+    if(!bb_load() || bb_tiles.animmask.empty()) return false;
+    shore_next[i] = at;
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST the shore tile %02X takes its water by the mask %04X now\n", 16 + i, at);
+    return true;
+}
+
+// ... that copy begins: the pixels only the list before copied keep what is in them
+void U6ObjListBridge::shore_masks_take()
+{
+    std::vector<uint8> mem;
+    for(std::map<int, int>::const_iterator n = shore_next.begin(); n != shore_next.end(); ++n)
+    {
+        const int i = n->first;
+        std::vector<int> px;
+        if(n->second == bb_tiles.mask_of(i)) continue;
+        if(!U6BackBuffer::shore_list(bb_tiles, n->second, px))
+            { stop("the water is copied by a mask outside the masks' own data (not translated)"); break; }
+        if(!U6BackBuffer::shore_list(bb_tiles, bb_tiles.mask_of(i), px)) continue;
+        if(mem.empty() && !U6BackBuffer::tile_memory(bb_tiles, anim_counter() - 1, mem)) break;
+        if(!scr_ds.empty() && scr_buf.empty()) scr_make();   // (the screen as it was drawn)
+        const size_t di = (size_t)bb_tiles.tidx[16 + i] * 16;
+        for(size_t k = 0; k < px.size(); k++) if(di + px[k] < mem.size()) bb_tiles.kept[di + px[k]] = mem[di + px[k]];
+        bb_tiles.mask_at[i] = (uint16)n->second;
+        shore_pics.insert(16 + i);
+        delete bb_anim; bb_anim = NULL;
+        ref_mapt.clear();
+    }
+    shore_next.clear();
 }
 
 // 1: written; 0: stopped; -1: code that runs (the caller's named stop)
 int U6ObjListBridge::drv_poke(int off, int v)
 {
     if(drv_peek(off) == v) return 1;
+    if(off >= 0x2C80 && off < 0x2CC0)
+    {
+        const int o2 = off & ~1, at = off & 1 ? drv[o2] | v << 8 : v | drv[o2 + 1] << 8;
+        if(!shore_mask((o2 - 0x2C80) >> 1, at)) return -1;
+        drv[off] = (uint8)v;
+        return 1;
+    }
     // code nobody calls any more: the entries 0, 3 and 2A (the program's start and end), 24 (an empty one), 0C / 0F / 30 (the mouse,
     // ds:01D0 = 0) and the music driver's first
     static const struct { int from, to; } dead[] = { { 0x2198, 0x21C0 }, { 0x25A2, 0x26B6 }, { 0x2D65, 0x2D66 }, { 0x2F14, 0x35F0 }, { 0x3910, 0x3936 } };
@@ -20094,9 +20205,10 @@ namespace {
 struct IdleCallbacks : public U6Idle::Callbacks
 {
     FaceCallbacks fc;
-    bool render_requested, kept;
-    explicit IdleCallbacks(U6ObjList::Mem &s) : fc(s), render_requested(false), kept(false) {}
-    bool part_kept() { return kept = U6ObjListBridge::get()->code_changed(0x0AA99, 0x02); }                       // plan 113s S3c-2
+    bool render_requested; long kept;                     // (the altered byte it stopped at)
+    explicit IdleCallbacks(U6ObjList::Mem &s) : fc(s), render_requested(false), kept(0) {}
+    bool part_kept() { return U6ObjListBridge::get()->code_changed(0x0AA99, 0x02) && (kept = 0x0AA99); }
+    bool flip_kept() { return U6ObjListBridge::get()->code_changed(0x0AA9A, 0x80) && (kept = 0x0AA9A); }                       // plan 113s S3c-2
     int random(int a, int b)
     {
         if(getenv("U6_IDLE_RNG_TRACE"))
@@ -22894,7 +23006,7 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
         fprintf(stderr, "U6OBJLIST idle %d,%d: %d records changed%s\n", cx, cy, (int)touched.size(), tl.c_str());
     }
     verify();
-    if(icb.kept) { code_use(CodeFate::IDLE); return true; }   // plan 113s S3c-2: 0x12858 - the actors before this one are done
+    if(icb.kept) { code_stop(icb.kept); return true; }   // plan 113s S3c-2: 0x12858 - the actors before this one are done
     if(shadow && icb.render_requested) effect_render(); // keep idle_step's handled=true even if this phase refuses
     return true;
 }

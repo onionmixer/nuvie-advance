@@ -16,6 +16,7 @@
 #include <string.h>
 #include <vector>
 #include <set>
+#include <map>
 
 namespace U6BackBuffer
 {
@@ -32,6 +33,9 @@ struct Tiles
     std::set<int> unknown_tiles;    // tiles whose pixels this port cannot give (aliases, cycled water, the clock)
     std::vector<uint8_t> animmask;  // animmask.vga, LZW-decompressed (§270: driver 0x3F's 32 masks, 0x40 each)
     std::vector<uint8_t> animdata;  // animdata (count, tile_to_animate[32], first_anim_frame[32], and_masks[32], shift_values[32])
+    std::map<int, uint16_t> mask_at;   // plan 113s S3c-2c: the driver's table 2C80 where it is altered (else 0x40 * i)
+    std::map<size_t, uint8_t> kept;    // ... and the shore pixels the list before it left (offsets in mapt)
+    uint16_t mask_of(int i) const { const std::map<int, uint16_t>::const_iterator k = mask_at.find(i); return k == mask_at.end() ? (uint16_t)(0x40 * i) : k->second; }
     bool ok() const { return !mapt.empty() && tidx.size() >= 2048 && mt.size() >= 0xE00 && !objt.empty() && basetile.size() >= 1024; }
     uint8_t mask(int n) const { return mt[n & 0x7FF]; }
 };
@@ -204,7 +208,7 @@ template<class Put> inline bool shore_copies(const Tiles &t, unsigned counter, s
     }
     for(int i = 0; i < 32; i++)
     {
-        size_t si = (size_t)par[src_tile[i]] * 16, di = (size_t)par[16 + i] * 16, bx = 0x40 * (size_t)i;
+        size_t si = (size_t)par[src_tile[i]] * 16, di = (size_t)par[16 + i] * 16, bx = t.mask_of(i);
         if(si + 256 > size || di + 256 > size) return false;
         int c = t.animmask[bx++];
         for(int k = 0; k < c; k++) put(si + k, di + k);
@@ -220,9 +224,27 @@ template<class Put> inline bool shore_copies(const Tiles &t, unsigned counter, s
     }
     return true;
 }
+// plan 113s S3c-2c: the pixels a mask list copies (false: it runs past the loaded masks)
+inline bool shore_list(const Tiles &t, int at, std::vector<int> &px)
+{
+    size_t bx = (size_t)at, p = 0;
+    px.clear();
+    if(bx >= t.animmask.size()) return false;
+    for(int c = t.animmask[bx++]; ; )
+    {
+        for(int k = 0; k < c; k++) px.push_back((int)p++);
+        if(bx >= t.animmask.size()) return false;
+        c = t.animmask[bx++]; if(!c) return true;
+        p += c;
+        if(bx >= t.animmask.size()) return false;
+        c = t.animmask[bx++]; if(!c) return true;
+        if(p + c > 256) return false;
+    }
+}
 inline bool tile_memory(const Tiles &t, unsigned counter, std::vector<uint8_t> &mem)
 {
     mem = t.mapt;
+    for(std::map<size_t, uint8_t>::const_iterator k = t.kept.begin(); k != t.kept.end(); ++k) if(k->first < mem.size()) mem[k->first] = k->second;
     if(counter < 2) return true;                                     // 0x3F has not run yet
     return shore_copies(t, counter, mem.size(), [&](size_t si, size_t di) { mem[di] = mem[si]; });
 }

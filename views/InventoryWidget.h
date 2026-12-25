@@ -63,6 +63,7 @@ protected:
  void u6_grid_trace_mark(int cell, Obj *o, uint16 win = 0xB6D0) { if(cell >= 0 && cell < 12) { u6_grid_trace[cell] = o; u6_grid_trace_win[cell] = win; } }
  void u6_set_row(uint16 r) { row_offset = r; } // plan 109 §513 C3-1b: 0x1E45A / 0x1E48E's 07CE (= 4 x row)
  void u6_draw_1df45_parts(uint8 bg); // plan 109 §513 C3-2: the icon, the arrows (cleared), the cells
+ void u6_raw_cells() const; // plan 113s S3c-2c
  static int u6_first_glyph_cell(Actor *a, bool *stack); // plan 109 §513 R2b-2b3a: the first page cell reaching 0x15250's entry-9 plot (-1: none)
  static int u6_first_glyph_cell_list(U6LList *inv, int skip, bool *stack);
  static bool u6_obj_glyph(Obj *obj, uint16 window, bool *stack); // (R2b-2b3b-1b-2b: 0x15371 over obj plots a glyph bit) // (R2b-2b3b-1b-3a: the shown list, skip listed objects first)

@@ -10911,6 +10911,10 @@ void Event::u6_panel_cursor_commit(int rec, int px, int py) {
   U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_FOCUS); // plan 113s S3c-3a: 0x162A3
   u6_panel_pixel();
   u6_pick_rec = rec; u6_pick_x = px; u6_pick_y = py; u6_pick_dark = 0;
+  if (u6_lv_ok && (u6_lv_area == 0 || u6_lv_area == 2) && rec >= 0 && rec == u6_lv_rec && px == u6_lv_px && py == u6_lv_py) { // plan 113s S3c-2c
+    const int w = U6ObjListBridge::get()->record_word(rec);
+    if (w >= 0) U6ObjListBridge::get()->code_raw(game->get_obj_manager()->get_obj_tile_num(w & 0x3FF) + (w >> 10 & 0x3F));
+  }
   if (u6_lv_ok && u6_lv_area == 2 && u6_lv_obj && rec == u6_lv_rec && px == u6_lv_px && py == u6_lv_py) {
     if (view_manager->u6_latent_doll_hang((uint8)u6_lv_loc, u6_lv_obj))
       return; // [U6 orig] plan 109 §513 R2b-2b3b-1b-2b: 16125.c 73-80's 0x15371 in the latent state - a stack's digit plot never returns

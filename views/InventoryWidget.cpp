@@ -271,6 +271,28 @@ int InventoryWidget::u6_first_glyph_cell_shown(bool *stack, int row) const
  return u6_first_glyph_cell_list(inv, (row < 0 ? row_offset : row) * 4, stack);
 }
 
+// plan 113s S3c-2c: 0x1DF45's cells in their order, the container's own tile (0x1E0A0) or the holder's (0x1E064) before them
+void InventoryWidget::u6_raw_cells() const
+{
+ U6ObjListBridge *b = U6ObjListBridge::get();
+ if(container_obj ? b->code_raw(obj_manager->get_obj_tile_num(container_obj) + container_obj->frame_n)
+                  : actor && b->code_raw(actor->get_downward_facing_tile_num()))
+   return;
+ U6LList *inv = container_obj ? container_obj->container : (actor ? actor->get_inventory_list() : NULL);
+ int skip = row_offset * 4, cell = 0;
+ for(U6Link *link = inv ? inv->start() : NULL; link != NULL && cell < 12; link = link->next)
+   {
+    Obj *obj = (Obj *)link->data;
+    if(grid_skip(obj))
+      continue;
+    if(skip > 0)
+      { skip--; continue; }
+    if(b->code_raw(obj_manager->get_obj_tile_num(obj) + obj->frame_n))
+      return;
+    cell++;
+   }
+}
+
 int InventoryWidget::u6_first_glyph_cell_list(U6LList *inv, int skip, bool *stack)
 {
  int cell = 0;

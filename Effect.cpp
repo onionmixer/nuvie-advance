@@ -2356,6 +2356,7 @@ uint16 U6SwirlEffect::callback(uint16 msg, CallBack *caller, void *data)
             start_timer(60);
         else
         {
+            U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::EXCHANGE); // plan 113s S3c-2c: 0x39497
             // [U6 orig] 0x3563C:33-34: full redraw, "\nThe Codex has vanished!\n" (ds:2825), wait for a key
             map_window->set_overlay_opaque(false);
             map_window->set_overlay(NULL);

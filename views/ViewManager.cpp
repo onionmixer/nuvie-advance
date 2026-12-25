@@ -2498,6 +2498,7 @@ void ViewManager::u6_ptext_feed(const std::string &s)
     if(c == '\t') continue;
     if(c == '`') { u6_ptext.cap_next = true; continue; }
     if(c == '<') { u6_ptext.garg_mode = true; continue; }
+    if(c == '>') U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::RUNE); // plan 113s S3c-2c
     if(c == '>' && u6_ptext.garg_mode) { u6_ptext.garg_mode = false; continue; }
     if(u6_ptext.cap_next && c >= 'a' && c <= 'z') { c -= 0x20; u6_ptext.cap_next = false; }
     else if(u6_ptext.cap_next && c != ' ') u6_ptext.cap_next = false;
@@ -2739,6 +2740,30 @@ void ViewManager::u6_redraw_1df45_ungated_draw()
    }
 }
 
+/* plan 113s S3c-2c: the tiles that the panel's redraw gives to the driver's 0x42 - 0x1DB44's slots, 0x1DF45's cells, 0x1D25C's party
+ * (the constant ones are all of the other kinds) */
+void ViewManager::u6_panel_raw(bool command)
+{
+ U6ObjListBridge *b = U6ObjListBridge::get();
+ if(!b->active() || current_view == NULL)
+   return;
+ if(current_view == (View *)party_view)
+   {
+    for(uint16 i = party_view->u6_row_offset(); !command && i < party_view->u6_row_offset() + 5 && i < party->get_party_size(); i++)
+      if(b->code_raw(party->get_actor((uint8)i)->get_downward_facing_tile_num()))
+        return;
+    return;
+   }
+ // (a command's 0x1E272 draws the inventory over the spell list too: 0xA7 / 0xA8 there)
+ const bool inv = current_view == (View *)inventory_view || (command && spell_view && current_view == (View *)spell_view);
+ InventoryWidget *w = inv ? inventory_view->get_inventory_widget() : NULL;
+ DollWidget *d = inv ? inventory_view->get_doll_widget() : current_view == (View *)portrait_view ? portrait_view->get_doll_widget() : NULL;
+ if(d && (inv || d->Status() == WIDGET_VISIBLE))
+   d->u6_raw_slots(w ? w->get_actor() : NULL);
+ if(w)
+   w->u6_raw_cells();
+}
+
 void ViewManager::u6_status_number(bool command, bool doll)
 {
  // [U6 orig] plan 109 §513: these reprints are the original's panel redraws (0x1E272 / 0x1DF45 / 0x13A67 -> 0x2F969), which
@@ -2760,6 +2785,8 @@ void ViewManager::u6_status_number(bool command, bool doll)
     inventory_view->get_inventory_widget()->u6_1df45_correct();
     u6_ptext_seed_1df45(); // plan 109 §513 C3-1b: 0x1DF45's footprint and its 0xB6BE cursor
    }
+ if(doll && inventory_view)
+   u6_panel_raw(command); // plan 113s S3c-2c (after that correction)
  if(current_view == (View *)party_view)
    {
     if(command)

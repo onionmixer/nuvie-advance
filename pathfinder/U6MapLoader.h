@@ -28,6 +28,7 @@ struct Source
 	// Write exactly the returned prefix, which is at most count bytes.
 	virtual size_t read(uint32_t offset, bool seek, uint8_t *out, size_t count) = 0;
 	virtual void end() = 0;
+	virtual void lookup(uint16_t) {} // plan 113s S3c-2c: 18B56 is about to run (the level)
 	// Default original 01C6=1 policy: report FFFF/5, then continue after a short read.
 	virtual void short_read() = 0;
 };
@@ -108,6 +109,7 @@ struct State
 	{
 		x &= 0x3FF; y &= 0x3FF;
 		load(source, z, y, x);
+		source.lookup(z);
 		unsigned index;
 		if(z == 0)
 		{

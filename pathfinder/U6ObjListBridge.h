@@ -673,17 +673,25 @@ public:
     bool code_write(long lin, int v);
     bool code_run(CodeGuards h, long skip = -1);           // one of these functions is entered; false: stopped (skip: this byte's instruction is passed over)
     // plan 113s S3c-1: altered bytes that end the original, and those of the code that always runs, waiting for their next use
-    struct CodeFate { long lin; uint8 v; enum When { GUARD, GLYPH, PICTURE, WAIT, HOUR, IDLE, PORT, NEVER } when; const char *site, *what; };
+    struct CodeFate { long lin; uint8 v; enum When { GUARD, GLYPH, RAW, WAIT, HOUR, IDLE, EXCHANGE, RUNE, CHUNK, PORT, NEVER } when; const char *site, *what; };
     static const CodeFate *code_fate(long lin, int v);
     std::map<long, CodeByte> code_late;                  // (guards: the CodeFate::When)
     void code_end(const CodeFate *f);
     void code_use(int when);
     void code_stop(long lin);
     bool code_changed(long lin, int v);                  // plan 113s S3c-2: this byte is this value now
+    // plan 113s S3c-2c: the driver's 0x42 / 0x2D draw this tile word; true: the game ended or the model stopped there
+    bool code_raw(int word);
+    void code_picture(int n = 1);                        // 0x1297E(n) draws the window (0: without the border)
+    void code_chunk();                                   // 0x18B56 has run since the last call (a stop only between the model's steps)
+    bool code_looked = false;
+    int drv_bytes(int t, uint8 *pic, bool now = true);   // tile t's 256 pixels by its place and kind (the kind; now: as the animation points it)
+    bool shore_mask(int i, int at); void shore_masks_take(); std::map<int, int> shore_next;   // the driver's 2C80 + 2 * i
     int code_party_limit(int n);                         // what 0x2A8DA (0x2AA87) compares ds:2C54 with: the count, or ds:8E08
     int bb_corner() { return code_changed(0x0AD99, 0x01) ? 1 : 0xA0; }
     int bb_drawn_corner = 0xA0, scr_corner = 0xA0;       // ... in the frames kept
     bool selftest_code_poke(long lin, int v) { ref_init(); return code_write(lin, v); }   // plan 113s S3 (test only)
+    bool selftest_ref_poke(long lin, int v) { ref_init(); return ref_poke(lin, v); }      // plan 113s S3c-2c (test only)
     CodeGuards selftest_code_active() { return code_active; }
     // plan 113s S3: ... and left at the end of the block: nothing behind its guard is left to run (H_FACE .. H_STEP: whole functions)
     struct CodeScope

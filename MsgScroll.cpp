@@ -563,6 +563,8 @@ bool MsgScroll::parse_token(MsgText *token)
  const bool u6_orig = game_type == NUVIE_GAME_U6 && Game::get_game()->is_orig_style();
  uint8 filled = 0;
 
+ if(u6_orig && token->s[0] == '>')
+   U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::RUNE); // plan 113s S3c-2c: 0x17A13's table
  // [U6 orig] 0x17AB6 / 0x17AC1..: a font / case mark prints nothing - the full line and the wait before it stay as they were
  if(u6_orig && (token->s[0] == '\t' || token->s[0] == '`' || token->s[0] == '<' || (token->s[0] == '>' && is_garg_font())))
  {

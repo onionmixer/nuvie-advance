@@ -140,6 +140,7 @@ class ViewManager
 
  View *get_current_view() { return(current_view); }
  // [U6 orig] plan 109i-39b2: the status panel's last printed number (ds:049D) - 0x13A67 / the commands' 0x1E272
+ void u6_panel_raw(bool command); // plan 113s S3c-2c
  void u6_status_number(bool command, bool doll = true); // (doll false: 0x13A67's 0x16125(1) alone - no 0x1DB44, the snapshot kept)
  // [U6 orig] plan 109 §513 2b-1: ds:033A (redraw the status panel) and its consumer 0x13A67
  void u6_set_033a() { if(game_type == NUVIE_GAME_U6) u6_033a = 1; }

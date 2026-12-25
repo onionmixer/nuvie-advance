@@ -2193,7 +2193,10 @@ function actor_calculate_avg_coords()
    
    if combat_avg_x == party_avg_x and combat_avg_y == party_avg_y then
       combat_avg_x = combat_avg_x + movement_offset_x_tbl[player_dir + 1]
-      combat_avg_y = combat_avg_y + movement_offset_y_tbl[player_dir + 1]
+      -- [U6 orig] 0x2A857 (plan 113s S3c-2c: and 7; an altered byte makes it and 2: 0, 0, 2, 2, 0, 0, 2, 2)
+      local y_dir = player_dir
+      if u6_sched_live("code", "avg") then y_dir = math.floor(player_dir / 2) % 2 * 2 end
+      combat_avg_y = combat_avg_y + movement_offset_y_tbl[y_dir + 1]
    end
    --dgb("PartyAvg("..party_avg_x..","..party_avg_y..") CombatAvg("..combat_avg_x..","..combat_avg_y..") Player("..player_x..","..player_y..") Dir = "..player_dir.." numMonsters = "..wt_num_monsters_near.."\n")
 end

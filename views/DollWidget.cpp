@@ -447,6 +447,23 @@ void DollWidget::u6_draw_latent_slot(uint8 location)
  screen->blit(area.x + r->x, area.y + r->y, (unsigned char *)bg->data, 8, 16, 16, 16, true);
 }
 
+// plan 113s S3c-2c: the slots' pictures as 0x1DB44 gives them to the driver - the cache it drew last, else what a wears
+void DollWidget::u6_raw_slots(Actor *a) const
+{
+ if(!a)
+   a = actor;
+ for(int k = 0; k < 8; k++)
+   {
+    int w = -1;
+    if(u6_snap_ok && Game::get_game()->get_view_manager()->u6_slots_live())
+      { if(u6_snap_rec[k] != 0 && !(k == 5 && u6_snap_flag)) w = u6_snap_word[k]; }
+    else if(Obj *o = a ? a->inventory_get_readied_object(k) : NULL)
+      w = (o->obj_n & 0x3FF) | (o->frame_n & 0x3F) << 10;
+    if(w >= 0 && U6ObjListBridge::get()->code_raw(obj_manager->get_obj_tile_num(w & 0x3FF) + (w >> 10)))
+      return;
+   }
+}
+
 bool DollWidget::u6_snap_draw(uint8 location, uint16 x, uint16 y)
 {
  static const int orig_slot[8] = {0, 1, 4, 2, 5, 3, 6, 7};
