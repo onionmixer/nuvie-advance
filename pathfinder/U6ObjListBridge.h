@@ -141,7 +141,7 @@ public:
     void rear_load_fixup(); void rear_step(Actor *rider, uint8 new_z);
     bool gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*td_out)(void *, int), void *tc_out, int k_out, const int *roster, int n, bool aboard = false,
                        bool corpser = false); // plan 109i-42 §59; §126: corpser - the escape roll / hit (Lua) instead of 0x12F9B
-    struct HzHome { uint16 x, y; uint8 z; bool vis; unsigned epoch, lifetime; };
+    struct HzHome { uint16 x, y; uint8 z; bool vis; unsigned epoch, lifetime; bool dead, moved; };   // (dead: plan 113m M5, where nuvie's death left it; moved: gather_hazard has put that one on the run's square)
     std::map<int, HzHome> hz_home;
     // plan 109i-42 §133: a rider's back (and its head's type / frame) as nuvie had it before gather_hazard put it on the run's square
     struct HzBack { int rec; uint16 x, y; uint8 z, frame; uint16 head_n; uint8 head_frame; int actor; unsigned epoch, lifetime; };

@@ -8292,7 +8292,7 @@ void U6ObjListBridge::hz_restore()
     for(std::map<int, HzHome>::iterator h = hz_home.begin(); h != hz_home.end(); ++h)
     {
         Actor *a = am->get_actor((uint8)h->first);
-        if(h->second.epoch != model_generation || h->second.lifetime != actor_lifetime(h->first) || !a || !a->is_alive())
+        if(h->second.epoch != model_generation || h->second.lifetime != actor_lifetime(h->first) || !a || (!a->is_alive() && !h->second.dead))
             continue;                                    // a dead member keeps nuvie's death result
         a->u6_place(h->second.x, h->second.y, h->second.z);
         if(h->second.vis) a->show(); else a->hide();
@@ -8478,8 +8478,16 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         // A member the gathering has already parked (level 0xF) is parked by nuvie too, hidden, as the teleport does
         // after the gathering (hz_home keeps where it stood, for the teleport's own parking record); aboard the saved
         // squares come back after the hit instead
-        if(m->astat[a] & 0x10)
-            continue;                                    // dead (§68): nuvie's death result stands
+        if(m->astat[a] & 0x10)                           // dead (§68): nuvie's death result stands
+        {   // [U6 orig] plan 113m M5: a dead member another slot still names is moved by its number like any (0x185BE / 0x26F03) - off level 0xF
+            std::map<int, HzHome>::iterator h = hz_home.find(a);
+            const bool had = h != hz_home.end() && h->second.dead, moved = had && h->second.moved;
+            if(proj || aboard || ac->is_alive() || a == roster[0] || !party->contains_actor(ac) || (m->Z(a) == 0xF && !moved))
+                continue;
+            if(!had)
+                hz_home[a] = HzHome { ac->get_x(), ac->get_y(), ac->get_z(), ac->is_visible(), model_generation, actor_lifetime(a), true };
+            hz_home[a].moved = true;
+        }
         if((m->flags[a] & 0x18) && f4c_contained.count(a))
             continue;                                    // plan 109 §496 G1: a contained A record - its actor stays hidden
         if(proj)
@@ -8512,7 +8520,7 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
                                            a, model_generation, actor_lifetime(a) };
             }
             if(hz_home.find(a) == hz_home.end())
-                hz_home[a] = HzHome { ac->get_x(), ac->get_y(), ac->get_z(), ac->is_visible(), model_generation, actor_lifetime(a) };
+                hz_home[a] = HzHome { ac->get_x(), ac->get_y(), ac->get_z(), ac->is_visible(), model_generation, actor_lifetime(a), false };
             ac->u6_place(m->X(a), m->Y(a), m->Z(a));
             U6Actor *u = static_cast<U6Actor *>(ac);
             if(u6_objw_actor(ac) != m->objw[a])           // (plan 109 §511: a sleeper's death word kept as it is - its actor type)
@@ -8540,6 +8548,7 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         ac->u6_set_status_byte(m->astat[a]);
     }
     gather_hazards++;
+    const bool was_dead = !victim->is_alive();           // plan 113m M5: 0x12CCD gives a dead one the flag 8 and returns
     int rec = -1, tile = 0, k = corpser ? 0 : search_hazard(r, &rec, &tile);
     bool ok = true;
     Actor *sel = Game::get_game()->get_player()->get_actor();
@@ -8569,7 +8578,7 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         if(victim->is_alive())
             status_sync(victim);
         mf[r] = victim->get_movement_flags();
-        if(!victim->is_alive())
+        if(!victim->is_alive() && !was_dead)
             { if(!death_stays(r)) mf[r] &= 0xF7; victim->set_movement_flags(mf[r]); }   // 0x1AFFA's relocation: 0x1B578 with 06E6 = 1 (refused: not reached)
     }
     return ok && shadow;
@@ -14167,6 +14176,7 @@ try
         if((m->flags[r] & 0x18) && f4c_contained.count(r))
             { a->hide(); continue; }                     // plan 109 §496 G1: its parking was refused - still contained, A
         parked.push_back(p);
+        hz_home[r] = HzHome { p.x, p.y, p.z, p.vis, model_generation, p.lifetime, p.dead };   // plan 113m M5: a cancelled formation puts it back here, not at the parking
         a->u6_place(m->X(r), m->Y(r), m->Z(r));   // the model's coordinates (0x1B26F masks them for a level != 0)
         a->hide();
     }
