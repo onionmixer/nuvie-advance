@@ -4778,6 +4778,7 @@ local function avatar_death_body(nopump)
 	-- [U6 orig] teleport to the castle, the time skip and the redraw (0x1890C:56-59) - so the hit tile is no
 	-- [U6 orig] longer on screen while it plays. nuvie used to play it before the teleport.
 	play_sfx(SFX_KAL_LOR, not nopump)
+	u6_idle_tick() -- [U6 orig] plan 113m: 0x1890C's 0x12C6C (0x18B1C)
 	u6_music_select() -- [U6 orig] plan 109i-42 §274: 0x1890C's 09A8 (0x18B21)
 	u6_set_033a() -- [U6 orig] plan 109 §513 2b-4a: 0x1890C 0x18B26 - 033A = 1
 

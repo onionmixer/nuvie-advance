@@ -657,6 +657,12 @@ public:
     void ref_init();
     long ref_lin(int p, int i) const;
     bool wt_moved() const;                                // plan 113l: ds:3544 no longer points to the worktype table
+    static uint8_t *run_cell(long lin, U6ObjList::Mem &x, uint8_t *mf, uint8_t *bo, uint8_t *mpts, uint8_t *dex);   // plan 113m
+    bool idle_tick();                                     // plan 113m: 0x12023's counter and tiles
+    void shore_tick();
+    bool idle_wrapped = false;                            // ds:0338 went round: driver 0x3F has run (U6BackBuffer::tile_memory)
+    unsigned anim_counter() const { return idle_counter + (idle_wrapped ? 0x10000u : 0u); }
+    std::set<int> shore_pics;                             // the shore tiles nuvie draws from the driver's bytes since a write to them
     static bool f4e_exe(std::vector<uint8_t> &im, std::vector<uint32_t> &rl);
     int tile_seen_idle = -1, tile_seen_upd = -1;
     void ref_low_load();

@@ -284,6 +284,7 @@ static int nscript_u6_load_keeps_party(lua_State *L);
 static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_redraw_1df45(lua_State *L);
 static int nscript_u6_set_033a(lua_State *L);
+static int nscript_u6_idle_tick(lua_State *L); // plan 113m
 static int nscript_u6_window_reset(lua_State *L); // plan 109 §513 C3-1b
 static int nscript_u6_cache_count_actor(lua_State *L);
 static int nscript_u6_pickpocket_carry_ok(lua_State *L);
@@ -906,6 +907,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_redraw_1df45");
    lua_pushcfunction(L, nscript_u6_set_033a);
    lua_setglobal(L, "u6_set_033a");
+   lua_pushcfunction(L, nscript_u6_idle_tick);
+   lua_setglobal(L, "u6_idle_tick");
 
    lua_pushcfunction(L, nscript_u6_window_reset);
    lua_setglobal(L, "u6_window_reset");
@@ -4253,6 +4256,15 @@ static int nscript_u6_latent_pickpocket(lua_State *L)
 static int nscript_u6_set_033a(lua_State *L)
 {
 	Game::get_game()->get_view_manager()->u6_set_033a();
+	return 0;
+}
+
+/* [U6 orig] plan 113m: the 0x12C6C of 0x1890C (0x18B1C, after the sound; its timers are 0) - 0x12023's counter and tiles only */
+static int nscript_u6_idle_tick(lua_State *L)
+{
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && b->active() && !b->idle_tick())
+		b->vehicle_untranslated("0x1890C's 0x12C6C: an animated tile's number");
 	return 0;
 }
 

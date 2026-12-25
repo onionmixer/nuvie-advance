@@ -2012,10 +2012,10 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
 // plan 109 §424: the idle counter's tiles for the water / shore cells, kept until the counter changes (a whole Tiles copy)
 const U6BackBuffer::Tiles *U6ObjListBridge::bb_animated()
 {
-    if(!bb_anim || bb_anim_counter != (unsigned)idle_counter)
+    if(!bb_anim || bb_anim_counter != anim_counter())
     {
         if(!bb_anim) bb_anim = new U6BackBuffer::Tiles;
-        bb_anim_counter = (unsigned)idle_counter;
+        bb_anim_counter = anim_counter();
         bb_anim_ok = U6BackBuffer::animated(bb_tiles, bb_anim_counter, *bb_anim);
     }
     return bb_anim_ok ? bb_anim : NULL;
@@ -2081,7 +2081,7 @@ void U6ObjListBridge::bb_fill_rest(U6ObjList::Mem &x)
     // §270: the shore tiles 16..47 as driver 0x3F left them at the idle counter ds:0338 (the bridge's idle_counter:
     // the user's rule for the timing-dependent bytes - nuvie's state at that moment)
     std::vector<uint8> tm;
-    const bool water_ok = U6BackBuffer::tile_memory(bb_tiles, idle_counter, tm);
+    const bool water_ok = U6BackBuffer::tile_memory(bb_tiles, anim_counter(), tm);
     std::vector<uint8> water(bb_tiles.mapt.size(), 0);
     if(!water_ok)
         for(int t = 16; t <= 47; t++)
@@ -3282,7 +3282,8 @@ bool U6ObjListBridge::doors_project(const std::vector<int> &recs)
         if(!o)
             { stop("door: a changed record has no object"); break; }
         if(o->x != m->X(r) || o->y != m->Y(r) || o->z != m->Z(r))
-            om->move(o, m->X(r), m->Y(r), m->Z(r));
+            if(!om->move(o, m->X(r), m->Y(r), m->Z(r)))
+                { stop("door: a changed record's object could not be moved"); break; }
         o->frame_n = m->objw[r] >> 10;
         if(getenv("U6_OBJLIST_TRACE"))
             fprintf(stderr, "U6OBJLIST door: record %d type %x frame %d at %d,%d\n", r, o->obj_n, o->frame_n, o->x, o->y);
@@ -11778,9 +11779,22 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     }
     int map_tile(int x, int y, int z) { return b->terrain_tile(*s, z, y, x); }
     bool formation_aborted() { return aborted_run; }
-    // plan 113l: 0x18668(1)'s screens inside the run are not drawn here - worktypes that are pixels of the screen would change with them
+    // [U6 orig] plan 113m: a worktype through the altered pointer that is a byte of a table this run changes: the run's copy of it
+    bool wt_put[0x100] = { false };                       // written there since the last flush
+    uint8_t *wt_cell(int a) { return b->wt_moved() ? U6ObjListBridge::run_cell(b->ref_lin(0, a), *s, g.move_flags, bo, mpts, dex) : NULL; }
+    void wt_wrote(int a) { wt_put[a & 0xFF] = true; }
+    // 0x18559 / 0x184A5 / 0x184D9 / 0x1860C / 0x18637: 0x12C6C - its counter and tiles (0x12023; the actors' own frames and the picture
+    // are not made here). plan 113l: worktypes that are pixels of the screen would change with the picture
     void render()
     {
+        if(!pre && !fail && hz_why.empty() && Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0)
+        {
+            const bool through = b->wt_moved();          // (the map tiles' pixels, the driver's picture places)
+            if(through) wt_flush();
+            if(!b->active() || !b->idle_tick())
+                { hz_why = "0x12C6C inside the walk / formation: an animated tile's number or a worktype's byte (not translated)"; fail = true; return; }
+            if(through) wt_reload();
+        }
         if(!pre && hz_why.empty() && b->wt_moved() && b->ref_lin(0, 0) >= 0xA0000)
             { hz_why = "the worktypes are pixels of the screen, which 0x18668(1) draws again inside the formation (not translated)"; fail = true; }
     }
@@ -11942,15 +11956,28 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         ActorManager *am = Game::get_game()->get_actor_manager();
         for(int i = 0; i < 0x100; i++)
         {
+            if(const uint8_t *p = wt_cell(i))
+            {   // plan 113m
+                const uint8_t v = *p;
+                if(wt_put[i] || b->tab_get(0, i) != v) b->tab_put(0, i, v);
+                wt_put[i] = false;
+                continue;
+            }
             Actor *a = am->get_actor((uint8)i);
             if(a && a->get_worktype() != wt[i]) a->u6_set_worktype_byte(wt[i]);
         }
     }
-    void wt_reload()
+    void wt_reload()                                      // (plan 113m: not the run's own cells - they are the bytes as they are)
     {
         ActorManager *am = Game::get_game()->get_actor_manager();
         for(int i = 0; i < 0x100; i++)
             { Actor *a = am->get_actor((uint8)i); if(a) wt[i] = a->get_worktype(); }
+    }
+    // plan 113m: after wt_flush, what nuvie's own code then wrote through the same pointer into the run's cells
+    void cells_in()
+    {
+        for(int i = 0; i < 0x100; i++)
+            if(uint8_t *p = wt_cell(i)) { *p = (uint8_t)b->tab_get(0, i); wt_put[i] = false; }
     }
     // after a death in the run of 16 or fewer: his movement flags and the movement points (the 5 points can go to a number behind the count)
     void commit_dead()
@@ -11989,7 +12016,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             if(b->in_seq_update())
                 { hz_why = "the selected member died inside an update (0x13B62's 0x1838C nested: not translated)"; return; }
             pl->u6_remove_party_slot((uint8)di);
-            wt[a] = 0;
+            U6Gather::wt_to(g, a, 0);
             wt_flush();
             sel_update = true;
             U6Gather::party_mode(g);
@@ -12002,6 +12029,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             pl->u6_select_raw(am->get_actor((uint8)U6Gather::rost(g, sel)));
         if(sel == di) wt_reload(); else wt_flush();      // (after 0x13B62 nuvie has them all, also an egg's new actor's from its 0x1838C)
         if(sel != di) ac->u6_set_worktype_byte(0);       // 0x2C49F, through the pointer before the pull
+        cells_in();
         b->death_keep_wt = a;                            // (Lua's own write would go through the new one)
         if(!party->u6_death_pull(ac, sel == di) || !b->active())
             { hz_why = "a member's death with more than 16 in the party: the pull 0x2C4F1 was refused"; return; }
@@ -12151,12 +12179,19 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         U6Actor *hv = static_cast<U6Actor *>(Game::get_game()->get_actor_manager()->get_actor((uint8)r));
         // plan 113l: with the pointer altered (before the run or by a death in it) the bytes behind it are the worktypes - no lending
         const bool through = gr->b->wt_moved();
+        const long through_at = through ? gr->b->ref_lin(0, 0) : -1;
         if(through) gr->wt_flush();
+        if(!gr->door_log.empty())
+        {   // plan 113m: a door opened in this walk is nuvie's too before the hit's own code (sync_payload reads nuvie's objects)
+            std::vector<int> d; d.swap(gr->door_log);
+            if(!gr->b->doors_project(d))
+                { gr->owner.require(); gr->hz_why = "a door opened in the walk, before a hazard: its object was not found or not moved"; gr->fail = true; return; }
+        }
         const uint8 wt_actor = hv ? hv->get_worktype() : 0, wt_run = gr->wt[r];
         uint8 wt_hit = wt_run; uint8 *wt_out = &wt_hit;
         CallCleanup restore(gr->owner, [=]() {
             if(hv) *wt_out = hv->get_worktype();
-            if(hv && *wt_out == wt_run && hv->is_alive() && !gr->avatar_path && !gr->b->wt_moved()) hv->u6_set_worktype_byte(wt_actor);
+            if(hv && !through && *wt_out == wt_run && hv->is_alive() && !gr->avatar_path && !gr->b->wt_moved()) hv->u6_set_worktype_byte(wt_actor);
             gr->b->gd_fn = fn0; gr->b->gd_pre = pre0; gr->b->gd_ctx = ctx0; gr->b->d17b2 = k17b2;
             if(gr->avatar_path) { gr->b->gather_avatar = avatar0; gr->b->tele_started = ts0; }
         });
@@ -12217,7 +12252,11 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             uint16 w = ac->get_u6_saved_word(); gr->bo[2 * r] = w & 0xFF; gr->bo[2 * r + 1] = (w >> 8) & 0xFF;
             gr->wt[r] = raised ? ac->get_worktype() : wt_hit;   // a hit turns a fleeing member to assault (WT 9 -> 8)
         }
-        if(gr->b->wt_moved()) gr->wt_reload();           // plan 113l: (the hit's display can have drawn over them)
+        if(gr->b->wt_moved())                            // plan 113l: (the hit's display can have drawn over them)
+        {
+            gr->wt_reload();
+            if(gr->b->ref_lin(0, 0) == through_at) gr->cells_in();   // plan 113m
+        }
         if(ac && !ac->is_alive())                        // plan 113l: a name without its NUL pulled down runs over DEX (0x3C20E)
             for(int i = 0; i < 0x100; i++)
                 { Actor *o = Game::get_game()->get_actor_manager()->get_actor((uint8)i); if(o) gr->dex[i] = o->get_dexterity(); }
@@ -13256,7 +13295,7 @@ try
             {
                 int r = gr.g.roster[i];
                 GatherOut go = { r, x->objw[r], vs.move_flags[r], x->astat[r] };
-                outs[i] = go; wt_out[i] = gr.g.wt[r]; mp_out[i] = gr.g.mpts[r];
+                outs[i] = go; wt_out[i] = (uint8_t)U6Gather::wt_of(gr.g, r); mp_out[i] = gr.g.mpts[r];
             }
             saved_wt_out = gr.g.d2cc4 & 0xFF;
         }
@@ -14246,7 +14285,7 @@ try
             {
                 int r = now.empty() ? gr.g.roster[i] : now[i];
                 GatherOut go = { r, x->objw[r], vs.move_flags[r], x->astat[r] };
-                outs[i] = go; wt_out[i] = gr.g.wt[r]; mp_out[i] = gr.g.mpts[r];
+                outs[i] = go; wt_out[i] = (uint8_t)U6Gather::wt_of(gr.g, r); mp_out[i] = gr.g.mpts[r];
             }
             saved_wt_out = gr.g.d2cc4 & 0xFF;
             dead_run.insert(gr.died.begin(), gr.died.end());
@@ -15667,6 +15706,7 @@ int U6ObjListBridge::ds_get(int a)
     if(a >= 0x3236 && a < 0x3316) return (uint8)party->u6_raw_names()[a - 0x3236];
     if(a == 0x8E50) return party->u6_count();
     if(a == 0x3543) return ds3543;
+    if(a == 0x338 || a == 0x339) return (idle_counter >> (8 * (a - 0x338))) & 0xFF;   // plan 113m
     if(a >= 0x3416 && a < 0x342F) return ds3416[a - 0x3416];
     ref_init();
     for(int p = 0; p < TP_N; p++)
@@ -15723,6 +15763,51 @@ std::string U6ObjListBridge::mode_text(uint8 index)
 
 bool U6ObjListBridge::wt_moved() const { return !tp.empty() && (tp[0].off != tp_home[0][0] || tp[0].seg != tp_home[0][1]); }
 
+// [U6 orig] plan 113m: a byte of a table that a gathering / formation run keeps its own copy of (the movement flags ds:4D4C, the saved
+// words ds:8C30, the points ds:8D4A, DEX, the model's status, flags, squares, words and links), or NULL
+uint8_t *U6ObjListBridge::run_cell(long lin, U6ObjList::Mem &x, uint8_t *mf, uint8_t *bo, uint8_t *mpts, uint8_t *dex)
+{
+    const int N = U6ObjList::N;
+    if(lin >= REF_WIN + 0x88B8 && lin < REF_WIN + 0x89B8) return mf ? mf + (lin - (REF_WIN + 0x88B8)) : NULL;
+    if(lin >= REF_WIN + 0x89B8 && lin < REF_WIN + 0x8BB8) return bo + (lin - (REF_WIN + 0x89B8));
+    const long a = lin - REF_DS;
+    if(a < 0 || a >= 0x10000) return NULL;
+    if(a >= 0x3316 && a < 0x3416) return dex + (a - 0x3316);
+    if(a >= 0x8D4A && a < 0x8E4A) return mpts + (a - 0x8D4A);
+    if(a >= 0x9FAB && a < 0xA0AB) return &x.astat[a - 0x9FAB];
+    if(a >= 0xA0AB && a < 0xA0AB + N) return &x.flags[a - 0xA0AB];
+    if(a >= 0x6828 && a < 0x6828 + 3 * N) return &x.pos[a - 0x6828];
+    if(a >= 0x3548 && a < 0x3548 + 2 * N) return (uint8_t *)x.objw + (a - 0x3548);   // (words as the original's, low byte first)
+    if(a >= 0xBDDA && a < 0xBDDA + 2 * N) return (uint8_t *)x.nxt + (a - 0xBDDA);    // (a write: ds_put's named stop at the flush)
+    return NULL;
+}
+
+// [U6 orig] plan 113m: 0x12023's start - ds:0338 one up, the animated tiles re-pointed (driver 0x4B), on an even count the water's pixels
+// copied into the shore tiles (driver 0x3F). False: a tile number nuvie cannot map
+bool U6ObjListBridge::idle_tick()
+{
+    const uint16 next = (uint16)(idle_counter + 1);
+    if(!Game::get_game()->get_tile_manager()->u6_update_at_counter(next)) return false;
+    idle_counter = next;
+    if(!next) idle_wrapped = true;
+    if(!(next & 1)) shore_tick();
+    return true;
+}
+
+// 0x3F over what was written into the map tiles: a written shore pixel under a mask is the water's again (or what was written there)
+void U6ObjListBridge::shore_tick()
+{
+    std::map<long, uint8>::iterator f = ref_over.lower_bound(REF_MAPTILES);
+    if((f != ref_over.end() && f->first < REF_MAPTILES_END) && bb_load())
+        U6BackBuffer::shore_copies(bb_tiles, idle_counter, bb_tiles.mapt.size(), [&](size_t si, size_t di) {
+            const std::map<long, uint8>::const_iterator o = ref_over.find(REF_MAPTILES + (long)si);
+            if(o != ref_over.end()) { const uint8 v = o->second; ref_over[REF_MAPTILES + (long)di] = v; }
+            else ref_over.erase(REF_MAPTILES + (long)di);
+        });
+    for(std::set<int>::const_iterator t = shore_pics.begin(); t != shore_pics.end(); ++t)
+        if(tileindex_own(*t)) drv_picture(*t);
+}
+
 long U6ObjListBridge::ref_lin(int p, int i) const { return ((long)tp[p].seg * 16 + ((tp[p].off + i) & 0xFFFF)) & 0xFFFFF; }
 
 // the DOS area and the program's code (once: U6RefLowMem's capture, GAME.EXE with its relocations): -1 where a real run may differ
@@ -15776,7 +15861,7 @@ int U6ObjListBridge::ref_peek(long lin)
     }
     if(lin >= REF_MAPTILES && lin < REF_MAPTILES_END)
     {
-        if((ref_mapt.empty() || ref_mapt_at != idle_counter) && !bb_tile_memory(ref_mapt_at = idle_counter, ref_mapt)) return -1;
+        if((ref_mapt.empty() || ref_mapt_at != anim_counter()) && !bb_tile_memory(ref_mapt_at = anim_counter(), ref_mapt)) return -1;
         return (size_t)(lin - REF_MAPTILES) < ref_mapt.size() ? ref_mapt[lin - REF_MAPTILES] : -1;
     }
     if(lin >= 0 && lin < REF_DS) { ref_low_load(); return ref_low[lin]; }
@@ -15802,7 +15887,7 @@ void U6ObjListBridge::scr_capture()
 void U6ObjListBridge::scr_snapshot()
 {
     MapWindow *mw = Game::get_game()->get_map_window();
-    scr_ds = view_ds; scr_gen = model_generation; scr_counter = idle_counter;
+    scr_ds = view_ds; scr_gen = model_generation; scr_counter = anim_counter();
     scr_cursor = mw->u6_cursor_drawn(scr_cx, scr_cy);
     scr_rain.clear();
     scr_rain_ok = Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) == 0 || mw->u6_rain_points(scr_rain);
@@ -16215,6 +16300,7 @@ void U6ObjListBridge::drv_picture(int t)
         }
     }
     Game::get_game()->get_tile_manager()->u6_picture(t, pic, kind != 0);
+    if(t >= 16 && t < 48) shore_pics.insert(t);           // plan 113m: (its water goes on with ds:0338)
 }
 
 // 1: written; 0: stopped; -1: code that runs (the caller's named stop)
@@ -21437,10 +21523,8 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
     const uint16 counter_before=idle_counter;
     if(!time_stop)
     {
-        uint16 next=(uint16)(counter_before+1);
-        if(!Game::get_game()->get_tile_manager()->u6_update_at_counter(next))
+        if(!idle_tick())                                 // original counter/tile prefix precedes every actor RNG draw
             { if(shadow) stop("idle: invalid animation tile mapping"); return true; }
-        idle_counter=next; // original counter/tile prefix precedes every actor RNG draw
     }
     // Discard all preflight query scratch. Only queries actually taken by idle may become live state.
     std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(*m));

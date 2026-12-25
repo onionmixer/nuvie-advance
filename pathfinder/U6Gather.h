@@ -23,6 +23,9 @@ struct Callbacks
     virtual int map_tile(int x, int y, int z) = 0;
     virtual void dismount(int a) = 0;                    // 0x34C80
     virtual void update() {}                             // 0x1838C
+    // plan 113m: ds:3544[a] when the altered pointer makes it a byte this run changes (its copy of the table), else NULL: State::wt
+    virtual uint8_t *wt_cell(int a) { (void)a; return 0; }
+    virtual void wt_wrote(int a) { (void)a; }
     virtual void render() {}                             // 0x1CB82 / 0x12C6C (and ds:2A48 for mode 1)
     virtual int danger() { return 0; }                   // ds:17A9 as the last can_move left it (plan 107c-2)
     // plan 109i-42 §126: 0x26D19 for a corpser-held member in 0x26F03 - -1 not translated, 0 escaped (MF bit 4 cleared),
@@ -104,6 +107,19 @@ inline int f1(State &s, int t)
     t &= 0xFFFF;
     if(t >= U6ObjList::tile_limit()) { s.undefined = true; return 0; }
     return s.tf1[t];
+}
+
+// [U6 orig] plan 113m: ds:3544[a] as it is now
+inline int wt_of(State &s, int a)
+{
+    uint8_t *p = s.cb ? s.cb->wt_cell(a & 0xFF) : 0;
+    return p ? *p : s.wt[a & 0xFF];
+}
+inline void wt_to(State &s, int a, int v)
+{
+    uint8_t *p = s.cb ? s.cb->wt_cell(a & 0xFF) : 0;
+    (p ? *p : s.wt[a & 0xFF]) = (uint8_t)v;
+    if(p) s.cb->wt_wrote(a & 0xFF);
 }
 
 // 0x28F67(a): 5 + the square's map and object resistances
@@ -213,7 +229,7 @@ inline int walk_to(State &s, int a, int x, int y)
     U6ObjList::Mem &m = *s.m;
     int avoid = s.f17ab == 0 ? 1 : 0;
     int dx = s16(x - m.X(a)), dy = s16(y - m.Y(a));
-    if((dx == 0 && dy == 0) || s.wt[a] == 0xE)
+    if((dx == 0 && dy == 0) || wt_of(s, a) == 0xE)
     {
         sub_mpts(s, 5, a);
         return 0;                                        // (ds:17B2 left as it was)
@@ -382,7 +398,7 @@ struct FormEnv : public U6Formation::Env
         bool ok = true;
         // [U6 orig] 26F03:50-52: the level, WT 1, 0x26D19 == 0 (a corpser-held member's escape roll / hit), status & 0x16,
         // movement flags & 0x10 - in this order
-        if(level(*s, a) != (s->cz & 0xFFFF) || s->wt[a] != 1)
+        if(level(*s, a) != (s->cz & 0xFFFF) || wt_of(*s, a) != 1)
             ok = false;
         else
         {
@@ -448,7 +464,7 @@ inline void formation_past(State &s, int leader, int teleport, int dir4)
             if(slot < 18) s.ebd5[slot] = lst[slot];
             const int16_t tx = (int16_t)(lx - ddx * U6Formation::form_back(slot) - ddy * U6Formation::form_side(slot));
             const int16_t ty = (int16_t)(ly + ddx * U6Formation::form_side(slot) - ddy * U6Formation::form_back(slot));
-            if(a == leader || level(s, a) != (s.cz & 0xFFFF) || s.wt[a] != 1)
+            if(a == leader || level(s, a) != (s.cz & 0xFFFF) || wt_of(s, a) != 1)
                 continue;
             if(s.move_flags[a] & 0x10)
             {
@@ -532,12 +548,12 @@ inline void party_mode(State &s)
 {
     U6ObjList::Mem &m = *s.m;
     int slot = (s.d2cc3 & 0x80) ? 0 : (s.d2cc3 & 0xFF);
-    s.wt[s.roster[slot]] = s.d2cc4 & 0xFF;
-    s.d2cc4 = s.wt[s.roster[0]];
-    s.wt[s.roster[0]] = 2;
+    wt_to(s, s.roster[slot], s.d2cc4 & 0xFF);
+    s.d2cc4 = wt_of(s, s.roster[0]);
+    wt_to(s, s.roster[0], 2);
     for(int i = 1; i < s.n; i++)
         if(!(m.flags[rost(s, i)] & 4))
-            s.wt[rost(s, i)] = 1;                        // (past the 16th the selected member's own number may come again)
+            wt_to(s, rost(s, i), 1);                     // (past the 16th the selected member's own number may come again)
     if((s.d2c54 & 0xFF) != 0)
     {
         // [U6 orig] plan 109i-42 §49: 0x13AE6(0) (0x13AEE..0x13B4E) - slot 0 selected, the centre = roster[0]'s record

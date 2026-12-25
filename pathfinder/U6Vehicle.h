@@ -158,7 +158,7 @@ inline int leave_full(State &s, int p, int *skiff)
     s.left = n;
     { U6Combat::Act c = { U6Combat::ACT_CREATE, n, m.Z(n), m.Y(n), m.X(n), m.objw[n] }; s.acts.push_back(c); }
     m.objw[T] = 0x58;                                    // 274B5:28-30: T becomes gold with worktype 0 on level 0xE
-    s.g->wt[T] = 0;
+    U6Gather::wt_to(*s.g, T, 0);
     reloc(s, T, 0xE, s.cy, s.cx, 1);
     s.g->d2c54 = 0;
     for(int i = 0; i < s.n; i++)                         // 0x185BE's first loop

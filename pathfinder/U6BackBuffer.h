@@ -184,10 +184,9 @@ inline bool render(const Tiles &t, const uint8_t *ds, uint8_t *buf, uint8_t *kno
  * destination) from the tile the static table cs:0x2C00 names (as re-pointed) into shore tile 16 + i. Sources (frames
  * 448..511) and destinations do not overlap, so the memory depends on the last call only; before the first call it is
  * the file (= frame 4). A dosbox capture (ds:0338 = 0x9D) is rebuilt with 0 differences (runtime/work/109i42/s302/water.py). */
-inline bool tile_memory(const Tiles &t, unsigned counter, std::vector<uint8_t> &mem)
+// (plan 113m: put(source, destination) for every byte the copy moves, offsets in the tile memory of size bytes)
+template<class Put> inline bool shore_copies(const Tiles &t, unsigned counter, size_t size, Put put)
 {
-    mem = t.mapt;
-    if(counter < 2) return true;                                     // 0x3F has not run yet
     if(t.animmask.size() < 32 * 0x40 || t.animdata.size() < 194) return false;
     static const uint8_t src_tile[32] = { 11,11,13,13,15,15,9,9, 13,15,11,9,11,13,15,9, 13,15,15,9,9,11,11,13, 9,11,15,13,13,15,9,11 };
     std::vector<uint32_t> par(512);
@@ -205,20 +204,26 @@ inline bool tile_memory(const Tiles &t, unsigned counter, std::vector<uint8_t> &
     for(int i = 0; i < 32; i++)
     {
         size_t si = (size_t)par[src_tile[i]] * 16, di = (size_t)par[16 + i] * 16, bx = 0x40 * (size_t)i;
-        if(si + 256 > mem.size() || di + 256 > mem.size()) return false;
+        if(si + 256 > size || di + 256 > size) return false;
         int c = t.animmask[bx++];
-        for(int k = 0; k < c; k++) mem[di + k] = mem[si + k];
+        for(int k = 0; k < c; k++) put(si + k, di + k);
         si += c; di += c;
         for(int guard = 0; guard < 64; guard++)
         {
             c = t.animmask[bx++]; if(c == 0) break;
             si += c; di += c;
             c = t.animmask[bx++]; if(c == 0) break;
-            for(int k = 0; k < c && di + k < mem.size() && si + k < mem.size(); k++) mem[di + k] = mem[si + k];
+            for(int k = 0; k < c && di + k < size && si + k < size; k++) put(si + k, di + k);
             si += c; di += c;
         }
     }
     return true;
+}
+inline bool tile_memory(const Tiles &t, unsigned counter, std::vector<uint8_t> &mem)
+{
+    mem = t.mapt;
+    if(counter < 2) return true;                                     // 0x3F has not run yet
+    return shore_copies(t, counter, mem.size(), [&](size_t si, size_t di) { mem[di] = mem[si]; });
 }
 
 /* [U6 orig] plan 109 §416: the tiles as the frame routine 0x1297E blits them at idle counter ds:0338 - the tile memory of
