@@ -200,6 +200,11 @@ class TileManager
      uint16 *w = &(table ? animdata.first_anim_frame : animdata.tile_to_animate)[(byte >> 1) & 0x1F];
      *w = (byte & 1) ? (*w & 0xFF) | (v << 8) : (*w & 0xFF00) | v;
    }
+   uint8 u6_peek_anim(int table, int byte) const   // plan 113s
+   {
+     if(table == 2) return animdata.and_masks[byte & 0x1F];
+     return ((table ? animdata.first_anim_frame : animdata.tile_to_animate)[(byte >> 1) & 0x1F] >> (8 * (byte & 1))) & 0xFF;
+   }
 
 
    Tile *get_rotated_tile(Tile *tile, float rotate, uint8 src_y_offset=0);

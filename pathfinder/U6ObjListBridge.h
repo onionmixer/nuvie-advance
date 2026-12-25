@@ -721,6 +721,7 @@ public:
     int tab_get(int t, int i);
     void tab_put(int t, int i, int v);
     std::string mode_text(uint8 index); int ds_image(int a);
+    int ds_const(int a);                                  // plan 113s: a byte that nothing writes after the start, -1: another
     uint8 tile_flag(int k, uint16 t) const { return tile_alt ? tfx[k][t] : 0; }   // (a tile past the 2048)
     const uint8 *tf1p() const { return tile_alt ? &tfx[0][0] : &tf[0]; }
     const uint8 *tf2p() const { return tile_alt ? &tfx[1][0] : &tf[0x800]; }

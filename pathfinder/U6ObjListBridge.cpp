@@ -16323,6 +16323,10 @@ bool U6ObjListBridge::horse_dismount_end(Actor *rider, Actor *horse)
 // as in bb_fill_rest), then puts nuvie's objects and actors where the changed records are (omon_sync). Nothing below 0x100 is made:
 // no turns. A write over a far pointer, the roster or the party's size is a named stop.
 
+// (the reference environment: below)
+enum { REF_DS = 0x35A90, REF_CODE = 0x8240, REF_DRV = 0x45AA0, REF_TILES = 0x4A1E0, REF_WIN = 0x4C5E0, REF_SCHED = 0x53EE0, REF_HEAP = 0x54A98,
+       REF_MAPTILES = 0x581A0, REF_MAPTILES_END = 0x74C40 };
+
 bool U6ObjListBridge::ds_put(int a, int v)
 {
     const int N = U6ObjList::N;
@@ -16366,14 +16370,12 @@ bool U6ObjListBridge::ds_put(int a, int v)
     if(a >= 0x67E4 && a < 0x6824) { tm->u6_poke_anim(0, a - 0x67E4, (uint8)v); return true; }
     if(a >= 0x9DF5 && a < 0x9E35) { tm->u6_poke_anim(1, a - 0x9DF5, (uint8)v); return true; }
     if(a >= 0x9495 && a < 0x94B5) { tm->u6_poke_anim(2, a - 0x9495, (uint8)v); return true; }
-    // made again by every redraw (94B5 view, ACAB light) or the mouse driver's; 8E4A is written at the start only; 9E4F..9FAA
-    // is read by no code but the flag byte ds:9F01, which 0x31F33 / 0x3525F / 0x36E85 set before they read it
+    // made again by every redraw (94B5 view, ACAB light)
     if(a >= 0x3416 && a < 0x342F) { ds3416[a - 0x3416] = (uint8)v; return true; }   // (plan 113l: the names of a party past 16 are copied through it)
-    if((a >= 0x94B5 && a < 0x9AF5) || (a >= 0xACAB && a < 0xB2EB) || a == 0x8E4A || a == 0x8E4B || (a >= 0x9E4F && a < 0x9FAB))
-        return true;
-    // plan 112s: the mouse driver's structures (9E3D..: read only with a mouse, ds:01D0; the reference environment has none), ds:3543
-    // (written only, but for a party of more than 16), the arena's start ds:B3F3 (the start only)
-    if((a >= 0x9E3D && a < 0x9E4F) || (a >= 0xB3F3 && a < 0xB3F7)) return true;
+    if((a >= 0x94B5 && a < 0x9AF5) || (a >= 0xACAB && a < 0xB2EB)) return true;
+    // plan 112s / 113s: set at the start and read by no code of a game in play: the map tiles' segment 8E4A, the mouse driver's structures
+    // and the driver's row table (9E3D..9FAA; ds:01D0 = 0, no mouse), the arena's start B3F3. The byte stays (no load writes them either).
+    if(a == 0x8E4A || a == 0x8E4B || (a >= 0x9E3D && a < 0x9FAB) || (a >= 0xB3F3 && a < 0xB3F7)) { ref_over[REF_DS + (long)a] = (uint8)v; return true; }
     if(a == 0x3543) { Game::get_game()->get_player()->u6_cast_caster = (uint8)v; Game::get_game()->get_party()->u6_slot16_raw((uint8)v); return true; }   // (plan 113o O4: one place for the byte)
     Party *party = Game::get_game()->get_party();
     if(a >= 0x3533 && a < 0x3543) { party->u6_poke_roster(a - 0x3533, (uint8)v); return true; }
@@ -16384,6 +16386,7 @@ bool U6ObjListBridge::ds_put(int a, int v)
     if(a >= 0x3236 && a < 0x3316) { party->u6_poke_name(a - 0x3236, (uint8)v); return true; }   // plan 112t
     for(int p = 0; p < TP_N; p++)
         if(a >= tp_at[p] && a < tp_at[p] + 4) return ptr_put(p, a - tp_at[p], v);
+    if(ds_const(a) == v) return true;                    // plan 113s: the byte that is there
     char b[160];
     snprintf(b, sizeof(b), "a write to ds:%04X, a variable whose use is not translated", a);
     stop(b);
@@ -16421,8 +16424,43 @@ int U6ObjListBridge::ds_get(int a)
     ref_init();
     for(int p = 0; p < TP_N; p++)
         if(a >= tp_at[p] && a < tp_at[p] + 4) return ((uint32)(tp[p].seg << 16 | tp[p].off) >> (8 * (a - tp_at[p]))) & 0xFF;
-    if(a >= 0x0EF8 && a < 0x171B) return ds_image(a);     // the spells' and the magic's strings: no code writes them
-    return -1;
+    if(a >= 0x9495 && a < 0x94B5) return Game::get_game()->get_tile_manager()->u6_peek_anim(2, a - 0x9495);
+    if(a >= 0x67E4 && a < 0x6824) return Game::get_game()->get_tile_manager()->u6_peek_anim(0, a - 0x67E4);
+    if(a >= 0x9DF5 && a < 0x9E35) return Game::get_game()->get_tile_manager()->u6_peek_anim(1, a - 0x9DF5);
+    std::map<long, uint8>::const_iterator o = ref_over.find(REF_DS + (long)a);
+    return o != ref_over.end() ? o->second : ds_const(a);
+}
+
+// [U6 orig] plan 113s: the bytes of the data segment that no instruction writes after the start; -1: another one. Below 3236 (where
+// GAME.EXE has data) all but the ranges some instruction, table or DOS read writes; above it what 1118B / 1190E set once - pointers of
+// the reference environment, the driver's row table, the zeros of the unused modes. (Checked: two dosbox-x dumps, and no write to any of
+// them in 48 plays of the original with saves and dungeons - runtime/work/113s/aud.py, docs/plan/113s.)
+int U6ObjListBridge::ds_const(int a)
+{
+    static const uint16 written[][2] = {
+        { 0x0000, 0x0008 }, { 0x0074, 0x00A0 }, { 0x00A4, 0x00AE }, { 0x0194, 0x0196 }, { 0x01C8, 0x01D3 }, { 0x032E, 0x0344 }, { 0x0369, 0x036A }, { 0x0492, 0x04CC },
+        { 0x04D4, 0x04D6 }, { 0x04DF, 0x04E1 }, { 0x0527, 0x052B }, { 0x056E, 0x057E }, { 0x05CA, 0x05E0 }, { 0x05E4, 0x05EA }, { 0x062A, 0x062C }, { 0x0654, 0x0709 },
+        { 0x0718, 0x071A }, { 0x072A, 0x072C }, { 0x0740, 0x0742 }, { 0x07CC, 0x07CF }, { 0x092E, 0x0936 }, { 0x098A, 0x098C }, { 0x17A1, 0x17B8 }, { 0x1968, 0x196C },
+        { 0x1A25, 0x1A29 }, { 0x28A0, 0x28A3 }, { 0x28BA, 0x28C2 }, { 0x2A48, 0x2A4A }, { 0x2A54, 0x2A58 }, { 0x2C12, 0x2C13 }, { 0x2C1D, 0x2C1E }, { 0x2C4A, 0x2CCC },
+        { 0x2E69, 0x2E71 }, { 0x2E9A, 0x2EB2 }, { 0x2EC2, 0x2EC3 }, { 0x2EC6, 0x2EC7 }, { 0x2F8E, 0x2FF8 }, { 0x2FFC, 0x3000 }, { 0x3004, 0x300C }, { 0x3014, 0x301A },
+        { 0x305A, 0x3066 }, { 0x3088, 0x309C }, { 0x3104, 0x3116 }, { 0x322E, 0x3236 } };
+    static const struct { int at, len; uint8 v[36]; } set[] = {
+        { 0x0074, 32, { 0x60, 0xCA, 0x00, 0xF0, 0x0E, 0x00, 0x70, 0x00, 0x54, 0xFF, 0x00, 0xF0, 0x60, 0xCA, 0x00, 0xF0,
+                        0x01, 0x00, 0xEC, 0xFF, 0x8E, 0xEE, 0x8C, 0x00, 0xCA, 0x07, 0x10, 0x00, 0x14, 0x08, 0x05, 0x00 } },   // the C start's variables
+        { 0x0096, 8, { 0x00, 0x00, 0x5D, 0x80, 0x0C, 0x00, 0xFA, 0xED } }, { 0x00A4, 2, { 0xA9, 0x45 } },
+        { 0x4D48, 12, { 0x00, 0x00, 0x1A, 0x58, 0x08, 0x00, 0xE9, 0x54, 0x08, 0x00, 0x99, 0x55 } },                  // the map tiles, two arrays
+        { 0x8C28, 12, { 0x00, 0x00, 0xEE, 0x53, 0x05, 0x00, 0x6D, 0x49, 0x08, 0x00, 0xF9, 0x54 } },
+        { 0x8C42, 8, { 0x08, 0x00, 0x29, 0x55, 0x00, 0x00, 0x9E, 0x4A } }, { 0x8E4A, 2, { 0x1A, 0x58 } }, { 0x9E3D, 2, { 0x5E, 0x4C } },
+        { 0xB3F3, 4, { 0x08, 0x00, 0xA9, 0x45 } }, { 0xB7A4, 4, { 0x08, 0x00, 0x39, 0x55 } } };
+    for(size_t k = 0; k < sizeof(set) / sizeof(set[0]); k++)
+        if(a >= set[k].at && a < set[k].at + set[k].len) return set[k].v[a - set[k].at];
+    if((a >= 0x4D54 && a < 0x4EE2) || (a >= 0x8C34 && a < 0x8C42) || (a >= 0x9E3F && a < 0x9E4B) || (a >= 0x9F8B && a < 0x9FAB)) return 0;
+    if(a >= 0x9E4B && a < 0x9F8B) return ((0x588 + 0xB0 * ((a - 0x9E4B) >> 1)) >> (8 * ((a - 0x9E4B) & 1))) & 0xFF;
+    if(a >= 0x3236) return -1;
+    for(size_t k = 0; k < sizeof(written) / sizeof(written[0]); k++) if(a >= written[k][0] && a < written[k][1]) return -1;
+    std::vector<uint8_t> image; std::vector<uint32_t> relocs;
+    static const bool have = f4e_exe(image, relocs);
+    return have ? ds_image(a) : -1;
 }
 
 // ---- plan 112s: the reference environment's memory ---------------------------------------------------------------
@@ -16436,8 +16474,6 @@ int U6ObjListBridge::ds_get(int a)
 const int U6ObjListBridge::tp_at[TP_N] = { 0x3544, 0x9E35, 0x9491, 0x342F, 0x8E4C, 0x6824, 0xB3EB, 0xB3EF, 0x9E39 };
 static const uint16 tp_home[9][2] = { { 0x0008, 0x54A9 }, { 0x0008, 0x54B9 }, { 0x0008, 0x54C9 }, { 0x0008, 0x54D9 }, { 0x0008, 0x5519 },
                                       { 0x0000, 0x4B1E }, { 0x0000, 0x4A1E }, { 0x0000, 0x4BDE }, { 0x0000, 0x4C5E } };
-enum { REF_DS = 0x35A90, REF_CODE = 0x8240, REF_DRV = 0x45AA0, REF_TILES = 0x4A1E0, REF_WIN = 0x4C5E0, REF_SCHED = 0x53EE0, REF_HEAP = 0x54A98,
-       REF_MAPTILES = 0x581A0, REF_MAPTILES_END = 0x74C40 };
 
 void U6ObjListBridge::ref_init()
 {
@@ -16530,6 +16566,8 @@ void U6ObjListBridge::ref_low_load()
         for(uint32 k = 0; k < U6RefLowMem::runs[ri].len; k++) ref_low[U6RefLowMem::runs[ri].off + k] = U6RefLowMem::bytes[U6RefLowMem::runs[ri].at + k];
     for(size_t xi = 0; xi < sizeof(U6RefLowMem::excluded) / sizeof(U6RefLowMem::excluded[0]); xi++)
         for(uint32 a = U6RefLowMem::excluded[xi].begin; a < U6RefLowMem::excluded[xi].end; a++) ref_low[a] = -1;
+    static const uint8 dta[4] = { 0x80, 0x00, 0x14, 0x08 };   // plan 113s: DOS's transfer address 0814:0080 (only 3CB66, which starts a program, sets another)
+    for(int k = 0; k < 4; k++) ref_low[0xA3C + k] = dta[k];
     std::vector<uint8_t> image, code(REF_DS - REF_CODE); std::vector<uint32_t> relocs;
     if(!f4e_exe(image, relocs) || !U6ExePack::loaded_bytes(image, relocs, 0x0824, 0, code.size(), &code[0])) return;
     for(int k = 0; k < 7; k++) code[started[k].at] = started[k].v;
@@ -16557,6 +16595,8 @@ int U6ObjListBridge::ref_peek(long lin)
     if(o != ref_over.end()) return o->second;
     if(lin >= REF_DS && lin < REF_DS + 0x10000) return ds_get((int)(lin - REF_DS));
     if(lin >= REF_HEAP && lin < 0x58198) return heap_get((int)(lin - REF_WIN));
+    static const uint8 arena_end[8] = { 0x31, 0x31, 0x31, 0x31, 0x32, 0x37, 0x00, 0x32 };   // plan 113s: behind the last allocation (both dumps)
+    if(lin >= 0x58198 && lin < REF_MAPTILES) return arena_end[lin - 0x58198];
     if(lin >= REF_SCHED && lin < REF_HEAP)
     {
         std::vector<uint8> sb;
@@ -16868,6 +16908,8 @@ bool U6ObjListBridge::ref_poke(long lin, int v)
     if(lin >= REF_DS && lin < REF_DS + 0x10000)
     {
         const bool ok = ds_put((int)(lin - REF_DS), v);
+        const long bt = ref_lin(TP_BT, 0);
+        if(ok && tile_alt && shadow && lin >= bt && lin < bt + 0x800) tile_tables_make();   // plan 113s
         if(ok && !omon_busy && !omon_dirty.empty()) return omon_sync();
         return ok;
     }
@@ -16893,7 +16935,7 @@ bool U6ObjListBridge::ref_poke(long lin, int v)
         return shadow;
     }
     if(lin >= REF_WIN && lin < REF_SCHED) return true;     // the frame buffer: drawn again before anything reads it
-    if(lin >= 0x58198 && lin < REF_MAPTILES) return true;  // the unused end of the arena's paragraph
+    if(lin >= 0x58198 && lin < REF_MAPTILES) { ref_over[lin] = (uint8)v; return true; }   // the unused end of the arena's paragraph
     if(lin >= REF_MAPTILES && lin < REF_MAPTILES_END)
     {
         if(ref_peek(lin) == v) return true;
@@ -17316,6 +17358,7 @@ void U6ObjListBridge::tile_tables_make()
     const long b0 = ref_lin(TP_BT, 0);
     tile_dyn = b0 + 0x800 > REF_WIN && b0 < REF_MAPTILES;
     if(tile_dyn) ref_win_load();
+    if(b0 + 0x800 > REF_DS && b0 < REF_DS + 0x10000) tile_dyn = true;   // plan 113s: the data segment's bytes change as well (positions, words)
     for(int i = 0; i < 1024; i++)
     {
         const int lo = ref_peek(ref_lin(TP_BT, 2 * i)), hi = ref_peek(ref_lin(TP_BT, 2 * i + 1));
