@@ -36,6 +36,10 @@ struct State
     int uninit;
 };
 
+// [U6 orig] plan 113m M4: ds:1A2..2A9 as it is now, for a frame past the 16th of a two-tile type (its direction deltas are read behind the
+// tables: a party member whose word the roster's or the names' bytes were pulled over); NULL: not known (uninit)
+inline const uint8_t *(*&ds_past())() { static const uint8_t *(*f)() = 0; return f; }
+
 static inline int s16(int v) { v &= 0xFFFF; return (v & 0x8000) ? v - 0x10000 : v; }
 #ifndef U6FACING_MUT
 #define U6FACING_MUT 0               // deliberately wrong variants for the checker's self-test (plan 97), never in the engine
@@ -48,13 +52,15 @@ public:
     State &s;
     explicit Facing(State &st) : s(st) {}
 
-    int dx(int d) { d &= 0xFFFF; if(d >= 16) { s.uninit++; return 0; } return U6ObjList::DS_1A2[d]; }   // ds:1A2 + d
-    int dy(int d) { d &= 0xFFFF; if(d + 8 >= 16) { s.uninit++; return 0; } return U6ObjList::DS_1A2[8 + d]; }   // ds:1AA + d
+    int past(int i) { if(!ds_past() || i >= 0x108) { s.uninit++; return 0; } return (int8_t)ds_past()()[i]; }
+    int dx(int d) { d &= 0xFFFF; if(d >= 16) return past(d); return U6ObjList::DS_1A2[d]; }   // ds:1A2 + d
+    int dy(int d) { d &= 0xFFFF; if(d + 8 >= 16) return past(d + 8); return U6ObjList::DS_1A2[8 + d]; }   // ds:1AA + d
     bool rec(int r) { if(r < 0 || r >= U6ObjList::N) { s.uninit++; return false; } return true; }
     int num(int r) { return s.ol->objw[r] & 0x3FF; }
     int frame(int r) { return s.ol->objw[r] >> 10; }
     void set_frame(int r, int f) { s.ol->objw[r] = (num(r) + ((f << 10) & 0xFFFF)) & 0xFFFF; }
-    int f1(int t) { t &= 0xFFFF; if(t >= U6ObjList::tile_limit()) { s.uninit++; return 0; } return s.tf1[t]; }
+    int f1(int t)                                         // (behind flags1's 800h bytes lies flags2, as in TILEFLAG)
+    { t &= 0xFFFF; if(t >= U6ObjList::tile_limit() && (!ds_past() || t >= 0x1000)) { s.uninit++; return 0; } return s.tf1[t]; }
     int tile(int r) { return (s.base[num(r)] + frame(r)) & 0xFFFF; }
     int mf(int a) { if(a < 0 || a > 0xFF) { s.uninit++; return 0; } return s.move_flags[a]; }
     void set_mf(int a, int v) { if(a < 0 || a > 0xFF) { s.uninit++; return; } s.move_flags[a] = v & 0xFF; }

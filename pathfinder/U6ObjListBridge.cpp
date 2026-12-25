@@ -147,6 +147,7 @@ U6ObjListBridge::U6ObjListBridge() : arma_sel(-1), queries(0), query_diffs(0), m
 {
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
     tele_started = false; tele_parking = false;
+    U6Facing::ds_past() = []() -> const uint8_t * { static uint8 v[0x108]; U6ObjListBridge::get()->sched_ds1a2(v); return v; };   // plan 113m M4
     atk_count = 0; atk_index = 0;   // plan 109i-42 §143b: ds:1A25 / ds:1A27 at the program start
     moon[0] = moon[1] = moon[2] = moon[3] = 0; moon_hour = 0xFF; moon_load_pending = moon_load_changed = false; rest_owner = false;
 }
@@ -11818,6 +11819,14 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             if(g.seen[i] && s->objw[i] != 0 && std::find(who.begin(), who.end(), i) == who.end()) who.push_back(i);
         return who;
     }
+    // plan 113m M4: ds:8D4A as the run has it, for a resurrection inside a hit (resync_after_resurrection reads them all back: also
+    // those of the numbers no slot names any more)
+    void mpts_out()
+    {
+        ActorManager *am = Game::get_game()->get_actor_manager();
+        for(int i = 0; i < 0x100; i++)
+            { Actor *a = am->get_actor((uint8)i); if(a && (uint8)a->get_moves_left() != mpts[i]) a->u6_set_mpts(mpts[i]); }
+    }
     // plan 113m M2: 0x13B62 has selected slot 0 before 0x185BE's formation; nuvie's own selection follows at its end
     void form_select()
     {
@@ -12145,11 +12154,11 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             if(getenv("U6_OBJLIST_TRACE"))
                 fprintf(stderr, "U6OBJLIST gathering Avatar death: in_walk %d in_force %d aboard %d 17B2 %d\n", (int)g.in_walk, (int)g.in_force, (int)gr->aboard, g.f17b2);
             if(gr->allow_avatar && (g.in_force || g.in_walk) && !gr->aboard)
-                { gr->avatar_path = true; gr->b->gather_avatar = 1; }
+                { gr->avatar_path = true; gr->b->gather_avatar = 1; gr->mpts_out(); }
             // [U6 orig] plan 109i-42 §224: the walk of an aboard switch - the original's party left the old vehicle in
             // 0x274B5(1); nuvie stays on foot after this hit (aboard_promote, gather_hazard's cleanup)
             else if(gr->allow_avatar && (g.in_force || g.in_walk) && gr->aboard && gr->replay)
-                { gr->avatar_path = true; gr->b->gather_avatar = 1; gr->b->aboard_promote = true; }
+                { gr->avatar_path = true; gr->b->gather_avatar = 1; gr->b->aboard_promote = true; gr->mpts_out(); }
             else
                 gr->hz_why = "the selected Avatar died in the gathering / formation (0x2A8DA -> 0x2A86A inside it: not translated)";
             return;
@@ -12261,10 +12270,18 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         if(hv && !through) hv->u6_set_worktype_byte(wt_run);
         gr->form_select();
         std::vector<int> who = gr->hit_who();
+        int mv0[0x20];                                   // plan 113m M4: a new actor's (a slime's split, an egg's) are the run's too
+        for(int i = 0; i < 0x20; i++)
+            { Actor *o = Game::get_game()->get_actor_manager()->get_actor((uint8)(0xE0 + i)); mv0[i] = o && o->get_obj_n() ? (uint8)o->get_moves_left() : -1; }
         bool ok = gr->b->gather_hazard(r, gr->g.move_flags, gr->mf_out, gr->td_out, gr->tc_out, gr->k_out, &who[0], (int)who.size(), gr->aboard);
         gr->owner.require(); // Lua has returned: unwind before touching any old run/table
         const bool raised = gr->avatar_path;
         restore.restore();
+        for(int i = 0; i < 0x20 && !raised; i++)
+        {
+            Actor *o = Game::get_game()->get_actor_manager()->get_actor((uint8)(0xE0 + i));
+            if(o && o->get_obj_n() && (uint8)o->get_moves_left() != mv0[i]) gr->mpts[0xE0 + i] = (uint8)o->get_moves_left();
+        }
         if(gr->avatar_path)
         {
             gr->avatar_path = false;
