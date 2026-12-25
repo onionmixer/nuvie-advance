@@ -11648,6 +11648,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     bool fresh, pre, hazard_gather, hazards, aboard;   // pre: the preflight copy (own random numbers, no hazards)
     bool sel_update;                                    // plan 109i-42 §75: update() is 0x13B62's 0x13AE6(0) inside a death
     bool step_form;                                     // plan 109i-42 §124: the run (trial or live) is the step's 0x26F03
+    bool tele_form = false;                             // plan 113m M2: the run is 0x185BE's formation (its corpser escapes)
     bool aborted_run;                                   // §126: a refused corpser escape hit ended it
     bool rider_party;                                   // §131: a horse rider takes part (gather_hazard moves no back)
     bool pre_hazard;                                    // §131: the trial met a hazard / corpser escape it cannot take
@@ -11798,14 +11799,32 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         if(!pre && hz_why.empty() && b->wt_moved() && b->ref_lin(0, 0) >= 0xA0000)
             { hz_why = "the worktypes are pixels of the screen, which 0x18668(1) draws again inside the formation (not translated)"; fail = true; }
     }
+    // plan 113l L5c: the roster and those it named earlier in this run (the words behind it change): the run has moved them
+    std::vector<int> hit_who() const
+    {
+        std::vector<int> who(g.roster, g.roster + g.n);
+        for(int i = 0; i < 0x100 && g.past16; i++)
+            if(g.seen[i] && s->objw[i] != 0 && std::find(who.begin(), who.end(), i) == who.end()) who.push_back(i);
+        return who;
+    }
+    // plan 113m M2: 0x13B62 has selected slot 0 before 0x185BE's formation; nuvie's own selection follows at its end
+    void form_select()
+    {
+        Player *pl = Game::get_game()->get_player();
+        const int sel = g.d2c54 & 0xFF;
+        if(tele_form && !aboard && sel < g.n && pl->u6_selected_slot() != sel)
+            { pl->u6_select_raw(Game::get_game()->get_actor_manager()->get_actor((uint8)U6Gather::rost(g, sel))); b->sel_lent = true; }
+    }
     /* [U6 orig] plan 109i-42 §126: 0x26D19 for a corpser-held member of the step's 0x26F03. The trial (structural, no Lua)
      * takes the escape; the live run puts nuvie's party on the run's squares and runs Lua actor_corpser_regurgitation
      * there (gather_hazard's corpser mode, the death hooks as tile_damage: a lethal hit compacts the run's roster at once,
      * no member_done for it), then the member's movement points / WT / word / flags come back into the run */
     int corpser(int a)
     {
-        if(!step_form)
+        if(!step_form && !tele_form)
             return -1;
+        if(tele_form && !hz_why.empty())
+            return 2;                                    // (refused before: nothing more is rolled)
         if(pre)
             { g.move_flags[a] &= 0xEF; return 0; }
         if(!fresh || a <= 0 || a >= 0x100)
@@ -11814,12 +11833,31 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         const bool rider_victim = rider_party && !riders_unchanged(a);
         corpser_ran = true;
         owner.require();
+        // [U6 orig] plan 113m M2: in 0x185BE's formation the hit finds slot 0 selected and the worktypes 0x13B62 has given - nuvie's
+        // actors get them at the end only: as tile_damage does
+        const bool through = b->wt_moved();
+        const long through_at = through ? b->ref_lin(0, 0) : -1;
+        U6Actor *hv = static_cast<U6Actor *>(Game::get_game()->get_actor_manager()->get_actor((uint8)a));
+        const uint8 wt_actor = hv ? hv->get_worktype() : 0, wt_run = wt[a];
+        if(tele_form)
+        {
+            form_select();
+            if(through) wt_flush();
+            else if(hv) hv->u6_set_worktype_byte(wt_run);
+        }
         auto fn0 = b->gd_fn; auto pre0 = b->gd_pre; void *ctx0 = b->gd_ctx;
         int k17b2 = b->d17b2;
         b->d17b2 = g.f17b2;
-        CallCleanup restore(owner, [=]() { b->gd_fn = fn0; b->gd_pre = pre0; b->gd_ctx = ctx0; b->d17b2 = k17b2; });
+        uint8 wt_hit = wt_run; uint8 *wt_out = &wt_hit;
+        const bool lent = tele_form && !through && hv;
+        CallCleanup restore(owner, [=]() {
+            if(hv) *wt_out = hv->get_worktype();
+            if(lent && *wt_out == wt_run && hv->is_alive() && !b->wt_moved()) hv->u6_set_worktype_byte(wt_actor);
+            b->gd_fn = fn0; b->gd_pre = pre0; b->gd_ctx = ctx0; b->d17b2 = k17b2;
+        });
         b->gd_fn = GatherRun::death; b->gd_pre = GatherRun::death_pre; b->gd_ctx = this;
-        bool ok = b->gather_hazard(a, g.move_flags, mf_out, td_out, tc_out, k_out, g.roster, g.n, aboard, true);
+        std::vector<int> who = hit_who();
+        bool ok = b->gather_hazard(a, g.move_flags, mf_out, td_out, tc_out, k_out, &who[0], (int)who.size(), aboard, true);
         owner.require();
         restore.restore();
         if(!hz_why.empty())
@@ -11830,8 +11868,21 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         if(ac)
         {
             mpts[a] = (uint8_t)ac->get_moves_left();
-            wt[a] = ac->get_worktype();
+            wt[a] = wt_hit;                              // (as the hit left it, before the lent one is taken back)
             uint16 w = ac->get_u6_saved_word(); bo[2 * a] = w & 0xFF; bo[2 * a + 1] = (w >> 8) & 0xFF;
+        }
+        if(tele_form)
+        {
+            if(b->wt_moved())
+            {
+                wt_reload();
+                if(b->ref_lin(0, 0) == through_at) cells_in();
+            }
+            if(ac && !ac->is_alive())                    // (a name pulled over DEX, as tile_damage)
+                for(int i = 0; i < 0x100; i++)
+                    { Actor *o = Game::get_game()->get_actor_manager()->get_actor((uint8)i); if(o) dex[i] = o->get_dexterity(); }
+            if(!ok)
+                { hz_why = "a corpser-held member's escape (0x26D19) in the formation was refused"; fail = true; return 2; }
         }
         if(!ok)
             { aborted_run = true; return 2; }
@@ -12026,7 +12077,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             if(!kept_or_freed()) return;
         }
         else if(sel < g.n && pl->u6_selected_slot() != sel)   // (0x13B62 selected slot 0 in the run; nuvie's own selection follows at its end)
-            pl->u6_select_raw(am->get_actor((uint8)U6Gather::rost(g, sel)));
+            { pl->u6_select_raw(am->get_actor((uint8)U6Gather::rost(g, sel))); b->sel_lent = true; }
         if(sel == di) wt_reload(); else wt_flush();      // (after 0x13B62 nuvie has them all, also an egg's new actor's from its 0x1838C)
         if(sel != di) ac->u6_set_worktype_byte(0);       // 0x2C49F, through the pointer before the pull
         cells_in();
@@ -12197,10 +12248,8 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         });
         gr->b->gd_fn = GatherRun::death; gr->b->gd_pre = GatherRun::death_pre; gr->b->gd_ctx = gr;
         if(hv && !through) hv->u6_set_worktype_byte(wt_run);
-        // plan 113l L5c: also those the roster named earlier in this run (the words behind it change): the run has moved them
-        std::vector<int> who(gr->g.roster, gr->g.roster + gr->g.n);
-        for(int i = 0; i < 0x100 && gr->g.past16; i++)
-            if(gr->g.seen[i] && gr->s->objw[i] != 0 && std::find(who.begin(), who.end(), i) == who.end()) who.push_back(i);
+        gr->form_select();
+        std::vector<int> who = gr->hit_who();
         bool ok = gr->b->gather_hazard(r, gr->g.move_flags, gr->mf_out, gr->td_out, gr->tc_out, gr->k_out, &who[0], (int)who.size(), gr->aboard);
         gr->owner.require(); // Lua has returned: unwind before touching any old run/table
         const bool raised = gr->avatar_path;
@@ -13863,9 +13912,33 @@ bool U6ObjListBridge::teleport_wrapper0(int dx, int dy, int dz)
     return teleport_wrapper(0, dx, dy, dz, -1, -1, true);
 }
 
+/* plan 113m M2: a hit inside the teleport's formation found slot 0 selected (0x13B62 comes first), written on the Player alone -
+ * nuvie's own selection (its worktypes, the ActorManager's player, the prompt) is made at the end from the member before it */
+void U6ObjListBridge::sel_unlend()
+{
+    if(!sel_lent)
+        return;
+    sel_lent = false;
+    Game *g = Game::get_game();
+    Player *pl = g->get_player();
+    Actor *was = g->get_actor_manager()->get_player();
+    if(!was || was == pl->get_actor())
+        return;
+    pl->u6_select_raw(was);
+    if(!g->get_party()->contains_actor(was))             // he died of it
+        pl->set_party_mode(g->get_party()->get_actor(0), wt_moved());
+}
+
 bool U6ObjListBridge::teleport_wrapper(int mode, int dx, int dy, int dz, int lx, int ly, bool refresh, int si, int q)
 try
 {
+    // plan 113m M2: whatever way this teleport ends, the selection lent inside it is given back (after a cancelled call: below)
+    struct SelScope
+    {
+        U6ObjListBridge *b; bool was;
+        SelScope(U6ObjListBridge *b_) : b(b_), was(b_->sel_lent) { b->sel_lent = false; }
+        ~SelScope() { if(!std::uncaught_exception()) { b->sel_unlend(); b->sel_lent = was; } }
+    } sel_scope(this);
     CallOwner owner(this);
     tele_started = false;
     U6Formation::form_past() = [](int i) { return U6ObjListBridge::get()->ds_image(0x17B8 + i); };   // plan 113k: past the 64th place
@@ -14216,6 +14289,7 @@ try
         // plan 109i-42 §49: 0x13AE6(0)'s 0x1838C inside 0x13B62 - live nuvie's own update (as plan 109i-40b), the copy's
         gr.copy = !live; gr.native_update = live;
         gr.fresh = true; gr.pre = !live;                 // plan 109i-42 §59: the formation's hazards and draws in place
+        gr.tele_form = true;                             // plan 113m M2
         uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
         gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
         GatherScope scope(this, x, live);
@@ -14301,6 +14375,7 @@ try
     }
     if(gather_hazards != hz0)
         unpark_done = true;                              // plan 109i-42 §59: a hazard committed nuvie's party to the model
+    sel_unlend();
     if(!why.empty())
         { stop(why); return false; }
     bind_events();
@@ -14358,6 +14433,8 @@ try
     slime_frames();
     hz_home.clear();
     player->set_party_mode(party->get_actor(0), wt_moved());
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST teleport: selected %d, the actor manager's %d\n", player->get_actor()->get_actor_num(), am->get_player()->get_actor_num());
     // plan 109i-42 §49: set_actor wrote the old selected actor's worktype (1) and slot 0's (2) - the model's 0x13B62 stands
     for(int i = 0; i < nout && !wt_moved(); i++)
         am->get_actor((uint8)outs[i].a)->u6_set_worktype_byte(wt_out[i]);
@@ -14395,7 +14472,8 @@ try
 }
 catch(const CallCancelled &cancel)
 {
-    if(cancel.owner.same()) hz_restore();
+    if(cancel.owner.same()) { hz_restore(); sel_unlend(); }
+    sel_lent = false;
     return false;
 }
 

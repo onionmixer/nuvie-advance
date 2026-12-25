@@ -558,6 +558,8 @@ public:
     // nuvie's new vehicle object (made) to the record 0x274B5 made and compares
     bool vehicle_switch(Obj *target, bool prelude, Obj **boarded = NULL); // return the original centre, not a native re-selection
     bool teleport_wrapper0(int x, int y, int z);   // [U6 orig] plan 109i-42-1: 0x18668 in mode 0
+    bool sel_lent = false;                               // plan 113m M2: Player's actor is slot 0 for a hit in the formation
+    void sel_unlend();
     // [U6 orig] plan 109i-42 §124: 0x2787E's 0x26F03(0, roster[2C54]) on the model (a death inside: §68's roster compaction
     // and cursor); -1 not used (nuvie's native formation runs), 0 stopped, 1 done
     int step_formation(Actor *anchor);
