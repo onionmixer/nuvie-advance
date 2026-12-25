@@ -135,9 +135,10 @@ inline bool blit(const Tiles &t, uint8_t *buf, int y, int x, uint16_t word)
 }
 
 // 0x1297E(1): the border (pixel-block tiles inside their cells)
-inline void border(const Tiles &t, uint8_t *buf)
+// corner: where 0x1B5 goes (plan 113s S3c-2: 1 with an altered instruction)
+inline void border(const Tiles &t, uint8_t *buf, int corner = 0xA0)
 {
-    blit(t, buf, 0, 0, 0x1B0); blit(t, buf, 0, 0xA0, 0x1B2); blit(t, buf, 0xA0, 0, 0x1B3); blit(t, buf, 0xA0, 0xA0, 0x1B5);
+    blit(t, buf, 0, 0, 0x1B0); blit(t, buf, 0, 0xA0, 0x1B2); blit(t, buf, 0xA0, 0, 0x1B3); blit(t, buf, corner, corner, 0x1B5);
     for(int i = 1; i < 10; i++)
     {
         blit(t, buf, 0, i * 16, 0x1B1); blit(t, buf, 0xA0, i * 16, 0x1B4);
@@ -148,7 +149,7 @@ inline void border(const Tiles &t, uint8_t *buf)
 /* the frame from a DS image (D7F5 / E567 / E5E0 / D5DC): buf (SIZE bytes) drawn from what it holds; known[i] = 0 for the
  * cells this port cannot give. cursor: ds:0492 == 1 (cy, cx, 0495 < 0) - pass cursor_on false when unknown, then
  * cursor_unknown marks everything unknown. Returns false when the tiles are missing. */
-inline bool render(const Tiles &t, const uint8_t *ds, uint8_t *buf, uint8_t *known, bool cursor_unknown)
+inline bool render(const Tiles &t, const uint8_t *ds, uint8_t *buf, uint8_t *known, bool cursor_unknown, int corner = 0xA0)
 {
     if(!t.ok()) return false;
     memset(known, 1, SIZE);
@@ -172,7 +173,7 @@ inline bool render(const Tiles &t, const uint8_t *ds, uint8_t *buf, uint8_t *kno
             if(unk)
                 for(int r = 0; r < 16; r++) memset(known + (y + r) * W + x, 0, 16);
         }
-    border(t, buf);
+    border(t, buf, corner);
     if(cursor_unknown) memset(known, 0, SIZE);
     return true;
 }

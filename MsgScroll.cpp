@@ -1330,7 +1330,7 @@ void MsgScroll::Display(bool full_redraw)
  if(show_cursor && (msg_buf.size() <= scroll_height || display_pos == msg_buf.size() - scroll_height))
  {
    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->user_paused())
-     U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::GLYPH); // plan 113s S3c-1: the key wait 0x154AE's 0x148C6
+     { U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::GLYPH); U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::WAIT); } // plan 113s S3c-1: the key wait 0x154AE's 0x148C6, 0x3B832
    drawCursor(area.x + left_margin + 8 * cursor_x, area.y + cursor_y * 8);
  }
 

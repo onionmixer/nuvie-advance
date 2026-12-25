@@ -1295,7 +1295,10 @@ void Party::u6_control_fixup()
 			break;
 		}
 	}
-	if(s >= n || s == 0 || !player->in_party_mode() || unfit(member[0].actor))
+	const int lim = U6ObjListBridge::get()->code_party_limit(n);       // plan 113s S3c-2: ds:8E50, or ds:8E08
+	if(s >= n && s < lim && s != 0 && player->in_party_mode() && !unfit(member[0].actor))
+		{ U6ObjListBridge::get()->code_stop(0x22CC9); return; }        // (aboard: the original selects roster[0] beside the vehicle)
+	if(s >= n || s >= lim || s == 0 || !player->in_party_mode() || unfit(member[0].actor))
 		return;                                                        // 0x2AA84..0x2AAD7
 	if(in_combat_mode)                                                 // 0x2AAE1..0x2AB0E: the selection stays
 		member[s].actor->set_worktype(member[s].actor->get_combat_mode());
@@ -1384,7 +1387,10 @@ void Party::u6_window_fixup(bool bits)
 				break;
 			}
 	const int s = player->u6_cast_sel;
-	if(s >= n || s == 0 || u6_unfit(member[0].actor) || !(t = sel()))   // 0x2AA84..0x2AAD7
+	const int lim = U6ObjListBridge::get()->code_party_limit(n);       // plan 113s S3c-2
+	if(s >= n && s < lim && s != 0 && !u6_unfit(member[0].actor))
+		{ U6ObjListBridge::get()->code_stop(0x22CC9); return; }
+	if(s >= n || s >= lim || s == 0 || u6_unfit(member[0].actor) || !(t = sel()))   // 0x2AA84..0x2AAD7
 		return;
 	if(in_combat_mode)                                                 // 0x2AAE1..0x2AB0E: the selection stays
 		t->u6_set_worktype_byte(t->get_combat_mode());

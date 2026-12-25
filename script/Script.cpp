@@ -1773,7 +1773,9 @@ bool Script::call_player_pass()
 bool Script::call_actor_update_all()
 {
    lua_getglobal(L, "actor_update_all");
-   if(!call_function("actor_update_all", 0, 1)) return false;
+   const bool called = call_function("actor_update_all", 0, 1);
+   if(Game::get_game()->get_game_type() == NUVIE_GAME_U6) U6ObjListBridge::get()->code_turn(2); // plan 113s S3c-2
+   if(!called) return false;
    bool ok=!(lua_isboolean(L,-1) && !lua_toboolean(L,-1));
    lua_pop(L,1);
    return ok;
@@ -3834,11 +3836,13 @@ static int nscript_u6_sched_live(lua_State *L)
    {
       const char *f = luaL_checkstring(L, 2);
       const unsigned h = !strcmp(f, "tile") ? U6RefCode::H_TILE : !strcmp(f, "raise") ? U6RefCode::H_RAISE : !strcmp(f, "equip") ? U6RefCode::H_EQUIP : 0;
+      if(!strcmp(f, "wait") || !strcmp(f, "hour")) { b->code_use(f[0] == 'w' ? U6ObjListBridge::CodeFate::WAIT : U6ObjListBridge::CodeFate::HOUR); lua_pushboolean(L, b->active()); return 1; } // S3c-2
       if(!strcmp(f, "select")) { U6ObjListBridge::CodeScope code(b, U6RefCode::H_SELECT); lua_pushboolean(L, code.ok); return 1; } // S3c-1: 0x13AF3
       if(!h) return luaL_error(L, "u6_sched_live code: %s", f);
       lua_pushboolean(L, b->code_run(h));
       return 1;
    }
+   if(!strcmp(op, "turnend")) { b->code_turn(2); return 0; } // plan 113s S3c-2: 0x2AB7A has returned (0x1312A's volcano comes after it)
    if(!strcmp(op, "turn") || !strcmp(op, "actor")) { lua_pushboolean(L, b->code_turn(op[0] == 'a')); return 1; }   // plan 112t: 0x2AB7A, 0x29BDA
    if(!on) { lua_pushboolean(L, false); return 1; }
    int a = lua_gettop(L) >= 2 ? luaL_checkinteger(L, 2) : -1;

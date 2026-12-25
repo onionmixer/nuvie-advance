@@ -35,7 +35,8 @@ struct State
     List list;
     uint16_t selection, musician; // ds:0342 / ds:0654, process lifetime
     uint8_t position, song;       // ds:28BA / ds:28BB, shared with 0x37345
-    State() : selection(0), musician(0), position(0), song(0) {}
+    bool mirror_alt;              // plan 113s S3c-2: 0x1CC9A altered - the y of record X instead of the mirror's
+    State() : selection(0), musician(0), position(0), song(0), mirror_alt(false) {}
 };
 
 struct Host
@@ -75,7 +76,7 @@ inline Scan scan(U6ObjList::Mem &m, State &s, const uint8_t *mf, uint16_t cx, ui
            && (r>=0x100 || !(mf[r]&0x10)) && t==0x7B && (m.objw[r]>>10)<2)
         {
             // 0x19FFD starts at actor 1 and compares raw y+1; no map-coordinate wrap.
-            m.objw[r]=t+(m.actor_at(m.Y(r)+1,m.X(r),0)>=0 ? 0x400 : 0);
+            m.objw[r]=t+(m.actor_at(m.Y(s.mirror_alt ? m.X(r) : r)+1,m.X(r),0)>=0 ? 0x400 : 0);
             out.writes.push_back(r);
         }
         r=m.area_next();

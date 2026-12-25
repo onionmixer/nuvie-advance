@@ -72,7 +72,7 @@ inline U6Render::Scan render(U6ObjList::Mem &m, U6Render::State &s, const uint8_
         {
             if(t == 0x7B && (m.objw[r] >> 10) < 2)
             {
-                m.objw[r] = t + (m.actor_at(m.Y(r) + 1, m.X(r), 0) >= 0 ? 0x400 : 0);
+                m.objw[r] = t + (m.actor_at(m.Y(s.mirror_alt ? m.X(r) : r) + 1, m.X(r), 0) >= 0 ? 0x400 : 0);
                 out.writes.push_back(r);
             }
             uint16_t tile = (uint16_t)(U6Layer::far_w(v, 0x6824, (uint16_t)((m.objw[r] & 0x3FF) << 1)) + (m.objw[r] >> 10));

@@ -1985,8 +1985,8 @@ bool U6ObjListBridge::bb_render_ds(const uint8 *ds, std::vector<uint8> &buf, std
         fprintf(stderr, "U6OBJLIST bb tiles (mask@index):%s\nU6OBJLIST bb frames:%s; mapt bytes %u\n", s1.c_str(), s2.c_str(), (unsigned)bb_tiles.mapt.size());
     }
     if(water_counter >= 0 && U6BackBuffer::animated(bb_tiles, (unsigned)water_counter, wt))
-        return U6BackBuffer::render(wt, ds, &buf[0], &known[0], false);
-    return U6BackBuffer::render(bb_tiles, ds, &buf[0], &known[0], false);
+        return U6BackBuffer::render(wt, ds, &buf[0], &known[0], false, bb_corner());
+    return U6BackBuffer::render(bb_tiles, ds, &buf[0], &known[0], false, bb_corner());
 }
 
 void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
@@ -2011,7 +2011,7 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
         if(!bb_drawn_cursor && bb_drawn_ds.size() == view_ds.size() && !bb_drawn_ds.empty() && wt)
         {
             std::vector<uint8> wb(U6BackBuffer::SIZE, 0), wk(U6BackBuffer::SIZE, 0), pk(U6BackBuffer::SIZE, 0), pb(U6BackBuffer::SIZE, 0);
-            if(U6BackBuffer::render(*wt, &bb_drawn_ds[0], &wb[0], &wk[0], false) && U6BackBuffer::render(bb_tiles, &bb_drawn_ds[0], &pb[0], &pk[0], false))
+            if(U6BackBuffer::render(*wt, &bb_drawn_ds[0], &wb[0], &wk[0], false, bb_drawn_corner) && U6BackBuffer::render(bb_tiles, &bb_drawn_ds[0], &pb[0], &pk[0], false, bb_drawn_corner))
                 for(int i = 0; i < U6BackBuffer::SIZE; i++)
                     if(wk[i] && !pk[i] && !(bb_drawn_sky.size() && bb_drawn_sky[i])) { buf[i] = wb[i]; known[i] = 1; }     // (a cell only the water tiles made unknown)
         }
@@ -2065,7 +2065,7 @@ bool U6ObjListBridge::bb_render_now(std::vector<uint8> &buf, std::vector<uint8> 
     // tiles 8..15 re-pointed to their frames and drawn as those plain frames, the shore tiles 16..47 as driver 0x3F left
     // them) - a dosbox-x capture with 37 such cells is rebuilt with 0 differences at its ds:0338
     const U6BackBuffer::Tiles *wt = bb_animated();
-    const bool rok = U6BackBuffer::render(wt ? *wt : bb_tiles, &view_ds[0], &buf[0], &known[0], cur);
+    const bool rok = U6BackBuffer::render(wt ? *wt : bb_tiles, &view_ds[0], &buf[0], &known[0], cur, bb_corner());
     if(rok && getenv("U6_OBJLIST_TRACE") && getenv("U6_BB_UNKNOWN"))
     {   // plan 109 §401 (measurement): the cells this port cannot give, with their tile words (base, then the object chain)
         for(int row = 0; row < 11; row++)
@@ -2091,7 +2091,7 @@ void U6ObjListBridge::bb_capture(bool shown)
     std::vector<uint8> buf, known;
     if(!bb_render_now(buf, known)) { bb_drawn.clear(); return; }
     bb_drawn.swap(buf); bb_drawn_known.swap(known); bb_drawn_gen = model_generation;
-    bb_drawn_ds = view_ds; bb_drawn_cursor = bb_now_cursor;   // plan 109 §417: the tables that frame was drawn from
+    bb_drawn_corner = bb_corner(); bb_drawn_ds = view_ds; bb_drawn_cursor = bb_now_cursor;   // plan 109 §417: the tables that frame was drawn from
     memset(planner_known, 0, sizeof(planner_known));
     if(tile_alt && tile_dyn) tile_tables_make();          // plan 113p
 }
@@ -16740,7 +16740,7 @@ void U6ObjListBridge::scr_capture()
 void U6ObjListBridge::scr_snapshot()
 {
     MapWindow *mw = Game::get_game()->get_map_window();
-    scr_ds = view_ds; scr_gen = model_generation; scr_counter = anim_counter();
+    scr_ds = view_ds; scr_gen = model_generation; scr_counter = anim_counter(); scr_corner = bb_corner();
     scr_cursor = mw->u6_cursor_drawn(scr_cx, scr_cy);
     scr_rain.clear();
     scr_rain_ok = Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) == 0 || mw->u6_rain_points(scr_rain);
@@ -16755,7 +16755,7 @@ bool U6ObjListBridge::scr_make()
     U6BackBuffer::Tiles wt;
     const bool water = U6BackBuffer::animated(bb_tiles, scr_counter, wt);
     scr_buf.assign(U6BackBuffer::SIZE, 0); scr_known.assign(U6BackBuffer::SIZE, 0);
-    if(!U6BackBuffer::render(water ? wt : bb_tiles, &scr_ds[0], &scr_buf[0], &scr_known[0], false)) { scr_buf.clear(); return false; }
+    if(!U6BackBuffer::render(water ? wt : bb_tiles, &scr_ds[0], &scr_buf[0], &scr_known[0], false, scr_corner)) { scr_buf.clear(); return false; }
     for(size_t i = 0; i < scr_rain.size(); i++)           // 1297E:46-57: colour 8, XOR; then the cursor, then the border (again: render's own lies below)
     {
         const int x = scr_rain[i].first, y = scr_rain[i].second;
@@ -16763,7 +16763,7 @@ bool U6ObjListBridge::scr_make()
     }
     if(scr_cursor && scr_cx >= 0 && scr_cx < 11 && scr_cy >= 0 && scr_cy < 11)
         U6BackBuffer::blit(bb_tiles, &scr_buf[0], scr_cy * 16, scr_cx * 16, (uint16)scr_cursor);
-    U6BackBuffer::border(bb_tiles, &scr_buf[0]);
+    U6BackBuffer::border(bb_tiles, &scr_buf[0], scr_corner);
     return true;
 }
 
@@ -17124,7 +17124,10 @@ enum { CODE_COMMANDS = U6RefCode::H_USE | U6RefCode::H_MOVE | U6RefCode::H_LOOK 
 
 /* [U6 orig] plan 113s S3c-1: altered bytes whose instruction ends the original - measured by running it with them (the plan's table):
  * GUARD behind a guard, GLYPH in 0x148C6 (every character of the text windows, the key wait's cursor), PICTURE in the display
- * driver's transparent tile. Only with this value, and with no other altered byte behind the same guard */
+ * driver's transparent tile. Only with this value, and with no other altered byte behind the same guard.
+ * S3c-2: WAIT 0x3B832 after a tick of the timer (its counter ds:305A is not counted any more: the key wait 0x154AE, 0x2A86A), HOUR
+ * 0x13305's party loop as the hour changes (without its end), IDLE 0x12023's 0x1AC (a stop by name); PORT: what it changes is made
+ * where it is asked for (code_changed); NEVER: the altered instruction does the same */
 const U6ObjListBridge::CodeFate *U6ObjListBridge::code_fate(long lin, int v)
 {
     static const CodeFate fate[] = {
@@ -17133,6 +17136,13 @@ const U6ObjListBridge::CodeFate *U6ObjListBridge::code_fate(long lin, int v)
         { 0x33CC9, 0x08, CodeFate::GUARD, "0x3BA88", "an altered instruction: the noise never ends" },
         { 0x0CB39, 0x81, CodeFate::GLYPH, "0x148F9", "an altered instruction: an illegal instruction" },
         { 0x48031, 0x08, CodeFate::PICTURE, "U6MCGA.DRV 0x2590", "an altered jump: an illegal instruction" },
+        { 0x33A99, 0x02, CodeFate::WAIT, "0x3B832", "the altered timer interrupt counts elsewhere: the wait never ends" },
+        { 0x0BA99, 0x02, CodeFate::HOUR, "0x13859", "an altered jump: the party loop never ends" },
+        { 0x0AA99, 0x02, CodeFate::IDLE, "0x12858", NULL },
+        { 0x22CC9, 0x08, CodeFate::PORT, "0x2AA87", NULL },   // cmp al, [8E08] for [8E50]: Party's 0x2A8DA
+        { 0x14EDB, 0x08, CodeFate::PORT, "0x1CC9A", NULL },   // the mirror looks for somebody below the square with record X's y: U6View / U6Render
+        { 0x0AD99, 0x01, CodeFate::PORT, "0x12B58", NULL },   // the corner 0x1B5 at 1,1: U6BackBuffer::border, MapWindow::drawBorder
+        { 0x1E39D, 0x02, CodeFate::NEVER, "0x26159", NULL },  // test flags, 0x201: the flags are one byte (0x25FB9, 0x260DB: ah = 0)
     };
     for(size_t k = 0; k < sizeof(fate) / sizeof(fate[0]); k++)
         if(fate[k].lin == lin && fate[k].v == v) return &fate[k];
@@ -17156,10 +17166,26 @@ void U6ObjListBridge::code_use(int when)
         if((int)c->second.guards == when)
         {
             const CodeFate *f = code_fate(c->first, ref_peek(c->first));
-            if(f) code_end(f);
+            if(f && f->what) code_end(f);
+            code_stop(c->first);
             return;
         }
 }
+
+void U6ObjListBridge::code_stop(long lin)
+{
+    char b[200];
+    std::map<long, CodeByte>::const_iterator c = code_late.find(lin);
+    snprintf(b, sizeof(b), "a function with an altered code byte (%05lX: %02X, was %02X) runs (not translated)", lin, ref_peek(lin), c == code_late.end() ? 0 : c->second.was);
+    stop(b);
+}
+
+bool U6ObjListBridge::code_changed(long lin, int v)
+{
+    return shadow && !code_late.empty() && code_late.count(lin) && ref_peek(lin) == v;
+}
+
+int U6ObjListBridge::code_party_limit(int n) { return code_changed(0x22CC9, 0x08) ? ds_get(0x8E08) : n; }
 
 bool U6ObjListBridge::code_write(long lin, int v)
 {
@@ -17226,7 +17252,15 @@ void U6ObjListBridge::code_command(unsigned h) { code_active &= ~(unsigned)CODE_
 
 bool U6ObjListBridge::code_turn(int op)
 {
-    if(op == 0) { code_active &= CODE_COMMANDS; return true; }   // (plan 113s S3: 0x2AB7A's only call, 0x13C64's, is behind no guard)
+    // plan 113s S3c-2: 0x2AB7A begins (0) or has returned (2) - its only call is 0x13C64's own, after the command: no function behind a
+    // guard is left running (nuvie: a command that still waits for its input keeps its own)
+    if(op != 1)
+    {
+        const EventMode em = Game::get_game()->get_event()->get_mode();   // (EQUIP_MODE: the idle cursor / the panel's focus, 0x13C64's own)
+        const bool waits = (em != MOVE_MODE && em != EQUIP_MODE) || Game::get_game()->user_paused();
+        code_active &= waits ? (unsigned)CODE_COMMANDS : 0;
+        return true;
+    }
     return code_run(U6RefCode::H_FIGHT);
 }
 
@@ -20048,8 +20082,9 @@ namespace {
 struct IdleCallbacks : public U6Idle::Callbacks
 {
     FaceCallbacks fc;
-    bool render_requested;
-    explicit IdleCallbacks(U6ObjList::Mem &s) : fc(s), render_requested(false) {}
+    bool render_requested, kept;
+    explicit IdleCallbacks(U6ObjList::Mem &s) : fc(s), render_requested(false), kept(false) {}
+    bool part_kept() { return kept = U6ObjListBridge::get()->code_changed(0x0AA99, 0x02); }                       // plan 113s S3c-2
     int random(int a, int b)
     {
         if(getenv("U6_IDLE_RNG_TRACE"))
@@ -22425,7 +22460,7 @@ void U6ObjListBridge::view_pass()
     Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
     view_inputs(*trial, &view_ds[0], cx, cy);
     U6Layer::Mem lm = { &view_ds[0], view_seg, this };
-    U6Render::State next = render_state;
+    U6Render::State next = render_state; next.mirror_alt = code_changed(0x14EDB, 0x08);
     RenderHost none;
     U6View::render(*trial, next, mf, none, lm, false);
 }
@@ -22436,6 +22471,7 @@ bool U6ObjListBridge::run_view(const U6ObjList::Mem &x, U6Render::State &state, 
 {
     if(!shadow) return false;
     if(view_ds.empty()) return true;
+    state.mirror_alt = code_changed(0x14EDB, 0x08);      // plan 113s S3c-2
     std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(x));
     trial->uninit = trial->pred_fail = trial->hang = trial->head_hang = trial->area_hang = false; trial->ub_events = 0;
     view_inputs(*trial, &view_ds[0], cx, cy);
@@ -22466,7 +22502,7 @@ bool U6ObjListBridge::effect_render(bool full)
     view_payload(*trial,mf);
     uint16 cx,cy;
     Game::get_game()->get_map_window()->u6_effect_centre(cx,cy);
-    U6Render::State next=render_state;
+    U6Render::State next=render_state; next.mirror_alt = code_changed(0x14EDB, 0x08);
     U6Render::Scan out;
     std::vector<uint8> vtrial;
     if(view_ds.empty())
@@ -22846,6 +22882,7 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
         fprintf(stderr, "U6OBJLIST idle %d,%d: %d records changed%s\n", cx, cy, (int)touched.size(), tl.c_str());
     }
     verify();
+    if(icb.kept) { code_use(CodeFate::IDLE); return true; }   // plan 113s S3c-2: 0x12858 - the actors before this one are done
     if(shadow && icb.render_requested) effect_render(); // keep idle_step's handled=true even if this phase refuses
     return true;
 }

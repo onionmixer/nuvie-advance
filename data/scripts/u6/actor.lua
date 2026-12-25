@@ -2423,6 +2423,7 @@ function actor_update_all()
 	old_player.wt = WT_PLAYER --reset worktype to player as it gets changed to follow in Player::set_actor() :-(
    end
    
+	u6_sched_live("turnend") -- plan 113s S3c-2: 0x2AB7A ends here, 0x1312A is 0x13C64's own call
 	if volcano_active then
 		if u6_volcano("update", volcano_generation) == false then return false end
 	elseif g_update_volcano == true then
@@ -2648,6 +2649,7 @@ function advance_time(num_turns, turn_loop)
 	local minute = clock_get_minute()
 	
 	clock_inc(num_turns)
+	if minute + num_turns >= 60 then u6_sched_live("code", "hour") end -- plan 113s S3c-2: 13305's party loop 0x13859, before the moon
 	u6_moon_update() -- [U6 orig] 0x13867..0x1393F: the moon state after the clock, only when the hour changed (plan 109i-42-2b-3)
 	u6_wind_turn() -- [U6 orig] 0x13950 0x132A6(0): the wind's chance to change, every call (plan 109i-42 §31)
 	if not bell_compat then u6_ambient("turn") end
@@ -4737,6 +4739,7 @@ local function avatar_death_body(nopump)
 	-- [U6 orig] 0x2A8B0 ds:0340 = 1, 0x2A8B6 0x39231 the full redraw (with the shadow list; plan 109i-42 §81); the fade is
 	-- [U6 orig] nuvie's presentation of the wait 0x3B832(0x1E) (output RNG)
 	u6_full_redraw(true)
+	u6_sched_live("code", "wait") -- plan 113s S3c-2: 0x2A8BF's 0x3B832
 	if not nopump then fade_out() end
 	print("A voice in the darkness intones, \"KAL LOR!\"\n")
 	if not corpse_death then

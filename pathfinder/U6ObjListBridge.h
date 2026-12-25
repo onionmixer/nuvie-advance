@@ -672,11 +672,16 @@ public:
     bool code_write(long lin, int v);
     bool code_run(unsigned h, long skip = -1);           // one of these functions is entered; false: stopped (skip: this byte's instruction is passed over)
     // plan 113s S3c-1: altered bytes that end the original, and those of the code that always runs, waiting for their next use
-    struct CodeFate { long lin; uint8 v; enum When { GUARD, GLYPH, PICTURE } when; const char *site, *what; };
+    struct CodeFate { long lin; uint8 v; enum When { GUARD, GLYPH, PICTURE, WAIT, HOUR, IDLE, PORT, NEVER } when; const char *site, *what; };
     static const CodeFate *code_fate(long lin, int v);
     std::map<long, CodeByte> code_late;                  // (guards: the CodeFate::When)
     void code_end(const CodeFate *f);
     void code_use(int when);
+    void code_stop(long lin);
+    bool code_changed(long lin, int v);                  // plan 113s S3c-2: this byte is this value now
+    int code_party_limit(int n);                         // what 0x2A8DA (0x2AA87) compares ds:2C54 with: the count, or ds:8E08
+    int bb_corner() { return code_changed(0x0AD99, 0x01) ? 1 : 0xA0; }
+    int bb_drawn_corner = 0xA0, scr_corner = 0xA0;       // ... in the frames kept
     bool selftest_code_poke(long lin, int v) { ref_init(); return code_write(lin, v); }   // plan 113s S3 (test only)
     unsigned selftest_code_active() { return code_active; }
     // plan 113s S3: ... and left at the end of the block: nothing behind its guard is left to run (H_FACE .. H_STEP: whole functions)
@@ -687,7 +692,7 @@ public:
         ~CodeScope() { b->code_active = (b->code_active & ~h) | was; }
     };
     void code_command(unsigned h);                       // ... by the player's next command
-    bool code_turn(int op);                              // 0: 0x2AB7A begins, 1: 0x29BDA
+    bool code_turn(int op);                              // 0: 0x2AB7A begins, 1: 0x29BDA, 2: 0x2AB7A has returned
     bool files_moved();                                  // the buffer all file reads go through is elsewhere, or DOS's own data changed
     bool ds_poke(int a, int v);
     bool roster_pull(int u, int n);                       // plan 113l

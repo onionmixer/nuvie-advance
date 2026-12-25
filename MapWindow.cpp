@@ -1559,6 +1559,9 @@ void MapWindow::drawBorder()
  screen->blit(x_off,y_off+(orig_win_h-1)*16,tile->data,8,16,16,16,true,&clip_rect); // lower left corner
 
  tile = tile_manager->get_tile(437);
+ if(game->is_orig_style() && U6ObjListBridge::get()->bb_corner() == 1) // plan 113s S3c-2: an altered instruction
+   screen->blit(x_off+1,y_off+1,tile->data,8,16,16,16,true,&clip_rect);
+ else
  screen->blit(x_off+(orig_win_w-1)*16,y_off+(orig_win_h-1)*16,tile->data,8,16,16,16,true); // lower right corner (got rid of &clip_rect for original+)
 
  tile = tile_manager->get_tile(433);

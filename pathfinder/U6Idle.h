@@ -21,6 +21,7 @@ struct Callbacks
     virtual ~Callbacks() {}
     virtual int random(int a, int b) = 0;  // 0x3B8F9(a, b): unsigned min(a, b)..max(a, b)
     virtual void driver3f() {}             // 0x1209E: lcall [ds:ECB8] with offset 0x3F on an even ds:0338
+    virtual bool part_kept() { return false; }   // 0x12858's jump (plan 113s S3c-2); true: it is altered, stop here
     virtual void redraw() = 0;             // 0x128D6: 0x1CB82 (legacy_E5F2)
 };
 
@@ -259,7 +260,7 @@ inline void idle(State &s)
            t == 0x15F || t == 0x15A || (t >= 0x16F && t <= 0x174))   // 2 frames a direction (0x16F-0x174 unreachable here)
         {
             if(s.cb->random(7, 0) != 0) goto L289b;
-            if(t == 0x1AC && s.cb->random(3, 0) != 0) goto L289b;
+            if(t == 0x1AC && s.cb->random(3, 0) != 0) { if(s.cb->part_kept()) return; goto L289b; }
             si ^= 1;
             redraw = 1;
             c = s.face->other_part(a);
