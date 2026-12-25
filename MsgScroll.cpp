@@ -80,6 +80,7 @@ void MsgText::copy(MsgText *msg_text)
  font = msg_text->font;
  color = msg_text->color;
  zero_width_at = msg_text->zero_width_at;
+ literal = msg_text->literal;
 }
 
 uint32 MsgText::length()
@@ -457,7 +458,7 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
        for(size_t k = 0; k < s.size(); k++) { if(s[k] == '\\') e += "\\\\"; else if(s[k] == '\n') e += "\\n"; else e += s[k]; }
        fprintf(stderr, "U6PANELTEXT %s\n", e.c_str());
       }
-    Game::get_game()->get_view_manager()->u6_ptext_feed(s);
+    Game::get_game()->get_view_manager()->u6_ptext_feed(s, prompt_text);
     return;
    }
  // [U6 orig] plan 113a: 0x17C42 - the colour is chosen as a word is printed, only while ds:04A1 (Ctrl-H, "Help on!") is set
@@ -475,6 +476,7 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
 
  msg_text = new MsgText(s, f, zero_width_at);
  msg_text->color = color;
+ msg_text->literal = prompt_text;
  fprintf(stdout,"%s",msg_text->s.c_str());
  fflush(stdout);
 
@@ -525,7 +527,8 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
      return NULL;
     }
 
-  i = input->s.find_first_of(" \t\n*<>`",0);
+  // plan 113s S3c-4: 0x17A62's altered table - '>' is a letter
+  i = input->s.find_first_of(U6ObjListBridge::get()->code_gt_letter() ? " \t\n*<`" : " \t\n*<>`",0);
   if(i == 0) i++;
 
   if(i == -1)
@@ -535,6 +538,7 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
    {
     token = new MsgText(input->s.substr(0,i), font, input->zero_width_at);
     token->color = input->color;
+    token->literal = input->literal;
 	input->s.erase(0,i);
 	if(input->s.length() == 0)
 	  {
@@ -563,15 +567,22 @@ bool MsgScroll::parse_token(MsgText *token)
  const bool u6_orig = game_type == NUVIE_GAME_U6 && Game::get_game()->is_orig_style();
  uint8 filled = 0;
 
- if(u6_orig && token->s[0] == '>')
-   U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::RUNE); // plan 113s S3c-2c: 0x17A13's table
+ // plan 113s S3c-4: 0x17A13's table without '>'; '<' whose altered handler leaves the font (0x17AB6)
+ const bool plain = u6_orig && token->literal;
+ const bool gt_letter = u6_orig && token->s[0] == '>' && U6ObjListBridge::get()->code_gt_letter();
+ const bool lt_kept = u6_orig && U6ObjListBridge::get()->code_lt_kept();
+ if(u6_orig && !plain && U6ObjListBridge::get()->code_waits(U6ObjListBridge::CodeFate::TEXT))   // S3c-4b
+   for(size_t k = 0; k < token->s.length(); k++) if(token->s[k] != '\t') U6ObjListBridge::get()->code_text((uint8)token->s[k]);
+ // [U6 orig] 0x17AC1 prints nothing without a '<' before it either
  // [U6 orig] 0x17AB6 / 0x17AC1..: a font / case mark prints nothing - the full line and the wait before it stay as they were
- if(u6_orig && (token->s[0] == '\t' || token->s[0] == '`' || token->s[0] == '<' || (token->s[0] == '>' && is_garg_font())))
+ if(u6_orig && !plain && (token->s[0] == '\t' || token->s[0] == '`' || token->s[0] == '<' || (token->s[0] == '>' && !gt_letter)))
  {
    if(token->s[0] == '\t')
      set_autobreak(false);
    else if(token->s[0] == '`')
      capitalise_next_letter = true;
+   else if(token->s[0] == '<' && lt_kept)
+     U6ObjListBridge::get()->code_rune();
    else
      set_font(token->s[0] == '<' ? NUVIE_FONT_GARG : NUVIE_FONT_NORMAL);
    return true;
@@ -580,7 +591,7 @@ bool MsgScroll::parse_token(MsgText *token)
  if (!msg_buf.empty())
    msg_line = msg_buf.back(); // retrieve the last line from the scroll buffer.
 
- switch(token->s[0])
+ switch(plain && token->s[0] != '\n' ? 'a' : token->s[0])
    {
     // [U6 orig] 0x1753A: a newline after a line just filled (a '*' between or not) is that line's one advance - already made here
     case '\n' :  if(!(u6_orig && u6_line_filled && msg_line && msg_line->total_length == 0))
@@ -596,7 +607,7 @@ bool MsgScroll::parse_token(MsgText *token)
     case '<'  :  set_font(NUVIE_FONT_GARG); // runic / gargoyle font
                  break;
 
-    case '>'  :  if(is_garg_font())
+    case '>'  :  if(is_garg_font() && !gt_letter)
                     {
                      set_font(NUVIE_FONT_NORMAL); // english font
                      break;
@@ -621,7 +632,7 @@ bool MsgScroll::parse_token(MsgText *token)
         return true;
       }
     }
-    if(token->s[0] == '*')
+    if(token->s[0] == '*' && !plain)
     {
       // [U6 orig] plan 109 §513 W6-1b-6b-4a: a talk's '*' (text: 0x17A13 case 0x2A; the opcode 0xCB: 0x201EB case 203 at
       // 0x2058D) is 0x1753A(-1), 04D4 = 1, one 0x17099 read whatever it returns - a latch left by 0xA9 returns 0x8E there:
@@ -730,6 +741,23 @@ void MsgScroll::delete_front_line()
 	delete msg_line_front;
 }
 
+std::string MsgScroll::u6_test_line(int back)
+{
+ std::string r;
+ std::list<MsgLine *>::reverse_iterator l = msg_buf.rbegin();
+ for(; back > 0 && l != msg_buf.rend(); back--) l++;
+ if(l == msg_buf.rend()) return r;
+ for(std::list<MsgText *>::iterator t = (*l)->text.begin(); t != (*l)->text.end(); t++)
+   for(size_t k = 0; k < (*t)->s.length(); k++)
+     {
+      char b[8];
+      const uint8 c = (uint8)(*t)->s[k];
+      snprintf(b, sizeof(b), "%02X ", (*t)->font == Game::get_game()->get_font_manager()->get_font(NUVIE_FONT_GARG) && c > 0x20 ? c | 0x80 : c);
+      r += b;
+     }
+ return r;
+}
+
 int MsgScroll::u6_cell_char(uint16 col, uint16 row)
 {
  std::list<MsgLine *>::iterator l = msg_buf.begin();
@@ -781,7 +809,9 @@ void MsgScroll::display_prompt()
  if(!talking && !just_displayed_prompt)
   { 
  //line_count = 0;
+	   prompt_text = true;
 	   display_string(prompt.s, prompt.font, MSGSCROLL_NO_MAP_DISPLAY);
+	   prompt_text = false;
  //line_count = 0;
 
    clear_page_break();
@@ -1442,6 +1472,7 @@ bool MsgScroll::input_buf_add_char(char c)
  token.s.assign(&c, 1);
  token.font = font;
  token.color = get_input_font_color();
+ token.literal = true;
 
  parse_token(&token);
 

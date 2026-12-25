@@ -240,7 +240,7 @@ struct NuvieEggHost : public U6EggHatch::Host
     void require_current() { if(!owner.same() || (active && !bridge->active())) throw U6ObjListBridge::CallCancelled(owner); }
     Obj *O(int id) { if(om_rec(id) >= 0) return bridge->record_obj(om_rec(id)); return (id >= 0x100 && (size_t)(id - 0x100) < objs.size()) ? objs[id - 0x100] : NULL; }
     Actor *A(int id) { return (id >= 0 && id < 0x100) ? am->get_actor((uint8)id) : NULL; }
-    int rnd(int a, int b) { int lo = std::min(a, b), hi = std::max(a, b); return lo + (int)(NUVIE_RAND() % (hi - lo + 1)); }
+    int rnd(int a, int b) { int lo = std::min(a, b), hi = std::max(a, b); return lo + (int)(U6ObjListBridge::code_rand() % (hi - lo + 1)); }
     int create_object(int z, int y, int x, int q, int f, int w)
     {
         int m = (z == 0) ? 0x3FF : 0xFF;
@@ -466,7 +466,7 @@ int EggManager::u6_silver_horn()
         Actor *actor = am->get_actor((uint8)a);
         return actor->get_obj_n()|(actor->get_frame_n()<<10);
     }
-    int random(int a, int b) { int lo = std::min(a,b), hi = std::max(a,b); return lo+(int)(NUVIE_RAND()%(hi-lo+1)); }
+    int random(int a, int b) { int lo = std::min(a,b), hi = std::max(a,b); return lo+(int)(U6ObjListBridge::code_rand()%(hi-lo+1)); }
     int create_map(int q, int type, const uint8_t p[3])
     {
         Obj *o = new Obj(); o->obj_n = type; o->frame_n = 0;
@@ -759,7 +759,7 @@ void EggManager::spawn_eggs(uint16 x, uint16 y, uint8 z, bool teleport)
          {
           (*egg)->obj->status |= OBJ_STATUS_EGG_ACTIVE;
 
-          hatch_probability = NUVIE_RAND()%100;
+          hatch_probability = U6ObjListBridge::code_rand()%100;
           DEBUG(0,LEVEL_DEBUGGING,"Checking Egg (%x,%x,%x). Rand: %d Probability: %d%%",(*egg)->obj->x, (*egg)->obj->y, (*egg)->obj->z,hatch_probability,(*egg)->obj->qty);
 
           DEBUG(1,LEVEL_DEBUGGING," Align: %s", get_actor_alignment_str(quality % 10));
@@ -847,7 +847,7 @@ bool EggManager::spawn_egg(Obj *egg, uint8 hatch_probability)
 						if(prev_actor->get_obj_n() != new_actor->get_obj_n() || !actor_manager->toss_actor(new_actor, 3, 2) || !actor_manager->toss_actor(new_actor, 2, 3))
 							actor_manager->toss_actor(new_actor, 4, 4);
 						*/
-						hatch_probability = NUVIE_RAND()%100;
+						hatch_probability = U6ObjListBridge::code_rand()%100;
 						if(hatch_probability > egg->qty)
 							break; // chance to stop spawning actors
 					}

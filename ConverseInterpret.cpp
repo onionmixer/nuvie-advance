@@ -536,6 +536,7 @@ string ConverseInterpret::get_formatted_text(const char *c_str)
          {
                    // [U6 orig] plan 109i-39: the outputter 0x17A13 (DPRINT 0x202C9) - '/' letters print when ds:049D is 0,
                    // '\\' letters when it is not; letters are A-Z and a-z (DS3117 & 0xC); the whole section is copied
+                   if(u6) U6ObjListBridge::get()->code_section(c_str + i);   // plan 113s S3c-4b
                    bool plural = u6 ? MsgScroll::u6_plural : last_value != 1;
                    bool show = false;
                    if ((!plural && c_str[i] == '/') ||

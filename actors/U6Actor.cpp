@@ -369,7 +369,7 @@ void U6Actor::init_new_silver_serpent(sint16 embryo_qty)
   } movetbl[4] = { {10,1,0,1}, {13,7,1,0}, {12,5,0,-1}, {11,3,-1,0} };
 
  uint8 i,j;
- uint8 length = 4 + NUVIE_RAND() % 5; // nuvie layout for serpents not hatched from an egg
+ uint8 length = 4 + U6ObjListBridge::code_rand() % 5; // nuvie layout for serpents not hatched from an egg
 
  nx = x;
  ny = y;
@@ -930,7 +930,7 @@ bool sleep_native_look(Actor *a, bool dismounted, int dead)
     Obj *blood=new_obj(0x152,0,a->get_x(),a->get_y(),g->get_player()->get_actor()->get_z());
     blood->status|=OBJ_STATUS_TEMPORARY; blood->qty=0;
     om->add_obj(blood,OBJ_ADD_TOP); // allocation precedes random(2,0)
-    blood->frame_n=NUVIE_RAND()%3;
+    blood->frame_n=U6ObjListBridge::code_rand()%3;
  }
  return true;
 }
@@ -1761,7 +1761,7 @@ void U6Actor::twitch()
  if(can_twitch() == false)
    return;
 
- if(NUVIE_RAND()%actor_type->twitch_rand == 1)
+ if(U6ObjListBridge::code_rand()%actor_type->twitch_rand == 1)
    do_twitch();
 
  return;
@@ -1772,7 +1772,7 @@ void U6Actor::do_twitch()
    if(actor_type->frames_per_direction == 0)
      walk_frame = (walk_frame + 1) % 4;
    else
-     walk_frame = NUVIE_RAND()%actor_type->frames_per_direction;
+     walk_frame = U6ObjListBridge::code_rand()%actor_type->frames_per_direction;
 
    U6ObjListBridge::get()->body_sync(this); // plan 112k: 0x12023 finds the parts in the list only
    if(has_surrounding_objs())
@@ -1997,9 +1997,9 @@ void U6Actor::setup_walk_to_location()
  uint8 new_direction;
  sint8 rel_x = 0, rel_y = 0;
 
- if(NUVIE_RAND()%8 == 1)
+ if(U6ObjListBridge::code_rand()%8 == 1)
    {
-    new_direction = NUVIE_RAND()%4;
+    new_direction = U6ObjListBridge::code_rand()%4;
 
     switch(new_direction)
       {
@@ -2395,7 +2395,7 @@ inline void U6Actor::twitch_surrounding_hydra_objs()
  for(obj = surrounding_objects.begin(); obj != surrounding_objects.end(); obj++)
    {
     const uint8 i = (*obj)->frame_n & ~3;
-    if(NUVIE_RAND() % 4 == 0)
+    if(U6ObjListBridge::code_rand() % 4 == 0)
 	   (*obj)->frame_n = i + (((*obj)->frame_n - i + 1) % 4);
    }
 }
@@ -2522,7 +2522,7 @@ void U6Actor::die(bool create_body)
 			if(base_actor_type->dead_frame_n == 255) // dog, cat, mouse, deer, wolf, drake, mongbat
 				dead_body->frame_n = frame_n; // same frame the actor died
 			else if(base_actor_type->dead_obj_n == OBJ_U6_BLOOD)
-				dead_body->frame_n = NUVIE_RAND()%3;
+				dead_body->frame_n = U6ObjListBridge::code_rand()%3;
 			else
 				dead_body->frame_n = base_actor_type->dead_frame_n;
 			dead_body->x = actor_loc.x; dead_body->y = actor_loc.y; dead_body->z = actor_loc.z;
@@ -3147,7 +3147,7 @@ bool U6Actor::u6_dies(bool *refused, bool *keep_wt)
         bool blood = (ti >= 0 && (f & 0x2000)) || t == 0x187 || t == 0x188;
         if(blood)
         {
-            Obj *bl = new_obj(0x152, NUVIE_RAND() % 3, loc.x, loc.y, loc.z);
+            Obj *bl = new_obj(0x152, U6ObjListBridge::code_rand() % 3, loc.x, loc.y, loc.z);
             bl->status |= OBJ_STATUS_TEMPORARY;
             obj_manager->add_obj(bl, true);
         }

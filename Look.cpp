@@ -171,6 +171,11 @@ const char *Look::get_description(uint16 tile_num, bool *plural)
  return desc_buf;
 }
 
+const char *Look::u6_mark(uint16 tile_num, char mark)
+{
+ return tile_num < 2048 && look_tbl[tile_num] ? strchr(look_tbl[tile_num], mark) : NULL;
+}
+
 bool Look::has_plural(uint16 tile_num)
 {
  const char *desc;

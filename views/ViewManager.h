@@ -257,7 +257,7 @@ class ViewManager
  void u6_redraw_1df45_ungated_draw(); // (its drawing part; the wrapper adds the cells' capture)
  void u6_ptext_seed_full();   // plan 109 §513 C3-1b: 0x1E2B5 (+ 0x1D40C) - every cell repainted, the cursor after the combat mode
  void u6_ptext_seed_1df45();  // 0x1DF45 - its footprint repainted, the cursor after the I: number
- void u6_ptext_feed(const std::string &s); // the text 0x1753A puts into 0xB6BE while it is current
+ void u6_ptext_feed(const std::string &s, bool literal = false); // the text 0x1753A puts into 0xB6BE while it is current
  void u6_ptext_seed_stats();  // plan 109 §513 C3-1b stage 3b: 0x1D4DA - its last print, "%d%/%d" (level / exp) at (0xB, 10)
  void u6_ptext_seed_party();  // 0x1D25C - its last print, the last listed name "%s\n" at ((k - top) * 2 + 3, 3)
  void u6_ptext_seed_look(const char *name); // 0x2F969 - the name "%s\n" at (10, (17 - len) / 2)

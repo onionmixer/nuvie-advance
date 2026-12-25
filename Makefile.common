@@ -277,6 +277,7 @@ nuvie_SOURCES = \
 	sound/adplug/silentopl.h \
 	sound/adplug/u6m.cpp \
 	sound/adplug/u6m.h \
+	sound/adplug/U6MusicDriver.h \
 \
 	sound/mixer/doublebuffersdl-mixer.h \
 	sound/mixer/rate.h \

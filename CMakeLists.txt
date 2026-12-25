@@ -408,6 +408,7 @@ set(SOURCE_FILES
     sound/adplug/silentopl.h
     sound/adplug/u6m.cpp
     sound/adplug/u6m.h
+    sound/adplug/U6MusicDriver.h
     sound/mixer/decoder/wave/adpcm.cpp
     sound/mixer/decoder/wave/adpcm.h
     sound/mixer/decoder/wave/endian.h

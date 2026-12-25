@@ -59,6 +59,7 @@ class MsgText
  std::string s;
  uint8 color;
  bool zero_width_at;
+ bool literal = false;   // plan 113s S3c-4b: the prompt's "%>" (0x17E07) and typed characters: 0x1753A itself, not 0x17A13 - no marks
 
  MsgText();
  MsgText(std::string new_string, Font *f, bool zero_width_at = false);
@@ -210,7 +211,9 @@ private:
  void set_using_target_cursor(bool val) { using_target_cursor = val; }
 
  void process_holding_buffer();
+ bool prompt_text = false;             // plan 113s S3c-4b: display_prompt is printing
  unsigned u6_lines = 0;               // plan 113l: lines begun so far
+ std::string u6_test_line(int back);  // plan 113s S3c-4 (test only): the characters of a line from the end, 0x80 in the runic font
  int u6_cell_char(uint16 col, uint16 row); // plan 113l: the character shown in a cell of the text window (0: none)
 
  MsgText *holding_buffer_get_token();

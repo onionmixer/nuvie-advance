@@ -1147,7 +1147,7 @@ TimedRest::~TimedRest()
         		if(hp_diff == 1)
         			hp_diff = 2;
 
-        		uint16 heal = u6 ? (NUVIE_RAND() % (hp_diff/2 + 1) + hp_diff/2) : (NUVIE_RAND()%(hp_diff/2) + hp_diff/2);
+        		uint16 heal = u6 ? (U6ObjListBridge::code_rand() % (hp_diff/2 + 1) + hp_diff/2) : (U6ObjListBridge::code_rand()%(hp_diff/2) + hp_diff/2);
         		uint16 new_hp = actor->get_hp() + heal;
         		if(new_hp > actor->get_maxhp())
         			new_hp = actor->get_maxhp();
@@ -1348,7 +1348,7 @@ void TimedRest::u6_step(uint32 evtime)
     static const char *force = getenv("U6_SELFTEST") ? getenv("U6_REST_FORCE_AMBUSH") : NULL;
     bool roll = false;
     if((u6_si & 5) == 0)
-        roll = (NUVIE_RAND() % 64) == 0 || (force && atoi(force) == (int)u6_si);
+        roll = (U6ObjListBridge::code_rand() % 64) == 0 || (force && atoi(force) == (int)u6_si);
     if(force && atoi(force) < 0)
         roll = false; // U6_REST_FORCE_AMBUSH=-1: never (the number is still drawn)
     bool ambush = roll && party->u6_rest_ambush(); // false also when its constructor was cancelled
@@ -1430,7 +1430,7 @@ void TimedRest::u6_end()
                 if(hp_diff == 1)
                     hp_diff = 2;
                 const int half = hp_diff / 2, lo = half < 0 ? half : 0, hi = half < 0 ? 0 : half;
-                const int drawn = lo + NUVIE_RAND() % (hi - lo + 1), new_hp = actor->get_hp() + drawn + half;
+                const int drawn = lo + U6ObjListBridge::code_rand() % (hi - lo + 1), new_hp = actor->get_hp() + drawn + half;
                 if(getenv("U6_SELFTEST")) fprintf(stderr, "SELFTEST RHEAL %d %d %d\n", lo, hi, drawn);
                 actor->set_hp((uint8)(new_hp < max_hp ? new_hp : max_hp));
                 u6_rest_say(party->u6_slot_name(s));
@@ -1535,7 +1535,7 @@ void TimedRest::timed(uint32 evtime)
             for(uint16 k = steps_before + 1; k <= steps_after && ambushed == 0; k++)
             {
                 uint16 it = k - 1;
-                bool ambush = (it & 5) == 0 && (NUVIE_RAND() % 64) == 0 && party->u6_rest_ambush();
+                bool ambush = (it & 5) == 0 && (U6ObjListBridge::code_rand() % 64) == 0 && party->u6_rest_ambush();
                 if(u6_lost())
                     return;
                 if(ambush)

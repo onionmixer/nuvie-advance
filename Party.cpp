@@ -1263,6 +1263,7 @@ void Party::u6_control_fixup()
 	if(s == n)                                                         // 0x2A8F0..0x2A909: aboard - record 0's bits
 	{
 		Actor *a0 = game->get_actor_manager()->get_actor(0);           // not Party::get_actor (the roster)
+		U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::ABOARD);   // plan 113s S3c-4b
 		a0->obj_flags &= 0xBB;
 		a0->u6_set_status_byte(((a0->u6_status_byte() & 0xE1) & 0x9F) | 0x40);
 		a0->set_movement_flags(a0->get_movement_flags() & 0xEF);
@@ -1355,6 +1356,7 @@ void Party::u6_window_fixup(bool bits)
 	if(player->u6_cast_sel == n)                                       // 0x2A8F0..0x2A909
 	{
 		Actor *a0 = am->get_actor(0);
+		U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::ABOARD);   // plan 113s S3c-4b
 		a0->obj_flags &= 0xBB;
 		a0->u6_set_status_byte(((a0->u6_status_byte() & 0xE1) & 0x9F) | 0x40);
 		a0->set_movement_flags(a0->get_movement_flags() & 0xEF);
@@ -1698,7 +1700,7 @@ void Party::u6_music_377c8()
  else if(z == 0)
    {
     static const int surface[4] = { 8, 1, 5, 10 };
-    song = surface[NUVIE_RAND() % 4];
+    song = surface[U6ObjListBridge::code_rand() % 4];
    }
  else
    song = 9;
@@ -2200,8 +2202,8 @@ bool Party::u6_rest_ambush()
  static const uint16 types[4] = { OBJ_U6_WOLF, OBJ_U6_SNAKE, OBJ_U6_GIANT_RAT, OBJ_U6_GREMLIN };
  MapCoord loc = game->get_player()->get_actor()->get_location();
  game->get_map_window()->u6_effect_centre(loc.x, loc.y); // [U6 orig] 0x3A03B..0x3A078: around the centre (plan 109i-41a-2)
- uint16 type = types[NUVIE_RAND() % 4];
- uint8 count = NUVIE_RAND() % 8 + 1;
+ uint16 type = types[U6ObjListBridge::code_rand() % 4];
+ uint8 count = U6ObjListBridge::code_rand() % 8 + 1;
  bool hit = false;
 
  for(uint8 c = 0; c < count; c++)
@@ -2216,8 +2218,8 @@ bool Party::u6_rest_ambush()
       bool there = false;
       for(uint8 attempt = 0; attempt < 8 && !there; attempt++)
        {
-        const uint8 d = NUVIE_RAND() % 4;
-        const sint16 k = NUVIE_RAND() % 11;
+        const uint8 d = U6ObjListBridge::code_rand() % 4;
+        const sint16 k = U6ObjListBridge::code_rand() % 11;
         const sint16 sx = d == 0 ? loc.x - 6 : d == 2 ? loc.x + 7 : loc.x + k - 6;
         const sint16 sy = d == 1 ? loc.y - 7 : d == 3 ? loc.y + 6 : loc.y + k - 6;
         const int ok = bridge->omon_can(r, sx, sy);
@@ -2234,8 +2236,8 @@ bool Party::u6_rest_ambush()
       // table are written (read by no named code) and the ambush counts as made, though nobody is there
       for(uint8 attempt = 0; attempt < 8; attempt++)
        {
-        const uint8 d = NUVIE_RAND() % 4;
-        const sint16 r = NUVIE_RAND() % 11;
+        const uint8 d = U6ObjListBridge::code_rand() % 4;
+        const sint16 r = U6ObjListBridge::code_rand() % 11;
         const sint16 sx = d == 0 ? loc.x - 6 : d == 2 ? loc.x + 7 : loc.x + r - 6;
         const sint16 sy = d == 1 ? loc.y - 7 : d == 3 ? loc.y + 6 : loc.y + r - 6;
         const int ok = bridge->no_slot_can_move(WRAPPED_COORD(sx, loc.z), WRAPPED_COORD(sy, loc.z));
@@ -2260,8 +2262,8 @@ bool Party::u6_rest_ambush()
    uint16 x = 0, y = 0;
    for(uint8 attempt = 0; attempt < 8 && !placed; attempt++)
     {
-     uint8 d = NUVIE_RAND() % 4;
-     sint16 r = NUVIE_RAND() % 11;
+     uint8 d = U6ObjListBridge::code_rand() % 4;
+     sint16 r = U6ObjListBridge::code_rand() % 11;
      sint16 sx, sy;
      switch(d)
       {

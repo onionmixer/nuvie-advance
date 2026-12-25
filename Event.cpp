@@ -2952,7 +2952,7 @@ bool Event::pushTo(sint16 rel_x, sint16 rel_y, bool push_from) {
     } else if (map->lineTest(to.x, to.y, to.x, to.y, to.z, LT_HitActors | LT_HitUnpassable, lt))
       scroll->display_string("Blocked.\n\n");
     else if (!push_actor->moveRelative(pushrel_x, pushrel_y)) {
-      if (NUVIE_RAND() % 2) // already checked if target is passable
+      if (U6ObjListBridge::code_rand() % 2) // already checked if target is passable
       {
         push_actor->move(to.x, to.y, from.z, ACTOR_FORCE_MOVE | ACTOR_IGNORE_DANGER);
         player->subtract_movement_points(5);
@@ -3178,7 +3178,7 @@ void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
   }
   if (push_actor) {
     int threshold = ((u6_effective_str(push_actor) / 2 + 30) - u6_effective_str(leader)) / 2;
-    int r = NUVIE_RAND() % 30 + 1;
+    int r = U6ObjListBridge::code_rand() % 30 + 1;
     if (r < threshold || push_actor == leader || ((push_actor->get_frame_n() & 3) == 3 && type != 0x153)) {
       scroll->display_string("\nFailed\n");
       return;
@@ -7391,8 +7391,8 @@ void Event::alt_code_input(const char *in) {
       } else {
         bool failed = true;
         for (int i = 1; i < 8; i++) {
-          uint16 newx = NUVIE_RAND() % 10 + player->get_actor()->get_x() - 5;
-          uint16 newy = NUVIE_RAND() % 10 + player->get_actor()->get_y() - 5;
+          uint16 newx = U6ObjListBridge::code_rand() % 10 + player->get_actor()->get_x() - 5;
+          uint16 newy = U6ObjListBridge::code_rand() % 10 + player->get_actor()->get_y() - 5;
           if (a->move(newx, newy, player->get_actor()->get_z())) {
             failed = false;
             MapCoord res_loc(newx, newy, player->get_actor()->get_z());

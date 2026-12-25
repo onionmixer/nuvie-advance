@@ -670,9 +670,9 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 		// [U6 orig] "Hic!\n" (ds:1951) and the step goes in a random one of the 8 directions (rand(0,7)); never a
 		// [U6 orig] standstill. Before the type tests (plan 109 S4b(d2)): every vehicle too - the raft then reads this
 		// [U6 orig] direction (local_4), the balloon overwrites it with the wind. nuvie used 75% and rand%3-1 per axis.
-		if(alcohol > 3 && NUVIE_RAND()%2 != 0)
+		if(alcohol > 3 && U6ObjListBridge::code_rand()%2 != 0)
 		{
-			get_relative_dir(get_nuvie_dir_code(NUVIE_RAND()%8), &rel_x, &rel_y); // stumble and change direction
+			get_relative_dir(get_nuvie_dir_code(U6ObjListBridge::code_rand()%8), &rel_x, &rel_y); // stumble and change direction
 			can_change_rel_dir = false;
 			Game::get_game()->get_scroll()->display_string("Hic!\n");
 		}
@@ -732,10 +732,10 @@ void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 	}
     else if(game_type == NUVIE_GAME_MD)
     {
-      if(Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_MD_BLUE_BERRY) != 0 && NUVIE_RAND()%2 == 0)
+      if(Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_MD_BLUE_BERRY) != 0 && U6ObjListBridge::code_rand()%2 == 0)
       {
-        rel_x = NUVIE_RAND()%3 - 1; // stumble and change direction
-        rel_y = NUVIE_RAND()%3 - 1;
+        rel_x = U6ObjListBridge::code_rand()%3 - 1; // stumble and change direction
+        rel_y = U6ObjListBridge::code_rand()%3 - 1;
         can_change_rel_dir = false;
         Game::get_game()->get_scroll()->display_string("you are dizzy!\n"); //FIXME need i18n support here.
       }

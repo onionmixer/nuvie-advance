@@ -436,6 +436,8 @@ const char *TileManager::u6_look_text(uint16 tile_num, bool plural)
 {
  bool p = plural; // get_description overwrites it with "has a plural form"
  const char *desc = look->get_description(tile_num, &p);
+ U6ObjListBridge::get()->code_section(look->u6_mark(tile_num, '/'));
+ U6ObjListBridge::get()->code_section(look->u6_mark(tile_num, '\\'));   // plan 113s S3c-4b
  // [U6 orig] plan 109i-42 §195: 0x1D145-0x1D151 - an empty look.lzd entry gives ds:07BB "nothing"
  return (desc && desc[0]) ? desc : "nothing";
 }

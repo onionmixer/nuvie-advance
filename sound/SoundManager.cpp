@@ -756,6 +756,7 @@ void SoundManager::update_map_sfx ()
 
 void SoundManager::update()
 {
+  if(game_type==NUVIE_GAME_U6) U6ObjListBridge::get()->music_check(); // plan 113s S3c-4
   if(game_type==NUVIE_GAME_U6 && (U6ObjListBridge::get()->effect_busy()
       || U6ObjListBridge::get()->effects_frame_refused())) return;
   if (music_enabled && audio_enabled && g_MusicFinished)
@@ -901,6 +902,7 @@ bool SoundManager::isSoundPLaying(Audio::SoundHandle handle)
 
 bool SoundManager::playInstrumentNote(uint8 voice, uint16 freq)
 {
+	if(game_type == NUVIE_GAME_U6 && audio_enabled && (voice == 19 || voice == 20)) U6ObjListBridge::get()->code_delay(true, 1);	// plan 113s S3c-4
 	if(m_SfxManager == NULL || audio_enabled == false || sfx_enabled == false)
 		return false;
 	return m_SfxManager->playInstrumentNote(voice, freq, sfx_volume);
@@ -910,6 +912,7 @@ bool SoundManager::playInstrumentNote(uint8 voice, uint16 freq)
  * the sound on (ds:2C72: nuvie's audio), and the casting tones' first part 0x21145 (always) */
 static bool u6_noise(uint16 id, bool on)      // false: the shadow list stopped
 {
+	if(on) U6ObjListBridge::get()->code_sound(id);	// S3c-4
 	const bool cast = id >= NUVIE_SFX_CASTING_MAGIC_P1 && id <= NUVIE_SFX_CASTING_MAGIC_P1_8;
 	if(!cast && (!on || (id != NUVIE_SFX_HIT && id != NUVIE_SFX_BROKEN_GLASS && id != NUVIE_SFX_CORPSER_REGURGITATE
 	   && id != NUVIE_SFX_SLUG_DISSOLVE && id != NUVIE_SFX_HAIL_HIT_ACTOR)))

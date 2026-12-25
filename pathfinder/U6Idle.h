@@ -22,7 +22,8 @@ struct Callbacks
     virtual int random(int a, int b) = 0;  // 0x3B8F9(a, b): unsigned min(a, b)..max(a, b)
     virtual void driver3f() {}             // 0x1209E: lcall [ds:ECB8] with offset 0x3F on an even ds:0338
     virtual bool part_kept() { return false; }   // 0x12858's jump (plan 113s S3c-2); true: it is altered, stop here
-    virtual bool flip_kept() { return false; }   // 0x1285A (plan 113s S3c-2c); the same
+    virtual bool flip_kept() { return false; }   // 0x1285A (plan 113s S3c-4); true: si + 1, no picture asked for, the interrupts off
+    virtual bool other_ends() { return false; }  // 0x12888 (S3c-4); true: the original ended there
     virtual void redraw() = 0;             // 0x128D6: 0x1CB82 (legacy_E5F2)
 };
 
@@ -262,12 +263,12 @@ inline void idle(State &s)
         {
             if(s.cb->random(7, 0) != 0) goto L289b;
             if(t == 0x1AC && s.cb->random(3, 0) != 0) { if(s.cb->part_kept()) return; goto L289b; }
-            if(s.cb->flip_kept()) return;
-            si ^= 1;
-            redraw = 1;
+            if(s.cb->flip_kept()) si += 1;               // plan 113s S3c-4: 0x1285A altered: no picture asked for, the interrupts off
+            else { si ^= 1; redraw = 1; }
             c = s.face->other_part(a);
             if(s16(c) >= 0)
             {
+                if(s.cb->other_ends()) return;           // plan 113s S3c-4: 0x12888
                 m.objw[c] = ((m.objw[c] & 0x3FF) + (((m.objw[c] >> 10) ^ 1) << 10)) & 0xFFFF;
                 s.writes.push_back(Write{c, a});
             }

@@ -2488,7 +2488,7 @@ void ViewManager::u6_ptext_seed_look(const char *name)
  u6_ptext_replay(10, (int)((0x11 - (unsigned)s.size()) >> 1), s + "\n");
 }
 
-void ViewManager::u6_ptext_feed(const std::string &s)
+void ViewManager::u6_ptext_feed(const std::string &s, bool literal)
 {
  // nuvie's MsgScroll markers as the scroll would show them: LF, '`' (the next letter capital), '<' / '>' (the runic font);
  // nuvie's strings carry none of the original's 0x17A13 markers (recorded)
@@ -2496,10 +2496,12 @@ void ViewManager::u6_ptext_feed(const std::string &s)
    {
     int c = (uint8)s[k];
     if(c == '\t') continue;
+    if(!literal) U6ObjListBridge::get()->code_text(c);                // S3c-4b
     if(c == '`') { u6_ptext.cap_next = true; continue; }
-    if(c == '<') { u6_ptext.garg_mode = true; continue; }
-    if(c == '>') U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::RUNE); // plan 113s S3c-2c
-    if(c == '>' && u6_ptext.garg_mode) { u6_ptext.garg_mode = false; continue; }
+    // plan 113s S3c-4: 0x17AB6 / 0x17A62 altered
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    if(c == '<') { if(b->code_lt_kept()) b->code_rune(); else u6_ptext.garg_mode = true; continue; }
+    if(c == '>' && !literal && !b->code_gt_letter()) { u6_ptext.garg_mode = false; continue; }
     if(u6_ptext.cap_next && c >= 'a' && c <= 'z') { c -= 0x20; u6_ptext.cap_next = false; }
     else if(u6_ptext.cap_next && c != ' ') u6_ptext.cap_next = false;
     u6_ptext.put(c);

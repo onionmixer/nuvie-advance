@@ -234,7 +234,7 @@ void Weather::change_wind_dir()
 {
 	uint8 new_wind_dir;
 
-	new_wind_dir = NUVIE_RAND() % 9;
+	new_wind_dir = U6ObjListBridge::code_rand() % 9;
 
   set_wind_dir(new_wind_dir);
 	return;
@@ -265,9 +265,9 @@ void Weather::u6_wind_turn(int force)
 	}
 	if(force == 0)
 	{
-		int gate = NUVIE_RAND() % 64;                     // 0x3B8F9: lo + rand % (hi - lo + 1)
+		int gate = U6ObjListBridge::code_rand() % 64;                     // 0x3B8F9: lo + rand % (hi - lo + 1)
 		if(gate == 0 && (z == 0 || z == 5))
-			w = (sint8)(NUVIE_RAND() % 9) - 1;
+			w = (sint8)(U6ObjListBridge::code_rand() % 9) - 1;
 	}
 	if(w != old)
 	{
@@ -316,7 +316,7 @@ inline void Weather::set_wind_change_callback()
 	// [U6 orig] plan 109i-42 §31: U6's wind changes only in 0x132A6 (each 0x13305 call), never on a timer
 	if(gametype == NUVIE_GAME_U6)
 		return;
-	uint16 length = (NUVIE_RAND() % WEATHER_MAX_WIND) + 1;
+	uint16 length = (U6ObjListBridge::code_rand() % WEATHER_MAX_WIND) + 1;
 	uint8 *cb_msgid = new uint8;
 	*cb_msgid = WEATHER_CB_CHANGE_WIND_DIR;
 	wind_timer = new GameTimedCallback((CallBack *)this, cb_msgid, length);

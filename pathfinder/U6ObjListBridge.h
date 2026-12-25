@@ -673,13 +673,25 @@ public:
     bool code_write(long lin, int v);
     bool code_run(CodeGuards h, long skip = -1);           // one of these functions is entered; false: stopped (skip: this byte's instruction is passed over)
     // plan 113s S3c-1: altered bytes that end the original, and those of the code that always runs, waiting for their next use
-    struct CodeFate { long lin; uint8 v; enum When { GUARD, GLYPH, RAW, WAIT, HOUR, IDLE, EXCHANGE, RUNE, CHUNK, PORT, NEVER } when; const char *site, *what; };
+    struct CodeFate { long lin; uint8 v; enum When { GUARD, GLYPH, RAW, WAIT, HOUR, IDLE, EXCHANGE, RUNE, CHUNK, PORT, NEVER, CLOCK, TEXT, AVERAGE, ABOARD, DELAY, RANDOM } when; const char *site, *what; };
     static const CodeFate *code_fate(long lin, int v);
+    static int code_range(long lin);                     // S3c-4b: when the function around a byte runs next (a CodeFate::When), -1
+    static int code_rand();                              // NUVIE_RAND for a draw of 0x3B8F9
+    bool code_waits(int when);                           // a byte waits for that
+    bool code_hit(long from, long to, int when = CodeFate::TEXT);   // stopped at such a byte in there
+    bool music_word = false;                             // drv_animate is writing 4933C / 4933D
+    void code_text(int c);                               // 0x17A13 prints this character
+    void code_section(const char *at);                         // ... the letters behind a '/' or a '\\'
+    bool code_gt_letter() { return shadow && code_late.count(0x0FCA2); }   // 0x17A62: '>' is not in the table
+    bool code_lt_kept() { return shadow && code_late.count(0x0FCF7) && code_fate(0x0FCF7, ref_peek(0x0FCF7)); }   // 0x17AB7
     std::map<long, CodeByte> code_late;                  // (guards: the CodeFate::When)
     void code_end(const CodeFate *f);
     void code_use(int when);
     void code_stop(long lin);
     bool code_changed(long lin, int v);                  // plan 113s S3c-2: this byte is this value now
+    bool code_dies(long lin, int v); void code_wait(); void code_delay(bool on, int unit); void code_sound(int id);   // S3c-4
+    void code_rune() { ds_put(0x3428, ds_get(0x3428) | 8); }   // 0x17ABA with BX = the table's place
+    void music_code(); void music_check(); bool code_ints_off = false;
     // plan 113s S3c-2c: the driver's 0x42 / 0x2D draw this tile word; true: the game ended or the model stopped there
     bool code_raw(int word);
     void code_picture(int n = 1);                        // 0x1297E(n) draws the window (0: without the border)

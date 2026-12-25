@@ -69,6 +69,8 @@
 #include "U6ExePack.h"
 #include "U6RefLowMem.h"
 #include "U6RefCode.h"
+#include "../sound/adplug/U6MusicDriver.h"
+#include <ctime>
 void s7e_window_fill(U6ObjList::Mem &x, void *); // plan 109i-42 §265 (test only)
 static void bridge_window_fill(U6ObjList::Mem &x, void *ctx) { if(ctx) static_cast<U6ObjListBridge *>(ctx)->bb_fill(x); } // §268
 #include <list>
@@ -242,6 +244,7 @@ void U6ObjListBridge::stop(const std::string &why)
     if(m && m->desc_ring) u6_hang("list", m->ring_site ? m->ring_site : "0x1B1EE");    // [U6 orig] plan 112o: a walk up a ring of parent words
     inactive_pending = m->dat17b0;
     shadow = false;
+    if(U6MusicDriver::code().altered) U6MusicDriver::code().reset();   // plan 113s S3c-4: nuvie's own music goes on
     reason = why;
     if(Game::get_game() && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && sched_live_on() && Game::get_game()->get_actor_manager())
     {   // plan 109 S6f-3: nuvie's own schedules follow; their indices now (the Lua getters read them), the worktypes at
@@ -2215,7 +2218,7 @@ void U6ObjListBridge::music_select(bool on_foot)
     if(!sm || !sm->is_audio_enabled()) return;
     int z = shadow && m ? (int)(int16_t)m->level : (int)Game::get_game()->get_player()->get_actor()->get_z(), song;
     if(z == 5) song = 11;
-    else if(z == 0) { static const int surface[4] = { 8, 1, 5, 10 }; const int k = NUVIE_RAND() % 4; song = surface[k]; if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST song draw %d\n", k); }
+    else if(z == 0) { static const int surface[4] = { 8, 1, 5, 10 }; const int k = U6ObjListBridge::code_rand() % 4; song = surface[k]; if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST song draw %d\n", k); }
     else song = 9;
     Actor *sel = Game::get_game()->get_player()->get_actor();
     int t = sel ? sel->get_obj_n() : 0;
@@ -4219,7 +4222,7 @@ int U6ObjListBridge::cannon_target(unsigned gen, uint16 x, uint16 y, uint8 z)
 
 int U6ObjListBridge::cannon_random()
 {
-    return 1 + NUVIE_RAND() % 60;   // 0x3B8F9(0x3C, 1): unsigned min..max, as FaceCallbacks::random
+    return 1 + U6ObjListBridge::code_rand() % 60;   // 0x3B8F9(0x3C, 1): unsigned min..max, as FaceCallbacks::random
 }
 
 bool U6ObjListBridge::model_items(std::vector<U6CanMoveTo::Item> &items, uint16 x, uint16 y, uint16 z, bool others)
@@ -7174,7 +7177,7 @@ struct NativeRandom
     int random(int a, int b)                             // 0x3B8F9: unsigned min(a, b)..max(a, b)
     {
         int lo = a < b ? a : b, hi = a < b ? b : a;
-        return lo + NUVIE_RAND() % (hi - lo + 1);
+        return lo + U6ObjListBridge::code_rand() % (hi - lo + 1);
     }
 };
 struct FaceCallbacks : public U6Facing::Callbacks
@@ -7203,7 +7206,7 @@ struct DeathCallbacks : public U6Death::Callbacks
     void spawn(int, int, int, int) {}
     void screen(int) {}
     void render() {}
-    int random(int, int) { return NUVIE_RAND() % 3; }   // the blood frame 0x3B8F9(2, 0), drawn only for a new record
+    int random(int, int) { return U6ObjListBridge::code_rand() % 3; }   // the blood frame 0x3B8F9(2, 0), drawn only for a new record
     void sound(int) {}
     U6Facing::Facing *face;                  // plan 108b: 0x19613 on the model (the horse's rear)
     DeathCallbacks() : face(NULL) {}
@@ -7377,7 +7380,7 @@ bool U6ObjListBridge::f4c_a_dies(Actor *actor)
         int random(int, int) { return frame; }           // the blood frame 0x3B8F9(2, 0)
         int other_part(int r) { return r; }
     } cb;
-    cb.frame = NUVIE_RAND() % 3;
+    cb.frame = U6ObjListBridge::code_rand() % 3;
     U6Death::State s;
     uint8_t *mf0 = m->move_flags;
     m->move_flags = mf;
@@ -8101,7 +8104,7 @@ bool U6ObjListBridge::actor_sleep_look(Actor *actor, bool dismounted, int captur
         }
         case U6Death::LookRequest::SCREEN: Game::get_game()->get_map_window()->u6_effect_screen(q.a); break;
         case U6Death::LookRequest::RENDER: Game::get_game()->get_gui()->force_full_redraw(); break;
-        case U6Death::LookRequest::RANDOM: reply=NUVIE_RAND()%3; break;
+        case U6Death::LookRequest::RANDOM: reply=U6ObjListBridge::code_rand()%3; break;
         default: stop("sleep: unexpected dismount request after typed dismount"); return false;
         }
         if(!shadow || gen!=model_generation) return false;
@@ -11899,7 +11902,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             int lo = a < c ? a : c, hi = a < c ? c : a;
             if(pre)
                 { lcg = lcg * 1103515245u + 12345u; return lo + (int)((lcg >> 16) % (uint32_t)(hi - lo + 1)); }
-            const int r = lo + NUVIE_RAND() % (hi - lo + 1);
+            const int r = lo + U6ObjListBridge::code_rand() % (hi - lo + 1);
             if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST walk draw %d %d %d\n", lo, hi, r);
             return r;
         }
@@ -11909,7 +11912,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             return (*draws)[at++];
         }
         int lo = a < c ? a : c, hi = a < c ? c : a;
-        int r = lo + NUVIE_RAND() % (hi - lo + 1);
+        int r = lo + U6ObjListBridge::code_rand() % (hi - lo + 1);
         draws->push_back(r);
         return r;
     }
@@ -16405,6 +16408,7 @@ bool U6ObjListBridge::ds_put(int a, int v)
     // plan 112s / 113s: set at the start and read by no code of a game in play: the map tiles' segment 8E4A, the mouse driver's structures
     // and the driver's row table (9E3D..9FAA; ds:01D0 = 0, no mouse), the arena's start B3F3. The byte stays (no load writes them either).
     if(a == 0x8E4A || a == 0x8E4B || (a >= 0x9E3D && a < 0x9FAB) || (a >= 0xB3F3 && a < 0xB3F7)) { ref_over[REF_DS + (long)a] = (uint8)v; return true; }
+    if(a == 0xEB81 || a == 0xEB82) { ref_over[REF_DS + (long)a] = (uint8)v; return true; }   // plan 113s S3c-4: used by nothing (0x2A860 altered adds to it)
     if(a == 0x3543) { Game::get_game()->get_player()->u6_cast_caster = (uint8)v; Game::get_game()->get_party()->u6_slot16_raw((uint8)v); return true; }   // (plan 113o O4: one place for the byte)
     Party *party = Game::get_game()->get_party();
     if(a >= 0x3533 && a < 0x3543) { party->u6_poke_roster(a - 0x3533, (uint8)v); return true; }
@@ -17146,11 +17150,20 @@ const U6ObjListBridge::CodeFate *U6ObjListBridge::code_fate(long lin, int v)
         { 0x48432, 0x00, CodeFate::EXCHANGE, "U6MCGA.DRV 0x2991", NULL },
         // the direct branch of the driver's 0x09: every caller (128E1, 12A7B, 15250, 397A4) sets cs:[0x61] first
         { 0x4853A, 0xA4, CodeFate::NEVER, "U6MCGA.DRV 0x2A9A", NULL },
-        { 0x0AA9A, 0x80, CodeFate::IDLE, "0x1285A", NULL },
-        { 0x0FCA2, 0x00, CodeFate::RUNE, "0x17A62", NULL },
+        { 0x0AA9A, 0x80, CodeFate::PORT, "0x1285A", NULL },   // the idle animation's flip: a cli; the next wait never ends
+        { 0x0AAC8, 0x80, CodeFate::PORT, "0x12888", "an altered instruction: an illegal instruction" },   // its partner
+        { 0x22AA2, 0x81, CodeFate::PORT, "0x2A860", NULL },   // the average's last y goes to ds:EB81: actor.lua
+        { 0x33AFC, 0x81, CodeFate::PORT, "0x3B8BC", "an altered instruction: the stack is off, the sound's delay does not return" },   // code_delay
+        // the music driver (U6MusicDriver.h)
+        { 0x49332, 0x08, CodeFate::PORT, "U6ADLIB.DRV 0x02A1", NULL },
+        { 0x49432, 0x00, CodeFate::PORT, "U6ADLIB.DRV 0x03A1", NULL },
+        { 0x49532, 0x08, CodeFate::PORT, "U6ADLIB.DRV 0x04A1", NULL },
         { 0x10D99, 0x01, CodeFate::CHUNK, "0x18B56", NULL },
         { 0x22A99, 0x02, CodeFate::PORT, "0x2A857", NULL },   // actor.lua's actor_calculate_avg_coords
-        { 0x33AF7, 0x81, CodeFate::NEVER, "0x3B8B6", NULL },  // another count for the noise's empty loop
+        { 0x33AF7, 0x81, CodeFate::PORT, "0x3B8B6", NULL },   // another count for the delay's empty loop (with 33AFC: code_delay)
+        // the step's far return becomes an adc and runs on into 0x3B8F9's body: two words too many on the stack
+        { 0x33B38, 0x81, CodeFate::RANDOM, "0x3B8F8", "an altered instruction: the stack is off, the random number does not return" },
+        { 0x0AB01, 0x90, CodeFate::IDLE, "0x128C1", "an altered instruction: the idle animation's loop has no end" },   // no cmp di, 100h
         { 0x33A99, 0x02, CodeFate::WAIT, "0x3B832", "the altered timer interrupt counts elsewhere: the wait never ends" },
         { 0x0BA99, 0x02, CodeFate::HOUR, "0x13859", "an altered jump: the party loop never ends" },
         { 0x0AA99, 0x02, CodeFate::IDLE, "0x12858", NULL },
@@ -17161,7 +17174,91 @@ const U6ObjListBridge::CodeFate *U6ObjListBridge::code_fate(long lin, int v)
     };
     for(size_t k = 0; k < sizeof(fate) / sizeof(fate[0]); k++)
         if(fate[k].lin == lin && fate[k].v == v) return &fate[k];
+    // S3c-4: any value - the rest of 0x09's direct branch; 02AC, which a tile's place in the cache (tile 0x1D0's eight frames) covers
+    static const CodeFate direct = { 0x4853A, 0, CodeFate::NEVER, "U6MCGA.DRV 0x2A93", NULL }, load = { 0x4933C, 0, CodeFate::PORT, "U6ADLIB.DRV 0x02AC", NULL };
+    // S3c-4b: '>' is a letter (0x17A13's table; the character in its place is one no text has); '<' reads [BX + ..], [BP + ..] for ds:04DF and
+    // leaves BX, the table's place: ds:3428 |= 8 (6: a word more, the same)
+    static const CodeFate gt = { 0x0FCA2, 0, CodeFate::PORT, "0x17A62", NULL }, lt = { 0x0FCF7, 0, CodeFate::PORT, "0x17AB6", NULL };
+    if(lin == 0x0FCA2 && v >= 0 && v <= 8) return &gt;
+    if(lin == 0x0FCF7 && v >= 0 && v <= 7) return &lt;
+    if(lin >= 0x4853A && lin <= 0x48543) return &direct;
+    if(lin == 0x4933C && ((v & 0x0F) == 4 && (v >= 0xC4 || v <= 0x34))) return &load;
+    if(lin == 0x4933D && (v == 0x71 || v == 0x72)) return &load;
     return NULL;
+}
+
+/* [U6 orig] S3c-4b: functions without a guard - what is written there matters when they run next. The original goes on (measured: 16 * 10^9
+ * instructions of 0x2AB7A's endless turn with such bytes). Not here: the timer's interrupt 0x3B854..0x3B865 runs all the time */
+int U6ObjListBridge::code_range(long lin)
+{
+    static const struct { long from, to; CodeFate::When when; } r[] = {   // (file addresses)
+        { 0x12023, 0x128E1, CodeFate::IDLE }, { 0x128E1, 0x1297E, CodeFate::CLOCK }, { 0x17A13, 0x17C61, CodeFate::TEXT },
+        { 0x2A4B6, 0x2A86A, CodeFate::AVERAGE }, { 0x2A8F0, 0x2A90C, CodeFate::ABOARD }, { 0x3B832, 0x3B854, CodeFate::WAIT },
+        { 0x3B8AA, 0x3B8DB, CodeFate::DELAY }, { 0x3B8DC, 0x3B91E, CodeFate::RANDOM } };
+    for(size_t k = 0; k < sizeof(r) / sizeof(r[0]); k++)
+        if(lin + 0x7DC0 >= r[k].from && lin + 0x7DC0 < r[k].to) return r[k].when;
+    return -1;
+}
+
+bool U6ObjListBridge::code_waits(int when)
+{
+    if(!shadow) return false;
+    for(std::map<long, CodeByte>::const_iterator c = code_late.begin(); c != code_late.end(); ++c)
+        if((int)c->second.guards == when) return true;
+    return false;
+}
+
+int U6ObjListBridge::code_rand()
+{
+    U6ObjListBridge *b = get();
+    if(!b->code_late.empty()) b->code_use(CodeFate::RANDOM);
+    return NUVIE_RAND();
+}
+
+bool U6ObjListBridge::code_hit(long from, long to, int when)
+{
+    for(std::map<long, CodeByte>::const_iterator c = code_late.lower_bound(from - 0x7DC0); c != code_late.end() && c->first < to - 0x7DC0; ++c)
+        if((int)c->second.guards == when) { code_stop(c->first); return true; }
+    return false;
+}
+
+// the table's characters (0x17A54, their code 0x17A6C) and the code behind each; every character runs the front and the end
+void U6ObjListBridge::code_text(int c)
+{
+    if(code_late.empty() || !code_waits(CodeFate::TEXT)) return;
+    static const char mark[] = "#$%&*/<>@\\^`";
+    static const long code[12][2] = { { 0x17A84, 0x17A8D }, { 0x17A84, 0x17A8D }, { 0x17A84, 0x17A8D }, { 0x17AA8, 0x17AB6 }, { 0x17A8D, 0x17AA8 }, { 0x17A84, 0x17A8D },
+        { 0x17AB6, 0x17AC1 }, { 0x17AC1, 0x17ACC }, { 0x17A84, 0x17A8D }, { 0x17A84, 0x17A8D }, { 0x17A84, 0x17A8D }, { 0x17ACC, 0x17AD4 } };
+    if(code_hit(0x17A13, 0x17A4D) || code_hit(0x17C5A, 0x17C61)) return;
+    int at = 0, own = 0;
+    while(at < 12 && (ref_peek(0x0FC94 + 2 * at) | ref_peek(0x0FC95 + 2 * at) << 8) != c) at++;
+    while(own < 12 && mark[own] != c) own++;
+    if(at < 12 ? code_hit(0x17A50, 0x17A54) : code_hit(0x17A4D, 0x17A50)) return;
+    if(at < 12 && at != own) { if(!code_hit(0x17A54 + 2 * at, 0x17A56 + 2 * at)) code_stop(0x0FC94 + 2 * at); return; }
+    if(at < 12) { if(!code_hit(0x17A6C + 2 * at, 0x17A6E + 2 * at)) code_hit(code[at][0], code[at][1]); return; }
+    if(own < 12 && code_hit(0x17A54 + 2 * own, 0x17A56 + 2 * own)) return;   // ('>' alone: a letter)
+    // a letter, nothing pending (ds:057D 0): the second table's search, 0x17C53
+    if(code_hit(0x17AD4, 0x17AEF) || code_hit(0x17C53, 0x17C5A)) return;
+    for(int k = 0; k < 6; k++)
+        if((ref_peek(0x0FD2F + 2 * k) | ref_peek(0x0FD30 + 2 * k) << 8) == 0) { code_hit(0x17AEF + 2 * k, 0x17AF1 + 2 * k); return; }
+}
+
+void U6ObjListBridge::code_section(const char *at)
+{
+    if(!at || code_late.empty() || !code_waits(CodeFate::TEXT)) return;
+    const int mark = (uint8)*at;
+    code_text(mark);
+    const char *e = at + 1;
+    while((*e >= 'A' && *e <= 'Z') || (*e >= 'a' && *e <= 'z')) e++;
+    const bool letters = e > at + 1, tail = *e && *e != '/' && *e != '\\';      // a letter less character ends it there (a mark goes to the first table)
+    const bool plural = MsgScroll::u6_plural, shown = (mark == '/') != plural;
+    const int k = mark == '/' ? 2 : 4;                    // the second table (0x17AEF, 0x17AFB)
+    if(!shadow || code_hit(0x17AD4, 0x17AE8) || code_hit(0x17AEB, 0x17AEF) || code_hit(0x17AEF, 0x17AF1 + 2 * k) || code_hit(0x17AFB + 2 * k, 0x17AFD + 2 * k)) return;
+    if((letters || tail) && (mark == '/' ? code_hit(0x17BB6, 0x17BC0) : code_hit(0x17BCC, 0x17BD6))) return;
+    if(letters && (mark == '/' ? code_hit(0x17BC0, 0x17BC7) || (plural ? code_hit(0x17BC7, 0x17BCA) : code_hit(0x17BCA, 0x17BCC))
+                               : code_hit(0x17BD6, 0x17BDD) || (!plural && code_hit(0x17BDD, 0x17BE0)))) return;
+    if(((letters && shown) || tail) && code_hit(0x17BE0, 0x17BF1)) return;
+    if(tail && !code_hit(0x17BF1, 0x17BF3)) code_hit(0x17C18, 0x17C1F);
 }
 
 // the text printed before it is on the original's screen
@@ -17174,17 +17271,82 @@ void U6ObjListBridge::code_end(const CodeFate *f)
     u6_hang(f->what, f->site);
 }
 
+// S3c-4: true (never, but for a caller's sake): the original ends at this altered byte
+bool U6ObjListBridge::code_dies(long lin, int v)
+{
+    if(!code_changed(lin, v)) return false;
+    code_end(code_fate(lin, v));
+    return true;
+}
+
+// S3c-4: 0x3B832 waits for the timer's count; after 0x1285A's altered cli nothing counts
+void U6ObjListBridge::code_wait()
+{
+    if(!shadow || !code_ints_off) return;
+    code_ints_off = false;                               // (the scroll drawn below asks again)
+    static const CodeFate off = { 0x0AA9A, 0x80, CodeFate::PORT, "0x3B832", "the interrupts are off: the wait for the timer never ends" };
+    code_end(&off);
+}
+
+/* [U6 orig] S3c-4: 0x3B8AA(unit, count), a sound's delay. 33AF7 = 81 reads its shift from elsewhere and leaves CX as the caller had it (not 0
+ * behind 0x3BA08, the speaker on; 0 behind 0x3BA00); 33AFC = 81 then pushes a word too many unless CX is 0. Alone, 33AFC meets CX =
+ * [3066 + unit]: 0 for unit 1, 2 for 8 */
+void U6ObjListBridge::code_delay(bool on, int unit)
+{
+    code_use(CodeFate::DELAY);                           // S3c-4b
+    if(!shadow || code_late.empty() || !code_changed(0x33AFC, 0x81)) return;
+    if(code_changed(0x33AF7, 0x81) ? on : unit == 8) code_end(code_fate(0x33AFC, 0x81));
+}
+
+// S3c-4: 0x36E85's sounds as nuvie's numbers (the sound is on): cases 1, 14 (a beep), 9, 12 / 13, 17, 22 (0x36E28), 8
+void U6ObjListBridge::code_sound(int id)
+{
+    switch(id)
+    {
+    case NUVIE_SFX_BLOCKED: case NUVIE_SFX_SUCCESS: case NUVIE_SFX_FAILURE: case NUVIE_SFX_ATTACK_SWING: case NUVIE_SFX_RUBBER_DUCK:
+    case NUVIE_SFX_CORPSER_DRAGGED_UNDER: code_delay(true, 1); break;
+    case NUVIE_SFX_EARTH_QUAKE: code_delay(true, 8); break;
+    }
+}
+
+// S3c-4: the music driver's bytes as the player has them (on the mixer's thread)
+void U6ObjListBridge::music_code()
+{
+    U6MusicDriver::Code &c = U6MusicDriver::code();
+    for(int i = 0; i < 11; i++) { const int v = ref_peek(0x64990 + i); if(v >= 0) c.far_[i] = (uint8)v; }
+    time_t now = time(NULL); const int hour = localtime(&now)->tm_hour;
+    c.clock = (uint8)(hour / 10 * 16 + hour % 10);
+    c.altered = true;
+    c.b[0x2A2] = (uint8)ref_peek(0x49332); c.b[0x3A2] = (uint8)ref_peek(0x49432); c.b[0x4A2] = (uint8)ref_peek(0x49532);
+    c.load = (uint16)(ref_peek(0x4933C) | ref_peek(0x4933D) << 8);
+}
+
+// the player met an altered instruction the original does not come back from
+void U6ObjListBridge::music_check()
+{
+    if(!shadow || !U6MusicDriver::code().end) return;
+    static char site[32];
+    snprintf(site, sizeof(site), "U6ADLIB.DRV 0x%04X", (int)U6MusicDriver::code().end);
+    static const CodeFate f = { 0x49090, 0, CodeFate::PORT, site, "the music driver's altered code does not return" };
+    code_end(&f);
+}
+
 void U6ObjListBridge::code_use(int when)
 {
+    if(when == CodeFate::WAIT) code_wait();
     if(!shadow || code_late.empty()) return;
+    const CodeFate *end = NULL;
+    long named = -1;
     for(std::map<long, CodeByte>::const_iterator c = code_late.begin(); c != code_late.end(); ++c)
         if((int)c->second.guards == when)
         {
             const CodeFate *f = code_fate(c->first, ref_peek(c->first));
-            if(f && f->what) code_end(f);
-            code_stop(c->first);
-            return;
+            if(!f) { code_stop(c->first); return; }      // S3c-4b: what it does together with another is not known
+            if(f->what) { if(!end) end = f; }
+            else if(when != CodeFate::IDLE && named < 0) named = c->first;   // (0x12858: IdleCallbacks::part_kept)
         }
+    if(end) code_end(end);
+    if(named >= 0) code_stop(named);
 }
 
 bool U6ObjListBridge::code_raw(int word)
@@ -17212,8 +17374,10 @@ bool U6ObjListBridge::code_raw(int word)
 void U6ObjListBridge::code_picture(int n)
 {
     code_chunk();
-    if(!shadow || code_late.empty() || (!code_changed(0x48031, 0x08) && !code_changed(0x48032, 0x04))) return;
-    if(view_ds.size() < 0x10000) { code_stop(code_changed(0x48032, 0x04) ? 0x48032 : 0x48031); return; }
+    const bool raw = code_changed(0x48031, 0x08) || code_changed(0x48032, 0x04);
+    const int clock = code_waits(CodeFate::CLOCK) ? Game::get_game()->get_obj_manager()->get_obj_tile_num((uint16)0x9F) : -1;   // S3c-4b: 0x12A2D, a part drawn is the clock's upper half
+    if(!shadow || code_late.empty() || (!raw && clock < 0)) return;
+    if(view_ds.size() < 0x10000) { if(!raw) { code_use(CodeFate::CLOCK); return; } code_stop(code_changed(0x48032, 0x04) ? 0x48032 : 0x48031); return; }
     const uint8 *ds = &view_ds[0];
     for(int i = 0; i < 121; i++)
     {
@@ -17222,6 +17386,7 @@ void U6ObjListBridge::code_picture(int n)
         for(int guard = 0; k && guard < 256; guard++)
         {
             if(code_raw(U6BackBuffer::rw(ds, (uint16)(0xD5DC + 2 * k)))) return;
+            if((U6BackBuffer::rw(ds, (uint16)(0xD5DC + 2 * k)) & 0x7FF) == clock) { code_use(CodeFate::CLOCK); return; }
             k = ds[0xE5E0 + k];
         }
     }
@@ -17258,11 +17423,15 @@ bool U6ObjListBridge::code_write(long lin, int v)
     {
         std::map<long, CodeByte>::iterator c = code_late.find(lin);
         const CodeFate *f = code_fate(lin, v);
-        if(c == code_late.end() ? !f || f->when == CodeFate::GUARD : !f && c->second.was != v) return false;
+        const int when = f ? f->when : code_range(lin);  // S3c-4b
+        if(c == code_late.end() ? when < 0 || when == CodeFate::GUARD : when < 0 && c->second.was != v) return false;
+        if(c == code_late.end() && old == v) return true;
         if(f && f->when == CodeFate::CHUNK) code_looked = false;   // (what was looked up before does not count)
-        if(c == code_late.end()) { const CodeByte n = { (uint8)old, (CodeGuards)f->when }; code_late.insert(std::make_pair(lin, n)); }
+        if(c == code_late.end()) { const CodeByte n = { (uint8)old, (CodeGuards)when }; code_late.insert(std::make_pair(lin, n)); }
         else if(c->second.was == v) code_late.erase(c);
+        else c->second.guards = (CodeGuards)when;
         if(lin >= REF_DRV) drv[lin - REF_DRV] = (uint8)v; else ref_over[lin] = (uint8)v;
+        if(lin >= 0x49090 && !music_word) music_code();
         if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST the code byte %05lX is now %02X (%d wait for their next use)\n", lin, v, (int)code_late.size());
         return true;
     }
@@ -17651,8 +17820,11 @@ bool U6ObjListBridge::drv_animate(uint16 to, uint16 from)
     const int old = ref_peek(k);
     if(!drv_seen) { drv_seen = true; if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST tile %u is animated: the driver writes at %05lX and %05lX\n", to, k, p); }
     ref_poke(k, ((old < 0 ? 0 : old) & 0xC) | (kind & 3));
+    music_word = p == 0x4933C;                           // (its two bytes are one word: told to the player once)
     if(shadow) ref_poke(p, lo);
     if(shadow) ref_poke(p + 1, hi);
+    music_word = false;
+    if(shadow && p == 0x4933C) music_code();             // plan 113s S3c-4: one word
     return shadow;
 }
 
@@ -20205,10 +20377,11 @@ namespace {
 struct IdleCallbacks : public U6Idle::Callbacks
 {
     FaceCallbacks fc;
-    bool render_requested; long kept;                     // (the altered byte it stopped at)
-    explicit IdleCallbacks(U6ObjList::Mem &s) : fc(s), render_requested(false), kept(0) {}
+    bool render_requested, ints_off; long kept;           // (the altered byte it stopped at)
+    explicit IdleCallbacks(U6ObjList::Mem &s) : fc(s), render_requested(false), ints_off(false), kept(0) {}
     bool part_kept() { return U6ObjListBridge::get()->code_changed(0x0AA99, 0x02) && (kept = 0x0AA99); }
-    bool flip_kept() { return U6ObjListBridge::get()->code_changed(0x0AA9A, 0x80) && (kept = 0x0AA9A); }                       // plan 113s S3c-2
+    bool flip_kept() { return U6ObjListBridge::get()->code_changed(0x0AA9A, 0x80) && (ints_off = true); }                      // plan 113s S3c-4
+    bool other_ends() { return U6ObjListBridge::get()->code_dies(0x0AAC8, 0x80); }
     int random(int a, int b)
     {
         if(getenv("U6_IDLE_RNG_TRACE"))
@@ -20238,6 +20411,7 @@ struct AmbientHost : public U6Ambient::Host
     unsigned &samples;
     bool &complete;
     int failure;
+    bool on = false;                                      // the speaker (3BA08 / 3BA00)
     AmbientHost(std::vector<uint16> &t, uint32 &w, unsigned &s, bool &c, int f)
         : trace(t), wait_mark(w), samples(s), complete(c), failure(f)
     {
@@ -20255,6 +20429,10 @@ struct AmbientHost : public U6Ambient::Host
     }
     void event(U6Ambient::Event kind, uint16 a=0, uint16 b=0, uint16 c=0, uint16 d=0, uint16 e=0)
     {
+        U6ObjListBridge *br=U6ObjListBridge::get();
+        if(kind==U6Ambient::ON || kind==U6Ambient::OFF) on=kind==U6Ambient::ON;
+        else if(kind==U6Ambient::DELAY || kind==U6Ambient::BEEP) br->code_delay(on || kind==U6Ambient::BEEP, kind==U6Ambient::BEEP ? 1 : 8); // plan 113s S3c-4
+        else if(kind==U6Ambient::WAIT) br->code_use(U6ObjListBridge::CodeFate::WAIT);   // 0x3760B
         if(kind==U6Ambient::NOISE) { U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_SPEAKER); } // plan 113s S3c-1: 0x3BA34
         if(trace.capacity()>=trace.size()+6)
         { trace.push_back(kind); trace.push_back(a); trace.push_back(b); trace.push_back(c); trace.push_back(d); trace.push_back(e); }
@@ -20359,12 +20537,15 @@ struct EffectsHost : public U6Effects::Host
                 return alive();
             }
             for(int i=0;i<40;++i) {
+                bool on=(sint16)a<=0x13;                          // plan 113s S3c-4: (no draw before the delay: CX is its last count)
                 if((sint16)a>0x13) {
-                    if(b->hail_random(7,0)==0) {                  // NativeRandom's formula, traced (hailR)
+                    if(b->hail_random(7,0)==0) {
+                        on=true;                  // NativeRandom's formula, traced (hailR)
                         const uint16 f=(uint16)(b->hail_random(0x28,0)+a);
                         if(pcm) pcm->event(U6Ambient::ON,f,0,0,0,0);
                     } else if(pcm) pcm->event(U6Ambient::OFF,0,0,0,0,0);
                 }
+                b->code_delay(on,8);
                 if(pcm && (sint16)a>0x13) pcm->event(U6Ambient::DELAY,1,8,0,0,0);
             }
             if(pcm) pcm->event(U6Ambient::OFF,0,0,0,0,0);
@@ -20375,11 +20556,14 @@ struct EffectsHost : public U6Effects::Host
             if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS flight16 %u %u 0\n",a,di);
             if(!audio) return alive();
             for(int i=0;i<40;++i) {
+                bool on=false;
                 if(random(1,0)!=0 && (sint16)di>0x14) {
+                    on=true;
                     const int r1=random(di,0x14);
                     const uint16 f=(uint16)random((uint16)r1,0x13);
                     if(pcm) pcm->event(U6Ambient::ON,f,0,0,0,0);
                 } else if(pcm) pcm->event(U6Ambient::OFF,0,0,0,0,0);
+                b->code_delay(on,8);
                 if(pcm) pcm->event(U6Ambient::DELAY,1,8,0,0,0);
             }
             if(pcm) pcm->event(U6Ambient::OFF,0,0,0,0,0);
@@ -20390,10 +20574,13 @@ struct EffectsHost : public U6Effects::Host
         if(!audio) return alive();
         const uint16 di=base;
         for(int i=0;i<40;++i) {
+            bool on=false;
             if(random(3,0)==0) {
                 const uint16 f=(uint16)(random(200,0)+di-100);
+                on=(sint16)f>0x13;
                 if((sint16)f>0x13 && pcm) pcm->event(U6Ambient::ON,f,0,0,0,0);
             } else if(pcm) pcm->event(U6Ambient::OFF,0,0,0,0,0);
+            b->code_delay(on,8);
             if(pcm) pcm->event(U6Ambient::DELAY,1,8,0,0,0);
         }
         if(pcm) pcm->event(U6Ambient::OFF,0,0,0,0,0);
@@ -20408,6 +20595,7 @@ struct EffectsHost : public U6Effects::Host
         std::unique_ptr<U6AmbientPcm::Program> pcm(new(std::nothrow) U6AmbientPcm::Program(sm->is_sfx_enabled()));
         for(int i=0;i<40;++i) {
             uint16 freq=random(200,19);
+            b->code_delay(true,8);
             if(pcm) { pcm->event(U6Ambient::ON,freq,0,0,0,0); pcm->event(U6Ambient::DELAY,1,8,0,0,0); }
         }
         if(pcm) {
@@ -20509,7 +20697,7 @@ bool U6ObjListBridge::flight_effects(const char *what)
 int U6ObjListBridge::hail_random(int a,int b)
 {
     const int lo=a<b ? a : b,hi=a<b ? b : a;
-    const int r=lo+NUVIE_RAND()%(hi-lo+1);
+    const int r=lo+U6ObjListBridge::code_rand()%(hi-lo+1);
     if(getenv("U6_EFFECTS_TRACE")) fprintf(stderr,"U6EFFECTS hailR %d %d %d\n",a,b,r);
     return r;
 }
@@ -22898,9 +23086,12 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
         if(!valid || probe->uninit || probe->pred_fail || probe->hang || ps.uninit)
         { stop("idle preflight: a queried body is not the actor's bound body"); return true; }
     }
+    if(time_stop && (code_hit(0x12023, 0x12035, CodeFate::IDLE) || code_hit(0x128DB, 0x128E1, CodeFate::IDLE))) return true;   // S3c-4b: 0x12032
     const uint16 counter_before=idle_counter;
     if(!time_stop)
     {
+        code_use(CodeFate::IDLE);                        // S3c-4b
+        if(!shadow) return true;
         if(!idle_tick())                                 // original counter/tile prefix precedes every actor RNG draw
             { if(shadow) stop("idle: invalid animation tile mapping"); return true; }
     }
@@ -23007,6 +23198,7 @@ bool U6ObjListBridge::idle_step(int cx, int cy)
     }
     verify();
     if(icb.kept) { code_stop(icb.kept); return true; }   // plan 113s S3c-2: 0x12858 - the actors before this one are done
+    if(icb.ints_off) code_ints_off = true;
     if(shadow && icb.render_requested) effect_render(); // keep idle_step's handled=true even if this phase refuses
     return true;
 }

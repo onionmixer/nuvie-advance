@@ -1999,7 +1999,7 @@ bool U6UseCode::use_fishing_pole(Obj *obj, UseCodeEvent ev)
        water = true;
  if(!water)
    scroll->display_string("\nYou need to stand next to water.\n");
- else if(u6_fished != 0 || NUVIE_RAND() % 5 != 0)
+ else if(u6_fished != 0 || U6ObjListBridge::code_rand() % 5 != 0)
    scroll->display_string("\nDidn't get a fish.\n");
  // [U6 orig] plan 109 §513 C1a: 343D6.c 24-25 - a catch first runs 0x1D998(a) (0x3445A), then the carry test
  else if((game->get_view_manager()->u6_cache_count(a), (sint16)(a->get_strength() * 20) < (sint16)((game->get_view_manager()->u6_cache_classic() ? game->get_view_manager()->u6_cache_load() : a->u6_inventory_load_int()) + 5)))
@@ -2154,9 +2154,9 @@ bool U6UseCode::use_shovel(Obj *obj, UseCodeEvent ev)
     bool dungeon = U6Make::dig_dungeon(z, tile);
     if(!(hole_square && !hole_there) && dungeon)
     {
-        r1 = NUVIE_RAND() % 32;
+        r1 = U6ObjListBridge::code_rand() % 32;
         if(r1 != 0)
-            r2 = NUVIE_RAND() % 10;
+            r2 = U6ObjListBridge::code_rand() % 10;
     }
     U6ObjListBridge *bridge = U6ObjListBridge::get();
     bridge->shovel_dig(x, y, z, tile, r1, r2);
@@ -2256,7 +2256,7 @@ bool U6UseCode::use_fountain(Obj *obj, UseCodeEvent ev)
             Actor *a = u6_use_actor();
             if(!match)
                 scroll->display_string("\n\nNo effect\n");
-            else if(NUVIE_RAND() % 5 != 0)
+            else if(U6ObjListBridge::code_rand() % 5 != 0)
                 scroll->display_string("\n\nFailed\n");
             else
             {
@@ -2412,10 +2412,10 @@ bool U6UseCode::use_crystal_ball(Obj *obj, UseCodeEvent ev)
     	// [U6 orig] 0x34FC5: the actor is 0x2F698(ds:2C54) - party member 0 aboard (plan 109i-42 §214); the saving roll
     	// 0x323F1 is random(1, 30) < (45 - INT) / 2 (signed)
     	actor = u6_use_actor();
-    	if(NUVIE_RAND()%30 + 1 < (45 - actor->get_intelligence()) / 2) //use crystal ball saving roll.
+    	if(U6ObjListBridge::code_rand()%30 + 1 < (45 - actor->get_intelligence()) / 2) //use crystal ball saving roll.
     	{
     		// [U6 orig] 0x34FF6-0x35012 (plan 109i-42 §161): rand(1, 10), the hit, '\n', the wound text, then the command ends
-    		if(game->get_script()->call_actor_hit(actor, (NUVIE_RAND()%10)+1))
+    		if(game->get_script()->call_actor_hit(actor, (U6ObjListBridge::code_rand()%10)+1))
     		{
     			scroll->display_string("\n");
     			if(game->get_script()->call_actor_wound_msg(actor))
@@ -2644,7 +2644,7 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
                         u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
                     case USE_U6_POTION_YELLOW:
                     {
-                        uint16 hp = target->get_hp() + (NUVIE_RAND() % 30) + 1;
+                        uint16 hp = target->get_hp() + (U6ObjListBridge::code_rand() % 30) + 1;
                         target->set_hp(hp < target->get_maxhp() ? hp : target->get_maxhp());
                         u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
                     }
@@ -2746,7 +2746,7 @@ bool U6UseCode::lock_pick_dex_check()
 			dex -= 3;
 	}
 
-	if(NUVIE_RAND() % 30 < (45 - dex) / 2)
+	if(U6ObjListBridge::code_rand() % 30 < (45 - dex) / 2)
 		return true;
 
 	return false;
@@ -2875,7 +2875,7 @@ bool U6UseCode::u6_use_key(Obj *k, Obj *t)
         int dex = U6Key::dexterity(u->get_dexterity(), u->is_cursed() ? 0x40 : 0,
                                    (u->is_sleeping() ? 4 : 0) | (u->is_in_party() ? 0x80 : 0),
                                    Game::get_game()->get_clock()->get_timer(14));
-        int roll = 1 + NUVIE_RAND() % 30;                  // 0x3B8F9(1, 30)
+        int roll = 1 + U6ObjListBridge::code_rand() % 30;                  // 0x3B8F9(1, 30)
         if(U6Key::breaks(roll, dex))
         {
             Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_FAILURE);

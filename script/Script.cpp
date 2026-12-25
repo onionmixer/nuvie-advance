@@ -285,6 +285,14 @@ static int nscript_u6_shadow_active(lua_State *L);
 static int nscript_u6_redraw_1df45(lua_State *L);
 static int nscript_u6_set_033a(lua_State *L);
 static int nscript_u6_idle_tick(lua_State *L); // plan 113m
+static int nscript_u6_random(lua_State *L)
+{
+   if(U6ObjListBridge::get()->active()) U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::RANDOM);
+   const int n = lua_gettop(L);
+   lua_pushvalue(L, lua_upvalueindex(1)); lua_insert(L, 1);
+   lua_call(L, n, 1);
+   return 1;
+}
 static int nscript_u6_window_reset(lua_State *L); // plan 109 §513 C3-1b
 static int nscript_u6_cache_count_actor(lua_State *L);
 static int nscript_u6_pickpocket_carry_ok(lua_State *L);
@@ -865,6 +873,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    L = luaL_newstate();
    luaL_openlibs(L);
+   // plan 113s S3c-4b: math.random is 0x3B8F9 for the U6 scripts (the same function behind it, the same numbers)
+   lua_getglobal(L, "math"); lua_getfield(L, -1, "random"); lua_pushcclosure(L, nscript_u6_random, 1); lua_setfield(L, -2, "random"); lua_pop(L, 1);
 
    luaL_newmetatable(L, "nuvie.U6Link");
    luaL_register(L, NULL, nscript_u6linklib_m);
@@ -3836,7 +3846,14 @@ static int nscript_u6_sched_live(lua_State *L)
    {
       const char *f = luaL_checkstring(L, 2);
       if(!strcmp(f, "case")) { lua_pushboolean(L, b->code_case(luaL_checkinteger(L, 3))); return 1; } // S3c-3a: 0x29BDA's case
+      if(!strcmp(f, "average")) { b->code_use(U6ObjListBridge::CodeFate::AVERAGE); lua_pushboolean(L, b->active()); return 1; } // S3c-4b: 0x2A4B6
       if(!strcmp(f, "avg")) { lua_pushboolean(L, b->code_changed(0x22A99, 0x02)); return 1; } // S3c-2c: 0x2A857
+      if(!strcmp(f, "avgy")) // S3c-4: 0x2A860 adds its word to ds:EB81
+      {
+         const bool to = b->code_changed(0x22AA2, 0x81);
+         if(to) { const int a = 0xEB81, w = std::max(b->ds_get(a), 0) + 256 * std::max(b->ds_get(a + 1), 0) + luaL_checkinteger(L, 3); b->ds_put(a, w & 0xFF); b->ds_put(a + 1, (w >> 8) & 0xFF); }
+         lua_pushboolean(L, to); return 1;
+      }
       const U6RefCode::Guards h = !strcmp(f, "tile") ? U6RefCode::H_TILE : !strcmp(f, "raise") ? U6RefCode::H_RAISE : !strcmp(f, "equip") ? U6RefCode::H_EQUIP : 0;
       if(!strcmp(f, "wait") || !strcmp(f, "hour")) { b->code_use(f[0] == 'w' ? U6ObjListBridge::CodeFate::WAIT : U6ObjListBridge::CodeFate::HOUR); lua_pushboolean(L, b->active()); return 1; } // S3c-2
       if(!strcmp(f, "select")) { U6ObjListBridge::CodeScope code(b, U6RefCode::H_SELECT); lua_pushboolean(L, code.ok); return 1; } // S3c-1: 0x13AF3
@@ -6491,6 +6508,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
         lua_pushstring(L,s.c_str()); return 1; }
     else if(!strcmp(op,"ref-poke")) { lua_pushboolean(L,b->selftest_ref_poke((long)luaL_checkinteger(L,2),luaL_checkinteger(L,3))); return 1; } // plan 113s S3c-2c (test only)
     else if(!strcmp(op,"tile-data")) { const Tile *t=g->get_tile_manager()->get_tile(luaL_checkinteger(L,2)); std::string h; char e[4]; for(int i=0;i<256;i++) { snprintf(e,sizeof(e),"%02x",t->data[i]); h+=e; } lua_pushstring(L,h.c_str()); return 1; } // (test only)
+    else if(!strcmp(op,"alcohol")) { g->get_player()->add_alcohol((uint8)luaL_checkinteger(L,2)); return 0; } // plan 113s S3c-4b (test only)
+    else if(!strcmp(op,"type")) { const char *t=luaL_checkstring(L,2); for(; *t; t++) if(*t=='\b') g->get_scroll()->input_buf_remove_char(); else g->get_scroll()->input_buf_add_char(*t); return 0; } // (test only)
+    else if(!strcmp(op,"prompt")) { MsgScroll *ms=g->get_scroll(); ms->display_string("\n"); ms->display_prompt(); return 0; } // plan 113s S3c-4b (test only)
+    else if(!strcmp(op,"text-line")) { lua_pushstring(L,g->get_scroll()->u6_test_line((int)luaL_checkinteger(L,2)).c_str()); return 1; } // plan 113s S3c-4 (test only, read-only)
+    else if(!strcmp(op,"music")) { g->get_sound_manager()->musicPlay(luaL_checkstring(L,2),0); return 0; } // plan 113s S3c-4 (test only): a new song
+    else if(!strcmp(op,"music-off")) { g->get_sound_manager()->set_music_enabled(false); return 0; } // (test only)
     else if(!strcmp(op,"code-poke")) { const long a=(long)luaL_checkinteger(L,2); const int v=b->ref_peek(a); lua_pushboolean(L,lua_isnoneornil(L,3)?b->selftest_code_poke(a,(v<0?0:v)^0xFF):b->ref_poke(a,(int)luaL_checkinteger(L,3))); { char act[24]; snprintf(act,sizeof(act),"%llX",b->selftest_code_active()); lua_pushstring(L,act); } lua_pushboolean(L,b->active()); return 3; } // plan 113s S3 (test only): an altered code byte, as code_write takes it (S3c-1: with this value, as a write through an altered pointer)
     else if(!strcmp(op,"written-blocks")) { const U6ObjList::Mem &mm=b->model(); std::string t; char c[8]; // plan 113p (test only, read-only): the blocks written out since the load - block:records
         for(std::map<int,std::vector<U6ObjList::Rec8> >::const_iterator i=mm.tmp_files.begin(); i!=mm.tmp_files.end(); ++i) if(mm.tmp_flag[i->first]) {
