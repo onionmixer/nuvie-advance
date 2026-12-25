@@ -6430,6 +6430,16 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"ds-bytes")) { // plan 113l (test only, read-only): n bytes from ds:a ("--": not known)
         std::string s; char e[4]; const int a=luaL_checkinteger(L,2),n=luaL_checkinteger(L,3); for(int i=0;i<n;i++) { const int v=b->ds_get(a+i); if(v<0) s+="--"; else { snprintf(e,sizeof(e),"%02x",v&0xFF); s+=e; } }
         lua_pushstring(L,s.c_str()); return 1; }
+    else if(!strcmp(op,"slot-bytes")) { const U6ObjList::Mem &mm=b->model(); char t[80]; // plan 113o (test only, read-only): ds:06E8..06EF, 06F0, 06F2 - the loaded blocks
+        snprintf(t,sizeof(t),"%d %d %d %d %d %d",mm.slots[0],mm.slots[1],mm.slots[2],mm.slots[3],mm.win_origin,mm.win_level); lua_pushstring(L,t); return 1; }
+    else if(!strcmp(op,"body-parts")) { std::string t; char c[80];   // plan 113o (test only, read-only): the large bodies' parts as nuvie has them - actor:record:x,y,z,type,frame,height in its square's list (-1: off the map)
+        for(int i=0;i<256;i++) { Actor *a=Game::get_game()->get_actor_manager()->get_actor((uint8)i); std::list<Obj *> *l=a?a->get_surrounding_obj_list():NULL;
+            for(std::list<Obj *>::iterator k=l?l->begin():std::list<Obj *>::iterator(); l && k!=l->end(); ++k) {
+                int h=-1, j=0; U6LList *q=(*k)->is_on_map()?Game::get_game()->get_obj_manager()->get_obj_list((*k)->x,(*k)->y,(*k)->z):NULL;
+                for(U6Link *w=q?q->start():NULL; w; w=w->next, j++) if(w->data==*k) h=j;
+                snprintf(c,sizeof(c),"%d:%d:%d,%d,%d,%d,%d,%d ",i,b->obj_record(*k),(*k)->x,(*k)->y,(*k)->z,(*k)->obj_n,(*k)->frame_n,h); t+=c; } }
+        lua_pushstring(L,t.c_str()); return 1; }
+    else if(!strcmp(op,"step-form")) { lua_pushinteger(L,b->step_formation(g->get_player()->get_actor())); return 1; } // plan 113o (test only): 0x26F03(0, roster[2C54])
     else if(!strcmp(op,"party-count")) { g->get_party()->u6_poke_count((uint8)luaL_checkinteger(L,2)); return 0; } // plan 113k (test only): ds:8E50
     else if(!strcmp(op,"teleport")) { // plan 113k (test only): 0x18668(mode, 0, y, x)
         const int cx=(int)luaL_optinteger(L,6,-1),cy=(int)luaL_optinteger(L,7,-1); if(cx>=0) g->get_map_window()->u6_centre_override(true,(uint16)cx,(uint16)cy); // (plan 113l: another centre 2C56 / 2C58)

@@ -566,6 +566,12 @@ public:
     // [U6 orig] plan 109i-42 §124: 0x2787E's 0x26F03(0, roster[2C54]) on the model (a death inside: §68's roster compaction
     // and cursor); -1 not used (nuvie's native formation runs), 0 stopped, 1 done
     int step_formation(Actor *anchor);
+    int step_formation_past(Actor *anchor);        // plan 113o: ... of more than 16
+    // plan 113o: a large body's parts in a run of more than 16 - where the model has their records; body_out: as they stood before it
+    struct BodyHome { int a; unsigned epoch, lifetime; Obj *o; uint16 x, y; uint8 z, frame; };
+    std::vector<BodyHome> body_out;
+    bool body_project(const std::vector<Actor *> &as, bool check_only = false);
+    void body_restore();
     // plan 109i-42-2b-1: mode 2 = 0x186DE; si / q (mode 2): the direction 0x186F2..0x18711 chose and the used record's
     // quality (0x187D1..0x1881A) - the conversion again from a centre a death in the walk moved (plan 109i-42 §75)
     bool teleport_wrapper(int mode, int x, int y, int z, int lx, int ly, bool refresh, int si = 0, int q = 0);

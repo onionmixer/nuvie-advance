@@ -8290,6 +8290,7 @@ void U6ObjListBridge::copy_update(U6ObjList::Mem &s, int z, int y, int x)
  * hidden on level 0xF) puts each member back where it stood before (shadow off: nuvie goes on from its own state) */
 void U6ObjListBridge::hz_restore()
 {
+    body_restore();                                      // plan 113o
     ActorManager *am = Game::get_game()->get_actor_manager();
     for(std::map<int, HzHome>::iterator h = hz_home.begin(); h != hz_home.end(); ++h)
     {
@@ -8471,6 +8472,7 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
                 }
         }
     }
+    std::vector<Actor *> bodies;
     for(int i = 0; i < n; i++)
     {
         int a = roster[i];
@@ -8502,6 +8504,9 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
             u->u6_take_frame((m->objw[a] >> 10) & 0x3F);
             if(m->Z(a) == 0xF) ac->hide(); else ac->show();
         }
+        else if(!aboard && n > 16 && ac->get_x() == m->X(a) && ac->get_y() == m->Y(a) && ac->get_z() == m->Z(a) && u6_objw_actor(ac) == m->objw[a]
+                && (ac->is_visible() || m->objw[a] == 0 || m->Z(a) != m->level))
+            { }                                          // plan 113o: only read by the run (another level's, an unused number)
         else if(!aboard)
         {
             // plan 109i-42 §133: a horse rider (only a formation keeps one: the gatherings dismount first) takes its back
@@ -8544,11 +8549,13 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
                 }
                 txn_end();
             }
+            else if(n > 16) bodies.push_back(ac);        // plan 113o
             if(m->Z(a) == 0xF) ac->hide(); else ac->show();
         }
         ac->set_movement_flags(mf[a]);
         ac->u6_set_status_byte(m->astat[a]);
     }
+    if(!body_project(bodies)) return false;
     gather_hazards++;
     const bool was_dead = !victim->is_alive();           // plan 113m M5: 0x12CCD gives a dead one the flag 8 and returns
     int rec = -1, tile = 0, k = corpser ? 0 : search_hazard(r, &rec, &tile);
@@ -13614,6 +13621,209 @@ bool U6ObjListBridge::rest_campfire_out()
     return shadow;
 }
 
+/* plan 113o: the body parts of these actors where the model has their records (check_only: only that each is a bound map record's).
+ * [U6 orig] 0x1A62D looks for the parts on the head's new level: a head moved to level 0xF goes alone, its parts stay on the ground
+ * and are written out with their block (plan 112k: left where they are). Those the list has farther back are put down first (the
+ * last one put on a square is its top). body_out keeps where each stood (body_restore). */
+bool U6ObjListBridge::body_project(const std::vector<Actor *> &as, bool check_only)
+{
+    ObjManager *om = Game::get_game()->get_obj_manager();
+    struct Part { Actor *a; Obj *o; int r, rank; };
+    std::vector<Part> parts;
+    std::set<Obj *> seen;
+    for(size_t i = 0; i < as.size(); i++)
+    {
+        std::list<Obj *> *l = as[i] ? as[i]->get_surrounding_obj_list() : NULL;
+        for(std::list<Obj *>::iterator k = l ? l->begin() : std::list<Obj *>::iterator(); l && k != l->end(); ++k)
+        {
+            Obj *o = *k; const int r = obj_record(o);
+            if(r < 0 && !om->u6_resident(o)) continue;
+            if(r < 0x100 || r >= U6ObjList::N || rec_obj[r] != o || destroyed_bound.count(o) || !o->is_on_map() || (m->flags[r] & 0x18) != 0
+               || (m->objw[r] & 0x3FF) != o->obj_n || m->Z(r) > 5)
+                { stop("a moved body's part is not its bound map record (not translated)"); return false; }
+            if(!seen.insert(o).second) continue;
+            Part p = { as[i], o, r, 0 }; parts.push_back(p);
+        }
+    }
+    if(check_only || parts.empty()) return shadow;
+    if(parts.size() > 1)
+    {
+        std::map<int, int> at;
+        int k = 0;
+        for(int r = m->nxt[U6ObjList::SENTINEL]; r >= 0 && r < U6ObjList::N && k < U6ObjList::N; r = m->nxt[r]) at[r] = ++k;
+        for(size_t i = 0; i < parts.size(); i++) parts[i].rank = at.count(parts[i].r) ? at[parts[i].r] : 0;
+        std::stable_sort(parts.begin(), parts.end(), [](const Part &p, const Part &q) { return p.rank > q.rank; });
+    }
+    for(size_t i = 0; i < parts.size() && shadow; i++)
+    {
+        Obj *o = parts[i].o; const int r = parts[i].r;
+        const bool moved = o->x != m->X(r) || o->y != m->Y(r) || o->z != m->Z(r);
+        if(!moved && u6_objw(o) == m->objw[r]) continue;
+        size_t h = 0;
+        while(h < body_out.size() && body_out[h].o != o) h++;
+        if(h == body_out.size())
+        {
+            const int id = parts[i].a->get_actor_num();
+            BodyHome bh = { id, model_generation, actor_lifetime(id), o, o->x, o->y, o->z, (uint8)o->frame_n };
+            body_out.push_back(bh);
+        }
+        txn_begin(U6OL_FACE, parts[i].a);
+        o->frame_n = m->objw[r] >> 10;
+        if(moved)
+        {
+            if(!om->remove_obj_from_map(o))
+                { txn_end(); stop("a moved body's part is not on the map"); return false; }
+            o->x = m->X(r); o->y = m->Y(r); o->z = m->Z(r);
+            om->add_obj(o, OBJ_ADD_TOP);
+        }
+        txn_end();
+    }
+    return shadow;
+}
+
+/* a run that stops: the moved parts back where they stood, as their heads */
+void U6ObjListBridge::body_restore()
+{
+    std::vector<BodyHome> bo;
+    bo.swap(body_out);
+    ObjManager *om = Game::get_game()->get_obj_manager();
+    for(size_t i = 0; i < bo.size(); i++)
+    {
+        const BodyHome &h = bo[i];
+        Actor *a = Game::get_game()->get_actor_manager()->get_actor((uint8)h.a);
+        std::list<Obj *> *l = a && h.epoch == model_generation && h.lifetime == actor_lifetime(h.a) ? a->get_surrounding_obj_list() : NULL;
+        if(!l || std::find(l->begin(), l->end(), h.o) == l->end() || destroyed_bound.count(h.o) || !h.o->is_on_map()) continue;   // (gone with its actor)
+        txn_begin(U6OL_FACE, a);
+        h.o->frame_n = h.frame;
+        if(h.o->x != h.x || h.o->y != h.y || h.o->z != h.z)
+            { om->remove_obj_from_map(h.o); h.o->x = h.x; h.o->y = h.y; h.o->z = h.z; om->add_obj(h.o, OBJ_ADD_TOP); }
+        txn_end();
+    }
+}
+
+/* [U6 orig] plan 113o: step_formation with ds:8E50 past 16 - the roster's numbers are read from the bytes as they are at each turn
+ * (U6Gather::formation_past), so any actor of the leader's level with worktype 1 can take part. Nothing goes to nuvie's own
+ * formation here: what is not translated is a named stop. Of the numbers the run read, only what changed is taken over. */
+int U6ObjListBridge::step_formation_past(Actor *anchor)
+{
+    Game *game = Game::get_game();
+    Party *party = game->get_party();
+    ActorManager *am = game->get_actor_manager();
+    Player *player = game->get_player();
+    const int a0 = anchor->get_actor_num(), sel = player->u6_selected_slot() & 0xFF;
+    if(sel == party->u6_count()) return 1;               // 0x26F0B
+    if(ds_get(0x3533 + sel) != a0 || m->level != anchor->get_z())
+        { stop("step formation: the selected actor is not the roster's, or on another level (more than 16 in the party)"); return 0; }
+    for(int i = 1; i < 0x100 && shadow; i++) body_sync(am->get_actor((uint8)i));
+    if(!shadow) return 0;
+    sync_payload();
+    status_sync_gather();
+    if(!shadow) return 0;
+    CallOwner owner(this);
+    hz_home.clear(); hz_back.clear(); hz_owner.clear(); body_out.clear();
+    std::vector<Actor *> bodies;
+    bool same[0x100];
+    for(int a = 0; a < 0x100; a++)
+    {
+        Actor *ac = am->get_actor((uint8)a);
+        same[a] = ac && !(m->flags[a] & 0x18) && ac->get_x() == m->X(a) && ac->get_y() == m->Y(a) && ac->get_z() == m->Z(a) && u6_objw_actor(ac) == m->objw[a];
+    }
+    const std::vector<uint16> w0(m->objw, m->objw + 0x100);
+    const std::vector<uint8> p0(m->pos, m->pos + 3 * 0x100);
+    std::vector<int> draws, named; std::set<int> dead_run;
+    std::string why;
+    uint8 mf[0x100], mp[0x100], wt[0x100];
+    for(int pass = 0; pass < 2 && why.empty(); pass++)
+    {
+        const bool live = pass == 1;
+        std::unique_ptr<U6ObjList::Mem> trial(live ? NULL : new U6ObjList::Mem(*m));
+        U6ObjList::Mem *x = live ? m : trial.get();
+        U6Vehicle::State vs;
+        if(!u6ol_vehicle_state(vs, x, tfs(), basetile, why)) break;
+        GatherRun gr;
+        gr.setup(this, x, vs, tfs(), basetile, &draws, live);
+        gr.g.cx = anchor->get_x(); gr.g.cy = anchor->get_y(); gr.g.cz = anchor->get_z();
+        gr.g.f2cc2 = party->is_in_combat_mode() ? 1 : 0;
+        gr.copy = !live; gr.native_update = false;
+        gr.fresh = true; gr.pre = !live; gr.hazard_gather = true; gr.step_form = true;
+        uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
+        gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
+        GatherScope scope(this, x, live);
+        x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr;
+        x->dat06e6 = step_damage_suppressed() ? 0 : 1;
+        U6Gather::formation(gr.g, a0, 0);
+        scope.restore();
+        if(!gr.hz_why.empty())
+            why = "step formation: " + gr.hz_why;
+        else if(gr.damage)
+            why = "step formation: not translated: a member forms over a damaging square (0x12F9B)";
+        else if(gr.fail || gr.blocks)
+            why = "step formation: not translated: a corpser, a rider or an unloaded square (more than 16 in the party)";
+        else if(gr.aborted_run)
+            why = "step formation: a corpser-held member's escape (0x26D19) was refused (more than 16 in the party)";
+        else if(gr.g.undefined || x->pred_fail || x->ub_events || x->uninit || x->hang)
+            why = "step formation: undefined behaviour in the model (0x26F03)";
+        else if(gather_refused_contained(gr.g, x, f4c_contained))
+            why = "step formation: not translated: a refused relocation (0x1B26F -1) left a party member contained";
+        else if(live && gr.at != draws.size())
+            why = "step formation: the live run drew other random numbers than the trial";
+        if(live && why.empty())
+        {
+            if(wt_moved()) gr.wt_flush();
+            dead_run.insert(gr.died.begin(), gr.died.end());
+            for(int a = 0; a < 0x100; a++)
+            {
+                if(gr.g.seen[a] || std::find(gr.g.roster, gr.g.roster + gr.g.n, a) != gr.g.roster + gr.g.n) named.push_back(a);
+                mf[a] = vs.move_flags[a]; mp[a] = gr.g.mpts[a]; wt[a] = (uint8)U6Gather::wt_of(gr.g, a);
+            }
+        }
+    }
+    if(!why.empty())
+        { hz_restore(); stop(why); return 0; }
+    bind_events();
+    for(size_t i = 0; i < named.size() && shadow; i++)
+    {
+        const int a = named[i];
+        Actor *ac = am->get_actor((uint8)a);
+        if(!ac) continue;
+        if(ac->get_movement_flags() != mf[a]) ac->set_movement_flags(mf[a]);
+        if((uint8)ac->get_moves_left() != mp[a]) ac->u6_set_mpts(mp[a]);
+        const std::map<int, HzHome>::const_iterator h = hz_home.find(a);
+        const bool moved = m->objw[a] != w0[a] || memcmp(&m->pos[3 * a], &p0[3 * a], 3) != 0;
+        // a dead one keeps nuvie's death result, but one another slot still names goes by its number (plan 113l L5c)
+        const bool kept = !ac->is_alive() && a != party->get_actor(0)->get_actor_num() && party->contains_actor(ac);
+        if(!ac->is_alive() && !kept) continue;
+        if(!ac->is_alive() && dead_run.count(a) && !moved && h == hz_home.end()) continue;
+        if(ac->get_obj_n() && u6ol_dead_proxy(*m, a, ac)) continue;
+        if(ac->u6_status_byte() != m->astat[a] && (same[a] || moved)) ac->u6_set_status_byte(m->astat[a]);
+        if(!wt_moved() && same[a] && ac->get_worktype() != wt[a]) ac->u6_set_worktype_byte(wt[a]);
+        if((m->flags[a] & 0x18) || (!moved && h == hz_home.end())) continue;
+        if(!same[a] && !kept) { stop("step formation: a number of the roster whose actor was not at its record moved (more than 16 in the party)"); break; }
+        if(!body_project(std::vector<Actor *>(1, ac), true)) break;
+        bodies.push_back(ac);
+        ac->u6_place((uint16)m->X(a), (uint16)m->Y(a), (uint8)m->Z(a));
+        if(u6_objw_actor(ac) != m->objw[a])
+        {
+            U6Actor *u = static_cast<U6Actor *>(ac);
+            u->u6_set_type_keep_frame(m->objw[a] & 0x3FF);
+            u->u6_take_frame((m->objw[a] >> 10) & 0x3F);
+        }
+        if(h != hz_home.end()) { if(h->second.vis && !kept) ac->show(); else ac->hide(); }
+        if(u6_objw_actor(ac) != m->objw[a])
+        {
+            char b[160]; snprintf(b, sizeof(b), "step formation: number %d's word %x differs from the model's %x", a, u6_objw_actor(ac), m->objw[a]);
+            stop(b);
+        }
+    }
+    if(shadow) body_project(bodies);
+    hz_home.clear(); hz_back.clear(); hz_owner.clear(); body_out.clear();
+    if(!shadow) return 0;
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST step formation on the model: anchor %d, %d numbers read (a party of %d)\n", a0, (int)named.size(), (int)party->u6_count());
+    verify();
+    return shadow ? 1 : 0;
+}
+
 /* [U6 orig] plan 109i-42 §124: 0x2787E 0x27CF8..0x27D12 - after the selected actor's step (its hazard and facing done by
  * nuvie) 0x26F03(0, roster[2C54]) on the model: a trial copy (its own random numbers, no hazards) decides whether the
  * model can run it (else -1, nothing changed, nuvie's native formation), then the live model draws in place and runs each
@@ -13626,6 +13836,13 @@ bool U6ObjListBridge::rest_campfire_out()
 int U6ObjListBridge::step_formation(Actor *anchor)
 try
 {
+    if(shadow && anchor && Game::get_game()->get_party()->u6_count() > 16)
+    {   // plan 113o: never nuvie's own formation
+        if(cmd_on || !txns.empty()) { stop("step formation: inside another operation (more than 16 in the party)"); return 0; }
+        if(Game::get_game()->get_player()->u6_aboard()) return 1;   // 0x26F0B
+        if(anchor != Game::get_game()->get_player()->get_actor()) { stop("step formation: not the selected actor (more than 16 in the party)"); return 0; }
+        return step_formation_past(anchor);
+    }
     if(!shadow || cmd_on || !txns.empty() || !anchor)
         return -1;
     Game *game = Game::get_game();
@@ -14020,7 +14237,7 @@ try
             body_sync(a);
             if(!shadow) return false;
         }
-    for(int i = 0; i < n; i++)
+    for(int i = 0; i < n && n <= 16; i++)                // (more: body_project takes the parts along - plan 113o)
     {
         Actor *a = party->get_actor(i);
         std::list<Obj *> *l = a->get_surrounding_obj_list();
@@ -14028,7 +14245,7 @@ try
             { stop("teleport: a party member with body objects (not translated)"); return false; }
     }
     // 0x183B2(0)'s rider loop and its 0x1838C on the old centre
-    hz_home.clear();
+    hz_home.clear(); body_out.clear();
     tele_started = true;                                 // from here a refusal is not a fallback to nuvie's own teleport
     if(mode == 2)
     {
@@ -14164,12 +14381,14 @@ try
     // (plan 109i-42 §68: nuvie's party count now - a member that died in the walk has left it; a dead Avatar stays as
     // nuvie's death left it)
     n = party->get_party_size();
+    std::vector<Actor *> bodies;                         // plan 113o: whose body parts go along (more than 16 in the party)
     for(int i = 0; i < (past.empty() ? n : (int)past.size()); i++)
     {
         Actor *a = past.empty() ? party->get_actor(i) : am->get_actor((uint8)past[i]);
         int r = a->get_actor_num();
         if(!a->is_alive() && !kept_dead(r) && (past.empty() || dead_run.count(r)))
             continue;
+        if(!past.empty() && !((m->flags[r] & 0x18) && f4c_contained.count(r))) bodies.push_back(a);
         if(!past.empty() && m->Z(r) != 0xF && !((m->flags[r] & 0x18) && f4c_contained.count(r)))
             { a->u6_place(m->X(r), m->Y(r), m->Z(r)); continue; }   // (it walked, and the roster no longer named it at the parking)
         Parked p = { a, a->get_x(), a->get_y(), a->get_z(), a->is_visible(), r, actor_lifetime(r), !a->is_alive() };
@@ -14212,7 +14431,8 @@ try
     bool unpark_done = false;
     CallCleanup unpark(owner, [&]() {
         tele_parking = false;
-        if(unpark_done) return;
+        if(unpark_done) { body_out.clear(); return; }
+        body_restore();
         for(size_t i = 0; i < parked.size(); i++)
         {
             const Parked &p = parked[i];
@@ -14221,6 +14441,13 @@ try
             if(p.vis) p.a->show(); else p.a->hide();
         }
     });
+    if(!body_project(bodies)) return false;              // plan 113o
+    for(size_t i = 0; i < body_out.size(); )             // (a head that is not parked stays where it walked, its parts too)
+    {
+        bool p = false;
+        for(size_t k = 0; k < parked.size() && !p; k++) p = parked[k].id == body_out[i].a;
+        if(p) i++; else body_out.erase(body_out.begin() + i);
+    }
     // [U6 orig] plan 109i-42 §75: a selected member's death in the walk ran 0x13B62 - the rest reads its centre: 0x18677..
     // 0x1867F's red gate search, 0x186DE's conversion 0x18746..0x1881A (the direction and the used record's quality chosen
     // before the walk, si / q); §87: a resurrection 0x1890C in the walk (the castle) changes the level too - 0x18746 adds si
@@ -14439,15 +14666,13 @@ try
     tele_parking = false;
     unpark_done = true;
     char b[200];
+    bodies.clear();
     for(int i = 0; i < nout; i++)
     {
         const GatherOut &go = outs[i];
         Actor *a = am->get_actor((uint8)go.a);
         if(dead_run.count(go.a) && !kept_dead(go.a))
             { a->set_movement_flags(go.mf); a->u6_set_mpts(mp_out[i]); continue; }   // plan 113l: nuvie's death result stands
-        if(!past.empty() && (a->get_x() != m->X(go.a) || a->get_y() != m->Y(go.a) || a->get_z() != m->Z(go.a))
-           && a->get_surrounding_obj_list() && !a->get_surrounding_obj_list()->empty())
-            { stop("teleport: a party member with body objects (not translated)"); return false; }
         if((m->flags[go.a] & 0x18) && f4c_contained.count(go.a))
         {   // plan 109 §496 G1: 0x185BE's 0x1B26F refused a representation-A record (0x4C) - still a contained object: no
             // square, no word of its own, its actor stays hidden; the roster's tables (status, movement flags, worktype, mpts)
@@ -14458,6 +14683,7 @@ try
                 fprintf(stderr, "U6OBJLIST teleport: member %d's contained record refused (0x1B26F -1) - it stays representation A\n", go.a);
             continue;
         }
+        if(!past.empty()) { if(!body_project(std::vector<Actor *>(1, a), true)) return false; bodies.push_back(a); }   // plan 113o
         a->u6_place(m->X(go.a), m->Y(go.a), m->Z(go.a));
         if((go.st & 0x10) && past.empty() && !kept_dead(go.a))
             continue;                                    // a dead Avatar: on the model's square, otherwise nuvie's death result
@@ -14472,6 +14698,7 @@ try
         if(u6_objw_actor(a) != go.objw)
             { snprintf(b, sizeof(b), "teleport: party member %d's word %x differs from the model's %x", go.a, u6_objw_actor(a), go.objw); stop(b); return false; }
     }
+    if(!body_project(bodies)) return false;
     slime_frames();
     hz_home.clear();
     player->set_party_mode(party->get_actor(0), wt_moved());
