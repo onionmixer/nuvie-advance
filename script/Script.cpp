@@ -6653,6 +6653,15 @@ static int nscript_u6_selftest_effects(lua_State *L)
         iv->lock_to_actor(false); g->get_view_manager()->set_inventory_mode(); // set_current_view copies the old view's member
         lua_pushboolean(L,iv->set_party_member((uint8)luaL_checkinteger(L,2))); return 1;
     }
+    else if(!strcmp(op,"stats-member")) { // plan 113q (test only): the stats view on party member n (ds:04B3)
+        ViewManager *vm=g->get_view_manager(); vm->set_actor_mode(); lua_pushboolean(L,vm->get_actor_view()->set_party_member((uint8)luaL_checkinteger(L,2))); return 1;
+    }
+    else if(!strcmp(op,"panel-portrait")) { // plan 113q (test only): the Look / the talk's portrait of actor n, the loading console gone as in play
+        Actor *a=g->get_actor_manager()->get_actor((uint8)luaL_checkinteger(L,2)); ConsoleHide(); g->get_gui()->force_full_redraw(); g->get_gui()->Display();
+        if(lua_toboolean(L,3)) g->get_converse()->show_portrait(a->get_actor_num());
+        else g->get_view_manager()->set_portrait_mode(a,g->get_converse()->u6_portrait_caption(a).c_str());
+        return 0;
+    }
     else if(!strcmp(op,"combat-button")) { // plan 109 §380 (test only): the inventory panel's combat mode button (0x159A4)
         InventoryView *iv=g->get_view_manager()->get_inventory_view();
         if(g->get_view_manager()->get_current_view()!=iv) { lua_pushboolean(L,0); return 1; }

@@ -39,6 +39,7 @@
 #include "Surface.h"
 #include "Scale.h"
 #include "Screen.h"
+#include "U6IndexPlane.h"
 #include "MapWindow.h"
 #include "Background.h"
 
@@ -59,6 +60,7 @@ Screen::Screen(Configuration *cfg)
  scaler = NULL;
  update_rects = NULL;
  shading_data = NULL;
+ u6_plane = NULL;
  scaler_index = 0;
  scale_factor = 2;
  fullscreen = false;
@@ -87,6 +89,7 @@ Screen::Screen(Configuration *cfg)
 Screen::~Screen()
 {
  delete surface;
+ delete u6_plane;
  if (update_rects) free(update_rects);
  if (shading_data) free(shading_data);
 
@@ -302,6 +305,9 @@ bool Screen::clear(sint16 x, sint16 y, sint16 w, sint16 h,SDL_Rect *clip_rect)
      pixels += surface->pitch;
     }
 
+ if(u6_plane)
+   for(sint16 r = 0; r < h; r++) for(sint16 k = 0; k < w; k++) u6_plane->put(x + k, y + r, 0, 0);
+
  return true;
 }
 
@@ -321,6 +327,9 @@ bool Screen::fill(uint8 colour_num, uint16 x, uint16 y, sint16 w, sint16 h)
 	{
 		w = surface->w - x;
 	}
+
+ if(u6_plane)
+   for(sint16 r = 0; r < h; r++) for(sint16 k = 0; k < w; k++) u6_plane->put(x + k, y + r, colour_num, selftest_colour(colour_num));
 
  if(surface->bits_per_pixel == 16)
     return fill16(colour_num, x, y, w, h);
@@ -499,6 +508,7 @@ void Screen::stipple_8bit(uint8 color_num, uint16 x, uint16 y, uint16 w, uint16 
 }
 void Screen::put_pixel(uint8 colour_num, uint16 x, uint16 y)
 {
+	if(u6_plane) u6_plane->put(x, y, colour_num, selftest_colour(colour_num));
 	if(surface->bits_per_pixel == 16)
 	{
 		uint16 *pixel = (uint16 *)surface->pixels + y * surface->w + x;
@@ -630,6 +640,13 @@ bool Screen::blit(sint32 dest_x, sint32 dest_y, unsigned char *src_buf, uint16 s
 
    src_buf += src_y * src_pitch + src_x;
   }
+
+ if(u6_plane)
+   for(uint16 r = 0; r < src_h; r++) for(uint16 k = 0; k < src_w; k++)
+     {
+      const uint8 i = src_bpp == 8 ? src_buf[r * src_pitch + k] : 0;
+      if(!trans || i != 0xff) u6_plane->put(dest_x + k, dest_y + r, opacity < 255 || src_bpp != 8 ? -1 : i, selftest_colour(i));
+     }
 
  if(surface->bits_per_pixel == 16)
  {
@@ -826,8 +843,32 @@ uint32 Screen::selftest_colour(uint8 i)
  return surface->bits_per_pixel == 16 ? (uint32)(uint16)surface->colour32[i] : surface->colour32[i];
 }
 
+// ---- plan 113q (U6IndexPlane.h)
+void Screen::u6_plane_start()
+{
+ if(!u6_plane && width == U6IndexPlane::W && height == U6IndexPlane::H)
+   u6_plane = new U6IndexPlane();
+}
+
+int Screen::u6_index_at(uint16 x, uint16 y)
+{
+ return u6_plane ? u6_plane->get(x, y, selftest_raw(x, y)) : -1;
+}
+
+void Screen::u6_note_surface(const SDL_Surface *s, sint32 x, sint32 y)
+{
+ const U6IndexPlane::Saved *v = u6_plane ? u6_plane->made(s) : NULL;
+ if(!v) return;
+ for(int r = 0; r < v->h; r++) for(int k = 0; k < v->w; k++)
+   { const U6IndexPlane::Cell &c = v->c[(size_t)r * v->w + k]; u6_plane->put(x + k, y + r, c.i, c.raw); }
+}
+
 void Screen::blitbitmap(uint16 dest_x, uint16 dest_y, const unsigned char *src_buf, uint16 src_w, uint16 src_h, uint8 fg_color, uint8 bg_color)
 {
+ if(u6_plane)
+   for(uint16 r = 0; r < src_h; r++) for(uint16 k = 0; k < src_w; k++)
+     { const uint8 i = src_buf[r * src_w + k] ? fg_color : bg_color; u6_plane->put(dest_x + k, dest_y + r, i, selftest_colour(i)); }
+
  if(surface->bits_per_pixel == 16)
    blitbitmap16(dest_x, dest_y, src_buf, src_w, src_h, fg_color, bg_color);
  else
@@ -1353,6 +1394,13 @@ SDL_Surface *Screen::create_sdl_surface_from(unsigned char *src_buf, uint16 src_
 
  new_surface = SDL_CreateRGBSurface(SDL_SWSURFACE, src_w, src_h, surface->bits_per_pixel,
                                     surface->Rmask, surface->Gmask, surface->Bmask, 0);
+ if(u6_plane && src_w == 16 && src_h == 16)              // (an icon: the panels' buttons)
+   {
+    U6IndexPlane::Saved v; v.w = src_w; v.h = src_h; v.c.resize((size_t)src_w * src_h);
+    for(i=0;i<src_h;i++) for(j=0;j<src_w;j++)
+      { v.c[(size_t)i * src_w + j].i = src_buf[i * src_pitch + j]; v.c[(size_t)i * src_w + j].raw = selftest_colour(src_buf[i * src_pitch + j]); }
+    u6_plane->surface(new_surface, v);
+   }
 
  if(surface->bits_per_pixel == 16)
    {
@@ -2014,9 +2062,9 @@ unsigned char *Screen::copy_area(SDL_Rect *area, unsigned char *buf)
     if(!area)
         area = &screen_area;
 
-    if(surface->bits_per_pixel == 16)
-        return(copy_area16(area, buf));
-    return(copy_area32(area, buf));
+    unsigned char *copied = surface->bits_per_pixel == 16 ? copy_area16(area, buf) : copy_area32(area, buf);
+    if(u6_plane) u6_plane->save(copied, area->x, area->y, area->w, area->h);
+    return copied;
 }
 
 
@@ -2029,6 +2077,15 @@ void Screen::restore_area(unsigned char *pixels, SDL_Rect *area,
     SDL_Rect screen_area = { 0, 0, (Uint16)surface->w, (Uint16)surface->h };
     if(!area)
         area = &screen_area;
+
+    if(u6_plane && !target)
+    {
+        const U6IndexPlane::Saved *v = u6_plane->copied(pixels);
+        const bool same = v && v->w == area->w && v->h == area->h;
+        for(int r = 0; r < area->h; r++) for(int k = 0; k < area->w; k++)
+            if(same) { const U6IndexPlane::Cell &c = v->c[(size_t)r * v->w + k]; u6_plane->put(area->x + k, area->y + r, c.i, c.raw); }
+            else u6_plane->put(area->x + k, area->y + r, -1, 0);
+    }
 
     if(surface->bits_per_pixel == 16)
         restore_area16(pixels, area, target, target_area, free_src);

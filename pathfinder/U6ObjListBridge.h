@@ -592,6 +592,7 @@ public:
     uint8 moon[4];
     uint8 moon_hour;
     void panel_drawn(bool party_list);             // plan 113n: 0x13A67 drew the panel (false: another one, not followed)
+    void panel_take(); void panel_frame();         // plan 113q: the picture of another panel (13A67 drew it / a frame ended)
     void panel_sky(int level);                     // 0x39255
     void panel_hit(int a);                         // 0x2C2E5's end: the hit points of actor a
     std::string win_bytes();
@@ -663,6 +664,8 @@ public:
     // plan 113n: the right panel as it was drawn last
     U6PartyPanel::State panel; std::vector<uint8> panel_buf; unsigned panel_gen = ~0u;
     void scr_uncover(int x, int y, int w, int h);         // these pixels are drawn: what was written there is gone
+    int panel_shown(int x, int y); bool panel_look(bool list); const void *panel_view = NULL; bool panel_dirty = true, panel_drawing = false;   // plan 113q
+    std::vector<short> panel_img; unsigned panel_img_gen = ~0u;
     int panel_pixel(int x, int y); bool panel_covered(int x, int y); void panel_strip(int level);
     void scr_capture(); void scr_snapshot(); bool scr_make(); int scr_peek(long lin); bool scr_poke(long lin, int v);
     bool code_write(long lin, int v);

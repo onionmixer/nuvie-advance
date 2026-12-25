@@ -110,11 +110,15 @@ bool ViewManager::init(GUI *g, Font *f, Party *p, Player *player, TileManager *t
  obj_manager = om;
  portrait = por;
 
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+   gui->get_screen()->u6_plane_start(); // [U6 orig] plan 113q: the palette index of every pixel (a table pointer can read the screen)
+
  uint16 x_off = Game::get_game()->get_game_x_offset();
  uint16 y_off = Game::get_game()->get_game_y_offset();
  if(Game::get_game()->is_original_plus())
 	 x_off += Game::get_game()->get_game_width() - 320;
 
+ u6_panel_x = 176+x_off; u6_panel_y = 8+y_off;
  inventory_view = new InventoryView(config);
  inventory_view->init(gui->get_screen(), this, 176+x_off,8+y_off, font, party, tile_manager, obj_manager);
 
@@ -1565,6 +1569,7 @@ void ViewManager::u6_panel_refresh()
 {
  if(!u6_033a)
    return;
+ struct U6Take { ~U6Take() { U6ObjListBridge::get()->panel_take(); } } u6_take; // plan 113q: the panel as drawn here (with the cursor's pixel)
  // [U6 orig] 0x13ADB: 0x16125(1) after the panel's draw - the cursor's pixel with 0492 2 (4b-3q3)
  struct U6Pixel { ~U6Pixel() { Event *e = Game::get_game()->get_event(); if(e->u6_focus2()) e->u6_panel_pixel(); } } u6_pixel;
  if(u6_oob >= 0 && game_type == NUVIE_GAME_U6) // [U6 orig] plan 109 §513 W6-1b-2b-1: 0x13A67 (033A) 04B3 = 2CC3 >= 0 (13A67.c 9-12)
@@ -2221,7 +2226,7 @@ void ViewManager::u6_refresh_hang(int n, int e70d, int k, bool stack, int latent
     if(dw) u6_doll_snapshot(dw, u6_two_hand_flag());
     inventory_view->u6_draw_ecc4_hang_frame(k, stack);
    }
- const SDL_Rect pa = inventory_view->GetRect();
+ const SDL_Rect pa = u6_panel_area();
  const int ox = pa.x - 176, oy = pa.y - 8; // (the panel's offset, as u6_draw_hang_frame)
  s->update(0xA8 + ox, 6 + oy, 0x138 - 0xA8 + 1, 0x67 - 6 + 1);
  int mox = 0, moy = 0;
@@ -2351,12 +2356,22 @@ bool ViewManager::u6_latent_1df45_hang(bool correct, const char *what)
  return true;
 }
 
+// [U6 orig] plan 113q: the panel text window B6BE's place (0xB0, 8) - the inventory view's, whose own rectangle is 0, 0 until it was
+// shown once (the stats opened first drew their text over the map at 48, 0)
+SDL_Rect ViewManager::u6_panel_area()
+{
+ SDL_Rect r = inventory_view->GetRect();
+ if(!inventory_view->u6_placed())
+   { r.x = u6_panel_x; r.y = u6_panel_y; }
+ return r;
+}
+
 void ViewManager::u6_draw_cells(const U6PanelText &t, int row0, int row1, uint8 bg)
 {
  Screen *s = Game::get_game()->get_screen();
  if(!s || !font || !inventory_view)
    return;
- const SDL_Rect a = inventory_view->GetRect();
+ const SDL_Rect a = u6_panel_area();
  for(int r = row0; r <= row1 && r < 12; r++)
    for(int c = 0; c < 18; c++)
      if(t.ch[r][c])
@@ -2553,7 +2568,7 @@ void ViewManager::u6_ptext_draw(const uint8 *low_cursor, uint16 px, uint16 py)
    return;
  if(u6_ptext_diverting() && Game::get_game()->get_event() && Game::get_game()->get_event()->u6_cast_reading())
    u6_ptext_wait_cell(); // (4b-3o3: before the cells - the flush prints a pending "Direction-")
- const SDL_Rect a = inventory_view->GetRect();
+ const SDL_Rect a = u6_panel_area();
  bool drawn = false;
  // [U6 orig] plan 109 §513 4b-3o2: the cells 0x16125(0) redrew after the page (ds:054B / 0559, 0x110 / 0x10, 0xB0 + 16 * 0499 / 0x58) - as the
  // panel just drawn under the page shows them, put back over it
@@ -2577,7 +2592,7 @@ void ViewManager::u6_ptext_draw(const uint8 *low_cursor, uint16 px, uint16 py)
            uint16 x = a.x + c * 8, y = a.y + r * 8;
            s->fill(Game::get_game()->get_palette()->get_bg_color(), x, y, 8, 8); // (0x31; 0x0F dithered)
            Font *use = (t.garg[r][c] && g) ? g : f;
-           use->drawChar(s, t.ch[r][c], x, y, 0x48);
+           use->drawChar(s, t.ch[r][c], x, y, t.cc[r][c]);
            drawn = true;
           }
    };
@@ -2624,7 +2639,7 @@ void ViewManager::u6_ptext_glyph()
    return;
  if(((ev && ev->u6_cast_reading()) || u6_ptext_input) && u6_ptext.col < 18)
    {
-    const SDL_Rect a = inventory_view->GetRect();
+    const SDL_Rect a = u6_panel_area();
     if(u6_ptext_wait >= MSGSCROLL_CURSOR_DELAY) { u6_ptext_phase = (u6_ptext_phase + 1) & 3; u6_ptext_wait = 0; } else u6_ptext_wait++;
     uint16 x = a.x + u6_ptext.col * 8, y = a.y + u6_ptext.row * 8;
     s->fill(Game::get_game()->get_palette()->get_bg_color(), x, y, 8, 8);

@@ -206,6 +206,7 @@ class ViewManager
  // y 0x0E..0x4F), the page's text (B6BE cells) and the two arrow tiles, drawn after u6_ptext's cells; off at a panel redraw
  U6PanelText u6_spell_text;
  bool u6_spell_over = false;
+ int u6_panel_x = 176, u6_panel_y = 8; SDL_Rect u6_panel_area(); // plan 113q
  bool u6_spell_under_1df45 = false; // (a 0x1DF45 came after the page: its parts go over the page again)
  uint16 u6_spell_tiles[2] = { 0x19B, 0x19B };
  // [U6 orig] plan 109 §513 4b-3o2: the screen keeps the call order - 0x21833 calls no 0x16125, so the cursor drawn before it lies under the

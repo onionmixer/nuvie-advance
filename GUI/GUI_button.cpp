@@ -173,6 +173,7 @@ void GUI_Button:: Display(bool full_redraw)
 	    SDL_BlitSurface(button2,NULL,surface,&dest);
 	  else
 	    SDL_BlitSurface(button,NULL,surface,&dest);
+	  if(screen) screen->u6_note_surface((button2!=NULL) && ((pressed[0])==1 || is_highlighted) ? button2 : button, area.x, area.y); // plan 113q
 	}
 	if (is_checkable)
 	{

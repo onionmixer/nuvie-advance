@@ -234,6 +234,20 @@ void PortraitView::display_name(uint16 y_offset)
 
  name = name_string->c_str();
 
+ if(gametype == NUVIE_GAME_U6 && !Game::get_game()->is_new_style())
+   {
+    // [U6 orig] plan 113q: 0x2F969 prints it in 0xB6BE at (10, (0x11 - len) >> 1), a cell of 8 pixels - the centre of 17 cells put an even
+    // length 4 pixels to the right
+    int col = (int)(((0x11 - (unsigned)strlen(name)) & 0xFFFF) >> 1);
+    if(col > 17) col = 17;
+    ViewManager::U6PanelText t;
+    t.cursor(10, col);
+    for(const char *c = name; *c; c++) t.put((uint8)*c);
+    t.put('\n');
+    Game::get_game()->get_view_manager()->u6_draw_cells(t, 0, 11, bg_color);
+    return;
+   }
+
  font->drawString(screen, name, area.x + (area.w - strlen(name) * 8) / 2, area.y+y_offset);
 
  return;

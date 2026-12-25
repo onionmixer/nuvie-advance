@@ -16586,7 +16586,8 @@ int U6ObjListBridge::scr_peek(long lin)
     const bool text = x >= 176 && x < 312 && y >= 112 && y < 192;
     const int ch = text ? ms->u6_cell_char((uint16)((x - 176) >> 3), (uint16)((y - 112) >> 3)) : 0;
     std::map<long, ScrByte>::iterator o = scr_over.find(lin);
-    if(U6PartyPanel::in(x, y) && panel_covered(x, y)) return -1;   // plan 113n: before or after the written byte - not followed
+    const bool covered = U6PartyPanel::in(x, y) && panel_covered(x, y);
+    if(covered && o != scr_over.end()) return -1;         // plan 113n: before or after the written byte - not followed
     if(o != scr_over.end())
     {
         if(!text || (o->second.lines == ms->u6_lines && o->second.ch == ch)) return o->second.v;
@@ -16595,7 +16596,7 @@ int U6ObjListBridge::scr_peek(long lin)
     if(x >= 8 && x <= 167 && y >= 8 && y <= 167)
         return scr_make() && scr_known[y * U6BackBuffer::W + x] ? scr_buf[y * U6BackBuffer::W + x] : -1;
     if(text) return drv_load() ? (ch && (drv_peek(0x3F40 + 8 * (ch & 0x7F) + ((y - 112) & 7)) >> (7 - (x & 7)) & 1) ? 0x48 : 0x31) : -1;
-    if(U6PartyPanel::in(x, y)) return panel_pixel(x, y);  // plan 113n
+    if(U6PartyPanel::in(x, y)) return covered ? panel_shown(x, y) : panel_pixel(x, y);  // plan 113n / 113q
     if(x < 8 || x >= 313 || (x >= 168 && y < 112) || (y >= 112 && y < 168 && (x < 176 || x == 312))) return 0;
     return -1;
 }
@@ -16617,10 +16618,46 @@ bool U6ObjListBridge::panel_covered(int x, int y)
     return y >= 8 && c >= 0 && c < 18 && r < 12 && Game::get_game()->get_view_manager()->u6_ptext.ch[r][c];
 }
 
+// [U6 orig] plan 113q: another panel than the party list (0x1D4DA, 0x1E2B5) - the pixels as nuvie's own view drew them, which plan 109
+// made the original's. The original draws the panel at 0x13A67 and in a command (0x1DF45 ..), not in a walk, a formation, a hit or a
+// raise: the picture is kept from the last of these, though nuvie's view may show a member's change at once.
+void U6ObjListBridge::panel_take()
+{
+    if(!shadow || !m) return;
+    ViewManager *vm = Game::get_game()->get_view_manager(); Screen *s = Game::get_game()->get_screen();
+    View *v = vm ? vm->get_current_view() : NULL;
+    if(!v || panel_drawing || !s->u6_plane_on()) return;
+    if(v != (View *)vm->get_actor_view() && v != (View *)vm->get_inventory_view() && v != (View *)vm->get_portrait_view()) return;   // (the list: its own way; the spell book: not compared yet)
+    if(v->needs_redraw())
+    {
+        panel_drawing = true; v->Display(false); panel_drawing = false;
+        v->Redraw();                                       // (again in its frame: the mouse cursor's saved background is older)
+    }
+    panel_img.resize(U6PartyPanel::W * U6PartyPanel::H);
+    for(int y = 0; y < U6PartyPanel::H; y++) for(int x = 0; x < U6PartyPanel::W; x++)
+        panel_img[y * U6PartyPanel::W + x] = (short)s->u6_index_at((uint16)(U6PartyPanel::X + x), (uint16)(U6PartyPanel::Y + y));
+    panel_view = v; panel_img_gen = model_generation; panel_dirty = false;
+}
+
+void U6ObjListBridge::panel_frame()                       // the end of a frame of Game::play (a death or a raise shows frames of its own)
+{
+    if(panel_dirty || (!in_operation() && !effect_busy())) panel_take();
+}
+
+int U6ObjListBridge::panel_shown(int x, int y)
+{
+    ViewManager *vm = Game::get_game()->get_view_manager();
+    View *v = vm->get_current_view();
+    if(!v || panel_drawing || Game::get_game()->get_event()->u6_focus2()) return -1;
+    if(panel_dirty || panel_view != v || panel_img_gen != model_generation) panel_take();
+    if(panel_dirty || panel_view != v || panel_img.empty()) return -1;
+    return panel_img[(y - U6PartyPanel::Y) * U6PartyPanel::W + x - U6PartyPanel::X];
+}
+
 int U6ObjListBridge::panel_pixel(int x, int y)
 {
     ViewManager *vm = Game::get_game()->get_view_manager();
-    if(!panel.ok || panel_gen != model_generation || !vm->u6_party_panel_shown() || Game::get_game()->get_event()->u6_focus2()) return -1;
+    if(!panel.ok || panel_gen != model_generation || !vm->u6_party_panel_shown() || Game::get_game()->get_event()->u6_focus2()) return panel_shown(x, y);
     if(panel_buf.empty())
     {
         if(!bb_load() || !drv_load()) return -1;
@@ -16634,7 +16671,7 @@ int U6ObjListBridge::panel_pixel(int x, int y)
 // [U6 orig] 0x1D25C(ds:07CC)
 void U6ObjListBridge::panel_drawn(bool party_list)
 {
-    panel = U6PartyPanel::State(); panel_buf.clear(); panel_gen = model_generation;
+    panel = U6PartyPanel::State(); panel_buf.clear(); panel_gen = model_generation; panel_dirty = true;
     scr_uncover(U6PartyPanel::X, U6PartyPanel::Y, U6PartyPanel::W, U6PartyPanel::H);
     if(!party_list || !shadow || !m) return;
     ViewManager *vm = Game::get_game()->get_view_manager();
@@ -16686,8 +16723,26 @@ void U6ObjListBridge::panel_strip(int level)
 
 void U6ObjListBridge::panel_sky(int level)
 {
-    if(!Game::get_game()->get_view_manager()->u6_party_panel_shown()) return;
+    if(!Game::get_game()->get_view_manager()->u6_party_panel_shown())
+    {
+        if(!panel_look(false)) return;                   // plan 113q: over the Look / talk panel (04C0 0x9E, or 0x91 in a talk)
+        panel_strip(level); win_sky();
+        std::vector<uint8> b(U6BackBuffer::SIZE, 0x31);
+        const bool ok = bb_load() && U6PartyPanel::sky(bb_tiles, panel.sky, &b[0]);
+        for(int r = 0; r < U6PartyPanel::SKY_H; r++) for(int k = 0; k < U6PartyPanel::SKY_W; k++)
+            panel_img[(U6PartyPanel::SKY_Y - U6PartyPanel::Y + r) * U6PartyPanel::W + U6PartyPanel::SKY_X - U6PartyPanel::X + k] = ok ? b[(4 + r) * U6BackBuffer::W + k] : -1;
+        return;
+    }
     panel_strip(level); win_sky();                       // (panel.ok: the list's own; 0x39255 asks for the view only)
+}
+
+// plan 113q: the Look / talk panel 0x2F969 is on the screen, its picture kept; list: 04C0 is the party list's (a talk: 0x2F969 gave it back)
+bool U6ObjListBridge::panel_look(bool list)
+{
+    ViewManager *vm = Game::get_game()->get_view_manager(); View *v = vm->get_current_view(), *l = vm->u6_logical_view();
+    if(!shadow || !m || !v || v != (View *)vm->get_portrait_view() || !(l == (View *)vm->get_party_view() || (!list && l == v))) return false;
+    if(panel_dirty || panel_view != v || panel_img_gen != model_generation) panel_take();
+    return !panel_dirty && panel_view == v && !panel_img.empty();
 }
 
 // [U6 orig] plan 113p: 0x39255 draws the strip in the back buffer 9E39 first, over what is there: a frame, or the last block read
@@ -16711,8 +16766,9 @@ void U6ObjListBridge::win_sky()
 // [U6 orig] 0x2C2E5 (2C2E5.c 195-226): after the hit - a death's roster pull too - every listed place with the actor's number
 void U6ObjListBridge::panel_hit(int a)
 {
-    if(!shadow || !m || a < 0 || a > 0xFF || !panel.ok || panel_gen != model_generation || !(m->astat[a] & 0x80)
-       || !Game::get_game()->get_view_manager()->u6_party_panel_shown()) return;
+    if(!shadow || !m || a < 0 || a > 0xFF || !(m->astat[a] & 0x80)) return;
+    const bool look = panel_look(true);                  // plan 113q: (04C0 == 0x91 is all it asks)
+    if(!look && (!panel.ok || panel_gen != model_generation || !Game::get_game()->get_view_manager()->u6_party_panel_shown())) return;
     const int top = Game::get_game()->get_view_manager()->get_party_view()->u6_row_offset() & 0xFF, n = ds_get(0x8E50), hp = ds_get(0x66E4 + a);
     const bool poison = Game::get_game()->get_actor_manager()->get_actor((uint8)a)->is_poisoned(), frozen = Game::get_game()->get_view_manager()->u6_text_pair_frozen();
     for(int k = top; k < n && k < top + 5; k++)
@@ -16720,11 +16776,17 @@ void U6ObjListBridge::panel_hit(int a)
         {
             const int r = (k - top) * 2 + 2;
             char s[8]; snprintf(s, sizeof(s), "%3d", hp);
+            if(look && drv_load())
+                for(int i = 0; i < 3; i++) for(int y = 0; y < 8; y++) for(int x = 0; x < 8; x++)
+                    panel_img[(8 + 8 * r + y - U6PartyPanel::Y) * U6PartyPanel::W + 176 + 8 * (14 + i) + x - U6PartyPanel::X] =
+                        (drv_peek(0x3F40 + 8 * s[i] + y) >> (7 - x) & 1) ? (frozen ? 0x48 : poison ? 0x0A : hp < 10 ? 0x0C : 0x48) : 0x31;
             for(int i = 0; i < 3; i++) { panel.ch[r][14 + i] = (uint8)s[i]; panel.col[r][14 + i] = frozen ? 0x48 : poison ? 0x0A : hp < 10 ? 0x0C : 0x48; }
             panel_buf.clear();
             scr_uncover(176 + 14 * 8, 8 + 8 * r, 24, 8);
             ViewManager *vm = Game::get_game()->get_view_manager();
             for(int i = 0; i < 3; i++) vm->u6_ptext.ch[r][14 + i] = vm->u6_ptext_under.ch[r][14 + i] = 0;   // (a text there is printed over)
+            if(look)                                       // (over the portrait nuvie's own list does not print them)
+                for(int i = 0; i < 3; i++) { vm->u6_ptext.ch[r][14 + i] = (uint8)s[i]; vm->u6_ptext.garg[r][14 + i] = false; vm->u6_ptext.cc[r][14 + i] = panel.col[r][14 + i]; }
         }
 }
 

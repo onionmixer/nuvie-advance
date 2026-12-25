@@ -70,6 +70,7 @@ class Screen
  uint8 *shading_globe[6];
  uint8 shading_ambient;
  uint8 *shading_tile[4];
+ class U6IndexPlane *u6_plane; // [U6 orig] plan 113q: the indices beside the colours (classic U6 at 320x200; else NULL)
 
  public:
    Screen(Configuration *cfg);
@@ -98,6 +99,12 @@ class Screen
    // plan 109 §513 (test only): a surface pixel's raw value and a palette entry's surface colour
    uint32 selftest_raw(uint16 x, uint16 y);
    uint32 selftest_colour(uint8 i);
+   // [U6 orig] plan 113q: the palette index the screen's pixel was drawn with (-1: not known); u6_note_surface: a surface made of
+   // indices (create_sdl_surface_from) was blitted there
+   void u6_plane_start();
+   bool u6_plane_on() const { return u6_plane != NULL; }
+   int u6_index_at(uint16 x, uint16 y);
+   void u6_note_surface(const SDL_Surface *s, sint32 x, sint32 y);
    uint16 get_width() { return width; }
    uint16 get_height() { return height; }
    uint16 get_translated_x(uint16 x);
