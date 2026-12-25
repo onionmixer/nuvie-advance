@@ -199,8 +199,8 @@ inline int ranged_effect(State &s, int wr, int a, int oy, int ox, int ebfe, int 
     // 0x2C0A8: a spending attack by the roster member the status view shows redraws it
     if(spent && m.dat04c0 == 0x92)
     {
-        int k = m.dat04b3 & 0xFFFF;
-        if(k < 16) { if(m.roster[k] == a) m.dat033a = 1; }
+        const int k = m.b3_who();
+        if(k >= 0) { if(k == a) m.dat033a = 1; }
         else m.uninit++;
     }
     return 1;

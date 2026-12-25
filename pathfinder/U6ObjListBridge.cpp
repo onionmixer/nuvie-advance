@@ -147,6 +147,8 @@ U6ObjListBridge *U6ObjListBridge::get()
 
 U6ObjListBridge::U6ObjListBridge() : arma_sel(-1), queries(0), query_diffs(0), m(NULL), screen_exchange(1), inactive_pending(0), idle_counter(0), idle_enable(0), capture_on(false), shadow(false), cur_blk(-1), con_actor(NULL), con_egg(false), updates(0), effect_depth(0), model_generation(0), cmd_on(false), cmd_r(-1), cmd_qword(0), cmd_type(0), cmd_objw(0), cmd_owner(-1), cmd_qty(0), cmd_first(-1), cmd_parent(-1), res(NULL), body_drop(NULL), door_pending(-1), door_done(false), face_mf(0), veh_obj(NULL), hm_rider(NULL), hm_word0(-1), hm_body(-1), hm_old_body(NULL), hc_old_back(NULL), hc_old_rec(-1), hd_horse(-1), hd_body(-1), hd_no_room(false), hd_a(false), veh_leave(false), veh_new(-1), gather_made(NULL), torch_kind(-1), torch_made(-1), torch_lit(-1), torch_src(NULL), moved_step(-1), step_damage_off(0), srch_r(-1), srch_l(-1), srch_lx(0), srch_ly(0), srch_gen(0), srch_on(false), make_result(-1), make_kind(0), make_n(0), make_found(-1), dig_res(-1), dig_made(-1), meat_rec(-1), meat_new(false), upd_x(-1), upd_y(-1), upd_z(-1), aboard_pending(false), seq_upd(false), copy_mem(NULL), f4c_a_freed(-1), ghost0(false), freed_defer(false), arrest_aboard(false), ghost_hull_out(false), ghost_hull_pending(false), use_actor_target(-1)
 {
+    U6Formation::form_past() = [](int i) { return U6ObjListBridge::get()->ds_image(0x17B8 + i); };   // plan 113k: past the 64th place
+    U6ObjList::Mem::past_slot() = [](int k) { return U6ObjListBridge::get()->ds_get(0x3533 + k); };    // plan 113o O5
     rec_obj.assign(U6ObjList::N, (Obj *)NULL);
     tele_started = false; tele_parking = false;
     U6Facing::ds_past() = []() -> const uint8_t * { static uint8 v[0x108]; U6ObjListBridge::get()->sched_ds1a2(v); return v; };   // plan 113m M4
@@ -9933,9 +9935,13 @@ bool U6ObjListBridge::armageddon()
         sinks = (m->objw[0] & 0x3FF) != 0x19C;
         if(game->get_player()->u6_past_count())
             { stop("armageddon: 2C54 past the count on the ship already (not translated)"); return false; }
-        if(!sinks && party->get_party_size() > 15)           // (ds:3533+0x10 is no roster byte)
-            { stop("armageddon: aboard a ship with 16 members (2C54 past the roster: not translated)"); return false; }
-        for(int i = 0; i < party->get_party_size(); i++)
+        // [U6 orig] plan 113o O5: 16 or more - 0x2722E:68 put the 0 of record 0 behind the last member; others can have written there since
+        if(!sinks && party->get_party_size() > 15 && ds_get(0x3533 + party->get_party_size()) != 0)
+            { stop("armageddon: aboard a ship, another record than 0 selected (ds:3533[8E50] was written: not translated)"); return false; }
+        const bool past = party->get_party_size() > 16;      // (the bytes name record 0 too, and the same number more than once)
+        for(int a = 1; past && a < 0x100; a++)
+            if((m->flags[a] & 0x18) == 0x10 && m->parent(a) == 0) arma_party.insert(a);
+        for(int i = 0; i < party->get_party_size() && !past; i++)
         {
             const int a = party->get_actor(i)->get_actor_num();
             if((m->flags[a] & 0x18) != 0x10 || m->parent(a) != 0 || !arma_party.insert(a).second)
@@ -9976,7 +9982,14 @@ bool U6ObjListBridge::armageddon()
             if(r == 1 || r == 5) continue;
             U6ObjList::Mem &base = pass ? *m : *dry;
             const int w = base.objw[r], t = w & 0x3FF;
-            if(w != 0 && t == 0x19C) continue;           // 0x1ACAB
+            if(w != 0 && t == 0x19C)                     // 0x1ACAB, after 0x1AC7D's look at the shown inventory (plan 113o O5)
+            {
+                const int b3 = base.dat04b3;
+                base.dat04b3 = slot;
+                if(shown && base.is_desc(base.b3_who(), r)) redraw = true;
+                base.dat04b3 = b3;
+                continue;
+            }
             // [U6 orig] plan 112e E3: 0x1B26F refuses the amulet of submission (0x4C) - 0x1AC65's loop takes the same child for
             // ever, the records before r deleted (and r's things before the amulet on the square: nothing reads them any more)
             if(!pass && w != 0)
@@ -10025,7 +10038,7 @@ bool U6ObjListBridge::armageddon()
             }
             // [U6 orig] plan 112f R4c: a companion inside the ship (flags 0x10, parent 0) - 0x1ADAF puts its things into record 0
             // (0x1B59D(0x10, 0, c)), one by one at the head; then the record goes without any
-            if(w != 0 && arma_party.count(r) && (base.flags[r] & 0x18) == 0x10 && base.parent(r) == 0)
+            if(arma_party.count(r) && (base.flags[r] & 0x18) == 0x10 && base.parent(r) == 0)
                 for(int c; (c = base.first_child(r)) >= 0; )
                 {
                     std::unique_ptr<U6ObjList::Mem> one(new U6ObjList::Mem(base));
@@ -10046,7 +10059,10 @@ bool U6ObjListBridge::armageddon()
             U6Death::State s; s.m = trial.get(); s.base_obj = bo; s.hp = hp; s.wt = wt; s.move_flags = mf;
             s.z = trial->level; s.cx = cx; s.cy = cy; s.d2a48 = screen_exchange;
             U6Death::del_actor_listed(s, r);
-            if(w == 0)
+            // [U6 orig] plan 113o O5: a record of word 0 that is still in the list (the name 0x2722E copies behind a large party's roster
+            // lies over the words): deleted as any other
+            const bool linked0 = w == 0 && trial->pred_fail == pf && trial->actor_free_n == fn + 1;
+            if(w == 0 && !linked0)
             {
                 bool plain = (trial->pred_fail == pf + 1 || (trial->ghost_ok && trial->pred_fail == pf)) && trial->actor_free_n == fn && s.bodies.empty() && !s.complex;
                 for(size_t i = 0; i < s.acts.size(); i++) if(s.acts[i].r != r) plain = false;   // (plan 113h: a second Armageddon - Mem::del takes the miss itself)
@@ -10077,11 +10093,11 @@ bool U6ObjListBridge::armageddon()
             if(!pass) { trial->events = m->events; *dry = *trial; continue; }
             // the things keep their record's take / temporary bits on the ground (0x1B26F: flags & 0xE7); nuvie's inventory sets
             // its own on what is held
-            if(w != 0)
+            if(w != 0 || linked0)
                 for(int c = m->nxt[r], g = 0; c >= 0 && g < U6ObjList::N && (m->flags[c] & 0x18) && m->below(r, c); c = m->nxt[c], g++)
                     if(rec_obj[c]) rec_obj[c]->status = (rec_obj[c]->status & ~(OBJ_STATUS_OK_TO_TAKE | OBJ_STATUS_TEMPORARY)) | (m->flags[c] & 0x21);
             std::set<int> push; std::set<Obj *> detach;
-            if(w != 0 && !sleep_prepare(*trial, s, r, push, detach, true)) return false;
+            if((w != 0 || linked0) && !sleep_prepare(*trial, s, r, push, detach, true)) return false;
             if(r == 0 && sinks)
             {
                 // [U6 orig] plan 112f R4a: 0x1ADAF's loop - each child on the square and hit by its tile while record 0 and the
@@ -10122,7 +10138,7 @@ bool U6ObjListBridge::armageddon()
             // (the last reader of the copy: its hooks are not the live model's)
             trial->move_flags = m->move_flags; trial->tile_damage = m->tile_damage; trial->tile_damage_ctx = m->tile_damage_ctx;
             *m = *trial;
-            if(w == 0) continue;
+            if(w == 0 && !linked0) continue;
             for(std::set<Obj *>::iterator i = detach.begin(); i != detach.end(); ++i)
             {
                 for(int n = 0; n < 0x100; n++)               // (E6: the owner may be another actor)
@@ -12724,8 +12740,6 @@ try
         { stop("vehicle: the ghost record 0's Use inside another operation"); return false; }
     Game *game = Game::get_game();
     const int t0 = m->objw[0] & 0x3FF;
-    if(game->get_party()->u6_count() > 16)
-        { vehicle_untranslated("using the ghost record 0 with more than 16 in the party (not translated)"); return false; }
     if(game->get_party()->is_in_vehicle() || !ghost0)
         { stop("vehicle: the ghost record 0's Use while aboard or without the ghost"); return false; }
     // (plan 109 §502: the inflated balloon 0x1A7 too - one tile, no hulls; 0x2722E's only type branch is the ship's fore search)
@@ -12766,8 +12780,8 @@ try
         owner.require();
         if(!shadow) return false;
     }
-    sync_payload();
-    vehicle_sync_status();
+    if(!vehicle_past_sync()) return false;
+    const bool past = veh_past = game->get_party()->u6_count() > 16;   // plan 113o O5: as vehicle_board
     std::string why;
     std::vector<int> draws;
     U6Vehicle::State ts;
@@ -12778,6 +12792,7 @@ try
     GatherRun tg;
     tg.setup(this, t, ts, tfs(), basetile, &draws, false);
     tg.fresh = true; tg.pre = true;
+    tg.doors_ok = past;
     t->move_flags = ts.move_flags; t->tile_damage = GatherRun::tile_damage; t->tile_damage_ctx = &tg; t->dat06e6 = 1;
     ts.spill_word0 = true;
     const int sx = m->X(0), sy = m->Y(0), sz = m->Z(0);
@@ -12808,6 +12823,7 @@ try
     lg.setup(this, m, s, tfs(), basetile, &draws, true);
     uint8_t *mf0 = m->move_flags; void (*td0)(void *, int) = m->tile_damage; void *tc0 = m->tile_damage_ctx; int k0 = m->dat06e6;
     lg.fresh = true; lg.hazard_gather = true;
+    lg.doors_ok = past;
     lg.mf_out = mf0; lg.td_out = td0; lg.tc_out = tc0; lg.k_out = k0;
     GatherScope scope(this, m, true);
     m->move_flags = s.move_flags; m->tile_damage = GatherRun::tile_damage; m->tile_damage_ctx = &lg; m->dat06e6 = 1;
@@ -12817,25 +12833,33 @@ try
     if(!lg.hz_why.empty())
         { hz_restore(); stop("vehicle: " + lg.hz_why); return false; }
     if(lg.fail || lg.damage || lg.blocks)
-        { hz_restore(); stop("vehicle: the ghost Use's live gathering met what its copy did not"); return false; }
+        { hz_restore(); stop(std::string("vehicle: the ghost Use's live gathering met what its copy did not") + (lg.blocks ? " (a block)" : lg.damage ? " (a damaging square)" : "")); return false; }
     hz_home.clear();
-    lg.commit_dead();                                    // plan 113l
-    veh_past = false; veh_gather.clear(); veh_wt.clear();
-    for(int i = 0; i < s.n; i++)
+    if(past && wt_moved()) lg.wt_flush();                // plan 113o O5: 0x2722E's 2 through the pointer (U6UseCode writes none then)
+    if(past) veh_dead = lg.died; else lg.commit_dead();  // plan 113l
+    veh_gather.clear(); veh_wt.clear();
+    for(int a = 1; past && a < 0x100; a++)               // plan 113o O5: every number the run read
+        if(lg.g.seen[a] || std::find(lg.g.roster, lg.g.roster + lg.g.n, a) != lg.g.roster + lg.g.n)
+        {
+            GatherOut go = { a, m->objw[a], s.move_flags[a], m->astat[a] };
+            veh_gather.push_back(go); game->get_actor_manager()->get_actor((uint8)a)->u6_set_mpts(lg.g.mpts[a]);
+        }
+    for(int i = 0; i < s.n && !past; i++)
     {
         int a = s.roster[i];
         GatherOut go = { a, m->objw[a], s.move_flags[a], m->astat[a] };
         veh_gather.push_back(go);
     }
-    veh_rec0_set = false;                                // (plan 109 §510: record 0 deleted - no vehicle actor to give its bytes)
+    veh_rec0_set = true; veh_rec0_mf = s.move_flags[0]; veh_rec0_leader = s.roster[0];   // plan 113o O5: 0x2C14F(0, roster[0]) ran before the deletion
     ghost0 = false;                                      // (record 0 is the deleted vehicle now - Player::set_actor's ghost stop)
     bind_events();
-    if(!shadow) return false;
-    for(int i = 0; i < s.n; i++)
+    veh_doors = lg.door_log;
+    if(!shadow || !vehicle_past_project()) return false;
+    for(int i = 0; i < (int)veh_gather.size(); i++)
     {
         // [U6 orig] plan 109 §478: 0x20DD(0x10, 0, member) put a member whose record was a map object (representation B,
         // §458's castle read) into record 0 - an aboard member's record now (its word the castle object's, hidden)
-        const int a = s.roster[i];
+        const int a = veh_gather[i].a;
         if(f4c_actors.count(a) && (m->flags[a] & 0x18) == 0x10 && m->parent(a) == 0)
         {
             f4c_actors.erase(a);
@@ -14330,7 +14354,6 @@ try
     } sel_scope(this);
     CallOwner owner(this);
     tele_started = false;
-    U6Formation::form_past() = [](int i) { return U6ObjListBridge::get()->ds_image(0x17B8 + i); };   // plan 113k: past the 64th place
     std::vector<std::pair<int, Obj *> > a_to_b;             // plan 109 §468: A members relocated onto the map
     if(!shadow)
         return false;

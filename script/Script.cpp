@@ -3371,7 +3371,7 @@ static int nscript_u6_party_one(lua_State *L)
    U6ObjListBridge::get()->arma_sel = -1;
    g->get_party()->u6_roster_one();
    if(k > g->get_party()->get_party_size() && g->get_party()->is_in_vehicle() && pl->get_actor()->get_actor_num() == 0
-      && g->get_party()->u6_raw_roster()[k] == 0 && U6ObjListBridge::get()->active())
+      && U6ObjListBridge::get()->active() && (k > 15 ? U6ObjListBridge::get()->ds_get(0x3533 + k) : g->get_party()->u6_raw_roster()[k]) == 0)
    {
      pl->u6_past = k; // plan 112f R4c: the ship goes on under roster[k] = 0
      if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST armageddon: 2C54 %d past count %d on the ship, the party inside\n", k, g->get_party()->get_party_size());
@@ -6456,7 +6456,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"select-bytes")) { // plan 113l (test only): ds:2C54, 2CC3, 2CC4 (set with an argument), the centre 2C56 / 2C58 / 2C5A
         Party *pa=g->get_party(); if(lua_gettop(L)>=2) pa->u6_set_saved_worktype((uint8)luaL_checkinteger(L,2));
         uint16 cx,cy; g->get_map_window()->u6_effect_centre(cx,cy); char t[80];
-        snprintf(t,sizeof(t),"%d %d %d %d %d %d",g->get_player()->u6_cast_win ? g->get_player()->u6_cast_sel : g->get_player()->u6_aboard() ? (int)pa->u6_count() : (int)g->get_player()->u6_selected_slot(),(int)(uint8)g->get_player()->u6_solo_member(),(int)pa->u6_saved_worktype(),cx,cy,b->model().level);
+        snprintf(t,sizeof(t),"%d %d %d %d %d %d",g->get_player()->u6_cast_win ? g->get_player()->u6_cast_sel : g->get_player()->u6_past_count() ? g->get_player()->u6_past : g->get_player()->u6_aboard() ? (int)pa->u6_count() : (int)g->get_player()->u6_selected_slot(),(int)(uint8)g->get_player()->u6_solo_member(),(int)pa->u6_saved_worktype(),cx,cy,b->model().level);
         lua_pushstring(L,t); return 1; }
     else if(!strcmp(op,"panel-refresh")) { g->get_view_manager()->u6_set_033a(); g->get_view_manager()->u6_panel_refresh(); return 0; } // plan 113n (test only): 033A = 1, 0x13A67
     else if(!strcmp(op,"panel-time")) { // plan 113n (test only): the clock's hour, day, month, the eclipse's timer; the moons of it

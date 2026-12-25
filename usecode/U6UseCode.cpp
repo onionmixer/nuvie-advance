@@ -3463,7 +3463,8 @@ bool U6UseCode::u6_use_ghost_vehicle(Obj *obj)
  v->set_hp(bridge->model().qty[0] & 0xFF);
  v->set_moves_left(v->get_dexterity());
  v->u6_set_status_byte(bridge->model().astat[0]);
- v->u6_set_worktype_byte(WORKTYPE_U6_PLAYER);
+ if(party->u6_count() <= 16 || !bridge->wt_moved())                   // (plan 113o O5: else the run's own write, before 0x1AC65)
+   v->u6_set_worktype_byte(WORKTYPE_U6_PLAYER);
  static_cast<U6Actor *>(v)->u6_set_type_keep_frame(0);                 // record 0's word 0 (0x1AC65(0))
  v->set_frame_n(0);
  v->hide();

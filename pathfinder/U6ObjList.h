@@ -894,6 +894,16 @@ public:
         return -1;
     }
 
+    // [U6 orig] plan 113o O5: ds:3533[ds:04B3], the member whose inventory the status view shows; past the 16th the bytes behind the
+    // roster: ds:3543, the worktype pointer (past_slot, the bridge's), the records' words. -1: not known
+    static int (*&past_slot())(int) { static int (*f)(int) = NULL; return f; }
+    int b3_who() const
+    {
+        const int k = dat04b3 & 0xFFFF;
+        if(k < 16) return roster[k];
+        if(k >= 21 && k < 256) return (objw[(k - 21) >> 1] >> (((k - 21) & 1) * 8)) & 0xFF;
+        return k < 21 && past_slot() ? past_slot()(k) : -1;
+    }
     // ---- 0x1AC65
     bool del(int r)
     {
@@ -903,8 +913,8 @@ public:
         // that view redraw - before the 0x19C return
         if(dat04c0 == 0x92)
         {
-            int k = dat04b3 & 0xFFFF;
-            if(k < 16) { if(is_desc(roster[k], r)) dat033a = 1; }
+            const int k = b3_who();
+            if(k >= 0) { if(is_desc(k, r)) dat033a = 1; }
             else uninit++;
         }
         int t = objw[r] & 0x3FF;
@@ -1156,8 +1166,8 @@ public:
     {
         if(dat04c0 == 0x92)
         {
-            int k = dat04b3 & 0xFFFF;
-            if(k < 16) { if(roster[k] == (par & 0xFFFF)) dat033a = 1; }
+            const int k = b3_who();
+            if(k >= 0) { if(k == (par & 0xFFFF)) dat033a = 1; }
             else uninit++;
         }
         return create_in(par, q, fl, ow);
@@ -1212,8 +1222,8 @@ public:
         // [U6 orig] 0x1B281: moving a record inside the inventory the status view shows makes that view redraw
         if(dat04c0 == 0x92)
         {
-            int k = dat04b3 & 0xFFFF;
-            if(k < 16) { if(is_desc(roster[k], r)) dat033a = 1; }
+            const int k = b3_who();
+            if(k >= 0) { if(is_desc(k, r)) dat033a = 1; }
             else uninit++;
         }
         int t = objw[r] & 0x3FF;
@@ -1528,8 +1538,8 @@ public:
     void subtract_033a(bool changed, int par)
     {
         if(!changed || dat04c0 != 0x92) return;
-        int k = dat04b3 & 0xFFFF;
-        if(k < 16) { if(roster[k] == (par & 0xFFFF)) dat033a = 1; }
+        const int k = b3_who();
+        if(k >= 0) { if(k == (par & 0xFFFF)) dat033a = 1; }
         else uninit++;
     }
     int create_dispatch(int qword, int frame, int t, const uint8_t pos3[3], int fl)   // 0x1A80C
