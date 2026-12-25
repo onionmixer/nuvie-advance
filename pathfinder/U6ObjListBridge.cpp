@@ -8492,7 +8492,9 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         {   // [U6 orig] plan 113m M5: a dead member another slot still names is moved by its number like any (0x185BE / 0x26F03) - off level 0xF
             std::map<int, HzHome>::iterator h = hz_home.find(a);
             const bool had = h != hz_home.end() && h->second.dead, moved = had && h->second.moved;
-            if(proj || aboard || ac->is_alive() || a == roster[0] || !party->contains_actor(ac) || (m->Z(a) == 0xF && !moved))
+            // (plan 113o O3b: 0x1B26F can bring one no slot names now off level 0xF too)
+            const bool named = party->contains_actor(ac) || (n > 16 && m->Z(a) != 0xF && m->reachable(a));
+            if(proj || aboard || ac->is_alive() || a == roster[0] || !named || (m->Z(a) == 0xF && !moved))
                 continue;
             if(!had)
                 hz_home[a] = HzHome { ac->get_x(), ac->get_y(), ac->get_z(), ac->is_visible(), model_generation, actor_lifetime(a), true };
@@ -13372,7 +13374,7 @@ bool U6ObjListBridge::gate_travel(int i)
 }
 
 /* [U6 orig] plan 109i-43-1: the rest's campfire 0x3A440..0x3A47F on the centre (2C56 / 2C58 / 2C5A). A party of more than
- * 8 is refused before any change (0x3A497 would read past the tables ds:2CEA / 2CF2 / 2CFA); an empty pool stops (0x3A786
+ * 8 reads past the tables ds:2CEA / 2CF2 / 2CFA (plan 113o O3: rest_table); an empty pool stops (0x3A786
  * would read the word of record -1, ds:3546 - plan 109i-40 §17). */
 bool U6ObjListBridge::rest_begin(Obj **campfire, uint16 x, uint16 y, uint8 z)
 {
@@ -13381,8 +13383,6 @@ bool U6ObjListBridge::rest_begin(Obj **campfire, uint16 x, uint16 y, uint8 z)
         return false;
     if(cmd_on || !txns.empty())
         { stop("rest: inside another list operation"); return false; }
-    if(Game::get_game()->get_party()->get_party_size() > 8)
-        { stop("rest: more than 8 members (0x3A497 reads past ds:2CEA / 2CF2 / 2CFA)"); return false; }
     sync_payload();
     if(m->obj_free_n < 1)
         { stop("rest: no free record for the campfire (0x3A475 -1, then 0x3A786 reads ds:3546)"); return false; }
@@ -13414,8 +13414,6 @@ int U6ObjListBridge::rest_gather_round(int &cx, int &cy, int &cz)
 try
 {
     hz_home.clear();
-    static const int ox[8] = { 0, 0, 1, -1, 1, -1, 1, -1 }, oy[8] = { -1, 1, 0, 0, -1, 1, 1, -1 };
-    static const int od[8] = { 4, 0, 6, 2, 4, 0, 6, 2 };
     if(!shadow)
         return -1;
     if(cmd_on || !txns.empty())
@@ -13424,17 +13422,29 @@ try
     Party *party = game->get_party();
     ActorManager *am = game->get_actor_manager();
     int n = party->get_party_size();
-    if(n < 1 || n > 8)
-        { stop("rest: party size outside 1..8 in the gathering"); return -1; }
+    if(!shadow)
+        return -1;                                       // (a slot past the 16th whose byte is not known)
+    if(n < 1)
+        { stop("rest: nobody in the party in the gathering"); return -1; }
+    for(int i = 0; n > 16 && i < 0x100; i++)             // plan 113o O3: any actor can be named by the roster's bytes, a large body too
+    {
+        Actor *a = am->get_actor((uint8)i);
+        std::list<Obj *> *l = a ? a->get_surrounding_obj_list() : NULL;
+        if(!l || l->empty()) continue;
+        body_sync(a);
+        if(!shadow) return -1;
+    }
     sync_payload();
     status_sync_gather();
     m->level = cz; m->ctr_x = cx; m->ctr_y = cy;
     std::vector<int> draws;
     std::string why;
-    GatherOut outs[16];
-    uint8_t wt_out[16], mp_out[16];
+    std::vector<GatherOut> outs;
+    std::vector<uint8> wt_out, mp_out;
+    std::set<int> dead_run; std::vector<int> doors;
+    bool past = false;
     uint8_t saved_wt_out = 0;                            // ds:2CC4 of the live run (plan 109i-42 ds2CC4)
-    int any = 0, nout = 0;
+    int any = 0;
     for(int pass = 0; pass < 2 && why.empty(); pass++)
     {
         bool live = pass == 1;
@@ -13452,6 +13462,7 @@ try
         // [U6 orig] plan 109i-42 §117: the selected Avatar's death in a pass's 0x29317 raises it inside the hit (as §116);
         // the passes and the whole rest then go on at the castle centre (2C56 / 2C58 / 2C5A read each turn)
         gr.allow_avatar = live;
+        gr.doors_ok = gr.g.past16;
         uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
         gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
         // [U6 orig] plan 109i-42 §55: ds:06E6 is 1 here (only 0x183B2 / 0x185BE's parking clears it), so each walking
@@ -13465,14 +13476,14 @@ try
         // ones take the following slots' tables
         for(int i = 0; i < gr.g.n; i++)
         {
-            int a = gr.g.roster[i];
+            int a = U6Gather::rost(gr.g, i);
             gr.g.in_walk = true;
-            int w = U6Gather::walk_to(gr.g, a, gr.g.cx + ox[i], gr.g.cy + oy[i]);
+            int w = U6Gather::walk_to(gr.g, a, gr.g.cx + rest_table(0, i), gr.g.cy + rest_table(1, i));
             gr.g.in_walk = false;
             if(w)
                 any = 1;
             else
-                gr.face(a, od[i]);
+                gr.face(a, rest_table(2, i));
         }
         scope.restore();
 
@@ -13493,15 +13504,17 @@ try
             // [U6 orig] plan 109i-42 §75: the passes read 2C56 / 2C58 each turn - a selected member's death ran 0x13B62
             // (the centre = roster[0]'s square, its level cz: GatherRun::death refuses another) for the later passes too
             cx = gr.g.cx; cy = gr.g.cy; cz = gr.g.cz;
-            gr.commit_dead();                            // plan 113l
-            nout = gr.g.n;                               // the live roster (a death took a member out, §68)
-            for(int i = 0; i < nout; i++)
+            past = gr.g.past16; dead_run = gr.died; doors = gr.door_log;
+            if(!past) gr.commit_dead();                  // plan 113l
+            for(int i = 0; i < 0x100; i++)               // the live roster (a death took a member out, §68); past the 16th every number read
             {
-                int r = gr.g.roster[i];
-                GatherOut go = { r, x->objw[r], vs.move_flags[r], x->astat[r] };
-                outs[i] = go; wt_out[i] = (uint8_t)U6Gather::wt_of(gr.g, r); mp_out[i] = gr.g.mpts[r];
+                const int r = past ? i : i < gr.g.n ? gr.g.roster[i] : -1;
+                if(r < 0 || (past && !gr.g.seen[r])) continue;
+                const GatherOut go = { r, x->objw[r], vs.move_flags[r], x->astat[r] };
+                outs.push_back(go); wt_out.push_back((uint8)U6Gather::wt_of(gr.g, r)); mp_out.push_back(gr.g.mpts[r]);
             }
             saved_wt_out = gr.g.d2cc4 & 0xFF;
+            if(past && wt_moved()) gr.wt_flush();
         }
 
     }
@@ -13509,8 +13522,15 @@ try
         { hz_restore(); stop(why); return -1; }
     hz_home.clear();
     bind_events();
+    if(!shadow)
+        return -1;
     char b[200];
-    for(int i = 0; i < nout; i++)
+    if(past)
+    {
+        if(!doors_project(doors) || !run_project(outs, wt_out, mp_out, dead_run, true, "rest")) return -1;
+        party->u6_past_refresh();
+    }
+    for(size_t i = 0; !past && i < outs.size(); i++)
     {
         const GatherOut &go = outs[i];
         if(go.st & 0x10)
@@ -13520,7 +13540,7 @@ try
         {   // plan 109 §496 G1: a refused A member's record is still a contained object - its actor stays hidden there;
             // the worktype / mpts tables are the roster's (0x13B62, DEX)
             a->u6_set_status_byte(go.st); a->set_movement_flags(go.mf);
-            a->u6_set_worktype_byte(wt_out[i]); a->set_moves_left(mp_out[i]); continue;
+            a->u6_set_worktype_byte(wt_out[i]); a->u6_set_mpts(mp_out[i]); continue;
         }
         a->u6_place(m->X(go.a), m->Y(go.a), m->Z(go.a));
         a->u6_set_status_byte(go.st);
@@ -13529,7 +13549,7 @@ try
         u->u6_take_frame((go.objw >> 10) & 0x3F);
         a->set_movement_flags(go.mf);
         a->u6_set_worktype_byte(wt_out[i]);
-        a->set_moves_left(mp_out[i]);
+        a->u6_set_mpts(mp_out[i]);
         if(u6_objw_actor(a) != go.objw)
             { snprintf(b, sizeof(b), "rest: party member %d's word %x differs from the model's %x", go.a, u6_objw_actor(a), go.objw); stop(b); return -1; }
     }
@@ -13547,6 +13567,11 @@ catch(const CallCancelled &cancel)
  * the actor (next[], while contained and its descendants, 0x1B1EE) up to the first whose type is in ds:2CCE (0x39C8E:
  * 0x80..0x85, 0x87, 0x5F, 0xB8, 0x60, 0x109, 0xB4, 0xD1, 0xD2), then 0x1B8B8(1, that type, the actor) - the type's first
  * record in the subtree loses one (deleted when it was the last). nuvie's objects follow the model. */
+int U6ObjListBridge::rest_table(int t, int i)
+{
+    return (int8_t)ds_image(0x2CEA + 8 * t + i);         // (8 bytes each, then " has healed." and the texts behind it; i <= 255)
+}
+
 int U6ObjListBridge::rest_eat(int k)
 {
     static const int food[14] = { 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x87, 0x5F, 0xB8, 0x60, 0x109, 0xB4, 0xD1, 0xD2 };
@@ -13562,7 +13587,8 @@ int U6ObjListBridge::rest_eat(int k)
     int owner = -1, t = -1;
     for(int pass = -1; pass < n && owner < 0; pass++)
     {
-        Actor *who = party->get_actor(pass < 0 ? k : pass);
+        Actor *who = party->u6_slot_actor(pass < 0 ? k : pass);
+        if(!shadow) return -1;
         if(!who) { stop("rest: a party slot without an actor"); return -1; }
         int a = who->get_actor_num();
         for(int r = m->nxt[a]; r >= 0 && (m->flags[r] & 0x18) && m->below(a, r); r = m->nxt[r])
@@ -14990,6 +15016,53 @@ bool U6ObjListBridge::vehicle_leave()
     return true;
 }
 
+// plan 113o O2 / O3: a run's actors as the model has them (past: more than 16 in the party - every actor whose number was read)
+bool U6ObjListBridge::run_project(const std::vector<GatherOut> &outs, const std::vector<uint8> &wt_out, const std::vector<uint8> &mp_out,
+                                  const std::set<int> &dead_run, bool past, const char *what)
+{
+    Party *party = Game::get_game()->get_party();
+    ActorManager *am = Game::get_game()->get_actor_manager();
+    char b[200];
+    std::vector<Actor *> bodies;
+    for(size_t i = 0; i < outs.size(); i++)
+    {
+        const GatherOut &go = outs[i];
+        Actor *a = am->get_actor((uint8)go.a);
+        const bool dead = !a->is_alive() && !(party->contains_actor(a) && a != party->get_actor(0));
+        if((m->flags[go.a] & 0x18) && f4c_contained.count(go.a))
+        {   // plan 109 §496 G1: the record is still a contained object - the actor stays hidden there, the tables' bytes follow
+            a->u6_set_status_byte(go.st); a->set_movement_flags(go.mf); a->u6_set_mpts(mp_out[i]);
+            if(!wt_moved()) a->u6_set_worktype_byte(wt_out[i]);
+            continue;
+        }
+        if(past && dead_run.count(go.a) && dead && (m->Z(go.a) == 0xF || !m->reachable(go.a)))   // (a later relocation can bring the record back from level 0xF)
+            { a->set_movement_flags(go.mf); a->u6_set_mpts(mp_out[i]); continue; }   // (nuvie's death result stands)
+        if(past) { if(!body_project(std::vector<Actor *>(1, a), true)) return false; bodies.push_back(a); }
+        a->u6_place((uint16)m->X(go.a), (uint16)m->Y(go.a), (uint8)m->Z(go.a));
+        if((go.st & 0x10) && !past && dead)
+            continue;
+        a->u6_set_status_byte(go.st);
+        U6Actor *u = static_cast<U6Actor *>(a);
+        u->u6_set_type_keep_frame(go.objw & 0x3FF);
+        u->u6_take_frame((go.objw >> 10) & 0x3F);
+        a->set_movement_flags(go.mf);
+        if(!wt_moved()) a->u6_set_worktype_byte(wt_out[i]);
+        a->u6_set_mpts(mp_out[i]);
+        // (0x1CB82 looks at no dead bit: a dead record a relocation put back on the map is drawn)
+        if(m->Z(go.a) >= 0xE || ((go.st & 0x10) && dead && !(past && !(m->flags[go.a] & 0x18) && m->reachable(go.a))) || go.objw == 0) a->hide(); else a->show();
+        if(u6_objw_actor(a) != go.objw)
+            { snprintf(b, sizeof(b), "%s: actor %d's word %x differs from the model's %x", what, go.a, u6_objw_actor(a), go.objw); stop(b); return false; }
+    }
+    for(int r = 0xE0; past && r < 0x100; r++)            // (0x1A081: a slime moved gives the slimes beside it other frames)
+    {
+        U6Actor *u = static_cast<U6Actor *>(am->get_actor((uint8)r));
+        if((m->objw[r] & 0x3FF) == 0x177 && u->get_obj_n() == 0x177 && u6_objw_actor(u) != m->objw[r]) u->u6_take_frame((m->objw[r] >> 10) & 0x3F);
+    }
+    if(!body_project(bodies)) return false;
+    body_out.clear();
+    return true;
+}
+
 /* [U6 orig] plan 113o O2b: 0x274B5(1) whole with 0x185BE(2) - nuvie's party has left the vehicle, slot 0 selected, obj the vehicle's object on
  * the centre; tried on a copy, then the live model, then nuvie's actors take the results (the end of teleport_wrapper). false: stopped */
 bool U6ObjListBridge::vehicle_leave_end(Obj *obj, int cx, int cy)
@@ -15085,31 +15158,7 @@ try
         stop(b); return false;
     }
     bind_events();
-    std::vector<Actor *> bodies;
-    for(size_t i = 0; i < outs.size(); i++)
-    {
-        const GatherOut &go = outs[i];
-        Actor *a = am->get_actor((uint8)go.a);
-        const bool dead = !a->is_alive() && !(party->contains_actor(a) && a != party->get_actor(0));
-        if(past && dead_run.count(go.a) && dead)
-            { a->set_movement_flags(go.mf); a->u6_set_mpts(mp_out[i]); continue; }   // (nuvie's death result stands)
-        if(past) { if(!body_project(std::vector<Actor *>(1, a), true)) return false; bodies.push_back(a); }
-        a->u6_place((uint16)m->X(go.a), (uint16)m->Y(go.a), (uint8)m->Z(go.a));
-        if((go.st & 0x10) && !past && dead)
-            continue;
-        a->u6_set_status_byte(go.st);
-        U6Actor *u = static_cast<U6Actor *>(a);
-        u->u6_set_type_keep_frame(go.objw & 0x3FF);
-        u->u6_take_frame((go.objw >> 10) & 0x3F);
-        a->set_movement_flags(go.mf);
-        if(!wt_moved()) a->u6_set_worktype_byte(wt_out[i]);
-        a->u6_set_mpts(mp_out[i]);
-        if(m->Z(go.a) >= 0xE || ((go.st & 0x10) && dead) || go.objw == 0) a->hide(); else a->show();
-        if(u6_objw_actor(a) != go.objw)
-            { snprintf(b, sizeof(b), "vehicle: leaving: actor %d's word %x differs from the model's %x", go.a, u6_objw_actor(a), go.objw); stop(b); return false; }
-    }
-    if(!body_project(bodies)) return false;
-    body_out.clear();
+    if(!shadow || !run_project(outs, wt_out, mp_out, dead_run, past, "vehicle: leaving")) return false;
     hz_home.clear();
     game->get_player()->set_party_mode(party->get_actor(0), wt_moved());
     for(size_t i = 0; i < outs.size() && !wt_moved(); i++)

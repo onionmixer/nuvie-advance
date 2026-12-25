@@ -591,18 +591,20 @@ void U6Actor::u6_walk_frame_from_frame()
  * keeps its frame, only nuvie's direction is resolved for the Lua that reads it); a seated frame (people, & 3 == 3,
  * only made on a chair / throne) stops the idle animation as sit_on_chair does. Without the shadow: the old rule where
  * the original changes something. */
-void U6Actor::u6_face(sint8 dir8, bool stepped, bool player_commit)
+void U6Actor::u6_face(sint8 dir8, bool stepped, bool player_commit, bool any_dir)
 {
  static const sint8 dx8[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy8[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };   // ds:1A2 / ds:1AA
- if(dir8 < 0 || dir8 > 7)
+ U6ObjListBridge *bridge = U6ObjListBridge::get();
+ // [U6 orig] plan 113o O3: the rest's 9th slot on gives 0x263D4 a byte of text as the direction - it computes with it
+ const bool odd_dir = dir8 < 0 || dir8 > 7;
+ if(odd_dir && (!any_dir || !bridge->active()))
    return;
  int f = 0, mf = 0, shake = 0;
- U6ObjListBridge *bridge = U6ObjListBridge::get();
  bool was_active = bridge->active(); // U6Actor::move left the cyclops' shake to the facing
  unsigned generation = bridge->generation();
  if(bridge->actor_face(this, dir8, stepped, &f, &mf, &shake, player_commit) == 0)
  {
-   if(was_active) return; // an active refusal/reset cannot run the legacy facing on a changed actor
+   if(was_active || odd_dir) return; // an active refusal/reset cannot run the legacy facing on a changed actor
    // the old rule only where the original facing changes something (plan 102b): a type without an original branch
    // keeps its frame (nuvie's direction is resolved for the Lua), two-tile creatures and the ship turn only after a step
    if(u6_face_direction(obj_n, frame_n) < 0 && obj_n != 0x164)
@@ -620,7 +622,7 @@ void U6Actor::u6_face(sint8 dir8, bool stepped, bool player_commit)
      can_move = false;
  }
  else if(d < 0)
-   direction = (uint8)U6Facing::Facing::resolve(direction, dir8);
+   direction = (uint8)U6Facing::Facing::resolve(direction, dir8) & 3;
  bridge->actor_face_check(this);
  // [U6 orig] the cyclops asks for a shake in 0x263D4 (ds:033C = random(4, 2) inside the map window); 0x12C6C shakes
  // later (0x3914D). nuvie shakes at once with its own effect (plan 102c; length and pattern approximate).
@@ -1040,6 +1042,7 @@ bool U6Actor::u6_rest_look()
  if(!bridge->active()) return false;
  int dead=u6_status_byte()&0x10;
  if(dead) return bridge->actor_sleep_look(this,false,dead);
+ if(obj_n==0x1AF) return u6_rider_lies_down();   // (plan 113o O3: a rider a roster byte names)
  bridge->sync_payload();
  U6Sleep::Result r=U6Sleep::appearance(bridge->model().objw[id_n],get_u6_saved_word(),false);
  if(r.wrote_saved) u6_set_saved_word(r.saved);

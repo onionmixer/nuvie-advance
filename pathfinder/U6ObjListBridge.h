@@ -611,6 +611,7 @@ public:
     bool rest_tick(bool palette = true);
     int rest_tune_position() const { return render_state.position; }
     int rest_eat(int k);
+    int rest_table(int t, int i);                        // plan 113o O3: 0x3A1DD's tables ds:2CEA (0: dx) / 2CF2 (1: dy) / 2CFA (2: direction) + i, signed
     // plan 109i-43-4 / 109i-42 §117: 0x3A781..0x3A792 - the campfire's record number's word &= 0x3FF (the record 0x1A80C
     // made, whatever it holds by now: a resurrection's cleanup may have freed or reused it)
     bool rest_campfire_out();
@@ -1282,6 +1283,7 @@ private:
     bool door_apply(int a, int flag);
     void door_flush();
     struct GatherOut { int a, objw, mf, st; };
+    bool run_project(const std::vector<GatherOut> &outs, const std::vector<uint8> &wt_out, const std::vector<uint8> &mp_out, const std::set<int> &dead_run, bool past, const char *what);
     bool veh_rec0_set = false; uint8 veh_rec0_mf = 0; int veh_rec0_leader = -1; // plan 109 §510: record 0 after 0x2722E
     bool veh_freed = false; int veh_freed_hp = 0;        // plan 109 §512: see vehicle_freed()
     std::vector<GatherOut> veh_gather;                   // plan 107c: the gathering's results for the party members

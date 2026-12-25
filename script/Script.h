@@ -121,6 +121,7 @@ class Script
  bool run_script(const char *script);
    bool call_load_game(NuvieIO *objlist);
    bool call_selftest_after_load(); // opt-in observation after the complete SaveGame load suffix
+   void call_selftest_rest(const char *at, int v); // plan 113o O3
    bool call_save_game(NuvieIO *objlist);
 
    bool play_cutscene(const char *script_file);

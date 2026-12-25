@@ -1924,7 +1924,7 @@ void Party::rest_gather()
 
 /* Start Resting for the specified number of hours, optionally with a party
  * member standing guard. */
-void Party::rest_sleep(uint8 hours, sint16 guard)
+void Party::rest_sleep(uint8 hours, Actor *guard)
 {
     // FIXME: change music to Stones when asking "How many hours?", change to
     // a random song when finished camping (or if cancelled)
@@ -1938,7 +1938,36 @@ void Party::rest_sleep(uint8 hours, sint16 guard)
         eggs->unwatch_object(rest_campfire, rest_campfire_token);
         rest_campfire_token = 0;
     }
-    new TimedRest(hours, guard >= 0 ? member[guard].actor : 0, fire);
+    new TimedRest(hours, guard, fire);
+}
+
+/* [U6 orig] plan 113o O3: 0x3A1DD's loops read ds:3533[k] each time. From the 22nd on it is a byte of the records' words, which the
+ * slots before it can have written: the words go to the model, the members past the 16th are made of the bytes again */
+Actor *Party::u6_slot_actor(int k)
+{
+ if(k < 0 || k >= num_in_party) return NULL;
+ if(num_in_party > 16 && U6ObjListBridge::get()->active())
+   {
+    U6ObjListBridge::get()->sync_payload();
+    u6_past_refresh();
+   }
+ return member[k].actor;
+}
+
+std::string Party::u6_slot_name(int k)
+{
+ U6ObjListBridge *b = U6ObjListBridge::get();
+ if(!b->active())
+   return k >= 0 && k < num_in_party ? member[k].name : "";
+ u6_raw_sync();
+ std::string s;
+ for(int a = 0x3236 + 14 * k; ; a++)
+   {
+    const int c = b->ds_get(a);
+    if(c < 0) { b->stop("a party member's name runs into a variable whose bytes are not known (not translated)"); return s; }
+    if(c == 0) return s;
+    s += (char)c;
+   }
 }
 
 /* [U6 orig] FUN_39c8_00d3 (0x39D53), called by cmd_rest 0x3A1DD: fails ("-Only in the wilderness!") when any

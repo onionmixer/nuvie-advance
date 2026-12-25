@@ -244,7 +244,9 @@ protected:
  void stop_walking(bool force_music_change, const void *u6_pause_owner = NULL);
  bool get_autowalk() { return(autowalk); }
  void rest_gather();
- void rest_sleep(uint8 hours, sint16 guard);
+ void rest_sleep(uint8 hours, Actor *guard);
+ Actor *u6_slot_actor(int k);        // plan 113o O3: roster[k] read now (past the 16th the bytes behind it, as they are now); NULL past the count
+ std::string u6_slot_name(int k);    // ds:3236 + 14 * k up to its NUL, as the original prints it
  bool can_rest(std::string &err_str);
  bool u6_rest_not_wilderness(MapCoord loc); // original 0x39D53
  bool u6_rest_ambush(); // [U6 orig] FUN_39c8_0309 (0x39F89): spawn 1..8 hostile animals around the camp

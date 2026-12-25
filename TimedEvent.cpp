@@ -829,6 +829,23 @@ void TimedAdvance::get_time_from_string(uint8 &hour, uint8 &minute, std::string 
 // [U6 orig] ds:2CFA: the direction each party slot faces at the camp (0x3A1DD; slots as in move_party's positions)
 static const sint8 u6_camp_dir[8] = { 4, 0, 6, 2, 4, 0, 6, 2 };
 
+// plan 113o O3 (self-tests only): the scene's Lua writes down the tables at a phase of the rest; the texts the rest prints
+static void u6_rest_phase(const char *at, int v = 0)
+{
+    if(getenv("U6_SELFTEST")) Game::get_game()->get_script()->call_selftest_rest(at, v);
+}
+
+static void u6_rest_say(const std::string &s)
+{
+    if(getenv("U6_SELFTEST"))
+    {
+        fprintf(stderr, "SELFTEST RSAY ");
+        for(size_t i = 0; i < s.size(); i++) fprintf(stderr, "%02x", (uint8)s[i]);
+        fprintf(stderr, "\n");
+    }
+    Game::get_game()->get_scroll()->display_string(s);
+}
+
 TimedRestGather::TimedRestGather(uint16 x, uint16 y, bool follow_before)
                                  : TimedPartyMove(50)
 {
@@ -881,7 +898,9 @@ void TimedRestGather::timed(uint32 evtime)
         if(u6_generation != b->generation() || !b->active() || !Game::get_game()->get_event()->u6_owns_rest_gather(this)) return;
         // [U6 orig] plan 109i-42 §75: the centre the last pass left (a selected member's death there ran 0x13B62)
         int z = u6_z;
+        u6_rest_phase("G0");
         int r = b->active() ? b->rest_gather_round(u6_cx, u6_cy, z) : -1;
+        if(b->active()) u6_rest_phase("G1", r);
         u6_z = (uint8)z;                               // plan 109i-42 §117: a resurrection in the pass moved it
         if(u6_generation != b->generation() || !b->active() || r < 0 || !Game::get_game()->get_event()->u6_owns_rest_gather(this)) return;
         if(r >= 0 && !b->rest_frame())
@@ -1193,7 +1212,9 @@ void TimedRest::u6_meal(uint32 evtime)
     if(print_message == 0)
     {
         scroll->display_string("\nMealtime!\n");
+        u6_rest_phase("B0");
         bard_play(false);
+        u6_rest_phase("B1");
         if(!b->effect_render(false) || u6_lost())
             return;
         b->rest_meal_begin();
@@ -1205,8 +1226,7 @@ void TimedRest::u6_meal(uint32 evtime)
     if((u6_si & 3) == 0 && u6_si / 4 < n)
     {
         sint16 k = u6_si / 4;
-        Actor *actor = party->get_actor(k);
-        scroll->display_string(actor->get_name());
+        u6_rest_say(party->u6_slot_name(k));
         int r = b->rest_eat(k);
         if(u6_lost())
             return;
@@ -1218,10 +1238,10 @@ void TimedRest::u6_meal(uint32 evtime)
             return;
         }
         if(r == 1)
-            scroll->display_string(" has food.\n");
+            u6_rest_say(" has food.\n");
         else
         {
-            scroll->display_string(" has no food.\n");
+            u6_rest_say(" has no food.\n");
             if(first_without_food < 0)
                 first_without_food = k;
         }
@@ -1231,8 +1251,12 @@ void TimedRest::u6_meal(uint32 evtime)
     if(u6_lost()) // the tick's screen dispatch can draw Lua-backed views
         return;
     u6_si++;
+    u6_rest_phase("MT", b->rest_tune_position());
     if(u6_shadow_ok() && b->rest_tune_position() != 0)
         return;
+    // [U6 orig] 0x3A615..0x3A620: the count at the meal's end when everyone had food
+    u6_heal_limit = first_without_food < 0 ? (sint16)party->get_party_size() : first_without_food;
+    u6_rest_phase("M1", u6_heal_limit);
     Game::get_game()->get_view_manager()->u6_redraw_1df45("rest"); // [U6 orig] plan 109 §513 2b-3: 0x3A1DD after the meal loop (0x92)
     sleeping = true;
     if(u6_shadow_ok())
@@ -1250,21 +1274,30 @@ void TimedRest::u6_sleep()
     GameClock *clock = Game::get_game()->get_clock();
     u6_slept = true; // plan 109i-42 §114-e: the clock a legacy fallback measures its elapsed rest from
     u6_sleep_clock = clock->get_hour() * 60 + clock->get_minute();
-    for(int i = 0; i < party->get_party_size() && i < 8; i++)
-        if(party->get_actor(i)->get_obj_n() == OBJ_U6_MUSICIAN_PLAYING)
-        {
-            static_cast<U6Actor *>(party->get_actor(i))->u6_set_type_keep_frame(OBJ_U6_MUSICIAN);
-            static_cast<U6Actor *>(party->get_actor(i))->u6_face(u6_camp_dir[i], false);
-            break;
-        }
+    u6_rest_phase("S0", lookout ? lookout->get_actor_num() : 0x100);
+    // (plan 113o O3: the roster is read in every turn - past the 21st slot the turns before can have changed the byte)
     for(int i = 0; i < party->get_party_size() && u6_shadow_ok(); i++)
     {
-        Actor *actor = party->get_actor(i);
+        U6Actor *bard = static_cast<U6Actor *>(party->u6_slot_actor(i));
+        if(!bard || !u6_shadow_ok())
+            break;
+        if(bard->get_obj_n() == OBJ_U6_MUSICIAN_PLAYING)
+        {
+            bard->u6_set_type_keep_frame(OBJ_U6_MUSICIAN);
+            bard->u6_face(b->rest_table(2, i), false, false, true);
+            break;
+        }
+    }
+    for(int i = 0; i < party->get_party_size() && u6_shadow_ok(); i++)
+    {
+        Actor *actor = party->u6_slot_actor(i);
+        if(!actor || !u6_shadow_ok())
+            break;
         if(actor == lookout)
         {
-            scroll->display_string("\n");
-            scroll->display_string(actor->get_name());
-            scroll->display_string(" stands guard while the party rests.\n");
+            u6_rest_say("\n");
+            u6_rest_say(party->u6_slot_name(i));
+            u6_rest_say(" stands guard while the party rests.\n");
         }
         else
             static_cast<U6Actor *>(actor)->u6_rest_look(); // a dead member's look can construct (Lua actor_init)
@@ -1280,6 +1313,7 @@ void TimedRest::u6_sleep()
         u6_guard_wt = lookout->get_worktype();
         lookout->u6_set_worktype_byte(0x0C);
     }
+    u6_rest_phase("S1", u6_guard_wt);
     u6_si = 0;
 }
 
@@ -1349,48 +1383,67 @@ void TimedRest::u6_end()
     // plan 109i-42 §117: by the record number, also when nuvie's campfire is gone (a resurrection's cleanup)
     if(b->rest_campfire_out())
         b->effect_render(false);
-    for(int s = 0; s < party->get_party_size(); s++)
+    u6_rest_phase("E0", ambushed);
+    // (plan 113o O3: 0x3A79F..0x3A7F2 read the roster again for the points - the word written can have changed the slot's byte)
+    for(int s = 0; s < party->get_party_size() && u6_shadow_ok(); s++)
     {
-        Actor *actor = party->get_actor(s);
+        Actor *actor = party->u6_slot_actor(s);
+        if(!actor || !u6_shadow_ok())
+            break;
         if(ambushed < 2)
         {
             if(actor != lookout)
                 static_cast<U6Actor *>(actor)->u6_restore_base_obj();
         }
         else
-            actor->set_asleep(true);
-        actor->set_moves_left(actor->get_dexterity());
+        {
+            actor->u6_set_status_byte(actor->u6_status_byte() | 4);
+            b->model().astat[actor->get_actor_num()] = actor->u6_status_byte();
+        }
+        actor = party->u6_slot_actor(s);
+        if(!actor || !u6_shadow_ok())
+            break;
+        actor->u6_set_mpts(actor->get_dexterity());
     }
     if(lookout)
         lookout->u6_set_worktype_byte(u6_guard_wt);
     GameClock *clock = game->get_clock();
     if(rest_hours >= 4 && clock->get_rest_counter() == 0 && ambushed == 0)
     {
-        sint16 heal_limit = first_without_food < 0 ? (sint16)party->get_party_size() : first_without_food;
-        for(int s = 0; s < heal_limit; s++)
+        if(b->active())
+            b->sync_payload();                              // (the words below)
+        for(int s = 0; s < u6_heal_limit; s++)
         {
-            Actor *actor = party->get_actor(s);
+            Actor *actor = party->u6_slot_actor(s);
+            const int raw = actor || !b->active() ? -1 : b->ds_get(0x3533 + s);   // (the limit of the meal's end: a slot behind the count now)
+            if(raw >= 0)
+                actor = game->get_actor_manager()->get_actor((uint8)raw);
+            if(!actor)
+                break;
             if(actor == lookout)
                 continue;
-            uint8 hp_diff = actor->get_maxhp() - actor->get_hp();
-            if(hp_diff > 0)
+            // [U6 orig] 0x3A0E7: a signed difference (more points than the maximum: a negative one, drawn as it is)
+            const int max_hp = actor->get_maxhp();
+            int hp_diff = max_hp - actor->get_hp();
+            if(hp_diff != 0)
             {
                 if(hp_diff == 1)
                     hp_diff = 2;
-                uint16 heal = NUVIE_RAND() % (hp_diff / 2 + 1) + hp_diff / 2;
-                uint16 new_hp = actor->get_hp() + heal;
-                if(new_hp > actor->get_maxhp())
-                    new_hp = actor->get_maxhp();
-                actor->set_hp((uint8)new_hp);
-                scroll->display_fmt_string("%s has healed.\n", actor->get_name());
+                const int half = hp_diff / 2, lo = half < 0 ? half : 0, hi = half < 0 ? 0 : half;
+                const int drawn = lo + NUVIE_RAND() % (hi - lo + 1), new_hp = actor->get_hp() + drawn + half;
+                if(getenv("U6_SELFTEST")) fprintf(stderr, "SELFTEST RHEAL %d %d %d\n", lo, hi, drawn);
+                actor->set_hp((uint8)(new_hp < max_hp ? new_hp : max_hp));
+                u6_rest_say(party->u6_slot_name(s));
+                u6_rest_say(" has healed.\n");
             }
-            uint8 max_magic = actor->get_maxmagic(); // Lua actor_get_max_magic_points (plan 109i-42 §114-e)
-            if(!u6_owned())
-                return;
-            actor->set_magic(max_magic);
+            // [U6 orig] 0x2B549: by the word as it is now (a roster pulled past the 21st slot writes over words) - not nuvie's base type
+            const int wa = 0x3548 + 2 * actor->get_actor_num();
+            const uint16 t = b->active() ? (b->ds_get(wa) | b->ds_get(wa + 1) << 8) & 0x3FF : actor->get_base_obj_n(); const uint8 intl = actor->get_intelligence();
+            actor->set_magic((uint8)(t == 0x19A ? intl * 2 : t == 0x17A ? intl : t == 0x179 || t == 0x182 ? intl / 2 : 0));
         }
         clock->set_rest_counter(12);
     }
+    u6_rest_phase("E1", clock->get_rest_counter());
     game->get_map_window()->u6_centre_override(false);
     if(b->active())
         b->effect_render(false);
@@ -1527,10 +1580,22 @@ void TimedRest::bard_play(bool header)
 {
     if(header)
         scroll->display_string("Mealtime!\n");
+    const bool shadow = Game::get_game()->get_game_type() == NUVIE_GAME_U6 && U6ObjListBridge::get()->active();
     for(int b=0; b<party->get_party_size(); b++)
-        if(party->get_actor(b)->get_obj_n() == OBJ_U6_MUSICIAN)
+    {
+        Actor *bard = party->u6_slot_actor(b);
+        if(!bard)
+            break;
+        if(bard->get_obj_n() == OBJ_U6_MUSICIAN)
         {
-            Actor *bard = party->get_actor(b);
+            if(shadow)
+            {   // (plan 113o O3: any slot; the name is ds:3236 + 14 * b, printed after the turn)
+                static_cast<U6Actor *>(bard)->u6_set_type_keep_frame(OBJ_U6_MUSICIAN_PLAYING);
+                static_cast<U6Actor *>(bard)->u6_face(U6ObjListBridge::get()->rest_table(2, b), false, false, true);
+                u6_rest_say(party->u6_slot_name(b));
+                u6_rest_say(" plays a tune.\n");
+                break;
+            }
             if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && b < 8)
             {
                 // [U6 orig] 0x3A1DD: the word becomes (w & 0xFC00) + 0x188 (the frame kept), then the facing to ds:2CFA[b]
@@ -1542,6 +1607,7 @@ void TimedRest::bard_play(bool header)
             scroll->display_fmt_string("%s plays a tune.\n", bard->get_name());
             break;
         }
+    }
 }
 
 /* Start sleeping until the requested time. One person can stand guard. */

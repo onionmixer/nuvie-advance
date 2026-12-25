@@ -160,6 +160,7 @@ friend class Magic; // FIXME
  const void *u6_rest_gather_owner;
  const void *u6_rest_timer_owner; // plan 109i-42 §114-e: the TimedRest that owns REST_MODE; endAction does not clear it
  uint8 rest_guard; // Who will guard?
+ sint16 u6_rest_guard_rec = -1; // [U6 orig] 0x3A1DD's [bp-0Ch]: the guard's record, chosen before the gathering (plan 113o O3); -1 nobody
  Obj *push_obj;
  Actor *push_actor;
 

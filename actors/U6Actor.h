@@ -112,7 +112,7 @@ class U6Actor: public Actor
  const CombatType *get_object_combat_type(uint16 obj_n);
  ActorTileType get_tile_type() { return(actor_type->tile_type); }
  Obj *inventory_get_food(Obj *container=0);
- uint8 get_maxhp() { return(((level * 30) <= 255) ? (level * 30) : 255); } // U6
+ uint8 get_maxhp() { const int l = get_level(); return l == 0 ? 1 : l * 30 <= 255 ? l * 30 : 255; } // [U6 orig] 0x2B519 (through ds:8E4C; level 0 gives 1, plan 113o O3)
  uint8 get_maxmagic();
 
  bool weapon_can_hit(const CombatType *weapon, Actor *target, uint16 *hit_x, uint16 *hit_y);
@@ -191,7 +191,7 @@ class U6Actor: public Actor
  static void u6_slime_frames();               // [U6 orig] 0x1A081 on nuvie's actors (plan 106)
  // [U6 orig] plan 102a: the facing 0x263D4 (dir8: the original direction 0 N .. 7 NW; stepped = ds:17A3, set by the
  // step callers 0x29046 / 0x291E0 / 0x2787E / 0x26F03). The shadow's model decides while it is active, else the old rule.
- void u6_face(sint8 dir8, bool stepped, bool player_commit = false);
+ void u6_face(sint8 dir8, bool stepped, bool player_commit = false, bool any_dir = false);   // any_dir: plan 113o O3
  // nuvie's direction only (no frame, walk phase or body change): Lua state writes and the egg hatch's direction bits
  void u6_set_dir_state(uint8 d) { if(d < 4) direction = d; }
  // [U6 orig] a word's type changed with its frame kept, (w & 0xFC00) + t (the camp's musician 0x182 <-> 0x188, plan

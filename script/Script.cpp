@@ -1850,6 +1850,14 @@ bool Script::call_selftest_after_load()
     return result;
 }
 
+void Script::call_selftest_rest(const char *at, int v)
+{
+    lua_getglobal(L,"u6_selftest_rest");
+    if(!lua_isfunction(L,-1)) { lua_pop(L,1); return; }
+    lua_pushstring(L,at); lua_pushinteger(L,v);
+    call_function("u6_selftest_rest",2,0);
+}
+
 bool Script::call_save_game(NuvieIO *objlist)
 {
 	return call_loadsave_game("save_game", objlist);
@@ -4267,8 +4275,11 @@ static int nscript_u6_set_033a(lua_State *L)
 static int nscript_u6_idle_tick(lua_State *L)
 {
 	U6ObjListBridge *b = U6ObjListBridge::get();
-	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && b->active() && !b->idle_tick())
-		b->vehicle_untranslated("0x1890C's 0x12C6C: an animated tile's number");
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && b->active())
+	{
+		if(!b->idle_tick()) b->vehicle_untranslated("0x1890C's 0x12C6C: an animated tile's number");
+		else { b->view_pass(); b->bb_capture(true); }   // plan 113o O3b: 0x1CB82 before it, its 1297E(1): what was written on the screen's map window goes
+	}
 	return 0;
 }
 

@@ -9205,7 +9205,10 @@ bool Event::rest() {
   {
     assert(last_mode == REST_MODE); // we'll need to clear Rest mode after
     // exiting Wait mode
-    player->get_party()->rest_sleep(rest_time, rest_guard - 1);
+    // [U6 orig] plan 113o O3: the guard is the record chosen before the gathering - a death there moves the members' slots
+    Actor *guard = game_type_u6() ? (u6_rest_guard_rec >= 0 ? game->get_actor_manager()->get_actor((uint8) u6_rest_guard_rec) : NULL)
+                                  : (rest_guard ? player->get_party()->get_actor(rest_guard - 1) : NULL);
+    player->get_party()->rest_sleep(rest_time, guard);
     return true;
   }
   // [U6 orig] plan 109i-42 §274: Rest 0x142D8 - not aboard: 091A(8) (0x142E5) before 3A1DD, 09A8 (0x142F8) after it
@@ -9307,6 +9310,7 @@ void Event::u6_rest_guard_return(uint16 code) {
     scroll->display_string("\n");
   } else
     scroll->display_string("none\n");
+  u6_rest_guard_rec = guard ? guard->get_actor_num() : -1;
   party->rest_gather();
 }
 
@@ -9408,6 +9412,7 @@ bool Event::rest_input(uint16 input) {
       get_target("");
       get_scroll_input("0123456789", true, true);
     } else {
+      u6_rest_guard_rec = -1;
       party->rest_gather(); // nobody can guard; start now
     }
   } else {
@@ -9425,6 +9430,7 @@ bool Event::rest_input(uint16 input) {
       scroll->display_string("\n");
     }
     scroll->display_string("\n");
+    u6_rest_guard_rec = rest_guard ? party->get_actor(rest_guard - 1)->get_actor_num() : -1;
     party->rest_gather();
   }
   return true;
