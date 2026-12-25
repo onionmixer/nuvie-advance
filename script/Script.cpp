@@ -6471,6 +6471,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"ds-bytes")) { // plan 113l (test only, read-only): n bytes from ds:a ("--": not known)
         std::string s; char e[4]; const int a=luaL_checkinteger(L,2),n=luaL_checkinteger(L,3); for(int i=0;i<n;i++) { const int v=b->ds_get(a+i); if(v<0) s+="--"; else { snprintf(e,sizeof(e),"%02x",v&0xFF); s+=e; } }
         lua_pushstring(L,s.c_str()); return 1; }
+    else if(!strcmp(op,"ref-bytes")) { // plan 113s (test only, read-only): n bytes of the reference environment's memory from a linear address ("--": not known)
+        std::string s; char e[4]; const long a=(long)luaL_checkinteger(L,2); const int n=luaL_checkinteger(L,3); for(int i=0;i<n;i++) { const int v=b->ref_peek(a+i); if(v<0) s+="--"; else { snprintf(e,sizeof(e),"%02x",v&0xFF); s+=e; } }
+        lua_pushstring(L,s.c_str()); return 1; }
     else if(!strcmp(op,"written-blocks")) { const U6ObjList::Mem &mm=b->model(); std::string t; char c[8]; // plan 113p (test only, read-only): the blocks written out since the load - block:records
         for(std::map<int,std::vector<U6ObjList::Rec8> >::const_iterator i=mm.tmp_files.begin(); i!=mm.tmp_files.end(); ++i) if(mm.tmp_flag[i->first]) {
             snprintf(c,sizeof(c),"%d:",i->first); t+=c;

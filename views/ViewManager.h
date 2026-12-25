@@ -307,6 +307,7 @@ class ViewManager
  void u6_mouse_begin();
  bool u6_e6f9_n_modelled(int n, uint8 v) const; // plan 109 §513 W6-1b-2b-2b: the byte ds:E6F9 + N written with v
  void u6_e6f9_n_write(int n, uint8 v);
+ int u6_e6f9_n_read(int n) const; // plan 113s: the byte ds:E6F9 + n, -1: not modelled
  int u6_e6f9_n_e709(int n, uint8 v) const;      // E709 after that write // seen false: SDL's current state (FUN_3af3_0000's reset + first poll), once
  struct U6OobCarry { ViewManager *v; U6OobCarry(ViewManager *x) : v(x) { if(v) v->u6_oob_carry++; } ~U6OobCarry() { if(v) v->u6_oob_carry--; } };
  void u6_oob_clear(const char *why);

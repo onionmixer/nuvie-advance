@@ -127,6 +127,7 @@ struct U6ObjListBridge::GatherScope {
 // proxy at 0,0,0. Living F actors (including parked living roster members) still
 // own their ordinary native payload; F alone is not a death/synchronization flag.
 namespace { bool u6ol_body_type(int w); }
+static void pred_never(int r);
 static bool u6ol_dead_proxy(const U6ObjList::Mem &state, int r, Actor *actor)
 {
     // (plan 112e: a dead record on the actor free chain keeps its square - its death word is the model's as well; E4: a living
@@ -520,6 +521,7 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
         m->win_fill = s7e_window_fill;
     else
         { m->win_fill = bridge_window_fill; m->win_fill_ctx = this; }   // §268: the last frame's back buffer
+    U6ObjList::Mem::pred_endless() = pred_never;         // plan 113s S2
     m->qty_neg = qneg;
     m->terrain = terrain_state;
     m->bbc8 = terrain_state.origin_x; m->bbca = terrain_state.origin_y; m->coord_mask = terrain_state.mask;
@@ -2223,6 +2225,8 @@ void U6ObjListBridge::music_select(bool on_foot)
 
 /* [U6 orig] plan 109i-42 §276 (S7e 2d): 0x1BB34 never ends - the game stops where it is: no further logic, input or
  * drawing; closing the window ends the process (the original can only be switched off). Selftest: traced, then exit. */
+static void pred_never(int) { U6ObjListBridge::u6_hang("a predecessor search", "0x1AB25"); }   // plan 113s S2
+
 void U6ObjListBridge::u6_hang(const char *where, const char *site)
 {
     fprintf(stderr, "U6OBJLIST hung (%s, %s)\n", site, where);
@@ -3054,6 +3058,13 @@ void U6ObjListBridge::hook_destroy(Obj *o)
 
 static int u6_objw(Obj *o) { return (o->obj_n & 0x3FF) | ((o->frame_n & 0x3F) << 10); }
 static int u6_qword(Obj *o) { return o->obj_n == 0x58 ? (o->qty & 0xFFFF) : ((o->qty & 0xFF) | ((o->quality & 0xFF) << 8)); }
+// plan 113s: the count word into nuvie's object as ObjManager::loadObj has it (a stack's qty is the whole word)
+static void u6_qword_put(Obj *o, int w)
+{
+    if(o->obj_n == 0x58) { o->qty = (uint16)w; return; }
+    o->quality = (uint8)(w >> 8);
+    o->qty = (uint16)(Game::get_game()->get_obj_manager()->is_stackable(o) ? w : (w & 0xFF));
+}
 
 /* [U6 orig] 0x363E9: 0x1AA00 takes the head of the actor free chain - nuvie's number must be the same */
 unsigned long long U6ObjListBridge::construct_begin(Actor *a, bool from_egg)
@@ -5454,6 +5465,7 @@ void U6ObjListBridge::f4a_frame(int x0, int y0, int x1, int y1, int z)
     const int h0 = t->head_tent(0, y0 < 0 ? 0 : y0, x0 < 0 ? 0 : x0), h1 = t->head_tent(0, y1, x1 + 1);
     for(int r = t->area_first(y1, x1, y0, x0); r >= 0; r = t->area_next())
         shown[r] = 1;
+    if(t->uninit != m->uninit) { stop("free L: the frame's rectangle walk starts at no record (not translated)"); return; }   // plan 113s S2
     if(t->area_hang || t->head_hang) { stop("free L: the frame's rectangle walk went round a cycle with records cut out (not translated)"); return; }
     TileManager *tm = Game::get_game()->get_tile_manager();
     std::string hidden;
@@ -7310,6 +7322,7 @@ const char *U6ObjListBridge::f4c_a_death_class(Actor *actor, bool *defined)
             if(par < U6ObjList::N)
                 for(int k = t->first_child(par); k >= 0 && nwalk < U6ObjList::N; k = t->next_child(par, k), nwalk++)
                     if(k == c) { child_walk = true; break; }
+            t->pred_bound = true;                        // (plan 113s: this walk is the trace's own)
             const int pf = t->pred_fail; const int pr = par < U6ObjList::N ? t->pred(c) : -2;
             const int tl = P >= 0 ? t->tail(P) : -1;
             fprintf(stderr, "U6OBJLIST F4c-1 A death trial corpse %d: list predecessor %d (flags %02x word %04x at %d,%d,%d; its tail %d%s), next %d (flags %02x); "
@@ -14796,9 +14809,10 @@ try
         if(live && getenv("U6_OBJLIST_TRACE"))   // plan 109 §498 (G2 search): each roster record just before 0x185BE's loop
             for(int i = 0; i < vs.n; i++)
             {
-                const int r = vs.roster[i], pf = x->pred_fail;
+                const int r = vs.roster[i], pf = x->pred_fail, pc = x->pred_cycle, un = x->uninit, hh = x->head_hang, fr = x->pred_fail_rec;
+                const bool pb = x->pred_bound; x->pred_bound = true;   // (plan 113s: this walk is the trace's own)
                 const int pr = (x->flags[r] & 0x18) ? x->parent(r) : x->pred(r);
-                x->pred_fail = pf;
+                x->pred_fail = pf; x->pred_cycle = pc; x->pred_bound = pb; x->uninit = un; x->head_hang = hh; x->pred_fail_rec = fr;
                 fprintf(stderr, "U6OBJLIST 185BE roster %d: record %d level %d flags %02x word %04x reachable %d pred %d\n",
                         i, r, x->Z(r), x->flags[r], x->objw[r], (int)x->reachable(r), pr);
             }
@@ -16386,6 +16400,24 @@ bool U6ObjListBridge::ds_put(int a, int v)
     if(a >= 0x3236 && a < 0x3316) { party->u6_poke_name(a - 0x3236, (uint8)v); return true; }   // plan 112t
     for(int p = 0; p < TP_N; p++)
         if(a >= tp_at[p] && a < tp_at[p] + 4) return ptr_put(p, a - tp_at[p], v);
+    if(a >= 0x4EE4 && a < 0x4EE4 + 2 * N)
+    {   // plan 113s S2: a byte of a record's count word
+        const int q = (a - 0x4EE4) >> 1;
+        const bool obj = q >= 0x100 && rec_obj[q] && !u6ol_body_type(m->objw[q]);
+        const int w0 = rec_qword(*m, q);
+        const int w = (a & 1) ? (w0 & 0xFF) | (v << 8) : (w0 & 0xFF00) | v;
+        m->qty[q] = (uint16_t)w;
+        if(obj) u6_qword_put(rec_obj[q], w);
+        return true;
+    }
+    if(a >= 0xD8E7 && a < 0xE567)
+    {   // plan 113s S2: a byte of a square's first record (0x197BA reads it as it is)
+        const int i = (a - 0xD8E7) >> 1, w0 = m->cache[i] & 0xFFFF;
+        m->cache[i] = (int16_t)(((a - 0xD8E7) & 1) ? (w0 & 0xFF) | (v << 8) : (w0 & 0xFF00) | v);
+        return true;
+    }
+    ViewManager *vm = Game::get_game()->get_view_manager();
+    if(a >= 0xE6F9 && vm->u6_e6f9_n_read(a - 0xE6F9) >= 0 && vm->u6_e6f9_n_modelled(a - 0xE6F9, (uint8)v)) { vm->u6_e6f9_n_write(a - 0xE6F9, (uint8)v); return true; }
     if(ds_const(a) == v) return true;                    // plan 113s: the byte that is there
     char b[160];
     snprintf(b, sizeof(b), "a write to ds:%04X, a variable whose use is not translated", a);
@@ -16393,9 +16425,26 @@ bool U6ObjListBridge::ds_put(int a, int v)
     return false;
 }
 
+// plan 113s S2: a record's count word - the object's (the commands change it there), but for a body part (nuvie's own use of it) and for a count
+// of 0, which nuvie's stack has as 1 (omon_thing, ObjManager::get_obj_weight); a run's own word when the run has changed it
+int U6ObjListBridge::rec_qword(const U6ObjList::Mem &x, int q)
+{
+    return q < 0x100 || !rec_obj[q] || u6ol_body_type(x.objw[q]) ? x.qty[q] & 0xFFFF : obj_qword(x, q);
+}
+
+int U6ObjListBridge::obj_qword(const U6ObjList::Mem &x, int q)
+{
+    if(&x != &*m && x.qty[q] != m->qty[q]) return x.qty[q] & 0xFFFF;
+    const int w = u6_qword(rec_obj[q]) & 0xFFFF;
+    if((rec_obj[q]->obj_n == 0x58 ? w : (w & 0xFF)) != 1 || (x.qty[q] & 0xFFFF) != w - 1) return w;
+    Obj like; like.obj_n = rec_obj[q]->obj_n; like.frame_n = rec_obj[q]->frame_n;   // (its type's stack: a readied one too)
+    return Game::get_game()->get_obj_manager()->is_stackable(&like) ? w - 1 : w;
+}
+
 int U6ObjListBridge::ds_get(int a)
 {
     const int N = U6ObjList::N;
+    const U6ObjList::Mem *m = ds_run ? ds_run : &*this->m;   // plan 113s S2: a run's own records (view_tables)
     ActorManager *am = Game::get_game()->get_actor_manager();
     a &= 0xFFFF;
     if(a >= 0xA0AB && a < 0xA0AB + N) return m->flags[a - 0xA0AB];
@@ -16410,7 +16459,7 @@ int U6ObjListBridge::ds_get(int a)
                  : t == 4 ? (uint8)ac->get_moves_left() : t == 5 ? ac->get_magic() : m->astat[a - tab[t]];
         }
     if(a >= 0x9BF5 && a < 0x9DF5) return (am->get_actor((uint8)((a - 0x9BF5) >> 1))->get_exp() >> (((a - 0x9BF5) & 1) * 8)) & 0xFF;
-    if(a >= 0x4EE4 && a < 0x4EE4 + 2 * N) { const int q = (a - 0x4EE4) >> 1; return ((q >= 0x100 && rec_obj[q] ? u6_qword(rec_obj[q]) : m->qty[q]) >> ((a & 1) * 8)) & 0xFF; }
+    if(a >= 0x4EE4 && a < 0x4EE4 + 2 * N) { const int q = (a - 0x4EE4) >> 1; return (rec_qword(*m, q) >> ((a & 1) * 8)) & 0xFF; }
     if(a >= 0xBDDA && a < 0xBDDA + 2 * N) return (m->nxt[(a - 0xBDDA) >> 1] >> ((a & 1) * 8)) & 0xFF;
     if(a >= 0xB2EB && a < 0xB3EB) return am->get_actor((uint8)(a - 0xB2EB))->get_talk_flags();
     if(a >= 0x8E51 && a < 0x9491) return m->terrain.tiles[a - 0x8E51];
@@ -16428,7 +16477,60 @@ int U6ObjListBridge::ds_get(int a)
     if(a >= 0x67E4 && a < 0x6824) return Game::get_game()->get_tile_manager()->u6_peek_anim(0, a - 0x67E4);
     if(a >= 0x9DF5 && a < 0x9E35) return Game::get_game()->get_tile_manager()->u6_peek_anim(1, a - 0x9DF5);
     std::map<long, uint8>::const_iterator o = ref_over.find(REF_DS + (long)a);
-    return o != ref_over.end() ? o->second : ds_const(a);
+    if(o != ref_over.end()) return o->second;
+    const int v = ds_var(a);
+    return v >= 0 ? v : ds_const(a);
+}
+
+// [U6 orig] plan 113s S2: the variables nuvie has under another name; -1: another byte. (Not here: the iterators' cells 06F4.., BDCE.. and
+// the flood's queue, whose moment is not nuvie's; the saved block 2C4A.. but its centre; the input's and the stack's bytes.)
+int U6ObjListBridge::ds_var(int a)
+{
+    auto w = [&](int at, int v) { return (v >> (8 * (a - at))) & 0xFF; };
+    const U6ObjList::Mem *m = ds_run ? ds_run : &*this->m;
+    if(a < 0x05CA) return -1;
+    const U6TerrainCache::State &t = m->terrain;
+    if(a >= 0x05CA && a < 0x05CC) return w(0x05CA, m->coord_mask);
+    if(a >= 0x05D0 && a < 0x05D2) return w(0x05D0, t.map.level);
+    if(a >= 0x05D2 && a < 0x05DA) return w(a & ~1, t.map.slots[(a - 0x05D2) >> 1]);
+    if(a >= 0x05E4 && a < 0x05E6) return w(0x05E4, t.offset_x);
+    if(a >= 0x05E6 && a < 0x05E8) return w(0x05E6, t.offset_y);
+    if(a >= 0x06E8 && a < 0x06F0) return w(a & ~1, m->slots[(a - 0x06E8) >> 1]);
+    if(a >= 0x06F0 && a < 0x06F2) return w(0x06F0, m->win_origin);
+    if(a >= 0x06F2 && a < 0x06F4) return w(0x06F2, m->win_level);
+    if(a >= 0x2C56 && a < 0x2C5A)
+    {
+        uint16 cx, cy; Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
+        return a < 0x2C58 ? w(0x2C56, cx) : w(0x2C58, cy);
+    }
+    if(a >= 0x2C5A && a < 0x2C5C) return w(0x2C5A, m->level);
+    if(a >= 0xB784 && a < 0xB7A4) return w(a & ~1, t.ranks[(a - 0xB784) >> 1]);
+    if(a >= 0xB7A8 && a < 0xB7C8) return w(a & ~1, t.ids[(a - 0xB7A8) >> 1]);
+    if(a >= 0xB7C8 && a < 0xBBC8) return t.chunks[(a - 0xB7C8) >> 6][(a - 0xB7C8) & 63];
+    if(a >= 0xBBC8 && a < 0xBBCA) return w(0xBBC8, m->bbc8);
+    if(a >= 0xBBCA && a < 0xBBCC) return w(0xBBCA, m->bbca);
+    if(a >= 0xBDD6 && a < 0xBDD8) return w(0xBDD6, m->actor_free);
+    if(a >= 0xBDD8 && a < 0xBDDA) return w(0xBDD8, m->bdd8);
+    if(a >= 0xD5DA && a < 0xD5DC) return w(0xD5DA, m->obj_free);
+    if(a >= 0xD8E7 && a < 0xE567) { const int i = (a - 0xD8E7) >> 1; return w(0xD8E7 + 2 * i, m->cache[i]); }
+    if(a >= 0xE6E0 && a < 0xE6E2) return w(0xE6E0, m->obj_free_n);
+    if(a >= 0xE6E2 && a < 0xE6E4) return w(0xE6E2, m->actor_free_n);
+    if(a >= 0xE6F9) return Game::get_game()->get_view_manager()->u6_e6f9_n_read(a - 0xE6F9);
+    if(view_ds.size() != 0x10000 || bb_drawn_gen != model_generation) return -1;
+    // the last view: sight, light, the squares' terrain words and layer heads, the free head and links, the words of the nodes in use
+    if((a >= 0x94B5 && a < 0x9AF5) || (a >= 0xACAB && a < 0xB2EB) || (a >= 0xD7F5 && a < 0xD8E7) || (a >= 0xE567 && a < 0xE6E0)) return view_ds[a];
+    if(a >= 0xD5DE && a < 0xD7DC)
+        for(int i = 0; i < 121; i++)
+            for(int n = view_ds[0xE567 + i], k = 0; n != 0 && k < 0x100; n = view_ds[0xE5E0 + n], k++)
+                if(n == (a - 0xD5DC) >> 1) return view_ds[a];
+    return -1;
+}
+
+// ... which change while a frame is drawn or a square is looked up: a tile table there is not nuvie's copy of it
+static bool ds_moving(int a)
+{
+    return (a >= 0x05D0 && a < 0x05DA) || (a >= 0x05E4 && a < 0x05E8) || (a >= 0x2C56 && a < 0x2C5C) || (a >= 0x94B5 && a < 0x9AF5) || (a >= 0xACAB && a < 0xB2EB)
+           || (a >= 0xB784 && a < 0xBBC8) || (a >= 0xD5DC && a < 0xD8E7) || (a >= 0xE567 && a < 0xE6E0);
 }
 
 // [U6 orig] plan 113s: the bytes of the data segment that no instruction writes after the start; -1: another one. Below 3236 (where
@@ -16524,6 +16626,7 @@ uint8_t *U6ObjListBridge::run_cell(long lin, U6ObjList::Mem &x, uint8_t *mf, uin
     if(a >= 0xA0AB && a < 0xA0AB + N) return &x.flags[a - 0xA0AB];
     if(a >= 0x6828 && a < 0x6828 + 3 * N) return &x.pos[a - 0x6828];
     if(a >= 0x3548 && a < 0x3548 + 2 * N) return (uint8_t *)x.objw + (a - 0x3548);   // (words as the original's, low byte first)
+    if(a >= 0xD8E7 && a < 0xE567) return (uint8_t *)x.cache + (a - 0xD8E7);          // plan 113s S2
     if(a >= 0xBDDA && a < 0xBDDA + 2 * N) return (uint8_t *)x.nxt + (a - 0xBDDA);    // (a write: ds_put's named stop at the flush)
     return NULL;
 }
@@ -17361,7 +17464,9 @@ void U6ObjListBridge::tile_tables_make()
     if(b0 + 0x800 > REF_DS && b0 < REF_DS + 0x10000) tile_dyn = true;   // plan 113s: the data segment's bytes change as well (positions, words)
     for(int i = 0; i < 1024; i++)
     {
-        const int lo = ref_peek(ref_lin(TP_BT, 2 * i)), hi = ref_peek(ref_lin(TP_BT, 2 * i + 1));
+        const long at = ref_lin(TP_BT, 2 * i), at1 = ref_lin(TP_BT, 2 * i + 1);
+        const bool mv = at1 >= REF_DS && at < REF_DS + 0x10000 && (ds_moving((int)(at - REF_DS)) || ds_moving((int)(at1 - REF_DS)));   // plan 113s S2
+        const int lo = mv ? -1 : ref_peek(at), hi = mv ? -1 : ref_peek(at1);
         bt_unknown[i] = lo < 0 || hi < 0;
         basetile[i] = bt_unknown[i] ? 0 : (uint16)(lo | hi << 8);
         if(basetile[i] + 63 > top) top = basetile[i] + 63;
@@ -17382,8 +17487,8 @@ void U6ObjListBridge::tile_tables_make()
 void U6ObjListBridge::ref_win_load()
 {
     if(ref_win_on) return;
-    std::unique_ptr<U6ObjList::Mem> x(new U6ObjList::Mem(*m));
-    if(!win_current()) x->win_begin();                   // (else: what the block reads and writes left there - plan 113p)
+    std::unique_ptr<U6ObjList::Mem> x(new U6ObjList::Mem(ds_run ? *ds_run : *m));
+    if(!win_current() && !(ds_run && ds_run->win_keep)) x->win_begin();                   // (else: what the block reads and writes left there - plan 113p)
     f4e_win_image(*x, ref_win, ref_win_known);
     ref_win_on = true;
 }
@@ -17413,10 +17518,17 @@ void U6ObjListBridge::tile_flags_make()
     ref_win_on = false;
     m->set_tables(&tfx[0][0], &tfx[1][0], &basetile[0]);
     // the records there are: a flag byte that is not known
+    std::vector<char> run_has;                           // (plan 113s S2: a run's own records: those of its list)
+    if(ds_run)
+    {
+        run_has.assign(U6ObjList::N, 0);
+        int n = 0;
+        for(int r = ds_run->nxt[U6ObjList::SENTINEL]; r >= 0 && r < U6ObjList::N && n <= U6ObjList::N; r = ds_run->nxt[r], n++) run_has[r] = 1;
+    }
     for(int r = 0; shadow && r < U6ObjList::N; r++)
     {
-        const int w = m->objw[r];
-        if(w == 0 || (r >= 0x100 && !rec_obj[r])) continue;
+        const int w = ds_run ? ds_run->objw[r] : m->objw[r];
+        if(w == 0 || (r >= 0x100 && (ds_run ? !run_has[r] : !rec_obj[r]))) continue;
         const int t = (basetile[w & 0x3FF] + (w >> 10)) & 0xFFFF;
         if(!bt_unknown[w & 0x3FF] && tfx_known[0][t] && tfx_known[1][t] && tfx_known[2][t]) continue;
         char b[200];
@@ -17583,7 +17695,10 @@ bool U6ObjListBridge::omon_sync()
         if(o->obj_n != (w & 0x3FF) || o->frame_n != (w >> 10))
         {
             if(o->obj_n == OBJ_U6_EGG && loc == OBJ_LOC_MAP) g->get_egg_manager()->remove_egg(o);
+            // plan 113s: the count word stays, as the new type's or frame's (a torch's frames stack or not)
+            if(!u6ol_body_type(o->obj_n)) m->qty[q] = (uint16_t)obj_qword(*m, q);
             o->obj_n = w & 0x3FF; o->frame_n = w >> 10;
+            if(!u6ol_body_type(w)) u6_qword_put(o, m->qty[q]);
             if(o->obj_n == OBJ_U6_EGG && loc == OBJ_LOC_MAP) g->get_egg_manager()->ensure_egg(o);
             if(loc == OBJ_LOC_READIED) touched.push_back(who);
         }
@@ -22192,9 +22307,35 @@ void U6ObjListBridge::view_payload(U6ObjList::Mem &trial, uint8 *mf)
     }
 }
 
+// [U6 orig] plan 113s S2: the pass reads the tile tables through their pointers: as they are now - a tile table in the data segment holds
+// this run's own positions and words
+void U6ObjListBridge::view_tables(const U6ObjList::Mem &x)
+{
+    if(!tile_alt || !shadow || view_far.size() != 0x40000) return;
+    const long b0 = ref_lin(TP_BT, 0);
+    if(b0 + 0x800 > REF_DS && b0 < REF_DS + 0x10000)
+    {
+        ds_run = &x;
+        bool same = true;
+        for(int i = 0; same && i < 1024; i++)
+        {
+            const int lo = ref_peek(ref_lin(TP_BT, 2 * i)), hi = ref_peek(ref_lin(TP_BT, 2 * i + 1));
+            same = lo < 0 || hi < 0 || bt_unknown[i] || basetile[i] == (lo | hi << 8);
+        }
+        if(!same || tile_dyn) tile_tables_make();
+    }
+    else if(tile_dyn) { ds_run = &x; tile_tables_make(); }   // (flags in the buffer the run's block reads went through)
+    ds_run = NULL;
+    tile_seen_idle = -1;                                 // (the run's: the next command's or turn's tests make them again)
+    if(!shadow) return;
+    for(int i = 0; i < 1024; i++) U6Layer::ww(&view_far[0], (uint16)(2 * i), basetile[i]);
+    for(int k = 0; k < 3; k++) memcpy(&view_far[0x10000 * (k + 1)], &tfx[k][0], 0x10000);
+}
+
 // the view image's inputs of 0x18F86 / 0x1CB82
 void U6ObjListBridge::view_inputs(U6ObjList::Mem &trial, uint8 *v, uint16 cx, uint16 cy)
 {
+    view_tables(trial);                                  // plan 113s S2
     U6Layer::ww(v,0x2C56,cx); U6Layer::ww(v,0x2C58,cy); U6Layer::ww(v,0x5E8,view_special);
     v[0x2C55]=view_light;
     v[0x2C5D]=(uint8)Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_INFRAVISION);
@@ -22236,6 +22377,7 @@ bool U6ObjListBridge::run_view(const U6ObjList::Mem &x, U6Render::State &state, 
     std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(x));
     trial->uninit = trial->pred_fail = trial->hang = trial->head_hang = trial->area_hang = false; trial->ub_events = 0;
     view_inputs(*trial, &view_ds[0], cx, cy);
+    if(!shadow) return false;                            // (view_tables stopped)
     U6Layer::Mem lm = { &view_ds[0], view_seg, this };
     RenderHost none;
     if(full) U6View::frame(*trial, state, mf, none, lm, false); else U6View::render(*trial, state, mf, none, lm, false);

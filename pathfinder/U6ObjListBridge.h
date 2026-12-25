@@ -721,6 +721,10 @@ public:
     int tab_get(int t, int i);
     void tab_put(int t, int i, int v);
     std::string mode_text(uint8 index); int ds_image(int a);
+    const U6ObjList::Mem *ds_run = NULL; void view_tables(const U6ObjList::Mem &x);
+    int rec_qword(const U6ObjList::Mem &x, int q);
+    int obj_qword(const U6ObjList::Mem &x, int q);
+    int ds_var(int a);                                    // plan 113s S2: a variable nuvie has, -1: another
     int ds_const(int a);                                  // plan 113s: a byte that nothing writes after the start, -1: another
     uint8 tile_flag(int k, uint16 t) const { return tile_alt ? tfx[k][t] : 0; }   // (a tile past the 2048)
     const uint8 *tf1p() const { return tile_alt ? &tfx[0][0] : &tf[0]; }
@@ -977,7 +981,7 @@ public:
     // loaded). Process lifetime (not reset with the model). Until every original caller of 091A / 09A8 is wired (§272
     // list) the mirror is not put in the save writer's window (b4d50_wired).
     void song_request(int n);            // 091A(n)
-    void u6_hang(const char *where, const char *site = "0x1BB34");     // §276: never returns (the window's close ends the process)
+    static void u6_hang(const char *where, const char *site = "0x1BB34");     // §276: never returns (the window's close ends the process)
     int save_probe_run();                // §276: 0 decided / 1 unknown / 2 hang
     bool save_probe = false, save_probe_hang = false, save_probe_undecided = false;
     bool save_probe_fail = false, save_probe_cycle = false;   // plan 109 S7e 3c

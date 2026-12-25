@@ -134,6 +134,7 @@ public:
     int del_off = -1;
     bool pred_bound = false;
     mutable int pred_cycle = 0;
+    static void (*&pred_endless())(int r) { static void (*f)(int) = 0; return f; }   // plan 113s S2: the same walk outside a bounded trial (never returns)
     mutable int head_hang = 0;       // plan 112h E: 0x197BA's walk from the last cached head went round a list cycle
     int area_hang;                   // plan 109 F4a-1a: 0x19DCD's walk went round a list cycle (more than 2N steps from 0x19E9E)
     long long a_steps;
@@ -205,7 +206,7 @@ public:
     const uint16_t *bttab;           // basetile (ds:6824)
     int level;                       // ds:2C5A current level
     uint8_t astat[0x100];            // ds:9FAB actor status (slime rule)
-    int uninit;                      // the original would read an uninitialised local / a byte outside the known tables
+    mutable int uninit;              // the original would read an uninitialised local / a byte outside the known tables
     int hang;                        // 0x1AC65 met a child it cannot spill (0x1B26F / 0x1B59D refuse it): the original never returns
     mutable int pred_fail;           // 0x1AB25 found no predecessor: the list order is broken (seen at the map seam)
     int a_cur, a_stop, a_box[4];     // area iterator 0x19E9E/0x19DCD
@@ -398,13 +399,18 @@ public:
             if(mode == 0)
             {
                 i4 = cache[i5];
-                if(i4 >= 0) return i4;
-                while(i5 < 0x63F && cache[i5] == -1) i5++;
-                return cache[i5];
+                if(i4 < 0)
+                {
+                    while(i5 < 0x63F && cache[i5] == -1) i5++;
+                    i4 = cache[i5];
+                }
+                if(i4 >= N) { uninit++; return -1; }     // plan 113s S2: a cell written through an altered pointer: no record's number
+                return i4;
             }
             for(;;) { i4--; if(i4 < 0 || cache[i4] != -1) break; }
             while(i5 < 0x63F && cache[i5] == -1) i5++;
             i4 = (i4 < 0) ? SENTINEL : cache[i4];
+            if(i4 < 0 || i4 >= N) { uninit++; return SENTINEL; }   // plan 113s S2: a cell written through an altered pointer (FFxx): the words before the table
             int round = 0;
             for(;;)
             {
@@ -431,6 +437,7 @@ public:
             int i4 = 0x63F;
             while(i4 >= 0 && cache[i4] == -1) i4--;
             if(i4 >= 0) cur = cache[i4];
+            if(cur < 0 || cur >= N) { uninit++; return SENTINEL; }   // (as above)
         }
         int e = nxt[cur];
         int steps = 0;
@@ -477,7 +484,11 @@ public:
         int n = 0;
         while(i >= 0 && nxt[i] != r)
         {
-            if(pred_bound && ++n > N) { pred_cycle++; return -1; }
+            if(++n > N)
+            {   // more steps than records: a cycle without r
+                if(pred_bound || !pred_endless()) { pred_cycle++; return -1; }
+                pred_endless()(r);
+            }
             i = nxt[i];
         }
         if(i < 0) { pred_fail++; pred_fail_rec = r; }

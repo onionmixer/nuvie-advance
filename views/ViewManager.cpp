@@ -1172,6 +1172,31 @@ void ViewManager::u6_cache_clear_record(int rec, bool two_handed, int flag_slot,
    }
 }
 
+// plan 113s: the byte ds:E6F9 + n (u6_two_hand_flag's list), -1: not modelled
+int ViewManager::u6_e6f9_n_read(int n) const
+{
+ if(n < 0) return -1;
+ if(n <= 8) return u6_e6f9[n];
+ if(n < 0x10) return u6_e6f9_hi[n - 9];
+ const int e709 = Game::get_game()->get_event()->u6_inv_root;
+ if(n == 0x10 || n == 0x11) return (e709 >> (8 * (n - 0x10))) & 0xFF;
+ if(n == 0x12) return u6_e70b;
+ if(n == 0x13) return 0;
+ if(n == 0x14 || n == 0x15) return (u6_e70d >> (8 * (n - 0x14))) & 0xFF;
+ if(n <= 0x2D) return u6_e70f_ok ? (u6_e70f[(n - 0x16) >> 1] >> (((n - 0x16) & 1) ? 8 : 0)) & 0xFF : -1;
+ if(n == 0x2E) return u6_e727;
+ if(n >= 0x39 && n <= 0x6A) return u6_e732[n - 0x39];
+ if(n == 0xA3) return u6_e79c;
+ if(n == 0xA4 || n == 0xA5) return (u6_e79d >> (8 * (n - 0xA4))) & 0xFF;
+ if(n == 0xA6 || n == 0xA7) return (u6_e79f >> (8 * (n - 0xA6))) & 0xFF;
+ if(n == 0xA8 || n == 0xA9) return (u6_e7a1 >> (8 * (n - 0xA8))) & 0xFF;
+ if(n >= 0xAA && n <= 0xAD) return u6_e7a3[n - 0xAA];
+ if(n >= 0xB4 && n <= 0x49B) return u6_svar[n - 0xB4];
+ if(n == 0x4B9) return u6_ebb2_byte() & 0xFF;
+ if(n == 0x4BB) return u6_ebb4;
+ return u6_n_word_read(n);
+}
+
 bool ViewManager::u6_two_hand_flag() const
 {
  if(u6_e70d != 0)
