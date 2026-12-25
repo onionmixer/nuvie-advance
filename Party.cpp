@@ -1194,6 +1194,11 @@ void Party::u6_party_mode(bool u6_erase)
 		if(!member[p].actor->is_charmed())
 			member[p].actor->u6_set_worktype_byte(ACTOR_WT_FOLLOW);
 	player->set_party_mode(member[0].actor, true);
+	if(player->u6_cast_win && player->u6_cast_sel != 0)   // [U6 orig] plan 113o O4: 0x13AE6(0) - 2C54 = 0, the centre roster[0]'s square
+	{
+		player->u6_cast_sel = 0;
+		game->get_map_window()->u6_centre_override(false);
+	}
 	if(u6_erase) game->get_event()->u6_erase_any(); // [U6 orig] plan 109 S14b-4: 0x13B62:27 0x16125(0) (0492 kept) after 0x13AE6
 }
 
@@ -1236,12 +1241,15 @@ void Party::u6_control_fixup()
 	Actor *cur = player->get_actor();
 	if(cur == NULL)
 		return;
+	if(player->u6_cast_win)
+	{
+		u6_window_fixup();
+		return;
+	}
 	int n = num_in_party;
 	// [U6 orig] plan 109i-42 §218: aboard is ds:2C54 == ds:8E50 (§210: nuvie's party flag) - also in the selector alias,
 	// whose player actor is roster[n], a member inside record 0 (or whatever the image's roster[n] is)
 	int s = player->u6_aboard() ? n : get_member_num(cur); // S15b-2a: the runtime alias is 2C54 == 8E50 too
-	if(game->get_player()->u6_cast_win)
-		s = game->get_player()->u6_cast_sel; // [U6 orig] plan 109 S15b: the attack spell window's 2C54 (> n: 0x2A8E4 returns)
 	if(s < 0)
 		return;                                                        // 0x2A8E4: s > n
 	if(s == n)                                                         // 0x2A8F0..0x2A909: aboard - record 0's bits
@@ -1290,6 +1298,97 @@ void Party::u6_control_fixup()
 		player->set_mapwindow_centered(true);
 	}
 	member[0].actor->set_worktype(ACTOR_WT_PLAYER);                    // 0x2AB69..0x2AB74
+}
+
+/* [U6 orig] plan 113o O4: 0x2A8DA inside the attack spell window (0x2D4C0-0x2D58D): 2C54 is the window's byte, roster[2C54] the caster
+ * (ds:3543) or the member the pulls and 0x13B62 left there - nuvie's player actor is the member selected before the window. Every
+ * write is a plain byte; closed, the window puts the old 2C54 back (Player::u6_restore_selector). */
+void Party::u6_window_fixup(bool bits)
+{
+	Player *player = game->get_player();
+	ActorManager *am = game->get_actor_manager();
+	if(num_in_party > 16) u6_past_refresh();
+	const int n = num_in_party;
+	auto sel = [&]() -> Actor * { const int a = player->u6_selected_num(); return a < 0 ? NULL : am->get_actor((uint8)a); };
+	auto pick = [&](int i)                                             // 0x2AA2D..0x2AA70 / 0x2AB10..0x2AB64
+	{
+		player->u6_cast_sel = i;
+		player->set_actor(member[i].actor, true);                       // EBF3 = 2C54 = i, 033B
+		game->get_map_window()->u6_centre_override(false);              // the centre = its X/Y
+		player->set_mapwindow_centered(true);                           // 0x1838C
+	};
+	auto other = [&](int i) -> bool                                    // (2C5A is not written: his X/Y on the level that is there)
+	{
+		U6ObjListBridge *b = U6ObjListBridge::get();
+		if(!b->active() || member[i].actor->get_z() == b->model().level) return false;
+		b->stop("the attack spell's caster dies of it: 0x2A8DA selects a member who is on another level (not translated)");
+		return true;
+	};
+	if(player->u6_cast_sel > n)                                        // 0x2A8E4
+		return;
+	if(in_vehicle)
+	{
+		U6ObjListBridge::get()->stop("the attack spell's caster dies of it with more than 15 in the party aboard: 0x2A8DA selects a member (not translated)");
+		return;
+	}
+	if(player->u6_cast_sel == n)                                       // 0x2A8F0..0x2A909
+	{
+		Actor *a0 = am->get_actor(0);
+		a0->obj_flags &= 0xBB;
+		a0->u6_set_status_byte(((a0->u6_status_byte() & 0xE1) & 0x9F) | 0x40);
+		a0->set_movement_flags(a0->get_movement_flags() & 0xEF);
+		if(U6ObjListBridge::get()->active())
+		{
+			U6ObjListBridge::get()->model().flags[0] &= 0xBB;
+			U6ObjListBridge::get()->model().astat[0] = a0->u6_status_byte();
+		}
+	}
+	Actor *t = sel();
+	if(!t || bits)
+		return;
+	if(!player->in_party_mode() && u6_unfit(t))                        // 0x2A917..0x2A963
+	{
+		if(U6ObjListBridge::get()->active() && U6ObjListBridge::get()->model().Z(member[0].actor->get_actor_num()) == 0xF)
+		{   // (0x13AE6 puts his 0xF into 2C5A and 0x2AA5x leaves it there: the original goes on with no map level)
+			U6ObjListBridge::get()->stop("the attack spell's caster dies of it in solo mode with the first member dead on level 0xF: 2C5A becomes 0xF (not translated)");
+			return;
+		}
+		u6_party_mode();                                               // 0x13B62: 2C54 = 0
+		player->set_mapwindow_centered(true);                          // 0x13AE6's 0x1838C
+	}
+	if(!player->in_party_mode() || !(t = sel()))                       // 0x2A968
+		return;
+	if(u6_unfit(t))                                                    // 0x2A972..0x2AA81
+		for(int i = 0; i < n; i++)
+			if(!u6_unfit(member[i].actor) && member[i].actor->get_worktype() != 0)
+			{
+				if(other(i)) return;
+				t->u6_set_worktype_byte(ACTOR_WT_FOLLOW);
+				member[i].actor->u6_set_worktype_byte(ACTOR_WT_PLAYER);
+				pick(i);
+				break;
+			}
+	const int s = player->u6_cast_sel;
+	if(s >= n || s == 0 || u6_unfit(member[0].actor) || !(t = sel()))   // 0x2AA84..0x2AAD7
+		return;
+	if(in_combat_mode)                                                 // 0x2AAE1..0x2AB0E: the selection stays
+		t->u6_set_worktype_byte(t->get_combat_mode());
+	else
+	{
+		if(other(0)) return;
+		t->u6_set_worktype_byte(ACTOR_WT_FOLLOW);
+		pick(0);
+	}
+	member[0].actor->u6_set_worktype_byte(ACTOR_WT_PLAYER);            // 0x2AB69..0x2AB74
+}
+
+/* [U6 orig] plan 113o O4: 0x2D4C6 writes ds:3543 - the 17th slot of the roster - with the attack spell's caster and never puts it back */
+void Party::u6_window_slot(uint8 a)
+{
+	u6_raw_sync();
+	u6_roster_raw[16] = a;
+	game->get_player()->u6_cast_caster = a;
+	if(num_in_party > 16) u6_past_refresh();
 }
 
 void Party::u6_party_mode_reset()

@@ -148,7 +148,8 @@ class Player
  // [U6 orig] plan 109 S15b: the attack spell window 0x2D4C0-0x2D58D - ds:2C54 saved (S), 0x10 with roster[0x10] (ds:3543)
  // = the caster; a death inside pulls it down (0x2C4E2-0x2C4EB); closed: 2C54 = S again
  bool u6_cast_win = false;
- int u6_cast_S = 0, u6_cast_sel = 0, u6_cast_caster = 0;
+ int u6_cast_S = 0, u6_cast_sel = 0, u6_cast_caster = 0; // (u6_cast_caster: ds:3543 itself, the 17th slot of the roster - plan 113o O4)
+ bool u6_cast_centre = false; // plan 113o O4: the centre was a value of its own before the window
  void u6_restore_selector(int S, const char *why); // S15b / S15e: 2C54 = S after the roster shrank
  int u6_selected_num(); // roster[2C54]'s record: the window's raw byte / the caster, else the player actor's number
  bool u6_death_selected(Actor *victim); // 0x2C4D4: 2C54 == the victim's slot (before the compaction)

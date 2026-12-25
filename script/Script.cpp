@@ -296,6 +296,7 @@ static int nscript_u6_latent_pickpocket(lua_State *L);
 static int nscript_u6_model_active(lua_State *L);
 static int nscript_u6_cast_window(lua_State *L);
 static int nscript_u6_selected_num(lua_State *L);
+static int nscript_u6_window_sel(lua_State *L);
 static int nscript_u6_is_aboard(lua_State *L);
 static int nscript_u6_sched_takeover(lua_State *L);
 static int nscript_u6_city_alarm(lua_State *L);
@@ -994,6 +995,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
 
    lua_pushcfunction(L, nscript_u6_selected_num);
    lua_setglobal(L, "u6_selected_num");
+   lua_pushcfunction(L, nscript_u6_window_sel);
+   lua_setglobal(L, "u6_window_sel");
 
    lua_pushcfunction(L, nscript_u6_is_aboard);
    lua_setglobal(L, "u6_is_aboard");
@@ -3861,12 +3864,25 @@ static int nscript_u6_cast_window(lua_State *L)
 		int S = pl->u6_aboard() ? n : pl->u6_selected_slot();
 		uint16 *cn = (uint16 *)luaL_testudata(L, 2, "nuvie.Actor");
 		if(S < 0 || !cn) { lua_pushboolean(L, false); return 1; }
-		pl->u6_cast_S = S; pl->u6_cast_sel = 0x10; pl->u6_cast_caster = *cn; pl->u6_cast_win = true;
+		if(n == 16 && pa->is_in_vehicle() && *cn != 0 && U6ObjListBridge::get()->active())
+			U6ObjListBridge::get()->stop("an attack spell with exactly 16 in the party aboard: ds:3543 is the vehicle's slot (not translated)");
+		MapWindow *mw = g->get_map_window();
+		uint16 cx, cy;
+		mw->u6_effect_centre(cx, cy);
+		pl->u6_cast_centre = mw->u6_centre_on;
+		mw->u6_centre_override(true, cx, cy);             // plan 113o O4: 2C56 / 2C58 stay whoever dies, until 0x13B62 / 0x2A8DA write them
+		pl->u6_cast_S = S; pl->u6_cast_sel = 0x10; pl->u6_cast_win = true;
+		pa->u6_window_slot((uint8)*cn);
 		lua_pushboolean(L, true); return 1;
 	}
 	if(!pl->u6_cast_win) return 0;
+	MapWindow *mw = g->get_map_window();
+	uint16 cx, cy;
+	mw->u6_effect_centre(cx, cy);
 	pl->u6_cast_win = false;
 	pl->u6_restore_selector(pl->u6_cast_S, "cast window");
+	Actor *sel = pl->get_actor();                         // plan 113o O4: 0x2D58A writes 2C54 alone, no centre
+	mw->u6_centre_override(pl->u6_alias || pl->u6_cast_centre || !sel || sel->get_x() != cx || sel->get_y() != cy, cx, cy);
 	return 0;
 }
 
@@ -3881,6 +3897,16 @@ static int nscript_u6_is_aboard(lua_State *L)
 static int nscript_u6_selected_num(lua_State *L)
 {
 	lua_pushinteger(L, Game::get_game()->get_player()->u6_selected_num());
+	return 1;
+}
+
+/* plan 113o O4: u6_window_sel() -> ds:2C54 inside the attack spell window, else nil; 0x10 (0x2A86A raises nobody) also past the
+ * count (0x2A8DA returns before it) */
+static int nscript_u6_window_sel(lua_State *L)
+{
+	Player *pl = Game::get_game()->get_player();
+	if(!pl->u6_cast_win) return 0;
+	lua_pushinteger(L, pl->u6_cast_sel > (int)Game::get_game()->get_party()->get_party_size() ? 0x10 : pl->u6_cast_sel);
 	return 1;
 }
 
@@ -6430,7 +6456,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"select-bytes")) { // plan 113l (test only): ds:2C54, 2CC3, 2CC4 (set with an argument), the centre 2C56 / 2C58 / 2C5A
         Party *pa=g->get_party(); if(lua_gettop(L)>=2) pa->u6_set_saved_worktype((uint8)luaL_checkinteger(L,2));
         uint16 cx,cy; g->get_map_window()->u6_effect_centre(cx,cy); char t[80];
-        snprintf(t,sizeof(t),"%d %d %d %d %d %d",g->get_player()->u6_aboard() ? (int)pa->u6_count() : (int)g->get_player()->u6_selected_slot(),(int)(uint8)g->get_player()->u6_solo_member(),(int)pa->u6_saved_worktype(),cx,cy,b->model().level);
+        snprintf(t,sizeof(t),"%d %d %d %d %d %d",g->get_player()->u6_cast_win ? g->get_player()->u6_cast_sel : g->get_player()->u6_aboard() ? (int)pa->u6_count() : (int)g->get_player()->u6_selected_slot(),(int)(uint8)g->get_player()->u6_solo_member(),(int)pa->u6_saved_worktype(),cx,cy,b->model().level);
         lua_pushstring(L,t); return 1; }
     else if(!strcmp(op,"panel-refresh")) { g->get_view_manager()->u6_set_033a(); g->get_view_manager()->u6_panel_refresh(); return 0; } // plan 113n (test only): 033A = 1, 0x13A67
     else if(!strcmp(op,"panel-time")) { // plan 113n (test only): the clock's hour, day, month, the eclipse's timer; the moons of it
@@ -7584,7 +7610,13 @@ U6: the original controlled-member fix-up 0x2A8DA (plan 109i-41a-1b-2)
  */
 static int nscript_party_u6_control_fixup(lua_State *L)
 {
-	Game::get_game()->get_party()->u6_control_fixup();
+	Game *g = Game::get_game();
+	if(lua_toboolean(L, 1))                               // plan 113o O4: record 0's bits alone (before 0x2A86A), in the attack spell window
+	{
+		if(g->get_player()->u6_cast_win) g->get_party()->u6_window_fixup(true);
+		return 0;
+	}
+	g->get_party()->u6_control_fixup();
 	return 0;
 }
 

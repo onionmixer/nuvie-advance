@@ -1184,7 +1184,7 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 							dead_ok, keep_wt = true, kw
 							if defender.actor_num == 1 then   -- [U6 orig] plan 109 §451: as actor_dead's (the raise 0x2A8DA -> 0x1890C)
 								g_avatar_died = true
-								g_avatar_died_selected = u6_selected_num() == 1
+								g_avatar_died_selected = u6_selected_num() == 1 and u6_window_sel() ~= 0x10
 							end
 						else
 							dead_ok, keep_wt = actor_dead(defender)
@@ -1202,12 +1202,23 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 							-- [U6 orig] plan 109i-42 §229: inside an attack's hit too (actor_take_hit), without the presentation pump
 							-- [U6 orig] plan 109i-42 §230 / §231 / §232: a search pass's, the player's own step's and Get's tile damage mark it in C++
 							-- [U6 orig] plan 109i-42 §238: the time step 0x13305's poison and standing damage through g_take_hit_depth
-							if (u6_gather_avatar_death() or (g_take_hit_depth > 0 and defender.actor_num == 1))
-							   and actor_avatar_death(true) == false then return 0, false end
+							-- [U6 orig] plan 113o O4: 0x2A86A returns at once with 2C54 == 0x10 (0x2A870): an Avatar killed by his own attack
+							-- [U6 orig] spell is not raised inside it, the next 0x2A8DA does (the turn's, 2C54 put back) - or a later
+							-- [U6 orig] victim's inside the window, once 2C54 is below
+							local wsel = u6_window_sel()
+							if wsel ~= 0x10 and (u6_gather_avatar_death() or (g_take_hit_depth > 0 and (defender.actor_num == 1 or (g_avatar_died and wsel ~= nil)))) then
+								if wsel ~= nil then party_u6_control_fixup(true) end
+								if actor_avatar_death(true) == false then return 0, false end
+							end
 							party_u6_control_fixup()
 						end
 					end	
 				elseif is_selected_actor(defender) then
+					local wsel = u6_window_sel() -- plan 113o O4: a dead Avatar rises here too, inside the attack spell window
+					if wsel ~= nil and wsel ~= 0x10 and g_avatar_died and g_take_hit_depth > 0 then
+						party_u6_control_fixup(true)
+						if actor_avatar_death(true) == false then return 0, false end
+					end
 					party_u6_control_fixup() -- [U6 orig] 0x2C3F2 -> 0x2C545: a hit on 0 HP goes to the same test
 				end
 			else
@@ -1347,7 +1358,7 @@ function actor_dead(actor)
 		if refused or not done then return false end
 		if actor.actor_num == 1 then
 			g_avatar_died = true
-			g_avatar_died_selected = u6_selected_num() == 1
+			g_avatar_died_selected = u6_selected_num() == 1 and u6_window_sel() ~= 0x10
 		end
 		return true, keep_wt
 	end
@@ -1365,7 +1376,7 @@ function actor_dead(actor)
 				g_avatar_died = true
 				-- [U6 orig] plan 109i-42 §221: whether the Avatar was the selected actor at his death (0x2C2E5 runs 0x2A8DA
 				-- [U6 orig] in the hit only then; an unselected Avatar waits for the turn loop's next 0x2A8DA)
-				g_avatar_died_selected = u6_selected_num() == 1 -- plan 109 S15b: roster[2C54] (the window's byte)
+				g_avatar_died_selected = u6_selected_num() == 1 and u6_window_sel() ~= 0x10 -- plan 109 S15b: roster[2C54] (the window's byte)
 			end
 			return true, keep_wt
 		end
@@ -1396,7 +1407,7 @@ function actor_dead(actor)
 	else
 		actor.hp = 0 -- hackish way of making the Avatar not extinguish his torch
 		g_avatar_died = true
-		g_avatar_died_selected = u6_selected_num() == 1 -- plan 109i-42 §221; plan 109 S15b: roster[2C54]
+		g_avatar_died_selected = u6_selected_num() == 1 and u6_window_sel() ~= 0x10 -- plan 109i-42 §221; plan 109 S15b: roster[2C54]
 	end
 	
 	if actor.obj_n == 0x177 then

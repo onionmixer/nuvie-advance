@@ -652,7 +652,7 @@ public:
     std::vector<sint16> ref_low; std::map<long, uint8> ref_over;
     // plan 112t: the program's code bytes written over: address -> the byte the program has there, the functions it runs in (U6RefCode)
     struct CodeByte { uint8 was; unsigned guards; };
-    std::map<long, CodeByte> code_alt; unsigned code_active = 0; bool dos_alt = false; int ds3543 = 0;
+    std::map<long, CodeByte> code_alt; unsigned code_active = 0; bool dos_alt = false;
     // plan 113l: the visible screen (A000:0, MCGA) where an altered table pointer leads: the last 1297E(1)'s map window, the text window
     struct ScrByte { uint8 v; unsigned lines; int ch; };
     std::map<long, ScrByte> scr_over;                     // written bytes that nothing has drawn over yet

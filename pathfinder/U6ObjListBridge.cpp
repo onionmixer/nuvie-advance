@@ -7614,8 +7614,6 @@ try
     const bool pull = !gd_fn && !split && party->u6_count() > 16 && actor->is_in_party() && party->get_member_num(actor) != 0
                       && (party->get_member_num(actor) > 0 || ds_get(0x3533 + party->u6_count()) == a);
     const bool resel = pull && Game::get_game()->get_player()->u6_death_selected(actor);
-    if(resel && Game::get_game()->get_player()->u6_cast_win)
-        { stop("the selected member's death with more than 16 in the party inside the attack spell's window (not translated)"); return false; }
     // plan 113l: the same with 16 or fewer (the roster goes down after the corpse, Party::remove_actor); inside an update or the attack
     // spell's window, or with another look: nuvie's own order (U6Actor::u6_dies)
     bool early = !pull && !gd_fn && !split && !seq_upd && actor->is_in_party() && party->get_member_num(actor) > 0 && party->u6_count() <= 16
@@ -16267,7 +16265,7 @@ bool U6ObjListBridge::ds_put(int a, int v)
     // plan 112s: the mouse driver's structures (9E3D..: read only with a mouse, ds:01D0; the reference environment has none), ds:3543
     // (written only, but for a party of more than 16), the arena's start ds:B3F3 (the start only)
     if((a >= 0x9E3D && a < 0x9E4F) || (a >= 0xB3F3 && a < 0xB3F7)) return true;
-    if(a == 0x3543) { ds3543 = v; return true; }
+    if(a == 0x3543) { Game::get_game()->get_player()->u6_cast_caster = (uint8)v; Game::get_game()->get_party()->u6_slot16_raw((uint8)v); return true; }   // (plan 113o O4: one place for the byte)
     Party *party = Game::get_game()->get_party();
     if(a >= 0x3533 && a < 0x3543) { party->u6_poke_roster(a - 0x3533, (uint8)v); return true; }
     if(a == 0x8E50)
@@ -16308,7 +16306,7 @@ int U6ObjListBridge::ds_get(int a)
     if(a >= 0x3533 && a < 0x3543) return party->u6_raw_roster()[a - 0x3533];
     if(a >= 0x3236 && a < 0x3316) return (uint8)party->u6_raw_names()[a - 0x3236];
     if(a == 0x8E50) return party->u6_count();
-    if(a == 0x3543) return ds3543;
+    if(a == 0x3543) return (uint8)Game::get_game()->get_player()->u6_cast_caster;
     if(a == 0x338 || a == 0x339) return (idle_counter >> (8 * (a - 0x338))) & 0xFF;   // plan 113m
     if(a >= 0x3416 && a < 0x342F) return ds3416[a - 0x3416];
     ref_init();

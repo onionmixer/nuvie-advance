@@ -121,6 +121,9 @@ class Party {
  bool u6_removed();
  void u6_members_read();             // plan 113l: the first 16 members and the rest are what the bytes say
  void u6_past_refresh();            // plan 112t: the members past the 16th are the bytes behind the roster, as they are now
+ void u6_slot16_raw(uint8 a) { u6_roster_raw[16] = a; } // plan 113o O4: ds:3543 (Player::u6_cast_caster) behind a roster of 16
+ void u6_window_slot(uint8 a); // plan 113o O4: ds:3543 = the attack spell's caster
+ void u6_window_fixup(bool bits = false);       // plan 113o O4: 0x2A8DA inside the attack spell window; bits: its start alone (before 0x2A86A)
  uint8 u6_count() const { return num_in_party; }
  void u6_poked();
  void u6_raw_sync(); // the first n bytes = the members (a safety net; logged when they differed)

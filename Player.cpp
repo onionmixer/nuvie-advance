@@ -93,6 +93,7 @@ void Player::init()
 {
  u6_alias = false; // plan 109 S15b-2a
  u6_past = 0; // plan 112f R4c
+ u6_cast_win = false; // plan 113o O4: a load inside the attack spell - its end puts no old 2C54 into this game
  actor = NULL;
 
  party_mode = true;
@@ -320,7 +321,8 @@ int Player::u6_selected_num()
 {
     if(u6_cast_win)
     {
-        if(u6_cast_sel >= 16) return u6_cast_caster;
+        if(u6_cast_sel == 16 || (u6_cast_sel > 16 && !U6ObjListBridge::get()->active())) return u6_cast_caster;
+        if(u6_cast_sel > 16) return U6ObjListBridge::get()->ds_get(0x3533 + u6_cast_sel);   // plan 113o O4: a member past the 17th (0x2A8DA)
         return u6_cast_sel >= 0 ? party->u6_raw_roster()[u6_cast_sel] : -1;
     }
     return actor ? actor->get_actor_num() : -1;

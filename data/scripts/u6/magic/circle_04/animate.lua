@@ -5,7 +5,7 @@ local current = u6_effects_call_guard()
 if not current() then return false end
 local caster = magic_get_caster()
 local active = u6_shadow_active()
-local leader = Actor.get_player_actor()
+local leader = Actor.get(u6_selected_num()) -- plan 113o O4: roster[2C54] (the attack spell window: its caster)
 local obj = select_obj_with_projectile(0x17f, caster)
 if not current() then return false end
 
