@@ -493,6 +493,7 @@ public:
     // model (not only around the torch / fish), kept by ViewManager; ds:033A is taken only by 0x13A67's counterpart (a
     // trial copy of m inherits it and is discarded with it)
     void view_state_sync(int slot, int c0);
+    bool peek_033a() { return shadow && m && m->dat033a; }   // plan 113s S3c-1
     int take_033a() { if(!shadow || !m) return 0; int v = m->dat033a; m->dat033a = 0; return v; }
     bool in_operation() const { return cmd_on || !txns.empty(); }
     bool pool_empty_only(const U6ObjList::Mem &t) const { return t.obj_free_n == 0 && !t.pred_fail && !t.ub_events && !t.uninit && !t.hang; }
@@ -669,14 +670,20 @@ public:
     int panel_pixel(int x, int y); bool panel_covered(int x, int y); void panel_strip(int level);
     void scr_capture(); void scr_snapshot(); bool scr_make(); int scr_peek(long lin); bool scr_poke(long lin, int v);
     bool code_write(long lin, int v);
-    bool code_run(unsigned h);                           // one of these functions is entered; false: stopped
+    bool code_run(unsigned h, long skip = -1);           // one of these functions is entered; false: stopped (skip: this byte's instruction is passed over)
+    // plan 113s S3c-1: altered bytes that end the original, and those of the code that always runs, waiting for their next use
+    struct CodeFate { long lin; uint8 v; enum When { GUARD, GLYPH, PICTURE } when; const char *site, *what; };
+    static const CodeFate *code_fate(long lin, int v);
+    std::map<long, CodeByte> code_late;                  // (guards: the CodeFate::When)
+    void code_end(const CodeFate *f);
+    void code_use(int when);
     bool selftest_code_poke(long lin, int v) { ref_init(); return code_write(lin, v); }   // plan 113s S3 (test only)
     unsigned selftest_code_active() { return code_active; }
     // plan 113s S3: ... and left at the end of the block: nothing behind its guard is left to run (H_FACE .. H_STEP: whole functions)
     struct CodeScope
     {
         U6ObjListBridge *b; unsigned was, h; bool ok;
-        CodeScope(U6ObjListBridge *p, unsigned g) : b(p), was(p->code_active & g), h(g) { ok = p->code_run(g); }
+        CodeScope(U6ObjListBridge *p, unsigned g, long skip = -1) : b(p), was(p->code_active & g), h(g) { ok = p->code_run(g, skip); }
         ~CodeScope() { b->code_active = (b->code_active & ~h) | was; }
     };
     void code_command(unsigned h);                       // ... by the player's next command

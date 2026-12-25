@@ -1708,6 +1708,7 @@ void Event::try_next_attack() {
     endAction();
   } else {
     if (game->get_game_type() == NUVIE_GAME_U6) {
+      if (view_manager->u6_033a_pending() || U6ObjListBridge::get()->peek_033a()) { U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_PANEL); } // plan 113s S3c-1: 0x2DB8A
       // [U6 orig] plan 109i-42 §194: 0x2D865:67-72 - the next weapon's range 0x2BA04; a cursor beyond it goes to 5, 5
       Obj *w = player->u6_current_weapon_obj();
       Actor *wa = w ? NULL : player->u6_current_weapon_actor(); // plan 109 §513 D2b-2a: an actor record's type
@@ -6793,6 +6794,7 @@ void Event::u6_cast_list_raw(uint16 c) {
       return;
   }
   if (view_manager->u6_033a_pending()) { // 0x13A67 with 04C0 = 0xA1: its default 0x16125(1), 033A = 0
+    U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_PANEL, 0x0BCC9); // plan 113s S3c-1
     view_manager->u6_clear_033a();
     view_manager->u6_status_number(false, false); // (plan 109 §513 2b: 0x16125(1) draws no doll - the snapshot kept)
   }
@@ -7083,6 +7085,7 @@ bool Event::u6_look_raw(uint16 c) {
 void Event::u6_look_refresh() {
   if (!view_manager->u6_033a_pending())
     return;
+  U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_PANEL); // plan 113s S3c-1: 0x13A6E
   PortraitView *pv = view_manager->get_portrait_view();
   View *lv = view_manager->u6_logical_view();
   if (lv == (View *) pv) {

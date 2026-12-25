@@ -1485,6 +1485,7 @@ bool U6UseCode::use_vortex_cube(Obj *obj, UseCodeEvent ev)
  {
     if(items.msg_ref && *items.msg_ref == MESG_EFFECT_COMPLETE)
     {
+       U6ObjListBridge::get()->code_run(U6RefCode::H_EXEC); // plan 113s S3c-1: 0x116CE
        game->get_map_window()->Hide();
        game->get_scroll()->Hide();
        game->get_background()->Hide();

@@ -1064,6 +1064,8 @@ void MapWindow::Display(bool full_redraw)
  uint16 *map_ptr;
 // uint16 map_width;
  Tile *tile;
+ if(game_type == NUVIE_GAME_U6)
+   U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::PICTURE); // plan 113s S3c-1: 0x1297E - a transparent tile is always there
  //unsigned char *ptr;
 
  // [U6 orig] plan 109 §513 R2b-2b3b-1c: with ds:ECC4 lo = 0 left behind (R2b-2b3b-1a) 0x1297E's compose calls 0x128E1 for a cell
@@ -1671,12 +1673,14 @@ void MapWindow::u6_hit_display_end()
 
 void MapWindow::u6_hit_rain_screen(bool next_screen)
 {
+	if(game_type == NUVIE_GAME_U6) U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::PICTURE); // plan 113s S3c-1: 0x1297E's tiles before its rain
 	U6HitRainFrame &frame = u6_hit_rain_frames.empty() ? u6_normal_rain : u6_hit_rain_frames.back();
 	if(u6_hit_rain_frames.empty()) u6_normal_rain_owned=true;
 	if(next_screen) frame = U6HitRainFrame();
 	if(frame.sampled) return;
 	frame.sampled = true; // dry at this screen boundary stays dry for this display scope
 	if(game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_STORM) == 0) return;
+	if(game_type == NUVIE_GAME_U6) { U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_STORM); } // plan 113s S3c-1: 0x12A5B
 	frame.points.reserve(100);
 	for(int i=0; i<100; ++i)
 	{
@@ -1854,7 +1858,10 @@ void MapWindow::drawRain()
 		c = frame->points.size();
 	}
 	else if(game->get_game_type() == NUVIE_GAME_U6 && game->is_orig_style())
+	{
+		U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_STORM); // plan 113s S3c-1: 0x12A5B
 		c = 100;
+	}
 	else if(game->is_orig_style())
 		c = win_width * win_height;
 	else if(game->is_original_plus_cutoff_map())

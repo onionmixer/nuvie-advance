@@ -23,6 +23,7 @@ struct Callbacks
     virtual int map_tile(int x, int y, int z) = 0;
     virtual void dismount(int a) = 0;                    // 0x34C80
     virtual void update() {}                             // 0x1838C
+    virtual bool select() { return true; }               // plan 113s S3c-1: 0x13AF3 (another member is selected); false: stopped
     // plan 113m: ds:3544[a] when the altered pointer makes it a byte this run changes (its copy of the table), else NULL: State::wt
     virtual uint8_t *wt_cell(int a) { (void)a; return 0; }
     virtual void wt_wrote(int a) { (void)a; }
@@ -558,6 +559,7 @@ inline void party_mode(State &s)
     {
         // [U6 orig] plan 109i-42 §49: 0x13AE6(0) (0x13AEE..0x13B4E) - slot 0 selected, the centre = roster[0]'s record
         // (X / Y & 0x3FF, Z), 0x1838C; its 0340 / 033B writes are the engine's set_actor / not translated
+        if(!s.cb->select()) return;
         s.d2c54 = 0;
         s.cx = m.X(s.roster[0]); s.cy = m.Y(s.roster[0]); s.cz = m.Z(s.roster[0]);
         s.cb->update();

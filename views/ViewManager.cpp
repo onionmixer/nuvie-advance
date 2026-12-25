@@ -1594,6 +1594,11 @@ void ViewManager::u6_panel_refresh()
 {
  if(!u6_033a)
    return;
+ // plan 113s S3c-1: 0x13A6E; ds:04C0 none of 0x90 / 0x91 / 0x92 / 0x9E: the jump at 0x13A88 is never taken
+ View *const u6_v = u6_logical ? u6_logical : current_view;
+ const bool u6_drawn = u6_v != NULL && (u6_v == (View *)inventory_view || u6_v == (View *)party_view || u6_v == (View *)actor_view
+                                        || u6_v == (View *)portrait_view);
+ U6ObjListBridge::CodeScope u6_code(U6ObjListBridge::get(), game_type == NUVIE_GAME_U6 ? U6RefCode::H_PANEL : 0, u6_drawn ? -1 : 0x0BCC9);
  struct U6Take { ~U6Take() { U6ObjListBridge::get()->panel_take(); } } u6_take; // plan 113q: the panel as drawn here (with the cursor's pixel)
  // [U6 orig] 0x13ADB: 0x16125(1) after the panel's draw - the cursor's pixel with 0492 2 (4b-3q3)
  struct U6Pixel { ~U6Pixel() { Event *e = Game::get_game()->get_event(); if(e->u6_focus2()) e->u6_panel_pixel(); } } u6_pixel;

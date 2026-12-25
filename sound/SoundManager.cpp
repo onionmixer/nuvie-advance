@@ -906,8 +906,20 @@ bool SoundManager::playInstrumentNote(uint8 voice, uint16 freq)
 	return m_SfxManager->playInstrumentNote(voice, freq, sfx_volume);
 }
 
+/* [U6 orig] plan 113s S3c-1: the sounds made with the noise 0x3BA34 - the dispatcher 0x36E85's cases 4, 7 (a hit), 0xA, 0xB, 0xF, with
+ * the sound on (ds:2C72: nuvie's audio), and the casting tones' first part 0x21145 (always) */
+static bool u6_noise(uint16 id, bool on)      // false: the shadow list stopped
+{
+	const bool cast = id >= NUVIE_SFX_CASTING_MAGIC_P1 && id <= NUVIE_SFX_CASTING_MAGIC_P1_8;
+	if(!cast && (!on || (id != NUVIE_SFX_HIT && id != NUVIE_SFX_BROKEN_GLASS && id != NUVIE_SFX_CORPSER_REGURGITATE
+	   && id != NUVIE_SFX_SLUG_DISSOLVE && id != NUVIE_SFX_HAIL_HIT_ACTOR)))
+		return true;
+	return U6ObjListBridge::CodeScope(U6ObjListBridge::get(), U6RefCode::H_SPEAKER).ok;
+}
+
 bool SoundManager::playSfx(uint16 sfx_id, bool async)
 {
+	if(game_type == NUVIE_GAME_U6) u6_noise(sfx_id, audio_enabled);
 	if(getenv("U6_SELFTEST")) fprintf(stderr, "SELFTEST SFX %u\n", (unsigned)sfx_id); // plan 109i-42 §194: before the audio-off return
 
 	if(m_SfxManager == NULL || audio_enabled == false || sfx_enabled == false)
@@ -942,6 +954,7 @@ bool SoundManager::playSfx(uint16 sfx_id, bool async)
  * idle / tile processing as every checked wait does; the audio already started is not stopped. */
 int SoundManager::playSfxChecked(uint16 sfx_id)
 {
+	if(game_type == NUVIE_GAME_U6 && !u6_noise(sfx_id, audio_enabled)) return 0;
 	if(getenv("U6_SELFTEST")) fprintf(stderr, "SELFTEST SFX %u\n", (unsigned)sfx_id); // plan 109i-42 §194
 	if(m_SfxManager == NULL || audio_enabled == false || sfx_enabled == false)
 		return 1;

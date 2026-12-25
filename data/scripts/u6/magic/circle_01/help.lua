@@ -28,6 +28,7 @@ end
 -- [U6 orig] plan 109 §467: aboard, 0x1890C's 2C54 = 0xFF and 0x13B62's 0x13AE6(0) leave the vehicle (record 0 stays; a
 -- [U6 orig] living leader inside record 0: the level-0xF window on its packed bytes first)
 if party_u6_raise_selection() == false or not current_call() then return false end
+u6_sched_live("code", "select") -- plan 113s S3c-1: 0x13AF3 (0x1890C wrote 0xFF into 2C54: always another slot)
 party_u6_party_mode() -- [U6 orig] 0x1890C's 0x13B62 (0x18AB3) before the reset and the teleport: a solo player returns to
                       -- [U6 orig] party mode and the whole roster is moved (plan 109i-20)
 if not current_call() then return false end

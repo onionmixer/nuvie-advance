@@ -2418,6 +2418,7 @@ function actor_update_all()
    end
    if selected_actor ~= nil and not u6_is_aboard() and (in_roster or selected_actor == Actor.get_player_actor()) then --swap player to next party member with 'command' combat worktype. (S15b-2a: the alias too)
     local old_player = Actor.get_player_actor()
+	if selected_actor.actor_num ~= old_player.actor_num then u6_sched_live("code", "select") end -- plan 113s S3c-1: 0x13AF3 (0x2AE7E's 0x13AE6)
 	player_set_actor(selected_actor)
 	old_player.wt = WT_PLAYER --reset worktype to player as it gets changed to follow in Player::set_actor() :-(
    end
@@ -4783,6 +4784,7 @@ local function avatar_death_body(nopump)
 	party_update_leader()
 	-- [U6 orig] plan 109 §458: aboard, 0x1890C's 2C54 = 0xFF and 0x13B62's 0x13AE6(0) leave the vehicle (record 0 stays)
 	if party_u6_raise_selection() == false then return refused() end
+	u6_sched_live("code", "select") -- plan 113s S3c-1: 0x13AF3 (0x1890C wrote 0xFF into 2C54: always another slot)
 	party_u6_party_mode() -- [U6 orig] 0x1890C's 0x13B62 (0x18AB3) before 0x2B1AC and the teleport (plan 109i-20)
 	party_mode_reset() -- [U6 orig] party-mode reset 0x2B1AC: combat off, worktypes, Shamino warning ds:17B6 re-armed (0x1890C:44, unconditional)
 	player_move(0x133, 0x160, 0, true)

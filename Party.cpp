@@ -1132,6 +1132,7 @@ bool Party::u6_raise_selection()
 	}
 	bridge->ghost0 = true;
 	if(leader_inside) bridge->freed_defer = true;         // (the roster records freed by the 0xF window: the castle read takes them)
+	{ U6ObjListBridge::CodeScope code(bridge, U6RefCode::H_SELECT); if(!code.ok) return false; } // plan 113s S3c-1: 0x13AF3 (2C54 is 0xFF)
 	in_vehicle = false;                                   // (set_in_vehicle would show / hide; actor 0 stays as it is)
 	game->get_player()->set_actor(member[0].actor, true); // 0x13AE6(0): the selection, the centre; actor 0 keeps its worktype
 	if(leader_inside)
@@ -1193,7 +1194,11 @@ void Party::u6_party_mode(bool u6_erase)
 	for(int p = 1; p < num_in_party; p++)
 		if(!member[p].actor->is_charmed())
 			member[p].actor->u6_set_worktype_byte(ACTOR_WT_FOLLOW);
-	player->set_party_mode(member[0].actor, true);
+	const bool other = player->u6_cast_win ? player->u6_cast_sel != 0 : player->u6_selected_slot() != 0;
+	{
+		U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), other ? U6RefCode::H_SELECT : 0); // plan 113s S3c-1: 0x13AF3
+		player->set_party_mode(member[0].actor, true);
+	}
 	if(player->u6_cast_win && player->u6_cast_sel != 0)   // [U6 orig] plan 113o O4: 0x13AE6(0) - 2C54 = 0, the centre roster[0]'s square
 	{
 		player->u6_cast_sel = 0;
@@ -1219,7 +1224,10 @@ void Party::u6_solo_mode(int k)
 	for(int p = 0; p < num_in_party; p++)                               // 0x14019..0x1402E
 		if(member[p].actor->get_worktype() == ACTOR_WT_FOLLOW)
 			member[p].actor->u6_set_worktype_byte(0);
-	player->set_solo_mode(member[k].actor, true, k);                    // 0x13AE6(k); nuvie writes the mode byte here
+	{
+		U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), player->u6_selected_slot() != k ? U6RefCode::H_SELECT : 0); // plan 113s S3c-1: 0x13AF3
+		player->set_solo_mode(member[k].actor, true, k);            // 0x13AE6(k); nuvie writes the mode byte here
+	}
 	member[k].actor->u6_set_worktype_byte(ACTOR_WT_PLAYER);
 }
 

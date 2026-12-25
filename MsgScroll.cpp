@@ -43,6 +43,7 @@
 #include "Keys.h"
 #include "U6UseCode.h"
 #include "U6objects.h"
+#include "U6ObjListBridge.h"
 
 // MsgText Class
 MsgText::MsgText()
@@ -443,6 +444,8 @@ void MsgScroll::display_string(std::string s, Font *f, uint8 color, bool include
 
  if(s.empty())
    return;
+ if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && s.find_first_not_of('\n') != std::string::npos)
+   U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::GLYPH); // plan 113s S3c-1: 0x15592's 0x148C6
  // [U6 orig] plan 109 §513 C3-1b: while a refused raw page turn leaves 0xB6BE the current window, 0x1753A puts the text
  // there - on the panel, not in the message window
  if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->is_new_style() && Game::get_game()->get_view_manager()
@@ -1326,6 +1329,8 @@ void MsgScroll::Display(bool full_redraw)
 
  if(show_cursor && (msg_buf.size() <= scroll_height || display_pos == msg_buf.size() - scroll_height))
  {
+   if(Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !Game::get_game()->user_paused())
+     U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::GLYPH); // plan 113s S3c-1: the key wait 0x154AE's 0x148C6
    drawCursor(area.x + left_margin + 8 * cursor_x, area.y + cursor_y * 8);
  }
 

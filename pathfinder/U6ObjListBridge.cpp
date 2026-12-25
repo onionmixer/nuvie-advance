@@ -12044,6 +12044,12 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
         return 1;
     }
     void dismount(int) { fail = true; }                  // the engine dismounted the riders before (plan 108b)
+    bool select()                                        // plan 113s S3c-1
+    {
+        U6ObjListBridge::CodeScope code(b, U6RefCode::H_SELECT);
+        if(!code.ok) fail = true;
+        return code.ok;
+    }
     void update()
     {
         owner.require();
@@ -17116,10 +17122,60 @@ bool U6ObjListBridge::ptr_put(int p, int k, int v)
 enum { CODE_COMMANDS = U6RefCode::H_USE | U6RefCode::H_MOVE | U6RefCode::H_LOOK | U6RefCode::H_DROP | U6RefCode::H_GET | U6RefCode::H_ATTACK | U6RefCode::H_CAST
                      | U6RefCode::H_TALK | U6RefCode::H_REST | U6RefCode::H_LOAD | U6RefCode::H_SAVE | U6RefCode::H_PEER };
 
+/* [U6 orig] plan 113s S3c-1: altered bytes whose instruction ends the original - measured by running it with them (the plan's table):
+ * GUARD behind a guard, GLYPH in 0x148C6 (every character of the text windows, the key wait's cursor), PICTURE in the display
+ * driver's transparent tile. Only with this value, and with no other altered byte behind the same guard */
+const U6ObjListBridge::CodeFate *U6ObjListBridge::code_fate(long lin, int v)
+{
+    static const CodeFate fate[] = {
+        { 0x0BCC9, 0x08, CodeFate::GUARD, "0x13A88", "an altered jump: an illegal instruction" },
+        { 0x0BD99, 0x01, CodeFate::GUARD, "0x13B59", "an altered instruction: the stack is off, an illegal instruction" },
+        { 0x33CC9, 0x08, CodeFate::GUARD, "0x3BA88", "an altered instruction: the noise never ends" },
+        { 0x0CB39, 0x81, CodeFate::GLYPH, "0x148F9", "an altered instruction: an illegal instruction" },
+        { 0x48031, 0x08, CodeFate::PICTURE, "U6MCGA.DRV 0x2590", "an altered jump: an illegal instruction" },
+    };
+    for(size_t k = 0; k < sizeof(fate) / sizeof(fate[0]); k++)
+        if(fate[k].lin == lin && fate[k].v == v) return &fate[k];
+    return NULL;
+}
+
+// the text printed before it is on the original's screen
+void U6ObjListBridge::code_end(const CodeFate *f)
+{
+    code_late.clear();                                   // (the first one ends it; the scroll drawn below asks again)
+    Game *game = Game::get_game();
+    MsgScroll *scroll = game->get_scroll();
+    if(scroll && scroll->Status() == WIDGET_VISIBLE) { scroll->Display(true); game->get_screen()->update(); }
+    u6_hang(f->what, f->site);
+}
+
+void U6ObjListBridge::code_use(int when)
+{
+    if(!shadow || code_late.empty()) return;
+    for(std::map<long, CodeByte>::const_iterator c = code_late.begin(); c != code_late.end(); ++c)
+        if((int)c->second.guards == when)
+        {
+            const CodeFate *f = code_fate(c->first, ref_peek(c->first));
+            if(f) code_end(f);
+            return;
+        }
+}
+
 bool U6ObjListBridge::code_write(long lin, int v)
 {
     const unsigned g = U6RefCode::guards(lin);
     const int old = ref_peek(lin);
+    if(!g && old >= 0)                                   // plan 113s S3c-1: it runs at the next glyph / the next picture
+    {
+        std::map<long, CodeByte>::iterator c = code_late.find(lin);
+        const CodeFate *f = code_fate(lin, v);
+        if(c == code_late.end() ? !f || f->when == CodeFate::GUARD : !f && c->second.was != v) return false;
+        if(c == code_late.end()) { const CodeByte n = { (uint8)old, (unsigned)f->when }; code_late.insert(std::make_pair(lin, n)); }
+        else if(c->second.was == v) code_late.erase(c);
+        if(lin >= REF_DRV) drv[lin - REF_DRV] = (uint8)v; else ref_over[lin] = (uint8)v;
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST the code byte %05lX is now %02X (%d wait for their next use)\n", lin, v, (int)code_late.size());
+        return true;
+    }
     if(!g || old < 0 || (g & code_active)) return false;
     if(g & U6RefCode::H_DEAD)                            // plan 113s S3: never runs again (the start, the mouse, the disk prompt, the end)
         { if(lin >= REF_DRV) drv[lin - REF_DRV] = (uint8)v; else ref_over[lin] = (uint8)v; return true; }
@@ -17139,14 +17195,19 @@ bool U6ObjListBridge::files_moved()
     return dos_alt || ref_lin(TP_VW, 0) < REF_WIN || ref_lin(TP_VW, 0) + 0x7800 > REF_SCHED;
 }
 
-bool U6ObjListBridge::code_run(unsigned h)
+bool U6ObjListBridge::code_run(unsigned h, long skip)
 {
     if(!shadow) return true;
     code_active |= h;
     char b[200];
     for(std::map<long, CodeByte>::const_iterator c = code_alt.begin(); c != code_alt.end(); ++c)
-        if(c->second.guards & h)
+        if((c->second.guards & h) && c->first != skip)
         {
+            int n = 0;
+            for(std::map<long, CodeByte>::const_iterator d = code_alt.begin(); d != code_alt.end(); ++d)
+                if(d->second.guards & h) n++;
+            const CodeFate *f = code_fate(c->first, ref_peek(c->first));
+            if(f && n == 1) code_end(f);                 // plan 113s S3c-1: the original ends here
             snprintf(b, sizeof(b), "a function with an altered code byte (%05lX: %02X, was %02X) runs (not translated)", c->first, ref_peek(c->first), c->second.was);
             stop(b);
             return false;
@@ -20035,6 +20096,7 @@ struct AmbientHost : public U6Ambient::Host
     }
     void event(U6Ambient::Event kind, uint16 a=0, uint16 b=0, uint16 c=0, uint16 d=0, uint16 e=0)
     {
+        if(kind==U6Ambient::NOISE) { U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_SPEAKER); } // plan 113s S3c-1: 0x3BA34
         if(trace.capacity()>=trace.size()+6)
         { trace.push_back(kind); trace.push_back(a); trace.push_back(b); trace.push_back(c); trace.push_back(d); trace.push_back(e); }
         if(getenv("U6_AMBIENT_TRACE"))
