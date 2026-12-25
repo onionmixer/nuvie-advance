@@ -1310,19 +1310,29 @@ void Party::u6_window_fixup(bool bits)
 	if(num_in_party > 16) u6_past_refresh();
 	const int n = num_in_party;
 	auto sel = [&]() -> Actor * { const int a = player->u6_selected_num(); return a < 0 ? NULL : am->get_actor((uint8)a); };
-	auto pick = [&](int i)                                             // 0x2AA2D..0x2AA70 / 0x2AB10..0x2AB64
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	const bool live = b->active();
+	// plan 113r: the centre = member i's record X/Y, then 0x1838C on level lv (2C5A); lv need not be the member's own
+	auto centre = [&](int i, int lv)
+	{
+		MapWindow *mw = game->get_map_window();
+		Actor *a = member[i].actor;
+		if(!b->active() || (lv <= 5 && a->get_z() == lv && b->model().Z(a->get_actor_num()) == lv))
+		{
+			mw->u6_centre_override(false);
+			player->set_mapwindow_centered(true);
+			return;
+		}
+		const uint16 x = (uint16)b->model().X(a->get_actor_num()), y = (uint16)b->model().Y(a->get_actor_num());
+		mw->u6_centre_override(true, x, y);
+		if(!mw->u6_center_word(x, y, (uint16)lv)) mw->centerMap(x, y, (uint16)lv);   // (level 0xF: the bytes the last map left, plan 109 §512)
+		game->get_obj_manager()->u6_update(x, y, (uint16)lv, false);
+	};
+	auto pick = [&](int i)                                             // 0x2AA2D..0x2AA70 / 0x2AB10..0x2AB64: 2C5A is not written
 	{
 		player->u6_cast_sel = i;
 		player->set_actor(member[i].actor, true);                       // EBF3 = 2C54 = i, 033B
-		game->get_map_window()->u6_centre_override(false);              // the centre = its X/Y
-		player->set_mapwindow_centered(true);                           // 0x1838C
-	};
-	auto other = [&](int i) -> bool                                    // (2C5A is not written: his X/Y on the level that is there)
-	{
-		U6ObjListBridge *b = U6ObjListBridge::get();
-		if(!b->active() || member[i].actor->get_z() == b->model().level) return false;
-		b->stop("the attack spell's caster dies of it: 0x2A8DA selects a member who is on another level (not translated)");
-		return true;
+		centre(i, b->active() ? b->model().level : member[i].actor->get_z());
 	};
 	if(player->u6_cast_sel > n)                                        // 0x2A8E4
 		return;
@@ -1348,13 +1358,11 @@ void Party::u6_window_fixup(bool bits)
 		return;
 	if(!player->in_party_mode() && u6_unfit(t))                        // 0x2A917..0x2A963
 	{
-		if(U6ObjListBridge::get()->active() && U6ObjListBridge::get()->model().Z(member[0].actor->get_actor_num()) == 0xF)
-		{   // (0x13AE6 puts his 0xF into 2C5A and 0x2AA5x leaves it there: the original goes on with no map level)
-			U6ObjListBridge::get()->stop("the attack spell's caster dies of it in solo mode with the first member dead on level 0xF: 2C5A becomes 0xF (not translated)");
-			return;
-		}
+		const bool moved = player->u6_cast_sel != 0;
 		u6_party_mode();                                               // 0x13B62: 2C54 = 0
-		player->set_mapwindow_centered(true);                          // 0x13AE6's 0x1838C
+		if(moved)                                                      // 0x13AE6: 2C5A = his record's level too (0xF: he is dead; the picks below leave it), 0x1838C
+			centre(0, b->active() ? b->model().Z(member[0].actor->get_actor_num()) : member[0].actor->get_z());
+		if(live && !b->active()) return;                                // (a stop inside the redraw)
 	}
 	if(!player->in_party_mode() || !(t = sel()))                       // 0x2A968
 		return;
@@ -1362,7 +1370,6 @@ void Party::u6_window_fixup(bool bits)
 		for(int i = 0; i < n; i++)
 			if(!u6_unfit(member[i].actor) && member[i].actor->get_worktype() != 0)
 			{
-				if(other(i)) return;
 				t->u6_set_worktype_byte(ACTOR_WT_FOLLOW);
 				member[i].actor->u6_set_worktype_byte(ACTOR_WT_PLAYER);
 				pick(i);
@@ -1375,7 +1382,6 @@ void Party::u6_window_fixup(bool bits)
 		t->u6_set_worktype_byte(t->get_combat_mode());
 	else
 	{
-		if(other(0)) return;
 		t->u6_set_worktype_byte(ACTOR_WT_FOLLOW);
 		pick(0);
 	}

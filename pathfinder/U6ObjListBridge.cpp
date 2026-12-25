@@ -6935,6 +6935,10 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
                 if(!o->is_on_map()) snprintf(b,sizeof(b),"%s: spill record %d did not reach map",what,a.r);
                 else if(o->obj_n == OBJ_U6_EGG) Game::get_game()->get_egg_manager()->ensure_egg(o);
             }
+            else if(a.z == 0xF)                                          // plan 113r: the blood on top of a corpse on level 0xF
+            {
+                if(!void_holder || o->get_container_obj() != void_holder) { om->unlink_from_engine(o, false); void_park(o); }
+            }
             else om->moveto_map(o, MapCoord(a.x, a.y, a.z));             // the same object: identity and temporary bit kept
             break;
         case U6Combat::ACT_TAKE:
@@ -6951,7 +6955,8 @@ void U6ObjListBridge::attack_apply(const std::vector<U6Combat::Act> &acts, const
             if(a.w == 0x58) { n->qty = m->qty[a.r]; n->quality = 0; }
             if(m->flags[a.r] & 0x20) n->status |= OBJ_STATUS_TEMPORARY;
             if(m->flags[a.r] & 0x01) n->status |= OBJ_STATUS_OK_TO_TAKE;
-            om->add_obj(n, true);
+            if(a.z == 0xF) void_park(n);                                 // plan 113r: a death with 2C5A = 0xF: nothing of that level is drawn
+            else om->add_obj(n, true);
             created.push_back(std::make_pair(a.r, n));
             break;
         }
@@ -9044,7 +9049,8 @@ bool U6ObjListBridge::resurrect_party(int corpse, bool first_done, int part)
     {
         Actor *ac = am->get_actor((uint8)i);
         if(ac && ac->get_obj_n() != 0 && !ac->is_alive() && s->objw[i] != 0 && !(s->astat[i] & 0x10) && s->Z(i) == 0xF && i != ra->offchain
-           && std::find(ra->roster, ra->roster + ra->party_n0, i) == ra->roster + ra->party_n0)   // (plan 112o: 0x18A0F's loop alone - the teleport takes him from there)
+           && !(i == ps.held && part == 1 && (s->astat[i] & 0x80) && party->get_party_size() != 8 && party->get_party_size() != 0xFF)   // plan 113r: joins next (0x22CFC), died with 2C5A = 0xF
+           && std::find(ra->roster, ra->roster + ra->party_n, i) == ra->roster + ra->party_n)   // (plan 112o: 0x18A0F's loop alone - the teleport takes him from there)
             snprintf(b, sizeof(b), "resurrection: actor %d is alive on level 0xF (no corpse to stand on)", i);
     }
     if(b[0])
@@ -9175,7 +9181,8 @@ void U6ObjListBridge::res_apply_actors()
         }
         if(m->astat[i] != ra->st0[i])
             ac->u6_set_status_byte(m->astat[i]);
-        if(ra->touched[i] && m->Z(i) != 0xF && (m->flags[i] & 0x18) == 0)
+        // plan 113r: raised where he died with 2C5A = 0xF: he stays on that level until the teleport
+        if(ra->touched[i] && (m->Z(i) != 0xF || ((ra->st0[i] & 0x10) && !(m->astat[i] & 0x10))) && (m->flags[i] & 0x18) == 0)
         {
             if(m->X(i) != ac->get_x() || m->Y(i) != ac->get_y() || m->Z(i) != ac->get_z() || !ac->is_visible())
             {
@@ -9184,7 +9191,11 @@ void U6ObjListBridge::res_apply_actors()
             }
         }
         // [U6 orig] plan 112o: a member whose corpse is not found (outside the main list) keeps the word 0x2B5A4 gave him: the corpse's look
-        const bool no_corpse = !ra->touched[i] && !m->dropped.empty() && (m->objw[i] & 0x3FF) == 0x153 && std::find(ra->roster, ra->roster + ra->party_n, i) != ra->roster + ra->party_n;
+        const bool rose = (ra->st0[i] & 0x10) && !(m->astat[i] & 0x10);     // (plan 113r: 0x18A0F's loop raised him; the corpse in a block written out)
+        const bool no_corpse = !ra->touched[i] && (!m->dropped.empty() || rose) &&
+                               (m->objw[i] & 0x3FF) == 0x153 && std::find(ra->roster, ra->roster + ra->party_n, i) != ra->roster + ra->party_n;
+        if(no_corpse && rose && m->Z(i) == 0xF && ac->get_z() != 0xF)
+            ac->u6_place(m->X(i), m->Y(i), m->Z(i));      // (0x13B62's centre is his record's square and level)
         if((ra->word_written[i] || no_corpse || (ra->touched[i] && m->Z(i) != 0xF && (m->flags[i] & 0x18) == 0))
            && m->objw[i] != u6_objw_actor(ac))
         {
@@ -9867,6 +9878,27 @@ void U6ObjListBridge::void_spill(Obj *o)
         void_spill(c);
     }
     delete_obj(o);
+}
+
+/* [U6 orig] plan 113r: a death while 2C5A is 0xF (the attack spell's window, solo mode) leaves its blood and corpse on that level;
+ * the next cleanup 0x1AE6A deletes the temporary ones as any level's (the engine's half: the model's runs in leader_update) */
+void U6ObjListBridge::void_clean(int z, int cy, int cx)
+{
+    if(!shadow || !m || !void_holder) return;
+    std::vector<Obj *> gone;
+    for(U6Link *k = void_holder->container->start(); k; k = k->next)
+    {
+        Obj *o = (Obj *)k->data;
+        const int r = obj_record(o);
+        if(r < 0 || !(o->status & OBJ_STATUS_TEMPORARY) || (m->flags[r] & 0x18) || m->Z(r) != 0xF) continue;
+        if(z != 0xF || m->X(r) < cx - 0x14 || cx + 0x14 <= m->X(r) || m->Y(r) < cy - 0x14 || cy + 0x14 <= m->Y(r)) gone.push_back(o);
+    }
+    for(size_t i = 0; i < gone.size(); i++)
+    {
+        void_holder->container->remove(gone[i]);
+        gone[i]->set_noloc();
+        void_spill(gone[i]);
+    }
 }
 
 bool U6ObjListBridge::void_ok(int r) const
@@ -15804,6 +15836,19 @@ bool U6ObjListBridge::arma_cleanup(bool refresh, int z, int y, int x)
         else
         {
             Obj *o = obj[r]; obj[r] = NULL;
+            if(o && void_holder && o->get_container_obj() == void_holder)  // plan 113r: a thing of level 0xF; what it held has its own event
+            {
+                while(o->container && o->container->start())
+                {
+                    Obj *c = (Obj *)o->container->start()->data;
+                    if(!o->remove(c)) break;
+                    void_park(c);
+                }
+                note_engine_delete_obj(o);
+                void_holder->container->remove(o); o->set_noloc();
+                delete_obj(o); no++;
+                continue;
+            }
             if(!o || o->is_actor_obj() || !o->is_on_map()) continue;      // (a body part has no temporary flag)
             om->u6_delete_obj_spill(o); no++;
         }

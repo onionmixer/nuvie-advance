@@ -2196,6 +2196,7 @@ void ObjManager::u6_cleanup(uint16 z, uint16 cy, uint16 cx, bool refresh, uint16
          }
       }
    }
+ U6ObjListBridge::get()->void_clean(z, cy, cx); // plan 113r
  std::list<Egg *> *eggs = egg_manager->get_egg_list();
  for(std::list<Egg *>::iterator e = eggs->begin(); e != eggs->end(); e++)
    {

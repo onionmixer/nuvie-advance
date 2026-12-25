@@ -521,6 +521,7 @@ static int nscript_u6_spell_stop(lua_State *L);
 static int nscript_u6_status_sync(lua_State *L);
 static int nscript_u6_actor_on_map(lua_State *L);
 static int nscript_u6_actor_record_xy(lua_State *L);
+static int nscript_u6_actor_record_xyz(lua_State *L);
 static int nscript_u6_actor_at_record(lua_State *L);
 static int nscript_u6_softlock_quit(lua_State *L);
 static int nscript_u6_view_centre_state(lua_State *L);
@@ -1562,6 +1563,8 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_actor_on_map");
    lua_pushcfunction(L, nscript_u6_actor_record_xy);
    lua_setglobal(L, "u6_actor_record_xy");
+   lua_pushcfunction(L, nscript_u6_actor_record_xyz);
+   lua_setglobal(L, "u6_actor_record_xyz");
    lua_pushcfunction(L, nscript_u6_actor_at_record);
    lua_setglobal(L, "u6_actor_at_record");
    lua_pushcfunction(L, nscript_u6_softlock_quit);
@@ -11611,6 +11614,26 @@ static int nscript_u6_actor_record_xy(lua_State *L)
 	U6ObjListBridge::get()->actor_record_xy(actor, x, y);
 	lua_pushinteger(L, x); lua_pushinteger(L, y);
 	return 2;
+}
+
+/***
+[U6 orig] plan 113r: X, Y and level of ds:6828[n] as they are, a dead or deleted actor's too (without the shadow list: nuvie's own,
+a dead one's level 0xF)
+@function u6_actor_record_xyz
+@tparam Actor actor
+@treturn int, int, int
+ */
+static int nscript_u6_actor_record_xyz(lua_State *L)
+{
+	Actor *actor = nscript_get_actor_from_args(L, 1);
+	if(!actor) return 0;
+	U6ObjListBridge *b = U6ObjListBridge::get();
+	const int n = actor->get_actor_num();
+	const bool live = b->active();
+	lua_pushinteger(L, live ? b->model().X(n) : actor->get_x());
+	lua_pushinteger(L, live ? b->model().Y(n) : actor->get_y());
+	lua_pushinteger(L, live ? b->model().Z(n) : actor->is_alive() ? actor->get_z() : 0xF);
+	return 3;
 }
 
 /***

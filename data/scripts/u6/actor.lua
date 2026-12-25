@@ -4294,11 +4294,11 @@ wt_tbl = {
 --[WT_] = {"WT_", actor_wt_rear}
 }
 
-function actor_ok_to_attack(actor, target_actor)
+function actor_ok_to_attack(actor, target_actor, same_level)
 
    if target_actor.visible == false and (target_actor.in_party == false or actor.in_party == false) then return false end
    
-   if target_actor.z ~= actor.z then return false end
+   if same_level ~= true and target_actor.z ~= actor.z then return false end -- (plan 113r: the caller compared the records' levels)
    
    if target_actor.obj_n == 0x165 and target_actor.frame_n == 0 then return false end --corpser underground
    

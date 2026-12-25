@@ -1174,6 +1174,7 @@ public:
     void void_park(Obj *o);
     bool slot_holds(Actor *a);                             // a free number's inventory that is not simply left in the chain
     void void_spill(Obj *o);
+    void void_clean(int z, int cy, int cx);                // plan 113r: 0x1AE6A on the temporary things of level 0xF
     bool void_ok(int r) const;
     int void_follows(int r) const;                         // the actor number r's run follows in the chain again, -1
     void void_reattach();

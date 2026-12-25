@@ -23,16 +23,20 @@ local i,j
 for i=0,5 do
 	local var_c = 32769
 	local new_target = nil
-	for j=1,0xff do
+	-- [U6 orig] 0x21FC2: records 0..255 (0 the vehicle), within 5 of the centre 2C56 / 2C58 - not of the caster (plan 113r)
+	local centre_x, centre_y = u6_view_centre()
+	-- [U6 orig] the current target's record: a killed one is on level 0xF (0x2B827 then takes nobody: the spell ends), one
+	-- [U6 orig] deleted without a corpse has its square still
+	local from_x, from_y, from_z = u6_actor_record_xyz(actor)
+	for j=0,0xff do
 		local tmp_actor = Actor.get(j)
 
-		if tmp_actor.obj_n ~= 0 and tmp_actor.alive == true and tmp_actor.actor_num ~= actor.actor_num and actor_ok_to_attack(actor, tmp_actor) == true then
-			local target_x = tmp_actor.x
-			local target_y = tmp_actor.y
+		if tmp_actor.obj_n ~= 0 and tmp_actor.alive == true and tmp_actor.actor_num ~= actor.actor_num and actor_ok_to_attack(actor, tmp_actor, true) == true then
+			local target_x, target_y, target_z = u6_actor_record_xyz(tmp_actor)
 
-			if tmp_actor.z == caster.z and target_x > caster.x - 5 and target_x < caster.x + 5 and target_y > caster.y - 5 and target_y < caster.y + 5 then
+			if target_z == from_z and target_x > centre_x - 5 and target_x < centre_x + 5 and target_y > centre_y - 5 and target_y < centre_y + 5 then
 
-				local val = (target_x - actor.x) * (target_x - actor.x) + (target_y - actor.y) * (target_y - actor.y)
+				local val = (target_x - from_x) * (target_x - from_x) + (target_y - from_y) * (target_y - from_y)
 				dbg("and here val = "..val.."\n")
 				if val > 0 then
 					if val <= var_c then
@@ -56,9 +60,10 @@ for i=0,5 do
 	
 	-- [U6 orig] plan 109 §513 F13: 0x2215E 1D59F(0x188, 8, &y, &x, the current target) - the drawn hop path (dirty rect, the
 	-- [U6 orig] flight effects, 0x12C6C); not reached -> the spell ends here, no hit (220F8 24-28); the visual to its stop
-	local reached, hx, hy = map_los_range_check(actor.x, actor.y, new_target.x, new_target.y, caster.z, 8, 0x188)
+	local to_x, to_y = u6_actor_record_xyz(new_target)
+	local reached, hx, hy = map_los_range_check(from_x, from_y, to_x, to_y, caster.z, 8, 0x188)
 	u6_flight_effects("chain bolt")
-	projectile(0x188, actor.x, actor.y, hx, hy, 2, 0)
+	projectile(0x188, from_x, from_y, hx, hy, 2, 0)
 	if reached == false then return end
 	
 	actor = new_target
