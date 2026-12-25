@@ -3186,8 +3186,8 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  party->hide(); // set in-vehicle
  player->set_actor(ship_actor);
  if(U6ObjListBridge::get()->active()) party->get_actor(0)->u6_set_worktype_byte(WORKTYPE_U6_PLAYER); // [U6 orig] plan 112f: 0x2B1AC's 2 stays, 0x2722E writes no member's
- party->u6_board_raw(); // [U6 orig] plan 109 S15a: 0x2722E:68-69 roster[count] = 0
  party->set_in_vehicle(true);
+ party->u6_board_raw(); // [U6 orig] plan 109 S15a: 0x2722E:68-69 roster[count] = 0
  U6ObjListBridge::get()->vehicle_board_end();
  // [U6 orig] plan 109i-42 §274: 0x2722E ends with 09A8 (0x274A8: the selected record now the vehicle - hornpipe for a ship)
  if(U6ObjListBridge::get()->active()) U6ObjListBridge::get()->music_select();
@@ -3320,7 +3320,7 @@ void U6UseCode::u6_vehicle_leave(Actor *vehicle)
  // [U6 orig] plan 107: 0x274B5(1) and 0x185BE's first loop on the shadow list model first (U6Vehicle.h); nuvie's
  // moves to those squares are then skipped there, the formation's moves are mirrored as usual
  U6ObjListBridge *bridge = U6ObjListBridge::get();
- bridge->vehicle_leave();
+ const bool run = bridge->vehicle_leave(); // plan 113o O2b: checked; the model's 0x274B5 runs when nuvie's party is out
 
  Obj *obj = vehicle->make_obj();
  obj->qty = vehicle->get_hp(); // Hull Strength
@@ -3329,33 +3329,46 @@ void U6UseCode::u6_vehicle_leave(Actor *vehicle)
 
  vehicle->unlink_surrounding_objects();
  vehicle->hide();
- vehicle->set_worktype(0);
+ if(!run || !bridge->wt_moved()) // (else 0x274B5's own byte write, in its place)
+   vehicle->set_worktype(0);
  vehicle->obj_n = 0; //OBJ_U6_NO_VEHICLE
  vehicle->frame_n = 0;
+ const uint8 mpts0 = vehicle->get_moves_left();
  vehicle->init();
+ if(run) vehicle->u6_set_mpts(mpts0); // [U6 orig] 0x274B5 leaves ds:8D4A[0] alone
  vehicle->move(0,0,0,ACTOR_FORCE_MOVE);
 
  obj_manager->add_obj(obj, OBJ_ADD_TOP);
 
- party->show();
+ if(!run) party->show();
  party->set_in_vehicle(false);
  Actor *leader = party->get_leader_actor();
  player->u6_keep_centre = true; // [U6 orig] plan 109i-41a: 0x274B5 writes no centre
- player->set_actor(leader ? leader : party->get_actor(0));
- player->move(loc.x, loc.y, loc.z, false);
+ bool done = false;
+ if(run)
+ {
+   player->set_actor(party->get_actor(0), true); // 0x2757C: 2C54 = 0 (the worktypes are 0x13B62's)
+   done = bridge->vehicle_leave_end(obj, loc.x, loc.y);
+   if(!done) party->show();
+ }
+ if(!done)
+ {
+   player->set_actor(leader ? leader : party->get_actor(0));
+   player->move(loc.x, loc.y, loc.z, false);
+ }
  player->u6_keep_centre = false;
 
  if(balloon)
  {
    obj->obj_n = OBJ_U6_BALLOON;
    obj->frame_n = 0;
+   bridge->vehicle_folded(obj); // 34919.c 34: the record's word (plan 113o)
    game->get_view_manager()->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 34919.c 35 0x1E272(E709) after 0x1A7 -> 0x1A4
    game->get_view_manager()->u6_cache_fill_shown(); // (C2a: its slots)
    game->get_view_manager()->u6_e70f_clear(); // (2b: its 0x1E272's 0x1E27E)
    if(!game->get_view_manager()->u6_latent_1df45_hang(true, "balloon")) // [U6 orig] plan 109 §513 R2b-2b3b-1b-3i: the latent state (not tested)
      game->get_view_manager()->u6_redraw_1df45_ungated(); // (C3-2: its 0x1DF45, no 04C0 test)
  }
- bridge->vehicle_leave_end(obj);
  if(bridge->active()) bridge->music_select(); // [U6 orig] plan 109i-42 §274: 0x274B5 ends with 09A8 (0x275AD)
 }
 
@@ -3383,6 +3396,7 @@ bool U6UseCode::u6_vehicle_find_land(Actor *vehicle, uint16 *x, uint16 *y, uint8
  for(uint8 i = 0; i < n; i++)
  {
    uint16 nx = WRAPPED_COORD(*x + dx[order[i]], *z), ny = WRAPPED_COORD(*y + dy[order[i]], *z);
+   U6ObjListBridge::get()->land_read(nx, ny, *z);
    if(avatar->check_move(nx, ny, *z, ACTOR_IGNORE_DANGER | ACTOR_IGNORE_PARTY_MEMBERS))
    {
      *x = nx; *y = ny;
@@ -3455,8 +3469,8 @@ bool U6UseCode::u6_use_ghost_vehicle(Obj *obj)
  v->hide();
  party->hide();
  player->set_actor(v, true);                                          // (codex: the members keep their worktypes)
- party->u6_board_raw();
  party->set_in_vehicle(true);
+ party->u6_board_raw();
  bridge->vehicle_board_ghost_end();
  return true;
 }
@@ -3493,8 +3507,8 @@ bool U6UseCode::u6_board_written_out_vehicle()
  v->hide();
  party->hide();
  player->set_actor(v, true);
- party->u6_board_raw();
  party->set_in_vehicle(true);
+ party->u6_board_raw();
  if(vz > 5)
    game->get_map_window()->u6_center_word((uint16)vx, (uint16)vy, (uint16)vz);
  bridge->vehicle_board_end();
@@ -3660,9 +3674,11 @@ bool U6UseCode::u6_vehicle_switch(Obj *target)
    party->hide();
    player->set_actor(vehicle);
    if(U6ObjListBridge::get()->active()) party->get_actor(0)->u6_set_worktype_byte(WORKTYPE_U6_PLAYER); // [U6 orig] plan 112f: 0x2B1AC's 2 stays, 0x2722E writes no member's
-   party->u6_board_raw(); // [U6 orig] plan 109 S15a: 0x2722E:68-69 roster[count] = 0
    party->set_in_vehicle(true);
+   party->u6_board_raw(); // [U6 orig] plan 109 S15a: 0x2722E:68-69 roster[count] = 0
  }
+ else
+   party->u6_board_raw(); // plan 113o O2c: 0x2722E writes them at every boarding (past the 16th other variables)
 
  bridge->vehicle_sequence_end(old_vehicle);
  // [U6 orig] plan 109i-42 §274: a switch is 274B5(1) (its 09A8 with the member on foot) then 2722E (its 09A8)
@@ -3714,6 +3730,7 @@ bool U6UseCode::u6_vehicle_exit_to_skiff()
  u6_board_vehicle_stats(vehicle, skiff, !original_active);
  vehicle->show();
  delete_obj(skiff);
+ party->u6_board_raw(); // plan 113o O2c
  bridge->vehicle_sequence_end(ship);
  // [U6 orig] plan 109i-42 §274: leaving to a skiff is 274B5(0) with 2722E(skiff) inside - two 09A8 (both aboard)
  if(bridge->active()) { bridge->music_select(); bridge->music_select(); }
@@ -3919,8 +3936,8 @@ bool U6UseCode::use_balloon(Obj *obj, UseCodeEvent ev)
  party->hide(); // set in-vehicle
  player->set_actor(balloon_actor);
  if(U6ObjListBridge::get()->active()) party->get_actor(0)->u6_set_worktype_byte(WORKTYPE_U6_PLAYER); // [U6 orig] plan 112f: 0x2B1AC's 2 stays, 0x2722E writes no member's
- party->u6_board_raw(); // [U6 orig] plan 109 S15a: 0x2722E:68-69 roster[count] = 0
  party->set_in_vehicle(true);
+ party->u6_board_raw(); // [U6 orig] plan 109 S15a: 0x2722E:68-69 roster[count] = 0
  U6ObjListBridge::get()->vehicle_board_end();
  // [U6 orig] plan 109i-42 §274: 0x2722E ends with 09A8 (0x274A8: the selected record now the vehicle - hornpipe for a ship)
  if(U6ObjListBridge::get()->active()) U6ObjListBridge::get()->music_select();

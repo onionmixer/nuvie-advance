@@ -38,6 +38,7 @@ struct State
     uint8_t move_flags[0x100];      // ds:4D4C
     int cx, cy, z;                  // ds:2C56 / 2C58 / 2C5A
     int hp0;                        // record 0's HP (ds:66E4[0]) for leave (plan 109 #12b b2: T's, ds:66E4[T])
+    bool leaving = false;           // plan 113o O2b: 0x274B5(1) alone (no boarding follows)
     int sel = 0;                    // plan 109 #12b b2: roster[8E50] - 0x274B5(1)'s T (record 0, or a member in the on-foot alias)
     void (*tile_damage)(void *ctx, int r);   // 0x12F9B after a relocation with ds:06E6 set (the engine's: none)
     void *td_ctx;
@@ -161,7 +162,16 @@ inline int leave_full(State &s, int p, int *skiff)
     U6Gather::wt_to(*s.g, T, 0);
     reloc(s, T, 0xE, s.cy, s.cx, 1);
     s.g->d2c54 = 0;
-    for(int i = 0; i < s.n; i++)                         // 0x185BE's first loop
+    const bool live = s.leaving || s.g->past16;
+    if(live)                                             // plan 113o O2b: 0x185C8..0x185E9 as it is - the bytes read live, -1 not tested
+    {
+        const int k = m.dat06e6;
+        m.dat06e6 = 0;
+        for(int i = 0; i < s.g->n; i++)
+            U6Gather::reloc_untested(*s.g, U6Gather::rost(*s.g, i), s.z, s.cy, s.cx);
+        m.dat06e6 = k;
+    }
+    for(int i = 0; i < s.n && !live; i++)           // 0x185BE's first loop
         reloc(s, s.roster[i], s.z, s.cy, s.cx, 0);
     s.g->cx = s.cx; s.g->cy = s.cy; s.g->cz = s.z;
     s.g->move_flags = s.move_flags;
@@ -221,6 +231,7 @@ inline int board(State &s, int r, bool aboard = false)
         reloc(s, 0, s.z, m.Y(r), m.X(r), 1);
     m.objw[0] = m.objw[r];
     m.astat[0] = (m.astat[0] & 0x9F) | 0xC0;
+    if(s.g && s.g->past16) U6Gather::wt_to(*s.g, 0, 2);  // plan 113o O2c: 0x2722E:60 - past the 16th the cell can be a byte read below
     m.objw[r] = 0x58;
     uint16_t words[U6ObjList::N]; memcpy(words,m.objw,sizeof(words));
     if(s.want_pre) s.pre_erase.reset(new U6ObjList::Mem(m));
@@ -235,7 +246,16 @@ inline int board(State &s, int r, bool aboard = false)
             s.cargo.push_back(s.acts[i]);   // [U6 orig] plan 109 S4b(a): r contained - 0x1B59D(flags[r] & 0x18, r's parent, child); a.w the flags
     for(int i = 0; i < U6ObjList::N; ++i)
         if(i != r && words[i] != m.objw[i]) s.cargo_words.push_back(std::make_pair(i,m.objw[i]));
-    for(int i = 0; i < s.n; i++)
+    // [U6 orig] plan 113o O2: more than 16 - ds:3533[i] as it is at each turn (the 22nd is record 0's word, the vehicle's now); 0x1B59D's
+    // -1 (record 0 into itself, a record that holds record 0, 0x4C) is not tested
+    const bool past = s.g && s.g->past16;
+    for(int i = 0; past && i < s.g->n; i++)
+    {
+        const int a = U6Gather::rost(*s.g, i), pf = m.pred_fail;
+        if(m.into_container(0x10, 0, a) >= 0 && m.pred_fail == pf + 1)
+            { m.pred_fail = pf; s.refused.push_back(a); }
+    }
+    for(int i = 0; i < s.n && !past; i++)
     {
         // [U6 orig] plan 109 §495: 0x1B59D (1B59D.c) does not test 0x1AB25 (0x1665) - a member the gathering left on the map
         // without a list predecessor: next[-1] (ds:BDD8) = next[its tail], the member linked at record 0's head, returned
@@ -263,22 +283,6 @@ inline int board(State &s, int r, bool aboard = false)
     }
     m.dat17b0 = 1;                                       // 0x274A2: the map is redrawn
     return r;
-}
-
-// 0x274B5(1) to the end of 0x185BE's first loop; returns the vehicle object's new record
-inline int leave(State &s)
-{
-    U6ObjList::Mem &m = *s.m;
-    int n = m.create_on_map(s.z, s.cy, s.cx, s.hp0 & 0xFF, 1, m.objw[0] & 0x3FF);
-    if(n < 0) { s.undefined = true; return -1; }     // 0x2751C would write flags[-1]
-    m.flags[n] &= 0xDF;
-    m.objw[n] = m.objw[0];
-    { U6Combat::Act c = { U6Combat::ACT_CREATE, n, m.Z(n), m.Y(n), m.X(n), m.objw[n] }; s.acts.push_back(c); }
-    m.objw[0] = 0x58;
-    reloc(s, 0, 0xE, s.cy, s.cx, 1);
-    for(int i = 0; i < s.n; i++)
-        reloc(s, s.roster[i], s.z, s.cy, s.cx, 0);
-    return n;
 }
 
 }   // namespace U6Vehicle

@@ -309,7 +309,7 @@ void Party::u6_poke_roster(int k, uint8 a)
 {
  if(u6_pulling) { u6_roster_raw[k] = a; return; }   // plan 113l: the members are made of the bytes after the pull
  u6_raw_sync();
- const bool sel = k < num_in_party && game->get_player()->u6_selected_slot() == k;
+ const bool sel = k < num_in_party && !game->get_player()->u6_aboard() && game->get_player()->u6_selected_slot() == k;   // (plan 113o: aboard 2C54 is the count, whatever slot names record 0)
  uint16 cx = 0, cy = 0;
  if(sel) game->get_map_window()->u6_effect_centre(cx, cy);
  u6_roster_raw[k] = a;
@@ -336,6 +336,21 @@ void Party::u6_poke_name(int k, uint8 v)
     memcpy(member[n].name, u6_names_raw + n * 14, PARTY_NAME_MAX_LENGTH + 1);
     member[n].name[PARTY_NAME_MAX_LENGTH] = '\0';
    }
+}
+
+void Party::u6_board_raw()
+{
+ if(num_in_party < 16)
+   {
+    u6_roster_raw[num_in_party] = 0;
+    memcpy(u6_names_raw + num_in_party * 14, u6_names_raw, 14);
+    return;
+   }
+ if(!U6ObjListBridge::get()->active())
+   return;
+ u6_raw_sync();
+ U6ObjListBridge::get()->board_raw(num_in_party); // plan 113o O2
+ u6_past_refresh();
 }
 
 /* [U6 orig] plan 112t: with ds:8E50 past 16 every loop over the members reads on behind the roster: ds:3543, the worktype table's
@@ -1298,14 +1313,17 @@ void Party::u6_party_mode_reset()
 				member[p].actor->set_worktype(charmed_wt[p]);
 	}
 
+	// plan 113o O2c: past the 16th the roster names anyone (record 0 too) - 0x2B1AC's byte alone
+	const bool bytes = num_in_party > 16 && U6ObjListBridge::get()->active();
+	auto wt = [bytes](Actor *a, uint8 v) { if(bytes) a->u6_set_worktype_byte(v); else a->set_worktype(v); };
 	for(int p = 0; p < num_in_party; p++)
 	{
 		Actor *a = member[p].actor;
 		if(a->is_alive() == false)
-			a->set_worktype(0);
+			wt(a, 0);
 		else if(a->is_charmed() == false)
 		{
-			a->set_worktype(party_mode ? ACTOR_WT_FOLLOW : 0);
+			wt(a, party_mode ? ACTOR_WT_FOLLOW : 0);
 			if(party_mode)
 				a->set_combat_target(p);
 		}
@@ -1318,7 +1336,7 @@ void Party::u6_party_mode_reset()
 	if(designated)
 	{
 		u6_saved_wt = designated->get_worktype();                  // [U6 orig] 0x2B272: ds:2CC4 = its worktype after the loop
-		designated->set_worktype(ACTOR_WT_PLAYER);
+		wt(designated, ACTOR_WT_PLAYER);
 	}
 }
 
@@ -1623,6 +1641,8 @@ void Party::hide()
 
  for(i=0;i<num_in_party;i++)
   {
+   if(num_in_party > 16 && member[i].actor->get_actor_num() == 0 && game->get_game_type() == NUVIE_GAME_U6)
+     continue; // plan 113o O2: the roster's bytes name record 0, the vehicle
    member[i].actor->hide();
   }
 

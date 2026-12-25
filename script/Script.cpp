@@ -6419,7 +6419,7 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"select-bytes")) { // plan 113l (test only): ds:2C54, 2CC3, 2CC4 (set with an argument), the centre 2C56 / 2C58 / 2C5A
         Party *pa=g->get_party(); if(lua_gettop(L)>=2) pa->u6_set_saved_worktype((uint8)luaL_checkinteger(L,2));
         uint16 cx,cy; g->get_map_window()->u6_effect_centre(cx,cy); char t[80];
-        snprintf(t,sizeof(t),"%d %d %d %d %d %d",(int)g->get_player()->u6_selected_slot(),(int)(uint8)g->get_player()->u6_solo_member(),(int)pa->u6_saved_worktype(),cx,cy,b->model().level);
+        snprintf(t,sizeof(t),"%d %d %d %d %d %d",g->get_player()->u6_aboard() ? (int)pa->u6_count() : (int)g->get_player()->u6_selected_slot(),(int)(uint8)g->get_player()->u6_solo_member(),(int)pa->u6_saved_worktype(),cx,cy,b->model().level);
         lua_pushstring(L,t); return 1; }
     else if(!strcmp(op,"panel-refresh")) { g->get_view_manager()->u6_set_033a(); g->get_view_manager()->u6_panel_refresh(); return 0; } // plan 113n (test only): 033A = 1, 0x13A67
     else if(!strcmp(op,"panel-time")) { // plan 113n (test only): the clock's hour, day, month, the eclipse's timer; the moons of it
@@ -6430,8 +6430,9 @@ static int nscript_u6_selftest_effects(lua_State *L)
     else if(!strcmp(op,"ds-bytes")) { // plan 113l (test only, read-only): n bytes from ds:a ("--": not known)
         std::string s; char e[4]; const int a=luaL_checkinteger(L,2),n=luaL_checkinteger(L,3); for(int i=0;i<n;i++) { const int v=b->ds_get(a+i); if(v<0) s+="--"; else { snprintf(e,sizeof(e),"%02x",v&0xFF); s+=e; } }
         lua_pushstring(L,s.c_str()); return 1; }
-    else if(!strcmp(op,"slot-bytes")) { const U6ObjList::Mem &mm=b->model(); char t[80]; // plan 113o (test only, read-only): ds:06E8..06EF, 06F0, 06F2 - the loaded blocks
-        snprintf(t,sizeof(t),"%d %d %d %d %d %d",mm.slots[0],mm.slots[1],mm.slots[2],mm.slots[3],mm.win_origin,mm.win_level); lua_pushstring(L,t); return 1; }
+    else if(!strcmp(op,"slot-bytes")) { const U6ObjList::Mem &mm=b->model(); char t[160]; const uint16 *ms=mm.terrain.map.slots; // plan 113o (test only, read-only): ds:06E8..06EF, 06F0, 06F2 - the loaded blocks; 05D0..05D8: the map cache; 28C0, 2CC2
+        snprintf(t,sizeof(t),"%d %d %d %d %d %d %d %d %d %d %d %d %d",mm.slots[0],mm.slots[1],mm.slots[2],mm.slots[3],mm.win_origin,mm.win_level,mm.terrain.map.level,ms[0],ms[1],ms[2],ms[3],b->song_loaded(),(int)g->get_party()->is_in_combat_mode()); lua_pushstring(L,t); return 1; }
+    else if(!strcmp(op,"shown-actors")) { std::string t; char c[8]; snprintf(c,sizeof(c),"%d|",(int)g->get_player()->get_actor()->get_actor_num()); t=c; for(int i=0;i<0x100;i++) if(g->get_actor_manager()->get_actor((uint8)i)->is_visible()) { snprintf(c,sizeof(c),"%d ",i); t+=c; } lua_pushstring(L,t.c_str()); return 1; } // plan 113o O2 (test only, read-only)
     else if(!strcmp(op,"body-parts")) { std::string t; char c[80];   // plan 113o (test only, read-only): the large bodies' parts as nuvie has them - actor:record:x,y,z,type,frame,height in its square's list (-1: off the map)
         for(int i=0;i<256;i++) { Actor *a=Game::get_game()->get_actor_manager()->get_actor((uint8)i); std::list<Obj *> *l=a?a->get_surrounding_obj_list():NULL;
             for(std::list<Obj *>::iterator k=l?l->begin():std::list<Obj *>::iterator(); l && k!=l->end(); ++k) {

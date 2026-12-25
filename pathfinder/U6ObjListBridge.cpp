@@ -2193,7 +2193,7 @@ void U6ObjListBridge::music_select(bool on_foot)
     if(!sm || !sm->is_audio_enabled()) return;
     int z = shadow && m ? (int)(int16_t)m->level : (int)Game::get_game()->get_player()->get_actor()->get_z(), song;
     if(z == 5) song = 11;
-    else if(z == 0) { static const int surface[4] = { 8, 1, 5, 10 }; song = surface[NUVIE_RAND() % 4]; }
+    else if(z == 0) { static const int surface[4] = { 8, 1, 5, 10 }; const int k = NUVIE_RAND() % 4; song = surface[k]; if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST song draw %d\n", k); }
     else song = 9;
     Actor *sel = Game::get_game()->get_player()->get_actor();
     int t = sel ? sel->get_obj_n() : 0;
@@ -8365,7 +8365,7 @@ void U6ObjListBridge::hz_restore()
 bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*td_out)(void *, int), void *tc_out, int k_out,
                                     const int *roster, int n, bool aboard, bool corpser)
 {
-    if(!shadow || r < 0 || (r == 0 && aboard) || r >= 0x100)   // (plan 113l: record 0 on foot - ds:3543 as the 17th member's number)
+    if(!shadow || r < 0 || (r == 0 && aboard && Game::get_game()->get_party()->u6_count() <= 16) || r >= 0x100)   // (plan 113l: record 0 on foot - ds:3543 as the 17th member's number; 113o O2c: aboard too, it is gold on the map by then)
         return false;
     // [U6 orig] plan 109 #12b: in the on-foot alias's vehicle Use the roster is on the map already (Party::in_vehicle off):
     // the same projection onto the model's squares (0x274B5(1) -> 0x185BE's relocation and formation) and the selection of
@@ -8384,6 +8384,7 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
     // flag and the living members' own squares / visibility come back (by actor, not by slot)
     struct Saved { Actor *a; uint16 x, y; uint8 z; bool vis; int id; unsigned lifetime; };
     std::vector<Saved> saved;
+    int word0 = -1; uint8 stat0 = 0;                     // plan 113o O2c: actor 0 is nuvie's vehicle until the run's end
     Party *party = Game::get_game()->get_party();
     bool aboard_flag = aboard && party->is_in_vehicle();
     const bool proj = aboard_flag || alias_on_foot;
@@ -8398,11 +8399,16 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         {
             if(aboard_flag) party->u6_set_in_vehicle_raw(true);
             if(hz_player->get_actor() != hz_sel0) hz_player->u6_select_raw(hz_sel0);
-            for(size_t i = 0; i < saved.size(); i++)
-                if(saved[i].lifetime == actor_lifetime(saved[i].id) && am->get_actor((uint8)saved[i].id) == saved[i].a && saved[i].a->is_alive())
+            for(size_t i = saved.size(); i-- > 0; )      // (plan 113o O2c: backwards - a number named twice was saved twice)
+                if(saved[i].lifetime == actor_lifetime(saved[i].id) && am->get_actor((uint8)saved[i].id) == saved[i].a && (saved[i].a->is_alive() || saved[i].id == 0))
                 {
                     saved[i].a->u6_place(saved[i].x, saved[i].y, saved[i].z);
                     if(saved[i].vis) saved[i].a->show(); else saved[i].a->hide();
+                    if(saved[i].id == 0 && word0 >= 0)
+                    {
+                        U6Actor *u = static_cast<U6Actor *>(saved[i].a);
+                        u->u6_set_type_keep_frame(word0 & 0x3FF); u->u6_take_frame(word0 >> 10); u->u6_set_status_byte(stat0);
+                    }
                 }
         }
         m->move_flags = mf1; m->tile_damage = td1; m->tile_damage_ctx = tc1; m->dat06e6 = k1;
@@ -8498,6 +8504,8 @@ bool U6ObjListBridge::gather_hazard(int r, uint8_t *mf, uint8_t *mf_out, void (*
         {
             Saved sv = { ac, ac->get_x(), ac->get_y(), ac->get_z(), ac->is_visible(), a, actor_lifetime(a) };
             saved.push_back(sv);
+            if(a == 0) { if(word0 < 0) { word0 = u6_objw_actor(ac); stat0 = ac->u6_status_byte(); } }
+            else if(n > 16) bodies.push_back(ac);        // plan 113o O2c: a large body named by the roster is on the map too
             ac->u6_place(m->X(a), m->Y(a), m->Z(a));
             U6Actor *u = static_cast<U6Actor *>(ac);
             u->u6_set_type_keep_frame(m->objw[a] & 0x3FF);
@@ -12538,8 +12546,8 @@ try
         if(r < 0)
             { stop("vehicle: the vehicle object has no record after the update"); return false; }
     }
-    sync_payload();
-    vehicle_sync_status();
+    if(!vehicle_past_sync()) return false;
+    const bool past = veh_past = game->get_party()->u6_count() > 16;   // plan 113o O2: any actor can be named by the roster's bytes
     std::string why;
     // [U6 orig] plan 107c: the gathering 0x183B2(2) with its walking (U6Gather.h) on the copy (drawing the random
     // numbers), then on the live model (replaying them); the riders were dismounted by the engine before (plan 108b)
@@ -12552,6 +12560,7 @@ try
     GatherRun tg;
     tg.setup(this, t, ts, tfs(), basetile, &draws, false);
     tg.fresh = true; tg.pre = true;                      // plan 109i-42 §59: a structural preflight with its own draws
+    tg.doors_ok = past;
     t->move_flags = ts.move_flags; t->tile_damage = GatherRun::tile_damage; t->tile_damage_ctx = &tg; t->dat06e6 = 1;
     int c = U6Vehicle::center(ts, r);
     int del = c >= 0 ? U6Vehicle::board(ts, r) : -1;
@@ -12579,6 +12588,7 @@ try
     uint8_t *mf0 = m->move_flags; void (*td0)(void *, int) = m->tile_damage; void *tc0 = m->tile_damage_ctx; int k0 = m->dat06e6;
     // plan 109i-42 §59: the live gathering draws in place and runs 0x1B578's hazards where they happen
     lg.fresh = true; lg.hazard_gather = true;
+    lg.doors_ok = past;
     lg.mf_out = mf0; lg.td_out = td0; lg.tc_out = tc0; lg.k_out = k0;
     // [U6 orig] plan 109i-42 §115: the selected Avatar's death in this walk raises it inside the hit (0x2C559 0x2A8DA ->
     // 0x2A86A -> 0x1890C, §78); the walk then goes on to the castle centre and 0x273CB puts record 0 there. Ships, skiffs,
@@ -12645,9 +12655,15 @@ try
     // nuvie places the vehicle actor there (U6UseCode::use_boat). [U6 orig] plan 109i-42 §223: a ship too - 0x2722E leaves
     // its two hull records where they were; the ship's parts are then the model's picks there (vehicle_ship_parts)
     hz_home.clear();
-    lg.commit_dead();                                    // plan 113l
-    veh_gather.clear();
-    for(int i = 0; i < s.n; i++)
+    if(past) veh_dead = lg.died; else lg.commit_dead();  // plan 113l
+    veh_gather.clear(); veh_wt.clear();
+    for(int a = 1; past && a < 0x100; a++)               // plan 113o O2: every number the run read
+        if(lg.g.seen[a] || std::find(lg.g.roster, lg.g.roster + lg.g.n, a) != lg.g.roster + lg.g.n)
+        {
+            GatherOut go = { a, m->objw[a], s.move_flags[a], m->astat[a] };
+            veh_gather.push_back(go); game->get_actor_manager()->get_actor((uint8)a)->u6_set_mpts(lg.g.mpts[a]);
+        }
+    for(int i = 0; i < s.n && !past; i++)
     {
         int a = s.roster[i];
         GatherOut go = { a, m->objw[a], s.move_flags[a], m->astat[a] };
@@ -12658,6 +12674,8 @@ try
     veh_obj = veh_freed ? NULL : veh_reused ? veh_reused : vehicle;
     // the deletion is bound now: an update inside the transaction (Player::set_actor) must not find it pending
     bind_events();
+    veh_doors = lg.door_log;
+    if(!vehicle_past_project()) return false;
     txn_begin(U6OL_VEHICLE);
     if(!vehicle_cargo_apply(s)) { txn_end(); return false; }
     if(getenv("U6_OBJLIST_TRACE"))
@@ -12706,6 +12724,8 @@ try
         { stop("vehicle: the ghost record 0's Use inside another operation"); return false; }
     Game *game = Game::get_game();
     const int t0 = m->objw[0] & 0x3FF;
+    if(game->get_party()->u6_count() > 16)
+        { vehicle_untranslated("using the ghost record 0 with more than 16 in the party (not translated)"); return false; }
     if(game->get_party()->is_in_vehicle() || !ghost0)
         { stop("vehicle: the ghost record 0's Use while aboard or without the ghost"); return false; }
     // (plan 109 §502: the inflated balloon 0x1A7 too - one tile, no hulls; 0x2722E's only type branch is the ship's fore search)
@@ -12800,7 +12820,7 @@ try
         { hz_restore(); stop("vehicle: the ghost Use's live gathering met what its copy did not"); return false; }
     hz_home.clear();
     lg.commit_dead();                                    // plan 113l
-    veh_gather.clear();
+    veh_past = false; veh_gather.clear(); veh_wt.clear();
     for(int i = 0; i < s.n; i++)
     {
         int a = s.roster[i];
@@ -12859,6 +12879,32 @@ catch(const CallCancelled &cancel)
     return false;
 }
 
+// plan 113o O2: before a boarding / a switch: the bodies, words and status of all that the roster can name; aboard the selected record must
+// be 0 still (ds:3533[8E50] is a byte others can write past the 16th)
+bool U6ObjListBridge::vehicle_past_sync()
+{
+    Party *party = Game::get_game()->get_party();
+    const int n = party->u6_count();
+    veh_past = false; veh_gather.clear(); veh_dead.clear(); veh_wt.clear(); veh_doors.clear(); body_out.clear();
+    if(n > 16 && party->is_in_vehicle() && ds_get(0x3533 + n) != 0)
+        { vehicle_untranslated("another record than 0 selected aboard (ds:3533[8E50] was written: not translated)"); return false; }
+    for(int i = 1; n > 16 && i < 0x100 && shadow; i++) body_sync(Game::get_game()->get_actor_manager()->get_actor((uint8)i));
+    if(!shadow) return false;
+    sync_payload();
+    if(n > 16) status_sync_gather(); else vehicle_sync_status();
+    return shadow;
+}
+
+bool U6ObjListBridge::vehicle_past_project()
+{
+    if(!veh_past) return shadow;
+    std::vector<Actor *> bodies;
+    for(size_t i = 0; i < veh_gather.size(); i++) bodies.push_back(Game::get_game()->get_actor_manager()->get_actor((uint8)veh_gather[i].a));
+    if(!doors_project(veh_doors) || !body_project(bodies)) return false;
+    body_out.clear();
+    return shadow;
+}
+
 void U6ObjListBridge::vehicle_board_end()
 {
     if(!in_txn(U6OL_VEHICLE))
@@ -12880,11 +12926,51 @@ void U6ObjListBridge::vehicle_board_end()
     vehicle_aboard_check();
 }
 
+// 0x2C14F(0, roster[0])'s part nuvie's vehicle actor did not take - before the name's 14 bytes (plan 113o O2c: 36 members put them on ds:342F)
+void U6ObjListBridge::vehicle_rec0_stats()
+{
+    if(!veh_rec0_set) return;
+    Game *game = Game::get_game();
+    Actor *v = game->get_actor_manager()->get_actor(0);
+    // [U6 orig] plan 109 §510: 0x2722E:52-58 - 0x2C14F(0, roster[0]) copies the leader's object flags (A0AB), status (9FAB),
+    // [U6 orig] movement flags (4D4C), schedule index (9491) and target (342F) too, then A0AB &= 0xDD and status & 0x9F |
+    // [U6 orig] 0xC0: the model's record 0 (U6Vehicle.h) - nuvie's vehicle actor took the stats only. Its 0x80 stays nuvie's
+    // [U6 orig] (record 0's party bit is read through the model where it matters, e.g. the target status above)
+    veh_rec0_set = false;
+    Actor *l = veh_rec0_leader > 0 && veh_rec0_leader < 0x100 ? game->get_actor_manager()->get_actor((uint8)veh_rec0_leader) : NULL;
+    v->u6_set_obj_flags_byte((uint8)((m->flags[0] & ~0x18) | (v->u6_obj_flags_byte() & 0x18)));
+    v->u6_set_status_byte((uint8)((m->astat[0] & ~0x80) | (v->u6_status_byte() & 0x80)));
+    v->set_movement_flags(veh_rec0_mf);
+    if(l)
+    {
+        tab_put(2, 0, tab_get(2, veh_rec0_leader));
+        v->set_combat_target(l->get_combat_target());
+    }
+    if(getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST vehicle record 0 from %d: flags %02x status %02x movement %02x\n", veh_rec0_leader,
+                v->u6_obj_flags_byte(), v->u6_status_byte(), v->get_movement_flags());
+}
+
+// [U6 orig] plan 113o O2b: 0x349D2 - the balloon just left becomes 0x1A4
+void U6ObjListBridge::vehicle_folded(Obj *o)
+{
+    const int r = shadow ? obj_record(o) : -1;
+    if(r >= 0) m->objw[r] = u6_objw(o);
+}
+
+// [U6 orig] plan 113o O2c: 0x34854 -> 0x25D7F reads each square it tries with 0x18C09 (the window, else the map cache)
+void U6ObjListBridge::land_read(int x, int y, int z)
+{
+    if(shadow) terrain_tile(*m, z, y, x);
+}
+
 /* [U6 orig] the state after a boarding (0x2722E): record 0 is nuvie's vehicle actor, the party in record 0's inventory,
  * the ship's parts bound; plan 107c: the gathering's results put on the party members (sleep / paralysis cleared,
  * a sleeper's base word, the facing of their walk, the movement flags) */
 void U6ObjListBridge::vehicle_aboard_check()
 {
+    if(!shadow) return;
+    m->bdd8 = m->level;                                  // [U6 orig] plan 113o O2: 0x274A0's 0x1CB82 (its rectangle query 0x19E9E writes ds:BDD8)
     char b[220];
     Game *game = Game::get_game();
     Actor *v = game->get_actor_manager()->get_actor(0);
@@ -12892,28 +12978,33 @@ void U6ObjListBridge::vehicle_aboard_check()
         { stop("vehicle: nuvie destroyed a bound object the model kept"); return; }
     if(m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z() || (m->flags[0] & 0x18) != 0)
         { snprintf(b, sizeof(b), "vehicle: record 0 (word %x at %d,%d,%d) is not nuvie's vehicle actor (word %x at %d,%d,%d)", m->objw[0], m->X(0), m->Y(0), m->Z(0), u6_objw_actor(v), v->get_x(), v->get_y(), v->get_z()); stop(b); return; }
-    if(veh_rec0_set)
-    {
-        // [U6 orig] plan 109 §510: 0x2722E:52-58 - 0x2C14F(0, roster[0]) copies the leader's object flags (A0AB), status (9FAB),
-        // [U6 orig] movement flags (4D4C), schedule index (9491) and target (342F) too, then A0AB &= 0xDD and status & 0x9F |
-        // [U6 orig] 0xC0: the model's record 0 (U6Vehicle.h) - nuvie's vehicle actor took the stats only. Its 0x80 stays nuvie's
-        // [U6 orig] (record 0's party bit is read through the model where it matters, e.g. the target status above)
-        veh_rec0_set = false;
-        Actor *l = veh_rec0_leader > 0 && veh_rec0_leader < 0x100 ? game->get_actor_manager()->get_actor((uint8)veh_rec0_leader) : NULL;
-        v->u6_set_obj_flags_byte((uint8)((m->flags[0] & ~0x18) | (v->u6_obj_flags_byte() & 0x18)));
-        v->u6_set_status_byte((uint8)((m->astat[0] & ~0x80) | (v->u6_status_byte() & 0x80)));
-        v->set_movement_flags(veh_rec0_mf);
-        if(l)
-        {
-            tab_put(2, 0, tab_get(2, veh_rec0_leader));
-            v->set_combat_target(l->get_combat_target());
-        }
-        if(getenv("U6_OBJLIST_TRACE"))
-            fprintf(stderr, "U6OBJLIST vehicle record 0 from %d: flags %02x status %02x movement %02x\n", veh_rec0_leader,
-                    v->u6_obj_flags_byte(), v->u6_status_byte(), v->get_movement_flags());
-    }
+    vehicle_rec0_stats();
     Party *party = game->get_party();
-    for(int i = 0; i < party->get_party_size(); i++)
+    if(veh_past)
+    {
+        // plan 113o O2: what the roster's bytes named - in record 0's inventory, or (not named any more at the end) left on level 0xF
+        veh_past = false;
+        for(size_t i = 0; i < veh_gather.size(); i++)
+        {
+            const GatherOut &go = veh_gather[i];
+            Actor *ac = game->get_actor_manager()->get_actor((uint8)go.a);
+            ac->set_movement_flags(go.mf);
+            if(i < veh_wt.size() && !wt_moved()) ac->u6_set_worktype_byte(veh_wt[i]);
+            const bool in = (m->flags[go.a] & 0x18) != 0;
+            if(!in) ac->u6_place((uint16)m->X(go.a), (uint16)m->Y(go.a), (uint8)m->Z(go.a));
+            if(in || m->Z(go.a) >= 0xE || m->objw[go.a] == 0) ac->hide(); else ac->show();
+            if(veh_dead.count(go.a) || ((go.st & 0x10) && !ac->is_alive() && !party->contains_actor(ac))) continue;
+            ac->u6_set_status_byte(go.st);
+            U6Actor *u = static_cast<U6Actor *>(ac);
+            if(u6_objw_actor(ac) != m->objw[go.a])
+            {
+                u->u6_set_type_keep_frame(m->objw[go.a] & 0x3FF);
+                u->u6_take_frame((m->objw[go.a] >> 10) & 0x3F);
+            }
+        }
+        veh_gather.clear(); veh_dead.clear(); veh_wt.clear();
+    }
+    else for(int i = 0; i < party->get_party_size(); i++)
     {
         int a = party->get_actor(i)->get_actor_num();
         if((m->flags[a] & 0x18) != 0x10 || m->parent(a) != 0)
@@ -12933,7 +13024,7 @@ void U6ObjListBridge::vehicle_aboard_check()
         if(u6_objw_actor(ac) != go.objw)
             { snprintf(b, sizeof(b), "vehicle: party member %d's word %x differs from the model's %x", go.a, u6_objw_actor(ac), go.objw); stop(b); return; }
     }
-    veh_gather.clear();
+    veh_gather.clear(); veh_wt.clear();
     std::list<Obj *> *l = v->get_surrounding_obj_list();
     for(std::list<Obj *>::iterator it = l ? l->begin() : std::list<Obj *>::iterator(); l && it != l->end(); it++)
         if(obj_record(*it) < 0)
@@ -12990,6 +13081,7 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
 
     gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
     gather_made = &vs.left;
+    gr.doors_ok = gr.g.past16;                           // plan 113o O2c
     int del = -1, c = -1;
     if(target >= 0)
     {
@@ -13069,14 +13161,30 @@ bool U6ObjListBridge::vehicle_sequence(U6ObjList::Mem *x, std::vector<int> &draw
     }
     if(live)
     {
-        gr.commit_dead();                                // plan 113l
+        if(gr.g.past16 && !aliasT) v->set_hp((uint8)vs.hp0);   // plan 113o O2c: the old vehicle's object is made of it (274B5:12, before any hit)
+        veh_past = gr.g.past16;
+        if(veh_past) veh_dead = gr.died; else gr.commit_dead();   // plan 113l
         veh_cargo.cargo = vs.cargo; veh_cargo.cargo_words = vs.cargo_words;
-        veh_gather.clear();
-        for(int i = 0; i < vs.n; i++)
+        veh_gather.clear(); veh_wt.clear();
+        for(int a = 1; veh_past && a < 0x100; a++)       // plan 113o O2c: every number the run read (0x13B62 gave them worktypes)
+            if(gr.g.seen[a])
+            {
+                GatherOut go = { a, x->objw[a], vs.move_flags[a], x->astat[a] };
+                veh_gather.push_back(go); veh_wt.push_back((uint8)U6Gather::wt_of(gr.g, a));
+                Game::get_game()->get_actor_manager()->get_actor((uint8)a)->u6_set_mpts(gr.g.mpts[a]);
+            }
+        if(veh_past)
+        {
+            veh_doors = gr.door_log;
+            Game::get_game()->get_party()->u6_set_saved_worktype((uint8)gr.g.d2cc4);
+            if(wt_moved()) gr.wt_flush();
+        }
+        for(int i = 0; i < vs.n && !veh_past; i++)
         {
             int a = vs.roster[i];
             GatherOut go = { a, x->objw[a], vs.move_flags[a], x->astat[a] };
             veh_gather.push_back(go);
+            if(!gr.died.count(a)) Game::get_game()->get_actor_manager()->get_actor((uint8)a)->u6_set_mpts(gr.g.mpts[a]);   // plan 113o O2c: 0x26F03's DEX
         }
         // plan 109 §510 (codex): the sequence's 0x2722E made record 0 again by 0x2C14F(0, roster[0])
         veh_rec0_set = true; veh_rec0_mf = vs.move_flags[0]; veh_rec0_leader = vs.roster[0];
@@ -13106,15 +13214,14 @@ try
         if(m->objw[tr] != u6_objw_actor(t) || (m->flags[tr] & 0x18) != 0 || m->X(tr) != t->get_x() || m->Y(tr) != t->get_y() || m->Z(tr) != t->get_z())
             { stop("vehicle: the alias's member is not where the model has its record when switching"); return false; }
     }
-    else if((!alias0 && !vehicle_aboard_model()) || m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z())
+    else if((!alias0 && !vehicle_aboard_model() && !(Game::get_game()->get_party()->u6_count() > 16 && word0_aboard())) || m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z())
         { stop("vehicle: record 0 is not nuvie's vehicle when switching"); return false; }
     int r = obj_record(target);
     if(r < 0)
         { stop("vehicle: the target has no record"); return false; }
     if(tf.size() < 0x800)
         { stop("vehicle: no flags1 table"); return false; }
-    sync_payload();
-    vehicle_sync_status();
+    if(!vehicle_past_sync()) return false;
     std::string why;
     std::vector<int> draws;
     int made, del;
@@ -13149,6 +13256,7 @@ try
             fprintf(stderr, "U6OBJLIST vehicle switch: the old vehicle record %d reused by object type %x frame %d\n", made, y->obj_n, y->frame_n);
     }
     bind_events();
+    if(!vehicle_past_project()) return false;
     txn_begin(U6OL_VEHICLE);
     if(!vehicle_cargo_apply(veh_cargo)) { txn_end(); return false; }
     if(boarded) *boarded = original_target;
@@ -14760,8 +14868,7 @@ try
         { stop("vehicle: record 0 is not nuvie's vehicle when leaving into the skiff"); return false; }
     if(tf.size() < 0x800)
         { stop("vehicle: no flags1 table"); return false; }
-    sync_payload();
-    vehicle_sync_status();
+    if(!vehicle_past_sync()) return false;
     std::string why;
     std::vector<int> draws;
     int made, del;
@@ -14777,6 +14884,7 @@ try
     veh_obj = rec_obj[del];
     veh_new = made;
     bind_events();
+    if(!vehicle_past_project()) return false;
     txn_begin(U6OL_VEHICLE);
     if(!vehicle_cargo_apply(veh_cargo)) { txn_end(); return false; }
     if(selected) *selected = original_skiff;
@@ -14866,58 +14974,157 @@ bool U6ObjListBridge::vehicle_leave()
         { stop("vehicle: leaving inside another operation"); return false; }
     Game *game = Game::get_game();
     Actor *v = game->get_actor_manager()->get_actor(0);
-    if(!vehicle_aboard_model() || m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z())
-        { stop("vehicle: record 0 is not nuvie's vehicle when leaving"); return false; }
+    if((!vehicle_aboard_model() && !word0_aboard()) || m->objw[0] != u6_objw_actor(v) || m->X(0) != v->get_x() || m->Y(0) != v->get_y() || m->Z(0) != v->get_z())
+        { stop("vehicle: record 0 is not nuvie's vehicle when leaving"); return false; }   // (plan 113o: any word, 0x274B5 does not ask)
     {
         // [U6 orig] plan 109i-41a-2: 0x274B5 places the vehicle object and the party at the centre ds:2C56/2C58
         uint16 cx, cy; game->get_map_window()->u6_effect_centre(cx, cy);
         if(cx != v->get_x() || cy != v->get_y())
             { vehicle_untranslated("leaving with the centre off the vehicle's square (0x274B5 uses the centre)"); return false; }
     }
-    std::string why;
-    U6Vehicle::State ts;
-    U6ObjList::Mem *t = new U6ObjList::Mem(*m);
-    if(!u6ol_vehicle_state(ts, t, tfs(), basetile, why))
-        { delete t; stop(why); return false; }
-    ts.cx = v->get_x(); ts.cy = v->get_y();
-    int n = U6Vehicle::leave(ts);
-    if(n < 0 || ts.undefined || t->pred_fail || t->ub_events || t->uninit || t->hang)
-        why = "vehicle: undefined behaviour in the model (leaving)";
-    delete t;
-    if(!why.empty())
-        { stop(why); return false; }
-    U6Vehicle::State s;
-    u6ol_vehicle_state(s, m, tfs(), basetile, why);
-    s.cx = v->get_x(); s.cy = v->get_y();
-    veh_new = U6Vehicle::leave(s);
-    bind_events();
+    // [U6 orig] plan 113o O2b: 0x274B5:11 T = ds:3533[8E50] as it is now - past the 16th a byte something else can write
+    if(!vehicle_past_sync()) return false;
+    status_sync_gather();
     veh_leave = true;
     txn_begin(U6OL_VEHICLE);
     return true;
 }
 
-void U6ObjListBridge::vehicle_leave_end(Obj *obj)
+/* [U6 orig] plan 113o O2b: 0x274B5(1) whole with 0x185BE(2) - nuvie's party has left the vehicle, slot 0 selected, obj the vehicle's object on
+ * the centre; tried on a copy, then the live model, then nuvie's actors take the results (the end of teleport_wrapper). false: stopped */
+bool U6ObjListBridge::vehicle_leave_end(Obj *obj, int cx, int cy)
+try
 {
     if(!in_txn(U6OL_VEHICLE))
-        return;
+        return false;
+    CallOwner owner(this);
     txn_end();
     veh_leave = false;
     if(!shadow)
-        return;
-    char b[200];
+        return false;
     if(!veh_destroyed.empty())
+        { stop("vehicle: nuvie destroyed objects while leaving"); return false; }
+    if(!obj || !obj->is_on_map())
+        { stop("vehicle: the left vehicle object is not on the map"); return false; }
+    Game *game = Game::get_game();
+    Party *party = game->get_party();
+    ActorManager *am = game->get_actor_manager();
+    char b[200];
+    const int cz = m->level;
+    std::string why;
+    std::vector<int> draws;
+    std::vector<GatherOut> outs;
+    std::vector<uint8> wt_out, mp_out;
+    std::set<int> dead_run;
+    bool past = false;
+    uint8 saved_wt = 0;
+    int n = -1;
+    hz_home.clear(); body_out.clear();
+    tele_parking = true;                                 // (the selected record waits in record 0 until 0x185BE)
+    CallCleanup parking(owner, [&]() { tele_parking = false; });
+    for(int pass = 0; pass < 2 && why.empty(); pass++)
     {
-        stop("vehicle: nuvie destroyed objects while leaving"); return;
+        const bool live = pass == 1;
+        std::unique_ptr<U6ObjList::Mem> trial(live ? NULL : new U6ObjList::Mem(*m));
+        U6ObjList::Mem *x = live ? m : trial.get();
+        U6Vehicle::State vs;
+        if(!u6ol_vehicle_state(vs, x, tfs(), basetile, why))
+            break;
+        vs.cx = cx; vs.cy = cy; vs.hp0 = obj->qty; vs.leaving = true;
+        GatherRun gr;
+        gr.setup(this, x, vs, tfs(), basetile, &draws, live);
+        gr.g.cx = cx; gr.g.cy = cy; gr.g.cz = cz;
+        gr.g.f2cc2 = party->is_in_combat_mode() ? 1 : 0;
+        gr.copy = !live; gr.native_update = live;
+        gr.fresh = true; gr.pre = !live;
+        gr.tele_form = true;
+        uint8_t *mf0 = x->move_flags; void (*td0)(void *, int) = x->tile_damage; void *tc0 = x->tile_damage_ctx; int k0 = x->dat06e6;
+        gr.mf_out = mf0; gr.td_out = td0; gr.tc_out = tc0; gr.k_out = k0;
+        {
+            GatherScope scope(this, x, live);
+            x->move_flags = vs.move_flags; x->tile_damage = GatherRun::tile_damage; x->tile_damage_ctx = &gr; x->dat06e6 = 1;
+            gather_made = &vs.left;
+            n = U6Vehicle::leave_full(vs, 1, NULL);
+            scope.restore();
+        }
+        if(!gr.hz_why.empty())
+            why = "vehicle: leaving: " + gr.hz_why;
+        else if(gr.damage)
+            why = "vehicle: leaving: not translated: a party member forms over a damaging square (0x12F9B)";
+        else if(gr.fail)
+            why = "vehicle: leaving: not translated: a corpser, a rider or an unloaded square in the formation";
+        else if(n < 0 || vs.undefined || gr.g.undefined || x->pred_fail || x->ub_events || x->uninit || x->hang)
+            why = "vehicle: undefined behaviour in the model (leaving)";
+        else if(gather_refused_contained(gr.g, x, f4c_contained))
+            why = "vehicle: leaving: not translated: a refused relocation (0x1B26F -1) left a party member contained";
+        else if(live && gr.at != draws.size())
+            why = "vehicle: leaving: the live formation drew other random numbers than the trial";
+        if(!live || !why.empty())
+            continue;
+        for(int i = 0; i < 0x100; i++)
+        {
+            const int r = gr.g.past16 ? i : i < gr.g.n ? gr.g.roster[i] : -1;
+            if(r < 0 || (gr.g.past16 && !gr.g.seen[r])) continue;
+            const GatherOut go = { r, x->objw[r], vs.move_flags[r], x->astat[r] };
+            outs.push_back(go); wt_out.push_back((uint8)U6Gather::wt_of(gr.g, r)); mp_out.push_back(gr.g.mpts[r]);
+        }
+        saved_wt = gr.g.d2cc4 & 0xFF;
+        dead_run = gr.died; past = gr.g.past16;          // (a death can have left 16)
+        if(!gr.g.past16) gr.commit_dead();
+        if(wt_moved()) gr.wt_flush();
     }
-    int n = veh_new;
-    if(n < 0 || !obj || !obj->is_on_map())
-        { stop("vehicle: the left vehicle object is not on the map"); return; }
-    m->objw[n] = u6_objw(obj);                           // a balloon is folded (0x349D2: 0x1A4) - nuvie's word
+    sel_unlend();
+    if(!why.empty())
+        { stop(why); return false; }
     map_made(n, obj);                                    // (plan 112p)
-    if(!shadow || n < 0x100) { if(shadow) verify(); return; }
-    if((m->qty[n] & 0xFF) != (obj->qty & 0xFF) || m->X(n) != obj->x || m->Y(n) != obj->y || m->Z(n) != obj->z)
-        { snprintf(b, sizeof(b), "vehicle: the left vehicle (record %d qty %d at %d,%d,%d) differs from nuvie's object (qty %d at %d,%d,%d)", n, m->qty[n] & 0xFF, m->X(n), m->Y(n), m->Z(n), obj->qty, obj->x, obj->y, obj->z); stop(b); return; }
+    if(!shadow) return false;
+    if(m->objw[n] != u6_objw(obj) || (m->qty[n] & 0xFF) != (obj->qty & 0xFF) || m->X(n) != obj->x || m->Y(n) != obj->y || m->Z(n) != obj->z)
+    {
+        snprintf(b, sizeof(b), "vehicle: the left vehicle (record %d word %x qty %d at %d,%d,%d) differs from nuvie's object (word %x qty %d at %d,%d,%d)",
+                 n, m->objw[n], m->qty[n] & 0xFF, m->X(n), m->Y(n), m->Z(n), u6_objw(obj), obj->qty, obj->x, obj->y, obj->z);
+        stop(b); return false;
+    }
+    bind_events();
+    std::vector<Actor *> bodies;
+    for(size_t i = 0; i < outs.size(); i++)
+    {
+        const GatherOut &go = outs[i];
+        Actor *a = am->get_actor((uint8)go.a);
+        const bool dead = !a->is_alive() && !(party->contains_actor(a) && a != party->get_actor(0));
+        if(past && dead_run.count(go.a) && dead)
+            { a->set_movement_flags(go.mf); a->u6_set_mpts(mp_out[i]); continue; }   // (nuvie's death result stands)
+        if(past) { if(!body_project(std::vector<Actor *>(1, a), true)) return false; bodies.push_back(a); }
+        a->u6_place((uint16)m->X(go.a), (uint16)m->Y(go.a), (uint8)m->Z(go.a));
+        if((go.st & 0x10) && !past && dead)
+            continue;
+        a->u6_set_status_byte(go.st);
+        U6Actor *u = static_cast<U6Actor *>(a);
+        u->u6_set_type_keep_frame(go.objw & 0x3FF);
+        u->u6_take_frame((go.objw >> 10) & 0x3F);
+        a->set_movement_flags(go.mf);
+        if(!wt_moved()) a->u6_set_worktype_byte(wt_out[i]);
+        a->u6_set_mpts(mp_out[i]);
+        if(m->Z(go.a) >= 0xE || ((go.st & 0x10) && dead) || go.objw == 0) a->hide(); else a->show();
+        if(u6_objw_actor(a) != go.objw)
+            { snprintf(b, sizeof(b), "vehicle: leaving: actor %d's word %x differs from the model's %x", go.a, u6_objw_actor(a), go.objw); stop(b); return false; }
+    }
+    if(!body_project(bodies)) return false;
+    body_out.clear();
+    hz_home.clear();
+    game->get_player()->set_party_mode(party->get_actor(0), wt_moved());
+    for(size_t i = 0; i < outs.size() && !wt_moved(); i++)
+        am->get_actor((uint8)outs[i].a)->u6_set_worktype_byte(wt_out[i]);
+    party->u6_set_saved_worktype(saved_wt);
+    tele_parking = false;
+    game->get_map_window()->centerMapOnActor(game->get_player()->get_actor());
     verify();
+    return shadow;
+}
+catch(const CallCancelled &cancel)
+{
+    if(cancel.owner.same()) { hz_restore(); sel_unlend(); }
+    sel_lent = false;
+    return false;
 }
 
 // ---- plan 108: mounting and dismounting a horse -----------------------------------------------------------------
@@ -16633,6 +16840,33 @@ bool U6ObjListBridge::roster_append(int slot, int a, const char *name)
     return shadow && omon_sync();
 }
 
+// [U6 orig] plan 113o O2: 0x27463..0x2749C after a boarding with 16 or more: ds:3533[n] = 0 and the first name's 14 bytes to ds:3236 + 14n,
+// one by one - the worktypes' pointer, DEX, INT, the records' words (n = 21 / 22: the vehicle's own)
+bool U6ObjListBridge::board_raw(int n)
+{
+    vehicle_rec0_stats();
+    if(!shadow) return false;
+    {
+        struct Busy { bool &b; bool w; Busy(bool &x) : b(x), w(x) { b = true; } ~Busy() { b = w; } } busy(omon_busy);
+        if(!ds_poke(0x3533 + n, 0)) return false;
+        for(int c = 0; c < 14 && shadow; c++)
+        {
+            const int v = ds_get(0x3236 + c);
+            if(v < 0) { stop("vehicle: the first name's bytes are not known (not translated)"); return false; }
+            if(!ds_poke(0x3236 + 14 * n + c, v)) return false;
+        }
+    }
+    if(!shadow || !omon_sync()) return false;
+    U6Actor *v = static_cast<U6Actor *>(Game::get_game()->get_actor_manager()->get_actor(0));
+    if(u6_objw_actor(v) != m->objw[0])
+    {
+        v->u6_set_type_keep_frame(m->objw[0] & 0x3FF);
+        v->u6_take_frame((m->objw[0] >> 10) & 0x3F);
+    }
+    if(ds_get(0x3533 + n) != 0) { stop("vehicle: the first name's bytes name another selected record (not translated)"); return false; }
+    return shadow;
+}
+
 // [U6 orig] plan 113l L5: 0x1890C when the party is or becomes larger than 16: an append (0x1EF66) writes over the worktypes' pointer, DEX
 // and the records' words, which the next raises, the 0x9B test and the roster loop read - so each step is made before the next one.
 // false: stopped on the way (nuvie's own resurrection takes the rest)
@@ -17044,6 +17278,7 @@ bool U6ObjListBridge::omon_sync()
             a->u6_set_obj_flags_byte((uint8)(m->flags[q] & ~0x18));
             if(a->get_x() != m->X(q) || a->get_y() != m->Y(q) || a->get_z() != m->Z(q)) { a->u6_place((uint16)m->X(q), (uint16)m->Y(q), (uint8)m->Z(q)); moved = true; }
             if(none) { m->unlinked[q] = true; if(!m->reachable(q)) a->hide(); }   // a free record with a word: 0x13305 / 0x2AB7A go by number
+            else if(st && in_txn(U6OL_VEHICLE)) { }       // (plan 113o O2: aboard)
             else if(st && !f4c_offchain.count(q)) { f4c_slime.insert(q); a->hide(); moved = true; }   // no square search finds it
             else if(!st && f4c_slime.erase(q)) { a->show(); moved = true; }
             continue;

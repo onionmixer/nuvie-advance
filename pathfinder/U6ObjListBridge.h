@@ -567,6 +567,10 @@ public:
     // and cursor); -1 not used (nuvie's native formation runs), 0 stopped, 1 done
     int step_formation(Actor *anchor);
     int step_formation_past(Actor *anchor);        // plan 113o: ... of more than 16
+    bool board_raw(int n);                // plan 113o O2
+    bool veh_past = false; std::set<int> veh_dead; std::vector<uint8> veh_wt; std::vector<int> veh_doors;
+    bool vehicle_past_sync(); bool vehicle_past_project(); void vehicle_rec0_stats();
+    void land_read(int x, int y, int z); void vehicle_folded(Obj *o);
     // plan 113o: a large body's parts in a run of more than 16 - where the model has their records; body_out: as they stood before it
     struct BodyHome { int a; unsigned epoch, lifetime; Obj *o; uint16 x, y; uint8 z, frame; };
     std::vector<BodyHome> body_out;
@@ -619,7 +623,7 @@ public:
     bool vehicle_exit_skiff(Obj **selected = NULL); // 109g: return the original list's selected skiff to the caller
     void vehicle_sequence_end(Obj *made);
     bool vehicle_leave();
-    void vehicle_leave_end(Obj *obj);
+    bool vehicle_leave_end(Obj *obj, int x, int y);
     void vehicle_untranslated(const char *what) { if(shadow) stop(std::string("vehicle: not translated yet: ") + what); }
     // [U6 orig] plan 108: mounting 0x34B93 / 0x34AC1 and dismounting 0x34C80 (U6Horse.h), decided on a copy, made on the
     // model before nuvie changes its objects in a HORSE transaction; *_end binds and compares. horse_dismount gives
