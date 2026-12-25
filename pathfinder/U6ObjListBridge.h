@@ -560,6 +560,8 @@ public:
     bool teleport_wrapper0(int x, int y, int z);   // [U6 orig] plan 109i-42-1: 0x18668 in mode 0
     bool sel_lent = false;                               // plan 113m M2: Player's actor is slot 0 for a hit in the formation
     void sel_unlend();
+    bool run_view(const U6ObjList::Mem &x, U6Render::State &state, uint8 *mf, uint16 cx, uint16 cy, bool full);   // plan 113m M3
+    const U6Render::State &run_view_state() const { return render_state; }
     // [U6 orig] plan 109i-42 §124: 0x2787E's 0x26F03(0, roster[2C54]) on the model (a death inside: §68's roster compaction
     // and cursor); -1 not used (nuvie's native formation runs), 0 stopped, 1 done
     int step_formation(Actor *anchor);

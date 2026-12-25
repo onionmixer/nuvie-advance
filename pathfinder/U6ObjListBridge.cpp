@@ -11678,7 +11678,7 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
                   mf_out(0), td_out(0), tc_out(0), k_out(0), leader(0), last_danger(false), f17a3(0),
                   f033c(0), face_(0), fresh(false), pre(false), hazard_gather(false), hazards(false), aboard(false), sel_update(false), step_form(false), aborted_run(false), rider_party(false), pre_hazard(false), corpser_ran(false), allow_avatar(false), avatar_path(false), vsp(0),
                   keep_rec(-1), keep_w(0), keep_x(0), keep_y(0), keep_z(0), keep_obj(0), lcg(0x10942) {}
-    ~GatherRun() { delete face_; }
+    ~GatherRun() { delete face_; if(pic_full && owner.same()) b->effect_pending(1); }
     void setup(U6ObjListBridge *br, U6ObjList::Mem *mem, U6Vehicle::State &vs, const U6ObjListBridge::TileFlags &tf,
                const std::vector<uint16> &bt, std::vector<int> *d, bool rep_)
     {
@@ -11784,20 +11784,31 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
     bool wt_put[0x100] = { false };                       // written there since the last flush
     uint8_t *wt_cell(int a) { return b->wt_moved() ? U6ObjListBridge::run_cell(b->ref_lin(0, a), *s, g.move_flags, bo, mpts, dex) : NULL; }
     void wt_wrote(int a) { wt_put[a & 0xFF] = true; }
-    // 0x18559 / 0x184A5 / 0x184D9 / 0x1860C / 0x18637: 0x12C6C - its counter and tiles (0x12023; the actors' own frames and the picture
-    // are not made here). plan 113l: worktypes that are pixels of the screen would change with the picture
+    // 0x184A0 / 0x184D4 / 0x18554 / 0x18607 / 0x18632: 0x1CB82, then 0x12C6C - 0x18F86 when ds:17B0 asks for it, 0x12023's counter and
+    // tiles (ds:033E is 0 here: no actor's own frame changes), 0x1297E(1) (plan 113m M3: the picture on the screen as the reference has
+    // it, for worktypes that are its pixels; nuvie draws its own frame after the run)
+    bool pic_full = false;                                // a ds:17B0 was taken here: nuvie's next frame redraws all
+    U6Render::State pic_state;                            // (the musician's latch ds:0654 over this run's passes; nuvie's next frame starts its song)
+    bool pic_begun = false;
     void render()
     {
-        if(!pre && !fail && hz_why.empty() && Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0)
+        if(pre || fail || !hz_why.empty())
+            return;
+        const bool through = b->wt_moved();              // (the screen's, the map tiles' pixels, the driver's picture places)
+        if(through) wt_flush();
+        if(!pic_begun) { pic_state = b->run_view_state(); pic_begun = true; }
+        bool ok = b->active() && b->run_view(*s, pic_state, g.move_flags, (uint16)g.cx, (uint16)g.cy, false);
+        if(ok && s->dat17b0)
         {
-            const bool through = b->wt_moved();          // (the map tiles' pixels, the driver's picture places)
-            if(through) wt_flush();
-            if(!b->active() || !b->idle_tick())
-                { hz_why = "0x12C6C inside the walk / formation: an animated tile's number or a worktype's byte (not translated)"; fail = true; return; }
-            if(through) wt_reload();
+            s->dat17b0 = 0; pic_full = true;
+            ok = b->run_view(*s, pic_state, g.move_flags, (uint16)g.cx, (uint16)g.cy, true);
         }
-        if(!pre && hz_why.empty() && b->wt_moved() && b->ref_lin(0, 0) >= 0xA0000)
-            { hz_why = "the worktypes are pixels of the screen, which 0x18668(1) draws again inside the formation (not translated)"; fail = true; }
+        if(!ok)
+            { if(b->active()) { hz_why = "0x1CB82 inside the walk / formation: undefined query"; } else hz_why = "0x12C6C inside the walk / formation: a worktype's byte (not translated)"; fail = true; return; }
+        if(Game::get_game()->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0 && !b->idle_tick())
+            { hz_why = "0x12C6C inside the walk / formation: an animated tile's number (not translated)"; fail = true; return; }
+        b->bb_capture(true);                             // (the screen, and the buffer it is copied from: what planners left there is drawn over)
+        if(through) wt_reload();
     }
     // plan 113l L5c: the roster and those it named earlier in this run (the words behind it change): the run has moved them
     std::vector<int> hit_who() const
@@ -21304,6 +21315,21 @@ void U6ObjListBridge::view_pass()
     U6Render::State next = render_state;
     RenderHost none;
     U6View::render(*trial, next, mf, none, lm, false);
+}
+
+/* [U6 orig] plan 113m M3: 0x1CB82 (full: 0x18F86) inside a teleport's walk / formation - the view tables from the run's own records,
+ * movement flags and centre (nuvie's actors get them at the end). A mirror's frame is left to nuvie's next frame */
+bool U6ObjListBridge::run_view(const U6ObjList::Mem &x, U6Render::State &state, uint8 *mf, uint16 cx, uint16 cy, bool full)
+{
+    if(!shadow) return false;
+    if(view_ds.empty()) return true;
+    std::unique_ptr<U6ObjList::Mem> trial(new U6ObjList::Mem(x));
+    trial->uninit = trial->pred_fail = trial->hang = trial->head_hang = trial->area_hang = false; trial->ub_events = 0;
+    view_inputs(*trial, &view_ds[0], cx, cy);
+    U6Layer::Mem lm = { &view_ds[0], view_seg, this };
+    RenderHost none;
+    if(full) U6View::frame(*trial, state, mf, none, lm, false); else U6View::render(*trial, state, mf, none, lm, false);
+    return !(trial->uninit || trial->pred_fail || trial->hang || trial->head_hang || trial->area_hang || trial->ub_events);
 }
 
 // 0x1C93C
