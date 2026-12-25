@@ -594,6 +594,7 @@ public:
     void panel_drawn(bool party_list);             // plan 113n: 0x13A67 drew the panel (false: another one, not followed)
     void panel_sky(int level);                     // 0x39255
     void panel_hit(int a);                         // 0x2C2E5's end: the hit points of actor a
+    std::string win_bytes();
     std::string panel_state(bool pixels);          // (test only)
     bool moon_update(int day, int hour);           // true: the hour differed from the cache (0x13873's branch)
     bool gate_travel(int i);
@@ -689,6 +690,11 @@ public:
     std::set<int> shore_pics;                             // the shore tiles nuvie draws from the driver's bytes since a write to them
     static bool f4e_exe(std::vector<uint8_t> &im, std::vector<uint32_t> &rl);
     int tile_seen_idle = -1, tile_seen_upd = -1;
+    // plan 113p: the last window change's reads and writes are still in the back buffer (no frame drawn since)
+    bool win_left = false; int win_left_idle = -1; unsigned win_left_gen = 0;
+    bool win_current() const { return win_left && win_left_gen == model_generation && win_left_idle == (int)idle_counter; }
+    void win_sky();
+    std::vector<uint8> bb_drawn_sky;                     // where 0x39255 drew over the captured frame (no water cell is drawn there again)
     void ref_low_load();
     int ref_peek(long lin);
     std::vector<uint8> drv, ref_mapt; unsigned ref_mapt_at = 0; bool drv_seen = false;   // plan 112s: the display driver's memory, the map tiles'
@@ -1044,6 +1050,8 @@ public:
     struct InL { U6ObjList::Mem *m; explicit InL(U6ObjList::Mem *mm) : m(mm) { m->in_l_ok = true; m->f4d_taken = -1; } ~InL() { m->in_l_ok = false; } };   // plan 112o
     bool in_made(const char *what, int r, Obj *o, Obj *src, int front0, int back0);
     void thing_gone(Obj *old, Obj *o, bool keep);      // plan 112p
+    struct Reading { std::vector<Obj *> *objs; std::vector<std::pair<Obj *, int> > *moved; Obj *o; int r; };
+    Reading *reading = NULL;                             // plan 113p: bind_events' block read, at its entry o into record r
     Obj *thing_of(int r) { return r >= 0x100 && r < U6ObjList::N ? rec_obj[r] : r >= 0 && f4c_contained.count(r) ? f4c_contained[r] : NULL; }
     // plan 112q: a thing that is an actor's record (representation A) in the commands: its number too
     int thing_rec(Obj *o)

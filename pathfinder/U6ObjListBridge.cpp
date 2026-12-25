@@ -1137,6 +1137,7 @@ bool U6ObjListBridge::noobj_actor(int blk, int k, int r)
 
 void U6ObjListBridge::bind_events()
 {
+    std::set<int> read_took;                             // plan 113p: actors' records the reads of this update wrote
     for(size_t e = 0; e < m->events.size(); e++)
     {
         const U6ObjList::Event &ev = m->events[e];
@@ -1153,10 +1154,13 @@ void U6ObjListBridge::bind_events()
                 drop_suffix(ev.blk, ev.recs.size());     // plan 109i-40d1: a path without nuvie's own window step
             std::vector<Obj *> &objs = blk_objs[ev.blk];
             std::vector<std::pair<Obj *, int> > moved;   // (F4c-1: an overwritten object's children, to the new one)
+            Reading rd = { &objs, &moved, NULL, -1 };
+            struct Read { Reading *&p; Read(Reading *&q, Reading *v) : p(q) { p = v; } ~Read() { p = NULL; } } rd_scope(reading, &rd);
             for(size_t k = 0; k < ev.recs.size(); k++)
             {
                 if(!shadow) break;                       // (a stop above: nuvie's own game goes on - nothing more to bind)
                 int r = ev.recs[k];
+                rd.o = k < objs.size() ? objs[k] : NULL; rd.r = r;
                 if(r == -1)
                 {   // [U6 orig] plan 112s: the entry went into the words before the tables (f4e_taken) - nothing of the game holds that thing
                     Obj *x = k < objs.size() ? objs[k] : NULL;
@@ -1181,11 +1185,14 @@ void U6ObjListBridge::bind_events()
                     test_noobj_actor = 0; blk_objs[ev.blk][k] = NULL; noobj_k.insert((int)k);
                     if(obj_record(x) >= 0) unbind_obj(x);
                     txn_begin(U6OL_CLEANUP); Game::get_game()->get_obj_manager()->unlink_from_engine(x, false); delete_obj(x); txn_end();
+                    rd.o = NULL;
                 }
                 if(r < 0x100 && k < objs.size() && !objs[k] && noobj_k.count((int)k))
                 {
                     if(!noobj_actor(ev.blk, (int)k, r)) continue;   // (word 0, or stopped)
                 }
+                // [U6 orig] plan 113p: an actor's record an earlier entry of these reads took - the free chain passes it again
+                const bool again = r < 0x100 && !read_took.insert(r).second;
                 const std::vector<int>::iterator lr = r < 0x100 ? std::find(m->live_reads.begin(), m->live_reads.end(), r) : m->live_reads.end();
                 if(lr != m->live_reads.end() && k < objs.size() && objs[k])
                 {
@@ -1205,7 +1212,7 @@ void U6ObjListBridge::bind_events()
                 }
                 // (plan 109 §388: or a member record a write-out freed in this update - the read hands it out as any free one)
                 const bool was_freed = r < 0x100 && f4c_freed.count(r) != 0;
-                if(r < 0x100 && k < objs.size() && objs[k] && (was_freed || free_actor_rec(r) || std::find(m->f4c_reads.begin(), m->f4c_reads.end(), r) != m->f4c_reads.end()))
+                if(r < 0x100 && k < objs.size() && objs[k] && (was_freed || again || free_actor_rec(r) || std::find(m->f4c_reads.begin(), m->f4c_reads.end(), r) != m->f4c_reads.end()))
                 {
                     if(was_freed)
                     {
@@ -1271,6 +1278,13 @@ void U6ObjListBridge::bind_events()
                         // walk lists it (19D00:9); 13305 still processes it by number (its standing hazard from the
                         // record's bytes) - the block's object stays in its container, unbound; nuvie's actor stays hidden
                         { std::vector<int>::iterator fi = std::find(m->f4c_reads.begin(), m->f4c_reads.end(), r); if(fi != m->f4c_reads.end()) m->f4c_reads.erase(fi); }
+                        if(f4c_contained.count(r) && f4c_contained[r] != objs[k])
+                        {   // plan 113p: the free chain passes r again - what an earlier entry made of it is overwritten
+                            Obj *w = f4c_contained[r];
+                            f4c_contained.erase(r); f4c_a_state.erase(r);
+                            thing_gone(w, objs[k], false);
+                            if(!shadow) break;
+                        }
                         f4c_contained[r] = objs[k];
                         f4c_a_state[r] = (m->parent(r) & 0xFFFF) | ((m->flags[r] & 0x18) << 16);
                         if(getenv("U6_OBJLIST_TRACE"))
@@ -1446,6 +1460,7 @@ void U6ObjListBridge::bind_events()
             for(size_t k = 0; k < ev.recs.size(); k++)
             {
                 int r = ev.recs[k];
+                read_took.erase(r);
                 Obj *o = (r >= 0 && r < U6ObjList::N) ? rec_obj[r] : NULL;
                 // [U6 orig] plan 109 §388 (F4c-1 A): 0x1BD48 writes every contained record after the block's map record,
                 // whatever its number - a member's record that is such an item goes out as that item (0x1BA62: word 0,
@@ -1996,7 +2011,7 @@ void U6ObjListBridge::bb_fill(U6ObjList::Mem &x)
             std::vector<uint8> wb(U6BackBuffer::SIZE, 0), wk(U6BackBuffer::SIZE, 0), pk(U6BackBuffer::SIZE, 0), pb(U6BackBuffer::SIZE, 0);
             if(U6BackBuffer::render(*wt, &bb_drawn_ds[0], &wb[0], &wk[0], false) && U6BackBuffer::render(bb_tiles, &bb_drawn_ds[0], &pb[0], &pk[0], false))
                 for(int i = 0; i < U6BackBuffer::SIZE; i++)
-                    if(wk[i] && !pk[i]) { buf[i] = wb[i]; known[i] = 1; }     // (a cell only the water tiles made unknown)
+                    if(wk[i] && !pk[i] && !(bb_drawn_sky.size() && bb_drawn_sky[i])) { buf[i] = wb[i]; known[i] = 1; }     // (a cell only the water tiles made unknown)
         }
     }
     else if(!bb_render_now(buf, known)) return;
@@ -2069,12 +2084,14 @@ bool U6ObjListBridge::bb_render_now(std::vector<uint8> &buf, std::vector<uint8> 
 void U6ObjListBridge::bb_capture(bool shown)
 {
     if(!shadow) return;
+    win_left = false; bb_drawn_sky.clear();               // plan 113p: drawn over
     if(shown) scr_capture();                              // plan 113l: 1297E(0) draws the buffer only, 1297E(1) copies it to the screen
     std::vector<uint8> buf, known;
     if(!bb_render_now(buf, known)) { bb_drawn.clear(); return; }
     bb_drawn.swap(buf); bb_drawn_known.swap(known); bb_drawn_gen = model_generation;
     bb_drawn_ds = view_ds; bb_drawn_cursor = bb_now_cursor;   // plan 109 §417: the tables that frame was drawn from
     memset(planner_known, 0, sizeof(planner_known));
+    if(tile_alt && tile_dyn) tile_tables_make();          // plan 113p
 }
 
 void U6ObjListBridge::bb_fill_rest(U6ObjList::Mem &x)
@@ -2441,6 +2458,8 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
             stop("free L: the party member whose record is a map object moved or changed (not translated)"); return;
         }
     }
+    // [U6 orig] plan 113p: no frame drawn since the last block read - this window's reads go into the bytes that one left
+    struct KeepWindow { U6ObjListBridge *b; KeepWindow(U6ObjListBridge *b_) : b(b_) { b->m->win_keep = b->tile_dyn && b->win_current(); } ~KeepWindow() { if(b->m) b->m->win_keep = false; } } keep_window(this);
     if(f4a_active && m->needs_cache_refresh(z, y, x))
     {
         // [U6 orig] plan 109 F4a-1c: 18146 rebuilds the cache heads from nxt[0x100] (1C38C:11-26) - the cut map records
@@ -2523,7 +2542,9 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
     m->update(*this, terrain_source, z, y, x);
     m->f4e_model = false;
     m->del_cut_ok = false;
-    if((m->slots[0] != win0[0] || m->slots[1] != win0[1] || m->slots[2] != win0[2] || m->slots[3] != win0[3] || m->win_level != win0[4]) && !code_run(U6RefCode::H_FILES)) return;
+    const bool win_moved = m->slots[0] != win0[0] || m->slots[1] != win0[1] || m->slots[2] != win0[2] || m->slots[3] != win0[3] || m->win_level != win0[4];
+    if(win_moved) { win_left = true; win_left_idle = idle_counter; win_left_gen = model_generation; }
+    if(win_moved && !code_run(U6RefCode::H_FILES)) return;
     if(!m->del_cut_miss.empty() && getenv("U6_OBJLIST_TRACE"))
     {
         std::string l; for(size_t q = 0; q < m->del_cut_miss.size() && l.size() < 120; q++) { char e[12]; snprintf(e, sizeof(e), " %d", m->del_cut_miss[q]); l += e; }
@@ -2560,6 +2581,7 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         U6Layer::ww(&view_ds[0], 0x5E6, m->terrain.offset_y);
     }
     bind_events();
+    if(win_moved && shadow && tile_alt && tile_dyn) { tile_tables_make(); if(!shadow) return; }   // plan 113p: the flags lie in the buffer the blocks went through
     if(shadow && m->recut != recut_seen)
     {
         // [U6 orig] plan 109 F4c-1: the reads left records outside the main list (Mem::remark_cut); 18146's rebuild after
@@ -4310,6 +4332,22 @@ void U6ObjListBridge::thing_gone(Obj *old, Obj *o, bool keep)
     }
     std::vector<Obj *> kids;
     for(U6Link *k = old->container ? old->container->start() : NULL; k; k = k->next) kids.push_back((Obj *)k->data);
+    if(reading && !keep)
+    {   // [U6 orig] plan 113p: 0x1C098's free chain can pass an actor's record several times in one read: the thing an earlier entry
+        // made of it is overwritten, what lies in it keeps the number as its parent - it is in the new thing (as for an object's record)
+        std::vector<Obj *> &ro = *reading->objs; std::vector<std::pair<Obj *, int> > &mv = *reading->moved;
+        for(size_t q = 0; q < ro.size(); q++) if(ro[q] == old) ro[q] = NULL;
+        for(size_t q = 0; q < mv.size(); q++) if(mv[q].first == old) mv[q].first = NULL;
+        if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST free L: the read overwrites the thing (type %x) in actor record %d; %d in it\n", old->obj_n, reading->r, (int)kids.size());
+        Obj *n = reading->o;
+        if(n && n != old && !kids.empty())
+        {
+            if(!n->container) n->make_container();
+            for(size_t q = 0; q < kids.size(); q++)
+                { old->container->remove(kids[q]); n->container->add(kids[q]); kids[q]->set_in_container(n); mv.push_back(std::make_pair(kids[q], reading->r)); }
+            kids.clear();
+        }
+    }
     for(size_t q = 0; q < kids.size(); q++) hold_kid(kids[q]);
     ViewManager *vm = Game::get_game()->get_view_manager();
     InventoryView *iv = vm ? vm->get_inventory_view() : NULL;
@@ -4873,6 +4911,8 @@ void U6ObjListBridge::f4c_take_actor(Obj *o, int r, int z, int y, int x, int w)
     f4a_holder->container->add(o);
     o->set_in_container(f4a_holder);
     f4c_consumed = o;
+    for(size_t q = 0; reading && q < reading->moved->size(); q++)        // plan 113p: it is that actor now, no more a child
+        if((*reading->moved)[q].first == o) (*reading->moved)[q].first = NULL;
     const std::string inv = f4c_items_off(a);
     // [U6 orig] plan 109 F4c-1: the consumed entry's children keep r as their parent word (state 8) - the original's
     // inventory of actor r is the records under r (0x19D00 / 0x19D59), so they are its unreadied inventory now
@@ -8625,6 +8665,7 @@ void U6ObjListBridge::window_truncation(int z, int y, int x)
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     size_t e0 = t->events.size();
     t->f4e_model = m->free_link >= 0;                    // (plan 112s: record -1 taken, the read goes on)
+    t->win_keep = tile_dyn && win_current();             // (plan 113p: as leader_update's own)
     t->window(*this, z, y, x);
     for(size_t e = e0; e < t->events.size(); e++)
         if(t->events[e].kind == 'L')
@@ -16645,7 +16686,26 @@ void U6ObjListBridge::panel_strip(int level)
 
 void U6ObjListBridge::panel_sky(int level)
 {
-    if(panel.ok && panel_gen == model_generation && Game::get_game()->get_view_manager()->u6_party_panel_shown()) panel_strip(level);
+    if(!Game::get_game()->get_view_manager()->u6_party_panel_shown()) return;
+    panel_strip(level); win_sky();                       // (panel.ok: the list's own; 0x39255 asks for the view only)
+}
+
+// [U6 orig] plan 113p: 0x39255 draws the strip in the back buffer 9E39 first, over what is there: a frame, or the last block read
+void U6ObjListBridge::win_sky()
+{
+    if(!shadow || !m || !tile_alt || !tile_dyn || !bb_load()) return;
+    std::vector<uint8> a(U6BackBuffer::SIZE, 0), b(U6BackBuffer::SIZE, 0xFF);
+    if(!U6PartyPanel::sky(bb_tiles, panel.sky, &a[0]) || !U6PartyPanel::sky(bb_tiles, panel.sky, &b[0])) return;
+    const bool left = win_current();
+    if(!left && (bb_drawn_gen != model_generation || bb_drawn.size() != (size_t)U6BackBuffer::SIZE)) return;
+    if(!left && bb_drawn_sky.empty()) bb_drawn_sky.assign(U6BackBuffer::SIZE, 0);
+    for(int i = 0; i < U6BackBuffer::SIZE; i++)
+    {
+        if(a[i] != b[i]) continue;                       // (transparent: not drawn)
+        if(left) m->wset(i, a[i]);
+        else { bb_drawn[i] = a[i]; bb_drawn_known[i] = 1; bb_drawn_sky[i] = 1; }
+    }
+    tile_tables_make();
 }
 
 // [U6 orig] 0x2C2E5 (2C2E5.c 195-226): after the hit - a death's roster pull too - every listed place with the actor's number
@@ -17173,9 +17233,21 @@ void U6ObjListBridge::ref_win_load()
 {
     if(ref_win_on) return;
     std::unique_ptr<U6ObjList::Mem> x(new U6ObjList::Mem(*m));
-    x->win_begin();
+    if(!win_current()) x->win_begin();                   // (else: what the block reads and writes left there - plan 113p)
     f4e_win_image(*x, ref_win, ref_win_known);
     ref_win_on = true;
+}
+
+// plan 113p (test only, read-only): the back buffer 9E39:0000..84B7 as the flags are read from it ("--": not known)
+std::string U6ObjListBridge::win_bytes()
+{
+    std::string s; char e[4];
+    if(!m) return s;
+    const bool on = ref_win_on;
+    ref_win_load();
+    for(int o = 0; o < 0x84B8; o++) if(!ref_win_known[o]) s += "--"; else { snprintf(e, sizeof(e), "%02x", ref_win[o]); s += e; }
+    ref_win_on = on;
+    return s;
 }
 
 void U6ObjListBridge::tile_flags_make()

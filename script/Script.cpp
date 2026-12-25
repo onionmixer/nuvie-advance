@@ -6464,9 +6464,16 @@ static int nscript_u6_selftest_effects(lua_State *L)
         c->set_timer(GAMECLOCK_TIMER_U6_ECLIPSE,(uint8)luaL_checkinteger(L,5)); if(lua_toboolean(L,6)) b->moon_update(d,h); return 0; }
     else if(!strcmp(op,"panel-scroll")) { g->get_view_manager()->get_party_view()->u6_raw_scroll((int)luaL_checkinteger(L,2)); return 0; } // plan 113n (test only): ds:07CC
     else if(!strcmp(op,"panel-state")) { lua_pushstring(L,b->panel_state(lua_toboolean(L,2)).c_str()); return 1; } // plan 113n (test only, read-only)
+    else if(!strcmp(op,"win-bytes")) { lua_pushstring(L,b->win_bytes().c_str()); return 1; } // plan 113p (test only, read-only)
     else if(!strcmp(op,"ds-bytes")) { // plan 113l (test only, read-only): n bytes from ds:a ("--": not known)
         std::string s; char e[4]; const int a=luaL_checkinteger(L,2),n=luaL_checkinteger(L,3); for(int i=0;i<n;i++) { const int v=b->ds_get(a+i); if(v<0) s+="--"; else { snprintf(e,sizeof(e),"%02x",v&0xFF); s+=e; } }
         lua_pushstring(L,s.c_str()); return 1; }
+    else if(!strcmp(op,"written-blocks")) { const U6ObjList::Mem &mm=b->model(); std::string t; char c[8]; // plan 113p (test only, read-only): the blocks written out since the load - block:records
+        for(std::map<int,std::vector<U6ObjList::Rec8> >::const_iterator i=mm.tmp_files.begin(); i!=mm.tmp_files.end(); ++i) if(mm.tmp_flag[i->first]) {
+            snprintf(c,sizeof(c),"%d:",i->first); t+=c;
+            for(size_t k=0;k<i->second.size();k++) for(int j=0;j<8;j++) { snprintf(c,sizeof(c),"%02x",i->second[k].b[j]); t+=c; }
+            t+=" "; }
+        lua_pushstring(L,t.c_str()); return 1; }
     else if(!strcmp(op,"slot-bytes")) { const U6ObjList::Mem &mm=b->model(); char t[160]; const uint16 *ms=mm.terrain.map.slots; // plan 113o (test only, read-only): ds:06E8..06EF, 06F0, 06F2 - the loaded blocks; 05D0..05D8: the map cache; 28C0, 2CC2
         snprintf(t,sizeof(t),"%d %d %d %d %d %d %d %d %d %d %d %d %d",mm.slots[0],mm.slots[1],mm.slots[2],mm.slots[3],mm.win_origin,mm.win_level,mm.terrain.map.level,ms[0],ms[1],ms[2],ms[3],b->song_loaded(),(int)g->get_party()->is_in_combat_mode()); lua_pushstring(L,t); return 1; }
     else if(!strcmp(op,"shown-actors")) { std::string t; char c[8]; snprintf(c,sizeof(c),"%d|",(int)g->get_player()->get_actor()->get_actor_num()); t=c; for(int i=0;i<0x100;i++) if(g->get_actor_manager()->get_actor((uint8)i)->is_visible()) { snprintf(c,sizeof(c),"%d ",i); t+=c; } lua_pushstring(L,t.c_str()); return 1; } // plan 113o O2 (test only, read-only)
