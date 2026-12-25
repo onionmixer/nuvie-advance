@@ -1233,6 +1233,7 @@ local function actor_hit_body(defender, max_dmg, attacker, no_hit_anim)
 				end
 			end
 		end
+		u6_panel_hit(defender.actor_num) -- [U6 orig] 0x2C2E5's end (2C2E5.c 195-226): his hit points on the party list (plan 113n)
 	else
 		--object logic here
 		if defender_obj_n == 0x16e then -- tangle vine

@@ -185,6 +185,7 @@ void ViewManager::reload()
  const bool look = event->is_looking_at_spellbook() && event->u6_cursor_active();
  if(look)
    event->u6_look_list_focus(0);
+ u6_set_033a(); // [U6 orig] plan 113n: 0x149D7 04C0 = 0x91, 033A = 1 - the party list is drawn anew
  u6_window = 0xB6D0; u6_ptext.clear_cells(); // plan 109 §513 C3-1b: a load starts with the message window (recorded)
  ++u6_view_version;u6_prompt_owners.clear();
  if(!Game::get_game()->is_new_style())
@@ -243,7 +244,7 @@ bool ViewManager::set_current_view(View *view)
  if(portrait_view && game_type == NUVIE_GAME_U6)
    portrait_view->u6_set_overdraw(false); // (W2)
  if(game_type == NUVIE_GAME_U6 && view != current_view)
-   { u6_ptext.clear_cells(); u6_spell_over_off(); } // (C3-1b: another panel drawn; W6-1a-2b-4c)
+   { u6_ptext.clear_cells(); u6_spell_over_off(); U6ObjListBridge::get()->panel_drawn(false); } // (C3-1b: another panel drawn; W6-1a-2b-4c; plan 113n)
  current_view = view;
  view->Show();
  gui->AddWidget((GUI_Widget *)view);
@@ -1586,6 +1587,8 @@ void ViewManager::u6_panel_refresh()
    u6_ptext_seed_stats();  // (C3-1b stage 3b: 0x13A67 -> 0x1D4DA)
  else if(current_view != NULL && current_view == (View *)party_view)
    u6_ptext_seed_party();  // (0x13A67 -> 0x1D25C) // [U6 orig] plan 109 §513 C3-1b: 0x13A67's panel draws 0x1E2B5 / 0x1D4DA / 0x1D25C / 0x2F969 end with 0xB6D0
+ if(game_type == NUVIE_GAME_U6)
+   U6ObjListBridge::get()->panel_drawn(current_view != NULL && current_view == (View *)party_view); // plan 113n
  if(actor_view && current_view == (View *)actor_view)
    actor_view->u6_set_overdraw(false); // [U6 orig] plan 109 §513 C3-2: 0x13A67 -> 0x1D4DA redraws the stats panel
  if(actor_view && current_view == (View *)actor_view)
@@ -1683,6 +1686,7 @@ void ViewManager::u6_over_prepare(View *v)
  u6_033a = 0;
  u6_window = 0xB6D0;
  u6_ptext.clear_cells();
+ U6ObjListBridge::get()->panel_drawn(v == (View *)party_view); // plan 113n
  if(v == (View *)party_view)
    u6_ptext_seed_party();
  else if(v == (View *)actor_view)
@@ -1697,6 +1701,13 @@ void ViewManager::u6_over_prepare(View *v)
     u6_doll_snapshot(inventory_view->get_doll_widget(), u6_two_hand_flag());
     u6_e70f_capture();
    }
+}
+
+bool ViewManager::u6_party_panel_shown()
+{
+ return party_view && u6_logical_view() == (View *)party_view && !u6_spell_over
+        && (current_view == (View *)party_view
+            || (portrait_view && current_view == (View *)portrait_view && portrait_view->u6_over_view == (View *)party_view && !portrait_view->u6_overdraw));
 }
 
 void ViewManager::u6_show_1e2b5_root()

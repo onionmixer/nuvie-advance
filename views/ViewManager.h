@@ -324,6 +324,7 @@ class ViewManager
  InventoryView *get_inventory_view() { return(inventory_view); }
  PortraitView *get_portrait_view() { return(portrait_view); }
  PartyView *get_party_view() { return(party_view); }
+ bool u6_party_panel_shown(); // plan 113n: ds:04C0 0x91 and the party list (0x1D25C) is what the panel shows
  SpellView *get_spell_view() { return(spell_view); }
  MDSkyStripWidget *get_mdSkyWidget() { return mdSkyWidget; }
 

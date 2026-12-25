@@ -35,6 +35,8 @@
 #include "MapWindow.h"
 #include "ViewManager.h"
 #include "InventoryView.h"
+#include "PartyView.h"
+#include "U6Horse.h"
 #include "InventoryWidget.h"
 #include "U6Resurrect.h"
 #include "U6Door.h"
@@ -13204,6 +13206,7 @@ bool U6ObjListBridge::moon_update(int day, int hour)
     moon[1] = (uint8)((3 * moon[0] + 18 - hour) % 24);
     moon[2] = tbl[2 * (day - 1) + 1];
     moon[3] = (uint8)((3 * moon[2] + 20 - hour) % 24);
+    if(shadow && m) panel_sky(m->level);                 // 0x13943 (plan 113n)
     return true;
 }
 
@@ -14290,6 +14293,7 @@ try
     if(!rendered)
         { if(shadow) stop("teleport: 0x18F86 refused"); return false; }
     // (plan 109i-42 §30: the model's dat04c0 holds only 0 / 0x92 - 0x91 is nuvie's party view)
+    if(refresh) panel_sky(dz);                           // plan 113n
     if(refresh && Weather::u6_party_view_shown() && dz > 0 && dz < 5)
         game->get_weather()->u6_set_calm();
     // 0x186C4 0x13305(0) (0x186DE: only with the strip, 0x1884E..0x18856) - the zero-minute update with the party parked.
@@ -16037,6 +16041,7 @@ int U6ObjListBridge::scr_peek(long lin)
     const bool text = x >= 176 && x < 312 && y >= 112 && y < 192;
     const int ch = text ? ms->u6_cell_char((uint16)((x - 176) >> 3), (uint16)((y - 112) >> 3)) : 0;
     std::map<long, ScrByte>::iterator o = scr_over.find(lin);
+    if(U6PartyPanel::in(x, y) && panel_covered(x, y)) return -1;   // plan 113n: before or after the written byte - not followed
     if(o != scr_over.end())
     {
         if(!text || (o->second.lines == ms->u6_lines && o->second.ch == ch)) return o->second.v;
@@ -16045,8 +16050,132 @@ int U6ObjListBridge::scr_peek(long lin)
     if(x >= 8 && x <= 167 && y >= 8 && y <= 167)
         return scr_make() && scr_known[y * U6BackBuffer::W + x] ? scr_buf[y * U6BackBuffer::W + x] : -1;
     if(text) return drv_load() ? (ch && (drv_peek(0x3F40 + 8 * (ch & 0x7F) + ((y - 112) & 7)) >> (7 - (x & 7)) & 1) ? 0x48 : 0x31) : -1;
-    if(y >= 112 && y < 168 && (x < 8 || (x >= 168 && x < 176) || x >= 312)) return 0;
+    if(U6PartyPanel::in(x, y)) return panel_pixel(x, y);  // plan 113n
+    if(x < 8 || x >= 313 || (x >= 168 && y < 112) || (y >= 112 && y < 168 && (x < 176 || x == 312))) return 0;
     return -1;
+}
+
+// ---- plan 113n: the right panel -------------------------------------------------------------------------------------
+void U6ObjListBridge::scr_uncover(int x, int y, int w, int h)
+{
+    for(std::map<long, ScrByte>::iterator i = scr_over.begin(); i != scr_over.end(); )
+    {
+        const int px = (int)((i->first - 0xA0000) % 320), py = (int)((i->first - 0xA0000) / 320);
+        if(px >= x && px < x + w && py >= y && py < y + h) scr_over.erase(i++); else ++i;
+    }
+}
+
+// a text printed into the panel's window since it was drawn
+bool U6ObjListBridge::panel_covered(int x, int y)
+{
+    const int c = x >= 176 ? (x - 176) >> 3 : -1, r = (y - 8) >> 3;
+    return y >= 8 && c >= 0 && c < 18 && r < 12 && Game::get_game()->get_view_manager()->u6_ptext.ch[r][c];
+}
+
+int U6ObjListBridge::panel_pixel(int x, int y)
+{
+    ViewManager *vm = Game::get_game()->get_view_manager();
+    if(!panel.ok || panel_gen != model_generation || !vm->u6_party_panel_shown() || Game::get_game()->get_event()->u6_focus2()) return -1;
+    if(panel_buf.empty())
+    {
+        if(!bb_load() || !drv_load()) return -1;
+        uint8 font[1024];
+        for(int i = 0; i < 1024; i++) font[i] = (uint8)drv_peek(0x3F40 + i);
+        if(!U6PartyPanel::render(bb_tiles, font, panel, panel_buf)) { panel_buf.clear(); return -1; }
+    }
+    return panel_buf[(y - U6PartyPanel::Y) * U6PartyPanel::W + x - U6PartyPanel::X];
+}
+
+// [U6 orig] 0x1D25C(ds:07CC)
+void U6ObjListBridge::panel_drawn(bool party_list)
+{
+    panel = U6PartyPanel::State(); panel_buf.clear(); panel_gen = model_generation;
+    scr_uncover(U6PartyPanel::X, U6PartyPanel::Y, U6PartyPanel::W, U6PartyPanel::H);
+    if(!party_list || !shadow || !m) return;
+    ViewManager *vm = Game::get_game()->get_view_manager();
+    ref_init();
+    if(tp[TP_BT].off != tp_home[TP_BT][0] || tp[TP_BT].seg != tp_home[TP_BT][1]) return;   // (the pictures through an altered table)
+    const int top = vm->get_party_view()->u6_row_offset() & 0xFF, n = ds_get(0x8E50);
+    ViewManager::U6PanelText t;
+    for(int k = top; k < n && k < top + 5; k++)
+    {
+        const int i = k - top, a = ds_get(0x3533 + k);
+        Actor *ac = a < 0 ? NULL : Game::get_game()->get_actor_manager()->get_actor((uint8)a);
+        if(!ac) return;
+        const int type = ac->get_u6_saved_word() & 0x3FF, tile = basetile[type] + U6Horse::frame_of(type, 4);
+        if(tile >= 2048) return;
+        panel.tile[i] = Game::get_game()->get_tile_manager()->u6_index(tile);
+        const int hp = ds_get(0x66E4 + a), st = ac->get_status_flags();   // (the model's copy can lag behind the poison)
+        char s[16]; snprintf(s, sizeof(s), "%3d\n", hp);
+        t.cursor(i * 2 + 2, 0xE);
+        t.fg = vm->u6_text_pair_frozen() ? 0x48 : st & 8 ? 0x0A : hp < 10 ? 0x0C : 0x48;    // ds:2A4C, ds:2A4A, ds:2A56
+        for(const char *p = s; *p; p++) t.put((uint8)*p);
+        t.fg = 0x48;
+        t.cursor(i * 2 + 3, 3);
+        for(int j = 0; ; j++)
+        {
+            const int c = ds_get(0x3236 + 14 * k + j);
+            if(c == 0) break;
+            if(c < 0x20 || c > 0x7E || strchr("#$%&*/<>@\\^`", c) || j > 40) return;   // (0x17A13's own characters: not followed)
+            t.put(c);
+        }
+        t.put(10);
+    }
+    t.put(-1);
+    for(int r = 0; r < U6PartyPanel::ROWS; r++) for(int c = 0; c < U6PartyPanel::COLS; c++) { panel.ch[r][c] = t.ch[r][c]; panel.col[r][c] = t.cc[r][c]; }
+    panel.up = top != 0;
+    panel.down = top < 0x10 && n > top + 5;
+    panel.ok = true;
+    panel_strip(m->level);
+}
+
+void U6ObjListBridge::panel_strip(int level)
+{
+    GameClock *c = Game::get_game()->get_clock();
+    panel.sky.hour = c->get_hour(); panel.sky.level = level;
+    panel.sky.dark = (c->get_day() == 1 && c->get_month() % 3 == 0) || c->get_timer(GAMECLOCK_TIMER_U6_ECLIPSE) != 0;
+    memcpy(panel.sky.moon, moon, 4);
+    panel_buf.clear();
+    scr_uncover(U6PartyPanel::SKY_X, U6PartyPanel::SKY_Y, U6PartyPanel::SKY_W, U6PartyPanel::SKY_H);
+}
+
+void U6ObjListBridge::panel_sky(int level)
+{
+    if(panel.ok && panel_gen == model_generation && Game::get_game()->get_view_manager()->u6_party_panel_shown()) panel_strip(level);
+}
+
+// [U6 orig] 0x2C2E5 (2C2E5.c 195-226): after the hit - a death's roster pull too - every listed place with the actor's number
+void U6ObjListBridge::panel_hit(int a)
+{
+    if(!shadow || !m || a < 0 || a > 0xFF || !panel.ok || panel_gen != model_generation || !(m->astat[a] & 0x80)
+       || !Game::get_game()->get_view_manager()->u6_party_panel_shown()) return;
+    const int top = Game::get_game()->get_view_manager()->get_party_view()->u6_row_offset() & 0xFF, n = ds_get(0x8E50), hp = ds_get(0x66E4 + a);
+    const bool poison = Game::get_game()->get_actor_manager()->get_actor((uint8)a)->is_poisoned(), frozen = Game::get_game()->get_view_manager()->u6_text_pair_frozen();
+    for(int k = top; k < n && k < top + 5; k++)
+        if(ds_get(0x3533 + k) == a)
+        {
+            const int r = (k - top) * 2 + 2;
+            char s[8]; snprintf(s, sizeof(s), "%3d", hp);
+            for(int i = 0; i < 3; i++) { panel.ch[r][14 + i] = (uint8)s[i]; panel.col[r][14 + i] = frozen ? 0x48 : poison ? 0x0A : hp < 10 ? 0x0C : 0x48; }
+            panel_buf.clear();
+            scr_uncover(176 + 14 * 8, 8 + 8 * r, 24, 8);
+            ViewManager *vm = Game::get_game()->get_view_manager();
+            for(int i = 0; i < 3; i++) vm->u6_ptext.ch[r][14 + i] = vm->u6_ptext_under.ch[r][14 + i] = 0;   // (a text there is printed over)
+        }
+}
+
+std::string U6ObjListBridge::panel_state(bool pixels)
+{
+    char e[80]; GameClock *c = Game::get_game()->get_clock(); std::string s;
+    if(!pixels)
+    {
+        snprintf(e, sizeof(e), "%d %d %d %d %d %d %d %d %d %d", c->get_hour(), c->get_day(), c->get_month(), c->get_timer(GAMECLOCK_TIMER_U6_ECLIPSE), moon[0], moon[1],
+                 moon[2], moon[3], moon_hour, Game::get_game()->get_view_manager()->get_party_view()->u6_row_offset());
+        return e;
+    }
+    for(int y = 0; y < 112; y++) for(int x = 168; x < 320; x++)
+    { const int v = scr_peek(0xA0000 + y * 320 + x); if(v < 0) s += "--"; else { snprintf(e, sizeof(e), "%02x", v); s += e; } }
+    return s;
 }
 
 bool U6ObjListBridge::scr_poke(long lin, int v)

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include "nuvieDefs.h"
 #include "U6BackBuffer.h"
+#include "U6PartyPanel.h"
 #include "U6ObjList.h"
 #include "U6CanMoveTo.h"
 #include "U6Combat.h"
@@ -580,6 +581,10 @@ public:
     // ds:0369 (process state, 0xFF at start), the blue gate's choice; gate_travel = 0x1887A
     uint8 moon[4];
     uint8 moon_hour;
+    void panel_drawn(bool party_list);             // plan 113n: 0x13A67 drew the panel (false: another one, not followed)
+    void panel_sky(int level);                     // 0x39255
+    void panel_hit(int a);                         // 0x2C2E5's end: the hit points of actor a
+    std::string panel_state(bool pixels);          // (test only)
     bool moon_update(int day, int hour);           // true: the hour differed from the cache (0x13873's branch)
     bool gate_travel(int i);
     bool moon_load_pending, moon_load_changed;     // plan 109i-42 §31: the load's 0x13305(0) wind part, after Weather's load
@@ -643,6 +648,10 @@ public:
     std::vector<uint8> scr_ds, scr_buf, scr_known; std::vector<std::pair<int,int> > scr_rain;
     unsigned scr_gen = ~0u, scr_counter = 0; int scr_cursor = 0, scr_cx = 0, scr_cy = 0; bool scr_rain_ok = true;
     void view_payload(U6ObjList::Mem &trial, uint8 *mf); void view_inputs(U6ObjList::Mem &trial, uint8 *v, uint16 cx, uint16 cy);
+    // plan 113n: the right panel as it was drawn last
+    U6PartyPanel::State panel; std::vector<uint8> panel_buf; unsigned panel_gen = ~0u;
+    void scr_uncover(int x, int y, int w, int h);         // these pixels are drawn: what was written there is gone
+    int panel_pixel(int x, int y); bool panel_covered(int x, int y); void panel_strip(int level);
     void scr_capture(); void scr_snapshot(); bool scr_make(); int scr_peek(long lin); bool scr_poke(long lin, int v);
     bool code_write(long lin, int v);
     bool code_run(unsigned h);                           // one of these functions is entered; false: stopped

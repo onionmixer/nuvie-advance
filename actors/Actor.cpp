@@ -2169,6 +2169,8 @@ void Actor::reduce_hp(uint8 amount)
 // FIXME... game specific?
     if(hp == 0)
         die();
+    if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+        U6ObjListBridge::get()->panel_hit(id_n); // plan 113n: the end of 0x2C2E5
 }
 
 void Actor::set_hp(uint8 val)

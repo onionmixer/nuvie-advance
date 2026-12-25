@@ -507,6 +507,7 @@ static int nscript_u6_obj_pool_free(lua_State *L);
 static int nscript_u6_moon_update(lua_State *L);
 static int nscript_u6_gate_travel(lua_State *L);
 static int nscript_u6_wind_turn(lua_State *L);
+static int nscript_u6_panel_hit(lua_State *L); // plan 113n
 static int nscript_u6_construct_budget(lua_State *L);
 static int nscript_u6_alias_a0aa_or(lua_State *L);
 static int nscript_u6_view_centre(lua_State *L);
@@ -1571,6 +1572,9 @@ Script::Script(Configuration *cfg, GUI *gui, SoundManager *sm, nuvie_game_t type
    lua_setglobal(L, "u6_moon_update");
    lua_pushcfunction(L, nscript_u6_gate_travel);
    lua_setglobal(L, "u6_gate_travel");
+   lua_pushcfunction(L, nscript_u6_panel_hit);
+   lua_setglobal(L, "u6_panel_hit");
+
    lua_pushcfunction(L, nscript_u6_wind_turn);
    lua_setglobal(L, "u6_wind_turn");
    lua_pushcfunction(L, nscript_u6_construct_budget);
@@ -6417,6 +6421,12 @@ static int nscript_u6_selftest_effects(lua_State *L)
         uint16 cx,cy; g->get_map_window()->u6_effect_centre(cx,cy); char t[80];
         snprintf(t,sizeof(t),"%d %d %d %d %d %d",(int)g->get_player()->u6_selected_slot(),(int)(uint8)g->get_player()->u6_solo_member(),(int)pa->u6_saved_worktype(),cx,cy,b->model().level);
         lua_pushstring(L,t); return 1; }
+    else if(!strcmp(op,"panel-refresh")) { g->get_view_manager()->u6_set_033a(); g->get_view_manager()->u6_panel_refresh(); return 0; } // plan 113n (test only): 033A = 1, 0x13A67
+    else if(!strcmp(op,"panel-time")) { // plan 113n (test only): the clock's hour, day, month, the eclipse's timer; the moons of it
+        GameClock *c=g->get_clock(); const int h=(int)luaL_checkinteger(L,2),d=(int)luaL_checkinteger(L,3); c->u6_poke_time((uint8)h,(uint8)d,(uint8)luaL_checkinteger(L,4));
+        c->set_timer(GAMECLOCK_TIMER_U6_ECLIPSE,(uint8)luaL_checkinteger(L,5)); if(lua_toboolean(L,6)) b->moon_update(d,h); return 0; }
+    else if(!strcmp(op,"panel-scroll")) { g->get_view_manager()->get_party_view()->u6_raw_scroll((int)luaL_checkinteger(L,2)); return 0; } // plan 113n (test only): ds:07CC
+    else if(!strcmp(op,"panel-state")) { lua_pushstring(L,b->panel_state(lua_toboolean(L,2)).c_str()); return 1; } // plan 113n (test only, read-only)
     else if(!strcmp(op,"ds-bytes")) { // plan 113l (test only, read-only): n bytes from ds:a ("--": not known)
         std::string s; char e[4]; const int a=luaL_checkinteger(L,2),n=luaL_checkinteger(L,3); for(int i=0;i<n;i++) { const int v=b->ds_get(a+i); if(v<0) s+="--"; else { snprintf(e,sizeof(e),"%02x",v&0xFF); s+=e; } }
         lua_pushstring(L,s.c_str()); return 1; }
@@ -11665,6 +11675,19 @@ static int nscript_u6_moon_update(lua_State *L)
 	for(int i = 0; i < 4; i++)
 		lua_pushinteger(L, b->moon[i]);
 	return 4;
+}
+
+/***
+[U6 orig] plan 113n: the end of a hit 0x2C2E5 - the actor's hit points printed on the party list
+@function u6_panel_hit
+@int actor_num
+@within Actor
+ */
+static int nscript_u6_panel_hit(lua_State *L)
+{
+	if(Game::get_game()->get_game_type() == NUVIE_GAME_U6)
+		U6ObjListBridge::get()->panel_hit((int)luaL_checkinteger(L, 1));
+	return 0;
 }
 
 /***
