@@ -1674,9 +1674,11 @@ void MapWindow::u6_hit_display_end()
 	u6_hit_rain_frames.pop_back();
 }
 
-void MapWindow::u6_hit_rain_screen(bool next_screen)
+void MapWindow::u6_hit_rain_screen(bool next_screen, int n)
 {
 	if(game_type == NUVIE_GAME_U6) U6ObjListBridge::get()->code_use(U6ObjListBridge::CodeFate::PICTURE); // plan 113s S3c-1: 0x1297E's tiles before its rain
+	if(n != 0 && game_type == NUVIE_GAME_U6 && game->get_event() && game->get_event()->u6_focus2_frame())
+		{ U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_FOCUS); } // plan 113s S3c-3a: 0x12ACF
 	U6HitRainFrame &frame = u6_hit_rain_frames.empty() ? u6_normal_rain : u6_hit_rain_frames.back();
 	if(u6_hit_rain_frames.empty()) u6_normal_rain_owned=true;
 	if(next_screen) frame = U6HitRainFrame();
@@ -1775,7 +1777,7 @@ bool MapWindow::u6_latent_clock(uint16 &cx, uint16 &cy)
 
 bool MapWindow::u6_effect_screen(int n)
 {
-	u6_hit_rain_screen(true);
+	u6_hit_rain_screen(true, n);
 	U6ObjListBridge *bridge = U6ObjListBridge::get();
 	unsigned generation = bridge->generation();
 	bool active = bridge->active();

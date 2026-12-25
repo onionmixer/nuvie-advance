@@ -383,7 +383,10 @@ bool SaveGame::load_objlist()
    scroll->display_prompt();
 
  if(game->get_game_type()==NUVIE_GAME_U6)
+   {
+   U6ObjListBridge::get()->code_loaded(); // plan 113s S3c-3a: 0x149D7 has returned
    return game->get_script()->call_selftest_after_load();
+   }
  return true;
 }
 

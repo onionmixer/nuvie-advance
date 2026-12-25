@@ -186,7 +186,7 @@ class MapWindow: public GUI_Widget
  uint16 u6_centre_x = 0, u6_centre_y = 0;
  void u6_hit_display_begin();
  void u6_hit_display_end();
- void u6_hit_rain_screen(bool next_screen = false); // fresh per original screen, native redraws reuse that sample
+ void u6_hit_rain_screen(bool next_screen = false, int n = 1); // fresh per original screen, native redraws reuse that sample
  bool u6_rain_points(std::vector<std::pair<int,int> > &out) const; // plan 113l: the drawn frame's rain (320x200 pixels); false: not sampled yet
  int u6_cursor_drawn(int &cell_x, int &cell_y) const { cell_x = cursor_x; cell_y = cursor_y; return show_use_cursor ? 0x16C : show_cursor ? 0x16D : 0; } // plan 113l
  bool u6_effect_screen(int n); // original 1297E screen boundary, including 2A48 consumption

@@ -95,8 +95,6 @@ wt_front_target_actor = nil
 
 wt_num_monsters_near = 0
 
-g_time_stopped = false
-
 g_update_volcano = false;
 
 --Actor stats table
@@ -564,8 +562,7 @@ function actor_dex_adj(actor)
    end
         
    -- [U6 orig] 0x2B401 (plan 109i-42 §140): the time stop byte ds:2C6A (timer 14) is read live and spares a party
-   -- [U6 orig] member (status 0x80); a sleeping actor (status 4) is 1 either way. g_time_stopped is only refreshed at
-   -- [U6 orig] the start of actor_update_all and stays set after advance_time(1) ends the stop inside its loop.
+   -- [U6 orig] member (status 0x80); a sleeping actor (status 4) is 1 either way.
    if (is_time_stopped() and actor.in_party == false) or actor.asleep == true then
      dex = 1
    end
@@ -2246,7 +2243,6 @@ function actor_update_all()
       -- [U6 orig] the loop - its control fix-ups and the actor turns follow (no return here)
       if actor_avatar_death() == false then return false end
    end
-   g_time_stopped = is_time_stopped()
 
    party_u6_control_fixup() -- [U6 orig] 0x2AB83: 0x2A8DA, the controlled member's fix-up (plan 109i-41a-1b-2)
 
@@ -3897,6 +3893,7 @@ subtract_movement_pts(actor, 5)
 end
 
 function actor_wt_attack(actor)
+	if u6_sched_live("code", "case", WT_ASSAULT) == false then return false end -- plan 113s S3c-3a: 0x2DF2E
 --dgb("actor_wt_attack()\n");
 
    g_obj = actor_find_target(actor)
@@ -4395,11 +4392,6 @@ function perform_worktype(actor)
       return
    end
 
-   if g_time_stopped == true then
-      actor.mpts = 0
-      return
-   end
-   
    -- [U6 orig] worktype dispatcher 0x29BDA (jump table cs:3F1B/3F5D = linear 0x29C8B/0x29CCD, 33 entries):
    -- [U6 orig] a worktype without a handler costs 5; after ANY handler (and after that default 5) the
    -- [U6 orig] common tail at 0x29FBA subtracts a further 10 when the movement points are unchanged
@@ -4415,6 +4407,11 @@ function perform_worktype(actor)
       actor_u6_reassert_party_state(actor)
    end
 
+   if is_time_stopped() then -- [U6 orig] 0x29C01 reads ds:2C6A at every actor's turn: 0x2ADC6's 0x13305 can end the time stop inside 0x2AB7A
+      actor.mpts = 0
+      return
+   end
+   if u6_sched_live("code", "case", actor.wt) == false then return false end -- plan 113s S3c-3a: the case's own door
    if wt_tbl[actor.wt] == nil then
       subtract_movement_pts(actor, 5)
    else
@@ -4441,7 +4438,6 @@ function u6_rest_guard_turn(actor)
       actor.mpts = 0
       return true
    end
-   g_time_stopped = false
    return perform_worktype(actor) ~= false
 end
 

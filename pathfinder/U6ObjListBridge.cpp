@@ -17119,8 +17119,10 @@ bool U6ObjListBridge::ptr_put(int p, int k, int v)
 // ---- plan 112t: a byte written into the program's code changes nothing until its function runs ----------------------
 // U6RefCode's ranges name the functions every way to a code byte goes through (the static call graph from the main loop and from the
 // functions called through pointers). A byte with none runs all the time: the write's own named stop.
-enum { CODE_COMMANDS = U6RefCode::H_USE | U6RefCode::H_MOVE | U6RefCode::H_LOOK | U6RefCode::H_DROP | U6RefCode::H_GET | U6RefCode::H_ATTACK | U6RefCode::H_CAST
-                     | U6RefCode::H_TALK | U6RefCode::H_REST | U6RefCode::H_LOAD | U6RefCode::H_SAVE | U6RefCode::H_PEER };
+static const U6RefCode::Guards CODE_COMMANDS = U6RefCode::H_USE | U6RefCode::H_MOVE | U6RefCode::H_LOOK | U6RefCode::H_DROP | U6RefCode::H_GET | U6RefCode::H_ATTACK | U6RefCode::H_CAST
+                     | U6RefCode::H_TALK | U6RefCode::H_REST | U6RefCode::H_LOAD | U6RefCode::H_SAVE | U6RefCode::H_PEER;
+static const U6RefCode::Guards CODE_CASES = U6RefCode::H_FIGHT | U6RefCode::H_REAR | U6RefCode::H_FLANK | U6RefCode::H_BERSERK | U6RefCode::H_STILL | U6RefCode::H_TANGLE
+    | U6RefCode::H_TIMID | U6RefCode::H_LIKE | U6RefCode::H_UNFRIEND | U6RefCode::H_ARREST | U6RefCode::H_BRAWL | U6RefCode::H_BEG;
 
 /* [U6 orig] plan 113s S3c-1: altered bytes whose instruction ends the original - measured by running it with them (the plan's table):
  * GUARD behind a guard, GLYPH in 0x148C6 (every character of the text windows, the key wait's cursor), PICTURE in the display
@@ -17189,14 +17191,14 @@ int U6ObjListBridge::code_party_limit(int n) { return code_changed(0x22CC9, 0x08
 
 bool U6ObjListBridge::code_write(long lin, int v)
 {
-    const unsigned g = U6RefCode::guards(lin);
+    const CodeGuards g = U6RefCode::guards(lin);
     const int old = ref_peek(lin);
     if(!g && old >= 0)                                   // plan 113s S3c-1: it runs at the next glyph / the next picture
     {
         std::map<long, CodeByte>::iterator c = code_late.find(lin);
         const CodeFate *f = code_fate(lin, v);
         if(c == code_late.end() ? !f || f->when == CodeFate::GUARD : !f && c->second.was != v) return false;
-        if(c == code_late.end()) { const CodeByte n = { (uint8)old, (unsigned)f->when }; code_late.insert(std::make_pair(lin, n)); }
+        if(c == code_late.end()) { const CodeByte n = { (uint8)old, (CodeGuards)f->when }; code_late.insert(std::make_pair(lin, n)); }
         else if(c->second.was == v) code_late.erase(c);
         if(lin >= REF_DRV) drv[lin - REF_DRV] = (uint8)v; else ref_over[lin] = (uint8)v;
         if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST the code byte %05lX is now %02X (%d wait for their next use)\n", lin, v, (int)code_late.size());
@@ -17209,7 +17211,7 @@ bool U6ObjListBridge::code_write(long lin, int v)
     if(c == code_alt.end()) { const CodeByte n = { (uint8)old, g }; c = code_alt.insert(std::make_pair(lin, n)).first; }
     if(lin >= REF_DRV) drv[lin - REF_DRV] = (uint8)v; else ref_over[lin] = (uint8)v;
     if(c->second.was == v) code_alt.erase(c);
-    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST the code byte %05lX is now %02X (functions %04X, %d altered)\n", lin, v, g, (int)code_alt.size());
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST the code byte %05lX is now %02X (functions %04llX, %d altered)\n", lin, v, g, (int)code_alt.size());
     return true;
 }
 
@@ -17221,7 +17223,7 @@ bool U6ObjListBridge::files_moved()
     return dos_alt || ref_lin(TP_VW, 0) < REF_WIN || ref_lin(TP_VW, 0) + 0x7800 > REF_SCHED;
 }
 
-bool U6ObjListBridge::code_run(unsigned h, long skip)
+bool U6ObjListBridge::code_run(CodeGuards h, long skip)
 {
     if(!shadow) return true;
     code_active |= h;
@@ -17248,7 +17250,7 @@ bool U6ObjListBridge::code_run(unsigned h, long skip)
     return true;
 }
 
-void U6ObjListBridge::code_command(unsigned h) { code_active &= ~(unsigned)CODE_COMMANDS; if(h) code_run(h); }
+void U6ObjListBridge::code_command(CodeGuards h) { code_active &= ~CODE_COMMANDS; if(h) code_run(h); }
 
 bool U6ObjListBridge::code_turn(int op)
 {
@@ -17258,10 +17260,20 @@ bool U6ObjListBridge::code_turn(int op)
     {
         const EventMode em = Game::get_game()->get_event()->get_mode();   // (EQUIP_MODE: the idle cursor / the panel's focus, 0x13C64's own)
         const bool waits = (em != MOVE_MODE && em != EQUIP_MODE) || Game::get_game()->user_paused();
-        code_active &= waits ? (unsigned)CODE_COMMANDS : 0;
+        code_active &= waits ? CODE_COMMANDS : 0;
         return true;
     }
-    return code_run(U6RefCode::H_FIGHT);
+    code_active &= ~CODE_CASES;                          // S3c-3a: the actor before has had his turn
+    return code_run(U6RefCode::H_ACT);
+}
+
+bool U6ObjListBridge::code_case(int wt)
+{
+    using namespace U6RefCode;
+    const CodeGuards h = wt == 0x08 || wt == 0x9B ? H_FIGHT : wt == 0x04 ? H_REAR : wt == 0x05 ? H_FLANK : wt == 0x06 ? H_BERSERK : wt == 0x0E ? H_STILL
+        : wt == 0x0D ? H_TANGLE : wt == 0x07 || wt == 0x09 || wt == 0x13 || wt == 0x9A ? H_TIMID : wt == 0x0A ? H_LIKE : wt == 0x0B ? H_UNFRIEND
+        : wt == 0x12 ? H_ARREST : wt == 0x99 ? H_BRAWL : wt == 0x96 || wt == 0x97 ? H_BEG : 0;
+    return !h || code_run(h);
 }
 
 bool U6ObjListBridge::ds_poke(int a, int v) { return ref_poke(REF_DS + (a & 0xFFFF), v); }
@@ -17664,7 +17676,7 @@ void U6ObjListBridge::ref_load_begin()
 
 void U6ObjListBridge::ref_load_end()
 {
-    code_active &= ~(unsigned)CODE_COMMANDS;
+    code_active &= ~CODE_COMMANDS;
     if(!code_run(U6RefCode::H_LOAD | U6RefCode::H_WINDOW)) return;   // (14A6A ran before the model was there)
     Game::get_game()->get_party()->u6_past_refresh();
     if(ref_load_home.empty()) return;

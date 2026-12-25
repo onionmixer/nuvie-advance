@@ -10908,6 +10908,7 @@ void Event::moveCursorToMapWindow(bool ToggleCursor) {
  * the grid's 0x15371 - its quantity stays drawn until the doll's next full redraw 0x1DB44 (the DollWidget trace). The cell
  * is the one u6_panel_cursor_values last computed when it is these values */
 void Event::u6_panel_cursor_commit(int rec, int px, int py) {
+  U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_FOCUS); // plan 113s S3c-3a: 0x162A3
   u6_panel_pixel();
   u6_pick_rec = rec; u6_pick_x = px; u6_pick_y = py; u6_pick_dark = 0;
   if (u6_lv_ok && u6_lv_area == 2 && u6_lv_obj && rec == u6_lv_rec && px == u6_lv_px && py == u6_lv_py) {
@@ -11714,6 +11715,7 @@ bool Event::u6_tk_panel_ready() {
 void Event::u6_tk_panel_erase(View *panel) {
   if (panel == view_manager->get_party_view())
     return;
+  U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_FOCUS); // plan 113s S3c-3a: 0x162A3, whatever the cell holds
   u6_cast_panel_cursor(panel, false);
   int c, r;
   view_manager->get_inventory_view()->u6_cursor_0499(c, r);
@@ -13635,6 +13637,12 @@ void Event::u6_panel_pixel(bool enter) {
     u6_panel_cell_pixel(c < 0 ? 0 : (c > 3 ? 3 : c), 3);
   } else if (lv == (View *) iv)
     u6_panel_cell_pixel(c, r, enter);
+}
+
+/* [U6 orig] plan 113s S3c-3a: 0x12ABE-0x12AD4 - with ds:04BE and ds:0497 0 a frame 0x1297E(1) erases the panel's cursor. 04BE is 1 from the
+ * command's start (0x1421B) to its end (0x142CA, 0x142FD); 0 in the idle read, a direction prompt, Wizard Eye (0x24B0F); 1 in Telekinesis' choice of the lever (0x23EAC, u6_tk_focus) */
+bool Event::u6_focus2_frame() {
+  return game_type_u6() && u6_0497 == 0 && u6_tk_focus < 0 && (mode == EQUIP_MODE || u6_dir_read() || map_window->u6_wizard_eye_active()) && u6_focus2();
 }
 
 bool Event::u6_focus2() {

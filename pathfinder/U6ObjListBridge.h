@@ -654,8 +654,9 @@ public:
     std::vector<FarPtr> tp;
     std::vector<sint16> ref_low; std::map<long, uint8> ref_over;
     // plan 112t: the program's code bytes written over: address -> the byte the program has there, the functions it runs in (U6RefCode)
-    struct CodeByte { uint8 was; unsigned guards; };
-    std::map<long, CodeByte> code_alt; unsigned code_active = 0; bool dos_alt = false;
+    typedef unsigned long long CodeGuards;                // U6RefCode::Guards (plan 113s S3c-3a: 64 bits)
+    struct CodeByte { uint8 was; CodeGuards guards; };
+    std::map<long, CodeByte> code_alt; CodeGuards code_active = 0; bool dos_alt = false;
     // plan 113l: the visible screen (A000:0, MCGA) where an altered table pointer leads: the last 1297E(1)'s map window, the text window
     struct ScrByte { uint8 v; unsigned lines; int ch; };
     std::map<long, ScrByte> scr_over;                     // written bytes that nothing has drawn over yet
@@ -670,7 +671,7 @@ public:
     int panel_pixel(int x, int y); bool panel_covered(int x, int y); void panel_strip(int level);
     void scr_capture(); void scr_snapshot(); bool scr_make(); int scr_peek(long lin); bool scr_poke(long lin, int v);
     bool code_write(long lin, int v);
-    bool code_run(unsigned h, long skip = -1);           // one of these functions is entered; false: stopped (skip: this byte's instruction is passed over)
+    bool code_run(CodeGuards h, long skip = -1);           // one of these functions is entered; false: stopped (skip: this byte's instruction is passed over)
     // plan 113s S3c-1: altered bytes that end the original, and those of the code that always runs, waiting for their next use
     struct CodeFate { long lin; uint8 v; enum When { GUARD, GLYPH, PICTURE, WAIT, HOUR, IDLE, PORT, NEVER } when; const char *site, *what; };
     static const CodeFate *code_fate(long lin, int v);
@@ -683,16 +684,18 @@ public:
     int bb_corner() { return code_changed(0x0AD99, 0x01) ? 1 : 0xA0; }
     int bb_drawn_corner = 0xA0, scr_corner = 0xA0;       // ... in the frames kept
     bool selftest_code_poke(long lin, int v) { ref_init(); return code_write(lin, v); }   // plan 113s S3 (test only)
-    unsigned selftest_code_active() { return code_active; }
+    CodeGuards selftest_code_active() { return code_active; }
     // plan 113s S3: ... and left at the end of the block: nothing behind its guard is left to run (H_FACE .. H_STEP: whole functions)
     struct CodeScope
     {
-        U6ObjListBridge *b; unsigned was, h; bool ok;
-        CodeScope(U6ObjListBridge *p, unsigned g, long skip = -1) : b(p), was(p->code_active & g), h(g) { ok = p->code_run(g, skip); }
+        U6ObjListBridge *b; CodeGuards was, h; bool ok;
+        CodeScope(U6ObjListBridge *p, CodeGuards g, long skip = -1) : b(p), was(p->code_active & g), h(g) { ok = p->code_run(g, skip); }
         ~CodeScope() { b->code_active = (b->code_active & ~h) | was; }
     };
-    void code_command(unsigned h);                       // ... by the player's next command
+    void code_command(CodeGuards h);                      // ... by the player's next command
     bool code_turn(int op);                              // 0: 0x2AB7A begins, 1: 0x29BDA, 2: 0x2AB7A has returned
+    bool code_case(int wt);                              // 0x29BDA's case of this worktype (0x2DF2E: 8)
+    void code_loaded() { if(shadow) code_active = 0; }   // the load and its suffix are over: nothing is left to run
     bool files_moved();                                  // the buffer all file reads go through is elsewhere, or DOS's own data changed
     bool ds_poke(int a, int v);
     bool roster_pull(int u, int n);                       // plan 113l

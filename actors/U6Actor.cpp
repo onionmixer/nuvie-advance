@@ -756,7 +756,7 @@ struct HitDisplay : U6Hit::Callbacks
  // (plan 113l: the view tables and what is on the screen are the original's, a worktype can be one of its pixels)
  void render() { if(!failed && gen == U6ObjListBridge::get()->generation()) U6ObjListBridge::get()->view_pass(); }
  void tile(int mode, int row, int col, int t) { U6ObjListBridge::get()->view_tile(mode, row, col, t); }
- void screen(int) { Game::get_game()->get_map_window()->u6_hit_rain_screen(); U6ObjListBridge::get()->flash_screen(); }
+ void screen(int n) { Game::get_game()->get_map_window()->u6_hit_rain_screen(false, n); U6ObjListBridge::get()->flash_screen(); }
  void wait(int, int)
  {
   if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST hit flash: at %u,%u\n",x,y);

@@ -459,6 +459,7 @@ friend class Magic; // FIXME
  void u6_held_direction();
  void u6_press_ref(sint16 &cx, sint16 &cy);
  // [U6 orig] 0x16125 (plan 109 §513 4b-3q3): with 0492 2 on 0x92 / 0x90 every call writes B6A3 / B6A5 = the cursor's cell
+ bool u6_focus2_frame();                  // ... and 0x1297E(1) erases the panel's cursor
  bool u6_focus2();                        // 0492 is 2, whatever nuvie shows
  void u6_panel_pixel(bool enter = false); // 0x16125(0) / (1); enter: 0x16125(2), the table's pixel
  void u6_panel_cell_pixel(int c, int r, bool enter = false);
