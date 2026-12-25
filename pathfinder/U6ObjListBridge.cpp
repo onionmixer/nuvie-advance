@@ -9774,6 +9774,8 @@ bool U6ObjListBridge::egg_place_swamp(int a, int z, int y, int x)
  * object flags too, the original does not tell them apart), then the tile's effect on a. False: refused / stopped. */
 bool U6ObjListBridge::hazard_apply(Actor *a, int k, int rec, int tile)
 {
+    CodeScope code(this, U6RefCode::H_TILE);             // plan 113s S3
+    if(!code.ok) return false;
     if(k == 2)
     {
         if(rec < 0x100)
@@ -11267,6 +11269,7 @@ void U6ObjListBridge::slime_frames()
 bool U6ObjListBridge::f4c_a_slime_copy(Actor *n, Actor *r, int head_level)
 {
     if(!shadow || !n || !r) return false;
+    if(!code_run(U6RefCode::H_SPLIT)) return false;      // plan 113s S3: 0x2C14F
     const int a = n->get_actor_num(), b = r->get_actor_num();
     if(a < 0xE0 || a >= 0x100 || (m->objw[a] & 0x3FF) != 0x177 || m->X(a) != n->get_x() || m->Y(a) != n->get_y())
         { stop("slime split: the new slime is not the model's actor record"); return false; }
@@ -11870,6 +11873,8 @@ struct GatherRun : public U6Gather::Callbacks, public U6Facing::Callbacks
             b->selftest_player_phase("formation-move-after");
             owner.require();
         }
+        U6ObjListBridge::CodeScope code(b, U6RefCode::H_FACE);   // plan 113s S3
+        if(!code.ok) { fail = true; return; }
         f17a3 = g.f17a3; face_->face(dir, a); g.f17a3 = f17a3; if(fs.uninit) fail = true;
     }
     // 0x27D71 acts for a non-party roster actor only; plan 113k: on the run's list where the caller projects it (doors_ok)
@@ -12609,6 +12614,7 @@ try
         return false;
     if(cmd_on || !txns.empty())
         { stop("vehicle: boarding inside another operation"); return false; }
+    if(!code_run(U6RefCode::H_SPLIT)) return false;      // plan 113s S3: 0x2722E > 0x2C14F
     Game *game = Game::get_game();
     if(game->get_party()->is_in_vehicle())
         { vehicle_untranslated("boarding while aboard (switching vehicles)"); return false; }
@@ -12824,6 +12830,7 @@ try
         return false;
     if(cmd_on || !txns.empty())
         { stop("vehicle: the ghost record 0's Use inside another operation"); return false; }
+    if(!code_run(U6RefCode::H_SPLIT)) return false;      // plan 113s S3: 0x2722E > 0x2C14F
     Game *game = Game::get_game();
     const int t0 = m->objw[0] & 0x3FF;
     if(game->get_party()->is_in_vehicle() || !ghost0)
@@ -13312,6 +13319,7 @@ try
         return false;
     if(cmd_on || !txns.empty())
         { stop("vehicle: switching inside another operation"); return false; }
+    if(!code_run(U6RefCode::H_SPLIT)) return false;      // plan 113s S3: 0x2722E > 0x2C14F
     Actor *v = Game::get_game()->get_actor_manager()->get_actor(0);
     // plan 109 S15b-2 #12b b1: the on-foot alias with T = record 0 (projected, §325) switches from record 0 as it is
     Player *vp = Game::get_game()->get_player();
@@ -16677,20 +16685,6 @@ void U6ObjListBridge::ref_low_load()
     std::copy(code.begin(), code.end(), ref_low.begin() + REF_CODE);
 }
 
-// [U6 orig] plan 112s: the program's code that never runs again once the play loop 0x13C64 has started (no path of calls from it, no
-// address of it kept): the C startup, main 0x1190E up to the loop, its loaders and set-up functions, and the mouse functions (the
-// reference environment has no mouse). Load segment 0x0824
-static const struct { long begin, end; } ref_dead[] = {
-    { 0x08240, 0x0842D }, { 0x08875, 0x08A33 }, { 0x08E6A, 0x08EAE }, { 0x08EF1, 0x08FCE }, { 0x093CB, 0x09666 },
-    { 0x096B4, 0x09710 }, { 0x099D6, 0x0A1C8 }, { 0x0F689, 0x0F6D4 }, { 0x2FA9A, 0x2FB80 }, { 0x32D56, 0x32E90 },
-    { 0x33170, 0x3352E }, { 0x3352E, 0x3361C }, { 0x33AA6, 0x33AD2 }, { 0x33B5E, 0x33B96 }, { 0x33DBE, 0x340B9 },
-    { 0x34288, 0x34318 }, { 0x3435F, 0x343FA }, { 0x34493, 0x344B0 }, { 0x34BA6, 0x34C35 } };
-static bool ref_code_dead(long lin)
-{
-    for(size_t i = 0; i < sizeof(ref_dead) / sizeof(ref_dead[0]); i++) if(lin >= ref_dead[i].begin && lin < ref_dead[i].end) return true;
-    return false;
-}
-
 int U6ObjListBridge::ref_peek(long lin)
 {
     ref_init();
@@ -17063,11 +17057,11 @@ bool U6ObjListBridge::ref_poke(long lin, int v)
         }
     }
     if(lin >= 0 && lin < REF_DS && ref_peek(lin) == v) return true;   // (the byte that is there)
-    if(lin >= REF_CODE && lin < REF_DS && ref_code_dead(lin)) { ref_over[lin] = (uint8)v; return true; }
     if(((lin >= REF_CODE && lin < REF_DS) || (lin >= REF_DRV && lin < REF_TILES)) && code_write(lin, v)) return true;
     char b[200];
     snprintf(b, sizeof(b), "a write through an altered table pointer to %05lX (%s: the original runs on with it changed, not translated)", lin,
              lin < 0x400 ? "an interrupt vector" : lin < 0x500 ? "the BIOS's variables" : lin < REF_CODE ? "DOS's own data" : lin < REF_DS ? "the program's code" : lin < REF_TILES ? "the code of the display or the music driver" : lin < 0xA0000 ? "the tile caches" : "the screen");
+    if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST the refused byte %05lX: %02X, was %02X\n", lin, v & 0xFF, ref_peek(lin) & 0xFF);
     stop(b);
     return false;
 }
@@ -17127,6 +17121,8 @@ bool U6ObjListBridge::code_write(long lin, int v)
     const unsigned g = U6RefCode::guards(lin);
     const int old = ref_peek(lin);
     if(!g || old < 0 || (g & code_active)) return false;
+    if(g & U6RefCode::H_DEAD)                            // plan 113s S3: never runs again (the start, the mouse, the disk prompt, the end)
+        { if(lin >= REF_DRV) drv[lin - REF_DRV] = (uint8)v; else ref_over[lin] = (uint8)v; return true; }
     std::map<long, CodeByte>::iterator c = code_alt.find(lin);
     if(c == code_alt.end()) { const CodeByte n = { (uint8)old, g }; c = code_alt.insert(std::make_pair(lin, n)).first; }
     if(lin >= REF_DRV) drv[lin - REF_DRV] = (uint8)v; else ref_over[lin] = (uint8)v;
@@ -17169,7 +17165,7 @@ void U6ObjListBridge::code_command(unsigned h) { code_active &= ~(unsigned)CODE_
 
 bool U6ObjListBridge::code_turn(int op)
 {
-    if(op == 0) { code_active &= CODE_COMMANDS; return true; }
+    if(op == 0) { code_active &= CODE_COMMANDS; return true; }   // (plan 113s S3: 0x2AB7A's only call, 0x13C64's, is behind no guard)
     return code_run(U6RefCode::H_FIGHT);
 }
 
@@ -17958,6 +17954,7 @@ bool U6ObjListBridge::omon_slime(Actor *b, int x, int y)
 {
     omon_last = -1;
     if(!shadow || !b) return false;
+    if(!code_run(U6RefCode::H_SPLIT)) return false;      // plan 113s S3: 0x2C14F
     struct Busy { bool &b; bool w; Busy(bool &x) : b(x), w(x) { b = true; } ~Busy() { b = w; } } busy(omon_busy);
     const int n = b->get_actor_num(), r = omon_record(0x177, x, y, m->level);
     if(r < 0) return false;
@@ -19646,6 +19643,8 @@ int U6ObjListBridge::actor_face(Actor *actor, int dir8, bool stepped, int *frame
     *shake = 0;
     if(!shadow)
         return 0;
+    CodeScope code(this, U6RefCode::H_FACE);             // plan 113s S3: 0x263D4
+    if(!code.ok) return 0;
     int a = actor->get_actor_num();
     if(f4c_slime.count(a))
         { stop("free L: a slime split off a contained member record turns (not translated)"); return 0; }
@@ -20103,7 +20102,7 @@ struct EffectsHost : public U6Effects::Host
     {
         trace("quake");
         EffectsHost child(b,checked_frame);
-        return U6Effects::shake(child,magnitude,count) && alive();
+        return b->code_run(U6RefCode::H_QUAKE) && U6Effects::shake(child,magnitude,count) && alive();
     }
     int random(uint16 high,uint16 low)
     {
@@ -20662,7 +20661,7 @@ bool U6ObjListBridge::volcano_update(unsigned gen)
         int random(uint16 high,uint16 low) override { return fc.random(high,low); }
         bool quake(uint16 magnitude,uint16 count) override {
             EffectsHost host(b,true);
-            return U6Effects::shake(host,magnitude,count) && valid();
+            return b->code_run(U6RefCode::H_QUAKE) && U6Effects::shake(host,magnitude,count) && valid();
         }
         // [U6 orig] 0x1316F..0x131BC (plan 109i-42 §130): sub_1A867(z,y,x,0,0,0xAB) = Mem::create_on_map makes a
         // [U6 orig] temporary fumarole (flags 0x20) at the head of the selected record's square, then explode_obj(di)
@@ -20730,6 +20729,7 @@ bool U6ObjListBridge::explosion_footprint(unsigned gen,uint16 x,uint16 y,uint8 z
                                         const U6ExplosionFootprint::State *expected,const char *flight,uint16 tile)
 {
     U6DirtyRect::unknown();   // plan 109 §513 E2c-a: 38962's 16 rays (flags 6) draw into the dirty rect
+    if(!code_run(U6RefCode::H_BLAST)) { effects_note_refused(); return false; }   // plan 113s S3
     if(effects_frame_refused() || !shadow || gen!=model_generation) { effects_note_refused();return false; }
     auto fail=[&](const char *why)->bool { stop(why);effects_note_refused();return false; };
     uint16 level=0;Game::get_game()->get_map_window()->get_word_level(&level);
@@ -22837,7 +22837,12 @@ struct SchedLiveCb : public U6Schedule::Callbacks
     }
     int bad_lie = 0, lie_rider = -1, lie_word = 0;
     bool pause() { return lie_rider >= 0; }
-    void face(int a, int dir) { faced.push_back(a); if(face_) face_->face(dir, a); else bad++; }
+    void face(int a, int dir)
+    {
+        faced.push_back(a);
+        U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_FACE);   // plan 113s S3
+        if(face_ && code.ok) face_->face(dir, a); else bad++;
+    }
 };
 
 int U6ObjListBridge::actor_word(Actor *a) { return u6_objw_actor(a); }

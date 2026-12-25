@@ -420,6 +420,7 @@ end
 -- [U6 orig] 0x12CCD (plan 109i): MF8 before dead, per-effect protection/immunity, and original RNG order.
 -- Hit/wake/sleep callbacks are the following 109i stage; the 0x12CB6 flushes sit where 0x12CCD calls them (plan 109i-12).
 function actor_tile_dmg(actor, map_tile)
+		u6_sched_live("code", "tile") -- plan 113s S3: 0x12CCD
 		if is_god_mode_enabled() and actor.in_party then
 			return
 		end
@@ -4711,6 +4712,7 @@ end
 
 local avatar_reviving = false
 local function avatar_death_body(nopump)
+	u6_sched_live("code", "raise") -- plan 113s S3: 0x2A86A
 	local function refused()
 		g_avatar_died = true
 		return false

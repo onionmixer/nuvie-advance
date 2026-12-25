@@ -3204,6 +3204,7 @@ bool U6UseCode::use_boat(Obj *obj, UseCodeEvent ev)
  * [U6 orig] are copied; obj_n comes from init_from_obj at the call sites. */
 void U6UseCode::u6_board_vehicle_stats(Actor *vehicle, Obj *obj, bool reset)
 {
+ U6ObjListBridge::get()->code_run(U6RefCode::H_SPLIT); // plan 113s S3: 0x2722E > 0x2C14F
  if(reset)
    party->u6_party_mode_reset();
  Actor *leader = party->get_actor(0);
@@ -3443,6 +3444,7 @@ bool U6UseCode::u6_use_ghost_vehicle(Obj *obj)
  game->get_map_window()->u6_centre_override(true, obj->x, obj->y);    // 0x2737F / 0x27396: the centre on record 0
  if(!u6_party_dismount()) return true;
  if(!bridge->active()) return true;
+ if(!bridge->code_run(U6RefCode::H_SPLIT)) return true;                 // plan 113s S3: 0x2C14F
  if(!bridge->vehicle_board_ghost()) return true;
  Actor *v = actor_manager->get_actor(0);
  int vx, vy, vz;
@@ -3484,6 +3486,7 @@ bool U6UseCode::u6_use_ghost_vehicle(Obj *obj)
 bool U6UseCode::u6_board_written_out_vehicle()
 {
  U6ObjListBridge *bridge = U6ObjListBridge::get();
+ bridge->code_run(U6RefCode::H_SPLIT); // plan 113s S3: 0x2C14F
  Actor *v = actor_manager->get_actor(0);
  int vx, vy, vz;
  bridge->vehicle_record0(vx, vy, vz);

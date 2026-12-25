@@ -9,6 +9,7 @@ if not current_call() then return false end
 -- [U6 orig] model raises the dead party members from their corpses and sets the party's status / HP / movement points
 -- [U6 orig] (plan 103c); otherwise nuvie's old resurrection and healing
 local done = false
+u6_sched_live("code", "raise") -- plan 113s S3: 0x1890C
 if g_armageddon == false then
 	done = Actor.u6_resurrect_party()
 	if not current_call() then return false end

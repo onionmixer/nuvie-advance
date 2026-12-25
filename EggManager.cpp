@@ -550,6 +550,8 @@ bool EggManager::u6_hatch(Obj *egg_obj, bool teleport, int rec)
  EggObjectWatch watch(this,egg_obj);
  U6ObjListBridge *bridge = U6ObjListBridge::get();
  U6ObjListBridge::CallOwner owner(bridge);
+ U6ObjListBridge::CodeScope code(bridge, U6RefCode::H_HATCH); // plan 113s S3: 0x366B0
+ if(!code.ok) return false;
  const bool was_active = bridge->active();
  U6EggHatch::Egg egg;
  std::vector<int> embryo_recs;

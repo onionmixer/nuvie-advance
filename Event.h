@@ -827,6 +827,7 @@ friend class Magic; // FIXME
  void u6_pp_mouse_list(sint16 x, sint16 y); // plan 109 §513 PB-4b-4b-4: 0x1585F by the mouse
  static bool u6_ordinary_ground_command(EventMode command);
  bool u6_ordinary_ground_read();
+ bool u6_plain_key(const SDL_Event *e); // plan 113s S3
  bool u6_first_prompt(); // §220c: the first-level object prompt of Look, Talk or Drop (0x1421B -> 0x17099)
  bool u6_prompt_key(const SDL_Event *event); // §220c: true if the key was taken
 

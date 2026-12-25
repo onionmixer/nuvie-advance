@@ -36,6 +36,7 @@
 #include "Keys.h"
 #include "Game.h"
 #include "Event.h"
+#include "U6ObjListBridge.h"
 #endif
 
 const int GUI::mouseclick_delay = 300; /* SB-X */
@@ -253,6 +254,11 @@ GUI:: HandleEvent(SDL_Event *event)
 	GUI_status status = GUI_PASS;
 	RightEventSave right_save;
 
+	// plan 113s S3: what 0x13C64 and 0x16399 do with a key only (a mouse button, which the reference environment has not, acts as one)
+	const bool u6_input = (event->type == SDL_KEYDOWN && !(event->key.keysym.sym >= SDLK_LCTRL && event->key.keysym.sym <= SDLK_RGUI)) || event->type == SDL_TEXTINPUT
+		|| event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEWHEEL || (event->type >= SDL_JOYAXISMOTION && event->type <= SDL_JOYBUTTONUP);
+	if(u6_input && Game::get_game() && Game::get_game()->get_game_type() == NUVIE_GAME_U6 && !(Game::get_game()->get_event() && Game::get_game()->get_event()->u6_plain_key(event)))
+		U6ObjListBridge::get()->code_run(U6RefCode::H_KEY);
 	right_event_begin(event, right_save); // before any routing: drags, blocks and locks still count the press
 	bool u6_taken = false;
 	// [U6 orig] plan 109 §513 W6-1b-2b-2a: the poll FUN_3af3_009f stores this mouse change in ds:3416 before the code is

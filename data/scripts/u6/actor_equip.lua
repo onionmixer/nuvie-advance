@@ -13,6 +13,7 @@ local food_tbl = { 129, 133, 128 } -- ds:28A3
 -- arguments (their random numbers) were drawn; a failed spell charge writes flags[-1] |= 2 (ds:A0AA, returned as the second
 -- value), a failed weapon skips its arrows / bolts (0x360CF -> 0x36121), a failed chest its contents (0x361C4 -> 0x363CC).
 function u6_monster_equipment(monster_idx, spells, weapons, armour, treasure, rnd, budget)
+	if u6_sched_live ~= nil then u6_sched_live("code", "equip") end -- plan 113s S3: 0x3600E
 	local out = {}
 	local a0aa_or = 0
 	local function add(obj_n, frame_n, qword, flags, parent)

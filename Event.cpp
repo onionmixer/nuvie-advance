@@ -7115,6 +7115,7 @@ void Event::u6_look_refresh() {
  *   (CommandBar::try_selected_action); 0x8F Pass (0x14395, the handler of space / ESC); 0xAA "Save game? " (0x1430E);
  *   anything else "what?\n" and the focus cleared (13C64.c 45-50). */
 void Event::u6_raw_code(uint16 c) {
+  U6ObjListBridge::get()->code_run(U6RefCode::H_KEY); // plan 113s S3
   // (0x90..0xA9 that 0x17099 handles itself, table cs:0x170D5, take the W6-1b route before this - 0x97 / 0x98 / 0x9B..0x9E /
   // 0xA1 are its default and go on)
   if (c >= 0x90 && c <= 0xA9 && c != 0x97 && c != 0x98 && !(c >= 0x9B && c <= 0x9E) && c != 0xA1)
@@ -9526,6 +9527,8 @@ int Event::u6_walk_sample(uint32 mx, uint32 my, bool sample_new, bool &walk_new,
   if (!ready)
     return 2;
   walk_new = false;
+  if (u6_idle_party())
+    U6ObjListBridge::get()->code_run(U6RefCode::H_KEY); // plan 113s S3: ds:0492 2 (a held button, without an event)
   player->moveRelative(rx, ry, true);
   game->time_changed();
   return 3;
@@ -10439,10 +10442,12 @@ bool Event::newAction(EventMode new_mode) {
     return (false);
   if (new_mode != MOVE_MODE)
     player->u6_past_stop("a command");
-  if (game->get_game_type() == NUVIE_GAME_U6) // plan 112t: the functions 0x13C64 calls for the keys
+  if (game->get_game_type() == NUVIE_GAME_U6) { // plan 112t: the functions 0x13C64 calls for the keys
+    U6ObjListBridge::get()->code_run(U6RefCode::H_KEY); // plan 113s S3
     U6ObjListBridge::get()->code_command(new_mode == USE_MODE ? U6RefCode::H_USE : new_mode == LOOK_MODE ? U6RefCode::H_LOOK : new_mode == GET_MODE ? U6RefCode::H_GET
         : new_mode == DROP_MODE ? U6RefCode::H_DROP : new_mode == TALK_MODE ? U6RefCode::H_TALK : new_mode == ATTACK_MODE ? U6RefCode::H_ATTACK
         : new_mode == PUSH_MODE ? U6RefCode::H_MOVE : new_mode == REST_MODE ? U6RefCode::H_REST : new_mode == CAST_MODE || new_mode == SPELL_MODE ? U6RefCode::H_CAST : 0);
+  }
   u6_rest_gather_owner = NULL; // a new command cannot be ended by a retired rest timer
   // [U6 orig] plan 109i-42 §220a: a key command from the idle map cursor clears it (0x13E10 / 0x13E34 call 0x16125(0));
   // [U6 orig] plan 109i-42 §220d: the focus before an icon command - 0 no cursor (MOVE_MODE), 1 the idle map cursor,
@@ -11174,6 +11179,26 @@ bool Event::u6_pickpocket_result(bool &is_8e, int &rec) {
 bool Event::u6_ordinary_ground_command(EventMode command) {
   return command == GET_MODE || command == LOOK_MODE || command == USE_MODE
       || command == PUSH_MODE || command == TALK_MODE;
+}
+
+// [U6 orig] plan 113s S3: space and the four arrows on the map (ds:0492 0, the panel ds:04C0 0x91) go through 0x16399 and 0x13C64 to
+// 0x14395 / 0x1411E past nothing that only a key reaches (the doors of U6RefCode's H_KEY)
+bool Event::u6_plain_key(const SDL_Event *e) {
+  if (e->type == SDL_KEYDOWN) {
+    if (e->key.keysym.mod & (KMOD_SHIFT | KMOD_CTRL | KMOD_ALT))
+      return false;
+    switch (e->key.keysym.sym) {
+      case SDLK_SPACE: break;
+      case SDLK_UP: case SDLK_DOWN: case SDLK_LEFT: case SDLK_RIGHT:
+        if (keybinder->GetActionKeyType(keybinder->get_ActionType(e->key.keysym)) > SOUTH_WEST_KEY) // (bound to something else)
+          return false;
+        break;
+      default: return false;
+    }
+  } else if (e->type != SDL_TEXTINPUT || strcmp(e->text.text, " ")) // (space's own character)
+    return false;
+  return mode == MOVE_MODE && !cursor_mode && !input.select_from_inventory && !game->get_gui()->get_locked_widget()
+         && view_manager->u6_logical_view() == view_manager->get_party_view() && view_manager->get_current_view() == view_manager->get_party_view();
 }
 
 bool Event::u6_ordinary_ground_read() {

@@ -1424,6 +1424,7 @@ bool ActorManager::clone_actor(Actor *actor, Actor **new_actor, MapCoord new_loc
 {
 	if(actor == NULL)
 		return false;
+	U6ObjListBridge::get()->code_run(U6RefCode::H_SPLIT); // plan 113s S3: 0x2C14F
 
 	if(create_temp_actor(actor->obj_n, NO_OBJ_STATUS, new_location.x, new_location.y, new_location.z, actor->alignment, actor->get_worktype(), new_actor) == false)
 		return false;

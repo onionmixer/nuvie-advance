@@ -620,6 +620,7 @@ bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx,
 // walk to adjacent square
 void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 {
+ U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_STEP); // plan 113s S3: 0x2787E
  // [U6 orig] §290: 0x2787E's on-foot step - its window change writes out with 0x199FF's residue (U6ObjList.h window)
  struct WalkScope { bool on; WalkScope(bool o) : on(o) { if(on) U6ObjListBridge::get()->walk_scope++; } ~WalkScope() { if(on) U6ObjListBridge::get()->walk_scope--; } };
  WalkScope walk_scope(game_type == NUVIE_GAME_U6 && !Game::get_game()->get_party()->is_in_vehicle());

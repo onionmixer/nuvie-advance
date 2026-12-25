@@ -561,6 +561,7 @@ void TimedEffect::stop_timer()
  */
 QuakeEffect::QuakeEffect(uint8 magnitude, uint32 duration, Actor *keep_on)
 {
+    U6ObjListBridge::get()->code_run(U6RefCode::H_QUAKE); // plan 113s S3: 0x3914D
     // single use only, so MapWindow doesn't keep moving away from center
     // ...and do nothing if magnitude isn't usable
     if(current_quake || magnitude == 0)

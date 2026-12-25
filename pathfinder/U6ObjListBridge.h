@@ -670,6 +670,15 @@ public:
     void scr_capture(); void scr_snapshot(); bool scr_make(); int scr_peek(long lin); bool scr_poke(long lin, int v);
     bool code_write(long lin, int v);
     bool code_run(unsigned h);                           // one of these functions is entered; false: stopped
+    bool selftest_code_poke(long lin, int v) { ref_init(); return code_write(lin, v); }   // plan 113s S3 (test only)
+    unsigned selftest_code_active() { return code_active; }
+    // plan 113s S3: ... and left at the end of the block: nothing behind its guard is left to run (H_FACE .. H_STEP: whole functions)
+    struct CodeScope
+    {
+        U6ObjListBridge *b; unsigned was, h; bool ok;
+        CodeScope(U6ObjListBridge *p, unsigned g) : b(p), was(p->code_active & g), h(g) { ok = p->code_run(g); }
+        ~CodeScope() { b->code_active = (b->code_active & ~h) | was; }
+    };
     void code_command(unsigned h);                       // ... by the player's next command
     bool code_turn(int op);                              // 0: 0x2AB7A begins, 1: 0x29BDA
     bool files_moved();                                  // the buffer all file reads go through is elsewhere, or DOS's own data changed
