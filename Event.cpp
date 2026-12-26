@@ -4897,6 +4897,7 @@ void Event::u6_drop_target(const MapCoord *loc) {
   Obj *s = drop_obj;
   U6UseCode::unready_fx_obj = NULL;
   Actor *owner = u6_drop_l.owner;
+  u6_drop_l.asked = u6_move_033a_asked(); // (plan 124: pending from before the Location read, not Drop's)
   scroll->display_string("\n");
   bool ok = (loc != NULL);
   std::vector<U6CoverRec> recs;
@@ -4992,8 +4993,12 @@ void Event::u6_drop_land() {
   // [U6 orig] plan 112k R7: a record outside the main list - 0x1AC65 clears its word, 0x1B59D brings it back, 0x1B26F does nothing
   // (0x2F82E marks it); a stack kind goes as any (a new record, 0x1B8B8 over the owner's tree)
   const bool cut = cls == 0 && bridge->cut_rec(s) >= 0;
-  if (!cut) bridge->cmd_drop_begin(s, l.owner, l.qty);
-  if (!adjacent && obj_manager->is_breakable(s)) { // [U6 orig] 0x30DA1, table ds:1C12
+  // [U6 orig] plan 124: the amulet 0x4C stays with its holder (0x1B26F / 0x1B59D refuse it, their results are not looked at)
+  const bool stays = !cut && bridge->drop_stays(s, l.accepts && !l.support, l.req.x, l.req.y, l.req.z);
+  if (!cut && !stays) bridge->cmd_drop_begin(s, l.owner, l.qty);
+  if (stays) {
+    // (the flight alone)
+  } else if (!adjacent && obj_manager->is_breakable(s)) { // [U6 orig] 0x30DA1, table ds:1C12
     game->get_sound_manager()->playSfx(NUVIE_SFX_BROKEN_GLASS); // 0x30E4A before the message
     if (cls != 0) {
       // [U6 orig] plan 109 §513 3a-1: 0x30E4A's 0x1B8B8 over the owner's tree (30B6A.c 143), not the chosen stack
@@ -5080,6 +5085,10 @@ void Event::u6_drop_land() {
     bridge->cmd_drop_end(U6OL_DROP_MAP_OBJ, s, s, NULL, l.req.x, l.req.y, l.req.z);
   }
   U6UseCode::unready_fx_obj = NULL; // (F-fade-c2a: the ring's flag was 0x1E937's at the target, 0x30CC6)
+  if (game_type_u6())
+    bridge->spell_effects(0, "drop"); // [U6 orig] plan 124: 0x30F6C 0x18F86
+  if (!l.asked)
+    u6_move_end_033a(); // [U6 orig] plan 124: 0x30F71, 033A = 0 - an open bag stays open
   view_manager->update();
   view_manager->u6_cache_count_shown(); // [U6 orig] plan 109 §513 C1a: 0x30F7A 0x1E272(E709) counts the shown root
   view_manager->u6_e70f_clear(); // (2b: 0x1E27E, unconditional - 0x30F76)

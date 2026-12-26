@@ -213,7 +213,7 @@ friend class Magic; // FIXME
  // a UI drag mapped onto the Drop command (plan 28 23): the square of the drop, given when it asks "Location: "
  bool u6_drop_preset;
  MapCoord u6_drop_preset_loc;
- struct U6DropLanding { Obj *src; Actor *owner; uint16 qty; MapCoord from, req; Obj *first; bool accepts, support, ring; Actor *holder; } u6_drop_l; // (owner: the actor roster[04B3]; holder: whom the record is under - plan 109 §513 3a-2)
+ struct U6DropLanding { Obj *src; Actor *owner; uint16 qty; MapCoord from, req; Obj *first; bool accepts, support, ring; Actor *holder; bool asked; } u6_drop_l; // (owner: the actor roster[04B3]; holder: whom the record is under - plan 109 §513 3a-2)
  bool in_control_cheat;
  bool looking_at_spellbook;
  bool direction_selects_target;

@@ -1083,6 +1083,7 @@ public:
     bool ebbe_dec(int rec);
     void driver_dies(bool sound);
     bool rec0_to_map(int x, int y, int z);               // 0x1B26F(record 0)
+    bool drop_stays(Obj *o, bool contain, int x, int y, int z); // plan 124: Drop of the amulet 0x4C - true: it stays where it is
     void rec_refused(Obj *o, int x, int y, int z);       // 0x1B26F of a thing it does not move: 033A alone
     void rec_frame(int r, int f);                        // objw[r] = its type | f << 10, whatever r is (-1: ds:3546)
     static void u6_hang(const char *where, const char *site = "0x1BB34");     // §276: never returns (the window's close ends the process)

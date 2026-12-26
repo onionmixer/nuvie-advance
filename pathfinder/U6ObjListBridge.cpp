@@ -3710,6 +3710,18 @@ void U6ObjListBridge::rec_refused(Obj *o, int x, int y, int z)
     if(m->relocate(r, z, y, x) >= 0) stop("a relocation the engine took for refused was done in the model");
 }
 
+/* [U6 orig] plan 124: Drop's landing of the amulet of submission - 0x1B26F (0x1B2B0) never moves a record of type 0x4C, 0x1B59D only
+ * while ds:065A is set; 0x2F82E marks it all the same. false: another thing, or one that goes into the container */
+bool U6ObjListBridge::drop_stays(Obj *o, bool contain, int x, int y, int z)
+{
+    if(o->obj_n != OBJ_U6_AMULET_OF_SUBMISSION || (contain && shadow && m->dat065a != 0)) return false;
+    if(!contain) rec_refused(o, x, y, z);                                   // (033A as 0x1B28D asks for it)
+    const int r = shadow ? obj_record(o) : -1;
+    if(r >= 0) m->mark_ok(r);
+    o->set_ok_to_take(true, true);
+    return true;
+}
+
 void U6ObjListBridge::rec_frame(int r, int f)
 {
     if(!shadow || r >= U6ObjList::N) return;
