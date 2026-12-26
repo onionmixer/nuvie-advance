@@ -827,6 +827,7 @@ void Game::play()
 
      gui->Display();
      if(game_type==NUVIE_GAME_U6) U6ObjListBridge::get()->panel_frame(); // [U6 orig] plan 113q: the right panel's pixels (not in a command's own frames)
+     if(game_type==NUVIE_GAME_U6) U6ObjListBridge::get()->load_keys_end(); // plan 114a-3
      if(cursor) cursor->display();
 
      screen->preformUpdate();

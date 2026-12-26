@@ -494,6 +494,7 @@ bool SaveGame::load(const char *filename)
  uint16 version = loadfile->read2();
  load_info(loadfile); //load header info (no game state yet)
  const bool flagged = version == NUVIE_SAVE_VERSION || version == NUVIE_SAVE_VERSION_V4;   // 4 and 5: the image flag
+ struct OldSave { ActorManager *a; OldSave(bool v) : a(Game::get_game()->get_actor_manager()) { a->u6_old_save = v; } ~OldSave() { a->u6_old_save = false; } } old_save(version != NUVIE_SAVE_VERSION);
  uint8 image_flag = flagged ? loadfile->read1() : 0;
  if(image_flag == 1)
    return load_images(loadfile);
@@ -903,9 +904,12 @@ bool SaveGame::save(const char *filename, std::string *save_description)
           memcpy(raw + 0x11F1, f4e_wt, 0x100);
          }
       }
+    const bool cut = U6ObjListBridge::get()->save_cut(objlist.get_raw_data(), objlist.get_size()); // plan 114a-3
     savefile->writeBuf(objlist.get_raw_data(), objlist.get_size());
     savefile->close();
     delete savefile;
+    if(cut)
+      U6ObjListBridge::get()->save_dies();
     start_flags_clear();
     if(getenv("U6_OBJLIST_TRACE"))
       fprintf(stderr, "U6OBJLIST save: F4e save written (the trial's blocks, its actor records, the worktype bytes at %04X:0008)\n", eb->f4e_w & 0xFFFF);
@@ -953,9 +957,12 @@ bool SaveGame::save(const char *filename, std::string *save_description)
        for(int i = 0; i < 4; i++)
          raw[0x1C6D + i] = U6ObjListBridge::get()->moon[i];
       }
+    const bool cut = U6ObjListBridge::get()->save_cut(objlist.get_raw_data(), objlist.get_size()); // plan 114a-3
     savefile->writeBuf(objlist.get_raw_data(), objlist.get_size());
     savefile->close();
     delete savefile;
+    if(cut)
+      U6ObjListBridge::get()->save_dies();
     start_flags_clear();
     obj_manager->u6_save_window_reset();
     MapCoord l = player->get_actor()->get_location();

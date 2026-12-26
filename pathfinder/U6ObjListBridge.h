@@ -693,6 +693,8 @@ public:
     std::string ds_text(int a, const char *text); std::string spell_text(uint8 n, const char *name);
     std::string syllable_text(int k, const char *word); bool syllables_altered(bool names);   // S3c-6: a text of the data segment as it is now
     bool code_changed(long lin, int v);                  // plan 113s S3c-2: this byte is this value now
+    bool save_cut(uint8 *raw, int size);                 // plan 114a-3: 0x1515D altered: the save's file is short, then the original ends
+    void save_dies();
     bool code_dies(long lin, int v); void code_wait(); void code_delay(bool on, int unit); void code_sound(int id);   // S3c-4
     void code_rune() { ds_put(0x3428, ds_get(0x3428) | 8); }   // 0x17ABA with BX = the table's place
     void music_code(); void music_check(); bool code_ints_off = false;
@@ -773,6 +775,11 @@ public:
     uint8 save_tab[5][0x100]; bool save_tab_ok = false, save_tab_on = false, save_tab_m1 = false; std::string save_tab_why;
     void save_tabs(const U6ObjList::Mem &x);
     int save_ds(const U6ObjList::Mem &x, int a);
+    // plan 114a-3: 14A6A in the same run - what it reads goes through the pointers in the file's order, before 1D03D makes the list
+    void ref_load_model();                               // ... the bytes that fall on the records' own tables
+    static bool ref_load_over(int step, long lin);       // a later read of 14A6A writes there again
+    bool load_keys = false, load_leader = false;         // the next key wait ends the original; the selected character's position was written over
+    void load_keys_end();
     bool save_tab_kept = false;                          // SaveGame::save has them: a later trial of the same save does not make them again
     struct SaveTabsKept { U6ObjListBridge *b; SaveTabsKept(U6ObjListBridge *q) : b(q) { clear(); } ~SaveTabsKept() { clear(); } void keep() { b->save_tab_kept = b->save_tab_ok; }
                           void clear() { b->save_tab_kept = b->save_tab_ok = false; b->save_tab_why.clear(); } };

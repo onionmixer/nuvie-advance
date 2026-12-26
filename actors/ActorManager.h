@@ -118,6 +118,7 @@ class ActorManager
  bool is_temp_actor(Actor *actor);
  bool is_temp_actor(uint8 id_n);
  bool u6_reused_fixed(uint8 id_n); // plan 112d
+ bool u6_old_save; // plan 114a: the file being loaded is a nuvie save of version 3 / 4 (the self-tests' fixtures)
  bool create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, uint16 y, uint8 z, uint8 alignment, uint8 worktype, Actor **new_actor = NULL, bool from_egg = false, bool *cancelled = NULL);
  void u6_delete_temp_actor(Actor *actor); // [U6 orig] 0x1AC65 for a temporary actor: spill its inventory on its square, then clear
  bool u6_ghost_cleared(Actor *a); // plan 112e

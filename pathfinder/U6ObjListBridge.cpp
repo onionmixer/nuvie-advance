@@ -551,6 +551,7 @@ void U6ObjListBridge::init_model(NuvieIO *objlist, uint16 lx, uint16 ly, uint8 l
         m->astat[i] = raw[0x800 + i];
     }
     m->level = lz;
+    ref_load_model();                                    // plan 114a-3
     m->insert_actors();
     m->events.clear();
     m->window(*this, lz, ly, lx);
@@ -1171,19 +1172,27 @@ void U6ObjListBridge::bind_events()
                 rd.o = k < objs.size() ? objs[k] : NULL; rd.r = r;
                 if(r == -1)
                 {   // [U6 orig] plan 112s: the entry went into the words before the tables (f4e_taken) - nothing of the game holds that thing
-                    Obj *x = k < objs.size() ? objs[k] : NULL;
-                    if(!x) continue;
-                    if(ghost_hull_obj(x) || f4a_parked.count(x) || (x->container && x->container->start()))
-                        { stop("free L: a read puts a thing with contents, a hull or a held thing into record -1 (not translated)"); break; }
-                    objs[k] = NULL;
-                    for(size_t q = 0; q < moved.size(); q++) if(moved[q].first == x) moved[q].first = NULL;
-                    if(obj_record(x) >= 0) unbind_obj(x);
-                    body_leave(x);
-                    txn_begin(U6OL_CLEANUP);
-                    if(x->obj_n == OBJ_U6_EGG) Game::get_game()->get_egg_manager()->remove_egg(x);
-                    if(x->status & OBJ_STATUS_TEMPORARY) Game::get_game()->get_obj_manager()->temp_obj_list_remove(x);
-                    Game::get_game()->get_obj_manager()->unlink_from_engine(x, false); delete_obj(x);
-                    txn_end();
+                    // plan 114a-2: from the last one back - what lies in such a thing (its entries follow it) goes first
+                    for(size_t j = ev.recs.size(); j-- > k; )
+                    {
+                        Obj *x = ev.recs[j] == -1 && j < objs.size() ? objs[j] : NULL;
+                        if(!x) continue;
+                        if(ghost_hull_obj(x) || f4a_parked.count(x))
+                            { stop("free L: a read puts a hull or a held thing into record -1 (not translated)"); break; }
+                        std::vector<Obj *> kids;         // ... what got a record keeps it, held until its own entry comes (or the walk has it)
+                        for(U6Link *kl = x->container ? x->container->start() : NULL; kl; kl = kl->next) kids.push_back((Obj *)kl->data);
+                        for(size_t q = 0; q < kids.size(); q++) hold_kid(kids[q]);
+                        objs[j] = NULL;
+                        for(size_t q = 0; q < moved.size(); q++) if(moved[q].first == x) moved[q].first = NULL;
+                        if(obj_record(x) >= 0) unbind_obj(x);
+                        body_leave(x);
+                        txn_begin(U6OL_CLEANUP);
+                        if(x->obj_n == OBJ_U6_EGG) Game::get_game()->get_egg_manager()->remove_egg(x);
+                        if(x->status & OBJ_STATUS_TEMPORARY) Game::get_game()->get_obj_manager()->temp_obj_list_remove(x);
+                        Game::get_game()->get_obj_manager()->unlink_from_engine(x, false); delete_obj(x);
+                        txn_end();
+                    }
+                    if(!shadow) break;
                     continue;
                 }
                 if(test_noobj_actor && r < 0x100 && k < objs.size() && objs[k])
@@ -1551,6 +1560,15 @@ void U6ObjListBridge::bind_events()
                 if(o) obj_rec.erase(o);
                 if(r >= 0 && r < U6ObjList::N) rec_obj[r] = NULL;
                 orphan_backs.erase(r);
+            }
+            // [U6 orig] plan 114a-2: 0x1BD48 writes what its walk finds in a container; a record the walk does not reach stays in the list,
+            // its parent's number another thing's by and by: held, as fn_project holds it
+            for(size_t k = 0; k < objs.size(); k++)
+            {
+                std::vector<Obj *> kids;
+                for(U6Link *kl = objs[k] && objs[k]->container ? objs[k]->container->start() : NULL; kl; kl = kl->next)
+                    if(obj_record((Obj *)kl->data) >= 0x100 && !fn_is_parked((Obj *)kl->data)) kids.push_back((Obj *)kl->data);
+                for(size_t q = 0; q < kids.size(); q++) hold_kid(kids[q]);
             }
             blk_objs[ev.blk] = objs;
         }
@@ -16471,6 +16489,13 @@ bool U6ObjListBridge::ds_put(int a, int v)
     // plan 113s S3c-6: bytes nothing writes in play, whose readers take them as they are: a note of the ambient tunes, a letter of a text
     if(U6Ambient::poke_tune(a, v) || (text_const(a) && (v == 0 || text_letter(v) || v == ds_image(a)))) { ref_over[REF_DS + (long)a] = (uint8)v; return true; }
     if(ds_const(a) == v) return true;                    // plan 113s: the byte that is there
+    if(load_keys)
+    {   // plan 114a-3: the original ends at the next key wait, after the load's end and one frame. What those make again (the view's tiles,
+        // the block read last) does not keep the byte
+        if(a >= 0xD7F5 && a < 0xD8E7) { if(view_ds.size() == 0x10000) view_ds[a] = (uint8)v; }
+        else if(a != 0x0718 && a != 0x0719) ref_over[REF_DS + (long)a] = (uint8)v;
+        return true;
+    }
     char b[160];
     snprintf(b, sizeof(b), "a write to ds:%04X, a variable whose use is not translated", a);
     stop(b);
@@ -16634,6 +16659,7 @@ int U6ObjListBridge::ds_var(int a)
     auto w = [&](int at, int v) { return (v >> (8 * (a - at))) & 0xFF; };
     const U6ObjList::Mem *m = ds_run ? ds_run : &*this->m;
     if(a < 0x05CA) return -1;
+    if(a >= 0xB421 && a < 0xB623) { std::vector<uint8> s; return bb_schedule(s) ? bb_sched[a - 0xB421] : -1; }   // plan 114a-2: 14A6A's first read, SCHEDULE's index
     const U6TerrainCache::State &t = m->terrain;
     if(a >= 0x05CA && a < 0x05CC) return w(0x05CA, m->coord_mask);
     if(a >= 0x05D0 && a < 0x05D2) return w(0x05D0, t.map.level);
@@ -17237,7 +17263,11 @@ bool U6ObjListBridge::ref_poke(long lin, int v)
         if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr, "U6OBJLIST the code byte %05lX is now %02X (a monster type's word)\n", lin, v);
         return true;
     }
-    if(((lin >= REF_CODE && lin < REF_DS) || (lin >= REF_DRV && lin < REF_TILES)) && code_write(lin, v)) return true;
+    if((lin >= REF_CODE && lin < REF_DS) || (lin >= REF_DRV && lin < REF_TILES))
+    {
+        if(code_write(lin, v)) return true;
+        if(load_keys) { if(lin >= REF_DRV && (size_t)(lin - REF_DRV) < drv.size()) drv[lin - REF_DRV] = (uint8)v; else ref_over[lin] = (uint8)v; return true; }   // plan 114a-3: as in ds_put
+    }
     char b[200];
     snprintf(b, sizeof(b), "a write through an altered table pointer to %05lX (%s: the original runs on with it changed, not translated)", lin,
              lin < 0x400 ? "an interrupt vector" : lin < 0x500 ? "the BIOS's variables" : lin < REF_CODE ? "DOS's own data" : lin < REF_DS ? "the program's code" : lin < REF_TILES ? "the code of the display or the music driver" : lin < 0xA0000 ? "the tile caches" : "the screen");
@@ -17417,6 +17447,7 @@ const U6ObjListBridge::CodeFate *U6ObjListBridge::code_fate(long lin, int v)
         { 0x14EDB, 0x08, CodeFate::PORT, "0x1CC9A", NULL },   // the mirror looks for somebody below the square with record X's y: U6View / U6Render
         { 0x0AD99, 0x01, CodeFate::PORT, "0x12B58", NULL },   // the corner 0x1B5 at 1,1: U6BackBuffer::border, MapWindow::drawBorder
         { 0x2E39D, 0x06, CodeFate::PORT, "0x3615D", NULL },   // S3c-6: push es - the armour of 0x3600E is the word 350E: actor_equip.lua
+        { 0x0D39D, 0x02, CodeFate::PORT, "0x1515D", NULL },   // save_cut
         { 0x1E39D, 0x02, CodeFate::NEVER, "0x26159", NULL },  // test flags, 0x201: the flags are one byte (0x25FB9, 0x260DB: ah = 0)
     };
     for(size_t k = 0; k < sizeof(fate) / sizeof(fate[0]); k++)
@@ -17649,6 +17680,7 @@ void U6ObjListBridge::code_chunk()
 
 void U6ObjListBridge::code_stop(long lin)
 {
+    if(load_keys) { load_keys_end(); return; }           // plan 114a-3: an animated picture's later writes - the key wait comes first
     char b[200];
     std::map<long, CodeByte>::const_iterator c = code_late.find(lin);
     snprintf(b, sizeof(b), "a function with an altered code byte (%05lX: %02X, was %02X) runs (not translated)", lin, ref_peek(lin), c == code_late.end() ? 0 : c->second.was);
@@ -18204,12 +18236,89 @@ void U6ObjListBridge::tile_flags_refresh()
     tile_tables_make();
 }
 
+// a byte of the records' own tables, NULL: another one
+static uint8 *load_cell(U6ObjList::Mem &x, int a)
+{
+    const int N = U6ObjList::N;
+    if(a >= 0xA0AB && a < 0xA0AB + N) return &x.flags[a - 0xA0AB];
+    if(a >= 0x6828 && a < 0x6828 + 3 * N) return &x.pos[a - 0x6828];
+    if(a >= 0x3548 && a < 0x3548 + 2 * N) return (uint8 *)x.objw + (a - 0x3548);
+    if(a >= 0x4EE4 && a < 0x4EE4 + 2 * N) return (uint8 *)x.qty + (a - 0x4EE4);
+    if(a >= 0xBDDA && a < 0xBDDA + 2 * N) return (uint8 *)x.nxt + (a - 0xBDDA);
+    return NULL;
+}
+
+/* [U6 orig] 14A6A.c 29-59, the order of its reads: 0 BASETILE; 1 OBJLIST up to the party's size; 2 8E4C, 3 9491, 4 3544, 5 9E35; 6 9AF5,
+ * 8D4A, [8C30], B2EB; 7 342F; 8 [4D4C], [8C42], 2C4A */
+bool U6ObjListBridge::ref_load_over(int step, long lin)
+{
+    static const struct { long from, len; int step; } r[] = {
+        { REF_DS + 0xA0AB, 0x100, 1 }, { REF_DS + 0x6828, 0x300, 1 }, { REF_DS + 0x3548, 0x200, 1 }, { REF_DS + 0x4EE4, 0x200, 1 }, { REF_DS + 0x9FAB, 0x100, 1 },
+        { REF_DS + 0x8C4A, 0x100, 1 }, { REF_DS + 0x3316, 0x100, 1 }, { REF_DS + 0x3433, 0x100, 1 }, { REF_DS + 0x9BF5, 0x200, 1 }, { REF_DS + 0x66E4, 0x100, 1 },
+        { REF_DS + 0x3236, 0xE0, 1 }, { REF_DS + 0x3533, 0x10, 1 }, { REF_DS + 0x8E50, 1, 1 }, { REF_DS + 0x9AF5, 0x100, 6 }, { REF_DS + 0x8D4A, 0x100, 6 },
+        { REF_WIN + 0x89B8, 0x200, 6 }, { REF_DS + 0xB2EB, 0x100, 6 }, { REF_WIN + 0x88B8, 0x100, 8 }, { REF_WIN + 0x8CB8, 0x100, 8 }, { REF_DS + 0x2C4A, 0x82, 8 } };
+    for(size_t k = 0; k < sizeof(r) / sizeof(r[0]); k++) if(r[k].step > step && lin >= r[k].from && lin < r[k].from + r[k].len) return true;
+    return false;
+}
+
+void U6ObjListBridge::ref_load_model()
+{
+    if(ref_load_home.empty()) return;
+    static const int order[6] = { TP_BT, 4, 2, 0, 1, 3 }, step[6] = { 0, 2, 3, 4, 5, 7 }, off[5] = { 0x84B8, 0x85B8, 0x86B8, 0x87B8, 0x8BB8 };
+    Actor *lead = Game::get_game()->get_player()->get_actor();
+    for(int k = tile_alt && bt_raw.size() >= 0x800 ? 0 : 1; k < 6; k++)
+        for(int i = 0; i < (k ? 0x100 : 0x800); i++)
+        {
+            const long lin = ref_lin(order[k], i);
+            const int a = lin >= REF_DS && lin < REF_DS + 0x10000 ? (int)(lin - REF_DS) : -1;
+            uint8 *c = a < 0 || ref_load_over(step[k], lin) ? NULL : load_cell(*m, a);
+            const int v = k ? heap_get(off[order[k]] + i) : bt_raw[i];
+            if(!c || *c == v) continue;
+            *c = (uint8)v;
+            const int r = a >= 0xBDDA ? -1 : a >= 0xA0AB ? a - 0xA0AB : a >= 0x6828 ? (a - 0x6828) / 3 : a >= 0x4EE4 ? (a - 0x4EE4) >> 1 : (a - 0x3548) >> 1;
+            if(r >= 0 && r < 0x100) omon_dirty.insert(r);
+            if(a >= 0x6828 && a < 0x9000 && lead && r == lead->get_actor_num()) load_leader = true;
+        }
+}
+
+// [U6 orig] plan 114a-3: 0x1515D altered: OBJLIST without ds:B2EB's 0x100 bytes. A program started anew reads the rest 0x100 too early:
+// the last 0x7E bytes of [8C42] and 2C4A..2CCB keep what they are at its start
+bool U6ObjListBridge::save_cut(uint8 *raw, int size)
+{
+    if(!code_altered(0x0D39D, 0x02) || size < 0x1C73) return false;
+    memmove(raw + 0x17F1, raw + 0x18F1, 0x1C73 - 0x18F1);
+    memset(raw + 0x1B73, 0, 0x1BF1 - 0x1B73);
+    for(int i = 0; i < 0x82; i++) raw[0x1BF1 + i] = (uint8)ds_image(0x2C4A + i);
+    return true;
+}
+
+// 0x1520D's return, after the files are written
+void U6ObjListBridge::save_dies()
+{
+    static const CodeFate off = { 0x0D39D, 0x02, CodeFate::PORT, "0x1515D", "an altered instruction of the save: the talk flags are not written, the stack is off, its return leaves the program" };
+    code_end(&off);
+}
+
+// the frame after such a load is drawn: 0x17099's wait calls 0x16399
+void U6ObjListBridge::load_keys_end()
+{
+    if(!load_keys) return;
+    load_keys = false;
+    if(!shadow) return;
+    static const CodeFate keys = { 0x0E810, 0, CodeFate::PORT, "0x1668A", "the load read the tile table over the key wait's code: an illegal instruction" };
+    code_end(&keys);
+}
+
 // [U6 orig] 14A6A in the same run of the program: the blocks go through the pointers as they are (basetile's too)
 void U6ObjListBridge::ref_load_begin()
 {
     ref_init();
     ref_load_home.clear();
+    load_keys = load_leader = false;
     if(!Actor::u6_tab_alt && !tile_alt) return;
+    // [U6 orig] plan 114a-3 (measured): BASETILE's 0x800 bytes over 0x17A13, which prints the disk's prompt before the next file
+    static const CodeFate text = { 0x0FB10, 0, CodeFate::TEXT, "0x178D0", "the load reads the tile table over the text's code: an illegal instruction" };
+    if(tile_alt && ref_lin(TP_BT, 0) == text.lin) code_end(&text);
     ActorManager *am = Game::get_game()->get_actor_manager();
     for(int t = 0; t < 5; t++)
         for(int a = 0; a < 0x100; a++) { Actor *ac = am->get_actor((uint8)a); ref_load_home.push_back(t == 2 ? sched_store.index[a] : ac ? ac->u6_raw_tab(t) : 0); }
@@ -18228,9 +18337,20 @@ void U6ObjListBridge::ref_load_end()
     std::vector<uint8> file(5 * 0x100);
     for(int t = 0; t < 5; t++) for(int a = 0; a < 0x100; a++) file[t * 0x100 + a] = (uint8)heap_get(off[t] + a);
     ptrs_live();
-    if(tile_alt) for(int k = 0; shadow && k < 0x800; k++) ref_poke(ref_lin(TP_BT, k), bt_raw[k]);
+    // [U6 orig] plan 114a-3 (measured): BASETILE over the key wait 0x16399: the load returns, the new map is drawn, then it runs
+    load_keys = tile_alt && ref_lin(TP_BT, 0) == 0x0E810;
+    // (what falls on the records' tables is there already: ref_load_model)
+    auto put = [&](int step, long lin, int v) {
+        const long a = lin - REF_DS;
+        if(ref_load_over(step, lin) || (a >= 0 && a < 0x10000 && load_cell(*m, (int)a))) return;
+        if(load_keys && step == 0) ref_over[lin] = (uint8)v; else ref_poke(lin, v);
+    };
+    if(tile_alt) for(int k = 0; shadow && k < 0x800; k++) put(0, ref_lin(TP_BT, k), bt_raw[k]);
     for(int t = 0; t < 5; t++) if(Actor::u6_tab_alt & (1 << t)) for(int a = 0; a < 0x100; a++) heap_put(off[t] + a, home[t * 0x100 + a]);
-    for(int k = 0; k < 5; k++) for(int a = 0; shadow && a < 0x100; a++) ref_poke(ref_lin(order[k], a), file[order[k] * 0x100 + a]);
+    static const int step[5] = { 2, 3, 4, 5, 7 };
+    for(int k = 0; k < 5; k++) for(int a = 0; shadow && a < 0x100; a++) put(step[k], ref_lin(order[k], a), file[order[k] * 0x100 + a]);
+    if(shadow && !omon_dirty.empty()) omon_sync();
+    if(shadow && load_leader) stop("the load reads a table over the selected character's position (not translated)");
     if(shadow && tile_alt) tile_tables_make();
 }
 

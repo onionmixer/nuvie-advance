@@ -94,6 +94,7 @@ void ActorManager::init()
  wait_for_player = true;
  combat_movement = false;
  should_clean_temp_actors = true;
+ u6_old_save = false;
 
  return;
 }
@@ -199,7 +200,7 @@ bool ActorManager::load(NuvieIO *objlist)
     actors[i]->obj_flags = objlist->read1();
    }
 
- if(game_type == NUVIE_GAME_U6)
+ if(game_type == NUVIE_GAME_U6 && u6_old_save)
    for(i = 203; i < ACTORMANAGER_MAX_ACTORS; i++) // old nuvie created temporary actors with record flags 0 (original: 0x21)
      if(actors[i]->obj_n != 0 && actors[i]->temp_actor)
        actors[i]->obj_flags |= 0x20;
@@ -1012,7 +1013,12 @@ bool ActorManager::is_temp_actor(Actor *actor)
 
 bool ActorManager::u6_reused_fixed(uint8 id_n)
 {
- return Game::get_game()->get_game_type() == NUVIE_GAME_U6 && Game::get_game()->is_armageddon() && actors[id_n] && actors[id_n]->temp_actor;
+ if(Game::get_game()->get_game_type() != NUVIE_GAME_U6 || !actors[id_n])
+   return false;
+ // plan 114a: an altered record with A0AB 0x20 on the main list - 0x1AE6A asks for that bit, not for the number
+ if(id_n < 0xE0 && U6ObjListBridge::get()->active() && (actors[id_n]->obj_flags & 0x38) == 0x20)
+   return true;
+ return Game::get_game()->is_armageddon() && actors[id_n]->temp_actor;
 }
 
 bool ActorManager::is_temp_actor(uint8 id_n)
@@ -1292,7 +1298,9 @@ void ActorManager::u6_cleanup(uint16 z, uint16 cx, uint16 cy)
 {
  // (plan 112d: after Armageddon a reused fixed record is found by the chain walk 0x1AF1B, after 0xE0..0xFF)
  // - in the chain's order (y, then x)
- const bool all = Game::get_game()->is_armageddon();
+ bool all = Game::get_game()->is_armageddon();
+ for(uint16 k = 1; k < 0xE0 && !all; k++)
+   all = actors[k]->obj_n != 0 && u6_reused_fixed(k); // plan 114a
  std::vector<uint16> order;
  for(uint16 k = all ? 0xE0 : 203; k < ACTORMANAGER_MAX_ACTORS; k++)
    order.push_back(k);
