@@ -1593,6 +1593,14 @@ void ViewManager::u6_033a_if_shown(Actor *holder)
    u6_set_033a();
 }
 
+/* [U6 orig] plan 122: 0x330AC (a potion's end) - 033A + 1 when ds:04C0 is the party list 0x91 or a member's stats 0x90 */
+void ViewManager::u6_033a_if_status()
+{
+ View *const v = u6_logical_view();
+ if(v != NULL && (v == (View *)party_view || v == (View *)actor_view))
+   u6_set_033a();
+}
+
 /* [U6 orig] plan 109 §513 2b-1: 0x13A67 at the command loop's top (13C64.c:13-14): with ds:033A set the panel of ds:04C0
  * is drawn again - the inventory by 0x1E2B5 (1E2B5.c: 07CE = 0, E709 = roster[04B3] as E70D is 0 outside 0x2F969, then
  * 0x1E272 -> 0x1DF45 -> 0x1DB44: the doll trace goes), the party list 0x1D25C, the stats 0x1D4DA - and 033A = 0 */

@@ -162,6 +162,7 @@ class ViewManager
  void u6_set_logical(View *v) { u6_logical = (v == current_view) ? NULL : v; }
  int u6_033a_pending() const { return u6_033a; } // (test only: plan 109 §513 2b-4a)
  void u6_033a_if_shown(Actor *holder);
+ void u6_033a_if_status(); // plan 122: 033A + 1 while ds:04C0 is 0x91 / 0x90
  void u6_view_state_sync();
  // [U6 orig] plan 109 §513 C1a: ds:E6F6 - set only where the original counts (0x1DA30 / 0x1D998), from that root
  void u6_cache_count(Actor *a, Obj *c = NULL);

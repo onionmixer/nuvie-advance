@@ -56,6 +56,7 @@
 
 #include "U6UseCode.h"
 #include "U6ObjListBridge.h"
+#include "U6CanMoveTo.h"
 #include "U6DrvBlock.h"
 #include "U6Combat.h"
 #include "Magic.h"
@@ -149,19 +150,6 @@ static const struct { uint16 x; uint16 y; uint8 z; } red_moongate_tbl[] =
 #define USE_U6_POTION_PURPLE 0x5
 #define USE_U6_POTION_BLACK  0x6
 #define USE_U6_POTION_WHITE  0x7
-
-// numbered by potion object frame number
-static const char *u6_potions[8] =
-{
-    "an awaken", // blue
-    "a cure", // red
-    "a heal", // yellow
-    "a poison", // green
-    "a sleep", // orange
-    "a protection", // purple
-    "an invisibility", // black
-    "an xray vision" // white
-};
 
 // convenient macro to grab a target object - when first called the player will
 // be prompted with P, and upon target selection the object will be set to O
@@ -2574,6 +2562,21 @@ bool U6UseCode::use_food(Obj *obj, UseCodeEvent ev)
 }
 
 
+namespace {
+/* A potion's effect waits (a hit, a fade, the X-ray): the same model and the same potion after it? (a cut record's stand-in, plan
+ * 112k R7, is bound to no record: the model alone) */
+class U6PotionGuard
+{
+    U6ObjListBridge *b; Obj *potion; unsigned gen; bool active; int rec;
+public:
+    U6PotionGuard(Obj *o) : b(U6ObjListBridge::get()), potion(o), gen(b->generation()), active(b->active()), rec(active ? b->obj_record(o) : -1) { if(rec >= 0 && b->record_obj(rec) != o) rec = -1; }
+    bool kept() const
+    {
+        return !b->effects_frame_refused() && gen == b->generation() && active == b->active() && (rec < 0 || b->record_obj(rec) == potion);
+    }
+};
+}
+
 /* [U6 orig] 0x241CC(0x49), the white potion's X-ray (plan 113g): the casting effect 0x21145(5) - the noise, then the screen xored
  * while the two tones sound -, the fade 0x37940(0, the selected member), 100 times 0x12C6C seeing through, "Done".
  * false: a step was refused or the potion is gone (nothing more is printed or used up). */
@@ -2581,8 +2584,7 @@ bool U6UseCode::u6_xray_spell(Obj *potion)
 {
     U6ObjListBridge *b = U6ObjListBridge::get();
     if(b->effects_frame_refused()) return false;
-    const unsigned gen = b->generation(); const bool active = b->active();
-    const int rec = active ? b->obj_record(potion) : -1;
+    const U6PotionGuard guard(potion);
     const uint8 circle = 0x49 / 0x10 + 1;
     SoundManager *sm = game->get_sound_manager();
 
@@ -2595,10 +2597,108 @@ bool U6UseCode::u6_xray_spell(Obj *potion)
     if(faded == 0) // (no shadow list: nuvie's own, as magic.lua's magic_casting_fade_effect)
         (new AsyncEffect(new TileBlackFadeEffect(player->get_actor(), 12, 20)))->run();
     (new AsyncEffect(new XRayEffect(6000)))->run();
-    if(b->effects_frame_refused() || gen != b->generation() || active != b->active()) return false;
-    if(rec >= 0 && b->record_obj(rec) != potion) return false;
+    if(!guard.kept()) return false;
     scroll->display_string("\nDone\n");
     return true;
+}
+
+/* [U6 orig] 0x32EC2 with a record that is no actor (plan 122: a thing picked on the map, or 0xA9's stale words): 0x1D15C's name,
+ * then 9FAB[B6B3] & 0x80 - past the 0x100-byte table: A0AB[B6B3 - 0x100] (ds:9FAB + 0x100 = 0xA0AB), that record's flags */
+void U6UseCode::u6_potion_on_record(int b, Obj *ro, Obj *potion)
+{
+    U6ObjListBridge *ub = U6ObjListBridge::get();
+    if(ro)
+        scroll->display_string(game->get_event()->u6_name(ro));
+    scroll->display_string("\n");
+    const int fr = b - 0x100;
+    if(!ub->active() || (fr >= 0 && fr < U6ObjList::N && !(ub->model().flags[fr] & 0x80)))
+        scroll->display_string("No effect\n");
+    else if(fr >= 0 && potion->frame_n == USE_U6_POTION_WHITE) // (0x241CC(0x49) does not read B6B3)
+    {
+        if(u6_xray_spell(potion)) u6_potion_used(potion);
+    }
+    else if(getenv("U6_OBJLIST_TRACE")) // (the effect reads the actor tables with a record's number - a bug chain)
+        fprintf(stderr, "U6OBJLIST stop: latched potion on record %d (A0AB[%d] & 0x80) (W6-1b-6b-2b-2, recorded)\n", b, fr);
+}
+
+/* [U6 orig] 0x330A7, 0x330AC: a potion is used up after every case, the refusing ones too */
+void U6UseCode::u6_potion_used(Obj *potion)
+{
+    u6_consume(potion, U6ObjListBridge::CONSUME_DEL);
+    game->get_view_manager()->u6_033a_if_status();
+}
+
+/* [U6 orig] the potions' case of 0x32EC2 (0x32F7E's table, plan 122). false: a step was refused or the potion is gone (it is not
+ * used up). The model's side where it runs; without it nuvie's own effects, and nothing waits but the X-ray. */
+bool U6UseCode::u6_potion_effect(Obj *potion, U6Actor *target)
+{
+    U6ObjListBridge *b = U6ObjListBridge::get();
+    if(b->effects_frame_refused()) return false;
+    const U6PotionGuard guard(potion);
+    const uint8 id = target->get_actor_num(), st = target->u6_status_byte();
+    const uint16 type = b->active() ? b->model().objw[id] & 0x3FF : target->get_obj_n();
+    const uint16 immune = U6CanMoveTo::type_flags(U6CanMoveTo::type_index(type)); // (0x2CEA:0242: 4 poison, 0x80 sleep)
+    const int held = b->f4c_a_flags(target); // (a member whose record is a contained object: its A0AB byte, else -1)
+    if(!guard.kept()) return false;
+    bool effect = true;
+    switch(potion->frame_n)
+    {
+        case USE_U6_POTION_BLUE: // 0x32F8E: status 4, objw = ds:8C30[n]
+            if(!(effect = (st & 4) != 0)) break;
+            if(!b->active()) { target->set_asleep(false); break; }
+            target->u6_set_status_byte(st & ~4);
+            target->u6_restore_base_obj();
+            b->status_sync(target);
+            break;
+        case USE_U6_POTION_RED: // 0x32FCC
+            if(!(effect = (st & 8) != 0)) break;
+            target->u6_set_status_byte(st & ~8);
+            b->status_sync(target);
+            break;
+        case USE_U6_POTION_YELLOW: // 0x2220D(6): nothing for the dead (EBB2 = 2, which the next Cast sets anew)
+        {
+            if(st & 0x10) break;
+            const uint16 hp = target->get_hp() + (U6ObjListBridge::code_rand() % 30) + 1;
+            target->set_hp(hp < target->get_maxhp() ? hp : target->get_maxhp());
+            break;
+        }
+        case USE_U6_POTION_GREEN: // 0x32FEB: status 8, then the hit 0x2C20F (which wakes a sleeper)
+            if(!(effect = !(immune & 4))) break;
+            target->u6_set_status_byte(st | 8);
+            b->status_sync(target);
+            if(!b->active()) { new HitEffect(target); break; }
+            return target->u6_hit() && guard.kept();
+        case USE_U6_POTION_ORANGE: // 0x33022: 0x2C20F, status 4, 0x2B5A4 - a rider gets off first (plan 121)
+            // plan 109i-42 §218: it selects nobody - a sleeping selected member is replaced by 0x2A8DA's unfit search at the next
+            // turn (Party::u6_control_fixup); aboard the vehicle stays selected (nuvie's set_actor made actor 0 WT 0)
+            if(!(effect = !(immune & 0x80))) break;
+            if(!b->active()) { new HitEffect(target); target->set_asleep(true); break; }
+            if(!target->u6_hit() || !guard.kept()) return false;
+            if(!target->u6_sleep() && !b->active())
+                target->set_asleep(true); // (also after a refusal that stopped the model, plan 121: the potion is used up)
+            return !b->active() || guard.kept();
+        case USE_U6_POTION_PURPLE: // 0x33064
+            if(!(effect = !(st & 1))) break;
+            target->u6_set_status_byte(st | 1);
+            b->status_sync(target);
+            break;
+        case USE_U6_POTION_BLACK: // 0x33079: A0AB & 2
+            if(!(effect = held >= 0 ? !(held & 2) : !target->is_invisible())) break;
+            if(held < 0 || !b->f4c_a_flags_write(target, 0, 2))
+                target->set_invisible(true);
+            break;
+        case USE_U6_POTION_WHITE: // 0x3309B
+            return u6_xray_spell(potion);
+        default: // 0x32F72: no case
+            break;
+    }
+    if(!effect)
+        scroll->display_string("\nNo effect\n");
+    else if(potion->frame_n == USE_U6_POTION_PURPLE || potion->frame_n == USE_U6_POTION_BLACK)
+    {
+        if(b->fade(1, id) < 0) return false; // 0x3308C: 0x37940(1, n), blue (none without the shadow list)
+    }
+    return guard.kept();
 }
 
 /* USE: Use potion. If actor2 is passed, give them the potion, else select
@@ -2607,6 +2707,12 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
 {
     if(ev == USE_EVENT_USE)
     {
+        // [U6 orig] plan 122: a square of the map without somebody for nuvie - B6B3 as 0x15747 reads it there
+        int rec = -1, dark = 0;
+        const bool square = !game->is_new_style() && !items.actor2_ref && items.mapcoord_ref && (!items.obj_ref || items.obj_ref->is_on_map());
+        const bool known = square && game->get_event()->u6_map_pick_query(items.mapcoord_ref->x, items.mapcoord_ref->y, items.mapcoord_ref->z, rec, dark);
+        if(known && rec >= 0 && rec < 0x100)
+            items.actor2_ref = actor_manager->get_actor((uint8)rec);
         if(!items.actor2_ref && !items.obj_ref && !items.mapcoord_ref)
         {
             game->get_event()->get_target(items.actor_ref->get_location(), "On whom: ");
@@ -2620,88 +2726,29 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
         }
         else if(!items.actor2_ref) // no selection
         {
-            scroll->display_string("nobody\n");
+            U6ObjListBridge *ub = U6ObjListBridge::get();
+            if(known && rec >= 0x100) // [U6 orig] a thing on the map: its name, "No effect"
+                u6_potion_on_record(rec, ub->record_obj(rec), obj);
+            else if(!known && !game->is_new_style() && items.obj_ref)
+                u6_potion_on_record(ub->active() ? ub->obj_record(items.obj_ref) : -1, items.obj_ref, obj);
+            else // (0x32F10: nothing there)
+                scroll->display_string(game->is_new_style() ? "nobody\n" : "nothing\n");
             return(true);
         }
         else // use potion
         {
-            sint8 party_num = party->get_member_num(items.actor2_ref);
+            U6Actor *target = static_cast<U6Actor *>(items.actor2_ref);
             // [U6 orig] 0x32F29: 0x1D15C's name, then "\n" (plan 109i-42 §157)
-            scroll->display_string(static_cast<U6Actor *>(items.actor2_ref)->u6_name());
+            scroll->display_string(target->u6_name());
             scroll->display_string("\n");
 
-            // [U6 orig] plan 109 §513 W6-1b-6b-2b-2: 32EC2 tests 9FAB[B6B3] & 0x80 (the status byte - a roster member can lack it,
-            // Party.cpp §375); nuvie's roster membership is kept for the ordinary pick (recorded)
-            const bool u6_member = u6_potion_status ? (static_cast<U6Actor *>(items.actor2_ref)->u6_status_byte() & 0x80) != 0
-                                                    : party_num >= 0;
+            // [U6 orig] 0x32F43 (plan 109 §513 W6-1b-6b-2b-2, plan 122): 9FAB[B6B3] & 0x80, the status byte - a roster member can
+            // lack it (Party.cpp §375)
+            const bool u6_member = game->is_new_style() ? party->get_member_num(target) >= 0 : (target->u6_status_byte() & 0x80) != 0;
             if(!u6_member) // can't force potions on non-party members
                 scroll->display_string("No effect\n");
-            else
-            {
-                // [U6 orig] use_potion 0x32EC2 (IDA; the Ghidra export is corrupt), switch on frame 0..7:
-                // [U6 orig]  0 blue: asleep (status 0x04) -> clear, else "No effect"   1 red: poisoned (0x08) -> clear, else No effect
-                // [U6 orig]  2 yellow: hp += rand(1..30) capped at max (0x2220D(6))     3 green: type immune (bit 4) -> No effect, else poison + hit flash/sfx 4 (0x2C20F)
-                // [U6 orig]  4 orange: type immune (0x80) -> No effect, else hit flash + asleep (+0x2B5A4 sleep tile)
-                // [U6 orig]  5 purple: protected (0x01) -> No effect, else protect + blue flash   6 black: invisible -> No effect, else invisible + blue flash
-                // [U6 orig]  7 white: cast spell 0x49 X-ray via 0x241CC (casting effect, then blacking off for 100 frames, "Done")
-                // [U6 orig] The potion is deleted after every case. Type immunities are not checked here (potions
-                // [U6 orig] only work on party members, and the party types are not immune).
-                U6Actor *target = (U6Actor *)items.actor2_ref;
-                switch(obj->frame_n)
-                {
-                    case USE_U6_POTION_RED:
-                        if(target->is_poisoned()) target->set_poisoned(false);
-                        else scroll->display_string("\nNo effect\n");
-                        u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
-                    case USE_U6_POTION_YELLOW:
-                    {
-                        uint16 hp = target->get_hp() + (U6ObjListBridge::code_rand() % 30) + 1;
-                        target->set_hp(hp < target->get_maxhp() ? hp : target->get_maxhp());
-                        u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
-                    }
-                    case USE_U6_POTION_GREEN:
-                        new HitEffect(target); // [U6 orig] 0x2C20F: hit flash + sfx 4
-                        target->set_poisoned(true);
-                        u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
-                    case USE_U6_POTION_BLUE:
-                        if(target->is_sleeping()) target->set_asleep(false);
-                        else scroll->display_string("\nNo effect\n");
-                        u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
-                    case USE_U6_POTION_PURPLE:
-                        if(target->is_protected()) scroll->display_string("\nNo effect\n");
-                        else target->set_protected(true);
-                        u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
-                    case USE_U6_POTION_WHITE:
-                        if(u6_xray_spell(obj)) // [U6 orig] 0x3309B, then the potion's deletion 0x330A7
-                            u6_consume(obj, U6ObjListBridge::CONSUME_DEL);
-                        break;
-                    case USE_U6_POTION_BLACK:
-                        if(target->is_invisible()) scroll->display_string("\nNo effect\n");
-                        else target->set_invisible(true);
-                        u6_consume(obj, U6ObjListBridge::CONSUME_DEL); break;
-                    case USE_U6_POTION_ORANGE:
-                        new HitEffect(target); // [U6 orig] 0x2C20F before the sleep flag
-                        // [U6 orig] plan 121: 0x33057 / 0x3305D the sleep bit and 0x2B5A4 - a rider gets off first
-                        if(!U6ObjListBridge::get()->active() || (!static_cast<U6Actor *>(items.actor2_ref)->u6_sleep() && !U6ObjListBridge::get()->active()))
-                            items.actor2_ref->set_asleep(true);
-                        // [U6 orig] plan 109i-42 §218: 0x3304A-0x33062 (0x2C20F, the sleep bit, 0x2B5A4) select nobody - a
-                        // sleeping selected member is replaced by 0x2A8DA's unfit search at the next turn (Party::
-                        // u6_control_fixup); aboard the vehicle stays selected (nuvie's set_actor made actor 0 WT 0)
-                        u6_consume(obj, U6ObjListBridge::CONSUME_DEL);
-                        break;
-
-                    default:
-                        if(obj->frame_n <= 7)
-                        {
-                            scroll->display_string("Drink %s potion!\n", u6_potions[obj->frame_n]);
-                            //scroll->display_string(u6_potions[obj->frame_n]);
-                            //scroll->display_string(" potion!\n");
-                        }
-                        else
-                            scroll->display_string("\nNo effect\n");
-                        u6_consume(obj, U6ObjListBridge::CONSUME_DEL);
-                }
-            }
+            else if(u6_potion_effect(obj, target))
+                u6_potion_used(obj);
             return true;
         }
     }
@@ -2721,22 +2768,10 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
     		items.actor2_ref = actor_manager->get_actor((uint8)b);
     		items.obj_ref = NULL;
     		items.mapcoord_ref = NULL;
-    		u6_potion_status = true;
-    		bool r = use_potion(obj, USE_EVENT_USE);
-    		u6_potion_status = false;
-    		return r;
+    		return use_potion(obj, USE_EVENT_USE);
     	}
-    	// a record: 9FAB[B6B3] is past the 0x100-byte table - A0AB[B6B3 - 0x100] (ds:9FAB + 0x100 = 0xA0AB), that record's flags
     	U6ObjListBridge *ub = U6ObjListBridge::get();
-    	Obj *ro = ub->active() ? ub->record_obj(b) : NULL;
-    	if(ro)
-    		scroll->display_string(game->get_event()->u6_name(ro));
-    	scroll->display_string("\n");
-    	const int fr = b - 0x100;
-    	if(ub->active() && fr >= 0 && fr < U6ObjList::N && !(ub->model().flags[fr] & 0x80))
-    		scroll->display_string("No effect\n");
-    	else if(getenv("U6_OBJLIST_TRACE")) // (the effect reads the actor tables with a record's number - a bug chain)
-    		fprintf(stderr, "U6OBJLIST stop: latched potion on record %d (A0AB[%d] & 0x80) (W6-1b-6b-2b-2, recorded)\n", b, fr);
+    	u6_potion_on_record(b, ub->active() ? ub->record_obj(b) : NULL, obj);
     	return true;
     }
     else if(ev == USE_EVENT_INPUT_CANCEL)
