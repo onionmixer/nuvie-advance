@@ -1882,7 +1882,7 @@ public:
 // [U6 orig] plan 109i-42 §95: 1C88A writes blocks using global 2C5A, then promotes temporary files and reloads.
 inline void save_window(Mem &m, std::map<int, std::vector<Rec8> > &raw, int z, int y, int x)
 {
-    m.win_begin(); // §265: the buffer was the map back buffer until now
+    if(!m.win_keep) m.win_begin(); // §265: the buffer was the map back buffer until now (plan 113s S3c-7: or what a block read and a write left)
     z &= 0xFFFF;
     // [U6 orig] §283: the Save (Ctrl-S, 0x14318-0x14350) prints the answer with 0x17C83 right before 0x14EDF; its 0x1791E
     // push bp leaves FFB4 FD37 at SS:FF90..FF95 and nothing up to the write-out touches them (Unicorn pre3d, dosbox run4).

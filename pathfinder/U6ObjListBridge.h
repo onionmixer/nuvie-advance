@@ -744,7 +744,9 @@ public:
     // plan 113p: the last window change's reads and writes are still in the back buffer (no frame drawn since)
     bool win_left = false; int win_left_idle = -1; unsigned win_left_gen = 0;
     bool win_current() const { return win_left && win_left_gen == model_generation && win_left_idle == (int)idle_counter; }
-    void win_sky();
+    void win_sky(); void win_put(int i, uint8 v);
+    bool win_written = false;            // plan 113s S3c-7: a byte written since the last block read, no frame drawn after it
+    bool win_kept() const { return (tile_dyn || win_written) && win_current(); }
     std::vector<uint8> bb_drawn_sky;                     // where 0x39255 drew over the captured frame (no water cell is drawn there again)
     void ref_low_load();
     int ref_peek(long lin);
@@ -772,7 +774,7 @@ public:
     const U6ObjList::Mem *ds_run = NULL; void view_tables(const U6ObjList::Mem &x);
     int rec_qword(const U6ObjList::Mem &x, int q);
     int obj_qword(const U6ObjList::Mem &x, int q);
-    int ds_var(int a);                                    // plan 113s S2: a variable nuvie has, -1: another
+    int ds_var(int a); bool view_node_used(int n) const;                                    // plan 113s S2: a variable nuvie has, -1: another
     int ds_const(int a);                                  // plan 113s: a byte that nothing writes after the start, -1: another
     uint8 tile_flag(int k, uint16 t) const { return tile_alt ? tfx[k][t] : 0; }   // (a tile past the 2048)
     const uint8 *tf1p() const { return tile_alt ? &tfx[0][0] : &tf[0]; }

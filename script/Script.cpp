@@ -2063,6 +2063,15 @@ void Script::u6_set_spell_result(uint8 v)
    lua_setglobal(L, "g_u6_spell_result");
 }
 
+// plan 113s S3c-7: the Lua global is there and true
+bool Script::u6_global_true(const char *name)
+{
+   lua_getglobal(L, name);
+   const bool v = lua_toboolean(L, -1) != 0;
+   lua_pop(L, 1);
+   return v;
+}
+
 bool Script::u6_creature_type(int t)
 {
    lua_getglobal(L, "actor_tbl");

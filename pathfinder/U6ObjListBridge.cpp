@@ -2103,7 +2103,7 @@ bool U6ObjListBridge::bb_render_now(std::vector<uint8> &buf, std::vector<uint8> 
 void U6ObjListBridge::bb_capture(bool shown)
 {
     if(!shadow) return;
-    win_left = false; bb_drawn_sky.clear();               // plan 113p: drawn over
+    win_left = false; win_written = false; bb_drawn_sky.clear();   // plan 113p: drawn over
     if(shown) scr_capture();                              // plan 113l: 1297E(0) draws the buffer only, 1297E(1) copies it to the screen
     std::vector<uint8> buf, known;
     if(!bb_render_now(buf, known)) { bb_drawn.clear(); return; }
@@ -2480,7 +2480,7 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         }
     }
     // [U6 orig] plan 113p: no frame drawn since the last block read - this window's reads go into the bytes that one left
-    struct KeepWindow { U6ObjListBridge *b; KeepWindow(U6ObjListBridge *b_) : b(b_) { b->m->win_keep = b->tile_dyn && b->win_current(); } ~KeepWindow() { if(b->m) b->m->win_keep = false; } } keep_window(this);
+    struct KeepWindow { U6ObjListBridge *b; KeepWindow(U6ObjListBridge *b_) : b(b_) { b->m->win_keep = b->win_kept(); } ~KeepWindow() { if(b->m) b->m->win_keep = false; } } keep_window(this);
     if(f4a_active && m->needs_cache_refresh(z, y, x))
     {
         // [U6 orig] plan 109 F4a-1c: 18146 rebuilds the cache heads from nxt[0x100] (1C38C:11-26) - the cut map records
@@ -8702,7 +8702,7 @@ void U6ObjListBridge::window_truncation(int z, int y, int x)
     U6ObjList::Mem *t = new U6ObjList::Mem(*m);
     size_t e0 = t->events.size();
     t->f4e_model = m->free_link >= 0;                    // (plan 112s: record -1 taken, the read goes on)
-    t->win_keep = tile_dyn && win_current();             // (plan 113p: as leader_update's own)
+    t->win_keep = win_kept();             // (plan 113p: as leader_update's own)
     t->window(*this, z, y, x);
     for(size_t e = e0; e < t->events.size(); e++)
         if(t->events[e].kind == 'L')
@@ -9285,6 +9285,7 @@ bool U6ObjListBridge::save_sequence(U6ObjList::Mem &x, std::map<int, std::vector
 {
     x.prev_cache[0] = x.prev_cache[1] = x.prev_cache[2] = -1;
     x.reader_cycle = 0; x.reader_oob = 0; x.reader_log.clear();           // plan 109 S7e 3a: this save's re-read only
+    x.win_keep = win_kept();                             // plan 113s S3c-7
     U6ObjList::save_window(x, raw, lz, ly, lx);
     return !(x.pred_fail || x.ub_events || x.uninit || x.hang || x.reader_cycle || x.merge_hang || x.inv_hang);
 }
@@ -16452,6 +16453,8 @@ bool U6ObjListBridge::ds_put(int a, int v)
     }
     ViewManager *vm = Game::get_game()->get_view_manager();
     if(a >= 0xE6F9 && vm->u6_e6f9_n_read(a - 0xE6F9) >= 0 && vm->u6_e6f9_n_modelled(a - 0xE6F9, (uint8)v)) { vm->u6_e6f9_n_write(a - 0xE6F9, (uint8)v); return true; }
+    // plan 113s S3c-7: the word of a node no square uses
+    if(a >= 0xD5DC && a < 0xD7DC && view_ds.size() == 0x10000 && !view_node_used((a - 0xD5DC) >> 1)) { view_ds[a] = (uint8)v; return true; }
     // plan 113s S3c-6: bytes nothing writes in play, whose readers take them as they are: a note of the ambient tunes, a letter of a text
     if(U6Ambient::poke_tune(a, v) || (text_const(a) && (v == 0 || text_letter(v) || v == ds_image(a)))) { ref_over[REF_DS + (long)a] = (uint8)v; return true; }
     if(ds_const(a) == v) return true;                    // plan 113s: the byte that is there
@@ -16594,6 +16597,25 @@ int U6ObjListBridge::ds_var(int a)
     if(a >= 0x05D2 && a < 0x05DA) return w(a & ~1, t.map.slots[(a - 0x05D2) >> 1]);
     if(a >= 0x05E4 && a < 0x05E6) return w(0x05E4, t.offset_x);
     if(a >= 0x05E6 && a < 0x05E8) return w(0x05E6, t.offset_y);
+    // plan 113s S3c-7 (17A3, 1968 and 196A have another value only inside 263D4, 38C40 and a flight)
+    if(a >= 0x07CC && a < 0x07CF)
+    {
+        ViewManager *vm = Game::get_game()->get_view_manager();
+        if(a == 0x07CD) return 0;                        // (nothing uses it)
+        if(a == 0x07CC) return vm->get_party_view() ? vm->get_party_view()->u6_row_offset() & 0xFF : 0;
+        return vm->get_inventory_view() ? (vm->get_inventory_view()->get_inventory_widget()->u6_row_offset() * 4) & 0xFF : 0;
+    }
+    if(a >= 0x17A3 && a < 0x17A5) return 0;
+    if(a >= 0x17A5 && a < 0x17A7) return w(0x17A5, sched_proc.tele_budget);
+    if(a >= 0x17A7 && a < 0x17A9) return w(0x17A7, sched_proc.search_count);
+    if(a >= 0x17B6 && a < 0x17B8) return w(0x17B6, Game::get_game()->get_script()->u6_global_true("g_hear_something_warned") ? 1 : 0);
+    if(a >= 0x1968 && a < 0x196A) return w(0x1968, 1);
+    if(a >= 0x196A && a < 0x196C) return 0xFF;
+    if(a >= 0x1A25 && a < 0x1A27) return w(0x1A25, atk_count);
+    if(a >= 0x1A27 && a < 0x1A29) return w(0x1A27, atk_index);
+    if(a >= 0x28C0 && a < 0x28C2) return w(0x28C0, song28c0);
+    if(a >= 0x2A48 && a < 0x2A4A) return w(0x2A48, screen_exchange);
+    if(a >= 0x2A54 && a < 0x2A58) return a == 0x2A54 ? 0x31 : a == 0x2A56 ? 0x48 : 0;   // (0x3792F, another display: 0F / 06)
     if(a >= 0x06E8 && a < 0x06F0) return w(a & ~1, m->slots[(a - 0x06E8) >> 1]);
     if(a >= 0x06F0 && a < 0x06F2) return w(0x06F0, m->win_origin);
     if(a >= 0x06F2 && a < 0x06F4) return w(0x06F2, m->win_level);
@@ -16615,14 +16637,20 @@ int U6ObjListBridge::ds_var(int a)
     if(a >= 0xE6E0 && a < 0xE6E2) return w(0xE6E0, m->obj_free_n);
     if(a >= 0xE6E2 && a < 0xE6E4) return w(0xE6E2, m->actor_free_n);
     if(a >= 0xE6F9) return Game::get_game()->get_view_manager()->u6_e6f9_n_read(a - 0xE6F9);
+    // plan 113s S3c-7: a node no square uses keeps the word of the last frame that did (1CB82 puts the links back, not the words)
+    if(a >= 0xD5DC && a < 0xD7DC && view_ds.size() == 0x10000) return view_ds[a];
     if(view_ds.size() != 0x10000 || bb_drawn_gen != model_generation) return -1;
     // the last view: sight, light, the squares' terrain words and layer heads, the free head and links, the words of the nodes in use
     if((a >= 0x94B5 && a < 0x9AF5) || (a >= 0xACAB && a < 0xB2EB) || (a >= 0xD7F5 && a < 0xD8E7) || (a >= 0xE567 && a < 0xE6E0)) return view_ds[a];
-    if(a >= 0xD5DE && a < 0xD7DC)
-        for(int i = 0; i < 121; i++)
-            for(int n = view_ds[0xE567 + i], k = 0; n != 0 && k < 0x100; n = view_ds[0xE5E0 + n], k++)
-                if(n == (a - 0xD5DC) >> 1) return view_ds[a];
     return -1;
+}
+
+// the last frame's squares use node n
+bool U6ObjListBridge::view_node_used(int n) const
+{
+    for(int i = 0; i < 121; i++)
+        for(int c = view_ds[0xE567 + i], k = 0; c != 0 && k < 0x100; c = view_ds[0xE5E0 + c], k++) if(c == n) return true;
+    return false;
 }
 
 // ... which change while a frame is drawn or a square is looked up: a tile table there is not nuvie's copy of it
@@ -17019,21 +17047,25 @@ bool U6ObjListBridge::panel_look(bool list)
     return !panel_dirty && panel_view == v && !panel_img.empty();
 }
 
+// [U6 orig] plan 113s S3c-7: a byte put into the back buffer 9E39 [0, 0x7900): over the last frame, or what a block read left there
+void U6ObjListBridge::win_put(int i, uint8 v)
+{
+    if(i < 0 || i >= U6BackBuffer::SIZE) return;
+    if(win_current()) { m->wset(i, v); win_written = true; return; }
+    if(bb_drawn_gen != model_generation || bb_drawn.size() != (size_t)U6BackBuffer::SIZE) return;
+    if(bb_drawn_sky.empty()) bb_drawn_sky.assign(U6BackBuffer::SIZE, 0);
+    bb_drawn[i] = v; bb_drawn_known[i] = 1; bb_drawn_sky[i] = 1;
+    if(i < (int)sizeof(planner_known)) planner_known[i] = 0;
+}
+
 // [U6 orig] plan 113p: 0x39255 draws the strip in the back buffer 9E39 first, over what is there: a frame, or the last block read
 void U6ObjListBridge::win_sky()
 {
     if(!shadow || !m || !tile_alt || !tile_dyn || !bb_load()) return;
     std::vector<uint8> a(U6BackBuffer::SIZE, 0), b(U6BackBuffer::SIZE, 0xFF);
     if(!U6PartyPanel::sky(bb_tiles, panel.sky, &a[0]) || !U6PartyPanel::sky(bb_tiles, panel.sky, &b[0])) return;
-    const bool left = win_current();
-    if(!left && (bb_drawn_gen != model_generation || bb_drawn.size() != (size_t)U6BackBuffer::SIZE)) return;
-    if(!left && bb_drawn_sky.empty()) bb_drawn_sky.assign(U6BackBuffer::SIZE, 0);
     for(int i = 0; i < U6BackBuffer::SIZE; i++)
-    {
-        if(a[i] != b[i]) continue;                       // (transparent: not drawn)
-        if(left) m->wset(i, a[i]);
-        else { bb_drawn[i] = a[i]; bb_drawn_known[i] = 1; bb_drawn_sky[i] = 1; }
-    }
+        if(a[i] == b[i]) win_put(i, a[i]);               // (else transparent: not drawn)
     tile_tables_make();
 }
 
@@ -17123,7 +17155,13 @@ bool U6ObjListBridge::ref_poke(long lin, int v)
         if(tile_mem[lin - REF_TILES] != v) { tile_mem[lin - REF_TILES] = (uint8)v; tile_tables_make(); }
         return shadow;
     }
-    if(lin >= REF_WIN && lin < REF_SCHED) return true;     // the frame buffer: drawn again before anything reads it
+    if(lin >= REF_WIN && lin < REF_SCHED)
+    {   // the frame buffer: the byte is there until the next frame or a block read goes over it
+        if(!win_current() && (bb_drawn_gen != model_generation || bb_drawn.size() != (size_t)U6BackBuffer::SIZE)) bb_capture(false);
+        win_put((int)(lin - REF_WIN), (uint8)v);
+        if(tile_alt && tile_dyn) tile_tables_make();
+        return shadow;
+    }
     if(lin >= 0x58198 && lin < REF_MAPTILES) { ref_over[lin] = (uint8)v; return true; }   // the unused end of the arena's paragraph
     if(lin >= REF_MAPTILES && lin < REF_MAPTILES_END)
     {
@@ -17168,7 +17206,13 @@ bool U6ObjListBridge::ref_poke(long lin, int v)
 int U6ObjListBridge::tab_get(int t, int i)
 {
     ref_init();
-    const int v = ref_peek(ref_lin(t, i));
+    const long lin = ref_lin(t, i);
+    const bool win = shadow && lin >= REF_WIN && lin < REF_SCHED && !ref_win_on;   // plan 113s S3c-7: the back buffer as it is now
+    if(win) ref_win_load();
+    const int v = ref_peek(lin);
+    if(win) ref_win_on = false;
+    if(t == 4 && getenv("U6_OBJLIST_TRACE"))
+        fprintf(stderr, "U6OBJLIST the level of record %d is read at %05lX: %02X (%s, idle counter %u)\n", i, lin, v & 0xFFF, win_current() ? "blocks" : "a frame", (unsigned)idle_counter);
     if(v >= 0) return v;
     if(shadow)
     {

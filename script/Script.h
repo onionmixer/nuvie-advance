@@ -154,6 +154,7 @@ class Script
    void u6_set_spell_result(uint8 v);
    // [U6 orig] plan 109 §513 2b D1: a byte of the word global name (Lua u6_n_word_byte): v -1 reads it, else writes v; -1 on error
    int u6_n_word_byte(const char *name, bool hi, int v, int nil_word);
+   bool u6_global_true(const char *name); // plan 113s S3c-7
    bool u6_creature_type(int t); // plan 109 §513 D2b-2b-2a: actor_tbl[t] exists (== 35F5:004B's creature table, python)
    bool call_actor_move_towards_loc(Actor *actor, sint16 x, sint16 y); // may lie off the map edge (step direction only)
    bool call_actor_resurrect(Actor *actor);
