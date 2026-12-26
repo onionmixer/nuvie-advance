@@ -1623,18 +1623,18 @@ bool U6UseCode::use_crank(Obj *obj, UseCodeEvent ev)
 	int flag = bridge->frame_n == 3 ? 2 : 1;
 	// [U6 orig] 0x339CD: tile animation flags, then twenty refresh calls BEFORE changing the bridge.
 	tiles->u6_set_anim_flag(flag,0x3F1); tiles->u6_set_anim_flag(flag,0x3FC);
-	for(int i = 0; i < 20; ++i)
+	// [U6 orig] plan 119: each is 0x12C6C (0x33A76) - the idle pass, the frame, the ambient sound and its wait for the clock tick
+	const unsigned generation = shadow->generation();
+	bool alive = true;
+	for(int i = 0; i < 20 && alive; ++i)
 	{
-		if(game->get_clock()->get_timer(GAMECLOCK_TIMER_U6_TIME_STOP) == 0)
-		{
-			if(!shadow->tiles_before_idle()) tiles->update();
-			actor_manager->twitchActors();
-		}
-		// No MapWindow::update / Game::update_once: those also dispatch input, timers or effects.
-		game->update_once_display();
+		alive = shadow->spell_effects(3, "crank") && shadow->active() && shadow->generation() == generation;
+		if(getenv("U6_OBJLIST_TRACE"))
+			fprintf(stderr, "U6OBJLIST crank frame %d: 3f1 %x 3fc %x\n", i, tiles->get_tile(0x3F1)->tile_num, tiles->get_tile(0x3FC)->tile_num);
+		game->get_sound_manager()->update();
 	}
-	int result = shadow->drawbridge_toggle(bridge);
-	if(result == 1 || result == 2) game->get_map_window()->updateBlacking();
+	int result = alive ? shadow->drawbridge_toggle(bridge) : -1;
+	if(result == 1 || result == 2) shadow->spell_effects(0, "drawbridge"); // [U6 orig] plan 119: 0x33771 / 0x339B9 0x18F86
 	static const char *messages[] = { "\nStrange, nothing happened.\n", "\nClose the drawbridge.\n",
 		"\nOpen the drawbridge.\n", "\nCan't close the drawbridge.\n", "\nCan't open the drawbridge.\n" };
 	if(result >= 0 && result <= 4) scroll->display_string(messages[result]);
@@ -1914,7 +1914,8 @@ bool U6UseCode::use_orb(Obj *obj, UseCodeEvent ev)
  {
 	scroll->display_string("a red moon gate appears.\n");
 	new VanishEffect(VANISH_WAIT); // display boundary; the object-list algorithm above follows the original
-	game->get_map_window()->updateBlacking();
+	if(active) bridge->spell_effects(2, "orb"); // [U6 orig] plan 119: 0x34F83 2A48 = 1, 0x18F86, 0x12C6C (after the old screen is kept)
+	else game->get_map_window()->updateBlacking();
  }
  else scroll->display_string("Failed\n");
  return true;

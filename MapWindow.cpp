@@ -31,6 +31,7 @@
 #include "ActorManager.h"
 #include "ViewManager.h"
 #include "MapWindow.h"
+#include "Cursor.h"
 #include "Event.h"
 #include "MsgScroll.h"
 #include "MsgScrollNewUI.h"
@@ -1860,7 +1861,11 @@ bool MapWindow::u6_effect_screen(int n)
 	u6_screen_n = 1;
 	if(generation != bridge->generation() || (active && !bridge->active())) return false;
 	bridge->bb_capture(n != 0);   // [U6 orig] plan 109 S6e-2: what 0x1297E drew into the back buffer (9E39 [0, 0x7900))
+	// [U6 orig] plan 119: the frame has the mouse pointer (0x3B08C / 0x3B0B3 at 12C0E / 12C13); only the frame - what reads the screen next has not
+	Cursor *pointer = game->get_cursor();
+	if(pointer) pointer->display();
 	game->get_screen()->update();
+	if(pointer) pointer->clear();
 	if(exchange) bridge->effect_exchange(0);
 	if(getenv("U6_OBJLIST_TRACE"))
 		fprintf(stderr,"U6OBJLIST effect screen: n %d exchange %d pending %d\n",n,exchange,bridge->effect_exchange());

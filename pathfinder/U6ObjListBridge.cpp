@@ -21595,7 +21595,7 @@ bool U6ObjListBridge::spell_effects(int mode, const char *what)
         } phase(this,effects_phase_depth);
         if(mode == 2) effect_exchange(1);
         EffectsHost host(this,true);
-        ok = host.redraw() && (mode == 0 || U6Effects::dispatch(host)) && host.alive();
+        ok = (mode == 3 || host.redraw()) && (mode == 0 || U6Effects::dispatch(host)) && host.alive(); // (3, plan 119: 0x12C6C alone)
     }
     if(!ok) effects_note_refused();
     if(getenv("U6_OBJLIST_TRACE")) fprintf(stderr,"U6OBJLIST spell effects %s mode %d end %s\n",what,mode,ok ? "ok" : "refused");
