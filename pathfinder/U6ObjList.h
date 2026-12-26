@@ -886,10 +886,13 @@ public:
                     // word 0 there finds no predecessor (0x1AB25 -1) and links nothing: defined, not a broken order
                     // (plan 112k: a written-out container there spills its things - 0x1B26F of a child starts at the container and finds it)
                     const bool gone = r >= 0x100 && objw[r] == 0 && on_free(r);
-                    const int pf = pred_fail, pk = pred_miss_kept;
+                    const int pf = pred_fail, pk = pred_miss_kept, hh = head_hang;
                     last_spilled = -1;
                     del(r);
-                    if(gone && last_pred < 0 && pred_fail == pf + 1) { pred_fail = pf; pred_miss_kept = pk; }
+                    // plan 113s S3c-5: so is a record of the main list whose bytes were altered - its place there is not its square's,
+                    // 0x197BA starts behind it: word 0, but it stays on the list (1ADCF) and the next cleanup deletes it again
+                    if(last_pred < 0 && pred_fail == pf + 1 && pred_fail_rec == r && head_hang == hh
+                       && (gone || (r >= 0x100 && reachable(r)))) { pred_fail = pf; pred_miss_kept = pk; }
                     if(last_spilled >= 0) nx = last_spilled;
                 }
             }

@@ -1575,6 +1575,19 @@ void U6ObjListBridge::bind_events()
                 body = false;                            // plan 109i-42 §62: a back nobody rides (an object of its own)
             if(getenv("U6_OBJLIST_TRACE"))
                 fprintf(stderr, "U6OBJLIST model deleted record %d type %x flags %x at %d,%d,%d%s%s\n", r, t, m->flags[r], m->X(r), m->Y(r), m->Z(r), body ? " (body)" : "", rec_obj[r] ? "" : " (no object bound)");
+            if(cleanup_bind && r >= 0x100 && !body && rec_obj[r] && fn_is_parked(rec_obj[r])
+               && std::find(engine_del_objs.begin(), engine_del_objs.end(), rec_obj[r]) == engine_del_objs.end())
+            {   // plan 113s S3c-5: its object is off nuvie's map (ObjManager::u6_cleanup passes it)
+                Obj *o = rec_obj[r];
+                if(o->container && o->container->start())
+                    { stop("window / cache refresh: a parked thing that holds things is deleted (not translated)"); return; }
+                for(size_t q = 0; q < fn_parked.size(); ) if(fn_parked[q].first == o) fn_parked.erase(fn_parked.begin() + q); else q++;
+                if(fn_holder && o->get_container_obj() == fn_holder) fn_holder->container->remove(o);
+                if(o->status & OBJ_STATUS_TEMPORARY) Game::get_game()->get_obj_manager()->temp_obj_list_remove(o);
+                destroyed_bound.erase(o); obj_rec.erase(o); rec_obj[r] = NULL;
+                o->set_noloc();
+                delete_obj(o);
+            }
             if(r >= 0 && r < U6ObjList::N && rec_obj[r])
             {
                 if(!body) model_del_objs.push_back(rec_obj[r]);   // (nuvie's U6Actor::clear deletes the bodies)
@@ -2588,7 +2601,9 @@ void U6ObjListBridge::leader_update(uint16 x, uint16 y, uint16 z)
         U6Layer::ww(&view_ds[0], 0x5E4, m->terrain.offset_x);
         U6Layer::ww(&view_ds[0], 0x5E6, m->terrain.offset_y);
     }
+    cleanup_bind = true;
     bind_events();
+    cleanup_bind = false;
     if(win_moved && shadow && tile_alt && tile_dyn) { tile_tables_make(); if(!shadow) return; }   // plan 113p: the flags lie in the buffer the blocks went through
     if(shadow && m->recut != recut_seen)
     {

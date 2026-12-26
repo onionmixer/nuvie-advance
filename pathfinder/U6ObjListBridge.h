@@ -975,6 +975,7 @@ private:
     Obj *fn_holder = NULL;
     bool fn_releasing = false;
     std::vector<std::pair<Obj *, int> > fn_parked;   // object, its record
+    bool cleanup_bind = false;                       // plan 113s S3c-5: bind_events of a window / cache refresh
     void ambient_config();
     void dump(const char *tag);
 
