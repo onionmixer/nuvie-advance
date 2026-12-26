@@ -586,6 +586,10 @@ bool Event::update() {
 
   if(game->get_game_type()==NUVIE_GAME_U6) view_manager->u6_mouse_begin(); // plan 109 §513 W6-1b-2b-2a: FUN_3af3_0000's first poll
   if(game->get_game_type()==NUVIE_GAME_U6) u6_kept_give(false);
+  if(game->get_game_type()==NUVIE_GAME_U6) {
+    u6_use_tail(false); // plan 118: a Use whose text, shot or script has ended since
+    if(U6ObjListBridge::get()->effects_frame_refused()) return false;
+  }
   if(!u6_idle_input_poll()) return false; // refused prefix: leave native input queued for the next frame
   // polled
   SDL_Event event;
@@ -593,6 +597,7 @@ bool Event::update() {
     idle = false;
     if (game_type_u6() && u6_keep_key(&event)) // (PB-4b-5c-5b-5)
       continue;
+    u6_use_tail(false); // plan 118: (the last event answered a Use's question)
     u6_command_checkpoint(); // [U6 orig] plan 109 §513 2b-1: 0x13A67 before the command read
     GUI_status result=gui->HandleEvent(&event);
     if(game->get_game_type()==NUVIE_GAME_U6 && U6ObjListBridge::get()->effects_frame_refused()) return false;
@@ -2048,7 +2053,34 @@ bool Event::use_start() {
   return true;
 }
 
+/* [U6 orig] plan 118: every Use that passes the tests before the table 0x6467 ends at 0x35F2C - 5 points, 0x18F86 (the view 0x1EE03 and
+ * the idle passes read) and 0x12C6C - after all its handler did: here a Use may still wait for a text, a shot, its script or the Cast it
+ * began when use() returns, so the two calls are made at the command's end or, later, in the first frame nothing is waited for */
+void Event::u6_use_paid() {
+  if (!game_type_u6())
+    return;
+  u6_use_spent = true;
+  u6_use_gen = U6ObjListBridge::get()->generation();
+  u6_use_tail(false);
+}
+
+void Event::u6_use_tail(bool ending) {
+  if (!u6_use_spent)
+    return;
+  U6ObjListBridge *b = U6ObjListBridge::get();
+  if (u6_use_gen != b->generation()) { // (another game was loaded)
+    u6_use_spent = false;
+    return;
+  }
+  if (game->user_paused() || scroll->is_input_open() || (usecode && usecode->is_script_running())
+      || (!ending && mode != MOVE_MODE && mode != USE_MODE)) // (USE_MODE: an instrument's last key in the original+ styles leaves it)
+    return;
+  u6_use_spent = false;
+  b->spell_effects(1, "use");
+}
+
 bool Event::use(Obj *obj, const MapCoord *use_square) {
+  u6_use_spent = false;
   U6ObjListBridge::get()->code_run(U6RefCode::H_USE); // plan 112t
   U6ObjListBridge::CallOwner owner(U6ObjListBridge::get());
   const bool was_active = owner.bridge->active();
@@ -2165,6 +2197,7 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
                                : usecode->use_obj(obj, player->get_actor());
     if(cancelled()) return true; // the old Use cannot charge or finish a newly loaded command
     player->subtract_movement_points(MOVE_COST_USE);
+    u6_use_paid();
   }
 
   if (mode == USE_MODE && usecode->get_running_script() == NULL) // check mode because UseCode may have changed it
@@ -2173,6 +2206,7 @@ bool Event::use(Obj *obj, const MapCoord *use_square) {
 }
 
 bool Event::use(Actor *actor, uint16 x, uint16 y) {
+  u6_use_spent = false;
   U6ObjListBridge::get()->code_run(U6RefCode::H_USE); // plan 112t
   U6ObjListBridge::CallOwner owner(U6ObjListBridge::get());
   const bool was_active = owner.bridge->active();
@@ -2224,6 +2258,7 @@ bool Event::use(Actor *actor, uint16 x, uint16 y) {
       U6ObjListBridge::get()->use_actor_target = -1;
       if(cancelled()) { delete_obj(obj); return true; }
       player->subtract_movement_points(5);
+      u6_use_paid();
     }
   } else {
     scroll->display_string("nothing\n");
@@ -3299,13 +3334,16 @@ void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
       obj_manager->unlink_from_engine(push_obj, false); // (0x1B59D: no unready effect)
     obj_manager->moveto_container(push_obj, dest, false); // [U6 orig] 0x317A9 0x1B59D: no stacking
     bridge->cmd_move_map_end(U6OL_MOVE_MAP_INSERT, push_obj, dest, insert, orig_insert, to.x, to.y, to.z);
+    if (game_type_u6())
+      bridge->spell_effects(0, "move"); // [U6 orig] plan 118: 0x318C2 0x18F86 (not after "Blocked")
     if (changed)
       u6_move_end_033a();
     return;
   }
   bool turn = push_obj && push_obj->obj_n == OBJ_U6_CANNON && push_obj->frame_n != (dir >> 1);
   U6ObjListMove kind = U6OL_MOVE_MAP_NONE;
-  if (u6_move_dest_blocked(from, dir)) {
+  const bool blocked = u6_move_dest_blocked(from, dir);
+  if (blocked) {
     scroll->display_string("\nBlocked\n");
     if (turn)
       push_obj->frame_n = (dir >> 1) & 3;
@@ -3317,6 +3355,8 @@ void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
     if (grid)
       grid->u6_keep_drawn();
     u6_dir_rec_move(push_actor, push_obj, to);
+    if (game_type_u6())
+      bridge->spell_effects(0, "move");
     u6_move_end_033a();
     return;
   } else if (push_actor) {
@@ -3327,6 +3367,8 @@ void Event::u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy) {
   }
   if (push_obj)
     bridge->cmd_move_map_end(kind, push_obj, NULL, insert, orig_insert, to.x, to.y, to.z);
+  if (!blocked && game_type_u6())
+    bridge->spell_effects(0, "move");
 }
 
 /* [U6 orig] 0x1B687 as cmd_move and 0x30A4E call it, with the masked type (0x31568-0x31571, 0x30A5F):
@@ -4540,6 +4582,8 @@ bool Event::u6_get_rec(Obj *r, MapCoord coord) {
     } else
       scroll->display_string("\nStealing!!!\n");
   }
+  if (game_type_u6())
+    U6ObjListBridge::get()->spell_effects(0, "get"); // [U6 orig] plan 118: 0x3140F 0x18F86
   if (!u6_same)
     view_manager->u6_cache_count_member(); // [U6 orig] plan 109 §513 C1a: 0x3142A 0x1D998(roster[04B3])
   scroll->display_prompt();
@@ -10907,8 +10951,10 @@ void Event::endAction(bool prompt) {
     }
     // [U6 orig] plan 109 S14b-1: the command's own end (Talk ends after its conversation: talk / Converse)
     if (game_type_u6() && (mode == CAST_MODE || mode == LOOK_MODE || mode == GET_MODE || mode == DROP_MODE
-        || mode == PUSH_MODE || mode == USE_MODE || mode == REST_MODE))
+        || mode == PUSH_MODE || mode == USE_MODE || mode == REST_MODE)) {
+      u6_use_tail(true);
       u6_cmd_complete();
+    }
     set_mode(MOVE_MODE);
   }
 

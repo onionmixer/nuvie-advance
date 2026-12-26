@@ -345,6 +345,10 @@ friend class Magic; // FIXME
  bool u6_move_dest_blocked(MapCoord from, uint8 dir); // [U6 orig] 0x3143B (dir = original 0..7 index)
  bool u6_telekinesis_move(Obj *obj, sint16 dx, sint16 dy); // [U6 orig] 0x23E67's move (plan 109i-42 §173): true moved
  bool u6_container_accepts(Obj *dest, Obj *src); // [U6 orig] 0x2F739
+ bool u6_use_spent = false;      // plan 118: a Use has spent its points, its 0x18F86 / 0x12C6C (0x35F43) are to come
+ unsigned u6_use_gen = 0;        // (the model's generation then)
+ void u6_use_paid();
+ void u6_use_tail(bool ending);
  void u6_move_map(MapCoord from, MapCoord to, sint16 dx, sint16 dy); // [U6 orig] cmd_move 0x3151B map record
  bool u6_move_inv_start(Obj *obj); // [U6 orig] cmd_move 0x3151B inventory record: 0x3190B-0x3196C
  void u6_move_inv_quantity(const std::string &str, bool escaped); // [U6 orig] 0x30A4E answer
