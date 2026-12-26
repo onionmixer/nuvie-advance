@@ -1207,14 +1207,18 @@ void Event::u6_pick_command(char cmd) {
     u6_pick_rec = r;
 }
 
-bool Event::select_actor(Actor *actor) {
+bool Event::select_actor(Actor *actor, bool icon) {
   assert(mode == INPUT_MODE);
+  MapCoord loc = actor->get_location();
   u6_set_pick(actor->get_x(), actor->get_y()); // [U6 orig] §220o: a number key (0x16D4E / 0x16D54: the member's square)
-  if (game_type_u6() && player->u6_aboard()) {
-    // [U6 orig] plan 109 S15b-2 #12a: 0x16D42 with 2C54 == 8E50 takes the centre 2C56 / 2C58 (the frozen alias centre)
+  if (game_type_u6() && (player->u6_aboard() || (icon && u6_use_target_prompt()))) {
+    // [U6 orig] plan 109 S15b-2 #12a: 0x16D42 with 2C54 == 8E50 takes the centre 2C56 / 2C58 (the frozen alias centre); plan 123:
+    // so does the owner icon (0x1E4B7) - used for the second reads of a Use only (the key measures its range from it)
     uint16 cx, cy;
     Game::get_game()->get_map_window()->u6_effect_centre(cx, cy);
     u6_set_pick(cx, cy);
+    if (icon)
+      loc = MapCoord(cx, cy, player->get_actor()->get_z());
     u6_pick_dark = 0;
   }
   if (game_type_u6())
@@ -1228,7 +1232,7 @@ bool Event::select_actor(Actor *actor) {
   input.u6_map_pick = false;
   input.use_square_valid = false;
   input.actor = actor;
-  input.set_loc(actor->get_location());
+  input.set_loc(loc);
   endAction(); // mode = prev_mode
   doAction();
   return true;

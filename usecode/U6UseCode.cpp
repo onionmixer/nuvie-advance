@@ -2783,27 +2783,9 @@ bool U6UseCode::use_potion(Obj *obj, UseCodeEvent ev)
     return false;
 }
 
-bool U6UseCode::lock_pick_dex_check()
-{
-	int dex = player->get_actor()->get_dexterity();
-	if(player->get_actor()->is_cursed())
-	{
-		if(dex <= 3)
-			dex = 1;
-		else
-			dex -= 3;
-	}
-
-	if(U6ObjListBridge::code_rand() % 30 < (45 - dex) / 2)
-		return true;
-
-	return false;
-}
-
 /* Use a key on obj_ref (a door). */
 bool U6UseCode::use_key(Obj *obj, UseCodeEvent ev)
 {
-    Obj *door_obj = NULL;
     if(ev == USE_EVENT_USE)
     {
         // [U6 orig] §220p: the macro's static flag survived a cancel (the next Use skipped "On "): a member, reset by the cancel
@@ -2814,74 +2796,50 @@ bool U6UseCode::use_key(Obj *obj, UseCodeEvent ev)
             u6_key_prompting = true;
             return false;
         }
-        door_obj = items.obj_ref;
         u6_key_prompting = false;
-        if(!door_obj)
+        // [U6 orig] 0x3241E after its 0x17099 (plan 123): the record ds:B6B3 - the square's record 0x2B8E1 (a person too), the panel's
+        // thing or person - and the square ds:B6AF / B6B1 its range is measured from. The answer is an event of its own (items cleared
+        // since the prompt): only the player's Use asks
+        const EventInput *in = (EventInput *)items.data_ref;
+        const MapCoord from = player->get_actor()->get_location();
+        Obj *target = items.obj_ref;
+        Actor *who = target ? NULL : items.actor2_ref;
+        int rec = -1, dark = 0, dx = 0, dy = 0;
+        bool known = false;
+        if(in && in->type == EVENTINPUT_MAPCOORD && !in->u6_map_pick) // a person by number or the owner icon
+        {
+            who = items.actor2_ref;
+            target = NULL;
+            dx = (sint16)(game->get_event()->u6_pick_x - from.x);
+            dy = (sint16)(game->get_event()->u6_pick_y - from.y);
+        }
+        else if(in && (in->type != EVENTINPUT_OBJECT || (target && target->is_on_map())))
+        {
+            if(in->type == EVENTINPUT_OBJECT)
+                { dx = target->x - from.x; dy = target->y - from.y; }
+            else if(in->loc && in->type == EVENTINPUT_MAPCOORD_DIR)
+                { dx = in->loc->sx; dy = in->loc->sy; }
+            else if(in->loc)
+                { dx = in->loc->x - from.x; dy = in->loc->y - from.y; }
+            // (B6AF / B6B1 are counted from the view, over the world's edge)
+            const int size = WRAPPED_COORD(-1, from.z) + 1;
+            dx = WRAPPED_COORD(dx, from.z);
+            dy = WRAPPED_COORD(dy, from.z);
+            if(dx >= size / 2) dx -= size;
+            if(dy >= size / 2) dy -= size;
+            known = !game->is_new_style() && game->get_event()->u6_map_pick_query(WRAPPED_COORD(from.x + dx, from.z), WRAPPED_COORD(from.y + dy, from.z), from.z, rec, dark);
+            if(known)
+            {
+                target = U6ObjListBridge::get()->record_obj(rec);
+                who = rec >= 0 && rec < 0x100 ? actor_manager->get_actor((uint8)rec) : NULL;
+            }
+        }
+        if(!target && !who && !(known && rec >= 0x100)) // (a record of the list without an engine object: named by nothing here)
         {
             scroll->display_string("nothing\n");
             return true;
         }
-        else
-        {
-            if(items.actor_ref == player->get_actor())
-                return u6_use_key(obj, door_obj);
-            if(UseCode::out_of_use_range(door_obj, false))
-                return true;
-
-            scroll->display_string(obj_manager->get_obj_name(door_obj));
-            scroll->display_string("\n");
-
-            if(!is_door(door_obj) && !is_chest(door_obj))
-            {
-            	scroll->display_string("No effect\n");
-            	return true;
-            }
-
-            if(obj->obj_n == OBJ_U6_LOCK_PICK && lock_pick_dex_check() == true)
-            {
-                Game::get_game()->get_sound_manager()->playSfx(NUVIE_SFX_FAILURE);
-            	scroll->display_string("\nKey broke.\n");
-            	if(obj->qty > 1)
-            	{
-            		obj->qty -= 1;
-            	}
-            	else
-            	{
-            		UseCode::search_container(obj, false); //need to remove rolling pin if there is one
-            		obj_manager->unlink_from_engine(obj);
-            		delete_obj(obj);
-            	}
-            	game->get_view_manager()->u6_redraw_1df45(); // [U6 orig] plan 109 §513 2b-3: 0x3241E's 0x32592 (04C0 0x92)
-            	return true;
-            }
-
-//FIXME need to handle locked chests.
-            if(( (obj->obj_n == OBJ_U6_KEY && door_obj->quality != 0 && door_obj->quality == obj->quality)
-            		|| (obj->obj_n == OBJ_U6_LOCK_PICK && door_obj->quality == 0) )
-            	&& (is_closed_door(door_obj) || is_closed_chest(door_obj))
-            	&& !is_magically_locked(door_obj))
-            {
-                if(is_locked(door_obj))
-                {
-                    unlock(door_obj);
-                    scroll->display_string("\nunlocked!\n");
-                }
-                else
-                {
-                    lock(door_obj);
-                    scroll->display_string("\nlocked!\n");
-                }
-                if(is_chest(door_obj) && !door_obj->is_on_map()) // [U6 orig] plan 109 §513 2b-3: 0x3224C's tail
-                    game->get_view_manager()->u6_redraw_1df45();
-            }
-            else if(is_door(door_obj) && door_obj->frame_n <= 3
-                    && ((obj->obj_n == OBJ_U6_KEY && door_obj->quality != 0 && door_obj->quality == obj->quality)
-                    || (obj->obj_n == OBJ_U6_LOCK_PICK && door_obj->quality == 0)))
-                scroll->display_string("\nCan't (Un)lock an opened door\n");
-            else
-                scroll->display_string("\nNo effect\n");
-            return true;
-        }
+        return u6_use_key(obj, target, who, dx, dy);
     }
     else if(ev == USE_EVENT_INPUT_CANCEL)
     {
@@ -2895,29 +2853,27 @@ bool U6UseCode::use_key(Obj *obj, UseCodeEvent ev)
     return false;
 }
 
-/* [U6 orig] plan 109: the key / lockpick Use 0x3241E after the target was chosen (the player's Use; the rules in
- * U6Key.h). The range is taken from the target's square (the original: the chosen square - the same for a door or a
- * chest; nuvie's chosen part of a larger object is not kept). The time stop is the Lua timer 14 (ds:2C6A). */
-bool U6UseCode::u6_use_key(Obj *k, Obj *t)
+/* [U6 orig] plan 109: the key / lockpick Use 0x3241E after the target was chosen (the rules in U6Key.h): a thing t or a
+ * person who (plan 123). dx, dy: the chosen square from the player's (0x324E1-0x32503). The time stop is the Lua timer 14 (ds:2C6A). */
+bool U6UseCode::u6_use_key(Obj *k, Obj *t, Actor *who, int dx, int dy)
 {
     Actor *u = player->get_actor();
-    scroll->display_string(u6_name(t)); // [U6 orig] 0x32486: the name alone (plan 109i-39b)
+    if(t) // [U6 orig] 0x32486: the name alone (plan 109i-39b)
+        scroll->display_string(u6_name(t));
+    else if(who)
+        scroll->display_string(static_cast<U6Actor *>(who)->u6_name());
     scroll->display_string("\n");
-    if(t->is_on_map())
+    if((!t || t->is_on_map()) && !U6Key::in_range(0, 0, dx, dy))
     {
-        MapCoord ul = u->get_location();
-        if(!U6Key::in_range(ul.x, ul.y, t->x, t->y))
-        {
-            scroll->display_string("Out of range!\n");      // ds:1F25 "%s!\n" with ds:0DE2
-            return true;
-        }
+        scroll->display_string("Out of range!\n");      // ds:1F25 "%s!\n" with ds:0DE2
+        return true;
     }
-    bool door = t->obj_n >= 0x129 && t->obj_n <= 0x12C;
-    if(!U6Key::lockable(t->obj_n))
+    if(!t || !U6Key::lockable(t->obj_n))
     {
         scroll->display_string("No effect\n");             // ds:1D6D "%s\n"
         return true;
     }
+    bool door = t->obj_n >= 0x129 && t->obj_n <= 0x12C;
     if(k->obj_n == OBJ_U6_LOCK_PICK)
     {
         int dex = U6Key::dexterity(u->get_dexterity(), u->is_cursed() ? 0x40 : 0,

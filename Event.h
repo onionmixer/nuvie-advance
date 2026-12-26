@@ -289,7 +289,7 @@ friend class Magic; // FIXME
 // Send input back to Event, performing an action for the current mode.
  bool select_obj(Obj *obj, Actor *actor=NULL, const MapCoord *use_square=NULL);
  bool select_view_obj(Obj *obj, Actor *actor, const MapCoord *use_square=NULL);
- bool select_actor(Actor *actor);
+ bool select_actor(Actor *actor, bool icon = false); // (icon: the panel's owner icon)
  bool select_direction(sint16 rel_x, sint16 rel_y);
  bool select_target(uint16 x, uint16 y, uint8 z=0, sint8 sub_x = -1, sint8 sub_y = -1); // sub: the mouse pixel inside the square (plan 38)
  bool select_party_member(uint8 num);

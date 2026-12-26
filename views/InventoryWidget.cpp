@@ -808,7 +808,7 @@ GUI_status InventoryWidget::MouseUp(int x,int y,int button)
 			else if(is_showing_container() && get_container()->get_engine_loc() == OBJ_LOC_CONT)
 				event->select_obj((Obj *)get_container()->parent, actor, game_type == NUVIE_GAME_U6 ? &square : NULL);
 			else
-				event->select_actor(actor);
+				event->select_actor(actor, true);
 			 return GUI_YUM;
 		}
 

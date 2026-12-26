@@ -88,7 +88,7 @@ class U6UseCode: public UseCode, public CallBack
  void u6_search_any(Obj *obj, uint16 x, uint16 y); // 0x30031 with the shadow list, else nuvie's search
  bool use_container_nuvie(Obj *obj); // legacy other-actor / ship extension API
  bool u6_dismount_square(Actor *rider, uint8 level, uint16 *x, uint16 *y); // [U6 orig] 0x34C80's square (plan 108, no shadow)
- bool u6_use_key(Obj *k, Obj *t);              // [U6 orig] 0x3241E after the target (plan 109)
+ bool u6_use_key(Obj *k, Obj *t, Actor *who, int dx, int dy);             // [U6 orig] 0x3241E after the target (plan 109)
  bool u6_dismount(Actor *rider); // [U6 orig] 0x34C80, scalar preservation / explicit refusal (109i-3)
  bool u6_converse_horse(Actor *buyer); // [U6 orig] the conversation opcode 0x9C: 0x34AC1(p = 0) (plan 109i-21)
  bool u6_party_dismount();                      // [U6 orig] 0x183B2's rider loop (plan 107c)
@@ -241,7 +241,6 @@ class U6UseCode: public UseCode, public CallBack
  sint16 parseLatLongString(U6UseCodeLatLonEnum mode, std::string *input);
  
  inline bool use_find_water(uint16 *x, uint16 *y, uint8 *z);
- inline bool lock_pick_dex_check();
 };
 
 #endif /* __U6UseCode_h__ */

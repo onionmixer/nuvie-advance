@@ -7230,7 +7230,8 @@ static int nscript_u6_test_use_key(lua_State *L)
 	Obj *t = nscript_get_obj_from_args(L, 2);
 	if(k == NULL || t == NULL)
 		return 0;
-	static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_use_key(k, t);
+	static_cast<U6UseCode *>(Game::get_game()->get_usecode())->u6_use_key(k, t, NULL, t->is_on_map() ? t->x - Game::get_game()->get_player()->get_actor()->get_x() : 0,
+			t->is_on_map() ? t->y - Game::get_game()->get_player()->get_actor()->get_y() : 0);
 	return 0;
 }
 

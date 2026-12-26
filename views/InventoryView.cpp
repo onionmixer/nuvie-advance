@@ -1139,7 +1139,7 @@ void InventoryView::select_objAtCursor()
 		        &&  inventory_widget->get_container()->get_engine_loc() == OBJ_LOC_CONT)
 			select_obj((Obj *)inventory_widget->get_container()->parent, &square);
 		else
-			event->select_actor(inventory_widget->get_actor());
+			event->select_actor(inventory_widget->get_actor(), true);
 		return;
 	}
 
