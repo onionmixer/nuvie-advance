@@ -393,6 +393,7 @@ void Actor::set_poisoned(bool poisoned)
  */
 const char *Actor::get_name(bool force_real_name)
 {
+    U6ObjListBridge::ds_ran |= U6ObjListBridge::RAN_NAME; // plan 114a
     ActorManager *actor_manager = Game::get_game()->get_actor_manager();
     Converse *converse = Game::get_game()->get_converse();
     Party *party = Game::get_game()->get_party();
@@ -2158,7 +2159,7 @@ bool Actor::push(Actor *pusher, uint8 where)
 /* Subtract amount from hp. May die if hp is too low. */
 void Actor::reduce_hp(uint8 amount)
 {
- DEBUG(0,LEVEL_DEBUGGING,"hit %s for %d points\n", get_name(), amount);
+ { U6ObjListBridge::QuietNames quiet; DEBUG(0,LEVEL_DEBUGGING,"hit %s for %d points\n", get_name(), amount); } // (plan 114a: no name of the original's)
 
     if(amount <= hp)
     	set_hp(hp - amount);

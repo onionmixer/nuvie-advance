@@ -397,7 +397,8 @@ void TileManager::u6_set_anim_flag(uint8 flag, uint16 tile_num)
 
 const char *TileManager::lookAtTile(uint16 tile_num, uint16 qty, bool show_prefix)
 {
- U6ObjListBridge::get()->code_run(U6RefCode::H_FILES); // plan 112t: 0x1D0DB
+ if(!U6ObjListBridge::names_quiet) U6ObjListBridge::get()->code_run(U6RefCode::H_FILES); // plan 112t: 0x1D0DB
+ U6ObjListBridge::name_read(tile_num, look->u6_raw(tile_num)); // plan 114a
  const char *desc;
  bool plural;
  Tile *tile;
@@ -434,6 +435,7 @@ const char *TileManager::lookAtTile(uint16 tile_num, uint16 qty, bool show_prefi
 
 const char *TileManager::u6_look_text(uint16 tile_num, bool plural)
 {
+ U6ObjListBridge::name_read(tile_num, look->u6_raw(tile_num)); // plan 114a
  bool p = plural; // get_description overwrites it with "has a plural form"
  const char *desc = look->get_description(tile_num, &p);
  U6ObjListBridge::get()->code_section(look->u6_mark(tile_num, '/'));

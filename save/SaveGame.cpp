@@ -648,6 +648,21 @@ bool SaveGame::save(const char *filename, std::string *save_description)
 
  config->value("config/GameType",game_type);
  player->u6_past_stop("a save");
+ // [U6 orig] plan 114a: a table pointer of 0x14EDF's is altered - its 0x100 bytes are those of the moment after the re-read. A byte
+ // nuvie does not know: nothing is written (the original saves on)
+ U6ObjListBridge::SaveTabsKept tabs_kept(U6ObjListBridge::get()); // (this save's only: none before, none after)
+ if(game_type == NUVIE_GAME_U6 && U6ObjListBridge::get()->active() && Actor::u6_tab_alt)
+   {
+    U6ObjListBridge *tb = U6ObjListBridge::get();
+    const int probe = tb->save_probe_run();
+    if(tb->active() && (!tb->save_tab_why.empty() || (!tb->save_tab_ok && probe != 2 && probe != 4)))   // (2, 4: the original hangs before OBJLIST)
+      {
+       if(getenv("U6_OBJLIST_TRACE"))
+         fprintf(stderr, "U6OBJLIST save refused: %s\n", tb->save_tab_why.empty() ? "altered table pointers, the re-read is not determined" : tb->save_tab_why.c_str());
+       return false;
+      }
+    tabs_kept.keep();                                    // (the thumbnail draws a frame, the original does not)
+   }
  // [U6 orig] plan 109 §410 (user decision 2026-11-22): a free-L save whose re-read takes "record -1" and finishes -
  // 0x14EDF writes the worktype bytes through the far pointer whose segment that record's word overwrote. In the reference
  // environment (dosbox-x, load segment 0x0824) those are program bytes: with them the save is the original's
@@ -808,7 +823,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
 
  savefile->write1(player->get_gender());
 
- savefile->write1(avatar->get_level());
+ { U6ObjListBridge::SaveTabs tabs(U6ObjListBridge::get()); savefile->write1(avatar->get_level()); } // (plan 114a: as OBJLIST's)
  savefile->write1(avatar->get_strength());
  savefile->write1(avatar->get_dexterity());
  savefile->write1(avatar->get_intelligence());
@@ -856,7 +871,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
     savefile->write1(1);
     for(size_t blk = 0; blk < eb->f4e_images.size(); blk++)
       savefile->writeBuf(&eb->f4e_images[blk][0], eb->f4e_images[blk].size());
-    save_objlist();
+    { U6ObjListBridge::SaveTabs tabs(eb); save_objlist(); } // plan 114a
     if(objlist.get_size() >= 0x1C73)
       {
        unsigned char *raw = objlist.get_raw_data();
@@ -912,7 +927,7 @@ bool SaveGame::save(const char *filename, std::string *save_description)
    {
     for(size_t blk = 0; blk < images.size(); blk++)
       savefile->writeBuf(&images[blk][0], images[blk].size());
-    save_objlist();
+    { U6ObjListBridge::SaveTabs tabs(U6ObjListBridge::get()); save_objlist(); } // plan 114a
     if(objlist.get_size() >= 0x900)
       memcpy(objlist.get_raw_data(), &actor_area[0], 0x900);   // objlist 0x000-0x8FF: the actor records (0x14F5B-)
     if(objlist.get_size() >= 0x1C73)

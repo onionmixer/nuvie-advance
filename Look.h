@@ -45,6 +45,7 @@ class Look
  const char *get_description(uint16 tile_num, bool *plural);
  bool has_plural(uint16 tile_num);
  const char *u6_mark(uint16 tile_num, char mark);   // plan 113s S3c-4b: from the '/' or '\\' in the name on, or NULL
+ const char *u6_raw(uint16 tile_num) const { return tile_num < 2048 ? look_tbl[tile_num] : tile_num == 2048 ? u6_2048 : NULL; }   // plan 114a: as 0x1D0DB copies it
  uint16 get_max_len();
 
  void print();

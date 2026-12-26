@@ -235,6 +235,7 @@ class ViewManager
  int u6_n_word_read(int n) const; // plan 109 §513 2b D1: EBE9 / EBF5 / EBF7's byte N (-1: not one)
  int u6_ebb2_byte() const; // plan 109 §513 2b EBB2 E5: ds:EBB2 (Script's g_u6_spell_result)
  int selftest_c3a_byte(int n) const { return n == 0x2E ? u6_e727 : n == 0xA8 ? (u6_e7a1 & 0xFF) : n == 0xA9 ? (u6_e7a1 >> 8) : (n >= 0xAA && n <= 0xAD) ? u6_e7a3[n - 0xAA] : (n >= 0xB4 && n <= 0x49B) ? u6_svar[n - 0xB4] : n == 0x4BB ? u6_ebb4 : n == 0x4B9 ? u6_ebb2_byte() : u6_n_word_read(n) >= 0 ? u6_n_word_read(n) : n == 0xA3 ? u6_e79c : (n >= 0x39 && n <= 0x6A) ? u6_e732[n - 0x39] : n == 0xA4 ? (u6_e79d & 0xFF) : n == 0xA5 ? (u6_e79d >> 8) : n == 0xA6 ? (u6_e79f & 0xFF) : n == 0xA7 ? (u6_e79f >> 8) : -1; } // (test only)
+ int u6_e70f_byte(int i) const { return u6_e70f_ok ? (u6_e70f[i >> 1] >> (8 * (i & 1))) & 0xFF : -1; } // plan 114a
  void u6_e70f_clear(); // plan 109 §513 2b: 0x1E272 0x1E27E - the 12 cells = 0 (before its 0x1DA30 / 0x1DF45)
  void u6_e70f_capture(); // plan 109 §513 2b: 0x1DF45's grid loop 0x1DFB6-0x1E138 on the model (E709, 07CE)
  void u6_e70f_1e272(); // plan 109 §513 2b: a 0x1E272 whose redraw is not modelled - clear, 0x1DF45's 07CE correction, capture

@@ -422,10 +422,11 @@ uint8 Player::get_location_level()
 
 const char *Player::get_name()
 {
- if(actor->get_actor_num() == ACTOR_VEHICLE_ID_N)
-    return actor_manager->get_avatar()->get_name();
-
- return actor->get_name(true);
+ // [U6 orig] plan 114a: the prompt (0x13C64, 0x1595D) and the status view (0x1D4DA, 0x1E2B5) print ds:3236 + 14 * slot itself: no 0x1D15C
+ const int ran = U6ObjListBridge::ds_ran;
+ const char *n = actor->get_actor_num() == ACTOR_VEHICLE_ID_N ? actor_manager->get_avatar()->get_name() : actor->get_name(true);
+ U6ObjListBridge::ds_ran = ran;
+ return n;
 }
 
 
@@ -620,6 +621,7 @@ bool Player::u6_step_commit(sint16 rel_x, sint16 rel_y, sint8 u6_dir, uint16 dx,
 // walk to adjacent square
 void Player::moveRelative(sint16 rel_x, sint16 rel_y, bool mouse_movement)
 {
+ U6ObjListBridge::ds_ran |= U6ObjListBridge::RAN_STEP; // plan 114a
  U6ObjListBridge::CodeScope code(U6ObjListBridge::get(), U6RefCode::H_STEP); // plan 113s S3: 0x2787E
  // [U6 orig] §290: 0x2787E's on-foot step - its window change writes out with 0x199FF's residue (U6ObjList.h window)
  struct WalkScope { bool on; WalkScope(bool o) : on(o) { if(on) U6ObjListBridge::get()->walk_scope++; } ~WalkScope() { if(on) U6ObjListBridge::get()->walk_scope--; } };

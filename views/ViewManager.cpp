@@ -1266,6 +1266,7 @@ int ViewManager::u6_cache_cell(int k) const
  * a loaded container's children were reversed there; the model also holds records nuvie lacks). 0x1DF45 skips everything on the party list (04C0 0x91 && EBB5 == 0): the cells stay */
 void ViewManager::u6_e70f_capture()
 {
+ U6ObjListBridge::ds_ran |= U6ObjListBridge::RAN_GRID; // plan 114a
  if(game_type != NUVIE_GAME_U6 || Game::get_game()->is_new_style())
    return;
  if((u6_e70f_view ? u6_e70f_view : u6_logical_view()) == (View *)party_view && !(inventory_view && inventory_view->is_picking_pocket()))

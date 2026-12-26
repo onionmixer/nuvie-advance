@@ -1132,7 +1132,7 @@ bool ActorManager::create_temp_actor(uint16 obj_n, uint8 obj_status, uint16 x, u
    bridge->construct_end(actor,construction.token);
    if(!valid()) return cancel();
 
-   DEBUG(0,LEVEL_INFORMATIONAL,"Adding Temp Actor #%d: %s (%x,%x,%x).\n", actor->id_n,tile_manager->lookAtTile(obj_manager->get_obj_tile_num(actor->obj_n)+actor->frame_n,0,false),actor->x,actor->y,actor->z);
+   { U6ObjListBridge::QuietNames quiet; DEBUG(0,LEVEL_INFORMATIONAL,"Adding Temp Actor #%d: %s (%x,%x,%x).\n", actor->id_n,tile_manager->lookAtTile(obj_manager->get_obj_tile_num(actor->obj_n)+actor->frame_n,0,false),actor->x,actor->y,actor->z); } // (plan 114a: no name of the original's)
 
    actor->handle_lightsource(clock->get_hour());
    if(!valid()) return cancel();
@@ -1403,7 +1403,7 @@ inline void ActorManager::clean_temp_actor(Actor *actor)
     u6_temp_free.remove(actor->id_n);
     u6_temp_free.push_front(actor->id_n);
    }
- DEBUG(0,LEVEL_INFORMATIONAL,"Removing Temp Actor #%d: %s (%x,%x,%x).\n", actor->id_n,tile_manager->lookAtTile(obj_manager->get_obj_tile_num(actor->obj_n)+actor->frame_n,0,false),actor->x,actor->y,actor->z);
+ { U6ObjListBridge::QuietNames quiet; DEBUG(0,LEVEL_INFORMATIONAL,"Removing Temp Actor #%d: %s (%x,%x,%x).\n", actor->id_n,tile_manager->lookAtTile(obj_manager->get_obj_tile_num(actor->obj_n)+actor->frame_n,0,false),actor->x,actor->y,actor->z); } // (plan 114a: no name of the original's)
  actor->obj_n = 0;
  // [U6 orig] plan 112f R1: 0x1AC65 clears the word only; after Armageddon a fixed number's worktype and square are read again:
  // 0x2AED5 / 0x2A3BA bring a record waiting for its schedule (0x81) back with its saved word, where it was deleted

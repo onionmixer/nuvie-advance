@@ -769,6 +769,21 @@ public:
     void ref_load_begin();
     void ref_load_end();
     int tab_get(int t, int i);
+    // plan 114a: the five tables as 0x14EDF writes them - after the save's own re-read, through their pointers (the trial's model)
+    uint8 save_tab[5][0x100]; bool save_tab_ok = false, save_tab_on = false, save_tab_m1 = false; std::string save_tab_why;
+    void save_tabs(const U6ObjList::Mem &x);
+    int save_ds(const U6ObjList::Mem &x, int a);
+    bool save_tab_kept = false;                          // SaveGame::save has them: a later trial of the same save does not make them again
+    struct SaveTabsKept { U6ObjListBridge *b; SaveTabsKept(U6ObjListBridge *q) : b(q) { clear(); } ~SaveTabsKept() { clear(); } void keep() { b->save_tab_kept = b->save_tab_ok; }
+                          void clear() { b->save_tab_kept = b->save_tab_ok = false; b->save_tab_why.clear(); } };
+    struct SaveTabs { U6ObjListBridge *b; bool was; SaveTabs(U6ObjListBridge *q) : b(q), was(q->save_tab_on) { q->save_tab_on = q->save_tab_ok; } ~SaveTabs() { b->save_tab_on = was; } };
+    enum { RAN_NAME = 1, RAN_TALK = 2, RAN_GRID = 4, RAN_STEP = 8 };
+    struct QuietNames { int ran; bool was; QuietNames() : ran(ds_ran), was(names_quiet) { names_quiet = true; } ~QuietNames() { ds_ran = ran; names_quiet = was; } };   // a debug line's name
+    static bool names_quiet;
+    static short ds_name[0x19];                          // ds:D7DC..D7F4: the description 0x1D0DB copied last, over the older ones; -1: not known
+    static void name_read(int tile, const char *raw);
+    static int ds_ran;                                   // what has run since the start: a character's name read (0x1D15C, 0x1ED50), a talk, 0x1DF45's grid, 0x2787E
+    bool map_asked = false;                              // ds:17B0: a 0x18146 since the last drawn frame
     void tab_put(int t, int i, int v);
     std::string mode_text(uint8 index); int ds_image(int a);
     const U6ObjList::Mem *ds_run = NULL; void view_tables(const U6ObjList::Mem &x);

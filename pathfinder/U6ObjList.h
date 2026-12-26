@@ -218,6 +218,7 @@ public:
     int ctr_x, ctr_y;                // ds:2C56 / 2C58 map centre
     int dat06e6;                     // ds:06E6: a moved actor's step side effects (movement flag bit 3, tile damage)
     uint8_t *move_flags;             // far *ds:4D4C (256 actors), used when dat06e6 != 0
+    int last_in = -1, last_out = -1; // plan 114a: the block 0x1C2AF / 0x1C566 read last (ds:0718), the one 0x1C88A renamed last (ds:072A, 0740)
     int dat033a, dat17b0;            // outputs: ds:033A (redraw the status view), word ds:17B0 (redraw the map)
     void (*tile_damage)(void *ctx, int r);   // 0x12F9B actor tile damage
     void *tile_damage_ctx;
@@ -766,6 +767,7 @@ public:
     void load_block(BlockSource &src, int blk)
     {
         std::vector<Rec8> recs;
+        last_in = blk;
         if(block_records(src, blk, recs) && !recs.empty()) { Event e; e.kind = 'L'; e.blk = blk; e.free0 = obj_free_n; e.total = (int)recs.size(); e.recs = load_merge(recs); events.push_back(e); }
     }
 
@@ -1814,6 +1816,7 @@ public:
     void cache_refresh(int z, int y, int x, U6TerrainCache::Source *source = 0)
     {
         bool refresh = needs_cache_refresh(z, y, x, source != 0);
+        const bool moved = needs_cache_refresh(z, y, x);  // (18146's own condition)
         terrain_attached = source != 0;
         if(source) terrain.prepare(uint16_t(z), uint16_t(y), uint16_t(x));
         bbc8 = (x - 0x10) & 0x3F8;
@@ -1856,6 +1859,8 @@ public:
                 terrain.mask = uint16_t(coord_mask);
                 terrain.refill(*source, uint16_t(now_z), saved);
             }
+            // [U6 orig] plan 114a: 0x18146's end calls 0x36D4E (ds:033D is always 0), whose 0x19E9E writes ds:BDD8 = 2C5A
+            if(moved) bdd8 = source ? level : z;
         }
         dat17b0 = 1;   // [U6 orig] 0x18361: every 0x18146 asks for a map redraw, also with the origin unchanged (plan 109i-36)
     }
@@ -1901,6 +1906,7 @@ inline void save_window(Mem &m, std::map<int, std::vector<Rec8> > &raw, int z, i
     for(int b = 0; b < 0x45; b++)
         if(m.tmp_flag[b])
         {
+            m.last_out = b;
             raw[b] = m.tmp_files[b];
             m.tmp_files.erase(b);
             m.tmp_flag[b] = 0;

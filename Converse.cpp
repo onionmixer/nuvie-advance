@@ -375,6 +375,7 @@ bool Converse::uses_u6_original_scroll() const
  */
 bool Converse::start(uint8 n)
 {
+    U6ObjListBridge::ds_ran |= U6ObjListBridge::RAN_TALK; // plan 114a
     uint32 real_script_num = 0; // The script number in the converse file.
 
     // load, but make sure previous script is unloaded first
@@ -764,6 +765,7 @@ static const char *u6_display_name(char *out, const unsigned char *buf, uint32 l
  * Returns the name as a non-modifiable string of 16 characters maximum. */
 const char *Converse::npc_name(uint8 num)
 {
+    U6ObjListBridge::ds_ran |= U6ObjListBridge::RAN_NAME; // plan 114a
 	if(gametype == NUVIE_GAME_U6)
 	{
 		// [U6 orig] 0x20CDA-0x20D07: SIDENT keeps a separate raw name for $N.

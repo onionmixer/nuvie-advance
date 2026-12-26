@@ -41,6 +41,9 @@ static const uint16_t TYPE_FLAGS[64] = {
 };
 static const uint16_t DEFAULT_FLAGS = 0x6000;
 
+// plan 114a: ds:17A9, as the last 0x25D7F left it
+inline bool &danger_seen() { static bool seen = false; return seen; }
+
 inline int type_index(uint16_t obj_n)
 {
     for(int i = 0; i < 64; i++)
@@ -159,7 +162,7 @@ inline bool item_step(Tiles &t, const Query &q, const Mode &md, const Item &o, u
     uint8_t f = t.flags1(tile);
     if(f & 8)
     {
-        r.danger = true;
+        r.danger = danger_seen() = true;
         if(q.avoid_danger) { r.result = 0; r.reason = R_OBJ_DANGER; r.item = item_index; return true; }
     }
     bool cont = true;
@@ -200,6 +203,7 @@ inline bool item_step(Tiles &t, const Query &q, const Mode &md, const Item &o, u
 inline Result can_move_to(Tiles &t, const Query &q)
 {
     Result r = { 0, false, R_END, -1 };
+    danger_seen() = false;
     Mode md(t, q.mover);
     uint8_t tf1 = t.flags1(q.map_tile);
     if(md.typ == 0x168)
@@ -211,7 +215,7 @@ inline Result can_move_to(Tiles &t, const Query &q)
             r.result = 1;
         if(tf1 & 8)
         {
-            r.danger = true;
+            r.danger = danger_seen() = true;
             if(q.avoid_danger) { r.result = 0; r.reason = R_MAP_DANGER; return r; }
         }
     }
@@ -232,7 +236,9 @@ inline bool actor_blocks(Tiles &t, const Mover &mover, const Item &standing, int
     q.quest = true; q.avoid_danger = false; q.swap_ok = swap_ok;
     Mode md(t, mover);
     Result r = { 1, false, R_END, -1 };
+    const bool seen = danger_seen();
     item_step(t, q, md, standing, 0, 0, r);
+    danger_seen() = seen;
     return r.result == 0;
 }
 
